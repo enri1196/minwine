@@ -14,13 +14,13 @@
 //! D610 item 7).
 
 use crate::asym;
-use crate::imports as im;
+use crate::imports::{self as im, SecretBlock};
 use crate::kdf;
 use crate::ptr;
-use crate::{process_heap, tag_at, units};
+use crate::{NewObject, free_object, tag_at, units};
 use cng::aead;
 use cng::cipher::{self as cc, BlockCipher, Call, Cipher, Dir, Iv, Key, SetCipher, layout};
-use cng::hash::{self as ch, Place, field, object_flag};
+use cng::hash::{self as ch, Place, field};
 use cng::key::{self as ck, Blob, Kind};
 use cng::pseudo::{self, Kind as Handle};
 use cng::state::{self, CBC, CFB, State};
@@ -102,27 +102,23 @@ impl Snapshot {
 
 /// Where a new key goes: the caller's buffer (touched before anything is
 /// allocated, D593 item 5) or a process-heap block of `object_length`;
-/// the handle, the provider flag and the key's extent (what destroy wipes,
-/// D613 item 3).
-fn allocate(place: Place, buffer: u64, cb_buffer: u32, object_length: u32) -> Result<(u64, u32, u32), u32> {
-    match place {
+/// the object and the key's extent (what destroy wipes, D613 item 3).
+fn allocate(place: Place, buffer: u64, cb_buffer: u32, object_length: u32) -> Result<(NewObject, u32), u32> {
+    let extent = match place {
         Place::Caller(h) => {
             let extent = (u64::from(cb_buffer) - (h - buffer)) as u32;
             ptr::probe_write(h, u64::from(extent));
-            Ok((h, 0, extent))
+            extent
         }
-        Place::Heap => {
-            let p = im::RtlAllocateHeap(process_heap(), 0, u64::from(object_length));
-            if p == 0 { Err(NO_MEMORY) } else { Ok((p, object_flag::PROVIDER_ALLOCATED, object_length)) }
-        }
-    }
+        Place::Heap => object_length,
+    };
+    Ok((NewObject::new(place, object_length)?, extent))
 }
 
-/// Build cipher key `k` over `bytes` at `h` and publish it in `*out`.
+/// Build cipher key `k` over `bytes` in `obj` and publish it in `*out`.
 #[allow(clippy::too_many_arguments)]
 fn build(
-    h: u64,
-    oflags: u32,
+    obj: NewObject,
     extent: u32,
     alg: usize,
     provider: u64,
@@ -131,6 +127,7 @@ fn build(
     iv: Option<&[u8; 16]>,
     out: u64,
 ) -> u32 {
+    let (h, oflags) = (obj.h, obj.flags());
     let used = k.cipher.used(k.key_len);
     ptr::store_u32(h + field::TAG, 0);
     ptr::fill(h + 4, u64::from(used) - 4, 0);
@@ -157,7 +154,7 @@ fn build(
     }
     // The tag last: the key is a handle only once it is whole.
     ptr::store_u32(h + field::TAG, tag::KEY);
-    ptr::write_u64(out, h);
+    ptr::write_u64(out, obj.publish());
     SUCCESS
 }
 
@@ -177,7 +174,7 @@ fn make_cipher(
     out: u64,
 ) -> u32 {
     let Some(cipher) = Cipher::of_alg(s.alg) else { return NOT_SUPPORTED };
-    let (h, oflags, extent) = match allocate(place, buffer, cb_buffer, cipher.object_length()) {
+    let (obj, extent) = match allocate(place, buffer, cb_buffer, cipher.object_length()) {
         Ok(v) => v,
         Err(e) => return e,
     };
@@ -192,7 +189,7 @@ fn make_cipher(
         }
     }
     let iv = opaque.as_ref().and_then(|o| o.iv.as_ref());
-    build(h, oflags, extent, s.alg, provider, &k, bytes, iv, out)
+    build(obj, extent, s.alg, provider, &k, bytes, iv, out)
 }
 
 /// `NTSTATUS BCryptGenerateSymmetricKey(BCRYPT_ALG_HANDLE hAlgorithm,
@@ -271,9 +268,7 @@ pub extern "system" fn BCryptDestroyKey(h: u64) -> u32 {
             let flags = ptr::load_u32(h + field::FLAGS);
             let extent = ptr::load_u32(h + field::EXTRA);
             ch::wipe(ptr::bytes_mut(h, extent as usize));
-            if flags & object_flag::PROVIDER_ALLOCATED != 0 {
-                im::RtlFreeHeap(process_heap(), 0, h);
-            }
+            free_object(h, flags);
         }
     }
     SUCCESS
@@ -311,10 +306,11 @@ pub extern "system" fn BCryptDuplicateKey(h: u64, out: u64, buffer: u64, cb_buff
     if let Err(e) = ck::duplicate_flags(flags) {
         return e;
     }
-    let (to, oflags, extent) = match allocate(place, buffer, cb_buffer, object_length) {
+    let (obj, extent) = match allocate(place, buffer, cb_buffer, object_length) {
         Ok(v) => v,
         Err(e) => return e,
     };
+    let (to, oflags) = (obj.h, obj.flags());
     let st = match kind {
         Kind::Kdf => kdf::duplicate(h, to, oflags),
         _ => {
@@ -330,13 +326,10 @@ pub extern "system" fn BCryptDuplicateKey(h: u64, out: u64, buffer: u64, cb_buff
         }
     };
     if st != SUCCESS {
-        if oflags != 0 {
-            im::RtlFreeHeap(process_heap(), 0, to);
-        }
         return st;
     }
     ptr::store_u32(to + field::TAG, tag::KEY);
-    ptr::write_u64(out, to);
+    ptr::write_u64(out, obj.publish());
     SUCCESS
 }
 
@@ -930,10 +923,15 @@ fn chacha(dir: Dir, a: &Args, key: &[u8], nonce: &[u8], aad: &[u8], expect: Opti
             Err(e) => e,
         };
     }
-    let block = if n == 0 { 0 } else { im::RtlAllocateHeap(process_heap(), 0, n as u64) };
-    if n != 0 && block == 0 {
-        return NO_MEMORY;
-    }
+    let copy = if n == 0 {
+        None
+    } else {
+        match SecretBlock::new(n as u64) {
+            Some(b) => Some(b),
+            None => return NO_MEMORY,
+        }
+    };
+    let block = copy.as_ref().map_or(0, SecretBlock::addr);
     if n != 0 {
         ptr::copy(block, a.input, n as u64);
     }
@@ -947,10 +945,7 @@ fn chacha(dir: Dir, a: &Args, key: &[u8], nonce: &[u8], aad: &[u8], expect: Opti
         }
         Err(e) => e,
     };
-    if block != 0 {
-        ch::wipe(ptr::bytes_mut(block, n));
-        im::RtlFreeHeap(process_heap(), 0, block);
-    }
+    drop(copy);
     st
 }
 

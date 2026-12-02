@@ -35,7 +35,10 @@
 //! - Rust heap allocations (Task 38's RSA and DSA big integers, D617 item 4)
 //!   go to [`imports::SecretHeap`], the DLL's `#[global_allocator]`:
 //!   process-heap blocks wiped before they are freed (D623, D673 item 3).
-//!   The objects above keep their own `RtlAllocateHeap` blocks.
+//!   The objects above are owned (D673 item 1): a [`NewObject`] or an
+//!   [`imports::SecretBlock`] (wiped before it is freed) until its handle
+//!   is published, and taken back by its destroy; a block the program frees
+//!   with `BCryptFreeBuffer` is an [`imports::HeapBlock`] until then.
 #![no_std]
 #![allow(non_snake_case)]
 
@@ -56,8 +59,7 @@ use cng::state::{self, Change, Setter, State};
 use cng::status::*;
 use cng::{fips, object, random, tag};
 use core::sync::atomic::{AtomicU64, Ordering};
-use imports as im;
-use nt_types::layout::{peb, teb};
+use imports::{self as im, HeapBlock, SecretBlock};
 
 guest_common::dll_entry!();
 
@@ -67,7 +69,6 @@ guest_common::dll_entry!();
 #[global_allocator]
 static HEAP: imports::SecretHeap = imports::SecretHeap::new();
 
-const HEAP_ZERO_MEMORY: u32 = 0x8;
 const OBJ_CASE_INSENSITIVE: u32 = 0x40;
 const SYNCHRONIZE_READ_DATA: u32 = 0x0010_0001;
 const FILE_SHARE_READ_WRITE: u32 = 0x3;
@@ -139,8 +140,49 @@ impl ObjectAttributes {
     }
 }
 
-fn process_heap() -> u64 {
-    ptr::read_u64(ptr::read_u64(ptr::teb() + teb::PEB as u64) + peb::PROCESS_HEAP as u64)
+/// A new hash or key object's memory (D593): the caller's buffer, or a
+/// process-heap block (`PROVIDER_ALLOCATED`) owned until the object is
+/// published, and wiped and freed if it never is.
+struct NewObject {
+    h: u64,
+    block: Option<SecretBlock>,
+}
+
+impl NewObject {
+    /// The object `place` says, a heap block being `len` bytes;
+    /// `STATUS_NO_MEMORY` if the heap refuses.
+    fn new(place: cng::hash::Place, len: u32) -> Result<NewObject, u32> {
+        match place {
+            cng::hash::Place::Caller(h) => Ok(NewObject { h, block: None }),
+            cng::hash::Place::Heap => {
+                let b = SecretBlock::new(u64::from(len)).ok_or(NO_MEMORY)?;
+                Ok(NewObject { h: b.addr(), block: Some(b) })
+            }
+        }
+    }
+
+    /// The object's `PROVIDER_ALLOCATED` flag.
+    fn flags(&self) -> u32 {
+        if self.block.is_some() { cng::hash::object_flag::PROVIDER_ALLOCATED } else { 0 }
+    }
+
+    /// The handle, now the program's: its destroy wipes the object and
+    /// [`free_object`]s it.
+    fn publish(self) -> u64 {
+        if let Some(b) = self.block {
+            b.into_raw();
+        }
+        self.h
+    }
+}
+
+/// Free destroyed object `h` (wiped already, its extent known only to its
+/// kind), whose flags are `flags`: a `PROVIDER_ALLOCATED` one was a
+/// [`NewObject`]'s heap block.
+fn free_object(h: u64, flags: u32) {
+    if flags & cng::hash::object_flag::PROVIDER_ALLOCATED != 0 {
+        drop(HeapBlock::from_raw(h));
+    }
 }
 
 fn provider_object() -> u64 {
@@ -221,10 +263,8 @@ fn open_primitive(out: u64, a: usize, flags: u32) -> u32 {
     if let Err(e) = cngopen::check_flags(a, flags) {
         return e;
     }
-    let p = im::RtlAllocateHeap(process_heap(), HEAP_ZERO_MEMORY, object::SIZE);
-    if p == 0 {
-        return NO_MEMORY;
-    }
+    let Some(o) = SecretBlock::new_zeroed(object::SIZE) else { return NO_MEMORY };
+    let p = o.addr();
     let s = State::open(a, flags);
     ptr::store_u32(p + object::ALG, s.alg as u32);
     ptr::store_u32(p + object::FLAGS, s.flags);
@@ -234,7 +274,8 @@ fn open_primitive(out: u64, a: usize, flags: u32) -> u32 {
     ptr::store_u64(p + object::CURVE, s.curve);
     // The tag last: the object is a handle only once it is whole.
     ptr::store_u32(p + object::TAG, tag::ALGORITHM);
-    ptr::write_u64(out, p);
+    // The program's handle: BCryptCloseAlgorithmProvider takes it back.
+    ptr::write_u64(out, o.into_raw());
     SUCCESS
 }
 
@@ -257,8 +298,7 @@ pub extern "system" fn BCryptCloseAlgorithmProvider(h: u64, flags: u32) -> u32 {
     if !ptr::cas_u32(h + object::TAG, tag::ALGORITHM, 0) {
         return INVALID_HANDLE;
     }
-    ptr::fill(h, object::SIZE, 0);
-    im::RtlFreeHeap(process_heap(), 0, h);
+    drop(SecretBlock::from_raw(h, object::SIZE));
     SUCCESS
 }
 
@@ -383,13 +423,11 @@ pub extern "system" fn BCryptEnumAlgorithms(mask: u32, count: u64, list: u64, fl
     let extra = cng::config::open::registered_algorithms(&mut config::NtRegistry, mask);
     let extra: alloc::vec::Vec<(&[u16], u32)> = extra.iter().map(|(n, c)| (n.as_slice(), *c)).collect();
     let size = cngopen::enum_size_with(mask, &extra);
-    let p = im::RtlAllocateHeap(process_heap(), 0, size as u64);
-    if p == 0 {
-        return NO_MEMORY;
-    }
-    let n = cngopen::enum_write_with(mask, &extra, p, ptr::bytes_mut(p, size));
+    let Some(p) = HeapBlock::new(size as u64) else { return NO_MEMORY };
+    let n = cngopen::enum_write_with(mask, &extra, p.addr(), ptr::bytes_mut(p.addr(), size));
     ptr::write_u32(count, n);
-    ptr::write_u64(list, p);
+    // The program's: BCryptFreeBuffer frees it.
+    ptr::write_u64(list, p.into_raw());
     SUCCESS
 }
 
@@ -410,10 +448,8 @@ pub extern "system" fn BCryptEnumProviders(alg: u64, count: u64, list: u64, flag
     let name = config::string(alg).unwrap_or_default();
     if let Some(names) = cng::config::open::enum_names(&mut config::NtRegistry, &name, class) {
         let size = 8 * names.len() + names.iter().map(|n| 2 * (n.len() + 1)).sum::<usize>();
-        let p = im::RtlAllocateHeap(process_heap(), 0, size as u64);
-        if p == 0 {
-            return NO_MEMORY;
-        }
+        let Some(block) = HeapBlock::new(size as u64) else { return NO_MEMORY };
+        let p = block.addr();
         let mut at = 8 * names.len() as u64;
         for (i, n) in names.iter().enumerate() {
             ptr::write_u64(p + 8 * i as u64, p + at);
@@ -423,7 +459,8 @@ pub extern "system" fn BCryptEnumProviders(alg: u64, count: u64, list: u64, flag
             at += 2 * (n.len() as u64 + 1);
         }
         ptr::write_u32(count, names.len() as u32);
-        ptr::write_u64(list, p);
+        // The program's: BCryptFreeBuffer frees it.
+        ptr::write_u64(list, block.into_raw());
         return SUCCESS;
     }
     match cngopen::provider_algorithm(units(alg)) {
@@ -436,13 +473,11 @@ pub extern "system" fn BCryptEnumProviders(alg: u64, count: u64, list: u64, flag
         Err(e) => return e,
     }
     let size = cngopen::providers_size();
-    let p = im::RtlAllocateHeap(process_heap(), 0, size as u64);
-    if p == 0 {
-        return NO_MEMORY;
-    }
-    let n = cngopen::providers_write(p, ptr::bytes_mut(p, size));
+    let Some(p) = HeapBlock::new(size as u64) else { return NO_MEMORY };
+    let n = cngopen::providers_write(p.addr(), ptr::bytes_mut(p.addr(), size));
     ptr::write_u32(count, n);
-    ptr::write_u64(list, p);
+    // The program's: BCryptFreeBuffer frees it.
+    ptr::write_u64(list, p.into_raw());
     SUCCESS
 }
 
@@ -450,9 +485,7 @@ pub extern "system" fn BCryptEnumProviders(alg: u64, count: u64, list: u64, flag
 /// the process heap; NULL does nothing (D574 item 7).
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptFreeBuffer(p: u64) {
-    if p != 0 {
-        im::RtlFreeHeap(process_heap(), 0, p);
-    }
+    drop(HeapBlock::from_raw(p));
 }
 
 /// The process's `\Device\CNG` handle, opened at the first use with

@@ -15,9 +15,9 @@
 //! - The rules are `cng::kdf`'s, Windows' as native runs r2 and r4 show
 //!   them (D585, D592).
 
-use crate::imports as im;
+use crate::imports::{self as im, SecretBlock};
 use crate::ptr;
-use crate::{process_heap, tag_at, units};
+use crate::{NewObject, free_object, tag_at, units};
 use cng::hash::{self as ch, Place, field, object_flag, object_kind};
 use cng::kdf::{self as ck, Hkdf, Kdf, List, Param, Prf, SetKey, key};
 use cng::state::{self, State};
@@ -38,9 +38,13 @@ fn unlock(h: u64) {
     ptr::store_u32(h + field::BUSY, 0);
 }
 
-fn wipe_free(block: u64, size: u64) {
-    ch::wipe(ptr::bytes_mut(block, size as usize));
-    im::RtlFreeHeap(process_heap(), 0, block);
+/// A block of `len` secret bytes, none for 0; `STATUS_NO_MEMORY` if the
+/// heap refuses.
+fn secret_block(len: u64) -> Result<Option<SecretBlock>, u32> {
+    if len == 0 {
+        return Ok(None);
+    }
+    SecretBlock::new(len).map(Some).ok_or(NO_MEMORY)
 }
 
 /// The KDF key at `h` (not NULL): its tag is read first, so an unmapped
@@ -99,29 +103,18 @@ pub fn generate(
     if let Place::Caller(h) = place {
         ptr::probe_write(h, u64::from(key::USED));
     }
-    let block = if cb_secret != 0 {
-        let b = im::RtlAllocateHeap(process_heap(), 0, u64::from(cb_secret));
-        if b == 0 {
-            return NO_MEMORY;
-        }
-        ptr::copy(b, secret, u64::from(cb_secret));
-        b
-    } else {
-        0
+    let block = match secret_block(u64::from(cb_secret)) {
+        Ok(b) => b,
+        Err(e) => return e,
     };
-    let (h, oflags) = match place {
-        Place::Caller(h) => (h, 0),
-        Place::Heap => {
-            let p = im::RtlAllocateHeap(process_heap(), 0, u64::from(object_length));
-            if p == 0 {
-                if block != 0 {
-                    wipe_free(block, u64::from(cb_secret));
-                }
-                return NO_MEMORY;
-            }
-            (p, object_flag::PROVIDER_ALLOCATED)
-        }
+    if let Some(b) = &block {
+        ptr::copy(b.addr(), secret, u64::from(cb_secret));
+    }
+    let obj = match NewObject::new(place, object_length) {
+        Ok(o) => o,
+        Err(e) => return e,
     };
+    let (h, oflags) = (obj.h, obj.flags());
     ptr::store_u32(h + field::TAG, 0);
     ptr::store_u32(h + field::KIND, object_kind::KDF_KEY);
     ptr::store_u32(h + field::ALG, s.alg as u32);
@@ -129,13 +122,14 @@ pub fn generate(
     ptr::store_u32(h + field::BUSY, 0);
     ptr::store_u32(h + field::USED, key::USED);
     ptr::store_u64(h + field::PROVIDER, provider);
-    ptr::store_u64(h + field::BLOCK, block);
+    // The key's: `destroy` takes it back.
+    ptr::store_u64(h + field::BLOCK, block.map_or(0, SecretBlock::into_raw));
     ptr::store_u32(h + field::COUNT, cb_secret);
     ptr::store_u32(h + field::EXTRA, 0);
     ptr::fill(h + key::PRK_LEN, u64::from(key::USED) - key::PRK_LEN, 0);
     // The tag last: the key is a handle only once it is whole.
     ptr::store_u32(h + field::TAG, tag::KEY);
-    ptr::write_u64(out, h);
+    ptr::write_u64(out, obj.publish());
     SUCCESS
 }
 
@@ -145,14 +139,10 @@ pub fn generate(
 pub fn destroy(h: u64) {
     let used = ptr::load_u32(h + field::USED);
     let flags = ptr::load_u32(h + field::FLAGS);
-    let block = ptr::load_u64(h + field::BLOCK);
-    if block != 0 {
-        wipe_free(block, u64::from(ptr::load_u32(h + field::COUNT)));
-    }
+    let count = u64::from(ptr::load_u32(h + field::COUNT));
+    drop(SecretBlock::from_raw(ptr::load_u64(h + field::BLOCK), count));
     ch::wipe(ptr::bytes_mut(h, used as usize));
-    if flags & object_flag::PROVIDER_ALLOCATED != 0 {
-        im::RtlFreeHeap(process_heap(), 0, h);
-    }
+    free_object(h, flags);
 }
 
 /// The `ObjectLength` of a KDF key's algorithm (for duplication).
@@ -166,21 +156,24 @@ pub fn object_length(h: u64) -> u32 {
 pub fn duplicate(h: u64, to: u64, oflags: u32) -> u32 {
     lock(h);
     let len = ptr::load_u32(h + field::COUNT);
-    let block = if len != 0 { im::RtlAllocateHeap(process_heap(), 0, u64::from(len)) } else { 0 };
-    if len != 0 && block == 0 {
-        unlock(h);
-        return NO_MEMORY;
-    }
+    let block = match secret_block(u64::from(len)) {
+        Ok(b) => b,
+        Err(e) => {
+            unlock(h);
+            return e;
+        }
+    };
     ptr::copy(to, h, u64::from(key::USED));
-    if block != 0 {
-        ptr::copy(block, ptr::load_u64(h + field::BLOCK), u64::from(len));
+    if let Some(b) = &block {
+        ptr::copy(b.addr(), ptr::load_u64(h + field::BLOCK), u64::from(len));
     }
     unlock(h);
     ptr::store_u32(to + field::TAG, 0);
     let f = ptr::load_u32(to + field::FLAGS) & !object_flag::PROVIDER_ALLOCATED;
     ptr::store_u32(to + field::FLAGS, f | oflags);
     ptr::store_u32(to + field::BUSY, 0);
-    ptr::store_u64(to + field::BLOCK, block);
+    // The copy's: `destroy` takes it back.
+    ptr::store_u64(to + field::BLOCK, block.map_or(0, SecretBlock::into_raw));
     SUCCESS
 }
 
@@ -275,10 +268,11 @@ pub extern "system" fn BCryptKeyDerivation(h: u64, list: u64, out: u64, cb: u32,
     let key_len = if from_object { u64::from(ptr::load_u32(h + key::PRK_LEN)) } else { u64::from(secret_len) };
     unlock(h);
     let total = key_len + params_len;
-    let block = if total == 0 { 0 } else { im::RtlAllocateHeap(process_heap(), 0, total) };
-    if total != 0 && block == 0 {
-        return NO_MEMORY;
-    }
+    let scratch = match secret_block(total) {
+        Ok(b) => b,
+        Err(e) => return e,
+    };
+    let block = scratch.as_ref().map_or(0, SecretBlock::addr);
     lock(h);
     if from_object {
         ptr::copy(block, h + key::PRK, key_len);
@@ -299,9 +293,7 @@ pub extern "system" fn BCryptKeyDerivation(h: u64, list: u64, out: u64, cb: u32,
     }
     let key_bytes = ptr::bytes(block, key_len as usize);
     ck::run(&plan, key_bytes, params, ptr::bytes_mut(out, plan.out_len as usize));
-    if block != 0 {
-        wipe_free(block, total);
-    }
+    drop(scratch);
     ptr::write_u32(result, plan.out_len);
     SUCCESS
 }
@@ -345,18 +337,17 @@ pub extern "system" fn BCryptDeriveKeyPBKDF2(
     ptr::probe_read(salt, u64::from(cb_salt));
     ptr::probe_write(out, u64::from(cb_out));
     let total = u64::from(cb_password) + u64::from(cb_salt);
-    let block = if total == 0 { 0 } else { im::RtlAllocateHeap(process_heap(), 0, total) };
-    if total != 0 && block == 0 {
-        return NO_MEMORY;
-    }
+    let scratch = match secret_block(total) {
+        Ok(b) => b,
+        Err(e) => return e,
+    };
+    let block = scratch.as_ref().map_or(0, SecretBlock::addr);
     ptr::copy(block, password, u64::from(cb_password));
     ptr::copy(block + u64::from(cb_password), salt, u64::from(cb_salt));
     let pw = ptr::bytes(block, cb_password as usize);
     let sl = ptr::bytes(block + u64::from(cb_password), cb_salt as usize);
     ck::pbkdf2(prf, pw, sl, rounds, ptr::bytes_mut(out, cb_out as usize));
-    if block != 0 {
-        wipe_free(block, total);
-    }
+    drop(scratch);
     SUCCESS
 }
 

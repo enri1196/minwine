@@ -10,14 +10,16 @@
 //!   `CoTaskBlock` (`CoTaskMemFree`), `LocalBlock` (`LocalFree`),
 //!   `GlobalBlock` (`GlobalFree`). It frees itself on drop until
 //!   [`Block::into_raw`] hands it over.
+//! - [`SecretBlock`]: a process-heap block of secrets, wiped before it is
+//!   freed.
 //! - [`VirtualRegion`]: committed pages, released on drop until
 //!   [`VirtualRegion::into_raw`] hands them over.
 //!
 //! guest-common is linked into ntdll.dll too, so it cannot import ntdll's
 //! heap functions itself: each DLL names its own imports once with
 //! [`process_heap!`](crate::process_heap), which defines the DLL's
-//! `ProcessHeap`, `SecretHeap` and `HeapBlock` over them, and likewise for
-//! the other families it uses. The layout logic
+//! `ProcessHeap`, `SecretHeap`, `HeapBlock` and `SecretBlock` over them,
+//! and likewise for the other families it uses. The layout logic
 //! (over-alignment, zeroing, reallocation, the wipe) is `heap_core`'s,
 //! tested on the host.
 //!
@@ -65,13 +67,7 @@ impl<I: Imports> RawHeap for Raw<I> {
         I::rtl_free_heap(process_heap(), 0, block);
     }
     fn wipe(&self, addr: u64, len: u64) {
-        let mut a = addr;
-        while a < addr + len {
-            // Volatile: the bytes are about to be freed, and the compiler
-            // must not drop the writes as dead (D586's rule for secrets).
-            ptr::write_u8(a, 0);
-            a += 1;
-        }
+        wipe(addr, len);
     }
     fn copy(&self, dst: u64, src: u64, len: u64) {
         ptr::copy(dst, src, len);
@@ -81,6 +77,17 @@ impl<I: Imports> RawHeap for Raw<I> {
     }
     fn write_u64(&self, addr: u64, v: u64) {
         ptr::write_u64(addr, v);
+    }
+}
+
+/// Zero `len` bytes at `addr` that are about to be freed.
+fn wipe(addr: u64, len: u64) {
+    let mut a = addr;
+    while a < addr + len {
+        // Volatile: the bytes are about to be freed, and the compiler must
+        // not drop the writes as dead (D586's rule for secrets).
+        ptr::write_u8(a, 0);
+        a += 1;
     }
 }
 
@@ -266,8 +273,8 @@ macro_rules! explicit_allocators_only {
 }
 
 /// Define the DLL's heap types over its heap imports (D673 item 2):
-/// `HeapImports`, and the aliases `ProcessHeap`, `SecretHeap` and
-/// `HeapBlock`. Invoked once, in the DLL's `imports.rs`, with the paths of
+/// `HeapImports`, and the aliases `ProcessHeap`, `SecretHeap`, `HeapBlock`
+/// and `SecretBlock`. Invoked once, in the DLL's `imports.rs`, with the paths of
 /// its `RtlAllocateHeap` and `RtlFreeHeap`, and of its `RtlReAllocateHeap`
 /// when it resizes a `HeapBlock`.
 #[macro_export]
@@ -298,6 +305,8 @@ macro_rules! process_heap {
         pub type SecretHeap = $crate::heap::SecretHeap<HeapImports>;
         #[allow(dead_code)]
         pub type HeapBlock = $crate::heap::HeapBlock<HeapImports>;
+        #[allow(dead_code)]
+        pub type SecretBlock = $crate::heap::SecretBlock<HeapImports>;
     };
 }
 
@@ -445,6 +454,59 @@ impl<F: Family> Block<F> {
 impl<F: Family> Drop for Block<F> {
     fn drop(&mut self) {
         F::free(self.raw.get());
+    }
+}
+
+/// A process-heap block of secrets (key material, a key object, D623):
+/// wiped, then freed, on drop, until [`into_raw`](Self::into_raw) stores it
+/// in the object that owns it, which takes it back with
+/// [`from_raw`](Self::from_raw) and the length it recorded.
+pub struct SecretBlock<I: Imports> {
+    block: HeapBlock<I>,
+    len: u64,
+}
+
+impl<I: Imports> fmt::Debug for SecretBlock<I> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SecretBlock").field("addr", &self.block.addr()).field("len", &self.len).finish()
+    }
+}
+
+impl<I: Imports> SecretBlock<I> {
+    /// A block of `len` bytes, its contents undefined; `None` without
+    /// memory.
+    pub fn new(len: u64) -> Option<Self> {
+        Some(SecretBlock { block: HeapBlock::new(len)?, len })
+    }
+
+    /// A block of `len` zero bytes; `None` without memory.
+    pub fn new_zeroed(len: u64) -> Option<Self> {
+        Some(SecretBlock { block: HeapBlock::new_zeroed(len)?, len })
+    }
+
+    /// Take back `raw`, a block [`into_raw`](Self::into_raw) stored, whose
+    /// first `len` bytes are wiped when it is dropped; `None` for 0.
+    pub fn from_raw(raw: u64, len: u64) -> Option<Self> {
+        Some(SecretBlock { block: HeapBlock::from_raw(raw)?, len })
+    }
+
+    /// The block's guest address.
+    pub fn addr(&self) -> u64 {
+        self.block.addr()
+    }
+
+    /// Hand the block to the object that owns it.
+    pub fn into_raw(self) -> u64 {
+        let raw = self.block.addr();
+        // The block too: its owner frees it.
+        core::mem::forget(self);
+        raw
+    }
+}
+
+impl<I: Imports> Drop for SecretBlock<I> {
+    fn drop(&mut self) {
+        wipe(self.block.addr(), self.len);
     }
 }
 

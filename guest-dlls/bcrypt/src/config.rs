@@ -18,8 +18,8 @@
 //! `crate`'s `BCryptOpenAlgorithmProvider` and `BCryptEnumProviders` over
 //! [`cng::config::open`] (D639 item 5).
 
-use crate::imports as im;
-use crate::{ObjectAttributes, UnicodeString, process_heap, ptr};
+use crate::imports::{self as im, HeapBlock};
+use crate::{ObjectAttributes, UnicodeString, ptr};
 use alloc::vec::Vec;
 use cng::config::block::Block;
 use cng::config::ops::{self, Action, Buffer, Query, deliver};
@@ -50,7 +50,6 @@ const WAIT_ANY: u32 = 1;
 const CURRENT_PROCESS: u64 = u64::MAX;
 const NO_MORE_ENTRIES: u32 = 0x8000_001A;
 const BUFFER_OVERFLOW: u32 = 0x8000_0005;
-const HEAP_ZERO_MEMORY: u32 = 0x8;
 const OBJ_CASE_INSENSITIVE: u32 = 0x40;
 
 static ROOT: [u16; config::ROOT.len()] = crate::wide(config::ROOT);
@@ -603,12 +602,10 @@ fn query(q: Query, pcb: u64, pp: u64, answer: impl FnOnce(&mut NtRegistry) -> Re
     let d = deliver(q, &a, buf);
     match (d.action, &a) {
         (Action::Allocate(n), Ok(b)) => {
-            let p = im::RtlAllocateHeap(process_heap(), HEAP_ZERO_MEMORY, u64::from(n));
-            if p == 0 {
-                return NO_MEMORY;
-            }
-            b.write(p, ptr::bytes_mut(p, b.bytes.len()));
-            ptr::write_u64(pp, p);
+            let Some(p) = HeapBlock::new_zeroed(u64::from(n)) else { return NO_MEMORY };
+            b.write(p.addr(), ptr::bytes_mut(p.addr(), b.bytes.len()));
+            // The program's: BCryptFreeBuffer frees it.
+            ptr::write_u64(pp, p.into_raw());
         }
         (Action::Write, Ok(b)) => {
             let dst = ptr::read_u64(pp);

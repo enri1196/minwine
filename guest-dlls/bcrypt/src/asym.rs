@@ -15,9 +15,9 @@
 
 extern crate alloc;
 
-use crate::imports as im;
+use crate::imports::{self as im, SecretBlock};
 use crate::ptr;
-use crate::{process_heap, tag_at, units};
+use crate::{tag_at, units};
 use alloc::vec::Vec;
 use cng::asym::rsa::{self as crsa, Crypt, Scheme};
 use cng::asym::secret::{self as csec, Kdf};
@@ -29,7 +29,6 @@ use cng::state;
 use cng::status::*;
 use cng::tag;
 
-const HEAP_ZERO_MEMORY: u32 = 0x8;
 /// `BCRYPT_USE_SYSTEM_PREFERRED_RNG`.
 const SYSTEM_RNG: u32 = 0x2;
 
@@ -41,13 +40,6 @@ fn lock(h: u64) {
 
 fn unlock(h: u64) {
     ptr::store_u32(h + field::BUSY, 0);
-}
-
-fn wipe_free(block: u64, size: u64) {
-    if block != 0 {
-        ch::wipe(ptr::bytes_mut(block, size as usize));
-        im::RtlFreeHeap(process_heap(), 0, block);
-    }
 }
 
 /// Task 35's random source: `BCryptGenRandom` with the system's generator
@@ -111,45 +103,46 @@ fn material(h: u64) -> Result<Vec<u8>, u32> {
     r.map(|_| v)
 }
 
-/// A new process-heap block holding `m`.
-fn material_block(m: &[u8]) -> Result<u64, u32> {
-    let p = im::RtlAllocateHeap(process_heap(), 0, m.len().max(1) as u64);
-    if p == 0 {
-        return Err(NO_MEMORY);
-    }
-    ptr::copy(p, m.as_ptr() as u64, m.len() as u64);
+/// A new block holding `m`, a key's material: the key takes it with
+/// `into_raw`, `m.len()` its `COUNT`, and gives it back to
+/// [`material_back`].
+fn material_block(m: &[u8]) -> Result<SecretBlock, u32> {
+    let p = SecretBlock::new(m.len().max(1) as u64).ok_or(NO_MEMORY)?;
+    ptr::copy(p.addr(), m.as_ptr() as u64, m.len() as u64);
     Ok(p)
+}
+
+/// A material block a key held (its `BLOCK` and `COUNT`), taken back to be
+/// wiped and freed; `None` for none.
+fn material_back(block: u64, count: u32) -> Option<SecretBlock> {
+    SecretBlock::from_raw(block, u64::from(count))
 }
 
 /// Make a key object of `k` (and `m`, its material, if it has one) and
 /// publish it in `*out`.
 fn make_key(k: &Key, provider: u64, m: Option<&[u8]>, out: u64) -> u32 {
     let size = u64::from(ca::layout::SIZE);
-    let h = im::RtlAllocateHeap(process_heap(), HEAP_ZERO_MEMORY, size);
-    if h == 0 {
-        return NO_MEMORY;
-    }
-    let block = match m.map(material_block) {
-        Some(Ok(b)) => b,
-        Some(Err(e)) => {
-            im::RtlFreeHeap(process_heap(), 0, h);
-            return e;
-        }
-        None => 0,
+    let Some(key) = SecretBlock::new_zeroed(size) else { return NO_MEMORY };
+    let block = match m.map(material_block).transpose() {
+        Ok(b) => b,
+        Err(e) => return e,
     };
+    let h = key.addr();
     ptr::store_u32(h + field::KIND, object_kind::ASYMMETRIC_KEY);
     ptr::store_u32(h + field::ALG, k.alg as u32);
     ptr::store_u32(h + field::FLAGS, object_flag::PROVIDER_ALLOCATED);
     ptr::store_u32(h + field::BUSY, 0);
     ptr::store_u32(h + field::USED, size as u32);
     ptr::store_u64(h + field::PROVIDER, provider);
-    ptr::store_u64(h + field::BLOCK, block);
+    // The key's: `destroy` takes it back.
+    ptr::store_u64(h + field::BLOCK, block.map_or(0, SecretBlock::into_raw));
     ptr::store_u32(h + field::COUNT, m.map_or(0, |m| m.len() as u32));
     ptr::store_u32(h + field::EXTRA, size as u32);
     store_words(h, k);
     // The tag last: the key is a handle only once it is whole.
     ptr::store_u32(h + field::TAG, tag::KEY);
-    ptr::write_u64(out, h);
+    // The program's handle: BCryptDestroyKey takes it back (`destroy`).
+    ptr::write_u64(out, key.into_raw());
     SUCCESS
 }
 
@@ -169,10 +162,8 @@ fn asym_key(h: u64, not_asym: u32) -> Result<Key, u32> {
 /// `BCryptDestroyKey`'s kind-5 row (the tag is cleared already): the
 /// material and the object are wiped and freed.
 pub fn destroy(h: u64) {
-    let block = ptr::load_u64(h + field::BLOCK);
-    let n = ptr::load_u32(h + field::COUNT);
-    wipe_free(block, u64::from(n));
-    wipe_free(h, u64::from(ca::layout::SIZE));
+    drop(material_back(ptr::load_u64(h + field::BLOCK), ptr::load_u32(h + field::COUNT)));
+    drop(SecretBlock::from_raw(h, u64::from(ca::layout::SIZE)));
 }
 
 // ------------------------------------------------------------ generation and import
@@ -236,25 +227,27 @@ pub extern "system" fn BCryptFinalizeKeyPair(h: u64, flags: u32) -> u32 {
         }
     };
     lock(h);
-    let old = (ptr::load_u64(h + field::BLOCK), ptr::load_u32(h + field::COUNT));
     let st = if Stage::of_word(ptr::load_u32(h + ca::layout::STATE)) == Some(Stage::Pending) {
-        ptr::store_u64(h + field::BLOCK, block);
+        // The parameters the pending key held.
+        let old = material_back(ptr::load_u64(h + field::BLOCK), ptr::load_u32(h + field::COUNT));
+        // The key's now: `destroy` takes it back.
+        ptr::store_u64(h + field::BLOCK, block.into_raw());
         ptr::store_u32(h + field::COUNT, m.len() as u32);
         ptr::store_u32(h + ca::layout::STATE, Stage::Private.word());
-        SUCCESS
+        Ok(old)
     } else {
-        // Another thread finalized it first.
-        INVALID_HANDLE
+        // Another thread finalized it first: the new block is dropped.
+        Err(INVALID_HANDLE)
     };
     unlock(h);
-    if st == SUCCESS {
-        // The parameters the pending key held.
-        wipe_free(old.0, u64::from(old.1));
-    } else {
-        wipe_free(block, m.len() as u64);
-    }
     wipe_vec(&mut m);
-    st
+    match st {
+        Ok(old) => {
+            drop(old);
+            SUCCESS
+        }
+        Err(e) => e,
+    }
 }
 
 /// `NTSTATUS BCryptImportKeyPair(BCRYPT_ALG_HANDLE hAlgorithm,
@@ -1097,7 +1090,7 @@ pub fn set_property(h: u64, name: u64, input: u64, cb_input: u32, flags: u32) ->
         return SUCCESS;
     }
     // DH and DSA parameters become the pending key's material.
-    let block = match &change {
+    let mut block = match &change {
         SetKey::Params(_, m) => match material_block(m) {
             Ok(b) => Some((b, m.len() as u32)),
             Err(e) => return e,
@@ -1121,9 +1114,10 @@ pub fn set_property(h: u64, name: u64, input: u64, cb_input: u32, flags: u32) ->
         },
         Some(now) if now.stage == Stage::Pending => {
             store_words(h, &ca::with(now, &change));
-            if let Some((b, n)) = block {
-                old = Some((ptr::load_u64(h + field::BLOCK), ptr::load_u32(h + field::COUNT)));
-                ptr::store_u64(h + field::BLOCK, b);
+            if let Some((b, n)) = block.take() {
+                old = material_back(ptr::load_u64(h + field::BLOCK), ptr::load_u32(h + field::COUNT));
+                // The key's now: `destroy` takes it back.
+                ptr::store_u64(h + field::BLOCK, b.into_raw());
                 ptr::store_u32(h + field::COUNT, n);
             }
             SUCCESS
@@ -1131,12 +1125,8 @@ pub fn set_property(h: u64, name: u64, input: u64, cb_input: u32, flags: u32) ->
         _ => NOT_SUPPORTED,
     };
     unlock(h);
-    match (st, old, block) {
-        (SUCCESS, Some((b, n)), _) => wipe_free(b, u64::from(n)),
-        (SUCCESS, None, _) => {}
-        (_, _, Some((b, n))) => wipe_free(b, u64::from(n)),
-        _ => {}
-    }
+    // The material replaced, or the new block not taken, wiped and freed.
+    drop((old, block));
     st
 }
 
@@ -1210,11 +1200,11 @@ pub extern "system" fn BCryptSecretAgreement(private: u64, public: u64, out: u64
         Err(e) => return e,
     };
     let size = u64::from(csec::layout::SIZE);
-    let s = im::RtlAllocateHeap(process_heap(), HEAP_ZERO_MEMORY, size);
-    if s == 0 {
+    let Some(secret) = SecretBlock::new_zeroed(size) else {
         wipe_vec(&mut z);
         return NO_MEMORY;
-    }
+    };
+    let s = secret.addr();
     ptr::store_u32(s + field::ALG, kp.alg as u32);
     ptr::store_u32(s + field::FLAGS, 0);
     ptr::store_u32(s + field::BUSY, 0);
@@ -1224,7 +1214,8 @@ pub extern "system" fn BCryptSecretAgreement(private: u64, public: u64, out: u64
     ptr::copy(s + csec::layout::Z, z.as_ptr() as u64, z.len() as u64);
     wipe_vec(&mut z);
     ptr::store_u32(s + field::TAG, tag::SECRET);
-    ptr::write_u64(out, s);
+    // The program's handle: BCryptDestroySecret takes it back.
+    ptr::write_u64(out, secret.into_raw());
     SUCCESS
 }
 
@@ -1267,7 +1258,7 @@ pub extern "system" fn BCryptDestroySecret(h: u64) -> u32 {
     if !secret_ok(h) || !ptr::cas_u32(h + field::TAG, tag::SECRET, 0) {
         return INVALID_HANDLE;
     }
-    wipe_free(h, u64::from(csec::layout::SIZE));
+    drop(SecretBlock::from_raw(h, u64::from(csec::layout::SIZE)));
     SUCCESS
 }
 
