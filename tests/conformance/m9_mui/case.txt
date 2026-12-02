@@ -22,9 +22,14 @@
 # 2); the program's header names each. Native run: gh workflow run
 # m9-inherit-windows.yml --ref master -f programs=m9_mui
 # -f runner=windows-2025 (build 26100).
+# Native run r1 (46956539809, m9-inherit-windows, windows-2025 build
+# 26100, built from d407491, this source; docs/m9-evidence/
+# task41-mui-case-r1-windows/m9_mui/) compared all 943 lines
+# (`m9 mui: pass`, exit 0): it is the case's windows-evidence.
 exe = m9_mui.exe
 since = M9
 oracle = no
 timeout-seconds = 180
 profiles = no-display native-windows
 release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task41-mui-case-r1-windows/m9_mui
