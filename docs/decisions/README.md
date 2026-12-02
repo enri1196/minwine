@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-653 entries: 642 active, 11 superseded.
+654 entries: 643 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -678,5 +678,6 @@ is in `claude.md`, section "Decisions".
 | D663 | M9 Task 40: RtlConsoleMultiByteToUnicodeN: the export run, and a native probe of its behaviour | active | M9 | D664 | — | [D663-m9-task-40-rtlconsolemultibytetounicoden-the-export-run-and-a-native-probe-of-its-behaviour.md](D663-m9-task-40-rtlconsolemultibytetounicoden-the-export-run-and-a-native-probe-of-its-behaviour.md) |
 | D664 | M9 Task 40: RtlConsoleMultiByteToUnicodeN applied: the ANSI code page, a control-character flag, and truncation without error (amends D663) | active | M9 | — | — | [D664-m9-task-40-rtlconsolemultibytetounicoden-applied-the-ansi-code-page-a-control-character-flag-and-truncation-without-error-amends-d663.md](D664-m9-task-40-rtlconsolemultibytetounicoden-applied-the-ansi-code-page-a-control-character-flag-and-truncation-without-error-amends-d663.md) |
 | D665 | M9 Task 40 close-out: a terminal-backed console replaces D57's no-console model; the recorded differences and the interpretations that remain (amends D57) | active | M9 | — | — | [D665-m9-task-40-close-out-a-terminal-backed-console-replaces-d57-s-no-console-model-the-recorded-differences-and-the-interpretations-that-remain-amends-d57.md](D665-m9-task-40-close-out-a-terminal-backed-console-replaces-d57-s-no-console-model-the-recorded-differences-and-the-interpretations-that-remain-amends-d57.md) |
+| D666 | M9 Task 41 slice 1: the UI-language model to build, and native probes r1 | active | M9 | — | — | [D666-m9-task-41-slice-1-the-ui-language-model-to-build-and-native-probes-r1.md](D666-m9-task-41-slice-1-the-ui-language-model-to-build-and-native-probes-r1.md) |
 
 <!-- index:end -->
