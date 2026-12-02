@@ -1406,10 +1406,11 @@ guests.
 
 - **The child bootstrap (D271, D274; `crates/runtime/src/children.rs`).** A
   `SOCK_SEQPACKET` socketpair carries a 32-byte hello (`MWBOOT\0\1`, protocol
-  version 2 since D328, 3 since D651, 4 since D655, descriptor count, metadata length) with `SCM_RIGHTS`
+  version 2 since D328, 3 since D651, 4 since D655, 5 since D662, descriptor count, metadata length) with `SCM_RIGHTS`
   descriptors in batches of at most 253; descriptor 0 is a memfd sealed with
-  `SHRINK|GROW|WRITE|SEAL` holding the metadata (`MWBOOTMD`, version 4,
-  tagged critical sections: process ids and flags, image, command line,
+  `SHRINK|GROW|WRITE|SEAL` holding the metadata (`MWBOOTMD`, version 5,
+  tagged critical sections: process ids and flags (since D662 the child's
+  initial `ConsoleFlags`, bit 0 only, after the thread flags), image, command line,
   environment, current directory, prefix, standard handles, family, handle
   records), descriptor 1 the family arena, the rest one per file object,
   directory or section backing. The child answers `MWBOOTOK` and an
@@ -4417,8 +4418,10 @@ is not checked`.
   process without a console keeps the default actions (D280).
 - **`ConsoleFlags`** (`RTL_USER_PROCESS_PARAMETERS` 0x18, D654 item 2): bit
   0 is `SetConsoleCtrlHandler(NULL, TRUE)`'s, set and cleared in place by
-  kernelbase; a child created with `CREATE_NEW_PROCESS_GROUP` (0x200) starts
-  with it set, any other process with 0.
+  kernelbase; a child starts with its creator's bit 0 (D662 item 1), and
+  one created with `CREATE_NEW_PROCESS_GROUP` (0x200) on its creator's
+  console with it set (not with a new console, D662 item 2); a process
+  started by `minwine run` with 0.
 - **`NtReadFile` of a console input handle** is the console's cooked read
   (D652 items 3 and 5): bytes through the input code page; a line starting
   with Ctrl-Z is 0 bytes; the same request, cancels and

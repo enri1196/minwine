@@ -11,7 +11,10 @@
 //!   the virtual key and scan code of `VkKeyScanW` in the layout (Shift and
 //!   AltGr in the control-key state); one the layout cannot type has VK 0
 //!   and scan 0.
-//! - `CR` is `VK_RETURN`; `DEL` and `BS` are `VK_BACK` with character 8;
+//! - `CR` is `VK_RETURN`; `LF` is Ctrl+Enter, four records: `VK_CONTROL`
+//!   down, `VK_RETURN` down and up with character `0x0A`, `VK_CONTROL` up
+//!   (D662 item 4, r4 `lf-line-rec-4..7`); `DEL` and `BS` are `VK_BACK`
+//!   with character 8;
 //!   `TAB` is `VK_TAB`; the other C0 bytes are Ctrl and the letter's key
 //!   (`LEFT_CTRL_PRESSED`, the control character).
 //! - Cursor and editing keys (`CSI A..D H F`, `SS3 A..D H F`, `CSI n ~`)
@@ -59,6 +62,7 @@ const VK_TAB: u16 = 0x09;
 const VK_RETURN: u16 = 0x0D;
 const VK_ESCAPE: u16 = 0x1B;
 const VK_SPACE: u16 = 0x20;
+const VK_CONTROL: u16 = 0x11;
 
 /// A key's virtual key and scan code.
 #[derive(Clone, Copy)]
@@ -177,6 +181,14 @@ fn character(out: &mut Vec<Parsed>, layout: &Layout, c: u32, extra: u32) {
     let scan_of = |vk: u16| layout.map_virtual_key(u32::from(vk), 0).unwrap_or(0) as u16;
     match c {
         0x0D => press(out, key(VK_RETURN, scan_of(VK_RETURN), false), 0x0D, extra),
+        0x0A => {
+            // Ctrl+Enter (D662 item 4): Ctrl's own records around Return's.
+            let ctrl = KeyEvent { down: true, repeat: 1, vk: VK_CONTROL, scan: scan_of(VK_CONTROL), ch: 0, state: 0 };
+            let with = extra | ks::LEFT_CTRL_PRESSED;
+            out.push(Parsed::Record(InputRecord::key(KeyEvent { state: with, ..ctrl })));
+            press(out, key(VK_RETURN, scan_of(VK_RETURN), false), 0x0A, with);
+            out.push(Parsed::Record(InputRecord::key(KeyEvent { down: false, state: extra, ..ctrl })));
+        }
         0x09 => press(out, key(VK_TAB, scan_of(VK_TAB), false), 0x09, extra),
         0x08 | 0x7F => press(out, key(VK_BACK, scan_of(VK_BACK), false), 0x08, extra),
         0x00 => press(out, key(VK_SPACE, scan_of(VK_SPACE), false), 0, extra | ks::LEFT_CTRL_PRESSED),
@@ -441,6 +453,30 @@ mod tests {
 
     fn k(down: bool, vk: u16, scan: u16, ch: u16, state: u32) -> KeyEvent {
         KeyEvent { down, repeat: 1, vk, scan, ch, state }
+    }
+
+    #[test]
+    fn a_line_feed_is_ctrl_enter() {
+        // D662 item 4, r4 `lf-line-rec-0..13` for "ab\ncd\r".
+        assert_eq!(
+            keys(b"ab\ncd\r", false),
+            [
+                k(true, 0x41, 0x1E, 0x61, 0),
+                k(false, 0x41, 0x1E, 0x61, 0),
+                k(true, 0x42, 0x30, 0x62, 0),
+                k(false, 0x42, 0x30, 0x62, 0),
+                k(true, 0x11, 0x1D, 0, 0x8),
+                k(true, 0xD, 0x1C, 0xA, 0x8),
+                k(false, 0xD, 0x1C, 0xA, 0x8),
+                k(false, 0x11, 0x1D, 0, 0),
+                k(true, 0x43, 0x2E, 0x63, 0),
+                k(false, 0x43, 0x2E, 0x63, 0),
+                k(true, 0x44, 0x20, 0x64, 0),
+                k(false, 0x44, 0x20, 0x64, 0),
+                k(true, 0xD, 0x1C, 0xD, 0),
+                k(false, 0xD, 0x1C, 0xD, 0),
+            ]
+        );
     }
 
     #[test]

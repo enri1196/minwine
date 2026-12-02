@@ -623,6 +623,84 @@ fn input_call_malicious_arguments() {
     assert_eq!(none.count(STD_INPUT), Err(NtStatus::INVALID_HANDLE));
 }
 
+/// D662 item 4: a line feed from the terminal is Ctrl+Enter (r4
+/// `lf-line-rec-*`), and a cooked line drops it without ending (r4
+/// `lf-line-read-1` "abcd\r\n", `-read-2` waits).
+#[test]
+fn a_line_feed_is_ctrl_enter_and_does_not_end_a_line() {
+    let (mut t, mut master) = with_console("cin-lf-line");
+    t.set_in_mode(STD_INPUT, 0x1F7);
+    t.type_in(&mut master, b"ab\ncd\r");
+    // `lf-line-peek 1 0 n=14`.
+    let (s, recs) = t.input_records(STD_INPUT, rf::NOREMOVE, 64);
+    assert_eq!(s, NtStatus::SUCCESS);
+    let k = |down, vk, scan, ch, state| KeyEvent { down, repeat: 1, vk, scan, ch, state };
+    let want = [
+        k(true, 0x41, 0x1E, 0x61, 0),
+        k(false, 0x41, 0x1E, 0x61, 0),
+        k(true, 0x42, 0x30, 0x62, 0),
+        k(false, 0x42, 0x30, 0x62, 0),
+        // `lf-line-rec-4..7`.
+        k(true, 0x11, 0x1D, 0, 0x8),
+        k(true, 0xD, 0x1C, 0xA, 0x8),
+        k(false, 0xD, 0x1C, 0xA, 0x8),
+        k(false, 0x11, 0x1D, 0, 0),
+        k(true, 0x43, 0x2E, 0x63, 0),
+        k(false, 0x43, 0x2E, 0x63, 0),
+        k(true, 0x44, 0x20, 0x64, 0),
+        k(false, 0x44, 0x20, 0x64, 0),
+        k(true, 0xD, 0x1C, 0xD, 0),
+        k(false, 0xD, 0x1C, 0xD, 0),
+    ];
+    assert_eq!(recs.iter().map(|r| r.as_key().unwrap()).collect::<Vec<_>>(), want);
+    // `lf-line-read-1 1 0 n=6 text=abcd\r\n`; no line is left, only the
+    // Return's key-up record.
+    assert_eq!(t.read_w(64), (NtStatus::SUCCESS, "abcd\r\n".into()));
+    let (_, recs) = t.input_records(STD_INPUT, rf::NOREMOVE, 64);
+    assert!(recs.iter().all(|r| r.as_key().is_some_and(|k| !k.down)), "{recs:?}");
+}
+
+/// D662 item 4: typeahead the cooked terminal held when minwine took its
+/// input side went through `ICRNL`, so its line feeds are Return again;
+/// with `ICRNL` clear in the saved state they stay Ctrl+Enter.
+#[test]
+fn typeahead_from_before_the_take_is_translated_by_the_saved_icrnl() {
+    for icrnl in [true, false] {
+        let pty = sys::tty::open_pty().unwrap();
+        let cooked = sys::tty::tcgetattr(pty.slave.as_fd()).unwrap();
+        assert!(cooked.maps_cr_to_nl(), "a fresh PTY maps CR to NL");
+        let saved = cooked.with_cr_to_nl(icrnl);
+        sys::tty::tcsetattr(pty.slave.as_fd(), &saved).unwrap();
+        let mut t = T::new("cin-typeahead-icrnl");
+        t.b.create_console(pty.slave.try_clone().unwrap(), &[], [true; 3]).unwrap();
+        let mut master = std::fs::File::from(pty.master);
+        // Typed while cooked: with ICRNL the line discipline queues "xy\n"
+        // for "xy\r"; without it "xy\n" is what was typed.
+        master.write_all(if icrnl { b"xy\r" } else { b"xy\n" }).unwrap();
+        let t0 = Instant::now();
+        while sys::tty::pending_bytes(pty.slave.as_fd()).unwrap() < 3 {
+            assert!(t0.elapsed() < Duration::from_secs(5), "the line never came");
+            sleep(Duration::from_millis(1));
+        }
+        // The first input use takes the terminal: the typeahead is parsed.
+        if icrnl {
+            assert_eq!(t.count(STD_INPUT), Ok(6), "x, y, Return");
+            assert_eq!(t.read_w(64), (NtStatus::SUCCESS, "xy\r\n".into()));
+        } else {
+            assert_eq!(t.count(STD_INPUT), Ok(8), "x, y, Ctrl+Enter");
+            let (_, recs) = t.input_records(STD_INPUT, rf::NOREMOVE, 16);
+            let k = recs[5].as_key().unwrap();
+            assert_eq!((k.vk, k.ch, k.state), (0xD, 0xA, 0x8));
+        }
+        // Later bytes are raw: a line feed is Ctrl+Enter.
+        t.flush_input(STD_INPUT);
+        t.type_in(&mut master, b"\n");
+        assert_eq!(t.count(STD_INPUT), Ok(4));
+        drop(t);
+        assert_eq!(sys::tty::tcgetattr(pty.slave.as_fd()).unwrap(), saved, "restored");
+    }
+}
+
 // ------------------------------------------------------------ the terminal's state
 
 #[test]

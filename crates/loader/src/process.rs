@@ -203,8 +203,9 @@ pub struct ProcessParams {
     /// `ConsoleHandle`: NULL without a console, else
     /// `nt_types::console::CONNECTION_MARKER` (D651 item 1).
     pub console_handle: u64,
-    /// `ConsoleFlags`: bit 0 for a `CREATE_NEW_PROCESS_GROUP` child, which
-    /// starts with `CTRL_C_EVENT` ignored (D654 item 2).
+    /// `ConsoleFlags`: bit 0, `CTRL_C_EVENT` ignored, inherited from the
+    /// creator and set for a `CREATE_NEW_PROCESS_GROUP` child on its
+    /// creator's console (D654 item 2, D662 item 1).
     pub console_flags: u32,
 }
 

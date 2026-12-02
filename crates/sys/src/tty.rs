@@ -91,6 +91,16 @@ impl Termios {
         self
     }
 
+    /// This state with `ICRNL` set or cleared: what a test asks for.
+    pub fn with_cr_to_nl(mut self, on: bool) -> Termios {
+        if on {
+            self.0.c_iflag |= libc::ICRNL;
+        } else {
+            self.0.c_iflag &= !libc::ICRNL;
+        }
+        self
+    }
+
     /// The input side of this state as a console owns it (D652 item 1):
     /// `ICANON`, `ECHO`, `ECHONL`, `IEXTEN` and `ISIG` off; `ICRNL`, `INLCR`,
     /// `IGNCR`, `ISTRIP` and `IXON` off; `VMIN` 1, `VTIME` 0. Output flags
@@ -119,6 +129,12 @@ impl Termios {
     /// (`OPOST` and `ONLCR`)?
     pub fn output_returns(&self) -> bool {
         self.0.c_oflag & libc::OPOST != 0 && self.0.c_oflag & libc::ONLCR != 0
+    }
+
+    /// Does the line discipline turn a typed carriage return into a line
+    /// feed (`ICRNL`)?
+    pub fn maps_cr_to_nl(&self) -> bool {
+        self.0.c_iflag & libc::ICRNL != 0
     }
 
     /// Is signal generation on (`ISIG`)?

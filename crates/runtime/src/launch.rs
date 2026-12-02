@@ -115,16 +115,16 @@ pub(crate) fn console_group(flags: u32, pid: u32, creator: u32) -> u32 {
     if flags & cp::CREATE_NEW_PROCESS_GROUP != 0 { pid } else { creator }
 }
 
-/// The child's initial `ConsoleFlags` (D654 item 2): bit 0, `CTRL_C_EVENT`
-/// ignored, with `CREATE_NEW_PROCESS_GROUP` (r1
-/// `grand-group-params consoleflags=0x1`); clear otherwise (r1
-/// `grand-nohandler-params 0x0`).
-pub fn initial_console_flags(flags: u32) -> u32 {
-    if flags & cp::CREATE_NEW_PROCESS_GROUP != 0 {
-        nt_types::layout::process_parameters::CONSOLE_IGNORE_CTRL_C
-    } else {
-        0
-    }
+/// The child's initial `ConsoleFlags` (D654 item 2 as D662 item 1 amends
+/// it): bit 0, `CTRL_C_EVENT` ignored, is the creator's bit, whatever the
+/// creation flags (r4 `ctrl-inherit-grand-ign-*-params consoleflags=0x1`,
+/// `grand-clr-zero-params 0x0`). `CREATE_NEW_PROCESS_GROUP` sets it too
+/// when the child shares its creator's console (`shares`; r1
+/// `grand-group-params consoleflags=0x1`), not with a console of its own
+/// (D662 item 2, r4 `newconsole-group-grand-with-group-params 0x0`).
+pub fn initial_console_flags(flags: u32, creator_ignores: bool, shares: bool) -> u32 {
+    let group = flags & cp::CREATE_NEW_PROCESS_GROUP != 0 && shares;
+    if creator_ignores || group { nt_types::layout::process_parameters::CONSOLE_IGNORE_CTRL_C } else { 0 }
 }
 
 /// The creation flags of D278's table: refused, invalid, or accepted.
@@ -199,6 +199,8 @@ impl<H: Host> Runtime<H> {
         check_flags(req.creation_flags)?;
         let inherit = req.flags & cp::FLAG_INHERIT_HANDLES != 0;
         let plan = std_plan(req, inherit);
+        // The creator's ignore bit, which every child inherits (D662 item 1).
+        let creator_ignores = self.ignores_ctrl_c();
         if req.handle_list.is_some() && !inherit {
             return Err(NtStatus::INVALID_PARAMETER);
         }
@@ -293,6 +295,11 @@ impl<H: Host> Runtime<H> {
             member: export.member,
             creation_flags: req.creation_flags,
             thread_flags: suspended as u32,
+            console_flags: initial_console_flags(
+                req.creation_flags,
+                creator_ignores,
+                req.pseudoconsole.is_none() && attaches(req.creation_flags),
+            ),
             image: req.image.clone(),
             command_line: req.command_line.clone(),
             environment: req.environment.clone(),

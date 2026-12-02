@@ -196,6 +196,7 @@ fn spawn_child_in(nt: &mut Nt, dir: &Path, role: &str, test: &str, new_group: bo
         member: export.member,
         creation_flags: if new_group { CREATE_NEW_PROCESS_GROUP } else { 0 },
         thread_flags: 0,
+        console_flags: 0,
         image: units(r"C:\app\child.exe"),
         command_line: units("child.exe"),
         environment: env,
@@ -878,6 +879,7 @@ fn spawn_with(
         member: export.member,
         creation_flags: flags,
         thread_flags: 0,
+        console_flags: 0,
         image: units(r"C:\app\child.exe"),
         command_line: units("child.exe"),
         environment: env,
@@ -1001,6 +1003,14 @@ fn role_console_flags_child() {
             assert_eq!(console_call(&mut c, Handle(4), op::GET_MODE, &[]).0, NtStatus::INVALID_HANDLE);
             let group = if role == "cflags-newgroup" { me } else { 0 };
             assert_eq!(console.group(), group);
+            // D662 item 2 (r4 `newconsole-group-grand-with-group-gen-break-self
+            // 1 0`, `-alone-gen-break-self 0 87`): with a new group the child
+            // leads it on its new console; without, its id names no group.
+            let v = [1u32.to_le_bytes(), me.to_le_bytes()].concat();
+            c.m.write(BUF + 0x200, &v).unwrap();
+            let gen_call = [0, nt_types::console::ctrl_op::GENERATE as u64, BUF + 0x200, 8, 0, 0, 0];
+            let want = if role == "cflags-newgroup" { NtStatus::SUCCESS } else { NtStatus::INVALID_PARAMETER };
+            assert_eq!(c.call(Sysno::MinwineConsole, &gen_call), want, "{role}");
             // The original title is the child's image path (D651 item 6).
             c.m.write(BUF + 0x100, &[0; 64]).unwrap();
             let st = c.call(Sysno::MinwineConsole, &[0, op::GET_TITLE as u64, BUF, 4, BUF + 0x100, 64, 0]);

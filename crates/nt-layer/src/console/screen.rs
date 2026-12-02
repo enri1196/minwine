@@ -11,17 +11,22 @@
 //!   C0 control is stored as its CP437 glyph (`ESC` is "←", r1
 //!   `write-screen-vt-off`). A full row wraps at once: the cursor is at
 //!   column 0 of the next row. Without `ENABLE_WRAP_AT_EOL_OUTPUT` the
-//!   cursor returns to column 0 of the same row (r1 `write-screen-wrap-0x1`
-//!   cursor 5,5 after 85 characters).
-//! - **VT on**: the sequences [`Vt`] lists act on the grid and pass to the
+//!   cursor returns to the column where the current write began, on the
+//!   same row, and the write goes on there (D662 item 5: r4
+//!   `nowrap-legacy-*-0x1`; r1 `write-screen-wrap-0x1` cursor 5,5 after 85
+//!   characters from column 0).
+//! - **VT on** (`ENABLE_VIRTUAL_TERMINAL_PROCESSING` with
+//!   `ENABLE_PROCESSED_OUTPUT`; without it `0x4` changes nothing, D662
+//!   item 3): the sequences [`Vt`] lists act on the grid and pass to the
 //!   terminal; others pass and leave the grid as it was (a recorded limit).
 //!   A full row's wrap is delayed until the next character, as a VT
 //!   terminal's is; without wrap the last column is overwritten (r1
 //!   `write-screen-wrap-0x5` cursor 79,5). C0 controls other than `BEL`,
 //!   `BS`, `HT`, `LF`, `CR` and `ESC`, and `DEL`, are dropped.
-//! - **Unprocessed output** (no `ENABLE_PROCESSED_OUTPUT`, VT off): every
-//!   unit is stored as its own code and moves the cursor one column; the
-//!   terminal gets a control's CP437 glyph (D658 item 3).
+//! - **Unprocessed output** (no `ENABLE_PROCESSED_OUTPUT`, whatever bit
+//!   `0x4` says): every unit is stored as its own code and moves the cursor
+//!   one column; the terminal gets a control's CP437 glyph (D658 item 3,
+//!   r4 `vt-unprocessed-*`). The row's end is legacy output's.
 //! - **Width.** East Asian wide and fullwidth characters and characters
 //!   outside the BMP take two cells: the leading one marked
 //!   `COMMON_LVB_LEADING_BYTE`, the trailing one `COMMON_LVB_TRAILING_BYTE`
@@ -333,6 +338,15 @@ fn push_units(out: &mut Vec<u8>, units: &[u16]) {
     }
 }
 
+/// Does output mode `m` interpret VT sequences? Only with
+/// `ENABLE_PROCESSED_OUTPUT` and `ENABLE_VIRTUAL_TERMINAL_PROCESSING` both
+/// set (D662 item 3): without processing, `0x4` changes nothing and the
+/// output is unprocessed (D658 item 3).
+pub fn vt_applies(m: u32) -> bool {
+    let both = mode::ENABLE_PROCESSED_OUTPUT | mode::ENABLE_VIRTUAL_TERMINAL_PROCESSING;
+    m & both == both
+}
+
 /// A write in progress: the grid, the buffer, the terminal and its bytes.
 #[allow(missing_debug_implementations)]
 pub struct Writer<'a, G: Grid> {
@@ -340,6 +354,9 @@ pub struct Writer<'a, G: Grid> {
     pub buf: &'a mut Buffer,
     pub term: &'a mut Term,
     pub out: &'a mut Vec<u8>,
+    /// The column where the current [`Writer::write`] began: legacy output
+    /// without wrap returns there at the row's end (D662 item 5).
+    pub began: i32,
 }
 
 impl<G: Grid> Writer<'_, G> {
@@ -353,8 +370,10 @@ impl<G: Grid> Writer<'_, G> {
         self.buf.mode & mode::ENABLE_WRAP_AT_EOL_OUTPUT != 0
     }
 
+    /// VT processing applies only with processed output (D662 item 3, r4
+    /// `vt-unprocessed-*`): both bits.
     fn vt_on(&self) -> bool {
-        self.buf.mode & mode::ENABLE_VIRTUAL_TERMINAL_PROCESSING != 0
+        vt_applies(self.buf.mode)
     }
 
     fn fill(&self) -> Cell {
@@ -452,9 +471,16 @@ impl<G: Grid> Writer<'_, G> {
                 self.emit(b"\r\n");
                 self.line_feed();
             } else {
-                // r1 `write-screen-wrap-0x1`: back to column 0 of the row.
-                self.buf.x = 0;
+                // Back to the column where this write began, and on there
+                // (D662 item 5: r4 `nowrap-legacy-*-0x1`, r1
+                // `write-screen-wrap-0x1` cursor 5,5 after 85 characters
+                // from column 0).
+                self.buf.x = self.began.clamp(0, w - 1);
                 self.emit(b"\r");
+                if self.buf.x > 0 {
+                    let cuf = format!("\x1b[{}C", self.buf.x);
+                    self.emit(cuf.as_bytes());
+                }
             }
         }
     }
@@ -475,6 +501,7 @@ impl<G: Grid> Writer<'_, G> {
 
     /// Write `units` through the buffer's output mode (D653 item 2).
     pub fn write(&mut self, units: &[u16]) {
+        self.began = self.buf.x;
         let mut i = 0;
         while i < units.len() {
             let u = units[i];
@@ -493,7 +520,7 @@ impl<G: Grid> Writer<'_, G> {
 
     fn unit(&mut self, c: u32) {
         let m = self.buf.mode;
-        if m & mode::ENABLE_VIRTUAL_TERMINAL_PROCESSING != 0 {
+        if vt_applies(m) {
             if self.buf.vt.state != vt_state::GROUND || c == 0x1B {
                 return self.vt_feed(c);
             }
@@ -937,7 +964,7 @@ mod tests {
         let mut b = Buffer { mode: m, x: at.0, y: at.1, ..Buffer::default() };
         let mut t = Term::default();
         let mut out = Vec::new();
-        Writer { grid: &mut g, buf: &mut b, term: &mut t, out: &mut out }.write(&units(s));
+        Writer { grid: &mut g, buf: &mut b, term: &mut t, out: &mut out, began: 0 }.write(&units(s));
         (g, b, out)
     }
 
@@ -998,6 +1025,54 @@ mod tests {
     }
 
     #[test]
+    fn vt_needs_processed_output() {
+        // D662 item 3, r4 `vt-unprocessed-screen-sgr-0x4` and `-0x6`: the
+        // sequence's units stored, cursor 11, attributes 0x7.
+        for m in [0x4, 0x6] {
+            let (g, b, _) = run(m, (0, 2), "A\x1b[1mB\x1b[0mC");
+            assert_eq!((b.x, b.y, g.row(2)), (11, 2, "A\u{1b}[1mB\u{1b}[0mC".into()), "mode {m:#x}");
+            assert!((0..11).all(|x| g.get(x, 2).attr == 0x7));
+            // `vt-unprocessed-screen-lf-*`: "A\nB" is three cells, cursor
+            // 3,4, the next row empty.
+            let (g, b, _) = run(m, (0, 4), "A\nB");
+            assert_eq!((b.x, b.y, g.row(4), g.row(5)), (3, 4, "A\nB".into(), String::new()), "mode {m:#x}");
+            assert!((0..3).all(|x| g.get(x, 4).attr == 0x7));
+        }
+        assert!(!vt_applies(0x4) && !vt_applies(0x6) && vt_applies(0x5) && vt_applies(0x7));
+    }
+
+    #[test]
+    fn legacy_no_wrap_returns_to_the_write_start() {
+        // D662 item 5, r4 `nowrap-legacy-*`: eight writes of "0123456789"
+        // from column 0 of row 5, then "ABCDE".
+        let digits = units("0123456789");
+        for (m, cursor, row, end) in
+            [(0x1, 70, "0123456789".repeat(7) + "ABCDE56789", 75), (0x5, 79, "0123456789".repeat(7) + "012345678E", 79)]
+        {
+            let mut g = VecGrid::new(80, 25);
+            let mut b = Buffer { mode: m, y: 5, ..Buffer::default() };
+            let mut t = Term::default();
+            let mut out = Vec::new();
+            for _ in 0..8 {
+                Writer { grid: &mut g, buf: &mut b, term: &mut t, out: &mut out, began: 0 }.write(&digits);
+            }
+            assert_eq!((b.x, b.y), (cursor, 5), "digits-{m:#x}");
+            Writer { grid: &mut g, buf: &mut b, term: &mut t, out: &mut out, began: 0 }.write(&units("ABCDE"));
+            assert_eq!((b.x, b.y, g.row(5), g.row(6)), (end, 5, row, String::new()), "row-{m:#x}");
+        }
+        // r1 `write-screen-wrap-0x1`: one 85-character write from column 0
+        // ends at column 5, its last five over columns 0 to 4.
+        let s = format!("{}{}", "w".repeat(80), "zzzzz");
+        let (g, b, _) = run(0x1, (0, 5), &s);
+        assert_eq!((b.x, b.y, g.row(5)), (5, 5, format!("zzzzz{}", "w".repeat(75))));
+        // From column 10: back to 10.
+        let (g, b, out) = run(0x1, (10, 3), &"q".repeat(75));
+        assert_eq!((b.x, b.y), (15, 3));
+        assert_eq!(g.row(3), format!("{}{}", " ".repeat(10), "q".repeat(70)));
+        assert!(String::from_utf8_lossy(&out).contains("\r\x1b[10C"));
+    }
+
+    #[test]
     fn unprocessed_output_stores_the_codes_and_shows_glyphs() {
         // r2 `write-unprocessed-*`: every C0 and 0x7F one cell, cursor 3.
         for m in [0x0, 0x2] {
@@ -1007,7 +1082,7 @@ mod tests {
                 let mut b = Buffer { mode: m, y: 2, ..Buffer::default() };
                 let mut t = Term::default();
                 let mut out = Vec::new();
-                Writer { grid: &mut g, buf: &mut b, term: &mut t, out: &mut out }.write(&s);
+                Writer { grid: &mut g, buf: &mut b, term: &mut t, out: &mut out, began: 0 }.write(&s);
                 assert_eq!((b.x, b.y), (3, 2), "{c:#x}");
                 assert_eq!([g.get(0, 2).ch, g.get(1, 2).ch, g.get(2, 2).ch, g.get(3, 2).ch], [0x61, c, 0x62, 0x20]);
                 let mut want = b"a".to_vec();
@@ -1030,12 +1105,12 @@ mod tests {
         let mut b = Buffer::default();
         let mut t = Term { onlcr: true, ..Term::default() };
         let mut out = Vec::new();
-        Writer { grid: &mut g, buf: &mut b, term: &mut t, out: &mut out }.write(&units("a\nb"));
+        Writer { grid: &mut g, buf: &mut b, term: &mut t, out: &mut out, began: 0 }.write(&units("a\nb"));
         assert_eq!(out, b"a\nb", "the terminal's ONLCR returns");
         // An inactive buffer changes, the terminal gets nothing.
         let mut t = Term { active: false, ..Term::default() };
         let mut out = Vec::new();
-        Writer { grid: &mut g, buf: &mut b, term: &mut t, out: &mut out }.write(&units("zz"));
+        Writer { grid: &mut g, buf: &mut b, term: &mut t, out: &mut out, began: 0 }.write(&units("zz"));
         assert!(out.is_empty());
         assert_eq!(g.row(1), "bzz");
     }
@@ -1074,7 +1149,7 @@ mod tests {
         let mut b = Buffer::default();
         let mut t = Term::default();
         let mut out = Vec::new();
-        let mut w = Writer { grid: &mut g, buf: &mut b, term: &mut t, out: &mut out };
+        let mut w = Writer { grid: &mut g, buf: &mut b, term: &mut t, out: &mut out, began: 0 };
         w.write(&units("x\x1b[1"));
         assert!(w.out.ends_with(b"x"), "an unfinished sequence waits");
         w.write(&units("mY"));

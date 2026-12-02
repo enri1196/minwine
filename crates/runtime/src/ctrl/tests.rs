@@ -113,9 +113,20 @@ fn without_a_routine_the_default_handler_ends_the_process() {
 #[test]
 fn a_child_gets_its_group_and_initial_console_flags() {
     use crate::launch::{console_group, initial_console_flags};
-    // `grand-group-params consoleflags=0x1`; `grand-nohandler-params 0x0`.
-    assert_eq!(initial_console_flags(cp::CREATE_NEW_PROCESS_GROUP), pp::CONSOLE_IGNORE_CTRL_C);
-    assert_eq!(initial_console_flags(cp::CREATE_SUSPENDED), 0);
+    const IGN: u32 = pp::CONSOLE_IGNORE_CTRL_C;
+    // r1 `grand-group-params consoleflags=0x1`; `grand-nohandler-params 0x0`.
+    assert_eq!(initial_console_flags(cp::CREATE_NEW_PROCESS_GROUP, false, true), IGN);
+    assert_eq!(initial_console_flags(cp::CREATE_SUSPENDED, false, true), 0);
+    // D662 item 1 (r4 `ctrl-inherit-grand-ign-{zero,group,newconsole}-params
+    // consoleflags=0x1`): every child inherits the creator's bit.
+    assert_eq!(initial_console_flags(0, true, true), IGN);
+    assert_eq!(initial_console_flags(cp::CREATE_NEW_PROCESS_GROUP, true, true), IGN);
+    assert_eq!(initial_console_flags(cp::CREATE_NEW_CONSOLE, true, false), IGN);
+    // `grand-clr-zero-params consoleflags=0x0`: cleared in the creator.
+    assert_eq!(initial_console_flags(0, false, true), 0);
+    // D662 item 2 (r4 `newconsole-group-grand-with-group-params 0x0`): a
+    // new group with a new console does not set it.
+    assert_eq!(initial_console_flags(cp::CREATE_NEW_CONSOLE | cp::CREATE_NEW_PROCESS_GROUP, false, false), 0);
     // A new group is the child's id; else its creator's group.
     assert_eq!(console_group(cp::CREATE_NEW_PROCESS_GROUP, 0x2C, 0), 0x2C);
     assert_eq!(console_group(0, 0x30, 0x2C), 0x2C);

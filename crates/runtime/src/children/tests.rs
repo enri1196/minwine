@@ -29,6 +29,7 @@ fn sample(fd_count: u32) -> Bootstrap {
         member: 1,
         creation_flags: 0x0000_0010,
         thread_flags: 1,
+        console_flags: 1,
         image: units(r"C:\app\child.exe"),
         command_line: [units("child.exe \"a b\" "), vec![0xD83D], units("x\0y")].concat(),
         environment: env,
@@ -334,6 +335,7 @@ fn inconsistent_bootstraps_are_refused() {
     assert_eq!(e(|b| b.process_id = 6), "invalid process or thread id");
     assert_eq!(e(|b| b.thread_id = b.process_id), "invalid process or thread id");
     assert_eq!(e(|b| b.thread_flags = 2), "unknown thread flags");
+    assert_eq!(e(|b| b.console_flags = 2), "unknown console flags");
     assert_eq!(e(|b| b.family_fd = 2), "bad descriptor table");
     assert_eq!(e(|b| b.family_version = 1), "unsupported arena version");
     assert_eq!(e(|b| b.prefix.drive_c = None), "no drive_c");
@@ -395,7 +397,8 @@ fn header_versions_and_sections_are_checked() {
     assert_eq!(malformed(patch(8, &1u16.to_le_bytes())), "unsupported metadata version");
     assert_eq!(malformed(patch(8, &2u16.to_le_bytes())), "unsupported metadata version");
     assert_eq!(malformed(patch(8, &3u16.to_le_bytes())), "unsupported metadata version");
-    assert_eq!(malformed(patch(8, &5u16.to_le_bytes())), "unsupported metadata version");
+    assert_eq!(malformed(patch(8, &4u16.to_le_bytes())), "unsupported metadata version");
+    assert_eq!(malformed(patch(8, &6u16.to_le_bytes())), "unsupported metadata version");
     assert_eq!(malformed(patch(16, &1u64.to_le_bytes())), "length does not match");
     let secs = sections(&good);
     assert_eq!(secs.len(), 9);

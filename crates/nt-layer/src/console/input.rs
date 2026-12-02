@@ -5,6 +5,9 @@
 //! - **Pumping.** Under the record's lock, whichever process needs input
 //!   reads what the terminal has (never waiting: `FIONREAD`, then that
 //!   many bytes) and parses it ([`super::vt`]) into the record's queue.
+//!   The typeahead a cooked terminal holds when minwine takes its input
+//!   side passed through `ICRNL`: its line feeds are Return again
+//!   ([`take_typeahead`], D662 item 4).
 //!   With `ENABLE_PROCESSED_INPUT`, Ctrl-C never enters the queue: it ends
 //!   the line reads waiting and raises `CTRL_C_EVENT` in every attached
 //!   process ([`ctrl_c_event`], D654 item 3). While minwine owns the
@@ -19,7 +22,8 @@
 //!   the process's exit or the thread's end wake it; it ends with
 //!   `STATUS_CANCELLED` (`ERROR_OPERATION_ABORTED`).
 //! - **Line mode** edits a line: echo, backspace, Escape, `\r\n` appended
-//!   at Return; a character in `dwCtrlWakeupMask` ends it at once. A short
+//!   at Return; a line feed (Ctrl+Enter) is dropped and does not end it
+//!   (D662 item 4); a character in `dwCtrlWakeupMask` ends it at once. A short
 //!   read leaves the rest in the handle object's remainder
 //!   ([`super::ConsoleHandle::remainder`]), which the next read returns
 //!   before any new input. **Character mode** returns the characters queued
@@ -180,11 +184,15 @@ pub(crate) fn ctrl_c_event(c: &Console, g: &Guard<'_>) {
 /// Read what the terminal has (if `read`) and parse it into the queue, and
 /// end a lone `ESC` whose time is up. Under the record's lock.
 pub(crate) fn pump(c: &Console, g: &Guard<'_>, read: bool) {
-    let r = &c.record;
-    let mut st = r.parser(g);
+    let bytes = if read { read_terminal(c) } else { Vec::new() };
+    feed(c, g, &bytes);
+}
+
+/// What the terminal has now (`FIONREAD`, then that many bytes, at most
+/// [`PUMP_MAX`]), without waiting.
+fn read_terminal(c: &Console) -> Vec<u8> {
     let mut bytes = Vec::new();
-    if read
-        && let Some(tty) = c.tty()
+    if let Some(tty) = c.tty()
         && let Ok(n) = sys::tty::pending_bytes(tty)
         && n > 0
     {
@@ -194,12 +202,36 @@ pub(crate) fn pump(c: &Console, g: &Guard<'_>, read: bool) {
             Err(_) => bytes.clear(),
         }
     }
+    bytes
+}
+
+/// The typeahead a cooked terminal holds when minwine takes its input side
+/// (D662 item 4): those bytes went through the line discipline's `ICRNL`,
+/// so a `LF` among them was typed as Return and becomes `CR` again; they
+/// are parsed into the queue now, before any raw byte. Under the record's
+/// lock.
+pub(crate) fn take_typeahead(c: &Console, g: &Guard<'_>, icrnl: bool) {
+    let mut bytes = read_terminal(c);
+    if icrnl {
+        for b in &mut bytes {
+            if *b == b'\n' {
+                *b = b'\r';
+            }
+        }
+    }
+    feed(c, g, &bytes);
+}
+
+/// Parse `bytes` (and a lone `ESC` whose time is up) into the queue.
+fn feed(c: &Console, g: &Guard<'_>, bytes: &[u8]) {
+    let r = &c.record;
+    let mut st = r.parser(g);
     if bytes.is_empty() && st.pending.is_empty() {
         return;
     }
     let m = r.get(g, at::INPUT_MODE);
     let mut out = Vec::new();
-    st.feed(&bytes, now(), m & mode::ENABLE_VIRTUAL_TERMINAL_INPUT != 0, c.layout, &mut out);
+    st.feed(bytes, now(), m & mode::ENABLE_VIRTUAL_TERMINAL_INPUT != 0, c.layout, &mut out);
     r.set_parser(g, &st);
     for p in out {
         match p {
@@ -425,10 +457,10 @@ impl LineEdit {
                 return Some(LineEnd::Wakeup);
             }
             match c {
-                // Return; a line feed too: a terminal sends one for Enter
-                // when its line discipline had the line before the console
-                // took it (`ICRNL`), or when it maps Enter so.
-                0x0D | 0x0A => {
+                // A line feed (Ctrl+Enter) is dropped and does not end the
+                // line (D662 item 4, r4 `lf-line-read-1` "abcd\r\n").
+                0x0A => {}
+                0x0D => {
                     self.line.extend([0x0D, 0x0A]);
                     if self.echo {
                         self.echoed.extend([0x0D, 0x0A]);

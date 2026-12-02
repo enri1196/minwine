@@ -457,7 +457,7 @@ pub fn run_child(
         command_line: Some(command_line),
         environment_block: Some(environment_block),
         resume: suspended.then(|| Arc::new(sock)),
-        console_flags: launch::initial_console_flags(boot.creation_flags),
+        console_flags: boot.console_flags,
     };
     run_prepared(rt, startup)
 }

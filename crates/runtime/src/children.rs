@@ -27,8 +27,9 @@ const META_MAGIC: [u8; 8] = *b"MWBOOTMD";
 
 /// The protocol and metadata version (D271; 2 since D328's standard
 /// handles; 3 since D651's console section; 4 since D655's headless and
-/// new consoles in it).
-pub const VERSION: u32 = 4;
+/// new consoles in it; 5 since D662's console flags in the process
+/// section).
+pub const VERSION: u32 = 5;
 const HELLO_SIZE: usize = 32;
 const HEADER_SIZE: usize = 32;
 /// Longest metadata accepted.
@@ -100,6 +101,9 @@ pub struct Bootstrap {
     pub creation_flags: u32,
     /// Bit 0: the initial thread starts suspended.
     pub thread_flags: u32,
+    /// The child's initial `ConsoleFlags`, as its creator computed them
+    /// (D654 item 2, D662 item 1: bit 0 only).
+    pub console_flags: u32,
     pub image: Vec<u16>,
     pub command_line: Vec<u16>,
     pub environment: Vec<u16>,
@@ -310,7 +314,9 @@ fn encode_record(w: &mut Writer, r: &HandleRecord) {
 pub fn encode(b: &Bootstrap) -> Vec<u8> {
     let mut body = Writer::default();
     let mut p = Writer::default();
-    for v in [b.process_id, b.thread_id, b.parent_process_id, b.member, b.creation_flags, b.thread_flags] {
+    for v in
+        [b.process_id, b.thread_id, b.parent_process_id, b.member, b.creation_flags, b.thread_flags, b.console_flags]
+    {
         p.u32(v);
     }
     body.section(tag::PROCESS, p);
@@ -697,12 +703,16 @@ pub fn decode(bytes: &[u8], fd_count: u32) -> R<Bootstrap> {
                 b.member = p.u32()?;
                 b.creation_flags = p.u32()?;
                 b.thread_flags = p.u32()?;
+                b.console_flags = p.u32()?;
                 let id_ok = |v: u32| v >= 8 && v.is_multiple_of(4);
                 if !id_ok(b.process_id) || !id_ok(b.thread_id) || b.process_id == b.thread_id {
                     return Err(bad("invalid process or thread id"));
                 }
                 if b.thread_flags & !1 != 0 {
                     return Err(bad("unknown thread flags"));
+                }
+                if b.console_flags & !nt_types::layout::process_parameters::CONSOLE_IGNORE_CTRL_C != 0 {
+                    return Err(bad("unknown console flags"));
                 }
             }
             tag::IMAGE => b.image = p.units(MAX_STRING)?,

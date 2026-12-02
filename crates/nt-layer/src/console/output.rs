@@ -223,7 +223,7 @@ fn process(c: &Console, g: &Guard<'_>, i: usize, units: &[u16], echo: bool) -> V
     let mut term = term_of(c, g, i);
     let mut grid = SlotGrid::new(g, i);
     let mut out = Vec::new();
-    Writer { grid: &mut grid, buf: &mut buf, term: &mut term, out: &mut out }.write(units);
+    Writer { grid: &mut grid, buf: &mut buf, term: &mut term, out: &mut out, began: 0 }.write(units);
     if echo {
         buf.mode = mode_was;
     }

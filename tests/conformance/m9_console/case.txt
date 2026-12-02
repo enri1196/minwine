@@ -1,0 +1,43 @@
+# M9 Task 40 (D650 item 2, D651 item 8; D650 to D662): the console over a
+# pseudoconsole (CreatePseudoConsole over an owned PTY, D655 item 4):
+# handles, CON/CONIN$/CONOUT$ and DOS device names, modes, code pages,
+# titles, sizes and screen-buffer calls, cooked and raw input with echo,
+# typeahead, Ctrl+Enter and VT input, processed, unprocessed and VT
+# output with legacy no-wrap, control events, handlers, groups and the
+# inherited ignore flag, ucrtbase's conio, AllocConsole/AttachConsole/
+# FreeConsole, a short read's per-handle remainder and child console
+# inheritance (tests/guest-progs/m9_console.c). Self-checking: Wine's
+# console is not Windows' conhost, so there is no golden (D49). The
+# program runs m9_console_probe (compiled in) as a child process
+# ("--probe"; the probe starts each family as "--child <family>" of the
+# same exe on a pseudoconsole of its own) and compares every line it
+# prints, in order, with native run r4 (GitHub run 46862715236,
+# windows-2025, Windows Server 2025 10.0.26100.33828, built from cc80463;
+# docs/m9-evidence/task40-console-r4-windows/m9_console_probe/; D662),
+# whose lines it embeds verbatim (crates/nt-layer's host test
+# the_console_case_embeds_r4 keeps the copy equal to the evidence).
+# It prints what it does not compare, with its reason and r4's count:
+# whole lines (left out of both sides): every -pty-out and -pty-out-total
+# line (conhost's rendering, D650 item 2); the self family and
+# alloc-attach-parent* (the probe parent's console is whatever started it:
+# run.ps1's natively, none under the conformance runner); -window lines
+# with GetConsoleWindow's null= (minwine's consoles have no window, D655
+# item 2); size-largest* (a machine value, D651 item 7); alloc's stale
+# std-slot lines after FreeConsole (D658 item 1, D662); r2's superseded
+# cgetws-sizes family and r3's cgets-sizes-grand-cgets-s-1-left-* (D660
+# item 2); cp-set-in-932 and cp-set-out-932 (recorded difference: minwine
+# has no code page 932); title-original (recorded difference: the original
+# title is the image path, minwine's C:\ path). Fields: the error of a
+# call that succeeded (D651 item 5: "<result> <error>" with a positive
+# result other than 0xFFFFFFFF, and err= after "ok" or "ok=1"); the bits
+# of consoleflags= other than bit 0 (D654 item 2); the same|other
+# relation of alloc-null-std's handles after FreeConsole (D658 item 1,
+# D662). Under minwine every other line and field equals r4's. Native run:
+# gh workflow run m9-inherit-windows.yml --ref master -f programs=m9_console
+# -f runner=windows-2025 (build 26100).
+exe = m9_console.exe
+since = M9
+oracle = no
+timeout-seconds = 300
+profiles = no-display native-windows
+release-profiles = no-display native-windows

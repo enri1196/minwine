@@ -917,8 +917,13 @@ impl Console {
         let Some(fd) = self.tty() else { return };
         if let Ok(now) = sys::tty::tcgetattr(fd) {
             let raw = now.raw_input().raw_output();
-            if raw != now {
-                let _ = sys::tty::tcsetattr(fd, &raw);
+            let input_was_cooked = now.raw_input() != now;
+            if raw != now && sys::tty::tcsetattr(fd, &raw).is_ok() && input_was_cooked {
+                // The bytes the cooked terminal holds now went through its
+                // line discipline: a `LF` there was Return when the saved
+                // state maps it (`ICRNL`, D662 item 4).
+                let icrnl = self.record.saved_termios(g).is_some_and(|t| t.maps_cr_to_nl());
+                input::take_typeahead(self, g, icrnl);
             }
         }
         self.arm_locked(g);
