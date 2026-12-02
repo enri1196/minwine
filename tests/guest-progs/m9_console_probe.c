@@ -30,6 +30,14 @@
 // WriteConsoleInputW. Every r3 read that may wait runs under a 2 s
 // watchdog that writes "#\r" (inject) from a helper thread.
 //
+// Run r4 (D661): five families after r3's, ctrl-inherit, newconsole-group,
+// vt-unprocessed, lf-line and nowrap-legacy (keys below, after
+// cgets-sizes). r1's to r3's families print what they printed. The same
+// limits. Input: lf-line uses the ready/sent script (its one step types
+// "ab\ncd\r") and reads under r3's 2 s watchdog. A grandchild on a new
+// console (CREATE_NEW_CONSOLE) reports through its log file, as every
+// grandchild does.
+//
 // Line conventions (as m9_bcrypt_router_probe's). A call's result prints
 // as "<result> <error>": the return value, then GetLastError in decimal
 // after SetLastError(0) and the call. NTSTATUSes, HRESULTs, modes, flags,
@@ -395,6 +403,46 @@
 //   records=<input records left>"); then left-<i> (_cgets_s(64) after
 //   "#\r" is written, each under the watchdog: "ret= n= text= iph=
 //   unblocked=", up to the '#' line or an unblocked read, at most 4).
+// r4 (D661 items 1-5):
+// - ctrl-inherit (D654 item 2: does the ignore flag reach a child?):
+//   params-start; add-h1 (h1 returns TRUE, so the child outlives the
+//   cleared round); ignore-on (SetConsoleCtrlHandler(NULL, TRUE), params on
+//   the same line); then grandchildren ign-zero (flags 0), ign-group
+//   (CREATE_NEW_PROCESS_GROUP) and ign-newconsole (CREATE_NEW_CONSOLE),
+//   started together, no inheritance: grand-<kind>-ready (each sets
+//   Local\m9con-<parent pid>-gready-<kind>), gen-c-ignore (one CTRL_C_EVENT
+//   to group 0) and gen-c-ignore-calls (the child's own handler, ctrl's
+//   format), then each grandchild's log and exit; ignore-off (params on
+//   the line); the same with grandchild clr-zero (flags 0): gen-c-cleared,
+//   gen-c-cleared-calls; remove-h1, params-end. Each grandchild, with no
+//   handler: params, then sleeps 3 s after gready and prints slept; exit
+//   code 0 if the event did not end it (0xc000013a if it did).
+// - newconsole-group (D655 item 1: the group of a new console's first
+//   process): grandchildren with-group (CREATE_NEW_CONSOLE |
+//   CREATE_NEW_PROCESS_GROUP) and alone (CREATE_NEW_CONSOLE), one after
+//   the other. Each: params, process-list (its console's count), add-h1
+//   (h1 returns TRUE), gen-break-self (CTRL_BREAK_EVENT to its own process
+//   id) and gen-break-self-calls (whether h1 ran, ctrl's format).
+// - vt-unprocessed (D653 item 2: VT without processed output): mode-default;
+//   for output modes 0x4 and 0x6: set-mode-<mode> ("now="), then
+//   write-sgr-<mode> ("A ESC[1m B ESC[0m C" on a cleared row 2: "<result>
+//   <error> n=") with screen-sgr-<mode> row, cursor and attributes (3
+//   cells); write-lf-<mode> ("A\nB" on row 4) with screen-lf-<mode> row,
+//   cursor and attributes, screen-lf-<mode>-next (row 5) and its
+//   attributes.
+// - lf-line (D652 item 3: does LF end a cooked line?): mode-start; step 0
+//   types "ab\ncd\r"; peek (PeekConsoleInputW of 64: "<result> <error>
+//   n=") and rec-<i> (the records, read's format); read-1 and read-2
+//   (ReadConsoleW of 64, pending's format: "<result> <error> n= text=
+//   unblocked=yes (a "#\r" was written after 2 s without a return)|no").
+// - nowrap-legacy (D653 item 2: text past the last column without wrap):
+//   mode-default; for output modes 0x1 and 0x5: set-mode-<mode> ("now="),
+//   then "0123456789" by eight WriteConsoleW calls from column 0 of a
+//   cleared row 5: digits-<mode> ("ok=<calls that returned TRUE>
+//   n=<characters written>") and screen-digits-<mode>-cursor; abcde-<mode>
+//   ("ABCDE": "<result> <error> n="); screen-row-<mode> (row 5's 80 cells,
+//   trailing spaces trimmed), screen-row-<mode>-next (row 6's first 10
+//   cells, spaces kept) and screen-row-<mode>-cursor.
 //
 // Run (D650 item 5): gh workflow run m9-iocp-windows.yml --ref master
 // -f programs=m9_console_probe -f runner=windows-2025.
@@ -3997,6 +4045,228 @@ static void grand_cgsize(void) {
     pFlushConsoleInputBuffer(cin_);
 }
 
+// ------------------------------------------------------------ r4: ctrl-inherit
+
+static const struct {
+    const char *kind;
+    DWORD flags;
+} ci_kinds_[] = {{"ign-zero", 0},
+                 {"ign-group", CREATE_NEW_PROCESS_GROUP},
+                 {"ign-newconsole", CREATE_NEW_CONSOLE},
+                 {"clr-zero", 0}};
+
+/// Local\m9con-<parent pid>-gready-<kind> (create or open).
+static HANDLE ci_ready_(const char *kind, int create) {
+    WCHAR s[48];
+    wascii(wput(s, L"gready-"), kind);
+    return ev_(s, create);
+}
+
+/// Grandchildren ci_kinds_[first..first+count) started together; once each
+/// is ready, one CTRL_C_EVENT to group 0 ("gen-c-<round>"), the child's own
+/// handler calls, then each grandchild's log and exit.
+static void ci_round(const char *round, unsigned first, unsigned count) {
+    HANDLE g[4], r[4];
+    for (unsigned i = 0; i < count; i++) {
+        r[i] = ci_ready_(ci_kinds_[first + i].kind, 1);
+        g[i] = grand_start(ci_kinds_[first + i].kind, ci_kinds_[first + i].flags, FALSE, 0, 0);
+    }
+    for (unsigned i = 0; i < count; i++)
+        if (g[i]) {
+            H3("grand", ci_kinds_[first + i].kind, "ready");
+            kd("wait", r[i] ? WaitForSingleObject(r[i], 3000) : 0xffffffff);
+            nl();
+        }
+    const char *k = cj("gen-c", round);
+    RV(k, pGenerateConsoleCtrlEvent(CTRL_C_EVENT, 0));
+    nl();
+    calls_line(cj(k, "calls"), 700);
+    for (unsigned i = 0; i < count; i++) {
+        grand_finish(ci_kinds_[first + i].kind, g[i], 4000);
+        if (r[i])
+            CloseHandle(r[i]);
+    }
+}
+
+/// D661 item 1: does SetConsoleCtrlHandler(NULL, TRUE) reach a child?
+static void fam_ctrl_inherit(void) {
+    famtid_ = GetCurrentThreadId();
+    ctrl_ev_ = CreateEventW(0, TRUE, FALSE, 0);
+    H("params-start");
+    put_params();
+    nl();
+    // h1 returns TRUE, so the cleared round's CTRL_C_EVENT does not end the
+    // child.
+    h1_ret_ = 1;
+    RV("add-h1", pSetConsoleCtrlHandler(h1_, TRUE));
+    nl();
+    RV("ignore-on", pSetConsoleCtrlHandler(0, TRUE));
+    put_params();
+    nl();
+    ci_round("ignore", 0, 3);
+    RV("ignore-off", pSetConsoleCtrlHandler(0, FALSE));
+    put_params();
+    nl();
+    ci_round("cleared", 3, 1);
+    RV("remove-h1", pSetConsoleCtrlHandler(h1_, FALSE));
+    nl();
+    H("params-end");
+    put_params();
+    nl();
+}
+
+/// ctrl-inherit's grandchildren: params, gready-<kind>, then 3 s with no
+/// handler (a CTRL_C_EVENT may end the process first).
+static void grand_ign(void) {
+    H("params");
+    put_params();
+    nl();
+    HANDLE r = ci_ready_(gkind_, 0);
+    if (r)
+        SetEvent(r);
+    Sleep(3000);
+    H("slept");
+    nl();
+}
+
+// ------------------------------------------------------------ r4: newconsole-group
+
+/// D661 item 2: grandchildren with-group (CREATE_NEW_CONSOLE |
+/// CREATE_NEW_PROCESS_GROUP) and alone (CREATE_NEW_CONSOLE).
+static void fam_newconsole_group(void) {
+    famtid_ = GetCurrentThreadId();
+    HANDLE g = grand_start("with-group", CREATE_NEW_CONSOLE | CREATE_NEW_PROCESS_GROUP, FALSE, 0, 0);
+    grand_finish("with-group", g, 4000);
+    g = grand_start("alone", CREATE_NEW_CONSOLE, FALSE, 0, 0);
+    grand_finish("alone", g, 4000);
+}
+
+/// newconsole-group's grandchildren, on a console of their own: params,
+/// process-list, then CTRL_BREAK_EVENT to their own id with h1 (TRUE)
+/// registered, and whether h1 ran.
+static void grand_ncg(void) {
+    famtid_ = GetCurrentThreadId();
+    ctrl_ev_ = CreateEventW(0, TRUE, FALSE, 0);
+    H("params");
+    put_params();
+    nl();
+    RV("process-list", pGetConsoleProcessList(pids_, 64));
+    nl();
+    h1_ret_ = 1;
+    RV("add-h1", pSetConsoleCtrlHandler(h1_, TRUE));
+    nl();
+    RV("gen-break-self", pGenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, GetCurrentProcessId()));
+    nl();
+    calls_line("gen-break-self-calls", 1000);
+}
+
+// ------------------------------------------------------------ r4: vt-unprocessed
+
+/// D661 item 3: output modes 0x4 and 0x6, "A ESC[1m B ESC[0m C" on row 2
+/// and "A\nB" on row 4.
+static void fam_vt_unprocessed(void) {
+    famtid_ = GetCurrentThreadId();
+    DWORD m0 = mval(cout_);
+    H("mode-default");
+    kx("out", m0);
+    nl();
+    static const DWORD vm[] = {0x4, 0x6};
+    for (unsigned i = 0; i < N_(vm); i++) {
+        pSetConsoleMode(cout_, m0);
+        clear_screen();
+        RV2("set-mode", numx(vm[i]), pSetConsoleMode(cout_, vm[i]));
+        kx("now", mval(cout_));
+        nl();
+        at_row(2);
+        DWORD n = 0;
+        const char *k = cj("sgr", numx(vm[i]));
+        RV2("write", k, pWriteConsoleW(cout_, L"A\x1b[1mB\x1b[0mC", 11, &n, 0));
+        kd("n", n);
+        nl();
+        screen_cursor(k);
+        screen_row(k, 2);
+        attrs(k, 2);
+        at_row(4);
+        n = 0;
+        k = cj("lf", numx(vm[i]));
+        RV2("write", k, pWriteConsoleW(cout_, L"A\nB", 3, &n, 0));
+        kd("n", n);
+        nl();
+        screen_cursor(k);
+        screen_row(k, 4);
+        attrs(k, 4);
+        screen_row(cj(k, "next"), 5);
+        attrs(cj(k, "next"), 5);
+    }
+    pSetConsoleMode(cout_, m0);
+    clear_screen();
+}
+
+// ------------------------------------------------------------ r4: lf-line
+
+/// D661 item 4: does LF end a cooked line? Step 0 types "ab\ncd\r"; its
+/// records (peeked), then two ReadConsoleW of 64 under the 2 s watchdog.
+static void fam_lf_line(void) {
+    famtid_ = GetCurrentThreadId();
+    wd_ev_ = CreateEventW(0, TRUE, FALSE, 0);
+    H("mode-start");
+    kx("mode", mval(cin_));
+    nl();
+    feed(0);
+    DWORD n = 0;
+    RV("peek", pPeekConsoleInputW(cin_, recs_, 64, &n));
+    kd("n", n);
+    nl();
+    recs_lines("rec", recs_, n);
+    pd_read("read-1", cin_, 64);
+    pd_read("read-2", cin_, 64);
+    pFlushConsoleInputBuffer(cin_);
+}
+
+// ------------------------------------------------------------ r4: nowrap-legacy
+
+/// D661 item 5: output modes 0x1 and 0x5, "0123456789" written eight times
+/// (eight calls) from column 0 of a cleared row 5, then "ABCDE".
+static void fam_nowrap_legacy(void) {
+    famtid_ = GetCurrentThreadId();
+    DWORD m0 = mval(cout_);
+    H("mode-default");
+    kx("out", m0);
+    nl();
+    static const DWORD nm[] = {0x1, 0x5};
+    for (unsigned i = 0; i < N_(nm); i++) {
+        pSetConsoleMode(cout_, m0);
+        clear_screen();
+        RV2("set-mode", numx(nm[i]), pSetConsoleMode(cout_, nm[i]));
+        kx("now", mval(cout_));
+        nl();
+        at_row(5);
+        DWORD ok = 0, tot = 0;
+        for (int j = 0; j < 8; j++) {
+            DWORD n = 0;
+            if (pWriteConsoleW(cout_, L"0123456789", 10, &n, 0))
+                ok++;
+            tot += n;
+        }
+        const char *k = cj("digits", numx(nm[i]));
+        H(k);
+        kd("ok", ok);
+        kd("n", tot);
+        nl();
+        screen_cursor(k);
+        DWORD n = 0;
+        RV2("abcde", numx(nm[i]), pWriteConsoleW(cout_, L"ABCDE", 5, &n, 0));
+        kd("n", n);
+        nl();
+        k = cj("row", numx(nm[i]));
+        screen_row(k, 5);
+        screen_at(cj(k, "next"), cout_, 0, 6, 10);
+        screen_cursor(k);
+    }
+    pSetConsoleMode(cout_, m0);
+    clear_screen();
+}
+
 typedef struct {
     const char *kind, *family;
     void (*fn)(void);
@@ -4026,7 +4296,13 @@ static const GRANDDEF grands_[] = {{"nohandler", "ctrl", grand_ctrl},      {"gro
                                    {"cgetws-s-5", "cgets-sizes", grand_cgsize},
                                    {"cgetws-s-6", "cgets-sizes", grand_cgsize},
                                    {"cgetws-s-7", "cgets-sizes", grand_cgsize},
-                                   {"cgetws-s-8", "cgets-sizes", grand_cgsize}};
+                                   {"cgetws-s-8", "cgets-sizes", grand_cgsize},
+                                   {"ign-zero", "ctrl-inherit", grand_ign},
+                                   {"ign-group", "ctrl-inherit", grand_ign},
+                                   {"ign-newconsole", "ctrl-inherit", grand_ign},
+                                   {"clr-zero", "ctrl-inherit", grand_ign},
+                                   {"with-group", "newconsole-group", grand_ncg},
+                                   {"alone", "newconsole-group", grand_ncg}};
 
 // ------------------------------------------------------------ scripts and families
 
@@ -4056,6 +4332,7 @@ static const CHUNK cgetws_sizes_script_[] = {CH("abcdefg\r"), CH("abcdefg\r"), C
                                              CH("abcdefg\r"), CH("abcdefg\r"), CH("abcdefg\r"), CH("abcdefg\r")};
 static const CHUNK pending_script_[] = {CH("abcdef\r"), CH("abcdef\r"), CH("abcdef\r"), CH("abcdef\r"),
                                         CH("abcdef\r")};
+static const CHUNK lf_line_script_[] = {CH("ab\ncd\r")};
 
 typedef struct {
     const char *name;
@@ -4084,7 +4361,12 @@ static const FAMDEF fams_[] = {{"nocons", fam_nocons, 0, 0, 0},
                                {"ungetch-depth", fam_ungetch_depth, 1, 0, 0},
                                {"cgetws-sizes", fam_cgetws_sizes, 1, cgetws_sizes_script_, N_(cgetws_sizes_script_)},
                                {"pending", fam_pending, 1, pending_script_, N_(pending_script_)},
-                               {"cgets-sizes", fam_cgets_sizes, 1, 0, 0}};
+                               {"cgets-sizes", fam_cgets_sizes, 1, 0, 0},
+                               {"ctrl-inherit", fam_ctrl_inherit, 1, 0, 0},
+                               {"newconsole-group", fam_newconsole_group, 1, 0, 0},
+                               {"vt-unprocessed", fam_vt_unprocessed, 1, 0, 0},
+                               {"lf-line", fam_lf_line, 1, lf_line_script_, N_(lf_line_script_)},
+                               {"nowrap-legacy", fam_nowrap_legacy, 1, 0, 0}};
 
 // ------------------------------------------------------------ parent: one family
 
