@@ -19,10 +19,14 @@
 //! Slice 5's control events (D654) are real too: `SetConsoleCtrlHandler`'s
 //! handler chain and ignore flag, `GenerateConsoleCtrlEvent`, and
 //! `CtrlRoutine`, which the runtime runs on a new thread for each event.
+//! Slice 6 (D655, D658 item 5): `AllocConsole`, `AllocConsoleWithOptions`,
+//! `AttachConsole`, `FreeConsole`, `GetConsoleProcessList`,
+//! `GetConsoleWindow` (NULL for every console: minwine makes no window)
+//! and the pseudoconsole calls over an owned PTY.
 
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
-use guest_common::ptr::{self, addr_of, read_u32, write_u8, write_u16, write_u32, write_u64};
+use guest_common::ptr::{self, addr_of, read_u32, read_u64, write_u8, write_u16, write_u32, write_u64};
 use nt_types::console::{
     INPUT_RECORD_SIZE, MAX_TITLE, MAX_TRANSFER, SCREEN_INFO_BASIC_SIZE, SCREEN_INFO_SIZE, STATUS_READ_ABORTED,
     ctrl_event, ctrl_op, input_op, op, output_op, read_flag as rf, read_header as rh,
@@ -30,6 +34,7 @@ use nt_types::console::{
 use nt_types::{NtStatus, RawCall, Sysno};
 
 use crate::base::{self, Block, FALSE, INVALID_HANDLE_VALUE, IoStatus, TRUE, bool_of, err, fail};
+use crate::imports;
 
 /// Define console functions that fail with `$e`, returning `$r`: D57's
 /// answers, for the calls later slices implement.
@@ -69,7 +74,6 @@ no_console! { err::INVALID_HANDLE, FALSE =>
 }
 
 no_console! { err::INVALID_HANDLE, 0 =>
-    fn GetConsoleProcessList(l: u64, n: u32) -> u32;
     fn GetConsoleAliasW(s: u64, t: u64, n: u32, e: u64) -> u32;
     fn GetConsoleAliasA(s: u64, t: u64, n: u32, e: u64) -> u32;
     fn GetConsoleAliasesW(b: u64, n: u32, e: u64) -> u32;
@@ -84,7 +88,6 @@ no_console! { err::INVALID_HANDLE, 0 =>
     fn GetConsoleCommandHistoryA(b: u64, n: u32, e: u64) -> u32;
     fn GetConsoleCommandHistoryLengthW(e: u64) -> u32;
     fn GetConsoleCommandHistoryLengthA(e: u64) -> u32;
-    fn GetConsoleWindow() -> u64;
     fn GetConsoleFontSize(h: u64, f: u32) -> u32;
 }
 
@@ -931,50 +934,199 @@ pub extern "system" fn CreateConsoleScreenBuffer(access: u32, _share: u32, sa: u
     handle
 }
 
-/// `BOOL AllocConsole(void)`: a console needs a terminal window; none is
-/// made.
+// ------------------------------------------------------------ allocation (D655)
+
+const S_OK: u32 = 0;
+const E_INVALIDARG: u32 = 0x8007_0057;
+
+/// `HRESULT_FROM_WIN32`.
+fn hresult_of(error: u32) -> u32 {
+    if error == 0 { S_OK } else { 0x8007_0000 | (error & 0xFFFF) }
+}
+
+/// The std slots that are NULL now (bit 0 stdin, 1 stdout, 2 stderr).
+fn null_std_slots() -> u32 {
+    let mut mask = 0;
+    for (i, which) in [0xFFFF_FFF6u32, 0xFFFF_FFF5, 0xFFFF_FFF4].into_iter().enumerate() {
+        if base::std_handle_slot(which).is_some_and(|slot| read_u64(slot) == 0) {
+            mask |= 1 << i;
+        }
+    }
+    mask
+}
+
+/// After an `AllocConsole` or `AttachConsole` (D655 item 3, D658 item 5):
+/// each slot that was NULL takes the console's new handle, a non-NULL one
+/// is kept, stale or not; the connection is marked in `ConsoleHandle`; and
+/// `CtrlRoutine` is registered with the new console.
+fn attached(handles: &[u64; 3]) {
+    for (i, which) in [0xFFFF_FFF6u32, 0xFFFF_FFF5, 0xFFFF_FFF4].into_iter().enumerate() {
+        if let Some(slot) = base::std_handle_slot(which)
+            && handles[i] != 0
+            && read_u64(slot) == 0
+        {
+            write_u64(slot, handles[i]);
+        }
+    }
+    write_u64(
+        base::params() + nt_types::layout::process_parameters::CONSOLE_HANDLE as u64,
+        nt_types::console::CONNECTION_MARKER,
+    );
+    register_ctrl_routine();
+}
+
+/// `ALLOC` with `flags`: the NTSTATUS, the result, the handles.
+fn alloc(flags: u32) -> (u32, u32, [u64; 3]) {
+    let mut input = [flags, null_std_slots()];
+    let mut out = [0u64; 4];
+    let s = call(0, nt_types::console::alloc_op::ALLOC, addr_of(&mut input), 8, addr_of(&mut out), 32, 0);
+    (s, out[0] as u32, [out[1], out[2], out[3]])
+}
+
+/// `BOOL AllocConsole(void)` (D655 items 2 and 3): a new console, headless
+/// unless the user named a terminal command; while attached
+/// `ERROR_ACCESS_DENIED` (r1 `alloc-attached` 5).
 #[unsafe(no_mangle)]
 pub extern "system" fn AllocConsole() -> u32 {
-    fail(err::ACCESS_DENIED)
-}
-
-/// `HRESULT AllocConsoleWithOptions(PALLOC_CONSOLE_OPTIONS, PALLOC_CONSOLE_RESULT)`
-#[unsafe(no_mangle)]
-pub extern "system" fn AllocConsoleWithOptions(_options: u64, _result: u64) -> u32 {
-    // E_ACCESSDENIED
-    0x8007_0005
-}
-
-/// `BOOL AttachConsole(DWORD dwProcessId)`: there is none to attach to.
-#[unsafe(no_mangle)]
-pub extern "system" fn AttachConsole(_pid: u32) -> u32 {
-    fail(err::ACCESS_DENIED)
-}
-
-/// `BOOL FreeConsole(void)`: nothing to free; succeeds, as under the oracle.
-#[unsafe(no_mangle)]
-pub extern "system" fn FreeConsole() -> u32 {
+    let (s, _, handles) = alloc(0);
+    if !ok(s) {
+        base::nt_error(s);
+        return FALSE;
+    }
+    attached(&handles);
     TRUE
 }
 
-/// `HRESULT CreatePseudoConsole(...)`: no console host.
+/// `HRESULT AllocConsoleWithOptions(PALLOC_CONSOLE_OPTIONS allocOptions,
+/// PALLOC_CONSOLE_RESULT result)` (D655 item 3): `S_OK` with result 2
+/// while attached (`alloc-options-attached`), else a new console, result 1
+/// (`alloc-options-nowindow`). `ALLOC_CONSOLE_MODE_NO_WINDOW` (2) is
+/// `CREATE_NO_WINDOW`'s console (output mode 0x3, no terminal launched); a
+/// mode past 2 is `E_INVALIDARG`. Both pointers are optional.
 #[unsafe(no_mangle)]
-pub extern "system" fn CreatePseudoConsole(_size: u32, _in: u64, _out: u64, _flags: u32, pc: u64) -> u32 {
-    if pc != 0 {
-        write_u64(pc, 0);
+pub extern "system" fn AllocConsoleWithOptions(options: u64, result: u64) -> u32 {
+    use nt_types::console::{alloc_flag, alloc_result};
+    let mode = if options != 0 { read_u32(options) } else { 0 };
+    if mode > 2 {
+        return E_INVALIDARG;
     }
-    // E_NOTIMPL
-    0x8000_4001
+    let flags = alloc_flag::OPTIONS | if mode == 2 { alloc_flag::NO_WINDOW } else { 0 };
+    let (s, r, handles) = alloc(flags);
+    if !ok(s) {
+        return hresult_of(imports::RtlNtStatusToDosError(s));
+    }
+    if r == alloc_result::NEW {
+        attached(&handles);
+    }
+    if result != 0 {
+        write_u32(result, r);
+    }
+    S_OK
 }
 
-/// `void ClosePseudoConsole(HPCON hPC)`
+/// `BOOL AttachConsole(DWORD dwProcessId)` (D655 item 3):
+/// `ATTACH_PARENT_PROCESS` is the creator; while attached 5, an id no
+/// process has 87 (r1 `attach-bogus`), a process without a console 6.
 #[unsafe(no_mangle)]
-pub extern "system" fn ClosePseudoConsole(_pc: u64) {}
+pub extern "system" fn AttachConsole(pid: u32) -> u32 {
+    let mut input = [pid, null_std_slots()];
+    let mut out = [0u64; 4];
+    let s = call(0, nt_types::console::alloc_op::ATTACH, addr_of(&mut input), 8, addr_of(&mut out), 32, 0);
+    if !ok(s) {
+        base::nt_error(s);
+        return FALSE;
+    }
+    attached(&[out[1], out[2], out[3]]);
+    TRUE
+}
 
-/// `HRESULT ResizePseudoConsole(HPCON hPC, COORD size)`
+/// `BOOL FreeConsole(void)` (D655 item 3): the process's console handles
+/// close, it detaches, and `ConsoleHandle` becomes NULL; the std slots keep
+/// their values, which now name nothing (r1 `after-free-std-*`). Without a
+/// console it succeeds too (`free-again`, `nocons-free`).
 #[unsafe(no_mangle)]
-pub extern "system" fn ResizePseudoConsole(_pc: u64, _size: u32) -> u32 {
-    0x8000_4001
+pub extern "system" fn FreeConsole() -> u32 {
+    let s = call(0, nt_types::console::alloc_op::FREE, 0, 0, 0, 0, 0);
+    if !ok(s) {
+        base::nt_error(s);
+        return FALSE;
+    }
+    write_u64(base::params() + nt_types::layout::process_parameters::CONSOLE_HANDLE as u64, 0);
+    TRUE
+}
+
+/// `DWORD GetConsoleProcessList(LPDWORD lpdwProcessList, DWORD
+/// dwProcessCount)` (D655 item 3): the attached processes' ids, newest
+/// first, and their count; a buffer too small gets nothing and the count
+/// needed. 0 with error 6 without a console; a count of 0 is 87.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetConsoleProcessList(list: u64, n: u32) -> u32 {
+    if n == 0 || list == 0 {
+        base::set_error(err::INVALID_PARAMETER);
+        return 0;
+    }
+    let mut count = 0u32;
+    let out_len = (n as usize).saturating_mul(4).min(MAX_TRANSFER as usize);
+    let s = call(0, nt_types::console::alloc_op::PROCESS_LIST, 0, 0, list, out_len, addr_of(&mut count));
+    if !ok(s) {
+        base::nt_error(s);
+        return 0;
+    }
+    count
+}
+
+/// `HWND GetConsoleWindow(void)`: NULL for every console (D655 item 2:
+/// minwine makes no window, a recorded difference); without a console NULL
+/// with error 6 (r1 `nocons-window`).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetConsoleWindow() -> u64 {
+    if get_u32(0, op::GET_CP, 1).is_err() {
+        base::set_error(err::INVALID_HANDLE);
+    }
+    0
+}
+
+/// An HRESULT for a pseudoconsole call's NTSTATUS: a bad argument or
+/// handle is `E_INVALIDARG` (D655 item 4).
+fn pseudo_hresult(s: u32) -> u32 {
+    if ok(s) {
+        S_OK
+    } else if s == NtStatus::INVALID_PARAMETER.0 || s == NtStatus::INVALID_HANDLE.0 {
+        E_INVALIDARG
+    } else {
+        hresult_of(imports::RtlNtStatusToDosError(s))
+    }
+}
+
+/// `HRESULT CreatePseudoConsole(COORD size, HANDLE hInput, HANDLE hOutput,
+/// DWORD dwFlags, HPCON *phPC)` (D655 item 4): an owned host PTY relayed
+/// to the two pipes. A NULL `phPC`, a size not positive, or a handle that
+/// is no pipe or file is `E_INVALIDARG`.
+#[unsafe(no_mangle)]
+pub extern "system" fn CreatePseudoConsole(size: u32, input: u64, output: u64, flags: u32, pc: u64) -> u32 {
+    if pc == 0 {
+        return E_INVALIDARG;
+    }
+    let mut req = [u64::from(size) | u64::from(flags) << 32, input, output];
+    let mut hpc = 0u64;
+    let s = call(0, nt_types::console::alloc_op::CREATE_PSEUDO, addr_of(&mut req), 24, addr_of(&mut hpc), 8, 0);
+    write_u64(pc, if ok(s) { hpc } else { 0 });
+    pseudo_hresult(s)
+}
+
+/// `HRESULT ResizePseudoConsole(HPCON hPC, COORD size)` (D655 item 4).
+#[unsafe(no_mangle)]
+pub extern "system" fn ResizePseudoConsole(pc: u64, size: u32) -> u32 {
+    let mut req = [pc, u64::from(size)];
+    pseudo_hresult(call(0, nt_types::console::alloc_op::RESIZE_PSEUDO, addr_of(&mut req), 12, 0, 0, 0))
+}
+
+/// `void ClosePseudoConsole(HPCON hPC)` (D655 item 4): `CTRL_CLOSE_EVENT`
+/// to its processes, its output drained (at most 5 s), its PTY closed.
+#[unsafe(no_mangle)]
+pub extern "system" fn ClosePseudoConsole(pc: u64) {
+    let mut req = pc;
+    call(0, nt_types::console::alloc_op::CLOSE_PSEUDO, addr_of(&mut req), 8, 0, 0, 0);
 }
 
 // ------------------------------------------------------------ control events (D654)

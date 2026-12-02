@@ -292,6 +292,8 @@ pub struct CreateProcess {
     /// The handle list attribute's handles, when present.
     pub handle_list: Option<Vec<Handle>>,
     pub std_handles: [Handle; 3],
+    /// The pseudoconsole attribute's `HPCON`, when present (D655 item 4).
+    pub pseudoconsole: Option<u64>,
 }
 
 fn read_units(mem: &dyn GuestMemory, addr: u64, len: u32, max: u32) -> Result<Vec<u16>, NtStatus> {
@@ -354,6 +356,7 @@ fn decode_create_process(mem: &dyn GuestMemory, block: u64) -> Result<CreateProc
         flags,
         handle_list,
         std_handles: [std(0), std(1), std(2)],
+        pseudoconsole: (flags & cp::FLAG_PSEUDOCONSOLE != 0).then(|| u64_at(cp::PSEUDOCONSOLE)),
     })
 }
 

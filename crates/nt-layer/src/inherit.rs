@@ -34,6 +34,18 @@ use crate::vfs::NtPath;
 use crate::waits::SyncHandle;
 use crate::{NtLayer, Object, Streams, SystemInfo, Vfs};
 
+/// The console a child attaches to at its start (D651 item 1, D655 item 4):
+/// the record, its terminal (`None`: headless), the child's console process
+/// group, and whether it is a new console of the child's (a pseudoconsole):
+/// then the creator's console handles name nothing in the child.
+#[derive(Debug)]
+pub struct ChildConsole {
+    pub record: OwnedFd,
+    pub tty: Option<OwnedFd>,
+    pub group: u32,
+    pub fresh: bool,
+}
+
 /// Where a child's standard handle comes from (D328, the bootstrap's tag 7).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum StdSource {
@@ -534,7 +546,7 @@ impl NtLayer {
         records: &[HandleRecord],
         fds: &mut [Option<OwnedFd>],
         std: [StdSource; 3],
-        console: Option<(OwnedFd, OwnedFd, u32)>,
+        console: Option<ChildConsole>,
     ) -> Result<NtLayer, NtStatus> {
         let mut b = NtLayer::new(streams, vfs, system);
         b.give_sections_dir(&family);
@@ -542,10 +554,14 @@ impl NtLayer {
         b.client_ids.family = Some(family.clone());
         b.process_id = ids.0 as u64;
         b.main_thread_id = ids.1 as u64;
-        // The creator's console (D651 item 1), in the child's console
-        // process group (D654 item 3), before its handles.
-        if let Some((record, tty, group)) = console {
-            b.attach_console(record, tty, group)?;
+        // The creator's console (D651 item 1) or a pseudoconsole (D655
+        // item 4), in the child's console process group (D654 item 3),
+        // before its handles. Inherited console handles name the creator's
+        // console only: on a console of its own they name nothing.
+        let mut inherited_console = false;
+        if let Some(c) = console {
+            b.attach_console(c.record, c.tty, c.group)?;
+            inherited_console = !c.fresh;
         }
         b.threads = crate::threads::Threads::new(
             &b.engine,
@@ -556,8 +572,16 @@ impl NtLayer {
         // share catalog (D293 "Import", D295): the catalog first.
         let catalog =
             if records.iter().any(|r| matches!(r.object, Inherited::File { .. })) { Some(b.catalog()?) } else { None };
-        let (entries, family_timers) =
-            import(&b.engine, &family, records, fds, &b.sections, b.vfs.pipe_root(), catalog.as_ref(), b.console())?;
+        let (entries, family_timers) = import(
+            &b.engine,
+            &family,
+            records,
+            fds,
+            &b.sections,
+            b.vfs.pipe_root(),
+            catalog.as_ref(),
+            b.console().filter(|_| inherited_console),
+        )?;
         for t in &family_timers {
             crate::timers::register(&mut b, t);
         }

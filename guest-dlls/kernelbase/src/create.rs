@@ -147,22 +147,28 @@ fn is_directory(p: u64) -> bool {
     a != u32::MAX && a & nt_types::file::attribute::DIRECTORY != 0
 }
 
-/// The `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` of a list (D278): `Ok(None)` if
-/// there is none; any other attribute is `ERROR_NOT_SUPPORTED`.
-fn handle_list(list: u64) -> Result<Option<(u64, u32)>, u32> {
+/// The attributes `CreateProcess` takes from a list: the
+/// `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` (D278) and the
+/// `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`'s `HPCON` (its value is the
+/// `HPCON` itself, D655 item 4), each `None` if absent; any other attribute
+/// is `ERROR_NOT_SUPPORTED`.
+type Attributes = (Option<(u64, u32)>, Option<u64>);
+
+fn attributes(list: u64) -> Result<Attributes, u32> {
     if list == 0 {
-        return Ok(None);
+        return Ok((None, None));
     }
     let count = read_u32(list + list::COUNT);
-    let mut found = None;
+    let (mut handles, mut pseudo) = (None, None);
     for i in 0..count as u64 {
         let e = list + list::HEADER + i * list::ENTRY;
         match read_u64(e) {
-            cp::ATTRIBUTE_HANDLE_LIST => found = Some((read_u64(e + 16), (read_u64(e + 8) / 8) as u32)),
+            cp::ATTRIBUTE_HANDLE_LIST => handles = Some((read_u64(e + 16), (read_u64(e + 8) / 8) as u32)),
+            cp::ATTRIBUTE_PSEUDOCONSOLE => pseudo = Some(read_u64(e + 16)),
             _ => return Err(err::NOT_SUPPORTED),
         }
     }
-    Ok(found)
+    Ok((handles, pseudo))
 }
 
 /// The inheritance bit of a `SECURITY_ATTRIBUTES` (NULL: none).
@@ -235,7 +241,7 @@ fn create(
     } else {
         0
     };
-    let list = handle_list(attribute_list)?;
+    let (list, pseudoconsole) = attributes(attribute_list)?;
     let mut req = [0u64; cp::SIZE / 8];
     let r = addr_of(&mut req);
     let mut fl = 0;
@@ -252,6 +258,10 @@ fn create(
         fl |= cp::FLAG_HANDLE_LIST;
         write_u64(r + cp::HANDLE_LIST as u64, handles);
         write_u32(r + cp::HANDLE_COUNT as u64, count);
+    }
+    if let Some(hpc) = pseudoconsole {
+        fl |= cp::FLAG_PSEUDOCONSOLE;
+        write_u64(r + cp::PSEUDOCONSOLE as u64, hpc);
     }
     write_u64(r + cp::IMAGE as u64, image.0);
     write_u32(r + cp::IMAGE_LEN as u64, image_len);
@@ -450,10 +460,10 @@ pub extern "system" fn InitializeProcThreadAttributeList(list: u64, count: u32, 
 /// 0; `Some(0)`: not an attribute this list accepts).
 fn attribute_size(attribute: u64) -> Option<u64> {
     match attribute {
-        cp::ATTRIBUTE_HANDLE_LIST | 0x2_000D => None,       // handle list, job list
-        cp::ATTRIBUTE_PARENT_PROCESS | 0x2_0016 => Some(8), // parent, pseudoconsole
-        0x3_0003 | 0x3_0006 => Some(16),                    // group affinity, UMS thread
-        0x2_0004 | 0x2_0019 => Some(2),                     // preferred node, machine type
+        cp::ATTRIBUTE_HANDLE_LIST | 0x2_000D => None, // handle list, job list
+        cp::ATTRIBUTE_PARENT_PROCESS | cp::ATTRIBUTE_PSEUDOCONSOLE => Some(8), // parent, pseudoconsole
+        0x3_0003 | 0x3_0006 => Some(16),              // group affinity, UMS thread
+        0x2_0004 | 0x2_0019 => Some(2),               // preferred node, machine type
         0x3_0005 | 0x2_000B | 0x2_000E | 0x2_000F | 0x2_0012 | 0x2_001A => Some(4),
         0x2_0009 => Some(24), // security capabilities
         0x2_0007 => Some(8),  // mitigation policy (the first 64 bits)
@@ -464,7 +474,8 @@ fn attribute_size(attribute: u64) -> Option<u64> {
 /// `BOOL UpdateProcThreadAttribute(LPPROC_THREAD_ATTRIBUTE_LIST
 /// lpAttributeList, DWORD dwFlags, DWORD_PTR Attribute, PVOID lpValue,
 /// SIZE_T cbSize, PVOID lpPreviousValue, PSIZE_T lpReturnSize)`: stored;
-/// `CreateProcess` accepts only the handle list (D278).
+/// `CreateProcess` accepts only the handle list (D278) and the
+/// pseudoconsole (D655 item 4).
 #[unsafe(no_mangle)]
 pub extern "system" fn UpdateProcThreadAttribute(
     list: u64,

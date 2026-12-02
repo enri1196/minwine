@@ -1033,6 +1033,12 @@ mod create_process {
         m.write_u64(BLOCK + cp::HANDLE_LIST as u64, 0xdead_0000).unwrap();
         let Ok(LocalRequest::CreateProcess(r)) = local::decode(&call(BLOCK), &m) else { panic!() };
         assert_eq!(r.handle_list, None);
+        assert_eq!(r.pseudoconsole, None, "no attribute, whatever the field holds");
+        // The pseudoconsole attribute's HPCON (D655 item 4).
+        m.write_u32(BLOCK + cp::FLAGS as u64, cp::FLAG_PSEUDOCONSOLE).unwrap();
+        m.write_u64(BLOCK + cp::PSEUDOCONSOLE as u64, 0x5C0_0010).unwrap();
+        let Ok(LocalRequest::CreateProcess(r)) = local::decode(&call(BLOCK), &m) else { panic!() };
+        assert_eq!(r.pseudoconsole, Some(0x5C0_0010));
         // An empty command line is allowed (the runtime gets none).
         m.write_u32(BLOCK + cp::COMMAND_LINE_LEN as u64, 0).unwrap();
         assert!(local::decode(&call(BLOCK), &m).is_ok());
@@ -1054,7 +1060,7 @@ mod create_process {
         // Past the mapping: the block's last bytes are not readable.
         assert_eq!(local::decode(&call(BLOCK + 0x200 - 64), &cmem()).err(), Some(NtStatus::ACCESS_VIOLATION));
         // Unknown flags, huge lengths, NULL and unmapped strings.
-        bad(&w32(cp::FLAGS, 0x10), NtStatus::INVALID_PARAMETER);
+        bad(&w32(cp::FLAGS, 0x20), NtStatus::INVALID_PARAMETER);
         bad(&w32(cp::IMAGE_LEN, cp::MAX_STRING + 1), NtStatus::INVALID_PARAMETER);
         bad(&w32(cp::COMMAND_LINE_LEN, u32::MAX), NtStatus::INVALID_PARAMETER);
         bad(&w32(cp::ENVIRONMENT_LEN, cp::MAX_ENVIRONMENT + 1), NtStatus::INVALID_PARAMETER);

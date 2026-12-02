@@ -55,6 +55,7 @@ pub mod io;
 pub mod launch;
 pub mod local;
 pub mod modules;
+pub mod newconsole;
 mod platform;
 pub mod process;
 mod spawn;
@@ -242,6 +243,16 @@ pub struct RunConfig {
     /// a terminal (D650 item 1, D651 item 1); `--console=none` turns it off
     /// (D57's model).
     pub console: bool,
+    /// The terminal command new consoles run (`--new-console-terminal`,
+    /// D655 item 2); None: new consoles are headless.
+    pub new_console_terminal: Option<newconsole::NewConsoleTerminal>,
+}
+
+/// The NT layer's launcher for new consoles' terminal, when the user named
+/// one (D655 item 2).
+fn console_launcher(t: &Option<newconsole::NewConsoleTerminal>) -> Option<nt_layer::console::TerminalLauncher> {
+    let log: Arc<dyn Fn(&str) + Send + Sync> = Arc::new(|m: &str| eprintln!("minwine: {m}"));
+    t.clone().map(|t| newconsole::launcher(t, log))
 }
 
 fn host_err(what: &'static str) -> impl FnOnce(std::io::Error) -> RunError {
@@ -328,6 +339,7 @@ pub fn nt_layer(cfg: &RunConfig, number_of_processors: u32) -> Result<NtLayer, R
         let title: Vec<u16> = cfg.image_path.encode_utf16().collect();
         nt_layer.attach_host_console(&title).map_err(host_err("the console"))?;
     }
+    nt_layer.set_console_terminal(console_launcher(&cfg.new_console_terminal));
     Ok(nt_layer)
 }
 
@@ -379,7 +391,8 @@ pub fn run(cfg: RunConfig) -> Result<u32, RunError> {
     let gw = Arc::new(InProcessGateway::new(nt_layer, mem, Limits::default()));
     let rt = Runtime::new_in_process(vm, gw, startup.identity.main_thread);
     if let Some(child_entry) = cfg.child_entry {
-        let _ = rt.launch.set(launch::Launch { child_entry, prefix });
+        let new_console_terminal = cfg.new_console_terminal.as_ref().map(|t| t.command.clone());
+        let _ = rt.launch.set(launch::Launch { child_entry, prefix, new_console_terminal });
     }
     if let Some(id) = cfg.app_id {
         let _ = rt.app_declared.set(id);
@@ -391,7 +404,11 @@ pub fn run(cfg: RunConfig) -> Result<u32, RunError> {
 /// `sock` (descriptor 3), acknowledge, and run it. Before the acknowledgement
 /// every failure is acknowledged with its NTSTATUS and returned. The terminal
 /// channel (descriptor 4) is the caller's to install first.
-pub fn run_child(sock: std::os::fd::OwnedFd, child_entry: Option<PathBuf>) -> Result<u32, RunError> {
+pub fn run_child(
+    sock: std::os::fd::OwnedFd,
+    child_entry: Option<PathBuf>,
+    new_console_terminal: Option<newconsole::NewConsoleTerminal>,
+) -> Result<u32, RunError> {
     use std::os::fd::AsFd;
     let refuse = |sock: &std::os::fd::OwnedFd, what: String, status: NtStatus| {
         let _ = children::ack(sock.as_fd(), status.to_raw());
@@ -416,6 +433,8 @@ pub fn run_child(sock: std::os::fd::OwnedFd, child_entry: Option<PathBuf>) -> Re
     let system = SystemInfo { number_of_processors: nproc, physical_pages: SystemInfo::DEFAULT_PHYSICAL_PAGES };
     let mut nt_layer = children::nt_layer(&boot, &mut fds, Streams::host(), system)
         .map_err(|s| refuse(&sock, "the child's NT layer".into(), s))?;
+    nt_layer.set_console_terminal(console_launcher(&new_console_terminal));
+    children::start_console(&boot, &mut nt_layer).map_err(|s| refuse(&sock, "the child's console".into(), s))?;
     nt_layer.set_cookie(random_u32());
     nt_layer.set_create_time(clock::TimeBase::new().system_time());
     let identity = nt_layer.startup_info();
@@ -423,7 +442,8 @@ pub fn run_child(sock: std::os::fd::OwnedFd, child_entry: Option<PathBuf>) -> Re
     let gw = Arc::new(InProcessGateway::new(nt_layer, mem, Limits::default()));
     let rt = Runtime::new_in_process(vm, gw, identity.main_thread);
     if let Some(child_entry) = child_entry {
-        let _ = rt.launch.set(launch::Launch { child_entry, prefix: boot.prefix.clone() });
+        let new_console_terminal = new_console_terminal.map(|t| t.command);
+        let _ = rt.launch.set(launch::Launch { child_entry, prefix: boot.prefix.clone(), new_console_terminal });
     }
     rt.start_family_timers().map_err(|s| refuse(&sock, "the timer scheduler".into(), s))?;
     let suspended = boot.thread_flags & 1 != 0;

@@ -178,7 +178,7 @@ fn a_console_section_and_console_records_round_trip_and_are_checked() {
     // console handle record of each buffer.
     let with_console = |f: fn(&mut Bootstrap)| {
         let mut b = sample(8);
-        b.console = Some(ConsoleSource { record_fd: 6, tty_fd: 7, group: 0x2C });
+        b.console = Some(ConsoleSource { record_fd: 6, tty_fd: Some(7), group: 0x2C, fresh: false });
         for (value, output, screen) in [(0x404u64, false, 0), (0x408, true, 0), (0x40C, true, 3)] {
             b.handles.push(HandleRecord {
                 value,
@@ -196,9 +196,18 @@ fn a_console_section_and_console_records_round_trip_and_are_checked() {
     assert_eq!(sections(&encode(&b)).len(), 10);
     assert!(encode(&b).len().is_multiple_of(8));
     let e = |f: fn(&mut Bootstrap)| malformed(with_console(f).0);
-    assert_eq!(e(|b| b.console = Some(ConsoleSource { record_fd: 6, tty_fd: 6, group: 0 })), "bad console descriptor");
-    assert_eq!(e(|b| b.console = Some(ConsoleSource { record_fd: 1, tty_fd: 7, group: 0 })), "bad console descriptor");
-    assert_eq!(e(|b| b.console = Some(ConsoleSource { record_fd: 6, tty_fd: 8, group: 0 })), "bad console descriptor");
+    assert_eq!(
+        e(|b| b.console = Some(ConsoleSource { record_fd: 6, tty_fd: Some(6), group: 0, fresh: false })),
+        "bad console descriptor"
+    );
+    assert_eq!(
+        e(|b| b.console = Some(ConsoleSource { record_fd: 1, tty_fd: Some(7), group: 0, fresh: false })),
+        "bad console descriptor"
+    );
+    assert_eq!(
+        e(|b| b.console = Some(ConsoleSource { record_fd: 6, tty_fd: Some(8), group: 0, fresh: false })),
+        "bad console descriptor"
+    );
     assert_eq!(e(|b| b.console = None), "a descriptor no record names");
     assert_eq!(
         e(|b| if let Inherited::Section { fd, .. } = &mut b.handles[8].object {
@@ -222,6 +231,25 @@ fn a_console_section_and_console_records_round_trip_and_are_checked() {
     assert_eq!(malformed(decode(&bad, 8)), "unsupported console record version");
     // The fourth word is the child's console process group (D654 item 3).
     assert_eq!(&good[sec + 20..sec + 24], &0x2Cu32.to_le_bytes());
+    // The fifth its flags: bit 0 a new console of the child's (D655).
+    let mut bad = good.clone();
+    bad[sec + 24..sec + 28].copy_from_slice(&2u32.to_le_bytes());
+    assert_eq!(malformed(decode(&bad, 8)), "unknown console flags");
+}
+
+#[test]
+fn a_headless_or_new_console_round_trips() {
+    // D655: a headless console has no terminal descriptor; a
+    // pseudoconsole's child is told the console is its own.
+    let mut b = sample(8);
+    b.console = Some(ConsoleSource { record_fd: 6, tty_fd: None, group: 0, fresh: true });
+    // Index 7 is then named by nothing.
+    assert_eq!(malformed(decode(&encode(&b), 8)), "a descriptor no record names");
+    b.console = Some(ConsoleSource { record_fd: 6, tty_fd: Some(7), group: 0x30, fresh: true });
+    assert_eq!(decode(&encode(&b), 8).unwrap(), b);
+    let mut b = sample(7);
+    b.console = Some(ConsoleSource { record_fd: 6, tty_fd: None, group: 0, fresh: false });
+    assert_eq!(decode(&encode(&b), 7).unwrap(), b);
 }
 
 #[test]
@@ -366,7 +394,8 @@ fn header_versions_and_sections_are_checked() {
     assert_eq!(malformed(patch(0, b"MWBOOTXX")), "not bootstrap metadata");
     assert_eq!(malformed(patch(8, &1u16.to_le_bytes())), "unsupported metadata version");
     assert_eq!(malformed(patch(8, &2u16.to_le_bytes())), "unsupported metadata version");
-    assert_eq!(malformed(patch(8, &4u16.to_le_bytes())), "unsupported metadata version");
+    assert_eq!(malformed(patch(8, &3u16.to_le_bytes())), "unsupported metadata version");
+    assert_eq!(malformed(patch(8, &5u16.to_le_bytes())), "unsupported metadata version");
     assert_eq!(malformed(patch(16, &1u64.to_le_bytes())), "length does not match");
     let secs = sections(&good);
     assert_eq!(secs.len(), 9);

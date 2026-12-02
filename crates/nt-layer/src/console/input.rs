@@ -184,11 +184,12 @@ pub(crate) fn pump(c: &Console, g: &Guard<'_>, read: bool) {
     let mut st = r.parser(g);
     let mut bytes = Vec::new();
     if read
-        && let Ok(n) = sys::tty::pending_bytes(c.tty())
+        && let Some(tty) = c.tty()
+        && let Ok(n) = sys::tty::pending_bytes(tty)
         && n > 0
     {
         bytes.resize(n.min(PUMP_MAX), 0);
-        match sys::tty::read(c.tty(), &mut bytes) {
+        match sys::tty::read(tty, &mut bytes) {
             Ok(k) => bytes.truncate(k),
             Err(_) => bytes.clear(),
         }
@@ -251,7 +252,9 @@ pub(crate) fn flush(c: &Console, h: &ConsoleHandle) {
         c.take_input_locked(&g);
         c.record.queue_clear(&g);
         c.record.set_parser(&g, &vt::State::default());
-        let _ = sys::tty::flush_input(c.tty());
+        if let Some(tty) = c.tty() {
+            let _ = sys::tty::flush_input(tty);
+        }
     }
     *h.remainder().lock().unwrap_or_else(|p| p.into_inner()) = Remainder::default();
     c.wake_local();
@@ -588,7 +591,15 @@ impl ReadOp {
                 .clamp(std::time::Duration::from_millis(1), TICK);
             match &waker {
                 Some(w) => {
-                    let _ = sys::tty::poll_input(self.console.tty(), std::os::fd::AsFd::as_fd(&**w), timeout);
+                    match self.console.tty() {
+                        Some(tty) => {
+                            let _ = sys::tty::poll_input(tty, std::os::fd::AsFd::as_fd(&**w), timeout);
+                        }
+                        // A headless console: only a wake brings input.
+                        None => {
+                            let _ = sys::notify::wait_readable(&**w, Some(timeout));
+                        }
+                    }
                     let _ = sys::notify::drain(w);
                 }
                 None => std::thread::sleep(timeout.min(std::time::Duration::from_millis(10))),
@@ -791,7 +802,7 @@ pub(crate) fn read_input(
 pub(crate) fn input_ready(c: &Console) -> bool {
     let g = c.record.lock();
     pump(c, &g, false);
-    c.record.queue_len(&g) > 0 || sys::tty::pending_bytes(c.tty()).unwrap_or(0) > 0
+    c.record.queue_len(&g) > 0 || c.tty().and_then(|t| sys::tty::pending_bytes(t).ok()).unwrap_or(0) > 0
 }
 
 fn set_ready(engine: &crate::sync::Engine, o: &SyncObject, ready: bool) {
@@ -829,7 +840,14 @@ pub(crate) fn wait_object<'a>(b: &'a NtLayer, c: &Arc<Console>) -> Option<&'a Sy
 pub(crate) fn start_watcher(c: &Arc<Console>, engine: crate::sync::Engine, ready: SyncObject) {
     c.watcher.get_or_init(|| {
         let weak = Arc::downgrade(c);
-        let (Ok(tty), wake) = (c.tty.try_clone(), c.watch_wake.clone()) else { return };
+        let tty = match c.tty() {
+            Some(t) => match t.try_clone_to_owned() {
+                Ok(t) => Some(t),
+                Err(_) => return,
+            },
+            None => None,
+        };
+        let wake = c.watch_wake.clone();
         let _ = std::thread::Builder::new()
             .name("minwine-console".into())
             .spawn(move || watch(weak, tty, wake, engine, ready));
@@ -838,7 +856,7 @@ pub(crate) fn start_watcher(c: &Arc<Console>, engine: crate::sync::Engine, ready
 
 fn watch(
     weak: std::sync::Weak<Console>,
-    tty: std::os::fd::OwnedFd,
+    tty: Option<std::os::fd::OwnedFd>,
     wake: Arc<std::os::fd::OwnedFd>,
     engine: crate::sync::Engine,
     ready: SyncObject,
@@ -861,16 +879,20 @@ fn watch(
             c.refresh_size(&g);
             let owned = c.input_owned(&g);
             pump(&c, &g, owned);
-            (c.record.queue_len(&g) > 0, sys::tty::pending_bytes(tty.as_fd()).unwrap_or(0) > 0)
+            let unread = tty.as_ref().and_then(|t| sys::tty::pending_bytes(t.as_fd()).ok()).unwrap_or(0) > 0;
+            (c.record.queue_len(&g) > 0, unread)
         };
         set_ready(&engine, &ready, queued || unread);
         let tick = if c.waited.load(std::sync::atomic::Ordering::Acquire) { TICK } else { IDLE_TICK };
         drop(c);
-        if unread {
-            // Readable already: wait for a change, not for the terminal.
-            let _ = sys::notify::wait_readable(&*wake, Some(tick));
-        } else {
-            let _ = sys::tty::poll_input(tty.as_fd(), wake.as_fd(), tick);
+        match &tty {
+            // Readable already, or no terminal: wait for a change.
+            Some(tty) if !unread => {
+                let _ = sys::tty::poll_input(tty.as_fd(), wake.as_fd(), tick);
+            }
+            _ => {
+                let _ = sys::notify::wait_readable(&*wake, Some(tick));
+            }
         }
         let _ = sys::notify::drain(&wake);
     }

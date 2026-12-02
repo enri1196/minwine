@@ -95,8 +95,9 @@ pub struct Runtime<H: Host> {
     /// Typed host setup; absent only for isolated dispatcher tests.
     pub(crate) in_process: Option<Arc<InProcessGateway>>,
     /// The console this process is attached to (D652): its exit paths
-    /// detach from it without the gateway's lock.
-    pub(crate) console: Option<Arc<nt_layer::console::Console>>,
+    /// detach from it without the gateway's lock. It changes with
+    /// `FreeConsole`, `AllocConsole` and `AttachConsole` (D655 item 3).
+    pub(crate) console: Mutex<Option<Arc<nt_layer::console::Console>>>,
     pub(crate) mem: Arc<dyn GuestMemory>,
     /// Synthetic process/main-thread identity from typed NT-layer startup.
     pub(crate) ctx: CallCtx,
@@ -256,7 +257,7 @@ impl<H: Host> Runtime<H> {
             vm,
             gw,
             in_process: None,
-            console: None,
+            console: Mutex::new(None),
             mem,
             ctx,
             exit_recorded: AtomicBool::new(false),
@@ -343,7 +344,7 @@ impl<H: Host> Runtime<H> {
             // SIGINT and SIGHUP become control events (D654 item 3); a
             // process without a console keeps their default actions.
             let _ = sys::signals::watch_control(c.watch_fd());
-            rt.console = Some(c);
+            rt.console = Mutex::new(Some(c));
         }
         rt.in_process = Some(gateway);
         let rt = Arc::new(rt);
@@ -447,8 +448,37 @@ impl<H: Host> Runtime<H> {
     /// Leave the console: the last process restores the terminal's state
     /// (D652 item 1). Takes no gateway lock.
     fn leave_console(&self) {
-        if let Some(c) = &self.console {
+        if let Some(c) = lock(&self.console).as_ref() {
             c.detach();
+        }
+        // The pseudoconsoles it holds close with it (D655 item 4).
+        nt_layer::console::pseudo::close_all_at_exit();
+    }
+
+    /// The process's console changed (`FreeConsole`, `AllocConsole`,
+    /// `AttachConsole`, D655 item 3): the old console's watchers end with
+    /// its detach; a new one gets its watcher, `SIGWINCH`'s and the control
+    /// signals' eventfd, and its control watcher (D654 item 4).
+    pub(crate) fn console_changed(&self) {
+        let Some(gateway) = self.in_process.clone() else { return };
+        let new = gateway.with_nt_layer(|nt| nt.start_console_watcher());
+        let mut cur = lock(&self.console);
+        let same = match (&*cur, &new) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            return;
+        }
+        *cur = new.clone();
+        drop(cur);
+        if let Some(c) = new {
+            let _ = sys::signals::watch_window_size(c.watch_fd());
+            let _ = sys::signals::watch_control(c.watch_fd());
+            if let Some(rt) = self.me.get().and_then(Weak::upgrade) {
+                rt.start_ctrl_watcher();
+            }
         }
     }
 
@@ -794,6 +824,18 @@ impl<H: Host> Runtime<H> {
                     return status(s);
                 }
                 let c = self.gw_call(&call);
+                // The console changed (D655 item 3).
+                if nr == Sysno::MinwineConsole
+                    && matches!(
+                        call.args[1] as u32,
+                        nt_types::console::alloc_op::ALLOC
+                            | nt_types::console::alloc_op::ATTACH
+                            | nt_types::console::alloc_op::FREE
+                    )
+                    && c == Completion::Return(NtStatus::SUCCESS)
+                {
+                    self.console_changed();
+                }
                 if matches!(nr, Sysno::NtReadFile | Sysno::NtWriteFile)
                     && let Some(why) = self.io.as_ref().and_then(crate::io::Reactor::take_unreported_failure)
                 {

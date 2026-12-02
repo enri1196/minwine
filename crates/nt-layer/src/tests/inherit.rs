@@ -77,14 +77,14 @@ fn child_of(parent: &T, export: &crate::inherit::ChildExport, name: &str) -> Res
     child_with(fam, &export.records, fds_of(export), name)
 }
 
-fn attach(export: &crate::inherit::ChildExport) -> Arc<crate::family::Family> {
+pub(super) fn attach(export: &crate::inherit::ChildExport) -> Arc<crate::family::Family> {
     let arena = export.fds[0].try_clone().unwrap();
     Arc::new(crate::family::Family::attach(arena, export.member).unwrap())
 }
 
 /// The bootstrap's descriptors by index: 0 (the metadata) and 1 (the arena,
 /// attached already) taken.
-fn fds_of(export: &crate::inherit::ChildExport) -> Vec<Option<OwnedFd>> {
+pub(super) fn fds_of(export: &crate::inherit::ChildExport) -> Vec<Option<OwnedFd>> {
     let mut v: Vec<Option<OwnedFd>> = vec![None];
     v.extend(export.fds.iter().map(|f| Some(f.try_clone().unwrap())));
     v[1] = None;
@@ -109,7 +109,7 @@ fn child_with(
     child_with_std(fam, records, fds, name, std)
 }
 
-fn child_with_std(
+pub(super) fn child_with_std(
     fam: Arc<crate::family::Family>,
     records: &[HandleRecord],
     mut fds: Vec<Option<OwnedFd>>,

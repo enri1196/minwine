@@ -197,6 +197,101 @@ pub fn wait_readable(fd: BorrowedFd<'_>, timeout: std::time::Duration) -> io::Re
     Ok(p.revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0)
 }
 
+/// Wait until `fd` is ready for `events` (`POLLIN` or `POLLOUT`) or `stop`
+/// is readable, at most `timeout`: (fd ready or hung up, stop readable).
+fn poll_two(fd: BorrowedFd<'_>, events: i16, stop: Option<BorrowedFd<'_>>, timeout: i32) -> io::Result<(bool, bool)> {
+    let mut fds = [
+        libc::pollfd { fd: fd.as_raw_fd(), events, revents: 0 },
+        libc::pollfd { fd: stop.map_or(-1, |s| s.as_raw_fd()), events: libc::POLLIN, revents: 0 },
+    ];
+    // SAFETY: `fds` is a live array of two pollfd structures (a negative
+    // descriptor is ignored by poll).
+    let r = unsafe { libc::poll(fds.as_mut_ptr(), 2, timeout) };
+    if r < 0 {
+        let e = io::Error::last_os_error();
+        return if e.kind() == io::ErrorKind::Interrupted { Ok((false, false)) } else { Err(e) };
+    }
+    let ready = fds[0].revents & (events | libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0;
+    Ok((ready, fds[1].revents & libc::POLLIN != 0))
+}
+
+/// Why [`relay`] ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RelayEnd {
+    /// `from` ended: end of file, or `EIO` (a PTY master whose slave is
+    /// closed, a slave whose master is).
+    Source,
+    /// A write to `to` failed (its reader is gone).
+    Sink,
+    /// `stop` became readable.
+    Stopped,
+}
+
+/// Copy bytes from `from` to `to` until one of [`RelayEnd`] happens,
+/// waiting with `poll` (either descriptor may be nonblocking). Every byte
+/// read is written before the next read. M9 Task 40 slice 6 (D655): a
+/// pseudoconsole's relays between its pipes and its PTY's master, and
+/// `minwine console-relay` between its terminal and a console's master.
+pub fn relay(from: BorrowedFd<'_>, to: BorrowedFd<'_>, stop: Option<BorrowedFd<'_>>) -> io::Result<RelayEnd> {
+    let mut buf = vec![0u8; 16 << 10];
+    loop {
+        let (ready, stopped) = poll_two(from, libc::POLLIN, stop, -1)?;
+        if stopped {
+            return Ok(RelayEnd::Stopped);
+        }
+        if !ready {
+            continue;
+        }
+        // SAFETY: `buf` is a live, writable buffer of the length given.
+        let n = unsafe { libc::read(from.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) };
+        if n == 0 {
+            return Ok(RelayEnd::Source);
+        }
+        if n < 0 {
+            let e = io::Error::last_os_error();
+            match e.raw_os_error() {
+                Some(libc::EINTR) | Some(libc::EAGAIN) => continue,
+                Some(libc::EIO) => return Ok(RelayEnd::Source),
+                _ => return Err(e),
+            }
+        }
+        let mut done = 0usize;
+        while done < n as usize {
+            // SAFETY: the bytes `done..n` of `buf` are live and initialised.
+            let w = unsafe { libc::write(to.as_raw_fd(), buf[done..].as_ptr().cast(), n as usize - done) };
+            if w >= 0 {
+                done += w as usize;
+                continue;
+            }
+            let e = io::Error::last_os_error();
+            match e.raw_os_error() {
+                Some(libc::EINTR) => {}
+                Some(libc::EAGAIN) => {
+                    let (_, stopped) = poll_two(to, libc::POLLOUT, stop, -1)?;
+                    if stopped {
+                        return Ok(RelayEnd::Stopped);
+                    }
+                }
+                _ => return Ok(RelayEnd::Sink),
+            }
+        }
+    }
+}
+
+/// Open the descriptor `fd` of host process `pid` again (`/proc/<pid>/fd/
+/// <fd>`), read-write, close-on-exec, never made a controlling terminal:
+/// a new open file description of the same file. `AttachConsole` reopens
+/// a family member's console record and terminal this way (D655 item 3).
+pub fn open_proc_fd(pid: u32, fd: u32) -> io::Result<OwnedFd> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let f = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(libc::O_CLOEXEC | libc::O_NOCTTY)
+        .open(format!("/proc/{pid}/fd/{fd}"))?;
+    Ok(OwnedFd::from(f))
+}
+
 /// The terminal state the fatal paths put back (D652 item 1): a descriptor
 /// of the terminal and the saved state, published for [`restore_armed`],
 /// which a signal handler or the panic hook calls. One per process.
@@ -648,5 +743,47 @@ mod tests {
         master.write_all(b"k").unwrap();
         let n = slave.read(&mut buf).unwrap();
         assert_eq!(&buf[..n], b"k");
+    }
+
+    #[test]
+    fn a_relay_copies_until_its_source_ends_or_it_is_stopped() {
+        // A nonblocking socket to a pipe: everything crosses, then the
+        // source's end ends the relay.
+        let (a, b) = std::os::unix::net::UnixStream::pair().unwrap();
+        b.set_nonblocking(true).unwrap();
+        let (r, w) = std::io::pipe().unwrap();
+        let mut a = a;
+        a.write_all(b"hello").unwrap();
+        drop(a);
+        assert_eq!(relay(b.as_fd(), w.as_fd(), None).unwrap(), RelayEnd::Source);
+        drop(w);
+        let mut got = Vec::new();
+        let mut r = r;
+        r.read_to_end(&mut got).unwrap();
+        assert_eq!(got, b"hello");
+        // A stop ends a relay with nothing to copy.
+        let (_a, b) = std::os::unix::net::UnixStream::pair().unwrap();
+        let (_r, w) = std::io::pipe().unwrap();
+        let stop = crate::notify::wake_eventfd().unwrap();
+        let t = std::thread::spawn({
+            let stop = stop.try_clone().unwrap();
+            move || relay(b.as_fd(), w.as_fd(), Some(stop.as_fd())).unwrap()
+        });
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        crate::notify::signal(&stop).unwrap();
+        assert_eq!(t.join().unwrap(), RelayEnd::Stopped);
+        // A PTY master whose slave is closed ends with EIO: the source.
+        let p = open_pty().unwrap();
+        let (_r, w) = std::io::pipe().unwrap();
+        drop(p.slave);
+        assert_eq!(relay(p.master.as_fd(), w.as_fd(), None).unwrap(), RelayEnd::Source);
+    }
+
+    #[test]
+    fn a_descriptor_reopens_through_proc() {
+        let p = open_pty().unwrap();
+        let again = open_proc_fd(std::process::id(), p.slave.as_raw_fd() as u32).unwrap();
+        assert_eq!(device_id(again.as_fd()), device_id(p.slave.as_fd()));
+        assert!(open_proc_fd(std::process::id(), 0x7FFF_FFF0).is_err());
     }
 }

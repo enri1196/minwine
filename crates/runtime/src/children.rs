@@ -26,8 +26,9 @@ const ACK_MAGIC: [u8; 8] = *b"MWBOOTOK";
 const META_MAGIC: [u8; 8] = *b"MWBOOTMD";
 
 /// The protocol and metadata version (D271; 2 since D328's standard
-/// handles; 3 since D651's console section).
-pub const VERSION: u32 = 3;
+/// handles; 3 since D651's console section; 4 since D655's headless and
+/// new consoles in it).
+pub const VERSION: u32 = 4;
 const HELLO_SIZE: usize = 32;
 const HEADER_SIZE: usize = 32;
 /// Longest metadata accepted.
@@ -51,10 +52,12 @@ mod tag {
     pub const STD_HANDLES: u16 = 7;
     pub const FAMILY: u16 = 8;
     pub const HANDLES: u16 = 9;
-    /// The creator's console (D651 item 1): the record's and the
-    /// terminal's descriptor indices, the record's version and the child's
-    /// console process group (D654 item 3). Optional: a child without it
-    /// has no console.
+    /// The console the child attaches to (D651 item 1): the record's and
+    /// the terminal's descriptor indices (`u32::MAX`: headless, D655 item
+    /// 2), the record's version, the child's console process group (D654
+    /// item 3) and flags (bit 0: a new console of the child's, a
+    /// pseudoconsole, D655 item 4). Optional: a child without it has no
+    /// console, or makes its own (`CREATE_NEW_CONSOLE`).
     pub const CONSOLE: u16 = 10;
     /// The sections every bootstrap has.
     pub const ALL: [u16; 9] =
@@ -62,15 +65,22 @@ mod tag {
 }
 
 /// The console a child attaches to (D651 item 1): descriptor indices of
-/// the console record's memfd and of the console's terminal, and the
-/// child's console process group (D654 item 3: its own id with
-/// `CREATE_NEW_PROCESS_GROUP`, else its creator's group).
+/// the console record's memfd and of the console's terminal (`None`: a
+/// headless console, D655 item 2), the child's console process group
+/// (D654 item 3: its own id with `CREATE_NEW_PROCESS_GROUP`, else its
+/// creator's group, or 0 on a new console), and whether the console is a
+/// new one of the child's (a pseudoconsole, D655 item 4: its NULL std
+/// handles get the console's, the creator's console handles name nothing).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConsoleSource {
     pub record_fd: u32,
-    pub tty_fd: u32,
+    pub tty_fd: Option<u32>,
     pub group: u32,
+    pub fresh: bool,
 }
+
+/// [`ConsoleSource::tty_fd`]'s encoding for a headless console.
+const NO_TTY: u32 = u32::MAX;
 
 /// The host directories of the prefix (lossless host path bytes).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -346,9 +356,10 @@ pub fn encode(b: &Bootstrap) -> Vec<u8> {
     if let Some(c) = b.console {
         let mut p = Writer::default();
         p.u32(c.record_fd);
-        p.u32(c.tty_fd);
+        p.u32(c.tty_fd.unwrap_or(NO_TTY));
         p.u32(nt_layer::console::VERSION);
         p.u32(c.group);
+        p.u32(u32::from(c.fresh));
         body.section(tag::CONSOLE, p);
     }
     let mut out = Writer::default();
@@ -726,7 +737,12 @@ pub fn decode(bytes: &[u8], fd_count: u32) -> R<Bootstrap> {
                     return Err(bad("unsupported console record version"));
                 }
                 let group = p.u32()?;
-                b.console = Some(ConsoleSource { record_fd, tty_fd, group });
+                let flags = p.u32()?;
+                if flags & !1 != 0 {
+                    return Err(bad("unknown console flags"));
+                }
+                let tty_fd = (tty_fd != NO_TTY).then_some(tty_fd);
+                b.console = Some(ConsoleSource { record_fd, tty_fd, group, fresh: flags & 1 != 0 });
             }
             tag::HANDLES => {
                 let n = p.u32()? as usize;
@@ -769,7 +785,7 @@ fn validate_references(b: &Bootstrap, fd_count: u32) -> R<()> {
     used[1] = true;
     // The console's two descriptors are their own (D651).
     if let Some(c) = b.console {
-        for i in [c.record_fd, c.tty_fd] {
+        for i in std::iter::once(c.record_fd).chain(c.tty_fd) {
             if i < 2 || i >= fd_count || used[i as usize] {
                 return Err(bad("bad console descriptor"));
             }
@@ -784,7 +800,7 @@ fn validate_references(b: &Bootstrap, fd_count: u32) -> R<()> {
             if i < 2 || i >= fd_count {
                 return Err(bad("descriptor index out of range"));
             }
-            if b.console.is_some_and(|c| i == c.record_fd || i == c.tty_fd) {
+            if b.console.is_some_and(|c| i == c.record_fd || Some(i) == c.tty_fd) {
                 return Err(bad("a record names a console descriptor"));
             }
             match by_fd.get(&i) {
@@ -932,7 +948,12 @@ pub fn nt_layer(
     let family = std::sync::Arc::new(nt_layer::family::Family::attach(arena, b.member)?);
     let mut take = |i: u32| fds.get_mut(i as usize).and_then(Option::take).ok_or(bad);
     let console = match b.console {
-        Some(c) => Some((take(c.record_fd)?, take(c.tty_fd)?, c.group)),
+        Some(c) => Some(nt_layer::inherit::ChildConsole {
+            record: take(c.record_fd)?,
+            tty: c.tty_fd.map(&mut take).transpose()?,
+            group: c.group,
+            fresh: c.fresh,
+        }),
         None => None,
     };
     nt_layer::NtLayer::new_child(
@@ -946,6 +967,35 @@ pub fn nt_layer(
         b.std_handles,
         console,
     )
+}
+
+/// The child's console at its start (D655 items 1 and 4), after its NT
+/// layer: on a pseudoconsole (a new console of its own) the titles become
+/// its image path and each NULL std handle gets the console's; with
+/// `CREATE_NEW_CONSOLE` or `CREATE_NO_WINDOW` it makes a new console of its
+/// own (headless unless a terminal command is set), as its first process,
+/// and the same follows. Its console process group: its own id with
+/// `CREATE_NEW_PROCESS_GROUP`, else 0 on a console of its own.
+pub fn start_console(b: &Bootstrap, nt: &mut nt_layer::NtLayer) -> Result<(), nt_types::NtStatus> {
+    let flags = b.creation_flags;
+    let fresh = match b.console {
+        Some(c) => c.fresh,
+        None => {
+            nt.set_console_group(crate::launch::console_group(flags, b.process_id, 0));
+            if !crate::launch::new_console(flags) {
+                return Ok(());
+            }
+            nt.new_console(&b.image, crate::launch::new_console_without_window(flags))?;
+            true
+        }
+    };
+    if fresh {
+        if let Some(c) = nt.console() {
+            c.claim_title(&b.image);
+        }
+        nt.fill_null_std_handles()?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -395,6 +395,14 @@ pub struct NtLayer {
     /// The event a wait on the console's input handles waits for (D652
     /// item 4): set while input is there.
     console_ready: Option<sync::SyncObject>,
+    /// The pseudoconsoles this process created, by `HPCON` (D655 item 4).
+    pub(crate) pseudoconsoles: std::collections::HashMap<u64, Arc<console::pseudo::PseudoConsole>>,
+    /// What opens a terminal for a new console, when the user named one
+    /// (`--new-console-terminal`, D655 item 2): the runtime's.
+    pub(crate) console_terminal: Option<console::TerminalLauncher>,
+    /// This process's console process group (D654 item 3), kept across
+    /// `FreeConsole` for a later `AllocConsole` or `AttachConsole`.
+    pub(crate) console_group: u32,
 }
 
 impl NtLayer {
@@ -487,6 +495,9 @@ impl NtLayer {
             registry,
             console: None,
             console_ready: None,
+            pseudoconsoles: std::collections::HashMap::new(),
+            console_terminal: None,
+            console_group: 0,
         }
     }
 

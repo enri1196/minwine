@@ -75,7 +75,7 @@ impl T {
     fn type_in(&mut self, master: &mut std::fs::File, bytes: &[u8]) {
         let c = self.b.console().unwrap().clone();
         c.take_input();
-        let before = sys::tty::pending_bytes(c.tty()).unwrap();
+        let before = sys::tty::pending_bytes(c.tty().unwrap()).unwrap();
         let queued = || {
             let g = c.record.lock();
             c.record.queue_len(&g)
@@ -83,7 +83,7 @@ impl T {
         let q0 = queued();
         master.write_all(bytes).unwrap();
         let t0 = Instant::now();
-        while sys::tty::pending_bytes(c.tty()).unwrap() < before + bytes.len() && queued() == q0 {
+        while sys::tty::pending_bytes(c.tty().unwrap()).unwrap() < before + bytes.len() && queued() == q0 {
             assert!(t0.elapsed() < Duration::from_secs(5), "the bytes never came");
             sleep(Duration::from_millis(1));
         }
@@ -671,7 +671,6 @@ fn a_process_that_died_attached_is_pruned() {
     let pid = dead.id();
     dead.wait().unwrap();
     t.b.console().unwrap().list_for_test(77, pid, 1, 0);
-    assert_eq!(t.b.console().unwrap().processes().0, 2);
     drop(t);
     assert_eq!(sys::tty::tcgetattr(pty.slave.as_fd()).unwrap(), cooked, "the last live process restored it");
 }

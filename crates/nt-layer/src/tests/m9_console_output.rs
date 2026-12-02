@@ -416,14 +416,15 @@ fn the_size_screen_lines_follow_r1() {
     // The resize to 100×30: `size-screen-csbi-after-resize-cursor 79,24`,
     // the cells kept by coordinate.
     t.woc("keep", 0, 0);
-    sys::tty::set_window_size(t.b.console().unwrap().tty(), sys::tty::WinSize { cols: 100, rows: 30 }).unwrap();
+    sys::tty::set_window_size(t.b.console().unwrap().tty().unwrap(), sys::tty::WinSize { cols: 100, rows: 30 })
+        .unwrap();
     let v = t.info_of(STD_OUTPUT);
     assert_eq!((v[4], v[6]), (100, 30));
     assert_eq!(t.cursor(STD_OUTPUT), (79, 24));
     assert_eq!(t.chars_at(STD_OUTPUT, 0, 0, 4).1, "keep");
     assert_eq!(t.chars_at(STD_OUTPUT, 96, 29, 4).1, "    ");
     // A smaller terminal: the cursor moved inside.
-    sys::tty::set_window_size(t.b.console().unwrap().tty(), sys::tty::WinSize { cols: 40, rows: 10 }).unwrap();
+    sys::tty::set_window_size(t.b.console().unwrap().tty().unwrap(), sys::tty::WinSize { cols: 40, rows: 10 }).unwrap();
     assert_eq!(t.cursor(STD_OUTPUT), (39, 9));
     // SetConsoleScreenBufferSize: the shadow follows, bounded.
     assert_eq!(t.oc(STD_OUTPUT, op::SET_BUFFER_SIZE, &coord(120, 40), 0).0, NtStatus::SUCCESS);
@@ -438,10 +439,10 @@ fn the_read_screen_echo_lines_follow_r1() {
     let c = t.b.console().unwrap().clone();
     let typed = |t: &mut T, bytes: &[u8]| {
         c.take_input();
-        let before = sys::tty::pending_bytes(c.tty()).unwrap();
+        let before = sys::tty::pending_bytes(c.tty().unwrap()).unwrap();
         (&master.writer).write_all(bytes).unwrap();
         let t0 = Instant::now();
-        while sys::tty::pending_bytes(c.tty()).unwrap() < before + bytes.len() {
+        while sys::tty::pending_bytes(c.tty().unwrap()).unwrap() < before + bytes.len() {
             assert!(t0.elapsed() < Duration::from_secs(5));
             std::thread::sleep(Duration::from_millis(1));
         }

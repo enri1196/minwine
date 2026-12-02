@@ -33,7 +33,15 @@ pub struct Launch {
     /// The `minwine-child` executable.
     pub child_entry: PathBuf,
     pub prefix: Prefix,
+    /// The terminal command new consoles run (`--new-console-terminal`,
+    /// D655 item 2): children get it as [`NEW_CONSOLE_TERMINAL`].
+    pub new_console_terminal: Option<String>,
 }
+
+/// The environment variable naming the terminal command of new consoles
+/// (D655 item 2): `--new-console-terminal`'s default, and how a child's
+/// runtime learns it.
+pub const NEW_CONSOLE_TERMINAL: &str = "MINWINE_NEW_CONSOLE_TERMINAL";
 
 /// What a successful launch returns to the guest.
 #[derive(Clone, Copy, Debug)]
@@ -52,26 +60,22 @@ pub(crate) enum Std {
     Value(u64),
     /// A copy of the creator's handle at a value of the child's own.
     Duplicate(Handle),
-    /// A new console: the host streams until Task 40.
-    Host,
 }
 
 /// The rules Windows Server 2025 follows (D328, probe run 43875426758). With
 /// `STARTF_USESTDHANDLES`: `STARTUPINFO`'s values as they are with
 /// `bInheritHandles`, NULL without. Otherwise from the creator's current
-/// standard handles: NULL for `DETACHED_PROCESS`, a new console for
-/// `CREATE_NEW_CONSOLE` or `CREATE_NO_WINDOW`, the values as they are with
-/// `bInheritHandles`, and duplicates at the child's own values without. A
-/// NULL handle stays NULL.
+/// standard handles: NULL for `DETACHED_PROCESS`, NULL for
+/// `CREATE_NEW_CONSOLE` or `CREATE_NO_WINDOW` (the child's new console then
+/// gives each NULL handle its own, D655 item 1, D658 item 5), the values
+/// as they are with `bInheritHandles`, and duplicates at the child's own
+/// values without. A NULL handle stays NULL on the creator's console.
 pub(crate) fn std_plan(req: &CreateProcess, inherit: bool) -> [Std; 3] {
     req.std_handles.map(|h| {
         if req.startup_flags & cp::STARTF_USESTDHANDLES != 0 {
             if inherit && h.0 != 0 { Std::Value(h.0) } else { Std::Null }
-        } else if req.creation_flags & cp::DETACHED_PROCESS != 0 {
-            Std::Null
-        } else if req.creation_flags & (cp::CREATE_NEW_CONSOLE | cp::CREATE_NO_WINDOW) != 0 {
-            Std::Host
-        } else if h.0 == 0 {
+        } else if req.creation_flags & cp::DETACHED_PROCESS != 0 || new_console(req.creation_flags) || h.0 == 0 {
+            // No console, a new console (it fills them), or NULL as given.
             Std::Null
         } else if inherit {
             Std::Value(h.0)
@@ -82,10 +86,26 @@ pub(crate) fn std_plan(req: &CreateProcess, inherit: bool) -> [Std; 3] {
 }
 
 /// Does a child created with `flags` attach to its creator's console (D651
-/// item 1)? Not with `CREATE_NEW_CONSOLE`, `DETACHED_PROCESS` or
-/// `CREATE_NO_WINDOW`, which keep D280's and D328's handling until slice 5.
+/// item 1, D655 item 1)? Flags 0 and `CREATE_NEW_PROCESS_GROUP` do;
+/// `CREATE_NEW_CONSOLE` and `CREATE_NO_WINDOW` get a new console,
+/// `DETACHED_PROCESS` none.
 pub(crate) fn attaches(flags: u32) -> bool {
     flags & (cp::CREATE_NEW_CONSOLE | cp::DETACHED_PROCESS | cp::CREATE_NO_WINDOW) == 0
+}
+
+/// Does a child created with `flags` get a new console of its own (D655
+/// item 1)? `CREATE_NEW_CONSOLE`, and `CREATE_NO_WINDOW` unless with
+/// `DETACHED_PROCESS` ("ignored if used with ... DETACHED_PROCESS", as
+/// Windows documents).
+pub fn new_console(flags: u32) -> bool {
+    flags & cp::CREATE_NEW_CONSOLE != 0 || flags & (cp::CREATE_NO_WINDOW | cp::DETACHED_PROCESS) == cp::CREATE_NO_WINDOW
+}
+
+/// Is a new console of a child created with `flags` windowless (output
+/// mode 0x3, no terminal launched, r1 `grand-nowindow-std-out mode=0x3`)?
+/// `CREATE_NO_WINDOW` "is ignored if used with ... CREATE_NEW_CONSOLE".
+pub fn new_console_without_window(flags: u32) -> bool {
+    flags & cp::CREATE_NO_WINDOW != 0 && flags & cp::CREATE_NEW_CONSOLE == 0
 }
 
 /// The console process group of a child `pid` created with `flags` by a
@@ -179,11 +199,6 @@ impl<H: Host> Runtime<H> {
         check_flags(req.creation_flags)?;
         let inherit = req.flags & cp::FLAG_INHERIT_HANDLES != 0;
         let plan = std_plan(req, inherit);
-        // D280, D328: a new console is the host streams until the console
-        // object (Task 40); that difference is logged.
-        if plan.contains(&Std::Host) {
-            self.log("CreateProcess: CREATE_NEW_CONSOLE or CREATE_NO_WINDOW accepted; the child's standard handles are the host streams until Task 40 (D280, D328)");
-        }
         if req.handle_list.is_some() && !inherit {
             return Err(NtStatus::INVALID_PARAMETER);
         }
@@ -235,13 +250,19 @@ impl<H: Host> Runtime<H> {
                 })
                 .collect();
             let export = nt.export_inheritable(only.as_deref(), pid, &duplicates)?;
-            // A child without a console flag attaches to its creator's
-            // console (D651 item 1): the record and the terminal cross.
-            let console = match nt.console() {
-                Some(c) if attaches(req.creation_flags) => {
-                    let dup =
-                        |fd: BorrowedFd<'_>| fd.try_clone_to_owned().map_err(|_| NtStatus::INSUFFICIENT_RESOURCES);
-                    Some((dup(c.record_fd())?, dup(c.tty())?, console_group(req.creation_flags, pid, c.group())))
+            // A child started with a pseudoconsole attribute attaches to it,
+            // as its first process (D655 item 4); one without a console
+            // flag attaches to its creator's console (D651 item 1): the
+            // record and the terminal cross.
+            let dup = |fd: BorrowedFd<'_>| fd.try_clone_to_owned().map_err(|_| NtStatus::INSUFFICIENT_RESOURCES);
+            let console = match (req.pseudoconsole, nt.console()) {
+                (Some(hpc), _) => {
+                    let (record, tty) = nt.pseudoconsole_source(hpc)?;
+                    Some((record, Some(tty), console_group(req.creation_flags, pid, 0), true))
+                }
+                (None, Some(c)) if attaches(req.creation_flags) => {
+                    let tty = c.tty().map(dup).transpose()?;
+                    Some((dup(c.record_fd())?, tty, console_group(req.creation_flags, pid, c.group()), false))
                 }
                 _ => None,
             };
@@ -249,15 +270,19 @@ impl<H: Host> Runtime<H> {
         })?;
         let (pid, tid, parent_pid, export, console) = prepared;
         // Their indices follow the export's (index 0 is the metadata).
-        let console_source = console.as_ref().map(|(_, _, group)| {
+        let console_source = console.as_ref().map(|(_, tty, group, fresh)| {
             let next = export.fds.len() as u32 + 1;
-            children::ConsoleSource { record_fd: next, tty_fd: next + 1, group: *group }
+            children::ConsoleSource {
+                record_fd: next,
+                tty_fd: tty.as_ref().map(|_| next + 1),
+                group: *group,
+                fresh: *fresh,
+            }
         });
         let mut copies = export.duplicates.iter();
         let std_handles = plan.map(|s| match s {
             Std::Null => StdSource::Null,
             Std::Value(v) => StdSource::Value(v),
-            Std::Host => StdSource::Host,
             Std::Duplicate(_) => copies.next().copied().flatten().map_or(StdSource::Null, StdSource::Value),
         });
         let suspended = req.creation_flags & cp::CREATE_SUSPENDED != 0;
@@ -287,7 +312,12 @@ impl<H: Host> Runtime<H> {
         };
         let (ours, theirs) = sys::fd::socketpair().map_err(host)?;
         let (status_r, status_w) = sys::process::status_pipe().map_err(host)?;
-        let env: Vec<(std::ffi::OsString, std::ffi::OsString)> = std::env::vars_os().collect();
+        // The new consoles' terminal command reaches the child (D655 item 2).
+        let mut env: Vec<(std::ffi::OsString, std::ffi::OsString)> =
+            std::env::vars_os().filter(|(k, _)| k != NEW_CONSOLE_TERMINAL).collect();
+        if let Some(t) = &launch.new_console_terminal {
+            env.push((NEW_CONSOLE_TERMINAL.into(), t.into()));
+        }
         let plan = sys::process::ExecPlan::new(
             launch.child_entry.as_os_str(),
             &[OsStr::new("minwine-child")],
@@ -311,8 +341,9 @@ impl<H: Host> Runtime<H> {
 
         // The bootstrap and the acknowledgement (D271), with no lock held.
         let mut fds: Vec<BorrowedFd<'_>> = export.fds.iter().map(|f| f.as_fd()).collect();
-        if let Some((record, tty, _)) = &console {
-            fds.extend([record.as_fd(), tty.as_fd()]);
+        if let Some((record, tty, _, _)) = &console {
+            fds.push(record.as_fd());
+            fds.extend(tty.as_ref().map(|t| t.as_fd()));
         }
         let sent = children::send(ours.as_fd(), &boot, &fds).and_then(|()| children::wait_ack(ours.as_fd()));
         drop(fds);

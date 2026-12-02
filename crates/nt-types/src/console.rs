@@ -234,6 +234,63 @@ pub mod ctrl_op {
     pub const REGISTER_ROUTINE: u32 = 34;
 }
 
+/// Slice 6's allocation, attachment and pseudoconsole operations (M9 Task
+/// 40, D655, D658 item 5). None names a handle, and each works in a
+/// process without a console.
+pub mod alloc_op {
+    /// `AllocConsole` and `AllocConsoleWithOptions`: input `u32` flags
+    /// ([`super::alloc_flag`]), `u32` the std slots that are NULL (bit 0
+    /// stdin, 1 stdout, 2 stderr); output `u32` the result (1 a new
+    /// console, 2 the existing one), `u32` 0, then three `u64` handles:
+    /// the new console's handle for each NULL slot asked for (0 for the
+    /// others), inheritable. While attached, `STATUS_ACCESS_DENIED`
+    /// without [`super::alloc_flag::OPTIONS`], result 2 with it.
+    pub const ALLOC: u32 = 35;
+    /// `AttachConsole`: input `u32` the process id
+    /// ([`super::ATTACH_PARENT_PROCESS`] for the creator), `u32` the NULL
+    /// std slots; output the three `u64` handles as [`ALLOC`]'s. While
+    /// attached `STATUS_ACCESS_DENIED`; an id no process has
+    /// `STATUS_INVALID_PARAMETER`; a process without a console
+    /// `STATUS_INVALID_HANDLE`.
+    pub const ATTACH: u32 = 36;
+    /// `FreeConsole`: the process's console handles close and it detaches;
+    /// succeeds without a console too.
+    pub const FREE: u32 = 37;
+    /// `GetConsoleProcessList`: output the attached processes' ids
+    /// (`u32`), newest first, only if all fit; `ReturnLength` their count.
+    pub const PROCESS_LIST: u32 = 38;
+    /// `CreatePseudoConsole`: input a `COORD` size, `u32` flags, `u64` the
+    /// input pipe handle, `u64` the output pipe handle (24 bytes); output
+    /// the `HPCON` (`u64`).
+    pub const CREATE_PSEUDO: u32 = 39;
+    /// `ResizePseudoConsole`: input `u64` the `HPCON`, a `COORD`.
+    pub const RESIZE_PSEUDO: u32 = 40;
+    /// `ClosePseudoConsole`: input `u64` the `HPCON`. Returns once the
+    /// pseudoconsole is closed (its output drained, at most 5 s).
+    pub const CLOSE_PSEUDO: u32 = 41;
+}
+
+/// [`alloc_op::ALLOC`]'s flags.
+pub mod alloc_flag {
+    /// `AllocConsoleWithOptions`: attached is result 2, not a failure.
+    pub const OPTIONS: u32 = 0x1;
+    /// `ALLOC_CONSOLE_MODE_NO_WINDOW`: as `CREATE_NO_WINDOW`, output mode
+    /// `0x3` and no terminal launched.
+    pub const NO_WINDOW: u32 = 0x2;
+}
+
+/// `ALLOC_CONSOLE_RESULT`.
+pub mod alloc_result {
+    pub const NEW: u32 = 1;
+    pub const EXISTING: u32 = 2;
+}
+
+/// `ATTACH_PARENT_PROCESS`.
+pub const ATTACH_PARENT_PROCESS: u32 = 0xFFFF_FFFF;
+
+/// `PSEUDOCONSOLE_INHERIT_CURSOR`.
+pub const PSEUDOCONSOLE_INHERIT_CURSOR: u32 = 0x1;
+
 /// The control events (`CTRL_*_EVENT`).
 pub mod ctrl_event {
     pub const C: u32 = 0;

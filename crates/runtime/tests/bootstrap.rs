@@ -209,11 +209,11 @@ fn spawn_child_in(nt: &mut Nt, dir: &Path, role: &str, test: &str, new_group: bo
         console: nt.b.console().map(|c| {
             let next = export.fds.len() as u32 + 1;
             let group = if new_group { pid } else { c.group() };
-            children::ConsoleSource { record_fd: next, tty_fd: next + 1, group }
+            children::ConsoleSource { record_fd: next, tty_fd: Some(next + 1), group, fresh: false }
         }),
     };
     let console_fds: Vec<OwnedFd> = match nt.b.console() {
-        Some(c) => vec![c.record_fd().try_clone_to_owned().unwrap(), c.tty().try_clone_to_owned().unwrap()],
+        Some(c) => vec![c.record_fd().try_clone_to_owned().unwrap(), c.tty().unwrap().try_clone_to_owned().unwrap()],
         None => Vec::new(),
     };
     let (ours, theirs) = sys::fd::socketpair().unwrap();
@@ -818,4 +818,388 @@ fn role_ctrl_child() {
     // Its own group from here.
     assert_eq!(generate(&mut c, ev::BREAK, me), NtStatus::SUCCESS);
     assert_eq!(console.take_events(Duration::from_secs(1)) & 0x7F, 1 << ev::BREAK);
+}
+
+// ------------------------------------------------------------ slice 6 (D655)
+
+const NEW_CONSOLE: u32 = nt_types::layout::create_process::CREATE_NEW_CONSOLE;
+const NO_WINDOW: u32 = nt_types::layout::create_process::CREATE_NO_WINDOW;
+const DETACHED: u32 = nt_types::layout::create_process::DETACHED_PROCESS;
+
+/// Where a test child's console comes from.
+enum Cons {
+    /// None in the bootstrap: the child has none, or makes its own.
+    None,
+    /// The creator's, as launch passes it (D651 item 1).
+    Parent,
+    /// A pseudoconsole the creator holds (D655 item 4).
+    Pseudo(u64),
+}
+
+/// Bootstrap a child of `nt` created with `flags`, its console from
+/// `cons`, its std handles `std`, running `test` as `role`; its Windows id.
+fn spawn_with(
+    nt: &mut Nt,
+    dir: &Path,
+    role: &str,
+    test: &str,
+    flags: u32,
+    cons: Cons,
+    std: [nt_layer::inherit::StdSource; 3],
+) -> (Child, u32) {
+    let fam = nt.b.family().unwrap();
+    let pid = fam.allocate_id().unwrap() as u32;
+    let tid = fam.allocate_id().unwrap() as u32;
+    let export = nt.b.export_inheritable(None, pid, &[]).unwrap();
+    let mut env = units("PATH=C:\\Windows");
+    env.extend([0, 0]);
+    let own_group = flags & CREATE_NEW_PROCESS_GROUP != 0;
+    // (descriptors, (has a terminal, group, fresh))
+    let (console_fds, console): (Vec<OwnedFd>, Option<(bool, u32, bool)>) = match cons {
+        Cons::None => (Vec::new(), None),
+        Cons::Parent => {
+            let c = nt.b.console().unwrap();
+            let tty = c.tty().map(|t| t.try_clone_to_owned().unwrap());
+            let group = if own_group { pid } else { c.group() };
+            let has_tty = tty.is_some();
+            let mut v = vec![c.record_fd().try_clone_to_owned().unwrap()];
+            v.extend(tty);
+            (v, Some((has_tty, group, false)))
+        }
+        Cons::Pseudo(hpc) => {
+            let (record, tty) = nt.b.pseudoconsole_source(hpc).unwrap();
+            (vec![record, tty], Some((true, if own_group { pid } else { 0 }, true)))
+        }
+    };
+    let boot = Bootstrap {
+        process_id: pid,
+        thread_id: tid,
+        parent_process_id: nt.ctx.pid,
+        member: export.member,
+        creation_flags: flags,
+        thread_flags: 0,
+        image: units(r"C:\app\child.exe"),
+        command_line: units("child.exe"),
+        environment: env,
+        current_directory: units(r"C:\app\"),
+        prefix: prefix(dir),
+        std_handles: std,
+        family_fd: 1,
+        family_version: nt_layer::family::VERSION,
+        handles: export.records.clone(),
+        console: console.map(|(tty, group, fresh)| {
+            let next = export.fds.len() as u32 + 1;
+            children::ConsoleSource { record_fd: next, tty_fd: tty.then_some(next + 1), group, fresh }
+        }),
+    };
+    let (ours, theirs) = sys::fd::socketpair().unwrap();
+    sys::fd::set_cloexec(theirs.as_fd(), false).unwrap();
+    let child = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", test, "--nocapture", "--test-threads=1"])
+        .env(ROLE, role)
+        .env(SOCK, theirs.as_raw_fd().to_string())
+        .env(DIR, dir)
+        .stdin(Stdio::null())
+        .spawn()
+        .unwrap();
+    drop(theirs);
+    let fds: Vec<BorrowedFd<'_>> = export.fds.iter().chain(&console_fds).map(|f| f.as_fd()).collect();
+    children::send(ours.as_fd(), &boot, &fds).unwrap();
+    children::wait_ack(ours.as_fd()).unwrap();
+    export.commit();
+    (child, pid)
+}
+
+/// The child side, as `run_child` builds it: the NT layer from the
+/// bootstrap, then its console's start (D655 items 1 and 4).
+fn receive_started() -> (Nt, Bootstrap) {
+    let raw: i32 = std::env::var(SOCK).unwrap().parse().unwrap();
+    let sock: OwnedFd = sys::shm::adopt_fd(raw).expect("the inherited socket");
+    let (boot, mut fds) = children::receive(sock.as_fd()).unwrap();
+    let streams = Streams::new(Box::new(std::io::empty()), Box::new(std::io::sink()), Box::new(std::io::sink()));
+    let mut b = children::nt_layer(&boot, &mut fds, streams, SYSTEM).unwrap();
+    children::start_console(&boot, &mut b).unwrap();
+    children::ack(sock.as_fd(), 0).unwrap();
+    let ctx = CallCtx { pid: boot.process_id, tid: boot.thread_id };
+    (Nt::new(b, ctx), boot)
+}
+
+/// Which console each creation flag gives a child (D655 item 1, r1
+/// `inherit-grand-*`): flags 0 and `CREATE_NEW_PROCESS_GROUP` attach to
+/// the creator's (its input mode 0x81 shows, two processes);
+/// `DETACHED_PROCESS` none, NULL std handles; `CREATE_NEW_CONSOLE` a new
+/// headless console with defaults, one process, its NULL std handles
+/// filled; `CREATE_NO_WINDOW` the same with output mode 0x3.
+#[test]
+fn each_creation_flag_gives_its_console() {
+    use nt_layer::inherit::StdSource as S;
+    use nt_types::console::op;
+    if role().is_some() {
+        return;
+    }
+    let d = scratch("cflags");
+    let pty = sys::tty::open_pty().unwrap();
+    let mut p = Nt::new(root_layer(&d), CallCtx { pid: 8, tid: 12 });
+    p.b.create_console(pty.slave.try_clone().unwrap(), &[], [true; 3]).unwrap();
+    assert_eq!(console_call(&mut p, Handle::STD_INPUT, op::SET_MODE, &0x81u32.to_le_bytes()).0, NtStatus::SUCCESS);
+    let inherited = [S::Value(4), S::Value(8), S::Value(12)];
+    for (role, flags, cons, std) in [
+        ("cflags-zero", 0, Cons::Parent, inherited),
+        ("cflags-group", CREATE_NEW_PROCESS_GROUP, Cons::Parent, inherited),
+        ("cflags-detached", DETACHED, Cons::None, [S::Null; 3]),
+        ("cflags-new", NEW_CONSOLE, Cons::None, [S::Null; 3]),
+        ("cflags-nowindow", NO_WINDOW, Cons::None, [S::Null; 3]),
+        ("cflags-newgroup", NEW_CONSOLE | CREATE_NEW_PROCESS_GROUP, Cons::None, [S::Null; 3]),
+        // STARTF_USESTDHANDLES with a NULL stdout on the creator's console:
+        // NULL stays NULL (D328); the child still attaches.
+        ("cflags-stdhandles", 0, Cons::Parent, [S::Value(4), S::Null, S::Value(12)]),
+    ] {
+        let (child, _) = spawn_with(&mut p, &d, role, "role_console_flags_child", flags, cons, std);
+        finish(child, Duration::from_secs(20));
+        assert_eq!(p.b.console().unwrap().processes().0, 1, "{role} left");
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn role_console_flags_child() {
+    use nt_types::console::op;
+    let Some(role) = role().filter(|r| r.starts_with("cflags-")) else { return };
+    let (mut c, boot) = receive_started();
+    let std = c.b.startup_info().std_handles;
+    let me = boot.process_id;
+    match role.as_str() {
+        "cflags-zero" | "cflags-group" | "cflags-stdhandles" => {
+            let console = c.b.console().unwrap().clone();
+            assert!(console.tty().is_some(), "the creator's terminal");
+            assert_eq!(console.processes().0, 2);
+            assert_eq!(console_call(&mut c, std[0], op::GET_MODE, &[]), (NtStatus::SUCCESS, 0x81));
+            let group = if role == "cflags-group" { me } else { 0 };
+            assert_eq!(console.group(), group);
+            if role == "cflags-stdhandles" {
+                assert_eq!(std[1], Handle::NULL, "NULL stays NULL on the creator's console");
+            }
+        }
+        "cflags-detached" => {
+            assert!(c.b.console().is_none());
+            assert!(!c.b.startup_info().console);
+            assert_eq!(std, [Handle::NULL; 3]);
+            // The creator's console handles name nothing here.
+            assert_eq!(console_call(&mut c, Handle(4), op::GET_MODE, &[]).0, NtStatus::INVALID_HANDLE);
+        }
+        _ => {
+            let console = c.b.console().unwrap().clone();
+            assert!(c.b.startup_info().console);
+            assert!(console.tty().is_none(), "headless (D655 item 2)");
+            assert_eq!(console.processes(), (1, vec![me]), "its first process");
+            let out = if role == "cflags-nowindow" { 0x3 } else { 0x7 };
+            assert_eq!(console_call(&mut c, std[0], op::GET_MODE, &[]), (NtStatus::SUCCESS, 0x1F7));
+            assert_eq!(console_call(&mut c, std[1], op::GET_MODE, &[]), (NtStatus::SUCCESS, out));
+            assert_eq!(console_call(&mut c, std[2], op::GET_MODE, &[]), (NtStatus::SUCCESS, out));
+            assert!(std[1] != std[2]);
+            // The creator's console handles, inherited, name nothing.
+            assert_eq!(console_call(&mut c, Handle(4), op::GET_MODE, &[]).0, NtStatus::INVALID_HANDLE);
+            let group = if role == "cflags-newgroup" { me } else { 0 };
+            assert_eq!(console.group(), group);
+            // The original title is the child's image path (D651 item 6).
+            c.m.write(BUF + 0x100, &[0; 64]).unwrap();
+            let st = c.call(Sysno::MinwineConsole, &[0, op::GET_TITLE as u64, BUF, 4, BUF + 0x100, 64, 0]);
+            assert_eq!(st, NtStatus::SUCCESS);
+            let units: Vec<u16> =
+                c.m.read_vec(BUF + 0x100, 32).unwrap().chunks(2).map(|x| u16::from_le_bytes([x[0], x[1]])).collect();
+            assert_eq!(String::from_utf16_lossy(&units), r"C:\app\child.exe");
+        }
+    }
+}
+
+impl Nt {
+    /// `CreatePipe`'s sequence: (read end, write end).
+    fn anon_pipe(&mut self) -> (Handle, Handle) {
+        use nt_types::file::pipe;
+        let oa = self.oa(Some(r"\Device\NamedPipe\"), OBJ_CASE_INSENSITIVE);
+        let args = [OUT, (acc::GENERIC_READ | acc::SYNCHRONIZE) as u64, oa, IOSB, 3, 0];
+        let root = self.handle_out(Sysno::NtOpenFile, &args);
+        let oa = self.oa(Some(""), OBJ_CASE_INSENSITIVE);
+        self.m.write_u64(OA + oa::ROOT_DIRECTORY as u64, root.0).unwrap();
+        self.m.write_u64(TIME, (-1_200_000_000i64) as u64).unwrap();
+        let access = acc::GENERIC_READ | acc::FILE_WRITE_ATTRIBUTES | acc::SYNCHRONIZE;
+        let sync = opt::FILE_SYNCHRONOUS_IO_NONALERT as u64;
+        let args = [OUT, access as u64, oa, IOSB, 3, disp::FILE_CREATE as u64, sync, 0, 0, 0, 1, 4096, 4096, TIME];
+        let r = self.handle_out(Sysno::NtCreateNamedPipeFile, &args);
+        let _ = pipe::BYTE_STREAM_TYPE;
+        self.m.write_u64(OA + oa::ROOT_DIRECTORY as u64, r.0).unwrap();
+        let access = acc::GENERIC_WRITE | acc::FILE_READ_ATTRIBUTES | acc::SYNCHRONIZE;
+        let args = [OUT, access as u64, oa, IOSB, 3, sync | opt::FILE_NON_DIRECTORY_FILE as u64];
+        let w = self.handle_out(Sysno::NtOpenFile, &args);
+        assert_eq!(self.call(Sysno::NtClose, &[root.0]), NtStatus::SUCCESS);
+        (r, w)
+    }
+
+    /// A read of at most `len` bytes of `h` (a pipe): the status and bytes.
+    fn read_pipe(&mut self, h: Handle, len: u64) -> (NtStatus, Vec<u8>) {
+        let st = self.call(Sysno::NtReadFile, &[h.0, 0, 0, 0, IOSB, BUF, len, 0, 0]);
+        let n = if st == NtStatus::SUCCESS { self.m.read_u64(IOSB + 8).unwrap() as usize } else { 0 };
+        (st, self.m.read_vec(BUF, n).unwrap())
+    }
+}
+
+/// The pseudoconsole end to end (D650 item 2, D655 item 4): a parent with
+/// no console makes one over two pipes and starts a child with the
+/// attribute and NULL std handles (as the probe does); it types "abc\r"
+/// into the input pipe, the child's `ReadConsoleW` returns "abc\r\n", and
+/// the parent reads the start sequence and the echo from the output pipe;
+/// then `ResizePseudoConsole` and `ClosePseudoConsole`, whose output pipe
+/// ends.
+#[test]
+fn a_pseudoconsole_child_reads_what_its_creator_types() {
+    use nt_types::console::alloc_op as ao;
+    if role().is_some() {
+        return;
+    }
+    let d = scratch("pseudo");
+    let mut p = Nt::new(root_layer(&d), CallCtx { pid: 8, tid: 12 });
+    let (in_r, in_w) = p.anon_pipe();
+    let (out_r, out_w) = p.anon_pipe();
+    let mut req = [80i16.to_le_bytes(), 25i16.to_le_bytes()].concat();
+    req.extend(0u32.to_le_bytes());
+    req.extend(in_r.0.to_le_bytes());
+    req.extend(out_w.0.to_le_bytes());
+    let (st, _) = console_call(&mut p, Handle::NULL, ao::CREATE_PSEUDO, &req);
+    assert_eq!(st, NtStatus::SUCCESS);
+    let hpc = p.m.read_u64(BUF + 0x100).unwrap();
+    // As the probe: the pipe ends the pseudoconsole uses are closed.
+    assert_eq!(p.call(Sysno::NtClose, &[in_r.0]), NtStatus::SUCCESS);
+    assert_eq!(p.call(Sysno::NtClose, &[out_w.0]), NtStatus::SUCCESS);
+    use nt_layer::inherit::StdSource as S;
+    let (child, _) = spawn_with(&mut p, &d, "pseudo", "role_pseudo_child", 0, Cons::Pseudo(hpc), [S::Null; 3]);
+    p.write(in_w, b"abc\r");
+    let mut got = Vec::new();
+    let t0 = Instant::now();
+    while !got.windows(5).any(|w| w == b"abc\r\n") {
+        assert!(t0.elapsed() < Duration::from_secs(10), "no echo: {got:?}");
+        let (st, data) = p.read_pipe(out_r, 256);
+        assert_eq!(st, NtStatus::SUCCESS);
+        got.extend(data);
+    }
+    assert!(got.starts_with(b"\x1b[2J\x1b[m\x1b[H"), "{got:?}");
+    finish(child, Duration::from_secs(20));
+    let mut v = hpc.to_le_bytes().to_vec();
+    v.extend([100i16.to_le_bytes(), 30i16.to_le_bytes()].concat());
+    assert_eq!(console_call(&mut p, Handle::NULL, ao::RESIZE_PSEUDO, &v).0, NtStatus::SUCCESS);
+    let t0 = Instant::now();
+    assert_eq!(console_call(&mut p, Handle::NULL, ao::CLOSE_PSEUDO, &hpc.to_le_bytes()).0, NtStatus::SUCCESS);
+    assert!(t0.elapsed() < Duration::from_secs(4), "nothing attached: the close does not wait");
+    loop {
+        let (st, _) = p.read_pipe(out_r, 256);
+        if st == NtStatus::PIPE_BROKEN {
+            break;
+        }
+        assert_eq!(st, NtStatus::SUCCESS);
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn role_pseudo_child() {
+    use nt_types::console::{input_op, read_header as rh};
+    if role().as_deref() != Some("pseudo") {
+        return;
+    }
+    let (mut c, _) = receive_started();
+    let std = c.b.startup_info().std_handles;
+    let console = c.b.console().unwrap().clone();
+    assert_eq!(console.processes().0, 1, "the child alone (r1 `alloc-process-list 1`)");
+    assert!(std.iter().all(|h| *h != Handle::NULL), "NULL std handles get the console's (r1 `*-io in=std`)");
+    // ReadConsoleW of 64 units.
+    let mut hdr = vec![0u8; rh::SIZE];
+    hdr[rh::IO_STATUS..rh::IO_STATUS + 8].copy_from_slice(&IOSB.to_le_bytes());
+    c.m.write(BUF, &hdr).unwrap();
+    let st =
+        c.call(Sysno::MinwineConsole, &[std[0].0, input_op::READ as u64, BUF, rh::SIZE as u64, BUF + 0x100, 128, 0]);
+    assert_eq!(st, NtStatus::SUCCESS);
+    let n = c.m.read_u64(IOSB + 8).unwrap() as usize;
+    let units: Vec<u16> =
+        c.m.read_vec(BUF + 0x100, n).unwrap().chunks(2).map(|x| u16::from_le_bytes([x[0], x[1]])).collect();
+    assert_eq!(String::from_utf16(&units).unwrap(), "abc\r\n");
+}
+
+/// `AttachConsole` of another process's console through `/proc` (D655
+/// item 3, r1 `attach-holder`): a holder child attached to its creator's
+/// console; a second, detached child attaches to the holder's by id, and
+/// lists both and itself newest first.
+#[test]
+fn a_detached_child_attaches_to_a_holders_console() {
+    use nt_layer::inherit::StdSource as S;
+    if role().is_some() {
+        return;
+    }
+    let d = scratch("attach");
+    let pty = sys::tty::open_pty().unwrap();
+    let mut p = Nt::new(root_layer(&d), CallCtx { pid: 8, tid: 12 });
+    p.b.create_console(pty.slave.try_clone().unwrap(), &[], [true; 3]).unwrap();
+    let (holder, hpid) = spawn_with(
+        &mut p,
+        &d,
+        "holder",
+        "role_holder_child",
+        0,
+        Cons::Parent,
+        [S::Value(4), S::Value(8), S::Value(12)],
+    );
+    let t0 = Instant::now();
+    while p.b.console().unwrap().processes().0 < 2 {
+        assert!(t0.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // The creator leaves its console; only the holder is on it.
+    p.b.free_console();
+    std::fs::write(d.join("holder-pid"), hpid.to_string()).unwrap();
+    let (attacher, _) = spawn_with(&mut p, &d, "attacher", "role_attacher_child", DETACHED, Cons::None, [S::Null; 3]);
+    finish(attacher, Duration::from_secs(20));
+    std::fs::write(d.join("quit"), b"").unwrap();
+    finish(holder, Duration::from_secs(20));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn role_holder_child() {
+    if role().as_deref() != Some("holder") {
+        return;
+    }
+    let (_c, _) = receive_started();
+    let t0 = Instant::now();
+    while !dir().join("quit").exists() {
+        assert!(t0.elapsed() < Duration::from_secs(15));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn role_attacher_child() {
+    use nt_types::console::{ATTACH_PARENT_PROCESS, alloc_op as ao, op};
+    if role().as_deref() != Some("attacher") {
+        return;
+    }
+    let (mut c, boot) = receive_started();
+    assert!(c.b.console().is_none());
+    let holder: u32 = std::fs::read_to_string(dir().join("holder-pid")).unwrap().parse().unwrap();
+    let attach = |c: &mut Nt, pid: u32, null: u32| {
+        let v = [pid.to_le_bytes(), null.to_le_bytes()].concat();
+        c.m.write(BUF, &v).unwrap();
+        c.call(Sysno::MinwineConsole, &[0, ao::ATTACH as u64, BUF, 8, BUF + 0x100, 32, 0])
+    };
+    // Its creator left its console: 6. No such id: 87.
+    assert_eq!(attach(&mut c, ATTACH_PARENT_PROCESS, 0), NtStatus::INVALID_HANDLE);
+    assert_eq!(attach(&mut c, 0x0FFF_FFFC, 0), NtStatus::INVALID_PARAMETER);
+    assert_eq!(attach(&mut c, holder, 7), NtStatus::SUCCESS);
+    let out = c.m.read_u64(BUF + 0x110).unwrap();
+    assert_ne!(out, 0);
+    // The holder's console: its terminal, both listed, newest first.
+    let console = c.b.console().unwrap().clone();
+    assert!(console.tty().is_some());
+    assert_eq!(console.processes(), (2, vec![boot.process_id, holder]));
+    assert_eq!(console_call(&mut c, Handle(out), op::GET_MODE, &[]), (NtStatus::SUCCESS, 0x7));
+    assert_eq!(attach(&mut c, holder, 0), NtStatus::ACCESS_DENIED, "while attached");
+    c.b.free_console();
+    assert_eq!(console.processes().0, 1);
 }

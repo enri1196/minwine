@@ -546,7 +546,7 @@ pub mod kernel_user_times {
 /// block's count includes its double NUL). The outputs are written back into
 /// the block on success.
 pub mod create_process {
-    pub const SIZE: usize = 120;
+    pub const SIZE: usize = 128;
     /// The resolved image: a full DOS path.
     pub const IMAGE: usize = 0;
     pub const IMAGE_LEN: usize = 8;
@@ -572,6 +572,9 @@ pub mod create_process {
     pub const THREAD_HANDLE: usize = 104;
     pub const PROCESS_ID: usize = 112;
     pub const THREAD_ID: usize = 116;
+    /// `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`'s `HPCON` (with
+    /// [`FLAG_PSEUDOCONSOLE`]; M9 Task 40 slice 6, D655 item 4).
+    pub const PSEUDOCONSOLE: usize = 120;
 
     /// `bInheritHandles`.
     pub const FLAG_INHERIT_HANDLES: u32 = 1;
@@ -581,7 +584,10 @@ pub mod create_process {
     pub const FLAG_INHERIT_THREAD_HANDLE: u32 = 4;
     /// A handle list attribute is present (it may be empty).
     pub const FLAG_HANDLE_LIST: u32 = 8;
-    pub const FLAGS_VALID: u32 = 15;
+    /// A pseudoconsole attribute is present: the child attaches to it
+    /// (D655 item 4).
+    pub const FLAG_PSEUDOCONSOLE: u32 = 16;
+    pub const FLAGS_VALID: u32 = 31;
 
     /// Bounds: a path or the command line (32,767 units, Windows' limit),
     /// the environment block, the handle list.
@@ -642,6 +648,9 @@ pub mod create_process {
     /// `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` and `..._PARENT_PROCESS`.
     pub const ATTRIBUTE_HANDLE_LIST: u64 = 0x2_0002;
     pub const ATTRIBUTE_PARENT_PROCESS: u64 = 0x2_0000;
+    /// `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`: its value is the `HPCON`
+    /// itself.
+    pub const ATTRIBUTE_PSEUDOCONSOLE: u64 = 0x2_0016;
 }
 
 /// `SYSTEM_BASIC_INFORMATION`.

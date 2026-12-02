@@ -255,13 +255,13 @@ ntdll.dll ZwWriteFile                                  tested   tests=conformanc
 kernelbase.dll AddConsoleAliasA                             implemented   # no console (D57)
 kernelbase.dll AddConsoleAliasW                             implemented   # no console (D57)
 kernelbase.dll AddDllDirectory                         partial    # D179: absolute paths only (non-absolute ERROR_INVALID_PARAMETER); eight slots, full table ERROR_NOT_ENOUGH_MEMORY (unverified); bare names try user directories first (order unverified)
-kernelbase.dll AllocConsole                                 implemented   # no console (D57)
-kernelbase.dll AllocConsoleWithOptions                      tested   tests=conformance:k32_selfcheck   # no console (D57)
+kernelbase.dll AllocConsole                                 partial    tests=nt_layer::tests::m9_console_alloc   # D655 items 2, 3, D658 item 5: a new console, headless (no window, no terminal) unless --new-console-terminal names one; 5 while attached; each NULL std slot gets its handle
+kernelbase.dll AllocConsoleWithOptions                      partial    tests=conformance:k32_selfcheck,nt_layer::tests::m9_console_alloc   # D655 item 3: S_OK, result 2 attached, 1 new; NO_WINDOW mode as CREATE_NO_WINDOW (output mode 0x3, unobserved); no window is made
 kernelbase.dll AreFileApisANSI                              tested   tests=conformance:k32_more,rtl::path
-kernelbase.dll AttachConsole                                implemented   # no console (D57)
+kernelbase.dll AttachConsole                                tested   tests=nt_layer::tests::m9_console_alloc   # D655 item 3: a family member's console through /proc; ATTACH_PARENT_PROCESS the creator; 5 attached, 87 no such id, 6 no console; NULL std slots filled (D658 item 5)
 kernelbase.dll CloseConsoleHandle                           implemented   # no console (D57)
 kernelbase.dll CloseHandle                                  tested   tests=conformance:k32_basics,conformance:k32_more,conformance:k32_selfcheck
-kernelbase.dll ClosePseudoConsole                           implemented   # no console (D57)
+kernelbase.dll ClosePseudoConsole                           tested   tests=nt_layer::tests::m9_console_alloc   # D655 item 4: CTRL_CLOSE_EVENT to its processes, output drained at most 5 s, the PTY closed
 kernelbase.dll CompareFileTime                              tested   tests=conformance:k32_basics,conformance:k32_more,rtl::time
 kernelbase.dll CopyFile2                                    tested   tests=conformance:m9_copyfile  # D302; chunks are started and finished in turn (Windows starts up to three ahead)
 kernelbase.dll CopyFileA                                    tested   tests=conformance:k32_basics,rtl::path
@@ -276,7 +276,7 @@ kernelbase.dll CreateDirectoryW                             tested   tests=confo
 kernelbase.dll CreateFile2                                  implemented
 kernelbase.dll CreateFileA                                  tested   tests=conformance:k32_basics,conformance:k32_more,conformance:k32_selfcheck
 kernelbase.dll CreateFileW                                  tested   tests=conformance:k32_more
-kernelbase.dll CreatePseudoConsole                          implemented   # no console (D57)
+kernelbase.dll CreatePseudoConsole                          partial    tests=nt_layer::tests::m9_console_alloc   # D655 item 4: an owned raw host PTY relayed to two pipe or file handles; E_INVALIDARG for NULL out, a size not positive, another object; no hidden pseudo-window (GetConsoleWindow NULL)
 kernelbase.dll DeleteFileA                                  tested   tests=conformance:k32_basics,rtl::path
 kernelbase.dll DeleteFileW                                  tested   tests=conformance:k32_more,rtl::path
 kernelbase.dll DeviceIoControl                         partial  tests=conformance:m9_copyfile  # D302: file system codes through NtFsControlFile; other device types ERROR_INVALID_PARAMETER (NtDeviceIoControlFile is later)
@@ -314,7 +314,7 @@ kernelbase.dll FlushFileBuffers                             tested   tests=confo
 kernelbase.dll FlushInstructionCache                        tested   tests=conformance:k32_more,conformance:k32_rwx
 kernelbase.dll FormatMessageA                               partial  tests=conformance:k32_more   # FORMAT_MESSAGE_FROM_STRING; message tables are resources (M6); no * widths
 kernelbase.dll FormatMessageW                               partial  tests=conformance:k32_more   # FORMAT_MESSAGE_FROM_STRING; message tables are resources (M6); no * widths
-kernelbase.dll FreeConsole                                  tested   tests=conformance:k32_more   # no console (D57)
+kernelbase.dll FreeConsole                                  tested   tests=conformance:k32_more,nt_layer::tests::m9_console_alloc   # D655 item 3: the console handles close, std slots keep their values, ConsoleHandle NULL; the last to leave a terminal restores its termios; succeeds without a console
 kernelbase.dll FreeEnvironmentStringsA                      tested   tests=conformance:k32_basics,rtl::env
 kernelbase.dll FreeEnvironmentStringsW                      tested   tests=conformance:k32_more,rtl::env
 kernelbase.dll FreeLibrary                                  tested   tests=conformance:k32_basics,conformance:k32_dllmain,conformance:k32_more
@@ -353,13 +353,13 @@ kernelbase.dll GetConsoleMode                               tested   tests=confo
 kernelbase.dll GetConsoleOriginalTitleA                     implemented   # console: original title (D651 item 6); no console: error 6 (D57, D651)
 kernelbase.dll GetConsoleOriginalTitleW                     implemented   # console: original title (D651 item 6); no console: error 6 (D57, D651)
 kernelbase.dll GetConsoleOutputCP                           tested   tests=conformance:k32_more   # console: code pages (D651 item 5); no console: error 6 (D57, D651)
-kernelbase.dll GetConsoleProcessList                        implemented   # no console (D57)
+kernelbase.dll GetConsoleProcessList                        tested   tests=nt_layer::tests::m9_console_alloc   # D655 item 3: newest first; a buffer too small gets the count needed, nothing written; no console: error 6
 kernelbase.dll GetConsoleScreenBufferInfo                   tested   tests=conformance:k32_more   # console: the terminal's size, the shadow's cursor and attribute, a user terminal's cursor asked once (D651 item 7, D653 item 3); no console: error 6 (D57, D651)
 kernelbase.dll GetConsoleScreenBufferInfoEx                 implemented   # console: the terminal's size, the shadow's cursor and attribute, a user terminal's cursor asked once (D651 item 7, D653 item 3); no console: error 6 (D57, D651)
 kernelbase.dll GetConsoleSelectionInfo                      tested   tests=conformance:k32_selfcheck   # no console (D57)
 kernelbase.dll GetConsoleTitleA                             tested   tests=conformance:k32_more   # console: title (D651 item 6); no console: error 6 (D57, D651)
 kernelbase.dll GetConsoleTitleW                             implemented   # console: title (D651 item 6); no console: error 6 (D57, D651)
-kernelbase.dll GetConsoleWindow                             tested   tests=conformance:k32_more   # no console (D57)
+kernelbase.dll GetConsoleWindow                             partial    tests=conformance:k32_more   # NULL for every console: minwine makes no window (D655 item 2, a recorded difference: Windows has one); no console: error 6
 kernelbase.dll GetCPInfo                                    tested   tests=conformance:k32_basics
 kernelbase.dll GetCPInfoExA                                 tested   tests=conformance:k32_selfcheck
 kernelbase.dll GetCPInfoExW                                 tested   tests=conformance:k32_more
@@ -630,7 +630,7 @@ kernelbase.dll ReadFileEx                                tested   tests=conforma
 kernelbase.dll RemoveDirectoryA                             tested   tests=conformance:k32_basics,rtl::path
 kernelbase.dll RemoveDirectoryW                             tested   tests=conformance:k32_more,rtl::path
 kernelbase.dll RemoveDllDirectory                      partial    # D179: a live slot cookie removes the directory; any other cookie is ERROR_INVALID_PARAMETER (unverified)
-kernelbase.dll ResizePseudoConsole                          implemented   # no console (D57)
+kernelbase.dll ResizePseudoConsole                          tested   tests=nt_layer::tests::m9_console_alloc   # D655 item 4: the PTY's size and the record's; WINDOW_BUFFER_SIZE_EVENT with ENABLE_WINDOW_INPUT
 kernelbase.dll RestoreLastError                             tested   tests=conformance:k32_more
 kernelbase.dll ScrollConsoleScreenBufferA                   implemented   # console: on the shadow, fill through the output code page, clip (D653 item 4, D658 item 4); no console: error 6 (D57, D651)
 kernelbase.dll ScrollConsoleScreenBufferW                   implemented   # console: on the shadow, uncovered source filled, clip (D653 item 4, D658 item 4); no console: error 6 (D57, D651)

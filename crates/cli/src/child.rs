@@ -25,7 +25,15 @@ fn main() -> ExitCode {
     // The terminal channel kept a close-on-exec duplicate; the original goes,
     // so no grandchild inherits it.
     drop(sys::shm::adopt_fd(4));
-    match runtime::run_child(sock, std::env::current_exe().ok()) {
+    // The new consoles' terminal command, from the creator (D655 item 2);
+    // its relay runs the `minwine` beside this entry.
+    let entry = std::env::current_exe().ok();
+    let terminal = std::env::var(runtime::launch::NEW_CONSOLE_TERMINAL)
+        .ok()
+        .filter(|c| !c.trim().is_empty())
+        .zip(entry.as_ref().map(|e| e.with_file_name("minwine")))
+        .map(|(command, minwine)| runtime::newconsole::NewConsoleTerminal { command, minwine });
+    match runtime::run_child(sock, entry, terminal) {
         Ok(code) => {
             let code = sys::terminal::select(sys::terminal::Kind::Guest, code);
             std::process::exit(code as i32)

@@ -95,6 +95,7 @@ fn the_standard_handle_rules() {
         flags: 0,
         handle_list: None,
         std_handles: std.map(Handle),
+        pseudoconsole: None,
     };
     const USE: u32 = cp::STARTF_USESTDHANDLES;
     let v = [0, 0x24, 0x28];
@@ -106,9 +107,35 @@ fn the_standard_handle_rules() {
     // The creator's handles: as they are, or duplicated; NULL stays NULL.
     assert_eq!(std_plan(&req(0, 0, v), true), [Std::Null, Std::Value(0x24), Std::Value(0x28)]);
     assert_eq!(std_plan(&req(0, 0, v), false), [Std::Null, Std::Duplicate(Handle(0x24)), Std::Duplicate(Handle(0x28))]);
-    // DETACHED_PROCESS: NULL; a new console (hidden or not): the host
-    // streams until Task 40.
+    // DETACHED_PROCESS: NULL; a new console (hidden or not): NULL, which
+    // the child's new console fills with its own handles (D655 item 1).
     assert_eq!(std_plan(&req(0, cp::DETACHED_PROCESS, v), true), [Std::Null; 3]);
-    assert_eq!(std_plan(&req(0, cp::CREATE_NEW_CONSOLE, v), false), [Std::Host; 3]);
-    assert_eq!(std_plan(&req(0, cp::CREATE_NO_WINDOW, v), true), [Std::Host; 3]);
+    assert_eq!(std_plan(&req(0, cp::CREATE_NEW_CONSOLE, v), false), [Std::Null; 3]);
+    assert_eq!(std_plan(&req(0, cp::CREATE_NO_WINDOW, v), true), [Std::Null; 3]);
+    // CREATE_NO_WINDOW with DETACHED_PROCESS is detached: NULL too.
+    assert_eq!(std_plan(&req(0, cp::CREATE_NO_WINDOW | cp::DETACHED_PROCESS, v), true), [Std::Null; 3]);
+}
+
+/// D655 item 1: which children attach to their creator's console, which
+/// get a new one, and which new ones are windowless (output mode 0x3).
+#[test]
+fn the_console_a_child_gets() {
+    use super::{attaches, new_console, new_console_without_window};
+    for (flags, attach, new, no_window) in [
+        (0, true, false, false),
+        (cp::CREATE_NEW_PROCESS_GROUP, true, false, false),
+        (cp::CREATE_SUSPENDED, true, false, false),
+        (cp::DETACHED_PROCESS, false, false, false),
+        (cp::CREATE_NEW_CONSOLE, false, true, false),
+        (cp::CREATE_NO_WINDOW, false, true, true),
+        (cp::CREATE_NO_WINDOW | cp::CREATE_NEW_CONSOLE, false, true, false),
+        (cp::CREATE_NO_WINDOW | cp::DETACHED_PROCESS, false, false, true),
+        (cp::CREATE_NEW_CONSOLE | cp::CREATE_NEW_PROCESS_GROUP, false, true, false),
+    ] {
+        assert_eq!(attaches(flags), attach, "{flags:#x}");
+        assert_eq!(new_console(flags), new, "{flags:#x}");
+        if new {
+            assert_eq!(new_console_without_window(flags), no_window, "{flags:#x}");
+        }
+    }
 }

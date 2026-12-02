@@ -200,7 +200,7 @@ fn term_of(c: &Console, g: &Guard<'_>, i: usize) -> Term {
     let (cols, rows) = unpack(r.get(g, at::TERMINAL));
     // While the output side is the user's, its `ONLCR` returns at a new
     // line (D653 item 2).
-    let onlcr = !c.output_owned(g) && sys::tty::tcgetattr(c.tty()).is_ok_and(|t| t.output_returns());
+    let onlcr = !c.output_owned(g) && c.tty().is_some_and(|t| sys::tty::tcgetattr(t).is_ok_and(|t| t.output_returns()));
     Term {
         attr: r.get(g, at::TERM_ATTR) as u16,
         onlcr,
@@ -346,7 +346,12 @@ pub(crate) fn ensure_cursor(c: &Console) {
 /// buffer's cursor (its cells stay as they are); without one the assumed
 /// cursor stays.
 fn query_cursor(c: &Console, w: &mut dyn Write) {
-    let tty = c.tty();
+    let Some(tty) = c.tty() else {
+        // A headless console's cursor is the shadow's (D655 item 2).
+        let g = c.record.lock();
+        c.record.set(&g, at::CURSOR_KNOWN, 1);
+        return;
+    };
     let (before, restore) = {
         let g = c.record.lock();
         if c.record.get(&g, at::CURSOR_KNOWN) != 0 || c.is_detached() {

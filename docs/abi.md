@@ -1406,9 +1406,9 @@ guests.
 
 - **The child bootstrap (D271, D274; `crates/runtime/src/children.rs`).** A
   `SOCK_SEQPACKET` socketpair carries a 32-byte hello (`MWBOOT\0\1`, protocol
-  version 2 since D328, 3 since D651, descriptor count, metadata length) with `SCM_RIGHTS`
+  version 2 since D328, 3 since D651, 4 since D655, descriptor count, metadata length) with `SCM_RIGHTS`
   descriptors in batches of at most 253; descriptor 0 is a memfd sealed with
-  `SHRINK|GROW|WRITE|SEAL` holding the metadata (`MWBOOTMD`, version 3,
+  `SHRINK|GROW|WRITE|SEAL` holding the metadata (`MWBOOTMD`, version 4,
   tagged critical sections: process ids and flags, image, command line,
   environment, current directory, prefix, standard handles, family, handle
   records), descriptor 1 the family arena, the rest one per file object,
@@ -1435,7 +1435,10 @@ guests.
   handle does not transfer.
 - **The family arena (D272, D276, D277; `crates/nt-layer/src/family.rs`).**
   Since D537 it is the prefix object region, `<prefix>/run/objects`
-  (`MWFAMLY2`, layout version 2), joined by every root process at startup
+  (`MWFAMLY7`, layout version 7 since D655: a member slot is 40 bytes, its
+  words 28 and 32 the descriptor numbers + 1 of the member's console record
+  and terminal, 0 for none, which `AttachConsole` opens again through
+  `/proc/<host pid>/fd/<n>`), joined by every root process at startup
   and passed to children as before. A private memfd arena remains only
   for an NT layer that never joined a region. It holds a robust
   process-shared mutex, the id allocator (process and thread ids are never
@@ -1795,17 +1798,20 @@ guests.
 
 - **`MinwineCreateProcess(Request)`, 101, `Local`, argc 1.** A private call
   (not exported by ntdll); kernelbase's `CreateProcessW` makes it with one
-  8-byte-aligned 120-byte request block (`nt_types::layout::create_process`),
+  8-byte-aligned 128-byte request block (`nt_types::layout::create_process`),
   little-endian: image `u64` pointer + `u32` units (a full DOS path), creation
   flags `u32` (0x0C); command line pointer + units, `STARTUPINFO.dwFlags` `u32`
   (0x1C); environment block pointer + units with its double NUL, flags `u32`
   (0x2C: 1 inherit handles, 2 and 4 the process and thread handles
-  inheritable, 8 a handle list present); current directory pointer + units,
+  inheritable, 8 a handle list present, 16 a pseudoconsole attribute
+  present, D655); current directory pointer + units,
   handle count `u32` (0x3C); handle list pointer (0x40); the three
   standard handles (0x48: `STARTUPINFO`'s with `STARTF_USESTDHANDLES`, else
   the creator's current ones; the runtime applies D328's table); outputs on success: process handle
   (0x60), thread handle (0x68), process id `u32` (0x70), thread id `u32`
-  (0x74). Bounds: 32,767 units for a path or the command line, 4 Mi units for
+  (0x74); the `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`'s `HPCON` (0x78, read
+  with flag 16; an `HPCON` the process does not hold is
+  `STATUS_INVALID_PARAMETER`). Bounds: 32,767 units for a path or the command line, 4 Mi units for
   the environment, 4,096 handles; an unknown flag, an empty path, an
   environment without its double NUL or a bound passed is
   `STATUS_INVALID_PARAMETER`; a bad pointer `STATUS_ACCESS_VIOLATION`. The
@@ -4250,7 +4256,7 @@ context was refused`, `xaudio2: the engine thread did not end within 10 s`,
 `xaudio2: combase's CoGetApartmentType is missing; the caller's COM state
 is not checked`.
 
-## M9 console (D650 to D654, D658, D660)
+## M9 console (D650 to D655, D658, D660)
 
 - **`MinwineConsole` = 154** (`Broker`, seven arguments: Handle, Operation,
   Input, InputLength, Output, OutputLength, ReturnLength; constants in
@@ -4354,6 +4360,51 @@ is not checked`.
   `STATUS_CONTROL_C_EXIT`, but for `CTRL_C_EVENT` while `ConsoleFlags` bit 0
   is set. After `CTRL_CLOSE_EVENT` the process ends with
   `STATUS_CONTROL_C_EXIT` when the routine's thread returns, or after 5 s.
+- **Allocation, attachment and pseudoconsole operations (D655, D658 item 5,
+  `nt_types::console::alloc_op`):** no handle, and they work without a
+  console. 35 ALLOC (`AllocConsole`, `AllocConsoleWithOptions`): input
+  `u32` flags (`alloc_flag::OPTIONS` 0x1, `NO_WINDOW` 0x2), `u32` the NULL
+  std slots (bit 0 stdin, 1 stdout, 2 stderr); output at least 32 bytes:
+  `u32` result (1 new, 2 existing), `u32` 0, three `u64` handles, a new
+  inheritable console handle for each slot asked (input for stdin, output
+  for the others), 0 for the rest. While attached `STATUS_ACCESS_DENIED`,
+  or with `OPTIONS` result 2 and no handles. The new console is headless
+  (no terminal: output updates only the shadow, input only from
+  WRITE_INPUT), or a PTY whose master the user's terminal command relays
+  (`--new-console-terminal`; never with `NO_WINDOW`); `NO_WINDOW` makes
+  output mode 0x3. 36 ATTACH (`AttachConsole`): input `u32` process id
+  (`0xFFFFFFFF` the creator), `u32` NULL slots; output as ALLOC's (result
+  0). While attached `STATUS_ACCESS_DENIED`; no live family member of that
+  id `STATUS_INVALID_PARAMETER`; a member without a console, the process
+  itself, and a root process's creator `STATUS_INVALID_HANDLE`. The
+  member's record and terminal are opened through `/proc/<host pid>/fd/<n>`
+  (the arena's member words); a descriptor that is no console record is
+  `STATUS_INVALID_HANDLE`. 37 FREE (`FreeConsole`): every console handle of
+  the process is closed, it leaves the record's list (the last to leave a
+  terminal restores its termios), its member words are cleared;
+  `STATUS_SUCCESS` without a console too. 38 PROCESS_LIST: output the
+  listed attached processes' Windows ids (`u32`), newest attach first,
+  only if all fit (else nothing); ReturnLength the attached count. 39
+  CREATE_PSEUDO: input 24 bytes: a `COORD` size (both positive), `u32`
+  flags (`PSEUDOCONSOLE_INHERIT_CURSOR` 0x1 only), `u64` the input handle,
+  `u64` the output handle (each a file or pipe object, the input with read
+  access, the output with write access; anything else
+  `STATUS_INVALID_PARAMETER`); output the `u64` `HPCON` (0xC0F00000010 +
+  16·n). A host PTY, both sides raw, of that size; a console record over
+  its slave held by the creator but not attached (its titles wait for the
+  first client); with flags 0 the start sequence `ESC [ 2 J ESC [ m ESC [
+  H` is written and the shadow is blank at 0,0, with
+  `PSEUDOCONSOLE_INHERIT_CURSOR` the cursor is asked on first need; two host
+  threads relay the input handle's descriptor to the master and the master
+  to the output handle's. 40 RESIZE_PSEUDO: input `u64` `HPCON`, a
+  positive `COORD`: the PTY's size, then the record's (buffers of the old
+  terminal size take the new one; `WINDOW_BUFFER_SIZE_EVENT` with
+  `ENABLE_WINDOW_INPUT`). 41 CLOSE_PSEUDO: input `u64` `HPCON`; without the
+  NT-layer lock: `CTRL_CLOSE_EVENT` to the attached processes, at most 5 s
+  for them to leave and the master's pending output to be relayed, then the
+  relays stop and the master closes (the output pipe's reader sees its
+  end). An unknown `HPCON` is `STATUS_INVALID_PARAMETER`. The creator's exit
+  closes every pseudoconsole it holds without waiting.
 - **Control-event sources (D654 item 3).** A Ctrl-C byte parsed with
   `ENABLE_PROCESSED_INPUT` raises `CTRL_C_EVENT` in every attached process
   (and ends the waiting line reads with `STATUS_READ_ABORTED`); while
@@ -4397,17 +4448,28 @@ is not checked`.
   (0x434F4E53), a value never a handle (tag bits set, past every table);
   NULL without a console. A child created without `CREATE_NEW_CONSOLE`,
   `DETACHED_PROCESS` or `CREATE_NO_WINDOW` attaches to its creator's
-  console: bootstrap section 10 (optional) holds the record's and the
-  terminal's descriptor indices, the record version (4) and the child's
-  console process group (D654 item 3: its own Windows id with
-  `CREATE_NEW_PROCESS_GROUP`, else its creator's; the console's first
-  process is in group 0, no group).
+  console, and a child with a pseudoconsole attribute to that one (D655):
+  bootstrap section 10 (optional) holds the record's and the terminal's
+  descriptor indices (`0xFFFFFFFF`: a headless console), the record version
+  (5), the child's console process group (D654 item 3: its own Windows id
+  with `CREATE_NEW_PROCESS_GROUP`, else its creator's; the console's first
+  process is in group 0, no group) and `u32` flags (bit 0: a console of the
+  child's own, a pseudoconsole: the creator's console handles name nothing
+  in it, its titles become the child's image path, and each NULL std handle
+  gets a new inheritable console handle). A child created with
+  `CREATE_NEW_CONSOLE`, or `CREATE_NO_WINDOW` without `DETACHED_PROCESS`,
+  has no section and makes a new console of its own at its start (output
+  mode 0x3 for `CREATE_NO_WINDOW` alone; headless unless
+  `MINWINE_NEW_CONSOLE_TERMINAL` names a terminal command), as its first
+  process, its NULL std handles filled the same way; `DETACHED_PROCESS`
+  has none.
 - **The console record** (`crates/nt-layer/src/console.rs`): a memfd of
   67 334 144 bytes mapped `MAP_SHARED` (sparse: only the cells a buffer
-  uses are touched), magic `MWCONSL1`, version 4, a robust process-shared
+  uses are touched), magic `MWCONSL1`, version 5, a robust process-shared
   mutex at 64; the input mode, the active buffer's slot, code pages, the
   output-side owner flag, the terminal's SGR state (and the main screen's),
-  the cursor-known flag, the input-side owner flag (160), the terminal's
+  the cursor-known flag, the input-side owner flag (160), the next attach
+  sequence number (164), a new console's flags (168: 1 titles pending, 2 an owned PTY whose sides stay minwine's), the terminal's
   last size, title lengths, the
   termios saved flag and owner and the attached count from 128; the input
   queue's head and length, the Ctrl-C count, parked cursor reports and the
@@ -4416,7 +4478,8 @@ is not checked`.
   clock ticks) at 2560, their console process groups (`u32`) at 4608 and
   their pending control events (`u32`, bit `1 << event`, bit 31 a wake
   without an event; a shared futex word, set and taken atomically, cleared
-  when the slot is freed or taken) at 5632; the title and the original title, 32767 units
+  when the slot is freed or taken) at 5632, their attach sequence numbers
+  (`u32`, the process list's order) at 6656; the title and the original title, 32767 units
   each, from 8192; the input queue, 4096 `INPUT_RECORD`s, from 139264; 8
   screen-buffer slots of 256 bytes from 221184 (flags, handle references,
   mode, size, window, cursor, cursor size and visibility, attribute,

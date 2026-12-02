@@ -148,7 +148,7 @@ static void console(void) {
     BOOL(WINAPI * get_history)(CONSOLE_HISTORY_INFO *) = (void *)get("GetConsoleHistoryInfo");
     BOOL(WINAPI * set_history)(const CONSOLE_HISTORY_INFO *) = (void *)get("SetConsoleHistoryInfo");
     BOOL(WINAPI * selection)(CONSOLE_SELECTION_INFO *) = (void *)get("GetConsoleSelectionInfo");
-    HRESULT(WINAPI * alloc_with)(void *, void *) = (void *)get("AllocConsoleWithOptions");
+    HRESULT(WINAPI * alloc_with)(void *, int *) = (void *)get("AllocConsoleWithOptions");
     // No console (D57): the calls fail as they do for a process without one.
     if (get_history) {
         SetLastError(0);
@@ -163,8 +163,16 @@ static void console(void) {
         SetLastError(0);
         expect("GetConsoleSelectionInfo without a console", !selection(&s) && GetLastError() == ERROR_INVALID_HANDLE);
     }
-    if (alloc_with)
-        expect("AllocConsoleWithOptions is refused", alloc_with(0, 0) == E_ACCESSDENIED);
+    // AllocConsoleWithOptions: S_OK, a new console (1) or the one the
+    // process has (2) (D655 item 3, console probe r1 alloc-options-*); a new
+    // one is freed again.
+    if (alloc_with) {
+        int result = -1;
+        expect("AllocConsoleWithOptions succeeds", alloc_with(0, &result) == S_OK);
+        expect("AllocConsoleWithOptions result", result == 1 || result == 2);
+        if (result == 1)
+            expect("FreeConsole after AllocConsoleWithOptions", FreeConsole());
+    }
 }
 
 static void unaligned(void) {

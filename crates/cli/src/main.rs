@@ -8,6 +8,7 @@ use std::process::ExitCode;
 const USAGE: &str = "\
 usage:
   minwine run [--env K=V]... [--keep] [--app-id ID] [--console=auto|none]
+              [--new-console-terminal=COMMAND]
               [--prefix DIR] [--work-dir DIR] [--system32 DIR] [--status-fd N] <app.exe> [args...]
   minwine desktop-entry [--prefix DIR] [--app-id ID] [--output FILE] <app.exe>
   minwine inspect <image>
@@ -27,6 +28,14 @@ deprecated no-op; prefixes and given directories are always kept.
 A program whose standard input, output or error is a terminal gets a
 console on that terminal (--console=auto, the default); --console=none
 runs it without one, its standard handles the redirected streams.
+
+A new console (CREATE_NEW_CONSOLE, AllocConsole) has no window and no
+terminal: it is headless, its output kept in its screen buffer only.
+--new-console-terminal=COMMAND (default: $MINWINE_NEW_CONSOLE_TERMINAL)
+gives each one a terminal instead: COMMAND runs through /bin/sh -c with {}
+replaced by 'minwine console-relay SOCKET', for example
+--new-console-terminal='foot -e {}'. Nothing is launched unless it is set.
+minwine console-relay is that relay; it is not meant to be run by hand.
 
 --app-id ID names the program's windows to the desktop (letters, digits,
 '.', '-', '_'); without it the id is minwine.<exe name>. desktop-entry
@@ -53,6 +62,9 @@ struct RunOpts {
     app_id: Option<String>,
     /// `--console=auto` (true, the default) or `--console=none` (D651).
     console: bool,
+    /// `--new-console-terminal=COMMAND` (D655 item 2); None: the
+    /// environment's `MINWINE_NEW_CONSOLE_TERMINAL`.
+    new_console_terminal: Option<String>,
     exe: PathBuf,
     args: Vec<String>,
 }
@@ -70,7 +82,12 @@ enum Command {
     Run(RunOpts),
     DesktopEntry(EntryOpts),
     Inspect(PathBuf),
-    Doctor { json: bool, requested: platform::capability::ProbeRequest },
+    /// `minwine console-relay <socket>` (D655 item 2).
+    ConsoleRelay(PathBuf),
+    Doctor {
+        json: bool,
+        requested: platform::capability::ProbeRequest,
+    },
     Version,
     Help,
 }
@@ -93,6 +110,10 @@ fn parse_args(argv: &[String]) -> Result<Command, String> {
             }
             Ok(Command::Doctor { json, requested })
         }
+        Some("console-relay") => match (it.next(), it.next()) {
+            (Some(p), None) => Ok(Command::ConsoleRelay(PathBuf::from(p))),
+            _ => Err("console-relay takes exactly one socket path".into()),
+        },
         Some("inspect") => match (it.next(), it.next()) {
             (Some(p), None) => Ok(Command::Inspect(PathBuf::from(p))),
             _ => Err("inspect takes exactly one path".into()),
@@ -107,6 +128,7 @@ fn parse_args(argv: &[String]) -> Result<Command, String> {
                 status_fd: None,
                 app_id: None,
                 console: true,
+                new_console_terminal: None,
                 exe: PathBuf::new(),
                 args: Vec::new(),
             };
@@ -124,6 +146,13 @@ fn parse_args(argv: &[String]) -> Result<Command, String> {
                     "--app-id" => o.app_id = Some(app_id(&mut it, o.app_id.is_some())?),
                     "--console=auto" => o.console = true,
                     "--console=none" => o.console = false,
+                    t if t.starts_with("--new-console-terminal=") => {
+                        let command = &t["--new-console-terminal=".len()..];
+                        if command.trim().is_empty() {
+                            return Err("--new-console-terminal needs a command".into());
+                        }
+                        o.new_console_terminal = Some(command.to_string());
+                    }
                     "--system32" => o.system32 = Some(PathBuf::from(it.next().ok_or("--system32 needs a directory")?)),
                     "--status-fd" => {
                         if o.status_fd.is_some() {
@@ -284,6 +313,7 @@ fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
         child_entry: std::env::current_exe().ok().map(|e| e.with_file_name("minwine-child")),
         app_id: o.app_id.clone(),
         console: o.console,
+        new_console_terminal: new_console_terminal(o.new_console_terminal.clone(), std::env::current_exe().ok()),
     })
 }
 
@@ -325,6 +355,29 @@ fn desktop_entry(o: EntryOpts) -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("minwine: desktop-entry: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The new consoles' terminal (D655 item 2): the option, else the
+/// environment's; the relay runs this `minwine`.
+fn new_console_terminal(
+    option: Option<String>,
+    minwine: Option<PathBuf>,
+) -> Option<runtime::newconsole::NewConsoleTerminal> {
+    let command = option
+        .or_else(|| std::env::var(runtime::launch::NEW_CONSOLE_TERMINAL).ok())
+        .filter(|c| !c.trim().is_empty())?;
+    Some(runtime::newconsole::NewConsoleTerminal { command, minwine: minwine? })
+}
+
+/// `minwine console-relay <socket>` (D655 item 2).
+fn console_relay(socket: &std::path::Path) -> ExitCode {
+    match runtime::newconsole::relay(socket) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("minwine: console-relay: {e}");
             ExitCode::FAILURE
         }
     }
@@ -380,6 +433,7 @@ fn main() -> ExitCode {
         Ok(Command::Doctor { json, requested }) => doctor(json, requested),
         Ok(Command::Run(o)) => run(o),
         Ok(Command::DesktopEntry(o)) => desktop_entry(o),
+        Ok(Command::ConsoleRelay(socket)) => console_relay(&socket),
         Err(e) => {
             eprintln!("minwine: {e}\n\n{USAGE}");
             ExitCode::from(2)
@@ -438,6 +492,18 @@ mod tests {
         for bad in ["--console", "--console=", "--console=new", "--console=None"] {
             assert!(p(&["run", bad, "a.exe"]).unwrap_err().contains("unknown option"), "{bad}");
         }
+        // D655 item 2: a new console's terminal command.
+        let Command::Run(o) = p(&["run", "a.exe"]).unwrap() else { panic!() };
+        assert_eq!(o.new_console_terminal, None);
+        let Command::Run(o) = p(&["run", "--new-console-terminal=foot -e {}", "a.exe"]).unwrap() else { panic!() };
+        assert_eq!(o.new_console_terminal.as_deref(), Some("foot -e {}"));
+        for bad in ["--new-console-terminal=", "--new-console-terminal=  "] {
+            assert!(p(&["run", bad, "a.exe"]).unwrap_err().contains("needs a command"), "{bad}");
+        }
+        let Command::ConsoleRelay(s) = p(&["console-relay", "/run/x/s"]).unwrap() else { panic!() };
+        assert_eq!(s, PathBuf::from("/run/x/s"));
+        assert!(p(&["console-relay"]).is_err());
+        assert!(p(&["console-relay", "a", "b"]).is_err());
     }
 
     #[test]

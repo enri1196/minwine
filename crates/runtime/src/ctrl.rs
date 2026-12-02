@@ -60,8 +60,8 @@ const ORDER: [u32; 5] = [ctrl_event::C, ctrl_event::BREAK, ctrl_event::CLOSE, ct
 impl<H: Host> Runtime<H> {
     /// Start the control watcher, for a process attached to a console.
     pub(crate) fn start_ctrl_watcher(self: &Arc<Self>) {
-        let Some(c) = &self.console else { return };
-        let (weak, console) = (Arc::downgrade(self), Arc::downgrade(c));
+        let Some(c) = lock(&self.console).clone() else { return };
+        let (weak, console) = (Arc::downgrade(self), Arc::downgrade(&c));
         let _ = std::thread::Builder::new().name("minwine-ctrl".into()).spawn(move || watch(weak, console));
     }
 
@@ -70,7 +70,7 @@ impl<H: Host> Runtime<H> {
     /// APC routine, D250). Another operation, or a process without a
     /// console (the NT layer answers it), passes.
     pub(crate) fn pin_ctrl_routine(&self, call: &RawCall) -> Result<(), NtStatus> {
-        if call.args[1] != u64::from(ctrl_op::REGISTER_ROUTINE) || self.console.is_none() || call.args[3] != 8 {
+        if call.args[1] != u64::from(ctrl_op::REGISTER_ROUTINE) || lock(&self.console).is_none() || call.args[3] != 8 {
             return Ok(());
         }
         let mut b = [0u8; 8];

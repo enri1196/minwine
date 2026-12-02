@@ -18,7 +18,9 @@
 //! - **References.** Each object slot has one reference bit per member; a
 //!   slot is freed (and its generation advanced) when none is left.
 //!
-//! The arena never holds a descriptor number.
+//! The arena holds no descriptor number but one kind: each member's console
+//! record and terminal descriptors, which `AttachConsole` opens again
+//! through `/proc` (D655 item 3).
 
 use std::collections::HashSet;
 use std::io;
@@ -32,12 +34,13 @@ use sys::shm::SharedMap;
 
 use crate::sync::{MutexState, SyncError};
 
-/// `MWFAMLY6`: the arena with the window table (D538), the members' image
-/// paths (D543), inbox lists (D548) and inbox doorbells (D600).
-const MAGIC: u64 = u64::from_le_bytes(*b"MWFAMLY6");
+/// `MWFAMLY7`: the arena with the window table (D538), the members' image
+/// paths (D543), inbox lists (D548), inbox doorbells (D600) and the
+/// members' console descriptors (D655).
+const MAGIC: u64 = u64::from_le_bytes(*b"MWFAMLY7");
 /// The arena layout version (D272; 2 since D276/D277, 3 since D538, 4 since
-/// D543, 5 since D548, 6 since D600).
-pub const VERSION: u32 = 6;
+/// D543, 5 since D548, 6 since D600, 7 since D655).
+pub const VERSION: u32 = 7;
 /// Windows in the prefix at once (D538): the window table's entries.
 pub const WINDOW_CAP: usize = 16384;
 /// The window slot never allocated: slot 15 with generation 1 is
@@ -101,7 +104,7 @@ const FIRST_TIMER_GEN: u64 = 1 << 40;
 
 // Members.
 const MEMBERS: usize = 4096;
-const MEMBER_SIZE: usize = 32;
+const MEMBER_SIZE: usize = 40;
 const M_STATE: usize = 0;
 const M_GEN: usize = 4;
 const M_PID: usize = 8;
@@ -111,6 +114,11 @@ const M_PARENT: usize = 16;
 const M_EXIT_CODE: usize = 20;
 /// 1 once `M_EXIT_CODE` holds the code (D534); 0 in a slot version-1 code wrote.
 const M_EXIT_SET: usize = 24;
+/// The member's console (D655 item 3): its record's descriptor number + 1
+/// (0: no console), and its terminal's + 1 (0: headless). `AttachConsole`
+/// opens them again through `/proc/<host pid>/fd/<n>`.
+const M_CONSOLE_RECORD: usize = 28;
+const M_CONSOLE_TTY: usize = 32;
 
 // Objects.
 const OBJECTS: usize = MEMBERS + MEMBER_CAP * MEMBER_SIZE;
@@ -720,6 +728,8 @@ impl Family {
             f.put(m + M_PARENT, NO_MEMBER);
             f.put(m + M_EXIT_CODE, 0);
             f.put(m + M_EXIT_SET, 0);
+            f.put(m + M_CONSOLE_RECORD, 0);
+            f.put(m + M_CONSOLE_TTY, 0);
             f.clear_image(i);
             f.w32(m + M_STATE).store(LIVE, Ordering::Release);
             drop(g);
@@ -883,6 +893,8 @@ impl Family {
         self.put(m + M_PARENT, self.member);
         self.put(m + M_EXIT_CODE, 0);
         self.put(m + M_EXIT_SET, 0);
+        self.put(m + M_CONSOLE_RECORD, 0);
+        self.put(m + M_CONSOLE_TTY, 0);
         self.clear_image(i);
         self.w32(m + M_STATE).store(RESERVED, Ordering::Release);
         drop(g);
@@ -1016,6 +1028,54 @@ impl Family {
         let _g = self.lock();
         let m = self.member_off(r.index);
         self.get(m + M_STATE) == LIVE && self.get(m + M_GEN) == r.generation && self.alive(r.index)
+    }
+
+    /// Record this member's console descriptors (D655 item 3): the
+    /// record's and the terminal's numbers, or `None` once it has no
+    /// console.
+    pub fn set_console_fds(&self, fds: Option<(u32, Option<u32>)>) {
+        if self.member as usize >= MEMBER_CAP {
+            return;
+        }
+        let _g = self.lock();
+        let m = self.member_off(self.member);
+        let (record, tty) = match fds {
+            Some((r, t)) => (r.saturating_add(1), t.map_or(0, |t| t.saturating_add(1))),
+            None => (0, 0),
+        };
+        self.put(m + M_CONSOLE_TTY, tty);
+        self.put(m + M_CONSOLE_RECORD, record);
+    }
+
+    /// The console of the live member with Windows process id `pid` (D655
+    /// item 3): its host pid, record descriptor and terminal descriptor
+    /// (`None`: headless). `Ok(None)` for a member without a console;
+    /// `Err(STATUS_INVALID_PARAMETER)` for no such member.
+    pub fn console_of_pid(&self, pid: u32) -> Result<Option<(u32, u32, Option<u32>)>, NtStatus> {
+        let _g = self.lock();
+        let i = (0..MEMBER_CAP as u32)
+            .find(|&i| {
+                let m = self.member_off(i);
+                self.get(m + M_STATE) == LIVE && self.get(m + M_PID) == pid
+            })
+            .ok_or(NtStatus::INVALID_PARAMETER)?;
+        let m = self.member_off(i);
+        let (record, tty) = (self.get(m + M_CONSOLE_RECORD), self.get(m + M_CONSOLE_TTY));
+        if record == 0 {
+            return Ok(None);
+        }
+        Ok(Some((self.get(m + M_HOST_PID), record - 1, tty.checked_sub(1))))
+    }
+
+    /// The Windows process id of this member's creator, if it is a member
+    /// (`ATTACH_PARENT_PROCESS`, D655 item 3); `None` for a root member.
+    pub fn parent_pid(&self) -> Option<u32> {
+        if self.member as usize >= MEMBER_CAP {
+            return None;
+        }
+        let _g = self.lock();
+        let parent = self.get(self.member_off(self.member) + M_PARENT);
+        ((parent as usize) < MEMBER_CAP).then(|| self.get(self.member_off(parent) + M_PID))
     }
 
     /// This member is ending with `code` (D534): other members holding a
