@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-02
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D651
 - **Superseded by:** —
 
 **Decision.** Task 40 replaces D57's "no console object" with a console
