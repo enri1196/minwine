@@ -13,8 +13,7 @@
 //! directory, flushes it and renames it over the original (D292's rename
 //! rules: a target loaded as an image refuses with ERROR_ACCESS_DENIED, r2
 //! `loaded`); a failure at any step removes the temporary file and leaves
-//! the original as it was. The writer is `crates/pe`'s, shared by
-//! `#[path]`.
+//! the original as it was. The writer is `pe_core`'s (D673 item 5).
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
@@ -24,11 +23,7 @@ use guest_common::ptr;
 
 use crate::imports::{self, ProcessHeap};
 
-#[allow(dead_code)]
-#[path = "../../../crates/pe/src/resource_write.rs"]
-mod resource_write;
-
-use resource_write::{ImageError, Key};
+use pe_core::resource_write::{self, ImageError, Key};
 
 const ERROR_FILE_INVALID: u32 = 1006;
 const ERROR_BAD_EXE_FORMAT: u32 = 193;

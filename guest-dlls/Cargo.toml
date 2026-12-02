@@ -3,7 +3,7 @@
 # Build with `cargo xtask guest-dlls` from the repository root.
 [workspace]
 resolver = "3"
-members = ["guest-build", "guest-common", "ntdll", "kernelbase", "kernel32", "ucrtbase", "vcruntime140", "vcruntime140_1", "msvcrt", "msvcp140", "user32", "advapi32", "combase", "ole32", "oleaut32", "shlwapi", "shell32", "gdi32", "shcore", "comctl32", "imm32", "uxtheme", "dwmapi", "dbghelp", "xinput1_4", "dinput-core", "dinput8", "dinput", "mmdevapi", "winmm", "xaudio2_9", "bcrypt", "version"]
+members = ["guest-build", "guest-common", "ntdll", "kernelbase", "kernel32", "ucrtbase", "vcruntime140", "vcruntime140_1", "vcruntime-eh", "msvcrt", "msvcp140", "user32", "advapi32", "combase", "ole32", "oleaut32", "shlwapi", "shell32", "gdi32", "shcore", "comctl32", "imm32", "uxtheme", "dwmapi", "dbghelp", "xinput1_4", "dinput-core", "dinput8", "dinput", "mmdevapi", "winmm", "xaudio2_9", "bcrypt", "version"]
 
 [workspace.package]
 version = "0.0.0"
@@ -23,6 +23,7 @@ undocumented_unsafe_blocks = "deny"
 [workspace.dependencies]
 nt-types = { path = "../crates/nt-types" }
 rtl = { path = "../crates/rtl" }
+pe-core = { path = "../crates/pe-core" }
 heap-core = { path = "../crates/heap-core" }
 manifest = { path = "../crates/manifest" }
 com = { path = "../crates/com" }
@@ -31,6 +32,7 @@ controls = { path = "../crates/controls" }
 crt = { path = "../crates/crt" }
 guest-common = { path = "guest-common" }
 guest-build = { path = "guest-build" }
+vcruntime-eh = { path = "vcruntime-eh" }
 dinput-core = { path = "dinput-core" }
 wasapi = { path = "../crates/wasapi" }
 xaudio2 = { path = "../crates/xaudio2" }

@@ -15,6 +15,7 @@ bench = false
 [dependencies]
 nt-types.workspace = true
 guest-common.workspace = true
+pe-core.workspace = true
 rtl.workspace = true
 manifest.workspace = true
 crt.workspace = true

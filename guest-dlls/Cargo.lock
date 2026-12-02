@@ -694,6 +694,7 @@ dependencies = [
  "guest-build",
  "guest-common",
  "nt-types",
+ "pe-core",
 ]
 
 [[package]]
@@ -705,6 +706,7 @@ dependencies = [
  "guest-common",
  "manifest",
  "nt-types",
+ "pe-core",
  "rtl",
  "shell",
 ]
@@ -944,6 +946,10 @@ dependencies = [
  "digest",
  "hmac",
 ]
+
+[[package]]
+name = "pe-core"
+version = "0.0.0"
 
 [[package]]
 name = "pkcs8"
@@ -1335,6 +1341,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "vcruntime-eh"
+version = "0.0.0"
+dependencies = [
+ "crt",
+ "guest-common",
+ "nt-types",
+]
+
+[[package]]
 name = "vcruntime140"
 version = "0.0.0"
 dependencies = [
@@ -1342,6 +1357,7 @@ dependencies = [
  "guest-build",
  "guest-common",
  "nt-types",
+ "vcruntime-eh",
 ]
 
 [[package]]
@@ -1352,6 +1368,7 @@ dependencies = [
  "guest-build",
  "guest-common",
  "nt-types",
+ "vcruntime-eh",
 ]
 
 [[package]]

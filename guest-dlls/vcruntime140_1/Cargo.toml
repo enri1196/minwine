@@ -16,6 +16,7 @@ bench = false
 guest-common.workspace = true
 nt-types.workspace = true
 crt.workspace = true
+vcruntime-eh.workspace = true
 
 [build-dependencies]
 guest-build.workspace = true

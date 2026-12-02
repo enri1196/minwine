@@ -2,9 +2,8 @@
 //! 5, D668 item 1): the in-memory table of `BeginUpdateResource`'s handle,
 //! the resource tree `EndUpdateResource` writes, and the rebuilt image
 //! around it, all as native run r2 of `m9_resupdate_probe` shows them.
-//! Shared verbatim with kernel32 by `#[path]` (as `resource_file.rs` is
-//! with kernelbase): no allocation, std, guest pointers or unsafe; every
-//! offset is a checked slice. The caller owns the buffers: it sizes them
+//! Shared with kernel32 through this crate (D673 item 5): no allocation,
+//! std, guest pointers or unsafe; every offset is a checked slice. The caller owns the buffers: it sizes them
 //! with [`tree_len`] and [`Plan::out_len`], then fills them.
 //!
 //! The table is a byte buffer of records, appended to and never moved:

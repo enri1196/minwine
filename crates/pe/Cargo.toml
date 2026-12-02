@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 goblin.workspace = true
 nt-types.workspace = true
+pe-core.workspace = true
 
 [lints]
 workspace = true

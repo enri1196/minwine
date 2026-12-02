@@ -29,9 +29,11 @@ use goblin::pe::section_table::{IMAGE_SCN_MEM_EXECUTE, IMAGE_SCN_MEM_READ, IMAGE
 mod exports;
 mod imports;
 mod reloc;
-pub mod resource_file;
-pub mod resource_write;
 mod tls;
+
+/// The resource reader and writer, shared with the guest DLLs through
+/// `pe_core` (D673 item 5).
+pub use pe_core::{resource_file, resource_write};
 
 pub use exports::{ExportTarget, Exports, Forwarder, exports};
 pub use imports::{Import, ImportDll, imports};

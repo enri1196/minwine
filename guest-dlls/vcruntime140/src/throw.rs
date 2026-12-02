@@ -5,19 +5,21 @@ use crt::cxxeh::{self, Image};
 use guest_common::ptr::{addr_of, read_u32, read_u64};
 use nt_types::layout::{dispatcher_context as dcx, exception_record as er};
 
-use crate::eh::{Guest, bad, handle};
+use vcruntime_eh::eh::{Guest, bad, handle};
+use vcruntime_eh::{FAST_FAIL_FATAL_APP_EXIT, fast_fail};
+
 use crate::imports;
-use crate::ptr::{FAST_FAIL_FATAL_APP_EXIT, fast_fail};
+use crate::state::Vcr;
 
 /// `EXCEPTION_DISPOSITION __CxxFrameHandler3(EXCEPTION_RECORD *, void *EstablisherFrame,
 /// CONTEXT *, DISPATCHER_CONTEXT *)`: the FH3 frame handler (D165).
 #[unsafe(no_mangle)]
 pub extern "system" fn __CxxFrameHandler3(record: u64, frame: u64, context: u64, dc: u64) -> u32 {
-    let mem = Guest::new(record, context);
+    let mem = Guest::<Vcr>::new(record, context);
     let image = Image::from_headers(&mem, read_u64(dc + dcx::IMAGE_BASE as u64)).unwrap_or_else(bad);
     let rva = read_u32(read_u64(dc + dcx::HANDLER_DATA as u64));
     let fi = FuncInfo::read(&mem, image, rva).unwrap_or_else(bad);
-    handle(&fi, image, record, frame, context, dc, 3)
+    handle::<Vcr, _>(&fi, image, record, frame, context, dc, 3)
 }
 
 /// `void _CxxThrowException(void *object, _ThrowInfo *info)`: raise the C++

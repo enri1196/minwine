@@ -1,0 +1,21 @@
+[package]
+name = "vcruntime-eh"
+description = "The C++ exception glue vcruntime140.dll and vcruntime140_1.dll share (D165, D168, D673 item 5): the frame handler's two phases, the catch callback and the guarded caller, generic over each DLL's runtime, and their SEH assembly, emitted into each DLL by `vcruntime_eh::assembly!`."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+# no_std with guest-common's panic handler: the std test harness cannot link it.
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+guest-common.workspace = true
+nt-types.workspace = true
+crt.workspace = true
+
+[lints]
+workspace = true
