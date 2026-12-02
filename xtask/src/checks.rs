@@ -35,7 +35,130 @@ pub fn lints(root: &Path) -> Vec<String> {
             errs.push(format!("{}: missing `[lints]\\nworkspace = true`", m.display()));
         }
     }
+    for rule in SOURCE_RULES {
+        for finding in rule.findings(root) {
+            if rule.deny {
+                errs.push(finding);
+            } else {
+                eprintln!("warning: {finding}");
+            }
+        }
+    }
     errs
+}
+
+/// A line-based rule over the Rust sources of `guest-dlls/` and `crates/`.
+struct SourceRule {
+    /// Whether a finding fails `check-lints` or only warns (D673 item 7: a
+    /// rule warns until the step that removes its last violation).
+    deny: bool,
+    /// The finding on a line of code (comments stripped), if any.
+    check: fn(rel: &str, code: &str) -> Option<String>,
+}
+
+impl SourceRule {
+    fn findings(&self, root: &Path) -> Vec<String> {
+        let mut out = Vec::new();
+        for dir in ["guest-dlls", "crates"] {
+            let mut files: Vec<_> =
+                util::walk(&root.join(dir)).into_iter().filter(|p| p.extension().is_some_and(|e| e == "rs")).collect();
+            files.sort();
+            for p in files {
+                let Ok(text) = util::read(&p) else { continue };
+                let rel = p.strip_prefix(root).unwrap_or(&p).to_string_lossy().replace('\\', "/");
+                for (i, line) in text.lines().enumerate() {
+                    let code = line.split("//").next().unwrap_or("");
+                    if let Some(f) = (self.check)(&rel, code) {
+                        out.push(format!("{rel}:{}: {f}", i + 1));
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
+/// D673's source rules, in the order of the plan's steps.
+const SOURCE_RULES: [SourceRule; 2] =
+    [SourceRule { deny: false, check: path_outside_crate }, SourceRule { deny: false, check: raw_allocation }];
+
+/// D673 item 5: a `#[path]` that leaves its own crate shares source by
+/// copying it; shared code is a crate. A sibling file of the same crate
+/// (test modules, generated tables) is not sharing.
+fn path_outside_crate(_rel: &str, code: &str) -> Option<String> {
+    let at = code.find("#[path")?;
+    let value = code[at..].split('"').nth(1).unwrap_or("");
+    value.split(['/', '\\']).any(|c| c == "..").then(|| {
+        format!("`#[path = \"{value}\"]` shares source across crates; depend on a crate instead (D673 item 5)")
+    })
+}
+
+/// The allocation functions of D673 item 7, matched as a call (`Name(`)
+/// that is not the function's own definition or declaration. A name
+/// ending in `*` matches every name with that prefix.
+const RAW_ALLOCATIONS: [&str; 22] = [
+    "RtlAllocateHeap",
+    "RtlReAllocateHeap",
+    "RtlFreeHeap",
+    "HeapAlloc",
+    "HeapReAlloc",
+    "HeapFree",
+    "LocalAlloc",
+    "LocalReAlloc",
+    "LocalFree",
+    "GlobalAlloc",
+    "GlobalReAlloc",
+    "GlobalFree",
+    "CoTaskMemAlloc",
+    "CoTaskMemRealloc",
+    "CoTaskMemFree",
+    "SysAllocString*",
+    "SysReAllocString*",
+    "SysFreeString",
+    "VirtualAlloc",
+    "VirtualFree",
+    "NtAllocateVirtualMemory",
+    "NtFreeVirtualMemory",
+];
+
+/// Where those calls belong (D673 item 7): the owner types, and the
+/// allocator implementations, which are those functions.
+const RAW_ALLOCATION_HOMES: [&str; 8] = [
+    "guest-dlls/guest-common/src/heap.rs",
+    "guest-dlls/ntdll/src/heap.rs",
+    "guest-dlls/ntdll/src/stubs.rs",
+    "guest-dlls/kernelbase/src/memory.rs",
+    "guest-dlls/ucrtbase/src/heap.rs",
+    "guest-dlls/msvcrt/src/heap.rs",
+    "guest-dlls/combase/src/memory.rs",
+    "guest-dlls/oleaut32/src/bstr.rs",
+];
+
+/// D673 items 1 and 7: a raw allocation call outside its homes.
+fn raw_allocation(rel: &str, code: &str) -> Option<String> {
+    if !rel.starts_with("guest-dlls/") || rel.ends_with("/imports.rs") || RAW_ALLOCATION_HOMES.contains(&rel) {
+        return None;
+    }
+    let ident = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let mut rest = code;
+    while let Some(i) = rest.find(|c: char| c.is_ascii_uppercase()) {
+        let before = &code[..code.len() - rest.len() + i];
+        let tail = &rest[i..];
+        let len = tail.find(|c: char| !ident(c)).unwrap_or(tail.len());
+        let (name, after) = tail.split_at(len);
+        rest = after;
+        let word_start = !before.ends_with(ident);
+        let called = after.starts_with('(');
+        let defined = before.trim_end().ends_with("fn");
+        let listed =
+            RAW_ALLOCATIONS.iter().any(|r| r.strip_suffix('*').map_or(*r == name, |prefix| name.starts_with(prefix)));
+        if word_start && called && !defined && listed {
+            return Some(format!(
+                "raw allocation call `{name}` outside guest-common::heap and the allocator implementations (D673 item 7)"
+            ));
+        }
+    }
+    None
 }
 
 /// Keep PE parsing/module loading out of NT object and file semantics.
@@ -131,27 +254,31 @@ pub fn platform_deps(root: &Path) -> Vec<String> {
     errs
 }
 
-/// The one guest source that may name a Rust `#[global_allocator]`:
-/// bcrypt.dll's (D623). Every other guest DLL stays without a Rust
-/// allocator.
+/// The guest sources that may name a Rust `#[global_allocator]`:
+/// bcrypt.dll's real one (D623), and guest-common's `heap.rs`, which
+/// defines the refusing one every other DLL that uses `alloc` installs
+/// (D673 item 3).
 const GLOBAL_ALLOCATOR: &str = "guest-dlls/bcrypt/src/lib.rs";
+const GLOBAL_ALLOCATOR_MACRO: &str = "guest-dlls/guest-common/src/heap.rs";
 
-/// Guest DLL `unsafe` confinement (plan §2, principle 4, as refined in
-/// docs/decisions/README.md): unsafe blocks, unsafe fns, unsafe impls and extern
+/// Guest DLL `unsafe` confinement (plan §2, principle 4, D14 as amended
+/// by D673 item 4): unsafe blocks, unsafe fns, unsafe impls and extern
 /// blocks are allowed only in `ptr.rs` and `imports.rs` of each DLL, and in
-/// `rt.rs` / `intrinsics.rs` of guest-common. Export attributes
-/// (`#[unsafe(no_mangle)]`, `#[unsafe(export_name = ..)]`) are allowed anywhere.
-/// A `#[global_allocator]` is allowed only in [`GLOBAL_ALLOCATOR`] (D623).
+/// `rt.rs`, `intrinsics.rs`, `heap.rs`, `handles.rs` and `sync.rs` of
+/// guest-common. Export attributes (`#[unsafe(no_mangle)]`,
+/// `#[unsafe(export_name = ..)]`) are allowed anywhere. A
+/// `#[global_allocator]` is allowed only in [`GLOBAL_ALLOCATOR`] and
+/// [`GLOBAL_ALLOCATOR_MACRO`].
 pub fn guest_unsafe(root: &Path) -> Vec<String> {
     const ALLOWED_FILES: [&str; 2] = ["ptr.rs", "imports.rs"];
-    const ALLOWED_COMMON: [&str; 2] = ["rt.rs", "intrinsics.rs"];
+    const ALLOWED_COMMON: [&str; 5] = ["rt.rs", "intrinsics.rs", "heap.rs", "handles.rs", "sync.rs"];
     let mut errs = Vec::new();
     for p in util::walk(&root.join("guest-dlls")) {
         if p.extension().is_none_or(|e| e != "rs") {
             continue;
         }
         let Ok(text) = util::read(&p) else { continue };
-        if p != root.join(GLOBAL_ALLOCATOR) {
+        if p != root.join(GLOBAL_ALLOCATOR) && p != root.join(GLOBAL_ALLOCATOR_MACRO) {
             for (i, line) in text.lines().enumerate() {
                 if line.split("//").next().unwrap_or("").contains("global_allocator") {
                     errs.push(format!("{}:{}: `#[global_allocator]` outside {GLOBAL_ALLOCATOR}", p.display(), i + 1));
@@ -367,6 +494,50 @@ mod tests {
             guest_unsafe(&f.0),
             vec![format!("{}:1: `#[global_allocator]` outside {GLOBAL_ALLOCATOR}", path.display())]
         );
+    }
+
+    /// guest-common's `heap.rs` may define the refusing global allocator
+    /// (D673 item 3), and its `heap.rs`, `handles.rs` and `sync.rs` may
+    /// hold `unsafe` (item 4); a DLL's file of the same name may not.
+    #[test]
+    fn guest_common_heap_handles_and_sync_may_hold_unsafe() {
+        let f = Fixture::new("common");
+        let put = |rel: &str, text: &str| util::write(&f.0.join(rel), text).unwrap();
+        for name in ["heap.rs", "handles.rs", "sync.rs"] {
+            put(&format!("guest-dlls/guest-common/src/{name}"), "unsafe impl Send for X {}\n#[global_allocator]\n");
+        }
+        let errs = guest_unsafe(&f.0);
+        assert_eq!(errs.len(), 2, "{errs:?}");
+        assert!(errs.iter().all(|e| e.contains("global_allocator") && !e.contains("heap.rs")), "{errs:?}");
+        put("guest-dlls/ntdll/src/heap.rs", "unsafe fn f() {}\n");
+        assert_eq!(guest_unsafe(&f.0).len(), 3);
+    }
+
+    #[test]
+    fn path_rule_rejects_only_paths_that_leave_the_crate() {
+        assert!(path_outside_crate("x", "#[path = \"../../../crates/pe/src/resource_file.rs\"]").is_some());
+        assert!(path_outside_crate("x", "#[path = \"..\\\\other\\\\eh.rs\"]").is_some());
+        assert_eq!(path_outside_crate("x", "#[path = \"audio_tests.rs\"]"), None);
+        assert_eq!(path_outside_crate("x", "#[path = \"math_reference/bessel.rs\"]"), None);
+        assert_eq!(path_outside_crate("x", "mod tests;"), None);
+    }
+
+    #[test]
+    fn raw_allocation_rule_finds_calls_outside_their_homes() {
+        let dll = "guest-dlls/user32/src/edit.rs";
+        assert!(raw_allocation(dll, "    k::RtlAllocateHeap(heap(), 0, n)").is_some());
+        assert!(raw_allocation(dll, "let p = imports::HeapAlloc(h, 0, 8);").is_some());
+        assert!(raw_allocation(dll, "SysAllocStringLen(p, n)").is_some());
+        assert!(raw_allocation(dll, "if x { GlobalFree(m) } else { 0 }").is_some());
+        // Not a call, a definition, another name, or a home.
+        assert_eq!(raw_allocation(dll, "pub extern \"system\" fn HeapAlloc(h: u64) -> u64 {"), None);
+        assert_eq!(raw_allocation(dll, "fn RtlFreeHeap(heap: u64, flags: u32, ptr: u64) -> u8;"), None);
+        assert_eq!(raw_allocation(dll, "MyHeapAlloc(1)"), None);
+        assert_eq!(raw_allocation(dll, "let f = HeapAlloc;"), None);
+        assert_eq!(raw_allocation(dll, "HeapAllocEx(1)"), None);
+        assert_eq!(raw_allocation("guest-dlls/user32/src/imports.rs", "RtlAllocateHeap(a, b, c)"), None);
+        assert_eq!(raw_allocation("guest-dlls/guest-common/src/heap.rs", "RtlAllocateHeap(a, b, c)"), None);
+        assert_eq!(raw_allocation("crates/rtl/src/lib.rs", "RtlAllocateHeap(a, b, c)"), None);
     }
 
     #[test]
