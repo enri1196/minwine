@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** M7
-- **Amended by:** —
+- **Amended by:** D669
 - **Superseded by:** —
 
 Refines D76. `sys::signals` builds the frame of `docs/abi.md` and checks a fault in this order:

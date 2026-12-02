@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-656 entries: 645 active, 11 superseded.
+657 entries: 646 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -109,7 +109,7 @@ is in `claude.md`, section "Decisions".
 | D82 | M7 test programs (decided before M7) | active | — | — | — | [D82-m7-test-programs-decided-before-m7.md](D82-m7-test-programs-decided-before-m7.md) |
 | D83 | M7 scope defaults (decided before M7) | active | — | — | — | [D83-m7-scope-defaults-decided-before-m7.md](D83-m7-scope-defaults-decided-before-m7.md) |
 | D84 | Unhandled exceptions end the process from the search phase (M7) | active | M7 | — | — | [D84-unhandled-exceptions-end-the-process-from-the-search-phase-m7.md](D84-unhandled-exceptions-end-the-process-from-the-search-phase-m7.md) |
-| D85 | The fault path as built (M7) | active | M7 | — | — | [D85-the-fault-path-as-built-m7.md](D85-the-fault-path-as-built-m7.md) |
+| D85 | The fault path as built (M7) | active | M7 | D669 | — | [D85-the-fault-path-as-built-m7.md](D85-the-fault-path-as-built-m7.md) |
 | D86 | The dispatcher and unwinder as built (M7) | active | M7 | — | — | [D86-the-dispatcher-and-unwinder-as-built-m7.md](D86-the-dispatcher-and-unwinder-as-built-m7.md) |
 | D87 | The M7 test programs as built (M7) | active | M7 | — | — | [D87-the-m7-test-programs-as-built-m7.md](D87-the-m7-test-programs-as-built-m7.md) |
 | D88 | M7 scope as built, and M7 done (M7) | active | M7 | — | — | [D88-m7-scope-as-built-and-m7-done-m7.md](D88-m7-scope-as-built-and-m7-done-m7.md) |
@@ -681,5 +681,6 @@ is in `claude.md`, section "Decisions".
 | D666 | M9 Task 41 slice 1: the UI-language model to build, and native probes r1 | active | M9 | — | — | [D666-m9-task-41-slice-1-the-ui-language-model-to-build-and-native-probes-r1.md](D666-m9-task-41-slice-1-the-ui-language-model-to-build-and-native-probes-r1.md) |
 | D667 | M9 Task 41: native probe run r1 applied, and probe r2 | active | M9 | D668 | — | [D667-m9-task-41-native-probe-run-r1-applied-and-probe-r2.md](D667-m9-task-41-native-probe-run-r1-applied-and-probe-r2.md) |
 | D668 | M9 Task 41: native probe run r2 applied, and the private rows without authority (amends D667 and D196) | active | M9 | — | — | [D668-m9-task-41-native-probe-run-r2-applied-and-the-private-rows-without-authority.md](D668-m9-task-41-native-probe-run-r2-applied-and-the-private-rows-without-authority.md) |
+| D669 | M9 Task 41 slice 5: delay-load resolution, and a guest call through NULL (amends D85) | active | M9 | — | — | [D669-m9-task-41-slice-5-delay-load-resolution-and-a-guest-call-through-null-amends-d85.md](D669-m9-task-41-slice-5-delay-load-resolution-and-a-guest-call-through-null-amends-d85.md) |
 
 <!-- index:end -->
