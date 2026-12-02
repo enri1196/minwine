@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-651 entries: 640 active, 11 superseded.
+652 entries: 641 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -675,6 +675,7 @@ is in `claude.md`, section "Decisions".
 | D660 | M9 Task 40: console probe r3 applied: a short read's remainder is per handle, and the _cgets_s and _cgetws_s sizes (amends D652, D656) | active | M9 | — | — | [D660-m9-task-40-console-probe-r3-applied-a-short-read-s-remainder-is-per-handle-and-the-cgets-s-and-cgetws-s-sizes-amends-d652-d656.md](D660-m9-task-40-console-probe-r3-applied-a-short-read-s-remainder-is-per-handle-and-the-cgets-s-and-cgetws-s-sizes-amends-d652-d656.md) |
 | D661 | M9 Task 40: console probe r4: the ignore flag's inheritance, a new console's group, VT without processing, LF in a line, and legacy no-wrap | active | M9 | D662 | — | [D661-m9-task-40-console-probe-r4-the-ignore-flag-s-inheritance-a-new-console-s-group-vt-without-processing-lf-in-a-line-and-legacy-no-wrap.md](D661-m9-task-40-console-probe-r4-the-ignore-flag-s-inheritance-a-new-console-s-group-vt-without-processing-lf-in-a-line-and-legacy-no-wrap.md) |
 | D662 | M9 Task 40: console probe r4 applied: the ignore flag is inherited, new-console groups, VT needs processed output, LF is Ctrl+Enter, and legacy no-wrap (amends D652, D653, D654, D655) | active | M9 | — | — | [D662-m9-task-40-console-probe-r4-applied-the-ignore-flag-is-inherited-new-console-groups-vt-needs-processed-output-lf-is-ctrl-enter-and-legacy-no-wrap-amends-d652-d653-d654-d655.md](D662-m9-task-40-console-probe-r4-applied-the-ignore-flag-is-inherited-new-console-groups-vt-needs-processed-output-lf-is-ctrl-enter-and-legacy-no-wrap-amends-d652-d653-d654-d655.md) |
-| D663 | M9 Task 40: RtlConsoleMultiByteToUnicodeN: the export run, and a native probe of its behaviour | active | M9 | — | — | [D663-m9-task-40-rtlconsolemultibytetounicoden-the-export-run-and-a-native-probe-of-its-behaviour.md](D663-m9-task-40-rtlconsolemultibytetounicoden-the-export-run-and-a-native-probe-of-its-behaviour.md) |
+| D663 | M9 Task 40: RtlConsoleMultiByteToUnicodeN: the export run, and a native probe of its behaviour | active | M9 | D664 | — | [D663-m9-task-40-rtlconsolemultibytetounicoden-the-export-run-and-a-native-probe-of-its-behaviour.md](D663-m9-task-40-rtlconsolemultibytetounicoden-the-export-run-and-a-native-probe-of-its-behaviour.md) |
+| D664 | M9 Task 40: RtlConsoleMultiByteToUnicodeN applied: the ANSI code page, a control-character flag, and truncation without error (amends D663) | active | M9 | — | — | [D664-m9-task-40-rtlconsolemultibytetounicoden-applied-the-ansi-code-page-a-control-character-flag-and-truncation-without-error-amends-d663.md](D664-m9-task-40-rtlconsolemultibytetounicoden-applied-the-ansi-code-page-a-control-character-flag-and-truncation-without-error-amends-d663.md) |
 
 <!-- index:end -->

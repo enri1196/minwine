@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-02
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D664
 - **Superseded by:** —
 
 **Decision.** Three Task 40 ledger rows were still `missing`.
