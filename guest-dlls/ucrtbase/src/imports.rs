@@ -111,3 +111,8 @@ imports! { "minwine_kernelbase", raw_kernelbase;
     fn ReadConsoleW(h: u64, buffer: u64, n: u32, read: u64, control: u64) -> u32;
     fn WriteConsoleW(h: u64, buffer: u64, n: u32, written: u64, reserved: u64) -> u32;
 }
+
+// ucrtbase.dll's ProcessHeap, SecretHeap and HeapBlock over ntdll's heap
+// (D673 item 2), for its own state; malloc stays the allocator it
+// implements (heap.rs).
+guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);

@@ -9,7 +9,7 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use guest_common::ptr;
 
-use crate::imports::{FlsAlloc, FlsGetValue, FlsSetValue, GetLastError, RtlAllocateHeap, RtlFreeHeap, SetLastError};
+use crate::imports::{FlsAlloc, FlsGetValue, FlsSetValue, GetLastError, HeapBlock, SetLastError};
 
 pub const ENOENT: i32 = 2;
 pub const EBADF: i32 = 9;
@@ -57,22 +57,23 @@ pub mod field {
 
 /// `FLS_OUT_OF_INDEXES`.
 const NO_SLOT: u32 = u32::MAX;
-const ZERO: u32 = 0x8;
 
 static SLOT: AtomicU32 = AtomicU32::new(NO_SLOT);
 /// Used when a thread's block cannot be allocated, so `errno` still has
 /// somewhere to live.
 static FALLBACK: [AtomicU64; (field::SIZE / 8) as usize] = [const { AtomicU64::new(0) }; (field::SIZE / 8) as usize];
 
+/// The FLS callback: the thread's block (`ptd`) and the polynomial
+/// workspaces it still owns.
 extern "system" fn free_block(block: u64) {
-    if block != 0 && block != fallback() {
-        let mut allocation = ptr::read_u64(block + field::POLYNOMIAL_ALLOCATIONS);
-        while allocation != 0 {
-            let next = ptr::read_u64(allocation);
-            RtlFreeHeap(crate::heap::heap(), 0, allocation);
-            allocation = next;
-        }
-        RtlFreeHeap(crate::heap::heap(), 0, block);
+    if block == fallback() {
+        return;
+    }
+    let Some(block) = HeapBlock::from_raw(block) else { return };
+    let mut allocation = ptr::read_u64(block.addr() + field::POLYNOMIAL_ALLOCATIONS);
+    while let Some(workspace) = HeapBlock::from_raw(allocation) {
+        allocation = ptr::read_u64(workspace.addr());
+        drop(workspace);
     }
 }
 
@@ -96,15 +97,14 @@ pub fn ptd() -> u64 {
     let saved = GetLastError();
     let mut block = FlsGetValue(slot);
     if block == 0 {
-        block = RtlAllocateHeap(crate::heap::heap(), ZERO, field::SIZE);
-        if block == 0 || FlsSetValue(slot, block) == 0 {
-            if block != 0 {
-                RtlFreeHeap(crate::heap::heap(), 0, block);
+        block = match HeapBlock::new_zeroed(field::SIZE) {
+            Some(b) if FlsSetValue(slot, b.addr()) != 0 => {
+                ptr::write_u32(b.addr() + field::RAND, 1);
+                // The FLS slot's until `free_block`.
+                b.into_raw()
             }
-            block = fallback();
-        } else {
-            ptr::write_u32(block + field::RAND, 1);
-        }
+            _ => fallback(),
+        };
     }
     SetLastError(saved);
     block

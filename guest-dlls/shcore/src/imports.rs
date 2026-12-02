@@ -40,3 +40,6 @@ imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetModuleFileNameW(module: u64, buf: u64, size: u32) -> u32;
     fn SetLastError(e: u32) -> ();
 }
+
+// shcore.dll's LocalBlock for the blocks it hands out (D673 item 1).
+guest_common::local_mem!(LocalAlloc, LocalFree);

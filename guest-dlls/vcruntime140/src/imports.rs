@@ -51,3 +51,7 @@ imports! { "minwine_ucrtbase", raw_ucrtbase;
     fn malloc(size: u64) -> u64;
     fn free(ptr: u64) -> ();
 }
+
+// vcruntime140.dll's ProcessHeap, SecretHeap and HeapBlock over ntdll's
+// heap (D673 item 2).
+guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);

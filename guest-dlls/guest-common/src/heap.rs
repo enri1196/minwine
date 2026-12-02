@@ -490,12 +490,16 @@ macro_rules! co_task_mem {
 }
 
 /// Define a DLL's `LocalBlock` over its `LocalAlloc`, `LocalReAlloc` and
-/// `LocalFree` imports (D673 item 1), in its `imports.rs`; `free:
-/// LocalFree` alone for a DLL that only frees.
+/// `LocalFree` imports (D673 item 1), in its `imports.rs`; `LocalAlloc,
+/// LocalFree` for a DLL that does not resize, `free: LocalFree` alone for
+/// one that only frees.
 #[macro_export]
 macro_rules! local_mem {
     (free: $free:path) => {
         $crate::moveable_mem!(LocalMem, LocalBlock, 0x40, |_f: u32, _n: u64| 0, |_b: u64, _n: u64, _f: u32| 0, $free);
+    };
+    ($alloc:path, $free:path) => {
+        $crate::moveable_mem!(LocalMem, LocalBlock, 0x40, $alloc, |_b: u64, _n: u64, _f: u32| 0, $free);
     };
     ($alloc:path, $realloc:path, $free:path) => {
         $crate::moveable_mem!(LocalMem, LocalBlock, 0x40, $alloc, $realloc, $free);
