@@ -193,6 +193,7 @@ RtlCompareMemoryUlong
 RtlCompareString
 RtlCompareUnicodeString
 RtlCompareUnicodeStrings
+RtlConsoleMultiByteToUnicodeN
 RtlConvertSRWLockExclusiveToShared
 RtlCopyContext
 RtlCopyExtendedContext
@@ -333,6 +334,7 @@ RtlMultiByteToUnicodeN
 RtlMultiByteToUnicodeSize
 RtlNtStatusToDosError
 RtlNtStatusToDosErrorNoTeb
+RtlOemToUnicodeN
 RtlPcToFileHeader
 RtlPopFrame
 RtlPrefixString

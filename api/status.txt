@@ -73,6 +73,7 @@ ntdll.dll RtlCompareMemoryUlong                        tested   tests=conformanc
 ntdll.dll RtlCompareString                             tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlCompareUnicodeString                      tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlCompareUnicodeStrings                     tested   tests=conformance:ntdll_rtl
+ntdll.dll RtlConsoleMultiByteToUnicodeN                tested   tests=conformance:m9_rtlconsole,rtl::console   # D664: the ANSI code page, whole units, always STATUS_SUCCESS; the sixth argument says whether a converted byte is below 0x20
 ntdll.dll RtlCopyMemory                                tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlCopyString                                tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlCopyUnicodeString                         tested   tests=conformance:ntdll_rtl
@@ -165,6 +166,7 @@ ntdll.dll RtlMultiByteToUnicodeN                       tested   tests=conformanc
 ntdll.dll RtlMultiByteToUnicodeSize                    tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlNtStatusToDosError                        tested   tests=conformance:ntdll_rtl,conformance:k32_file_mapping_probe,rtl::error
 ntdll.dll RtlNtStatusToDosErrorNoTeb                   tested   tests=conformance:ntdll_rtl,rtl::error
+ntdll.dll RtlOemToUnicodeN                             tested   tests=conformance:m9_rtlconsole,rtl::cp437   # D664 item 4: code page 437, STATUS_BUFFER_OVERFLOW when the output is too small
 ntdll.dll RtlPcToFileHeader                            tested   tests=conformance:ntdll_m4
 ntdll.dll RtlPrefixString                              tested   tests=conformance:ntdll_rtl
 ntdll.dll RtlPrefixUnicodeString                       tested   tests=conformance:ntdll_rtl
@@ -604,7 +606,7 @@ kernelbase.dll MoveFileW                                    tested   tests=confo
 kernelbase.dll MoveFileWithProgressA                        implemented
 kernelbase.dll MoveFileWithProgressW                        tested   tests=conformance:m9_copyfile,conformance:k32_more,rtl::path
 kernelbase.dll MulDiv                                       tested   tests=conformance:k32_more
-kernelbase.dll MultiByteToWideChar                          tested   tests=conformance:k32_basics,conformance:k32_classification_subset
+kernelbase.dll MultiByteToWideChar                          tested   tests=conformance:k32_basics,conformance:k32_classification_subset,conformance:m9_rtlconsole,rtl::cp437
 kernelbase.dll NeedCurrentDirectoryForExePathA              implemented
 kernelbase.dll NeedCurrentDirectoryForExePathW              tested   tests=conformance:k32_more,rtl::path
 kernelbase.dll OutputDebugStringA                           tested   tests=conformance:k32_more

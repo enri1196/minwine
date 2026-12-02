@@ -339,7 +339,10 @@ static void paths(void) {
     show_dec("RtlDetermineDosPathNameType_U UNC", RtlDetermineDosPathNameType_U(L"\\\\s\\x"));
     show_dec("RtlDetermineDosPathNameType_U relative", RtlDetermineDosPathNameType_U(L"x\\y"));
     show_dec("RtlDetermineDosPathNameType_U device", RtlDetermineDosPathNameType_U(L"\\\\.\\x"));
-    show("RtlIsDosDeviceName_U", RtlIsDosDeviceName_U(L"C:\\work\\nul.txt"));
+    // NUL in a directory is the device on 26100 and under Wine alike; with an
+    // extension it is an ordinary file on 26100 (console probe r2 dosnames,
+    // D658 item 2), where Wine still answers a device.
+    show("RtlIsDosDeviceName_U", RtlIsDosDeviceName_U(L"C:\\work\\nul"));
     show("RtlIsDosDeviceName_U plain", RtlIsDosDeviceName_U(L"C:\\work\\null.txt"));
     u16 *part = 0;
     u32 n = RtlGetFullPathName_U(L"a\\..\\b\\c.txt", sizeof wbuf, wbuf, &part);

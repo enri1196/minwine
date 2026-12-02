@@ -1,0 +1,20 @@
+# M9 Task 40 (D663, D664): ntdll's RtlConsoleMultiByteToUnicodeN, with
+# RtlOemToUnicodeN and MultiByteToWideChar(CP_OEMCP, MB_USEGLYPHCHARS)
+# on the same input (tests/guest-progs/m9_rtlconsole.c). Self-checking:
+# the function is undocumented and Wine's is not Windows', so there is no
+# golden (D49). The program runs m9_rtlconsole_probe (compiled in) as a
+# child process ("--probe") and compares every line it prints, in order
+# and exactly (cp, rcm, oem and glyph lines; nothing skipped or masked),
+# with native run r1 (GitHub run 46888626043, windows-2025, Windows Server
+# 2025 10.0.26100.33828, built from 529415c; docs/m9-evidence/
+# task40-rtlconsole-r1-windows/m9_rtlconsole_probe/; D664), whose lines it
+# embeds verbatim (crates/nt-layer's host test
+# the_rtlconsole_case_embeds_r1 keeps the copy equal to the evidence).
+# Native run: gh workflow run m9-inherit-windows.yml --ref master
+# -f programs=m9_rtlconsole -f runner=windows-2025 (build 26100).
+exe = m9_rtlconsole.exe
+since = M9
+oracle = no
+timeout-seconds = 120
+profiles = no-display native-windows
+release-profiles = no-display native-windows

@@ -12578,7 +12578,7 @@ ntdll.dll	RtlComputeCrc32	core	later	missing	POST	post-M9	tier-default-post-m9	p
 ntdll.dll	RtlComputeImportTableHash	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlComputePrivatizedDllName_U	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlConnectToSm	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	RtlConsoleMultiByteToUnicodeN	core	M9	missing	T40	M9	console-terminal-core	console
+ntdll.dll	RtlConsoleMultiByteToUnicodeN	core	M9	tested	T40	M9	console-terminal-core	console
 ntdll.dll	RtlConstructCrossVmEventPath	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlConstructCrossVmMutexPath	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlContractHashTable	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -13088,7 +13088,7 @@ ntdll.dll	RtlNumberOfSetBitsInRange	core	later	missing	POST	post-M9	tier-default
 ntdll.dll	RtlNumberOfSetBitsUlongPtr	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlOemStringToUnicodeSize	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlOemStringToUnicodeString	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	RtlOemToUnicodeN	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	RtlOemToUnicodeN	core	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlOpenCrossProcessEmulatorWorkConnection	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlOpenCurrentUser	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlOsDeploymentState	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked

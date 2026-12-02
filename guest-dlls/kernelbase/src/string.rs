@@ -25,6 +25,8 @@ fn acp() -> u32 {
 }
 
 const MB_ERR_INVALID_CHARS: u32 = 0x8;
+/// The control codes as glyphs; code page 437 only (M9 Task 40, D664 item 4).
+const MB_USEGLYPHCHARS: u32 = 0x4;
 const WC_ERR_INVALID_CHARS: u32 = 0x80;
 
 /// The code page a request means, if we convert it.
@@ -108,6 +110,7 @@ pub extern "system" fn MultiByteToWideChar(cp: u32, flags: u32, src: u64, len: i
                 for (i, &b) in bytes.iter().enumerate() {
                     let u = match cp {
                         CP_ASCII => (b & 0x7F) as u16,
+                        OEM if flags & MB_USEGLYPHCHARS != 0 => cp437::to_glyph(b),
                         OEM => cp437::to_unicode(b),
                         _ => cp1252::to_unicode(b),
                     };

@@ -3,7 +3,8 @@
 //! of 0x80 to 0xFF; 0x00 to 0x7F are ASCII (the control codes stay
 //! controls, as MultiByteToWideChar gives them without MB_USEGLYPHCHARS).
 //! No best-fit mappings: a character the code page lacks is the default
-//! character.
+//! character. [`to_glyph`] is MultiByteToWideChar's `MB_USEGLYPHCHARS`:
+//! 0x01 to 0x1F and 0x7F become the IBM PC's glyphs for them.
 
 const HIGH: [u16; 128] = [
     0x00C7, 0x00FC, 0x00E9, 0x00E2, 0x00E4, 0x00E0, 0x00E5, 0x00E7, 0x00EA, 0x00EB, 0x00E8, 0x00EF, 0x00EE, 0x00EC,
@@ -20,6 +21,25 @@ const HIGH: [u16; 128] = [
 
 pub fn to_unicode(b: u8) -> u16 {
     if b < 0x80 { u16::from(b) } else { HIGH[(b - 0x80) as usize] }
+}
+
+/// 0x01 to 0x1F as glyphs (0x00 stays U+0000): native run 46888626043's
+/// `glyph byte-XX` lines (MultiByteToWideChar(CP_OEMCP, MB_USEGLYPHCHARS),
+/// windows-2025, 10.0.26100; M9 Task 40, D664 item 4).
+const GLYPHS: [u16; 32] = [
+    0x0000, 0x263A, 0x263B, 0x2665, 0x2666, 0x2663, 0x2660, 0x2022, 0x25D8, 0x25CB, 0x25D9, 0x2642, 0x2640, 0x266A,
+    0x266B, 0x263C, 0x25BA, 0x25C4, 0x2195, 0x203C, 0x00B6, 0x00A7, 0x25AC, 0x21A8, 0x2191, 0x2193, 0x2192, 0x2190,
+    0x221F, 0x2194, 0x25B2, 0x25BC,
+];
+
+/// The byte as `MB_USEGLYPHCHARS` converts it: the control codes and DEL
+/// (0x7F, U+2302) as glyphs, every other byte as [`to_unicode`].
+pub fn to_glyph(b: u8) -> u16 {
+    match b {
+        0x00..=0x1F => GLYPHS[b as usize],
+        0x7F => 0x2302,
+        _ => to_unicode(b),
+    }
 }
 
 /// The byte for `c`, if the code page has it.
@@ -43,5 +63,23 @@ mod tests {
         assert_eq!(from_unicode(0xE9), Some(0x82));
         assert_eq!(from_unicode(0x20AC), None);
         assert_eq!(to_unicode(0xFF), 0x00A0);
+    }
+
+    #[test]
+    fn glyphs_replace_the_controls_only() {
+        // Native run 46888626043: glyph byte-00, -01, -14, -1f, -7f, -80.
+        assert_eq!(to_glyph(0x00), 0x0000);
+        assert_eq!(to_glyph(0x01), 0x263A);
+        assert_eq!(to_glyph(0x14), 0x00B6);
+        assert_eq!(to_glyph(0x1F), 0x25BC);
+        assert_eq!(to_glyph(0x7F), 0x2302);
+        assert_eq!(to_glyph(0x80), 0x00C7);
+        for b in (0x20..0x7Fu8).chain(0x80..=0xFF) {
+            assert_eq!(to_glyph(b), to_unicode(b), "{b:#x}");
+        }
+        // The controls without MB_USEGLYPHCHARS (oem byte-XX lines).
+        for b in (0..0x20u8).chain([0x7F]) {
+            assert_eq!(to_unicode(b), u16::from(b));
+        }
     }
 }

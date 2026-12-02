@@ -7,7 +7,8 @@
 //!
 //! - [`case`] for `RtlUpcaseUnicodeChar`, `RtlDowncaseUnicodeChar` and
 //!   `RtlUpperChar`;
-//! - [`cp1252`], the ANSI code page (D48);
+//! - [`cp1252`], the ANSI code page (D48), and [`cp437`], the OEM one;
+//! - [`console`] for `RtlConsoleMultiByteToUnicodeN` (D664);
 //! - [`utf8`] for `RtlUTF8ToUnicodeN` and `RtlUnicodeToUTF8N`;
 //! - [`number`] for `RtlCharToInteger` and the `RtlIntegerToChar` family;
 //! - [`error`] for `RtlNtStatusToDosError`;
@@ -27,6 +28,7 @@
 #![no_std]
 
 pub mod case;
+pub mod console;
 pub mod cp1252;
 pub mod cp437;
 pub mod env;

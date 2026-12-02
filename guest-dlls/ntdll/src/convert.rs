@@ -1,9 +1,10 @@
 //! Conversions between UTF-16 and the ANSI code page (1252, D48, or UTF-8
-//! when the process manifest's `activeCodePage` selects it, D314) or UTF-8.
-//! The OEM code page arrives with NLS in M8.
+//! when the process manifest's `activeCodePage` selects it, D314) or UTF-8,
+//! and from the OEM code page (437, as kernelbase's GetOEMCP; M9 Task 40,
+//! D664 item 4).
 
 use nt_types::NtStatus;
-use rtl::{case, cp1252, utf8};
+use rtl::{case, console, cp437, cp1252, utf8};
 
 use crate::ptr::{self, read_u8, read_u16, write_u8, write_u16, write_u32};
 use crate::strings::{self, Str, get, set, units, us_units};
@@ -35,6 +36,58 @@ pub extern "system" fn RtlMultiByteToUnicodeN(dst: u64, dst_bytes: u32, written:
     }
     opt_write_u32(written, (2 * n) as u32);
     NtStatus::SUCCESS.to_raw()
+}
+
+/// `NTSTATUS RtlConsoleMultiByteToUnicodeN(PWCH UnicodeString, ULONG UnicodeSize,
+/// PULONG ResultSize, PCSTR MbString, ULONG MbSize, PULONG Unknown)` (D664):
+/// the ANSI code page as `RtlMultiByteToUnicodeN`, whole units, always
+/// `STATUS_SUCCESS`; the sixth argument (required) says whether a converted
+/// byte is below 0x20. The caller's pointers are touched directly, so a bad
+/// one faults in the caller, as on Windows.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlConsoleMultiByteToUnicodeN(
+    dst: u64,
+    dst_bytes: u32,
+    written: u64,
+    src: u64,
+    src_bytes: u32,
+    control: u64,
+) -> u32 {
+    struct Guest {
+        dst: u64,
+        written: u64,
+        control: u64,
+    }
+    impl console::Out for Guest {
+        fn flag(&mut self, v: u32) {
+            write_u32(self.control, v);
+        }
+        fn result(&mut self, bytes: u32) {
+            write_u32(self.written, bytes);
+        }
+        fn unit(&mut self, i: usize, u: u16) {
+            write_u16(self.dst + 2 * i as u64, u);
+        }
+    }
+    let mut out = Guest { dst, written, control };
+    let src = ptr::bytes(src, src_bytes as usize);
+    console::multi_byte_to_unicode(src, dst_bytes, written != 0, crate::actctx::utf8_ansi(), &mut out);
+    NtStatus::SUCCESS.to_raw()
+}
+
+/// `NTSTATUS RtlOemToUnicodeN(PWCH UnicodeString, ULONG MaxBytesInUnicodeString,
+/// PULONG BytesInUnicodeString, PCCH OemString, ULONG BytesInOemString)`:
+/// code page 437; what fits in whole units, and `STATUS_BUFFER_OVERFLOW`
+/// when not all of it does (native run 46888626043's `oem` lines, D664
+/// item 4).
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlOemToUnicodeN(dst: u64, dst_bytes: u32, written: u64, src: u64, src_bytes: u32) -> u32 {
+    let n = (src_bytes as u64).min(dst_bytes as u64 / 2);
+    for i in 0..n {
+        write_u16(dst + 2 * i, cp437::to_unicode(read_u8(src + i)));
+    }
+    opt_write_u32(written, (2 * n) as u32);
+    if n < src_bytes as u64 { NtStatus::BUFFER_OVERFLOW.to_raw() } else { NtStatus::SUCCESS.to_raw() }
 }
 
 /// `NTSTATUS RtlMultiByteToUnicodeSize(PULONG BytesInUnicodeString,
