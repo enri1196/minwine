@@ -1,0 +1,390 @@
+observe resupdate-workdir 1 0
+observe begin-resupdate 
+observe resupdate-add-before size=2560 fnv=0xdf1d0e76 checksum=0x0 checksum-valid=no secdir=0x0,0
+observe resupdate-add-begin ok 0
+observe resupdate-add-update-newtype 1 0
+observe resupdate-add-update-newname 1 0
+observe resupdate-add-update-newlang 1 0
+observe resupdate-add-update-neutral 1 0
+observe resupdate-add-end 1 0
+observe resupdate-add-file read=0 size=2560 fnv=0xc4f158db pe=1 nsec=2 sizeofimage=0x3000 sizeofheaders=0x400 checksum=0x0 checksum-valid=no tds=zero initdata=1536 filealign=0x200
+observe resupdate-add-sec-0 name=.rdata vsize=76 rva=0x1000 rawsize=512 raw=0x400 chars=0x40000040 fnv=0x7c552dc3
+observe resupdate-add-sec-1 name=.rsrc vsize=788 rva=0x2000 rawsize=1024 raw=0x600 chars=0x40000040 fnv=0xac05a1a8
+observe resupdate-add-dirs res=0x2000,788 sec=0x0,0 cert-in-file=no nonzero-dirs=2,5
+observe resupdate-add-tables 0x0:0:2/2 0x30:1:0/1 0xb8:2:0/1 0x48:1:1/1 0xd0:2:0/1 0xe8:2:0/1 0x68:1:0/1 0x100:2:0/1 0x80:1:1/4 0x118:2:0/1 0x130:2:0/3 0x158:2:0/1 0x170:2:0/1 0x188:2:0/1
+observe resupdate-add-res-0 "NEWTYPE"/1/0x409 entry=0xc8 dataent=0x1a0 data=+0x284 size=8 cp=1252 text=new-type
+observe resupdate-add-res-1 "ZETA"/"ALPHA"/0x409 entry=0xe0 dataent=0x1b0 data=+0x28c size=10 cp=1252 text=zeta-alpha
+observe resupdate-add-res-2 "ZETA"/7/0x409 entry=0xf8 dataent=0x1c0 data=+0x298 size=6 cp=1252 text=zeta-7
+observe resupdate-add-res-3 6/1/0x409 entry=0x110 dataent=0x1d0 data=+0x2a0 size=54 cp=1252 text=hex:00000b00620061007300650020007300
+observe resupdate-add-res-4 10/"NAMED"/0x409 entry=0x128 dataent=0x1e0 data=+0x2d8 size=10 cp=1252 text=named-0409
+observe resupdate-add-res-5 10/1/0x407 entry=0x140 dataent=0x1f0 data=+0x2e4 size=8 cp=1252 text=new-lang
+observe resupdate-add-res-6 10/1/0x409 entry=0x148 dataent=0x200 data=+0x2ec size=8 cp=1252 text=rc1-0409
+observe resupdate-add-res-7 10/1/0x410 entry=0x150 dataent=0x210 data=+0x2f4 size=8 cp=1252 text=rc1-0410
+observe resupdate-add-res-8 10/2/0x409 entry=0x168 dataent=0x220 data=+0x2fc size=8 cp=1252 text=rc2-0409
+observe resupdate-add-res-9 10/3/0x409 entry=0x180 dataent=0x230 data=+0x304 size=8 cp=1252 text=new-name
+observe resupdate-add-res-10 10/9/0x0 entry=0x198 dataent=0x240 data=+0x30c size=7 cp=1252 text=neutral
+observe resupdate-add-leaves 11
+observe resupdate-add-find load=ok 10/1/0x409:rc1-0409 10/1/0x410:rc1-0410 10/1/0x407:new-lang 10/1/0x0:rc1-0409 10/2/0x409:rc2-0409 10/3/0x409:new-name 10/"NAMED"/0x409:named-0409 "ZETA"/"ALPHA"/0x409:zeta-alpha "ZETA"/7/0x409:zeta-7 "NEWTYPE"/1/0x409:new-type 10/123/0x409:-1814 "MIXED"/"NAME"/0x409:-1813 "MiXed"/"NaMe"/0x409:-1813 77/5/0x409:-1813 "ANSITYPE"/"ANSINAME"/0x409:-1813 10/5/0x409:-1814 10/6/0x409:-1814 10/"LOWER"/0x409:-1814 10/9/0x409:neutral 6/1/0x409:hex:00000b00620061007300650020007300
+observe resupdate-add-cleanup 1 0
+observe resupdate-replace-before size=2560 fnv=0xdf1d0e76 checksum=0x0 checksum-valid=no secdir=0x0,0
+observe resupdate-replace-begin ok 0
+observe resupdate-replace-update-bigger 1 0
+observe resupdate-replace-update-smaller 1 0
+observe resupdate-replace-update-twice-1 1 0
+observe resupdate-replace-update-twice-2 1 0
+observe resupdate-replace-end 1 0
+observe resupdate-replace-file read=0 size=2560 fnv=0xdb2ae248 pe=1 nsec=2 sizeofimage=0x3000 sizeofheaders=0x400 checksum=0x0 checksum-valid=no tds=zero initdata=1536 filealign=0x200
+observe resupdate-replace-sec-0 name=.rdata vsize=76 rva=0x1000 rawsize=512 raw=0x400 chars=0x40000040 fnv=0x7c552dc3
+observe resupdate-replace-sec-1 name=.rsrc vsize=568 rva=0x2000 rawsize=1024 raw=0x600 chars=0x40000040 fnv=0xdbd866ab
+observe resupdate-replace-dirs res=0x2000,568 sec=0x0,0 cert-in-file=no nonzero-dirs=2,5
+observe resupdate-replace-tables 0x0:0:1/2 0x28:1:1/1 0x88:2:0/1 0xa0:2:0/1 0x48:1:0/1 0xb8:2:0/1 0x60:1:1/2 0xd0:2:0/1 0xe8:2:0/2 0x108:2:0/1
+observe resupdate-replace-res-0 "ZETA"/"ALPHA"/0x409 entry=0x98 dataent=0x120 data=+0x1b4 size=6 cp=1252 text=second
+observe resupdate-replace-res-1 "ZETA"/7/0x409 entry=0xb0 dataent=0x130 data=+0x1bc size=6 cp=1252 text=zeta-7
+observe resupdate-replace-res-2 6/1/0x409 entry=0xc8 dataent=0x140 data=+0x1c4 size=54 cp=1252 text=hex:00000b00620061007300650020007300
+observe resupdate-replace-res-3 10/"NAMED"/0x409 entry=0xe0 dataent=0x150 data=+0x1fc size=10 cp=1252 text=named-0409
+observe resupdate-replace-res-4 10/1/0x409 entry=0xf8 dataent=0x160 data=+0x208 size=36 cp=1252 text=replaced-with-longer-data-0123456789
+observe resupdate-replace-res-5 10/1/0x410 entry=0x100 dataent=0x170 data=+0x22c size=8 cp=1252 text=rc1-0410
+observe resupdate-replace-res-6 10/2/0x409 entry=0x118 dataent=0x180 data=+0x234 size=1 cp=1252 text=r
+observe resupdate-replace-leaves 7
+observe resupdate-replace-find load=ok 10/1/0x409:replaced-with-longer-data-0123456789 10/1/0x410:rc1-0410 10/1/0x407:-1815 10/1/0x0:replaced-with-longer-data-0123456789 10/2/0x409:r 10/3/0x409:-1814 10/"NAMED"/0x409:named-0409 "ZETA"/"ALPHA"/0x409:second "ZETA"/7/0x409:zeta-7 "NEWTYPE"/1/0x409:-1813 10/123/0x409:-1814 "MIXED"/"NAME"/0x409:-1813 "MiXed"/"NaMe"/0x409:-1813 77/5/0x409:-1813 "ANSITYPE"/"ANSINAME"/0x409:-1813 10/5/0x409:-1814 10/6/0x409:-1814 10/"LOWER"/0x409:-1814 10/9/0x409:-1814 6/1/0x409:hex:00000b00620061007300650020007300
+observe resupdate-replace-cleanup 1 0
+observe resupdate-delete-before size=2560 fnv=0xdf1d0e76 checksum=0x0 checksum-valid=no secdir=0x0,0
+observe resupdate-delete-begin ok 0
+observe resupdate-delete-update-lang 1 0
+observe resupdate-delete-update-zeta-alpha 1 0
+observe resupdate-delete-update-zeta-7 1 0
+observe resupdate-delete-update-absent 0 87
+observe resupdate-delete-update-size0 0 87
+observe resupdate-delete-update-null-size4 0 87
+observe resupdate-delete-end 0 1359
+observe resupdate-delete-file read=0 size=2560 fnv=0xdf1d0e76 pe=1 nsec=2 sizeofimage=0x3000 sizeofheaders=0x400 checksum=0x0 checksum-valid=no tds=zero initdata=1536 filealign=0x200
+observe resupdate-delete-sec-0 name=.rdata vsize=76 rva=0x1000 rawsize=512 raw=0x400 chars=0x40000040 fnv=0x7c552dc3
+observe resupdate-delete-sec-1 name=.rsrc vsize=560 rva=0x2000 rawsize=1024 raw=0x600 chars=0x40000040 fnv=0xaa5c36d5
+observe resupdate-delete-dirs res=0x2000,560 sec=0x0,0 cert-in-file=no nonzero-dirs=2,5
+observe resupdate-delete-tables 0x0:0:1/2 0x28:1:1/1 0x88:2:0/1 0xa0:2:0/1 0x48:1:0/1 0xb8:2:0/1 0x60:1:1/2 0xd0:2:0/1 0xe8:2:0/2 0x108:2:0/1
+observe resupdate-delete-res-0 "ZETA"/"ALPHA"/0x409 entry=0x98 dataent=0x120 data=+0x1b8 size=10 cp=0 text=zeta-alpha
+observe resupdate-delete-res-1 "ZETA"/7/0x409 entry=0xb0 dataent=0x130 data=+0x1c8 size=6 cp=0 text=zeta-7
+observe resupdate-delete-res-2 6/1/0x409 entry=0xc8 dataent=0x140 data=+0x1d0 size=54 cp=0 text=hex:00000b00620061007300650020007300
+observe resupdate-delete-res-3 10/"NAMED"/0x409 entry=0xe0 dataent=0x150 data=+0x208 size=10 cp=0 text=named-0409
+observe resupdate-delete-res-4 10/1/0x409 entry=0xf8 dataent=0x160 data=+0x218 size=8 cp=0 text=rc1-0409
+observe resupdate-delete-res-5 10/1/0x410 entry=0x100 dataent=0x170 data=+0x220 size=8 cp=0 text=rc1-0410
+observe resupdate-delete-res-6 10/2/0x409 entry=0x118 dataent=0x180 data=+0x228 size=8 cp=0 text=rc2-0409
+observe resupdate-delete-leaves 7
+observe resupdate-delete-find load=ok 10/1/0x409:rc1-0409 10/1/0x410:rc1-0410 10/1/0x407:-1815 10/1/0x0:rc1-0409 10/2/0x409:rc2-0409 10/3/0x409:-1814 10/"NAMED"/0x409:named-0409 "ZETA"/"ALPHA"/0x409:zeta-alpha "ZETA"/7/0x409:zeta-7 "NEWTYPE"/1/0x409:-1813 10/123/0x409:-1814 "MIXED"/"NAME"/0x409:-1813 "MiXed"/"NaMe"/0x409:-1813 77/5/0x409:-1813 "ANSITYPE"/"ANSINAME"/0x409:-1813 10/5/0x409:-1814 10/6/0x409:-1814 10/"LOWER"/0x409:-1814 10/9/0x409:-1814 6/1/0x409:hex:00000b00620061007300650020007300
+observe resupdate-delete-cleanup 1 0
+observe resupdate-deleteall-before size=2560 fnv=0xdf1d0e76 checksum=0x0 checksum-valid=no secdir=0x0,0
+observe resupdate-deleteall-begin ok 0
+observe resupdate-deleteall-update-only 1 0
+observe resupdate-deleteall-end 1 0
+observe resupdate-deleteall-file read=0 size=2048 fnv=0x16fbf7ac pe=1 nsec=2 sizeofimage=0x3000 sizeofheaders=0x400 checksum=0x0 checksum-valid=no tds=zero initdata=1024 filealign=0x200
+observe resupdate-deleteall-sec-0 name=.rdata vsize=76 rva=0x1000 rawsize=512 raw=0x400 chars=0x40000040 fnv=0x7c552dc3
+observe resupdate-deleteall-sec-1 name=.rsrc vsize=92 rva=0x2000 rawsize=512 raw=0x600 chars=0x40000040 fnv=0x3755411b
+observe resupdate-deleteall-dirs res=0x2000,92 sec=0x0,0 cert-in-file=no nonzero-dirs=2,5
+observe resupdate-deleteall-tables 0x0:0:0/1 0x18:1:0/1 0x30:2:0/1
+observe resupdate-deleteall-res-0 10/1/0x409 entry=0x40 dataent=0x48 data=+0x58 size=4 cp=1252 text=only
+observe resupdate-deleteall-leaves 1
+observe resupdate-deleteall-find load=ok 10/1/0x409:only 10/1/0x410:-1815 10/1/0x407:-1815 10/1/0x0:only 10/2/0x409:-1814 10/3/0x409:-1814 10/"NAMED"/0x409:-1814 "ZETA"/"ALPHA"/0x409:-1813 "ZETA"/7/0x409:-1813 "NEWTYPE"/1/0x409:-1813 10/123/0x409:-1814 "MIXED"/"NAME"/0x409:-1813 "MiXed"/"NaMe"/0x409:-1813 77/5/0x409:-1813 "ANSITYPE"/"ANSINAME"/0x409:-1813 10/5/0x409:-1814 10/6/0x409:-1814 10/"LOWER"/0x409:-1814 10/9/0x409:-1814 6/1/0x409:-1813
+observe resupdate-deleteall-cleanup 1 0
+observe resupdate-deleteall-empty-before size=2560 fnv=0xdf1d0e76 checksum=0x0 checksum-valid=no secdir=0x0,0
+observe resupdate-deleteall-empty-begin ok 0
+observe resupdate-deleteall-empty-end 1 0
+observe resupdate-deleteall-empty-file read=0 size=2048 fnv=0x2de04704 pe=1 nsec=2 sizeofimage=0x3000 sizeofheaders=0x400 checksum=0x0 checksum-valid=no tds=zero initdata=1024 filealign=0x200
+observe resupdate-deleteall-empty-sec-0 name=.rdata vsize=76 rva=0x1000 rawsize=512 raw=0x400 chars=0x40000040 fnv=0x7c552dc3
+observe resupdate-deleteall-empty-sec-1 name=.rsrc vsize=16 rva=0x2000 rawsize=512 raw=0x600 chars=0x40000040 fnv=0x7a4c9107
+observe resupdate-deleteall-empty-dirs res=0x2000,16 sec=0x0,0 cert-in-file=no nonzero-dirs=2,5
+observe resupdate-deleteall-empty-tables 0x0:0:0/0
+observe resupdate-deleteall-empty-leaves 0
+observe resupdate-deleteall-empty-find load=ok 10/1/0x409:-1813 10/1/0x410:-1813 10/1/0x407:-1813 10/1/0x0:-1813 10/2/0x409:-1813 10/3/0x409:-1813 10/"NAMED"/0x409:-1813 "ZETA"/"ALPHA"/0x409:-1813 "ZETA"/7/0x409:-1813 "NEWTYPE"/1/0x409:-1813 10/123/0x409:-1813 "MIXED"/"NAME"/0x409:-1813 "MiXed"/"NaMe"/0x409:-1813 77/5/0x409:-1813 "ANSITYPE"/"ANSINAME"/0x409:-1813 10/5/0x409:-1813 10/6/0x409:-1813 10/"LOWER"/0x409:-1813 10/9/0x409:-1813 6/1/0x409:-1813
+observe resupdate-deleteall-empty-cleanup 1 0
+observe resupdate-names-before size=2560 fnv=0xdf1d0e76 checksum=0x0 checksum-valid=no secdir=0x0,0
+observe resupdate-names-begin ok 0
+observe resupdate-names-update-mixed 1 0
+observe resupdate-names-update-hash123 1 0
+observe resupdate-names-update-hash77-5 1 0
+observe resupdate-names-update-lower 1 0
+observe resupdate-names-update-named-lower 1 0
+observe resupdate-names-end 1 0
+observe resupdate-names-file read=0 size=2560 fnv=0xa646ab7b pe=1 nsec=2 sizeofimage=0x3000 sizeofheaders=0x400 checksum=0x0 checksum-valid=no tds=zero initdata=1536 filealign=0x200
+observe resupdate-names-sec-0 name=.rdata vsize=76 rva=0x1000 rawsize=512 raw=0x400 chars=0x40000040 fnv=0x7c552dc3
+observe resupdate-names-sec-1 name=.rsrc vsize=888 rva=0x2000 rawsize=1024 raw=0x600 chars=0x40000040 fnv=0x4d57a14
+observe resupdate-names-dirs res=0x2000,888 sec=0x0,0 cert-in-file=no nonzero-dirs=2,5
+observe resupdate-names-tables 0x0:0:3/2 0x38:1:1/0 0xd8:2:0/1 0x50:1:1/0 0xf0:2:0/1 0x68:1:1/1 0x108:2:0/1 0x120:2:0/1 0x88:1:0/1 0x138:2:0/1 0xa0:1:3/2 0x150:2:0/1 0x168:2:0/1 0x180:2:0/1 0x198:2:0/2 0x1b8:2:0/1
+observe resupdate-names-res-0 "#77"/"#5"/0x409 entry=0xe8 dataent=0x1d0 data=+0x2dc size=9 cp=1252 text=hash-77-5
+observe resupdate-names-res-1 "MIXED"/"NAME"/0x409 entry=0x100 dataent=0x1e0 data=+0x2e8 size=10 cp=1252 text=mixed-case
+observe resupdate-names-res-2 "ZETA"/"ALPHA"/0x409 entry=0x118 dataent=0x1f0 data=+0x2f4 size=10 cp=1252 text=zeta-alpha
+observe resupdate-names-res-3 "ZETA"/7/0x409 entry=0x130 dataent=0x200 data=+0x300 size=6 cp=1252 text=zeta-7
+observe resupdate-names-res-4 6/1/0x409 entry=0x148 dataent=0x210 data=+0x308 size=54 cp=1252 text=hex:00000b00620061007300650020007300
+observe resupdate-names-res-5 10/"#123"/0x409 entry=0x160 dataent=0x220 data=+0x340 size=8 cp=1252 text=hash-123
+observe resupdate-names-res-6 10/"LOWER"/0x409 entry=0x178 dataent=0x230 data=+0x348 size=10 cp=1252 text=lower-name
+observe resupdate-names-res-7 10/"NAMED"/0x409 entry=0x190 dataent=0x240 data=+0x354 size=11 cp=1252 text=named-lower
+observe resupdate-names-res-8 10/1/0x409 entry=0x1a8 dataent=0x250 data=+0x360 size=8 cp=1252 text=rc1-0409
+observe resupdate-names-res-9 10/1/0x410 entry=0x1b0 dataent=0x260 data=+0x368 size=8 cp=1252 text=rc1-0410
+observe resupdate-names-res-10 10/2/0x409 entry=0x1c8 dataent=0x270 data=+0x370 size=8 cp=1252 text=rc2-0409
+observe resupdate-names-leaves 11
+observe resupdate-names-find load=ok 10/1/0x409:rc1-0409 10/1/0x410:rc1-0410 10/1/0x407:-1815 10/1/0x0:rc1-0409 10/2/0x409:rc2-0409 10/3/0x409:-1814 10/"NAMED"/0x409:named-lower "ZETA"/"ALPHA"/0x409:zeta-alpha "ZETA"/7/0x409:zeta-7 "NEWTYPE"/1/0x409:-1813 10/123/0x409:-1814 "MIXED"/"NAME"/0x409:mixed-case "MiXed"/"NaMe"/0x409:mixed-case 77/5/0x409:-1813 "ANSITYPE"/"ANSINAME"/0x409:-1813 10/5/0x409:-1814 10/6/0x409:-1814 10/"LOWER"/0x409:lower-name 10/9/0x409:-1814 6/1/0x409:hex:00000b00620061007300650020007300
+observe resupdate-names-cleanup 1 0
+observe resupdate-ansi-before size=2560 fnv=0xdf1d0e76 checksum=0x0 checksum-valid=no secdir=0x0,0
+observe resupdate-ansi-begin ok 0
+observe resupdate-ansi-update-ansitype 1 0
+observe resupdate-ansi-update-hash 1 0
+observe resupdate-ansi-update-rcdata 1 0
+observe resupdate-ansi-end 1 0
+observe resupdate-ansi-file read=0 size=2560 fnv=0x51a5fc50 pe=1 nsec=2 sizeofimage=0x3000 sizeofheaders=0x400 checksum=0x0 checksum-valid=no tds=zero initdata=1536 filealign=0x200
+observe resupdate-ansi-sec-0 name=.rdata vsize=76 rva=0x1000 rawsize=512 raw=0x400 chars=0x40000040 fnv=0x7c552dc3
+observe resupdate-ansi-sec-1 name=.rsrc vsize=828 rva=0x2000 rawsize=1024 raw=0x600 chars=0x40000040 fnv=0xb72a8567
+observe resupdate-ansi-dirs res=0x2000,828 sec=0x0,0 cert-in-file=no nonzero-dirs=2,5
+observe resupdate-ansi-tables 0x0:0:3/2 0x38:1:1/0 0xd0:2:0/1 0x50:1:1/0 0xe8:2:0/1 0x68:1:1/1 0x100:2:0/1 0x118:2:0/1 0x88:1:0/1 0x130:2:0/1 0xa0:1:2/2 0x148:2:0/1 0x160:2:0/1 0x178:2:0/2 0x198:2:0/1
+observe resupdate-ansi-res-0 "#10"/"#5"/0x409 entry=0xe0 dataent=0x1b0 data=+0x2ac size=9 cp=1252 text=ansi-hash
+observe resupdate-ansi-res-1 "ANSITYPE"/"ANSINAME"/0x409 entry=0xf8 dataent=0x1c0 data=+0x2b8 size=9 cp=1252 text=ansi-data
+observe resupdate-ansi-res-2 "ZETA"/"ALPHA"/0x409 entry=0x110 dataent=0x1d0 data=+0x2c4 size=10 cp=1252 text=zeta-alpha
+observe resupdate-ansi-res-3 "ZETA"/7/0x409 entry=0x128 dataent=0x1e0 data=+0x2d0 size=6 cp=1252 text=zeta-7
+observe resupdate-ansi-res-4 6/1/0x409 entry=0x140 dataent=0x1f0 data=+0x2d8 size=54 cp=1252 text=hex:00000b00620061007300650020007300
+observe resupdate-ansi-res-5 10/"#6"/0x409 entry=0x158 dataent=0x200 data=+0x310 size=7 cp=1252 text=ansi-id
+observe resupdate-ansi-res-6 10/"NAMED"/0x409 entry=0x170 dataent=0x210 data=+0x318 size=10 cp=1252 text=named-0409
+observe resupdate-ansi-res-7 10/1/0x409 entry=0x188 dataent=0x220 data=+0x324 size=8 cp=1252 text=rc1-0409
+observe resupdate-ansi-res-8 10/1/0x410 entry=0x190 dataent=0x230 data=+0x32c size=8 cp=1252 text=rc1-0410
+observe resupdate-ansi-res-9 10/2/0x409 entry=0x1a8 dataent=0x240 data=+0x334 size=8 cp=1252 text=rc2-0409
+observe resupdate-ansi-leaves 10
+observe resupdate-ansi-find load=ok 10/1/0x409:rc1-0409 10/1/0x410:rc1-0410 10/1/0x407:-1815 10/1/0x0:rc1-0409 10/2/0x409:rc2-0409 10/3/0x409:-1814 10/"NAMED"/0x409:named-0409 "ZETA"/"ALPHA"/0x409:zeta-alpha "ZETA"/7/0x409:zeta-7 "NEWTYPE"/1/0x409:-1813 10/123/0x409:-1814 "MIXED"/"NAME"/0x409:-1813 "MiXed"/"NaMe"/0x409:-1813 77/5/0x409:-1813 "ANSITYPE"/"ANSINAME"/0x409:ansi-data 10/5/0x409:-1814 10/6/0x409:-1814 10/"LOWER"/0x409:-1814 10/9/0x409:-1814 6/1/0x409:hex:00000b00620061007300650020007300
+observe resupdate-ansi-cleanup 1 0
+observe resupdate-discard-before size=2560 fnv=0xdf1d0e76 checksum=0x0 checksum-valid=no secdir=0x0,0
+observe resupdate-discard-begin ok 0
+observe resupdate-discard-update-add 1 0
+observe resupdate-discard-update-delete 1 0
+observe resupdate-discard-end 1 0
+observe resupdate-discard-unchanged yes
+observe resupdate-discard-file read=0 size=2560 fnv=0xdf1d0e76 pe=1 nsec=2 sizeofimage=0x3000 sizeofheaders=0x400 checksum=0x0 checksum-valid=no tds=zero initdata=1536 filealign=0x200
+observe resupdate-discard-sec-0 name=.rdata vsize=76 rva=0x1000 rawsize=512 raw=0x400 chars=0x40000040 fnv=0x7c552dc3
+observe resupdate-discard-sec-1 name=.rsrc vsize=560 rva=0x2000 rawsize=1024 raw=0x600 chars=0x40000040 fnv=0xaa5c36d5
+observe resupdate-discard-dirs res=0x2000,560 sec=0x0,0 cert-in-file=no nonzero-dirs=2,5
+observe resupdate-discard-tables 0x0:0:1/2 0x28:1:1/1 0x88:2:0/1 0xa0:2:0/1 0x48:1:0/1 0xb8:2:0/1 0x60:1:1/2 0xd0:2:0/1 0xe8:2:0/2 0x108:2:0/1
+observe resupdate-discard-res-0 "ZETA"/"ALPHA"/0x409 entry=0x98 dataent=0x120 data=+0x1b8 size=10 cp=0 text=zeta-alpha
+observe resupdate-discard-res-1 "ZETA"/7/0x409 entry=0xb0 dataent=0x130 data=+0x1c8 size=6 cp=0 text=zeta-7
+observe resupdate-discard-res-2 6/1/0x409 entry=0xc8 dataent=0x140 data=+0x1d0 size=54 cp=0 text=hex:00000b00620061007300650020007300
+observe resupdate-discard-res-3 10/"NAMED"/0x409 entry=0xe0 dataent=0x150 data=+0x208 size=10 cp=0 text=named-0409
+observe resupdate-discard-res-4 10/1/0x409 entry=0xf8 dataent=0x160 data=+0x218 size=8 cp=0 text=rc1-0409
+observe resupdate-discard-res-5 10/1/0x410 entry=0x100 dataent=0x170 data=+0x220 size=8 cp=0 text=rc1-0410
+observe resupdate-discard-res-6 10/2/0x409 entry=0x118 dataent=0x180 data=+0x228 size=8 cp=0 text=rc2-0409
+observe resupdate-discard-leaves 7
+observe resupdate-discard-find load=ok 10/1/0x409:rc1-0409 10/1/0x410:rc1-0410 10/1/0x407:-1815 10/1/0x0:rc1-0409 10/2/0x409:rc2-0409 10/3/0x409:-1814 10/"NAMED"/0x409:named-0409 "ZETA"/"ALPHA"/0x409:zeta-alpha "ZETA"/7/0x409:zeta-7 "NEWTYPE"/1/0x409:-1813 10/123/0x409:-1814 "MIXED"/"NAME"/0x409:-1813 "MiXed"/"NaMe"/0x409:-1813 77/5/0x409:-1813 "ANSITYPE"/"ANSINAME"/0x409:-1813 10/5/0x409:-1814 10/6/0x409:-1814 10/"LOWER"/0x409:-1814 10/9/0x409:-1814 6/1/0x409:hex:00000b00620061007300650020007300
+observe resupdate-discard-cleanup 1 0
+observe resupdate-norsrc-before size=1536 fnv=0x650e64cd checksum=0x0 checksum-valid=no secdir=0x0,0
+observe resupdate-norsrc-begin ok 0
+observe resupdate-norsrc-update-add 1 0
+observe resupdate-norsrc-end 1 0
+observe resupdate-norsrc-file read=0 size=2048 fnv=0x4b03727 pe=1 nsec=2 sizeofimage=0x3000 sizeofheaders=0x400 checksum=0x0 checksum-valid=no tds=zero initdata=1024 filealign=0x200
+observe resupdate-norsrc-sec-0 name=.rdata vsize=76 rva=0x1000 rawsize=512 raw=0x400 chars=0x40000040 fnv=0x7c552dc3
+observe resupdate-norsrc-sec-1 name=.rsrc vsize=96 rva=0x2000 rawsize=512 raw=0x600 chars=0x40000040 fnv=0x1076356c
+observe resupdate-norsrc-dirs res=0x2000,96 sec=0x0,0 cert-in-file=no nonzero-dirs=2,5
+observe resupdate-norsrc-tables 0x0:0:0/1 0x18:1:0/1 0x30:2:0/1
+observe resupdate-norsrc-res-0 10/9/0x409 entry=0x40 dataent=0x48 data=+0x58 size=5 cp=1252 text=added
+observe resupdate-norsrc-leaves 1
+observe resupdate-norsrc-find load=ok 10/1/0x409:-1814 10/1/0x410:-1814 10/1/0x407:-1814 10/1/0x0:-1814 10/2/0x409:-1814 10/3/0x409:-1814 10/"NAMED"/0x409:-1814 "ZETA"/"ALPHA"/0x409:-1813 "ZETA"/7/0x409:-1813 "NEWTYPE"/1/0x409:-1813 10/123/0x409:-1814 "MIXED"/"NAME"/0x409:-1813 "MiXed"/"NaMe"/0x409:-1813 77/5/0x409:-1813 "ANSITYPE"/"ANSINAME"/0x409:-1813 10/5/0x409:-1814 10/6/0x409:-1814 10/"LOWER"/0x409:-1814 10/9/0x409:added 6/1/0x409:-1813
+observe resupdate-norsrc-cleanup 1 0
+observe resupdate-mid-before size=3072 fnv=0xca2a432 checksum=0x0 checksum-valid=no secdir=0x0,0
+observe resupdate-mid-begin ok 0
+observe resupdate-mid-update-add 1 0
+observe resupdate-mid-end 1 0
+observe resupdate-mid-file read=0 size=3072 fnv=0x5faada0d pe=1 nsec=3 sizeofimage=0x4000 sizeofheaders=0x400 checksum=0x0 checksum-valid=no tds=zero initdata=2048 filealign=0x200
+observe resupdate-mid-sec-0 name=.rdata vsize=76 rva=0x1000 rawsize=512 raw=0x400 chars=0x40000040 fnv=0x7c552dc3
+observe resupdate-mid-sec-1 name=.rsrc vsize=604 rva=0x2000 rawsize=1024 raw=0x600 chars=0x40000040 fnv=0x809543ca
+observe resupdate-mid-sec-2 name=.data vsize=33 rva=0x3000 rawsize=512 raw=0xa00 chars=0xc0000040 fnv=0xda48ead
+observe resupdate-mid-dirs res=0x2000,604 sec=0x0,0 cert-in-file=no nonzero-dirs=2,5
+observe resupdate-mid-tables 0x0:0:1/2 0x28:1:1/1 0x90:2:0/1 0xa8:2:0/1 0x48:1:0/1 0xc0:2:0/1 0x60:1:1/3 0xd8:2:0/1 0xf0:2:0/2 0x110:2:0/1 0x128:2:0/1
+observe resupdate-mid-res-0 "ZETA"/"ALPHA"/0x409 entry=0xa0 dataent=0x140 data=+0x1e4 size=10 cp=1252 text=zeta-alpha
+observe resupdate-mid-res-1 "ZETA"/7/0x409 entry=0xb8 dataent=0x150 data=+0x1f0 size=6 cp=1252 text=zeta-7
+observe resupdate-mid-res-2 6/1/0x409 entry=0xd0 dataent=0x160 data=+0x1f8 size=54 cp=1252 text=hex:00000b00620061007300650020007300
+observe resupdate-mid-res-3 10/"NAMED"/0x409 entry=0xe8 dataent=0x170 data=+0x230 size=10 cp=1252 text=named-0409
+observe resupdate-mid-res-4 10/1/0x409 entry=0x100 dataent=0x180 data=+0x23c size=8 cp=1252 text=rc1-0409
+observe resupdate-mid-res-5 10/1/0x410 entry=0x108 dataent=0x190 data=+0x244 size=8 cp=1252 text=rc1-0410
+observe resupdate-mid-res-6 10/2/0x409 entry=0x120 dataent=0x1a0 data=+0x24c size=8 cp=1252 text=rc2-0409
+observe resupdate-mid-res-7 10/9/0x409 entry=0x138 dataent=0x1b0 data=+0x254 size=5 cp=1252 text=added
+observe resupdate-mid-leaves 8
+observe resupdate-mid-find load=ok 10/1/0x409:rc1-0409 10/1/0x410:rc1-0410 10/1/0x407:-1815 10/1/0x0:rc1-0409 10/2/0x409:rc2-0409 10/3/0x409:-1814 10/"NAMED"/0x409:named-0409 "ZETA"/"ALPHA"/0x409:zeta-alpha "ZETA"/7/0x409:zeta-7 "NEWTYPE"/1/0x409:-1813 10/123/0x409:-1814 "MIXED"/"NAME"/0x409:-1813 "MiXed"/"NaMe"/0x409:-1813 77/5/0x409:-1813 "ANSITYPE"/"ANSINAME"/0x409:-1813 10/5/0x409:-1814 10/6/0x409:-1814 10/"LOWER"/0x409:-1814 10/9/0x409:added 6/1/0x409:hex:00000b00620061007300650020007300
+observe resupdate-mid-cleanup 1 0
+observe resupdate-mid-big-before size=3072 fnv=0xca2a432 checksum=0x0 checksum-valid=no secdir=0x0,0
+observe resupdate-mid-big-begin ok 0
+observe resupdate-mid-big-update-big 1 0
+observe resupdate-mid-big-end 1 0
+observe resupdate-mid-big-file read=0 size=8704 fnv=0x5199ed23 pe=1 nsec=3 sizeofimage=0x5000 sizeofheaders=0x400 checksum=0x0 checksum-valid=no tds=zero initdata=7680 filealign=0x200
+observe resupdate-mid-big-sec-0 name=.rdata vsize=76 rva=0x1000 rawsize=512 raw=0x400 chars=0x40000040 fnv=0x7c552dc3
+observe resupdate-mid-big-sec-1 name=.rsrc vsize=6596 rva=0x2000 rawsize=6656 raw=0x600 chars=0x40000040 fnv=0x781fe4da
+observe resupdate-mid-big-sec-2 name=.data vsize=33 rva=0x4000 rawsize=512 raw=0x2000 chars=0xc0000040 fnv=0xda48ead
+observe resupdate-mid-big-dirs res=0x2000,6596 sec=0x0,0 cert-in-file=no nonzero-dirs=2,5
+observe resupdate-mid-big-tables 0x0:0:1/2 0x28:1:1/1 0x90:2:0/1 0xa8:2:0/1 0x48:1:0/1 0xc0:2:0/1 0x60:1:1/3 0xd8:2:0/1 0xf0:2:0/2 0x110:2:0/1 0x128:2:0/1
+observe resupdate-mid-big-res-0 "ZETA"/"ALPHA"/0x409 entry=0xa0 dataent=0x140 data=+0x1e4 size=10 cp=1252 text=zeta-alpha
+observe resupdate-mid-big-res-1 "ZETA"/7/0x409 entry=0xb8 dataent=0x150 data=+0x1f0 size=6 cp=1252 text=zeta-7
+observe resupdate-mid-big-res-2 6/1/0x409 entry=0xd0 dataent=0x160 data=+0x1f8 size=54 cp=1252 text=hex:00000b00620061007300650020007300
+observe resupdate-mid-big-res-3 10/"NAMED"/0x409 entry=0xe8 dataent=0x170 data=+0x230 size=10 cp=1252 text=named-0409
+observe resupdate-mid-big-res-4 10/1/0x409 entry=0x100 dataent=0x180 data=+0x23c size=8 cp=1252 text=rc1-0409
+observe resupdate-mid-big-res-5 10/1/0x410 entry=0x108 dataent=0x190 data=+0x244 size=8 cp=1252 text=rc1-0410
+observe resupdate-mid-big-res-6 10/2/0x409 entry=0x120 dataent=0x1a0 data=+0x24c size=8 cp=1252 text=rc2-0409
+observe resupdate-mid-big-res-7 10/9/0x409 entry=0x138 dataent=0x1b0 data=+0x254 size=6000 cp=1252 text=abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuv
+observe resupdate-mid-big-leaves 8
+observe resupdate-mid-big-find load=ok 10/1/0x409:rc1-0409 10/1/0x410:rc1-0410 10/1/0x407:-1815 10/1/0x0:rc1-0409 10/2/0x409:rc2-0409 10/3/0x409:-1814 10/"NAMED"/0x409:named-0409 "ZETA"/"ALPHA"/0x409:zeta-alpha "ZETA"/7/0x409:zeta-7 "NEWTYPE"/1/0x409:-1813 10/123/0x409:-1814 "MIXED"/"NAME"/0x409:-1813 "MiXed"/"NaMe"/0x409:-1813 77/5/0x409:-1813 "ANSITYPE"/"ANSINAME"/0x409:-1813 10/5/0x409:-1814 10/6/0x409:-1814 10/"LOWER"/0x409:-1814 10/9/0x409:abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuv 6/1/0x409:hex:00000b00620061007300650020007300
+observe resupdate-mid-big-cleanup 1 0
+observe resupdate-cert-before size=2584 fnv=0xdf198e4e checksum=0x5ade checksum-valid=yes secdir=0xa00,24
+observe resupdate-cert-begin ok 0
+observe resupdate-cert-update-add 1 0
+observe resupdate-cert-end 1 0
+observe resupdate-cert-file read=0 size=2560 fnv=0x795121d3 pe=1 nsec=2 sizeofimage=0x3000 sizeofheaders=0x400 checksum=0x5ade checksum-valid=no tds=zero initdata=1536 filealign=0x200
+observe resupdate-cert-sec-0 name=.rdata vsize=76 rva=0x1000 rawsize=512 raw=0x400 chars=0x40000040 fnv=0x7c552dc3
+observe resupdate-cert-sec-1 name=.rsrc vsize=604 rva=0x2000 rawsize=1024 raw=0x600 chars=0x40000040 fnv=0x809543ca
+observe resupdate-cert-dirs res=0x2000,604 sec=0xa00,24 cert-in-file=no nonzero-dirs=2,4,5
+observe resupdate-cert-tables 0x0:0:1/2 0x28:1:1/1 0x90:2:0/1 0xa8:2:0/1 0x48:1:0/1 0xc0:2:0/1 0x60:1:1/3 0xd8:2:0/1 0xf0:2:0/2 0x110:2:0/1 0x128:2:0/1
+observe resupdate-cert-res-0 "ZETA"/"ALPHA"/0x409 entry=0xa0 dataent=0x140 data=+0x1e4 size=10 cp=1252 text=zeta-alpha
+observe resupdate-cert-res-1 "ZETA"/7/0x409 entry=0xb8 dataent=0x150 data=+0x1f0 size=6 cp=1252 text=zeta-7
+observe resupdate-cert-res-2 6/1/0x409 entry=0xd0 dataent=0x160 data=+0x1f8 size=54 cp=1252 text=hex:00000b00620061007300650020007300
+observe resupdate-cert-res-3 10/"NAMED"/0x409 entry=0xe8 dataent=0x170 data=+0x230 size=10 cp=1252 text=named-0409
+observe resupdate-cert-res-4 10/1/0x409 entry=0x100 dataent=0x180 data=+0x23c size=8 cp=1252 text=rc1-0409
+observe resupdate-cert-res-5 10/1/0x410 entry=0x108 dataent=0x190 data=+0x244 size=8 cp=1252 text=rc1-0410
+observe resupdate-cert-res-6 10/2/0x409 entry=0x120 dataent=0x1a0 data=+0x24c size=8 cp=1252 text=rc2-0409
+observe resupdate-cert-res-7 10/9/0x409 entry=0x138 dataent=0x1b0 data=+0x254 size=5 cp=1252 text=added
+observe resupdate-cert-leaves 8
+observe resupdate-cert-find load=ok 10/1/0x409:rc1-0409 10/1/0x410:rc1-0410 10/1/0x407:-1815 10/1/0x0:rc1-0409 10/2/0x409:rc2-0409 10/3/0x409:-1814 10/"NAMED"/0x409:named-0409 "ZETA"/"ALPHA"/0x409:zeta-alpha "ZETA"/7/0x409:zeta-7 "NEWTYPE"/1/0x409:-1813 10/123/0x409:-1814 "MIXED"/"NAME"/0x409:-1813 "MiXed"/"NaMe"/0x409:-1813 77/5/0x409:-1813 "ANSITYPE"/"ANSINAME"/0x409:-1813 10/5/0x409:-1814 10/6/0x409:-1814 10/"LOWER"/0x409:-1814 10/9/0x409:added 6/1/0x409:hex:00000b00620061007300650020007300
+observe resupdate-cert-cleanup 1 0
+observe resupdate-checksum-before size=2560 fnv=0xc0c9351b checksum=0xcc09 checksum-valid=yes secdir=0x0,0
+observe resupdate-checksum-begin ok 0
+observe resupdate-checksum-update-add 1 0
+observe resupdate-checksum-end 1 0
+observe resupdate-checksum-file read=0 size=2560 fnv=0xa353281c pe=1 nsec=2 sizeofimage=0x3000 sizeofheaders=0x400 checksum=0xcc09 checksum-valid=no tds=zero initdata=1536 filealign=0x200
+observe resupdate-checksum-sec-0 name=.rdata vsize=76 rva=0x1000 rawsize=512 raw=0x400 chars=0x40000040 fnv=0x7c552dc3
+observe resupdate-checksum-sec-1 name=.rsrc vsize=604 rva=0x2000 rawsize=1024 raw=0x600 chars=0x40000040 fnv=0x809543ca
+observe resupdate-checksum-dirs res=0x2000,604 sec=0x0,0 cert-in-file=no nonzero-dirs=2,5
+observe resupdate-checksum-tables 0x0:0:1/2 0x28:1:1/1 0x90:2:0/1 0xa8:2:0/1 0x48:1:0/1 0xc0:2:0/1 0x60:1:1/3 0xd8:2:0/1 0xf0:2:0/2 0x110:2:0/1 0x128:2:0/1
+observe resupdate-checksum-res-0 "ZETA"/"ALPHA"/0x409 entry=0xa0 dataent=0x140 data=+0x1e4 size=10 cp=1252 text=zeta-alpha
+observe resupdate-checksum-res-1 "ZETA"/7/0x409 entry=0xb8 dataent=0x150 data=+0x1f0 size=6 cp=1252 text=zeta-7
+observe resupdate-checksum-res-2 6/1/0x409 entry=0xd0 dataent=0x160 data=+0x1f8 size=54 cp=1252 text=hex:00000b00620061007300650020007300
+observe resupdate-checksum-res-3 10/"NAMED"/0x409 entry=0xe8 dataent=0x170 data=+0x230 size=10 cp=1252 text=named-0409
+observe resupdate-checksum-res-4 10/1/0x409 entry=0x100 dataent=0x180 data=+0x23c size=8 cp=1252 text=rc1-0409
+observe resupdate-checksum-res-5 10/1/0x410 entry=0x108 dataent=0x190 data=+0x244 size=8 cp=1252 text=rc1-0410
+observe resupdate-checksum-res-6 10/2/0x409 entry=0x120 dataent=0x1a0 data=+0x24c size=8 cp=1252 text=rc2-0409
+observe resupdate-checksum-res-7 10/9/0x409 entry=0x138 dataent=0x1b0 data=+0x254 size=5 cp=1252 text=added
+observe resupdate-checksum-leaves 8
+observe resupdate-checksum-find load=ok 10/1/0x409:rc1-0409 10/1/0x410:rc1-0410 10/1/0x407:-1815 10/1/0x0:rc1-0409 10/2/0x409:rc2-0409 10/3/0x409:-1814 10/"NAMED"/0x409:named-0409 "ZETA"/"ALPHA"/0x409:zeta-alpha "ZETA"/7/0x409:zeta-7 "NEWTYPE"/1/0x409:-1813 10/123/0x409:-1814 "MIXED"/"NAME"/0x409:-1813 "MiXed"/"NaMe"/0x409:-1813 77/5/0x409:-1813 "ANSITYPE"/"ANSINAME"/0x409:-1813 10/5/0x409:-1814 10/6/0x409:-1814 10/"LOWER"/0x409:-1814 10/9/0x409:added 6/1/0x409:hex:00000b00620061007300650020007300
+observe resupdate-checksum-cleanup 1 0
+observe resupdate-loaded-before size=2560 fnv=0xdf1d0e76 checksum=0x0 checksum-valid=no secdir=0x0,0
+observe resupdate-loaded-load ok 0
+observe resupdate-loaded-begin ok 0
+observe resupdate-loaded-update-replace 1 0
+observe resupdate-loaded-end 0 5
+observe resupdate-loaded-module-sees rc1-0409
+observe resupdate-loaded-free 1 0
+observe resupdate-loaded-file read=0 size=2560 fnv=0xdf1d0e76 pe=1 nsec=2 sizeofimage=0x3000 sizeofheaders=0x400 checksum=0x0 checksum-valid=no tds=zero initdata=1536 filealign=0x200
+observe resupdate-loaded-sec-0 name=.rdata vsize=76 rva=0x1000 rawsize=512 raw=0x400 chars=0x40000040 fnv=0x7c552dc3
+observe resupdate-loaded-sec-1 name=.rsrc vsize=560 rva=0x2000 rawsize=1024 raw=0x600 chars=0x40000040 fnv=0xaa5c36d5
+observe resupdate-loaded-dirs res=0x2000,560 sec=0x0,0 cert-in-file=no nonzero-dirs=2,5
+observe resupdate-loaded-tables 0x0:0:1/2 0x28:1:1/1 0x88:2:0/1 0xa0:2:0/1 0x48:1:0/1 0xb8:2:0/1 0x60:1:1/2 0xd0:2:0/1 0xe8:2:0/2 0x108:2:0/1
+observe resupdate-loaded-res-0 "ZETA"/"ALPHA"/0x409 entry=0x98 dataent=0x120 data=+0x1b8 size=10 cp=0 text=zeta-alpha
+observe resupdate-loaded-res-1 "ZETA"/7/0x409 entry=0xb0 dataent=0x130 data=+0x1c8 size=6 cp=0 text=zeta-7
+observe resupdate-loaded-res-2 6/1/0x409 entry=0xc8 dataent=0x140 data=+0x1d0 size=54 cp=0 text=hex:00000b00620061007300650020007300
+observe resupdate-loaded-res-3 10/"NAMED"/0x409 entry=0xe0 dataent=0x150 data=+0x208 size=10 cp=0 text=named-0409
+observe resupdate-loaded-res-4 10/1/0x409 entry=0xf8 dataent=0x160 data=+0x218 size=8 cp=0 text=rc1-0409
+observe resupdate-loaded-res-5 10/1/0x410 entry=0x100 dataent=0x170 data=+0x220 size=8 cp=0 text=rc1-0410
+observe resupdate-loaded-res-6 10/2/0x409 entry=0x118 dataent=0x180 data=+0x228 size=8 cp=0 text=rc2-0409
+observe resupdate-loaded-leaves 7
+observe resupdate-loaded-find load=ok 10/1/0x409:rc1-0409 10/1/0x410:rc1-0410 10/1/0x407:-1815 10/1/0x0:rc1-0409 10/2/0x409:rc2-0409 10/3/0x409:-1814 10/"NAMED"/0x409:named-0409 "ZETA"/"ALPHA"/0x409:zeta-alpha "ZETA"/7/0x409:zeta-7 "NEWTYPE"/1/0x409:-1813 10/123/0x409:-1814 "MIXED"/"NAME"/0x409:-1813 "MiXed"/"NaMe"/0x409:-1813 77/5/0x409:-1813 "ANSITYPE"/"ANSINAME"/0x409:-1813 10/5/0x409:-1814 10/6/0x409:-1814 10/"LOWER"/0x409:-1814 10/9/0x409:-1814 6/1/0x409:hex:00000b00620061007300650020007300
+observe resupdate-loaded-cleanup 1 0
+observe resupdate-loaded-datafile-before size=2560 fnv=0xdf1d0e76 checksum=0x0 checksum-valid=no secdir=0x0,0
+observe resupdate-loaded-datafile-load ok 0
+observe resupdate-loaded-datafile-begin ok 0
+observe resupdate-loaded-datafile-update-replace 1 0
+observe resupdate-loaded-datafile-end 1 0
+observe resupdate-loaded-datafile-module-sees rc1-0409
+observe resupdate-loaded-datafile-free 1 0
+observe resupdate-loaded-datafile-file read=0 size=2560 fnv=0xf2073980 pe=1 nsec=2 sizeofimage=0x3000 sizeofheaders=0x400 checksum=0x0 checksum-valid=no tds=zero initdata=1536 filealign=0x200
+observe resupdate-loaded-datafile-sec-0 name=.rdata vsize=76 rva=0x1000 rawsize=512 raw=0x400 chars=0x40000040 fnv=0x7c552dc3
+observe resupdate-loaded-datafile-sec-1 name=.rsrc vsize=552 rva=0x2000 rawsize=1024 raw=0x600 chars=0x40000040 fnv=0xa86b5a37
+observe resupdate-loaded-datafile-dirs res=0x2000,552 sec=0x0,0 cert-in-file=no nonzero-dirs=2,5
+observe resupdate-loaded-datafile-tables 0x0:0:1/2 0x28:1:1/1 0x88:2:0/1 0xa0:2:0/1 0x48:1:0/1 0xb8:2:0/1 0x60:1:1/2 0xd0:2:0/1 0xe8:2:0/2 0x108:2:0/1
+observe resupdate-loaded-datafile-res-0 "ZETA"/"ALPHA"/0x409 entry=0x98 dataent=0x120 data=+0x1b4 size=10 cp=1252 text=zeta-alpha
+observe resupdate-loaded-datafile-res-1 "ZETA"/7/0x409 entry=0xb0 dataent=0x130 data=+0x1c0 size=6 cp=1252 text=zeta-7
+observe resupdate-loaded-datafile-res-2 6/1/0x409 entry=0xc8 dataent=0x140 data=+0x1c8 size=54 cp=1252 text=hex:00000b00620061007300650020007300
+observe resupdate-loaded-datafile-res-3 10/"NAMED"/0x409 entry=0xe0 dataent=0x150 data=+0x200 size=10 cp=1252 text=named-0409
+observe resupdate-loaded-datafile-res-4 10/1/0x409 entry=0xf8 dataent=0x160 data=+0x20c size=12 cp=1252 text=while-loaded
+observe resupdate-loaded-datafile-res-5 10/1/0x410 entry=0x100 dataent=0x170 data=+0x218 size=8 cp=1252 text=rc1-0410
+observe resupdate-loaded-datafile-res-6 10/2/0x409 entry=0x118 dataent=0x180 data=+0x220 size=8 cp=1252 text=rc2-0409
+observe resupdate-loaded-datafile-leaves 7
+observe resupdate-loaded-datafile-find load=ok 10/1/0x409:while-loaded 10/1/0x410:rc1-0410 10/1/0x407:-1815 10/1/0x0:while-loaded 10/2/0x409:rc2-0409 10/3/0x409:-1814 10/"NAMED"/0x409:named-0409 "ZETA"/"ALPHA"/0x409:zeta-alpha "ZETA"/7/0x409:zeta-7 "NEWTYPE"/1/0x409:-1813 10/123/0x409:-1814 "MIXED"/"NAME"/0x409:-1813 "MiXed"/"NaMe"/0x409:-1813 77/5/0x409:-1813 "ANSITYPE"/"ANSINAME"/0x409:-1813 10/5/0x409:-1814 10/6/0x409:-1814 10/"LOWER"/0x409:-1814 10/9/0x409:-1814 6/1/0x409:hex:00000b00620061007300650020007300
+observe resupdate-loaded-datafile-cleanup 1 0
+observe resupdate-readonly-before size=2560 fnv=0xdf1d0e76 checksum=0x0 checksum-valid=no secdir=0x0,0
+observe resupdate-readonly-attrs 1 0
+observe resupdate-readonly-begin null 19
+observe resupdate-readonly-attrs-after 0x1
+observe resupdate-readonly-file read=0 size=2560 fnv=0xdf1d0e76 pe=1 nsec=2 sizeofimage=0x3000 sizeofheaders=0x400 checksum=0x0 checksum-valid=no tds=zero initdata=1536 filealign=0x200
+observe resupdate-readonly-sec-0 name=.rdata vsize=76 rva=0x1000 rawsize=512 raw=0x400 chars=0x40000040 fnv=0x7c552dc3
+observe resupdate-readonly-sec-1 name=.rsrc vsize=560 rva=0x2000 rawsize=1024 raw=0x600 chars=0x40000040 fnv=0xaa5c36d5
+observe resupdate-readonly-dirs res=0x2000,560 sec=0x0,0 cert-in-file=no nonzero-dirs=2,5
+observe resupdate-readonly-tables 0x0:0:1/2 0x28:1:1/1 0x88:2:0/1 0xa0:2:0/1 0x48:1:0/1 0xb8:2:0/1 0x60:1:1/2 0xd0:2:0/1 0xe8:2:0/2 0x108:2:0/1
+observe resupdate-readonly-res-0 "ZETA"/"ALPHA"/0x409 entry=0x98 dataent=0x120 data=+0x1b8 size=10 cp=0 text=zeta-alpha
+observe resupdate-readonly-res-1 "ZETA"/7/0x409 entry=0xb0 dataent=0x130 data=+0x1c8 size=6 cp=0 text=zeta-7
+observe resupdate-readonly-res-2 6/1/0x409 entry=0xc8 dataent=0x140 data=+0x1d0 size=54 cp=0 text=hex:00000b00620061007300650020007300
+observe resupdate-readonly-res-3 10/"NAMED"/0x409 entry=0xe0 dataent=0x150 data=+0x208 size=10 cp=0 text=named-0409
+observe resupdate-readonly-res-4 10/1/0x409 entry=0xf8 dataent=0x160 data=+0x218 size=8 cp=0 text=rc1-0409
+observe resupdate-readonly-res-5 10/1/0x410 entry=0x100 dataent=0x170 data=+0x220 size=8 cp=0 text=rc1-0410
+observe resupdate-readonly-res-6 10/2/0x409 entry=0x118 dataent=0x180 data=+0x228 size=8 cp=0 text=rc2-0409
+observe resupdate-readonly-leaves 7
+observe resupdate-readonly-find load=ok 10/1/0x409:rc1-0409 10/1/0x410:rc1-0410 10/1/0x407:-1815 10/1/0x0:rc1-0409 10/2/0x409:rc2-0409 10/3/0x409:-1814 10/"NAMED"/0x409:named-0409 "ZETA"/"ALPHA"/0x409:zeta-alpha "ZETA"/7/0x409:zeta-7 "NEWTYPE"/1/0x409:-1813 10/123/0x409:-1814 "MIXED"/"NAME"/0x409:-1813 "MiXed"/"NaMe"/0x409:-1813 77/5/0x409:-1813 "ANSITYPE"/"ANSINAME"/0x409:-1813 10/5/0x409:-1814 10/6/0x409:-1814 10/"LOWER"/0x409:-1814 10/9/0x409:-1814 6/1/0x409:hex:00000b00620061007300650020007300
+observe resupdate-readonly-cleanup 1 0
+observe resupdate-missing-begin null 2
+observe resupdate-missing-exists-after no
+observe resupdate-missing-cleanup 0 2
+observe resupdate-nullpath-begin null 87
+observe resupdate-dirpath-begin null 19
+observe resupdate-nonpe-before write=0 size=23 fnv=0x7a04e171
+observe resupdate-nonpe-begin null 193
+observe resupdate-nonpe-file read=0 size=23 fnv=0x7a04e171 pe=0
+observe resupdate-nonpe-cleanup 1 0
+observe resupdate-truncated-before write=0 size=1792 fnv=0x8c3be142
+observe resupdate-truncated-begin ok 0
+observe resupdate-truncated-update-add 1 0
+observe resupdate-truncated-end 1 0
+observe resupdate-truncated-file read=0 size=2048 fnv=0x4b03727 pe=1 nsec=2 sizeofimage=0x3000 sizeofheaders=0x400 checksum=0x0 checksum-valid=no tds=zero initdata=1024 filealign=0x200
+observe resupdate-truncated-sec-0 name=.rdata vsize=76 rva=0x1000 rawsize=512 raw=0x400 chars=0x40000040 fnv=0x7c552dc3
+observe resupdate-truncated-sec-1 name=.rsrc vsize=96 rva=0x2000 rawsize=512 raw=0x600 chars=0x40000040 fnv=0x1076356c
+observe resupdate-truncated-dirs res=0x2000,96 sec=0x0,0 cert-in-file=no nonzero-dirs=2,5
+observe resupdate-truncated-tables 0x0:0:0/1 0x18:1:0/1 0x30:2:0/1
+observe resupdate-truncated-res-0 10/9/0x409 entry=0x40 dataent=0x48 data=+0x58 size=5 cp=1252 text=added
+observe resupdate-truncated-leaves 1
+observe resupdate-truncated-find load=ok 10/1/0x409:-1814 10/1/0x410:-1814 10/1/0x407:-1814 10/1/0x0:-1814 10/2/0x409:-1814 10/3/0x409:-1814 10/"NAMED"/0x409:-1814 "ZETA"/"ALPHA"/0x409:-1813 "ZETA"/7/0x409:-1813 "NEWTYPE"/1/0x409:-1813 10/123/0x409:-1814 "MIXED"/"NAME"/0x409:-1813 "MiXed"/"NaMe"/0x409:-1813 77/5/0x409:-1813 "ANSITYPE"/"ANSINAME"/0x409:-1813 10/5/0x409:-1814 10/6/0x409:-1814 10/"LOWER"/0x409:-1814 10/9/0x409:added 6/1/0x409:-1813
+observe resupdate-truncated-cleanup 1 0
+observe resupdate-truncated-hdr-before write=0 size=256 fnv=0x9c5960ba
+observe resupdate-truncated-hdr-begin ok 0
+observe resupdate-truncated-hdr-update-add 1 0
+observe resupdate-truncated-hdr-end 1 0
+observe resupdate-truncated-hdr-file read=0 size=1536 fnv=0x63740451 pe=0
+observe resupdate-truncated-hdr-cleanup 1 0
+observe resupdate-twohandles-before size=2560 fnv=0xdf1d0e76 checksum=0x0 checksum-valid=no secdir=0x0,0
+observe resupdate-twohandles-begin ok 0
+observe resupdate-twohandles-begin2 ok 0
+observe resupdate-twohandles-update-h1 1 0
+observe resupdate-twohandles-update-h2 1 0
+observe resupdate-twohandles-end-1 1 0
+observe resupdate-twohandles-end-2 1 0
+observe resupdate-twohandles-file read=0 size=2560 fnv=0x1c622804 pe=1 nsec=2 sizeofimage=0x3000 sizeofheaders=0x400 checksum=0x0 checksum-valid=no tds=zero initdata=1536 filealign=0x200
+observe resupdate-twohandles-sec-0 name=.rdata vsize=76 rva=0x1000 rawsize=512 raw=0x400 chars=0x40000040 fnv=0x7c552dc3
+observe resupdate-twohandles-sec-1 name=.rsrc vsize=604 rva=0x2000 rawsize=1024 raw=0x600 chars=0x40000040 fnv=0xa1dd5df7
+observe resupdate-twohandles-dirs res=0x2000,604 sec=0x0,0 cert-in-file=no nonzero-dirs=2,5
+observe resupdate-twohandles-tables 0x0:0:1/2 0x28:1:1/1 0x90:2:0/1 0xa8:2:0/1 0x48:1:0/1 0xc0:2:0/1 0x60:1:1/3 0xd8:2:0/1 0xf0:2:0/2 0x110:2:0/1 0x128:2:0/1
+observe resupdate-twohandles-res-0 "ZETA"/"ALPHA"/0x409 entry=0xa0 dataent=0x140 data=+0x1e4 size=10 cp=1252 text=zeta-alpha
+observe resupdate-twohandles-res-1 "ZETA"/7/0x409 entry=0xb8 dataent=0x150 data=+0x1f0 size=6 cp=1252 text=zeta-7
+observe resupdate-twohandles-res-2 6/1/0x409 entry=0xd0 dataent=0x160 data=+0x1f8 size=54 cp=1252 text=hex:00000b00620061007300650020007300
+observe resupdate-twohandles-res-3 10/"NAMED"/0x409 entry=0xe8 dataent=0x170 data=+0x230 size=10 cp=1252 text=named-0409
+observe resupdate-twohandles-res-4 10/1/0x409 entry=0x100 dataent=0x180 data=+0x23c size=8 cp=1252 text=rc1-0409
+observe resupdate-twohandles-res-5 10/1/0x410 entry=0x108 dataent=0x190 data=+0x244 size=8 cp=1252 text=rc1-0410
+observe resupdate-twohandles-res-6 10/2/0x409 entry=0x120 dataent=0x1a0 data=+0x24c size=8 cp=1252 text=rc2-0409
+observe resupdate-twohandles-res-7 10/6/0x409 entry=0x138 dataent=0x1b0 data=+0x254 size=7 cp=1252 text=from-h2
+observe resupdate-twohandles-leaves 8
+observe resupdate-twohandles-find load=ok 10/1/0x409:rc1-0409 10/1/0x410:rc1-0410 10/1/0x407:-1815 10/1/0x0:rc1-0409 10/2/0x409:rc2-0409 10/3/0x409:-1814 10/"NAMED"/0x409:named-0409 "ZETA"/"ALPHA"/0x409:zeta-alpha "ZETA"/7/0x409:zeta-7 "NEWTYPE"/1/0x409:-1813 10/123/0x409:-1814 "MIXED"/"NAME"/0x409:-1813 "MiXed"/"NaMe"/0x409:-1813 77/5/0x409:-1813 "ANSITYPE"/"ANSINAME"/0x409:-1813 10/5/0x409:-1814 10/6/0x409:from-h2 10/"LOWER"/0x409:-1814 10/9/0x409:-1814 6/1/0x409:hex:00000b00620061007300650020007300
+observe resupdate-twohandles-cleanup 1 0
+observe resupdate-empty-before write=0 size=0 fnv=0x84222325
+observe resupdate-empty-begin null 1006
+observe resupdate-empty-file read=0 size=0 fnv=0x84222325 pe=0
+observe resupdate-empty-cleanup 1 0
+observe resupdate-badhandle-update-null 0 87
+observe resupdate-badhandle-update-invalid 0 87
+observe resupdate-badhandle-end-null 0 87
+observe resupdate-badhandle-end-invalid 0 6
+observe resupdate-badhandle-end-null-discard 0 87
+observe end ok
+observe resupdate-workdir-removed 1 0

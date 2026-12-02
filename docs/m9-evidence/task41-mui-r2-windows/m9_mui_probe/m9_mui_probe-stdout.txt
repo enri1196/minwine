@@ -1,0 +1,1228 @@
+observe modules kernelbase=yes user32=yes shlwapi=yes advapi32=yes
+observe missing LdrAlternateResourcesEnabled
+observe setup-gen 0
+observe begin-fallback 
+observe fallback-default-threadui 0x409
+observe fallback-default-findres 1:0000 2:0407 3:0410 4:0400 5:0000 6:0407 7:-1814
+observe fallback-default-findresex-1 0000:0000 0400:0400 0800:0409 0409:0409 0809:0809 0410:0410 0407:0407 040c:0000 0009:0000 0007:0000 0c09:0000
+observe fallback-default-findresex-2 0000:0407 0400:0407 0800:0407 0409:-1815 0809:0809 0410:-1815 0407:0407 040c:-1815 0009:-1815 0007:-1815 0c09:-1815
+observe fallback-default-findresex-3 0000:0410 0400:0410 0800:0410 0409:-1815 0809:-1815 0410:0410 0407:-1815 040c:-1815 0009:-1815 0007:-1815 0c09:-1815
+observe fallback-default-findresex-4 0000:0400 0400:0400 0800:0400 0409:-1815 0809:0809 0410:-1815 0407:-1815 040c:-1815 0009:-1815 0007:-1815 0c09:-1815
+observe fallback-default-findresex-5 0000:0000 0400:0000 0800:0000 0409:0000 0809:0000 0410:0000 0407:0000 040c:0000 0009:0000 0007:0000 0c09:0000
+observe fallback-default-findresex-6 0000:0407 0400:0407 0800:0407 0409:-1815 0809:-1815 0410:-1815 0407:0407 040c:-1815 0009:-1815 0007:-1815 0c09:-1815
+observe fallback-default-findstr 1:0000 2:0407 3:0809 4:-1814
+observe fallback-default-findstrex-1 0000:0000 0400:0400 0800:0409 0409:0409 0809:0809 0410:0410 0407:0407 040c:0000 0009:0000 0007:0000 0c09:0000
+observe fallback-default-findstrex-2 0000:0407 0400:0407 0800:0407 0409:-1815 0809:-1815 0410:0410 0407:0407 040c:-1815 0009:-1815 0007:-1815 0c09:-1815
+observe fallback-default-findstrex-3 0000:0809 0400:0809 0800:0809 0409:-1815 0809:0809 0410:-1815 0407:-1815 040c:-1815 0009:-1815 0007:-1815 0c09:-1815
+observe fallback-default-lsw-user32 1:6:0000:1 2:0!0 3:6:0000:3 5:0!0 16:7:0407:16 32:7:0809:32 48:0!1814
+observe fallback-default-lsa-user32 1:6:0000:1 2:0!0 3:6:0000:3 5:0!0 16:7:0407:16 32:7:0809:32 48:0!1814
+observe fallback-default-lsw-kernelbase 1:6:0000:1 2:0!0 3:6:0000:3 5:0!0 16:7:0407:16 32:7:0809:32 48:0!1814
+observe fallback-default-lsa-kernelbase 1:6:0000:1 2:0!0 3:6:0000:3 5:0!0 16:7:0407:16 32:7:0809:32 48:0!1814
+observe fallback-default-lsbw 1:6:0000:1 2:0!0 3:6:0000:3 5:0!0 16:7:0407:16 32:7:0809:32 48:0!1814
+observe fallback-default-lsbexw 1:6:0000:1 2:0!0 3:6:0000:3 5:0!0 16:7:0407:16 32:7:0809:32 48:0!1814
+observe fallback-default-ldrfind-tag1 0000:0000 0400:0400 0409:0409 0809:0809 0410:0410 0407:0407 040c:0000
+observe fallback-default-ldrfind-tag2 0000:0407 0400:0407 0409:!0xc0000204 0809:0809 0410:!0xc0000204 0407:0407 040c:!0xc0000204
+observe fallback-default-ldrfind-tag3 0000:0410 0400:0410 0409:!0xc0000204 0809:!0xc0000204 0410:0410 0407:!0xc0000204 040c:!0xc0000204
+observe fallback-default-ldrfind-tag4 0000:0400 0400:0400 0409:!0xc0000204 0809:0809 0410:!0xc0000204 0407:!0xc0000204 040c:!0xc0000204
+observe fallback-default-ldrfind-tag5 0000:0000 0400:0000 0409:0000 0809:0000 0410:0000 0407:0000 040c:0000
+observe fallback-default-ldrfind-tag6 0000:0407 0400:0407 0409:!0xc0000204 0809:!0xc0000204 0410:!0xc0000204 0407:0407 040c:!0xc0000204
+observe fallback-default-ldrfind-str1 0000:0000 0400:0400 0409:0409 0809:0809 0410:0410 0407:0407 040c:0000
+observe fallback-default-ldrfind-str2 0000:0407 0400:0407 0409:!0xc0000204 0809:!0xc0000204 0410:0410 0407:0407 040c:!0xc0000204
+observe fallback-default-ldrfind-str3 0000:0809 0400:0809 0409:!0xc0000204 0809:0809 0410:!0xc0000204 0407:!0xc0000204 040c:!0xc0000204
+observe fallback-default-rtlls-null 1:st=0x0,len=6,text=0000:1,lname=(empty),llen=1 2:st=0x0,len=0,text=(empty),lname=(empty),llen=1 3:st=0x0,len=6,text=0000:3,lname=(empty),llen=1 5:st=0x0,len=0,text=(empty),lname=(empty),llen=1 16:st=0x0,len=7,text=0407:16,lname=de-DE,llen=6 32:st=0x0,len=7,text=0809:32,lname=en-GB,llen=6 48:st=0xc000008b,len=sentinel,text=sentinel,lname=sentinel,llen=32
+observe fallback-default-rtlls-de-DE 1:st=0x0,len=6,text=0407:1,lname=de-DE,llen=6 2:st=0x0,len=6,text=0407:2,lname=de-DE,llen=6 3:st=0x0,len=0,text=(empty),lname=de-DE,llen=6 5:st=0x0,len=0,text=(empty),lname=de-DE,llen=6 16:st=0x0,len=7,text=0407:16,lname=de-DE,llen=6 32:st=0xc0000204,len=sentinel,text=sentinel,lname=sentinel,llen=32 48:st=0xc000008b,len=sentinel,text=sentinel,lname=sentinel,llen=32
+observe fallback-default-rtlls-it-IT 1:st=0x0,len=6,text=0410:1,lname=it-IT,llen=6 2:st=0x0,len=0,text=(empty),lname=it-IT,llen=6 3:st=0x0,len=0,text=(empty),lname=it-IT,llen=6 5:st=0x0,len=0,text=(empty),lname=it-IT,llen=6 16:st=0x0,len=7,text=0410:16,lname=it-IT,llen=6 32:st=0xc0000204,len=sentinel,text=sentinel,lname=sentinel,llen=32 48:st=0xc000008b,len=sentinel,text=sentinel,lname=sentinel,llen=32
+observe fallback-set-thread-list 1 0 n=3
+observe fallback-thread-list-threadui 0x410
+observe fallback-thread-list-findres 1:0000 2:0407 3:0410 4:0809 5:0000 6:0407 7:-1814
+observe fallback-thread-list-findresex-1 0000:0000 0400:0400 0800:0410 0409:0409 0809:0809 0410:0410 0407:0407 040c:0000 0009:0000 0007:0000 0c09:0000
+observe fallback-thread-list-findresex-2 0000:0407 0400:0407 0800:0407 0409:-1815 0809:0809 0410:-1815 0407:0407 040c:-1815 0009:-1815 0007:-1815 0c09:-1815
+observe fallback-thread-list-findresex-3 0000:0410 0400:0410 0800:0410 0409:-1815 0809:-1815 0410:0410 0407:-1815 040c:-1815 0009:-1815 0007:-1815 0c09:-1815
+observe fallback-thread-list-findresex-4 0000:0809 0400:0400 0800:0809 0409:-1815 0809:0809 0410:-1815 0407:-1815 040c:-1815 0009:-1815 0007:-1815 0c09:-1815
+observe fallback-thread-list-findresex-5 0000:0000 0400:0000 0800:0000 0409:0000 0809:0000 0410:0000 0407:0000 040c:0000 0009:0000 0007:0000 0c09:0000
+observe fallback-thread-list-findresex-6 0000:0407 0400:0407 0800:0407 0409:-1815 0809:-1815 0410:-1815 0407:0407 040c:-1815 0009:-1815 0007:-1815 0c09:-1815
+observe fallback-thread-list-findstr 1:0000 2:0410 3:0809 4:-1814
+observe fallback-thread-list-findstrex-1 0000:0000 0400:0400 0800:0410 0409:0409 0809:0809 0410:0410 0407:0407 040c:0000 0009:0000 0007:0000 0c09:0000
+observe fallback-thread-list-findstrex-2 0000:0410 0400:0410 0800:0410 0409:-1815 0809:-1815 0410:0410 0407:0407 040c:-1815 0009:-1815 0007:-1815 0c09:-1815
+observe fallback-thread-list-findstrex-3 0000:0809 0400:0809 0800:0809 0409:-1815 0809:0809 0410:-1815 0407:-1815 040c:-1815 0009:-1815 0007:-1815 0c09:-1815
+observe fallback-thread-list-lsw-user32 1:6:0000:1 2:0!0 3:6:0000:3 5:0!0 16:7:0410:16 32:7:0809:32 48:0!1814
+observe fallback-thread-list-lsa-user32 1:6:0000:1 2:0!0 3:6:0000:3 5:0!0 16:7:0410:16 32:7:0809:32 48:0!1814
+observe fallback-thread-list-lsw-kernelbase 1:6:0000:1 2:0!0 3:6:0000:3 5:0!0 16:7:0410:16 32:7:0809:32 48:0!1814
+observe fallback-thread-list-lsa-kernelbase 1:6:0000:1 2:0!0 3:6:0000:3 5:0!0 16:7:0410:16 32:7:0809:32 48:0!1814
+observe fallback-thread-list-lsbw 1:6:0000:1 2:0!0 3:6:0000:3 5:0!0 16:7:0410:16 32:7:0809:32 48:0!1814
+observe fallback-thread-list-lsbexw 1:6:0000:1 2:0!0 3:6:0000:3 5:0!0 16:7:0410:16 32:7:0809:32 48:0!1814
+observe fallback-thread-list-ldrfind-tag1 0000:0000 0400:0400 0409:0409 0809:0809 0410:0410 0407:0407 040c:0000
+observe fallback-thread-list-ldrfind-tag2 0000:0407 0400:0407 0409:!0xc0000204 0809:0809 0410:!0xc0000204 0407:0407 040c:!0xc0000204
+observe fallback-thread-list-ldrfind-tag3 0000:0410 0400:0410 0409:!0xc0000204 0809:!0xc0000204 0410:0410 0407:!0xc0000204 040c:!0xc0000204
+observe fallback-thread-list-ldrfind-tag4 0000:0809 0400:0400 0409:!0xc0000204 0809:0809 0410:!0xc0000204 0407:!0xc0000204 040c:!0xc0000204
+observe fallback-thread-list-ldrfind-tag5 0000:0000 0400:0000 0409:0000 0809:0000 0410:0000 0407:0000 040c:0000
+observe fallback-thread-list-ldrfind-tag6 0000:0407 0400:0407 0409:!0xc0000204 0809:!0xc0000204 0410:!0xc0000204 0407:0407 040c:!0xc0000204
+observe fallback-thread-list-ldrfind-str1 0000:0000 0400:0400 0409:0409 0809:0809 0410:0410 0407:0407 040c:0000
+observe fallback-thread-list-ldrfind-str2 0000:0410 0400:0410 0409:!0xc0000204 0809:!0xc0000204 0410:0410 0407:0407 040c:!0xc0000204
+observe fallback-thread-list-ldrfind-str3 0000:0809 0400:0809 0409:!0xc0000204 0809:0809 0410:!0xc0000204 0407:!0xc0000204 040c:!0xc0000204
+observe fallback-thread-list-rtlls-null 1:st=0x0,len=6,text=0000:1,lname=(empty),llen=1 2:st=0x0,len=0,text=(empty),lname=(empty),llen=1 3:st=0x0,len=6,text=0000:3,lname=(empty),llen=1 5:st=0x0,len=0,text=(empty),lname=(empty),llen=1 16:st=0x0,len=7,text=0410:16,lname=it-IT,llen=6 32:st=0x0,len=7,text=0809:32,lname=en-GB,llen=6 48:st=0xc000008b,len=sentinel,text=sentinel,lname=sentinel,llen=32
+observe fallback-thread-list-rtlls-de-DE 1:st=0x0,len=6,text=0407:1,lname=de-DE,llen=6 2:st=0x0,len=6,text=0407:2,lname=de-DE,llen=6 3:st=0x0,len=0,text=(empty),lname=de-DE,llen=6 5:st=0x0,len=0,text=(empty),lname=de-DE,llen=6 16:st=0x0,len=7,text=0407:16,lname=de-DE,llen=6 32:st=0xc0000204,len=sentinel,text=sentinel,lname=sentinel,llen=32 48:st=0xc000008b,len=sentinel,text=sentinel,lname=sentinel,llen=32
+observe fallback-thread-list-rtlls-it-IT 1:st=0x0,len=6,text=0410:1,lname=it-IT,llen=6 2:st=0x0,len=0,text=(empty),lname=it-IT,llen=6 3:st=0x0,len=0,text=(empty),lname=it-IT,llen=6 5:st=0x0,len=0,text=(empty),lname=it-IT,llen=6 16:st=0x0,len=7,text=0410:16,lname=it-IT,llen=6 32:st=0xc0000204,len=sentinel,text=sentinel,lname=sentinel,llen=32 48:st=0xc000008b,len=sentinel,text=sentinel,lname=sentinel,llen=32
+observe fallback-unset-thread-list 1 0
+observe fallback-set-thread-ui 0x410 0 before=0x409
+observe fallback-thread-ui-threadui 0x410
+observe fallback-thread-ui-findres 1:0000 2:0407 3:0410 4:0400 5:0000 6:0407 7:-1814
+observe fallback-thread-ui-findresex-1 0000:0000 0400:0400 0800:0410 0409:0409 0809:0809 0410:0410 0407:0407 040c:0000 0009:0000 0007:0000 0c09:0000
+observe fallback-thread-ui-findresex-2 0000:0407 0400:0407 0800:0407 0409:-1815 0809:0809 0410:-1815 0407:0407 040c:-1815 0009:-1815 0007:-1815 0c09:-1815
+observe fallback-thread-ui-findresex-3 0000:0410 0400:0410 0800:0410 0409:-1815 0809:-1815 0410:0410 0407:-1815 040c:-1815 0009:-1815 0007:-1815 0c09:-1815
+observe fallback-thread-ui-findresex-4 0000:0400 0400:0400 0800:0400 0409:-1815 0809:0809 0410:-1815 0407:-1815 040c:-1815 0009:-1815 0007:-1815 0c09:-1815
+observe fallback-thread-ui-findresex-5 0000:0000 0400:0000 0800:0000 0409:0000 0809:0000 0410:0000 0407:0000 040c:0000 0009:0000 0007:0000 0c09:0000
+observe fallback-thread-ui-findresex-6 0000:0407 0400:0407 0800:0407 0409:-1815 0809:-1815 0410:-1815 0407:0407 040c:-1815 0009:-1815 0007:-1815 0c09:-1815
+observe fallback-thread-ui-findstr 1:0000 2:0410 3:0809 4:-1814
+observe fallback-thread-ui-findstrex-1 0000:0000 0400:0400 0800:0410 0409:0409 0809:0809 0410:0410 0407:0407 040c:0000 0009:0000 0007:0000 0c09:0000
+observe fallback-thread-ui-findstrex-2 0000:0410 0400:0410 0800:0410 0409:-1815 0809:-1815 0410:0410 0407:0407 040c:-1815 0009:-1815 0007:-1815 0c09:-1815
+observe fallback-thread-ui-findstrex-3 0000:0809 0400:0809 0800:0809 0409:-1815 0809:0809 0410:-1815 0407:-1815 040c:-1815 0009:-1815 0007:-1815 0c09:-1815
+observe fallback-thread-ui-lsw-user32 1:6:0000:1 2:0!0 3:6:0000:3 5:0!0 16:7:0410:16 32:7:0809:32 48:0!1814
+observe fallback-thread-ui-lsa-user32 1:6:0000:1 2:0!0 3:6:0000:3 5:0!0 16:7:0410:16 32:7:0809:32 48:0!1814
+observe fallback-thread-ui-lsw-kernelbase 1:6:0000:1 2:0!0 3:6:0000:3 5:0!0 16:7:0410:16 32:7:0809:32 48:0!1814
+observe fallback-thread-ui-lsa-kernelbase 1:6:0000:1 2:0!0 3:6:0000:3 5:0!0 16:7:0410:16 32:7:0809:32 48:0!1814
+observe fallback-thread-ui-lsbw 1:6:0000:1 2:0!0 3:6:0000:3 5:0!0 16:7:0410:16 32:7:0809:32 48:0!1814
+observe fallback-thread-ui-lsbexw 1:6:0000:1 2:0!0 3:6:0000:3 5:0!0 16:7:0410:16 32:7:0809:32 48:0!1814
+observe fallback-thread-ui-ldrfind-tag1 0000:0000 0400:0400 0409:0409 0809:0809 0410:0410 0407:0407 040c:0000
+observe fallback-thread-ui-ldrfind-tag2 0000:0407 0400:0407 0409:!0xc0000204 0809:0809 0410:!0xc0000204 0407:0407 040c:!0xc0000204
+observe fallback-thread-ui-ldrfind-tag3 0000:0410 0400:0410 0409:!0xc0000204 0809:!0xc0000204 0410:0410 0407:!0xc0000204 040c:!0xc0000204
+observe fallback-thread-ui-ldrfind-tag4 0000:0400 0400:0400 0409:!0xc0000204 0809:0809 0410:!0xc0000204 0407:!0xc0000204 040c:!0xc0000204
+observe fallback-thread-ui-ldrfind-tag5 0000:0000 0400:0000 0409:0000 0809:0000 0410:0000 0407:0000 040c:0000
+observe fallback-thread-ui-ldrfind-tag6 0000:0407 0400:0407 0409:!0xc0000204 0809:!0xc0000204 0410:!0xc0000204 0407:0407 040c:!0xc0000204
+observe fallback-thread-ui-ldrfind-str1 0000:0000 0400:0400 0409:0409 0809:0809 0410:0410 0407:0407 040c:0000
+observe fallback-thread-ui-ldrfind-str2 0000:0410 0400:0410 0409:!0xc0000204 0809:!0xc0000204 0410:0410 0407:0407 040c:!0xc0000204
+observe fallback-thread-ui-ldrfind-str3 0000:0809 0400:0809 0409:!0xc0000204 0809:0809 0410:!0xc0000204 0407:!0xc0000204 040c:!0xc0000204
+observe fallback-thread-ui-rtlls-null 1:st=0x0,len=6,text=0000:1,lname=(empty),llen=1 2:st=0x0,len=0,text=(empty),lname=(empty),llen=1 3:st=0x0,len=6,text=0000:3,lname=(empty),llen=1 5:st=0x0,len=0,text=(empty),lname=(empty),llen=1 16:st=0x0,len=7,text=0410:16,lname=it-IT,llen=6 32:st=0x0,len=7,text=0809:32,lname=en-GB,llen=6 48:st=0xc000008b,len=sentinel,text=sentinel,lname=sentinel,llen=32
+observe fallback-thread-ui-rtlls-de-DE 1:st=0x0,len=6,text=0407:1,lname=de-DE,llen=6 2:st=0x0,len=6,text=0407:2,lname=de-DE,llen=6 3:st=0x0,len=0,text=(empty),lname=de-DE,llen=6 5:st=0x0,len=0,text=(empty),lname=de-DE,llen=6 16:st=0x0,len=7,text=0407:16,lname=de-DE,llen=6 32:st=0xc0000204,len=sentinel,text=sentinel,lname=sentinel,llen=32 48:st=0xc000008b,len=sentinel,text=sentinel,lname=sentinel,llen=32
+observe fallback-thread-ui-rtlls-it-IT 1:st=0x0,len=6,text=0410:1,lname=it-IT,llen=6 2:st=0x0,len=0,text=(empty),lname=it-IT,llen=6 3:st=0x0,len=0,text=(empty),lname=it-IT,llen=6 5:st=0x0,len=0,text=(empty),lname=it-IT,llen=6 16:st=0x0,len=7,text=0410:16,lname=it-IT,llen=6 32:st=0xc0000204,len=sentinel,text=sentinel,lname=sentinel,llen=32 48:st=0xc000008b,len=sentinel,text=sentinel,lname=sentinel,llen=32
+observe fallback-unset-thread-ui 0x409 0
+observe fallback-set-process-list 1 0 n=1
+observe fallback-process-list-threadui 0x409
+observe fallback-process-list-findres 1:0000 2:0407 3:0410 4:0400 5:0000 6:0407 7:-1814
+observe fallback-process-list-findresex-1 0000:0000 0400:0400 0800:0409 0409:0409 0809:0809 0410:0410 0407:0407 040c:0000 0009:0000 0007:0000 0c09:0000
+observe fallback-process-list-findresex-2 0000:0407 0400:0407 0800:0407 0409:-1815 0809:0809 0410:-1815 0407:0407 040c:-1815 0009:-1815 0007:-1815 0c09:-1815
+observe fallback-process-list-findresex-3 0000:0410 0400:0410 0800:0410 0409:-1815 0809:-1815 0410:0410 0407:-1815 040c:-1815 0009:-1815 0007:-1815 0c09:-1815
+observe fallback-process-list-findresex-4 0000:0400 0400:0400 0800:0400 0409:-1815 0809:0809 0410:-1815 0407:-1815 040c:-1815 0009:-1815 0007:-1815 0c09:-1815
+observe fallback-process-list-findresex-5 0000:0000 0400:0000 0800:0000 0409:0000 0809:0000 0410:0000 0407:0000 040c:0000 0009:0000 0007:0000 0c09:0000
+observe fallback-process-list-findresex-6 0000:0407 0400:0407 0800:0407 0409:-1815 0809:-1815 0410:-1815 0407:0407 040c:-1815 0009:-1815 0007:-1815 0c09:-1815
+observe fallback-process-list-findstr 1:0000 2:0407 3:0809 4:-1814
+observe fallback-process-list-findstrex-1 0000:0000 0400:0400 0800:0409 0409:0409 0809:0809 0410:0410 0407:0407 040c:0000 0009:0000 0007:0000 0c09:0000
+observe fallback-process-list-findstrex-2 0000:0407 0400:0407 0800:0407 0409:-1815 0809:-1815 0410:0410 0407:0407 040c:-1815 0009:-1815 0007:-1815 0c09:-1815
+observe fallback-process-list-findstrex-3 0000:0809 0400:0809 0800:0809 0409:-1815 0809:0809 0410:-1815 0407:-1815 040c:-1815 0009:-1815 0007:-1815 0c09:-1815
+observe fallback-process-list-lsw-user32 1:6:0000:1 2:0!0 3:6:0000:3 5:0!0 16:7:0407:16 32:7:0809:32 48:0!1814
+observe fallback-process-list-lsa-user32 1:6:0000:1 2:0!0 3:6:0000:3 5:0!0 16:7:0407:16 32:7:0809:32 48:0!1814
+observe fallback-process-list-lsw-kernelbase 1:6:0000:1 2:0!0 3:6:0000:3 5:0!0 16:7:0407:16 32:7:0809:32 48:0!1814
+observe fallback-process-list-lsa-kernelbase 1:6:0000:1 2:0!0 3:6:0000:3 5:0!0 16:7:0407:16 32:7:0809:32 48:0!1814
+observe fallback-process-list-lsbw 1:6:0000:1 2:0!0 3:6:0000:3 5:0!0 16:7:0407:16 32:7:0809:32 48:0!1814
+observe fallback-process-list-lsbexw 1:6:0000:1 2:0!0 3:6:0000:3 5:0!0 16:7:0407:16 32:7:0809:32 48:0!1814
+observe fallback-process-list-ldrfind-tag1 0000:0000 0400:0400 0409:0409 0809:0809 0410:0410 0407:0407 040c:0000
+observe fallback-process-list-ldrfind-tag2 0000:0407 0400:0407 0409:!0xc0000204 0809:0809 0410:!0xc0000204 0407:0407 040c:!0xc0000204
+observe fallback-process-list-ldrfind-tag3 0000:0410 0400:0410 0409:!0xc0000204 0809:!0xc0000204 0410:0410 0407:!0xc0000204 040c:!0xc0000204
+observe fallback-process-list-ldrfind-tag4 0000:0400 0400:0400 0409:!0xc0000204 0809:0809 0410:!0xc0000204 0407:!0xc0000204 040c:!0xc0000204
+observe fallback-process-list-ldrfind-tag5 0000:0000 0400:0000 0409:0000 0809:0000 0410:0000 0407:0000 040c:0000
+observe fallback-process-list-ldrfind-tag6 0000:0407 0400:0407 0409:!0xc0000204 0809:!0xc0000204 0410:!0xc0000204 0407:0407 040c:!0xc0000204
+observe fallback-process-list-ldrfind-str1 0000:0000 0400:0400 0409:0409 0809:0809 0410:0410 0407:0407 040c:0000
+observe fallback-process-list-ldrfind-str2 0000:0407 0400:0407 0409:!0xc0000204 0809:!0xc0000204 0410:0410 0407:0407 040c:!0xc0000204
+observe fallback-process-list-ldrfind-str3 0000:0809 0400:0809 0409:!0xc0000204 0809:0809 0410:!0xc0000204 0407:!0xc0000204 040c:!0xc0000204
+observe fallback-process-list-rtlls-null 1:st=0x0,len=6,text=0000:1,lname=(empty),llen=1 2:st=0x0,len=0,text=(empty),lname=(empty),llen=1 3:st=0x0,len=6,text=0000:3,lname=(empty),llen=1 5:st=0x0,len=0,text=(empty),lname=(empty),llen=1 16:st=0x0,len=7,text=0407:16,lname=de-DE,llen=6 32:st=0x0,len=7,text=0809:32,lname=en-GB,llen=6 48:st=0xc000008b,len=sentinel,text=sentinel,lname=sentinel,llen=32
+observe fallback-process-list-rtlls-de-DE 1:st=0x0,len=6,text=0407:1,lname=de-DE,llen=6 2:st=0x0,len=6,text=0407:2,lname=de-DE,llen=6 3:st=0x0,len=0,text=(empty),lname=de-DE,llen=6 5:st=0x0,len=0,text=(empty),lname=de-DE,llen=6 16:st=0x0,len=7,text=0407:16,lname=de-DE,llen=6 32:st=0xc0000204,len=sentinel,text=sentinel,lname=sentinel,llen=32 48:st=0xc000008b,len=sentinel,text=sentinel,lname=sentinel,llen=32
+observe fallback-process-list-rtlls-it-IT 1:st=0x0,len=6,text=0410:1,lname=it-IT,llen=6 2:st=0x0,len=0,text=(empty),lname=it-IT,llen=6 3:st=0x0,len=0,text=(empty),lname=it-IT,llen=6 5:st=0x0,len=0,text=(empty),lname=it-IT,llen=6 16:st=0x0,len=7,text=0410:16,lname=it-IT,llen=6 32:st=0xc0000204,len=sentinel,text=sentinel,lname=sentinel,llen=32 48:st=0xc000008b,len=sentinel,text=sentinel,lname=sentinel,llen=32
+observe fallback-unset-process-list 1 0
+observe fallback-lsbexw-lang410 1:6:0410:1 2:0!0 3:0!0 5:0!0 16:7:0410:16 32:0!1815 48:0!1814
+observe begin-muipath 
+observe muipath-kernelbase-0x0 0 r=1 e=0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe muipath-kernelbase-0x0 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-kernelbase-0x4 0 r=1 e=0 lang=0409 lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe muipath-kernelbase-0x4 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-kernelbase-0x8 0 r=1 e=0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe muipath-kernelbase-0x8 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-kernelbase-0x18 0 r=1 e=0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe muipath-kernelbase-0x18 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-kernelbase-0x28 0 r=1 e=0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe muipath-kernelbase-0x28 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-kernelbase-0x48 0 r=1 e=0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe muipath-kernelbase-0x48 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-kernelbase-0x108 0 r=1 e=0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe muipath-kernelbase-0x108 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-kernelbase-0x208 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-kernelbase-0x148 0 r=1 e=0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe muipath-kernelbase-0x148 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-kernelbase-0x1 0 r=1 e=0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe muipath-kernelbase-0x1 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-kernelbase-0xc 0 r=0 e=87 lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe muipath-kernelbase-in-en-US 0 r=1 e=0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe muipath-kernelbase-in-en-US 1 r=0 e=18 lang=en-US lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-kernelbase-in-de-DE 0 r=1 e=0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe muipath-kernelbase-in-de-DE 1 r=0 e=18 lang=de-DE lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-kernelbase-in-0409 0 r=1 e=0 lang=0409 lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe muipath-kernelbase-in-0409 1 r=0 e=18 lang=0409 lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-kernelbase-sizeq r=1 e=0 lang=en-US lcch=64 path=(null) pcch=45 en=0
+observe muipath-kernelbase-short r=1 e=0 lang=en-US lcch=64 path=sentinel pcch=45 en=large
+observe muipath-kernelbase-nolang r=1 e=0 lang=(null) lcch=85 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=0
+observe muipath-kernelbase-rel-0x0 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-kernelbase-rel-0x4 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-kernelbase-rel-0x8 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-kernelbase-rel-0x18 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-kernelbase-rel-0x28 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-kernelbase-rel-0x48 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-kernelbase-rel-0x108 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-kernelbase-rel-0x208 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-kernelbase-rel-0x148 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-kernelbase-rel-0x1 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-kernelbase-rel-0xc 0 r=0 e=87 lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe muipath-kernelbase-rel-in-en-US 0 r=0 e=18 lang=en-US lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-kernelbase-rel-in-de-DE 0 r=0 e=18 lang=de-DE lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-kernelbase-rel-in-0409 0 r=0 e=18 lang=0409 lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-kernelbase-rel-sizeq r=0 e=18 lang=(empty) lcch=64 path=(null) pcch=0 en=large
+observe muipath-kernelbase-rel-nolang r=0 e=18 lang=(null) lcch=0 path=sentinel pcch=1024 en=large
+observe muipath-ntdll-0x0 0 r=1 e=0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\ntdll.dll.mui pcch=1024 en=large
+observe muipath-ntdll-0x0 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-ntdll-0x4 0 r=1 e=0 lang=0409 lcch=64 path=%SystemRoot%\system32\en-US\ntdll.dll.mui pcch=1024 en=large
+observe muipath-ntdll-0x4 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-ntdll-0x8 0 r=1 e=0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\ntdll.dll.mui pcch=1024 en=large
+observe muipath-ntdll-0x8 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-ntdll-0x18 0 r=1 e=0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\ntdll.dll.mui pcch=1024 en=large
+observe muipath-ntdll-0x18 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-ntdll-0x28 0 r=1 e=0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\ntdll.dll.mui pcch=1024 en=large
+observe muipath-ntdll-0x28 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-ntdll-0x48 0 r=1 e=0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\ntdll.dll.mui pcch=1024 en=large
+observe muipath-ntdll-0x48 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-ntdll-0x108 0 r=1 e=0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\ntdll.dll.mui pcch=1024 en=large
+observe muipath-ntdll-0x108 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-ntdll-0x208 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-ntdll-0x148 0 r=1 e=0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\ntdll.dll.mui pcch=1024 en=large
+observe muipath-ntdll-0x148 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-ntdll-0x1 0 r=1 e=0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\ntdll.dll.mui pcch=1024 en=large
+observe muipath-ntdll-0x1 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-ntdll-0xc 0 r=0 e=87 lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe muipath-ntdll-in-en-US 0 r=1 e=0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\ntdll.dll.mui pcch=1024 en=large
+observe muipath-ntdll-in-en-US 1 r=0 e=18 lang=en-US lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-ntdll-in-de-DE 0 r=1 e=0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\ntdll.dll.mui pcch=1024 en=large
+observe muipath-ntdll-in-de-DE 1 r=0 e=18 lang=de-DE lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-ntdll-in-0409 0 r=1 e=0 lang=0409 lcch=64 path=%SystemRoot%\system32\en-US\ntdll.dll.mui pcch=1024 en=large
+observe muipath-ntdll-in-0409 1 r=0 e=18 lang=0409 lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-ntdll-sizeq r=1 e=0 lang=en-US lcch=64 path=(null) pcch=40 en=0
+observe muipath-ntdll-short r=1 e=0 lang=en-US lcch=64 path=sentinel pcch=40 en=large
+observe muipath-ntdll-nolang r=1 e=0 lang=(null) lcch=85 path=%SystemRoot%\system32\en-US\ntdll.dll.mui pcch=1024 en=0
+observe muipath-exe-0x0 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-exe-0x4 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-exe-0x8 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-exe-0x18 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-exe-0x28 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-exe-0x48 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-exe-0x108 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-exe-0x208 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-exe-0x148 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-exe-0x1 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-exe-0xc 0 r=0 e=87 lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe muipath-exe-in-en-US 0 r=0 e=18 lang=en-US lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-exe-in-de-DE 0 r=0 e=18 lang=de-DE lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-exe-in-0409 0 r=0 e=18 lang=0409 lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-exe-sizeq r=0 e=18 lang=(empty) lcch=64 path=(null) pcch=0 en=large
+observe muipath-exe-nolang r=0 e=18 lang=(null) lcch=0 path=sentinel pcch=1024 en=large
+observe muipath-gen-0x0 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-gen-0x4 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-gen-0x8 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-gen-0x18 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-gen-0x28 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-gen-0x48 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-gen-0x108 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-gen-0x208 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-gen-0x148 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-gen-0x1 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-gen-0xc 0 r=0 e=87 lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe muipath-gen-in-en-US 0 r=0 e=18 lang=en-US lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-gen-in-de-DE 0 r=0 e=18 lang=de-DE lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-gen-in-0409 0 r=0 e=18 lang=0409 lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-gen-sizeq r=0 e=18 lang=(empty) lcch=64 path=(null) pcch=0 en=large
+observe muipath-gen-nolang r=0 e=18 lang=(null) lcch=0 path=sentinel pcch=1024 en=large
+observe muipath-missing-0x0 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-missing-0x4 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-missing-0x8 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-missing-0x18 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-missing-0x28 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-missing-0x48 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-missing-0x108 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-missing-0x208 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-missing-0x148 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-missing-0x1 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-missing-0xc 0 r=0 e=87 lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe muipath-missing-in-en-US 0 r=0 e=18 lang=en-US lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-missing-in-de-DE 0 r=0 e=18 lang=de-DE lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-missing-in-0409 0 r=0 e=18 lang=0409 lcch=64 path=sentinel pcch=1024 en=large
+observe muipath-missing-sizeq r=0 e=18 lang=(empty) lcch=64 path=(null) pcch=0 en=large
+observe muipath-missing-nolang r=0 e=18 lang=(null) lcch=0 path=sentinel pcch=1024 en=large
+observe muiinfo-kernelbase-0x1 sizeq r=1 e=0 cb=80
+observe muiinfo-kernelbase-0x1 r=1 e=0 cb=80 size=80 ver=1 type=0x2 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe muiinfo-kernelbase-0x1-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-kernelbase-0x2 sizeq r=1 e=0 cb=80
+observe muiinfo-kernelbase-0x2 r=1 e=0 cb=80 size=80 ver=1 type=0x0 cks=f2ecbb2b7cef38bcaf4ce6c67eaa2748 scks=149b6464f0f73d694a3f46d7908ceec6 lang=0:-
+observe muiinfo-kernelbase-0x2-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-kernelbase-0x4 sizeq r=1 e=0 cb=84
+observe muiinfo-kernelbase-0x4 r=1 e=0 cb=84 size=84 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=72:en-US
+observe muiinfo-kernelbase-0x4-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-kernelbase-0x8 sizeq r=0 e=122 cb=80
+observe muiinfo-kernelbase-0x8 r=0 e=122 cb=90 size=80 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe muiinfo-kernelbase-0x8-types main=1@72:0x10 mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-kernelbase-0xf sizeq r=0 e=122 cb=84
+observe muiinfo-kernelbase-0xf r=0 e=122 cb=88 size=84 ver=1 type=0x2 cks=f2ecbb2b7cef38bcaf4ce6c67eaa2748 scks=149b6464f0f73d694a3f46d7908ceec6 lang=72:en-US
+observe muiinfo-kernelbase-0xf-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-kernelbase-0x0 sizeq r=1 e=0 cb=80
+observe muiinfo-kernelbase-0x0 r=1 e=0 cb=80 size=80 ver=1 type=0x2 cks=f2ecbb2b7cef38bcaf4ce6c67eaa2748 scks=149b6464f0f73d694a3f46d7908ceec6 lang=0:-
+observe muiinfo-kernelbase-0x0-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-kernelbase-0x10 sizeq r=1 e=0 cb=80
+observe muiinfo-kernelbase-0x10 r=1 e=0 cb=80 size=80 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe muiinfo-kernelbase-0x10-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-ntdll-0x1 sizeq r=1 e=0 cb=80
+observe muiinfo-ntdll-0x1 r=1 e=0 cb=80 size=80 ver=1 type=0x2 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe muiinfo-ntdll-0x1-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-ntdll-0x2 sizeq r=1 e=0 cb=80
+observe muiinfo-ntdll-0x2 r=1 e=0 cb=80 size=80 ver=1 type=0x0 cks=c568f6b6a2f2e812254df9dacef5a5cd scks=6e6c01b0f1bfa11a5ca9aa0a6c12f392 lang=0:-
+observe muiinfo-ntdll-0x2-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-ntdll-0x4 sizeq r=1 e=0 cb=84
+observe muiinfo-ntdll-0x4 r=1 e=0 cb=84 size=84 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=72:en-US
+observe muiinfo-ntdll-0x4-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-ntdll-0x8 sizeq r=0 e=122 cb=80
+observe muiinfo-ntdll-0x8 r=0 e=122 cb=94 size=80 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe muiinfo-ntdll-0x8-types main=2@72:0xb,0x10 mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-ntdll-0xf sizeq r=0 e=122 cb=84
+observe muiinfo-ntdll-0xf r=0 e=122 cb=92 size=84 ver=1 type=0x2 cks=c568f6b6a2f2e812254df9dacef5a5cd scks=6e6c01b0f1bfa11a5ca9aa0a6c12f392 lang=72:en-US
+observe muiinfo-ntdll-0xf-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-ntdll-0x0 sizeq r=1 e=0 cb=80
+observe muiinfo-ntdll-0x0 r=1 e=0 cb=80 size=80 ver=1 type=0x2 cks=c568f6b6a2f2e812254df9dacef5a5cd scks=6e6c01b0f1bfa11a5ca9aa0a6c12f392 lang=0:-
+observe muiinfo-ntdll-0x0-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-ntdll-0x10 sizeq r=1 e=0 cb=80
+observe muiinfo-ntdll-0x10 r=1 e=0 cb=80 size=80 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe muiinfo-ntdll-0x10-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-exe-0x1 sizeq r=1 e=0 cb=80
+observe muiinfo-exe-0x1 r=1 e=0 cb=0 size=80 ver=1 type=0x1 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe muiinfo-exe-0x1-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-exe-0x2 sizeq r=0 e=1812 cb=0
+observe muiinfo-exe-0x2 r=0 e=1812 cb=0 size=80 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe muiinfo-exe-0x2-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-exe-0x4 sizeq r=0 e=1812 cb=0
+observe muiinfo-exe-0x4 r=0 e=1812 cb=0 size=80 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe muiinfo-exe-0x4-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-exe-0x8 sizeq r=0 e=1812 cb=0
+observe muiinfo-exe-0x8 r=0 e=1812 cb=0 size=80 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe muiinfo-exe-0x8-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-exe-0xf sizeq r=1 e=0 cb=80
+observe muiinfo-exe-0xf r=1 e=0 cb=0 size=80 ver=1 type=0x1 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe muiinfo-exe-0xf-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-exe-0x0 sizeq r=1 e=0 cb=80
+observe muiinfo-exe-0x0 r=1 e=0 cb=0 size=80 ver=1 type=0x1 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe muiinfo-exe-0x0-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-exe-0x10 sizeq r=0 e=1812 cb=0
+observe muiinfo-exe-0x10 r=0 e=1812 cb=0 size=80 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe muiinfo-exe-0x10-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-gen-0x1 sizeq r=1 e=0 cb=80
+observe muiinfo-gen-0x1 r=1 e=0 cb=0 size=80 ver=1 type=0x1 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe muiinfo-gen-0x1-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-gen-0x2 sizeq r=0 e=1813 cb=0
+observe muiinfo-gen-0x2 r=0 e=1813 cb=0 size=80 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe muiinfo-gen-0x2-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-gen-0x4 sizeq r=0 e=1813 cb=0
+observe muiinfo-gen-0x4 r=0 e=1813 cb=0 size=80 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe muiinfo-gen-0x4-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-gen-0x8 sizeq r=0 e=1813 cb=0
+observe muiinfo-gen-0x8 r=0 e=1813 cb=0 size=80 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe muiinfo-gen-0x8-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-gen-0xf sizeq r=1 e=0 cb=80
+observe muiinfo-gen-0xf r=1 e=0 cb=0 size=80 ver=1 type=0x1 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe muiinfo-gen-0xf-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-gen-0x0 sizeq r=1 e=0 cb=80
+observe muiinfo-gen-0x0 r=1 e=0 cb=0 size=80 ver=1 type=0x1 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe muiinfo-gen-0x0-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-gen-0x10 sizeq r=0 e=1813 cb=0
+observe muiinfo-gen-0x10 r=0 e=1813 cb=0 size=80 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe muiinfo-gen-0x10-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-missing-0x1 sizeq r=0 e=2 cb=0
+observe muiinfo-missing-0x1 r=0 e=2 cb=0 size=80 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe muiinfo-missing-0x1-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-missing-0x2 sizeq r=0 e=2 cb=0
+observe muiinfo-missing-0x2 r=0 e=2 cb=0 size=80 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe muiinfo-missing-0x2-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-missing-0x4 sizeq r=0 e=2 cb=0
+observe muiinfo-missing-0x4 r=0 e=2 cb=0 size=80 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe muiinfo-missing-0x4-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-missing-0x8 sizeq r=0 e=2 cb=0
+observe muiinfo-missing-0x8 r=0 e=2 cb=0 size=80 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe muiinfo-missing-0x8-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-missing-0xf sizeq r=0 e=2 cb=0
+observe muiinfo-missing-0xf r=0 e=2 cb=0 size=80 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe muiinfo-missing-0xf-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-missing-0x0 sizeq r=0 e=2 cb=0
+observe muiinfo-missing-0x0 r=0 e=2 cb=0 size=80 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe muiinfo-missing-0x0-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-missing-0x10 sizeq r=0 e=2 cb=0
+observe muiinfo-missing-0x10 r=0 e=2 cb=0 size=80 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe muiinfo-missing-0x10-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-satellite-0x1 sizeq r=1 e=0 cb=80
+observe muiinfo-satellite-0x1 r=1 e=0 cb=80 size=80 ver=1 type=0x4 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe muiinfo-satellite-0x1-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-satellite-0x2 sizeq r=1 e=0 cb=80
+observe muiinfo-satellite-0x2 r=1 e=0 cb=80 size=80 ver=1 type=0x0 cks=f2ecbb2b7cef38bcaf4ce6c67eaa2748 scks=149b6464f0f73d694a3f46d7908ceec6 lang=0:-
+observe muiinfo-satellite-0x2-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-satellite-0x4 sizeq r=1 e=0 cb=84
+observe muiinfo-satellite-0x4 r=1 e=0 cb=84 size=84 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=72:en-US
+observe muiinfo-satellite-0x4-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-satellite-0x8 sizeq r=0 e=122 cb=80
+observe muiinfo-satellite-0x8 r=0 e=122 cb=110 size=80 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe muiinfo-satellite-0x8-types main=0@0:- mainnames@0:- mui=2@72:0xb,0x10 muinames@0:-
+observe muiinfo-satellite-0xf sizeq r=0 e=122 cb=84
+observe muiinfo-satellite-0xf r=0 e=122 cb=92 size=84 ver=1 type=0x4 cks=f2ecbb2b7cef38bcaf4ce6c67eaa2748 scks=149b6464f0f73d694a3f46d7908ceec6 lang=72:en-US
+observe muiinfo-satellite-0xf-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-satellite-0x0 sizeq r=1 e=0 cb=80
+observe muiinfo-satellite-0x0 r=1 e=0 cb=80 size=80 ver=1 type=0x4 cks=f2ecbb2b7cef38bcaf4ce6c67eaa2748 scks=149b6464f0f73d694a3f46d7908ceec6 lang=0:-
+observe muiinfo-satellite-0x0-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe muiinfo-satellite-0x10 sizeq r=1 e=0 cb=80
+observe muiinfo-satellite-0x10 r=1 e=0 cb=80 size=80 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe muiinfo-satellite-0x10-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe begin-muiconfig 
+observe muiconfig-kernelbase-path %SystemRoot%\system32\kernelbase.dll
+observe muiconfig-kernelbase via=raw read=0 pe=1 found=yes lang=0x409 size=216 cp=0
+observe muiconfig-kernelbase-dw-0x0 0xfecdfecd
+observe muiconfig-kernelbase-dw-0x4 0xd8
+observe muiconfig-kernelbase-dw-0x8 0x10000
+observe muiconfig-kernelbase-dw-0xc 0x0
+observe muiconfig-kernelbase-dw-0x10 0x11
+observe muiconfig-kernelbase-dw-0x14 0x0
+observe muiconfig-kernelbase-dw-0x18 0x2
+observe muiconfig-kernelbase-dw-0x1c 0x64649b14
+observe muiconfig-kernelbase-dw-0x20 0x693df7f0
+observe muiconfig-kernelbase-dw-0x24 0xd7463f4a
+observe muiconfig-kernelbase-dw-0x28 0xc6ee8c90
+observe muiconfig-kernelbase-dw-0x2c 0x2bbbecf2
+observe muiconfig-kernelbase-dw-0x30 0xbc38ef7c
+observe muiconfig-kernelbase-dw-0x34 0xc6e64caf
+observe muiconfig-kernelbase-dw-0x38 0x4827aa7e
+observe muiconfig-kernelbase-dw-0x3c 0x0
+observe muiconfig-kernelbase-dw-0x40 0x0
+observe muiconfig-kernelbase-dw-0x44 0x0
+observe muiconfig-kernelbase-dw-0x48 0x0
+observe muiconfig-kernelbase-dw-0x4c 0x0
+observe muiconfig-kernelbase-dw-0x50 0x0
+observe muiconfig-kernelbase-dw-0x54 0x88
+observe muiconfig-kernelbase-dw-0x58 0xe
+observe muiconfig-kernelbase-dw-0x5c 0x98
+observe muiconfig-kernelbase-dw-0x60 0x4
+observe muiconfig-kernelbase-dw-0x64 0xa0
+observe muiconfig-kernelbase-dw-0x68 0x1e
+observe muiconfig-kernelbase-dw-0x6c 0xc0
+observe muiconfig-kernelbase-dw-0x70 0x8
+observe muiconfig-kernelbase-dw-0x74 0x0
+observe muiconfig-kernelbase-dw-0x78 0x0
+observe muiconfig-kernelbase-dw-0x7c 0xc8
+observe muiconfig-kernelbase-dw-0x80 0xc
+observe muiconfig-kernelbase-dw-0x84 0x0
+observe muiconfig-kernelbase-pair-0 at=0x48 off=0x0 size=0 in-range=yes utf16=(empty)
+observe muiconfig-kernelbase-pair-1 at=0x50 off=0x0 size=136 in-range=yes utf16=\ufecd\ufecd\u00d8\u0000\u0000\u0001\u0000\u0000\u0011\u0000\u0000\u0000\u0002\u0000\u9b14\u6464\uf7f0\u693d\u3f4a\ud746\u8c90\uc6ee\uecf2\u2bbb\uef7c\ubc38\u4caf\uc6e6\uaa7e\u4827\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0088\u0000\u000e\u0000\u0098\u0000
+observe muiconfig-kernelbase-pair-2 at=0x58 off=0xe size=152 in-range=yes utf16=\u0000\u0011\u0000\u0000\u0000\u0002\u0000\u9b14\u6464\uf7f0\u693d\u3f4a\ud746\u8c90\uc6ee\uecf2\u2bbb\uef7c\ubc38\u4caf\uc6e6\uaa7e\u4827\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0088\u0000\u000e\u0000\u0098\u0000\u0004\u0000\u00a0\u0000\u001e\u0000\u00c0
+observe muiconfig-kernelbase-pair-3 at=0x60 off=0x4 size=160 in-range=yes utf16=\u00d8\u0000\u0000\u0001\u0000\u0000\u0011\u0000\u0000\u0000\u0002\u0000\u9b14\u6464\uf7f0\u693d\u3f4a\ud746\u8c90\uc6ee\uecf2\u2bbb\uef7c\ubc38\u4caf\uc6e6\uaa7e\u4827\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0088\u0000\u000e\u0000\u0098\u0000\u0004\u0000
+observe muiconfig-kernelbase-pair-4 at=0x68 off=0x1e size=192 in-range=no utf16=-
+observe muiconfig-kernelbase-pair-5 at=0x70 off=0x8 size=0 in-range=yes utf16=(empty)
+observe muiconfig-kernelbase-pair-6 at=0x78 off=0x0 size=200 in-range=yes utf16=\ufecd\ufecd\u00d8\u0000\u0000\u0001\u0000\u0000\u0011\u0000\u0000\u0000\u0002\u0000\u9b14\u6464\uf7f0\u693d\u3f4a\ud746\u8c90\uc6ee\uecf2\u2bbb\uef7c\ubc38\u4caf\uc6e6\uaa7e\u4827\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0088\u0000\u000e\u0000\u0098\u0000
+observe muiconfig-kernelbase-pair-7 at=0x80 off=0xc size=0 in-range=yes utf16=(empty)
+observe muiconfig-kernelbase-row-0x88 4d005500490000000000000000000000
+observe muiconfig-kernelbase-row-0x98 10000000000000004d004f0046004400
+observe muiconfig-kernelbase-row-0xa8 41005400410000004d00550049000000
+observe muiconfig-kernelbase-row-0xb8 00000000000000000b00000010000000
+observe muiconfig-kernelbase-row-0xc8 65006e002d0055005300000000000000
+observe muiconfig-kernelbase-image found=yes size=216 same=yes
+observe muiconfig-kernelbase-datafile load=ok found=yes size=216 same=yes
+observe muiconfig-satellite-source GetFileMUIPath r=1 e=0
+observe muiconfig-satellite-path %SystemRoot%\system32\en-US\kernelbase.dll.mui
+observe muiconfig-satellite via=raw read=0 pe=-1 found=no lang=0x0 size=0 cp=0
+observe muiconfig-satellite-datafile load=ok found=yes size=192 same=no
+observe begin-ldrres 
+observe ldrres-LdrRscIsTypeExist no-public-prototype export=yes
+observe ldrres-LdrSetMUICacheType no-public-prototype export=yes
+observe ldrres-LdrAccessOutOfProcessResource no-public-prototype export=no
+observe ldrres-enabled missing
+observe ldrres-kernelbase-msg-find-0x0 st=0x0 buf=mapped-other len=1075360 culture=en-US clen=6 data=c502000000000000 same=yes
+observe ldrres-kernelbase-msg-find-0x100 st=0x0 buf=mapped-other len=1075360 culture=en-US clen=6 data=c502000000000000 same=yes
+observe ldrres-kernelbase-msg-find-0x200 st=0xc000007b buf=sentinel len=sentinel culture=sentinel clen=64 data=- same=no
+observe ldrres-kernelbase-msg-find-0x400 st=0xc000000d buf=sentinel len=sentinel culture=sentinel clen=64 data=- same=no
+observe ldrres-kernelbase-msg-find-0x0-0409 st=0x0 buf=mapped-other len=1075360 culture=en-US clen=6 data=c502000000000000 same=yes
+observe ldrres-kernelbase-msg-find-0x0-0407 st=0xc00b0001 buf=sentinel len=sentinel culture=sentinel clen=64 data=- same=no
+observe ldrres-kernelbase-msg-find-0x0-noculture st=0x0 buf=mapped-other len=1075360 culture=(null) clen=(null) data=c502000000000000 same=yes
+observe ldrres-kernelbase-msg-search-3-0x0 st=0x0 buf=mapped-other len=1075360 culture=en-US clen=6 data=c502000000000000 same=yes
+observe ldrres-kernelbase-msg-search-3-0x100 st=0x0 buf=mapped-other len=1075360 culture=en-US clen=6 data=c502000000000000 same=yes
+observe ldrres-kernelbase-msg-search-2-0x2 st=0x0 buf=mapped-other len=sentinel culture=en-US clen=6 data=- same=no
+observe ldrres-kernelbase-msg-dir st=0x0 dir=mapped-other named=0 ids=1 keys=0x409 culture=en-US clen=6
+observe ldrres-kernelbase-mui-find-0x0 st=0x0 buf=image-self+0x3b2470 len=216 culture=en-US clen=6 data=cdfecdfed8000000 same=yes
+observe ldrres-kernelbase-mui-find-0x100 st=0x0 buf=image-self+0x3b2470 len=216 culture=en-US clen=6 data=cdfecdfed8000000 same=yes
+observe ldrres-kernelbase-mui-find-0x200 st=0xc000007b buf=sentinel len=sentinel culture=sentinel clen=64 data=- same=no
+observe ldrres-kernelbase-mui-find-0x400 st=0xc000000d buf=sentinel len=sentinel culture=sentinel clen=64 data=- same=no
+observe ldrres-kernelbase-mui-find-0x0-0409 st=0x0 buf=mapped-other len=192 culture=en-US clen=6 data=cdfecdfec0000000 same=yes
+observe ldrres-kernelbase-mui-find-0x0-0407 st=0xc0000204 buf=sentinel len=sentinel culture=sentinel clen=64 data=- same=no
+observe ldrres-kernelbase-mui-find-0x0-noculture st=0x0 buf=image-self+0x3b2470 len=216 culture=(null) clen=(null) data=cdfecdfed8000000 same=yes
+observe ldrres-kernelbase-mui-search-3-0x0 st=0x0 buf=image-self+0x3b2470 len=216 culture=en-US clen=6 data=cdfecdfed8000000 same=yes
+observe ldrres-kernelbase-mui-search-3-0x100 st=0x0 buf=image-self+0x3b2470 len=216 culture=en-US clen=6 data=cdfecdfed8000000 same=yes
+observe ldrres-kernelbase-mui-search-2-0x2 st=0x0 buf=mapped-other len=sentinel culture=en-US clen=6 data=- same=no
+observe ldrres-kernelbase-mui-dir st=0x0 dir=mapped-other named=0 ids=1 keys=0x409 culture=en-US clen=6
+observe ldrres-kernelbase-release-0x0 st=0x0
+observe ldrres-kernelbase-release-0x100 st=0x0
+observe ldrres-kernelbase-rcconfig-0-noalt st=0x0 out=image-self+0x3b2470 first=0xfecdfecd,0xd8,0x10000,0x0,0x11,0x0,0x2,0x64649b14 other-qwords-changed=0
+observe ldrres-kernelbase-rcconfig-0-alt st=0x0 out=image-self+0x3b2470 first=0xfecdfecd,0xd8,0x10000,0x0,0x11,0x0,0x2,0x64649b14 other-qwords-changed=0
+observe ldrres-kernelbase-rcconfig-1024-noalt st=0xc000007b out=sentinel other-qwords-changed=0
+observe ldrres-kernelbase-rcconfig-1024-alt st=0x0 out=image-self+0x3b2470 first=0xfecdfecd,0xd8,0x10000,0x0,0x11,0x0,0x2,0x64649b14 other-qwords-changed=0
+observe ldrres-kernelbase-mapsize-false size=4132864 eq-image=no
+observe ldrres-kernelbase-mapsize-true size=4132864 eq-image=no
+observe ldrres-kernelbase-resdir st=0x0 dir=image-self+0x3b2000 at-resource-rva=yes hdrs=image-self+0x108 at-nt=yes
+observe ldrres-gen-tag-find-0x0 st=0x0 buf=image-self+0x2338 len=14 culture=(empty) clen=1 data=0000 same=yes
+observe ldrres-gen-tag-find-0x100 st=0x0 buf=image-self+0x2338 len=14 culture=(empty) clen=1 data=0000 same=yes
+observe ldrres-gen-tag-find-0x200 st=0xc000008a buf=sentinel len=sentinel culture=sentinel clen=64 data=- same=no
+observe ldrres-gen-tag-find-0x400 st=0xc000000d buf=sentinel len=sentinel culture=sentinel clen=64 data=- same=no
+observe ldrres-gen-tag-find-0x0-0409 st=0x0 buf=image-self+0x2368 len=14 culture=en-US clen=6 data=0409 same=yes
+observe ldrres-gen-tag-find-0x0-0407 st=0x0 buf=image-self+0x2358 len=14 culture=de-DE clen=6 data=0407 same=yes
+observe ldrres-gen-tag-find-0x0-noculture st=0x0 buf=image-self+0x2338 len=14 culture=(null) clen=(null) data=0000 same=yes
+observe ldrres-gen-tag-search-3-0x0 st=0x0 buf=image-self+0x2338 len=14 culture=(empty) clen=1 data=0000 same=yes
+observe ldrres-gen-tag-search-3-0x100 st=0x0 buf=image-self+0x2338 len=14 culture=(empty) clen=1 data=0000 same=yes
+observe ldrres-gen-tag-search-2-0x2 st=0x0 buf=image-self+0x2088 len=sentinel culture=(empty) clen=1 data=- same=no
+observe ldrres-gen-tag-dir st=0x0 dir=image-self+0x2088 named=0 ids=6 keys=0x0,0x400,0x407,0x409,0x410,0x809 culture=(empty) clen=1
+observe ldrres-gen-str-find-0x0 st=0x0 buf=image-self+0x2408 len=56 culture=(empty) clen=1 data=0000 same=yes
+observe ldrres-gen-str-find-0x100 st=0x0 buf=image-self+0x2408 len=56 culture=(empty) clen=1 data=0000 same=yes
+observe ldrres-gen-str-find-0x200 st=0xc000008a buf=sentinel len=sentinel culture=sentinel clen=64 data=- same=no
+observe ldrres-gen-str-find-0x400 st=0xc000000d buf=sentinel len=sentinel culture=sentinel clen=64 data=- same=no
+observe ldrres-gen-str-find-0x0-0409 st=0x0 buf=image-self+0x24a8 len=44 culture=en-US clen=6 data=0409 same=yes
+observe ldrres-gen-str-find-0x0-0407 st=0x0 buf=image-self+0x2470 len=56 culture=de-DE clen=6 data=0407 same=yes
+observe ldrres-gen-str-find-0x0-noculture st=0x0 buf=image-self+0x2408 len=56 culture=(null) clen=(null) data=0000 same=yes
+observe ldrres-gen-str-search-3-0x0 st=0x0 buf=image-self+0x2408 len=56 culture=(empty) clen=1 data=0000 same=yes
+observe ldrres-gen-str-search-3-0x100 st=0x0 buf=image-self+0x2408 len=56 culture=(empty) clen=1 data=0000 same=yes
+observe ldrres-gen-str-search-2-0x2 st=0x0 buf=image-self+0x2150 len=sentinel culture=(empty) clen=1 data=- same=no
+observe ldrres-gen-str-dir st=0x0 dir=image-self+0x2150 named=0 ids=6 keys=0x0,0x400,0x407,0x409,0x410,0x809 culture=(empty) clen=1
+observe ldrres-gen-release-0x0 st=0x0
+observe ldrres-gen-release-0x100 st=0x0
+observe ldrres-gen-rcconfig-0-noalt st=0xc000008a out=sentinel other-qwords-changed=0
+observe ldrres-gen-rcconfig-0-alt st=0xc000008a out=sentinel other-qwords-changed=0
+observe ldrres-gen-rcconfig-1024-noalt st=0xc000007b out=sentinel other-qwords-changed=0
+observe ldrres-gen-rcconfig-1024-alt st=0xc000008a out=sentinel other-qwords-changed=0
+observe ldrres-gen-mapsize-false size=12288 eq-image=yes
+observe ldrres-gen-mapsize-true size=12288 eq-image=yes
+observe ldrres-gen-resdir st=0x0 dir=image-self+0x2000 at-resource-rva=yes hdrs=image-self+0x80 at-nt=yes
+observe ldrres-kernelbase-loadalt st=0x0 base=mapped-other size=1384448
+observe ldrres-kernelbase-loadalt-0000 st=0xc000000d base=sentinel size=sentinel
+observe ldrres-kernelbase-loadalt-0409 st=0x0 base=mapped-other size=1384448
+observe ldrres-kernelbase-loadalt-0407 st=0xc0000034 base=null size=sentinel
+observe ldrres-kernelbase-unloadalt ret=0x1
+observe ldrres-kernelbase-unloadalt-ex ret=0x0
+observe ldrres-kernelbase-after-unload found=yes
+observe ldrres-gen-loadalt st=0xc000003a base=null size=sentinel
+observe ldrres-gen-loadalt-0000 st=0xc000000d base=sentinel size=sentinel
+observe ldrres-gen-loadalt-0409 st=0xc00b0006 base=null size=sentinel
+observe ldrres-gen-loadalt-0407 st=0xc000003a base=null size=sentinel
+observe ldrres-gen-unloadalt ret=0x1
+observe ldrres-gen-unloadalt-ex ret=0x0
+observe ldrres-gen-after-unload found=yes
+observe ldrres-flushalt ret=0x1
+observe ldrres-enabled-after missing
+observe begin-indirect 
+observe indirect-sh-shlwapi-shell32-21770 hr=0x0 text=Documents
+observe indirect-sh-kernelbase-shell32-21770 hr=0x0 text=Documents
+observe indirect-sh-shlwapi-shell32-8964 hr=0x0 text=Recycle\u0020Bin
+observe indirect-sh-kernelbase-shell32-8964 hr=0x0 text=Recycle\u0020Bin
+observe indirect-sh-shlwapi-shell32-rel hr=0x0 text=Documents
+observe indirect-sh-kernelbase-shell32-rel hr=0x0 text=Documents
+observe indirect-sh-shlwapi-shell32-comment hr=0x0 text=Documents
+observe indirect-sh-kernelbase-shell32-comment hr=0x0 text=Documents
+observe indirect-sh-shlwapi-shell32-noneg hr=0x80004005 text=(empty)
+observe indirect-sh-kernelbase-shell32-noneg hr=0x80004005 text=(empty)
+observe indirect-sh-shlwapi-gen-1 hr=0x0 text=0000:1
+observe indirect-sh-kernelbase-gen-1 hr=0x0 text=0000:1
+observe indirect-sh-shlwapi-gen-16 hr=0x0 text=0407:16
+observe indirect-sh-kernelbase-gen-16 hr=0x0 text=0407:16
+observe indirect-sh-shlwapi-gen-2 hr=0x80004005 text=(empty)
+observe indirect-sh-kernelbase-gen-2 hr=0x80004005 text=(empty)
+observe indirect-sh-shlwapi-gen-5 hr=0x80004005 text=(empty)
+observe indirect-sh-kernelbase-gen-5 hr=0x80004005 text=(empty)
+observe indirect-sh-shlwapi-gen-999 hr=0x80004005 text=(empty)
+observe indirect-sh-kernelbase-gen-999 hr=0x80004005 text=(empty)
+observe indirect-sh-shlwapi-literal hr=0x0 text=plain\u0020text
+observe indirect-sh-kernelbase-literal hr=0x0 text=plain\u0020text
+observe indirect-sh-shlwapi-at hr=0x80004005 text=(empty)
+observe indirect-sh-kernelbase-at hr=0x80004005 text=(empty)
+observe indirect-sh-shlwapi-noid hr=0x80004005 text=(empty)
+observe indirect-sh-kernelbase-noid hr=0x80004005 text=(empty)
+observe indirect-sh-shlwapi-badid hr=0x80004005 text=(empty)
+observe indirect-sh-kernelbase-badid hr=0x80004005 text=(empty)
+observe indirect-sh-shlwapi-nofile hr=0x80004005 text=(empty)
+observe indirect-sh-kernelbase-nofile hr=0x80004005 text=(empty)
+observe indirect-sh-shlwapi-missing hr=0x80004005 text=(empty)
+observe indirect-sh-kernelbase-missing hr=0x80004005 text=(empty)
+observe indirect-sh-shlwapi-package hr=0x80070490 text=sentinel
+observe indirect-sh-kernelbase-package hr=0x80070490 text=sentinel
+observe indirect-sh-shlwapi-empty hr=0x0 text=(empty)
+observe indirect-sh-kernelbase-empty hr=0x0 text=(empty)
+observe indirect-sh-shlwapi-shell32-21770-cch0 hr=0x80004005 text=sentinel
+observe indirect-sh-shlwapi-shell32-21770-cch1 hr=0x80004005 text=(empty)
+observe indirect-sh-shlwapi-shell32-21770-cch4 hr=0x80004005 text=(empty)
+observe indirect-sh-shlwapi-gen-1-cch4 hr=0x80004005 text=(empty)
+observe indirect-sh-shlwapi-literal-cch4 hr=0x0 text=pla
+observe indirect-sh-kernelbase-shell32-21770-cch4 hr=0x80004005 text=(empty)
+observe indirect-reg-shell32-21770 ret=0 cb=20 text=Documents
+observe indirect-reg-shell32-8964 ret=0 cb=24 text=Recycle\u0020Bin
+observe indirect-reg-shell32-rel ret=2 cb=sentinel text=sentinel
+observe indirect-reg-shell32-comment ret=0 cb=20 text=Documents
+observe indirect-reg-shell32-noneg ret=13 cb=sentinel text=sentinel
+observe indirect-reg-gen-1 ret=0 cb=14 text=0000:1
+observe indirect-reg-gen-16 ret=0 cb=16 text=0407:16
+observe indirect-reg-gen-2 ret=1168 cb=sentinel text=sentinel
+observe indirect-reg-gen-5 ret=1168 cb=sentinel text=sentinel
+observe indirect-reg-gen-999 ret=1814 cb=sentinel text=sentinel
+observe indirect-reg-literal ret=13 cb=sentinel text=sentinel
+observe indirect-reg-at ret=13 cb=sentinel text=sentinel
+observe indirect-reg-noid ret=13 cb=sentinel text=sentinel
+observe indirect-reg-badid ret=13 cb=sentinel text=sentinel
+observe indirect-reg-nofile ret=2 cb=sentinel text=sentinel
+observe indirect-reg-missing ret=2 cb=sentinel text=sentinel
+observe indirect-reg-package ret=1168 cb=sentinel text=sentinel
+observe indirect-reg-empty ret=13 cb=sentinel text=sentinel
+observe indirect-reg-shell32-21770-sizeq ret=234 cb=20 text=(null)
+observe indirect-reg-shell32-21770-cb8 ret=234 cb=20 text=sentinel
+observe indirect-reg-shell32-21770-cb8-trunc ret=87 cb=sentinel text=sentinel
+observe indirect-reg-shell32-21770-cb8-trunc-null ret=87 cb=sentinel text=(null)
+observe indirect-reg-shell32-21770-odd ret=87 cb=sentinel text=sentinel
+observe indirect-reg-shell32-21770-flag2 ret=87 cb=sentinel text=sentinel
+observe indirect-reg-shell32-21770-sz ret=0 cb=20 text=Documents
+observe indirect-reg-value-dword ret=13 cb=sentinel text=sentinel
+observe indirect-reg-value-absent ret=2 cb=sentinel text=sentinel
+observe indirect-reg-value-reldir-null ret=2 cb=sentinel text=sentinel
+observe indirect-reg-value-reldir-sysdir ret=0 cb=20 text=Documents
+observe indirect-reg-value-reldir-work ret=2 cb=sentinel text=sentinel
+observe indirect-reg-value-default ret=2 cb=sentinel text=sentinel
+observe indirect-rega-shell32-21770 ret=120 cb=sentinel first=aaaaaaaa
+observe begin-satellite 
+observe satellite-process-clear 1 0 n=sentinel
+observe satellite-realmui-path %SystemRoot%\system32\en-US\kernelbase.dll.mui
+observe satellite-realmui load=ok found=yes size=192
+observe satellite-realmui-dw-0x0 0xfecdfecd
+observe satellite-realmui-dw-0x4 0xc0
+observe satellite-realmui-dw-0x8 0x10000
+observe satellite-realmui-dw-0xc 0x0
+observe satellite-realmui-dw-0x10 0x12
+observe satellite-realmui-dw-0x14 0x0
+observe satellite-realmui-dw-0x18 0x0
+observe satellite-realmui-dw-0x1c 0x64649b14
+observe satellite-realmui-dw-0x20 0x693df7f0
+observe satellite-realmui-dw-0x24 0xd7463f4a
+observe satellite-realmui-dw-0x28 0xc6ee8c90
+observe satellite-realmui-dw-0x2c 0x2bbbecf2
+observe satellite-realmui-dw-0x30 0xbc38ef7c
+observe satellite-realmui-dw-0x34 0xc6e64caf
+observe satellite-realmui-dw-0x38 0x4827aa7e
+observe satellite-realmui-dw-0x3c 0x0
+observe satellite-realmui-dw-0x40 0x0
+observe satellite-realmui-dw-0x44 0x0
+observe satellite-realmui-dw-0x48 0x0
+observe satellite-realmui-dw-0x4c 0x0
+observe satellite-realmui-dw-0x50 0x0
+observe satellite-realmui-dw-0x54 0x88
+observe satellite-realmui-dw-0x58 0x1e
+observe satellite-realmui-dw-0x5c 0xa8
+observe satellite-realmui-dw-0x60 0x8
+observe satellite-realmui-dw-0x64 0x0
+observe satellite-realmui-dw-0x68 0x0
+observe satellite-realmui-dw-0x6c 0x0
+observe satellite-realmui-dw-0x70 0x0
+observe satellite-realmui-dw-0x74 0xb0
+observe satellite-realmui-dw-0x78 0xc
+observe satellite-realmui-dw-0x7c 0x0
+observe satellite-realmui-dw-0x80 0x0
+observe satellite-realmui-dw-0x84 0x0
+observe satellite-realmui-pair-0 at=0x48 off=0x0 size=0 in-range=yes utf16=(empty)
+observe satellite-realmui-pair-1 at=0x50 off=0x0 size=136 in-range=yes utf16=\ufecd\ufecd\u00c0\u0000\u0000\u0001\u0000\u0000\u0012\u0000\u0000\u0000\u0000\u0000\u9b14\u6464\uf7f0\u693d\u3f4a\ud746\u8c90\uc6ee\uecf2\u2bbb\uef7c\ubc38\u4caf\uc6e6\uaa7e\u4827\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0088\u0000\u001e\u0000\u00a8\u0000
+observe satellite-realmui-pair-2 at=0x58 off=0x1e size=168 in-range=no utf16=-
+observe satellite-realmui-pair-3 at=0x60 off=0x8 size=0 in-range=yes utf16=(empty)
+observe satellite-realmui-pair-4 at=0x68 off=0x0 size=0 in-range=yes utf16=(empty)
+observe satellite-realmui-pair-5 at=0x70 off=0x0 size=176 in-range=yes utf16=\ufecd\ufecd\u00c0\u0000\u0000\u0001\u0000\u0000\u0012\u0000\u0000\u0000\u0000\u0000\u9b14\u6464\uf7f0\u693d\u3f4a\ud746\u8c90\uc6ee\uecf2\u2bbb\uef7c\ubc38\u4caf\uc6e6\uaa7e\u4827\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0088\u0000\u001e\u0000\u00a8\u0000
+observe satellite-realmui-pair-6 at=0x78 off=0xc size=0 in-range=yes utf16=(empty)
+observe satellite-realmui-pair-7 at=0x80 off=0x0 size=0 in-range=yes utf16=(empty)
+observe satellite-realmui-row-0x88 4d004f00460044004100540041000000
+observe satellite-realmui-row-0x98 4d005500490000000000000000000000
+observe satellite-realmui-row-0xa8 0b0000001000000065006e002d005500
+observe satellite-realmui-row-0xb8 5300000000000000
+observe satellite-int-write 0
+observe satellite-ext-write 0
+observe satellite-int-muiinfo-ln-0x1 sizeq r=1 e=0 cb=80
+observe satellite-int-muiinfo-ln-0x1 r=1 e=0 cb=80 size=80 ver=1 type=0x2 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe satellite-int-muiinfo-ln-0x1-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe satellite-int-muiinfo-ln-0x2 sizeq r=1 e=0 cb=80
+observe satellite-int-muiinfo-ln-0x2 r=1 e=0 cb=80 size=80 ver=1 type=0x0 cks=404142434445464748494a4b4c4d4e4f scks=808182838485868788898a8b8c8d8e8f lang=0:-
+observe satellite-int-muiinfo-ln-0x2-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe satellite-int-muiinfo-ln-0x4 sizeq r=1 e=0 cb=84
+observe satellite-int-muiinfo-ln-0x4 r=1 e=0 cb=84 size=84 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=72:en-US
+observe satellite-int-muiinfo-ln-0x4-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe satellite-int-muiinfo-ln-0x8 sizeq r=0 e=122 cb=80
+observe satellite-int-muiinfo-ln-0x8 r=0 e=122 cb=100 size=80 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe satellite-int-muiinfo-ln-0x8-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe satellite-int-muiinfo-ln-0xf sizeq r=0 e=122 cb=84
+observe satellite-int-muiinfo-ln-0xf r=0 e=122 cb=112 size=84 ver=1 type=0x2 cks=404142434445464748494a4b4c4d4e4f scks=808182838485868788898a8b8c8d8e8f lang=72:en-US
+observe satellite-int-muiinfo-ln-0xf-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe satellite-int-muiinfo-it-0x1 sizeq r=1 e=0 cb=80
+observe satellite-int-muiinfo-it-0x1 r=1 e=0 cb=80 size=80 ver=1 type=0x4 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe satellite-int-muiinfo-it-0x1-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe satellite-int-muiinfo-it-0x2 sizeq r=1 e=0 cb=80
+observe satellite-int-muiinfo-it-0x2 r=1 e=0 cb=80 size=80 ver=1 type=0x0 cks=404142434445464748494a4b4c4d4e4f scks=808182838485868788898a8b8c8d8e8f lang=0:-
+observe satellite-int-muiinfo-it-0x2-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe satellite-int-muiinfo-it-0x4 sizeq r=1 e=0 cb=84
+observe satellite-int-muiinfo-it-0x4 r=1 e=0 cb=84 size=84 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=72:it-IT
+observe satellite-int-muiinfo-it-0x4-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe satellite-int-muiinfo-it-0x8 sizeq r=1 e=0 cb=80
+observe satellite-int-muiinfo-it-0x8 r=1 e=0 cb=80 size=80 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe satellite-int-muiinfo-it-0x8-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe satellite-int-muiinfo-it-0xf sizeq r=1 e=0 cb=84
+observe satellite-int-muiinfo-it-0xf r=1 e=0 cb=84 size=84 ver=1 type=0x4 cks=404142434445464748494a4b4c4d4e4f scks=808182838485868788898a8b8c8d8e8f lang=72:it-IT
+observe satellite-int-muiinfo-it-0xf-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe satellite-int-muiinfo-de-0x1 sizeq r=1 e=0 cb=80
+observe satellite-int-muiinfo-de-0x1 r=1 e=0 cb=80 size=80 ver=1 type=0x4 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe satellite-int-muiinfo-de-0x1-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe satellite-int-muiinfo-de-0x2 sizeq r=1 e=0 cb=80
+observe satellite-int-muiinfo-de-0x2 r=1 e=0 cb=80 size=80 ver=1 type=0x0 cks=404142434445464748494a4b4c4d4e4f scks=808182838485868788898a8b8c8d8e8f lang=0:-
+observe satellite-int-muiinfo-de-0x2-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe satellite-int-muiinfo-de-0x4 sizeq r=1 e=0 cb=84
+observe satellite-int-muiinfo-de-0x4 r=1 e=0 cb=84 size=84 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=72:de-DE
+observe satellite-int-muiinfo-de-0x4-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe satellite-int-muiinfo-de-0x8 sizeq r=1 e=0 cb=80
+observe satellite-int-muiinfo-de-0x8 r=1 e=0 cb=80 size=80 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe satellite-int-muiinfo-de-0x8-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe satellite-int-muiinfo-de-0xf sizeq r=1 e=0 cb=84
+observe satellite-int-muiinfo-de-0xf r=1 e=0 cb=84 size=84 ver=1 type=0x4 cks=404142434445464748494a4b4c4d4e4f scks=808182838485868788898a8b8c8d8e8f lang=72:de-DE
+observe satellite-int-muiinfo-de-0xf-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe satellite-int-default-load ok 0
+observe satellite-int-default-tui 0x409
+observe satellite-int-default-muipath-0x0 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-default-muipath-0x4 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-default-muipath-0x8 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-default-muipath-0x18 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-default-muipath-0x28 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-default-muipath-0x48 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-default-muipath-0x48 1 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-default-muipath-0 2 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-default-muipath-0x108 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-default-muipath-0x208 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-default-muipath-0x148 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-default-muipath-0x148 1 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-default-muipath-0 2 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-default-muipath-0x1 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-default-muipath-0xc 0 r=0 e=87 lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe satellite-int-default-muipath-in-it-IT 0 r=0 e=18 lang=it-IT lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-default-muipath-in-de-DE 0 r=0 e=18 lang=de-DE lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-default-muipath-in-fr-FR 0 r=0 e=18 lang=fr-FR lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-default-muipath-in-en-US 0 r=0 e=18 lang=en-US lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-default-findres -15100 str:-15105 main:main:0000
+observe satellite-int-default-findresex 0000:-15105 0400:-15105 0800:-15105 0409:-15105 0410:sat:it-IT 0407:sat:de-DE 040c:-15100 0010:-15100 0007:-15100
+observe satellite-int-default-findstrex 0000:-15105 0400:-15105 0800:-15105 0409:-15105 0410:it-IT:1 0407:de-DE:1 040c:-15105 0010:-15105 0007:-15105
+observe satellite-int-default-lsw-user32 1:0!15105 2:0!15105 3:0!15105 4:0!15105 5:0!15105 6:0!15105
+observe satellite-int-default-lsw-kernelbase 1:0!15105 2:0!15105 3:0!15105 4:0!15105 5:0!15105 6:0!15105
+observe satellite-int-default-ldrres-0x0 st=0xc00b0006 buf=sentinel len=sentinel culture=sentinel clen=64 data=-
+observe satellite-int-default-ldrres-0x410 st=0x0 buf=mapped-other len=9 culture=it-IT clen=6 data=sat:it-IT
+observe satellite-int-default-ldrres-0x407 st=0x0 buf=mapped-other len=9 culture=de-DE clen=6 data=sat:de-DE
+observe satellite-int-default-ldrres-0x409 st=0xc00b0006 buf=sentinel len=sentinel culture=sentinel clen=64 data=-
+observe satellite-int-default-ldrres-0x40c st=0xc00b0006 buf=sentinel len=sentinel culture=sentinel clen=64 data=-
+observe satellite-int-default-loadalt st=0xc00b0006 base=null size=sentinel
+observe satellite-int-default-loadalt-0x410 st=0x0 base=mapped-other size=4096
+observe satellite-int-default-loadalt-0x407 st=0x0 base=mapped-other size=4096
+observe satellite-int-default-loadalt-0x40c st=0xc00b0006 base=null size=sentinel
+observe satellite-int-default-loadalt-0x409 st=0xc00b0006 base=null size=sentinel
+observe satellite-int-default-unloadalt ret=0x1
+observe satellite-int-default-free 1 0
+observe satellite-int-thread-it-set 1 0 n=1
+observe satellite-int-thread-it-load ok 0
+observe satellite-int-thread-it-tui 0x410
+observe satellite-int-thread-it-muipath-0x0 0 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-thread-it-muipath-0x0 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-it-muipath-0x4 0 r=1 e=0 lang=0410 lcch=64 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-thread-it-muipath-0x4 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-it-muipath-0x8 0 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-thread-it-muipath-0x8 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-it-muipath-0x18 0 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-thread-it-muipath-0x18 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-it-muipath-0x28 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-it-muipath-0x48 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-thread-it-muipath-0x48 1 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-thread-it-muipath-0 2 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-it-muipath-0x108 0 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-thread-it-muipath-0x108 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-it-muipath-0x208 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-it-muipath-0x148 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-thread-it-muipath-0x148 1 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-thread-it-muipath-0 2 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-it-muipath-0x1 0 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-thread-it-muipath-0x1 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-it-muipath-0xc 0 r=0 e=87 lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe satellite-int-thread-it-muipath-in-it-IT 0 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-thread-it-muipath-in-it-IT 1 r=0 e=18 lang=it-IT lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-it-muipath-in-de-DE 0 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-thread-it-muipath-in-de-DE 1 r=0 e=18 lang=de-DE lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-it-muipath-in-fr-FR 0 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-thread-it-muipath-in-fr-FR 1 r=0 e=18 lang=fr-FR lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-it-muipath-in-en-US 0 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-thread-it-muipath-in-en-US 1 r=0 e=18 lang=en-US lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-it-findres sat:it-IT str:it-IT:1 main:main:0000
+observe satellite-int-thread-it-findresex 0000:sat:it-IT 0400:sat:it-IT 0800:sat:it-IT 0409:-15100 0410:sat:it-IT 0407:sat:de-DE 040c:-15100 0010:-15100 0007:-15100
+observe satellite-int-thread-it-findstrex 0000:it-IT:1 0400:it-IT:1 0800:it-IT:1 0409:-15105 0410:it-IT:1 0407:de-DE:1 040c:-15105 0010:-15105 0007:-15105
+observe satellite-int-thread-it-lsw-user32 1:7:it-IT:1 2:0!0 3:7:it-IT:3 4:0!0 5:0!0 6:0!0
+observe satellite-int-thread-it-lsw-kernelbase 1:7:it-IT:1 2:0!0 3:7:it-IT:3 4:0!0 5:0!0 6:0!0
+observe satellite-int-thread-it-ldrres-0x0 st=0x0 buf=mapped-other len=9 culture=it-IT clen=6 data=sat:it-IT
+observe satellite-int-thread-it-ldrres-0x410 st=0x0 buf=mapped-other len=9 culture=it-IT clen=6 data=sat:it-IT
+observe satellite-int-thread-it-ldrres-0x407 st=0x0 buf=mapped-other len=9 culture=de-DE clen=6 data=sat:de-DE
+observe satellite-int-thread-it-ldrres-0x409 st=0xc00b0006 buf=sentinel len=sentinel culture=sentinel clen=64 data=-
+observe satellite-int-thread-it-ldrres-0x40c st=0xc00b0006 buf=sentinel len=sentinel culture=sentinel clen=64 data=-
+observe satellite-int-thread-it-loadalt st=0x0 base=mapped-other size=4096
+observe satellite-int-thread-it-loadalt-0x410 st=0x0 base=mapped-other size=4096
+observe satellite-int-thread-it-loadalt-0x407 st=0x0 base=mapped-other size=4096
+observe satellite-int-thread-it-loadalt-0x40c st=0xc00b0006 base=null size=sentinel
+observe satellite-int-thread-it-loadalt-0x409 st=0xc00b0006 base=null size=sentinel
+observe satellite-int-thread-it-unloadalt ret=0x1
+observe satellite-int-thread-it-free 1 0
+observe satellite-int-thread-it-unset 1 0 n=sentinel
+observe satellite-int-thread-de-set 1 0 n=1
+observe satellite-int-thread-de-load ok 0
+observe satellite-int-thread-de-tui 0x407
+observe satellite-int-thread-de-muipath-0x0 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-thread-de-muipath-0x0 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-de-muipath-0x4 0 r=1 e=0 lang=0407 lcch=64 path=<sat>\de-DE\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-thread-de-muipath-0x4 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-de-muipath-0x8 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-thread-de-muipath-0x8 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-de-muipath-0x18 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-thread-de-muipath-0x18 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-de-muipath-0x28 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-de-muipath-0x48 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-thread-de-muipath-0x48 1 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-thread-de-muipath-0 2 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-de-muipath-0x108 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-thread-de-muipath-0x108 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-de-muipath-0x208 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-de-muipath-0x148 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-thread-de-muipath-0x148 1 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-thread-de-muipath-0 2 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-de-muipath-0x1 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-thread-de-muipath-0x1 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-de-muipath-0xc 0 r=0 e=87 lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe satellite-int-thread-de-muipath-in-it-IT 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-thread-de-muipath-in-it-IT 1 r=0 e=18 lang=it-IT lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-de-muipath-in-de-DE 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-thread-de-muipath-in-de-DE 1 r=0 e=18 lang=de-DE lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-de-muipath-in-fr-FR 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-thread-de-muipath-in-fr-FR 1 r=0 e=18 lang=fr-FR lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-de-muipath-in-en-US 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-thread-de-muipath-in-en-US 1 r=0 e=18 lang=en-US lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-de-findres sat:de-DE str:de-DE:1 main:main:0000
+observe satellite-int-thread-de-findresex 0000:sat:de-DE 0400:sat:de-DE 0800:sat:de-DE 0409:-15100 0410:sat:it-IT 0407:sat:de-DE 040c:-15100 0010:-15100 0007:-15100
+observe satellite-int-thread-de-findstrex 0000:de-DE:1 0400:de-DE:1 0800:de-DE:1 0409:-15105 0410:it-IT:1 0407:de-DE:1 040c:-15105 0010:-15105 0007:-15105
+observe satellite-int-thread-de-lsw-user32 1:7:de-DE:1 2:0!0 3:0!0 4:7:de-DE:4 5:0!0 6:0!0
+observe satellite-int-thread-de-lsw-kernelbase 1:7:de-DE:1 2:0!0 3:0!0 4:7:de-DE:4 5:0!0 6:0!0
+observe satellite-int-thread-de-ldrres-0x0 st=0x0 buf=mapped-other len=9 culture=de-DE clen=6 data=sat:de-DE
+observe satellite-int-thread-de-ldrres-0x410 st=0x0 buf=mapped-other len=9 culture=it-IT clen=6 data=sat:it-IT
+observe satellite-int-thread-de-ldrres-0x407 st=0x0 buf=mapped-other len=9 culture=de-DE clen=6 data=sat:de-DE
+observe satellite-int-thread-de-ldrres-0x409 st=0xc00b0006 buf=sentinel len=sentinel culture=sentinel clen=64 data=-
+observe satellite-int-thread-de-ldrres-0x40c st=0xc00b0006 buf=sentinel len=sentinel culture=sentinel clen=64 data=-
+observe satellite-int-thread-de-loadalt st=0x0 base=mapped-other size=4096
+observe satellite-int-thread-de-loadalt-0x410 st=0x0 base=mapped-other size=4096
+observe satellite-int-thread-de-loadalt-0x407 st=0x0 base=mapped-other size=4096
+observe satellite-int-thread-de-loadalt-0x40c st=0xc00b0006 base=null size=sentinel
+observe satellite-int-thread-de-loadalt-0x409 st=0xc00b0006 base=null size=sentinel
+observe satellite-int-thread-de-unloadalt ret=0x1
+observe satellite-int-thread-de-free 1 0
+observe satellite-int-thread-de-unset 1 0 n=sentinel
+observe satellite-int-thread-fr-set 1 0 n=1
+observe satellite-int-thread-fr-load ok 0
+observe satellite-int-thread-fr-tui 0x40c
+observe satellite-int-thread-fr-muipath-0x0 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-fr-muipath-0x4 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-fr-muipath-0x8 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-fr-muipath-0x18 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-fr-muipath-0x28 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-fr-muipath-0x48 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-thread-fr-muipath-0x48 1 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-thread-fr-muipath-0 2 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-fr-muipath-0x108 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-fr-muipath-0x208 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-fr-muipath-0x148 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-thread-fr-muipath-0x148 1 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-thread-fr-muipath-0 2 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-fr-muipath-0x1 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-fr-muipath-0xc 0 r=0 e=87 lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe satellite-int-thread-fr-muipath-in-it-IT 0 r=0 e=18 lang=it-IT lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-fr-muipath-in-de-DE 0 r=0 e=18 lang=de-DE lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-fr-muipath-in-fr-FR 0 r=0 e=18 lang=fr-FR lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-fr-muipath-in-en-US 0 r=0 e=18 lang=en-US lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-thread-fr-findres -15100 str:-15105 main:main:0000
+observe satellite-int-thread-fr-findresex 0000:-15105 0400:-15105 0800:-15105 0409:-15105 0410:sat:it-IT 0407:sat:de-DE 040c:-15105 0010:-15100 0007:-15100
+observe satellite-int-thread-fr-findstrex 0000:-15105 0400:-15105 0800:-15105 0409:-15105 0410:it-IT:1 0407:de-DE:1 040c:-15105 0010:-15105 0007:-15105
+observe satellite-int-thread-fr-lsw-user32 1:0!15105 2:0!15105 3:0!15105 4:0!15105 5:0!15105 6:0!15105
+observe satellite-int-thread-fr-lsw-kernelbase 1:0!15105 2:0!15105 3:0!15105 4:0!15105 5:0!15105 6:0!15105
+observe satellite-int-thread-fr-ldrres-0x0 st=0xc00b0006 buf=sentinel len=sentinel culture=sentinel clen=64 data=-
+observe satellite-int-thread-fr-ldrres-0x410 st=0x0 buf=mapped-other len=9 culture=it-IT clen=6 data=sat:it-IT
+observe satellite-int-thread-fr-ldrres-0x407 st=0x0 buf=mapped-other len=9 culture=de-DE clen=6 data=sat:de-DE
+observe satellite-int-thread-fr-ldrres-0x409 st=0xc00b0006 buf=sentinel len=sentinel culture=sentinel clen=64 data=-
+observe satellite-int-thread-fr-ldrres-0x40c st=0xc00b0006 buf=sentinel len=sentinel culture=sentinel clen=64 data=-
+observe satellite-int-thread-fr-loadalt st=0xc00b0006 base=null size=sentinel
+observe satellite-int-thread-fr-loadalt-0x410 st=0x0 base=mapped-other size=4096
+observe satellite-int-thread-fr-loadalt-0x407 st=0x0 base=mapped-other size=4096
+observe satellite-int-thread-fr-loadalt-0x40c st=0xc00b0006 base=null size=sentinel
+observe satellite-int-thread-fr-loadalt-0x409 st=0xc00b0006 base=null size=sentinel
+observe satellite-int-thread-fr-unloadalt ret=0x1
+observe satellite-int-thread-fr-free 1 0
+observe satellite-int-thread-fr-unset 1 0 n=sentinel
+observe satellite-int-process-de-set 1 0 n=1
+observe satellite-int-process-de-load ok 0
+observe satellite-int-process-de-tui 0x407
+observe satellite-int-process-de-muipath-0x0 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-process-de-muipath-0x0 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-process-de-muipath-0x4 0 r=1 e=0 lang=0407 lcch=64 path=<sat>\de-DE\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-process-de-muipath-0x4 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-process-de-muipath-0x8 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-process-de-muipath-0x8 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-process-de-muipath-0x18 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-process-de-muipath-0x18 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-process-de-muipath-0x28 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-process-de-muipath-0x48 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-process-de-muipath-0x48 1 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-process-de-muipath-0 2 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-process-de-muipath-0x108 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-process-de-muipath-0x108 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-process-de-muipath-0x208 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-process-de-muipath-0x148 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-process-de-muipath-0x148 1 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-process-de-muipath-0 2 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-process-de-muipath-0x1 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-process-de-muipath-0x1 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-process-de-muipath-0xc 0 r=0 e=87 lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe satellite-int-process-de-muipath-in-it-IT 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-process-de-muipath-in-it-IT 1 r=0 e=18 lang=it-IT lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-process-de-muipath-in-de-DE 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-process-de-muipath-in-de-DE 1 r=0 e=18 lang=de-DE lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-process-de-muipath-in-fr-FR 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-process-de-muipath-in-fr-FR 1 r=0 e=18 lang=fr-FR lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-process-de-muipath-in-en-US 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9sat.dll.mui pcch=1024 en=large
+observe satellite-int-process-de-muipath-in-en-US 1 r=0 e=18 lang=en-US lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-int-process-de-findres sat:de-DE str:de-DE:1 main:main:0000
+observe satellite-int-process-de-findresex 0000:sat:de-DE 0400:sat:de-DE 0800:sat:de-DE 0409:-15100 0410:sat:it-IT 0407:sat:de-DE 040c:-15100 0010:-15100 0007:-15100
+observe satellite-int-process-de-findstrex 0000:de-DE:1 0400:de-DE:1 0800:de-DE:1 0409:-15105 0410:it-IT:1 0407:de-DE:1 040c:-15105 0010:-15105 0007:-15105
+observe satellite-int-process-de-lsw-user32 1:7:de-DE:1 2:0!0 3:0!0 4:7:de-DE:4 5:0!0 6:0!0
+observe satellite-int-process-de-lsw-kernelbase 1:7:de-DE:1 2:0!0 3:0!0 4:7:de-DE:4 5:0!0 6:0!0
+observe satellite-int-process-de-ldrres-0x0 st=0x0 buf=mapped-other len=9 culture=de-DE clen=6 data=sat:de-DE
+observe satellite-int-process-de-ldrres-0x410 st=0x0 buf=mapped-other len=9 culture=it-IT clen=6 data=sat:it-IT
+observe satellite-int-process-de-ldrres-0x407 st=0x0 buf=mapped-other len=9 culture=de-DE clen=6 data=sat:de-DE
+observe satellite-int-process-de-ldrres-0x409 st=0xc00b0006 buf=sentinel len=sentinel culture=sentinel clen=64 data=-
+observe satellite-int-process-de-ldrres-0x40c st=0xc00b0006 buf=sentinel len=sentinel culture=sentinel clen=64 data=-
+observe satellite-int-process-de-loadalt st=0x0 base=mapped-other size=4096
+observe satellite-int-process-de-loadalt-0x410 st=0x0 base=mapped-other size=4096
+observe satellite-int-process-de-loadalt-0x407 st=0x0 base=mapped-other size=4096
+observe satellite-int-process-de-loadalt-0x40c st=0xc00b0006 base=null size=sentinel
+observe satellite-int-process-de-loadalt-0x409 st=0xc00b0006 base=null size=sentinel
+observe satellite-int-process-de-unloadalt ret=0x1
+observe satellite-int-process-de-free 1 0
+observe satellite-int-process-de-unset 1 0 n=sentinel
+observe satellite-int-cached-default-load ok 0
+observe satellite-int-cached-default-findres -15100 str:-15105 main:main:0000
+observe satellite-int-cached-default-findresex 0000:-15105 0400:-15105 0800:-15105 0409:-15105 0410:sat:it-IT 0407:sat:de-DE 040c:-15100 0010:-15100 0007:-15100
+observe satellite-int-cached-default-findstrex 0000:-15105 0400:-15105 0800:-15105 0409:-15105 0410:it-IT:1 0407:de-DE:1 040c:-15105 0010:-15105 0007:-15105
+observe satellite-int-cached-it-set 1 0 n=1
+observe satellite-int-cached-it-findres sat:it-IT str:it-IT:1 main:main:0000
+observe satellite-int-cached-it-findresex 0000:sat:it-IT 0400:sat:it-IT 0800:sat:it-IT 0409:-15105 0410:sat:it-IT 0407:sat:de-DE 040c:-15105 0010:-15105 0007:-15105
+observe satellite-int-cached-it-findstrex 0000:it-IT:1 0400:it-IT:1 0800:it-IT:1 0409:-15105 0410:it-IT:1 0407:de-DE:1 040c:-15105 0010:-15105 0007:-15105
+observe satellite-int-cached-it-lsw-user32 1:7:it-IT:1 2:0!0 3:7:it-IT:3 4:0!0 5:0!0 6:0!0
+observe satellite-int-cached-it-unset 1 0 n=sentinel
+observe satellite-int-cached-it-unloadalt ret=0x1
+observe satellite-int-cached-it-free 1 0
+observe satellite-ext-muiinfo-ln-0x1 sizeq r=1 e=0 cb=80
+observe satellite-ext-muiinfo-ln-0x1 r=1 e=0 cb=80 size=80 ver=1 type=0x2 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe satellite-ext-muiinfo-ln-0x1-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe satellite-ext-muiinfo-ln-0x2 sizeq r=1 e=0 cb=80
+observe satellite-ext-muiinfo-ln-0x2 r=1 e=0 cb=80 size=80 ver=1 type=0x0 cks=404142434445464748494a4b4c4d4e4f scks=808182838485868788898a8b8c8d8e8f lang=0:-
+observe satellite-ext-muiinfo-ln-0x2-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe satellite-ext-muiinfo-ln-0x4 sizeq r=1 e=0 cb=84
+observe satellite-ext-muiinfo-ln-0x4 r=1 e=0 cb=84 size=84 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=72:en-US
+observe satellite-ext-muiinfo-ln-0x4-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe satellite-ext-muiinfo-ln-0x8 sizeq r=0 e=122 cb=80
+observe satellite-ext-muiinfo-ln-0x8 r=0 e=122 cb=100 size=80 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe satellite-ext-muiinfo-ln-0x8-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe satellite-ext-muiinfo-ln-0xf sizeq r=0 e=122 cb=84
+observe satellite-ext-muiinfo-ln-0xf r=0 e=122 cb=112 size=84 ver=1 type=0x2 cks=404142434445464748494a4b4c4d4e4f scks=808182838485868788898a8b8c8d8e8f lang=72:en-US
+observe satellite-ext-muiinfo-ln-0xf-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe satellite-ext-muiinfo-it-0x1 sizeq r=1 e=0 cb=80
+observe satellite-ext-muiinfo-it-0x1 r=1 e=0 cb=80 size=80 ver=1 type=0x4 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe satellite-ext-muiinfo-it-0x1-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe satellite-ext-muiinfo-it-0x2 sizeq r=1 e=0 cb=80
+observe satellite-ext-muiinfo-it-0x2 r=1 e=0 cb=80 size=80 ver=1 type=0x0 cks=404142434445464748494a4b4c4d4e4f scks=808182838485868788898a8b8c8d8e8f lang=0:-
+observe satellite-ext-muiinfo-it-0x2-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe satellite-ext-muiinfo-it-0x4 sizeq r=1 e=0 cb=84
+observe satellite-ext-muiinfo-it-0x4 r=1 e=0 cb=84 size=84 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=72:it-IT
+observe satellite-ext-muiinfo-it-0x4-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe satellite-ext-muiinfo-it-0x8 sizeq r=1 e=0 cb=80
+observe satellite-ext-muiinfo-it-0x8 r=1 e=0 cb=80 size=80 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe satellite-ext-muiinfo-it-0x8-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe satellite-ext-muiinfo-it-0xf sizeq r=1 e=0 cb=84
+observe satellite-ext-muiinfo-it-0xf r=1 e=0 cb=84 size=84 ver=1 type=0x4 cks=404142434445464748494a4b4c4d4e4f scks=808182838485868788898a8b8c8d8e8f lang=72:it-IT
+observe satellite-ext-muiinfo-it-0xf-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe satellite-ext-muiinfo-de-0x1 sizeq r=1 e=0 cb=80
+observe satellite-ext-muiinfo-de-0x1 r=1 e=0 cb=80 size=80 ver=1 type=0x4 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe satellite-ext-muiinfo-de-0x1-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe satellite-ext-muiinfo-de-0x2 sizeq r=1 e=0 cb=80
+observe satellite-ext-muiinfo-de-0x2 r=1 e=0 cb=80 size=80 ver=1 type=0x0 cks=404142434445464748494a4b4c4d4e4f scks=808182838485868788898a8b8c8d8e8f lang=0:-
+observe satellite-ext-muiinfo-de-0x2-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe satellite-ext-muiinfo-de-0x4 sizeq r=1 e=0 cb=84
+observe satellite-ext-muiinfo-de-0x4 r=1 e=0 cb=84 size=84 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=72:de-DE
+observe satellite-ext-muiinfo-de-0x4-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe satellite-ext-muiinfo-de-0x8 sizeq r=1 e=0 cb=80
+observe satellite-ext-muiinfo-de-0x8 r=1 e=0 cb=80 size=80 ver=1 type=0x0 cks=00000000000000000000000000000000 scks=00000000000000000000000000000000 lang=0:-
+observe satellite-ext-muiinfo-de-0x8-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe satellite-ext-muiinfo-de-0xf sizeq r=1 e=0 cb=84
+observe satellite-ext-muiinfo-de-0xf r=1 e=0 cb=84 size=84 ver=1 type=0x4 cks=404142434445464748494a4b4c4d4e4f scks=808182838485868788898a8b8c8d8e8f lang=72:de-DE
+observe satellite-ext-muiinfo-de-0xf-types main=0@0:- mainnames@0:- mui=0@0:- muinames@0:-
+observe satellite-ext-default-load ok 0
+observe satellite-ext-default-tui 0x409
+observe satellite-ext-default-muipath-0x0 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-default-muipath-0x4 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-default-muipath-0x8 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-default-muipath-0x18 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-default-muipath-0x28 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-default-muipath-0x48 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-default-muipath-0x48 1 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-default-muipath-0 2 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-default-muipath-0x108 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-default-muipath-0x208 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-default-muipath-0x148 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-default-muipath-0x148 1 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-default-muipath-0 2 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-default-muipath-0x1 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-default-muipath-0xc 0 r=0 e=87 lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe satellite-ext-default-muipath-in-it-IT 0 r=0 e=18 lang=it-IT lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-default-muipath-in-de-DE 0 r=0 e=18 lang=de-DE lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-default-muipath-in-fr-FR 0 r=0 e=18 lang=fr-FR lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-default-muipath-in-en-US 0 r=0 e=18 lang=en-US lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-default-findres -15100 str:-15105 main:main:0000
+observe satellite-ext-default-findresex 0000:-15105 0400:-15105 0800:-15105 0409:-15105 0410:sat:it-IT 0407:sat:de-DE 040c:-15100 0010:-15100 0007:-15100
+observe satellite-ext-default-findstrex 0000:-15105 0400:-15105 0800:-15105 0409:-15105 0410:it-IT:1 0407:de-DE:1 040c:-15105 0010:-15105 0007:-15105
+observe satellite-ext-default-lsw-user32 1:0!15105 2:0!15105 3:0!15105 4:0!15105 5:0!15105 6:0!15105
+observe satellite-ext-default-lsw-kernelbase 1:0!15105 2:0!15105 3:0!15105 4:0!15105 5:0!15105 6:0!15105
+observe satellite-ext-default-ldrres-0x0 st=0xc00b0006 buf=sentinel len=sentinel culture=sentinel clen=64 data=-
+observe satellite-ext-default-ldrres-0x410 st=0x0 buf=mapped-other len=9 culture=it-IT clen=6 data=sat:it-IT
+observe satellite-ext-default-ldrres-0x407 st=0x0 buf=mapped-other len=9 culture=de-DE clen=6 data=sat:de-DE
+observe satellite-ext-default-ldrres-0x409 st=0xc00b0006 buf=sentinel len=sentinel culture=sentinel clen=64 data=-
+observe satellite-ext-default-ldrres-0x40c st=0xc00b0006 buf=sentinel len=sentinel culture=sentinel clen=64 data=-
+observe satellite-ext-default-loadalt st=0xc00b0006 base=null size=sentinel
+observe satellite-ext-default-loadalt-0x410 st=0x0 base=mapped-other size=4096
+observe satellite-ext-default-loadalt-0x407 st=0x0 base=mapped-other size=4096
+observe satellite-ext-default-loadalt-0x40c st=0xc00b0006 base=null size=sentinel
+observe satellite-ext-default-loadalt-0x409 st=0xc00b0006 base=null size=sentinel
+observe satellite-ext-default-unloadalt ret=0x1
+observe satellite-ext-default-free 1 0
+observe satellite-ext-thread-it-set 1 0 n=1
+observe satellite-ext-thread-it-load ok 0
+observe satellite-ext-thread-it-tui 0x410
+observe satellite-ext-thread-it-muipath-0x0 0 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-thread-it-muipath-0x0 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-it-muipath-0x4 0 r=1 e=0 lang=0410 lcch=64 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-thread-it-muipath-0x4 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-it-muipath-0x8 0 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-thread-it-muipath-0x8 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-it-muipath-0x18 0 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-thread-it-muipath-0x18 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-it-muipath-0x28 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-it-muipath-0x48 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-thread-it-muipath-0x48 1 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-thread-it-muipath-0 2 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-it-muipath-0x108 0 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-thread-it-muipath-0x108 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-it-muipath-0x208 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-it-muipath-0x148 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-thread-it-muipath-0x148 1 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-thread-it-muipath-0 2 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-it-muipath-0x1 0 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-thread-it-muipath-0x1 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-it-muipath-0xc 0 r=0 e=87 lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe satellite-ext-thread-it-muipath-in-it-IT 0 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-thread-it-muipath-in-it-IT 1 r=0 e=18 lang=it-IT lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-it-muipath-in-de-DE 0 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-thread-it-muipath-in-de-DE 1 r=0 e=18 lang=de-DE lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-it-muipath-in-fr-FR 0 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-thread-it-muipath-in-fr-FR 1 r=0 e=18 lang=fr-FR lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-it-muipath-in-en-US 0 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-thread-it-muipath-in-en-US 1 r=0 e=18 lang=en-US lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-it-findres sat:it-IT str:it-IT:1 main:main:0000
+observe satellite-ext-thread-it-findresex 0000:sat:it-IT 0400:sat:it-IT 0800:sat:it-IT 0409:-15100 0410:sat:it-IT 0407:sat:de-DE 040c:-15100 0010:-15100 0007:-15100
+observe satellite-ext-thread-it-findstrex 0000:it-IT:1 0400:it-IT:1 0800:it-IT:1 0409:-15105 0410:it-IT:1 0407:de-DE:1 040c:-15105 0010:-15105 0007:-15105
+observe satellite-ext-thread-it-lsw-user32 1:7:it-IT:1 2:0!0 3:7:it-IT:3 4:0!0 5:0!0 6:0!0
+observe satellite-ext-thread-it-lsw-kernelbase 1:7:it-IT:1 2:0!0 3:7:it-IT:3 4:0!0 5:0!0 6:0!0
+observe satellite-ext-thread-it-ldrres-0x0 st=0x0 buf=mapped-other len=9 culture=it-IT clen=6 data=sat:it-IT
+observe satellite-ext-thread-it-ldrres-0x410 st=0x0 buf=mapped-other len=9 culture=it-IT clen=6 data=sat:it-IT
+observe satellite-ext-thread-it-ldrres-0x407 st=0x0 buf=mapped-other len=9 culture=de-DE clen=6 data=sat:de-DE
+observe satellite-ext-thread-it-ldrres-0x409 st=0xc00b0006 buf=sentinel len=sentinel culture=sentinel clen=64 data=-
+observe satellite-ext-thread-it-ldrres-0x40c st=0xc00b0006 buf=sentinel len=sentinel culture=sentinel clen=64 data=-
+observe satellite-ext-thread-it-loadalt st=0x0 base=mapped-other size=4096
+observe satellite-ext-thread-it-loadalt-0x410 st=0x0 base=mapped-other size=4096
+observe satellite-ext-thread-it-loadalt-0x407 st=0x0 base=mapped-other size=4096
+observe satellite-ext-thread-it-loadalt-0x40c st=0xc00b0006 base=null size=sentinel
+observe satellite-ext-thread-it-loadalt-0x409 st=0xc00b0006 base=null size=sentinel
+observe satellite-ext-thread-it-unloadalt ret=0x1
+observe satellite-ext-thread-it-free 1 0
+observe satellite-ext-thread-it-unset 1 0 n=sentinel
+observe satellite-ext-thread-de-set 1 0 n=1
+observe satellite-ext-thread-de-load ok 0
+observe satellite-ext-thread-de-tui 0x407
+observe satellite-ext-thread-de-muipath-0x0 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-thread-de-muipath-0x0 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-de-muipath-0x4 0 r=1 e=0 lang=0407 lcch=64 path=<sat>\de-DE\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-thread-de-muipath-0x4 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-de-muipath-0x8 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-thread-de-muipath-0x8 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-de-muipath-0x18 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-thread-de-muipath-0x18 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-de-muipath-0x28 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-de-muipath-0x48 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-thread-de-muipath-0x48 1 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-thread-de-muipath-0 2 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-de-muipath-0x108 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-thread-de-muipath-0x108 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-de-muipath-0x208 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-de-muipath-0x148 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-thread-de-muipath-0x148 1 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-thread-de-muipath-0 2 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-de-muipath-0x1 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-thread-de-muipath-0x1 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-de-muipath-0xc 0 r=0 e=87 lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe satellite-ext-thread-de-muipath-in-it-IT 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-thread-de-muipath-in-it-IT 1 r=0 e=18 lang=it-IT lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-de-muipath-in-de-DE 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-thread-de-muipath-in-de-DE 1 r=0 e=18 lang=de-DE lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-de-muipath-in-fr-FR 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-thread-de-muipath-in-fr-FR 1 r=0 e=18 lang=fr-FR lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-de-muipath-in-en-US 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-thread-de-muipath-in-en-US 1 r=0 e=18 lang=en-US lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-de-findres sat:de-DE str:de-DE:1 main:main:0000
+observe satellite-ext-thread-de-findresex 0000:sat:de-DE 0400:sat:de-DE 0800:sat:de-DE 0409:-15100 0410:sat:it-IT 0407:sat:de-DE 040c:-15100 0010:-15100 0007:-15100
+observe satellite-ext-thread-de-findstrex 0000:de-DE:1 0400:de-DE:1 0800:de-DE:1 0409:-15105 0410:it-IT:1 0407:de-DE:1 040c:-15105 0010:-15105 0007:-15105
+observe satellite-ext-thread-de-lsw-user32 1:7:de-DE:1 2:0!0 3:0!0 4:7:de-DE:4 5:0!0 6:0!0
+observe satellite-ext-thread-de-lsw-kernelbase 1:7:de-DE:1 2:0!0 3:0!0 4:7:de-DE:4 5:0!0 6:0!0
+observe satellite-ext-thread-de-ldrres-0x0 st=0x0 buf=mapped-other len=9 culture=de-DE clen=6 data=sat:de-DE
+observe satellite-ext-thread-de-ldrres-0x410 st=0x0 buf=mapped-other len=9 culture=it-IT clen=6 data=sat:it-IT
+observe satellite-ext-thread-de-ldrres-0x407 st=0x0 buf=mapped-other len=9 culture=de-DE clen=6 data=sat:de-DE
+observe satellite-ext-thread-de-ldrres-0x409 st=0xc00b0006 buf=sentinel len=sentinel culture=sentinel clen=64 data=-
+observe satellite-ext-thread-de-ldrres-0x40c st=0xc00b0006 buf=sentinel len=sentinel culture=sentinel clen=64 data=-
+observe satellite-ext-thread-de-loadalt st=0x0 base=mapped-other size=4096
+observe satellite-ext-thread-de-loadalt-0x410 st=0x0 base=mapped-other size=4096
+observe satellite-ext-thread-de-loadalt-0x407 st=0x0 base=mapped-other size=4096
+observe satellite-ext-thread-de-loadalt-0x40c st=0xc00b0006 base=null size=sentinel
+observe satellite-ext-thread-de-loadalt-0x409 st=0xc00b0006 base=null size=sentinel
+observe satellite-ext-thread-de-unloadalt ret=0x1
+observe satellite-ext-thread-de-free 1 0
+observe satellite-ext-thread-de-unset 1 0 n=sentinel
+observe satellite-ext-thread-fr-set 1 0 n=1
+observe satellite-ext-thread-fr-load ok 0
+observe satellite-ext-thread-fr-tui 0x40c
+observe satellite-ext-thread-fr-muipath-0x0 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-fr-muipath-0x4 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-fr-muipath-0x8 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-fr-muipath-0x18 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-fr-muipath-0x28 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-fr-muipath-0x48 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-thread-fr-muipath-0x48 1 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-thread-fr-muipath-0 2 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-fr-muipath-0x108 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-fr-muipath-0x208 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-fr-muipath-0x148 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-thread-fr-muipath-0x148 1 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-thread-fr-muipath-0 2 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-fr-muipath-0x1 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-fr-muipath-0xc 0 r=0 e=87 lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe satellite-ext-thread-fr-muipath-in-it-IT 0 r=0 e=18 lang=it-IT lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-fr-muipath-in-de-DE 0 r=0 e=18 lang=de-DE lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-fr-muipath-in-fr-FR 0 r=0 e=18 lang=fr-FR lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-fr-muipath-in-en-US 0 r=0 e=18 lang=en-US lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-thread-fr-findres -15100 str:-15105 main:main:0000
+observe satellite-ext-thread-fr-findresex 0000:-15105 0400:-15105 0800:-15105 0409:-15105 0410:sat:it-IT 0407:sat:de-DE 040c:-15105 0010:-15100 0007:-15100
+observe satellite-ext-thread-fr-findstrex 0000:-15105 0400:-15105 0800:-15105 0409:-15105 0410:it-IT:1 0407:de-DE:1 040c:-15105 0010:-15105 0007:-15105
+observe satellite-ext-thread-fr-lsw-user32 1:0!15105 2:0!15105 3:0!15105 4:0!15105 5:0!15105 6:0!15105
+observe satellite-ext-thread-fr-lsw-kernelbase 1:0!15105 2:0!15105 3:0!15105 4:0!15105 5:0!15105 6:0!15105
+observe satellite-ext-thread-fr-ldrres-0x0 st=0xc00b0006 buf=sentinel len=sentinel culture=sentinel clen=64 data=-
+observe satellite-ext-thread-fr-ldrres-0x410 st=0x0 buf=mapped-other len=9 culture=it-IT clen=6 data=sat:it-IT
+observe satellite-ext-thread-fr-ldrres-0x407 st=0x0 buf=mapped-other len=9 culture=de-DE clen=6 data=sat:de-DE
+observe satellite-ext-thread-fr-ldrres-0x409 st=0xc00b0006 buf=sentinel len=sentinel culture=sentinel clen=64 data=-
+observe satellite-ext-thread-fr-ldrres-0x40c st=0xc00b0006 buf=sentinel len=sentinel culture=sentinel clen=64 data=-
+observe satellite-ext-thread-fr-loadalt st=0xc00b0006 base=null size=sentinel
+observe satellite-ext-thread-fr-loadalt-0x410 st=0x0 base=mapped-other size=4096
+observe satellite-ext-thread-fr-loadalt-0x407 st=0x0 base=mapped-other size=4096
+observe satellite-ext-thread-fr-loadalt-0x40c st=0xc00b0006 base=null size=sentinel
+observe satellite-ext-thread-fr-loadalt-0x409 st=0xc00b0006 base=null size=sentinel
+observe satellite-ext-thread-fr-unloadalt ret=0x1
+observe satellite-ext-thread-fr-free 1 0
+observe satellite-ext-thread-fr-unset 1 0 n=sentinel
+observe satellite-ext-process-de-set 1 0 n=1
+observe satellite-ext-process-de-load ok 0
+observe satellite-ext-process-de-tui 0x407
+observe satellite-ext-process-de-muipath-0x0 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-process-de-muipath-0x0 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-process-de-muipath-0x4 0 r=1 e=0 lang=0407 lcch=64 path=<sat>\de-DE\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-process-de-muipath-0x4 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-process-de-muipath-0x8 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-process-de-muipath-0x8 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-process-de-muipath-0x18 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-process-de-muipath-0x18 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-process-de-muipath-0x28 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-process-de-muipath-0x48 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-process-de-muipath-0x48 1 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-process-de-muipath-0 2 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-process-de-muipath-0x108 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-process-de-muipath-0x108 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-process-de-muipath-0x208 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-process-de-muipath-0x148 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-process-de-muipath-0x148 1 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-process-de-muipath-0 2 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-process-de-muipath-0x1 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-process-de-muipath-0x1 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-process-de-muipath-0xc 0 r=0 e=87 lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe satellite-ext-process-de-muipath-in-it-IT 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-process-de-muipath-in-it-IT 1 r=0 e=18 lang=it-IT lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-process-de-muipath-in-de-DE 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-process-de-muipath-in-de-DE 1 r=0 e=18 lang=de-DE lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-process-de-muipath-in-fr-FR 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-process-de-muipath-in-fr-FR 1 r=0 e=18 lang=fr-FR lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-process-de-muipath-in-en-US 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9satx.dll.mui pcch=1024 en=large
+observe satellite-ext-process-de-muipath-in-en-US 1 r=0 e=18 lang=en-US lcch=64 path=sentinel pcch=1024 en=large
+observe satellite-ext-process-de-findres sat:de-DE str:de-DE:1 main:main:0000
+observe satellite-ext-process-de-findresex 0000:sat:de-DE 0400:sat:de-DE 0800:sat:de-DE 0409:-15100 0410:sat:it-IT 0407:sat:de-DE 040c:-15100 0010:-15100 0007:-15100
+observe satellite-ext-process-de-findstrex 0000:de-DE:1 0400:de-DE:1 0800:de-DE:1 0409:-15105 0410:it-IT:1 0407:de-DE:1 040c:-15105 0010:-15105 0007:-15105
+observe satellite-ext-process-de-lsw-user32 1:7:de-DE:1 2:0!0 3:0!0 4:7:de-DE:4 5:0!0 6:0!0
+observe satellite-ext-process-de-lsw-kernelbase 1:7:de-DE:1 2:0!0 3:0!0 4:7:de-DE:4 5:0!0 6:0!0
+observe satellite-ext-process-de-ldrres-0x0 st=0x0 buf=mapped-other len=9 culture=de-DE clen=6 data=sat:de-DE
+observe satellite-ext-process-de-ldrres-0x410 st=0x0 buf=mapped-other len=9 culture=it-IT clen=6 data=sat:it-IT
+observe satellite-ext-process-de-ldrres-0x407 st=0x0 buf=mapped-other len=9 culture=de-DE clen=6 data=sat:de-DE
+observe satellite-ext-process-de-ldrres-0x409 st=0xc00b0006 buf=sentinel len=sentinel culture=sentinel clen=64 data=-
+observe satellite-ext-process-de-ldrres-0x40c st=0xc00b0006 buf=sentinel len=sentinel culture=sentinel clen=64 data=-
+observe satellite-ext-process-de-loadalt st=0x0 base=mapped-other size=4096
+observe satellite-ext-process-de-loadalt-0x410 st=0x0 base=mapped-other size=4096
+observe satellite-ext-process-de-loadalt-0x407 st=0x0 base=mapped-other size=4096
+observe satellite-ext-process-de-loadalt-0x40c st=0xc00b0006 base=null size=sentinel
+observe satellite-ext-process-de-loadalt-0x409 st=0xc00b0006 base=null size=sentinel
+observe satellite-ext-process-de-unloadalt ret=0x1
+observe satellite-ext-process-de-free 1 0
+observe satellite-ext-process-de-unset 1 0 n=sentinel
+observe satellite-ext-cached-default-load ok 0
+observe satellite-ext-cached-default-findres -15100 str:-15105 main:main:0000
+observe satellite-ext-cached-default-findresex 0000:-15105 0400:-15105 0800:-15105 0409:-15105 0410:sat:it-IT 0407:sat:de-DE 040c:-15100 0010:-15100 0007:-15100
+observe satellite-ext-cached-default-findstrex 0000:-15105 0400:-15105 0800:-15105 0409:-15105 0410:it-IT:1 0407:de-DE:1 040c:-15105 0010:-15105 0007:-15105
+observe satellite-ext-cached-it-set 1 0 n=1
+observe satellite-ext-cached-it-findres sat:it-IT str:it-IT:1 main:main:0000
+observe satellite-ext-cached-it-findresex 0000:sat:it-IT 0400:sat:it-IT 0800:sat:it-IT 0409:-15105 0410:sat:it-IT 0407:sat:de-DE 040c:-15105 0010:-15105 0007:-15105
+observe satellite-ext-cached-it-findstrex 0000:it-IT:1 0400:it-IT:1 0800:it-IT:1 0409:-15105 0410:it-IT:1 0407:de-DE:1 040c:-15105 0010:-15105 0007:-15105
+observe satellite-ext-cached-it-lsw-user32 1:7:it-IT:1 2:0!0 3:7:it-IT:3 4:0!0 5:0!0 6:0!0
+observe satellite-ext-cached-it-unset 1 0 n=sentinel
+observe satellite-ext-cached-it-unloadalt ret=0x1
+observe satellite-ext-cached-it-free 1 0
+observe satellite-flushalt ret=0x1
+observe satellite-cleanup 0 0
+observe begin-loadcheck 
+observe loadcheck-r1-0x500000000 base-free=yes load=null e=487 st=0xc0000018 deleted=1
+observe loadcheck-r1-0x180000000 base-free=yes load=null e=487 st=0xc0000018 deleted=1
+observe loadcheck-stripped-0x180000000 base-free=yes load=null e=487 st=0xc0000018 deleted=1
+observe loadcheck-noreloc-0x180000000 base-free=yes load=ok e=0 st=0x0 at-base=no res=0000 deleted=1
+observe loadcheck-r2-0x500000000 base-free=yes load=ok e=0 st=0x0 at-base=no res=0000 deleted=1
+observe loadcheck-r2-0x180000000 base-free=yes load=ok e=0 st=0x0 at-base=no res=0000 deleted=1
+observe end ok
+observe cleanup-gen 1 0
+observe cleanup-dir 1 0
