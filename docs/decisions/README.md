@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-641 entries: 630 active, 11 superseded.
+645 entries: 634 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -666,5 +666,9 @@ is in `claude.md`, section "Decisions".
 | D651 | M9 Task 40 slice 2: console probe r1 applied: the console record, handles, names, modes, code pages, title and size (amends D650) | active | M9 | — | — | [D651-m9-task-40-slice-2-console-probe-r1-applied-the-console-record-handles-names-modes-code-pages-title-and-size-amends-d650.md](D651-m9-task-40-slice-2-console-probe-r1-applied-the-console-record-handles-names-modes-code-pages-title-and-size-amends-d650.md) |
 | D652 | M9 Task 40 slice 3: console input: the terminal's state, VT input to records, cooked and raw reads, and waits | active | M9 | — | — | [D652-m9-task-40-slice-3-console-input-the-terminal-s-state-vt-input-to-records-cooked-and-raw-reads-and-waits.md](D652-m9-task-40-slice-3-console-input-the-terminal-s-state-vt-input-to-records-cooked-and-raw-reads-and-waits.md) |
 | D653 | M9 Task 40 slice 4: console output: code-page conversion, processed and VT output, and a shadow screen buffer | active | M9 | — | — | [D653-m9-task-40-slice-4-console-output-code-page-conversion-processed-and-vt-output-and-a-shadow-screen-buffer.md](D653-m9-task-40-slice-4-console-output-code-page-conversion-processed-and-vt-output-and-a-shadow-screen-buffer.md) |
+| D654 | M9 Task 40 slice 5: console control events: handlers, groups, the ignore flag, and delivery by a new guest thread | active | M9 | — | — | [D654-m9-task-40-slice-5-console-control-events-handlers-groups-the-ignore-flag-and-delivery-by-a-new-guest-thread.md](D654-m9-task-40-slice-5-console-control-events-handlers-groups-the-ignore-flag-and-delivery-by-a-new-guest-thread.md) |
+| D655 | M9 Task 40 slice 6: allocation, attachment, inheritance, headless new consoles, and CreatePseudoConsole over an owned PTY | active | M9 | — | — | [D655-m9-task-40-slice-6-allocation-attachment-inheritance-headless-new-consoles-and-createpseudoconsole-over-an-owned-pty.md](D655-m9-task-40-slice-6-allocation-attachment-inheritance-headless-new-consoles-and-createpseudoconsole-over-an-owned-pty.md) |
+| D656 | M9 Task 40 slice 7: UCRT conio: console handles, the getch family, pushback, cgets, cputs, and the conio printf and scanf entries | active | M9 | — | — | [D656-m9-task-40-slice-7-ucrt-conio-console-handles-getch-family-pushback-cgets-cputs-and-the-conio-printf-and-scanf-entries.md](D656-m9-task-40-slice-7-ucrt-conio-console-handles-getch-family-pushback-cgets-cputs-and-the-conio-printf-and-scanf-entries.md) |
+| D657 | M9 Task 40: console probe r2, the points D651 to D656 leave to check | active | M9 | — | — | [D657-m9-task-40-console-probe-r2-the-points-d651-to-d656-leave-to-check.md](D657-m9-task-40-console-probe-r2-the-points-d651-to-d656-leave-to-check.md) |
 
 <!-- index:end -->
