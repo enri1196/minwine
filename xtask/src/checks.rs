@@ -80,7 +80,7 @@ impl SourceRule {
 
 /// D673's source rules, in the order of the plan's steps.
 const SOURCE_RULES: [SourceRule; 2] =
-    [SourceRule { deny: true, check: path_outside_crate }, SourceRule { deny: false, check: raw_allocation }];
+    [SourceRule { deny: true, check: path_outside_crate }, SourceRule { deny: true, check: raw_allocation }];
 
 /// D673 item 5: a `#[path]` that leaves its own crate shares source by
 /// copying it; shared code is a crate. A sibling file of the same crate
