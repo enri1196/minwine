@@ -10,7 +10,7 @@
 
 #include "k32.h"
 
-static void check(const WCHAR *dllw, const char *dll, const char *name) {
+static void has(const WCHAR *dllw, const char *dll, const char *name) {
     HMODULE m = GetModuleHandleW(dllw);
     if (!m)
         m = LoadLibraryW(dllw);
@@ -22,12 +22,12 @@ static void check(const WCHAR *dllw, const char *dll, const char *name) {
 }
 
 void entry(void) {
-    check(L"ntdll.dll", "ntdll.dll", "RtlConsoleMultiByteToUnicodeN");
-    check(L"kernel32.dll", "kernel32.dll", "GetConsoleInputWaitHandle");
-    check(L"kernel32.dll", "kernel32.dll", "OpenConsoleW");
-    check(L"kernelbase.dll", "kernelbase.dll", "GetConsoleInputWaitHandle");
-    check(L"kernelbase.dll", "kernelbase.dll", "OpenConsoleW");
+    has(L"ntdll.dll", "ntdll.dll", "RtlConsoleMultiByteToUnicodeN");
+    has(L"kernel32.dll", "kernel32.dll", "GetConsoleInputWaitHandle");
+    has(L"kernel32.dll", "kernel32.dll", "OpenConsoleW");
+    has(L"kernelbase.dll", "kernelbase.dll", "GetConsoleInputWaitHandle");
+    has(L"kernelbase.dll", "kernelbase.dll", "OpenConsoleW");
     // A name every Windows exports, as a control.
-    check(L"ntdll.dll", "ntdll.dll", "RtlOemToUnicodeN");
+    has(L"ntdll.dll", "ntdll.dll", "RtlOemToUnicodeN");
     ExitProcess(0);
 }
