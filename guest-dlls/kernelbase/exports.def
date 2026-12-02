@@ -838,3 +838,6 @@ LCMapStringEx
     SetThreadUILanguage
     VerLanguageNameA
     VerLanguageNameW
+; M9 Task 41 slice 5 (D667 item 4): delay-load resolution, over ntdll's (module.rs).
+    ResolveDelayLoadedAPI
+    ResolveDelayLoadsFromDll

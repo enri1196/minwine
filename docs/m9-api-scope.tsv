@@ -1287,8 +1287,8 @@ api-ms-win-core-debug-l1-1-2.dll	WaitForDebugEventEx	core	later	missing	POST	pos
 api-ms-win-core-debug-minidump-l1-1-0.dll	MiniDumpReadDumpStream	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-debug-minidump-l1-1-0.dll	MiniDumpWriteDump	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-delayload-l1-1-0.dll	DelayLoadFailureHook	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-core-delayload-l1-1-1.dll	ResolveDelayLoadedAPI	core	later	missing	T41	M9-bounded	ui-language-mui-resources	ui-language
-api-ms-win-core-delayload-l1-1-1.dll	ResolveDelayLoadsFromDll	core	later	missing	T41	M9-bounded	ui-language-mui-resources	ui-language
+api-ms-win-core-delayload-l1-1-1.dll	ResolveDelayLoadedAPI	core	later	partial	T41	M9-bounded	ui-language-mui-resources	ui-language
+api-ms-win-core-delayload-l1-1-1.dll	ResolveDelayLoadsFromDll	core	later	partial	T41	M9-bounded	ui-language-mui-resources	ui-language
 api-ms-win-core-enclave-l1-1-0.dll	CreateEnclave	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-enclave-l1-1-0.dll	InitializeEnclave	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-enclave-l1-1-0.dll	IsEnclaveTypeSupported	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -9090,8 +9090,8 @@ kernel32.dll	RequestWakeupLatency	core	wontfix	missing	POST	post-M9	tier-default
 kernel32.dll	ResetEvent	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	ResetWriteWatch	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	ResizePseudoConsole	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	ResolveDelayLoadedAPI	core	later	missing	T41	M9-bounded	ui-language-mui-resources	ui-language
-kernel32.dll	ResolveDelayLoadsFromDll	core	later	missing	T41	M9-bounded	ui-language-mui-resources	ui-language
+kernel32.dll	ResolveDelayLoadedAPI	core	later	partial	T41	M9-bounded	ui-language-mui-resources	ui-language
+kernel32.dll	ResolveDelayLoadsFromDll	core	later	partial	T41	M9-bounded	ui-language-mui-resources	ui-language
 kernel32.dll	ResolveLocaleName	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	RestoreLastError	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	ResumeThread	core	M6	tested	T14	M9-owned-earlier	createprocess-lifecycle	process-create
@@ -10156,6 +10156,8 @@ kernelbase.dll	RemoveDirectoryW	core	M4	tested	POST	post-M9	tier-default-post-m9
 kernelbase.dll	RemoveDllDirectory	core	M4	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	ResetEvent	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	ResizePseudoConsole	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
+kernelbase.dll	ResolveDelayLoadedAPI	core	later	partial	T41	M9-bounded	ui-language-mui-resources	ui-language
+kernelbase.dll	ResolveDelayLoadsFromDll	core	later	partial	T41	M9-bounded	ui-language-mui-resources	ui-language
 kernelbase.dll	ResolveLocaleName	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	RestoreLastError	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	RestoreThreadPreferredUILanguages	core	unplanned	tested	T41	M9-bounded	ui-language-mui-resources	ui-language
@@ -11925,8 +11927,8 @@ ntdll.dll	LdrResFindResourceDirectory	core	M9	missing	T41	M9	ui-language-mui-res
 ntdll.dll	LdrResGetRCConfig	core	M9	missing	T41	M9	ui-language-mui-resources	ui-language
 ntdll.dll	LdrResRelease	core	M9	missing	T41	M9	ui-language-mui-resources	ui-language
 ntdll.dll	LdrResSearchResource	core	M9	missing	T41	M9	ui-language-mui-resources	ui-language
-ntdll.dll	LdrResolveDelayLoadedAPI	core	M9	missing	T41	M9	ui-language-mui-resources	ui-language
-ntdll.dll	LdrResolveDelayLoadsFromDll	core	M9	missing	T41	M9	ui-language-mui-resources	ui-language
+ntdll.dll	LdrResolveDelayLoadedAPI	core	M9	partial	T41	M9	ui-language-mui-resources	ui-language
+ntdll.dll	LdrResolveDelayLoadsFromDll	core	M9	partial	T41	M9	ui-language-mui-resources	ui-language
 ntdll.dll	LdrRscIsTypeExist	core	wontfix	missing	T41	wontfix-kept	ui-language-mui-resources	ui-language
 ntdll.dll	LdrSetAppCompatDllRedirectionCallback	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	LdrSetDefaultDllDirectories	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked

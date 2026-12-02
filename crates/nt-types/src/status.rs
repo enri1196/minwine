@@ -185,6 +185,9 @@ impl NtStatus {
     pub const BAD_FUNCTION_TABLE: Self = Self(0xC000_00FF);
     pub const UNHANDLED_EXCEPTION: Self = Self(0xC000_0144);
     pub const STACK_BUFFER_OVERRUN: Self = Self(0xC000_0409);
+    /// A delay-loaded DLL or one of its imports could not be bound
+    /// (`LdrResolveDelayLoadsFromDll`, D667 item 4).
+    pub const DELAY_LOAD_FAILED: Self = Self(0xC000_0412);
     pub const ASSERTION_FAILURE: Self = Self(0xC000_0420);
     // M8b: file sections and views (D170).
     pub const INVALID_VIEW_SIZE: Self = Self(0xC000_001F);
@@ -375,6 +378,7 @@ impl NtStatus {
             0xC000_00FF => "STATUS_BAD_FUNCTION_TABLE",
             0xC000_0144 => "STATUS_UNHANDLED_EXCEPTION",
             0xC000_0409 => "STATUS_STACK_BUFFER_OVERRUN",
+            0xC000_0412 => "STATUS_DELAY_LOAD_FAILED",
             0xC000_0420 => "STATUS_ASSERTION_FAILURE",
             0xC000_001F => "STATUS_INVALID_VIEW_SIZE",
             0xC000_0020 => "STATUS_INVALID_FILE_FOR_SECTION",

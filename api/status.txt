@@ -3912,3 +3912,18 @@ shlwapi.dll GetAcceptLanguagesA                      partial  tests=conformance:
 shlwapi.dll GetAcceptLanguagesW                      partial  tests=conformance:m9_uilang   # #15, as GetAcceptLanguagesA
 comctl32.dll GetMUILanguage                         tested   tests=conformance:m9_uilang   # #38: 0 until InitMUILanguage sets a value, then that value, 0 included (D668 item 5; r2 comctl)
 comctl32.dll InitMUILanguage                        tested   tests=conformance:m9_uilang   # #84: the value GetMUILanguage answers; the thread UI language unchanged (D668 item 5; r2 comctl); comctl32 has no localized resources to load by it
+
+# M9 Task 41 slice 5 (D667 items 1 and 4): delay-load resolution. ntdll has
+# the code (delayload.rs, over crates/rtl's delayload: the
+# IMAGE_DELAYLOAD_DESCRIPTOR walk, the bind and failure rules), kernelbase
+# calls it, kernel32 forwards to NTDLL.LdrResolveDelay* as 26100 does.
+# conformance:m9_delayload runs probe m9_delayload_probe and compares its
+# lines with native run r1 (its header lists the lines it leaves out or
+# masks and why). Partial: the DLL is found by LdrLoadDll's default search,
+# which does not see kernelbase's SetDefaultDllDirectories and
+# AddDllDirectory directories; behaviour r1 does not show is named in
+# rtl::delayload's documentation.
+ntdll.dll LdrResolveDelayLoadedAPI                   partial  tests=conformance:m9_delayload,rtl::delayload   # phnt's arguments; the thunk's import (name or ordinal) from the RVA-based descriptor; the module-handle slot, else the DLL loaded, pinned (r1 refs=32) and stored there; the IAT slot written, made read-write for the write when its page is not; a failure calls the DLL hook with a 72-byte DELAYLOAD_INFO (reason 4, base null for a DLL that did not load, last error 126, 127 or 182), then the system hook when it is absent or returns NULL; their value written into the IAT slot only for a missing ordinal; NULL and no exception with neither; the thread's last error untouched (r1); Flags not read; the default DLL search only
+ntdll.dll LdrResolveDelayLoadsFromDll                partial  tests=conformance:m9_delayload,rtl::delayload   # flags other than 0 STATUS_INVALID_PARAMETER before anything else; every import of the descriptor whose DLL name matches without regard to ASCII case bound as LdrResolveDelayLoadedAPI binds it, with no hook; STATUS_DELAY_LOAD_FAILED at the first import that fails, nothing bound for an absent DLL (r1); a name no descriptor carries STATUS_DLL_NOT_FOUND (not observed); the default DLL search only
+kernelbase.dll ResolveDelayLoadedAPI                 partial  tests=conformance:m9_delayload   # LdrResolveDelayLoadedAPI (kernel32's export forwards to ntdll's, D667 item 1); partial as it
+kernelbase.dll ResolveDelayLoadsFromDll              partial  tests=conformance:m9_delayload   # LdrResolveDelayLoadsFromDll; partial as it

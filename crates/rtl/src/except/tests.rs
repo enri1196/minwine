@@ -156,6 +156,21 @@ fn dispatch_ends_unhandled_at_host_code() {
 }
 
 #[test]
+fn a_call_through_null_unwinds_as_a_leaf_to_its_caller() {
+    // F1 called NULL: the fault's PC is 0, its return address at RSP.
+    let mut e = with(env(), [disp::CONTINUE_EXECUTION, SEARCH, SEARCH]);
+    e.mem.put_u64(SP0 - 8, BASE + 0x1008);
+    let mut c = Context::default();
+    c.set_rip(0);
+    c.set_rsp(SP0 - 8);
+    e.mem.put(CONTEXT, &c.bytes);
+    assert_eq!(dispatch(&mut e, RECORD, CONTEXT), Ok(Dispatched::Continue));
+    assert_eq!(e.calls, [call(H1, SP0, 0)]);
+    assert_eq!(leaf_or_outside(0x1234), Lookup::Leaf);
+    assert_eq!(leaf_or_outside(GUEST_END), Lookup::Outside);
+}
+
+#[test]
 fn continuing_a_noncontinuable_exception_or_a_bad_disposition_is_an_error() {
     let mut e = with(env(), [disp::CONTINUE_EXECUTION, SEARCH, SEARCH]);
     e.mem.put_u32(RECORD + er::FLAGS as u64, er::NONCONTINUABLE);

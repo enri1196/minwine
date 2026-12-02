@@ -5,9 +5,11 @@
 //! thread's alternate signal stack, with `SA_NODEFER`. A fault is the
 //! guest's when the thread is armed with ntdll's `KiUserExceptionDispatcher`
 //! ([`arm`]), runs guest code (not host Rust code, D75), its RIP lies in
-//! the guest range, and it is not already delivering one. Then the handler
-//! writes the exception frame on the guest stack (`CONTEXT`, `EXCEPTION_RECORD`,
-//! machine frame: `nt_types::layout::exception_frame`) and returns through
+//! the guest range (or is an instruction fetch below it: a guest call
+//! through a NULL pointer, `guest_rip`), and it is not already delivering
+//! one. Then the handler writes the exception frame on the guest stack
+//! (`CONTEXT`, `EXCEPTION_RECORD`, machine frame:
+//! `nt_types::layout::exception_frame`) and returns through
 //! `sigreturn` to the dispatcher with RSP at the frame. Guest handlers
 //! never run on the alternate stack.
 //!
@@ -591,6 +593,17 @@ fn build_frame(e: &Exception, g: &[u64; reg::COUNT], fx: Option<&[u8; xsa::SIZE]
     f
 }
 
+/// Is a fault at `rip` the guest's by where it happened? RIP in the guest
+/// range (D76, D85 item 4), or an instruction fetch from below it: guest
+/// code that called or jumped through a NULL or small pointer, as a
+/// delay-load thunk does with a NULL resolution (M9 Task 41, native run r1
+/// of m9_delayload_probe: `exc:0xc0000005`). Host code never runs there,
+/// so such a fetch is never the runtime's; Windows raises an access
+/// violation (an execute access) at that address.
+fn guest_rip(sig: i32, rip: u64, addr: u64) -> bool {
+    (GUEST_START..GUEST_END).contains(&rip) || sig == SIGSEGV && rip == addr && rip < GUEST_START
+}
+
 /// Where the frame goes below `rsp`: 16-byte aligned, inside the guest
 /// range.
 fn frame_address(rsp: u64) -> Option<u64> {
@@ -652,7 +665,7 @@ extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::ff
     if dispatcher == 0 {
         fatal(sig, code, rip, addr, b"");
     }
-    if crate::park::in_host() || !(GUEST_START..GUEST_END).contains(&rip) {
+    if crate::park::in_host() || !guest_rip(sig, rip, addr) {
         fatal(sig, code, rip, addr, b"in host code");
     }
     if si_code <= 0 {

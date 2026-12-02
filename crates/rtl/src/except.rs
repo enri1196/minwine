@@ -10,7 +10,7 @@
 //! error (see [`crate::unwind`]).
 
 use nt_types::NtStatus;
-use nt_types::layout::{GUEST_END, GUEST_START, disposition as disp, exception_record as er};
+use nt_types::layout::{GUEST_END, disposition as disp, exception_record as er};
 
 use crate::unwind::{
     Context, Error, Memory, RuntimeFunction, UNW_FLAG_EHANDLER, UNW_FLAG_NHANDLER, UNW_FLAG_UHANDLER, read_u32,
@@ -74,9 +74,12 @@ pub trait Env: Memory {
     fn call_handler(&mut self, call: HandlerCall<'_>) -> u32;
 }
 
-/// The function lookup of [`Env::lookup`] for a PC outside every table.
+/// The function lookup of [`Env::lookup`] for a PC outside every table:
+/// host code above the guest range; a leaf in it, and below it, where only
+/// a guest call or jump through a NULL or small pointer can have taken the
+/// PC (its return address is at RSP, as Windows unwinds it).
 pub fn leaf_or_outside(pc: u64) -> Lookup {
-    if (GUEST_START..GUEST_END).contains(&pc) { Lookup::Leaf } else { Lookup::Outside }
+    if pc < GUEST_END { Lookup::Leaf } else { Lookup::Outside }
 }
 
 /// How dispatch ended.

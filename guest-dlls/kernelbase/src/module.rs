@@ -464,3 +464,31 @@ pub extern "system" fn GetDllDirectoryA(size: u32, buffer: u64) -> u32 {
     base::set_error(err::SUCCESS);
     0
 }
+
+// ------------------------------------------------------------ delay loads
+
+/// `PVOID ResolveDelayLoadedAPI(PVOID ParentModuleBase,
+/// PCIMAGE_DELAYLOAD_DESCRIPTOR DelayloadDescriptor,
+/// PDELAYLOAD_FAILURE_DLL_CALLBACK FailureDllHook,
+/// PDELAYLOAD_FAILURE_SYSTEM_ROUTINE FailureSystemHook,
+/// PIMAGE_THUNK_DATA ThunkAddress, ULONG Flags)`: ntdll's
+/// `LdrResolveDelayLoadedAPI` (M9 Task 41, D667 item 4; kernel32's export
+/// forwards there). The last error is left alone (native run r1: `e=0`).
+#[unsafe(no_mangle)]
+pub extern "system" fn ResolveDelayLoadedAPI(
+    base: u64,
+    descriptor: u64,
+    dll_hook: u64,
+    sys_hook: u64,
+    thunk: u64,
+    flags: u32,
+) -> u64 {
+    imports::LdrResolveDelayLoadedAPI(base, descriptor, dll_hook, sys_hook, thunk, flags)
+}
+
+/// `NTSTATUS ResolveDelayLoadsFromDll(PVOID ParentBase, LPCSTR TargetDllName,
+/// ULONG Flags)`: ntdll's `LdrResolveDelayLoadsFromDll` (D667 item 4).
+#[unsafe(no_mangle)]
+pub extern "system" fn ResolveDelayLoadsFromDll(base: u64, name: u64, flags: u32) -> u32 {
+    imports::LdrResolveDelayLoadsFromDll(base, name, flags)
+}

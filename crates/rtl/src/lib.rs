@@ -24,7 +24,8 @@
 //! - [`except`], exception dispatch, `RtlUnwindEx` and
 //!   `__C_specific_handler` (M7);
 //! - [`message`], the text rules of `RtlFormatMessage` (D183);
-//! - [`uilang`], UI-language names, lists and their resolution (D667).
+//! - [`uilang`], UI-language names, lists and their resolution (D667);
+//! - [`delayload`], delay-load descriptors and their binding (D667 item 4).
 
 #![no_std]
 
@@ -32,6 +33,7 @@ pub mod case;
 pub mod console;
 pub mod cp1252;
 pub mod cp437;
+pub mod delayload;
 pub mod env;
 pub mod error;
 pub mod except;

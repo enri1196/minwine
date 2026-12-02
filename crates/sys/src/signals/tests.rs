@@ -29,6 +29,23 @@ pub(crate) fn nested_copy_fault(mem: crate::guest_copy::GuestAccess, addr: u64) 
 }
 
 #[test]
+fn a_fetch_below_the_guest_range_is_the_guests() {
+    // In the guest range: the guest's, whatever the address.
+    assert!(guest_rip(SIGSEGV, GUEST_START, 0));
+    assert!(guest_rip(SIGILL, GUEST_END - 1, 0));
+    // A call through NULL or a small pointer: the fetch at RIP faulted.
+    assert!(guest_rip(SIGSEGV, 0, 0));
+    assert!(guest_rip(SIGSEGV, 0x1234, 0x1234));
+    // Not a fetch (a data fault with RIP below the range), another signal,
+    // or a RIP above the range (the runtime, the gate): host code.
+    assert!(!guest_rip(SIGSEGV, 0x1234, 0));
+    assert!(!guest_rip(SIGBUS, 0, 0));
+    assert!(!guest_rip(SIGILL, 0, 0));
+    assert!(!guest_rip(SIGSEGV, GUEST_END, GUEST_END));
+    assert!(!guest_rip(SIGSEGV, 0x7f00_0000_0000, 0x7f00_0000_0000));
+}
+
+#[test]
 fn statuses() {
     assert_eq!(status_for(SIGSEGV).0, 0xC000_0005);
     assert_eq!(status_for(SIGBUS).0, 0xC000_0005);

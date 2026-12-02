@@ -386,9 +386,15 @@ pub(crate) fn image_of(pc: u64) -> Option<(u64, u64)> {
 }
 
 /// Where `pc` lies: a function of an image or of a dynamic table, a leaf,
-/// or host code.
+/// or host code (above the guest range). A PC below the guest range is a
+/// leaf: a guest call or jump through a NULL or small pointer took it
+/// there (M9 Task 41, native run r1 of m9_delayload_probe), and Windows
+/// unwinds it by the return address at RSP.
 pub(crate) fn lookup(pc: u64) -> Lookup {
-    if !(GUEST_START..GUEST_END).contains(&pc) {
+    if pc < GUEST_START {
+        return Lookup::Leaf;
+    }
+    if pc >= GUEST_END {
         return Lookup::Outside;
     }
     if let Ok(Some(img)) = unwind::lookup_image(&Raw, inverted_table(), pc) {

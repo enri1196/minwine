@@ -1,0 +1,33 @@
+# M9 Task 41 slice 5 (D667 items 1 and 4): delay-load resolution:
+# ResolveDelayLoadedAPI (kernelbase's code, kernel32's forwarder) and
+# ntdll's LdrResolveDelayLoadedAPI on the image's own descriptors and on a
+# synthetic one, with no hook, a DLL hook returning a stub or NULL and a
+# system hook after it; ResolveDelayLoadsFromDll and
+# LdrResolveDelayLoadsFromDll with flags 0, 1 and 2, for a DLL loaded,
+# unloaded, named in upper case and absent; the pinned DLL (32 FreeLibrary
+# calls leave it loaded); lld's delay thunks through the probe's
+# __delayLoadHelper2 (tests/guest-progs/m9_delayload.c, with
+# m9_delay_present.dll next to it and m9_delay_absent.dll absent).
+# Self-checking: Wine is not Windows here, so there is no golden (D49). The
+# program runs m9_delayload_probe (compiled in) as a child process
+# ("--probe") and compares every line it prints, in order, with native run
+# r1 (GitHub run 46917318792, windows-2025, Windows Server 2025
+# 10.0.26100.33828, built from 3a1d1a1;
+# docs/m9-evidence/task41-delayload-r1-windows/m9_delayload_probe/; D667),
+# whose lines it embeds verbatim (crates/nt-layer's host test
+# the_delayload_case_embeds_r1 keeps the copy equal to the evidence). It
+# leaves out the presence lines of kernel32's DelayLoadFailureHook and
+# ntdll's LdrQueryOptionalDelayLoadedAPI (post-M9 rows, not exported by
+# minwine), and reads a protection of PAGE_WRITECOPY of the IAT's page as
+# PAGE_READWRITE: 26100 reports a written copy-on-write page of the image
+# read-write, minwine keeps reporting PAGE_WRITECOPY (D98, D170). Native
+# run: gh workflow run m9-inherit-windows.yml --ref master
+# -f programs=m9_delayload -f dlls=m9_delay_present -f runner=windows-2025
+# (build 26100).
+exe = m9_delayload.exe
+files = m9_delay_present.dll
+since = M9
+oracle = no
+timeout-seconds = 120
+profiles = no-display native-windows
+release-profiles = no-display native-windows

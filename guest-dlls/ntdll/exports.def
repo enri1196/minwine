@@ -655,3 +655,6 @@ RtlRestoreThreadPreferredUILanguages
 RtlSetProcessPreferredUILanguages
 RtlSetThreadPreferredUILanguages
 RtlSetThreadPreferredUILanguages2
+; M9 Task 41 slice 5 (D667 item 4): delay-load resolution (delayload.rs).
+LdrResolveDelayLoadedAPI
+LdrResolveDelayLoadsFromDll

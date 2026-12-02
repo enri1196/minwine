@@ -31,9 +31,10 @@
 //     drops its family's lines, which the comparison sees.
 //   - exports of the names later slices implement (D667 item 8: resource
 //     updates, LoadString*, the MUI paths, the indirect strings,
-//     RegLoadMUIString, delay-load resolution, the LdrRes* and alternate
-//     resource helpers, RtlGetFileMUIPath): 26100 has code, minwine
-//     nothing yet.
+//     RegLoadMUIString, the LdrRes* and alternate resource helpers,
+//     RtlGetFileMUIPath): 26100 has code, minwine nothing yet. Slice 5's
+//     delay-load names are compared (D667 item 1: kernel32's forwarders
+//     to NTDLL.LdrResolveDelay*, kernelbase's and ntdll's code).
 //   - wontfix per D668 item 6 (the user's decision; not exported): the
 //     exports, "no-public-declaration" and call lines of the Rtlp*
 //     helpers, LdrRscIsTypeExist, LdrSetMUICacheType and
@@ -1500,7 +1501,6 @@ static const char *const SKIPS[] = {
     "missing ",
     // Later slices' names (D667 item 8).
     "exports-advapi32-RegLoadMUIString",
-    "exports-api-ms-win-core-delayload-",
     "exports-api-ms-win-core-libraryloader-",
     "exports-api-ms-win-core-localization-l1-2-0-GetFileMUI",
     "exports-api-ms-win-core-registry-",
@@ -1513,14 +1513,16 @@ static const char *const SKIPS[] = {
     "exports-kernel32-UpdateResource",
     "exports-kernel32-GetFileMUI",
     "exports-kernel32-LoadStringBase",
-    "exports-kernel32-ResolveDelayLoad",
     "exports-kernelbase-GetFileMUI",
     "exports-kernelbase-LoadString",
     "exports-kernelbase-SHLoadIndirectString",
     "exports-ntdll-LdrFlushAlternate",
     "exports-ntdll-LdrLoadAlternate",
     "exports-ntdll-LdrUnloadAlternate",
-    "exports-ntdll-LdrRes",
+    "exports-ntdll-LdrResF",
+    "exports-ntdll-LdrResG",
+    "exports-ntdll-LdrResR",
+    "exports-ntdll-LdrResS",
     "exports-ntdll-LdrpRes",
     "exports-ntdll-RtlGetFileMUIPath",
     "exports-shlwapi-SHLoadIndirectString",
