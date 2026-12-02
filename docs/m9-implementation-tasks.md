@@ -3087,7 +3087,7 @@ Remaining limitations / external blockers / follow-up owners: the recorded diffe
 Finished UTC and final revision or working-tree diff hash: 2026-12-02T14:56Z; code final at c100dcfd (release ci above), the close-out records in the commit that marks this task [DONE].
 ```
 
-### Task 41 [TODO] — Complete M9-deferred MUI, resource-update and loader support
+### Task 41 [PROGRESS] — Complete M9-deferred MUI, resource-update and loader support
 
 **Dependencies:** 20, 22, 27. **Primary files:** loader resource/module logic;
 kernelbase resource/version/NLS helpers; ntdll language/resource exports;
@@ -3126,6 +3126,21 @@ DLL success/failure; existing M8 resource/NLS tests; PE fuzz run if parser chang
 - [ ] Every retained D181 M9 resource/language/loader row has explicit evidence.
 - [ ] Resource updates have atomic file effects and independently valid PE structure.
 - [ ] Private ABI gaps and prior locale partials cannot disappear into a generic completion claim.
+
+```text
+Execution record
+Owner / agent / session: Claude Code (Opus 5.5) side session started by the Task 39 close-out session (local_cde897ee), continued after Task 40 at the user's direction; implementation batches in Opus/high subagents, reviewed and verified by this session.
+Claimed UTC: 2026-12-02T15:08Z
+Starting branch, HEAD and worktree changes: master at 8b7269fb (Task 40 [DONE]), clean worktree.
+Dependency evidence checked: Tasks 20, 22 and 27 are [DONE] in this file.
+Decision entries and scope-ledger rows: in progress; the 152 T41 rows of docs/m9-api-scope.tsv (family ui-language-mui-resources): 150 missing, 2 implemented (user32 LoadStringA/W).
+Changed files / exported APIs: in progress.
+Commands, exit codes and log paths: in progress.
+Windows / compositor / hardware evidence and exact versions: in progress.
+Benchmark baseline and result, if applicable: not applicable; no performance claim planned.
+Remaining limitations / external blockers / follow-up owners: in progress.
+Finished UTC and final revision or working-tree diff hash: in progress.
+```
 
 ### Task 42 [TODO] — Complete deferred CRT process/pipe wrappers and aliases
 
