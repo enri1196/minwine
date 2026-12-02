@@ -209,7 +209,7 @@ fn deliver(e: &Event) {
                 call3(m, client, text, ctx_ptr);
             }
             EventKind::SimpleVolume { level, mute } => {
-                ptr::call_simple_volume(m, client, level, u32::from(mute), ctx_ptr);
+                ptr::GuestFn::<ptr::OnSimpleVolumeChanged>::new(m).call((client, level, u32::from(mute), ctx_ptr));
             }
             EventKind::ChannelVolume { count, levels: l, changed } => {
                 levels = l;

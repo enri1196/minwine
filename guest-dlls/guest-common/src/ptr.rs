@@ -9,12 +9,16 @@
 //! `read_unaligned`/`write_unaligned`. The memory helpers were ntdll's in
 //! M3; every guest DLL shares them from M4.
 
+use core::fmt;
+use core::marker::PhantomData;
 use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 
 use nt_types::layout::{GATE_PAGE, teb};
 use nt_types::{NtStatus, RawCall};
 
-type GateFn = extern "win64" fn(*const RawCall) -> u32;
+/// The runtime's gate entry (`extern "win64"`, which `"system"` is on the
+/// guest target).
+type GateFn = extern "system" fn(*const RawCall) -> u32;
 
 /// Call through the gate page (plan §4.2). The first 8 bytes of
 /// [`GATE_PAGE`] hold the address of the runtime's gate entry.
@@ -24,10 +28,9 @@ pub fn gate_call(call: &RawCall) -> NtStatus {
     // its first word. If it is absent, the read faults in the guest, which
     // is the documented contract of this module.
     let entry = unsafe { core::ptr::read_volatile(GATE_PAGE as *const u64) };
-    // SAFETY: see above: the word is the address of a function with the
-    // `GateFn` signature, installed by the runtime.
-    let f: GateFn = unsafe { core::mem::transmute::<u64, GateFn>(entry) };
-    NtStatus(f(call))
+    // The word is the address of a function with the `GateFn` signature,
+    // installed by the runtime.
+    NtStatus(GuestFn::<GateFn>::new(entry).call((call as *const RawCall,)))
 }
 
 /// Read a 32-bit TEB field at `offset` (`gs:[offset]`).
@@ -369,65 +372,132 @@ pub fn fence() {
 
 // ------------------------------------------------------------ guest calls
 
+/// An `extern "system" fn` pointer type, of up to ten arguments, that code
+/// at a guest address can have (D673 item 9).
+pub trait Signature: Copy {
+    /// The arguments, as a tuple.
+    type Args;
+    /// The result.
+    type Output;
+    /// Call the code at `addr` with `args`; see [`GuestFn::call`].
+    fn call_at(addr: u64, args: Self::Args) -> Self::Output;
+}
+
+/// Implements [`Signature`] for `extern "system" fn` of each argument
+/// count. The one place a guest address becomes a function pointer.
+macro_rules! signature {
+    ($($t:ident $v:ident),*) => {
+        impl<R, $($t),*> Signature for extern "system" fn($($t),*) -> R {
+            type Args = ($($t,)*);
+            type Output = R;
+            fn call_at(addr: u64, ($($v,)*): ($($t,)*)) -> R {
+                // SAFETY: `addr` is code the program (or the runtime, or an
+                // image the DLL loaded) gave for this signature, and calling
+                // it with the Win64 convention is what Windows does, under
+                // the guest-pointer contract: a bad address faults in the
+                // guest, as it would on Windows. A function pointer is an
+                // address whatever its signature, so the sizes match.
+                let f = unsafe { core::mem::transmute::<u64, Self>(addr) };
+                f($($v),*)
+            }
+        }
+    };
+}
+
+signature!();
+signature!(A a);
+signature!(A a, B b);
+signature!(A a, B b, C c);
+signature!(A a, B b, C c, D d);
+signature!(A a, B b, C c, D d, E e);
+signature!(A a, B b, C c, D d, E e, F f);
+signature!(A a, B b, C c, D d, E e, F f, G g);
+signature!(A a, B b, C c, D d, E e, F f, G g, H h);
+signature!(A a, B b, C c, D d, E e, F f, G g, H h, I i);
+signature!(A a, B b, C c, D d, E e, F f, G g, H h, I i, J j);
+
+/// Guest code at an address, of signature `F` (an `extern "system" fn`
+/// type): a callback the program registered, a provider's table entry, a
+/// virtual function of an object the program gave (D673 item 9).
+#[repr(transparent)]
+pub struct GuestFn<F> {
+    addr: u64,
+    _sig: PhantomData<F>,
+}
+
+impl<F> Clone for GuestFn<F> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<F> Copy for GuestFn<F> {}
+
+impl<F> fmt::Debug for GuestFn<F> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "GuestFn({:#x})", self.addr)
+    }
+}
+
+impl<F: Signature> GuestFn<F> {
+    /// The code at `addr`, which the API contract says has signature `F`.
+    pub const fn new(addr: u64) -> Self {
+        GuestFn { addr, _sig: PhantomData }
+    }
+
+    /// The code's address.
+    pub const fn addr(self) -> u64 {
+        self.addr
+    }
+
+    /// Call it. The guest-pointer contract: a bad address faults in the
+    /// guest, as it would on Windows.
+    pub fn call(self, args: F::Args) -> F::Output {
+        F::call_at(self.addr, args)
+    }
+}
+
 /// Call guest code at `f` as `ULONG_PTR (WINAPI *)(ULONG_PTR)`: thread
-/// start routines, callbacks. The guest-pointer contract: a bad address
-/// faults in the guest, as it would on Windows.
+/// start routines, callbacks.
 pub fn call1(f: u64, a: u64) -> u64 {
-    // SAFETY: `f` is code the program registered; calling it with the
-    // Win64 convention is what Windows does, under the same contract.
-    let g = unsafe { core::mem::transmute::<u64, extern "system" fn(u64) -> u64>(f) };
-    g(a)
+    GuestFn::<extern "system" fn(u64) -> u64>::new(f).call((a,))
 }
 
 /// As [`call1`], with no argument: `_initterm`'s `void (*)(void)` and
 /// `int (*)(void)` entries (the result is RAX).
 pub fn call0(f: u64) -> u64 {
-    // SAFETY: as for `call1`.
-    let g = unsafe { core::mem::transmute::<u64, extern "system" fn() -> u64>(f) };
-    g()
+    GuestFn::<extern "system" fn() -> u64>::new(f).call(())
 }
 
 /// As [`call1`], with five arguments: the CRT's invalid-parameter handler.
 pub fn call5(f: u64, a: u64, b: u64, c: u64, d: u64, e: u64) -> u64 {
-    // SAFETY: as for `call1`.
-    let g = unsafe { core::mem::transmute::<u64, extern "system" fn(u64, u64, u64, u64, u64) -> u64>(f) };
-    g(a, b, c, d, e)
+    GuestFn::<extern "system" fn(u64, u64, u64, u64, u64) -> u64>::new(f).call((a, b, c, d, e))
 }
 
 /// As [`call1`], with six arguments: a Win32 thread-pool I/O callback
 /// (D268).
 pub fn call6(f: u64, a: u64, b: u64, c: u64, d: u64, e: u64, g6: u64) -> u64 {
-    // SAFETY: as for `call1`.
-    let g = unsafe { core::mem::transmute::<u64, extern "system" fn(u64, u64, u64, u64, u64, u64) -> u64>(f) };
-    g(a, b, c, d, e, g6)
+    GuestFn::<extern "system" fn(u64, u64, u64, u64, u64, u64) -> u64>::new(f).call((a, b, c, d, e, g6))
 }
 
 /// As [`call1`], with nine arguments: `CopyFileEx`'s `LPPROGRESS_ROUTINE`
 /// (D302).
 pub fn call9(f: u64, a: [u64; 9]) -> u64 {
     type Nine = extern "system" fn(u64, u64, u64, u64, u64, u64, u64, u64, u64) -> u64;
-    // SAFETY: as for `call1`.
-    let g = unsafe { core::mem::transmute::<u64, Nine>(f) };
-    g(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8])
+    GuestFn::<Nine>::new(f).call((a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8]))
 }
 
 /// As [`call1`], with two arguments.
 pub fn call2(f: u64, a: u64, b: u64) -> u64 {
-    // SAFETY: as for `call1`.
-    let g = unsafe { core::mem::transmute::<u64, extern "system" fn(u64, u64) -> u64>(f) };
-    g(a, b)
+    GuestFn::<extern "system" fn(u64, u64) -> u64>::new(f).call((a, b))
 }
 
 /// As [`call1`], with three arguments.
 pub fn call3(f: u64, a: u64, b: u64, c: u64) -> u64 {
-    // SAFETY: as for `call1`.
-    let g = unsafe { core::mem::transmute::<u64, extern "system" fn(u64, u64, u64) -> u64>(f) };
-    g(a, b, c)
+    GuestFn::<extern "system" fn(u64, u64, u64) -> u64>::new(f).call((a, b, c))
 }
 
 /// As [`call1`], with four arguments.
 pub fn call4(f: u64, a: u64, b: u64, c: u64, d: u64) -> u64 {
-    // SAFETY: as for `call1`.
-    let g = unsafe { core::mem::transmute::<u64, extern "system" fn(u64, u64, u64, u64) -> u64>(f) };
-    g(a, b, c, d)
+    GuestFn::<extern "system" fn(u64, u64, u64, u64) -> u64>::new(f).call((a, b, c, d))
 }

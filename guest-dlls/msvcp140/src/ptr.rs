@@ -422,14 +422,7 @@ pub fn mxcsr() -> u32 {
     v
 }
 
-/// Call guest code `f` with eight integer arguments (Win64: four in
-/// registers, four on the stack), as `codecvt::in` calls `do_in`.
-#[allow(clippy::too_many_arguments)]
-pub fn call8(f: u64, a: u64, b: u64, c: u64, d: u64, e: u64, g: u64, h: u64, i: u64) -> u64 {
-    // SAFETY: `f` is a virtual function of a facet the program gave us,
-    // called with its declared Win64 signature under the guest-pointer
-    // contract.
-    let fp =
-        unsafe { core::mem::transmute::<u64, extern "system" fn(u64, u64, u64, u64, u64, u64, u64, u64) -> u64>(f) };
-    fp(a, b, c, d, e, g, h, i)
-}
+/// `codecvt::do_in` and `do_out`: `int (codecvt::*)(state_type &, const
+/// From *, const From *, const From *&, To *, To *, To *&) const`, eight
+/// integer arguments (Win64: four in registers, four on the stack).
+pub type DoConvert = extern "system" fn(u64, u64, u64, u64, u64, u64, u64, u64) -> u64;

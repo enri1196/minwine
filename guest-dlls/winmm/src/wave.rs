@@ -859,7 +859,7 @@ fn set_session_volume(o: &Stream, word: u32) {
     call2(com::method(o.channel, CV_GET_COUNT), o.channel, ptr::addr_of(&mut n));
     let n = (n as usize).min(MAX_CHANNELS);
     let (master, l, r) = w::session_levels(word, n as u32);
-    ptr::call_level(com::method(o.simple, SV_SET_MASTER), o.simple, master, 0);
+    ptr::GuestFn::<ptr::SetMasterVolume>::new(com::method(o.simple, SV_SET_MASTER)).call((o.simple, master, 0));
     if n > 0 {
         let mut levels = [1.0f32; MAX_CHANNELS];
         call3(com::method(o.channel, CV_GET_ALL), o.channel, n as u64, levels.as_mut_ptr() as u64);

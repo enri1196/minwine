@@ -92,14 +92,12 @@ pub fn call(f: u64, a: &[u64]) -> u32 {
     let mut x = [0u64; 10];
     let n = a.len().min(10);
     x[..n].copy_from_slice(&a[..n]);
-    // SAFETY: `f` is an entry of a provider image the configuration
-    // registered and bcrypt.dll loaded, called with its header's prototype
-    // as Windows' router does, under the guest-pointer contract (a bad
-    // entry faults in the guest). Passing unused trailing arguments as
-    // zeros is harmless under the Win64 convention: the caller owns the
-    // argument slots and the callee reads only its own.
-    let g = unsafe { core::mem::transmute::<u64, Ten>(f) };
-    g(x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], x[8], x[9])
+    // `f` is an entry of a provider image the configuration registered and
+    // bcrypt.dll loaded, called with its header's prototype as Windows'
+    // router does. Passing unused trailing arguments as zeros is harmless
+    // under the Win64 convention: the caller owns the argument slots and
+    // the callee reads only its own.
+    GuestFn::<Ten>::new(f).call((x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], x[8], x[9]))
 }
 
 /// A value behind a spin lock (compare-and-swap with `NtYieldExecution`,
