@@ -31,7 +31,7 @@ mod tooltip;
 
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use guest_common::ptr;
-use imports as im;
+use imports::{self as im, HeapBlock};
 use nt_types::{RawCall, Sysno};
 
 // The forwarders of exports.def: `_TrackMouseEvent` is user32's
@@ -403,16 +403,6 @@ pub(crate) fn live(h: u64, magic: u64) -> bool {
     h != 0 && LIVE.iter().any(|s| s.load(Ordering::Acquire) == h) && ptr::read_u64(h) == magic
 }
 
-pub(crate) fn alloc(size: u64) -> u64 {
-    im::RtlAllocateHeap(im::GetProcessHeap(), 8, size)
-}
-
-pub(crate) fn free(p: u64) {
-    if p != 0 {
-        im::RtlFreeHeap(im::GetProcessHeap(), 0, p);
-    }
-}
-
 /// The image lists' lock (an SRWLOCK).
 static LOCK: AtomicU64 = AtomicU64::new(0);
 
@@ -459,11 +449,12 @@ pub extern "system" fn CreatePropertySheetPageW(p: u64) -> u64 {
     if !controls::imagelist::psp_size_ok(size) {
         return 0;
     }
-    let block = alloc(8 + u64::from(size));
-    if block == 0 {
+    let Some(block) = HeapBlock::new_zeroed(8 + u64::from(size)) else {
         ptr::set_last_error(8);
         return 0;
-    }
+    };
+    // The page's until `free_page`, its strings' copies with it.
+    let block = block.into_raw();
     ptr::write_u64(block, PAGE);
     let page = block + 8;
     ptr::copy(page, p, u64::from(size));
@@ -471,12 +462,8 @@ pub extern "system" fn CreatePropertySheetPageW(p: u64) -> u64 {
     for (at, on) in page_strings(size, flags) {
         let s = ptr::read_u64(page + at);
         if on && s > 0xFFFF {
-            let n = 2 * (ptr::wcslen(s) as u64 + 1);
-            let copy = alloc(n);
-            if copy != 0 {
-                ptr::copy(copy, s, n);
-            }
-            ptr::write_u64(page + at, copy);
+            let units = (0..ptr::wcslen(s) as u64).map(|i| ptr::read_u16(s + 2 * i));
+            ptr::write_u64(page + at, HeapBlock::from_units(units).map_or(0, HeapBlock::into_raw));
         }
     }
     if !register(block) {
@@ -503,10 +490,10 @@ fn free_page(block: u64, size: u32, flags: u32) {
     for (at, on) in page_strings(size, flags) {
         let s = ptr::read_u64(block + 8 + at);
         if on && s > 0xFFFF {
-            free(s);
+            drop(HeapBlock::from_raw(s));
         }
     }
-    free(block);
+    drop(HeapBlock::from_raw(block));
 }
 
 /// `BOOL DestroyPropertySheetPage(HPROPSHEETPAGE)`: PSPCB_RELEASE, the

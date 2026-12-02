@@ -43,7 +43,6 @@ imports! { "minwine_ntdll", raw_ntdll;
 }
 
 imports! { "minwine_kernelbase", raw_kernelbase;
-    fn GetProcessHeap() -> u64;
     fn GetCurrentActCtx(handle: u64) -> u32;
     fn ReleaseActCtx(handle: u64) -> ();
     fn FindActCtxSectionStringW(flags: u32, ext: u64, section: u32, key: u64, data: u64) -> u32;
@@ -175,3 +174,7 @@ imports! { "minwine_gdi32", raw_gdi32;
     fn CreatePatternBrush(bitmap: u64) -> u64;
     fn ExtTextOutW(hdc: u64, x: i32, y: i32, options: u32, rect: u64, text: u64, n: u32, dx: u64) -> u32;
 }
+
+// comctl32.dll's ProcessHeap, SecretHeap and HeapBlock over ntdll's heap
+// (D673 item 2).
+guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);

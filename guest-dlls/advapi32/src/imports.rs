@@ -46,7 +46,6 @@ imports! { "minwine_ntdll", raw_ntdll;
 }
 
 imports! { "minwine_kernelbase", raw_kernelbase;
-    fn GetProcessHeap() -> u64;
     fn GetComputerNameW(out: u64, size: u64) -> u32;
     fn RegOpenKeyExW(key: u64, sub: u64, options: u32, sam: u32, out: u64) -> u32;
     fn RegCreateKeyExW(key: u64, sub: u64, reserved: u32, class: u64, options: u32, sam: u32, sa: u64, out: u64, disposition: u64) -> u32;
@@ -64,3 +63,7 @@ imports! { "minwine_kernelbase", raw_kernelbase;
     fn RegSaveKeyExW(key: u64, file: u64, sa: u64, flags: u32) -> u32;
     fn RegSaveKeyExA(key: u64, file: u64, sa: u64, flags: u32) -> u32;
 }
+
+// advapi32.dll's ProcessHeap, SecretHeap and HeapBlock over ntdll's heap
+// (D673 item 2).
+guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);

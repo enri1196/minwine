@@ -5,7 +5,7 @@
 //! DrawIconEx; masks and transparent pixels are worked on in the
 //! sections' memory.
 
-use crate::imports as im;
+use crate::imports::{self as im, HeapBlock};
 use controls::imagelist as rules;
 use core::sync::atomic::{AtomicU64, Ordering};
 use guest_common::ptr;
@@ -278,10 +278,7 @@ pub extern "system" fn ImageList_Create(cx: i32, cy: i32, flags: u32, initial: i
     if cx <= 0 || cy <= 0 {
         return 0;
     }
-    let block = crate::alloc(8 * WORDS);
-    if block == 0 {
-        return 0;
-    }
+    let Some(block) = HeapBlock::new_zeroed(8 * WORDS) else { return 0 };
     let initial = initial.max(1) as usize;
     let mut l = List {
         cx,
@@ -295,16 +292,15 @@ pub extern "system" fn ImageList_Create(cx: i32, cy: i32, flags: u32, initial: i
         ..List::default()
     };
     if !rebuild(&mut l, None, 0) {
-        crate::free(block);
         return 0;
     }
-    l.save(block);
-    if !crate::register(block) {
+    l.save(block.addr());
+    if !crate::register(block.addr()) {
         destroy_bitmaps(&l);
-        crate::free(block);
         return 0;
     }
-    block
+    // The program's HIMAGELIST until `ImageList_Destroy`.
+    block.into_raw()
 }
 
 fn destroy_bitmaps(l: &List) {
@@ -325,7 +321,7 @@ pub extern "system" fn ImageList_Destroy(h: u64) -> u32 {
         }
         destroy_bitmaps(&l);
         ptr::write_u64(h, 0);
-        crate::free(h);
+        drop(HeapBlock::from_raw(h));
         1
     })
 }
@@ -770,7 +766,7 @@ fn end_drag() {
     {
         destroy_bitmaps(&l);
         ptr::write_u64(copy, 0);
-        crate::free(copy);
+        drop(HeapBlock::from_raw(copy));
     }
 }
 

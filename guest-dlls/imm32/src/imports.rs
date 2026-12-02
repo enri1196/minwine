@@ -41,7 +41,6 @@ imports! { "minwine_ntdll", raw_ntdll;
 }
 
 imports! { "minwine_kernelbase", raw_kernelbase;
-    fn GetProcessHeap() -> u64;
     fn MultiByteToWideChar(cp: u32, flags: u32, src: u64, n: i32, dst: u64, cap: i32) -> i32;
     fn WideCharToMultiByte(cp: u32, flags: u32, src: u64, n: i32, dst: u64, cap: i32, def: u64, used: u64) -> i32;
 }
@@ -51,3 +50,7 @@ imports! { "minwine_user32", raw_user32;
     fn GetFocus() -> u64;
     fn IsChild(parent: u64, hwnd: u64) -> u32;
 }
+
+// imm32.dll's ProcessHeap, SecretHeap and HeapBlock over ntdll's heap
+// (D673 item 2).
+guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);

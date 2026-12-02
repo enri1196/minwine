@@ -8,7 +8,7 @@
 //! through user32's CreateIconFromResourceEx, DIBs and PNG images alike
 //! (D441).
 
-use crate::imports as im;
+use crate::imports::{self as im, HeapBlock};
 use controls::icons::{self, Image};
 use guest_common::ptr;
 
@@ -102,12 +102,12 @@ fn from_file(name: u64, cx: i32, cy: i32) -> u64 {
         ptr::set_last_error(ERROR_INVALID_DATA);
         return 0;
     }
-    let buf = crate::alloc(size);
-    if buf == 0 {
+    let Some(file) = HeapBlock::new_zeroed(size) else {
         im::CloseHandle(f);
         ptr::set_last_error(8);
         return 0;
-    }
+    };
+    let buf = file.addr();
     let mut got = 0u32;
     let read = im::ReadFile(f, buf, size as u32, ptr::addr_of(&mut got), 0) != 0 && u64::from(got) == size;
     im::CloseHandle(f);
@@ -115,7 +115,6 @@ fn from_file(name: u64, cx: i32, cy: i32) -> u64 {
     if !read {
         ptr::set_last_error(ERROR_INVALID_DATA);
     }
-    crate::free(buf);
     icon
 }
 

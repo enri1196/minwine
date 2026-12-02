@@ -24,7 +24,7 @@
 //! messages on). After WM_NCDESTROY every callback left is dropped and the
 //! header freed.
 
-use crate::imports as im;
+use crate::imports::{self as im, HeapBlock};
 use core::sync::atomic::AtomicU64;
 use guest_common::ptr;
 
@@ -125,25 +125,22 @@ fn own_window(hwnd: u64) -> bool {
 
 /// A new header with the master procedure installed; 0 when that fails.
 fn attach(hwnd: u64) -> u64 {
-    let h = crate::alloc(HEADER_SIZE);
-    if h == 0 {
-        return 0;
-    }
+    let Some(header) = HeapBlock::new_zeroed(HEADER_SIZE) else { return 0 };
+    let h = header.addr();
     ptr::write_u64(h + H_MAGIC, MAGIC);
     ptr::write_u32(h + H_THREAD, im::GetCurrentThreadId());
     if im::SetPropW(hwnd, prop(), h) == 0 {
-        crate::free(h);
         return 0;
     }
     ptr::set_last_error(0);
     let original = im::SetWindowLongPtrW(hwnd, GWLP_WNDPROC, master_addr());
     if original == 0 && ptr::last_error() != 0 {
         im::RemovePropW(hwnd, prop());
-        crate::free(h);
         return 0;
     }
     ptr::write_u64(h + H_ORIGINAL, original);
-    h
+    // The window property's until `detach`.
+    header.into_raw()
 }
 
 /// Drop the header: the original procedure back when the master one is
@@ -157,8 +154,8 @@ fn detach(hwnd: u64, h: u64, force: bool) {
     }
     im::RemovePropW(hwnd, prop());
     ptr::write_u64(h + H_MAGIC, 0);
-    crate::free(ptr::read_u64(h + H_ENTRIES));
-    crate::free(h);
+    drop(HeapBlock::from_raw(ptr::read_u64(h + H_ENTRIES)));
+    drop(HeapBlock::from_raw(h));
 }
 
 /// Close the holes (no frame is open).
@@ -185,16 +182,12 @@ fn reserve(h: u64) -> bool {
         return true;
     }
     let new_cap = (cap * 2).max(4);
-    let block = crate::alloc(new_cap * ENTRY);
-    if block == 0 {
-        return false;
+    let Some(entries) = HeapBlock::new_zeroed(new_cap * ENTRY) else { return false };
+    if let Some(old) = HeapBlock::from_raw(ptr::read_u64(h + H_ENTRIES)) {
+        ptr::copy(entries.addr(), old.addr(), n * ENTRY);
     }
-    let old = ptr::read_u64(h + H_ENTRIES);
-    if old != 0 {
-        ptr::copy(block, old, n * ENTRY);
-        crate::free(old);
-    }
-    ptr::write_u64(h + H_ENTRIES, block);
+    // The header's until `detach`.
+    ptr::write_u64(h + H_ENTRIES, entries.into_raw());
     ptr::write_u32(h + H_CAPACITY, new_cap as u32);
     true
 }

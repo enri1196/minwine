@@ -8,7 +8,7 @@
 //! (CREATESTRUCT's parent, as Windows' controls keep it), the font, the
 //! parent's notification format and the window itself.
 
-use crate::{alloc, free, imports as im};
+use crate::imports::{self as im, HeapBlock};
 use controls::theme::Rect;
 use guest_common::ptr;
 
@@ -153,10 +153,9 @@ pub(crate) fn set(b: u64, slot: u64, v: u64) {
 /// (`cs`), and the notification format the parent asks for
 /// (WM_NOTIFYFORMAT NF_QUERY). False when there is no memory.
 pub(crate) fn create_block(h: u64, cs: u64, slots: u64) -> bool {
-    let b = alloc(8 * slots);
-    if b == 0 {
-        return false;
-    }
+    let Some(b) = HeapBlock::new_zeroed(8 * slots) else { return false };
+    // The window's until WM_NCDESTROY (`destroy_block`).
+    let b = b.into_raw();
     im::SetWindowLongPtrW(h, 0, b);
     let parent = ptr::read_u64(cs + 24);
     set(b, S_PARENT, parent);
@@ -171,9 +170,9 @@ pub(crate) fn create_block(h: u64, cs: u64, slots: u64) -> bool {
 
 /// WM_NCDESTROY: the block goes.
 pub(crate) fn destroy_block(h: u64) {
-    let b = block(h);
+    let b = HeapBlock::from_raw(block(h));
     im::SetWindowLongPtrW(h, 0, 0);
-    free(b);
+    drop(b);
 }
 
 /// The font a control draws with: WM_SETFONT's, else DEFAULT_GUI_FONT.
@@ -224,16 +223,12 @@ impl Arr {
         let cap = get(self.b, self.slot + 2) as usize;
         if n == cap {
             let new_cap = (cap * 2).max(8);
-            let p = alloc(self.size * new_cap as u64);
-            if p == 0 {
-                return None;
+            let items = HeapBlock::new_zeroed(self.size * new_cap as u64)?;
+            if let Some(old) = HeapBlock::from_raw(get(self.b, self.slot)) {
+                ptr::copy(items.addr(), old.addr(), self.size * n as u64);
             }
-            let old = get(self.b, self.slot);
-            if old != 0 {
-                ptr::copy(p, old, self.size * n as u64);
-                free(old);
-            }
-            set(self.b, self.slot, p);
+            // The block's slot owns the items until `clear`.
+            set(self.b, self.slot, items.into_raw());
             set(self.b, self.slot + 2, new_cap as u64);
         }
         let at = self.at(i);
@@ -256,7 +251,7 @@ impl Arr {
 
     /// Every item out and the memory freed.
     pub(crate) fn clear(&self) {
-        free(get(self.b, self.slot));
+        drop(HeapBlock::from_raw(get(self.b, self.slot)));
         set(self.b, self.slot, 0);
         set(self.b, self.slot + 1, 0);
         set(self.b, self.slot + 2, 0);
@@ -283,34 +278,31 @@ impl Arr {
 // ------------------------------------------------------------ text
 
 /// A heap copy of the NUL-terminated string at `p`: Unicode, or ANSI
-/// converted (code page CP_ACP). 0 for a NULL or callback pointer.
+/// converted (code page CP_ACP). 0 for a NULL or callback pointer, or
+/// without memory. The copy is the item's that stores it, until
+/// [`free_text`].
 pub(crate) fn dup(p: u64, ansi: bool) -> u64 {
     if p == 0 || p == TEXT_CALLBACK {
         return 0;
     }
-    if ansi {
+    let copy = if ansi {
         let n = im::MultiByteToWideChar(0, 0, p, -1, 0, 0);
         if n <= 0 {
             return 0;
         }
-        let w = alloc(2 * n as u64);
-        if w != 0 {
-            im::MultiByteToWideChar(0, 0, p, -1, w, n);
-        }
-        return w;
-    }
-    let n = 2 * (ptr::wcslen(p) as u64 + 1);
-    let w = alloc(n);
-    if w != 0 {
-        ptr::copy(w, p, n);
-    }
-    w
+        HeapBlock::new_zeroed(2 * n as u64).inspect(|w| {
+            im::MultiByteToWideChar(0, 0, p, -1, w.addr(), n);
+        })
+    } else {
+        HeapBlock::from_units((0..ptr::wcslen(p) as u64).map(|i| ptr::read_u16(p + 2 * i)))
+    };
+    copy.map_or(0, HeapBlock::into_raw)
 }
 
-/// A heap string freed (not a callback marker).
+/// A [`dup`] copy freed (not a callback marker).
 pub(crate) fn free_text(p: u64) {
-    if p != 0 && p != TEXT_CALLBACK {
-        free(p);
+    if p != TEXT_CALLBACK {
+        drop(HeapBlock::from_raw(p));
     }
 }
 
