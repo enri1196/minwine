@@ -11,6 +11,17 @@
 // golden: every line is "observe <family>-<key> <values...>" and the
 // program exits 0.
 //
+// Run r2 (D657): six families after r1's, for the points D651 to D656
+// leave "to check (probe r2, <family>)": dosnames, write-unprocessed,
+// screen, alloc-null-std, ungetch-depth and cgetws-sizes (keys below, after
+// inherit). r1's families print r1's lines unchanged, except that
+// handles-ntopen no longer prints r1's " info=<IOSB Information>" field
+// (a kernel address on 26100, D651 item 8; D657 item 2). The new families
+// keep r1's limits (20 s each, none starts after 230 s). Input: only
+// cgetws-sizes uses the ready/sent script (its 16 steps type "abcdefg\r");
+// ungetch-depth needs no typed line and writes its '#' end records with
+// WriteConsoleInputW (inject), as conio's left= lists do.
+//
 // Line conventions (as m9_bcrypt_router_probe's). A call's result prints
 // as "<result> <error>": the return value, then GetLastError in decimal
 // after SetLastError(0) and the call. NTSTATUSes, HRESULTs, modes, flags,
@@ -128,7 +139,8 @@
 //   \\?\); rtl-nt (RtlDosPathNameToNtPathName_U: ok, the NT name with the
 //   working directory shown as "<cwd>", whether a file part was returned)
 //   and rtl-dosdevice (RtlIsDosDeviceName_U: offset and length in bytes)
-//   for the same names; ntopen (the six NT names, access rw and r);
+//   for the same names; ntopen (the six NT names, access rw and r: status,
+//   then type= and kind= when it opened; r1 also printed info=, r2 not);
 //   object-type-in|out and object-name-in|out (NtQueryObject classes 2 and
 //   1), fs-device-in|out (FileFsDeviceInformation: device type,
 //   characteristics); final-path-, file-info-, file-size-, set-pointer-,
@@ -271,6 +283,77 @@
 //   duplicate of the console output). Each grandchild prints std-*,
 //   params, process-list, cp, window (stdhandles also stdout-write);
 //   grand-stdhandles-pipe is what the child read from the pipe.
+// r2 (D657 item 1):
+// - dosnames (D651 item 2): for NUL, AUX, PRN, COM1, COM9, LPT1, LPT9 and
+//   COM0, each bare, as C:\Windows\<name>, <name>.txt, "<name>:" and
+//   "<name> " (trailing space), then NUL.a.b: open (CreateFileW, read,
+//   share rw, OPEN_EXISTING; handles' format: "ok err= type= kind=" or
+//   "fail <error>"), rtl-nt and rtl-dosdevice (as handles'); then leftover
+//   (handles' format) for <name>, <name>.txt in the working directory,
+//   C:\Windows\<name> and NUL.a.b, each looked up and deleted through \\?\.
+// - write-unprocessed (D653 item 2): mode-default; for output modes 0x0 and
+//   0x2: set-mode-<mode> ("now="), then for each C0 control 0x00..0x1f and
+//   0x7f, "a" <control> "b" by WriteConsoleW on a cleared row 2:
+//   write-<ch>-<mode> ("<result> <error> n="), screen-<ch>-<mode> (the
+//   row's first 4 cells, spaces kept) and screen-<ch>-<mode>-cursor.
+// - screen (D653 item 4), on the 80x25 buffer (W x H from csbi): csbi;
+//   woc-across (WriteConsoleOutputCharacterW "0123456789" at W-5,H-1),
+//   woc-row-end ("abcdef" at W-3,1), woc-outside-x|y|neg (at W,0; 0,H;
+//   -1,0), each "<result> <error> n=" (n preset 77), with screen-woc-across,
+//   -across-top, -across-cursor, -row-end, -row-end-next; fill-char-past
+//   (20 'F' at W-5,H-1), fill-char-all (W*H+100 'G' at 0,0),
+//   fill-char-outside (at 0,H), fill-attr-past, fill-attr-all,
+//   fill-attr-outside (FillConsoleOutputAttribute 0x1e, the same), each
+//   "<result> <error> count= n=", with screen-fill-char-past, -past-top,
+//   -all-last and screen-fill-attr-past|past-top|all-last-attr; roc-past
+//   (ReadConsoleOutputCharacterW of 10 at W-3,H-1 over "xyz") and
+//   roc-outside (5 at 0,H): "<result> <error> n= text="; rco-far and
+//   rco-near (ReadConsoleOutputW, 4x4 buffer prefilled '.', regions
+//   W-2,H-2,W+1,H+1 over "AB"/"CD" and -2,-2,1,1 over "ab"/"cd"):
+//   "<result> <error> region=<written back> cells=<4 rows>"; wco-far and
+//   wco-near (WriteConsoleOutputW of 'a'..'p' to the same regions):
+//   "region=", with screen-wco-far-0|1 and screen-wco-near-0|1 (the two
+//   cells inside on each row); scroll and scroll-clip
+//   (ScrollConsoleScreenBufferW of 0,1,7,3 to 2,3, fill '*' 0x1e, rows 0..5
+//   "AAAAAAAA".."FFFFFFFF"; no clip, then clip 0,0,W-1,3) with
+//   screen-scroll-<row> and screen-scroll-clip-<row> (rows 0..6, 10 cells)
+//   and screen-scroll-fill-attr, screen-scroll-clip-fill-attr; text-attr
+//   (SetConsoleTextAttribute 0x1e, "now=" the csbi attributes) and
+//   screen-text-attr-attr (cells of "xyz" written next, and one more);
+//   new-buffer (CreateConsoleScreenBuffer; "OLD" at 0,0 of the first, "NEW"
+//   of the new), csbi-old and csbi-new, conout-before, set-active
+//   (SetConsoleActiveScreenBuffer of the new), csbi-old-inactive,
+//   csbi-new-active, conout-new-active, set-active-back, conout-back. A
+//   csbi key prints as size's csbi does (screen-<key>-cursor too); a
+//   conout key is what CONOUT$ opens ("ok kind= mode=" or "fail <error>")
+//   and screen-<key>, the 3 cells at 0,0 read through it.
+// - alloc-null-std (D655 item 3): grandchild nsholder (as alloc's holder)
+//   and holder-ready; then start, set-null (SetStdHandle NULL for all
+//   three), free, alloc (AllocConsole), alloc-free, set-null-again,
+//   attach-holder (AttachConsole of the holder), attach-free: each
+//   "<result> <error>" (start none) and " in= out= err=": null, or
+//   same|other (against the handles at the start) ":" kind, and
+//   out-err=same|other.
+// - ungetch-depth (D656 item 3): ucrtbase, mode-start; ungetch-push
+//   (_ungetch of 'A'..'T': first-eof=<1-based push that returned EOF, 0
+//   none>, rets=<each return>) and ungetch-order (what _getch returns,
+//   until a '#' record written after the pushes, at most 24);
+//   ungetwch-push and ungetwch-order (_ungetwch and _getwch, the same);
+//   pending (_ungetch 'Z' after a flush), then grandchild pushback (flags
+//   0): its ucrtbase, kbhit ("<result> <error>") and getch (_getch on a
+//   thread: the value, or none; injected=yes if it had not returned in
+//   1.5 s and a '#' record was written); then after-grand (this child's
+//   _getch until '#').
+// - cgetws-sizes (D656 item 4): ucrtbase, mode-start; steps 0-7
+//   cgets-s-<size> (_cgets_s), steps 8-15 cgetws-s-<size> (_cgetws_s), size
+//   1..8, each on the typed line "abcdefg\r": "ret= n= buf=<size elements,
+//   prefilled Z> mode= iph=<calls of an invalid parameter handler set with
+//   _set_invalid_parameter_handler, so such a call returns> unblocked=yes
+//   (a "#\r" was written after 2 s without a return)|no"; then
+//   <key>-left-<i> (_cgets_s(64) after "#\r" is written, up to the '#'
+//   line: "ret= n= text=") and <key>-left-settle (one more _cgets_s(64),
+//   "#\r" written if it has not returned in 500 ms: what a line read left
+//   behind, consumed so the next size starts clean).
 //
 // Run (D650 item 5): gh workflow run m9-iocp-windows.yml --ref master
 // -f programs=m9_console_probe -f runner=windows-2025.
@@ -339,7 +422,14 @@ static HANDLE WINAPI out_target_(DWORD which) {
     X(BOOL, UpdateProcThreadAttribute,                                                                                 \
       (LPPROC_THREAD_ATTRIBUTE_LIST, DWORD, DWORD_PTR, PVOID, SIZE_T, PVOID, PSIZE_T))                                 \
     X(void, DeleteProcThreadAttributeList, (LPPROC_THREAD_ATTRIBUTE_LIST))                                             \
-    X(BOOL, CancelSynchronousIo, (HANDLE))
+    X(BOOL, CancelSynchronousIo, (HANDLE))                                                                             \
+    X(BOOL, WriteConsoleOutputCharacterW, (HANDLE, LPCWSTR, DWORD, COORD, LPDWORD))                                    \
+    X(BOOL, FillConsoleOutputAttribute, (HANDLE, WORD, DWORD, COORD, LPDWORD))                                         \
+    X(BOOL, ReadConsoleOutputW, (HANDLE, PCHAR_INFO, COORD, COORD, PSMALL_RECT))                                       \
+    X(BOOL, WriteConsoleOutputW, (HANDLE, const CHAR_INFO *, COORD, COORD, PSMALL_RECT))                               \
+    X(BOOL, ScrollConsoleScreenBufferW, (HANDLE, const SMALL_RECT *, const SMALL_RECT *, COORD, const CHAR_INFO *))    \
+    X(BOOL, SetConsoleTextAttribute, (HANDLE, WORD))                                                                   \
+    X(BOOL, SetConsoleActiveScreenBuffer, (HANDLE))
 
 #define NT_FNS(X)                                                                                                      \
     X(NTSTATUS, NtCreateFile,                                                                                          \
@@ -696,7 +786,6 @@ static void nt_open(const WCHAR *nt, ACCESS_MASK acc) {
     out(" ");
     hex((ULONG)s);
     if (s >= 0 && h) {
-        kd("info", (long long)io.Information);
         kd("type", GetFileType(h));
         ks("kind", kind_(h));
         CloseHandle(h);
@@ -2800,6 +2889,718 @@ static void fam_inherit(void) {
     pSetConsoleMode(cin_, m0);
 }
 
+// ------------------------------------------------------------ r2: dosnames
+
+static const char *const dosbase_[] = {"NUL", "AUX", "PRN", "COM1", "COM9", "LPT1", "LPT9", "COM0"};
+
+static void dos_one(const WCHAR *name) {
+    open_one("open", name, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, OPEN_EXISTING);
+    rtl_one(name);
+}
+
+static void fam_dosnames(void) {
+    famtid_ = GetCurrentThreadId();
+    GetCurrentDirectoryW(MAX_PATH, cwd_);
+    static WCHAR nm[64];
+    static WCHAR full[MAX_PATH + 48];
+    // Bare, in C:\Windows\, with .txt, with ':', with a trailing space.
+    for (unsigned i = 0; i < N_(dosbase_); i++)
+        for (int f = 0; f < 5; f++) {
+            WCHAR *p = nm;
+            if (f == 1)
+                p = wput(p, L"C:\\Windows\\");
+            p = wascii(p, dosbase_[i]);
+            if (f == 2)
+                wput(p, L".txt");
+            else if (f == 3)
+                wput(p, L":");
+            else if (f == 4)
+                wput(p, L" ");
+            dos_one(nm);
+        }
+    dos_one(L"NUL.a.b");
+    // A disk file an open made: <name>, <name>.txt (working directory) and
+    // C:\Windows\<name>, looked up and deleted through \\?\.
+    for (unsigned i = 0; i < N_(dosbase_); i++)
+        for (int f = 0; f < 3; f++) {
+            WCHAR *p = nm, *q = wput(full, L"\\\\?\\");
+            if (f == 2) {
+                p = wput(p, L"C:\\Windows\\");
+                q = wput(q, L"C:\\Windows\\");
+            } else {
+                q = wput(q, cwd_);
+                q = wput(q, L"\\");
+            }
+            p = wascii(p, dosbase_[i]);
+            q = wascii(q, dosbase_[i]);
+            if (f == 1) {
+                wput(p, L".txt");
+                wput(q, L".txt");
+            }
+            leftover_(nm, full);
+        }
+    WCHAR *q = wput(full, L"\\\\?\\");
+    q = wput(q, cwd_);
+    wput(q, L"\\NUL.a.b");
+    leftover_(L"NUL.a.b", full);
+}
+
+// ------------------------------------------------------------ r2: screen helpers
+
+/// "<F>-screen-<key> <the characters of `n` cells from x,y of `h`>", spaces
+/// kept.
+static void screen_at(const char *key, HANDLE h, int x, int y, DWORD n) {
+    static WCHAR t[64];
+    DWORD got = 0;
+    COORD c = {(SHORT)x, (SHORT)y};
+    SetLastError(0);
+    BOOL ok = pReadConsoleOutputCharacterW(h, t, n < 64 ? n : 64, c, &got);
+    DWORD e = GetLastError();
+    H2("screen", key);
+    if (!ok) {
+        out(" fail ");
+        dec(e);
+        nl();
+        return;
+    }
+    out(" ");
+    put_name(t, got < 64 ? got : 64);
+    nl();
+}
+
+/// "<F>-screen-<key>-attr ok=<ok> <attributes of `n` cells from x,y>".
+static void attrs_at(const char *key, int x, int y, DWORD n) {
+    WORD a[8];
+    zero(a, sizeof a);
+    DWORD got = 0;
+    COORD c = {(SHORT)x, (SHORT)y};
+    BOOL ok = pReadConsoleOutputAttribute(cout_, a, n < 8 ? n : 8, c, &got);
+    H3("screen", key, "attr");
+    kd("ok", ok);
+    for (DWORD i = 0; i < got && i < 8; i++) {
+        out(" ");
+        hex(a[i]);
+    }
+    nl();
+}
+
+// ------------------------------------------------------------ r2: write-unprocessed
+
+static void fam_write_unprocessed(void) {
+    famtid_ = GetCurrentThreadId();
+    DWORD m0 = mval(cout_);
+    H("mode-default");
+    kx("out", m0);
+    nl();
+    clear_screen();
+    static const DWORD um[] = {0x0, 0x2};
+    WCHAR s[4];
+    for (unsigned i = 0; i < N_(um); i++) {
+        RV2("set-mode", numx(um[i]), pSetConsoleMode(cout_, um[i]));
+        kx("now", mval(cout_));
+        nl();
+        // 0x00..0x1f, then 0x7f, between 'a' and 'b'.
+        for (unsigned c = 0; c <= 0x20; c++) {
+            WCHAR ch = (WCHAR)(c == 0x20 ? 0x7f : c);
+            s[0] = 'a';
+            s[1] = ch;
+            s[2] = 'b';
+            s[3] = 0;
+            at_row(2);
+            DWORD n = 0;
+            const char *k = cj(numx(ch), numx(um[i]));
+            RV2("write", k, pWriteConsoleW(cout_, s, 3, &n, 0));
+            kd("n", n);
+            nl();
+            screen_at(k, cout_, 0, 2, 4);
+            screen_cursor(k);
+        }
+    }
+    pSetConsoleMode(cout_, m0);
+    clear_screen();
+}
+
+// ------------------------------------------------------------ r2: screen
+
+static CHAR_INFO ci_[16];
+
+static void put_rect(const char *k, const SMALL_RECT *r) {
+    out(" ");
+    out(k);
+    out("=");
+    dec(r->Left);
+    out(",");
+    dec(r->Top);
+    out(",");
+    dec(r->Right);
+    out(",");
+    dec(r->Bottom);
+}
+
+/// ci_ as " cells=<row 0>/<row 1>/<row 2>/<row 3>" (4 by 4).
+static void put_cells(void) {
+    out(" cells=");
+    for (int r = 0; r < 4; r++) {
+        if (r)
+            out("/");
+        for (int c = 0; c < 4; c++) {
+            WCHAR ch = ci_[r * 4 + c].Char.UnicodeChar;
+            put_name(&ch, 1);
+        }
+    }
+}
+
+static void woc(const char *key, const WCHAR *s, int x, int y) {
+    COORD c = {(SHORT)x, (SHORT)y};
+    DWORD n = 77;
+    RV(key, pWriteConsoleOutputCharacterW(cout_, s, wlen(s), c, &n));
+    kd("n", n);
+    nl();
+}
+
+static void put_at(const WCHAR *s, int x, int y) {
+    COORD c = {(SHORT)x, (SHORT)y};
+    DWORD n = 0;
+    pWriteConsoleOutputCharacterW(cout_, s, wlen(s), c, &n);
+}
+
+static void fill_c(const char *key, WCHAR ch, DWORD count, int x, int y) {
+    COORD c = {(SHORT)x, (SHORT)y};
+    DWORD n = 77;
+    RV(key, pFillConsoleOutputCharacterW(cout_, ch, count, c, &n));
+    kd("count", count);
+    kd("n", n);
+    nl();
+}
+
+static void fill_a(const char *key, WORD a, DWORD count, int x, int y) {
+    COORD c = {(SHORT)x, (SHORT)y};
+    DWORD n = 77;
+    RV(key, pFillConsoleOutputAttribute(cout_, a, count, c, &n));
+    kd("count", count);
+    kd("n", n);
+    nl();
+}
+
+static void roc(const char *key, int x, int y, DWORD cnt) {
+    static WCHAR t[32];
+    for (int i = 0; i < 32; i++)
+        t[i] = '.';
+    COORD c = {(SHORT)x, (SHORT)y};
+    DWORD n = 77;
+    RV(key, pReadConsoleOutputCharacterW(cout_, t, cnt, c, &n));
+    kd("n", n);
+    out(" text=");
+    put_name(t, n < 32 ? n : 32);
+    nl();
+}
+
+/// ReadConsoleOutputW of the region into a 4x4 buffer prefilled with '.'.
+static void rco(const char *key, SHORT l, SHORT t, SHORT r, SHORT b) {
+    for (int i = 0; i < 16; i++) {
+        ci_[i].Char.UnicodeChar = '.';
+        ci_[i].Attributes = 0;
+    }
+    COORD sz = {4, 4}, at = {0, 0};
+    SMALL_RECT rg = {l, t, r, b};
+    RV(key, pReadConsoleOutputW(cout_, ci_, sz, at, &rg));
+    put_rect("region", &rg);
+    put_cells();
+    nl();
+}
+
+/// WriteConsoleOutputW of a 4x4 buffer 'a'..'p' (row by row) to the region.
+static void wco(const char *key, SHORT l, SHORT t, SHORT r, SHORT b) {
+    for (int i = 0; i < 16; i++) {
+        ci_[i].Char.UnicodeChar = (WCHAR)('a' + i);
+        ci_[i].Attributes = 0x7;
+    }
+    COORD sz = {4, 4}, at = {0, 0};
+    SMALL_RECT rg = {l, t, r, b};
+    RV(key, pWriteConsoleOutputW(cout_, ci_, sz, at, &rg));
+    put_rect("region", &rg);
+    nl();
+}
+
+/// Rows 0..5 as 8 cells of 'A'..'F'.
+static void scroll_setup(void) {
+    clear_screen();
+    WCHAR s[9];
+    for (int r = 0; r < 6; r++) {
+        for (int i = 0; i < 8; i++)
+            s[i] = (WCHAR)('A' + r);
+        s[8] = 0;
+        put_at(s, 0, r);
+    }
+}
+
+static void scroll_rows(const char *key) {
+    for (int r = 0; r < 7; r++)
+        screen_at(cj(key, num(r)), cout_, 0, r, 10);
+}
+
+static void csbi_of(const char *key, HANDLE h) {
+    CONSOLE_SCREEN_BUFFER_INFO b;
+    zero(&b, sizeof b);
+    RV(key, pGetConsoleScreenBufferInfo(h, &b));
+    kxy("size", b.dwSize.X, b.dwSize.Y);
+    kx("attr", b.wAttributes);
+    out(" window=");
+    dec(b.srWindow.Left);
+    out(",");
+    dec(b.srWindow.Top);
+    out(",");
+    dec(b.srWindow.Right);
+    out(",");
+    dec(b.srWindow.Bottom);
+    kxy("max", b.dwMaximumWindowSize.X, b.dwMaximumWindowSize.Y);
+    nl();
+    H3("screen", key, "cursor");
+    out(" ");
+    dec(b.dwCursorPosition.X);
+    out(",");
+    dec(b.dwCursorPosition.Y);
+    nl();
+}
+
+/// What CONOUT$ opens: its kind and mode, and the 3 cells at 0,0 read
+/// through it.
+static void conout_which(const char *key) {
+    SetLastError(0);
+    HANDLE h = open_con(L"CONOUT$");
+    DWORD e = GetLastError();
+    H(key);
+    if (h == INVALID_HANDLE_VALUE) {
+        out(" fail ");
+        dec(e);
+        nl();
+        return;
+    }
+    out(" ok");
+    ks("kind", kind_(h));
+    put_mode(h);
+    nl();
+    screen_at(key, h, 0, 0, 3);
+    CloseHandle(h);
+}
+
+static void fam_screen(void) {
+    famtid_ = GetCurrentThreadId();
+    CONSOLE_SCREEN_BUFFER_INFO b;
+    zero(&b, sizeof b);
+    pGetConsoleScreenBufferInfo(cout_, &b);
+    int W = b.dwSize.X > 0 ? b.dwSize.X : 80, Ht = b.dwSize.Y > 0 ? b.dwSize.Y : 25;
+    WORD attr0 = b.wAttributes;
+    csbi_of("csbi", cout_);
+
+    // WriteConsoleOutputCharacterW across the buffer's end, a row's end,
+    // and at positions outside.
+    clear_screen();
+    woc("woc-across", L"0123456789", W - 5, Ht - 1);
+    screen_at("woc-across", cout_, W - 5, Ht - 1, 5);
+    screen_at("woc-across-top", cout_, 0, 0, 5);
+    screen_cursor("woc-across");
+    woc("woc-row-end", L"abcdef", W - 3, 1);
+    screen_at("woc-row-end", cout_, W - 3, 1, 3);
+    screen_at("woc-row-end-next", cout_, 0, 2, 3);
+    woc("woc-outside-x", L"zz", W, 0);
+    woc("woc-outside-y", L"zz", 0, Ht);
+    woc("woc-outside-neg", L"zz", -1, 0);
+
+    // FillConsoleOutputCharacterW and FillConsoleOutputAttribute past the
+    // end, over the whole buffer and more, and outside.
+    clear_screen();
+    fill_c("fill-char-past", 'F', 20, W - 5, Ht - 1);
+    screen_at("fill-char-past", cout_, W - 5, Ht - 1, 5);
+    screen_at("fill-char-past-top", cout_, 0, 0, 5);
+    fill_c("fill-char-all", 'G', (DWORD)(W * Ht + 100), 0, 0);
+    screen_at("fill-char-all-last", cout_, W - 5, Ht - 1, 5);
+    clear_screen();
+    fill_c("fill-char-outside", 'H', 5, 0, Ht);
+    fill_a("fill-attr-past", 0x1e, 20, W - 5, Ht - 1);
+    attrs_at("fill-attr-past", W - 5, Ht - 1, 5);
+    attrs_at("fill-attr-past-top", 0, 0, 5);
+    fill_a("fill-attr-all", 0x1e, (DWORD)(W * Ht + 100), 0, 0);
+    attrs_at("fill-attr-all-last", W - 5, Ht - 1, 5);
+    fill_a("fill-attr-outside", 0x1e, 5, 0, Ht);
+    {
+        COORD z = {0, 0};
+        DWORD n = 0;
+        pFillConsoleOutputAttribute(cout_, attr0, (DWORD)(W * Ht), z, &n);
+    }
+
+    // ReadConsoleOutputCharacterW past the end and outside.
+    clear_screen();
+    put_at(L"xyz", W - 3, Ht - 1);
+    roc("roc-past", W - 3, Ht - 1, 10);
+    roc("roc-outside", 0, Ht, 5);
+
+    // ReadConsoleOutputW and WriteConsoleOutputW, a region partly outside
+    // past the end (far) and before the start (near).
+    clear_screen();
+    put_at(L"AB", W - 2, Ht - 2);
+    put_at(L"CD", W - 2, Ht - 1);
+    put_at(L"ab", 0, 0);
+    put_at(L"cd", 0, 1);
+    rco("rco-far", (SHORT)(W - 2), (SHORT)(Ht - 2), (SHORT)(W + 1), (SHORT)(Ht + 1));
+    rco("rco-near", -2, -2, 1, 1);
+    clear_screen();
+    wco("wco-far", (SHORT)(W - 2), (SHORT)(Ht - 2), (SHORT)(W + 1), (SHORT)(Ht + 1));
+    screen_at("wco-far-0", cout_, W - 2, Ht - 2, 2);
+    screen_at("wco-far-1", cout_, W - 2, Ht - 1, 2);
+    wco("wco-near", -2, -2, 1, 1);
+    screen_at("wco-near-0", cout_, 0, 0, 2);
+    screen_at("wco-near-1", cout_, 0, 1, 2);
+
+    // ScrollConsoleScreenBufferW of rows 1..3, columns 0..7 to 2,3, fill
+    // '*' with attributes 0x1e: without a clip, then clipped to rows 0..3.
+    CHAR_INFO fl;
+    fl.Char.UnicodeChar = '*';
+    fl.Attributes = 0x1e;
+    SMALL_RECT src = {0, 1, 7, 3};
+    SMALL_RECT clip = {0, 0, (SHORT)(W - 1), 3};
+    COORD dst = {2, 3};
+    scroll_setup();
+    RV("scroll", pScrollConsoleScreenBufferW(cout_, &src, 0, dst, &fl));
+    nl();
+    scroll_rows("scroll");
+    attrs_at("scroll-fill", 0, 1, 4);
+    scroll_setup();
+    RV("scroll-clip", pScrollConsoleScreenBufferW(cout_, &src, &clip, dst, &fl));
+    nl();
+    scroll_rows("scroll-clip");
+    attrs_at("scroll-clip-fill", 0, 1, 4);
+    {
+        COORD z = {0, 0};
+        DWORD n = 0;
+        pFillConsoleOutputAttribute(cout_, attr0, (DWORD)(W * Ht), z, &n);
+    }
+
+    // SetConsoleTextAttribute, then a write.
+    clear_screen();
+    RV("text-attr", pSetConsoleTextAttribute(cout_, 0x1e));
+    zero(&b, sizeof b);
+    pGetConsoleScreenBufferInfo(cout_, &b);
+    kx("now", b.wAttributes);
+    nl();
+    at_row(10);
+    wr_(L"xyz");
+    attrs_at("text-attr", 0, 10, 4);
+    pSetConsoleTextAttribute(cout_, attr0);
+
+    // A second screen buffer, made active and back.
+    clear_screen();
+    SetLastError(0);
+    HANDLE sb = pCreateConsoleScreenBuffer(GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, 0,
+                                           CONSOLE_TEXTMODE_BUFFER, 0);
+    DWORD e = GetLastError();
+    H("new-buffer");
+    ks("handle", hval_(sb));
+    kd("err", e);
+    nl();
+    if (!sb || sb == INVALID_HANDLE_VALUE)
+        return;
+    put_at(L"OLD", 0, 0);
+    {
+        COORD z = {0, 0};
+        DWORD n = 0;
+        pWriteConsoleOutputCharacterW(sb, L"NEW", 3, z, &n);
+    }
+    csbi_of("csbi-old", cout_);
+    csbi_of("csbi-new", sb);
+    conout_which("conout-before");
+    RV("set-active", pSetConsoleActiveScreenBuffer(sb));
+    nl();
+    csbi_of("csbi-old-inactive", cout_);
+    csbi_of("csbi-new-active", sb);
+    conout_which("conout-new-active");
+    RV("set-active-back", pSetConsoleActiveScreenBuffer(cout_));
+    nl();
+    conout_which("conout-back");
+    CloseHandle(sb);
+    clear_screen();
+}
+
+// ------------------------------------------------------------ r2: alloc-null-std
+
+/// " in=<v> out=<v> err=<v> out-err=same|other": v is null, or same|other
+/// (against `o`, the handles before) and the kind.
+static void std_ns(const HANDLE *o) {
+    HANDLE h[3];
+    for (int i = 0; i < 3; i++) {
+        h[i] = GetStdHandle(stdid_[i]);
+        out(" ");
+        out(stdn_[i]);
+        out("=");
+        if (!h[i])
+            out("null");
+        else {
+            out(h[i] == o[i] ? "same:" : "other:");
+            out(kind_(h[i]));
+        }
+    }
+    ks("out-err", h[1] == h[2] ? "same" : "other");
+}
+
+static BOOL null_std(void) {
+    BOOL ok = TRUE;
+    for (int i = 0; i < 3; i++)
+        ok &= SetStdHandle(stdid_[i], 0) != 0;
+    return ok;
+}
+
+static void fam_alloc_null_std(void) {
+    famtid_ = GetCurrentThreadId();
+    HANDLE o[3];
+    for (int i = 0; i < 3; i++)
+        o[i] = GetStdHandle(stdid_[i]);
+    HANDLE gr = ev_(L"gready", 1), gq = ev_(L"gquit", 1);
+    DWORD hpid = 0;
+    HANDLE holder = grand_start("nsholder", 0, FALSE, 0, &hpid);
+    if (holder) {
+        H("holder-ready");
+        kd("wait", WaitForSingleObject(gr, 3000));
+        nl();
+    }
+    H("start");
+    std_ns(o);
+    nl();
+    RV("set-null", null_std());
+    std_ns(o);
+    nl();
+    RV("free", pFreeConsole());
+    std_ns(o);
+    nl();
+    RV("alloc", pAllocConsole());
+    std_ns(o);
+    nl();
+    RV("alloc-free", pFreeConsole());
+    std_ns(o);
+    nl();
+    RV("set-null-again", null_std());
+    std_ns(o);
+    nl();
+    if (holder) {
+        RV("attach-holder", pAttachConsole(hpid));
+        std_ns(o);
+        nl();
+        if (r_) {
+            RV("attach-free", pFreeConsole());
+            std_ns(o);
+            nl();
+        }
+    }
+    if (gq)
+        SetEvent(gq);
+    grand_finish("nsholder", holder, 4000);
+    if (gr)
+        CloseHandle(gr);
+    if (gq)
+        CloseHandle(gq);
+}
+
+// ------------------------------------------------------------ r2: ungetch-depth
+
+static cw_w ungetwch_;
+
+/// " <codes>": `fn` until the '#' record written here (at most `max`).
+static void seq_hash_n(FARPROC fn, int wide, int max) {
+    inject("#");
+    for (int i = 0; i < max; i++) {
+        unsigned v = wide ? ((cw_v)(void *)fn)() : (unsigned)((ci_v)(void *)fn)();
+        out(" ");
+        hex(v);
+        if (v == '#')
+            break;
+    }
+    pFlushConsoleInputBuffer(cin_);
+}
+
+/// 'A'..'T' pushed back: "first-eof=<1-based push, 0 none> rets=<returns>".
+static void push20(const char *key, int wide) {
+    unsigned rets[20];
+    int first = 0;
+    for (int i = 0; i < 20; i++) {
+        unsigned v = wide ? ungetwch_((unsigned short)('A' + i)) : (unsigned)ungetch_('A' + i);
+        rets[i] = v;
+        if (!first && v == (wide ? 0xffffu : 0xffffffffu))
+            first = i + 1;
+    }
+    H(key);
+    kd("first-eof", first);
+    out(" rets=");
+    for (int i = 0; i < 20; i++) {
+        if (i)
+            out(",");
+        hex(rets[i]);
+    }
+    nl();
+}
+
+static void fam_ungetch_depth(void) {
+    famtid_ = GetCurrentThreadId();
+    ucrt_ = LoadLibraryW(L"ucrtbase.dll");
+    H("ucrtbase");
+    kyn("loaded", ucrt_ != 0);
+    nl();
+    kbhit_ = (ci_v)(void *)resolve(ucrt_, "_kbhit");
+    getch_ = (ci_v)(void *)resolve(ucrt_, "_getch");
+    getwch_ = (cw_v)(void *)resolve(ucrt_, "_getwch");
+    ungetch_ = (ci_i)(void *)resolve(ucrt_, "_ungetch");
+    ungetwch_ = (cw_w)(void *)resolve(ucrt_, "_ungetwch");
+    H("mode-start");
+    kx("mode", mval(cin_));
+    nl();
+    pFlushConsoleInputBuffer(cin_);
+    push20("ungetch-push", 0);
+    H("ungetch-order");
+    seq_hash_n((FARPROC)(void *)getch_, 0, 24);
+    nl();
+    push20("ungetwch-push", 1);
+    H("ungetwch-order");
+    seq_hash_n((FARPROC)(void *)getwch_, 1, 24);
+    nl();
+
+    // A pushback pending here; a grandchild (flags 0) on the same console.
+    pFlushConsoleInputBuffer(cin_);
+    RV("pending", ungetch_('Z'));
+    nl();
+    HANDLE g = grand_start("pushback", 0, FALSE, 0, 0);
+    grand_finish("pushback", g, 6000);
+    H("after-grand");
+    seq_hash_n((FARPROC)(void *)getch_, 0, 4);
+    nl();
+    pFlushConsoleInputBuffer(cin_);
+}
+
+// ------------------------------------------------------------ r2: cgetws-sizes
+
+typedef void(__cdecl *iph_t)(const WCHAR *, const WCHAR *, const WCHAR *, unsigned, UINT_PTR);
+typedef iph_t(__cdecl *set_iph_f)(iph_t);
+static volatile LONG iph_n_;
+static void __cdecl iph_(const WCHAR *a, const WCHAR *b, const WCHAR *c, unsigned d, UINT_PTR e) {
+    (void)a, (void)b, (void)c, (void)d, (void)e;
+    InterlockedIncrement(&iph_n_);
+}
+
+static HANDLE wd_ev_;
+static volatile LONG wd_fired_;
+static DWORD wd_ms_;
+/// A read that has not returned in wd_ms_ gets "#\r" written.
+static DWORD WINAPI wd_fn_(void *p) {
+    (void)p;
+    if (WaitForSingleObject(wd_ev_, wd_ms_) != WAIT_OBJECT_0) {
+        wd_fired_ = 1;
+        inject("#\r");
+    }
+    return 0;
+}
+
+/// _cgets_s or _cgetws_s (`w`) of `size` under the watchdog (`ms`).
+static int cg_guarded(int w, void *buf, size_t size, size_t *n, DWORD ms) {
+    iph_n_ = 0;
+    wd_fired_ = 0;
+    wd_ms_ = ms;
+    ResetEvent(wd_ev_);
+    HANDLE t = CreateThread(0, 0, wd_fn_, 0, 0, 0);
+    int e = w ? cgetws_((WCHAR *)buf, size, n) : cgets_((char *)buf, size, n);
+    SetEvent(wd_ev_);
+    if (t) {
+        WaitForSingleObject(t, ms + 1000);
+        CloseHandle(t);
+    }
+    return e;
+}
+
+static void cg_line(const char *key, int e, size_t n, const char *lb) {
+    H(key);
+    kd("ret", e);
+    kd("n", (long long)n);
+    out(" text=");
+    put_esc(lb, n < 64 ? (unsigned)n : 63, 0);
+}
+
+/// _cgets_s(64) reads after "#\r" is written, up to the '#' line (at most
+/// 5); then one more read, "-settle", that ends at once on what a line
+/// read left (r1's cgets-s-left-1 suggests a lone LF after each line) and
+/// otherwise is unblocked after 500 ms: so the next size starts with
+/// nothing pending on ucrtbase's console input handle.
+static void drain_cooked(const char *key0) {
+    static char lb[72], key[96];
+    unsigned kl = 0;
+    while (key0[kl] && kl < sizeof key - 1) {
+        key[kl] = key0[kl];
+        kl++;
+    }
+    key[kl] = 0;
+    inject("#\r");
+    for (int i = 0; i < 5; i++) {
+        zero(lb, sizeof lb);
+        size_t n = 0;
+        int e = cgets_(lb, 64, &n);
+        cg_line(cj(key, num(i)), e, n, lb);
+        nl();
+        if (lb[0] == '#')
+            break;
+    }
+    pFlushConsoleInputBuffer(cin_);
+    zero(lb, sizeof lb);
+    size_t n = 0;
+    int e = cg_guarded(0, lb, 64, &n, 500);
+    cg_line(cj(key, "settle"), e, n, lb);
+    kyn("unblocked", wd_fired_);
+    nl();
+    pFlushConsoleInputBuffer(cin_);
+}
+
+static void fam_cgetws_sizes(void) {
+    famtid_ = GetCurrentThreadId();
+    ucrt_ = LoadLibraryW(L"ucrtbase.dll");
+    H("ucrtbase");
+    kyn("loaded", ucrt_ != 0);
+    nl();
+    cgets_ = (cgets_f)(void *)resolve(ucrt_, "_cgets_s");
+    cgetws_ = (cgetws_f)(void *)resolve(ucrt_, "_cgetws_s");
+    set_iph_f setiph = (set_iph_f)(void *)resolve(ucrt_, "_set_invalid_parameter_handler");
+    setiph(iph_);
+    H("mode-start");
+    kx("mode", mval(cin_));
+    kd("cp", pGetConsoleCP());
+    nl();
+    wd_ev_ = CreateEventW(0, TRUE, FALSE, 0);
+    static char cg[16];
+    static WCHAR cgw[16];
+    unsigned k = 0;
+    for (int w = 0; w < 2; w++)
+        for (int size = 1; size <= 8; size++, k++) {
+            const char *key = cj(w ? "cgetws-s" : "cgets-s", num(size));
+            feed(k);
+            H(key);
+            if (!has_line()) {
+                out(" no-input");
+                nl();
+                continue;
+            }
+            fill(cg, sizeof cg, 'Z');
+            for (int i = 0; i < 16; i++)
+                cgw[i] = 'Z';
+            size_t n = 99;
+            int e = cg_guarded(w, w ? (void *)cgw : (void *)cg, (size_t)size, &n, 2000);
+            kd("ret", e);
+            kd("n", (long long)n);
+            out(" buf=");
+            if (w)
+                put_name(cgw, (unsigned)size);
+            else
+                put_esc(cg, (unsigned)size, 0);
+            cmode();
+            kd("iph", iph_n_);
+            kyn("unblocked", wd_fired_);
+            nl();
+            drain_cooked(cj(key, "left"));
+        }
+}
+
 // ------------------------------------------------------------ grandchild bodies
 
 static const char *gkind_;
@@ -2851,6 +3652,46 @@ static void grand_holder(void) {
     nl();
 }
 
+/// ungetch-depth's grandchild: _kbhit, then _getch on a thread for 1.5 s;
+/// if it has not returned, a '#' record is written and it gets 1.5 s more.
+static volatile LONG gch_done_;
+static volatile int gch_val_;
+static DWORD WINAPI gch_fn_(void *p) {
+    (void)p;
+    gch_val_ = getch_();
+    gch_done_ = 1;
+    return 0;
+}
+
+static void grand_pushback(void) {
+    ucrt_ = LoadLibraryW(L"ucrtbase.dll");
+    H("ucrtbase");
+    kyn("loaded", ucrt_ != 0);
+    nl();
+    kbhit_ = (ci_v)(void *)resolve(ucrt_, "_kbhit");
+    getch_ = (ci_v)(void *)resolve(ucrt_, "_getch");
+    cin_ = open_con(L"CONIN$");
+    RV("kbhit", kbhit_());
+    nl();
+    HANDLE t = CreateThread(0, 0, gch_fn_, 0, 0, 0);
+    int injected = 0;
+    if (t && WaitForSingleObject(t, 1500) != WAIT_OBJECT_0) {
+        injected = 1;
+        inject("#");
+        WaitForSingleObject(t, 1500);
+    }
+    H("getch");
+    if (gch_done_) {
+        out(" ");
+        hex((unsigned)gch_val_);
+    } else
+        out(" none");
+    kyn("injected", injected);
+    nl();
+    if (t)
+        CloseHandle(t);
+}
+
 typedef struct {
     const char *kind, *family;
     void (*fn)(void);
@@ -2861,7 +3702,9 @@ static const GRANDDEF grands_[] = {{"nohandler", "ctrl", grand_ctrl},      {"gro
                                    {"zero-noinherit", "inherit", grand_report},
                                    {"newconsole", "inherit", grand_report}, {"detached", "inherit", grand_report},
                                    {"nowindow", "inherit", grand_report},   {"newgroup", "inherit", grand_report},
-                                   {"stdhandles", "inherit", grand_report}};
+                                   {"stdhandles", "inherit", grand_report},
+                                   {"nsholder", "alloc-null-std", grand_holder},
+                                   {"pushback", "ungetch-depth", grand_pushback}};
 
 // ------------------------------------------------------------ scripts and families
 
@@ -2885,6 +3728,10 @@ static const CHUNK conio_script_[] = {CH("c"),        CH("k"),         CH("m"), 
                                       CH("g"),        CH("g"),         CH("g"),         CH("g"),
                                       CH("g"),        CH("g"),         CH("g"),         CH("g"),
                                       CH("g"),        CH("g"),         CH("g")};
+static const CHUNK cgetws_sizes_script_[] = {CH("abcdefg\r"), CH("abcdefg\r"), CH("abcdefg\r"), CH("abcdefg\r"),
+                                             CH("abcdefg\r"), CH("abcdefg\r"), CH("abcdefg\r"), CH("abcdefg\r"),
+                                             CH("abcdefg\r"), CH("abcdefg\r"), CH("abcdefg\r"), CH("abcdefg\r"),
+                                             CH("abcdefg\r"), CH("abcdefg\r"), CH("abcdefg\r"), CH("abcdefg\r")};
 
 typedef struct {
     const char *name;
@@ -2905,7 +3752,13 @@ static const FAMDEF fams_[] = {{"nocons", fam_nocons, 0, 0, 0},
                                {"ctrl", fam_ctrl, 1, ctrl_script_, N_(ctrl_script_)},
                                {"conio", fam_conio, 1, conio_script_, N_(conio_script_)},
                                {"alloc", fam_alloc, 1, 0, 0},
-                               {"inherit", fam_inherit, 1, 0, 0}};
+                               {"inherit", fam_inherit, 1, 0, 0},
+                               {"dosnames", fam_dosnames, 1, 0, 0},
+                               {"write-unprocessed", fam_write_unprocessed, 1, 0, 0},
+                               {"screen", fam_screen, 1, 0, 0},
+                               {"alloc-null-std", fam_alloc_null_std, 1, 0, 0},
+                               {"ungetch-depth", fam_ungetch_depth, 1, 0, 0},
+                               {"cgetws-sizes", fam_cgetws_sizes, 1, cgetws_sizes_script_, N_(cgetws_sizes_script_)}};
 
 // ------------------------------------------------------------ parent: one family
 
