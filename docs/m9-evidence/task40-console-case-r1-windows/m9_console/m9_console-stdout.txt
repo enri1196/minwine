@@ -1,0 +1,15 @@
+skip pty-out lines=270: the pseudoconsole's output bytes are conhost's rendering, not a contract (D650 item 2, D651 item 8)
+skip self lines=9: the probe parent's std handles and console are those of whatever started it (D650 item 1)
+skip attach-parent lines=6: AttachConsole(ATTACH_PARENT_PROCESS) attaches only where the probe parent has a console
+skip window lines=11: minwine's consoles have no window: GetConsoleWindow is NULL (D655 item 2)
+skip largest lines=2: GetLargestConsoleWindowSize is the runner's display and font, a machine value (D651 item 7)
+skip alloc-stale lines=19: what a std slot FreeConsole left stale names depends on handle-value reuse (D658 item 1, D662)
+skip cgetws-sizes lines=118: r2's family, inconclusive and superseded by r3's cgets-sizes (D658 item 7, D660 item 2)
+skip cgets-s-1-left lines=4: after _cgets_s of size 1: UCRT's internal buffer, not modelled (D660 item 2)
+skip cp-932 lines=2: minwine has no code page 932 (a recorded difference)
+skip title-original lines=1: the original title is the image path, the runner's or minwine's (D651 item 6)
+mask err-of-success lines=546: the error field of a call that succeeded is not part of the contract (D651 item 5)
+mask consoleflags lines=29: only bit 0 of ConsoleFlags; 26100's pseudoconsole child shows 0x6 beside it (D654 item 2)
+mask alloc-null-std-rel lines=4: a std handle's same|other relation after FreeConsole depends on handle-value reuse (D658 item 1, D662)
+compared lines=1652
+m9 console: pass
