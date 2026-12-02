@@ -20,19 +20,19 @@ use crate::stdio::{self, Stream};
 use crate::{invalid, locale};
 
 /// The `va_list` and the stores, shared by every input.
-struct Args {
-    va: u64,
+pub(crate) struct Args {
+    pub(crate) va: u64,
 }
 
 impl Args {
-    fn arg(&mut self) -> u64 {
+    pub(crate) fn arg(&mut self) -> u64 {
         let v = ptr::read_u64(self.va);
         self.va += 8;
         v
     }
 }
 
-fn store(addr: u64, value: u64, size: usize) {
+pub(crate) fn store(addr: u64, value: u64, size: usize) {
     match size {
         1 => ptr::write_u8(addr, value as u8),
         2 => ptr::write_u16(addr, value as u16),
@@ -41,7 +41,7 @@ fn store(addr: u64, value: u64, size: usize) {
     }
 }
 
-fn mb_to_wide(bytes: &[u8]) -> Option<(u16, usize)> {
+pub(crate) fn mb_to_wide(bytes: &[u8]) -> Option<(u16, usize)> {
     // A character outside the BMP is not one `wchar_t`.
     match locale::mb_to_wide(bytes)? {
         (u, 1, used) => Some((u[0], used)),
@@ -49,15 +49,15 @@ fn mb_to_wide(bytes: &[u8]) -> Option<(u16, usize)> {
     }
 }
 
-fn wide_to_mb(c: u16) -> Option<([u8; 4], usize)> {
+pub(crate) fn wide_to_mb(c: u16) -> Option<([u8; 4], usize)> {
     locale::wide_to_mb(u32::from(c))
 }
 
 /// A format string in guest memory: `wide` units or bytes, read no
 /// further than the NUL.
-struct Format {
-    addr: u64,
-    wide: bool,
+pub(crate) struct Format {
+    pub(crate) addr: u64,
+    pub(crate) wide: bool,
 }
 
 impl Format {
@@ -91,7 +91,7 @@ impl StrScan {
 
 /// The format unit at `i`, remembering where the NUL is so nothing past
 /// it is read.
-fn fmt_at(fmt: &Format, end: &Cell<usize>, i: usize) -> u32 {
+pub(crate) fn fmt_at(fmt: &Format, end: &Cell<usize>, i: usize) -> u32 {
     if i >= end.get() {
         return 0;
     }

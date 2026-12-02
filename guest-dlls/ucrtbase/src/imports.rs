@@ -101,4 +101,13 @@ imports! { "minwine_kernelbase", raw_kernelbase;
     fn QueryPerformanceFrequency(frequency: u64) -> u32;
     fn MoveFileExW(existing: u64, new: u64, flags: u32) -> u32;
     fn GetACP() -> u32;
+    fn GetConsoleMode(h: u64, mode: u64) -> u32;
+    fn SetConsoleMode(h: u64, mode: u32) -> u32;
+    fn GetConsoleCP() -> u32;
+    fn ReadConsoleInputW(h: u64, records: u64, n: u32, read: u64) -> u32;
+    fn PeekConsoleInputW(h: u64, records: u64, n: u32, read: u64) -> u32;
+    fn GetNumberOfConsoleInputEvents(h: u64, n: u64) -> u32;
+    fn ReadConsoleA(h: u64, buffer: u64, n: u32, read: u64, control: u64) -> u32;
+    fn ReadConsoleW(h: u64, buffer: u64, n: u32, read: u64, control: u64) -> u32;
+    fn WriteConsoleW(h: u64, buffer: u64, n: u32, written: u64, reserved: u64) -> u32;
 }

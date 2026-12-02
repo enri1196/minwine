@@ -22,7 +22,8 @@
 //!   `clock` (D182);
 //! - [`nls`]: kernelbase's English (United States) locale information,
 //!   date and time pictures and word sort (D183); [`collation`]: the root
-//!   DUCET collation behind CompareStringW (D185).
+//!   DUCET collation behind CompareStringW (D185); [`conio`]: UCRT conio's
+//!   extended keys, pushback and line rules (D656).
 
 #![no_std]
 
@@ -45,6 +46,7 @@ pub mod syserr;
 
 pub mod classification;
 pub mod collation;
+pub mod conio;
 pub mod fileinfo;
 pub mod locale;
 pub mod nls;

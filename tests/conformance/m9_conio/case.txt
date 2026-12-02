@@ -1,0 +1,18 @@
+# M9 Task 40 slice 7 (D656, amended by D658 item 6 and D660 item 2):
+# ucrtbase's conio on a headless console the program makes itself
+# (FreeConsole, AllocConsole; D655): the getch family with and without echo,
+# _kbhit, pushback depths 3 and 1, input code pages 437 and 65001, extended
+# keys, _putch/_putwch/_cputs/_cputws, the conio printf and scanf entries,
+# _cgets_s/_cgetws_s of sizes 1 to 8 with the lone line feed a line read
+# leaves, the legacy _cgets/_cgetws, invalid parameters in the application
+# and OS CRT states, _beep's wait, the _o_ and _nolock forms, and a child
+# without a console (tests/guest-progs/m9_conio.c). Self-checking against
+# native runs r1, r2 and r3 of m9_console_probe
+# (docs/m9-evidence/task40-console-r1-windows, -r2-windows, -r3-windows);
+# not run natively (AllocConsole opens a window there).
+exe = m9_conio.exe
+since = M9
+oracle = no
+timeout-seconds = 300
+profiles = no-display
+release-profiles = no-display

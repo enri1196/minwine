@@ -16,14 +16,14 @@ use crate::errno::{self, EILSEQ, ERANGE};
 use crate::stdio::{self, COUNT_OUTPUT, Stream};
 use crate::{invalid, locale};
 
-struct GuestEnv {
+pub(crate) struct GuestEnv {
     va: u64,
     /// The `va_list`'s first slot, for positional parameters (D182).
     base: u64,
 }
 
 impl GuestEnv {
-    fn new(va: u64) -> GuestEnv {
+    pub(crate) fn new(va: u64) -> GuestEnv {
         GuestEnv { va, base: va }
     }
 }
@@ -59,7 +59,7 @@ impl Env for GuestEnv {
     }
 }
 
-fn config(options: u64) -> Config {
+pub(crate) fn config(options: u64) -> Config {
     Config {
         options,
         mxcsr: crate::ptr::mxcsr(),
@@ -70,7 +70,7 @@ fn config(options: u64) -> Config {
 }
 
 /// The `_p` functions' configuration: positions allowed (D182).
-fn config_p(options: u64) -> Config {
+pub(crate) fn config_p(options: u64) -> Config {
     Config { positional: true, ..config(options) }
 }
 

@@ -806,3 +806,69 @@ __stdio_common_vswscanf
 __stdio_common_vfscanf
 __stdio_common_vfwscanf
 _seh_filter_dll
+; D656: conio (Task 40 slice 7); the _o_ forms that report an invalid
+; parameter or set errno are their own functions (OS CRT state, D154)
+__conio_common_vcprintf
+__conio_common_vcprintf_p
+__conio_common_vcprintf_s
+__conio_common_vcscanf
+__conio_common_vcwprintf
+__conio_common_vcwprintf_p
+__conio_common_vcwprintf_s
+__conio_common_vcwscanf
+_beep
+_cgets
+_cgets_s
+_cgetws
+_cgetws_s
+_cputs
+_cputws
+_getch
+_getch_nolock
+_getche
+_getche_nolock
+_getwch
+_getwch_nolock
+_getwche
+_getwche_nolock
+_kbhit
+_putch
+_putch_nolock
+_putwch
+_putwch_nolock
+_ungetch
+_ungetch_nolock
+_ungetwch
+_ungetwch_nolock
+_o___conio_common_vcprintf
+_o___conio_common_vcprintf_p
+_o___conio_common_vcprintf_s
+_o___conio_common_vcscanf
+_o___conio_common_vcwprintf
+_o___conio_common_vcwprintf_p
+_o___conio_common_vcwprintf_s
+_o___conio_common_vcwscanf
+_o__beep = _beep
+_o__cgets
+_o__cgets_s
+_o__cgetws
+_o__cgetws_s
+_o__cputs
+_o__cputws
+_o__getch = _getch
+_o__getch_nolock = _getch_nolock
+_o__getche = _getche
+_o__getche_nolock = _getche_nolock
+_o__getwch = _getwch
+_o__getwch_nolock = _getwch_nolock
+_o__getwche = _getwche
+_o__getwche_nolock = _getwche_nolock
+_o__kbhit = _kbhit
+_o__putch = _putch
+_o__putch_nolock = _putch_nolock
+_o__putwch = _putwch
+_o__putwch_nolock = _putwch_nolock
+_o__ungetch = _ungetch
+_o__ungetch_nolock = _ungetch_nolock
+_o__ungetwch = _ungetwch
+_o__ungetwch_nolock = _ungetwch_nolock

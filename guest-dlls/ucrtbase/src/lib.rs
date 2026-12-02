@@ -12,6 +12,7 @@
 //! - [`signal`]: `signal`, `raise`, `_seh_filter_exe`, `_seh_filter_dll`;
 //! - [`string`]: strings, memory and character classes;
 //! - [`convert`]: `strtol`, `strtod`, `atoi`, `_itoa`;
+//! - [`conio`]: console input and output without stdio (D656);
 //! - [`locale`]: D107 locales, per-thread state and conversions; [`time`]: UTC clock.
 //!
 //! Every OS call goes through kernelbase or ntdll ([`imports`]). The mem
@@ -22,6 +23,7 @@
 #![allow(non_snake_case)]
 
 pub mod aligned;
+pub mod conio;
 pub mod convert;
 pub mod errno;
 pub mod exit;
@@ -68,6 +70,7 @@ extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 
             lowio::init();
             stdio::init();
             utility::init();
+            conio::init();
         }
         DLL_PROCESS_DETACH if exit::flush_at_detach() => {
             stdio::flush_all();
