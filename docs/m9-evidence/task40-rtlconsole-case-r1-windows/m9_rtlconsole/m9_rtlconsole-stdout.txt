@@ -1,0 +1,2 @@
+compared lines=796
+m9 rtlconsole: pass
