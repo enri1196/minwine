@@ -1,0 +1,1781 @@
+observe begin-self 
+observe self-std-in handle=set type=3 mode=0,6,0x0 kind=none hflags=0x1
+observe self-std-out handle=set type=1 mode=0,6,0x0 kind=none hflags=0x1
+observe self-std-err handle=set type=1 mode=0,6,0x0 kind=none hflags=0x1
+observe self-std-rel in-out=other out-err=other
+observe self-window null=yes
+observe self-cp-in 65001 0
+observe self-cp-out 65001 0
+observe self-params consoleflags=0x0 consolehandle=set
+observe self-process-list 3 0
+observe begin-nocons 
+observe nocons-std-in handle=null
+observe nocons-std-out handle=null
+observe nocons-std-err handle=null
+observe nocons-std-rel in-out=same out-err=same
+observe nocons-params consoleflags=0x0 consolehandle=null
+observe nocons-mode-in 0 6
+observe nocons-mode-null 0 6
+observe nocons-set-mode-in 0 6
+observe nocons-cp-in 0 6
+observe nocons-cp-out 0 6
+observe nocons-set-cp-in 0 6
+observe nocons-set-cp-out 0 6
+observe nocons-window 0 6
+observe nocons-title-w 0 6
+observe nocons-title-a 0 6
+observe nocons-set-title 0 6
+observe nocons-original-title 0 6
+observe nocons-csbi 0 6
+observe nocons-largest size=0,0 err=6
+observe nocons-cursor-info 0 6
+observe nocons-set-cursor 0 6
+observe nocons-write-console 0 6
+observe nocons-write-console-a 0 6
+observe nocons-read-console 0 6
+observe nocons-input-events 0 6
+observe nocons-flush-input 0 6
+observe nocons-peek-input 0 6
+observe nocons-process-list 0 6
+observe nocons-gen-c 0 6
+observe nocons-gen-break 0 6
+observe nocons-new-buffer handle=invalid err=6
+observe nocons-free 1 0
+observe nocons-ctrl-add 1 0
+observe nocons-ctrl-remove 1 0
+observe nocons-ctrl-remove-again 0 87
+observe nocons-ctrl-ignore-on 1 0 consoleflags=0x1 consolehandle=null
+observe nocons-ctrl-ignore-off 1 0 consoleflags=0x0 consolehandle=null
+observe nocons-open CON acc=rw share=rw disp=open fail 6
+observe nocons-open CON acc=r share=rw disp=open fail 6
+observe nocons-open CON acc=w share=rw disp=open fail 6
+observe nocons-open CONIN$ acc=rw share=rw disp=open fail 6
+observe nocons-open CONIN$ acc=r share=rw disp=open fail 6
+observe nocons-open CONIN$ acc=w share=rw disp=open fail 6
+observe nocons-open CONOUT$ acc=rw share=rw disp=open fail 6
+observe nocons-open CONOUT$ acc=r share=rw disp=open fail 6
+observe nocons-open CONOUT$ acc=w share=rw disp=open fail 6
+observe nocons-ntopen \u005c??\u005cCON acc=rw 0xc0000008
+observe nocons-ntopen \u005c??\u005cCONIN$ acc=rw 0xc0000008
+observe nocons-ntopen \u005c??\u005cCONOUT$ acc=rw 0xc0000008
+observe nocons-ntopen \u005cDevice\u005cConDrv\u005cCurrentIn acc=rw 0xc0000008
+observe nocons-ntopen \u005cDevice\u005cConDrv\u005cCurrentOut acc=rw 0xc0000008
+observe nocons-ntopen \u005cDevice\u005cConDrv\u005cConsole acc=rw 0xc0000008
+observe nocons-mode-file mode=0,6,0x0
+observe nocons-steps done=0 script=0
+observe nocons-child-exit 0x0
+observe handles-io in=std out=std
+observe begin-handles 
+observe handles-std-in handle=set type=2 mode=1,0,0x1f7 kind=input hflags=0x1
+observe handles-std-out handle=set type=2 mode=1,0,0x7 kind=output hflags=0x1
+observe handles-std-err handle=set type=2 mode=1,0,0x7 kind=output hflags=0x1
+observe handles-std-rel in-out=other out-err=other
+observe handles-open CONIN$ acc=0 share=none disp=open ok err=0 type=2 kind=none
+observe handles-open CONIN$ acc=0 share=none disp=create ok err=0 type=2 kind=none
+observe handles-open CONIN$ acc=0 share=rw disp=open ok err=0 type=2 kind=none
+observe handles-open CONIN$ acc=0 share=rw disp=create ok err=0 type=2 kind=none
+observe handles-open CONIN$ acc=r share=none disp=open ok err=0 type=2 kind=input
+observe handles-open CONIN$ acc=r share=none disp=create ok err=0 type=2 kind=input
+observe handles-open CONIN$ acc=r share=rw disp=open ok err=0 type=2 kind=input
+observe handles-open CONIN$ acc=r share=rw disp=create ok err=0 type=2 kind=input
+observe handles-open CONIN$ acc=w share=none disp=open ok err=0 type=2 kind=none
+observe handles-open CONIN$ acc=w share=none disp=create ok err=0 type=2 kind=none
+observe handles-open CONIN$ acc=w share=rw disp=open ok err=0 type=2 kind=none
+observe handles-open CONIN$ acc=w share=rw disp=create ok err=0 type=2 kind=none
+observe handles-open CONIN$ acc=rw share=none disp=open ok err=0 type=2 kind=input
+observe handles-open CONIN$ acc=rw share=none disp=create ok err=0 type=2 kind=input
+observe handles-open CONIN$ acc=rw share=rw disp=open ok err=0 type=2 kind=input
+observe handles-open CONIN$ acc=rw share=rw disp=create ok err=0 type=2 kind=input
+observe handles-open CONOUT$ acc=0 share=none disp=open ok err=0 type=2 kind=none
+observe handles-open CONOUT$ acc=0 share=none disp=create ok err=0 type=2 kind=none
+observe handles-open CONOUT$ acc=0 share=rw disp=open ok err=0 type=2 kind=none
+observe handles-open CONOUT$ acc=0 share=rw disp=create ok err=0 type=2 kind=none
+observe handles-open CONOUT$ acc=r share=none disp=open ok err=0 type=2 kind=output
+observe handles-open CONOUT$ acc=r share=none disp=create ok err=0 type=2 kind=output
+observe handles-open CONOUT$ acc=r share=rw disp=open ok err=0 type=2 kind=output
+observe handles-open CONOUT$ acc=r share=rw disp=create ok err=0 type=2 kind=output
+observe handles-open CONOUT$ acc=w share=none disp=open ok err=0 type=2 kind=none
+observe handles-open CONOUT$ acc=w share=none disp=create ok err=0 type=2 kind=none
+observe handles-open CONOUT$ acc=w share=rw disp=open ok err=0 type=2 kind=none
+observe handles-open CONOUT$ acc=w share=rw disp=create ok err=0 type=2 kind=none
+observe handles-open CONOUT$ acc=rw share=none disp=open ok err=0 type=2 kind=output
+observe handles-open CONOUT$ acc=rw share=none disp=create ok err=0 type=2 kind=output
+observe handles-open CONOUT$ acc=rw share=rw disp=open ok err=0 type=2 kind=output
+observe handles-open CONOUT$ acc=rw share=rw disp=create ok err=0 type=2 kind=output
+observe handles-open CON acc=0 share=none disp=open fail 87
+observe handles-open CON acc=0 share=none disp=create fail 87
+observe handles-open CON acc=0 share=rw disp=open fail 87
+observe handles-open CON acc=0 share=rw disp=create fail 87
+observe handles-open CON acc=r share=none disp=open ok err=0 type=2 kind=input
+observe handles-open CON acc=r share=none disp=create ok err=0 type=2 kind=input
+observe handles-open CON acc=r share=rw disp=open ok err=0 type=2 kind=input
+observe handles-open CON acc=r share=rw disp=create ok err=0 type=2 kind=input
+observe handles-open CON acc=w share=none disp=open ok err=0 type=2 kind=none
+observe handles-open CON acc=w share=none disp=create ok err=0 type=2 kind=none
+observe handles-open CON acc=w share=rw disp=open ok err=0 type=2 kind=none
+observe handles-open CON acc=w share=rw disp=create ok err=0 type=2 kind=none
+observe handles-open CON acc=rw share=none disp=open fail 87
+observe handles-open CON acc=rw share=none disp=create fail 87
+observe handles-open CON acc=rw share=rw disp=open fail 87
+observe handles-open CON acc=rw share=rw disp=create fail 87
+observe handles-open conin$ acc=0 share=none disp=open ok err=0 type=2 kind=none
+observe handles-open conin$ acc=0 share=none disp=create ok err=0 type=2 kind=none
+observe handles-open conin$ acc=0 share=rw disp=open ok err=0 type=2 kind=none
+observe handles-open conin$ acc=0 share=rw disp=create ok err=0 type=2 kind=none
+observe handles-open conin$ acc=r share=none disp=open ok err=0 type=2 kind=input
+observe handles-open conin$ acc=r share=none disp=create ok err=0 type=2 kind=input
+observe handles-open conin$ acc=r share=rw disp=open ok err=0 type=2 kind=input
+observe handles-open conin$ acc=r share=rw disp=create ok err=0 type=2 kind=input
+observe handles-open conin$ acc=w share=none disp=open ok err=0 type=2 kind=none
+observe handles-open conin$ acc=w share=none disp=create ok err=0 type=2 kind=none
+observe handles-open conin$ acc=w share=rw disp=open ok err=0 type=2 kind=none
+observe handles-open conin$ acc=w share=rw disp=create ok err=0 type=2 kind=none
+observe handles-open conin$ acc=rw share=none disp=open ok err=0 type=2 kind=input
+observe handles-open conin$ acc=rw share=none disp=create ok err=0 type=2 kind=input
+observe handles-open conin$ acc=rw share=rw disp=open ok err=0 type=2 kind=input
+observe handles-open conin$ acc=rw share=rw disp=create ok err=0 type=2 kind=input
+observe handles-open conout$ acc=0 share=none disp=open ok err=0 type=2 kind=none
+observe handles-open conout$ acc=0 share=none disp=create ok err=0 type=2 kind=none
+observe handles-open conout$ acc=0 share=rw disp=open ok err=0 type=2 kind=none
+observe handles-open conout$ acc=0 share=rw disp=create ok err=0 type=2 kind=none
+observe handles-open conout$ acc=r share=none disp=open ok err=0 type=2 kind=output
+observe handles-open conout$ acc=r share=none disp=create ok err=0 type=2 kind=output
+observe handles-open conout$ acc=r share=rw disp=open ok err=0 type=2 kind=output
+observe handles-open conout$ acc=r share=rw disp=create ok err=0 type=2 kind=output
+observe handles-open conout$ acc=w share=none disp=open ok err=0 type=2 kind=none
+observe handles-open conout$ acc=w share=none disp=create ok err=0 type=2 kind=none
+observe handles-open conout$ acc=w share=rw disp=open ok err=0 type=2 kind=none
+observe handles-open conout$ acc=w share=rw disp=create ok err=0 type=2 kind=none
+observe handles-open conout$ acc=rw share=none disp=open ok err=0 type=2 kind=output
+observe handles-open conout$ acc=rw share=none disp=create ok err=0 type=2 kind=output
+observe handles-open conout$ acc=rw share=rw disp=open ok err=0 type=2 kind=output
+observe handles-open conout$ acc=rw share=rw disp=create ok err=0 type=2 kind=output
+observe handles-open con acc=0 share=none disp=open fail 87
+observe handles-open con acc=0 share=none disp=create fail 87
+observe handles-open con acc=0 share=rw disp=open fail 87
+observe handles-open con acc=0 share=rw disp=create fail 87
+observe handles-open con acc=r share=none disp=open ok err=0 type=2 kind=input
+observe handles-open con acc=r share=none disp=create ok err=0 type=2 kind=input
+observe handles-open con acc=r share=rw disp=open ok err=0 type=2 kind=input
+observe handles-open con acc=r share=rw disp=create ok err=0 type=2 kind=input
+observe handles-open con acc=w share=none disp=open ok err=0 type=2 kind=none
+observe handles-open con acc=w share=none disp=create ok err=0 type=2 kind=none
+observe handles-open con acc=w share=rw disp=open ok err=0 type=2 kind=none
+observe handles-open con acc=w share=rw disp=create ok err=0 type=2 kind=none
+observe handles-open con acc=rw share=none disp=open fail 87
+observe handles-open con acc=rw share=none disp=create fail 87
+observe handles-open con acc=rw share=rw disp=open fail 87
+observe handles-open con acc=rw share=rw disp=create fail 87
+observe handles-open \u005c\u005c.\u005cCONIN$ acc=0 share=none disp=open ok err=0 type=2 kind=none
+observe handles-open \u005c\u005c.\u005cCONIN$ acc=0 share=none disp=create ok err=0 type=2 kind=none
+observe handles-open \u005c\u005c.\u005cCONIN$ acc=0 share=rw disp=open ok err=0 type=2 kind=none
+observe handles-open \u005c\u005c.\u005cCONIN$ acc=0 share=rw disp=create ok err=0 type=2 kind=none
+observe handles-open \u005c\u005c.\u005cCONIN$ acc=r share=none disp=open ok err=0 type=2 kind=input
+observe handles-open \u005c\u005c.\u005cCONIN$ acc=r share=none disp=create ok err=0 type=2 kind=input
+observe handles-open \u005c\u005c.\u005cCONIN$ acc=r share=rw disp=open ok err=0 type=2 kind=input
+observe handles-open \u005c\u005c.\u005cCONIN$ acc=r share=rw disp=create ok err=0 type=2 kind=input
+observe handles-open \u005c\u005c.\u005cCONIN$ acc=w share=none disp=open ok err=0 type=2 kind=none
+observe handles-open \u005c\u005c.\u005cCONIN$ acc=w share=none disp=create ok err=0 type=2 kind=none
+observe handles-open \u005c\u005c.\u005cCONIN$ acc=w share=rw disp=open ok err=0 type=2 kind=none
+observe handles-open \u005c\u005c.\u005cCONIN$ acc=w share=rw disp=create ok err=0 type=2 kind=none
+observe handles-open \u005c\u005c.\u005cCONIN$ acc=rw share=none disp=open ok err=0 type=2 kind=input
+observe handles-open \u005c\u005c.\u005cCONIN$ acc=rw share=none disp=create ok err=0 type=2 kind=input
+observe handles-open \u005c\u005c.\u005cCONIN$ acc=rw share=rw disp=open ok err=0 type=2 kind=input
+observe handles-open \u005c\u005c.\u005cCONIN$ acc=rw share=rw disp=create ok err=0 type=2 kind=input
+observe handles-open \u005c\u005c.\u005cCONOUT$ acc=0 share=none disp=open ok err=0 type=2 kind=none
+observe handles-open \u005c\u005c.\u005cCONOUT$ acc=0 share=none disp=create ok err=0 type=2 kind=none
+observe handles-open \u005c\u005c.\u005cCONOUT$ acc=0 share=rw disp=open ok err=0 type=2 kind=none
+observe handles-open \u005c\u005c.\u005cCONOUT$ acc=0 share=rw disp=create ok err=0 type=2 kind=none
+observe handles-open \u005c\u005c.\u005cCONOUT$ acc=r share=none disp=open ok err=0 type=2 kind=output
+observe handles-open \u005c\u005c.\u005cCONOUT$ acc=r share=none disp=create ok err=0 type=2 kind=output
+observe handles-open \u005c\u005c.\u005cCONOUT$ acc=r share=rw disp=open ok err=0 type=2 kind=output
+observe handles-open \u005c\u005c.\u005cCONOUT$ acc=r share=rw disp=create ok err=0 type=2 kind=output
+observe handles-open \u005c\u005c.\u005cCONOUT$ acc=w share=none disp=open ok err=0 type=2 kind=none
+observe handles-open \u005c\u005c.\u005cCONOUT$ acc=w share=none disp=create ok err=0 type=2 kind=none
+observe handles-open \u005c\u005c.\u005cCONOUT$ acc=w share=rw disp=open ok err=0 type=2 kind=none
+observe handles-open \u005c\u005c.\u005cCONOUT$ acc=w share=rw disp=create ok err=0 type=2 kind=none
+observe handles-open \u005c\u005c.\u005cCONOUT$ acc=rw share=none disp=open ok err=0 type=2 kind=output
+observe handles-open \u005c\u005c.\u005cCONOUT$ acc=rw share=none disp=create ok err=0 type=2 kind=output
+observe handles-open \u005c\u005c.\u005cCONOUT$ acc=rw share=rw disp=open ok err=0 type=2 kind=output
+observe handles-open \u005c\u005c.\u005cCONOUT$ acc=rw share=rw disp=create ok err=0 type=2 kind=output
+observe handles-open \u005c\u005c.\u005cCON acc=0 share=none disp=open fail 87
+observe handles-open \u005c\u005c.\u005cCON acc=0 share=none disp=create fail 87
+observe handles-open \u005c\u005c.\u005cCON acc=0 share=rw disp=open fail 87
+observe handles-open \u005c\u005c.\u005cCON acc=0 share=rw disp=create fail 87
+observe handles-open \u005c\u005c.\u005cCON acc=r share=none disp=open ok err=0 type=2 kind=input
+observe handles-open \u005c\u005c.\u005cCON acc=r share=none disp=create ok err=0 type=2 kind=input
+observe handles-open \u005c\u005c.\u005cCON acc=r share=rw disp=open ok err=0 type=2 kind=input
+observe handles-open \u005c\u005c.\u005cCON acc=r share=rw disp=create ok err=0 type=2 kind=input
+observe handles-open \u005c\u005c.\u005cCON acc=w share=none disp=open ok err=0 type=2 kind=none
+observe handles-open \u005c\u005c.\u005cCON acc=w share=none disp=create ok err=0 type=2 kind=none
+observe handles-open \u005c\u005c.\u005cCON acc=w share=rw disp=open ok err=0 type=2 kind=none
+observe handles-open \u005c\u005c.\u005cCON acc=w share=rw disp=create ok err=0 type=2 kind=none
+observe handles-open \u005c\u005c.\u005cCON acc=rw share=none disp=open fail 87
+observe handles-open \u005c\u005c.\u005cCON acc=rw share=none disp=create fail 87
+observe handles-open \u005c\u005c.\u005cCON acc=rw share=rw disp=open fail 87
+observe handles-open \u005c\u005c.\u005cCON acc=rw share=rw disp=create fail 87
+observe handles-open \u005c\u005c?\u005cCON acc=0 share=none disp=open fail 87
+observe handles-open \u005c\u005c?\u005cCON acc=0 share=none disp=create fail 87
+observe handles-open \u005c\u005c?\u005cCON acc=0 share=rw disp=open fail 87
+observe handles-open \u005c\u005c?\u005cCON acc=0 share=rw disp=create fail 87
+observe handles-open \u005c\u005c?\u005cCON acc=r share=none disp=open ok err=0 type=2 kind=input
+observe handles-open \u005c\u005c?\u005cCON acc=r share=none disp=create ok err=0 type=2 kind=input
+observe handles-open \u005c\u005c?\u005cCON acc=r share=rw disp=open ok err=0 type=2 kind=input
+observe handles-open \u005c\u005c?\u005cCON acc=r share=rw disp=create ok err=0 type=2 kind=input
+observe handles-open \u005c\u005c?\u005cCON acc=w share=none disp=open ok err=0 type=2 kind=none
+observe handles-open \u005c\u005c?\u005cCON acc=w share=none disp=create ok err=0 type=2 kind=none
+observe handles-open \u005c\u005c?\u005cCON acc=w share=rw disp=open ok err=0 type=2 kind=none
+observe handles-open \u005c\u005c?\u005cCON acc=w share=rw disp=create ok err=0 type=2 kind=none
+observe handles-open \u005c\u005c?\u005cCON acc=rw share=none disp=open fail 87
+observe handles-open \u005c\u005c?\u005cCON acc=rw share=none disp=create fail 87
+observe handles-open \u005c\u005c?\u005cCON acc=rw share=rw disp=open fail 87
+observe handles-open \u005c\u005c?\u005cCON acc=rw share=rw disp=create fail 87
+observe handles-open CON: acc=0 share=none disp=open fail 87
+observe handles-open CON: acc=0 share=none disp=create fail 87
+observe handles-open CON: acc=0 share=rw disp=open fail 87
+observe handles-open CON: acc=0 share=rw disp=create fail 87
+observe handles-open CON: acc=r share=none disp=open ok err=0 type=2 kind=input
+observe handles-open CON: acc=r share=none disp=create ok err=0 type=2 kind=input
+observe handles-open CON: acc=r share=rw disp=open ok err=0 type=2 kind=input
+observe handles-open CON: acc=r share=rw disp=create ok err=0 type=2 kind=input
+observe handles-open CON: acc=w share=none disp=open ok err=0 type=2 kind=none
+observe handles-open CON: acc=w share=none disp=create ok err=0 type=2 kind=none
+observe handles-open CON: acc=w share=rw disp=open ok err=0 type=2 kind=none
+observe handles-open CON: acc=w share=rw disp=create ok err=0 type=2 kind=none
+observe handles-open CON: acc=rw share=none disp=open fail 87
+observe handles-open CON: acc=rw share=none disp=create fail 87
+observe handles-open CON: acc=rw share=rw disp=open fail 87
+observe handles-open CON: acc=rw share=rw disp=create fail 87
+observe handles-open CON.txt acc=0 share=none disp=open fail 2
+observe handles-open CON.txt acc=0 share=none disp=create ok err=0 type=1 kind=none
+observe handles-open CON.txt acc=0 share=rw disp=open ok err=0 type=1 kind=none
+observe handles-open CON.txt acc=0 share=rw disp=create ok err=183 type=1 kind=none
+observe handles-open CON.txt acc=r share=none disp=open ok err=0 type=1 kind=none
+observe handles-open CON.txt acc=r share=none disp=create ok err=183 type=1 kind=none
+observe handles-open CON.txt acc=r share=rw disp=open ok err=0 type=1 kind=none
+observe handles-open CON.txt acc=r share=rw disp=create ok err=183 type=1 kind=none
+observe handles-open CON.txt acc=w share=none disp=open ok err=0 type=1 kind=none
+observe handles-open CON.txt acc=w share=none disp=create ok err=183 type=1 kind=none
+observe handles-open CON.txt acc=w share=rw disp=open ok err=0 type=1 kind=none
+observe handles-open CON.txt acc=w share=rw disp=create ok err=183 type=1 kind=none
+observe handles-open CON.txt acc=rw share=none disp=open ok err=0 type=1 kind=none
+observe handles-open CON.txt acc=rw share=none disp=create ok err=183 type=1 kind=none
+observe handles-open CON.txt acc=rw share=rw disp=open ok err=0 type=1 kind=none
+observe handles-open CON.txt acc=rw share=rw disp=create ok err=183 type=1 kind=none
+observe handles-open C:\u005cWindows\u005cCON acc=0 share=none disp=open fail 2
+observe handles-open C:\u005cWindows\u005cCON acc=0 share=none disp=create ok err=0 type=1 kind=none
+observe handles-open C:\u005cWindows\u005cCON acc=0 share=rw disp=open ok err=0 type=1 kind=none
+observe handles-open C:\u005cWindows\u005cCON acc=0 share=rw disp=create ok err=183 type=1 kind=none
+observe handles-open C:\u005cWindows\u005cCON acc=r share=none disp=open ok err=0 type=1 kind=none
+observe handles-open C:\u005cWindows\u005cCON acc=r share=none disp=create ok err=183 type=1 kind=none
+observe handles-open C:\u005cWindows\u005cCON acc=r share=rw disp=open ok err=0 type=1 kind=none
+observe handles-open C:\u005cWindows\u005cCON acc=r share=rw disp=create ok err=183 type=1 kind=none
+observe handles-open C:\u005cWindows\u005cCON acc=w share=none disp=open ok err=0 type=1 kind=none
+observe handles-open C:\u005cWindows\u005cCON acc=w share=none disp=create ok err=183 type=1 kind=none
+observe handles-open C:\u005cWindows\u005cCON acc=w share=rw disp=open ok err=0 type=1 kind=none
+observe handles-open C:\u005cWindows\u005cCON acc=w share=rw disp=create ok err=183 type=1 kind=none
+observe handles-open C:\u005cWindows\u005cCON acc=rw share=none disp=open ok err=0 type=1 kind=none
+observe handles-open C:\u005cWindows\u005cCON acc=rw share=none disp=create ok err=183 type=1 kind=none
+observe handles-open C:\u005cWindows\u005cCON acc=rw share=rw disp=open ok err=0 type=1 kind=none
+observe handles-open C:\u005cWindows\u005cCON acc=rw share=rw disp=create ok err=183 type=1 kind=none
+observe handles-open CONIN$\u0020 acc=0 share=none disp=open ok err=0 type=2 kind=none
+observe handles-open CONIN$\u0020 acc=0 share=none disp=create ok err=0 type=2 kind=none
+observe handles-open CONIN$\u0020 acc=0 share=rw disp=open ok err=0 type=2 kind=none
+observe handles-open CONIN$\u0020 acc=0 share=rw disp=create ok err=0 type=2 kind=none
+observe handles-open CONIN$\u0020 acc=r share=none disp=open ok err=0 type=2 kind=input
+observe handles-open CONIN$\u0020 acc=r share=none disp=create ok err=0 type=2 kind=input
+observe handles-open CONIN$\u0020 acc=r share=rw disp=open ok err=0 type=2 kind=input
+observe handles-open CONIN$\u0020 acc=r share=rw disp=create ok err=0 type=2 kind=input
+observe handles-open CONIN$\u0020 acc=w share=none disp=open ok err=0 type=2 kind=none
+observe handles-open CONIN$\u0020 acc=w share=none disp=create ok err=0 type=2 kind=none
+observe handles-open CONIN$\u0020 acc=w share=rw disp=open ok err=0 type=2 kind=none
+observe handles-open CONIN$\u0020 acc=w share=rw disp=create ok err=0 type=2 kind=none
+observe handles-open CONIN$\u0020 acc=rw share=none disp=open ok err=0 type=2 kind=input
+observe handles-open CONIN$\u0020 acc=rw share=none disp=create ok err=0 type=2 kind=input
+observe handles-open CONIN$\u0020 acc=rw share=rw disp=open ok err=0 type=2 kind=input
+observe handles-open CONIN$\u0020 acc=rw share=rw disp=create ok err=0 type=2 kind=input
+observe handles-open NUL acc=0 share=none disp=open ok err=0 type=2 kind=none
+observe handles-open NUL acc=0 share=none disp=create ok err=0 type=2 kind=none
+observe handles-open NUL acc=0 share=rw disp=open ok err=0 type=2 kind=none
+observe handles-open NUL acc=0 share=rw disp=create ok err=0 type=2 kind=none
+observe handles-open NUL acc=r share=none disp=open ok err=0 type=2 kind=none
+observe handles-open NUL acc=r share=none disp=create ok err=0 type=2 kind=none
+observe handles-open NUL acc=r share=rw disp=open ok err=0 type=2 kind=none
+observe handles-open NUL acc=r share=rw disp=create ok err=0 type=2 kind=none
+observe handles-open NUL acc=w share=none disp=open ok err=0 type=2 kind=none
+observe handles-open NUL acc=w share=none disp=create ok err=0 type=2 kind=none
+observe handles-open NUL acc=w share=rw disp=open ok err=0 type=2 kind=none
+observe handles-open NUL acc=w share=rw disp=create ok err=0 type=2 kind=none
+observe handles-open NUL acc=rw share=none disp=open ok err=0 type=2 kind=none
+observe handles-open NUL acc=rw share=none disp=create ok err=0 type=2 kind=none
+observe handles-open NUL acc=rw share=rw disp=open ok err=0 type=2 kind=none
+observe handles-open NUL acc=rw share=rw disp=create ok err=0 type=2 kind=none
+observe handles-leftover CON.txt exists=yes deleted=1
+observe handles-leftover C:\u005cWindows\u005cCON exists=yes deleted=1
+observe handles-rtl-nt CONIN$ ok=1 nt=\u005c??\u005cCONIN$ filepart=null
+observe handles-rtl-dosdevice CONIN$ offset=0 len=12
+observe handles-rtl-nt CONOUT$ ok=1 nt=\u005c??\u005cCONOUT$ filepart=null
+observe handles-rtl-dosdevice CONOUT$ offset=0 len=14
+observe handles-rtl-nt CON ok=1 nt=\u005c??\u005cCON filepart=null
+observe handles-rtl-dosdevice CON offset=0 len=6
+observe handles-rtl-nt conin$ ok=1 nt=\u005c??\u005cconin$ filepart=null
+observe handles-rtl-dosdevice conin$ offset=0 len=12
+observe handles-rtl-nt conout$ ok=1 nt=\u005c??\u005cconout$ filepart=null
+observe handles-rtl-dosdevice conout$ offset=0 len=14
+observe handles-rtl-nt con ok=1 nt=\u005c??\u005ccon filepart=null
+observe handles-rtl-dosdevice con offset=0 len=6
+observe handles-rtl-nt \u005c\u005c.\u005cCONIN$ ok=1 nt=\u005c??\u005cCONIN$ filepart=set
+observe handles-rtl-dosdevice \u005c\u005c.\u005cCONIN$ offset=0 len=0
+observe handles-rtl-nt \u005c\u005c.\u005cCONOUT$ ok=1 nt=\u005c??\u005cCONOUT$ filepart=set
+observe handles-rtl-dosdevice \u005c\u005c.\u005cCONOUT$ offset=0 len=0
+observe handles-rtl-nt \u005c\u005c.\u005cCON ok=1 nt=\u005c??\u005cCON filepart=set
+observe handles-rtl-dosdevice \u005c\u005c.\u005cCON offset=0 len=0
+observe handles-rtl-nt \u005c\u005c?\u005cCON ok=1 nt=\u005c??\u005cCON filepart=set
+observe handles-rtl-dosdevice \u005c\u005c?\u005cCON offset=0 len=0
+observe handles-rtl-nt CON: ok=1 nt=\u005c??\u005cCON filepart=null
+observe handles-rtl-dosdevice CON: offset=0 len=6
+observe handles-rtl-nt CON.txt ok=1 nt=<cwd>\u005cCON.txt filepart=set
+observe handles-rtl-dosdevice CON.txt offset=0 len=0
+observe handles-rtl-nt C:\u005cWindows\u005cCON ok=1 nt=\u005c??\u005cC:\u005cWindows\u005cCON filepart=set
+observe handles-rtl-dosdevice C:\u005cWindows\u005cCON offset=0 len=0
+observe handles-rtl-nt CONIN$\u0020 ok=1 nt=\u005c??\u005cCONIN$ filepart=null
+observe handles-rtl-dosdevice CONIN$\u0020 offset=0 len=12
+observe handles-rtl-nt NUL ok=1 nt=\u005c??\u005cNUL filepart=null
+observe handles-rtl-dosdevice NUL offset=0 len=6
+observe handles-ntopen \u005c??\u005cCON acc=rw 0xc000000d
+observe handles-ntopen \u005c??\u005cCON acc=r 0x0 type=2 kind=input
+observe handles-ntopen \u005c??\u005cCONIN$ acc=rw 0x0 type=2 kind=input
+observe handles-ntopen \u005c??\u005cCONIN$ acc=r 0x0 type=2 kind=input
+observe handles-ntopen \u005c??\u005cCONOUT$ acc=rw 0x0 type=2 kind=output
+observe handles-ntopen \u005c??\u005cCONOUT$ acc=r 0x0 type=2 kind=output
+observe handles-ntopen \u005cDevice\u005cConDrv\u005cCurrentIn acc=rw 0x0 type=2 kind=input
+observe handles-ntopen \u005cDevice\u005cConDrv\u005cCurrentIn acc=r 0x0 type=2 kind=input
+observe handles-ntopen \u005cDevice\u005cConDrv\u005cCurrentOut acc=rw 0x0 type=2 kind=output
+observe handles-ntopen \u005cDevice\u005cConDrv\u005cCurrentOut acc=r 0x0 type=2 kind=output
+observe handles-ntopen \u005cDevice\u005cConDrv\u005cConsole acc=rw 0xc000000d
+observe handles-ntopen \u005cDevice\u005cConDrv\u005cConsole acc=r 0x0 type=2 kind=input
+observe handles-object-type-in 0x0 File
+observe handles-object-name-in 0x0 \u005cDevice\u005cConDrv
+observe handles-fs-device-in 0x0 devtype=0x50 chars=0x20000
+observe handles-object-type-out 0x0 File
+observe handles-object-name-out 0x0 \u005cDevice\u005cConDrv
+observe handles-fs-device-out 0x0 devtype=0x50 chars=0x20000
+observe handles-final-path-in 0 1
+observe handles-file-info-in 0 1
+observe handles-file-size-in 4294967295 1
+observe handles-set-pointer-in 0 0
+observe handles-flush-in 1 0
+observe handles-final-path-out 0 1
+observe handles-file-info-out 0 1
+observe handles-file-size-out 4294967295 1
+observe handles-set-pointer-out 0 0
+observe handles-flush-out 0 6
+observe handles-dup-in 1 0 kind=input mode=1,0,0x1f7
+observe handles-dup-closed-in close=1 close-err=0 mode=0 mode-err=6
+observe handles-dup-out 1 0 kind=output mode=1,0,0x7
+observe handles-dup-closed-out close=1 close-err=0 mode=0 mode-err=6
+observe handles-steps done=0 script=0
+observe handles-child-exit 0x0
+observe handles-pty-close done
+observe handles-pty-out \x1b[?9001h\x1b[?1004h\x1b[?25l\x1b[?9001l\x1b[?1004l\x1b[2J\x1b[m\x1b[H\x1b]0;D:\x5ca\x5cminwine\x5cminwine\x5cbinary\x5cm9_console_probe
+observe handles-pty-out .exe\x07\x1b[?25h
+observe handles-pty-out-total 107 kept=107 drain=done
+observe modes-io in=std out=std
+observe begin-modes 
+observe modes-default-std-in mode=1,0,0x1f7
+observe modes-default-std-out mode=1,0,0x7
+observe modes-default-std-err mode=1,0,0x7
+observe modes-default-conin mode=1,0,0x1f7
+observe modes-default-conout mode=1,0,0x7
+observe modes-set-in-0x1 1 0 now=0x1
+observe modes-set-in-0x2 1 0 now=0x2
+observe modes-set-in-0x4 0 87 now=0x4
+observe modes-set-in-0x8 1 0 now=0x8
+observe modes-set-in-0x10 1 0 now=0x10
+observe modes-set-in-0x20 1 0 now=0xa0
+observe modes-set-in-0x40 1 0 now=0xc0
+observe modes-set-in-0x80 1 0 now=0x80
+observe modes-set-in-0x100 1 0 now=0x180
+observe modes-set-in-0x200 1 0 now=0x200
+observe modes-set-in-0x0 1 0 now=0x0
+observe modes-set-in-0x3ff 1 0 now=0x3ff
+observe modes-set-in-0x400 0 87 now=0x400
+observe modes-set-in-0x1000 0 87 now=0x1000
+observe modes-set-in-0x80000000 0 87 now=0x80000000
+observe modes-set-in-0x5 0 87 now=0x5
+observe modes-set-in-0x84 0 87 now=0x84
+observe modes-set-out-0x1 1 0 now=0x1
+observe modes-set-out-0x2 1 0 now=0x2
+observe modes-set-out-0x4 1 0 now=0x4
+observe modes-set-out-0x8 1 0 now=0x8
+observe modes-set-out-0x10 1 0 now=0x10
+observe modes-set-out-0x0 1 0 now=0x0
+observe modes-set-out-0x1f 1 0 now=0x1f
+observe modes-set-out-0x20 0 87 now=0x7
+observe modes-set-out-0x100 0 87 now=0x7
+observe modes-set-out-0x80000000 0 87 now=0x7
+observe modes-set-out-0xc 1 0 now=0xc
+observe modes-set-outbits-on-in-0x10 1 0 now=0x10
+observe modes-set-outbits-on-in-0x1f 1 0 now=0x1f
+observe modes-set-inbits-on-out-0x20 0 87 now=0x7
+observe modes-set-inbits-on-out-0x80 0 87 now=0x7
+observe modes-set-inbits-on-out-0x200 0 87 now=0x7
+observe modes-set-inbits-on-out-0x1f7 0 87 now=0x7
+observe modes-shared-in 1 0 std-in=0x3 conin2=0x3
+observe modes-shared-out 1 0 std-out=0x1 std-err=0x1 conout2=0x1
+observe modes-new-buffer handle=set err=0 mode=1,0,0x7
+observe modes-new-buffer-set 1 0 now=0x1 std-out=0x7
+observe modes-file mode=0,6,0x0
+observe modes-file-set 0 6
+observe modes-pipe-read mode=0,6,0x0
+observe modes-pipe-write mode=0,6,0x0
+observe modes-nul mode=0,6,0x0
+observe modes-steps done=0 script=0
+observe modes-child-exit 0x0
+observe modes-pty-close done
+observe modes-pty-out \x1b[?9001h\x1b[?1004h\x1b[?25l\x1b[?9001l\x1b[?1004l\x1b[2J\x1b[m\x1b[H\x1b]0;D:\x5ca\x5cminwine\x5cminwine\x5cbinary\x5cm9_console_probe
+observe modes-pty-out .exe\x07\x1b[?25h
+observe modes-pty-out-total 107 kept=107 drain=done
+observe cp-io in=std out=std
+observe begin-cp 
+observe cp-default in=437 out=437 acp=1252 oemcp=437
+observe cp-set-in-65001 1 0 now=65001
+observe cp-set-out-65001 1 187 now=65001
+observe cp-set-in-437 1 0 now=437
+observe cp-set-out-437 1 187 now=437
+observe cp-set-in-1252 1 0 now=1252
+observe cp-set-out-1252 1 187 now=1252
+observe cp-set-in-932 1 0 now=932
+observe cp-set-out-932 1 187 now=932
+observe cp-set-in-1200 0 87 now=437
+observe cp-set-out-1200 0 87 now=437
+observe cp-set-in-0 0 87 now=437
+observe cp-set-out-0 0 87 now=437
+observe cp-set-in-12345 0 87 now=437
+observe cp-set-out-12345 0 87 now=437
+observe cp-wca-c3a9-437 1 0 n=2
+observe cp-screen-wca-c3a9-437 \u251c\u2310
+observe cp-screen-wca-c3a9-437-cursor 2,1
+observe cp-wf-c3a9-437 1 0 n=2
+observe cp-screen-wf-c3a9-437 \u251c\u2310
+observe cp-screen-wf-c3a9-437-cursor 2,2
+observe cp-wca-82-437 1 0 n=1
+observe cp-screen-wca-82-437 \u00e9
+observe cp-screen-wca-82-437-cursor 1,3
+observe cp-wf-82-437 1 0 n=1
+observe cp-screen-wf-82-437 \u00e9
+observe cp-screen-wf-82-437-cursor 1,4
+observe cp-wca-split-1-437 1 0 n=1
+observe cp-wca-split-2-437 1 0 n=1
+observe cp-screen-wca-split-437 \u251c\u2310
+observe cp-screen-wca-split-437-cursor 2,5
+observe cp-wf-split-1-437 1 0 n=1
+observe cp-wf-split-2-437 1 0 n=1
+observe cp-screen-wf-split-437 \u251c\u2310
+observe cp-screen-wf-split-437-cursor 2,6
+observe cp-wca-c3a9-65001 1 0 n=2
+observe cp-screen-wca-c3a9-65001 \u00e9
+observe cp-screen-wca-c3a9-65001-cursor 1,7
+observe cp-wf-c3a9-65001 1 0 n=2
+observe cp-screen-wf-c3a9-65001 \u00e9
+observe cp-screen-wf-c3a9-65001-cursor 1,8
+observe cp-wca-82-65001 1 0 n=1
+observe cp-screen-wca-82-65001 \ufffd
+observe cp-screen-wca-82-65001-cursor 1,9
+observe cp-wf-82-65001 1 0 n=1
+observe cp-screen-wf-82-65001 \ufffd
+observe cp-screen-wf-82-65001-cursor 1,10
+observe cp-wca-split-1-65001 1 0 n=1
+observe cp-wca-split-2-65001 1 0 n=1
+observe cp-screen-wca-split-65001 \u00e9
+observe cp-screen-wca-split-65001-cursor 1,11
+observe cp-wf-split-1-65001 1 0 n=1
+observe cp-wf-split-2-65001 1 0 n=1
+observe cp-screen-wf-split-65001 \u00e9
+observe cp-screen-wf-split-65001-cursor 1,12
+observe cp-steps done=0 script=0
+observe cp-child-exit 0x0
+observe cp-pty-close done
+observe cp-pty-out \x1b[?9001h\x1b[?1004h\x1b[?25l\x1b[2J\x1b[m\x1b[H\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x1b[H\x1b]0;D:\x5ca\x5cminw
+observe cp-pty-out ine\x5cminwine\x5cbinary\x5cm9_console_probe.exe\x07\x1b[?25h\x0d\x0a\xe2\x94\x9c\xe2\x8c\x90\x1b[K\x0d\x0a\xe2\x94\x9c\xe2\x8c\x90\x1b[K\x0d\x0a\xc3\xa9\x1b[K\x0d\x0a\xc3\xa9\x1b[K\x0d\x0a\xe2\x94\x9c\xe2\x8c\x90\x1b[K\x0d\x0a\xe2
+observe cp-pty-out \x94\x9c\xe2\x8c\x90\x1b[K\x0d\x0a\xc3\xa9\x1b[K\x0d\x0a\xc3\xa9\x1b[K\x0d\x0a\xef\xbf\xbd\x1b[K\x0d\x0a\xef\xbf\xbd\x1b[K\x1b[?9001l\x1b[?1004l\x0d\x0a\xc3\xa9\x1b[K\x0d\x0a\xc3\xa9\x1b[K
+observe cp-pty-out-total 260 kept=260 drain=done
+observe title-io in=std out=std
+observe begin-title 
+observe title-set 1 0
+observe title-get-w-0 0 0 text=(empty) nul=no
+observe title-get-w-1 10 0 text=(empty) nul=yes
+observe title-get-w-5 10 0 text=m9\u0020t nul=yes
+observe title-get-w-64 10 0 text=m9\u0020title\u0020\u00e9 nul=yes
+observe title-get-a-0 0 0 text=(empty) nul=no
+observe title-get-a-1 0 0 text=(empty) nul=yes
+observe title-get-a-5 0 0 text=(empty) nul=yes
+observe title-get-a-64 10 0 text=m9\x20title\x20\x82 nul=yes
+observe title-original 48 0 len=80 module-path=no cmdline=no
+observe title-set-empty 1 0
+observe title-get-empty 0 0 len=0
+observe title-set-1000 1 0
+observe title-get-1000-w 1000 0 len=1000 same=yes
+observe title-get-1000-w100 1000 0 len=99
+observe title-get-1000-a 1000 0 len=1000
+observe title-steps done=0 script=0
+observe title-child-exit 0x0
+observe title-pty-close done
+observe title-pty-out \x1b[?9001h\x1b[?1004h\x1b[?25l\x1b[2J\x1b[m\x1b[H\x1b]0;m9 title \xc3\xa9\x07\x1b[?25h\x1b]0;abcdefghijklmnopqrstuvwxyzabcdefghijkl
+observe title-pty-out mnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcd
+observe title-pty-out efghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuv
+observe title-pty-out wxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmn
+observe title-pty-out opqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdef
+observe title-pty-out ghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwx
+observe title-pty-out yzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnop
+observe title-pty-out qrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefgh
+observe title-pty-out ijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz
+observe title-pty-out abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqr
+observe title-pty-out stuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghij
+observe title-pty-out kl\x07\x1b[?9001l\x1b[?1004l
+observe title-pty-out-total 1075 kept=1075 drain=done
+observe size-parent-resize 0x0
+observe size-io in=std out=std
+observe begin-size 
+observe size-csbi 1 0 size=80,25 attr=0x7 window=0,0,79,24 max=80,25
+observe size-screen-csbi-cursor 0,0
+observe size-csbiex 1 0 size=80,25 attr=0x7 window 0,0,79,24 max=80,25 popup=0xf5 fullscreen=0 colors=0xc0c0c,0xda3700,0xea113,0xdd963a,0x1f0fc5,0x981788,0x9cc1,0xcccccc,0x767676,0xff783b,0xcc616,0xd6d661,0x5648e7,0x9e00b4,0xa5f1f9,0xf2f2f2
+observe size-largest size=1008,42 err=0
+observe size-window null=no
+observe size-cursor-info 1 0 size=25 visible=1
+observe size-set-cursor-0 1 0 to=5,5
+observe size-screen-set-cursor-0-cursor 5,5
+observe size-set-cursor-1 1 0 to=79,24
+observe size-screen-set-cursor-1-cursor 79,24
+observe size-set-cursor-2 0 87 to=80,0
+observe size-screen-set-cursor-2-cursor 79,24
+observe size-set-cursor-3 0 87 to=0,25
+observe size-screen-set-cursor-3-cursor 79,24
+observe size-set-cursor-4 0 87 to=-1,0
+observe size-screen-set-cursor-4-cursor 79,24
+observe size-set-cursor-5 0 87 to=0,1000
+observe size-screen-set-cursor-5-cursor 79,24
+observe size-window-input-on 1 0 now=0x1ff
+observe size-resize-events 1 0 n=1
+observe size-resize-read 1 0 got=1
+observe size-resize-rec-0 type=0x4 size=100,30
+observe size-csbi-after-resize 1 0 size=100,30 attr=0x7 window=0,0,99,29 max=100,30
+observe size-screen-csbi-after-resize-cursor 79,24
+observe size-largest-after size=1008,42 err=0
+observe size-set-buffer-size-same 1 0 to=100,30 now=100,30
+observe size-set-buffer-size-larger 1 0 to=120,40 now=120,40
+observe size-set-buffer-size-smaller 0 87 to=40,10 now=120,40
+observe size-set-window-same 1 0 to 0,0,99,29 now 0,0,99,29
+observe size-set-window-smaller 1 0 to 0,0,39,9 now 0,0,39,9
+observe size-set-window-larger 1 0 to 0,0,139,49 now 0,0,139,49
+observe size-steps done=1 script=1
+observe size-child-exit 0x0
+observe size-pty-close done
+observe size-pty-out \x1b[?9001h\x1b[?1004h\x1b[?25l\x1b[2J\x1b[m\x1b[6;6H\x1b]0;D:\x5ca\x5cminwine\x5cminwine\x5cbinary\x5cm9_console_probe.exe\x07\x1b[?25h\x1b[
+observe size-pty-out ?25l\x1b[8;30;100t\x1b[H\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K
+observe size-pty-out \x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x1b[25;80H\x1b[?25h\x1b[?25l\x1b[H\x1b[K
+observe size-pty-out \x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d
+observe size-pty-out \x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a
+observe size-pty-out \x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x1b[9;80H\x1b[?25h\x1b[?9001l\x1b[?1004l
+observe size-pty-out-total 562 kept=562 drain=done
+observe read-io in=std out=std
+observe begin-read 
+observe read-mode-default in=0x1f7 cp=437
+observe read-line-64 1 0 n=5 text=abc\u000d\u000a
+observe read-short-3 1 0 n=3 text=abc
+observe read-short-rest 1 0 n=5 text=def\u000d\u000a
+observe read-readfile 1 0 n=5 bytes=xyz\x0d\x0a
+observe read-a-437 1 0 n=3 bytes=\x82\x0d\x0a
+observe read-a-65001 1 0 n=4 bytes=\xc3\xa9\x0d\x0a
+observe read-backspace 1 0 n=4 text=ac\u000d\u000a
+observe read-ctrlz-readfile 1 0 n=0 bytes=(empty)
+observe read-ctrlz-readconsole 1 0 n=3 text=\u001a\u000d\u000a
+observe read-char-mode 1 0 now=0x1
+observe read-char-q 1 0 n=1 text=q
+observe read-char-q-more no-input
+observe read-char-rs 1 0 n=2 text=rs
+observe read-char-rs-more no-input
+observe read-echo-on 1 0 n=4 text=e1\u000d\u000a
+observe read-screen-echo-on e1
+observe read-echo-off 1 0 n=4 text=e2\u000d\u000a
+observe read-screen-echo-off (empty)
+observe read-typeahead-count 1 0 n=6
+observe read-typeahead-peek 1 0 got=6
+observe read-typeahead-rec-0 type=0x1 down=1 rep=1 vk=0x54 scan=0x14 ch=0x74 ctl=0x0
+observe read-typeahead-rec-1 type=0x1 down=0 rep=1 vk=0x54 scan=0x14 ch=0x74 ctl=0x0
+observe read-typeahead-rec-2 type=0x1 down=1 rep=1 vk=0x31 scan=0x2 ch=0x31 ctl=0x0
+observe read-typeahead-rec-3 type=0x1 down=0 rep=1 vk=0x31 scan=0x2 ch=0x31 ctl=0x0
+observe read-typeahead-rec-4 type=0x1 down=1 rep=1 vk=0xd scan=0x1c ch=0xd ctl=0x0
+observe read-typeahead-rec-5 type=0x1 down=0 rep=1 vk=0xd scan=0x1c ch=0xd ctl=0x0
+observe read-typeahead-read 1 0 n=4 text=t1\u000d\u000a
+observe read-arrow-count 1 0 n=2
+observe read-arrow-read 1 0 got=2
+observe read-arrow-rec-0 type=0x1 down=1 rep=1 vk=0x26 scan=0x48 ch=0x0 ctl=0x100
+observe read-arrow-rec-1 type=0x1 down=0 rep=1 vk=0x26 scan=0x48 ch=0x0 ctl=0x100
+observe read-wakeup-tab 1 0 n=3 text=ab\u0009 ctlstate=0x0
+observe read-wakeup-rest 1 0 n=4 text=cd\u000d\u000a
+observe read-wait-before 258 0
+observe read-wait-after 0 0
+observe read-flush 1 0
+observe read-count-after-flush 1 0 n=0
+observe read-wait-after-flush 258 0
+observe read-write-input 6 0
+observe read-write-input-read 1 0 n=4 text=hi\u000d\u000a
+observe read-vt-mode 1 0 now=0x201
+observe read-vt-peek 1 0 got=3
+observe read-vt-rec-0 type=0x1 down=1 rep=1 vk=0x0 scan=0x0 ch=0x1b ctl=0x0
+observe read-vt-rec-1 type=0x1 down=1 rep=1 vk=0x0 scan=0x0 ch=0x5b ctl=0x0
+observe read-vt-rec-2 type=0x1 down=1 rep=1 vk=0x0 scan=0x0 ch=0x41 ctl=0x0
+observe read-vt-read-0 1 0 n=3 text=\u001b[A
+observe read-steps done=17 script=17
+observe read-child-exit 0x0
+observe read-pty-close done
+observe read-pty-out \x1b[?9001h\x1b[?1004h\x1b[?25l\x1b[2J\x1b[m\x1b[Habc\x0d\x0a\x1b]0;D:\x5ca\x5cminwine\x5cminwine\x5cbinary\x5cm9_console_probe.exe\x07\x1b[?25h
+observe read-pty-out abcdef\x0d\x0axyz\x0d\x0a\xc3\xa9\x0d\x0a\xc3\xa9\x0d\x0aac\x0d\x0a^Z\x0d\x0a^Z\x0d\x0a\x1b[?25l\x1b[H\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d
+observe read-pty-out \x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x1b[9;1H\x1b[?25h\x1b[?25l\x1b[21;1H\x1b[
+observe read-pty-out K\x1b[?25he1\x0d\x0a\x1b[K\x0d\x0at1\x0d\x0aabcd\x0d\x0ahi\x0d\x0a\x1b[?9001l\x1b[?1004l
+observe read-pty-out-total 334 kept=334 drain=done
+observe write-io in=std out=std
+observe begin-write 
+observe write-mode-default out=0x7
+observe write-text 1 0 n=5
+observe write-zero 1 0 n=0
+observe write-input-handle 0 6 n=77
+observe write-set-mode-0x3 1 0 now=0x3
+observe write-screen-lf-0x3-cursor 1,2
+observe write-screen-lf-0x3 12345a
+observe write-screen-lf-0x3-next b
+observe write-screen-tab-0x3-cursor 8,3
+observe write-screen-tab-0x3 12345
+observe write-screen-bs-0x3-cursor 4,5
+observe write-screen-bs-0x3 12345
+observe write-screen-cr-0x3-cursor 0,7
+observe write-screen-cr-0x3 12345
+observe write-screen-bel-0x3-cursor 5,9
+observe write-screen-bel-0x3 12345
+observe write-set-mode-0xb 1 0 now=0xb
+observe write-screen-lf-0xb-cursor 7,2
+observe write-screen-lf-0xb 12345a
+observe write-screen-lf-0xb-next \u0020\u0020\u0020\u0020\u0020\u0020b
+observe write-screen-tab-0xb-cursor 8,3
+observe write-screen-tab-0xb 12345
+observe write-screen-bs-0xb-cursor 4,5
+observe write-screen-bs-0xb 12345
+observe write-screen-cr-0xb-cursor 0,7
+observe write-screen-cr-0xb 12345
+observe write-screen-bel-0xb-cursor 5,9
+observe write-screen-bel-0xb 12345
+observe write-set-mode-0x7 1 0 now=0x7
+observe write-screen-lf-0x7-cursor 1,2
+observe write-screen-lf-0x7 12345a
+observe write-screen-lf-0x7-next b
+observe write-screen-tab-0x7-cursor 8,3
+observe write-screen-tab-0x7 12345
+observe write-screen-bs-0x7-cursor 4,5
+observe write-screen-bs-0x7 12345
+observe write-screen-cr-0x7-cursor 0,7
+observe write-screen-cr-0x7 12345
+observe write-screen-bel-0x7-cursor 5,9
+observe write-screen-bel-0x7 12345
+observe write-set-mode-0xf 1 0 now=0xf
+observe write-screen-lf-0xf-cursor 7,2
+observe write-screen-lf-0xf 12345a
+observe write-screen-lf-0xf-next \u0020\u0020\u0020\u0020\u0020\u0020b
+observe write-screen-tab-0xf-cursor 8,3
+observe write-screen-tab-0xf 12345
+observe write-screen-bs-0xf-cursor 4,5
+observe write-screen-bs-0xf 12345
+observe write-screen-cr-0xf-cursor 0,7
+observe write-screen-cr-0xf 12345
+observe write-screen-bel-0xf-cursor 5,9
+observe write-screen-bel-0xf 12345
+observe write-screen-vt-on-cursor 3,2
+observe write-screen-vt-on ABC
+observe write-screen-vt-on-attr ok=1 0x7 0xf 0x7
+observe write-screen-vt-off-cursor 11,4
+observe write-screen-vt-off A\u2190[1mB\u2190[0mC
+observe write-screen-vt-off-attr ok=1 0x7 0x7 0x7
+observe write-wrap-85-0x3 1 0 n=85
+observe write-screen-wrap-0x3-cursor 5,6
+observe write-screen-wrap-0x3 wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+observe write-screen-wrap-0x3-next wwwww
+observe write-wrap-85-0x1 1 0 n=85
+observe write-screen-wrap-0x1-cursor 5,5
+observe write-screen-wrap-0x1 wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+observe write-screen-wrap-0x1-next (empty)
+observe write-wrap-85-0x7 1 0 n=85
+observe write-screen-wrap-0x7-cursor 5,6
+observe write-screen-wrap-0x7 wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+observe write-screen-wrap-0x7-next wwwww
+observe write-wrap-85-0x5 1 0 n=85
+observe write-screen-wrap-0x5-cursor 79,5
+observe write-screen-wrap-0x5 wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+observe write-screen-wrap-0x5-next (empty)
+observe write-big-a 1 0 n=65536
+observe write-big-w 1 0 n=32768
+observe write-big-file 1 0 n=65536
+observe write-null-count 1 0
+observe write-steps done=0 script=0
+observe write-child-exit 0x0
+observe write-pty-close done
+observe write-pty-out \x1b[?9001h\x1b[?1004h\x1b[?25l\x1b[2J\x1b[m\x1b[H\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x1b[H\x1b]0;D:\x5ca\x5cminw
+observe write-pty-out ine\x5cminwine\x5cbinary\x5cm9_console_probe.exe\x07\x1b[?25h\x1b[?25l\x1b[K\x0d\x0a12345a\x1b[K\x0d\x0ab\x1b[K\x0d\x0a12345\x1b[K\x0d\x0a\x1b[K\x0d\x0a12345\x1b[
+observe write-pty-out K\x0d\x0a\x1b[K\x0d\x0a12345\x1b[K\x0d\x0a\x1b[K\x0d\x0a12345\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K
+observe write-pty-out \x0d\x0a\x1b[K\x0d\x0a\x1b[K\x1b[10;6H\x1b[?25h\x07\x07\x1b[?25l\x1b[H\x1b[K\x0d\x0a\x1b[K\x0d\x0a \x1b[1m \x1b[22m\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0awwwwwwwwwwwwwwwwwwwwwwwwww
+observe write-pty-out wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x1b[?25h\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d
+observe write-pty-out \x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24
+observe write-pty-out ;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out \x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[2
+observe write-pty-out 4;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80H
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out x\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[
+observe write-pty-out 24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80
+observe write-pty-out Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b
+observe write-pty-out [24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;8
+observe write-pty-out 0Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a
+observe write-pty-out \x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;
+observe write-pty-out 80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d
+observe write-pty-out \x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24
+observe write-pty-out ;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out \x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[2
+observe write-pty-out 4;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80H
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out x\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[
+observe write-pty-out 24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80
+observe write-pty-out Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out xxxxxxxxxxxxxxxxxxxxxx\x0d\x0a\x1b[24;80Hxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+observe write-pty-out-total 186675 kept=16384 drain=done
+observe ctrl-io in=std out=std
+observe begin-ctrl 
+observe ctrl-params-start consoleflags=0x6 consolehandle=set in-mode=0x1f7
+observe ctrl-add-h1 1 0
+observe ctrl-add-h2 1 0
+observe ctrl-term-c n=2 h2:0:new h1:0:prev
+observe ctrl-gen-c-0 1 0
+observe ctrl-gen-c-0-calls n=2 h2:0:new h1:0:prev
+observe ctrl-gen-break-0 1 0
+observe ctrl-gen-break-0-calls n=2 h2:1:new h1:1:prev
+observe ctrl-gen-c-self 0 87
+observe ctrl-gen-c-self-calls n=0
+observe ctrl-gen-break-self 0 87
+observe ctrl-gen-break-self-calls n=0
+observe ctrl-gen-undefined 0 87
+observe ctrl-gen-undefined-calls n=0
+observe ctrl-chain-stop 1 0
+observe ctrl-chain-stop-calls n=1 h2:0:new
+observe ctrl-ignore-on 1 0
+observe ctrl-params-ignore consoleflags=0x7 consolehandle=set in-mode=0x1f7
+observe ctrl-gen-c-ignored 1 0
+observe ctrl-gen-c-ignored-calls n=0
+observe ctrl-gen-break-ignored 1 0
+observe ctrl-gen-break-ignored-calls n=2 h2:1:new h1:1:prev
+observe ctrl-ignore-off 1 0
+observe ctrl-params-ignore-off consoleflags=0x6 consolehandle=set in-mode=0x1f7
+observe ctrl-read-c 1 995 n=0 text=(empty) unblocked=no
+observe ctrl-read-c-calls n=2 h2:0:new h1:0:prev
+observe ctrl-proc-off-mode 1 0
+observe ctrl-proc-off 1 0 n=1 text=\u0003
+observe ctrl-proc-off-calls n=0
+observe ctrl-grand-nohandler-start ok=1 err=0
+observe ctrl-grand-nohandler-ready wait=0
+observe ctrl-grand-nohandler-gen-c 1 0
+observe ctrl-grand-nohandler-calls n=1 h2:0:new
+observe ctrl-grand-nohandler-params consoleflags=0x0 consolehandle=set
+observe ctrl-grand-nohandler-stdin handle=set type=2 mode=1,0,0x1f7 kind=input hflags=0x1
+observe ctrl-grand-nohandler-exit wait=exited code=0xc000013a
+observe ctrl-grand-group-start ok=1 err=0
+observe ctrl-grand-group-ready wait=0
+observe ctrl-grand-group-gen-c 1 0
+observe ctrl-grand-group-calls-c n=1 h2:0:new
+observe ctrl-grand-group-after-c wait=258
+observe ctrl-grand-group-gen-break 1 0
+observe ctrl-grand-group-calls-break n=0
+observe ctrl-grand-group-params consoleflags=0x1 consolehandle=set
+observe ctrl-grand-group-stdin handle=set type=2 mode=1,0,0x1f7 kind=input hflags=0x1
+observe ctrl-grand-group-exit wait=exited code=0xc000013a
+observe ctrl-remove-h1 1 0
+observe ctrl-remove-h2 1 0
+observe ctrl-remove-again 0 87
+observe ctrl-params-end consoleflags=0x6 consolehandle=set in-mode=0x1f7
+observe ctrl-steps done=3 script=3
+observe ctrl-child-exit 0x0
+observe ctrl-pty-close done
+observe ctrl-pty-out \x1b[?9001h\x1b[?1004h\x1b[?25l\x1b[?9001l\x1b[?1004l\x1b[2J\x1b[m\x1b[H\x1b]0;D:\x5ca\x5cminwine\x5cminwine\x5cbinary\x5cm9_console_probe
+observe ctrl-pty-out .exe\x07\x1b[?25h
+observe ctrl-pty-out-total 107 kept=107 drain=done
+observe conio-io in=std out=std
+observe begin-conio 
+observe conio-ucrtbase loaded=yes
+observe conio-mode-start mode=0x1f7 cp=437
+observe conio-pipe-stdin-getch 0x63 mode=0x1f7 left=# pipe-left=1
+observe conio-kbhit-before 0 0 mode=0x1f7
+observe conio-kbhit-after 1 0 mode=0x1f7
+observe conio-getch 0x6b mode=0x1f7 left=#
+observe conio-screen-getch (empty)
+observe conio-getche 0x6d mode=0x1f7 left=#
+observe conio-screen-getche m
+observe conio-ungetch-u 117 0
+observe conio-kbhit-pushback 1 0
+observe conio-getch-pushback 0x75 0x23
+observe conio-ungetch-v 118 0
+observe conio-ungetch-w 119 0
+observe conio-getch-after-two 0x76 0x77 0x23
+observe conio-getwch-e-acute 0xe9 mode=0x1f7 left=#
+observe conio-getch-e-acute-437 0x82 mode=0x1f7 left=#
+observe conio-getch-e-acute-65001 0xc3 mode=0x1f7 left=0xa9,#
+observe conio-getch-arrow 0xe0 mode=0x1f7 left=0x48,#
+observe conio-getch-f1 0x0 mode=0x1f7 left=0x3b,#
+observe conio-putter-_putch 80 mode=0x1f7
+observe conio-putter-_putch_nolock 80 mode=0x1f7
+observe conio-putter-_o__putch 80 mode=0x1f7
+observe conio-putter-_putwch 233 mode=0x1f7
+observe conio-putter-_putwch_nolock 233 mode=0x1f7
+observe conio-putter-_o__putwch 233 mode=0x1f7
+observe conio-putter-_cputs 0 mode=0x1f7
+observe conio-putter-_o__cputs 0 mode=0x1f7
+observe conio-putter-_cputws 0 mode=0x1f7
+observe conio-putter-_o__cputws 0 mode=0x1f7
+observe conio-putter-_kbhit 0 mode=0x1f7
+observe conio-putter-_o__kbhit 0 mode=0x1f7
+observe conio-putter-__conio_common_vcprintf 5 mode=0x1f7
+observe conio-putter-_o___conio_common_vcprintf 5 mode=0x1f7
+observe conio-screen-putters PPP\u00e9\u00e9\u00e9cscscwcw42-ab42-ab
+observe conio-screen-putters-next (empty)
+observe conio-cgets-s ret=0 n=3 buf=abc\x00 mode=0x1f7
+observe conio-cgets-s-left-0 ret=0 n=4 text=defg
+observe conio-cgets-s-left-1 ret=0 n=0 text=(empty)
+observe conio-cgets-s-left-2 ret=0 n=1 text=#
+observe conio-cgetws-s ret=0 n=0 buf=\u0000ZZZ mode=0x1f7
+observe conio-cgetws-s-left-0 ret=0 n=6 text=uvwxyz
+observe conio-cgetws-s-left-1 ret=0 n=0 text=(empty)
+observe conio-cgetws-s-left-2 ret=0 n=1 text=#
+observe conio-vcscanf ret=2 a=12 b=34 mode=0x1f7 left=0xd,#
+observe conio-getter-_getch 0x67 mode=0x1f7 left=#
+observe conio-getter-_getche 0x67 mode=0x1f7 left=#
+observe conio-getter-_getwch 0x67 mode=0x1f7 left=#
+observe conio-getter-_getwche 0x67 mode=0x1f7 left=#
+observe conio-getter-_getch_nolock 0x67 mode=0x1f7 left=#
+observe conio-getter-_getche_nolock 0x67 mode=0x1f7 left=#
+observe conio-getter-_getwch_nolock 0x67 mode=0x1f7 left=#
+observe conio-getter-_getwche_nolock 0x67 mode=0x1f7 left=#
+observe conio-getter-_o__getch 0x67 mode=0x1f7 left=#
+observe conio-getter-_o__getche 0x67 mode=0x1f7 left=#
+observe conio-getter-_o__getwch 0x67 mode=0x1f7 left=#
+observe conio-getter-_o__getwche 0x67 mode=0x1f7 left=#
+observe conio-ungetter-_ungetch 0x61 then= 0x61 0x23 mode=0x1f7
+observe conio-ungetter-_ungetch_nolock 0x62 then= 0x62 0x23 mode=0x1f7
+observe conio-ungetter-_o__ungetch 0x63 then= 0x63 0x23 mode=0x1f7
+observe conio-ungetter-_ungetwch 0x64 then= 0x64 0x23 mode=0x1f7
+observe conio-ungetter-_ungetwch_nolock 0x65 then= 0x65 0x23 mode=0x1f7
+observe conio-ungetter-_o__ungetwch 0x66 then= 0x66 0x23 mode=0x1f7
+observe conio-steps done=23 script=23
+observe conio-child-exit 0x0
+observe conio-pty-close done
+observe conio-pty-out \x1b[?9001h\x1b[?1004h\x1b[?25l\x1b[2J\x1b[m\x1b[H\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x1b[H\x1b]0;D:\x5ca\x5cminw
+observe conio-pty-out ine\x5cminwine\x5cbinary\x5cm9_console_probe.exe\x07\x1b[?25h\x1b[?25l\x1b[3;1H\x1b[K\x1b[H\x1b[?25h\x1b[?25l\x1b[3;1H\x1b[?25h\x1b[?25l\x1b[
+observe conio-pty-out 5;1H\x1b[K\x1b[3;1H\x1b[?25h\x1b[?25l\x1b[5;1H\x1b[?25hm\x1b[?25l\x1b[7;1H\x1b[K\x1b[5;2H\x1b[?25h\x1b[?25l\x1b[7;1HPPP\xc3\xa9\xc3\xa9\xc3\xa9cscscwcw42
+observe conio-pty-out -ab42-ab\x1b[?25habcdefg\x0d\x0a#\x0d\x0auvwxyz\x0d\x0a#\x0d\x0a12 34\x0dgggggg\x1b[?9001l\x1b[?1004l
+observe conio-pty-out-total 353 kept=353 drain=done
+observe alloc-io in=std out=std
+observe begin-alloc 
+observe alloc-alloc-attached 0 5
+observe alloc-alloc-options-attached 0x0 result=2
+observe alloc-process-list 1 0 self=yes
+observe alloc-grand-holder-start ok=1 err=0
+observe alloc-holder-ready wait=0
+observe alloc-free 1 6
+observe alloc-after-free-std-in handle=set type=0 mode=0,6,0x0 kind=none hflags-err=6
+observe alloc-after-free-std-out handle=set type=0 mode=0,6,0x0 kind=none hflags-err=6
+observe alloc-after-free-std-err handle=set type=0 mode=0,6,0x0 kind=none hflags-err=6
+observe alloc-after-free-std-rel in-out=other out-err=other
+observe alloc-after-free-same in=same out=same err=same
+observe alloc-after-free-mode-old-out 0 6
+observe alloc-after-free-write-old-out 0 6
+observe alloc-after-free-csbi-old-out 0 6
+observe alloc-after-free-cp 0 6
+observe alloc-after-free-window null=yes
+observe alloc-after-free-open-conout fail 6
+observe alloc-after-free-params consoleflags=0x6 consolehandle=null
+observe alloc-after-free-process-list 0 6
+observe alloc-free-again 1 0
+observe alloc-attach-parent 1 187
+observe alloc-attach-parent-std-in handle=set type=0 mode=0,6,0x0 kind=none hflags-err=6
+observe alloc-attach-parent-std-out handle=set type=0 mode=0,6,0x0 kind=none hflags-err=6
+observe alloc-attach-parent-std-err handle=set type=0 mode=0,6,0x0 kind=none hflags-err=6
+observe alloc-attach-parent-std-rel in-out=other out-err=other
+observe alloc-attach-parent-free 1 6
+observe alloc-attach-bogus 0 87
+observe alloc-attach-holder 1 187
+observe alloc-attach-holder-std-in handle=set type=0 mode=0,6,0x0 kind=none hflags-err=6
+observe alloc-attach-holder-std-out handle=set type=0 mode=0,6,0x0 kind=none hflags-err=6
+observe alloc-attach-holder-std-err handle=set type=0 mode=0,6,0x0 kind=none hflags-err=6
+observe alloc-attach-holder-std-rel in-out=other out-err=other
+observe alloc-attach-holder-same in=same out=same err=same
+observe alloc-attach-holder-process-list 2 0
+observe alloc-attach-holder-params consoleflags=0x6 consolehandle=set
+observe alloc-attach-holder-cp 437 0
+observe alloc-attach-holder-open-conout ok kind=output mode=1,0,0x7
+observe alloc-attach-holder-free 1 6
+observe alloc-alloc-after-free 1 187
+observe alloc-alloc-window null=no visible=1
+observe alloc-alloc-std-in handle=set type=0 mode=0,6,0x0 kind=none hflags-err=6
+observe alloc-alloc-std-out handle=set type=2 mode=0,6,0x0 kind=none hflags=0x0
+observe alloc-alloc-std-err handle=set type=0 mode=0,6,0x0 kind=none hflags=0x0
+observe alloc-alloc-std-rel in-out=other out-err=other
+observe alloc-alloc-same in=same out=same err=same
+observe alloc-alloc-params consoleflags=0x6 consolehandle=set
+observe alloc-alloc-process-list 1 0
+observe alloc-alloc-free 1 6
+observe alloc-alloc-options-nowindow 0x0 result=1
+observe alloc-alloc-options-window null=yes
+observe alloc-alloc-options-std-in handle=set type=0 mode=0,6,0x0 kind=none hflags-err=6
+observe alloc-alloc-options-std-out handle=set type=0 mode=0,6,0x0 kind=none hflags-err=6
+observe alloc-alloc-options-std-err handle=set type=0 mode=0,6,0x0 kind=none hflags=0x0
+observe alloc-alloc-options-std-rel in-out=other out-err=other
+observe alloc-alloc-options-free 1 6
+observe alloc-grand-holder-quit wait=0
+observe alloc-grand-holder-exit wait=exited code=0x0
+observe alloc-steps done=0 script=0
+observe alloc-child-exit 0x0
+observe alloc-pty-close done
+observe alloc-pty-out \x1b[?9001h\x1b[?1004h\x1b[?25l\x1b[?9001l\x1b[?1004l\x1b[2J\x1b[m\x1b[H\x1b]0;D:\x5ca\x5cminwine\x5cminwine\x5cbinary\x5cm9_console_probe
+observe alloc-pty-out .exe\x07\x1b[?25h
+observe alloc-pty-out-total 107 kept=107 drain=done
+observe inherit-io in=std out=std
+observe begin-inherit 
+observe inherit-set-mode-in 1 0 now=0x81
+observe inherit-grand-zero-start ok=1 err=0
+observe inherit-grand-zero-std-in handle=set type=2 mode=1,0,0x81 kind=input hflags=0x1
+observe inherit-grand-zero-std-out handle=set type=2 mode=1,0,0x7 kind=output hflags=0x1
+observe inherit-grand-zero-std-err handle=set type=2 mode=1,0,0x7 kind=output hflags=0x1
+observe inherit-grand-zero-std-rel in-out=other out-err=other
+observe inherit-grand-zero-params consoleflags=0x0 consolehandle=set
+observe inherit-grand-zero-process-list 2 0
+observe inherit-grand-zero-cp 437 0
+observe inherit-grand-zero-window null=no
+observe inherit-grand-zero-exit wait=exited code=0x0
+observe inherit-grand-zero-noinherit-start ok=1 err=0
+observe inherit-grand-zero-noinherit-std-in handle=set type=2 mode=1,0,0x81 kind=input hflags=0x1
+observe inherit-grand-zero-noinherit-std-out handle=set type=2 mode=1,0,0x7 kind=output hflags=0x1
+observe inherit-grand-zero-noinherit-std-err handle=set type=2 mode=1,0,0x7 kind=output hflags=0x1
+observe inherit-grand-zero-noinherit-std-rel in-out=other out-err=other
+observe inherit-grand-zero-noinherit-params consoleflags=0x0 consolehandle=set
+observe inherit-grand-zero-noinherit-process-list 2 0
+observe inherit-grand-zero-noinherit-cp 437 0
+observe inherit-grand-zero-noinherit-window null=no
+observe inherit-grand-zero-noinherit-exit wait=exited code=0x0
+observe inherit-grand-newconsole-start ok=1 err=0
+observe inherit-grand-newconsole-std-in handle=set type=2 mode=1,0,0x1f7 kind=input hflags=0x1
+observe inherit-grand-newconsole-std-out handle=set type=2 mode=1,0,0x7 kind=output hflags=0x1
+observe inherit-grand-newconsole-std-err handle=set type=2 mode=1,0,0x7 kind=output hflags=0x1
+observe inherit-grand-newconsole-std-rel in-out=other out-err=other
+observe inherit-grand-newconsole-params consoleflags=0x0 consolehandle=set
+observe inherit-grand-newconsole-process-list 1 0
+observe inherit-grand-newconsole-cp 437 0
+observe inherit-grand-newconsole-window null=no
+observe inherit-grand-newconsole-exit wait=exited code=0x0
+observe inherit-grand-detached-start ok=1 err=0
+observe inherit-grand-detached-std-in handle=null
+observe inherit-grand-detached-std-out handle=null
+observe inherit-grand-detached-std-err handle=null
+observe inherit-grand-detached-std-rel in-out=same out-err=same
+observe inherit-grand-detached-params consoleflags=0x0 consolehandle=null
+observe inherit-grand-detached-process-list 0 6
+observe inherit-grand-detached-cp 0 6
+observe inherit-grand-detached-window null=yes
+observe inherit-grand-detached-exit wait=exited code=0x0
+observe inherit-grand-nowindow-start ok=1 err=0
+observe inherit-grand-nowindow-std-in handle=set type=2 mode=1,0,0x1f7 kind=input hflags=0x1
+observe inherit-grand-nowindow-std-out handle=set type=2 mode=1,0,0x3 kind=output hflags=0x1
+observe inherit-grand-nowindow-std-err handle=set type=2 mode=1,0,0x3 kind=output hflags=0x1
+observe inherit-grand-nowindow-std-rel in-out=other out-err=other
+observe inherit-grand-nowindow-params consoleflags=0x0 consolehandle=set
+observe inherit-grand-nowindow-process-list 1 0
+observe inherit-grand-nowindow-cp 437 0
+observe inherit-grand-nowindow-window null=yes
+observe inherit-grand-nowindow-exit wait=exited code=0x0
+observe inherit-grand-newgroup-start ok=1 err=0
+observe inherit-grand-newgroup-std-in handle=set type=2 mode=1,0,0x81 kind=input hflags=0x1
+observe inherit-grand-newgroup-std-out handle=set type=2 mode=1,0,0x7 kind=output hflags=0x1
+observe inherit-grand-newgroup-std-err handle=set type=2 mode=1,0,0x7 kind=output hflags=0x1
+observe inherit-grand-newgroup-std-rel in-out=other out-err=other
+observe inherit-grand-newgroup-params consoleflags=0x1 consolehandle=set
+observe inherit-grand-newgroup-process-list 2 0
+observe inherit-grand-newgroup-cp 437 0
+observe inherit-grand-newgroup-window null=no
+observe inherit-grand-newgroup-exit wait=exited code=0x0
+observe inherit-grand-stdhandles-start ok=1 err=0
+observe inherit-grand-stdhandles-std-in handle=set type=2 mode=1,0,0x81 kind=input hflags=0x1
+observe inherit-grand-stdhandles-std-out handle=set type=3 mode=0,6,0x0 kind=none hflags=0x1
+observe inherit-grand-stdhandles-std-err handle=set type=2 mode=1,0,0x7 kind=output hflags=0x1
+observe inherit-grand-stdhandles-std-rel in-out=other out-err=other
+observe inherit-grand-stdhandles-params consoleflags=0x0 consolehandle=set
+observe inherit-grand-stdhandles-process-list 2 0
+observe inherit-grand-stdhandles-cp 437 0
+observe inherit-grand-stdhandles-window null=no
+observe inherit-grand-stdhandles-stdout-write 1 0 n=2
+observe inherit-grand-stdhandles-exit wait=exited code=0x0
+observe inherit-grand-stdhandles-pipe 1 0 n=2 bytes=hi
+observe inherit-steps done=0 script=0
+observe inherit-child-exit 0x0
+observe inherit-pty-close done
+observe inherit-pty-out \x1b[?9001h\x1b[?1004h\x1b[?25l\x1b[?9001l\x1b[?1004l\x1b[2J\x1b[m\x1b[H\x1b]0;D:\x5ca\x5cminwine\x5cminwine\x5cbinary\x5cm9_console_probe
+observe inherit-pty-out .exe\x07\x1b[?25h
+observe inherit-pty-out-total 107 kept=107 drain=done
+observe dosnames-io in=std out=std
+observe begin-dosnames 
+observe dosnames-open NUL acc=r share=rw disp=open ok err=0 type=2 kind=none
+observe dosnames-rtl-nt NUL ok=1 nt=\u005c??\u005cNUL filepart=null
+observe dosnames-rtl-dosdevice NUL offset=0 len=6
+observe dosnames-open C:\u005cWindows\u005cNUL acc=r share=rw disp=open ok err=0 type=2 kind=none
+observe dosnames-rtl-nt C:\u005cWindows\u005cNUL ok=1 nt=\u005c??\u005cNUL filepart=null
+observe dosnames-rtl-dosdevice C:\u005cWindows\u005cNUL offset=22 len=6
+observe dosnames-open NUL.txt acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt NUL.txt ok=1 nt=<cwd>\u005cNUL.txt filepart=set
+observe dosnames-rtl-dosdevice NUL.txt offset=0 len=0
+observe dosnames-open NUL: acc=r share=rw disp=open ok err=0 type=2 kind=none
+observe dosnames-rtl-nt NUL: ok=1 nt=\u005c??\u005cNUL filepart=null
+observe dosnames-rtl-dosdevice NUL: offset=0 len=6
+observe dosnames-open NUL\u0020 acc=r share=rw disp=open ok err=0 type=2 kind=none
+observe dosnames-rtl-nt NUL\u0020 ok=1 nt=\u005c??\u005cNUL filepart=null
+observe dosnames-rtl-dosdevice NUL\u0020 offset=0 len=6
+observe dosnames-open AUX acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt AUX ok=1 nt=\u005c??\u005cAUX filepart=null
+observe dosnames-rtl-dosdevice AUX offset=0 len=6
+observe dosnames-open C:\u005cWindows\u005cAUX acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt C:\u005cWindows\u005cAUX ok=1 nt=\u005c??\u005cC:\u005cWindows\u005cAUX filepart=set
+observe dosnames-rtl-dosdevice C:\u005cWindows\u005cAUX offset=0 len=0
+observe dosnames-open AUX.txt acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt AUX.txt ok=1 nt=<cwd>\u005cAUX.txt filepart=set
+observe dosnames-rtl-dosdevice AUX.txt offset=0 len=0
+observe dosnames-open AUX: acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt AUX: ok=1 nt=\u005c??\u005cAUX filepart=null
+observe dosnames-rtl-dosdevice AUX: offset=0 len=6
+observe dosnames-open AUX\u0020 acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt AUX\u0020 ok=1 nt=\u005c??\u005cAUX filepart=null
+observe dosnames-rtl-dosdevice AUX\u0020 offset=0 len=6
+observe dosnames-open PRN acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt PRN ok=1 nt=\u005c??\u005cPRN filepart=null
+observe dosnames-rtl-dosdevice PRN offset=0 len=6
+observe dosnames-open C:\u005cWindows\u005cPRN acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt C:\u005cWindows\u005cPRN ok=1 nt=\u005c??\u005cC:\u005cWindows\u005cPRN filepart=set
+observe dosnames-rtl-dosdevice C:\u005cWindows\u005cPRN offset=0 len=0
+observe dosnames-open PRN.txt acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt PRN.txt ok=1 nt=<cwd>\u005cPRN.txt filepart=set
+observe dosnames-rtl-dosdevice PRN.txt offset=0 len=0
+observe dosnames-open PRN: acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt PRN: ok=1 nt=\u005c??\u005cPRN filepart=null
+observe dosnames-rtl-dosdevice PRN: offset=0 len=6
+observe dosnames-open PRN\u0020 acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt PRN\u0020 ok=1 nt=\u005c??\u005cPRN filepart=null
+observe dosnames-rtl-dosdevice PRN\u0020 offset=0 len=6
+observe dosnames-open COM1 acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt COM1 ok=1 nt=\u005c??\u005cCOM1 filepart=null
+observe dosnames-rtl-dosdevice COM1 offset=0 len=8
+observe dosnames-open C:\u005cWindows\u005cCOM1 acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt C:\u005cWindows\u005cCOM1 ok=1 nt=\u005c??\u005cC:\u005cWindows\u005cCOM1 filepart=set
+observe dosnames-rtl-dosdevice C:\u005cWindows\u005cCOM1 offset=0 len=0
+observe dosnames-open COM1.txt acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt COM1.txt ok=1 nt=<cwd>\u005cCOM1.txt filepart=set
+observe dosnames-rtl-dosdevice COM1.txt offset=0 len=0
+observe dosnames-open COM1: acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt COM1: ok=1 nt=\u005c??\u005cCOM1 filepart=null
+observe dosnames-rtl-dosdevice COM1: offset=0 len=8
+observe dosnames-open COM1\u0020 acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt COM1\u0020 ok=1 nt=\u005c??\u005cCOM1 filepart=null
+observe dosnames-rtl-dosdevice COM1\u0020 offset=0 len=8
+observe dosnames-open COM9 acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt COM9 ok=1 nt=\u005c??\u005cCOM9 filepart=null
+observe dosnames-rtl-dosdevice COM9 offset=0 len=8
+observe dosnames-open C:\u005cWindows\u005cCOM9 acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt C:\u005cWindows\u005cCOM9 ok=1 nt=\u005c??\u005cC:\u005cWindows\u005cCOM9 filepart=set
+observe dosnames-rtl-dosdevice C:\u005cWindows\u005cCOM9 offset=0 len=0
+observe dosnames-open COM9.txt acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt COM9.txt ok=1 nt=<cwd>\u005cCOM9.txt filepart=set
+observe dosnames-rtl-dosdevice COM9.txt offset=0 len=0
+observe dosnames-open COM9: acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt COM9: ok=1 nt=\u005c??\u005cCOM9 filepart=null
+observe dosnames-rtl-dosdevice COM9: offset=0 len=8
+observe dosnames-open COM9\u0020 acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt COM9\u0020 ok=1 nt=\u005c??\u005cCOM9 filepart=null
+observe dosnames-rtl-dosdevice COM9\u0020 offset=0 len=8
+observe dosnames-open LPT1 acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt LPT1 ok=1 nt=\u005c??\u005cLPT1 filepart=null
+observe dosnames-rtl-dosdevice LPT1 offset=0 len=8
+observe dosnames-open C:\u005cWindows\u005cLPT1 acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt C:\u005cWindows\u005cLPT1 ok=1 nt=\u005c??\u005cC:\u005cWindows\u005cLPT1 filepart=set
+observe dosnames-rtl-dosdevice C:\u005cWindows\u005cLPT1 offset=0 len=0
+observe dosnames-open LPT1.txt acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt LPT1.txt ok=1 nt=<cwd>\u005cLPT1.txt filepart=set
+observe dosnames-rtl-dosdevice LPT1.txt offset=0 len=0
+observe dosnames-open LPT1: acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt LPT1: ok=1 nt=\u005c??\u005cLPT1 filepart=null
+observe dosnames-rtl-dosdevice LPT1: offset=0 len=8
+observe dosnames-open LPT1\u0020 acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt LPT1\u0020 ok=1 nt=\u005c??\u005cLPT1 filepart=null
+observe dosnames-rtl-dosdevice LPT1\u0020 offset=0 len=8
+observe dosnames-open LPT9 acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt LPT9 ok=1 nt=\u005c??\u005cLPT9 filepart=null
+observe dosnames-rtl-dosdevice LPT9 offset=0 len=8
+observe dosnames-open C:\u005cWindows\u005cLPT9 acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt C:\u005cWindows\u005cLPT9 ok=1 nt=\u005c??\u005cC:\u005cWindows\u005cLPT9 filepart=set
+observe dosnames-rtl-dosdevice C:\u005cWindows\u005cLPT9 offset=0 len=0
+observe dosnames-open LPT9.txt acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt LPT9.txt ok=1 nt=<cwd>\u005cLPT9.txt filepart=set
+observe dosnames-rtl-dosdevice LPT9.txt offset=0 len=0
+observe dosnames-open LPT9: acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt LPT9: ok=1 nt=\u005c??\u005cLPT9 filepart=null
+observe dosnames-rtl-dosdevice LPT9: offset=0 len=8
+observe dosnames-open LPT9\u0020 acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt LPT9\u0020 ok=1 nt=\u005c??\u005cLPT9 filepart=null
+observe dosnames-rtl-dosdevice LPT9\u0020 offset=0 len=8
+observe dosnames-open COM0 acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt COM0 ok=1 nt=<cwd>\u005cCOM0 filepart=set
+observe dosnames-rtl-dosdevice COM0 offset=0 len=0
+observe dosnames-open C:\u005cWindows\u005cCOM0 acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt C:\u005cWindows\u005cCOM0 ok=1 nt=\u005c??\u005cC:\u005cWindows\u005cCOM0 filepart=set
+observe dosnames-rtl-dosdevice C:\u005cWindows\u005cCOM0 offset=0 len=0
+observe dosnames-open COM0.txt acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt COM0.txt ok=1 nt=<cwd>\u005cCOM0.txt filepart=set
+observe dosnames-rtl-dosdevice COM0.txt offset=0 len=0
+observe dosnames-open COM0: acc=r share=rw disp=open fail 123
+observe dosnames-rtl-nt COM0: ok=1 nt=<cwd>\u005cCOM0: filepart=set
+observe dosnames-rtl-dosdevice COM0: offset=0 len=0
+observe dosnames-open COM0\u0020 acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt COM0\u0020 ok=1 nt=<cwd>\u005cCOM0 filepart=set
+observe dosnames-rtl-dosdevice COM0\u0020 offset=0 len=0
+observe dosnames-open NUL.a.b acc=r share=rw disp=open fail 2
+observe dosnames-rtl-nt NUL.a.b ok=1 nt=<cwd>\u005cNUL.a.b filepart=set
+observe dosnames-rtl-dosdevice NUL.a.b offset=0 len=0
+observe dosnames-leftover NUL exists=no
+observe dosnames-leftover NUL.txt exists=no
+observe dosnames-leftover C:\u005cWindows\u005cNUL exists=no
+observe dosnames-leftover AUX exists=no
+observe dosnames-leftover AUX.txt exists=no
+observe dosnames-leftover C:\u005cWindows\u005cAUX exists=no
+observe dosnames-leftover PRN exists=no
+observe dosnames-leftover PRN.txt exists=no
+observe dosnames-leftover C:\u005cWindows\u005cPRN exists=no
+observe dosnames-leftover COM1 exists=no
+observe dosnames-leftover COM1.txt exists=no
+observe dosnames-leftover C:\u005cWindows\u005cCOM1 exists=no
+observe dosnames-leftover COM9 exists=no
+observe dosnames-leftover COM9.txt exists=no
+observe dosnames-leftover C:\u005cWindows\u005cCOM9 exists=no
+observe dosnames-leftover LPT1 exists=no
+observe dosnames-leftover LPT1.txt exists=no
+observe dosnames-leftover C:\u005cWindows\u005cLPT1 exists=no
+observe dosnames-leftover LPT9 exists=no
+observe dosnames-leftover LPT9.txt exists=no
+observe dosnames-leftover C:\u005cWindows\u005cLPT9 exists=no
+observe dosnames-leftover COM0 exists=no
+observe dosnames-leftover COM0.txt exists=no
+observe dosnames-leftover C:\u005cWindows\u005cCOM0 exists=no
+observe dosnames-leftover NUL.a.b exists=no
+observe dosnames-steps done=0 script=0
+observe dosnames-child-exit 0x0
+observe dosnames-pty-close done
+observe dosnames-pty-out \x1b[?9001h\x1b[?1004h\x1b[?25l\x1b[?9001l\x1b[?1004l\x1b[2J\x1b[m\x1b[H\x1b]0;D:\x5ca\x5cminwine\x5cminwine\x5cbinary\x5cm9_console_probe
+observe dosnames-pty-out .exe\x07\x1b[?25h
+observe dosnames-pty-out-total 107 kept=107 drain=done
+observe write-unprocessed-io in=std out=std
+observe begin-write-unprocessed 
+observe write-unprocessed-mode-default out=0x7
+observe write-unprocessed-set-mode-0x0 1 0 now=0x0
+observe write-unprocessed-write-0x0-0x0 1 0 n=3
+observe write-unprocessed-screen-0x0-0x0 a\u0000b\u0020
+observe write-unprocessed-screen-0x0-0x0-cursor 3,2
+observe write-unprocessed-write-0x1-0x0 1 0 n=3
+observe write-unprocessed-screen-0x1-0x0 a\u0001b\u0020
+observe write-unprocessed-screen-0x1-0x0-cursor 3,2
+observe write-unprocessed-write-0x2-0x0 1 0 n=3
+observe write-unprocessed-screen-0x2-0x0 a\u0002b\u0020
+observe write-unprocessed-screen-0x2-0x0-cursor 3,2
+observe write-unprocessed-write-0x3-0x0 1 0 n=3
+observe write-unprocessed-screen-0x3-0x0 a\u0003b\u0020
+observe write-unprocessed-screen-0x3-0x0-cursor 3,2
+observe write-unprocessed-write-0x4-0x0 1 0 n=3
+observe write-unprocessed-screen-0x4-0x0 a\u0004b\u0020
+observe write-unprocessed-screen-0x4-0x0-cursor 3,2
+observe write-unprocessed-write-0x5-0x0 1 0 n=3
+observe write-unprocessed-screen-0x5-0x0 a\u0005b\u0020
+observe write-unprocessed-screen-0x5-0x0-cursor 3,2
+observe write-unprocessed-write-0x6-0x0 1 0 n=3
+observe write-unprocessed-screen-0x6-0x0 a\u0006b\u0020
+observe write-unprocessed-screen-0x6-0x0-cursor 3,2
+observe write-unprocessed-write-0x7-0x0 1 0 n=3
+observe write-unprocessed-screen-0x7-0x0 a\u0007b\u0020
+observe write-unprocessed-screen-0x7-0x0-cursor 3,2
+observe write-unprocessed-write-0x8-0x0 1 0 n=3
+observe write-unprocessed-screen-0x8-0x0 a\u0008b\u0020
+observe write-unprocessed-screen-0x8-0x0-cursor 3,2
+observe write-unprocessed-write-0x9-0x0 1 0 n=3
+observe write-unprocessed-screen-0x9-0x0 a\u0009b\u0020
+observe write-unprocessed-screen-0x9-0x0-cursor 3,2
+observe write-unprocessed-write-0xa-0x0 1 0 n=3
+observe write-unprocessed-screen-0xa-0x0 a\u000ab\u0020
+observe write-unprocessed-screen-0xa-0x0-cursor 3,2
+observe write-unprocessed-write-0xb-0x0 1 0 n=3
+observe write-unprocessed-screen-0xb-0x0 a\u000bb\u0020
+observe write-unprocessed-screen-0xb-0x0-cursor 3,2
+observe write-unprocessed-write-0xc-0x0 1 0 n=3
+observe write-unprocessed-screen-0xc-0x0 a\u000cb\u0020
+observe write-unprocessed-screen-0xc-0x0-cursor 3,2
+observe write-unprocessed-write-0xd-0x0 1 0 n=3
+observe write-unprocessed-screen-0xd-0x0 a\u000db\u0020
+observe write-unprocessed-screen-0xd-0x0-cursor 3,2
+observe write-unprocessed-write-0xe-0x0 1 0 n=3
+observe write-unprocessed-screen-0xe-0x0 a\u000eb\u0020
+observe write-unprocessed-screen-0xe-0x0-cursor 3,2
+observe write-unprocessed-write-0xf-0x0 1 0 n=3
+observe write-unprocessed-screen-0xf-0x0 a\u000fb\u0020
+observe write-unprocessed-screen-0xf-0x0-cursor 3,2
+observe write-unprocessed-write-0x10-0x0 1 0 n=3
+observe write-unprocessed-screen-0x10-0x0 a\u0010b\u0020
+observe write-unprocessed-screen-0x10-0x0-cursor 3,2
+observe write-unprocessed-write-0x11-0x0 1 0 n=3
+observe write-unprocessed-screen-0x11-0x0 a\u0011b\u0020
+observe write-unprocessed-screen-0x11-0x0-cursor 3,2
+observe write-unprocessed-write-0x12-0x0 1 0 n=3
+observe write-unprocessed-screen-0x12-0x0 a\u0012b\u0020
+observe write-unprocessed-screen-0x12-0x0-cursor 3,2
+observe write-unprocessed-write-0x13-0x0 1 0 n=3
+observe write-unprocessed-screen-0x13-0x0 a\u0013b\u0020
+observe write-unprocessed-screen-0x13-0x0-cursor 3,2
+observe write-unprocessed-write-0x14-0x0 1 0 n=3
+observe write-unprocessed-screen-0x14-0x0 a\u0014b\u0020
+observe write-unprocessed-screen-0x14-0x0-cursor 3,2
+observe write-unprocessed-write-0x15-0x0 1 0 n=3
+observe write-unprocessed-screen-0x15-0x0 a\u0015b\u0020
+observe write-unprocessed-screen-0x15-0x0-cursor 3,2
+observe write-unprocessed-write-0x16-0x0 1 0 n=3
+observe write-unprocessed-screen-0x16-0x0 a\u0016b\u0020
+observe write-unprocessed-screen-0x16-0x0-cursor 3,2
+observe write-unprocessed-write-0x17-0x0 1 0 n=3
+observe write-unprocessed-screen-0x17-0x0 a\u0017b\u0020
+observe write-unprocessed-screen-0x17-0x0-cursor 3,2
+observe write-unprocessed-write-0x18-0x0 1 0 n=3
+observe write-unprocessed-screen-0x18-0x0 a\u0018b\u0020
+observe write-unprocessed-screen-0x18-0x0-cursor 3,2
+observe write-unprocessed-write-0x19-0x0 1 0 n=3
+observe write-unprocessed-screen-0x19-0x0 a\u0019b\u0020
+observe write-unprocessed-screen-0x19-0x0-cursor 3,2
+observe write-unprocessed-write-0x1a-0x0 1 0 n=3
+observe write-unprocessed-screen-0x1a-0x0 a\u001ab\u0020
+observe write-unprocessed-screen-0x1a-0x0-cursor 3,2
+observe write-unprocessed-write-0x1b-0x0 1 0 n=3
+observe write-unprocessed-screen-0x1b-0x0 a\u001bb\u0020
+observe write-unprocessed-screen-0x1b-0x0-cursor 3,2
+observe write-unprocessed-write-0x1c-0x0 1 0 n=3
+observe write-unprocessed-screen-0x1c-0x0 a\u001cb\u0020
+observe write-unprocessed-screen-0x1c-0x0-cursor 3,2
+observe write-unprocessed-write-0x1d-0x0 1 0 n=3
+observe write-unprocessed-screen-0x1d-0x0 a\u001db\u0020
+observe write-unprocessed-screen-0x1d-0x0-cursor 3,2
+observe write-unprocessed-write-0x1e-0x0 1 0 n=3
+observe write-unprocessed-screen-0x1e-0x0 a\u001eb\u0020
+observe write-unprocessed-screen-0x1e-0x0-cursor 3,2
+observe write-unprocessed-write-0x1f-0x0 1 0 n=3
+observe write-unprocessed-screen-0x1f-0x0 a\u001fb\u0020
+observe write-unprocessed-screen-0x1f-0x0-cursor 3,2
+observe write-unprocessed-write-0x7f-0x0 1 0 n=3
+observe write-unprocessed-screen-0x7f-0x0 a\u007fb\u0020
+observe write-unprocessed-screen-0x7f-0x0-cursor 3,2
+observe write-unprocessed-set-mode-0x2 1 0 now=0x2
+observe write-unprocessed-write-0x0-0x2 1 0 n=3
+observe write-unprocessed-screen-0x0-0x2 a\u0000b\u0020
+observe write-unprocessed-screen-0x0-0x2-cursor 3,2
+observe write-unprocessed-write-0x1-0x2 1 0 n=3
+observe write-unprocessed-screen-0x1-0x2 a\u0001b\u0020
+observe write-unprocessed-screen-0x1-0x2-cursor 3,2
+observe write-unprocessed-write-0x2-0x2 1 0 n=3
+observe write-unprocessed-screen-0x2-0x2 a\u0002b\u0020
+observe write-unprocessed-screen-0x2-0x2-cursor 3,2
+observe write-unprocessed-write-0x3-0x2 1 0 n=3
+observe write-unprocessed-screen-0x3-0x2 a\u0003b\u0020
+observe write-unprocessed-screen-0x3-0x2-cursor 3,2
+observe write-unprocessed-write-0x4-0x2 1 0 n=3
+observe write-unprocessed-screen-0x4-0x2 a\u0004b\u0020
+observe write-unprocessed-screen-0x4-0x2-cursor 3,2
+observe write-unprocessed-write-0x5-0x2 1 0 n=3
+observe write-unprocessed-screen-0x5-0x2 a\u0005b\u0020
+observe write-unprocessed-screen-0x5-0x2-cursor 3,2
+observe write-unprocessed-write-0x6-0x2 1 0 n=3
+observe write-unprocessed-screen-0x6-0x2 a\u0006b\u0020
+observe write-unprocessed-screen-0x6-0x2-cursor 3,2
+observe write-unprocessed-write-0x7-0x2 1 0 n=3
+observe write-unprocessed-screen-0x7-0x2 a\u0007b\u0020
+observe write-unprocessed-screen-0x7-0x2-cursor 3,2
+observe write-unprocessed-write-0x8-0x2 1 0 n=3
+observe write-unprocessed-screen-0x8-0x2 a\u0008b\u0020
+observe write-unprocessed-screen-0x8-0x2-cursor 3,2
+observe write-unprocessed-write-0x9-0x2 1 0 n=3
+observe write-unprocessed-screen-0x9-0x2 a\u0009b\u0020
+observe write-unprocessed-screen-0x9-0x2-cursor 3,2
+observe write-unprocessed-write-0xa-0x2 1 0 n=3
+observe write-unprocessed-screen-0xa-0x2 a\u000ab\u0020
+observe write-unprocessed-screen-0xa-0x2-cursor 3,2
+observe write-unprocessed-write-0xb-0x2 1 0 n=3
+observe write-unprocessed-screen-0xb-0x2 a\u000bb\u0020
+observe write-unprocessed-screen-0xb-0x2-cursor 3,2
+observe write-unprocessed-write-0xc-0x2 1 0 n=3
+observe write-unprocessed-screen-0xc-0x2 a\u000cb\u0020
+observe write-unprocessed-screen-0xc-0x2-cursor 3,2
+observe write-unprocessed-write-0xd-0x2 1 0 n=3
+observe write-unprocessed-screen-0xd-0x2 a\u000db\u0020
+observe write-unprocessed-screen-0xd-0x2-cursor 3,2
+observe write-unprocessed-write-0xe-0x2 1 0 n=3
+observe write-unprocessed-screen-0xe-0x2 a\u000eb\u0020
+observe write-unprocessed-screen-0xe-0x2-cursor 3,2
+observe write-unprocessed-write-0xf-0x2 1 0 n=3
+observe write-unprocessed-screen-0xf-0x2 a\u000fb\u0020
+observe write-unprocessed-screen-0xf-0x2-cursor 3,2
+observe write-unprocessed-write-0x10-0x2 1 0 n=3
+observe write-unprocessed-screen-0x10-0x2 a\u0010b\u0020
+observe write-unprocessed-screen-0x10-0x2-cursor 3,2
+observe write-unprocessed-write-0x11-0x2 1 0 n=3
+observe write-unprocessed-screen-0x11-0x2 a\u0011b\u0020
+observe write-unprocessed-screen-0x11-0x2-cursor 3,2
+observe write-unprocessed-write-0x12-0x2 1 0 n=3
+observe write-unprocessed-screen-0x12-0x2 a\u0012b\u0020
+observe write-unprocessed-screen-0x12-0x2-cursor 3,2
+observe write-unprocessed-write-0x13-0x2 1 0 n=3
+observe write-unprocessed-screen-0x13-0x2 a\u0013b\u0020
+observe write-unprocessed-screen-0x13-0x2-cursor 3,2
+observe write-unprocessed-write-0x14-0x2 1 0 n=3
+observe write-unprocessed-screen-0x14-0x2 a\u0014b\u0020
+observe write-unprocessed-screen-0x14-0x2-cursor 3,2
+observe write-unprocessed-write-0x15-0x2 1 0 n=3
+observe write-unprocessed-screen-0x15-0x2 a\u0015b\u0020
+observe write-unprocessed-screen-0x15-0x2-cursor 3,2
+observe write-unprocessed-write-0x16-0x2 1 0 n=3
+observe write-unprocessed-screen-0x16-0x2 a\u0016b\u0020
+observe write-unprocessed-screen-0x16-0x2-cursor 3,2
+observe write-unprocessed-write-0x17-0x2 1 0 n=3
+observe write-unprocessed-screen-0x17-0x2 a\u0017b\u0020
+observe write-unprocessed-screen-0x17-0x2-cursor 3,2
+observe write-unprocessed-write-0x18-0x2 1 0 n=3
+observe write-unprocessed-screen-0x18-0x2 a\u0018b\u0020
+observe write-unprocessed-screen-0x18-0x2-cursor 3,2
+observe write-unprocessed-write-0x19-0x2 1 0 n=3
+observe write-unprocessed-screen-0x19-0x2 a\u0019b\u0020
+observe write-unprocessed-screen-0x19-0x2-cursor 3,2
+observe write-unprocessed-write-0x1a-0x2 1 0 n=3
+observe write-unprocessed-screen-0x1a-0x2 a\u001ab\u0020
+observe write-unprocessed-screen-0x1a-0x2-cursor 3,2
+observe write-unprocessed-write-0x1b-0x2 1 0 n=3
+observe write-unprocessed-screen-0x1b-0x2 a\u001bb\u0020
+observe write-unprocessed-screen-0x1b-0x2-cursor 3,2
+observe write-unprocessed-write-0x1c-0x2 1 0 n=3
+observe write-unprocessed-screen-0x1c-0x2 a\u001cb\u0020
+observe write-unprocessed-screen-0x1c-0x2-cursor 3,2
+observe write-unprocessed-write-0x1d-0x2 1 0 n=3
+observe write-unprocessed-screen-0x1d-0x2 a\u001db\u0020
+observe write-unprocessed-screen-0x1d-0x2-cursor 3,2
+observe write-unprocessed-write-0x1e-0x2 1 0 n=3
+observe write-unprocessed-screen-0x1e-0x2 a\u001eb\u0020
+observe write-unprocessed-screen-0x1e-0x2-cursor 3,2
+observe write-unprocessed-write-0x1f-0x2 1 0 n=3
+observe write-unprocessed-screen-0x1f-0x2 a\u001fb\u0020
+observe write-unprocessed-screen-0x1f-0x2-cursor 3,2
+observe write-unprocessed-write-0x7f-0x2 1 0 n=3
+observe write-unprocessed-screen-0x7f-0x2 a\u007fb\u0020
+observe write-unprocessed-screen-0x7f-0x2-cursor 3,2
+observe write-unprocessed-steps done=0 script=0
+observe write-unprocessed-child-exit 0x0
+observe write-unprocessed-pty-close done
+observe write-unprocessed-pty-out \x1b[?9001h\x1b[?1004h\x1b[?25l\x1b[2J\x1b[m\x1b[H\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x1b[H\x1b]0;D:\x5ca\x5cminw
+observe write-unprocessed-pty-out ine\x5cminwine\x5cbinary\x5cm9_console_probe.exe\x07\x1b[?25h\x1b[?25l\x1b[3;1Ha\x7fb\x1b[K\x1b[?25h\x1b[?25l\x1b[H\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[
+observe write-unprocessed-pty-out K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K
+observe write-unprocessed-pty-out \x0d\x0a\x1b[K\x0d\x0a\x1b[K\x1b[H\x1b[?25h\x1b[?9001l\x1b[?1004l
+observe write-unprocessed-pty-out-total 323 kept=323 drain=done
+observe screen-io in=std out=std
+observe begin-screen 
+observe screen-csbi 1 0 size=80,25 attr=0x7 window=0,0,79,24 max=80,25
+observe screen-screen-csbi-cursor 0,0
+observe screen-woc-across 1 0 n=5
+observe screen-screen-woc-across 01234
+observe screen-screen-woc-across-top \u0020\u0020\u0020\u0020\u0020
+observe screen-screen-woc-across-cursor 0,0
+observe screen-woc-row-end 1 0 n=6
+observe screen-screen-woc-row-end abc
+observe screen-screen-woc-row-end-next def
+observe screen-woc-outside-x 0 87 n=0
+observe screen-woc-outside-y 0 87 n=0
+observe screen-woc-outside-neg 0 87 n=0
+observe screen-fill-char-past 1 0 count=20 n=5
+observe screen-screen-fill-char-past FFFFF
+observe screen-screen-fill-char-past-top \u0020\u0020\u0020\u0020\u0020
+observe screen-fill-char-all 1 0 count=2100 n=2000
+observe screen-screen-fill-char-all-last GGGGG
+observe screen-fill-char-outside 1 0 count=5 n=0
+observe screen-fill-attr-past 1 0 count=20 n=5
+observe screen-screen-fill-attr-past-attr ok=1 0x1e 0x1e 0x1e 0x1e 0x1e
+observe screen-screen-fill-attr-past-top-attr ok=1 0x7 0x7 0x7 0x7 0x7
+observe screen-fill-attr-all 1 0 count=2100 n=2000
+observe screen-screen-fill-attr-all-last-attr ok=1 0x1e 0x1e 0x1e 0x1e 0x1e
+observe screen-fill-attr-outside 1 0 count=5 n=0
+observe screen-roc-past 1 0 n=3 text=xyz
+observe screen-roc-outside 1 0 n=0 text=(empty)
+observe screen-rco-far 1 0 region=78,23,79,24 cells=AB../CD../..../....
+observe screen-rco-near 1 0 region=0,0,1,1 cells=..../..../..ab/..cd
+observe screen-wco-far 1 0 region=78,23,79,24
+observe screen-screen-wco-far-0 ab
+observe screen-screen-wco-far-1 ef
+observe screen-wco-near 1 0 region=0,0,1,1
+observe screen-screen-wco-near-0 kl
+observe screen-screen-wco-near-1 op
+observe screen-scroll 1 0
+observe screen-screen-scroll-0 AAAAAAAA\u0020\u0020
+observe screen-screen-scroll-1 ********\u0020\u0020
+observe screen-screen-scroll-2 ********\u0020\u0020
+observe screen-screen-scroll-3 **BBBBBBBB
+observe screen-screen-scroll-4 EECCCCCCCC
+observe screen-screen-scroll-5 FFDDDDDDDD
+observe screen-screen-scroll-6 \u0020\u0020\u0020\u0020\u0020\u0020\u0020\u0020\u0020\u0020
+observe screen-screen-scroll-fill-attr ok=1 0x1e 0x1e 0x1e 0x1e
+observe screen-scroll-clip 1 0
+observe screen-screen-scroll-clip-0 AAAAAAAA\u0020\u0020
+observe screen-screen-scroll-clip-1 ********\u0020\u0020
+observe screen-screen-scroll-clip-2 ********\u0020\u0020
+observe screen-screen-scroll-clip-3 **BBBBBBBB
+observe screen-screen-scroll-clip-4 EEEEEEEE\u0020\u0020
+observe screen-screen-scroll-clip-5 FFFFFFFF\u0020\u0020
+observe screen-screen-scroll-clip-6 \u0020\u0020\u0020\u0020\u0020\u0020\u0020\u0020\u0020\u0020
+observe screen-screen-scroll-clip-fill-attr ok=1 0x1e 0x1e 0x1e 0x1e
+observe screen-text-attr 1 0 now=0x1e
+observe screen-screen-text-attr-attr ok=1 0x1e 0x1e 0x1e 0x7
+observe screen-new-buffer handle=set err=0
+observe screen-csbi-old 1 0 size=80,25 attr=0x7 window=0,0,79,24 max=80,25
+observe screen-screen-csbi-old-cursor 0,0
+observe screen-csbi-new 1 0 size=80,25 attr=0x7 window=0,0,79,24 max=80,25
+observe screen-screen-csbi-new-cursor 0,0
+observe screen-conout-before ok kind=output mode=1,0,0x7
+observe screen-screen-conout-before OLD
+observe screen-set-active 1 0
+observe screen-csbi-old-inactive 1 0 size=80,25 attr=0x7 window=0,0,79,24 max=80,25
+observe screen-screen-csbi-old-inactive-cursor 0,0
+observe screen-csbi-new-active 1 0 size=80,25 attr=0x7 window=0,0,79,24 max=80,25
+observe screen-screen-csbi-new-active-cursor 0,0
+observe screen-conout-new-active ok kind=output mode=1,0,0x7
+observe screen-screen-conout-new-active NEW
+observe screen-set-active-back 1 0
+observe screen-conout-back ok kind=output mode=1,0,0x7
+observe screen-screen-conout-back OLD
+observe screen-steps done=0 script=0
+observe screen-child-exit 0x0
+observe screen-pty-close done
+observe screen-pty-out \x1b[?9001h\x1b[?1004h\x1b[?25l\x1b[2J\x1b[m\x1b[H\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x0d\x0a\x1b[H\x1b]0;D:\x5ca\x5cminw
+observe screen-pty-out ine\x5cminwine\x5cbinary\x5cm9_console_probe.exe\x07\x1b[?25h\x1b[?25l\x1b[?9001l\x1b[?1004l\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K
+observe screen-pty-out \x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x1b[38;5;11m\x1b[48;5;4m\x0d\x0a   \x1b[m\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d
+observe screen-pty-out \x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x0d\x0a\x1b[K\x1b[H\x1b[?25h
+observe screen-pty-out-total 321 kept=321 drain=done
+observe alloc-null-std-io in=std out=std
+observe begin-alloc-null-std 
+observe alloc-null-std-grand-nsholder-start ok=1 err=0
+observe alloc-null-std-holder-ready wait=0
+observe alloc-null-std-start in=same:input out=same:output err=same:output out-err=other
+observe alloc-null-std-set-null 1 0 in=null out=null err=null out-err=same
+observe alloc-null-std-free 1 6 in=null out=null err=null out-err=same
+observe alloc-null-std-alloc 1 187 in=other:input out=other:output err=other:output out-err=other
+observe alloc-null-std-alloc-free 1 6 in=other:none out=other:none err=other:none out-err=other
+observe alloc-null-std-set-null-again 1 0 in=null out=null err=null out-err=same
+observe alloc-null-std-attach-holder 1 187 in=other:input out=same:output err=other:output out-err=other
+observe alloc-null-std-attach-free 1 6 in=other:none out=same:none err=other:none out-err=other
+observe alloc-null-std-grand-nsholder-quit wait=0
+observe alloc-null-std-grand-nsholder-exit wait=exited code=0x0
+observe alloc-null-std-steps done=0 script=0
+observe alloc-null-std-child-exit 0x0
+observe alloc-null-std-pty-close done
+observe alloc-null-std-pty-out \x1b[?9001h\x1b[?1004h\x1b[?25l\x1b[?9001l\x1b[?1004l\x1b[2J\x1b[m\x1b[H\x1b]0;D:\x5ca\x5cminwine\x5cminwine\x5cbinary\x5cm9_console_probe
+observe alloc-null-std-pty-out .exe\x07\x1b[?25h
+observe alloc-null-std-pty-out-total 107 kept=107 drain=done
+observe ungetch-depth-io in=std out=std
+observe begin-ungetch-depth 
+observe ungetch-depth-ucrtbase loaded=yes
+observe ungetch-depth-mode-start mode=0x1f7
+observe ungetch-depth-ungetch-push first-eof=4 rets=0x41,0x42,0x43,0xffffffff,0xffffffff,0xffffffff,0xffffffff,0xffffffff,0xffffffff,0xffffffff,0xffffffff,0xffffffff,0xffffffff,0xffffffff,0xffffffff,0xffffffff,0xffffffff,0xffffffff,0xffffffff,0xffffffff
+observe ungetch-depth-ungetch-order 0x41 0x42 0x43 0x23
+observe ungetch-depth-ungetwch-push first-eof=2 rets=0x41,0xffff,0xffff,0xffff,0xffff,0xffff,0xffff,0xffff,0xffff,0xffff,0xffff,0xffff,0xffff,0xffff,0xffff,0xffff,0xffff,0xffff,0xffff,0xffff
+observe ungetch-depth-ungetwch-order 0x41 0x23
+observe ungetch-depth-pending 90 0
+observe ungetch-depth-grand-pushback-start ok=1 err=0
+observe ungetch-depth-grand-pushback-ucrtbase loaded=yes
+observe ungetch-depth-grand-pushback-kbhit 0 0
+observe ungetch-depth-grand-pushback-getch 0x23 injected=yes
+observe ungetch-depth-grand-pushback-exit wait=exited code=0x0
+observe ungetch-depth-after-grand 0x5a 0x23
+observe ungetch-depth-steps done=0 script=0
+observe ungetch-depth-child-exit 0x0
+observe ungetch-depth-pty-close done
+observe ungetch-depth-pty-out \x1b[?9001h\x1b[?1004h\x1b[?25l\x1b[?9001l\x1b[?1004l\x1b[2J\x1b[m\x1b[H\x1b]0;D:\x5ca\x5cminwine\x5cminwine\x5cbinary\x5cm9_console_probe
+observe ungetch-depth-pty-out .exe\x07\x1b[?25h
+observe ungetch-depth-pty-out-total 107 kept=107 drain=done
+observe cgetws-sizes-io in=std out=std
+observe begin-cgetws-sizes 
+observe cgetws-sizes-ucrtbase loaded=yes
+observe cgetws-sizes-mode-start mode=0x1f7 cp=437
+observe cgetws-sizes-cgets-s-1 ret=0 n=0 buf=\x00 mode=0x1f7 iph=1 unblocked=no
+observe cgetws-sizes-cgets-s-1-left-0 ret=0 n=1 text=a
+observe cgetws-sizes-cgets-s-1-left-1 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-1-left-2 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-1-left-3 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-1-left-4 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-1-left-settle ret=0 n=0 text=(empty) unblocked=no
+observe cgetws-sizes-cgets-s-2 ret=0 n=0 buf=\x00Z mode=0x1f7 iph=0 unblocked=no
+observe cgetws-sizes-cgets-s-2-left-0 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-2-left-1 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-2-left-2 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-2-left-3 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-2-left-4 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-2-left-settle ret=0 n=0 text=(empty) unblocked=no
+observe cgetws-sizes-cgets-s-3 ret=0 n=0 buf=\x00ZZ mode=0x1f7 iph=0 unblocked=no
+observe cgetws-sizes-cgets-s-3-left-0 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-3-left-1 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-3-left-2 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-3-left-3 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-3-left-4 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-3-left-settle ret=0 n=0 text=(empty) unblocked=no
+observe cgetws-sizes-cgets-s-4 ret=0 n=0 buf=\x00ZZZ mode=0x1f7 iph=0 unblocked=no
+observe cgetws-sizes-cgets-s-4-left-0 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-4-left-1 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-4-left-2 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-4-left-3 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-4-left-4 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-4-left-settle ret=0 n=0 text=(empty) unblocked=no
+observe cgetws-sizes-cgets-s-5 ret=0 n=0 buf=\x00ZZZZ mode=0x1f7 iph=0 unblocked=no
+observe cgetws-sizes-cgets-s-5-left-0 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-5-left-1 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-5-left-2 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-5-left-3 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-5-left-4 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-5-left-settle ret=0 n=0 text=(empty) unblocked=no
+observe cgetws-sizes-cgets-s-6 ret=0 n=0 buf=\x00ZZZZZ mode=0x1f7 iph=0 unblocked=no
+observe cgetws-sizes-cgets-s-6-left-0 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-6-left-1 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-6-left-2 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-6-left-3 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-6-left-4 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-6-left-settle ret=0 n=0 text=(empty) unblocked=no
+observe cgetws-sizes-cgets-s-7 ret=0 n=0 buf=\x00ZZZZZZ mode=0x1f7 iph=0 unblocked=no
+observe cgetws-sizes-cgets-s-7-left-0 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-7-left-1 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-7-left-2 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-7-left-3 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-7-left-4 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-7-left-settle ret=0 n=0 text=(empty) unblocked=no
+observe cgetws-sizes-cgets-s-8 ret=0 n=0 buf=\x00ZZZZZZZ mode=0x1f7 iph=0 unblocked=no
+observe cgetws-sizes-cgets-s-8-left-0 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-8-left-1 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-8-left-2 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-8-left-3 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-8-left-4 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgets-s-8-left-settle ret=0 n=0 text=(empty) unblocked=no
+observe cgetws-sizes-cgetws-s-1 ret=0 n=0 buf=\u0000 mode=0x1f7 iph=0 unblocked=no
+observe cgetws-sizes-cgetws-s-1-left-0 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-1-left-1 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-1-left-2 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-1-left-3 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-1-left-4 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-1-left-settle ret=0 n=0 text=(empty) unblocked=no
+observe cgetws-sizes-cgetws-s-2 ret=0 n=1 buf=\u0000Z mode=0x1f7 iph=0 unblocked=no
+observe cgetws-sizes-cgetws-s-2-left-0 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-2-left-1 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-2-left-2 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-2-left-3 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-2-left-4 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-2-left-settle ret=0 n=0 text=(empty) unblocked=no
+observe cgetws-sizes-cgetws-s-3 ret=0 n=1 buf=\u0000ZZ mode=0x1f7 iph=0 unblocked=no
+observe cgetws-sizes-cgetws-s-3-left-0 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-3-left-1 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-3-left-2 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-3-left-3 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-3-left-4 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-3-left-settle ret=0 n=0 text=(empty) unblocked=no
+observe cgetws-sizes-cgetws-s-4 ret=0 n=1 buf=\u0000ZZZ mode=0x1f7 iph=0 unblocked=no
+observe cgetws-sizes-cgetws-s-4-left-0 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-4-left-1 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-4-left-2 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-4-left-3 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-4-left-4 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-4-left-settle ret=0 n=0 text=(empty) unblocked=no
+observe cgetws-sizes-cgetws-s-5 ret=0 n=1 buf=\u0000ZZZZ mode=0x1f7 iph=0 unblocked=no
+observe cgetws-sizes-cgetws-s-5-left-0 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-5-left-1 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-5-left-2 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-5-left-3 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-5-left-4 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-5-left-settle ret=0 n=0 text=(empty) unblocked=no
+observe cgetws-sizes-cgetws-s-6 ret=0 n=1 buf=\u0000ZZZZZ mode=0x1f7 iph=0 unblocked=no
+observe cgetws-sizes-cgetws-s-6-left-0 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-6-left-1 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-6-left-2 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-6-left-3 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-6-left-4 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-6-left-settle ret=0 n=0 text=(empty) unblocked=no
+observe cgetws-sizes-cgetws-s-7 ret=0 n=1 buf=\u0000ZZZZZZ mode=0x1f7 iph=0 unblocked=no
+observe cgetws-sizes-cgetws-s-7-left-0 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-7-left-1 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-7-left-2 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-7-left-3 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-7-left-4 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-7-left-settle ret=0 n=0 text=(empty) unblocked=no
+observe cgetws-sizes-cgetws-s-8 ret=0 n=1 buf=\u0000ZZZZZZZ mode=0x1f7 iph=0 unblocked=no
+observe cgetws-sizes-cgetws-s-8-left-0 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-8-left-1 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-8-left-2 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-8-left-3 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-8-left-4 ret=0 n=0 text=(empty)
+observe cgetws-sizes-cgetws-s-8-left-settle ret=0 n=0 text=(empty) unblocked=no
+observe cgetws-sizes-steps done=16 script=16
+observe cgetws-sizes-child-exit 0x0
+observe cgetws-sizes-pty-close done
+observe cgetws-sizes-pty-out \x1b[?9001h\x1b[?1004h\x1b[?25l\x1b[2J\x1b[m\x1b[Habcdefg\x0d\x0a\x1b]0;D:\x5ca\x5cminwine\x5cminwine\x5cbinary\x5cm9_console_probe.exe\x07\x1b[
+observe cgetws-sizes-pty-out ?25h\x1b[?9001l\x1b[?1004l
+observe cgetws-sizes-pty-out-total 116 kept=116 drain=done
+observe probe-done
