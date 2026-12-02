@@ -8,8 +8,8 @@ use manifest::blob::{ASM_PRIVATE, ASM_STORE, Blob};
 use manifest::compile::{self, Ident, Source};
 use manifest::{Error, schema, store, text};
 
-use crate::base::{self, Block, TRUE, Wide, err};
-use crate::imports;
+use crate::base::{self, TRUE, Wide, err};
+use crate::imports::{self, HeapBlock};
 
 /// The compiled context `PEB.ActivationContextData` names (D314).
 pub fn process_blob() -> Option<Blob<'static>> {
@@ -40,7 +40,7 @@ const PATH: usize = 1040;
 
 /// A manifest's text in a heap block, with the DOS paths it came with.
 struct Item {
-    block: Block,
+    block: HeapBlock,
     start: usize,
     len: usize,
     dir: [u8; PATH],
@@ -62,7 +62,7 @@ fn as_str(b: &[u8]) -> &str {
 }
 
 /// Read a whole file named by a UTF-8 DOS path; `None` sets the last error.
-fn read(path: &str) -> Option<(Block, u32)> {
+fn read(path: &str) -> Option<(HeapBlock, u32)> {
     let mut w = [0u16; PATH];
     let mut n = 0;
     for u in path.encode_utf16() {
@@ -78,15 +78,15 @@ fn read(path: &str) -> Option<(Block, u32)> {
 }
 
 /// Decode a manifest's bytes into a heap block.
-fn decoded(bytes: &[u8]) -> Result<(Block, usize, usize), Error> {
+fn decoded(bytes: &[u8]) -> Result<(HeapBlock, usize, usize), Error> {
     text::check_size(bytes.len())?;
     let scratch_n = text::scratch_len(bytes);
-    let own = Block::new(scratch_n.max(bytes.len()) as u64).ok_or(Error::TooMany)?;
-    let dst = ptr::bytes_mut(own.0, scratch_n.max(bytes.len()));
+    let own = HeapBlock::new(scratch_n.max(bytes.len()) as u64).ok_or(Error::TooMany)?;
+    let dst = ptr::bytes_mut(own.addr(), scratch_n.max(bytes.len()));
     if scratch_n == 0 {
         dst[..bytes.len()].copy_from_slice(bytes);
         let s = text::decode(&dst[..bytes.len()], &mut [])?;
-        let start = s.as_ptr() as usize - own.0 as usize;
+        let start = s.as_ptr() as usize - own.addr() as usize;
         let len = s.len();
         return Ok((own, start, len));
     }
@@ -128,7 +128,7 @@ impl GuestSource {
 
     fn private(&mut self, path: &str, id: &Ident) -> Result<Option<usize>, Error> {
         let Some((b, n)) = read(path) else { return Ok(None) };
-        let bytes = ptr::bytes(b.0, n as usize);
+        let bytes = ptr::bytes(b.addr(), n as usize);
         let idx = self.add(bytes, path.rsplit_once('\\').map_or("", |(d, _)| d), path, ASM_PRIVATE)?;
         struct Own(Option<Ident>);
         impl<'a> schema::Visitor<'a> for Own {
@@ -155,7 +155,7 @@ impl GuestSource {
 impl Source for GuestSource {
     fn text(&self, i: usize) -> &str {
         let it = self.item(i);
-        as_str(&ptr::bytes(it.block.0, it.start + it.len)[it.start..])
+        as_str(&ptr::bytes(it.block.addr(), it.start + it.len)[it.start..])
     }
     fn dir(&self, i: usize) -> &str {
         let it = self.item(i);
@@ -181,7 +181,7 @@ impl Source for GuestSource {
             n += k;
             let p = as_str(&path[..n]);
             if let Some((b, len)) = read(p) {
-                return self.add(ptr::bytes(b.0, len as usize), store::FILES_DIR, p, ASM_STORE).map(Some);
+                return self.add(ptr::bytes(b.addr(), len as usize), store::FILES_DIR, p, ASM_STORE).map(Some);
             }
             if let Some((_, t)) = store::FILES.iter().find(|(f, _)| *f == name) {
                 return self.add(t.as_bytes(), store::FILES_DIR, p, ASM_STORE).map(Some);
@@ -255,15 +255,15 @@ fn create(actctx: u64) -> Result<u64, u32> {
     }
     // The full path of the source, and its directory for private
     // assemblies (or lpAssemblyDirectory).
-    let full = Block::new(2 * 32768).ok_or(err::NOT_ENOUGH_MEMORY)?;
-    let n = crate::fileops::GetFullPathNameW(source, 32768, full.0, 0);
+    let full = HeapBlock::new(2 * 32768).ok_or(err::NOT_ENOUGH_MEMORY)?;
+    let n = crate::fileops::GetFullPathNameW(source, 32768, full.addr(), 0);
     if n == 0 || n >= 32768 {
         return Err(ptr::last_error());
     }
     let mut src_path = [0u8; PATH];
-    let src_n = utf8_of(full.0, &mut src_path);
-    let (file, len) = crate::file_version::read_whole(full.0, 0).ok_or_else(ptr::last_error)?;
-    let bytes = ptr::bytes(file.0, len as usize);
+    let src_n = utf8_of(full.addr(), &mut src_path);
+    let (file, len) = crate::file_version::read_whole(full.addr(), 0).ok_or_else(ptr::last_error)?;
+    let bytes = ptr::bytes(file.addr(), len as usize);
     let is_image = bytes.starts_with(b"MZ");
     let manifest: &[u8] = if flags & FLAG_RESOURCE_NAME_VALID != 0 {
         let name = read_u64(actctx + 32);
@@ -294,12 +294,12 @@ fn create(actctx: u64) -> Result<u64, u32> {
     };
     let mut dir_copy = [0u8; PATH];
     let dir_n = put(&mut dir_copy, dir);
-    let built = (|| -> Result<Block, Error> {
+    let built = (|| -> Result<HeapBlock, Error> {
         src.add(manifest, as_str(&dir_copy[..dir_n]), src_str, 0)?;
         let r = compile::roster(&mut src)?;
         let size = compile::compile(&src, &r, &mut [])?;
-        let out = Block::new(size as u64).ok_or(Error::TooMany)?;
-        compile::compile(&src, &r, ptr::bytes_mut(out.0, size))?;
+        let out = HeapBlock::new(size as u64).ok_or(Error::TooMany)?;
+        compile::compile(&src, &r, ptr::bytes_mut(out.addr(), size))?;
         Ok(out)
     })();
     let blob = built.map_err(|e| if e == Error::TooMany { err::NOT_ENOUGH_MEMORY } else { e.win32() })?;
@@ -312,20 +312,18 @@ fn create(actctx: u64) -> Result<u64, u32> {
         if read_u64(field) != 0 {
             return Err(ERROR_SXS_PROCESS_DEFAULT_ALREADY_SET);
         }
-        let len = read_u32(blob.0 + 8) as u64;
-        let keep = base::alloc(len);
-        if keep == 0 {
-            return Err(err::NOT_ENOUGH_MEMORY);
-        }
-        ptr::copy(keep, blob.0, len);
-        if !ptr::cas_u64(field, 0, keep) {
-            base::free(keep);
+        let len = read_u32(blob.addr() + 8) as u64;
+        let keep = HeapBlock::new(len).ok_or(err::NOT_ENOUGH_MEMORY)?;
+        ptr::copy(keep.addr(), blob.addr(), len);
+        if !ptr::cas_u64(field, 0, keep.addr()) {
             return Err(ERROR_SXS_PROCESS_DEFAULT_ALREADY_SET);
         }
+        // The PEB's for the rest of the process.
+        let _ = keep.into_raw();
         return Ok(0);
     }
     let mut h = 0u64;
-    let s = imports::RtlCreateActivationContext(0, blob.0, 0, 0, 0, addr_of(&mut h));
+    let s = imports::RtlCreateActivationContext(0, blob.addr(), 0, 0, 0, addr_of(&mut h));
     if s != 0 {
         return Err(rtl::error::dos_error(s));
     }

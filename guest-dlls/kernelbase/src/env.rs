@@ -7,8 +7,8 @@ use guest_common::ptr::{self, addr_of, read_u16, read_u64};
 use nt_types::NtStatus;
 use nt_types::layout::process_parameters as pp;
 
-use crate::base::{self, Block, FALSE, UnicodeString, Wide, bool_of, err, fail};
-use crate::imports;
+use crate::base::{self, FALSE, UnicodeString, Wide, bool_of, err, fail};
+use crate::imports::{self, HeapBlock};
 
 /// `DWORD GetEnvironmentVariableW(LPCWSTR lpName, LPWSTR lpBuffer, DWORD nSize)`: the
 /// length without the NUL, or the size needed with it.
@@ -37,14 +37,14 @@ pub extern "system" fn GetEnvironmentVariableW(name: u64, buffer: u64, size: u32
 /// `DWORD GetEnvironmentVariableA(LPCSTR lpName, LPSTR lpBuffer, DWORD nSize)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetEnvironmentVariableA(name: u64, buffer: u64, size: u32) -> u32 {
-    let (Some(w), Some(b)) = (Wide::from_ansi(name), Block::new(2 * 32768)) else {
+    let (Some(w), Some(b)) = (Wide::from_ansi(name), HeapBlock::new(2 * 32768)) else {
         return fail(err::NOT_ENOUGH_MEMORY);
     };
-    let n = GetEnvironmentVariableW(w.ptr(), b.0, 32768);
+    let n = GetEnvironmentVariableW(w.ptr(), b.addr(), 32768);
     if n == 0 || n >= 32768 {
         return n;
     }
-    base::to_ansi(b.0, n as usize, buffer, size as usize) as u32
+    base::to_ansi(b.addr(), n as usize, buffer, size as usize) as u32
 }
 
 /// `BOOL SetEnvironmentVariableW(LPCWSTR lpName, LPCWSTR lpValue)`: NULL removes it.
@@ -82,15 +82,16 @@ pub(crate) fn block() -> (u64, usize) {
 pub extern "system" fn GetEnvironmentStringsW() -> u64 {
     imports::RtlAcquirePebLock();
     let (b, n) = block();
-    let copy = base::alloc(2 * n as u64);
-    if copy != 0 {
-        ptr::copy(copy, b, 2 * n as u64);
+    let copy = HeapBlock::new(2 * n as u64);
+    if let Some(c) = &copy {
+        ptr::copy(c.addr(), b, 2 * n as u64);
     }
     imports::RtlReleasePebLock();
-    if copy == 0 {
+    if copy.is_none() {
         base::set_error(err::NOT_ENOUGH_MEMORY);
     }
-    copy
+    // The program's, for `FreeEnvironmentStringsW`.
+    copy.map_or(0, HeapBlock::into_raw)
 }
 
 /// `LPCH GetEnvironmentStringsA(void)` (also exported as
@@ -101,31 +102,20 @@ pub extern "system" fn GetEnvironmentStringsA() -> u64 {
     let (b, n) = block();
     // In the ANSI code page (D314).
     let units = || (0..n as u64).map(|i| read_u16(b + 2 * i));
-    let copy = base::alloc(crate::ansi::encode_len(units()) as u64);
-    if copy != 0 {
-        let mut at = copy;
+    let copy = HeapBlock::new(crate::ansi::encode_len(units()) as u64);
+    if let Some(c) = &copy {
+        let mut at = c.addr();
         crate::ansi::encode(units(), |c| {
             ptr::write_u8(at, c);
             at += 1;
         });
     }
     imports::RtlReleasePebLock();
-    if copy == 0 {
+    if copy.is_none() {
         base::set_error(err::NOT_ENOUGH_MEMORY);
     }
-    copy
-}
-
-/// `BOOL FreeEnvironmentStringsW(LPWCH penv)`
-#[unsafe(no_mangle)]
-pub extern "system" fn FreeEnvironmentStringsW(p: u64) -> u32 {
-    crate::memory::HeapFree(base::process_heap(), 0, p)
-}
-
-/// `BOOL FreeEnvironmentStringsA(LPCH penv)`
-#[unsafe(no_mangle)]
-pub extern "system" fn FreeEnvironmentStringsA(p: u64) -> u32 {
-    crate::memory::HeapFree(base::process_heap(), 0, p)
+    // The program's, for `FreeEnvironmentStringsA`.
+    copy.map_or(0, HeapBlock::into_raw)
 }
 
 /// `BOOL SetEnvironmentStringsW(LPWCH NewEnvironment)`: every variable of
@@ -136,7 +126,7 @@ pub extern "system" fn SetEnvironmentStringsW(new: u64) -> u32 {
         return fail(err::INVALID_PARAMETER);
     }
     // Remove what is there, then set each entry.
-    let Some(names) = Block::new(2 * 65536) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    let Some(names) = HeapBlock::new(2 * 65536) else { return fail(err::NOT_ENOUGH_MEMORY) };
     loop {
         imports::RtlAcquirePebLock();
         let (b, _) = block();
@@ -148,7 +138,7 @@ pub extern "system" fn SetEnvironmentStringsW(new: u64) -> u32 {
                 if c == 0 || (c == b'=' as u16 && len > 0) {
                     break;
                 }
-                ptr::write_u16(names.0 + 2 * len as u64, c);
+                ptr::write_u16(names.addr() + 2 * len as u64, c);
                 len += 1;
             }
         }
@@ -156,8 +146,8 @@ pub extern "system" fn SetEnvironmentStringsW(new: u64) -> u32 {
         if first == 0 {
             break;
         }
-        ptr::write_u16(names.0 + 2 * len as u64, 0);
-        if SetEnvironmentVariableW(names.0, 0) == FALSE {
+        ptr::write_u16(names.addr() + 2 * len as u64, 0);
+        if SetEnvironmentVariableW(names.addr(), 0) == FALSE {
             return FALSE;
         }
     }
@@ -166,9 +156,9 @@ pub extern "system" fn SetEnvironmentStringsW(new: u64) -> u32 {
         let n = ptr::wcslen(at);
         let eq = (1..n).find(|&i| read_u16(at + 2 * i as u64) == b'=' as u16);
         let Some(eq) = eq else { return fail(err::INVALID_PARAMETER) };
-        ptr::copy(names.0, at, 2 * eq as u64);
-        ptr::write_u16(names.0 + 2 * eq as u64, 0);
-        if SetEnvironmentVariableW(names.0, at + 2 * (eq as u64 + 1)) == FALSE {
+        ptr::copy(names.addr(), at, 2 * eq as u64);
+        ptr::write_u16(names.addr() + 2 * eq as u64, 0);
+        if SetEnvironmentVariableW(names.addr(), at + 2 * (eq as u64 + 1)) == FALSE {
             return FALSE;
         }
         at += 2 * (n as u64 + 1);
@@ -195,12 +185,14 @@ pub extern "system" fn ExpandEnvironmentStringsW(src: u64, dst: u64, size: u32) 
 /// `DWORD ExpandEnvironmentStringsA(LPCSTR lpSrc, LPSTR lpDst, DWORD nSize)`
 #[unsafe(no_mangle)]
 pub extern "system" fn ExpandEnvironmentStringsA(src: u64, dst: u64, size: u32) -> u32 {
-    let (Some(w), Some(b)) = (Wide::from_ansi(src), Block::new(2 * 32768)) else { return fail(err::NOT_ENOUGH_MEMORY) };
-    let n = ExpandEnvironmentStringsW(w.ptr(), b.0, 32768);
+    let (Some(w), Some(b)) = (Wide::from_ansi(src), HeapBlock::new(2 * 32768)) else {
+        return fail(err::NOT_ENOUGH_MEMORY);
+    };
+    let n = ExpandEnvironmentStringsW(w.ptr(), b.addr(), 32768);
     if n == 0 || n > 32768 {
         return n;
     }
-    let r = base::to_ansi(b.0, n as usize - 1, dst, size as usize);
+    let r = base::to_ansi(b.addr(), n as usize - 1, dst, size as usize);
     if r < n as usize { r as u32 + 1 } else { n }
 }
 
@@ -221,10 +213,10 @@ pub extern "system" fn GetCommandLineA() -> u64 {
     }
     let w = GetCommandLineW();
     let n = ptr::wcslen(w);
-    let a = base::alloc(n as u64 + 1);
-    if a != 0 {
-        base::to_ansi(w, n, a, n + 1);
-        COMMAND_LINE_A.store(a, Ordering::Relaxed);
-    }
+    let Some(a) = HeapBlock::new(n as u64 + 1) else { return 0 };
+    base::to_ansi(w, n, a.addr(), n + 1);
+    // Kept for the rest of the process.
+    let a = a.into_raw();
+    COMMAND_LINE_A.store(a, Ordering::Relaxed);
     a
 }

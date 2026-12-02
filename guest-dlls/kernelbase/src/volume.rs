@@ -4,9 +4,10 @@
 use guest_common::ptr::{self, addr_of, read_u16, write_u32, write_u64};
 use nt_types::file::fs_class;
 
-use crate::base::{self, Block, FALSE, IoStatus, NtPath, TRUE, Wide, bool_of, err, fail};
+use crate::base::{self, FALSE, IoStatus, NtPath, TRUE, Wide, bool_of, err, fail};
 use crate::fileops::volume_handle;
 use crate::imports;
+use crate::imports::HeapBlock;
 
 /// Query a volume class into a stack buffer.
 fn volume<const N: usize>(h: u64, class: u32) -> Result<[u64; N], u32> {
@@ -221,16 +222,16 @@ pub extern "system" fn GetVolumeInformationA(
     fs: u64,
     fs_size: u32,
 ) -> u32 {
-    let (Some(r), Some(n), Some(f)) = (Wide::from_ansi(root), Block::new(2 * 64), Block::new(2 * 64)) else {
+    let (Some(r), Some(n), Some(f)) = (Wide::from_ansi(root), HeapBlock::new(2 * 64), HeapBlock::new(2 * 64)) else {
         return fail(err::NOT_ENOUGH_MEMORY);
     };
-    if GetVolumeInformationW(r.ptr(), n.0, 64, serial, max_comp, flags, f.0, 64) == FALSE {
+    if GetVolumeInformationW(r.ptr(), n.addr(), 64, serial, max_comp, flags, f.addr(), 64) == FALSE {
         return FALSE;
     }
     if name != 0 && name_size > 0 {
-        base::to_ansi(n.0, ptr::wcslen(n.0), name, name_size as usize);
+        base::to_ansi(n.addr(), ptr::wcslen(n.addr()), name, name_size as usize);
     }
-    if fs != 0 && base::to_ansi(f.0, ptr::wcslen(f.0), fs, fs_size as usize) > ptr::wcslen(f.0) {
+    if fs != 0 && base::to_ansi(f.addr(), ptr::wcslen(f.addr()), fs, fs_size as usize) > ptr::wcslen(f.addr()) {
         return fail(err::INSUFFICIENT_BUFFER);
     }
     TRUE

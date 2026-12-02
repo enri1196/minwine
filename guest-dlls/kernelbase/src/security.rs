@@ -7,7 +7,7 @@ use guest_common::ptr;
 use nt_types::NtStatus;
 
 use crate::base::{bool_of, fail};
-use crate::imports;
+use crate::imports::{self, HeapBlock};
 
 /// `ERROR_CALL_NOT_IMPLEMENTED`: a token class minwine does not answer.
 const CALL_NOT_IMPLEMENTED: u32 = 120;
@@ -69,27 +69,23 @@ pub extern "system" fn QueryFullProcessImageNameW(process: u64, flags: u32, out:
     if s != NtStatus::INFO_LENGTH_MISMATCH.to_raw() {
         return bool_of(if NtStatus(s).is_success() { NtStatus::UNSUCCESSFUL.to_raw() } else { s });
     }
-    let buf = crate::base::alloc(u64::from(need));
-    if buf == 0 {
+    let Some(name) = HeapBlock::new(u64::from(need)) else {
         return fail(NOT_ENOUGH_MEMORY);
-    }
-    let s = imports::NtQueryInformationProcess(process, CLASS, buf, need, 0);
-    let ok = if !NtStatus(s).is_success() {
-        bool_of(s)
-    } else {
-        let units = u32::from(ptr::read_u16(buf)) / 2;
-        let text = ptr::read_u64(buf + 8);
-        if units + 1 > ptr::read_u32(size) {
-            fail(INSUFFICIENT_BUFFER)
-        } else {
-            for i in 0..u64::from(units) {
-                ptr::write_u16(out + 2 * i, ptr::read_u16(text + 2 * i));
-            }
-            ptr::write_u16(out + 2 * u64::from(units), 0);
-            ptr::write_u32(size, units);
-            1
-        }
     };
-    crate::base::free(buf);
-    ok
+    let buf = name.addr();
+    let s = imports::NtQueryInformationProcess(process, CLASS, buf, need, 0);
+    if !NtStatus(s).is_success() {
+        return bool_of(s);
+    }
+    let units = u32::from(ptr::read_u16(buf)) / 2;
+    let text = ptr::read_u64(buf + 8);
+    if units + 1 > ptr::read_u32(size) {
+        return fail(INSUFFICIENT_BUFFER);
+    }
+    for i in 0..u64::from(units) {
+        ptr::write_u16(out + 2 * i, ptr::read_u16(text + 2 * i));
+    }
+    ptr::write_u16(out + 2 * u64::from(units), 0);
+    ptr::write_u32(size, units);
+    1
 }

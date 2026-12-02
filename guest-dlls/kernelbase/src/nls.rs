@@ -1,5 +1,6 @@
 //! Retained NLS/classification subset, with explicit unsupported inputs (D177).
 use crate::base::{FALSE, TRUE, err, fail};
+use crate::imports::HeapBlock;
 use guest_common::ptr;
 
 #[unsafe(no_mangle)]
@@ -592,8 +593,8 @@ pub extern "system" fn CompareStringA(lcid: u32, flags: u32, s1: u64, n1: i32, s
         // kept), then a NUL-terminated copy of them.
         let mut units = 0usize;
         crate::ansi::decode_as(utf8, s, n, |_| units += 1);
-        let w = crate::base::Block::new(2 * (units as u64 + 1))?;
-        let mut at = w.0;
+        let w = HeapBlock::new(2 * (units as u64 + 1))?;
+        let mut at = w.addr();
         crate::ansi::decode_as(utf8, s, n, |u| {
             ptr::write_u16(at, u);
             at += 2;
@@ -605,5 +606,5 @@ pub extern "system" fn CompareStringA(lcid: u32, flags: u32, s1: u64, n1: i32, s
         fail(err::NOT_ENOUGH_MEMORY);
         return 0;
     };
-    CompareStringW(lcid, flags & !LOCALE_USE_CP_ACP, w1.0, u1 as i32, w2.0, u2 as i32)
+    CompareStringW(lcid, flags & !LOCALE_USE_CP_ACP, w1.addr(), u1 as i32, w2.addr(), u2 as i32)
 }

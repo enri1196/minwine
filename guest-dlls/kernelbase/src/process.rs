@@ -9,7 +9,7 @@ use nt_types::file::duplicate as dup;
 use nt_types::layout::{peb, process_parameters as pp, teb};
 
 use crate::base::{self, FALSE, INVALID_HANDLE_VALUE, TRUE, bool_of, err, fail, params};
-use crate::imports;
+use crate::imports::{self, HeapBlock};
 
 /// `HANDLE GetCurrentProcess(void)`
 #[unsafe(no_mangle)]
@@ -106,9 +106,10 @@ pub extern "system" fn GetStartupInfoA(si: u64) {
         if a == 0 {
             let w = read_u64(si + off);
             let n = if w == 0 { 0 } else { ptr::wcslen(w) };
-            a = base::alloc(n as u64 + 1);
-            if a != 0 {
-                base::to_ansi(w, n, a, n + 1);
+            if let Some(copy) = HeapBlock::new(n as u64 + 1) {
+                base::to_ansi(w, n, copy.addr(), n + 1);
+                // Kept for the rest of the process.
+                a = copy.into_raw();
                 STARTUP_A[i].store(a, Ordering::Relaxed);
             }
         }

@@ -246,3 +246,5 @@ ntdll! {
     fn NtSaveKeyEx(key: u64, file: u64, format: u32) -> u32;
     fn NtRestoreKey(key: u64, file: u64, flags: u32) -> u32;
 }
+
+guest_common::process_heap!(RtlAllocateHeap, RtlReAllocateHeap, RtlFreeHeap);

@@ -12,7 +12,7 @@ use nt_types::file::{access as acc, disposition as d, info_class as ic, options 
 use crate::base::{
     self, FALSE, IoStatus, OBJ_CASE_INSENSITIVE, OBJ_INHERIT, ObjectAttributes, TRUE, UnicodeString, err,
 };
-use crate::imports;
+use crate::imports::{self, HeapBlock};
 
 /// `\Device\NamedPipe\`, NUL-terminated.
 static ROOT: [u16; 19] = {
@@ -120,16 +120,14 @@ pub extern "system" fn PeekNamedPipe(h: u64, buffer: u64, size: u32, read: u64, 
     if total > u32::MAX as u64 {
         return base::fail(err::NOT_ENOUGH_MEMORY);
     }
-    let heap = base::process_heap();
-    let out = imports::RtlAllocateHeap(heap, 0, total);
-    if out == 0 {
+    let Some(peek) = HeapBlock::new(total) else {
         return base::fail(err::NOT_ENOUGH_MEMORY);
-    }
+    };
+    let out = peek.addr();
     let mut iosb = IoStatus::default();
     let s = imports::NtFsControlFile(h, 0, 0, 0, addr_of(&mut iosb), pipe::FSCTL_PIPE_PEEK, 0, 0, out, total as u32);
     // More data than room is a success: the room is filled.
     if s != 0 && s != NtStatus::BUFFER_OVERFLOW.to_raw() {
-        imports::RtlFreeHeap(heap, 0, out);
         return fail_nt(s);
     }
     let got = (iosb.information as u32).saturating_sub(pipe::PEEK_HEADER as u32);
@@ -147,7 +145,6 @@ pub extern "system" fn PeekNamedPipe(h: u64, buffer: u64, size: u32, read: u64, 
         // observed (D282).
         write_u32(left, read_u32(out + 12).wrapping_sub(got));
     }
-    imports::RtlFreeHeap(heap, 0, out);
     TRUE
 }
 
@@ -459,11 +456,10 @@ pub extern "system" fn WaitNamedPipeW(name: u64, timeout_ms: u32) -> u32 {
     };
     let bytes = 2 * n;
     let total = pipe::WAIT_HEADER + bytes;
-    let heap = base::process_heap();
-    let buf = imports::RtlAllocateHeap(heap, 0, total as u64);
-    if buf == 0 {
+    let Some(wait) = HeapBlock::new(total as u64) else {
         return base::fail(err::NOT_ENOUGH_MEMORY);
-    }
+    };
+    let buf = wait.addr();
     // FILE_PIPE_WAIT_FOR_BUFFER: Timeout, NameLength, TimeoutSpecified.
     let (timeout, specified) = match timeout_ms {
         NMPWAIT_USE_DEFAULT_WAIT => (0i64, 0u8),
@@ -489,7 +485,6 @@ pub extern "system" fn WaitNamedPipeW(name: u64, timeout_ms: u32) -> u32 {
         s = imports::NtFsControlFile(root, 0, 0, 0, addr_of(&mut iosb), pipe::FSCTL_PIPE_WAIT, buf, total as u32, 0, 0);
         imports::NtClose(root);
     }
-    imports::RtlFreeHeap(heap, 0, buf);
     base::bool_of(s)
 }
 

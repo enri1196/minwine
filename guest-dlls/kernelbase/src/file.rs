@@ -11,7 +11,7 @@ use crate::base::{
     self, FALSE, INVALID_HANDLE_VALUE, IoStatus, NtPath, OBJ_CASE_INSENSITIVE, OBJ_INHERIT, ObjectAttributes, TRUE,
     Wide, bool_of, err, fail,
 };
-use crate::imports;
+use crate::imports::{self, HeapBlock};
 
 /// `CreateFile` flags (`FILE_FLAG_*`).
 mod flag {
@@ -653,19 +653,19 @@ pub extern "system" fn SetFileInformationByHandle(h: u64, class: u32, info: u64,
         return bool_of(set_info(h, nt, info, size));
     }
     // A full DOS path: convert it, then build the information again.
-    let Some(z) = base::Block::new(2 * (len as u64 + 1)) else { return fail(err::NOT_ENOUGH_MEMORY) };
-    ptr::copy(z.0, name, 2 * len as u64);
-    ptr::write_u16(z.0 + 2 * len as u64, 0);
-    let p = match NtPath::new(z.0) {
+    let Some(z) = HeapBlock::new(2 * (len as u64 + 1)) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    ptr::copy(z.addr(), name, 2 * len as u64);
+    ptr::write_u16(z.addr() + 2 * len as u64, 0);
+    let p = match NtPath::new(z.addr()) {
         Ok(p) => p,
         Err(s) => return bool_of(s),
     };
     let n = p.us.len as u64;
-    let Some(b) = base::Block::new(20 + n + 2) else { return fail(err::NOT_ENOUGH_MEMORY) };
-    ptr::copy(b.0, info, 16);
-    write_u32(b.0 + 16, n as u32);
-    ptr::copy(b.0 + 20, p.us.buf, n);
-    bool_of(set_info(h, nt, b.0, (20 + n) as u32))
+    let Some(b) = HeapBlock::new(20 + n + 2) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    ptr::copy(b.addr(), info, 16);
+    write_u32(b.addr() + 16, n as u32);
+    ptr::copy(b.addr() + 20, p.us.buf, n);
+    bool_of(set_info(h, nt, b.addr(), (20 + n) as u32))
 }
 
 /// `BOOL GetFileTime(HANDLE hFile, LPFILETIME lpCreationTime, LPFILETIME lpLastAccessTime,
@@ -778,25 +778,26 @@ pub extern "system" fn GetFinalPathNameByHandleW(h: u64, out: u64, size: u32, fl
         base::set_error(err::INVALID_PARAMETER);
         return 0;
     }
-    let Some(buf) = base::Block::new(16 + 2 * 32768) else {
+    let Some(buf) = HeapBlock::new(16 + 2 * 32768) else {
         base::set_error(err::NOT_ENOUGH_MEMORY);
         return 0;
     };
     // Keep file-handle/type validation: named synchronization objects also
     // have an ObjectNameInformation string, but cannot name a final file path.
     let mut iosb = IoStatus::default();
-    let s = imports::NtQueryInformationFile(h, addr_of(&mut iosb), buf.0, 16 + 2 * 32768, ic::FILE_NAME_INFORMATION);
+    let s =
+        imports::NtQueryInformationFile(h, addr_of(&mut iosb), buf.addr(), 16 + 2 * 32768, ic::FILE_NAME_INFORMATION);
     if s != 0 {
         base::nt_error(s);
         return 0;
     }
-    let s = imports::NtQueryObject(h, nt_types::file::object_class::NAME, buf.0, 16 + 2 * 32768, 0);
+    let s = imports::NtQueryObject(h, nt_types::file::object_class::NAME, buf.addr(), 16 + 2 * 32768, 0);
     if s != 0 {
         base::nt_error(s);
         return 0;
     }
-    let full = read_u64(buf.0 + 8);
-    let full_len = read_u16(buf.0) as usize / 2;
+    let full = read_u64(buf.addr() + 8);
+    let full_len = read_u16(buf.addr()) as usize / 2;
     let device = r"\Device\HarddiskVolume1";
     let prefix_len = device.len();
     if full_len < prefix_len
@@ -836,13 +837,13 @@ pub extern "system" fn GetFinalPathNameByHandleW(h: u64, out: u64, size: u32, fl
 /// `DWORD GetFinalPathNameByHandleA(...)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetFinalPathNameByHandleA(h: u64, out: u64, size: u32, flags: u32) -> u32 {
-    let Some(w) = base::Block::new(2 * 32800) else {
+    let Some(w) = HeapBlock::new(2 * 32800) else {
         base::set_error(err::NOT_ENOUGH_MEMORY);
         return 0;
     };
-    let n = GetFinalPathNameByHandleW(h, w.0, 32800, flags);
+    let n = GetFinalPathNameByHandleW(h, w.addr(), 32800, flags);
     if n == 0 || n >= 32800 {
         return n;
     }
-    base::to_ansi(w.0, n as usize, out, size as usize) as u32
+    base::to_ansi(w.addr(), n as usize, out, size as usize) as u32
 }

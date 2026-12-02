@@ -1,5 +1,6 @@
 //! Version-file APIs (D181): raw PE reads, never load/execute the target.
-use crate::base::{self, Block, Wide, err};
+use crate::base::{self, Wide, err};
+use crate::imports::HeapBlock;
 use crate::{file, process};
 use guest_common::ptr::{self, addr_of, read_u16, read_u32, write_u16, write_u32};
 // Shared with the host through `pe_core` (D673 item 5): kernelbase uses
@@ -7,11 +8,11 @@ use guest_common::ptr::{self, addr_of, read_u16, read_u32, write_u16, write_u32}
 pub(crate) use pe_core::resource_file;
 
 /// The whole file `name` names, for `CreateActCtx` too (D315).
-pub(crate) fn read_whole(name: u64, flags: u32) -> Option<(Block, u32)> {
+pub(crate) fn read_whole(name: u64, flags: u32) -> Option<(HeapBlock, u32)> {
     bytes(name, flags)
 }
 
-fn bytes(name: u64, flags: u32) -> Option<(Block, u32)> {
+fn bytes(name: u64, flags: u32) -> Option<(HeapBlock, u32)> {
     if name == 0 || read_u16(name) == 0 || flags & !7 != 0 {
         base::set_error(err::INVALID_PARAMETER);
         return None;
@@ -30,12 +31,12 @@ fn bytes(name: u64, flags: u32) -> Option<(Block, u32)> {
             base::set_error(err::NOT_ENOUGH_MEMORY);
             return None;
         }
-        let Some(b) = Block::new(len) else {
+        let Some(b) = HeapBlock::new(len) else {
             base::set_error(err::NOT_ENOUGH_MEMORY);
             return None;
         };
         let mut read = 0u32;
-        if file::ReadFile(h, b.0, len as u32, addr_of(&mut read), 0) == 0 {
+        if file::ReadFile(h, b.addr(), len as u32, addr_of(&mut read), 0) == 0 {
             return None;
         }
         if read as u64 != len {
@@ -49,9 +50,9 @@ fn bytes(name: u64, flags: u32) -> Option<(Block, u32)> {
     base::set_error(e);
     result
 }
-fn version(name: u64, flags: u32) -> Option<(Block, u32)> {
+fn version(name: u64, flags: u32) -> Option<(HeapBlock, u32)> {
     let (file, len) = bytes(name, flags)?;
-    let v = match resource_file::version(ptr::bytes(file.0, len as usize)) {
+    let v = match resource_file::version(ptr::bytes(file.addr(), len as usize)) {
         Ok(v) => v,
         Err(e) => {
             base::set_error(match e {
@@ -62,11 +63,11 @@ fn version(name: u64, flags: u32) -> Option<(Block, u32)> {
             return None;
         }
     };
-    let Some(out) = Block::new(v.len() as u64) else {
+    let Some(out) = HeapBlock::new(v.len() as u64) else {
         base::set_error(err::NOT_ENOUGH_MEMORY);
         return None;
     };
-    ptr::copy(out.0, v.as_ptr() as u64, v.len() as u64);
+    ptr::copy(out.addr(), v.as_ptr() as u64, v.len() as u64);
     Some((out, v.len() as u32))
 }
 #[unsafe(no_mangle)]
@@ -88,7 +89,7 @@ pub extern "system" fn GetFileVersionInfoExW(flags: u32, name: u64, _handle: u32
     let Some((data, n)) = version(name, flags) else {
         return 0;
     };
-    ptr::copy(out, data.0, len.min(n) as u64);
+    ptr::copy(out, data.addr(), len.min(n) as u64);
     1
 }
 #[unsafe(no_mangle)]
@@ -148,14 +149,14 @@ fn find_file(flags: u32, name: u64, app: u64, cur: u64, cur_len: u64, dest: u64,
     }
     let n = ptr::wcslen(app);
     let m = ptr::wcslen(name);
-    let Some(path) = Block::new(2 * (n + m + 2) as u64) else {
+    let Some(path) = HeapBlock::new(2 * (n + m + 2) as u64) else {
         base::set_error(err::NOT_ENOUGH_MEMORY);
         return 4;
     };
-    ptr::copy(path.0, app, 2 * n as u64);
-    write_u16(path.0 + 2 * n as u64, 92);
-    ptr::copy(path.0 + 2 * (n + 1) as u64, name, 2 * (m + 1) as u64);
-    let exists = crate::fileops::GetFileAttributesW(path.0) != u32::MAX;
+    ptr::copy(path.addr(), app, 2 * n as u64);
+    write_u16(path.addr() + 2 * n as u64, 92);
+    ptr::copy(path.addr() + 2 * (n + 1) as u64, name, 2 * (m + 1) as u64);
+    let exists = crate::fileops::GetFileAttributesW(path.addr()) != u32::MAX;
     let empty = [0u16];
     let cp = if exists { app } else { empty.as_ptr() as u64 };
     let cc = read_u32(cur_len);

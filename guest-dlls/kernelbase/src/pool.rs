@@ -7,7 +7,7 @@ use guest_common::pool::TP_IO_WIN32_CALLBACK;
 use guest_common::ptr::{addr_of, call1, call2, call6, read_u32, read_u64, write_u64};
 
 use crate::base::{self, FALSE, INVALID_HANDLE_VALUE, TRUE, err};
-use crate::imports;
+use crate::imports::{self, HeapBlock};
 
 /// A pointer for an `NTSTATUS` and its object: the object, or NULL with
 /// the last error set.
@@ -119,8 +119,10 @@ pub extern "system" fn CallbackMayRunLong(instance: u64) -> u32 {
 /// The simple callback behind `QueueUserWorkItem`: `Function(Context)`,
 /// then the closure ([function, context] on the process heap) goes.
 extern "system" fn work_item(_instance: u64, c: u64) {
+    // The closure `QueueUserWorkItem` posted is the callback's.
+    let closure = HeapBlock::from_raw(c);
     let (f, ctx) = (read_u64(c), read_u64(c + 8));
-    base::free(c);
+    drop(closure);
     call1(f, ctx);
 }
 
@@ -128,18 +130,18 @@ extern "system" fn work_item(_instance: u64, c: u64) {
 /// the default pool; the flags are hints.
 #[unsafe(no_mangle)]
 pub extern "system" fn QueueUserWorkItem(f: u64, ctx: u64, _flags: u32) -> u32 {
-    let c = base::alloc(16);
-    if c == 0 {
+    let Some(c) = HeapBlock::new(16) else {
         return base::fail(err::NOT_ENOUGH_MEMORY);
-    }
-    write_u64(c, f);
-    write_u64(c + 8, ctx);
-    let s = imports::TpSimpleTryPost(work_item as *const () as u64, c, 0);
+    };
+    write_u64(c.addr(), f);
+    write_u64(c.addr() + 8, ctx);
+    let s = imports::TpSimpleTryPost(work_item as *const () as u64, c.addr(), 0);
     if s != 0 {
-        base::free(c);
         base::nt_error(s);
         return FALSE;
     }
+    // Posted: `work_item` takes it.
+    let _ = c.into_raw();
     TRUE
 }
 
@@ -184,7 +186,7 @@ extern "system" fn wait_item(_instance: u64, r: u64, _wait: u64, result: u64) {
     write_u64(r + reg::RUNNING, 0);
     if read_u64(r + reg::FREE_AFTER) != 0 {
         // Unregistered from inside the callback.
-        base::free(r);
+        drop(HeapBlock::from_raw(r));
     } else if read_u64(r + reg::FLAGS) & WT_EXECUTEONLYONCE == 0 {
         arm(r);
     }
@@ -204,10 +206,10 @@ pub extern "system" fn RegisterWaitForSingleObject(
     if out == 0 || callback == 0 {
         return base::fail(err::INVALID_PARAMETER);
     }
-    let r = imports::RtlAllocateHeap(base::process_heap(), 0x8, reg::SIZE);
-    if r == 0 {
+    let Some(registration) = HeapBlock::new_zeroed(reg::SIZE) else {
         return base::fail(err::NOT_ENOUGH_MEMORY);
-    }
+    };
+    let r = registration.addr();
     write_u64(r + reg::CALLBACK, callback);
     write_u64(r + reg::CONTEXT, ctx);
     write_u64(r + reg::FLAGS, flags as u64);
@@ -216,12 +218,12 @@ pub extern "system" fn RegisterWaitForSingleObject(
     let mut w = 0u64;
     let s = imports::TpAllocWait(addr_of(&mut w), wait_item as *const () as u64, r, 0);
     if s != 0 {
-        base::free(r);
         base::nt_error(s);
         return FALSE;
     }
     write_u64(r + reg::WAIT, w);
-    write_u64(out, r);
+    // The program's handle until `UnregisterWaitEx`.
+    write_u64(out, registration.into_raw());
     arm(r);
     TRUE
 }
@@ -249,7 +251,7 @@ pub extern "system" fn UnregisterWaitEx(r: u64, event: u64) -> u32 {
     if inside {
         write_u64(r + reg::FREE_AFTER, 1);
     } else {
-        base::free(r);
+        drop(HeapBlock::from_raw(r));
     }
     TRUE
 }

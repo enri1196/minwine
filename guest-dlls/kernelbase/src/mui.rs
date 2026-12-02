@@ -15,9 +15,10 @@
 use rtl::mui::{self, Config, InfoFile, Write};
 use shell::indirect::{self, Indirect};
 
-use crate::base::{self, Block, err};
+use crate::base::{self, err};
 use crate::file_version::{read_whole, resource_file};
 use crate::imports;
+use crate::imports::HeapBlock;
 use guest_common::ptr::{self, addr_of, read_u16, read_u32, write_u16, write_u32};
 
 const NO_MORE_FILES: u32 = 18;
@@ -84,7 +85,7 @@ pub extern "system" fn GetFileMUIInfo(flags: u32, path: u64, info: u64, pcb: u64
         write_u32(pcb, 0);
         return base::fail(e);
     };
-    let bytes = ptr::bytes(file.0, len as usize);
+    let bytes = ptr::bytes(file.addr(), len as usize);
     let what = match config_of(bytes) {
         Some(c) => InfoFile::Mui(c),
         None => InfoFile::Plain { resources: resource_file::has_resources(bytes).unwrap_or(false) },
@@ -236,8 +237,8 @@ pub extern "system" fn SHLoadIndirectString(src: u64, out: u64, cch: u32, _reser
     if out == 0 || cch == 0 || src == 0 {
         return E_FAIL;
     }
-    let Some(text) = Block::new(2 * 4096) else { return 0x8007_000E };
-    let t = ptr::u16_slice_mut(text.0, 4096);
+    let Some(text) = HeapBlock::new(2 * 4096) else { return 0x8007_000E };
+    let t = ptr::u16_slice_mut(text.addr(), 4096);
     let Some(n) = units(src, t) else {
         write_u16(out, 0);
         return E_FAIL;
@@ -315,20 +316,20 @@ pub extern "system" fn RegLoadMUIStringW(
     if kind != REG_SZ && kind != REG_EXPAND_SZ {
         return INVALID_DATA;
     }
-    let Some(data) = Block::new(u64::from(size) + 4) else { return err::NOT_ENOUGH_MEMORY };
-    let e = crate::registry::RegQueryValueExW(key, value, 0, addr_of(&mut kind), data.0, addr_of(&mut size));
+    let Some(data) = HeapBlock::new(u64::from(size) + 4) else { return err::NOT_ENOUGH_MEMORY };
+    let e = crate::registry::RegQueryValueExW(key, value, 0, addr_of(&mut kind), data.addr(), addr_of(&mut size));
     if e != 0 {
         return e;
     }
     // Terminate what the value holds.
-    ptr::write_u8(data.0 + u64::from(size), 0);
-    ptr::write_u8(data.0 + u64::from(size) + 1, 0);
-    let Some(text) = Block::new(2 * 4096) else { return err::NOT_ENOUGH_MEMORY };
-    let k = crate::env::ExpandEnvironmentStringsW(data.0, text.0, 4096);
+    ptr::write_u8(data.addr() + u64::from(size), 0);
+    ptr::write_u8(data.addr() + u64::from(size) + 1, 0);
+    let Some(text) = HeapBlock::new(2 * 4096) else { return err::NOT_ENOUGH_MEMORY };
+    let k = crate::env::ExpandEnvironmentStringsW(data.addr(), text.addr(), 4096);
     if k == 0 || k > 4096 {
         return INVALID_DATA;
     }
-    let t = ptr::u16_slice_mut(text.0, k as usize - 1);
+    let t = ptr::u16_slice_mut(text.addr(), k as usize - 1);
     let (file, id) = match indirect::parse(&*t) {
         Indirect::Resource { file, id, .. } if id < 0 => (file, id.unsigned_abs()),
         Indirect::Package => return NOT_FOUND,

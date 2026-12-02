@@ -6,7 +6,7 @@ use guest_common::ptr::{self, addr_of, read_u16, read_u64, write_u16};
 use nt_types::layout::{peb, process_parameters as pp};
 use nt_types::{Handle, NtStatus};
 
-use crate::imports;
+use crate::imports::{self, HeapBlock};
 
 /// Win32 error codes (`winerror.h`).
 pub mod err {
@@ -80,36 +80,7 @@ pub fn params() -> u64 {
     read_u64(peb_addr() + peb::PROCESS_PARAMETERS as u64)
 }
 
-pub fn process_heap() -> u64 {
-    read_u64(peb_addr() + peb::PROCESS_HEAP as u64)
-}
-
-/// Allocate from the process heap (0 on failure).
-pub fn alloc(size: u64) -> u64 {
-    imports::RtlAllocateHeap(process_heap(), 0, size)
-}
-
-pub fn free(p: u64) {
-    if p != 0 {
-        imports::RtlFreeHeap(process_heap(), 0, p);
-    }
-}
-
-/// A process-heap block, freed on drop.
-pub struct Block(pub u64);
-
-impl Block {
-    pub fn new(size: u64) -> Option<Block> {
-        let p = alloc(size.max(1));
-        (p != 0).then_some(Block(p))
-    }
-}
-
-impl Drop for Block {
-    fn drop(&mut self) {
-        free(self.0)
-    }
-}
+pub use guest_common::heap::process_heap;
 
 /// A `UNICODE_STRING` on the stack.
 #[repr(C)]
@@ -239,7 +210,7 @@ pub static FILE_APIS_ANSI: core::sync::atomic::AtomicBool = core::sync::atomic::
 
 /// A NUL-terminated UTF-16 copy of an ANSI string, on the process heap.
 pub struct Wide {
-    block: Option<Block>,
+    block: Option<HeapBlock>,
 }
 
 impl Wide {
@@ -255,8 +226,8 @@ impl Wide {
     pub fn from_ansi_len(s: u64, n: usize) -> Option<Wide> {
         // Through the ANSI code page (D314).
         let units = crate::ansi::decode_len(s, n);
-        let b = Block::new(2 * (units as u64 + 1))?;
-        let mut at = b.0;
+        let b = HeapBlock::new(2 * (units as u64 + 1))?;
+        let mut at = b.addr();
         crate::ansi::decode(s, n, |u| {
             write_u16(at, u);
             at += 2;
@@ -266,7 +237,7 @@ impl Wide {
     }
 
     pub fn ptr(&self) -> u64 {
-        self.block.as_ref().map_or(0, |b| b.0)
+        self.block.as_ref().map_or(0, HeapBlock::addr)
     }
 }
 

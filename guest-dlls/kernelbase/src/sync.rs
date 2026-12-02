@@ -10,7 +10,7 @@ use nt_types::NtStatus;
 use nt_types::sync::{event, mutant, semaphore, timer};
 
 use crate::base::{self, FALSE, OBJ_INHERIT, ObjectAttributes, TRUE, UnicodeString, Wide, err};
-use crate::imports;
+use crate::imports::{self, HeapBlock};
 
 /// `INFINITE`.
 pub const INFINITE: u32 = u32::MAX;
@@ -66,7 +66,7 @@ const SESSION: &str = "\\Sessions\\1\\BaseNamedObjects\\";
 /// A named object's NT name, on the process heap.
 struct ObjectName {
     /// Holds the name `us` points at.
-    _block: base::Block,
+    _block: HeapBlock,
     us: UnicodeString,
 }
 
@@ -98,12 +98,12 @@ impl ObjectName {
         if units > 0x7FFE {
             return Err(err::FILENAME_EXCED_RANGE);
         }
-        let block = base::Block::new(2 * units as u64).ok_or(err::NOT_ENOUGH_MEMORY)?;
+        let block = HeapBlock::new(2 * units as u64).ok_or(err::NOT_ENOUGH_MEMORY)?;
         for (i, b) in dir.bytes().enumerate() {
-            ptr::write_u16(block.0 + 2 * i as u64, b as u16);
+            ptr::write_u16(block.addr() + 2 * i as u64, b as u16);
         }
-        ptr::copy(block.0 + 2 * dir.len() as u64, name + 2 * skip as u64, 2 * (n - skip) as u64);
-        let us = UnicodeString::counted(block.0, units);
+        ptr::copy(block.addr() + 2 * dir.len() as u64, name + 2 * skip as u64, 2 * (n - skip) as u64);
+        let us = UnicodeString::counted(block.addr(), units);
         Ok(Some(ObjectName { _block: block, us }))
     }
 }

@@ -33,8 +33,8 @@ use nt_types::console::{
 };
 use nt_types::{NtStatus, RawCall, Sysno};
 
-use crate::base::{self, Block, FALSE, INVALID_HANDLE_VALUE, IoStatus, TRUE, bool_of, err, fail};
-use crate::imports;
+use crate::base::{self, FALSE, INVALID_HANDLE_VALUE, IoStatus, TRUE, bool_of, err, fail};
+use crate::imports::{self, HeapBlock};
 
 /// Define console functions that fail with `$e`, returning `$r`: D57's
 /// answers, for the calls later slices implement.
@@ -193,8 +193,8 @@ fn title_a(which: u32, buf: u64, n: u32) -> u32 {
     if n == 0 {
         return 0;
     }
-    let Some(units) = Block::new(2 * u64::from(len) + 2) else { return fail(err::NOT_ENOUGH_MEMORY) };
-    let s = call(0, op::GET_TITLE, addr_of(&mut w), 4, units.0, 2 * len as usize, addr_of(&mut len));
+    let Some(units) = HeapBlock::new(2 * u64::from(len) + 2) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    let s = call(0, op::GET_TITLE, addr_of(&mut w), 4, units.addr(), 2 * len as usize, addr_of(&mut len));
     if !ok(s) {
         base::nt_error(s);
         return 0;
@@ -204,13 +204,13 @@ fn title_a(which: u32, buf: u64, n: u32) -> u32 {
         return 0;
     }
     let cp = GetConsoleCP();
-    let need = crate::string::WideCharToMultiByte(cp, 0, units.0, len as i32, 0, 0, 0, 0);
+    let need = crate::string::WideCharToMultiByte(cp, 0, units.addr(), len as i32, 0, 0, 0, 0);
     if need <= 0 || need as u32 + 1 > n {
         write_u8(buf, 0);
         base::set_error(err::SUCCESS);
         return 0;
     }
-    crate::string::WideCharToMultiByte(cp, 0, units.0, len as i32, buf, need, 0, 0);
+    crate::string::WideCharToMultiByte(cp, 0, units.addr(), len as i32, buf, need, 0, 0);
     write_u8(buf + need as u64, 0);
     need as u32
 }
@@ -269,9 +269,9 @@ pub extern "system" fn SetConsoleTitleA(t: u64) -> u32 {
     if units <= 0 {
         return FALSE;
     }
-    let Some(w) = Block::new(2 * units as u64) else { return fail(err::NOT_ENOUGH_MEMORY) };
-    crate::string::MultiByteToWideChar(cp, 0, t, n as i32, w.0, units);
-    bool_of(call(0, op::SET_TITLE, w.0, 2 * (units as usize).min(MAX_TITLE), 0, 0, 0))
+    let Some(w) = HeapBlock::new(2 * units as u64) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    crate::string::MultiByteToWideChar(cp, 0, t, n as i32, w.addr(), units);
+    bool_of(call(0, op::SET_TITLE, w.addr(), 2 * (units as usize).min(MAX_TITLE), 0, 0, 0))
 }
 
 /// `BOOL GetConsoleScreenBufferInfo(HANDLE, PCONSOLE_SCREEN_BUFFER_INFO)`
@@ -467,7 +467,7 @@ fn write_output(h: u64, buf: u64, n: u32, coord: u32, written: u64, opn: u32, fl
     }
     let head = if flags.is_some() { 8 } else { 4 };
     let per = (MAX_TRANSFER as usize - head) / unit;
-    let Some(block) = Block::new((head + per.min(n as usize) * unit) as u64) else {
+    let Some(block) = HeapBlock::new((head + per.min(n as usize) * unit) as u64) else {
         return fail(err::NOT_ENOUGH_MEMORY);
     };
     let width = if n as usize > per { buffer_width(h) } else { None };
@@ -475,13 +475,13 @@ fn write_output(h: u64, buf: u64, n: u32, coord: u32, written: u64, opn: u32, fl
     loop {
         let take = (n as usize - at).min(per);
         let c = width.map_or(coord, |w| advance(coord, at, w));
-        write_u32(block.0, c);
+        write_u32(block.addr(), c);
         if let Some(f) = flags {
-            write_u32(block.0 + 4, f);
+            write_u32(block.addr() + 4, f);
         }
-        ptr::copy(block.0 + head as u64, buf + (at * unit) as u64, (take * unit) as u64);
+        ptr::copy(block.addr() + head as u64, buf + (at * unit) as u64, (take * unit) as u64);
         let mut done = 0u32;
-        let s = call(h, opn, block.0, head + take * unit, 0, 0, addr_of(&mut done));
+        let s = call(h, opn, block.addr(), head + take * unit, 0, 0, addr_of(&mut done));
         if !ok(s) {
             if total > 0 {
                 break;
@@ -588,7 +588,7 @@ fn rect_io(h: u64, buf: u64, size: u32, coord: u32, region: u64, flags: u32, wri
     let max_cells = (MAX_TRANSFER as usize - 12) / 4;
     let cols = width.min(max_cells);
     let rows = (max_cells / cols).max(1);
-    let Some(block) = Block::new(12 + 4 * (cols * rows) as u64) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    let Some(block) = HeapBlock::new(12 + 4 * (cols * rows) as u64) else { return fail(err::NOT_ENOUGH_MEMORY) };
     let mut union: Option<[i32; 4]> = None;
     let mut first: Option<[i32; 4]> = None;
     let mut y = lim[1];
@@ -600,22 +600,22 @@ fn rect_io(h: u64, buf: u64, size: u32, coord: u32, region: u64, flags: u32, wri
             let tile = [x, y, x1, y1];
             let cell_at = |xx: i32, yy: i32| buf + 4 * ((cy + yy - req[1]) * sx + (cx + xx - req[0])) as u64;
             let mut clipped = [0u16; 4];
-            write_rect(block.0, tile);
-            write_u32(block.0 + 8, flags);
+            write_rect(block.addr(), tile);
+            write_u32(block.addr() + 8, flags);
             let s = if write {
                 let mut k = 0u64;
                 for yy in y..=y1 {
                     for xx in x..=x1 {
-                        write_u32(block.0 + 12 + 4 * k, read_u32(cell_at(xx, yy)));
+                        write_u32(block.addr() + 12 + 4 * k, read_u32(cell_at(xx, yy)));
                         k += 1;
                     }
                 }
-                call(h, output_op::WRITE_RECT, block.0, 12 + 4 * k as usize, addr_of(&mut clipped), 8, 0)
+                call(h, output_op::WRITE_RECT, block.addr(), 12 + 4 * k as usize, addr_of(&mut clipped), 8, 0)
             } else {
                 let n = 8 + 4 * ((x1 - x + 1) * (y1 - y + 1)) as usize;
-                let s = call(h, output_op::READ_RECT, block.0, 12, block.0, n, 0);
+                let s = call(h, output_op::READ_RECT, block.addr(), 12, block.addr(), n, 0);
                 if ok(s) {
-                    ptr::copy(addr_of(&mut clipped), block.0, 8);
+                    ptr::copy(addr_of(&mut clipped), block.addr(), 8);
                 }
                 s
             };
@@ -629,7 +629,7 @@ fn rect_io(h: u64, buf: u64, size: u32, coord: u32, region: u64, flags: u32, wri
                     let mut k = 0u64;
                     for yy in c[1]..=c[3] {
                         for xx in c[0]..=c[2] {
-                            write_u32(cell_at(xx, yy), read_u32(block.0 + 8 + 4 * k));
+                            write_u32(cell_at(xx, yy), read_u32(block.addr() + 8 + 4 * k));
                             k += 1;
                         }
                     }
@@ -742,17 +742,17 @@ fn read_console(h: u64, buf: u64, n: u32, read: u64, control: u64, ansi: bool) -
         initial = (read_u32(control + 4) as usize).min(cap);
         wakeup = read_u32(control + 8);
     }
-    let Some(hdr) = Block::new((rh::SIZE + 2 * initial) as u64) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    let Some(hdr) = HeapBlock::new((rh::SIZE + 2 * initial) as u64) else { return fail(err::NOT_ENOUGH_MEMORY) };
     let mut iosb = IoStatus::default();
-    write_u32(hdr.0 + rh::FLAGS as u64, if ansi { rf::ANSI } else { 0 });
-    write_u32(hdr.0 + rh::INITIAL as u64, initial as u32);
-    write_u32(hdr.0 + rh::WAKEUP_MASK as u64, wakeup);
-    write_u32(hdr.0 + 12, 0);
-    write_u64(hdr.0 + rh::IO_STATUS as u64, addr_of(&mut iosb));
+    write_u32(hdr.addr() + rh::FLAGS as u64, if ansi { rf::ANSI } else { 0 });
+    write_u32(hdr.addr() + rh::INITIAL as u64, initial as u32);
+    write_u32(hdr.addr() + rh::WAKEUP_MASK as u64, wakeup);
+    write_u32(hdr.addr() + 12, 0);
+    write_u64(hdr.addr() + rh::IO_STATUS as u64, addr_of(&mut iosb));
     if initial > 0 {
-        ptr::copy(hdr.0 + rh::SIZE as u64, buf, 2 * initial as u64);
+        ptr::copy(hdr.addr() + rh::SIZE as u64, buf, 2 * initial as u64);
     }
-    let s = call(h, input_op::READ, hdr.0, rh::SIZE + 2 * initial, buf, cap * unit, 0);
+    let s = call(h, input_op::READ, hdr.addr(), rh::SIZE + 2 * initial, buf, cap * unit, 0);
     let got = if s == STATUS_READ_ABORTED {
         base::set_error(OPERATION_ABORTED);
         0
@@ -875,14 +875,14 @@ fn write_input(h: u64, buf: u64, n: u32, written: u64, ansi: bool) -> u32 {
         return fail(err::NOACCESS);
     }
     let per = (MAX_TRANSFER as usize - 4) / INPUT_RECORD_SIZE;
-    let Some(block) = Block::new((4 + per * INPUT_RECORD_SIZE) as u64) else { return fail(err::NOT_ENOUGH_MEMORY) };
-    write_u32(block.0, if ansi { rf::ANSI } else { 0 });
+    let Some(block) = HeapBlock::new((4 + per * INPUT_RECORD_SIZE) as u64) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    write_u32(block.addr(), if ansi { rf::ANSI } else { 0 });
     let mut done = 0usize;
     loop {
         let k = (n as usize - done).min(per);
-        ptr::copy(block.0 + 4, buf + (done * INPUT_RECORD_SIZE) as u64, (k * INPUT_RECORD_SIZE) as u64);
+        ptr::copy(block.addr() + 4, buf + (done * INPUT_RECORD_SIZE) as u64, (k * INPUT_RECORD_SIZE) as u64);
         let mut count = 0u32;
-        let s = call(h, input_op::WRITE_INPUT, block.0, 4 + k * INPUT_RECORD_SIZE, 0, 0, addr_of(&mut count));
+        let s = call(h, input_op::WRITE_INPUT, block.addr(), 4 + k * INPUT_RECORD_SIZE, 0, 0, addr_of(&mut count));
         if !ok(s) {
             return bool_of(s);
         }

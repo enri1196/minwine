@@ -9,9 +9,10 @@ use guest_common::ptr::{self, addr_of, read_u32, write_u32, write_u64};
 use nt_types::NtStatus;
 use nt_types::file::{access as acc, attribute, fsctl, info_class as ic};
 
-use crate::base::{self, Block, IoStatus, err};
+use crate::base::{self, IoStatus, err};
 use crate::file;
 use crate::imports;
+use crate::imports::HeapBlock;
 
 /// The chunk Windows copies (r1: one call per 1 MiB).
 const CHUNK: u64 = 1 << 20;
@@ -92,7 +93,7 @@ struct Copy {
     src: u64,
     dst: u64,
     size: u64,
-    msg: Option<Block>,
+    msg: Option<HeapBlock>,
 }
 
 impl Copy {
@@ -122,7 +123,7 @@ impl Copy {
         if routine == 0 {
             return Next::Go;
         }
-        let Some(m) = self.msg.as_ref().map(|b| b.0) else { return Next::Go };
+        let Some(m) = self.msg.as_ref().map(|b| b.addr()) else { return Next::Go };
         ptr::fill(m, C2_MESSAGE, 0);
         write_u32(m, kind);
         write_u32(m + 8, 1); // dwStreamNumber
@@ -158,7 +159,7 @@ impl Copy {
 
 /// Copy `[off, off + n)`: on the host, or through a read and a write.
 /// Returns the bytes copied (fewer at the source's end) or the status.
-fn chunk(src: u64, dst: u64, off: u64, n: u64, buf: &mut Option<Block>) -> Result<u64, u32> {
+fn chunk(src: u64, dst: u64, off: u64, n: u64, buf: &mut Option<HeapBlock>) -> Result<u64, u32> {
     let mut input = [src, off, off, n];
     let mut iosb = IoStatus::default();
     let s = imports::NtFsControlFile(
@@ -181,9 +182,9 @@ fn chunk(src: u64, dst: u64, off: u64, n: u64, buf: &mut Option<Block>) -> Resul
     }
     // Refused (not two host files): read and write.
     if buf.is_none() {
-        *buf = Some(Block::new(CHUNK).ok_or(NtStatus::NO_MEMORY.to_raw())?);
+        *buf = Some(HeapBlock::new(CHUNK).ok_or(NtStatus::NO_MEMORY.to_raw())?);
     }
-    let b = buf.as_ref().expect("allocated").0;
+    let b = buf.as_ref().expect("allocated").addr();
     let mut at = off as i64;
     let mut iosb = IoStatus::default();
     let s = imports::NtReadFile(src, 0, 0, 0, addr_of(&mut iosb), b, n as u32, addr_of(&mut at), 0);
@@ -250,7 +251,7 @@ fn copy_open(src: u64, to: u64, flags: u32, rep: Reporter, cancel: u64) -> Resul
         return Err(ptr::last_error());
     }
     let msg = match rep {
-        Reporter::Two { .. } => Block::new(C2_MESSAGE),
+        Reporter::Two { .. } => HeapBlock::new(C2_MESSAGE),
         _ => None,
     };
     let mut c = Copy { rep, cancel, src, dst, size, msg };

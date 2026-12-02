@@ -121,6 +121,19 @@ pub extern "system" fn GetProcessHeap() -> u64 {
     base::process_heap()
 }
 
+/// `BOOL FreeEnvironmentStringsW(LPWCH penv)`: the process-heap block
+/// `GetEnvironmentStringsW` made.
+#[unsafe(no_mangle)]
+pub extern "system" fn FreeEnvironmentStringsW(p: u64) -> u32 {
+    HeapFree(base::process_heap(), 0, p)
+}
+
+/// `BOOL FreeEnvironmentStringsA(LPCH penv)`: as the W form.
+#[unsafe(no_mangle)]
+pub extern "system" fn FreeEnvironmentStringsA(p: u64) -> u32 {
+    HeapFree(base::process_heap(), 0, p)
+}
+
 /// `DWORD GetProcessHeaps(DWORD NumberOfHeaps, PHANDLE ProcessHeaps)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetProcessHeaps(n: u32, heaps: u64) -> u32 {
@@ -248,6 +261,10 @@ fn local_of(h: u64) -> Option<Local> {
 fn lock_count(block: u64) -> u32 {
     read_u32(block + 8)
 }
+
+// The blocks kernelbase itself hands out to be freed with `LocalFree`
+// (`LocalBlock`, D673 item 1).
+guest_common::local_mem!(local_alloc, local_realloc, local_free);
 
 fn local_alloc(flags: u32, size: u64) -> u64 {
     let zero = if flags & LMEM_ZEROINIT != 0 { HEAP_ZERO_MEMORY } else { 0 };
