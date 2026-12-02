@@ -28,7 +28,9 @@
 //! division fault, `arch_prctl(2)` (the GS base).
 //!
 //! `SIGWINCH` ([`watch_window_size`], D652 item 4) only signals an eventfd:
-//! the console's watcher thread does the rest.
+//! the console's watcher thread does the rest. So do `SIGINT` and `SIGHUP`
+//! in a process attached to a console ([`watch_control`], D654 item 3),
+//! which also note which came in an atomic.
 
 use std::cell::Cell;
 use std::io;
@@ -854,6 +856,81 @@ pub fn watch_window_size(fd: std::os::fd::BorrowedFd<'_>) -> io::Result<()> {
         return Err(io::Error::last_os_error());
     }
     Ok(())
+}
+
+/// The eventfd `SIGINT` and `SIGHUP` signal (-1: none), and which of them
+/// came since [`take_control_signals`] last looked (D654 item 3).
+static CONTROL_FD: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(-1);
+static CONTROL_PENDING: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+const SIGHUP: i32 = 1;
+const SIGINT: i32 = 2;
+
+extern "C" fn on_control(sig: i32, _info: *mut core::ffi::c_void, _ctx: *mut core::ffi::c_void) {
+    let bit = if sig == SIGINT { 1 } else { 2 };
+    // A lock-free atomic: async-signal-safe.
+    CONTROL_PENDING.fetch_or(bit, core::sync::atomic::Ordering::AcqRel);
+    let fd = CONTROL_FD.load(core::sync::atomic::Ordering::Acquire);
+    if fd < 0 {
+        return;
+    }
+    // SAFETY: __errno_location returns this thread's errno, always valid.
+    let errno_at = unsafe { __errno_location() };
+    // SAFETY: errno is this thread's; it is put back after the write.
+    let errno = unsafe { *errno_at };
+    let one = 1u64.to_ne_bytes();
+    // SAFETY: write(2) is async-signal-safe; `one` is live.
+    unsafe { write(fd, one.as_ptr().cast(), one.len()) };
+    // SAFETY: as above.
+    unsafe { *errno_at = errno };
+}
+
+/// The control signals a process attached to a console caught (D654 item
+/// 3).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ControlSignals {
+    /// `SIGINT`: the terminal's Ctrl-C while `ISIG` is on, or a `kill`.
+    pub interrupt: bool,
+    /// `SIGHUP`: the terminal hung up.
+    pub hangup: bool,
+}
+
+/// A process attached to a console catches `SIGINT` and `SIGHUP` (D654
+/// item 3): the handler only notes which came and signals the eventfd
+/// `fd` (duplicated here and kept), which the console's watcher waits on;
+/// the watcher raises the control event. Async-signal-safe: an atomic and
+/// `write(2)`. Restarts what it interrupts. A process without a console
+/// never calls this and keeps the default actions (a `SIGINT` death is
+/// `STATUS_CONTROL_C_EXIT` to its parent, D280). A child starts with the
+/// default actions (`CLONE_CLEAR_SIGHANDLER`) and installs its own when it
+/// attaches. A second call replaces the eventfd.
+pub fn watch_control(fd: std::os::fd::BorrowedFd<'_>) -> io::Result<()> {
+    use std::os::fd::IntoRawFd;
+    let raw = fd.try_clone_to_owned()?.into_raw_fd();
+    // A replaced eventfd stays open: a handler running now may still write
+    // to it (only tests replace it).
+    CONTROL_FD.store(raw, core::sync::atomic::Ordering::Release);
+    let handler: extern "C" fn(i32, *mut core::ffi::c_void, *mut core::ffi::c_void) = on_control;
+    let act = SigAction {
+        handler: handler as usize,
+        mask: [0; 16],
+        flags: SA_SIGINFO | SA_ONSTACK | SA_RESTART,
+        restorer: 0,
+    };
+    for sig in [SIGINT, SIGHUP] {
+        // SAFETY: `act` is a valid `struct sigaction` whose handler is an
+        // async-signal-safe `extern "C"` function with the SA_SIGINFO
+        // signature.
+        if unsafe { sigaction(sig, &act, core::ptr::null_mut()) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}
+
+/// Which control signals came since the last look (and forget them).
+pub fn take_control_signals() -> ControlSignals {
+    let v = CONTROL_PENDING.swap(0, core::sync::atomic::Ordering::AcqRel);
+    ControlSignals { interrupt: v & 1 != 0, hangup: v & 2 != 0 }
 }
 
 #[cfg(test)]

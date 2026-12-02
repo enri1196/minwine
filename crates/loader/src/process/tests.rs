@@ -188,6 +188,9 @@ fn process_parameters_layout() {
     assert_eq!(u64_at(&b, pp::CURRENT_DIRECTORY_HANDLE), 0x10);
     assert_eq!(u64_at(&b, pp::CONSOLE_HANDLE), nt_types::console::CONNECTION_MARKER, "D651 item 1");
     assert_eq!(u64_at(&b, pp::CONSOLE_FLAGS), 0);
+    p.console_flags = pp::CONSOLE_IGNORE_CTRL_C;
+    let b = process_parameters(&p, base).unwrap();
+    assert_eq!(u64_at(&b, pp::CONSOLE_FLAGS), 1, "D654 item 2: CREATE_NEW_PROCESS_GROUP");
     assert_eq!(unicode_at(&b, base, pp::CURRENT_DIRECTORY_DOS_PATH), (r"C:\work\".into(), 520));
     assert_eq!(unicode_at(&b, base, pp::IMAGE_PATH_NAME).0, r"C:\app\t.exe");
     assert_eq!(unicode_at(&b, base, pp::COMMAND_LINE).0, r"C:\app\t.exe a");

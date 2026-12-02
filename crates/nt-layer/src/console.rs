@@ -27,11 +27,13 @@
 //! | 8 | version ([`VERSION`]) |
 //! | 12 | record size ([`RECORD_SIZE`]) |
 //! | 64 | the mutex (`pthread_mutex_t`) |
-//! | 128.. | the input mode, the active screen buffer, code pages, the output side's owner flag, the terminal's SGR state, the cursor-known flag, the terminal's last known size, title lengths, termios saved and owner, attached count |
+//! | 128.. | the input mode, the active screen buffer, code pages, the output side's owner flag, the terminal's SGR state, the cursor-known flag, the input side's owner flag, the terminal's last known size, title lengths, termios saved and owner, attached count |
 //! | 196.. | the input queue's head and length, the Ctrl-C count, parked cursor reports, the VT parser's pending bytes (D652) |
 //! | 320 | the saved termios (64 bytes) |
 //! | 512 | the attached processes: [`MAX_LISTED`] pairs (Windows id, host id) |
 //! | 2560 | their start times (`u64` clock ticks), [`MAX_LISTED`] |
+//! | 4608 | their console process groups (`u32`), [`MAX_LISTED`] (D654 item 3) |
+//! | 5632 | their pending control events (`u32`, bit `1 << event`; a futex word), [`MAX_LISTED`] (D654 item 4) |
 //! | 8192 | the title, [`MAX_TITLE`] UTF-16 units |
 //! | 8192 + 65536 | the original title, [`MAX_TITLE`] units |
 //! | 8192 + 131072 | the input queue: [`QUEUE_CAP`] `INPUT_RECORD`s (20 bytes) |
@@ -64,11 +66,20 @@
 //! belongs to the handle object ([`ConsoleHandle::remainder`]): in-process
 //! duplicates share it; a fresh `CONIN$` open and a child's inherited copy
 //! are other objects (r3 `pending-*`, D660).
+//!
+//! **Control events** (D654): each listed process has a console process
+//! group and a word of pending events in the record. A process raises an
+//! event ([`Console::raise`]) by setting the bit in the target processes'
+//! words and waking each word's futex; the runtime's control watcher of
+//! each process waits on its own word ([`Console::take_events`]) and
+//! starts a guest thread at kernelbase's `CtrlRoutine` for each event. A
+//! dead or free slot's events are dropped: its word is cleared when the
+//! slot is freed or taken again.
 
 use std::collections::HashSet;
 use std::io::Write;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use guest_mem::GuestPtr;
@@ -90,8 +101,9 @@ pub mod vt;
 pub const MAGIC: [u8; 8] = *b"MWCONSL1";
 /// The record's layout version; a child refuses another (2 since D652's
 /// input queue, parser state and attached start times; 3 since D653's
-/// screen buffers).
-pub const VERSION: u32 = 3;
+/// screen buffers; 4 since D654's process groups, pending control events
+/// and input-owner flag).
+pub const VERSION: u32 = 4;
 /// The most attached processes the record lists.
 pub const MAX_LISTED: usize = 256;
 /// The most records the input queue holds (D652 item 2).
@@ -117,6 +129,10 @@ mod at {
     /// The active buffer's cursor matches the terminal's: a console on a
     /// user's terminal starts without it (D653 item 3).
     pub const CURSOR_KNOWN: usize = 156;
+    /// minwine owns the terminal's input side (`ISIG` off, D652 item 1):
+    /// a Ctrl-C reaches it as a byte only, so the console watchers read
+    /// the terminal for it while nothing else does (D654 item 3).
+    pub const INPUT_OWNED: usize = 160;
     pub const TERMINAL: usize = 172;
     pub const TITLE_LEN: usize = 176;
     pub const ORIGINAL_LEN: usize = 180;
@@ -146,6 +162,15 @@ mod at {
     /// Each listed process's start time in clock ticks (`u64`): with the
     /// host id, an identity a reused pid does not match.
     pub const STARTS: usize = ATTACHED + 8 * super::MAX_LISTED;
+    /// Each listed process's console process group (D654 item 3): the
+    /// Windows id of the group's leader, a process created with
+    /// `CREATE_NEW_PROCESS_GROUP`, or 0 for the console's first process
+    /// and those that inherit its group.
+    pub const GROUPS: usize = STARTS + 8 * super::MAX_LISTED;
+    /// Each listed process's pending control events, bit `1 << event`
+    /// ([`super::events`]); a futex word its control watcher waits on
+    /// (D654 item 4).
+    pub const EVENTS: usize = GROUPS + 4 * super::MAX_LISTED;
     pub const TITLE: usize = 8192;
     pub const ORIGINAL: usize = TITLE + 2 * super::MAX_TITLE + 2;
     pub const QUEUE: usize = ORIGINAL + 2 * super::MAX_TITLE + 2;
@@ -206,10 +231,25 @@ pub const MAX_SCREENS: usize = 8;
 /// terminal larger than it gives a buffer of fewer rows (D653 item 3).
 pub const MAX_CELLS: usize = 1 << 21;
 
+/// A listed process's pending-events word (D654 item 4).
+pub mod events {
+    /// The events' bits, `1 << event`, `CTRL_C_EVENT` (0) to
+    /// `CTRL_SHUTDOWN_EVENT` (6).
+    pub const MASK: u32 = 0x7F;
+    /// No event: wakes the process's control watcher (a `CtrlRoutine`
+    /// registered, the process detaching).
+    pub const WAKE: u32 = 1 << 31;
+
+    /// The bit of `event`, 0 for an event past [`MASK`].
+    pub const fn bit(event: u32) -> u32 {
+        if event < 7 { 1 << event } else { 0 }
+    }
+}
+
 /// The record's size in bytes.
 pub const RECORD_SIZE: usize = at::CELLS + 4 * MAX_CELLS * MAX_SCREENS;
 
-const _: () = assert!(at::STARTS + 8 * MAX_LISTED <= at::TITLE);
+const _: () = assert!(at::EVENTS + 4 * MAX_LISTED <= at::TITLE);
 const _: () = assert!(at::PARSER_BUF + vt::MAX_PENDING <= at::TERMIOS);
 const _: () = assert!(at::TERMIOS + 64 <= at::ATTACHED);
 const _: () = assert!(sys::tty::TERMIOS_SIZE <= 64);
@@ -484,6 +524,25 @@ impl Record {
         }
     }
 
+    /// Set `bits` in attached slot `i`'s pending events and wake its
+    /// watcher (D654 item 4). The word is atomic: the watcher takes it
+    /// without the lock.
+    fn signal_events(&self, i: usize, bits: u32) {
+        let w = self.map.u32_at(at::EVENTS + 4 * i);
+        w.fetch_or(bits, Ordering::AcqRel);
+        sys::shm::futex_wake(w, u32::MAX);
+    }
+
+    /// Free attached slot `i`: its process, start time, group and pending
+    /// events go (D654 item 4: a dead slot's events are dropped).
+    fn free_slot(&self, g: &Guard<'_>, i: usize) {
+        self.set(g, at::ATTACHED + 8 * i, 0);
+        self.set(g, at::ATTACHED + 8 * i + 4, 0);
+        self.set64(g, at::STARTS + 8 * i, 0);
+        self.set(g, at::GROUPS + 4 * i, 0);
+        self.set(g, at::EVENTS + 4 * i, 0);
+    }
+
     /// The saved termios, if one is saved.
     fn saved_termios(&self, g: &Guard<'_>) -> Option<sys::tty::Termios> {
         if self.get(g, at::TERMIOS_SAVED) == 0 {
@@ -528,6 +587,11 @@ pub struct Console {
     waited: AtomicBool,
     /// Reads asked to cancel (`RequestId::to_raw`), until they end.
     cancels: Mutex<HashSet<u64>>,
+    /// This process's console process group (D654 item 3).
+    group: u32,
+    /// kernelbase's `CtrlRoutine`, once registered (D654 item 4); 0
+    /// before.
+    routine: AtomicU64,
 }
 
 impl std::fmt::Debug for Console {
@@ -540,6 +604,8 @@ impl Console {
     /// A new console over the terminal `tty`, with `original_title` (the
     /// image path the process was started with, D651 item 6), and process
     /// `pid` attached.
+    /// It is the console's first process: its group is 0, no group's
+    /// (D654 item 3).
     pub fn create(tty: OwnedFd, original_title: &[u16], pid: u32) -> std::io::Result<Console> {
         let record = Record::create()?;
         {
@@ -554,7 +620,7 @@ impl Console {
             record.set_title(&g, true, original_title);
             record.set_title(&g, false, original_title);
         }
-        let c = Self::with_record(record, tty, pid)?;
+        let c = Self::with_record(record, tty, pid, 0)?;
         {
             // A console on a user's terminal: until a call asks, the shadow
             // assumes D653's fallback start, column 0 of the last row
@@ -567,13 +633,14 @@ impl Console {
     }
 
     /// Attach process `pid` to the console whose record is `record`, over
-    /// its terminal `tty` (a child's bootstrap, D651 item 1).
-    pub fn attach(record: OwnedFd, tty: OwnedFd, pid: u32) -> Result<Console, NtStatus> {
+    /// its terminal `tty` (a child's bootstrap, D651 item 1), in console
+    /// process group `group` (D654 item 3).
+    pub fn attach(record: OwnedFd, tty: OwnedFd, pid: u32, group: u32) -> Result<Console, NtStatus> {
         let record = Record::attach(record)?;
-        Self::with_record(record, tty, pid).map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)
+        Self::with_record(record, tty, pid, group).map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)
     }
 
-    fn with_record(record: Record, tty: OwnedFd, pid: u32) -> std::io::Result<Console> {
+    fn with_record(record: Record, tty: OwnedFd, pid: u32, group: u32) -> std::io::Result<Console> {
         let writer: Box<dyn Write + Send> = Box::new(std::fs::File::from(tty.try_clone()?));
         let device = sys::tty::device_id(tty.as_fd());
         let host = sys::shm::host_pid();
@@ -593,6 +660,8 @@ impl Console {
             watcher: std::sync::OnceLock::new(),
             waited: AtomicBool::new(false),
             cancels: Mutex::new(HashSet::new()),
+            group,
+            routine: AtomicU64::new(0),
         };
         let slot = {
             let g = c.record.lock();
@@ -606,6 +675,10 @@ impl Console {
                 c.record.set(&g, at::ATTACHED + 8 * i, c.ids.0);
                 c.record.set(&g, at::ATTACHED + 8 * i + 4, c.ids.1);
                 c.record.set64(&g, at::STARTS + 8 * i, start);
+                c.record.set(&g, at::GROUPS + 4 * i, group);
+                // Events raised for the slot's last holder are not this
+                // process's.
+                c.record.set(&g, at::EVENTS + 4 * i, 0);
             }
             slot
         };
@@ -626,9 +699,7 @@ impl Console {
             if sys::process::live_start_ticks(host as i32) == Some(start) {
                 continue;
             }
-            r.set(g, at::ATTACHED + 8 * i, 0);
-            r.set(g, at::ATTACHED + 8 * i + 4, 0);
-            r.set64(g, at::STARTS + 8 * i, 0);
+            r.free_slot(g, i);
             let n = r.get(g, at::ATTACHED_COUNT);
             r.set(g, at::ATTACHED_COUNT, n.saturating_sub(1));
         }
@@ -707,6 +778,7 @@ impl Console {
         }
         // The output side goes with it (D653 item 2).
         self.record.set(g, at::OUTPUT_OWNED, 1);
+        self.record.set(g, at::INPUT_OWNED, 1);
         let fd = self.tty.as_fd();
         if let Ok(now) = sys::tty::tcgetattr(fd) {
             let raw = now.raw_input().raw_output();
@@ -764,9 +836,7 @@ impl Console {
         let n = r.get(&g, at::ATTACHED_COUNT);
         r.set(&g, at::ATTACHED_COUNT, n.saturating_sub(1));
         if let Some(i) = self.slot {
-            r.set(&g, at::ATTACHED + 8 * i, 0);
-            r.set(&g, at::ATTACHED + 8 * i + 4, 0);
-            r.set64(&g, at::STARTS + 8 * i, 0);
+            r.free_slot(&g, i);
         }
         self.prune(&g);
         if r.get(&g, at::ATTACHED_COUNT) == 0
@@ -776,8 +846,15 @@ impl Console {
             r.set(&g, at::TERMIOS_SAVED, 0);
             r.set(&g, at::TERMIOS_OWNER, 0);
             r.set(&g, at::OUTPUT_OWNED, 0);
+            r.set(&g, at::INPUT_OWNED, 0);
         }
         drop(g);
+        // This process's control watcher ends (it sees the detach).
+        if let Some(i) = self.slot {
+            let w = self.record.map.u32_at(at::EVENTS + 4 * i);
+            w.fetch_or(events::WAKE, Ordering::AcqRel);
+            sys::shm::futex_wake(w, u32::MAX);
+        }
         if self.armed.swap(false, Ordering::AcqRel) {
             sys::tty::disarm_restore();
         }
@@ -872,8 +949,97 @@ impl Console {
         self.cancels.lock().unwrap_or_else(|p| p.into_inner()).remove(&id.to_raw())
     }
 
-    pub(crate) fn is_detached(&self) -> bool {
+    /// Has this process left the console?
+    pub fn is_detached(&self) -> bool {
         self.detached.load(Ordering::Acquire)
+    }
+
+    /// Does minwine own the terminal's input side (D652 item 1)?
+    pub(crate) fn input_owned(&self, g: &Guard<'_>) -> bool {
+        self.record.get(g, at::INPUT_OWNED) != 0
+    }
+
+    // ------------------------------------------------------------ control events
+
+    /// This process's console process group (D654 item 3).
+    pub fn group(&self) -> u32 {
+        self.group
+    }
+
+    /// Raise `event` in the processes attached to the console whose group
+    /// is `group`, or in all of them for group 0, the caller included
+    /// (`GenerateConsoleCtrlEvent`, a Ctrl-C byte; D654 item 3). A group
+    /// no live attached process is in is `STATUS_INVALID_PARAMETER`, as is
+    /// an event past `CTRL_SHUTDOWN_EVENT`.
+    pub fn raise(&self, event: u32, group: u32) -> Result<(), NtStatus> {
+        let g = self.record.lock();
+        self.raise_locked(&g, event, group)
+    }
+
+    pub(crate) fn raise_locked(&self, g: &Guard<'_>, event: u32, group: u32) -> Result<(), NtStatus> {
+        let bit = events::bit(event);
+        if bit == 0 {
+            return Err(NtStatus::INVALID_PARAMETER);
+        }
+        // A dead process's slot is freed first: its events would be dropped.
+        self.prune(g);
+        let r = &self.record;
+        let targets: Vec<usize> = (0..MAX_LISTED)
+            .filter(|&i| r.get(g, at::ATTACHED + 8 * i + 4) != 0)
+            .filter(|&i| group == 0 || r.get(g, at::GROUPS + 4 * i) == group)
+            .collect();
+        if targets.is_empty() {
+            return Err(NtStatus::INVALID_PARAMETER);
+        }
+        for i in targets {
+            r.signal_events(i, bit);
+        }
+        Ok(())
+    }
+
+    /// Raise `event` in this process alone: a `SIGINT` or `SIGHUP` it
+    /// caught (D654 item 3).
+    pub fn raise_here(&self, event: u32) {
+        if let Some(i) = self.slot {
+            self.record.signal_events(i, events::bit(event));
+        }
+    }
+
+    /// Take this process's pending events ([`events`] bits), waiting at
+    /// most `timeout` for one: what its control watcher does (D654 item
+    /// 4). 0 when none came; [`events::WAKE`] alone when the watcher is
+    /// only woken (a registration, the detach). A process the record does
+    /// not list (past [`MAX_LISTED`]) never gets one.
+    pub fn take_events(&self, timeout: std::time::Duration) -> u32 {
+        let Some(i) = self.slot else {
+            std::thread::sleep(timeout);
+            return 0;
+        };
+        let w = self.record.map.u32_at(at::EVENTS + 4 * i);
+        let v = w.swap(0, Ordering::AcqRel);
+        if v != 0 || self.is_detached() {
+            return v;
+        }
+        sys::shm::futex_wait(w, 0, timeout);
+        w.swap(0, Ordering::AcqRel)
+    }
+
+    /// kernelbase's `CtrlRoutine`, 0 before it registered (D654 item 4).
+    pub fn routine(&self) -> u64 {
+        self.routine.load(Ordering::Acquire)
+    }
+
+    /// Register kernelbase's `CtrlRoutine` (or forget it, 0); the control
+    /// watcher wakes to deliver what waited for it.
+    pub fn set_routine(&self, entry: u64) {
+        self.routine.store(entry, Ordering::Release);
+        self.raise_here_bits(events::WAKE);
+    }
+
+    fn raise_here_bits(&self, bits: u32) {
+        if let Some(i) = self.slot {
+            self.record.signal_events(i, bits);
+        }
     }
 
     /// The last cursor position report the terminal sent (row, column),
@@ -889,14 +1055,16 @@ impl Console {
 #[cfg(test)]
 impl Console {
     /// List a process (Windows id `pid`, host id `host`, start `start`) as
-    /// attached, as a process that died without detaching left it.
-    pub(crate) fn list_for_test(&self, pid: u32, host: u32, start: u64) {
+    /// attached in group `group`, as a process that died without detaching
+    /// left it.
+    pub(crate) fn list_for_test(&self, pid: u32, host: u32, start: u64, group: u32) {
         let r = &self.record;
         let g = r.lock();
         let i = (0..MAX_LISTED).find(|&i| r.get(&g, at::ATTACHED + 8 * i + 4) == 0).expect("a free slot");
         r.set(&g, at::ATTACHED + 8 * i, pid);
         r.set(&g, at::ATTACHED + 8 * i + 4, host);
         r.set64(&g, at::STARTS + 8 * i, start);
+        r.set(&g, at::GROUPS + 4 * i, group);
         r.set(&g, at::ATTACHED_COUNT, r.get(&g, at::ATTACHED_COUNT) + 1);
     }
 }
@@ -1375,6 +1543,25 @@ pub(crate) fn request(
             r.slot_set(&g, i, slot::WINDOW_RB, pack(rect[2] as i16, rect[3] as i16));
         }
         op::HANDLE_KIND => data = (kind_of(b, &console, h)? as u32).to_le_bytes().to_vec(),
+        con::ctrl_op::GENERATE => {
+            if input.len() != 8 {
+                return Err(NtStatus::INVALID_PARAMETER);
+            }
+            let (event, group) = (u32_arg(&input[..4])?, u32_arg(&input[4..])?);
+            // Only Ctrl-C and Ctrl-Break are generated (r1 `gen-undefined`
+            // 87).
+            if event != con::ctrl_event::C && event != con::ctrl_event::BREAK {
+                return Err(NtStatus::INVALID_PARAMETER);
+            }
+            console.raise(event, group)?;
+        }
+        con::ctrl_op::REGISTER_ROUTINE => {
+            let entry = u64::from_le_bytes(input.try_into().map_err(|_| NtStatus::INVALID_PARAMETER)?);
+            if entry == 0 {
+                return Err(NtStatus::INVALID_PARAMETER);
+            }
+            console.set_routine(entry);
+        }
         con::input_op::READ => {
             let (handle, access) = input_of(b, &console, h, Access::READ)?;
             return input::read(b, ctx, &console, handle, access, input, output, output_length);
@@ -1494,17 +1681,25 @@ impl NtLayer {
     }
 
     /// Attach this process to its creator's console (a child's bootstrap,
-    /// D651 item 1). Before its inherited handles are imported.
-    pub fn attach_console(&mut self, record: OwnedFd, tty: OwnedFd) -> Result<(), NtStatus> {
-        let c = Arc::new(Console::attach(record, tty, self.process_id as u32)?);
+    /// D651 item 1), in console process group `group` (D654 item 3).
+    /// Before its inherited handles are imported.
+    pub fn attach_console(&mut self, record: OwnedFd, tty: OwnedFd, group: u32) -> Result<(), NtStatus> {
+        let c = Arc::new(Console::attach(record, tty, self.process_id as u32, group)?);
         self.set_console(c);
         Ok(())
     }
 
-    /// Attach this process to `console` (tests: one console, two processes).
+    /// Attach this process to `console`, in its group (tests: one console,
+    /// two processes).
     pub fn attach_existing_console(&mut self, console: &Console) -> Result<(), NtStatus> {
+        self.attach_existing_console_in(console, console.group())
+    }
+
+    /// Attach this process to `console` in group `group` (tests: a
+    /// `CREATE_NEW_PROCESS_GROUP` child).
+    pub fn attach_existing_console_in(&mut self, console: &Console, group: u32) -> Result<(), NtStatus> {
         let record = console.record_fd().try_clone_to_owned().map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
         let tty = console.tty().try_clone_to_owned().map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
-        self.attach_console(record, tty)
+        self.attach_console(record, tty, group)
     }
 }

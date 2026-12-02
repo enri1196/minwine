@@ -778,6 +778,12 @@ impl NtLayer {
         self.peb
     }
 
+    /// `NtClose` from the host: a handle the host made for itself and no
+    /// longer needs (a control event's thread, D654 item 4).
+    pub fn close_handle(&mut self, h: Handle) -> Result<(), NtStatus> {
+        self.close(h).map(drop)
+    }
+
     /// Close a handle the guest never received (see
     /// `nt_abi::Completion::orphan`).
     pub fn close_orphan(&mut self, h: Handle) {

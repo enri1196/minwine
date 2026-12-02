@@ -47,6 +47,7 @@ pub mod callbacks;
 pub mod children;
 pub mod client;
 pub mod clock;
+mod ctrl;
 pub mod dispatch;
 pub mod identity;
 pub mod image_section;
@@ -345,6 +346,8 @@ struct Startup {
     /// A suspended child's bootstrap socket: its initial thread waits there
     /// for the resume record (D278).
     resume: Option<Arc<std::os::fd::OwnedFd>>,
+    /// The initial `ConsoleFlags` (D654 item 2).
+    console_flags: u32,
 }
 
 /// Run one process with direct in-process NT dispatch (D93). This is not a
@@ -370,6 +373,7 @@ pub fn run(cfg: RunConfig) -> Result<u32, RunError> {
         command_line: None,
         environment_block: None,
         resume: None,
+        console_flags: 0,
     };
     let mem = direct_memory()?;
     let gw = Arc::new(InProcessGateway::new(nt_layer, mem, Limits::default()));
@@ -433,6 +437,7 @@ pub fn run_child(sock: std::os::fd::OwnedFd, child_entry: Option<PathBuf>) -> Re
         command_line: Some(command_line),
         environment_block: Some(environment_block),
         resume: suspended.then(|| Arc::new(sock)),
+        console_flags: launch::initial_console_flags(boot.creation_flags),
     };
     run_prepared(rt, startup)
 }
@@ -562,6 +567,7 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
         std_handles: identity.std_handles,
         current_directory: cwd,
         console: identity.console,
+        console_flags: startup.console_flags,
     };
     let p = rt.with_vm(|vm| process::build(vm, &spec, &process::ExeInfo::new(&image, base)))?;
     let system = actctx::system_default();

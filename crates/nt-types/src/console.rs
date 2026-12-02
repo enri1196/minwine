@@ -1,6 +1,6 @@
-//! The console's private call (M9 Task 40 slices 2 to 4, D651, D652,
-//! D653; the input operations in [`input_op`], the screen buffer's in
-//! [`output_op`]):
+//! The console's private call (M9 Task 40 slices 2 to 5, D651 to D654;
+//! the input operations in [`input_op`], the screen buffer's in
+//! [`output_op`], the control events' in [`ctrl_op`]):
 //! `MinwineConsole(Handle, Operation, Input, InputLength, Output,
 //! OutputLength, ReturnLength)`, syscall 154, broker class.
 //!
@@ -217,6 +217,30 @@ pub mod output_op {
         pub const CHAR_A: u32 = 1;
         pub const ATTRIBUTE: u32 = 2;
     }
+}
+
+/// Slice 5's control-event operations (M9 Task 40, D654). Neither names a
+/// handle.
+pub mod ctrl_op {
+    /// `GenerateConsoleCtrlEvent`: input `u32` event, `u32` process group
+    /// id (0: every process attached to the console, the caller included).
+    /// An event other than [`super::ctrl_event::C`] and
+    /// [`super::ctrl_event::BREAK`], or a group no attached process is in,
+    /// is `STATUS_INVALID_PARAMETER`.
+    pub const GENERATE: u32 = 33;
+    /// kernelbase's `CtrlRoutine`: input `u64` its address, in a loaded
+    /// image. For each event this process receives, the runtime starts a
+    /// new thread there whose argument is the event (D654 item 4).
+    pub const REGISTER_ROUTINE: u32 = 34;
+}
+
+/// The control events (`CTRL_*_EVENT`).
+pub mod ctrl_event {
+    pub const C: u32 = 0;
+    pub const BREAK: u32 = 1;
+    pub const CLOSE: u32 = 2;
+    pub const LOGOFF: u32 = 5;
+    pub const SHUTDOWN: u32 = 6;
 }
 
 /// `CONSOLE_TEXTMODE_BUFFER`.

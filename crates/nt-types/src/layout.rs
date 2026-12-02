@@ -178,7 +178,10 @@ pub mod process_parameters {
     pub const FLAGS: usize = 0x08;
     pub const DEBUG_FLAGS: usize = 0x0C;
     pub const CONSOLE_HANDLE: usize = 0x10;
+    /// `ConsoleFlags`: bit 0 ([`CONSOLE_IGNORE_CTRL_C`]) is
+    /// `SetConsoleCtrlHandler(NULL, TRUE)`'s (D654 item 2).
     pub const CONSOLE_FLAGS: usize = 0x18;
+    pub const CONSOLE_IGNORE_CTRL_C: u32 = 0x1;
     pub const STANDARD_INPUT: usize = 0x20;
     pub const STANDARD_OUTPUT: usize = 0x28;
     pub const STANDARD_ERROR: usize = 0x30;
@@ -595,6 +598,9 @@ pub mod create_process {
     pub const CREATE_SUSPENDED: u32 = 0x4;
     pub const DETACHED_PROCESS: u32 = 0x8;
     pub const CREATE_NEW_CONSOLE: u32 = 0x10;
+    /// The child leads a new console process group and starts with
+    /// `CTRL_C_EVENT` ignored (D654 item 2).
+    pub const CREATE_NEW_PROCESS_GROUP: u32 = 0x200;
     pub const CREATE_UNICODE_ENVIRONMENT: u32 = 0x400;
     pub const CREATE_PROTECTED_PROCESS: u32 = 0x4_0000;
     pub const EXTENDED_STARTUPINFO_PRESENT: u32 = 0x8_0000;
@@ -604,7 +610,7 @@ pub mod create_process {
     pub const UNSUPPORTED: u32 =
         DEBUG_PROCESS | DEBUG_ONLY_THIS_PROCESS | CREATE_PROTECTED_PROCESS | CREATE_SECURE_PROCESS;
     /// Accepted: the supported flags and those with no effect here
-    /// (`CREATE_NEW_PROCESS_GROUP` 0x200, `CREATE_SEPARATE_WOW_VDM` 0x800,
+    /// (`CREATE_SEPARATE_WOW_VDM` 0x800,
     /// `CREATE_SHARED_WOW_VDM` 0x1000, `INHERIT_PARENT_AFFINITY` 0x10000,
     /// `CREATE_BREAKAWAY_FROM_JOB` 0x100_0000,
     /// `CREATE_PRESERVE_CODE_AUTHZ_LEVEL` 0x200_0000,
@@ -619,7 +625,7 @@ pub mod create_process {
         | 0x40
         | 0x80
         | 0x100
-        | 0x200
+        | CREATE_NEW_PROCESS_GROUP
         | CREATE_UNICODE_ENVIRONMENT
         | 0x800
         | 0x1000

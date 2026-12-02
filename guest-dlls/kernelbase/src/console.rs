@@ -16,15 +16,16 @@
 //! `ScrollConsoleScreenBuffer*`, `SetConsoleTextAttribute`,
 //! `CreateConsoleScreenBuffer`, `SetConsoleActiveScreenBuffer`). Every
 //! other console call keeps D57's answer.
-//! `SetConsoleCtrlHandler` keeps a working handler list (no event arrives
-//! before slice 5).
+//! Slice 5's control events (D654) are real too: `SetConsoleCtrlHandler`'s
+//! handler chain and ignore flag, `GenerateConsoleCtrlEvent`, and
+//! `CtrlRoutine`, which the runtime runs on a new thread for each event.
 
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use guest_common::ptr::{self, addr_of, read_u32, write_u8, write_u16, write_u32, write_u64};
 use nt_types::console::{
     INPUT_RECORD_SIZE, MAX_TITLE, MAX_TRANSFER, SCREEN_INFO_BASIC_SIZE, SCREEN_INFO_SIZE, STATUS_READ_ABORTED,
-    input_op, op, output_op, read_flag as rf, read_header as rh,
+    ctrl_event, ctrl_op, input_op, op, output_op, read_flag as rf, read_header as rh,
 };
 use nt_types::{NtStatus, RawCall, Sysno};
 
@@ -85,12 +86,6 @@ no_console! { err::INVALID_HANDLE, 0 =>
     fn GetConsoleCommandHistoryLengthA(e: u64) -> u32;
     fn GetConsoleWindow() -> u64;
     fn GetConsoleFontSize(h: u64, f: u32) -> u32;
-}
-
-// 26100's error without a console is 6, not the oracle's 998 (D651 item
-// 6, r1 `nocons-gen-*`); the events themselves are slice 5's.
-no_console! { err::INVALID_HANDLE, 0 =>
-    fn GenerateConsoleCtrlEvent(e: u32, g: u32) -> u32;
 }
 
 /// `MinwineConsole(h, op, input, in_len, output, out_len, ret)`: the
@@ -833,7 +828,7 @@ pub extern "system" fn ReadConsoleInputA(h: u64, b: u64, n: u32, r: u64) -> u32 
 /// `CONSOLE_READ_NOREMOVE` and `CONSOLE_READ_NOWAIT` as read flags; any
 /// other bit is 87.
 fn ex_flags(f: u16) -> Option<u32> {
-    (f & !3 == 0).then_some((u32::from(f) & 1) * rf::NOREMOVE | (u32::from(f) >> 1 & 1) * rf::NOWAIT)
+    (f & !3 == 0).then_some(((u32::from(f) & 1) * rf::NOREMOVE) | (((u32::from(f) >> 1) & 1) * rf::NOWAIT))
 }
 
 /// `BOOL ReadConsoleInputExW(HANDLE, PINPUT_RECORD, DWORD, LPDWORD, USHORT)`.
@@ -982,32 +977,128 @@ pub extern "system" fn ResizePseudoConsole(_pc: u64, _size: u32) -> u32 {
     0x8000_4001
 }
 
-/// The control handlers `SetConsoleCtrlHandler` registered.
-const MAX_HANDLERS: usize = 64;
-static HANDLERS: [AtomicU64; MAX_HANDLERS] = [const { AtomicU64::new(0) }; MAX_HANDLERS];
-static IGNORE_CTRL_C: AtomicU64 = AtomicU64::new(0);
+// ------------------------------------------------------------ control events (D654)
 
-/// `BOOL SetConsoleCtrlHandler(PHANDLER_ROUTINE HandlerRoutine, BOOL Add)`:
-/// kept, though no control event ever arrives without a console.
+/// The most handlers `SetConsoleCtrlHandler` keeps (D57's 64); one more is
+/// `ERROR_NOT_ENOUGH_MEMORY`.
+const MAX_HANDLERS: usize = 64;
+/// The registered handlers, oldest first: `HANDLERS[..COUNT]`, under
+/// `LOCK`.
+static HANDLERS: [AtomicU64; MAX_HANDLERS] = [const { AtomicU64::new(0) }; MAX_HANDLERS];
+static COUNT: AtomicUsize = AtomicUsize::new(0);
+static LOCK: AtomicBool = AtomicBool::new(false);
+
+/// Run `f` with the handler list locked (a spin lock: the list's changes
+/// and the chain's snapshot are a few words).
+fn with_handlers<R>(f: impl FnOnce() -> R) -> R {
+    while LOCK.compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
+        core::hint::spin_loop();
+    }
+    let r = f();
+    LOCK.store(false, Ordering::Release);
+    r
+}
+
+/// The process parameters' `ConsoleFlags` (D654 item 2).
+fn console_flags() -> u64 {
+    base::params() + nt_types::layout::process_parameters::CONSOLE_FLAGS as u64
+}
+
+fn ignores_ctrl_c() -> bool {
+    ptr::load_u32(console_flags()) & nt_types::layout::process_parameters::CONSOLE_IGNORE_CTRL_C != 0
+}
+
+/// `BOOL SetConsoleCtrlHandler(PHANDLER_ROUTINE HandlerRoutine, BOOL Add)`
+/// (D654 items 1 and 2). NULL sets (`TRUE`) or clears (`FALSE`) bit 0 of
+/// the process parameters' `ConsoleFlags`, with or without a console (r1
+/// `nocons-ctrl-ignore-*`, `ctrl-params-ignore`). A handler is added last
+/// (it runs first); removing one takes its last registration, and one
+/// that is not there is 87 (r1 `remove-again`).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetConsoleCtrlHandler(handler: u64, add: u32) -> u32 {
+    use nt_types::layout::process_parameters::CONSOLE_IGNORE_CTRL_C;
     if handler == 0 {
-        IGNORE_CTRL_C.store(add as u64, Ordering::Relaxed);
-        return TRUE;
-    }
-    if add != 0 {
-        for h in &HANDLERS {
-            if h.compare_exchange(0, handler, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
+        let at = console_flags();
+        loop {
+            let old = ptr::load_u32(at);
+            let new = if add != 0 { old | CONSOLE_IGNORE_CTRL_C } else { old & !CONSOLE_IGNORE_CTRL_C };
+            if old == new || ptr::cas_u32(at, old, new) {
                 return TRUE;
             }
         }
-        return fail(err::NOT_ENOUGH_MEMORY);
     }
-    // The last registration goes first.
-    for h in HANDLERS.iter().rev() {
-        if h.compare_exchange(handler, 0, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
-            return TRUE;
+    let done = with_handlers(|| {
+        let n = COUNT.load(Ordering::Relaxed);
+        if add != 0 {
+            if n == MAX_HANDLERS {
+                return Err(err::NOT_ENOUGH_MEMORY);
+            }
+            HANDLERS[n].store(handler, Ordering::Relaxed);
+            COUNT.store(n + 1, Ordering::Relaxed);
+            return Ok(());
+        }
+        // The last registration goes first.
+        let i = (0..n).rev().find(|&i| HANDLERS[i].load(Ordering::Relaxed) == handler).ok_or(err::INVALID_PARAMETER)?;
+        for j in i..n - 1 {
+            HANDLERS[j].store(HANDLERS[j + 1].load(Ordering::Relaxed), Ordering::Relaxed);
+        }
+        HANDLERS[n - 1].store(0, Ordering::Relaxed);
+        COUNT.store(n - 1, Ordering::Relaxed);
+        Ok(())
+    });
+    match done {
+        Ok(()) => TRUE,
+        Err(e) => fail(e),
+    }
+}
+
+/// `BOOL GenerateConsoleCtrlEvent(DWORD dwCtrlEvent, DWORD dwProcessGroupId)`
+/// (D654 item 3): `CTRL_C_EVENT` or `CTRL_BREAK_EVENT` to every process
+/// attached to the console (group 0, the caller included) or to those of
+/// the group; another event, or an id that is no group on the console
+/// (the caller's own when it leads none), is 87; without a console 6
+/// (26100's, not the oracle's 998; D651 item 6, r1 `nocons-gen-*`).
+#[unsafe(no_mangle)]
+pub extern "system" fn GenerateConsoleCtrlEvent(event: u32, group: u32) -> u32 {
+    let mut input = [event, group];
+    bool_of(call(0, ctrl_op::GENERATE, addr_of(&mut input), 8, 0, 0, 0))
+}
+
+/// The routine the runtime starts a new thread at for each control event
+/// this process receives, with the event as its argument (D654 item 4;
+/// Windows' `kernel32!CtrlRoutine`, which conhost starts remotely). It
+/// runs the handler chain, newest first, on this thread (r1 `ctrl-term-c`
+/// "h2:0:new h1:0:prev"); a handler that returns TRUE ends it (`chain-stop`).
+/// `CTRL_C_EVENT` reaches no handler while the ignore bit is set
+/// (`gen-c-ignored-calls n=0`). When no handler returns TRUE, the default
+/// handler ends the process with `STATUS_CONTROL_C_EXIT` (r1
+/// `grand-nohandler-exit 0xc000013a`).
+extern "system" fn ctrl_routine(param: u64) -> u32 {
+    let event = param as u32;
+    if event == ctrl_event::C && ignores_ctrl_c() {
+        return 0;
+    }
+    let mut chain = [0u64; MAX_HANDLERS];
+    let n = with_handlers(|| {
+        let n = COUNT.load(Ordering::Relaxed);
+        for (i, h) in chain.iter_mut().enumerate().take(n) {
+            *h = HANDLERS[i].load(Ordering::Relaxed);
+        }
+        n
+    });
+    for &h in chain[..n].iter().rev() {
+        if ptr::call1(h, u64::from(event)) as u32 != 0 {
+            return 0;
         }
     }
-    fail(err::INVALID_PARAMETER)
+    crate::process::ExitProcess(NtStatus::CONTROL_C_EXIT.0)
+}
+
+/// Register `CtrlRoutine` with the runtime (D654 item 4), at kernelbase's
+/// process attach. Without a console the call fails, and no event ever
+/// comes.
+pub(crate) fn register_ctrl_routine() {
+    let routine: extern "system" fn(u64) -> u32 = ctrl_routine;
+    let mut entry = routine as usize as u64;
+    call(0, ctrl_op::REGISTER_ROUTINE, addr_of(&mut entry), 8, 0, 0, 0);
 }

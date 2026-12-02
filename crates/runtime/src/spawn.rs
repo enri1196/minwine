@@ -43,12 +43,7 @@ enum Ended {
 impl<H: Host> Runtime<H> {
     /// `NtCreateThreadEx`.
     pub(crate) fn create_thread(&self, ct: CreateThread) -> GateResult {
-        self.create_thread_with(ct, |rt, job| {
-            std::thread::Builder::new()
-                .name(format!("guest-thread-{}", job.info.tid))
-                .stack_size(HOST_THREAD_STACK)
-                .spawn(move || rt.host_thread(|| rt.thread_main(job)))
-        })
+        self.create_thread_with(ct, |rt, job| spawn_host_thread(rt, job, || {}))
     }
 
     /// Keep host spawning injectable so failure rollback is tested without
@@ -58,44 +53,84 @@ impl<H: Host> Runtime<H> {
         ct: CreateThread,
         spawn: impl FnOnce(Arc<Self>, ThreadJob) -> std::io::Result<std::thread::JoinHandle<()>>,
     ) -> GateResult {
+        status(match self.start_thread_with(ct, true, spawn) {
+            Ok(_) => NtStatus::SUCCESS,
+            Err(s) => s,
+        })
+    }
+
+    /// A new guest thread at `start` with `argument`, made by the runtime
+    /// itself (a console control event's `CtrlRoutine` thread, D654 item
+    /// 4): `NtCreateThreadEx`'s path, the handle closed once the thread is
+    /// on its way. `spawn` makes its host thread.
+    pub(crate) fn start_host_thread_with(
+        &self,
+        start: u64,
+        argument: u64,
+        spawn: impl FnOnce(Arc<Self>, ThreadJob) -> std::io::Result<std::thread::JoinHandle<()>>,
+    ) -> Result<(), NtStatus> {
+        let ct = CreateThread {
+            handle_out: guest_mem::GuestPtr::new(0),
+            access: th::ALL_ACCESS,
+            attributes: 0,
+            process: Handle::CURRENT_PROCESS,
+            start,
+            argument,
+            flags: 0,
+            zero_bits: 0,
+            stack_size: 0,
+            max_stack_size: 0,
+            client_id_out: None,
+            teb_out: None,
+        };
+        let handle = self.start_thread_with(ct, false, spawn)?;
+        if let Some(gateway) = &self.in_process {
+            let _ = gateway.with_nt_layer(|nt| nt.close_handle(handle));
+        }
+        Ok(())
+    }
+
+    /// `NtCreateThreadEx`'s work: the new thread's handle. With `publish`
+    /// its handle, client id and TEB go to the guest's outputs.
+    fn start_thread_with(
+        &self,
+        ct: CreateThread,
+        publish: bool,
+        spawn: impl FnOnce(Arc<Self>, ThreadJob) -> std::io::Result<std::thread::JoinHandle<()>>,
+    ) -> Result<Handle, NtStatus> {
         match ct.process {
             Handle::CURRENT_PROCESS => {}
-            Handle::NULL => return status(NtStatus::INVALID_HANDLE),
+            Handle::NULL => return Err(NtStatus::INVALID_HANDLE),
             // Threads in other processes are a non-goal (plan §1).
-            _ => return status(NtStatus::NOT_IMPLEMENTED),
+            _ => return Err(NtStatus::NOT_IMPLEMENTED),
         }
         if ct.flags & !th::CREATE_FLAGS_VALID != 0 {
-            return status(NtStatus::INVALID_PARAMETER);
+            return Err(NtStatus::INVALID_PARAMETER);
         }
-        if let Err(s) = crate::local::zero_bits_limit(ct.zero_bits) {
-            return status(s);
-        }
+        crate::local::zero_bits_limit(ct.zero_bits)?;
         let Some(rt) = self.me.get().and_then(std::sync::Weak::upgrade) else {
-            return status(NtStatus::NOT_SUPPORTED);
+            return Err(NtStatus::NOT_SUPPORTED);
         };
         let Some(gateway) = &self.in_process else {
-            return status(NtStatus::NOT_SUPPORTED);
+            return Err(NtStatus::NOT_SUPPORTED);
         };
         let start_at = self.thread_start.load(Ordering::Relaxed);
         if start_at == 0 {
-            return status(NtStatus::NOT_SUPPORTED);
+            return Err(NtStatus::NOT_SUPPORTED);
         }
         let reserve = match (ct.max_stack_size, ct.stack_size) {
             (0, 0) => self.default_stack.load(Ordering::Relaxed),
             (max, commit) => max.max(commit),
         };
         let registration =
-            match gateway.with_nt_layer(|nt| nt.register_thread(ct.access, ct.attributes, ct.flags, ct.start)) {
-                Ok(r) => r,
-                Err(s) => return status(s),
-            };
+            gateway.with_nt_layer(|nt| nt.register_thread(ct.access, ct.attributes, ct.flags, ct.start))?;
         let gateway = self.main_gateway();
         let nt_layer::ThreadRegistration { handle, tid } = registration;
         // The direct path rolls back typed identity/handle ownership even if
         // the requested guest handle does not include THREAD_TERMINATE.
         let undo = |s: NtStatus| {
             self.abort_registration(registration, s);
-            status(s)
+            Err(s)
         };
         let (pid, peb) = (self.ctx.pid as u64, *lock(&self.peb));
         let mem = match self.with_vm(|vm| process::build_thread(vm, peb, pid, tid as u64, reserve)) {
@@ -103,19 +138,21 @@ impl<H: Host> Runtime<H> {
             Err(RunError::StackTooLarge(_)) => return undo(NtStatus::INVALID_PARAMETER),
             Err(_) => return undo(NtStatus::NO_MEMORY),
         };
-        let mut outputs = vec![Output::u64(ct.handle_out, handle.0)];
-        if let Some(p) = ct.client_id_out {
-            let mut cid = pid.to_le_bytes().to_vec();
-            cid.extend((tid as u64).to_le_bytes());
-            outputs.push(Output::new(p.addr(), cid));
-        }
-        if let Some(p) = ct.teb_out {
-            outputs.push(Output::u64(p, mem.teb));
-        }
-        let out = nt_abi::complete(&NtReply::Out { status: NtStatus::SUCCESS, outputs }, &*self.mem);
-        if !out.status.is_success() {
-            self.with_vm(|vm| process::free_thread(vm, &mem));
-            return undo(out.status);
+        if publish {
+            let mut outputs = vec![Output::u64(ct.handle_out, handle.0)];
+            if let Some(p) = ct.client_id_out {
+                let mut cid = pid.to_le_bytes().to_vec();
+                cid.extend((tid as u64).to_le_bytes());
+                outputs.push(Output::new(p.addr(), cid));
+            }
+            if let Some(p) = ct.teb_out {
+                outputs.push(Output::u64(p, mem.teb));
+            }
+            let out = nt_abi::complete(&NtReply::Out { status: NtStatus::SUCCESS, outputs }, &*self.mem);
+            if !out.status.is_success() {
+                self.with_vm(|vm| process::free_thread(vm, &mem));
+                return undo(out.status);
+            }
         }
         let info = ThreadInfo::new(tid, mem.teb);
         self.threads.add(info.clone());
@@ -137,11 +174,11 @@ impl<H: Host> Runtime<H> {
             self.with_vm(|vm| process::free_thread(vm, &mem));
             return undo(NtStatus::INSUFFICIENT_RESOURCES);
         }
-        status(NtStatus::SUCCESS)
+        Ok(handle)
     }
 
     /// The body of a new guest thread's host thread.
-    fn thread_main(self: &Arc<Self>, job: ThreadJob) {
+    pub(crate) fn thread_main(self: &Arc<Self>, job: ThreadJob) {
         // Keep copy recovery installed through module/TLS teardown too.
         let _alt = match sys::signals::install_fault_handlers() {
             Ok(alt) => alt,
@@ -297,15 +334,30 @@ impl<H: Host> Runtime<H> {
     }
 }
 
+/// Start the host thread of a new guest thread; `ended` runs on it once
+/// the guest thread is done (D654 item 4: a `CtrlRoutine` thread's end).
+pub(crate) fn spawn_host_thread<H: Host>(
+    rt: Arc<Runtime<H>>,
+    job: ThreadJob,
+    ended: impl FnOnce() + Send + 'static,
+) -> std::io::Result<std::thread::JoinHandle<()>> {
+    std::thread::Builder::new().name(format!("guest-thread-{}", job.info.tid)).stack_size(HOST_THREAD_STACK).spawn(
+        move || {
+            rt.host_thread(|| rt.thread_main(job));
+            ended();
+        },
+    )
+}
+
 /// What a new thread's host thread needs.
-struct ThreadJob {
+pub(crate) struct ThreadJob {
     info: Arc<ThreadInfo>,
     ctx: CallCtx,
     mem: ThreadMemory,
     /// `RtlUserThreadStart`.
     start_at: u64,
-    start: u64,
-    argument: u64,
+    pub(crate) start: u64,
+    pub(crate) argument: u64,
     flags: u32,
     gateway: Arc<dyn NtGateway>,
     /// Registration retained for failure rollback.

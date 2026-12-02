@@ -52,8 +52,9 @@ mod tag {
     pub const FAMILY: u16 = 8;
     pub const HANDLES: u16 = 9;
     /// The creator's console (D651 item 1): the record's and the
-    /// terminal's descriptor indices and the record's version. Optional:
-    /// a child without it has no console.
+    /// terminal's descriptor indices, the record's version and the child's
+    /// console process group (D654 item 3). Optional: a child without it
+    /// has no console.
     pub const CONSOLE: u16 = 10;
     /// The sections every bootstrap has.
     pub const ALL: [u16; 9] =
@@ -61,11 +62,14 @@ mod tag {
 }
 
 /// The console a child attaches to (D651 item 1): descriptor indices of
-/// the console record's memfd and of the console's terminal.
+/// the console record's memfd and of the console's terminal, and the
+/// child's console process group (D654 item 3: its own id with
+/// `CREATE_NEW_PROCESS_GROUP`, else its creator's group).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConsoleSource {
     pub record_fd: u32,
     pub tty_fd: u32,
+    pub group: u32,
 }
 
 /// The host directories of the prefix (lossless host path bytes).
@@ -344,7 +348,7 @@ pub fn encode(b: &Bootstrap) -> Vec<u8> {
         p.u32(c.record_fd);
         p.u32(c.tty_fd);
         p.u32(nt_layer::console::VERSION);
-        p.u32(0);
+        p.u32(c.group);
         body.section(tag::CONSOLE, p);
     }
     let mut out = Writer::default();
@@ -721,10 +725,8 @@ pub fn decode(bytes: &[u8], fd_count: u32) -> R<Bootstrap> {
                 if p.u32()? != nt_layer::console::VERSION {
                     return Err(bad("unsupported console record version"));
                 }
-                if p.u32()? != 0 {
-                    return Err(bad("reserved field set"));
-                }
-                b.console = Some(ConsoleSource { record_fd, tty_fd });
+                let group = p.u32()?;
+                b.console = Some(ConsoleSource { record_fd, tty_fd, group });
             }
             tag::HANDLES => {
                 let n = p.u32()? as usize;
@@ -930,7 +932,7 @@ pub fn nt_layer(
     let family = std::sync::Arc::new(nt_layer::family::Family::attach(arena, b.member)?);
     let mut take = |i: u32| fds.get_mut(i as usize).and_then(Option::take).ok_or(bad);
     let console = match b.console {
-        Some(c) => Some((take(c.record_fd)?, take(c.tty_fd)?)),
+        Some(c) => Some((take(c.record_fd)?, take(c.tty_fd)?, c.group)),
         None => None,
     };
     nt_layer::NtLayer::new_child(

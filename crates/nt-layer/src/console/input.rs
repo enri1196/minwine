@@ -6,7 +6,11 @@
 //!   reads what the terminal has (never waiting: `FIONREAD`, then that
 //!   many bytes) and parses it ([`super::vt`]) into the record's queue.
 //!   With `ENABLE_PROCESSED_INPUT`, Ctrl-C never enters the queue: it ends
-//!   the line reads waiting and goes to [`ctrl_c_event`], slice 5's hook.
+//!   the line reads waiting and raises `CTRL_C_EVENT` in every attached
+//!   process ([`ctrl_c_event`], D654 item 3). While minwine owns the
+//!   terminal's input side, each process's watcher pumps too, so that a
+//!   Ctrl-C typed while nothing reads still raises the event, as conhost,
+//!   which always reads its input, raises it (r1 `ctrl-term-c`).
 //! - **Reads** are pending requests (D255) of the reading thread, which
 //!   blocks without the NT-layer lock on the terminal and its own eventfd
 //!   ([`sys::tty::poll_input`]), rechecking the queue at least every
@@ -165,11 +169,13 @@ fn from_remainder(rem: &mut Remainder, ansi: bool, cp: u32, cap: usize) -> Vec<u
 
 // ------------------------------------------------------------ the queue
 
-/// Slice 5's hook (D654): a Ctrl-C with processed input raises
-/// `CTRL_C_EVENT` in every attached process here. TODO(D654): until slice
-/// 5 nothing is raised; the press only ends the line reads waiting (D652
-/// item 3).
-pub(crate) fn ctrl_c_event(_c: &Console) {}
+/// A Ctrl-C with processed input (D654 item 3): `CTRL_C_EVENT` in every
+/// process attached to the console (r1 `ctrl-term-c`); the line reads
+/// waiting end too (D652 item 3), through the record's Ctrl-C count.
+pub(crate) fn ctrl_c_event(c: &Console, g: &Guard<'_>) {
+    // At least this process is attached while it pumps.
+    let _ = c.raise_locked(g, con::ctrl_event::C, 0);
+}
 
 /// Read what the terminal has (if `read`) and parse it into the queue, and
 /// end a lone `ESC` whose time is up. Under the record's lock.
@@ -207,7 +213,7 @@ pub(crate) fn pump(c: &Console, g: &Guard<'_>, read: bool) {
                     if k.down {
                         r.set(g, at::CTRL_C, r.get(g, at::CTRL_C).wrapping_add(1));
                         r.set(g, at::CTRL_C_AHEAD, r.queue_len(g) as u32);
-                        ctrl_c_event(c);
+                        ctrl_c_event(c, g);
                     }
                     continue;
                 }
@@ -811,6 +817,15 @@ pub(crate) fn wait_object<'a>(b: &'a NtLayer, c: &Arc<Console>) -> Option<&'a Sy
 /// [`Console::wake_local`] and on `SIGWINCH` ([`Console::watch_fd`]), or
 /// at the latest every [`TICK`] once a wait happened ([`IDLE_TICK`]
 /// before). It ends when the console goes.
+///
+/// Slice 5 (D654 item 3): while minwine owns the terminal's input side it
+/// reads the terminal too (a Ctrl-C byte raises its event though nothing
+/// reads), and a `SIGINT` or `SIGHUP` the process caught
+/// ([`sys::signals::watch_control`], which signals the same eventfd)
+/// becomes `CTRL_C_EVENT` or `CTRL_CLOSE_EVENT` in this process. The
+/// kernel sends a terminal's `SIGINT` to every process of its foreground
+/// group, so each attached minwine process there raises its own event:
+/// one event per process, as one Ctrl-C byte gives.
 pub(crate) fn start_watcher(c: &Arc<Console>, engine: crate::sync::Engine, ready: SyncObject) {
     c.watcher.get_or_init(|| {
         let weak = Arc::downgrade(c);
@@ -834,10 +849,18 @@ fn watch(
         if c.is_detached() {
             return;
         }
+        let signals = sys::signals::take_control_signals();
+        if signals.interrupt {
+            c.raise_here(con::ctrl_event::C);
+        }
+        if signals.hangup {
+            c.raise_here(con::ctrl_event::CLOSE);
+        }
         let (queued, unread) = {
             let g = c.record.lock();
             c.refresh_size(&g);
-            pump(&c, &g, false);
+            let owned = c.input_owned(&g);
+            pump(&c, &g, owned);
             (c.record.queue_len(&g) > 0, sys::tty::pending_bytes(tty.as_fd()).unwrap_or(0) > 0)
         };
         set_ready(&engine, &ready, queued || unread);

@@ -23,6 +23,7 @@ fn spec() -> ProcessSpec {
         std_handles: [Handle::STD_INPUT, Handle::STD_OUTPUT, Handle::STD_ERROR],
         current_directory: Handle(0x10),
         console: false,
+        console_flags: 0,
         command_line: None,
         environment_block: None,
     }

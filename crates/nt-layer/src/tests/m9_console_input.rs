@@ -70,14 +70,20 @@ impl T {
 
     /// The bytes `T` gives the terminal reach it: the console takes the
     /// terminal's input side first (raw mode), then the bytes are written
-    /// and waited for.
+    /// and waited for: unread on the terminal, or queued by a console
+    /// watcher that read them (D654 item 3).
     fn type_in(&mut self, master: &mut std::fs::File, bytes: &[u8]) {
         let c = self.b.console().unwrap().clone();
         c.take_input();
         let before = sys::tty::pending_bytes(c.tty()).unwrap();
+        let queued = || {
+            let g = c.record.lock();
+            c.record.queue_len(&g)
+        };
+        let q0 = queued();
         master.write_all(bytes).unwrap();
         let t0 = Instant::now();
-        while sys::tty::pending_bytes(c.tty()).unwrap() < before + bytes.len() {
+        while sys::tty::pending_bytes(c.tty()).unwrap() < before + bytes.len() && queued() == q0 {
             assert!(t0.elapsed() < Duration::from_secs(5), "the bytes never came");
             sleep(Duration::from_millis(1));
         }
@@ -664,7 +670,7 @@ fn a_process_that_died_attached_is_pruned() {
     let mut dead = std::process::Command::new("true").spawn().unwrap();
     let pid = dead.id();
     dead.wait().unwrap();
-    t.b.console().unwrap().list_for_test(77, pid, 1);
+    t.b.console().unwrap().list_for_test(77, pid, 1, 0);
     assert_eq!(t.b.console().unwrap().processes().0, 2);
     drop(t);
     assert_eq!(sys::tty::tcgetattr(pty.slave.as_fd()).unwrap(), cooked, "the last live process restored it");
@@ -712,3 +718,5 @@ fn a_crashed_owner_puts_the_terminal_back() {
     assert!(!status.success(), "the child died");
     assert_eq!(sys::tty::tcgetattr(pty.slave.as_fd()).unwrap(), cooked, "the saved state is back");
 }
+
+mod ctrl;

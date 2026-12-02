@@ -581,6 +581,60 @@ mod tests {
         assert_eq!(crate::notify::drain(&e).unwrap(), 1);
     }
 
+    /// Executed only in an isolated subprocess by the test below (its
+    /// SIGINT and SIGHUP handlers stay installed): the control signals
+    /// note which came and signal the watched eventfd (D654 item 3).
+    #[test]
+    fn control_signals_child() {
+        let Ok(_) = std::env::var("MINWINE_CONTROL_SIGNALS_TEST") else { return };
+        let e = crate::notify::eventfd().unwrap();
+        assert_eq!(crate::signals::take_control_signals(), Default::default());
+        crate::signals::watch_control(e.as_fd()).unwrap();
+        // SAFETY: raise only delivers the signal to this thread, whose
+        // handler notes it and writes the eventfd.
+        unsafe { libc::raise(libc::SIGINT) };
+        assert_eq!(crate::notify::drain(&e).unwrap(), 1);
+        let s = crate::signals::take_control_signals();
+        assert!(s.interrupt && !s.hangup);
+        // SAFETY: as above.
+        unsafe { libc::raise(libc::SIGHUP) };
+        // SAFETY: as above.
+        unsafe { libc::raise(libc::SIGINT) };
+        assert_eq!(crate::notify::drain(&e).unwrap(), 2);
+        let s = crate::signals::take_control_signals();
+        assert!(s.interrupt && s.hangup);
+        assert_eq!(crate::signals::take_control_signals(), Default::default(), "taken once");
+        std::process::exit(42);
+    }
+
+    #[test]
+    fn control_signals_signal_the_watched_eventfd() {
+        use std::process::{Command, Stdio};
+        let forks = crate::test_forks::spawning();
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "tty::tests::control_signals_child", "--nocapture"])
+            .env("MINWINE_CONTROL_SIGNALS_TEST", "1")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        drop(forks);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let status = loop {
+            if let Some(s) = child.try_wait().unwrap() {
+                break s;
+            }
+            if std::time::Instant::now() >= deadline {
+                child.kill().unwrap();
+                child.wait().unwrap();
+                panic!("control signals child stalled");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        assert_eq!(status.code(), Some(42), "the child caught both signals and lived");
+    }
+
     #[test]
     fn bytes_cross_the_pair() {
         let p = open_pty().unwrap();

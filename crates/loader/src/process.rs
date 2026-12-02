@@ -203,6 +203,9 @@ pub struct ProcessParams {
     /// `ConsoleHandle`: NULL without a console, else
     /// `nt_types::console::CONNECTION_MARKER` (D651 item 1).
     pub console_handle: u64,
+    /// `ConsoleFlags`: bit 0 for a `CREATE_NEW_PROCESS_GROUP` child, which
+    /// starts with `CTRL_C_EVENT` ignored (D654 item 2).
+    pub console_flags: u32,
 }
 
 impl ProcessParams {
@@ -219,6 +222,7 @@ impl ProcessParams {
             std_handles: [Handle::STD_INPUT, Handle::STD_OUTPUT, Handle::STD_ERROR],
             current_directory_handle: Handle::NULL,
             console_handle: 0,
+            console_flags: 0,
         }
     }
 }
@@ -293,6 +297,7 @@ pub fn process_parameters(p: &ProcessParams, base: u64) -> Result<Vec<u8>, LoadE
     put64(&mut b, pp::STANDARD_ERROR, p.std_handles[2].0);
     put64(&mut b, pp::CURRENT_DIRECTORY_HANDLE, p.current_directory_handle.0);
     put64(&mut b, pp::CONSOLE_HANDLE, p.console_handle);
+    put32(&mut b, pp::CONSOLE_FLAGS, p.console_flags);
     put64(&mut b, pp::ENVIRONMENT, p.environment);
     put64(&mut b, pp::ENVIRONMENT_SIZE, p.environment_size);
     let mut off = pp::SIZE;

@@ -88,6 +88,25 @@ pub(crate) fn attaches(flags: u32) -> bool {
     flags & (cp::CREATE_NEW_CONSOLE | cp::DETACHED_PROCESS | cp::CREATE_NO_WINDOW) == 0
 }
 
+/// The console process group of a child `pid` created with `flags` by a
+/// process of group `creator` (D654 item 3): a new group, identified by
+/// the child's id, with `CREATE_NEW_PROCESS_GROUP`; else its creator's.
+pub(crate) fn console_group(flags: u32, pid: u32, creator: u32) -> u32 {
+    if flags & cp::CREATE_NEW_PROCESS_GROUP != 0 { pid } else { creator }
+}
+
+/// The child's initial `ConsoleFlags` (D654 item 2): bit 0, `CTRL_C_EVENT`
+/// ignored, with `CREATE_NEW_PROCESS_GROUP` (r1
+/// `grand-group-params consoleflags=0x1`); clear otherwise (r1
+/// `grand-nohandler-params 0x0`).
+pub fn initial_console_flags(flags: u32) -> u32 {
+    if flags & cp::CREATE_NEW_PROCESS_GROUP != 0 {
+        nt_types::layout::process_parameters::CONSOLE_IGNORE_CTRL_C
+    } else {
+        0
+    }
+}
+
 /// The creation flags of D278's table: refused, invalid, or accepted.
 pub(crate) fn check_flags(flags: u32) -> Result<(), NtStatus> {
     if flags & cp::UNSUPPORTED != 0 {
@@ -222,7 +241,7 @@ impl<H: Host> Runtime<H> {
                 Some(c) if attaches(req.creation_flags) => {
                     let dup =
                         |fd: BorrowedFd<'_>| fd.try_clone_to_owned().map_err(|_| NtStatus::INSUFFICIENT_RESOURCES);
-                    Some((dup(c.record_fd())?, dup(c.tty())?))
+                    Some((dup(c.record_fd())?, dup(c.tty())?, console_group(req.creation_flags, pid, c.group())))
                 }
                 _ => None,
             };
@@ -230,9 +249,9 @@ impl<H: Host> Runtime<H> {
         })?;
         let (pid, tid, parent_pid, export, console) = prepared;
         // Their indices follow the export's (index 0 is the metadata).
-        let console_source = console.as_ref().map(|_| {
+        let console_source = console.as_ref().map(|(_, _, group)| {
             let next = export.fds.len() as u32 + 1;
-            children::ConsoleSource { record_fd: next, tty_fd: next + 1 }
+            children::ConsoleSource { record_fd: next, tty_fd: next + 1, group: *group }
         });
         let mut copies = export.duplicates.iter();
         let std_handles = plan.map(|s| match s {
@@ -292,7 +311,7 @@ impl<H: Host> Runtime<H> {
 
         // The bootstrap and the acknowledgement (D271), with no lock held.
         let mut fds: Vec<BorrowedFd<'_>> = export.fds.iter().map(|f| f.as_fd()).collect();
-        if let Some((record, tty)) = &console {
+        if let Some((record, tty, _)) = &console {
             fds.extend([record.as_fd(), tty.as_fd()]);
         }
         let sent = children::send(ours.as_fd(), &boot, &fds).and_then(|()| children::wait_ack(ours.as_fd()));

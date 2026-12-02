@@ -534,7 +534,7 @@ impl NtLayer {
         records: &[HandleRecord],
         fds: &mut [Option<OwnedFd>],
         std: [StdSource; 3],
-        console: Option<(OwnedFd, OwnedFd)>,
+        console: Option<(OwnedFd, OwnedFd, u32)>,
     ) -> Result<NtLayer, NtStatus> {
         let mut b = NtLayer::new(streams, vfs, system);
         b.give_sections_dir(&family);
@@ -542,9 +542,10 @@ impl NtLayer {
         b.client_ids.family = Some(family.clone());
         b.process_id = ids.0 as u64;
         b.main_thread_id = ids.1 as u64;
-        // The creator's console (D651 item 1), before its handles.
-        if let Some((record, tty)) = console {
-            b.attach_console(record, tty)?;
+        // The creator's console (D651 item 1), in the child's console
+        // process group (D654 item 3), before its handles.
+        if let Some((record, tty, group)) = console {
+            b.attach_console(record, tty, group)?;
         }
         b.threads = crate::threads::Threads::new(
             &b.engine,

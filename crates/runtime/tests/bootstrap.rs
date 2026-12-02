@@ -177,6 +177,12 @@ fn units(s: &str) -> Vec<u16> {
 /// Bootstrap a child of `nt` running `test` as `role`: export every
 /// inheritable handle, send, wait for the ack, commit.
 fn spawn_child(nt: &mut Nt, dir: &Path, role: &str, test: &str) -> Child {
+    spawn_child_in(nt, dir, role, test, false).0
+}
+
+/// [`spawn_child`], as a `CREATE_NEW_PROCESS_GROUP` child with
+/// `new_group` (D654 item 3); the child's Windows id too.
+fn spawn_child_in(nt: &mut Nt, dir: &Path, role: &str, test: &str, new_group: bool) -> (Child, u32) {
     let fam = nt.b.family().unwrap();
     let pid = fam.allocate_id().unwrap() as u32;
     let tid = fam.allocate_id().unwrap() as u32;
@@ -188,7 +194,7 @@ fn spawn_child(nt: &mut Nt, dir: &Path, role: &str, test: &str) -> Child {
         thread_id: tid,
         parent_process_id: nt.ctx.pid,
         member: export.member,
-        creation_flags: 0,
+        creation_flags: if new_group { CREATE_NEW_PROCESS_GROUP } else { 0 },
         thread_flags: 0,
         image: units(r"C:\app\child.exe"),
         command_line: units("child.exe"),
@@ -200,9 +206,10 @@ fn spawn_child(nt: &mut Nt, dir: &Path, role: &str, test: &str) -> Child {
         family_version: nt_layer::family::VERSION,
         handles: export.records.clone(),
         // The parent's console, when it has one (D651 item 1).
-        console: nt.b.console().map(|_| {
+        console: nt.b.console().map(|c| {
             let next = export.fds.len() as u32 + 1;
-            children::ConsoleSource { record_fd: next, tty_fd: next + 1 }
+            let group = if new_group { pid } else { c.group() };
+            children::ConsoleSource { record_fd: next, tty_fd: next + 1, group }
         }),
     };
     let console_fds: Vec<OwnedFd> = match nt.b.console() {
@@ -224,8 +231,10 @@ fn spawn_child(nt: &mut Nt, dir: &Path, role: &str, test: &str) -> Child {
     children::send(ours.as_fd(), &boot, &fds).unwrap();
     children::wait_ack(ours.as_fd()).unwrap();
     export.commit();
-    child
+    (child, pid)
 }
+
+const CREATE_NEW_PROCESS_GROUP: u32 = nt_types::layout::create_process::CREATE_NEW_PROCESS_GROUP;
 
 /// The child side: its NT layer from the bootstrap on the inherited socket.
 fn receive() -> Nt {
@@ -747,4 +756,66 @@ fn role_console_child() {
     let units: Vec<u8> = "child title".encode_utf16().flat_map(u16::to_le_bytes).collect();
     assert_eq!(console_call(&mut c, Handle::NULL, op::SET_TITLE, &units).0, NtStatus::SUCCESS);
     c.write(Handle::STD_ERROR, b"hi");
+}
+
+// ------------------------------------------------------------ control events (D654)
+
+/// `GenerateConsoleCtrlEvent(event, group)` from `nt`.
+fn generate(nt: &mut Nt, event: u32, group: u32) -> NtStatus {
+    let v = [event.to_le_bytes(), group.to_le_bytes()].concat();
+    console_call(nt, Handle::NULL, nt_types::console::ctrl_op::GENERATE, &v).0
+}
+
+/// Two processes on one console through the bootstrap (D654 items 3 and
+/// 4): a `CREATE_NEW_PROCESS_GROUP` child leads its group (r1
+/// `ctrl-grand-group-*`). `CTRL_BREAK_EVENT` to that group reaches the
+/// child alone (`grand-group-calls-break n=0` here); `CTRL_C_EVENT` to
+/// group 0 reaches both; once the child has gone its group is no group.
+#[test]
+fn a_new_process_group_child_gets_its_groups_events_across_processes() {
+    use nt_types::console::ctrl_event as ev;
+    if role().is_some() {
+        return;
+    }
+    let d = scratch("ctrl");
+    let pty = sys::tty::open_pty().unwrap();
+    let mut p = Nt::new(root_layer(&d), CallCtx { pid: 8, tid: 12 });
+    p.b.create_console(pty.slave.try_clone().unwrap(), &[], [true; 3]).unwrap();
+    let (child, gpid) = spawn_child_in(&mut p, &d, "ctrl", "role_ctrl_child", true);
+    let console = p.b.console().unwrap().clone();
+    // The child attached before it acknowledged its bootstrap.
+    assert_eq!(console.processes().0, 2);
+    // Not this process's own id: it leads no group (`gen-break-self` 87).
+    assert_eq!(generate(&mut p, ev::BREAK, 8), NtStatus::INVALID_PARAMETER);
+    assert_eq!(generate(&mut p, ev::BREAK, gpid), NtStatus::SUCCESS);
+    assert_eq!(console.take_events(Duration::from_millis(200)) & 0x7F, 0, "the caller's chain does not run");
+    assert_eq!(generate(&mut p, ev::C, 0), NtStatus::SUCCESS);
+    assert_eq!(console.take_events(Duration::from_millis(200)) & 0x7F, 1 << ev::C);
+    finish(child, Duration::from_secs(20));
+    assert_eq!(console.processes().0, 1);
+    assert_eq!(generate(&mut p, ev::BREAK, gpid), NtStatus::INVALID_PARAMETER, "its group went with it");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn role_ctrl_child() {
+    use nt_types::console::ctrl_event as ev;
+    if role().as_deref() != Some("ctrl") {
+        return;
+    }
+    let mut c = receive();
+    let console = c.b.console().unwrap().clone();
+    let me = c.ctx.pid;
+    assert_eq!(console.group(), me, "it leads its group");
+    // Both events, the group's Ctrl-Break and group 0's Ctrl-C.
+    let want = 1 << ev::BREAK | 1 << ev::C;
+    let mut got = 0;
+    let t0 = Instant::now();
+    while got & want != want && t0.elapsed() < Duration::from_secs(15) {
+        got |= console.take_events(Duration::from_millis(100)) & 0x7F;
+    }
+    assert_eq!(got, want);
+    // Its own group from here.
+    assert_eq!(generate(&mut c, ev::BREAK, me), NtStatus::SUCCESS);
+    assert_eq!(console.take_events(Duration::from_secs(1)) & 0x7F, 1 << ev::BREAK);
 }

@@ -178,7 +178,7 @@ fn a_console_section_and_console_records_round_trip_and_are_checked() {
     // console handle record of each buffer.
     let with_console = |f: fn(&mut Bootstrap)| {
         let mut b = sample(8);
-        b.console = Some(ConsoleSource { record_fd: 6, tty_fd: 7 });
+        b.console = Some(ConsoleSource { record_fd: 6, tty_fd: 7, group: 0x2C });
         for (value, output, screen) in [(0x404u64, false, 0), (0x408, true, 0), (0x40C, true, 3)] {
             b.handles.push(HandleRecord {
                 value,
@@ -196,9 +196,9 @@ fn a_console_section_and_console_records_round_trip_and_are_checked() {
     assert_eq!(sections(&encode(&b)).len(), 10);
     assert!(encode(&b).len().is_multiple_of(8));
     let e = |f: fn(&mut Bootstrap)| malformed(with_console(f).0);
-    assert_eq!(e(|b| b.console = Some(ConsoleSource { record_fd: 6, tty_fd: 6 })), "bad console descriptor");
-    assert_eq!(e(|b| b.console = Some(ConsoleSource { record_fd: 1, tty_fd: 7 })), "bad console descriptor");
-    assert_eq!(e(|b| b.console = Some(ConsoleSource { record_fd: 6, tty_fd: 8 })), "bad console descriptor");
+    assert_eq!(e(|b| b.console = Some(ConsoleSource { record_fd: 6, tty_fd: 6, group: 0 })), "bad console descriptor");
+    assert_eq!(e(|b| b.console = Some(ConsoleSource { record_fd: 1, tty_fd: 7, group: 0 })), "bad console descriptor");
+    assert_eq!(e(|b| b.console = Some(ConsoleSource { record_fd: 6, tty_fd: 8, group: 0 })), "bad console descriptor");
     assert_eq!(e(|b| b.console = None), "a descriptor no record names");
     assert_eq!(
         e(|b| if let Inherited::Section { fd, .. } = &mut b.handles[8].object {
@@ -220,9 +220,8 @@ fn a_console_section_and_console_records_round_trip_and_are_checked() {
     let mut bad = good.clone();
     bad[sec + 16..sec + 20].copy_from_slice(&7u32.to_le_bytes());
     assert_eq!(malformed(decode(&bad, 8)), "unsupported console record version");
-    let mut bad = good;
-    bad[sec + 20] = 1;
-    assert_eq!(malformed(decode(&bad, 8)), "reserved field set");
+    // The fourth word is the child's console process group (D654 item 3).
+    assert_eq!(&good[sec + 20..sec + 24], &0x2Cu32.to_le_bytes());
 }
 
 #[test]

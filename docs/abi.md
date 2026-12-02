@@ -4250,7 +4250,7 @@ context was refused`, `xaudio2: the engine thread did not end within 10 s`,
 `xaudio2: combase's CoGetApartmentType is missing; the caller's COM state
 is not checked`.
 
-## M9 console (D650 to D653, D658, D660)
+## M9 console (D650 to D654, D658, D660)
 
 - **`MinwineConsole` = 154** (`Broker`, seven arguments: Handle, Operation,
   Input, InputLength, Output, OutputLength, ReturnLength; constants in
@@ -4335,6 +4335,39 @@ is not checked`.
   and the renders that put the cursor back (24, 25, 26, 28, 29, 31) ask,
   once (`ESC [ 6 n`, at most 200 ms); a report re-bases the shadow's
   cursor, its cells kept.
+- **Control-event operations (D654, `nt_types::console::ctrl_op`):** no
+  handle. 33 GENERATE (`GenerateConsoleCtrlEvent`): input `u32` event,
+  `u32` process group id, 8 bytes exactly; only `CTRL_C_EVENT` (0) and
+  `CTRL_BREAK_EVENT` (1), another `STATUS_INVALID_PARAMETER`; group 0 sets
+  the event's bit in every live attached process's pending-events word,
+  the caller's included; a nonzero group in those whose group is that id,
+  and `STATUS_INVALID_PARAMETER` when none is (the caller's own id when it
+  leads no group). 34 REGISTER_ROUTINE (kernelbase's `CtrlRoutine`, at its
+  process attach): input the `u64` address, nonzero, 8 bytes exactly; the
+  runtime first pins the image that holds it (as an APC routine, D250;
+  outside a loaded image `STATUS_INVALID_PARAMETER`). For each event the
+  process receives, the runtime's control watcher starts a new guest thread
+  through `NtCreateThreadEx`'s path, `RtlUserThreadStart(CtrlRoutine,
+  event)`, and closes the handle; no guest thread waits idle. An event that
+  comes before the registration waits for it at most 2 s; without a
+  routine or a thread, the runtime ends the process with
+  `STATUS_CONTROL_C_EXIT`, but for `CTRL_C_EVENT` while `ConsoleFlags` bit 0
+  is set. After `CTRL_CLOSE_EVENT` the process ends with
+  `STATUS_CONTROL_C_EXIT` when the routine's thread returns, or after 5 s.
+- **Control-event sources (D654 item 3).** A Ctrl-C byte parsed with
+  `ENABLE_PROCESSED_INPUT` raises `CTRL_C_EVENT` in every attached process
+  (and ends the waiting line reads with `STATUS_READ_ABORTED`); while
+  minwine owns the terminal's input side, each attached process's console
+  watcher reads the terminal, so a Ctrl-C typed while nothing reads is
+  parsed. A process attached to a console catches `SIGINT` and `SIGHUP`
+  (the handler sets an atomic and writes the watcher's eventfd): `SIGINT`
+  raises `CTRL_C_EVENT` and `SIGHUP` `CTRL_CLOSE_EVENT`, in that process
+  (the kernel signals each process of the terminal's foreground group). A
+  process without a console keeps the default actions (D280).
+- **`ConsoleFlags`** (`RTL_USER_PROCESS_PARAMETERS` 0x18, D654 item 2): bit
+  0 is `SetConsoleCtrlHandler(NULL, TRUE)`'s, set and cleared in place by
+  kernelbase; a child created with `CREATE_NEW_PROCESS_GROUP` (0x200) starts
+  with it set, any other process with 0.
 - **`NtReadFile` of a console input handle** is the console's cooked read
   (D652 items 3 and 5): bytes through the input code page; a line starting
   with Ctrl-Z is 0 bytes; the same request, cancels and
@@ -4365,19 +4398,25 @@ is not checked`.
   NULL without a console. A child created without `CREATE_NEW_CONSOLE`,
   `DETACHED_PROCESS` or `CREATE_NO_WINDOW` attaches to its creator's
   console: bootstrap section 10 (optional) holds the record's and the
-  terminal's descriptor indices, the record version (3) and a reserved
-  `u32`.
+  terminal's descriptor indices, the record version (4) and the child's
+  console process group (D654 item 3: its own Windows id with
+  `CREATE_NEW_PROCESS_GROUP`, else its creator's; the console's first
+  process is in group 0, no group).
 - **The console record** (`crates/nt-layer/src/console.rs`): a memfd of
   67 334 144 bytes mapped `MAP_SHARED` (sparse: only the cells a buffer
-  uses are touched), magic `MWCONSL1`, version 3, a robust process-shared
+  uses are touched), magic `MWCONSL1`, version 4, a robust process-shared
   mutex at 64; the input mode, the active buffer's slot, code pages, the
   output-side owner flag, the terminal's SGR state (and the main screen's),
-  the cursor-known flag, the terminal's last size, title lengths, the
+  the cursor-known flag, the input-side owner flag (160), the terminal's
+  last size, title lengths, the
   termios saved flag and owner and the attached count from 128; the input
   queue's head and length, the Ctrl-C count, parked cursor reports and the
   VT parser's pending bytes from 196; the saved termios at 320; 256
-  attached (Windows id, host id) pairs at 512 and their start times (`u64`
-  clock ticks) at 2560; the title and the original title, 32767 units
+  attached (Windows id, host id) pairs at 512, their start times (`u64`
+  clock ticks) at 2560, their console process groups (`u32`) at 4608 and
+  their pending control events (`u32`, bit `1 << event`, bit 31 a wake
+  without an event; a shared futex word, set and taken atomically, cleared
+  when the slot is freed or taken) at 5632; the title and the original title, 32767 units
   each, from 8192; the input queue, 4096 `INPUT_RECORD`s, from 139264; 8
   screen-buffer slots of 256 bytes from 221184 (flags, handle references,
   mode, size, window, cursor, cursor size and visibility, attribute,

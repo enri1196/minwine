@@ -76,7 +76,8 @@ const DLL_THREAD_ATTACH: u32 = 2;
 const DLL_THREAD_DETACH: u32 = 3;
 
 /// kernelbase's entry point: `UnhandledExceptionFilter` becomes ntdll's
-/// unhandled-exception filter (D79); every thread joins the list of TEBs
+/// unhandled-exception filter (D79); `CtrlRoutine` is registered for the
+/// console's control events (D654); every thread joins the list of TEBs
 /// `TlsFree` walks and leaves it when it ends; at process detach the main
 /// thread's FLS callbacks run, as they do when any thread ends.
 extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 {
@@ -84,6 +85,8 @@ extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 
         DLL_PROCESS_ATTACH => {
             except::install_unhandled_filter();
             thread::add_teb();
+            // Console control events reach CtrlRoutine (D654 item 4).
+            console::register_ctrl_routine();
         }
         DLL_THREAD_ATTACH => thread::add_teb(),
         DLL_THREAD_DETACH => thread::remove_teb(),

@@ -340,11 +340,16 @@ impl<H: Host> Runtime<H> {
         // wakes it.
         if let Some(c) = gateway.with_nt_layer(|nt| nt.start_console_watcher()) {
             let _ = sys::signals::watch_window_size(c.watch_fd());
+            // SIGINT and SIGHUP become control events (D654 item 3); a
+            // process without a console keeps their default actions.
+            let _ = sys::signals::watch_control(c.watch_fd());
             rt.console = Some(c);
         }
         rt.in_process = Some(gateway);
         let rt = Arc::new(rt);
         let _ = rt.me.set(Arc::downgrade(&rt));
+        // Its control events' watcher (D654 item 4).
+        rt.start_ctrl_watcher();
         rt
     }
 
@@ -779,6 +784,12 @@ impl<H: Host> Runtime<H> {
                 };
                 if notify_apc != 0
                     && let Err(s) = self.pin_routine(notify_apc)
+                {
+                    return status(s);
+                }
+                // kernelbase's CtrlRoutine (D654 item 4) stays mapped too.
+                if nr == Sysno::MinwineConsole
+                    && let Err(s) = self.pin_ctrl_routine(&call)
                 {
                     return status(s);
                 }

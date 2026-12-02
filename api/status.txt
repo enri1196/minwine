@@ -319,7 +319,7 @@ kernelbase.dll FreeEnvironmentStringsA                      tested   tests=confo
 kernelbase.dll FreeEnvironmentStringsW                      tested   tests=conformance:k32_more,rtl::env
 kernelbase.dll FreeLibrary                                  tested   tests=conformance:k32_basics,conformance:k32_dllmain,conformance:k32_more
 kernelbase.dll FreeLibraryAndExitThread                     tested   tests=conformance:k32_more
-kernelbase.dll GenerateConsoleCtrlEvent                     implemented   # no console (D57); error 6, not 998 (D651 item 6)
+kernelbase.dll GenerateConsoleCtrlEvent                     implemented   # console: Ctrl-C/Break to every attached process (group 0) or a process group's, 87 for another event or no such group (D654 item 3); no console: error 6, not 998 (D651 item 6)
 kernelbase.dll GetACP                                       tested   tests=conformance:k32_basics
 kernelbase.dll GetActiveProcessorCount                 partial    # D179: one processor group; group 0 and ALL_PROCESSOR_GROUPS only; other groups ERROR_INVALID_PARAMETER (unverified)
 kernelbase.dll GetCommandLineA                              tested   tests=conformance:k32_basics,conformance:k32_user32,rtl::env
@@ -638,7 +638,7 @@ kernelbase.dll SearchPathA                                  tested   tests=confo
 kernelbase.dll SearchPathW                                  tested   tests=conformance:k32_more,rtl::path
 kernelbase.dll SetConsoleActiveScreenBuffer                 implemented   # console: the terminal's alternate screen and back (D653 item 4); no console: error 6 (D57, D651)
 kernelbase.dll SetConsoleCP                                 implemented   # console: code pages (D651 item 5); no console: error 6 (D57, D651)
-kernelbase.dll SetConsoleCtrlHandler                        tested   tests=conformance:k32_more   # no console (D57)
+kernelbase.dll SetConsoleCtrlHandler                        tested   tests=conformance:k32_more   # handler chain newest first on a new thread per event, TRUE stops it, default ExitProcess(0xC000013A); NULL sets/clears ConsoleFlags bit 0 (D654 items 1, 2, 4)
 kernelbase.dll SetConsoleCursor                             implemented   # no console (D57)
 kernelbase.dll SetConsoleCursorInfo                         implemented   # console: cursor info, DECTCEM to the terminal (D651 item 7, D653 item 3); no console: error 6 (D57, D651)
 kernelbase.dll SetConsoleCursorPosition                     tested   tests=conformance:k32_more   # console: bounds, the shadow's cursor and CUP to the terminal (D651 item 7, D653 item 3); no console: error 6 (D57, D651)
