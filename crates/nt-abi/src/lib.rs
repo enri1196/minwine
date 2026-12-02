@@ -478,6 +478,18 @@ pub enum NtRequest {
         output: GuestPtr<u8>,
         output_length: u32,
     },
+    /// `MinwineConsole(Handle, Operation, Input, InputLength, Output,
+    /// OutputLength, ReturnLength)` (M9 Task 40, D651,
+    /// `nt_types::console`): the input copied in, the output a guest range
+    /// of at most `MAX_TRANSFER` bytes, the optional return length.
+    Console {
+        handle: Handle,
+        op: u32,
+        input: Vec<u8>,
+        output: GuestPtr<u8>,
+        output_length: u32,
+        return_length: Option<GuestPtr<u32>>,
+    },
     // M9 Task 16: directory change notifications (D297).
     /// `NtNotifyChangeDirectoryFile(FileHandle, Event, ApcRoutine,
     /// ApcContext, IoStatusBlock, Buffer, Length, CompletionFilter,
@@ -1323,6 +1335,30 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
                 input_length,
                 output: GuestPtr::new(output),
                 output_length,
+            })
+        }
+        // D651: NULL with a length, a wrapping range or more than
+        // MAX_TRANSFER bytes are refused before the handle is looked at.
+        Sysno::MinwineConsole => {
+            let max = nt_types::console::MAX_TRANSFER;
+            let (input, input_length) = (a[2], a[3] as u32);
+            let (output, output_length) = (a[4], a[5] as u32);
+            if input_length > max || output_length > max {
+                return Err(NtStatus::INVALID_PARAMETER);
+            }
+            if (input == 0 && input_length != 0) || (output == 0 && output_length != 0) {
+                return Err(NtStatus::ACCESS_VIOLATION);
+            }
+            if output.checked_add(output_length as u64).is_none() {
+                return Err(NtStatus::ACCESS_VIOLATION);
+            }
+            Ok(NtRequest::Console {
+                handle: Handle(a[0]),
+                op: a[1] as u32,
+                input: if input_length == 0 { Vec::new() } else { mem.read_vec(input, input_length as usize)? },
+                output: GuestPtr::new(output),
+                output_length,
+                return_length: opt_out_ptr(a[6], 4)?,
             })
         }
         Sysno::NtCreateKey

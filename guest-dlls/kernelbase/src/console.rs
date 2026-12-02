@@ -1,18 +1,30 @@
-//! The console functions. There is no console object (D57): the process
-//! is like a Windows process started without one, and every call fails as
-//! it does there and under the oracle, with `ERROR_INVALID_HANDLE` for
-//! calls on a handle and `ERROR_INVALID_ACCESS` for the console's own
-//! state (code pages, title). `SetConsoleCtrlHandler` keeps a working
-//! handler list (no event ever arrives). Std handles stay redirected files
-//! and pipes, so programs fall back to `WriteFile`.
+//! The console functions (M9 Task 40; D57, D650, D651).
+//!
+//! A process whose host std descriptors include a terminal is attached to a
+//! console (D651 item 1); one without is D57's process without a console.
+//! The calls slice 2 implements reach the NT layer's `console` module
+//! through the private call `MinwineConsole` (`nt_types::console`), which
+//! answers `STATUS_INVALID_HANDLE` (error 6) without a console: modes,
+//! code pages, the title, the screen buffer's size, window and cursor.
+//! `WriteConsoleW` and `WriteConsoleA` write to the console's terminal with
+//! `NtWriteFile` (UTF-8 for the wide call, the bytes as they are for the
+//! ANSI call) until slice 3's output conversion (TODO(D652)). Every other
+//! console call keeps D57's answer; `ReadConsoleW` and `ReadConsoleA` stay
+//! D57's too until slice 3's input (TODO(D652)): programs read a console
+//! handle with `ReadFile`, which reads the terminal. `SetConsoleCtrlHandler`
+//! keeps a working handler list (no event arrives before slice 5).
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use guest_common::ptr::write_u64;
+use guest_common::ptr::{self, addr_of, read_u32, write_u8, write_u16, write_u32, write_u64};
+use nt_types::console::{MAX_TITLE, SCREEN_INFO_BASIC_SIZE, SCREEN_INFO_SIZE, op};
+use nt_types::{NtStatus, RawCall, Sysno};
 
-use crate::base::{self, FALSE, INVALID_HANDLE_VALUE, TRUE, err, fail};
+use crate::base::{self, Block, FALSE, INVALID_HANDLE_VALUE, IoStatus, TRUE, bool_of, err, fail};
+use crate::imports;
 
-/// Define console functions that fail with `$e`, returning `$r`.
+/// Define console functions that fail with `$e`, returning `$r`: D57's
+/// answers, for the calls later slices implement.
 macro_rules! no_console {
     ($e:expr, $r:expr => $( fn $name:ident($($a:ident: $t:ty),*) -> $ret:ty; )*) => {
         $(
@@ -27,14 +39,8 @@ macro_rules! no_console {
 }
 
 no_console! { err::INVALID_HANDLE, FALSE =>
-    fn GetConsoleMode(h: u64, mode: u64) -> u32;
-    fn SetConsoleMode(h: u64, mode: u32) -> u32;
-    fn WriteConsoleW(h: u64, b: u64, n: u32, w: u64, r: u64) -> u32;
-    fn WriteConsoleA(h: u64, b: u64, n: u32, w: u64, r: u64) -> u32;
     fn ReadConsoleW(h: u64, b: u64, n: u32, r: u64, c: u64) -> u32;
     fn ReadConsoleA(h: u64, b: u64, n: u32, r: u64, c: u64) -> u32;
-    fn GetConsoleScreenBufferInfo(h: u64, i: u64) -> u32;
-    fn GetConsoleScreenBufferInfoEx(h: u64, i: u64) -> u32;
     fn SetConsoleScreenBufferInfoEx(h: u64, i: u64) -> u32;
     fn SetConsoleTextAttribute(h: u64, a: u16) -> u32;
     fn GetNumberOfConsoleInputEvents(h: u64, n: u64) -> u32;
@@ -47,9 +53,6 @@ no_console! { err::INVALID_HANDLE, FALSE =>
     fn ReadConsoleInputExA(h: u64, b: u64, n: u32, r: u64, f: u16) -> u32;
     fn WriteConsoleInputW(h: u64, b: u64, n: u32, w: u64) -> u32;
     fn WriteConsoleInputA(h: u64, b: u64, n: u32, w: u64) -> u32;
-    fn GetConsoleCursorInfo(h: u64, i: u64) -> u32;
-    fn SetConsoleCursorInfo(h: u64, i: u64) -> u32;
-    fn SetConsoleCursorPosition(h: u64, c: u32) -> u32;
     fn FillConsoleOutputCharacterW(h: u64, ch: u16, n: u32, c: u32, w: u64) -> u32;
     fn FillConsoleOutputCharacterA(h: u64, ch: u8, n: u32, c: u32, w: u64) -> u32;
     fn FillConsoleOutputAttribute(h: u64, a: u16, n: u32, c: u32, w: u64) -> u32;
@@ -65,8 +68,6 @@ no_console! { err::INVALID_HANDLE, FALSE =>
     fn ReadConsoleOutputAttribute(h: u64, b: u64, n: u32, c: u32, r: u64) -> u32;
     fn ScrollConsoleScreenBufferW(h: u64, s: u64, c: u64, d: u32, f: u64) -> u32;
     fn ScrollConsoleScreenBufferA(h: u64, s: u64, c: u64, d: u32, f: u64) -> u32;
-    fn SetConsoleWindowInfo(h: u64, a: u32, r: u64) -> u32;
-    fn SetConsoleScreenBufferSize(h: u64, s: u32) -> u32;
     fn SetConsoleActiveScreenBuffer(h: u64) -> u32;
     fn GetCurrentConsoleFont(h: u64, m: u32, f: u64) -> u32;
     fn GetCurrentConsoleFontEx(h: u64, m: u32, f: u64) -> u32;
@@ -104,23 +105,345 @@ no_console! { err::INVALID_HANDLE, 0 =>
     fn GetConsoleCommandHistoryA(b: u64, n: u32, e: u64) -> u32;
     fn GetConsoleCommandHistoryLengthW(e: u64) -> u32;
     fn GetConsoleCommandHistoryLengthA(e: u64) -> u32;
-    fn GetConsoleOriginalTitleW(b: u64, n: u32) -> u32;
-    fn GetConsoleOriginalTitleA(b: u64, n: u32) -> u32;
-    fn GetLargestConsoleWindowSize(h: u64) -> u32;
     fn GetConsoleWindow() -> u64;
     fn GetConsoleFontSize(h: u64, f: u32) -> u32;
 }
 
-no_console! { err::INVALID_ACCESS, 0 =>
-    fn GetConsoleCP() -> u32;
-    fn GetConsoleOutputCP() -> u32;
-    fn SetConsoleCP(cp: u32) -> u32;
-    fn SetConsoleOutputCP(cp: u32) -> u32;
-    fn GetConsoleTitleW(b: u64, n: u32) -> u32;
-    fn GetConsoleTitleA(b: u64, n: u32) -> u32;
-    fn SetConsoleTitleW(t: u64) -> u32;
-    fn SetConsoleTitleA(t: u64) -> u32;
+// 26100's error without a console is 6, not the oracle's 998 (D651 item
+// 6, r1 `nocons-gen-*`); the events themselves are slice 5's.
+no_console! { err::INVALID_HANDLE, 0 =>
     fn GenerateConsoleCtrlEvent(e: u32, g: u32) -> u32;
+}
+
+/// `MinwineConsole(h, op, input, in_len, output, out_len, ret)`: the
+/// NTSTATUS.
+fn call(h: u64, op: u32, input: u64, in_len: usize, output: u64, out_len: usize, ret: u64) -> u32 {
+    let args = [h, u64::from(op), input, in_len as u64, output, out_len as u64, ret];
+    ptr::gate_call(&RawCall::new(Sysno::MinwineConsole, &args)).0
+}
+
+fn ok(s: u32) -> bool {
+    NtStatus(s).is_success()
+}
+
+/// A `u32` the console answers, or 0 with the error set.
+fn get_u32(h: u64, op: u32, input: u32) -> Result<u32, u32> {
+    let (mut i, mut v) = (input, 0u32);
+    let s = call(h, op, addr_of(&mut i), 4, addr_of(&mut v), 4, 0);
+    if ok(s) { Ok(v) } else { Err(base::nt_error(s)) }
+}
+
+/// An operation with a `u32` input and no output, as a BOOL.
+fn set_u32(h: u64, op: u32, v: u32) -> u32 {
+    let mut v = v;
+    bool_of(call(h, op, addr_of(&mut v), 4, 0, 0, 0))
+}
+
+/// `BOOL GetConsoleMode(HANDLE, LPDWORD)` (D651 item 4).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetConsoleMode(h: u64, mode: u64) -> u32 {
+    bool_of(call(h, op::GET_MODE, 0, 0, mode, 4, 0))
+}
+
+/// `BOOL SetConsoleMode(HANDLE, DWORD)`: an input mode is stored before it
+/// is checked (D651 item 4).
+#[unsafe(no_mangle)]
+pub extern "system" fn SetConsoleMode(h: u64, mode: u32) -> u32 {
+    set_u32(h, op::SET_MODE, mode)
+}
+
+/// `UINT GetConsoleCP(void)`: 0 with error 6 without a console.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetConsoleCP() -> u32 {
+    get_u32(0, op::GET_CP, 0).unwrap_or(0)
+}
+
+/// `UINT GetConsoleOutputCP(void)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetConsoleOutputCP() -> u32 {
+    get_u32(0, op::GET_CP, 1).unwrap_or(0)
+}
+
+fn set_cp(which: u32, cp: u32) -> u32 {
+    let mut v = [which, cp];
+    bool_of(call(0, op::SET_CP, addr_of(&mut v), 8, 0, 0, 0))
+}
+
+/// `BOOL SetConsoleCP(UINT)`: a code page `IsValidCodePage` accepts, else
+/// 87 (D651 item 5). The last error after success is left alone.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetConsoleCP(cp: u32) -> u32 {
+    set_cp(0, cp)
+}
+
+/// `BOOL SetConsoleOutputCP(UINT)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetConsoleOutputCP(cp: u32) -> u32 {
+    set_cp(1, cp)
+}
+
+/// The title (`which` 0) or the original title (1) into `buf` of `n`
+/// units (D651 item 6): at most `n - 1` units and a NUL, the whole length
+/// returned; `n == 0` returns 0 and writes nothing.
+fn title_w(which: u32, buf: u64, n: u32) -> u32 {
+    let mut w = which;
+    if n == 0 {
+        let s = call(0, op::GET_TITLE, addr_of(&mut w), 4, 0, 0, 0);
+        if !ok(s) {
+            base::nt_error(s);
+        }
+        return 0;
+    }
+    let cap = (n as usize - 1).min(MAX_TITLE);
+    let mut len = 0u32;
+    let s = call(0, op::GET_TITLE, addr_of(&mut w), 4, buf, 2 * cap, addr_of(&mut len));
+    if !ok(s) {
+        base::nt_error(s);
+        return 0;
+    }
+    write_u16(buf + 2 * (len as usize).min(cap) as u64, 0);
+    len
+}
+
+/// The title through the input code page (D651 item 6): its bytes and a
+/// NUL if they fit in `n`; else 0 with error 0 and an empty buffer.
+fn title_a(which: u32, buf: u64, n: u32) -> u32 {
+    let (mut w, mut len) = (which, 0u32);
+    let s = call(0, op::GET_TITLE, addr_of(&mut w), 4, 0, 0, addr_of(&mut len));
+    if !ok(s) {
+        base::nt_error(s);
+        return 0;
+    }
+    if n == 0 {
+        return 0;
+    }
+    let Some(units) = Block::new(2 * u64::from(len) + 2) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    let s = call(0, op::GET_TITLE, addr_of(&mut w), 4, units.0, 2 * len as usize, addr_of(&mut len));
+    if !ok(s) {
+        base::nt_error(s);
+        return 0;
+    }
+    if len == 0 {
+        write_u8(buf, 0);
+        return 0;
+    }
+    let cp = GetConsoleCP();
+    let need = crate::string::WideCharToMultiByte(cp, 0, units.0, len as i32, 0, 0, 0, 0);
+    if need <= 0 || need as u32 + 1 > n {
+        write_u8(buf, 0);
+        base::set_error(err::SUCCESS);
+        return 0;
+    }
+    crate::string::WideCharToMultiByte(cp, 0, units.0, len as i32, buf, need, 0, 0);
+    write_u8(buf + need as u64, 0);
+    need as u32
+}
+
+/// `DWORD GetConsoleTitleW(LPWSTR, DWORD)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetConsoleTitleW(buf: u64, n: u32) -> u32 {
+    title_w(0, buf, n)
+}
+
+/// `DWORD GetConsoleTitleA(LPSTR, DWORD)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetConsoleTitleA(buf: u64, n: u32) -> u32 {
+    title_a(0, buf, n)
+}
+
+/// `DWORD GetConsoleOriginalTitleW(LPWSTR, DWORD)`: the image path the
+/// console's first process was started with.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetConsoleOriginalTitleW(buf: u64, n: u32) -> u32 {
+    title_w(1, buf, n)
+}
+
+/// `DWORD GetConsoleOriginalTitleA(LPSTR, DWORD)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetConsoleOriginalTitleA(buf: u64, n: u32) -> u32 {
+    title_a(1, buf, n)
+}
+
+/// `BOOL SetConsoleTitleW(LPCWSTR)`: kept in the console, and sent to the
+/// terminal as `OSC 0` (D651 item 6). Past `MAX_TITLE` units it is cut.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetConsoleTitleW(t: u64) -> u32 {
+    if t == 0 {
+        return fail(err::NOACCESS);
+    }
+    let n = ptr::wcslen(t).min(MAX_TITLE);
+    bool_of(call(0, op::SET_TITLE, t, 2 * n, 0, 0, 0))
+}
+
+/// `BOOL SetConsoleTitleA(LPCSTR)`: through the input code page.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetConsoleTitleA(t: u64) -> u32 {
+    if t == 0 {
+        return fail(err::NOACCESS);
+    }
+    let n = ptr::strlen(t).min(MAX_TITLE);
+    if n == 0 {
+        return bool_of(call(0, op::SET_TITLE, 0, 0, 0, 0, 0));
+    }
+    let cp = match get_u32(0, op::GET_CP, 0) {
+        Ok(cp) => cp,
+        Err(_) => return FALSE,
+    };
+    let units = crate::string::MultiByteToWideChar(cp, 0, t, n as i32, 0, 0);
+    if units <= 0 {
+        return FALSE;
+    }
+    let Some(w) = Block::new(2 * units as u64) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    crate::string::MultiByteToWideChar(cp, 0, t, n as i32, w.0, units);
+    bool_of(call(0, op::SET_TITLE, w.0, 2 * (units as usize).min(MAX_TITLE), 0, 0, 0))
+}
+
+/// `BOOL GetConsoleScreenBufferInfo(HANDLE, PCONSOLE_SCREEN_BUFFER_INFO)`
+/// (D651 item 7): the Ex structure's fields after `cbSize`.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetConsoleScreenBufferInfo(h: u64, info: u64) -> u32 {
+    let mut b = [0u64; SCREEN_INFO_SIZE / 8];
+    let s = call(h, op::GET_SCREEN_INFO, 0, 0, addr_of(&mut b), SCREEN_INFO_SIZE, 0);
+    if !ok(s) {
+        return bool_of(s);
+    }
+    ptr::copy(info, addr_of(&mut b) + 4, SCREEN_INFO_BASIC_SIZE as u64);
+    TRUE
+}
+
+/// `BOOL GetConsoleScreenBufferInfoEx(HANDLE, PCONSOLE_SCREEN_BUFFER_INFOEX)`:
+/// `cbSize` must be the structure's.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetConsoleScreenBufferInfoEx(h: u64, info: u64) -> u32 {
+    if info == 0 || read_u32(info) != SCREEN_INFO_SIZE as u32 {
+        return fail(err::INVALID_PARAMETER);
+    }
+    bool_of(call(h, op::GET_SCREEN_INFO, 0, 0, info, SCREEN_INFO_SIZE, 0))
+}
+
+/// `BOOL SetConsoleCursorPosition(HANDLE, COORD)`: inside the buffer, else
+/// 87. The terminal's cursor is slice 3's (TODO(D652)).
+#[unsafe(no_mangle)]
+pub extern "system" fn SetConsoleCursorPosition(h: u64, c: u32) -> u32 {
+    set_u32(h, op::SET_CURSOR_POSITION, c)
+}
+
+/// `BOOL GetConsoleCursorInfo(HANDLE, PCONSOLE_CURSOR_INFO)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetConsoleCursorInfo(h: u64, info: u64) -> u32 {
+    bool_of(call(h, op::GET_CURSOR_INFO, 0, 0, info, 8, 0))
+}
+
+/// `BOOL SetConsoleCursorInfo(HANDLE, const CONSOLE_CURSOR_INFO*)`: a size
+/// of 1 to 100.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetConsoleCursorInfo(h: u64, info: u64) -> u32 {
+    bool_of(call(h, op::SET_CURSOR_INFO, info, 8, 0, 0, 0))
+}
+
+/// `BOOL SetConsoleScreenBufferSize(HANDLE, COORD)`: the console's record
+/// only, never the terminal (D651 item 7).
+#[unsafe(no_mangle)]
+pub extern "system" fn SetConsoleScreenBufferSize(h: u64, c: u32) -> u32 {
+    set_u32(h, op::SET_BUFFER_SIZE, c)
+}
+
+/// `BOOL SetConsoleWindowInfo(HANDLE, BOOL, const SMALL_RECT*)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetConsoleWindowInfo(h: u64, absolute: u32, rect: u64) -> u32 {
+    if rect == 0 {
+        return fail(err::NOACCESS);
+    }
+    let mut v = [absolute, read_u32(rect), read_u32(rect + 4)];
+    bool_of(call(h, op::SET_WINDOW_INFO, addr_of(&mut v), 12, 0, 0, 0))
+}
+
+/// `COORD GetLargestConsoleWindowSize(HANDLE)`: the terminal's size (D651
+/// item 7); 0 with the error set.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetLargestConsoleWindowSize(h: u64) -> u32 {
+    let mut c = 0u32;
+    let s = call(h, op::GET_LARGEST_WINDOW, 0, 0, addr_of(&mut c), 4, 0);
+    if ok(s) {
+        c
+    } else {
+        base::nt_error(s);
+        0
+    }
+}
+
+/// Is `h` a screen buffer handle? Else error 6 (r1 `write-input-handle`),
+/// or the console call's error.
+fn screen_buffer(h: u64) -> Result<(), u32> {
+    match get_u32(h, op::HANDLE_KIND, 0) {
+        Ok(1) => Ok(()),
+        Ok(_) => {
+            base::set_error(err::INVALID_HANDLE);
+            Err(err::INVALID_HANDLE)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// Write `len` bytes at `data` to the console handle `h`.
+fn write_bytes(h: u64, data: u64, len: usize) -> Result<(), u32> {
+    let mut iosb = IoStatus::default();
+    let s = imports::NtWriteFile(h, 0, 0, 0, addr_of(&mut iosb), data, len as u32, 0, 0);
+    if ok(s) { Ok(()) } else { Err(base::nt_error(s)) }
+}
+
+/// Units converted per write.
+const CHUNK: usize = 4096;
+
+/// `BOOL WriteConsoleW(HANDLE, const VOID*, DWORD, LPDWORD, LPVOID)`: the
+/// text as UTF-8 on the terminal; the count is every character.
+/// TODO(D652): slice 3's output modes and the shadow screen buffer.
+#[unsafe(no_mangle)]
+pub extern "system" fn WriteConsoleW(h: u64, buf: u64, n: u32, written: u64, _reserved: u64) -> u32 {
+    if screen_buffer(h).is_err() {
+        return FALSE;
+    }
+    let Some(out) = Block::new(3 * CHUNK as u64) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    let mut at = 0usize;
+    while at < n as usize {
+        let mut take = (n as usize - at).min(CHUNK);
+        // A surrogate pair stays in one chunk.
+        let last = ptr::read_u16(buf + 2 * (at + take - 1) as u64);
+        if at + take < n as usize && take > 1 && (0xD800..0xDC00).contains(&last) {
+            take -= 1;
+        }
+        let src = buf + 2 * at as u64;
+        let bytes = crate::string::WideCharToMultiByte(65001, 0, src, take as i32, out.0, 3 * CHUNK as i32, 0, 0);
+        if bytes > 0 && write_bytes(h, out.0, bytes as usize).is_err() {
+            return FALSE;
+        }
+        at += take;
+    }
+    if written != 0 {
+        write_u32(written, n);
+    }
+    TRUE
+}
+
+/// `BOOL WriteConsoleA(HANDLE, const VOID*, DWORD, LPDWORD, LPVOID)`: the
+/// bytes as they are. TODO(D652): through the output code page.
+#[unsafe(no_mangle)]
+pub extern "system" fn WriteConsoleA(h: u64, buf: u64, n: u32, written: u64, _reserved: u64) -> u32 {
+    if screen_buffer(h).is_err() {
+        return FALSE;
+    }
+    let mut at = 0usize;
+    while at < n as usize {
+        let take = (n as usize - at).min(1 << 16);
+        if write_bytes(h, buf + at as u64, take).is_err() {
+            return FALSE;
+        }
+        at += take;
+    }
+    if written != 0 {
+        write_u32(written, n);
+    }
+    TRUE
 }
 
 /// `HANDLE CreateConsoleScreenBuffer(...)`: no console.

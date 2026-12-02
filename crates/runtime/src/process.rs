@@ -43,6 +43,9 @@ pub struct ProcessSpec {
     /// the process parameters.
     pub std_handles: [Handle; 3],
     pub current_directory: Handle,
+    /// The process is attached to a console (D651 item 1): its
+    /// `ConsoleHandle` is the connection marker.
+    pub console: bool,
     /// An application child's exact command line and environment block
     /// (D278), instead of `args` and `env`.
     pub command_line: Option<String>,
@@ -239,6 +242,9 @@ pub fn build<H: Host>(vm: &mut Vm<H>, spec: &ProcessSpec, exe: &ExeInfo) -> Resu
     params.current_directory = spec.current_directory_path.clone();
     params.std_handles = spec.std_handles;
     params.current_directory_handle = spec.current_directory;
+    if spec.console {
+        params.console_handle = nt_types::console::CONNECTION_MARKER;
+    }
     let params_len = lp::process_parameters_len(&params)?;
     let process_parameters = place(vm, "process parameters", None, params_len, Protect::ReadWrite, |base| {
         Ok(lp::process_parameters(&params, base)?)

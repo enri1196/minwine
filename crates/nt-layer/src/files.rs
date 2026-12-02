@@ -34,6 +34,7 @@ use nt_types::layout::{
 use nt_types::{Handle, NtStatus};
 use sys::fs::Stat;
 
+use crate::console::ConsoleHandle;
 use crate::handles::{DirEntry, DirScan, FileObject};
 use crate::vfs::{self, NtPath, Vfs};
 use crate::{Access, CallCtx, NtLayer, Object, StdStream, known_file_class, pending};
@@ -154,9 +155,11 @@ pub(crate) fn file_of(b: &mut NtLayer, h: Handle) -> Result<(Arc<FileObject>, Ac
         | Object::ChildThread(_)
         | Object::Key(_)
         | Object::Token => Err(NtStatus::OBJECT_TYPE_MISMATCH),
-        Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot | Object::CngDevice(_) => {
-            Err(NtStatus::INVALID_DEVICE_REQUEST)
-        }
+        Object::StdStream(_)
+        | Object::NullDevice
+        | Object::NamedPipeRoot
+        | Object::CngDevice(_)
+        | Object::Console(_) => Err(NtStatus::INVALID_DEVICE_REQUEST),
     }
 }
 
@@ -380,10 +383,17 @@ impl std::fmt::Debug for IoOp {
 }
 
 fn io_op(b: &NtLayer, object: Object, access: Access, work: Work) -> IoOp {
-    let reader = matches!(object, Object::StdStream(StdStream::Stdin)).then(|| b.streams.stdin.clone());
-    let writer = match object {
+    // A console handle reads and writes its console's terminal (D651
+    // item 1).
+    let reader = match &object {
+        Object::StdStream(StdStream::Stdin) => Some(b.streams.stdin.clone()),
+        Object::Console(ConsoleHandle { output: false, console: Some(c) }) => Some(c.reader()),
+        _ => None,
+    };
+    let writer = match &object {
         Object::StdStream(StdStream::Stdout) => Some(b.streams.stdout.clone()),
         Object::StdStream(StdStream::Stderr) => Some(b.streams.stderr.clone()),
+        Object::Console(ConsoleHandle { output: true, console: Some(c) }) => Some(c.writer()),
         _ => None,
     };
     IoOp {
@@ -1199,7 +1209,10 @@ impl Target {
             return Err(NtStatus::ACCESS_DENIED);
         }
         match &object {
-            Object::StdStream(StdStream::Stdin) => {
+            // TODO(D652): a console input handle reads the terminal as the
+            // std stream does until slice 3's input queue and cooked reads.
+            Object::StdStream(StdStream::Stdin)
+            | Object::Console(ConsoleHandle { output: false, console: Some(_) }) => {
                 let mut buf = vec![0u8; length];
                 let n = loop {
                     match self.reader.as_ref().expect("stdin").lock().unwrap_or_else(|p| p.into_inner()).read(&mut buf)
@@ -1213,6 +1226,8 @@ impl Target {
                 Ok(if n == 0 && length > 0 { ReadResult::EndOfFile } else { ReadResult::Data(buf) })
             }
             Object::StdStream(_) => Err(NtStatus::ACCESS_DENIED),
+            Object::Console(ConsoleHandle { console: None, .. }) => Err(NtStatus::INVALID_HANDLE),
+            Object::Console(_) => Err(NtStatus::ACCESS_DENIED),
             Object::NullDevice => Ok(if length > 0 { ReadResult::EndOfFile } else { ReadResult::Data(Vec::new()) }),
             // An immediate failure: the IO_STATUS_BLOCK stays untouched
             // (`cng-read`, D575 item 3); a zero-length read as the null
@@ -1312,6 +1327,13 @@ impl Target {
         let sink = match &object {
             Object::StdStream(StdStream::Stdout | StdStream::Stderr) => self.writer.as_ref().expect("output").clone(),
             Object::StdStream(StdStream::Stdin) => return Err(NtStatus::ACCESS_DENIED),
+            // TODO(D652): the raw bytes until slice 3's output code page and
+            // VT conversion.
+            Object::Console(ConsoleHandle { output: true, console: Some(_) }) => {
+                self.writer.as_ref().expect("output").clone()
+            }
+            Object::Console(ConsoleHandle { console: None, .. }) => return Err(NtStatus::INVALID_HANDLE),
+            Object::Console(_) => return Err(NtStatus::ACCESS_DENIED),
             Object::NullDevice => return Ok(data.len()),
             Object::NamedPipeRoot => return Err(NtStatus::INVALID_DEVICE_REQUEST),
             // With write access: not observed (D575 item 3).
@@ -1358,6 +1380,9 @@ impl Target {
                 .flush()
                 .map_err(|e| io_status(&e)),
             Object::StdStream(StdStream::Stdin) | Object::NullDevice => Ok(()),
+            // `handles-flush-in 1 0`, `handles-flush-out 0 6` (D651 item 3).
+            Object::Console(ConsoleHandle { output: false, console: Some(_) }) => Ok(()),
+            Object::Console(_) => Err(NtStatus::INVALID_HANDLE),
             // Not observed (D575 item 3).
             Object::CngDevice(_) => Err(NtStatus::NOT_IMPLEMENTED),
             Object::Process
@@ -1595,6 +1620,7 @@ pub(crate) fn query_information(
         Object::StdStream(s) => return std_query(b, *s, class, granted),
         Object::NullDevice | Object::NamedPipeRoot => return device_query(class, granted),
         Object::CngDevice(d) => return cng_query(class, granted, d.mode),
+        Object::Console(_) => return console_query(class, granted),
         Object::Process
         | Object::Thread(_)
         | Object::Sync(_)
@@ -1696,7 +1722,11 @@ pub(crate) fn cancel_io(
 ) -> Result<NtReply, NtStatus> {
     let f = match &entry(b, h)?.object {
         Object::File(f) => f.clone(),
-        Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot | Object::CngDevice(_) => {
+        Object::StdStream(_)
+        | Object::NullDevice
+        | Object::NamedPipeRoot
+        | Object::CngDevice(_)
+        | Object::Console(_) => {
             return Err(NtStatus::NOT_FOUND);
         }
         Object::Process
@@ -1755,7 +1785,11 @@ pub(crate) fn cancel_io_thread(
 ) -> Result<NtReply, NtStatus> {
     let f = match &entry(b, h)?.object {
         Object::File(f) => f.clone(),
-        Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot | Object::CngDevice(_) => {
+        Object::StdStream(_)
+        | Object::NullDevice
+        | Object::NamedPipeRoot
+        | Object::CngDevice(_)
+        | Object::Console(_) => {
             return Ok(NtReply::io(NtStatus::SUCCESS, 0, io_status));
         }
         Object::Process
@@ -1841,6 +1875,22 @@ fn device_query(class: u32, granted: u32) -> Result<(NtStatus, Vec<u8>), NtStatu
         ic::FILE_ACCESS_INFORMATION => granted.to_le_bytes().to_vec(),
         ic::FILE_MODE_INFORMATION => opt::FILE_SYNCHRONOUS_IO_NONALERT.to_le_bytes().to_vec(),
         ic::FILE_EA_INFORMATION | ic::FILE_ALIGNMENT_INFORMATION => vec![0; 4],
+        _ => return Err(NtStatus::INVALID_DEVICE_REQUEST),
+    };
+    Ok((NtStatus::SUCCESS, v))
+}
+
+/// The information classes of a console handle (D651 item 3): its
+/// position is 0 (`handles-set-pointer-* 0 0`); its size, names and
+/// times are `STATUS_INVALID_DEVICE_REQUEST`, which `GetFileSize`,
+/// `GetFileInformationByHandle` and `GetFinalPathNameByHandleW` report as
+/// `ERROR_INVALID_FUNCTION` (`handles-file-size-*`, `-file-info-*`,
+/// `-final-path-*`).
+fn console_query(class: u32, granted: u32) -> Result<(NtStatus, Vec<u8>), NtStatus> {
+    let v = match class {
+        ic::FILE_POSITION_INFORMATION => vec![0; 8],
+        ic::FILE_ACCESS_INFORMATION => granted.to_le_bytes().to_vec(),
+        ic::FILE_MODE_INFORMATION => opt::FILE_SYNCHRONOUS_IO_NONALERT.to_le_bytes().to_vec(),
         _ => return Err(NtStatus::INVALID_DEVICE_REQUEST),
     };
     Ok((NtStatus::SUCCESS, v))
@@ -2148,6 +2198,7 @@ pub(crate) fn query_volume(
         Object::NullDevice => device::NULL,
         Object::NamedPipeRoot => device::NAMED_PIPE,
         Object::CngDevice(_) => device::CRYPT_PROVIDER,
+        Object::Console(_) => device::CONSOLE,
         Object::Process
         | Object::Thread(_)
         | Object::Sync(_)
@@ -2166,6 +2217,10 @@ pub(crate) fn query_volume(
         let chars = match device_type {
             device::DISK => device::IS_MOUNTED,
             device::CRYPT_PROVIDER => device::SECURE_OPEN,
+            // `handles-fs-device-* chars=0x20000` (D651 item 3); a std
+            // stream that is a terminal without a console answers 0, as
+            // before.
+            _ if matches!(object, Object::Console(_)) => device::ALLOW_APPCONTAINER_TRAVERSAL,
             _ => 0,
         };
         put(&mut v, ffd::CHARACTERISTICS, &chars.to_le_bytes());
@@ -2341,7 +2396,7 @@ pub(crate) fn query_directory(
 /// The metadata `NtQueryAttributesFile` reports for a path.
 pub(crate) fn path_attributes(b: &mut NtLayer, path: &NtPath, full: bool) -> Result<Vec<u8>, NtStatus> {
     let (m, sparse) = match path {
-        NtPath::NullDevice | NtPath::NamedPipeRoot | NtPath::CngDevice => {
+        NtPath::NullDevice | NtPath::NamedPipeRoot | NtPath::CngDevice | NtPath::Console(_) => {
             return Err(NtStatus::INVALID_DEVICE_REQUEST);
         }
         NtPath::File { .. } => b.vfs.stat_sparse(path)?,

@@ -3,7 +3,7 @@
 use nt_types::NtStatus;
 use nt_types::layout::create_process as cp;
 
-use super::{check_flags, exec_status, has_pe_signature};
+use super::{attaches, check_flags, exec_status, has_pe_signature};
 
 #[test]
 fn the_creation_flag_table() {
@@ -33,6 +33,17 @@ fn the_creation_flag_table() {
     assert_eq!(check_flags(cp::CREATE_NEW_CONSOLE | cp::DETACHED_PROCESS), Err(NtStatus::INVALID_PARAMETER));
     for bit in [0x2000, 0x2_0000, 0x10_0000, 0x20_0000, 0x80_0000] {
         assert_eq!(check_flags(bit), Err(NtStatus::INVALID_PARAMETER), "{bit:#x}");
+    }
+}
+
+#[test]
+fn a_child_attaches_to_its_creators_console_without_a_console_flag() {
+    // D651 item 1; the three console flags keep D280's and D328's handling.
+    for f in [0, cp::CREATE_SUSPENDED, 0x200, cp::CREATE_UNICODE_ENVIRONMENT] {
+        assert!(attaches(f), "{f:#x}");
+    }
+    for f in [cp::CREATE_NEW_CONSOLE, cp::DETACHED_PROCESS, cp::CREATE_NO_WINDOW, cp::CREATE_NO_WINDOW | 0x200] {
+        assert!(!attaches(f), "{f:#x}");
     }
 }
 

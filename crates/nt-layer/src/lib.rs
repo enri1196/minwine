@@ -41,6 +41,7 @@ use nt_types::file::{access as acc, info_class, options as opt};
 use nt_types::{Handle, NtStatus};
 
 pub mod cng;
+pub mod console;
 pub mod diag;
 pub mod dirnotify;
 pub mod family;
@@ -86,6 +87,8 @@ pub struct StartupInfo {
     pub main_thread: CallCtx,
     pub number_of_processors: u32,
     pub std_handles: [Handle; 3],
+    /// The process is attached to a console (D651 item 1).
+    pub console: bool,
 }
 
 /// An unstarted thread registered by the host, with no transport slot (D93).
@@ -215,6 +218,9 @@ pub enum Blocking {
     /// The last close of a synchronous file object: wait for the I/O in
     /// progress on it, its I/O mutex (D363).
     Close(Arc<std::sync::Mutex<()>>),
+    /// A console operation's write to its terminal (the title's `OSC 0`,
+    /// D651 item 6), then its reply.
+    Console(console::TerminalWrite),
 }
 
 /// How a blocking call ended.
@@ -266,6 +272,7 @@ impl Blocking {
                 op.run();
                 return Unblocked::Reply(NtReply::Status(NtStatus::SUCCESS));
             }
+            Blocking::Console(w) => return Unblocked::Reply(w.run()),
             Blocking::Wait(w) => w.run(),
             Blocking::Remove(r) => r.run(),
             Blocking::PipeWait(w) => return Unblocked::Reply(w.run()),
@@ -382,6 +389,9 @@ pub struct NtLayer {
     share: Option<Arc<share::Catalog>>,
     /// The registry: keys, loaded hives, notification (D305 to D308).
     pub(crate) registry: registry::Registry,
+    /// The console this process is attached to (M9 Task 40, D651); `None`
+    /// is D57's process without a console.
+    console: Option<Arc<console::Console>>,
 }
 
 impl NtLayer {
@@ -472,6 +482,7 @@ impl NtLayer {
             create_time: 0,
             share: None,
             registry,
+            console: None,
         }
     }
 
@@ -727,6 +738,7 @@ impl NtLayer {
             main_thread: CallCtx { pid: self.process_id as u32, tid: self.main_thread_id as u32 },
             number_of_processors: self.system.number_of_processors,
             std_handles: self.std_handles,
+            console: self.console.is_some(),
         }
     }
 
@@ -1184,6 +1196,15 @@ impl NtLayer {
                 return match fsctl::prepare(self, ctx, req) {
                     Ok(files::Prepared::Block(op)) => Handled::Block(Blocking::Io(op)),
                     Ok(files::Prepared::Pending) => Handled::Reply(NtReply::Status(NtStatus::PENDING)),
+                    Err(s) => Handled::Reply(NtReply::Status(s)),
+                };
+            }
+            // The console's private call (D651): a title's terminal write
+            // runs without this lock.
+            NtRequest::Console { handle, op, input, output, output_length, return_length } => {
+                return match console::request(self, handle, op, &input, output, output_length, return_length) {
+                    Ok(console::Done::Reply(r)) => Handled::Reply(r),
+                    Ok(console::Done::Write(w)) => Handled::Block(Blocking::Console(w)),
                     Err(s) => Handled::Reply(NtReply::Status(s)),
                 };
             }
@@ -1690,6 +1711,9 @@ impl NtLayer {
             NtPath::NamedPipeRoot => (Object::NamedPipeRoot, nt_types::file::created::FILE_OPENED),
             // Every disposition opens it; Information is 0 (D575 item 2).
             NtPath::CngDevice => (cng::open(access, o)?, 0),
+            // Any disposition and share mode (D651 item 2); Information 0,
+            // so CREATE_ALWAYS leaves error 0 (`handles-open`).
+            NtPath::Console(name) => (console::open(self, name, access)?, 0),
             path => {
                 let mode = vfs::OpenMode {
                     disposition: cf.disposition,

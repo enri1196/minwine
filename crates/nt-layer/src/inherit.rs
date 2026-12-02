@@ -68,6 +68,9 @@ pub mod kind {
     pub const PIPE: u16 = 12;
     /// `\Device\CNG` (D575): its open's synchronous options.
     pub const CNG_DEVICE: u16 = 13;
+    /// A console handle (D651): input or output. The console itself comes
+    /// with the bootstrap's console section.
+    pub const CONSOLE: u16 = 14;
 }
 
 /// One inherited handle (D271).
@@ -103,6 +106,11 @@ pub enum Inherited {
         mode: u32,
     },
     StdStream(StdStream),
+    /// A console handle (D651): the screen buffer if `output`, else the
+    /// input buffer, of the console the child attaches to.
+    Console {
+        output: bool,
+    },
     Sync {
         kind: SyncKind,
         id: ObjId,
@@ -151,6 +159,7 @@ impl Inherited {
             Inherited::NullDevice => kind::NULL_DEVICE,
             Inherited::CngDevice { .. } => kind::CNG_DEVICE,
             Inherited::StdStream(_) => kind::STD_STREAM,
+            Inherited::Console { .. } => kind::CONSOLE,
             Inherited::Sync { kind: SyncKind::Event, .. } => kind::EVENT,
             Inherited::Sync { kind: SyncKind::Mutant, .. } => kind::MUTANT,
             Inherited::Sync { kind: SyncKind::Semaphore, .. } => kind::SEMAPHORE,
@@ -392,6 +401,7 @@ impl NtLayer {
                 Object::NullDevice => Inherited::NullDevice,
                 Object::CngDevice(d) => Inherited::CngDevice { mode: d.mode },
                 Object::StdStream(s) => Inherited::StdStream(s),
+                Object::Console(c) => Inherited::Console { output: c.output },
                 Object::Sync(s) => {
                     let id = if s.kind == SyncKind::Timer {
                         crate::timers::promote(self, &s)?
@@ -522,6 +532,7 @@ impl NtLayer {
         records: &[HandleRecord],
         fds: &mut [Option<OwnedFd>],
         std: [StdSource; 3],
+        console: Option<(OwnedFd, OwnedFd)>,
     ) -> Result<NtLayer, NtStatus> {
         let mut b = NtLayer::new(streams, vfs, system);
         b.give_sections_dir(&family);
@@ -529,6 +540,10 @@ impl NtLayer {
         b.client_ids.family = Some(family.clone());
         b.process_id = ids.0 as u64;
         b.main_thread_id = ids.1 as u64;
+        // The creator's console (D651 item 1), before its handles.
+        if let Some((record, tty)) = console {
+            b.attach_console(record, tty)?;
+        }
         b.threads = crate::threads::Threads::new(
             &b.engine,
             ids.1,
@@ -539,7 +554,7 @@ impl NtLayer {
         let catalog =
             if records.iter().any(|r| matches!(r.object, Inherited::File { .. })) { Some(b.catalog()?) } else { None };
         let (entries, family_timers) =
-            import(&b.engine, &family, records, fds, &b.sections, b.vfs.pipe_root(), catalog.as_ref())?;
+            import(&b.engine, &family, records, fds, &b.sections, b.vfs.pipe_root(), catalog.as_ref(), b.console())?;
         for t in &family_timers {
             crate::timers::register(&mut b, t);
         }
@@ -579,6 +594,7 @@ type Imported = (Vec<(u64, Entry)>, Vec<Arc<SyncHandle>>);
 
 /// Build every inherited object, one per descriptor or family object,
 /// before any is published.
+#[allow(clippy::too_many_arguments)]
 fn import(
     engine: &Engine,
     family: &Family,
@@ -587,6 +603,7 @@ fn import(
     sections: &crate::sections::Registry,
     pipe_root: Option<std::os::fd::BorrowedFd<'_>>,
     catalog: Option<&Arc<crate::share::Catalog>>,
+    console: Option<&Arc<crate::console::Console>>,
 ) -> Result<Imported, NtStatus> {
     let mut timers = Vec::new();
     let bad = NtStatus::INVALID_PARAMETER;
@@ -706,6 +723,11 @@ fn import(
             Inherited::NullDevice => Object::NullDevice,
             Inherited::CngDevice { mode } => Object::CngDevice(crate::cng::CngDevice { mode: *mode }),
             Inherited::StdStream(s) => Object::StdStream(*s),
+            // Without its console (DETACHED_PROCESS and inherited handles),
+            // a handle every console call refuses (D651).
+            Inherited::Console { output } => {
+                Object::Console(crate::console::ConsoleHandle { output: *output, console: console.cloned() })
+            }
             Inherited::Sync { kind, id, name } => {
                 let s = match syncs.get(id) {
                     Some(s) => s.clone(),

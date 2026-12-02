@@ -288,6 +288,9 @@ syscalls! {
     152 NtQueryInformationToken     Broker  5;
     // D575: \Device\CNG's random bytes (M9 Task 35).
     153 NtDeviceIoControlFile       Broker  10;
+    // D651: the console's private operations (M9 Task 40 slice 2,
+    // `nt_types::console`).
+    154 MinwineConsole              Broker  7;
 }
 
 impl Sysno {
@@ -471,7 +474,11 @@ mod tests {
         assert_eq!(Sysno::from_raw(153), Some(Sysno::NtDeviceIoControlFile));
         assert_eq!(Sysno::NtDeviceIoControlFile.desc().class, Class::Broker);
         assert_eq!(Sysno::NtDeviceIoControlFile.desc().argc, 10);
-        assert_eq!(Sysno::from_raw(154), None);
+        // D651: appended after 153.
+        assert_eq!(Sysno::from_raw(154), Some(Sysno::MinwineConsole));
+        assert_eq!(Sysno::MinwineConsole.desc().class, Class::Broker);
+        assert_eq!(Sysno::MinwineConsole.desc().argc, 7);
+        assert_eq!(Sysno::from_raw(155), None);
     }
 
     #[test]

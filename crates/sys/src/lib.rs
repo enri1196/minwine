@@ -39,6 +39,9 @@
 //! - [`random`]: `getrandom` for `\Device\CNG`'s random bytes (M9 Task 35,
 //!   D571, D575).
 //!
+//! - [`tty`]: host terminals for the console object: isatty, termios saved
+//!   and restored, the window size, owned PTY pairs (M9 Task 40, D651).
+//!
 //! No replacement sandbox is planned (D89).
 
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
@@ -70,6 +73,7 @@ pub mod terminal;
 pub mod thread;
 pub mod timer;
 pub mod tsc;
+pub mod tty;
 pub mod uring;
 
 #[cfg(test)]

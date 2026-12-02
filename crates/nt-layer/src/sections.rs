@@ -446,7 +446,8 @@ pub(crate) fn create(b: &mut NtLayer, _ctx: &CallCtx, req: CreateSection<'_>) ->
                 | Object::StdStream(_)
                 | Object::NullDevice
                 | Object::NamedPipeRoot
-                | Object::CngDevice(_) => {
+                | Object::CngDevice(_)
+                | Object::Console(_) => {
                     return Err(NtStatus::INVALID_FILE_FOR_SECTION);
                 }
                 _ => return Err(NtStatus::OBJECT_TYPE_MISMATCH),

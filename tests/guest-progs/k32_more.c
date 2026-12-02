@@ -401,8 +401,10 @@ static void console(void) {
     SetLastError(0);
     show("GetConsoleOutputCP", GetConsoleOutputCP());
     check("GetConsoleWindow", GetConsoleWindow() == 0);
-    SetLastError(0);
-    result("GetConsoleTitleA", GetConsoleTitleA(buf, sizeof buf) != 0);
+    // Without a console the error differs: 26100 gives ERROR_INVALID_HANDLE
+    // (6, console probe r1 nocons-title-a, D651 item 6), Wine 12. Only the
+    // failure is compared here.
+    check("GetConsoleTitleA fails without a console", GetConsoleTitleA(buf, sizeof buf) == 0);
     check("SetConsoleCtrlHandler add", SetConsoleCtrlHandler(ctrl_handler, TRUE));
     check("SetConsoleCtrlHandler remove", SetConsoleCtrlHandler(ctrl_handler, FALSE));
     SetLastError(0);

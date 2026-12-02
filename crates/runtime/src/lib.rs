@@ -237,6 +237,10 @@ pub struct RunConfig {
     /// The app id `--app-id` declared (D375); None derives it from the exe.
     /// A child process derives its own.
     pub app_id: Option<String>,
+    /// Give the process a console when one of its host std descriptors is
+    /// a terminal (D650 item 1, D651 item 1); `--console=none` turns it off
+    /// (D57's model).
+    pub console: bool,
 }
 
 fn host_err(what: &'static str) -> impl FnOnce(std::io::Error) -> RunError {
@@ -317,6 +321,12 @@ pub fn nt_layer(cfg: &RunConfig, number_of_processors: u32) -> Result<NtLayer, R
     nt_layer
         .join_prefix()
         .map_err(|status| RunError::Status { what: "joining the prefix object region (run/objects)".into(), status })?;
+    // The console (D651 item 1), once the process id is the region's. Its
+    // original title is the image path the process was started with.
+    if cfg.console {
+        let title: Vec<u16> = cfg.image_path.encode_utf16().collect();
+        nt_layer.attach_host_console(&title).map_err(host_err("the console"))?;
+    }
     Ok(nt_layer)
 }
 
@@ -551,6 +561,7 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
         number_of_processors: identity.number_of_processors,
         std_handles: identity.std_handles,
         current_directory: cwd,
+        console: identity.console,
     };
     let p = rt.with_vm(|vm| process::build(vm, &spec, &process::ExeInfo::new(&image, base)))?;
     let system = actctx::system_default();

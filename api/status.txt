@@ -319,7 +319,7 @@ kernelbase.dll FreeEnvironmentStringsA                      tested   tests=confo
 kernelbase.dll FreeEnvironmentStringsW                      tested   tests=conformance:k32_more,rtl::env
 kernelbase.dll FreeLibrary                                  tested   tests=conformance:k32_basics,conformance:k32_dllmain,conformance:k32_more
 kernelbase.dll FreeLibraryAndExitThread                     tested   tests=conformance:k32_more
-kernelbase.dll GenerateConsoleCtrlEvent                     implemented   # no console (D57)
+kernelbase.dll GenerateConsoleCtrlEvent                     implemented   # no console (D57); error 6, not 998 (D651 item 6)
 kernelbase.dll GetACP                                       tested   tests=conformance:k32_basics
 kernelbase.dll GetActiveProcessorCount                 partial    # D179: one processor group; group 0 and ALL_PROCESSOR_GROUPS only; other groups ERROR_INVALID_PARAMETER (unverified)
 kernelbase.dll GetCommandLineA                              tested   tests=conformance:k32_basics,conformance:k32_user32,rtl::env
@@ -344,21 +344,21 @@ kernelbase.dll GetConsoleCommandHistoryA                    implemented   # no c
 kernelbase.dll GetConsoleCommandHistoryLengthA              implemented   # no console (D57)
 kernelbase.dll GetConsoleCommandHistoryLengthW              implemented   # no console (D57)
 kernelbase.dll GetConsoleCommandHistoryW                    implemented   # no console (D57)
-kernelbase.dll GetConsoleCP                                 tested   tests=conformance:k32_more   # no console (D57)
-kernelbase.dll GetConsoleCursorInfo                         tested   tests=conformance:k32_more   # no console (D57)
+kernelbase.dll GetConsoleCP                                 tested   tests=conformance:k32_more   # console: code pages (D651 item 5); no console: error 6 (D57, D651)
+kernelbase.dll GetConsoleCursorInfo                         tested   tests=conformance:k32_more   # console: cursor info (D651 item 7); no console: error 6 (D57, D651)
 kernelbase.dll GetConsoleDisplayMode                        implemented   # no console (D57)
 kernelbase.dll GetConsoleFontSize                           implemented   # no console (D57)
 kernelbase.dll GetConsoleHistoryInfo                        tested   tests=conformance:k32_selfcheck   # no console (D57)
-kernelbase.dll GetConsoleMode                               tested   tests=conformance:k32_basics,conformance:k32_more   # no console (D57)
-kernelbase.dll GetConsoleOriginalTitleA                     implemented   # no console (D57)
-kernelbase.dll GetConsoleOriginalTitleW                     implemented   # no console (D57)
-kernelbase.dll GetConsoleOutputCP                           tested   tests=conformance:k32_more   # no console (D57)
+kernelbase.dll GetConsoleMode                               tested   tests=conformance:k32_basics,conformance:k32_more   # console: modes (D651 item 4); no console: error 6 (D57, D651)
+kernelbase.dll GetConsoleOriginalTitleA                     implemented   # console: original title (D651 item 6); no console: error 6 (D57, D651)
+kernelbase.dll GetConsoleOriginalTitleW                     implemented   # console: original title (D651 item 6); no console: error 6 (D57, D651)
+kernelbase.dll GetConsoleOutputCP                           tested   tests=conformance:k32_more   # console: code pages (D651 item 5); no console: error 6 (D57, D651)
 kernelbase.dll GetConsoleProcessList                        implemented   # no console (D57)
-kernelbase.dll GetConsoleScreenBufferInfo                   tested   tests=conformance:k32_more   # no console (D57)
-kernelbase.dll GetConsoleScreenBufferInfoEx                 implemented   # no console (D57)
+kernelbase.dll GetConsoleScreenBufferInfo                   tested   tests=conformance:k32_more   # console: the terminal's size (D651 item 7); no console: error 6 (D57, D651)
+kernelbase.dll GetConsoleScreenBufferInfoEx                 implemented   # console: the terminal's size (D651 item 7); no console: error 6 (D57, D651)
 kernelbase.dll GetConsoleSelectionInfo                      tested   tests=conformance:k32_selfcheck   # no console (D57)
-kernelbase.dll GetConsoleTitleA                             tested   tests=conformance:k32_more   # no console (D57)
-kernelbase.dll GetConsoleTitleW                             implemented   # no console (D57)
+kernelbase.dll GetConsoleTitleA                             tested   tests=conformance:k32_more   # console: title (D651 item 6); no console: error 6 (D57, D651)
+kernelbase.dll GetConsoleTitleW                             implemented   # console: title (D651 item 6); no console: error 6 (D57, D651)
 kernelbase.dll GetConsoleWindow                             tested   tests=conformance:k32_more   # no console (D57)
 kernelbase.dll GetCPInfo                                    tested   tests=conformance:k32_basics
 kernelbase.dll GetCPInfoExA                                 tested   tests=conformance:k32_selfcheck
@@ -403,7 +403,7 @@ kernelbase.dll GetFinalPathNameByHandleW                    tested   tests=confo
 kernelbase.dll GetFullPathNameA                             tested   tests=conformance:k32_basics,conformance:k32_selfcheck,rtl::path
 kernelbase.dll GetFullPathNameW                             tested   tests=conformance:k32_more,rtl::path
 kernelbase.dll GetHandleInformation                         tested   tests=conformance:k32_more
-kernelbase.dll GetLargestConsoleWindowSize                  implemented   # no console (D57)
+kernelbase.dll GetLargestConsoleWindowSize                  implemented   # console: the terminal's size (D651 item 7); no console: error 6 (D57, D651)
 kernelbase.dll GetLastError                                 tested   tests=conformance:k32_basics,conformance:k32_more,conformance:k32_selfcheck
 kernelbase.dll GetLocalTime                                 tested   tests=conformance:k32_basics,rtl::time
 kernelbase.dll GetLogicalDrives                             tested   tests=conformance:k32_more,conformance:prefix_namespace
@@ -637,23 +637,23 @@ kernelbase.dll ScrollConsoleScreenBufferW                   implemented   # no c
 kernelbase.dll SearchPathA                                  tested   tests=conformance:k32_more,rtl::path
 kernelbase.dll SearchPathW                                  tested   tests=conformance:k32_more,rtl::path
 kernelbase.dll SetConsoleActiveScreenBuffer                 implemented   # no console (D57)
-kernelbase.dll SetConsoleCP                                 implemented   # no console (D57)
+kernelbase.dll SetConsoleCP                                 implemented   # console: code pages (D651 item 5); no console: error 6 (D57, D651)
 kernelbase.dll SetConsoleCtrlHandler                        tested   tests=conformance:k32_more   # no console (D57)
 kernelbase.dll SetConsoleCursor                             implemented   # no console (D57)
-kernelbase.dll SetConsoleCursorInfo                         implemented   # no console (D57)
-kernelbase.dll SetConsoleCursorPosition                     tested   tests=conformance:k32_more   # no console (D57)
+kernelbase.dll SetConsoleCursorInfo                         implemented   # console: cursor info (D651 item 7); no console: error 6 (D57, D651)
+kernelbase.dll SetConsoleCursorPosition                     tested   tests=conformance:k32_more   # console: bounds only; the terminal's cursor is D652's (D651 item 7); no console: error 6 (D57, D651)
 kernelbase.dll SetConsoleDisplayMode                        implemented   # no console (D57)
 kernelbase.dll SetConsoleHistoryInfo                        tested   tests=conformance:k32_selfcheck   # no console (D57)
-kernelbase.dll SetConsoleMode                               tested   tests=conformance:k32_more   # no console (D57)
+kernelbase.dll SetConsoleMode                               tested   tests=conformance:k32_more   # console: modes (D651 item 4); no console: error 6 (D57, D651)
 kernelbase.dll SetConsoleNumberOfCommandsA                  implemented   # no console (D57)
 kernelbase.dll SetConsoleNumberOfCommandsW                  implemented   # no console (D57)
-kernelbase.dll SetConsoleOutputCP                           implemented   # no console (D57)
+kernelbase.dll SetConsoleOutputCP                           implemented   # console: code pages (D651 item 5); no console: error 6 (D57, D651)
 kernelbase.dll SetConsoleScreenBufferInfoEx                 implemented   # no console (D57)
-kernelbase.dll SetConsoleScreenBufferSize                   implemented   # no console (D57)
+kernelbase.dll SetConsoleScreenBufferSize                   implemented   # console: the console record only (D651 item 7); no console: error 6 (D57, D651)
 kernelbase.dll SetConsoleTextAttribute                      tested   tests=conformance:k32_more   # no console (D57)
-kernelbase.dll SetConsoleTitleA                             implemented   # no console (D57)
-kernelbase.dll SetConsoleTitleW                             implemented   # no console (D57)
-kernelbase.dll SetConsoleWindowInfo                         implemented   # no console (D57)
+kernelbase.dll SetConsoleTitleA                             implemented   # console: title, OSC 0 to the terminal (D651 item 6); no console: error 6 (D57, D651)
+kernelbase.dll SetConsoleTitleW                             implemented   # console: title, OSC 0 to the terminal (D651 item 6); no console: error 6 (D57, D651)
+kernelbase.dll SetConsoleWindowInfo                         implemented   # console: the console record only (D651 item 7); no console: error 6 (D57, D651)
 kernelbase.dll SetCurrentConsoleFontEx                      implemented   # no console (D57)
 kernelbase.dll SetCurrentDirectoryA                         tested   tests=conformance:k32_basics,rtl::path
 kernelbase.dll SetCurrentDirectoryW                         tested   tests=conformance:k32_more,rtl::path
@@ -720,7 +720,7 @@ kernelbase.dll VirtualQuery                                 tested   tests=confo
 kernelbase.dll VirtualQueryEx                               tested   tests=conformance:k32_more,rtl::heap
 kernelbase.dll VirtualUnlock                                stub       # pages cannot be pinned; fails closed
 kernelbase.dll WideCharToMultiByte                          tested   tests=conformance:k32_basics,conformance:k32_more,conformance:k32_classification_subset
-kernelbase.dll WriteConsoleA                                tested   tests=conformance:k32_more   # no console (D57)
+kernelbase.dll WriteConsoleA                                tested   tests=conformance:k32_more   # console: bytes to the terminal; the code page is D652's (D651); no console: error 6 (D57, D651)
 kernelbase.dll WriteConsoleInputA                           implemented   # no console (D57)
 kernelbase.dll WriteConsoleInputW                           implemented   # no console (D57)
 kernelbase.dll WriteConsoleOutputA                          implemented   # no console (D57)
@@ -728,7 +728,7 @@ kernelbase.dll WriteConsoleOutputAttribute                  implemented   # no c
 kernelbase.dll WriteConsoleOutputCharacterA                 implemented   # no console (D57)
 kernelbase.dll WriteConsoleOutputCharacterW                 implemented   # no console (D57)
 kernelbase.dll WriteConsoleOutputW                          implemented   # no console (D57)
-kernelbase.dll WriteConsoleW                                tested   tests=conformance:k32_more   # no console (D57)
+kernelbase.dll WriteConsoleW                                tested   tests=conformance:k32_more   # console: UTF-8 to the terminal; modes and conversion are D652's (D651); no console: error 6 (D57, D651)
 kernelbase.dll WriteFile                                 tested   tests=conformance:hello,conformance:k32_basics,conformance:k32_more,conformance:k32_selfcheck,conformance:m9_uring,conformance:m9_uring_held   # as ReadFile (D260)
 kernelbase.dll WriteFileEx                               tested   tests=conformance:m9_uring,conformance:m9_uring_held   # as ReadFileEx (D260)
 

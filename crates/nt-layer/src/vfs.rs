@@ -57,6 +57,9 @@ pub enum NtPath {
     NamedPipeRoot,
     /// `\Device\CNG`, with any sub-path, which the device ignores (D575).
     CngDevice,
+    /// A console name (D651 item 2): `\??\CON`, `\??\CONIN$`,
+    /// `\??\CONOUT$`, `\Device\ConDrv\CurrentIn`, `CurrentOut`, `Console`.
+    Console(crate::console::Name),
 }
 
 impl fmt::Display for NtPath {
@@ -75,6 +78,7 @@ impl fmt::Display for NtPath {
             NtPath::NullDevice => f.write_str(r"\Device\Null"),
             NtPath::NamedPipeRoot => f.write_str(r"\Device\NamedPipe\"),
             NtPath::CngDevice => f.write_str(r"\Device\CNG"),
+            NtPath::Console(_) => f.write_str(r"\Device\ConDrv"),
         }
     }
 }
@@ -88,7 +92,9 @@ impl NtPath {
                 c.extend(rel.iter().cloned());
                 Ok(NtPath::File { root: *root, components: c, trailing_separator })
             }
-            NtPath::NullDevice | NtPath::NamedPipeRoot | NtPath::CngDevice => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+            NtPath::NullDevice | NtPath::NamedPipeRoot | NtPath::CngDevice | NtPath::Console(_) => {
+                Err(NtStatus::OBJECT_TYPE_MISMATCH)
+            }
         }
     }
 }
@@ -160,6 +166,10 @@ pub fn normalize_absolute(name: &str) -> Result<NtPath, NtStatus> {
     if lower == r"\device\cng" || lower.starts_with(r"\device\cng\") {
         return Ok(NtPath::CngDevice);
     }
+    // The console driver's names (D651 item 2).
+    if let Some(n) = crate::console::condrv_name(&lower) {
+        return Ok(NtPath::Console(n));
+    }
     // The pipe file system's root (D282). A name below it (a named pipe)
     // is step 2 of Task 15 and keeps the result it had.
     if lower == r"\device\namedpipe" || lower == r"\device\namedpipe\" {
@@ -178,9 +188,11 @@ pub fn normalize_absolute(name: &str) -> Result<NtPath, NtStatus> {
     let numbered = |p: &str| upper.len() == 4 && upper.starts_with(p) && (b'1'..=b'9').contains(&upper.as_bytes()[3]);
     match upper.as_str() {
         "NUL" if rest.is_none() => return Ok(NtPath::NullDevice),
-        // No console object (plan §4.4, D57): as for a Windows process
-        // without a console.
-        "CON" | "CONIN$" | "CONOUT$" if rest.is_none() => return Err(NtStatus::INVALID_HANDLE),
+        // The console's names (D651 item 2); without a console, the open
+        // answers STATUS_INVALID_HANDLE (D57).
+        "CON" if rest.is_none() => return Ok(NtPath::Console(crate::console::Name::Con)),
+        "CONIN$" if rest.is_none() => return Ok(NtPath::Console(crate::console::Name::Input)),
+        "CONOUT$" if rest.is_none() => return Ok(NtPath::Console(crate::console::Name::Output)),
         "PRN" | "AUX" if rest.is_none() => return Err(NtStatus::OBJECT_NAME_NOT_FOUND),
         _ if rest.is_none() && (numbered("COM") || numbered("LPT")) => return Err(NtStatus::OBJECT_NAME_NOT_FOUND),
         "C:" | "Z:" => {}
@@ -871,8 +883,26 @@ mod tests {
         assert_ne!(abs(r"\??\CNG"), Ok(NtPath::CngDevice), "no DOS name");
         assert_eq!(abs(r"\Device\NamedPipe\x"), Err(NtStatus::OBJECT_PATH_NOT_FOUND), "named pipes: step 2");
         assert_eq!(abs(r"\??\pipe\x"), Err(NtStatus::OBJECT_PATH_NOT_FOUND), "named pipes: step 2");
-        assert_eq!(abs(r"\??\CON"), Err(NtStatus::INVALID_HANDLE), "no console");
-        assert_eq!(abs(r"\??\conout$"), Err(NtStatus::INVALID_HANDLE));
+        // D651 item 2: the console's names; the open decides what they are.
+        use crate::console::Name;
+        for (n, want) in [
+            (r"\??\CON", Name::Con),
+            (r"\??\con", Name::Con),
+            (r"\DosDevices\CON", Name::Con),
+            (r"\??\CONIN$", Name::Input),
+            (r"\??\conin$", Name::Input),
+            (r"\??\conout$", Name::Output),
+            (r"\Device\ConDrv\CurrentIn", Name::Input),
+            (r"\device\condrv\currentout", Name::Output),
+            (r"\Device\ConDrv\Console", Name::Con),
+        ] {
+            assert_eq!(abs(n), Ok(NtPath::Console(want)), "{n}");
+        }
+        assert_eq!(NtPath::Console(Name::Input).to_string(), r"\Device\ConDrv");
+        assert_eq!(abs(r"\??\CON\x"), Err(NtStatus::OBJECT_PATH_NOT_FOUND), "not a directory");
+        assert_eq!(abs(r"\??\CONIN$ "), Err(NtStatus::OBJECT_PATH_NOT_FOUND), "RTL drops the space, not NT");
+        assert_eq!(abs(r"\Device\ConDrv\Other"), Err(NtStatus::OBJECT_PATH_NOT_FOUND));
+        assert_eq!(abs(r"\Device\ConDrv"), Err(NtStatus::OBJECT_PATH_NOT_FOUND));
         assert_eq!(abs(r"\??\PRN"), Err(NtStatus::OBJECT_NAME_NOT_FOUND));
         assert_eq!(abs(r"\??\com1"), Err(NtStatus::OBJECT_NAME_NOT_FOUND));
         assert_eq!(abs(r"\??\COM10"), Err(NtStatus::OBJECT_PATH_NOT_FOUND));

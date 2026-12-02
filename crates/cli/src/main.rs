@@ -7,7 +7,7 @@ use std::process::ExitCode;
 
 const USAGE: &str = "\
 usage:
-  minwine run [--env K=V]... [--keep] [--app-id ID]
+  minwine run [--env K=V]... [--keep] [--app-id ID] [--console=auto|none]
               [--prefix DIR] [--work-dir DIR] [--system32 DIR] [--status-fd N] <app.exe> [args...]
   minwine desktop-entry [--prefix DIR] [--app-id ID] [--output FILE] <app.exe>
   minwine inspect <image>
@@ -23,6 +23,10 @@ Missing built DLLs are installed into C:\\Windows\\System32; existing names
 are retained. --system32 DIR overrides that directory for development.
 --work-dir DIR maps C:\\work to DIR and selects it as cwd. --keep is a
 deprecated no-op; prefixes and given directories are always kept.
+
+A program whose standard input, output or error is a terminal gets a
+console on that terminal (--console=auto, the default); --console=none
+runs it without one, its standard handles the redirected streams.
 
 --app-id ID names the program's windows to the desktop (letters, digits,
 '.', '-', '_'); without it the id is minwine.<exe name>. desktop-entry
@@ -47,6 +51,8 @@ struct RunOpts {
     system32: Option<PathBuf>,
     status_fd: Option<i32>,
     app_id: Option<String>,
+    /// `--console=auto` (true, the default) or `--console=none` (D651).
+    console: bool,
     exe: PathBuf,
     args: Vec<String>,
 }
@@ -100,6 +106,7 @@ fn parse_args(argv: &[String]) -> Result<Command, String> {
                 system32: None,
                 status_fd: None,
                 app_id: None,
+                console: true,
                 exe: PathBuf::new(),
                 args: Vec::new(),
             };
@@ -115,6 +122,8 @@ fn parse_args(argv: &[String]) -> Result<Command, String> {
                     }
                     "--work-dir" => o.work_dir = Some(PathBuf::from(it.next().ok_or("--work-dir needs a directory")?)),
                     "--app-id" => o.app_id = Some(app_id(&mut it, o.app_id.is_some())?),
+                    "--console=auto" => o.console = true,
+                    "--console=none" => o.console = false,
                     "--system32" => o.system32 = Some(PathBuf::from(it.next().ok_or("--system32 needs a directory")?)),
                     "--status-fd" => {
                         if o.status_fd.is_some() {
@@ -274,6 +283,7 @@ fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
         // The private child entry beside this binary (D278).
         child_entry: std::env::current_exe().ok().map(|e| e.with_file_name("minwine-child")),
         app_id: o.app_id.clone(),
+        console: o.console,
     })
 }
 
@@ -414,6 +424,20 @@ mod tests {
         };
         assert_eq!(o.prefix, Some(PathBuf::from("/p")));
         assert_eq!((o.work_dir, o.system32), (Some(PathBuf::from("/w")), Some(PathBuf::from("/s"))));
+    }
+
+    #[test]
+    fn the_console_option() {
+        let Command::Run(o) = p(&["run", "a.exe"]).unwrap() else { panic!() };
+        assert!(o.console, "a terminal gets a console by default (D651)");
+        let Command::Run(o) = p(&["run", "--console=none", "a.exe", "--console=auto"]).unwrap() else { panic!() };
+        assert!(!o.console);
+        assert_eq!(o.args, ["--console=auto"], "after the exe it is the guest's");
+        let Command::Run(o) = p(&["run", "--console=none", "--console=auto", "a.exe"]).unwrap() else { panic!() };
+        assert!(o.console);
+        for bad in ["--console", "--console=", "--console=new", "--console=None"] {
+            assert!(p(&["run", bad, "a.exe"]).unwrap_err().contains("unknown option"), "{bad}");
+        }
     }
 
     #[test]

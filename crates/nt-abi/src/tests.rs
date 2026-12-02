@@ -1209,6 +1209,45 @@ fn device_io_control_file_decodes() {
 }
 
 #[test]
+fn console_decodes() {
+    // D651: (Handle, Operation, Input, InputLength, Output, OutputLength,
+    // ReturnLength); the input copied in, the output a range, both bounded.
+    let m = mem();
+    let max = nt_types::console::MAX_TRANSFER as u64;
+    let c =
+        |input, ilen, output, olen, ret| RawCall::new(Sysno::MinwineConsole, &[8, 5, input, ilen, output, olen, ret]);
+    let expect = |input: &[u8], output, output_length, return_length: Option<u64>| {
+        Ok(NtRequest::Console {
+            handle: Handle(8),
+            op: 5,
+            input: input.to_vec(),
+            output: GuestPtr::new(output),
+            output_length,
+            return_length: return_length.map(GuestPtr::new),
+        })
+    };
+    assert_eq!(d(c(BUF, 5, OUT, 64, OUT + 64), &m), expect(b"hello", OUT, 64, Some(OUT + 64)));
+    assert_eq!(d(c(0, 0, 0, 0, 0), &m), expect(b"", 0, 0, None), "no input, no output, no length");
+    assert_eq!(d(c(BUF, 0, OUT, max, 0), &m), expect(b"", OUT, max as u32, None), "the largest output");
+    // NULL with a length, an unreadable input, a wrapping output.
+    assert_eq!(d(c(0, 4, OUT, 4, 0), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(c(BUF, 4, 0, 4, 0), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(c(0x7000_0000, 4, OUT, 4, 0), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(c(BUF + 8, 8, OUT, 4, 0), &m), Err(NtStatus::ACCESS_VIOLATION), "past the mapping");
+    assert_eq!(d(c(BUF, 4, u64::MAX - 4, 16, 0), &m), Err(NtStatus::ACCESS_VIOLATION));
+    // Huge lengths, and the upper halves of the ULONG lengths ignored.
+    assert_eq!(d(c(BUF, max + 1, OUT, 4, 0), &m), Err(NtStatus::INVALID_PARAMETER));
+    assert_eq!(d(c(BUF, 4, OUT, max + 1, 0), &m), Err(NtStatus::INVALID_PARAMETER));
+    assert_eq!(d(c(BUF, 0xAB00_0000_0000_0005, OUT, 4, 0), &m), expect(b"hello", OUT, 4, None));
+    // The return length is a ULONG: aligned.
+    assert_eq!(d(c(BUF, 5, OUT, 4, OUT + 2), &m), Err(NtStatus::DATATYPE_MISALIGNMENT));
+    // The argument count is the table's.
+    let mut short = c(BUF, 5, OUT, 4, 0);
+    short.argc = 6;
+    assert_eq!(d(short, &m), Err(NtStatus::INVALID_PARAMETER));
+}
+
+#[test]
 fn notify_change_directory_file_decodes() {
     // D297: (FileHandle, Event, ApcRoutine, ApcContext, IoStatusBlock,
     // Buffer, Length, CompletionFilter, WatchTree[, Class]).

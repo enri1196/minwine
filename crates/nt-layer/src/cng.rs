@@ -167,7 +167,9 @@ pub(crate) fn prepare(b: &mut NtLayer, ctx: &CallCtx, req: NtRequest) -> Result<
         Object::NullDevice => return Err(NtStatus::INVALID_DEVICE_REQUEST),
         Object::File(f) if !f.is_dir && f.pipe.is_none() => return Err(NtStatus::INVALID_PARAMETER),
         // Not observed (D575 item 4): a later task records Windows' answers.
-        Object::File(_) | Object::StdStream(_) | Object::NamedPipeRoot => return Err(NtStatus::NOT_IMPLEMENTED),
+        Object::File(_) | Object::StdStream(_) | Object::NamedPipeRoot | Object::Console(_) => {
+            return Err(NtStatus::NOT_IMPLEMENTED);
+        }
         Object::Process
         | Object::Thread(_)
         | Object::Sync(_)

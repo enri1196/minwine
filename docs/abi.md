@@ -198,6 +198,7 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 151 | NtOpenProcessTokenEx | Broker | 4 |
 | 152 | NtQueryInformationToken | Broker | 5 |
 | 153 | NtDeviceIoControlFile | Broker | 10 |
+| 154 | MinwineConsole | Broker | 7 |
 
 Numbers 94 to 100 are the completion-port calls ("M9 completion ports and
 thread-pool I/O" below).
@@ -1405,9 +1406,9 @@ guests.
 
 - **The child bootstrap (D271, D274; `crates/runtime/src/children.rs`).** A
   `SOCK_SEQPACKET` socketpair carries a 32-byte hello (`MWBOOT\0\1`, protocol
-  version 2 since D328, descriptor count, metadata length) with `SCM_RIGHTS`
+  version 2 since D328, 3 since D651, descriptor count, metadata length) with `SCM_RIGHTS`
   descriptors in batches of at most 253; descriptor 0 is a memfd sealed with
-  `SHRINK|GROW|WRITE|SEAL` holding the metadata (`MWBOOTMD`, version 2,
+  `SHRINK|GROW|WRITE|SEAL` holding the metadata (`MWBOOTMD`, version 3,
   tagged critical sections: process ids and flags, image, command line,
   environment, current directory, prefix, standard handles, family, handle
   records), descriptor 1 the family arena, the rest one per file object,
@@ -4248,3 +4249,60 @@ not available to the engine thread`, `xaudio2: the engine thread's callback
 context was refused`, `xaudio2: the engine thread did not end within 10 s`,
 `xaudio2: combase's CoGetApartmentType is missing; the caller's COM state
 is not checked`.
+
+## M9 console (D650, D651)
+
+- **`MinwineConsole` = 154** (`Broker`, seven arguments: Handle, Operation,
+  Input, InputLength, Output, OutputLength, ReturnLength; constants in
+  `nt_types::console`). kernelbase's console calls use it; reads and writes
+  of a console handle are `NtReadFile`/`NtWriteFile`. Chosen over
+  `NtDeviceIoControlFile` on a `\Device\ConDrv` handle because most console
+  calls name no handle and need no `IO_STATUS_BLOCK`, event or APC, and
+  Windows' `IOCTL_CONDRV_*` protocol is undocumented. Decode: input and
+  output lengths above `MAX_TRANSFER` (64 KiB) `STATUS_INVALID_PARAMETER`; a
+  NULL buffer with a length or a wrapping output `STATUS_ACCESS_VIOLATION`;
+  ReturnLength optional, 4-byte aligned. An output longer than OutputLength
+  is `STATUS_BUFFER_TOO_SMALL` (the title is cut instead, its whole length in
+  ReturnLength). Without a console, and for a handle that is not a console
+  handle of the process's console, `STATUS_INVALID_HANDLE`; a handle
+  operation without `FILE_READ_DATA` access `STATUS_ACCESS_DENIED`
+  (`HANDLE_KIND` excepted); an unknown operation or a malformed input
+  `STATUS_INVALID_PARAMETER`.
+- **Operations:** 1 GET_MODE, 2 SET_MODE, 3 GET_CP (input 0 or 1), 4 SET_CP
+  (which, code page: 437, 1252, 20127 or 65001), 5 GET_TITLE (0 title, 1
+  original; units without NUL; ReturnLength the length), 6 SET_TITLE (units;
+  more than 32767 cut; the terminal gets `ESC ] 0 ; <UTF-8> BEL`, control
+  characters left out, written without the NT-layer lock), 7
+  GET_SCREEN_INFO (a 96-byte `CONSOLE_SCREEN_BUFFER_INFOEX`), 8
+  SET_CURSOR_POSITION, 9 GET_CURSOR_INFO, 10 SET_CURSOR_INFO, 11
+  SET_BUFFER_SIZE, 12 SET_WINDOW_INFO, 13 GET_LARGEST_WINDOW, 14 HANDLE_KIND.
+- **Console handles** (`Object::Console`, input or output): `\??\CON`
+  (read access the input, write the output, both or neither
+  `STATUS_INVALID_PARAMETER`), `\??\CONIN$`, `\??\CONOUT$` (any access,
+  share and disposition), `\Device\ConDrv\CurrentIn`, `CurrentOut`,
+  `Console` (as `CON`); Information 0. Without a console every name is
+  `STATUS_INVALID_HANDLE`. `NtQueryObject`: `File`, `\Device\ConDrv`.
+  `FileFsDeviceInformation`: 0x50, characteristics 0x20000. Position
+  information 0 (and settable); every other file class
+  `STATUS_INVALID_DEVICE_REQUEST`. `NtFlushBuffersFile`: success on an input
+  handle, `STATUS_INVALID_HANDLE` on an output handle. Waits: signalled
+  (slice 3 changes input handles). Inherited as record kind 14 (`u8` 1 for
+  output).
+- **The process's console.** At start, each host std descriptor that is
+  the first terminal among 0 to 2 becomes a console handle at its std
+  handle value (4, 8, 12), access `FILE_GENERIC_READ | FILE_GENERIC_WRITE`,
+  inheritable; `minwine run --console=none` keeps D57's model. Its
+  `RTL_USER_PROCESS_PARAMETERS.ConsoleHandle` is `CONNECTION_MARKER`
+  (0x434F4E53), a value never a handle (tag bits set, past every table);
+  NULL without a console. A child created without `CREATE_NEW_CONSOLE`,
+  `DETACHED_PROCESS` or `CREATE_NO_WINDOW` attaches to its creator's
+  console: bootstrap section 10 (optional) holds the record's and the
+  terminal's descriptor indices, the record version (1) and a reserved
+  `u32`.
+- **The console record** (`crates/nt-layer/src/console.rs`): a memfd of
+  135 168 bytes mapped `MAP_SHARED`, magic `MWCONSL1`, version 1, a robust
+  process-shared mutex at 64; modes, code pages, buffer, window, cursor,
+  attributes, the terminal's last size, title lengths, the termios owner and
+  the attached count from 128; the saved termios at 256; 256 attached
+  (Windows id, host id) pairs at 512; the title and the original title,
+  32767 units each, from 4096. Host-only; never mapped into a guest.

@@ -250,3 +250,4 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | 151 | NtOpenProcessTokenEx | Broker | 4 |
 | 152 | NtQueryInformationToken | Broker | 5 |
 | 153 | NtDeviceIoControlFile | Broker | 10 |
+| 154 | MinwineConsole | Broker | 7 |

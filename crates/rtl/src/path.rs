@@ -9,10 +9,13 @@
 //!   root: `C:\`, `\\server\share\`, `\\.\` or `\\?\`.
 //! - The final component loses its trailing dots and spaces; another
 //!   component that ends in a single dot (`b.`, not `b..`) loses that dot.
-//! - The DOS device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`,
-//!   `LPT1`-`LPT9`, `CONIN$`, `CONOUT$`) name the device in any directory
-//!   and with any extension (`C:\work\nul.txt` is `\\.\nul`), as before
-//!   Windows 11.
+//! - The DOS device names (`CON`, `CONIN$`, `CONOUT$`, `NUL`, `AUX`,
+//!   `PRN`, `COM1`-`COM9`, `LPT1`-`LPT9`) are devices only as a bare name,
+//!   optionally followed by a colon or trailing spaces; with an extension
+//!   they are ordinary files, and in a directory only `NUL` stays the
+//!   device (`C:\Windows\NUL` is `\\.\NUL`, `C:\Windows\AUX` a file), as
+//!   26100 answers (D651 item 2, D658 item 2; r1 `handles-rtl-*`, r2
+//!   `dosnames-rtl-*`).
 //! - `\\?\` paths reach the NT namespace unchanged (`\??\`); `\\.\` paths
 //!   are normalized first; UNC paths become `\??\UNC\`.
 //!
@@ -94,8 +97,21 @@ fn eq_ascii(a: &[u16], b: &str) -> bool {
     a.len() == b.len() && a.iter().zip(b.bytes()).all(|(&x, y)| ascii_upper(x) == y as u16)
 }
 
-/// `RtlIsDosDeviceName_U`: the device name in `p`, as (offset, length) in
-/// units, if the final component names a DOS device.
+/// `s` without its trailing spaces.
+fn trim_spaces(mut s: &[u16]) -> &[u16] {
+    while s.last() == Some(&SPACE) {
+        s = &s[..s.len() - 1];
+    }
+    s
+}
+
+/// `RtlIsDosDeviceName_U` as 26100 answers it (D651 item 2, D658 item 2):
+/// the device name in `p`, as (offset, length) in units. A name is a
+/// device only as the whole final component, optionally followed by
+/// trailing spaces or one colon (`NUL:` and `COM1 ` are devices; `NUL.txt`
+/// and `COM0` are not). Only `NUL` is a device in a directory or after a
+/// drive (`C:\Windows\NUL`); every other name is a device only as the
+/// whole of `p`.
 pub fn dos_device(p: &[u16]) -> Option<(usize, usize)> {
     let ty = path_type(p);
     if matches!(ty, PathType::UncAbsolute | PathType::LocalDevice | PathType::RootLocalDevice | PathType::Unknown) {
@@ -106,19 +122,20 @@ pub fn dos_device(p: &[u16]) -> Option<(usize, usize)> {
         None if ty == PathType::DriveRelative => 2,
         None => 0,
     };
-    let comp = &p[start..];
-    let end = comp.iter().position(|&c| c == DOT || c == COLON).unwrap_or(comp.len());
-    let mut base = &comp[..end];
-    while base.last() == Some(&SPACE) {
-        base = &base[..base.len() - 1];
+    let mut name = trim_spaces(&p[start..]);
+    if name.last() == Some(&COLON) {
+        name = trim_spaces(&name[..name.len() - 1]);
     }
     let numbered = |prefix: &str| {
-        base.len() == 4 && eq_ascii(&base[..3], prefix) && (b'1' as u16..=b'9' as u16).contains(&base[3])
+        name.len() == 4 && eq_ascii(&name[..3], prefix) && (b'1' as u16..=b'9' as u16).contains(&name[3])
     };
-    let device = ["AUX", "CON", "NUL", "PRN", "CONIN$", "CONOUT$"].iter().any(|d| eq_ascii(base, d))
+    if eq_ascii(name, "NUL") {
+        return Some((start, name.len()));
+    }
+    let device = ["AUX", "PRN", "CON", "CONIN$", "CONOUT$"].iter().any(|d| eq_ascii(name, d))
         || numbered("COM")
         || numbered("LPT");
-    device.then_some((start, base.len()))
+    (device && start == 0 && ty == PathType::Relative).then_some((0, name.len()))
 }
 
 /// Room [`full_path`] needs beyond the name and the current directory: a
@@ -389,30 +406,79 @@ mod tests {
     }
 
     #[test]
-    fn dos_devices_anywhere_with_any_extension() {
+    fn dos_devices_are_bare_names_and_nul_in_a_directory() {
+        // D658 item 2, r2 `dosnames-rtl-dosdevice` (offsets and lengths in
+        // bytes there, units here).
         for (p, d) in [
+            ("NUL", Some((0, 3))),
             ("nul", Some((0, 3))),
-            ("nul ", Some((0, 3))),
-            ("nul.", Some((0, 3))),
-            ("con:", Some((0, 3))),
-            ("con .txt", Some((0, 3))),
-            ("COM1", Some((0, 4))),
-            ("lpt9.log", Some((0, 4))),
-            ("COM1.txt.x", Some((0, 4))),
-            ("conin$.txt", Some((0, 6))),
-            ("CONOUT$", Some((0, 7))),
-            (r"sub\nul.txt", Some((4, 3))),
-            (r"C:\nul", Some((3, 3))),
+            ("NUL ", Some((0, 3))),
+            ("NUL:", Some((0, 3))),
+            (r"C:\Windows\NUL", Some((11, 3))),
+            (r"sub\nul", Some((4, 3))),
             ("c:nul", Some((2, 3))),
             (r"\nul", Some((1, 3))),
-            (" nul", None),
-            ("c o n", None),
+            ("NUL.txt", None),
+            ("NUL.a.b", None),
+            (r"sub\nul.txt", None),
+            ("AUX", Some((0, 3))),
+            ("AUX:", Some((0, 3))),
+            ("aux :", Some((0, 3))),
+            ("PRN ", Some((0, 3))),
+            ("COM1", Some((0, 4))),
+            ("COM9:", Some((0, 4))),
+            ("LPT1 ", Some((0, 4))),
+            ("lpt9", Some((0, 4))),
+            (r"C:\Windows\AUX", None),
+            (r"C:\Windows\PRN", None),
+            (r"C:\Windows\COM1", None),
+            (r"C:\Windows\LPT9", None),
+            ("c:aux", None),
+            ("AUX.txt", None),
+            ("PRN.txt", None),
+            ("COM1.txt", None),
+            ("lpt9.log", None),
+            ("COM0", None),
+            ("COM0:", None),
+            ("COM0 ", None),
+            (r"C:\Windows\COM0", None),
             ("COM10", None),
             ("LPT0", None),
-            ("COM0", None),
+            (" nul", None),
+            ("c o n", None),
+            ("NUL::", None),
             (r"nul\x", None),
             (r"\\.\nul", None),
             (r"\\server\nul", None),
+        ] {
+            assert_eq!(dos_device(&w(p)), d, "{p}");
+        }
+    }
+
+    #[test]
+    fn the_console_names_are_devices_only_bare() {
+        // D651 item 2, r1 `handles-rtl-dosdevice` (lengths in bytes there).
+        for (p, d) in [
+            ("CON", Some((0, 3))),
+            ("con", Some((0, 3))),
+            ("CONIN$", Some((0, 6))),
+            ("conin$", Some((0, 6))),
+            ("CONOUT$", Some((0, 7))),
+            ("CON:", Some((0, 3))),
+            ("CONIN$ ", Some((0, 6))),
+            ("CONOUT$  ", Some((0, 7))),
+            ("con :", Some((0, 3))),
+            ("CON.txt", None),
+            ("con .txt", None),
+            ("conin$.txt", None),
+            (r"C:\Windows\CON", None),
+            (r"sub\conout$", None),
+            (r"\CON", None),
+            ("C:CON", None),
+            ("CON::", None),
+            (r"\\.\CONIN$", None),
+            (r"\\?\CON", None),
+            ("CONX", None),
         ] {
             assert_eq!(dos_device(&w(p)), d, "{p}");
         }
@@ -479,10 +545,17 @@ mod tests {
             (r"\\.\COM1", r"\\.\COM1"),
             (r"\\.\nul", r"\\.\nul"),
             ("nul", r"\\.\nul"),
-            (r"C:\work\NUL.txt", r"\\.\NUL"),
-            ("lpt9.log", r"\\.\lpt9"),
+            (r"C:\work\NUL.txt", r"C:\work\NUL.txt"),
+            (r"C:\work\NUL", r"\\.\NUL"),
+            ("lpt9.log", r"C:\work\lpt9.log"),
+            ("lpt9", r"\\.\lpt9"),
+            (r"C:\Windows\AUX", r"C:\Windows\AUX"),
             ("CONIN$ ", r"\\.\CONIN$"),
-            (r"C:\a\conout$", r"\\.\conout$"),
+            ("CON:", r"\\.\CON"),
+            // D651 item 2: in a path, the console's names are files.
+            (r"C:\a\conout$", r"C:\a\conout$"),
+            ("CON.txt", r"C:\work\CON.txt"),
+            (r"C:\Windows\CON", r"C:\Windows\CON"),
             (r"nul\x", r"C:\work\nul\x"),
             (" nul", r"C:\work\ nul"),
             // Windows: the current drive's root. Wine answers Z:\ (its
@@ -528,15 +601,31 @@ mod tests {
             (r"\\server\share\x", r"\??\UNC\server\share\x"),
             (r"\\", r"\??\UNC\"),
             ("nul ", r"\??\nul"),
-            ("con:x", r"\??\con"),
+            // D651 item 2 (r1 `handles-rtl-nt`): the console's names.
+            ("CON", r"\??\CON"),
+            ("CON:", r"\??\CON"),
+            ("conin$", r"\??\conin$"),
+            ("CONIN$ ", r"\??\CONIN$"),
+            (r"\\.\CONOUT$", r"\??\CONOUT$"),
+            (r"\\.\CON", r"\??\CON"),
+            (r"\\?\CON", r"\??\CON"),
+            ("CON.txt", r"\??\C:\work\CON.txt"),
+            (r"C:\Windows\CON", r"\??\C:\Windows\CON"),
+            ("con:x", r"\??\C:\work\con:x"),
             (r"C:\nul", r"\??\nul"),
             (r"C:\work\a b\..\c d", r"\??\C:\work\c d"),
             (r"\\?\UNC\s\x", r"\??\UNC\s\x"),
             (r"\\.\COM1", r"\??\COM1"),
             (r"x\.\", r"\??\C:\work\x\"),
-            // Wine fails the conversion of a device in a subdirectory;
-            // Windows names the device.
-            (r"sub\nul.txt", r"\??\nul"),
+            // A device name with an extension is a file on 26100 (D658).
+            (r"sub\nul.txt", r"\??\C:\work\sub\nul.txt"),
+            // D658 item 2 (r2 `dosnames-rtl-nt`).
+            (r"C:\Windows\NUL", r"\??\NUL"),
+            ("NUL:", r"\??\NUL"),
+            ("COM1 ", r"\??\COM1"),
+            (r"C:\Windows\COM1", r"\??\C:\Windows\COM1"),
+            ("COM0", r"\??\C:\work\COM0"),
+            ("NUL.a.b", r"\??\C:\work\NUL.a.b"),
         ] {
             assert_eq!(nt(p), want, "{p}");
         }

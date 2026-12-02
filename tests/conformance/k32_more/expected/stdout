@@ -201,7 +201,7 @@ GetNumberOfConsoleInputEvents no err=6
 GetConsoleCP 0x0
 GetConsoleOutputCP 0x0
 GetConsoleWindow yes
-GetConsoleTitleA no err=12
+GetConsoleTitleA fails without a console yes
 SetConsoleCtrlHandler add yes
 SetConsoleCtrlHandler remove yes
 SetConsoleCtrlHandler remove again no err=87

@@ -183,8 +183,11 @@ fn process_parameters_layout() {
     assert_eq!(u64_at(&b, pp::CURRENT_DIRECTORY_HANDLE), 0);
     let mut p = p;
     p.current_directory_handle = Handle(0x10);
+    p.console_handle = nt_types::console::CONNECTION_MARKER;
     let b = process_parameters(&p, base).unwrap();
     assert_eq!(u64_at(&b, pp::CURRENT_DIRECTORY_HANDLE), 0x10);
+    assert_eq!(u64_at(&b, pp::CONSOLE_HANDLE), nt_types::console::CONNECTION_MARKER, "D651 item 1");
+    assert_eq!(u64_at(&b, pp::CONSOLE_FLAGS), 0);
     assert_eq!(unicode_at(&b, base, pp::CURRENT_DIRECTORY_DOS_PATH), (r"C:\work\".into(), 520));
     assert_eq!(unicode_at(&b, base, pp::IMAGE_PATH_NAME).0, r"C:\app\t.exe");
     assert_eq!(unicode_at(&b, base, pp::COMMAND_LINE).0, r"C:\app\t.exe a");

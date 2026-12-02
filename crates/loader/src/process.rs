@@ -200,6 +200,9 @@ pub struct ProcessParams {
     pub std_handles: [Handle; 3],
     /// The broker's handle for the current directory.
     pub current_directory_handle: Handle,
+    /// `ConsoleHandle`: NULL without a console, else
+    /// `nt_types::console::CONNECTION_MARKER` (D651 item 1).
+    pub console_handle: u64,
 }
 
 impl ProcessParams {
@@ -215,6 +218,7 @@ impl ProcessParams {
             environment_size,
             std_handles: [Handle::STD_INPUT, Handle::STD_OUTPUT, Handle::STD_ERROR],
             current_directory_handle: Handle::NULL,
+            console_handle: 0,
         }
     }
 }
@@ -274,8 +278,9 @@ pub fn process_parameters_len(p: &ProcessParams) -> Result<usize, LoadError> {
 
 /// A normalized `RTL_USER_PROCESS_PARAMETERS` for address `base`: the
 /// structure followed by its string buffers, all pointers absolute.
-/// `DllPath`, `DesktopInfo`, `ShellInfo` and `RuntimeData` are empty, and
-/// `ConsoleHandle` is NULL until a console object exists (plan §4.4).
+/// `DllPath`, `DesktopInfo`, `ShellInfo` and `RuntimeData` are empty.
+/// `ConsoleHandle` is NULL without a console, and minwine's connection
+/// marker with one (D651 item 1).
 pub fn process_parameters(p: &ProcessParams, base: u64) -> Result<Vec<u8>, LoadError> {
     let strs = strings(p)?;
     let len = process_parameters_len(p)?;
@@ -287,6 +292,7 @@ pub fn process_parameters(p: &ProcessParams, base: u64) -> Result<Vec<u8>, LoadE
     put64(&mut b, pp::STANDARD_OUTPUT, p.std_handles[1].0);
     put64(&mut b, pp::STANDARD_ERROR, p.std_handles[2].0);
     put64(&mut b, pp::CURRENT_DIRECTORY_HANDLE, p.current_directory_handle.0);
+    put64(&mut b, pp::CONSOLE_HANDLE, p.console_handle);
     put64(&mut b, pp::ENVIRONMENT, p.environment);
     put64(&mut b, pp::ENVIRONMENT_SIZE, p.environment_size);
     let mut off = pp::SIZE;

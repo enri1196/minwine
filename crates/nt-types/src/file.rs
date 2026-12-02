@@ -163,6 +163,9 @@ pub mod device {
     pub const IS_MOUNTED: u32 = 0x20;
     /// `FILE_DEVICE_SECURE_OPEN` (`Characteristics`; `\Device\CNG`'s, D575).
     pub const SECURE_OPEN: u32 = 0x100;
+    /// `FILE_DEVICE_ALLOW_APPCONTAINER_TRAVERSAL` (`Characteristics`; the
+    /// console driver's, D651).
+    pub const ALLOW_APPCONTAINER_TRAVERSAL: u32 = 0x2_0000;
 }
 
 /// `FILE_DISPOSITION_INFORMATION_EX` flags.

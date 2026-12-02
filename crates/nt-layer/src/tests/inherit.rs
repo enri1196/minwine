@@ -119,7 +119,7 @@ fn child_with_std(
     let dirs = Dirs::new(name);
     let (out, err) = (Capture::default(), Capture::default());
     let streams = Streams::new(Box::new(&b""[..]), Box::new(out.clone()), Box::new(err.clone()));
-    let b = NtLayer::new_child(streams, dirs.vfs(), SYSTEM, (40, 44), fam, records, &mut fds, std)?;
+    let b = NtLayer::new_child(streams, dirs.vfs(), SYSTEM, (40, 44), fam, records, &mut fds, std, None)?;
     let m = VecMemory::new();
     m.map(BUF, 0x1_0000).map(IOSB, 16).map(OUT, 16).map(OA, 0x100).map(NAME, 0x1000);
     Ok(T { b, m, out, err, _dirs: dirs })

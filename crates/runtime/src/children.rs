@@ -26,8 +26,8 @@ const ACK_MAGIC: [u8; 8] = *b"MWBOOTOK";
 const META_MAGIC: [u8; 8] = *b"MWBOOTMD";
 
 /// The protocol and metadata version (D271; 2 since D328's standard
-/// handles).
-pub const VERSION: u32 = 2;
+/// handles; 3 since D651's console section).
+pub const VERSION: u32 = 3;
 const HELLO_SIZE: usize = 32;
 const HEADER_SIZE: usize = 32;
 /// Longest metadata accepted.
@@ -51,8 +51,21 @@ mod tag {
     pub const STD_HANDLES: u16 = 7;
     pub const FAMILY: u16 = 8;
     pub const HANDLES: u16 = 9;
+    /// The creator's console (D651 item 1): the record's and the
+    /// terminal's descriptor indices and the record's version. Optional:
+    /// a child without it has no console.
+    pub const CONSOLE: u16 = 10;
+    /// The sections every bootstrap has.
     pub const ALL: [u16; 9] =
         [PROCESS, IMAGE, COMMAND_LINE, ENVIRONMENT, CURRENT_DIRECTORY, PREFIX, STD_HANDLES, FAMILY, HANDLES];
+}
+
+/// The console a child attaches to (D651 item 1): descriptor indices of
+/// the console record's memfd and of the console's terminal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ConsoleSource {
+    pub record_fd: u32,
+    pub tty_fd: u32,
 }
 
 /// The host directories of the prefix (lossless host path bytes).
@@ -82,6 +95,8 @@ pub struct Bootstrap {
     pub family_fd: u32,
     pub family_version: u32,
     pub handles: Vec<HandleRecord>,
+    /// The creator's console, if the child attaches to it (D651).
+    pub console: Option<ConsoleSource>,
 }
 
 /// Why a bootstrap failed.
@@ -183,7 +198,7 @@ fn encode_record(w: &mut Writer, r: &HandleRecord) {
                 }
                 // A file object never has these paths (a pipe end is kind
                 // 12); the importer refuses them.
-                NtPath::NullDevice | NtPath::NamedPipeRoot | NtPath::CngDevice => {
+                NtPath::NullDevice | NtPath::NamedPipeRoot | NtPath::CngDevice | NtPath::Console(_) => {
                     p.u8(0xFF);
                     p.u8(0);
                     p.u16(0);
@@ -207,6 +222,7 @@ fn encode_record(w: &mut Writer, r: &HandleRecord) {
         Inherited::NullDevice => {}
         Inherited::CngDevice { mode } => p.u32(*mode),
         Inherited::StdStream(s) => p.u8(*s as u8),
+        Inherited::Console { output } => p.u8(*output as u8),
         Inherited::Sync { id, name, .. } => {
             p.u32(id.slot);
             p.u32(id.generation);
@@ -322,13 +338,21 @@ pub fn encode(b: &Bootstrap) -> Vec<u8> {
         encode_record(&mut p, r);
     }
     body.section(tag::HANDLES, p);
+    if let Some(c) = b.console {
+        let mut p = Writer::default();
+        p.u32(c.record_fd);
+        p.u32(c.tty_fd);
+        p.u32(nt_layer::console::VERSION);
+        p.u32(0);
+        body.section(tag::CONSOLE, p);
+    }
     let mut out = Writer::default();
     out.0.extend(META_MAGIC);
     out.u16(VERSION as u16);
     out.u16(HEADER_SIZE as u16);
     out.u32(0);
     out.u64((HEADER_SIZE + body.0.len()) as u64);
-    out.u32(tag::ALL.len() as u32);
+    out.u32(tag::ALL.len() as u32 + b.console.is_some() as u32);
     out.u32(0);
     out.0.extend(body.0);
     out.0
@@ -481,6 +505,13 @@ fn decode_record(r: &mut Reader<'_>) -> R<HandleRecord> {
             }
             Inherited::CngDevice { mode }
         }
+        kind::CONSOLE => Inherited::Console {
+            output: match p.u8()? {
+                0 => false,
+                1 => true,
+                _ => return Err(bad("unknown console buffer")),
+            },
+        },
         kind::STD_STREAM => Inherited::StdStream(match p.u8()? {
             0 => StdStream::Stdin,
             1 => StdStream::Stdout,
@@ -630,7 +661,7 @@ pub fn decode(bytes: &[u8], fd_count: u32) -> R<Bootstrap> {
         if flags & !CRITICAL != 0 {
             return Err(bad("unknown section flags"));
         }
-        if !tag::ALL.contains(&t) {
+        if !tag::ALL.contains(&t) && t != tag::CONSOLE {
             if flags & CRITICAL != 0 {
                 return Err(bad("unknown critical section"));
             }
@@ -686,6 +717,16 @@ pub fn decode(bytes: &[u8], fd_count: u32) -> R<Bootstrap> {
                 b.family_fd = p.u32()?;
                 b.family_version = p.u32()?;
             }
+            tag::CONSOLE => {
+                let (record_fd, tty_fd) = (p.u32()?, p.u32()?);
+                if p.u32()? != nt_layer::console::VERSION {
+                    return Err(bad("unsupported console record version"));
+                }
+                if p.u32()? != 0 {
+                    return Err(bad("reserved field set"));
+                }
+                b.console = Some(ConsoleSource { record_fd, tty_fd });
+            }
             tag::HANDLES => {
                 let n = p.u32()? as usize;
                 if n > nt_layer::handles::HandleTable::DEFAULT_LIMIT {
@@ -725,6 +766,15 @@ fn validate_references(b: &Bootstrap, fd_count: u32) -> R<()> {
     let mut used = vec![false; fd_count as usize];
     used[0] = true;
     used[1] = true;
+    // The console's two descriptors are their own (D651).
+    if let Some(c) = b.console {
+        for i in [c.record_fd, c.tty_fd] {
+            if i < 2 || i >= fd_count || used[i as usize] {
+                return Err(bad("bad console descriptor"));
+            }
+            used[i as usize] = true;
+        }
+    }
     for r in &b.handles {
         if r.value < 4 || !r.value.is_multiple_of(4) || r.value > u32::MAX as u64 || !values.insert(r.value) {
             return Err(bad("bad or repeated handle value"));
@@ -732,6 +782,9 @@ fn validate_references(b: &Bootstrap, fd_count: u32) -> R<()> {
         for i in r.object.fds() {
             if i < 2 || i >= fd_count {
                 return Err(bad("descriptor index out of range"));
+            }
+            if b.console.is_some_and(|c| i == c.record_fd || i == c.tty_fd) {
+                return Err(bad("a record names a console descriptor"));
             }
             match by_fd.get(&i) {
                 // Two handles to one object: the records must agree.
@@ -876,6 +929,11 @@ pub fn nt_layer(
     .map_err(|_| nt_types::NtStatus::OBJECT_PATH_NOT_FOUND)?;
     let arena = fds.get_mut(b.family_fd as usize).and_then(Option::take).ok_or(bad)?;
     let family = std::sync::Arc::new(nt_layer::family::Family::attach(arena, b.member)?);
+    let mut take = |i: u32| fds.get_mut(i as usize).and_then(Option::take).ok_or(bad);
+    let console = match b.console {
+        Some(c) => Some((take(c.record_fd)?, take(c.tty_fd)?)),
+        None => None,
+    };
     nt_layer::NtLayer::new_child(
         streams,
         vfs,
@@ -885,6 +943,7 @@ pub fn nt_layer(
         &b.handles,
         fds,
         b.std_handles,
+        console,
     )
 }
 

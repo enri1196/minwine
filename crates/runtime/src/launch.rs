@@ -81,6 +81,13 @@ pub(crate) fn std_plan(req: &CreateProcess, inherit: bool) -> [Std; 3] {
     })
 }
 
+/// Does a child created with `flags` attach to its creator's console (D651
+/// item 1)? Not with `CREATE_NEW_CONSOLE`, `DETACHED_PROCESS` or
+/// `CREATE_NO_WINDOW`, which keep D280's and D328's handling until slice 5.
+pub(crate) fn attaches(flags: u32) -> bool {
+    flags & (cp::CREATE_NEW_CONSOLE | cp::DETACHED_PROCESS | cp::CREATE_NO_WINDOW) == 0
+}
+
 /// The creation flags of D278's table: refused, invalid, or accepted.
 pub(crate) fn check_flags(flags: u32) -> Result<(), NtStatus> {
     if flags & cp::UNSUPPORTED != 0 {
@@ -209,9 +216,24 @@ impl<H: Host> Runtime<H> {
                 })
                 .collect();
             let export = nt.export_inheritable(only.as_deref(), pid, &duplicates)?;
-            Ok::<_, NtStatus>((pid, tid, nt.process_id() as u32, export))
+            // A child without a console flag attaches to its creator's
+            // console (D651 item 1): the record and the terminal cross.
+            let console = match nt.console() {
+                Some(c) if attaches(req.creation_flags) => {
+                    let dup =
+                        |fd: BorrowedFd<'_>| fd.try_clone_to_owned().map_err(|_| NtStatus::INSUFFICIENT_RESOURCES);
+                    Some((dup(c.record_fd())?, dup(c.tty())?))
+                }
+                _ => None,
+            };
+            Ok::<_, NtStatus>((pid, tid, nt.process_id() as u32, export, console))
         })?;
-        let (pid, tid, parent_pid, export) = prepared;
+        let (pid, tid, parent_pid, export, console) = prepared;
+        // Their indices follow the export's (index 0 is the metadata).
+        let console_source = console.as_ref().map(|_| {
+            let next = export.fds.len() as u32 + 1;
+            children::ConsoleSource { record_fd: next, tty_fd: next + 1 }
+        });
         let mut copies = export.duplicates.iter();
         let std_handles = plan.map(|s| match s {
             Std::Null => StdSource::Null,
@@ -236,6 +258,7 @@ impl<H: Host> Runtime<H> {
             family_fd: 1,
             family_version: nt_layer::family::VERSION,
             handles: export.records.clone(),
+            console: console_source,
         };
 
         // Everything the child needs, prepared before the clone.
@@ -268,7 +291,10 @@ impl<H: Host> Runtime<H> {
         drop((plan, theirs, status_w));
 
         // The bootstrap and the acknowledgement (D271), with no lock held.
-        let fds: Vec<BorrowedFd<'_>> = export.fds.iter().map(|f| f.as_fd()).collect();
+        let mut fds: Vec<BorrowedFd<'_>> = export.fds.iter().map(|f| f.as_fd()).collect();
+        if let Some((record, tty)) = &console {
+            fds.extend([record.as_fd(), tty.as_fd()]);
+        }
         let sent = children::send(ours.as_fd(), &boot, &fds).and_then(|()| children::wait_ack(ours.as_fd()));
         drop(fds);
         if let Err(e) = sent {

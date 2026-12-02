@@ -199,6 +199,15 @@ fn spawn_child(nt: &mut Nt, dir: &Path, role: &str, test: &str) -> Child {
         family_fd: 1,
         family_version: nt_layer::family::VERSION,
         handles: export.records.clone(),
+        // The parent's console, when it has one (D651 item 1).
+        console: nt.b.console().map(|_| {
+            let next = export.fds.len() as u32 + 1;
+            children::ConsoleSource { record_fd: next, tty_fd: next + 1 }
+        }),
+    };
+    let console_fds: Vec<OwnedFd> = match nt.b.console() {
+        Some(c) => vec![c.record_fd().try_clone_to_owned().unwrap(), c.tty().try_clone_to_owned().unwrap()],
+        None => Vec::new(),
     };
     let (ours, theirs) = sys::fd::socketpair().unwrap();
     sys::fd::set_cloexec(theirs.as_fd(), false).unwrap();
@@ -211,7 +220,7 @@ fn spawn_child(nt: &mut Nt, dir: &Path, role: &str, test: &str) -> Child {
         .spawn()
         .unwrap();
     drop(theirs);
-    let fds: Vec<BorrowedFd<'_>> = export.fds.iter().map(|f| f.as_fd()).collect();
+    let fds: Vec<BorrowedFd<'_>> = export.fds.iter().chain(&console_fds).map(|f| f.as_fd()).collect();
     children::send(ours.as_fd(), &boot, &fds).unwrap();
     children::wait_ack(ours.as_fd()).unwrap();
     export.commit();
@@ -661,4 +670,79 @@ fn role_pipe_child() {
     for chunk in data.chunks(1000) {
         c.write(PIPE_WRITE, chunk);
     }
+}
+
+// ------------------------------------------------------------ console (D651)
+
+/// `MinwineConsole(handle, op, input, output 64 bytes at BUF + 0x100)`:
+/// the status and the output's first word.
+fn console_call(nt: &mut Nt, h: Handle, op: u32, input: &[u8]) -> (NtStatus, u32) {
+    nt.m.write(BUF, input).unwrap();
+    nt.m.write(BUF + 0x100, &[0; 8]).unwrap();
+    let st = nt.call(Sysno::MinwineConsole, &[h.0, op as u64, BUF, input.len() as u64, BUF + 0x100, 64, 0]);
+    (st, nt.m.read_u32(BUF + 0x100).unwrap())
+}
+
+/// A child started without console flags attaches to its creator's console
+/// through the bootstrap (D651 item 1): the console std handles cross as
+/// console handles of the same buffers, a mode set in the parent shows in
+/// the child, the child's title reaches the terminal as `OSC 0`, and the
+/// record counts both processes until the child exits.
+#[test]
+fn a_bootstrapped_child_attaches_to_its_creators_console() {
+    use nt_types::console::op;
+    use std::io::Read;
+    if role().is_some() {
+        return;
+    }
+    let d = scratch("console");
+    let pty = sys::tty::open_pty().unwrap();
+    sys::tty::set_window_size(pty.master.as_fd(), sys::tty::WinSize { cols: 90, rows: 30 }).unwrap();
+    let mut p = Nt::new(root_layer(&d), CallCtx { pid: 8, tid: 12 });
+    let title: Vec<u16> = r"C:\app\parent.exe".encode_utf16().collect();
+    p.b.create_console(pty.slave.try_clone().unwrap(), &title, [true; 3]).unwrap();
+    assert_eq!(console_call(&mut p, Handle::STD_INPUT, op::SET_MODE, &0x1F7u32.to_le_bytes()).0, NtStatus::SUCCESS);
+    assert_eq!(console_call(&mut p, Handle::STD_INPUT, op::SET_MODE, &0x3u32.to_le_bytes()).0, NtStatus::SUCCESS);
+    let child = spawn_child(&mut p, &d, "console", "role_console_child");
+    finish(child, Duration::from_secs(10));
+    // What the child wrote to the terminal: its title's OSC 0, then "hi".
+    let mut master = std::fs::File::from(pty.master.try_clone().unwrap());
+    let mut got = Vec::new();
+    let mut buf = [0u8; 64];
+    while !got.ends_with(b"hi") {
+        let n = master.read(&mut buf).unwrap();
+        assert!(n > 0);
+        got.extend(&buf[..n]);
+    }
+    assert_eq!(got, b"\x1b]0;child title\x07hi");
+    // The child's output mode shows here; it detached when it exited.
+    assert_eq!(console_call(&mut p, Handle::STD_OUTPUT, op::GET_MODE, &[]), (NtStatus::SUCCESS, 0x5));
+    assert_eq!(p.b.console().unwrap().processes().0, 1);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn role_console_child() {
+    use nt_types::console::op;
+    if role().as_deref() != Some("console") {
+        return;
+    }
+    let mut c = receive();
+    assert!(c.b.startup_info().console, "the child is attached");
+    assert_eq!(c.b.console().unwrap().processes().0, 2, "parent and child");
+    // The parent's input mode, through the inherited std handle.
+    assert_eq!(console_call(&mut c, Handle::STD_INPUT, op::GET_MODE, &[]), (NtStatus::SUCCESS, 0x3));
+    assert!(matches!(
+        &c.b.handles().get(Handle::STD_OUTPUT).unwrap().object,
+        Object::Console(h) if h.output && h.console.is_some()
+    ));
+    // The terminal's size, through the shared record.
+    assert_eq!(
+        console_call(&mut c, Handle::STD_OUTPUT, op::GET_LARGEST_WINDOW, &[]),
+        (NtStatus::SUCCESS, 90 | 30 << 16)
+    );
+    assert_eq!(console_call(&mut c, Handle::STD_OUTPUT, op::SET_MODE, &0x5u32.to_le_bytes()).0, NtStatus::SUCCESS);
+    let units: Vec<u8> = "child title".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    assert_eq!(console_call(&mut c, Handle::NULL, op::SET_TITLE, &units).0, NtStatus::SUCCESS);
+    c.write(Handle::STD_ERROR, b"hi");
 }

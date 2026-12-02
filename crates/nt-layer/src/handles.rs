@@ -287,6 +287,8 @@ pub enum Object {
     NamedPipeRoot,
     /// `\Device\CNG` (D575): no host descriptor, the open's options.
     CngDevice(crate::cng::CngDevice),
+    /// A console's input buffer or screen buffer (M9 Task 40, D651).
+    Console(crate::console::ConsoleHandle),
     /// A real handle to the current process, from duplicating `-1` (M4).
     Process,
     /// A thread (M6): from host registration, `NtOpenThread`, or

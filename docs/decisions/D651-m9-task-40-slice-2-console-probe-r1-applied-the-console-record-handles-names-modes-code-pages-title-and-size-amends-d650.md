@@ -153,7 +153,7 @@ and following).**
   its TTY.
 - **Without a console** every title and code-page call fails with 6
   (`nocons-title-*`, `-cp-*`), and so does `GenerateConsoleCtrlEvent`
-  (`nocons-gen-*`). D57 gave 998 (`ERROR_INVALID_ACCESS`), taken from the
+  (`nocons-gen-*`). D57 gave 12 (`ERROR_INVALID_ACCESS`; 998 in an earlier draft of this entry was a slip), taken from the
   oracle. 26100's 6 replaces it, and kernelbase's no-console stubs change
   accordingly.
 

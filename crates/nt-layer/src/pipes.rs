@@ -496,7 +496,12 @@ pub(crate) fn query_class(
     let (object, granted) = (e.object.clone(), e.access.0);
     let f = match &object {
         Object::File(f) if f.pipe.is_some() => f.clone(),
-        Object::File(_) | Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot | Object::CngDevice(_) => {
+        Object::File(_)
+        | Object::StdStream(_)
+        | Object::NullDevice
+        | Object::NamedPipeRoot
+        | Object::CngDevice(_)
+        | Object::Console(_) => {
             return Err(NtStatus::INVALID_PARAMETER);
         }
         _ => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
@@ -629,7 +634,7 @@ pub(crate) fn fs_control(
         Object::File(f) if f.pipe.is_some() => f.clone(),
         // Every file system control code on `\Device\CNG` (`cng-fsctl-rng`, D575).
         Object::CngDevice(_) => return Err(NtStatus::INVALID_DEVICE_REQUEST),
-        Object::File(_) | Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot => {
+        Object::File(_) | Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot | Object::Console(_) => {
             return Err(if attribute || matches!(code, pipe::FSCTL_PIPE_PEEK | pipe::FSCTL_PIPE_DISCONNECT) {
                 NtStatus::INVALID_DEVICE_REQUEST
             } else {

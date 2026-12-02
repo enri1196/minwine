@@ -168,7 +168,60 @@ fn sample(fd_count: u32) -> Bootstrap {
                 object: Inherited::CngDevice { mode: 0x20 },
             },
         ],
+        console: None,
     }
+}
+
+#[test]
+fn a_console_section_and_console_records_round_trip_and_are_checked() {
+    // D651: the console's record and terminal at their own indices, and a
+    // console handle record of each buffer.
+    let with_console = |f: fn(&mut Bootstrap)| {
+        let mut b = sample(8);
+        b.console = Some(ConsoleSource { record_fd: 6, tty_fd: 7 });
+        for (value, output) in [(0x404u64, false), (0x408, true)] {
+            b.handles.push(HandleRecord {
+                value,
+                access: 0x0012_019F,
+                inherit: true,
+                protect: false,
+                object: Inherited::Console { output },
+            });
+        }
+        f(&mut b);
+        (decode(&encode(&b), 8), b)
+    };
+    let (r, b) = with_console(|_| {});
+    assert_eq!(r.unwrap(), b);
+    assert_eq!(sections(&encode(&b)).len(), 10);
+    assert!(encode(&b).len().is_multiple_of(8));
+    let e = |f: fn(&mut Bootstrap)| malformed(with_console(f).0);
+    assert_eq!(e(|b| b.console = Some(ConsoleSource { record_fd: 6, tty_fd: 6 })), "bad console descriptor");
+    assert_eq!(e(|b| b.console = Some(ConsoleSource { record_fd: 1, tty_fd: 7 })), "bad console descriptor");
+    assert_eq!(e(|b| b.console = Some(ConsoleSource { record_fd: 6, tty_fd: 8 })), "bad console descriptor");
+    assert_eq!(e(|b| b.console = None), "a descriptor no record names");
+    assert_eq!(
+        e(|b| if let Inherited::Section { fd, .. } = &mut b.handles[8].object {
+            *fd = 6;
+        }),
+        "a record names a console descriptor"
+    );
+    // A bad buffer byte, and a record version the child does not know.
+    let good = encode(&with_console(|_| {}).1);
+    let mut needle = 0x408u64.to_le_bytes().to_vec();
+    needle.extend(0x0012_019Fu32.to_le_bytes());
+    let at = good.windows(needle.len()).position(|w| w == needle.as_slice()).unwrap() + 24;
+    let mut bad = good.clone();
+    bad[at] = 2;
+    assert_eq!(malformed(decode(&bad, 8)), "unknown console buffer");
+    let (sec, t) = *sections(&good).last().unwrap();
+    assert_eq!(t, tag::CONSOLE);
+    let mut bad = good.clone();
+    bad[sec + 16..sec + 20].copy_from_slice(&7u32.to_le_bytes());
+    assert_eq!(malformed(decode(&bad, 8)), "unsupported console record version");
+    let mut bad = good;
+    bad[sec + 20] = 1;
+    assert_eq!(malformed(decode(&bad, 8)), "reserved field set");
 }
 
 #[test]
@@ -312,7 +365,8 @@ fn header_versions_and_sections_are_checked() {
     };
     assert_eq!(malformed(patch(0, b"MWBOOTXX")), "not bootstrap metadata");
     assert_eq!(malformed(patch(8, &1u16.to_le_bytes())), "unsupported metadata version");
-    assert_eq!(malformed(patch(8, &3u16.to_le_bytes())), "unsupported metadata version");
+    assert_eq!(malformed(patch(8, &2u16.to_le_bytes())), "unsupported metadata version");
+    assert_eq!(malformed(patch(8, &4u16.to_le_bytes())), "unsupported metadata version");
     assert_eq!(malformed(patch(16, &1u64.to_le_bytes())), "length does not match");
     let secs = sections(&good);
     assert_eq!(secs.len(), 9);

@@ -1776,7 +1776,7 @@ pub(crate) fn prepare_wait(
     }
     match &b.handles.get(h)?.object {
         Object::NamedPipeRoot => {}
-        Object::File(_) | Object::StdStream(_) | Object::NullDevice | Object::CngDevice(_) => {
+        Object::File(_) | Object::StdStream(_) | Object::NullDevice | Object::CngDevice(_) | Object::Console(_) => {
             return Err(NtStatus::INVALID_PARAMETER);
         }
         _ => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
