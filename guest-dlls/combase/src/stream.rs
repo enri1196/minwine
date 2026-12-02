@@ -7,7 +7,7 @@ use com::hr;
 
 use crate::base::{self, read_guid};
 use crate::f;
-use crate::imports as k;
+use crate::imports::{self as k, GlobalBlock, HeapBlock};
 use crate::ptr::{self, read_u32, read_u64, write_u32, write_u64};
 
 /// The data clones share (heap).
@@ -32,15 +32,17 @@ const GMEM_MOVEABLE: u32 = 2;
 
 static VT: AtomicU64 = AtomicU64::new(0);
 
+/// A new stream over `store`, the caller's until its last `Release`; 0
+/// without memory.
 fn new_stream(store: u64, pos: u64) -> u64 {
-    let s = base::alloc(st::BYTES);
-    if s != 0 {
+    HeapBlock::new_zeroed(st::BYTES).map_or(0, |b| {
+        let s = b.addr();
         write_u64(s + st::VT, VT.load(Ordering::Acquire));
         write_u32(s + st::REFS, 1);
         write_u64(s + st::STORE, store);
         write_u64(s + st::POS, pos);
-    }
-    s
+        b.into_raw()
+    })
 }
 
 fn store_of(s: u64) -> u64 {
@@ -59,10 +61,11 @@ fn reserve(s: u64, n: u64) -> Result<(), u32> {
         return Ok(());
     }
     let old = k::GlobalSize(h);
-    let h2 = k::GlobalReAlloc(h, n, GMEM_MOVEABLE);
-    if h2 == 0 {
+    // The HGLOBAL is the program's unless the stream deletes it; either
+    // way the stream resizes it.
+    let Some((h2, true)) = GlobalBlock::borrowed(h, |b| b.reallocate(GMEM_MOVEABLE, n)) else {
         return Err(hr::E_OUTOFMEMORY);
-    }
+    };
     // New bytes read as zeros (run r5's garbage case: nothing old comes back).
     let p = k::GlobalLock(h2);
     ptr::fill(p + old, n - old, 0);
@@ -93,12 +96,12 @@ extern "system" fn release(this: u64) -> u32 {
     let n = ptr::fetch_add_u32(this + st::REFS, u32::MAX).wrapping_sub(1);
     if n == 0 {
         let sto = store_of(this);
-        base::free(this);
+        drop(HeapBlock::from_raw(this));
         if ptr::fetch_add_u32(sto + store::REFS, u32::MAX) == 1 {
             if read_u32(sto + store::DELETE) != 0 {
-                k::GlobalFree(read_u64(sto + store::HGLOBAL));
+                drop(GlobalBlock::from_raw(read_u64(sto + store::HGLOBAL)));
             }
-            base::free(sto);
+            drop(HeapBlock::from_raw(sto));
         }
     }
     n
@@ -180,11 +183,10 @@ extern "system" fn set_size(this: u64, size: u64) -> u32 {
         if let Err(e) = reserve(this, size) {
             return e;
         }
-    } else if size < k::GlobalSize(h) {
-        let h2 = k::GlobalReAlloc(h, size, GMEM_MOVEABLE);
-        if h2 != 0 {
-            write_u64(sto + store::HGLOBAL, h2);
-        }
+    } else if size < k::GlobalSize(h)
+        && let Some((h2, true)) = GlobalBlock::borrowed(h, |b| b.reallocate(GMEM_MOVEABLE, size))
+    {
+        write_u64(sto + store::HGLOBAL, h2);
     }
     write_u64(sto + store::SIZE, size);
     hr::S_OK
@@ -287,23 +289,32 @@ pub extern "system" fn CreateStreamOnHGlobal(h: u64, delete: u32, out: u64) -> u
     if out == 0 {
         return hr::E_INVALIDARG;
     }
-    let (h, size) = if h == 0 {
-        let n = k::GlobalAlloc(GMEM_MOVEABLE, 0);
-        if n == 0 {
+    // An HGLOBAL of the stream's own when the program gives none.
+    let own = if h == 0 {
+        let Some(n) = GlobalBlock::with_flags(GMEM_MOVEABLE, 0) else {
             write_u64(out, 0);
             return hr::E_OUTOFMEMORY;
-        }
-        (n, 0)
+        };
+        Some(n)
     } else {
-        (h, k::GlobalSize(h))
+        None
     };
-    let sto = base::alloc(store::BYTES);
-    let s = if sto != 0 { new_stream(sto, 0) } else { 0 };
+    let size = if h == 0 { 0 } else { k::GlobalSize(h) };
+    let Some(store) = HeapBlock::new_zeroed(store::BYTES) else {
+        write_u64(out, 0);
+        return hr::E_OUTOFMEMORY;
+    };
+    let sto = store.addr();
+    let s = new_stream(sto, 0);
     if s == 0 {
-        base::free(sto);
         write_u64(out, 0);
         return hr::E_OUTOFMEMORY;
     }
+    // The store is its streams' from here (the last one's `Release` frees
+    // it). An HGLOBAL made here is theirs to free only with
+    // fDeleteOnRelease; otherwise it is the program's, as on Windows.
+    let _ = store.into_raw();
+    let h = own.map_or(h, GlobalBlock::into_raw);
     write_u64(sto + store::HGLOBAL, h);
     write_u64(sto + store::SIZE, size);
     write_u32(sto + store::REFS, 1);

@@ -3,7 +3,7 @@
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-use crate::imports as k;
+use crate::imports::{self as k, HeapBlock};
 use crate::ptr::{self, addr_of, read_u32, read_u64, write_u32, write_u64};
 
 // ------------------------------------------------------------ the lock
@@ -24,30 +24,17 @@ impl Drop for Guard {
     }
 }
 
-// ------------------------------------------------------------ the heap
+// ------------------------------------------------------------ vtables
 
-pub fn heap() -> u64 {
-    k::GetProcessHeap()
-}
-
-/// A zeroed block of the process heap; 0 on failure.
-pub fn alloc(n: u64) -> u64 {
-    k::RtlAllocateHeap(heap(), 0x8, n)
-}
-
-pub fn free(p: u64) {
-    if p != 0 {
-        k::RtlFreeHeap(heap(), 0, p);
-    }
-}
-
-/// A vtable on the heap holding `fns` (built once, at attach).
+/// A vtable on the heap holding `fns`, built once, at attach, for the
+/// rest of the process; 0 without memory.
 pub fn vtable(fns: &[u64]) -> u64 {
-    let v = alloc(8 * fns.len() as u64);
-    for (i, &f) in fns.iter().enumerate() {
-        write_u64(v + 8 * i as u64, f);
-    }
-    v
+    HeapBlock::new_zeroed(8 * fns.len() as u64).map_or(0, |v| {
+        for (i, &f) in fns.iter().enumerate() {
+            write_u64(v.addr() + 8 * i as u64, f);
+        }
+        v.into_raw()
+    })
 }
 
 /// The address of a function, for a vtable.
@@ -150,7 +137,8 @@ pub fn state() -> u64 {
     let saved = k::GetLastError();
     let mut b = k::TlsGetValue(slot);
     if b == 0 {
-        b = alloc(ts::SIZE);
+        // The slot owns it until `drop_state`.
+        b = HeapBlock::new_zeroed(ts::SIZE).map_or(0, HeapBlock::into_raw);
         if b != 0 {
             k::TlsSetValue(slot, b);
         }
@@ -173,10 +161,9 @@ pub fn state_if_any() -> u64 {
 
 pub fn drop_state() {
     let slot = SLOT.load(Ordering::Relaxed);
-    let b = state_if_any();
-    if b != 0 {
-        free(b);
+    if let Some(b) = HeapBlock::from_raw(state_if_any()) {
         k::TlsSetValue(slot, 0);
+        drop(b);
     }
 }
 
@@ -207,7 +194,7 @@ pub fn set_ts_u32(field: u64, v: u32) {
 // ------------------------------------------------------------ strings
 
 /// A NUL-terminated UTF-16 string on the heap.
-pub struct Wide(pub u64);
+pub struct Wide(HeapBlock);
 
 impl Wide {
     pub fn of(units: impl Iterator<Item = u16>) -> Option<Wide> {
@@ -220,20 +207,16 @@ impl Wide {
             buf[n] = u;
             n += 1;
         }
-        let p = alloc(2 * (n as u64 + 1));
-        if p == 0 {
-            return None;
-        }
+        let b = HeapBlock::new_zeroed(2 * (n as u64 + 1))?;
         for (i, &u) in buf[..n].iter().enumerate() {
-            ptr::write_u16(p + 2 * i as u64, u);
+            ptr::write_u16(b.addr() + 2 * i as u64, u);
         }
-        Some(Wide(p))
+        Some(Wide(b))
     }
-}
 
-impl Drop for Wide {
-    fn drop(&mut self) {
-        free(self.0);
+    /// The string's address.
+    pub fn addr(&self) -> u64 {
+        self.0.addr()
     }
 }
 
@@ -241,20 +224,6 @@ impl Drop for Wide {
 pub fn units(p: u64) -> impl Iterator<Item = u16> + Clone {
     let n = if p == 0 { 0 } else { ptr::wcslen(p) };
     (0..n as u64).map(move |i| ptr::read_u16(p + 2 * i))
-}
-
-/// A string in CoTaskMem (`CoTaskMemAlloc`'s heap).
-pub fn cotask_string(units: impl Iterator<Item = u16> + Clone) -> u64 {
-    let n = units.clone().count() as u64;
-    let p = k::RtlAllocateHeap(heap(), 0, 2 * (n + 1));
-    if p == 0 {
-        return 0;
-    }
-    for (i, u) in units.enumerate() {
-        ptr::write_u16(p + 2 * i as u64, u);
-    }
-    ptr::write_u16(p + 2 * n, 0);
-    p
 }
 
 /// A static counter's next value (never 0).

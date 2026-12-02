@@ -13,7 +13,7 @@ use com::hr;
 
 use crate::base::{self, lock, read_guid, ts};
 use crate::f;
-use crate::imports as k;
+use crate::imports::{self as k, HeapBlock};
 use crate::ptr::{read_u64, write_u32, write_u64};
 
 pub const MAX: usize = 64;
@@ -69,12 +69,13 @@ extern "system" fn ctx_ref(_this: u64) -> u32 {
     1
 }
 
+/// An apartment's context object, kept for the rest of the process; 0
+/// without memory.
 fn new_context() -> u64 {
-    let o = base::alloc(16);
-    if o != 0 {
-        write_u64(o, CONTEXT_VT.load(Ordering::Acquire));
-    }
-    o
+    HeapBlock::new_zeroed(16).map_or(0, |o| {
+        write_u64(o.addr(), CONTEXT_VT.load(Ordering::Acquire));
+        o.into_raw()
+    })
 }
 
 pub fn init() -> bool {
@@ -271,12 +272,12 @@ const COOKIE_DEAD: u64 = 0x4D57_434F_4F4B_4544;
 /// pointer faults, as on Windows (run r5).
 #[unsafe(no_mangle)]
 pub extern "system" fn CoIncrementMTAUsage(out: u64) -> u32 {
-    let c = base::alloc(16);
-    if c == 0 {
+    let Some(c) = HeapBlock::new_zeroed(16) else {
         return hr::E_OUTOFMEMORY;
-    }
-    write_u64(c, COOKIE_LIVE);
-    write_u64(out, c);
+    };
+    write_u64(c.addr(), COOKIE_LIVE);
+    // Never freed: a released cookie stays recognizable (below).
+    write_u64(out, c.into_raw());
     let _g = lock();
     join_mta_locked();
     hr::S_OK

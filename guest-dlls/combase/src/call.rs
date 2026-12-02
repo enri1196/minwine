@@ -10,7 +10,7 @@ use nt_types::layout::{disposition as disp, exception_record as er};
 use crate::apt::{self, EVENT, MTA, QHEAD, QTAIL};
 use crate::base::{self, lock, ts};
 use crate::f;
-use crate::imports as k;
+use crate::imports::{self as k, HeapBlock};
 use crate::ptr::{self, read_u32, read_u64, write_u32, write_u64};
 
 /// A call record (heap).
@@ -32,12 +32,13 @@ pub mod rec {
     pub const SIZE: u64 = 208;
 }
 
-pub fn new_record(method: u64) -> u64 {
-    let r = base::alloc(rec::SIZE);
-    if r != 0 {
-        write_u64(r + rec::METHOD, method);
-    }
-    r
+/// A new call record for `method`: the caller's for a synchronous
+/// [`call`]; [`post_async`] gives it to the apartment, which frees it once
+/// it ran.
+pub fn new_record(method: u64) -> Option<HeapBlock> {
+    let r = HeapBlock::new_zeroed(rec::SIZE)?;
+    write_u64(r.addr() + rec::METHOD, method);
+    Some(r)
 }
 
 pub fn arg(r: u64, i: u64) -> u64 {
@@ -53,7 +54,8 @@ fn complete(r: u64, result: u32) {
     write_u32(r + rec::RESULT, result);
     let done = read_u64(r + rec::DONE);
     if done == 0 {
-        base::free(r);
+        // Asynchronous: the record is the apartment's (`post_async`).
+        drop(HeapBlock::from_raw(r));
         return;
     }
     ptr::store_u32(r + rec::STATE, 1);
@@ -78,8 +80,14 @@ extern "system" fn mta_worker(r: u64) -> u32 {
     0
 }
 
+/// Post `r` to apartment `a` without waiting: the apartment frees it once
+/// it ran.
+pub fn post_async(a: usize, r: HeapBlock) {
+    post(a, r.into_raw());
+}
+
 /// Post `r` to apartment `a`: an STA's queue, or an MTA worker thread.
-pub fn post(a: usize, r: u64) {
+fn post(a: usize, r: u64) {
     write_u64(r + rec::APT, a as u64);
     if a == MTA {
         let h = k::CreateThread(0, 0, f!(mta_worker), r, 0, 0);
@@ -206,9 +214,10 @@ pub fn wait_reply(r: u64) -> u32 {
 }
 
 /// Make a synchronous call: post `r` (its method and arguments set) to
-/// apartment `a`, wait, and return the result; the record stays for the
-/// caller to read and free.
-pub fn call(a: usize, r: u64) -> u32 {
+/// apartment `a`, wait, and return the result; the record stays the
+/// caller's, to read.
+pub fn call(a: usize, record: &HeapBlock) -> u32 {
+    let r = record.addr();
     let done = k::CreateEventW(0, 1, 0, 0);
     if done == 0 {
         return hr::E_OUTOFMEMORY;

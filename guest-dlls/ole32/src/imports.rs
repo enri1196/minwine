@@ -82,3 +82,6 @@ imports! { "minwine_user32", raw_user32;
     fn GetWindowThreadProcessId(hwnd: u64, pid: u64) -> u32;
     fn RegisterClipboardFormatW(name: u64) -> u32;
 }
+
+guest_common::global_mem!(free: GlobalFree);
+guest_common::co_task_mem!(free: CoTaskMemFree);

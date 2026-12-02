@@ -16,6 +16,7 @@ use crate::apt::{self, MTA, NA};
 use crate::base::{self, lock, read_guid, write_guid};
 use crate::call::{self, rec};
 use crate::f;
+use crate::imports::HeapBlock;
 use crate::ptr::{self, addr_of, read_u32, read_u64, write_u32, write_u64};
 
 // Call methods (call records).
@@ -96,11 +97,12 @@ static DEFERRED: AtomicU64 = AtomicU64::new(0);
 fn drop_ref_unlocked(obj: u64) {
     // A release can run guest code; never under the lock: push it on a
     // list the caller empties after unlocking.
-    let node = base::alloc(16);
-    if node == 0 {
+    let Some(owner) = HeapBlock::new_zeroed(16) else {
         return;
-    }
-    write_u64(node + 8, obj);
+    };
+    write_u64(owner.addr() + 8, obj);
+    // The list's until `flush_deferred` pops it.
+    let node = owner.into_raw();
     let mut head = DEFERRED.load(Ordering::Acquire);
     loop {
         write_u64(node, head);
@@ -117,7 +119,7 @@ fn flush_deferred() {
     while n != 0 {
         let next = read_u64(n);
         let obj = read_u64(n + 8);
-        base::free(n);
+        drop(HeapBlock::from_raw(n));
         release_in_apartment(obj, None);
         n = next;
     }
@@ -128,10 +130,9 @@ fn flush_deferred() {
 fn release_in_apartment(obj: u64, a: Option<usize>) {
     match a {
         Some(sta) if sta != MTA && sta != NA && apt::own() != Some(sta) && apt::is_sta(sta) => {
-            let r = call::new_record(M_RELEASE);
-            if r != 0 {
-                call::set_arg(r, 0, obj);
-                call::post(sta, r);
+            if let Some(r) = call::new_record(M_RELEASE) {
+                call::set_arg(r.addr(), 0, obj);
+                call::post_async(sta, r);
             }
         }
         _ => {
@@ -595,11 +596,12 @@ fn proxy_for(s: usize, a: usize, neutral: bool) -> Result<u64, u32> {
         stub_release(s);
         return Ok(p);
     }
-    let p = base::alloc(px::SIZE);
-    if p == 0 {
+    let Some(proxy) = HeapBlock::new_zeroed(px::SIZE) else {
         stub_release(s);
         return Err(hr::E_OUTOFMEMORY);
-    }
+    };
+    // Its references counted from here: the last `px_release` frees it.
+    let p = proxy.into_raw();
     write_u64(p + px::UNK, PX_VT_UNK.load(Ordering::Acquire));
     write_u64(p + px::CF, PX_VT_CF.load(Ordering::Acquire));
     write_u64(p + px::STREAM, PX_VT_STREAM.load(Ordering::Acquire));
@@ -630,15 +632,15 @@ fn px_release(p: u64) -> u32 {
             }
         }
         let s = read_u32(p + px::STUB) as usize;
-        base::free(p);
+        drop(HeapBlock::from_raw(p));
         stub_release(s);
     }
     n
 }
 
 /// Make a call to the proxy's object: the record (for its outputs) or the
-/// HRESULT. The caller frees the record.
-fn invoke(p: u64, method: u64, args: &[u64]) -> Result<u64, u32> {
+/// HRESULT.
+fn invoke(p: u64, method: u64, args: &[u64]) -> Result<HeapBlock, u32> {
     let neutral = read_u32(p + px::NEUTRAL) != 0;
     if !neutral && apt::current() != Some(read_u32(p + px::APT) as usize) {
         return Err(hr::RPC_E_WRONG_THREAD);
@@ -649,31 +651,26 @@ fn invoke(p: u64, method: u64, args: &[u64]) -> Result<u64, u32> {
         S_DEAD | S_FREE => return Err(hr::RPC_E_SERVER_DIED_DNE),
         _ => return Err(hr::CO_E_OBJNOTCONNECTED),
     }
-    let r = call::new_record(method);
-    if r == 0 {
+    let Some(record) = call::new_record(method) else {
         return Err(hr::E_OUTOFMEMORY);
-    }
+    };
+    let r = record.addr();
     write_u64(r + rec::STUB, s as u64);
     for (i, &v) in args.iter().enumerate() {
         call::set_arg(r, i as u64, v);
     }
-    let result = if neutral { dispatch(r) } else { call::call(STUB_APT[s].load(Ordering::Acquire) as usize, r) };
+    let result = if neutral { dispatch(r) } else { call::call(STUB_APT[s].load(Ordering::Acquire) as usize, &record) };
     if base::failed(result) && method != M_QI {
-        base::free(r);
         return Err(result);
     }
     write_u32(r + rec::RESULT, result);
-    Ok(r)
+    Ok(record)
 }
 
 /// Run a call: void and HRESULT methods give their HRESULT.
 fn invoke_hr(p: u64, method: u64, args: &[u64]) -> u32 {
     match invoke(p, method, args) {
-        Ok(r) => {
-            let h = read_u32(r + rec::RESULT);
-            base::free(r);
-            h
-        }
+        Ok(r) => read_u32(r.addr() + rec::RESULT),
         Err(e) => e,
     }
 }
@@ -764,8 +761,8 @@ extern "system" fn c_create(this: u64, outer: u64, iid: u64, out: u64) -> u32 {
     let mut g = want;
     match invoke(p, M_CF_CREATE, &[addr_of(&mut g)]) {
         Ok(r) => {
-            let res = unmarshal_record(r, &want);
-            base::free(r);
+            let res = unmarshal_record(r.addr(), &want);
+            drop(r);
             match res {
                 Ok(o) => {
                     write_u64(out, o);
@@ -851,8 +848,8 @@ extern "system" fn s_clone(this: u64, out: u64) -> u32 {
     write_u64(out, 0);
     match invoke(this - px::STREAM, M_CLONE, &[]) {
         Ok(r) => {
-            let res = unmarshal_record(r, &IID_ISTREAM);
-            base::free(r);
+            let res = unmarshal_record(r.addr(), &IID_ISTREAM);
+            drop(r);
             match res {
                 Ok(o) => {
                     write_u64(out, o);
@@ -1127,7 +1124,7 @@ extern "system" fn fu_ar(this: u64) -> u32 {
 extern "system" fn fu_rl(this: u64) -> u32 {
     let n = ptr::fetch_add_u32(this + ftm::REFS, u32::MAX).wrapping_sub(1);
     if n == 0 {
-        base::free(this);
+        drop(HeapBlock::from_raw(this));
     }
     n
 }
@@ -1162,17 +1159,18 @@ pub extern "system" fn CoCreateFreeThreadedMarshaler(outer: u64, out: u64) -> u3
     if out == 0 {
         return hr::E_INVALIDARG;
     }
-    let o = base::alloc(ftm::SIZE);
-    if o == 0 {
+    let Some(object) = HeapBlock::new_zeroed(ftm::SIZE) else {
         write_u64(out, 0);
         return hr::E_OUTOFMEMORY;
-    }
+    };
+    let o = object.addr();
     write_u64(o + ftm::UNK, FTM_VT_UNK.load(Ordering::Acquire));
     write_u64(o + ftm::MARSHAL, FTM_VT_MARSHAL.load(Ordering::Acquire));
     write_u32(o + ftm::REFS, 1);
     // Without an outer object, the marshaler is its own.
     write_u64(o + ftm::OUTER, if outer != 0 { outer } else { o });
-    write_u64(out, o);
+    // The caller's until its last `Release`.
+    write_u64(out, object.into_raw());
     hr::S_OK
 }
 

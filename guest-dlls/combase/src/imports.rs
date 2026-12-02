@@ -81,3 +81,6 @@ imports! { "minwine_kernelbase", raw_kernelbase;
     fn GlobalUnlock(h: u64) -> u32;
     fn GlobalFree(h: u64) -> u64;
 }
+
+guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);
+guest_common::global_mem!(GlobalAlloc, GlobalReAlloc, GlobalFree);

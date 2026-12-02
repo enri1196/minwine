@@ -271,7 +271,7 @@ macro_rules! explicit_allocators_only {
 #[macro_export]
 macro_rules! process_heap {
     ($alloc:path, $free:path) => {
-        $crate::process_heap!($alloc, |_h, _f, _b, _n| 0, $free);
+        $crate::process_heap!($alloc, |_h: u64, _f: u32, _b: u64, _n: u64| 0, $free);
     };
     ($alloc:path, $realloc:expr, $free:path) => {
         /// This DLL's heap imports (D673 item 2).
@@ -283,8 +283,7 @@ macro_rules! process_heap {
                 $alloc(heap, flags, size)
             }
             fn rtl_reallocate_heap(heap: u64, flags: u32, block: u64, size: u64) -> u64 {
-                let realloc: fn(u64, u32, u64, u64) -> u64 = $realloc;
-                realloc(heap, flags, block, size)
+                ($realloc)(heap, flags, block, size)
             }
             fn rtl_free_heap(heap: u64, flags: u32, block: u64) {
                 let _ = $free(heap, flags, block);
@@ -405,6 +404,16 @@ impl<F: Family> Block<F> {
         Some(Block { raw: NonZeroU64::new(raw)?, _family: PhantomData })
     }
 
+    /// Run `f` on `raw`, a block of this family that someone else owns (the
+    /// program's, say), without taking it: `f` may resize it in place. The
+    /// block's raw value afterwards (a moved fixed block's new address) and
+    /// `f`'s result; `None` for 0.
+    pub fn borrowed<R>(raw: u64, f: impl FnOnce(&mut Self) -> R) -> Option<(u64, R)> {
+        let mut b = core::mem::ManuallyDrop::new(Self::from_raw(raw)?);
+        let r = f(&mut b);
+        Some((b.raw.get(), r))
+    }
+
     /// The block's guest address (a fixed block), or its handle (a moveable
     /// one).
     pub fn addr(&self) -> u64 {
@@ -437,15 +446,20 @@ impl<F: Family> Drop for Block<F> {
     }
 }
 
-/// Define a DLL's `CoTaskBlock` over its `CoTaskMemAlloc` and
-/// `CoTaskMemFree` imports (D673 item 1), in its `imports.rs`. CoTaskMem
-/// has no flags: a zeroed block is cleared after it is allocated.
+/// Define a DLL's `CoTaskBlock` over its `CoTaskMemAlloc`,
+/// `CoTaskMemRealloc` and `CoTaskMemFree` imports (D673 item 1), in its
+/// `imports.rs`; `free: CoTaskMemFree` alone for a DLL that only frees.
+/// CoTaskMem has no flags: a zeroed block is cleared after it is
+/// allocated.
 #[macro_export]
 macro_rules! co_task_mem {
-    ($alloc:path, $free:path) => {
-        $crate::co_task_mem!($alloc, |_b, _n| 0, $free);
+    (free: $free:path) => {
+        $crate::co_task_mem!(|_n: u64| 0, |_b: u64, _n: u64| 0, $free);
     };
-    ($alloc:path, $realloc:expr, $free:path) => {
+    ($alloc:path, $free:path) => {
+        $crate::co_task_mem!($alloc, |_b: u64, _n: u64| 0, $free);
+    };
+    ($alloc:expr, $realloc:expr, $free:path) => {
         /// This DLL's CoTaskMem imports (D673 item 1).
         #[derive(Clone, Copy, Debug, Default)]
         pub struct CoTaskMem;
@@ -454,15 +468,14 @@ macro_rules! co_task_mem {
             const NAME: &'static str = "CoTaskBlock";
             const ZEROED: u32 = 1;
             fn allocate(flags: u32, len: u64) -> u64 {
-                let b = $alloc(len);
+                let b = ($alloc)(len);
                 if b != 0 && flags & Self::ZEROED != 0 {
                     $crate::ptr::fill(b, len, 0);
                 }
                 b
             }
             fn reallocate(block: u64, _flags: u32, len: u64) -> u64 {
-                let realloc: fn(u64, u64) -> u64 = $realloc;
-                realloc(block, len)
+                ($realloc)(block, len)
             }
             fn free(block: u64) {
                 let _ = $free(block);
@@ -475,18 +488,26 @@ macro_rules! co_task_mem {
 }
 
 /// Define a DLL's `LocalBlock` over its `LocalAlloc`, `LocalReAlloc` and
-/// `LocalFree` imports (D673 item 1), in its `imports.rs`.
+/// `LocalFree` imports (D673 item 1), in its `imports.rs`; `free:
+/// LocalFree` alone for a DLL that only frees.
 #[macro_export]
 macro_rules! local_mem {
+    (free: $free:path) => {
+        $crate::moveable_mem!(LocalMem, LocalBlock, 0x40, |_f: u32, _n: u64| 0, |_b: u64, _n: u64, _f: u32| 0, $free);
+    };
     ($alloc:path, $realloc:path, $free:path) => {
         $crate::moveable_mem!(LocalMem, LocalBlock, 0x40, $alloc, $realloc, $free);
     };
 }
 
 /// Define a DLL's `GlobalBlock` over its `GlobalAlloc`, `GlobalReAlloc`
-/// and `GlobalFree` imports (D673 item 1), in its `imports.rs`.
+/// and `GlobalFree` imports (D673 item 1), in its `imports.rs`; `free:
+/// GlobalFree` alone for a DLL that only frees.
 #[macro_export]
 macro_rules! global_mem {
+    (free: $free:path) => {
+        $crate::moveable_mem!(GlobalMem, GlobalBlock, 0x40, |_f: u32, _n: u64| 0, |_b: u64, _n: u64, _f: u32| 0, $free);
+    };
     ($alloc:path, $realloc:path, $free:path) => {
         $crate::moveable_mem!(GlobalMem, GlobalBlock, 0x40, $alloc, $realloc, $free);
     };
@@ -496,7 +517,7 @@ macro_rules! global_mem {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! moveable_mem {
-    ($family:ident, $block:ident, $zeroed:expr, $alloc:path, $realloc:path, $free:path) => {
+    ($family:ident, $block:ident, $zeroed:expr, $alloc:expr, $realloc:expr, $free:path) => {
         /// This DLL's imports of the family (D673 item 1).
         #[derive(Clone, Copy, Debug, Default)]
         pub struct $family;
@@ -505,10 +526,10 @@ macro_rules! moveable_mem {
             const NAME: &'static str = stringify!($block);
             const ZEROED: u32 = $zeroed;
             fn allocate(flags: u32, len: u64) -> u64 {
-                $alloc(flags, len)
+                ($alloc)(flags, len)
             }
             fn reallocate(block: u64, flags: u32, len: u64) -> u64 {
-                $realloc(block, len, flags)
+                ($realloc)(block, len, flags)
             }
             fn free(block: u64) {
                 let _ = $free(block);

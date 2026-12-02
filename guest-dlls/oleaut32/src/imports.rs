@@ -50,3 +50,5 @@ imports! { "minwine_combase", raw_combase;
     fn SetErrorInfo(reserved: u32, info: u64) -> u32;
     fn CreateErrorInfo(out: u64) -> u32;
 }
+
+guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);

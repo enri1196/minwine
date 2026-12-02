@@ -146,12 +146,10 @@ pub extern "system" fn ReleaseStgMedium(m: u64) {
         release(unk);
     } else if h != 0 {
         match ty {
-            TYMED_HGLOBAL => {
-                k::GlobalFree(h);
-            }
+            TYMED_HGLOBAL => drop(k::GlobalBlock::from_raw(h)),
             TYMED_FILE => {
                 k::DeleteFileW(h);
-                k::CoTaskMemFree(h);
+                drop(k::CoTaskBlock::from_raw(h));
             }
             TYMED_ISTREAM | TYMED_ISTORAGE => release(h),
             _ => {}

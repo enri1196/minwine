@@ -221,7 +221,7 @@ fn clsid_key(g: &[u8; 16], sub: &str) -> Option<u64> {
         .chain(sub.encode_utf16());
     let w = Wide::of(path)?;
     let mut h = 0u64;
-    (k::RegOpenKeyExW(HKCR, w.0, 0, KEY_READ, addr_of(&mut h)) == 0).then_some(h)
+    (k::RegOpenKeyExW(HKCR, w.addr(), 0, KEY_READ, addr_of(&mut h)) == 0).then_some(h)
 }
 
 /// A string value of an open key (expanded if `REG_EXPAND_SZ`).
@@ -239,7 +239,7 @@ pub fn reg_string(key: u64, name: u64) -> Option<Wide> {
     let w = Wide::of(buf[..n].iter().copied())?;
     if ty == 2 {
         let mut out = [0u16; 520];
-        let r = k::ExpandEnvironmentStringsW(w.0, addr_of(&mut out), out.len() as u32);
+        let r = k::ExpandEnvironmentStringsW(w.addr(), addr_of(&mut out), out.len() as u32);
         if r == 0 || r as usize > out.len() {
             return None;
         }
@@ -280,11 +280,11 @@ fn from_registry(g: &[u8; 16]) -> Option<(Wide, Model)> {
     let key = clsid_key(g, "InprocServer32")?;
     let path = reg_string(key, 0);
     let model = Wide::of("ThreadingModel".encode_utf16())
-        .and_then(|n| reg_string(key, n.0))
-        .map_or(Model::Single, |m| Model::from_text(base::units(m.0)));
+        .and_then(|n| reg_string(key, n.addr()))
+        .map_or(Model::Single, |m| Model::from_text(base::units(m.addr())));
     k::RegCloseKey(key);
     let path = path?;
-    (ptr::read_u16(path.0) != 0).then_some((path, model))
+    (ptr::read_u16(path.addr()) != 0).then_some((path, model))
 }
 
 pub fn lookup(a: usize, g: &[u8; 16]) -> Result<Class, u32> {
@@ -308,7 +308,7 @@ pub fn class_object_here(g: &[u8; 16], class: Class, iid: &[u8; 16]) -> Result<u
             r
         }
         Class::Server(path, _) => {
-            let m = load_dll(path.0)?;
+            let m = load_dll(path.addr())?;
             let f = k::GetProcAddress(m, c"DllGetClassObject".as_ptr() as u64);
             if f == 0 {
                 return Err(hr::CO_E_ERRORINDLL);
@@ -375,17 +375,17 @@ pub fn remote_activate(r: u64) -> u32 {
 /// Activate `g` across apartments: the record runs in `target`; the result
 /// is unmarshaled here as interface `iid`.
 fn activate_in(target: usize, g: &[u8; 16], class: &Class, factory: bool, iid: &[u8; 16]) -> Result<u64, u32> {
-    let r = call::new_record(marshal::M_ACTIVATE);
-    if r == 0 {
+    let Some(record) = call::new_record(marshal::M_ACTIVATE) else {
         return Err(hr::E_OUTOFMEMORY);
-    }
+    };
+    let r = record.addr();
     call::set_arg(r, 0, u64::from(factory));
     base::write_guid(r + rec::ARGS + 8, g);
     if let Class::Server(path, model) = class {
-        call::set_arg(r, 3, path.0);
+        call::set_arg(r, 3, path.addr());
         call::set_arg(r, 4, model_code(*model));
     }
-    let res = call::call(target, r);
+    let res = call::call(target, &record);
     let out = if base::failed(res) {
         Err(res)
     } else {
@@ -396,7 +396,7 @@ fn activate_in(target: usize, g: &[u8; 16], class: &Class, factory: bool, iid: &
             q
         })
     };
-    base::free(r);
+    drop(record);
     out
 }
 
