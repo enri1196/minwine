@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-02
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D662
 - **Superseded by:** —
 
 **Decision.** Slices 3 to 5 met five points that r1 to r3 did not observe.
