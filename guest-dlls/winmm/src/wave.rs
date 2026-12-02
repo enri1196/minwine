@@ -24,7 +24,7 @@ use wasapi::guid as g;
 use wasapi::hr;
 
 use crate::com::{self, Endpoint, ID_UNITS};
-use crate::imports as k;
+use crate::imports::{self as k, HeapBlock};
 use crate::ptr::{self, call1, call2, call3, call4, call5, call9, read_u32, read_u64, write_u32, write_u64};
 use crate::{base, f, mme, worker};
 
@@ -359,11 +359,11 @@ pub fn open(out: u64, id: u32, format: u64, cb: u64, instance: u64, flags: u32) 
     if matches!(callback, Callback::Window(_) | Callback::Thread(_)) {
         load_user32();
     }
-    let s = base::alloc(core::mem::size_of::<Stream>() as u64);
-    if s == 0 {
+    let Some(owner) = HeapBlock::new_zeroed(core::mem::size_of::<Stream>() as u64) else {
         mme::null_out(out);
         return MMSYSERR_NOMEM;
-    }
+    };
+    let s = owner.addr();
     ptr::init(
         s,
         Stream {
@@ -387,11 +387,11 @@ pub fn open(out: u64, id: u32, format: u64, cb: u64, instance: u64, flags: u32) 
     );
     let r = worker::run(f!(cmd_open), s).map_or(MMSYSERR_NODRIVER, |r| r as u32);
     if r != MMSYSERR_NOERROR {
-        base::free(s);
         mme::null_out(out);
         return r;
     }
-    write_u64(out, s);
+    // The program's handle until `waveOutClose`.
+    write_u64(out, owner.into_raw());
     // On the caller's thread, inside waveOutOpen (r4 `cb-function-trace
     // open:inst:0:0:caller:in-open`).
     deliver(callback, w::WOM_OPEN, s, instance, 0);
@@ -524,7 +524,8 @@ extern "system" fn cmd_close(s: u64) -> u64 {
         MMSYSERR_NOERROR
     });
     if r == MMSYSERR_NOERROR {
-        base::free(s);
+        // Unregistered above: the handle's block is this call's to free.
+        drop(HeapBlock::from_raw(s));
     }
     u64::from(r)
 }

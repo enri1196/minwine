@@ -25,6 +25,10 @@
 #![no_std]
 #![allow(non_snake_case)]
 
+extern crate alloc;
+
+guest_common::explicit_allocators_only!();
+
 // guest-build's `-export:name,@N` directives: Windows' ordinals (D510
 // item 5).
 #[cfg(windows)]

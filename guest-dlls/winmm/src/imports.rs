@@ -47,7 +47,6 @@ imports! { "minwine_ntdll", raw_ntdll;
 }
 
 imports! { "minwine_kernelbase", raw_kernelbase;
-    fn GetProcessHeap() -> u64;
     fn CreateThread(attributes: u64, stack: u64, start: u64, param: u64, flags: u32, tid: u64) -> u64;
     fn ResumeThread(thread: u64) -> u32;
     fn SetThreadPriority(thread: u64, priority: i32) -> u32;
@@ -80,3 +79,5 @@ imports! { "minwine_kernelbase", raw_kernelbase;
     fn RegCloseKey(key: u64) -> u32;
     fn ExpandEnvironmentStringsW(src: u64, dst: u64, units: u32) -> u32;
 }
+
+guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);

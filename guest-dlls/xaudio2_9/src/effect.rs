@@ -26,8 +26,9 @@ use xaudio2::guid::{self, Guid};
 use xaudio2::hr::*;
 
 use crate::base::{self, x, xh};
-use crate::com;
+use crate::com::CoTaskBlock;
 use crate::f;
+use crate::imports::HeapBlock;
 use crate::ptr::{self, fetch_add_u32, load_u64, store_u32, store_u64, write_u64};
 
 const VT_XAPO: u64 = 0;
@@ -88,17 +89,18 @@ fn create(kind: Kind, out: u64, init: u64, init_bytes: u32) -> u32 {
     if h != S_OK {
         return h;
     }
-    let o = base::alloc(SIZE);
-    if o == 0 {
+    let Some(object) = HeapBlock::new_zeroed(SIZE) else {
         xh(sel::EFFECT_RELEASE, &[u64::from(eid)]);
         return E_OUTOFMEMORY;
-    }
+    };
+    let o = object.addr();
     store_u64(o + VT_XAPO, VT_X.load(Ordering::Acquire));
     store_u64(o + VT_PARAMS, VT_P.load(Ordering::Acquire));
     store_u32(o + REFS, 1);
     store_u64(o + ID, u64::from(eid));
     store_u64(o + KIND, kind.code());
-    write_u64(out, o);
+    // The program's until its last `Release`.
+    write_u64(out, object.into_raw());
     S_OK
 }
 
@@ -164,7 +166,7 @@ fn release(o: u64) -> u32 {
     // The program's last reference: the runtime keeps the effect while a
     // chain holds it; nothing refers to this block any more.
     let (h, uses) = x(sel::EFFECT_RELEASE, &[load_u64(o + ID)]);
-    base::free(o);
+    drop(HeapBlock::from_raw(o));
     if h == S_OK { 2 * uses } else { 0 }
 }
 
@@ -186,12 +188,10 @@ extern "system" fn get_registration_properties(this: u64, out: u64) -> u32 {
         return E_POINTER;
     }
     let b = effect::registration_bytes(kind_of(this - VT_XAPO));
-    let m = com::task_alloc(b.len() as u64);
-    if m == 0 {
+    let Some(m) = CoTaskBlock::from_bytes(&b) else {
         return E_OUTOFMEMORY;
-    }
-    ptr::bytes_mut(m, b.len()).copy_from_slice(&b);
-    write_u64(out, m);
+    };
+    write_u64(out, m.into_raw());
     S_OK
 }
 
@@ -216,11 +216,7 @@ fn format_supported(o: u64, requested: u64, supported: u64) -> u32 {
         FormatAnswer::Supported => S_OK,
         FormatAnswer::Unsupported(f) => {
             if supported != 0 {
-                let m = com::task_alloc(f.len() as u64);
-                if m != 0 {
-                    ptr::bytes_mut(m, f.len()).copy_from_slice(&f);
-                }
-                write_u64(supported, m);
+                write_u64(supported, CoTaskBlock::from_bytes(&f).map_or(0, CoTaskBlock::into_raw));
             }
             effect::XAPO_E_FORMAT_UNSUPPORTED
         }

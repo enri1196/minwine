@@ -1,4 +1,4 @@
-//! The shared helpers: the heap, vtables, window-bridge operation 115, the
+//! The shared helpers: vtables, window-bridge operation 115, the
 //! locks and the log.
 
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -6,29 +6,18 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use nt_types::window::{self as op};
 use nt_types::{NtStatus, RawCall, Sysno};
 
-use crate::imports as k;
+use crate::imports::HeapBlock;
 use crate::ptr::{self, write_u64};
 
-/// A zeroed block of the process heap; 0 on failure.
-pub fn alloc(n: u64) -> u64 {
-    k::RtlAllocateHeap(k::GetProcessHeap(), 0x8, n)
-}
-
-pub fn free(p: u64) {
-    if p != 0 {
-        k::RtlFreeHeap(k::GetProcessHeap(), 0, p);
-    }
-}
-
-/// A vtable on the heap holding `fns` (built once, at attach).
+/// A vtable on the heap holding `fns`, built once, at attach, for the
+/// rest of the process; 0 without memory.
 pub fn vtable(fns: &[u64]) -> u64 {
-    let v = alloc(8 * fns.len() as u64);
-    if v != 0 {
+    HeapBlock::new_zeroed(8 * fns.len() as u64).map_or(0, |v| {
         for (i, &f) in fns.iter().enumerate() {
-            write_u64(v + 8 * i as u64, f);
+            write_u64(v.addr() + 8 * i as u64, f);
         }
-    }
-    v
+        v.into_raw()
+    })
 }
 
 /// The address of a function, for a vtable or a thread.

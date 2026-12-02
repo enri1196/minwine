@@ -1,34 +1,25 @@
-//! The shared helpers: the heap, the locks, the clock and the log.
+//! The shared helpers: the process-lifetime state, the locks, the clock
+//! and the log.
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use nt_types::{RawCall, Sysno};
 
-use crate::imports as k;
+use alloc::boxed::Box;
+
+use crate::imports::{self as k, ProcessHeap};
 use crate::ptr;
 
-/// A zeroed block of the process heap; 0 on failure.
-pub fn alloc(n: u64) -> u64 {
-    k::RtlAllocateHeap(k::GetProcessHeap(), 0x8, n)
-}
-
-/// Free a block [`alloc`] made (0: nothing).
-pub fn free(p: u64) {
-    if p != 0 {
-        k::RtlFreeHeap(k::GetProcessHeap(), 0, p);
-    }
-}
-
-/// Make a `T` in a heap block and publish its address in `at`; false
-/// without memory.
+/// Make a `T` on the heap for the rest of the process and publish its
+/// address in `at`; false without memory.
 pub fn make<T>(at: &AtomicU64, v: T) -> bool {
-    let p = alloc(core::mem::size_of::<T>() as u64);
-    if p == 0 {
-        return false;
+    match guest_common::try_box!(v, ProcessHeap::new()) {
+        Ok(b) => {
+            at.store(core::ptr::from_mut(Box::leak(b)) as u64, Ordering::Release);
+            true
+        }
+        Err(_) => false,
     }
-    ptr::init(p, v);
-    at.store(p, Ordering::Release);
-    true
 }
 
 /// The address of a static word, for the SRW lock and address-wait calls.

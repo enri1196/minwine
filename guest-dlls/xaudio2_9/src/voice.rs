@@ -26,8 +26,11 @@ use xaudio2::flags::XAUDIO2_VOICE_NOPITCH;
 use xaudio2::hr::*;
 use xaudio2::layout;
 
+use alloc::vec::Vec;
+
 use crate::base::{self, x, xh};
 use crate::f;
+use crate::imports::{HeapBlock, ProcessHeap};
 use crate::ptr::{self, load_u64, read_u32, read_u64, store_u64, write_u32, write_u64};
 use crate::{effect, engine};
 
@@ -104,9 +107,11 @@ pub fn id(v: u64) -> u64 {
     load_u64(v + ID)
 }
 
+/// A voice object, the program's (or, for the mastering voice, the
+/// engine's) from here until [`free`]; 0 without memory.
 fn make(e: u64, vt: u64, kind: u64, vid: u32, channels: u32, rate: u32, flags: u32) -> u64 {
-    let v = base::alloc(SIZE);
-    if v != 0 {
+    HeapBlock::new_zeroed(SIZE).map_or(0, |object| {
+        let v = object.addr();
         store_u64(v + VT, vt);
         store_u64(v + ENGINE, e);
         store_u64(v + ID, u64::from(vid));
@@ -115,8 +120,14 @@ fn make(e: u64, vt: u64, kind: u64, vid: u32, channels: u32, rate: u32, flags: u
         store_u64(v + RATE, u64::from(rate));
         store_u64(v + VOLUME, u64::from(1.0f32.to_bits()));
         store_u64(v + FLAGS, u64::from(flags));
-    }
-    v
+        object.into_raw()
+    })
+}
+
+/// Free the destroyed voice `v`'s object, which [`make`] made (0:
+/// nothing).
+pub fn free(v: u64) {
+    drop(HeapBlock::from_raw(v));
 }
 
 /// The mastering voice's object (on the engine thread).
@@ -156,59 +167,67 @@ fn voice_id(e: u64, p: u64) -> Result<u64, u32> {
 }
 
 /// A send list as operation 115 takes it: pairs of u64 `[voice id, send
-/// flags]` on the heap (freed on drop), or the count `SENDS_DEFAULT` for
-/// a NULL list (D558 item 2).
+/// flags]`, or the count `SENDS_DEFAULT` for a NULL list (D558 item 2).
 struct SendIds {
-    at: u64,
+    ids: Vec<[u64; 2], ProcessHeap>,
     count: u64,
 }
 
-impl Drop for SendIds {
-    fn drop(&mut self) {
-        base::free(self.at);
+impl SendIds {
+    fn empty(count: u64) -> SendIds {
+        SendIds { ids: Vec::new_in(ProcessHeap::new()), count }
+    }
+
+    /// The list's address for operation 115 (0: none).
+    fn at(&self) -> u64 {
+        if self.ids.is_empty() { 0 } else { self.ids.as_ptr() as u64 }
     }
 }
 
 /// The program's `XAUDIO2_VOICE_SENDS *` of a voice of engine `e`.
 fn send_ids(e: u64, sends: u64) -> Result<SendIds, u32> {
     if sends == 0 {
-        return Ok(SendIds { at: 0, count: sel::SENDS_DEFAULT });
+        return Ok(SendIds::empty(sel::SENDS_DEFAULT));
     }
     let count = u64::from(read_u32(sends + layout::sends::COUNT as u64));
     let list = read_u64(sends + layout::sends::SENDS as u64);
     if count == 0 {
-        return Ok(SendIds { at: 0, count: 0 });
+        return Ok(SendIds::empty(0));
     }
     if list == 0 {
         return Err(XAUDIO2_E_INVALID_CALL);
     }
-    let out = SendIds { at: base::alloc(16 * count), count };
-    if out.at == 0 {
-        return Err(E_OUTOFMEMORY);
-    }
+    let mut out = SendIds::empty(count);
+    out.ids.try_reserve_exact(count as usize).map_err(|_| E_OUTOFMEMORY)?;
     for i in 0..count {
         let d = list + i * layout::send::SIZE as u64;
         let target = read_u64(d + layout::send::OUTPUT_VOICE as u64);
         if target == 0 {
             return Err(XAUDIO2_E_INVALID_CALL);
         }
-        store_u64(out.at + 16 * i, voice_id(e, target)?);
-        store_u64(out.at + 16 * i + 8, u64::from(read_u32(d + layout::send::FLAGS as u64)));
+        out.ids.push([voice_id(e, target)?, u64::from(read_u32(d + layout::send::FLAGS as u64))]);
     }
     Ok(out)
 }
 
 /// An effect chain as operation 115 takes it: triples of u64 `[effect id,
-/// initial state, output channels]` on the heap (freed on drop); a NULL
-/// chain or a count of 0 is none.
+/// initial state, output channels]`; a NULL chain or a count of 0 is none.
 pub struct ChainIds {
-    pub at: u64,
-    pub count: u64,
+    ids: Vec<[u64; 3], ProcessHeap>,
 }
 
-impl Drop for ChainIds {
-    fn drop(&mut self) {
-        base::free(self.at);
+impl ChainIds {
+    fn empty() -> ChainIds {
+        ChainIds { ids: Vec::new_in(ProcessHeap::new()) }
+    }
+
+    /// The chain's address for operation 115 (0: none).
+    pub fn at(&self) -> u64 {
+        if self.ids.is_empty() { 0 } else { self.ids.as_ptr() as u64 }
+    }
+
+    pub fn count(&self) -> u64 {
+        self.ids.len() as u64
     }
 }
 
@@ -221,16 +240,14 @@ const BIT_CUSTOM_XAPO: u32 = 41;
 pub fn chain_ids(chain: u64) -> Result<ChainIds, u32> {
     let count = if chain == 0 { 0 } else { u64::from(read_u32(chain + layout::chain::COUNT as u64)) };
     if count == 0 {
-        return Ok(ChainIds { at: 0, count: 0 });
+        return Ok(ChainIds::empty());
     }
     let list = read_u64(chain + layout::chain::DESCRIPTORS as u64);
     if list == 0 || count > MAX_CHAIN {
         return Err(XAUDIO2_E_INVALID_CALL);
     }
-    let out = ChainIds { at: base::alloc(24 * count), count };
-    if out.at == 0 {
-        return Err(E_OUTOFMEMORY);
-    }
+    let mut out = ChainIds::empty();
+    out.ids.try_reserve_exact(count as usize).map_err(|_| E_OUTOFMEMORY)?;
     for i in 0..count {
         let d = list + i * layout::effect::SIZE as u64;
         let p = read_u64(d + layout::effect::EFFECT as u64);
@@ -245,9 +262,11 @@ pub fn chain_ids(chain: u64) -> Result<ChainIds, u32> {
             );
             return Err(E_NOTIMPL);
         };
-        store_u64(out.at + 24 * i, eid);
-        store_u64(out.at + 24 * i + 8, u64::from(read_u32(d + layout::effect::INITIAL_STATE as u64)));
-        store_u64(out.at + 24 * i + 16, u64::from(read_u32(d + layout::effect::OUTPUT_CHANNELS as u64)));
+        out.ids.push([
+            eid,
+            u64::from(read_u32(d + layout::effect::INITIAL_STATE as u64)),
+            u64::from(read_u32(d + layout::effect::OUTPUT_CHANNELS as u64)),
+        ]);
     }
     Ok(out)
 }
@@ -312,10 +331,10 @@ pub fn create_source(
             u64::from(flags),
             u64::from(max_ratio.to_bits()),
             callback,
-            ids.at,
+            ids.at(),
             ids.count,
-            fx.at,
-            fx.count,
+            fx.at(),
+            fx.count(),
         ],
     );
     if h != S_OK {
@@ -355,10 +374,10 @@ pub fn create_submix(
             u64::from(rate),
             u64::from(flags),
             u64::from(stage),
-            ids.at,
+            ids.at(),
             ids.count,
-            fx.at,
-            fx.count,
+            fx.at(),
+            fx.count(),
         ],
     );
     if h != S_OK {
@@ -389,7 +408,7 @@ extern "system" fn set_output_voices(this: u64, sends: u64) -> u32 {
         return XAUDIO2_E_INVALID_CALL;
     }
     match send_ids(engine_of(this), sends) {
-        Ok(ids) => xh(sel::OUTPUT_VOICES, &[id(this), ids.at, ids.count]),
+        Ok(ids) => xh(sel::OUTPUT_VOICES, &[id(this), ids.at(), ids.count]),
         Err(h) => h,
     }
 }
@@ -397,7 +416,7 @@ extern "system" fn set_output_voices(this: u64, sends: u64) -> u32 {
 /// D560 item 4.
 extern "system" fn set_effect_chain(this: u64, chain: u64) -> u32 {
     match chain_ids(chain) {
-        Ok(fx) => xh(sel::CHAIN, &[id(this), fx.at, fx.count]),
+        Ok(fx) => xh(sel::CHAIN, &[id(this), fx.at(), fx.count()]),
         Err(h) => h,
     }
 }
@@ -531,7 +550,7 @@ extern "system" fn destroy_voice(this: u64) {
     // voice that is a send target stays (D558 item 3), and so does its
     // object. Nothing refers to a destroyed voice's object after it.
     if xh(sel::VOICE_DESTROY, &[id(this)]) == S_OK {
-        base::free(this);
+        free(this);
     }
 }
 

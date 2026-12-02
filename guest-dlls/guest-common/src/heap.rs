@@ -5,15 +5,17 @@
 //!   `Box<T, ProcessHeap>`, `Vec<T, ProcessHeap>`.
 //! - [`SecretHeap`]: the same blocks, wiped before they are freed, for key
 //!   material (D623).
-//! - [`HeapBlock`]: one raw process-heap block that the guest will receive
-//!   and free with `HeapFree` (or `CoTaskMemFree`: minwine's CoTaskMem is
-//!   the process heap with flags 0, D318). It frees itself on drop until
-//!   [`HeapBlock::into_raw`] hands it over.
+//! - [`Block`]: one raw block the guest will receive and free with a
+//!   Windows function, of a [`Family`]: [`HeapBlock`] (`HeapFree`),
+//!   `CoTaskBlock` (`CoTaskMemFree`), `LocalBlock` (`LocalFree`),
+//!   `GlobalBlock` (`GlobalFree`). It frees itself on drop until
+//!   [`Block::into_raw`] hands it over.
 //!
 //! guest-common is linked into ntdll.dll too, so it cannot import ntdll's
-//! heap functions itself: each DLL names its own two imports once with
+//! heap functions itself: each DLL names its own imports once with
 //! [`process_heap!`](crate::process_heap), which defines the DLL's
-//! `ProcessHeap`, `SecretHeap` and `HeapBlock` over them. The layout logic
+//! `ProcessHeap`, `SecretHeap` and `HeapBlock` over them, and likewise for
+//! the other families it uses. The layout logic
 //! (over-alignment, zeroing, reallocation, the wipe) is `heap_core`'s,
 //! tested on the host.
 //!
@@ -41,6 +43,7 @@ const HEAP_ZERO_MEMORY: u32 = 0x8;
 /// Implemented by [`process_heap!`](crate::process_heap).
 pub trait Imports: 'static {
     fn rtl_allocate_heap(heap: u64, flags: u32, size: u64) -> u64;
+    fn rtl_reallocate_heap(heap: u64, flags: u32, block: u64, size: u64) -> u64;
     fn rtl_free_heap(heap: u64, flags: u32, block: u64);
 }
 
@@ -198,6 +201,39 @@ unsafe impl<I: Imports> GlobalAlloc for SecretHeap<I> {
     }
 }
 
+/// A block of `alloc` with `T`'s layout, for [`try_box!`](crate::try_box);
+/// `None` without memory.
+pub fn allocate_for<T, A: Allocator>(_value: &T, alloc: &A) -> Option<NonNull<T>> {
+    alloc.allocate(Layout::new::<T>()).ok().map(NonNull::cast)
+}
+
+/// `Box::try_new_in(value, alloc)`, which is not stable: `Ok` with the
+/// box, or `Err` with the value when the allocator has no memory, so an
+/// allocation failure stays an error the caller reports (D673 item 8)
+/// instead of ending the process. For a DLL that links `alloc` (guest-common
+/// itself cannot, D673 item 3).
+#[macro_export]
+macro_rules! try_box {
+    ($value:expr, $alloc:expr) => {{
+        let value = $value;
+        let alloc = $alloc;
+        match $crate::heap::allocate_for(&value, &alloc) {
+            Some(p) => {
+                let p = p.as_ptr();
+                // SAFETY: `p` is a fresh block of `alloc`, unaliased, with
+                // the value's layout; the write initialises it, and
+                // `from_raw_in` gives the block to a box of that allocator,
+                // which frees it with the same layout.
+                Ok(unsafe {
+                    p.write(value);
+                    ::alloc::boxed::Box::from_raw_in(p, alloc)
+                })
+            }
+            None => Err(value),
+        }
+    }};
+}
+
 /// The global allocator of a DLL that uses `alloc` with explicit
 /// allocators only (D673 item 3): it never allocates. Anything that
 /// reaches it allocated through `Global` without naming an allocator,
@@ -227,13 +263,17 @@ macro_rules! explicit_allocators_only {
     };
 }
 
-/// Define the DLL's heap types over its two heap imports (D673 item 2):
+/// Define the DLL's heap types over its heap imports (D673 item 2):
 /// `HeapImports`, and the aliases `ProcessHeap`, `SecretHeap` and
 /// `HeapBlock`. Invoked once, in the DLL's `imports.rs`, with the paths of
-/// its `RtlAllocateHeap` and `RtlFreeHeap`.
+/// its `RtlAllocateHeap` and `RtlFreeHeap`, and of its `RtlReAllocateHeap`
+/// when it resizes a `HeapBlock`.
 #[macro_export]
 macro_rules! process_heap {
     ($alloc:path, $free:path) => {
+        $crate::process_heap!($alloc, |_h, _f, _b, _n| 0, $free);
+    };
+    ($alloc:path, $realloc:expr, $free:path) => {
         /// This DLL's heap imports (D673 item 2).
         #[derive(Clone, Copy, Debug, Default)]
         pub struct HeapImports;
@@ -241,6 +281,10 @@ macro_rules! process_heap {
         impl $crate::heap::Imports for HeapImports {
             fn rtl_allocate_heap(heap: u64, flags: u32, size: u64) -> u64 {
                 $alloc(heap, flags, size)
+            }
+            fn rtl_reallocate_heap(heap: u64, flags: u32, block: u64, size: u64) -> u64 {
+                let realloc: fn(u64, u32, u64, u64) -> u64 = $realloc;
+                realloc(heap, flags, block, size)
             }
             fn rtl_free_heap(heap: u64, flags: u32, block: u64) {
                 let _ = $free(heap, flags, block);
@@ -256,70 +300,222 @@ macro_rules! process_heap {
     };
 }
 
-/// One raw block of the process heap that the guest will own (D673 item
-/// 1): freed on drop, until [`into_raw`](Self::into_raw) hands it over.
-pub struct HeapBlock<I: Imports> {
-    addr: NonZeroU64,
-    len: u64,
-    _imports: PhantomData<fn() -> I>,
+/// A kind of block the guest owns and frees with a specific Windows
+/// function (D673 item 1): the process heap (`HeapFree`), CoTaskMem
+/// (`CoTaskMemFree`), `LocalAlloc` (`LocalFree`) or `GlobalAlloc`
+/// (`GlobalFree`). A DLL names its imports for each family it uses with
+/// [`process_heap!`](crate::process_heap), [`co_task_mem!`](crate::co_task_mem),
+/// [`local_mem!`](crate::local_mem) or [`global_mem!`](crate::global_mem).
+pub trait Family: 'static {
+    /// The family's name, for `Debug`.
+    const NAME: &'static str;
+    /// The flags that make a block of the family zeroed.
+    const ZEROED: u32;
+    /// A new block of `len` bytes with `flags` (the family's own: `HEAP_*`,
+    /// `LMEM_*`, `GMEM_*`); 0 without memory.
+    fn allocate(flags: u32, len: u64) -> u64;
+    /// `block` resized to `len` bytes with `flags`; 0, and `block`
+    /// unchanged, when it cannot be.
+    fn reallocate(block: u64, flags: u32, len: u64) -> u64;
+    /// Free `block`.
+    fn free(block: u64);
 }
 
-impl<I: Imports> fmt::Debug for HeapBlock<I> {
+/// The process heap's family over a DLL's [`Imports`].
+pub struct Process<I>(PhantomData<fn() -> I>);
+
+impl<I: Imports> Family for Process<I> {
+    const NAME: &'static str = "HeapBlock";
+    const ZEROED: u32 = HEAP_ZERO_MEMORY;
+    fn allocate(flags: u32, len: u64) -> u64 {
+        I::rtl_allocate_heap(process_heap(), flags, len)
+    }
+    fn reallocate(block: u64, flags: u32, len: u64) -> u64 {
+        I::rtl_reallocate_heap(process_heap(), flags, block, len)
+    }
+    fn free(block: u64) {
+        I::rtl_free_heap(process_heap(), 0, block);
+    }
+}
+
+/// One block (or, for a moveable family, one handle) that the guest will
+/// own (D673 item 1): freed on drop, until [`into_raw`](Self::into_raw)
+/// hands it over. [`from_raw`](Self::from_raw) takes one back where the API
+/// contract says minwine frees it.
+pub struct Block<F: Family> {
+    raw: NonZeroU64,
+    _family: PhantomData<fn() -> F>,
+}
+
+/// A block of the process heap.
+pub type HeapBlock<I> = Block<Process<I>>;
+
+impl<F: Family> fmt::Debug for Block<F> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("HeapBlock").field("addr", &self.addr).field("len", &self.len).finish()
+        f.debug_tuple(F::NAME).field(&self.raw).finish()
     }
 }
 
-impl<I: Imports> HeapBlock<I> {
-    fn with_flags(len: u64, flags: u32) -> Option<Self> {
-        let addr = NonZeroU64::new(I::rtl_allocate_heap(process_heap(), flags, len))?;
-        Some(HeapBlock { addr, len, _imports: PhantomData })
+impl<F: Family> Block<F> {
+    /// A block of `len` bytes allocated with `flags`; `None` without
+    /// memory.
+    pub fn with_flags(flags: u32, len: u64) -> Option<Self> {
+        Self::from_raw(F::allocate(flags, len))
     }
 
-    /// `RtlAllocateHeap(ProcessHeap, 0, len)`; `None` if it fails.
+    /// A block of `len` bytes, its contents undefined; `None` without
+    /// memory.
     pub fn new(len: u64) -> Option<Self> {
-        Self::with_flags(len, 0)
+        Self::with_flags(0, len)
     }
 
-    /// As [`new`](Self::new), with `HEAP_ZERO_MEMORY`.
+    /// A block of `len` zero bytes; `None` without memory.
     pub fn new_zeroed(len: u64) -> Option<Self> {
-        Self::with_flags(len, HEAP_ZERO_MEMORY)
+        Self::with_flags(F::ZEROED, len)
     }
 
-    /// The block's guest address.
+    /// A block holding a copy of `bytes`; `None` without memory.
+    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        let b = Self::new(bytes.len() as u64)?;
+        for (i, &v) in bytes.iter().enumerate() {
+            ptr::write_u8(b.addr() + i as u64, v);
+        }
+        Some(b)
+    }
+
+    /// A block holding `units` and a NUL; `None` without memory.
+    pub fn from_units(units: impl Iterator<Item = u16> + Clone) -> Option<Self> {
+        let n = units.clone().count() as u64;
+        let b = Self::new(2 * (n + 1))?;
+        let mut a = b.addr();
+        for u in units {
+            ptr::write_u16(a, u);
+            a += 2;
+        }
+        ptr::write_u16(a, 0);
+        Some(b)
+    }
+
+    /// Take ownership of `raw`, a block of this family that the API
+    /// contract has minwine free (or that [`into_raw`](Self::into_raw)
+    /// handed out); `None` for 0. A value that is not such a block is the
+    /// guest's error, and freeing it fails in the family's free function as
+    /// it does on Windows.
+    pub fn from_raw(raw: u64) -> Option<Self> {
+        Some(Block { raw: NonZeroU64::new(raw)?, _family: PhantomData })
+    }
+
+    /// The block's guest address (a fixed block), or its handle (a moveable
+    /// one).
     pub fn addr(&self) -> u64 {
-        self.addr.get()
+        self.raw.get()
     }
 
-    /// The size it was allocated with.
-    pub fn len(&self) -> u64 {
-        self.len
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.len == 0
-    }
-
-    /// The block's bytes. Nobody else has its address until
-    /// [`into_raw`](Self::into_raw), so the view is exclusive.
-    pub fn bytes_mut(&mut self) -> &mut [u8] {
-        // SAFETY: the block is a live heap block of `len` bytes that this
-        // value owns; its address has not been handed out (`into_raw`
-        // consumes the value), and the borrow of `self` keeps the view from
-        // outliving the block or aliasing another view of it.
-        unsafe { core::slice::from_raw_parts_mut(self.addr.get() as *mut u8, self.len as usize) }
+    /// Resize the block to `len` bytes with `flags`; false, and the block
+    /// unchanged, when it cannot be.
+    pub fn reallocate(&mut self, flags: u32, len: u64) -> bool {
+        match NonZeroU64::new(F::reallocate(self.raw.get(), flags, len)) {
+            Some(raw) => {
+                self.raw = raw;
+                true
+            }
+            None => false,
+        }
     }
 
     /// Hand the block to the guest, which frees it.
     pub fn into_raw(self) -> u64 {
-        let addr = self.addr.get();
+        let raw = self.raw.get();
         core::mem::forget(self);
-        addr
+        raw
     }
 }
 
-impl<I: Imports> Drop for HeapBlock<I> {
+impl<F: Family> Drop for Block<F> {
     fn drop(&mut self) {
-        I::rtl_free_heap(process_heap(), 0, self.addr.get());
+        F::free(self.raw.get());
     }
+}
+
+/// Define a DLL's `CoTaskBlock` over its `CoTaskMemAlloc` and
+/// `CoTaskMemFree` imports (D673 item 1), in its `imports.rs`. CoTaskMem
+/// has no flags: a zeroed block is cleared after it is allocated.
+#[macro_export]
+macro_rules! co_task_mem {
+    ($alloc:path, $free:path) => {
+        $crate::co_task_mem!($alloc, |_b, _n| 0, $free);
+    };
+    ($alloc:path, $realloc:expr, $free:path) => {
+        /// This DLL's CoTaskMem imports (D673 item 1).
+        #[derive(Clone, Copy, Debug, Default)]
+        pub struct CoTaskMem;
+
+        impl $crate::heap::Family for CoTaskMem {
+            const NAME: &'static str = "CoTaskBlock";
+            const ZEROED: u32 = 1;
+            fn allocate(flags: u32, len: u64) -> u64 {
+                let b = $alloc(len);
+                if b != 0 && flags & Self::ZEROED != 0 {
+                    $crate::ptr::fill(b, len, 0);
+                }
+                b
+            }
+            fn reallocate(block: u64, _flags: u32, len: u64) -> u64 {
+                let realloc: fn(u64, u64) -> u64 = $realloc;
+                realloc(block, len)
+            }
+            fn free(block: u64) {
+                let _ = $free(block);
+            }
+        }
+
+        #[allow(dead_code)]
+        pub type CoTaskBlock = $crate::heap::Block<CoTaskMem>;
+    };
+}
+
+/// Define a DLL's `LocalBlock` over its `LocalAlloc`, `LocalReAlloc` and
+/// `LocalFree` imports (D673 item 1), in its `imports.rs`.
+#[macro_export]
+macro_rules! local_mem {
+    ($alloc:path, $realloc:path, $free:path) => {
+        $crate::moveable_mem!(LocalMem, LocalBlock, 0x40, $alloc, $realloc, $free);
+    };
+}
+
+/// Define a DLL's `GlobalBlock` over its `GlobalAlloc`, `GlobalReAlloc`
+/// and `GlobalFree` imports (D673 item 1), in its `imports.rs`.
+#[macro_export]
+macro_rules! global_mem {
+    ($alloc:path, $realloc:path, $free:path) => {
+        $crate::moveable_mem!(GlobalMem, GlobalBlock, 0x40, $alloc, $realloc, $free);
+    };
+}
+
+/// `local_mem!` and `global_mem!`: the two families share their shapes.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! moveable_mem {
+    ($family:ident, $block:ident, $zeroed:expr, $alloc:path, $realloc:path, $free:path) => {
+        /// This DLL's imports of the family (D673 item 1).
+        #[derive(Clone, Copy, Debug, Default)]
+        pub struct $family;
+
+        impl $crate::heap::Family for $family {
+            const NAME: &'static str = stringify!($block);
+            const ZEROED: u32 = $zeroed;
+            fn allocate(flags: u32, len: u64) -> u64 {
+                $alloc(flags, len)
+            }
+            fn reallocate(block: u64, flags: u32, len: u64) -> u64 {
+                $realloc(block, len, flags)
+            }
+            fn free(block: u64) {
+                let _ = $free(block);
+            }
+        }
+
+        #[allow(dead_code)]
+        pub type $block = $crate::heap::Block<$family>;
+    };
 }

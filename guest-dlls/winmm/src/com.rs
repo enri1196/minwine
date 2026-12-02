@@ -9,11 +9,12 @@
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use guest_common::heap::{Block, Family};
 use wasapi::guid::{self as g, Guid};
 use wasapi::hr;
 use wasapi::props::PKEY_DEVICE_FRIENDLYNAME;
 
-use crate::imports as k;
+use crate::imports::{self as k, HeapBlock};
 use crate::ptr::{self, call1, call2, call3, call4, call5, read_u16, read_u64, write_u64};
 use crate::{base, f};
 
@@ -103,12 +104,28 @@ pub fn init() -> Result<(), u32> {
     Ok(())
 }
 
-fn task_free(p: u64) {
-    let f = CO_TASK_MEM_FREE.load(Ordering::Acquire);
-    if p != 0 && f != 0 {
-        call1(f, p);
+/// CoTaskMem through combase's export, resolved at run time (winmm does
+/// not import combase): winmm only frees the strings endpoints return.
+struct CoTaskMem;
+
+impl Family for CoTaskMem {
+    const NAME: &'static str = "CoTaskBlock";
+    const ZEROED: u32 = 0;
+    fn allocate(_flags: u32, _len: u64) -> u64 {
+        0
+    }
+    fn reallocate(_block: u64, _flags: u32, _len: u64) -> u64 {
+        0
+    }
+    fn free(block: u64) {
+        let f = CO_TASK_MEM_FREE.load(Ordering::Acquire);
+        if f != 0 {
+            call1(f, block);
+        }
     }
 }
+
+type CoTaskBlock = Block<CoTaskMem>;
 
 /// An endpoint as winmm keeps it: its ID and its friendly name, each
 /// NUL-terminated and cut to fit.
@@ -153,11 +170,11 @@ fn copy_str(p: u64, d: &mut [u16]) {
 fn device_id(dev: u64, d: &mut [u16]) -> bool {
     let mut s = 0u64;
     let h = call2(method(dev, 5), dev, ptr::addr_of(&mut s)) as u32;
-    if h != hr::S_OK || s == 0 {
+    if h != hr::S_OK {
         return false;
     }
-    copy_str(s, d);
-    task_free(s);
+    let Some(id) = CoTaskBlock::from_raw(s) else { return false };
+    copy_str(id.addr(), d);
     true
 }
 
@@ -288,17 +305,20 @@ pub fn activate_following() -> Result<u64, u32> {
 /// static object; the worker makes one activation at a time.
 fn make_handler() {
     let ev = k::CreateEventW(0, 0, 0, 0);
-    let vt = base::alloc(4 * 8);
-    let o = base::alloc(8);
-    if ev == 0 || vt == 0 || o == 0 {
+    let (Some(vt), Some(o)) = (HeapBlock::new_zeroed(4 * 8), HeapBlock::new_zeroed(8)) else {
+        return;
+    };
+    if ev == 0 {
         return;
     }
     for (i, f) in [f!(qi), f!(add_ref), f!(release_m), f!(activate_completed)].into_iter().enumerate() {
-        write_u64(vt + 8 * i as u64, f);
+        write_u64(vt.addr() + 8 * i as u64, f);
     }
-    write_u64(o, vt);
+    write_u64(o.addr(), vt.addr());
     ACTIVATED.store(ev, Ordering::Release);
-    HANDLER.store(o, Ordering::Release);
+    // The static object and its vtable live as long as the process.
+    let _ = vt.into_raw();
+    HANDLER.store(o.into_raw(), Ordering::Release);
 }
 
 extern "system" fn qi(this: u64, iid: u64, out: u64) -> u32 {

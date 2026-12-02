@@ -5,11 +5,12 @@
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use guest_common::heap::{Block, Family};
 use wasapi::guid::{self as g, Guid};
 use wasapi::hr;
 
 use crate::base::{self, method, release};
-use crate::imports as k;
+use crate::imports::{self as k, HeapBlock};
 use crate::ptr::{self, call1, call2, call3, call4, call5, write_u64};
 
 const COINIT_MULTITHREADED: u64 = 0;
@@ -138,27 +139,38 @@ pub fn uninit(enumerator: u64) {
     }
 }
 
-/// `n` bytes of CoTaskMem memory (XAPO's `XAPOAlloc`), 0 on failure; the
-/// program frees it (D560 item 3).
-pub fn task_alloc(n: u64) -> u64 {
-    let mut f = CO_TASK_MEM_ALLOC.load(Ordering::Acquire);
-    if f == 0 {
-        f = proc("combase.dll", c"CoTaskMemAlloc");
+/// CoTaskMem through combase's exports, resolved at run time (xaudio2_9
+/// does not import combase): XAPO's `XAPOAlloc` blocks, which the program
+/// frees (D560 item 3), and the mix formats the audio client returns.
+#[derive(Clone, Copy, Debug)]
+pub struct CoTaskMem;
+
+impl Family for CoTaskMem {
+    const NAME: &'static str = "CoTaskBlock";
+    const ZEROED: u32 = 0;
+    fn allocate(_flags: u32, len: u64) -> u64 {
+        let mut f = CO_TASK_MEM_ALLOC.load(Ordering::Acquire);
         if f == 0 {
-            return 0;
+            f = proc("combase.dll", c"CoTaskMemAlloc");
+            if f == 0 {
+                return 0;
+            }
+            CO_TASK_MEM_ALLOC.store(f, Ordering::Release);
         }
-        CO_TASK_MEM_ALLOC.store(f, Ordering::Release);
+        call1(f, len)
     }
-    call1(f, n)
+    fn reallocate(_block: u64, _flags: u32, _len: u64) -> u64 {
+        0
+    }
+    fn free(block: u64) {
+        let f = CO_TASK_MEM_FREE.load(Ordering::Acquire);
+        if f != 0 {
+            call1(f, block);
+        }
+    }
 }
 
-/// Free CoTaskMem memory.
-pub fn task_free(p: u64) {
-    let f = CO_TASK_MEM_FREE.load(Ordering::Acquire);
-    if p != 0 && f != 0 {
-        call1(f, p);
-    }
-}
+pub type CoTaskBlock = Block<CoTaskMem>;
 
 fn activate(dev: u64) -> Result<u64, u32> {
     let mut c = 0u64;
@@ -198,20 +210,19 @@ pub fn activate_following() -> Result<u64, u32> {
         return Err(hr::E_FAIL);
     }
     let ev = k::CreateEventW(0, 1, 0, 0);
-    let handler = base::alloc(16);
-    if ev == 0 || handler == 0 {
-        base::free(handler);
+    let Some(handler) = HeapBlock::new_zeroed(16).filter(|_| ev != 0) else {
         if ev != 0 {
             k::CloseHandle(ev);
         }
         return Err(hr::E_OUTOFMEMORY);
-    }
-    write_u64(handler, vt);
-    write_u64(handler + 8, ev);
+    };
+    write_u64(handler.addr(), vt);
+    write_u64(handler.addr() + 8, ev);
     let mut path = [0u16; wasapi::id::GUID_TEXT + 1];
     path[..wasapi::id::GUID_TEXT].copy_from_slice(&wasapi::id::guid_text(&g::DEVINTERFACE_AUDIO_RENDER));
     let mut op = 0u64;
-    let h = call5(f, path.as_ptr() as u64, guid_at(&g::IID_IAUDIOCLIENT), 0, handler, ptr::addr_of(&mut op)) as u32;
+    let h =
+        call5(f, path.as_ptr() as u64, guid_at(&g::IID_IAUDIOCLIENT), 0, handler.addr(), ptr::addr_of(&mut op)) as u32;
     let result = if h != hr::S_OK || op == 0 {
         Err(if h == hr::S_OK { hr::E_FAIL } else { h })
     } else {
@@ -230,6 +241,7 @@ pub fn activate_following() -> Result<u64, u32> {
     // The handler stays: mmdevapi's completion thread may still be
     // returning from it (16 bytes per following client made). Its event
     // was set before that thread returned, so it can close.
+    let _ = handler.into_raw();
     k::CloseHandle(ev);
     result
 }
