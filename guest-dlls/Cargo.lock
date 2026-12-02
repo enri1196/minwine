@@ -597,8 +597,13 @@ name = "guest-common"
 version = "0.0.0"
 dependencies = [
  "crt",
+ "heap-core",
  "nt-types",
 ]
+
+[[package]]
+name = "heap-core"
+version = "0.0.0"
 
 [[package]]
 name = "hkdf"

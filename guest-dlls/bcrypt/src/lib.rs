@@ -33,9 +33,9 @@
 //!   provider's image driven through its `Get*Interface` tables; each
 //!   export hands a wrapper of the provider's objects to its table first.
 //! - Rust heap allocations (Task 38's RSA and DSA big integers, D617 item 4)
-//!   go to [`ptr::Heap`], the DLL's `#[global_allocator]`: process-heap
-//!   blocks wiped before they are freed (D623). The objects above keep
-//!   their own `RtlAllocateHeap` blocks.
+//!   go to [`imports::SecretHeap`], the DLL's `#[global_allocator]`:
+//!   process-heap blocks wiped before they are freed (D623, D673 item 3).
+//!   The objects above keep their own `RtlAllocateHeap` blocks.
 #![no_std]
 #![allow(non_snake_case)]
 
@@ -62,9 +62,10 @@ use nt_types::layout::{peb, teb};
 guest_common::dll_entry!();
 
 /// Every Rust heap allocation of bcrypt.dll and the crates it links, wiped
-/// before it is freed (D623).
+/// before it is freed (D623): the floor for the crates that allocate
+/// through `Global` and take no allocator (D673 item 3).
 #[global_allocator]
-static HEAP: ptr::Heap = ptr::Heap;
+static HEAP: imports::SecretHeap = imports::SecretHeap::new();
 
 const HEAP_ZERO_MEMORY: u32 = 0x8;
 const OBJ_CASE_INSENSITIVE: u32 = 0x40;

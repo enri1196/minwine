@@ -23,6 +23,7 @@ undocumented_unsafe_blocks = "deny"
 [workspace.dependencies]
 nt-types = { path = "../crates/nt-types" }
 rtl = { path = "../crates/rtl" }
+heap-core = { path = "../crates/heap-core" }
 manifest = { path = "../crates/manifest" }
 com = { path = "../crates/com" }
 shell = { path = "../crates/shell" }

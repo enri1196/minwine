@@ -699,6 +699,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "heap-core"
+version = "0.0.0"
+
+[[package]]
 name = "hkdf"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

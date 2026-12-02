@@ -1,4 +1,5 @@
-//! Shared runtime for the guest DLLs. `no_std`, no allocator.
+//! Shared runtime for the guest DLLs. `no_std`; no global allocator of its
+//! own (D673 item 3).
 //!
 //! - [`rt`]: panic handler and fail-fast.
 //! - [`intrinsics`]: the mem functions (`memcpy`, `memmove`, `memset`,
@@ -10,10 +11,13 @@
 //!   call and TEB fields.
 //! - [`fastsync`]: the guest side of the fast path for events and
 //!   semaphores (D421), over the arena's fixed address.
+//! - [`heap`]: minwine's allocators (`ProcessHeap`, `SecretHeap`) and the
+//!   owner of a block the guest will free (`HeapBlock`), D673.
 
 #![no_std]
 
 pub mod fastsync;
+pub mod heap;
 pub mod intrinsics;
 pub mod math;
 pub mod pool;

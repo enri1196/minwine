@@ -31,8 +31,6 @@
 //! - [`kdf`]: key derivation and KDF keys (M9 Task 36, D582, D585, D592,
 //!   D593): the compositions, `BCryptBufferDesc`'s rules, PBKDF2's and
 //!   DeriveKeyCapi's arguments, the KDF key layout and properties;
-//! - [`heap`]: the logic of bcrypt.dll's Rust allocator (M9 Task 38, D623):
-//!   process-heap blocks, over-alignment, and the wipe before every free;
 //! - [`asym`]: asymmetric keys, blobs, signatures, RSA encryption, secret
 //!   agreement and `BCryptDeriveKey` (M9 Task 38, D616 to D621, D624);
 //! - [`config`]: the CNG configuration in the prefix registry, its 20
@@ -55,7 +53,6 @@ pub mod curves;
 pub mod fips;
 pub mod gmac;
 pub mod hash;
-pub mod heap;
 pub mod kdf;
 pub mod key;
 pub mod names;

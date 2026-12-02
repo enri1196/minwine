@@ -99,3 +99,7 @@ imports! { "minwine_ntdll", raw_ntdll;
     fn LdrGetProcedureAddress(module: u64, name: u64, ordinal: u32, address: u64) -> u32;
     fn LdrUnloadDll(handle: u64) -> u32;
 }
+
+// bcrypt.dll's ProcessHeap, SecretHeap and HeapBlock over the two heap
+// imports above (D673 item 2).
+guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);
