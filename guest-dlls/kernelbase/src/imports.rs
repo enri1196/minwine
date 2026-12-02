@@ -105,6 +105,7 @@ ntdll! {
     fn RtlNtStatusToDosError(status: u32) -> u32;
     fn NtQueryDefaultUILanguage(out: u64) -> u32;
     fn NtQueryInstallUILanguage(out: u64) -> u32;
+    fn RtlGetFileMUIPath(flags: u32, path: u64, lang: u64, lcch: u64, out: u64, pcch: u64, en: u64) -> u32;
     fn RtlGetThreadPreferredUILanguages(flags: u32, num: u64, buf: u64, len: u64) -> u32;
     fn RtlGetProcessPreferredUILanguages(flags: u32, num: u64, buf: u64, len: u64) -> u32;
     fn RtlGetSystemPreferredUILanguages(flags: u32, locale: u64, num: u64, buf: u64, len: u64) -> u32;

@@ -1,0 +1,178 @@
+# Plan: idiomatic Rust in the guest DLLs
+
+Status: proposal (2026-12-02), not yet a D entry. Scope: `guest-dlls/`
+(34 crates) and the host files they include. Measured on master at
+1566f0c1, plus Task 41 slice 4's uncommitted `kernel32/src/resupdate.rs`.
+
+## 1. What is wrong today
+
+| # | Pattern | Count | Where |
+|---|---|---|---|
+| 1 | Hand-written `alloc`/`free` helpers over the process heap | 30 definitions | combase, dinput-core, kernelbase, mmdevapi, winmm, xaudio2_9 (`base.rs` each), oleaut32, user32 (accel, edit, listbox), imm32, ntdll pool, kernel32 resupdate |
+| 2 | Direct `RtlAllocateHeap`/`HeapAlloc`/`HeapFree`/`LocalAlloc`/`CoTaskMemAlloc` calls outside allocator code | 47 files | every DLL with state; bcrypt alone has 42 call sites |
+| 3 | An allocator built and then used only implicitly | 1 | bcrypt's `ptr::Heap`: a wiping `#[global_allocator]` for the whole DLL; its `Allocator` impl is never used |
+| 4 | Sharing source by `#[path = "../../.."]` | 4 | kernelbase ← `crates/pe/src/resource_file.rs`, `resource_write.rs`; two crates ← `vcruntime140/src/ptr.rs`, `eh.rs` |
+| 5 | Guest memory as raw `u64` with hand-computed offsets | 4,128 `read_*`/`write_*` calls, 468 `const X: u64 = N` offsets, 22 `#[repr(C)]`, 0 `offset_of!` | everywhere |
+| 6 | Safe functions returning `&'a mut [T]` for an arbitrary address and lifetime | `ptr::bytes_mut`, `u16_slice_mut` (and peers) | guest-common |
+| 7 | Copy-pasted per-crate `base.rs` (heap, last error, small helpers) | 6 | combase, dinput-core, kernelbase, mmdevapi, winmm, xaudio2_9 |
+| 8 | Hand-rolled spin locks on `AtomicU32` "busy words" with `NtYieldExecution` | 13 | bcrypt `Locked<T>`, object busy words, others |
+| 9 | `transmute::<u64, fn>` for every call through a guest address | 13 | gate, providers, callbacks |
+| 10 | Ad hoc handle tables (`static LIVE: [AtomicU64; 256]`) | several | kernel32 resupdate, others |
+| 11 | `global_asm!` jump labels written one by one | 51 | kernel32 own-code entries, shlwapi, advapi32, comctl32 |
+
+Some of this is forced by real constraints and must stay in a contained
+form:
+- Guest memory is foreign memory. A bad pointer must fault in the guest
+  (D14), and Rust references must not be formed over memory the guest
+  can change concurrently.
+- Guest-visible allocations must come from the process heap. A program
+  may free them, and debuggers and heap walks see them.
+- Windows ABI layouts are fixed.
+
+The fix is to put each constraint behind one typed abstraction instead of
+repeating the C idiom at every call site.
+
+## 2. Target design
+
+### 2.1 Allocators (items 1, 2, 3, 7)
+
+There are three explicit allocators, all implementing `core::alloc::Allocator`
+(stable since Rust 1.100, pinned at 1.100.1). None of them is a
+`#[global_allocator]` except bcrypt's, for the reason in its own entry.
+
+| Allocator | Crate | Backing | Use |
+|---|---|---|---|
+| `ProcessHeap` | `guest-common::heap` | `RtlAllocateHeap`/`RtlFreeHeap` on the process heap, honouring `Layout::align` (over-allocate and offset above 16) | minwine's own state in any guest DLL: handles, tables, scratch buffers |
+| `SecretHeap` | `guest-common::heap` | `ProcessHeap` plus a wipe before free | key material and secret intermediates in bcrypt, and anywhere else secrets live |
+| bcrypt's global `Heap` | `bcrypt` | `SecretHeap`, installed as `#[global_allocator]` | only as the floor for third-party crates (RustCrypto) that allocate internally and take no allocator parameter (D617, D623) |
+
+The rules:
+- **Internal state is owned by a typed value:** `Box<T, ProcessHeap>`,
+  `Vec<T, ProcessHeap>`, `String`-like `Vec<u16, ProcessHeap>`. A guest
+  handle is `Box::into_raw` of the owner, and is taken back with
+  `Box::from_raw_in` only after the handle table (2.5) has validated it.
+- **Guest-visible blocks keep the Windows allocator they must use, but
+  behind an owning type:** `HeapBlock` (process heap), `CoTaskBlock`,
+  `LocalBlock`, `Bstr`. Each frees in `Drop`, and `into_raw` hands
+  ownership to the guest. This replaces kernelbase's `Block` and every
+  `free(p)` with a `p != 0` check.
+- **API implementations stay what they are.** `malloc` in ucrtbase/msvcrt,
+  `SysFreeString`, `CoTaskMemFree` and `PropVariantClear` *are* the
+  allocation API. They are built on the same types, not replaced by them.
+- **bcrypt** moves its 42 raw call sites to `Box<Object, SecretHeap>` and
+  `Vec<u8, SecretHeap>`. Non-secret scratch uses `ProcessHeap`, explicitly
+  and commented. The global allocator stays, documented as the floor.
+- **Per-crate `base.rs` helpers** (heap, last error) are deleted in favour
+  of `guest-common`.
+
+### 2.2 Shared code is a crate (item 4)
+
+- **New crate `crates/pe-core`** (`no_std`, no dependencies): the raw PE
+  reader (`resource_file`), the resource writer (`resource_write`), and
+  later the RT_MUI reader if it is shared. Both `crates/pe` (host,
+  goblin-based tests and fuzzing) and the guest DLLs depend on it by
+  path.
+  - The guest workspace adds it as a path dependency with
+    `default-features = false`.
+  - Its lints and edition are set to satisfy both workspaces.
+- **vcruntime140's `ptr.rs` and `eh.rs`** move to a guest crate the users
+  depend on, either `guest-common` or a new `guest-eh` if they don't
+  belong in common.
+- **A rule in `cargo xtask check-lints`:** `#[path` is rejected anywhere
+  under `guest-dlls/` and `crates/`, so the pattern cannot return.
+
+### 2.3 Typed guest memory (items 5, 6, 9)
+
+This is the largest item, and it changes the most code.
+
+- **`GuestPtr<T>`** (a `#[repr(transparent)]` `u64` with a type parameter)
+  replaces bare `u64` addresses in signatures.
+  - **What it offers:** `read()`, `write(v)`, `field!(p, Struct.member)`
+    projections computed with `core::mem::offset_of!`, `add(n)`, `is_null()`.
+  - **How it accesses memory:** with `read_unaligned`/`write_unaligned`, as
+    `ptr.rs` does today. So D14's contract (a bad pointer faults in the
+    guest) is kept, and no Rust reference is ever formed over guest memory.
+- **Windows structures** (`CONTEXT`, `UNICODE_STRING`, `PEB`/`TEB` fields,
+  `IMAGE_*`, `DELAYLOAD_INFO`, `FILEMUIINFO`, …) are `#[repr(C)]`
+  definitions in `nt-types`. A `const` assertion checks each size and
+  offset against the phnt/SDK values, as D31 does for the TEB. The 468
+  offset constants become field projections.
+- **minwine's private layouts** (pool objects, handle blocks, the resupdate
+  handle) stop being byte layouts at all. They become ordinary Rust structs
+  owned through 2.1, unless the guest or another DLL must read them. In
+  that case they are `#[repr(C)]` with a D entry naming the reader, as
+  D268 does for the thread pool.
+- **Slices over guest memory:**
+  - **Removed:** `bytes_mut<'a>` and `u16_slice_mut<'a>`, which hand out
+    an unbounded lifetime from a safe function.
+  - **Replacing them:** copy-in and copy-out helpers (`read_bytes_into`,
+    `GuestSlice::to_vec_in(ProcessHeap)`) and an explicitly `unsafe` view
+    for the rare hot path that needs one. The view is documented in the
+    caller.
+- **`GuestFn<Sig>`** wraps a guest code address. `call(args)` holds the
+  single `transmute` and its SAFETY argument, replacing the 13 copies.
+
+### 2.4 Locks (item 8)
+
+- `guest-common` provides one `SpinLock<T>` (or reuses `fastsync`) with a
+  guard type. `Locked<T>` and the ad hoc busy words move onto it.
+- Locks that must live in guest memory as Windows objects (critical
+  sections, SRW locks) keep their ABI layout behind `GuestPtr` types.
+
+### 2.5 Handle tables (item 10)
+
+- `guest-common::handles::Table<T, A: Allocator>` provides
+  insert/get/remove with generation counts. It validates a guest handle
+  before `Box::from_raw_in`, and replaces each DLL's fixed `LIVE` arrays.
+
+### 2.6 Export stubs (item 11)
+
+- One macro in `guest-common`, `own_entry!(Name => import)`, generates the
+  `global_asm!` jump label and its `exports.def` line comment. Today each
+  DLL has its own hand-written copy of it, as `kernel32/src/uilang.rs` does.
+  The labels themselves stay: they are how a DLL exports code at Windows'
+  placement (D346, D667 item 1).
+
+## 3. Order of work
+
+Each step is a commit, or a short series, verified by the affected DLLs'
+existing conformance cases, clippy `-D warnings` on both targets,
+`check-guest-unsafe` and `check-guest-binaries`. Each lands under a D entry
+written first.
+
+1. **The D entry for these rules,** with the `check-lints` rules added in
+   warn mode, so new code follows them from day one.
+2. **`guest-common::heap`:** `ProcessHeap`, `SecretHeap`, and the owning
+   block types (`HeapBlock`, `CoTaskBlock`, `LocalBlock`, `Bstr`), with
+   host tests on a mock `RawHeap` (bcrypt's `cng::heap` pattern).
+3. **Task 41 slice 4 rewritten on step 2** before it is committed:
+   `Box<UpdateState, ProcessHeap>`, `Vec` tables, a `Vec<u8, ProcessHeap>`
+   output and the handle table of step 6. No offsets, no `free`.
+4. **`crates/pe-core`**, with kernelbase and `crates/pe` moved onto it; the
+   vcruntime140 sharing moved to a crate; `#[path]` lint to deny.
+5. **The 30 helper definitions and 47 raw-call files moved to step 2's
+   types**, DLL by DLL (the copied `base.rs` files go). bcrypt last,
+   onto `SecretHeap`. Lint for raw heap calls outside `guest-common::heap`
+   to deny.
+6. **`handles::Table`, `SpinLock<T>`, `GuestFn<Sig>`, `own_entry!`.**
+7. **`GuestPtr<T>` and the `#[repr(C)]` ABI structs:** an audit first,
+   sorting each of the 468 offset constants into ABI layout or private
+   layout, then migration area by area (ntdll, kernelbase, user32, combase,
+   …). The unbounded-lifetime slice functions are removed last, when no
+   caller is left. This step spans several sessions.
+
+Steps 2 to 4 are small and unblock everything else. Step 7 is most of the
+effort.
+
+## 4. Risks
+
+- **Behaviour must not change.** Allocation sizes and heap blocks that
+  guest programs can observe (heap walks, `HeapSize` on returned blocks)
+  stay as they are, and the cases that compare native lines catch drift.
+- **The guest workspace and the host workspace must both accept
+  `pe-core`:** edition, lints, `no_std`, and no `std` feature leaking in.
+- **`Allocator`'s contract** (zero-sized allocations, alignment,
+  `grow`/`shrink`) must be met exactly. Host tests cover it before any DLL
+  switches.
+- **Step 7 touches nearly every file.** It goes area by area, never as one
+  sweeping commit.

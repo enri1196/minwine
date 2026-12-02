@@ -29,16 +29,16 @@
 // - SKIP drops a line:
 //   - "observe missing <name>": r2 has none; a function minwine lacks also
 //     drops its family's lines, which the comparison sees.
-//   - exports of the names later slices implement (D667 item 8: slice 4's
-//     resource updates, and RtlGetFileMUIPath): 26100 has code, minwine
-//     nothing yet. Slice 5's delay-load names are compared (D667 item 1:
-//     kernel32's forwarders to NTDLL.LdrResolveDelay*, kernelbase's and
-//     ntdll's code), and so are slice 3's (D668 item 3: kernelbase's
-//     LoadStringA/W, GetFileMUIInfo/Path, SHLoadIndirectString and
-//     RegLoadMUIStringA/W and the API sets on them, kernel32's
-//     GetFileMUIInfo/Path and LoadStringBase(Ex)W, advapi32's
-//     RegLoadMUIStringA/W, shlwapi's SHLoadIndirectString at ordinal 487,
-//     ntdll's LdrRes* and alternate resource module functions).
+//   - no export of a later slice (D667 item 8) is left out any more:
+//     slice 3's (D668 item 3: kernelbase's LoadStringA/W,
+//     GetFileMUIInfo/Path, SHLoadIndirectString and RegLoadMUIStringA/W
+//     and the API sets on them, kernel32's GetFileMUIInfo/Path and
+//     LoadStringBase(Ex)W, advapi32's RegLoadMUIStringA/W, shlwapi's
+//     SHLoadIndirectString at ordinal 487, ntdll's LdrRes* and alternate
+//     resource module functions), slice 4's resource updates (kernel32's
+//     own code, D667 item 1), slice 5's delay-load names (kernel32's
+//     forwarders to NTDLL.LdrResolveDelay*, kernelbase's and ntdll's
+//     code) and ntdll's RtlGetFileMUIPath (D671) are compared.
 //   - wontfix per D668 item 6 (the user's decision; not exported): the
 //     exports, "no-public-declaration" and call lines of the Rtlp*
 //     helpers, LdrRscIsTypeExist, LdrSetMUICacheType and
@@ -1503,12 +1503,6 @@ static BOOL WINAPI case_heap_walk(HANDLE heap, LPPROCESS_HEAP_ENTRY e) {
 /// with the header's reasons.
 static const char *const SKIPS[] = {
     "missing ",
-    // Later slices' names (D667 item 8): slice 4's resource updates and
-    // RtlGetFileMUIPath, which no slice implements yet.
-    "exports-kernel32-BeginUpdateResource",
-    "exports-kernel32-EndUpdateResource",
-    "exports-kernel32-UpdateResource",
-    "exports-ntdll-RtlGetFileMUIPath",
     // wontfix per D668 item 6: not exported.
     "exports-ntdll-LdrRscIsTypeExist ",
     "exports-ntdll-LdrSetMUICacheType ",

@@ -46,6 +46,7 @@ imports! { "minwine_ntdll", raw_ntdll;
         output_length: u32,
     ) -> u32;
     fn RtlNtStatusToDosError(status: u32) -> u32;
+    fn RtlUpcaseUnicodeChar(c: u16) -> u16;
 }
 
 imports! { "minwine_kernelbase", raw_kernelbase;
@@ -61,4 +62,16 @@ imports! { "minwine_kernelbase", raw_kernelbase;
     fn FindResourceExW(module: u64, kind: u64, name: u64, lang: u16) -> u64;
     fn LoadResource(module: u64, res: u64) -> u64;
     fn SizeofResource(module: u64, res: u64) -> u32;
+    fn GetLastError() -> u32;
+    fn CreateFileW(name: u64, access: u32, share: u32, sa: u64, disposition: u32, flags: u32, template: u64) -> u64;
+    fn ReadFile(file: u64, buf: u64, n: u32, done: u64, overlapped: u64) -> u32;
+    fn WriteFile(file: u64, buf: u64, n: u32, done: u64, overlapped: u64) -> u32;
+    fn GetFileSizeEx(file: u64, size: u64) -> u32;
+    fn FlushFileBuffers(file: u64) -> u32;
+    fn CloseHandle(h: u64) -> u32;
+    fn GetFileAttributesW(name: u64) -> u32;
+    fn GetFullPathNameW(name: u64, n: u32, buf: u64, part: u64) -> u32;
+    fn GetTempFileNameW(path: u64, prefix: u64, unique: u32, out: u64) -> u32;
+    fn MoveFileExW(from: u64, to: u64, flags: u32) -> u32;
+    fn DeleteFileW(name: u64) -> u32;
 }

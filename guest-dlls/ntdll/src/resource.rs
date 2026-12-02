@@ -1131,3 +1131,160 @@ pub extern "system" fn LdrFlushAlternateResourceModules() -> u8 {
     forget(|_| true);
     1
 }
+
+// ------------------------------------------------------------ RtlGetFileMUIPath (D671)
+
+const NO_MORE_FILES: u32 = 0x8000_0006;
+
+/// Is there a file (not a directory) at the NUL-terminated DOS path `path`?
+fn file_exists(path: u64) -> bool {
+    let mut nt = [0u64; 2];
+    if crate::path::RtlDosPathNameToNtPathName_U_WithStatus(path, addr_of(&mut nt), 0, 0) != 0 {
+        return false;
+    }
+    let mut attrs = [0u8; oa::SIZE];
+    attrs[oa::LENGTH..oa::LENGTH + 4].copy_from_slice(&(oa::SIZE as u32).to_le_bytes());
+    attrs[oa::OBJECT_NAME..oa::OBJECT_NAME + 8].copy_from_slice(&addr_of(&mut nt).to_le_bytes());
+    attrs[oa::ATTRIBUTES..oa::ATTRIBUTES + 4].copy_from_slice(&OBJ_CASE_INSENSITIVE.to_le_bytes());
+    // FILE_BASIC_INFORMATION: four times, then FileAttributes at 32.
+    let mut info = [0u64; 5];
+    let s = stubs::NtQueryAttributesFile(addr_of(&mut attrs), addr_of(&mut info));
+    heap::process_free(nt[1]);
+    s == 0 && info[4] as u32 & 0x10 == 0
+}
+
+/// Is the file at `path`, mapped flat, language neutral by its `RT_MUI`
+/// configuration? A file that cannot be mapped or parsed is not.
+fn file_is_ln(path: u64) -> bool {
+    let Ok((view, size)) = map_file(path) else { return false };
+    let ln = Tree::flat(view, size).ok().and_then(|t| t.config()).is_some_and(|c| c.is_ln());
+    stubs::NtUnmapViewOfSection(CURRENT_PROCESS, view);
+    ln
+}
+
+/// The languages of a list `RtlGet*PreferredUILanguages` writes in the ID
+/// form.
+fn id_list(get: impl FnOnce(u64, u64, u64) -> u32) -> uilang::Ids {
+    let mut buf = [0u16; uilang::MULTI_MAX];
+    let (mut num, mut len) = (0u32, buf.len() as u32);
+    let mut out = uilang::Ids::new();
+    if get(addr_of(&mut num), addr_of(&mut buf), addr_of(&mut len)) != 0 {
+        return out;
+    }
+    for item in buf[..(len as usize).min(buf.len())].split(|&u| u == 0) {
+        if item.is_empty() {
+            break;
+        }
+        if let Some(id) = uilang::parse_one(item, uilang::Form::Id) {
+            out.push(id);
+        }
+    }
+    out
+}
+
+/// The languages a search tries for `source`, into `out`; their count.
+/// Every language of the table, in its order, for `PathSource::All`.
+fn path_languages(source: mui::PathSource, out: &mut [u16; 128]) -> usize {
+    let list = match source {
+        mui::PathSource::Preferred => {
+            id_list(|n, b, l| crate::uilang::RtlGetThreadPreferredUILanguages(mui::MUI_LANGUAGE_ID, n, b, l))
+        }
+        mui::PathSource::Installed => {
+            id_list(|n, b, l| crate::uilang::RtlGetSystemPreferredUILanguages(mui::MUI_LANGUAGE_ID, 0, n, b, l))
+        }
+        mui::PathSource::All => {
+            let n = uilang::TABLE.len().min(out.len());
+            for (slot, l) in out.iter_mut().zip(uilang::TABLE) {
+                *slot = l.id;
+            }
+            return n;
+        }
+        mui::PathSource::Nothing => uilang::Ids::new(),
+    };
+    out[..list.len()].copy_from_slice(list.as_slice());
+    list.len()
+}
+
+/// `NTSTATUS RtlGetFileMUIPath(ULONG Flags, PCWSTR FilePath, PWSTR
+/// Language, PULONG LanguageLength, PWSTR FileMUIPath, PULONG
+/// FileMUIPathLength, PULONGLONG Enumerator)` (phnt's declaration, D671):
+/// the next satellite of a language-neutral file, as native run r1 of
+/// `m9_rtlmuipath_probe` shows. The languages are
+/// `rtl::mui::path_source`'s; for each in turn from the enumerator, the
+/// satellite `<directory>\<language>\<file>.mui` is the first that exists.
+/// - Both language forms in the flags: `STATUS_INVALID_PARAMETER`, nothing
+///   written (as a NULL path, length or enumerator, which r1 does not
+///   call).
+/// - A file that is missing, cannot be read or is not language neutral,
+///   and the end of the languages: `STATUS_NO_MORE_FILES` with only the
+///   enumerator written.
+/// - A found satellite writes its language (four hex digits with
+///   `MUI_LANGUAGE_ID`, else its name) when the language buffer and its
+///   length are given and the name fits; a NULL length or a short buffer
+///   skips it, and the call still succeeds (r1 `nulllen`, `shortlang`).
+///   The path is written when its buffer holds it, the enumerator then
+///   moving on; a missing or short path buffer gets the size in units with
+///   its NUL, the enumerator left as it was (r1 `sizeq`). Neither count is
+///   written otherwise.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlGetFileMUIPath(
+    flags: u32,
+    path: u64,
+    lang: u64,
+    lcch: u64,
+    out: u64,
+    pcch: u64,
+    en: u64,
+) -> u32 {
+    if mui::path_flags_invalid(flags) || path == 0 || pcch == 0 || en == 0 {
+        return INVALID;
+    }
+    let start = mui::enumerator::start(read_u64(en));
+    let mut name = [0u16; 520];
+    let mut n = None;
+    for (i, slot) in name.iter_mut().enumerate() {
+        let u = read_u16(path + 2 * i as u64);
+        if u == 0 {
+            n = Some(i);
+            break;
+        }
+        *slot = u;
+    }
+    let Some(n) = n else {
+        write_u64(en, mui::enumerator::next(start));
+        return NO_MORE_FILES;
+    };
+    let mut langs = [0u16; 128];
+    let count = if file_is_ln(path) { path_languages(mui::path_source(flags), &mut langs) } else { 0 };
+    let mut sat = [0u16; 600];
+    for (i, &id) in langs[..count].iter().enumerate().skip(start) {
+        let Some(l) = uilang::by_id(id) else { continue };
+        let Some(k) = mui::satellite_path(&name[..n], l.name, &mut sat[..599]) else { continue };
+        sat[k] = 0;
+        if !file_exists(addr_of(&mut sat[0])) {
+            continue;
+        }
+        if lang != 0 && lcch != 0 {
+            let mut one = [0u16; 16];
+            let form = if flags & mui::MUI_LANGUAGE_ID != 0 { uilang::Form::Id } else { uilang::Form::Name };
+            let m = uilang::write_one(id, form, &mut one);
+            if read_u32(lcch) > m as u32 {
+                for (j, &u) in one[..m].iter().enumerate() {
+                    write_u16(lang + 2 * j as u64, u);
+                }
+                write_u16(lang + 2 * m as u64, 0);
+            }
+        }
+        if out == 0 || read_u32(pcch) < k as u32 + 1 {
+            write_u32(pcch, k as u32 + 1);
+            return 0;
+        }
+        for (j, &u) in sat[..=k].iter().enumerate() {
+            write_u16(out + 2 * j as u64, u);
+        }
+        write_u64(en, mui::enumerator::next(i + 1));
+        return 0;
+    }
+    write_u64(en, mui::enumerator::next(count.max(start)));
+    NO_MORE_FILES
+}

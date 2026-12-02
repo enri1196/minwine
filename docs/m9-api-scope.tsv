@@ -7943,8 +7943,8 @@ kernel32.dll	BasepReleaseSxsCreateProcessUtilityStruct	core	wontfix	missing	POST
 kernel32.dll	BasepReportFault	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	BasepSetFileEncryptionCompression	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	Beep	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	BeginUpdateResourceA	core	M9	missing	T41	M9	ui-language-mui-resources	ui-language
-kernel32.dll	BeginUpdateResourceW	core	M9	missing	T41	M9	ui-language-mui-resources	ui-language
+kernel32.dll	BeginUpdateResourceA	core	M9	tested	T41	M9	ui-language-mui-resources	ui-language
+kernel32.dll	BeginUpdateResourceW	core	M9	tested	T41	M9	ui-language-mui-resources	ui-language
 kernel32.dll	BindIoCompletionCallback	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	BuildCommDCBA	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	BuildCommDCBAndTimeoutsA	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -8169,8 +8169,8 @@ kernel32.dll	EnableProcessOptionalXStateFeatures	core	later	missing	POST	post-M9
 kernel32.dll	EnableThreadProfiling	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	EncodePointer	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	EncodeSystemPointer	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	EndUpdateResourceA	core	M9	missing	T41	M9	ui-language-mui-resources	ui-language
-kernel32.dll	EndUpdateResourceW	core	M9	missing	T41	M9	ui-language-mui-resources	ui-language
+kernel32.dll	EndUpdateResourceA	core	M9	partial	T41	M9	ui-language-mui-resources	ui-language
+kernel32.dll	EndUpdateResourceW	core	M9	partial	T41	M9	ui-language-mui-resources	ui-language
 kernel32.dll	EnterCriticalSection	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	EnterSynchronizationBarrier	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	EnterUmsSchedulingMode	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -9354,8 +9354,8 @@ kernel32.dll	UnregisterWaitEx	core	M6	tested	POST	post-M9	tier-default-post-m9	p
 kernel32.dll	UnregisterWaitUntilOOBECompleted	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	UpdateCalendarDayOfWeek	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	UpdateProcThreadAttribute	core	later	partial	T14	M9-bounded	createprocess-lifecycle	process-create
-kernel32.dll	UpdateResourceA	core	M9	missing	T41	M9	ui-language-mui-resources	ui-language
-kernel32.dll	UpdateResourceW	core	M9	missing	T41	M9	ui-language-mui-resources	ui-language
+kernel32.dll	UpdateResourceA	core	M9	tested	T41	M9	ui-language-mui-resources	ui-language
+kernel32.dll	UpdateResourceW	core	M9	tested	T41	M9	ui-language-mui-resources	ui-language
 kernel32.dll	VDMConsoleOperation	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	VDMOperationStarted	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	ValidateLCType	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -12849,7 +12849,7 @@ ntdll.dll	RtlGetExePath	core	later	missing	POST	post-M9	tier-default-post-m9	pos
 ntdll.dll	RtlGetExtendedContextLength	core	M7	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlGetExtendedContextLength2	core	M7	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlGetExtendedFeaturesMask	core	M7	partial	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	RtlGetFileMUIPath	core	later	missing	T41	M9-bounded	ui-language-mui-resources	ui-language
+ntdll.dll	RtlGetFileMUIPath	core	later	tested	T41	M9-bounded	ui-language-mui-resources	ui-language
 ntdll.dll	RtlGetFrame	core	M7	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlGetFullPathName_U	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlGetFullPathName_UEx	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked

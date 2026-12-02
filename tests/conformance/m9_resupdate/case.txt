@@ -1,0 +1,29 @@
+# M9 Task 41 slice 4 (D666 item 4, D667 items 1 and 5, D668 item 1):
+# BeginUpdateResourceW/A, UpdateResourceW/A and EndUpdateResourceW/A
+# (tests/guest-progs/m9_resupdate.c): adding, replacing and deleting
+# resources, bDeleteExistingResources, upper-cased and "#n" names, the ANSI
+# forms, fDiscard, an image without .rsrc, .rsrc before another section
+# and growing past it, a signed image and a checksummed one, a file loaded
+# as an image while it is updated, a read-only, missing, non-PE, truncated
+# and empty file, two handles on one file and bad handles. Self-checking:
+# Wine is not Windows here, so there is no golden (D49). The program runs
+# m9_resupdate_probe (compiled in) as a child process ("--probe") and
+# compares every line it prints, in order, with native run r2 (GitHub run
+# 46923264251, windows-2025, Windows Server 2025 10.0.26100.33828, built
+# from 89f94f1; docs/m9-evidence/task41-resupdate-r2-windows/
+# m9_resupdate_probe/; D668 item 1), whose lines it embeds verbatim
+# (crates/nt-layer's host test the_resupdate_case_embeds_r2 keeps the copy
+# equal to the evidence). It leaves out the lines that need
+# LoadLibraryExW(LOAD_LIBRARY_AS_DATAFILE) (Task 46, D445), the commit of
+# a file loaded as an image (26100 refuses it; minwine's loader takes no
+# image record of the file, Task 46, D668 item 2) and the header-cut
+# file's result, and masks the hashes of rebuilt files, whose
+# unstructured bytes r2 does not show; the program's header names each.
+# Native run: gh workflow run m9-inherit-windows.yml --ref master
+# -f programs=m9_resupdate -f runner=windows-2025 (build 26100).
+exe = m9_resupdate.exe
+since = M9
+oracle = no
+timeout-seconds = 180
+profiles = no-display native-windows
+release-profiles = no-display native-windows

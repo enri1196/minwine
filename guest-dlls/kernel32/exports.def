@@ -124,6 +124,13 @@ GetFileMUIInfo = k32_GetFileMUIInfo
 GetFileMUIPath = k32_GetFileMUIPath
 LoadStringBaseExW
 LoadStringBaseW
+; M9 Task 41 slice 4 (D667 items 1 and 5): kernel32's own code (resupdate.rs).
+BeginUpdateResourceA
+BeginUpdateResourceW
+EndUpdateResourceA
+EndUpdateResourceW
+UpdateResourceA
+UpdateResourceW
 ; M9 Task 41 slice 5 (D667 item 1): forwarders to ntdll, as on Windows (native
 ; run r1/r2 of m9_uilang_probe: fwd=NTDLL.LdrResolveDelay*).
 ResolveDelayLoadedAPI = NTDLL.LdrResolveDelayLoadedAPI

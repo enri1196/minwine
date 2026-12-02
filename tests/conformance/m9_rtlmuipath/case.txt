@@ -1,0 +1,23 @@
+# M9 Task 41 (D671): ntdll's RtlGetFileMUIPath beside GetFileMUIPath
+# (tests/guest-progs/m9_rtlmuipath.c): a file without RT_MUI, a missing
+# file, the generated language-neutral files and an it-IT satellite, under
+# the default list and a thread list of it-IT, with every flag, a size
+# query, a short language buffer and a NULL language length. Self-checking:
+# Wine is not Windows here, so there is no golden (D49). The program runs
+# m9_rtlmuipath_probe (compiled in) as a child process ("--probe") and
+# compares every line it prints, in order, with native run r1 (GitHub run
+# 46966528350, windows-2025, Windows Server 2025 10.0.26100.33828, built
+# from 2ed56d5; docs/m9-evidence/task41-rtlmuipath-r1-windows/
+# m9_rtlmuipath_probe/; D671), whose lines it embeds verbatim
+# (crates/nt-layer's host test the_rtlmuipath_case_embeds_r1 keeps the copy
+# equal to the evidence). It leaves out the calls on kernelbase.dll, whose
+# answers come from Windows' own satellite (D667 item 6), and masks a
+# size query's path length, which depends on the run directory. Native run: gh
+# workflow run m9-inherit-windows.yml --ref master -f programs=m9_rtlmuipath
+# -f runner=windows-2025 (build 26100).
+exe = m9_rtlmuipath.exe
+since = M9
+oracle = no
+timeout-seconds = 180
+profiles = no-display native-windows
+release-profiles = no-display native-windows

@@ -30,6 +30,7 @@ mod exports;
 mod imports;
 mod reloc;
 pub mod resource_file;
+pub mod resource_write;
 mod tls;
 
 pub use exports::{ExportTarget, Exports, Forwarder, exports};

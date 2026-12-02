@@ -28,9 +28,16 @@
 // thread-it (thread list it-IT). Paths print relative to <sat>, <work> or
 // %SystemRoot%. The program exits 0.
 
+// The entry's name is kept across the include, so a program that
+// compiles this probe in under another name (m9_rtlmuipath.c's
+// "#define entry probe_entry") renames this file's entry, not
+// m9_mui_probe's.
+#pragma push_macro("entry")
+#undef entry
 #define entry m9_mui_probe_entry
 #include "m9_mui_probe.c"
 #undef entry
+#pragma pop_macro("entry")
 
 typedef LONG(NTAPI *rtl_mui_path_fn)(ULONG, PCWSTR, PWSTR, PULONG, PWSTR, PULONG, PULONGLONG);
 static rtl_mui_path_fn RtlGetFileMUIPath_;

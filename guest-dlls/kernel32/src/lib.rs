@@ -3,12 +3,14 @@
 //! kernelbase: the ANSI waitable-timer functions (M9 Task 08 follow-up,
 //! D346; timer probe run r1: kernelbase does not export them) and the named
 //! pipe identity functions (M9 Task 15 follow-up, D347), and the UI-language
-//! entries ([`uilang`], M9 Task 41, D667 item 1).
+//! entries ([`uilang`], M9 Task 41, D667 item 1) and the resource updates
+//! ([`resupdate`], M9 Task 41 slice 4).
 
 #![no_std]
 #![allow(non_snake_case)]
 
 mod imports;
+pub mod resupdate;
 pub mod uilang;
 
 use guest_common::ptr;

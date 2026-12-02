@@ -1,7 +1,8 @@
 //! The PE parser on arbitrary bytes (plan M1): header validation, layout,
 //! relocation and the export, import and TLS directories must reject
 //! anything malformed with a `PeError`, never panic or overflow; so must the
-//! raw-file resource reader and the RT_MUI configuration (M9 Task 41).
+//! raw-file resource reader, the RT_MUI configuration and the
+//! resource-update writer (M9 Task 41).
 
 #![no_main]
 
@@ -23,7 +24,50 @@ fn mui(cfg: &[u8]) {
     let _ = c.is_main_type(rtl::mui::Key::Name(&[0x4D, 0x55, 0x49]));
 }
 
+/// The resource-update writer (M9 Task 41 slice 4) as kernel32 runs it:
+/// the file's resources into a table, an update and a delete, then the
+/// tree and the rebuilt image. Malformed input is refused or rebuilt,
+/// never a panic or an out-of-bounds write.
+fn update(data: &[u8]) {
+    use pe::resource_write as rw;
+    let mut view = data.to_vec();
+    view.resize(data.len().div_ceil(0x1000).max(1) * 0x1000, 0);
+    if rw::check_image(&view).is_err() {
+        return;
+    }
+    let mut table = Vec::new();
+    let put = |table: &mut Vec<u8>, t: &rw::Key<'_>, n: &rw::Key<'_>, l: u16, d: &[u8]| {
+        if let Some(len) = rw::record_len(t, n, d.len()) {
+            let at = table.len();
+            table.resize(at + len, 0);
+            rw::put_record(&mut table[at..], t, n, l, d);
+        }
+    };
+    let _ = rw::existing(data, |t, n, l, d| put(&mut table, &t, &n, l, d));
+    let name = [0x41, 0, 0x42, 0];
+    put(&mut table, &rw::Key::Name(&name), &rw::Key::Id(1), 0x409, &data[..data.len().min(64)]);
+    rw::kill(&mut table, &rw::Key::Id(10), &rw::Key::Id(1), 0x409);
+    let _ = rw::emptied_name(&table);
+    let mut order = vec![0u8; 4 * rw::live_count(&table)];
+    rw::sort(&table, &mut order);
+    let Some(len) = rw::tree_len(&table, &order) else { return };
+    if len > MAX_FUZZ_IMAGE as usize {
+        return;
+    }
+    let Ok(plan) = rw::plan(&view, len) else { return };
+    if plan.out_len() > MAX_FUZZ_IMAGE as usize {
+        return;
+    }
+    let mut out = vec![0u8; plan.out_len()];
+    if rw::write_image(&view, &plan, &mut out).is_ok() {
+        if rw::write_tree(&table, &order, plan.rva, &mut out[plan.raw as usize..]).is_some() {
+            let _ = pe::resource_file::has_resources(&out);
+        }
+    }
+}
+
 fuzz_target!(|data: &[u8]| {
+    update(data);
     let _ = pe::resource_file::version(data);
     let _ = pe::resource_file::has_resources(data);
     if let Ok(Some(cfg)) = pe::resource_file::named_resource(data, "MUI", 1) {

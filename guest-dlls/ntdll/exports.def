@@ -645,6 +645,8 @@ LdrUnloadAlternateResourceModule
 LdrUnloadAlternateResourceModuleEx
 LdrpResGetMappingSize
 LdrpResGetResourceDirectory
+; M9 Task 41 (D671): RtlGetFileMUIPath, GetFileMUIPath's code (resource.rs).
+RtlGetFileMUIPath
 ; M9 Task 41 slice 2 (D667 item 2): UI languages, in ntdll (uilang.rs).
 NtFlushInstallUILanguage
 NtIsUILanguageComitted

@@ -12,20 +12,17 @@
 //! `LoadLibraryEx` data-file flags are Task 46's, D445). Its satellites are
 //! therefore not searched: an LN file's MUI strings are not found.
 
-use rtl::mui::{self, Config, InfoFile, PathSource, Write};
-use rtl::uilang::{self, Form};
+use rtl::mui::{self, Config, InfoFile, Write};
 use shell::indirect::{self, Indirect};
 
 use crate::base::{self, Block, err};
 use crate::file_version::{read_whole, resource_file};
 use crate::imports;
-use guest_common::ptr::{self, addr_of, read_u16, read_u32, read_u64, write_u16, write_u32, write_u64};
+use guest_common::ptr::{self, addr_of, read_u16, read_u32, write_u16, write_u32};
 
 const NO_MORE_FILES: u32 = 18;
 const INVALID_DATA: u32 = 13;
 const NOT_FOUND: u32 = 1168;
-const INVALID_FILE_ATTRIBUTES: u32 = u32::MAX;
-const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
 
 /// A NUL-terminated guest string's units, copied into `buf` (`None` when
 /// longer).
@@ -40,56 +37,6 @@ fn units(s: u64, buf: &mut [u16]) -> Option<usize> {
     None
 }
 
-/// Is there a file (not a directory) at the NUL-terminated `path`?
-fn file_exists(path: &mut [u16]) -> bool {
-    let a = crate::fileops::GetFileAttributesW(addr_of(&mut path[0]));
-    a != INVALID_FILE_ATTRIBUTES && a & FILE_ATTRIBUTE_DIRECTORY == 0
-}
-
-/// The languages of a list `RtlGet*PreferredUILanguages` writes in the ID
-/// form.
-fn id_list(get: impl FnOnce(u64, u64, u64) -> u32) -> uilang::Ids {
-    let mut buf = [0u16; uilang::MULTI_MAX];
-    let (mut num, mut len) = (0u32, buf.len() as u32);
-    let mut out = uilang::Ids::new();
-    if get(addr_of(&mut num), addr_of(&mut buf), addr_of(&mut len)) != 0 {
-        return out;
-    }
-    for item in buf[..(len as usize).min(buf.len())].split(|&u| u == 0) {
-        if item.is_empty() {
-            break;
-        }
-        if let Some(id) = uilang::parse_one(item, Form::Id) {
-            out.push(id);
-        }
-    }
-    out
-}
-
-/// The languages GetFileMUIPath tries for `source`, into `out`; their
-/// count. Every language of the table, in its order, for
-/// `PathSource::All`.
-fn path_languages(source: PathSource, out: &mut [u16; 128]) -> usize {
-    let list = match source {
-        PathSource::Preferred => {
-            id_list(|n, b, l| imports::RtlGetThreadPreferredUILanguages(mui::MUI_LANGUAGE_ID, n, b, l))
-        }
-        PathSource::Installed => {
-            id_list(|n, b, l| imports::RtlGetSystemPreferredUILanguages(mui::MUI_LANGUAGE_ID, 0, n, b, l))
-        }
-        PathSource::All => {
-            let n = uilang::TABLE.len().min(out.len());
-            for (slot, l) in out.iter_mut().zip(uilang::TABLE) {
-                *slot = l.id;
-            }
-            return n;
-        }
-        PathSource::Nothing => uilang::Ids::new(),
-    };
-    out[..list.len()].copy_from_slice(list.as_slice());
-    list.len()
-}
-
 /// The `RT_MUI` configuration of the file whose bytes are `file`.
 fn config_of(file: &[u8]) -> Option<Config<'_>> {
     Config::parse(resource_file::named_resource(file, "MUI", 1).ok()??)
@@ -97,19 +44,11 @@ fn config_of(file: &[u8]) -> Option<Config<'_>> {
 
 /// `BOOL GetFileMUIPath(DWORD dwFlags, PCWSTR pcwszFilePath, PWSTR
 /// pwszLanguage, PULONG pcchLanguage, PWSTR pwszFileMUIPath, PULONG
-/// pcchFileMUIPath, PULONGLONG pululEnumerator)`: the next satellite of an
-/// LN file (r2 `muipath-*`, `satellite-*-muipath-*`). The languages are
-/// `rtl::mui::path_source`'s; for each in turn from the enumerator, the
-/// satellite `<directory>\<language>\<file>.mui` is the first that exists.
-/// Both language forms in the flags are 87, nothing written; a file that
-/// cannot be read or has no LN configuration, and the end of the
-/// languages, are 18 (`ERROR_NO_MORE_FILES`) with only the enumerator
-/// written. A found satellite writes its language (as four hex digits with
-/// `MUI_LANGUAGE_ID`, else its name) and its path, leaving both counts
-/// alone; a path buffer that is missing or too small gets its size in
-/// `*pcchFileMUIPath` instead, and the call still succeeds (r1
-/// `muipath-kernelbase-sizeq`, `-short`). A language buffer too small is
-/// 122, a minwine choice r2 does not exercise.
+/// pcchFileMUIPath, PULONGLONG pululEnumerator)`: ntdll's
+/// `RtlGetFileMUIPath` (D671: native run r1 of `m9_rtlmuipath_probe`
+/// found the same languages, paths, lengths and enumerator for every file
+/// and flag), its status as BOOL and last error: success TRUE,
+/// `STATUS_NO_MORE_FILES` 18, `STATUS_INVALID_PARAMETER` 87.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetFileMUIPath(
     flags: u32,
@@ -120,51 +59,14 @@ pub extern "system" fn GetFileMUIPath(
     pcch: u64,
     en: u64,
 ) -> u32 {
-    if mui::path_flags_invalid(flags) || path == 0 || pcch == 0 || en == 0 || (lang != 0 && lcch == 0) {
-        return base::fail(err::INVALID_PARAMETER);
+    match imports::RtlGetFileMUIPath(flags, path, lang, lcch, out, pcch, en) {
+        0 => {
+            base::set_error(err::SUCCESS);
+            1
+        }
+        0x8000_0006 => base::fail(NO_MORE_FILES),
+        s => base::fail(imports::RtlNtStatusToDosError(s)),
     }
-    let start = mui::enumerator::start(read_u64(en));
-    let mut name = [0u16; 520];
-    let Some(n) = units(path, &mut name) else {
-        write_u64(en, mui::enumerator::next(start));
-        return base::fail(NO_MORE_FILES);
-    };
-    let ln =
-        read_whole(path, 0).is_some_and(|(b, len)| config_of(ptr::bytes(b.0, len as usize)).is_some_and(|c| c.is_ln()));
-    let mut langs = [0u16; 128];
-    let count = if ln { path_languages(mui::path_source(flags), &mut langs) } else { 0 };
-    let mut sat = [0u16; 600];
-    for (i, &id) in langs[..count].iter().enumerate().skip(start) {
-        let Some(l) = uilang::by_id(id) else { continue };
-        let Some(k) = mui::satellite_path(&name[..n], l.name, &mut sat[..599]) else { continue };
-        sat[k] = 0;
-        if !file_exists(&mut sat) {
-            continue;
-        }
-        if lang != 0 {
-            let mut one = [0u16; 16];
-            let form = if flags & mui::MUI_LANGUAGE_ID != 0 { Form::Id } else { Form::Name };
-            let m = uilang::write_one(id, form, &mut one);
-            if read_u32(lcch) < m as u32 + 1 {
-                return base::fail(err::INSUFFICIENT_BUFFER);
-            }
-            for (j, &u) in one[..m].iter().enumerate() {
-                write_u16(lang + 2 * j as u64, u);
-            }
-            write_u16(lang + 2 * m as u64, 0);
-        }
-        if out == 0 || read_u32(pcch) < k as u32 + 1 {
-            write_u32(pcch, k as u32 + 1);
-        } else {
-            ptr::copy(out, addr_of(&mut sat[0]), 2 * k as u64);
-            write_u16(out + 2 * k as u64, 0);
-        }
-        write_u64(en, mui::enumerator::next(i + 1));
-        base::set_error(err::SUCCESS);
-        return 1;
-    }
-    write_u64(en, mui::enumerator::next(count.max(start)));
-    base::fail(NO_MORE_FILES)
 }
 
 /// `BOOL GetFileMUIInfo(DWORD dwFlags, PCWSTR pcwszFilePath, PFILEMUIINFO
