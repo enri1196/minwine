@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-660 entries: 649 active, 11 superseded.
+661 entries: 650 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -685,5 +685,6 @@ is in `claude.md`, section "Decisions".
 | D670 | M9 Task 41 slice 3: resource language order, MUI satellites, LoadString and indirect strings as built (amends D668, D183, D196, D387) | active | M9 | D672 | — | [D670-m9-task-41-slice-3-resource-language-order-mui-satellites-loadstring-and-indirect-strings-as-built.md](D670-m9-task-41-slice-3-resource-language-order-mui-satellites-loadstring-and-indirect-strings-as-built.md) |
 | D671 | M9 Task 41: RtlGetFileMUIPath, from its native probe | active | M9 | — | — | [D671-m9-task-41-rtlgetfilemuipath-from-its-native-probe.md](D671-m9-task-41-rtlgetfilemuipath-from-its-native-probe.md) |
 | D672 | M9 Task 41 slice 4: resource updates as built (amends D670) | active | M9 | — | — | [D672-m9-task-41-slice-4-resource-updates-as-built.md](D672-m9-task-41-slice-4-resource-updates-as-built.md) |
+| D673 | M9 Task 41 close-out: UI languages, MUI, resource updates and delay-load | active | M9 | — | — | [D673-m9-task-41-close-out-ui-languages-mui-resource-updates-and-delay-load.md](D673-m9-task-41-close-out-ui-languages-mui-resource-updates-and-delay-load.md) |
 
 <!-- index:end -->
