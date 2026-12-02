@@ -1,0 +1,6 @@
+observe export ntdll.dll RtlConsoleMultiByteToUnicodeN yes
+observe export kernel32.dll GetConsoleInputWaitHandle yes
+observe export kernel32.dll OpenConsoleW yes
+observe export kernelbase.dll GetConsoleInputWaitHandle no
+observe export kernelbase.dll OpenConsoleW no
+observe export ntdll.dll RtlOemToUnicodeN yes
