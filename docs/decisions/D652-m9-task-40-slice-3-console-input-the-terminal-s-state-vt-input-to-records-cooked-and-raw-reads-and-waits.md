@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-02
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D660
 - **Superseded by:** —
 
 **Decision.** Slice 3 gives the console of D651 its input side, applying

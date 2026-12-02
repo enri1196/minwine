@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-02
 - **Milestone:** M9
-- **Amended by:** D658
+- **Amended by:** D658, D660
 - **Superseded by:** —
 
 **Decision.** Slice 7 implements the 72 `crt-conio` rows Task 01 gave Task
