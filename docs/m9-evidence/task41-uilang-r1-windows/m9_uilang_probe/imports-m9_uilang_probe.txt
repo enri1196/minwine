@@ -1,0 +1,96 @@
+
+build-output/m9_uilang_probe.exe:	file format coff-x86-64
+Characteristics 0x22
+	executable
+	large address aware
+
+Time/Date               Wed Dec  2 15:43:42 2026
+Magic                   020b	(PE32+)
+MajorLinkerVersion      14
+MinorLinkerVersion      0
+SizeOfCode              0000000000007c00
+SizeOfInitializedData   0000000000003a00
+SizeOfUninitializedData 0000000000000000
+AddressOfEntryPoint     0000000000001000
+BaseOfCode              0000000000001000
+ImageBase               0000000140000000
+SectionAlignment        00001000
+FileAlignment           00000200
+MajorOSystemVersion     6
+MinorOSystemVersion     0
+MajorImageVersion       0
+MinorImageVersion       0
+MajorSubsystemVersion   6
+MinorSubsystemVersion   0
+Win32Version            00000000
+SizeOfImage             00017000
+SizeOfHeaders           00000400
+CheckSum                00000000
+Subsystem               00000003	(Windows CUI)
+DllCharacteristics      00008160
+					HIGH_ENTROPY_VA
+					DYNAMIC_BASE
+					NX_COMPAT
+					TERMINAL_SERVER_AWARE
+SizeOfStackReserve      0000000000100000
+SizeOfStackCommit       0000000000001000
+SizeOfHeapReserve       0000000000100000
+SizeOfHeapCommit        0000000000001000
+LoaderFlags             00000000
+NumberOfRvaAndSizes     00000010
+
+The Data Directory
+Entry 0 0000000000000000 00000000 Export Directory [.edata (or where ever we found it)]
+Entry 1 000000000000b500 0000003c Import Directory [parts of .idata]
+Entry 2 0000000000000000 00000000 Resource Directory [.rsrc]
+Entry 3 0000000000015000 00000264 Exception Directory [.pdata]
+Entry 4 0000000000000000 00000000 Security Directory
+Entry 5 0000000000016000 000002d0 Base Relocation Directory [.reloc]
+Entry 6 000000000000c000 0000001c Debug Directory
+Entry 7 0000000000000000 00000000 Description Directory
+Entry 8 0000000000000000 00000000 Special Directory
+Entry 9 0000000000000000 00000000 Thread Storage Directory [.tls]
+Entry a 0000000000000000 00000000 Load Configuration Directory
+Entry b 0000000000000000 00000000 Bound Import Directory
+Entry c 000000000000b620 000000e0 Import Address Table Directory
+Entry d 0000000000000000 00000000 Delay Import Directory
+Entry e 0000000000000000 00000000 CLR Runtime Header
+Entry f 0000000000000000 00000000 Reserved
+
+The Import Tables:
+  lookup 0000b540 time 00000000 fwd 00000000 name 0000b8c0 addr 0000b620
+
+    DLL Name: ADVAPI32.dll
+    Hint/Ord  Name
+           0  RegCloseKey
+           0  RegEnumKeyExW
+           0  RegEnumValueW
+           0  RegOpenKeyExW
+           0  RegQueryValueExW
+
+  lookup 0000b570 time 00000000 fwd 00000000 name 0000b8cd addr 0000b650
+
+    DLL Name: KERNEL32.dll
+    Hint/Ord  Name
+           0  CloseHandle
+           0  CreateThread
+           0  ExitProcess
+           0  GetLastError
+           0  GetModuleFileNameW
+           0  GetModuleHandleExW
+           0  GetModuleHandleW
+           0  GetProcAddress
+           0  GetProcessHeap
+           0  GetProcessHeaps
+           0  GetStdHandle
+           0  HeapLock
+           0  HeapUnlock
+           0  HeapWalk
+           0  InitializeCriticalSection
+           0  LoadLibraryA
+           0  LoadLibraryW
+           0  SetLastError
+           0  WaitForSingleObject
+           0  WriteFile
+           0  __C_specific_handler
+

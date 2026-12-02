@@ -1,0 +1,1150 @@
+observe begin-exports 
+observe exports-advapi32-RegLoadMUIStringA advapi32.dll code ord=1641
+observe exports-advapi32-RegLoadMUIStringW advapi32.dll code ord=1642
+observe exports-api-ms-win-core-delayload-l1-1-1-ResolveDelayLoadedAPI kernelbase.dll code ord=1537
+observe exports-api-ms-win-core-delayload-l1-1-1-ResolveDelayLoadsFromDll kernelbase.dll code ord=1538
+observe exports-api-ms-win-core-libraryloader-l1-2-0-LoadStringA kernelbase.dll code ord=1078
+observe exports-api-ms-win-core-libraryloader-l1-2-0-LoadStringW kernelbase.dll code ord=1081
+observe exports-api-ms-win-core-localization-ansi-l1-1-0-EnumLanguageGroupLocalesA kernel32.dll code ord=357
+observe exports-api-ms-win-core-localization-ansi-l1-1-0-EnumUILanguagesA kernel32.dll code ord=384
+observe exports-api-ms-win-core-localization-l1-2-0-GetFileMUIInfo kernelbase.dll code ord=608
+observe exports-api-ms-win-core-localization-l1-2-0-GetFileMUIPath kernelbase.dll code ord=609
+observe exports-api-ms-win-core-localization-l1-2-0-GetProcessPreferredUILanguages kernelbase.dll code ord=757
+observe exports-api-ms-win-core-localization-l1-2-0-GetSystemPreferredUILanguages kernelbase.dll code ord=828
+observe exports-api-ms-win-core-localization-l1-2-0-GetThreadPreferredUILanguages kernelbase.dll code ord=859
+observe exports-api-ms-win-core-localization-l1-2-0-GetThreadUILanguage kernelbase.dll code ord=865
+observe exports-api-ms-win-core-localization-l1-2-0-GetUILanguageInfo kernelbase.dll code ord=877
+observe exports-api-ms-win-core-localization-l1-2-0-GetUserPreferredUILanguages kernelbase.dll code ord=890
+observe exports-api-ms-win-core-localization-l1-2-0-IsValidLanguageGroup kernelbase.dll code ord=1021
+observe exports-api-ms-win-core-localization-l1-2-0-SetProcessPreferredUILanguages kernelbase.dll code ord=1668
+observe exports-api-ms-win-core-localization-l1-2-0-SetThreadPreferredUILanguages kernelbase.dll code ord=1700
+observe exports-api-ms-win-core-localization-l1-2-0-SetThreadUILanguage kernelbase.dll code ord=1708
+observe exports-api-ms-win-core-localization-l1-2-0-VerLanguageNameA kernelbase.dll code ord=1886
+observe exports-api-ms-win-core-localization-l1-2-0-VerLanguageNameW kernelbase.dll code ord=1887
+observe exports-api-ms-win-core-localization-l1-2-4-RestoreThreadPreferredUILanguages kernelbase.dll code ord=1541
+observe exports-api-ms-win-core-localization-l1-2-4-SetThreadPreferredUILanguages2 kernelbase.dll code ord=1701
+observe exports-api-ms-win-core-localization-obsolete-l1-2-0-EnumLanguageGroupLocalesW kernelbase.dll code ord=343
+observe exports-api-ms-win-core-localization-obsolete-l1-2-0-EnumUILanguagesW kernelbase.dll code ord=367
+observe exports-api-ms-win-core-localization-obsolete-l1-2-0-GetSystemDefaultUILanguage kernelbase.dll code ord=818
+observe exports-api-ms-win-core-localization-obsolete-l1-2-0-GetUserDefaultUILanguage kernelbase.dll code ord=884
+observe exports-api-ms-win-core-registry-l1-1-0-RegLoadMUIStringA kernelbase.dll code ord=1474
+observe exports-api-ms-win-core-registry-l1-1-0-RegLoadMUIStringW kernelbase.dll code ord=1475
+observe exports-api-ms-win-core-string-l2-1-1-SHLoadIndirectString kernelbase.dll code ord=1548
+observe exports-api-ms-win-core-url-l1-1-0-GetAcceptLanguagesA kernelbase.dll code ord=458
+observe exports-api-ms-win-core-url-l1-1-0-GetAcceptLanguagesW kernelbase.dll code ord=459
+observe exports-api-ms-win-downlevel-advapi32-l1-1-0-RegLoadMUIStringA kernelbase.dll code ord=1474
+observe exports-api-ms-win-downlevel-advapi32-l1-1-0-RegLoadMUIStringW kernelbase.dll code ord=1475
+observe exports-api-ms-win-downlevel-shlwapi-l1-1-0-GetAcceptLanguagesW kernelbase.dll code ord=459
+observe exports-api-ms-win-downlevel-shlwapi-l1-1-0-SHLoadIndirectString kernelbase.dll code ord=1548
+observe exports-api-ms-win-downlevel-user32-l1-1-0-LoadStringA kernelbase.dll code ord=1078
+observe exports-api-ms-win-downlevel-user32-l1-1-0-LoadStringW kernelbase.dll code ord=1081
+observe exports-comctl32-GetMUILanguage comctl32.dll code ord=38
+observe exports-comctl32-InitMUILanguage comctl32.dll code ord=84
+observe exports-kernel32-BeginUpdateResourceA kernel32.dll code ord=118
+observe exports-kernel32-BeginUpdateResourceW kernel32.dll code ord=119
+observe exports-kernel32-EndUpdateResourceA kernel32.dll code ord=342
+observe exports-kernel32-EndUpdateResourceW kernel32.dll code ord=343
+observe exports-kernel32-EnumLanguageGroupLocalesA kernel32.dll code ord=357
+observe exports-kernel32-EnumLanguageGroupLocalesW kernel32.dll code ord=358
+observe exports-kernel32-EnumUILanguagesA kernel32.dll code ord=384
+observe exports-kernel32-EnumUILanguagesW kernel32.dll code ord=385
+observe exports-kernel32-GetFileMUIInfo kernel32.dll code ord=630
+observe exports-kernel32-GetFileMUIPath kernel32.dll code ord=631
+observe exports-kernel32-GetProcessPreferredUILanguages kernel32.dll code ord=748
+observe exports-kernel32-GetSystemDefaultUILanguage kernel32.dll code ord=784
+observe exports-kernel32-GetSystemPreferredUILanguages kernel32.dll code ord=791
+observe exports-kernel32-GetThreadPreferredUILanguages kernel32.dll code ord=821
+observe exports-kernel32-GetThreadUILanguage kernel32.dll code ord=828
+observe exports-kernel32-GetUILanguageInfo kernel32.dll code ord=838
+observe exports-kernel32-GetUserDefaultUILanguage kernel32.dll code ord=845
+observe exports-kernel32-GetUserPreferredUILanguages kernel32.dll code ord=847
+observe exports-kernel32-IsValidLanguageGroup kernel32.dll code ord=960
+observe exports-kernel32-IsValidUILanguage missing absent
+observe exports-kernel32-LoadStringBaseExW kernel32.dll code ord=1020
+observe exports-kernel32-LoadStringBaseW kernel32.dll code ord=1021
+observe exports-kernel32-NotifyUILanguageChange kernel32.dll code ord=1069
+observe exports-kernel32-ResolveDelayLoadedAPI ntdll.dll fwd=NTDLL.LdrResolveDelayLoadedAPI ord=1284
+observe exports-kernel32-ResolveDelayLoadsFromDll ntdll.dll fwd=NTDLL.LdrResolveDelayLoadsFromDll ord=1285
+observe exports-kernel32-SetProcessPreferredUILanguages kernel32.dll code ord=1421
+observe exports-kernel32-SetThreadPreferredUILanguages kernel32.dll code ord=1447
+observe exports-kernel32-SetThreadUILanguage kernel32.dll code ord=1454
+observe exports-kernel32-UpdateResourceA kernel32.dll code ord=1546
+observe exports-kernel32-UpdateResourceW kernel32.dll code ord=1547
+observe exports-kernel32-VerLanguageNameA kernel32.dll code ord=1550
+observe exports-kernel32-VerLanguageNameW kernel32.dll code ord=1551
+observe exports-kernelbase-EnumLanguageGroupLocalesW kernelbase.dll code ord=343
+observe exports-kernelbase-EnumUILanguagesW kernelbase.dll code ord=367
+observe exports-kernelbase-GetAcceptLanguagesA kernelbase.dll code ord=458
+observe exports-kernelbase-GetAcceptLanguagesW kernelbase.dll code ord=459
+observe exports-kernelbase-GetFileMUIInfo kernelbase.dll code ord=608
+observe exports-kernelbase-GetFileMUIPath kernelbase.dll code ord=609
+observe exports-kernelbase-GetSystemDefaultUILanguage kernelbase.dll code ord=818
+observe exports-kernelbase-GetSystemPreferredUILanguages kernelbase.dll code ord=828
+observe exports-kernelbase-GetThreadPreferredUILanguages kernelbase.dll code ord=859
+observe exports-kernelbase-GetThreadUILanguage kernelbase.dll code ord=865
+observe exports-kernelbase-GetUILanguageInfo kernelbase.dll code ord=877
+observe exports-kernelbase-GetUserDefaultUILanguage kernelbase.dll code ord=884
+observe exports-kernelbase-GetUserPreferredUILanguages kernelbase.dll code ord=890
+observe exports-kernelbase-IsValidLanguageGroup kernelbase.dll code ord=1021
+observe exports-kernelbase-LoadStringA kernelbase.dll code ord=1078
+observe exports-kernelbase-LoadStringW kernelbase.dll code ord=1081
+observe exports-kernelbase-RestoreThreadPreferredUILanguages kernelbase.dll code ord=1541
+observe exports-kernelbase-SHLoadIndirectString kernelbase.dll code ord=1548
+observe exports-kernelbase-SetThreadPreferredUILanguages kernelbase.dll code ord=1700
+observe exports-kernelbase-SetThreadPreferredUILanguages2 kernelbase.dll code ord=1701
+observe exports-kernelbase-SetThreadUILanguage kernelbase.dll code ord=1708
+observe exports-kernelbase-VerLanguageNameA kernelbase.dll code ord=1886
+observe exports-kernelbase-VerLanguageNameW kernelbase.dll code ord=1887
+observe exports-ntdll-LdrAccessOutOfProcessResource missing absent
+observe exports-ntdll-LdrAlternateResourcesEnabled missing absent
+observe exports-ntdll-LdrFlushAlternateResourceModules ntdll.dll code ord=128
+observe exports-ntdll-LdrLoadAlternateResourceModule ntdll.dll code ord=147
+observe exports-ntdll-LdrLoadAlternateResourceModuleEx ntdll.dll code ord=148
+observe exports-ntdll-LdrResFindResource ntdll.dll code ord=165
+observe exports-ntdll-LdrResFindResourceDirectory ntdll.dll code ord=166
+observe exports-ntdll-LdrResGetRCConfig ntdll.dll code ord=167
+observe exports-ntdll-LdrResRelease ntdll.dll code ord=168
+observe exports-ntdll-LdrResSearchResource ntdll.dll code ord=169
+observe exports-ntdll-LdrResolveDelayLoadedAPI ntdll.dll code ord=170
+observe exports-ntdll-LdrResolveDelayLoadsFromDll ntdll.dll code ord=171
+observe exports-ntdll-LdrRscIsTypeExist ntdll.dll code ord=172
+observe exports-ntdll-LdrSetMUICacheType ntdll.dll code ord=178
+observe exports-ntdll-LdrUnloadAlternateResourceModule ntdll.dll code ord=183
+observe exports-ntdll-LdrUnloadAlternateResourceModuleEx ntdll.dll code ord=184
+observe exports-ntdll-LdrpResGetMappingSize ntdll.dll code ord=191
+observe exports-ntdll-LdrpResGetResourceDirectory ntdll.dll code ord=192
+observe exports-ntdll-NtFlushInstallUILanguage ntdll.dll code ord=373
+observe exports-ntdll-NtGetMUIRegistryInfo ntdll.dll code ord=390
+observe exports-ntdll-NtIsUILanguageComitted ntdll.dll code ord=406
+observe exports-ntdll-NtQueryDefaultUILanguage ntdll.dll code ord=486
+observe exports-ntdll-NtQueryInstallUILanguage ntdll.dll code ord=508
+observe exports-ntdll-NtSetDefaultUILanguage ntdll.dll code ord=597
+observe exports-ntdll-RtlCleanUpTEBLangLists ntdll.dll code ord=802
+observe exports-ntdll-RtlGetFileMUIPath ntdll.dll code ord=1102
+observe exports-ntdll-RtlGetProcessPreferredUILanguages ntdll.dll code ord=1131
+observe exports-ntdll-RtlGetSystemPreferredUILanguages ntdll.dll code ord=1143
+observe exports-ntdll-RtlGetThreadLangIdByIndex ntdll.dll code ord=1147
+observe exports-ntdll-RtlGetThreadPreferredUILanguages ntdll.dll code ord=1148
+observe exports-ntdll-RtlGetUILanguageInfo ntdll.dll code ord=1151
+observe exports-ntdll-RtlGetUserPreferredUILanguages ntdll.dll code ord=1156
+observe exports-ntdll-RtlRestoreThreadPreferredUILanguages ntdll.dll code ord=1489
+observe exports-ntdll-RtlSetProcessPreferredUILanguages ntdll.dll code ord=1536
+observe exports-ntdll-RtlSetThreadPreferredUILanguages ntdll.dll code ord=1550
+observe exports-ntdll-RtlSetThreadPreferredUILanguages2 ntdll.dll code ord=1551
+observe exports-ntdll-RtlpGetSystemDefaultUILanguage ntdll.dll code ord=1732
+observe exports-ntdll-RtlpGetUserOrMachineUILanguage4NLS ntdll.dll code ord=1733
+observe exports-ntdll-RtlpQueryDefaultUILanguage ntdll.dll code ord=1750
+observe exports-ntdll-RtlpRefreshCachedUILanguage ntdll.dll code ord=1753
+observe exports-ntdll-RtlpSetPreferredUILanguages ntdll.dll code ord=1756
+observe exports-ntdll-RtlpSetUserPreferredUILanguages ntdll.dll code ord=1757
+observe exports-ntdll-RtlpVerifyAndCommitUILanguageSettings ntdll.dll code ord=1761
+observe exports-ntdll-ZwFlushInstallUILanguage ntdll.dll code ord=2044
+observe exports-ntdll-ZwGetMUIRegistryInfo ntdll.dll code ord=2061
+observe exports-ntdll-ZwIsUILanguageComitted ntdll.dll code ord=2076
+observe exports-ntdll-ZwQueryDefaultUILanguage ntdll.dll code ord=2156
+observe exports-ntdll-ZwQueryInstallUILanguage ntdll.dll code ord=2178
+observe exports-ntdll-ZwSetDefaultUILanguage ntdll.dll code ord=2267
+observe exports-shlwapi-GetAcceptLanguagesA shlwapi.dll code ord=14
+observe exports-shlwapi-GetAcceptLanguagesW shlwapi.dll code ord=15
+observe exports-shlwapi-SHLoadIndirectString shlwapi.dll code ord=487
+observe exports-user32-LoadStringA user32.dll code ord=2122
+observe exports-user32-LoadStringW user32.dll code ord=2123
+observe exports-version-VerLanguageNameA kernel32.dll fwd=KERNEL32.VerLanguageNameA ord=14
+observe exports-version-VerLanguageNameW kernel32.dll fwd=KERNEL32.VerLanguageNameW ord=15
+observe begin-registry 
+observe registry-hkcu-desktop [PreferredUILanguages] r=2
+observe registry-hkcu-desktop [PreferredUILanguagesPending] r=2
+observe registry-hkcu-desktop [PreviousPreferredUILanguages] r=2
+observe registry-hkcu-desktop [MultiUILanguageId] r=2
+observe registry-hkcu-desktop [MachinePreferredUILanguages] r=2
+observe registry-hkcu-desktop-muicached [MachinePreferredUILanguages] type=7 data=[en-US\u0000]
+observe registry-hkcu-desktop-muicached-subkeys end=259
+observe registry-hkcu-international [LocaleName] type=1 data=[en-US\u0000]
+observe registry-hkcu-international [Locale] type=1 data=[00000409\u0000]
+observe registry-hkcu-international [sLanguage] type=1 data=[ENU\u0000]
+observe registry-hkcu-international [sCountry] r=2
+observe registry-hkcu-international [iCountry] type=1 data=[1\u0000]
+observe registry-hkcu-international-userprofile [Languages] type=7 data=[en-US\u0000\u0000]
+observe registry-hkcu-international-userprofile [ShowAutoCorrection] type=4 data=0x1
+observe registry-hkcu-international-userprofile [ShowTextPrediction] type=4 data=0x1
+observe registry-hkcu-international-userprofile [ShowCasing] type=4 data=0x1
+observe registry-hkcu-international-userprofile [ShowShiftLock] type=4 data=0x1
+observe registry-hkcu-international-userprofile-subkeys [en-US] end=259
+observe registry-hkcu-international-userprofile-sub [en-US] [0409:00000409] type=4 data=0x1
+observe registry-hklm-mui-subkeys [CallbackDlls] [LanguageSettings] [PreinstalledLanguages] [Settings] [StringCacheSettings] [UILanguages] end=259
+observe registry-hklm-mui-settings-subkeys [LanguageConfiguration] end=259
+observe registry-hklm-mui-uilanguages-subkeys [en-US] end=259
+observe registry-hklm-mui-uilanguages-sub [en-US] [LCID] type=4 data=0x409
+observe registry-hklm-mui-uilanguages-sub [en-US] [Type] type=4 data=0x111
+observe registry-hklm-nls-language [Default] type=1 data=[0409\u0000]
+observe registry-hklm-nls-language [InstallLanguage] type=1 data=[0409\u0000]
+observe registry-hklm-nls-language [InstallLanguageFallback] r=2
+observe registry-hku-default-desktop [PreferredUILanguages] r=2
+observe registry-hku-default-desktop [PreferredUILanguagesPending] r=2
+observe registry-hku-default-desktop [PreviousPreferredUILanguages] r=2
+observe registry-hku-default-desktop [MultiUILanguageId] r=2
+observe registry-hku-default-desktop [MachinePreferredUILanguages] r=2
+observe registry-hku-default-desktop-muicached [MachinePreferredUILanguages] type=7 data=[en-US\u0000]
+observe registry-hku-default-desktop-muicached-subkeys end=259
+observe registry-hklm-policies-mui open=2
+observe begin-query 
+observe query-GetUserDefaultUILanguage 0x409
+observe query-GetSystemDefaultUILanguage 0x409
+observe query-GetThreadUILanguage 0x409
+observe query-GetProcessPreferredUILanguages-0x0-null r=1 e=0 n=3435973836 cch=2
+observe query-GetProcessPreferredUILanguages-0x0-big r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe query-GetProcessPreferredUILanguages-0x0-exact r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe query-GetProcessPreferredUILanguages-0x0-short r=0 e=122 n=3435973836 cch=2 data=[]
+observe query-GetProcessPreferredUILanguages-0x0-zero r=0 e=122 n=3435973836 cch=2 data=[]
+observe query-GetProcessPreferredUILanguages-0x4-null r=1 e=0 n=3435973836 cch=2
+observe query-GetProcessPreferredUILanguages-0x4-big r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe query-GetProcessPreferredUILanguages-0x4-exact r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe query-GetProcessPreferredUILanguages-0x4-short r=0 e=122 n=3435973836 cch=2 data=[]
+observe query-GetProcessPreferredUILanguages-0x4-zero r=0 e=122 n=3435973836 cch=2 data=[]
+observe query-GetProcessPreferredUILanguages-0x8-null r=1 e=0 n=3435973836 cch=2
+observe query-GetProcessPreferredUILanguages-0x8-big r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe query-GetProcessPreferredUILanguages-0x8-exact r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe query-GetProcessPreferredUILanguages-0x8-short r=0 e=122 n=3435973836 cch=2 data=[]
+observe query-GetProcessPreferredUILanguages-0x8-zero r=0 e=122 n=3435973836 cch=2 data=[]
+observe query-GetProcessPreferredUILanguages-0xc-null r=0 e=87 n=3435973836 cch=0
+observe query-GetProcessPreferredUILanguages-0xc-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetProcessPreferredUILanguages-0xc-exact nosize
+observe query-GetProcessPreferredUILanguages-0xc-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetProcessPreferredUILanguages-0x14-null r=0 e=87 n=3435973836 cch=0
+observe query-GetProcessPreferredUILanguages-0x14-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetProcessPreferredUILanguages-0x14-exact nosize
+observe query-GetProcessPreferredUILanguages-0x14-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetProcessPreferredUILanguages-0x18-null r=0 e=87 n=3435973836 cch=0
+observe query-GetProcessPreferredUILanguages-0x18-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetProcessPreferredUILanguages-0x18-exact nosize
+observe query-GetProcessPreferredUILanguages-0x18-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetProcessPreferredUILanguages-0x24-null r=0 e=87 n=3435973836 cch=0
+observe query-GetProcessPreferredUILanguages-0x24-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetProcessPreferredUILanguages-0x24-exact nosize
+observe query-GetProcessPreferredUILanguages-0x24-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetProcessPreferredUILanguages-0x28-null r=0 e=87 n=3435973836 cch=0
+observe query-GetProcessPreferredUILanguages-0x28-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetProcessPreferredUILanguages-0x28-exact nosize
+observe query-GetProcessPreferredUILanguages-0x28-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetProcessPreferredUILanguages-0x38-null r=0 e=87 n=3435973836 cch=0
+observe query-GetProcessPreferredUILanguages-0x38-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetProcessPreferredUILanguages-0x38-exact nosize
+observe query-GetProcessPreferredUILanguages-0x38-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetProcessPreferredUILanguages-0x48-null r=0 e=87 n=3435973836 cch=0
+observe query-GetProcessPreferredUILanguages-0x48-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetProcessPreferredUILanguages-0x48-exact nosize
+observe query-GetProcessPreferredUILanguages-0x48-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetProcessPreferredUILanguages-0x78-null r=0 e=87 n=3435973836 cch=0
+observe query-GetProcessPreferredUILanguages-0x78-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetProcessPreferredUILanguages-0x78-exact nosize
+observe query-GetProcessPreferredUILanguages-0x78-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetProcessPreferredUILanguages-0x404-null r=0 e=87 n=3435973836 cch=0
+observe query-GetProcessPreferredUILanguages-0x404-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetProcessPreferredUILanguages-0x404-exact nosize
+observe query-GetProcessPreferredUILanguages-0x404-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetProcessPreferredUILanguages-0x408-null r=0 e=87 n=3435973836 cch=0
+observe query-GetProcessPreferredUILanguages-0x408-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetProcessPreferredUILanguages-0x408-exact nosize
+observe query-GetProcessPreferredUILanguages-0x408-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetProcessPreferredUILanguages-0x418-null r=0 e=87 n=3435973836 cch=0
+observe query-GetProcessPreferredUILanguages-0x418-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetProcessPreferredUILanguages-0x418-exact nosize
+observe query-GetProcessPreferredUILanguages-0x418-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetProcessPreferredUILanguages-0x1008-null r=0 e=87 n=3435973836 cch=0
+observe query-GetProcessPreferredUILanguages-0x1008-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetProcessPreferredUILanguages-0x1008-exact nosize
+observe query-GetProcessPreferredUILanguages-0x1008-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetProcessPreferredUILanguages-0x80000008-null r=0 e=87 n=3435973836 cch=0
+observe query-GetProcessPreferredUILanguages-0x80000008-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetProcessPreferredUILanguages-0x80000008-exact nosize
+observe query-GetProcessPreferredUILanguages-0x80000008-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetThreadPreferredUILanguages-0x0-null r=1 e=0 n=2 cch=10
+observe query-GetThreadPreferredUILanguages-0x0-big r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe query-GetThreadPreferredUILanguages-0x0-exact r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe query-GetThreadPreferredUILanguages-0x0-short r=0 e=122 n=2 cch=10 data=[\u0000\u0000-US\u0000]
+observe query-GetThreadPreferredUILanguages-0x0-zero r=0 e=122 n=2 cch=10 data=[]
+observe query-GetThreadPreferredUILanguages-0x4-null r=1 e=0 n=2 cch=11
+observe query-GetThreadPreferredUILanguages-0x4-big r=1 e=0 n=2 cch=11 data=[0409\u00000009\u0000\u0000]
+observe query-GetThreadPreferredUILanguages-0x4-exact r=1 e=0 n=2 cch=11 data=[0409\u00000009\u0000\u0000]
+observe query-GetThreadPreferredUILanguages-0x4-short r=0 e=122 n=2 cch=11 data=[\u0000\u000009\u0000]
+observe query-GetThreadPreferredUILanguages-0x4-zero r=0 e=122 n=2 cch=11 data=[]
+observe query-GetThreadPreferredUILanguages-0x8-null r=1 e=0 n=2 cch=10
+observe query-GetThreadPreferredUILanguages-0x8-big r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe query-GetThreadPreferredUILanguages-0x8-exact r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe query-GetThreadPreferredUILanguages-0x8-short r=0 e=122 n=2 cch=10 data=[\u0000\u0000-US\u0000]
+observe query-GetThreadPreferredUILanguages-0x8-zero r=0 e=122 n=2 cch=10 data=[]
+observe query-GetThreadPreferredUILanguages-0xc-null r=0 e=87 n=3435973836 cch=0
+observe query-GetThreadPreferredUILanguages-0xc-big r=0 e=87 n=3435973836 cch=256 data=[\u0000\u0000]
+observe query-GetThreadPreferredUILanguages-0xc-exact nosize
+observe query-GetThreadPreferredUILanguages-0xc-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetThreadPreferredUILanguages-0x14-null r=1 e=0 n=2 cch=11
+observe query-GetThreadPreferredUILanguages-0x14-big r=1 e=0 n=2 cch=11 data=[0409\u00000009\u0000\u0000]
+observe query-GetThreadPreferredUILanguages-0x14-exact r=1 e=0 n=2 cch=11 data=[0409\u00000009\u0000\u0000]
+observe query-GetThreadPreferredUILanguages-0x14-short r=0 e=122 n=2 cch=11 data=[\u0000\u000009\u0000]
+observe query-GetThreadPreferredUILanguages-0x14-zero r=0 e=122 n=2 cch=11 data=[]
+observe query-GetThreadPreferredUILanguages-0x18-null r=1 e=0 n=2 cch=10
+observe query-GetThreadPreferredUILanguages-0x18-big r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe query-GetThreadPreferredUILanguages-0x18-exact r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe query-GetThreadPreferredUILanguages-0x18-short r=0 e=122 n=2 cch=10 data=[\u0000\u0000-US\u0000]
+observe query-GetThreadPreferredUILanguages-0x18-zero r=0 e=122 n=2 cch=10 data=[]
+observe query-GetThreadPreferredUILanguages-0x24-null r=1 e=0 n=2 cch=11
+observe query-GetThreadPreferredUILanguages-0x24-big r=1 e=0 n=2 cch=11 data=[0409\u00000009\u0000\u0000]
+observe query-GetThreadPreferredUILanguages-0x24-exact r=1 e=0 n=2 cch=11 data=[0409\u00000009\u0000\u0000]
+observe query-GetThreadPreferredUILanguages-0x24-short r=0 e=122 n=2 cch=11 data=[\u0000\u000009\u0000]
+observe query-GetThreadPreferredUILanguages-0x24-zero r=0 e=122 n=2 cch=11 data=[]
+observe query-GetThreadPreferredUILanguages-0x28-null r=1 e=0 n=2 cch=10
+observe query-GetThreadPreferredUILanguages-0x28-big r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe query-GetThreadPreferredUILanguages-0x28-exact r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe query-GetThreadPreferredUILanguages-0x28-short r=0 e=122 n=2 cch=10 data=[\u0000\u0000-US\u0000]
+observe query-GetThreadPreferredUILanguages-0x28-zero r=0 e=122 n=2 cch=10 data=[]
+observe query-GetThreadPreferredUILanguages-0x38-null r=1 e=0 n=2 cch=10
+observe query-GetThreadPreferredUILanguages-0x38-big r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe query-GetThreadPreferredUILanguages-0x38-exact r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe query-GetThreadPreferredUILanguages-0x38-short r=0 e=122 n=2 cch=10 data=[\u0000\u0000-US\u0000]
+observe query-GetThreadPreferredUILanguages-0x38-zero r=0 e=122 n=2 cch=10 data=[]
+observe query-GetThreadPreferredUILanguages-0x48-null r=1 e=0 n=0 cch=2
+observe query-GetThreadPreferredUILanguages-0x48-big r=1 e=0 n=0 cch=2 data=[\u0000\u0000]
+observe query-GetThreadPreferredUILanguages-0x48-exact r=1 e=0 n=0 cch=2 data=[\u0000\u0000]
+observe query-GetThreadPreferredUILanguages-0x48-short r=0 e=122 n=0 cch=2 data=[\u0000]
+observe query-GetThreadPreferredUILanguages-0x48-zero r=0 e=122 n=0 cch=2 data=[]
+observe query-GetThreadPreferredUILanguages-0x78-null r=0 e=87 n=3435973836 cch=0
+observe query-GetThreadPreferredUILanguages-0x78-big r=0 e=87 n=3435973836 cch=256 data=[\u0000\u0000]
+observe query-GetThreadPreferredUILanguages-0x78-exact nosize
+observe query-GetThreadPreferredUILanguages-0x78-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetThreadPreferredUILanguages-0x404-null r=0 e=87 n=3435973836 cch=0
+observe query-GetThreadPreferredUILanguages-0x404-big r=0 e=87 n=3435973836 cch=256 data=[\u0000\u0000]
+observe query-GetThreadPreferredUILanguages-0x404-exact nosize
+observe query-GetThreadPreferredUILanguages-0x404-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetThreadPreferredUILanguages-0x408-null r=0 e=87 n=3435973836 cch=0
+observe query-GetThreadPreferredUILanguages-0x408-big r=0 e=87 n=3435973836 cch=256 data=[\u0000\u0000]
+observe query-GetThreadPreferredUILanguages-0x408-exact nosize
+observe query-GetThreadPreferredUILanguages-0x408-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetThreadPreferredUILanguages-0x418-null r=0 e=87 n=3435973836 cch=0
+observe query-GetThreadPreferredUILanguages-0x418-big r=0 e=87 n=3435973836 cch=256 data=[\u0000\u0000]
+observe query-GetThreadPreferredUILanguages-0x418-exact nosize
+observe query-GetThreadPreferredUILanguages-0x418-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetThreadPreferredUILanguages-0x1008-null r=0 e=87 n=3435973836 cch=0
+observe query-GetThreadPreferredUILanguages-0x1008-big r=0 e=87 n=3435973836 cch=256 data=[\u0000\u0000]
+observe query-GetThreadPreferredUILanguages-0x1008-exact nosize
+observe query-GetThreadPreferredUILanguages-0x1008-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetThreadPreferredUILanguages-0x80000008-null r=0 e=87 n=3435973836 cch=0
+observe query-GetThreadPreferredUILanguages-0x80000008-big r=0 e=87 n=3435973836 cch=256 data=[\u0000\u0000]
+observe query-GetThreadPreferredUILanguages-0x80000008-exact nosize
+observe query-GetThreadPreferredUILanguages-0x80000008-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetUserPreferredUILanguages-0x0-null r=1 e=0 n=1 cch=7
+observe query-GetUserPreferredUILanguages-0x0-big r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe query-GetUserPreferredUILanguages-0x0-exact r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe query-GetUserPreferredUILanguages-0x0-short r=0 e=122 n=3435973836 cch=7 data=[\u0000\u0000]
+observe query-GetUserPreferredUILanguages-0x0-zero r=0 e=122 n=3435973836 cch=7 data=[]
+observe query-GetUserPreferredUILanguages-0x4-null r=1 e=0 n=1 cch=6
+observe query-GetUserPreferredUILanguages-0x4-big r=1 e=0 n=1 cch=6 data=[0409\u0000\u0000]
+observe query-GetUserPreferredUILanguages-0x4-exact r=1 e=0 n=1 cch=6 data=[0409\u0000\u0000]
+observe query-GetUserPreferredUILanguages-0x4-short r=0 e=122 n=3435973836 cch=6 data=[\u0000\u0000]
+observe query-GetUserPreferredUILanguages-0x4-zero r=0 e=122 n=3435973836 cch=6 data=[]
+observe query-GetUserPreferredUILanguages-0x8-null r=1 e=0 n=1 cch=7
+observe query-GetUserPreferredUILanguages-0x8-big r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe query-GetUserPreferredUILanguages-0x8-exact r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe query-GetUserPreferredUILanguages-0x8-short r=0 e=122 n=3435973836 cch=7 data=[\u0000\u0000]
+observe query-GetUserPreferredUILanguages-0x8-zero r=0 e=122 n=3435973836 cch=7 data=[]
+observe query-GetUserPreferredUILanguages-0xc-null r=0 e=87 n=3435973836 cch=0
+observe query-GetUserPreferredUILanguages-0xc-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetUserPreferredUILanguages-0xc-exact nosize
+observe query-GetUserPreferredUILanguages-0xc-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetUserPreferredUILanguages-0x14-null r=0 e=87 n=3435973836 cch=0
+observe query-GetUserPreferredUILanguages-0x14-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetUserPreferredUILanguages-0x14-exact nosize
+observe query-GetUserPreferredUILanguages-0x14-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetUserPreferredUILanguages-0x18-null r=0 e=87 n=3435973836 cch=0
+observe query-GetUserPreferredUILanguages-0x18-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetUserPreferredUILanguages-0x18-exact nosize
+observe query-GetUserPreferredUILanguages-0x18-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetUserPreferredUILanguages-0x24-null r=0 e=87 n=3435973836 cch=0
+observe query-GetUserPreferredUILanguages-0x24-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetUserPreferredUILanguages-0x24-exact nosize
+observe query-GetUserPreferredUILanguages-0x24-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetUserPreferredUILanguages-0x28-null r=0 e=87 n=3435973836 cch=0
+observe query-GetUserPreferredUILanguages-0x28-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetUserPreferredUILanguages-0x28-exact nosize
+observe query-GetUserPreferredUILanguages-0x28-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetUserPreferredUILanguages-0x38-null r=0 e=87 n=3435973836 cch=0
+observe query-GetUserPreferredUILanguages-0x38-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetUserPreferredUILanguages-0x38-exact nosize
+observe query-GetUserPreferredUILanguages-0x38-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetUserPreferredUILanguages-0x48-null r=0 e=87 n=3435973836 cch=0
+observe query-GetUserPreferredUILanguages-0x48-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetUserPreferredUILanguages-0x48-exact nosize
+observe query-GetUserPreferredUILanguages-0x48-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetUserPreferredUILanguages-0x78-null r=0 e=87 n=3435973836 cch=0
+observe query-GetUserPreferredUILanguages-0x78-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetUserPreferredUILanguages-0x78-exact nosize
+observe query-GetUserPreferredUILanguages-0x78-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetUserPreferredUILanguages-0x404-null r=0 e=87 n=3435973836 cch=0
+observe query-GetUserPreferredUILanguages-0x404-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetUserPreferredUILanguages-0x404-exact nosize
+observe query-GetUserPreferredUILanguages-0x404-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetUserPreferredUILanguages-0x408-null r=0 e=87 n=3435973836 cch=0
+observe query-GetUserPreferredUILanguages-0x408-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetUserPreferredUILanguages-0x408-exact nosize
+observe query-GetUserPreferredUILanguages-0x408-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetUserPreferredUILanguages-0x418-null r=0 e=87 n=3435973836 cch=0
+observe query-GetUserPreferredUILanguages-0x418-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetUserPreferredUILanguages-0x418-exact nosize
+observe query-GetUserPreferredUILanguages-0x418-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetUserPreferredUILanguages-0x1008-null r=0 e=87 n=3435973836 cch=0
+observe query-GetUserPreferredUILanguages-0x1008-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetUserPreferredUILanguages-0x1008-exact nosize
+observe query-GetUserPreferredUILanguages-0x1008-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetUserPreferredUILanguages-0x80000008-null r=0 e=87 n=3435973836 cch=0
+observe query-GetUserPreferredUILanguages-0x80000008-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetUserPreferredUILanguages-0x80000008-exact nosize
+observe query-GetUserPreferredUILanguages-0x80000008-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetSystemPreferredUILanguages-0x0-null r=1 e=0 n=1 cch=7
+observe query-GetSystemPreferredUILanguages-0x0-big r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe query-GetSystemPreferredUILanguages-0x0-exact r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe query-GetSystemPreferredUILanguages-0x0-short r=0 e=122 n=3435973836 cch=7 data=[\u0000\u0000]
+observe query-GetSystemPreferredUILanguages-0x0-zero r=0 e=122 n=3435973836 cch=7 data=[]
+observe query-GetSystemPreferredUILanguages-0x4-null r=1 e=0 n=1 cch=6
+observe query-GetSystemPreferredUILanguages-0x4-big r=1 e=0 n=1 cch=6 data=[0409\u0000\u0000]
+observe query-GetSystemPreferredUILanguages-0x4-exact r=1 e=0 n=1 cch=6 data=[0409\u0000\u0000]
+observe query-GetSystemPreferredUILanguages-0x4-short r=0 e=122 n=3435973836 cch=6 data=[\u0000\u0000]
+observe query-GetSystemPreferredUILanguages-0x4-zero r=0 e=122 n=3435973836 cch=6 data=[]
+observe query-GetSystemPreferredUILanguages-0x8-null r=1 e=0 n=1 cch=7
+observe query-GetSystemPreferredUILanguages-0x8-big r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe query-GetSystemPreferredUILanguages-0x8-exact r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe query-GetSystemPreferredUILanguages-0x8-short r=0 e=122 n=3435973836 cch=7 data=[\u0000\u0000]
+observe query-GetSystemPreferredUILanguages-0x8-zero r=0 e=122 n=3435973836 cch=7 data=[]
+observe query-GetSystemPreferredUILanguages-0xc-null r=0 e=87 n=3435973836 cch=0
+observe query-GetSystemPreferredUILanguages-0xc-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetSystemPreferredUILanguages-0xc-exact nosize
+observe query-GetSystemPreferredUILanguages-0xc-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetSystemPreferredUILanguages-0x14-null r=0 e=87 n=3435973836 cch=0
+observe query-GetSystemPreferredUILanguages-0x14-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetSystemPreferredUILanguages-0x14-exact nosize
+observe query-GetSystemPreferredUILanguages-0x14-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetSystemPreferredUILanguages-0x18-null r=0 e=87 n=3435973836 cch=0
+observe query-GetSystemPreferredUILanguages-0x18-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetSystemPreferredUILanguages-0x18-exact nosize
+observe query-GetSystemPreferredUILanguages-0x18-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetSystemPreferredUILanguages-0x24-null r=0 e=87 n=3435973836 cch=0
+observe query-GetSystemPreferredUILanguages-0x24-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetSystemPreferredUILanguages-0x24-exact nosize
+observe query-GetSystemPreferredUILanguages-0x24-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetSystemPreferredUILanguages-0x28-null r=0 e=87 n=3435973836 cch=0
+observe query-GetSystemPreferredUILanguages-0x28-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetSystemPreferredUILanguages-0x28-exact nosize
+observe query-GetSystemPreferredUILanguages-0x28-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetSystemPreferredUILanguages-0x38-null r=0 e=87 n=3435973836 cch=0
+observe query-GetSystemPreferredUILanguages-0x38-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetSystemPreferredUILanguages-0x38-exact nosize
+observe query-GetSystemPreferredUILanguages-0x38-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetSystemPreferredUILanguages-0x48-null r=0 e=87 n=3435973836 cch=0
+observe query-GetSystemPreferredUILanguages-0x48-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetSystemPreferredUILanguages-0x48-exact nosize
+observe query-GetSystemPreferredUILanguages-0x48-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetSystemPreferredUILanguages-0x78-null r=0 e=87 n=3435973836 cch=0
+observe query-GetSystemPreferredUILanguages-0x78-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetSystemPreferredUILanguages-0x78-exact nosize
+observe query-GetSystemPreferredUILanguages-0x78-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetSystemPreferredUILanguages-0x404-null r=1 e=0 n=1 cch=6
+observe query-GetSystemPreferredUILanguages-0x404-big r=1 e=0 n=1 cch=6 data=[0409\u0000\u0000]
+observe query-GetSystemPreferredUILanguages-0x404-exact r=1 e=0 n=1 cch=6 data=[0409\u0000\u0000]
+observe query-GetSystemPreferredUILanguages-0x404-short r=0 e=122 n=3435973836 cch=6 data=[\u0000\u0000]
+observe query-GetSystemPreferredUILanguages-0x404-zero r=0 e=122 n=3435973836 cch=6 data=[]
+observe query-GetSystemPreferredUILanguages-0x408-null r=1 e=0 n=1 cch=7
+observe query-GetSystemPreferredUILanguages-0x408-big r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe query-GetSystemPreferredUILanguages-0x408-exact r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe query-GetSystemPreferredUILanguages-0x408-short r=0 e=122 n=3435973836 cch=7 data=[\u0000\u0000]
+observe query-GetSystemPreferredUILanguages-0x408-zero r=0 e=122 n=3435973836 cch=7 data=[]
+observe query-GetSystemPreferredUILanguages-0x418-null r=0 e=87 n=3435973836 cch=0
+observe query-GetSystemPreferredUILanguages-0x418-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetSystemPreferredUILanguages-0x418-exact nosize
+observe query-GetSystemPreferredUILanguages-0x418-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetSystemPreferredUILanguages-0x1008-null r=0 e=87 n=3435973836 cch=0
+observe query-GetSystemPreferredUILanguages-0x1008-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetSystemPreferredUILanguages-0x1008-exact nosize
+observe query-GetSystemPreferredUILanguages-0x1008-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe query-GetSystemPreferredUILanguages-0x80000008-null r=0 e=87 n=3435973836 cch=0
+observe query-GetSystemPreferredUILanguages-0x80000008-big r=0 e=87 n=3435973836 cch=256 data=[]
+observe query-GetSystemPreferredUILanguages-0x80000008-exact nosize
+observe query-GetSystemPreferredUILanguages-0x80000008-zero r=0 e=87 n=3435973836 cch=0 data=[]
+observe begin-nt 
+observe nt-NtQueryDefaultUILanguage st=0x0 lang=0xcccc0409
+observe nt-NtQueryInstallUILanguage st=0x0 lang=0xcccc0409
+observe nt-NtIsUILanguageComitted st=0x0
+observe nt-NtGetMUIRegistryInfo-0x1 st=0x0 size=1232
+observe nt-NtGetMUIRegistryInfo-0x0 st=0x0 size=1232
+observe nt-NtGetMUIRegistryInfo-0x4 st=0xc000000d size=0
+observe nt-NtSetDefaultUILanguage-current st=0x0
+observe nt-NtQueryDefaultUILanguage st=0x0 lang=0xcccc0409
+observe nt-NtFlushInstallUILanguage-install-0 st=0xc0000022
+observe nt-zw-ZwQueryDefaultUILanguage same
+observe nt-zw-ZwQueryInstallUILanguage same
+observe nt-zw-ZwSetDefaultUILanguage same
+observe nt-zw-ZwFlushInstallUILanguage same
+observe nt-zw-ZwIsUILanguageComitted same
+observe nt-zw-ZwGetMUIRegistryInfo same
+observe nt-RtlGetThreadPreferredUILanguages-0x8-null st=0x0 n=2 len=10
+observe nt-RtlGetThreadPreferredUILanguages-0x8-big st=0x0 n=2 len=10 data=[en-US\u0000en\u0000\u0000]
+observe nt-RtlGetThreadPreferredUILanguages-0x4-null st=0x0 n=2 len=11
+observe nt-RtlGetThreadPreferredUILanguages-0x4-big st=0x0 n=2 len=11 data=[0409\u00000009\u0000\u0000]
+observe nt-RtlGetThreadPreferredUILanguages-0x38-null st=0x0 n=2 len=10
+observe nt-RtlGetThreadPreferredUILanguages-0x38-big st=0x0 n=2 len=10 data=[en-US\u0000en\u0000\u0000]
+observe nt-RtlGetProcessPreferredUILanguages-0x8-null st=0x0 n=3435973836 len=2
+observe nt-RtlGetProcessPreferredUILanguages-0x8-big st=0x0 n=3435973836 len=2 data=[\u0000\u0000]
+observe nt-RtlGetProcessPreferredUILanguages-0x4-null st=0x0 n=3435973836 len=2
+observe nt-RtlGetProcessPreferredUILanguages-0x4-big st=0x0 n=3435973836 len=2 data=[\u0000\u0000]
+observe nt-RtlGetProcessPreferredUILanguages-0x38-null st=0xc000000d n=3435973836 len=0
+observe nt-RtlGetProcessPreferredUILanguages-0x38-big st=0xc000000d n=3435973836 len=256 data=[]
+observe nt-RtlGetSystemPreferredUILanguages-0x8-null st=0x0 n=1 len=7
+observe nt-RtlGetSystemPreferredUILanguages-0x8-big st=0x0 n=1 len=7 data=[en-US\u0000\u0000]
+observe nt-RtlGetSystemPreferredUILanguages-0x4-null st=0x0 n=1 len=6
+observe nt-RtlGetSystemPreferredUILanguages-0x4-big st=0x0 n=1 len=6 data=[0409\u0000\u0000]
+observe nt-RtlGetSystemPreferredUILanguages-0x38-null st=0xc000000d n=3435973836 len=0
+observe nt-RtlGetSystemPreferredUILanguages-0x38-big st=0xc000000d n=3435973836 len=256 data=[]
+observe nt-RtlGetUserPreferredUILanguages-0x8-null st=0x0 n=1 len=7
+observe nt-RtlGetUserPreferredUILanguages-0x8-big st=0x0 n=1 len=7 data=[en-US\u0000\u0000]
+observe nt-RtlGetUserPreferredUILanguages-0x4-null st=0x0 n=1 len=6
+observe nt-RtlGetUserPreferredUILanguages-0x4-big st=0x0 n=1 len=6 data=[0409\u0000\u0000]
+observe nt-RtlGetUserPreferredUILanguages-0x38-null st=0xc000000d n=3435973836 len=0
+observe nt-RtlGetUserPreferredUILanguages-0x38-big st=0xc000000d n=3435973836 len=256 data=[]
+observe nt-RtlGetUILanguageInfo-en-US-null st=0x0 n=2 attrs=0x171
+observe nt-RtlGetUILanguageInfo-en-US-big st=0x0 n=2 attrs=0x171 data=[\u0000\u0000]
+observe nt-RtlGetUILanguageInfo-de-DE-big st=0xc0000034 n=2 attrs=0x0 data=[\u0000\u0000]
+observe nt-RtlGetUILanguageInfo-invalid-big st=0xc000000d n=2 attrs=0x0 data=[\u0000\u0000]
+observe nt-RtlpGetSystemDefaultUILanguage st=0xc000000d lcid=0xcccccccc
+observe nt-RtlSetThreadPreferredUILanguages no-public-declaration present=1
+observe nt-RtlSetThreadPreferredUILanguages2 no-public-declaration present=1
+observe nt-RtlSetProcessPreferredUILanguages no-public-declaration present=1
+observe nt-RtlRestoreThreadPreferredUILanguages no-public-declaration present=1
+observe nt-RtlGetThreadLangIdByIndex no-public-declaration present=1
+observe nt-RtlpGetUserOrMachineUILanguage4NLS no-public-declaration present=1
+observe nt-RtlpQueryDefaultUILanguage no-public-declaration present=1
+observe nt-RtlpRefreshCachedUILanguage no-public-declaration present=1
+observe nt-RtlpSetPreferredUILanguages no-public-declaration present=1
+observe nt-RtlpSetUserPreferredUILanguages no-public-declaration present=1
+observe nt-RtlpVerifyAndCommitUILanguageSettings no-public-declaration present=1
+observe begin-info 
+observe info-GetUILanguageInfo-0x0-en-US-null r=1 e=0 cch=2 attrs=0x61
+observe info-GetUILanguageInfo-0x0-en-US-big r=1 e=0 cch=2 attrs=0x61 data=[\u0000\u0000]
+observe info-GetUILanguageInfo-0x0-de-DE-null r=0 e=2 cch=2 attrs=0xcccccccc
+observe info-GetUILanguageInfo-0x0-de-DE-big r=0 e=2 cch=2 attrs=0xcccccccc data=[\u0000\u0000]
+observe info-GetUILanguageInfo-0x0-invalid-null r=0 e=87 cch=2 attrs=0xcccccccc
+observe info-GetUILanguageInfo-0x0-invalid-big r=0 e=87 cch=2 attrs=0xcccccccc data=[\u0000\u0000]
+observe info-GetUILanguageInfo-0x0-en-US+de-DE-null r=0 e=2 cch=2 attrs=0xcccccccc
+observe info-GetUILanguageInfo-0x0-en-US+de-DE-big r=0 e=2 cch=2 attrs=0xcccccccc data=[\u0000\u0000]
+observe info-GetUILanguageInfo-0x0-id-0409-null r=0 e=87 cch=2 attrs=0xcccccccc
+observe info-GetUILanguageInfo-0x0-id-0409-big r=0 e=87 cch=2 attrs=0xcccccccc data=[\u0000\u0000]
+observe info-GetUILanguageInfo-0x0-empty-null r=0 e=87 cch=0 attrs=0xcccccccc
+observe info-GetUILanguageInfo-0x0-empty-big r=0 e=87 cch=256 attrs=0xcccccccc data=[]
+observe info-GetUILanguageInfo-0x4-en-US-null r=0 e=87 cch=2 attrs=0xcccccccc
+observe info-GetUILanguageInfo-0x4-en-US-big r=0 e=87 cch=2 attrs=0xcccccccc data=[\u0000\u0000]
+observe info-GetUILanguageInfo-0x4-de-DE-null r=0 e=87 cch=2 attrs=0xcccccccc
+observe info-GetUILanguageInfo-0x4-de-DE-big r=0 e=87 cch=2 attrs=0xcccccccc data=[\u0000\u0000]
+observe info-GetUILanguageInfo-0x4-invalid-null r=0 e=87 cch=2 attrs=0xcccccccc
+observe info-GetUILanguageInfo-0x4-invalid-big r=0 e=87 cch=2 attrs=0xcccccccc data=[\u0000\u0000]
+observe info-GetUILanguageInfo-0x4-en-US+de-DE-null r=0 e=87 cch=2 attrs=0xcccccccc
+observe info-GetUILanguageInfo-0x4-en-US+de-DE-big r=0 e=87 cch=2 attrs=0xcccccccc data=[\u0000\u0000]
+observe info-GetUILanguageInfo-0x4-id-0409-null r=1 e=0 cch=2 attrs=0x61
+observe info-GetUILanguageInfo-0x4-id-0409-big r=1 e=0 cch=2 attrs=0x61 data=[\u0000\u0000]
+observe info-GetUILanguageInfo-0x4-empty-null r=0 e=87 cch=0 attrs=0xcccccccc
+observe info-GetUILanguageInfo-0x4-empty-big r=0 e=87 cch=256 attrs=0xcccccccc data=[]
+observe info-GetUILanguageInfo-0x8-en-US-null r=1 e=0 cch=2 attrs=0x61
+observe info-GetUILanguageInfo-0x8-en-US-big r=1 e=0 cch=2 attrs=0x61 data=[\u0000\u0000]
+observe info-GetUILanguageInfo-0x8-de-DE-null r=0 e=2 cch=2 attrs=0xcccccccc
+observe info-GetUILanguageInfo-0x8-de-DE-big r=0 e=2 cch=2 attrs=0xcccccccc data=[\u0000\u0000]
+observe info-GetUILanguageInfo-0x8-invalid-null r=0 e=87 cch=2 attrs=0xcccccccc
+observe info-GetUILanguageInfo-0x8-invalid-big r=0 e=87 cch=2 attrs=0xcccccccc data=[\u0000\u0000]
+observe info-GetUILanguageInfo-0x8-en-US+de-DE-null r=0 e=2 cch=2 attrs=0xcccccccc
+observe info-GetUILanguageInfo-0x8-en-US+de-DE-big r=0 e=2 cch=2 attrs=0xcccccccc data=[\u0000\u0000]
+observe info-GetUILanguageInfo-0x8-id-0409-null r=0 e=87 cch=2 attrs=0xcccccccc
+observe info-GetUILanguageInfo-0x8-id-0409-big r=0 e=87 cch=2 attrs=0xcccccccc data=[\u0000\u0000]
+observe info-GetUILanguageInfo-0x8-empty-null r=0 e=87 cch=0 attrs=0xcccccccc
+observe info-GetUILanguageInfo-0x8-empty-big r=0 e=87 cch=256 attrs=0xcccccccc data=[]
+observe info-GetUILanguageInfo-0xc-en-US-null r=0 e=87 cch=0 attrs=0xcccccccc
+observe info-GetUILanguageInfo-0xc-en-US-big r=0 e=87 cch=256 attrs=0xcccccccc data=[]
+observe info-GetUILanguageInfo-0xc-de-DE-null r=0 e=87 cch=0 attrs=0xcccccccc
+observe info-GetUILanguageInfo-0xc-de-DE-big r=0 e=87 cch=256 attrs=0xcccccccc data=[]
+observe info-GetUILanguageInfo-0xc-invalid-null r=0 e=87 cch=0 attrs=0xcccccccc
+observe info-GetUILanguageInfo-0xc-invalid-big r=0 e=87 cch=256 attrs=0xcccccccc data=[]
+observe info-GetUILanguageInfo-0xc-en-US+de-DE-null r=0 e=87 cch=0 attrs=0xcccccccc
+observe info-GetUILanguageInfo-0xc-en-US+de-DE-big r=0 e=87 cch=256 attrs=0xcccccccc data=[]
+observe info-GetUILanguageInfo-0xc-id-0409-null r=0 e=87 cch=0 attrs=0xcccccccc
+observe info-GetUILanguageInfo-0xc-id-0409-big r=0 e=87 cch=256 attrs=0xcccccccc data=[]
+observe info-GetUILanguageInfo-0xc-empty-null r=0 e=87 cch=0 attrs=0xcccccccc
+observe info-GetUILanguageInfo-0xc-empty-big r=0 e=87 cch=256 attrs=0xcccccccc data=[]
+observe info-GetUILanguageInfo-0x10-en-US-null r=0 e=87 cch=0 attrs=0xcccccccc
+observe info-GetUILanguageInfo-0x10-en-US-big r=0 e=87 cch=256 attrs=0xcccccccc data=[]
+observe info-GetUILanguageInfo-0x10-de-DE-null r=0 e=87 cch=0 attrs=0xcccccccc
+observe info-GetUILanguageInfo-0x10-de-DE-big r=0 e=87 cch=256 attrs=0xcccccccc data=[]
+observe info-GetUILanguageInfo-0x10-invalid-null r=0 e=87 cch=0 attrs=0xcccccccc
+observe info-GetUILanguageInfo-0x10-invalid-big r=0 e=87 cch=256 attrs=0xcccccccc data=[]
+observe info-GetUILanguageInfo-0x10-en-US+de-DE-null r=0 e=87 cch=0 attrs=0xcccccccc
+observe info-GetUILanguageInfo-0x10-en-US+de-DE-big r=0 e=87 cch=256 attrs=0xcccccccc data=[]
+observe info-GetUILanguageInfo-0x10-id-0409-null r=0 e=87 cch=0 attrs=0xcccccccc
+observe info-GetUILanguageInfo-0x10-id-0409-big r=0 e=87 cch=256 attrs=0xcccccccc data=[]
+observe info-GetUILanguageInfo-0x10-empty-null r=0 e=87 cch=0 attrs=0xcccccccc
+observe info-GetUILanguageInfo-0x10-empty-big r=0 e=87 cch=256 attrs=0xcccccccc data=[]
+observe info-GetUILanguageInfo-0x1008-en-US-null r=0 e=87 cch=0 attrs=0xcccccccc
+observe info-GetUILanguageInfo-0x1008-en-US-big r=0 e=87 cch=256 attrs=0xcccccccc data=[]
+observe info-GetUILanguageInfo-0x1008-de-DE-null r=0 e=87 cch=0 attrs=0xcccccccc
+observe info-GetUILanguageInfo-0x1008-de-DE-big r=0 e=87 cch=256 attrs=0xcccccccc data=[]
+observe info-GetUILanguageInfo-0x1008-invalid-null r=0 e=87 cch=0 attrs=0xcccccccc
+observe info-GetUILanguageInfo-0x1008-invalid-big r=0 e=87 cch=256 attrs=0xcccccccc data=[]
+observe info-GetUILanguageInfo-0x1008-en-US+de-DE-null r=0 e=87 cch=0 attrs=0xcccccccc
+observe info-GetUILanguageInfo-0x1008-en-US+de-DE-big r=0 e=87 cch=256 attrs=0xcccccccc data=[]
+observe info-GetUILanguageInfo-0x1008-id-0409-null r=0 e=87 cch=0 attrs=0xcccccccc
+observe info-GetUILanguageInfo-0x1008-id-0409-big r=0 e=87 cch=256 attrs=0xcccccccc data=[]
+observe info-GetUILanguageInfo-0x1008-empty-null r=0 e=87 cch=0 attrs=0xcccccccc
+observe info-GetUILanguageInfo-0x1008-empty-big r=0 e=87 cch=256 attrs=0xcccccccc data=[]
+observe info-IsValidUILanguage no-public-declaration present=0
+observe info-EnumUILanguagesW-0x0 r=1 e=0 count=1 lparam=same list=[0409]
+observe info-EnumUILanguagesA-0x0 r=1 e=0 count=1 lparam=same list=[0409]
+observe info-EnumUILanguagesW-0x4 r=1 e=0 count=1 lparam=same list=[0409]
+observe info-EnumUILanguagesA-0x4 r=1 e=0 count=1 lparam=same list=[0409]
+observe info-EnumUILanguagesW-0x8 r=1 e=0 count=1 lparam=same list=[en-US]
+observe info-EnumUILanguagesA-0x8 r=1 e=0 count=1 lparam=same list=[en-US]
+observe info-EnumUILanguagesW-0x20 r=1 e=0 count=1 lparam=same list=[0409]
+observe info-EnumUILanguagesA-0x20 r=1 e=0 count=1 lparam=same list=[0409]
+observe info-EnumUILanguagesW-0x40 r=1 e=0 count=1 lparam=same list=[0409]
+observe info-EnumUILanguagesA-0x40 r=1 e=0 count=1 lparam=same list=[0409]
+observe info-EnumUILanguagesW-0x24 r=1 e=0 count=1 lparam=same list=[0409]
+observe info-EnumUILanguagesA-0x24 r=1 e=0 count=1 lparam=same list=[0409]
+observe info-EnumUILanguagesW-0x28 r=1 e=0 count=1 lparam=same list=[en-US]
+observe info-EnumUILanguagesA-0x28 r=1 e=0 count=1 lparam=same list=[en-US]
+observe info-EnumUILanguagesW-0x48 r=1 e=0 count=1 lparam=same list=[en-US]
+observe info-EnumUILanguagesA-0x48 r=1 e=0 count=1 lparam=same list=[en-US]
+observe info-EnumUILanguagesW-0x10 r=1 e=0 count=1 lparam=same list=[0409]
+observe info-EnumUILanguagesA-0x10 r=1 e=0 count=1 lparam=same list=[0409]
+observe info-EnumUILanguagesW-0x80000000 r=0 e=1004 count=0 lparam=same list=[]
+observe info-EnumUILanguagesA-0x80000000 r=0 e=1004 count=0 lparam=same list=[]
+observe info-IsValidLanguageGroup-0x0-0x0 r=0 e=0
+observe info-IsValidLanguageGroup-0x0-0x1 r=0 e=0
+observe info-IsValidLanguageGroup-0x0-0x2 r=0 e=0
+observe info-IsValidLanguageGroup-0x0-0x3 r=0 e=0
+observe info-IsValidLanguageGroup-0x1-0x0 r=1 e=0
+observe info-IsValidLanguageGroup-0x1-0x1 r=1 e=0
+observe info-IsValidLanguageGroup-0x1-0x2 r=1 e=0
+observe info-IsValidLanguageGroup-0x1-0x3 r=0 e=0
+observe info-IsValidLanguageGroup-0x2-0x0 r=1 e=0
+observe info-IsValidLanguageGroup-0x2-0x1 r=1 e=0
+observe info-IsValidLanguageGroup-0x2-0x2 r=1 e=0
+observe info-IsValidLanguageGroup-0x2-0x3 r=0 e=0
+observe info-IsValidLanguageGroup-0x7-0x0 r=1 e=0
+observe info-IsValidLanguageGroup-0x7-0x1 r=1 e=0
+observe info-IsValidLanguageGroup-0x7-0x2 r=1 e=0
+observe info-IsValidLanguageGroup-0x7-0x3 r=0 e=0
+observe info-IsValidLanguageGroup-0xa-0x0 r=1 e=0
+observe info-IsValidLanguageGroup-0xa-0x1 r=1 e=0
+observe info-IsValidLanguageGroup-0xa-0x2 r=1 e=0
+observe info-IsValidLanguageGroup-0xa-0x3 r=0 e=0
+observe info-IsValidLanguageGroup-0x11-0x0 r=1 e=0
+observe info-IsValidLanguageGroup-0x11-0x1 r=1 e=0
+observe info-IsValidLanguageGroup-0x11-0x2 r=1 e=0
+observe info-IsValidLanguageGroup-0x11-0x3 r=0 e=0
+observe info-IsValidLanguageGroup-0x12-0x0 r=0 e=0
+observe info-IsValidLanguageGroup-0x12-0x1 r=0 e=0
+observe info-IsValidLanguageGroup-0x12-0x2 r=0 e=0
+observe info-IsValidLanguageGroup-0x12-0x3 r=0 e=0
+observe info-IsValidLanguageGroup-0xffff-0x0 r=0 e=0
+observe info-IsValidLanguageGroup-0xffff-0x1 r=0 e=0
+observe info-IsValidLanguageGroup-0xffff-0x2 r=0 e=0
+observe info-IsValidLanguageGroup-0xffff-0x3 r=0 e=0
+observe info-EnumLanguageGroupLocalesW-0x1-0x0 r=1 e=0 count=159 lparam=same fnv=0x42607823712a772f first=[0x1:0x403:00000403,0x1:0x406:00000406,0x1:0x407:00000407,0x1:0x409:00000409]
+observe info-EnumLanguageGroupLocalesA-0x1-0x0 r=1 e=0 count=159 lparam=same fnv=0x42607823712a772f first=[0x1:0x403:00000403,0x1:0x406:00000406,0x1:0x407:00000407,0x1:0x409:00000409]
+observe info-EnumLanguageGroupLocalesW-0x1-0x1 r=0 e=1004 count=0 lparam=same fnv=0xcbf29ce484222325 first=[]
+observe info-EnumLanguageGroupLocalesA-0x1-0x1 r=0 e=1004 count=0 lparam=same fnv=0xcbf29ce484222325 first=[]
+observe info-EnumLanguageGroupLocalesW-0x7-0x0 r=1 e=0 count=2 lparam=same fnv=0x266d741e51f639f1 first=[0x7:0x411:00000411,0x7:0x40411:00040411]
+observe info-EnumLanguageGroupLocalesA-0x7-0x0 r=1 e=0 count=2 lparam=same fnv=0x266d741e51f639f1 first=[0x7:0x411:00000411,0x7:0x40411:00040411]
+observe info-EnumLanguageGroupLocalesW-0x7-0x1 r=0 e=1004 count=0 lparam=same fnv=0xcbf29ce484222325 first=[]
+observe info-EnumLanguageGroupLocalesA-0x7-0x1 r=0 e=1004 count=0 lparam=same fnv=0xcbf29ce484222325 first=[]
+observe info-EnumLanguageGroupLocalesW-0x11-0x0 r=1 e=0 count=1 lparam=same fnv=0x1045edbff29a1d9a first=[0x11:0x42b:0000042b]
+observe info-EnumLanguageGroupLocalesA-0x11-0x0 r=1 e=0 count=1 lparam=same fnv=0x1045edbff29a1d9a first=[0x11:0x42b:0000042b]
+observe info-EnumLanguageGroupLocalesW-0x11-0x1 r=0 e=1004 count=0 lparam=same fnv=0xcbf29ce484222325 first=[]
+observe info-EnumLanguageGroupLocalesA-0x11-0x1 r=0 e=1004 count=0 lparam=same fnv=0xcbf29ce484222325 first=[]
+observe info-EnumLanguageGroupLocalesW-0x99-0x0 r=0 e=87 count=0 lparam=same fnv=0xcbf29ce484222325 first=[]
+observe info-EnumLanguageGroupLocalesA-0x99-0x0 r=0 e=87 count=0 lparam=same fnv=0xcbf29ce484222325 first=[]
+observe info-EnumLanguageGroupLocalesW-0x99-0x1 r=0 e=87 count=0 lparam=same fnv=0xcbf29ce484222325 first=[]
+observe info-EnumLanguageGroupLocalesA-0x99-0x1 r=0 e=87 count=0 lparam=same fnv=0xcbf29ce484222325 first=[]
+observe info-VerLanguageNameW-kernel32-0x0-0 r=0 e=0 data=[]
+observe info-VerLanguageNameA-kernel32-0x0-0 r=0 e=0 data=[]
+observe info-VerLanguageNameW-kernel32-0x0-1 r=0 e=0 data=[]
+observe info-VerLanguageNameA-kernel32-0x0-1 r=0 e=0 data=[\u0000]
+observe info-VerLanguageNameW-kernel32-0x0-8 r=7 e=0 data=[Languag\u0000]
+observe info-VerLanguageNameA-kernel32-0x0-8 r=7 e=0 data=[Languag\u0000]
+observe info-VerLanguageNameW-kernel32-0x0-128 r=16 e=0 data=[Language Neutral\u0000]
+observe info-VerLanguageNameA-kernel32-0x0-128 r=16 e=0 data=[Language Neutral\u0000]
+observe info-VerLanguageNameW-kernel32-0x409-0 r=0 e=0 data=[]
+observe info-VerLanguageNameA-kernel32-0x409-0 r=0 e=0 data=[]
+observe info-VerLanguageNameW-kernel32-0x409-1 r=0 e=0 data=[]
+observe info-VerLanguageNameA-kernel32-0x409-1 r=0 e=0 data=[\u0000]
+observe info-VerLanguageNameW-kernel32-0x409-8 r=7 e=0 data=[English\u0000]
+observe info-VerLanguageNameA-kernel32-0x409-8 r=7 e=0 data=[English\u0000]
+observe info-VerLanguageNameW-kernel32-0x409-128 r=23 e=0 data=[English (United States)\u0000]
+observe info-VerLanguageNameA-kernel32-0x409-128 r=23 e=0 data=[English (United States)\u0000]
+observe info-VerLanguageNameW-kernel32-0x410-0 r=0 e=0 data=[]
+observe info-VerLanguageNameA-kernel32-0x410-0 r=0 e=0 data=[]
+observe info-VerLanguageNameW-kernel32-0x410-1 r=0 e=0 data=[]
+observe info-VerLanguageNameA-kernel32-0x410-1 r=0 e=0 data=[\u0000]
+observe info-VerLanguageNameW-kernel32-0x410-8 r=7 e=0 data=[Italian\u0000]
+observe info-VerLanguageNameA-kernel32-0x410-8 r=7 e=0 data=[Italian\u0000]
+observe info-VerLanguageNameW-kernel32-0x410-128 r=15 e=0 data=[Italian (Italy)\u0000]
+observe info-VerLanguageNameA-kernel32-0x410-128 r=15 e=0 data=[Italian (Italy)\u0000]
+observe info-VerLanguageNameW-kernel32-0x804-0 r=0 e=0 data=[]
+observe info-VerLanguageNameA-kernel32-0x804-0 r=0 e=0 data=[]
+observe info-VerLanguageNameW-kernel32-0x804-1 r=0 e=0 data=[]
+observe info-VerLanguageNameA-kernel32-0x804-1 r=0 e=0 data=[\u0000]
+observe info-VerLanguageNameW-kernel32-0x804-8 r=7 e=0 data=[Chinese\u0000]
+observe info-VerLanguageNameA-kernel32-0x804-8 r=7 e=0 data=[Chinese\u0000]
+observe info-VerLanguageNameW-kernel32-0x804-128 r=36 e=0 data=[Chinese (Simplified, Mainland China)\u0000]
+observe info-VerLanguageNameA-kernel32-0x804-128 r=36 e=0 data=[Chinese (Simplified, Mainland China)\u0000]
+observe info-VerLanguageNameW-kernel32-0x1234-0 r=0 e=0 data=[]
+observe info-VerLanguageNameA-kernel32-0x1234-0 r=0 e=0 data=[]
+observe info-VerLanguageNameW-kernel32-0x1234-1 r=0 e=0 data=[]
+observe info-VerLanguageNameA-kernel32-0x1234-1 r=0 e=0 data=[\u0000]
+observe info-VerLanguageNameW-kernel32-0x1234-8 r=7 e=0 data=[Languag\u0000]
+observe info-VerLanguageNameA-kernel32-0x1234-8 r=7 e=0 data=[Languag\u0000]
+observe info-VerLanguageNameW-kernel32-0x1234-128 r=16 e=0 data=[Language Neutral\u0000]
+observe info-VerLanguageNameA-kernel32-0x1234-128 r=16 e=0 data=[Language Neutral\u0000]
+observe info-VerLanguageNameW-kernel32-0xffff-0 r=0 e=0 data=[]
+observe info-VerLanguageNameA-kernel32-0xffff-0 r=0 e=0 data=[]
+observe info-VerLanguageNameW-kernel32-0xffff-1 r=0 e=0 data=[]
+observe info-VerLanguageNameA-kernel32-0xffff-1 r=0 e=0 data=[\u0000]
+observe info-VerLanguageNameW-kernel32-0xffff-8 r=7 e=0 data=[Languag\u0000]
+observe info-VerLanguageNameA-kernel32-0xffff-8 r=7 e=0 data=[Languag\u0000]
+observe info-VerLanguageNameW-kernel32-0xffff-128 r=16 e=0 data=[Language Neutral\u0000]
+observe info-VerLanguageNameA-kernel32-0xffff-128 r=16 e=0 data=[Language Neutral\u0000]
+observe info-VerLanguageNameW-kernelbase-0x0-0 r=0 e=0 data=[]
+observe info-VerLanguageNameA-kernelbase-0x0-0 r=0 e=0 data=[]
+observe info-VerLanguageNameW-kernelbase-0x0-1 r=0 e=0 data=[]
+observe info-VerLanguageNameA-kernelbase-0x0-1 r=0 e=0 data=[\u0000]
+observe info-VerLanguageNameW-kernelbase-0x0-8 r=7 e=0 data=[Languag\u0000]
+observe info-VerLanguageNameA-kernelbase-0x0-8 r=7 e=0 data=[Languag\u0000]
+observe info-VerLanguageNameW-kernelbase-0x0-128 r=16 e=0 data=[Language Neutral\u0000]
+observe info-VerLanguageNameA-kernelbase-0x0-128 r=16 e=0 data=[Language Neutral\u0000]
+observe info-VerLanguageNameW-kernelbase-0x409-0 r=0 e=0 data=[]
+observe info-VerLanguageNameA-kernelbase-0x409-0 r=0 e=0 data=[]
+observe info-VerLanguageNameW-kernelbase-0x409-1 r=0 e=0 data=[]
+observe info-VerLanguageNameA-kernelbase-0x409-1 r=0 e=0 data=[\u0000]
+observe info-VerLanguageNameW-kernelbase-0x409-8 r=7 e=0 data=[English\u0000]
+observe info-VerLanguageNameA-kernelbase-0x409-8 r=7 e=0 data=[English\u0000]
+observe info-VerLanguageNameW-kernelbase-0x409-128 r=23 e=0 data=[English (United States)\u0000]
+observe info-VerLanguageNameA-kernelbase-0x409-128 r=23 e=0 data=[English (United States)\u0000]
+observe info-VerLanguageNameW-kernelbase-0x410-0 r=0 e=0 data=[]
+observe info-VerLanguageNameA-kernelbase-0x410-0 r=0 e=0 data=[]
+observe info-VerLanguageNameW-kernelbase-0x410-1 r=0 e=0 data=[]
+observe info-VerLanguageNameA-kernelbase-0x410-1 r=0 e=0 data=[\u0000]
+observe info-VerLanguageNameW-kernelbase-0x410-8 r=7 e=0 data=[Italian\u0000]
+observe info-VerLanguageNameA-kernelbase-0x410-8 r=7 e=0 data=[Italian\u0000]
+observe info-VerLanguageNameW-kernelbase-0x410-128 r=15 e=0 data=[Italian (Italy)\u0000]
+observe info-VerLanguageNameA-kernelbase-0x410-128 r=15 e=0 data=[Italian (Italy)\u0000]
+observe info-VerLanguageNameW-kernelbase-0x804-0 r=0 e=0 data=[]
+observe info-VerLanguageNameA-kernelbase-0x804-0 r=0 e=0 data=[]
+observe info-VerLanguageNameW-kernelbase-0x804-1 r=0 e=0 data=[]
+observe info-VerLanguageNameA-kernelbase-0x804-1 r=0 e=0 data=[\u0000]
+observe info-VerLanguageNameW-kernelbase-0x804-8 r=7 e=0 data=[Chinese\u0000]
+observe info-VerLanguageNameA-kernelbase-0x804-8 r=7 e=0 data=[Chinese\u0000]
+observe info-VerLanguageNameW-kernelbase-0x804-128 r=36 e=0 data=[Chinese (Simplified, Mainland China)\u0000]
+observe info-VerLanguageNameA-kernelbase-0x804-128 r=36 e=0 data=[Chinese (Simplified, Mainland China)\u0000]
+observe info-VerLanguageNameW-kernelbase-0x1234-0 r=0 e=0 data=[]
+observe info-VerLanguageNameA-kernelbase-0x1234-0 r=0 e=0 data=[]
+observe info-VerLanguageNameW-kernelbase-0x1234-1 r=0 e=0 data=[]
+observe info-VerLanguageNameA-kernelbase-0x1234-1 r=0 e=0 data=[\u0000]
+observe info-VerLanguageNameW-kernelbase-0x1234-8 r=7 e=0 data=[Languag\u0000]
+observe info-VerLanguageNameA-kernelbase-0x1234-8 r=7 e=0 data=[Languag\u0000]
+observe info-VerLanguageNameW-kernelbase-0x1234-128 r=16 e=0 data=[Language Neutral\u0000]
+observe info-VerLanguageNameA-kernelbase-0x1234-128 r=16 e=0 data=[Language Neutral\u0000]
+observe info-VerLanguageNameW-kernelbase-0xffff-0 r=0 e=0 data=[]
+observe info-VerLanguageNameA-kernelbase-0xffff-0 r=0 e=0 data=[]
+observe info-VerLanguageNameW-kernelbase-0xffff-1 r=0 e=0 data=[]
+observe info-VerLanguageNameA-kernelbase-0xffff-1 r=0 e=0 data=[\u0000]
+observe info-VerLanguageNameW-kernelbase-0xffff-8 r=7 e=0 data=[Languag\u0000]
+observe info-VerLanguageNameA-kernelbase-0xffff-8 r=7 e=0 data=[Languag\u0000]
+observe info-VerLanguageNameW-kernelbase-0xffff-128 r=16 e=0 data=[Language Neutral\u0000]
+observe info-VerLanguageNameA-kernelbase-0xffff-128 r=16 e=0 data=[Language Neutral\u0000]
+observe info-VerLanguageNameW-version-0x0-0 r=0 e=0 data=[]
+observe info-VerLanguageNameA-version-0x0-0 r=0 e=0 data=[]
+observe info-VerLanguageNameW-version-0x0-1 r=0 e=0 data=[]
+observe info-VerLanguageNameA-version-0x0-1 r=0 e=0 data=[\u0000]
+observe info-VerLanguageNameW-version-0x0-8 r=7 e=0 data=[Languag\u0000]
+observe info-VerLanguageNameA-version-0x0-8 r=7 e=0 data=[Languag\u0000]
+observe info-VerLanguageNameW-version-0x0-128 r=16 e=0 data=[Language Neutral\u0000]
+observe info-VerLanguageNameA-version-0x0-128 r=16 e=0 data=[Language Neutral\u0000]
+observe info-VerLanguageNameW-version-0x409-0 r=0 e=0 data=[]
+observe info-VerLanguageNameA-version-0x409-0 r=0 e=0 data=[]
+observe info-VerLanguageNameW-version-0x409-1 r=0 e=0 data=[]
+observe info-VerLanguageNameA-version-0x409-1 r=0 e=0 data=[\u0000]
+observe info-VerLanguageNameW-version-0x409-8 r=7 e=0 data=[English\u0000]
+observe info-VerLanguageNameA-version-0x409-8 r=7 e=0 data=[English\u0000]
+observe info-VerLanguageNameW-version-0x409-128 r=23 e=0 data=[English (United States)\u0000]
+observe info-VerLanguageNameA-version-0x409-128 r=23 e=0 data=[English (United States)\u0000]
+observe info-VerLanguageNameW-version-0x410-0 r=0 e=0 data=[]
+observe info-VerLanguageNameA-version-0x410-0 r=0 e=0 data=[]
+observe info-VerLanguageNameW-version-0x410-1 r=0 e=0 data=[]
+observe info-VerLanguageNameA-version-0x410-1 r=0 e=0 data=[\u0000]
+observe info-VerLanguageNameW-version-0x410-8 r=7 e=0 data=[Italian\u0000]
+observe info-VerLanguageNameA-version-0x410-8 r=7 e=0 data=[Italian\u0000]
+observe info-VerLanguageNameW-version-0x410-128 r=15 e=0 data=[Italian (Italy)\u0000]
+observe info-VerLanguageNameA-version-0x410-128 r=15 e=0 data=[Italian (Italy)\u0000]
+observe info-VerLanguageNameW-version-0x804-0 r=0 e=0 data=[]
+observe info-VerLanguageNameA-version-0x804-0 r=0 e=0 data=[]
+observe info-VerLanguageNameW-version-0x804-1 r=0 e=0 data=[]
+observe info-VerLanguageNameA-version-0x804-1 r=0 e=0 data=[\u0000]
+observe info-VerLanguageNameW-version-0x804-8 r=7 e=0 data=[Chinese\u0000]
+observe info-VerLanguageNameA-version-0x804-8 r=7 e=0 data=[Chinese\u0000]
+observe info-VerLanguageNameW-version-0x804-128 r=36 e=0 data=[Chinese (Simplified, Mainland China)\u0000]
+observe info-VerLanguageNameA-version-0x804-128 r=36 e=0 data=[Chinese (Simplified, Mainland China)\u0000]
+observe info-VerLanguageNameW-version-0x1234-0 r=0 e=0 data=[]
+observe info-VerLanguageNameA-version-0x1234-0 r=0 e=0 data=[]
+observe info-VerLanguageNameW-version-0x1234-1 r=0 e=0 data=[]
+observe info-VerLanguageNameA-version-0x1234-1 r=0 e=0 data=[\u0000]
+observe info-VerLanguageNameW-version-0x1234-8 r=7 e=0 data=[Languag\u0000]
+observe info-VerLanguageNameA-version-0x1234-8 r=7 e=0 data=[Languag\u0000]
+observe info-VerLanguageNameW-version-0x1234-128 r=16 e=0 data=[Language Neutral\u0000]
+observe info-VerLanguageNameA-version-0x1234-128 r=16 e=0 data=[Language Neutral\u0000]
+observe info-VerLanguageNameW-version-0xffff-0 r=0 e=0 data=[]
+observe info-VerLanguageNameA-version-0xffff-0 r=0 e=0 data=[]
+observe info-VerLanguageNameW-version-0xffff-1 r=0 e=0 data=[]
+observe info-VerLanguageNameA-version-0xffff-1 r=0 e=0 data=[\u0000]
+observe info-VerLanguageNameW-version-0xffff-8 r=7 e=0 data=[Languag\u0000]
+observe info-VerLanguageNameA-version-0xffff-8 r=7 e=0 data=[Languag\u0000]
+observe info-VerLanguageNameW-version-0xffff-128 r=16 e=0 data=[Language Neutral\u0000]
+observe info-VerLanguageNameA-version-0xffff-128 r=16 e=0 data=[Language Neutral\u0000]
+observe info-GetAcceptLanguagesW-shlwapi-0 hr=0x8007010a e=266 cch=0 data=[]
+observe info-GetAcceptLanguagesA-shlwapi-0 hr=0x8007010a e=266 cch=0 data=[]
+observe info-GetAcceptLanguagesW-shlwapi-1 hr=0x8007010a e=266 cch=0 data=[\u0000]
+observe info-GetAcceptLanguagesA-shlwapi-1 hr=0x8007010a e=266 cch=0 data=[]
+observe info-GetAcceptLanguagesW-shlwapi-5 hr=0x8007010a e=266 cch=0 data=[en-U\u0000]
+observe info-GetAcceptLanguagesA-shlwapi-5 hr=0x8007010a e=266 cch=0 data=[]
+observe info-GetAcceptLanguagesW-shlwapi-6 hr=0x0 e=0 cch=5 data=[en-US\u0000]
+observe info-GetAcceptLanguagesA-shlwapi-6 hr=0x0 e=0 cch=5 data=[en-US\u0000]
+observe info-GetAcceptLanguagesW-shlwapi-64 hr=0x0 e=0 cch=5 data=[en-US\u0000]
+observe info-GetAcceptLanguagesA-shlwapi-64 hr=0x0 e=0 cch=5 data=[en-US\u0000\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u0000]
+observe info-GetAcceptLanguagesW-shlwapi-nullbuf hr=0x80070002 e=0 cch=85 data=[]
+observe info-GetAcceptLanguagesA-shlwapi-nullbuf hr=0x80070002 e=0 cch=85 data=[]
+observe info-GetAcceptLanguagesW-shlwapi-nullcch hr=0x80070057 e=0 cch=64 data=[]
+observe info-GetAcceptLanguagesA-shlwapi-nullcch hr=0x80070057 e=0 cch=64 data=[]
+observe info-GetAcceptLanguagesW-kernelbase-0 hr=0x8007010a e=266 cch=0 data=[]
+observe info-GetAcceptLanguagesA-kernelbase-0 hr=0x8007010a e=266 cch=0 data=[]
+observe info-GetAcceptLanguagesW-kernelbase-1 hr=0x8007010a e=266 cch=0 data=[\u0000]
+observe info-GetAcceptLanguagesA-kernelbase-1 hr=0x8007010a e=266 cch=0 data=[]
+observe info-GetAcceptLanguagesW-kernelbase-5 hr=0x8007010a e=266 cch=0 data=[en-U\u0000]
+observe info-GetAcceptLanguagesA-kernelbase-5 hr=0x8007010a e=266 cch=0 data=[]
+observe info-GetAcceptLanguagesW-kernelbase-6 hr=0x0 e=0 cch=5 data=[en-US\u0000]
+observe info-GetAcceptLanguagesA-kernelbase-6 hr=0x0 e=0 cch=5 data=[en-US\u0000]
+observe info-GetAcceptLanguagesW-kernelbase-64 hr=0x0 e=0 cch=5 data=[en-US\u0000]
+observe info-GetAcceptLanguagesA-kernelbase-64 hr=0x0 e=0 cch=5 data=[en-US\u0000\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u00aa\u0000]
+observe info-GetAcceptLanguagesW-kernelbase-nullbuf hr=0x80070002 e=0 cch=85 data=[]
+observe info-GetAcceptLanguagesA-kernelbase-nullbuf hr=0x80070002 e=0 cch=85 data=[]
+observe info-GetAcceptLanguagesW-kernelbase-nullcch hr=0x80070057 e=0 cch=64 data=[]
+observe info-GetAcceptLanguagesA-kernelbase-nullcch hr=0x80070057 e=0 cch=64 data=[]
+observe info-NotifyUILanguageChange-same r=0 e=87 status=0xc000000d
+observe info-NotifyUILanguageChange-null r=0 e=87 status=0xc000000d
+observe info-NotifyUILanguageChange-nullstatus r=0 e=87 status=0xcccccccc
+observe begin-teb 
+observe teb-initial nonzero=0x17c8
+observe teb-set-one r=1 changed=0x17d0:0x3f
+observe teb-set-one-0x17d0 before=zero after=ptr heap=default busy=1 off=0 size=94
+observe teb-set-two r=1 changed=0x17d0:0x3
+observe teb-set-two-0x17d0 before=ptr after=ptr heap=default busy=1 off=0 size=94
+observe teb-query-thread-merged r=1 changed=0x17d8:0x3f,0x17e0:0x3e,0x17e8:0x1
+observe teb-query-thread-merged-0x17d8 before=zero after=ptr heap=default busy=1 off=0 size=16
+observe teb-query-thread-merged-0x17e0 before=zero after=ptr heap=default busy=1 off=0 size=214
+observe teb-query-thread-merged-0x17e8 before=zero after=small:0x1
+observe teb-query-user r=1 changed=-
+observe teb-tui-0x410 r=1040 changed=0x17d0:0x1
+observe teb-tui-0x410-0x17d0 before=ptr after=ptr heap=default busy=1 off=0 size=94
+observe teb-clear r=1 changed=0x17d0:0x3f
+observe teb-clear-0x17d0 before=ptr after=zero
+observe teb-tui-0 r=1033 changed=0x17e0:0x3
+observe teb-tui-0-0x17e0 before=ptr after=ptr heap=default busy=1 off=0 size=214
+observe teb-set-again r=1 changed=0x17d0:0x3f
+observe teb-set-again-0x17d0 before=zero after=ptr heap=default busy=1 off=0 size=94
+observe teb-clear-again r=1 changed=0x17d0:0x3f
+observe teb-clear-again-0x17d0 before=ptr after=zero
+observe teb-cleanup-start r=0 changed=-
+observe teb-cleanup-set r=1 changed=0x17d0:0x3f
+observe teb-cleanup-set-0x17d0 before=zero after=ptr heap=default busy=1 off=0 size=94
+observe teb-cleanup r=0 changed=0x17d0:0x3f
+observe teb-cleanup-0x17d0 before=ptr after=zero
+observe teb-cleanup-thread r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe begin-set 
+observe set-initial-thread r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe set-initial-merged r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe set-initial-process r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe set-initial-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-initial-tui 0x409
+observe set-initial-child r=1 e=0 n=2 data=[en-US\u0000en\u0000\u0000] tui=0x409
+observe set-one r=1 e=0 num=1
+observe set-one-thread r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe set-one-merged r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe set-one-process r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe set-one-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-one-tui 0x409
+observe set-one-child r=1 e=0 n=2 data=[en-US\u0000en\u0000\u0000] tui=0x409
+observe set-two r=1 e=0 num=2
+observe set-two-thread r=1 e=0 n=3 cch=16 data=[en-US\u0000en\u0000en-GB\u0000\u0000]
+observe set-two-merged r=1 e=0 n=3 cch=16 data=[en-US\u0000en\u0000en-GB\u0000\u0000]
+observe set-two-process r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe set-two-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-two-tui 0x409
+observe set-two-child r=1 e=0 n=2 data=[en-US\u0000en\u0000\u0000] tui=0x409
+observe set-six r=1 e=0 num=5
+observe set-six-thread r=1 e=0 n=6 cch=34 data=[en-US\u0000en\u0000en-GB\u0000de-DE\u0000fr-FR\u0000it-IT\u0000\u0000]
+observe set-six-merged r=1 e=0 n=9 cch=43 data=[en-US\u0000en\u0000en-GB\u0000de-DE\u0000de\u0000fr-FR\u0000fr\u0000it-IT\u0000it\u0000\u0000]
+observe set-six-process r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe set-six-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-six-tui 0x409
+observe set-six-child r=1 e=0 n=2 data=[en-US\u0000en\u0000\u0000] tui=0x409
+observe set-id r=1 e=0 num=2
+observe set-id-thread r=1 e=0 n=3 cch=16 data=[en-US\u0000en\u0000it-IT\u0000\u0000]
+observe set-id-merged r=1 e=0 n=4 cch=19 data=[en-US\u0000en\u0000it-IT\u0000it\u0000\u0000]
+observe set-id-process r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe set-id-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-id-tui 0x409
+observe set-id-child r=1 e=0 n=2 data=[en-US\u0000en\u0000\u0000] tui=0x409
+observe set-notinstalled r=1 e=0 num=1
+observe set-notinstalled-thread r=1 e=0 n=3 cch=16 data=[it-IT\u0000en-US\u0000en\u0000\u0000]
+observe set-notinstalled-merged r=1 e=0 n=4 cch=19 data=[it-IT\u0000it\u0000en-US\u0000en\u0000\u0000]
+observe set-notinstalled-process r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe set-notinstalled-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-notinstalled-tui 0x410
+observe set-notinstalled-child r=1 e=0 n=2 data=[en-US\u0000en\u0000\u0000] tui=0x409
+observe set-invalid r=0 e=31 num=3435973836
+observe set-invalid-thread r=1 e=0 n=3 cch=16 data=[it-IT\u0000en-US\u0000en\u0000\u0000]
+observe set-invalid-merged r=1 e=0 n=4 cch=19 data=[it-IT\u0000it\u0000en-US\u0000en\u0000\u0000]
+observe set-invalid-process r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe set-invalid-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-invalid-tui 0x410
+observe set-invalid-child r=1 e=0 n=2 data=[en-US\u0000en\u0000\u0000] tui=0x409
+observe set-duplicate r=1 e=0 num=1
+observe set-duplicate-thread r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe set-duplicate-merged r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe set-duplicate-process r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe set-duplicate-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-duplicate-tui 0x409
+observe set-duplicate-child r=1 e=0 n=2 data=[en-US\u0000en\u0000\u0000] tui=0x409
+observe set-empty r=1 e=0 num=3435973836
+observe set-empty-thread r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe set-empty-merged r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe set-empty-process r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe set-empty-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-empty-tui 0x409
+observe set-empty-child r=1 e=0 n=2 data=[en-US\u0000en\u0000\u0000] tui=0x409
+observe set-pre-null r=1 e=0 num=1
+observe set-pre-null-thread r=1 e=0 n=3 cch=16 data=[de-DE\u0000en-US\u0000en\u0000\u0000]
+observe set-pre-null-merged r=1 e=0 n=4 cch=19 data=[de-DE\u0000de\u0000en-US\u0000en\u0000\u0000]
+observe set-pre-null-process r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe set-pre-null-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-pre-null-tui 0x407
+observe set-pre-null-child r=1 e=0 n=2 data=[en-US\u0000en\u0000\u0000] tui=0x409
+observe set-null r=1 e=0 num=3435973836
+observe set-null-thread r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe set-null-merged r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe set-null-process r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe set-null-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-null-tui 0x409
+observe set-null-child r=1 e=0 n=2 data=[en-US\u0000en\u0000\u0000] tui=0x409
+observe set-pre-reset r=1 e=0 num=1
+observe set-pre-reset-thread r=1 e=0 n=3 cch=16 data=[de-DE\u0000en-US\u0000en\u0000\u0000]
+observe set-pre-reset-merged r=1 e=0 n=4 cch=19 data=[de-DE\u0000de\u0000en-US\u0000en\u0000\u0000]
+observe set-pre-reset-process r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe set-pre-reset-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-pre-reset-tui 0x407
+observe set-pre-reset-child r=1 e=0 n=2 data=[en-US\u0000en\u0000\u0000] tui=0x409
+observe set-reset-filters r=1 e=0 num=3435973836
+observe set-reset-filters-thread r=1 e=0 n=3 cch=16 data=[de-DE\u0000en-US\u0000en\u0000\u0000]
+observe set-reset-filters-merged r=1 e=0 n=4 cch=19 data=[de-DE\u0000de\u0000en-US\u0000en\u0000\u0000]
+observe set-reset-filters-process r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe set-reset-filters-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-reset-filters-tui 0x407
+observe set-reset-filters-child r=1 e=0 n=2 data=[en-US\u0000en\u0000\u0000] tui=0x409
+observe set-flags0 r=1 e=0 num=1
+observe set-flags0-thread r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe set-flags0-merged r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe set-flags0-process r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe set-flags0-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-flags0-tui 0x409
+observe set-flags0-child r=1 e=0 n=2 data=[en-US\u0000en\u0000\u0000] tui=0x409
+observe set-both-forms r=0 e=87 num=3435973836
+observe set-both-forms-thread r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe set-both-forms-merged r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe set-both-forms-process r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe set-both-forms-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-both-forms-tui 0x409
+observe set-both-forms-child r=1 e=0 n=2 data=[en-US\u0000en\u0000\u0000] tui=0x409
+observe set-console-filter r=0 e=87 num=3435973836
+observe set-console-filter-thread r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe set-console-filter-merged r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe set-console-filter-process r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe set-console-filter-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-console-filter-tui 0x409
+observe set-console-filter-child r=1 e=0 n=2 data=[en-US\u0000en\u0000\u0000] tui=0x409
+observe set-complex-filter r=0 e=87 num=3435973836
+observe set-complex-filter-thread r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe set-complex-filter-merged r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe set-complex-filter-process r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe set-complex-filter-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-complex-filter-tui 0x409
+observe set-complex-filter-child r=1 e=0 n=2 data=[en-US\u0000en\u0000\u0000] tui=0x409
+observe set-undefined-bit r=0 e=87 num=3435973836
+observe set-undefined-bit-thread r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe set-undefined-bit-merged r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe set-undefined-bit-process r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe set-undefined-bit-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-undefined-bit-tui 0x409
+observe set-undefined-bit-child r=1 e=0 n=2 data=[en-US\u0000en\u0000\u0000] tui=0x409
+observe set-nullnum r=1 e=0 num=3435973836
+observe set-nullnum-thread r=1 e=0 n=3 cch=16 data=[de-DE\u0000en-US\u0000en\u0000\u0000]
+observe set-nullnum-merged r=1 e=0 n=4 cch=19 data=[de-DE\u0000de\u0000en-US\u0000en\u0000\u0000]
+observe set-nullnum-process r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe set-nullnum-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-nullnum-tui 0x407
+observe set-nullnum-child r=1 e=0 n=2 data=[en-US\u0000en\u0000\u0000] tui=0x409
+observe set-clear r=1 e=0 num=3435973836
+observe set-clear-thread r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe set-clear-merged r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe set-clear-process r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe set-clear-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-clear-tui 0x409
+observe set-clear-child r=1 e=0 n=2 data=[en-US\u0000en\u0000\u0000] tui=0x409
+observe set-pre2 r=1 e=0 num=1
+observe set-pre2-thread r=1 e=0 n=3 cch=16 data=[de-DE\u0000en-US\u0000en\u0000\u0000]
+observe set-pre2-merged r=1 e=0 n=4 cch=19 data=[de-DE\u0000de\u0000en-US\u0000en\u0000\u0000]
+observe set-pre2-process r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe set-pre2-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-pre2-tui 0x407
+observe set-pre2-child r=1 e=0 n=2 data=[en-US\u0000en\u0000\u0000] tui=0x409
+observe set-set2 r=1 e=0 num=2 snap=set
+observe set-set2-thread r=1 e=0 n=4 cch=22 data=[it-IT\u0000fr-FR\u0000en-US\u0000en\u0000\u0000]
+observe set-set2-merged r=1 e=0 n=6 cch=28 data=[it-IT\u0000it\u0000fr-FR\u0000fr\u0000en-US\u0000en\u0000\u0000]
+observe set-set2-process r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe set-set2-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-set2-tui 0x410
+observe set-set2-child r=1 e=0 n=2 data=[en-US\u0000en\u0000\u0000] tui=0x409
+observe set-restore returned e=0
+observe set-restore-thread r=1 e=0 n=3 cch=16 data=[de-DE\u0000en-US\u0000en\u0000\u0000]
+observe set-restore-merged r=1 e=0 n=4 cch=19 data=[de-DE\u0000de\u0000en-US\u0000en\u0000\u0000]
+observe set-restore-process r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe set-restore-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-restore-tui 0x407
+observe set-restore-child r=1 e=0 n=2 data=[en-US\u0000en\u0000\u0000] tui=0x409
+observe set-set2-nosnap r=1 e=0 num=1
+observe set-set2-nosnap-thread r=1 e=0 n=3 cch=16 data=[en-GB\u0000en-US\u0000en\u0000\u0000]
+observe set-set2-nosnap-merged r=1 e=0 n=3 cch=16 data=[en-GB\u0000en\u0000en-US\u0000\u0000]
+observe set-set2-nosnap-process r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe set-set2-nosnap-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-set2-nosnap-tui 0x809
+observe set-set2-nosnap-child r=1 e=0 n=2 data=[en-US\u0000en\u0000\u0000] tui=0x409
+observe set-set2-null r=1 e=0 num=3435973836 snap=set
+observe set-set2-null-thread r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe set-set2-null-merged r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe set-set2-null-process r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe set-set2-null-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-set2-null-tui 0x409
+observe set-set2-null-child r=1 e=0 n=2 data=[en-US\u0000en\u0000\u0000] tui=0x409
+observe set-restore-null returned e=0
+observe set-restore-null-thread r=1 e=0 n=3 cch=16 data=[en-GB\u0000en-US\u0000en\u0000\u0000]
+observe set-restore-null-merged r=1 e=0 n=3 cch=16 data=[en-GB\u0000en\u0000en-US\u0000\u0000]
+observe set-restore-null-process r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe set-restore-null-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-restore-null-tui 0x809
+observe set-restore-null-child r=1 e=0 n=2 data=[en-US\u0000en\u0000\u0000] tui=0x409
+observe set-clear2 r=1 e=0 num=3435973836
+observe set-clear2-thread r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe set-clear2-merged r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe set-clear2-process r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe set-clear2-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-clear2-tui 0x409
+observe set-clear2-child r=1 e=0 n=2 data=[en-US\u0000en\u0000\u0000] tui=0x409
+observe set-tui-0 ret=0x409 e=0
+observe set-tui-0-thread r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe set-tui-0-merged r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe set-tui-0-process r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe set-tui-0-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-tui-0-tui 0x409
+observe set-tui-0-child r=1 e=0 n=2 data=[en-US\u0000en\u0000\u0000] tui=0x409
+observe set-tui-0x409 ret=0x409 e=0
+observe set-tui-0x409-thread r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe set-tui-0x409-merged r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe set-tui-0x409-process r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe set-tui-0x409-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-tui-0x409-tui 0x409
+observe set-tui-0x409-child r=1 e=0 n=2 data=[en-US\u0000en\u0000\u0000] tui=0x409
+observe set-tui-0x410 ret=0x410 e=0
+observe set-tui-0x410-thread r=1 e=0 n=3 cch=16 data=[it-IT\u0000en-US\u0000en\u0000\u0000]
+observe set-tui-0x410-merged r=1 e=0 n=4 cch=19 data=[it-IT\u0000it\u0000en-US\u0000en\u0000\u0000]
+observe set-tui-0x410-process r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe set-tui-0x410-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-tui-0x410-tui 0x410
+observe set-tui-0x410-child r=1 e=0 n=2 data=[en-US\u0000en\u0000\u0000] tui=0x409
+observe set-tui-0x1234 ret=0x410 e=2
+observe set-tui-0x1234-thread r=1 e=0 n=3 cch=16 data=[it-IT\u0000en-US\u0000en\u0000\u0000]
+observe set-tui-0x1234-merged r=1 e=0 n=4 cch=19 data=[it-IT\u0000it\u0000en-US\u0000en\u0000\u0000]
+observe set-tui-0x1234-process r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe set-tui-0x1234-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-tui-0x1234-tui 0x410
+observe set-tui-0x1234-child r=1 e=0 n=2 data=[en-US\u0000en\u0000\u0000] tui=0x409
+observe set-tui-0-again ret=0x410 e=0
+observe set-tui-0-again-thread r=1 e=0 n=3 cch=16 data=[it-IT\u0000en-US\u0000en\u0000\u0000]
+observe set-tui-0-again-merged r=1 e=0 n=4 cch=19 data=[it-IT\u0000it\u0000en-US\u0000en\u0000\u0000]
+observe set-tui-0-again-process r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe set-tui-0-again-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-tui-0-again-tui 0x410
+observe set-tui-0-again-child r=1 e=0 n=2 data=[en-US\u0000en\u0000\u0000] tui=0x409
+observe set-proc-de r=1 e=0 num=1
+observe set-proc-de-thread r=1 e=0 n=4 cch=22 data=[it-IT\u0000de-DE\u0000en-US\u0000en\u0000\u0000]
+observe set-proc-de-merged r=1 e=0 n=6 cch=28 data=[it-IT\u0000it\u0000de-DE\u0000de\u0000en-US\u0000en\u0000\u0000]
+observe set-proc-de-process r=1 e=0 n=1 cch=7 data=[de-DE\u0000\u0000]
+observe set-proc-de-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-proc-de-tui 0x410
+observe set-proc-de-child r=1 e=0 n=3 data=[de-DE\u0000en-US\u0000en\u0000\u0000] tui=0x407
+observe set-proc-thread-it r=1 e=0 num=1
+observe set-proc-thread-it-thread r=1 e=0 n=4 cch=22 data=[it-IT\u0000de-DE\u0000en-US\u0000en\u0000\u0000]
+observe set-proc-thread-it-merged r=1 e=0 n=6 cch=28 data=[it-IT\u0000it\u0000de-DE\u0000de\u0000en-US\u0000en\u0000\u0000]
+observe set-proc-thread-it-process r=1 e=0 n=1 cch=7 data=[de-DE\u0000\u0000]
+observe set-proc-thread-it-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-proc-thread-it-tui 0x410
+observe set-proc-thread-it-child r=1 e=0 n=3 data=[de-DE\u0000en-US\u0000en\u0000\u0000] tui=0x407
+observe set-proc-thread-clear r=1 e=0 num=3435973836
+observe set-proc-thread-clear-thread r=1 e=0 n=3 cch=16 data=[de-DE\u0000en-US\u0000en\u0000\u0000]
+observe set-proc-thread-clear-merged r=1 e=0 n=4 cch=19 data=[de-DE\u0000de\u0000en-US\u0000en\u0000\u0000]
+observe set-proc-thread-clear-process r=1 e=0 n=1 cch=7 data=[de-DE\u0000\u0000]
+observe set-proc-thread-clear-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-proc-thread-clear-tui 0x407
+observe set-proc-thread-clear-child r=1 e=0 n=3 data=[de-DE\u0000en-US\u0000en\u0000\u0000] tui=0x407
+observe set-proc-again r=1 e=0 num=2
+observe set-proc-again-thread r=1 e=0 n=3 cch=16 data=[fr-FR\u0000en-US\u0000en\u0000\u0000]
+observe set-proc-again-merged r=1 e=0 n=4 cch=19 data=[fr-FR\u0000fr\u0000en-US\u0000en\u0000\u0000]
+observe set-proc-again-process r=1 e=0 n=2 cch=13 data=[fr-FR\u0000en-US\u0000\u0000]
+observe set-proc-again-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-proc-again-tui 0x40c
+observe set-proc-again-child r=1 e=0 n=3 data=[fr-FR\u0000en-US\u0000en\u0000\u0000] tui=0x40c
+observe set-proc-id r=1 e=0 num=1
+observe set-proc-id-thread r=1 e=0 n=3 cch=16 data=[de-DE\u0000en-US\u0000en\u0000\u0000]
+observe set-proc-id-merged r=1 e=0 n=4 cch=19 data=[de-DE\u0000de\u0000en-US\u0000en\u0000\u0000]
+observe set-proc-id-process r=1 e=0 n=1 cch=7 data=[de-DE\u0000\u0000]
+observe set-proc-id-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-proc-id-tui 0x407
+observe set-proc-id-child r=1 e=0 n=3 data=[de-DE\u0000en-US\u0000en\u0000\u0000] tui=0x407
+observe set-proc-invalid r=0 e=31 num=3435973836
+observe set-proc-invalid-thread r=1 e=0 n=3 cch=16 data=[de-DE\u0000en-US\u0000en\u0000\u0000]
+observe set-proc-invalid-merged r=1 e=0 n=4 cch=19 data=[de-DE\u0000de\u0000en-US\u0000en\u0000\u0000]
+observe set-proc-invalid-process r=1 e=0 n=1 cch=7 data=[de-DE\u0000\u0000]
+observe set-proc-invalid-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-proc-invalid-tui 0x407
+observe set-proc-invalid-child r=1 e=0 n=3 data=[de-DE\u0000en-US\u0000en\u0000\u0000] tui=0x407
+observe set-proc-empty r=1 e=0 num=3435973836
+observe set-proc-empty-thread r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe set-proc-empty-merged r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe set-proc-empty-process r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe set-proc-empty-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-proc-empty-tui 0x409
+observe set-proc-empty-child r=1 e=0 n=2 data=[en-US\u0000en\u0000\u0000] tui=0x409
+observe set-proc-null r=1 e=0 num=3435973836
+observe set-proc-null-thread r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe set-proc-null-merged r=1 e=0 n=2 cch=10 data=[en-US\u0000en\u0000\u0000]
+observe set-proc-null-process r=1 e=0 n=3435973836 cch=2 data=[\u0000\u0000]
+observe set-proc-null-user r=1 e=0 n=1 cch=7 data=[en-US\u0000\u0000]
+observe set-proc-null-tui 0x409
+observe set-proc-null-child r=1 e=0 n=2 data=[en-US\u0000en\u0000\u0000] tui=0x409
+observe done
