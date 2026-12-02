@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-01
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D648
 - **Superseded by:** —
 
 **Decision.** Router probe run r4 observed the six paths D646 left to

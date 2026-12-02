@@ -330,7 +330,7 @@ on Windows Server 2025 and on minwine alike). The m9_bcrypt_asym case passes
 on Windows too, both ways: Windows accepts minwine's keys, signatures,
 ciphertexts and secrets. The three NUMS curves are left out
 (STATUS_NOT_IMPLEMENTED, the user's decision).
-The CNG configuration works as well (Task 39, in progress, D630 to D647):
+The CNG configuration works as well (Task 39, done, D630 to D648):
 contexts, their functions, function providers and properties, provider
 registration, resolution and change notification, kept in the prefix
 registry where Windows keeps them and seeded with Windows' defaults;

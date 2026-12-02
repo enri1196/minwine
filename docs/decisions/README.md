@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-636 entries: 625 active, 11 superseded.
+637 entries: 626 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -660,6 +660,7 @@ is in `claude.md`, section "Decisions".
 | D644 | M9 Task 39 slice 3c: router probe run r2 applied: open-time properties, object-buffer headers, images kept loaded, mixed handles and the NULL table (amends D641, D642, D643) | active | M9 | D645 | — | [D644-m9-task-39-slice-3c-router-probe-run-r2-applied-open-time-properties-object-buffer-headers-images-kept-loaded-mixed-handles-and-the-null-table-amends-d641-d642-d643.md](D644-m9-task-39-slice-3c-router-probe-run-r2-applied-open-time-properties-object-buffer-headers-images-kept-loaded-mixed-handles-and-the-null-table-amends-d641-d642-d643.md) |
 | D645 | M9 Task 39 slice 3d: router probe run r3 applied: object headers, wrappers in the caller's buffer, deferred close, compositions, the unnamed choice, and the m9_bcrypt_router case (amends D641, D642, D643, D644) | active | M9 | D646, D647 | — | [D645-m9-task-39-slice-3d-router-probe-run-r3-applied-object-headers-wrappers-in-the-caller-s-buffer-deferred-close-compositions-the-unnamed-choice-and-the-m9-bcrypt-router-case-amends-d641-d642-d643-d644.md](D645-m9-task-39-slice-3d-router-probe-run-r3-applied-object-headers-wrappers-in-the-caller-s-buffer-deferred-close-compositions-the-unnamed-choice-and-the-m9-bcrypt-router-case-amends-d641-d642-d643-d644.md) |
 | D646 | M9 Task 39 slice 3e: the router paths r3 did not reach: six probe families for r4, and minwine's answers until then (amends D645) | active | M9 | D647 | — | [D646-m9-task-39-slice-3e-the-router-paths-r3-did-not-reach-six-probe-families-for-r4-and-minwine-s-answers-until-then-amends-d645.md](D646-m9-task-39-slice-3e-the-router-paths-r3-did-not-reach-six-probe-families-for-r4-and-minwine-s-answers-until-then-amends-d645.md) |
-| D647 | M9 Task 39 slice 3f: router probe run r4 applied: multi-hash, PBKDF2, asymmetric signing, enumeration, object lengths and registration order (amends D645, D646) | active | M9 | — | — | [D647-m9-task-39-slice-3f-router-probe-run-r4-applied-multi-hash-pbkdf2-asymmetric-signing-enumeration-object-lengths-and-registration-order-amends-d645-d646.md](D647-m9-task-39-slice-3f-router-probe-run-r4-applied-multi-hash-pbkdf2-asymmetric-signing-enumeration-object-lengths-and-registration-order-amends-d645-d646.md) |
+| D647 | M9 Task 39 slice 3f: router probe run r4 applied: multi-hash, PBKDF2, asymmetric signing, enumeration, object lengths and registration order (amends D645, D646) | active | M9 | D648 | — | [D647-m9-task-39-slice-3f-router-probe-run-r4-applied-multi-hash-pbkdf2-asymmetric-signing-enumeration-object-lengths-and-registration-order-amends-d645-d646.md](D647-m9-task-39-slice-3f-router-probe-run-r4-applied-multi-hash-pbkdf2-asymmetric-signing-enumeration-object-lengths-and-registration-order-amends-d645-d646.md) |
+| D648 | M9 Task 39 close-out: the router case's native run r2 applied, the 60-name universe, the 13 partial rows, and the inferences that remain (amends D647) | active | M9 | — | — | [D648-m9-task-39-close-out-the-router-case-s-native-run-r2-applied-the-60-name-universe-the-13-partial-rows-and-the-inferences-that-remain-amends-d647.md](D648-m9-task-39-close-out-the-router-case-s-native-run-r2-applied-the-60-name-universe-the-13-partial-rows-and-the-inferences-that-remain-amends-d647.md) |
 
 <!-- index:end -->

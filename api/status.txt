@@ -2594,7 +2594,11 @@ bcrypt.dll BCryptDestroySecret                         tested   tests=cng::asym_
 bcrypt.dll BCryptEncapsulate                           tested   tests=cng::asym_pq_tests,cng::asym_composite_tests,conformance:m9_bcrypt_asym   # ML-KEM-512/768/1024 (FIPS 203 through ml-kem) and Composite-ML-KEM (composite-kem -10 to -23, r3), exact buffer sizes (r2 pq2-mlkem768-exact)
 bcrypt.dll BCryptDecapsulate                           tested   tests=cng::asym_pq_tests,cng::asym_composite_tests,conformance:m9_bcrypt_asym   # ML-KEM and Composite-ML-KEM with implicit rejection (r3's secrets reproduced), exact sizes, public keys refused
 
-# M9 Task 39 slices 2a and 2b (D630 to D639): the CNG configuration in the
+# M9 Task 39 (D630 to D648, done; D648 lists the partial rows' limits and
+# the inferences that remain): the six Get*Interface names are left out
+# (wontfix, D639 item 1); the third-party provider router of slices 3 to 3f
+# (D641 to D647) extends Task 35 to 38's rows, conformance:m9_bcrypt_router
+# replaying router probe run r4. Slices 2a and 2b: the CNG configuration in the
 # prefix registry where 26100 keeps it (Control\Cryptography\Configuration
 # and \Providers, seeded at level 10 from native run r1 less the runner
 # image's Azure HSM provider, D635 item 2, D639 item 2), read and written

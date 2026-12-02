@@ -19,9 +19,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   the winmm timers, and XAudio2 over FAudio), and
   the ledger rows those tasks owned but had left missing are implemented,
   except `CancelSynchronousIo` (D258/D260) and the private bridge rows (Task
-  47). Tasks 35 to 38 (bcrypt's provider model, hashes, symmetric and
-  asymmetric keys) are done and Task 39 (bcrypt's configuration and
-  providers) is in progress; Tasks 40 to 50 (the console, targets and
+  47). Tasks 35 to 39 (bcrypt's provider model, hashes, symmetric and
+  asymmetric keys, configuration and third-party providers) are done;
+  Tasks 40 to 50 (the console, targets and
   release work) are not started; graphics
   (M10) and game compatibility (M11) are not started.
 
@@ -456,8 +456,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     checks Windows' outputs under minwine and minwine's for Windows, and
     passes natively (case run r2, `native-windows`, D629).
     The three NUMS curves are left out (the user's decision, D626).
-- bcrypt's configuration and provider registration (M9 Task 39, in
-  progress, D630 to D647):
+- bcrypt's configuration and provider registration (M9 Task 39, done,
+  D630 to D648): all 60 exports of 26100's bcrypt.dll, 47 `tested` and 13
+  `partial` with their limits, the six Get*Interface names left out by
+  the user's decision (D648);
   - The 20 configuration functions (contexts, their functions, function
     providers and properties, resolution, registration and its queries),
     change notification, and `BCryptSetAuditingInterface`, in
