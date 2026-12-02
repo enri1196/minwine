@@ -14,7 +14,7 @@ mod imports;
 mod ptr;
 mod text;
 
-use imports as k;
+use imports::VirtualRegion;
 use nt_types::{RawCall, Sysno, window as op};
 
 guest_common::dll_entry!();
@@ -48,11 +48,6 @@ fn s(v: i32) -> u64 {
     i64::from(v) as u64
 }
 
-const CURRENT_PROCESS: u64 = u64::MAX;
-const MEM_COMMIT_RESERVE: u32 = 0x3000;
-const MEM_RELEASE: u32 = 0x8000;
-const PAGE_READWRITE: u32 = 4;
-
 /// Touch a BITMAPINFO the way Windows does: an unreadable one is an access
 /// violation in the caller (run r3, noaccess-info-exception), not an error.
 fn touch(info: u64) {
@@ -61,13 +56,10 @@ fn touch(info: u64) {
     }
 }
 
-/// Free DIB bits the host handed back: `free` is (base, size).
+/// Free DIB bits the host handed back: `free` is (base, size), the
+/// region `CreateDIBSection` gave the bitmap.
 fn free_bits(free: &[u64; 2]) {
-    if free[0] != 0 {
-        let mut base = free[0];
-        let mut size = 0u64;
-        k::NtFreeVirtualMemory(CURRENT_PROCESS, ptr::addr_of(&mut base), ptr::addr_of(&mut size), MEM_RELEASE);
-    }
+    drop(VirtualRegion::from_raw(free[0]));
 }
 
 // ------------------------------------------------------------ objects
@@ -135,26 +127,16 @@ pub extern "system" fn CreateDIBSection(
         }
         return 0;
     }
-    let mut base = 0u64;
-    let mut size = out[0];
-    let st = k::NtAllocateVirtualMemory(
-        CURRENT_PROCESS,
-        ptr::addr_of(&mut base),
-        0,
-        ptr::addr_of(&mut size),
-        MEM_COMMIT_RESERVE,
-        PAGE_READWRITE,
-    );
-    if st != 0 {
+    let Ok(bits) = VirtualRegion::commit(out[0]) else {
         if bits_out != 0 {
             ptr::write_u64(bits_out, 0);
         }
         ptr::set_last_error(8);
         return 0;
-    }
-    let (h, e) = call_e(op::GDI_DIB_CREATE, &[hdc, info, u64::from(usage), base]);
+    };
+    let (h, e) = call_e(op::GDI_DIB_CREATE, &[hdc, info, u64::from(usage), bits.addr()]);
     if h == 0 {
-        free_bits(&[base, size]);
+        drop(bits);
         if bits_out != 0 {
             ptr::write_u64(bits_out, 0);
         }
@@ -163,6 +145,8 @@ pub extern "system" fn CreateDIBSection(
         }
         return 0;
     }
+    // The bitmap's until the host hands them back (`free_bits`).
+    let base = bits.into_raw();
     if bits_out != 0 {
         ptr::write_u64(bits_out, base);
     }

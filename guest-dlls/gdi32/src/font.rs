@@ -4,29 +4,15 @@
 //! GetGlyphOutlineW and GetOutlineTextMetricsW over GDI_TEXT selectors 6
 //! to 9.
 
-use crate::imports as k;
+use crate::imports::{self as k, VirtualRegion};
 use crate::{call, call_e, ptr};
 use nt_types::file::{OBJ_CASE_INSENSITIVE, access, info_class, options, share};
 use nt_types::layout::object_attributes as oa;
 use nt_types::window::{self as op, gdi_text as t};
 
 const GDI_ERROR: u32 = 0xFFFF_FFFF;
-const CURRENT_PROCESS: u64 = u64::MAX;
-const MEM_COMMIT_RESERVE: u32 = 0x3000;
-const MEM_RELEASE: u32 = 0x8000;
-const PAGE_READWRITE: u32 = 4;
 /// The largest font file read (the host takes no more).
 const MAX_FONT_FILE: u64 = 256 << 20;
-
-/// Pages of the process, released when dropped.
-struct Pages(u64);
-
-impl Drop for Pages {
-    fn drop(&mut self) {
-        let (mut base, mut size) = (self.0, 0u64);
-        k::NtFreeVirtualMemory(CURRENT_PROCESS, ptr::addr_of(&mut base), ptr::addr_of(&mut size), MEM_RELEASE);
-    }
-}
 
 /// An open file handle, closed when dropped.
 struct File(u64);
@@ -61,7 +47,7 @@ fn open(name: u64) -> Option<File> {
 }
 
 /// The whole of `file` in fresh pages, and its size.
-fn read_all(file: &File) -> Option<(Pages, u64)> {
+fn read_all(file: &File) -> Option<(VirtualRegion, u64)> {
     // FILE_STANDARD_INFORMATION: AllocationSize, EndOfFile, ...
     let (mut info, mut iosb) = ([0u64; 3], [0u64; 2]);
     let st = k::NtQueryInformationFile(
@@ -75,19 +61,8 @@ fn read_all(file: &File) -> Option<(Pages, u64)> {
     if st != 0 || len == 0 || len > MAX_FONT_FILE {
         return None;
     }
-    let (mut base, mut size) = (0u64, len);
-    let st = k::NtAllocateVirtualMemory(
-        CURRENT_PROCESS,
-        ptr::addr_of(&mut base),
-        0,
-        ptr::addr_of(&mut size),
-        MEM_COMMIT_RESERVE,
-        PAGE_READWRITE,
-    );
-    if st != 0 {
-        return None;
-    }
-    let pages = Pages(base);
+    let pages = VirtualRegion::commit(len).ok()?;
+    let base = pages.addr();
     let mut done = 0u64;
     while done < len {
         let mut iosb = [0u64; 2];
@@ -118,7 +93,7 @@ pub extern "system" fn AddFontResourceExW(name: u64, fl: u32, _res: u64) -> i32 
         return 0;
     };
     drop(file);
-    let (n, _) = call_e(op::GDI_TEXT, &[t::ADD_FONT, pages.0, len, u64::from(fl)]);
+    let (n, _) = call_e(op::GDI_TEXT, &[t::ADD_FONT, pages.addr(), len, u64::from(fl)]);
     n as i32
 }
 

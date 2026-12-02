@@ -10,6 +10,8 @@
 //!   `CoTaskBlock` (`CoTaskMemFree`), `LocalBlock` (`LocalFree`),
 //!   `GlobalBlock` (`GlobalFree`). It frees itself on drop until
 //!   [`Block::into_raw`] hands it over.
+//! - [`VirtualRegion`]: committed pages, released on drop until
+//!   [`VirtualRegion::into_raw`] hands them over.
 //!
 //! guest-common is linked into ntdll.dll too, so it cannot import ntdll's
 //! heap functions itself: each DLL names its own imports once with
@@ -538,5 +540,102 @@ macro_rules! moveable_mem {
 
         #[allow(dead_code)]
         pub type $block = $crate::heap::Block<$family>;
+    };
+}
+
+/// A DLL's virtual memory imports: ntdll's `NtAllocateVirtualMemory` and
+/// `NtFreeVirtualMemory`. Implemented by
+/// [`virtual_memory!`](crate::virtual_memory).
+pub trait PageImports: 'static {
+    fn allocate(process: u64, base: u64, size: u64, kind: u32, protect: u32) -> u32;
+    fn free(process: u64, base: u64, size: u64, kind: u32) -> u32;
+}
+
+/// `MEM_COMMIT | MEM_RESERVE`, `MEM_RELEASE`, `PAGE_READWRITE`.
+const MEM_COMMIT_RESERVE: u32 = 0x3000;
+const MEM_RELEASE: u32 = 0x8000;
+const PAGE_READWRITE: u32 = 0x04;
+
+/// Committed read-write pages of the current process (D673 item 1),
+/// released (`MEM_RELEASE`) on drop until [`into_raw`](Self::into_raw)
+/// hands them over: DIB bits, font files read whole, environment blocks.
+pub struct VirtualRegion<I: PageImports> {
+    base: NonZeroU64,
+    _imports: PhantomData<fn() -> I>,
+}
+
+impl<I: PageImports> VirtualRegion<I> {
+    /// `len` bytes, rounded up to whole pages, zeroed by the kernel; the
+    /// status when they cannot be had.
+    pub fn commit(len: u64) -> Result<Self, NtStatus> {
+        let (mut base, mut size) = (0u64, len);
+        let s = I::allocate(
+            nt_types::Handle::CURRENT_PROCESS.0,
+            ptr::addr_of(&mut base),
+            ptr::addr_of(&mut size),
+            MEM_COMMIT_RESERVE,
+            PAGE_READWRITE,
+        );
+        if s != 0 {
+            return Err(NtStatus(s));
+        }
+        // A success with no base is the kernel's error: nothing to free.
+        let base = NonZeroU64::new(base).ok_or(NtStatus::NO_MEMORY)?;
+        Ok(VirtualRegion { base, _imports: PhantomData })
+    }
+
+    /// Take ownership of the region at `base`, one that
+    /// [`into_raw`](Self::into_raw) handed out (or that the API contract
+    /// has minwine release); `None` for 0.
+    pub fn from_raw(base: u64) -> Option<Self> {
+        Some(VirtualRegion { base: NonZeroU64::new(base)?, _imports: PhantomData })
+    }
+
+    /// The region's first byte.
+    pub fn addr(&self) -> u64 {
+        self.base.get()
+    }
+
+    /// Hand the region over; [`from_raw`](Self::from_raw) takes it back.
+    pub fn into_raw(self) -> u64 {
+        let base = self.base.get();
+        core::mem::forget(self);
+        base
+    }
+}
+
+impl<I: PageImports> Drop for VirtualRegion<I> {
+    fn drop(&mut self) {
+        let (mut base, mut size) = (self.base.get(), 0u64);
+        I::free(nt_types::Handle::CURRENT_PROCESS.0, ptr::addr_of(&mut base), ptr::addr_of(&mut size), MEM_RELEASE);
+    }
+}
+
+impl<I: PageImports> fmt::Debug for VirtualRegion<I> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "VirtualRegion({:#x})", self.base)
+    }
+}
+
+/// Define a DLL's `VirtualRegion` over its `NtAllocateVirtualMemory` and
+/// `NtFreeVirtualMemory` (D673 item 1), in its `imports.rs`.
+#[macro_export]
+macro_rules! virtual_memory {
+    ($alloc:path, $free:path) => {
+        /// This DLL's virtual memory imports (D673 item 1).
+        #[derive(Clone, Copy, Debug, Default)]
+        pub struct PageImports;
+
+        impl $crate::heap::PageImports for PageImports {
+            fn allocate(process: u64, base: u64, size: u64, kind: u32, protect: u32) -> u32 {
+                $alloc(process, base, 0, size, kind, protect)
+            }
+            fn free(process: u64, base: u64, size: u64, kind: u32) -> u32 {
+                $free(process, base, size, kind)
+            }
+        }
+
+        #[allow(dead_code)]
+        pub type VirtualRegion = $crate::heap::VirtualRegion<PageImports>;
     };
 }

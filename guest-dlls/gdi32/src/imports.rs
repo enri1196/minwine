@@ -46,3 +46,8 @@ imports! { "minwine_ntdll", raw_ntdll;
     fn NtReadFile(file: u64, event: u64, apc: u64, context: u64, iosb: u64, buffer: u64, length: u32, offset: u64, key: u64) -> u32;
     fn NtClose(handle: u64) -> u32;
 }
+
+// gdi32.dll's ProcessHeap, SecretHeap and HeapBlock over ntdll's heap, and
+// its VirtualRegion (D673 items 1 and 2).
+guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);
+guest_common::virtual_memory!(NtAllocateVirtualMemory, NtFreeVirtualMemory);
