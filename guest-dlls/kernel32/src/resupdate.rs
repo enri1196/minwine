@@ -3,21 +3,26 @@
 //! `EndUpdateResourceA/W`, kernel32's own code on 26100 (r1 `exports`).
 //! Every answer is native run r2 of `m9_resupdate_probe`'s.
 //!
-//! The handle holds the full path, the file's bytes as Begin read them
-//! (zero past the end up to a page, as a mapped view reads) and the table
-//! of type, name and language to data; nothing touches the file before
-//! `EndUpdateResource`. A commit writes the whole new image to a temporary
-//! file in the same directory, flushes it and renames it over the
-//! original (D292's rename rules: a target loaded as an image refuses with
-//! ERROR_ACCESS_DENIED, r2 `loaded`); a failure at any step removes the
-//! temporary file and leaves the original as it was. The writer is
-//! `crates/pe`'s, shared by `#[path]`.
+//! The handle owns an [`UpdateState`]: the full path, the file's bytes as
+//! Begin read them (zero past the end up to a page, as a mapped view
+//! reads) and the table of type, name and language to data, each a `Vec`
+//! on the process heap (D673 item 1). The handle is the state's address,
+//! checked against the live handles of [`UPDATES`] before anything reads
+//! the state. Nothing touches the file before `EndUpdateResource`. A
+//! commit writes the whole new image to a temporary file in the same
+//! directory, flushes it and renames it over the original (D292's rename
+//! rules: a target loaded as an image refuses with ERROR_ACCESS_DENIED, r2
+//! `loaded`); a failure at any step removes the temporary file and leaves
+//! the original as it was. The writer is `crates/pe`'s, shared by
+//! `#[path]`.
 
-use core::sync::atomic::{AtomicU64, Ordering};
+use alloc::boxed::Box;
+use alloc::vec::Vec;
 
+use guest_common::handles::Table;
 use guest_common::ptr;
 
-use crate::imports;
+use crate::imports::{self, ProcessHeap};
 
 #[allow(dead_code)]
 #[path = "../../../crates/pe/src/resource_write.rs"]
@@ -46,62 +51,66 @@ const MOVEFILE_WRITE_THROUGH: u32 = 8;
 
 /// The largest file Begin reads.
 const MAX_FILE: u64 = 1 << 30;
+/// The page size Begin's view is rounded to.
+const PAGE: u64 = 0x1000;
+/// `GetTempFileNameW`'s buffer: `MAX_PATH` units and room to spare.
+const TEMP_UNITS: usize = 262;
 
-const MAGIC: u64 = u64::from_le_bytes(*b"RsUpdate");
-// The handle's block.
-const H_MAGIC: u64 = 0;
-const H_PATH: u64 = 8;
-const H_VIEW: u64 = 16;
-const H_VIEW_LEN: u64 = 24;
-const H_FILE_LEN: u64 = 32;
-const H_TABLE: u64 = 40;
-const H_TABLE_LEN: u64 = 48;
-const H_TABLE_CAP: u64 = 56;
-const H_SIZE: u64 = 64;
+/// A process-heap `Vec`.
+type HeapVec<T> = Vec<T, ProcessHeap>;
 
-/// The live handles: Update and End check theirs here before reading it.
-static LIVE: [AtomicU64; 256] = [const { AtomicU64::new(0) }; 256];
-
-fn alloc(n: u64) -> u64 {
-    imports::HeapAlloc(imports::GetProcessHeap(), 0, n.max(1))
+/// What a handle holds between Begin and End.
+struct UpdateState {
+    /// The file's full path, NUL-terminated.
+    path: HeapVec<u16>,
+    /// The file's bytes, zero past its end up to a page.
+    view: HeapVec<u8>,
+    /// The file's length, at most `view.len()`.
+    file_len: usize,
+    /// `resource_write`'s record table.
+    table: HeapVec<u8>,
 }
 
-fn free(p: u64) {
-    if p != 0 {
-        imports::HeapFree(imports::GetProcessHeap(), 0, p);
-    }
-}
+/// The live handles: Update and End find theirs here before reading it.
+static UPDATES: Table<Box<UpdateState, ProcessHeap>, 256> = Table::new();
 
 fn fail<T: Default>(e: u32) -> T {
     imports::SetLastError(e);
     T::default()
 }
 
-fn register(h: u64) -> bool {
-    LIVE.iter().any(|s| s.compare_exchange(0, h, Ordering::AcqRel, Ordering::Acquire).is_ok())
+/// `n` zeros on the process heap, or `None` when it is out of memory.
+fn zeros<T: Copy + Default>(n: usize) -> Option<HeapVec<T>> {
+    let mut v = Vec::new_in(ProcessHeap::new());
+    v.try_reserve_exact(n).ok()?;
+    v.resize(n, T::default());
+    Some(v)
 }
 
-fn is_live(h: u64) -> bool {
-    h != 0 && LIVE.iter().any(|s| s.load(Ordering::Acquire) == h)
+/// The address of a buffer of ours, as the guest pointer an API takes.
+fn addr<T>(v: &[T]) -> u64 {
+    v.as_ptr() as u64
 }
 
-/// Remove `h` from the live handles; whether it was one.
-fn unregister(h: u64) -> bool {
-    h != 0 && LIVE.iter().any(|s| s.compare_exchange(h, 0, Ordering::AcqRel, Ordering::Acquire).is_ok())
-}
-
-fn release(h: u64) {
-    for f in [H_PATH, H_VIEW, H_TABLE] {
-        free(ptr::read_u64(h + f));
+impl UpdateState {
+    /// Append a record to the table; false when out of memory or a name is
+    /// too long to store.
+    fn append(table: &mut HeapVec<u8>, ty: &Key<'_>, name: &Key<'_>, lang: u16, data: &[u8]) -> bool {
+        let Some(n) = resource_write::record_len(ty, name, data.len()) else { return false };
+        let at = table.len();
+        if table.try_reserve(n).is_err() {
+            return false;
+        }
+        table.resize(at + n, 0);
+        resource_write::put_record(&mut table[at..], ty, name, lang, data);
+        true
     }
-    ptr::write_u64(h + H_MAGIC, 0);
-    free(h);
 }
 
-/// The file's bytes into a block rounded up to a page, zero past the end;
-/// (block, page-rounded length, file length).
-fn read_file(path: u64) -> Result<(u64, u64, u64), u32> {
-    let f = imports::CreateFileW(path, GENERIC_READ, SHARE_ALL, 0, OPEN_EXISTING, 0, 0);
+/// The file's bytes into a buffer rounded up to a page, zero past the
+/// end; with the file's length.
+fn read_file(path: &[u16]) -> Result<(HeapVec<u8>, usize), u32> {
+    let f = imports::CreateFileW(addr(path), GENERIC_READ, SHARE_ALL, 0, OPEN_EXISTING, 0, 0);
     if f == INVALID {
         return Err(imports::GetLastError());
     }
@@ -117,62 +126,22 @@ fn read_file(path: u64) -> Result<(u64, u64, u64), u32> {
         if size > MAX_FILE {
             return Err(ERROR_NOT_ENOUGH_MEMORY);
         }
-        let view_len = size.div_ceil(0x1000) * 0x1000;
-        let view = alloc(view_len);
-        if view == 0 {
-            return Err(ERROR_NOT_ENOUGH_MEMORY);
-        }
-        ptr::fill(view, view_len, 0);
+        let mut view = zeros::<u8>(size.next_multiple_of(PAGE) as usize).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
         let mut at = 0u64;
         while at < size {
             let mut got = 0u32;
             let want = (size - at).min(1 << 24) as u32;
-            if imports::ReadFile(f, view + at, want, ptr::addr_of(&mut got), 0) == 0 || got == 0 {
+            let dst = view.as_mut_ptr() as u64 + at;
+            if imports::ReadFile(f, dst, want, ptr::addr_of(&mut got), 0) == 0 || got == 0 {
                 let e = imports::GetLastError();
-                free(view);
                 return Err(if e == 0 { ERROR_FILE_INVALID } else { e });
             }
             at += got as u64;
         }
-        Ok((view, view_len, size))
+        Ok((view, size as usize))
     })();
     imports::CloseHandle(f);
     r
-}
-
-/// The table's room for `n` more bytes; its new end's offset.
-fn reserve(h: u64, n: usize) -> Option<u64> {
-    let (t, len, cap) = (ptr::read_u64(h + H_TABLE), ptr::read_u64(h + H_TABLE_LEN), ptr::read_u64(h + H_TABLE_CAP));
-    let need = len.checked_add(n as u64)?;
-    if need > cap {
-        let new_cap = need.max(cap.saturating_mul(2)).max(4096);
-        let nt = alloc(new_cap);
-        if nt == 0 {
-            return None;
-        }
-        if len != 0 {
-            ptr::copy(nt, t, len);
-        }
-        free(t);
-        ptr::write_u64(h + H_TABLE, nt);
-        ptr::write_u64(h + H_TABLE_CAP, new_cap);
-    }
-    ptr::write_u64(h + H_TABLE_LEN, need);
-    Some(len)
-}
-
-fn table<'a>(h: u64) -> &'a mut [u8] {
-    let t = ptr::read_u64(h + H_TABLE);
-    let n = ptr::read_u64(h + H_TABLE_LEN) as usize;
-    if t == 0 { &mut [] } else { ptr::bytes_mut(t, n) }
-}
-
-fn append(h: u64, ty: &Key<'_>, name: &Key<'_>, lang: u16, data: &[u8]) -> bool {
-    let Some(n) = resource_write::record_len(ty, name, data.len()) else { return false };
-    let Some(at) = reserve(h, n) else { return false };
-    let t = table(h);
-    resource_write::put_record(&mut t[at as usize..], ty, name, lang, data);
-    true
 }
 
 /// `HANDLE BeginUpdateResourceW(LPCWSTR pFileName, BOOL bDeleteExistingResources)`
@@ -186,72 +155,49 @@ pub extern "system" fn BeginUpdateResourceW(name: u64, delete_existing: u32) -> 
         return fail(imports::GetLastError());
     }
     let saved = imports::GetLastError();
-    let path = alloc(2 * units as u64 + 2);
-    if path == 0 {
-        return fail(ERROR_NOT_ENOUGH_MEMORY);
-    }
-    let r = begin(path, name, units, delete_existing != 0);
-    match r {
+    match begin(name, units, delete_existing != 0) {
         Ok(h) => {
             // Success leaves the last error as it was (r2 `begin ok 0`).
             imports::SetLastError(saved);
             h
         }
-        Err(e) => {
-            free(path);
-            fail(e)
-        }
+        Err(e) => fail(e),
     }
 }
 
-fn begin(path: u64, name: u64, units: u32, delete_existing: bool) -> Result<u64, u32> {
-    if imports::GetFullPathNameW(name, units, path, 0) == 0 {
+fn begin(name: u64, units: u32, delete_existing: bool) -> Result<u64, u32> {
+    let mut path = zeros::<u16>(units as usize + 1).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+    if imports::GetFullPathNameW(name, units, path.as_mut_ptr() as u64, 0) == 0 {
         return Err(imports::GetLastError());
     }
     // A read-only file and a directory: ERROR_WRITE_PROTECT (r2 `readonly`,
     // `dirpath`); a missing file its open's error (r2 `missing`: 2).
-    let attrs = imports::GetFileAttributesW(path);
+    let attrs = imports::GetFileAttributesW(addr(&path));
     if attrs == u32::MAX {
         return Err(imports::GetLastError());
     }
     if attrs & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_DIRECTORY) != 0 {
         return Err(ERROR_WRITE_PROTECT);
     }
-    let (view, view_len, file_len) = read_file(path)?;
-    let bytes = ptr::bytes(view, view_len as usize);
-    if resource_write::check_image(bytes).is_err() {
-        free(view);
+    let (view, file_len) = read_file(&path)?;
+    if resource_write::check_image(&view).is_err() {
         return Err(ERROR_BAD_EXE_FORMAT);
     }
-    let h = alloc(H_SIZE);
-    if h == 0 {
-        free(view);
-        return Err(ERROR_NOT_ENOUGH_MEMORY);
-    }
-    ptr::fill(h, H_SIZE, 0);
-    ptr::write_u64(h + H_MAGIC, MAGIC);
-    ptr::write_u64(h + H_PATH, path);
-    ptr::write_u64(h + H_VIEW, view);
-    ptr::write_u64(h + H_VIEW_LEN, view_len);
-    ptr::write_u64(h + H_FILE_LEN, file_len);
+    let mut state = UpdateState { path, view, file_len, table: Vec::new_in(ProcessHeap::new()) };
     if !delete_existing {
         let mut ok = true;
-        let file = ptr::bytes(view, file_len as usize);
-        let _ = resource_write::existing(file, |ty, name, lang, data| {
-            ok &= append(h, &ty, &name, lang, data);
+        let UpdateState { view, file_len, table, .. } = &mut state;
+        let _ = resource_write::existing(&view[..*file_len], |ty, name, lang, data| {
+            ok &= UpdateState::append(table, &ty, &name, lang, data);
         });
         if !ok {
-            ptr::write_u64(h + H_PATH, 0);
-            release(h);
             return Err(ERROR_NOT_ENOUGH_MEMORY);
         }
     }
-    if !register(h) {
-        ptr::write_u64(h + H_PATH, 0);
-        release(h);
-        return Err(ERROR_NOT_ENOUGH_MEMORY);
-    }
-    Ok(h)
+    // `Box::try_new_in` is not stable in 1.100: a failure to allocate this
+    // small block ends the process as a panic does, where the raw block
+    // before D673 gave ERROR_NOT_ENOUGH_MEMORY.
+    UPDATES.insert(Box::new_in(state, ProcessHeap::new())).map_err(|_| ERROR_NOT_ENOUGH_MEMORY)
 }
 
 /// `HANDLE BeginUpdateResourceA(LPCSTR pFileName, BOOL bDeleteExistingResources)`
@@ -260,58 +206,52 @@ pub extern "system" fn BeginUpdateResourceA(name: u64, delete_existing: u32) -> 
     if name == 0 {
         return fail(ERROR_INVALID_PARAMETER);
     }
-    match Wide::ansi(name) {
-        Some(w) => BeginUpdateResourceW(w.0, delete_existing),
+    match ansi(name) {
+        Some(w) => BeginUpdateResourceW(addr(&w), delete_existing),
         None => fail(ERROR_NOT_ENOUGH_MEMORY),
     }
 }
 
-/// A heap block freed on drop.
-struct Wide(u64);
-
-impl Drop for Wide {
-    fn drop(&mut self) {
-        free(self.0);
-    }
+/// The ANSI string at `s`, NUL included, as UTF-16.
+fn ansi(s: u64) -> Option<HeapVec<u16>> {
+    let n = ptr::strlen(s) as i32 + 1;
+    let units = imports::MultiByteToWideChar(0, 0, s, n, 0, 0).max(1);
+    let mut w = zeros::<u16>(units as usize)?;
+    imports::MultiByteToWideChar(0, 0, s, n, w.as_mut_ptr() as u64, units);
+    Some(w)
 }
 
-impl Wide {
-    /// The ANSI string at `s`, NUL included, as UTF-16.
-    fn ansi(s: u64) -> Option<Wide> {
-        let n = ptr::strlen(s) as i32 + 1;
-        let units = imports::MultiByteToWideChar(0, 0, s, n, 0, 0).max(1);
-        let w = Wide(alloc(2 * units as u64));
-        if w.0 == 0 {
-            return None;
-        }
-        imports::MultiByteToWideChar(0, 0, s, n, w.0, units);
-        Some(w)
+/// The UTF-16 string at `s` upper-cased, without its NUL, as the
+/// little-endian bytes a key holds (r2 `names`: "MiXed" is stored as
+/// "MIXED", "#123" stays a name).
+fn upper(s: u64) -> Option<HeapVec<u8>> {
+    let n = ptr::wcslen(s);
+    let mut w = Vec::new_in(ProcessHeap::new());
+    w.try_reserve_exact(2 * n).ok()?;
+    for i in 0..n as u64 {
+        w.extend_from_slice(&imports::RtlUpcaseUnicodeChar(ptr::read_u16(s + 2 * i)).to_le_bytes());
     }
-
-    /// The UTF-16 string at `s` upper-cased, without its NUL (r2 `names`:
-    /// "MiXed" is stored as "MIXED", "#123" stays a name).
-    fn upper(s: u64) -> Option<(Wide, usize)> {
-        let n = ptr::wcslen(s);
-        let w = Wide(alloc(2 * n as u64));
-        if w.0 == 0 {
-            return None;
-        }
-        for i in 0..n as u64 {
-            ptr::write_u16(w.0 + 2 * i, imports::RtlUpcaseUnicodeChar(ptr::read_u16(s + 2 * i)));
-        }
-        Some((w, 2 * n))
-    }
+    Some(w)
 }
 
 /// A type or name argument: an ID (`IS_INTRESOURCE`), or its upper-cased
-/// string, held in `keep`.
-fn key_of(v: u64, keep: &mut Option<(Wide, usize)>) -> Option<Key<'static>> {
-    if v >> 16 == 0 {
-        return Some(Key::Id(v as u16));
+/// string.
+enum KeyArg {
+    Id(u16),
+    Name(HeapVec<u8>),
+}
+
+impl KeyArg {
+    fn of(v: u64) -> Option<KeyArg> {
+        if v >> 16 == 0 { Some(KeyArg::Id(v as u16)) } else { upper(v).map(KeyArg::Name) }
     }
-    *keep = Some(Wide::upper(v)?);
-    let (w, n) = keep.as_ref()?;
-    Some(Key::Name(ptr::bytes(w.0, *n)))
+
+    fn key(&self) -> Key<'_> {
+        match self {
+            KeyArg::Id(id) => Key::Id(*id),
+            KeyArg::Name(s) => Key::Name(s),
+        }
+    }
 }
 
 /// `BOOL UpdateResourceW(HANDLE hUpdate, LPCWSTR lpType, LPCWSTR lpName,
@@ -321,27 +261,33 @@ fn key_of(v: u64, keep: &mut Option<(Wide, usize)>) -> Option<Key<'static>> {
 /// `badhandle`). Replacing or adding appends the new record.
 #[unsafe(no_mangle)]
 pub extern "system" fn UpdateResourceW(h: u64, ty: u64, name: u64, lang: u16, data: u64, size: u32) -> u32 {
-    if !is_live(h) || ptr::read_u64(h + H_MAGIC) != MAGIC || (data == 0) != (size == 0) {
+    if !UPDATES.contains(h) || (data == 0) != (size == 0) {
         return fail(ERROR_INVALID_PARAMETER);
     }
-    let (mut kt, mut kn) = (None, None);
-    let (Some(t), Some(n)) = (key_of(ty, &mut kt), key_of(name, &mut kn)) else {
+    let (Some(kt), Some(kn)) = (KeyArg::of(ty), KeyArg::of(name)) else {
         return fail(ERROR_NOT_ENOUGH_MEMORY);
     };
-    if data == 0 {
-        if resource_write::kill(table(h), &t, &n, lang) == 0 {
-            return fail(ERROR_INVALID_PARAMETER);
+    let (t, n) = (kt.key(), kn.key());
+    let r = UPDATES.with(h, |state| {
+        let table = &mut state.table;
+        if data == 0 {
+            return if resource_write::kill(table, &t, &n, lang) == 0 { Err(ERROR_INVALID_PARAMETER) } else { Ok(()) };
         }
-        return 1;
+        // The old record goes once the new one is in (a failed append
+        // changes nothing): kill the live ones before the new record.
+        let before = table.len();
+        if !UpdateState::append(table, &t, &n, lang, ptr::bytes(data, size as usize)) {
+            return Err(ERROR_NOT_ENOUGH_MEMORY);
+        }
+        resource_write::kill(&mut table[..before], &t, &n, lang);
+        Ok(())
+    });
+    match r {
+        Some(Ok(())) => 1,
+        Some(Err(e)) => fail(e),
+        // Ended by another thread since the check above.
+        None => fail(ERROR_INVALID_PARAMETER),
     }
-    // The old record goes once the new one is in (a failed append changes
-    // nothing): kill the live ones before the new record's offset.
-    let before = ptr::read_u64(h + H_TABLE_LEN) as usize;
-    if !append(h, &t, &n, lang, ptr::bytes(data, size as usize)) {
-        return fail(ERROR_NOT_ENOUGH_MEMORY);
-    }
-    resource_write::kill(&mut table(h)[..before], &t, &n, lang);
-    1
 }
 
 /// `BOOL UpdateResourceA(HANDLE hUpdate, LPCSTR lpType, LPCSTR lpName,
@@ -349,10 +295,10 @@ pub extern "system" fn UpdateResourceW(h: u64, ty: u64, name: u64, lang: u16, da
 /// page, then as UpdateResourceW (r2 `ansi`).
 #[unsafe(no_mangle)]
 pub extern "system" fn UpdateResourceA(h: u64, ty: u64, name: u64, lang: u16, data: u64, size: u32) -> u32 {
-    let conv = |v: u64| if v >> 16 == 0 { Some(None) } else { Wide::ansi(v).map(Some) };
+    let conv = |v: u64| if v >> 16 == 0 { Some(None) } else { ansi(v).map(Some) };
     match (conv(ty), conv(name)) {
         (Some(t), Some(n)) => {
-            UpdateResourceW(h, t.as_ref().map_or(ty, |w| w.0), n.as_ref().map_or(name, |w| w.0), lang, data, size)
+            UpdateResourceW(h, t.as_deref().map_or(ty, addr), n.as_deref().map_or(name, addr), lang, data, size)
         }
         _ => fail(ERROR_NOT_ENOUGH_MEMORY),
     }
@@ -365,12 +311,12 @@ pub extern "system" fn EndUpdateResourceW(h: u64, discard: u32) -> u32 {
     if h == 0 {
         return fail(ERROR_INVALID_PARAMETER);
     }
-    if !unregister(h) || ptr::read_u64(h + H_MAGIC) != MAGIC {
+    let Some(state) = UPDATES.remove(h) else {
         return fail(ERROR_INVALID_HANDLE);
-    }
+    };
     let saved = imports::GetLastError();
-    let r = if discard != 0 { Ok(()) } else { commit(h) };
-    release(h);
+    let r = if discard != 0 { Ok(()) } else { commit(&state) };
+    drop(state);
     match r {
         Ok(()) => {
             // Success leaves the last error as it was (r2 `end 1 0`).
@@ -387,63 +333,48 @@ pub extern "system" fn EndUpdateResourceA(h: u64, discard: u32) -> u32 {
     EndUpdateResourceW(h, discard)
 }
 
-fn commit(h: u64) -> Result<(), u32> {
-    let t = table(h);
+fn commit(state: &UpdateState) -> Result<(), u32> {
+    let t = &state.table;
     if resource_write::emptied_name(t) {
         return Err(ERROR_INTERNAL_ERROR);
     }
-    let live = resource_write::live_count(t);
-    let order_block = Wide(alloc(4 * live as u64));
-    if order_block.0 == 0 {
-        return Err(ERROR_NOT_ENOUGH_MEMORY);
-    }
-    let order = ptr::bytes_mut(order_block.0, 4 * live);
-    resource_write::sort(t, order);
-    let tree = resource_write::tree_len(t, order).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
-    let view = ptr::bytes(ptr::read_u64(h + H_VIEW), ptr::read_u64(h + H_VIEW_LEN) as usize);
-    let plan = resource_write::plan(view, tree).map_err(|e| match e {
+    let mut order = zeros::<u32>(resource_write::live_count(t)).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+    resource_write::sort(t, &mut order);
+    let tree = resource_write::tree_len(t, &order).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+    let plan = resource_write::plan(&state.view, tree).map_err(|e| match e {
         ImageError::NotPe => ERROR_BAD_EXE_FORMAT,
         ImageError::Layout => ERROR_INTERNAL_ERROR,
     })?;
-    let out = Wide(alloc(plan.out_len() as u64));
-    if out.0 == 0 {
-        return Err(ERROR_NOT_ENOUGH_MEMORY);
-    }
-    ptr::fill(out.0, plan.out_len() as u64, 0);
-    let bytes = ptr::bytes_mut(out.0, plan.out_len());
-    resource_write::write_image(view, &plan, bytes).map_err(|_| ERROR_INTERNAL_ERROR)?;
-    resource_write::write_tree(t, order, plan.rva, &mut bytes[plan.raw as usize..]).ok_or(ERROR_INTERNAL_ERROR)?;
-    replace(ptr::read_u64(h + H_PATH), out.0, plan.out_len() as u64)
+    let mut out = zeros::<u8>(plan.out_len()).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+    resource_write::write_image(&state.view, &plan, &mut out).map_err(|_| ERROR_INTERNAL_ERROR)?;
+    resource_write::write_tree(t, &order, plan.rva, &mut out[plan.raw as usize..]).ok_or(ERROR_INTERNAL_ERROR)?;
+    replace(&state.path, &out)
 }
 
-/// Write `n` bytes at `data` to a temporary file beside `path`, flush it
-/// and rename it over `path`; on failure the temporary file goes.
-fn replace(path: u64, data: u64, n: u64) -> Result<(), u32> {
-    let len = ptr::wcslen(path);
-    let cut = (0..len).rev().find(|&i| ptr::read_u16(path + 2 * i as u64) == b'\\' as u16).unwrap_or(0);
-    let dir = Wide(alloc(2 * (cut as u64 + 2)));
-    let tmp = Wide(alloc(2 * 262));
-    if dir.0 == 0 || tmp.0 == 0 {
-        return Err(ERROR_NOT_ENOUGH_MEMORY);
-    }
-    ptr::copy(dir.0, path, 2 * cut as u64);
-    ptr::write_u16(dir.0 + 2 * cut as u64, 0);
-    let prefix: [u16; 4] = [b'R' as u16, b'C' as u16, b'X' as u16, 0];
-    if imports::GetTempFileNameW(dir.0, prefix.as_ptr() as u64, 0, tmp.0) == 0 {
+/// Write `data` to a temporary file beside `path` (NUL-terminated), flush
+/// it and rename it over `path`; on failure the temporary file goes.
+fn replace(path: &[u16], data: &[u8]) -> Result<(), u32> {
+    let len = path.iter().position(|&u| u == 0).unwrap_or(path.len());
+    let cut = path[..len].iter().rposition(|&u| u == u16::from(b'\\')).unwrap_or(0);
+    let mut dir = zeros::<u16>(cut + 1).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+    dir[..cut].copy_from_slice(&path[..cut]);
+    let mut tmp = [0u16; TEMP_UNITS];
+    let prefix = [u16::from(b'R'), u16::from(b'C'), u16::from(b'X'), 0];
+    if imports::GetTempFileNameW(addr(&dir), addr(&prefix), 0, tmp.as_mut_ptr() as u64) == 0 {
         return Err(imports::GetLastError());
     }
     let r = (|| {
-        let f = imports::CreateFileW(tmp.0, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0);
+        let f = imports::CreateFileW(addr(&tmp), GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0);
         if f == INVALID {
             return Err(imports::GetLastError());
         }
-        let mut at = 0u64;
         let mut ok = true;
-        while ok && at < n {
+        let mut rest = data;
+        while ok && !rest.is_empty() {
             let mut put = 0u32;
-            let want = (n - at).min(1 << 24) as u32;
-            ok = imports::WriteFile(f, data + at, want, ptr::addr_of(&mut put), 0) != 0 && put != 0;
-            at += put as u64;
+            let want = rest.len().min(1 << 24) as u32;
+            ok = imports::WriteFile(f, addr(rest), want, ptr::addr_of(&mut put), 0) != 0 && put != 0;
+            rest = &rest[(put as usize).min(rest.len())..];
         }
         ok = ok && imports::FlushFileBuffers(f) != 0;
         let e = imports::GetLastError();
@@ -451,13 +382,13 @@ fn replace(path: u64, data: u64, n: u64) -> Result<(), u32> {
         if !ok {
             return Err(e);
         }
-        if imports::MoveFileExW(tmp.0, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == 0 {
+        if imports::MoveFileExW(addr(&tmp), addr(path), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == 0 {
             return Err(imports::GetLastError());
         }
         Ok(())
     })();
     if r.is_err() {
-        imports::DeleteFileW(tmp.0);
+        imports::DeleteFileW(addr(&tmp));
     }
     r
 }

@@ -207,56 +207,25 @@ pub fn emptied_name(t: &[u8]) -> bool {
         .any(|(_, d)| !records(t).any(|(_, r)| r.live && r.same_resource(&d.ty, &d.name)))
 }
 
-/// The live records' offsets, sorted in table order, into `order`: 4
-/// little-endian bytes each, [`live_count`] of them (a byte buffer, so
-/// the guest's heap block needs no reinterpretation). A heap sort: no
-/// allocation, no recursion.
-pub fn sort(t: &[u8], order: &mut [u8]) {
-    let n = order.len() / 4;
-    let mut i = 0;
-    for (at, r) in records(t) {
-        if r.live && i < n {
-            order[4 * i..4 * i + 4].copy_from_slice(&(at as u32).to_le_bytes());
-            i += 1;
-        }
+/// The live records' offsets, sorted in table order, into `order`
+/// ([`live_count`] of them; extra slots are left as they are). Live
+/// records differ in type, name or language, so the order is total and the
+/// unstable sort (no allocation) is deterministic.
+pub fn sort(t: &[u8], order: &mut [u32]) {
+    let mut n = 0;
+    for ((at, _), slot) in records(t).filter(|(_, r)| r.live).zip(order.iter_mut()) {
+        *slot = at as u32;
+        n += 1;
     }
-    let get = |o: &[u8], k: usize| u32::from_le_bytes([o[4 * k], o[4 * k + 1], o[4 * k + 2], o[4 * k + 3]]);
-    let less = |o: &[u8], a: usize, b: usize| -> bool {
-        match (record_at(t, get(o, a) as usize), record_at(t, get(o, b) as usize)) {
-            (Some((x, _)), Some((y, _))) => x.order(&y) == Ordering::Less,
-            _ => false,
-        }
-    };
-    let swap = |o: &mut [u8], a: usize, b: usize| {
-        for j in 0..4 {
-            o.swap(4 * a + j, 4 * b + j);
-        }
-    };
-    let sift = |o: &mut [u8], mut root: usize, end: usize| loop {
-        let mut child = 2 * root + 1;
-        if child >= end {
-            break;
-        }
-        if child + 1 < end && less(o, child, child + 1) {
-            child += 1;
-        }
-        if !less(o, root, child) {
-            break;
-        }
-        swap(o, root, child);
-        root = child;
-    };
-    for start in (0..i / 2).rev() {
-        sift(order, start, i);
-    }
-    for end in (1..i).rev() {
-        swap(order, 0, end);
-        sift(order, 0, end);
-    }
+    let record = |at: u32| record_at(t, at as usize).map(|(r, _)| r);
+    order[..n].sort_unstable_by(|&a, &b| match (record(a), record(b)) {
+        (Some(x), Some(y)) => x.order(&y),
+        _ => Ordering::Equal,
+    });
 }
 
-fn offsets(order: &[u8]) -> impl Iterator<Item = usize> + '_ {
-    order.as_chunks::<4>().0.iter().map(|c| u32::from_le_bytes(*c) as usize)
+fn offsets(order: &[u32]) -> impl Iterator<Item = usize> + '_ {
+    order.iter().map(|&at| at as usize)
 }
 
 // ------------------------------------------------------------ the tree
@@ -270,7 +239,7 @@ struct Shape {
     data: usize,
 }
 
-fn shape(t: &[u8], order: &[u8]) -> Option<Shape> {
+fn shape(t: &[u8], order: &[u32]) -> Option<Shape> {
     let mut s = Shape { types: 0, names: 0, leaves: 0, strings: 0, data: 0 };
     let mut prev: Option<Record<'_>> = None;
     for at in offsets(order) {
@@ -305,7 +274,7 @@ impl Shape {
 /// section's VirtualSize and the resource directory's size: every table,
 /// then the data entries, the names and the data, each data item and the
 /// end aligned to 4, as r2's offsets show). `None` past 2 GiB.
-pub fn tree_len(t: &[u8], order: &[u8]) -> Option<usize> {
+pub fn tree_len(t: &[u8], order: &[u32]) -> Option<usize> {
     let s = shape(t, order)?;
     let n = s.data_start().checked_add(s.data)?;
     (n <= 0x7FFF_FFFF).then_some(n)
@@ -318,7 +287,7 @@ pub fn tree_len(t: &[u8], order: &[u8]) -> Option<usize> {
 /// entries, the types' first, packed; the data follows them. Every data
 /// entry's code page is 1252 (r2 `cp=1252`). `None` when a directory
 /// would hold more entries than its 16-bit counts can say.
-pub fn write_tree(t: &[u8], order: &[u8], rva: u32, out: &mut [u8]) -> Option<()> {
+pub fn write_tree(t: &[u8], order: &[u32], rva: u32, out: &mut [u8]) -> Option<()> {
     let s = shape(t, order)?;
     // A directory counts its entries in 16 bits.
     if s.types > 0xFFFF {

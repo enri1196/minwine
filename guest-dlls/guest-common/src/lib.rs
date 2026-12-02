@@ -13,16 +13,20 @@
 //!   semaphores (D421), over the arena's fixed address.
 //! - [`heap`]: minwine's allocators (`ProcessHeap`, `SecretHeap`) and the
 //!   owner of a block the guest will free (`HeapBlock`), D673.
+//! - [`sync`]: a spin lock for minwine's own state; [`handles`]: the table
+//!   of live objects behind the handles a DLL hands out (D673 item 6).
 
 #![no_std]
 
 pub mod fastsync;
+pub mod handles;
 pub mod heap;
 pub mod intrinsics;
 pub mod math;
 pub mod pool;
 pub mod ptr;
 pub mod rt;
+pub mod sync;
 
 pub use nt_types;
 

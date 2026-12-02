@@ -47,6 +47,8 @@ imports! { "minwine_ntdll", raw_ntdll;
     ) -> u32;
     fn RtlNtStatusToDosError(status: u32) -> u32;
     fn RtlUpcaseUnicodeChar(c: u16) -> u16;
+    fn RtlAllocateHeap(heap: u64, flags: u32, size: u64) -> u64;
+    fn RtlFreeHeap(heap: u64, flags: u32, ptr: u64) -> u8;
 }
 
 imports! { "minwine_kernelbase", raw_kernelbase;
@@ -75,3 +77,7 @@ imports! { "minwine_kernelbase", raw_kernelbase;
     fn MoveFileExW(from: u64, to: u64, flags: u32) -> u32;
     fn DeleteFileW(name: u64) -> u32;
 }
+
+// kernel32.dll's ProcessHeap, SecretHeap and HeapBlock over ntdll's heap
+// (D673 item 2).
+guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);
