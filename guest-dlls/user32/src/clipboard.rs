@@ -2,8 +2,8 @@
 //! decides every rule; the handles are the program's GlobalAlloc handles,
 //! freed and converted here, and the owner's messages are sent from here.
 
-use crate::imports as k;
-use crate::proc::{self, Buf};
+use crate::imports::{self as k, GlobalBlock, HeapBlock};
+use crate::proc;
 use crate::{SendMessageW, call, call_e, ptr};
 use nt_types::window::{self as op, clipboard as cb};
 
@@ -38,7 +38,7 @@ pub extern "system" fn OpenClipboard(hwnd: u64) -> u32 {
     loop {
         let n = call_e(op::CLIPBOARD, &[cb::ORPHANS, ptr::addr_of(&mut buf), 32]).0 as usize;
         for &h in &buf[..n.min(32)] {
-            k::GlobalFree(h);
+            free_global(h);
         }
         if n < 32 {
             break;
@@ -85,10 +85,8 @@ fn publish() {
                 text = true;
             }
             1 if (f == CF_OEMTEXT || f == 1) && !text => {
-                let u = convert(CF_UNICODETEXT, f, r[1]);
-                if u != 0 {
-                    snapshot_add(CF_UNICODETEXT, u, false);
-                    k::GlobalFree(u);
+                if let Some(u) = convert(CF_UNICODETEXT, f, r[1]) {
+                    snapshot_add(CF_UNICODETEXT, u.addr(), false);
                     text = true;
                 }
             }
@@ -135,7 +133,7 @@ pub extern "system" fn EmptyClipboard() -> u32 {
         SendMessageW(prev, WM_DESTROYCLIPBOARD, 0, 0);
     }
     for &h in &buf[..(n as usize).min(64)] {
-        k::GlobalFree(h);
+        free_global(h);
     }
     1
 }
@@ -160,8 +158,8 @@ pub extern "system" fn SetClipboardData(format: u32, h: u64) -> u64 {
         ptr::set_last_error(e);
         return 0;
     }
-    if old != 0 && !gdi_format(format) {
-        k::GlobalFree(old);
+    if !gdi_format(format) {
+        free_global(old);
     }
     if h != 0 {
         ptr::set_last_error(0);
@@ -179,37 +177,40 @@ fn global_bytes(h: u64) -> Option<(u64, u64)> {
     Some((p, size))
 }
 
+/// Take back and free a handle the clipboard held (its data, replaced,
+/// emptied or released by another client).
+fn free_global(h: u64) {
+    drop(GlobalBlock::from_raw(h));
+}
+
 /// A new movable global holding `n` bytes from `src`.
-fn global_copy(src: u64, n: u64) -> u64 {
-    let g = k::GlobalAlloc(GMEM_MOVEABLE, n.max(1));
-    if g == 0 {
-        return 0;
-    }
-    let p = k::GlobalLock(g);
+fn global_copy(src: u64, n: u64) -> Option<GlobalBlock> {
+    let g = GlobalBlock::with_flags(GMEM_MOVEABLE, n.max(1))?;
+    let p = k::GlobalLock(g.addr());
     ptr::copy(p, src, n);
-    k::GlobalUnlock(g);
-    g
+    k::GlobalUnlock(g.addr());
+    Some(g)
 }
 
 /// A synthesized text format from `from` (D368): the code pages are the
 /// process's ANSI and OEM ones, unmappable characters `?`; CF_LOCALE is the
 /// thread's locale (the user default until the thread changes it).
-fn convert(to: u32, from: u32, source: u64) -> u64 {
+fn convert(to: u32, from: u32, source: u64) -> Option<GlobalBlock> {
     if to == CF_LOCALE {
         let mut lcid = k::GetUserDefaultLCID();
         return global_copy(ptr::addr_of(&mut lcid), 4);
     }
-    let Some((p, size)) = global_bytes(source) else { return 0 };
+    let (p, size) = global_bytes(source)?;
     let cp = |f: u32| if f == CF_OEMTEXT { CP_OEMCP } else { CP_ACP };
     // To UTF-16 first (the source's own units up to its NUL).
-    let wide: Option<Buf> = if from == CF_UNICODETEXT {
+    let wide: Option<HeapBlock> = if from == CF_UNICODETEXT {
         let mut n = 0u64;
         while 2 * n + 1 < size && ptr::read_u16(p + 2 * n) != 0 {
             n += 1;
         }
-        Buf::new(2 * (n + 1)).inspect(|b| {
-            ptr::copy(b.0, p, 2 * n);
-            ptr::write_u16(b.0 + 2 * n, 0);
+        crate::proc::buf(2 * (n + 1)).inspect(|b| {
+            ptr::copy(b.addr(), p, 2 * n);
+            ptr::write_u16(b.addr() + 2 * n, 0);
         })
     } else {
         let mut n = 0u64;
@@ -217,23 +218,23 @@ fn convert(to: u32, from: u32, source: u64) -> u64 {
             n += 1;
         }
         let units = k::MultiByteToWideChar(cp(from), 0, p, (n + 1) as i32, 0, 0).max(0) as u64;
-        Buf::new(2 * units.max(1)).inspect(|b| {
-            k::MultiByteToWideChar(cp(from), 0, p, (n + 1) as i32, b.0, units as i32);
+        crate::proc::buf(2 * units.max(1)).inspect(|b| {
+            k::MultiByteToWideChar(cp(from), 0, p, (n + 1) as i32, b.addr(), units as i32);
         })
     };
     k::GlobalUnlock(source);
-    let Some(w) = wide else { return 0 };
+    let w = wide?;
     let mut units = 0u64;
-    while ptr::read_u16(w.0 + 2 * units) != 0 {
+    while ptr::read_u16(w.addr() + 2 * units) != 0 {
         units += 1;
     }
     if to == CF_UNICODETEXT {
-        return global_copy(w.0, 2 * (units + 1));
+        return global_copy(w.addr(), 2 * (units + 1));
     }
-    let n = k::WideCharToMultiByte(cp(to), 0, w.0, (units + 1) as i32, 0, 0, 0, 0).max(0) as u64;
-    let Some(a) = Buf::new(n.max(1)) else { return 0 };
-    k::WideCharToMultiByte(cp(to), 0, w.0, (units + 1) as i32, a.0, n as i32, 0, 0);
-    global_copy(a.0, n)
+    let n = k::WideCharToMultiByte(cp(to), 0, w.addr(), (units + 1) as i32, 0, 0, 0, 0).max(0) as u64;
+    let a = crate::proc::buf(n.max(1))?;
+    k::WideCharToMultiByte(cp(to), 0, w.addr(), (units + 1) as i32, a.addr(), n as i32, 0, 0);
+    global_copy(a.addr(), n)
 }
 
 /// GetClipboardData (D368): the handle the program gave; a delayed format
@@ -275,28 +276,29 @@ pub extern "system" fn GetClipboardData(format: u32) -> u64 {
                     ptr::set_last_error(e);
                     return 0;
                 }
-                let g = k::GlobalAlloc(GMEM_MOVEABLE, n.max(1));
-                let p = if g != 0 { k::GlobalLock(g) } else { 0 };
-                if p == 0 {
+                let g = GlobalBlock::with_flags(GMEM_MOVEABLE, n.max(1));
+                let p = g.as_ref().map_or(0, |g| k::GlobalLock(g.addr()));
+                let Some(g) = g.filter(|_| p != 0) else {
                     ptr::set_last_error(8);
                     return 0;
-                }
+                };
                 call_e(op::CLIPBOARD, &[cb::FETCH_COPY, p]);
-                k::GlobalUnlock(g);
+                k::GlobalUnlock(g.addr());
                 if n == 0 {
-                    k::GlobalFree(g);
+                    drop(g);
                     rendered = true;
                     continue;
                 }
-                call_e(op::CLIPBOARD, &[cb::STORE_FETCHED, u64::from(f), g]);
+                call_e(op::CLIPBOARD, &[cb::STORE_FETCHED, u64::from(f), g.addr()]);
+                // The clipboard's now.
+                let _ = g.into_raw();
             }
             _ => {
-                let h = convert(format, r[1] as u32, r[2]);
-                if h != 0 {
-                    call_e(op::CLIPBOARD, &[cb::STORE_SYNTH, u64::from(format), h]);
-                    ptr::set_last_error(0);
-                }
-                return h;
+                let Some(h) = convert(format, r[1] as u32, r[2]) else { return 0 };
+                call_e(op::CLIPBOARD, &[cb::STORE_SYNTH, u64::from(format), h.addr()]);
+                ptr::set_last_error(0);
+                // The clipboard's: freed when emptied or replaced.
+                return h.into_raw();
             }
         }
     }
@@ -344,7 +346,7 @@ fn register(name: u64, ansi: bool) -> u32 {
         ptr::set_last_error(8);
         return 0;
     };
-    clip(cb::REGISTER, &[w.0]) as u32
+    clip(cb::REGISTER, &[w.addr()]) as u32
 }
 
 /// RegisterClipboardFormat: 0xC000 on; case-insensitive; an empty name 0;
@@ -379,14 +381,14 @@ pub extern "system" fn GetClipboardFormatNameW(format: u32, buf: u64, count: i32
 /// GetClipboardFormatNameA: the name in the ANSI code page, bytes counted.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetClipboardFormatNameA(format: u32, buf: u64, count: i32) -> i32 {
-    let Some(w) = Buf::new(2 * 256) else { return 0 };
-    let n = clip(cb::FORMAT_NAME, &[u64::from(format), w.0, if count <= 0 { 0 } else { 256 }]);
+    let Some(w) = crate::proc::buf(2 * 256) else { return 0 };
+    let n = clip(cb::FORMAT_NAME, &[u64::from(format), w.addr(), if count <= 0 { 0 } else { 256 }]);
     if n == 0 {
         return 0;
     }
-    let Some(a) = proc::w_to_a(w.0) else { return 0 };
-    let m = (ptr::strlen(a.0) as u64).min(count as u64 - 1);
-    ptr::copy(buf, a.0, m);
+    let Some(a) = proc::w_to_a(w.addr()) else { return 0 };
+    let m = (ptr::strlen(a.addr()) as u64).min(count as u64 - 1);
+    ptr::copy(buf, a.addr(), m);
     ptr::write_u8(buf + m, 0);
     m as i32
 }

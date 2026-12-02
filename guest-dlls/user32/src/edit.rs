@@ -13,9 +13,9 @@
 use crate::controls::{
     fill_brush, invalidate, notify_parent, rect_of, select, send, set_bk_mode, set_text_color, style_of,
 };
-use crate::proc::Buf;
+use crate::imports::{self as k, GlobalBlock, HeapBlock, LocalBlock};
 use crate::rect::Rc;
-use crate::{call_e, imports as k, ptr};
+use crate::{call_e, ptr};
 use controls::edit::{self as e, Kind, Layout, Line, Measure, Outcome, State, Store, Tabs};
 use nt_types::window::{self as op, gdi_text as t};
 
@@ -158,14 +158,10 @@ pub(crate) fn is_edit_proc(proc: u64) -> bool {
 
 // ------------------------------------------------------------ memory
 
-fn heap_alloc(size: u64) -> u64 {
-    k::RtlAllocateHeap(k::GetProcessHeap(), 8, size.max(2))
-}
-
+/// Take back and free a block the window holds: its state block, the undo
+/// buffer or the tab stops (0 is none).
 fn heap_free(p: u64) {
-    if p != 0 {
-        k::RtlFreeHeap(k::GetProcessHeap(), 0, p);
-    }
+    drop(HeapBlock::from_raw(p));
 }
 
 fn block(h: u64) -> u64 {
@@ -225,12 +221,13 @@ impl Store for Text {
             return true;
         }
         k::LocalUnlock(self.h);
-        let h2 = k::LocalReAlloc(self.h, need + need / 2, LMEM_MOVEABLE);
-        if h2 != 0 {
-            self.h = h2;
+        // The window's text handle (or the program's, EM_SETHANDLE).
+        let grown = LocalBlock::borrowed(self.h, |b| b.reallocate(LMEM_MOVEABLE, need + need / 2));
+        if let Some((h, _)) = grown {
+            self.h = h;
         }
         self.p = k::LocalLock(self.h);
-        h2 != 0 && self.p != 0
+        matches!(grown, Some((_, true))) && self.p != 0
     }
 
     fn splice(&mut self, at: usize, remove: usize, insert: &[u16]) {
@@ -274,15 +271,12 @@ impl Store for UndoBuf {
             return true;
         }
         let cap = n.max(16) + n / 2;
-        let p = heap_alloc(2 * cap as u64);
-        if p == 0 {
-            return false;
+        let Some(buf) = HeapBlock::new_zeroed(2 * cap as u64) else { return false };
+        if let Some(old) = HeapBlock::from_raw(self.p) {
+            ptr::copy(buf.addr(), old.addr(), 2 * self.len as u64);
         }
-        if self.p != 0 {
-            ptr::copy(p, self.p, 2 * self.len as u64);
-            heap_free(self.p);
-        }
-        self.p = p;
+        // The window's (`keep`) until `destroy`.
+        self.p = buf.into_raw();
         self.cap = cap;
         true
     }
@@ -480,15 +474,15 @@ fn with_layout<R>(p: &Params, hdc: u64, f: impl FnOnce(&mut Layout<'_, Gdi>) -> 
 
 /// The text as shown: a password control shows its character as often.
 struct Shown {
-    mask: Option<Buf>,
+    mask: Option<HeapBlock>,
 }
 
 impl Shown {
     fn of(c: &Ctl, len: usize) -> Shown {
         let mask = c.password().and_then(|ch| {
-            let b = Buf::new(2 * len as u64 + 2)?;
+            let b = crate::proc::buf(2 * len as u64 + 2)?;
             for i in 0..len {
-                ptr::write_u16(b.0 + 2 * i as u64, ch);
+                ptr::write_u16(b.addr() + 2 * i as u64, ch);
             }
             Some(b)
         });
@@ -497,7 +491,7 @@ impl Shown {
 
     fn units<'a>(&'a self, text: &'a [u16]) -> &'a [u16] {
         match &self.mask {
-            Some(b) => ptr::u16_slice_mut(b.0, text.len()),
+            Some(b) => ptr::u16_slice_mut(b.addr(), text.len()),
             None => text,
         }
     }
@@ -830,8 +824,8 @@ fn exceeds_view(c: &Ctl, ins: &[u16]) -> bool {
     let (s, en) = c.st.sel();
     let (s, en) = (s.min(t.len()), en.min(t.len()));
     let n = s + ins.len() + (t.len() - en);
-    let Some(b) = Buf::new(2 * n as u64 + 2) else { return false };
-    let joined = ptr::u16_slice_mut(b.0, n);
+    let Some(b) = crate::proc::buf(2 * n as u64 + 2) else { return false };
+    let joined = ptr::u16_slice_mut(b.addr(), n);
     joined[..s].copy_from_slice(&t[..s]);
     joined[s..s + ins.len()].copy_from_slice(ins);
     joined[s + ins.len()..].copy_from_slice(&t[en..]);
@@ -1239,26 +1233,24 @@ fn copy(h: u64) {
     let Some(text) = Text::open(&c.st) else { return };
     let t = text.units();
     let part = &t[s.min(t.len())..en.min(t.len())];
-    let g = k::GlobalAlloc(GMEM_MOVEABLE, 2 * part.len() as u64 + 2);
-    if g == 0 {
-        return;
-    }
-    let p = k::GlobalLock(g);
+    let Some(g) = GlobalBlock::with_flags(GMEM_MOVEABLE, 2 * part.len() as u64 + 2) else { return };
+    let p = k::GlobalLock(g.addr());
     if p == 0 {
-        k::GlobalFree(g);
         return;
     }
     ptr::copy(p, part.as_ptr() as u64, 2 * part.len() as u64);
     ptr::write_u16(p + 2 * part.len() as u64, 0);
-    k::GlobalUnlock(g);
+    k::GlobalUnlock(g.addr());
     drop(text);
     if crate::clipboard::OpenClipboard(h) == 0 {
-        k::GlobalFree(g);
         return;
     }
     crate::clipboard::EmptyClipboard();
-    if crate::clipboard::SetClipboardData(CF_UNICODETEXT, g) == 0 {
-        k::GlobalFree(g);
+    if crate::clipboard::SetClipboardData(CF_UNICODETEXT, g.addr()) != 0 {
+        // The clipboard's now.
+        let _ = g.into_raw();
+    } else {
+        drop(g);
     }
     crate::clipboard::CloseClipboard();
 }
@@ -1277,9 +1269,9 @@ fn paste(h: u64) {
         if !c.multi() {
             n = (0..n).find(|&i| matches!(ptr::read_u16(p + 2 * i as u64), e::CR | e::LF)).unwrap_or(n);
         }
-        let b = Buf::new(2 * n as u64 + 2);
+        let b = crate::proc::buf(2 * n as u64 + 2);
         if let Some(b) = &b {
-            ptr::copy(b.0, p, 2 * n as u64);
+            ptr::copy(b.addr(), p, 2 * n as u64);
         }
         b.map(|b| (b, n))
     });
@@ -1288,7 +1280,7 @@ fn paste(h: u64) {
     }
     crate::clipboard::CloseClipboard();
     if let Some(Some((b, n))) = copy {
-        change(h, ptr::u16_slice_mut(b.0, n), Kind::Other);
+        change(h, ptr::u16_slice_mut(b.addr(), n), Kind::Other);
     }
 }
 
@@ -1297,28 +1289,24 @@ fn paste(h: u64) {
 /// WM_NCCREATE: the state and the text (CREATESTRUCT's name); a password
 /// control shows `*` (run r3 ctl-edit-password-char 42).
 fn create(h: u64, cs: u64) -> bool {
-    let b = heap_alloc(4 * e::WORDS as u64);
-    if b == 0 {
-        return false;
-    }
-    crate::SetWindowLongPtrW(h, 0, b);
+    let Some(b) = HeapBlock::new_zeroed(4 * e::WORDS as u64) else { return false };
     let mut st = State::new();
     let style = style_of(h);
     let name = if cs != 0 { ptr::read_u64(cs + 56) } else { 0 };
     let n = if name != 0 && ptr::read_u16(name) != 0xFFFF { ptr::wcslen(name) } else { 0 };
-    let text = k::LocalAlloc(LMEM_MOVEABLE | LMEM_ZEROINIT, 2 * n as u64 + 2);
-    let p = if text != 0 { k::LocalLock(text) } else { 0 };
+    let Some(text) = LocalBlock::with_flags(LMEM_MOVEABLE | LMEM_ZEROINIT, 2 * n as u64 + 2) else { return false };
+    let p = k::LocalLock(text.addr());
     if p == 0 {
-        heap_free(b);
-        crate::SetWindowLongPtrW(h, 0, 0);
         return false;
     }
     if n > 0 {
         ptr::copy(p, name, 2 * n as u64);
     }
     ptr::write_u16(p + 2 * n as u64, 0);
-    k::LocalUnlock(text);
-    st.text = text;
+    k::LocalUnlock(text.addr());
+    // The window's until `destroy` (or EM_SETHANDLE), with its state.
+    crate::SetWindowLongPtrW(h, 0, b.into_raw());
+    st.text = text.into_raw();
     st.len = n as u32;
     st.goal_x = -1;
     if style & ES_MULTILINE == 0 && style & ES_PASSWORD != 0 {
@@ -1342,9 +1330,7 @@ fn metrics(h: u64) {
 
 fn destroy(h: u64) {
     if let Some(st) = load(h) {
-        if st.text != 0 {
-            k::LocalFree(st.text);
-        }
+        drop(LocalBlock::from_raw(st.text));
         heap_free(st.undo_buf);
         heap_free(st.tabs);
         heap_free(block(h));
@@ -1978,9 +1964,9 @@ pub extern "system" fn edit_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
         EM_REPLACESEL => {
             let n = if lp != 0 { ptr::wcslen(lp) } else { 0 };
             let ins: &[u16] = if n > 0 { ptr::u16_slice_mut(lp, n) } else { &[] };
-            let Some(b) = Buf::new(2 * n as u64 + 2) else { return 0 };
+            let Some(b) = crate::proc::buf(2 * n as u64 + 2) else { return 0 };
             // A copy: the caller's string may be the control's own text.
-            let copy = ptr::u16_slice_mut(b.0, n);
+            let copy = ptr::u16_slice_mut(b.addr(), n);
             copy.copy_from_slice(ins);
             change(h, copy, if wp != 0 { Kind::Other } else { Kind::NoUndo });
             0
@@ -2220,10 +2206,9 @@ fn set_tabs(h: u64, n: u64, stops: u64) -> u64 {
     }
     let keep = n.min(MAX_TABS);
     if c.st.tabs == 0 && keep > 0 {
-        c.st.tabs = heap_alloc(4 * MAX_TABS as u64);
-        if c.st.tabs == 0 {
-            return 0;
-        }
+        let Some(tabs) = HeapBlock::new_zeroed(4 * MAX_TABS as u64) else { return 0 };
+        // The window's until `destroy`.
+        c.st.tabs = tabs.into_raw();
     }
     for i in 0..keep {
         ptr::write_u32(c.st.tabs + 4 * i as u64, ptr::read_u32(stops + 4 * i as u64));
@@ -2247,7 +2232,8 @@ fn set_handle(h: u64, text: u64) {
     let n = ptr::wcslen(p);
     k::LocalUnlock(text);
     if c.st.text != text {
-        k::LocalFree(c.st.text);
+        // The text the window had; the program's handle replaces it.
+        drop(LocalBlock::from_raw(c.st.text));
     }
     c.st.text = text;
     c.st.len = n as u32;

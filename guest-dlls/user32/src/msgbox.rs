@@ -6,7 +6,7 @@
 //! out at WM_INITDIALOG in the message font; WM_CLOSE and Escape answer
 //! the Cancel button's id where there is one.
 
-use crate::proc::Buf;
+use crate::imports::HeapBlock;
 use crate::{call_e, ptr};
 use nt_types::window::{self as op, gdi_text as t};
 
@@ -70,7 +70,7 @@ struct Box {
 
 /// A template being written, by unit.
 struct Writer {
-    b: Buf,
+    b: HeapBlock,
     n: usize,
     cap: usize,
 }
@@ -78,7 +78,7 @@ struct Writer {
 impl Writer {
     fn w(&mut self, v: u16) {
         if self.n < self.cap {
-            ptr::write_u16(self.b.0 + 2 * self.n as u64, v);
+            ptr::write_u16(self.b.addr() + 2 * self.n as u64, v);
             self.n += 1;
         }
     }
@@ -178,7 +178,7 @@ fn message_box(
     let text_len = if text != 0 { ptr::wcslen(text) } else { 0 };
     let cap_len = if caption != 0 { ptr::wcslen(caption) } else { 5 };
     let cap = 256 + text_len + cap_len;
-    let Some(b) = Buf::new(2 * cap as u64) else {
+    let Some(b) = crate::proc::buf(2 * cap as u64) else {
         ptr::set_last_error(8);
         return 0;
     };
@@ -236,7 +236,7 @@ fn message_box(
     wr.w(0);
     let mut info = Box { kind, owner, icon, help_id: help, callback };
     let p = box_proc as extern "system" fn(u64, u32, u64, u64) -> u64;
-    let r = crate::dialog::modal(inst, wr.b.0, owner, p as usize as u64, ptr::addr_of(&mut info), false);
+    let r = crate::dialog::modal(inst, wr.b.addr(), owner, p as usize as u64, ptr::addr_of(&mut info), false);
     ptr::set_last_error(0);
     r as i32
 }
@@ -254,12 +254,12 @@ fn layout(h: u64, b: &Box) {
     let old = if font != 0 && hdc != 0 { crate::controls::select(hdc, font) } else { 0 };
     let mut r = [0i32, 0, max_w, 0];
     let len = crate::state::default_gettextlength(text, false);
-    let tb = Buf::new(2 * len + 2);
+    let tb = crate::proc::buf(2 * len + 2);
     if let Some(tb) = &tb {
-        crate::state::default_gettext(text, len + 1, tb.0, false);
+        crate::state::default_gettext(text, len + 1, tb.addr(), false);
         // DT_CALCRECT | DT_WORDBREAK | DT_EXPANDTABS | DT_NOPREFIX |
         // DT_EDITCONTROL.
-        crate::draw::DrawTextW(hdc, tb.0, -1, ptr::addr_of(&mut r), 0x400 | 0x10 | 0x40 | 0x800 | 0x2000);
+        crate::draw::DrawTextW(hdc, tb.addr(), -1, ptr::addr_of(&mut r), 0x400 | 0x10 | 0x40 | 0x800 | 0x2000);
     }
     let mut tm = [0u8; 60];
     let (ok, _) = call_e(op::GDI_TEXT, &[t::METRICS, hdc, ptr::addr_of(&mut tm), 0]);
@@ -416,14 +416,14 @@ pub extern "system" fn MessageBoxExW(owner: u64, text: u64, caption: u64, kind: 
     message_box(owner, text, caption, kind, 0, 0, 0, 0)
 }
 
-fn wide(p: u64) -> Option<Buf> {
+fn wide(p: u64) -> Option<HeapBlock> {
     if p == 0 { None } else { crate::proc::a_to_w(p) }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn MessageBoxA(owner: u64, text: u64, caption: u64, kind: u32) -> i32 {
     let (t, c) = (wide(text), wide(caption));
-    message_box(owner, t.as_ref().map_or(0, |b| b.0), c.as_ref().map_or(0, |b| b.0), kind, 0, 0, 0, 0)
+    message_box(owner, t.as_ref().map_or(0, |b| b.addr()), c.as_ref().map_or(0, |b| b.addr()), kind, 0, 0, 0, 0)
 }
 
 #[unsafe(no_mangle)]
@@ -450,11 +450,11 @@ fn indirect(p: u64, ansi: bool) -> i32 {
         let ic = if icon > 0xFFFF { wide(icon) } else { None };
         return message_box(
             owner,
-            t.as_ref().map_or(0, |b| b.0),
-            c.as_ref().map_or(0, |b| b.0),
+            t.as_ref().map_or(0, |b| b.addr()),
+            c.as_ref().map_or(0, |b| b.addr()),
             kind,
             inst,
-            ic.as_ref().map_or(icon, |b| b.0),
+            ic.as_ref().map_or(icon, |b| b.addr()),
             help,
             callback,
         );

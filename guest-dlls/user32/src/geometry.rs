@@ -5,6 +5,7 @@
 //! sends while a window moves, sizes, shows, minimizes or maximizes, in
 //! Windows' order (run r2 of `m9_dpi_probe`).
 
+use crate::imports::HeapBlock;
 use crate::{Record, call, call_e, notify, proc, ptr};
 use nt_types::window::{self as op, dpi as sel, pos, private, show};
 
@@ -585,7 +586,7 @@ fn owned_hide(hwnd: u64) {
     use nt_types::window::relation as rel;
     let Some((b, n)) = crate::listed(hwnd, rel::OWNED) else { return };
     for i in 0..n {
-        let o = ptr::read_u64(b.0 + 8 * i);
+        let o = ptr::read_u64(b.addr() + 8 * i);
         if crate::state::IsWindowVisible(o) == 0 {
             continue;
         }
@@ -601,7 +602,7 @@ fn owned_show(hwnd: u64) {
     use nt_types::window::relation as rel;
     let Some((b, n)) = crate::listed(hwnd, rel::OWNED) else { return };
     for i in 0..n {
-        let o = ptr::read_u64(b.0 + 8 * i);
+        let o = ptr::read_u64(b.addr() + 8 * i);
         if call_e(op::RELATION, &[o, rel::OWNER_HIDDEN, 2]).0 == 0 {
             continue;
         }
@@ -663,23 +664,18 @@ pub extern "system" fn SetWindowPlacement(hwnd: u64, wp: u64) -> u32 {
 const DWP_MAGIC: u64 = 0x5057_4457_4d6e_6957; // "WinMWDWP"
 const ERROR_INVALID_DWP_HANDLE: u32 = 1405;
 
+/// A new HDWP, the program's until `EndDeferWindowPos` (`dwp_free`).
 fn dwp_alloc(cap: u64) -> u64 {
-    match proc::Buf::new(24 + 48 * cap.max(1)) {
-        Some(b) => {
-            let p = b.0;
-            core::mem::forget(b);
-            ptr::write_u64(p, DWP_MAGIC);
-            ptr::write_u64(p + 8, 0);
-            ptr::write_u64(p + 16, cap.max(1));
-            p
-        }
-        None => 0,
-    }
+    let Some(b) = crate::proc::buf(24 + 48 * cap.max(1)) else { return 0 };
+    ptr::write_u64(b.addr(), DWP_MAGIC);
+    ptr::write_u64(b.addr() + 8, 0);
+    ptr::write_u64(b.addr() + 16, cap.max(1));
+    b.into_raw()
 }
 
 fn dwp_free(p: u64) {
     ptr::write_u64(p, 0);
-    drop(proc::Buf(p));
+    drop(HeapBlock::from_raw(p));
 }
 
 #[unsafe(no_mangle)]

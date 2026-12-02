@@ -69,3 +69,10 @@ imports! { "minwine_kernelbase", raw_kernelbase;
     fn MultiByteToWideChar(cp: u32, flags: u32, src: u64, len: i32, dst: u64, dstlen: i32) -> i32;
     fn WideCharToMultiByte(cp: u32, flags: u32, src: u64, len: i32, dst: u64, dstlen: i32, def: u64, used: u64) -> i32;
 }
+
+// user32.dll's ProcessHeap, SecretHeap and HeapBlock over ntdll's heap,
+// and its owners for the global and local blocks it hands out or takes
+// back (D673 items 1 and 2).
+guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);
+guest_common::global_mem!(GlobalAlloc, GlobalFree);
+guest_common::local_mem!(LocalAlloc, LocalReAlloc, LocalFree);

@@ -9,9 +9,10 @@
 //! six private bytes at offset 24 of DLGWINDOWEXTRA, as Windows keeps its
 //! dialog data there.
 
-use crate::proc::{Buf, Guard};
+use crate::imports::{self as k, HeapBlock};
+use crate::proc::Guard;
 use crate::rect::Rc;
-use crate::{call_e, imports as k, ptr};
+use crate::{call_e, ptr};
 use controls::dialog::{self as dl, Ctl, Name, Words};
 use nt_types::window::{self as op, gdi_text as t};
 
@@ -340,7 +341,7 @@ fn default_dlg(h: u64, m: u32, wp: u64, lp: u64, ansi: bool) -> u64 {
                 if i.flags & OWN_FONT != 0 && i.font != 0 {
                     let _ = call_e(op::GDI_DELETE, &[i.font]);
                 }
-                k::RtlFreeHeap(k::GetProcessHeap(), 0, info_block(h));
+                drop(HeapBlock::from_raw(info_block(h)));
                 let _ = call_e(op::LONG, &[h, PRIVATE, 1, 0, 6, 0]);
             }
             crate::DefWindowProcW(h, m, wp, lp)
@@ -523,9 +524,9 @@ fn mnemonic(dlg: u64, ch: u16) -> bool {
             continue;
         }
         let len = crate::state::default_gettextlength(h, false);
-        let Some(b) = Buf::new(2 * len + 2) else { continue };
-        let got = crate::state::default_gettext(h, len + 1, b.0, false) as usize;
-        let text = ptr::u16_slice_mut(b.0, got);
+        let Some(b) = crate::proc::buf(2 * len + 2) else { continue };
+        let got = crate::state::default_gettext(h, len + 1, b.addr(), false) as usize;
+        let text = ptr::u16_slice_mut(b.addr(), got);
         let hit = text.windows(2).any(|w| w[0] == b'&' as u16 && w[1] != b'&' as u16 && up(w[1]) == up(ch));
         if !hit {
             continue;
@@ -849,7 +850,8 @@ pub(crate) fn create(inst: u64, tpl: u64, owner: u64, proc: u64, param: u64, ans
     if style & WS_CHILD == 0 && style & (DS_CENTER | DS_CENTERMOUSE) == 0 {
         keep_on_screen(h);
     }
-    let block = k::RtlAllocateHeap(k::GetProcessHeap(), 8, 4 * WORDS as u64);
+    // The dialog's until WM_NCDESTROY.
+    let block = HeapBlock::new_zeroed(4 * WORDS as u64).map_or(0, HeapBlock::into_raw);
     let _ = call_e(op::LONG, &[h, PRIVATE, 1, block, 6, 0]);
     let mut i = Info { font, base, def_id: IDOK, style, ..Info::default() };
     if font != 0 {
@@ -971,7 +973,7 @@ fn show(h: u64) {
 
 fn resource(inst: u64, name: u64, ansi: bool) -> Option<u64> {
     let wide = if ansi && name > 0xFFFF { crate::proc::a_to_w(name) } else { None };
-    let n = wide.as_ref().map_or(name, |b| b.0);
+    let n = wide.as_ref().map_or(name, |b| b.addr());
     let res = k::FindResourceW(inst, n, RT_DIALOG);
     if res == 0 {
         return None;

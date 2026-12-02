@@ -7,8 +7,9 @@
 //! with LBS_COMBOBOX: it tells and asks its combo box instead of its parent.
 
 use crate::controls::{fill_brush, invalidate, rect_of, select, send, set_bk_mode, set_text_color, style_of};
+use crate::imports::{self as k, HeapBlock};
 use crate::rect::Rc;
-use crate::{call_e, imports as k, ptr};
+use crate::{call_e, ptr};
 use controls::listbox::{self as lb, Sel};
 use core::cmp::Ordering;
 use nt_types::window::{self as op, gdi_text as t};
@@ -242,14 +243,10 @@ impl State {
     }
 }
 
-fn heap_alloc(size: u64) -> u64 {
-    k::RtlAllocateHeap(k::GetProcessHeap(), 8, size.max(2))
-}
-
+/// Take back and free a block the window holds: its state block, the
+/// item array, the tab stops or an item's string (0 is none).
 fn heap_free(p: u64) {
-    if p != 0 {
-        k::RtlFreeHeap(k::GetProcessHeap(), 0, p);
-    }
+    drop(HeapBlock::from_raw(p));
 }
 
 fn block(h: u64) -> u64 {
@@ -329,15 +326,12 @@ fn reserve(st: &mut State, n: u32) -> bool {
         return true;
     }
     let cap = n.max(4).max(st.cap.saturating_mul(2));
-    let p = heap_alloc(ITEM * u64::from(cap));
-    if p == 0 {
-        return false;
+    let Some(items) = HeapBlock::new_zeroed(ITEM * u64::from(cap)) else { return false };
+    if let Some(old) = HeapBlock::from_raw(st.items) {
+        ptr::copy(items.addr(), old.addr(), ITEM * u64::from(st.sel.count));
     }
-    if st.items != 0 {
-        ptr::copy(p, st.items, ITEM * u64::from(st.sel.count));
-        heap_free(st.items);
-    }
-    st.items = p;
+    // The window's until `destroy`.
+    st.items = items.into_raw();
     st.cap = cap;
     true
 }
@@ -380,15 +374,10 @@ fn compare(st: &State, a: u64, an: i32, b: u64, bn: i32) -> Ordering {
     }
 }
 
+/// A copy of the string at `s`, the item's until it is deleted.
 fn copy_string(s: u64) -> Option<u64> {
     let n = units(s) as u64;
-    let p = heap_alloc(2 * n + 2);
-    if p == 0 {
-        return None;
-    }
-    ptr::copy(p, s, 2 * n);
-    ptr::write_u16(p + 2 * n, 0);
-    Some(p)
+    HeapBlock::from_units((0..n).map(|i| ptr::read_u16(s + 2 * i))).map(HeapBlock::into_raw)
 }
 
 // ------------------------------------------------------------ owner messages
@@ -1055,11 +1044,9 @@ fn integral_height(h: u64) {
 // ------------------------------------------------------------ the procedure
 
 fn create(h: u64) -> bool {
-    let b = heap_alloc(4 * WORDS as u64);
-    if b == 0 {
-        return false;
-    }
-    crate::SetWindowLongPtrW(h, 0, b);
+    let Some(b) = HeapBlock::new_zeroed(4 * WORDS as u64) else { return false };
+    // The window's until `destroy`.
+    crate::SetWindowLongPtrW(h, 0, b.into_raw());
     let mut st = State::default();
     let style = style_of(h);
     if style & LBS_NOREDRAW != 0 {
@@ -1705,12 +1692,14 @@ pub extern "system" fn listbox_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             st.tabs = 0;
             st.tab_n = 0;
             let n = (wp as u32).min(64);
-            if n > 0 && lp != 0 {
-                st.tabs = heap_alloc(4 * u64::from(n));
-                if st.tabs != 0 {
-                    ptr::copy(st.tabs, lp, 4 * u64::from(n));
-                    st.tab_n = n;
-                }
+            if n > 0
+                && lp != 0
+                && let Some(tabs) = HeapBlock::new_zeroed(4 * u64::from(n))
+            {
+                ptr::copy(tabs.addr(), lp, 4 * u64::from(n));
+                // The window's until replaced or `destroy`.
+                st.tabs = tabs.into_raw();
+                st.tab_n = n;
             }
             save(h, &st);
             1

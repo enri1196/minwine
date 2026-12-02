@@ -2,7 +2,6 @@
 //! cheap helpers, D371, D387): run r3's `help-*` lines.
 
 use crate::imports as k;
-use crate::proc::Buf;
 use crate::ptr;
 
 const CP_ACP: u32 = 0;
@@ -112,17 +111,17 @@ fn recode(src: u64, n: usize, dst: u64, from: u32, to: u32) -> bool {
     if n == 0 {
         return true;
     }
-    let Some(w) = Buf::new(2 * n as u64) else { return false };
-    let units = k::MultiByteToWideChar(from, 0, src, n as i32, w.0, n as i32);
+    let Some(w) = crate::proc::buf(2 * n as u64) else { return false };
+    let units = k::MultiByteToWideChar(from, 0, src, n as i32, w.addr(), n as i32);
     if units <= 0 {
         return false;
     }
-    let Some(o) = Buf::new(n as u64) else { return false };
-    let bytes = k::WideCharToMultiByte(to, 0, w.0, units, o.0, n as i32, 0, 0);
+    let Some(o) = crate::proc::buf(n as u64) else { return false };
+    let bytes = k::WideCharToMultiByte(to, 0, w.addr(), units, o.addr(), n as i32, 0, 0);
     if bytes <= 0 {
         return false;
     }
-    ptr::copy(dst, o.0, bytes as u64);
+    ptr::copy(dst, o.addr(), bytes as u64);
     true
 }
 
@@ -492,13 +491,13 @@ pub extern "system" fn LoadStringA(module: u64, id: u32, buf: u64, max: i32) -> 
         return 0;
     }
     // Converted whole, then cut to the buffer.
-    let Some(t) = Buf::new(2 * u64::from(n)) else {
+    let Some(t) = crate::proc::buf(2 * u64::from(n)) else {
         ptr::set_last_error(8);
         return 0;
     };
-    let all = k::WideCharToMultiByte(CP_ACP, 0, s, n as i32, t.0, 2 * n as i32, 0, 0).max(0);
+    let all = k::WideCharToMultiByte(CP_ACP, 0, s, n as i32, t.addr(), 2 * n as i32, 0, 0).max(0);
     let bytes = all.min(max - 1);
-    ptr::copy(buf, t.0, bytes as u64);
+    ptr::copy(buf, t.addr(), bytes as u64);
     ptr::write_u8(buf + bytes as u64, 0);
     bytes
 }

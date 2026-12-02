@@ -507,12 +507,16 @@ macro_rules! local_mem {
 }
 
 /// Define a DLL's `GlobalBlock` over its `GlobalAlloc`, `GlobalReAlloc`
-/// and `GlobalFree` imports (D673 item 1), in its `imports.rs`; `free:
-/// GlobalFree` alone for a DLL that only frees.
+/// and `GlobalFree` imports (D673 item 1), in its `imports.rs`;
+/// `GlobalAlloc, GlobalFree` for a DLL that does not resize, `free:
+/// GlobalFree` alone for one that only frees.
 #[macro_export]
 macro_rules! global_mem {
     (free: $free:path) => {
         $crate::moveable_mem!(GlobalMem, GlobalBlock, 0x40, |_f: u32, _n: u64| 0, |_b: u64, _n: u64, _f: u32| 0, $free);
+    };
+    ($alloc:path, $free:path) => {
+        $crate::moveable_mem!(GlobalMem, GlobalBlock, 0x40, $alloc, |_b: u64, _n: u64, _f: u32| 0, $free);
     };
     ($alloc:path, $realloc:path, $free:path) => {
         $crate::moveable_mem!(GlobalMem, GlobalBlock, 0x40, $alloc, $realloc, $free);

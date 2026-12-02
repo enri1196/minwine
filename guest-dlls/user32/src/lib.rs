@@ -31,7 +31,7 @@ mod shape;
 mod state;
 mod text;
 
-use imports as k;
+use imports::{self as k, HeapBlock};
 use nt_types::{
     RawCall, Sysno,
     window::{self as op, record as rec, send as sf},
@@ -148,7 +148,7 @@ fn register(ex: &mut [u8; 80], ansi: bool) -> u16 {
                 ptr::set_last_error(8);
                 return 0;
             };
-            ex[64..72].copy_from_slice(&b.0.to_le_bytes());
+            ex[64..72].copy_from_slice(&b.addr().to_le_bytes());
         }
     }
     let atom = call(op::REGISTER, &[ptr::addr_of(ex), u64::from(ansi)]) as u16;
@@ -201,7 +201,7 @@ pub extern "system" fn UnregisterClassA(class: u64, instance: u64) -> u32 {
         return UnregisterClassW(class, instance);
     }
     let Some(name) = proc::a_to_w(class) else { return 0 };
-    call(op::UNREGISTER, &[name.0, instance]) as u32
+    call(op::UNREGISTER, &[name.addr(), instance]) as u32
 }
 
 // ------------------------------------------------------------ windows
@@ -450,8 +450,8 @@ pub extern "system" fn CreateWindowExA(
 ) -> u64 {
     let class_w = if class > 0xFFFF { proc::a_to_w(class) } else { None };
     let title_w = if title != 0 { proc::a_to_w(title) } else { None };
-    let c = class_w.as_ref().map_or(class, |b| b.0);
-    let t = title_w.as_ref().map_or(0, |b| b.0);
+    let c = class_w.as_ref().map_or(class, |b| b.addr());
+    let t = title_w.as_ref().map_or(0, |b| b.addr());
     let loaded = class_menu(style, menu, c, instance);
     let mut cs = create_struct(ex_style, c, t, style, x, y, width, height, parent, loaded.0, instance, param);
     created(create(ptr::addr_of(&mut cs)), loaded)
@@ -494,10 +494,10 @@ pub(crate) fn kernel_send(hwnd: u64, msg: u32, wp: u64, lp: u64) {
 }
 
 /// The direct children or owned windows of `hwnd` (a snapshot).
-pub(crate) fn listed(hwnd: u64, selector: u64) -> Option<(proc::Buf, u64)> {
+pub(crate) fn listed(hwnd: u64, selector: u64) -> Option<(HeapBlock, u64)> {
     let n = call_e(op::RELATION, &[hwnd, selector, 0, 0]).0;
-    let b = proc::Buf::new(8 * n.max(1))?;
-    let m = call_e(op::RELATION, &[hwnd, selector, b.0, n]).0.min(n);
+    let b = crate::proc::buf(8 * n.max(1))?;
+    let m = call_e(op::RELATION, &[hwnd, selector, b.addr(), n]).0.min(n);
     Some((b, m))
 }
 
@@ -506,7 +506,7 @@ fn destroy_pre(hwnd: u64) {
     kernel_send(hwnd, 0x02, 0, 0);
     if let Some((b, n)) = listed(hwnd, nt_types::window::relation::CHILDREN) {
         for i in 0..n {
-            destroy_pre(ptr::read_u64(b.0 + 8 * i));
+            destroy_pre(ptr::read_u64(b.addr() + 8 * i));
         }
     }
 }
@@ -515,7 +515,7 @@ fn destroy_pre(hwnd: u64) {
 fn ncdestroy_post(hwnd: u64) {
     if let Some((b, n)) = listed(hwnd, nt_types::window::relation::CHILDREN) {
         for i in 0..n {
-            ncdestroy_post(ptr::read_u64(b.0 + 8 * i));
+            ncdestroy_post(ptr::read_u64(b.addr() + 8 * i));
         }
     }
     kernel_send(hwnd, 0x82, 0, 0);
@@ -554,7 +554,7 @@ pub extern "system" fn DestroyWindow(hwnd: u64) -> u32 {
     }
     if let Some((b, n)) = listed(hwnd, nt_types::window::relation::OWNED) {
         for i in 0..n {
-            DestroyWindow(ptr::read_u64(b.0 + 8 * i));
+            DestroyWindow(ptr::read_u64(b.addr() + 8 * i));
         }
     }
     // Activation leaves the window before its WM_DESTROY (M9 Task 26, run

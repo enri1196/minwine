@@ -17,7 +17,7 @@ use guest_common::ptr::{
 use shell::hr;
 use shell::known::{self, Csidl, PathBuf, kf};
 
-use crate::imports as k;
+use crate::imports::{self as k, CoTaskBlock};
 use crate::{User, read_guid, resolve, user_of};
 
 const T_ROOT: u8 = 0x1F;
@@ -49,16 +49,13 @@ enum Target {
 // ------------------------------------------------------------ building
 
 /// A new ID list of `bytes` (the terminator added).
-fn alloc_list(bytes: &[u8]) -> u64 {
-    let p = k::CoTaskMemAlloc(bytes.len() as u64 + 2);
-    if p == 0 {
-        return 0;
-    }
+fn alloc_list(bytes: &[u8]) -> Option<CoTaskBlock> {
+    let p = CoTaskBlock::new(bytes.len() as u64 + 2)?;
     for (i, &b) in bytes.iter().enumerate() {
-        write_u8(p + i as u64, b);
+        write_u8(p.addr() + i as u64, b);
     }
-    write_u16(p + bytes.len() as u64, 0);
-    p
+    write_u16(p.addr() + bytes.len() as u64, 0);
+    Some(p)
 }
 
 /// The items of `t`, into `out`; `None` if they do not fit or a path is
@@ -139,13 +136,10 @@ fn disk_name<'a>(p: &mut PathBuf, data: &'a mut [u16; FIND_DATA_UNITS]) -> Optio
     }
 }
 
-fn list_of(t: &Target) -> Result<u64, u32> {
+fn list_of(t: &Target) -> Result<CoTaskBlock, u32> {
     let mut b = [0u8; LIST_BYTES];
     let n = items(t, &mut b).ok_or(hr::E_FAIL)?;
-    match alloc_list(&b[..n]) {
-        0 => Err(hr::E_OUTOFMEMORY),
-        p => Ok(p),
-    }
+    alloc_list(&b[..n]).ok_or(hr::E_OUTOFMEMORY)
 }
 
 /// Known folder `i`'s target: the desktop and This PC are their own; any
@@ -268,19 +262,18 @@ pub extern "system" fn ILClone(p: u64) -> u64 {
     if n == 0 {
         return 0;
     }
-    let c = k::CoTaskMemAlloc(n);
-    if c != 0 {
-        for i in 0..n {
-            write_u8(c + i, read_u8(p + i));
-        }
+    let Some(c) = CoTaskBlock::new(n) else { return 0 };
+    for i in 0..n {
+        write_u8(c.addr() + i, read_u8(p + i));
     }
-    c
+    // The caller's, for `ILFree`.
+    c.into_raw()
 }
 
 /// `void ILFree(PIDLIST_RELATIVE pidl)`
 #[unsafe(no_mangle)]
 pub extern "system" fn ILFree(p: u64) {
-    k::CoTaskMemFree(p);
+    drop(CoTaskBlock::from_raw(p));
 }
 
 /// `BOOL ILIsEqual(PCIDLIST_ABSOLUTE pidl1, PCIDLIST_ABSOLUTE pidl2)`: two
@@ -357,14 +350,15 @@ pub extern "system" fn SHGetKnownFolderIDList(rfid: u64, flags: u32, token: u64,
     write_u64(out, 0);
     match known_list(rfid, flags, token) {
         Ok(p) => {
-            write_u64(out, p);
+            // The caller's, for `ILFree`/`CoTaskMemFree`.
+            write_u64(out, p.into_raw());
             hr::S_OK
         }
         Err(h) => h,
     }
 }
 
-fn known_list(rfid: u64, flags: u32, token: u64) -> Result<u64, u32> {
+fn known_list(rfid: u64, flags: u32, token: u64) -> Result<CoTaskBlock, u32> {
     let t = known_target_of(rfid, flags, token)?;
     list_of(&t)
 }
@@ -394,7 +388,7 @@ pub extern "system" fn SHGetFolderLocation(_hwnd: u64, csidl: i32, token: u64, _
     }
     write_u64(out, 0);
     let c = csidl as u32;
-    let r = (|| -> Result<u64, u32> {
+    let r = (|| -> Result<CoTaskBlock, u32> {
         let user = user_of(token)?;
         let t = match c & 0xFF {
             CSIDL_DESKTOP if c & !0xFFFF == 0 => Target::Desktop,
@@ -409,7 +403,8 @@ pub extern "system" fn SHGetFolderLocation(_hwnd: u64, csidl: i32, token: u64, _
     })();
     match r {
         Ok(p) => {
-            write_u64(out, p);
+            // The caller's, for `ILFree`/`CoTaskMemFree`.
+            write_u64(out, p.into_raw());
             hr::S_OK
         }
         Err(h) => h,
@@ -456,33 +451,28 @@ fn vtable() -> u64 {
         get_attributes as *const () as u64,
         compare as *const () as u64,
     ];
-    let t = k::CoTaskMemAlloc(8 * fns.len() as u64);
-    if t == 0 {
-        return 0;
-    }
+    let Some(t) = CoTaskBlock::new(8 * fns.len() as u64) else { return 0 };
     for (i, &f) in fns.iter().enumerate() {
-        write_u64(t + 8 * i as u64, f);
+        write_u64(t.addr() + 8 * i as u64, f);
     }
-    match VTBL.compare_exchange(0, t, Ordering::AcqRel, Ordering::Acquire) {
-        Ok(_) => t,
-        Err(other) => {
-            k::CoTaskMemFree(t);
-            other
-        }
+    match VTBL.compare_exchange(0, t.addr(), Ordering::AcqRel, Ordering::Acquire) {
+        // Kept for the rest of the process.
+        Ok(_) => t.into_raw(),
+        Err(other) => other,
     }
 }
 
-/// A new item owning list `p` (freed on failure), one reference.
-fn new_item(p: u64) -> Result<u64, u32> {
+/// A new item owning `list` (freed on failure), with one reference: the
+/// caller's, until `release` drops the last.
+fn new_item(list: CoTaskBlock) -> Result<u64, u32> {
     let vt = vtable();
-    let o = if vt == 0 { 0 } else { k::CoTaskMemAlloc(item::SIZE) };
-    if o == 0 {
-        k::CoTaskMemFree(p);
+    if vt == 0 {
         return Err(hr::E_OUTOFMEMORY);
     }
+    let o = CoTaskBlock::new(item::SIZE).ok_or(hr::E_OUTOFMEMORY)?.into_raw();
     write_u64(o + item::VTBL, vt);
     write_u64(o + item::REFS, 1);
-    write_u64(o + item::LIST, p);
+    write_u64(o + item::LIST, list.into_raw());
     Ok(o)
 }
 
@@ -510,8 +500,8 @@ extern "system" fn add_ref(this: u64) -> u32 {
 extern "system" fn release(this: u64) -> u32 {
     let left = fetch_add_u64(this + item::REFS, u64::MAX) - 1;
     if left == 0 {
-        k::CoTaskMemFree(read_u64(this + item::LIST));
-        k::CoTaskMemFree(this);
+        drop(CoTaskBlock::from_raw(read_u64(this + item::LIST)));
+        drop(CoTaskBlock::from_raw(this));
     }
     left as u32
 }
@@ -615,15 +605,9 @@ extern "system" fn get_display_name(this: u64, sigdn: u32, out: u64) -> u32 {
             }
         }
     }
-    let s = k::CoTaskMemAlloc(2 * (name.len as u64 + 1));
-    if s == 0 {
-        return hr::E_OUTOFMEMORY;
-    }
-    for (i, &c) in name.units().iter().enumerate() {
-        write_u16(s + 2 * i as u64, c);
-    }
-    write_u16(s + 2 * name.len as u64, 0);
-    write_u64(out, s);
+    let Some(s) = CoTaskBlock::from_units(name.units().iter().copied()) else { return hr::E_OUTOFMEMORY };
+    // The caller's, for `CoTaskMemFree`.
+    write_u64(out, s.into_raw());
     hr::S_OK
 }
 

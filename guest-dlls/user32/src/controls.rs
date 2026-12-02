@@ -4,7 +4,7 @@
 //! classic look through GDI, talking to their parents with messages in r3's
 //! orders (`ctl-*-trace`).
 
-use crate::proc::Buf;
+use crate::imports::HeapBlock;
 use crate::rect::Rc;
 use crate::{call_e, ptr};
 use nt_types::window::{self as op, gdi_text as t};
@@ -135,11 +135,11 @@ pub(crate) fn rect_of(h: u64) -> Rc {
 
 /// The window's text in a heap buffer, and its length: read as Windows'
 /// controls read theirs, with no WM_GETTEXT (run r3 traces show none).
-fn text_of(h: u64) -> Option<(Buf, i32)> {
+fn text_of(h: u64) -> Option<(HeapBlock, i32)> {
     let n = crate::state::default_gettextlength(h, false);
-    let b = Buf::new(2 * (n + 1))?;
-    ptr::write_u16(b.0, 0);
-    let got = crate::state::default_gettext(h, n + 1, b.0, false);
+    let b = crate::proc::buf(2 * (n + 1))?;
+    ptr::write_u16(b.addr(), 0);
+    let got = crate::state::default_gettext(h, n + 1, b.addr(), false);
     Some((b, got as i32))
 }
 
@@ -260,7 +260,7 @@ fn paint_button(h: u64, hdc: u64) {
     let old_font = if font(h) != 0 { select(hdc, font(h)) } else { 0 };
     let old_mode = set_bk_mode(hdc, 1);
     let text = text_of(h);
-    let (tp, tn) = text.as_ref().map_or((0, 0), |(b, n)| (b.0, *n));
+    let (tp, tn) = text.as_ref().map_or((0, 0), |(b, n)| (b.addr(), *n));
     let ink = if disabled { COLOR_GRAYTEXT } else { COLOR_BTNTEXT };
     match kind(style) {
         BS_GROUPBOX => {
@@ -792,7 +792,7 @@ fn paint_static(h: u64, hdc: u64) {
             }
             if let Some((b, n)) = text_of(h) {
                 let mut tr = r;
-                draw_text(hdc, b.0, n, &mut tr, flags);
+                draw_text(hdc, b.addr(), n, &mut tr, flags);
             }
             set_bk_mode(hdc, old_mode);
             if old_font != 0 {

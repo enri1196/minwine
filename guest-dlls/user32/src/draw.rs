@@ -3,7 +3,7 @@
 //! classic look, through GDI's bridge operations and the text output of
 //! D385.
 
-use crate::proc::Buf;
+use crate::imports::HeapBlock;
 use crate::rect::Rc;
 use crate::{call_e, ptr};
 use nt_types::window::{self as op, SYS_COLORS, gdi_text as t};
@@ -416,16 +416,16 @@ fn extent(hdc: u64, s: u64, n: usize, dx: u64) -> i32 {
 
 /// A buffer of UTF-16 units (heap memory, user32 has no allocator).
 struct Units {
-    b: Buf,
+    b: HeapBlock,
     n: usize,
 }
 
 impl Units {
     fn at(&self, i: usize) -> u16 {
-        ptr::read_u16(self.b.0 + 2 * i as u64)
+        ptr::read_u16(self.b.addr() + 2 * i as u64)
     }
     fn addr(&self, i: usize) -> u64 {
-        self.b.0 + 2 * i as u64
+        self.b.addr() + 2 * i as u64
     }
 }
 
@@ -565,7 +565,7 @@ fn draw_text(hdc: u64, src: u64, count: i32, rc: u64, format: u32, params: u64) 
     }
     let tab = if flags & DT_EXPANDTABS != 0 { tab_chars.max(1) * m.ave.max(1) } else { 0 };
     // The text with the prefixes taken out.
-    let Some(b) = Buf::new(2 * n as u64 + 16) else { return 0 };
+    let Some(b) = crate::proc::buf(2 * n as u64 + 16) else { return 0 };
     let mut u = Units { b, n: 0 };
     let mut underline = None;
     let mut i = 0;
@@ -588,13 +588,13 @@ fn draw_text(hdc: u64, src: u64, count: i32, rc: u64, format: u32, params: u64) 
         u.n += 1;
         i += 1;
     }
-    let Some(pos) = Buf::new(4 * u.n as u64 + 16) else { return 0 };
+    let Some(pos) = crate::proc::buf(4 * u.n as u64 + 16) else { return 0 };
     let rect = Rc::read(rc);
     let width = rect.r - rect.l - lm - rm;
     let lh = m.height + if flags & DT_EXTERNALLEADING != 0 { m.external } else { 0 };
     let single = flags & DT_SINGLELINE != 0;
     // Lines: [start, end) of the units, and the next line's start.
-    let Some(lines) = Buf::new(8 * (u.n as u64 + 2)) else { return 0 };
+    let Some(lines) = crate::proc::buf(8 * (u.n as u64 + 2)) else { return 0 };
     let mut nl = 0usize;
     let mut maxw = 0;
     let mut start = 0usize;
@@ -608,14 +608,14 @@ fn draw_text(hdc: u64, src: u64, count: i32, rc: u64, format: u32, params: u64) 
                 end += 1;
             }
         }
-        layout_line(hdc, &u, start, end, tab, pos.0);
+        layout_line(hdc, &u, start, end, tab, pos.addr());
         // Word breaking within the paragraph.
         let mut a = start;
         loop {
             let mut b2 = end;
             if flags & DT_WORDBREAK != 0 && !single && width > 0 {
                 let mut k = a;
-                while k < end && span(pos.0, a, k + 1) <= width {
+                while k < end && span(pos.addr(), a, k + 1) <= width {
                     k += 1;
                 }
                 if k < end {
@@ -643,10 +643,10 @@ fn draw_text(hdc: u64, src: u64, count: i32, rc: u64, format: u32, params: u64) 
             while b2 < end && e > a && u.at(e - 1) == 32 {
                 e -= 1;
             }
-            ptr::write_u32(lines.0 + 8 * nl as u64, a as u32);
-            ptr::write_u32(lines.0 + 8 * nl as u64 + 4, e as u32);
+            ptr::write_u32(lines.addr() + 8 * nl as u64, a as u32);
+            ptr::write_u32(lines.addr() + 8 * nl as u64 + 4, e as u32);
             nl += 1;
-            maxw = maxw.max(span(pos.0, a, e));
+            maxw = maxw.max(span(pos.addr(), a, e));
             if b2 >= end {
                 break;
             }
@@ -668,8 +668,8 @@ fn draw_text(hdc: u64, src: u64, count: i32, rc: u64, format: u32, params: u64) 
         }
         if start == u.n {
             // A final line break adds an empty line.
-            ptr::write_u32(lines.0 + 8 * nl as u64, start as u32);
-            ptr::write_u32(lines.0 + 8 * nl as u64 + 4, start as u32);
+            ptr::write_u32(lines.addr() + 8 * nl as u64, start as u32);
+            ptr::write_u32(lines.addr() + 8 * nl as u64 + 4, start as u32);
             nl += 1;
             break;
         }
@@ -697,16 +697,16 @@ fn draw_text(hdc: u64, src: u64, count: i32, rc: u64, format: u32, params: u64) 
     let first_y = y;
     // TA_LEFT | TA_TOP while drawing.
     let old_align = call_e(op::GDI_TEXT, &[t::STATE, hdc, 3, 1, 0]).0;
-    let ctx = Ctx { hdc, u: &u, pos: pos.0, m: &m, flags, rect, tab, underline, clip: flags & DT_NOCLIP == 0 };
+    let ctx = Ctx { hdc, u: &u, pos: pos.addr(), m: &m, flags, rect, tab, underline, clip: flags & DT_NOCLIP == 0 };
     for li in 0..nl {
-        let a = ptr::read_u32(lines.0 + 8 * li as u64) as usize;
-        let mut e = ptr::read_u32(lines.0 + 8 * li as u64 + 4) as usize;
-        let mut w = span(pos.0, a, e);
+        let a = ptr::read_u32(lines.addr() + 8 * li as u64) as usize;
+        let mut e = ptr::read_u32(lines.addr() + 8 * li as u64 + 4) as usize;
+        let mut w = span(pos.addr(), a, e);
         let mut dots = false;
         if ellipsis && w > width {
             // The units that fit before "...".
             let ew = extent(hdc, ELLIPSIS.as_ptr() as u64, 3, 0);
-            while e > a && span(pos.0, a, e) + ew > width {
+            while e > a && span(pos.addr(), a, e) + ew > width {
                 e -= 1;
             }
             if flags & DT_WORD_ELLIPSIS != 0 {
@@ -714,7 +714,7 @@ fn draw_text(hdc: u64, src: u64, count: i32, rc: u64, format: u32, params: u64) 
                     e -= 1;
                 }
             }
-            w = span(pos.0, a, e) + ew;
+            w = span(pos.addr(), a, e) + ew;
             dots = true;
             if flags & DT_MODIFYSTRING != 0 && single {
                 // The shortened string back in the caller's buffer.

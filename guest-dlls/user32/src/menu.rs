@@ -5,7 +5,8 @@
 //! menu-setmenu-trace `posing:0x37`).
 
 use crate::imports as k;
-use crate::proc::{self, Buf};
+use crate::imports::HeapBlock;
+use crate::proc;
 use crate::{call, call_e, ptr};
 use core::sync::atomic::{AtomicU64, Ordering};
 use nt_types::window::{self as op, menu as m};
@@ -51,7 +52,7 @@ fn menu_or_minus(selector: u64, args: &[u64]) -> u64 {
 /// A MENUITEMINFOW for an MF_* item: a submenu for MF_POPUP, a bitmap for
 /// MF_BITMAP, item data for MF_OWNERDRAW, else a string; MF_STRING with a
 /// NULL string is a separator (run r3 menu-items-popup `105/0x803`).
-fn from_flags(flags: u32, id: u64, item: u64, ansi: bool) -> Option<([u8; 80], Option<Buf>)> {
+fn from_flags(flags: u32, id: u64, item: u64, ansi: bool) -> Option<([u8; 80], Option<HeapBlock>)> {
     let mut kind = flags & TYPES;
     let mut text = None;
     let mut data = 0;
@@ -65,7 +66,7 @@ fn from_flags(flags: u32, id: u64, item: u64, ansi: bool) -> Option<([u8; 80], O
             kind |= MF_SEPARATOR;
         } else if ansi {
             let b = proc::a_to_w(item)?;
-            type_data = b.0;
+            type_data = b.addr();
             text = Some(b);
         } else {
             type_data = item;
@@ -299,7 +300,7 @@ fn load_menu(module: u64, name: u64, ansi: bool) -> u64 {
         ptr::set_last_error(8);
         return 0;
     }
-    let n = wide.as_ref().map_or(name, |b| b.0);
+    let n = wide.as_ref().map_or(name, |b| b.addr());
     let res = k::FindResourceW(module, n, RT_MENU);
     if res == 0 {
         return 0;
