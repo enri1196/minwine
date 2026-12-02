@@ -21,8 +21,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   except `CancelSynchronousIo` (D258/D260) and the private bridge rows (Task
   47). Tasks 35 to 39 (bcrypt's provider model, hashes, symmetric and
   asymmetric keys, configuration and third-party providers) are done;
-  Tasks 40 to 50 (the console, targets and
-  release work) are not started; graphics
+  Task 40 (a terminal-backed console and UCRT conio) is done;
+  Tasks 41 to 50 (targets and release work) are not started; graphics
   (M10) and game compatibility (M11) are not started.
 
 ## Implemented
@@ -492,6 +492,24 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     D639).
   - m9_bcrypt_config replays probe runs r1 and r2 under minwine and passed
     on Windows (case run r1).
+- The console and UCRT conio (M9 Task 40, done, D650 to D665): a process
+  started on a terminal has a console, shared by the processes attached to
+  it; without a terminal it has none, as D57 had it.
+  - Console handles, `CON`/`CONIN$`/`CONOUT$` and 26100's device-name
+    rules; modes, code pages, titles and sizes; input records from the
+    terminal's VT input; cooked and raw reads with echo, short reads and
+    Ctrl-C; output through code pages, processed and VT output; a shadow
+    screen buffer with the screen-buffer calls; control events, groups
+    and the ignore flag; AllocConsole, AttachConsole, FreeConsole and
+    inheritance; CreatePseudoConsole over an owned PTY; UCRT's 64 conio
+    exports; ntdll's RtlConsoleMultiByteToUnicodeN.
+  - minwine takes the terminal's termios only at the first console input
+    and restores it on exit, on a fault and on a panic. New consoles have
+    no window: headless unless `--new-console-terminal` names a terminal.
+  - Four native probe runs (r1 to r4) settled the semantics. m9_console
+    replays r4 (1,652 lines) under minwine through its own pseudoconsole
+    and passed on Windows; m9_rtlconsole passed on Windows too; m9_conio
+    checks conio without a terminal. The differences are listed in D665.
 - Window state, text and parents (M9 Task 04 follow-up, D344): IsWindow,
   IsWindowVisible/Enabled, EnableWindow, GetParent/SetParent (the desktop
   only), GetWindowThreadProcessId, Get/SetWindowText(A/W) and

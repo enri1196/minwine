@@ -341,6 +341,17 @@ the same order, with the same object buffers and handles, as four native runs
 of a test provider show. The m9_bcrypt_config and m9_bcrypt_router cases pass
 under minwine and on Windows.
 
+
+A real console works too (Task 40, done, D650 to D665): a program started on a
+terminal gets a Windows console backed by it, with console handles and modes,
+cooked and raw input with echo and Ctrl-C, output through code pages and VT,
+a shadow screen buffer for the screen-buffer calls, control events,
+AllocConsole/AttachConsole/FreeConsole and inheritance, CreatePseudoConsole,
+and UCRT's conio (`_getch`, `_kbhit`, `_cgets_s`, `_cprintf` and the rest).
+minwine changes the terminal's settings only once the program reads console
+input, and restores them on exit. Four native probe runs fixed the behaviour,
+and the m9_console case replays them under minwine and passes on Windows.
+
 Known folders and the shell path helpers (D325 to D327): a new
 `shell32.dll` answers `SHGetKnownFolderPath`, `SHGetFolderPath` and their
 relatives from the prefix registry (User Shell Folders, `ProfileList`) and
