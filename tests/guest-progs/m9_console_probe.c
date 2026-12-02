@@ -22,6 +22,14 @@
 // ungetch-depth needs no typed line and writes its '#' end records with
 // WriteConsoleInputW (inject), as conio's left= lists do.
 //
+// Run r3 (D659): two families after r2's, pending and cgets-sizes (keys
+// below, after cgetws-sizes). r1's and r2's families print what they
+// printed, r2's cgetws-sizes too, which cgets-sizes supersedes. The same
+// limits. Input: pending uses the ready/sent script (its 5 steps type
+// "abcdef\r"); cgets-sizes' grandchildren write their own line with
+// WriteConsoleInputW. Every r3 read that may wait runs under a 2 s
+// watchdog that writes "#\r" (inject) from a helper thread.
+//
 // Line conventions (as m9_bcrypt_router_probe's). A call's result prints
 // as "<result> <error>": the return value, then GetLastError in decimal
 // after SetLastError(0) and the call. NTSTATUSes, HRESULTs, modes, flags,
@@ -354,6 +362,39 @@
 //   line: "ret= n= text=") and <key>-left-settle (one more _cgets_s(64),
 //   "#\r" written if it has not returned in 500 ms: what a line read left
 //   behind, consumed so the next size starts clean).
+// r3 (D659 item 1):
+// - pending (D652 item 3: where a short read's remainder lives):
+//   mode-start; conin-open (handle A, a CONIN$ open: put_handle's fields).
+//   Every read is ReadConsoleW under the watchdog: "<result> <error>
+//   n=<count> text=<chars> unblocked=yes (a "#\r" was written after 2 s
+//   without a return)|no". Step 0: conin-short (A, 3 characters), conin-b
+//   (B, a second CONIN$ open, 64), conin-rest (A, 64), conin-dup (a
+//   DuplicateHandle of A made then, 64). Step 1: conin-share-short (A, 3),
+//   conin-share-dup (a duplicate of A, 64), conin-share-rest (A, 64;
+//   "skipped" unless conin-share-dup failed or was unblocked). Steps 2 and
+//   3: the same through the std input handle, std-short, std-b (B a fresh
+//   CONIN$), std-rest, std-dup, std-share-short|dup|rest. Step 4:
+//   std-grand-short (std input, 3), then grandchild reader (flags 0,
+//   bInheritHandles TRUE, waited at most 4 s): grand-reader-std-in (its
+//   inherited std input, put_handle's fields), grand-reader-read (its std
+//   input, 64, the same watchdog; exit code 1 if that read failed or was
+//   unblocked, else 0); then std-grand-rest (std input, 64; "skipped" when
+//   the grandchild's exit code is 0). A step starts only while the family
+//   is under 11 s ("skipped budget step=<k>" ends it otherwise).
+// - cgets-sizes (D658 item 7; replaces cgetws-sizes): mode-start; then one
+//   grandchild per call (flags 0, no inheritance, each waited at most 5 s),
+//   kinds cgets-s-1..8 (_cgets_s of that size) then cgetws-s-1..8
+//   (_cgetws_s); a grandchild starts only while the family is under 13 s
+//   ("<kind> skipped budget" otherwise). Each grandchild has a fresh
+//   ucrtbase and a CONIN$ of its own: ucrtbase; prep (FlushConsoleInputBuffer
+//   "flush=", then "abcdefg\r" written with WriteConsoleInputW
+//   "written=<records>", "records=<GetNumberOfConsoleInputEvents>", mode=,
+//   cp=); call (under the watchdog: "ret= n= buf=<size elements, prefilled
+//   Z> mode= iph=<calls of an invalid parameter handler that only counts,
+//   set with _set_invalid_parameter_handler> unblocked=yes|no
+//   records=<input records left>"); then left-<i> (_cgets_s(64) after
+//   "#\r" is written, each under the watchdog: "ret= n= text= iph=
+//   unblocked=", up to the '#' line or an unblocked read, at most 4).
 //
 // Run (D650 item 5): gh workflow run m9-iocp-windows.yml --ref master
 // -f programs=m9_console_probe -f runner=windows-2025.
@@ -3692,6 +3733,270 @@ static void grand_pushback(void) {
         CloseHandle(t);
 }
 
+// ------------------------------------------------------------ r3: pending
+
+/// ReadConsoleW of `cap` characters through `h` under the 2 s watchdog:
+/// "<result> <error> n= text= unblocked=". 1 if the read failed or was
+/// unblocked.
+static int pd_read(const char *key, HANDLE h, DWORD cap) {
+    for (int i = 0; i < 80; i++)
+        wbuf[i] = 0;
+    DWORD n = 0;
+    wd_fired_ = 0;
+    wd_ms_ = 2000;
+    ResetEvent(wd_ev_);
+    HANDLE t = CreateThread(0, 0, wd_fn_, 0, 0, 0);
+    SetLastError(0);
+    BOOL ok = pReadConsoleW(h, wbuf, cap, &n, 0);
+    DWORD e = GetLastError();
+    SetEvent(wd_ev_);
+    if (t) {
+        WaitForSingleObject(t, 3000);
+        CloseHandle(t);
+    }
+    H(key);
+    out(" ");
+    dec(ok);
+    out(" ");
+    dec(e);
+    kd("n", n);
+    out(" text=");
+    put_name(wbuf, n < 80 ? n : 80);
+    kyn("unblocked", wd_fired_);
+    nl();
+    return !ok || wd_fired_;
+}
+
+static HANDLE pd_dup(HANDLE h) {
+    HANDLE d = 0;
+    if (!DuplicateHandle(GetCurrentProcess(), h, GetCurrentProcess(), &d, 0, FALSE, DUPLICATE_SAME_ACCESS))
+        d = 0;
+    return d;
+}
+
+static void pd_skipped(const char *key) {
+    H(key);
+    out(" skipped");
+    nl();
+}
+
+/// Step `k`: a short read through `h`, then a fresh CONIN$ reads, then `h`,
+/// then a duplicate of `h`.
+static void pd_round(unsigned k, const char *via, HANDLE h) {
+    feed(k);
+    if (!has_line()) {
+        none_(cj(via, "short"));
+        return;
+    }
+    pd_read(cj(via, "short"), h, 3);
+    HANDLE b = open_con(L"CONIN$");
+    pd_read(cj(via, "b"), b, 64);
+    if (b != INVALID_HANDLE_VALUE)
+        CloseHandle(b);
+    pd_read(cj(via, "rest"), h, 64);
+    HANDLE d = pd_dup(h);
+    pd_read(cj(via, "dup"), d, 64);
+    if (d)
+        CloseHandle(d);
+}
+
+/// Step `k`: a short read through `h`, then a duplicate of `h` reads; `h`
+/// reads only if the duplicate did not get the rest.
+static void pd_share(unsigned k, const char *via, HANDLE h) {
+    feed(k);
+    if (!has_line()) {
+        none_(cj(via, "share-short"));
+        return;
+    }
+    pd_read(cj(via, "share-short"), h, 3);
+    HANDLE d = pd_dup(h);
+    int again = pd_read(cj(via, "share-dup"), d, 64);
+    if (again)
+        pd_read(cj(via, "share-rest"), h, 64);
+    else
+        pd_skipped(cj(via, "share-rest"));
+    if (d)
+        CloseHandle(d);
+}
+
+/// Step `k`: a short read through the std input, then a grandchild (flags
+/// 0) reads with its inherited std input.
+static void pd_grand(unsigned k) {
+    feed(k);
+    if (!has_line()) {
+        none_("std-grand-short");
+        return;
+    }
+    pd_read("std-grand-short", cin_, 3);
+    HANDLE g = grand_start("reader", 0, TRUE, 0, 0), g2 = 0;
+    if (g && !DuplicateHandle(GetCurrentProcess(), g, GetCurrentProcess(), &g2, 0, FALSE, DUPLICATE_SAME_ACCESS))
+        g2 = 0;
+    grand_finish("reader", g, 4000);
+    DWORD code = 1;
+    if (g2) {
+        GetExitCodeProcess(g2, &code);
+        CloseHandle(g2);
+    }
+    if (code != 0)
+        pd_read("std-grand-rest", cin_, 64);
+    else
+        pd_skipped("std-grand-rest");
+}
+
+static void fam_pending(void) {
+    famtid_ = GetCurrentThreadId();
+    wd_ev_ = CreateEventW(0, TRUE, FALSE, 0);
+    H("mode-start");
+    kx("mode", mval(cin_));
+    nl();
+    HANDLE a = open_con(L"CONIN$");
+    H("conin-open");
+    put_handle(a);
+    nl();
+    DWORD t0 = GetTickCount();
+    for (unsigned k = 0; k < 5; k++) {
+        if (GetTickCount() - t0 > 11000) {
+            H("skipped");
+            out(" budget");
+            kd("step", k);
+            nl();
+            break;
+        }
+        if (k == 0)
+            pd_round(0, "conin", a);
+        else if (k == 1)
+            pd_share(1, "conin", a);
+        else if (k == 2)
+            pd_round(2, "std", cin_);
+        else if (k == 3)
+            pd_share(3, "std", cin_);
+        else
+            pd_grand(4);
+    }
+    if (a != INVALID_HANDLE_VALUE)
+        CloseHandle(a);
+    pFlushConsoleInputBuffer(cin_);
+}
+
+/// pending's grandchild: its inherited std input reads 64 under the
+/// watchdog; exit code 1 if that read failed or was unblocked, else 0.
+static void grand_reader(void) {
+    cin_ = GetStdHandle(STD_INPUT_HANDLE);
+    H("std-in");
+    put_handle(cin_);
+    nl();
+    wd_ev_ = CreateEventW(0, TRUE, FALSE, 0);
+    int again = pd_read("read", cin_, 64);
+    FlushFileBuffers(log_h_);
+    ExitProcess(again ? 1 : 0);
+}
+
+// ------------------------------------------------------------ r3: cgets-sizes
+
+static void fam_cgets_sizes(void) {
+    famtid_ = GetCurrentThreadId();
+    H("mode-start");
+    kx("mode", mval(cin_));
+    kd("cp", pGetConsoleCP());
+    nl();
+    DWORD t0 = GetTickCount();
+    for (int w = 0; w < 2; w++)
+        for (int size = 1; size <= 8; size++) {
+            char kind[24];
+            const char *s = cj(w ? "cgetws-s" : "cgets-s", num(size));
+            unsigned i = 0;
+            while (s[i] && i < sizeof kind - 1) {
+                kind[i] = s[i];
+                i++;
+            }
+            kind[i] = 0;
+            if (GetTickCount() - t0 > 13000) {
+                H(kind);
+                out(" skipped budget");
+                nl();
+                continue;
+            }
+            HANDLE g = grand_start(kind, 0, FALSE, 0, 0);
+            grand_finish(kind, g, 5000);
+        }
+}
+
+/// cgets-sizes' grandchild "cget[w]s-s-<size>": one call of that size on a
+/// fresh ucrtbase and CONIN$, from an emptied buffer holding "abcdefg\r".
+static void grand_cgsize(void) {
+    int w = gkind_[4] == 'w';
+    int size = 0;
+    for (const char *p = gkind_; *p; p++)
+        if (*p >= '0' && *p <= '9')
+            size = *p - '0';
+    ucrt_ = LoadLibraryW(L"ucrtbase.dll");
+    H("ucrtbase");
+    kyn("loaded", ucrt_ != 0);
+    nl();
+    cgets_ = (cgets_f)(void *)resolve(ucrt_, "_cgets_s");
+    cgetws_ = (cgetws_f)(void *)resolve(ucrt_, "_cgetws_s");
+    set_iph_f setiph = (set_iph_f)(void *)resolve(ucrt_, "_set_invalid_parameter_handler");
+    setiph(iph_);
+    cin_ = open_con(L"CONIN$");
+    wd_ev_ = CreateEventW(0, TRUE, FALSE, 0);
+
+    BOOL fl = pFlushConsoleInputBuffer(cin_);
+    DWORD wr = inject("abcdefg\r");
+    DWORD before = 0;
+    pGetNumberOfConsoleInputEvents(cin_, &before);
+    H("prep");
+    kd("flush", fl);
+    kd("written", wr);
+    kd("records", before);
+    cmode();
+    kd("cp", pGetConsoleCP());
+    nl();
+
+    static char cg[16];
+    static WCHAR cgw[16];
+    fill(cg, sizeof cg, 'Z');
+    for (int i = 0; i < 16; i++)
+        cgw[i] = 'Z';
+    size_t n = 99;
+    int e = cg_guarded(w, w ? (void *)cgw : (void *)cg, (size_t)size, &n, 2000);
+    LONG iph = iph_n_, fired = wd_fired_;
+    DWORD left = 0;
+    SetLastError(0);
+    BOOL lok = pGetNumberOfConsoleInputEvents(cin_, &left);
+    DWORD le = GetLastError();
+    H("call");
+    kd("ret", e);
+    kd("n", (long long)n);
+    out(" buf=");
+    if (w)
+        put_name(cgw, (unsigned)size);
+    else
+        put_esc(cg, (unsigned)size, 0);
+    cmode();
+    kd("iph", iph);
+    kyn("unblocked", fired);
+    if (lok)
+        kd("records", left);
+    else
+        kd("records-err", le);
+    nl();
+
+    static char lb[72];
+    inject("#\r");
+    for (int i = 0; i < 4; i++) {
+        zero(lb, sizeof lb);
+        size_t m = 0;
+        int r = cg_guarded(0, lb, 64, &m, 2000);
+        cg_line(cj("left", num(i)), r, m, lb);
+        kd("iph", iph_n_);
+        kyn("unblocked", wd_fired_);
+        nl();
+        if (lb[0] == '#' || wd_fired_)
+            break;
+    }
+    pFlushConsoleInputBuffer(cin_);
+}
+
 typedef struct {
     const char *kind, *family;
     void (*fn)(void);
@@ -3704,7 +4009,24 @@ static const GRANDDEF grands_[] = {{"nohandler", "ctrl", grand_ctrl},      {"gro
                                    {"nowindow", "inherit", grand_report},   {"newgroup", "inherit", grand_report},
                                    {"stdhandles", "inherit", grand_report},
                                    {"nsholder", "alloc-null-std", grand_holder},
-                                   {"pushback", "ungetch-depth", grand_pushback}};
+                                   {"pushback", "ungetch-depth", grand_pushback},
+                                   {"reader", "pending", grand_reader},
+                                   {"cgets-s-1", "cgets-sizes", grand_cgsize},
+                                   {"cgets-s-2", "cgets-sizes", grand_cgsize},
+                                   {"cgets-s-3", "cgets-sizes", grand_cgsize},
+                                   {"cgets-s-4", "cgets-sizes", grand_cgsize},
+                                   {"cgets-s-5", "cgets-sizes", grand_cgsize},
+                                   {"cgets-s-6", "cgets-sizes", grand_cgsize},
+                                   {"cgets-s-7", "cgets-sizes", grand_cgsize},
+                                   {"cgets-s-8", "cgets-sizes", grand_cgsize},
+                                   {"cgetws-s-1", "cgets-sizes", grand_cgsize},
+                                   {"cgetws-s-2", "cgets-sizes", grand_cgsize},
+                                   {"cgetws-s-3", "cgets-sizes", grand_cgsize},
+                                   {"cgetws-s-4", "cgets-sizes", grand_cgsize},
+                                   {"cgetws-s-5", "cgets-sizes", grand_cgsize},
+                                   {"cgetws-s-6", "cgets-sizes", grand_cgsize},
+                                   {"cgetws-s-7", "cgets-sizes", grand_cgsize},
+                                   {"cgetws-s-8", "cgets-sizes", grand_cgsize}};
 
 // ------------------------------------------------------------ scripts and families
 
@@ -3732,6 +4054,8 @@ static const CHUNK cgetws_sizes_script_[] = {CH("abcdefg\r"), CH("abcdefg\r"), C
                                              CH("abcdefg\r"), CH("abcdefg\r"), CH("abcdefg\r"), CH("abcdefg\r"),
                                              CH("abcdefg\r"), CH("abcdefg\r"), CH("abcdefg\r"), CH("abcdefg\r"),
                                              CH("abcdefg\r"), CH("abcdefg\r"), CH("abcdefg\r"), CH("abcdefg\r")};
+static const CHUNK pending_script_[] = {CH("abcdef\r"), CH("abcdef\r"), CH("abcdef\r"), CH("abcdef\r"),
+                                        CH("abcdef\r")};
 
 typedef struct {
     const char *name;
@@ -3758,7 +4082,9 @@ static const FAMDEF fams_[] = {{"nocons", fam_nocons, 0, 0, 0},
                                {"screen", fam_screen, 1, 0, 0},
                                {"alloc-null-std", fam_alloc_null_std, 1, 0, 0},
                                {"ungetch-depth", fam_ungetch_depth, 1, 0, 0},
-                               {"cgetws-sizes", fam_cgetws_sizes, 1, cgetws_sizes_script_, N_(cgetws_sizes_script_)}};
+                               {"cgetws-sizes", fam_cgetws_sizes, 1, cgetws_sizes_script_, N_(cgetws_sizes_script_)},
+                               {"pending", fam_pending, 1, pending_script_, N_(pending_script_)},
+                               {"cgets-sizes", fam_cgets_sizes, 1, 0, 0}};
 
 // ------------------------------------------------------------ parent: one family
 
