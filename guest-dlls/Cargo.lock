@@ -1350,6 +1350,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "version"
+version = "0.0.0"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "nt-types",
+]
+
+[[package]]
 name = "wasapi"
 version = "0.0.0"
 

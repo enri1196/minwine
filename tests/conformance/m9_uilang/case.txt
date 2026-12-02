@@ -1,0 +1,29 @@
+# M9 Task 41 slice 2 (D666, D667 items 1 to 3, D668): the UI-language
+# settings, queries and information functions, the Nt*UILanguage calls,
+# the Rtl setters, the TEB's language fields, the registry seed, comctl32's
+# MUI language and the export placements (tests/guest-progs/m9_uilang.c).
+# Self-checking: Wine is not Windows here, so there is no golden (D49). The
+# program runs m9_uilang_probe (compiled in) as a child process ("--probe")
+# and compares the lines of its families exports, registry, query, nt,
+# info, teb, set, muireg, rtlset, comctl and private, in order, with native
+# run r2 (GitHub run 46923264251, windows-2025, Windows Server 2025
+# 10.0.26100.33828, built from 89f94f1;
+# docs/m9-evidence/task41-uilang-r2-windows/m9_uilang_probe/; D668), whose
+# lines it embeds verbatim (crates/nt-layer's host test
+# the_uilang_case_embeds_r2 keeps the copy equal to the evidence). The
+# lines it leaves out or masks, each with its reason, are listed in the
+# program's header: later slices' names, the rows D668 item 6 makes
+# wontfix (with the muireg and private families), registry data D667 does
+# not seed, other languages' display names, the language-group enumeration
+# of minwine's one locale, FlsData at thread start, the ordinals of DLLs
+# that do not keep Windows', and the TEB's heap addresses (byte masks and
+# a pointer replaced by a pointer, D668 item 1). HeapWalk (post-M9 in
+# minwine) is the program's own walk over the TEB's language blocks.
+# Native run: gh workflow run m9-inherit-windows.yml --ref master
+# -f programs=m9_uilang -f runner=windows-2025 (build 26100).
+exe = m9_uilang.exe
+since = M9
+oracle = no
+timeout-seconds = 120
+profiles = no-display native-windows
+release-profiles = no-display native-windows

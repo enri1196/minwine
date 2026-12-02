@@ -8,6 +8,9 @@ LIBRARY shlwapi.dll
 EXPORTS
 PathIsDirectoryA
 PathIsDirectoryW
+; M9 Task 41 (D667 item 1): shlwapi's own, at Windows' ordinals.
+GetAcceptLanguagesA = shlwapi_GetAcceptLanguagesA @14
+GetAcceptLanguagesW = shlwapi_GetAcceptLanguagesW @15
 PathAddBackslashA = kernelbase.PathAddBackslashA
 PathAddBackslashW = kernelbase.PathAddBackslashW
 PathAddExtensionA = kernelbase.PathAddExtensionA

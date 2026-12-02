@@ -66,6 +66,19 @@ pub mod teb {
     pub const ACTIVE_FRAME: usize = 0x17C0;
     /// `FlsData`: kernelbase's per-thread fiber-local storage (M4).
     pub const FLS_DATA: usize = 0x17C8;
+    /// The thread's UI-language fields (M9 Task 41, D667 item 2; native run
+    /// r1 of `m9_uilang_probe`, `teb`): `PreferredLanguages` (the thread
+    /// preferred list, a block of the default process heap),
+    /// `UserPrefLanguages` and `MergedPrefLanguages` (the user and merged
+    /// lists, filled by the first merged query) and `MuiImpersonation` (a
+    /// ULONG flag the merged query sets). Checked as D31 says: phnt's
+    /// `ntpebteb.h` (master of 2026-12-02) compiled with llvm-mingw, with
+    /// `static_assert`s on `offsetof` beside DeallocationStack, TlsSlots,
+    /// ActiveFrame and FlsData above.
+    pub const PREFERRED_LANGUAGES: usize = 0x17D0;
+    pub const USER_PREF_LANGUAGES: usize = 0x17D8;
+    pub const MERGED_PREF_LANGUAGES: usize = 0x17E0;
+    pub const MUI_IMPERSONATION: usize = 0x17E8;
     /// minwine's own: the thread's process-heap cache (D393), past the end
     /// of Windows' TEB (0x1838), where no program looks.
     pub const HEAP_CACHE: usize = 0x1900;

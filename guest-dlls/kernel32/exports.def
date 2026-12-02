@@ -99,6 +99,26 @@ GetNamedPipeClientProcessId
 GetNamedPipeClientSessionId
 GetNamedPipeServerProcessId
 GetNamedPipeServerSessionId
+; M9 Task 41 slice 2 (D667 item 1): kernel32's own code, as on Windows (uilang.rs).
+EnumLanguageGroupLocalesA
+EnumLanguageGroupLocalesW = k32_EnumLanguageGroupLocalesW
+EnumUILanguagesA
+EnumUILanguagesW = k32_EnumUILanguagesW
+GetProcessPreferredUILanguages = k32_GetProcessPreferredUILanguages
+GetSystemDefaultUILanguage = k32_GetSystemDefaultUILanguage
+GetSystemPreferredUILanguages = k32_GetSystemPreferredUILanguages
+GetThreadPreferredUILanguages = k32_GetThreadPreferredUILanguages
+GetThreadUILanguage = k32_GetThreadUILanguage
+GetUILanguageInfo = k32_GetUILanguageInfo
+GetUserDefaultUILanguage = k32_GetUserDefaultUILanguage
+GetUserPreferredUILanguages = k32_GetUserPreferredUILanguages
+IsValidLanguageGroup = k32_IsValidLanguageGroup
+NotifyUILanguageChange
+SetProcessPreferredUILanguages = k32_SetProcessPreferredUILanguages
+SetThreadPreferredUILanguages = k32_SetThreadPreferredUILanguages
+SetThreadUILanguage = k32_SetThreadUILanguage
+VerLanguageNameA = k32_VerLanguageNameA
+VerLanguageNameW = k32_VerLanguageNameW
 CreateWaitableTimerExW = kernelbase.CreateWaitableTimerExW
 CreateWaitableTimerW = kernelbase.CreateWaitableTimerW
 DeactivateActCtx = kernelbase.DeactivateActCtx

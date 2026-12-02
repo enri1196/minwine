@@ -14,14 +14,15 @@
 //! still holds it ([`superseded`]), level 9 (Task 51, D604) the client
 //! edition's values and the update revision 8037 from the client run,
 //! level 10 (Task 39, D631 item 2, D635 item 2) the CNG configuration and
-//! provider registrations from native run r1 ([`cng_entries`]).
+//! provider registrations from native run r1 ([`cng_entries`]), level 11
+//! (Task 41, D667 item 2) the UI-language values ([`uilang_entries`]).
 
 use crate::hive::Txn;
 use crate::tree::{ROOT, flags};
 use crate::{Error, HiveKind, utf16};
 
 /// The newest seed level.
-pub const LEVEL: u32 = 10;
+pub const LEVEL: u32 = 11;
 
 pub const REG_SZ: u32 = 1;
 pub const REG_EXPAND_SZ: u32 = 2;
@@ -524,6 +525,59 @@ fn cng_entries() -> Vec<Entry> {
     out
 }
 
+/// Level 11 (M9 Task 41, D667 item 2): the values native run r1 of
+/// `m9_uilang_probe` shows that describe the UI language, English (United
+/// States), and nothing about the machine
+/// (`docs/m9-evidence/task41-uilang-r1-windows/`, `registry` family):
+/// - `Control\MUI\UILanguages\en-US`, the installed language, with `LCID`
+///   0x409 and `Type` 0x111 (`registry-hklm-mui-uilanguages-sub`);
+/// - `Control\Nls\Language`, `Default` and `InstallLanguage` "0409"
+///   (`registry-hklm-nls-language`);
+/// - HKCU `Control Panel\Desktop\MuiCached`, `MachinePreferredUILanguages`:
+///   type 7 with r1's twelve bytes, "en-US" and one NUL
+///   (`registry-hkcu-desktop-muicached`);
+/// - HKCU `Control Panel\International`: D107's locale, English (United
+///   States), as r1 holds it (`LocaleName`, `Locale`, `sLanguage`,
+///   `iCountry`; minwine's registry had none of them);
+/// - HKCU `Control Panel\International\User Profile`, `Languages` "en-US",
+///   and its `en-US` subkey's `0409:00000409` 1
+///   (`registry-hkcu-international-userprofile`).
+fn uilang_entries() -> Vec<Entry> {
+    use HiveKind::{Machine, User};
+    let key = |hive, path| Entry { level: 11, hive, path, flags: 0, values: Vec::new() };
+    vec![
+        Entry {
+            values: vec![("LCID", REG_DWORD, dword(0x409)), ("Type", REG_DWORD, dword(0x111))],
+            ..key(Machine, r"SYSTEM\ControlSet001\Control\MUI\UILanguages\en-US")
+        },
+        Entry {
+            values: vec![("Default", REG_SZ, sz("0409")), ("InstallLanguage", REG_SZ, sz("0409"))],
+            ..key(Machine, r"SYSTEM\ControlSet001\Control\Nls\Language")
+        },
+        Entry {
+            values: vec![("MachinePreferredUILanguages", REG_MULTI_SZ, sz("en-US"))],
+            ..key(User, r"Control Panel\Desktop\MuiCached")
+        },
+        Entry {
+            values: vec![
+                ("LocaleName", REG_SZ, sz("en-US")),
+                ("Locale", REG_SZ, sz("00000409")),
+                ("sLanguage", REG_SZ, sz("ENU")),
+                ("iCountry", REG_SZ, sz("1")),
+            ],
+            ..key(User, r"Control Panel\International")
+        },
+        Entry {
+            values: vec![("Languages", REG_MULTI_SZ, multi_sz(&["en-US"]))],
+            ..key(User, r"Control Panel\International\User Profile")
+        },
+        Entry {
+            values: vec![("0409:00000409", REG_DWORD, dword(1))],
+            ..key(User, r"Control Panel\International\User Profile\en-US")
+        },
+    ]
+}
+
 /// Add the entries of `hive` newer than the tree's seed level, where
 /// missing, and raise the level to [`LEVEL`].
 pub(crate) fn apply(txn: &mut Txn<'_>, hive: HiveKind, ctx: &Context<'_>) -> Result<(), Error> {
@@ -536,7 +590,8 @@ pub(crate) fn apply(txn: &mut Txn<'_>, hive: HiveKind, ctx: &Context<'_>) -> Res
         .chain(crypto_entries())
         .chain(version_entries())
         .chain(client_entries())
-        .chain(cng_entries());
+        .chain(cng_entries())
+        .chain(uilang_entries());
     let old = superseded();
     for e in all.filter(|e| e.hive == hive && e.level > from) {
         let comps: Vec<&str> = e.path.split('\\').collect();

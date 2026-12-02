@@ -632,3 +632,26 @@ sqrt
     RtlFormatMessage
     RtlFormatMessageEx
     RtlLoadString
+; M9 Task 41 slice 2 (D667 item 2): UI languages, in ntdll (uilang.rs).
+NtFlushInstallUILanguage
+NtIsUILanguageComitted
+NtQueryDefaultUILanguage
+NtQueryInstallUILanguage
+NtSetDefaultUILanguage
+ZwFlushInstallUILanguage = NtFlushInstallUILanguage
+ZwIsUILanguageComitted = NtIsUILanguageComitted
+ZwQueryDefaultUILanguage = NtQueryDefaultUILanguage
+ZwQueryInstallUILanguage = NtQueryInstallUILanguage
+ZwSetDefaultUILanguage = NtSetDefaultUILanguage
+RtlCleanUpTEBLangLists
+RtlGetProcessPreferredUILanguages
+RtlGetSystemPreferredUILanguages
+RtlGetThreadPreferredUILanguages
+RtlGetUILanguageInfo
+RtlGetUserPreferredUILanguages
+; M9 Task 41 slice 2 (D668 item 4): the setters native run r2 fixed.
+RtlGetThreadLangIdByIndex
+RtlRestoreThreadPreferredUILanguages
+RtlSetProcessPreferredUILanguages
+RtlSetThreadPreferredUILanguages
+RtlSetThreadPreferredUILanguages2

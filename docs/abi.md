@@ -508,6 +508,7 @@ each DLL's `build.rs`.
 | winmm.dll (M9 Task 33, D505) | `0x3FF8_1A00_0000` |
 | xaudio2_9.dll (M9 Task 34, D549, D550) | `0x3FF8_1B00_0000` |
 | bcrypt.dll (M9 Task 35, D569) | `0x3FF8_1C00_0000` |
+| version.dll (M9 Task 41, D667) | `0x3FF8_1D00_0000` |
 
 They sit just below the end of the guest range. Windows uses
 `0x7FF8_xxxx_xxxx`, but on Linux that is where host mappings live (D27).
@@ -4501,3 +4502,51 @@ is not checked`.
   with it from the same saved termios. The cursor query (never made by a
   write) turns `ICANON` and `ECHO` off for at most 200 ms and puts them
   back.
+
+## M9 UI languages (Task 41 slice 2, D666, D667)
+
+- **State.** ntdll keeps it (`guest-dlls/ntdll/src/uilang.rs`; the rules
+  are `crates/rtl/src/uilang.rs`'s). The install language is
+  `HKLM\…\Control\Nls\Language` `InstallLanguage`, the user's the first
+  installed one of HKCU `Control Panel\Desktop` `PreferredUILanguages` and
+  `Desktop\MuiCached` `MachinePreferredUILanguages`, both read once per
+  process. en-US is the one installed UI language. The process list is
+  ntdll's, under the PEB lock.
+- **TEB fields** (offsets from phnt, checked as D31 says): `PreferredLanguages`
+  (0x17D0) is the thread's list, `UserPrefLanguages` (0x17D8) and
+  `MergedPrefLanguages` (0x17E0) the user and merged lists a merged query
+  fills, `MuiImpersonation` (0x17E8) a ULONG it sets to 1. Each list is a
+  block of the default process heap with 26100's size (94, 16 and 214
+  bytes, native run r1); inside, minwine's layout: a USHORT count, then
+  the LANGIDs. A list is replaced by allocating its new block before
+  freeing the old one. `RtlCleanUpTEBLangLists` frees the three and clears
+  the four fields; `RtlExitUserThread` calls it.
+- **Setters.** ntdll exports `RtlSetThreadPreferredUILanguages(Flags,
+  Languages, NumLanguages)`, `RtlSetThreadPreferredUILanguages2(..., Snapshot)`,
+  `RtlRestoreThreadPreferredUILanguages(Snapshot)` (BOOLEAN, TRUE),
+  `RtlSetProcessPreferredUILanguages(Flags, Languages, NumLanguages)` and
+  `RtlGetThreadLangIdByIndex(Flags, Index, LangId, Count)`, with the ABI
+  native run r2 fixed (D668 item 4); kernelbase's `Set*` and `Restore*`
+  functions call them. A snapshot is the previous list's block (an empty
+  block when there was none). The `Rtlp*UILanguage*` helpers,
+  `LdrRscIsTypeExist`, `LdrSetMUICacheType` and `Nt/ZwGetMUIRegistryInfo`
+  are `wontfix` and not exported (D668 item 6).
+- **The NT calls** `Nt{Query,Set}DefaultUILanguage`,
+  `NtQueryInstallUILanguage`, `NtFlushInstallUILanguage` and
+  `NtIsUILanguageComitted` are handled in ntdll; no gate call is added.
+- **kernel32's own entries.** Where kernel32 runs kernelbase's function of
+  the same name, its export is an assembly label `k32_<name>` that jumps
+  through kernel32's import (`exports.def`: `<name> = k32_<name>`); a Rust
+  function of that name would be the import's own symbol.
+  `EnumUILanguagesA`, `EnumLanguageGroupLocalesA` and
+  `NotifyUILanguageChange` are kernel32's code. shlwapi's
+  `GetAcceptLanguagesA/W` are the same kind of label (`shlwapi_<name>`) at
+  ordinals 14 and 15, comctl32's `GetMUILanguage`/`InitMUILanguage` labels
+  at 38 and 84 (0 until `InitMUILanguage` sets a value, then that value,
+  D668 item 5).
+- **version.dll** is a guest DLL at `0x3FF8_1D00_0000` holding two
+  forwarders, `VerLanguageNameA/W` to `KERNEL32` at ordinals 14 and 15
+  (guest-build emits `-export:Name=dll.Func,@N` for a forwarder line with
+  an ordinal). Its other functions are not exported.
+- **Registry seed level 11** holds the language values r1 shows
+  (`docs/registry.md`).

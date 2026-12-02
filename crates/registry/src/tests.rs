@@ -362,7 +362,7 @@ fn a_level_4_store_gains_the_mmdevice_enumerator_class() {
         seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
     }
     assert_eq!(t.seed_level(), seed::LEVEL);
-    assert_eq!(seed::LEVEL, 10);
+    assert_eq!(seed::LEVEL, 11);
     let c = t.key(find(&t, class).unwrap()).unwrap();
     // D507: the class's name (level 6), as native runs r1 and r2 show it.
     assert_eq!(c.value(&u("")).map(|v| (v.ty, v.data.clone())), Some((REG_SZ, seed::sz("MMDeviceEnumerator class"))));
@@ -386,6 +386,61 @@ fn a_level_4_store_gains_the_mmdevice_enumerator_class() {
         seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
     }
     assert_eq!(t.key(id).unwrap().value(&u("ThreadingModel")).unwrap().data, seed::sz("Apartment"));
+}
+
+/// Level 11 (D667 item 2): a store at level 10 gains the UI-language
+/// values of native run r1, in both hives; a value a program set is kept.
+#[test]
+fn a_level_10_store_gains_the_ui_language_values() {
+    let ctx = seed::Context { sid: "S-1-5-21-1-2-3-1001", user: "u" };
+    let path = |p: &str| -> Vec<Vec<u16>> { p.split('\\').map(u).collect() };
+    let find = |t: &Tree, p: &str| {
+        let comps = path(p);
+        let refs: Vec<&[u16]> = comps.iter().map(Vec::as_slice).collect();
+        t.lookup(ROOT, &refs)
+    };
+    let value = |t: &Tree, p: &str, n: &str| {
+        let k = t.key(find(t, p).unwrap()).unwrap();
+        k.value(&u(n)).map(|v| (v.ty, v.data.clone()))
+    };
+    let mut m = Tree::new(1);
+    {
+        let mut txn = crate::Txn::new(&mut m, 1, BOOT_A);
+        txn.set_seed_level(10).unwrap();
+        seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
+    }
+    let ui = r"SYSTEM\ControlSet001\Control\MUI\UILanguages\en-US";
+    assert_eq!(value(&m, ui, "LCID"), Some((seed::REG_DWORD, seed::dword(0x409))));
+    assert_eq!(value(&m, ui, "Type"), Some((seed::REG_DWORD, seed::dword(0x111))));
+    let nls = r"SYSTEM\ControlSet001\Control\Nls\Language";
+    assert_eq!(value(&m, nls, "InstallLanguage"), Some((REG_SZ, seed::sz("0409"))));
+    assert_eq!(value(&m, nls, "Default"), Some((REG_SZ, seed::sz("0409"))));
+    let mut usr = Tree::new(1);
+    {
+        let mut txn = crate::Txn::new(&mut usr, 1, BOOT_A);
+        txn.set_seed_level(10).unwrap();
+        seed::apply(&mut txn, HiveKind::User, &ctx).unwrap();
+    }
+    // r1's twelve bytes: "en-US" and one NUL, as REG_MULTI_SZ.
+    let cached = value(&usr, r"Control Panel\Desktop\MuiCached", "MachinePreferredUILanguages").unwrap();
+    assert_eq!(cached, (seed::REG_MULTI_SZ, seed::sz("en-US")));
+    assert_eq!(cached.1.len(), 12);
+    let profile = r"Control Panel\International\User Profile";
+    assert_eq!(value(&usr, profile, "Languages"), Some((seed::REG_MULTI_SZ, seed::multi_sz(&["en-US"]))));
+    let sub = r"Control Panel\International\User Profile\en-US";
+    assert_eq!(value(&usr, sub, "0409:00000409"), Some((seed::REG_DWORD, seed::dword(1))));
+    let intl = r"Control Panel\International";
+    assert_eq!(value(&usr, intl, "LocaleName"), Some((REG_SZ, seed::sz("en-US"))));
+    assert_eq!(value(&usr, intl, "sCountry"), None);
+    // Applied again from level 10 over a program's change: kept.
+    let id = find(&usr, intl).unwrap();
+    {
+        let mut txn = crate::Txn::new(&mut usr, 2, BOOT_A);
+        txn.set_value(id, &u("LocaleName"), REG_SZ, &seed::sz("de-DE")).unwrap();
+        txn.set_seed_level(10).unwrap();
+        seed::apply(&mut txn, HiveKind::User, &ctx).unwrap();
+    }
+    assert_eq!(usr.key(id).unwrap().value(&u("LocaleName")).unwrap().data, seed::sz("de-DE"));
 }
 
 /// Level 6 (D507): a store seeded at level 5 gains the class's name and

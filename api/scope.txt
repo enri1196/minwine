@@ -81,6 +81,23 @@ plan dbghelp.dll ImageNtHeader|ImageRvaToVa|ImageDirectoryEntryToData M9
 plan dbghelp.dll * later
 
 # ------------------------------------------------------- API set contracts
+# D667 item 1 (M9 Task 41, the user's standing rule that rows for names
+# 26100 does not export are out of scope): Windows Server 2025 (10.0.26100)
+# exports none of kernel32's IsValidUILanguage or ntdll's
+# LdrAccessOutOfProcessResource and LdrAlternateResourcesEnabled (native run
+# r1 of m9_uilang_probe, exports-* "missing absent"); minwine does not export
+# them. Placed before D181's exact rules so first match wins.
+plan kernel32.dll IsValidUILanguage wontfix
+plan ntdll.dll LdrAccessOutOfProcessResource|LdrAlternateResourcesEnabled wontfix
+# D668 item 6 (M9 Task 41, the user's decision of 2026-12-02): these ntdll
+# rows have no public declaration, and native runs r1 and r2 of
+# m9_uilang_probe give no observation that fixes their ABI or behaviour
+# (RtlpGetSystemDefaultUILanguage's two forms wrote inconsistently, every
+# guessed LdrRscIsTypeExist form failed, LdrSetMUICacheType has no
+# observable effect, NtGetMUIRegistryInfo's 1,232 bytes are opaque). minwine
+# does not export them. Placed before D181's exact rules so first match wins.
+plan ntdll.dll RtlpGetSystemDefaultUILanguage|RtlpGetUserOrMachineUILanguage4NLS|RtlpQueryDefaultUILanguage|RtlpRefreshCachedUILanguage|RtlpSetPreferredUILanguages|RtlpSetUserPreferredUILanguages|RtlpVerifyAndCommitUILanguageSettings wontfix
+plan ntdll.dll LdrRscIsTypeExist|LdrSetMUICacheType|NtGetMUIRegistryInfo|ZwGetMUIRegistryInfo wontfix
 # D181: user-approved P1-P11 exact exceptions; phase-1 membership frozen.
 plan kernel.appcore.dll GetStagedPackageOrigin later
 plan kernel32.dll IdnToAscii M11

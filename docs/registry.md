@@ -242,3 +242,8 @@ their terminating NUL; `REG_LINK` targets do not.
 | user | `Software` | — | Microsoft Learn, "Registry Hives" |
 | user | `Software\Classes` (link) | `SymbolicLinkValue` `\REGISTRY\USER\<SID>_Classes` (`REG_LINK`) | Microsoft Learn, "HKEY_CLASSES_ROOT Key"; D304 |
 | classes | `Wow6432Node`; level 2 | — | Microsoft Learn, "Registry Keys Affected by WOW64"; D305 |
+| machine | `SYSTEM\ControlSet001\Control\MUI\UILanguages\en-US` | `LCID` 0x409, `Type` 0x111 (`REG_DWORD`); level 11 | native run r1 of `m9_uilang_probe` (`registry-hklm-mui-uilanguages-sub` lines, 10.0.26100); D667 item 2 |
+| machine | `SYSTEM\ControlSet001\Control\Nls\Language` | `Default`, `InstallLanguage` "0409" (`REG_SZ`); level 11 | r1 (`registry-hklm-nls-language`); D667 item 2 |
+| user | `Control Panel\Desktop\MuiCached` | `MachinePreferredUILanguages` (`REG_MULTI_SZ`, r1's 12 bytes: "en-US" and one NUL); level 11 | r1 (`registry-hkcu-desktop-muicached`); D667 item 2 |
+| user | `Control Panel\International` | `LocaleName` "en-US", `Locale` "00000409", `sLanguage` "ENU", `iCountry` "1" (`REG_SZ`); level 11 | D107's locale as r1 holds it (`registry-hkcu-international`); D667 item 2 |
+| user | `Control Panel\International\User Profile`; its `en-US` subkey | `Languages` "en-US" (`REG_MULTI_SZ`); `en-US`: `0409:00000409` 1 (`REG_DWORD`); level 11 | r1 (`registry-hkcu-international-userprofile`); D667 item 2 |

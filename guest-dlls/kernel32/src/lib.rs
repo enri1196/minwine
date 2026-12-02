@@ -2,12 +2,14 @@
 //! and the functions Windows implements in kernel32 itself rather than in
 //! kernelbase: the ANSI waitable-timer functions (M9 Task 08 follow-up,
 //! D346; timer probe run r1: kernelbase does not export them) and the named
-//! pipe identity functions (M9 Task 15 follow-up, D347).
+//! pipe identity functions (M9 Task 15 follow-up, D347), and the UI-language
+//! entries ([`uilang`], M9 Task 41, D667 item 1).
 
 #![no_std]
 #![allow(non_snake_case)]
 
 mod imports;
+pub mod uilang;
 
 use guest_common::ptr;
 

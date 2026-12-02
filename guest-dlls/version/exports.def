@@ -1,0 +1,9 @@
+; Exports of our version.dll (M9 Task 41, D667 item 1): VerLanguageNameA/W
+; forward to kernel32 at Windows' ordinals 14 and 15, as on 10.0.26100
+; (native run r1 of m9_uilang_probe, exports-version-*). Its other
+; functions are post-M9 rows and are not exported: a program importing them
+; still fails at the import.
+LIBRARY version.dll
+EXPORTS
+VerLanguageNameA = KERNEL32.VerLanguageNameA @14
+VerLanguageNameW = KERNEL32.VerLanguageNameW @15

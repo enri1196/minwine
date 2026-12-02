@@ -46,7 +46,9 @@ fn env(k: &str) -> String {
 }
 
 /// The forwarders (`Name = dll.Func`) and aliases (`Name = Other`) of
-/// `exports.def`, as (`Name`, target) pairs.
+/// `exports.def`, as (`Name`, target) pairs. A forwarder given an ordinal
+/// (`Name = dll.Func @N`, version.dll's, D667 item 1) has `,@N` after its
+/// target, as the linker's `-export:` takes it.
 pub fn forwarders(def: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     let mut in_exports = false;
@@ -67,9 +69,15 @@ pub fn forwarders(def: &str) -> Vec<(String, String)> {
             continue;
         }
         if let Some((name, target)) = line.split_once('=') {
-            let target = target.split_whitespace().next().unwrap_or("");
+            let mut toks = target.split_whitespace();
+            let target = toks.next().unwrap_or("");
             if !target.is_empty() && !line.contains("==") {
-                out.push((name.trim().to_string(), target.to_string()));
+                let ord = toks.find_map(|t| t.strip_prefix('@').and_then(|n| n.parse::<u32>().ok()));
+                let target = match ord {
+                    Some(n) => format!("{target},@{n}"),
+                    None => target.to_string(),
+                };
+                out.push((name.trim().to_string(), target));
             }
         }
     }
@@ -238,6 +246,18 @@ mod tests {
         let asm = forwarders_asm(&forwarders(def), &ordinals(def));
         assert!(asm.contains(".ascii \" -export:ExitProcess=kernelbase.ExitProcess\""));
         assert!(forwarders_asm(&[], &[]).lines().count() == 1);
+    }
+
+    #[test]
+    fn forwarders_keep_their_ordinal() {
+        let def = "LIBRARY version.dll\nEXPORTS\nVerLanguageNameA = KERNEL32.VerLanguageNameA @14\n";
+        assert_eq!(
+            forwarders(def),
+            vec![("VerLanguageNameA".to_string(), "KERNEL32.VerLanguageNameA,@14".to_string())]
+        );
+        assert!(ordinals(def).is_empty());
+        let asm = forwarders_asm(&forwarders(def), &ordinals(def));
+        assert!(asm.contains(".ascii \" -export:VerLanguageNameA=KERNEL32.VerLanguageNameA,@14\""));
     }
 
     #[test]

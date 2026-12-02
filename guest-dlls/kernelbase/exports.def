@@ -817,3 +817,24 @@ LCMapStringEx
 ; D436: the execution state and the power status (kernel32's on Windows).
     SetThreadExecutionState
     GetSystemPowerStatus
+; M9 Task 41 slice 2 (D667 items 1 to 3): UI languages (uilang.rs).
+    EnumLanguageGroupLocalesW
+    EnumUILanguagesW
+    GetAcceptLanguagesA
+    GetAcceptLanguagesW
+    GetProcessPreferredUILanguages
+    GetSystemDefaultUILanguage
+    GetSystemPreferredUILanguages
+    GetThreadPreferredUILanguages
+    GetThreadUILanguage
+    GetUILanguageInfo
+    GetUserDefaultUILanguage
+    GetUserPreferredUILanguages
+    IsValidLanguageGroup
+    RestoreThreadPreferredUILanguages
+    SetProcessPreferredUILanguages
+    SetThreadPreferredUILanguages
+    SetThreadPreferredUILanguages2
+    SetThreadUILanguage
+    VerLanguageNameA
+    VerLanguageNameW

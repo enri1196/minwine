@@ -23,7 +23,8 @@
 //!   (M7);
 //! - [`except`], exception dispatch, `RtlUnwindEx` and
 //!   `__C_specific_handler` (M7);
-//! - [`message`], the text rules of `RtlFormatMessage` (D183).
+//! - [`message`], the text rules of `RtlFormatMessage` (D183);
+//! - [`uilang`], UI-language names, lists and their resolution (D667).
 
 #![no_std]
 
@@ -40,6 +41,7 @@ pub mod message;
 pub mod number;
 pub mod path;
 pub mod time;
+pub mod uilang;
 pub mod unwind;
 pub mod utf8;
 pub mod version;

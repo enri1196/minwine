@@ -56,4 +56,6 @@ imports! { "minwine_kernelbase", raw_kernelbase;
     fn HeapAlloc(heap: u64, flags: u32, size: u64) -> u64;
     fn HeapFree(heap: u64, flags: u32, ptr: u64) -> u32;
     fn SetLastError(e: u32) -> ();
+    fn EnumUILanguagesW(proc_: u64, flags: u32, lparam: u64) -> u32;
+    fn EnumLanguageGroupLocalesW(proc_: u64, group: u32, flags: u32, lparam: u64) -> u32;
 }

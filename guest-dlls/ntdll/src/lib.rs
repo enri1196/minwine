@@ -20,6 +20,8 @@
 //!   unwinding, `__C_specific_handler`, setjmp/longjmp, thread contexts),
 //!   dynamic function tables ([`functable`]) and the legacy extended
 //!   context ([`xstate`]). The unwinding logic lives in `rtl`.
+//! - M9 Task 41: UI languages ([`uilang`]: the settings, the TEB's
+//!   language lists and the `Nt*UILanguage*` calls handled in ntdll).
 //! - The process initialization: the runtime calls this DLL's entry point
 //!   with `DLL_PROCESS_ATTACH` before every other DLL's (D46), which
 //!   creates the process heap, the PEB lock and the TLS bitmaps.
@@ -53,6 +55,7 @@ pub mod sync;
 pub mod thread;
 pub mod time;
 pub mod tqueue;
+pub mod uilang;
 pub mod xstate;
 
 #[cfg(windows)]

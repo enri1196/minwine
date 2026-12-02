@@ -101,6 +101,17 @@ ntdll! {
     fn LdrDisableThreadCalloutsForDll(handle: u64) -> u32;
     fn LdrFindEntryForAddress(address: u64, entry: u64) -> u32;
     fn RtlNtStatusToDosError(status: u32) -> u32;
+    fn NtQueryDefaultUILanguage(out: u64) -> u32;
+    fn NtQueryInstallUILanguage(out: u64) -> u32;
+    fn RtlGetThreadPreferredUILanguages(flags: u32, num: u64, buf: u64, len: u64) -> u32;
+    fn RtlGetProcessPreferredUILanguages(flags: u32, num: u64, buf: u64, len: u64) -> u32;
+    fn RtlGetSystemPreferredUILanguages(flags: u32, locale: u64, num: u64, buf: u64, len: u64) -> u32;
+    fn RtlGetUserPreferredUILanguages(flags: u32, locale: u64, num: u64, buf: u64, len: u64) -> u32;
+    fn RtlGetUILanguageInfo(flags: u32, langs: u64, fallback: u64, num: u64, attrs: u64) -> u32;
+    fn RtlSetThreadPreferredUILanguages(flags: u32, list: u64, num: u64) -> u32;
+    fn RtlSetThreadPreferredUILanguages2(flags: u32, list: u64, num: u64, snapshot: u64) -> u32;
+    fn RtlRestoreThreadPreferredUILanguages(snapshot: u64) -> u8;
+    fn RtlSetProcessPreferredUILanguages(flags: u32, list: u64, num: u64) -> u32;
     fn RtlAllocateHeap(heap: u64, flags: u32, size: u64) -> u64;
     fn RtlFreeHeap(heap: u64, flags: u32, ptr: u64) -> u8;
     fn RtlReAllocateHeap(heap: u64, flags: u32, ptr: u64, size: u64) -> u64;

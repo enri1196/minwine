@@ -12,7 +12,8 @@
 //! SysTabControl32, ToolbarWindow32, tooltips_class32,
 //! msctls_statusbar32 and ReBarWindow32, registered by the families
 //! InitCommonControls and InitCommonControlsEx ask for; the others still
-//! say they have no class.
+//! say they have no class. GetMUILanguage and InitMUILanguage (M9 Task 41,
+//! D667 item 1) are at Windows' ordinals 38 and 84.
 #![no_std]
 #![allow(non_snake_case)]
 
@@ -76,6 +77,8 @@ export! {
     GetWindowSubclass => subclass::GetWindowSubclass,
     RemoveWindowSubclass => subclass::RemoveWindowSubclass,
     DefSubclassProc => subclass::DefSubclassProc,
+    GetMUILanguage => get_mui_language,
+    InitMUILanguage => init_mui_language,
 }
 
 const DLL_PROCESS_ATTACH: u32 = 1;
@@ -530,4 +533,21 @@ pub extern "system" fn DestroyPropertySheetPage(h: u64) -> u32 {
     }
     free_page(block, size, flags);
     1
+}
+
+// ------------------------------------------------------------ MUI language (D667 item 1)
+
+/// The LANGID `InitMUILanguage` set for the process: what comctl32 loads
+/// its resources in. 0 until set, as native run r2 shows
+/// (`comctl-initial lang=0x0`).
+static MUI_LANGUAGE: AtomicU32 = AtomicU32::new(0);
+
+/// `void InitMUILanguage(LANGID uiLang)` (ordinal 84)
+pub extern "system" fn init_mui_language(lang: u16) {
+    MUI_LANGUAGE.store(u32::from(lang), Ordering::Relaxed);
+}
+
+/// `LANGID GetMUILanguage(void)` (ordinal 38): what `InitMUILanguage` set.
+pub extern "system" fn get_mui_language() -> u16 {
+    MUI_LANGUAGE.load(Ordering::Relaxed) as u16
 }

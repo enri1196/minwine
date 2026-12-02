@@ -778,6 +778,7 @@ mod m9_process;
 mod m9_registry;
 mod m9_rtlconsole_case;
 mod m9_share;
+mod m9_uilang_case;
 mod sections;
 
 #[test]

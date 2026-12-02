@@ -4,6 +4,8 @@
 LIBRARY comctl32.dll
 EXPORTS
 InitCommonControls @17
+GetMUILanguage @38
+InitMUILanguage @84
 TaskDialog @344
 TaskDialogIndirect @345
 LoadIconWithScaleDown @381

@@ -3836,3 +3836,79 @@ xaudio2_9.dll CreateAudioVolumeMeter                   partial  tests=conformanc
 xaudio2_9.dll CreateFX                                 partial  tests=conformance:m9_xaudio2,xaudio2::tests   # FAPOFX_CreateFX for CLSID_FXEQ, FXMasteringLimiter, FXReverb and FXEcho with r1's answers (other CLSIDs E_OUTOFMEMORY, NULL out faults; D560 items 1 to 3); FXEcho's data read as FXECHO_INITDATA, initial Delay min(500, MaxDelay), WetDryMix and Feedback 0.5 (r4, r5; D561, D563), a Delay beyond MaxDelay taken where Windows' echo then faults (D563: recorded difference), parameter blocks shorter or longer than the effect's taken, a longer one's first bytes used, where an FXEcho block longer than its 12 bytes ends a Windows process later on its audio thread (D561, D563, D567: recorded difference); partial: FAudio 26.11's four XAPOFX effects pass audio through unchanged (upstream TODO, recorded difference), the other effects' initial data and a longer block on the other effects are to check (Task 48's native matrix)
 xaudio2_9.dll X3DAudioInitialize                       partial  tests=conformance:m9_xaudio2,sys::faudio_engine,runtime::dispatch::tests   # F3DAudioInitialize8 through operation 115 into the program's 20-byte handle, r1's bytes for every r1 case (mask 0 as one channel; D560 item 6); partial: the answers to masks outside r1's cases are to check
 xaudio2_9.dll X3DAudioCalculate                        partial  tests=conformance:m9_xaudio2,sys::faudio_engine,runtime::dispatch::tests   # F3DAudioCalculate on guarded host copies, bounded (D560 item 6): r1's scalar outputs within 1e-4; partial: F3DAudio's matrix panning law, its unimplemented DELAY and its missing listener cone differ from Windows (recorded differences)
+
+# M9 Task 41 slice 2 (D666, D667 items 1 to 3): UI languages. The settings
+# and their queries live in ntdll (uilang.rs, over crates/rtl's uilang:
+# the [MS-LCID] language table, list parsing and resolution); kernelbase
+# has the Win32 functions, kernel32 its own entries (assembly labels jumping
+# to kernelbase's, or code of its own), shlwapi and comctl32 theirs at
+# Windows' ordinals, version.dll two forwarders. conformance:m9_uilang runs
+# probe m9_uilang_probe and compares its lines with native run r2 (D668; its
+# header lists the lines it leaves out and why). The rows that parse a
+# language name are partial: a name outside minwine's [MS-LCID] subset is
+# refused as an invalid one; English (United States) is the one installed
+# UI language (D666 item 2).
+ntdll.dll NtQueryDefaultUILanguage                   tested   tests=conformance:m9_uilang   # the user's UI language: HKCU Control Panel\Desktop PreferredUILanguages, then Desktop\MuiCached MachinePreferredUILanguages, if installed; else the install language; read once per process (D667 item 2)
+ntdll.dll NtQueryInstallUILanguage                   tested   tests=conformance:m9_uilang   # HKLM Control\Nls\Language InstallLanguage, else 0x409 (D667 item 2)
+ntdll.dll NtSetDefaultUILanguage                     partial  tests=conformance:m9_uilang   # the current value succeeds (r1); another is STATUS_INVALID_PARAMETER, as en-US is the one installed language (not observed natively)
+ntdll.dll NtFlushInstallUILanguage                   tested   tests=conformance:m9_uilang   # STATUS_ACCESS_DENIED: minwine has no administrator (r1's standard user, D667 item 2)
+ntdll.dll NtIsUILanguageComitted                     tested   tests=conformance:m9_uilang   # STATUS_SUCCESS (r1)
+ntdll.dll ZwQueryDefaultUILanguage                   tested   tests=conformance:m9_uilang   # (alias of NtQueryDefaultUILanguage; r1 nt-zw: same)
+ntdll.dll ZwQueryInstallUILanguage                   tested   tests=conformance:m9_uilang   # (alias of NtQueryInstallUILanguage)
+ntdll.dll ZwSetDefaultUILanguage                     partial  tests=conformance:m9_uilang   # (alias of NtSetDefaultUILanguage)
+ntdll.dll ZwFlushInstallUILanguage                   tested   tests=conformance:m9_uilang   # (alias of NtFlushInstallUILanguage)
+ntdll.dll ZwIsUILanguageComitted                     tested   tests=conformance:m9_uilang   # (alias of NtIsUILanguageComitted)
+ntdll.dll RtlGetThreadPreferredUILanguages           tested   tests=conformance:m9_uilang,rtl::uilang   # phnt's arguments; the thread list, the process list, then the user's, an installed language followed by its neutral parent, every one with MUI_MERGE_*; MUI_THREAD_LANGUAGES the thread's own; the merged list kept in the TEB (0x17D8, 0x17E0, 0x17E8); r1's flag checks and short-buffer writes (D667 item 2)
+ntdll.dll RtlGetProcessPreferredUILanguages          tested   tests=conformance:m9_uilang,rtl::uilang   # the process list; an empty one leaves the count alone (r1)
+ntdll.dll RtlGetSystemPreferredUILanguages           tested   tests=conformance:m9_uilang,rtl::uilang   # the install language; MUI_MACHINE_LANGUAGE_SETTINGS taken; LocaleName not read
+ntdll.dll RtlGetUserPreferredUILanguages             tested   tests=conformance:m9_uilang,rtl::uilang   # the user's UI language; LocaleName not read
+ntdll.dll RtlGetUILanguageInfo                       partial  tests=conformance:m9_uilang,rtl::uilang   # phnt's arguments; attributes 0x171 for the installed language, STATUS_OBJECT_NAME_NOT_FOUND for another, STATUS_INVALID_PARAMETER for an invalid name, the empty fallback list written first (r1); a name outside minwine's [MS-LCID] subset counts as invalid
+ntdll.dll RtlSetThreadPreferredUILanguages           partial  tests=conformance:m9_uilang,rtl::uilang   # D668 item 4's ABI (r2 rtlset); at most five languages, each once; NULL or empty clears; MUI_RESET_FILTERS alone changes nothing; STATUS_UNSUCCESSFUL for an invalid name, STATUS_INVALID_PARAMETER for both forms, the filter flags and undefined bits (r1, r2); names outside minwine's [MS-LCID] subset refused
+ntdll.dll RtlSetThreadPreferredUILanguages2          partial  tests=conformance:m9_uilang   # RtlSetThreadPreferredUILanguages, the previous list's block as the snapshot (never NULL; r1 set2, r2 rtlset); partial as it
+ntdll.dll RtlRestoreThreadPreferredUILanguages       tested   tests=conformance:m9_uilang   # the snapshot becomes the thread list again; TRUE (r2 rtlset-guess-restore ret=0x1); a NULL snapshot FALSE (not observed)
+ntdll.dll RtlSetProcessPreferredUILanguages          partial  tests=conformance:m9_uilang   # the process list, as RtlSetThreadPreferredUILanguages (r1 proc-*, r2 rtlset); partial as it
+ntdll.dll RtlGetThreadLangIdByIndex                  tested   tests=conformance:m9_uilang   # D668 item 4: entry Index of the thread's own list; NULL LangId STATUS_INVALID_PARAMETER; Count the list's length; past the end LangId 0 and STATUS_NOT_FOUND; both written as 32 bits (r2 byindex forms a to c); Flags not checked
+ntdll.dll RtlCleanUpTEBLangLists                     tested   tests=conformance:m9_uilang   # frees the TEB's three lists and clears them and the flag; RtlExitUserThread calls it (r1 teb-cleanup)
+kernelbase.dll GetUserDefaultUILanguage              tested   tests=conformance:m9_uilang   # NtQueryDefaultUILanguage
+kernelbase.dll GetSystemDefaultUILanguage            tested   tests=conformance:m9_uilang   # NtQueryInstallUILanguage
+kernelbase.dll GetThreadUILanguage                   tested   tests=conformance:m9_uilang   # the first of the thread's own list, else of its merged list (which the TEB keeps, r1 teb-tui-0)
+kernelbase.dll SetThreadUILanguage                   partial  tests=conformance:m9_uilang   # 0 asks; a LANGID of the table becomes the thread list; another ERROR_FILE_NOT_FOUND; returns the thread UI language (r1); LANGIDs outside minwine's [MS-LCID] subset refused
+kernelbase.dll GetThreadPreferredUILanguages         tested   tests=conformance:m9_uilang   # RtlGetThreadPreferredUILanguages; the count written even when too small, a failure clears the buffer's first two units (r1)
+kernelbase.dll GetProcessPreferredUILanguages        tested   tests=conformance:m9_uilang   # RtlGetProcessPreferredUILanguages (r1)
+kernelbase.dll GetUserPreferredUILanguages           tested   tests=conformance:m9_uilang   # RtlGetUserPreferredUILanguages; the count on success only (r1)
+kernelbase.dll GetSystemPreferredUILanguages         tested   tests=conformance:m9_uilang   # RtlGetSystemPreferredUILanguages; the count on success only (r1)
+kernelbase.dll SetThreadPreferredUILanguages         partial  tests=conformance:m9_uilang,rtl::uilang   # RtlSetThreadPreferredUILanguages (D668 item 4): at most five languages, each once; NULL or empty clears; MUI_RESET_FILTERS alone changes nothing; ERROR_GEN_FAILURE for an invalid name, 87 for both forms, the filter flags and undefined bits (r1); names outside minwine's [MS-LCID] subset refused
+kernelbase.dll SetThreadPreferredUILanguages2        partial  tests=conformance:m9_uilang   # SetThreadPreferredUILanguages, the previous list as the snapshot (r1 set2); partial as it
+kernelbase.dll RestoreThreadPreferredUILanguages     tested   tests=conformance:m9_uilang   # the snapshot becomes the thread list again (r1 restore, restore-null)
+kernelbase.dll SetProcessPreferredUILanguages        partial  tests=conformance:m9_uilang   # the process list, as SetThreadPreferredUILanguages (r1 proc-*); partial as it
+kernelbase.dll GetUILanguageInfo                     partial  tests=conformance:m9_uilang   # flags 0, MUI_LANGUAGE_ID or _NAME (else 87, nothing written); RtlGetUILanguageInfo's documented attribute bits (r1: 0x61); partial as RtlGetUILanguageInfo
+kernelbase.dll IsValidLanguageGroup                  tested   tests=conformance:m9_uilang   # groups 1 to 0x11 with flags 0, 1 or 2; the last error untouched (r1)
+kernelbase.dll EnumUILanguagesW                      tested   tests=conformance:m9_uilang   # the installed language, by name with MUI_LANGUAGE_NAME, else four hex digits; ERROR_INVALID_FLAGS outside 0x7C (r1)
+kernelbase.dll EnumLanguageGroupLocalesW             partial  tests=conformance:m9_uilang   # 87 for an unknown group, then 1004 for flags; minwine's one locale, en-US in group 1 (D107), where 26100 has 159 in group 1 and others elsewhere
+kernelbase.dll VerLanguageNameA                      partial  tests=conformance:m9_uilang,rtl::uilang   # "English (United States)" for 0x409, "Language Neutral" otherwise; r1's truncation; other languages' display names have no documented source (D667 item 3)
+kernelbase.dll VerLanguageNameW                      partial  tests=conformance:m9_uilang,rtl::uilang   # as VerLanguageNameA; a one-unit buffer gets nothing (r1)
+kernelbase.dll GetAcceptLanguagesA                   partial  tests=conformance:m9_uilang   # the user's UI language name; r1's sizes, HRESULTs and last error; partial: HKCU's Internet Explorer AcceptLanguage value is not read
+kernelbase.dll GetAcceptLanguagesW                   partial  tests=conformance:m9_uilang   # as GetAcceptLanguagesA
+kernel32.dll GetUserDefaultUILanguage                tested   tests=conformance:m9_uilang   # kernel32's own entry, kernelbase's code (D667 item 1)
+kernel32.dll GetSystemDefaultUILanguage              tested   tests=conformance:m9_uilang   # kernel32's own entry, kernelbase's code
+kernel32.dll GetThreadUILanguage                     tested   tests=conformance:m9_uilang   # kernel32's own entry, kernelbase's code
+kernel32.dll SetThreadUILanguage                     partial  tests=conformance:m9_uilang   # kernel32's own entry, kernelbase's code; partial as it
+kernel32.dll GetThreadPreferredUILanguages           tested   tests=conformance:m9_uilang   # kernel32's own entry, kernelbase's code
+kernel32.dll GetProcessPreferredUILanguages          tested   tests=conformance:m9_uilang   # kernel32's own entry, kernelbase's code
+kernel32.dll GetUserPreferredUILanguages             tested   tests=conformance:m9_uilang   # kernel32's own entry, kernelbase's code
+kernel32.dll GetSystemPreferredUILanguages           tested   tests=conformance:m9_uilang   # kernel32's own entry, kernelbase's code
+kernel32.dll SetThreadPreferredUILanguages           partial  tests=conformance:m9_uilang   # kernel32's own entry, kernelbase's code; partial as it
+kernel32.dll SetProcessPreferredUILanguages          partial  tests=conformance:m9_uilang   # kernel32's own entry, kernelbase's code; partial as it
+kernel32.dll GetUILanguageInfo                       partial  tests=conformance:m9_uilang   # kernel32's own entry, kernelbase's code; partial as it
+kernel32.dll IsValidLanguageGroup                    tested   tests=conformance:m9_uilang   # kernel32's own entry, kernelbase's code
+kernel32.dll EnumUILanguagesW                        tested   tests=conformance:m9_uilang   # kernel32's own entry, kernelbase's code
+kernel32.dll EnumUILanguagesA                        tested   tests=conformance:m9_uilang   # kernel32's alone: kernelbase's W enumeration, each name passed on in ANSI (r1)
+kernel32.dll EnumLanguageGroupLocalesW               partial  tests=conformance:m9_uilang   # kernel32's own entry, kernelbase's code; partial as it
+kernel32.dll EnumLanguageGroupLocalesA               partial  tests=conformance:m9_uilang   # kernel32's alone: kernelbase's W enumeration in ANSI; partial as it
+kernel32.dll VerLanguageNameA                        partial  tests=conformance:m9_uilang   # kernel32's own entry, kernelbase's code (version.dll forwards here); partial as it
+kernel32.dll VerLanguageNameW                        partial  tests=conformance:m9_uilang   # kernel32's own entry, kernelbase's code (version.dll forwards here); partial as it
+kernel32.dll NotifyUILanguageChange                  partial  tests=conformance:m9_uilang   # kernel32's alone: ERROR_INVALID_PARAMETER with status STATUS_INVALID_PARAMETER for every argument r1 tried (D667 item 3); others not observed
+shlwapi.dll GetAcceptLanguagesA                      partial  tests=conformance:m9_uilang   # #14, shlwapi's own entry, kernelbase's code (r1 found them identical); partial as it
+shlwapi.dll GetAcceptLanguagesW                      partial  tests=conformance:m9_uilang   # #15, as GetAcceptLanguagesA
+comctl32.dll GetMUILanguage                         tested   tests=conformance:m9_uilang   # #38: 0 until InitMUILanguage sets a value, then that value, 0 included (D668 item 5; r2 comctl)
+comctl32.dll InitMUILanguage                        tested   tests=conformance:m9_uilang   # #84: the value GetMUILanguage answers; the thread UI language unchanged (D668 item 5; r2 comctl); comctl32 has no localized resources to load by it

@@ -17,6 +17,7 @@
 //! - [`time`], [`version`], [`string`], [`console`], [`error`]
 //!   (`FormatMessage`);
 //! - [`security`]: read-only process tokens (D543);
+//! - [`uilang`]: UI-language settings and information (M9 Task 41, D667);
 //! - [`except`]: `RaiseException`, the unhandled-exception filter, thread
 //!   contexts and the extended context (M7).
 //!
@@ -61,6 +62,7 @@ pub mod sync;
 pub mod thread;
 pub mod time;
 pub mod tls;
+pub mod uilang;
 pub mod version;
 pub mod volume;
 

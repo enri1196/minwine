@@ -1,7 +1,9 @@
 //! Our shlwapi.dll (M9 Task 22, D325): the `Path*` helpers forward to
 //! kernelbase's (`exports.def`), and `PathIsDirectoryA/W`, shlwapi's alone
-//! on Windows, is here. The other shlwapi functions the approved programs
-//! import are missing exports (a logging thunk for a static import).
+//! on Windows, is here, as are `GetAcceptLanguagesA/W` at Windows' ordinals
+//! 14 and 15 (M9 Task 41, D667 item 1), shlwapi's own code over
+//! kernelbase's. The other shlwapi functions the approved programs import
+//! are missing exports (a logging thunk for a static import).
 
 #![no_std]
 #![allow(non_snake_case)]
@@ -46,4 +48,32 @@ pub extern "system" fn PathIsDirectoryA(path: u64) -> u32 {
         return 0;
     }
     is_directory(|| k::GetFileAttributesA(path))
+}
+
+/// `GetAcceptLanguagesA` (ordinal 14) and `GetAcceptLanguagesW` (ordinal
+/// 15), `HRESULT (LPSTR|LPWSTR pszLanguages, DWORD *pcchLanguages)`:
+/// shlwapi's own entries (D667 item 1), each an assembly label
+/// `shlwapi_<name>` that jumps through shlwapi's import of kernelbase's
+/// function of the same name (r1 found their answers identical), exported
+/// as `<name> = shlwapi_<name> @N`. A Rust function of that name would be
+/// the import's own symbol.
+macro_rules! entries {
+    ($($name:ident),* $(,)?) => {
+        $(
+            #[cfg(windows)]
+            core::arch::global_asm!(
+                ".text",
+                concat!(".globl shlwapi_", stringify!($name)),
+                concat!(".def shlwapi_", stringify!($name), "; .scl 2; .type 32; .endef"),
+                ".p2align 4",
+                concat!("shlwapi_", stringify!($name), ":"),
+                concat!("jmp qword ptr [rip + __imp_", stringify!($name), "]"),
+            );
+        )*
+    };
+}
+
+entries! {
+    GetAcceptLanguagesA,
+    GetAcceptLanguagesW,
 }
