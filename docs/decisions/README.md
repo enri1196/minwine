@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-652 entries: 641 active, 11 superseded.
+653 entries: 642 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -81,7 +81,7 @@ is in `claude.md`, section "Decisions".
 | D54 | Fail-closed thunks and synthesized modules (M4) | active | M4 | — | — | [D54-fail-closed-thunks-and-synthesized-modules-m4.md](D54-fail-closed-thunks-and-synthesized-modules-m4.md) |
 | D55 | The loader, complete for M4 (M4) | active | M4 | — | — | [D55-the-loader-complete-for-m4-m4.md](D55-the-loader-complete-for-m4-m4.md) |
 | D56 | DOS paths follow Windows 10 (M4) | active | M4 | — | — | [D56-dos-paths-follow-windows-10-m4.md](D56-dos-paths-follow-windows-10-m4.md) |
-| D57 | No console object (M4) | active | M4 | — | — | [D57-no-console-object-m4.md](D57-no-console-object-m4.md) |
+| D57 | No console object (M4) | active | M4 | D665 | — | [D57-no-console-object-m4.md](D57-no-console-object-m4.md) |
 | D58 | Files, volumes and handles in the broker, M4 (M4) | active | M4 | D302, D303 | — | [D58-files-volumes-and-handles-in-the-broker-m4-m4.md](D58-files-volumes-and-handles-in-the-broker-m4-m4.md) |
 | D59 | The version a program sees (M4) | active | M4 | D314, D595 | — | [D59-the-version-a-program-sees-m4.md](D59-the-version-a-program-sees-m4.md) |
 | D60 | M4 scope, moves and statuses (M4) | active | M4 | — | — | [D60-m4-scope-moves-and-statuses-m4.md](D60-m4-scope-moves-and-statuses-m4.md) |
@@ -677,5 +677,6 @@ is in `claude.md`, section "Decisions".
 | D662 | M9 Task 40: console probe r4 applied: the ignore flag is inherited, new-console groups, VT needs processed output, LF is Ctrl+Enter, and legacy no-wrap (amends D652, D653, D654, D655) | active | M9 | — | — | [D662-m9-task-40-console-probe-r4-applied-the-ignore-flag-is-inherited-new-console-groups-vt-needs-processed-output-lf-is-ctrl-enter-and-legacy-no-wrap-amends-d652-d653-d654-d655.md](D662-m9-task-40-console-probe-r4-applied-the-ignore-flag-is-inherited-new-console-groups-vt-needs-processed-output-lf-is-ctrl-enter-and-legacy-no-wrap-amends-d652-d653-d654-d655.md) |
 | D663 | M9 Task 40: RtlConsoleMultiByteToUnicodeN: the export run, and a native probe of its behaviour | active | M9 | D664 | — | [D663-m9-task-40-rtlconsolemultibytetounicoden-the-export-run-and-a-native-probe-of-its-behaviour.md](D663-m9-task-40-rtlconsolemultibytetounicoden-the-export-run-and-a-native-probe-of-its-behaviour.md) |
 | D664 | M9 Task 40: RtlConsoleMultiByteToUnicodeN applied: the ANSI code page, a control-character flag, and truncation without error (amends D663) | active | M9 | — | — | [D664-m9-task-40-rtlconsolemultibytetounicoden-applied-the-ansi-code-page-a-control-character-flag-and-truncation-without-error-amends-d663.md](D664-m9-task-40-rtlconsolemultibytetounicoden-applied-the-ansi-code-page-a-control-character-flag-and-truncation-without-error-amends-d663.md) |
+| D665 | M9 Task 40 close-out: a terminal-backed console replaces D57's no-console model; the recorded differences and the interpretations that remain (amends D57) | active | M9 | — | — | [D665-m9-task-40-close-out-a-terminal-backed-console-replaces-d57-s-no-console-model-the-recorded-differences-and-the-interpretations-that-remain-amends-d57.md](D665-m9-task-40-close-out-a-terminal-backed-console-replaces-d57-s-no-console-model-the-recorded-differences-and-the-interpretations-that-remain-amends-d57.md) |
 
 <!-- index:end -->
