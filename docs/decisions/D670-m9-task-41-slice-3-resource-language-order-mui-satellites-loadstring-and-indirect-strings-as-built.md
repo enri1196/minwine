@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-02
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D672
 - **Superseded by:** —
 
 **Decision.** Slice 3 reproduces `m9_mui_probe`'s run r2. This entry

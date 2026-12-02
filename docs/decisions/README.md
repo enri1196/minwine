@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-659 entries: 648 active, 11 superseded.
+660 entries: 649 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -682,7 +682,8 @@ is in `claude.md`, section "Decisions".
 | D667 | M9 Task 41: native probe run r1 applied, and probe r2 | active | M9 | D668 | — | [D667-m9-task-41-native-probe-run-r1-applied-and-probe-r2.md](D667-m9-task-41-native-probe-run-r1-applied-and-probe-r2.md) |
 | D668 | M9 Task 41: native probe run r2 applied, and the private rows without authority (amends D667 and D196) | active | M9 | D670 | — | [D668-m9-task-41-native-probe-run-r2-applied-and-the-private-rows-without-authority.md](D668-m9-task-41-native-probe-run-r2-applied-and-the-private-rows-without-authority.md) |
 | D669 | M9 Task 41 slice 5: delay-load resolution, and a guest call through NULL (amends D85) | active | M9 | — | — | [D669-m9-task-41-slice-5-delay-load-resolution-and-a-guest-call-through-null-amends-d85.md](D669-m9-task-41-slice-5-delay-load-resolution-and-a-guest-call-through-null-amends-d85.md) |
-| D670 | M9 Task 41 slice 3: resource language order, MUI satellites, LoadString and indirect strings as built (amends D668, D183, D196, D387) | active | M9 | — | — | [D670-m9-task-41-slice-3-resource-language-order-mui-satellites-loadstring-and-indirect-strings-as-built.md](D670-m9-task-41-slice-3-resource-language-order-mui-satellites-loadstring-and-indirect-strings-as-built.md) |
+| D670 | M9 Task 41 slice 3: resource language order, MUI satellites, LoadString and indirect strings as built (amends D668, D183, D196, D387) | active | M9 | D672 | — | [D670-m9-task-41-slice-3-resource-language-order-mui-satellites-loadstring-and-indirect-strings-as-built.md](D670-m9-task-41-slice-3-resource-language-order-mui-satellites-loadstring-and-indirect-strings-as-built.md) |
 | D671 | M9 Task 41: RtlGetFileMUIPath, from its native probe | active | M9 | — | — | [D671-m9-task-41-rtlgetfilemuipath-from-its-native-probe.md](D671-m9-task-41-rtlgetfilemuipath-from-its-native-probe.md) |
+| D672 | M9 Task 41 slice 4: resource updates as built (amends D670) | active | M9 | — | — | [D672-m9-task-41-slice-4-resource-updates-as-built.md](D672-m9-task-41-slice-4-resource-updates-as-built.md) |
 
 <!-- index:end -->
