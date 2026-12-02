@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-648 entries: 637 active, 11 superseded.
+649 entries: 638 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -673,5 +673,6 @@ is in `claude.md`, section "Decisions".
 | D658 | M9 Task 40: console probe r2 applied: device names, unprocessed output, screen-buffer calls, NULL std handles and pushback (amends D651, D653, D655, D656) | active | M9 | — | — | [D658-m9-task-40-console-probe-r2-applied-device-names-unprocessed-output-screen-buffer-calls-null-std-handles-and-pushback-amends-d651-d653-d655-d656.md](D658-m9-task-40-console-probe-r2-applied-device-names-unprocessed-output-screen-buffer-calls-null-std-handles-and-pushback-amends-d651-d653-d655-d656.md) |
 | D659 | M9 Task 40: console probe r3, where a short read's remainder lives, and the cgets-sizes family rerun | active | M9 | — | — | [D659-m9-task-40-console-probe-r3-where-a-short-read-s-remainder-lives-and-the-cgets-sizes-family-rerun.md](D659-m9-task-40-console-probe-r3-where-a-short-read-s-remainder-lives-and-the-cgets-sizes-family-rerun.md) |
 | D660 | M9 Task 40: console probe r3 applied: a short read's remainder is per handle, and the _cgets_s and _cgetws_s sizes (amends D652, D656) | active | M9 | — | — | [D660-m9-task-40-console-probe-r3-applied-a-short-read-s-remainder-is-per-handle-and-the-cgets-s-and-cgetws-s-sizes-amends-d652-d656.md](D660-m9-task-40-console-probe-r3-applied-a-short-read-s-remainder-is-per-handle-and-the-cgets-s-and-cgetws-s-sizes-amends-d652-d656.md) |
+| D661 | M9 Task 40: console probe r4: the ignore flag's inheritance, a new console's group, VT without processing, LF in a line, and legacy no-wrap | active | M9 | — | — | [D661-m9-task-40-console-probe-r4-the-ignore-flag-s-inheritance-a-new-console-s-group-vt-without-processing-lf-in-a-line-and-legacy-no-wrap.md](D661-m9-task-40-console-probe-r4-the-ignore-flag-s-inheritance-a-new-console-s-group-vt-without-processing-lf-in-a-line-and-legacy-no-wrap.md) |
 
 <!-- index:end -->
