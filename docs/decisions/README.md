@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-662 entries: 651 active, 11 superseded.
+663 entries: 652 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -686,6 +686,7 @@ is in `claude.md`, section "Decisions".
 | D671 | M9 Task 41: RtlGetFileMUIPath, from its native probe | active | M9 | — | — | [D671-m9-task-41-rtlgetfilemuipath-from-its-native-probe.md](D671-m9-task-41-rtlgetfilemuipath-from-its-native-probe.md) |
 | D672 | M9 Task 41 slice 4: resource updates as built (amends D670) | active | M9 | — | — | [D672-m9-task-41-slice-4-resource-updates-as-built.md](D672-m9-task-41-slice-4-resource-updates-as-built.md) |
 | D673 | M9 Task 41 close-out: UI languages, MUI, resource updates and delay-load | active | M9 | — | — | [D673-m9-task-41-close-out-ui-languages-mui-resource-updates-and-delay-load.md](D673-m9-task-41-close-out-ui-languages-mui-resource-updates-and-delay-load.md) |
-| D674 | M9 Task 42 slice 1: the CRT process model to build, the interpreter policy and native probe r1 | active | M9 | — | — | [D674-m9-task-42-slice-1-the-crt-process-model-to-build-the-interpreter-policy-and-native-probe-r1.md](D674-m9-task-42-slice-1-the-crt-process-model-to-build-the-interpreter-policy-and-native-probe-r1.md) |
+| D674 | M9 Task 42 slice 1: the CRT process model to build, the interpreter policy and native probe r1 | active | M9 | D675 | — | [D674-m9-task-42-slice-1-the-crt-process-model-to-build-the-interpreter-policy-and-native-probe-r1.md](D674-m9-task-42-slice-1-the-crt-process-model-to-build-the-interpreter-policy-and-native-probe-r1.md) |
+| D675 | M9 Task 42: native probe runs r1 and r2 applied, and probe r3 (amends D674) | active | M9 | — | — | [D675-m9-task-42-native-probe-runs-r1-and-r2-applied-and-probe-r3-amends-d674.md](D675-m9-task-42-native-probe-runs-r1-and-r2-applied-and-probe-r3-amends-d674.md) |
 
 <!-- index:end -->
