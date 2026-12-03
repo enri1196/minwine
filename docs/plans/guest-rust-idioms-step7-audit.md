@@ -7,6 +7,8 @@ settles the rulings in §3.
 
 ## 1. Method
 
+Part 1 (§§1–6, A–F) covers `guest-dlls/`. Part 2 (§§P2.1–P2.4, G–J) covers the layouts defined or handled in `crates/`, which part 1 missed, and corrects rulings 5 and 8.
+
 **Inputs, extracted from codegraph's index** (`.codegraph/codegraph.db`,
 up to date with d178eaa0):
 - **Constants.** Every integer `const` under `guest-dlls/` comes from the
@@ -1391,3 +1393,942 @@ Audio cases (`audio-tone`/`audio-record-ms` in case.txt: m9_wasapi*, m9_waveout*
   - `xaudio2 com.rs` leaks 16 bytes per following client on purpose. An owner type must keep that leak (`into_raw`), or mmdevapi's completion thread may return into freed memory.
   - winmm uses `WAVEHDR.reserved` as its queue link; typing it must not change what a program sees there.
 
+---
+
+# Part 2: hand-written layouts in `crates/` (2026-12-03)
+
+Part 1 inventoried `guest-dlls/` only. It therefore missed layouts whose
+offsets are defined in a crate under `crates/`, such as bcrypt's provider
+router wrapper (80 bytes, its handle held by the program) and its 16-byte
+forwarder: `crates/cng/src/router.rs` defines them as `pub mod wrapper`
+and `pub mod forwarder`, and `guest-dlls/bcrypt/src/router.rs` writes and
+reads them field by field. Part 2 audits every crate under `crates/` the
+same way, so that no layout written by hand is left outside step 7.
+
+## P2.1 Method
+
+Same inputs as part 1 (§1, §6), with `crates/%` in place of
+`guest-dlls/%`, at 554196cf. Four agents audited four groups, using the
+codegraph tools, and wrote §§G–J. Part 1's classes apply, with two
+additions:
+- **Byte-buffer layouts.** A structure read or written by offset in a
+  `[u8]`, such as `u32::from_le_bytes(b[8..12])`, `b[o..o + 4]
+  .copy_from_slice(..)` or `put(out, off, v)`, or built by
+  `extend_from_slice` in field order. Host crates reach guest memory this
+  way: input arrives as bytes the gateway copied, and answers leave as a
+  `Vec<u8>`. The literal grep cannot see these forms, so each group
+  searched for them and counts them separately, one per structure.
+- **format:** a file or wire format parsed from bytes that never lives in
+  guest memory as a struct: PE files, fonts, registry hives, manifests,
+  image formats. Each is listed with the parser that owns it.
+
+**Checks.** Each section's counts add up to its inputs, and the sections
+say so. Three findings that change rulings were spot-checked against the
+code:
+- `XAUDIO2_BUFFER.pContext` is at 36 (`crates/xaudio2/src/layout.rs`), so
+  the layout is packed;
+- runtime `imm.rs` `write_block` writes the `INPUTCONTEXT` that nt-layer
+  builds;
+- runtime `focus.rs` serves the property list that user32 reads.
+
+## P2.2 Totals
+
+| group | crates | consts | value | abi | private | shared | format | literal sites | byte-buffer layouts | units |
+|---|---|---|---|---|---|---|---|---|---|---|
+| G | cng, crt, rtl, manifest, com, controls, gdi, shell, text, keyboard, display, registry, heap-core, pe, pe-core, platform | 1,085 | 886 | 61 | 88 | 28 | 22 | 71 | 71 | 25 |
+| H | nt-layer | 979 | 713 | 25 | 238 | 2 | 1 | 105 | 47 (+ 7 format parsers) | 13 |
+| I | runtime, sys, loader, gateway, nt-abi, guest-mem, cli | 559 | 502 | 34 | 19 | 0 | 4 | 137 | 107 | 17 |
+| J | xaudio2, wasapi, winmm, nt-types | 2,148 | 1,488 | 581 | 2 | 77 | 0 | 0 | 26 | 11 |
+| **total** | | **4,771** | **3,589** | **701** | **347** | **107** | **27** | **313** | **251** | **66** |
+
+- **The const columns** add up to 4,771, the inventory's total, and the
+  literal column to 313, the grep's.
+- **`nt_types::layout`'s 509 constants** are in group J's row, classed by
+  module as §D describes them: 389 abi, 31 shared, 1 private, 88 value.
+  Part 1 described those modules but did not count them.
+- **The host's literal sites are mostly tests.** All 105 of nt-layer's and
+  129 of group I's 137 are in host tests. Production host code uses
+  byte-buffer layouts, so for groups H and I the byte-buffer column is the
+  real measure.
+- **Five layouts already have a `#[repr(C)]` struct in `nt_types`:**
+  `RawCall`, `UnicodeString`, `AnsiString`, `ObjectAttributes` and
+  `IoStatusBlock`. nt-abi decodes the last four from bytes with `layout`
+  constants anyway (§I).
+
+## P2.3 Changes to part 1's rulings, and new ones
+
+**Ruling 5, corrected: packed SDK structures.** Every SDK header behind
+the audio layouts is `#pragma pack(1)`: XAudio2, XAPO, X3DAudio,
+`mmreg.h` and `mmsystem.h`. A plain `#[repr(C)]` would move fields. For
+example, `XAUDIO2_BUFFER.pContext` would go from 36 to 40, `MIDIHDR`
+from 112 to 120 and `WAVEFORMATEX` from 18 to 20. These get
+`#[repr(C, packed)]`, read and written only by unaligned projection, and
+their asserts are written from today's constants, not derived from the new
+struct (§J).
+
+**Ruling 5, extended: one definition for both sides.** A layout that a
+guest DLL writes and a host crate reads, or the reverse, gets one
+`#[repr(C)]` definition both use, in `nt_types` or in a crate both depend
+on. Today several are defined twice:
+- the op-114 audio records: runtime `audio.rs` writes them and wasapi
+  reads them, each at its own literals, and only the sizes are
+  cross-checked;
+- the window call envelope: nine guest `call_e` wrappers each declare it as
+  `[u64; 12]`;
+- the console input header: kernelbase sends it as a `[u64; 2]`;
+- the registry `KEY_*` information classes: nt-layer writes them in field
+  order, kernelbase reads them by 23 literals;
+- dinput's `INSTANCE_W`, `OBJECT_W` and `CAPS`, in nt-layer and in
+  dinput-core;
+- `WAVEFORMATEX(TENSIBLE)`, parsed in five places (wasapi, winmm, xaudio2
+  twice, xaudio2_9);
+- PE headers, read by hand in `crt::cxxeh`, `rtl::delayload` and
+  `pe-core`.
+
+**The audio crates have no dependencies today.** Whether they take an
+`nt-types` dependency or wasapi owns the audio formats is a decision for
+the step 7 D entry, and §J units 6 and 7 wait on it.
+
+**Ruling 8, corrected.**
+- **The IMM block.** imm32 only allocates and frees the 608-byte block.
+  nt-layer builds the `INPUTCONTEXT` (`Context::input_context`), runtime
+  `imm.rs` `write_block` writes it and four sub-block headers, and the
+  program and imm32 read it. The D entry names the host as writer. imm32's
+  `BLOCK_SIZE = 608` and `LOGFONTW = 92` become shared constants.
+- **The property list and HWND arrays.** runtime `focus.rs` writes them and
+  user32 reads them (`props.rs` `enum_props`, `lib.rs` `listed`). That is
+  the reverse of part 1's wording. The HWND arrays are plain `u64` strides
+  and need no struct.
+- **The APC record:** confirmed.
+- **The activation-context blob (D313, D319):** add combase's `guid.rs` and
+  `activate.rs` to the readers. The writers are the runtime and kernelbase.
+- **New shared layouts that need a D entry naming their reader:**
+  - the op-114 audio records (endpoint 560, notification 48, OPEN 24,
+    STATUS 136, the ENDPOINTS page header);
+  - the window call envelope, the window result and the window record;
+  - the fail-closed thunk stub, whose machine code hard-codes `RawCall`'s
+    offsets (`rsp+0x20/0x24/0x28`, 15 qwords): it gets `offset_of!` and
+    asserts;
+  - the KUSD `MINWINE_QPC` seqlock;
+  - the user32 bridge records;
+  - nt-layer's four regions shared between processes (console record,
+    process family, share table, pipe lock files).
+
+**Ruling 9 (new): host crates get the same typed access.**
+`guest_mem::GuestPtr<T>` gains `field!` projection, and `GuestMemoryExt`
+gains `read_pod`/`write_pod` for `#[repr(C)]` plain types. Byte buffers
+gain a view trait (`as_bytes`, `read_from(&[u8]) -> Option<T>`) and
+`Output::of<T>`. This mirrors guest-common's API, so host code stops
+building structures with `put32` and `copy_from_slice`. Groups H and I
+both propose it as their first unit (§H unit 1, §I unit 1). It is one
+unit.
+
+**Ruling 10 (new): ordered and partial writes stay field writes.**
+- **Fixed-order stores.** Some fields are separate atomic stores in a fixed
+  order, which another thread relies on:
+  - the KUSD time fields (High2, Low, High1);
+  - the `MINWINE_QPC` seqlock;
+  - the inverted function table's epoch;
+  - the bcrypt router's tag (written last, cleared first);
+  - pool and activation-context tags.
+
+  A struct gives them their offsets through `offset_of!`. They are never
+  written as a whole struct.
+- **Deliberately partial writes.** Some writes cover only part of a
+  structure:
+  - `WNDCLASSEXW` is written around `cbSize` and `lpszClassName`;
+  - `DISPLAY_DEVICE` gets only `cb` bytes;
+  - the DIB-prepare record gets only its flags on refusal;
+  - `ACTCTX_SECTION_KEYED_DATA` is written up to `cbSize`.
+
+  These keep their byte ranges, as `docs/plans/guest-rust-idioms-step7-actctx.md`
+  §3.1 already sets out for the activation-context structs.
+
+**Ruling 11 (new): regions shared between processes.** Each of nt-layer's
+four regions checks only a magic and a version. Its struct keeps every
+offset exactly, or the change bumps `VERSION`, and it asserts what is
+embedded in it: for example, the console record's 64-byte robust mutex at
+offset 64 (`sys::shm`).
+
+**Ruling 12 (new): `format` layouts are parsers, not step 7 structs.**
+They are parsed from untrusted bytes with bounds checks. They become parser
+structs that own those checks (one per format), not `#[repr(C)]` views.
+They are listed so that duplicates, such as the PE headers above or
+`BITMAPINFOHEADER` in `crates/gdi` and nt-layer `cursors.rs`, are removed
+in the same pass. They are not a prerequisite for the rest of step 7.
+
+**§C gap.** `BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO` has no row in §C: its
+offsets live only in `cng::aead::info`. §G lists it, under its bcrypt
+unit.
+
+## P2.4 Order of work, with part 1's §5
+
+1. **Foundations,** before part 1's §5 step 1 is finished:
+   - **host typed access:** ruling 9, §H unit 1 and §I unit 1, one unit;
+   - **the shared definitions:** the `nt_types::abi` structs that both
+     sides will use (ruling 5, extended);
+   - **packed-struct support:** projection and asserts, for ruling 5's
+     packed headers.
+2. **Pairs that land together.** When a layout is written on one side and
+   read on the other, both sides change in one commit:
+   - §H unit 2 (console requests) with §C U9;
+   - §H's registry unit with §C U8;
+   - §I unit 5 (the window envelope) with the user32 units of §A;
+   - §I unit 4 (the APC record) with ntdll (§D);
+   - §G's bcrypt units, the router wrapper and forwarder included, with §C
+     U12 and U15.
+3. **Host-only units** (§I units 6 to 9, nt-layer's regions, §G's rtl
+   heap and PE header view) can run in parallel with part 1's §5 steps 2
+   and 3. They change no guest DLL, and host tests cover them.
+4. **Audio last,** as in part 1: §J units 6 to 11 and §I's audio records,
+   after the dependency decision above. Running the audio cases needs the
+   user's go-ahead each time.
+5. **Format parsers** (ruling 12): whenever convenient, and never mixed
+   into a layout commit.
+
+The group sections follow, as their audits wrote them. Their inputs
+(`constants.json`, `literal_sites.txt`) are the §6 outputs filtered to the
+group's crates.
+
+
+## G. Group G: cng, crt, rtl, manifest, com, controls, gdi, shell, text, keyboard, display, registry, heap-core, pe, pe-core, platform
+
+Who uses each crate (Cargo.toml): guest-only: cng (bcrypt), crt (the CRTs, vcruntime-eh, kernelbase, ntdll, guest-common), com (combase, ole32, oleaut32, dinput-core), heap-core (guest-common), shell (kernelbase, shell32, shcore; plus cli). Guest and host: rtl (ntdll, kernelbase, combase, advapi32, ucrtbase; nt-layer, loader, registry, manifest), manifest (ntdll, kernelbase, combase, comctl32; runtime, cli), controls (user32, comctl32, uxtheme, dwmapi; nt-layer, runtime), pe-core (kernel32, kernelbase; pe). Host-only: gdi, display, keyboard (nt-layer, runtime), text, platform (runtime), pe (nt-layer, loader, runtime, cli), registry (nt-layer, gateway, cli).
+
+### Summary
+| crate | value consts | abi consts | private consts | shared consts | format consts | literal-offset sites | byte-buffer layouts |
+|---|---|---|---|---|---|---|---|
+| cng | 217 | 21 | 59 | 0 | 2 | 0 | 24 |
+| crt | 156 | 15 | 1 | 9 | 0 | 29 (abi 29) | 3 |
+| rtl | 108 | 15 | 16 | 0 | 8 | 42 (abi 11, private 25, format 4, value 2) | 5 |
+| manifest | 17 | 0 | 0 | 18 | 0 | 0 | 2 |
+| com | 63 | 1 | 0 | 1 | 3 | 0 | 3 |
+| controls | 101 | 2 | 1 | 0 | 0 | 0 | 2 |
+| gdi | 62 | 0 | 0 | 0 | 0 | 0 | 8 |
+| shell | 44 | 6 | 0 | 0 | 0 | 0 | 1 |
+| text | 4 | 1 | 0 | 0 | 0 | 0 | 8 |
+| keyboard | 16 | 0 | 0 | 0 | 0 | 0 | 0 |
+| display | 25 | 0 | 0 | 0 | 0 | 0 | 4 |
+| registry | 24 | 0 | 10 | 0 | 4 | 0 | 4 |
+| heap-core | 2 | 0 | 1 | 0 | 0 | 0 | 0 |
+| pe | 19 | 0 | 0 | 0 | 5 | 0 | 3 |
+| pe-core | 6 | 0 | 0 | 0 | 0 | 0 | 2 |
+| platform | 22 | 0 | 0 | 0 | 0 | 0 | 2 |
+| **total** | **886** | **61** | **88** | **28** | **22** | **71** (abi 40, private 25, format 4, value 2) | **71** |
+
+The counts add up. Constants: 886 + 61 + 88 + 28 + 22 = 1,085, the `constants.json` total. Literal sites: 40 + 25 + 4 + 2 = 71, the `literal_sites.txt` line count.
+
+- **The value literal sites.** `delayload.rs:281` is an element stride (`int + 8 * i`). `except.rs:368` is a false positive: the `+ 1` is in the value, and the address uses `d::SCOPE_INDEX`.
+- **The format literal sites.** `unwind.rs:603, 613, 643, 644` decode x64 epilog instruction bytes (`p + 1`, `p + 3`). They are not a structure.
+- **What the byte-buffer layouts are.** They are structures read or written by offset in a `[u8]`: `from_le_bytes(b[o..o+4])`, `put(out, o, …)`, `rd(b, o)`, or a `Words` trait. The grep cannot see these. Each row below counts once per structure; the lists of Windows types in a row are counted individually.
+- **What the value consts are.** Status/HRESULT/Win32 error codes, flags and styles, magic tag values, limits, register and slot indices, test addresses. Duplicates to clean up, none of them layouts:
+  - `INTERNAL_ERROR` is defined 4 times in cng (`asym/{composite,ecc,fips186,rsa}.rs`) beside `cng::status`;
+  - `REG_*` types are defined in `cng::config`, `cng::fips` and `registry::seed`;
+  - `STATUS_FLOAT_*` appears in both `crt::math::except_support` and `crt::math::fpieee`;
+  - `CONST`/`VOLATILE`/`UNALIGNED` appear in both `crt::cxxeh::mod` and `crt::cxxeh::throw`;
+  - `S_OK`, `E_*` appear in both `com::hr` and `shell::hr`;
+  - kdf buffer types appear in both `cng::kdf` and `cng::asym::secret`.
+
+### Layouts
+| file | module or struct | class | Windows type, or proposed Rust struct, and where it lives | consts | literal sites | readers and writers (shared) / parser (format) | notes |
+|---|---|---|---|---|---|---|---|
+| cng/src/router.rs | `wrapper` (80 B) | private (program holds the handle) | `#[repr(C)] Wrapper { tag: u32, kind: u32, iface: u32, version: u32, table: u64, handle: u64, module: u64, parent: u64, block: u64, alg: u64, children: u32, _pad: u32, forward: u64 }`, size assert 80, in cng | 13 | 0 | bcrypt `router.rs` only (30 sites: `new_wrapper`, `read_wrapper`, `free_wrapper`, `destroy`, `release`, `make`) | process-heap `SecretBlock`. The tag is written last and cleared first by CAS (`destroy`). `children` is updated by CAS loop (`update_u32`). Ruling 1: a `GuestPtr<Wrapper>` projection, never a reference. `CLOSED` is a bit of `children` (value) |
+| cng/src/router.rs | `forwarder` (16 B) | private, in the program's buffer | `#[repr(C)] Forwarder { tag: u32, _pad: u32, wrapper: u64 }`, size assert 16, in cng | 3 | 0 | bcrypt `router.rs` (4 sites: `of`, `make`, `destroy`) | It lives in the header of the caller's object buffer, which the program holds as the handle. Nothing asserts `forwarder::SIZE <= buffers(iface).header` (literals 48/32) |
+| cng/src/router.rs | `entry_offset`, `version` | abi | `BCRYPT_*_FUNCTION_TABLE` (`bcrypt_provider.h`): `BCRYPT_INTERFACE_VERSION` + pad, then one pointer per entry | 0 | 0 | read from the third-party provider's image (`Routed::entry` → `ptr::read_u64`) | not in nt_types. A `#[repr(C)] FunctionTable { version: u32, _pad: u32, entries: [u64; N] }` per interface, or keep `entry_offset` with an assert |
+| cng/src/lib.rs | `object` | private | `#[repr(C)] AlgorithmObject { tag, alg, flags, mode, message_block, effective_key: u32, curve: u32, _pad: u32 }`, size assert 32 | 8 | 0 | bcrypt `lib.rs` (19 sites) | process-heap block, the algorithm handle. Each field is a whole word, so a racing SetProperty is seen whole (D576 item 4): keep atomics |
+| cng/src/hash.rs | `HEADER`, `field` (48 B header of hash, multi-hash, KDF-key, cipher-key and asym-key objects) | private, in the program's buffer | `#[repr(C)] ObjectHeader { tag, kind, alg, flags, busy, used: u32, provider: u64, block: u64, count: u32, extra: u32 }`, size assert 48 | 12 | 0 | bcrypt `hash.rs` 61, `kdf.rs` 40, `asym.rs` 37, `key.rs` 25, `lib.rs` 1 (`BusyWord::lock(h + field::BUSY)`) | the caller's buffer (`Place::Caller`) or a heap block. `busy` is D581 item 8's lock word. Ruling 1 applies. The header size is observable through `ObjectLength − HASH_SLACK/KEY_SLACK` |
+| cng/src/hash.rs | `custom` (CSHAKE/KMAC key, N, S) | private | `#[repr(C)] CustomHeader { key_len: u32, n_len: u32, s_len: u32, _r: u32 }` plus a tail | 4 | 0 | bcrypt `hash.rs` (8) | the program does not hold this process-heap block. It is built as bytes by `custom::header` and parsed by `custom::parts` (byte-buffer) |
+| cng/src/cipher.rs | `layout`, `MAX_KEY` | private, in the program's buffer | `#[repr(C)] CipherKey { head: ObjectHeader, mode, segment, effective, unit: u32, iv: [u8; 16], key: [u8; 64], rc4: [u8; 258] }`, asserts `iv` 64, `key` 80, `rc4` 144 | 8 | 0 | bcrypt `key.rs` (21) | `rc4` is reached through bcrypt's `ptr::state` (unbounded `&mut`, group C) |
+| cng/src/kdf.rs | `key` | private, in the program's buffer | `#[repr(C)] KdfKey { head, prk_len: u32, _r: [u8; 12], prk: [u8; 64] }`, const assert `USED <= 702 − KEY_SLACK` (already there) | 3 | 0 | bcrypt `kdf.rs` (8) | |
+| cng/src/asym/mod.rs | `layout` | private | `#[repr(C)] AsymKey { head, state, bits, curve, flags: u32 }`, size 64 | 5 | 0 | bcrypt `asym.rs` (12) | always a process heap block, wiped whole |
+| cng/src/asym/secret.rs | `layout` | private | `#[repr(C)] Secret { head, z: [u8; 512] }`, size 560 | 3 | 0 | bcrypt `asym.rs` (5) | |
+| cng/src/aead.rs | `info` | abi | `BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO` (88 B) | 14 | 0 | bcrypt `key.rs::read_info` (10 `f::` reads) | not in nt_types, and the first audit's §C missed it (the offsets live in cng). Struct in cng, which bcrypt already uses |
+| cng/src/kdf.rs | `BUFFER_SIZE` | abi | `BCryptBuffer` / `BCryptBufferDesc` (16 B each) | 1 | 0 | bcrypt `kdf.rs:198`, `asym.rs:1291` strides | §C lists the same struct's 7 literal sites in bcrypt: one struct in cng serves both |
+| cng/src/hash.rs | `OPERATION_SIZE` | abi | `BCRYPT_MULTI_HASH_OPERATION` (24 B) | 1 | 0 | bcrypt `hash.rs:711` stride | §C's `hash.rs:712` literal is this struct's field |
+| cng/src/key.rs | `KEY_DATA_HEADER`, `key_data_header` | abi | `BCRYPT_KEY_DATA_BLOB_HEADER` (12 B) | 1 | 0 | bcrypt `key.rs` (4) | byte-buffer. §C notes that `key.rs:547` reads past it by a literal |
+| cng/src/asym/{rsa,dh,pq}.rs | `HEADER`, `PARAM_HEADER` | abi | `BCRYPT_RSAKEY_BLOB` (24), `BCRYPT_DH_KEY_BLOB` (8), `BCRYPT_DH_PARAMETER_HEADER` (12), `BCRYPT_PQDSA_KEY_BLOB`/`BCRYPT_MLKEM_KEY_BLOB` (12) | 4 | 0 | parsed and built as bytes in cng (`word(b, i)`, `extend_from_slice`) | blobs with variable tails: header parser structs over `&[u8]`, not `#[repr(C)]` views of guest memory |
+| cng/src/asym/{dsa,ecc,composite,capi}.rs | blob builders and readers | abi (byte-buffer) | `BCRYPT_DSA_KEY_BLOB`(`_V2`), `BCRYPT_DSA_PARAMETER_HEADER`(`_V2`), `BCRYPT_ECCKEY_BLOB`, composite ML-DSA/ML-KEM blob, CAPI `BLOBHEADER`+`RSAPUBKEY`/`DHPUBKEY_VER3`/`DSSPUBKEY`(`_VER3`)+`DSSSEED` | 0 | 0 | cng only | header parser structs. The magics are values |
+| cng/src/state.rs | `set_params` | abi (byte-buffer) | `BCRYPT_ECC_PARAMETER_HEADER` (28 B, words by index) | 0 | 0 | cng | |
+| cng/src/prop.rs | `Answer::write` | abi (byte-buffer) | `BCRYPT_KEY_LENGTHS_STRUCT`, `BCRYPT_MULTI_OBJECT_LENGTH_STRUCT`, `BCRYPT_ECC_CURVE_NAMES` (+ pointer array at 16), `BCRYPT_OID_LIST` + `BCRYPT_OID` (16 B) | 0 | 0 | cng builds the bytes; bcrypt copies them to the program's buffer | self-relative pointers are built at `base`. `to_bytes` structs |
+| cng/src/open.rs | enum answers | abi (byte-buffer) | `BCRYPT_ALGORITHM_IDENTIFIER` (16 B array), `BCRYPT_PROVIDER_NAME` | 0 | 0 | cng → bcrypt copy | |
+| cng/src/config/block.rs | `Block`, `B` | abi (byte-buffer) | `CRYPT_CONTEXTS`/`_FUNCTIONS`/`_FUNCTION_PROVIDERS`/`CRYPT_PROVIDERS`, `CRYPT_CONTEXT(_FUNCTION)_CONFIG`, `CRYPT_PROVIDER_REFS`/`_REF`/`CRYPT_IMAGE_REF`, `CRYPT_PROVIDER_REG`/`CRYPT_IMAGE_REG`/`CRYPT_INTERFACE_REG` | 0 | 0 | cng builds the blocks with pointer fix-ups; bcrypt `config.rs` writes them | the `constant::*` second words are values. Keep the builder and give each record a `to_bytes` struct |
+| cng/src/cipher.rs | `OPAQUE_MAGIC`, `OPAQUE_HEADER`, `put32`/`get32` | format | `BCRYPT_OPAQUE_KEY_BLOB` "KSSM" (Windows-internal, from r1/r2) | 2 | 0 | cng `opaque_parse`/`opaque_write` | parser struct |
+| cng/src/config/mod.rs | registry values | format | `REG_MULTI_SZ`/`REG_DWORD` encodings | 0 | 0 | cng `get_list`/`put_list`/`decode_dword` | already typed (`Vec<W>`) |
+| crt/src/cxxeh/chain.rs | `field`, `SIZE` | shared | `#[repr(C)] CatchRecord { next, target, state, record, previous, previous_context, status, object: u64 }`, size 64, in crt | 9 | 0 | vcruntime140 and vcruntime140_1, both through `vcruntime-eh/src/eh.rs` (17 sites: `push`, `pop`, the record fill at 366–372, status at 387, 408, 411) and crt `chain.rs` (10) | the records sit in the consolidation callback's stack frame. The head is the thread block +16, which vcruntime140_1 finds through `__current_exception()` (D168, `docs/abi.md`). I confirm ruling 8's D168 item; its D entry should name `CatchRecord` |
+| crt/src/cxxeh/fh3.rs | FH3 tables | abi | `FuncInfo` (magic 0, maxState 4, pUnwindMap 8, nTryBlocks 12, …, EHFlags 36), `UnwindMapEntry`, `TryBlockMapEntry` (20), `HandlerType` (20), `IPtoStateMapEntry` (8) (MSVC `ehdata.h`) | 0 | 14 | read from the program's image through `Memory` | not in nt_types. `#[repr(C)]` structs in `crt::abi` (ruling 5). The Rust `FuncInfo`/`TryBlock` already exist as decoded values |
+| crt/src/cxxeh/throw.rs | throw tables | abi | `ThrowInfo`, `CatchableTypeArray`, `CatchableType` (28), `PMD`, `TypeDescriptor` (name at 16) | 0 | 8 | program image | `crt::abi` |
+| crt/src/cxxeh/mod.rs | `Image::new`, sections | abi | `IMAGE_DOS_HEADER.e_lfanew`, `IMAGE_NT_HEADERS64` (Signature, `FileHeader.NumberOfSections`/`SizeOfOptionalHeader`, `OptionalHeader.Magic`/`SizeOfImage`), `IMAGE_SECTION_HEADER` | 0 | 7 | program image | the same reads are hand-written in rtl `delayload.rs` and pe-core `resource_file.rs` too (see Surprises) |
+| crt/src/fileinfo.rs | `stat` | abi | `struct _stat64` (56 B) | 9 | 0 | ucrtbase `files.rs` (22), `fsops.rs` (3); msvcrt `files.rs` (13), `lowio.rs` (14) | `crt::abi::Stat64`. §E's msvcrt duplicate goes away |
+| crt/src/math/fpieee.rs | `RECORD_SIZE`, `OPERAND1/2`, `RESULT`, `VALUE_FLAGS`, `put32`/`put_value` | abi (byte-buffer) | `_FPIEEE_RECORD` (112 B) | 5 | 0 | crt builds a `[u8; 112]`; ucrtbase `_fpieee_flt` hands it to the program's handler | `crt::abi` with bitfield accessors |
+| crt/src/calendar.rs | `TZI_LEN`, `tzi_i32`/`tzi_u16` | abi (byte-buffer) | `TIME_ZONE_INFORMATION` (172 B) | 1 | 0 | ucrtbase/msvcrt time | group C needs the same struct (kernelbase `time.rs` bias at 84): `nt_types::abi` |
+| crt/src/fdinherit.rs | `encode`, `Table` | abi (byte-buffer) | the MSVC CRT `lpReserved2` file table: `u32` count, `u8` flags[n], `u64` handles[n], unaligned (64 entries = 580 B) | 0 | 0 | ucrtbase/msvcrt spawn writes it; the child's CRT reads it (the runtime passes it through) | packed and unaligned, so a parser struct, not `#[repr(C)]`. Its limits are values |
+| crt/src/aligned.rs | `HEADER` | private | UCRT aligned-allocation header (32 B, D181) | 1 | 0 | ucrtbase `aligned.rs` (3) | only the size is modelled here. The fields are in ucrtbase (§E) |
+| rtl/src/heap.rs | `H_*`, `FIRST_BLOCK`, `HEADER`, `SEGMENT_HEADER`, `LARGE_HEADER` | private (ntdll) | `#[repr(C)] HeapHeader { magic, flags, segments, bump, committed, segment_end, large, first_used: u64, lock: [u64; 2], free: [u64; 101], layout: u64 }`; `BlockHeader { size: u64, tag: u64 }` (16); `SegmentHeader { next, size, carved, _r }` (32); `LargeHeader { next, prev, reservation, _r }` (32) | 16 | 25 | ntdll `heap.rs` (and every caller of `RtlAllocateHeap`) | these sit in program-visible memory, and the heap handle is the header's address. Ruling 3: assert the block header at 16 and keep `FIRST_BLOCK`. The segment and large-header fields have no consts today: the literals `+8`/`+16` are their only definition |
+| rtl/src/unwind.rs | `RuntimeFunction` (`SIZE`, `read`) | abi | `RUNTIME_FUNCTION` / `IMAGE_RUNTIME_FUNCTION_ENTRY` (12 B) | 1 | 2 | ntdll, the host via rtl | already a Rust struct read field by field: make it `#[repr(C)]`. Not in nt_types (the dynamic table in `layout::inverted_function_table` is a different struct) |
+| rtl/src/unwind.rs | `Context` (`bytes: [u8; cx::SIZE]`), `u16_at`/`u64_at` | abi (byte-buffer) | `CONTEXT` | 0 | 0 | ntdll, kernelbase, the host | uses `nt_types::layout::context` and migrates with §D's context struct |
+| rtl/src/unwind.rs | `virtual_unwind` head bytes, codes | abi (byte-buffer) | `UNWIND_INFO` (version/flags, prolog size, code count, frame register) + `UNWIND_CODE[]` | 0 | 0 | rtl | a small `#[repr(C)] UnwindInfoHeader` |
+| rtl/src/unwind.rs:603–644 | epilog check | format | x64 instruction bytes | 0 | 4 | rtl `in_epilog` | not a struct. It stays bounded byte reads |
+| rtl/src/except.rs:329 | scope table | abi | `SCOPE_TABLE_AMD64` entry (16 B: Begin, End, Handler, Target) | 0 | 1 | ntdll `__C_specific_handler` | `except.rs:368` (false positive) uses `layout::dispatcher_context`, which §D covers |
+| rtl/src/delayload.rs | `Descriptor::read`, `descriptors` | abi | `IMAGE_DELAYLOAD_DESCRIPTOR` (32 B) and `IMAGE_DOS_HEADER`/`IMAGE_NT_HEADERS64` (`OptionalHeader.Magic` at 24, `NumberOfRvaAndSizes` 24+108, `DataDirectory` 24+112) | 1 | 8 | ntdll `__delayLoadHelper2`/`ResolveDelayLoadedAPI` | `Descriptor` is a Rust struct read by index `f(i)`. 1 more site is a stride |
+| rtl/src/delayload.rs | `Info::to_bytes`, `INFO_SIZE` | abi (byte-buffer) | `DELAYLOAD_INFO` (72 B) | 1 | 0 | ntdll passes it to the program's failure hook | `#[repr(C)]` with a size assert |
+| rtl/src/mui.rs | `INFO_SIZE`, `INFO_BUFFER`, `info` | abi | `FILEMUIINFO` (80 B fixed, buffer at 72) | 12 | 0 | rtl computes a `Write` list; kernelbase `mui.rs` applies it to the program's buffer | `#[repr(C)] FileMuiInfo`, nt_types::abi or rtl |
+| rtl/src/mui.rs | `SIGNATURE`, `HEADER`, `PAIR_*`, `Config::parse` | format | `RT_MUI` resource configuration (0x88 header, offset/size pairs) | 8 | 0 | `Config` (checked parser over `&[u8]`); users ntdll `resource.rs` (25), kernelbase | already a checked parser. Its offsets could become a parser struct |
+| manifest/src/blob.rs | `MAGIC`…`HEADER`, `S_*`, `*_SIZE`, `Blob`, `rd` | shared | minwine's compiled activation context (D313): header, 8 section tables, records (assembly 48, compat 32, setting 24, run level 8, keyed 20, COM 40) | 18 | 0 | **writers**: `manifest::compile`, run by runtime `actctx.rs` (process default context, written to `PEB.ActivationContextData`) and by kernelbase `actctx.rs` (`CreateActCtx`). **readers**: ntdll `actctx.rs`, combase `guid.rs` and `activate.rs`, comctl32 `lib.rs`, kernelbase `actctx.rs` (`a + 8`), runtime `actctx.rs` | already one definition behind a bounds-checked parser. Target: record structs with `from_bytes`/`to_bytes` used by both `Blob` and `compile` (today the writer's `e + 24` and the reader's `rd(b, e + 8 * k)` are separate literal sets). I confirm ruling 8's D313/D319 item; add the combase readers |
+| com/src/bstr.rs | `HEADER` | shared | BSTR block: 16-aligned, padding and `u32` byte length before the string (the length prefix is abi) | 1 | 0 | combase `errorinfo.rs`, oleaut32 `bstr.rs`/`lib.rs`/`variant.rs`/`safearray.rs` (D321) | `#[repr(C)] BstrHead { _pad: u32, len: u32 }` in com. I confirm ruling 8's D321 item |
+| com/src/propvariant.rs | `SIZE` | abi | `PROPVARIANT` (24 B) | 1 | 0 | combase `propvariant.rs`, ole32 | ruling 5 puts it in `nt_types::abi` |
+| com/src/variant.rs | value decode/encode | abi (byte-buffer) | the 8-byte VARIANT/PROPVARIANT data union | 0 | 0 | oleaut32 `variant.rs` | moves with PROPVARIANT/VARIANT |
+| com/src/objref.rs | `SIGNATURE`, `OBJREF_STANDARD`, `SIZE`, `encode`/`decode` | format | `OBJREF` + `STDOBJREF` + `DUALSTRINGARRAY` marshal data (68 B, stream bytes) | 3 | 0 | `objref::{encode,decode}`; combase `marshal.rs` (20) | parser struct |
+| com/src/guid.rs | `parse` → bytes | abi (byte-buffer) | `GUID` | 0 | 0 | combase, ole32 | one GUID type (see Surprises) |
+| controls/src/theme.rs | `ANIMATION_PARAMS_SIZE`, `PAINT_PARAMS_SIZE` | abi | `BP_ANIMATIONPARAMS` (16), `BP_PAINTPARAMS` (24) | 2 | 0 | uxtheme | structs in controls |
+| controls/src/dialog.rs | `header`, items (`Words::word/dword` at literal offsets) | abi (byte-buffer) | `DLGTEMPLATE`/`DLGTEMPLATEEX`, `DLGITEMTEMPLATE`/`DLGITEMTEMPLATEEX` | 0 | 0 | user32 dialog creation, via `Words` over guest memory | variable-length (names, ordinals, font): a parser struct. About 15 `t.word(at + n)` sites that the grep misses |
+| controls/src/edit.rs | `WORDS`, `to_words`/`from_words` | private | `State` kept as 40 words (37 used) by user32 | 1 | 0 | user32 `edit.rs` (`State::from_words`, store loop) | §A owns the storage. The packing by index is a hidden layout: `#[repr(C)] EditStateWords` or the struct itself in the block. user32 `listbox.rs` repeats the pattern |
+| gdi/src/dib.rs, objects.rs (`get_dibits`) | `Info` read, header `put` | abi (byte-buffer) | `BITMAPINFOHEADER` (+V4/V5 masks, color table) | 0 | 0 | the host reads guest memory (`mem.read_u32`, `read_vec`) and writes the header back | `nt_types::abi`, read through `GuestPtr` |
+| gdi/src/objects.rs | `object_bytes`, `bitmap_object`, `from_logpen` | abi (byte-buffer) | `LOGBRUSH`, `LOGPEN`, `EXTLOGPEN`, `BITMAP` (32), `DIBSECTION` (104) | 0 | 0 | host → GetObject's buffer | |
+| gdi/src/objects/text.rs, gdi/src/rect.rs | `create_font`, `Rect::{from,to}_bytes` | abi (byte-buffer) | `LOGFONTW` (92), `RECT` | 0 | 0 | host | the same structures are encoded again in text and display |
+| text/src/lib.rs, glyph.rs | `LogFont::{from_w,to_w}`, `TextMetric::{to_w,to_a}`, `logfont_w`, `metrics_w`, `Glyph` bytes, `outline_metrics`, GGO_NATIVE records | abi (byte-buffer) | `LOGFONTW`, `TEXTMETRICW`/`A`, `ENUMLOGFONTEXW` (348), `NEWTEXTMETRICEXW` (100), `GLYPHMETRICS` (20), `TTPOLYGONHEADER`/`TTPOLYCURVE`, `OUTLINETEXTMETRICW` (232, `OTM_SIZE`) | 1 | 0 | host (runtime) → gdi32 calls | `nt_types::abi`. The font tables are parsed by skrifa (format, struct-based) |
+| display/src/metrics.rs, lib.rs | `logfont_w`, `bytes_w`/`bytes_a`, `Rect` bytes | abi (byte-buffer) | `LOGFONTW`, `NONCLIENTMETRICSW` (504/500), `NONCLIENTMETRICSA` (344/340), `RECT` | 0 | 0 | host → SystemParametersInfo | |
+| shell/src/drop.rs | `P_FILES`…`HEADER` | abi | `DROPFILES` (20 B) | 6 | 0 | shell32 `drop.rs` (7 sites); the program writes it | ruling 5: stays in shell as `#[repr(C)]` |
+| shell/src/known.rs | GUID from bytes | abi (byte-buffer) | `GUID` | 0 | 0 | shell32 | one GUID type |
+| registry/src/store.rs | `SHARED_*`, `S_*`, `SLOT_*` | private (host, across processes) | `#[repr(C)] SharedHead { magic: u64, version: u32, _p: u32, boot: [u8; 16], …, store: AtomicU64, …, slots: [Slot; N] }`, `Slot { seq: AtomicU64, counter: AtomicU32, generation: AtomicU32, _r: [u8; 48] }` | 10 | 0 | every minwine host process through registry `store.rs` (nt-layer, gateway, cli) | not guest memory: a shared mapping of `registry/shared`, versioned |
+| registry/src/format.rs | `LOG_HEADER`, `RECORD_HEADER`, `In`/`Out` | format | minwine registry journal and checkpoint (D304), CRC-32C | 2 | 0 | `format::{encode,decode}` | already a streaming parser |
+| registry/src/regf.rs | `BASE`, `BIN` | format | Windows regf hive (base block, hbin, nk/vk/lf/lh/sk/db cells) | 2 | 0 | `regf::{read,write}` | about 65 `from_le_bytes` sites: bounds-checked parser |
+| pe/src/{lib,exports,imports,reloc,tls,builder}.rs | `DIR_SIZE`, `DESCRIPTOR_SIZE`, `BLOCK_HEADER`, `SECTION_TABLE`, `u32_at` | format | PE directories (export 40, import descriptor 20, base relocation 8, TLS 40), the builder's section table | 5 | 0 | goblin for headers; hand `u32_at(rva + n)` for the directories | partly struct-based (goblin) |
+| pe/src/lib.rs:624–659 | `image_information` bytes | abi (byte-buffer) | `SECTION_IMAGE_INFORMATION` | 0 | 0 | host → NtQuerySection | uses `nt_types::section::image_information` consts (outside layout.rs/abi.rs) |
+| pe-core/src/resource_file.rs, resource_write.rs | `rd16`/`rd32`/`wr32`, `put_record` | format | PE resource tree, `.res` records, PE image rewrite | 0 | 0 | kernel32/kernelbase (UpdateResource, version/MUI reads); pe | bounds-checked readers: stay as they are |
+| platform/src/video.rs, audio.rs | service reply words, GUID | format / abi | platform service replies (words), `GUID` | 0 | 0 | runtime | small |
+
+### Migration units
+1. **PE image header view** (pe-core, no_std, no dependencies). `ImageHeaders` over a reader: e_lfanew, `IMAGE_NT_HEADERS64` fields, `DataDirectory`, `IMAGE_SECTION_HEADER`.
+   - **Files:** `crates/crt/src/cxxeh/mod.rs` (7), `crates/rtl/src/delayload.rs` (5), `pe-core/resource_file.rs` (the e_lfanew read).
+   - **Sites:** 12 + 1. **Structs first:** the view.
+   - **Covered by:** crt `cxxeh/tests.rs` (`image_headers_and_checked_rvas`), rtl delayload tests; cases `cxxeh`, `cxxeh_xdll`, `k32_delay`, `m9_delayload`, `vcruntime140_image`.
+2. **rtl delay-load records.** `#[repr(C)] ImageDelayloadDescriptor`, and `DelayloadInfo` in place of `to_bytes`.
+   - **Files:** `rtl/delayload.rs`. **Sites:** 3 + `to_bytes`.
+   - **Covered by:** delayload host tests (`the_dll_hook_gets_r1s_info…`); `m9_delayload`, `k32_delay`.
+3. **rtl unwind and scope.** `RuntimeFunction` becomes `#[repr(C)]`, plus `UnwindInfoHeader` and `ScopeTableEntry`.
+   - **Files:** `rtl/unwind.rs`, `rtl/except.rs`. **Sites:** 3.
+   - **Covered by:** `unwind/tests.rs`, `except/tests.rs`; `k32_seh`, `k32_context`, `k32_cxx`, `crt_seh_filter_dll`.
+4. **rtl heap.** `HeapHeader`, `BlockHeader`, `SegmentHeader`, `LargeHeader`, with asserts (16/32/32, `H_SIZE`, `FIRST_BLOCK`).
+   - **Files:** `rtl/heap.rs`; ntdll `heap.rs` is unchanged. **Sites:** 25 + 16 consts.
+   - **Covered by:** heap.rs host tests (`allocate_free_reuse_and_size`, `segments_grow_and_large_blocks_have_their_own_memory`, `thread_caches_…`, `foreign_pointers_are_refused…`); `k32_basics`, `k32_rwx`; every case indirectly.
+5. **crt MSVC EH tables.** The `crt::abi` structs `FuncInfo`, `UnwindMapEntry`, `TryBlockMapEntry`, `HandlerType`, `IpToStateMapEntry`, `ThrowInfo`, `CatchableTypeArray`, `CatchableType`, `TypeDescriptor`.
+   - **Files:** `crt/cxxeh/fh3.rs` (14), `throw.rs` (8). **Sites:** 22.
+   - **Covered by:** `cxxeh/tests.rs`; `cxxeh`, `cxxeh_term_*`, `cxxeh_xdll`, `k32_cxx`, `vcruntime140_mem`.
+6. **crt `CatchRecord`** (shared). Needs a D entry naming vcruntime140 and vcruntime140_1.
+   - **Files:** `crt/cxxeh/chain.rs`, `guest-dlls/vcruntime-eh/src/eh.rs`. **Sites:** 27 const uses.
+   - **Covered by:** `cxxeh/tests.rs`; `cxxeh_xdll`, `cxxeh_term_rethrow`.
+7. **crt `_stat64`.**
+   - **Files:** `crt/fileinfo.rs`, ucrtbase `files.rs`/`fsops.rs`, msvcrt `files.rs`/`lowio.rs`. **Sites:** 52 const uses. **Struct:** `crt::abi::Stat64`.
+   - **Covered by:** `crt_files21` (and `_windows`), `crt_corpus19`, `msvcrt_state`, `msvcrt_stdio`.
+8. **crt `_FPIEEE_RECORD` and `TIME_ZONE_INFORMATION`.** `fdinherit` keeps its parser.
+   - **Files:** `crt/math/fpieee.rs`, `crt/calendar.rs`, ucrtbase callers. **Structs:** `crt::abi::FpieeeRecord`, `nt_types::abi::TimeZoneInformation` (shared with §C's kernelbase `time.rs`).
+   - **Covered by:** fpieee host tests (`record_layout`); `math_fpieee`, `math_fpieee_codes`, `crt_locale_time`, `msvcrt_locale_time`.
+9. **rtl `FILEMUIINFO`.** `RT_MUI` stays a parser.
+   - **Files:** `rtl/mui.rs`, kernelbase `mui.rs`. **Consts:** 12.
+   - **Covered by:** mui host tests; `m9_mui`, `m9_rtlmuipath`.
+10. **manifest blob records** (shared). `AssemblyRecord`, `CompatRecord`, `SettingRecord`, `RunLevelRecord`, `KeyedRecord`, `ComRecord`, as `from_bytes`/`to_bytes` used by `Blob` and `compile`. The D313 entry names them. No guest file changes.
+    - **Covered by:** manifest `tests.rs`, runtime `actctx.rs` tests; `m9_actctx`, `cc_status`/`cc_taskdialog` (comctl32 v6 through the context).
+11. **cng ABI structs.** `AuthenticatedCipherModeInfo`, `BCryptBuffer`/`BCryptBufferDesc`, `MultiHashOperation`, `KeyDataBlobHeader`. Do this together with §C units 12/15, which hold the bcrypt literal sites of the same structs.
+    - **Files:** `cng/{aead,kdf,hash,key}.rs`; bcrypt `key.rs`, `kdf.rs`, `asym.rs`, `hash.rs`.
+    - **Covered by:** `aead_tests`, `kdf_tests`, `hash_tests`; `m9_bcrypt_key`, `m9_bcrypt_hash`, `m9_bcrypt_asym`.
+12. **cng object head and algorithm object.** `ObjectHead { tag, kind }` and `AlgorithmObject`; bcrypt `lib.rs` (19) and `tag_at`.
+    - **Covered by:** `m9_bcrypt_object`, cng `tests.rs`.
+13. **cng hash header.** `ObjectHeader` plus `CustomHeader`.
+    - **Files:** bcrypt `hash.rs`, `kdf.rs`, `key.rs`, `asym.rs`, `lib.rs`. **Sites:** about 172. Can be split per bcrypt file.
+    - **Covered by:** `m9_bcrypt_hash`, `m9_bcrypt_key`, `m9_bcrypt_asym`, `hash_tests`.
+14. **cng key objects.** `CipherKey`, `KdfKey`, `AsymKey`, `Secret`; bcrypt `key.rs` (21), `kdf.rs` (8), `asym.rs` (17). This retires `ptr::state` for RC4 only together with §C's unsafe views.
+    - **Covered by:** `m9_bcrypt_key`, `m9_bcrypt_asym`, `cipher_tests`, `asym_*_tests`.
+15. **cng router.** `Wrapper` (assert 80), `Forwarder` (assert 16 ≤ header), and the provider `FunctionTable`.
+    - **Files:** `cng/router.rs`, bcrypt `router.rs`. **Sites:** 34.
+    - **Covered by:** `router_tests.rs`, `router_case_tests.rs`; `m9_bcrypt_router` (with `m9_bcrypt_testprov`), `m9_bcrypt_config`.
+16. **cng byte-buffer answers.** Prop answers, algorithm identifiers, config blocks, key blobs and the ECC parameter header become `to_bytes`/parser structs. Host-only tests: cng `tests.rs`, `config_tests.rs`, `asym_*_tests` (r1–r4 vectors); `m9_bcrypt_config`.
+17. **shell `DROPFILES`.**
+    - **Files:** `shell/drop.rs`, shell32 `drop.rs`. **Sites:** 7.
+    - **Covered by:** `shell_argv_drop`, `shell_selfcheck`.
+18. **com.** `BstrHead` (D321), PROPVARIANT into `nt_types::abi`, the OBJREF parser struct.
+    - **Files:** com, combase, oleaut32.
+    - **Covered by:** `com_propvariant`, `m9_com`, `m9_com_pump`; `m9_com_probe` is native only.
+19. **controls.** The theme param structs (uxtheme) and a dialog template parser struct. Edit words wait for §A.
+    - **Covered by:** controls `tests.rs`, `ux_theme`. The dialog and edit paths are run only by native probes (`m9_focus_probe`): ruling 7 needs a self-checking case first.
+20. **Host GDI and text ABI, part 1.** One `nt_types::abi` set: `Rect`, `LogFontW`.
+    - **Files:** gdi `rect.rs`, `objects/text.rs`, display `lib.rs`, `metrics.rs`, text `lib.rs`, controls `theme.rs`.
+    - **Covered by:** gdi `tests/evidence.rs`, text and display tests; `gdi_font_enum`, `gdi_display`.
+21. **Host GDI and text ABI, part 2.** `TextMetricW`/`A`, `NewTextMetricExW`, `EnumLogFontExW`, `OutlineTextMetricW`, `GlyphMetrics`, `TtPolygonHeader`.
+    - **Files:** text. **Covered by:** text tests; `gdi_glyph`, `gdi_glyph_selfcheck`, `gdi_font_enum`.
+22. **Host GDI and text ABI, part 3.** `BitmapInfoHeader`, `Bitmap`, `DibSection`, `LogBrush`, `LogPen`, `ExtLogPen`, `NonClientMetricsW`/`A`.
+    - **Files:** gdi, display.
+    - **Covered by:** gdi `tests/evidence.rs`; `m9_gdi`, `gdi_draw`, `gdi_draw_selfcheck`; `m9_dpi_probe` is native only.
+23. **pe `SECTION_IMAGE_INFORMATION` struct.** Covered by pe and loader tests.
+24. **registry shared head.** A struct of atomics, with registry crate tests and `m9_registry`. The formats stay as parsers.
+25. **One GUID byte codec** in com, manifest `schema.rs`, shell `known.rs` and platform `audio.rs` (ruling 5's `nt_types::abi::Guid`). Covered by the crates' tests.
+
+### Surprises and questions
+- **Same structure defined twice, guest and cng (`crates/`).** bcrypt's literal offsets that §C classed as abi belong to structs whose sizes are consts in cng:
+  - `BCryptBuffer`: `kdf::BUFFER_SIZE`;
+  - `BCRYPT_MULTI_HASH_OPERATION`: `hash::OPERATION_SIZE`;
+  - `BCRYPT_KEY_DATA_BLOB_HEADER`: `key::KEY_DATA_HEADER`.
+
+  `BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO` lives wholly in `cng::aead::info`, and §C has no row for it. One struct each, in cng.
+- **No assert ties cng's object sizes together.**
+  - `router::buffers()` hard-codes header 48 (hash) and 32 (key, secret). 48 is `hash::HEADER` written again.
+  - The forwarder (16 B) must fit in the 32-byte header. Nothing asserts that.
+  - The routed `ObjectLength` overheads 70/62 come from r3 and are observable. A struct migration must keep them.
+- **One dispatch word at offset 0 for seven object kinds.** `tag_at(h)` reads the `u32` at 0 of any program-supplied handle. That word is the first field of the algorithm object, the hash/key/secret header, the wrapper and the forwarder. The word at +4 means `alg` in `cng::object` but `kind` in `hash::field` and `wrapper`.
+  - **Proposal:** a shared `ObjectHead { tag: u32, word1: u32 }`. Every struct starts with it, so the tag check is typed once.
+- **Hidden layouts in rtl's heap.** The segment header and the large-block header have no field consts. `seg + 8`, `seg + 16`, `base + 8`, `base + 16` and `block - LARGE_HEADER + 16` are their only definition. These blocks are program-visible (ruling 3), and a wrong offset corrupts every heap.
+- **Four hand-written copies of the PE headers:**
+  - `crt::cxxeh::Image` (`0x3C`, `nt + 0x18 + 0x38`, `nt + 6`, `nt + 0x14`);
+  - `rtl::delayload` (`nt + 24 + 108`, `+ 112`);
+  - `pe-core::resource_file` (`b[60..64]`);
+  - `pe` (goblin plus `u32_at`).
+
+  crt has no dependencies, so a shared view belongs in pe-core (no_std, no dependencies) rather than nt_types.
+- **Host crates encode one structure several times:**
+  - `RECT` in gdi `Rect::from_bytes`, display `Rect::to_bytes`, and `controls::theme::Rect` (§A already has three more);
+  - `LOGFONTW` in text `LogFont::to_w`, display `Font::logfont_w`, and gdi `create_font` (face at 28);
+  - the GUID byte codec in com, manifest, shell and platform.
+- **Shared layouts confirmed from this side** (ruling 8):
+  - the activation-context blob (D313/D319): add the combase `guid.rs`/`activate.rs` readers and runtime as a writer;
+  - the BSTR block (D321);
+  - the D168 catch records, now named as `crt::cxxeh::chain::CatchRecord`.
+
+  The other ruling 8 items (console blocks, user32 property lists and HWND snapshots, imm32 `INPUTCONTEXT`, the APC record, `TP_IO_WIN32_CALLBACK`) have no definition in these crates.
+- **A shared blob behind a parser.** The manifest blob is shared, but a bounds-checked parser reads it. A `#[repr(C)]` view of guest memory would lose that checking, and ntdll copies the data before checking it (D683). I recommend record structs with `from_bytes`/`to_bytes`, kept behind `Blob`. The writer (`compile.rs`, e.g. `e + 24` for `MaxVersionTested`) and the reader use separate literal sets today.
+- **A packed table that cannot be `#[repr(C)]`.** `fdinherit`'s table is packed with unaligned `u64` handles (580 B for 64 entries). It needs a parser.
+- **Hidden layouts in controls.**
+  - **edit and list box state:** `controls::edit::State` packs 37 values into 40 words by index (`to_words`), and user32 `listbox.rs` repeats the pattern with its own `WORDS`.
+  - **dialog templates:** `controls::dialog` reads DLGTEMPLATE(EX) through `Words::word(at + n)`, which the literal grep misses (about 15 sites).
+- **Host GDI reads guest memory as bytes.** `gdi::dib` and `objects::get_dibits` read `BITMAPINFOHEADER` through `GuestMemory::read_vec` and slice it. The host has `GuestPtr<T>` but no field projection, so these need §2.3's host-side projection first.
+- **Not guest memory, but the same problem.** `registry::store`'s shared segment is reached by offset in a mapping that every minwine host process shares. A layout change needs a `SHARED_VERSION` bump.
+- **Checks still to do.**
+  - `OTM_SIZE` 232 and `NONCLIENTMETRICSW` 504/500 are from native runs. I did not re-derive them against the SDK; the struct asserts will check them.
+  - `cng::asym::layout` has `SIZE` = 64, but D618 says the asym object's size is kept in `EXTRA`. Is that the same 64, or a redundant second definition?
+
+## H. Group H: nt-layer (crates/nt-layer)
+
+### Summary
+| crate | value consts | abi consts | private consts | shared consts | format consts | literal-offset sites | byte-buffer layouts |
+|---|---|---|---|---|---|---|---|
+| nt-layer | 713 | 25 | 238 | 2 | 1 | 105 (abi 74, shared 1, value 27 = 24 scratch-slot offsets + 3 strides, 3 false positives) | 47 (+ 7 format parsers) |
+| **total** | **713** | **25** | **238** | **2** | **1** | **105** | **47 (+ 7)** |
+
+Counts add up: 713 + 25 + 238 + 2 + 1 = 979 = `constants.json`; 74 + 1 + 27 + 3 = 105 = `literal_sites.txt` lines.
+
+- **Where the layouts are.** nt-layer's production code has no `read_u32(addr + off)` at all: every one of the 105 literal sites is in a test (`src/tests/*`, `tests/*_prefix.rs`, `dinput/tests.rs`). Guest input reaches nt-layer as a byte slice the gateway copied in. Answers leave as a `Vec<u8>` in `Output::new(addr, bytes)`. Both are laid out by hand: `b[8..12].copy_from_slice(..)`, `put(&mut v, off, ..)`, `word(&b, 16)`/`quad(&b, 8)` (windows.rs), `u32_at(input, 4)` (console, dinput), or `v.extend(x.to_le_bytes())` in field order (registry, waits, ports, dinput). A grep of these forms, test modules left out, finds about 475 lines in 48 files. The table groups them into 47 byte-buffer layouts: 13 shared, 33 abi and the pipe lock file. Two more abi rows appear only in tests.
+- **Private layouts here are cross-process.** The 238 private consts are offsets into four host-side shared regions that every minwine process maps: the console record (memfd), the process family (`MWFAMLY7`), the share-mode table (`MWSHARE1`) and each named pipe's `lock` file. Only nt-layer reads them, but in several processes at once. They are version-tagged, and they are guest-invisible.
+- **Value consts.** These are Win32/NT error codes, message ids, flags, access masks, info-class numbers, capacities, test scratch addresses (`BUF`, `IOSB`, `OA`…), and the regions' `MAGIC`/`VERSION` values. Some error codes are repeated across files: `INVALID_PARAMETER` is 87 in accels, clipboard, focus, hooks, menus and windows, and `ACCESS_DENIED` is 5 in several files.
+- **`nt_types::layout` uses.** files.rs, info.rs, process.rs, objects.rs and pipes.rs import `file_*`, `process_basic_information`, `kernel_user_times`, `system_*`, `object_*` and `io_status_block`. These are listed as abi rows below with "layout module exists". §D covers them.
+
+### Layouts
+| file | module or struct | class | Windows type, or proposed Rust struct, and where it lives | consts | literal sites | readers and writers (shared) / parser (format) | notes |
+|---|---|---|---|---|---|---|---|
+| console/input.rs `read`; `nt_types::console::read_header` | ReadConsole request | shared | `#[repr(C)] ReadRequest { flags: u32, initial: u32, wakeup_mask: u32, reserved: u32, io_status: u64 }` + `initial` units, in `nt_types::console` | 0 (5 in nt-types) | 0 | W: kernelbase console.rs `read_console` (`hdr`). R: nt-layer input.rs `read` | Offset 12 is checked by the host: nonzero is `INVALID_PARAMETER`. This is the word group C found unnamed: call it `reserved` |
+| console/input.rs `read_input`; `input_header` | input-record read request | shared | `#[repr(C)] ReadInputRequest { flags: u32, reserved: u32, io_status: u64 }` (16) | 0 (3 in nt-types) | 0 | W: kernelbase `input_records` (`[u64::from(flags), iosb]`). R: input.rs `read_input` | host rejects nonzero `reserved` (offset 4) |
+| console/input.rs `write_input` | WRITE_INPUT block | shared | `#[repr(C)] WriteInputHeader { flags: u32 }` + `[InputRecord]` | 0 | 0 | W: kernelbase `write_input` (`block + 4`). R: input.rs `write_input` | |
+| console/output.rs `request` (READ_CHARS, READ_ATTRS) | read-output request | shared | `ReadCellsRequest { at: Coord, count: u32, flags: u32 }` (12; 8 without `flags`) | 0 | 0 | W: kernelbase `read_output`. R: output.rs `request` (`coord`, `u32_at(input, 4/8)`) | |
+| console/output.rs `request` (WRITE_CHARS, WRITE_ATTRS) | write-output header | shared | `WriteCellsHeader { at: Coord, flags: u32 }` (8) / `{ at: Coord }` (4) + data | 0 | 0 | W: kernelbase `write_output` (`head`). R: output.rs `request` | |
+| console/output.rs `request` (FILL) | fill request | shared | `FillRequest { at: Coord, count: u32, kind: u32, value: u32 }` (16) | 0 | 0 | W: kernelbase `fill_output`. R: output.rs `request` | |
+| console/output.rs `rect_arg`, `rect_bytes`, `request` (READ_RECT, WRITE_RECT) | rect request and reply | shared | `RectRequest { region: SmallRect, flags: u32 }` (12) + `[CharInfo]`; reply `SmallRect` + cells | 0 | 0 | W: kernelbase `rect_io` (request). R: output.rs. The reply goes the other way | group C U9's `RectRequest` |
+| console/output.rs `request` (SCROLL) | scroll request | shared | `ScrollRequest { source: SmallRect, has_clip: u32, clip: SmallRect, dest: Coord, fill: CharInfo, flags: u32 }` (32) | 0 | 0 | W: kernelbase `scroll` (`v`). R: output.rs `request` | 7 literal offsets today (`input[0..8]`, 8, `[12..20]`, `[20..24]`, 24, 26, 28) |
+| console/output.rs `create_screen_buffer` | CREATE_SCREEN_BUFFER | shared | `CreateScreenBufferRequest { access: u32, attributes: u32, flags: u32 }` (12); reply `u64` handle | 0 | 0 | W: kernelbase `CreateConsoleScreenBuffer`. R: nt-layer | |
+| console.rs `request` (SET_CP, SET_WINDOW_INFO, GENERATE, ALLOC, ATTACH, GET_TITLE, REGISTER_ROUTINE) | small request blocks | shared | `SetCpRequest { which: u32, cp: u32 }`, `WindowInfoRequest { absolute: u32, rect: SmallRect }` (12), `GenerateRequest { event: u32, group: u32 }`, `AllocRequest { flags_or_pid: u32, null_slots: u32 }` | 0 | 0 | W: kernelbase `set_cp`, `SetConsoleWindowInfo`, `GenerateConsoleCtrlEvent`, `alloc`, `AttachConsole`, `title_w/a`, `ctrl_routine`. R: console.rs (`u32_arg`, `two_u32`, `coord_arg`) | |
+| console.rs `handles_reply` | ALLOC/ATTACH reply | shared | `AllocReply { result: u32, zero: u32, handles: [u64; 3] }` (32) | 0 | 1 (test m9_console_alloc:40) | W: nt-layer `handles_reply`. R: kernelbase `alloc`, `AttachConsole` | |
+| console/pseudo.rs `request`, `hpcon_arg`, `size_arg` | pseudoconsole blocks | shared | `CreatePseudoRequest { size: Coord, flags: u32, input: u64, output: u64 }` (24); `ResizePseudoRequest { hpcon: [u32; 2], size: Coord }` (**12**); `ClosePseudoRequest { hpcon: u64 }` | 0 | 0 | W: kernelbase `CreatePseudoConsole`/`ResizePseudoConsole`/`ClosePseudoConsole` (`req`). R: pseudo.rs | Resize has the `u64` before the `COORD` and is checked `len == 12`. A plain `#[repr(C)]` struct would be 16 bytes |
+| imm.rs `BLOCK_SIZE`, `SUB_BLOCK` | the locked IMC block (D417) | shared | `#[repr(C)] LockedImc { ic: InputContext, sub: [[u8; 64]; 4] }`, size assert 608, in `nt_types::window::imm` (both sides) | 2 | 0 | Alloc/free: imm32 `ImmLockIMC`, `free_locked` (own `BLOCK_SIZE = 608`). W: nt-layer `Context::input_context` through runtime imm.rs `write_block` (LOCK and every setter). R: **the program** | Corrects ruling 8: imm32 never reads the block, it only allocates and frees it. `hCompStr`…`hPrivate` (288 + 8i) hold raw addresses of the sub-blocks |
+| imm.rs `Context::input_context`, `set_cand_form` | INPUTCONTEXT | abi | `INPUTCONTEXT` (immdev.h, x64 352) + `LOGFONTW` (92), `COMPOSITIONFORM` (28), `CANDIDATEFORM` (32) in `nt_types::abi`; none there today | 4 | 0 | | 11 literal `put` offsets (0, 8, 12, 16, 28, 32, 36, 128, 156 + 32i, 288 + 8i, 336). The forms are stored as opaque byte arrays; only `CANDIDATEFORM.dwIndex` (`f[..4]`) is read. An unset candidate form has `dwIndex = u32::MAX` |
+| windows.rs `Class::read` | class registration | abi | `WNDCLASSEXW` (80) | 0 | 0 | | 12 `word/quad(&b, N)` reads; checks `cbSize == 80` |
+| messages.rs `Message::bytes`, `Message::read` | message | abi | `MSG` (48; `lPrivate` at 44 left 0), `nt_types::abi` (ruling 5) | 0 | 0 | | 14 sites; the runtime writes it for GetMessage/PeekMessage and reads it for Dispatch/Translate |
+| accels.rs `Accel::read`, `Accel::bytes` | accelerator entry | abi | `ACCEL` (6: `fVirt`, pad, `key`, `cmd`) | 0 | 0 | | 3 sites |
+| power.rs `bytes` | power status | abi | `SYSTEM_POWER_STATUS` (12) | 0 | 0 | | 2 slices + index writes |
+| gamepad.rs `Gamepad::bytes`, `Keystroke::bytes`, `get_state`, `set_state`, `capabilities` | XInput | abi | `XINPUT_GAMEPAD` (12), `XINPUT_STATE` (16), `XINPUT_KEYSTROKE` (8), `XINPUT_VIBRATION` (4), `XINPUT_CAPABILITIES` (20) + the `_EX` tail (vendor/product/version at 20..26) | 0 | 0 | | 18 sites |
+| rawinput.rs `bytes`, `info` | raw input | abi | `RAWINPUTHEADER` (24) + `RAWMOUSE`/`RAWKEYBOARD`, `RID_DEVICE_INFO` (32), `RAWINPUTDEVICE` (16), `RAWINPUTDEVICELIST` (16) | 4 | 0 | | 14 sites |
+| dinput.rs `set_format` | data format | abi | `DIDATAFORMAT` (32), `DIOBJECTDATAFORMAT` (24) | 2 | 2 (dinput/tests.rs `FORMAT_AT + 24`) | | `render` writes device state at the program's own `dwOfs` offsets: those are values |
+| dinput.rs `Record::bytes` | buffered data | abi | `DIDEVICEOBJECTDATA` (24) / DirectX 3 form (16) | 2 | 0 | | |
+| dinput.rs `caps` | capabilities | abi | `DIDEVCAPS` (44) / `DIDEVCAPS_DX3` (24) | 2 | 0 | | built as a `u32` word array |
+| dinput/objects.rs `instance_bytes`, `object_bytes`, `guid` | instances | abi | `DIDEVICEINSTANCEW/A` (1100/580; DX3 1080/560), `DIDEVICEOBJECTINSTANCEW/A` (576/316; DX3 552/292), `GUID` | 8 | 0 | | Built by `extend` in field order. dinput-core repeats `INSTANCE_W` (di.rs and device.rs), `OBJECT_W` and `CAPS` |
+| dinput/props.rs `target`, `set`, `set_controller`, `get_prop` | properties | abi | `DIPROPHEADER` (16) + `DIPROPDWORD`, `DIPROPRANGE`, `DIPROPPOINTER` | 1 | 2 (dinput/tests.rs `HEADER_AT + 16`) | | |
+| tokens.rs `integrity_level` | integrity level | abi | `TOKEN_MANDATORY_LABEL` + `SID` (28) | 1 | 0 | | 3 literal slices (0, 8, 24) |
+| objects.rs `query` | object information | abi | `OBJECT_NAME_INFORMATION`, `OBJECT_TYPE_INFORMATION` (`TYPE_INFO_SIZE` 0x68), `OBJECT_BASIC_INFORMATION` (layout module exists) | 1 | 3 (m9_process:348, m9_cng:191, m9_console:284: the name's `Buffer`) | | |
+| process.rs `image_name`, threads.rs `query`, objects.rs `query` | self-relative string | abi | `UNICODE_STRING` + inline text (`nt_types::abi::UnicodeString` exists) | 0 | 0 | | Three hand copies (`v[0..2]`, `v[2..4]`, `v[8..16] = buffer + 16`). They differ on purpose: MaximumLength is len + 2 (objects, image name) and len (thread name). One helper, with the max length as a parameter |
+| threads.rs `query`, `set` | thread information | abi | `THREAD_BASIC_INFORMATION` (`nt_types::sync::thread::basic_information` offsets), `THREAD_NAME_INFORMATION`; scalar set classes | 0 | 2 (m9_process:163,164) | | `sync::thread::basic_information` is an offset module outside `layout` that §D does not list |
+| process.rs `query`, `query_thread` | child process information | abi | `PROCESS_BASIC_INFORMATION`, `KERNEL_USER_TIMES` (layout modules exist), `THREAD_BASIC_INFORMATION` | 0 | 0 | | |
+| info.rs `query_process`, `query_system` | process and system information | abi | `PROCESS_BASIC_INFORMATION`, `SYSTEM_BASIC_INFORMATION`, `SYSTEM_PROCESSOR_INFORMATION` (layout modules exist) | 0 | 7 (tests.rs 680–682, 708–711) | | |
+| waits.rs `query` | sync object information | abi | `EVENT_BASIC_INFORMATION`, `MUTANT_BASIC_INFORMATION`, `MUTANT_OWNER_INFORMATION` (`CLIENT_ID`), `SEMAPHORE_BASIC_INFORMATION` | 0 | 0 | | built by `extend` |
+| ports.rs `query`, `reply` | completion information | abi | `IO_COMPLETION_BASIC_INFORMATION` (4), `FILE_IO_COMPLETION_INFORMATION` (32) | 0 | 1 (m9_ports:102, `FILE_COMPLETION_INFORMATION.Key`) | | `reply` lays the 32 bytes out in order instead of using `nt_types::sync::io_completion::entry`. Status is written as a zero-extended `u64` |
+| sections.rs `query` | section information | abi | `SECTION_BASIC_INFORMATION`, `SECTION_IMAGE_INFORMATION` (`nt_types::section::{basic,image}_information` offsets) | 0 | 0 | | offset modules outside `layout` |
+| files.rs `query_information`, `query_volume`, `dir_entry`, `streams`, `std_query`, `device_query`, `console_query`, `set_information`, `set_position_or_size` | file information classes | abi | the `FILE_*` and `FILE_FS_*` classes of §D's layout modules. With no module: `FILE_ID_INFORMATION` (24, offsets 0/8), `FILE_ATTRIBUTE_TAG_INFORMATION`, `FILE_NAME_INFORMATION` (`with_name` 0/4), `FILE_COMPLETION_INFORMATION` (0/8), and the scalar `FILE_MODE`/`DISPOSITION(_EX)`/`POSITION`/`END_OF_FILE` classes | 0 | 8 (m9_fsctl:68,116,125; tests.rs 331,332,597; m9_cng:157 and m9_console:276 `FILE_FS_DEVICE_INFORMATION`) | | about 70 sites; nearly all already use layout consts |
+| pipes.rs `local_information`, `query_class`, `query_end`, `set_information`, `fs_control` | pipe information | abi | `FILE_PIPE_INFORMATION` (8), `FILE_PIPE_LOCAL_INFORMATION` (40), `FILE_PIPE_PEEK_BUFFER` (16 + data) | 0 | 9 (PEEK 8 in m9_named_pipes, m9_pipe_quota, m9_pipes; m9_pipes:111) | | `nt_types::file::pipe` has only `PEEK_HEADER` and `LOCAL_INFORMATION_SIZE`. kernelbase reads the peek buffer with literals (group C U2): one struct for both |
+| named.rs `prepare_wait` | pipe wait | abi | `FILE_PIPE_WAIT_FOR_BUFFER` (`pipe::WAIT_HEADER` 14) | 0 | 0 | | The host reads Timeout at 0, NameLength at 8 and **one byte** at 12. kernelbase `WaitNamedPipeW` writing `u16` there is harmless, and a typed `u8` changes nothing the host sees (group C's question) |
+| fsctl.rs `check`, `execute`, `allocated_ranges` | FSCTL buffers | abi | `FILE_ZERO_DATA_INFORMATION` (16), `FILE_ALLOCATED_RANGE_BUFFER` (16), `DUPLICATE_EXTENTS_DATA` (32) | 0 | 1 (m9_fsctl:79) | | `nt_types::file::fsctl` has sizes only |
+| dirnotify.rs `emit`, `extended_record` | change records | abi | `FILE_NOTIFY_INFORMATION`, `FILE_NOTIFY_EXTENDED_INFORMATION` (`nt_types::file::notify` offsets) | 0 | 0 | | variable-length tail |
+| pending.rs `write_iosb_ordered`, files.rs `IoOp` | I/O status | abi | `IO_STATUS_BLOCK` (`abi::IoStatusBlock` exists) | 0 | 21 (`IOSB + 8` across 12 test files) | | |
+| tests only | object attributes and names | abi | `OBJECT_ATTRIBUTES` (6: `OA + 16/24` in the three `*_prefix.rs`), `UNICODE_STRING.Buffer` (6: tests.rs 136, 555; `*_prefix.rs`; m9_registry:99) | 0 | 12 | | abi structs exist; inherit.rs already uses `oa::` |
+| tests only | client id | abi | `CLIENT_ID` (16; not in `nt_types::abi`) | 0 | 3 (m6:185, m9_process:98, inherit:605) | | |
+| registry/info.rs `key`, `value`, `units` | key and value information | abi | `KEY_BASIC/NODE/FULL/NAME/CACHED/FLAGS/VIRTUALIZATION/HANDLE_TAGS/LAYER_INFORMATION`, `KEY_VALUE_BASIC/FULL/PARTIAL(_ALIGN64)_INFORMATION`; none in nt_types | 0 | 0 | | About 50 `u32le` in field order, plus a literal 44 (`KEY_FULL_INFORMATION.ClassOffset`). kernelbase `registry.rs info()` reads the same classes with 23 literals (group C U8): one set of structs for both |
+| registry/calls.rs `dispatch` | multiple values; set classes | abi | `KEY_VALUE_ENTRY` (24; the host writes DataLength/DataOffset/Type), `KEY_WRITE_TIME_INFORMATION`, scalar set classes | 0 | 1 (m9_registry:324) | | group C reads `KEY_VALUE_ENTRY` too |
+| registry/hivefile.rs `open_subkeys` | open subkeys | abi | `KEY_OPEN_SUBKEYS_INFORMATION` + `KEY_PID_ARRAY` (24) | 0 | 0 | | 6 sites |
+| registry/security.rs `sid`, `acl`, `entries`, `parts`, `build` | security descriptor | abi | `SECURITY_DESCRIPTOR_RELATIVE` (20), `SID`, `ACL` (8), `ACCESS_ALLOWED_ACE` | 0 | 0 | | Parsed from the program and built for replies; the bytes also go into hives. Self-relative and variable, so a parser struct plus `#[repr(C)]` headers |
+| console/output.rs `screen_info` | screen buffer info | abi | `CONSOLE_SCREEN_BUFFER_INFOEX` (`nt_types::console::screen_info`, 96) | 0 | 0 | | Has a `si::WINDOW + 4` literal (Right/Bottom). kernelbase reads `+ 4` too |
+| console.rs `request` (GET/SET_CURSOR_INFO) | cursor info | abi | `CONSOLE_CURSOR_INFO` (8) | 0 | 2 (m9_console:488,494) | | kernelbase passes the program's pointer straight through |
+| `nt_types::console::InputRecord` (used by console.rs, input.rs) | input record | abi | `INPUT_RECORD` (20) with `KEY_EVENT_RECORD`, `WINDOW_BUFFER_SIZE_RECORD` | 0 | 0 | | a `[u8; 20]` newtype with literal offsets in `key`, `window_size`, `as_key`, `with_char` |
+| console.rs `mod at`, `RECORD_SIZE` | console record header and arrays | private (cross-process memfd "minwine-console", D651–D655) | `#[repr(C)] RecordHeader` of atomics: magic, version, size, `lock: [u8; 64]` at 64, the words at 128–232, `parser_buf`, `termios: [u8; 64]` at 320, then the `attached`/`starts`/`groups`/`events`/`seqs` arrays at 512, `title`, `original` and `queue` at 8192, then screens and cells. Offset asserts | 42 | 0 | every attached minwine process (fd passed by runtime children.rs/newconsole.rs) | `attach` checks magic, `VERSION` and size. A struct must keep every offset or bump `VERSION`. The 64 bytes at `LOCK` hold sys::shm's robust mutex: assert that it fits |
+| console.rs `mod slot` | screen-buffer slot | private (same memfd) | `#[repr(C)] Slot` (256): flags, refs, mode, buffer, window, cursor, attributes, saved state, carry, VT state, top, `vt_buf` | 19 | 0 | | cells are `AtomicU32` words: stride, value |
+| family.rs header and tables | process family | private (cross-process shm `MWFAMLY7`, D272/D273/D538) | `#[repr(C)]` header + `Member` (40), `Object` (512), `Waiter` (32), `Assoc` (16), `Packet` (32), `Name` (32 + 600), `Window` (32), `Text` (32 + 1024), `Inbox` (24), `Post` (88), the data map, `Image` (8 + 2048); atomics, offset asserts | 128 | 0 | nt-layer only; runtime uses `DATA_SLOT_SIZE` as a limit | `VERSION` 7 |
+| share.rs | share-mode table | private (cross-process shm `MWSHARE1`, D292–D295) | header + `Proc` (16), `File` (32), `Record` (16), name slots (1024) | 30 | 0 | nt-layer only | |
+| named.rs `settings`, `record`, `pid`, `flow` | pipe `lock` file | private (one file per pipe, read by every process, D284/D285) | `Settings` (32: magic, version, message, config, max_instances, pad, `default_timeout: i64`), `SlotRecord` (32: state, listen, disconnected, inbound, outbound, server_pid 20, client_pid 24), `Flow` (128: generation + 2 × `FlowDir` 48 of atomics); byte-range lock offsets `LOCK_SLOTS`/`LOCK_CREATE` | 18 | 0 | nt-layer only | `read_exact_at`/`write_all_at` of `[u8; 32]`/`[u8; 20]` buffers; the flow part is a `SharedMap` |
+| locks.rs `HINT_LEN` | lock hint table | private (shm) | `[AtomicU32; BUCKETS]` | 1 | 0 | | already an array (stride) |
+| named.rs `pull`, `first_record_length`, `write_step` | message-pipe socket records | format | `[tag u8][total u64][serial u32]` (`FIRST_HEAD` 13, unaligned) | 1 | 0 | named.rs; slice parsing | parser struct, bounds-checked (not `#[repr(C)]`) |
+| accels.rs `parse_resource` | RT_ACCELERATOR | format | `ACCELTABLEENTRY` (8) | 0 | 0 | accels.rs | |
+| menus.rs `Reader::u16/u32` | RT_MENU templates | format | `MENUITEMTEMPLATE`, `MENUEX_TEMPLATE_ITEM` | 0 | 0 | menus.rs cursor reader | already bounds-checked |
+| cursors.rs `from_resource`, `decode_dib` | RT_CURSOR / RT_ICON / DIB | format | hotspot + `BITMAPINFOHEADER` + XOR/AND masks | 0 | 0 | cursors.rs | repeats `crates/gdi` `dib::Info::read`'s `BITMAPINFOHEADER` parser |
+| cursors/png.rs | PNG | format | PNG chunks | 0 | 0 | png.rs | |
+| console/vt.rs, console/screen.rs | terminal wire | format | VT/ECMA-48 sequences | 0 | 0 | vt.rs parser, screen.rs writer | no offsets |
+| registry/hivefile.rs | hive files | format | regf | 0 | 0 | `registry::regf` (other crate) | listed for completeness |
+
+Not listed (value): the 24 test scratch-slot offsets (`BUF + 0x9000`, `OUT + 8/16` as separate `LARGE_INTEGER` arguments, `INFO + 0x80`), the strides (`LIST + 8 * i`, `BUF + 4 * i`, `OUTB + 4 * i`), windows.rs `extra`/`put_extra` (cbWndExtra storage), fastsync.rs/locks.rs word arrays, and string slicing in vfs/path/wow64. The 3 false positives are m4:739, m6:817 and m9_async:483.
+
+### Migration units
+Each is one commit. Every abi/shared struct gets size and offset asserts in the same commit.
+
+1. **H1: host byte views.** Files: `crates/guest-mem/src/lib.rs` (and `nt-abi` `Output`). Add a POD view trait for `#[repr(C)]` types (`as_bytes`, `read_from(&[u8]) -> Option<T>`), plus `Output::of<T>` and `GuestPtr<T>` field projection. Sites: 0. Needed first: nothing. Coverage: host tests in guest-mem.
+2. **H2: console request blocks** (shared; together with group C U9 so both sides change at once).
+   - Files: `nt-types/src/console.rs`; nt-layer `console.rs`, `console/input.rs`, `console/output.rs`, `console/pseudo.rs`; kernelbase `console.rs`.
+   - Sites: about 65 host byte sites (output.rs `request` 25, helpers 4, `create_screen_buffer` 2; input.rs 13; pseudo.rs 8; console.rs `request` and `handles_reply` about 13), 1 test site, and kernelbase's 12 (group C).
+   - Structs first: `Coord`, `SmallRect`, `CharInfo`, `InputRecord` as a `#[repr(C)]` union (replacing the byte newtype), `ConsoleCursorInfo`, `ScreenBufferInfoEx` (replacing `screen_info`), and the 14 request/reply structs above (`ResizePseudoRequest` at 12 bytes).
+   - Coverage: m9_console (m9_console_probe), m9_conio, m9_rtlconsole, m9_stdinherit; host tests `src/tests/m9_console.rs`, `m9_console_input.rs` (+ `ctrl.rs`), `m9_console_output.rs`, `m9_console_alloc.rs`, `m9_console_case.rs`, `m9_rtlconsole_case.rs`.
+   - First, a D entry naming kernelbase `console.rs` as writer and nt-layer `console/{input,output,pseudo}.rs` and `console.rs` as readers.
+3. **H3: the IMM block.**
+   - Files: nt-layer `imm.rs`; runtime `imm.rs` (`write_block`, `read_array`); imm32 `lib.rs` (`BLOCK_SIZE`, `LOGFONTW`, `LOGFONT_FIXED`).
+   - Sites: 12 + 4 abi consts + 2 shared consts.
+   - Structs first: `InputContext`, `LogFontW` (ruling 5 also wants it for gdi/user32), `CompositionForm`, `CandidateForm` in `nt_types::abi`; `LockedImc` (608) in `nt_types::window::imm`.
+   - Coverage: m9_keyboard (`ImmLockIMC`); imm.rs host tests (`the_initial_input_context_is_r2s`, `setters_notify_and_mark_init`, `locks_share_one_block`). Amend ruling 8's D entry: the program is the reader.
+4. **H4: window, message, accelerator and power structs.**
+   - Files: `windows.rs`, `messages.rs`, `accels.rs`, `power.rs`.
+   - Sites: about 31.
+   - Structs: `WndClassExW`, `Msg`, `Accel`, `SystemPowerStatus` (`nt_types::abi`).
+   - Coverage: m9_window, m9_msg, m9_keyboard (accelerators), k32_power; host tests in windows.rs, `messages/tests.rs`, accels.rs, power.rs; runtime `dispatch/tests/windows.rs`.
+5. **H5: raw input and XInput.**
+   - Files: `rawinput.rs`, `gamepad.rs`.
+   - Sites: 32 + 4 consts.
+   - Structs: `RawInputHeader`, `RawMouse`, `RawKeyboard`, `RidDeviceInfo`, `RawInputDevice`, `RawInputDeviceList`, `XInputGamepad`, `XInputState`, `XInputKeystroke`, `XInputVibration`, `XInputCapabilitiesEx`.
+   - Coverage: m9_mouse_raw, m9_mouse_raw_nodisplay, m9_xinput, m9_xinput_scripted, m9_xinput_nopads; host tests `rawinput_tests.rs`, `gamepad/tests.rs`; runtime `dispatch/tests/gamepad.rs`, `rawinput_tests.rs`.
+6. **H6: DirectInput.**
+   - Files: `dinput.rs`, `dinput/objects.rs`, `dinput/props.rs`; dinput-core `di.rs` and `device.rs` take their sizes from the shared structs.
+   - Sites: about 35 + 15 consts + 4 test sites.
+   - Structs: `DiDataFormat`, `DiObjectDataFormat`, `DiDeviceObjectData` (+ DX3), `DiDevCaps` (+ DX3), `DiDeviceInstanceW/A`, `DiDeviceObjectInstanceW/A` (+ DX3 sizes), `DiPropHeader`, `DiPropDword`, `DiPropRange`, `DiPropPointer`, `Guid` (ruling 5). These live in `nt_types::abi`, which both nt-layer and dinput-core can use.
+   - Coverage: m9_dinput, m9_dinput_scripted, m9_dinput_nopads; host tests `dinput/tests.rs`, `dinput/controller_tests.rs`; runtime `dispatch/tests/dinput.rs`, `dinput_tests.rs`.
+7. **H7: file and pipe information.** This goes after §D's `file_*` modules become structs.
+   - Files: `files.rs`, `pipes.rs`, `named.rs` (`prepare_wait`), `fsctl.rs`, `dirnotify.rs`, `pending.rs`.
+   - Sites: about 120 byte sites + 18 test sites (`FILE_*` 8, PEEK 8, pipe info 1, range 1).
+   - Structs: `FileIdInformation`, `FileAttributeTagInformation`, `FileNameInformation`, `FileCompletionInformation`, `FilePipeInformation`, `FilePipeLocalInformation`, `FilePipePeekBuffer` and `FilePipeWaitForBuffer` (shared with group C U2), `FileZeroDataInformation`, `FileAllocatedRangeBuffer`, `DuplicateExtentsData`, `FileNotifyInformation`, `FileNotifyExtendedInformation`.
+   - Coverage: ntdll_io, ntdll_m4, k32_basics, k32_more, m9_pipes, m9_npipe_id, m9_childpipe, m9_dirnotify, m9_copyfile, m9_locks, m9_share; host tests `tests.rs`, `m4.rs`, `m9_io.rs`, `m9_async.rs`, `m9_pipes.rs`, `m9_named_pipes.rs`, `m9_pipe_quota.rs`, `m9_fsctl.rs`, `m9_dirnotify.rs`, `tests/{named,locks,share}_prefix.rs`.
+8. **H8: process, thread, object and sync information.**
+   - Files: `info.rs`, `process.rs`, `threads.rs`, `objects.rs`, `waits.rs`, `ports.rs`, `sections.rs`, `tokens.rs`.
+   - Sites: about 75 + 2 consts + 13 test sites.
+   - Structs: a self-relative `UnicodeString` writer over `abi::UnicodeString`; `ThreadBasicInformation` (replacing `sync::thread::basic_information`); `ProcessBasicInformation`, `KernelUserTimes`, `SystemBasicInformation`, `SystemProcessorInformation` (with §D); `EventBasicInformation`, `MutantBasicInformation`, `MutantOwnerInformation`, `SemaphoreBasicInformation`, `ClientId`; `IoCompletionBasicInformation`, `FileIoCompletionInformation` (replacing `io_completion::entry`); `SectionBasicInformation`, `SectionImageInformation` (replacing the `section` offset modules); `TokenMandatoryLabel`, `ObjectTypeInformation`.
+   - Coverage: ntdll_sync, ntdll_section, ntdll_selfcheck, m6_selfcheck, teb_peb, k32_threads, m9_iocp, m9_iocp_pending, m9_createprocess, m9_launcher; host tests `m6.rs` (+ `m6/timers.rs`), `m9_process.rs`, `m9_ports.rs`, `sections.rs`, `inherit.rs`, `tests.rs`.
+9. **H9: registry.** This goes together with group C U8, so kernelbase reads the same structs.
+   - Files: `registry/info.rs`, `registry/calls.rs`, `registry/hivefile.rs`, `registry/security.rs`.
+   - Sites: about 40 + 1 test site.
+   - Structs: the `KEY_*` and `KEY_VALUE_*` information structs, `KeyValueEntry`, `KeyOpenSubkeysInformation`/`KeyPidArray`, plus `SecurityDescriptorRelative`, `Sid`, `Acl` and `AceHeader` as headers under a bounds-checked parser.
+   - Coverage: m9_registry, m9_uilang, m9_mui, m9_resupdate; host tests `m9_registry.rs`, `registry/info.rs` (`key_classes_match_the_native_sizes`, `value_classes_match_the_native_bytes`), `registry/security.rs`, `m9_uilang_case.rs`, `m9_mui_case.rs`.
+10. **H10: the console record and its slots** (private, cross-process).
+    - Files: `console.rs`, `console/output.rs`, `console/input.rs`.
+    - Sites: 61 consts; the `Record::get`/`set` call sites go through them.
+    - Structs: `RecordHeader` and `Slot` of atomics, with offset asserts equal to today's `at::`/`slot::` values. `VERSION` stays unless an offset moves.
+    - Coverage: m9_console, m9_conio, m9_crtproc, m9_createprocess, m9_stdinherit, m9_launcher; host tests `m9_console*.rs`, `m9_crtproc_case.rs`.
+11. **H11: the family.**
+    - Files: `family.rs`.
+    - Sites: 128 consts.
+    - Structs: header and the 11 table entry structs above.
+    - Coverage: host tests `tests/family.rs` and the family.rs unit tests; runtime `children/tests.rs`, `tests/bootstrap.rs`; cases m9_createprocess, m9_window, m9_msg, m9_wait_races, m9_iocp, m9_second_instance, m9_cross_launch.
+12. **H12: the share table, the pipe lock files and the lock hints.**
+    - Files: `share.rs`, `named.rs`, `locks.rs`.
+    - Sites: 49 consts (30 + 18 + 1).
+    - Structs: `ShareHeader`, `ShareProc`, `ShareFile`, `ShareRecord`, `PipeSettings`, `SlotRecord`, `Flow`/`FlowDir`. The socket record head becomes a small parser struct (format).
+    - Coverage: m9_share, m9_pipes, m9_npipe_id, m9_locks, m9_childpipe; host tests `m9_share.rs`, `m9_named_pipes.rs`, `m9_pipe_quota.rs`, `tests/{share,named,locks}_prefix.rs`.
+13. **H13: test sweep.** The abi test sites the units above did not take: `IOSB + 8` 21, OA 6, US 6, CLIENT_ID 3. They move to `abi::IoStatusBlock`, `abi::ObjectAttributes`, `abi::UnicodeString` and `ClientId`. Sites: 36. Coverage: the same host tests.
+
+The format parsers (accelerator, menu, cursor/DIB, PNG, VT, socket records) get no unit here. The separate recommendation for them is bounds-checked parsing; the cursor DIB parser should reuse `crates/gdi` `dib`.
+
+### Surprises and questions
+- **Ruling 8 is wrong about imm32.** The INPUTCONTEXT block is not read by nt-layer, and it is not read by imm32 either.
+  - imm32 allocates the 608-byte block and frees it.
+  - nt-layer (`Context::input_context`, through runtime `write_block`) writes it into guest memory on LOCK and after every setter.
+  - The program reads it.
+  - So the D entry should name the host as the writer and the program as the reader. imm32 repeats `BLOCK_SIZE = 608` and `LOGFONTW = 92`, so the size should be one shared const.
+  - Question: `hCompStr`…`hPrivate` hold raw addresses into the block, not HIMCC handles. Whether a program's `ImmLockIMCC` on them behaves as on Windows is not checked here.
+- **`ResizePseudoConsole`'s block is 12 bytes:** a `u64` HPCON, then a `COORD`, and the host checks `len == 12`. A natural `#[repr(C)]` struct is 16 bytes. Use `hpcon: [u32; 2]` or `packed(4)`, and assert size 12, or the call starts failing with `INVALID_PARAMETER`.
+- **Reserved words are checked.** The host rejects a nonzero `read_header` offset 12 and `input_header` offset 4. kernelbase gets the second right by writing `flags` as a `u64`. A struct must have explicit `reserved: u32` fields that are zeroed.
+- **`FILE_PIPE_WAIT_FOR_BUFFER.TimeoutSpecified`:** the host reads exactly one byte at 12. kernelbase's `u16` write can become a `u8` with no change on the host side, which answers group C's risk.
+- **Duplicates:**
+  - dinput-core repeats `INSTANCE_W` (twice: `di.rs:19`, `device.rs:27`), `OBJECT_W` and `CAPS` of nt-layer's dinput, and documents `MAX_RECORDS` in a comment.
+  - ports.rs `reply` re-lays `nt_types::sync::io_completion::entry` by `extend` order.
+  - The self-relative `UNICODE_STRING` is written three times.
+  - cursors.rs re-parses `BITMAPINFOHEADER` beside `crates/gdi` `dib::Info::read`.
+  - The registry `KEY_*` information classes are written here by `u32le` sequence and read in kernelbase by 23 literals, with no shared definition.
+  - kernelbase reads `screen_info` + 4 by literal, and nt-layer writes `si::WINDOW + 4`.
+- **Offset modules outside `nt_types::layout` that §D does not list:** `nt_types::sync::thread::basic_information`, `nt_types::section::{basic_information, image_information}`, `nt_types::file::{notify, notify::ext, pipe, fsctl}`, `nt_types::sync::io_completion::entry`, `nt_types::console::{screen_info, read_header, input_header}`. `nt_types::console::InputRecord` is a byte newtype with literal offsets. These need the same struct replacement as the `layout` modules.
+- **Observable bytes a struct conversion must keep:**
+  - the `MaximumLength` differences between the three self-relative strings;
+  - ports' zero-extended `u64` status in `FILE_IO_COMPLETION_INFORMATION`, so an explicit zeroed pad is needed;
+  - `CANDIDATEFORM.dwIndex = u32::MAX` for unset forms;
+  - `MSG.lPrivate` left 0;
+  - the 12-byte `ResizePseudo` block.
+- **Cross-process regions:**
+  - The console record, family, share table and pipe lock files are read by several minwine processes at once. Each checks only magic and version.
+  - A struct conversion must reproduce every offset bit for bit, or bump `VERSION`. A parent and child from different builds then refuse each other rather than misread.
+  - The console lock sits in 64 bytes at 64..128 for sys::shm's robust mutex. The struct should assert that sys's mutex fits.
+- **Coverage gaps:**
+  - ScrollConsoleScreenBuffer, SetConsoleWindowInfo and the pseudoconsole blocks are reached only through m9_console's compiled-in probe and the nt-layer host tests.
+  - I found no minwine case calling `NtQueryOpenSubKeys` (`KEY_OPEN_SUBKEYS_INFORMATION`), only the registry hive probes. I did not verify whether they run under minwine.
+  - The imm block is covered by m9_keyboard and imm.rs unit tests only.
+- **Grep limits:**
+  - `literal_sites.txt` sees none of nt-layer's production layouts, because they are byte buffers. The about 475 production byte-buffer lines are the real migration surface.
+  - Of the 105 test sites, 24 are scratch-slot offsets and not layouts.
+  - Codegraph lists no users for consts reached through module paths (`at::X`, `slot::X`), so "no users" is not evidence of dead code.
+
+## I. Group I: runtime, sys, loader, gateway, nt-abi, guest-mem, cli
+
+### Summary
+| crate | value consts | abi consts | private consts | shared consts | format consts | literal-offset sites | byte-buffer layouts |
+|---|---|---|---|---|---|---|---|
+| runtime | 318 | 1 | 14 | 0 | 2 | 100 (abi 54, private 21, shared 17, value 8) | 79 |
+| sys | 136 | 29 | 0 | 0 | 2 | 0 | 8 |
+| loader | 12 | 0 | 5 | 0 | 0 | 0 | 8 |
+| nt-abi | 15 | 4 | 0 | 0 | 0 | 21 (abi 14, private 6, value 1) | 12 |
+| gateway | 21 | 0 | 0 | 0 | 0 | 14 (abi 5, private 6, value 3) | 0 |
+| guest-mem | 0 | 0 | 0 | 0 | 0 | 2 (value 2) | 0 |
+| cli | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| **total** | **502** | **34** | **19** | **0** | **4** | **137** (abi 73, private 33, shared 17, value 14) | **107** |
+
+Counts add up: 502 + 34 + 19 + 0 + 4 = 559 = `constants.json` (runtime 335, sys 167, gateway 21, nt-abi 19, loader 17; guest-mem and cli define no integer const). 73 + 33 + 17 + 14 = 137 = `literal_sites.txt` lines.
+
+**Where the layouts are.** Almost none of this group's layouts are named in its own constants: the offsets come from `nt_types::layout` (group J), `nt_types::window` / `nt_types::platform` / `nt_types::syscall` (group J), or are bare literals inside byte-buffer code. So the const columns understate the work; the "byte-buffer layouts" column (one per structure, A and W variants once, handled through `put16/32/64`, `b[a..b].copy_from_slice(&v.to_le_bytes())`, `from_le_bytes(b[a..b])` or `extend_from_slice` sequences, production code only) is the real measure. Only 8 of the 137 literal sites are in production code (`client.rs:130`, `keyboard.rs:222`, `menu.rs:368`, `geometry.rs:353, 1309, 1932, 2237`, `windows.rs:1745`); the rest are host tests.
+
+**Value consts:** error codes, flags, message ids, limits, syscall numbers, `REG_*`-free values, io_uring tags, and about 115 test-fixture addresses (107 in test files, plus `BUF`/`IOSB`/`OA` in `gateway/src/lib.rs`'s test module, `NEST_*` in `sys/gate.rs`, `TEST_*` in `sys/mm.rs`). Fixture addresses name separate scratch slots, not struct fields, so they stay. Duplicates worth a cleanup (not layout): `BAD_POINTER = 998` / `INVALID_PARAMETER = 87` are redefined in 17 runtime files; `WS_*`/`SWP_*`/`SW_*` in `geometry.rs`, `focus.rs`, `menu.rs`, `scroll.rs` duplicate each other and `nt_layer::windows`; `DLL_PROCESS_*` in `lib.rs` and `modules.rs`; `MAX_COMMAND_LINE`/`MAX_RUNTIME_DATA` in `loader/process.rs` and `runtime/children.rs`.
+
+**Literal sites.** abi 73: IOSB/UNICODE_STRING/OBJECT_ATTRIBUTES/CLIENT_ID (and PS_ATTRIBUTE, FILE_PIPE_INFORMATION, FILE_NOTIFY_INFORMATION) fields in nt-abi, gateway, io, dispatch and bootstrap tests (43), MSG/RAWINPUT*/RECT/DIDEVICEINSTANCE/XAudio2 structs in dispatch tests (27), `client.rs:130` IOSB, `menu.rs:368` MENUITEMINFO.fMask, `geometry.rs:1309` POINT.y. private 33: test scratch slots (`ARGS + 16`, `BUF + 0x9000`, `OA + 8` used as a spare slot). shared 17: window result (5), window record (1), APC record (2), audio records (5), ShowWindow plan / create-geometry records (3 production), KUSD `MINWINE_QPC` (1, `clock.rs` test). value 14: 8 element strides, 4 grep false positives (`requests.rs:24`, `transfer.rs:18`, `gateway/lib.rs:367`, `nt-abi/tests.rs:1047`: the literal is in the value, the address uses a const), 2 deliberate unaligned accesses (`guest-mem/tests/direct.rs`).
+
+### Layouts
+Readers and writers were traced with codegraph (`codegraph_explore`, callers) and, for the byte forms codegraph cannot see, grep. "consts" counts this group's `constants.json` entries only.
+
+| file | module or struct | class | Windows type, or proposed Rust struct, and where it lives | consts | literal sites | readers and writers (shared) / parser (format) | notes |
+|---|---|---|---|---|---|---|---|
+| loader/src/process.rs | `process_parameters`, `strings` | abi | `RTL_USER_PROCESS_PARAMETERS` + 5 `UNICODE_STRING`s and their buffers after it; offsets `layout::process_parameters`, `unicode_string` → `nt_types::abi::RtlUserProcessParameters` + existing `abi::UnicodeString` | 0 | 0 | writer loader (placed by runtime `process.rs build`); readers kernelbase/ntdll, runtime `ctrl.rs ignores_ctrl_c` (ConsoleFlags), the child's CRT (RuntimeData) | 15 `put*` sites; `WindowFlags`/`ShowWindowFlags` still missing from `layout` (§C) |
+| loader/src/process.rs | `peb` | abi | `PEB` (`layout::peb`, `ALLOC_SIZE`) → `abi::Peb` | 0 | 0 | also written by runtime `process.rs place_activation_contexts` (2 fields), `dispatch.rs set_peb` (`Ldr`); read by `ctrl.rs` | 8 sites |
+| loader/src/process.rs | `teb` | abi | `TEB` (`layout::teb`) → `abi::Teb` | 0 | 0 | main and every thread (`runtime/process.rs build_thread`); `modules.rs add_thread` writes `ThreadLocalStoragePointer` | 8 sites |
+| loader/src/process.rs | `kuser_shared_data` | abi | `KUSER_SHARED_DATA` static part (`layout::kuser_shared_data`) → `abi::KuserSharedData` | 0 | 0 | the live part is runtime `clock.rs` (next rows) | 14 sites incl. `NtSystemRoot` copy |
+| runtime/src/clock.rs | `tick`, `static_fields`, `page_tick_ms` | abi | KUSD time fields as `KSYSTEM_TIME` (High1/Low/High2), `ProcessorFeatures`, QPC frequency → `abi::KSystemTime`; offsets via `offset_of!` | 0 | 0 | writer runtime (atomic `SharedPage::store_u32`); readers ntdll `time.rs`, programs | stays atomic: the struct gives offsets, not a `&mut` |
+| runtime/src/clock.rs | `publish_tsc_map` (`MINWINE_QPC` at 0xF00) | shared | minwine block inside KUSD `{ sequence: u32, _: u32, scale: u64, offset: u64 }` → `#[repr(C)] MinwineQpc` in `nt_types::abi` | 0 | 1 (`clock.rs:474`, test) | writer runtime `clock.rs`; readers ntdll `time.rs` (seqlock), guest-common `fastsync.rs` | no D entry names the struct (D109 / D53 describe the mechanism) |
+| loader/src/ldr.rs | `ldr_data` | abi | `PEB_LDR_DATA` (`layout::peb_ldr_data`) + `LIST_ENTRY` heads (`head + 8` literal) → `abi::PebLdrData`, `abi::ListEntry` | 0 | 0 | readers ntdll `Ldr*`, kernelbase module walks, programs walking `PEB.Ldr` | |
+| loader/src/ldr.rs, runtime/src/modules.rs | `entry`, `link`, `unlink`; `write_lists`, `set_ldr_flags` | abi | `LDR_DATA_TABLE_ENTRY` (`layout::ldr_data_table_entry`); `FULL_DLL_NAME + 2/+8`, `BASE_DLL_NAME + 2/+8`, `links + 8` are `UNICODE_STRING`/`LIST_ENTRY` fields by literal (byte-buffer form, not in the grep) → `abi::LdrDataTableEntry` | 0 | 0 | writers loader bytes, runtime `write_lists` (16-byte Flink/Blink), `set_ldr_flags` (read-modify-write of `Flags`); same readers as above | 27 sites in ldr.rs |
+| loader/src/ldr.rs | `SLOT_SIZE`, `NAME_OFFSET`, `MAX_FULL_NAME` | private | slot = entry + `FullDllName` buffer → `#[repr(C)] LdrSlot { entry: LdrDataTableEntry, name: [u16; N] }` in loader | 3 | 0 | | guest reaches it only through the entry's pointers |
+| runtime/src/modules.rs | `LdrRegion::{HEADER, SIZE}`, `slot_addr` | private | `{ ldr: PebLdrData` padded to a page, `slots: [LdrSlot; MAX_MODULES] }` | 2 | 0 | | |
+| runtime/src/modules.rs | `write_function_table` | shared | Windows-internal `INVERTED_FUNCTION_TABLE` shape with minwine's epoch (`layout::inverted_function_table`, `::entry`) → `#[repr(C)] InvertedFunctionTable { current_size, maximum_size, epoch, overflow, entries: [Entry; MAX_ENTRIES] }` in `nt_types::abi` | 0 | 0 | writer runtime (header, entries, epoch odd/even); readers `crates/rtl/src/unwind.rs` (used by ntdll), ntdll `except.rs` holds the storage as `[AtomicU32; SIZE/4]` (D77) | write order matters (epoch first and last): keep the four `vm.write`s, take offsets from the struct |
+| runtime/src/modules.rs | `assign_tls`, `add_thread`, `setup_tls` | abi | `_tls_index` (u32 in the image), `TEB.ThreadLocalStoragePointer`, the pointer array (`array + 8 * index`, a stride) | 0 | 0 | readers: compiler TLS code in programs | `GuestPtr<u64>` / `GuestSlice<u64>`, no new struct |
+| runtime/src/process.rs, dispatch.rs, ctrl.rs | `place_activation_contexts`, `set_peb`, `ignores_ctrl_c` | abi | PEB fields (`ActivationContextData`, `SystemDefaultActivationContextData`, `Ldr`), `ProcessParameters → ConsoleFlags` | 0 | 0 | readers ntdll `actctx.rs`, kernelbase; ctrl.rs reads guest-writable memory | projections once `abi::Peb` exists |
+| loader/src/thunks.rs | `synthetic_header` | abi | `IMAGE_DOS_HEADER` + `IMAGE_NT_HEADERS64` (e_lfanew 0x3C, COFF +2/+16/+18, optional header +24…+108 by literal, ~17 offsets) → the `pe`/`pe-core` header structs | 0 | 0 | reader guest `RtlImageNtHeader`; goblin in the test | written into guest memory, so not a "format" row |
+| loader/src/thunks.rs, runtime/src/modules.rs | `stub`, `thunk`; `THUNK_SIZE`, `STUB_SIZE`, `ThunkPool::{REGION, PER_REGION}` | shared + private | the stub builds `RawCall` at `rsp+0x20` in machine code (nr +0x20, argc +0x24, args +0x28, `rep stosq` 15 qwords, frame 0xB8) → displacements from `offset_of!(RawCall, …)` and `MAX_ARGS - 1` with a const assert; the region (stub, then 16-byte thunks) stays a private layout | 4 | 0 | writer: stub code in guest memory; reader runtime `dispatch` → `MinwineFailClosedThunk` | nothing ties the instruction bytes to `RawCall` today |
+| runtime/src/dispatch.rs | `dispatch` (`raw[4..8]`) | shared | `RawCall` (`nt_types::syscall`, already `#[repr(C)]` with `to_bytes`/`from_bytes`) | 0 | 0 | writers ntdll stubs, guest-common `ptr::gate_call`, every DLL's `call_e`, C guest progs (`m9_platform_video.c` `Raw`), the fail-closed stub; readers runtime, gateway, nt-abi | `argc` read by literal duplicates `from_bytes`; use `offset_of!(RawCall, argc)` |
+| runtime/src/apc.rs | `next_user_apc` | shared | `[u64; 4]` `{ routine, context, argument1, argument2 }` → `#[repr(C)] UserApcRecord` in `nt_types::abi` | 0 | 2 (`dispatch/tests/apc.rs:119, 483`) | writer runtime `apc.rs`; reader ntdll `stubs.rs run_user_apcs` (`[u64; 4]`, positional); decoder nt-abi `local.rs` `out_ptr(a[0], 8)` | confirms ruling 8 (D249) |
+| runtime/src/dispatch.rs, nt-abi/src/local.rs | CreateProcess outputs; `decode_create_process` | shared | `layout::create_process` request block → `#[repr(C)] CreateProcessRequest` in `nt_types` (§C's candidate) | 0 | 0 | writer kernelbase `create.rs`; readers nt-abi (`u32_at`/`u64_at` over `cp::`, 20 sites), runtime writes `PROCESS_HANDLE`…`THREAD_ID` back | one struct serves §C's row too |
+| runtime/src/client.rs | `Client` scratch page | private | `HANDLE_OUT` 0, `IOSB` 0x10, `INFO` 0x20, `OA` 0x40, `NAME` 0x80 (`us[0..2]`, `[2..4]`, `[8..16]` literals), `NAME_BUF` 0x100, `DATA` 0x1000 → `#[repr(C)] Scratch { handle, iosb: IoStatusBlock, info: FileStandardInformation, oa: ObjectAttributes, name: UnicodeString, name_buf, data }` | 10 | 1 (`client.rs:130`, IOSB.Information) | runtime only (its own calls through the gateway) | the fields inside are abi structs that exist in `nt_types::abi` |
+| runtime/src/local.rs | `query` | abi | `MEMORY_BASIC_INFORMATION` (`layout::memory_basic_information`) → `abi::MemoryBasicInformation` | 0 | 8 private (`local/tests.rs` ARGS slots) | reader kernelbase `VirtualQuery` | |
+| runtime/src/timers.rs, nt-abi/src/local.rs | `query_timer`; `TIMER_BASIC_INFORMATION` | abi | `TIMER_BASIC_INFORMATION` (RemainingTime i64, TimerState u8, 16) → `abi::TimerBasicInformation` | 1 | 0 | | |
+| nt-abi/src/local.rs | `decode_set_timer_ex`; `TIMER_SET_COALESCABLE` | abi | `TIMER_SET_COALESCABLE_TIMER_INFO` (48: due 0, routine 8, context 16, WakeContext 24, period 32, delay 36, previous 40) + `COUNTED_REASON_CONTEXT` header (version, flags) | 1 | 0 | | |
+| nt-abi/src/local.rs | `thread_attributes`; `PS_ATTRIBUTE_SIZE` | abi | `PS_ATTRIBUTE_LIST` { TotalLength; `PS_ATTRIBUTE` [Attribute, Size, Value, ReturnLength] } | 1 | 2 (`dispatch/tests.rs:445–446`, runtime) | | |
+| runtime/src/spawn.rs, nt-abi/src/lib.rs | `start_thread_with`; `NtOpenThread`/`NtOpenProcess` | abi | `CLIENT_ID` (`p`, `p.checked_add(8)`; written as bytes) → `abi::ClientId` | 0 | 2 (`nt-abi/tests.rs:1126–1127`) | | the `checked_add(8)` form escapes the grep |
+| nt-abi/src/lib.rs | `read_unicode_string`, `read_ansi_string` | abi | `UNICODE_STRING`/`ANSI_STRING` (`hdr[0..2]`, `hdr[2..4]` literals + `layout::unicode_string::BUFFER`) | 0 | 8 (nt-abi tests) + 9 in runtime/gateway tests | `nt_types::abi::UnicodeString`/`AnsiString` exist and are not used here |
+| nt-abi/src/lib.rs | `read_object_attributes` | abi | `OBJECT_ATTRIBUTES` (`layout::object_attributes`) | 0 | 4 runtime tests | `abi::ObjectAttributes` exists, unused |
+| nt-abi/src/lib.rs | `Output::io_status` | abi | `IO_STATUS_BLOCK` (`layout::io_status_block`) | 0 | 4 nt-abi + 10 runtime/gateway tests | `abi::IoStatusBlock` exists, unused |
+| nt-abi/src/registry.rs | `read_security_descriptor` | abi | `SECURITY_DESCRIPTOR` (40) / `SECURITY_DESCRIPTOR_RELATIVE` (20), `SID` and `ACL` headers, all by literal; also rebuilds a self-relative SD | 0 | 0 | | not in nt_types |
+| nt-abi/src/registry.rs | QueryMultipleValues; `VALUE_ENTRY_SIZE` | abi | `KEY_VALUE_ENTRY` (24) | 1 | 0 | | same struct §C wants for kernelbase |
+| nt-abi/src/window.rs, runtime/src/windows.rs | `decode`; `window_request` | shared | window call: args `[u64; 12]` (`ARG_BYTES` 96) and result `{ value: u64, error: u32, _: u32 }` (`RESULT_BYTES` 16) → `#[repr(C)] WindowCall`, `WindowResult` in `nt_types::window` | 0 | 5 (`out + 8` in 5 dispatch tests) | writers/readers: `call_e` in user32, gdi32, imm32, shcore, kernelbase `power.rs`, xinput1_4, dinput-core, mmdevapi, xaudio2_9 (each declares `[u64; 12]`, `[u64; 2]`) | 9 guest copies of one envelope |
+| runtime/src/windows.rs, focus.rs, hooks.rs, paint.rs | `write_record`, focus steps, hook `step_record`/FORWARD, BEGIN/END_PAINT | shared | `nt_types::window::record` (64 = `[u64; 8]`: KIND, HWND, MESSAGE, WPARAM, LPARAM, PROC, FLAGS, EXTRA) → `#[repr(C)] Record` | 0 | 1 (`windows.rs` test 724) | writers runtime (paint.rs fills `rec[8..16]`, `[16..24]`, `[40..48]`, `[56..64]` by literal); reader user32 (`Record = [u64; 8]`, `rec::X / 8`) | |
+| runtime/src/windows.rs | `next`, MSG copies | abi | `MSG` (48, `nt_layer::messages` `bytes()`/`Message::read`) → `abi::Msg` (ruling 5) | 0 | 7 dispatch tests | program | owner is nt-layer |
+| runtime/src/windows.rs | `copy_in`; `COPY_SIZE` | abi | `COPYDATASTRUCT` (`cds[0..8]`, `[8..12]`, `[16..24]`) + data | 1 | 0 | program's WM_COPYDATA handler | |
+| runtime/src/geometry.rs, mouse.rs, menu.rs, paint.rs, shape.rs, scroll.rs, text.rs | `read_rect_at`/`write_rect_at`, `map_points`, `write_point`, clip | abi | `RECT` (through `gdi::rect::Rect::{to_bytes, from_bytes}`), `POINT` → `abi::Rect`, `abi::Point` (ruling 5) | 0 | 1 (`geometry.rs:1309`) + 1 test | | gdi's `Rect` keeps its own byte codec |
+| runtime/src/geometry.rs | `dpi_call` | abi | `NONCLIENTMETRICSW/A` (504/344, `nt_layer` `bytes_w/bytes_a`), `LOGFONTW/A`, `ICONMETRICSW/A` (108/76, built by `extend`) | 0 | 0 | | |
+| runtime/src/geometry.rs | `monitor_info`, `display_device`, `devmode`, `change_display` | abi | `MONITORINFO(EX)W/A`, `DISPLAY_DEVICEW/A`, `DEVMODEW/A` (written by `extend` sequences; read back at computed `off + 4`, `off + 8`, `at + 16`) | 0 | 0 | | 4 structs, A and W |
+| runtime/src/geometry.rs, focus.rs | `read_windowpos`/`write_windowpos`, `pos_minmax`/`read_minmax`, NCCALCSIZE, `placement`, `create_geometry` step 3 | abi | `WINDOWPOS` (40), `MINMAXINFO` (`[i32; 10]`), `NCCALCSIZE_PARAMS`, `WINDOWPLACEMENT` (44), `CREATESTRUCTW` (cy 32 … style 48) | 0 | 0 | program window procedures | |
+| runtime/src/geometry.rs | `monitors_call` | shared | entry `{ hmonitor: u64, rect: RECT }` (24) → `#[repr(C)] MonitorEntry` in `nt_types::window` | 0 | 0 | reader user32 `geometry.rs EnumDisplayMonitors` (`[u64; 3 * 16]`) | |
+| runtime/src/geometry.rs | `mm_unset`, `show_plan` (`out + 48`), `create_geometry` (`at`, `at + 8`) | shared | ShowWindow plan record (slot 6 = MINMAXINFO*), create-geometry `[rect*, minmax*]` → `#[repr(C)]` records in `nt_types::window` | 0 | 3 (`geometry.rs:353, 1932, 2237`) | user32 geometry/show code | |
+| runtime/src/menu.rs | `read_item_info`, `write_item_info`, GET_ITEM, `read_menu_info`, `bar_info` | abi | `MENUITEMINFOW` (80/72), `MENUINFO` (40), `MENUBARINFO` (48) | 0 | 1 (`menu.rs:368`) | program | |
+| runtime/src/focus.rs | `class_op` INFO | abi | `WNDCLASSEXW` (writes 4..64 and 72..80, keeps cbSize and lpszClassName) | 0 | 0 | | |
+| runtime/src/focus.rs, keyboard.rs, clipboard.rs | `relation_op`, HKL list, EMPTY | shared | plain `[u64]` lists (HWND, HKL, freed handles): strides, no struct → `GuestSlice<u64>` | 0 | 0 (strides counted as value) | reader user32 `lib.rs listed` (destroy, EnumChildWindows), keyboard/clipboard code | ruling 8 has the direction reversed (below) |
+| runtime/src/focus.rs | `prop_op` LIST | shared | `{ atom: u64, value: u64 }` → `#[repr(C)] PropEntry` in `nt_types::window::prop` | 0 | 0 | reader user32 `props.rs enum_props` (`16 * i`, `+ 8`) | |
+| runtime/src/paint.rs | BEGIN_PAINT | abi | `PAINTSTRUCT` (72: hdc 0, rcPaint 12) | 0 | 0 | | |
+| runtime/src/paint.rs, gdi_dc.rs | `write_free`, `write_free_bits`; GDI_DIB_PREPARE; GDI_STRETCH_DIBITS | shared | free record `{ base: u64, len: u64 }`, DIB prepare `{ size: u64, flags: u64 }` (flags alone at `+8` on refusal), StretchDIBits block `[u64; 13]` → structs in `nt_types::window` | 0 | 0 | gdi32 `lib.rs free_bits` (`[u64; 2]`), CreateDIBSection, StretchDIBits | |
+| runtime/src/gdi_dc.rs | `read_points`, XFORM, palette, gamma, ICM | abi | `POINT` arrays, `XFORM` (6 f32), `LOGPALETTE` header (`palNumEntries` at 2) + entries, `RGBQUAD` arrays, gamma ramp (3 × 256 u16) | 0 | 0 | | |
+| runtime/src/text.rs | CREATE_FONT, METRICS, glyph, ExtTextOut, `enum_fonts` | abi + shared | `LOGFONTW` (92, parsed in gdi), `TEXTMETRICW/A`, `GLYPHMETRICS`, `RECT`, dx array; `ENUM_RECORD` = LOGFONTW + metrics (shared) | 0 | 0 | ENUM_RECORD reader gdi32 `text.rs` (`t::ENUM_RECORD`) | |
+| runtime/src/audio.rs | `endpoint_record`, `notification_record`, `open_record`, `status_record` | shared | ENDPOINT (560), NOTIFICATION (48), OPEN (24), STATUS (136); sizes in `nt_types::window::audio`, every offset a literal (`put32(b, 16, …)` … `put64(b, 128, …)`) → one `#[repr(C)]` per record in `nt_types::window::audio` | 0 | 5 (`audio_tests.rs`) | writer runtime; reader `crates/wasapi` `table.rs`/`stream.rs` (own literal offsets) used by mmdevapi (asserts sizes only) | host and guest define the offsets twice |
+| runtime/src/audio.rs, dinput.rs | `guid_from`, `endpoint`; CREATE/STATUS | abi | `GUID` (16) → `abi::Guid` | 0 | 0 | | `platform::audio::Guid` has its own codec |
+| runtime/src/rawinput.rs | register, registered, devices, device info, data, buffer | abi | `RAWINPUTDEVICE` (16), `RAWINPUTDEVICELIST` (16), `RID_DEVICE_INFO`, `RAWINPUTHEADER`/`RAWINPUT` (nt-layer `record.bytes()`), 8-byte alignment in GetRawInputBuffer | 0 | 11 (`dispatch/tests/windows.rs`) | program | |
+| runtime/src/hooks.rs | `kbd`, `msll` | abi | `KBDLLHOOKSTRUCT`, `MSLLHOOKSTRUCT` (32 each) | 0 | 0 | low-level hook procedures | |
+| runtime/src/cursor.rs | GET_INFO, `icon_indirect`, CARET_INVERT | abi + shared | `ICONINFO` (32), `POINT`; caret record `[hwnd, x, y, w, h]` (shared) | 0 | 0 | caret: user32 | |
+| runtime/src/imm.rs | comp/cand forms, font, status, `area` | abi | `COMPOSITIONFORM` (28), `CANDIDATEFORM` (32), `LOGFONT`, `POINT`; stored as raw `[u8; N]` and parsed by literal in `area` (`d(&b, 16)` …) | 0 | 0 | imm32, program | |
+| runtime/src/imm.rs | `write_block` | shared | `INPUTCONTEXT` (bytes from `nt_layer` `input_context`) + 4 sub-block headers (`dwSize`) in imm32's locked block | 0 | 0 | writer runtime `imm.rs` (nt-layer builds the bytes); readers imm32 `ImmLockIMC` callers, programs | ruling 8 correction (below) |
+| runtime/src/imm.rs | TAKE | shared | event record `[0, hwnd, msg, wparam, lparam]` | 0 | 0 | imm32 | |
+| runtime/src/shape.rs, mouse.rs, scroll.rs, clipboard.rs | layered attrs, TRACK_QUERY, scroll INFO, GET | shared | `{ key: u32, alpha: u32, flags: u32 }`, `[flags, hwnd, hover]`, `[i32; 7]`, clipboard step `[kind, a, b]` → small `#[repr(C)]` records in `nt_types::window` | 0 | 0 | user32 (`scroll.rs state` reads `[i32; 7]`) | |
+| runtime/src/shape.rs | `message_filter` | abi | `CHANGEFILTERSTRUCT` (cbSize 0, ExtStatus 4) | 0 | 0 | | |
+| runtime/src/keyboard.rs | key state, accelerators, KLID | abi | `BYTE[256]`, `ACCEL` (6, `nt_layer` `Accel::read/bytes`) | 0 | 0 | | |
+| runtime/src/xaudio2.rs | `read_sends`, `master_create`, `source_create`, `submit`, `state`, filters, `perf`, `pass` | shared + abi | shared: send list `{ voice_id: u64, flags: u64 }` (16), master answer `{ vid: u32, quantum: u32 }`; abi: `WAVEFORMATEX(TENSIBLE)` (`sys::faudio::SourceFormat`), `XAUDIO2_BUFFER`/`VOICE_STATE`/`FILTER_PARAMETERS`/`PERFORMANCE_DATA`/`VOICE_DETAILS` (through `crates/xaudio2` `layout`) | 0 | 4 abi tests (`perf + 40/44`, reverb `p + 4/53`) | shared ones: xaudio2_9 | xaudio2's `layout` belongs to group G/H |
+| runtime/src/xaudio2/fx.rs | `read_chain`, `x3d_init`, `x3d_calc`, parameters | shared + abi | shared: chain entry `{ effect_id, initial_state, output_channels }` (24); abi: `X3DAUDIO_HANDLE` (20, `h[4..8]`), `X3DAUDIO_DSP_SETTINGS` (`x3d::dsp`), reverb/EQ/echo/meter parameters | 0 | 1 (`handle + 0x44`) | chain: xaudio2_9 | |
+| runtime/src/power.rs | `power_op` | abi | `SYSTEM_POWER_STATUS` (`nt_layer` `bytes()`) | 0 | 0 | | |
+| runtime/src/platform.rs, nt-abi/src/platform.rs | `platform_request`; `decode` | shared | request header (32: version, op, length, timeout, generation, id) and completion header (64: version 0, status 4 never written, length 8, generation 16, sequence 24, request id 32, owner tid 40, guest tid 44, pumps 48, worker tid 56); `nt_types::platform` has sizes only → `#[repr(C)] PlatformRequest`, `PlatformCompletion` there | 0 | 0 | C guest progs `m9_platform_video.c` (`Request`, completion struct); guest-common `platform.rs` passes opaque bytes and has no caller | no Rust guest encoder exists |
+| nt-abi/src/platform.rs, runtime/src/callbacks.rs | `decode_callback`; `callback_request` | shared | callback frame `{ version, count, float_mask, reserved: u32; args: [u64; 16] }` → `#[repr(C)] CallbackFrame` | 0 | 0 | writer C prog `m9_callback_abi.c` (`Frame`) | |
+| runtime/src/geometry.rs | `native_place` | format | platform service `Place` payload (7 × i32), host to host | 0 | 0 | parser runtime; writer `crates/platform` | |
+| runtime/src/launch.rs | `has_pe_signature` | format | PE `e_lfanew` | 0 | 0 | ad hoc; `crates/pe` has the parser | |
+| runtime/src/identity.rs | `block`, `version_strings`, `icon_png`, `png` | format | `VS_VERSIONINFO` blocks, `GRPICONDIR` entries, PNG chunks (written) | 0 | 0 | ad hoc, slice-based | |
+| runtime/src/children.rs | `send`, `receive`, `ack`, `decode_record` | format | child hand-off socket protocol (hello 32, header 32, ack 16, then a `Writer`/`Reader` stream) | 2 | 0 | parser children.rs (cursor `Reader`, partly struct-free) | |
+| sys/src/signals.rs | `build_frame`; `FLT_SAVE_USED` | abi + shared | `CONTEXT`, `EXCEPTION_RECORD`, `MACHINE_FRAME` (`er::INFORMATION + 8/+16` literals) inside minwine's `layout::exception_frame` (D76) → `abi::Context`, `ExceptionRecord`, `MachineFrame`, `#[repr(C)] ExceptionFrame` in `nt_types::abi` | 1 | 0 | writer host signal handler (frame on the guest stack); reader ntdll `KiUserExceptionDispatcher` (`except.rs`) | 28 sites; ruling 5's first two structs |
+| sys/src/signals.rs | `SIGINFO_*`, `UC_GREGS`, `UC_FPSTATE`, `reg::*`, `FP_SW_MAGIC`, `XSAVE_XSTATE_BV` | abi (Linux/CPU) | `siginfo_t`, `ucontext_t.uc_mcontext` gregs, `_fpx_sw_bytes` at 464, XSAVE header at 512 → `libc` types or a local `#[repr(C)]` with asserts | 27 | 0 | host kernel | not a guest layout |
+| sys/src/fp.rs | `supports_daz`, x87 CW | abi (CPU) | FXSAVE area (MXCSR_MASK at 28, FCW at 0) → `abi::XmmSaveArea32` (`layout::xmm_save_area`) | 0 | 0 | | |
+| sys/src/faudio.rs, faudio/ffi.rs | `SourceFormat::from_bytes`, `pcm`; `F3DAUDIO_HANDLE_BYTESIZE` | abi | `WAVEFORMATEX` (cbSize at 16), `X3DAUDIO_HANDLE` size → `abi::WaveFormatEx` (ruling 5) | 1 | 0 | runtime xaudio2 | |
+| sys/src/terminal.rs | `choose`, `parse`; `RECORD_SIZE` | format | status record `MWST` (16) | 1 | 0 | parser `terminal::parse`; cli tests read it again (`cli/tests/common u32_at`) | |
+| sys/src/tty.rs | `to_bytes`, `from_bytes`; `TERMIOS_SIZE` | format | `termios` serialized for the child | 1 | 0 | tty.rs | |
+| sys/src/fs.rs, notify.rs | `list_dir`, `parse_events` | format (Linux) | `linux_dirent64` (`d_reclen` at 16), `inotify_event` (16-byte head) | 0 | 0 | ad hoc | `libc` has both |
+
+guest-mem: no layout of its own; `GuestMemoryExt::{read,write}_u*` are the mechanism every row uses, and its `GuestPtr<T>` has no field projection or `Pod` read yet. cli: none outside its tests.
+
+### Migration units
+Each is one commit, in this order. "Sites" counts offset uses (const or literal) on both sides.
+
+1. **guest-mem typed access.** `GuestMemoryExt::{read_pod, write_pod}` for `#[repr(C)]` plain types and `GuestPtr<T>` field projection (`field!`/`offset_of!`), mirroring guest-common's. Files: `crates/guest-mem/src/lib.rs`. Sites 0. Structs: none. Covers: guest-mem tests (`tests/direct.rs`), all host tests below.
+2. **nt-abi on `nt_types::abi`.** `read_unicode_string`, `read_ansi_string`, `read_object_attributes`, `Output::io_status`, CLIENT_ID reads; runtime `client.rs` scratch as a struct; `spawn.rs` CLIENT_ID. Files: `nt-abi/src/lib.rs`, `registry.rs` (names), `runtime/src/client.rs`, `spawn.rs`. Sites ≈ 40. Structs: existing `UnicodeString`, `AnsiString`, `ObjectAttributes`, `IoStatusBlock`; new `ClientId`. Covers: nt-abi `tests.rs` (`object_attributes_and_unicode…`, `malicious_*`), gateway tests, runtime `io/tests.rs`, `client.rs` tests; conformance `ntdll_io`, `ntdll_m4`, `m9_registry`.
+3. **RawCall everywhere.** `dispatch.rs` argc via the struct; fail-closed stub displacements from `offset_of!` with const asserts. Files: `runtime/src/dispatch.rs`, `loader/src/thunks.rs`. Sites ≈ 6. Structs: `RawCall` (exists). Covers: `nt_types` `raw_call_roundtrip`, loader `thunks_jump_to_the_stub`, runtime modules tests; conformance `m7_selfcheck` (fail-closed imports), every case through the gate.
+4. **APC record.** `UserApcRecord` used by runtime `apc.rs`, ntdll `stubs.rs`, nt-abi `local.rs`. Sites 8. Covers: runtime `dispatch/tests/apc.rs`, nt-abi `MinwineNextUserApc` test; conformance `m9_apc`, `m9_apc_caught`, `m9_apc_ex`, `m9_apc_unhandled`, `m9_apc_unhandled_remaining`.
+5. **Window bridge envelope.** `WindowCall`, `WindowResult`, `Record` in `nt_types::window`; nt-abi `window.rs`, runtime `windows.rs` (`window_request`, `write_record`), `focus.rs`, `hooks.rs`, `paint.rs` record fills, and the nine guest `call_e` wrappers. Sites ≈ 45. Covers: runtime `dispatch/tests/windows.rs`, `gamepad.rs`, `dinput.rs`, `audio.rs`, `xaudio2.rs`; conformance `m9_window`, `m9_msg`, `m9_focus`, `hooks`, `m9_wnd_state`.
+6. **Process start structures.** `Peb`, `Teb`, `RtlUserProcessParameters`, `KuserSharedData` (static part) in `nt_types::abi` (§D's order puts `teb` third); loader `process.rs`, runtime `process.rs`, `dispatch.rs set_peb`, `ctrl.rs`, `modules.rs add_thread/setup_tls`. Sites ≈ 50. Covers: loader `process/tests.rs` (`process_parameters_layout`, `process_parameters_carry_the_runtime_data`), runtime `process/tests.rs`; conformance `teb_peb`, `ntdll_m4`, `k32_tlsthreads`, `m9_runtimedata`, `m9_actctx`, `m9_console`.
+7. **Loader data.** `PebLdrData`, `LdrDataTableEntry`, `ListEntry`, private `LdrSlot`/`LdrRegion`; loader `ldr.rs`, runtime `modules.rs write_lists/set_ldr_flags`. Sites ≈ 35. Covers: loader `ldr.rs` tests, runtime `modules/tests.rs` (`the_ldr_lists_follow_load_and_initialization_order`); conformance `ntdll_m4`, `k32_dllmain`, `k32_delay`, `m9_delayload`.
+8. **KUSD clock and `MinwineQpc`.** `KSystemTime`, `MinwineQpc`; runtime `clock.rs`, ntdll `time.rs`, guest-common `fastsync.rs`. Sites ≈ 35. Covers: `clock.rs` tests; conformance `k32_qpc`, `ntdll_sync`, `m9_fastsync_races`.
+9. **Exception frame.** `Context`, `ExceptionRecord`, `MachineFrame`, `ExceptionFrame`, `XmmSaveArea32`; `sys/signals.rs build_frame`, `fp.rs`, ntdll `except.rs` (group D side). Sites ≈ 35. Covers: `sys/signals/tests.rs`; conformance `null_deref`, `k32_seh`, `k32_veh`, `k32_context`, `k32_threadfault`, `math_except1`, `k32_failfast_*`. The Linux `ucontext_t`/`siginfo_t` offsets move to `libc` types in a separate host-only commit.
+10. **Inverted function table.** `InvertedFunctionTable`; runtime `modules.rs`, `crates/rtl/src/unwind.rs`, ntdll `except.rs`. Sites ≈ 25. Covers: runtime `the_inverted_function_table_follows_loads_and_unloads`, rtl unwind tests; conformance `k32_seh`, `cxxeh_xdll`, `k32_dyntable`, `crt_seh_filter_dll`.
+11. **CreateProcess request** (with §C's kernelbase unit). nt-abi `decode_create_process`, runtime `dispatch.rs` outputs, kernelbase `create.rs`. Sites ≈ 30. Covers: nt-abi `the_request_block_is_copied_in`, `malicious_request_blocks`; runtime `tests/bootstrap.rs`; conformance `m9_createprocess`, `m9_runtimedata`, `m9_crtproc`, `m9_cross_launch`.
+12. **Remaining NT structures in nt-abi and runtime.** `PS_ATTRIBUTE_LIST`, `TIMER_SET_COALESCABLE_TIMER_INFO`, `COUNTED_REASON_CONTEXT`, `TIMER_BASIC_INFORMATION`, `KEY_VALUE_ENTRY`, `SECURITY_DESCRIPTOR(_RELATIVE)`/SID/ACL headers, `MEMORY_BASIC_INFORMATION`. Files: nt-abi `local.rs`, `registry.rs`; runtime `local.rs`, `timers.rs`. Sites ≈ 45. Covers: nt-abi tests, runtime `local/tests.rs`, `dispatch/tests/apc/timers.rs`; conformance `m9_timer`, `m9_registry`, `k32_threads`, `k32_rwx`.
+13. **Private bridges with C guest programs.** `PlatformRequest`, `PlatformCompletion`, `CallbackFrame` in `nt_types::platform`; nt-abi `platform.rs`, runtime `platform.rs`, `callbacks.rs`. Sites ≈ 25. Covers: nt-abi platform tests; conformance `m9_callback_abi`, `m9_platform_video` (needs Wayland).
+14. **Audio records.** ENDPOINT, NOTIFICATION, OPEN, STATUS structs in `nt_types::window::audio`, used by runtime `audio.rs` and `crates/wasapi` `table.rs`/`stream.rs`. Sites ≈ 55. Covers: runtime `audio_tests.rs`, wasapi `records_parse_at_the_abi_offsets`; conformance `m9_audio_service`, `m9_wasapi*`, `m9_mmdevice` (audio: the user's go-ahead first, ruling 7).
+15. **user32/gdi32 Win32 structures** (needs ruling 5's `RECT`, `POINT`, `MSG`, `LOGFONT` first), in four commits: (a) geometry: WINDOWPOS, MINMAXINFO, NCCALCSIZE_PARAMS, WINDOWPLACEMENT, CREATESTRUCTW, MONITORINFOEX, DISPLAY_DEVICE, DEVMODE, NONCLIENTMETRICS, ICONMETRICS, COPYDATASTRUCT, WNDCLASSEXW (≈ 90 sites; `m9_dpi`, `m9_wnd_state`, `m9_window`, `m9_focus`); (b) menus: MENUITEMINFOW, MENUINFO, MENUBARINFO (≈ 35; dispatch menu tests, `m9_focus`; GetMenuItemInfo's 72-byte form has no case); (c) paint and text: PAINTSTRUCT, XFORM, LOGPALETTE, TEXTMETRIC, GLYPHMETRICS (≈ 30; `m9_gdi`, `gdi_draw`, `gdi_font_enum`, `gdi_glyph`); (d) input: RAWINPUT*, KBDLLHOOKSTRUCT, MSLLHOOKSTRUCT, ICONINFO, CHANGEFILTERSTRUCT, ACCEL, COMPOSITIONFORM, CANDIDATEFORM (≈ 60; `m9_mouse_raw`, `hooks`, `m9_keyboard`, `m9_mouse_controls`, `m9_shape`; the IMM forms have no case, ruling 7).
+16. **user32/gdi32/xaudio2_9 bridge records** (shared, small): monitor entry, plan and create-geometry records, prop entry, scroll state, clipboard/caret/track/layered/IMM-event records, free and DIB-prepare records, StretchDIBits block, ENUM_RECORD, INPUTCONTEXT sub-block headers, xaudio2 send/chain/master records. Sites ≈ 70, each record with its guest reader in the same commit. Covers: dispatch tests, `m9_focus`, `m9_dpi`, `m9_gdi`, `gdi_font_enum`, `m9_xaudio2` (audio go-ahead).
+17. **Formats** (bounds-checked parser structs, not `#[repr(C)]`): synthetic PE header and `has_pe_signature` onto `crates/pe`; identity's version/icon/PNG; children's protocol; terminal record; termios; dirent64/inotify onto `libc`. Covers: loader `synthetic_header_is_a_pe_with_no_exports`, runtime `identity`/`children` tests, `sys` terminal/notify/fs tests, `cli/tests/status_fd.rs`; conformance `png_icons`, `m9_createprocess`.
+
+### Surprises and questions
+- **Ruling 8 corrections.** (1) user32's property list and HWND arrays are *written* by `crates/runtime/src/focus.rs` (`prop_op` LIST, `relation_op`) and *read* by user32 (`props.rs enum_props`, `lib.rs listed`), not the other way round. The HWND arrays are plain `[u64]` strides and need no struct; the property list needs `PropEntry`. (2) imm32's INPUTCONTEXT is not read by nt-layer: nt-layer builds the bytes (`input_context`), `runtime/src/imm.rs write_block` writes them and four sub-block `dwSize` headers into imm32's locked block, and imm32 and the program read them. (3) The APC record is confirmed: runtime `apc.rs` writes, ntdll `stubs.rs run_user_apcs` reads `[u64; 4]`, nt-abi checks 8-byte alignment.
+- **Defined twice, host and guest.** The audio records: runtime `audio.rs` writes every field at a literal offset, `crates/wasapi` reads them at its own literals; mmdevapi's const asserts compare sizes only, so a moved field passes ci until an audio case runs (and those need the user's go-ahead). The nine guest `call_e` wrappers each declare the window envelope as `[u64; 12]` / `[u64; 2]` with no shared type. The fail-closed stub hard-codes RawCall's offsets in instruction bytes.
+- **Structs that exist but are not used.** `nt_types::abi` already has `UnicodeString`, `AnsiString`, `ObjectAttributes`, `IoStatusBlock`; nt-abi decodes all four from bytes (`hdr[0..2]`, `hdr[2..4]` literals plus `layout::*` consts), and `runtime/client.rs` builds a UNICODE_STRING with `us[0..2]`, `us[2..4]`, `us[8..16]`. So `layout::unicode_string`/`object_attributes`/`io_status_block` duplicate `abi` (group J should drop them when unit 2 lands).
+- **A bridge with no Rust guest side.** The platform request/completion and callback frames (`nt_types::platform`) are decoded and encoded by the host at literal offsets, but the only guest code that builds them is C in `tests/guest-progs/m9_platform_video.c` and `m9_callback_abi.c`; `guest-common/src/platform.rs::request` has no caller and `MinwineCallback` has none in `guest-dlls/`. The completion's `status` field (offset 4) is never written. Is the bridge meant to keep a Rust client?
+- **Atomic and ordered writes.** KUSD time fields (High2, Low, High1), `MINWINE_QPC` (seqlock) and the inverted function table's epoch rely on the order of separate stores. A struct must only supply offsets there (`offset_of!` with atomic stores); a whole-struct `write_pod` would break readers on other threads.
+- **Partial writes that look like a struct but are not.** `class_op` writes WNDCLASSEXW in two pieces to keep `cbSize` and `lpszClassName`; `display_device` writes only `cb` bytes of a DISPLAY_DEVICE (run r3, device-small-cb); `GDI_DIB_PREPARE` writes only `flags` at `+8` on refusal. A typed rewrite must keep these exact byte ranges.
+- **Coverage gaps (ruling 7).** No case reaches `NtSetTimerEx`'s `COUNTED_REASON_CONTEXT`, the absolute-form security descriptor, `MENUITEMINFO` with cbSize 72, the IMM forms and font, or the synthesized-module PE header beyond the loader unit test; DEVMODE's read path (`ChangeDisplaySettings`) is covered only by `m9_dpi`'s native probe.
+- **Not in this group.** dinput and XInput structures are parsed inside `crates/nt-layer` (`dinput/props.rs`, gamepad `get_state`) and GDI's `BITMAPINFO`/`set_dibits` inside `crates/gdi`, all taking `&dyn GuestMemory` from runtime; MSG, ACCEL, NONCLIENTMETRICS, SYSTEM_POWER_STATUS, RAWINPUT and INPUTCONTEXT bytes come from nt-layer. Their offsets belong to those groups' audits; runtime only copies the bytes.
+
+## J. Group J: xaudio2, wasapi, winmm, nt-types
+
+### Summary
+| crate | value consts | abi consts | private consts | shared consts | format consts | literal-offset sites | byte-buffer layouts |
+|---|---|---|---|---|---|---|---|
+| nt-types (without layout.rs) | 1,118 | 73 | 0 | 40 | 0 | 0 | 2 (console `InputRecord`, `RawCall::to_bytes/from_bytes`) |
+| nt-types `layout.rs` (§D's; counted here only so the totals close) | 88 | 389 | 1 | 31 | 0 | 0 | 0 |
+| wasapi | 119 | 5 | 1 | 6 | 0 | 0 | 8 |
+| winmm | 101 | 14 | 0 | 0 | 0 | 0 | 3 |
+| xaudio2 | 62 | 100 | 0 | 0 | 0 | 0 | 13 |
+| **total** | **1,488** | **581** | **2** | **77** | **0** | **0** | **26** |
+
+**How the counts close:**
+- **Constants:** 1,488 + 581 + 2 + 77 + 0 = 2,148, the `constants.json` total.
+- **Literal-offset sites:** 0, the `literal_sites.txt` line count. The file holds one empty line, and a re-run of the §6 grep over these four crates also finds nothing. These crates never call `read_*(addr + N)`. Every layout they hold is a byte-buffer form (`u32_at(b, 8)`, `b[16..18].copy_from_slice(..)`, `put(o, ..)`), and the last column counts those.
+- **layout.rs split** (by module, as §D treats them):
+  - shared 31: `create_process` offsets 23, `exception_frame` 4, `kuser_shared_data::MINWINE_QPC*` 4;
+  - private 1: `teb::HEAP_CACHE`;
+  - value 88: the top-level consts, `disposition`, and the flag/count values inside modules (`CONTEXT_*`, `EXCEPTION_*`, LDR flags, `CREATE_*`/`STARTF_*`, `*_VALUE`, slot counts).
+
+**Value consts:**
+- **nt-types:** bridge and console op numbers, access masks, info classes, STATUS and flag values.
+- **Audio crates:** HRESULTs, `AUDCLNT_*`/`XAUDIO2_*`/`SND_*`/`WHDR_*` flags, limits, and `MMSYSERR` codes.
+
+**What the abi consts are:**
+- in the audio crates, SDK offsets and sizes, plus xaudio2's callback vtable slot indices (`slots.rs`, as §F counted slots);
+- in nt-types, the console, section, sync and file information structures.
+
+**Already structs?**
+- **Audio crates:** none of the layouts is `#[repr(C)]`; there is no `repr(C)` in any of the three crates. xaudio2 has plain Rust value structs decoded from bytes: `Buffer`, `Send`, `List`, `Perf`, `MeterLevels`, `voice::Filter`. wasapi has `Opened`, `Status`, `Header`, `Endpoint`, `Note` and `Client`. winmm has `Format` and `sound::Wave`. Every one is read or written through hand offsets.
+- **nt-types:** only `RawCall` is `#[repr(C)]`. `abi.rs` holds `UnicodeString`, `AnsiString`, `ObjectAttributes`, `IoStatusBlock` and `BuffPtr`, and none of the offset modules below has an `abi.rs` struct.
+
+### Layouts
+| file | module or struct | class | Windows type, or proposed Rust struct, and where it lives | consts | literal sites | readers and writers (shared) / parser (format) | notes |
+|---|---|---|---|---|---|---|---|
+| nt-types/src/console.rs | `read_header` | shared | `#[repr(C)] ReadConsoleHeader { flags: u32, initial: u32, wakeup_mask: u32, reserved: u32, io_status: u64 }` (24) in `nt_types::console` | 5 | 0 | **W** kernelbase `console.rs:744-754` (via `rh::`); **R** nt-layer `console/input.rs:728-744` | Confirms ruling 8. Offset 12 has no name: nt-layer checks `u32_at(input, 12) != 0` by literal. |
+| nt-types/src/console.rs | `input_header` | shared | `#[repr(C)] ReadInputHeader { flags: u32, reserved: u32, io_status: u64 }` (16) in `nt_types::console` | 3 | 0 | **W** kernelbase `console.rs:792-794`, as `[u64; 2]` with a literal `16`; **R** nt-layer `console/input.rs:803-810` | The guest side never names the module: one layout, spelled twice. |
+| nt-types/src/console.rs | `screen_info`, `SCREEN_INFO_SIZE`, `SCREEN_INFO_BASIC_SIZE` | abi | `CONSOLE_SCREEN_BUFFER_INFOEX` (96), `CONSOLE_SCREEN_BUFFER_INFO` (22); in neither layout.rs nor abi.rs | 11 | 0 | host nt-layer `console.rs`, `console/output.rs` (writes); kernelbase `console.rs` (reads, copies) | Offsets match the SDK. kernelbase's `buffer_width` repeats them (§C). |
+| nt-types/src/console.rs | `INPUT_RECORD_SIZE`, `InputRecord([u8; 20])` | abi | `INPUT_RECORD` (KEY_EVENT / WINDOW_BUFFER_SIZE arms) as `#[repr(C)]` in `nt_types::console` | 1 | 0 | nt-layer `console/input.rs`, `vt.rs`; kernelbase (size only) | Byte wrapper at `console.rs:380-428` with literal offsets 4, 8, 10, 12, 14, 16. |
+| nt-types/src/fastsync.rs | arena (`ENTRIES`, `SLOTS`, `SLOT_STRIDE`, `SLOT_WORD`, `SLOT_MAX`, `ALERTS`, `ALERT_STRIDE`, `SIZE`) | shared | `#[repr(C)] Arena { entries: [AtomicU64; 16384], slots: [Slot; 4096], alerts: [Alert; 4096] }` with `#[repr(C, align(64))] Slot { word: AtomicU64, max: AtomicU32 }` and `Alert { word: AtomicU64 }`, in `nt_types::fastsync`, size-asserted against `SIZE` | 8 | 0 | **guest:** guest-common `fastsync.rs`, ntdll `sync.rs`, kernelbase `sync.rs`. **host:** nt-layer `fastsync.rs` (+ `model.rs`), runtime `process.rs`/`threads.rs`/`dispatch.rs` map it at `BASE`. D421, D423. | Reached through `entry_addr`/`word_addr`/`max_addr`/`alert_addr`, not literals. Hot and atomic-only. |
+| nt-types/src/file.rs | `notify` (offsets) | abi | `FILE_NOTIFY_INFORMATION` | 4 | 0 | **W** nt-layer `dirnotify.rs`; **R** kernelbase `notify.rs` | Not in layout.rs. |
+| nt-types/src/file.rs | `notify::ext` | abi | `FILE_NOTIFY_EXTENDED_INFORMATION` (84 + name) | 14 | 0 | **W** nt-layer `dirnotify.rs:531` | Checks out against the SDK. |
+| nt-types/src/file.rs | `pipe::{WAIT_HEADER, PEEK_HEADER, LOCAL_INFORMATION_SIZE}` | abi | `FILE_PIPE_WAIT_FOR_BUFFER` (14), `FILE_PIPE_PEEK_BUFFER` (16), `FILE_PIPE_LOCAL_INFORMATION` (40) | 3 | 0 | nt-layer `pipes.rs`, `named.rs`; kernelbase `pipe.rs` | Sizes only; the fields are literals on both sides (§C). |
+| nt-types/src/file.rs | `fsctl::RANGE_SIZE` | abi | `FILE_ZERO_DATA_INFORMATION` / `FILE_ALLOCATED_RANGE_BUFFER` | 1 | 0 | nt-layer `fsctl.rs:90-112` | |
+| nt-types/src/file.rs | `fsctl::COPY_RANGE_INPUT` | shared | `#[repr(C)] CopyRangeInput { source: u64, source_offset: u64, dest_offset: u64, length: u64 }` in `nt_types::file` (D302) | 1 | 0 | **W** kernelbase `copy.rs`; **R** nt-layer `fsctl.rs:127` | |
+| nt-types/src/section.rs | `basic_information` | abi | `SECTION_BASIC_INFORMATION` (24) | 4 | 0 | nt-layer `sections.rs` | |
+| nt-types/src/section.rs | `image_information` | abi | `SECTION_IMAGE_INFORMATION` (0x40) | 16 | 0 | **W** crates/pe `lib.rs:623` (a byte array); returned by nt-layer `sections.rs` | Checks out against phnt. |
+| nt-types/src/sync.rs | `thread::basic_information` | abi | `THREAD_BASIC_INFORMATION` (48) | 7 | 0 | **W** nt-layer `threads.rs`, `process.rs`; **R** ntdll `except.rs:1157-1169`, as `[u64; 6]` | |
+| nt-types/src/sync.rs | `io_completion::entry` | abi | `FILE_IO_COMPLETION_INFORMATION` (32) | 5 | 0 | **W** nt-layer `ports.rs:226`; **R** kernelbase `iocp.rs` | Users name only `SIZE`; the field order is implicit. |
+| nt-types/src/sync.rs | size consts | abi | `CLIENT_ID`, `EVENT_`/`SEMAPHORE_`/`IO_COMPLETION_`/`MUTANT_BASIC_INFORMATION`, `MUTANT_OWNER_INFORMATION`, `FILE_COMPLETION_INFORMATION` | 7 | 0 | nt-layer `waits.rs`, `ports.rs`, `files.rs`; ntdll `thread.rs`; kernelbase `iocp.rs` | Become `size_of`. |
+| nt-types/src/platform.rs | `HEADER_SIZE`, `COMPLETION_SIZE`, `CALLBACK_HEADER` | shared | In `nt_types::platform`: `#[repr(C)] PlatformRequest { version: u32, operation: u32, payload: u32, timeout_ms: u32, generation: u64, request_id: u64 }` (32), `PlatformCompletion` (64), `CallbackHeader { version, count, float_mask, reserved: u32 }` (16) | 3 | 0 | **R** nt-abi `platform.rs:38-90` (`word(&b, 4)` and so on, ~21 sites); **W** runtime `platform.rs:44-54` (9 sites); guest-common `platform.rs` passes the caller's bytes (no guest builder today) | D230-D232. Offsets are literals on both sides. |
+| nt-types/src/syscall.rs | `RawCall::SIZE` | shared | already `#[repr(C)] RawCall`: add offset asserts | 1 | 0 | **W** ntdll stubs (guest stack); **R** runtime `dispatch.rs:809-822` (`from_bytes`) | `to_bytes`/`from_bytes` repeat the offsets by literal. Keep the copy-then-decode (plan §4.3). |
+| nt-types/src/window.rs | `record` | shared | `#[repr(C)] MsgRecord { kind, hwnd, message, wparam, lparam, proc_, flags, extra: u64 }` (64) in `nt_types::window` | 9 | 0 | user32 `lib.rs`, `hooks.rs`, `mouse.rs`; runtime `windows.rs`, `focus.rs`, `hooks.rs`, `geometry.rs` | Mostly read as `[u64; 8]` by index (`record(&t, rec)[0]`); only ~5 sites name the offsets. |
+| nt-types/src/window.rs | `ARG_BYTES`, `RESULT_BYTES` | shared | `#[repr(C)] BridgeArgs([u64; 12])`, `BridgeResult([u64; 2])` | 2 | 0 | **W** user32 `lib.rs:43-45`; **R** nt-abi `window.rs:15-17` | D233. |
+| nt-types/src/window.rs | `audio::{ENDPOINTS_HEADER, ENDPOINT_SIZE, ENDPOINT_NAME, NOTIFICATION_SIZE, OPEN_SIZE, STATUS_SIZE}` | shared | In `nt_types::window::audio`, used by both runtime and wasapi: `#[repr(C)] EndpointsHeader { generation: u64, total: u32, written: u32 }`, `EndpointRecord` (560: guid, direction, absent, default, name_len, `DeviceFormat` at 32, `name: [u16; 256]` at 48), `NotificationRecord` (48), `OpenRecord` (24), `StatusRecord` (136) | 6 | 0 | **W** runtime `audio.rs:240-340, 444-476` (43 literal puts); **R** wasapi `table.rs` and `stream.rs` (31 literal reads), called by mmdevapi `table.rs`, `notify.rs`, `client.rs`, `store.rs` | D475, D480, D481. The sizes are defined twice and asserted equal (mmdevapi `table.rs:15-19`, `client.rs:40-41`); the offsets live in `docs/abi.md`, runtime and wasapi, and nothing checks them. |
+| nt-types/src/window.rs | `gdi_text::{ENUM_RECORD, ENUM_METRICS}` | shared | `#[repr(C)] EnumFontRecord { font: EnumLogFontExW, metrics: NewTextMetricExW }` (348 + 100) | 2 | 0 | **W** runtime `text.rs:333`; **R** gdi32 `text.rs:253-307`, which hands `rec` and `rec + 348` to the program's callback | Needs `LOGFONTW` in `nt_types::abi` (ruling 5). |
+| wasapi/src/stream.rs | `OPEN_SIZE`, `STATUS_SIZE`; `opened`, `status` | shared | the window.rs `audio` structs above | 2 | 0 (15 byte-buffer reads) | see the window.rs `audio` row | wasapi has no dependencies today. |
+| wasapi/src/table.rs | `HEADER`, `ENDPOINT`, `NAME`, `NOTIFICATION`; `header`, `endpoint`, `device_format`, `note` | shared | the window.rs `audio` structs above | 4 | 0 (16 reads) | see the window.rs `audio` row | |
+| wasapi/src/format.rs | `WAVEFORMATEX_SIZE`, `EXTENSIBLE_SIZE`; `parse`, `bytes` | abi | `WAVEFORMATEX` / `WAVEFORMATEXTENSIBLE` as `#[repr(C, packed)]` in `nt_types::abi` (ruling 5) | 2 | 0 (21) | mmdevapi `client.rs` (`read_format`, `give_format`), `store.rs` | One of five copies; see Surprises. |
+| wasapi/src/client.rs | `PROPERTIES_SIZE_V1`, `PROPERTIES_SIZE` | abi | `AudioClientProperties` (16; V1 12) in wasapi | 2 | 0 | mmdevapi `client.rs:700-703` (`p + 4/8/12`) | |
+| wasapi/src/activate.rs | `ACTIVATION_PARAMS_SIZE` | abi | `AUDIOCLIENT_ACTIVATION_PARAMS` (12) in wasapi | 1 | 0 | mmdevapi `activate.rs` (`copy_params`) | |
+| wasapi/src/client.rs | `STATE_SIZE`, `Client::encode/decode` | private | `#[repr(C)] ClientState` (88) in wasapi, kept in mmdevapi's client object | 1 | 0 (26) | mmdevapi `client.rs:122-129` (`locked`) only | The object is program-reachable: per ruling 1, `GuestPtr`, no `&mut`. |
+| wasapi/src/props.rs | `Key = [u8; 20]` | abi | `PROPERTYKEY` (`#[repr(C)] { fmtid: GUID, pid: u32 }`) | 0 | 0 | mmdevapi `store.rs`; winmm `com.rs` | Built with literal 16..20. |
+| winmm/src/wave.rs, mme.rs | `HDR_DATA`/`LENGTH`/`FLAGS`/`LOOPS`/`RESERVED`, `HDR_FLAGS_OFFSET`, `WAVEHDR_SIZE` | abi | `WAVEHDR` (48) in crates/winmm | 7 | 0 | guest winmm `wave.rs` (7 sites), `sound.rs` (5), `mme.rs` (1), over the program's header | `dwFlags` at 24 is defined twice (`wave::HDR_FLAGS`, `mme::HDR_FLAGS_OFFSET`). `reserved` is minwine's queue link. |
+| winmm/src/mme.rs | `MIDIHDR_SIZE` | abi | `MIDIHDR` (112 packed; natural alignment gives 120) | 1 | 0 | guest winmm `midi.rs` | Size only. |
+| winmm/src/time.rs, wave.rs | `TIMECAPS_SIZE`, `MMTIME_SIZE` ×2 | abi | `TIMECAPS` (8), `MMTIME` (12) | 3 | 0 | guest winmm `time.rs`, `wave.rs` (writes `mmt + 4`, `caps + 4`) | `MMTIME_SIZE` is defined twice. |
+| winmm/src/wave.rs | `WAVEOUTCAPSW_SIZE`, `WAVEOUTCAPSA_SIZE`, `PNAME`; `caps` | abi | `WAVEOUTCAPSW` (84) / `WAVEOUTCAPSA` (52), packed | 3 | 0 (part of 29) | guest winmm `wave.rs` (`dev_caps` copy-out) | Checks out. |
+| winmm/src/wave.rs | `Format::bytes`, `check_format` | abi | `WAVEFORMATEX(TENSIBLE)` (the wasapi `format.rs` row's struct) | 0 | 0 (part of 29) | guest winmm `wave.rs` (`read_format`); `bytes` goes to mmdevapi `IAudioClient::Initialize` | |
+| winmm/src/sound.rs | RIFF/WAVE | format | parser struct (exists: `Wave`, bounds-checked `id`/`le32`) | 0 | 0 | `sound::parse`, `parse_memory`, `walk`; the fmt chunk goes through `wave::check_format` | D520. A `SND_MEMORY` image is the program's memory. |
+| xaudio2/src/layout.rs | `buffer` | abi | `XAUDIO2_BUFFER` (44, pack 1: `pContext` at 36) in crates/xaudio2 | 10 | 0 | **R** runtime `xaudio2.rs:1025-1033` (submit) | `Buffer` exists as a value struct, not `repr(C)`; `Buffer::write` only in tests. |
+| xaudio2/src/layout.rs | `buffer_wma` | abi | `XAUDIO2_BUFFER_WMA` (12) | 1 | 0 | runtime submit | |
+| xaudio2/src/layout.rs | `send`, `sends` | abi | `XAUDIO2_SEND_DESCRIPTOR` (12, `pOutputVoice` at 4), `XAUDIO2_VOICE_SENDS` (12) | 6 | 0 | **R** guest xaudio2_9 `voice.rs:192-208` | `Send::read`/`List::read` are used only by tests. |
+| xaudio2/src/layout.rs | `effect`, `chain` | abi | `XAUDIO2_EFFECT_DESCRIPTOR` (16), `XAUDIO2_EFFECT_CHAIN` (12) | 7 | 0 | **R** guest `voice.rs:241-268` | |
+| xaudio2/src/layout.rs | `details` | abi | `XAUDIO2_VOICE_DETAILS` (16) | 5 | 0 | **W** runtime `xaudio2.rs:1000`; **R** guest `voice.rs:277-287` (local copy) and the program | |
+| xaudio2/src/layout.rs | `state` | abi | `XAUDIO2_VOICE_STATE` (20, `SamplesPlayed` at 12) | 4 | 0 | **W** runtime `xaudio2.rs:1066-1067` | With `NOSAMPLESPLAYED` only 12 bytes are written: a struct write must keep the partial write. |
+| xaudio2/src/layout.rs | `filter` | abi | `XAUDIO2_FILTER_PARAMETERS` (12) | 4 | 0 | **R/W** runtime `xaudio2.rs:1191-1273` | |
+| xaudio2/src/layout.rs | `perf` | abi | `XAUDIO2_PERFORMANCE_DATA` (64) | 15 | 0 | **W** runtime `xaudio2.rs:1347-1361`; **W** guest `engine.rs:897-898` (`LATENCY`, `GLITCHES`) | Two writers of one struct. |
+| xaudio2/src/effect.rs | `registration` | abi | `XAPO_REGISTRATION_PROPERTIES` (1068) | 11 | 0 | **W** guest xaudio2_9 `effect.rs:190` | |
+| xaudio2/src/effect.rs | `meter` | abi | `XAUDIO2FX_VOLUMEMETER_LEVELS` (20, packed) | 4 | 0 | **R** runtime `fx.rs:158-164` | `MeterLevels` value struct. |
+| xaudio2/src/effect.rs | `clamp_reverb`, `DISABLE_LATE_FIELD`, `param_size` | abi | `XAUDIO2FX_REVERB_PARAMETERS` 2.9 (57) / 2.8 (52), packed | 1 | 0 | **R/W** runtime `fx.rs:205-206` | Fields are walked by index tables (bytes from 8, then floats); nothing names them. |
+| xaudio2/src/effect.rs | `echo_initial` | abi | `FXECHO_INITDATA` (4), `FXECHO_PARAMETERS` (12) | 0 | 0 | runtime `fx.rs:91` | |
+| xaudio2/src/format.rs, effect.rs | `WAVEFORMATEX_SIZE`, `EXTENSIBLE_SIZE`, `ADPCM_SIZE`; `source`, `adpcm`, `format_answer` | abi | `WAVEFORMATEX(TENSIBLE)` (the wasapi `format.rs` row's struct); `ADPCMWAVEFORMAT` (50 + coefficients) stays in xaudio2 | 3 | 0 | guest xaudio2_9 `voice.rs:320-323`, `effect.rs:205-214`; runtime `xaudio2.rs:764-769` | |
+| xaudio2/src/x3d.rs | `HANDLE_SIZE`, `VECTOR_SIZE`, `CONE_SIZE`, `curve`, `listener`, `emitter`, `dsp` | abi | `X3DAUDIO_HANDLE` ([u8; 20]: interior is F3DAudio's/minwine's), `_VECTOR`, `_CONE`, `_DISTANCE_CURVE(_POINT)`, `_LISTENER` (56), `_EMITTER` (128), `_DSP_SETTINGS` (56), all packed | 19 | 0 | **R** runtime `fx.rs:424-501` (`le_u32`/`le_u64` over copies); **W** `fx.rs:394, 414, 504`; guest `lib.rs:104-123` (handle copy, `MATRIX` touch) | The handle's interior is written and read only by the host. |
+| xaudio2/src/slots.rs | `callback::*` | abi | `IXAudio2VoiceCallback` / `IXAudio2EngineCallback` slot indices | 10 | 0 | guest xaudio2_9 `thunk.rs`, `engine.rs`; runtime `xaudio2.rs` | Computed from name tables; fine as is. |
+
+### Migration units
+The units are ordered by risk: host-tested foundations first, audio last. Units 1-4 are shared or abi layouts in nt-types, and the shared ones need ruling 8's D entry first. Units 5-11 are audio.
+
+**Audio cases:**
+- **Need the user's go-ahead** (`audio-tone`/`audio-record-ms`): `m9_xaudio2`, `m9_xaudio2_hotplug`, `m9_wasapi`, `m9_wasapi_activate`, `m9_wasapi_fixed`, `m9_wasapi_session`, `m9_waveout`, `m9_playsound`, `m9_audio_service`.
+- **Manual:** `*_physical`.
+- **No tone setting:** `m9_mmdevice`, `m9_winmm`, `m9_winmm_nodevice`, `m9_timer`, `m9_wasapi_capture` (inject), `m9_wasapi_hotplug`, `m9_xaudio2_freed`, `m9_xaudio2_stress`.
+
+1. **nt-types NT information structs.**
+   - **Files:** nt-types `sync.rs`, `section.rs`, `file.rs` (`ThreadBasicInformation`, `FileIoCompletionInformation`, `SectionBasicInformation`, `SectionImageInformation`, `FileNotifyInformation`, `FileNotifyExtendedInformation`, pipe headers, sizes as `size_of`). Host: nt-layer `threads.rs`, `process.rs`, `ports.rs`, `sections.rs`, `dirnotify.rs`, `pipes.rs`, `named.rs`, `files.rs`, `waits.rs`, crates/pe `lib.rs`. Guest: ntdll `except.rs`, `thread.rs`; kernelbase `iocp.rs`, `notify.rs`, `pipe.rs`.
+   - **Sites:** ~120 (named-const uses, tests included).
+   - **Needs first:** none.
+   - **Coverage:** crates/pe tests; nt-layer `tests/m9_dirnotify.rs`, `m9_ports.rs`; cases `image_sections`, `ntdll_section`, `ntdll_section_selfcheck`, `m9_dirnotify`, `m9_iocp`, `m9_iocp_pending`, `m9_pipes`, `m9_npipe_id`, `ntdll_sync`.
+   - **Split:** sync/section and file/pipe can be two commits.
+2. **Console blocks.**
+   - **Files:** nt-types `console.rs` (`ReadConsoleHeader`, `ReadInputHeader`, `ConsoleScreenBufferInfoEx`, a typed `InputRecord`); nt-layer `console.rs`, `console/input.rs`, `console/output.rs`, `console/vt.rs`; kernelbase `console.rs`.
+   - **Sites:** ~17 header + ~70 screen-info (tests included) + the `InputRecord` byte wrapper.
+   - **Coverage:** nt-layer `tests/m9_console_input.rs`, `m9_console_output.rs`, `m9_console.rs`; cases `m9_console`, `m9_rtlconsole`.
+   - **D entry:** the one ruling 8 asks for.
+3. **Gateway and platform wire.**
+   - **Files:** `RawCall` offset asserts, with `from_bytes` as a struct read of the copy (nt-types `syscall.rs`, runtime `dispatch.rs`); `PlatformRequest`, `PlatformCompletion`, `CallbackHeader` (nt-types `platform.rs`, nt-abi `platform.rs`, runtime `platform.rs`); `CopyRangeInput` (kernelbase `copy.rs`, nt-layer `fsctl.rs`).
+   - **Sites:** ~35.
+   - **Coverage:** nt-types `raw_call_roundtrip`; nt-abi platform tests; every gate call; cases `m9_platform_video`, `m9_copyfile`.
+   - **D entry:** naming D230-D232 and D302.
+4. **user32/gdi32 bridge blocks.**
+   - **Files:** `MsgRecord`, `BridgeArgs`/`BridgeResult`, `EnumFontRecord` (needs `LOGFONTW`/`TEXTMETRICW` in `nt_types::abi` from §3 item 5); user32 `lib.rs`, `hooks.rs`, `mouse.rs`; runtime `windows.rs`, `focus.rs`, `hooks.rs`, `geometry.rs`, `text.rs`; nt-abi `window.rs`; gdi32 `text.rs`.
+   - **Sites:** ~15 named, plus the `[u64; 8]` index reads.
+   - **Coverage:** runtime `dispatch/tests/windows.rs`; cases `gdi_font_enum`, the user32 cases.
+   - **D entry:** D233's record.
+5. **fastsync arena.**
+   - **Files:** `Arena`/`Slot`/`Alert` in nt-types `fastsync.rs`, with the address helpers as projections; guest-common `fastsync.rs`; ntdll `sync.rs`; kernelbase `sync.rs`; nt-layer `fastsync.rs`, `model.rs`; runtime `process.rs`, `threads.rs`, `dispatch.rs`.
+   - **Sites:** ~160 (helper and const uses).
+   - **Coverage:** nt-layer `fastsync/tests.rs`, `model.rs`; cases `m9_fastsync_races`, `ntdll_sync`, `m9_cancel_sync`.
+   - **Hot path:** check the release benchmarks too.
+6. **WAVEFORMATEX, one definition.**
+   - **Decision first:** wasapi, winmm and xaudio2 have no dependencies today. The choice is between an `nt-types` dependency (ruling 5) and making wasapi the owner.
+   - **Files:** `#[repr(C, packed)] WaveFormatEx`, `WaveFormatExtensible`; replace wasapi `format.rs` (`parse`, `bytes`), winmm `wave.rs` (`check_format`, `Format::bytes`), xaudio2 `format.rs` (`source`), `effect.rs` (`format_answer`), and guest xaudio2_9 `engine.rs` (`float_format`).
+   - **Sites:** ~95 byte offsets.
+   - **Coverage:** wasapi, winmm and xaudio2 host tests; `m9_winmm`, `m9_winmm_nodevice`, `m9_mmdevice` (no tone); `m9_wasapi`, `m9_waveout`, `m9_xaudio2` (go-ahead).
+7. **Operation-114 records.**
+   - **Files:** `EndpointsHeader`, `EndpointRecord`, `NotificationRecord`, `OpenRecord`, `StatusRecord` in `nt_types::window::audio`; runtime `audio.rs` writers; wasapi `table.rs`, `stream.rs` parsers; mmdevapi asserts become `size_of`.
+   - **Sites:** 43 writes + 31 reads.
+   - **Needs first:** unit 6's dependency decision.
+   - **Coverage:** runtime `audio_tests.rs`; wasapi `records_parse_at_the_abi_offsets`, `stream_records_parse_at_the_abi_offsets`; `m9_mmdevice`, `m9_wasapi_hotplug` (no tone); `m9_audio_service`, `m9_wasapi` (go-ahead).
+8. **wasapi small ABI and client state.**
+   - **Files:** `AudioClientProperties`, `AudioClientActivationParams`, `PropertyKey`, `ClientState` (replacing `encode`/`decode`) in wasapi; mmdevapi `client.rs`, `activate.rs`, `store.rs`; winmm `com.rs`.
+   - **Sites:** ~35.
+   - **Coverage:** wasapi `client_tests.rs`, `activate_tests.rs`; `m9_mmdevice` (no tone); `m9_wasapi`, `m9_wasapi_activate`, `m9_wasapi_session` (go-ahead).
+   - **Overlap:** this pairs with §F unit 6.
+9. **winmm structs.**
+   - **Files:** `WaveHdr`, `MidiHdr` (packed, 112), `MmTime`, `TimeCaps`, `WaveOutCapsW`/`A` (packed) in crates/winmm; the duplicate `HDR_FLAGS`/`HDR_FLAGS_OFFSET` and `MMTIME_SIZE` merged. Guest winmm `wave.rs`, `sound.rs`, `mme.rs`, `midi.rs`, `time.rs`.
+   - **Sites:** 13 named + ~15 byte offsets.
+   - **Coverage:** winmm `wave_tests.rs` (`capabilities_records`), `mme_tests.rs`, `tests.rs`; `m9_winmm`, `m9_winmm_nodevice`, `m9_timer` (no tone); `m9_waveout`, `m9_playsound` (go-ahead).
+   - **Overlap:** this pairs with §F unit 4.
+10. **xaudio2 voice structs.**
+    - **Files:** packed `Xaudio2Buffer`, `BufferWma`, `SendDescriptor`, `VoiceSends`, `EffectDescriptor`, `EffectChain`, `VoiceDetails`, `VoiceState`, `FilterParameters`, `PerformanceData` in crates/xaudio2, replacing `layout.rs`'s modules and helpers. Host: runtime `xaudio2.rs` (10 uses). Guest: xaudio2_9 `voice.rs` (11), `engine.rs` (2).
+    - **Sites:** 36 byte offsets in the crate + 23 users.
+    - **Coverage:** xaudio2 `packed_layouts_round_trip`, `performance_data_layout`; runtime `dispatch/tests/xaudio2.rs`; `m9_xaudio2_freed`, `m9_xaudio2_stress` (no tone); `m9_xaudio2` (go-ahead).
+11. **xaudio2 effects and X3DAudio.**
+    - **Files:** packed `XapoRegistrationProperties`, `VolumeMeterLevels`, `ReverbParameters`/`ReverbParameters28`, `EchoParameters`/`EchoInitData`; X3DAudio `DistanceCurve`, `Cone`, `Listener`, `Emitter`, `DspSettings`, with the handle kept as `[u8; 20]`. Host: runtime `xaudio2/fx.rs` (~38 uses). Guest: xaudio2_9 `effect.rs`, `lib.rs`.
+    - **Sites:** ~70.
+    - **Coverage:** xaudio2 tests, runtime `dispatch/tests/xaudio2.rs`; `m9_xaudio2` (go-ahead).
+    - **Split:** the effects and X3D can be two commits.
+
+### Surprises and questions
+- **Packing (main risk).**
+  - **Which headers:** every SDK header behind the audio crates' ABI layouts is `#pragma pack(1)`: `xaudio2.h`, `xaudio2fx.h`, `xapo.h`, `x3daudio.h`, `mmreg.h` (WAVEFORMATEX) and `mmsystem.h` (WAVEHDR, MIDIHDR, WAVEOUTCAPS).
+  - **The gap in ruling 5:** it says these stay in their crates "as `#[repr(C)]` with asserts". Plain `repr(C)` would silently move fields:
+    - XAUDIO2_BUFFER.pContext 36→40;
+    - SEND_DESCRIPTOR.pOutputVoice 4→8;
+    - VOICE_SENDS/EFFECT_CHAIN pointer 4→8;
+    - VOICE_STATE.SamplesPlayed 12→16;
+    - VOLUMEMETER_LEVELS 20→24;
+    - DISTANCE_CURVE 12→16;
+    - MIDIHDR 112→120;
+    - WAVEFORMATEX 18→20.
+  - **What they must be:** `#[repr(C, packed)]`. Fields then cannot be borrowed, so `GuestPtr` projections need `read_unaligned`/`write_unaligned`.
+  - **Asserts:** each size and offset assert must be written from today's constants, not derived from the new struct.
+- **Operation-114 records** (the second risk).
+  - **Defined three times:** `docs/abi.md`, `nt_types::window::audio` (sizes), and wasapi (sizes and offsets).
+  - **Offsets twice:** runtime `audio.rs` writes them by literal, and wasapi reads them by literal.
+  - **Checks:** only the sizes are cross-checked, in mmdevapi. A field moved on one side passes ci unless `audio_tests.rs` and wasapi's tests happen to cover that field.
+  - **Fields only the host writes:** the STATUS record has fields wasapi ignores (56, 64-79, 80, 96-127), and the OPEN record has `min` at 12 and `max` at 16.
+- **WAVEFORMATEX(TENSIBLE) has five copies:**
+  - wasapi `format.rs` (parse and build);
+  - winmm `wave.rs` (parse and build);
+  - xaudio2 `format.rs` (parse, plus the ADPCM form);
+  - xaudio2 `effect.rs` `format_answer` (parse and build);
+  - guest xaudio2_9 `engine.rs` `float_format` (build).
+
+  `WAVEFORMATEX_SIZE`/`EXTENSIBLE_SIZE` are themselves in both wasapi and xaudio2. Ruling 5 wants one `nt_types::abi` struct, but the three audio crates are "no_std, no dependency". **Question:** add `nt-types` as a dependency, or make wasapi the owner?
+- **Duplicates in the audio crates (value level):**
+  - `wasapi::hr` and `xaudio2::hr` (`S_OK`, `E_NOTIMPL`, `E_NOINTERFACE`, `E_POINTER`, `E_FAIL`, `E_OUTOFMEMORY`, `E_INVALIDARG`, `E_NOTFOUND`/`E_NOT_FOUND`);
+  - the `guid::of` helper and `Guid = [u8; 16]`, in both;
+  - winmm `mme::HDR_FLAGS_OFFSET` = `wave::HDR_FLAGS`, and `mme::HDR_PREPARED` = `wave::WHDR_PREPARED`;
+  - winmm `CALLBACK_TYPEMASK`/`CALLBACK_WINDOW` in both `mme.rs` and `wave.rs`;
+  - winmm `MMTIME_SIZE` and `TIME_MS` in both `time.rs` and `wave.rs`.
+
+  The `AC_*`/`RC_*` IAudioClient slots that ruling 5 wants merged have no home in my crates. wasapi (which already owns the GUIDs) is the natural one.
+- **The crate structs are not the single source.**
+  - xaudio2 `Send::read`, `List::read` and `Buffer::write` are used only by tests: guest `voice.rs` reads sends and chains straight from program memory with `layout::*` offsets.
+  - `XAUDIO2_PERFORMANCE_DATA` has two writers: the host writes the whole struct, then the guest overwrites `LATENCY` and `GLITCHES`.
+- **Host/guest pairs spelled twice in nt-types.**
+  - **`input_header`:** kernelbase sends `[flags, iosb]` as `[u64; 2]` with a literal size 16, and nt-layer reads it through `ih::`.
+  - **`read_header`:** its reserved word at 12 is checked by literal.
+  - **`window::record`:** read and written mostly as `[u64; 8]` by index, so a struct changes more sites than the named offsets suggest.
+- **layout.rs duplicates elsewhere.** No constant module in `crates/` or `guest-dlls/` repeats a `nt_types::layout` module wholesale; I checked every integer const by name and value against every layout module. The value-level repeats are:
+  - `PAGE_SIZE`/`ALLOCATION_GRANULARITY`: `crates/pe/src/lib.rs:47,49`;
+  - `create_process`'s `STARTF_USESTDHANDLES`: kernelbase `process.rs:77`, ucrtbase `process.rs:63`;
+  - `DETACHED_PROCESS` and `CREATE_UNICODE_ENVIRONMENT`: ucrtbase `process.rs:59-60`;
+  - `MAX_RUNTIME_DATA`: runtime `children.rs:45`, loader `process.rs:245`;
+  - `CREATE_SUSPENDED` 0x4: kernelbase `thread.rs:21`, ucrtbase `thread.rs:18`, winmm `timer.rs:32`, `worker.rs:30`. This is not `nt_types::sync::thread::CREATE_SUSPENDED` (0x01, the NT flag);
+  - `memory_basic_information::PROTECT`: ntdll `delayload.rs:34` `MBI_PROTECT` (§D);
+  - `context::RIP`/`XMM0`: ucrtbase `math/primitive_exports.rs:156,158` (§E).
+
+  Outside layout.rs, the one nt-types duplicate is `window::audio` against wasapi.
+- **SDK checks.** All of these check out:
+  - every audio size and offset: XAUDIO2 structs, XAPO 1068, reverb 57/52, meter 20, X3DAudio (listener 56, emitter 128, DSP 56, curve 12), WAVEOUTCAPS 84/52, MIDIHDR 112 (packed), WAVEHDR 48, MMTIME 12, TIMECAPS 8, AudioClientProperties 16/12, AUDIOCLIENT_ACTIVATION_PARAMS 12;
+  - nt-types' console (CSBI_EX 96), section, thread, IO-completion, notify and pipe layouts, against the SDK and phnt.
+- **Observable behaviour.**
+  - **GetVoiceState** with `XAUDIO2_VOICE_NOSAMPLESPLAYED` writes only the first 12 bytes; a typed write must keep that.
+  - **`X3DAUDIO_HANDLE`'s interior** (mask, channel count, ..., in F3DAudio's order) is minwine's private layout inside the program's 20 bytes. Keep it a byte array the host fills.
+  - **The wasapi `ClientState`** sits in a COM object the program holds, so it must stay a `GuestPtr` field (ruling 1).
+- **Ruling 8, from my side.** The console request blocks are confirmed as shared, with nt-layer `console/input.rs` the reader. Add the platform wire (D230-D232), the user32 bridge args and record (D233), the op-114 records (D475/D480/D481), the fastsync arena (D421/D423), `CopyRangeInput` (D302) and `EnumFontRecord` (I did not look up its D entry) to its list of shared layouts that need a named struct.

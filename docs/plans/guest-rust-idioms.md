@@ -206,6 +206,10 @@ written first.
    The audit is `docs/plans/guest-rust-idioms-step7-audit.md`
    (2026-12-03): its counts, the rulings the step's D entry settles,
    the defects it found and the order of the units.
+   Its part 2 covers the layouts defined or handled in `crates/` (shared
+   no_std crates, host crates and their byte buffers), which part 1
+   missed, and corrects rulings 5 (packed SDK headers, one definition for
+   both sides) and 8.
 
 Steps 2 to 4 are small and unblock everything else. Step 7 is most of the
 effort.
