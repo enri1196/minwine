@@ -3142,7 +3142,7 @@ Remaining limitations / external blockers / follow-up owners: D673 items 4 and 5
 Finished UTC and final revision or working-tree diff hash: 2026-12-02T22:45Z; code final at 3f8c7666 (release ci above); the native evidence at 4de036f8; the close-out records in the commit that marks this task [DONE].
 ```
 
-### Task 42 [TODO] — Complete deferred CRT process/pipe wrappers and aliases
+### Task 42 [PROGRESS] — Complete deferred CRT process/pipe wrappers and aliases
 
 **Dependencies:** 15, 20, 40. **Primary files:** UCRT/msvcrt process/low-I/O/modules;
 kernelbase process/pipe helpers; guest exports and the exact M9 scope ledger.
@@ -3177,6 +3177,21 @@ policy tests; native CRT comparisons and old CRT suite.
 - [ ] Every assigned process/pipe/module/alias export has a traced implementation and test.
 - [ ] CRT/NT descriptor, argument, wait and errno contracts are independently verified.
 - [ ] Shell-command support is real and explicit; no Linux-shell substitution hides a gap.
+
+```text
+Execution record
+Owner / agent / session: Claude Code (Opus 5.5), the session that closed Task 41 (local session e720b3b1), at the user's direction; implementation batches in Opus/high subagents, reviewed and verified by this session.
+Claimed UTC: 2026-12-03T08:40Z
+Starting branch, HEAD and worktree changes: master at 56e14cc2 (Task 41 [DONE]), clean worktree.
+Dependency evidence checked: Tasks 15, 20 and 40 are [DONE] in this file.
+Decision entries and scope-ledger rows: 140 T42 rows of docs/m9-api-scope.tsv (rule process-crt, family crt-process): 64 M9 (the _o_ twins, _cwait, _pipe, _loaddll, _unloaddll, _getdllprocaddr), 76 later (plain spawn/exec, _popen, _wpopen, _pclose, system, _wsystem); 138 missing, 2 tested (_execute_onexit_table). Decisions: to be recorded (D674 onward) before the code they govern.
+Changed files / exported APIs: in progress.
+Commands, exit codes and log paths: in progress; evidence under target/m9/task-42/.
+Windows / compositor / hardware evidence and exact versions: in progress.
+Benchmark baseline and result, if applicable: not applicable; no performance claim.
+Remaining limitations / external blockers / follow-up owners: in progress.
+Finished UTC and final revision or working-tree diff hash: not finished.
+```
 
 ### Task 43 [TODO] — Integrate modern Wayland capabilities and publish the M10 surface contract
 
