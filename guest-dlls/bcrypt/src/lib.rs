@@ -60,7 +60,7 @@ use cng::status::*;
 use cng::{fips, object, random, tag};
 use core::sync::atomic::{AtomicU64, Ordering};
 use imports::{self as im, HeapBlock, SecretBlock};
-use nt_types::abi::{ObjectAttributes, UnicodeString};
+use nt_types::abi::{IoStatusBlock, ObjectAttributes, UnicodeString};
 
 guest_common::dll_entry!();
 
@@ -466,7 +466,7 @@ fn device() -> Result<u64, u32> {
     }
     let mut name = UnicodeString::counted(CNG_DEVICE.as_ptr() as u64, CNG_DEVICE.len());
     let mut oa = ObjectAttributes::new(ptr::addr_of(&mut name), OBJ_CASE_INSENSITIVE);
-    let mut iosb = [0u64; 2];
+    let mut iosb = IoStatusBlock::default();
     let mut opened = 0u64;
     let st = im::NtOpenFile(
         ptr::addr_of(&mut opened),
@@ -522,7 +522,7 @@ pub extern "system" fn BCryptGenRandom(h: u64, buffer: u64, len: u32, flags: u32
         Err(e) => return e,
     };
     for (off, n) in random::requests(len) {
-        let mut iosb = [0u64; 2];
+        let mut iosb = IoStatusBlock::default();
         let st = im::NtDeviceIoControlFile(
             dev,
             0,

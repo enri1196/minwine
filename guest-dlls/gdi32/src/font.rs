@@ -6,8 +6,8 @@
 
 use crate::imports::{self as k, VirtualRegion};
 use crate::{call, call_e, ptr};
+use nt_types::abi::{IoStatusBlock, ObjectAttributes, UnicodeString};
 use nt_types::file::{OBJ_CASE_INSENSITIVE, access, info_class, options, share};
-use nt_types::layout::object_attributes as oa;
 use nt_types::window::{self as op, gdi_text as t};
 
 const GDI_ERROR: u32 = 0xFFFF_FFFF;
@@ -25,15 +25,12 @@ impl Drop for File {
 
 /// The DOS path `name` opened for reading through its NT path.
 fn open(name: u64) -> Option<File> {
-    let mut nt = [0u64; 2];
+    let mut nt = UnicodeString::default();
     if k::RtlDosPathNameToNtPathName_U(name, ptr::addr_of(&mut nt), 0, 0) == 0 {
         return None;
     }
-    let mut attrs = [0u8; oa::SIZE];
-    attrs[oa::LENGTH..oa::LENGTH + 4].copy_from_slice(&(oa::SIZE as u32).to_le_bytes());
-    attrs[oa::OBJECT_NAME..oa::OBJECT_NAME + 8].copy_from_slice(&ptr::addr_of(&mut nt).to_le_bytes());
-    attrs[oa::ATTRIBUTES..oa::ATTRIBUTES + 4].copy_from_slice(&OBJ_CASE_INSENSITIVE.to_le_bytes());
-    let (mut handle, mut iosb) = (0u64, [0u64; 2]);
+    let mut attrs = ObjectAttributes::new(ptr::addr_of(&mut nt), OBJ_CASE_INSENSITIVE);
+    let (mut handle, mut iosb) = (0u64, IoStatusBlock::default());
     let st = k::NtOpenFile(
         ptr::addr_of(&mut handle),
         access::FILE_GENERIC_READ,
@@ -49,7 +46,7 @@ fn open(name: u64) -> Option<File> {
 /// The whole of `file` in fresh pages, and its size.
 fn read_all(file: &File) -> Option<(VirtualRegion, u64)> {
     // FILE_STANDARD_INFORMATION: AllocationSize, EndOfFile, ...
-    let (mut info, mut iosb) = ([0u64; 3], [0u64; 2]);
+    let (mut info, mut iosb) = ([0u64; 3], IoStatusBlock::default());
     let st = k::NtQueryInformationFile(
         file.0,
         ptr::addr_of(&mut iosb),
@@ -65,12 +62,12 @@ fn read_all(file: &File) -> Option<(VirtualRegion, u64)> {
     let base = pages.addr();
     let mut done = 0u64;
     while done < len {
-        let mut iosb = [0u64; 2];
+        let mut iosb = IoStatusBlock::default();
         let st = k::NtReadFile(file.0, 0, 0, 0, ptr::addr_of(&mut iosb), base + done, (len - done) as u32, 0, 0);
-        if st != 0 || iosb[1] == 0 {
+        if st != 0 || iosb.information == 0 {
             return None;
         }
-        done += iosb[1];
+        done += iosb.information;
     }
     Some((pages, len))
 }

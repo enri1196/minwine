@@ -245,6 +245,152 @@ pub fn bytes_mut<'a>(addr: u64, n: usize) -> &'a mut [u8] {
     unsafe { core::slice::from_raw_parts_mut(addr as *mut u8, n) }
 }
 
+// ------------------------------------------------------------ typed pointers (D673 item 5)
+
+/// A type any bit pattern of its size is a value of: what [`GuestPtr`]
+/// reads out of guest memory, which holds whatever the guest wrote.
+///
+/// # Safety
+///
+/// Every bit pattern of `size_of::<Self>()` bytes must be a valid `Self`:
+/// no `bool`, `char`, enum, reference or `NonNull` inside, nor padding
+/// that a read would have to leave undefined.
+pub unsafe trait Pod: Copy {}
+
+macro_rules! pod {
+    ($($t:ty),* $(,)?) => { $(
+        // SAFETY: a primitive integer or float, or an `nt_types::abi`
+        // `#[repr(C)]` struct of integer fields only: every bit pattern of
+        // each field is valid, and its padding is part of no field.
+        unsafe impl Pod for $t {}
+    )* };
+}
+
+pod!(u8, u16, u32, u64, u128, i8, i16, i32, i64, i128, f32, f64);
+pod!(
+    nt_types::abi::UnicodeString,
+    nt_types::abi::AnsiString,
+    nt_types::abi::ObjectAttributes,
+    nt_types::abi::IoStatusBlock,
+);
+
+// SAFETY: an array of `Pod` values is `Pod`.
+unsafe impl<T: Pod, const N: usize> Pod for [T; N] {}
+
+/// The address of a `T` in guest memory: a `u64`, as the ABI passes it,
+/// with the type it points to. It neither owns nor borrows the memory, and
+/// no Rust reference is ever formed over it: [`read`](Self::read) and
+/// [`write`](Self::write) copy the value out and in, unaligned, under the
+/// guest-pointer contract above (a bad address faults in the guest, as on
+/// Windows).
+///
+/// A field is reached with [`field!`](crate::field), whose offset
+/// `offset_of!` computes from `T`'s `#[repr(C)]` definition.
+#[repr(transparent)]
+pub struct GuestPtr<T> {
+    addr: u64,
+    // `fn() -> T`: neither owns a `T` nor borrows one, and is `Send`/`Sync`
+    // as the `u64` it is.
+    _t: PhantomData<fn() -> T>,
+}
+
+impl<T> Clone for GuestPtr<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for GuestPtr<T> {}
+
+impl<T> PartialEq for GuestPtr<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.addr == other.addr
+    }
+}
+
+impl<T> Eq for GuestPtr<T> {}
+
+impl<T> fmt::Debug for GuestPtr<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "GuestPtr({:#x})", self.addr)
+    }
+}
+
+impl<T> GuestPtr<T> {
+    /// The `T` at `addr`.
+    pub const fn new(addr: u64) -> GuestPtr<T> {
+        GuestPtr { addr, _t: PhantomData }
+    }
+
+    /// The address of a local, to pass to a function that fills it in
+    /// (as [`addr_of`] does for a bare `u64`).
+    pub fn of(v: &mut T) -> GuestPtr<T> {
+        GuestPtr::new(v as *mut T as u64)
+    }
+
+    /// NULL.
+    pub const fn null() -> GuestPtr<T> {
+        GuestPtr::new(0)
+    }
+
+    pub const fn addr(self) -> u64 {
+        self.addr
+    }
+
+    pub const fn is_null(self) -> bool {
+        self.addr == 0
+    }
+
+    /// The `n`th `T` after this one (`p + n` in C).
+    pub const fn add(self, n: usize) -> GuestPtr<T> {
+        GuestPtr::new(self.addr.wrapping_add((n * size_of::<T>()) as u64))
+    }
+
+    /// The same address, as a pointer to a `U`.
+    pub const fn cast<U>(self) -> GuestPtr<U> {
+        GuestPtr::new(self.addr)
+    }
+
+    /// The field `offset` bytes in; `_field` only names its type. Use
+    /// [`field!`](crate::field), which computes both from the definition.
+    #[doc(hidden)]
+    pub const fn project<F>(self, offset: usize, _field: fn(&T) -> &F) -> GuestPtr<F> {
+        GuestPtr::new(self.addr.wrapping_add(offset as u64))
+    }
+}
+
+impl<T: Pod> GuestPtr<T> {
+    /// Copy the `T` out of guest memory.
+    pub fn read(self) -> T {
+        // SAFETY: guest-pointer contract above; any bit pattern is a `T`
+        // (`Pod`), and the read is unaligned.
+        unsafe { core::ptr::read_unaligned(self.addr as *const T) }
+    }
+
+    /// Copy `v` into guest memory.
+    pub fn write(self, v: T) {
+        // SAFETY: guest-pointer contract above; the write is unaligned.
+        unsafe { core::ptr::write_unaligned(self.addr as *mut T, v) }
+    }
+}
+
+impl<T> From<GuestPtr<T>> for u64 {
+    fn from(p: GuestPtr<T>) -> u64 {
+        p.addr
+    }
+}
+
+/// `field!(p, Struct.member)`: the [`GuestPtr`] to `member` of the `Struct`
+/// that `p` (a `GuestPtr<Struct>`) points to, its offset taken from the
+/// `#[repr(C)]` definition with `offset_of!` (`&p->member` in C).
+#[macro_export]
+macro_rules! field {
+    ($p:expr, $s:ident . $f:ident) => {{
+        let p: $crate::ptr::GuestPtr<$s> = $p;
+        p.project(core::mem::offset_of!($s, $f), |s: &$s| &s.$f)
+    }};
+}
+
 // ------------------------------------------------------------ atomics (M6)
 //
 // The synchronization objects of the guest DLLs (critical sections, SRW

@@ -32,6 +32,7 @@
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use nt_types::abi::IoStatusBlock;
 use nt_types::{Handle, NtStatus};
 
 use crate::heap::HeapBlock;
@@ -1257,7 +1258,7 @@ fn io_port() -> u64 {
 /// started is ignored (documented, StartThreadpoolIo).
 extern "system" fn io_thread(port: u64) -> u32 {
     loop {
-        let (mut key, mut ctx, mut iosb) = (0u64, 0u64, [0u64; 2]);
+        let (mut key, mut ctx, mut iosb) = (0u64, 0u64, IoStatusBlock::default());
         let s = stubs::NtRemoveIoCompletion(port, addr_of(&mut key), addr_of(&mut ctx), addr_of(&mut iosb), 0);
         if s != 0 {
             if s == NtStatus::ABANDONED_WAIT_0.to_raw() {
@@ -1285,7 +1286,7 @@ extern "system" fn io_thread(port: u64) -> u32 {
             release(o);
             continue;
         }
-        if !enqueue(o, ctx, iosb[0] & 0xFFFF_FFFF, iosb[1]) {
+        if !enqueue(o, ctx, iosb.status & 0xFFFF_FFFF, iosb.information) {
             // Out of memory: the callback cannot run; its count and
             // reference go.
             done_pending(o);
@@ -1329,7 +1330,7 @@ pub extern "system" fn TpAllocIoCompletion(out: u64, file: u64, callback: u64, c
         NtStatus::INSUFFICIENT_RESOURCES.to_raw()
     } else {
         let mut info = [port, o];
-        let mut iosb = [0u64; 2];
+        let mut iosb = IoStatusBlock::default();
         stubs::NtSetInformationFile(
             file,
             addr_of(&mut iosb),

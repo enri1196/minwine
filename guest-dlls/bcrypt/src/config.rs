@@ -27,7 +27,7 @@ use cng::config::resolve::{self, Request};
 use cng::config::{self, Image, Interface, OBJECT_NAME_NOT_FOUND, Registration, Registry, W};
 use cng::status::*;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use nt_types::abi::{AnsiString, ObjectAttributes, UnicodeString};
+use nt_types::abi::{AnsiString, IoStatusBlock, ObjectAttributes, UnicodeString};
 
 const KEY_QUERY_VALUE: u32 = 0x1;
 const KEY_SET_VALUE: u32 = 0x2;
@@ -429,11 +429,11 @@ const TIMEOUT: u32 = 0x102;
 extern "system" fn watcher(_: u64) -> u32 {
     let keys = [notify_key(&CONFIGURATION), notify_key(&PROVIDERS)];
     let mut events = [0u64; 2];
-    let mut iosb = [[0u64; 2]; 2];
+    let mut iosb = [IoStatusBlock::default(); 2];
     for e in &mut events {
         im::NtCreateEvent(ptr::addr_of(e), EVENT_ALL_ACCESS, 0, SYNCHRONIZATION_EVENT, 0);
     }
-    let arm = |i: usize, iosb: &mut [[u64; 2]; 2]| {
+    let arm = |i: usize, iosb: &mut [IoStatusBlock; 2]| {
         if let Some(k) = keys[i] {
             im::NtNotifyChangeKey(k, events[i], 0, 0, ptr::addr_of(&mut iosb[i]), NOTIFY_ANY, 1, 0, 0, 1);
         }

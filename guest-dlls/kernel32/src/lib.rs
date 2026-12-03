@@ -16,6 +16,7 @@ pub mod resupdate;
 pub mod uilang;
 
 use guest_common::ptr;
+use nt_types::abi::IoStatusBlock;
 
 use crate::imports::HeapBlock;
 
@@ -95,7 +96,7 @@ const FSCTL_MINWINE_PIPE_SERVER_ATTRIBUTE: u32 = 0x0011_2000;
 /// `out` (`out_len` 0 for a NULL output, which is ERROR_INSUFFICIENT_BUFFER,
 /// npipe-id probe run r2 client-pid-null-out); TRUE or FALSE with the error.
 fn attribute(h: u64, code: u32, name: &[u8], out: u64, out_len: u32) -> u32 {
-    let mut iosb = [0u64; 2];
+    let mut iosb = IoStatusBlock::default();
     let s = imports::NtFsControlFile(
         h,
         0,
