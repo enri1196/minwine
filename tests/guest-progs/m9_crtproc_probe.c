@@ -183,6 +183,9 @@ static void emit(const char *s, size_t n) {
     WriteFile(out_h, s, (DWORD)n, &w, NULL);
 }
 
+/// The key (first word) of the last line printed: a crash names it.
+static char last_key_[96] = "none";
+
 static void obs(const char *fmt, ...) {
     int n = 8;
     memcpy(line_, "observe ", 8);
@@ -196,6 +199,12 @@ static void obs(const char *fmt, ...) {
         m = (int)(sizeof line_ - 2) - n;
     line_[n + m] = '\n';
     emit(line_, (size_t)(n + m + 1));
+    int k = 0;
+    while (k < m && k < (int)sizeof last_key_ - 1 && line_[n + k] != ' ' && line_[n + k] != '\n') {
+        last_key_[k] = line_[n + k];
+        k++;
+    }
+    last_key_[k] = 0;
 }
 
 static char sbuf_[8][16384];
@@ -653,6 +662,18 @@ static DWORD WINAPI child_watchdog(void *arg) {
     Sleep(30000);
     TerminateProcess(GetCurrentProcess(), 0x7ffe);
     return 0;
+}
+
+/// Run one family; an exception ends only that family (run r1 lost every
+/// family after env to one): "observe <family>-crash code=<code>
+/// after=<key of the last line>".
+static void guarded(const char *name, void (*f)(void)) {
+    __try {
+        f();
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        obs("%s-crash code=0x%08lx after=%s", name, (unsigned long)GetExceptionCode(), last_key_);
+        env_restore();
+    }
 }
 
 static void family(const char *name) {
@@ -1216,10 +1237,6 @@ static void fam_env(void) {
         argv[keyat] = "env-dup";
         CALL(x, p_spawnve(_P_WAIT, selfa, argv, du));
         obs("env-dup %s", fmt_res(x));
-        const char *ne[] = {"M9P_NOEQ", "=", "M9P_OK=ok", NULL};
-        argv[keyat] = "env-noeq";
-        CALL(x, p_spawnve(_P_WAIT, selfa, argv, ne));
-        obs("env-noeq %s", fmt_res(x));
     } else
         obs("env-all _spawnve absent");
     if (p_wspawnve) {
@@ -1229,6 +1246,14 @@ static void fam_env(void) {
         obs("env-wide %s", fmt_res(x));
     } else
         obs("env-wide _wspawnve absent");
+    // Last: r1 ended the probe with an access violation right after this
+    // call's line (before env-wide's), so it runs after env-wide.
+    if (p_spawnve) {
+        const char *na[] = {selfa, "@env", "env-noeq", NULL};
+        const char *ne[] = {"M9P_NOEQ", "=", "M9P_OK=ok", NULL};
+        CALL(x, p_spawnve(_P_WAIT, selfa, na, ne));
+        obs("env-noeq %s", fmt_res(x));
+    }
     _putenv("M9P_PUT=");
     _putenv("M9P_WPUT=");
     SetEnvironmentVariableW(L"M9P_OS", NULL);
@@ -2304,20 +2329,20 @@ int main(int argc, char **argv) {
     _wputenv(L"M9CP_ROOT=1");
     obs("probe-start comspec=%s path=%s pathext=%s console=%s", saved_comspec ? "set" : "unset",
         saved_path ? "set" : "unset", saved_pathext ? "set" : "unset", console_state());
-    fam_exports();
-    fam_argv();
-    fam_env();
-    fam_modes();
-    fam_exec();
-    fam_search();
-    fam_errno();
-    fam_fdinherit();
-    fam_pipe();
-    fam_interp();
-    fam_popen();
-    fam_nocomspec();
-    fam_dll();
-    fam_twins();
+    guarded("exports", fam_exports);
+    guarded("argv", fam_argv);
+    guarded("env", fam_env);
+    guarded("modes", fam_modes);
+    guarded("exec", fam_exec);
+    guarded("search", fam_search);
+    guarded("errno", fam_errno);
+    guarded("fdinherit", fam_fdinherit);
+    guarded("pipe", fam_pipe);
+    guarded("interp", fam_interp);
+    guarded("popen", fam_popen);
+    guarded("nocomspec", fam_nocomspec);
+    guarded("dll", fam_dll);
+    guarded("twins", fam_twins);
     family("cleanup");
     env_restore();
     rmtree(scrw);

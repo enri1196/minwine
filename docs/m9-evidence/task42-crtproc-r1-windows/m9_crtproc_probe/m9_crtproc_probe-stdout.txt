@@ -1,0 +1,297 @@
+observe probe-start comspec=set path=set pathext=set console=no
+observe exports-ucrtbase-_cwait ucrtbase.dll
+observe exports-ucrtbase-_execl ucrtbase.dll
+observe exports-ucrtbase-_execle ucrtbase.dll
+observe exports-ucrtbase-_execlp ucrtbase.dll
+observe exports-ucrtbase-_execlpe ucrtbase.dll
+observe exports-ucrtbase-_execute_onexit_table ucrtbase.dll
+observe exports-ucrtbase-_execv ucrtbase.dll
+observe exports-ucrtbase-_execve ucrtbase.dll
+observe exports-ucrtbase-_execvp ucrtbase.dll
+observe exports-ucrtbase-_execvpe ucrtbase.dll
+observe exports-ucrtbase-_getdllprocaddr ucrtbase.dll
+observe exports-ucrtbase-_loaddll ucrtbase.dll
+observe exports-ucrtbase-_o__cwait ucrtbase.dll
+observe exports-ucrtbase-_o__execute_onexit_table ucrtbase.dll
+observe exports-ucrtbase-_o__execv ucrtbase.dll
+observe exports-ucrtbase-_o__execve ucrtbase.dll
+observe exports-ucrtbase-_o__execvp ucrtbase.dll
+observe exports-ucrtbase-_o__execvpe ucrtbase.dll
+observe exports-ucrtbase-_o__getdllprocaddr ucrtbase.dll
+observe exports-ucrtbase-_o__loaddll ucrtbase.dll
+observe exports-ucrtbase-_o__pclose ucrtbase.dll
+observe exports-ucrtbase-_o__pipe ucrtbase.dll
+observe exports-ucrtbase-_o__popen ucrtbase.dll
+observe exports-ucrtbase-_o__spawnv ucrtbase.dll
+observe exports-ucrtbase-_o__spawnve ucrtbase.dll
+observe exports-ucrtbase-_o__spawnvp ucrtbase.dll
+observe exports-ucrtbase-_o__spawnvpe ucrtbase.dll
+observe exports-ucrtbase-_o__unloaddll ucrtbase.dll
+observe exports-ucrtbase-_o__wexecv ucrtbase.dll
+observe exports-ucrtbase-_o__wexecve ucrtbase.dll
+observe exports-ucrtbase-_o__wexecvp ucrtbase.dll
+observe exports-ucrtbase-_o__wexecvpe ucrtbase.dll
+observe exports-ucrtbase-_o__wpopen ucrtbase.dll
+observe exports-ucrtbase-_o__wspawnv ucrtbase.dll
+observe exports-ucrtbase-_o__wspawnve ucrtbase.dll
+observe exports-ucrtbase-_o__wspawnvp ucrtbase.dll
+observe exports-ucrtbase-_o__wspawnvpe ucrtbase.dll
+observe exports-ucrtbase-_o__wsystem ucrtbase.dll
+observe exports-ucrtbase-_o_system ucrtbase.dll
+observe exports-ucrtbase-_pclose ucrtbase.dll
+observe exports-ucrtbase-_pipe ucrtbase.dll
+observe exports-ucrtbase-_popen ucrtbase.dll
+observe exports-ucrtbase-_spawnl ucrtbase.dll
+observe exports-ucrtbase-_spawnle ucrtbase.dll
+observe exports-ucrtbase-_spawnlp ucrtbase.dll
+observe exports-ucrtbase-_spawnlpe ucrtbase.dll
+observe exports-ucrtbase-_spawnv ucrtbase.dll
+observe exports-ucrtbase-_spawnve ucrtbase.dll
+observe exports-ucrtbase-_spawnvp ucrtbase.dll
+observe exports-ucrtbase-_spawnvpe ucrtbase.dll
+observe exports-ucrtbase-_unloaddll ucrtbase.dll
+observe exports-ucrtbase-_wexecl ucrtbase.dll
+observe exports-ucrtbase-_wexecle ucrtbase.dll
+observe exports-ucrtbase-_wexeclp ucrtbase.dll
+observe exports-ucrtbase-_wexeclpe ucrtbase.dll
+observe exports-ucrtbase-_wexecv ucrtbase.dll
+observe exports-ucrtbase-_wexecve ucrtbase.dll
+observe exports-ucrtbase-_wexecvp ucrtbase.dll
+observe exports-ucrtbase-_wexecvpe ucrtbase.dll
+observe exports-ucrtbase-_wpopen ucrtbase.dll
+observe exports-ucrtbase-_wspawnl ucrtbase.dll
+observe exports-ucrtbase-_wspawnle ucrtbase.dll
+observe exports-ucrtbase-_wspawnlp ucrtbase.dll
+observe exports-ucrtbase-_wspawnlpe ucrtbase.dll
+observe exports-ucrtbase-_wspawnv ucrtbase.dll
+observe exports-ucrtbase-_wspawnve ucrtbase.dll
+observe exports-ucrtbase-_wspawnvp ucrtbase.dll
+observe exports-ucrtbase-_wspawnvpe ucrtbase.dll
+observe exports-ucrtbase-_wsystem ucrtbase.dll
+observe exports-ucrtbase-system ucrtbase.dll
+observe exports-ucrtbase-count present=70 absent=0
+observe exports-private-l1-1-0-_o__cwait ucrtbase.dll
+observe exports-private-l1-1-0-_o__execute_onexit_table ucrtbase.dll
+observe exports-private-l1-1-0-_o__execv ucrtbase.dll
+observe exports-private-l1-1-0-_o__execve ucrtbase.dll
+observe exports-private-l1-1-0-_o__execvp ucrtbase.dll
+observe exports-private-l1-1-0-_o__execvpe ucrtbase.dll
+observe exports-private-l1-1-0-_o__getdllprocaddr ucrtbase.dll
+observe exports-private-l1-1-0-_o__loaddll ucrtbase.dll
+observe exports-private-l1-1-0-_o__pclose ucrtbase.dll
+observe exports-private-l1-1-0-_o__pipe ucrtbase.dll
+observe exports-private-l1-1-0-_o__popen ucrtbase.dll
+observe exports-private-l1-1-0-_o__spawnv ucrtbase.dll
+observe exports-private-l1-1-0-_o__spawnve ucrtbase.dll
+observe exports-private-l1-1-0-_o__spawnvp ucrtbase.dll
+observe exports-private-l1-1-0-_o__spawnvpe ucrtbase.dll
+observe exports-private-l1-1-0-_o__unloaddll ucrtbase.dll
+observe exports-private-l1-1-0-_o__wexecv ucrtbase.dll
+observe exports-private-l1-1-0-_o__wexecve ucrtbase.dll
+observe exports-private-l1-1-0-_o__wexecvp ucrtbase.dll
+observe exports-private-l1-1-0-_o__wexecvpe ucrtbase.dll
+observe exports-private-l1-1-0-_o__wpopen ucrtbase.dll
+observe exports-private-l1-1-0-_o__wspawnv ucrtbase.dll
+observe exports-private-l1-1-0-_o__wspawnve ucrtbase.dll
+observe exports-private-l1-1-0-_o__wspawnvp ucrtbase.dll
+observe exports-private-l1-1-0-_o__wspawnvpe ucrtbase.dll
+observe exports-private-l1-1-0-_o__wsystem ucrtbase.dll
+observe exports-private-l1-1-0-_o_system ucrtbase.dll
+observe exports-private-l1-1-0-count present=27 absent=0
+observe exports-process-l1-1-0-_cwait ucrtbase.dll
+observe exports-process-l1-1-0-_execl ucrtbase.dll
+observe exports-process-l1-1-0-_execle ucrtbase.dll
+observe exports-process-l1-1-0-_execlp ucrtbase.dll
+observe exports-process-l1-1-0-_execlpe ucrtbase.dll
+observe exports-process-l1-1-0-_execv ucrtbase.dll
+observe exports-process-l1-1-0-_execve ucrtbase.dll
+observe exports-process-l1-1-0-_execvp ucrtbase.dll
+observe exports-process-l1-1-0-_execvpe ucrtbase.dll
+observe exports-process-l1-1-0-_loaddll ucrtbase.dll
+observe exports-process-l1-1-0-_spawnl ucrtbase.dll
+observe exports-process-l1-1-0-_spawnle ucrtbase.dll
+observe exports-process-l1-1-0-_spawnlp ucrtbase.dll
+observe exports-process-l1-1-0-_spawnlpe ucrtbase.dll
+observe exports-process-l1-1-0-_spawnv ucrtbase.dll
+observe exports-process-l1-1-0-_spawnve ucrtbase.dll
+observe exports-process-l1-1-0-_spawnvp ucrtbase.dll
+observe exports-process-l1-1-0-_spawnvpe ucrtbase.dll
+observe exports-process-l1-1-0-_unloaddll ucrtbase.dll
+observe exports-process-l1-1-0-_wexecl ucrtbase.dll
+observe exports-process-l1-1-0-_wexecle ucrtbase.dll
+observe exports-process-l1-1-0-_wexeclp ucrtbase.dll
+observe exports-process-l1-1-0-_wexeclpe ucrtbase.dll
+observe exports-process-l1-1-0-_wexecv ucrtbase.dll
+observe exports-process-l1-1-0-_wexecve ucrtbase.dll
+observe exports-process-l1-1-0-_wexecvp ucrtbase.dll
+observe exports-process-l1-1-0-_wexecvpe ucrtbase.dll
+observe exports-process-l1-1-0-_wspawnl ucrtbase.dll
+observe exports-process-l1-1-0-_wspawnle ucrtbase.dll
+observe exports-process-l1-1-0-_wspawnlp ucrtbase.dll
+observe exports-process-l1-1-0-_wspawnlpe ucrtbase.dll
+observe exports-process-l1-1-0-_wspawnv ucrtbase.dll
+observe exports-process-l1-1-0-_wspawnve ucrtbase.dll
+observe exports-process-l1-1-0-_wspawnvp ucrtbase.dll
+observe exports-process-l1-1-0-_wspawnvpe ucrtbase.dll
+observe exports-process-l1-1-0-count present=35 absent=0
+observe exports-runtime-l1-1-0-_execute_onexit_table ucrtbase.dll
+observe exports-runtime-l1-1-0-_getdllprocaddr ucrtbase.dll
+observe exports-runtime-l1-1-0-_wsystem ucrtbase.dll
+observe exports-runtime-l1-1-0-system ucrtbase.dll
+observe exports-runtime-l1-1-0-count present=4 absent=0
+observe exports-stdio-l1-1-0-_pclose ucrtbase.dll
+observe exports-stdio-l1-1-0-_pipe ucrtbase.dll
+observe exports-stdio-l1-1-0-_popen ucrtbase.dll
+observe exports-stdio-l1-1-0-_wpopen ucrtbase.dll
+observe exports-stdio-l1-1-0-count present=4 absent=0
+observe argv-v-cmd <self>00200040006100720067007600200061007200670076002d0076002000740077006f00200077006f0072006400730020007400610062000900680065007200650020007100220075006f007400650020006200610063006b005c002200710020006200610063006b005c005c0022007100200074007200610069006c005c002000200078005c0079002000e9007400e900200065006e0064
+observe argv-v-cmdtext <self>\u0020@argv\u0020argv-v\u0020two\u0020words\u0020tab\u0009here\u0020q\u0022uote\u0020back\\\u0022q\u0020back\\\\\u0022q\u0020trail\\\u0020\u0020x\\y\u0020\u00e9t\u00e9\u0020end
+observe argv-v-argc 12
+observe argv-v-a0 <self>
+observe argv-v-a1 @argv
+observe argv-v-a2 argv-v
+observe argv-v-a3 two
+observe argv-v-a4 words
+observe argv-v-a5 tab
+observe argv-v-a6 here
+observe argv-v-a7 quote\x20back\x22q\x20back\\q
+observe argv-v-a8 trail\\
+observe argv-v-a9 x\\y
+observe argv-v-a10 \xe9t\xe9
+observe argv-v-a11 end
+observe argv-v-wargc 12 cfg=0
+observe argv-v-w0 <self>
+observe argv-v-w1 @argv
+observe argv-v-w2 argv-v
+observe argv-v-w3 two
+observe argv-v-w4 words
+observe argv-v-w5 tab
+observe argv-v-w6 here
+observe argv-v-w7 quote\u0020back\u0022q\u0020back\\q
+observe argv-v-w8 trail\\
+observe argv-v-w9 x\\y
+observe argv-v-w10 \u00e9t\u00e9
+observe argv-v-w11 end
+observe argv-v ret=0 errno=0 dos=0 gle=0 ih=0
+observe argv-v-arg0space-cmd 006d0079002000700072006f006700200040006100720067007600200061007200670076002d0076002d00610072006700300073007000610063006500200078
+observe argv-v-arg0space-cmdtext my\u0020prog\u0020@argv\u0020argv-v-arg0space\u0020x
+observe argv-v-arg0space-argc 5
+observe argv-v-arg0space-a0 my
+observe argv-v-arg0space-a1 prog
+observe argv-v-arg0space-a2 @argv
+observe argv-v-arg0space-a3 argv-v-arg0space
+observe argv-v-arg0space-a4 x
+observe argv-v-arg0space-wargc 5 cfg=0
+observe argv-v-arg0space-w0 my
+observe argv-v-arg0space-w1 prog
+observe argv-v-arg0space-w2 @argv
+observe argv-v-arg0space-w3 argv-v-arg0space
+observe argv-v-arg0space-w4 x
+observe argv-v-arg0space ret=0 errno=0 dos=0 gle=0 ih=0
+observe argv-v-arg0quoted-cmd 002200710075006f0074006500640030002200200040006100720067007600200061007200670076002d0076002d006100720067003000710075006f00740065006400200078
+observe argv-v-arg0quoted-cmdtext \u0022quoted0\u0022\u0020@argv\u0020argv-v-arg0quoted\u0020x
+observe argv-v-arg0quoted-argc 4
+observe argv-v-arg0quoted-a0 quoted0
+observe argv-v-arg0quoted-a1 @argv
+observe argv-v-arg0quoted-a2 argv-v-arg0quoted
+observe argv-v-arg0quoted-a3 x
+observe argv-v-arg0quoted-wargc 4 cfg=0
+observe argv-v-arg0quoted-w0 quoted0
+observe argv-v-arg0quoted-w1 @argv
+observe argv-v-arg0quoted-w2 argv-v-arg0quoted
+observe argv-v-arg0quoted-w3 x
+observe argv-v-arg0quoted ret=0 errno=0 dos=0 gle=0 ih=0
+observe argv-v-arg0empty ret=-1 errno=22 dos=0 gle=0 ih=1
+observe argv-ve-cmd <self>00200040006100720067007600200061007200670076002d00760065002000740077006f00200077006f0072006400730020007100220075006f007400650020006200610063006b005c005c00220071002000200065006e0064
+observe argv-ve-cmdtext <self>\u0020@argv\u0020argv-ve\u0020two\u0020words\u0020q\u0022uote\u0020back\\\\\u0022q\u0020\u0020end
+observe argv-ve-argc 7
+observe argv-ve-a0 <self>
+observe argv-ve-a1 @argv
+observe argv-ve-a2 argv-ve
+observe argv-ve-a3 two
+observe argv-ve-a4 words
+observe argv-ve-a5 quote\x20back\\q
+observe argv-ve-a6 end
+observe argv-ve-wargc 7 cfg=0
+observe argv-ve-w0 <self>
+observe argv-ve-w1 @argv
+observe argv-ve-w2 argv-ve
+observe argv-ve-w3 two
+observe argv-ve-w4 words
+observe argv-ve-w5 quote\u0020back\\q
+observe argv-ve-w6 end
+observe argv-ve ret=0 errno=0 dos=0 gle=0 ih=0
+observe argv-l-cmd <self>00200040006100720067007600200061007200670076002d006c002000740077006f00200077006f0072006400730020007100220075006f007400650020002000e900200065006e0064
+observe argv-l-cmdtext <self>\u0020@argv\u0020argv-l\u0020two\u0020words\u0020q\u0022uote\u0020\u0020\u00e9\u0020end
+observe argv-l-argc 6
+observe argv-l-a0 <self>
+observe argv-l-a1 @argv
+observe argv-l-a2 argv-l
+observe argv-l-a3 two
+observe argv-l-a4 words
+observe argv-l-a5 quote\x20\x20\xe9\x20end
+observe argv-l-wargc 6 cfg=0
+observe argv-l-w0 <self>
+observe argv-l-w1 @argv
+observe argv-l-w2 argv-l
+observe argv-l-w3 two
+observe argv-l-w4 words
+observe argv-l-w5 quote\u0020\u0020\u00e9\u0020end
+observe argv-l ret=0 errno=0 dos=0 gle=0 ih=0
+observe argv-wv-cmd <self>00200040006100720067007600200061007200670076002d00770076002000740077006f00200077006f0072006400730020007400610062000900680065007200650020007100220075006f007400650020006200610063006b005c005c0022007100200074007200610069006c005c0020002000e9007400e900204e2d65870020d83dde0000200065006e0064
+observe argv-wv-cmdtext <self>\u0020@argv\u0020argv-wv\u0020two\u0020words\u0020tab\u0009here\u0020q\u0022uote\u0020back\\\\\u0022q\u0020trail\\\u0020\u0020\u00e9t\u00e9\u0020\u4e2d\u6587\u0020\ud83d\ude00\u0020end
+observe argv-wv-argc 13
+observe argv-wv-a0 <self>
+observe argv-wv-a1 @argv
+observe argv-wv-a2 argv-wv
+observe argv-wv-a3 two
+observe argv-wv-a4 words
+observe argv-wv-a5 tab
+observe argv-wv-a6 here
+observe argv-wv-a7 quote\x20back\\q
+observe argv-wv-a8 trail\\
+observe argv-wv-a9 \xe9t\xe9
+observe argv-wv-a10 ??
+observe argv-wv-a11 ??
+observe argv-wv-a12 end
+observe argv-wv-wargc 13 cfg=0
+observe argv-wv-w0 <self>
+observe argv-wv-w1 @argv
+observe argv-wv-w2 argv-wv
+observe argv-wv-w3 two
+observe argv-wv-w4 words
+observe argv-wv-w5 tab
+observe argv-wv-w6 here
+observe argv-wv-w7 quote\u0020back\\q
+observe argv-wv-w8 trail\\
+observe argv-wv-w9 \u00e9t\u00e9
+observe argv-wv-w10 \u4e2d\u6587
+observe argv-wv-w11 \ud83d\ude00
+observe argv-wv-w12 end
+observe argv-wv ret=0 errno=0 dos=0 gle=0 ih=0
+observe env-parent eqvars=0
+observe env-null-var M9P_OS=os-only
+observe env-null-var M9P_PUT=put
+observe env-null-var M9P_WPUT=\u00e9\u4e2d
+observe env-null-count 161 sorted=yes
+observe env-null ret=0 errno=0 dos=0 gle=0 ih=0
+observe env-explicit-var M9P_Z=z
+observe env-explicit-var M9P_A=a
+observe env-explicit-var m9p_lower=l
+observe env-explicit-var M9P_NA=\u00e9
+observe env-explicit-eq =Q: new
+observe env-explicit-var M9P_SP=with\u0020space
+observe env-explicit-count 7 sorted=no
+observe env-explicit-order M9P_Z,M9P_A,m9p_lower,M9P_NA,=Q:,M9P_SP,SystemRoot
+observe env-explicit ret=0 errno=0 dos=0 gle=0 ih=0
+observe env-empty-count 1 sorted=yes
+observe env-empty-order SystemRoot
+observe env-empty ret=0 errno=0 dos=0 gle=0 ih=0
+observe env-dup-var M9P_D=1
+observe env-dup-var M9P_D=2
+observe env-dup-var m9p_d=3
+observe env-dup-var M9P_E=e
+observe env-dup-count 5 sorted=yes
+observe env-dup-order M9P_D,M9P_D,m9p_d,M9P_E,SystemRoot
+observe env-dup ret=0 errno=0 dos=0 gle=0 ih=0
+observe env-noeq ret=-1 errno=22 dos=87 gle=6 ih=0
