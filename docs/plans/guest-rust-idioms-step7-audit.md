@@ -982,6 +982,7 @@ Each unit is one commit. The site counts include the layout-module uses that bec
    - Sites: 16 constants and 41 literal sites; slice callers 94 and 133.
    - Needs first: `ActivationContextStack`, `RtlActivationContextStackFrame`, the five `ACTIVATION_CONTEXT_*_INFORMATION` structs and `ActCtxSectionKeyedData`. `obj` becomes `Box<ActCtxObject, ProcessHeap>`, and the blob size comes from a `manifest::blob` const.
    - Cases: `m9_actctx`, `m9_com`, `k32_pool` (`TrySubmitThreadpoolCallback` with an activation context).
+   - Planned in detail, with the thread-start code around it: `docs/plans/guest-rust-idioms-step7-actctx.md` (2026-12-03, after D683 to D687).
 5. **Small ntdll ABI.**
    - Files: process.rs, xstate.rs, slist.rs, thread.rs, uilang.rs, delayload.rs (MBI and `Counted`).
    - Sites: about 40 literal sites and 12 constants; delayload slice caller.
