@@ -250,7 +250,7 @@ pub fn bytes_mut<'a>(addr: u64, n: usize) -> &'a mut [u8] {
     unsafe { core::slice::from_raw_parts_mut(addr as *mut u8, n) }
 }
 
-// ------------------------------------------------------------ typed pointers (D673 item 5)
+// ------------------------------------------------------------ typed pointers (D674 item 5)
 
 /// A type any bit pattern of its size is a value of: what [`GuestPtr`]
 /// reads out of guest memory, which holds whatever the guest wrote.
@@ -524,7 +524,7 @@ pub fn fence() {
 // ------------------------------------------------------------ guest calls
 
 /// An `extern "system" fn` pointer type, of up to ten arguments, that code
-/// at a guest address can have (D673 item 9).
+/// at a guest address can have (D674 item 9).
 pub trait Signature: Copy {
     /// The arguments, as a tuple.
     type Args;
@@ -569,7 +569,7 @@ signature!(A a, B b, C c, D d, E e, F f, G g, H h, I i, J j);
 
 /// Guest code at an address, of signature `F` (an `extern "system" fn`
 /// type): a callback the program registered, a provider's table entry, a
-/// virtual function of an object the program gave (D673 item 9).
+/// virtual function of an object the program gave (D674 item 9).
 #[repr(transparent)]
 pub struct GuestFn<F> {
     addr: u64,

@@ -96,7 +96,7 @@ fn own_free(h: u64, flags: u32, p: u64) {
 }
 
 // ntdll.dll's ProcessHeap, SecretHeap and HeapBlock over its own heap, and
-// its VirtualRegion (D673 items 1 and 2).
+// its VirtualRegion (D674 items 1 and 2).
 guest_common::process_heap!(own_alloc, own_free);
 guest_common::virtual_memory!(stubs::NtAllocateVirtualMemory, stubs::NtFreeVirtualMemory);
 

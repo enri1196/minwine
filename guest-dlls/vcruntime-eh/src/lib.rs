@@ -1,5 +1,5 @@
 //! The C++ exception glue both vcruntime DLLs share (M8b Task 14, D165,
-//! D168), as a crate they depend on (D673 item 5) instead of source each
+//! D168), as a crate they depend on (D674 item 5) instead of source each
 //! compiled by `#[path]`.
 //!
 //! - [`eh`]: the frame handler's two phases, the catch callback's steps and

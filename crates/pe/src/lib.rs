@@ -32,7 +32,7 @@ mod reloc;
 mod tls;
 
 /// The resource reader and writer, shared with the guest DLLs through
-/// `pe_core` (D673 item 5).
+/// `pe_core` (D674 item 5).
 pub use pe_core::{resource_file, resource_write};
 
 pub use exports::{ExportTarget, Exports, Forwarder, exports};

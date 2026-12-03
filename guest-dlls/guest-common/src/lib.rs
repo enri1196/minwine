@@ -1,5 +1,5 @@
 //! Shared runtime for the guest DLLs. `no_std`; no global allocator of its
-//! own (D673 item 3).
+//! own (D674 item 3).
 //!
 //! - [`rt`]: panic handler and fail-fast.
 //! - [`intrinsics`]: the mem functions (`memcpy`, `memmove`, `memset`,
@@ -15,10 +15,10 @@
 //! - [`fastsync`]: the guest side of the fast path for events and
 //!   semaphores (D421), over the arena's fixed address.
 //! - [`heap`]: minwine's allocators (`ProcessHeap`, `SecretHeap`) and the
-//!   owner of a block the guest will free (`HeapBlock`), D673.
+//!   owner of a block the guest will free (`HeapBlock`), D674.
 //! - [`log`]: minwine's own log lines (D66).
 //! - [`sync`]: a spin lock for minwine's own state; [`handles`]: the table
-//!   of live objects behind the handles a DLL hands out (D673 item 6).
+//!   of live objects behind the handles a DLL hands out (D674 item 6).
 
 #![no_std]
 
@@ -36,7 +36,7 @@ pub mod sync;
 
 pub use nt_types;
 
-/// Exports a DLL writes as assembly labels of its own (D673 item 11): the
+/// Exports a DLL writes as assembly labels of its own (D674 item 11): the
 /// labels stay, because they are how a DLL exports code at Windows'
 /// placement (D346, D667 item 1), and this is their one definition.
 ///

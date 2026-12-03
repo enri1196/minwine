@@ -22,7 +22,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   47). Tasks 35 to 39 (bcrypt's provider model, hashes, symmetric and
   asymmetric keys, configuration and third-party providers) are done;
   Task 40 (a terminal-backed console and UCRT conio) is done;
-  Tasks 41 to 50 (targets and release work) are not started; graphics
+  Task 41 (UI languages, MUI, resource updates and delay-load) is done;
+  Tasks 42 to 50 (targets and release work) are not started; graphics
   (M10) and game compatibility (M11) are not started.
 
 ## Implemented
@@ -492,6 +493,24 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     D639).
   - m9_bcrypt_config replays probe runs r1 and r2 under minwine and passed
     on Windows (case run r1).
+- UI languages, MUI, resource updates and delay-load (M9 Task 41, done,
+  D666 to D673).
+  - System, user, process and thread UI-language settings and lists, with
+    the thread lists in the TEB at 26100's offsets, the Nt/Rtl and Win32
+    functions at 26100's export placements, and an en-US MUI registry seed.
+  - One resource language order for every lookup (FindResource,
+    LoadString, RtlLoadString, LdrRes*), MUI satellites and alternate
+    resource modules, GetFileMUIInfo/GetFileMUIPath/RtlGetFileMUIPath,
+    SHLoadIndirectString and RegLoadMUIString.
+  - Begin/Update/EndUpdateResource with an atomic same-directory commit
+    and 26100's image layout; ResolveDelayLoadedAPI and
+    ResolveDelayLoadsFromDll with their hooks; a guest call through NULL
+    raises an access violation.
+  - Native probe runs r1 and r2 settled the behaviour; six cases
+    (m9_uilang, m9_mui, m9_resupdate, m9_rtlmuipath, m9_delayload,
+    m9_known_folders) pass under minwine and on Windows. Eleven private
+    ntdll helpers without authority and three names 26100 does not export
+    are wontfix (the user's decisions, D667, D668).
 - The console and UCRT conio (M9 Task 40, done, D650 to D665): a process
   started on a terminal has a console, shared by the processes attached to
   it; without a terminal it has none, as D57 had it.

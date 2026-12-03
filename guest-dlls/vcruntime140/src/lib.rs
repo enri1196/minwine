@@ -11,7 +11,7 @@
 //! - C++ exceptions: `_CxxThrowException` and `__CxxFrameHandler3`
 //!   ([`throw`]), `__current_exception` and `__current_exception_context`
 //!   ([`state`]), over the glue in the `vcruntime_eh` crate (shared with
-//!   vcruntime140_1, D673 item 5) and the engine in `crt::cxxeh`.
+//!   vcruntime140_1, D674 item 5) and the engine in `crt::cxxeh`.
 //! - [`std`]: `__std_terminate`, `_purecall`, `__std_exception_copy` and
 //!   `__std_exception_destroy`.
 

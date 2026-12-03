@@ -1,4 +1,4 @@
-//! The layout logic of guest-common's allocators (D673 item 2): blocks of
+//! The layout logic of guest-common's allocators (D674 item 2): blocks of
 //! the process heap for Rust layouts. It was bcrypt.dll's `cng::heap`
 //! (D623); its rules are unchanged, and `SecretHeap` keeps them all.
 //!

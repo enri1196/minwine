@@ -1,4 +1,4 @@
-# D673. Idiomatic Rust in the guest DLLs: typed owners, shared crates and checked rules (amends D14, D623)
+# D674. Idiomatic Rust in the guest DLLs: typed owners, shared crates and checked rules (amends D14, D623)
 
 - **Status:** active
 - **Recorded:** 2026-12-02

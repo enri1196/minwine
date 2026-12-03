@@ -1,6 +1,6 @@
 //! minwine's own log line from a guest DLL (D66): one `MinwineLog` gate
 //! call per line, and the once-per-process lines a DLL keeps a bit set of.
-//! One copy of what seven DLLs each wrote for themselves (D673).
+//! One copy of what seven DLLs each wrote for themselves (D674).
 
 use core::sync::atomic::{AtomicU64, Ordering};
 

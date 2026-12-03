@@ -1,4 +1,4 @@
-//! Windows ABI structures as `#[repr(C)]` types (D673 item 5, the plan's
+//! Windows ABI structures as `#[repr(C)]` types (D674 item 5, the plan's
 //! §2.3): what a guest DLL builds on its own stack and passes by address,
 //! in place of a copy of the struct in each DLL. Each layout is checked at
 //! compile time against the offsets in [`crate::layout`], the phnt/SDK

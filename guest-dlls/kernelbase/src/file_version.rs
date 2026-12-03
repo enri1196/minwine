@@ -3,7 +3,7 @@ use crate::base::{self, Wide, err};
 use crate::imports::HeapBlock;
 use crate::{file, process};
 use guest_common::ptr::{self, addr_of, read_u16, read_u32, write_u16, write_u32};
-// Shared with the host through `pe_core` (D673 item 5): kernelbase uses
+// Shared with the host through `pe_core` (D674 item 5): kernelbase uses
 // `version` and `resource`; the host also uses `first_resource`.
 pub(crate) use pe_core::resource_file;
 

@@ -1,6 +1,6 @@
 //! [`imports!`](crate::imports!): the one definition of the safe wrappers
 //! each DLL's `imports.rs` declares over its imports from another of
-//! minwine's DLLs (D673). Its `unsafe` call is why it lives in a file of
+//! minwine's DLLs (D674). Its `unsafe` call is why it lives in a file of
 //! this name (check-guest-unsafe).
 
 /// A DLL's imports from another of minwine's DLLs, through the import
@@ -14,7 +14,7 @@
 /// our own export, validates nothing the broker does not (plan §8). On a
 /// host `cargo check` there is nothing to link, so the wrappers fail fast
 /// there. This is the one copy of what each DLL's `imports.rs` defined
-/// for itself (D673).
+/// for itself (D674).
 #[macro_export]
 macro_rules! imports {
     ($lib:literal, $raw:ident; $( fn $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty; )*) => {

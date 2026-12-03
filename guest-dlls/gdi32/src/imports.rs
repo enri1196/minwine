@@ -19,6 +19,6 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
 }
 
 // gdi32.dll's ProcessHeap, SecretHeap and HeapBlock over ntdll's heap, and
-// its VirtualRegion (D673 items 1 and 2).
+// its VirtualRegion (D674 items 1 and 2).
 guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);
 guest_common::virtual_memory!(NtAllocateVirtualMemory, NtFreeVirtualMemory);

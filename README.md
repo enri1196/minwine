@@ -342,6 +342,14 @@ of a test provider show. The m9_bcrypt_config and m9_bcrypt_router cases pass
 under minwine and on Windows.
 
 
+UI languages and MUI work too (Task 41, done, D666 to D673): the thread,
+process, user and system UI-language settings, MUI satellite files for
+resources and strings, GetFileMUIPath and GetFileMUIInfo, indirect strings
+(`@file,-id`), resource editing with BeginUpdateResource/UpdateResource/
+EndUpdateResource, and delay-load resolution through ResolveDelayLoadedAPI.
+Two native probe rounds on Windows Server 2025 fixed the behaviour, and the
+six cases built on them pass on Windows too.
+
 A real console works too (Task 40, done, D650 to D665): a program started on a
 terminal gets a Windows console backed by it, with console handles and modes,
 cooked and raw input with echo and Ctrl-C, output through code pages and VT,

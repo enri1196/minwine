@@ -43,7 +43,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
 
 // user32.dll's ProcessHeap, SecretHeap and HeapBlock over ntdll's heap,
 // and its owners for the global and local blocks it hands out or takes
-// back (D673 items 1 and 2).
+// back (D674 items 1 and 2).
 guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);
 guest_common::global_mem!(GlobalAlloc, GlobalFree);
 guest_common::local_mem!(LocalAlloc, LocalReAlloc, LocalFree);

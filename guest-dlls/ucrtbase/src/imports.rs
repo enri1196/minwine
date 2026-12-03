@@ -84,6 +84,6 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
 }
 
 // ucrtbase.dll's ProcessHeap, SecretHeap and HeapBlock over ntdll's heap
-// (D673 item 2), for its own state; malloc stays the allocator it
+// (D674 item 2), for its own state; malloc stays the allocator it
 // implements (heap.rs).
 guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);

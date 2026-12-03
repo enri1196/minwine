@@ -1,4 +1,4 @@
-//! minwine's allocators and allocation owners in the guest DLLs (D673
+//! minwine's allocators and allocation owners in the guest DLLs (D674
 //! items 1 to 3).
 //!
 //! - [`ProcessHeap`]: blocks of the process heap, for minwine's own state:
@@ -26,7 +26,7 @@
 //! rustc requires a `#[global_allocator]` in any DLL that links `alloc`,
 //! even when every allocation names its allocator, so such a DLL installs
 //! [`explicit_allocators_only!`](crate::explicit_allocators_only): a global
-//! allocator that never allocates (D673 item 3).
+//! allocator that never allocates (D674 item 3).
 
 use core::alloc::{AllocError, Allocator, GlobalAlloc, Layout};
 use core::fmt;
@@ -184,13 +184,13 @@ macro_rules! allocator {
     };
 }
 
-/// Blocks of the process heap for minwine's own state (D673 item 2).
+/// Blocks of the process heap for minwine's own state (D674 item 2).
 pub struct ProcessHeap<I>(PhantomData<fn() -> I>);
 
 allocator!(ProcessHeap, Free::Plain);
 
 /// Blocks of the process heap wiped before they are freed, for secrets
-/// (D623, D673 item 2).
+/// (D623, D674 item 2).
 pub struct SecretHeap<I>(PhantomData<fn() -> I>);
 
 allocator!(SecretHeap, Free::Wiped);
@@ -218,9 +218,9 @@ pub fn allocate_for<T, A: Allocator>(_value: &T, alloc: &A) -> Option<NonNull<T>
 
 /// `Box::try_new_in(value, alloc)`, which is not stable: `Ok` with the
 /// box, or `Err` with the value when the allocator has no memory, so an
-/// allocation failure stays an error the caller reports (D673 item 8)
+/// allocation failure stays an error the caller reports (D674 item 8)
 /// instead of ending the process. For a DLL that links `alloc` (guest-common
-/// itself cannot, D673 item 3).
+/// itself cannot, D674 item 3).
 #[macro_export]
 macro_rules! try_box {
     ($value:expr, $alloc:expr) => {{
@@ -244,7 +244,7 @@ macro_rules! try_box {
 }
 
 /// The global allocator of a DLL that uses `alloc` with explicit
-/// allocators only (D673 item 3): it never allocates. Anything that
+/// allocators only (D674 item 3): it never allocates. Anything that
 /// reaches it allocated through `Global` without naming an allocator,
 /// which is minwine's bug, and the process ends as on a panic.
 #[derive(Clone, Copy, Debug, Default)]
@@ -262,7 +262,7 @@ unsafe impl GlobalAlloc for Refuse {
     }
 }
 
-/// Install [`Refuse`] as the DLL's global allocator (D673 item 3). Once,
+/// Install [`Refuse`] as the DLL's global allocator (D674 item 3). Once,
 /// in the crate root of a DLL that uses `alloc`.
 #[macro_export]
 macro_rules! explicit_allocators_only {
@@ -272,7 +272,7 @@ macro_rules! explicit_allocators_only {
     };
 }
 
-/// Define the DLL's heap types over its heap imports (D673 item 2):
+/// Define the DLL's heap types over its heap imports (D674 item 2):
 /// `HeapImports`, and the aliases `ProcessHeap`, `SecretHeap`, `HeapBlock`
 /// and `SecretBlock`. Invoked once, in the DLL's `imports.rs`, with the paths of
 /// its `RtlAllocateHeap` and `RtlFreeHeap`, and of its `RtlReAllocateHeap`
@@ -283,7 +283,7 @@ macro_rules! process_heap {
         $crate::process_heap!($alloc, |_h: u64, _f: u32, _b: u64, _n: u64| 0, $free);
     };
     ($alloc:path, $realloc:expr, $free:path) => {
-        /// This DLL's heap imports (D673 item 2).
+        /// This DLL's heap imports (D674 item 2).
         #[derive(Clone, Copy, Debug, Default)]
         pub struct HeapImports;
 
@@ -311,7 +311,7 @@ macro_rules! process_heap {
 }
 
 /// A kind of block the guest owns and frees with a specific Windows
-/// function (D673 item 1): the process heap (`HeapFree`), CoTaskMem
+/// function (D674 item 1): the process heap (`HeapFree`), CoTaskMem
 /// (`CoTaskMemFree`), `LocalAlloc` (`LocalFree`) or `GlobalAlloc`
 /// (`GlobalFree`). A DLL names its imports for each family it uses with
 /// [`process_heap!`](crate::process_heap), [`co_task_mem!`](crate::co_task_mem),
@@ -349,7 +349,7 @@ impl<I: Imports> Family for Process<I> {
 }
 
 /// One block (or, for a moveable family, one handle) that the guest will
-/// own (D673 item 1): freed on drop, until [`into_raw`](Self::into_raw)
+/// own (D674 item 1): freed on drop, until [`into_raw`](Self::into_raw)
 /// hands it over. [`from_raw`](Self::from_raw) takes one back where the API
 /// contract says minwine frees it.
 pub struct Block<F: Family> {
@@ -511,7 +511,7 @@ impl<I: Imports> Drop for SecretBlock<I> {
 }
 
 /// Define a DLL's `CoTaskBlock` over its `CoTaskMemAlloc`,
-/// `CoTaskMemRealloc` and `CoTaskMemFree` imports (D673 item 1), in its
+/// `CoTaskMemRealloc` and `CoTaskMemFree` imports (D674 item 1), in its
 /// `imports.rs`; `free: CoTaskMemFree` alone for a DLL that only frees.
 /// CoTaskMem has no flags: a zeroed block is cleared after it is
 /// allocated.
@@ -524,7 +524,7 @@ macro_rules! co_task_mem {
         $crate::co_task_mem!($alloc, |_b: u64, _n: u64| 0, $free);
     };
     ($alloc:expr, $realloc:expr, $free:path) => {
-        /// This DLL's CoTaskMem imports (D673 item 1).
+        /// This DLL's CoTaskMem imports (D674 item 1).
         #[derive(Clone, Copy, Debug, Default)]
         pub struct CoTaskMem;
 
@@ -552,7 +552,7 @@ macro_rules! co_task_mem {
 }
 
 /// Define a DLL's `LocalBlock` over its `LocalAlloc`, `LocalReAlloc` and
-/// `LocalFree` imports (D673 item 1), in its `imports.rs`; `LocalAlloc,
+/// `LocalFree` imports (D674 item 1), in its `imports.rs`; `LocalAlloc,
 /// LocalFree` for a DLL that does not resize, `free: LocalFree` alone for
 /// one that only frees.
 #[macro_export]
@@ -569,7 +569,7 @@ macro_rules! local_mem {
 }
 
 /// Define a DLL's `GlobalBlock` over its `GlobalAlloc`, `GlobalReAlloc`
-/// and `GlobalFree` imports (D673 item 1), in its `imports.rs`;
+/// and `GlobalFree` imports (D674 item 1), in its `imports.rs`;
 /// `GlobalAlloc, GlobalFree` for a DLL that does not resize, `free:
 /// GlobalFree` alone for one that only frees.
 #[macro_export]
@@ -590,7 +590,7 @@ macro_rules! global_mem {
 #[macro_export]
 macro_rules! moveable_mem {
     ($family:ident, $block:ident, $zeroed:expr, $alloc:expr, $realloc:expr, $free:path) => {
-        /// This DLL's imports of the family (D673 item 1).
+        /// This DLL's imports of the family (D674 item 1).
         #[derive(Clone, Copy, Debug, Default)]
         pub struct $family;
 
@@ -626,7 +626,7 @@ const MEM_COMMIT_RESERVE: u32 = 0x3000;
 const MEM_RELEASE: u32 = 0x8000;
 const PAGE_READWRITE: u32 = 0x04;
 
-/// Committed read-write pages of the current process (D673 item 1),
+/// Committed read-write pages of the current process (D674 item 1),
 /// released (`MEM_RELEASE`) on drop until [`into_raw`](Self::into_raw)
 /// hands them over: DIB bits, font files read whole, environment blocks.
 pub struct VirtualRegion<I: PageImports> {
@@ -688,11 +688,11 @@ impl<I: PageImports> fmt::Debug for VirtualRegion<I> {
 }
 
 /// Define a DLL's `VirtualRegion` over its `NtAllocateVirtualMemory` and
-/// `NtFreeVirtualMemory` (D673 item 1), in its `imports.rs`.
+/// `NtFreeVirtualMemory` (D674 item 1), in its `imports.rs`.
 #[macro_export]
 macro_rules! virtual_memory {
     ($alloc:path, $free:path) => {
-        /// This DLL's virtual memory imports (D673 item 1).
+        /// This DLL's virtual memory imports (D674 item 1).
         #[derive(Clone, Copy, Debug, Default)]
         pub struct PageImports;
 

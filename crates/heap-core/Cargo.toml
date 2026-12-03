@@ -1,6 +1,6 @@
 [package]
 name = "heap-core"
-description = "The layout logic of guest-common's ProcessHeap and SecretHeap allocators (D673 item 2, from D623's cng::heap): process-heap blocks for Rust layouts, over-alignment, zeroed blocks, reallocation and the wipe before a secret block is freed. no_std, no dependencies; tested on the host against a mock heap."
+description = "The layout logic of guest-common's ProcessHeap and SecretHeap allocators (D674 item 2, from D623's cng::heap): process-heap blocks for Rust layouts, over-alignment, zeroed blocks, reallocation and the wipe before a secret block is freed. no_std, no dependencies; tested on the host against a mock heap."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

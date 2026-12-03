@@ -6,14 +6,14 @@
 //! The handle owns an [`UpdateState`]: the full path, the file's bytes as
 //! Begin read them (zero past the end up to a page, as a mapped view
 //! reads) and the table of type, name and language to data, each a `Vec`
-//! on the process heap (D673 item 1). The handle is the state's address,
+//! on the process heap (D674 item 1). The handle is the state's address,
 //! checked against the live handles of [`UPDATES`] before anything reads
 //! the state. Nothing touches the file before `EndUpdateResource`. A
 //! commit writes the whole new image to a temporary file in the same
 //! directory, flushes it and renames it over the original (D292's rename
 //! rules: a target loaded as an image refuses with ERROR_ACCESS_DENIED, r2
 //! `loaded`); a failure at any step removes the temporary file and leaves
-//! the original as it was. The writer is `pe_core`'s (D673 item 5).
+//! the original as it was. The writer is `pe_core`'s (D674 item 5).
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
@@ -191,7 +191,7 @@ fn begin(name: u64, units: u32, delete_existing: bool) -> Result<u64, u32> {
     }
     // `Box::try_new_in` is not stable in 1.100: a failure to allocate this
     // small block ends the process as a panic does, where the raw block
-    // before D673 gave ERROR_NOT_ENOUGH_MEMORY.
+    // before D674 gave ERROR_NOT_ENOUGH_MEMORY.
     UPDATES.insert(Box::new_in(state, ProcessHeap::new())).map_err(|_| ERROR_NOT_ENOUGH_MEMORY)
 }
 

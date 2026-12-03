@@ -1,6 +1,6 @@
 [package]
 name = "pe-core"
-description = "The PE resource code shared by the host and the guest DLLs (D673 item 5): the bounded resource reader (`resource_file`: version, RT_MUI and named resources, D181, D667 item 6) and the resource-update writer (`resource_write`, D672). no_std, no dependencies; tested on the host with goblin and fuzzed through `pe`."
+description = "The PE resource code shared by the host and the guest DLLs (D674 item 5): the bounded resource reader (`resource_file`: version, RT_MUI and named resources, D181, D667 item 6) and the resource-update writer (`resource_write`, D672). no_std, no dependencies; tested on the host with goblin and fuzzed through `pe`."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

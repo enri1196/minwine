@@ -1,7 +1,7 @@
 //! bcrypt.dll's guest-memory boundary (D581 item 1, D586 item 6):
 //! guest_common's helpers, typed views of a hash state inside an object
 //! buffer, and the only `unsafe` Task 36 adds. The Rust allocator (D623)
-//! is guest-common's `SecretHeap` (D673 item 2).
+//! is guest-common's `SecretHeap` (D674 item 2).
 //!
 //! A hash object's state is a value of one of `crates/cng`'s state types
 //! (`cng::with_engine!` names it from the object's kind), written in place

@@ -47,7 +47,7 @@ guest_common::imports! { "minwine_user32", raw_user32;
     fn SetWindowLongPtrW(hwnd: u64, index: i32, value: u64) -> u64;
 }
 
-// shell32.dll's owners for the blocks it hands out or takes back (D673
+// shell32.dll's owners for the blocks it hands out or takes back (D674
 // item 1): ID lists, items and strings in COM task memory, the HDROP
 // (GlobalFree), and a LocalAlloc scratch.
 guest_common::co_task_mem!(CoTaskMemAlloc, CoTaskMemFree);

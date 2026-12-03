@@ -880,7 +880,7 @@ LONG_PTR context. ANSI names use the existing ACP conversion.
 
 Kernelbase's version APIs read file bytes through normal NT-backed file I/O;
 they never execute the file. The bounded parser is shared from
-`crates/pe-core/src/resource_file.rs` (D673). Returned buffers contain the root
+`crates/pe-core/src/resource_file.rs` (D674). Returned buffers contain the root
 VS_VERSION_INFO block, with bounded truncation. MUI merging, full loader search
 and ANSI query conversion remain incomplete. VerFindFile supports private
 application-directory placement, not shared-system/in-use/search breadth.

@@ -263,7 +263,7 @@ fn lock_count(block: u64) -> u32 {
 }
 
 // The blocks kernelbase itself hands out to be freed with `LocalFree`
-// (`LocalBlock`, D673 item 1).
+// (`LocalBlock`, D674 item 1).
 guest_common::local_mem!(local_alloc, local_realloc, local_free);
 
 fn local_alloc(flags: u32, size: u64) -> u64 {

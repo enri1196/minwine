@@ -23,5 +23,5 @@ guest_common::imports! { "minwine_user32", raw_user32;
 }
 
 // imm32.dll's ProcessHeap, SecretHeap and HeapBlock over ntdll's heap
-// (D673 item 2).
+// (D674 item 2).
 guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);

@@ -2,7 +2,7 @@
 //! frame handler `__CxxFrameHandler4` that MSVC's `/d2FH4` code names.
 //!
 //! The glue and its assembly are the `vcruntime_eh` crate vcruntime140
-//! shares (D673 item 5); the tables are decoded by `crt::cxxeh::fh4`. The
+//! shares (D674 item 5); the tables are decoded by `crt::cxxeh::fh4`. The
 //! thread exception block is vcruntime140's, reached through its public
 //! `__current_exception` (D166, D168); `terminate` is its
 //! `__std_terminate`. Exceptions are thrown by vcruntime140's

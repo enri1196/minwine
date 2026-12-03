@@ -34,8 +34,8 @@
 //!   export hands a wrapper of the provider's objects to its table first.
 //! - Rust heap allocations (Task 38's RSA and DSA big integers, D617 item 4)
 //!   go to [`imports::SecretHeap`], the DLL's `#[global_allocator]`:
-//!   process-heap blocks wiped before they are freed (D623, D673 item 3).
-//!   The objects above are owned (D673 item 1): a [`NewObject`] or an
+//!   process-heap blocks wiped before they are freed (D623, D674 item 3).
+//!   The objects above are owned (D674 item 1): a [`NewObject`] or an
 //!   [`imports::SecretBlock`] (wiped before it is freed) until its handle
 //!   is published, and taken back by its destroy; a block the program frees
 //!   with `BCryptFreeBuffer` is an [`imports::HeapBlock`] until then.
@@ -66,7 +66,7 @@ guest_common::dll_entry!();
 
 /// Every Rust heap allocation of bcrypt.dll and the crates it links, wiped
 /// before it is freed (D623): the floor for the crates that allocate
-/// through `Global` and take no allocator (D673 item 3).
+/// through `Global` and take no allocator (D674 item 3).
 #[global_allocator]
 static HEAP: imports::SecretHeap = imports::SecretHeap::new();
 

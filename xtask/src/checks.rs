@@ -49,7 +49,7 @@ pub fn lints(root: &Path) -> Vec<String> {
 
 /// A line-based rule over the Rust sources of `guest-dlls/` and `crates/`.
 struct SourceRule {
-    /// Whether a finding fails `check-lints` or only warns (D673 item 7: a
+    /// Whether a finding fails `check-lints` or only warns (D674 item 7: a
     /// rule warns until the step that removes its last violation).
     deny: bool,
     /// The finding on a line of code (comments stripped), if any.
@@ -78,22 +78,22 @@ impl SourceRule {
     }
 }
 
-/// D673's source rules, in the order of the plan's steps.
+/// D674's source rules, in the order of the plan's steps.
 const SOURCE_RULES: [SourceRule; 2] =
     [SourceRule { deny: true, check: path_outside_crate }, SourceRule { deny: true, check: raw_allocation }];
 
-/// D673 item 5: a `#[path]` that leaves its own crate shares source by
+/// D674 item 5: a `#[path]` that leaves its own crate shares source by
 /// copying it; shared code is a crate. A sibling file of the same crate
 /// (test modules, generated tables) is not sharing.
 fn path_outside_crate(_rel: &str, code: &str) -> Option<String> {
     let at = code.find("#[path")?;
     let value = code[at..].split('"').nth(1).unwrap_or("");
     value.split(['/', '\\']).any(|c| c == "..").then(|| {
-        format!("`#[path = \"{value}\"]` shares source across crates; depend on a crate instead (D673 item 5)")
+        format!("`#[path = \"{value}\"]` shares source across crates; depend on a crate instead (D674 item 5)")
     })
 }
 
-/// The allocation functions of D673 item 7, matched as a call (`Name(`)
+/// The allocation functions of D674 item 7, matched as a call (`Name(`)
 /// that is not the function's own definition or declaration. A name
 /// ending in `*` matches every name with that prefix.
 const RAW_ALLOCATIONS: [&str; 22] = [
@@ -121,7 +121,7 @@ const RAW_ALLOCATIONS: [&str; 22] = [
     "NtFreeVirtualMemory",
 ];
 
-/// Where those calls belong (D673 item 7): the owner types, and the
+/// Where those calls belong (D674 item 7): the owner types, and the
 /// allocator implementations, which are those functions.
 const RAW_ALLOCATION_HOMES: [&str; 8] = [
     "guest-dlls/guest-common/src/heap.rs",
@@ -134,7 +134,7 @@ const RAW_ALLOCATION_HOMES: [&str; 8] = [
     "guest-dlls/oleaut32/src/bstr.rs",
 ];
 
-/// D673 items 1 and 7: a raw allocation call outside its homes.
+/// D674 items 1 and 7: a raw allocation call outside its homes.
 fn raw_allocation(rel: &str, code: &str) -> Option<String> {
     if !rel.starts_with("guest-dlls/") || rel.ends_with("/imports.rs") || RAW_ALLOCATION_HOMES.contains(&rel) {
         return None;
@@ -154,7 +154,7 @@ fn raw_allocation(rel: &str, code: &str) -> Option<String> {
             RAW_ALLOCATIONS.iter().any(|r| r.strip_suffix('*').map_or(*r == name, |prefix| name.starts_with(prefix)));
         if word_start && called && !defined && listed {
             return Some(format!(
-                "raw allocation call `{name}` outside guest-common::heap and the allocator implementations (D673 item 7)"
+                "raw allocation call `{name}` outside guest-common::heap and the allocator implementations (D674 item 7)"
             ));
         }
     }
@@ -257,12 +257,12 @@ pub fn platform_deps(root: &Path) -> Vec<String> {
 /// The guest sources that may name a Rust `#[global_allocator]`:
 /// bcrypt.dll's real one (D623), and guest-common's `heap.rs`, which
 /// defines the refusing one every other DLL that uses `alloc` installs
-/// (D673 item 3).
+/// (D674 item 3).
 const GLOBAL_ALLOCATOR: &str = "guest-dlls/bcrypt/src/lib.rs";
 const GLOBAL_ALLOCATOR_MACRO: &str = "guest-dlls/guest-common/src/heap.rs";
 
 /// Guest DLL `unsafe` confinement (plan §2, principle 4, D14 as amended
-/// by D673 item 4): unsafe blocks, unsafe fns, unsafe impls and extern
+/// by D674 item 4): unsafe blocks, unsafe fns, unsafe impls and extern
 /// blocks are allowed only in `ptr.rs` and `imports.rs` of each DLL, and in
 /// `rt.rs`, `intrinsics.rs`, `heap.rs`, `handles.rs` and `sync.rs` of
 /// guest-common. Export attributes (`#[unsafe(no_mangle)]`,
@@ -497,7 +497,7 @@ mod tests {
     }
 
     /// guest-common's `heap.rs` may define the refusing global allocator
-    /// (D673 item 3), and its `heap.rs`, `handles.rs` and `sync.rs` may
+    /// (D674 item 3), and its `heap.rs`, `handles.rs` and `sync.rs` may
     /// hold `unsafe` (item 4); a DLL's file of the same name may not.
     #[test]
     fn guest_common_heap_handles_and_sync_may_hold_unsafe() {

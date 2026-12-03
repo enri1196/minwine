@@ -72,5 +72,5 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
 }
 
 // bcrypt.dll's ProcessHeap, SecretHeap and HeapBlock over the two heap
-// imports above (D673 item 2).
+// imports above (D674 item 2).
 guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);

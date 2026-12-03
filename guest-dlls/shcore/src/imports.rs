@@ -12,5 +12,5 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn SetLastError(e: u32) -> ();
 }
 
-// shcore.dll's LocalBlock for the blocks it hands out (D673 item 1).
+// shcore.dll's LocalBlock for the blocks it hands out (D674 item 1).
 guest_common::local_mem!(LocalAlloc, LocalFree);

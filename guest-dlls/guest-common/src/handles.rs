@@ -1,4 +1,4 @@
-//! A table of the live objects behind the handles a DLL hands out (D673
+//! A table of the live objects behind the handles a DLL hands out (D674
 //! item 6, the plan's §2.5). It replaces each DLL's fixed `LIVE` arrays of
 //! raw addresses.
 //!

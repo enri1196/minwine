@@ -1,4 +1,4 @@
-//! A spin lock for minwine's own state in the guest DLLs (D673 item 6, the
+//! A spin lock for minwine's own state in the guest DLLs (D674 item 6, the
 //! plan's §2.4): compare-and-swap on a busy word, yielding the processor
 //! through the gate (`NtYieldExecution`) while another thread holds it.
 //! It replaces the DLLs' hand-rolled busy words. Locks that are Windows

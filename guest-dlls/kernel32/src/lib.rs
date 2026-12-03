@@ -26,7 +26,7 @@ core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")))
 // kernel32 is forwarders to kernelbase and ntdll (M4): nothing to initialise.
 guest_common::dll_entry!();
 
-// Every allocation names its allocator (D673 item 3).
+// Every allocation names its allocator (D674 item 3).
 guest_common::explicit_allocators_only!();
 
 /// `TIMER_ALL_ACCESS`, `CREATE_WAITABLE_TIMER_MANUAL_RESET`.
