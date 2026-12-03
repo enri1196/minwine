@@ -3184,7 +3184,7 @@ Owner / agent / session: Claude Code (Opus 5.5), the session that closed Task 41
 Claimed UTC: 2026-12-03T08:40Z
 Starting branch, HEAD and worktree changes: master at 56e14cc2 (Task 41 [DONE]), clean worktree.
 Dependency evidence checked: Tasks 15, 20 and 40 are [DONE] in this file.
-Decision entries and scope-ledger rows: 140 T42 rows of docs/m9-api-scope.tsv (rule process-crt, family crt-process): 64 M9 (the _o_ twins, _cwait, _pipe, _loaddll, _unloaddll, _getdllprocaddr), 76 later (plain spawn/exec, _popen, _wpopen, _pclose, system, _wsystem); 138 missing, 2 tested (_execute_onexit_table). Decisions: to be recorded (D674 onward) before the code they govern.
+Decision entries and scope-ledger rows: 140 T42 rows of docs/m9-api-scope.tsv (rule process-crt, family crt-process): 64 M9 (the _o_ twins, _cwait, _pipe, _loaddll, _unloaddll, _getdllprocaddr), 76 later (plain spawn/exec, _popen, _wpopen, _pclose, system, _wsystem); 138 missing, 2 tested (_execute_onexit_table). Decisions: D674 (slice 1: the model, the user's scope and interpreter decisions, the descriptor-inheritance ABI, probe r1), recorded before the probe; later entries before the code they govern. The user retargeted the 76 later rows to M9 (D674 item 1).
 Changed files / exported APIs: in progress.
 Commands, exit codes and log paths: in progress; evidence under target/m9/task-42/.
 Windows / compositor / hardware evidence and exact versions: in progress.
