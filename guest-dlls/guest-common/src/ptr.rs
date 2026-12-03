@@ -258,8 +258,11 @@ pub fn bytes_mut<'a>(addr: u64, n: usize) -> &'a mut [u8] {
 /// # Safety
 ///
 /// Every bit pattern of `size_of::<Self>()` bytes must be a valid `Self`:
-/// no `bool`, `char`, enum, reference or `NonNull` inside, nor padding
-/// that a read would have to leave undefined.
+/// no `bool`, `char`, enum, reference or `NonNull` inside. Padding between
+/// fields is allowed: an unaligned read fills it with the guest's bytes,
+/// which no field reads, and a write stores unspecified bytes there (a
+/// whole-struct write, such as ntdll's `UNICODE_STRING` results, covers
+/// the 4-byte hole after `MaximumLength` too; nothing reads it).
 pub unsafe trait Pod: Copy {}
 
 macro_rules! pod {

@@ -189,10 +189,10 @@ fn begin(name: u64, units: u32, delete_existing: bool) -> Result<u64, u32> {
             return Err(ERROR_NOT_ENOUGH_MEMORY);
         }
     }
-    // `Box::try_new_in` is not stable in 1.100: a failure to allocate this
-    // small block ends the process as a panic does, where the raw block
-    // before D682 gave ERROR_NOT_ENOUGH_MEMORY.
-    UPDATES.insert(Box::new_in(state, ProcessHeap::new())).map_err(|_| ERROR_NOT_ENOUGH_MEMORY)
+    // try_box! keeps an allocation failure ERROR_NOT_ENOUGH_MEMORY, as the
+    // raw block before D682 gave (`Box::try_new_in` is not stable in 1.100).
+    let state = guest_common::try_box!(state, ProcessHeap::new()).map_err(|_| ERROR_NOT_ENOUGH_MEMORY)?;
+    UPDATES.insert(state).map_err(|_| ERROR_NOT_ENOUGH_MEMORY)
 }
 
 /// `HANDLE BeginUpdateResourceA(LPCSTR pFileName, BOOL bDeleteExistingResources)`
@@ -263,6 +263,13 @@ pub extern "system" fn UpdateResourceW(h: u64, ty: u64, name: u64, lang: u16, da
         return fail(ERROR_NOT_ENOUGH_MEMORY);
     };
     let (t, n) = (kt.key(), kn.key());
+    // The new record is built from the caller's bytes before the table's
+    // lock is taken: reading `lpData` may fault or take long, and neither
+    // may happen while every handle's updates wait on the lock.
+    let mut record = Vec::new_in(ProcessHeap::new());
+    if data != 0 && !UpdateState::append(&mut record, &t, &n, lang, ptr::bytes(data, size as usize)) {
+        return fail(ERROR_NOT_ENOUGH_MEMORY);
+    }
     let r = UPDATES.with(h, |state| {
         let table = &mut state.table;
         if data == 0 {
@@ -271,9 +278,10 @@ pub extern "system" fn UpdateResourceW(h: u64, ty: u64, name: u64, lang: u16, da
         // The old record goes once the new one is in (a failed append
         // changes nothing): kill the live ones before the new record.
         let before = table.len();
-        if !UpdateState::append(table, &t, &n, lang, ptr::bytes(data, size as usize)) {
+        if table.try_reserve(record.len()).is_err() {
             return Err(ERROR_NOT_ENOUGH_MEMORY);
         }
+        table.extend_from_slice(&record);
         resource_write::kill(&mut table[..before], &t, &n, lang);
         Ok(())
     });

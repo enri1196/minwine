@@ -66,7 +66,7 @@ impl<O: Owner, const N: usize> Table<O, N> {
         if h == 0 {
             return None;
         }
-        slots.iter().position(|s| s.as_ref().is_some_and(|o| o.handle() == h))
+        slots.iter().position(|s| s.as_ref().is_some_and(|o| <O as Owner>::handle(o) == h))
     }
 
     /// Register `owner`; its handle, or the owner back when the table is
@@ -74,7 +74,12 @@ impl<O: Owner, const N: usize> Table<O, N> {
     pub fn insert(&self, owner: O) -> Result<u64, O> {
         let mut slots = self.slots.lock();
         match slots.iter_mut().find(|s| s.is_none()) {
-            Some(free) => Ok(free.insert(owner).handle()),
+            // `<O as Owner>`, not `.handle()` on the `&mut O` that
+            // `Option::insert` gives: the blanket impl matches `&mut O`
+            // (a `Deref` to `O`) first, and would hand out the slot's
+            // address, which no lookup finds (the PR 18 merge's m9_resupdate
+            // and png_icons failures).
+            Some(free) => Ok(<O as Owner>::handle(free.insert(owner))),
             None => Err(owner),
         }
     }
