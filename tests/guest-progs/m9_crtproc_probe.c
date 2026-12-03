@@ -76,6 +76,28 @@
 // - twins: each _o_ twin on an input that fails without the handler; the
 //   application's errno (and the OS errno through _o__errno) before and
 //   after.
+// Added for run r3 after the families above (which are unchanged from r2,
+// except that modes-cwait-event compares its return with the event handle
+// instead of printing it), each case in its own CreateProcessW child
+// ("@q <family> <case>"), so a crash shows as "<family>-<case>-exit <code>":
+// - wenv: r2's env-crash after env-dup: _wspawnve with an ASCII, a
+//   non-ASCII, an empty and a NULL wide envp, and _wspawnv; again after
+//   _wgetenv or _wputenv in the child; _spawnve narrow.
+// - sysenv: system() and ComSpec (r2: ENOMEM): ComSpec = the probe inherited
+//   (SetEnvironmentVariableW in the parent), by _putenv, _wputenv, or
+//   SetEnvironmentVariableW in the child; getenv/_wgetenv/OS as self,
+//   other or unset, and system(NULL), system, _wsystem.
+// - osenv: _o_system after _wputenv, SetEnvironmentVariableW only, and a
+//   CRT-only ComSpec ("exit 7" returning 7 means cmd.exe ran); _o_getenv
+//   and _o__wgetenv against _putenv and SetEnvironmentVariableW.
+// - execflush: an intermediate with a buffered fopen file, buffered
+//   stdout, atexit and _onexit handlers, then _execv, _spawnv _P_OVERLAY or
+//   (control) a return; its exit code, the target's line, the file.
+// - batch: _spawnl and CreateProcessW (application name, command line) of
+//   a .bat with ComSpec unset and PATH empty, and with ComSpec set.
+// - sysroot: CreateProcessW (CREATE_UNICODE_ENVIRONMENT) and CreateProcessA
+//   with blocks lacking SystemRoot, holding SYSTEMROOT=x, and empty; the
+//   child's names in order and SystemRoot as real, given, other or unset.
 // The scratch directory is <dir>\m9cp.tmp, removed at the start and the
 // end. ComSpec, PATH, PATHEXT and the working directory are restored after
 // each family that changes them. The interpreter policy (no cmd.exe ships)
@@ -974,6 +996,7 @@ static int role_fd(const char *key, int nargs, char **args) {
 }
 
 static int role_twin(const char *key);
+static int role_q(const char *fam, const char *c, const char *ev);
 
 /// "@interp <key> <status> <mode>" found in the raw command line.
 static int role_interp(int argc, char **argv) {
@@ -1046,6 +1069,8 @@ static int run_role(const char *role, int ri, int argc, char **argv) {
     }
     if (!strcmp(role, "@twin"))
         return role_twin(key);
+    if (!strcmp(role, "@q"))
+        return role_q(key, nargs ? args[0] : "", nargs > 1 ? args[1] : "");
     obs("child-unknown-role %s", fmt_a(role));
     return 0x7ff0;
 }
@@ -1344,7 +1369,10 @@ static void fam_modes(void) {
         int ts = -99;
         HANDLE ev = CreateEventA(NULL, TRUE, TRUE, NULL);
         CALL(x, p_cwait(&ts, (intptr_t)ev, _WAIT_CHILD));
-        obs("modes-cwait-event termstat=0x%x %s event-after=%s", (unsigned)ts, fmt_res(x), hclass((intptr_t)ev));
+        // the return is the handle when the wait succeeds: compared, never printed (r2 printed it)
+        obs("modes-cwait-event termstat=0x%x ret=%s errno=%d dos=%lu gle=%lu ih=%d event-after=%s", (unsigned)ts,
+            x.r == -1 ? "-1" : hrel((intptr_t)x.r, (intptr_t)ev), x.e, x.de, (unsigned long)x.gle, x.ih,
+            hclass((intptr_t)ev));
         ts = -99;
         CALL(x, p_cwait(&ts, 0, _WAIT_CHILD));
         obs("modes-cwait-null termstat=0x%x %s", (unsigned)ts, fmt_res(x));
@@ -2292,6 +2320,514 @@ static void fam_twins(void) {
     }
 }
 
+// ============================================================ r3 families
+//
+// Run r3 (after r2): six families that settle r2's open questions, each
+// case in its own child started with CreateProcessW (role "@q <family>
+// <case> [event]"), so a crash shows as "observe <family>-<case>-exit
+// <code>". The families before these are unchanged from r2.
+
+/// The class of a ComSpec value: "unset", "empty", "self" (the probe) or "other".
+static const char *cls_a(const char *v) {
+    if (!v)
+        return "unset";
+    if (!*v)
+        return "empty";
+    return !_stricmp(v, selfa) ? "self" : "other";
+}
+
+static const char *cls_w(const WCHAR *v) {
+    if (!v)
+        return "unset";
+    if (!*v)
+        return "empty";
+    return !_wcsicmp(v, selfw) ? "self" : "other";
+}
+
+/// ComSpec in the OS environment (GetEnvironmentVariableW).
+static const char *cls_os(void) {
+    static WCHAR b[MAX_PATH * 2];
+    DWORD n = GetEnvironmentVariableW(L"ComSpec", b, MAX_PATH * 2);
+    if (!n)
+        return GetLastError() == ERROR_ENVVAR_NOT_FOUND ? "unset" : "empty";
+    return cls_w(b);
+}
+
+/// Start "@q <fam> <case> [ev]"; prints "<fam>-<case>-exit <code>".
+static void q_run(const char *fam, const char *c, const char *ev) {
+    family(fam);
+    char ab[256];
+    WCHAR args[256];
+    snprintf(ab, sizeof ab, "@q %s %s%s%s", fam, c, ev && *ev ? " " : "", ev ? ev : "");
+    MultiByteToWideChar(CP_ACP, 0, ab, -1, args, 256);
+    obs("%s-%s-exit %s", fam, c, run_self(args));
+}
+
+// ------------------------------------------------------------ wenv (r2: env-crash after env-dup)
+
+static const char *const WENV_CASES[] = {
+    "ascii",         "nonascii",         "empty",         "null",         "wspawnv",
+    "wgetenv-ascii", "wgetenv-nonascii", "wgetenv-empty", "wgetenv-null", "wgetenv-wspawnv",
+    "wputenv-ascii", "wputenv-nonascii", "wputenv-empty", "wputenv-null", "wputenv-wspawnv",
+    "narrow-ascii",  "narrow-nonascii",  "wgetenv-narrow-ascii"};
+
+static int q_wenv(const char *c) {
+    const char *base = c;
+    if (!strncmp(base, "wgetenv-", 8)) {
+        const wchar_t *v = _wgetenv(L"PATH");
+        obs("wenv-%s-pre wgetenv-path=%s", c, v ? "set" : "unset");
+        base += 8;
+    } else if (!strncmp(base, "wputenv-", 8)) {
+        int r = _wputenv(L"M9P_PRE=pre");
+        obs("wenv-%s-pre wputenv=%d", c, r);
+        base += 8;
+    }
+    char key[96];
+    WCHAR wkey[96];
+    snprintf(key, sizeof key, "wenv-%s-gc", c);
+    MultiByteToWideChar(CP_ACP, 0, key, -1, wkey, 96);
+    const wchar_t *wa[] = {selfw, L"@env", wkey, NULL};
+    const char *na[] = {selfa, "@env", key, NULL};
+    res_t x;
+    if (!strncmp(base, "narrow-", 7)) {
+        if (!p_spawnve) {
+            obs("wenv-%s _spawnve absent", c);
+            return 0;
+        }
+        const char *ea[] = {"M9P_W=w", "M9P_B=b", NULL};
+        const char *en[] = {"M9P_W=\xe9", "M9P_B=b", NULL};
+        CALL(x, p_spawnve(_P_WAIT, selfa, na, !strcmp(base, "narrow-ascii") ? ea : en));
+    } else if (!strcmp(base, "wspawnv")) {
+        if (!p_wspawnv) {
+            obs("wenv-%s _wspawnv absent", c);
+            return 0;
+        }
+        CALL(x, p_wspawnv(_P_WAIT, selfw, wa));
+    } else {
+        if (!p_wspawnve) {
+            obs("wenv-%s _wspawnve absent", c);
+            return 0;
+        }
+        const wchar_t *ea[] = {L"M9P_W=w", L"M9P_B=b", NULL};
+        const wchar_t *en[] = {L"M9P_W=中é", L"M9P_B=b", NULL};
+        const wchar_t *ee[] = {NULL};
+        const wchar_t *const *e = !strcmp(base, "ascii")      ? ea
+                                  : !strcmp(base, "nonascii") ? en
+                                  : !strcmp(base, "empty")    ? ee
+                                                              : NULL;
+        CALL(x, p_wspawnve(_P_WAIT, selfw, wa, e));
+    }
+    obs("wenv-%s %s", c, fmt_res(x));
+    return 0;
+}
+
+static void fam_wenv(void) {
+    family("wenv");
+    if (!p_wspawnve && !p_wspawnv && !p_spawnve) {
+        obs("wenv-all _wspawnve _wspawnv _spawnve absent");
+        return;
+    }
+    for (unsigned i = 0; i < sizeof WENV_CASES / sizeof WENV_CASES[0]; i++)
+        q_run("wenv", WENV_CASES[i], NULL);
+}
+
+// ------------------------------------------------------------ sysenv (r2: system ENOMEM with ComSpec set)
+
+static void sys_calls(const char *fam, const char *c) {
+    res_t x;
+    char cmd[160];
+    WCHAR wcmd[160];
+    if (p_system) {
+        CALL(x, p_system(NULL));
+        obs("%s-%s-system-null %s", fam, c, fmt_res(x));
+        snprintf(cmd, sizeof cmd, "@interp %s-%s-sys 3 cmd", fam, c);
+        CALL(x, p_system(cmd));
+        obs("%s-%s-system %s", fam, c, fmt_res(x));
+    } else
+        obs("%s-%s-system system absent", fam, c);
+    if (p_wsystem) {
+        snprintf(cmd, sizeof cmd, "@interp %s-%s-wsys 5 cmd", fam, c);
+        MultiByteToWideChar(CP_ACP, 0, cmd, -1, wcmd, 160);
+        CALL(x, p_wsystem(wcmd));
+        obs("%s-%s-wsystem %s", fam, c, fmt_res(x));
+    } else
+        obs("%s-%s-wsystem _wsystem absent", fam, c);
+}
+
+static int q_sysenv(const char *c) {
+    char b[MAX_PATH * 2 + 16];
+    WCHAR wb[MAX_PATH + 16];
+    if (!strcmp(c, "putenv")) {
+        snprintf(b, sizeof b, "ComSpec=%s", selfa);
+        obs("sysenv-%s-set ret=%d", c, _putenv(b));
+    } else if (!strcmp(c, "wputenv")) {
+        wcscpy(wb, L"ComSpec=");
+        wcscat(wb, selfw);
+        obs("sysenv-%s-set ret=%d", c, _wputenv(wb));
+    } else if (!strcmp(c, "setenv")) {
+        obs("sysenv-%s-set ret=%d", c, (int)SetEnvironmentVariableW(L"ComSpec", selfw));
+    } else if (!strcmp(c, "wgetenv-inherited")) {
+        const wchar_t *v = _wgetenv(L"PATH");
+        obs("sysenv-%s-set wgetenv-path=%s", c, v ? "set" : "unset");
+    }
+    // _wgetenv only after the calls: it may create the wide environment
+    obs("sysenv-%s-before getenv=%s os=%s", c, cls_a(getenv("ComSpec")), cls_os());
+    sys_calls("sysenv", c);
+    obs("sysenv-%s-after getenv=%s wgetenv=%s os=%s", c, cls_a(getenv("ComSpec")), cls_w(_wgetenv(L"ComSpec")),
+        cls_os());
+    return 0;
+}
+
+static void fam_sysenv(void) {
+    family("sysenv");
+    if (!p_system && !p_wsystem) {
+        obs("sysenv-all system _wsystem absent");
+        return;
+    }
+    // inherited: the OS environment the child starts with names the probe
+    SetEnvironmentVariableW(L"ComSpec", selfw);
+    q_run("sysenv", "inherited", NULL);
+    q_run("sysenv", "wgetenv-inherited", NULL);
+    SetEnvironmentVariableW(L"ComSpec", saved_comspec);
+    q_run("sysenv", "putenv", NULL);
+    q_run("sysenv", "wputenv", NULL);
+    q_run("sysenv", "setenv", NULL);
+}
+
+// ------------------------------------------------------------ osenv (the OS-mode environment)
+
+static int q_osenv(const char *c) {
+    errno_fn_t oerr = (errno_fn_t)U("_o__errno");
+    system_t o_system = (system_t)U("_o_system");
+    char *(__cdecl * o_getenv)(const char *) = (char *(__cdecl *)(const char *))U("_o_getenv");
+    wchar_t *(__cdecl * o_wgetenv)(const wchar_t *) = (wchar_t *(__cdecl *)(const wchar_t *))U("_o__wgetenv");
+    if (!strcmp(c, "getenv")) {
+        _putenv("M9P_OSV=put");
+        SetEnvironmentVariableW(L"M9P_OSV2", L"os");
+        static const char *const names[] = {"M9P_OSV", "M9P_OSV2"};
+        for (int i = 0; i < 2; i++) {
+            WCHAR wn[16], ob[64];
+            MultiByteToWideChar(CP_ACP, 0, names[i], -1, wn, 16);
+            DWORD on = GetEnvironmentVariableW(wn, ob, 64);
+            obs("osenv-getenv-%s getenv=%s o_getenv=%s o_wgetenv=%s wgetenv=%s os=%s", names[i], fmt_a(getenv(names[i])),
+                o_getenv ? fmt_a(o_getenv(names[i])) : "absent", o_wgetenv ? fmt_w(o_wgetenv(wn), 0) : "absent",
+                fmt_w(_wgetenv(wn), 0), on ? fmt_w(ob, 0) : "(unset)");
+        }
+        return 0;
+    }
+    WCHAR wb[MAX_PATH + 16];
+    WCHAR *inherited = env_get(L"ComSpec");
+    if (!strcmp(c, "wputenv") || !strcmp(c, "crtonly")) {
+        wcscpy(wb, L"ComSpec=");
+        wcscat(wb, selfw);
+        _wputenv(wb);
+    }
+    if (!strcmp(c, "setenv"))
+        SetEnvironmentVariableW(L"ComSpec", selfw);
+    if (!strcmp(c, "crtonly"))
+        SetEnvironmentVariableW(L"ComSpec", inherited); // the CRT keeps the probe, the OS gets the inherited value back
+    obs("osenv-%s-before getenv=%s os=%s", c, cls_a(getenv("ComSpec")), cls_os());
+    if (!o_system) {
+        obs("osenv-%s _o_system absent", c);
+    } else {
+        char cmd[96];
+        snprintf(cmd, sizeof cmd, "@interp osenv-%s-osys 3 cmd", c);
+        const char *const cmds[] = {cmd, "exit 7"};
+        static const char *const labels[] = {"o_system-interp", "o_system-exit7"};
+        for (int i = 0; i < 2; i++) {
+            errno = 77;
+            int ob = oerr ? (*oerr() = 66) : -1;
+            int r = o_system(cmds[i]);
+            obs("osenv-%s-%s ret=%d app-errno=77->%d os-errno=%d->%d", c, labels[i], r, errno, ob,
+                oerr ? *oerr() : -1);
+        }
+    }
+    if (p_system) {
+        res_t x;
+        char cmd[96];
+        snprintf(cmd, sizeof cmd, "@interp osenv-%s-psys 3 cmd", c);
+        CALL(x, p_system(cmd));
+        obs("osenv-%s-system-interp %s", c, fmt_res(x));
+        CALL(x, p_system("exit 7"));
+        obs("osenv-%s-system-exit7 %s", c, fmt_res(x));
+    } else
+        obs("osenv-%s-system system absent", c);
+    obs("osenv-%s-after getenv=%s wgetenv=%s os=%s", c, cls_a(getenv("ComSpec")), cls_w(_wgetenv(L"ComSpec")),
+        cls_os());
+    return 0;
+}
+
+static void fam_osenv(void) {
+    family("osenv");
+    static const char *const cases[] = {"wputenv", "setenv", "crtonly", "getenv"};
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++)
+        q_run("osenv", cases[i], NULL);
+}
+
+// ------------------------------------------------------------ execflush (exec, buffers and exit handlers)
+
+static const char *xf_case = "";
+static void __cdecl xf_atexit(void) {
+    char b[128];
+    int n = snprintf(b, sizeof b, "observe execflush-%s-atexit ran\n", xf_case);
+    DWORD w;
+    WriteFile(out_h, b, (DWORD)n, &w, NULL);
+}
+static int __cdecl xf_onexit(void) {
+    char b[128];
+    int n = snprintf(b, sizeof b, "observe execflush-%s-onexit ran\n", xf_case);
+    DWORD w;
+    WriteFile(out_h, b, (DWORD)n, &w, NULL);
+    return 0;
+}
+
+/// The intermediate: a buffered file, buffered stdout, atexit and _onexit
+/// handlers, then _execv, _spawnv _P_OVERLAY or (control) a plain return.
+static int q_execflush_mid(const char *c, const char *ev) {
+    xf_case = c;
+    atexit(xf_atexit);
+    _onexit(xf_onexit);
+    WCHAR fp[MAX_PATH], fn[64];
+    MultiByteToWideChar(CP_ACP, 0, c, -1, fn, 48);
+    wcscat(fn, L".txt");
+    WCHAR rel[96] = L"execflush-";
+    wcscat(rel, fn);
+    scr_path(fp, rel);
+    FILE *f = _wfopen(fp, L"w");
+    if (f) {
+        setvbuf(f, NULL, _IOFBF, 4096);
+        fputs("buffered-file-data\n", f);
+    }
+    setvbuf(stdout, NULL, _IOFBF, 4096);
+    printf("observe execflush-%s-buffered printf\n", c);
+    obs("execflush-%s-before direct file=%s", c, f ? "open" : "fail");
+    const char *a[] = {selfa, "@q", "execflush-target", c, ev, NULL};
+    res_t x;
+    if (!strcmp(c, "execv")) {
+        if (!p_execv) {
+            obs("execflush-%s _execv absent", c);
+            return 3;
+        }
+        CALL(x, p_execv(selfa, a));
+    } else if (!strcmp(c, "overlay")) {
+        if (!p_spawnv) {
+            obs("execflush-%s _spawnv absent", c);
+            return 3;
+        }
+        CALL(x, p_spawnv(_P_OVERLAY, selfa, a));
+    } else {
+        // control: no exec, the target is not started; the event is set here
+        HANDLE e = OpenEventA(EVENT_MODIFY_STATE, FALSE, ev);
+        if (e) {
+            SetEvent(e);
+            CloseHandle(e);
+        }
+        return 3;
+    }
+    obs("execflush-%s-returned %s", c, fmt_res(x));
+    return 3;
+}
+
+static int q_execflush_target(const char *c, const char *ev) {
+    obs("execflush-%s-target ran", c);
+    HANDLE e = OpenEventA(EVENT_MODIFY_STATE, FALSE, ev);
+    if (e) {
+        SetEvent(e);
+        CloseHandle(e);
+    }
+    return 42;
+}
+
+static void fam_execflush(void) {
+    family("execflush");
+    static const char *const cases[] = {"exit", "execv", "overlay"};
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        const char *c = cases[i];
+        if ((!strcmp(c, "execv") && !p_execv) || (!strcmp(c, "overlay") && !p_spawnv)) {
+            obs("execflush-%s %s absent", c, !strcmp(c, "execv") ? "_execv" : "_spawnv");
+            continue;
+        }
+        char ev[64];
+        snprintf(ev, sizeof ev, "m9cp-%lu-xf%u", (unsigned long)GetCurrentProcessId(), i);
+        HANDLE e = CreateEventA(NULL, TRUE, FALSE, ev);
+        // the intermediate's exit code as its CreateProcessW waiter sees it
+        q_run("execflush", c, ev);
+        DWORD w = WaitForSingleObject(e, 10000);
+        obs("execflush-%s-target-done %s", c, w == WAIT_OBJECT_0 ? "yes" : "timeout");
+        CloseHandle(e);
+        Sleep(200);
+        WCHAR fp[MAX_PATH], rel[96] = L"execflush-", fn[64];
+        MultiByteToWideChar(CP_ACP, 0, c, -1, fn, 48);
+        wcscat(fn, L".txt");
+        wcscat(rel, fn);
+        scr_path(fp, rel);
+        HANDLE h = CreateFileW(fp, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                               OPEN_EXISTING, 0, NULL);
+        if (h == INVALID_HANDLE_VALUE) {
+            obs("execflush-%s-file missing", c);
+            continue;
+        }
+        unsigned char buf[64];
+        DWORD got = 0;
+        ReadFile(h, buf, sizeof buf, &got, NULL);
+        CloseHandle(h);
+        obs("execflush-%s-file size=%lu %s", c, (unsigned long)got, fmt_hex(buf, got));
+    }
+}
+
+// ------------------------------------------------------------ batch (which layer runs a batch file)
+
+static int q_batch(const char *c) {
+    WCHAR bw[MAX_PATH];
+    char ba[MAX_PATH * 2];
+    scr_path(bw, L"bat\\m9cpb.bat");
+    to_acp(bw, ba, sizeof ba);
+    if (!strcmp(c, "nocomspec")) {
+        WCHAR empty[MAX_PATH];
+        scr_path(empty, L"empty");
+        CreateDirectoryW(empty, NULL);
+        env_set(L"ComSpec", NULL);
+        env_set(L"PATH", empty);
+    }
+    obs("batch-%s-env comspec=%s", c, cls_os());
+    if (p_spawnl) {
+        res_t x;
+        CALL(x, p_spawnl(_P_WAIT, ba, "m9cpb.bat", NULL));
+        obs("batch-%s-spawnl %s", c, fmt_res(x));
+    } else
+        obs("batch-%s-spawnl _spawnl absent", c);
+    static WCHAR cl[MAX_PATH + 4];
+    for (int i = 0; i < 2; i++) {
+        STARTUPINFOW si;
+        memset(&si, 0, sizeof si);
+        si.cb = sizeof si;
+        PROCESS_INFORMATION pi;
+        wcscpy(cl, L"\"");
+        wcscat(cl, bw);
+        wcscat(cl, L"\"");
+        SetLastError(0);
+        BOOL ok = i == 0 ? CreateProcessW(bw, NULL, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)
+                         : CreateProcessW(NULL, cl, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi);
+        DWORD gle = GetLastError();
+        const char *k = i == 0 ? "createprocess-appname" : "createprocess-cmdline";
+        if (!ok) {
+            obs("batch-%s-%s ok=0 gle=%lu", c, k, (unsigned long)gle);
+            continue;
+        }
+        const char *r = wait_exit(pi.hProcess, 10000);
+        if (!strcmp(r, "timeout"))
+            TerminateProcess(pi.hProcess, 0x7ffd);
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+        obs("batch-%s-%s ok=1 exit=%s", c, k, r);
+    }
+    return 0;
+}
+
+static void fam_batch(void) {
+    family("batch");
+    WCHAR d[MAX_PATH], p[MAX_PATH];
+    scr_path(d, L"bat");
+    CreateDirectoryW(d, NULL);
+    wjoin(p, d, L"m9cpb.bat");
+    write_text(p, "@exit /b 9\r\n");
+    q_run("batch", "nocomspec", NULL);
+    q_run("batch", "comspec", NULL);
+}
+
+// ------------------------------------------------------------ sysroot (who adds SystemRoot)
+
+static int q_sysroot_child(const char *c) {
+    char key[64];
+    snprintf(key, sizeof key, "sysroot-%s-child", c);
+    role_env(key, 0, NULL);
+    WCHAR win[MAX_PATH], v[MAX_PATH];
+    GetWindowsDirectoryW(win, MAX_PATH);
+    DWORD n = GetEnvironmentVariableW(L"SystemRoot", v, MAX_PATH);
+    obs("sysroot-%s-child systemroot=%s", c,
+        !n ? "unset" : !_wcsicmp(v, win) ? "real" : !wcscmp(v, L"x") ? "given" : "other");
+    return 0;
+}
+
+/// CreateProcessW (CREATE_UNICODE_ENVIRONMENT) or CreateProcessA (an ANSI
+/// block) of "@q sysroot-child <case>" with an explicit environment block.
+static void sysroot_case(const char *c, int wide, const char *const *vars) {
+    family("sysroot");
+    char blk[256];
+    size_t k = 0;
+    for (int i = 0; vars[i]; i++) {
+        size_t l = strlen(vars[i]) + 1;
+        memcpy(blk + k, vars[i], l);
+        k += l;
+    }
+    blk[k++] = 0;
+    if (k == 1)
+        blk[k++] = 0; // an empty block: the double NUL
+    WCHAR wblk[256];
+    for (size_t i = 0; i < k; i++)
+        wblk[i] = (unsigned char)blk[i];
+    char cla[MAX_PATH * 2 + 64];
+    snprintf(cla, sizeof cla, "\"%s\" @q sysroot-child %s", selfa, c);
+    WCHAR clw[MAX_PATH * 2 + 64];
+    MultiByteToWideChar(CP_ACP, 0, cla, -1, clw, MAX_PATH * 2 + 64);
+    PROCESS_INFORMATION pi;
+    BOOL ok;
+    SetLastError(0);
+    if (wide) {
+        STARTUPINFOW si;
+        memset(&si, 0, sizeof si);
+        si.cb = sizeof si;
+        ok = CreateProcessW(selfw, clw, NULL, NULL, TRUE, CREATE_UNICODE_ENVIRONMENT, wblk, NULL, &si, &pi);
+    } else {
+        STARTUPINFOA si;
+        memset(&si, 0, sizeof si);
+        si.cb = sizeof si;
+        ok = CreateProcessA(selfa, cla, NULL, NULL, TRUE, 0, blk, NULL, &si, &pi);
+    }
+    if (!ok) {
+        obs("sysroot-%s-exit createfail:%lu", c, (unsigned long)GetLastError());
+        return;
+    }
+    const char *r = wait_exit(pi.hProcess, 20000);
+    if (!strcmp(r, "timeout"))
+        TerminateProcess(pi.hProcess, 0x7ffd);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+    obs("sysroot-%s-exit %s", c, r);
+}
+
+static void fam_sysroot(void) {
+    family("sysroot");
+    static const char *const without[] = {"M9P_A=a", "M9P_B=b", NULL};
+    static const char *const given[] = {"M9P_A=a", "SYSTEMROOT=x", NULL};
+    static const char *const empty[] = {NULL};
+    sysroot_case("w-nosysroot", 1, without);
+    sysroot_case("w-sysroot", 1, given);
+    sysroot_case("w-empty", 1, empty);
+    sysroot_case("a-nosysroot", 0, without);
+    sysroot_case("a-sysroot", 0, given);
+    sysroot_case("a-empty", 0, empty);
+}
+
+static int role_q(const char *fam, const char *c, const char *ev) {
+    if (!strcmp(fam, "wenv"))
+        return q_wenv(c);
+    if (!strcmp(fam, "sysenv"))
+        return q_sysenv(c);
+    if (!strcmp(fam, "osenv"))
+        return q_osenv(c);
+    if (!strcmp(fam, "execflush"))
+        return q_execflush_mid(c, ev);
+    if (!strcmp(fam, "execflush-target"))
+        return q_execflush_target(c, ev);
+    if (!strcmp(fam, "batch"))
+        return q_batch(c);
+    if (!strcmp(fam, "sysroot-child"))
+        return q_sysroot_child(c);
+    obs("q-unknown %s %s", fmt_a(fam), fmt_a(c));
+    return 0x7ff1;
+}
+
 // ============================================================ main
 
 int main(int argc, char **argv) {
@@ -2343,6 +2879,12 @@ int main(int argc, char **argv) {
     guarded("nocomspec", fam_nocomspec);
     guarded("dll", fam_dll);
     guarded("twins", fam_twins);
+    guarded("wenv", fam_wenv);
+    guarded("sysenv", fam_sysenv);
+    guarded("osenv", fam_osenv);
+    guarded("execflush", fam_execflush);
+    guarded("batch", fam_batch);
+    guarded("sysroot", fam_sysroot);
     family("cleanup");
     env_restore();
     rmtree(scrw);
