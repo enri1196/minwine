@@ -12,8 +12,10 @@ use nt_types::NtStatus;
 use nt_types::file::{access as acc, info_class as ic, options as opt, share};
 use nt_types::layout::{file_directory_information as fdi, file_stream_information as fst};
 
-use crate::base::{self, Block, FALSE, INVALID_HANDLE_VALUE, IoStatus, NtPath, TRUE, UnicodeString, Wide, err, fail};
-use crate::imports;
+use crate::base::{
+    self, BuffPtr, FALSE, INVALID_HANDLE_VALUE, IoStatusBlock, NtPath, TRUE, UnicodeString, Wide, err, fail,
+};
+use crate::imports::{self, HeapBlock};
 
 /// Marks a live find handle.
 const MAGIC: u64 = 0x4846_4E49_4D57_0001;
@@ -65,7 +67,7 @@ fn fill(data: u64, entry: u64, class: u32) {
 
 /// Query the next batch; Err is the NTSTATUS.
 fn refill(state: u64, name: u64, restart: bool) -> Result<(), u32> {
-    let mut iosb = IoStatus::default();
+    let mut iosb = IoStatusBlock::default();
     let s = imports::NtQueryDirectoryFile(
         read_u64(state + 8),
         0,
@@ -100,11 +102,13 @@ fn next(state: u64, data: u64) -> Result<(), u32> {
     Ok(())
 }
 
+/// Close the find handle `state` and free it and its buffer, which
+/// `FindFirstFileExW` handed out.
 fn close_state(state: u64) {
     write_u64(state, 0);
     base::close(read_u64(state + 8));
-    base::free(read_u64(state + 16));
-    base::free(state);
+    drop(HeapBlock::from_raw(read_u64(state + 16)));
+    drop(HeapBlock::from_raw(state));
 }
 
 /// `HANDLE FindFirstFileExW(LPCWSTR lpFileName, FINDEX_INFO_LEVELS fInfoLevelId,
@@ -130,15 +134,15 @@ pub extern "system" fn FindFirstFileExW(name: u64, level: u32, data: u64, op: u3
     if pat_start >= n {
         return invalid(err::FILE_NOT_FOUND);
     }
-    let Some(dir) = Block::new(2 * (dir_len as u64 + 2)) else { return invalid(err::NOT_ENOUGH_MEMORY) };
+    let Some(dir) = HeapBlock::new(2 * (dir_len as u64 + 2)) else { return invalid(err::NOT_ENOUGH_MEMORY) };
     if dir_len == 0 {
-        write_u16(dir.0, b'.' as u16);
-        write_u16(dir.0 + 2, 0);
+        write_u16(dir.addr(), b'.' as u16);
+        write_u16(dir.addr() + 2, 0);
     } else {
-        ptr::copy(dir.0, name, 2 * dir_len as u64);
-        write_u16(dir.0 + 2 * dir_len as u64, 0);
+        ptr::copy(dir.addr(), name, 2 * dir_len as u64);
+        write_u16(dir.addr() + 2 * dir_len as u64, 0);
     }
-    let mut path = match NtPath::new(dir.0) {
+    let mut path = match NtPath::new(dir.addr()) {
         Ok(p) => p,
         Err(s) => {
             base::nt_error(s);
@@ -161,13 +165,10 @@ pub extern "system" fn FindFirstFileExW(name: u64, level: u32, data: u64, op: u3
         }
     };
     let plen = n - pat_start;
-    // The state outlives this call (it is the handle): a plain allocation
-    // that `close_state` frees.
-    let (st, buf) = (base::alloc(STATE), base::alloc(BUFFER as u64));
-    let Some(pat) = Block::new(2 * plen as u64).filter(|_| st != 0 && buf != 0) else {
+    let (Some(state), Some(buffer), Some(pat)) =
+        (HeapBlock::new(STATE), HeapBlock::new(BUFFER as u64), HeapBlock::new(2 * plen as u64))
+    else {
         base::close(handle);
-        base::free(st);
-        base::free(buf);
         return invalid(err::NOT_ENOUGH_MEMORY);
     };
     let src: [u16; 260] =
@@ -175,14 +176,17 @@ pub extern "system" fn FindFirstFileExW(name: u64, level: u32, data: u64, op: u3
     let mut out = [0u16; 260];
     let tlen = if plen <= 260 { translate(&src[..plen], &mut out) } else { 0 };
     for (i, &c) in out[..tlen].iter().enumerate() {
-        write_u16(pat.0 + 2 * i as u64, c);
+        write_u16(pat.addr() + 2 * i as u64, c);
     }
-    let mut expr = UnicodeString::counted(pat.0, tlen);
+    let mut expr = UnicodeString::counted(BuffPtr::new(pat.addr()), tlen);
+    // The state outlives this call (it is the handle, its buffer with it):
+    // `close_state` frees them.
+    let st = state.into_raw();
     write_u64(st, MAGIC);
     write_u64(st + 8, handle);
-    write_u64(st + 16, buf);
+    write_u64(st + 16, buffer.into_raw());
     write_u64(st + 40, class as u64);
-    let first = refill(st, expr.addr(), true).and_then(|()| next(st, data));
+    let first = refill(st, addr_of(&mut expr), true).and_then(|()| next(st, data));
     if let Err(s) = first {
         close_state(st);
         if s == NtStatus::NO_SUCH_FILE.to_raw() || s == NtStatus::NO_MORE_FILES.to_raw() {
@@ -224,7 +228,7 @@ pub extern "system" fn FindClose(h: u64) -> u32 {
         close_state(h);
     } else if valid_stream(h) {
         write_u64(h, 0);
-        base::free(h);
+        drop(HeapBlock::from_raw(h));
     } else {
         return fail(err::INVALID_HANDLE);
     }
@@ -270,13 +274,18 @@ fn next_stream(state: u64, data: u64) -> bool {
 
 /// `FileStreamInformation` of an open file, grown until it fits: the
 /// buffer and the bytes it holds, or the NTSTATUS.
-fn query_streams(file: u64) -> Result<(Block, u64), u32> {
+fn query_streams(file: u64) -> Result<(HeapBlock, u64), u32> {
     let mut size = 4096;
     loop {
-        let b = Block::new(size).ok_or(NtStatus::NO_MEMORY.to_raw())?;
-        let mut iosb = IoStatus::default();
-        let s =
-            imports::NtQueryInformationFile(file, addr_of(&mut iosb), b.0, size as u32, ic::FILE_STREAM_INFORMATION);
+        let b = HeapBlock::new(size).ok_or(NtStatus::NO_MEMORY.to_raw())?;
+        let mut iosb = IoStatusBlock::default();
+        let s = imports::NtQueryInformationFile(
+            file,
+            addr_of(&mut iosb),
+            b.addr(),
+            size as u32,
+            ic::FILE_STREAM_INFORMATION,
+        );
         match NtStatus(s) {
             NtStatus::SUCCESS => return Ok((b, iosb.information)),
             NtStatus::BUFFER_OVERFLOW if size < STREAM_BUFFER_MAX => size *= 2,
@@ -318,14 +327,15 @@ pub extern "system" fn FindFirstStreamW(name: u64, level: u32, data: u64, flags:
     if n == 0 {
         return invalid(err::HANDLE_EOF);
     }
-    let st = base::alloc(STREAM_STATE + n);
-    if st == 0 {
+    let Some(state) = HeapBlock::new(STREAM_STATE + n) else {
         return invalid(err::NOT_ENOUGH_MEMORY);
-    }
+    };
+    // The handle, until `FindClose`.
+    let st = state.into_raw();
     write_u64(st, STREAM_MAGIC);
     write_u64(st + 8, 0);
     write_u64(st + 16, n);
-    ptr::copy(st + STREAM_STATE, buf.0, n);
+    ptr::copy(st + STREAM_STATE, buf.addr(), n);
     next_stream(st, data);
     st
 }
@@ -349,13 +359,13 @@ fn to_ansi(w: u64, a: u64) {
 /// `HANDLE FindFirstFileExA(...)`
 #[unsafe(no_mangle)]
 pub extern "system" fn FindFirstFileExA(name: u64, level: u32, data: u64, op: u32, filter: u64, flags: u32) -> u64 {
-    let (Some(w), Some(d)) = (Wide::from_ansi(name), Block::new(592)) else {
+    let (Some(w), Some(d)) = (Wide::from_ansi(name), HeapBlock::new(592)) else {
         base::set_error(err::NOT_ENOUGH_MEMORY);
         return INVALID_HANDLE_VALUE;
     };
-    let h = FindFirstFileExW(w.ptr(), level, d.0, op, filter, flags);
+    let h = FindFirstFileExW(w.ptr(), level, d.addr(), op, filter, flags);
     if h != INVALID_HANDLE_VALUE {
-        to_ansi(d.0, data);
+        to_ansi(d.addr(), data);
     }
     h
 }
@@ -369,10 +379,10 @@ pub extern "system" fn FindFirstFileA(name: u64, data: u64) -> u64 {
 /// `BOOL FindNextFileA(HANDLE hFindFile, LPWIN32_FIND_DATAA lpFindFileData)`
 #[unsafe(no_mangle)]
 pub extern "system" fn FindNextFileA(h: u64, data: u64) -> u32 {
-    let Some(d) = Block::new(592) else { return fail(err::NOT_ENOUGH_MEMORY) };
-    let r = FindNextFileW(h, d.0);
+    let Some(d) = HeapBlock::new(592) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    let r = FindNextFileW(h, d.addr());
     if r != FALSE {
-        to_ansi(d.0, data);
+        to_ansi(d.addr(), data);
     }
     r
 }

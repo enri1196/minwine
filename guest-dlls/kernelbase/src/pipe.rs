@@ -10,9 +10,9 @@ use nt_types::NtStatus;
 use nt_types::file::{access as acc, disposition as d, info_class as ic, options as opt, pipe};
 
 use crate::base::{
-    self, FALSE, IoStatus, OBJ_CASE_INSENSITIVE, OBJ_INHERIT, ObjectAttributes, TRUE, UnicodeString, err,
+    self, BuffPtr, FALSE, IoStatusBlock, OBJ_CASE_INSENSITIVE, OBJ_INHERIT, ObjectAttributes, TRUE, UnicodeString, err,
 };
-use crate::imports;
+use crate::imports::{self, HeapBlock};
 
 /// `\Device\NamedPipe\`, NUL-terminated.
 static ROOT: [u16; 19] = {
@@ -33,7 +33,7 @@ const DEFAULT_TIMEOUT: i64 = -1_200_000_000;
 
 fn string_of(units: &'static [u16]) -> UnicodeString {
     let len = (2 * (units.len() - 1)) as u16;
-    UnicodeString { len, max: len + 2, buf: units.as_ptr() as u64 }
+    UnicodeString { length: len, maximum_length: len + 2, buffer: BuffPtr::of(units) }
 }
 
 /// `BOOL CreatePipe(PHANDLE hReadPipe, PHANDLE hWritePipe,
@@ -46,8 +46,8 @@ pub extern "system" fn CreatePipe(read: u64, write: u64, sa: u64, size: u32) -> 
     }
     // The pipe file system's root.
     let mut root_name = string_of(&ROOT);
-    let mut root_oa = ObjectAttributes::new(&mut root_name, OBJ_CASE_INSENSITIVE);
-    let (mut root, mut iosb) = (0u64, IoStatus::default());
+    let mut root_oa = ObjectAttributes::new(addr_of(&mut root_name), OBJ_CASE_INSENSITIVE);
+    let (mut root, mut iosb) = (0u64, IoStatusBlock::default());
     let s = imports::NtOpenFile(
         addr_of(&mut root),
         acc::GENERIC_READ | acc::SYNCHRONIZE,
@@ -62,8 +62,8 @@ pub extern "system" fn CreatePipe(read: u64, write: u64, sa: u64, size: u32) -> 
     // The read end: an unnamed instance's server end.
     let quota = if size == 0 { pipe::DEFAULT_QUOTA } else { size };
     let mut empty = string_of(&EMPTY);
-    let mut oa = ObjectAttributes::new(&mut empty, attrs);
-    oa.root = root;
+    let mut oa = ObjectAttributes::new(addr_of(&mut empty), attrs);
+    oa.root_directory = root;
     let mut timeout = DEFAULT_TIMEOUT;
     let mut r = 0u64;
     let s = imports::NtCreateNamedPipeFile(
@@ -87,7 +87,7 @@ pub extern "system" fn CreatePipe(read: u64, write: u64, sa: u64, size: u32) -> 
         return fail_nt(s);
     }
     // The write end: the client end, opened relative to the read end.
-    oa.root = r;
+    oa.root_directory = r;
     let mut w = 0u64;
     let s = imports::NtOpenFile(
         addr_of(&mut w),
@@ -120,16 +120,14 @@ pub extern "system" fn PeekNamedPipe(h: u64, buffer: u64, size: u32, read: u64, 
     if total > u32::MAX as u64 {
         return base::fail(err::NOT_ENOUGH_MEMORY);
     }
-    let heap = base::process_heap();
-    let out = imports::RtlAllocateHeap(heap, 0, total);
-    if out == 0 {
+    let Some(peek) = HeapBlock::new(total) else {
         return base::fail(err::NOT_ENOUGH_MEMORY);
-    }
-    let mut iosb = IoStatus::default();
+    };
+    let out = peek.addr();
+    let mut iosb = IoStatusBlock::default();
     let s = imports::NtFsControlFile(h, 0, 0, 0, addr_of(&mut iosb), pipe::FSCTL_PIPE_PEEK, 0, 0, out, total as u32);
     // More data than room is a success: the room is filled.
     if s != 0 && s != NtStatus::BUFFER_OVERFLOW.to_raw() {
-        imports::RtlFreeHeap(heap, 0, out);
         return fail_nt(s);
     }
     let got = (iosb.information as u32).saturating_sub(pipe::PEEK_HEADER as u32);
@@ -147,7 +145,6 @@ pub extern "system" fn PeekNamedPipe(h: u64, buffer: u64, size: u32, read: u64, 
         // observed (D282).
         write_u32(left, read_u32(out + 12).wrapping_sub(got));
     }
-    imports::RtlFreeHeap(heap, 0, out);
     TRUE
 }
 
@@ -156,7 +153,7 @@ pub extern "system" fn PeekNamedPipe(h: u64, buffer: u64, size: u32, read: u64, 
 #[unsafe(no_mangle)]
 pub extern "system" fn GetNamedPipeInfo(h: u64, flags: u64, out_size: u64, in_size: u64, max: u64) -> u32 {
     let mut info = [0u32; 10];
-    let mut iosb = IoStatus::default();
+    let mut iosb = IoStatusBlock::default();
     let s = imports::NtQueryInformationFile(
         h,
         addr_of(&mut iosb),
@@ -326,8 +323,8 @@ pub extern "system" fn CreateNamedPipeW(
     // nDefaultTimeOut 0 is 50 ms (documented).
     let ms = if timeout_ms == 0 { 50 } else { timeout_ms };
     let mut timeout = -(ms as i64 * 10_000);
-    let mut oa = ObjectAttributes::new(&mut path.us, attrs);
-    let (mut h, mut iosb) = (0u64, IoStatus::default());
+    let mut oa = ObjectAttributes::new(addr_of(&mut path.us), attrs);
+    let (mut h, mut iosb) = (0u64, IoStatusBlock::default());
     let s = imports::NtCreateNamedPipeFile(
         addr_of(&mut h),
         access,
@@ -404,7 +401,7 @@ fn control(h: u64, code: u32, input: u64, input_len: u32, ov: u64) -> u32 {
         }
         return base::bool_of(s);
     }
-    let mut iosb = IoStatus::default();
+    let mut iosb = IoStatusBlock::default();
     let mut s = imports::NtFsControlFile(h, 0, 0, 0, addr_of(&mut iosb), code, input, input_len, 0, 0);
     if s == STATUS_PENDING {
         // An asynchronous handle with no OVERLAPPED: wait on the file.
@@ -459,11 +456,10 @@ pub extern "system" fn WaitNamedPipeW(name: u64, timeout_ms: u32) -> u32 {
     };
     let bytes = 2 * n;
     let total = pipe::WAIT_HEADER + bytes;
-    let heap = base::process_heap();
-    let buf = imports::RtlAllocateHeap(heap, 0, total as u64);
-    if buf == 0 {
+    let Some(wait) = HeapBlock::new(total as u64) else {
         return base::fail(err::NOT_ENOUGH_MEMORY);
-    }
+    };
+    let buf = wait.addr();
     // FILE_PIPE_WAIT_FOR_BUFFER: Timeout, NameLength, TimeoutSpecified.
     let (timeout, specified) = match timeout_ms {
         NMPWAIT_USE_DEFAULT_WAIT => (0i64, 0u8),
@@ -475,8 +471,8 @@ pub extern "system" fn WaitNamedPipeW(name: u64, timeout_ms: u32) -> u32 {
     ptr::write_u16(buf + 12, specified as u16);
     ptr::copy(buf + pipe::WAIT_HEADER as u64, units, bytes as u64);
     let mut root_name = string_of(&ROOT);
-    let mut root_oa = ObjectAttributes::new(&mut root_name, OBJ_CASE_INSENSITIVE);
-    let (mut root, mut iosb) = (0u64, IoStatus::default());
+    let mut root_oa = ObjectAttributes::new(addr_of(&mut root_name), OBJ_CASE_INSENSITIVE);
+    let (mut root, mut iosb) = (0u64, IoStatusBlock::default());
     let mut s = imports::NtOpenFile(
         addr_of(&mut root),
         acc::GENERIC_READ | acc::SYNCHRONIZE,
@@ -489,7 +485,6 @@ pub extern "system" fn WaitNamedPipeW(name: u64, timeout_ms: u32) -> u32 {
         s = imports::NtFsControlFile(root, 0, 0, 0, addr_of(&mut iosb), pipe::FSCTL_PIPE_WAIT, buf, total as u32, 0, 0);
         imports::NtClose(root);
     }
-    imports::RtlFreeHeap(heap, 0, buf);
     base::bool_of(s)
 }
 
@@ -505,7 +500,7 @@ pub extern "system" fn WaitNamedPipeA(name: u64, timeout_ms: u32) -> u32 {
 /// The local information of a pipe handle, or the failure's status.
 fn local_info(h: u64) -> Result<[u32; 10], u32> {
     let mut info = [0u32; 10];
-    let mut iosb = IoStatus::default();
+    let mut iosb = IoStatusBlock::default();
     let s = imports::NtQueryInformationFile(
         h,
         addr_of(&mut iosb),
@@ -536,7 +531,7 @@ pub extern "system" fn TransactNamedPipe(
         Err(s) => return fail_nt(s),
     };
     let mut modes = [0u32; 2];
-    let mut iosb = IoStatus::default();
+    let mut iosb = IoStatusBlock::default();
     let s = imports::NtQueryInformationFile(h, addr_of(&mut iosb), addr_of(&mut modes), 8, ic::FILE_PIPE_INFORMATION);
     if s != 0 {
         return fail_nt(s);
@@ -654,7 +649,7 @@ pub extern "system" fn GetNamedPipeHandleStateW(
         return base::fail(err::INVALID_PARAMETER);
     }
     let mut modes = [0u32; 2];
-    let mut iosb = IoStatus::default();
+    let mut iosb = IoStatusBlock::default();
     if state != 0 {
         let s =
             imports::NtQueryInformationFile(h, addr_of(&mut iosb), addr_of(&mut modes), 8, ic::FILE_PIPE_INFORMATION);

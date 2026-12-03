@@ -85,15 +85,20 @@ fn locked<R>(h: u64, flags: u32, f: impl FnOnce() -> R) -> R {
 }
 
 /// Allocate from the process heap; 0 on failure.
-pub(crate) fn process_alloc(flags: u32, size: u64) -> u64 {
-    let h = process_heap();
+/// ntdll's own blocks: heap `h` without the thread caches or the last
+/// error `RtlAllocateHeap` and `RtlFreeHeap` add for the program.
+fn own_alloc(h: u64, flags: u32, size: u64) -> u64 {
     locked(h, flags, || Heap(h).alloc(&mut Guest, flags, size).unwrap_or(0))
 }
 
-pub(crate) fn process_free(p: u64) {
-    let h = process_heap();
-    locked(h, 0, || Heap(h).free(&mut Guest, p));
+fn own_free(h: u64, flags: u32, p: u64) {
+    locked(h, flags, || Heap(h).free(&mut Guest, p));
 }
+
+// ntdll.dll's ProcessHeap, SecretHeap and HeapBlock over its own heap, and
+// its VirtualRegion (D682 items 1 and 2).
+guest_common::process_heap!(own_alloc, own_free);
+guest_common::virtual_memory!(stubs::NtAllocateVirtualMemory, stubs::NtFreeVirtualMemory);
 
 /// A slot of the heap table being filled.
 const CLAIMED: u64 = 1;

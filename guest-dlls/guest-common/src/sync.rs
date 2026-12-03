@@ -1,0 +1,118 @@
+//! A spin lock for minwine's own state in the guest DLLs (D682 item 6, the
+//! plan's §2.4): compare-and-swap on a busy word, yielding the processor
+//! through the gate (`NtYieldExecution`) while another thread holds it.
+//! It replaces the DLLs' hand-rolled busy words. Locks that are Windows
+//! objects in guest memory (critical sections, SRW locks) keep their ABI
+//! layout and are not this.
+//!
+//! Hold it only for short work on minwine's memory: never across a call
+//! into the program, a wait, or a call that may take this lock again.
+
+use core::cell::UnsafeCell;
+use core::fmt;
+use core::ops::{Deref, DerefMut};
+use core::sync::atomic::{AtomicU32, Ordering};
+
+use nt_types::{RawCall, Sysno};
+
+/// Give the processor away while another thread holds a lock.
+fn yield_now() {
+    let _ = crate::ptr::gate_call(&RawCall::new(Sysno::NtYieldExecution, &[]));
+}
+
+/// A `T` behind a spin lock.
+pub struct SpinLock<T> {
+    busy: AtomicU32,
+    value: UnsafeCell<T>,
+}
+
+// SAFETY: the value is reached only through a `SpinGuard`, and at most one
+// guard exists at a time (the busy word is taken with an acquiring
+// compare-and-swap and released by the guard's drop), so moving `&T` and
+// `&mut T` between threads needs only `T: Send`.
+unsafe impl<T: Send> Sync for SpinLock<T> {}
+
+impl<T> SpinLock<T> {
+    pub const fn new(value: T) -> SpinLock<T> {
+        SpinLock { busy: AtomicU32::new(0), value: UnsafeCell::new(value) }
+    }
+
+    /// Take the lock, yielding while another thread holds it.
+    pub fn lock(&self) -> SpinGuard<'_, T> {
+        while self.busy.compare_exchange_weak(0, 1, Ordering::Acquire, Ordering::Relaxed).is_err() {
+            yield_now();
+        }
+        SpinGuard { lock: self }
+    }
+
+    /// Run `f` with the value, the lock held.
+    pub fn with<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
+        f(&mut self.lock())
+    }
+}
+
+impl<T> fmt::Debug for SpinLock<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SpinLock")
+    }
+}
+
+/// The held lock; dropping it releases the lock.
+pub struct SpinGuard<'a, T> {
+    lock: &'a SpinLock<T>,
+}
+
+impl<T> Deref for SpinGuard<'_, T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        // SAFETY: this guard holds the busy word, so no other guard (and no
+        // other view of the value) exists while the borrow lives.
+        unsafe { &*self.lock.value.get() }
+    }
+}
+
+impl<T> DerefMut for SpinGuard<'_, T> {
+    fn deref_mut(&mut self) -> &mut T {
+        // SAFETY: as for `deref`; `&mut self` makes this view the only one
+        // from this guard.
+        unsafe { &mut *self.lock.value.get() }
+    }
+}
+
+impl<T> Drop for SpinGuard<'_, T> {
+    fn drop(&mut self) {
+        self.lock.busy.store(0, Ordering::Release);
+    }
+}
+
+/// The busy word at `addr` in guest memory, held: the lock of an object
+/// that lives where the guest reaches it (a key or hash object in the
+/// caller's buffer, bcrypt's D593), so it cannot be a [`SpinLock`] that
+/// owns its value. Taken as a `SpinLock` is (1 is held, 0 free); dropping
+/// the guard releases it, on every path.
+#[must_use = "the word is released when the guard drops"]
+pub struct BusyWord {
+    addr: u64,
+}
+
+impl BusyWord {
+    /// Take the word at `addr`, yielding while another thread holds it.
+    pub fn lock(addr: u64) -> BusyWord {
+        while !crate::ptr::cas_u32(addr, 0, 1) {
+            yield_now();
+        }
+        BusyWord { addr }
+    }
+}
+
+impl fmt::Debug for BusyWord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "BusyWord({:#x})", self.addr)
+    }
+}
+
+impl Drop for BusyWord {
+    fn drop(&mut self) {
+        crate::ptr::store_u32(self.addr, 0);
+    }
+}

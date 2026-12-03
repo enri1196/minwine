@@ -8,7 +8,7 @@ use com::hr;
 
 use crate::base::{self, read_guid, ts, write_guid};
 use crate::f;
-use crate::imports as k;
+use crate::imports::HeapBlock;
 use crate::ptr::{self, read_u32, read_u64, write_u32, write_u64};
 
 /// An error object (heap).
@@ -34,20 +34,20 @@ pub fn bstr_of(s: u64) -> u64 {
     }
     let n = ptr::wcslen(s) as u64;
     let Some(size) = com::bstr::block_size(2 * n) else { return 0 };
-    let b = k::RtlAllocateHeap(base::heap(), 0, size);
-    if b == 0 {
-        return 0;
-    }
-    write_u32(b + 4, (2 * n) as u32);
-    let p = b + com::bstr::HEADER;
+    let Some(b) = HeapBlock::new(size) else { return 0 };
+    write_u32(b.addr() + 4, (2 * n) as u32);
+    let p = b.addr() + com::bstr::HEADER;
     ptr::copy(p, s, 2 * n);
     ptr::write_u16(p + 2 * n, 0);
+    // The caller's (or its error object's) until `bstr_free`.
+    let _ = b.into_raw();
     p
 }
 
+/// Free a BSTR `bstr_of` made, or one of oleaut32's (0: nothing).
 pub fn bstr_free(p: u64) {
     if p != 0 {
-        k::RtlFreeHeap(base::heap(), 0, p - com::bstr::HEADER);
+        drop(HeapBlock::from_raw(p - com::bstr::HEADER));
     }
 }
 
@@ -83,7 +83,7 @@ fn release_obj(o: u64) -> u32 {
         for f in [eo::SOURCE, eo::DESCRIPTION, eo::HELPFILE] {
             bstr_free(read_u64(o + f));
         }
-        base::free(o);
+        drop(HeapBlock::from_raw(o));
     }
     n
 }
@@ -200,15 +200,16 @@ pub extern "system" fn CreateErrorInfo(out: u64) -> u32 {
     if out == 0 {
         return hr::E_INVALIDARG;
     }
-    let o = base::alloc(eo::SIZE);
-    if o == 0 {
+    let Some(object) = HeapBlock::new_zeroed(eo::SIZE) else {
         write_u64(out, 0);
         return hr::E_OUTOFMEMORY;
-    }
+    };
+    let o = object.addr();
     write_u64(o + eo::VT_CREATE, VT_CREATE.load(Ordering::Acquire));
     write_u64(o + eo::VT_INFO, VT_INFO.load(Ordering::Acquire));
     write_u32(o + eo::REFS, 1);
-    write_u64(out, o + eo::VT_CREATE);
+    // The program's until its last `Release`.
+    write_u64(out, object.into_raw() + eo::VT_CREATE);
     hr::S_OK
 }
 

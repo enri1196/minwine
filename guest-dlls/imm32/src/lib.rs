@@ -8,7 +8,7 @@
 mod imports;
 
 use guest_common::ptr;
-use imports as im;
+use imports::{self as im, HeapBlock};
 use nt_types::{
     RawCall, Sysno,
     window::{self as op, imm as sel},
@@ -68,12 +68,13 @@ fn bridge(selector: u64, args: &[u64]) -> (u64, u32) {
     (result[0], result[1] as u32)
 }
 
-fn heap(size: u64) -> u64 {
-    im::RtlAllocateHeap(im::GetProcessHeap(), 8, size)
-}
-
-fn free(p: u64) {
-    im::RtlFreeHeap(im::GetProcessHeap(), 0, p);
+/// Free a context's INPUTCONTEXT block the host hands back (1 or 0: none
+/// to free).
+fn free_locked(v: u64) {
+    if v > 1 {
+        // `ImmLockIMC`'s block, the context's until now.
+        drop(HeapBlock::from_raw(v));
+    }
 }
 
 /// Whether `ctx` is a live context (no error touched).
@@ -186,9 +187,7 @@ pub extern "system" fn ImmDestroyContext(ctx: u64) -> u32 {
     if v == 0 {
         return 0;
     }
-    if v > 1 {
-        free(v);
-    }
+    free_locked(v);
     ptr::set_last_error(0);
     1
 }
@@ -244,15 +243,16 @@ pub extern "system" fn ImmLockIMC(ctx: u64) -> u64 {
     if ctx == 0 {
         return 0;
     }
-    let block = heap(BLOCK_SIZE);
-    if block == 0 {
+    let Some(block) = HeapBlock::new_zeroed(BLOCK_SIZE) else { return 0 };
+    let (v, e) = bridge(sel::LOCK, &[ctx, block.addr()]);
+    if e != 0 {
         return 0;
     }
-    let (v, e) = bridge(sel::LOCK, &[ctx, block]);
-    if e != 0 || v != block {
-        free(block);
+    if v == block.addr() {
+        // The context's until its last unlock or its destruction.
+        let _ = block.into_raw();
     }
-    if e != 0 { 0 } else { v }
+    v
 }
 
 #[unsafe(no_mangle)]
@@ -264,9 +264,7 @@ pub extern "system" fn ImmUnlockIMC(ctx: u64) -> u32 {
     if e != 0 || v == 0 {
         return 0;
     }
-    if v > 1 {
-        free(v);
-    }
+    free_locked(v);
     1
 }
 
@@ -397,16 +395,13 @@ pub extern "system" fn ImmGetCompositionStringA(ctx: u64, index: u32, buffer: u6
     if buffer == 0 || length == 0 {
         return units as i32;
     }
-    let w = heap(size as u64);
-    if w == 0 {
-        return 0;
-    }
+    let Some(wide) = HeapBlock::new_zeroed(size as u64) else { return 0 };
+    let w = wide.addr();
     getter(sel::GET_STRING, &[ctx, u64::from(index), w, size as u64]);
     let n = units.min(u64::from(length));
     for i in 0..n {
         ptr::write_u8(buffer + i, to_byte(ptr::read_u16(w + 2 * i)));
     }
-    free(w);
     ptr::set_last_error(0);
     n as i32
 }

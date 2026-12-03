@@ -1,13 +1,21 @@
-//! vcruntime140's assembly (D165, D168) and the calls into it: the guarded
-//! caller of copy constructors, destructors and unwind actions, the
-//! consolidation callback that runs a catch block, and `__fastfail`.
+//! The vcruntime DLLs' assembly (D165, D168) and the calls into it: the
+//! guarded caller of copy constructors, destructors and unwind actions,
+//! the consolidation callback that runs a catch block, and `__fastfail`.
+//!
+//! The assembly's SEH handlers are [`eh`](crate::eh)'s, instantiated for
+//! the DLL's [`Runtime`](crate::Runtime), so each DLL emits its own copy
+//! with [`assembly!`](crate::assembly) (a `global_asm!` cannot name a
+//! generic function from a library). The calls below link to that copy.
 
-#[cfg(windows)]
-use crate::eh;
-
-#[cfg(windows)]
-core::arch::global_asm!(
-    r#"
+/// Emit the guarded caller and the consolidation callback into the DLL,
+/// their frames' handlers instantiated for the runtime `$rt`. Once per DLL
+/// that links this crate; without it, the DLL does not link.
+#[macro_export]
+macro_rules! assembly {
+    ($rt:ty) => {
+        #[cfg(windows)]
+        core::arch::global_asm!(
+            r#"
     .text
 
     // u64 minwine_vcr_guarded_call(f, a, b, c): f(a, b, c). The frame's
@@ -61,11 +69,13 @@ minwine_vcr_catch:
     ret
     .seh_endproc
 "#,
-    guard = sym eh::guard_handler,
-    unwound = sym eh::catch_unwind_handler,
-    enter = sym eh::catch_enter,
-    leave = sym eh::catch_leave,
-);
+            guard = sym $crate::eh::guard_handler::<$rt>,
+            unwound = sym $crate::eh::catch_unwind_handler::<$rt>,
+            enter = sym $crate::eh::catch_enter::<$rt>,
+            leave = sym $crate::eh::catch_leave::<$rt>,
+        );
+    };
+}
 
 #[cfg(windows)]
 unsafe extern "system" {

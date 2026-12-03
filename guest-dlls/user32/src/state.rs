@@ -4,7 +4,8 @@
 //! (DefWindowProc's part is in `lib.rs`) and SetClassLong(Ptr). The rules
 //! are native run r1/r2 of `m9_wnd_state_probe`.
 
-use crate::proc::{self, Buf};
+use crate::imports::HeapBlock;
+use crate::proc;
 use crate::{SendMessageA, SendMessageW, call, call_e, ptr};
 use nt_types::window::{self as op, query as q, text as t};
 
@@ -121,14 +122,14 @@ fn class_name(hwnd: u64, buf: u64, count: i32, ansi: bool) -> i32 {
     if count <= 0 {
         return call(op::CLASS, &[nt_types::window::class::NAME, hwnd, buf, 0]) as i32;
     }
-    let Some(w) = Buf::new(2 * 257) else { return 0 };
-    let n = call(op::CLASS, &[nt_types::window::class::NAME, hwnd, w.0, 257]);
+    let Some(w) = crate::proc::buf(2 * 257) else { return 0 };
+    let n = call(op::CLASS, &[nt_types::window::class::NAME, hwnd, w.addr(), 257]);
     if n == 0 {
         return 0;
     }
-    let Some(a) = proc::w_to_a(w.0) else { return 0 };
-    let k = (ptr::strlen(a.0) as u64).min(count as u64 - 1);
-    ptr::copy(buf, a.0, k);
+    let Some(a) = proc::w_to_a(w.addr()) else { return 0 };
+    let k = (ptr::strlen(a.addr()) as u64).min(count as u64 - 1);
+    ptr::copy(buf, a.addr(), k);
     ptr::write_u8(buf + k, 0);
     k as i32
 }
@@ -161,7 +162,7 @@ pub extern "system" fn GetClassInfoExW(instance: u64, name: u64, wcx: u64) -> u3
 #[unsafe(no_mangle)]
 pub extern "system" fn GetClassInfoExA(instance: u64, name: u64, wcx: u64) -> u32 {
     let w = if name > 0xFFFF { proc::a_to_w(name) } else { None };
-    let n = w.as_ref().map_or(name, |b| b.0);
+    let n = w.as_ref().map_or(name, |b| b.addr());
     let a = call(op::CLASS, &[nt_types::window::class::INFO, instance, n, wcx]);
     if a != 0 {
         ptr::write_u64(wcx + 64, name);
@@ -172,8 +173,8 @@ pub extern "system" fn GetClassInfoExA(instance: u64, name: u64, wcx: u64) -> u3
 fn find(parent: u64, after: u64, class: u64, title: u64, ansi: bool) -> u64 {
     let cw = if ansi && class > 0xFFFF { proc::a_to_w(class) } else { None };
     let tw = if ansi && title != 0 { proc::a_to_w(title) } else { None };
-    let c = cw.as_ref().map_or(class, |b| b.0);
-    let t = tw.as_ref().map_or(title, |b| b.0);
+    let c = cw.as_ref().map_or(class, |b| b.addr());
+    let t = tw.as_ref().map_or(title, |b| b.addr());
     call(op::CLASS, &[nt_types::window::class::FIND, parent, after, c, t])
 }
 
@@ -224,16 +225,16 @@ pub(crate) fn default_settext(hwnd: u64, text: u64, ansi: bool) -> u64 {
             ptr::set_last_error(8);
             return 0;
         };
-        return call(op::TEXT, &[hwnd, t::SET, w.0]);
+        return call(op::TEXT, &[hwnd, t::SET, w.addr()]);
     }
     call(op::TEXT, &[hwnd, t::SET, text])
 }
 
 /// The window's text as a new NUL-terminated UTF-16 string.
-fn text_copy(hwnd: u64) -> Option<Buf> {
+fn text_copy(hwnd: u64) -> Option<HeapBlock> {
     let n = call(op::TEXT, &[hwnd, t::LENGTH]);
-    let b = Buf::new(2 * (n + 1))?;
-    call(op::TEXT, &[hwnd, t::GET, b.0, n + 1]);
+    let b = crate::proc::buf(2 * (n + 1))?;
+    call(op::TEXT, &[hwnd, t::GET, b.addr(), n + 1]);
     Some(b)
 }
 
@@ -248,9 +249,9 @@ pub(crate) fn default_gettext(hwnd: u64, count: u64, buf: u64, ansi: bool) -> u6
         return 0;
     }
     let Some(w) = text_copy(hwnd) else { return 0 };
-    let Some(a) = proc::w_to_a(w.0) else { return 0 };
-    let n = (ptr::strlen(a.0) as u64).min(count - 1);
-    ptr::copy(buf, a.0, n);
+    let Some(a) = proc::w_to_a(w.addr()) else { return 0 };
+    let n = (ptr::strlen(a.addr()) as u64).min(count - 1);
+    ptr::copy(buf, a.addr(), n);
     ptr::write_u8(buf + n, 0);
     n
 }
@@ -261,7 +262,7 @@ pub(crate) fn default_gettextlength(hwnd: u64, ansi: bool) -> u64 {
         return call(op::TEXT, &[hwnd, t::LENGTH]);
     }
     let Some(w) = text_copy(hwnd) else { return 0 };
-    proc::w_to_a(w.0).map_or(0, |a| ptr::strlen(a.0) as u64)
+    proc::w_to_a(w.addr()).map_or(0, |a| ptr::strlen(a.addr()) as u64)
 }
 
 /// A valid window of this process, else ERROR_INVALID_WINDOW_HANDLE.
@@ -333,9 +334,9 @@ fn foreign_text(hwnd: u64, buf: u64, count: i32, ansi: bool) -> i32 {
         return call(op::TEXT, &[hwnd, t::GET, buf, count as i64 as u64]) as i32;
     }
     let n = call(op::TEXT, &[hwnd, t::LENGTH]);
-    let Some(w) = Buf::new(2 * (n + 1)) else { return 0 };
-    let got = call(op::TEXT, &[hwnd, t::GET, w.0, n + 1]);
-    let bytes = crate::imports::WideCharToMultiByte(0, 0, w.0, got as i32, buf, count - 1, 0, 0).max(0);
+    let Some(w) = crate::proc::buf(2 * (n + 1)) else { return 0 };
+    let got = call(op::TEXT, &[hwnd, t::GET, w.addr(), n + 1]);
+    let bytes = crate::imports::WideCharToMultiByte(0, 0, w.addr(), got as i32, buf, count - 1, 0, 0).max(0);
     ptr::write_u8(buf + bytes as u64, 0);
     bytes
 }
@@ -365,10 +366,10 @@ pub extern "system" fn GetWindowTextLengthW(hwnd: u64) -> i32 {
     if crate::IsWindowUnicode(hwnd) != 0 || n == 0 {
         return n as i32;
     }
-    let Some(b) = Buf::new(n + 1) else { return n as i32 };
-    ptr::fill(b.0, n + 1, 0);
-    let got = SendMessageA(hwnd, WM_GETTEXT, n + 1, b.0);
-    let units = crate::imports::MultiByteToWideChar(0, 0, b.0, got as i32, 0, 0);
+    let Some(b) = crate::proc::buf(n + 1) else { return n as i32 };
+    ptr::fill(b.addr(), n + 1, 0);
+    let got = SendMessageA(hwnd, WM_GETTEXT, n + 1, b.addr());
+    let units = crate::imports::MultiByteToWideChar(0, 0, b.addr(), got as i32, 0, 0);
     units.max(0)
 }
 
@@ -390,7 +391,7 @@ fn menu_name(value: u64, ansi: bool) -> Option<u64> {
         return Some(value);
     }
     let w = if ansi { proc::a_to_w(value)? } else { proc::w_copy(value)? };
-    let p = w.0;
+    let p = w.addr();
     core::mem::forget(w);
     Some(p)
 }

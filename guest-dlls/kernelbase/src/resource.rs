@@ -1,8 +1,8 @@
 //! Resource wrappers over ntdll (D181). The language order and MUI
 //! satellites are ntdll's (M9 Task 41 slice 3, D668 item 3); the string
 //! loaders `LoadStringA/W` are kernelbase's own (D667 item 1).
-use crate::base::{self, Block, Wide, err};
-use crate::imports;
+use crate::base::{self, Wide, err};
+use crate::imports::{self, HeapBlock};
 use guest_common::ptr::{self, addr_of, read_u16, read_u64, write_u8, write_u16, write_u64};
 
 fn module(h: u64) -> u64 {
@@ -118,23 +118,23 @@ pub extern "system" fn FreeResource(_r: u64) -> u32 {
 
 /// Convert a counted resource key into a temporary, writable, terminated
 /// callback argument. The string never aliases the module's read-only pages.
-fn callback_key(key: u64, ansi: bool) -> Option<(Option<Block>, u64)> {
+fn callback_key(key: u64, ansi: bool) -> Option<(Option<HeapBlock>, u64)> {
     if key >> 16 == 0 {
         return Some((None, key));
     }
     let n = read_u16(key) as u64;
-    let b = Block::new(2 * (n + 1))?;
+    let b = HeapBlock::new(2 * (n + 1))?;
     for i in 0..n {
-        write_u16(b.0 + 2 * i, read_u16(key + 2 + 2 * i));
+        write_u16(b.addr() + 2 * i, read_u16(key + 2 + 2 * i));
     }
-    write_u16(b.0 + 2 * n, 0);
+    write_u16(b.addr() + 2 * n, 0);
     if !ansi {
-        let p = b.0;
+        let p = b.addr();
         return Some((Some(b), p));
     }
-    let a = Block::new(n + 1)?;
-    base::to_ansi(b.0, n as usize, a.0, (n + 1) as usize);
-    let p = a.0;
+    let a = HeapBlock::new(n + 1)?;
+    base::to_ansi(b.addr(), n as usize, a.addr(), (n + 1) as usize);
+    let p = a.addr();
     Some((Some(a), p))
 }
 #[allow(clippy::too_many_arguments)]
@@ -179,16 +179,16 @@ fn enumerate(
             1814
         });
     }
-    let Some(entries) = Block::new(40 * count as u64) else {
+    let Some(entries) = HeapBlock::new(40 * count as u64) else {
         return base::fail(err::NOT_ENOUGH_MEMORY);
     };
-    let s = imports::LdrEnumResources(h, addr_of(&mut info), level, addr_of(&mut count), entries.0);
+    let s = imports::LdrEnumResources(h, addr_of(&mut info), level, addr_of(&mut count), entries.addr());
     if s != 0 {
         return base::fail(base::nt_error(s));
     }
     let mut previous = None;
     for i in 0..count {
-        let e = entries.0 + 40 * i as u64;
+        let e = entries.addr() + 40 * i as u64;
         let key = read_u64(e + 8 * level as u64);
         // Traversal emits adjacent languages/names for each directory key.
         if level < 2 && previous == Some(key) {
@@ -368,13 +368,13 @@ pub extern "system" fn LoadStringA(h: u64, id: u32, buf: u64, max: i32) -> i32 {
         write_u8(buf, 0);
         return 0;
     }
-    let Some(t) = Block::new(2 * u64::from(n)) else {
+    let Some(t) = HeapBlock::new(2 * u64::from(n)) else {
         base::set_error(err::NOT_ENOUGH_MEMORY);
         return 0;
     };
-    let all = crate::string::WideCharToMultiByte(0, 0, s, n as i32, t.0, 2 * n as i32, 0, 0).max(0);
+    let all = crate::string::WideCharToMultiByte(0, 0, s, n as i32, t.addr(), 2 * n as i32, 0, 0).max(0);
     let bytes = all.min(max - 1);
-    ptr::copy(buf, t.0, bytes as u64);
+    ptr::copy(buf, t.addr(), bytes as u64);
     write_u8(buf + bytes as u64, 0);
     bytes
 }

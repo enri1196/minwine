@@ -9,7 +9,7 @@ use nt_types::NtStatus;
 use nt_types::file::{access as acc, notify as n, options as opt};
 
 use crate::base::{
-    self, FALSE, INVALID_HANDLE_VALUE, IoStatus, NtPath, OBJ_CASE_INSENSITIVE, ObjectAttributes, TRUE, Wide, err,
+    self, FALSE, INVALID_HANDLE_VALUE, IoStatusBlock, NtPath, OBJ_CASE_INSENSITIVE, ObjectAttributes, TRUE, Wide, err,
 };
 use crate::file::{STATUS_PENDING, io_completion, nt_is_error, ovl};
 use crate::imports;
@@ -40,7 +40,7 @@ fn read_changes(
 ) -> u32 {
     let tree = (subtree != 0) as u8;
     if ov == 0 {
-        let mut iosb = IoStatus::default();
+        let mut iosb = IoStatusBlock::default();
         let mut s =
             imports::NtNotifyChangeDirectoryFileEx(h, 0, 0, 0, addr_of(&mut iosb), buffer, length, filter, tree, class);
         if s == STATUS_PENDING {
@@ -145,8 +145,8 @@ pub extern "system" fn FindFirstChangeNotificationW(path: u64, subtree: u32, fil
             return INVALID_HANDLE_VALUE;
         }
     };
-    let mut oa = ObjectAttributes::new(&mut p.us, OBJ_CASE_INSENSITIVE);
-    let (mut h, mut iosb) = (0u64, IoStatus::default());
+    let mut oa = ObjectAttributes::new(addr_of(&mut p.us), OBJ_CASE_INSENSITIVE);
+    let (mut h, mut iosb) = (0u64, IoStatusBlock::default());
     // Every share mode; no synchronous option: the handle is a waitable
     // asynchronous file object.
     let s = imports::NtOpenFile(

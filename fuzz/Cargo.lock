@@ -166,7 +166,12 @@ version = "0.0.0"
 dependencies = [
  "goblin",
  "nt-types",
+ "pe-core",
 ]
+
+[[package]]
+name = "pe-core"
+version = "0.0.0"
 
 [[package]]
 name = "pkg-config"

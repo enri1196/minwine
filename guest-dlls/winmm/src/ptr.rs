@@ -3,11 +3,6 @@
 
 pub use guest_common::ptr::*;
 
-/// The guest address of a function of the DLL.
-pub fn fn_addr(f: *const ()) -> u64 {
-    f as u64
-}
-
 /// Write `v` into the DLL's own zeroed heap block at `addr` (a table, made
 /// once at attach).
 pub fn init<T>(addr: u64, v: T) {
@@ -25,11 +20,6 @@ pub fn obj<'a, T>(addr: u64) -> &'a mut T {
     unsafe { &mut *(addr as *mut T) }
 }
 
-/// Call `f(this, level, ctx)`: `ISimpleAudioVolume::SetMasterVolume`, whose
-/// `float` goes in XMM1, which the integer call helpers do not set.
-pub fn call_level(f: u64, this: u64, level: f32, ctx: u64) -> u32 {
-    // SAFETY: `f` is SetMasterVolume of an object our mmdevapi.dll made,
-    // with this signature in the Win64 convention.
-    let g = unsafe { core::mem::transmute::<u64, extern "system" fn(u64, f32, u64) -> u32>(f) };
-    g(this, level, ctx)
-}
+/// `ISimpleAudioVolume::SetMasterVolume(this, level, ctx)`, whose `float`
+/// goes in XMM1, which the integer call helpers do not set.
+pub type SetMasterVolume = extern "system" fn(u64, f32, u64) -> u32;

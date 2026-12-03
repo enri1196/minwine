@@ -15,6 +15,7 @@ use rtl::except::Lookup;
 use rtl::unwind::{self, RuntimeFunction};
 
 use crate::except::Raw;
+use crate::heap::HeapBlock;
 use crate::ptr::{self, read_u32, read_u64, write_u32, write_u64};
 use crate::sync;
 
@@ -93,7 +94,9 @@ fn each(exclusive: bool, mut f: impl FnMut(u64) -> bool) {
 }
 
 /// Link a filled table at the tail.
-fn insert(e: u64) {
+/// List the table `e`, the list's until `remove`; its address.
+fn insert(e: HeapBlock) -> u64 {
+    let e = e.into_raw();
     sync::RtlAcquireSRWLockExclusive(lock_word());
     let h = ensure_head();
     let last = read_u64(h + t::BLINK);
@@ -102,6 +105,7 @@ fn insert(e: u64) {
     write_u64(last + t::FLINK, e);
     write_u64(h + t::BLINK, e);
     sync::RtlReleaseSRWLockExclusive(lock_word());
+    e
 }
 
 /// Unlink the first table `pick` accepts and free it.
@@ -117,9 +121,8 @@ fn remove(pick: impl Fn(u64) -> bool) -> bool {
         found = e;
         true
     });
-    if found != 0 {
-        crate::heap::process_free(found);
-    }
+    // Unlinked: the list's no more.
+    drop(HeapBlock::from_raw(found));
     found != 0
 }
 
@@ -142,20 +145,19 @@ fn set_unwind_span(e: u64, count: u32) {
     }
 }
 
-fn new_table(kind: u32, table: u64, base: u64, min: u64, max: u64, count: u32) -> u64 {
-    let e = crate::heap::process_alloc(rtl::heap::HEAP_ZERO_MEMORY, t::SIZE);
-    if e != 0 {
-        write_u64(e + t::FUNCTION_TABLE, table);
-        write_u64(e + t::BASE_ADDRESS, base);
-        write_u64(e + t::MINIMUM_ADDRESS, min);
-        write_u64(e + t::MAXIMUM_ADDRESS, max);
-        write_u32(e + t::TYPE, kind);
-        write_u32(e + t::ENTRY_COUNT, count);
-        if kind != t::CALLBACK_TYPE {
-            set_unwind_span(e, count);
-        }
+fn new_table(kind: u32, table: u64, base: u64, min: u64, max: u64, count: u32) -> Option<HeapBlock> {
+    let b = HeapBlock::new_zeroed(t::SIZE)?;
+    let e = b.addr();
+    write_u64(e + t::FUNCTION_TABLE, table);
+    write_u64(e + t::BASE_ADDRESS, base);
+    write_u64(e + t::MINIMUM_ADDRESS, min);
+    write_u64(e + t::MAXIMUM_ADDRESS, max);
+    write_u32(e + t::TYPE, kind);
+    write_u32(e + t::ENTRY_COUNT, count);
+    if kind != t::CALLBACK_TYPE {
+        set_unwind_span(e, count);
     }
-    e
+    Some(b)
 }
 
 /// `BOOLEAN RtlAddFunctionTable(PRUNTIME_FUNCTION FunctionTable, DWORD EntryCount, DWORD64 BaseAddress)`:
@@ -174,10 +176,7 @@ pub extern "system" fn RtlAddFunctionTable(table: u64, count: u32, base: u64) ->
         min = 0;
     }
     let kind = if sorted { t::SORTED } else { t::UNSORTED };
-    let e = new_table(kind, table, base, base + min as u64, base + max as u64, count);
-    if e == 0 {
-        return 0;
-    }
+    let Some(e) = new_table(kind, table, base, base + min as u64, base + max as u64, count) else { return 0 };
     insert(e);
     1
 }
@@ -197,13 +196,10 @@ pub extern "system" fn RtlInstallFunctionTableCallback(
     if id & 3 != 3 || callback == 0 {
         return 0;
     }
-    let e = new_table(t::CALLBACK_TYPE, id, base, base, base + length as u64, 0);
-    if e == 0 {
-        return 0;
-    }
-    write_u64(e + t::CALLBACK, callback);
-    write_u64(e + t::CONTEXT, context);
-    write_u64(e + t::OUT_OF_PROCESS_DLL, dll);
+    let Some(e) = new_table(t::CALLBACK_TYPE, id, base, base, base + length as u64, 0) else { return 0 };
+    write_u64(e.addr() + t::CALLBACK, callback);
+    write_u64(e.addr() + t::CONTEXT, context);
+    write_u64(e.addr() + t::OUT_OF_PROCESS_DLL, dll);
     insert(e);
     1
 }
@@ -230,13 +226,11 @@ pub extern "system" fn RtlAddGrowableFunctionTable(
     if out == 0 || max_count == 0 || count > max_count || range_end <= range_base {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
-    let e = new_table(t::SORTED, table, range_base, range_base, range_end, count);
-    if e == 0 {
+    let Some(e) = new_table(t::SORTED, table, range_base, range_base, range_end, count) else {
         return NtStatus::NO_MEMORY.to_raw();
-    }
-    write_u64(e + t::MAXIMUM_ENTRY_COUNT, max_count as u64);
-    insert(e);
-    write_u64(out, e);
+    };
+    write_u64(e.addr() + t::MAXIMUM_ENTRY_COUNT, max_count as u64);
+    write_u64(out, insert(e));
     NtStatus::SUCCESS.to_raw()
 }
 

@@ -3,15 +3,14 @@
 //! (`RTL_USER_PROCESS_PARAMETERS.Environment`), used under the PEB lock. A
 //! changed process block is a new allocation; the old one is freed.
 
+use nt_types::NtStatus;
 use nt_types::layout::process_parameters as pp;
-use nt_types::memory::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE};
-use nt_types::{Handle, NtStatus};
 use rtl::env;
 
+use crate::heap::VirtualRegion;
 use crate::process::{RtlAcquirePebLock, RtlReleasePebLock, params};
-use crate::ptr::{self, addr_of, read_u16, read_u64, write_u16, write_u64};
+use crate::ptr::{self, read_u16, read_u64, write_u16, write_u64};
 use crate::strings::{Str, get, set};
-use crate::stubs;
 
 /// Longest block followed, in units (bounds a corrupt block).
 const MAX_BLOCK_UNITS: usize = 1 << 20;
@@ -133,24 +132,15 @@ pub extern "system" fn RtlQueryEnvironmentVariable(
     }
 }
 
-/// Allocate a block of `units` units with `NtAllocateVirtualMemory`, as
-/// Windows does for environments.
-fn allocate(units: usize) -> u64 {
-    let (mut base, mut size) = (0u64, 2 * units as u64);
-    let s = stubs::NtAllocateVirtualMemory(
-        Handle::CURRENT_PROCESS.0,
-        addr_of(&mut base),
-        0,
-        addr_of(&mut size),
-        MEM_RESERVE | MEM_COMMIT,
-        PAGE_READWRITE,
-    );
-    if s == 0 { base } else { 0 }
+/// A block of `units` units in fresh pages, as Windows allocates
+/// environments.
+fn allocate(units: usize) -> Option<VirtualRegion> {
+    VirtualRegion::commit(2 * units as u64).ok()
 }
 
+/// Release an environment block the caller or the PEB handed back.
 fn release(block: u64) {
-    let (mut base, mut size) = (block, 0u64);
-    stubs::NtFreeVirtualMemory(Handle::CURRENT_PROCESS.0, addr_of(&mut base), addr_of(&mut size), MEM_RELEASE);
+    drop(VirtualRegion::from_raw(block));
 }
 
 /// `NTSTATUS RtlSetEnvironmentVariable(PVOID *Environment, PCUNICODE_STRING Name,
@@ -175,16 +165,14 @@ pub extern "system" fn RtlSetEnvironmentVariable(environment: u64, name: u64, va
     }
     let slot = if process { params() + pp::ENVIRONMENT as u64 } else { environment };
     let old = read_u64(slot);
-    let r = (|| {
+    let r = (|| -> Result<(), NtStatus> {
         let b = block(old);
         let v = vu.as_mut().map(|s| &*s.slice());
         let units = env::set_len(b, nu.slice(), v);
-        let new = allocate(units);
-        if new == 0 {
-            return Err(NtStatus::NO_MEMORY);
-        }
-        let used = env::set(b, nu.slice(), v, ptr::bytes_mut(new, 2 * units));
-        write_u64(slot, new);
+        let new = allocate(units).ok_or(NtStatus::NO_MEMORY)?;
+        let used = env::set(b, nu.slice(), v, ptr::bytes_mut(new.addr(), 2 * units));
+        // The slot's environment now (the PEB's or the caller's).
+        write_u64(slot, new.into_raw());
         if process {
             ptr::write_u64(params() + pp::ENVIRONMENT_SIZE as u64, 2 * used as u64);
         }
@@ -245,14 +233,16 @@ pub extern "system" fn RtlCreateEnvironment(clone: u8, environment: u64) -> u32 
     let src = read_u64(params() + pp::ENVIRONMENT as u64);
     let units = if clone != 0 { block_units(src) } else { 2 };
     let new = allocate(units);
-    if new != 0 {
-        if clone != 0 {
-            ptr::copy(new, src, 2 * units as u64);
-        }
-        write_u64(environment, new);
+    if let Some(new) = new.as_ref()
+        && clone != 0
+    {
+        ptr::copy(new.addr(), src, 2 * units as u64);
     }
     RtlReleasePebLock();
-    if new == 0 { NtStatus::NO_MEMORY.to_raw() } else { NtStatus::SUCCESS.to_raw() }
+    let Some(new) = new else { return NtStatus::NO_MEMORY.to_raw() };
+    // The caller's, for `RtlDestroyEnvironment`.
+    write_u64(environment, new.into_raw());
+    NtStatus::SUCCESS.to_raw()
 }
 
 /// `NTSTATUS RtlDestroyEnvironment(PVOID Environment)`

@@ -25,10 +25,17 @@
 #![no_std]
 #![allow(non_snake_case)]
 
+extern crate alloc;
+
+guest_common::explicit_allocators_only!();
+
 // guest-build's `-export:name,@N` directives: Windows' ordinals (D510
 // item 5).
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
+
+/// `f!(function)`: a function's guest address, for a vtable or a thread.
+pub(crate) use guest_common::fn_addr as f;
 
 pub mod base;
 pub mod com;
@@ -54,33 +61,12 @@ extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 
 
 guest_common::dll_entry!(dll_main);
 
-/// Export each function at its `exports.def` ordinal, Windows' (D510 item
-/// 5): an assembly label that jumps to the Rust function, which
-/// guest-build's `-export:name,@N` directive exports, as mmdevapi's (D507)
-/// and dinput8's (D460). A `#[no_mangle]` function would be exported by
-/// rustc's own list, without the ordinal.
-macro_rules! export {
-    ($($name:ident),* $(,)?) => {
-        $(
-            #[cfg(windows)]
-            core::arch::global_asm!(
-                ".text",
-                concat!(".globl ", stringify!($name)),
-                concat!(".def ", stringify!($name), "; .scl 2; .type 32; .endef"),
-                concat!(stringify!($name), ":"),
-                "jmp {f}",
-                f = sym $name,
-            );
-        )*
-        // Elsewhere (a host type-check), keep the functions used.
-        #[cfg(not(windows))]
-        pub fn _exported() {
-            $(let _ = $name as *const ();)*
-        }
-    };
-}
-
-export! {
+// Export each function at its `exports.def` ordinal, Windows' (D510 item
+// 5): an assembly label that jumps to the Rust function, which
+// guest-build's `-export:name,@N` directive exports, as mmdevapi's (D507)
+// and dinput8's (D460). A `#[no_mangle]` function would be exported by
+// rustc's own list, without the ordinal.
+guest_common::own_entry! {
     timeGetTime,
     timeGetSystemTime,
     timeGetDevCaps,

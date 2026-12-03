@@ -1,42 +1,21 @@
-//! The shared helpers: the heap, vtables, window-bridge operation 115, the
+//! The shared helpers: vtables, window-bridge operation 115, the
 //! locks and the log.
-
-use core::sync::atomic::{AtomicU64, Ordering};
 
 use nt_types::window::{self as op};
 use nt_types::{NtStatus, RawCall, Sysno};
 
-use crate::imports as k;
+use crate::imports::HeapBlock;
 use crate::ptr::{self, write_u64};
 
-/// A zeroed block of the process heap; 0 on failure.
-pub fn alloc(n: u64) -> u64 {
-    k::RtlAllocateHeap(k::GetProcessHeap(), 0x8, n)
-}
-
-pub fn free(p: u64) {
-    if p != 0 {
-        k::RtlFreeHeap(k::GetProcessHeap(), 0, p);
-    }
-}
-
-/// A vtable on the heap holding `fns` (built once, at attach).
+/// A vtable on the heap holding `fns`, built once, at attach, for the
+/// rest of the process; 0 without memory.
 pub fn vtable(fns: &[u64]) -> u64 {
-    let v = alloc(8 * fns.len() as u64);
-    if v != 0 {
+    HeapBlock::new_zeroed(8 * fns.len() as u64).map_or(0, |v| {
         for (i, &f) in fns.iter().enumerate() {
-            write_u64(v + 8 * i as u64, f);
+            write_u64(v.addr() + 8 * i as u64, f);
         }
-    }
-    v
-}
-
-/// The address of a function, for a vtable or a thread.
-#[macro_export]
-macro_rules! f {
-    ($f:expr) => {
-        $crate::ptr::fn_addr($f as *const ())
-    };
+        v.into_raw()
+    })
 }
 
 /// Method `slot` of the COM object `o`.
@@ -78,38 +57,22 @@ pub fn addr<T>(a: &T) -> u64 {
     core::ptr::from_ref(a) as u64
 }
 
-/// One `MinwineLog` line (D66).
-pub fn log(parts: &[&[u8]]) {
-    let mut buf = [0u8; 256];
-    let mut n = 0;
-    for &b in parts.iter().flat_map(|p| p.iter()) {
-        if n < buf.len() {
-            buf[n] = b;
-            n += 1;
-        }
-    }
-    let _ = ptr::gate_call(&RawCall::new(Sysno::MinwineLog, &[buf.as_ptr() as u64, n as u64]));
-}
+use guest_common::log::Once;
+pub use guest_common::log::log;
 
 /// Restriction lines already written, by bit (see [`absent`]).
-static NOTED: AtomicU64 = AtomicU64::new(0);
+static NOTED: Once = Once::new();
 
 /// `restriction xaudio2-<row> absent: <what>` once per `bit`: a slot or
 /// export of a later slice of Task 34 (each one is listed in the
 /// execution record).
 pub fn absent(bit: u32, row: &[u8], what: &[u8]) {
-    let b = 1u64 << (bit & 63);
-    if NOTED.fetch_or(b, Ordering::Relaxed) & b == 0 {
-        log(&[b"restriction xaudio2-", row, b" absent: ", what, b" (a later slice of M9 Task 34)"]);
-    }
+    NOTED.log(1 << (bit & 63), &[b"restriction xaudio2-", row, b" absent: ", what, b" (a later slice of M9 Task 34)"]);
 }
 
 /// One line of `parts` once per `bit` (a bit of [`NOTED`] that [`absent`]
 /// does not use): a `restriction xaudio2-<row> absent: ...` line of a
 /// recorded difference that stays (D549 item 5, D560).
 pub fn restriction(bit: u32, parts: &[&[u8]]) {
-    let b = 1u64 << (bit & 63);
-    if NOTED.fetch_or(b, Ordering::Relaxed) & b == 0 {
-        log(parts);
-    }
+    NOTED.log(1 << (bit & 63), parts);
 }

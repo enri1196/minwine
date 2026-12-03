@@ -11,7 +11,8 @@
 
 use guest_common::ptr::{self, read_u16, read_u64, write_u16, write_u64};
 
-use crate::base::{self, Block, err};
+use crate::base::{self, err};
+use crate::imports::HeapBlock;
 
 const ALLOCATE_BUFFER: u32 = 0x100;
 const IGNORE_INSERTS: u32 = 0x200;
@@ -26,14 +27,14 @@ const MAX_MESSAGE: usize = 32 * 1024;
 
 /// An output buffer of UTF-16 units.
 struct Out {
-    buf: Block,
+    buf: HeapBlock,
     len: usize,
 }
 
 impl Out {
     fn push(&mut self, c: u16) {
         if self.len < MAX_MESSAGE {
-            write_u16(self.buf.0 + 2 * self.len as u64, c);
+            write_u16(self.buf.addr() + 2 * self.len as u64, c);
             self.len += 1;
         }
     }
@@ -65,11 +66,11 @@ fn format_wide(src: u64, flags: u32, slots: u64, out: &mut Out) -> bool {
         opts,
         out,
         |ins, put| {
-            let Some(buf) = Block::new(2 * MAX_MESSAGE as u64) else { return Err(rtl::message::Error::Invalid) };
+            let Some(buf) = HeapBlock::new(2 * MAX_MESSAGE as u64) else { return Err(rtl::message::Error::Invalid) };
             let mut text = Out { buf, len: 0 };
             insert(&mut text, &ins.spec[..ins.len], read_u64(slots + 8 * ins.slot as u64), true);
             for i in 0..text.len {
-                put(read_u16(text.buf.0 + 2 * i as u64));
+                put(read_u16(text.buf.addr() + 2 * i as u64));
             }
             Ok(())
         },
@@ -341,7 +342,7 @@ fn format_message(flags: u32, source: u64, _id: u32, _lang: u32, buffer: u64, si
         base::set_error(err::INVALID_PARAMETER);
         return 0;
     }
-    let Some(buf) = Block::new(2 * MAX_MESSAGE as u64) else {
+    let Some(buf) = HeapBlock::new(2 * MAX_MESSAGE as u64) else {
         base::set_error(err::NOT_ENOUGH_MEMORY);
         return 0;
     };
@@ -364,11 +365,12 @@ fn format_message(flags: u32, source: u64, _id: u32, _lang: u32, buffer: u64, si
     let n = out.len;
     let unit = if wide { 2 } else { 1 };
     let (dst, room) = if flags & ALLOCATE_BUFFER != 0 {
-        let p = base::alloc(unit * (n as u64 + 1).max(size as u64));
-        if p == 0 {
+        let Some(p) = HeapBlock::new(unit * (n as u64 + 1).max(size as u64)) else {
             base::set_error(err::NOT_ENOUGH_MEMORY);
             return 0;
-        }
+        };
+        // The program's, for `LocalFree`.
+        let p = p.into_raw();
         write_u64(buffer, p);
         (p, n + 1)
     } else {
@@ -379,10 +381,10 @@ fn format_message(flags: u32, source: u64, _id: u32, _lang: u32, buffer: u64, si
         return 0;
     }
     if wide {
-        ptr::copy(dst, out.buf.0, 2 * n as u64);
+        ptr::copy(dst, out.buf.addr(), 2 * n as u64);
         write_u16(dst + 2 * n as u64, 0);
     } else {
-        base::to_ansi(out.buf.0, n, dst, room);
+        base::to_ansi(out.buf.addr(), n, dst, room);
     }
     n as u32
 }

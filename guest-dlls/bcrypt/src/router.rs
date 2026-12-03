@@ -19,19 +19,20 @@
 //!   provider fails ([`destroy`]).
 //! - No lock is held across a provider call (D641 item 8).
 
-use crate::imports as im;
-use crate::ptr::{self, Locked};
-use crate::{process_heap, tag_at};
+use crate::imports::{self as im, SecretBlock};
+use crate::ptr;
+use crate::tag_at;
 use alloc::vec::Vec;
 use cng::config::open::Outcome;
 use cng::pseudo::{self, Kind as Handle};
 use cng::router::{self as cr, Kind, Modules, Op, Peer, Retained, Routed, Stage, forwarder, wrapper};
 use cng::status::*;
 use cng::tag;
+use guest_common::sync::SpinLock;
 
 /// The provider modules the process keeps loaded (D644 item 4, D645 item
 /// 6).
-static MODULES: Locked<Modules<64>> = Locked::new(Modules::new());
+static MODULES: SpinLock<Modules<64>> = SpinLock::new(Modules::new());
 
 /// `s` (ASCII) as NUL-terminated UTF-16 (`N` is its length plus one).
 const fn wz<const N: usize>(s: &str) -> [u16; N] {
@@ -54,7 +55,6 @@ static IS_KEYED_HASH: [u16; 12] = wz("IsKeyedHash");
 static KEY_STRENGTH: [u16; 12] = wz("KeyStrength");
 static BLOCK_LENGTH: [u16; 12] = wz("BlockLength");
 
-const HEAP_ZERO_MEMORY: u32 = 0x8;
 /// `BCRYPT_CAPI_AES_FLAG`.
 const CAPI_AES_FLAG: u32 = 0x10;
 
@@ -141,12 +141,12 @@ fn update_u32(at: u64, f: impl Fn(u32) -> u32) -> u32 {
     }
 }
 
-/// A new wrapper of `r`, its tag last; 0 when the heap is exhausted.
-fn new_wrapper(r: &Routed, block: u64, alg: u64, fwd: u64) -> u64 {
-    let p = im::RtlAllocateHeap(process_heap(), HEAP_ZERO_MEMORY, wrapper::SIZE);
-    if p == 0 {
-        return 0;
-    }
+/// A new wrapper of `r`, its tag last; `None` when the heap is exhausted.
+/// Its handle goes to the program with `into_raw`, and [`free_wrapper`]
+/// takes it back.
+fn new_wrapper(r: &Routed, block: u64, alg: u64, fwd: u64) -> Option<SecretBlock> {
+    let w = SecretBlock::new_zeroed(wrapper::SIZE)?;
+    let p = w.addr();
     ptr::store_u32(p + wrapper::KIND, r.kind as u32);
     ptr::store_u32(p + wrapper::IFACE, r.iface);
     ptr::store_u32(p + wrapper::VERSION, r.version);
@@ -158,24 +158,24 @@ fn new_wrapper(r: &Routed, block: u64, alg: u64, fwd: u64) -> u64 {
     ptr::store_u64(p + wrapper::ALG, alg);
     ptr::store_u64(p + wrapper::FORWARD, fwd);
     ptr::store_u32(p + wrapper::TAG, tag::ROUTED);
-    p
+    Some(w)
 }
 
-/// Free the router's object block (wiped: it held the provider's object).
-fn free_block(block: u64) {
-    if block != 0 {
-        let n = im::RtlSizeHeap(process_heap(), 0, block);
-        if n != u64::MAX {
-            ptr::fill(block, n, 0);
-        }
-        im::RtlFreeHeap(process_heap(), 0, block);
+/// The router's object block a wrapper held, taken back to be wiped (it
+/// held the provider's object) and freed: the wrapper keeps no length, so
+/// the heap's size of the block is wiped.
+fn block_back(block: u64) -> Option<SecretBlock> {
+    if block == 0 {
+        return None;
     }
+    let n = im::RtlSizeHeap(guest_common::heap::process_heap(), 0, block);
+    SecretBlock::from_raw(block, if n == u64::MAX { 0 } else { n })
 }
 
+/// Wipe and free the wrapper at `at` and its object block.
 fn free_wrapper(at: u64) {
-    free_block(ptr::load_u64(at + wrapper::BLOCK));
-    ptr::fill(at, wrapper::SIZE, 0);
-    im::RtlFreeHeap(process_heap(), 0, at);
+    drop(block_back(ptr::load_u64(at + wrapper::BLOCK)));
+    drop(SecretBlock::from_raw(at, wrapper::SIZE));
 }
 
 /// The provider's close of the algorithm wrapper at `at`, whose program
@@ -209,30 +209,33 @@ fn undo(r: &Routed) {
 
 /// The router's own block for an object of `iface` the provider's
 /// algorithm `alg` makes, sized by its `ObjectLength` (out=4) or `length`:
-/// the provider's buffer and length, and the block.
-fn own_block(alg: &Routed, iface: u32, length: Option<u32>) -> Result<(u64, u32, u64), u32> {
+/// the provider's buffer and length, and the block, which must outlive the
+/// provider's object.
+fn own_block(alg: &Routed, iface: u32, length: Option<u32>) -> Result<(u64, u32, SecretBlock), u32> {
     let length = match length {
         Some(n) => n,
         None => dword_property(alg, &OBJECT_LENGTH)?,
     };
     let (size, at, n) = cr::own_block(iface, length).ok_or(NO_MEMORY)?;
-    let block = im::RtlAllocateHeap(process_heap(), HEAP_ZERO_MEMORY, u64::from(size));
-    if block == 0 {
-        return Err(NO_MEMORY);
-    }
-    Ok((block + u64::from(at), n, block))
+    let block = SecretBlock::new_zeroed(u64::from(size)).ok_or(NO_MEMORY)?;
+    Ok((block.addr() + u64::from(at), n, block))
 }
 
 /// The object buffer an entry hands the provider (D644 item 5, D645 items
 /// 2 and 5): a caller's buffer past its header; no buffer, the router's own
-/// block. The provider's buffer and length, and the router's block (0:
+/// block. The provider's buffer and length, and the router's block (`None`:
 /// none).
-fn object_buffer(r: &Routed, buffer: u64, cb: u32, length: Option<u32>) -> Result<(u64, u32, u64), u32> {
+fn object_buffer(
+    r: &Routed,
+    buffer: u64,
+    cb: u32,
+    length: Option<u32>,
+) -> Result<(u64, u32, Option<SecretBlock>), u32> {
     if buffer != 0 {
         let (b, n) = cr::carve(r.iface, buffer, cb)?;
-        return Ok((b, n, 0));
+        return Ok((b, n, None));
     }
-    own_block(&algorithm_of(r), r.iface, length)
+    own_block(&algorithm_of(r), r.iface, length).map(|(b, n, block)| (b, n, Some(block)))
 }
 
 /// An entry that makes an object (D641 item 3, D645 items 3 to 5): the
@@ -256,23 +259,18 @@ fn make(
             Ok(v) => v,
             Err(e) => return e,
         },
-        None => (0, 0, 0),
+        None => (0, 0, None),
     };
     let f = match entry(&w.r, op) {
         Ok(f) => f,
-        Err(e) => {
-            free_block(block);
-            return e;
-        }
+        Err(e) => return e,
     };
     if out == 0 {
-        free_block(block);
         return INVALID_PARAMETER;
     }
     let mut h = 0u64;
     let st = ptr::call(f, &args(ptr::addr_of(&mut h), b, n));
     if st != SUCCESS {
-        free_block(block);
         return st;
     }
     let r = w.r.child(op, h);
@@ -281,12 +279,17 @@ fn make(
         Some((caller, _)) if caller != 0 && caller.is_multiple_of(8) => caller,
         _ => 0,
     };
-    let p = new_wrapper(&r, block, alg, fwd);
-    if p == 0 {
+    let Some(wrapped) = new_wrapper(&r, block.as_ref().map_or(0, SecretBlock::addr), alg, fwd) else {
         undo(&r);
-        free_block(block);
+        // `block` is freed after the provider's object is destroyed.
         return NO_MEMORY;
+    };
+    // The wrapper's now, and the wrapper the program's handle's:
+    // `free_wrapper` takes both back.
+    if let Some(b) = block {
+        b.into_raw();
     }
+    let p = wrapped.into_raw();
     update_u32(alg + wrapper::CHILDREN, |c| c + 1);
     let handle = if fwd != 0 {
         ptr::store_u64(fwd + forwarder::WRAPPER, p);
@@ -395,18 +398,19 @@ pub fn open(out: u64, flags: u32, module: u64, f: u64, iface: u32, provider: &[u
             return Outcome { status: e.status, stop: e.stage == Stage::Property };
         }
     };
-    let p = new_wrapper(&r, 0, 0, 0);
-    if p == 0 {
+    let Some(wrapped) = new_wrapper(&r, 0, 0, 0) else {
         undo(&r);
         return Outcome::of(NO_MEMORY);
-    }
-    ptr::write_u64(out, p);
+    };
+    // The program's handle: BCryptCloseAlgorithmProvider takes it back
+    // (`free_wrapper`).
+    ptr::write_u64(out, wrapped.into_raw());
     Outcome::of(SUCCESS)
 }
 
 /// The process's choices of a provider for an unnamed open (D645 item 7):
 /// (algorithm, provider).
-static CHOICES: Locked<Vec<(Vec<u16>, Vec<u16>)>> = Locked::new(Vec::new());
+static CHOICES: SpinLock<Vec<(Vec<u16>, Vec<u16>)>> = SpinLock::new(Vec::new());
 
 /// The provider this process chose for `alg`, compared in any case.
 pub fn chosen(alg: &[u16]) -> Option<Vec<u16>> {
@@ -741,7 +745,7 @@ fn dword_property(r: &Routed, name: &[u16]) -> Result<u32, u32> {
 /// A hash the router makes on the provider's algorithm `alg` for itself,
 /// keyed with `secret`, in its own block (D645 item 5: `ObjectLength`,
 /// then `CreateHash … obj=ext/…`): the hash's contents and its block.
-fn own_hash(alg: &Routed, secret: (u64, u32)) -> Result<(Routed, u64), u32> {
+fn own_hash(alg: &Routed, secret: (u64, u32)) -> Result<(Routed, SecretBlock), u32> {
     let (b, n, block) = own_block(alg, alg.iface, None)?;
     let mut h = 0u64;
     let st = call(
@@ -750,7 +754,6 @@ fn own_hash(alg: &Routed, secret: (u64, u32)) -> Result<(Routed, u64), u32> {
         &[alg.handle, ptr::addr_of(&mut h), b, u64::from(n), secret.0, u64::from(secret.1), 0],
     );
     if st != SUCCESS {
-        free_block(block);
         return Err(st);
     }
     Ok((alg.child(Op::CreateHash, h), block))
@@ -767,9 +770,10 @@ fn feed(hash: &Routed, parts: &[(u64, u32)], out: (u64, u32)) -> u32 {
     call(hash, Op::FinishHash, &[hash.handle, out.0, u64::from(out.1), 0])
 }
 
-fn drop_hash(hash: &Routed, block: u64) {
+/// Destroy the router's own hash, then wipe and free its block.
+fn drop_hash(hash: &Routed, block: SecretBlock) {
     let _ = call(hash, Op::DestroyHash, &[hash.handle]);
-    free_block(block);
+    drop(block);
 }
 
 /// One hash over `parts` into `out` (the router's own hash, destroyed
@@ -829,10 +833,8 @@ pub fn pbkdf2(
         Err(e) => return e,
     };
     let Some(n) = length.checked_add(cr::PBKDF2_EXTRA) else { return NO_MEMORY };
-    let block = im::RtlAllocateHeap(process_heap(), HEAP_ZERO_MEMORY, u64::from(n));
-    if block == 0 {
-        return NO_MEMORY;
-    }
+    let Some(own) = SecretBlock::new_zeroed(u64::from(n)) else { return NO_MEMORY };
+    let block = own.addr();
     ptr::probe_read(password, u64::from(cb_password));
     ptr::probe_read(salt, u64::from(cb_salt));
     ptr::probe_write(out, u64::from(cb_out));
@@ -858,7 +860,7 @@ pub fn pbkdf2(
         ptr::copy(out, buf.as_ptr() as u64, u64::from(cb_out));
     }
     cng::hash::wipe(&mut buf);
-    free_block(block);
+    drop(own);
     r.err().unwrap_or(SUCCESS)
 }
 

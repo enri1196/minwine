@@ -3,7 +3,8 @@
 //! menu lookup and the messages are here. Rules from native runs r1 and r2
 //! of `m9_keyboard_probe`, `acc-*` and `ta-*`, with r3's parameters.
 
-use crate::{SendMessageW, call, call_e, imports as k, ptr};
+use crate::imports::{self as k, HeapBlock};
+use crate::{SendMessageW, call, call_e, ptr};
 use nt_types::window::{self as op, accel as a};
 
 const FVIRTKEY: u8 = 0x01;
@@ -32,14 +33,6 @@ const WS_CHILD: u32 = 0x4000_0000;
 const WS_SYSMENU: u32 = 0x0008_0000;
 /// How deep the menu bar's submenus are searched (D416).
 const MAX_DEPTH: u32 = 8;
-
-fn heap(size: u64) -> u64 {
-    k::RtlAllocateHeap(k::GetProcessHeap(), 0, size)
-}
-
-fn free(p: u64) {
-    k::RtlFreeHeap(k::GetProcessHeap(), 0, p);
-}
 
 fn key_at(p: u64, i: u64) -> u64 {
     p + i * ENTRY + 2
@@ -75,11 +68,11 @@ pub extern "system" fn CreateAcceleratorTableA(entries: u64, count: i32) -> u64 
         return 0;
     }
     let n = count as u64;
-    let copy = heap(n * ENTRY);
-    if copy == 0 {
+    let Some(table) = HeapBlock::new(n * ENTRY) else {
         ptr::set_last_error(NOT_ENOUGH_MEMORY);
         return 0;
-    }
+    };
+    let copy = table.addr();
     ptr::copy(copy, entries, n * ENTRY);
     for i in 0..n {
         let key = ptr::read_u16(key_at(copy, i));
@@ -87,9 +80,7 @@ pub extern "system" fn CreateAcceleratorTableA(entries: u64, count: i32) -> u64 
             ptr::write_u16(key_at(copy, i), crate::proc::byte_to_w(key as u8));
         }
     }
-    let h = call(op::ACCEL, &[a::CREATE, copy, n]);
-    free(copy);
-    h
+    call(op::ACCEL, &[a::CREATE, copy, n])
 }
 
 /// CopyAcceleratorTableW: a NULL buffer gives the count; the last error is
@@ -130,7 +121,7 @@ fn load(module: u64, name: u64, ansi: bool) -> u64 {
         ptr::set_last_error(NOT_ENOUGH_MEMORY);
         return 0;
     }
-    let n = wide.as_ref().map_or(name, |b| b.0);
+    let n = wide.as_ref().map_or(name, |b| b.addr());
     let res = k::FindResourceW(module, n, RT_ACCELERATOR);
     if res == 0 {
         return 0;
@@ -189,13 +180,10 @@ fn find(table: u64, n: u64, message: u32, key: u64) -> Option<Result<u16, u32>> 
         WM_CHAR => false,
         _ => return None,
     };
-    let entries = heap(n * ENTRY);
-    if entries == 0 {
-        return Some(Err(NOT_ENOUGH_MEMORY));
-    }
+    let Some(copy) = HeapBlock::new(n * ENTRY) else { return Some(Err(NOT_ENOUGH_MEMORY)) };
+    let entries = copy.addr();
     let (got, e) = call_e(op::ACCEL, &[a::COPY, table, entries, n]);
     if e != 0 {
-        free(entries);
         return Some(Err(e));
     }
     let mods = modifiers();
@@ -208,7 +196,6 @@ fn find(table: u64, n: u64, message: u32, key: u64) -> Option<Result<u16, u32>> 
             break;
         }
     }
-    free(entries);
     found
 }
 

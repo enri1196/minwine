@@ -1,6 +1,7 @@
 # Plan: idiomatic Rust in the guest DLLs
 
-Status: proposal (2026-12-02), not yet a D entry. Scope: `guest-dlls/`
+Status: adopted as D682 (2026-12-02), which records where building it
+changed the plan. Scope: `guest-dlls/`
 (34 crates) and the host files they include. Measured on master at
 1566f0c1, plus Task 41 slice 4's uncommitted `kernel32/src/resupdate.rs`.
 

@@ -5,13 +5,15 @@
 //! never returns a fail-closed thunk (plan M4): a program probing for an
 //! optional API gets NULL and falls back.
 
-use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicU32, Ordering};
 
-use guest_common::ptr::{self, addr_of, read_u16, read_u64, write_u16, write_u64};
+use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, read_u64, write_u16, write_u64};
+use guest_common::sync::SpinLock;
+use nt_types::abi::{AnsiString, BuffPtr};
 use nt_types::layout::{ldr_data_table_entry as le, peb};
 
-use crate::base::{self, Block, FALSE, TRUE, UnicodeString, Wide, bool_of, err, fail};
-use crate::imports;
+use crate::base::{self, FALSE, TRUE, UnicodeString, Wide, bool_of, err, fail};
+use crate::imports::{self, HeapBlock};
 
 fn exe_base() -> u64 {
     read_u64(base::peb_addr() + peb::IMAGE_BASE_ADDRESS as u64)
@@ -23,9 +25,9 @@ pub extern "system" fn GetModuleHandleW(name: u64) -> u64 {
     if name == 0 {
         return exe_base();
     }
-    let mut us = UnicodeString::of(name);
+    let mut us = base::unicode_string(name);
     let mut h = 0u64;
-    let s = imports::LdrGetDllHandle(0, 0, us.addr(), addr_of(&mut h));
+    let s = imports::LdrGetDllHandle(0, 0, addr_of(&mut us), addr_of(&mut h));
     if s != 0 {
         base::nt_error(s);
         return 0;
@@ -115,11 +117,11 @@ const SEARCH_USER_DIRS: u32 = 0x400;
 const STATUS_DLL_NOT_FOUND: u32 = 0xC000_0135;
 /// `STATUS_NO_MEMORY`.
 const STATUS_NO_MEMORY: u32 = 0xC000_0017;
-/// Slots for directories added by `AddDllDirectory` (D179). A slot holds the
-/// heap address of a NUL-terminated UTF-16 copy, or 0 when it is free. A
-/// cookie is the slot number plus one.
+/// Slots for directories added by `AddDllDirectory` (D179). A slot owns a
+/// NUL-terminated UTF-16 copy, or is free. A cookie is the slot number plus
+/// one.
 const USER_DIR_SLOTS: usize = 8;
-static USER_DIRS: [AtomicU64; USER_DIR_SLOTS] = [const { AtomicU64::new(0) }; USER_DIR_SLOTS];
+static USER_DIRS: SpinLock<[Option<HeapBlock>; USER_DIR_SLOTS]> = SpinLock::new([const { None }; USER_DIR_SLOTS]);
 
 /// Tries the user directories for a bare name when the search asks for them.
 /// `Ok(Some(h))` loaded the module, `Ok(None)` means no user directory holds
@@ -136,28 +138,32 @@ fn load_from_user_dirs(name: u64, search: u32, dont_resolve: bool) -> Result<Opt
         return Ok(None);
     }
     let has_extension = (0..n).any(|i| at(i) == b'.' as u16);
-    let Some(buf) = Block::new(2 * 32800) else {
+    let Some(buf) = HeapBlock::new(2 * 32800) else {
         return Err(STATUS_NO_MEMORY);
     };
     let mut chars = if dont_resolve { 2u32 } else { 0 };
     let chars_ptr = if chars != 0 { addr_of(&mut chars) } else { 0 };
-    for cell in USER_DIRS.iter() {
-        let dir = cell.load(Ordering::Acquire);
-        if dir == 0 {
-            continue;
-        }
-        let dn = ptr::wcslen(dir);
-        let mut len = 0u64;
+    for slot in 0..USER_DIR_SLOTS {
+        // The directory is copied into the path under the lock: once it is
+        // let go, RemoveDllDirectory may free it, and the loader is never
+        // called under it.
+        let dir_len = USER_DIRS.with(|dirs| {
+            let dir = dirs[slot].as_ref()?.addr();
+            let dn = ptr::wcslen(dir) as u64;
+            for i in 0..dn {
+                write_u16(buf.addr() + 2 * i, read_u16(dir + 2 * i));
+            }
+            if dn == 0 || read_u16(dir + 2 * (dn - 1)) != b'\\' as u16 {
+                write_u16(buf.addr() + 2 * dn, b'\\' as u16);
+                return Some(dn + 1);
+            }
+            Some(dn)
+        });
+        let Some(mut len) = dir_len else { continue };
         let mut put = |c: u16| {
-            write_u16(buf.0 + 2 * len, c);
+            write_u16(buf.addr() + 2 * len, c);
             len += 1;
         };
-        for i in 0..dn {
-            put(read_u16(dir + 2 * i as u64));
-        }
-        if dn == 0 || read_u16(dir + 2 * (dn as u64 - 1)) != b'\\' as u16 {
-            put(b'\\' as u16);
-        }
         for i in 0..n {
             put(at(i));
         }
@@ -167,9 +173,9 @@ fn load_from_user_dirs(name: u64, search: u32, dont_resolve: bool) -> Result<Opt
             }
         }
         put(0);
-        let mut us = UnicodeString::of(buf.0);
+        let mut us = base::unicode_string(buf.addr());
         let mut h = 0u64;
-        let s = imports::LdrLoadDll(0, chars_ptr, us.addr(), addr_of(&mut h));
+        let s = imports::LdrLoadDll(0, chars_ptr, addr_of(&mut us), addr_of(&mut h));
         if s == 0 {
             return Ok(Some(h));
         }
@@ -207,11 +213,11 @@ pub extern "system" fn LoadLibraryExW(name: u64, file: u64, flags: u32) -> u64 {
     // A relative path with a directory part is made absolute here, as
     // Windows does; the loader only takes names and absolute paths.
     let full = if has_sep && imports::RtlDetermineDosPathNameType_U(name) == 5 {
-        let Some(b) = Block::new(2 * 32800) else {
+        let Some(b) = HeapBlock::new(2 * 32800) else {
             base::set_error(err::NOT_ENOUGH_MEMORY);
             return 0;
         };
-        if imports::RtlGetFullPathName_U(name, 2 * 32800, b.0, 0) == 0 {
+        if imports::RtlGetFullPathName_U(name, 2 * 32800, b.addr(), 0) == 0 {
             base::set_error(err::MOD_NOT_FOUND);
             return 0;
         }
@@ -219,7 +225,7 @@ pub extern "system" fn LoadLibraryExW(name: u64, file: u64, flags: u32) -> u64 {
     } else {
         None
     };
-    let mut us = UnicodeString::of(full.as_ref().map_or(name, |b| b.0));
+    let mut us = base::unicode_string(full.as_ref().map_or(name, |b| b.addr()));
     let search = match flags & SEARCH_FLAGS {
         0 => DEFAULT_DIRS.load(Ordering::Relaxed),
         f => f,
@@ -236,7 +242,7 @@ pub extern "system" fn LoadLibraryExW(name: u64, file: u64, flags: u32) -> u64 {
     let mut chars = if flags & DONT_RESOLVE_DLL_REFERENCES != 0 { 2u32 } else { 0 };
     let chars_ptr = if chars != 0 { addr_of(&mut chars) } else { 0 };
     let mut h = 0u64;
-    let s = imports::LdrLoadDll(path, chars_ptr, us.addr(), addr_of(&mut h));
+    let s = imports::LdrLoadDll(path, chars_ptr, addr_of(&mut us), addr_of(&mut h));
     if s != 0 {
         base::nt_error(s);
         return 0;
@@ -303,8 +309,8 @@ pub extern "system" fn GetProcAddress(module: u64, name: u64) -> u64 {
     } else {
         // An ANSI_STRING.
         let n = ptr::strlen(name).min(0xFFFE) as u16;
-        let mut a = UnicodeString { len: n, max: n + 1, buf: name };
-        imports::LdrGetProcedureAddress(module, a.addr(), 0, addr_of(&mut addr))
+        let mut a = AnsiString { length: n, maximum_length: n + 1, buffer: BuffPtr::new(name) };
+        imports::LdrGetProcedureAddress(module, addr_of(&mut a), 0, addr_of(&mut addr))
     };
     if s != 0 {
         base::nt_error(s);
@@ -331,8 +337,8 @@ pub extern "system" fn GetModuleFileNameW(module: u64, out: u64, size: u32) -> u
         base::set_error(err::MOD_NOT_FOUND);
         return 0;
     };
-    let name = e + le::FULL_DLL_NAME as u64;
-    let (len, buf) = (read_u16(name) as u32 / 2, read_u64(name + 8));
+    let name = GuestPtr::<UnicodeString>::new(e + le::FULL_DLL_NAME as u64).read();
+    let (len, buf) = (u32::from(name.length) / 2, name.buffer.addr());
     if size == 0 {
         base::set_error(err::INSUFFICIENT_BUFFER);
         return 0;
@@ -352,8 +358,8 @@ pub extern "system" fn GetModuleFileNameW(module: u64, out: u64, size: u32) -> u
 /// `DWORD GetModuleFileNameA(HMODULE hModule, LPSTR lpFilename, DWORD nSize)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetModuleFileNameA(module: u64, out: u64, size: u32) -> u32 {
-    let Some(w) = Block::new(2 * 1024) else { return fail(err::NOT_ENOUGH_MEMORY) };
-    let n = GetModuleFileNameW(module, w.0, 1024);
+    let Some(w) = HeapBlock::new(2 * 1024) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    let n = GetModuleFileNameW(module, w.addr(), 1024);
     if n == 0 {
         return 0;
     }
@@ -362,10 +368,10 @@ pub extern "system" fn GetModuleFileNameA(module: u64, out: u64, size: u32) -> u
         return 0;
     }
     if n < size {
-        base::to_ansi(w.0, n as usize, out, size as usize);
+        base::to_ansi(w.addr(), n as usize, out, size as usize);
         return n;
     }
-    base::to_ansi(w.0, size as usize - 1, out, size as usize);
+    base::to_ansi(w.addr(), size as usize - 1, out, size as usize);
     base::set_error(err::INSUFFICIENT_BUFFER);
     size
 }
@@ -399,21 +405,27 @@ pub extern "system" fn AddDllDirectory(dir: u64) -> u64 {
         return 0;
     }
     let n = ptr::wcslen(dir);
-    let Some(copy) = Block::new(2 * (n as u64 + 1)) else {
+    let Some(copy) = HeapBlock::new(2 * (n as u64 + 1)) else {
         base::set_error(err::NOT_ENOUGH_MEMORY);
         return 0;
     };
     for i in 0..=n {
-        write_u16(copy.0 + 2 * i as u64, read_u16(dir + 2 * i as u64));
+        write_u16(copy.addr() + 2 * i as u64, read_u16(dir + 2 * i as u64));
     }
-    for (slot, cell) in USER_DIRS.iter().enumerate() {
-        if cell.compare_exchange(0, copy.0, Ordering::AcqRel, Ordering::Acquire).is_ok() {
-            core::mem::forget(copy);
-            return slot as u64 + 1;
+    // The slot's until RemoveDllDirectory; dropped when every slot is
+    // taken.
+    let added = USER_DIRS.with(|dirs| {
+        let slot = dirs.iter().position(Option::is_none)?;
+        dirs[slot] = Some(copy);
+        Some(slot)
+    });
+    match added {
+        Some(slot) => slot as u64 + 1,
+        None => {
+            base::set_error(err::NOT_ENOUGH_MEMORY);
+            0
         }
     }
-    base::set_error(err::NOT_ENOUGH_MEMORY);
-    0
 }
 
 /// `BOOL RemoveDllDirectory(DLL_DIRECTORY_COOKIE Cookie)`. A cookie that is not
@@ -424,11 +436,11 @@ pub extern "system" fn RemoveDllDirectory(cookie: u64) -> u32 {
         Some(s) if s < USER_DIR_SLOTS => s,
         _ => return fail(err::INVALID_PARAMETER),
     };
-    let p = USER_DIRS[slot].swap(0, Ordering::AcqRel);
-    if p == 0 {
+    // The slot's copy of the directory, freed once the lock is let go.
+    let Some(copy) = USER_DIRS.with(|dirs| dirs[slot].take()) else {
         return fail(err::INVALID_PARAMETER);
-    }
-    base::free(p);
+    };
+    drop(copy);
     TRUE
 }
 

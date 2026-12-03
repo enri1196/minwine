@@ -34,12 +34,12 @@ fn polynomial(format: Format, bits: u64, table: u64, degree: i32, name: &[u8], s
         crt::math::polynomial::evaluate(format, bits, degree, coefficient, environment, &mut local[..words])
     } else {
         let bytes = (words as u64).checked_mul(8).and_then(|b| b.checked_add(16)).expect("checked native degree size");
-        let allocation = crate::imports::RtlAllocateHeap(crate::heap::heap(), 0, bytes);
-        if allocation == 0 {
+        let Some(workspace) = crate::imports::HeapBlock::new(bytes) else {
             guest_common::rt::fail_fast(nt_types::NtStatus::NO_MEMORY);
-        }
+        };
         // The PTD retains ownership even if guest SEH unwinds a coefficient
         // pointer fault. Thread cleanup releases every interrupted workspace.
+        let allocation = workspace.into_raw();
         let head = crate::errno::ptd() + crate::errno::field::POLYNOMIAL_ALLOCATIONS;
         ptr::write_u64(allocation, ptr::read_u64(head));
         ptr::write_u64(head, allocation);
@@ -51,7 +51,8 @@ fn polynomial(format: Format, bits: u64, table: u64, degree: i32, name: &[u8], s
             assert_ne!(link, 0, "owned polynomial allocation");
         }
         ptr::write_u64(link, ptr::read_u64(allocation));
-        crate::imports::RtlFreeHeap(crate::heap::heap(), 0, allocation);
+        // Unlinked: the PTD's no more.
+        drop(crate::imports::HeapBlock::from_raw(allocation));
         result
     }.expect("proved polynomial workspace bound");
     // Function::Fma selects an ordinary floating result in the shared handler

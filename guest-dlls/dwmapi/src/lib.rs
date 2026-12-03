@@ -16,7 +16,6 @@ use controls::dwm::{self, Effect, Refusal};
 use core::sync::atomic::{AtomicU32, Ordering};
 use guest_common::ptr;
 use imports as im;
-use nt_types::{RawCall, Sysno};
 
 guest_common::dll_entry!();
 
@@ -28,18 +27,7 @@ const E_INSUFFICIENT_BUFFER: u32 = 0x8007_007A;
 const E_NOTIMPL: u32 = 0x8000_4001;
 const E_POINTER: u32 = 0x8000_4003;
 
-/// One `MinwineLog` line (D66).
-fn log(parts: &[&[u8]]) {
-    let mut buf = [0u8; 256];
-    let mut n = 0;
-    for &b in parts.iter().flat_map(|p| p.iter()) {
-        if n < buf.len() {
-            buf[n] = b;
-            n += 1;
-        }
-    }
-    let _ = ptr::gate_call(&RawCall::new(Sysno::MinwineLog, &[buf.as_ptr() as u64, n as u64]));
-}
+use guest_common::log::log;
 
 /// Lines already written, one bit per restriction row or attribute.
 static NOTED: AtomicU32 = AtomicU32::new(0);

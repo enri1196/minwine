@@ -15,7 +15,7 @@ use mm::mme::{MAPPER, WAVEHDR_SIZE};
 use mm::sound::{self as s, Admit, Bad, Plan, Slot, Source};
 use mm::wave::{self as w, Format, Refusal};
 
-use crate::imports as k;
+use crate::imports::{self as k, HeapBlock};
 use crate::ptr::{self, read_u16, read_u32, write_u32, write_u64};
 use crate::{base, f, wave};
 
@@ -148,11 +148,11 @@ fn play(data: u64, len: u32, fmt: &Format, looped: bool) -> bool {
     if wave::open(ptr::addr_of(&mut h), MAPPER, fb.as_ptr() as u64, wave_event, 0, w::CALLBACK_EVENT) != 0 {
         return false;
     }
-    let hdr = base::alloc(u64::from(WAVEHDR_SIZE));
-    if hdr == 0 {
+    let Some(header) = HeapBlock::new_zeroed(u64::from(WAVEHDR_SIZE)) else {
         wave::close(h);
         return false;
-    }
+    };
+    let hdr = header.addr();
     write_u64(hdr + w::HDR_DATA, data);
     write_u32(hdr + w::HDR_LENGTH, len);
     if looped {
@@ -172,7 +172,7 @@ fn play(data: u64, len: u32, fmt: &Format, looped: bool) -> bool {
     }
     wave::unprepare(h, hdr, WAVEHDR_SIZE);
     wave::close(h);
-    base::free(hdr);
+    drop(header);
     true
 }
 
@@ -196,7 +196,7 @@ fn touch(data: u64, len: u32) {
 /// behind a synchronous sound on another thread (D523), no generation yet
 /// and the stop count it was queued at.
 struct Job {
-    block: u64,
+    block: Option<HeapBlock>,
     len: u32,
     format: Format,
     looped: bool,
@@ -206,10 +206,13 @@ struct Job {
 }
 
 extern "system" fn async_thread(job: u64) -> u32 {
+    // The thread owns the job from here (`play_sound` handed it over).
+    let owner = HeapBlock::from_raw(job);
     let j = ptr::obj::<Job>(job);
     let (block, len, format, looped, queued, memory, stops) =
-        (j.block, j.len, j.format, j.looped, j.generation, j.memory, j.stops);
-    base::free(job);
+        (j.block.take(), j.len, j.format, j.looped, j.generation, j.memory, j.stops);
+    drop(owner);
+    let Some(block) = block else { return 0 };
     // Queued: wait for the synchronous sound to end, unless a stop came
     // since the call returned (D523).
     let generation = match queued {
@@ -224,21 +227,21 @@ extern "system" fn async_thread(job: u64) -> u32 {
         }),
     };
     if let Some(g) = generation {
-        play(block, len, &format, looped);
+        play(block.addr(), len, &format, looped);
         finish(g);
     }
-    base::free(block);
     0
 }
 
 // ------------------------------------------------------------ finding the sound
 
-/// A sound found: the image's address, its parse, and the heap block to
-/// free afterwards (0 for the caller's or a resource's memory).
+/// A sound found: the image's address, its parse, and the heap block that
+/// holds it (none for the caller's or a resource's memory), freed with the
+/// `Found`.
 struct Found {
     image: u64,
     wave: s::Wave,
-    owned: u64,
+    _owned: Option<HeapBlock>,
 }
 
 /// Why no sound: an error code for the last error (not found), or an
@@ -278,13 +281,12 @@ fn note(bad: Bad) {
 
 /// Parse the image of `n` bytes at `image`: a file's (`memory` false) or
 /// one in memory, whose `data` chunk may run past its end (D520).
-fn parsed(image: u64, n: u64, owned: u64, memory: bool) -> Result<Found, Miss> {
+fn parsed(image: u64, n: u64, owned: Option<HeapBlock>, memory: bool) -> Result<Found, Miss> {
     let b = ptr::bytes(image, n as usize);
     match if memory { s::parse_memory(b) } else { s::parse(b) } {
-        Ok(wave) => Ok(Found { image, wave, owned }),
+        Ok(wave) => Ok(Found { image, wave, _owned: owned }),
         Err(bad) => {
             note(bad);
-            base::free(owned);
             Err(Miss::Bad)
         }
     }
@@ -293,7 +295,7 @@ fn parsed(image: u64, n: u64, owned: u64, memory: bool) -> Result<Found, Miss> {
 /// A `SND_MEMORY` image: its RIFF header says how long it is.
 fn from_memory(p: u64) -> Result<Found, Miss> {
     match s::image_len(ptr::bytes(p, 12)) {
-        Some(n) => parsed(p, n, 0, true),
+        Some(n) => parsed(p, n, None, true),
         None => Err(Miss::Bad),
     }
 }
@@ -324,11 +326,11 @@ fn from_file(path: &[u16]) -> Result<Found, Miss> {
         k::CloseHandle(h);
         return Err(Miss::Bad);
     }
-    let block = base::alloc(size.max(1));
-    if block == 0 {
+    let Some(owned) = HeapBlock::new_zeroed(size.max(1)) else {
         k::CloseHandle(h);
         return Err(Miss::Code(ERROR_NOT_ENOUGH_MEMORY));
-    }
+    };
+    let block = owned.addr();
     let mut done = 0u64;
     while done < size {
         let want = (size - done).min(1 << 30) as u32;
@@ -339,7 +341,7 @@ fn from_file(path: &[u16]) -> Result<Found, Miss> {
         done += u64::from(got);
     }
     k::CloseHandle(h);
-    parsed(block, done, block, false)
+    parsed(block, done, Some(owned), false)
 }
 
 /// The file the alias names (D518 item 2): the expanded default value of
@@ -415,7 +417,7 @@ fn from_resource(module: u64, name: u64) -> Result<Found, Miss> {
     if p == 0 {
         return Err(Miss::Code(ptr::last_error()));
     }
-    parsed(p, u64::from(n), 0, true)
+    parsed(p, u64::from(n), None, true)
 }
 
 /// Find the sound (D518 item 2). A name too long, or one the A form cannot
@@ -541,27 +543,23 @@ pub fn play_sound(name: u64, module: u64, flags: u32, ansi: bool) -> u32 {
         // slot as it was (D523).
         touch(data, len);
         let Some(generation) = claim(plan.nostop, true, memory) else {
-            base::free(found.owned);
             return fail(None);
         };
         let played = play(data, len, &format, false);
         finish(generation);
-        base::free(found.owned);
+        drop(found);
         ptr::set_last_error(entry_error);
         return u32::from(played);
     }
     // Asynchronous: a copy of the data (made on the caller's thread, before
     // the claim, D523), played on a thread of its own.
-    let block = base::alloc(u64::from(len).max(1));
-    let job = base::alloc(core::mem::size_of::<Job>() as u64);
-    if block == 0 || job == 0 {
-        base::free(block);
-        base::free(job);
-        base::free(found.owned);
+    let (Some(block), Some(job)) =
+        (HeapBlock::new_zeroed(u64::from(len).max(1)), HeapBlock::new_zeroed(core::mem::size_of::<Job>() as u64))
+    else {
         return fail(Some(ERROR_NOT_ENOUGH_MEMORY));
-    }
-    ptr::copy(block, data, u64::from(len));
-    base::free(found.owned);
+    };
+    ptr::copy(block.addr(), data, u64::from(len));
+    drop(found);
     // Beside a synchronous sound on another thread the call returns at once
     // and the sound's own thread waits for the slot (D523: native run r6
     // `ps-sync-then-async 1 0 0.1`, `-thread 1 2059.6`).
@@ -570,22 +568,24 @@ pub fn play_sound(name: u64, module: u64, flags: u32, ansi: bool) -> u32 {
         None
     } else {
         let Some(g) = claim(plan.nostop, false, memory) else {
-            base::free(block);
-            base::free(job);
             return fail(None);
         };
         Some(g)
     };
-    ptr::init(job, Job { block, len, format, looped: plan.looped, generation, memory, stops });
+    ptr::init(job.addr(), Job { block: Some(block), len, format, looped: plan.looped, generation, memory, stops });
     if !PINNED.swap(true, Ordering::AcqRel) {
         let mut module = 0u64;
         k::GetModuleHandleExW(PIN_FROM_ADDRESS, f!(async_thread), ptr::addr_of(&mut module));
     }
+    // The thread owns the job and its block (`async_thread` takes them).
+    let job = job.into_raw();
     let thread = k::CreateThread(0, 0, f!(async_thread), job, 0, 0);
     if thread == 0 {
         base::once(8192, &[b"winmm: PlaySound could not start its thread; the sound was not played (D518)"]);
-        base::free(block);
-        base::free(job);
+        // No thread: both are this call's again.
+        let owner = HeapBlock::from_raw(job);
+        drop(ptr::obj::<Job>(job).block.take());
+        drop(owner);
         if let Some(g) = generation {
             finish(g);
         }

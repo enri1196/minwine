@@ -7,20 +7,22 @@ use com::hr;
 
 use crate::base::{self, read_guid};
 use crate::f;
-use crate::imports as k;
+use crate::imports::{self as k, HeapBlock};
 use crate::ptr::write_u64;
 
 /// `LPVOID CoTaskMemAlloc(SIZE_T cb)`
 #[unsafe(no_mangle)]
 pub extern "system" fn CoTaskMemAlloc(n: u64) -> u64 {
-    k::RtlAllocateHeap(base::heap(), 0, n)
+    k::RtlAllocateHeap(k::GetProcessHeap(), 0, n)
 }
+
+guest_common::co_task_mem!(CoTaskMemAlloc, CoTaskMemRealloc, CoTaskMemFree);
 
 /// `void CoTaskMemFree(LPVOID pv)`
 #[unsafe(no_mangle)]
 pub extern "system" fn CoTaskMemFree(p: u64) {
     if p != 0 {
-        k::RtlFreeHeap(base::heap(), 0, p);
+        k::RtlFreeHeap(k::GetProcessHeap(), 0, p);
     }
 }
 
@@ -35,7 +37,7 @@ pub extern "system" fn CoTaskMemRealloc(p: u64, n: u64) -> u64 {
         CoTaskMemFree(p);
         return 0;
     }
-    k::RtlReAllocateHeap(base::heap(), 0, p, n)
+    k::RtlReAllocateHeap(k::GetProcessHeap(), 0, p, n)
 }
 
 /// The one IMalloc: a heap block holding its vtable.
@@ -69,10 +71,10 @@ extern "system" fn m_free(_this: u64, p: u64) {
     CoTaskMemFree(p)
 }
 extern "system" fn m_getsize(_this: u64, p: u64) -> u64 {
-    if p == 0 { u64::MAX } else { k::RtlSizeHeap(base::heap(), 0, p) }
+    if p == 0 { u64::MAX } else { k::RtlSizeHeap(k::GetProcessHeap(), 0, p) }
 }
 extern "system" fn m_didalloc(_this: u64, p: u64) -> i32 {
-    if p == 0 { -1 } else { i32::from(k::RtlValidateHeap(base::heap(), 0, p) != 0) }
+    if p == 0 { -1 } else { i32::from(k::RtlValidateHeap(k::GetProcessHeap(), 0, p) != 0) }
 }
 extern "system" fn m_minimize(_this: u64) {}
 
@@ -88,12 +90,12 @@ pub fn init() -> bool {
         f!(m_didalloc),
         f!(m_minimize),
     ]);
-    let o = base::alloc(8);
-    if vt == 0 || o == 0 {
+    let Some(o) = HeapBlock::new_zeroed(8).filter(|_| vt != 0) else {
         return false;
-    }
-    write_u64(o, vt);
-    MALLOC.store(o, Ordering::Release);
+    };
+    write_u64(o.addr(), vt);
+    // The one IMalloc, for the rest of the process.
+    MALLOC.store(o.into_raw(), Ordering::Release);
     true
 }
 

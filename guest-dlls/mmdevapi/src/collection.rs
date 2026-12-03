@@ -11,6 +11,7 @@ use wasapi::guid::{IID_IMMDEVICECOLLECTION, IID_IUNKNOWN};
 use wasapi::hr;
 
 use crate::base::{self, read_guid};
+use crate::imports::HeapBlock;
 use crate::ptr::{self, read_u32, write_u32, write_u64};
 use crate::table::Table;
 use crate::{dev, f};
@@ -26,10 +27,10 @@ static VTABLE: AtomicU64 = AtomicU64::new(0);
 pub fn create(t: &Table, filter: &Filter, out: u64) -> u32 {
     let admitted = || (0..t.count()).filter_map(|i| t.get(i)).filter(|e| filter.admits(e.flow, e.state));
     let n = admitted().count() as u64;
-    let o = base::alloc(ENTRIES + ENTRY * n);
-    if o == 0 {
+    let Some(object) = HeapBlock::new_zeroed(ENTRIES + ENTRY * n) else {
         return hr::E_OUTOFMEMORY;
-    }
+    };
+    let o = object.addr();
     write_u64(o, VTABLE.load(Ordering::Acquire));
     write_u32(o + REFS, 1);
     write_u32(o + COUNT, n as u32);
@@ -40,8 +41,7 @@ pub fn create(t: &Table, filter: &Filter, out: u64) -> u32 {
         }
         write_u32(at + 16, e.flow.edataflow());
     }
-    base::object_made();
-    write_u64(out, o);
+    write_u64(out, base::counted(object));
     hr::S_OK
 }
 
@@ -70,8 +70,7 @@ extern "system" fn add_ref(this: u64) -> u32 {
 extern "system" fn release(this: u64) -> u32 {
     let n = ptr::fetch_add_u32(this + REFS, u32::MAX).wrapping_sub(1);
     if n == 0 {
-        base::free(this);
-        base::object_freed();
+        base::free_object(this);
     }
     n
 }

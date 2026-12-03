@@ -8,8 +8,8 @@ use guest_common::ptr::{self, addr_of, read_u16, read_u32, read_u64, write_u32, 
 use nt_types::layout::create_process as cp;
 use nt_types::{Handle, NtStatus, RawCall, Sysno};
 
-use crate::base::{self, Block, TRUE, Wide, err, fail};
-use crate::imports;
+use crate::base::{self, TRUE, Wide, err, fail};
+use crate::imports::{self, HeapBlock};
 
 /// `PROC_THREAD_ATTRIBUTE_LIST`, our opaque layout (D278): a 24-byte header
 /// (flags `u32`, capacity `u32`, count `u32`, reserved `u32`, reserved
@@ -31,7 +31,7 @@ const ERROR_BAD_LENGTH: u32 = 24;
 
 /// A growing UTF-16 buffer on the process heap.
 struct Units {
-    block: Option<Block>,
+    block: Option<HeapBlock>,
     len: usize,
     cap: usize,
 }
@@ -44,9 +44,9 @@ impl Units {
     fn push(&mut self, u: u16) -> bool {
         if self.len == self.cap {
             let cap = (self.cap * 2).max(64);
-            let Some(b) = Block::new(2 * cap as u64) else { return false };
+            let Some(b) = HeapBlock::new(2 * cap as u64) else { return false };
             if let Some(old) = &self.block {
-                ptr::copy(b.0, old.0, 2 * self.len as u64);
+                ptr::copy(b.addr(), old.addr(), 2 * self.len as u64);
             }
             self.block = Some(b);
             self.cap = cap;
@@ -61,7 +61,7 @@ impl Units {
     }
 
     fn ptr(&self) -> u64 {
-        self.block.as_ref().map_or(0, |b| b.0)
+        self.block.as_ref().map_or(0, |b| b.addr())
     }
 }
 
@@ -83,11 +83,11 @@ fn search(name: u64, out: u64) -> u32 {
 /// white space, searched with `.exe`. The full path's length in `out`.
 fn module_of_command_line(cmd: u64, out: u64) -> Result<u32, u32> {
     let n = ptr::wcslen(cmd);
-    let Some(name) = Block::new(2 * (n as u64 + 1)) else { return Err(err::NOT_ENOUGH_MEMORY) };
+    let Some(name) = HeapBlock::new(2 * (n as u64 + 1)) else { return Err(err::NOT_ENOUGH_MEMORY) };
     let try_prefix = |from: usize, to: usize| -> u32 {
-        ptr::copy(name.0, cmd + 2 * from as u64, 2 * (to - from) as u64);
-        ptr::write_u16(name.0 + 2 * (to - from) as u64, 0);
-        if to == from { 0 } else { search(name.0, out) }
+        ptr::copy(name.addr(), cmd + 2 * from as u64, 2 * (to - from) as u64);
+        ptr::write_u16(name.addr() + 2 * (to - from) as u64, 0);
+        if to == from { 0 } else { search(name.addr(), out) }
     };
     if n > 0 && read_u16(cmd) == b'"' as u16 {
         let end = (1..n).find(|&i| read_u16(cmd + 2 * i as u64) == b'"' as u16).unwrap_or(n);
@@ -195,17 +195,17 @@ fn create(
     if app == 0 && cmd == 0 {
         return Err(err::INVALID_PARAMETER);
     }
-    let Some(image) = Block::new(2 * 32768) else { return Err(err::NOT_ENOUGH_MEMORY) };
+    let Some(image) = HeapBlock::new(2 * 32768) else { return Err(err::NOT_ENOUGH_MEMORY) };
     let image_len = if app != 0 {
         // As given, completed from the current directory; no search, no
         // default extension.
-        match crate::fileops::GetFullPathNameW(app, 32768, image.0, 0) {
+        match crate::fileops::GetFullPathNameW(app, 32768, image.addr(), 0) {
             0 => return Err(ptr::last_error()),
             n if n >= 32768 => return Err(err::FILENAME_EXCED_RANGE),
             n => n,
         }
     } else {
-        module_of_command_line(cmd, image.0)?
+        module_of_command_line(cmd, image.addr())?
     };
     // The command line: as given, else the application name.
     let mut line = Units::new();
@@ -215,20 +215,20 @@ fn create(
     }
     let block = environment(env, flags & cp::CREATE_UNICODE_ENVIRONMENT != 0).ok_or(err::NOT_ENOUGH_MEMORY)?;
     // The current directory: a full path with a trailing backslash.
-    let Some(dir) = Block::new(2 * 32770) else { return Err(err::NOT_ENOUGH_MEMORY) };
+    let Some(dir) = HeapBlock::new(2 * 32770) else { return Err(err::NOT_ENOUGH_MEMORY) };
     let mut dir_len = if cwd != 0 {
         if !is_directory(cwd) {
             return Err(267); // ERROR_DIRECTORY
         }
-        crate::fileops::GetFullPathNameW(cwd, 32768, dir.0, 0)
+        crate::fileops::GetFullPathNameW(cwd, 32768, dir.addr(), 0)
     } else {
-        crate::fileops::GetCurrentDirectoryW(32768, dir.0)
+        crate::fileops::GetCurrentDirectoryW(32768, dir.addr())
     } as usize;
     if dir_len == 0 || dir_len >= 32768 {
         return Err(267);
     }
-    if read_u16(dir.0 + 2 * (dir_len as u64 - 1)) != b'\\' as u16 {
-        ptr::write_u16(dir.0 + 2 * dir_len as u64, b'\\' as u16);
+    if read_u16(dir.addr() + 2 * (dir_len as u64 - 1)) != b'\\' as u16 {
+        ptr::write_u16(dir.addr() + 2 * dir_len as u64, b'\\' as u16);
         dir_len += 1;
     }
     // STARTUPINFO(EX).
@@ -273,7 +273,7 @@ fn create(
         write_u64(r + cp::RUNTIME_DATA as u64, lp_reserved2);
         write_u32(r + cp::RUNTIME_DATA_LEN as u64, u32::from(cb_reserved2));
     }
-    write_u64(r + cp::IMAGE as u64, image.0);
+    write_u64(r + cp::IMAGE as u64, image.addr());
     write_u32(r + cp::IMAGE_LEN as u64, image_len);
     write_u32(r + cp::CREATION_FLAGS as u64, flags);
     write_u64(r + cp::COMMAND_LINE as u64, line.ptr());
@@ -282,7 +282,7 @@ fn create(
     write_u64(r + cp::ENVIRONMENT as u64, block.ptr());
     write_u32(r + cp::ENVIRONMENT_LEN as u64, block.len as u32);
     write_u32(r + cp::FLAGS as u64, fl);
-    write_u64(r + cp::CURRENT_DIRECTORY as u64, dir.0);
+    write_u64(r + cp::CURRENT_DIRECTORY as u64, dir.addr());
     write_u32(r + cp::CURRENT_DIRECTORY_LEN as u64, dir_len as u32);
     // The standard handles: STARTUPINFO's with STARTF_USESTDHANDLES, else
     // the creator's current ones (what GetStdHandle returns, after any

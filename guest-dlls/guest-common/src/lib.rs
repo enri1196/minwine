@@ -1,4 +1,5 @@
-//! Shared runtime for the guest DLLs. `no_std`, no allocator.
+//! Shared runtime for the guest DLLs. `no_std`; no global allocator of its
+//! own (D682 item 3).
 //!
 //! - [`rt`]: panic handler and fail-fast.
 //! - [`intrinsics`]: the mem functions (`memcpy`, `memmove`, `memset`,
@@ -6,21 +7,103 @@
 //!   so rustc does not export them from every DLL (it exports every
 //!   `#[no_mangle]` item of every crate in a cdylib).
 //! - [`dll_entry!`]: each DLL's `DllMainCRTStartup`, the same way.
+//! - [`own_entry!`]: exports a DLL writes as assembly labels of its own.
+//! - [`imports!`]: the safe wrappers of a DLL's imports from another of
+//!   minwine's DLLs.
 //! - [`ptr`]: the only module here that touches raw guest state: the gate
 //!   call and TEB fields.
 //! - [`fastsync`]: the guest side of the fast path for events and
 //!   semaphores (D421), over the arena's fixed address.
+//! - [`heap`]: minwine's allocators (`ProcessHeap`, `SecretHeap`) and the
+//!   owner of a block the guest will free (`HeapBlock`), D682.
+//! - [`log`]: minwine's own log lines (D66).
+//! - [`sync`]: a spin lock for minwine's own state; [`handles`]: the table
+//!   of live objects behind the handles a DLL hands out (D682 item 6).
 
 #![no_std]
 
 pub mod fastsync;
+pub mod handles;
+pub mod heap;
+pub mod imports;
 pub mod intrinsics;
+pub mod log;
 pub mod math;
 pub mod pool;
 pub mod ptr;
 pub mod rt;
+pub mod sync;
 
 pub use nt_types;
+
+/// Exports a DLL writes as assembly labels of its own (D682 item 11): the
+/// labels stay, because they are how a DLL exports code at Windows'
+/// placement (D346, D667 item 1), and this is their one definition.
+///
+/// - `own_entry! { Name => path, … }`: a label `Name` that jumps to the
+///   Rust function at `path`, exported by `exports.def`'s `Name @N` line:
+///   rustc would export a `#[no_mangle]` function itself, at an ordinal of
+///   its own choosing (D321, D434).
+/// - `own_entry! { Name, … }`: the same, the function being `Name` (not
+///   `#[no_mangle]`, so its symbol is not the label).
+/// - `own_entry! { import "prefix_": Name, … }`: a label `prefix_Name`
+///   that jumps through the DLL's import of `Name`, exported by
+///   `exports.def`'s `Name = prefix_Name` line: a DLL's own entry that runs
+///   another DLL's function of the same name. A Rust function `Name` would
+///   be the import's own symbol, so the entry would call itself.
+///
+/// Elsewhere than the guest target (a host type-check) the labels are not
+/// emitted, and the functions they jump to count as used.
+#[macro_export]
+macro_rules! own_entry {
+    (import $prefix:literal: $($name:ident),* $(,)?) => {
+        $(
+            #[cfg(windows)]
+            core::arch::global_asm!(
+                ".text",
+                concat!(".globl ", $prefix, stringify!($name)),
+                concat!(".def ", $prefix, stringify!($name), "; .scl 2; .type 32; .endef"),
+                ".p2align 4",
+                concat!($prefix, stringify!($name), ":"),
+                concat!("jmp qword ptr [rip + __imp_", stringify!($name), "]"),
+            );
+        )*
+    };
+    ($($name:ident => $f:path),* $(,)?) => {
+        $(
+            #[cfg(windows)]
+            core::arch::global_asm!(
+                ".text",
+                concat!(".globl ", stringify!($name)),
+                concat!(".def ", stringify!($name), "; .scl 2; .type 32; .endef"),
+                concat!(stringify!($name), ":"),
+                "jmp {f}",
+                f = sym $f,
+            );
+        )*
+        #[cfg(not(windows))]
+        const _: () = {
+            // A root of the dead-code analysis: the functions it names are
+            // used.
+            #[allow(dead_code)]
+            fn exported() {
+                $(let _ = $f as *const ();)*
+            }
+        };
+    };
+    ($($name:ident),* $(,)?) => {
+        $crate::own_entry! { $($name => $name),* }
+    };
+}
+
+/// `f!(function)`: the guest address of a function of the DLL, for a
+/// vtable, a thread or a callback (what five DLLs each defined as `f!`).
+#[macro_export]
+macro_rules! fn_addr {
+    ($f:expr) => {
+        $crate::ptr::fn_addr($f as *const ())
+    };
+}
 
 /// Define the DLL entry point `DllMainCRTStartup` in `global_asm!`, so
 /// rustc does not export it (D11). Without an argument the entry returns

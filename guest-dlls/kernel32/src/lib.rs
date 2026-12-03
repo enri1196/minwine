@@ -9,17 +9,25 @@
 #![no_std]
 #![allow(non_snake_case)]
 
+extern crate alloc;
+
 mod imports;
 pub mod resupdate;
 pub mod uilang;
 
 use guest_common::ptr;
+use nt_types::abi::IoStatusBlock;
+
+use crate::imports::HeapBlock;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
 
 // kernel32 is forwarders to kernelbase and ntdll (M4): nothing to initialise.
 guest_common::dll_entry!();
+
+// Every allocation names its allocator (D682 item 3).
+guest_common::explicit_allocators_only!();
 
 /// `TIMER_ALL_ACCESS`, `CREATE_WAITABLE_TIMER_MANUAL_RESET`.
 const TIMER_ALL_ACCESS: u32 = 0x001F_0003;
@@ -28,37 +36,22 @@ const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
 const ERROR_INVALID_PARAMETER: u32 = 87;
 
 /// A name in the ANSI code page as a new NUL-terminated UTF-16 string in
-/// the process heap (0 stays 0), as kernelbase's `*A` named-object
-/// functions convert theirs (D314); `Err` when out of memory.
-struct Wide(u64);
-
-impl Wide {
-    fn of(name: u64) -> Result<Wide, ()> {
-        if name == 0 {
-            return Ok(Wide(0));
-        }
-        let n = ptr::strlen(name) as i32 + 1;
-        let units = imports::MultiByteToWideChar(0, 0, name, n, 0, 0).max(1);
-        let p = imports::HeapAlloc(imports::GetProcessHeap(), 0, 2 * units as u64);
-        if p == 0 {
-            return Err(());
-        }
-        imports::MultiByteToWideChar(0, 0, name, n, p, units);
-        Ok(Wide(p))
+/// the process heap (`None` for a NULL name), as kernelbase's `*A`
+/// named-object functions convert theirs (D314); `Err` when out of memory.
+fn wide(name: u64) -> Result<Option<HeapBlock>, ()> {
+    if name == 0 {
+        return Ok(None);
     }
-}
-
-impl Drop for Wide {
-    fn drop(&mut self) {
-        if self.0 != 0 {
-            imports::HeapFree(imports::GetProcessHeap(), 0, self.0);
-        }
-    }
+    let n = ptr::strlen(name) as i32 + 1;
+    let units = imports::MultiByteToWideChar(0, 0, name, n, 0, 0).max(1);
+    let w = HeapBlock::new(2 * units as u64).ok_or(())?;
+    imports::MultiByteToWideChar(0, 0, name, n, w.addr(), units);
+    Ok(Some(w))
 }
 
 fn with_wide(name: u64, f: impl FnOnce(u64) -> u64) -> u64 {
-    match Wide::of(name) {
-        Ok(w) => f(w.0),
+    match wide(name) {
+        Ok(w) => f(w.as_ref().map_or(0, HeapBlock::addr)),
         Err(()) => {
             imports::SetLastError(ERROR_NOT_ENOUGH_MEMORY);
             0
@@ -103,7 +96,7 @@ const FSCTL_MINWINE_PIPE_SERVER_ATTRIBUTE: u32 = 0x0011_2000;
 /// `out` (`out_len` 0 for a NULL output, which is ERROR_INSUFFICIENT_BUFFER,
 /// npipe-id probe run r2 client-pid-null-out); TRUE or FALSE with the error.
 fn attribute(h: u64, code: u32, name: &[u8], out: u64, out_len: u32) -> u32 {
-    let mut iosb = [0u64; 2];
+    let mut iosb = IoStatusBlock::default();
     let s = imports::NtFsControlFile(
         h,
         0,

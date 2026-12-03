@@ -10,7 +10,7 @@ use nt_types::memory::{
 };
 use nt_types::section::{self, file_map, sec};
 
-use crate::base::{self, CURRENT_PROCESS, TRUE, bool_of, err};
+use crate::base::{self, CURRENT_PROCESS, IoStatusBlock, TRUE, bool_of, err};
 use crate::{imports, sync};
 
 /// `HANDLE CreateFileMappingW(HANDLE, SECURITY_ATTRIBUTES*, DWORD, DWORD, DWORD, LPCWSTR)`.
@@ -132,7 +132,7 @@ pub extern "system" fn UnmapViewOfFile(address: u64) -> u32 {
 
 #[unsafe(no_mangle)]
 pub extern "system" fn FlushViewOfFile(address: u64, size: u64) -> u32 {
-    let (mut base, mut length, mut io) = (address, size, [0u64; 2]);
+    let (mut base, mut length, mut io) = (address, size, IoStatusBlock::default());
     let s = imports::NtFlushVirtualMemory(CURRENT_PROCESS, addr_of(&mut base), addr_of(&mut length), addr_of(&mut io));
     if s == NtStatus::NOT_MAPPED_DATA.to_raw() { TRUE } else { bool_of(s) }
 }

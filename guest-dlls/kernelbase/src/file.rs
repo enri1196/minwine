@@ -8,10 +8,10 @@ use nt_types::file::{
 };
 
 use crate::base::{
-    self, FALSE, INVALID_HANDLE_VALUE, IoStatus, NtPath, OBJ_CASE_INSENSITIVE, OBJ_INHERIT, ObjectAttributes, TRUE,
-    Wide, bool_of, err, fail,
+    self, FALSE, INVALID_HANDLE_VALUE, IoStatusBlock, NtPath, OBJ_CASE_INSENSITIVE, OBJ_INHERIT, ObjectAttributes,
+    TRUE, Wide, bool_of, err, fail,
 };
-use crate::imports;
+use crate::imports::{self, HeapBlock};
 
 /// `CreateFile` flags (`FILE_FLAG_*`).
 mod flag {
@@ -99,8 +99,8 @@ pub extern "system" fn CreateFileW(
     if sa != 0 && read_u32(sa + 16) != 0 {
         attrs |= OBJ_INHERIT;
     }
-    let mut oa = ObjectAttributes::new(&mut path.us, attrs);
-    let (mut h, mut iosb) = (0u64, IoStatus::default());
+    let mut oa = ObjectAttributes::new(addr_of(&mut path.us), attrs);
+    let (mut h, mut iosb) = (0u64, IoStatusBlock::default());
     let s = imports::NtCreateFile(
         addr_of(&mut h),
         access,
@@ -228,7 +228,7 @@ fn transfer(write: bool, h: u64, buffer: u64, n: u32, count: u64, ov: u64) -> u3
         }
         return TRUE;
     }
-    let mut iosb = IoStatus::default();
+    let mut iosb = IoStatusBlock::default();
     let mut s = call(0, 0, addr_of(&mut iosb), 0);
     if s == STATUS_PENDING {
         // Never for a synchronous file object, and an asynchronous one needs
@@ -364,7 +364,7 @@ pub extern "system" fn WriteFileEx(h: u64, buffer: u64, n: u32, ov: u64, routine
 /// request: the operation completes later.
 #[unsafe(no_mangle)]
 pub extern "system" fn CancelIoEx(h: u64, ov: u64) -> u32 {
-    let mut iosb = IoStatus::default();
+    let mut iosb = IoStatusBlock::default();
     bool_of(imports::NtCancelIoFileEx(h, ov, addr_of(&mut iosb)))
 }
 
@@ -372,7 +372,7 @@ pub extern "system" fn CancelIoEx(h: u64, ov: u64) -> u32 {
 /// requests this thread issued on the file; it does not wait for them.
 #[unsafe(no_mangle)]
 pub extern "system" fn CancelIo(h: u64) -> u32 {
-    let mut iosb = IoStatus::default();
+    let mut iosb = IoStatusBlock::default();
     bool_of(imports::NtCancelIoFile(h, addr_of(&mut iosb)))
 }
 
@@ -384,20 +384,20 @@ pub extern "system" fn CancelIo(h: u64) -> u32 {
 /// operation may still complete.
 #[unsafe(no_mangle)]
 pub extern "system" fn CancelSynchronousIo(thread: u64) -> u32 {
-    let mut iosb = IoStatus::default();
+    let mut iosb = IoStatusBlock::default();
     bool_of(imports::NtCancelSynchronousIoFile(thread, 0, addr_of(&mut iosb)))
 }
 
 /// Query an information class into a stack buffer.
 pub(crate) fn query<const N: usize>(h: u64, class: u32) -> Result<[u64; N], u32> {
     let mut buf = [0u64; N];
-    let mut iosb = IoStatus::default();
+    let mut iosb = IoStatusBlock::default();
     let s = imports::NtQueryInformationFile(h, addr_of(&mut iosb), addr_of(&mut buf), (8 * N) as u32, class);
     if NtStatus(s).is_success() { Ok(buf) } else { Err(s) }
 }
 
 pub(crate) fn set_info(h: u64, class: u32, data: u64, len: u32) -> u32 {
-    let mut iosb = IoStatus::default();
+    let mut iosb = IoStatusBlock::default();
     imports::NtSetInformationFile(h, addr_of(&mut iosb), data, len, class)
 }
 
@@ -520,14 +520,14 @@ pub extern "system" fn SetEndOfFile(h: u64) -> u32 {
 /// `BOOL FlushFileBuffers(HANDLE hFile)`
 #[unsafe(no_mangle)]
 pub extern "system" fn FlushFileBuffers(h: u64) -> u32 {
-    let mut iosb = IoStatus::default();
+    let mut iosb = IoStatusBlock::default();
     bool_of(imports::NtFlushBuffersFile(h, addr_of(&mut iosb)))
 }
 
 /// The device type of a handle (`FileFsDeviceInformation`).
 pub(crate) fn device_type(h: u64) -> Result<u32, u32> {
     let mut info = [0u32; 2];
-    let mut iosb = IoStatus::default();
+    let mut iosb = IoStatusBlock::default();
     let s = imports::NtQueryVolumeInformationFile(h, addr_of(&mut iosb), addr_of(&mut info), 8, fs_class::DEVICE);
     if s != 0 { Err(s) } else { Ok(info[0]) }
 }
@@ -557,13 +557,13 @@ pub extern "system" fn GetFileInformationByHandle(h: u64, info: u64) -> u32 {
     // FILE_ALL_INFORMATION's fixed part; a long name is cut with
     // STATUS_BUFFER_OVERFLOW, which is fine here.
     let mut all = [0u64; 16];
-    let mut iosb = IoStatus::default();
+    let mut iosb = IoStatusBlock::default();
     let s = imports::NtQueryInformationFile(h, addr_of(&mut iosb), addr_of(&mut all), 128, ic::FILE_ALL_INFORMATION);
     if s != 0 && s != NtStatus::BUFFER_OVERFLOW.to_raw() {
         return bool_of(s);
     }
     let mut vol = [0u32; 6];
-    let mut iosb = IoStatus::default();
+    let mut iosb = IoStatusBlock::default();
     let s = imports::NtQueryVolumeInformationFile(h, addr_of(&mut iosb), addr_of(&mut vol), 24, fs_class::VOLUME);
     if s != 0 && s != NtStatus::BUFFER_OVERFLOW.to_raw() {
         return bool_of(s);
@@ -608,7 +608,7 @@ fn by_handle_class(class: u32) -> Option<(u32, bool, bool)> {
 #[unsafe(no_mangle)]
 pub extern "system" fn GetFileInformationByHandleEx(h: u64, class: u32, info: u64, size: u32) -> u32 {
     let Some((nt, dir, restart)) = by_handle_class(class) else { return fail(err::INVALID_PARAMETER) };
-    let mut iosb = IoStatus::default();
+    let mut iosb = IoStatusBlock::default();
     let s = if dir {
         imports::NtQueryDirectoryFile(h, 0, 0, 0, addr_of(&mut iosb), info, size, nt, 0, 0, restart as u8)
     } else {
@@ -653,19 +653,19 @@ pub extern "system" fn SetFileInformationByHandle(h: u64, class: u32, info: u64,
         return bool_of(set_info(h, nt, info, size));
     }
     // A full DOS path: convert it, then build the information again.
-    let Some(z) = base::Block::new(2 * (len as u64 + 1)) else { return fail(err::NOT_ENOUGH_MEMORY) };
-    ptr::copy(z.0, name, 2 * len as u64);
-    ptr::write_u16(z.0 + 2 * len as u64, 0);
-    let p = match NtPath::new(z.0) {
+    let Some(z) = HeapBlock::new(2 * (len as u64 + 1)) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    ptr::copy(z.addr(), name, 2 * len as u64);
+    ptr::write_u16(z.addr() + 2 * len as u64, 0);
+    let p = match NtPath::new(z.addr()) {
         Ok(p) => p,
         Err(s) => return bool_of(s),
     };
-    let n = p.us.len as u64;
-    let Some(b) = base::Block::new(20 + n + 2) else { return fail(err::NOT_ENOUGH_MEMORY) };
-    ptr::copy(b.0, info, 16);
-    write_u32(b.0 + 16, n as u32);
-    ptr::copy(b.0 + 20, p.us.buf, n);
-    bool_of(set_info(h, nt, b.0, (20 + n) as u32))
+    let n = p.us.length as u64;
+    let Some(b) = HeapBlock::new(20 + n + 2) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    ptr::copy(b.addr(), info, 16);
+    write_u32(b.addr() + 16, n as u32);
+    ptr::copy(b.addr() + 20, p.us.buffer.addr(), n);
+    bool_of(set_info(h, nt, b.addr(), (20 + n) as u32))
 }
 
 /// `BOOL GetFileTime(HANDLE hFile, LPFILETIME lpCreationTime, LPFILETIME lpLastAccessTime,
@@ -705,7 +705,7 @@ const LOCK_EXCLUSIVE: u32 = 2;
 /// 13): `InternalHigh` 0, then `Internal` (D263's order). minwine's lock call
 /// completes before it returns (a waiting lock waits on this thread, D288).
 fn lock(h: u64, offset: u64, length: u64, flags: u32, ov: u64) -> u32 {
-    let (mut off, mut len, mut iosb) = (offset, length, IoStatus::default());
+    let (mut off, mut len, mut iosb) = (offset, length, IoStatusBlock::default());
     let s = imports::NtLockFile(
         h,
         0,
@@ -726,7 +726,7 @@ fn lock(h: u64, offset: u64, length: u64, flags: u32, ov: u64) -> u32 {
 }
 
 fn unlock(h: u64, offset: u64, length: u64) -> u32 {
-    let (mut off, mut len, mut iosb) = (offset, length, IoStatus::default());
+    let (mut off, mut len, mut iosb) = (offset, length, IoStatusBlock::default());
     bool_of(imports::NtUnlockFile(h, addr_of(&mut iosb), addr_of(&mut off), addr_of(&mut len), 0))
 }
 
@@ -778,25 +778,26 @@ pub extern "system" fn GetFinalPathNameByHandleW(h: u64, out: u64, size: u32, fl
         base::set_error(err::INVALID_PARAMETER);
         return 0;
     }
-    let Some(buf) = base::Block::new(16 + 2 * 32768) else {
+    let Some(buf) = HeapBlock::new(16 + 2 * 32768) else {
         base::set_error(err::NOT_ENOUGH_MEMORY);
         return 0;
     };
     // Keep file-handle/type validation: named synchronization objects also
     // have an ObjectNameInformation string, but cannot name a final file path.
-    let mut iosb = IoStatus::default();
-    let s = imports::NtQueryInformationFile(h, addr_of(&mut iosb), buf.0, 16 + 2 * 32768, ic::FILE_NAME_INFORMATION);
+    let mut iosb = IoStatusBlock::default();
+    let s =
+        imports::NtQueryInformationFile(h, addr_of(&mut iosb), buf.addr(), 16 + 2 * 32768, ic::FILE_NAME_INFORMATION);
     if s != 0 {
         base::nt_error(s);
         return 0;
     }
-    let s = imports::NtQueryObject(h, nt_types::file::object_class::NAME, buf.0, 16 + 2 * 32768, 0);
+    let s = imports::NtQueryObject(h, nt_types::file::object_class::NAME, buf.addr(), 16 + 2 * 32768, 0);
     if s != 0 {
         base::nt_error(s);
         return 0;
     }
-    let full = read_u64(buf.0 + 8);
-    let full_len = read_u16(buf.0) as usize / 2;
+    let full = read_u64(buf.addr() + 8);
+    let full_len = read_u16(buf.addr()) as usize / 2;
     let device = r"\Device\HarddiskVolume1";
     let prefix_len = device.len();
     if full_len < prefix_len
@@ -836,13 +837,13 @@ pub extern "system" fn GetFinalPathNameByHandleW(h: u64, out: u64, size: u32, fl
 /// `DWORD GetFinalPathNameByHandleA(...)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetFinalPathNameByHandleA(h: u64, out: u64, size: u32, flags: u32) -> u32 {
-    let Some(w) = base::Block::new(2 * 32800) else {
+    let Some(w) = HeapBlock::new(2 * 32800) else {
         base::set_error(err::NOT_ENOUGH_MEMORY);
         return 0;
     };
-    let n = GetFinalPathNameByHandleW(h, w.0, 32800, flags);
+    let n = GetFinalPathNameByHandleW(h, w.addr(), 32800, flags);
     if n == 0 || n >= 32800 {
         return n;
     }
-    base::to_ansi(w.0, n as usize, out, size as usize) as u32
+    base::to_ansi(w.addr(), n as usize, out, size as usize) as u32
 }

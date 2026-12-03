@@ -14,6 +14,7 @@ use manifest::blob::{self, Blob, Found};
 use nt_types::NtStatus;
 use nt_types::layout::{peb as p, teb as t};
 
+use crate::heap::HeapBlock;
 use crate::ptr::{self, read_u16, read_u32, read_u64, write_u32, write_u64};
 
 /// A context object.
@@ -69,17 +70,19 @@ const FIND_RETURN_HACTCTX: u32 = 1;
 const FIND_RETURN_FLAGS: u32 = 2;
 const FIND_RETURN_METADATA: u32 = 4;
 
-fn new_object(blob_addr: u64, len: u64, owned: bool, flags: u32) -> u64 {
-    let o = crate::heap::process_alloc(rtl::heap::HEAP_ZERO_MEMORY, obj::SIZE);
-    if o != 0 {
-        write_u32(o + obj::MAGIC, MAGIC);
-        write_u32(o + obj::FLAGS, flags);
-        write_u32(o + obj::REFS, 1);
-        write_u64(o + obj::BLOB, blob_addr);
-        write_u64(o + obj::LEN, len);
-        write_u64(o + obj::OWNED, owned as u64);
-    }
-    o
+/// A context object over the blob at `blob_addr`, which it frees in
+/// `release` when `owned`; the program's or a static slot's once handed
+/// out with `into_raw`.
+fn new_object(blob_addr: u64, len: u64, owned: bool, flags: u32) -> Option<HeapBlock> {
+    let b = HeapBlock::new_zeroed(obj::SIZE)?;
+    let o = b.addr();
+    write_u32(o + obj::MAGIC, MAGIC);
+    write_u32(o + obj::FLAGS, flags);
+    write_u32(o + obj::REFS, 1);
+    write_u64(o + obj::BLOB, blob_addr);
+    write_u64(o + obj::LEN, len);
+    write_u64(o + obj::OWNED, owned as u64);
+    Some(b)
 }
 
 /// A compiled context at `addr`, if it is one.
@@ -101,13 +104,11 @@ fn process_obj() -> u64 {
     }
     let field = crate::peb() + p::ACTIVATION_CONTEXT_DATA as u64;
     let Some((addr, len)) = blob_at(read_u64(field)) else { return 0 };
-    let n = new_object(addr, len, false, STATIC);
-    match PROCESS.compare_exchange(0, n, Ordering::AcqRel, Ordering::Acquire) {
-        Ok(_) => n,
-        Err(other) => {
-            crate::heap::process_free(n);
-            other
-        }
+    let Some(n) = new_object(addr, len, false, STATIC) else { return 0 };
+    match PROCESS.compare_exchange(0, n.addr(), Ordering::AcqRel, Ordering::Acquire) {
+        // The process default's for the rest of the process.
+        Ok(_) => n.into_raw(),
+        Err(other) => other,
     }
 }
 
@@ -117,7 +118,8 @@ pub(crate) fn init() {
     for (field, slot) in [(p::ACTIVATION_CONTEXT_DATA, &PROCESS), (p::SYSTEM_DEFAULT_ACTIVATION_CONTEXT_DATA, &SYSTEM)]
     {
         if let Some((addr, len)) = blob_at(read_u64(peb + field as u64)) {
-            slot.store(new_object(addr, len, false, STATIC), Ordering::Release);
+            // The defaults are kept for the rest of the process.
+            slot.store(new_object(addr, len, false, STATIC).map_or(0, HeapBlock::into_raw), Ordering::Release);
         }
     }
 }
@@ -148,9 +150,10 @@ fn release(h: u64) {
     if ptr::atomic_add_i32(h + obj::REFS, -1) == 0 {
         write_u32(h + obj::MAGIC, 0);
         if read_u64(h + obj::OWNED) != 0 {
-            crate::heap::process_free(read_u64(h + obj::BLOB));
+            // `RtlCreateActivationContext`'s copy.
+            drop(HeapBlock::from_raw(read_u64(h + obj::BLOB)));
         }
-        crate::heap::process_free(h);
+        drop(HeapBlock::from_raw(h));
     }
 }
 
@@ -163,13 +166,13 @@ fn stack() -> u64 {
     if s != 0 {
         return s;
     }
-    let s = crate::heap::process_alloc(rtl::heap::HEAP_ZERO_MEMORY, st::SIZE);
-    if s != 0 {
-        write_u32(s + st::FLAGS, 2);
-        write_u32(s + st::NEXT_SEQ, 1);
-        write_u32(s + st::ID, NEXT_STACK.fetch_add(1, Ordering::Relaxed) & 0x0FFF_FFFF);
-        write_u64(slot, s);
-    }
+    let Some(stack) = HeapBlock::new_zeroed(st::SIZE) else { return 0 };
+    let s = stack.addr();
+    write_u32(s + st::FLAGS, 2);
+    write_u32(s + st::NEXT_SEQ, 1);
+    write_u32(s + st::ID, NEXT_STACK.fetch_add(1, Ordering::Relaxed) & 0x0FFF_FFFF);
+    // The thread's (its TEB's) from now on.
+    write_u64(slot, stack.into_raw());
     s
 }
 
@@ -196,17 +199,16 @@ pub(crate) fn push(h: u64) -> Option<u64> {
     if s == 0 {
         return None;
     }
-    let f = crate::heap::process_alloc(0, fr::SIZE);
-    if f == 0 {
-        return None;
-    }
+    let frame = HeapBlock::new(fr::SIZE)?;
+    let f = frame.addr();
     let seq = read_u32(s + st::NEXT_SEQ);
     write_u32(s + st::NEXT_SEQ, seq.wrapping_add(1));
     let cookie = cookie_high(s) | seq as u64;
     write_u64(f + fr::PREV, read_u64(s + st::ACTIVE));
     write_u64(f + fr::CTX, h);
     write_u64(f + fr::COOKIE, cookie);
-    write_u64(s + st::ACTIVE, f);
+    // The stack's until `pop`.
+    write_u64(s + st::ACTIVE, frame.into_raw());
     Some(cookie)
 }
 
@@ -223,7 +225,7 @@ pub(crate) fn pop(cookie: u64) -> Result<(), u32> {
     let f = read_u64(s + st::ACTIVE);
     if f != 0 && read_u64(f + fr::COOKIE) == cookie {
         write_u64(s + st::ACTIVE, read_u64(f + fr::PREV));
-        crate::heap::process_free(f);
+        drop(HeapBlock::from_raw(f));
         return Ok(());
     }
     let mut g = if f == 0 { 0 } else { read_u64(f + fr::PREV) };
@@ -259,17 +261,12 @@ pub extern "system" fn RtlCreateActivationContext(
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
     let Some((addr, len)) = blob_at(data) else { return STATUS_SXS_INVALID_ACTCTXDATA_FORMAT };
-    let copy = crate::heap::process_alloc(0, len);
-    if copy == 0 {
-        return NtStatus::NO_MEMORY.to_raw();
-    }
-    ptr::copy(copy, addr, len);
-    let o = new_object(copy, len, true, 0);
-    if o == 0 {
-        crate::heap::process_free(copy);
-        return NtStatus::NO_MEMORY.to_raw();
-    }
-    write_u64(out, o);
+    let Some(copy) = HeapBlock::new(len) else { return NtStatus::NO_MEMORY.to_raw() };
+    ptr::copy(copy.addr(), addr, len);
+    let Some(o) = new_object(copy.addr(), len, true, 0) else { return NtStatus::NO_MEMORY.to_raw() };
+    // The object owns the copy (`release`); the caller owns the object.
+    let _ = copy.into_raw();
+    write_u64(out, o.into_raw());
     NtStatus::SUCCESS.to_raw()
 }
 

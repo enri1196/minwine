@@ -6,7 +6,7 @@ use guest_common::ptr::{self, read_u32, read_u64, write_u32, write_u64};
 use nt_types::layout::{peb, teb};
 
 use crate::base::{self, TRUE, err, fail};
-use crate::imports;
+use crate::imports::{self, HeapBlock};
 
 /// `TLS_OUT_OF_INDEXES`, `FLS_OUT_OF_INDEXES`.
 const OUT_OF_INDEXES: u32 = u32::MAX;
@@ -42,10 +42,8 @@ fn slot(i: u32, create: bool) -> Option<u64> {
         if !create {
             return None;
         }
-        x = imports::RtlAllocateHeap(base::process_heap(), 0x8, 8 * EXPANSION as u64);
-        if x == 0 {
-            return None;
-        }
+        // The TEB's until the thread ends (`thread::remove_teb`).
+        x = HeapBlock::new_zeroed(8 * EXPANSION as u64)?.into_raw();
         write_u64(t + teb::TLS_EXPANSION_SLOTS as u64, x);
     }
     Some(x + 8 * (i - SLOTS) as u64)

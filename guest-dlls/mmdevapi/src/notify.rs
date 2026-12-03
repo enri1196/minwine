@@ -15,7 +15,7 @@ use wasapi::notify::{self as list, Callback, Formats, MAX_CLIENTS};
 use wasapi::props;
 use wasapi::table::{self, Note};
 
-use crate::imports as k;
+use crate::imports::{self as k, HeapBlock};
 use crate::ptr::{self, call2, call3, call4};
 use crate::table::Table;
 use crate::{base, session};
@@ -108,12 +108,13 @@ extern "system" fn worker(_param: u64) -> u32 {
     k::minwine_com_internal_thread();
     k::CoInitializeEx(0, COINIT_MULTITHREADED);
     let ev = k::CreateEventW(0, 0, 0, 0);
-    let buf = base::alloc((table::MAX_RECORDS * table::NOTIFICATION) as u64);
+    let block = HeapBlock::new_zeroed((table::MAX_RECORDS * table::NOTIFICATION) as u64);
     let set = ev != 0 && base::call(&[sel::NOTIFY, ev]).is_some_and(|v| v as u32 == 0);
-    if buf == 0 || !set {
+    let Some(block) = block.filter(|_| set) else {
         base::once(8, &[b"mmdevapi: the notification worker could not start; no device notifications (D481)"]);
         return 0;
-    }
+    };
+    let buf = block.addr();
     EVENT.store(ev, Ordering::Release);
     let mut formats = Formats::default();
     drain(buf, false, &mut formats);

@@ -7,6 +7,7 @@ use manifest::blob::{self, Blob};
 use crate::activate::{self, HKCR};
 use crate::base::{self, Wide, read_guid, write_guid};
 use crate::imports as k;
+use crate::memory::CoTaskBlock;
 use crate::ptr::{self, addr_of, read_u16, write_u16, write_u64};
 
 /// `int StringFromGUID2(REFGUID rguid, LPOLESTR lpsz, int cchMax)`: 39, or 0
@@ -30,9 +31,10 @@ pub extern "system" fn StringFromCLSID(guid: u64, out: u64) -> u32 {
         return hr::E_INVALIDARG;
     }
     let t = g::format(&read_guid(guid));
-    let s = base::cotask_string(t[..38].iter().copied());
-    write_u64(out, s);
-    if s == 0 { hr::E_OUTOFMEMORY } else { hr::S_OK }
+    let s = CoTaskBlock::from_units(t[..38].iter().copied());
+    let ok = s.is_some();
+    write_u64(out, s.map_or(0, CoTaskBlock::into_raw));
+    if ok { hr::S_OK } else { hr::E_OUTOFMEMORY }
 }
 
 /// `HRESULT StringFromIID(REFIID rclsid, LPOLESTR *lplpsz)`
@@ -50,22 +52,22 @@ fn at(s: u64) -> impl Fn(usize) -> u16 {
 fn progid_registry(name: u64, depth: u32) -> Option<[u8; 16]> {
     let sub = Wide::of(base::units(name).chain("\\CLSID".encode_utf16()))?;
     let mut h = 0u64;
-    if k::RegOpenKeyExW(HKCR, sub.0, 0, 0x2_0019, addr_of(&mut h)) == 0 {
+    if k::RegOpenKeyExW(HKCR, sub.addr(), 0, 0x2_0019, addr_of(&mut h)) == 0 {
         let text = activate::reg_string(h, 0);
         k::RegCloseKey(h);
         let mut out = [0u8; 16];
-        return (text.is_some_and(|t| g::parse_braced(at(t.0), &mut out))).then_some(out);
+        return (text.is_some_and(|t| g::parse_braced(at(t.addr()), &mut out))).then_some(out);
     }
     if depth > 0 {
         return None;
     }
     let cur = Wide::of(base::units(name).chain("\\CurVer".encode_utf16()))?;
-    if k::RegOpenKeyExW(HKCR, cur.0, 0, 0x2_0019, addr_of(&mut h)) != 0 {
+    if k::RegOpenKeyExW(HKCR, cur.addr(), 0, 0x2_0019, addr_of(&mut h)) != 0 {
         return None;
     }
     let next = activate::reg_string(h, 0);
     k::RegCloseKey(h);
-    progid_registry(next?.0, depth + 1)
+    progid_registry(next?.addr(), depth + 1)
 }
 
 /// The CLSID of ProgID `name` in the active context's ProgID section.
@@ -180,7 +182,7 @@ fn progid_of_context(clsid: &[u8; 16]) -> Option<u64> {
     let b = Blob::new(ptr::bytes(addr, len)).ok()?;
     let f = b.find_com(clsid)?;
     let (_, progid, _) = b.com_entry(&f);
-    (progid.len > 0).then(|| base::cotask_string(b.units(progid)))
+    (progid.len > 0).then(|| CoTaskBlock::from_units(b.units(progid)).map_or(0, CoTaskBlock::into_raw))
 }
 
 /// `HRESULT ProgIDFromCLSID(REFCLSID clsid, LPOLESTR *lplpszProgID)`
@@ -198,7 +200,7 @@ pub extern "system" fn ProgIDFromCLSID(clsid: u64, out: u64) -> u32 {
     let path = Wide::of("CLSID\\".encode_utf16().chain(text[..38].iter().copied()).chain("\\ProgID".encode_utf16()));
     let mut h = 0u64;
     let found = path.and_then(|p| {
-        (k::RegOpenKeyExW(HKCR, p.0, 0, 0x2_0019, addr_of(&mut h)) == 0).then(|| {
+        (k::RegOpenKeyExW(HKCR, p.addr(), 0, 0x2_0019, addr_of(&mut h)) == 0).then(|| {
             let v = activate::reg_string(h, 0);
             k::RegCloseKey(h);
             v
@@ -206,7 +208,7 @@ pub extern "system" fn ProgIDFromCLSID(clsid: u64, out: u64) -> u32 {
     });
     match found.flatten() {
         Some(v) => {
-            write_u64(out, base::cotask_string(base::units(v.0)));
+            write_u64(out, CoTaskBlock::from_units(base::units(v.addr())).map_or(0, CoTaskBlock::into_raw));
             hr::S_OK
         }
         None => {

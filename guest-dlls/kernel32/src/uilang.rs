@@ -10,28 +10,13 @@ use crate::imports;
 
 const ERROR_INVALID_PARAMETER: u32 = 87;
 
-/// kernel32's entries that run kernelbase's function of the same name: an
-/// assembly label `k32_<name>` that jumps through kernel32's import of it,
-/// exported as `<name>` (`exports.def`'s `<name> = k32_<name>`). A Rust
-/// function of that name would be the import's own symbol, so the entry
-/// would call itself.
-macro_rules! entries {
-    ($($name:ident),* $(,)?) => {
-        $(
-            #[cfg(windows)]
-            core::arch::global_asm!(
-                ".text",
-                concat!(".globl k32_", stringify!($name)),
-                concat!(".def k32_", stringify!($name), "; .scl 2; .type 32; .endef"),
-                ".p2align 4",
-                concat!("k32_", stringify!($name), ":"),
-                concat!("jmp qword ptr [rip + __imp_", stringify!($name), "]"),
-            );
-        )*
-    };
-}
-
-entries! {
+// kernel32's entries that run kernelbase's function of the same name: an
+// assembly label `k32_<name>` that jumps through kernel32's import of it,
+// exported as `<name>` (`exports.def`'s `<name> = k32_<name>`). A Rust
+// function of that name would be the import's own symbol, so the entry
+// would call itself.
+guest_common::own_entry! {
+    import "k32_":
     EnumLanguageGroupLocalesW,
     EnumUILanguagesW,
     GetProcessPreferredUILanguages,

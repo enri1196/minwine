@@ -114,6 +114,7 @@ nt-types = { path = "crates/nt-types" }
 nt-abi = { path = "crates/nt-abi" }
 guest-mem = { path = "crates/guest-mem" }
 pe = { path = "crates/pe" }
+pe-core = { path = "crates/pe-core" }
 rtl = { path = "crates/rtl" }
 manifest = { path = "crates/manifest" }
 shell = { path = "crates/shell" }

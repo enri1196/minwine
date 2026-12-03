@@ -1,5 +1,5 @@
-//! The shared helpers: the heap, vtables, the DLL's object and lock counts,
-//! window-bridge operation 114, CoTaskMem strings and the log (D479).
+//! The shared helpers: vtables, the DLL's object and lock counts,
+//! window-bridge operation 114 and the log (D479).
 
 use core::sync::atomic::{AtomicU32, Ordering};
 
@@ -8,39 +8,20 @@ use nt_types::{NtStatus, RawCall, Sysno};
 use wasapi::guid::Guid;
 use wasapi::{hr, status};
 
-use crate::imports as k;
-use crate::ptr::{self, write_u16, write_u64};
+use crate::imports::{self as k, HeapBlock};
+use crate::ptr::{self, write_u64};
 
-// ------------------------------------------------------------ the heap
+// ------------------------------------------------------------ vtables
 
-/// A zeroed block of the process heap; 0 on failure.
-pub fn alloc(n: u64) -> u64 {
-    k::RtlAllocateHeap(k::GetProcessHeap(), 0x8, n)
-}
-
-pub fn free(p: u64) {
-    if p != 0 {
-        k::RtlFreeHeap(k::GetProcessHeap(), 0, p);
-    }
-}
-
-/// A vtable on the heap holding `fns` (built once, at attach).
+/// A vtable on the heap holding `fns`, built once, at attach, for the
+/// rest of the process; 0 without memory.
 pub fn vtable(fns: &[u64]) -> u64 {
-    let v = alloc(8 * fns.len() as u64);
-    if v != 0 {
+    HeapBlock::new_zeroed(8 * fns.len() as u64).map_or(0, |v| {
         for (i, &f) in fns.iter().enumerate() {
-            write_u64(v + 8 * i as u64, f);
+            write_u64(v.addr() + 8 * i as u64, f);
         }
-    }
-    v
-}
-
-/// The address of a function, for a vtable.
-#[macro_export]
-macro_rules! f {
-    ($f:expr) => {
-        $crate::ptr::fn_addr($f as *const ())
-    };
+        v.into_raw()
+    })
 }
 
 /// Method `slot` of the COM object `o`.
@@ -91,11 +72,17 @@ static LIVE: AtomicU32 = AtomicU32::new(0);
 /// LockServer's count.
 static LOCKS: AtomicU32 = AtomicU32::new(0);
 
-pub fn object_made() {
+/// The new object `o`, its references counted from here: one of the DLL's
+/// live objects until its last `Release` calls [`free_object`].
+pub fn counted(o: HeapBlock) -> u64 {
     LIVE.fetch_add(1, Ordering::AcqRel);
+    o.into_raw()
 }
 
-pub fn object_freed() {
+/// Free the object `o`, which [`counted`] handed over, its last reference
+/// gone.
+pub fn free_object(o: u64) {
+    drop(HeapBlock::from_raw(o));
     LIVE.fetch_sub(1, Ordering::AcqRel);
 }
 
@@ -163,7 +150,7 @@ pub fn status_of(answer: Option<u64>) -> u32 {
 pub fn code_with(answer: Option<u64>, map: fn(u32) -> Option<u32>) -> u32 {
     let st = status_of(answer);
     map(st).unwrap_or_else(|| {
-        if NOTED.fetch_or(2, Ordering::Relaxed) & 2 == 0 {
+        if NOTED.first(2) {
             log(&[b"mmdevapi: operation 114 answered 0x", &hex32(st), b", which has no HRESULT yet (D482)"]);
         }
         hr::E_FAIL
@@ -178,58 +165,19 @@ fn hex32(v: u32) -> [u8; 8] {
     out
 }
 
-// ------------------------------------------------------------ CoTaskMem
-
-/// A `CoTaskMemAlloc` copy of `units` with a NUL, or 0 without memory.
-pub fn cotask_string(units: impl Iterator<Item = u16> + Clone) -> u64 {
-    let n = units.clone().count() as u64;
-    let p = k::CoTaskMemAlloc(2 * (n + 1));
-    if p == 0 {
-        return 0;
-    }
-    let mut a = p;
-    for u in units {
-        write_u16(a, u);
-        a += 2;
-    }
-    write_u16(a, 0);
-    p
-}
-
-/// A `CoTaskMemAlloc` copy of `bytes`, or 0 without memory.
-pub fn cotask_bytes(bytes: &[u8]) -> u64 {
-    let p = k::CoTaskMemAlloc(bytes.len() as u64);
-    if p != 0 {
-        ptr::bytes_mut(p, bytes.len()).copy_from_slice(bytes);
-    }
-    p
-}
-
 // ------------------------------------------------------------ the log
 
-/// One `MinwineLog` line (D66).
-pub fn log(parts: &[&[u8]]) {
-    let mut buf = [0u8; 256];
-    let mut n = 0;
-    for &b in parts.iter().flat_map(|p| p.iter()) {
-        if n < buf.len() {
-            buf[n] = b;
-            n += 1;
-        }
-    }
-    let _ = ptr::gate_call(&RawCall::new(Sysno::MinwineLog, &[buf.as_ptr() as u64, n as u64]));
-}
+use guest_common::log::Once;
+pub use guest_common::log::log;
 
 /// Lines already written: 2 a pending status, 4 lost notifications, 8 the
 /// worker's failure, 16 a left-out stream flag (D483), 64 unmapped session
 /// channel levels, 128 the session enumeration, 256 lost session events
 /// (D489), 512 a process-loopback activation (D493). (1 and 32 were slice
 /// 3's and 4's temporary refusals.)
-static NOTED: AtomicU32 = AtomicU32::new(0);
+static NOTED: Once = Once::new();
 
 /// Log `parts` once per process under `bit`.
 pub fn once(bit: u32, parts: &[&[u8]]) {
-    if NOTED.fetch_or(bit, Ordering::Relaxed) & bit == 0 {
-        log(parts);
-    }
+    NOTED.log(bit.into(), parts);
 }

@@ -8,12 +8,13 @@
 //! Unregister, so no callback reaches a client after its Unregister
 //! returned (D489 item 6, as D481).
 
+use alloc::boxed::Box;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use wasapi::session::{self as ws, Event, EventKind, Freed, Handle, MAX_REGISTRATIONS, Table};
 use wasapi::{guid, hr};
 
-use crate::imports as k;
+use crate::imports::{self as k, HeapBlock, ProcessHeap};
 use crate::ptr::{self, call2, call3};
 use crate::{base, notify};
 
@@ -31,15 +32,16 @@ fn addr(a: &AtomicU64) -> u64 {
     core::ptr::from_ref(a) as u64
 }
 
-/// Make the table (at attach); false without memory.
+/// Make the table (at attach), for the rest of the process; false without
+/// memory.
 pub fn init() -> bool {
-    let p = base::alloc(core::mem::size_of::<Table>() as u64);
-    if p == 0 {
-        return false;
+    match guest_common::try_box!(Table::new(), ProcessHeap::new()) {
+        Ok(t) => {
+            TABLE.store(core::ptr::from_mut(Box::leak(t)) as u64, Ordering::Release);
+            true
+        }
+        Err(_) => false,
     }
-    ptr::init(p, Table::new());
-    TABLE.store(p, Ordering::Release);
-    true
 }
 
 /// Run `f` on the table under its lock. Afterwards, without the lock: the
@@ -77,7 +79,7 @@ pub fn with<T>(f: impl FnOnce(&mut Table) -> T) -> T {
     }
     k::RtlReleaseSRWLockExclusive(addr(&TABLE_LOCK));
     for &o in orphans[..n].iter().chain(dropped[..nd].iter()) {
-        base::free(o);
+        free_text(o);
     }
     if lost {
         base::once(256, &[b"mmdevapi: session events lost; the oldest were dropped (D489)"]);
@@ -97,10 +99,16 @@ fn next_grouping(t: &mut Table) {
     }
 }
 
+/// Free a text the table gave up: a session's name or icon path, or an
+/// event's copy, made by `sessobj::set_text` (0: nothing).
+pub fn free_text(text: u64) {
+    drop(HeapBlock::from_raw(text));
+}
+
 /// Free what a freed session left.
 pub fn free_texts(f: Freed) {
-    base::free(f.name);
-    base::free(f.icon);
+    free_text(f.name);
+    free_text(f.icon);
 }
 
 /// Run `f` on a copy of the registrations under the exclusive lock, and
@@ -171,7 +179,7 @@ pub fn deliver_all() {
             deliver(&e);
         }
         if let Some(text) = e.kind.text() {
-            base::free(text);
+            free_text(text);
         }
     }
 }
@@ -201,7 +209,7 @@ fn deliver(e: &Event) {
                 call3(m, client, text, ctx_ptr);
             }
             EventKind::SimpleVolume { level, mute } => {
-                ptr::call_simple_volume(m, client, level, u32::from(mute), ctx_ptr);
+                ptr::GuestFn::<ptr::OnSimpleVolumeChanged>::new(m).call((client, level, u32::from(mute), ctx_ptr));
             }
             EventKind::ChannelVolume { count, levels: l, changed } => {
                 levels = l;

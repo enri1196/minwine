@@ -9,6 +9,7 @@ use shell::legacy;
 use shell::text::{Text, TextMut};
 
 use crate::base;
+use crate::imports::HeapBlock;
 use crate::pathcch::G;
 
 const FALSE: u32 = 0;
@@ -177,9 +178,9 @@ fn append(p: u64, more: u64, wide: bool) -> u32 {
     // `more` may lie in the path's buffer: read a copy of it.
     let n = g(more, wide).len();
     let unit = if wide { 2 } else { 1 };
-    let Some(b) = base::Block::new(unit * (n as u64 + 1)) else { return FALSE };
-    ptr::copy(b.0, more, unit * (n as u64 + 1));
-    legacy::append(&mut g(p, wide), Some(&g(b.0, wide)), wide) as u32
+    let Some(b) = HeapBlock::new(unit * (n as u64 + 1)) else { return FALSE };
+    ptr::copy(b.addr(), more, unit * (n as u64 + 1));
+    legacy::append(&mut g(p, wide), Some(&g(b.addr(), wide)), wide) as u32
 }
 
 /// `BOOL PathAppendW(LPWSTR pszPath, LPCWSTR pszMore)`
@@ -195,11 +196,11 @@ pub extern "system" fn PathAppendA(p: u64, more: u64) -> u32 {
 }
 
 /// A heap copy of a guest string of either width.
-fn copy_of(p: u64, wide: bool) -> Option<base::Block> {
+fn copy_of(p: u64, wide: bool) -> Option<HeapBlock> {
     let n = g(p, wide).len();
     let unit = if wide { 2 } else { 1 };
-    let b = base::Block::new(unit * (n as u64 + 1))?;
-    ptr::copy(b.0, p, unit * (n as u64 + 1));
+    let b = HeapBlock::new(unit * (n as u64 + 1))?;
+    ptr::copy(b.addr(), p, unit * (n as u64 + 1));
     Some(b)
 }
 
@@ -212,7 +213,7 @@ fn canonicalize(dst: u64, src: u64, wide: bool) -> u32 {
         return FALSE;
     }
     let Some(c) = copy_of(src, wide) else { return FALSE };
-    legacy::canonicalize(&mut g(dst, wide), &g(c.0, wide), wide) as u32
+    legacy::canonicalize(&mut g(dst, wide), &g(c.addr(), wide), wide) as u32
 }
 
 /// `BOOL PathCanonicalizeW(LPWSTR pszBuf, LPCWSTR pszPath)`
@@ -236,8 +237,8 @@ fn combine(dst: u64, a: u64, b: u64, wide: bool) -> u64 {
     if (a != 0 && ca.is_none()) || (b != 0 && cb.is_none()) {
         return 0;
     }
-    let ta = ca.as_ref().map(|c| g(c.0, wide));
-    let tb = cb.as_ref().map(|c| g(c.0, wide));
+    let ta = ca.as_ref().map(|c| g(c.addr(), wide));
+    let tb = cb.as_ref().map(|c| g(c.addr(), wide));
     match legacy::combine(&mut g(dst, wide), ta.as_ref(), tb.as_ref(), wide) {
         Some(_) => dst,
         None => 0,

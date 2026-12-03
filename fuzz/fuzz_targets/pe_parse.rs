@@ -48,7 +48,7 @@ fn update(data: &[u8]) {
     put(&mut table, &rw::Key::Name(&name), &rw::Key::Id(1), 0x409, &data[..data.len().min(64)]);
     rw::kill(&mut table, &rw::Key::Id(10), &rw::Key::Id(1), 0x409);
     let _ = rw::emptied_name(&table);
-    let mut order = vec![0u8; 4 * rw::live_count(&table)];
+    let mut order = vec![0u32; rw::live_count(&table)];
     rw::sort(&table, &mut order);
     let Some(len) = rw::tree_len(&table, &order) else { return };
     if len > MAX_FUZZ_IMAGE as usize {

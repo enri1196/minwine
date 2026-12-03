@@ -20,7 +20,7 @@ use wasapi::hr;
 use wasapi::id;
 
 use crate::base::{self, read_guid};
-use crate::imports as k;
+use crate::imports::{self as k, HeapBlock};
 use crate::ptr::{self, read_u16, read_u64, write_u32, write_u64};
 use crate::table::Table;
 use crate::{collection, dev, f, notify};
@@ -36,21 +36,18 @@ static THE: AtomicU64 = AtomicU64::new(0);
 /// `GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS`.
 const PIN_FROM_ADDRESS: u32 = 0x1 | 0x4;
 
-/// A new enumerator object holding the DLL's reference, or 0.
-fn make() -> u64 {
-    let o = base::alloc(SIZE);
-    if o == 0 {
-        return 0;
-    }
+/// A new enumerator object holding the DLL's reference.
+fn make() -> Option<HeapBlock> {
+    let object = HeapBlock::new_zeroed(SIZE)?;
+    let o = object.addr();
     write_u64(o, VTABLE.load(Ordering::Acquire));
     write_u32(o + REFS, 1);
     let inner = base::ftm(o);
     if inner == 0 {
-        base::free(o);
-        return 0;
+        return None;
     }
     write_u64(o + FTM, inner);
-    o
+    Some(object)
 }
 
 /// The process's enumerator answering `iid` into `out` (`*out` is already
@@ -61,13 +58,14 @@ pub fn create(iid: &Guid, out: u64) -> u32 {
     }
     let mut o = THE.load(Ordering::Acquire);
     if o == 0 {
-        let n = make();
-        if n == 0 {
+        let Some(made) = make() else {
             return hr::E_OUTOFMEMORY;
-        }
+        };
+        let n = made.addr();
         match THE.compare_exchange(0, n, Ordering::AcqRel, Ordering::Acquire) {
             Ok(_) => {
-                o = n;
+                // The process's, never freed (D507).
+                o = made.into_raw();
                 // Unpinned, the DLL could be unloaded under the program's
                 // reference once DllCanUnloadNow answers S_OK.
                 let mut module = 0u64;
@@ -76,7 +74,7 @@ pub fn create(iid: &Guid, out: u64) -> u32 {
             Err(won) => {
                 // Another thread made it first.
                 base::release(read_u64(n + FTM));
-                base::free(n);
+                drop(made);
                 o = won;
             }
         }

@@ -11,11 +11,12 @@ use nt_types::NtStatus;
 use nt_types::file::{access as acc, attribute, disposition as d, disposition_ex, info_class as ic, options as opt};
 
 use crate::base::{
-    self, Block, IoStatus, NtPath, OBJ_CASE_INSENSITIVE, ObjectAttributes, TRUE, Wide, bool_of, err, fail,
+    self, IoStatusBlock, NtPath, OBJ_CASE_INSENSITIVE, ObjectAttributes, TRUE, Wide, bool_of, err, fail,
 };
 use crate::copy::{COPY_FILE_FAIL_IF_EXISTS, Reporter, copy_file};
 use crate::file;
 use crate::imports;
+use crate::imports::HeapBlock;
 
 /// `INVALID_FILE_ATTRIBUTES`.
 const INVALID_FILE_ATTRIBUTES: u32 = u32::MAX;
@@ -23,7 +24,7 @@ const INVALID_FILE_ATTRIBUTES: u32 = u32::MAX;
 /// `NtQueryFullAttributesFile` of a DOS path: FILE_NETWORK_OPEN_INFORMATION.
 fn full_attributes(name: u64) -> Result<[u64; 7], u32> {
     let mut p = NtPath::new(name)?;
-    let mut oa = ObjectAttributes::new(&mut p.us, OBJ_CASE_INSENSITIVE);
+    let mut oa = ObjectAttributes::new(addr_of(&mut p.us), OBJ_CASE_INSENSITIVE);
     let mut info = [0u64; 7];
     let s = imports::NtQueryFullAttributesFile(addr_of(&mut oa), addr_of(&mut info));
     if s != 0 { Err(s) } else { Ok(info) }
@@ -168,8 +169,8 @@ pub extern "system" fn CreateDirectoryW(name: u64, _sa: u64) -> u32 {
         Ok(p) => p,
         Err(s) => return bool_of(s),
     };
-    let mut oa = ObjectAttributes::new(&mut p.us, OBJ_CASE_INSENSITIVE);
-    let (mut h, mut iosb) = (0u64, IoStatus::default());
+    let mut oa = ObjectAttributes::new(addr_of(&mut p.us), OBJ_CASE_INSENSITIVE);
+    let (mut h, mut iosb) = (0u64, IoStatusBlock::default());
     let s = imports::NtCreateFile(
         addr_of(&mut h),
         acc::FILE_LIST_DIRECTORY | acc::SYNCHRONIZE,
@@ -238,16 +239,16 @@ pub extern "system" fn MoveFileWithProgressW(from: u64, to: u64, progress: u64, 
             return bool_of(s);
         }
     };
-    let n = target.us.len as u64;
-    let Some(info) = Block::new(20 + n) else {
+    let n = target.us.length as u64;
+    let Some(info) = HeapBlock::new(20 + n) else {
         base::close(h);
         return fail(err::NOT_ENOUGH_MEMORY);
     };
-    ptr::fill(info.0, 20, 0);
-    ptr::write_u8(info.0, (flags & MOVEFILE_REPLACE_EXISTING != 0) as u8);
-    write_u32(info.0 + 16, n as u32);
-    ptr::copy(info.0 + 20, target.us.buf, n);
-    let s = file::set_info(h, ic::FILE_RENAME_INFORMATION, info.0, (20 + n) as u32);
+    ptr::fill(info.addr(), 20, 0);
+    ptr::write_u8(info.addr(), (flags & MOVEFILE_REPLACE_EXISTING != 0) as u8);
+    write_u32(info.addr() + 16, n as u32);
+    ptr::copy(info.addr() + 20, target.us.buffer.addr(), n);
+    let s = file::set_info(h, ic::FILE_RENAME_INFORMATION, info.addr(), (20 + n) as u32);
     base::close(h);
     if s == NtStatus::NOT_SAME_DEVICE.to_raw() && flags & MOVEFILE_COPY_ALLOWED != 0 {
         let copy_flags = (flags & MOVEFILE_REPLACE_EXISTING == 0) as u32 * COPY_FILE_FAIL_IF_EXISTS;
@@ -371,15 +372,15 @@ pub extern "system" fn GetFullPathNameW(name: u64, size: u32, buffer: u64, file_
 #[unsafe(no_mangle)]
 pub extern "system" fn GetFullPathNameA(name: u64, size: u32, buffer: u64, file_part: u64) -> u32 {
     let Some(w) = Wide::from_ansi(name) else { return fail(err::NOT_ENOUGH_MEMORY) };
-    let Some(out) = Block::new(2 * 32800) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    let Some(out) = HeapBlock::new(2 * 32800) else { return fail(err::NOT_ENOUGH_MEMORY) };
     let mut fp = 0u64;
-    let n = GetFullPathNameW(w.ptr(), 32800, out.0, addr_of(&mut fp));
+    let n = GetFullPathNameW(w.ptr(), 32800, out.addr(), addr_of(&mut fp));
     if n == 0 || n >= 32800 {
         return n;
     }
-    let r = base::to_ansi(out.0, n as usize, buffer, size as usize) as u32;
+    let r = base::to_ansi(out.addr(), n as usize, buffer, size as usize) as u32;
     if file_part != 0 {
-        write_u64(file_part, if fp != 0 && r == n { buffer + (fp - out.0) / 2 } else { 0 });
+        write_u64(file_part, if fp != 0 && r == n { buffer + (fp - out.addr()) / 2 } else { 0 });
     }
     r
 }
@@ -406,12 +407,12 @@ pub extern "system" fn GetShortPathNameW(long: u64, short: u64, size: u32) -> u3
 
 fn path_a(input: u64, out: u64, size: u32, f: extern "system" fn(u64, u64, u32) -> u32) -> u32 {
     let Some(w) = Wide::from_ansi(input) else { return fail(err::NOT_ENOUGH_MEMORY) };
-    let Some(o) = Block::new(2 * 32800) else { return fail(err::NOT_ENOUGH_MEMORY) };
-    let n = f(w.ptr(), o.0, 32800);
+    let Some(o) = HeapBlock::new(2 * 32800) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    let n = f(w.ptr(), o.addr(), 32800);
     if n == 0 || n >= 32800 {
         return n;
     }
-    base::to_ansi(o.0, n as usize, out, size as usize) as u32
+    base::to_ansi(o.addr(), n as usize, out, size as usize) as u32
 }
 
 /// `DWORD GetLongPathNameA(...)`
@@ -428,13 +429,13 @@ pub extern "system" fn GetShortPathNameA(long: u64, short: u64, size: u32) -> u3
 
 /// The value of an environment variable, into a heap buffer.
 /// A variable named by one of our constants (shorter than 64 units).
-fn env_var(name: &str) -> Option<(Block, usize)> {
+fn env_var(name: &str) -> Option<(HeapBlock, usize)> {
     let mut n = [0u16; 64];
     for (i, c) in name.encode_utf16().enumerate() {
         n[i] = c;
     }
-    let b = Block::new(2 * 32768)?;
-    let len = crate::env::GetEnvironmentVariableW(addr_of(&mut n), b.0, 32768);
+    let b = HeapBlock::new(2 * 32768)?;
+    let len = crate::env::GetEnvironmentVariableW(addr_of(&mut n), b.addr(), 32768);
     (len > 0 && len < 32768).then_some((b, len as usize))
 }
 
@@ -444,31 +445,31 @@ fn env_var(name: &str) -> Option<(Block, usize)> {
 #[unsafe(no_mangle)]
 pub extern "system" fn GetTempPathW(size: u32, buffer: u64) -> u32 {
     let found = ["TMP", "TEMP", "USERPROFILE"].iter().find_map(|v| env_var(v));
-    let Some(full) = Block::new(2 * 32800) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    let Some(full) = HeapBlock::new(2 * 32800) else { return fail(err::NOT_ENOUGH_MEMORY) };
     let n = match found {
-        Some((b, _)) => GetFullPathNameW(b.0, 32799, full.0, 0),
-        None => GetWindowsDirectoryW(full.0, 32799),
+        Some((b, _)) => GetFullPathNameW(b.addr(), 32799, full.addr(), 0),
+        None => GetWindowsDirectoryW(full.addr(), 32799),
     } as usize;
     if n == 0 || n >= 32799 {
         return 0;
     }
     let mut n = n;
-    if read_u16(full.0 + 2 * (n as u64 - 1)) != b'\\' as u16 {
-        ptr::write_u16(full.0 + 2 * n as u64, b'\\' as u16);
+    if read_u16(full.addr() + 2 * (n as u64 - 1)) != b'\\' as u16 {
+        ptr::write_u16(full.addr() + 2 * n as u64, b'\\' as u16);
         n += 1;
     }
-    base::copy_wide(full.0, n, buffer, size as usize) as u32
+    base::copy_wide(full.addr(), n, buffer, size as usize) as u32
 }
 
 /// `DWORD GetTempPathA(DWORD nBufferLength, LPSTR lpBuffer)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetTempPathA(size: u32, buffer: u64) -> u32 {
-    let Some(w) = Block::new(2 * 32800) else { return fail(err::NOT_ENOUGH_MEMORY) };
-    let n = GetTempPathW(32800, w.0);
+    let Some(w) = HeapBlock::new(2 * 32800) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    let n = GetTempPathW(32800, w.addr());
     if n == 0 || n >= 32800 {
         return n;
     }
-    base::to_ansi(w.0, n as usize, buffer, size as usize) as u32
+    base::to_ansi(w.addr(), n as usize, buffer, size as usize) as u32
 }
 
 /// `DWORD GetTempPath2W(DWORD BufferLength, LPWSTR Buffer)`
@@ -545,12 +546,12 @@ pub extern "system" fn GetTempFileNameW(path: u64, prefix: u64, unique: u32, out
 /// `UINT GetTempFileNameA(...)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetTempFileNameA(path: u64, prefix: u64, unique: u32, out: u64) -> u32 {
-    let (Some(p), Some(x), Some(o)) = (Wide::from_ansi(path), Wide::from_ansi(prefix), Block::new(2 * 270)) else {
+    let (Some(p), Some(x), Some(o)) = (Wide::from_ansi(path), Wide::from_ansi(prefix), HeapBlock::new(2 * 270)) else {
         return fail(err::NOT_ENOUGH_MEMORY);
     };
-    let r = GetTempFileNameW(p.ptr(), x.ptr(), unique, o.0);
+    let r = GetTempFileNameW(p.ptr(), x.ptr(), unique, o.addr());
     if r != 0 {
-        base::to_ansi(o.0, ptr::wcslen(o.0), out, 260);
+        base::to_ansi(o.addr(), ptr::wcslen(o.addr()), out, 260);
     }
     r
 }
@@ -564,19 +565,19 @@ pub extern "system" fn GetCurrentDirectoryW(size: u32, buffer: u64) -> u32 {
 /// `DWORD GetCurrentDirectoryA(DWORD nBufferLength, LPSTR lpBuffer)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetCurrentDirectoryA(size: u32, buffer: u64) -> u32 {
-    let Some(w) = Block::new(2 * 32800) else { return fail(err::NOT_ENOUGH_MEMORY) };
-    let n = GetCurrentDirectoryW(32800, w.0);
+    let Some(w) = HeapBlock::new(2 * 32800) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    let n = GetCurrentDirectoryW(32800, w.addr());
     if n == 0 || n >= 32800 {
         return n;
     }
-    base::to_ansi(w.0, n as usize, buffer, size as usize) as u32
+    base::to_ansi(w.addr(), n as usize, buffer, size as usize) as u32
 }
 
 /// `BOOL SetCurrentDirectoryW(LPCWSTR lpPathName)`
 #[unsafe(no_mangle)]
 pub extern "system" fn SetCurrentDirectoryW(name: u64) -> u32 {
-    let mut us = base::UnicodeString::of(name);
-    bool_of(imports::RtlSetCurrentDirectory_U(us.addr()))
+    let mut us = base::unicode_string(name);
+    bool_of(imports::RtlSetCurrentDirectory_U(addr_of(&mut us)))
 }
 
 /// `BOOL SetCurrentDirectoryA(LPCSTR lpPathName)`
@@ -625,12 +626,12 @@ pub extern "system" fn GetSystemDirectoryW(buffer: u64, size: u32) -> u32 {
 }
 
 fn dir_a(buffer: u64, size: u32, f: extern "system" fn(u64, u32) -> u32) -> u32 {
-    let Some(w) = Block::new(2 * 300) else { return fail(err::NOT_ENOUGH_MEMORY) };
-    let n = f(w.0, 300);
+    let Some(w) = HeapBlock::new(2 * 300) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    let n = f(w.addr(), 300);
     if n == 0 || n >= 300 {
         return n;
     }
-    base::to_ansi(w.0, n as usize, buffer, size as usize) as u32
+    base::to_ansi(w.addr(), n as usize, buffer, size as usize) as u32
 }
 
 /// `UINT GetWindowsDirectoryA(LPSTR lpBuffer, UINT uSize)`
@@ -668,13 +669,13 @@ pub extern "system" fn SearchPathW(path: u64, name: u64, ext: u64, size: u32, bu
         .take_while(|&c| c != b'\\' as u16 && c != b'/' as u16)
         .any(|c| c == b'.' as u16);
     let elen = if ext == 0 || has_ext { 0 } else { ptr::wcslen(ext) };
-    let Some(cand) = Block::new(2 * 32800) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    let Some(cand) = HeapBlock::new(2 * 32800) else { return fail(err::NOT_ENOUGH_MEMORY) };
     // Try one directory (`dir`, `dlen` units) and return the result length.
     let try_dir = |dir: u64, dlen: usize| -> Option<u32> {
         if dlen + nlen + elen + 2 >= 32800 {
             return None;
         }
-        let mut at = cand.0;
+        let mut at = cand.addr();
         ptr::copy(at, dir, 2 * dlen as u64);
         at += 2 * dlen as u64;
         if dlen > 0 && read_u16(dir + 2 * (dlen as u64 - 1)) != b'\\' as u16 {
@@ -686,11 +687,11 @@ pub extern "system" fn SearchPathW(path: u64, name: u64, ext: u64, size: u32, bu
         ptr::copy(at, ext, 2 * elen as u64);
         at += 2 * elen as u64;
         ptr::write_u16(at, 0);
-        let a = GetFileAttributesW(cand.0);
+        let a = GetFileAttributesW(cand.addr());
         if a == INVALID_FILE_ATTRIBUTES || a & attribute::DIRECTORY != 0 {
             return None;
         }
-        Some(GetFullPathNameW(cand.0, size, buffer, file_part))
+        Some(GetFullPathNameW(cand.addr(), size, buffer, file_part))
     };
     // A name with a path part is looked up as it is.
     let has_path = (0..nlen).any(|i| matches!(read_u16(name + 2 * i as u64), 0x5C | 0x2F | 0x3A));
@@ -699,7 +700,7 @@ pub extern "system" fn SearchPathW(path: u64, name: u64, ext: u64, size: u32, bu
     } else if path != 0 {
         search_list(path, &try_dir)
     } else {
-        let Some(dirs) = Block::new(2 * 1024) else { return fail(err::NOT_ENOUGH_MEMORY) };
+        let Some(dirs) = HeapBlock::new(2 * 1024) else { return fail(err::NOT_ENOUGH_MEMORY) };
         let mut found = None;
         // The executable's directory, the current directory, System32,
         // the Windows directory.
@@ -710,21 +711,21 @@ pub extern "system" fn SearchPathW(path: u64, name: u64, ext: u64, size: u32, bu
                         read_u64(base::params() + nt_types::layout::process_parameters::IMAGE_PATH_NAME as u64 + 8);
                     let l = ptr::wcslen(img);
                     let cut = (0..l).rev().find(|&i| read_u16(img + 2 * i as u64) == b'\\' as u16).unwrap_or(0);
-                    ptr::copy(dirs.0, img, 2 * cut as u64);
+                    ptr::copy(dirs.addr(), img, 2 * cut as u64);
                     cut as u32
                 }
-                1 => GetCurrentDirectoryW(1024, dirs.0),
-                2 => GetSystemDirectoryW(dirs.0, 1024),
-                _ => GetWindowsDirectoryW(dirs.0, 1024),
+                1 => GetCurrentDirectoryW(1024, dirs.addr()),
+                2 => GetSystemDirectoryW(dirs.addr(), 1024),
+                _ => GetWindowsDirectoryW(dirs.addr(), 1024),
             };
             if n > 0 && n < 1024 {
-                found = try_dir(dirs.0, n as usize);
+                found = try_dir(dirs.addr(), n as usize);
                 if found.is_some() {
                     break;
                 }
             }
         }
-        found.or_else(|| env_var("PATH").and_then(|(b, _)| search_list(b.0, &try_dir)))
+        found.or_else(|| env_var("PATH").and_then(|(b, _)| search_list(b.addr(), &try_dir)))
     };
     match r {
         Some(n) => n,
@@ -756,18 +757,18 @@ fn search_list(list: u64, try_dir: &dyn Fn(u64, usize) -> Option<u32>) -> Option
 #[unsafe(no_mangle)]
 pub extern "system" fn SearchPathA(path: u64, name: u64, ext: u64, size: u32, buffer: u64, file_part: u64) -> u32 {
     let (Some(p), Some(n), Some(e), Some(o)) =
-        (Wide::from_ansi(path), Wide::from_ansi(name), Wide::from_ansi(ext), Block::new(2 * 32800))
+        (Wide::from_ansi(path), Wide::from_ansi(name), Wide::from_ansi(ext), HeapBlock::new(2 * 32800))
     else {
         return fail(err::NOT_ENOUGH_MEMORY);
     };
     let mut fp = 0u64;
-    let r = SearchPathW(p.ptr(), n.ptr(), e.ptr(), 32800, o.0, addr_of(&mut fp));
+    let r = SearchPathW(p.ptr(), n.ptr(), e.ptr(), 32800, o.addr(), addr_of(&mut fp));
     if r == 0 || r >= 32800 {
         return r;
     }
-    let a = base::to_ansi(o.0, r as usize, buffer, size as usize) as u32;
+    let a = base::to_ansi(o.addr(), r as usize, buffer, size as usize) as u32;
     if file_part != 0 {
-        write_u64(file_part, if fp != 0 && a == r { buffer + (fp - o.0) / 2 } else { 0 });
+        write_u64(file_part, if fp != 0 && a == r { buffer + (fp - o.addr()) / 2 } else { 0 });
     }
     a
 }

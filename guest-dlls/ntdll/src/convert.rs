@@ -207,10 +207,8 @@ pub extern "system" fn RtlAnsiStringToUnicodeString(dst: u64, src: u64, alloc: u
     d.len = (total - 2) as u16;
     if alloc != 0 {
         d.max = total as u16;
-        d.buf = strings::alloc(total as u64);
-        if d.buf == 0 {
-            return NtStatus::NO_MEMORY.to_raw();
-        }
+        let Some(b) = strings::caller_buffer(total as u64) else { return NtStatus::NO_MEMORY.to_raw() };
+        d.buf = b;
     } else if total > d.max as u32 {
         set(dst, d);
         return NtStatus::BUFFER_OVERFLOW.to_raw();
@@ -232,10 +230,8 @@ fn unicode_to_ansi_string(dst: u64, src: u64, alloc: u8, f: fn(u16) -> u16) -> u
     d.len = (total - 1) as u16;
     if alloc != 0 {
         d.max = total as u16;
-        d.buf = strings::alloc(total as u64);
-        if d.buf == 0 {
-            return NtStatus::NO_MEMORY.to_raw();
-        }
+        let Some(b) = strings::caller_buffer(total as u64) else { return NtStatus::NO_MEMORY.to_raw() };
+        d.buf = b;
     } else if (d.max as u32) < total {
         if d.max == 0 {
             return NtStatus::BUFFER_OVERFLOW.to_raw();
@@ -324,10 +320,8 @@ pub extern "system" fn RtlUTF8StringToUnicodeString(dst: u64, src: u64, alloc: u
     }
     let mut d = get(dst);
     if alloc != 0 {
-        d = Str { len: 0, max: total as u16, buf: strings::alloc(total as u64) };
-        if d.buf == 0 {
-            return NtStatus::NO_MEMORY.to_raw();
-        }
+        let Some(b) = strings::caller_buffer(total as u64) else { return NtStatus::NO_MEMORY.to_raw() };
+        d = Str { len: 0, max: total as u16, buf: b };
     } else if (d.max as usize) < total {
         return NtStatus::BUFFER_OVERFLOW.to_raw();
     }
@@ -349,10 +343,8 @@ pub extern "system" fn RtlUnicodeStringToUTF8String(dst: u64, src: u64, alloc: u
     }
     let mut d = get(dst);
     if alloc != 0 {
-        d = Str { len: 0, max: total as u16, buf: strings::alloc(total as u64) };
-        if d.buf == 0 {
-            return NtStatus::NO_MEMORY.to_raw();
-        }
+        let Some(b) = strings::caller_buffer(total as u64) else { return NtStatus::NO_MEMORY.to_raw() };
+        d = Str { len: 0, max: total as u16, buf: b };
     } else if (d.max as usize) < total {
         return NtStatus::BUFFER_OVERFLOW.to_raw();
     }

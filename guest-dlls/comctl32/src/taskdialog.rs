@@ -20,7 +20,7 @@
 //! footer icon and the elevation shield. Command links are push buttons,
 //! one a row, labelled with their first line.
 
-use crate::imports as im;
+use crate::imports::{self as im, HeapBlock};
 use core::sync::atomic::{AtomicU32, Ordering};
 use guest_common::ptr;
 
@@ -372,13 +372,12 @@ pub extern "system" fn TaskDialogIndirect(cfg: u64, button_out: u64, radio_out: 
     if ok_only {
         total = 1;
     }
-    let list = crate::alloc(24 * total);
-    let rlist = crate::alloc(8 * u64::from(nr).max(1));
-    if list == 0 || rlist == 0 {
-        crate::free(list);
-        crate::free(rlist);
+    let (Some(buttons_block), Some(radios_block)) =
+        (HeapBlock::new_zeroed(24 * total), HeapBlock::new_zeroed(8 * u64::from(nr).max(1)))
+    else {
         return E_OUTOFMEMORY;
-    }
+    };
+    let (list, rlist) = (buttons_block.addr(), radios_block.addr());
     let mut k = 0u64;
     let mut put = |id: u32, (p, len): (u64, usize)| {
         ptr::write_u64(list + 24 * k, u64::from(id));
@@ -420,12 +419,8 @@ pub extern "system" fn TaskDialogIndirect(cfg: u64, button_out: u64, radio_out: 
     let blens = (0..total).map(|i| ptr::read_u64(list + 24 * i + 16) as usize).sum::<usize>();
     let rlens = (0..u64::from(nr)).map(|i| text(inst, ptr::read_u64(radios + BUTTON_SIZE * i + 4)).1).sum::<usize>();
     let cap = 256 + lens + blens + rlens + 16 * (total as usize + nr as usize + 8);
-    let tpl = crate::alloc(2 * cap as u64);
-    if tpl == 0 {
-        crate::free(list);
-        crate::free(rlist);
-        return E_OUTOFMEMORY;
-    }
+    let Some(template) = HeapBlock::new_zeroed(2 * cap as u64) else { return E_OUTOFMEMORY };
+    let tpl = template.addr();
     let mut wr = Writer { b: tpl, n: 0, cap };
     wr.dw(DIALOG_STYLE | if flags & TDF_CAN_BE_MINIMIZED != 0 { WS_MINIMIZEBOX } else { 0 });
     wr.dw(0);
@@ -518,9 +513,7 @@ pub extern "system" fn TaskDialogIndirect(cfg: u64, button_out: u64, radio_out: 
     let p = dialog_proc as extern "system" fn(u64, u32, u64, u64) -> u64;
     let r = im::DialogBoxIndirectParamW(inst, tpl, ptr::read_u64(cfg + C_PARENT), p as usize as u64, s);
     let error = ptr::last_error();
-    crate::free(tpl);
-    crate::free(list);
-    crate::free(rlist);
+    drop((template, buttons_block, radios_block));
     if r == -1 {
         return match error {
             0 => E_FAIL,
@@ -646,10 +639,8 @@ fn text_height(hdc: u64, ctl: u64, width: i32) -> (i32, i32) {
         return (0, 0);
     }
     let len = im::SendMessageW(ctl, WM_GETTEXTLENGTH, 0, 0);
-    let buf = crate::alloc(2 * len + 2);
-    if buf == 0 {
-        return (0, 0);
-    }
+    let Some(text) = HeapBlock::new_zeroed(2 * len + 2) else { return (0, 0) };
+    let buf = text.addr();
     im::SendMessageW(ctl, WM_GETTEXT, len + 1, buf);
     let font = im::SendMessageW(ctl, WM_GETFONT, 0, 0);
     let old = if font != 0 { im::SelectObject(hdc, font) } else { 0 };
@@ -662,7 +653,6 @@ fn text_height(hdc: u64, ctl: u64, width: i32) -> (i32, i32) {
     if old != 0 {
         im::SelectObject(hdc, old);
     }
-    crate::free(buf);
     (wrapped[3] - wrapped[1], line[2] - line[0])
 }
 
@@ -877,15 +867,12 @@ fn element_text(h: u64, st: u64, element: u64, value: u64, relayout: bool) {
     }
     let inst = ptr::read_u64(get(st, S_CONFIG) + C_INSTANCE);
     let (p, len) = text(inst, value);
-    let buf = crate::alloc(2 * len as u64 + 2);
-    if buf == 0 {
-        return;
-    }
+    let Some(text) = HeapBlock::new_zeroed(2 * len as u64 + 2) else { return };
     if len != 0 {
-        ptr::copy(buf, p, 2 * len as u64);
+        ptr::copy(text.addr(), p, 2 * len as u64);
     }
-    im::SendMessageW(c, WM_SETTEXT, 0, buf);
-    crate::free(buf);
+    im::SendMessageW(c, WM_SETTEXT, 0, text.addr());
+    drop(text);
     if relayout {
         layout(h, st);
         im::InvalidateRect(h, 0, 1);

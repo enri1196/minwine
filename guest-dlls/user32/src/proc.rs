@@ -11,7 +11,7 @@
 //!   `STATUS_FATAL_USER_CALLBACK_EXCEPTION` (fatal 3, 4);
 //! - a timer procedure's exception is swallowed (fatal 5).
 
-use crate::imports as k;
+use crate::imports::{self as k, HeapBlock};
 use crate::ptr;
 use nt_types::layout::{disposition as disp, exception_record as er};
 
@@ -72,47 +72,37 @@ pub fn call4(guard: Guard, f: u64, a: u64, b: u64, c: u64, d: u64) -> u64 {
 
 // ------------------------------------------------------------ text
 
-/// A block of the process heap, freed when dropped.
-pub struct Buf(pub u64);
-
-impl Buf {
-    pub fn new(size: u64) -> Option<Buf> {
-        let p = k::RtlAllocateHeap(k::GetProcessHeap(), 8, size.max(2));
-        (p != 0).then_some(Buf(p))
-    }
-}
-
-impl Drop for Buf {
-    fn drop(&mut self) {
-        k::RtlFreeHeap(k::GetProcessHeap(), 0, self.0);
-    }
+/// A zeroed process-heap block of `size` bytes (at least 2, so an empty
+/// string's NUL fits), freed on drop.
+pub fn buf(size: u64) -> Option<HeapBlock> {
+    HeapBlock::new_zeroed(size.max(2))
 }
 
 /// An ANSI (code page `CP_ACP`) string as a new NUL-terminated UTF-16
 /// string.
-pub fn a_to_w(s: u64) -> Option<Buf> {
+pub fn a_to_w(s: u64) -> Option<HeapBlock> {
     let n = ptr::strlen(s) as i32 + 1;
     let units = k::MultiByteToWideChar(0, 0, s, n, 0, 0).max(1);
-    let b = Buf::new(2 * units as u64)?;
-    k::MultiByteToWideChar(0, 0, s, n, b.0, units);
+    let b = buf(2 * units as u64)?;
+    k::MultiByteToWideChar(0, 0, s, n, b.addr(), units);
     Some(b)
 }
 
 /// A copy of a NUL-terminated UTF-16 string.
-pub fn w_copy(s: u64) -> Option<Buf> {
+pub fn w_copy(s: u64) -> Option<HeapBlock> {
     let n = ptr::wcslen(s) as u64 + 1;
-    let b = Buf::new(2 * n)?;
-    ptr::copy(b.0, s, 2 * n);
+    let b = buf(2 * n)?;
+    ptr::copy(b.addr(), s, 2 * n);
     Some(b)
 }
 
 /// A UTF-16 string as a new NUL-terminated ANSI string (`?` for what the
 /// code page lacks, run r1 aw-create-w-of-a).
-pub fn w_to_a(s: u64) -> Option<Buf> {
+pub fn w_to_a(s: u64) -> Option<HeapBlock> {
     let n = ptr::wcslen(s) as i32 + 1;
     let bytes = k::WideCharToMultiByte(0, 0, s, n, 0, 0, 0, 0).max(1);
-    let b = Buf::new(bytes as u64)?;
-    k::WideCharToMultiByte(0, 0, s, n, b.0, bytes, 0, 0);
+    let b = buf(bytes as u64)?;
+    k::WideCharToMultiByte(0, 0, s, n, b.addr(), bytes, 0, 0);
     Some(b)
 }
 
@@ -201,14 +191,14 @@ pub fn call_proc(
     match msg {
         WM_SETTEXT if lp != 0 => {
             let Some(b) = (if to_ansi { w_to_a(lp) } else { a_to_w(lp) }) else { return 0 };
-            call4(guard, proc, hwnd, u64::from(msg), wp, b.0)
+            call4(guard, proc, hwnd, u64::from(msg), wp, b.addr())
         }
         WM_GETTEXT if lp != 0 => get_text(guard, proc, hwnd, wp, lp, to_ansi),
         // The Edit class's messages with text (D394): its string, its line
         // buffer and its password character, from an ANSI caller.
         m if from_ansi && crate::edit::is_edit_proc(proc) && m == crate::edit::EM_REPLACESEL && lp != 0 => {
             let Some(b) = a_to_w(lp) else { return 0 };
-            call4(guard, proc, hwnd, u64::from(msg), wp, b.0)
+            call4(guard, proc, hwnd, u64::from(msg), wp, b.addr())
         }
         m if from_ansi && crate::edit::is_edit_proc(proc) && m == crate::edit::EM_GETLINE && lp != 0 => {
             edit_line_a(guard, proc, hwnd, wp, lp)
@@ -227,10 +217,10 @@ pub fn call_proc(
             let name_b = if name != 0 { conv(name) } else { None };
             let class_b = if class > 0xFFFF { conv(class) } else { None };
             if let Some(b) = &name_b {
-                cs[56..64].copy_from_slice(&b.0.to_le_bytes());
+                cs[56..64].copy_from_slice(&b.addr().to_le_bytes());
             }
             if let Some(b) = &class_b {
-                cs[64..72].copy_from_slice(&b.0.to_le_bytes());
+                cs[64..72].copy_from_slice(&b.addr().to_le_bytes());
             }
             call4(guard, proc, hwnd, u64::from(msg), wp, ptr::addr_of(&mut cs))
         }
@@ -242,13 +232,13 @@ pub fn call_proc(
 /// bytes as the caller's buffer (its first word) holds; the bytes copied.
 fn edit_line_a(guard: Guard, proc: u64, hwnd: u64, wp: u64, lp: u64) -> u64 {
     let max = u64::from(ptr::read_u16(lp));
-    let Some(tmp) = Buf::new(2 * max + 4) else { return 0 };
-    ptr::write_u16(tmp.0, max as u16);
-    let n = call4(guard, proc, hwnd, u64::from(crate::edit::EM_GETLINE), wp, tmp.0);
+    let Some(tmp) = buf(2 * max + 4) else { return 0 };
+    ptr::write_u16(tmp.addr(), max as u16);
+    let n = call4(guard, proc, hwnd, u64::from(crate::edit::EM_GETLINE), wp, tmp.addr());
     if n == 0 {
         return 0;
     }
-    let bytes = k::WideCharToMultiByte(0, 0, tmp.0, n as i32, lp, max as i32, 0, 0);
+    let bytes = k::WideCharToMultiByte(0, 0, tmp.addr(), n as i32, lp, max as i32, 0, 0);
     bytes.max(0) as u64
 }
 
@@ -261,24 +251,24 @@ fn get_text(guard: Guard, proc: u64, hwnd: u64, wp: u64, lp: u64, to_ansi: bool)
     // Either way the buffer holds 2 * wp bytes: wp UTF-16 units, or the
     // ANSI procedure's 2 * wp bytes.
     let size = wp.saturating_mul(2);
-    let Some(tmp) = Buf::new(size + 2) else { return 0 };
-    ptr::fill(tmp.0, size + 2, 0);
+    let Some(tmp) = buf(size + 2) else { return 0 };
+    ptr::fill(tmp.addr(), size + 2, 0);
     let pass = if to_ansi { wp.saturating_mul(2) } else { wp };
-    let r = call4(guard, proc, hwnd, u64::from(WM_GETTEXT), pass, tmp.0);
+    let r = call4(guard, proc, hwnd, u64::from(WM_GETTEXT), pass, tmp.addr());
     if to_ansi {
         // The ANSI text the procedure wrote, to the caller's UTF-16 buffer.
-        let Some(w) = a_to_w(tmp.0) else { return r };
-        let n = ptr::wcslen(w.0) as u64;
+        let Some(w) = a_to_w(tmp.addr()) else { return r };
+        let n = ptr::wcslen(w.addr()) as u64;
         let fit = n.min(wp);
-        ptr::copy(lp, w.0, 2 * fit);
+        ptr::copy(lp, w.addr(), 2 * fit);
         if fit < wp {
             ptr::write_u16(lp + 2 * fit, 0);
         }
     } else {
-        let Some(a) = w_to_a(tmp.0) else { return r };
-        let n = ptr::strlen(a.0) as u64;
+        let Some(a) = w_to_a(tmp.addr()) else { return r };
+        let n = ptr::strlen(a.addr()) as u64;
         let fit = n.min(wp);
-        ptr::copy(lp, a.0, fit);
+        ptr::copy(lp, a.addr(), fit);
         if fit < wp {
             ptr::write_u8(lp + fit, 0);
         }

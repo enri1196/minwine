@@ -108,8 +108,3 @@ pub fn rdrand64() -> Option<u64> {
     }
     None
 }
-
-/// The guest address of a function of this DLL.
-pub fn fn_addr(f: *const ()) -> u64 {
-    f as u64
-}

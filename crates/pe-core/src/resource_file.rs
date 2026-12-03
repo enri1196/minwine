@@ -1,4 +1,5 @@
-//! Bounded PE32+ file resource extraction, shared verbatim with kernelbase.
+//! Bounded PE32+ file resource extraction, shared with kernelbase through
+//! this crate (D682 item 5).
 //! No allocation, std, guest pointers or unsafe; offsets are checked slices.
 //! The public version subset is RT_VERSION/ID 1 without MUI merging (D181);
 //! `named_resource` finds the `RT_MUI` configuration (M9 Task 41, D667 item 6).

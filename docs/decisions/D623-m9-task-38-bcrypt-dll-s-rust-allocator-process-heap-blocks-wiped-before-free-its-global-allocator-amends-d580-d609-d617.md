@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-01
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D682
 - **Superseded by:** —
 
 **Decision.** bcrypt.dll gets a Rust allocator, `ptr::Heap`

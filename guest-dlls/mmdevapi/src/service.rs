@@ -20,6 +20,7 @@ use wasapi::guid::{
 use wasapi::hr;
 
 use crate::base::{self, read_guid};
+use crate::imports::HeapBlock;
 use crate::ptr::{self, read_u32, read_u64, write_u32, write_u64};
 use crate::{client, f};
 
@@ -51,18 +52,17 @@ pub fn create(what: Service, c: u64, out: u64) -> u32 {
         // The session's objects are `sessobj`'s.
         Service::SimpleVolume | Service::ChannelVolume | Service::SessionControl => return hr::E_NOINTERFACE,
     };
-    let o = base::alloc(SIZE);
-    if o == 0 {
+    let Some(object) = HeapBlock::new_zeroed(SIZE) else {
         return hr::E_OUTOFMEMORY;
-    }
+    };
+    let o = object.addr();
     write_u64(o, vt.load(Ordering::Acquire));
     write_u64(o + SECOND, VT_CLOCK2.load(Ordering::Acquire));
     write_u32(o + REFS, 1);
     write_u32(o + KIND, kind);
     client::add_ref(c);
     write_u64(o + CLIENT, c);
-    base::object_made();
-    write_u64(out, o);
+    write_u64(out, base::counted(object));
     hr::S_OK
 }
 
@@ -129,8 +129,7 @@ extern "system" fn release(this: u64) -> u32 {
         if matches!(read_u32(o + KIND), RENDER | CAPTURE | CLOCK) {
             client::kept_service_gone(c, o);
         }
-        base::free(o);
-        base::object_freed();
+        base::free_object(o);
         client::release(c);
     }
     n

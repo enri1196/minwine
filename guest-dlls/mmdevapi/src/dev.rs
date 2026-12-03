@@ -12,6 +12,7 @@ use wasapi::guid::{Guid, IID_IMARSHAL, IID_IMMDEVICE, IID_IMMENDPOINT, IID_IUNKN
 use wasapi::{hr, id};
 
 use crate::base::{self, read_guid};
+use crate::imports::{CoTaskBlock, HeapBlock};
 use crate::ptr::{self, read_u32, read_u64, write_u32, write_u64};
 use crate::table::Table;
 use crate::{client, f, sessobj, store};
@@ -28,10 +29,10 @@ static VT_ENDPOINT: AtomicU64 = AtomicU64::new(0);
 
 /// A new IMMDevice for endpoint `guid` of `flow`, into `out`.
 pub fn create(flow: Flow, guid: &Guid, out: u64) -> u32 {
-    let o = base::alloc(SIZE);
-    if o == 0 {
+    let Some(object) = HeapBlock::new_zeroed(SIZE) else {
         return hr::E_OUTOFMEMORY;
-    }
+    };
+    let o = object.addr();
     write_u64(o, VT_DEVICE.load(Ordering::Acquire));
     write_u64(o + ENDPOINT, VT_ENDPOINT.load(Ordering::Acquire));
     write_u32(o + REFS, 1);
@@ -41,12 +42,10 @@ pub fn create(flow: Flow, guid: &Guid, out: u64) -> u32 {
     }
     let inner = base::ftm(o);
     if inner == 0 {
-        base::free(o);
         return hr::E_OUTOFMEMORY;
     }
     write_u64(o + FTM, inner);
-    base::object_made();
-    write_u64(out, o);
+    write_u64(out, base::counted(object));
     hr::S_OK
 }
 
@@ -101,8 +100,7 @@ extern "system" fn release(this: u64) -> u32 {
     let n = ptr::fetch_add_u32(o + REFS, u32::MAX).wrapping_sub(1);
     if n == 0 {
         base::release(read_u64(o + FTM));
-        base::free(o);
-        base::object_freed();
+        base::free_object(o);
     }
     n
 }
@@ -155,9 +153,10 @@ extern "system" fn get_id(this: u64, out: u64) -> u32 {
     }
     let o = object(this);
     let text = id::format(flow_of(o), &read_guid(o + GUID));
-    let p = base::cotask_string(text[..id::UNITS].iter().copied());
-    write_u64(out, p);
-    if p == 0 { hr::E_OUTOFMEMORY } else { hr::S_OK }
+    let p = CoTaskBlock::from_units(text[..id::UNITS].iter().copied());
+    let ok = p.is_some();
+    write_u64(out, p.map_or(0, CoTaskBlock::into_raw));
+    if ok { hr::S_OK } else { hr::E_OUTOFMEMORY }
 }
 
 /// `HRESULT GetState(DWORD *pdwState)`.

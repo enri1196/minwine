@@ -8,7 +8,7 @@
 
 use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 
-use guest_common::ptr::{atomic_add_i32, read_u64, write_u8, write_u32, write_u64};
+use guest_common::ptr::{GuestFn, atomic_add_i32, read_u64, write_u8, write_u32, write_u64};
 
 use crate::layout::{facet, locale, vfn};
 use crate::{except, imports, lock, ptr};
@@ -262,14 +262,14 @@ pub extern "C" fn always_noconv(this: u64) -> u8 {
 #[unsafe(export_name = "?in@?$codecvt@DDU_Mbstatet@@@std@@QEBAHAEAU_Mbstatet@@PEBD1AEAPEBDPEAD3AEAPEAD@Z")]
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn codecvt_in(t: u64, s: u64, f1: u64, l1: u64, m1: u64, f2: u64, l2: u64, m2: u64) -> i32 {
-    ptr::call8(vfn(t, SLOT_IN), t, s, f1, l1, m1, f2, l2, m2) as i32
+    GuestFn::<ptr::DoConvert>::new(vfn(t, SLOT_IN)).call((t, s, f1, l1, m1, f2, l2, m2)) as i32
 }
 
 /// `codecvt::out(...)`: `do_out`.
 #[unsafe(export_name = "?out@?$codecvt@DDU_Mbstatet@@@std@@QEBAHAEAU_Mbstatet@@PEBD1AEAPEBDPEAD3AEAPEAD@Z")]
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn codecvt_out(t: u64, s: u64, f1: u64, l1: u64, m1: u64, f2: u64, l2: u64, m2: u64) -> i32 {
-    ptr::call8(vfn(t, SLOT_OUT), t, s, f1, l1, m1, f2, l2, m2) as i32
+    GuestFn::<ptr::DoConvert>::new(vfn(t, SLOT_OUT)).call((t, s, f1, l1, m1, f2, l2, m2)) as i32
 }
 
 /// `codecvt::unshift(state, first2, last2, mid2)`: `do_unshift`.

@@ -5,10 +5,9 @@
 use guest_common::ptr::{read_u8, read_u16, read_u32, write_u16, write_u32};
 use shell::drop as df;
 
-use crate::imports as k;
+use crate::imports::{self as k, GlobalBlock, LocalBlock};
 
 const CP_ACP: u32 = 0;
-const LMEM_FIXED: u32 = 0;
 const GWL_EXSTYLE: i32 = -20;
 const WS_EX_ACCEPTFILES: u64 = 0x10;
 /// `DragQueryFileW`'s index for the count.
@@ -86,13 +85,9 @@ pub extern "system" fn DragQueryFileW(h: u64, index: u32, buf: u64, cch: u32) ->
         return 0;
     }
     if n != 0 {
-        let tmp = k::LocalAlloc(LMEM_FIXED, 2 * wlen as u64);
-        if tmp == 0 {
-            return 0;
-        }
-        k::MultiByteToWideChar(CP_ACP, 0, src, len as i32, tmp, wlen as i32);
-        guest_common::ptr::copy(buf, tmp, 2 * n as u64);
-        k::LocalFree(tmp);
+        let Some(tmp) = LocalBlock::new(2 * wlen as u64) else { return 0 };
+        k::MultiByteToWideChar(CP_ACP, 0, src, len as i32, tmp.addr(), wlen as i32);
+        guest_common::ptr::copy(buf, tmp.addr(), 2 * n as u64);
     }
     write_u16(buf + 2 * n as u64, 0);
     n as u32
@@ -111,7 +106,8 @@ pub extern "system" fn DragQueryPoint(h: u64, pt: u64) -> u32 {
 /// `void DragFinish(HDROP hDrop)`: frees the handle.
 #[unsafe(no_mangle)]
 pub extern "system" fn DragFinish(h: u64) {
-    k::GlobalFree(h);
+    // The HDROP the window's WM_DROPFILES handed the program.
+    drop(GlobalBlock::from_raw(h));
 }
 
 /// `void DragAcceptFiles(HWND hWnd, BOOL fAccept)`: sets or clears the

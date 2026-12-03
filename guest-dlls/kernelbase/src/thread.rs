@@ -14,7 +14,8 @@ use nt_types::sync::thread::{self as th, basic_information as tbi};
 use nt_types::{Handle, NtStatus};
 
 use crate::base::{self, FALSE, OBJ_INHERIT, ObjectAttributes, TRUE, UnicodeString, err, fail};
-use crate::imports;
+use crate::imports::{self, HeapBlock};
+use crate::memory::LocalBlock;
 
 /// `CREATE_SUSPENDED`, `STACK_SIZE_PARAM_IS_A_RESERVATION`.
 const CREATE_SUSPENDED: u32 = 0x4;
@@ -58,10 +59,10 @@ pub(crate) fn remove_teb() {
     }
     imports::RtlReleaseSRWLockExclusive(tebs_lock());
     let x = t + teb::TLS_EXPANSION_SLOTS as u64;
-    let slots = read_u64(x);
-    if slots != 0 {
+    // The TEB's expansion slots (`tls::slot`).
+    if let Some(slots) = HeapBlock::from_raw(read_u64(x)) {
         write_u64(x, 0);
-        base::free(slots);
+        drop(slots);
     }
 }
 
@@ -102,23 +103,26 @@ pub extern "system" fn CreateRemoteThreadEx(
     // A thread of this process starts with its creator's active context
     // (D315): through a trampoline, only when one is active.
     let ctx = if process == Handle::CURRENT_PROCESS.0 { crate::actctx::active() } else { 0 };
-    let tramp = if ctx != 0 { base::alloc(24) } else { 0 };
-    let (start, parameter) = if tramp != 0 {
-        ptr::write_u64(tramp, start);
-        ptr::write_u64(tramp + 8, parameter);
-        ptr::write_u64(tramp + 16, ctx);
-        (thread_with_context as extern "system" fn(u64) -> u32 as usize as u64, tramp)
-    } else {
-        if ctx != 0 {
-            imports::RtlReleaseActivationContext(ctx);
+    let tramp = if ctx != 0 { HeapBlock::new(24) } else { None };
+    let (start, parameter) = match &tramp {
+        Some(t) => {
+            ptr::write_u64(t.addr(), start);
+            ptr::write_u64(t.addr() + 8, parameter);
+            ptr::write_u64(t.addr() + 16, ctx);
+            (thread_with_context as extern "system" fn(u64) -> u32 as usize as u64, t.addr())
         }
-        (start, parameter)
+        None => {
+            if ctx != 0 {
+                imports::RtlReleaseActivationContext(ctx);
+            }
+            (start, parameter)
+        }
     };
     let mut cid = [0u64; 2];
     let list = [8 + 32, th::ATTRIBUTE_CLIENT_ID, 16, addr_of(&mut cid), 0];
     let mut empty = UnicodeString::default();
-    let mut oa = ObjectAttributes::new(&mut empty, 0);
-    oa.name = 0;
+    let mut oa = ObjectAttributes::new(addr_of(&mut empty), 0);
+    oa.object_name = 0;
     if sa != 0 && ptr::read_u32(sa + 16) != 0 {
         oa.attributes = OBJ_INHERIT;
     }
@@ -137,13 +141,14 @@ pub extern "system" fn CreateRemoteThreadEx(
         list.as_ptr() as u64,
     );
     if s != 0 {
-        if tramp != 0 {
-            base::free(tramp);
+        if tramp.is_some() {
             imports::RtlReleaseActivationContext(ctx);
         }
         base::nt_error(s);
         return 0;
     }
+    // The new thread's: `thread_with_context` takes it.
+    let _ = tramp.map(HeapBlock::into_raw);
     if tid != 0 {
         write_u32(tid, cid[1] as u32);
     }
@@ -153,8 +158,9 @@ pub extern "system" fn CreateRemoteThreadEx(
 /// The start of a thread created while a context was active: activate it,
 /// then run the real start routine (D315).
 extern "system" fn thread_with_context(t: u64) -> u32 {
+    let tramp = HeapBlock::from_raw(t);
     let (start, parameter, ctx) = (ptr::read_u64(t), ptr::read_u64(t + 8), ptr::read_u64(t + 16));
-    base::free(t);
+    drop(tramp);
     crate::actctx::with_context(ctx, || ptr::call1(start, parameter)) as u32
 }
 
@@ -252,8 +258,8 @@ pub extern "system" fn ResumeThread(h: u64) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn OpenThread(access: u32, inherit_handle: u32, tid: u32) -> u64 {
     let mut empty = UnicodeString::default();
-    let mut oa = ObjectAttributes::new(&mut empty, if inherit_handle != 0 { OBJ_INHERIT } else { 0 });
-    oa.name = 0;
+    let mut oa = ObjectAttributes::new(addr_of(&mut empty), if inherit_handle != 0 { OBJ_INHERIT } else { 0 });
+    oa.object_name = 0;
     let mut cid = [0u64, tid as u64];
     let mut h = 0u64;
     let s = imports::NtOpenThread(addr_of(&mut h), access, addr_of(&mut oa), addr_of(&mut cid));
@@ -447,9 +453,9 @@ fn hresult(s: u32) -> u32 {
 /// `HRESULT SetThreadDescription(HANDLE hThread, PCWSTR lpThreadDescription)`
 #[unsafe(no_mangle)]
 pub extern "system" fn SetThreadDescription(h: u64, text: u64) -> u32 {
-    let mut us = UnicodeString::of(text);
-    us.max = us.len;
-    hresult(imports::NtSetInformationThread(h, th::NAME_INFORMATION, us.addr(), 16))
+    let mut us = base::unicode_string(text);
+    us.maximum_length = us.length;
+    hresult(imports::NtSetInformationThread(h, th::NAME_INFORMATION, addr_of(&mut us), 16))
 }
 
 /// `HRESULT GetThreadDescription(HANDLE hThread, PWSTR *ppszThreadDescription)`: a copy the
@@ -465,19 +471,18 @@ pub extern "system" fn GetThreadDescription(h: u64, out: u64) -> u32 {
         s if s == NtStatus::BUFFER_TOO_SMALL.to_raw() => need,
         s => return hresult(s),
     };
-    let Some(info) = base::Block::new(len as u64) else { return hresult(NtStatus::NO_MEMORY.to_raw()) };
-    let s = imports::NtQueryInformationThread(h, th::NAME_INFORMATION, info.0, len, 0);
+    let Some(info) = HeapBlock::new(len as u64) else { return hresult(NtStatus::NO_MEMORY.to_raw()) };
+    let s = imports::NtQueryInformationThread(h, th::NAME_INFORMATION, info.addr(), len, 0);
     if s != 0 {
         return hresult(s);
     }
-    let units = ptr::read_u16(info.0) as u64 / 2;
-    let copy = crate::memory::LocalAlloc(0x40, 2 * units + 2);
-    if copy == 0 {
+    let units = ptr::read_u16(info.addr()) as u64 / 2;
+    let Some(copy) = LocalBlock::new_zeroed(2 * units + 2) else {
         return hresult(NtStatus::NO_MEMORY.to_raw());
-    }
-    ptr::copy(copy, read_u64(info.0 + 8), 2 * units);
-    ptr::write_u16(copy + 2 * units, 0);
-    write_u64(out, copy);
+    };
+    ptr::copy(copy.addr(), read_u64(info.addr() + 8), 2 * units);
+    // The caller's, for `LocalFree`.
+    write_u64(out, copy.into_raw());
     0
 }
 

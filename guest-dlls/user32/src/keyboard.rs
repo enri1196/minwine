@@ -1,6 +1,7 @@
 //! Key state (M9 Task 27, D406): the calling thread's input state's keys
 //! and the process's asynchronous view, through bridge operation 104.
 
+use crate::imports::HeapBlock;
 use crate::{SendMessageW, call};
 use nt_types::window::{self as op, keyboard as k};
 
@@ -365,18 +366,14 @@ fn send_result(hwnd: u64) {
     if e != 0 || size as i64 <= 0 {
         return;
     }
-    let heap = crate::k::GetProcessHeap();
-    let buf = crate::k::RtlAllocateHeap(heap, 0, size);
-    if buf == 0 {
-        return;
-    }
+    let Some(result) = HeapBlock::new(size) else { return };
+    let buf = result.addr();
     let (n, e) = crate::call_e(op::IMM, &[i::GET_STRING, ctx, GCS_RESULTSTR, buf, size]);
     if e == 0 {
         for k in 0..n.min(size) / 2 {
             SendMessageW(hwnd, WM_IME_CHAR, u64::from(crate::ptr::read_u16(buf + 2 * k)), 1);
         }
     }
-    crate::k::RtlFreeHeap(heap, 0, buf);
 }
 
 /// The composition events waiting for this thread (D418), each sent to

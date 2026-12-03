@@ -19,7 +19,7 @@ use shell::hr;
 use shell::known::{self, Csidl, Fixed, PathBuf, Sys, kf};
 use shell::text::BACKSLASH;
 
-use imports as k;
+use imports::{self as k, CoTaskBlock};
 
 guest_common::dll_entry!();
 
@@ -377,15 +377,9 @@ pub extern "system" fn SHGetKnownFolderPath(rfid: u64, flags: u32, token: u64, o
     if let Err(h) = resolve(i, flags, user, &mut p) {
         return h;
     }
-    let s = k::CoTaskMemAlloc(2 * (p.len as u64 + 1));
-    if s == 0 {
-        return hr::E_OUTOFMEMORY;
-    }
-    for (j, &c) in p.units().iter().enumerate() {
-        write_u16(s + 2 * j as u64, c);
-    }
-    write_u16(s + 2 * p.len as u64, 0);
-    write_u64(out, s);
+    let Some(s) = CoTaskBlock::from_units(p.units().iter().copied()) else { return hr::E_OUTOFMEMORY };
+    // The caller's, for `CoTaskMemFree`.
+    write_u64(out, s.into_raw());
     hr::S_OK
 }
 

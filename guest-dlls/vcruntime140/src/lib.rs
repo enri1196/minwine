@@ -10,27 +10,25 @@
 //!   to ntdll's and ucrtbase's.
 //! - C++ exceptions: `_CxxThrowException` and `__CxxFrameHandler3`
 //!   ([`throw`]), `__current_exception` and `__current_exception_context`
-//!   ([`state`]), over the glue in [`eh`] (shared with vcruntime140_1) and
-//!   the engine in `crt::cxxeh`; the assembly is in `ptr`.
+//!   ([`state`]), over the glue in the `vcruntime_eh` crate (shared with
+//!   vcruntime140_1, D682 item 5) and the engine in `crt::cxxeh`.
 //! - [`std`]: `__std_terminate`, `_purecall`, `__std_exception_copy` and
 //!   `__std_exception_destroy`.
 
 #![no_std]
 
-// The callback and guard functions are called only from the assembly,
-// which is Windows-only.
-#[cfg_attr(not(windows), allow(dead_code))]
-pub mod eh;
 #[allow(non_snake_case)]
 mod imports;
 pub mod memory;
-mod ptr;
 pub mod state;
 pub mod std;
 pub mod throw;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
+
+// The guarded caller and the catch callback, over this DLL's runtime.
+vcruntime_eh::assembly!(state::Vcr);
 
 /// `DllMain`: allocate the FLS slot of the thread exception block at
 /// process attach.

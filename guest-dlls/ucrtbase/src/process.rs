@@ -43,9 +43,9 @@ use crate::errno::{self, EBADF, ECHILD, EMFILE, ENOMEM, State};
 use crate::imports::{
     CloseHandle, CreatePipe, CreateProcessW, DuplicateHandle, FreeEnvironmentStringsW, FreeLibrary, GetCurrentProcess,
     GetEnvironmentStringsW, GetExitCodeProcess, GetFileAttributesW, GetLastError, GetProcAddress, GetStdHandle,
-    LoadLibraryA, MultiByteToWideChar, RtlAllocateHeap, RtlFreeHeap, SetLastError, WaitForSingleObject,
+    HeapBlock, LoadLibraryA, MultiByteToWideChar, SetLastError, WaitForSingleObject,
 };
-use crate::{exit, heap, invalid, locale, lowio, startup, stdio};
+use crate::{exit, invalid, locale, lowio, startup, stdio};
 use crt::spawn::{self, Kind, Text};
 
 pub const P_WAIT: i32 = 0;
@@ -88,19 +88,12 @@ impl Text for W {
 }
 
 /// A heap block of `size` bytes, or `None` with `ENOMEM` in `state`.
-fn alloc(state: State, size: u64) -> Option<u64> {
-    let p = RtlAllocateHeap(heap::heap(), 0, size.max(1));
-    if p == 0 {
+fn alloc(state: State, size: u64) -> Option<HeapBlock> {
+    let b = HeapBlock::new(size.max(1));
+    if b.is_none() {
         errno::set_in(state, ENOMEM);
-        return None;
     }
-    Some(p)
-}
-
-fn release(p: u64) {
-    if p != 0 {
-        RtlFreeHeap(heap::heap(), 0, p);
-    }
+    b
 }
 
 /// Record the Win32 error `dos` in `state` (`_doserrno` and `errno`) and
@@ -119,7 +112,7 @@ fn count(list: u64) -> usize {
 }
 
 /// A UTF-16 heap copy of the narrow string `s` in the CRT's code page.
-fn widen(state: State, s: u64) -> Option<u64> {
+fn widen(state: State, s: u64) -> Option<HeapBlock> {
     let cp = locale::file_codepage();
     let n = MultiByteToWideChar(cp, 0, s, -1, 0, 0);
     if n <= 0 {
@@ -127,49 +120,60 @@ fn widen(state: State, s: u64) -> Option<u64> {
         return None;
     }
     let w = alloc(state, 2 * n as u64)?;
-    MultiByteToWideChar(cp, 0, s, -1, w, n);
+    MultiByteToWideChar(cp, 0, s, -1, w.addr(), n);
     Some(w)
+}
+
+/// A NULL-terminated table of UTF-16 heap copies, which owns its copies up
+/// to the first NULL entry (no table for a NULL list).
+struct WideList(Option<HeapBlock>);
+
+impl WideList {
+    /// The table's address, 0 for none.
+    fn addr(&self) -> u64 {
+        self.0.as_ref().map_or(0, HeapBlock::addr)
+    }
+}
+
+impl Drop for WideList {
+    fn drop(&mut self) {
+        let mut at = self.addr();
+        if at == 0 {
+            return;
+        }
+        // The copies, then the table itself (the field).
+        while let Some(copy) = HeapBlock::from_raw(ptr::read_u64(at)) {
+            drop(copy);
+            at += 8;
+        }
+    }
 }
 
 /// A NULL-terminated table of UTF-16 copies of the narrow table `list`
 /// (0 stays 0).
-fn widen_list(state: State, list: u64) -> Option<u64> {
+fn widen_list(state: State, list: u64) -> Option<WideList> {
     if list == 0 {
-        return Some(0);
+        return Some(WideList(None));
     }
     let n = count(list) as u64;
-    let table = alloc(state, 8 * (n + 1))?;
+    let wide = WideList(Some(alloc(state, 8 * (n + 1))?));
+    let table = wide.addr();
     for i in 0..n {
         let Some(w) = widen(state, ptr::read_u64(list + 8 * i)) else {
+            // The table ends here: it frees the copies before this one.
             ptr::write_u64(table + 8 * i, 0);
-            free_list(table);
             return None;
         };
-        ptr::write_u64(table + 8 * i, w);
+        // The table's from here.
+        ptr::write_u64(table + 8 * i, w.into_raw());
     }
     ptr::write_u64(table + 8 * n, 0);
-    Some(table)
-}
-
-fn free_list(table: u64) {
-    if table == 0 {
-        return;
-    }
-    let mut i = 0;
-    loop {
-        let s = ptr::read_u64(table + 8 * i);
-        if s == 0 {
-            break;
-        }
-        release(s);
-        i += 1;
-    }
-    release(table);
+    Some(wide)
 }
 
 /// The value of the ASCII `name` in `state`'s environment table of the
 /// caller's width, as a UTF-16 heap copy (`None` when absent).
-fn env_value(state: State, narrow: bool, name: &[u8]) -> Option<u64> {
+fn env_value(state: State, narrow: bool, name: &[u8]) -> Option<HeapBlock> {
     let table = startup::table_of(state, !narrow);
     let v = startup::find_ascii(table, name, if narrow { 1 } else { 2 });
     if v == 0 {
@@ -180,13 +184,13 @@ fn env_value(state: State, narrow: bool, name: &[u8]) -> Option<u64> {
     }
     let n = ptr::wcslen(v) as u64 + 1;
     let copy = alloc(state, 2 * n)?;
-    ptr::copy(copy, v, 2 * n);
+    ptr::copy(copy.addr(), v, 2 * n);
     Some(copy)
 }
 
 /// The environment block for the wide `envp` (D676 items 1 and 6), or the
 /// Win32 error.
-fn environment_block(state: State, envp: u64, narrow: bool) -> Result<u64, u32> {
+fn environment_block(state: State, envp: u64, narrow: bool) -> Result<HeapBlock, u32> {
     let n = count(envp);
     let entry = |i: usize| W::at(ptr::read_u64(envp + 8 * i as u64));
     // The process's own "=" variables come first: copied from the OS block.
@@ -207,12 +211,12 @@ fn environment_block(state: State, envp: u64, narrow: bool) -> Result<u64, u32> 
     }
     let drive = |i: usize| W::at(drives[i]);
     let root = env_value(state, narrow, b"SystemRoot");
-    let root_text = root.map(W::at);
+    let root_text = root.as_ref().map(|r| W::at(r.addr()));
     let result = (|| {
         let mut units = 0usize;
         spawn::env_block(n, entry, nd, drive, root_text.as_ref(), |_| units += 1)?;
         let block = alloc(state, 2 * units as u64).ok_or(8u32)?;
-        let mut at = block;
+        let mut at = block.addr();
         let _ = spawn::env_block(n, entry, nd, drive, root_text.as_ref(), |u| {
             ptr::write_u16(at, u);
             at += 2;
@@ -222,9 +226,7 @@ fn environment_block(state: State, envp: u64, narrow: bool) -> Result<u64, u32> 
     if os != 0 {
         FreeEnvironmentStringsW(os);
     }
-    if let Some(r) = root {
-        release(r);
-    }
+    drop(root);
     result
 }
 
@@ -233,16 +235,20 @@ fn environment_block(state: State, envp: u64, narrow: bool) -> Result<u64, u32> 
 /// (r3 `modes-detach`: the detached child's stdout reached nothing). A
 /// `_popen` child, whose standard handles are explicit, gets none (D679).
 /// `(bytes, length)`.
-fn descriptor_table(state: State, mode: i32, std: Option<&[u64; 3]>) -> Option<(u64, u16)> {
+fn descriptor_table(state: State, mode: i32, std: Option<&[u64; 3]>) -> Option<(Option<HeapBlock>, u16)> {
     if std.is_some() {
-        return Some((0, 0));
+        return Some((None, 0));
     }
     let count = lowio::top().clamp(crt::fdinherit::NATIVE_COUNT, crt::fdinherit::MAX_COUNT);
     let len = crt::fdinherit::encoded_len(count)?;
     let buf = alloc(state, len as u64)?;
     let first = if mode == P_DETACH { 3 } else { 0 };
-    crt::fdinherit::encode(count, |fd| if fd < first { None } else { lowio::inherited(fd) }, ptr::bytes_mut(buf, len))?;
-    Some((buf, len as u16))
+    crt::fdinherit::encode(
+        count,
+        |fd| if fd < first { None } else { lowio::inherited(fd) },
+        ptr::bytes_mut(buf.addr(), len),
+    )?;
+    Some((Some(buf), len as u16))
 }
 
 /// What a search candidate is.
@@ -326,50 +332,42 @@ fn launch(
         return None;
     }
     let line = alloc(state, 2 * units as u64)?;
-    let mut at = line;
+    let mut at = line.addr();
     let _ = spawn::join(n, arg, |u| {
         ptr::write_u16(at, u);
         at += 2;
     });
     let block = if envp == 0 {
-        0
+        None
     } else {
         match environment_block(state, envp, narrow) {
-            Ok(b) => b,
+            Ok(b) => Some(b),
             Err(e) => {
-                release(line);
+                drop(line);
                 SetLastError(e);
                 fail_dos(state, e);
                 return None;
             }
         }
     };
+    let block_addr = block.as_ref().map_or(0, HeapBlock::addr);
     let path = if use_path { env_value(state, narrow, b"PATH") } else { None };
-    let path_text = path.map(W::at);
+    let path_text = path.as_ref().map(|p| W::at(p.addr()));
     let table = descriptor_table(state, mode, std);
     let candidates = alloc(state, 2 * CANDIDATE_UNITS as u64);
-    let result = match (table, candidates) {
-        (Some(t), Some(c)) => spawn::search(
+    let result = match (&table, &candidates) {
+        (Some((t, len)), Some(c)) => spawn::search(
             &W::at(name),
             path_text.as_ref(),
             use_path,
-            ptr::u16_slice_mut(c, CANDIDATE_UNITS),
+            ptr::u16_slice_mut(c.addr(), CANDIDATE_UNITS),
             kind,
-            |app| create(app, line, block, t, mode, std),
+            |app| create(app, line.addr(), block_addr, (t.as_ref().map_or(0, HeapBlock::addr), *len), mode, std),
         ),
         _ => Err(8),
     };
-    release(line);
-    release(block);
-    if let Some(p) = path {
-        release(p);
-    }
-    if let Some((t, _)) = table {
-        release(t);
-    }
-    if let Some(c) = candidates {
-        release(c);
-    }
+    // Freed before the child is waited for or the process ends (exec).
+    drop((line, block, path, table, candidates));
     let (process, thread) = match result {
         Ok(h) => h,
         Err(e) => {
@@ -426,19 +424,13 @@ fn spawn_a(state: State, mode: i32, name: u64, argv: u64, envp: u64, use_path: b
         return invalid::fail_in(state, -1);
     }
     let Some(wname) = widen(state, name) else { return -1 };
-    let Some(wargv) = widen_list(state, argv) else {
-        release(wname);
-        return -1;
-    };
+    let Some(wargv) = widen_list(state, argv) else { return -1 };
     let Some(wenvp) = widen_list(state, envp) else {
-        release(wname);
-        free_list(wargv);
+        drop((wname, wargv));
         return -1;
     };
-    let r = spawn_wide(state, mode, wname, wargv, wenvp, use_path, true);
-    release(wname);
-    free_list(wargv);
-    free_list(wenvp);
+    let r = spawn_wide(state, mode, wname.addr(), wargv.addr(), wenvp.addr(), use_path, true);
+    drop((wname, wargv, wenvp));
     r
 }
 
@@ -736,8 +728,8 @@ fn interpret(state: State, narrow: bool, command: u64, mode: i32, std: Option<&[
     let dos_slot = errno::ptd() + state.doserrno_field();
     let saved = (ptr::read_u32(errno_slot), ptr::read_u32(dos_slot));
     if let Some(comspec) = env_value(state, narrow, COMSPEC) {
-        let r = run_interpreter(state, comspec, command, mode, false, narrow, std);
-        release(comspec);
+        let r = run_interpreter(state, comspec.addr(), command, mode, false, narrow, std);
+        drop(comspec);
         if r.is_some() || !retry || !spawn::interpreter_fallback(errno::get_in(state)) {
             return r;
         }
@@ -753,9 +745,9 @@ fn interpret(state: State, narrow: bool, command: u64, mode: i32, std: Option<&[
 /// names nothing. No search on `PATH`.
 fn interpreter_present(state: State, narrow: bool) -> i32 {
     let Some(comspec) = env_value(state, narrow, COMSPEC) else { return 0 };
-    let a = GetFileAttributesW(comspec);
+    let a = GetFileAttributesW(comspec.addr());
     let e = GetLastError();
-    release(comspec);
+    drop(comspec);
     if a == u32::MAX {
         lowio::set_os_error_in(state, e);
         return 0;
@@ -771,16 +763,16 @@ fn run_system(state: State, command: u64, wide: bool) -> i32 {
     if command == 0 {
         return interpreter_present(state, !wide);
     }
-    let w = if wide {
-        command
+    // The narrow command's UTF-16 copy, freed on return.
+    let copy = if wide {
+        None
     } else {
         let Some(w) = widen(state, command) else { return -1 };
-        w
+        Some(w)
     };
+    let w = copy.as_ref().map_or(command, HeapBlock::addr);
     let r = interpret(state, !wide, w, P_WAIT, None, true);
-    if !wide {
-        release(w);
-    }
+    drop(copy);
     r.map_or(-1, |code| code as i32)
 }
 
@@ -870,16 +862,16 @@ fn popen(state: State, command: u64, mode: u64, wide: bool) -> u64 {
         invalid::fail_in(state, ());
     }
     let text = m.text.unwrap_or(startup::fmode() & lowio::O_BINARY == 0);
-    let w = if wide {
-        command
+    // The narrow command's UTF-16 copy, freed on return.
+    let copy = if wide {
+        None
     } else {
         let Some(w) = widen(state, command) else { return 0 };
-        w
+        Some(w)
     };
+    let w = copy.as_ref().map_or(command, HeapBlock::addr);
     let r = popen_wide(state, w, m.write, text, !wide);
-    if !wide {
-        release(w);
-    }
+    drop(copy);
     r
 }
 

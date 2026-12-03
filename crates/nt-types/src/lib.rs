@@ -7,6 +7,7 @@
 
 #![no_std]
 
+pub mod abi;
 pub mod console;
 pub mod fastsync;
 pub mod file;

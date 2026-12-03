@@ -7,6 +7,7 @@ use wasapi::guid::{CLSID_MMDEVICEENUMERATOR, IID_ICLASSFACTORY, IID_IUNKNOWN};
 use wasapi::hr;
 
 use crate::base::{self, read_guid};
+use crate::imports::HeapBlock;
 use crate::ptr::{self, write_u32, write_u64};
 use crate::{enumerator, f};
 
@@ -41,8 +42,7 @@ extern "system" fn cf_add_ref(this: u64) -> u32 {
 extern "system" fn cf_release(this: u64) -> u32 {
     let n = ptr::fetch_add_u32(this + REFS, u32::MAX).wrapping_sub(1);
     if n == 0 {
-        base::free(this);
-        base::object_freed();
+        base::free_object(this);
     }
     n
 }
@@ -99,14 +99,12 @@ pub fn get_class_object(clsid: u64, iid: u64, out: u64) -> u32 {
         write_u64(out, 0);
         return hr::E_NOINTERFACE;
     }
-    let f = base::alloc(SIZE);
-    if f == 0 {
+    let Some(factory) = HeapBlock::new_zeroed(SIZE) else {
         write_u64(out, 0);
         return hr::E_OUTOFMEMORY;
-    }
-    write_u64(f, VTABLE.load(Ordering::Acquire));
-    write_u32(f + REFS, 1);
-    base::object_made();
-    write_u64(out, f);
+    };
+    write_u64(factory.addr(), VTABLE.load(Ordering::Acquire));
+    write_u32(factory.addr() + REFS, 1);
+    write_u64(out, base::counted(factory));
     hr::S_OK
 }

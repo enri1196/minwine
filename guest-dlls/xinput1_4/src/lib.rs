@@ -31,33 +31,12 @@ core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")))
 
 guest_common::dll_entry!();
 
-/// Export `name` at its `exports.def` ordinal: rustc would export a
-/// `#[no_mangle]` function by name at an ordinal of its own choosing, so
-/// each export is an assembly label that jumps to the Rust function, which
-/// guest-build's `-export:name,@N[,NONAME]` directive exports (as
-/// oleaut32's, D321).
-macro_rules! export {
-    ($($name:ident),* $(,)?) => {
-        $(
-            #[cfg(windows)]
-            core::arch::global_asm!(
-                ".text",
-                concat!(".globl ", stringify!($name)),
-                concat!(".def ", stringify!($name), "; .scl 2; .type 32; .endef"),
-                concat!(stringify!($name), ":"),
-                "jmp {f}",
-                f = sym $name,
-            );
-        )*
-        // Elsewhere (a host type-check), keep the functions used.
-        #[cfg(not(windows))]
-        pub fn _exported() {
-            $(let _ = $name as *const ();)*
-        }
-    };
-}
-
-export! {
+// Export `name` at its `exports.def` ordinal: rustc would export a
+// `#[no_mangle]` function by name at an ordinal of its own choosing, so
+// each export is an assembly label that jumps to the Rust function, which
+// guest-build's `-export:name,@N[,NONAME]` directive exports (as
+// oleaut32's, D321).
+guest_common::own_entry! {
     XInputGetState,
     XInputSetState,
     XInputGetCapabilities,

@@ -7,37 +7,81 @@
 //! into a process-heap scratch buffer first (guest buffers may be
 //! unaligned).
 
+use nt_types::abi::{BuffPtr, IoStatusBlock, ObjectAttributes, UnicodeString};
 use nt_types::file::{OBJ_CASE_INSENSITIVE, access, options, share};
-use nt_types::layout::{object_attributes as oa, process_parameters as pp};
+use nt_types::layout::process_parameters as pp;
 use nt_types::{Handle, NtStatus};
 use rtl::path::{self, PathError};
 
-use crate::heap;
+use crate::heap::HeapBlock;
 use crate::process::{RtlAcquirePebLock, RtlReleasePebLock, params};
-use crate::ptr::{self, addr_of, read_u16, read_u64, write_u16, write_u64};
-use crate::strings::{Str, get, set};
+use guest_common::field;
+
+use crate::ptr::{self, GuestPtr, addr_of, read_u16, read_u64, write_u16, write_u64};
 use crate::stubs;
 
 /// A heap scratch buffer of UTF-16 units, freed on drop.
 pub(crate) struct Scratch {
-    addr: u64,
+    block: HeapBlock,
     len: usize,
 }
 
 impl Scratch {
     pub(crate) fn new(units: usize) -> Option<Scratch> {
-        let addr = heap::process_alloc(0, 2 * units.max(1) as u64);
-        (addr != 0).then_some(Scratch { addr, len: units })
+        let block = HeapBlock::new(2 * units.max(1) as u64)?;
+        Some(Scratch { block, len: units })
     }
 
     pub(crate) fn slice(&mut self) -> &mut [u16] {
-        ptr::u16_slice_mut(self.addr, self.len)
+        ptr::u16_slice_mut(self.block.addr(), self.len)
     }
 }
 
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        heap::process_free(self.addr);
+/// An NT path, as `RtlDosPathNameToNtPathName_U*` makes one: the
+/// `UNICODE_STRING` and the process-heap block that is its buffer, freed
+/// when the path is dropped (a program frees it with
+/// `RtlFreeUnicodeString`).
+pub(crate) struct NtPath {
+    string: UnicodeString,
+    buffer: HeapBlock,
+}
+
+impl NtPath {
+    /// The NT path of the DOS path `name` (`len` units), and the index of
+    /// its file part.
+    fn new(name: u64, len: usize) -> Result<(NtPath, Option<usize>), NtStatus> {
+        if name == 0 || len == 0 {
+            return Err(NtStatus::OBJECT_NAME_INVALID);
+        }
+        let (Some(mut n), Some(mut c)) = (copy_in(name, len), cwd()) else { return Err(NtStatus::NO_MEMORY) };
+        let mut out = Scratch::new(path::scratch_len(n.slice(), c.slice())).ok_or(NtStatus::NO_MEMORY)?;
+        let (nt_len, fp) = path::nt_path(n.slice(), c.slice(), out.slice()).map_err(status)?;
+        let buffer = HeapBlock::new(2 * (nt_len as u64 + 1)).ok_or(NtStatus::NO_MEMORY)?;
+        copy_out(buffer.addr(), &mut out, nt_len);
+        let string = UnicodeString {
+            length: 2 * nt_len as u16,
+            maximum_length: 2 * nt_len as u16 + 2,
+            buffer: BuffPtr::new(buffer.addr()),
+        };
+        Ok((NtPath { string, buffer }, fp))
+    }
+
+    /// The NT path of the NUL-terminated DOS path at `dos`.
+    pub(crate) fn of_dos(dos: u64) -> Result<NtPath, NtStatus> {
+        let len = if dos == 0 { 0 } else { ptr::wcslen(dos) };
+        NtPath::new(dos, len).map(|(path, _)| path)
+    }
+
+    /// The attributes that name this path, case-insensitively, for an
+    /// open or a query while the path lives.
+    pub(crate) fn attributes(&mut self) -> ObjectAttributes {
+        ObjectAttributes::new(addr_of(&mut self.string), OBJ_CASE_INSENSITIVE)
+    }
+
+    /// Hand the string to the program, which frees its buffer.
+    fn into_raw(self) -> UnicodeString {
+        let _ = self.buffer.into_raw();
+        self.string
     }
 }
 
@@ -50,10 +94,19 @@ fn copy_in(addr: u64, n: usize) -> Option<Scratch> {
     Some(s)
 }
 
+/// The process parameters' `CurrentDirectory.DosPath`.
+fn cwd_string() -> GuestPtr<UnicodeString> {
+    GuestPtr::new(params() + pp::CURRENT_DIRECTORY_DOS_PATH as u64)
+}
+
+/// The units of a `UNICODE_STRING`, copied.
+fn copy_string(s: UnicodeString) -> Option<Scratch> {
+    copy_in(s.buffer.addr(), usize::from(s.length) / 2)
+}
+
 /// The current directory's DOS path (with its trailing `\`), copied.
 fn cwd() -> Option<Scratch> {
-    let c = get(params() + pp::CURRENT_DIRECTORY_DOS_PATH as u64);
-    copy_in(c.buf, c.len as usize / 2)
+    copy_string(cwd_string().read())
 }
 
 fn status(e: PathError) -> NtStatus {
@@ -143,31 +196,22 @@ pub extern "system" fn RtlGetFullPathName_UEx(name: u64, size: u32, buffer: u64,
 }
 
 /// The NT path of the DOS path `name` (`len` units), as a heap
-/// `UNICODE_STRING` in `nt` (freed with `RtlFreeUnicodeString`), with the
-/// file part's address.
-fn to_nt(name: u64, len: usize, nt: u64, file_part: u64) -> NtStatus {
+/// `UNICODE_STRING` in `nt` (the caller's, freed with
+/// `RtlFreeUnicodeString`), with the file part's address.
+fn to_nt(name: u64, len: usize, nt: GuestPtr<UnicodeString>, file_part: u64) -> NtStatus {
     if file_part != 0 {
         write_u64(file_part, 0);
     }
-    if name == 0 || len == 0 {
-        return NtStatus::OBJECT_NAME_INVALID;
-    }
-    let (Some(mut n), Some(mut c)) = (copy_in(name, len), cwd()) else { return NtStatus::NO_MEMORY };
-    let Some(mut out) = Scratch::new(path::scratch_len(n.slice(), c.slice())) else { return NtStatus::NO_MEMORY };
-    let (nt_len, fp) = match path::nt_path(n.slice(), c.slice(), out.slice()) {
+    let (path, fp) = match NtPath::new(name, len) {
         Ok(v) => v,
-        Err(e) => return status(e),
+        Err(e) => return e,
     };
-    let buf = heap::process_alloc(0, 2 * (nt_len as u64 + 1));
-    if buf == 0 {
-        return NtStatus::NO_MEMORY;
-    }
-    copy_out(buf, &mut out, nt_len);
-    set(nt, Str { len: 2 * nt_len as u16, max: 2 * nt_len as u16 + 2, buf });
+    let string = path.into_raw();
+    nt.write(string);
     if file_part != 0
         && let Some(fp) = fp
     {
-        write_u64(file_part, buf + 2 * fp as u64);
+        write_u64(file_part, string.buffer.add(fp).addr());
     }
     NtStatus::SUCCESS
 }
@@ -183,7 +227,12 @@ fn no_relative_name(rel: u64) {
 /// `NTSTATUS RtlDosPathNameToNtPathName_U_WithStatus(PCWSTR DosFileName,
 /// PUNICODE_STRING NtFileName, PWSTR *FilePart, PRTL_RELATIVE_NAME_U RelativeName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlDosPathNameToNtPathName_U_WithStatus(name: u64, nt: u64, file_part: u64, rel: u64) -> u32 {
+pub extern "system" fn RtlDosPathNameToNtPathName_U_WithStatus(
+    name: u64,
+    nt: GuestPtr<UnicodeString>,
+    file_part: u64,
+    rel: u64,
+) -> u32 {
     no_relative_name(rel);
     let len = if name == 0 { 0 } else { ptr::wcslen(name) };
     to_nt(name, len, nt, file_part).to_raw()
@@ -191,7 +240,12 @@ pub extern "system" fn RtlDosPathNameToNtPathName_U_WithStatus(name: u64, nt: u6
 
 /// `BOOLEAN RtlDosPathNameToNtPathName_U(...)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlDosPathNameToNtPathName_U(name: u64, nt: u64, file_part: u64, rel: u64) -> u8 {
+pub extern "system" fn RtlDosPathNameToNtPathName_U(
+    name: u64,
+    nt: GuestPtr<UnicodeString>,
+    file_part: u64,
+    rel: u64,
+) -> u8 {
     (RtlDosPathNameToNtPathName_U_WithStatus(name, nt, file_part, rel) == 0) as u8
 }
 
@@ -199,7 +253,7 @@ pub extern "system" fn RtlDosPathNameToNtPathName_U(name: u64, nt: u64, file_par
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlDosPathNameToRelativeNtPathName_U_WithStatus(
     name: u64,
-    nt: u64,
+    nt: GuestPtr<UnicodeString>,
     file_part: u64,
     rel: u64,
 ) -> u32 {
@@ -208,7 +262,12 @@ pub extern "system" fn RtlDosPathNameToRelativeNtPathName_U_WithStatus(
 
 /// `BOOLEAN RtlDosPathNameToRelativeNtPathName_U(...)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlDosPathNameToRelativeNtPathName_U(name: u64, nt: u64, file_part: u64, rel: u64) -> u8 {
+pub extern "system" fn RtlDosPathNameToRelativeNtPathName_U(
+    name: u64,
+    nt: GuestPtr<UnicodeString>,
+    file_part: u64,
+    rel: u64,
+) -> u8 {
     RtlDosPathNameToNtPathName_U(name, nt, file_part, rel)
 }
 
@@ -230,17 +289,17 @@ pub extern "system" fn RtlGetLongestNtPathLength() -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlGetCurrentDirectory_U(size: u32, buffer: u64) -> u32 {
     RtlAcquirePebLock();
-    let c = get(params() + pp::CURRENT_DIRECTORY_DOS_PATH as u64);
-    let mut n = c.len as usize / 2;
+    let c = cwd_string().read();
+    let mut n = usize::from(c.length) / 2;
     // `C:\` keeps its separator; `C:\work\` loses it.
-    if n > 3 && read_u16(c.buf + 2 * (n as u64 - 1)) == b'\\' as u16 {
+    if n > 3 && GuestPtr::from(c.buffer.add(n - 1)).read() == b'\\' as u16 {
         n -= 1;
     }
     let need = 2 * (n as u32 + 1);
     let r = if need > size {
         need
     } else {
-        ptr::copy(buffer, c.buf, 2 * n as u64);
+        ptr::copy(buffer, c.buffer.addr(), 2 * n as u64);
         write_u16(buffer + 2 * n as u64, 0);
         2 * n as u32
     };
@@ -252,9 +311,9 @@ pub extern "system" fn RtlGetCurrentDirectory_U(size: u32, buffer: u64) -> u32 {
 /// directory (so it must exist and be one), then replace the handle and
 /// the path in the process parameters.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSetCurrentDirectory_U(name: u64) -> u32 {
-    let s = get(name);
-    let (mut out, f) = match full(s.buf, s.len as usize / 2) {
+pub extern "system" fn RtlSetCurrentDirectory_U(name: GuestPtr<UnicodeString>) -> u32 {
+    let s = name.read();
+    let (mut out, f) = match full(s.buffer.addr(), usize::from(s.length) / 2) {
         Ok(v) => v,
         Err(e) => return e.to_raw(),
     };
@@ -271,19 +330,15 @@ pub extern "system" fn RtlSetCurrentDirectory_U(name: u64) -> u32 {
         dos[len] = b'\\' as u16;
         len += 1;
     }
-    let dos_addr = out.addr;
+    let dos_addr = out.block.addr();
     // Open it by its NT path, without the separator (but a root's), so a
     // missing directory is a missing name.
-    let mut nt = [0u64; 2];
-    let st = to_nt(dos_addr, if len > 3 { len - 1 } else { len }, addr_of(&mut nt), 0);
-    if st != NtStatus::SUCCESS {
-        return st.to_raw();
-    }
-    let mut attrs = [0u8; oa::SIZE];
-    attrs[oa::LENGTH..oa::LENGTH + 4].copy_from_slice(&(oa::SIZE as u32).to_le_bytes());
-    attrs[oa::OBJECT_NAME..oa::OBJECT_NAME + 8].copy_from_slice(&addr_of(&mut nt).to_le_bytes());
-    attrs[oa::ATTRIBUTES..oa::ATTRIBUTES + 4].copy_from_slice(&OBJ_CASE_INSENSITIVE.to_le_bytes());
-    let (mut handle, mut iosb) = (0u64, [0u64; 2]);
+    let mut nt = match NtPath::new(dos_addr, if len > 3 { len - 1 } else { len }) {
+        Ok((path, _)) => path,
+        Err(st) => return st.to_raw(),
+    };
+    let mut attrs = nt.attributes();
+    let (mut handle, mut iosb) = (0u64, IoStatusBlock::default());
     let st = stubs::NtOpenFile(
         addr_of(&mut handle),
         access::FILE_TRAVERSE | access::SYNCHRONIZE,
@@ -292,20 +347,20 @@ pub extern "system" fn RtlSetCurrentDirectory_U(name: u64) -> u32 {
         share::READ | share::WRITE,
         options::FILE_DIRECTORY_FILE | options::FILE_SYNCHRONOUS_IO_NONALERT | options::FILE_OPEN_FOR_BACKUP_INTENT,
     );
-    heap::process_free(read_u64(addr_of(&mut nt) + 8));
+    drop(nt);
     if st != 0 {
         return st;
     }
     RtlAcquirePebLock();
-    let cd = params() + pp::CURRENT_DIRECTORY_DOS_PATH as u64;
-    let c = get(cd);
-    let r = if 2 * len + 2 > c.max as usize {
+    let cd = cwd_string();
+    let c = cd.read();
+    let r = if 2 * len + 2 > usize::from(c.maximum_length) {
         stubs::NtClose(handle);
         NtStatus::NAME_TOO_LONG
     } else {
-        ptr::copy(c.buf, dos_addr, 2 * len as u64);
-        write_u16(c.buf + 2 * len as u64, 0);
-        set(cd, Str { len: 2 * len as u16, ..c });
+        ptr::copy(c.buffer.addr(), dos_addr, 2 * len as u64);
+        GuestPtr::from(c.buffer.add(len)).write(0);
+        field!(cd, UnicodeString.length).write(2 * len as u16);
         let at = params() + pp::CURRENT_DIRECTORY_HANDLE as u64;
         let old = read_u64(at);
         write_u64(at, handle);
@@ -321,26 +376,24 @@ pub extern "system" fn RtlSetCurrentDirectory_U(name: u64) -> u32 {
 /// `BOOLEAN RtlDoesFileExists_U(PCWSTR FileName)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlDoesFileExists_U(name: u64) -> u8 {
-    let mut nt = [0u64; 2];
-    if RtlDosPathNameToNtPathName_U_WithStatus(name, addr_of(&mut nt), 0, 0) != 0 {
-        return 0;
-    }
-    let mut attrs = [0u8; oa::SIZE];
-    attrs[oa::LENGTH..oa::LENGTH + 4].copy_from_slice(&(oa::SIZE as u32).to_le_bytes());
-    attrs[oa::OBJECT_NAME..oa::OBJECT_NAME + 8].copy_from_slice(&addr_of(&mut nt).to_le_bytes());
-    attrs[oa::ATTRIBUTES..oa::ATTRIBUTES + 4].copy_from_slice(&OBJ_CASE_INSENSITIVE.to_le_bytes());
+    let Ok(mut nt) = NtPath::of_dos(name) else { return 0 };
+    let mut attrs = nt.attributes();
     let mut basic = [0u64; 5];
     let st = stubs::NtQueryAttributesFile(addr_of(&mut attrs), addr_of(&mut basic));
-    heap::process_free(read_u64(addr_of(&mut nt) + 8));
+    drop(nt);
     (st == 0) as u8
 }
 
 /// `BOOLEAN RtlIsNameInExpression(PUNICODE_STRING Expression, PUNICODE_STRING Name,
 /// BOOLEAN IgnoreCase, PWCH UpcaseTable)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlIsNameInExpression(expr: u64, name: u64, ignore_case: u8, _upcase: u64) -> u8 {
-    let (e, n) = (get(expr), get(name));
-    let (Some(mut es), Some(mut ns)) = (copy_in(e.buf, e.len as usize / 2), copy_in(n.buf, n.len as usize / 2)) else {
+pub extern "system" fn RtlIsNameInExpression(
+    expr: GuestPtr<UnicodeString>,
+    name: GuestPtr<UnicodeString>,
+    ignore_case: u8,
+    _upcase: u64,
+) -> u8 {
+    let (Some(mut es), Some(mut ns)) = (copy_string(expr.read()), copy_string(name.read())) else {
         return 0;
     };
     let es: &[u16] = es.slice();
@@ -349,8 +402,7 @@ pub extern "system" fn RtlIsNameInExpression(expr: u64, name: u64, ignore_case: 
 
 /// `BOOLEAN RtlDoesNameContainWildCards(PUNICODE_STRING Expression)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlDoesNameContainWildCards(expr: u64) -> u8 {
-    let e = get(expr);
-    let Some(mut s) = copy_in(e.buf, e.len as usize / 2) else { return 0 };
+pub extern "system" fn RtlDoesNameContainWildCards(expr: GuestPtr<UnicodeString>) -> u8 {
+    let Some(mut s) = copy_string(expr.read()) else { return 0 };
     rtl::wildcard::has_wildcards(s.slice()) as u8
 }

@@ -3,7 +3,8 @@
 //! kernelbase and their images handed to the host.
 
 use crate::imports as k;
-use crate::proc::{self, Buf};
+use crate::imports::HeapBlock;
+use crate::proc;
 use crate::{call, call_e, ptr};
 use nt_types::window::{self as op, cursor as c};
 
@@ -28,12 +29,12 @@ fn cur(selector: u64, args: &[u64]) -> u64 {
 }
 
 /// A resource name argument in UTF-16 (an ordinal passes as it is).
-fn wide_name(name: u64, ansi: bool) -> Option<(u64, Option<Buf>)> {
+fn wide_name(name: u64, ansi: bool) -> Option<(u64, Option<HeapBlock>)> {
     if !ansi || name <= 0xFFFF {
         return Some((name, None));
     }
     let b = proc::a_to_w(name)?;
-    Some((b.0, Some(b)))
+    Some((b.addr(), Some(b)))
 }
 
 /// LookupIconIdFromDirectoryEx: the entry of a group directory whose size

@@ -3,7 +3,7 @@
 //! messages in native run r3's order; they are sent here, each to its
 //! window's thread, as Windows' kernel sends them.
 
-use crate::proc::Buf;
+use crate::imports::HeapBlock;
 use crate::{Record, SendMessageW, call, call_e, ptr};
 use nt_types::window::{self as op, focus as f, relation as rel};
 
@@ -375,7 +375,7 @@ pub extern "system" fn GetDlgCtrlID(hwnd: u64) -> i32 {
 }
 
 /// A snapshot of windows from `selector` (TOP_LEVEL or CHILDREN).
-fn snapshot(hwnd: u64, selector: u64, thread: u64) -> Option<(Buf, usize)> {
+fn snapshot(hwnd: u64, selector: u64, thread: u64) -> Option<(HeapBlock, usize)> {
     let args = |out: u64, cap: u64| {
         if selector == rel::CHILDREN { [hwnd, selector, out, cap, 0] } else { [hwnd, selector, thread, out, cap] }
     };
@@ -384,16 +384,16 @@ fn snapshot(hwnd: u64, selector: u64, thread: u64) -> Option<(Buf, usize)> {
         ptr::set_last_error(e);
         return None;
     }
-    let b = Buf::new(8 * n.max(1))?;
-    let (m, _) = call_e(op::RELATION, &args(b.0, n));
+    let b = crate::proc::buf(8 * n.max(1))?;
+    let (m, _) = call_e(op::RELATION, &args(b.addr(), n));
     Some((b, (m.min(n)) as usize))
 }
 
 /// Call `proc(hwnd, lparam)` for each window of the snapshot that still
 /// exists; false when it answered FALSE.
-fn each(list: &(Buf, usize), proc: u64, lparam: u64, mut also: impl FnMut(u64) -> bool) -> bool {
+fn each(list: &(HeapBlock, usize), proc: u64, lparam: u64, mut also: impl FnMut(u64) -> bool) -> bool {
     for i in 0..list.1 {
-        let h = ptr::read_u64(list.0.0 + 8 * i as u64);
+        let h = ptr::read_u64(list.0.addr() + 8 * i as u64);
         if crate::state::IsWindow(h) == 0 {
             continue;
         }

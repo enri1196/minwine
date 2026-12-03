@@ -6,7 +6,7 @@ use guest_common::ptr::{self, addr_of, read_u16, read_u64, write_u16};
 use nt_types::layout::{peb, process_parameters as pp};
 use nt_types::{Handle, NtStatus};
 
-use crate::imports;
+use crate::imports::{self, HeapBlock};
 
 /// Win32 error codes (`winerror.h`).
 pub mod err {
@@ -80,65 +80,14 @@ pub fn params() -> u64 {
     read_u64(peb_addr() + peb::PROCESS_PARAMETERS as u64)
 }
 
-pub fn process_heap() -> u64 {
-    read_u64(peb_addr() + peb::PROCESS_HEAP as u64)
-}
+pub use guest_common::heap::process_heap;
 
-/// Allocate from the process heap (0 on failure).
-pub fn alloc(size: u64) -> u64 {
-    imports::RtlAllocateHeap(process_heap(), 0, size)
-}
+pub use nt_types::abi::{BuffPtr, IoStatusBlock, ObjectAttributes, UnicodeString};
 
-pub fn free(p: u64) {
-    if p != 0 {
-        imports::RtlFreeHeap(process_heap(), 0, p);
-    }
-}
-
-/// A process-heap block, freed on drop.
-pub struct Block(pub u64);
-
-impl Block {
-    pub fn new(size: u64) -> Option<Block> {
-        let p = alloc(size.max(1));
-        (p != 0).then_some(Block(p))
-    }
-}
-
-impl Drop for Block {
-    fn drop(&mut self) {
-        free(self.0)
-    }
-}
-
-/// A `UNICODE_STRING` on the stack.
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct UnicodeString {
-    pub len: u16,
-    pub max: u16,
-    pub buf: u64,
-}
-
-impl UnicodeString {
-    /// Over the NUL-terminated string at `s` (no copy).
-    pub fn of(s: u64) -> UnicodeString {
-        if s == 0 {
-            return UnicodeString::default();
-        }
-        let n = (2 * ptr::wcslen(s)).min(0xFFFC) as u16;
-        UnicodeString { len: n, max: n + 2, buf: s }
-    }
-
-    /// Over `units` units at `s`.
-    pub fn counted(s: u64, units: usize) -> UnicodeString {
-        let n = (2 * units).min(0xFFFC) as u16;
-        UnicodeString { len: n, max: n, buf: s }
-    }
-
-    pub fn addr(&mut self) -> u64 {
-        addr_of(self)
-    }
+/// A `UNICODE_STRING` over the NUL-terminated string at `s` (no copy); an
+/// empty one for NULL.
+pub fn unicode_string(s: u64) -> UnicodeString {
+    if s == 0 { UnicodeString::default() } else { UnicodeString::terminated(BuffPtr::new(s), ptr::wcslen(s)) }
 }
 
 /// An NT path from `RtlDosPathNameToNtPathName_U`, freed on drop.
@@ -153,9 +102,9 @@ impl NtPath {
             return Err(NtStatus::OBJECT_NAME_INVALID.to_raw());
         }
         let mut p = NtPath { us: UnicodeString::default() };
-        let s = imports::RtlDosPathNameToNtPathName_U_WithStatus(dos, p.us.addr(), 0, 0);
+        let s = imports::RtlDosPathNameToNtPathName_U_WithStatus(dos, addr_of(&mut p.us), 0, 0);
         if s != 0 {
-            p.us.buf = 0;
+            p.us.buffer = BuffPtr::null();
             return Err(s);
         }
         Ok(p)
@@ -164,52 +113,20 @@ impl NtPath {
 
 impl Drop for NtPath {
     fn drop(&mut self) {
-        if self.us.buf != 0 {
+        if !self.us.buffer.is_null() {
             imports::RtlFreeUnicodeString(addr_of(&mut self.us));
         }
     }
-}
-
-/// `OBJECT_ATTRIBUTES`.
-#[repr(C)]
-pub struct ObjectAttributes {
-    pub length: u32,
-    pub root: u64,
-    pub name: u64,
-    pub attributes: u32,
-    pub security_descriptor: u64,
-    pub security_qos: u64,
 }
 
 /// `OBJ_CASE_INSENSITIVE`, `OBJ_INHERIT`.
 pub const OBJ_CASE_INSENSITIVE: u32 = 0x40;
 pub const OBJ_INHERIT: u32 = 0x02;
 
-impl ObjectAttributes {
-    pub fn new(name: &mut UnicodeString, attributes: u32) -> ObjectAttributes {
-        ObjectAttributes {
-            length: core::mem::size_of::<ObjectAttributes>() as u32,
-            root: 0,
-            name: name.addr(),
-            attributes,
-            security_descriptor: 0,
-            security_qos: 0,
-        }
-    }
-}
-
-/// `IO_STATUS_BLOCK`.
-#[repr(C)]
-#[derive(Default)]
-pub struct IoStatus {
-    pub status: u64,
-    pub information: u64,
-}
-
 /// Open an NT path with `NtOpenFile`.
 pub fn open_nt(nt: &mut UnicodeString, access: u32, share: u32, options: u32) -> Result<u64, u32> {
-    let mut oa = ObjectAttributes::new(nt, OBJ_CASE_INSENSITIVE);
-    let (mut h, mut iosb) = (0u64, IoStatus::default());
+    let mut oa = ObjectAttributes::new(addr_of(nt), OBJ_CASE_INSENSITIVE);
+    let (mut h, mut iosb) = (0u64, IoStatusBlock::default());
     let s = imports::NtOpenFile(addr_of(&mut h), access, addr_of(&mut oa), addr_of(&mut iosb), share, options);
     if s != 0 { Err(s) } else { Ok(h) }
 }
@@ -239,7 +156,7 @@ pub static FILE_APIS_ANSI: core::sync::atomic::AtomicBool = core::sync::atomic::
 
 /// A NUL-terminated UTF-16 copy of an ANSI string, on the process heap.
 pub struct Wide {
-    block: Option<Block>,
+    block: Option<HeapBlock>,
 }
 
 impl Wide {
@@ -255,8 +172,8 @@ impl Wide {
     pub fn from_ansi_len(s: u64, n: usize) -> Option<Wide> {
         // Through the ANSI code page (D314).
         let units = crate::ansi::decode_len(s, n);
-        let b = Block::new(2 * (units as u64 + 1))?;
-        let mut at = b.0;
+        let b = HeapBlock::new(2 * (units as u64 + 1))?;
+        let mut at = b.addr();
         crate::ansi::decode(s, n, |u| {
             write_u16(at, u);
             at += 2;
@@ -266,7 +183,7 @@ impl Wide {
     }
 
     pub fn ptr(&self) -> u64 {
-        self.block.as_ref().map_or(0, |b| b.0)
+        self.block.as_ref().map_or(0, HeapBlock::addr)
     }
 }
 

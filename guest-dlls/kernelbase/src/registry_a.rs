@@ -180,7 +180,7 @@ pub extern "system" fn RegSetValueExA(hkey: u64, name: u64, reserved: u32, t: u3
         return r::RegSetValueExW(hkey, name.ptr(), 0, t, data, size);
     }
     let Some(d) = data_to_wide(t, data, size) else { return e::NOT_ENOUGH_MEMORY };
-    r::RegSetValueExW(hkey, name.ptr(), 0, t, d.p, d.len as u32)
+    r::RegSetValueExW(hkey, name.ptr(), 0, t, d.p(), d.len as u32)
 }
 
 /// `LSTATUS RegSetKeyValueA(HKEY hKey, LPCSTR lpSubKey, LPCSTR lpValueName, DWORD dwType,
@@ -195,7 +195,7 @@ pub extern "system" fn RegSetKeyValueA(hkey: u64, sub: u64, name: u64, t: u32, d
         return r::RegSetKeyValueW(hkey, sub.ptr(), name.ptr(), t, data, size);
     }
     let Some(d) = data_to_wide(t, data, size) else { return e::NOT_ENOUGH_MEMORY };
-    r::RegSetKeyValueW(hkey, sub.ptr(), name.ptr(), t, d.p, d.len as u32)
+    r::RegSetKeyValueW(hkey, sub.ptr(), name.ptr(), t, d.p(), d.len as u32)
 }
 
 /// `LSTATUS RegQueryValueExA(HKEY hKey, LPCSTR lpValueName, LPDWORD lpReserved,
@@ -217,7 +217,7 @@ pub extern "system" fn RegQueryValueExA(hkey: u64, name: u64, reserved: u64, t: 
     if t != 0 {
         write_u32(t, vt);
     }
-    put_data(vt, b.p + off as u64, n, data, size)
+    put_data(vt, b.p() + off as u64, n, data, size)
 }
 
 /// `LSTATUS RegEnumValueA(HKEY hKey, DWORD dwIndex, LPSTR lpValueName,
@@ -248,9 +248,9 @@ pub extern "system" fn RegEnumValueA(
     if t != 0 {
         write_u32(t, vt);
     }
-    let res = put_data(vt, b.p + doff as u64, dlen, data, size);
+    let res = put_data(vt, b.p() + doff as u64, dlen, data, size);
     if res == e::SUCCESS {
-        put_name(b.p + 20, nlen, name, cch);
+        put_name(b.p() + 20, nlen, name, cch);
     }
     res
 }
@@ -277,20 +277,20 @@ pub extern "system" fn RegEnumKeyExA(
     let res = r::RegEnumKeyExW(
         hkey,
         index,
-        nb.p,
+        nb.p(),
         addr_of(&mut ncch),
         0,
-        if class != 0 { cb.p } else { 0 },
+        if class != 0 { cb.p() } else { 0 },
         if class != 0 { addr_of(&mut ccch) } else { 0 },
         time,
     );
     if res != e::SUCCESS {
         return res;
     }
-    if !put_name(nb.p, ncch as usize, name, cch) {
+    if !put_name(nb.p(), ncch as usize, name, cch) {
         return e::MORE_DATA;
     }
-    if class != 0 && !put_name(cb.p, ccch as usize, class, cch_class) {
+    if class != 0 && !put_name(cb.p(), ccch as usize, class, cch_class) {
         return e::MORE_DATA;
     }
     e::SUCCESS
@@ -323,7 +323,7 @@ pub extern "system" fn RegQueryInfoKeyA(
     };
     let mut res = e::SUCCESS;
     let n = ki.class.units();
-    if class != 0 && !put_name(ki.class.p, n, class, cch_class) {
+    if class != 0 && !put_name(ki.class.p(), n, class, cch_class) {
         write_u32(cch_class, n as u32);
         res = e::MORE_DATA;
     } else if class == 0 && cch_class != 0 {
@@ -385,7 +385,7 @@ pub extern "system" fn RegGetValueA(hkey: u64, sub: u64, name: u64, flags: u32, 
                     name.ptr(),
                     flags & !r::rrf::ZEROONFAILURE,
                     addr_of(&mut vt),
-                    b.p,
+                    b.p(),
                     addr_of(&mut got),
                 );
                 if t != 0 {
@@ -401,12 +401,12 @@ pub extern "system" fn RegGetValueA(hkey: u64, sub: u64, name: u64, flags: u32, 
                         e::MORE_DATA
                     } else {
                         if data != 0 {
-                            copy(data, b.p, got as u64);
+                            copy(data, b.p(), got as u64);
                         }
                         e::SUCCESS
                     }
                 } else {
-                    let len = ansi_len(b.p, got as usize);
+                    let len = ansi_len(b.p(), got as usize);
                     if size != 0 {
                         write_u32(size, len as u32);
                     }
@@ -415,7 +415,7 @@ pub extern "system" fn RegGetValueA(hkey: u64, sub: u64, name: u64, flags: u32, 
                     } else if len > cap {
                         e::MORE_DATA
                     } else {
-                        to_ansi(b.p, got as usize, data);
+                        to_ansi(b.p(), got as usize, data);
                         e::SUCCESS
                     }
                 }
@@ -453,7 +453,7 @@ pub extern "system" fn RegQueryMultipleValuesA(hkey: u64, list: u64, count: u32,
             Ok(x) => x,
             Err(s) => return r::st(s),
         };
-        let raw = b.p + off as u64;
+        let raw = b.p() + off as u64;
         let len = if is_string(vt) { ansi_len(raw, n) } else { n };
         if at + len <= cap && fits {
             if is_string(vt) {

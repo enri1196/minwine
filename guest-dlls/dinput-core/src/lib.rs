@@ -18,6 +18,9 @@
 #![no_std]
 #![allow(non_snake_case)]
 
+/// `f!(function)`: a function's guest address, for a vtable or a thread.
+pub(crate) use guest_common::fn_addr as f;
+
 pub mod base;
 pub mod device;
 pub mod di;

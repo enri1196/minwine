@@ -30,9 +30,9 @@ mod toolbar;
 mod tooltip;
 
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use guest_common::handles::Table;
 use guest_common::ptr;
-use imports as im;
-use nt_types::{RawCall, Sysno};
+use imports::{self as im, HeapBlock};
 
 // The forwarders of exports.def: `_TrackMouseEvent` is user32's
 // TrackMouseEvent (M9 Task 28, D365, D430).
@@ -41,34 +41,13 @@ core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")))
 
 guest_common::dll_entry!(dll_main);
 
-/// Export `name` at its ordinal (D434, as oleaut32 does, D321): rustc would
-/// export a `#[no_mangle]` function itself at an ordinal of its own
-/// choosing, so each of these is an assembly label that jumps to the Rust
-/// function, and `exports.def`'s `name @N` line makes guest-build's
-/// `-export:name,@N` directive export that label.
-macro_rules! export {
-    ($($name:ident => $f:path),* $(,)?) => {
-        $(
-            #[cfg(windows)]
-            core::arch::global_asm!(
-                ".text",
-                concat!(".globl ", stringify!($name)),
-                concat!(".def ", stringify!($name), "; .scl 2; .type 32; .endef"),
-                concat!(stringify!($name), ":"),
-                "jmp {f}",
-                f = sym $f,
-            );
-        )*
-        // Elsewhere (a host type-check), keep the functions used.
-        #[cfg(not(windows))]
-        pub fn _exported() {
-            $(let _ = $f as *const ();)*
-        }
-    };
-}
-
 // Windows' ordinals (Notepad++ and SumatraPDF import these by ordinal).
-export! {
+// Export `name` at its ordinal (D434, as oleaut32 does, D321): rustc would
+// export a `#[no_mangle]` function itself at an ordinal of its own
+// choosing, so each of these is an assembly label that jumps to the Rust
+// function, and `exports.def`'s `name @N` line makes guest-build's
+// `-export:name,@N` directive export that label.
+guest_common::own_entry! {
     InitCommonControls => init_common_controls,
     TaskDialog => taskdialog::TaskDialog,
     TaskDialogIndirect => taskdialog::TaskDialogIndirect,
@@ -103,20 +82,7 @@ extern "system" fn dll_main(instance: u64, reason: u32, _reserved: u64) -> u32 {
 
 // ------------------------------------------------------------ diagnostics
 
-/// One `MinwineLog` line (D66).
-pub(crate) fn log(parts: &[&[u8]]) {
-    let mut buf = [0u8; 256];
-    let mut n = 0;
-    for p in parts {
-        for &b in *p {
-            if n < buf.len() {
-                buf[n] = b;
-                n += 1;
-            }
-        }
-    }
-    let _ = ptr::gate_call(&RawCall::new(Sysno::MinwineLog, &[buf.as_ptr() as u64, n as u64]));
-}
+pub(crate) use guest_common::log::log;
 
 // ------------------------------------------------------------ the version
 
@@ -385,32 +351,15 @@ pub extern "system" fn init_common_controls() {
 
 // ------------------------------------------------------------ handles
 
-/// The live image lists and pages, by address: a handle is valid only
-/// while it is here (a stale or foreign handle answers FALSE, never a
-/// fault).
-static LIVE: [AtomicU64; 1024] = [const { AtomicU64::new(0) }; 1024];
-
-pub(crate) fn register(h: u64) -> bool {
-    LIVE.iter().any(|s| s.compare_exchange(0, h, Ordering::AcqRel, Ordering::Relaxed).is_ok())
-}
-
-pub(crate) fn unregister(h: u64) -> bool {
-    LIVE.iter().any(|s| s.compare_exchange(h, 0, Ordering::AcqRel, Ordering::Relaxed).is_ok())
-}
+/// The live image lists and pages, owned by the table, their handles
+/// their addresses: a handle is valid only while it is here (a stale or
+/// foreign handle answers FALSE, never a fault). Its destroy takes the
+/// block back out with `remove`.
+pub(crate) static LIVE: Table<HeapBlock, 1024> = Table::new();
 
 /// `h` is live and its first word is `magic`.
 pub(crate) fn live(h: u64, magic: u64) -> bool {
-    h != 0 && LIVE.iter().any(|s| s.load(Ordering::Acquire) == h) && ptr::read_u64(h) == magic
-}
-
-pub(crate) fn alloc(size: u64) -> u64 {
-    im::RtlAllocateHeap(im::GetProcessHeap(), 8, size)
-}
-
-pub(crate) fn free(p: u64) {
-    if p != 0 {
-        im::RtlFreeHeap(im::GetProcessHeap(), 0, p);
-    }
+    LIVE.contains(h) && ptr::read_u64(h) == magic
 }
 
 /// The image lists' lock (an SRWLOCK).
@@ -459,28 +408,25 @@ pub extern "system" fn CreatePropertySheetPageW(p: u64) -> u64 {
     if !controls::imagelist::psp_size_ok(size) {
         return 0;
     }
-    let block = alloc(8 + u64::from(size));
-    if block == 0 {
+    let Some(block) = HeapBlock::new_zeroed(8 + u64::from(size)) else {
         ptr::set_last_error(8);
         return 0;
-    }
-    ptr::write_u64(block, PAGE);
-    let page = block + 8;
+    };
+    let page = block.addr() + 8;
+    ptr::write_u64(block.addr(), PAGE);
     ptr::copy(page, p, u64::from(size));
     let flags = ptr::read_u32(page + 4);
     for (at, on) in page_strings(size, flags) {
         let s = ptr::read_u64(page + at);
         if on && s > 0xFFFF {
-            let n = 2 * (ptr::wcslen(s) as u64 + 1);
-            let copy = alloc(n);
-            if copy != 0 {
-                ptr::copy(copy, s, n);
-            }
-            ptr::write_u64(page + at, copy);
+            let units = (0..ptr::wcslen(s) as u64).map(|i| ptr::read_u16(s + 2 * i));
+            // The page's: `free_strings` takes it back.
+            ptr::write_u64(page + at, HeapBlock::from_units(units).map_or(0, HeapBlock::into_raw));
         }
     }
-    if !register(block) {
-        free_page(block, size, flags);
+    // The table's until DestroyPropertySheetPage.
+    if let Err(block) = LIVE.insert(block) {
+        free_strings(block.addr(), size, flags);
         ptr::set_last_error(8);
         return 0;
     }
@@ -499,14 +445,14 @@ pub extern "system" fn CreatePropertySheetPageW(p: u64) -> u64 {
     page
 }
 
-fn free_page(block: u64, size: u32, flags: u32) {
+/// Free the copies of the strings of the page at `block`.
+fn free_strings(block: u64, size: u32, flags: u32) {
     for (at, on) in page_strings(size, flags) {
         let s = ptr::read_u64(block + 8 + at);
         if on && s > 0xFFFF {
-            free(s);
+            drop(HeapBlock::from_raw(s));
         }
     }
-    free(block);
 }
 
 /// `BOOL DestroyPropertySheetPage(HPROPSHEETPAGE)`: PSPCB_RELEASE, the
@@ -515,9 +461,10 @@ fn free_page(block: u64, size: u32, flags: u32) {
 #[unsafe(no_mangle)]
 pub extern "system" fn DestroyPropertySheetPage(h: u64) -> u32 {
     let block = h.wrapping_sub(8);
-    if h < 8 || !live(block, PAGE) || !unregister(block) {
+    if h < 8 || !live(block, PAGE) {
         return 0;
     }
+    let Some(block) = LIVE.remove(block) else { return 0 };
     let (size, flags) = (ptr::read_u32(h), ptr::read_u32(h + 4));
     if flags & PSP_USECALLBACK != 0 {
         let cb = ptr::read_u64(h + 56);
@@ -531,7 +478,8 @@ pub extern "system" fn DestroyPropertySheetPage(h: u64) -> u32 {
             ptr::write_u32(r, ptr::read_u32(r).wrapping_sub(1));
         }
     }
-    free_page(block, size, flags);
+    free_strings(block.addr(), size, flags);
+    drop(block);
     1
 }
 

@@ -5,36 +5,7 @@
 //! arguments are integers and guest pointers. On a host `cargo check`
 //! there is nothing to link, so the wrappers fail fast there.
 
-macro_rules! imports {
-    ($lib:literal, $raw:ident; $( fn $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty; )*) => {
-        #[cfg(windows)]
-        mod $raw {
-            #[link(name = $lib, kind = "dylib")]
-            unsafe extern "system" {
-                $( pub fn $name($($arg: $ty),*) -> $ret; )*
-            }
-        }
-        $(
-            #[allow(clippy::too_many_arguments, clippy::unused_unit)]
-            pub fn $name($($arg: $ty),*) -> $ret {
-                #[cfg(windows)]
-                {
-                    // SAFETY: an export of our own DLL with this exact
-                    // signature (see its source); every argument is a
-                    // plain integer or a guest pointer passed through.
-                    unsafe { $raw::$name($($arg),*) }
-                }
-                #[cfg(not(windows))]
-                {
-                    let _ = ($($arg,)*);
-                    guest_common::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED)
-                }
-            }
-        )*
-    };
-}
-
-imports! { "minwine_ntdll", raw_ntdll;
+guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlInitializeCriticalSection(cs: u64) -> u32;
     fn RtlEnterCriticalSection(cs: u64) -> u32;
     fn RtlLeaveCriticalSection(cs: u64) -> u32;
@@ -46,7 +17,7 @@ imports! { "minwine_ntdll", raw_ntdll;
 }
 
 // ucrtbase's are `extern "C"`, which is the same convention on x64.
-imports! { "minwine_ucrtbase", raw_ucrtbase;
+guest_common::imports! { "minwine_ucrtbase", raw_ucrtbase;
     fn malloc(size: u64) -> u64;
     fn free(ptr: u64) -> ();
     fn __acrt_iob_func(index: u32) -> u64;
@@ -65,7 +36,7 @@ imports! { "minwine_ucrtbase", raw_ucrtbase;
     fn _unlock_file(file: u64) -> ();
 }
 
-imports! { "minwine_vcruntime140", raw_vcruntime140;
+guest_common::imports! { "minwine_vcruntime140", raw_vcruntime140;
     fn _CxxThrowException(object: u64, info: u64) -> ();
     fn __std_exception_copy(from: u64, to: u64) -> ();
     fn __std_exception_destroy(data: u64) -> ();

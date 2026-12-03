@@ -24,9 +24,9 @@
 //! - Every status is Windows' as native runs r2 and r4 show it (D584,
 //!   D592); the rules are `cng::hash`'s and `cng::kdf`'s.
 
-use crate::imports as im;
+use crate::imports::{self as im, SecretBlock};
 use crate::ptr;
-use crate::{process_heap, provider_object, tag_at, units};
+use crate::{NewObject, free_object, lock, provider_object, tag_at, units};
 use cng::hash::{self as ch, Engine, Kind, Place, SetHash, custom, field, object_flag, object_kind};
 use cng::pseudo::{self, Kind as Handle};
 use cng::state::{self, State};
@@ -80,16 +80,6 @@ pub fn is_hash(h: u64) -> bool {
     pseudo::classify(h) == Handle::Pointer && tag_at(h) == tag::HASH
 }
 
-fn lock(h: u64) {
-    while !ptr::cas_u32(h + field::BUSY, 0, 1) {
-        im::NtYieldExecution();
-    }
-}
-
-fn unlock(h: u64) {
-    ptr::store_u32(h + field::BUSY, 0);
-}
-
 /// The state of the object at `h` (its busy word held).
 fn st<'a, E: Engine>(h: u64) -> &'a mut E {
     ptr::state::<E>(h + field::STATE, h + u64::from(ptr::load_u32(h + field::USED)))
@@ -101,25 +91,35 @@ fn fault() {
     im::RtlRaiseStatus(ACCESS_VIOLATION);
 }
 
-fn wipe_free(block: u64, size: u64) {
-    ch::wipe(ptr::bytes_mut(block, size as usize));
-    im::RtlFreeHeap(process_heap(), 0, block);
-}
-
 /// The size of a CSHAKE or KMAC object's key, N and S block.
 fn block_size(block: u64) -> u64 {
     let l = |o| ptr::load_u32(block + o);
     custom::size(l(custom::KEY_LEN), l(custom::N_LEN), l(custom::S_LEN))
 }
 
-/// A new key, N and S block: `key`, `n`, `s` each either bytes of the old
-/// block or caller memory (address, length). 0 when the heap is exhausted.
-fn new_block(parts: [(u64, u32); 3]) -> u64 {
-    let size = custom::size(parts[0].1, parts[1].1, parts[2].1);
-    let b = im::RtlAllocateHeap(process_heap(), 0, size);
-    if b == 0 {
-        return 0;
+/// The key, N and S block (or a multi-hash object's element states) object
+/// `h` held, taken back to be wiped and freed; `None` for none.
+fn block_back(h: u64) -> Option<SecretBlock> {
+    let block = ptr::load_u64(h + field::BLOCK);
+    if block == 0 {
+        return None;
     }
+    let multi = ptr::load_u32(h + field::KIND) == object_kind::MULTI;
+    let flags = ptr::load_u32(h + field::FLAGS);
+    let size = match Kind::of(ptr::load_u32(h + field::ALG) as usize, flags & object_flag::HMAC != 0) {
+        Some(k) if multi => cng::kdf::multi_block(k, ptr::load_u32(h + field::COUNT)).1,
+        _ => block_size(block),
+    };
+    SecretBlock::from_raw(block, size)
+}
+
+/// A new key, N and S block: `key`, `n`, `s` each either bytes of the old
+/// block or caller memory (address, length). `None` when the heap is
+/// exhausted.
+fn new_block(parts: [(u64, u32); 3]) -> Option<SecretBlock> {
+    let size = custom::size(parts[0].1, parts[1].1, parts[2].1);
+    let block = SecretBlock::new(size)?;
+    let b = block.addr();
     let head = custom::header(parts[0].1, parts[1].1, parts[2].1);
     ptr::copy(b, head.as_ptr() as u64, custom::HEADER);
     let mut at = b + custom::HEADER;
@@ -129,7 +129,7 @@ fn new_block(parts: [(u64, u32); 3]) -> u64 {
         }
         at += u64::from(len);
     }
-    b
+    Some(block)
 }
 
 /// The key, N and S of block `b` (empty when there is none).
@@ -196,27 +196,20 @@ pub extern "system" fn BCryptCreateHash(
         ptr::probe_write(h, kind.footprint() as u64);
     }
     let block = if kind.custom_block() {
-        let b = new_block([(secret, cb_secret), (0, 0), (0, 0)]);
-        if b == 0 {
-            return NO_MEMORY;
+        match new_block([(secret, cb_secret), (0, 0), (0, 0)]) {
+            Some(b) => Some(b),
+            None => return NO_MEMORY,
         }
-        b
     } else {
-        0
+        None
     };
-    let (h, mut oflags) = match place {
-        Place::Caller(h) => (h, 0),
-        Place::Heap => {
-            let p = im::RtlAllocateHeap(process_heap(), 0, u64::from(object_length));
-            if p == 0 {
-                if block != 0 {
-                    wipe_free(block, block_size(block));
-                }
-                return NO_MEMORY;
-            }
-            (p, object_flag::PROVIDER_ALLOCATED)
-        }
+    let obj = match NewObject::new(place, object_length) {
+        Ok(o) => o,
+        Err(e) => return e,
     };
+    let (h, mut oflags) = (obj.h, obj.flags());
+    // The object's: BCryptDestroyHash takes it back (`block_back`).
+    let block = block.map_or(0, SecretBlock::into_raw);
     if s.hmac() {
         oflags |= object_flag::HMAC;
     }
@@ -239,21 +232,21 @@ pub extern "system" fn BCryptCreateHash(
     cng::with_engine!(kind, E => init_state::<E>(h, end, key));
     // The tag last: the object is a handle only once it is whole.
     ptr::store_u32(h + field::TAG, tag::HASH);
-    ptr::write_u64(out, h);
+    ptr::write_u64(out, obj.publish());
     SUCCESS
 }
 
 fn ready<E: Engine>(h: u64) -> bool {
-    lock(h);
+    let busy = lock(h);
     let r = st::<E>(h).ready();
-    unlock(h);
+    drop(busy);
     r
 }
 
 fn update<E: Engine>(h: u64, data: &[u8]) {
-    lock(h);
+    let busy = lock(h);
     st::<E>(h).update(data);
-    unlock(h);
+    drop(busy);
 }
 
 /// `NTSTATUS BCryptHashData(BCRYPT_HASH_HANDLE hHash, PUCHAR pbInput, ULONG
@@ -301,19 +294,19 @@ pub extern "system" fn BCryptHashData(h: u64, input: u64, len: u32, flags: u32) 
 /// Finish (or, `partial`, extract from) the object at `h` into `out`.
 fn finish<E: Engine>(o: Obj, partial: bool, out: u64, cb: u32) -> u32 {
     let h = o.h;
-    lock(h);
+    let busy = lock(h);
     if !st::<E>(h).ready() {
-        unlock(h);
+        drop(busy);
         return REQUEST_OUT_OF_SEQUENCE;
     }
     let mut c = st::<E>(h).clone();
-    unlock(h);
+    drop(busy);
     let mut at = out;
     ch::output(o.kind, &mut c, partial, u64::from(cb), |b| {
         ptr::copy(at, b.as_ptr() as u64, b.len() as u64);
         at += b.len() as u64;
     });
-    lock(h);
+    let busy = lock(h);
     if partial {
         *st::<E>(h) = c;
     } else if o.reusable() {
@@ -322,7 +315,7 @@ fn finish<E: Engine>(o: Obj, partial: bool, out: u64, cb: u32) -> u32 {
         let f = ptr::load_u32(h + field::FLAGS);
         ptr::store_u32(h + field::FLAGS, f | object_flag::FINISHED);
     }
-    unlock(h);
+    drop(busy);
     SUCCESS
 }
 
@@ -352,10 +345,10 @@ pub extern "system" fn BCryptFinishHash(h: u64, out: u64, cb: u32, flags: u32) -
 }
 
 fn duplicate<E: Engine>(src: u64, dst: u64, end: u64) {
-    lock(src);
+    let busy = lock(src);
     let c = st::<E>(src).clone();
     ptr::init::<E>(dst + field::STATE, end, c);
-    unlock(src);
+    drop(busy);
 }
 
 /// `NTSTATUS BCryptDuplicateHash(BCRYPT_HASH_HANDLE hHash, BCRYPT_HASH_HANDLE
@@ -388,28 +381,17 @@ pub extern "system" fn BCryptDuplicateHash(h: u64, out: u64, buffer: u64, cb_buf
     let old_block = ptr::load_u64(h + field::BLOCK);
     let block = if old_block != 0 {
         let size = block_size(old_block);
-        let b = im::RtlAllocateHeap(process_heap(), 0, size);
-        if b == 0 {
-            return NO_MEMORY;
-        }
-        ptr::copy(b, old_block, size);
-        b
+        let Some(b) = SecretBlock::new(size) else { return NO_MEMORY };
+        ptr::copy(b.addr(), old_block, size);
+        Some(b)
     } else {
-        0
+        None
     };
-    let (d, alloc) = match place {
-        Place::Caller(d) => (d, 0),
-        Place::Heap => {
-            let p = im::RtlAllocateHeap(process_heap(), 0, u64::from(object_length));
-            if p == 0 {
-                if block != 0 {
-                    wipe_free(block, block_size(block));
-                }
-                return NO_MEMORY;
-            }
-            (p, object_flag::PROVIDER_ALLOCATED)
-        }
+    let obj = match NewObject::new(place, object_length) {
+        Ok(o) => o,
+        Err(e) => return e,
     };
+    let (d, alloc) = (obj.h, obj.flags());
     let used = ptr::load_u32(h + field::USED);
     ptr::store_u32(d + field::TAG, 0);
     ptr::store_u32(d + field::KIND, object_kind::SINGLE);
@@ -417,7 +399,8 @@ pub extern "system" fn BCryptDuplicateHash(h: u64, out: u64, buffer: u64, cb_buf
     ptr::store_u32(d + field::BUSY, 0);
     ptr::store_u32(d + field::USED, used);
     ptr::store_u64(d + field::PROVIDER, ptr::load_u64(h + field::PROVIDER));
-    ptr::store_u64(d + field::BLOCK, block);
+    // The copy's: BCryptDestroyHash takes it back (`block_back`).
+    ptr::store_u64(d + field::BLOCK, block.map_or(0, SecretBlock::into_raw));
     ptr::store_u32(d + field::COUNT, 0);
     ptr::store_u32(d + field::EXTRA, 0);
     let end = d + u64::from(used);
@@ -425,7 +408,7 @@ pub extern "system" fn BCryptDuplicateHash(h: u64, out: u64, buffer: u64, cb_buf
     let f = ptr::load_u32(h + field::FLAGS) & !object_flag::PROVIDER_ALLOCATED;
     ptr::store_u32(d + field::FLAGS, f | alloc);
     ptr::store_u32(d + field::TAG, tag::HASH);
-    ptr::write_u64(out, d);
+    ptr::write_u64(out, obj.publish());
     SUCCESS
 }
 
@@ -448,20 +431,9 @@ pub extern "system" fn BCryptDestroyHash(h: u64) -> u32 {
     }
     let used = ptr::load_u32(h + field::USED);
     let flags = ptr::load_u32(h + field::FLAGS);
-    let block = ptr::load_u64(h + field::BLOCK);
-    if block != 0 {
-        let multi = ptr::load_u32(h + field::KIND) == object_kind::MULTI;
-        let kind = Kind::of(ptr::load_u32(h + field::ALG) as usize, flags & object_flag::HMAC != 0);
-        let size = match kind {
-            Some(k) if multi => cng::kdf::multi_block(k, ptr::load_u32(h + field::COUNT)).1,
-            _ => block_size(block),
-        };
-        wipe_free(block, size);
-    }
+    drop(block_back(h));
     ch::wipe(ptr::bytes_mut(h, used as usize));
-    if flags & object_flag::PROVIDER_ALLOCATED != 0 {
-        im::RtlFreeHeap(process_heap(), 0, h);
-    }
+    free_object(h, flags);
     SUCCESS
 }
 
@@ -553,17 +525,17 @@ pub fn get_property(h: u64, name: u64, output: u64, cb_output: u32, result: u64,
 }
 
 fn set_iv<E: Engine>(h: u64, iv: &[u8]) {
-    lock(h);
+    let busy = lock(h);
     st::<E>(h).set_iv(iv);
-    unlock(h);
+    drop(busy);
 }
 
 fn customize<E: Engine>(h: u64, block: u64) {
     let (k, n, s) = block_parts(block);
-    lock(h);
+    let busy = lock(h);
     st::<E>(h).customize(n, s, k);
     ptr::store_u64(h + field::BLOCK, block);
-    unlock(h);
+    drop(busy);
 }
 
 /// `BCryptSetProperty` on a hash object (D584 items 7 and 8, D592 item 5):
@@ -596,14 +568,12 @@ pub fn set_property(h: u64, name: u64, input: u64, cb_input: u32, flags: u32) ->
                 SetHash::FunctionName => [(at, kl), given, (at + u64::from(kl + nl), sl)],
                 _ => [(at, kl), (at + u64::from(kl), nl), given],
             };
-            let block = new_block(parts);
-            if block == 0 {
-                return NO_MEMORY;
-            }
+            let Some(block) = new_block(parts) else { return NO_MEMORY };
+            let old = block_back(h);
+            // The object's now: BCryptDestroyHash takes it back.
+            let block = block.into_raw();
             cng::with_engine!(o.kind, E => customize::<E>(h, block));
-            if old != 0 {
-                wipe_free(old, block_size(old));
-            }
+            drop(old);
             SUCCESS
         }
     }
@@ -675,21 +645,14 @@ pub extern "system" fn BCryptCreateMultiHash(
         ptr::probe_write(h, ch::HEADER);
     }
     let (stride, size) = cng::kdf::multi_block(kind, n);
-    let block = im::RtlAllocateHeap(process_heap(), 0, size);
-    if block == 0 {
-        return NO_MEMORY;
-    }
-    let (h, mut oflags) = match place {
-        Place::Caller(h) => (h, object_flag::REUSABLE),
-        Place::Heap => {
-            let p = im::RtlAllocateHeap(process_heap(), 0, u64::from(total));
-            if p == 0 {
-                im::RtlFreeHeap(process_heap(), 0, block);
-                return NO_MEMORY;
-            }
-            (p, object_flag::REUSABLE | object_flag::PROVIDER_ALLOCATED)
-        }
+    let Some(states) = SecretBlock::new(size) else { return NO_MEMORY };
+    let obj = match NewObject::new(place, total) {
+        Ok(o) => o,
+        Err(e) => return e,
     };
+    let (h, mut oflags) = (obj.h, object_flag::REUSABLE | obj.flags());
+    // The object's: BCryptDestroyHash takes it back (`block_back`).
+    let block = states.into_raw();
     if s.hmac() {
         oflags |= object_flag::HMAC;
     }
@@ -708,7 +671,7 @@ pub extern "system" fn BCryptCreateMultiHash(
     ptr::store_u32(h + field::COUNT, n);
     ptr::store_u32(h + field::EXTRA, 0);
     ptr::store_u32(h + field::TAG, tag::HASH);
-    ptr::write_u64(out, h);
+    ptr::write_u64(out, obj.publish());
     SUCCESS
 }
 
@@ -721,25 +684,25 @@ fn element<'a, E: Engine>(h: u64, i: u32) -> &'a mut E {
 }
 
 fn element_update<E: Engine>(h: u64, i: u32, data: &[u8]) {
-    lock(h);
+    let busy = lock(h);
     element::<E>(h, i).update(data);
-    unlock(h);
+    drop(busy);
 }
 
 /// Finish element `i` into `out` (its digest length): the value of a clone,
 /// written outside the busy word; then the element restarts (D586 item 6).
 fn element_finish<E: Engine>(h: u64, kind: Kind, i: u32, out: u64) {
-    lock(h);
+    let busy = lock(h);
     let mut c = element::<E>(h, i).clone();
-    unlock(h);
+    drop(busy);
     let mut at = out;
     ch::output(kind, &mut c, false, kind.digest_len() as u64, |b| {
         ptr::copy(at, b.as_ptr() as u64, b.len() as u64);
         at += b.len() as u64;
     });
-    lock(h);
+    let busy = lock(h);
     element::<E>(h, i).reset();
-    unlock(h);
+    drop(busy);
 }
 
 /// Operation `i` of the array at `ops`: (`iHash`, `hashOperation`,
@@ -831,13 +794,13 @@ fn target_is_aes(target: u64) -> bool {
 /// (reusable) restarts (D585 item 3, D586 item 6).
 fn capi<E: Engine>(o: Obj, aes: bool, out: u64, cb: u32) -> u32 {
     let h = o.h;
-    lock(h);
+    let busy = lock(h);
     if !st::<E>(h).ready() {
-        unlock(h);
+        drop(busy);
         return REQUEST_OUT_OF_SEQUENCE;
     }
     let mut c = st::<E>(h).clone();
-    unlock(h);
+    drop(busy);
     let dl = o.kind.digest_len();
     let mut value = [0u8; 64];
     let mut at = 0;
@@ -852,14 +815,14 @@ fn capi<E: Engine>(o: Obj, aes: bool, out: u64, cb: u32) -> u32 {
     ch::wipe(&mut value);
     ptr::copy(out, key.as_ptr() as u64, u64::from(cb));
     ch::wipe(&mut key);
-    lock(h);
+    let busy = lock(h);
     if o.reusable() {
         st::<E>(h).reset();
     } else {
         let f = ptr::load_u32(h + field::FLAGS);
         ptr::store_u32(h + field::FLAGS, f | object_flag::FINISHED);
     }
-    unlock(h);
+    drop(busy);
     SUCCESS
 }
 

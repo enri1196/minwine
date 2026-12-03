@@ -14,40 +14,26 @@
 mod imports;
 
 use guest_common::ptr::{self, addr_of, read_u16, read_u32, write_u32, write_u64};
+use nt_types::abi::{ObjectAttributes, UnicodeString};
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
 
 guest_common::dll_entry!();
 
-/// `RegLoadMUIStringA/W` (M9 Task 41 slice 3, D667 item 1): advapi32's own
-/// entries on 26100 (code, not forwarders, r1 `exports-advapi32-*`), each
-/// an assembly label `advapi32_<name>` that jumps through advapi32's import
-/// of kernelbase's function of the same name, exported as `<name> =
-/// advapi32_<name>`. A Rust function of that name would be the import's own
-/// symbol.
-macro_rules! entries {
-    ($($name:ident),* $(,)?) => {
-        $(
-            #[cfg(windows)]
-            core::arch::global_asm!(
-                ".text",
-                concat!(".globl advapi32_", stringify!($name)),
-                concat!(".def advapi32_", stringify!($name), "; .scl 2; .type 32; .endef"),
-                ".p2align 4",
-                concat!("advapi32_", stringify!($name), ":"),
-                concat!("jmp qword ptr [rip + __imp_", stringify!($name), "]"),
-            );
-        )*
-    };
-}
-
-entries! {
+// `RegLoadMUIStringA/W` (M9 Task 41 slice 3, D667 item 1): advapi32's own
+// entries on 26100 (code, not forwarders, r1 `exports-advapi32-*`), each
+// an assembly label `advapi32_<name>` that jumps through advapi32's import
+// of kernelbase's function of the same name, exported as `<name> =
+// advapi32_<name>`. A Rust function of that name would be the import's own
+// symbol.
+guest_common::own_entry! {
+    import "advapi32_":
     RegLoadMUIStringA,
     RegLoadMUIStringW,
 }
 
-use imports as k;
+use imports::{self as k, HeapBlock};
 
 const SUCCESS: u32 = 0;
 const INVALID_HANDLE: u32 = 6;
@@ -63,33 +49,23 @@ const KEY_ALL_ACCESS: u32 = 0xF003F;
 const KEY_QUERY_VALUE: u32 = 0x1;
 const KEY_SET_VALUE: u32 = 0x2;
 
-/// A NUL-terminated UTF-16 string on the process heap.
-struct Wide(u64);
+/// A NUL-terminated UTF-16 string on the process heap (`None` for NULL).
+struct Wide(Option<HeapBlock>);
 
 impl Wide {
     /// From an ANSI (code page 1252, D48) string; NULL stays NULL.
     fn from_ansi(s: u64) -> Option<Wide> {
         if s == 0 {
-            return Some(Wide(0));
+            return Some(Wide(None));
         }
-        let n = ptr::strlen(s);
-        let p = k::RtlAllocateHeap(k::GetProcessHeap(), 0, 2 * (n as u64 + 1));
-        if p == 0 {
-            return None;
-        }
-        for i in 0..n as u64 {
-            ptr::write_u16(p + 2 * i, rtl::cp1252::to_unicode(ptr::read_u8(s + i)));
-        }
-        ptr::write_u16(p + 2 * n as u64, 0);
-        Some(Wide(p))
+        let n = ptr::strlen(s) as u64;
+        let units = (0..n).map(|i| rtl::cp1252::to_unicode(ptr::read_u8(s + i)));
+        Some(Wide(Some(HeapBlock::from_units(units)?)))
     }
-}
 
-impl Drop for Wide {
-    fn drop(&mut self) {
-        if self.0 != 0 {
-            k::RtlFreeHeap(k::GetProcessHeap(), 0, self.0);
-        }
+    /// The string's address (0 for NULL).
+    fn ptr(&self) -> u64 {
+        self.0.as_ref().map_or(0, HeapBlock::addr)
     }
 }
 
@@ -124,7 +100,7 @@ pub extern "system" fn RegOpenKeyW(hkey: u64, sub: u64, out: u64) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn RegOpenKeyA(hkey: u64, sub: u64, out: u64) -> u32 {
     wide!(sub);
-    RegOpenKeyW(hkey, sub.0, out)
+    RegOpenKeyW(hkey, sub.ptr(), out)
 }
 
 /// `LSTATUS RegCreateKeyW(HKEY hKey, LPCWSTR lpSubKey, PHKEY phkResult)`: NULL
@@ -144,7 +120,7 @@ pub extern "system" fn RegCreateKeyA(hkey: u64, sub: u64, out: u64) -> u32 {
         return BADKEY;
     }
     wide!(sub);
-    RegCreateKeyW(hkey, sub.0, out)
+    RegCreateKeyW(hkey, sub.ptr(), out)
 }
 
 /// `LSTATUS RegDeleteKeyW(HKEY hKey, LPCWSTR lpSubKey)`
@@ -246,7 +222,7 @@ pub extern "system" fn RegQueryValueW(hkey: u64, sub: u64, data: u64, size: u64)
 #[unsafe(no_mangle)]
 pub extern "system" fn RegQueryValueA(hkey: u64, sub: u64, data: u64, size: u64) -> u32 {
     wide!(sub);
-    match sub_key(hkey, sub.0, KEY_QUERY_VALUE, false) {
+    match sub_key(hkey, sub.ptr(), KEY_QUERY_VALUE, false) {
         Ok(s) => query_default(s.h, data, size, true),
         Err(r) => r,
     }
@@ -275,7 +251,7 @@ pub extern "system" fn RegSetValueA(hkey: u64, sub: u64, t: u32, data: u64, _siz
     }
     wide!(sub);
     let n = ptr::strlen(data) as u32 + 1;
-    match sub_key(hkey, sub.0, KEY_SET_VALUE, true) {
+    match sub_key(hkey, sub.ptr(), KEY_SET_VALUE, true) {
         Ok(s) => k::RegSetValueExA(s.h, 0, 0, REG_SZ, data, n),
         Err(r) => r,
     }
@@ -408,7 +384,7 @@ pub extern "system" fn RegConnectRegistryW(machine: u64, hkey: u64, out: u64) ->
 #[unsafe(no_mangle)]
 pub extern "system" fn RegConnectRegistryA(machine: u64, hkey: u64, out: u64) -> u32 {
     wide!(machine);
-    RegConnectRegistryW(machine.0, hkey, out)
+    RegConnectRegistryW(machine.ptr(), hkey, out)
 }
 
 /// `LSTATUS RegConnectRegistryExW(LPCWSTR lpMachineName, HKEY hKey, ULONG Flags,
@@ -468,7 +444,7 @@ pub extern "system" fn RegQueryReflectionKey(hkey: u64, disabled: u64) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn RegCopyTreeA(src: u64, sub: u64, dst: u64) -> u32 {
     wide!(sub);
-    k::RegCopyTreeW(src, sub.0, dst)
+    k::RegCopyTreeW(src, sub.ptr(), dst)
 }
 
 /// `LSTATUS RegSaveKeyW(HKEY hKey, LPCWSTR lpFile, const LPSECURITY_ATTRIBUTES
@@ -485,43 +461,25 @@ pub extern "system" fn RegSaveKeyA(hkey: u64, file: u64, sa: u64) -> u32 {
     k::RegSaveKeyExA(hkey, file, sa, 1)
 }
 
-/// `UNICODE_STRING`.
-#[repr(C)]
-struct UnicodeString {
-    len: u16,
-    max: u16,
-    buf: u64,
-}
-
-/// `OBJECT_ATTRIBUTES`.
-#[repr(C)]
-struct ObjectAttributes {
-    length: u32,
-    root: u64,
-    name: u64,
-    attributes: u32,
-    sd: u64,
-    qos: u64,
-}
-
 /// An NT path from a DOS path, freed on drop.
 struct NtPath(UnicodeString);
 
 impl NtPath {
     fn new(dos: u64) -> Result<NtPath, u32> {
-        let mut p = NtPath(UnicodeString { len: 0, max: 0, buf: 0 });
+        let mut p = NtPath(UnicodeString::default());
         let s = k::RtlDosPathNameToNtPathName_U_WithStatus(dos, addr_of(&mut p.0), 0, 0);
         if s != 0 { Err(k::RtlNtStatusToDosError(s)) } else { Ok(p) }
     }
 
     fn oa(&mut self) -> ObjectAttributes {
-        ObjectAttributes { length: 48, root: 0, name: addr_of(&mut self.0), attributes: 0x40, sd: 0, qos: 0 }
+        // OBJ_CASE_INSENSITIVE.
+        ObjectAttributes::new(addr_of(&mut self.0), 0x40)
     }
 }
 
 impl Drop for NtPath {
     fn drop(&mut self) {
-        if self.0.buf != 0 {
+        if !self.0.buffer.is_null() {
             k::RtlFreeUnicodeString(addr_of(&mut self.0));
         }
     }
@@ -560,5 +518,5 @@ pub extern "system" fn RegReplaceKeyW(hkey: u64, sub: u64, new: u64, old: u64) -
 #[unsafe(no_mangle)]
 pub extern "system" fn RegReplaceKeyA(hkey: u64, sub: u64, new: u64, old: u64) -> u32 {
     wide!(sub, new, old);
-    RegReplaceKeyW(hkey, sub.0, new.0, old.0)
+    RegReplaceKeyW(hkey, sub.ptr(), new.ptr(), old.ptr())
 }

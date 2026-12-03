@@ -4,22 +4,11 @@
 
 pub use guest_common::ptr::*;
 
-/// The guest address of a function of the DLL.
-pub fn fn_addr(f: *const ()) -> u64 {
-    f as u64
-}
-
-/// Call guest code at `f` as `HRESULT (WINAPI *)(void *, float, BOOL,
-/// LPCGUID)`: `IAudioSessionEvents::OnSimpleVolumeChanged`, whose float
-/// goes in XMM1 under the Win64 convention, which [`call4`]'s integer
-/// arguments would not do.
-pub fn call_simple_volume(f: u64, this: u64, level: f32, mute: u32, ctx: u64) -> u64 {
-    // SAFETY: `f` is the method of an object the program registered; the
-    // program's contract is the method's documented signature, which this
-    // type is, as on Windows.
-    let g = unsafe { core::mem::transmute::<u64, extern "system" fn(u64, f32, u32, u64) -> u64>(f) };
-    g(this, level, mute, ctx)
-}
+/// `HRESULT (WINAPI *)(void *, float, BOOL, LPCGUID)`:
+/// `IAudioSessionEvents::OnSimpleVolumeChanged`, whose float goes in XMM1
+/// under the Win64 convention, which [`call4`]'s integer arguments would
+/// not do.
+pub type OnSimpleVolumeChanged = extern "system" fn(u64, f32, u32, u64) -> u64;
 
 /// Write `v` into the DLL's own zeroed heap block at `addr` (the session
 /// table, made once at attach).

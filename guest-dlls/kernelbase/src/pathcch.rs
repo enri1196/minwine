@@ -8,7 +8,7 @@ use shell::cch;
 use shell::hr;
 use shell::text::{Text, TextMut};
 
-use crate::base::Block;
+use crate::imports::HeapBlock;
 
 /// A guest string: UTF-16 (`wide`) or ANSI bytes, read and written by
 /// unit.
@@ -47,25 +47,25 @@ impl TextMut for G {
 
 /// A heap copy of a guest UTF-16 string (with its NUL).
 pub struct Copy {
-    b: Block,
+    b: HeapBlock,
 }
 
 impl Copy {
     pub fn of(p: u64) -> Option<Copy> {
         let n = G::w(p).len();
-        let b = Block::new(2 * (n as u64 + 1))?;
-        guest_common::ptr::copy(b.0, p, 2 * (n as u64 + 1));
+        let b = HeapBlock::new(2 * (n as u64 + 1))?;
+        guest_common::ptr::copy(b.addr(), p, 2 * (n as u64 + 1));
         Some(Copy { b })
     }
 
     pub fn text(&self) -> G {
-        G::w(self.b.0)
+        G::w(self.b.addr())
     }
 }
 
 /// A heap scratch buffer of `cch` units.
-fn scratch(cch: usize) -> Option<Block> {
-    Block::new(2 * cch.max(1) as u64)
+fn scratch(cch: usize) -> Option<HeapBlock> {
+    HeapBlock::new(2 * cch.max(1) as u64)
 }
 
 /// `HRESULT PathCchSkipRoot(PCWSTR pszPath, PCWSTR *ppszRootEnd)`
@@ -271,7 +271,7 @@ pub extern "system" fn PathCchCombineEx(out: u64, size: u64, a: u64, b: u64, fla
     let Some(s) = scratch(size) else { return hr::E_OUTOFMEMORY };
     let ta = ca.as_ref().map(Copy::text);
     let tb = cb.as_ref().map(Copy::text);
-    cch::combine_ex(&mut G::w(out), size, ta.as_ref(), tb.as_ref(), flags, &mut G::w(s.0))
+    cch::combine_ex(&mut G::w(out), size, ta.as_ref(), tb.as_ref(), flags, &mut G::w(s.addr()))
 }
 
 /// `HRESULT PathCchAppend(PWSTR pszPath, size_t cchPath, PCWSTR pszMore)`
@@ -297,5 +297,5 @@ pub extern "system" fn PathCchAppendEx(path: u64, size: u64, more: u64, flags: u
     }
     let Some(s) = scratch(size) else { return hr::E_OUTOFMEMORY };
     let tm = cm.as_ref().map(Copy::text);
-    cch::append_ex(&mut G::w(path), size, &c.text(), tm.as_ref(), flags, &mut G::w(s.0))
+    cch::append_ex(&mut G::w(path), size, &c.text(), tm.as_ref(), flags, &mut G::w(s.addr()))
 }

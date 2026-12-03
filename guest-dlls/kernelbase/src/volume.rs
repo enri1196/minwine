@@ -4,14 +4,15 @@
 use guest_common::ptr::{self, addr_of, read_u16, write_u32, write_u64};
 use nt_types::file::fs_class;
 
-use crate::base::{self, Block, FALSE, IoStatus, NtPath, TRUE, Wide, bool_of, err, fail};
+use crate::base::{self, FALSE, IoStatusBlock, NtPath, TRUE, Wide, bool_of, err, fail};
 use crate::fileops::volume_handle;
 use crate::imports;
+use crate::imports::HeapBlock;
 
 /// Query a volume class into a stack buffer.
 fn volume<const N: usize>(h: u64, class: u32) -> Result<[u64; N], u32> {
     let mut b = [0u64; N];
-    let mut iosb = IoStatus::default();
+    let mut iosb = IoStatusBlock::default();
     let s = imports::NtQueryVolumeInformationFile(h, addr_of(&mut iosb), addr_of(&mut b), (8 * N) as u32, class);
     if s != 0 && s != nt_types::NtStatus::BUFFER_OVERFLOW.to_raw() { Err(s) } else { Ok(b) }
 }
@@ -221,16 +222,16 @@ pub extern "system" fn GetVolumeInformationA(
     fs: u64,
     fs_size: u32,
 ) -> u32 {
-    let (Some(r), Some(n), Some(f)) = (Wide::from_ansi(root), Block::new(2 * 64), Block::new(2 * 64)) else {
+    let (Some(r), Some(n), Some(f)) = (Wide::from_ansi(root), HeapBlock::new(2 * 64), HeapBlock::new(2 * 64)) else {
         return fail(err::NOT_ENOUGH_MEMORY);
     };
-    if GetVolumeInformationW(r.ptr(), n.0, 64, serial, max_comp, flags, f.0, 64) == FALSE {
+    if GetVolumeInformationW(r.ptr(), n.addr(), 64, serial, max_comp, flags, f.addr(), 64) == FALSE {
         return FALSE;
     }
     if name != 0 && name_size > 0 {
-        base::to_ansi(n.0, ptr::wcslen(n.0), name, name_size as usize);
+        base::to_ansi(n.addr(), ptr::wcslen(n.addr()), name, name_size as usize);
     }
-    if fs != 0 && base::to_ansi(f.0, ptr::wcslen(f.0), fs, fs_size as usize) > ptr::wcslen(f.0) {
+    if fs != 0 && base::to_ansi(f.addr(), ptr::wcslen(f.addr()), fs, fs_size as usize) > ptr::wcslen(f.addr()) {
         return fail(err::INSUFFICIENT_BUFFER);
     }
     TRUE
@@ -293,11 +294,11 @@ fn path_drive(name: u64) -> Result<u16, u32> {
         return Ok(b'C' as u16);
     }
     let path = NtPath::new(name)?;
-    if path.us.len < 12 {
+    if path.us.length < 12 {
         return Err(nt_types::NtStatus::OBJECT_PATH_NOT_FOUND.to_raw());
     }
-    let drive = read_u16(path.us.buf + 8) & !0x20;
-    if path.us.len >= 12 && matches!(drive, 0x43 | 0x5a) && read_u16(path.us.buf + 10) == b':' as u16 {
+    let drive = read_u16(path.us.buffer.add(4).addr()) & !0x20;
+    if path.us.length >= 12 && matches!(drive, 0x43 | 0x5a) && read_u16(path.us.buffer.add(5).addr()) == b':' as u16 {
         Ok(drive)
     } else {
         Err(nt_types::NtStatus::OBJECT_PATH_NOT_FOUND.to_raw())
@@ -343,7 +344,7 @@ pub extern "system" fn DeviceIoControl(
         }
         return bool_of(s);
     }
-    let mut iosb = IoStatus { status: STATUS_PENDING as u64, information: 0 };
+    let mut iosb = IoStatusBlock { status: STATUS_PENDING as u64, information: 0 };
     let mut s = imports::NtFsControlFile(device, 0, 0, 0, addr_of(&mut iosb), code, input, in_len, output, out_len);
     if s == STATUS_PENDING {
         // An asynchronous handle with no OVERLAPPED: wait on the file.

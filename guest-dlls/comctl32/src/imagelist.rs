@@ -5,7 +5,7 @@
 //! DrawIconEx; masks and transparent pixels are worked on in the
 //! sections' memory.
 
-use crate::imports as im;
+use crate::imports::{self as im, HeapBlock};
 use controls::imagelist as rules;
 use core::sync::atomic::{AtomicU64, Ordering};
 use guest_common::ptr;
@@ -278,10 +278,7 @@ pub extern "system" fn ImageList_Create(cx: i32, cy: i32, flags: u32, initial: i
     if cx <= 0 || cy <= 0 {
         return 0;
     }
-    let block = crate::alloc(8 * WORDS);
-    if block == 0 {
-        return 0;
-    }
+    let Some(block) = HeapBlock::new_zeroed(8 * WORDS) else { return 0 };
     let initial = initial.max(1) as usize;
     let mut l = List {
         cx,
@@ -295,16 +292,18 @@ pub extern "system" fn ImageList_Create(cx: i32, cy: i32, flags: u32, initial: i
         ..List::default()
     };
     if !rebuild(&mut l, None, 0) {
-        crate::free(block);
         return 0;
     }
-    l.save(block);
-    if !crate::register(block) {
-        destroy_bitmaps(&l);
-        crate::free(block);
-        return 0;
+    l.save(block.addr());
+    // The table's, its address the program's HIMAGELIST, until
+    // `ImageList_Destroy`.
+    match crate::LIVE.insert(block) {
+        Ok(h) => h,
+        Err(_) => {
+            destroy_bitmaps(&l);
+            0
+        }
     }
-    block
 }
 
 fn destroy_bitmaps(l: &List) {
@@ -320,12 +319,10 @@ fn destroy_bitmaps(l: &List) {
 pub extern "system" fn ImageList_Destroy(h: u64) -> u32 {
     crate::locked(|| {
         let Some(l) = List::read(h) else { return 0 };
-        if !crate::unregister(h) {
-            return 0;
-        }
+        let Some(block) = crate::LIVE.remove(h) else { return 0 };
         destroy_bitmaps(&l);
         ptr::write_u64(h, 0);
-        crate::free(h);
+        drop(block);
         1
     })
 }
@@ -766,11 +763,11 @@ fn end_drag() {
     let copy = dget(D_LIST);
     dset(D_LIST, 0);
     if let Some(l) = List::read(copy)
-        && crate::unregister(copy)
+        && let Some(block) = crate::LIVE.remove(copy)
     {
         destroy_bitmaps(&l);
         ptr::write_u64(copy, 0);
-        crate::free(copy);
+        drop(block);
     }
 }
 

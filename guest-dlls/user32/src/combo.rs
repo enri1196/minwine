@@ -10,6 +10,7 @@
 //! notifications into CBN_*.
 
 use crate::controls::{fill_brush, invalidate, rect_of, select, send, set_bk_mode, style_of};
+use crate::imports::HeapBlock;
 use crate::listbox as lbm;
 use crate::rect::Rc;
 use crate::{call_e, ptr};
@@ -358,11 +359,11 @@ fn draw_selection(h: u64, st: &State, hdc: u64, brush: u64) {
     if sel >= 0 {
         let n = list_send(st, lbm::LB_GETTEXTLEN, sel as u64, 0);
         if n != CB_ERR
-            && let Some(b) = crate::proc::Buf::new(2 * n + 2)
+            && let Some(b) = crate::proc::buf(2 * n + 2)
         {
-            list_send(st, lbm::LB_GETTEXT, sel as u64, b.0);
+            list_send(st, lbm::LB_GETTEXT, sel as u64, b.addr());
             let mut r = Rc { l: t.l + 2, ..t }.bytes();
-            crate::draw::DrawTextW(hdc, b.0, n as i32, ptr::addr_of(&mut r), 0x20 | 0x4 | 0x800);
+            crate::draw::DrawTextW(hdc, b.addr(), n as i32, ptr::addr_of(&mut r), 0x20 | 0x4 | 0x800);
         }
     }
     crate::controls::set_text_color(hdc, old_text);
@@ -453,13 +454,13 @@ fn edit_from_item(st: &State, i: i32) {
         return;
     }
     let n = if i >= 0 { list_send(st, lbm::LB_GETTEXTLEN, i as u64, 0) } else { CB_ERR };
-    let buf = crate::proc::Buf::new(if n == CB_ERR { 2 } else { 2 * n + 2 });
+    let buf = crate::proc::buf(if n == CB_ERR { 2 } else { 2 * n + 2 });
     let Some(b) = buf else { return };
-    ptr::write_u16(b.0, 0);
+    ptr::write_u16(b.addr(), 0);
     if n != CB_ERR {
-        list_send(st, lbm::LB_GETTEXT, i as u64, b.0);
+        list_send(st, lbm::LB_GETTEXT, i as u64, b.addr());
     }
-    crate::edit::set_text_quiet(st.edit, b.0);
+    crate::edit::set_text_quiet(st.edit, b.addr());
     send(st.edit, crate::edit::EM_SETSEL, 0, ALL);
 }
 
@@ -488,10 +489,10 @@ fn list_from_edit(st: &State) {
     let mut i = -1i64;
     if n > 0
         && n < 0x1_0000
-        && let Some(b) = crate::proc::Buf::new(2 * n + 2)
+        && let Some(b) = crate::proc::buf(2 * n + 2)
     {
-        send(st.edit, WM_GETTEXT, n + 1, b.0);
-        let r = list_send(st, lbm::LB_FINDSTRINGEXACT, u64::MAX, b.0);
+        send(st.edit, WM_GETTEXT, n + 1, b.addr());
+        let r = list_send(st, lbm::LB_FINDSTRINGEXACT, u64::MAX, b.addr());
         if r != CB_ERR {
             i = r as i64;
         }
@@ -624,11 +625,9 @@ fn face_released(h: u64) {
 // ------------------------------------------------------------ creation
 
 fn create(h: u64, cs: u64) -> bool {
-    let b = k_alloc(4 * WORDS as u64);
-    if b == 0 {
-        return false;
-    }
-    crate::SetWindowLongPtrW(h, 0, b);
+    let Some(b) = HeapBlock::new_zeroed(4 * WORDS as u64) else { return false };
+    // The window's until `destroy`.
+    crate::SetWindowLongPtrW(h, 0, b.into_raw());
     let style = style_of(h);
     // The scroll bars are the list's: the combo box keeps none; a list of
     // strings says CBS_HASSTRINGS (run r3 dlg-item-CB style 0x50010203).
@@ -646,10 +645,6 @@ fn create(h: u64, cs: u64) -> bool {
     st.drop_h = (cy - st.face).max(st.face);
     save(h, &st);
     true
-}
-
-fn k_alloc(size: u64) -> u64 {
-    crate::imports::RtlAllocateHeap(crate::imports::GetProcessHeap(), 8, size)
 }
 
 /// WM_CREATE: the edit and the list.
@@ -764,7 +759,7 @@ fn destroy(h: u64) {
         if st.list != 0 && kind(style_of(h)) != CBS_SIMPLE {
             crate::DestroyWindow(st.list);
         }
-        crate::imports::RtlFreeHeap(crate::imports::GetProcessHeap(), 0, block(h));
+        drop(HeapBlock::from_raw(block(h)));
         crate::SetWindowLongPtrW(h, 0, 0);
     }
 }
@@ -1164,10 +1159,10 @@ pub extern "system" fn combo_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             if wp == 0 || lp == 0 {
                 return 0;
             }
-            let Some(b) = crate::proc::Buf::new(2 * n + 2) else { return 0 };
-            list_send(&st, lbm::LB_GETTEXT, sel as u64, b.0);
+            let Some(b) = crate::proc::buf(2 * n + 2) else { return 0 };
+            list_send(&st, lbm::LB_GETTEXT, sel as u64, b.addr());
             let k = n.min(wp - 1);
-            ptr::copy(lp, b.0, 2 * k);
+            ptr::copy(lp, b.addr(), 2 * k);
             ptr::write_u16(lp + 2 * k, 0);
             k
         }

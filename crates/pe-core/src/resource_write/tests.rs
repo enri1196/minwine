@@ -343,7 +343,7 @@ impl Update {
         if emptied_name(&self.table) {
             return Err(1359);
         }
-        let mut order = vec![0u8; 4 * live_count(&self.table)];
+        let mut order = vec![0u32; live_count(&self.table)];
         sort(&self.table, &mut order);
         let n = tree_len(&self.table, &order).unwrap();
         let p = plan(&self.view, n).map_err(|_| 1359u32)?;

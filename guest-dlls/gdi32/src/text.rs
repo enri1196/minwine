@@ -4,38 +4,19 @@
 //! (one UTF-16 unit per byte of a single-byte code page, whose lpDx and
 //! lpnDx entries then match one to one).
 
-use crate::imports as k;
+use crate::imports::{self as k, HeapBlock};
 use crate::{call, call_e, ptr, s};
 use nt_types::window::{self as op, gdi_text as t};
 
 const CLR_INVALID: u32 = 0xFFFF_FFFF;
 const GDI_ERROR: u32 = 0xFFFF_FFFF;
 
-/// A block of the process heap, freed when dropped.
-struct Buf(u64);
-
-impl Drop for Buf {
-    fn drop(&mut self) {
-        if self.0 != 0 {
-            k::RtlFreeHeap(heap(), 0, self.0);
-        }
-    }
-}
-
-/// The process heap: PEB.ProcessHeap.
-fn heap() -> u64 {
-    ptr::read_u64(ptr::read_u64(ptr::teb() + 0x60) + 0x30)
-}
-
 /// `count` bytes of ANSI text as UTF-16 units: the buffer and how many.
-fn widen(text: u64, count: i32) -> Option<(Buf, u64)> {
+fn widen(text: u64, count: i32) -> Option<(HeapBlock, u64)> {
     let n = count.max(0) as u64;
-    let b = Buf(k::RtlAllocateHeap(heap(), 0, 2 * n.max(1)));
-    if b.0 == 0 {
-        return None;
-    }
+    let b = HeapBlock::new(2 * n.max(1))?;
     let mut written = 0u32;
-    if n > 0 && k::RtlMultiByteToUnicodeN(b.0, (2 * n) as u32, ptr::addr_of(&mut written), text, n as u32) != 0 {
+    if n > 0 && k::RtlMultiByteToUnicodeN(b.addr(), (2 * n) as u32, ptr::addr_of(&mut written), text, n as u32) != 0 {
         return None;
     }
     Some((b, u64::from(written / 2)))
@@ -182,7 +163,7 @@ pub extern "system" fn GetTextExtentPoint32A(hdc: u64, text: u64, count: i32, si
         ptr::set_last_error(8);
         return 0;
     };
-    extent(hdc, b.0, n as i32, -1, 0, 0, size)
+    extent(hdc, b.addr(), n as i32, -1, 0, 0, size)
 }
 
 #[unsafe(no_mangle)]
@@ -199,7 +180,7 @@ pub extern "system" fn GetTextExtentExPointA(
         ptr::set_last_error(8);
         return 0;
     };
-    extent(hdc, b.0, n as i32, if fit != 0 { max } else { -1 }, fit, dx, size)
+    extent(hdc, b.addr(), n as i32, if fit != 0 { max } else { -1 }, fit, dx, size)
 }
 
 #[unsafe(no_mangle)]
@@ -234,7 +215,7 @@ pub extern "system" fn ExtTextOutA(
         ptr::set_last_error(8);
         return 0;
     };
-    call(op::GDI_TEXT, &[t::OUT, hdc, s(x), s(y), u64::from(options), rect, b.0, n, dx]) as u32
+    call(op::GDI_TEXT, &[t::OUT, hdc, s(x), s(y), u64::from(options), rect, b.addr(), n, dx]) as u32
 }
 
 #[unsafe(no_mangle)]
@@ -259,7 +240,7 @@ const TRUETYPE_FONTTYPE: u64 = 4;
 
 /// The fonts to enumerate (`ex`: ExW's lfCharSet), as host records of
 /// `t::ENUM_RECORD` bytes, and how many; `None` with the last error set.
-fn fonts(face: u64, ex: Option<u8>) -> Option<(Buf, u64)> {
+fn fonts(face: u64, ex: Option<u8>) -> Option<(Option<HeapBlock>, u64)> {
     let (is_ex, charset) = (u64::from(ex.is_some()), u64::from(ex.unwrap_or(0)));
     let (n, e) = call_e(op::GDI_TEXT, &[t::ENUM, face, 0, 0, is_ex, charset]);
     if e != 0 {
@@ -267,28 +248,28 @@ fn fonts(face: u64, ex: Option<u8>) -> Option<(Buf, u64)> {
         return None;
     }
     if n == 0 {
-        return Some((Buf(0), 0));
+        return Some((None, 0));
     }
-    let b = Buf(k::RtlAllocateHeap(heap(), 0, n * t::ENUM_RECORD));
-    if b.0 == 0 {
+    let Some(b) = HeapBlock::new(n * t::ENUM_RECORD) else {
         ptr::set_last_error(8);
         return None;
-    }
-    let (got, e) = call_e(op::GDI_TEXT, &[t::ENUM, face, b.0, n, is_ex, charset]);
+    };
+    let (got, e) = call_e(op::GDI_TEXT, &[t::ENUM, face, b.addr(), n, is_ex, charset]);
     if e != 0 {
         ptr::set_last_error(e);
         return None;
     }
     // The records written: no more than the buffer holds.
-    Some((b, got.min(n)))
+    Some((Some(b), got.min(n)))
 }
 
 /// Each record to `each` until it returns 0: its value, or 1 when there
 /// was none.
-fn each_font(b: &Buf, n: u64, mut each: impl FnMut(u64) -> i32) -> i32 {
+fn each_font(b: &Option<HeapBlock>, n: u64, mut each: impl FnMut(u64) -> i32) -> i32 {
+    let base = b.as_ref().map_or(0, HeapBlock::addr);
     let mut ret = 1;
     for i in 0..n {
-        ret = each(b.0 + i * t::ENUM_RECORD);
+        ret = each(base + i * t::ENUM_RECORD);
         if ret == 0 {
             break;
         }
@@ -355,7 +336,7 @@ pub extern "system" fn EnumFontFamiliesA(_hdc: u64, face: u64, proc: u64, lparam
         };
         Some(w)
     };
-    let Some((b, n)) = fonts(wide.as_ref().map_or(0, |w| w.0), None) else {
+    let Some((b, n)) = fonts(wide.as_ref().map_or(0, HeapBlock::addr), None) else {
         return 0;
     };
     each_font(&b, n, |rec| {

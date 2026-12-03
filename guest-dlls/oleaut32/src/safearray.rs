@@ -11,7 +11,7 @@ use com::variant::vt;
 use guest_common::ptr::{self, read_u16, read_u32, read_u64, write_u16, write_u32, write_u64};
 
 use crate::bstr;
-use crate::imports as k;
+use crate::imports::HeapBlock;
 use crate::variant;
 
 const FADF_HAVEIID: u16 = 0x40;
@@ -32,20 +32,6 @@ const BOUNDS: u64 = 24;
 
 const IID_IUNKNOWN: [u8; 16] = com::guid::IID_IUNKNOWN;
 const IID_IDISPATCH: [u8; 16] = com::guid::ole(0x0002_0400);
-
-fn heap() -> u64 {
-    k::GetProcessHeap()
-}
-
-fn alloc(n: u64) -> u64 {
-    k::RtlAllocateHeap(heap(), 0x8, n)
-}
-
-fn free(p: u64) {
-    if p != 0 {
-        k::RtlFreeHeap(heap(), 0, p);
-    }
-}
 
 /// The element size and type flags of `t`; `None` for a type an array
 /// cannot hold.
@@ -89,10 +75,10 @@ fn descriptor(t: u16, n: u32, bounds: &[(u32, i32)], inline: bool) -> u64 {
     let total: u64 = bounds.iter().fold(1u64, |a, b| a.saturating_mul(u64::from(b.0)));
     let desc = BOUNDS + 8 * u64::from(n);
     let data = if inline { total.saturating_mul(u64::from(size)) } else { 0 };
-    let block = alloc(PRE + desc + data);
-    if block == 0 {
+    let Some(owner) = HeapBlock::new_zeroed(PRE + desc + data) else {
         return 0;
-    }
+    };
+    let block = owner.addr();
     let psa = block + PRE;
     write_u16(psa + DIMS, n as u16);
     write_u16(psa + FEATURES, flags | if inline { FADF_CREATEVECTOR } else { 0 });
@@ -113,14 +99,14 @@ fn descriptor(t: u16, n: u32, bounds: &[(u32, i32)], inline: bool) -> u64 {
     if inline {
         write_u64(psa + DATA, psa + desc);
     } else {
-        let d = alloc(total.saturating_mul(u64::from(size)).max(1));
-        if d == 0 {
-            free(block);
+        let Some(d) = HeapBlock::new_zeroed(total.saturating_mul(u64::from(size)).max(1)) else {
             return 0;
-        }
-        write_u64(psa + DATA, d);
+        };
+        // The array's until `SafeArrayDestroy`.
+        write_u64(psa + DATA, d.into_raw());
     }
-    psa
+    // The caller's until `SafeArrayDestroy`.
+    owner.into_raw() + PRE
 }
 
 /// `SAFEARRAY *SafeArrayCreate(VARTYPE vt, UINT cDims, SAFEARRAYBOUND *rgsabound)`
@@ -358,9 +344,9 @@ pub extern "system" fn SafeArrayDestroy(psa: u64) -> u32 {
     }
     clear_elements(psa);
     if features(psa) & FADF_CREATEVECTOR == 0 {
-        free(read_u64(psa + DATA));
+        drop(HeapBlock::from_raw(read_u64(psa + DATA)));
     }
-    free(psa - PRE);
+    drop(HeapBlock::from_raw(psa - PRE));
     hr::S_OK
 }
 

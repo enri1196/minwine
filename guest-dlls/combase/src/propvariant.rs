@@ -7,7 +7,7 @@ use com::propvariant::{self as pv, Element, Plan};
 use crate::base;
 use crate::errorinfo::bstr_free;
 use crate::imports as k;
-use crate::memory::CoTaskMemFree;
+use crate::memory::CoTaskBlock;
 use crate::ptr::{self, read_u32, read_u64};
 
 /// A PROPVARIANT's value: the first pointer, the count, the second pointer.
@@ -45,7 +45,7 @@ fn safe_array_destroy() -> u64 {
 /// Free a `CLIPDATA` block's data (its `pClipData` at offset 8).
 fn free_clip_data(clip: u64) {
     if clip != 0 {
-        CoTaskMemFree(read_u64(clip + 8));
+        drop(CoTaskBlock::from_raw(read_u64(clip + 8)));
     }
 }
 
@@ -59,12 +59,12 @@ fn free(v: u64, plan: Plan, depth: u32) {
     match plan {
         Plan::Nothing => {}
         Plan::Bstr => bstr_free(p),
-        Plan::CoTask => CoTaskMemFree(p),
-        Plan::Blob => CoTaskMemFree(read_u64(v + POINTER2)),
+        Plan::CoTask => drop(CoTaskBlock::from_raw(p)),
+        Plan::Blob => drop(CoTaskBlock::from_raw(read_u64(v + POINTER2))),
         Plan::Interface => release(p),
         Plan::ClipData => {
             free_clip_data(p);
-            CoTaskMemFree(p);
+            drop(CoTaskBlock::from_raw(p));
         }
         Plan::SafeArray => {
             if p != 0 {
@@ -75,7 +75,7 @@ fn free(v: u64, plan: Plan, depth: u32) {
             if p != 0 {
                 release(read_u64(p + 16));
             }
-            CoTaskMemFree(p);
+            drop(CoTaskBlock::from_raw(p));
         }
         Plan::Vector { size, each } => {
             let (count, elems) = (u64::from(read_u32(v + VALUE)), read_u64(v + POINTER2));
@@ -85,7 +85,7 @@ fn free(v: u64, plan: Plan, depth: u32) {
                     match each {
                         Element::Nothing => {}
                         Element::Bstr => bstr_free(read_u64(e)),
-                        Element::CoTask => CoTaskMemFree(read_u64(e)),
+                        Element::CoTask => drop(CoTaskBlock::from_raw(read_u64(e))),
                         Element::ClipData => free_clip_data(e),
                         // Each element as PropVariantClear clears it, its
                         // result not kept (Wine's order).
@@ -95,7 +95,7 @@ fn free(v: u64, plan: Plan, depth: u32) {
                     }
                 }
             }
-            CoTaskMemFree(elems);
+            drop(CoTaskBlock::from_raw(elems));
         }
     }
 }

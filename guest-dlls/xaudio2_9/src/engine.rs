@@ -43,7 +43,8 @@ use xaudio2::hr::*;
 use nt_types::window::xaudio2 as sel;
 
 use crate::base::{self, method, release, x, xh};
-use crate::imports as k;
+use crate::com::CoTaskBlock;
+use crate::imports::{self as k, HeapBlock};
 use crate::ptr::{
     self, call1, call2, call3, call9, fetch_add_u32, load_u32, load_u64, read_u16, read_u32, read_u64, store_u32,
     store_u64, write_u32, write_u64,
@@ -190,10 +191,10 @@ pub fn create(out: u64, flags: u32, processor: u32) -> u32 {
     if out == 0 || xaudio2::voice::create_flags(flags).is_err() {
         return XAUDIO2_E_INVALID_CALL;
     }
-    let e = base::alloc(SIZE);
-    if e == 0 {
+    let Some(engine) = HeapBlock::new_zeroed(SIZE) else {
         return E_OUTOFMEMORY;
-    }
+    };
+    let e = engine.addr();
     store_u64(e + VT_XA, VT_XAUDIO2.load(Ordering::Acquire));
     store_u64(e + VT_UNK, VT_UNKNOWN.load(Ordering::Acquire));
     store_u64(e + VT_EXT, VT_EXTENSION.load(Ordering::Acquire));
@@ -203,7 +204,6 @@ pub fn create(out: u64, flags: u32, processor: u32) -> u32 {
     store_u32(e + RUNNING, 1);
     let (h, eid) = x(sel::ENGINE_CREATE, &[u64::from(flags), u64::from(processor), e]);
     if h != S_OK {
-        base::free(e);
         return h;
     }
     store_u64(e + ID, u64::from(eid));
@@ -217,7 +217,6 @@ pub fn create(out: u64, flags: u32, processor: u32) -> u32 {
         xh(sel::ENGINE_RELEASE, &[u64::from(eid)]);
         close(cmd);
         close(buf);
-        base::free(e);
         return E_FAIL;
     }
     k::SetThreadPriority(thread, THREAD_PRIORITY_HIGHEST);
@@ -236,10 +235,11 @@ pub fn create(out: u64, flags: u32, processor: u32) -> u32 {
         close(thread);
         close(cmd);
         close(buf);
-        base::free(e);
         return E_FAIL;
     }
-    write_u64(out, e);
+    // The program's until its last `Release` (or the engine thread's, for a
+    // release from inside a callback): [`free`] takes it back.
+    write_u64(out, engine.into_raw());
     S_OK
 }
 
@@ -304,7 +304,7 @@ extern "system" fn engine_thread(e: u64) -> u32 {
     // The engine ends: the client (its stream drains, D531), the mastering
     // voice's object, then FAudio, outside any pass (D550 item 9).
     release_client(e);
-    base::free(load_u64(e + MASTER));
+    voice::free(load_u64(e + MASTER));
     set_master(e, 0);
     xh(sel::ENGINE_RELEASE, &[id(e)]);
     com::uninit(enumerator);
@@ -313,7 +313,7 @@ extern "system" fn engine_thread(e: u64) -> u32 {
         close(load_u64(e + THREAD));
         close(load_u64(e + CMD_EVENT));
         close(load_u64(e + BUF_EVENT));
-        base::free(e);
+        free(e);
     }
     0
 }
@@ -475,13 +475,15 @@ extern "system" fn cmd_master_create(e: u64, req: u64) -> u64 {
         Ok(c) => c,
         Err(h) => return u64::from(h),
     };
-    let mut mix = 0u64;
-    if call2(method(client, AC_GET_MIX_FORMAT), client, ptr::addr_of(&mut mix)) as u32 != S_OK || mix == 0 {
+    let mut raw = 0u64;
+    let h = call2(method(client, AC_GET_MIX_FORMAT), client, ptr::addr_of(&mut raw)) as u32;
+    // The format is this call's to free.
+    let Some(mix) = CoTaskBlock::from_raw(raw).filter(|_| h == S_OK) else {
         release(client);
         return u64::from(E_FAIL);
-    }
-    let (mix_channels, mix_rate) = (u64::from(read_u16(mix + 2)), u64::from(read_u32(mix + 4)));
-    com::task_free(mix);
+    };
+    let (mix_channels, mix_rate) = (u64::from(read_u16(mix.addr() + 2)), u64::from(read_u32(mix.addr() + 4)));
+    drop(mix);
     let channels = if channels == 0 { mix_channels } else { channels };
     let rate = if rate == 0 { mix_rate } else { rate };
     let details = if virtual_client { u64::from(VIRTUAL_CLIENT_DETAIL) } else { 0 };
@@ -560,7 +562,7 @@ extern "system" fn cmd_master_destroy(e: u64, _arg: u64) -> u64 {
     release_client(e);
     set_master(e, 0);
     store_u32(e + LOST, 0);
-    base::free(m);
+    voice::free(m);
     0
 }
 
@@ -640,7 +642,7 @@ fn engine_release(e: u64) -> u32 {
         // A callback ended the thread (ExitThread): nothing ended the
         // engine, so this thread does.
         release_client(e);
-        base::free(load_u64(e + MASTER));
+        voice::free(load_u64(e + MASTER));
         set_master(e, 0);
         xh(sel::ENGINE_RELEASE, &[id(e)]);
     } else {
@@ -653,8 +655,13 @@ fn engine_release(e: u64) -> u32 {
     close(thread);
     close(load_u64(e + CMD_EVENT));
     close(load_u64(e + BUF_EVENT));
-    base::free(e);
+    free(e);
     0
+}
+
+/// Free the ended engine `e`'s object, which [`create`] made.
+fn free(e: u64) {
+    drop(HeapBlock::from_raw(e));
 }
 
 extern "system" fn cmd_quit(e: u64, _arg: u64) -> u64 {
@@ -854,11 +861,11 @@ extern "system" fn create_mastering_voice(
     let req =
         MasterRequest { device, flags: u64::from(flags), channels: u64::from(channels), rate: u64::from(rate), out };
     let h = run(e, f!(cmd_master_create), core::ptr::from_ref(&req) as u64) as u32;
-    if h != S_OK || fx.count == 0 {
+    if h != S_OK || fx.count() == 0 {
         return h;
     }
     let m = load_u64(e + MASTER);
-    let hc = xh(sel::CHAIN, &[voice::id(m), fx.at, fx.count]);
+    let hc = xh(sel::CHAIN, &[voice::id(m), fx.at(), fx.count()]);
     if hc != S_OK {
         run(e, f!(cmd_master_destroy), 0);
         write_u64(out, 0);
