@@ -53,14 +53,6 @@ pub fn vtable(fns: &[u64]) -> u64 {
     })
 }
 
-/// The address of a function, for a vtable.
-#[macro_export]
-macro_rules! f {
-    ($f:expr) => {
-        $crate::ptr::fn_addr($f as *const ())
-    };
-}
-
 // ------------------------------------------------------------ unloading
 
 /// Objects and class factories alive (DllCanUnloadNow, D460).
@@ -190,24 +182,13 @@ pub fn version_legacy(v: u32) -> u32 {
 
 // ------------------------------------------------------------ the log
 
-/// One `MinwineLog` line (D66).
-fn log(parts: &[&[u8]]) {
-    let mut buf = [0u8; 256];
-    let mut n = 0;
-    for &b in parts.iter().flat_map(|p| p.iter()) {
-        if n < buf.len() {
-            buf[n] = b;
-            n += 1;
-        }
-    }
-    let _ = ptr::gate_call(&RawCall::new(Sysno::MinwineLog, &[buf.as_ptr() as u64, n as u64]));
-}
+use guest_common::log::{Once, log};
 
-static NOTED: AtomicU32 = AtomicU32::new(0);
+static NOTED: Once = Once::new();
 
 /// DirectInput's action mapping asked for (D461): logged once per DLL.
 pub fn action_mapping_absent(method: &str) {
-    if NOTED.fetch_or(1, Ordering::Relaxed) & 1 == 0 {
+    if NOTED.first(1) {
         log(&[
             b"restriction directinput-action-mapping absent: ",
             method.as_bytes(),

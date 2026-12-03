@@ -1,9 +1,7 @@
 //! The shared helpers: the process-lifetime state, the locks, the clock
 //! and the log.
 
-use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-
-use nt_types::{RawCall, Sysno};
+use core::sync::atomic::{AtomicU64, Ordering};
 
 use alloc::boxed::Box;
 
@@ -40,18 +38,8 @@ pub fn now() -> u64 {
     k::RtlGetInterruptTimePrecise(0)
 }
 
-/// One `MinwineLog` line (D66).
-pub fn log(parts: &[&[u8]]) {
-    let mut buf = [0u8; 256];
-    let mut n = 0;
-    for &b in parts.iter().flat_map(|p| p.iter()) {
-        if n < buf.len() {
-            buf[n] = b;
-            n += 1;
-        }
-    }
-    let _ = ptr::gate_call(&RawCall::new(Sysno::MinwineLog, &[buf.as_ptr() as u64, n as u64]));
-}
+use guest_common::log::Once;
+pub use guest_common::log::log;
 
 /// Lines already written: 1 a full timer table, 2 too many period values,
 /// 4 the timer thread's failure; waveOut's (D513): 8 the worker's failure,
@@ -59,19 +47,9 @@ pub fn log(parts: &[&[u8]]) {
 /// streams, 256 the playback rate, 512 too many endpoints; PlaySound's
 /// (D518): 1024 ACM, 2048 a format beyond the audio service, 4096
 /// `SND_SYSTEM`, 8192 its thread's failure.
-static NOTED: AtomicU32 = AtomicU32::new(0);
+static NOTED: Once = Once::new();
 
 /// Log `parts` once per process under `bit`.
 pub fn once(bit: u32, parts: &[&[u8]]) {
-    if NOTED.fetch_or(bit, Ordering::Relaxed) & bit == 0 {
-        log(parts);
-    }
-}
-
-/// The address of a function of the DLL, for `CreateThread` and the pin.
-#[macro_export]
-macro_rules! f {
-    ($f:expr) => {
-        $crate::ptr::fn_addr($f as *const ())
-    };
+    NOTED.log(bit.into(), parts);
 }

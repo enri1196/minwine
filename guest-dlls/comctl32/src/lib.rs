@@ -33,7 +33,6 @@ use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use guest_common::handles::Table;
 use guest_common::ptr;
 use imports::{self as im, HeapBlock};
-use nt_types::{RawCall, Sysno};
 
 // The forwarders of exports.def: `_TrackMouseEvent` is user32's
 // TrackMouseEvent (M9 Task 28, D365, D430).
@@ -83,20 +82,7 @@ extern "system" fn dll_main(instance: u64, reason: u32, _reserved: u64) -> u32 {
 
 // ------------------------------------------------------------ diagnostics
 
-/// One `MinwineLog` line (D66).
-pub(crate) fn log(parts: &[&[u8]]) {
-    let mut buf = [0u8; 256];
-    let mut n = 0;
-    for p in parts {
-        for &b in *p {
-            if n < buf.len() {
-                buf[n] = b;
-                n += 1;
-            }
-        }
-    }
-    let _ = ptr::gate_call(&RawCall::new(Sysno::MinwineLog, &[buf.as_ptr() as u64, n as u64]));
-}
+pub(crate) use guest_common::log::log;
 
 // ------------------------------------------------------------ the version
 

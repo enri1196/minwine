@@ -10,6 +10,9 @@
 
 mod activate;
 mod apt;
+/// `f!(function)`: a function's guest address, for a vtable or a thread.
+pub(crate) use guest_common::fn_addr as f;
+
 mod base;
 mod call;
 mod errorinfo;

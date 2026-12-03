@@ -24,14 +24,6 @@ pub fn vtable(fns: &[u64]) -> u64 {
     })
 }
 
-/// The address of a function, for a vtable.
-#[macro_export]
-macro_rules! f {
-    ($f:expr) => {
-        $crate::ptr::fn_addr($f as *const ())
-    };
-}
-
 /// Method `slot` of the COM object `o`.
 pub fn method(o: u64, slot: usize) -> u64 {
     ptr::read_u64(ptr::read_u64(o) + 8 * slot as u64)
@@ -158,7 +150,7 @@ pub fn status_of(answer: Option<u64>) -> u32 {
 pub fn code_with(answer: Option<u64>, map: fn(u32) -> Option<u32>) -> u32 {
     let st = status_of(answer);
     map(st).unwrap_or_else(|| {
-        if NOTED.fetch_or(2, Ordering::Relaxed) & 2 == 0 {
+        if NOTED.first(2) {
             log(&[b"mmdevapi: operation 114 answered 0x", &hex32(st), b", which has no HRESULT yet (D482)"]);
         }
         hr::E_FAIL
@@ -175,29 +167,17 @@ fn hex32(v: u32) -> [u8; 8] {
 
 // ------------------------------------------------------------ the log
 
-/// One `MinwineLog` line (D66).
-pub fn log(parts: &[&[u8]]) {
-    let mut buf = [0u8; 256];
-    let mut n = 0;
-    for &b in parts.iter().flat_map(|p| p.iter()) {
-        if n < buf.len() {
-            buf[n] = b;
-            n += 1;
-        }
-    }
-    let _ = ptr::gate_call(&RawCall::new(Sysno::MinwineLog, &[buf.as_ptr() as u64, n as u64]));
-}
+use guest_common::log::Once;
+pub use guest_common::log::log;
 
 /// Lines already written: 2 a pending status, 4 lost notifications, 8 the
 /// worker's failure, 16 a left-out stream flag (D483), 64 unmapped session
 /// channel levels, 128 the session enumeration, 256 lost session events
 /// (D489), 512 a process-loopback activation (D493). (1 and 32 were slice
 /// 3's and 4's temporary refusals.)
-static NOTED: AtomicU32 = AtomicU32::new(0);
+static NOTED: Once = Once::new();
 
 /// Log `parts` once per process under `bit`.
 pub fn once(bit: u32, parts: &[&[u8]]) {
-    if NOTED.fetch_or(bit, Ordering::Relaxed) & bit == 0 {
-        log(parts);
-    }
+    NOTED.log(bit.into(), parts);
 }

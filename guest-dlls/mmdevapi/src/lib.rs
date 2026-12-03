@@ -35,6 +35,9 @@ guest_common::explicit_allocators_only!();
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
 
 pub mod activate;
+/// `f!(function)`: a function's guest address, for a vtable or a thread.
+pub(crate) use guest_common::fn_addr as f;
+
 pub mod base;
 pub mod client;
 pub mod collection;

@@ -4,11 +4,6 @@
 
 pub use guest_common::ptr::*;
 
-/// The guest address of a function of the DLL.
-pub fn fn_addr(f: *const ()) -> u64 {
-    f as u64
-}
-
 /// `HRESULT (WINAPI *)(void *, float, BOOL, LPCGUID)`:
 /// `IAudioSessionEvents::OnSimpleVolumeChanged`, whose float goes in XMM1
 /// under the Win64 convention, which [`call4`]'s integer arguments would

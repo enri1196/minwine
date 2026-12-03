@@ -1,8 +1,6 @@
 //! The shared helpers: vtables, window-bridge operation 115, the
 //! locks and the log.
 
-use core::sync::atomic::{AtomicU64, Ordering};
-
 use nt_types::window::{self as op};
 use nt_types::{NtStatus, RawCall, Sysno};
 
@@ -18,14 +16,6 @@ pub fn vtable(fns: &[u64]) -> u64 {
         }
         v.into_raw()
     })
-}
-
-/// The address of a function, for a vtable or a thread.
-#[macro_export]
-macro_rules! f {
-    ($f:expr) => {
-        $crate::ptr::fn_addr($f as *const ())
-    };
 }
 
 /// Method `slot` of the COM object `o`.
@@ -67,38 +57,22 @@ pub fn addr<T>(a: &T) -> u64 {
     core::ptr::from_ref(a) as u64
 }
 
-/// One `MinwineLog` line (D66).
-pub fn log(parts: &[&[u8]]) {
-    let mut buf = [0u8; 256];
-    let mut n = 0;
-    for &b in parts.iter().flat_map(|p| p.iter()) {
-        if n < buf.len() {
-            buf[n] = b;
-            n += 1;
-        }
-    }
-    let _ = ptr::gate_call(&RawCall::new(Sysno::MinwineLog, &[buf.as_ptr() as u64, n as u64]));
-}
+use guest_common::log::Once;
+pub use guest_common::log::log;
 
 /// Restriction lines already written, by bit (see [`absent`]).
-static NOTED: AtomicU64 = AtomicU64::new(0);
+static NOTED: Once = Once::new();
 
 /// `restriction xaudio2-<row> absent: <what>` once per `bit`: a slot or
 /// export of a later slice of Task 34 (each one is listed in the
 /// execution record).
 pub fn absent(bit: u32, row: &[u8], what: &[u8]) {
-    let b = 1u64 << (bit & 63);
-    if NOTED.fetch_or(b, Ordering::Relaxed) & b == 0 {
-        log(&[b"restriction xaudio2-", row, b" absent: ", what, b" (a later slice of M9 Task 34)"]);
-    }
+    NOTED.log(1 << (bit & 63), &[b"restriction xaudio2-", row, b" absent: ", what, b" (a later slice of M9 Task 34)"]);
 }
 
 /// One line of `parts` once per `bit` (a bit of [`NOTED`] that [`absent`]
 /// does not use): a `restriction xaudio2-<row> absent: ...` line of a
 /// recorded difference that stays (D549 item 5, D560).
 pub fn restriction(bit: u32, parts: &[&[u8]]) {
-    let b = 1u64 << (bit & 63);
-    if NOTED.fetch_or(b, Ordering::Relaxed) & b == 0 {
-        log(parts);
-    }
+    NOTED.log(1 << (bit & 63), parts);
 }

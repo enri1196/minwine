@@ -16,6 +16,7 @@
 //!   semaphores (D421), over the arena's fixed address.
 //! - [`heap`]: minwine's allocators (`ProcessHeap`, `SecretHeap`) and the
 //!   owner of a block the guest will free (`HeapBlock`), D673.
+//! - [`log`]: minwine's own log lines (D66).
 //! - [`sync`]: a spin lock for minwine's own state; [`handles`]: the table
 //!   of live objects behind the handles a DLL hands out (D673 item 6).
 
@@ -26,6 +27,7 @@ pub mod handles;
 pub mod heap;
 pub mod imports;
 pub mod intrinsics;
+pub mod log;
 pub mod math;
 pub mod pool;
 pub mod ptr;
@@ -91,6 +93,15 @@ macro_rules! own_entry {
     };
     ($($name:ident),* $(,)?) => {
         $crate::own_entry! { $($name => $name),* }
+    };
+}
+
+/// `f!(function)`: the guest address of a function of the DLL, for a
+/// vtable, a thread or a callback (what five DLLs each defined as `f!`).
+#[macro_export]
+macro_rules! fn_addr {
+    ($f:expr) => {
+        $crate::ptr::fn_addr($f as *const ())
     };
 }
 

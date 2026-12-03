@@ -177,6 +177,11 @@ pub fn teb() -> u64 {
     v
 }
 
+/// The guest address of a function of the DLL (see [`fn_addr!`](crate::fn_addr!)).
+pub fn fn_addr(f: *const ()) -> u64 {
+    f as u64
+}
+
 /// The address of a local, as the guest pointer a syscall stub passes.
 pub fn addr_of<T>(v: &mut T) -> u64 {
     v as *mut T as u64

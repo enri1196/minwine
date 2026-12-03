@@ -37,14 +37,6 @@ pub fn vtable(fns: &[u64]) -> u64 {
     })
 }
 
-/// The address of a function, for a vtable.
-#[macro_export]
-macro_rules! f {
-    ($f:expr) => {
-        $crate::ptr::fn_addr($f as *const ())
-    };
-}
-
 // ------------------------------------------------------------ interfaces
 
 /// Method `slot` of interface pointer `obj`.

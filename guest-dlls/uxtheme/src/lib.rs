@@ -19,7 +19,6 @@ use controls::theme::{self as th, AnimationArgs, Format, Rect};
 use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 use guest_common::ptr;
 use imports as im;
-use nt_types::{RawCall, Sysno};
 
 guest_common::dll_entry!();
 
@@ -42,18 +41,7 @@ const SRCCOPY: u32 = 0x00CC_0020;
 
 // ------------------------------------------------------------ diagnostics
 
-/// One `MinwineLog` line (D66).
-fn log(parts: &[&[u8]]) {
-    let mut buf = [0u8; 256];
-    let mut n = 0;
-    for &b in parts.iter().flat_map(|p| p.iter()) {
-        if n < buf.len() {
-            buf[n] = b;
-            n += 1;
-        }
-    }
-    let _ = ptr::gate_call(&RawCall::new(Sysno::MinwineLog, &[buf.as_ptr() as u64, n as u64]));
-}
+use guest_common::log::log;
 
 /// Diagnostics already written, one bit each.
 static NOTED: AtomicU32 = AtomicU32::new(0);

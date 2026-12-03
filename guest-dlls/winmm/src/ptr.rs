@@ -3,11 +3,6 @@
 
 pub use guest_common::ptr::*;
 
-/// The guest address of a function of the DLL.
-pub fn fn_addr(f: *const ()) -> u64 {
-    f as u64
-}
-
 /// Write `v` into the DLL's own zeroed heap block at `addr` (a table, made
 /// once at attach).
 pub fn init<T>(addr: u64, v: T) {
