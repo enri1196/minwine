@@ -32,7 +32,7 @@ use nt_types::console::{
 };
 use nt_types::{NtStatus, RawCall, Sysno};
 
-use crate::base::{self, FALSE, INVALID_HANDLE_VALUE, IoStatus, TRUE, bool_of, err, fail};
+use crate::base::{self, FALSE, INVALID_HANDLE_VALUE, IoStatusBlock, TRUE, bool_of, err, fail};
 use crate::imports::{self, HeapBlock};
 
 /// Define console functions that fail with `$e`, returning `$r`: D57's
@@ -742,7 +742,7 @@ fn read_console(h: u64, buf: u64, n: u32, read: u64, control: u64, ansi: bool) -
         wakeup = read_u32(control + 8);
     }
     let Some(hdr) = HeapBlock::new((rh::SIZE + 2 * initial) as u64) else { return fail(err::NOT_ENOUGH_MEMORY) };
-    let mut iosb = IoStatus::default();
+    let mut iosb = IoStatusBlock::default();
     write_u32(hdr.addr() + rh::FLAGS as u64, if ansi { rf::ANSI } else { 0 });
     write_u32(hdr.addr() + rh::INITIAL as u64, initial as u32);
     write_u32(hdr.addr() + rh::WAKEUP_MASK as u64, wakeup);
@@ -789,7 +789,7 @@ fn input_records(h: u64, buf: u64, n: u32, count: u64, flags: u32) -> u32 {
     if max > 0 && buf == 0 {
         return fail(err::NOACCESS);
     }
-    let mut iosb = IoStatus::default();
+    let mut iosb = IoStatusBlock::default();
     let mut hdr = [u64::from(flags), addr_of(&mut iosb)];
     let s = call(h, input_op::READ_INPUT, addr_of(&mut hdr), 16, buf, max * INPUT_RECORD_SIZE, 0);
     if !ok(s) {

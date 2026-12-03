@@ -121,8 +121,8 @@ pub extern "system" fn CreateRemoteThreadEx(
     let mut cid = [0u64; 2];
     let list = [8 + 32, th::ATTRIBUTE_CLIENT_ID, 16, addr_of(&mut cid), 0];
     let mut empty = UnicodeString::default();
-    let mut oa = ObjectAttributes::new(&mut empty, 0);
-    oa.name = 0;
+    let mut oa = ObjectAttributes::new(addr_of(&mut empty), 0);
+    oa.object_name = 0;
     if sa != 0 && ptr::read_u32(sa + 16) != 0 {
         oa.attributes = OBJ_INHERIT;
     }
@@ -258,8 +258,8 @@ pub extern "system" fn ResumeThread(h: u64) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn OpenThread(access: u32, inherit_handle: u32, tid: u32) -> u64 {
     let mut empty = UnicodeString::default();
-    let mut oa = ObjectAttributes::new(&mut empty, if inherit_handle != 0 { OBJ_INHERIT } else { 0 });
-    oa.name = 0;
+    let mut oa = ObjectAttributes::new(addr_of(&mut empty), if inherit_handle != 0 { OBJ_INHERIT } else { 0 });
+    oa.object_name = 0;
     let mut cid = [0u64, tid as u64];
     let mut h = 0u64;
     let s = imports::NtOpenThread(addr_of(&mut h), access, addr_of(&mut oa), addr_of(&mut cid));
@@ -453,9 +453,9 @@ fn hresult(s: u32) -> u32 {
 /// `HRESULT SetThreadDescription(HANDLE hThread, PCWSTR lpThreadDescription)`
 #[unsafe(no_mangle)]
 pub extern "system" fn SetThreadDescription(h: u64, text: u64) -> u32 {
-    let mut us = UnicodeString::of(text);
-    us.max = us.len;
-    hresult(imports::NtSetInformationThread(h, th::NAME_INFORMATION, us.addr(), 16))
+    let mut us = base::unicode_string(text);
+    us.maximum_length = us.length;
+    hresult(imports::NtSetInformationThread(h, th::NAME_INFORMATION, addr_of(&mut us), 16))
 }
 
 /// `HRESULT GetThreadDescription(HANDLE hThread, PWSTR *ppszThreadDescription)`: a copy the

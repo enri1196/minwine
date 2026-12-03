@@ -14,6 +14,7 @@
 mod imports;
 
 use guest_common::ptr::{self, addr_of, read_u16, read_u32, write_u32, write_u64};
+use nt_types::abi::{ObjectAttributes, UnicodeString};
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
@@ -460,43 +461,25 @@ pub extern "system" fn RegSaveKeyA(hkey: u64, file: u64, sa: u64) -> u32 {
     k::RegSaveKeyExA(hkey, file, sa, 1)
 }
 
-/// `UNICODE_STRING`.
-#[repr(C)]
-struct UnicodeString {
-    len: u16,
-    max: u16,
-    buf: u64,
-}
-
-/// `OBJECT_ATTRIBUTES`.
-#[repr(C)]
-struct ObjectAttributes {
-    length: u32,
-    root: u64,
-    name: u64,
-    attributes: u32,
-    sd: u64,
-    qos: u64,
-}
-
 /// An NT path from a DOS path, freed on drop.
 struct NtPath(UnicodeString);
 
 impl NtPath {
     fn new(dos: u64) -> Result<NtPath, u32> {
-        let mut p = NtPath(UnicodeString { len: 0, max: 0, buf: 0 });
+        let mut p = NtPath(UnicodeString::default());
         let s = k::RtlDosPathNameToNtPathName_U_WithStatus(dos, addr_of(&mut p.0), 0, 0);
         if s != 0 { Err(k::RtlNtStatusToDosError(s)) } else { Ok(p) }
     }
 
     fn oa(&mut self) -> ObjectAttributes {
-        ObjectAttributes { length: 48, root: 0, name: addr_of(&mut self.0), attributes: 0x40, sd: 0, qos: 0 }
+        // OBJ_CASE_INSENSITIVE.
+        ObjectAttributes::new(addr_of(&mut self.0), 0x40)
     }
 }
 
 impl Drop for NtPath {
     fn drop(&mut self) {
-        if self.0.buf != 0 {
+        if self.0.buffer != 0 {
             k::RtlFreeUnicodeString(addr_of(&mut self.0));
         }
     }

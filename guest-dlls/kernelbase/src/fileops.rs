@@ -10,7 +10,9 @@ use guest_common::ptr::{self, addr_of, read_u16, read_u32, read_u64, write_u32, 
 use nt_types::NtStatus;
 use nt_types::file::{access as acc, attribute, disposition as d, disposition_ex, info_class as ic, options as opt};
 
-use crate::base::{self, IoStatus, NtPath, OBJ_CASE_INSENSITIVE, ObjectAttributes, TRUE, Wide, bool_of, err, fail};
+use crate::base::{
+    self, IoStatusBlock, NtPath, OBJ_CASE_INSENSITIVE, ObjectAttributes, TRUE, Wide, bool_of, err, fail,
+};
 use crate::copy::{COPY_FILE_FAIL_IF_EXISTS, Reporter, copy_file};
 use crate::file;
 use crate::imports;
@@ -22,7 +24,7 @@ const INVALID_FILE_ATTRIBUTES: u32 = u32::MAX;
 /// `NtQueryFullAttributesFile` of a DOS path: FILE_NETWORK_OPEN_INFORMATION.
 fn full_attributes(name: u64) -> Result<[u64; 7], u32> {
     let mut p = NtPath::new(name)?;
-    let mut oa = ObjectAttributes::new(&mut p.us, OBJ_CASE_INSENSITIVE);
+    let mut oa = ObjectAttributes::new(addr_of(&mut p.us), OBJ_CASE_INSENSITIVE);
     let mut info = [0u64; 7];
     let s = imports::NtQueryFullAttributesFile(addr_of(&mut oa), addr_of(&mut info));
     if s != 0 { Err(s) } else { Ok(info) }
@@ -167,8 +169,8 @@ pub extern "system" fn CreateDirectoryW(name: u64, _sa: u64) -> u32 {
         Ok(p) => p,
         Err(s) => return bool_of(s),
     };
-    let mut oa = ObjectAttributes::new(&mut p.us, OBJ_CASE_INSENSITIVE);
-    let (mut h, mut iosb) = (0u64, IoStatus::default());
+    let mut oa = ObjectAttributes::new(addr_of(&mut p.us), OBJ_CASE_INSENSITIVE);
+    let (mut h, mut iosb) = (0u64, IoStatusBlock::default());
     let s = imports::NtCreateFile(
         addr_of(&mut h),
         acc::FILE_LIST_DIRECTORY | acc::SYNCHRONIZE,
@@ -237,7 +239,7 @@ pub extern "system" fn MoveFileWithProgressW(from: u64, to: u64, progress: u64, 
             return bool_of(s);
         }
     };
-    let n = target.us.len as u64;
+    let n = target.us.length as u64;
     let Some(info) = HeapBlock::new(20 + n) else {
         base::close(h);
         return fail(err::NOT_ENOUGH_MEMORY);
@@ -245,7 +247,7 @@ pub extern "system" fn MoveFileWithProgressW(from: u64, to: u64, progress: u64, 
     ptr::fill(info.addr(), 20, 0);
     ptr::write_u8(info.addr(), (flags & MOVEFILE_REPLACE_EXISTING != 0) as u8);
     write_u32(info.addr() + 16, n as u32);
-    ptr::copy(info.addr() + 20, target.us.buf, n);
+    ptr::copy(info.addr() + 20, target.us.buffer, n);
     let s = file::set_info(h, ic::FILE_RENAME_INFORMATION, info.addr(), (20 + n) as u32);
     base::close(h);
     if s == NtStatus::NOT_SAME_DEVICE.to_raw() && flags & MOVEFILE_COPY_ALLOWED != 0 {
@@ -574,8 +576,8 @@ pub extern "system" fn GetCurrentDirectoryA(size: u32, buffer: u64) -> u32 {
 /// `BOOL SetCurrentDirectoryW(LPCWSTR lpPathName)`
 #[unsafe(no_mangle)]
 pub extern "system" fn SetCurrentDirectoryW(name: u64) -> u32 {
-    let mut us = base::UnicodeString::of(name);
-    bool_of(imports::RtlSetCurrentDirectory_U(us.addr()))
+    let mut us = base::unicode_string(name);
+    bool_of(imports::RtlSetCurrentDirectory_U(addr_of(&mut us)))
 }
 
 /// `BOOL SetCurrentDirectoryA(LPCSTR lpPathName)`

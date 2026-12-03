@@ -19,7 +19,7 @@
 //! [`cng::config::open`] (D639 item 5).
 
 use crate::imports::{self as im, HeapBlock};
-use crate::{ObjectAttributes, UnicodeString, ptr};
+use crate::ptr;
 use alloc::vec::Vec;
 use cng::config::block::Block;
 use cng::config::ops::{self, Action, Buffer, Query, deliver};
@@ -27,6 +27,7 @@ use cng::config::resolve::{self, Request};
 use cng::config::{self, Image, Interface, OBJECT_NAME_NOT_FOUND, Registration, Registry, W};
 use cng::status::*;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use nt_types::abi::{AnsiString, ObjectAttributes, UnicodeString};
 
 const KEY_QUERY_VALUE: u32 = 0x1;
 const KEY_SET_VALUE: u32 = 0x2;
@@ -89,8 +90,8 @@ fn open(path: &[&[u16]], access: u32) -> Result<Key, u32> {
     if name.len() * 2 > usize::from(u16::MAX - 1) {
         return Err(OBJECT_NAME_NOT_FOUND);
     }
-    let mut us = UnicodeString::of(&name);
-    let mut oa = ObjectAttributes::named(&mut us);
+    let mut us = UnicodeString::counted(name.as_ptr() as u64, name.len());
+    let mut oa = ObjectAttributes::new(ptr::addr_of(&mut us), OBJ_CASE_INSENSITIVE);
     let mut h = 0u64;
     match im::NtOpenKey(ptr::addr_of(&mut h), access, ptr::addr_of(&mut oa)) {
         SUCCESS => Ok(Key(h)),
@@ -100,7 +101,7 @@ fn open(path: &[&[u16]], access: u32) -> Result<Key, u32> {
 
 /// The value `name` of the open key `key` (`None` when absent).
 fn query_value(key: u64, name: &[u16]) -> Result<Option<(u32, Vec<u8>)>, u32> {
-    let mut us = UnicodeString::of(name);
+    let mut us = UnicodeString::counted(name.as_ptr() as u64, name.len());
     let mut buf: Vec<u8> = alloc::vec![0; 512];
     loop {
         let mut got = 0u32;
@@ -133,14 +134,6 @@ pub struct NtLoader {
     pub flags: u32,
 }
 
-/// `ANSI_STRING`.
-#[repr(C)]
-struct AnsiString {
-    length: u16,
-    maximum: u16,
-    buffer: u64,
-}
-
 impl cng::config::open::Loader for NtLoader {
     /// `<NtSystemRoot>\System32\<name>` by full path (D643): the system
     /// directory only, never the program's or the search path.
@@ -149,7 +142,7 @@ impl cng::config::open::Loader for NtLoader {
         let mut path: Vec<u16> = (0..).map(|i| ptr::read_u16(root + 2 * i)).take_while(|&c| c != 0).collect();
         path.extend(r"\System32\".encode_utf16());
         path.extend_from_slice(name);
-        let mut us = UnicodeString::of(&path);
+        let mut us = UnicodeString::counted(path.as_ptr() as u64, path.len());
         let mut h = 0u64;
         match im::LdrLoadDll(0, 0, ptr::addr_of(&mut us), ptr::addr_of(&mut h)) {
             SUCCESS => Ok(h),
@@ -157,7 +150,8 @@ impl cng::config::open::Loader for NtLoader {
         }
     }
     fn export(&mut self, module: u64, name: &str) -> Option<u64> {
-        let mut a = AnsiString { length: name.len() as u16, maximum: name.len() as u16, buffer: name.as_ptr() as u64 };
+        let mut a =
+            AnsiString { length: name.len() as u16, maximum_length: name.len() as u16, buffer: name.as_ptr() as u64 };
         let mut addr = 0u64;
         let st = im::LdrGetProcedureAddress(module, ptr::addr_of(&mut a), 0, ptr::addr_of(&mut addr));
         (st == SUCCESS && addr != 0).then_some(addr)
@@ -217,8 +211,8 @@ impl Registry for NtRegistry {
     }
 
     fn create(&mut self, path: &[&[u16]]) -> Result<(), u32> {
-        let mut us = UnicodeString::of(&ROOT);
-        let mut oa = ObjectAttributes::named(&mut us);
+        let mut us = UnicodeString::counted(ROOT.as_ptr() as u64, ROOT.len());
+        let mut oa = ObjectAttributes::new(ptr::addr_of(&mut us), OBJ_CASE_INSENSITIVE);
         let mut h = 0u64;
         let st = im::NtCreateKey(ptr::addr_of(&mut h), KEY_ALL_ACCESS, ptr::addr_of(&mut oa), 0, 0, 0, 0);
         if st != SUCCESS {
@@ -226,15 +220,9 @@ impl Registry for NtRegistry {
         }
         let mut parent = Key(h);
         for c in path.iter().flat_map(|c| c.split(|&u| u == u16::from(b'\\'))) {
-            let mut us = UnicodeString::of(c);
-            let mut oa = ObjectAttributes {
-                length: core::mem::size_of::<ObjectAttributes>() as u32,
-                root: parent.0,
-                name: ptr::addr_of(&mut us),
-                attributes: OBJ_CASE_INSENSITIVE,
-                security_descriptor: 0,
-                security_qos: 0,
-            };
+            let mut us = UnicodeString::counted(c.as_ptr() as u64, c.len());
+            let oa = ObjectAttributes::new(ptr::addr_of(&mut us), OBJ_CASE_INSENSITIVE);
+            let mut oa = ObjectAttributes { root_directory: parent.0, ..oa };
             let mut h = 0u64;
             let st = im::NtCreateKey(ptr::addr_of(&mut h), KEY_ALL_ACCESS, ptr::addr_of(&mut oa), 0, 0, 0, 0);
             if st != SUCCESS {
@@ -247,7 +235,7 @@ impl Registry for NtRegistry {
 
     fn set(&mut self, path: &[&[u16]], name: &[u16], ty: u32, data: &[u8]) -> Result<(), u32> {
         let k = open(path, KEY_SET_VALUE)?;
-        let mut us = UnicodeString::of(name);
+        let mut us = UnicodeString::counted(name.as_ptr() as u64, name.len());
         match im::NtSetValueKey(k.0, ptr::addr_of(&mut us), 0, ty, data.as_ptr() as u64, data.len() as u32) {
             SUCCESS => Ok(()),
             e => Err(e),
@@ -256,7 +244,7 @@ impl Registry for NtRegistry {
 
     fn delete_value(&mut self, path: &[&[u16]], name: &[u16]) -> Result<(), u32> {
         let k = open(path, KEY_SET_VALUE)?;
-        let mut us = UnicodeString::of(name);
+        let mut us = UnicodeString::counted(name.as_ptr() as u64, name.len());
         match im::NtDeleteValueKey(k.0, ptr::addr_of(&mut us)) {
             SUCCESS => Ok(()),
             e => Err(e),
@@ -315,8 +303,8 @@ impl Registry for NtRegistry {
     }
 
     fn policy(&mut self) -> Result<Option<(u32, Vec<u8>)>, u32> {
-        let mut us = UnicodeString::of(&POLICY);
-        let mut oa = ObjectAttributes::named(&mut us);
+        let mut us = UnicodeString::counted(POLICY.as_ptr() as u64, POLICY.len());
+        let mut oa = ObjectAttributes::new(ptr::addr_of(&mut us), OBJ_CASE_INSENSITIVE);
         let mut h = 0u64;
         match im::NtOpenKey(ptr::addr_of(&mut h), KEY_QUERY_VALUE, ptr::addr_of(&mut oa)) {
             SUCCESS => {}
@@ -350,8 +338,8 @@ fn writer_lock() -> Result<u64, u32> {
     if h != 0 {
         return Ok(h);
     }
-    let mut us = UnicodeString::of(&MUTANT);
-    let mut oa = ObjectAttributes::named(&mut us);
+    let mut us = UnicodeString::counted(MUTANT.as_ptr() as u64, MUTANT.len());
+    let mut oa = ObjectAttributes::new(ptr::addr_of(&mut us), OBJ_CASE_INSENSITIVE);
     oa.attributes = OBJ_OPENIF;
     let mut m = 0u64;
     let st = im::NtCreateMutant(ptr::addr_of(&mut m), MUTANT_ALL_ACCESS, ptr::addr_of(&mut oa), 0);

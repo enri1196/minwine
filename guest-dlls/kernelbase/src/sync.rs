@@ -128,13 +128,13 @@ pub(crate) fn create_named(name: u64, attributes: u32, create: impl FnOnce(u64, 
     let s = match n.as_mut() {
         Some(n) => {
             // Case-sensitive, as on Windows (D536).
-            let mut oa = ObjectAttributes::new(&mut n.us, attributes | OBJ_OPENIF);
+            let mut oa = ObjectAttributes::new(addr_of(&mut n.us), attributes | OBJ_OPENIF);
             create(addr_of(&mut h), addr_of(&mut oa))
         }
         None if attributes != 0 => {
             let mut empty = UnicodeString::default();
-            let mut oa = ObjectAttributes::new(&mut empty, attributes);
-            oa.name = 0;
+            let mut oa = ObjectAttributes::new(addr_of(&mut empty), attributes);
+            oa.object_name = 0;
             create(addr_of(&mut h), addr_of(&mut oa))
         }
         None => create(addr_of(&mut h), 0),
@@ -170,7 +170,7 @@ pub(crate) fn open_named(name: u64, inherit_handle: u32, open: impl FnOnce(u64, 
     };
     // Case-sensitive, as on Windows (D536).
     let attributes = if inherit_handle != 0 { OBJ_INHERIT } else { 0 };
-    let mut oa = ObjectAttributes::new(&mut n.us, attributes);
+    let mut oa = ObjectAttributes::new(addr_of(&mut n.us), attributes);
     let mut h = 0u64;
     let s = open(addr_of(&mut h), addr_of(&mut oa));
     if s != 0 {

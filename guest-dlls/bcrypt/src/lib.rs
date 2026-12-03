@@ -60,6 +60,7 @@ use cng::status::*;
 use cng::{fips, object, random, tag};
 use core::sync::atomic::{AtomicU64, Ordering};
 use imports::{self as im, HeapBlock, SecretBlock};
+use nt_types::abi::{ObjectAttributes, UnicodeString};
 
 guest_common::dll_entry!();
 
@@ -100,45 +101,6 @@ static PROVIDER: [u32; 4] = [tag::PROVIDER, 0, 0, 0];
 
 /// The process's `\Device\CNG` handle, 0 until the first BCryptGenRandom.
 static DEVICE: AtomicU64 = AtomicU64::new(0);
-
-/// `UNICODE_STRING`.
-#[repr(C)]
-struct UnicodeString {
-    length: u16,
-    maximum: u16,
-    buffer: u64,
-}
-
-impl UnicodeString {
-    fn of(units: &[u16]) -> UnicodeString {
-        let n = (2 * units.len()) as u16;
-        UnicodeString { length: n, maximum: n, buffer: units.as_ptr() as u64 }
-    }
-}
-
-/// `OBJECT_ATTRIBUTES`.
-#[repr(C)]
-struct ObjectAttributes {
-    length: u32,
-    root: u64,
-    name: u64,
-    attributes: u32,
-    security_descriptor: u64,
-    security_qos: u64,
-}
-
-impl ObjectAttributes {
-    fn named(name: &mut UnicodeString) -> ObjectAttributes {
-        ObjectAttributes {
-            length: core::mem::size_of::<ObjectAttributes>() as u32,
-            root: 0,
-            name: ptr::addr_of(name),
-            attributes: OBJ_CASE_INSENSITIVE,
-            security_descriptor: 0,
-            security_qos: 0,
-        }
-    }
-}
 
 /// The busy word of hash or key object `h`, held until the guard drops:
 /// its state changes, and copies of it are taken, under the word.
@@ -502,8 +464,8 @@ fn device() -> Result<u64, u32> {
     if h != 0 {
         return Ok(h);
     }
-    let mut name = UnicodeString::of(&CNG_DEVICE);
-    let mut oa = ObjectAttributes::named(&mut name);
+    let mut name = UnicodeString::counted(CNG_DEVICE.as_ptr() as u64, CNG_DEVICE.len());
+    let mut oa = ObjectAttributes::new(ptr::addr_of(&mut name), OBJ_CASE_INSENSITIVE);
     let mut iosb = [0u64; 2];
     let mut opened = 0u64;
     let st = im::NtOpenFile(
@@ -586,13 +548,13 @@ pub extern "system" fn BCryptGenRandom(h: u64, buffer: u64, len: u32, flags: u32
 /// The policy's value: 1 if `Enabled` is a nonzero REG_DWORD, else 0 (an
 /// absent key or value included).
 fn fips_policy() -> u8 {
-    let mut key_name = UnicodeString::of(&FIPS_KEY);
-    let mut oa = ObjectAttributes::named(&mut key_name);
+    let mut key_name = UnicodeString::counted(FIPS_KEY.as_ptr() as u64, FIPS_KEY.len());
+    let mut oa = ObjectAttributes::new(ptr::addr_of(&mut key_name), OBJ_CASE_INSENSITIVE);
     let mut key = 0u64;
     if im::NtOpenKey(ptr::addr_of(&mut key), KEY_QUERY_VALUE, ptr::addr_of(&mut oa)) != SUCCESS {
         return 0;
     }
-    let mut value = UnicodeString::of(&FIPS_VALUE);
+    let mut value = UnicodeString::counted(FIPS_VALUE.as_ptr() as u64, FIPS_VALUE.len());
     // KEY_VALUE_PARTIAL_INFORMATION: TitleIndex, Type, DataLength, Data.
     let mut info = [0u8; 32];
     let mut got = 0u32;

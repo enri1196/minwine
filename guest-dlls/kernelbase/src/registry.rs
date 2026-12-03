@@ -14,7 +14,7 @@ use guest_common::ptr::{
 use nt_types::registry::{access as ka, key_class as kc, options as ko, value_class as vc, value_type as ty};
 use nt_types::{NtStatus, RawCall, Sysno};
 
-use crate::base::{self, IoStatus, NtPath, OBJ_CASE_INSENSITIVE, OBJ_INHERIT, ObjectAttributes, UnicodeString};
+use crate::base::{self, IoStatusBlock, NtPath, OBJ_CASE_INSENSITIVE, OBJ_INHERIT, ObjectAttributes, UnicodeString};
 use crate::imports::{self, HeapBlock};
 
 /// Win32 errors these functions return.
@@ -158,8 +158,8 @@ fn ascii(s: &str) -> Buf {
 /// `NtOpenKeyEx(root\name)`.
 pub fn nt_open(root: u64, name: (u64, usize), access: u32, options: u32) -> Result<u64, u32> {
     let mut us = UnicodeString::counted(name.0, name.1);
-    let mut oa = ObjectAttributes::new(&mut us, OBJ_CASE_INSENSITIVE);
-    oa.root = root;
+    let mut oa = ObjectAttributes::new(addr_of(&mut us), OBJ_CASE_INSENSITIVE);
+    oa.root_directory = root;
     let mut h = 0u64;
     let s = imports::NtOpenKeyEx(addr_of(&mut h), access, addr_of(&mut oa), options);
     if s == 0 { Ok(h) } else { Err(s) }
@@ -177,11 +177,11 @@ fn nt_create(root: u64, name: (u64, usize), access: u32, options: u32, class: u6
             attributes |= OBJ_INHERIT;
         }
     }
-    let mut oa = ObjectAttributes::new(&mut us, attributes);
-    oa.root = root;
+    let mut oa = ObjectAttributes::new(addr_of(&mut us), attributes);
+    oa.root_directory = root;
     oa.security_descriptor = sd;
-    let mut cls = UnicodeString::of(class);
-    let class = if class == 0 { 0 } else { cls.addr() };
+    let mut cls = base::unicode_string(class);
+    let class = if class == 0 { 0 } else { addr_of(&mut cls) };
     let (mut h, mut disp) = (0u64, 0u32);
     let s = imports::NtCreateKey(addr_of(&mut h), access, addr_of(&mut oa), 0, class, options, addr_of(&mut disp));
     if s == 0 { Ok((h, disp)) } else { Err(s) }
@@ -192,7 +192,7 @@ fn nt_create(root: u64, name: (u64, usize), access: u32, options: u32, class: u6
 fn info(h: u64, index: Option<u32>, class: u32, value: Option<&mut UnicodeString>, of_value: bool) -> Result<Buf, u32> {
     let mut b = Buf::with(512).ok_or(NtStatus::NO_MEMORY.0)?;
     let name = match value {
-        Some(v) => v.addr(),
+        Some(v) => addr_of(v),
         None => 0,
     };
     loop {
@@ -219,7 +219,7 @@ fn info(h: u64, index: Option<u32>, class: u32, value: Option<&mut UnicodeString
 
 /// A value's type and data: `(type, buffer, data offset, data length)`.
 fn value(h: u64, name: u64) -> Result<(u32, Buf, usize, usize), u32> {
-    let mut us = UnicodeString::of(name);
+    let mut us = base::unicode_string(name);
     let b = info(h, None, vc::PARTIAL, Some(&mut us), true)?;
     let (t, n) = (read_u32(b.p() + 4), read_u32(b.p() + 8) as usize);
     Ok((t, b, 12, n))
@@ -745,12 +745,12 @@ pub extern "system" fn RegDeleteKeyExW(hkey: u64, sub: u64, sam: u32, reserved: 
 /// Delete value `name` of `k`; an HKCR user key's falls back to the
 /// machine half's (D307).
 fn delete_value(k: Key, name: u64) -> u32 {
-    let mut us = UnicodeString::of(name);
-    let s = imports::NtDeleteValueKey(k.h, us.addr());
+    let mut us = base::unicode_string(name);
+    let s = imports::NtDeleteValueKey(k.h, addr_of(&mut us));
     if s == NOT_FOUND
         && let Some(m) = counterpart(k, ka::SET_VALUE)
     {
-        let s = imports::NtDeleteValueKey(m, us.addr());
+        let s = imports::NtDeleteValueKey(m, addr_of(&mut us));
         base::close(m);
         return st(s);
     }
@@ -805,7 +805,7 @@ fn clear(h: u64) -> u32 {
             Err(s) => return st(s),
         };
         let mut us = UnicodeString::counted(b.p() + 12, read_u32(b.p() + 8) as usize / 2);
-        let s = imports::NtDeleteValueKey(h, us.addr());
+        let s = imports::NtDeleteValueKey(h, addr_of(&mut us));
         if s != 0 {
             return st(s);
         }
@@ -848,8 +848,8 @@ pub extern "system" fn RegSetValueExW(hkey: u64, name: u64, reserved: u32, t: u3
 }
 
 pub fn set_value(h: u64, name: u64, t: u32, data: u64, size: u32) -> u32 {
-    let mut us = UnicodeString::of(name);
-    st(imports::NtSetValueKey(h, us.addr(), 0, t, data, size))
+    let mut us = base::unicode_string(name);
+    st(imports::NtSetValueKey(h, addr_of(&mut us), 0, t, data, size))
 }
 
 /// `LSTATUS RegSetKeyValueW(HKEY hKey, LPCWSTR lpSubKey, LPCWSTR lpValueName, DWORD dwType,
@@ -1089,7 +1089,7 @@ pub extern "system" fn RegQueryMultipleValuesW(hkey: u64, list: u64, count: u32,
     let strings = tab.p() + 24 * n as u64;
     for i in 0..n {
         let name = read_u64(list + 32 * i as u64);
-        let mut us = UnicodeString::of(name);
+        let mut us = base::unicode_string(name);
         copy(strings + 16 * i as u64, addr_of(&mut us), 16);
         write_u64(tab.p() + 24 * i as u64, strings + 16 * i as u64);
     }
@@ -1463,7 +1463,7 @@ fn copy_tree(src: u64, dst: u64) -> u32 {
         let mut us = UnicodeString::counted(b.p() + 20, read_u32(b.p() + 16) as usize / 2);
         let s = imports::NtSetValueKey(
             dst,
-            us.addr(),
+            addr_of(&mut us),
             0,
             read_u32(b.p() + 4),
             b.p() + read_u32(b.p() + 8) as u64,
@@ -1541,7 +1541,7 @@ pub extern "system" fn RegNotifyChangeKeyValue(
         Err(x) => return x,
     };
     let filter = filter & !nt_types::registry::notify::THREAD_AGNOSTIC;
-    let mut local = IoStatus::default();
+    let mut local = IoStatusBlock::default();
     let iosb = if asynchronous != 0 { NOTIFY_IOSB.as_ptr() as u64 } else { addr_of(&mut local) };
     let s =
         imports::NtNotifyChangeKey(k.h, event, 0, 0, iosb, filter, (tree != 0) as u8, 0, 0, (asynchronous != 0) as u8);
@@ -1583,7 +1583,7 @@ pub extern "system" fn RegSetKeySecurity(hkey: u64, info: u32, sd: u64) -> u32 {
 
 /// An `OBJECT_ATTRIBUTES` over the NT path of DOS path `file`.
 fn file_oa(p: &mut NtPath) -> ObjectAttributes {
-    ObjectAttributes::new(&mut p.us, OBJ_CASE_INSENSITIVE)
+    ObjectAttributes::new(addr_of(&mut p.us), OBJ_CASE_INSENSITIVE)
 }
 
 /// `LSTATUS RegLoadKeyW(HKEY hKey, LPCWSTR lpSubKey, LPCWSTR lpFile)`: the
@@ -1605,7 +1605,7 @@ pub extern "system" fn RegLoadKeyW(hkey: u64, sub: u64, file: u64) -> u32 {
         return e::NOT_ENOUGH_MEMORY;
     };
     let mut tus = target.us();
-    let mut toa = ObjectAttributes::new(&mut tus, OBJ_CASE_INSENSITIVE);
+    let mut toa = ObjectAttributes::new(addr_of(&mut tus), OBJ_CASE_INSENSITIVE);
     let mut p = match NtPath::new(file) {
         Ok(p) => p,
         Err(s) => return st(s),
@@ -1639,7 +1639,7 @@ pub extern "system" fn RegLoadAppKeyW(file: u64, out: u64, sam: u32, options: u3
     }
     target.push_u16(b'}' as u16);
     let mut tus = target.us();
-    let mut toa = ObjectAttributes::new(&mut tus, OBJ_CASE_INSENSITIVE);
+    let mut toa = ObjectAttributes::new(addr_of(&mut tus), OBJ_CASE_INSENSITIVE);
     let mut p = match NtPath::new(file) {
         Ok(p) => p,
         Err(s) => return st(s),
@@ -1660,7 +1660,7 @@ pub extern "system" fn RegLoadAppKeyW(file: u64, out: u64, sam: u32, options: u3
 fn hive_file(file: u64, write: bool) -> Result<u64, u32> {
     let mut p = NtPath::new(file)?;
     let mut oa = file_oa(&mut p);
-    let (mut h, mut iosb) = (0u64, IoStatus::default());
+    let (mut h, mut iosb) = (0u64, IoStatusBlock::default());
     // GENERIC_WRITE or GENERIC_READ with SYNCHRONIZE; FILE_CREATE or
     // FILE_OPEN; synchronous, not a directory.
     let (access, disposition) = if write { (0x4000_0000, 2) } else { (0x8000_0000, 1) };

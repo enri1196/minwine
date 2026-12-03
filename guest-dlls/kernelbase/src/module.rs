@@ -24,9 +24,9 @@ pub extern "system" fn GetModuleHandleW(name: u64) -> u64 {
     if name == 0 {
         return exe_base();
     }
-    let mut us = UnicodeString::of(name);
+    let mut us = base::unicode_string(name);
     let mut h = 0u64;
-    let s = imports::LdrGetDllHandle(0, 0, us.addr(), addr_of(&mut h));
+    let s = imports::LdrGetDllHandle(0, 0, addr_of(&mut us), addr_of(&mut h));
     if s != 0 {
         base::nt_error(s);
         return 0;
@@ -172,9 +172,9 @@ fn load_from_user_dirs(name: u64, search: u32, dont_resolve: bool) -> Result<Opt
             }
         }
         put(0);
-        let mut us = UnicodeString::of(buf.addr());
+        let mut us = base::unicode_string(buf.addr());
         let mut h = 0u64;
-        let s = imports::LdrLoadDll(0, chars_ptr, us.addr(), addr_of(&mut h));
+        let s = imports::LdrLoadDll(0, chars_ptr, addr_of(&mut us), addr_of(&mut h));
         if s == 0 {
             return Ok(Some(h));
         }
@@ -224,7 +224,7 @@ pub extern "system" fn LoadLibraryExW(name: u64, file: u64, flags: u32) -> u64 {
     } else {
         None
     };
-    let mut us = UnicodeString::of(full.as_ref().map_or(name, |b| b.addr()));
+    let mut us = base::unicode_string(full.as_ref().map_or(name, |b| b.addr()));
     let search = match flags & SEARCH_FLAGS {
         0 => DEFAULT_DIRS.load(Ordering::Relaxed),
         f => f,
@@ -241,7 +241,7 @@ pub extern "system" fn LoadLibraryExW(name: u64, file: u64, flags: u32) -> u64 {
     let mut chars = if flags & DONT_RESOLVE_DLL_REFERENCES != 0 { 2u32 } else { 0 };
     let chars_ptr = if chars != 0 { addr_of(&mut chars) } else { 0 };
     let mut h = 0u64;
-    let s = imports::LdrLoadDll(path, chars_ptr, us.addr(), addr_of(&mut h));
+    let s = imports::LdrLoadDll(path, chars_ptr, addr_of(&mut us), addr_of(&mut h));
     if s != 0 {
         base::nt_error(s);
         return 0;
@@ -308,8 +308,8 @@ pub extern "system" fn GetProcAddress(module: u64, name: u64) -> u64 {
     } else {
         // An ANSI_STRING.
         let n = ptr::strlen(name).min(0xFFFE) as u16;
-        let mut a = UnicodeString { len: n, max: n + 1, buf: name };
-        imports::LdrGetProcedureAddress(module, a.addr(), 0, addr_of(&mut addr))
+        let mut a = UnicodeString { length: n, maximum_length: n + 1, buffer: name };
+        imports::LdrGetProcedureAddress(module, addr_of(&mut a), 0, addr_of(&mut addr))
     };
     if s != 0 {
         base::nt_error(s);

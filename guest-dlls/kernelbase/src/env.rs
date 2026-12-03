@@ -14,18 +14,18 @@ use crate::imports::{self, HeapBlock};
 /// length without the NUL, or the size needed with it.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetEnvironmentVariableW(name: u64, buffer: u64, size: u32) -> u32 {
-    let mut n = UnicodeString::of(name);
+    let mut n = base::unicode_string(name);
     let max = (size as u64 * 2).min(0xFFFE) as u16;
-    let mut v = UnicodeString { len: 0, max, buf: buffer };
-    let s = imports::RtlQueryEnvironmentVariable_U(0, n.addr(), v.addr());
+    let mut v = UnicodeString { length: 0, maximum_length: max, buffer };
+    let s = imports::RtlQueryEnvironmentVariable_U(0, addr_of(&mut n), addr_of(&mut v));
     if s == NtStatus::BUFFER_TOO_SMALL.to_raw() {
-        return v.len as u32 / 2 + 1;
+        return v.length as u32 / 2 + 1;
     }
     if s != 0 {
         base::nt_error(s);
         return 0;
     }
-    let len = v.len as u32 / 2;
+    let len = v.length as u32 / 2;
     if len >= size {
         return len + 1;
     }
@@ -50,10 +50,10 @@ pub extern "system" fn GetEnvironmentVariableA(name: u64, buffer: u64, size: u32
 /// `BOOL SetEnvironmentVariableW(LPCWSTR lpName, LPCWSTR lpValue)`: NULL removes it.
 #[unsafe(no_mangle)]
 pub extern "system" fn SetEnvironmentVariableW(name: u64, value: u64) -> u32 {
-    let mut n = UnicodeString::of(name);
-    let mut v = UnicodeString::of(value);
-    let vp = if value == 0 { 0 } else { v.addr() };
-    bool_of(imports::RtlSetEnvironmentVariable(0, n.addr(), vp))
+    let mut n = base::unicode_string(name);
+    let mut v = base::unicode_string(value);
+    let vp = if value == 0 { 0 } else { addr_of(&mut v) };
+    bool_of(imports::RtlSetEnvironmentVariable(0, addr_of(&mut n), vp))
 }
 
 /// `BOOL SetEnvironmentVariableA(LPCSTR lpName, LPCSTR lpValue)`
@@ -170,11 +170,11 @@ pub extern "system" fn SetEnvironmentStringsW(new: u64) -> u32 {
 /// units needed with the NUL, written or not.
 #[unsafe(no_mangle)]
 pub extern "system" fn ExpandEnvironmentStringsW(src: u64, dst: u64, size: u32) -> u32 {
-    let mut s = UnicodeString::of(src);
+    let mut s = base::unicode_string(src);
     let max = (size as u64 * 2).min(0xFFFE) as u16;
-    let mut d = UnicodeString { len: 0, max, buf: dst };
+    let mut d = UnicodeString { length: 0, maximum_length: max, buffer: dst };
     let mut ret = 0u32;
-    let st = imports::RtlExpandEnvironmentStrings_U(0, s.addr(), d.addr(), addr_of(&mut ret));
+    let st = imports::RtlExpandEnvironmentStrings_U(0, addr_of(&mut s), addr_of(&mut d), addr_of(&mut ret));
     if st != 0 && st != NtStatus::BUFFER_TOO_SMALL.to_raw() {
         base::nt_error(st);
         return 0;

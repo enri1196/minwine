@@ -12,7 +12,7 @@ use nt_types::NtStatus;
 use nt_types::file::{access as acc, info_class as ic, options as opt, share};
 use nt_types::layout::{file_directory_information as fdi, file_stream_information as fst};
 
-use crate::base::{self, FALSE, INVALID_HANDLE_VALUE, IoStatus, NtPath, TRUE, UnicodeString, Wide, err, fail};
+use crate::base::{self, FALSE, INVALID_HANDLE_VALUE, IoStatusBlock, NtPath, TRUE, UnicodeString, Wide, err, fail};
 use crate::imports::{self, HeapBlock};
 
 /// Marks a live find handle.
@@ -65,7 +65,7 @@ fn fill(data: u64, entry: u64, class: u32) {
 
 /// Query the next batch; Err is the NTSTATUS.
 fn refill(state: u64, name: u64, restart: bool) -> Result<(), u32> {
-    let mut iosb = IoStatus::default();
+    let mut iosb = IoStatusBlock::default();
     let s = imports::NtQueryDirectoryFile(
         read_u64(state + 8),
         0,
@@ -184,7 +184,7 @@ pub extern "system" fn FindFirstFileExW(name: u64, level: u32, data: u64, op: u3
     write_u64(st + 8, handle);
     write_u64(st + 16, buffer.into_raw());
     write_u64(st + 40, class as u64);
-    let first = refill(st, expr.addr(), true).and_then(|()| next(st, data));
+    let first = refill(st, addr_of(&mut expr), true).and_then(|()| next(st, data));
     if let Err(s) = first {
         close_state(st);
         if s == NtStatus::NO_SUCH_FILE.to_raw() || s == NtStatus::NO_MORE_FILES.to_raw() {
@@ -276,7 +276,7 @@ fn query_streams(file: u64) -> Result<(HeapBlock, u64), u32> {
     let mut size = 4096;
     loop {
         let b = HeapBlock::new(size).ok_or(NtStatus::NO_MEMORY.to_raw())?;
-        let mut iosb = IoStatus::default();
+        let mut iosb = IoStatusBlock::default();
         let s = imports::NtQueryInformationFile(
             file,
             addr_of(&mut iosb),

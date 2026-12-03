@@ -9,7 +9,7 @@ use guest_common::ptr::{self, addr_of, read_u32, write_u32, write_u64};
 use nt_types::NtStatus;
 use nt_types::file::{access as acc, attribute, fsctl, info_class as ic};
 
-use crate::base::{self, IoStatus, err};
+use crate::base::{self, IoStatusBlock, err};
 use crate::file;
 use crate::imports;
 use crate::imports::HeapBlock;
@@ -161,7 +161,7 @@ impl Copy {
 /// Returns the bytes copied (fewer at the source's end) or the status.
 fn chunk(src: u64, dst: u64, off: u64, n: u64, buf: &mut Option<HeapBlock>) -> Result<u64, u32> {
     let mut input = [src, off, off, n];
-    let mut iosb = IoStatus::default();
+    let mut iosb = IoStatusBlock::default();
     let s = imports::NtFsControlFile(
         dst,
         0,
@@ -186,7 +186,7 @@ fn chunk(src: u64, dst: u64, off: u64, n: u64, buf: &mut Option<HeapBlock>) -> R
     }
     let b = buf.as_ref().expect("allocated").addr();
     let mut at = off as i64;
-    let mut iosb = IoStatus::default();
+    let mut iosb = IoStatusBlock::default();
     let s = imports::NtReadFile(src, 0, 0, 0, addr_of(&mut iosb), b, n as u32, addr_of(&mut at), 0);
     if s == NtStatus::END_OF_FILE.to_raw() {
         return Ok(0);
@@ -196,7 +196,7 @@ fn chunk(src: u64, dst: u64, off: u64, n: u64, buf: &mut Option<HeapBlock>) -> R
     }
     let got = iosb.information;
     let mut at = off as i64;
-    let mut iosb = IoStatus::default();
+    let mut iosb = IoStatusBlock::default();
     let s = imports::NtWriteFile(dst, 0, 0, 0, addr_of(&mut iosb), b, got as u32, addr_of(&mut at), 0);
     if !NtStatus(s).is_success() {
         return Err(s);

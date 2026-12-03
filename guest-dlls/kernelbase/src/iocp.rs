@@ -8,7 +8,7 @@ use nt_types::NtStatus;
 use nt_types::file::info_class as ic;
 use nt_types::sync::io_completion as ioc;
 
-use crate::base::{self, FALSE, INVALID_HANDLE_VALUE, IoStatus, TRUE, bool_of, err, fail};
+use crate::base::{self, FALSE, INVALID_HANDLE_VALUE, IoStatusBlock, TRUE, bool_of, err, fail};
 use crate::imports;
 use crate::sync::{WAIT_IO_COMPLETION, WAIT_TIMEOUT, timeout};
 
@@ -69,7 +69,7 @@ pub extern "system" fn CreateIoCompletionPort(file: u64, existing: u64, key: u64
 /// PULONG_PTR lpCompletionKey, LPOVERLAPPED *lpOverlapped, DWORD dwMilliseconds)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetQueuedCompletionStatus(port: u64, bytes: u64, key: u64, overlapped: u64, ms: u32) -> u32 {
-    let (mut k, mut ctx, mut iosb) = (0u64, 0u64, IoStatus::default());
+    let (mut k, mut ctx, mut iosb) = (0u64, 0u64, IoStatusBlock::default());
     let mut li = 0i64;
     let t = timeout(ms, &mut li);
     let s = imports::NtRemoveIoCompletion(port, addr_of(&mut k), addr_of(&mut ctx), addr_of(&mut iosb), t);
