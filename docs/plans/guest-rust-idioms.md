@@ -203,6 +203,9 @@ written first.
    layout, then migration area by area (ntdll, kernelbase, user32, combase,
    …). The unbounded-lifetime slice functions are removed last, when no
    caller is left. This step spans several sessions.
+   The audit is `docs/plans/guest-rust-idioms-step7-audit.md`
+   (2026-12-03): its counts, the rulings the step's D entry settles,
+   the defects it found and the order of the units.
 
 Steps 2 to 4 are small and unblock everything else. Step 7 is most of the
 effort.
