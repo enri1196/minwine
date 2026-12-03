@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-673 entries: 662 active, 11 superseded.
+674 entries: 663 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -697,6 +697,7 @@ is in `claude.md`, section "Decisions".
 | D682 | Idiomatic Rust in the guest DLLs: typed owners, shared crates and checked rules (amends D14, D623) | active | M9 | — | — | [D682-idiomatic-rust-in-the-guest-dlls-typed-owners-shared-crates-and-checked-rules.md](D682-idiomatic-rust-in-the-guest-dlls-typed-owners-shared-crates-and-checked-rules.md) |
 | D683 | Step 7 audit defects fixed: guest memory borrows, Windows layouts and copied activation contexts | active | M9 | D684 | — | [D683-step-7-audit-defects-fixed-guest-memory-borrows-windows-layouts-and-copied-activation-contexts.md](D683-step-7-audit-defects-fixed-guest-memory-borrows-windows-layouts-and-copied-activation-contexts.md) |
 | D684 | Activation frame Flags are 0x28, as Windows writes them (native run r4) | active | M9 | — | — | [D684-activation-frame-flags-are-0x28-as-windows-writes-them-native-run-r4.md](D684-activation-frame-flags-are-0x28-as-windows-writes-them-native-run-r4.md) |
-| D685 | A new thread's inherited activation frame owns its reference, and a thread's activation stack is freed at exit | active | M9 | — | — | [D685-a-new-thread-s-inherited-activation-frame-owns-its-reference-and-a-thread-s-activation-stack-is-freed-at-exit.md](D685-a-new-thread-s-inherited-activation-frame-owns-its-reference-and-a-thread-s-activation-stack-is-freed-at-exit.md) |
+| D685 | A new thread's inherited activation frame owns its reference, and a thread's activation stack is freed at exit | active | M9 | D686 | — | [D685-a-new-thread-s-inherited-activation-frame-owns-its-reference-and-a-thread-s-activation-stack-is-freed-at-exit.md](D685-a-new-thread-s-inherited-activation-frame-owns-its-reference-and-a-thread-s-activation-stack-is-freed-at-exit.md) |
+| D686 | A new thread's inherited frame and stack, as Windows shows them (native run r5) | active | M9 | — | — | [D686-a-new-thread-s-inherited-frame-and-stack-as-windows-shows-them-native-run-r5.md](D686-a-new-thread-s-inherited-frame-and-stack-as-windows-shows-them-native-run-r5.md) |
 
 <!-- index:end -->

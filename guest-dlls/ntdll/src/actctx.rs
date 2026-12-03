@@ -47,8 +47,7 @@ mod st {
 /// `Previous`, `ActivationContext`, `ULONG Flags`; 0x18 bytes), which a
 /// program reaches through `TEB.ActivationContextStackPointer`, then
 /// minwine's cookie after it (D683), at 0x18 where Windows keeps the
-/// frame's cookie too (D684), and whether the frame owns its reference
-/// (D685).
+/// frame's cookie too (D684).
 mod fr {
     pub const PREV: u64 = 0;
     pub const CTX: u64 = 8;
@@ -58,15 +57,18 @@ mod fr {
     /// `RTL_ACTIVATION_CONTEXT_STACK_FRAME_FLAG_HEAP_ALLOCATED`; phnt names
     /// no 0x20.
     pub const PUSHED: u32 = 0x28;
+    /// phnt's `RTL_ACTIVATION_CONTEXT_STACK_FRAME_FLAG_RELEASE_ON_DEACTIVATION`
+    /// (0x1) and `_NO_DEACTIVATE` (0x2): Windows' `Flags` of a new thread's
+    /// inherited frame is 0x2B (native run r5, D686), the frame that owns
+    /// its creator's reference (D685). minwine reads 0x1 as "owns its
+    /// reference"; 0x2 is written as observed and gives no behaviour.
+    pub const RELEASE_ON_DEACTIVATION: u32 = 0x1;
+    pub const NO_DEACTIVATE: u32 = 0x2;
     /// Windows' frame ends here.
     pub const HEADER: u64 = 0x18;
     /// minwine's: the cookie `push` returned for this frame.
     pub const COOKIE: u64 = HEADER;
-    /// minwine's: nonzero when the frame owns a reference to its context
-    /// (`RTL_ACTIVATE_ACTIVATION_CONTEXT_EX_FLAG_RELEASE_ON_STACK_DEALLOCATION`,
-    /// D685), released when the frame goes. Kept out of Windows' `Flags`.
-    pub const RELEASE: u64 = HEADER + 8;
-    pub const SIZE: u64 = HEADER + 16;
+    pub const SIZE: u64 = HEADER + 8;
 }
 
 /// `RTL_ACTIVATE_ACTIVATION_CONTEXT_EX_FLAG_RELEASE_ON_STACK_DEALLOCATION`.
@@ -232,7 +234,10 @@ fn release(h: u64) {
 
 // ------------------------------------------------------------ the stack
 
-/// The stack of the thread whose TEB is `teb`, made on first use.
+/// The stack of the thread whose TEB is `teb`, made on first use. Its
+/// `Flags` is 2 when the thread makes its own; 0 when another thread makes
+/// it for a new thread's inherited frame (native run r5, D686). What 2
+/// means is not known.
 fn stack(teb: u64) -> u64 {
     let slot = teb + t::ACTIVATION_CONTEXT_STACK_POINTER as u64;
     let s = read_u64(slot);
@@ -241,7 +246,7 @@ fn stack(teb: u64) -> u64 {
     }
     let Some(stack) = HeapBlock::new_zeroed(st::SIZE) else { return 0 };
     let s = stack.addr();
-    write_u32(s + st::FLAGS, 2);
+    write_u32(s + st::FLAGS, if teb == ptr::teb() { 2 } else { 0 });
     write_u32(s + st::NEXT_SEQ, 1);
     write_u32(s + st::ID, NEXT_STACK.fetch_add(1, Ordering::Relaxed) & 0x0FFF_FFFF);
     // The thread's (its TEB's) from now on.
@@ -281,10 +286,10 @@ pub(crate) fn push(teb: u64, h: u64, owns: bool) -> Option<u64> {
     let cookie = cookie_high(s) | seq as u64;
     write_u64(f + fr::PREV, read_u64(s + st::ACTIVE));
     write_u64(f + fr::CTX, h);
-    write_u32(f + fr::FLAGS, fr::PUSHED);
+    let flags = if owns { fr::PUSHED | fr::RELEASE_ON_DEACTIVATION | fr::NO_DEACTIVATE } else { fr::PUSHED };
+    write_u32(f + fr::FLAGS, flags);
     write_u32(f + fr::FLAGS + 4, 0);
     write_u64(f + fr::COOKIE, cookie);
-    write_u64(f + fr::RELEASE, owns as u64);
     // The stack's until `pop`.
     write_u64(s + st::ACTIVE, frame.into_raw());
     Some(cookie)
@@ -323,7 +328,7 @@ pub(crate) fn pop(cookie: u64) -> Result<(), u32> {
 
 /// Free a frame that is off its stack, releasing the reference it owns.
 fn free_frame(f: u64) {
-    if read_u64(f + fr::RELEASE) != 0 {
+    if read_u32(f + fr::FLAGS) & fr::RELEASE_ON_DEACTIVATION != 0 {
         release(read_u64(f + fr::CTX));
     }
     drop(HeapBlock::from_raw(f));

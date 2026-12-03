@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-03
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D686
 - **Superseded by:** —
 
 **Decision.** Amends D315 ("Lifetime" and "Inheritance"). A new thread's

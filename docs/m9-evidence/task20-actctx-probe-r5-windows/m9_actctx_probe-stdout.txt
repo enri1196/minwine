@@ -1,0 +1,2205 @@
+observe env-temp-dir-created 1
+observe peb-ActivationContextData null
+observe peb-ProcessAssemblyStorageMap-set 0
+observe peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe peb-SystemAssemblyStorageMap-set 0
+observe teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe GetCurrentActCtx 1 err=0 null=1
+observe query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe query-detailed-active 1 err=0 size=64 flags=0x0 format=0 assemblies=0 root-type=0 root-chars=0 config-type=0 appdir-type=0
+observe query-detailed-null 1 err=0 size=64 flags=0x0 format=0 assemblies=0 root-type=0 root-chars=0 config-type=0 appdir-type=0
+observe query-compat-active 1 err=0 size=0 count=0
+observe query-runlevel-active 1 err=0 level=0 ui=0
+observe settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe prepare-ok 0
+observe prepare-bad 0
+observe prepare-acp 0
+observe prepare-res 0
+observe begin-variants 
+observe variant-start-none 1 err=0
+observe none.GetVersion 0x23f00206
+observe none.GetVersionExW 1 6.2.9200 sp=0 suite=0x190 type=3
+observe none.VerifyVersionInfoW-ge-6.2 1 err=0
+observe none.VerifyVersionInfoW-ge-6.3 0 err=1150
+observe none.VerifyVersionInfoW-ge-10.0 0 err=1150
+observe none.RtlGetVersion 0x0 10.0.26100
+observe none.peb-os-major 10
+observe none.GetACP 1252
+observe none.GetOEMCP 437
+observe none.GetCPInfo-acp-max 1
+observe none.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe none.WideCharToMultiByte-acp-20ac 1 0x80
+observe none.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe none.peb-ansi-table-cp -1
+observe none.peb-oem-table-cp -1
+observe none.peb-ActivationContextData null
+observe none.peb-ProcessAssemblyStorageMap-set 0
+observe none.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe none.peb-SystemAssemblyStorageMap-set 0
+observe none.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe none.GetCurrentActCtx 1 err=0 null=1
+observe none.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe none.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe none.query-detailed-active 1 err=0 size=64 flags=0x0 format=0 assemblies=0 root-type=0 root-chars=0 config-type=0 appdir-type=0
+observe none.query-detailed-null 1 err=0 size=64 flags=0x0 format=0 assemblies=0 root-type=0 root-chars=0 config-type=0 appdir-type=0
+observe none.query-compat-active 1 err=0 size=0 count=0
+observe none.query-runlevel-active 1 err=0 level=0 ui=0
+observe none.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe none.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe none.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe none.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe none.IsProcessDPIAware 0
+observe none.thread-awareness 0
+observe none.GetDpiForSystem 96
+observe none.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe none.find-class-Button 1 err=0 versioned=Button
+observe none.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe none.child-done 1
+observe variant-exit-none 0x0
+observe variant-start-ext-identity 1 err=0
+observe ext-identity.GetVersion 0x23f00206
+observe ext-identity.GetVersionExW 1 6.2.9200 sp=0 suite=0x190 type=3
+observe ext-identity.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-identity.VerifyVersionInfoW-ge-6.3 0 err=1150
+observe ext-identity.VerifyVersionInfoW-ge-10.0 0 err=1150
+observe ext-identity.RtlGetVersion 0x0 10.0.26100
+observe ext-identity.peb-os-major 10
+observe ext-identity.GetACP 1252
+observe ext-identity.GetOEMCP 437
+observe ext-identity.GetCPInfo-acp-max 1
+observe ext-identity.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-identity.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-identity.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-identity.peb-ansi-table-cp -1
+observe ext-identity.peb-oem-table-cp -1
+observe ext-identity.peb-ActivationContextData 0x78746341 32 1 1036
+observe ext-identity.peb-ProcessAssemblyStorageMap-set 0
+observe ext-identity.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-identity.peb-SystemAssemblyStorageMap-set 0
+observe ext-identity.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-identity.GetCurrentActCtx 1 err=0 null=1
+observe ext-identity.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-identity.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-identity.query-detailed-active 1 err=0 size=326 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-identity.query-detailed-null 1 err=0 size=326 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-identity.query-compat-active 1 err=0 size=8 count=0
+observe ext-identity.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-identity.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-identity.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-identity.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe ext-identity.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-identity.IsProcessDPIAware 0
+observe ext-identity.thread-awareness 0
+observe ext-identity.GetDpiForSystem 96
+observe ext-identity.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-identity.find-class-Button 1 err=0 versioned=Button
+observe ext-identity.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-identity.child-done 1
+observe variant-exit-ext-identity 0x0
+observe variant-start-ext-noidentity 1 err=0
+observe ext-noidentity.GetVersion 0x65f4000a
+observe ext-noidentity.GetVersionExW 1 10.0.26100 sp=0 suite=0x190 type=3
+observe ext-noidentity.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-noidentity.VerifyVersionInfoW-ge-6.3 1 err=0
+observe ext-noidentity.VerifyVersionInfoW-ge-10.0 1 err=0
+observe ext-noidentity.RtlGetVersion 0x0 10.0.26100
+observe ext-noidentity.peb-os-major 10
+observe ext-noidentity.GetACP 1252
+observe ext-noidentity.GetOEMCP 437
+observe ext-noidentity.GetCPInfo-acp-max 1
+observe ext-noidentity.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-noidentity.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-noidentity.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-noidentity.peb-ansi-table-cp -1
+observe ext-noidentity.peb-oem-table-cp -1
+observe ext-noidentity.peb-ActivationContextData 0x78746341 32 1 912
+observe ext-noidentity.peb-ProcessAssemblyStorageMap-set 0
+observe ext-noidentity.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-noidentity.peb-SystemAssemblyStorageMap-set 0
+observe ext-noidentity.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-noidentity.GetCurrentActCtx 1 err=0 null=1
+observe ext-noidentity.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-noidentity.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-noidentity.query-detailed-active 1 err=0 size=330 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-noidentity.query-detailed-null 1 err=0 size=330 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-noidentity.query-compat-active 1 err=0 size=40 count=1 [0x8e0f7a12 type=1 mvt=0x0]
+observe ext-noidentity.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-noidentity.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-noidentity.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-noidentity.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe ext-noidentity.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-noidentity.IsProcessDPIAware 0
+observe ext-noidentity.thread-awareness 0
+observe ext-noidentity.GetDpiForSystem 96
+observe ext-noidentity.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-noidentity.find-class-Button 1 err=0 versioned=Button
+observe ext-noidentity.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-noidentity.child-done 1
+observe variant-exit-ext-noidentity 0x0
+observe variant-start-ext-vista 1 err=0
+observe ext-vista.GetVersion 0x23f00206
+observe ext-vista.GetVersionExW 1 6.2.9200 sp=0 suite=0x190 type=3
+observe ext-vista.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-vista.VerifyVersionInfoW-ge-6.3 0 err=1150
+observe ext-vista.VerifyVersionInfoW-ge-10.0 0 err=1150
+observe ext-vista.RtlGetVersion 0x0 10.0.26100
+observe ext-vista.peb-os-major 10
+observe ext-vista.GetACP 1252
+observe ext-vista.GetOEMCP 437
+observe ext-vista.GetCPInfo-acp-max 1
+observe ext-vista.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-vista.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-vista.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-vista.peb-ansi-table-cp -1
+observe ext-vista.peb-oem-table-cp -1
+observe ext-vista.peb-ActivationContextData 0x78746341 32 1 1064
+observe ext-vista.peb-ProcessAssemblyStorageMap-set 0
+observe ext-vista.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-vista.peb-SystemAssemblyStorageMap-set 0
+observe ext-vista.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-vista.GetCurrentActCtx 1 err=0 null=1
+observe ext-vista.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-vista.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-vista.query-detailed-active 1 err=0 size=320 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-vista.query-detailed-null 1 err=0 size=320 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-vista.query-compat-active 1 err=0 size=40 count=1 [0xe2011457 type=1 mvt=0x0]
+observe ext-vista.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-vista.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-vista.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-vista.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe ext-vista.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-vista.IsProcessDPIAware 0
+observe ext-vista.thread-awareness 0
+observe ext-vista.GetDpiForSystem 96
+observe ext-vista.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-vista.find-class-Button 1 err=0 versioned=Button
+observe ext-vista.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-vista.child-done 1
+observe variant-exit-ext-vista 0x0
+observe variant-start-ext-win7 1 err=0
+observe ext-win7.GetVersion 0x23f00206
+observe ext-win7.GetVersionExW 1 6.2.9200 sp=0 suite=0x190 type=3
+observe ext-win7.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-win7.VerifyVersionInfoW-ge-6.3 0 err=1150
+observe ext-win7.VerifyVersionInfoW-ge-10.0 0 err=1150
+observe ext-win7.RtlGetVersion 0x0 10.0.26100
+observe ext-win7.peb-os-major 10
+observe ext-win7.GetACP 1252
+observe ext-win7.GetOEMCP 437
+observe ext-win7.GetCPInfo-acp-max 1
+observe ext-win7.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-win7.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-win7.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-win7.peb-ansi-table-cp -1
+observe ext-win7.peb-oem-table-cp -1
+observe ext-win7.peb-ActivationContextData 0x78746341 32 1 1060
+observe ext-win7.peb-ProcessAssemblyStorageMap-set 0
+observe ext-win7.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-win7.peb-SystemAssemblyStorageMap-set 0
+observe ext-win7.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-win7.GetCurrentActCtx 1 err=0 null=1
+observe ext-win7.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-win7.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-win7.query-detailed-active 1 err=0 size=318 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-win7.query-detailed-null 1 err=0 size=318 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-win7.query-compat-active 1 err=0 size=40 count=1 [0x35138b9a type=1 mvt=0x0]
+observe ext-win7.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-win7.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-win7.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-win7.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe ext-win7.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-win7.IsProcessDPIAware 0
+observe ext-win7.thread-awareness 0
+observe ext-win7.GetDpiForSystem 96
+observe ext-win7.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-win7.find-class-Button 1 err=0 versioned=Button
+observe ext-win7.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-win7.child-done 1
+observe variant-exit-ext-win7 0x0
+observe variant-start-ext-win8 1 err=0
+observe ext-win8.GetVersion 0x23f00206
+observe ext-win8.GetVersionExW 1 6.2.9200 sp=0 suite=0x190 type=3
+observe ext-win8.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-win8.VerifyVersionInfoW-ge-6.3 0 err=1150
+observe ext-win8.VerifyVersionInfoW-ge-10.0 0 err=1150
+observe ext-win8.RtlGetVersion 0x0 10.0.26100
+observe ext-win8.peb-os-major 10
+observe ext-win8.GetACP 1252
+observe ext-win8.GetOEMCP 437
+observe ext-win8.GetCPInfo-acp-max 1
+observe ext-win8.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-win8.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-win8.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-win8.peb-ansi-table-cp -1
+observe ext-win8.peb-oem-table-cp -1
+observe ext-win8.peb-ActivationContextData 0x78746341 32 1 1060
+observe ext-win8.peb-ProcessAssemblyStorageMap-set 0
+observe ext-win8.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-win8.peb-SystemAssemblyStorageMap-set 0
+observe ext-win8.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-win8.GetCurrentActCtx 1 err=0 null=1
+observe ext-win8.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-win8.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-win8.query-detailed-active 1 err=0 size=318 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-win8.query-detailed-null 1 err=0 size=318 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-win8.query-compat-active 1 err=0 size=40 count=1 [0x4a2f28e3 type=1 mvt=0x0]
+observe ext-win8.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-win8.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-win8.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-win8.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe ext-win8.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-win8.IsProcessDPIAware 0
+observe ext-win8.thread-awareness 0
+observe ext-win8.GetDpiForSystem 96
+observe ext-win8.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-win8.find-class-Button 1 err=0 versioned=Button
+observe ext-win8.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-win8.child-done 1
+observe variant-exit-ext-win8 0x0
+observe variant-start-ext-win81 1 err=0
+observe ext-win81.GetVersion 0x25800306
+observe ext-win81.GetVersionExW 1 6.3.9600 sp=0 suite=0x190 type=3
+observe ext-win81.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-win81.VerifyVersionInfoW-ge-6.3 1 err=0
+observe ext-win81.VerifyVersionInfoW-ge-10.0 0 err=1150
+observe ext-win81.RtlGetVersion 0x0 10.0.26100
+observe ext-win81.peb-os-major 10
+observe ext-win81.GetACP 1252
+observe ext-win81.GetOEMCP 437
+observe ext-win81.GetCPInfo-acp-max 1
+observe ext-win81.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-win81.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-win81.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-win81.peb-ansi-table-cp -1
+observe ext-win81.peb-oem-table-cp -1
+observe ext-win81.peb-ActivationContextData 0x78746341 32 1 1064
+observe ext-win81.peb-ProcessAssemblyStorageMap-set 0
+observe ext-win81.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-win81.peb-SystemAssemblyStorageMap-set 0
+observe ext-win81.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-win81.GetCurrentActCtx 1 err=0 null=1
+observe ext-win81.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-win81.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-win81.query-detailed-active 1 err=0 size=320 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-win81.query-detailed-null 1 err=0 size=320 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-win81.query-compat-active 1 err=0 size=40 count=1 [0x1f676c76 type=1 mvt=0x0]
+observe ext-win81.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-win81.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-win81.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-win81.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe ext-win81.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-win81.IsProcessDPIAware 0
+observe ext-win81.thread-awareness 0
+observe ext-win81.GetDpiForSystem 96
+observe ext-win81.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-win81.find-class-Button 1 err=0 versioned=Button
+observe ext-win81.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-win81.child-done 1
+observe variant-exit-ext-win81 0x0
+observe variant-start-ext-win10 1 err=0
+observe ext-win10.GetVersion 0x65f4000a
+observe ext-win10.GetVersionExW 1 10.0.26100 sp=0 suite=0x190 type=3
+observe ext-win10.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-win10.VerifyVersionInfoW-ge-6.3 1 err=0
+observe ext-win10.VerifyVersionInfoW-ge-10.0 1 err=0
+observe ext-win10.RtlGetVersion 0x0 10.0.26100
+observe ext-win10.peb-os-major 10
+observe ext-win10.GetACP 1252
+observe ext-win10.GetOEMCP 437
+observe ext-win10.GetCPInfo-acp-max 1
+observe ext-win10.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-win10.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-win10.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-win10.peb-ansi-table-cp -1
+observe ext-win10.peb-oem-table-cp -1
+observe ext-win10.peb-ActivationContextData 0x78746341 32 1 1064
+observe ext-win10.peb-ProcessAssemblyStorageMap-set 0
+observe ext-win10.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-win10.peb-SystemAssemblyStorageMap-set 0
+observe ext-win10.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-win10.GetCurrentActCtx 1 err=0 null=1
+observe ext-win10.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-win10.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-win10.query-detailed-active 1 err=0 size=320 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-win10.query-detailed-null 1 err=0 size=320 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-win10.query-compat-active 1 err=0 size=40 count=1 [0x8e0f7a12 type=1 mvt=0x0]
+observe ext-win10.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-win10.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-win10.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-win10.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe ext-win10.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-win10.IsProcessDPIAware 0
+observe ext-win10.thread-awareness 0
+observe ext-win10.GetDpiForSystem 96
+observe ext-win10.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-win10.find-class-Button 1 err=0 versioned=Button
+observe ext-win10.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-win10.child-done 1
+observe variant-exit-ext-win10 0x0
+observe variant-start-ext-all 1 err=0
+observe ext-all.GetVersion 0x65f4000a
+observe ext-all.GetVersionExW 1 10.0.26100 sp=0 suite=0x190 type=3
+observe ext-all.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-all.VerifyVersionInfoW-ge-6.3 1 err=0
+observe ext-all.VerifyVersionInfoW-ge-10.0 1 err=0
+observe ext-all.RtlGetVersion 0x0 10.0.26100
+observe ext-all.peb-os-major 10
+observe ext-all.GetACP 1252
+observe ext-all.GetOEMCP 437
+observe ext-all.GetCPInfo-acp-max 1
+observe ext-all.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-all.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-all.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-all.peb-ansi-table-cp -1
+observe ext-all.peb-oem-table-cp -1
+observe ext-all.peb-ActivationContextData 0x78746341 32 1 1188
+observe ext-all.peb-ProcessAssemblyStorageMap-set 0
+observe ext-all.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-all.peb-SystemAssemblyStorageMap-set 0
+observe ext-all.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-all.GetCurrentActCtx 1 err=0 null=1
+observe ext-all.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-all.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-all.query-detailed-active 1 err=0 size=316 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-all.query-detailed-null 1 err=0 size=316 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-all.query-compat-active 1 err=0 size=168 count=5 [0xe2011457 type=1 mvt=0x0] [0x35138b9a type=1 mvt=0x0] [0x4a2f28e3 type=1 mvt=0x0] [0x1f676c76 type=1 mvt=0x0] [0x8e0f7a12 type=1 mvt=0x0]
+observe ext-all.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-all.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-all.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-all.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe ext-all.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-all.IsProcessDPIAware 0
+observe ext-all.thread-awareness 0
+observe ext-all.GetDpiForSystem 96
+observe ext-all.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-all.find-class-Button 1 err=0 versioned=Button
+observe ext-all.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-all.child-done 1
+observe variant-exit-ext-all 0x0
+observe variant-start-ext-win10-mvt 1 err=0
+observe ext-win10-mvt.GetVersion 0x65f4000a
+observe ext-win10-mvt.GetVersionExW 1 10.0.26100 sp=0 suite=0x190 type=3
+observe ext-win10-mvt.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-win10-mvt.VerifyVersionInfoW-ge-6.3 1 err=0
+observe ext-win10-mvt.VerifyVersionInfoW-ge-10.0 1 err=0
+observe ext-win10-mvt.RtlGetVersion 0x0 10.0.26100
+observe ext-win10-mvt.peb-os-major 10
+observe ext-win10-mvt.GetACP 1252
+observe ext-win10-mvt.GetOEMCP 437
+observe ext-win10-mvt.GetCPInfo-acp-max 1
+observe ext-win10-mvt.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-win10-mvt.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-win10-mvt.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-win10-mvt.peb-ansi-table-cp -1
+observe ext-win10-mvt.peb-oem-table-cp -1
+observe ext-win10-mvt.peb-ActivationContextData 0x78746341 32 1 1104
+observe ext-win10-mvt.peb-ProcessAssemblyStorageMap-set 0
+observe ext-win10-mvt.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-win10-mvt.peb-SystemAssemblyStorageMap-set 0
+observe ext-win10-mvt.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-win10-mvt.GetCurrentActCtx 1 err=0 null=1
+observe ext-win10-mvt.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-win10-mvt.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-win10-mvt.query-detailed-active 1 err=0 size=328 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-win10-mvt.query-detailed-null 1 err=0 size=328 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-win10-mvt.query-compat-active 1 err=0 size=72 count=2 [0x8e0f7a12 type=1 mvt=0x0] [0x0 type=3 mvt=0xa000047ba0001]
+observe ext-win10-mvt.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-win10-mvt.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-win10-mvt.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-win10-mvt.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe ext-win10-mvt.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-win10-mvt.IsProcessDPIAware 0
+observe ext-win10-mvt.thread-awareness 0
+observe ext-win10-mvt.GetDpiForSystem 96
+observe ext-win10-mvt.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-win10-mvt.find-class-Button 1 err=0 versioned=Button
+observe ext-win10-mvt.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-win10-mvt.child-done 1
+observe variant-exit-ext-win10-mvt 0x0
+observe variant-start-ext-unknown-guid 1 err=0
+observe ext-unknown-guid.GetVersion 0x23f00206
+observe ext-unknown-guid.GetVersionExW 1 6.2.9200 sp=0 suite=0x190 type=3
+observe ext-unknown-guid.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-unknown-guid.VerifyVersionInfoW-ge-6.3 0 err=1150
+observe ext-unknown-guid.VerifyVersionInfoW-ge-10.0 0 err=1150
+observe ext-unknown-guid.RtlGetVersion 0x0 10.0.26100
+observe ext-unknown-guid.peb-os-major 10
+observe ext-unknown-guid.GetACP 1252
+observe ext-unknown-guid.GetOEMCP 437
+observe ext-unknown-guid.GetCPInfo-acp-max 1
+observe ext-unknown-guid.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-unknown-guid.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-unknown-guid.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-unknown-guid.peb-ansi-table-cp -1
+observe ext-unknown-guid.peb-oem-table-cp -1
+observe ext-unknown-guid.peb-ActivationContextData 0x78746341 32 1 1076
+observe ext-unknown-guid.peb-ProcessAssemblyStorageMap-set 0
+observe ext-unknown-guid.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-unknown-guid.peb-SystemAssemblyStorageMap-set 0
+observe ext-unknown-guid.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-unknown-guid.GetCurrentActCtx 1 err=0 null=1
+observe ext-unknown-guid.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-unknown-guid.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-unknown-guid.query-detailed-active 1 err=0 size=334 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-unknown-guid.query-detailed-null 1 err=0 size=334 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-unknown-guid.query-compat-active 1 err=0 size=40 count=1 [0x0 type=1 mvt=0x0]
+observe ext-unknown-guid.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-unknown-guid.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-unknown-guid.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-unknown-guid.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe ext-unknown-guid.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-unknown-guid.IsProcessDPIAware 0
+observe ext-unknown-guid.thread-awareness 0
+observe ext-unknown-guid.GetDpiForSystem 96
+observe ext-unknown-guid.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-unknown-guid.find-class-Button 1 err=0 versioned=Button
+observe ext-unknown-guid.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-unknown-guid.child-done 1
+observe variant-exit-ext-unknown-guid 0x0
+observe variant-start-ext-bad-guid 0 err=14001
+observe variant-start-ext-acp-utf8 1 err=0
+observe ext-acp-utf8.GetVersion 0x23f00206
+observe ext-acp-utf8.GetVersionExW 1 6.2.9200 sp=0 suite=0x190 type=3
+observe ext-acp-utf8.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-acp-utf8.VerifyVersionInfoW-ge-6.3 0 err=1150
+observe ext-acp-utf8.VerifyVersionInfoW-ge-10.0 0 err=1150
+observe ext-acp-utf8.RtlGetVersion 0x0 10.0.26100
+observe ext-acp-utf8.peb-os-major 10
+observe ext-acp-utf8.GetACP 65001
+observe ext-acp-utf8.GetOEMCP 65001
+observe ext-acp-utf8.GetCPInfo-acp-max 4
+observe ext-acp-utf8.MultiByteToWideChar-acp-c3a9 1 0xe9
+observe ext-acp-utf8.WideCharToMultiByte-acp-20ac 3 0xe2
+observe ext-acp-utf8.RtlMultiByteToUnicodeN-c3a9 0x0 2 0xe9
+observe ext-acp-utf8.peb-ansi-table-cp -1
+observe ext-acp-utf8.peb-oem-table-cp -1
+observe ext-acp-utf8.peb-ActivationContextData 0x78746341 32 1 1336
+observe ext-acp-utf8.peb-ProcessAssemblyStorageMap-set 0
+observe ext-acp-utf8.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-acp-utf8.peb-SystemAssemblyStorageMap-set 0
+observe ext-acp-utf8.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-acp-utf8.GetCurrentActCtx 1 err=0 null=1
+observe ext-acp-utf8.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-acp-utf8.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-acp-utf8.query-detailed-active 1 err=0 size=326 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-acp-utf8.query-detailed-null 1 err=0 size=326 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-acp-utf8.query-compat-active 1 err=0 size=8 count=0
+observe ext-acp-utf8.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-acp-utf8.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-acp-utf8.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-acp-utf8.settings-activeCodePage 1 err=0 n=6 value=UTF-8
+observe ext-acp-utf8.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-acp-utf8.IsProcessDPIAware 0
+observe ext-acp-utf8.thread-awareness 0
+observe ext-acp-utf8.GetDpiForSystem 96
+observe ext-acp-utf8.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-acp-utf8.find-class-Button 1 err=0 versioned=Button
+observe ext-acp-utf8.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-acp-utf8.child-done 1
+observe variant-exit-ext-acp-utf8 0x0
+observe variant-start-ext-acp-utf8-lower 1 err=0
+observe ext-acp-utf8-lower.GetVersion 0x23f00206
+observe ext-acp-utf8-lower.GetVersionExW 1 6.2.9200 sp=0 suite=0x190 type=3
+observe ext-acp-utf8-lower.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-acp-utf8-lower.VerifyVersionInfoW-ge-6.3 0 err=1150
+observe ext-acp-utf8-lower.VerifyVersionInfoW-ge-10.0 0 err=1150
+observe ext-acp-utf8-lower.RtlGetVersion 0x0 10.0.26100
+observe ext-acp-utf8-lower.peb-os-major 10
+observe ext-acp-utf8-lower.GetACP 65001
+observe ext-acp-utf8-lower.GetOEMCP 65001
+observe ext-acp-utf8-lower.GetCPInfo-acp-max 4
+observe ext-acp-utf8-lower.MultiByteToWideChar-acp-c3a9 1 0xe9
+observe ext-acp-utf8-lower.WideCharToMultiByte-acp-20ac 3 0xe2
+observe ext-acp-utf8-lower.RtlMultiByteToUnicodeN-c3a9 0x0 2 0xe9
+observe ext-acp-utf8-lower.peb-ansi-table-cp -1
+observe ext-acp-utf8-lower.peb-oem-table-cp -1
+observe ext-acp-utf8-lower.peb-ActivationContextData 0x78746341 32 1 1348
+observe ext-acp-utf8-lower.peb-ProcessAssemblyStorageMap-set 0
+observe ext-acp-utf8-lower.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-acp-utf8-lower.peb-SystemAssemblyStorageMap-set 0
+observe ext-acp-utf8-lower.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-acp-utf8-lower.GetCurrentActCtx 1 err=0 null=1
+observe ext-acp-utf8-lower.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-acp-utf8-lower.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-acp-utf8-lower.query-detailed-active 1 err=0 size=338 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-acp-utf8-lower.query-detailed-null 1 err=0 size=338 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-acp-utf8-lower.query-compat-active 1 err=0 size=8 count=0
+observe ext-acp-utf8-lower.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-acp-utf8-lower.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-acp-utf8-lower.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-acp-utf8-lower.settings-activeCodePage 1 err=0 n=6 value=utf-8
+observe ext-acp-utf8-lower.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-acp-utf8-lower.IsProcessDPIAware 0
+observe ext-acp-utf8-lower.thread-awareness 0
+observe ext-acp-utf8-lower.GetDpiForSystem 96
+observe ext-acp-utf8-lower.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-acp-utf8-lower.find-class-Button 1 err=0 versioned=Button
+observe ext-acp-utf8-lower.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-acp-utf8-lower.child-done 1
+observe variant-exit-ext-acp-utf8-lower 0x0
+observe variant-start-ext-acp-legacy 1 err=0
+observe ext-acp-legacy.GetVersion 0x23f00206
+observe ext-acp-legacy.GetVersionExW 1 6.2.9200 sp=0 suite=0x190 type=3
+observe ext-acp-legacy.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-acp-legacy.VerifyVersionInfoW-ge-6.3 0 err=1150
+observe ext-acp-legacy.VerifyVersionInfoW-ge-10.0 0 err=1150
+observe ext-acp-legacy.RtlGetVersion 0x0 10.0.26100
+observe ext-acp-legacy.peb-os-major 10
+observe ext-acp-legacy.GetACP 1252
+observe ext-acp-legacy.GetOEMCP 437
+observe ext-acp-legacy.GetCPInfo-acp-max 1
+observe ext-acp-legacy.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-acp-legacy.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-acp-legacy.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-acp-legacy.peb-ansi-table-cp -1
+observe ext-acp-legacy.peb-oem-table-cp -1
+observe ext-acp-legacy.peb-ActivationContextData 0x78746341 32 1 1340
+observe ext-acp-legacy.peb-ProcessAssemblyStorageMap-set 0
+observe ext-acp-legacy.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-acp-legacy.peb-SystemAssemblyStorageMap-set 0
+observe ext-acp-legacy.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-acp-legacy.GetCurrentActCtx 1 err=0 null=1
+observe ext-acp-legacy.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-acp-legacy.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-acp-legacy.query-detailed-active 1 err=0 size=330 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-acp-legacy.query-detailed-null 1 err=0 size=330 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-acp-legacy.query-compat-active 1 err=0 size=8 count=0
+observe ext-acp-legacy.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-acp-legacy.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-acp-legacy.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-acp-legacy.settings-activeCodePage 1 err=0 n=7 value=Legacy
+observe ext-acp-legacy.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-acp-legacy.IsProcessDPIAware 0
+observe ext-acp-legacy.thread-awareness 0
+observe ext-acp-legacy.GetDpiForSystem 96
+observe ext-acp-legacy.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-acp-legacy.find-class-Button 1 err=0 versioned=Button
+observe ext-acp-legacy.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-acp-legacy.child-done 1
+observe variant-exit-ext-acp-legacy 0x0
+observe variant-start-ext-acp-en-us 1 err=0
+observe ext-acp-en-us.GetVersion 0x23f00206
+observe ext-acp-en-us.GetVersionExW 1 6.2.9200 sp=0 suite=0x190 type=3
+observe ext-acp-en-us.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-acp-en-us.VerifyVersionInfoW-ge-6.3 0 err=1150
+observe ext-acp-en-us.VerifyVersionInfoW-ge-10.0 0 err=1150
+observe ext-acp-en-us.RtlGetVersion 0x0 10.0.26100
+observe ext-acp-en-us.peb-os-major 10
+observe ext-acp-en-us.GetACP 1252
+observe ext-acp-en-us.GetOEMCP 437
+observe ext-acp-en-us.GetCPInfo-acp-max 1
+observe ext-acp-en-us.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-acp-en-us.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-acp-en-us.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-acp-en-us.peb-ansi-table-cp -1
+observe ext-acp-en-us.peb-oem-table-cp -1
+observe ext-acp-en-us.peb-ActivationContextData 0x78746341 32 1 1340
+observe ext-acp-en-us.peb-ProcessAssemblyStorageMap-set 0
+observe ext-acp-en-us.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-acp-en-us.peb-SystemAssemblyStorageMap-set 0
+observe ext-acp-en-us.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-acp-en-us.GetCurrentActCtx 1 err=0 null=1
+observe ext-acp-en-us.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-acp-en-us.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-acp-en-us.query-detailed-active 1 err=0 size=328 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-acp-en-us.query-detailed-null 1 err=0 size=328 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-acp-en-us.query-compat-active 1 err=0 size=8 count=0
+observe ext-acp-en-us.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-acp-en-us.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-acp-en-us.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-acp-en-us.settings-activeCodePage 1 err=0 n=6 value=en-US
+observe ext-acp-en-us.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-acp-en-us.IsProcessDPIAware 0
+observe ext-acp-en-us.thread-awareness 0
+observe ext-acp-en-us.GetDpiForSystem 96
+observe ext-acp-en-us.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-acp-en-us.find-class-Button 1 err=0 versioned=Button
+observe ext-acp-en-us.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-acp-en-us.child-done 1
+observe variant-exit-ext-acp-en-us 0x0
+observe variant-start-ext-acp-1253 1 err=0
+observe ext-acp-1253.GetVersion 0x23f00206
+observe ext-acp-1253.GetVersionExW 1 6.2.9200 sp=0 suite=0x190 type=3
+observe ext-acp-1253.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-acp-1253.VerifyVersionInfoW-ge-6.3 0 err=1150
+observe ext-acp-1253.VerifyVersionInfoW-ge-10.0 0 err=1150
+observe ext-acp-1253.RtlGetVersion 0x0 10.0.26100
+observe ext-acp-1253.peb-os-major 10
+observe ext-acp-1253.GetACP 1252
+observe ext-acp-1253.GetOEMCP 437
+observe ext-acp-1253.GetCPInfo-acp-max 1
+observe ext-acp-1253.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-acp-1253.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-acp-1253.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-acp-1253.peb-ansi-table-cp -1
+observe ext-acp-1253.peb-oem-table-cp -1
+observe ext-acp-1253.peb-ActivationContextData 0x78746341 32 1 1348
+observe ext-acp-1253.peb-ProcessAssemblyStorageMap-set 0
+observe ext-acp-1253.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-acp-1253.peb-SystemAssemblyStorageMap-set 0
+observe ext-acp-1253.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-acp-1253.GetCurrentActCtx 1 err=0 null=1
+observe ext-acp-1253.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-acp-1253.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-acp-1253.query-detailed-active 1 err=0 size=326 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-acp-1253.query-detailed-null 1 err=0 size=326 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-acp-1253.query-compat-active 1 err=0 size=8 count=0
+observe ext-acp-1253.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-acp-1253.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-acp-1253.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-acp-1253.settings-activeCodePage 1 err=0 n=13 value=windows-1253
+observe ext-acp-1253.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-acp-1253.IsProcessDPIAware 0
+observe ext-acp-1253.thread-awareness 0
+observe ext-acp-1253.GetDpiForSystem 96
+observe ext-acp-1253.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-acp-1253.find-class-Button 1 err=0 versioned=Button
+observe ext-acp-1253.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-acp-1253.child-done 1
+observe variant-exit-ext-acp-1253 0x0
+observe variant-start-ext-acp-bad 1 err=0
+observe ext-acp-bad.GetVersion 0x23f00206
+observe ext-acp-bad.GetVersionExW 1 6.2.9200 sp=0 suite=0x190 type=3
+observe ext-acp-bad.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-acp-bad.VerifyVersionInfoW-ge-6.3 0 err=1150
+observe ext-acp-bad.VerifyVersionInfoW-ge-10.0 0 err=1150
+observe ext-acp-bad.RtlGetVersion 0x0 10.0.26100
+observe ext-acp-bad.peb-os-major 10
+observe ext-acp-bad.GetACP 65001
+observe ext-acp-bad.GetOEMCP 65001
+observe ext-acp-bad.GetCPInfo-acp-max 4
+observe ext-acp-bad.MultiByteToWideChar-acp-c3a9 1 0xe9
+observe ext-acp-bad.WideCharToMultiByte-acp-20ac 3 0xe2
+observe ext-acp-bad.RtlMultiByteToUnicodeN-c3a9 0x0 2 0xe9
+observe ext-acp-bad.peb-ansi-table-cp -1
+observe ext-acp-bad.peb-oem-table-cp -1
+observe ext-acp-bad.peb-ActivationContextData 0x78746341 32 1 1332
+observe ext-acp-bad.peb-ProcessAssemblyStorageMap-set 0
+observe ext-acp-bad.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-acp-bad.peb-SystemAssemblyStorageMap-set 0
+observe ext-acp-bad.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-acp-bad.GetCurrentActCtx 1 err=0 null=1
+observe ext-acp-bad.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-acp-bad.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-acp-bad.query-detailed-active 1 err=0 size=324 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-acp-bad.query-detailed-null 1 err=0 size=324 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-acp-bad.query-compat-active 1 err=0 size=8 count=0
+observe ext-acp-bad.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-acp-bad.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-acp-bad.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-acp-bad.settings-activeCodePage 1 err=0 n=4 value=foo
+observe ext-acp-bad.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-acp-bad.IsProcessDPIAware 0
+observe ext-acp-bad.thread-awareness 0
+observe ext-acp-bad.GetDpiForSystem 96
+observe ext-acp-bad.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-acp-bad.find-class-Button 1 err=0 versioned=Button
+observe ext-acp-bad.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-acp-bad.child-done 1
+observe variant-exit-ext-acp-bad 0x0
+observe variant-start-ext-acp-utf8-win10 1 err=0
+observe ext-acp-utf8-win10.GetVersion 0x65f4000a
+observe ext-acp-utf8-win10.GetVersionExW 1 10.0.26100 sp=0 suite=0x190 type=3
+observe ext-acp-utf8-win10.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-acp-utf8-win10.VerifyVersionInfoW-ge-6.3 1 err=0
+observe ext-acp-utf8-win10.VerifyVersionInfoW-ge-10.0 1 err=0
+observe ext-acp-utf8-win10.RtlGetVersion 0x0 10.0.26100
+observe ext-acp-utf8-win10.peb-os-major 10
+observe ext-acp-utf8-win10.GetACP 65001
+observe ext-acp-utf8-win10.GetOEMCP 65001
+observe ext-acp-utf8-win10.GetCPInfo-acp-max 4
+observe ext-acp-utf8-win10.MultiByteToWideChar-acp-c3a9 1 0xe9
+observe ext-acp-utf8-win10.WideCharToMultiByte-acp-20ac 3 0xe2
+observe ext-acp-utf8-win10.RtlMultiByteToUnicodeN-c3a9 0x0 2 0xe9
+observe ext-acp-utf8-win10.peb-ansi-table-cp -1
+observe ext-acp-utf8-win10.peb-oem-table-cp -1
+observe ext-acp-utf8-win10.peb-ActivationContextData 0x78746341 32 1 1380
+observe ext-acp-utf8-win10.peb-ProcessAssemblyStorageMap-set 0
+observe ext-acp-utf8-win10.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-acp-utf8-win10.peb-SystemAssemblyStorageMap-set 0
+observe ext-acp-utf8-win10.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-acp-utf8-win10.GetCurrentActCtx 1 err=0 null=1
+observe ext-acp-utf8-win10.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-acp-utf8-win10.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-acp-utf8-win10.query-detailed-active 1 err=0 size=338 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-acp-utf8-win10.query-detailed-null 1 err=0 size=338 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-acp-utf8-win10.query-compat-active 1 err=0 size=40 count=1 [0x8e0f7a12 type=1 mvt=0x0]
+observe ext-acp-utf8-win10.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-acp-utf8-win10.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-acp-utf8-win10.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-acp-utf8-win10.settings-activeCodePage 1 err=0 n=6 value=UTF-8
+observe ext-acp-utf8-win10.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-acp-utf8-win10.IsProcessDPIAware 0
+observe ext-acp-utf8-win10.thread-awareness 0
+observe ext-acp-utf8-win10.GetDpiForSystem 96
+observe ext-acp-utf8-win10.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-acp-utf8-win10.find-class-Button 1 err=0 versioned=Button
+observe ext-acp-utf8-win10.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-acp-utf8-win10.child-done 1
+observe variant-exit-ext-acp-utf8-win10 0x0
+observe variant-start-ext-dpi-true 1 err=0
+observe ext-dpi-true.GetVersion 0x23f00206
+observe ext-dpi-true.GetVersionExW 1 6.2.9200 sp=0 suite=0x190 type=3
+observe ext-dpi-true.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-dpi-true.VerifyVersionInfoW-ge-6.3 0 err=1150
+observe ext-dpi-true.VerifyVersionInfoW-ge-10.0 0 err=1150
+observe ext-dpi-true.RtlGetVersion 0x0 10.0.26100
+observe ext-dpi-true.peb-os-major 10
+observe ext-dpi-true.GetACP 1252
+observe ext-dpi-true.GetOEMCP 437
+observe ext-dpi-true.GetCPInfo-acp-max 1
+observe ext-dpi-true.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-dpi-true.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-dpi-true.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-dpi-true.peb-ansi-table-cp -1
+observe ext-dpi-true.peb-oem-table-cp -1
+observe ext-dpi-true.peb-ActivationContextData 0x78746341 32 1 1308
+observe ext-dpi-true.peb-ProcessAssemblyStorageMap-set 0
+observe ext-dpi-true.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-dpi-true.peb-SystemAssemblyStorageMap-set 0
+observe ext-dpi-true.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-dpi-true.GetCurrentActCtx 1 err=0 null=1
+observe ext-dpi-true.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-dpi-true.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-dpi-true.query-detailed-active 1 err=0 size=326 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-dpi-true.query-detailed-null 1 err=0 size=326 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-dpi-true.query-compat-active 1 err=0 size=8 count=0
+observe ext-dpi-true.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-dpi-true.settings-dpiAware 1 err=0 n=5 value=true
+observe ext-dpi-true.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-dpi-true.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe ext-dpi-true.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-dpi-true.IsProcessDPIAware 1
+observe ext-dpi-true.thread-awareness 1
+observe ext-dpi-true.GetDpiForSystem 96
+observe ext-dpi-true.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-dpi-true.find-class-Button 1 err=0 versioned=Button
+observe ext-dpi-true.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-dpi-true.child-done 1
+observe variant-exit-ext-dpi-true 0x0
+observe variant-start-ext-dpi-truepm 1 err=0
+observe ext-dpi-truepm.GetVersion 0x23f00206
+observe ext-dpi-truepm.GetVersionExW 1 6.2.9200 sp=0 suite=0x190 type=3
+observe ext-dpi-truepm.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-dpi-truepm.VerifyVersionInfoW-ge-6.3 0 err=1150
+observe ext-dpi-truepm.VerifyVersionInfoW-ge-10.0 0 err=1150
+observe ext-dpi-truepm.RtlGetVersion 0x0 10.0.26100
+observe ext-dpi-truepm.peb-os-major 10
+observe ext-dpi-truepm.GetACP 1252
+observe ext-dpi-truepm.GetOEMCP 437
+observe ext-dpi-truepm.GetCPInfo-acp-max 1
+observe ext-dpi-truepm.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-dpi-truepm.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-dpi-truepm.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-dpi-truepm.peb-ansi-table-cp -1
+observe ext-dpi-truepm.peb-oem-table-cp -1
+observe ext-dpi-truepm.peb-ActivationContextData 0x78746341 32 1 1320
+observe ext-dpi-truepm.peb-ProcessAssemblyStorageMap-set 0
+observe ext-dpi-truepm.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-dpi-truepm.peb-SystemAssemblyStorageMap-set 0
+observe ext-dpi-truepm.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-dpi-truepm.GetCurrentActCtx 1 err=0 null=1
+observe ext-dpi-truepm.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-dpi-truepm.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-dpi-truepm.query-detailed-active 1 err=0 size=330 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-dpi-truepm.query-detailed-null 1 err=0 size=330 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-dpi-truepm.query-compat-active 1 err=0 size=8 count=0
+observe ext-dpi-truepm.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-dpi-truepm.settings-dpiAware 1 err=0 n=8 value=true/pm
+observe ext-dpi-truepm.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-dpi-truepm.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe ext-dpi-truepm.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-dpi-truepm.IsProcessDPIAware 1
+observe ext-dpi-truepm.thread-awareness 2
+observe ext-dpi-truepm.GetDpiForSystem 96
+observe ext-dpi-truepm.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-dpi-truepm.find-class-Button 1 err=0 versioned=Button
+observe ext-dpi-truepm.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-dpi-truepm.child-done 1
+observe variant-exit-ext-dpi-truepm 0x0
+observe variant-start-ext-dpiawareness-pmv2 1 err=0
+observe ext-dpiawareness-pmv2.GetVersion 0x23f00206
+observe ext-dpiawareness-pmv2.GetVersionExW 1 6.2.9200 sp=0 suite=0x190 type=3
+observe ext-dpiawareness-pmv2.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-dpiawareness-pmv2.VerifyVersionInfoW-ge-6.3 0 err=1150
+observe ext-dpiawareness-pmv2.VerifyVersionInfoW-ge-10.0 0 err=1150
+observe ext-dpiawareness-pmv2.RtlGetVersion 0x0 10.0.26100
+observe ext-dpiawareness-pmv2.peb-os-major 10
+observe ext-dpiawareness-pmv2.GetACP 1252
+observe ext-dpiawareness-pmv2.GetOEMCP 437
+observe ext-dpiawareness-pmv2.GetCPInfo-acp-max 1
+observe ext-dpiawareness-pmv2.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-dpiawareness-pmv2.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-dpiawareness-pmv2.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-dpiawareness-pmv2.peb-ansi-table-cp -1
+observe ext-dpiawareness-pmv2.peb-oem-table-cp -1
+observe ext-dpiawareness-pmv2.peb-ActivationContextData 0x78746341 32 1 1360
+observe ext-dpiawareness-pmv2.peb-ProcessAssemblyStorageMap-set 0
+observe ext-dpiawareness-pmv2.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-dpiawareness-pmv2.peb-SystemAssemblyStorageMap-set 0
+observe ext-dpiawareness-pmv2.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-dpiawareness-pmv2.GetCurrentActCtx 1 err=0 null=1
+observe ext-dpiawareness-pmv2.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-dpiawareness-pmv2.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-dpiawareness-pmv2.query-detailed-active 1 err=0 size=344 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-dpiawareness-pmv2.query-detailed-null 1 err=0 size=344 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-dpiawareness-pmv2.query-compat-active 1 err=0 size=8 count=0
+observe ext-dpiawareness-pmv2.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-dpiawareness-pmv2.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-dpiawareness-pmv2.settings-dpiAwareness 1 err=0 n=13 value=PerMonitorV2
+observe ext-dpiawareness-pmv2.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe ext-dpiawareness-pmv2.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-dpiawareness-pmv2.IsProcessDPIAware 1
+observe ext-dpiawareness-pmv2.thread-awareness 2
+observe ext-dpiawareness-pmv2.GetDpiForSystem 96
+observe ext-dpiawareness-pmv2.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-dpiawareness-pmv2.find-class-Button 1 err=0 versioned=Button
+observe ext-dpiawareness-pmv2.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-dpiawareness-pmv2.child-done 1
+observe variant-exit-ext-dpiawareness-pmv2 0x0
+observe variant-start-ext-dpi-both 1 err=0
+observe ext-dpi-both.GetVersion 0x23f00206
+observe ext-dpi-both.GetVersionExW 1 6.2.9200 sp=0 suite=0x190 type=3
+observe ext-dpi-both.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-dpi-both.VerifyVersionInfoW-ge-6.3 0 err=1150
+observe ext-dpi-both.VerifyVersionInfoW-ge-10.0 0 err=1150
+observe ext-dpi-both.RtlGetVersion 0x0 10.0.26100
+observe ext-dpi-both.peb-os-major 10
+observe ext-dpi-both.GetACP 1252
+observe ext-dpi-both.GetOEMCP 437
+observe ext-dpi-both.GetCPInfo-acp-max 1
+observe ext-dpi-both.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-dpi-both.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-dpi-both.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-dpi-both.peb-ansi-table-cp -1
+observe ext-dpi-both.peb-oem-table-cp -1
+observe ext-dpi-both.peb-ActivationContextData 0x78746341 32 1 1576
+observe ext-dpi-both.peb-ProcessAssemblyStorageMap-set 0
+observe ext-dpi-both.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-dpi-both.peb-SystemAssemblyStorageMap-set 0
+observe ext-dpi-both.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-dpi-both.GetCurrentActCtx 1 err=0 null=1
+observe ext-dpi-both.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-dpi-both.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-dpi-both.query-detailed-active 1 err=0 size=326 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-dpi-both.query-detailed-null 1 err=0 size=326 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-dpi-both.query-compat-active 1 err=0 size=8 count=0
+observe ext-dpi-both.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-dpi-both.settings-dpiAware 1 err=0 n=5 value=true
+observe ext-dpi-both.settings-dpiAwareness 1 err=0 n=25 value=PerMonitorV2,\u0020PerMonitor
+observe ext-dpi-both.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe ext-dpi-both.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-dpi-both.IsProcessDPIAware 1
+observe ext-dpi-both.thread-awareness 2
+observe ext-dpi-both.GetDpiForSystem 96
+observe ext-dpi-both.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-dpi-both.find-class-Button 1 err=0 versioned=Button
+observe ext-dpi-both.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-dpi-both.child-done 1
+observe variant-exit-ext-dpi-both 0x0
+observe variant-start-ext-dpi-bad 1 err=0
+observe ext-dpi-bad.GetVersion 0x23f00206
+observe ext-dpi-bad.GetVersionExW 1 6.2.9200 sp=0 suite=0x190 type=3
+observe ext-dpi-bad.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-dpi-bad.VerifyVersionInfoW-ge-6.3 0 err=1150
+observe ext-dpi-bad.VerifyVersionInfoW-ge-10.0 0 err=1150
+observe ext-dpi-bad.RtlGetVersion 0x0 10.0.26100
+observe ext-dpi-bad.peb-os-major 10
+observe ext-dpi-bad.GetACP 1252
+observe ext-dpi-bad.GetOEMCP 437
+observe ext-dpi-bad.GetCPInfo-acp-max 1
+observe ext-dpi-bad.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-dpi-bad.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-dpi-bad.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-dpi-bad.peb-ansi-table-cp -1
+observe ext-dpi-bad.peb-oem-table-cp -1
+observe ext-dpi-bad.peb-ActivationContextData 0x78746341 32 1 1312
+observe ext-dpi-bad.peb-ProcessAssemblyStorageMap-set 0
+observe ext-dpi-bad.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-dpi-bad.peb-SystemAssemblyStorageMap-set 0
+observe ext-dpi-bad.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-dpi-bad.GetCurrentActCtx 1 err=0 null=1
+observe ext-dpi-bad.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-dpi-bad.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-dpi-bad.query-detailed-active 1 err=0 size=324 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-dpi-bad.query-detailed-null 1 err=0 size=324 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-dpi-bad.query-compat-active 1 err=0 size=8 count=0
+observe ext-dpi-bad.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-dpi-bad.settings-dpiAware 1 err=0 n=6 value=maybe
+observe ext-dpi-bad.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-dpi-bad.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe ext-dpi-bad.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-dpi-bad.IsProcessDPIAware 0
+observe ext-dpi-bad.thread-awareness 0
+observe ext-dpi-bad.GetDpiForSystem 96
+observe ext-dpi-bad.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-dpi-bad.find-class-Button 1 err=0 versioned=Button
+observe ext-dpi-bad.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-dpi-bad.child-done 1
+observe variant-exit-ext-dpi-bad 0x0
+observe variant-start-ext-comctl6 1 err=0
+observe ext-comctl6.GetVersion 0x23f00206
+observe ext-comctl6.GetVersionExW 1 6.2.9200 sp=0 suite=0x190 type=3
+observe ext-comctl6.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-comctl6.VerifyVersionInfoW-ge-6.3 0 err=1150
+observe ext-comctl6.VerifyVersionInfoW-ge-10.0 0 err=1150
+observe ext-comctl6.RtlGetVersion 0x0 10.0.26100
+observe ext-comctl6.peb-os-major 10
+observe ext-comctl6.GetACP 1252
+observe ext-comctl6.GetOEMCP 437
+observe ext-comctl6.GetCPInfo-acp-max 1
+observe ext-comctl6.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-comctl6.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-comctl6.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-comctl6.peb-ansi-table-cp -1
+observe ext-comctl6.peb-oem-table-cp -1
+observe ext-comctl6.peb-ActivationContextData 0x78746341 32 1 8208
+observe ext-comctl6.peb-ProcessAssemblyStorageMap-set 0
+observe ext-comctl6.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-comctl6.peb-SystemAssemblyStorageMap-set 0
+observe ext-comctl6.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-comctl6.GetCurrentActCtx 1 err=0 null=1
+observe ext-comctl6.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-comctl6.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-comctl6.query-detailed-active 1 err=0 size=324 flags=0x0 format=1 assemblies=3 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-comctl6.query-detailed-null 1 err=0 size=324 flags=0x0 format=1 assemblies=3 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-comctl6.query-compat-active 1 err=0 size=8 count=0
+observe ext-comctl6.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-comctl6.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-comctl6.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-comctl6.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe ext-comctl6.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-comctl6.IsProcessDPIAware 0
+observe ext-comctl6.thread-awareness 0
+observe ext-comctl6.GetDpiForSystem 96
+observe ext-comctl6.find-dll-comctl32 1 err=0 format=1 len=20 roster=2
+observe ext-comctl6.find-class-Button 1 err=0 versioned=6.0.26100.33648!Button
+observe ext-comctl6.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=1
+observe ext-comctl6.child-done 1
+observe variant-exit-ext-comctl6 0x0
+observe variant-start-ext-dep-missing 0 err=14001
+observe variant-start-ext-comctl5 1 err=0
+observe ext-comctl5.GetVersion 0x23f00206
+observe ext-comctl5.GetVersionExW 1 6.2.9200 sp=0 suite=0x190 type=3
+observe ext-comctl5.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-comctl5.VerifyVersionInfoW-ge-6.3 0 err=1150
+observe ext-comctl5.VerifyVersionInfoW-ge-10.0 0 err=1150
+observe ext-comctl5.RtlGetVersion 0x0 10.0.26100
+observe ext-comctl5.peb-os-major 10
+observe ext-comctl5.GetACP 1252
+observe ext-comctl5.GetOEMCP 437
+observe ext-comctl5.GetCPInfo-acp-max 1
+observe ext-comctl5.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-comctl5.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-comctl5.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-comctl5.peb-ansi-table-cp -1
+observe ext-comctl5.peb-oem-table-cp -1
+observe ext-comctl5.peb-ActivationContextData 0x78746341 32 1 7056
+observe ext-comctl5.peb-ProcessAssemblyStorageMap-set 0
+observe ext-comctl5.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-comctl5.peb-SystemAssemblyStorageMap-set 0
+observe ext-comctl5.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-comctl5.GetCurrentActCtx 1 err=0 null=1
+observe ext-comctl5.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-comctl5.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-comctl5.query-detailed-active 1 err=0 size=324 flags=0x0 format=1 assemblies=3 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-comctl5.query-detailed-null 1 err=0 size=324 flags=0x0 format=1 assemblies=3 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-comctl5.query-compat-active 1 err=0 size=8 count=0
+observe ext-comctl5.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-comctl5.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-comctl5.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-comctl5.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe ext-comctl5.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-comctl5.IsProcessDPIAware 0
+observe ext-comctl5.thread-awareness 0
+observe ext-comctl5.GetDpiForSystem 96
+observe ext-comctl5.find-dll-comctl32 1 err=0 format=1 len=20 roster=2
+observe ext-comctl5.find-class-Button 1 err=0 versioned=Button
+observe ext-comctl5.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-comctl5.child-done 1
+observe variant-exit-ext-comctl5 0x0
+observe variant-start-ext-typical 1 err=0
+observe ext-typical.GetVersion 0x65f4000a
+observe ext-typical.GetVersionExW 1 10.0.26100 sp=0 suite=0x190 type=3
+observe ext-typical.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-typical.VerifyVersionInfoW-ge-6.3 1 err=0
+observe ext-typical.VerifyVersionInfoW-ge-10.0 1 err=0
+observe ext-typical.RtlGetVersion 0x0 10.0.26100
+observe ext-typical.peb-os-major 10
+observe ext-typical.GetACP 1252
+observe ext-typical.GetOEMCP 437
+observe ext-typical.GetCPInfo-acp-max 1
+observe ext-typical.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-typical.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-typical.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-typical.peb-ansi-table-cp -1
+observe ext-typical.peb-oem-table-cp -1
+observe ext-typical.peb-ActivationContextData 0x78746341 32 1 8892
+observe ext-typical.peb-ProcessAssemblyStorageMap-set 0
+observe ext-typical.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-typical.peb-SystemAssemblyStorageMap-set 0
+observe ext-typical.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-typical.GetCurrentActCtx 1 err=0 null=1
+observe ext-typical.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-typical.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-typical.query-detailed-active 1 err=0 size=324 flags=0x0 format=1 assemblies=3 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-typical.query-detailed-null 1 err=0 size=324 flags=0x0 format=1 assemblies=3 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-typical.query-compat-active 1 err=0 size=168 count=5 [0xe2011457 type=1 mvt=0x0] [0x35138b9a type=1 mvt=0x0] [0x4a2f28e3 type=1 mvt=0x0] [0x1f676c76 type=1 mvt=0x0] [0x8e0f7a12 type=1 mvt=0x0]
+observe ext-typical.query-runlevel-active 1 err=0 level=1 ui=0
+observe ext-typical.settings-dpiAware 1 err=0 n=8 value=true/pm
+observe ext-typical.settings-dpiAwareness 1 err=0 n=13 value=PerMonitorV2
+observe ext-typical.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe ext-typical.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-typical.IsProcessDPIAware 1
+observe ext-typical.thread-awareness 2
+observe ext-typical.GetDpiForSystem 96
+observe ext-typical.find-dll-comctl32 1 err=0 format=1 len=20 roster=2
+observe ext-typical.find-class-Button 1 err=0 versioned=6.0.26100.33648!Button
+observe ext-typical.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=1
+observe ext-typical.child-done 1
+observe variant-exit-ext-typical 0x0
+observe variant-start-ext-malformed 0 err=14001
+observe variant-start-ext-no-manifestversion 0 err=14001
+observe variant-start-ext-manifestversion-2 0 err=14001
+observe variant-start-ext-wrong-ns 0 err=14001
+observe variant-start-ext-no-ns 0 err=14001
+observe variant-start-ext-prefixed 1 err=0
+observe ext-prefixed.GetVersion 0x65f4000a
+observe ext-prefixed.GetVersionExW 1 10.0.26100 sp=0 suite=0x190 type=3
+observe ext-prefixed.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-prefixed.VerifyVersionInfoW-ge-6.3 1 err=0
+observe ext-prefixed.VerifyVersionInfoW-ge-10.0 1 err=0
+observe ext-prefixed.RtlGetVersion 0x0 10.0.26100
+observe ext-prefixed.peb-os-major 10
+observe ext-prefixed.GetACP 1252
+observe ext-prefixed.GetOEMCP 437
+observe ext-prefixed.GetCPInfo-acp-max 1
+observe ext-prefixed.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-prefixed.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-prefixed.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-prefixed.peb-ansi-table-cp -1
+observe ext-prefixed.peb-oem-table-cp -1
+observe ext-prefixed.peb-ActivationContextData 0x78746341 32 1 1068
+observe ext-prefixed.peb-ProcessAssemblyStorageMap-set 0
+observe ext-prefixed.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-prefixed.peb-SystemAssemblyStorageMap-set 0
+observe ext-prefixed.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-prefixed.GetCurrentActCtx 1 err=0 null=1
+observe ext-prefixed.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-prefixed.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-prefixed.query-detailed-active 1 err=0 size=326 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-prefixed.query-detailed-null 1 err=0 size=326 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-prefixed.query-compat-active 1 err=0 size=40 count=1 [0x8e0f7a12 type=1 mvt=0x0]
+observe ext-prefixed.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-prefixed.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-prefixed.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-prefixed.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe ext-prefixed.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-prefixed.IsProcessDPIAware 0
+observe ext-prefixed.thread-awareness 0
+observe ext-prefixed.GetDpiForSystem 96
+observe ext-prefixed.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-prefixed.find-class-Button 1 err=0 versioned=Button
+observe ext-prefixed.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-prefixed.child-done 1
+observe variant-exit-ext-prefixed 0x0
+observe variant-start-ext-dtd 0 err=14001
+observe variant-start-ext-entity-undefined 0 err=14001
+observe variant-start-ext-entity-amp 1 err=0
+observe ext-entity-amp.GetVersion 0x65f4000a
+observe ext-entity-amp.GetVersionExW 1 10.0.26100 sp=0 suite=0x190 type=3
+observe ext-entity-amp.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-entity-amp.VerifyVersionInfoW-ge-6.3 1 err=0
+observe ext-entity-amp.VerifyVersionInfoW-ge-10.0 1 err=0
+observe ext-entity-amp.RtlGetVersion 0x0 10.0.26100
+observe ext-entity-amp.peb-os-major 10
+observe ext-entity-amp.GetACP 1252
+observe ext-entity-amp.GetOEMCP 437
+observe ext-entity-amp.GetCPInfo-acp-max 1
+observe ext-entity-amp.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-entity-amp.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-entity-amp.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-entity-amp.peb-ansi-table-cp -1
+observe ext-entity-amp.peb-oem-table-cp -1
+observe ext-entity-amp.peb-ActivationContextData 0x78746341 32 1 1072
+observe ext-entity-amp.peb-ProcessAssemblyStorageMap-set 0
+observe ext-entity-amp.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-entity-amp.peb-SystemAssemblyStorageMap-set 0
+observe ext-entity-amp.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-entity-amp.GetCurrentActCtx 1 err=0 null=1
+observe ext-entity-amp.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-entity-amp.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-entity-amp.query-detailed-active 1 err=0 size=330 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-entity-amp.query-detailed-null 1 err=0 size=330 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-entity-amp.query-compat-active 1 err=0 size=40 count=1 [0x8e0f7a12 type=1 mvt=0x0]
+observe ext-entity-amp.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-entity-amp.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-entity-amp.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-entity-amp.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe ext-entity-amp.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-entity-amp.IsProcessDPIAware 0
+observe ext-entity-amp.thread-awareness 0
+observe ext-entity-amp.GetDpiForSystem 96
+observe ext-entity-amp.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-entity-amp.find-class-Button 1 err=0 versioned=Button
+observe ext-entity-amp.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-entity-amp.child-done 1
+observe variant-exit-ext-entity-amp 0x0
+observe variant-start-ext-unknown-asmv1 0 err=14001
+observe variant-start-ext-unknown-foreign 1 err=0
+observe ext-unknown-foreign.GetVersion 0x65f4000a
+observe ext-unknown-foreign.GetVersionExW 1 10.0.26100 sp=0 suite=0x190 type=3
+observe ext-unknown-foreign.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-unknown-foreign.VerifyVersionInfoW-ge-6.3 1 err=0
+observe ext-unknown-foreign.VerifyVersionInfoW-ge-10.0 1 err=0
+observe ext-unknown-foreign.RtlGetVersion 0x0 10.0.26100
+observe ext-unknown-foreign.peb-os-major 10
+observe ext-unknown-foreign.GetACP 1252
+observe ext-unknown-foreign.GetOEMCP 437
+observe ext-unknown-foreign.GetCPInfo-acp-max 1
+observe ext-unknown-foreign.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-unknown-foreign.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-unknown-foreign.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-unknown-foreign.peb-ansi-table-cp -1
+observe ext-unknown-foreign.peb-oem-table-cp -1
+observe ext-unknown-foreign.peb-ActivationContextData 0x78746341 32 1 1084
+observe ext-unknown-foreign.peb-ProcessAssemblyStorageMap-set 0
+observe ext-unknown-foreign.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-unknown-foreign.peb-SystemAssemblyStorageMap-set 0
+observe ext-unknown-foreign.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-unknown-foreign.GetCurrentActCtx 1 err=0 null=1
+observe ext-unknown-foreign.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-unknown-foreign.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-unknown-foreign.query-detailed-active 1 err=0 size=340 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-unknown-foreign.query-detailed-null 1 err=0 size=340 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-unknown-foreign.query-compat-active 1 err=0 size=40 count=1 [0x8e0f7a12 type=1 mvt=0x0]
+observe ext-unknown-foreign.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-unknown-foreign.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-unknown-foreign.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-unknown-foreign.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe ext-unknown-foreign.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-unknown-foreign.IsProcessDPIAware 0
+observe ext-unknown-foreign.thread-awareness 0
+observe ext-unknown-foreign.GetDpiForSystem 96
+observe ext-unknown-foreign.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-unknown-foreign.find-class-Button 1 err=0 versioned=Button
+observe ext-unknown-foreign.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-unknown-foreign.child-done 1
+observe variant-exit-ext-unknown-foreign 0x0
+observe variant-start-ext-bad-arch 1 err=0
+observe ext-bad-arch.GetVersion 0x65f4000a
+observe ext-bad-arch.GetVersionExW 1 10.0.26100 sp=0 suite=0x190 type=3
+observe ext-bad-arch.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-bad-arch.VerifyVersionInfoW-ge-6.3 1 err=0
+observe ext-bad-arch.VerifyVersionInfoW-ge-10.0 1 err=0
+observe ext-bad-arch.RtlGetVersion 0x0 10.0.26100
+observe ext-bad-arch.peb-os-major 10
+observe ext-bad-arch.GetACP 1252
+observe ext-bad-arch.GetOEMCP 437
+observe ext-bad-arch.GetCPInfo-acp-max 1
+observe ext-bad-arch.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-bad-arch.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-bad-arch.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-bad-arch.peb-ansi-table-cp -1
+observe ext-bad-arch.peb-oem-table-cp -1
+observe ext-bad-arch.peb-ActivationContextData 0x78746341 32 1 1064
+observe ext-bad-arch.peb-ProcessAssemblyStorageMap-set 0
+observe ext-bad-arch.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-bad-arch.peb-SystemAssemblyStorageMap-set 0
+observe ext-bad-arch.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-bad-arch.GetCurrentActCtx 1 err=0 null=1
+observe ext-bad-arch.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-bad-arch.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-bad-arch.query-detailed-active 1 err=0 size=326 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-bad-arch.query-detailed-null 1 err=0 size=326 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-bad-arch.query-compat-active 1 err=0 size=40 count=1 [0x8e0f7a12 type=1 mvt=0x0]
+observe ext-bad-arch.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-bad-arch.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-bad-arch.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-bad-arch.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe ext-bad-arch.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-bad-arch.IsProcessDPIAware 0
+observe ext-bad-arch.thread-awareness 0
+observe ext-bad-arch.GetDpiForSystem 96
+observe ext-bad-arch.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-bad-arch.find-class-Button 1 err=0 versioned=Button
+observe ext-bad-arch.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-bad-arch.child-done 1
+observe variant-exit-ext-bad-arch 0x0
+observe variant-start-ext-no-xmldecl 1 err=0
+observe ext-no-xmldecl.GetVersion 0x65f4000a
+observe ext-no-xmldecl.GetVersionExW 1 10.0.26100 sp=0 suite=0x190 type=3
+observe ext-no-xmldecl.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-no-xmldecl.VerifyVersionInfoW-ge-6.3 1 err=0
+observe ext-no-xmldecl.VerifyVersionInfoW-ge-10.0 1 err=0
+observe ext-no-xmldecl.RtlGetVersion 0x0 10.0.26100
+observe ext-no-xmldecl.peb-os-major 10
+observe ext-no-xmldecl.GetACP 1252
+observe ext-no-xmldecl.GetOEMCP 437
+observe ext-no-xmldecl.GetCPInfo-acp-max 1
+observe ext-no-xmldecl.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-no-xmldecl.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-no-xmldecl.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-no-xmldecl.peb-ansi-table-cp -1
+observe ext-no-xmldecl.peb-oem-table-cp -1
+observe ext-no-xmldecl.peb-ActivationContextData 0x78746341 32 1 1072
+observe ext-no-xmldecl.peb-ProcessAssemblyStorageMap-set 0
+observe ext-no-xmldecl.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-no-xmldecl.peb-SystemAssemblyStorageMap-set 0
+observe ext-no-xmldecl.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-no-xmldecl.GetCurrentActCtx 1 err=0 null=1
+observe ext-no-xmldecl.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-no-xmldecl.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-no-xmldecl.query-detailed-active 1 err=0 size=330 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-no-xmldecl.query-detailed-null 1 err=0 size=330 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-no-xmldecl.query-compat-active 1 err=0 size=40 count=1 [0x8e0f7a12 type=1 mvt=0x0]
+observe ext-no-xmldecl.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-no-xmldecl.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-no-xmldecl.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-no-xmldecl.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe ext-no-xmldecl.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-no-xmldecl.IsProcessDPIAware 0
+observe ext-no-xmldecl.thread-awareness 0
+observe ext-no-xmldecl.GetDpiForSystem 96
+observe ext-no-xmldecl.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-no-xmldecl.find-class-Button 1 err=0 versioned=Button
+observe ext-no-xmldecl.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-no-xmldecl.child-done 1
+observe variant-exit-ext-no-xmldecl 0x0
+observe variant-start-ext-bom-utf8 1 err=0
+observe ext-bom-utf8.GetVersion 0x65f4000a
+observe ext-bom-utf8.GetVersionExW 1 10.0.26100 sp=0 suite=0x190 type=3
+observe ext-bom-utf8.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-bom-utf8.VerifyVersionInfoW-ge-6.3 1 err=0
+observe ext-bom-utf8.VerifyVersionInfoW-ge-10.0 1 err=0
+observe ext-bom-utf8.RtlGetVersion 0x0 10.0.26100
+observe ext-bom-utf8.peb-os-major 10
+observe ext-bom-utf8.GetACP 1252
+observe ext-bom-utf8.GetOEMCP 437
+observe ext-bom-utf8.GetCPInfo-acp-max 1
+observe ext-bom-utf8.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-bom-utf8.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-bom-utf8.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-bom-utf8.peb-ansi-table-cp -1
+observe ext-bom-utf8.peb-oem-table-cp -1
+observe ext-bom-utf8.peb-ActivationContextData 0x78746341 32 1 1068
+observe ext-bom-utf8.peb-ProcessAssemblyStorageMap-set 0
+observe ext-bom-utf8.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-bom-utf8.peb-SystemAssemblyStorageMap-set 0
+observe ext-bom-utf8.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-bom-utf8.GetCurrentActCtx 1 err=0 null=1
+observe ext-bom-utf8.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-bom-utf8.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-bom-utf8.query-detailed-active 1 err=0 size=326 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-bom-utf8.query-detailed-null 1 err=0 size=326 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-bom-utf8.query-compat-active 1 err=0 size=40 count=1 [0x8e0f7a12 type=1 mvt=0x0]
+observe ext-bom-utf8.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-bom-utf8.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-bom-utf8.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-bom-utf8.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe ext-bom-utf8.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-bom-utf8.IsProcessDPIAware 0
+observe ext-bom-utf8.thread-awareness 0
+observe ext-bom-utf8.GetDpiForSystem 96
+observe ext-bom-utf8.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-bom-utf8.find-class-Button 1 err=0 versioned=Button
+observe ext-bom-utf8.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-bom-utf8.child-done 1
+observe variant-exit-ext-bom-utf8 0x0
+observe variant-start-ext-utf16 1 err=0
+observe ext-utf16.GetVersion 0x65f4000a
+observe ext-utf16.GetVersionExW 1 10.0.26100 sp=0 suite=0x190 type=3
+observe ext-utf16.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-utf16.VerifyVersionInfoW-ge-6.3 1 err=0
+observe ext-utf16.VerifyVersionInfoW-ge-10.0 1 err=0
+observe ext-utf16.RtlGetVersion 0x0 10.0.26100
+observe ext-utf16.peb-os-major 10
+observe ext-utf16.GetACP 1252
+observe ext-utf16.GetOEMCP 437
+observe ext-utf16.GetCPInfo-acp-max 1
+observe ext-utf16.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-utf16.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-utf16.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-utf16.peb-ansi-table-cp -1
+observe ext-utf16.peb-oem-table-cp -1
+observe ext-utf16.peb-ActivationContextData 0x78746341 32 1 1064
+observe ext-utf16.peb-ProcessAssemblyStorageMap-set 0
+observe ext-utf16.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-utf16.peb-SystemAssemblyStorageMap-set 0
+observe ext-utf16.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-utf16.GetCurrentActCtx 1 err=0 null=1
+observe ext-utf16.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-utf16.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-utf16.query-detailed-active 1 err=0 size=320 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-utf16.query-detailed-null 1 err=0 size=320 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-utf16.query-compat-active 1 err=0 size=40 count=1 [0x8e0f7a12 type=1 mvt=0x0]
+observe ext-utf16.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-utf16.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-utf16.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-utf16.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe ext-utf16.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-utf16.IsProcessDPIAware 0
+observe ext-utf16.thread-awareness 0
+observe ext-utf16.GetDpiForSystem 96
+observe ext-utf16.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-utf16.find-class-Button 1 err=0 versioned=Button
+observe ext-utf16.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-utf16.child-done 1
+observe variant-exit-ext-utf16 0x0
+observe variant-start-ext-deep-100 1 err=0
+observe ext-deep-100.GetVersion 0x65f4000a
+observe ext-deep-100.GetVersionExW 1 10.0.26100 sp=0 suite=0x190 type=3
+observe ext-deep-100.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-deep-100.VerifyVersionInfoW-ge-6.3 1 err=0
+observe ext-deep-100.VerifyVersionInfoW-ge-10.0 1 err=0
+observe ext-deep-100.RtlGetVersion 0x0 10.0.26100
+observe ext-deep-100.peb-os-major 10
+observe ext-deep-100.GetACP 1252
+observe ext-deep-100.GetOEMCP 437
+observe ext-deep-100.GetCPInfo-acp-max 1
+observe ext-deep-100.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-deep-100.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-deep-100.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-deep-100.peb-ansi-table-cp -1
+observe ext-deep-100.peb-oem-table-cp -1
+observe ext-deep-100.peb-ActivationContextData 0x78746341 32 1 1068
+observe ext-deep-100.peb-ProcessAssemblyStorageMap-set 0
+observe ext-deep-100.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-deep-100.peb-SystemAssemblyStorageMap-set 0
+observe ext-deep-100.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-deep-100.GetCurrentActCtx 1 err=0 null=1
+observe ext-deep-100.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-deep-100.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-deep-100.query-detailed-active 1 err=0 size=326 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-deep-100.query-detailed-null 1 err=0 size=326 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-deep-100.query-compat-active 1 err=0 size=40 count=1 [0x8e0f7a12 type=1 mvt=0x0]
+observe ext-deep-100.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-deep-100.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-deep-100.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-deep-100.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe ext-deep-100.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-deep-100.IsProcessDPIAware 0
+observe ext-deep-100.thread-awareness 0
+observe ext-deep-100.GetDpiForSystem 96
+observe ext-deep-100.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-deep-100.find-class-Button 1 err=0 versioned=Button
+observe ext-deep-100.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-deep-100.child-done 1
+observe variant-exit-ext-deep-100 0x0
+observe variant-start-ext-deep-3000 0 err=14001
+observe variant-start-ext-deep-200 1 err=0
+observe ext-deep-200.GetVersion 0x65f4000a
+observe ext-deep-200.GetVersionExW 1 10.0.26100 sp=0 suite=0x190 type=3
+observe ext-deep-200.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-deep-200.VerifyVersionInfoW-ge-6.3 1 err=0
+observe ext-deep-200.VerifyVersionInfoW-ge-10.0 1 err=0
+observe ext-deep-200.RtlGetVersion 0x0 10.0.26100
+observe ext-deep-200.peb-os-major 10
+observe ext-deep-200.GetACP 1252
+observe ext-deep-200.GetOEMCP 437
+observe ext-deep-200.GetCPInfo-acp-max 1
+observe ext-deep-200.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-deep-200.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-deep-200.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-deep-200.peb-ansi-table-cp -1
+observe ext-deep-200.peb-oem-table-cp -1
+observe ext-deep-200.peb-ActivationContextData 0x78746341 32 1 1068
+observe ext-deep-200.peb-ProcessAssemblyStorageMap-set 0
+observe ext-deep-200.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-deep-200.peb-SystemAssemblyStorageMap-set 0
+observe ext-deep-200.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-deep-200.GetCurrentActCtx 1 err=0 null=1
+observe ext-deep-200.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-deep-200.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-deep-200.query-detailed-active 1 err=0 size=326 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-deep-200.query-detailed-null 1 err=0 size=326 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-deep-200.query-compat-active 1 err=0 size=40 count=1 [0x8e0f7a12 type=1 mvt=0x0]
+observe ext-deep-200.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-deep-200.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-deep-200.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-deep-200.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe ext-deep-200.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-deep-200.IsProcessDPIAware 0
+observe ext-deep-200.thread-awareness 0
+observe ext-deep-200.GetDpiForSystem 96
+observe ext-deep-200.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-deep-200.find-class-Button 1 err=0 versioned=Button
+observe ext-deep-200.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-deep-200.child-done 1
+observe variant-exit-ext-deep-200 0x0
+observe variant-start-ext-deep-255 1 err=0
+observe ext-deep-255.GetVersion 0x65f4000a
+observe ext-deep-255.GetVersionExW 1 10.0.26100 sp=0 suite=0x190 type=3
+observe ext-deep-255.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-deep-255.VerifyVersionInfoW-ge-6.3 1 err=0
+observe ext-deep-255.VerifyVersionInfoW-ge-10.0 1 err=0
+observe ext-deep-255.RtlGetVersion 0x0 10.0.26100
+observe ext-deep-255.peb-os-major 10
+observe ext-deep-255.GetACP 1252
+observe ext-deep-255.GetOEMCP 437
+observe ext-deep-255.GetCPInfo-acp-max 1
+observe ext-deep-255.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-deep-255.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-deep-255.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-deep-255.peb-ansi-table-cp -1
+observe ext-deep-255.peb-oem-table-cp -1
+observe ext-deep-255.peb-ActivationContextData 0x78746341 32 1 1068
+observe ext-deep-255.peb-ProcessAssemblyStorageMap-set 0
+observe ext-deep-255.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-deep-255.peb-SystemAssemblyStorageMap-set 0
+observe ext-deep-255.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-deep-255.GetCurrentActCtx 1 err=0 null=1
+observe ext-deep-255.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-deep-255.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-deep-255.query-detailed-active 1 err=0 size=326 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-deep-255.query-detailed-null 1 err=0 size=326 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-deep-255.query-compat-active 1 err=0 size=40 count=1 [0x8e0f7a12 type=1 mvt=0x0]
+observe ext-deep-255.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-deep-255.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-deep-255.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-deep-255.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe ext-deep-255.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-deep-255.IsProcessDPIAware 0
+observe ext-deep-255.thread-awareness 0
+observe ext-deep-255.GetDpiForSystem 96
+observe ext-deep-255.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-deep-255.find-class-Button 1 err=0 versioned=Button
+observe ext-deep-255.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-deep-255.child-done 1
+observe variant-exit-ext-deep-255 0x0
+observe variant-start-ext-deep-256 1 err=0
+observe ext-deep-256.GetVersion 0x65f4000a
+observe ext-deep-256.GetVersionExW 1 10.0.26100 sp=0 suite=0x190 type=3
+observe ext-deep-256.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-deep-256.VerifyVersionInfoW-ge-6.3 1 err=0
+observe ext-deep-256.VerifyVersionInfoW-ge-10.0 1 err=0
+observe ext-deep-256.RtlGetVersion 0x0 10.0.26100
+observe ext-deep-256.peb-os-major 10
+observe ext-deep-256.GetACP 1252
+observe ext-deep-256.GetOEMCP 437
+observe ext-deep-256.GetCPInfo-acp-max 1
+observe ext-deep-256.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-deep-256.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-deep-256.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-deep-256.peb-ansi-table-cp -1
+observe ext-deep-256.peb-oem-table-cp -1
+observe ext-deep-256.peb-ActivationContextData 0x78746341 32 1 1068
+observe ext-deep-256.peb-ProcessAssemblyStorageMap-set 0
+observe ext-deep-256.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-deep-256.peb-SystemAssemblyStorageMap-set 0
+observe ext-deep-256.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-deep-256.GetCurrentActCtx 1 err=0 null=1
+observe ext-deep-256.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-deep-256.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-deep-256.query-detailed-active 1 err=0 size=326 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-deep-256.query-detailed-null 1 err=0 size=326 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-deep-256.query-compat-active 1 err=0 size=40 count=1 [0x8e0f7a12 type=1 mvt=0x0]
+observe ext-deep-256.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-deep-256.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-deep-256.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-deep-256.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe ext-deep-256.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-deep-256.IsProcessDPIAware 0
+observe ext-deep-256.thread-awareness 0
+observe ext-deep-256.GetDpiForSystem 96
+observe ext-deep-256.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-deep-256.find-class-Button 1 err=0 versioned=Button
+observe ext-deep-256.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-deep-256.child-done 1
+observe variant-exit-ext-deep-256 0x0
+observe variant-start-ext-deep-500 1 err=0
+observe ext-deep-500.GetVersion 0x65f4000a
+observe ext-deep-500.GetVersionExW 1 10.0.26100 sp=0 suite=0x190 type=3
+observe ext-deep-500.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-deep-500.VerifyVersionInfoW-ge-6.3 1 err=0
+observe ext-deep-500.VerifyVersionInfoW-ge-10.0 1 err=0
+observe ext-deep-500.RtlGetVersion 0x0 10.0.26100
+observe ext-deep-500.peb-os-major 10
+observe ext-deep-500.GetACP 1252
+observe ext-deep-500.GetOEMCP 437
+observe ext-deep-500.GetCPInfo-acp-max 1
+observe ext-deep-500.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-deep-500.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-deep-500.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-deep-500.peb-ansi-table-cp -1
+observe ext-deep-500.peb-oem-table-cp -1
+observe ext-deep-500.peb-ActivationContextData 0x78746341 32 1 1068
+observe ext-deep-500.peb-ProcessAssemblyStorageMap-set 0
+observe ext-deep-500.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-deep-500.peb-SystemAssemblyStorageMap-set 0
+observe ext-deep-500.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-deep-500.GetCurrentActCtx 1 err=0 null=1
+observe ext-deep-500.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-deep-500.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-deep-500.query-detailed-active 1 err=0 size=326 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-deep-500.query-detailed-null 1 err=0 size=326 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-deep-500.query-compat-active 1 err=0 size=40 count=1 [0x8e0f7a12 type=1 mvt=0x0]
+observe ext-deep-500.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-deep-500.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-deep-500.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-deep-500.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe ext-deep-500.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-deep-500.IsProcessDPIAware 0
+observe ext-deep-500.thread-awareness 0
+observe ext-deep-500.GetDpiForSystem 96
+observe ext-deep-500.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-deep-500.find-class-Button 1 err=0 versioned=Button
+observe ext-deep-500.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-deep-500.child-done 1
+observe variant-exit-ext-deep-500 0x0
+observe variant-start-ext-deep-1000 1 err=0
+observe ext-deep-1000.GetVersion 0x65f4000a
+observe ext-deep-1000.GetVersionExW 1 10.0.26100 sp=0 suite=0x190 type=3
+observe ext-deep-1000.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-deep-1000.VerifyVersionInfoW-ge-6.3 1 err=0
+observe ext-deep-1000.VerifyVersionInfoW-ge-10.0 1 err=0
+observe ext-deep-1000.RtlGetVersion 0x0 10.0.26100
+observe ext-deep-1000.peb-os-major 10
+observe ext-deep-1000.GetACP 1252
+observe ext-deep-1000.GetOEMCP 437
+observe ext-deep-1000.GetCPInfo-acp-max 1
+observe ext-deep-1000.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-deep-1000.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-deep-1000.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-deep-1000.peb-ansi-table-cp -1
+observe ext-deep-1000.peb-oem-table-cp -1
+observe ext-deep-1000.peb-ActivationContextData 0x78746341 32 1 1072
+observe ext-deep-1000.peb-ProcessAssemblyStorageMap-set 0
+observe ext-deep-1000.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-deep-1000.peb-SystemAssemblyStorageMap-set 0
+observe ext-deep-1000.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-deep-1000.GetCurrentActCtx 1 err=0 null=1
+observe ext-deep-1000.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-deep-1000.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-deep-1000.query-detailed-active 1 err=0 size=328 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-deep-1000.query-detailed-null 1 err=0 size=328 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-deep-1000.query-compat-active 1 err=0 size=40 count=1 [0x8e0f7a12 type=1 mvt=0x0]
+observe ext-deep-1000.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-deep-1000.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-deep-1000.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-deep-1000.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe ext-deep-1000.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-deep-1000.IsProcessDPIAware 0
+observe ext-deep-1000.thread-awareness 0
+observe ext-deep-1000.GetDpiForSystem 96
+observe ext-deep-1000.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-deep-1000.find-class-Button 1 err=0 versioned=Button
+observe ext-deep-1000.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-deep-1000.child-done 1
+observe variant-exit-ext-deep-1000 0x0
+observe variant-start-ext-deep-2000 0 err=14001
+observe variant-start-ext-big-1m 1 err=0
+observe ext-big-1m.GetVersion 0x65f4000a
+observe ext-big-1m.GetVersionExW 1 10.0.26100 sp=0 suite=0x190 type=3
+observe ext-big-1m.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-big-1m.VerifyVersionInfoW-ge-6.3 1 err=0
+observe ext-big-1m.VerifyVersionInfoW-ge-10.0 1 err=0
+observe ext-big-1m.RtlGetVersion 0x0 10.0.26100
+observe ext-big-1m.peb-os-major 10
+observe ext-big-1m.GetACP 1252
+observe ext-big-1m.GetOEMCP 437
+observe ext-big-1m.GetCPInfo-acp-max 1
+observe ext-big-1m.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-big-1m.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-big-1m.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-big-1m.peb-ansi-table-cp -1
+observe ext-big-1m.peb-oem-table-cp -1
+observe ext-big-1m.peb-ActivationContextData 0x78746341 32 1 1064
+observe ext-big-1m.peb-ProcessAssemblyStorageMap-set 0
+observe ext-big-1m.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-big-1m.peb-SystemAssemblyStorageMap-set 0
+observe ext-big-1m.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-big-1m.GetCurrentActCtx 1 err=0 null=1
+observe ext-big-1m.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-big-1m.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-big-1m.query-detailed-active 1 err=0 size=322 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-big-1m.query-detailed-null 1 err=0 size=322 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-big-1m.query-compat-active 1 err=0 size=40 count=1 [0x8e0f7a12 type=1 mvt=0x0]
+observe ext-big-1m.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-big-1m.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-big-1m.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-big-1m.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe ext-big-1m.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-big-1m.IsProcessDPIAware 0
+observe ext-big-1m.thread-awareness 0
+observe ext-big-1m.GetDpiForSystem 96
+observe ext-big-1m.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-big-1m.find-class-Button 1 err=0 versioned=Button
+observe ext-big-1m.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-big-1m.child-done 1
+observe variant-exit-ext-big-1m 0x0
+observe variant-start-ext-empty 0 err=1006
+observe variant-start-ext-two-roots 0 err=14001
+observe variant-start-ext-dup-compat 1 err=0
+observe ext-dup-compat.GetVersion 0x65f4000a
+observe ext-dup-compat.GetVersionExW 1 10.0.26100 sp=0 suite=0x190 type=3
+observe ext-dup-compat.VerifyVersionInfoW-ge-6.2 1 err=0
+observe ext-dup-compat.VerifyVersionInfoW-ge-6.3 1 err=0
+observe ext-dup-compat.VerifyVersionInfoW-ge-10.0 1 err=0
+observe ext-dup-compat.RtlGetVersion 0x0 10.0.26100
+observe ext-dup-compat.peb-os-major 10
+observe ext-dup-compat.GetACP 1252
+observe ext-dup-compat.GetOEMCP 437
+observe ext-dup-compat.GetCPInfo-acp-max 1
+observe ext-dup-compat.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe ext-dup-compat.WideCharToMultiByte-acp-20ac 1 0x80
+observe ext-dup-compat.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe ext-dup-compat.peb-ansi-table-cp -1
+observe ext-dup-compat.peb-oem-table-cp -1
+observe ext-dup-compat.peb-ActivationContextData 0x78746341 32 1 1104
+observe ext-dup-compat.peb-ProcessAssemblyStorageMap-set 0
+observe ext-dup-compat.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe ext-dup-compat.peb-SystemAssemblyStorageMap-set 0
+observe ext-dup-compat.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe ext-dup-compat.GetCurrentActCtx 1 err=0 null=1
+observe ext-dup-compat.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-dup-compat.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe ext-dup-compat.query-detailed-active 1 err=0 size=330 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-dup-compat.query-detailed-null 1 err=0 size=330 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe ext-dup-compat.query-compat-active 1 err=0 size=72 count=2 [0x1f676c76 type=1 mvt=0x0] [0x8e0f7a12 type=1 mvt=0x0]
+observe ext-dup-compat.query-runlevel-active 1 err=0 level=0 ui=0
+observe ext-dup-compat.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe ext-dup-compat.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe ext-dup-compat.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe ext-dup-compat.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe ext-dup-compat.IsProcessDPIAware 0
+observe ext-dup-compat.thread-awareness 0
+observe ext-dup-compat.GetDpiForSystem 96
+observe ext-dup-compat.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe ext-dup-compat.find-class-Button 1 err=0 versioned=Button
+observe ext-dup-compat.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe ext-dup-compat.child-done 1
+observe variant-exit-ext-dup-compat 0x0
+observe variant-start-emb1-win10 1 err=0
+observe emb1-win10.GetVersion 0x65f4000a
+observe emb1-win10.GetVersionExW 1 10.0.26100 sp=0 suite=0x190 type=3
+observe emb1-win10.VerifyVersionInfoW-ge-6.2 1 err=0
+observe emb1-win10.VerifyVersionInfoW-ge-6.3 1 err=0
+observe emb1-win10.VerifyVersionInfoW-ge-10.0 1 err=0
+observe emb1-win10.RtlGetVersion 0x0 10.0.26100
+observe emb1-win10.peb-os-major 10
+observe emb1-win10.GetACP 1252
+observe emb1-win10.GetOEMCP 437
+observe emb1-win10.GetCPInfo-acp-max 1
+observe emb1-win10.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe emb1-win10.WideCharToMultiByte-acp-20ac 1 0x80
+observe emb1-win10.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe emb1-win10.peb-ansi-table-cp -1
+observe emb1-win10.peb-oem-table-cp -1
+observe emb1-win10.peb-ActivationContextData 0x78746341 32 1 1048
+observe emb1-win10.peb-ProcessAssemblyStorageMap-set 0
+observe emb1-win10.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe emb1-win10.peb-SystemAssemblyStorageMap-set 0
+observe emb1-win10.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe emb1-win10.GetCurrentActCtx 1 err=0 null=1
+observe emb1-win10.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe emb1-win10.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe emb1-win10.query-detailed-active 1 err=0 size=304 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=exe
+observe emb1-win10.query-detailed-null 1 err=0 size=304 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=exe
+observe emb1-win10.query-compat-active 1 err=0 size=40 count=1 [0x8e0f7a12 type=1 mvt=0x0]
+observe emb1-win10.query-runlevel-active 1 err=0 level=0 ui=0
+observe emb1-win10.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe emb1-win10.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe emb1-win10.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe emb1-win10.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe emb1-win10.IsProcessDPIAware 0
+observe emb1-win10.thread-awareness 0
+observe emb1-win10.GetDpiForSystem 96
+observe emb1-win10.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe emb1-win10.find-class-Button 1 err=0 versioned=Button
+observe emb1-win10.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe emb1-win10.child-done 1
+observe variant-exit-emb1-win10 0x0
+observe variant-start-emb1-lang409-win10 1 err=0
+observe emb1-lang409-win10.GetVersion 0x65f4000a
+observe emb1-lang409-win10.GetVersionExW 1 10.0.26100 sp=0 suite=0x190 type=3
+observe emb1-lang409-win10.VerifyVersionInfoW-ge-6.2 1 err=0
+observe emb1-lang409-win10.VerifyVersionInfoW-ge-6.3 1 err=0
+observe emb1-lang409-win10.VerifyVersionInfoW-ge-10.0 1 err=0
+observe emb1-lang409-win10.RtlGetVersion 0x0 10.0.26100
+observe emb1-lang409-win10.peb-os-major 10
+observe emb1-lang409-win10.GetACP 1252
+observe emb1-lang409-win10.GetOEMCP 437
+observe emb1-lang409-win10.GetCPInfo-acp-max 1
+observe emb1-lang409-win10.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe emb1-lang409-win10.WideCharToMultiByte-acp-20ac 1 0x80
+observe emb1-lang409-win10.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe emb1-lang409-win10.peb-ansi-table-cp -1
+observe emb1-lang409-win10.peb-oem-table-cp -1
+observe emb1-lang409-win10.peb-ActivationContextData 0x78746341 32 1 1064
+observe emb1-lang409-win10.peb-ProcessAssemblyStorageMap-set 0
+observe emb1-lang409-win10.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe emb1-lang409-win10.peb-SystemAssemblyStorageMap-set 0
+observe emb1-lang409-win10.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe emb1-lang409-win10.GetCurrentActCtx 1 err=0 null=1
+observe emb1-lang409-win10.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe emb1-lang409-win10.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe emb1-lang409-win10.query-detailed-active 1 err=0 size=320 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=exe
+observe emb1-lang409-win10.query-detailed-null 1 err=0 size=320 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=exe
+observe emb1-lang409-win10.query-compat-active 1 err=0 size=40 count=1 [0x8e0f7a12 type=1 mvt=0x0]
+observe emb1-lang409-win10.query-runlevel-active 1 err=0 level=0 ui=0
+observe emb1-lang409-win10.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe emb1-lang409-win10.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe emb1-lang409-win10.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe emb1-lang409-win10.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe emb1-lang409-win10.IsProcessDPIAware 0
+observe emb1-lang409-win10.thread-awareness 0
+observe emb1-lang409-win10.GetDpiForSystem 96
+observe emb1-lang409-win10.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe emb1-lang409-win10.find-class-Button 1 err=0 versioned=Button
+observe emb1-lang409-win10.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe emb1-lang409-win10.child-done 1
+observe variant-exit-emb1-lang409-win10 0x0
+observe variant-start-emb2-win10 1 err=0
+observe emb2-win10.GetVersion 0x23f00206
+observe emb2-win10.GetVersionExW 1 6.2.9200 sp=0 suite=0x190 type=3
+observe emb2-win10.VerifyVersionInfoW-ge-6.2 1 err=0
+observe emb2-win10.VerifyVersionInfoW-ge-6.3 0 err=1150
+observe emb2-win10.VerifyVersionInfoW-ge-10.0 0 err=1150
+observe emb2-win10.RtlGetVersion 0x0 10.0.26100
+observe emb2-win10.peb-os-major 10
+observe emb2-win10.GetACP 1252
+observe emb2-win10.GetOEMCP 437
+observe emb2-win10.GetCPInfo-acp-max 1
+observe emb2-win10.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe emb2-win10.WideCharToMultiByte-acp-20ac 1 0x80
+observe emb2-win10.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe emb2-win10.peb-ansi-table-cp -1
+observe emb2-win10.peb-oem-table-cp -1
+observe emb2-win10.peb-ActivationContextData null
+observe emb2-win10.peb-ProcessAssemblyStorageMap-set 0
+observe emb2-win10.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe emb2-win10.peb-SystemAssemblyStorageMap-set 0
+observe emb2-win10.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe emb2-win10.GetCurrentActCtx 1 err=0 null=1
+observe emb2-win10.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe emb2-win10.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe emb2-win10.query-detailed-active 1 err=0 size=64 flags=0x0 format=0 assemblies=0 root-type=0 root-chars=0 config-type=0 appdir-type=0
+observe emb2-win10.query-detailed-null 1 err=0 size=64 flags=0x0 format=0 assemblies=0 root-type=0 root-chars=0 config-type=0 appdir-type=0
+observe emb2-win10.query-compat-active 1 err=0 size=0 count=0
+observe emb2-win10.query-runlevel-active 1 err=0 level=0 ui=0
+observe emb2-win10.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe emb2-win10.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe emb2-win10.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe emb2-win10.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe emb2-win10.IsProcessDPIAware 0
+observe emb2-win10.thread-awareness 0
+observe emb2-win10.GetDpiForSystem 96
+observe emb2-win10.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe emb2-win10.find-class-Button 1 err=0 versioned=Button
+observe emb2-win10.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe emb2-win10.child-done 1
+observe variant-exit-emb2-win10 0x0
+observe variant-start-emb3-win10 1 err=0
+observe emb3-win10.GetVersion 0x23f00206
+observe emb3-win10.GetVersionExW 1 6.2.9200 sp=0 suite=0x190 type=3
+observe emb3-win10.VerifyVersionInfoW-ge-6.2 1 err=0
+observe emb3-win10.VerifyVersionInfoW-ge-6.3 0 err=1150
+observe emb3-win10.VerifyVersionInfoW-ge-10.0 0 err=1150
+observe emb3-win10.RtlGetVersion 0x0 10.0.26100
+observe emb3-win10.peb-os-major 10
+observe emb3-win10.GetACP 1252
+observe emb3-win10.GetOEMCP 437
+observe emb3-win10.GetCPInfo-acp-max 1
+observe emb3-win10.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe emb3-win10.WideCharToMultiByte-acp-20ac 1 0x80
+observe emb3-win10.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe emb3-win10.peb-ansi-table-cp -1
+observe emb3-win10.peb-oem-table-cp -1
+observe emb3-win10.peb-ActivationContextData null
+observe emb3-win10.peb-ProcessAssemblyStorageMap-set 0
+observe emb3-win10.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe emb3-win10.peb-SystemAssemblyStorageMap-set 0
+observe emb3-win10.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe emb3-win10.GetCurrentActCtx 1 err=0 null=1
+observe emb3-win10.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe emb3-win10.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe emb3-win10.query-detailed-active 1 err=0 size=64 flags=0x0 format=0 assemblies=0 root-type=0 root-chars=0 config-type=0 appdir-type=0
+observe emb3-win10.query-detailed-null 1 err=0 size=64 flags=0x0 format=0 assemblies=0 root-type=0 root-chars=0 config-type=0 appdir-type=0
+observe emb3-win10.query-compat-active 1 err=0 size=0 count=0
+observe emb3-win10.query-runlevel-active 1 err=0 level=0 ui=0
+observe emb3-win10.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe emb3-win10.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe emb3-win10.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe emb3-win10.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe emb3-win10.IsProcessDPIAware 0
+observe emb3-win10.thread-awareness 0
+observe emb3-win10.GetDpiForSystem 96
+observe emb3-win10.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe emb3-win10.find-class-Button 1 err=0 versioned=Button
+observe emb3-win10.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe emb3-win10.child-done 1
+observe variant-exit-emb3-win10 0x0
+observe variant-start-emb4-win10 1 err=0
+observe emb4-win10.GetVersion 0x23f00206
+observe emb4-win10.GetVersionExW 1 6.2.9200 sp=0 suite=0x190 type=3
+observe emb4-win10.VerifyVersionInfoW-ge-6.2 1 err=0
+observe emb4-win10.VerifyVersionInfoW-ge-6.3 0 err=1150
+observe emb4-win10.VerifyVersionInfoW-ge-10.0 0 err=1150
+observe emb4-win10.RtlGetVersion 0x0 10.0.26100
+observe emb4-win10.peb-os-major 10
+observe emb4-win10.GetACP 1252
+observe emb4-win10.GetOEMCP 437
+observe emb4-win10.GetCPInfo-acp-max 1
+observe emb4-win10.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe emb4-win10.WideCharToMultiByte-acp-20ac 1 0x80
+observe emb4-win10.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe emb4-win10.peb-ansi-table-cp -1
+observe emb4-win10.peb-oem-table-cp -1
+observe emb4-win10.peb-ActivationContextData null
+observe emb4-win10.peb-ProcessAssemblyStorageMap-set 0
+observe emb4-win10.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe emb4-win10.peb-SystemAssemblyStorageMap-set 0
+observe emb4-win10.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe emb4-win10.GetCurrentActCtx 1 err=0 null=1
+observe emb4-win10.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe emb4-win10.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe emb4-win10.query-detailed-active 1 err=0 size=64 flags=0x0 format=0 assemblies=0 root-type=0 root-chars=0 config-type=0 appdir-type=0
+observe emb4-win10.query-detailed-null 1 err=0 size=64 flags=0x0 format=0 assemblies=0 root-type=0 root-chars=0 config-type=0 appdir-type=0
+observe emb4-win10.query-compat-active 1 err=0 size=0 count=0
+observe emb4-win10.query-runlevel-active 1 err=0 level=0 ui=0
+observe emb4-win10.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe emb4-win10.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe emb4-win10.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe emb4-win10.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe emb4-win10.IsProcessDPIAware 0
+observe emb4-win10.thread-awareness 0
+observe emb4-win10.GetDpiForSystem 96
+observe emb4-win10.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe emb4-win10.find-class-Button 1 err=0 versioned=Button
+observe emb4-win10.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe emb4-win10.child-done 1
+observe variant-exit-emb4-win10 0x0
+observe variant-start-emb1-win81-emb2-win10 1 err=0
+observe emb1-win81-emb2-win10.GetVersion 0x25800306
+observe emb1-win81-emb2-win10.GetVersionExW 1 6.3.9600 sp=0 suite=0x190 type=3
+observe emb1-win81-emb2-win10.VerifyVersionInfoW-ge-6.2 1 err=0
+observe emb1-win81-emb2-win10.VerifyVersionInfoW-ge-6.3 1 err=0
+observe emb1-win81-emb2-win10.VerifyVersionInfoW-ge-10.0 0 err=1150
+observe emb1-win81-emb2-win10.RtlGetVersion 0x0 10.0.26100
+observe emb1-win81-emb2-win10.peb-os-major 10
+observe emb1-win81-emb2-win10.GetACP 1252
+observe emb1-win81-emb2-win10.GetOEMCP 437
+observe emb1-win81-emb2-win10.GetCPInfo-acp-max 1
+observe emb1-win81-emb2-win10.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe emb1-win81-emb2-win10.WideCharToMultiByte-acp-20ac 1 0x80
+observe emb1-win81-emb2-win10.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe emb1-win81-emb2-win10.peb-ansi-table-cp -1
+observe emb1-win81-emb2-win10.peb-oem-table-cp -1
+observe emb1-win81-emb2-win10.peb-ActivationContextData 0x78746341 32 1 1068
+observe emb1-win81-emb2-win10.peb-ProcessAssemblyStorageMap-set 0
+observe emb1-win81-emb2-win10.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe emb1-win81-emb2-win10.peb-SystemAssemblyStorageMap-set 0
+observe emb1-win81-emb2-win10.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe emb1-win81-emb2-win10.GetCurrentActCtx 1 err=0 null=1
+observe emb1-win81-emb2-win10.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe emb1-win81-emb2-win10.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe emb1-win81-emb2-win10.query-detailed-active 1 err=0 size=326 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=exe
+observe emb1-win81-emb2-win10.query-detailed-null 1 err=0 size=326 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=exe
+observe emb1-win81-emb2-win10.query-compat-active 1 err=0 size=40 count=1 [0x1f676c76 type=1 mvt=0x0]
+observe emb1-win81-emb2-win10.query-runlevel-active 1 err=0 level=0 ui=0
+observe emb1-win81-emb2-win10.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe emb1-win81-emb2-win10.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe emb1-win81-emb2-win10.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe emb1-win81-emb2-win10.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe emb1-win81-emb2-win10.IsProcessDPIAware 0
+observe emb1-win81-emb2-win10.thread-awareness 0
+observe emb1-win81-emb2-win10.GetDpiForSystem 96
+observe emb1-win81-emb2-win10.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe emb1-win81-emb2-win10.find-class-Button 1 err=0 versioned=Button
+observe emb1-win81-emb2-win10.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe emb1-win81-emb2-win10.child-done 1
+observe variant-exit-emb1-win81-emb2-win10 0x0
+observe variant-start-emb1-malformed 0 err=14001
+observe variant-start-emb1-win10-ext-identity 1 err=0
+observe emb1-win10-ext-identity.GetVersion 0x65f4000a
+observe emb1-win10-ext-identity.GetVersionExW 1 10.0.26100 sp=0 suite=0x190 type=3
+observe emb1-win10-ext-identity.VerifyVersionInfoW-ge-6.2 1 err=0
+observe emb1-win10-ext-identity.VerifyVersionInfoW-ge-6.3 1 err=0
+observe emb1-win10-ext-identity.VerifyVersionInfoW-ge-10.0 1 err=0
+observe emb1-win10-ext-identity.RtlGetVersion 0x0 10.0.26100
+observe emb1-win10-ext-identity.peb-os-major 10
+observe emb1-win10-ext-identity.GetACP 1252
+observe emb1-win10-ext-identity.GetOEMCP 437
+observe emb1-win10-ext-identity.GetCPInfo-acp-max 1
+observe emb1-win10-ext-identity.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe emb1-win10-ext-identity.WideCharToMultiByte-acp-20ac 1 0x80
+observe emb1-win10-ext-identity.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe emb1-win10-ext-identity.peb-ansi-table-cp -1
+observe emb1-win10-ext-identity.peb-oem-table-cp -1
+observe emb1-win10-ext-identity.peb-ActivationContextData 0x78746341 32 1 1072
+observe emb1-win10-ext-identity.peb-ProcessAssemblyStorageMap-set 0
+observe emb1-win10-ext-identity.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe emb1-win10-ext-identity.peb-SystemAssemblyStorageMap-set 0
+observe emb1-win10-ext-identity.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe emb1-win10-ext-identity.GetCurrentActCtx 1 err=0 null=1
+observe emb1-win10-ext-identity.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe emb1-win10-ext-identity.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe emb1-win10-ext-identity.query-detailed-active 1 err=0 size=330 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=exe
+observe emb1-win10-ext-identity.query-detailed-null 1 err=0 size=330 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=exe
+observe emb1-win10-ext-identity.query-compat-active 1 err=0 size=40 count=1 [0x8e0f7a12 type=1 mvt=0x0]
+observe emb1-win10-ext-identity.query-runlevel-active 1 err=0 level=0 ui=0
+observe emb1-win10-ext-identity.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe emb1-win10-ext-identity.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe emb1-win10-ext-identity.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe emb1-win10-ext-identity.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe emb1-win10-ext-identity.IsProcessDPIAware 0
+observe emb1-win10-ext-identity.thread-awareness 0
+observe emb1-win10-ext-identity.GetDpiForSystem 96
+observe emb1-win10-ext-identity.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe emb1-win10-ext-identity.find-class-Button 1 err=0 versioned=Button
+observe emb1-win10-ext-identity.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe emb1-win10-ext-identity.child-done 1
+observe variant-exit-emb1-win10-ext-identity 0x0
+observe variant-start-emb1-identity-ext-win10 1 err=0
+observe emb1-identity-ext-win10.GetVersion 0x23f00206
+observe emb1-identity-ext-win10.GetVersionExW 1 6.2.9200 sp=0 suite=0x190 type=3
+observe emb1-identity-ext-win10.VerifyVersionInfoW-ge-6.2 1 err=0
+observe emb1-identity-ext-win10.VerifyVersionInfoW-ge-6.3 0 err=1150
+observe emb1-identity-ext-win10.VerifyVersionInfoW-ge-10.0 0 err=1150
+observe emb1-identity-ext-win10.RtlGetVersion 0x0 10.0.26100
+observe emb1-identity-ext-win10.peb-os-major 10
+observe emb1-identity-ext-win10.GetACP 1252
+observe emb1-identity-ext-win10.GetOEMCP 437
+observe emb1-identity-ext-win10.GetCPInfo-acp-max 1
+observe emb1-identity-ext-win10.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe emb1-identity-ext-win10.WideCharToMultiByte-acp-20ac 1 0x80
+observe emb1-identity-ext-win10.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe emb1-identity-ext-win10.peb-ansi-table-cp -1
+observe emb1-identity-ext-win10.peb-oem-table-cp -1
+observe emb1-identity-ext-win10.peb-ActivationContextData 0x78746341 32 1 1040
+observe emb1-identity-ext-win10.peb-ProcessAssemblyStorageMap-set 0
+observe emb1-identity-ext-win10.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe emb1-identity-ext-win10.peb-SystemAssemblyStorageMap-set 0
+observe emb1-identity-ext-win10.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe emb1-identity-ext-win10.GetCurrentActCtx 1 err=0 null=1
+observe emb1-identity-ext-win10.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe emb1-identity-ext-win10.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe emb1-identity-ext-win10.query-detailed-active 1 err=0 size=330 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=exe
+observe emb1-identity-ext-win10.query-detailed-null 1 err=0 size=330 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=exe
+observe emb1-identity-ext-win10.query-compat-active 1 err=0 size=8 count=0
+observe emb1-identity-ext-win10.query-runlevel-active 1 err=0 level=0 ui=0
+observe emb1-identity-ext-win10.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe emb1-identity-ext-win10.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe emb1-identity-ext-win10.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe emb1-identity-ext-win10.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe emb1-identity-ext-win10.IsProcessDPIAware 0
+observe emb1-identity-ext-win10.thread-awareness 0
+observe emb1-identity-ext-win10.GetDpiForSystem 96
+observe emb1-identity-ext-win10.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe emb1-identity-ext-win10.find-class-Button 1 err=0 versioned=Button
+observe emb1-identity-ext-win10.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe emb1-identity-ext-win10.child-done 1
+observe variant-exit-emb1-identity-ext-win10 0x0
+observe variant-start-emb1-win10-ext-malformed 1 err=0
+observe emb1-win10-ext-malformed.GetVersion 0x65f4000a
+observe emb1-win10-ext-malformed.GetVersionExW 1 10.0.26100 sp=0 suite=0x190 type=3
+observe emb1-win10-ext-malformed.VerifyVersionInfoW-ge-6.2 1 err=0
+observe emb1-win10-ext-malformed.VerifyVersionInfoW-ge-6.3 1 err=0
+observe emb1-win10-ext-malformed.VerifyVersionInfoW-ge-10.0 1 err=0
+observe emb1-win10-ext-malformed.RtlGetVersion 0x0 10.0.26100
+observe emb1-win10-ext-malformed.peb-os-major 10
+observe emb1-win10-ext-malformed.GetACP 1252
+observe emb1-win10-ext-malformed.GetOEMCP 437
+observe emb1-win10-ext-malformed.GetCPInfo-acp-max 1
+observe emb1-win10-ext-malformed.MultiByteToWideChar-acp-c3a9 2 0xc3
+observe emb1-win10-ext-malformed.WideCharToMultiByte-acp-20ac 1 0x80
+observe emb1-win10-ext-malformed.RtlMultiByteToUnicodeN-c3a9 0x0 4 0xc3
+observe emb1-win10-ext-malformed.peb-ansi-table-cp -1
+observe emb1-win10-ext-malformed.peb-oem-table-cp -1
+observe emb1-win10-ext-malformed.peb-ActivationContextData 0x78746341 32 1 1076
+observe emb1-win10-ext-malformed.peb-ProcessAssemblyStorageMap-set 0
+observe emb1-win10-ext-malformed.peb-SystemDefaultActivationContextData 0x78746341 32 1 12448
+observe emb1-win10-ext-malformed.peb-SystemAssemblyStorageMap-set 0
+observe emb1-win10-ext-malformed.teb-stack active-frame-null=1 flags=0x2 next-cookie-seq=1
+observe emb1-win10-ext-malformed.GetCurrentActCtx 1 err=0 null=1
+observe emb1-win10-ext-malformed.query-basic-active 1 err=0 size=16 handle-null=1 flags=0x0
+observe emb1-win10-ext-malformed.query-basic-null 1 err=0 size=16 handle-null=1 flags=0x0
+observe emb1-win10-ext-malformed.query-detailed-active 1 err=0 size=332 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=exe
+observe emb1-win10-ext-malformed.query-detailed-null 1 err=0 size=332 flags=0x0 format=1 assemblies=1 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=exe
+observe emb1-win10-ext-malformed.query-compat-active 1 err=0 size=40 count=1 [0x8e0f7a12 type=1 mvt=0x0]
+observe emb1-win10-ext-malformed.query-runlevel-active 1 err=0 level=0 ui=0
+observe emb1-win10-ext-malformed.settings-dpiAware 0 err=14007 n=0 value=(empty)
+observe emb1-win10-ext-malformed.settings-dpiAwareness 0 err=14007 n=0 value=(empty)
+observe emb1-win10-ext-malformed.settings-activeCodePage 0 err=14007 n=0 value=(empty)
+observe emb1-win10-ext-malformed.settings-activeCodePage-nons 0 err=14007 n=0 value=(empty)
+observe emb1-win10-ext-malformed.IsProcessDPIAware 0
+observe emb1-win10-ext-malformed.thread-awareness 0
+observe emb1-win10-ext-malformed.GetDpiForSystem 96
+observe emb1-win10-ext-malformed.find-dll-comctl32 1 err=0 format=1 len=20 roster=4
+observe emb1-win10-ext-malformed.find-class-Button 1 err=0 versioned=Button
+observe emb1-win10-ext-malformed.LoadLibrary-comctl32 1 winsxs=1 system32=0 TaskDialog=0
+observe emb1-win10-ext-malformed.child-done 1
+observe variant-exit-emb1-win10-ext-malformed 0x0
+observe begin-create 
+observe create-ok handle err=0
+observe create-size0 invalid err=87
+observe create-size-small handle err=0
+observe create-size-big handle err=0
+observe create-size-v1 handle err=0
+observe create-null-source invalid err=87
+observe create-missing-file invalid err=3
+observe create-malformed invalid err=14001
+observe create-acp handle err=0
+observe create-res-1 handle err=0
+observe create-res-2 handle err=0
+observe create-res-7 invalid err=1814
+observe create-exe-nores-flag invalid err=1813
+observe create-hmodule-load 1 err=0
+observe create-hmodule-1 handle err=0
+observe create-hmodule-nosource invalid err=126
+observe create-set-process-default null err=0
+observe create-bad-flags invalid err=87
+observe create-appname handle err=0
+observe create-asmdir handle err=0
+observe create-a 1 err=0
+observe create-null-struct-exception 0xc0000005
+observe RtlCreateActivationContext-null 0xc000000d
+observe begin-query 
+observe query-create handle err=0
+observe query-basic-handle 1 err=0 size=16 handle-null=0 flags=0x0
+observe query-detailed-handle 1 err=0 size=294 flags=0x0 format=1 assemblies=3 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe query-compat-handle 1 err=0 size=40 count=1 [0x8e0f7a12 type=1 mvt=0x0]
+observe query-detailed-small 0 err=122 need=294
+observe query-detailed-null 0 err=122 need=294
+observe query-class-99 0 err=87
+observe query-bad-flags 0 err=87
+observe query-assembly-1 1 err=0 flags=0x11 files=0 id=minwine.probe.actctx,processorArchitecture="amd64",type="win32",version="1.0.0.0" dir-set=0 manifest-type=2
+observe query-assembly-2 1 err=0 flags=0x0 files=0 id=Microsoft.Windows.Common-Controls,processorArchitecture="amd64",publicKeyToken="6595b64144ccf1df",type="win32",version="6.0.26100.33648" dir-set=1 manifest-type=2
+observe query-assembly-3 1 err=0 flags=0x0 files=0 id=Microsoft.Windows.Common-Controls.Resources,language="en-us",processorArchitecture="amd64",publicKeyToken="6595b64144ccf1df",type="win32",version="6.0.26100.32995" dir-set=1 manifest-type=2
+observe RtlQueryInformationActivationContext-small 0xc0000023 need=294
+observe RtlQueryInformationActivationContext-class-99 0xc00000f1
+observe begin-stack 
+observe stack-create-a handle err=0
+observe stack-create-b handle err=0
+observe stack-current-start none
+observe stack-activate-a 1 err=0
+observe stack-cookie-1 0x1003ca5600000001
+observe stack-current-a a
+observe stack-activate-b 1 err=0
+observe stack-cookie-2 0x1003ca5600000002
+observe stack-current-b b
+observe stack-next-cookie-seq 3
+observe stack-frame-b flags=0x28 ctx-is-handle=1 prev-null=0 word-0x18-is-cookie=1
+observe stack-frame-a flags=0x28 ctx-is-handle=1 prev-null=1 word-0x18-is-cookie=1
+observe stack-deactivate-b ok 0x0
+observe stack-current-after-b a
+observe stack-deactivate-a ok 0x0
+observe stack-current-after-a none
+observe stack-deactivate-a-again ok 0x0
+observe stack-current-after-again none
+observe stack-deactivate-bogus exception 0xc000000d
+observe stack-deactivate-zero ok 0x0
+observe stack-early-a exception 0xc015000f
+observe stack-current-after-early b
+observe stack-early-then-b ok 0x0
+observe stack-current-after-early-b a
+observe stack-force-early-a exception 0xc015000f
+observe stack-current-after-force b
+observe stack-force-then-b ok 0x0
+observe stack-current-after-force-b a
+observe stack-bad-flags fail 0x57
+observe stack-cleanup-a ok 0x0
+observe stack-current-after-cleanup a
+observe stack-activate-a-twice 1 err=0
+observe stack-twice-cookies-differ 1
+observe stack-twice-2 ok 0x0
+observe stack-current-twice-1 a
+observe stack-twice-1 ok 0x0
+observe stack-activate-null 1 err=0
+observe stack-current-null none
+observe stack-null-find-comctl32 1 err=0
+observe stack-null-deactivate ok 0x0
+observe stack-current-after-null a
+observe stack-null-a ok 0x0
+observe stack-activate-invalid 0 err=87
+observe stack-activate-nocookie 0 err=87
+observe stack-current-nocookie a
+observe stack-getcurrent-null 0 err=87
+observe rtl-get-active 0x0 a
+observe rtl-activate-b 0x0
+observe rtl-current-b b
+observe rtl-activate-bad-flags 0xc000000d
+observe rtl-deactivate-b 1
+observe rtl-deactivate-bogus-exception 0xc000000d
+observe stack-current-end a
+observe begin-lifetime 
+observe life-create handle err=0
+observe life-after-addref-release 1 err=0 size=16 handle-null=0 flags=0x0
+observe life-current-after-creator-release 1
+observe life-current-ref-query 1 err=0 size=40 count=1 [0x8e0f7a12 type=1 mvt=0x0]
+observe life-current-ref-deactivate ok 0x0
+observe life-create-2 handle err=0
+observe life-zombify 1 err=0
+observe life-zombie-query-basic 1 err=0 size=16 handle-null=0 flags=0x0
+observe life-zombie-query-detailed 1 err=0 size=294 flags=0x0 format=1 assemblies=3 root-type=2 root-chars=1 config-type=1 appdir-type=2 root-ext=manifest
+observe life-zombie-activate 1 err=0
+observe life-zombie-find 1 err=0
+observe life-zombie-deactivate ok 0x0
+observe life-zombify-again 1 err=0
+observe life-zombify-null 0 err=87
+observe life-zombify-invalid 0 err=87
+observe life-null-invalid-refs 1
+observe rtl-zombify-null 0xc000000d
+observe life-create-3 handle err=0
+observe life-after-rtl-addref-release 1 err=0 size=16 handle-null=0 flags=0x0
+observe begin-find 
+observe find-current-at-start none
+observe find-nothing-active-comctl32-hactctx 1 err=0 format=1 len=20 section-len=196 roster=2 hactctx=none flags=0x0
+observe find-nothing-active-comctl32 1 err=0 format=1 len=20 section-len=196 roster=2 hactctx=none flags=0x0
+observe find-comctl32 1 err=0 format=1 len=20 section-len=196 roster=2 hactctx=none flags=0x0
+observe find-comctl32-upper 1 err=0 format=1 len=20 section-len=196 roster=2 hactctx=none flags=0x0
+observe find-comctl32-noext 0 err=14007
+observe find-comctl32-hactctx 1 err=0 format=1 len=20 section-len=196 roster=2 hactctx=a flags=0x0
+observe find-missing 0 err=14007
+observe find-class-Button 1 err=0 format=1 len=96 section-len=4880 roster=2 hactctx=none flags=0x0
+observe find-class-SysListView32 1 err=0 format=1 len=110 section-len=4880 roster=2 hactctx=none flags=0x0
+observe find-size-small 0 err=87
+observe find-size-v1 1 err=0 format=1 len=20 section-len=196 roster=0 hactctx=none flags=0x0
+observe find-bad-flags 0 err=87
+observe find-section-99 0 err=14000
+observe find-section-0 0 err=14000
+observe find-null-data 0 err=87
+observe find-a-comctl32 1 err=0
+observe find-guid-com-missing 0 err=14007
+observe find-guid-size-small 0 err=87
+observe find-guid-string-section 0 err=14002
+observe find-guid-null 0 err=87
+observe rtl-find-comctl32 0x0
+observe rtl-find-missing 0xc0150008
+observe find-loadlibrary-comctl32 1 winsxs=1 TaskDialog=1
+observe find-deactivate ok 0x0
+observe begin-threads 
+observe thread-new-sees 1
+observe thread-main-after a
+observe pool-submit 1 err=0
+observe pool-callback-sees 1
+observe pool-deactivate-before-submit ok 0x0
+observe pool-work-created-under-a-sees 1
+observe apc-deactivate-after-queue ok 0x0
+observe apc-sees 1
+observe apc-self-queued-under-b-sees 2
+observe apc-deactivate-b ok 0x0
+observe thread-inherited-frame stack-null=0 frame-null=0 ctx-is-a=1 prev-null=1 flags=0x2b stack-flags=0x0 next-cookie-seq=2
+observe thread-dll-attach none ok=1 err=0
+observe thread-ref-create handle err=0
+observe thread-ref-deactivate ok 0x0
+observe thread-ref-after-creator-release state=1 get=1 is-ctx=1 query=1 err=0 exception=0x0
+observe begin-limits 
+observe limit-depth-1 1
+observe limit-depth-1000 1
+observe limit-depth-2000 -14001
+observe limit-depth-max-ok 1636
+observe limit-depth-first-fail -14001
+observe limit-size 1048576 1
+observe limit-size 4194304 1
+observe limit-size 16777216 -14105
+observe limit-size 67108864 -14105
+observe limit-size-max-ok 8372224
+observe limit-size-first-fail -14105
+observe cleanup-left 0
+observe done 1
