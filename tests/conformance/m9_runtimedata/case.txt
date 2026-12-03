@@ -8,11 +8,18 @@
 # 0 to 2 come from the standard handles (tests/guest-progs/m9_runtimedata.c).
 # Self-checking against Microsoft's documentation and native probe run r2
 # (47077733406, windows-2025, build 10.0.26100.33828, the fdinherit lines of
-# docs/m9-evidence/task42-crtproc-r2-windows): no golden. Not yet run
-# natively.
+# docs/m9-evidence/task42-crtproc-r2-windows): no golden.
+# Native run: gh workflow run m9-inherit-windows.yml --ref master
+# -f programs=m9_runtimedata -f runner=windows-2025 (build 26100).
+# Native run r1 (47091178559, m9-inherit-windows, windows-2025 build
+# 10.0.26100.33828, built from ecafd6b, this source; docs/m9-evidence/
+# task42-runtimedata-case-r1-windows/m9_runtimedata/) printed
+# `m9 runtimedata: pass` with every family ok, exit 0: it is the case's
+# windows-evidence.
 exe = m9_runtimedata.exe
 since = M9
 oracle = no
 timeout-seconds = 120
-profiles = no-display
-release-profiles = no-display
+profiles = no-display native-windows
+release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task42-runtimedata-case-r1-windows/m9_runtimedata

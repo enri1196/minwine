@@ -1473,6 +1473,26 @@ static void lforms(void) {
 
 #define MAXLINES 4096
 
+/// An exec family's waiter line and its target's "ran" line come from two
+/// processes, the target outliving the waiter: native case run r1
+/// (47091178559) printed them in the other order from r2 and r3. Put each
+/// such pair in r3's order (the waiter first) before comparing.
+static void order_exec(char **got, size_t ng) {
+    for (size_t k = 0; k + 1 < ng; k++) {
+        const char *t = strstr(got[k], "-target ran");
+        const char *w = strstr(got[k + 1], "-waiter ret=");
+        if (!starts(got[k], "observe exec-") || !t || !w)
+            continue;
+        size_t pt = (size_t)(t - got[k]), pw = (size_t)(w - got[k + 1]);
+        if (pt == pw && !strncmp(got[k], got[k + 1], pt)) {
+            char *x = got[k];
+            got[k] = got[k + 1];
+            got[k + 1] = x;
+            k++;
+        }
+    }
+}
+
 int main(int argc, char **argv) {
     GetModuleFileNameW(NULL, lself, MAX_PATH);
     WideCharToMultiByte(CP_ACP, 0, lself, -1, lselfa, sizeof lselfa, NULL, NULL);
@@ -1488,6 +1508,7 @@ int main(int argc, char **argv) {
     char *b = run_probe(&n);
     static char *got[MAXLINES];
     size_t ng = b ? split_lines(b, got, MAXLINES) : 0;
+    order_exec(got, ng);
     size_t nw = sizeof R3 / sizeof R3[0];
     size_t i = 0, j = 0, line = 0;
     int shown = 0;
@@ -1522,6 +1543,15 @@ int main(int argc, char **argv) {
             j++;
     }
     say("observe compared lines=%zu", line);
+    // 26100's UCRT faults building an explicit envp block in a process with
+    // no drive variables (D676 item 1; native case run r1 ended here in
+    // _spawnle). A process started from cmd.exe has them: set one first.
+    {
+        WCHAR dir[MAX_PATH];
+        GetCurrentDirectoryW(MAX_PATH, dir);
+        WCHAR name[4] = {L'=', dir[0], L':', 0};
+        SetEnvironmentVariableW(name, dir);
+    }
     lforms();
     if (failures) {
         say("m9 crtproc: fail %d", failures);

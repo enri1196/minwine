@@ -1,0 +1,24 @@
+# Native Windows observation manifest, written by run.ps1 during the run
+# (workflow m9-inherit-windows, run 47091178559 attempt 1). SHA256SUMS lists it; replay it with
+# cargo xtask m9-check --profile native-windows m9_crtproc
+# once this folder is committed and named by the case's windows-evidence.
+schema = minwine-m9-observation/1
+case = m9_crtproc
+host = GitHub-hosted runner win25-vs2026 20261123.321.1 (workflow m9-inherit-windows, run 47091178559 attempt 1)
+recorded = 2026-12-03
+product = Windows Server 2025 Datacenter
+display-version = 24H2
+os-version = 10.0.26100.33828
+os-build = 26100
+os-ubr = 33828
+build-capture = winver.txt
+source = tests/guest-progs/m9_crtproc.c
+source-revision = ecafd6be21539ec96980a3577c7cd0a6bb3bf47d
+source-revision-basis = built by the build job of the same run on ubuntu-24.04 from ecafd6be21539ec96980a3577c7cd0a6bb3bf47d with cargo xtask guest-dlls --release and cargo xtask guest-progs; PE builds are not bit-reproducible, so the exe hash is recorded and not matched to a rebuild
+exe = m9_crtproc.exe
+exe-sha256 = c5ec2a381e9519fefb0ebc884d2bd66c4980200daa2dc079b81072a8b09cd5dd
+not-retained = m9_crtproc.exe
+runner = run.ps1
+stdout = m9_crtproc-stdout.txt
+stderr = m9_crtproc-stderr.txt
+exit = m9_crtproc-exit.txt
