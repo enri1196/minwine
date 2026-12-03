@@ -26,7 +26,7 @@
 
 use crate::imports::{self as im, SecretBlock};
 use crate::ptr;
-use crate::{NewObject, free_object, provider_object, tag_at, units};
+use crate::{NewObject, free_object, lock, provider_object, tag_at, units};
 use cng::hash::{self as ch, Engine, Kind, Place, SetHash, custom, field, object_flag, object_kind};
 use cng::pseudo::{self, Kind as Handle};
 use cng::state::{self, State};
@@ -78,16 +78,6 @@ fn object(h: u64) -> Option<Obj> {
 /// the property functions, which take every kind of handle.
 pub fn is_hash(h: u64) -> bool {
     pseudo::classify(h) == Handle::Pointer && tag_at(h) == tag::HASH
-}
-
-fn lock(h: u64) {
-    while !ptr::cas_u32(h + field::BUSY, 0, 1) {
-        im::NtYieldExecution();
-    }
-}
-
-fn unlock(h: u64) {
-    ptr::store_u32(h + field::BUSY, 0);
 }
 
 /// The state of the object at `h` (its busy word held).
@@ -247,16 +237,16 @@ pub extern "system" fn BCryptCreateHash(
 }
 
 fn ready<E: Engine>(h: u64) -> bool {
-    lock(h);
+    let busy = lock(h);
     let r = st::<E>(h).ready();
-    unlock(h);
+    drop(busy);
     r
 }
 
 fn update<E: Engine>(h: u64, data: &[u8]) {
-    lock(h);
+    let busy = lock(h);
     st::<E>(h).update(data);
-    unlock(h);
+    drop(busy);
 }
 
 /// `NTSTATUS BCryptHashData(BCRYPT_HASH_HANDLE hHash, PUCHAR pbInput, ULONG
@@ -304,19 +294,19 @@ pub extern "system" fn BCryptHashData(h: u64, input: u64, len: u32, flags: u32) 
 /// Finish (or, `partial`, extract from) the object at `h` into `out`.
 fn finish<E: Engine>(o: Obj, partial: bool, out: u64, cb: u32) -> u32 {
     let h = o.h;
-    lock(h);
+    let busy = lock(h);
     if !st::<E>(h).ready() {
-        unlock(h);
+        drop(busy);
         return REQUEST_OUT_OF_SEQUENCE;
     }
     let mut c = st::<E>(h).clone();
-    unlock(h);
+    drop(busy);
     let mut at = out;
     ch::output(o.kind, &mut c, partial, u64::from(cb), |b| {
         ptr::copy(at, b.as_ptr() as u64, b.len() as u64);
         at += b.len() as u64;
     });
-    lock(h);
+    let busy = lock(h);
     if partial {
         *st::<E>(h) = c;
     } else if o.reusable() {
@@ -325,7 +315,7 @@ fn finish<E: Engine>(o: Obj, partial: bool, out: u64, cb: u32) -> u32 {
         let f = ptr::load_u32(h + field::FLAGS);
         ptr::store_u32(h + field::FLAGS, f | object_flag::FINISHED);
     }
-    unlock(h);
+    drop(busy);
     SUCCESS
 }
 
@@ -355,10 +345,10 @@ pub extern "system" fn BCryptFinishHash(h: u64, out: u64, cb: u32, flags: u32) -
 }
 
 fn duplicate<E: Engine>(src: u64, dst: u64, end: u64) {
-    lock(src);
+    let busy = lock(src);
     let c = st::<E>(src).clone();
     ptr::init::<E>(dst + field::STATE, end, c);
-    unlock(src);
+    drop(busy);
 }
 
 /// `NTSTATUS BCryptDuplicateHash(BCRYPT_HASH_HANDLE hHash, BCRYPT_HASH_HANDLE
@@ -535,17 +525,17 @@ pub fn get_property(h: u64, name: u64, output: u64, cb_output: u32, result: u64,
 }
 
 fn set_iv<E: Engine>(h: u64, iv: &[u8]) {
-    lock(h);
+    let busy = lock(h);
     st::<E>(h).set_iv(iv);
-    unlock(h);
+    drop(busy);
 }
 
 fn customize<E: Engine>(h: u64, block: u64) {
     let (k, n, s) = block_parts(block);
-    lock(h);
+    let busy = lock(h);
     st::<E>(h).customize(n, s, k);
     ptr::store_u64(h + field::BLOCK, block);
-    unlock(h);
+    drop(busy);
 }
 
 /// `BCryptSetProperty` on a hash object (D584 items 7 and 8, D592 item 5):
@@ -694,25 +684,25 @@ fn element<'a, E: Engine>(h: u64, i: u32) -> &'a mut E {
 }
 
 fn element_update<E: Engine>(h: u64, i: u32, data: &[u8]) {
-    lock(h);
+    let busy = lock(h);
     element::<E>(h, i).update(data);
-    unlock(h);
+    drop(busy);
 }
 
 /// Finish element `i` into `out` (its digest length): the value of a clone,
 /// written outside the busy word; then the element restarts (D586 item 6).
 fn element_finish<E: Engine>(h: u64, kind: Kind, i: u32, out: u64) {
-    lock(h);
+    let busy = lock(h);
     let mut c = element::<E>(h, i).clone();
-    unlock(h);
+    drop(busy);
     let mut at = out;
     ch::output(kind, &mut c, false, kind.digest_len() as u64, |b| {
         ptr::copy(at, b.as_ptr() as u64, b.len() as u64);
         at += b.len() as u64;
     });
-    lock(h);
+    let busy = lock(h);
     element::<E>(h, i).reset();
-    unlock(h);
+    drop(busy);
 }
 
 /// Operation `i` of the array at `ops`: (`iHash`, `hashOperation`,
@@ -804,13 +794,13 @@ fn target_is_aes(target: u64) -> bool {
 /// (reusable) restarts (D585 item 3, D586 item 6).
 fn capi<E: Engine>(o: Obj, aes: bool, out: u64, cb: u32) -> u32 {
     let h = o.h;
-    lock(h);
+    let busy = lock(h);
     if !st::<E>(h).ready() {
-        unlock(h);
+        drop(busy);
         return REQUEST_OUT_OF_SEQUENCE;
     }
     let mut c = st::<E>(h).clone();
-    unlock(h);
+    drop(busy);
     let dl = o.kind.digest_len();
     let mut value = [0u8; 64];
     let mut at = 0;
@@ -825,14 +815,14 @@ fn capi<E: Engine>(o: Obj, aes: bool, out: u64, cb: u32) -> u32 {
     ch::wipe(&mut value);
     ptr::copy(out, key.as_ptr() as u64, u64::from(cb));
     ch::wipe(&mut key);
-    lock(h);
+    let busy = lock(h);
     if o.reusable() {
         st::<E>(h).reset();
     } else {
         let f = ptr::load_u32(h + field::FLAGS);
         ptr::store_u32(h + field::FLAGS, f | object_flag::FINISHED);
     }
-    unlock(h);
+    drop(busy);
     SUCCESS
 }
 

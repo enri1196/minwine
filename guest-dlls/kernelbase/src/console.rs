@@ -24,9 +24,8 @@
 //! `GetConsoleWindow` (NULL for every console: minwine makes no window)
 //! and the pseudoconsole calls over an owned PTY.
 
-use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-
 use guest_common::ptr::{self, addr_of, read_u32, read_u64, write_u8, write_u16, write_u32, write_u64};
+use guest_common::sync::SpinLock;
 use nt_types::console::{
     INPUT_RECORD_SIZE, MAX_TITLE, MAX_TRANSFER, SCREEN_INFO_BASIC_SIZE, SCREEN_INFO_SIZE, STATUS_READ_ABORTED,
     ctrl_event, ctrl_op, input_op, op, output_op, read_flag as rf, read_header as rh,
@@ -1134,22 +1133,15 @@ pub extern "system" fn ClosePseudoConsole(pc: u64) {
 /// The most handlers `SetConsoleCtrlHandler` keeps (D57's 64); one more is
 /// `ERROR_NOT_ENOUGH_MEMORY`.
 const MAX_HANDLERS: usize = 64;
-/// The registered handlers, oldest first: `HANDLERS[..COUNT]`, under
-/// `LOCK`.
-static HANDLERS: [AtomicU64; MAX_HANDLERS] = [const { AtomicU64::new(0) }; MAX_HANDLERS];
-static COUNT: AtomicUsize = AtomicUsize::new(0);
-static LOCK: AtomicBool = AtomicBool::new(false);
-
-/// Run `f` with the handler list locked (a spin lock: the list's changes
-/// and the chain's snapshot are a few words).
-fn with_handlers<R>(f: impl FnOnce() -> R) -> R {
-    while LOCK.compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
-        core::hint::spin_loop();
-    }
-    let r = f();
-    LOCK.store(false, Ordering::Release);
-    r
+/// The registered handlers, oldest first: `list[..count]`.
+struct Handlers {
+    list: [u64; MAX_HANDLERS],
+    count: usize,
 }
+
+/// The handler list, behind a spin lock: its changes and the chain's
+/// snapshot are a few words.
+static HANDLERS: SpinLock<Handlers> = SpinLock::new(Handlers { list: [0; MAX_HANDLERS], count: 0 });
 
 /// The process parameters' `ConsoleFlags` (D654 item 2).
 fn console_flags() -> u64 {
@@ -1179,23 +1171,21 @@ pub extern "system" fn SetConsoleCtrlHandler(handler: u64, add: u32) -> u32 {
             }
         }
     }
-    let done = with_handlers(|| {
-        let n = COUNT.load(Ordering::Relaxed);
+    let done = HANDLERS.with(|hs| {
+        let n = hs.count;
         if add != 0 {
             if n == MAX_HANDLERS {
                 return Err(err::NOT_ENOUGH_MEMORY);
             }
-            HANDLERS[n].store(handler, Ordering::Relaxed);
-            COUNT.store(n + 1, Ordering::Relaxed);
+            hs.list[n] = handler;
+            hs.count = n + 1;
             return Ok(());
         }
         // The last registration goes first.
-        let i = (0..n).rev().find(|&i| HANDLERS[i].load(Ordering::Relaxed) == handler).ok_or(err::INVALID_PARAMETER)?;
-        for j in i..n - 1 {
-            HANDLERS[j].store(HANDLERS[j + 1].load(Ordering::Relaxed), Ordering::Relaxed);
-        }
-        HANDLERS[n - 1].store(0, Ordering::Relaxed);
-        COUNT.store(n - 1, Ordering::Relaxed);
+        let i = hs.list[..n].iter().rposition(|&h| h == handler).ok_or(err::INVALID_PARAMETER)?;
+        hs.list.copy_within(i + 1..n, i);
+        hs.list[n - 1] = 0;
+        hs.count = n - 1;
         Ok(())
     });
     match done {
@@ -1231,12 +1221,9 @@ extern "system" fn ctrl_routine(param: u64) -> u32 {
         return 0;
     }
     let mut chain = [0u64; MAX_HANDLERS];
-    let n = with_handlers(|| {
-        let n = COUNT.load(Ordering::Relaxed);
-        for (i, h) in chain.iter_mut().enumerate().take(n) {
-            *h = HANDLERS[i].load(Ordering::Relaxed);
-        }
-        n
+    let n = HANDLERS.with(|hs| {
+        chain[..hs.count].copy_from_slice(&hs.list[..hs.count]);
+        hs.count
     });
     for &h in chain[..n].iter().rev() {
         if ptr::call1(h, u64::from(event)) as u32 != 0 {

@@ -99,33 +99,3 @@ pub fn call(f: u64, a: &[u64]) -> u32 {
     // the callee reads only its own.
     GuestFn::<Ten>::new(f).call((x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], x[8], x[9]))
 }
-
-/// A value behind a spin lock (compare-and-swap with `NtYieldExecution`,
-/// as the objects' busy words): the router's module table (D641 items 6
-/// and 8). Never held across a provider or loader call.
-pub struct Locked<T> {
-    busy: core::sync::atomic::AtomicU32,
-    value: core::cell::UnsafeCell<T>,
-}
-
-// SAFETY: the value is reached only through `with`, which holds the busy
-// word exclusively, so no two threads see it at once.
-unsafe impl<T: Send> Sync for Locked<T> {}
-
-impl<T> Locked<T> {
-    pub const fn new(v: T) -> Locked<T> {
-        Locked { busy: core::sync::atomic::AtomicU32::new(0), value: core::cell::UnsafeCell::new(v) }
-    }
-
-    /// Run `f` with the value, the lock held.
-    pub fn with<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
-        use core::sync::atomic::Ordering;
-        while self.busy.compare_exchange(0, 1, Ordering::Acquire, Ordering::Relaxed).is_err() {
-            crate::imports::NtYieldExecution();
-        }
-        // SAFETY: the busy word is held, so this is the only view.
-        let r = f(unsafe { &mut *self.value.get() });
-        self.busy.store(0, Ordering::Release);
-        r
-    }
-}

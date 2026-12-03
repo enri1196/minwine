@@ -15,6 +15,11 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use nt_types::{RawCall, Sysno};
 
+/// Give the processor away while another thread holds a lock.
+fn yield_now() {
+    let _ = crate::ptr::gate_call(&RawCall::new(Sysno::NtYieldExecution, &[]));
+}
+
 /// A `T` behind a spin lock.
 pub struct SpinLock<T> {
     busy: AtomicU32,
@@ -35,7 +40,7 @@ impl<T> SpinLock<T> {
     /// Take the lock, yielding while another thread holds it.
     pub fn lock(&self) -> SpinGuard<'_, T> {
         while self.busy.compare_exchange_weak(0, 1, Ordering::Acquire, Ordering::Relaxed).is_err() {
-            let _ = crate::ptr::gate_call(&RawCall::new(Sysno::NtYieldExecution, &[]));
+            yield_now();
         }
         SpinGuard { lock: self }
     }
@@ -77,5 +82,37 @@ impl<T> DerefMut for SpinGuard<'_, T> {
 impl<T> Drop for SpinGuard<'_, T> {
     fn drop(&mut self) {
         self.lock.busy.store(0, Ordering::Release);
+    }
+}
+
+/// The busy word at `addr` in guest memory, held: the lock of an object
+/// that lives where the guest reaches it (a key or hash object in the
+/// caller's buffer, bcrypt's D593), so it cannot be a [`SpinLock`] that
+/// owns its value. Taken as a `SpinLock` is (1 is held, 0 free); dropping
+/// the guard releases it, on every path.
+#[must_use = "the word is released when the guard drops"]
+pub struct BusyWord {
+    addr: u64,
+}
+
+impl BusyWord {
+    /// Take the word at `addr`, yielding while another thread holds it.
+    pub fn lock(addr: u64) -> BusyWord {
+        while !crate::ptr::cas_u32(addr, 0, 1) {
+            yield_now();
+        }
+        BusyWord { addr }
+    }
+}
+
+impl fmt::Debug for BusyWord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "BusyWord({:#x})", self.addr)
+    }
+}
+
+impl Drop for BusyWord {
+    fn drop(&mut self) {
+        crate::ptr::store_u32(self.addr, 0);
     }
 }

@@ -17,7 +17,7 @@ extern crate alloc;
 
 use crate::imports::{self as im, SecretBlock};
 use crate::ptr;
-use crate::{tag_at, units};
+use crate::{lock, tag_at, units};
 use alloc::vec::Vec;
 use cng::asym::rsa::{self as crsa, Crypt, Scheme};
 use cng::asym::secret::{self as csec, Kdf};
@@ -31,16 +31,6 @@ use cng::tag;
 
 /// `BCRYPT_USE_SYSTEM_PREFERRED_RNG`.
 const SYSTEM_RNG: u32 = 0x2;
-
-fn lock(h: u64) {
-    while !ptr::cas_u32(h + field::BUSY, 0, 1) {
-        im::NtYieldExecution();
-    }
-}
-
-fn unlock(h: u64) {
-    ptr::store_u32(h + field::BUSY, 0);
-}
 
 /// Task 35's random source: `BCryptGenRandom` with the system's generator
 /// (`\Device\CNG`, D571).
@@ -91,7 +81,7 @@ fn store_words(h: u64, k: &Key) {
 
 /// A copy of the key's material, taken under its busy word.
 fn material(h: u64) -> Result<Vec<u8>, u32> {
-    lock(h);
+    let busy = lock(h);
     let block = ptr::load_u64(h + field::BLOCK);
     let n = ptr::load_u32(h + field::COUNT) as usize;
     let mut v = Vec::new();
@@ -99,7 +89,7 @@ fn material(h: u64) -> Result<Vec<u8>, u32> {
     if r.is_ok() && block != 0 {
         v.extend_from_slice(ptr::bytes(block, n));
     }
-    unlock(h);
+    drop(busy);
     r.map(|_| v)
 }
 
@@ -226,7 +216,7 @@ pub extern "system" fn BCryptFinalizeKeyPair(h: u64, flags: u32) -> u32 {
             return e;
         }
     };
-    lock(h);
+    let busy = lock(h);
     let st = if Stage::of_word(ptr::load_u32(h + ca::layout::STATE)) == Some(Stage::Pending) {
         // The parameters the pending key held.
         let old = material_back(ptr::load_u64(h + field::BLOCK), ptr::load_u32(h + field::COUNT));
@@ -239,7 +229,7 @@ pub extern "system" fn BCryptFinalizeKeyPair(h: u64, flags: u32) -> u32 {
         // Another thread finalized it first: the new block is dropped.
         Err(INVALID_HANDLE)
     };
-    unlock(h);
+    drop(busy);
     wipe_vec(&mut m);
     match st {
         Ok(old) => {
@@ -1097,7 +1087,7 @@ pub fn set_property(h: u64, name: u64, input: u64, cb_input: u32, flags: u32) ->
         },
         _ => None,
     };
-    lock(h);
+    let busy = lock(h);
     let mut old = None;
     let st = match key_words(h) {
         Some(now) if now.stage != Stage::Pending => match change {
@@ -1124,7 +1114,7 @@ pub fn set_property(h: u64, name: u64, input: u64, cb_input: u32, flags: u32) ->
         }
         _ => NOT_SUPPORTED,
     };
-    unlock(h);
+    drop(busy);
     // The material replaced, or the new block not taken, wiped and freed.
     drop((old, block));
     st
@@ -1364,14 +1354,14 @@ pub extern "system" fn BCryptDeriveKey(
             Err(e) => return e,
         }
     }
-    lock(h);
+    let busy = lock(h);
     let mut z = ptr::bytes(h + csec::layout::Z, z_len as usize).to_vec();
     if which == Kdf::Concat {
         // SP 800-56A's Z is destroyed after its use (D624 item 8).
         ptr::store_u32(h + field::FLAGS, ptr::load_u32(h + field::FLAGS) | csec::flag::SPENT);
         ch::wipe(ptr::bytes_mut(h + csec::layout::Z, z_len as usize));
     }
-    unlock(h);
+    drop(busy);
     let mut out = alloc::vec![0u8; plan.out_len as usize];
     let view: Vec<(u32, &[u8])> = bytes.iter().map(|(t, b)| (*t, b.as_slice())).collect();
     csec::run(&plan, &z, &view, &mut out);

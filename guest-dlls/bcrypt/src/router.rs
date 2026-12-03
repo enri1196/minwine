@@ -20,7 +20,7 @@
 //! - No lock is held across a provider call (D641 item 8).
 
 use crate::imports::{self as im, SecretBlock};
-use crate::ptr::{self, Locked};
+use crate::ptr;
 use crate::tag_at;
 use alloc::vec::Vec;
 use cng::config::open::Outcome;
@@ -28,10 +28,11 @@ use cng::pseudo::{self, Kind as Handle};
 use cng::router::{self as cr, Kind, Modules, Op, Peer, Retained, Routed, Stage, forwarder, wrapper};
 use cng::status::*;
 use cng::tag;
+use guest_common::sync::SpinLock;
 
 /// The provider modules the process keeps loaded (D644 item 4, D645 item
 /// 6).
-static MODULES: Locked<Modules<64>> = Locked::new(Modules::new());
+static MODULES: SpinLock<Modules<64>> = SpinLock::new(Modules::new());
 
 /// `s` (ASCII) as NUL-terminated UTF-16 (`N` is its length plus one).
 const fn wz<const N: usize>(s: &str) -> [u16; N] {
@@ -409,7 +410,7 @@ pub fn open(out: u64, flags: u32, module: u64, f: u64, iface: u32, provider: &[u
 
 /// The process's choices of a provider for an unnamed open (D645 item 7):
 /// (algorithm, provider).
-static CHOICES: Locked<Vec<(Vec<u16>, Vec<u16>)>> = Locked::new(Vec::new());
+static CHOICES: SpinLock<Vec<(Vec<u16>, Vec<u16>)>> = SpinLock::new(Vec::new());
 
 /// The provider this process chose for `alg`, compared in any case.
 pub fn chosen(alg: &[u16]) -> Option<Vec<u16>> {

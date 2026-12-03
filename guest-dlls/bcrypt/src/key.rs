@@ -14,10 +14,10 @@
 //! D610 item 7).
 
 use crate::asym;
-use crate::imports::{self as im, SecretBlock};
+use crate::imports::SecretBlock;
 use crate::kdf;
 use crate::ptr;
-use crate::{NewObject, free_object, tag_at, units};
+use crate::{NewObject, free_object, lock, tag_at, units};
 use cng::aead;
 use cng::cipher::{self as cc, BlockCipher, Call, Cipher, Dir, Iv, Key, SetCipher, layout};
 use cng::hash::{self as ch, Place, field};
@@ -26,16 +26,6 @@ use cng::pseudo::{self, Kind as Handle};
 use cng::state::{self, CBC, CFB, State};
 use cng::status::*;
 use cng::{class, tag};
-
-fn lock(h: u64) {
-    while !ptr::cas_u32(h + field::BUSY, 0, 1) {
-        im::NtYieldExecution();
-    }
-}
-
-fn unlock(h: u64) {
-    ptr::store_u32(h + field::BUSY, 0);
-}
 
 /// Is the value at `h` (a pointer, not a pseudo-handle) a key object? For
 /// the property functions, which take every kind of handle.
@@ -83,7 +73,7 @@ impl Drop for Snapshot {
 
 impl Snapshot {
     fn of(h: u64) -> Option<Snapshot> {
-        lock(h);
+        let busy = lock(h);
         let s = settings(h).map(|key| {
             let mut s = Snapshot { key, bytes: [0; cc::MAX_KEY], iv: [0; 16] };
             let n = (key.key_len as usize).min(cc::MAX_KEY);
@@ -91,7 +81,7 @@ impl Snapshot {
             s.iv.copy_from_slice(ptr::bytes(h + layout::IV, 16));
             s
         });
-        unlock(h);
+        drop(busy);
         s
     }
 
@@ -314,10 +304,10 @@ pub extern "system" fn BCryptDuplicateKey(h: u64, out: u64, buffer: u64, cb_buff
     let st = match kind {
         Kind::Kdf => kdf::duplicate(h, to, oflags),
         _ => {
-            lock(h);
+            let busy = lock(h);
             let used = ptr::load_u32(h + field::USED);
             ptr::copy(to, h, u64::from(used));
-            unlock(h);
+            drop(busy);
             ptr::store_u32(to + field::TAG, 0);
             ptr::store_u32(to + field::FLAGS, oflags);
             ptr::store_u32(to + field::BUSY, 0);
@@ -734,9 +724,9 @@ fn crypt(
         if run.iv == Iv::Given {
             ptr::copy(iv, chain.as_ptr() as u64, b as u64);
         }
-        lock(h);
+        let busy = lock(h);
         ptr::copy(h + layout::IV, chain.as_ptr() as u64, b as u64);
-        unlock(h);
+        drop(busy);
     }
     ch::wipe(&mut chain);
     status
@@ -959,10 +949,10 @@ fn rc4(h: u64, input: u64, output: u64, n: u32) -> u32 {
     let used = u64::from(ptr::load_u32(h + field::USED));
     while at < n as usize {
         let len = (n as usize - at).min(ks.len());
-        lock(h);
+        let busy = lock(h);
         let r: &mut cc::Rc4 = ptr::state(h + layout::RC4, h + used);
         cc::rc4_keystream(r, &mut ks[..len]);
-        unlock(h);
+        drop(busy);
         let out = ptr::bytes_mut(output + at as u64, len);
         out.iter_mut().zip(&ks[..len]).for_each(|(o, k)| *o ^= k);
         at += len;
@@ -1053,9 +1043,9 @@ pub fn get_property(h: u64, name: u64, output: u64, cb_output: u32, result: u64,
         Some(cc::KeyAnswer::Plain(a)) => a.write(output, ptr::bytes_mut(output, a.size() as usize)),
         Some(cc::KeyAnswer::Iv(n)) => {
             let mut iv = [0u8; 16];
-            lock(h);
+            let busy = lock(h);
             iv[..n as usize].copy_from_slice(ptr::bytes(h + layout::IV, n as usize));
-            unlock(h);
+            drop(busy);
             ptr::copy(output, iv.as_ptr() as u64, u64::from(n));
         }
         None => {}
@@ -1089,7 +1079,7 @@ pub fn set_property(h: u64, name: u64, input: u64, cb_input: u32, flags: u32) ->
     if change == SetCipher::Iv {
         ptr::copy(iv.as_mut_ptr() as u64, input, u64::from(cb_input));
     }
-    lock(h);
+    let busy = lock(h);
     match change {
         SetCipher::Mode(m) => ptr::store_u32(h + layout::MODE, m),
         SetCipher::Segment(v) => ptr::store_u32(h + layout::SEGMENT, v),
@@ -1097,6 +1087,6 @@ pub fn set_property(h: u64, name: u64, input: u64, cb_input: u32, flags: u32) ->
         SetCipher::Unit(v) => ptr::store_u32(h + layout::UNIT, v),
         SetCipher::Iv => ptr::copy(h + layout::IV, iv.as_ptr() as u64, u64::from(cb_input)),
     }
-    unlock(h);
+    drop(busy);
     SUCCESS
 }

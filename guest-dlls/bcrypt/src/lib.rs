@@ -140,6 +140,12 @@ impl ObjectAttributes {
     }
 }
 
+/// The busy word of hash or key object `h`, held until the guard drops:
+/// its state changes, and copies of it are taken, under the word.
+fn lock(h: u64) -> guest_common::sync::BusyWord {
+    guest_common::sync::BusyWord::lock(h + cng::hash::field::BUSY)
+}
+
 /// A new hash or key object's memory (D593): the caller's buffer, or a
 /// process-heap block (`PROVIDER_ALLOCATED`) owned until the object is
 /// published, and wiped and freed if it never is.
