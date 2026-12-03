@@ -169,6 +169,7 @@ RtlAcquireReleaseSRWLockExclusive
 RtlAcquireSRWLockExclusive
 RtlAcquireSRWLockShared
 RtlActivateActivationContext
+RtlActivateActivationContextEx
 RtlAddFunctionTable
 RtlAddGrowableFunctionTable
 RtlAddRefActivationContext
@@ -249,6 +250,7 @@ RtlFlsGetValue
 RtlFlsSetValue
 RtlFreeAnsiString
 RtlFreeHeap
+RtlFreeThreadActivationContextStack
 RtlFreeUTF8String
 RtlFreeUnicodeString
 RtlGetActiveActivationContext

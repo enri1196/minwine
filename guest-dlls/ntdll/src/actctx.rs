@@ -6,7 +6,9 @@
 //! (`PEB.SystemDefaultActivationContextData`) answers lookups the others do
 //! not. Each thread's activation stack hangs off
 //! `TEB.ActivationContextStackPointer`; an activation frame holds no
-//! reference (run r1).
+//! reference (run r1), except a new thread's inherited frame, which owns
+//! the one its creator took (D685). `RtlFreeThreadActivationContextStack`
+//! frees a thread's stack when it exits.
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
@@ -45,7 +47,8 @@ mod st {
 /// `Previous`, `ActivationContext`, `ULONG Flags`; 0x18 bytes), which a
 /// program reaches through `TEB.ActivationContextStackPointer`, then
 /// minwine's cookie after it (D683), at 0x18 where Windows keeps the
-/// frame's cookie too (D684).
+/// frame's cookie too (D684), and whether the frame owns its reference
+/// (D685).
 mod fr {
     pub const PREV: u64 = 0;
     pub const CTX: u64 = 8;
@@ -59,8 +62,15 @@ mod fr {
     pub const HEADER: u64 = 0x18;
     /// minwine's: the cookie `push` returned for this frame.
     pub const COOKIE: u64 = HEADER;
-    pub const SIZE: u64 = HEADER + 8;
+    /// minwine's: nonzero when the frame owns a reference to its context
+    /// (`RTL_ACTIVATE_ACTIVATION_CONTEXT_EX_FLAG_RELEASE_ON_STACK_DEALLOCATION`,
+    /// D685), released when the frame goes. Kept out of Windows' `Flags`.
+    pub const RELEASE: u64 = HEADER + 8;
+    pub const SIZE: u64 = HEADER + 16;
 }
+
+/// `RTL_ACTIVATE_ACTIVATION_CONTEXT_EX_FLAG_RELEASE_ON_STACK_DEALLOCATION`.
+const ACTIVATE_EX_RELEASE_ON_STACK_DEALLOCATION: u32 = 1;
 
 static PROCESS: AtomicU64 = AtomicU64::new(0);
 static SYSTEM: AtomicU64 = AtomicU64::new(0);
@@ -222,9 +232,9 @@ fn release(h: u64) {
 
 // ------------------------------------------------------------ the stack
 
-/// This thread's stack, made on first use.
-fn stack() -> u64 {
-    let slot = ptr::teb() + t::ACTIVATION_CONTEXT_STACK_POINTER as u64;
+/// The stack of the thread whose TEB is `teb`, made on first use.
+fn stack(teb: u64) -> u64 {
+    let slot = teb + t::ACTIVATION_CONTEXT_STACK_POINTER as u64;
     let s = read_u64(slot);
     if s != 0 {
         return s;
@@ -256,9 +266,11 @@ fn active() -> Option<u64> {
     (f != 0).then(|| read_u64(f + fr::CTX))
 }
 
-/// Push a frame for `h` (0 allowed); its cookie.
-pub(crate) fn push(h: u64) -> Option<u64> {
-    let s = stack();
+/// Push a frame for `h` (0 allowed) on the stack of the thread whose TEB
+/// is `teb`; its cookie, from that stack. With `owns`, the frame takes over
+/// a reference to `h` and releases it when it goes (D685).
+pub(crate) fn push(teb: u64, h: u64, owns: bool) -> Option<u64> {
+    let s = stack(teb);
     if s == 0 {
         return None;
     }
@@ -272,6 +284,7 @@ pub(crate) fn push(h: u64) -> Option<u64> {
     write_u32(f + fr::FLAGS, fr::PUSHED);
     write_u32(f + fr::FLAGS + 4, 0);
     write_u64(f + fr::COOKIE, cookie);
+    write_u64(f + fr::RELEASE, owns as u64);
     // The stack's until `pop`.
     write_u64(s + st::ACTIVE, frame.into_raw());
     Some(cookie)
@@ -290,7 +303,7 @@ pub(crate) fn pop(cookie: u64) -> Result<(), u32> {
     let f = read_u64(s + st::ACTIVE);
     if f != 0 && read_u64(f + fr::COOKIE) == cookie {
         write_u64(s + st::ACTIVE, read_u64(f + fr::PREV));
-        drop(HeapBlock::from_raw(f));
+        free_frame(f);
         return Ok(());
     }
     let mut g = if f == 0 { 0 } else { read_u64(f + fr::PREV) };
@@ -306,6 +319,14 @@ pub(crate) fn pop(cookie: u64) -> Result<(), u32> {
         return Ok(());
     }
     Err(NtStatus::INVALID_PARAMETER.to_raw())
+}
+
+/// Free a frame that is off its stack, releasing the reference it owns.
+fn free_frame(f: u64) {
+    if read_u64(f + fr::RELEASE) != 0 {
+        release(read_u64(f + fr::CTX));
+    }
+    drop(HeapBlock::from_raw(f));
 }
 
 // ------------------------------------------------------------ exports
@@ -361,19 +382,59 @@ pub extern "system" fn RtlZombifyActivationContext(h: u64) -> u32 {
     NtStatus::SUCCESS.to_raw()
 }
 
-/// `NTSTATUS RtlActivateActivationContext(ULONG Flags, HANDLE ActCtx, PULONG_PTR Cookie)`
+/// `NTSTATUS RtlActivateActivationContext(ULONG Flags, HANDLE ActCtx, PULONG_PTR Cookie)`:
+/// the Ex function on the calling thread, `Flags` 0 only.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlActivateActivationContext(flags: u32, h: u64, cookie: u64) -> u32 {
-    if flags != 0 || h == INVALID_HANDLE || cookie == 0 || (h != 0 && !is_object(h)) {
+    if flags != 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
-    match push(h) {
+    RtlActivateActivationContextEx(0, ptr::teb(), h, cookie)
+}
+
+/// `NTSTATUS RtlActivateActivationContextEx(ULONG Flags, PTEB Teb, PVOID ActivationContext,
+/// PULONG_PTR Cookie)`: push a frame on `Teb`'s stack, which may be another
+/// thread's (`CreateRemoteThreadEx` activates on a new thread before it
+/// runs). With `RELEASE_ON_STACK_DEALLOCATION` the frame takes over the
+/// caller's reference (D685). A NULL `Teb` is minwine's
+/// `STATUS_INVALID_PARAMETER`.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlActivateActivationContextEx(flags: u32, teb: u64, h: u64, cookie: u64) -> u32 {
+    if flags & !ACTIVATE_EX_RELEASE_ON_STACK_DEALLOCATION != 0
+        || teb == 0
+        || h == INVALID_HANDLE
+        || cookie == 0
+        || (h != 0 && !is_object(h))
+    {
+        return NtStatus::INVALID_PARAMETER.to_raw();
+    }
+    match push(teb, h, flags & ACTIVATE_EX_RELEASE_ON_STACK_DEALLOCATION != 0) {
         Some(c) => {
             write_u64(cookie, c);
             NtStatus::SUCCESS.to_raw()
         }
         None => NtStatus::NO_MEMORY.to_raw(),
     }
+}
+
+/// `VOID RtlFreeThreadActivationContextStack(VOID)`: free the calling
+/// thread's activation stack and every frame still on it, releasing the
+/// references frames own (D685). `RtlExitUserThread` calls it.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlFreeThreadActivationContextStack() {
+    let slot = ptr::teb() + t::ACTIVATION_CONTEXT_STACK_POINTER as u64;
+    let s = read_u64(slot);
+    if s == 0 {
+        return;
+    }
+    write_u64(slot, 0);
+    let mut f = read_u64(s + st::ACTIVE);
+    while f != 0 {
+        let prev = read_u64(f + fr::PREV);
+        free_frame(f);
+        f = prev;
+    }
+    drop(HeapBlock::from_raw(s));
 }
 
 /// `VOID RtlDeactivateActivationContext(ULONG Flags, ULONG_PTR Cookie)`:

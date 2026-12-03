@@ -483,7 +483,7 @@ fn run(o: u64, n: u64) {
     let (cb, ctx) = (read_u64(o + obj::CALLBACK), read_u64(o + obj::CONTEXT));
     let arg = read_u64(n + node::ARG);
     let actctx = read_u64(o + obj::ACTCTX);
-    let cookie = if actctx != 0 { crate::actctx::push(actctx) } else { None };
+    let cookie = if actctx != 0 { crate::actctx::push(crate::ptr::teb(), actctx, false) } else { None };
     match load_u32(o + obj::KIND) {
         SIMPLE => {
             call2(cb, i, ctx);

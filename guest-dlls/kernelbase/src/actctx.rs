@@ -504,7 +504,9 @@ pub fn active() -> u64 {
     h
 }
 
-/// Run `f` with `h` activated (0: as is), then release `h`.
+/// Run `f` with `h` activated (0: as is), then release `h`: a user APC's
+/// context (D315). A new thread's is a frame `CreateRemoteThreadEx` pushes
+/// on its stack instead (D685).
 pub fn with_context<R>(h: u64, f: impl FnOnce() -> R) -> R {
     if h == 0 {
         return f();

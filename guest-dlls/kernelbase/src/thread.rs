@@ -101,31 +101,28 @@ pub extern "system" fn CreateRemoteThreadEx(
     }
     let (commit, reserve) = if flags & STACK_SIZE_PARAM_IS_A_RESERVATION != 0 { (0, stack) } else { (stack, 0) };
     // A thread of this process starts with its creator's active context
-    // (D315): through a trampoline, only when one is active.
+    // (D315), pushed on its stack before it runs, in a frame that owns the
+    // reference taken here (D685): the thread is created suspended and
+    // resumed once the frame is there.
     let ctx = if process == Handle::CURRENT_PROCESS.0 { crate::actctx::active() } else { 0 };
-    let tramp = if ctx != 0 { HeapBlock::new(24) } else { None };
-    let (start, parameter) = match &tramp {
-        Some(t) => {
-            ptr::write_u64(t.addr(), start);
-            ptr::write_u64(t.addr() + 8, parameter);
-            ptr::write_u64(t.addr() + 16, ctx);
-            (thread_with_context as extern "system" fn(u64) -> u32 as usize as u64, t.addr())
-        }
-        None => {
-            if ctx != 0 {
-                imports::RtlReleaseActivationContext(ctx);
-            }
-            (start, parameter)
-        }
-    };
     let mut cid = [0u64; 2];
-    let list = [8 + 32, th::ATTRIBUTE_CLIENT_ID, 16, addr_of(&mut cid), 0];
+    let mut teb = 0u64;
+    // `PS_ATTRIBUTE_LIST`: TotalLength, then Attribute, Size, ValuePtr,
+    // ReturnLength per entry; the TEB's only with a context.
+    let mut list = [8 + 32, th::ATTRIBUTE_CLIENT_ID, 16, addr_of(&mut cid), 0, 0, 0, 0, 0];
+    if ctx != 0 {
+        list[0] += 32;
+        list[5] = th::ATTRIBUTE_TEB_ADDRESS;
+        list[6] = 8;
+        list[7] = addr_of(&mut teb);
+    }
     let mut empty = UnicodeString::default();
     let mut oa = ObjectAttributes::new(addr_of(&mut empty), 0);
     oa.object_name = 0;
     if sa != 0 && ptr::read_u32(sa + 16) != 0 {
         oa.attributes = OBJ_INHERIT;
     }
+    let suspended = flags & CREATE_SUSPENDED != 0;
     let mut h = 0u64;
     let s = imports::NtCreateThreadEx(
         addr_of(&mut h),
@@ -134,34 +131,56 @@ pub extern "system" fn CreateRemoteThreadEx(
         process,
         start,
         parameter,
-        if flags & CREATE_SUSPENDED != 0 { th::CREATE_SUSPENDED } else { 0 },
+        if suspended || ctx != 0 { th::CREATE_SUSPENDED } else { 0 },
         0,
         commit,
         reserve,
         list.as_ptr() as u64,
     );
     if s != 0 {
-        if tramp.is_some() {
+        if ctx != 0 {
             imports::RtlReleaseActivationContext(ctx);
         }
         base::nt_error(s);
         return 0;
     }
-    // The new thread's: `thread_with_context` takes it.
-    let _ = tramp.map(HeapBlock::into_raw);
+    if ctx != 0 {
+        let mut cookie = 0u64;
+        let s = imports::RtlActivateActivationContextEx(
+            ACTIVATE_EX_RELEASE_ON_STACK_DEALLOCATION,
+            teb,
+            ctx,
+            addr_of(&mut cookie),
+        );
+        if s != 0 {
+            imports::RtlReleaseActivationContext(ctx);
+            return abandon(h, s);
+        }
+        // The frame's now: it releases the reference when it goes.
+        if !suspended {
+            let mut prev = 0u32;
+            let s = imports::NtResumeThread(h, addr_of(&mut prev));
+            if s != 0 {
+                return abandon(h, s);
+            }
+        }
+    }
     if tid != 0 {
         write_u32(tid, cid[1] as u32);
     }
     h
 }
 
-/// The start of a thread created while a context was active: activate it,
-/// then run the real start routine (D315).
-extern "system" fn thread_with_context(t: u64) -> u32 {
-    let tramp = HeapBlock::from_raw(t);
-    let (start, parameter, ctx) = (ptr::read_u64(t), ptr::read_u64(t + 8), ptr::read_u64(t + 16));
-    drop(tramp);
-    crate::actctx::with_context(ctx, || ptr::call1(start, parameter)) as u32
+/// `RTL_ACTIVATE_ACTIVATION_CONTEXT_EX_FLAG_RELEASE_ON_STACK_DEALLOCATION`.
+const ACTIVATE_EX_RELEASE_ON_STACK_DEALLOCATION: u32 = 1;
+
+/// End the suspended thread `h` that `CreateRemoteThreadEx` could not
+/// start, close it and fail with `status`.
+fn abandon(h: u64, status: u32) -> u64 {
+    imports::NtTerminateThread(h, status);
+    imports::NtClose(h);
+    base::nt_error(status);
+    0
 }
 
 /// `HANDLE CreateRemoteThread(HANDLE hProcess, LPSECURITY_ATTRIBUTES lpThreadAttributes,

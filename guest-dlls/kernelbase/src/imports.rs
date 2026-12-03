@@ -11,6 +11,7 @@ guest_common::imports! {
     "minwine_ntdll", raw;
     fn LdrAccessResource(base: u64, entry: u64, data: u64, size: u64) -> u32;
     fn RtlActivateActivationContext(flags: u32, h: u64, cookie: u64) -> u32;
+    fn RtlActivateActivationContextEx(flags: u32, teb: u64, h: u64, cookie: u64) -> u32;
     fn RtlAddRefActivationContext(h: u64) -> ();
     fn RtlCreateActivationContext(flags: u32, data: u64, extra: u32, notify: u64, context: u64, out: u64) -> u32;
     fn RtlDeactivateActivationContext(flags: u32, cookie: u64) -> ();

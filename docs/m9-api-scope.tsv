@@ -12474,7 +12474,7 @@ ntdll.dll	RtlAcquireResourceShared	core	later	missing	POST	post-M9	tier-default-
 ntdll.dll	RtlAcquireSRWLockExclusive	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlAcquireSRWLockShared	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlActivateActivationContext	core	later	partial	T20	M9-bounded	manifests-actctx	actctx
-ntdll.dll	RtlActivateActivationContextEx	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	RtlActivateActivationContextEx	core	later	partial	T20	M9-bounded	manifests-actctx	actctx
 ntdll.dll	RtlActivateActivationContextUnsafeFast	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlAddAccessAllowedAce	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlAddAccessAllowedAceEx	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -12814,7 +12814,7 @@ ntdll.dll	RtlFreeMemoryBlockLookaside	core	later	missing	POST	post-M9	tier-defau
 ntdll.dll	RtlFreeNonVolatileToken	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlFreeOemString	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlFreeSid	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	RtlFreeThreadActivationContextStack	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	RtlFreeThreadActivationContextStack	core	later	partial	T20	M9-bounded	manifests-actctx	actctx
 ntdll.dll	RtlFreeUTF8String	core	M3	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlFreeUnicodeString	core	M3	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlFreeUserFiberShadowStack	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked

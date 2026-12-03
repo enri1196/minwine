@@ -8,6 +8,7 @@
 //! - [`RtlExitUserThread`]: the last thread ends the process
 //!   (`RtlExitUserProcess`, with `DLL_PROCESS_DETACH`); any other runs its
 //!   FLS callbacks, `LdrShutdownThread` (`DLL_THREAD_DETACH`, TLS),
+//!   `RtlFreeThreadActivationContextStack` (D685),
 //!   `RtlCleanUpTEBLangLists` and `NtTerminateThread(-2)`.
 //! - [`RtlCreateUserThread`]: over `NtCreateThreadEx`.
 
@@ -63,6 +64,9 @@ pub extern "system" fn RtlExitUserThread(status: u32) -> ! {
     let fls = ptr::read_u64(ptr::teb() + teb::FLS_DATA as u64);
     crate::fls::RtlProcessFlsData(fls, crate::fls::FLS_RUN_CALLBACKS | crate::fls::FLS_FREE);
     stubs::LdrShutdownThread();
+    // The thread's activation stack and the frames left on it, after
+    // `DLL_THREAD_DETACH`, which may still read the context (D685).
+    crate::actctx::RtlFreeThreadActivationContextStack();
     // The thread's UI-language lists (D667 item 2), as Windows' thread
     // exit frees them.
     crate::uilang::RtlCleanUpTEBLangLists();

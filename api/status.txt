@@ -2804,11 +2804,13 @@ advapi32.dll RegSetValueW                               partial  tests=conforman
 # actctx.rs, kernel32 forwards. Partial until Task 47 promotes M9 rows; a
 # DLL's own manifest is not read (D315).
 ntdll.dll RtlActivateActivationContext                 partial  tests=conformance:m9_actctx,manifest::tests
+ntdll.dll RtlActivateActivationContextEx               partial  tests=conformance:m9_actctx   # flags 0 and RELEASE_ON_STACK_DEALLOCATION (the frame owns the caller's reference), on any thread's TEB; CreateRemoteThreadEx pushes a new thread's inherited frame with it (D685); a NULL Teb is minwine's STATUS_INVALID_PARAMETER
 ntdll.dll RtlAddRefActivationContext                   partial  tests=conformance:m9_actctx,manifest::tests
 ntdll.dll RtlCreateActivationContext                   partial  tests=conformance:m9_actctx,manifest::tests   # takes minwine's compiled context, not Windows' format (D313)
 ntdll.dll RtlDeactivateActivationContext               partial  tests=conformance:m9_actctx,manifest::tests
 ntdll.dll RtlFindActivationContextSectionGuid          partial  tests=conformance:m9_actctx,manifest::tests   # COM server section only (D315)
 ntdll.dll RtlFindActivationContextSectionString        partial  tests=conformance:m9_actctx,manifest::tests   # DLL, window class and ProgID sections (D315)
+ntdll.dll RtlFreeThreadActivationContextStack          partial  tests=conformance:m9_actctx   # the calling thread's stack and its frames, owned references released; RtlExitUserThread calls it after LdrShutdownThread (D685)
 ntdll.dll RtlGetActiveActivationContext                partial  tests=conformance:m9_actctx,manifest::tests
 ntdll.dll RtlQueryActivationContextApplicationSettings partial  tests=conformance:m9_actctx,manifest::tests
 ntdll.dll RtlQueryInformationActivationContext         partial  tests=conformance:m9_actctx,manifest::tests   # classes 1, 2, 3, 5, 6; module contexts are the process default (D315)
