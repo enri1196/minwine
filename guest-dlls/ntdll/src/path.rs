@@ -37,10 +37,52 @@ impl Scratch {
     }
 }
 
-/// Free the buffer of an NT path string `RtlDosPathNameToNtPathName_U*`
-/// made.
-fn free_nt(nt: UnicodeString) {
-    drop(HeapBlock::from_raw(nt.buffer.addr()));
+/// An NT path, as `RtlDosPathNameToNtPathName_U*` makes one: the
+/// `UNICODE_STRING` and the process-heap block that is its buffer, freed
+/// when the path is dropped (a program frees it with
+/// `RtlFreeUnicodeString`).
+pub(crate) struct NtPath {
+    string: UnicodeString,
+    buffer: HeapBlock,
+}
+
+impl NtPath {
+    /// The NT path of the DOS path `name` (`len` units), and the index of
+    /// its file part.
+    fn new(name: u64, len: usize) -> Result<(NtPath, Option<usize>), NtStatus> {
+        if name == 0 || len == 0 {
+            return Err(NtStatus::OBJECT_NAME_INVALID);
+        }
+        let (Some(mut n), Some(mut c)) = (copy_in(name, len), cwd()) else { return Err(NtStatus::NO_MEMORY) };
+        let mut out = Scratch::new(path::scratch_len(n.slice(), c.slice())).ok_or(NtStatus::NO_MEMORY)?;
+        let (nt_len, fp) = path::nt_path(n.slice(), c.slice(), out.slice()).map_err(status)?;
+        let buffer = HeapBlock::new(2 * (nt_len as u64 + 1)).ok_or(NtStatus::NO_MEMORY)?;
+        copy_out(buffer.addr(), &mut out, nt_len);
+        let string = UnicodeString {
+            length: 2 * nt_len as u16,
+            maximum_length: 2 * nt_len as u16 + 2,
+            buffer: BuffPtr::new(buffer.addr()),
+        };
+        Ok((NtPath { string, buffer }, fp))
+    }
+
+    /// The NT path of the NUL-terminated DOS path at `dos`.
+    pub(crate) fn of_dos(dos: u64) -> Result<NtPath, NtStatus> {
+        let len = if dos == 0 { 0 } else { ptr::wcslen(dos) };
+        NtPath::new(dos, len).map(|(path, _)| path)
+    }
+
+    /// The attributes that name this path, case-insensitively, for an
+    /// open or a query while the path lives.
+    pub(crate) fn attributes(&mut self) -> ObjectAttributes {
+        ObjectAttributes::new(addr_of(&mut self.string), OBJ_CASE_INSENSITIVE)
+    }
+
+    /// Hand the string to the program, which frees its buffer.
+    fn into_raw(self) -> UnicodeString {
+        let _ = self.buffer.into_raw();
+        self.string
+    }
 }
 
 /// Copy `n` guest units at `addr` into a scratch buffer.
@@ -154,34 +196,22 @@ pub extern "system" fn RtlGetFullPathName_UEx(name: u64, size: u32, buffer: u64,
 }
 
 /// The NT path of the DOS path `name` (`len` units), as a heap
-/// `UNICODE_STRING` in `nt` (freed with `RtlFreeUnicodeString`), with the
-/// file part's address.
+/// `UNICODE_STRING` in `nt` (the caller's, freed with
+/// `RtlFreeUnicodeString`), with the file part's address.
 fn to_nt(name: u64, len: usize, nt: GuestPtr<UnicodeString>, file_part: u64) -> NtStatus {
     if file_part != 0 {
         write_u64(file_part, 0);
     }
-    if name == 0 || len == 0 {
-        return NtStatus::OBJECT_NAME_INVALID;
-    }
-    let (Some(mut n), Some(mut c)) = (copy_in(name, len), cwd()) else { return NtStatus::NO_MEMORY };
-    let Some(mut out) = Scratch::new(path::scratch_len(n.slice(), c.slice())) else { return NtStatus::NO_MEMORY };
-    let (nt_len, fp) = match path::nt_path(n.slice(), c.slice(), out.slice()) {
+    let (path, fp) = match NtPath::new(name, len) {
         Ok(v) => v,
-        Err(e) => return status(e),
+        Err(e) => return e,
     };
-    let Some(nt_buf) = HeapBlock::new(2 * (nt_len as u64 + 1)) else { return NtStatus::NO_MEMORY };
-    // The caller's, for `RtlFreeUnicodeString`.
-    let buf = nt_buf.into_raw();
-    copy_out(buf, &mut out, nt_len);
-    nt.write(UnicodeString {
-        length: 2 * nt_len as u16,
-        maximum_length: 2 * nt_len as u16 + 2,
-        buffer: BuffPtr::new(buf),
-    });
+    let string = path.into_raw();
+    nt.write(string);
     if file_part != 0
         && let Some(fp) = fp
     {
-        write_u64(file_part, buf + 2 * fp as u64);
+        write_u64(file_part, string.buffer.add(fp).addr());
     }
     NtStatus::SUCCESS
 }
@@ -303,12 +333,11 @@ pub extern "system" fn RtlSetCurrentDirectory_U(name: GuestPtr<UnicodeString>) -
     let dos_addr = out.block.addr();
     // Open it by its NT path, without the separator (but a root's), so a
     // missing directory is a missing name.
-    let mut nt = UnicodeString::default();
-    let st = to_nt(dos_addr, if len > 3 { len - 1 } else { len }, GuestPtr::of(&mut nt), 0);
-    if st != NtStatus::SUCCESS {
-        return st.to_raw();
-    }
-    let mut attrs = ObjectAttributes::new(addr_of(&mut nt), OBJ_CASE_INSENSITIVE);
+    let mut nt = match NtPath::new(dos_addr, if len > 3 { len - 1 } else { len }) {
+        Ok((path, _)) => path,
+        Err(st) => return st.to_raw(),
+    };
+    let mut attrs = nt.attributes();
     let (mut handle, mut iosb) = (0u64, IoStatusBlock::default());
     let st = stubs::NtOpenFile(
         addr_of(&mut handle),
@@ -318,7 +347,7 @@ pub extern "system" fn RtlSetCurrentDirectory_U(name: GuestPtr<UnicodeString>) -
         share::READ | share::WRITE,
         options::FILE_DIRECTORY_FILE | options::FILE_SYNCHRONOUS_IO_NONALERT | options::FILE_OPEN_FOR_BACKUP_INTENT,
     );
-    free_nt(nt);
+    drop(nt);
     if st != 0 {
         return st;
     }
@@ -347,14 +376,11 @@ pub extern "system" fn RtlSetCurrentDirectory_U(name: GuestPtr<UnicodeString>) -
 /// `BOOLEAN RtlDoesFileExists_U(PCWSTR FileName)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlDoesFileExists_U(name: u64) -> u8 {
-    let mut nt = UnicodeString::default();
-    if RtlDosPathNameToNtPathName_U_WithStatus(name, GuestPtr::of(&mut nt), 0, 0) != 0 {
-        return 0;
-    }
-    let mut attrs = ObjectAttributes::new(addr_of(&mut nt), OBJ_CASE_INSENSITIVE);
+    let Ok(mut nt) = NtPath::of_dos(name) else { return 0 };
+    let mut attrs = nt.attributes();
     let mut basic = [0u64; 5];
     let st = stubs::NtQueryAttributesFile(addr_of(&mut attrs), addr_of(&mut basic));
-    free_nt(nt);
+    drop(nt);
     (st == 0) as u8
 }
 

@@ -28,14 +28,14 @@
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use nt_types::NtStatus;
-use nt_types::abi::{IoStatusBlock, ObjectAttributes, UnicodeString};
-use nt_types::file::{OBJ_CASE_INSENSITIVE, access, options, share};
+use nt_types::abi::{IoStatusBlock, UnicodeString};
+use nt_types::file::{access, options, share};
 use nt_types::layout::ldr_data_table_entry as le;
 use rtl::mui::{self, Config, Key, Step};
 use rtl::uilang;
 
-use crate::heap::HeapBlock;
 use crate::image::{LdrFindEntryForAddress, RtlImageNtHeader};
+use crate::path::NtPath;
 use crate::ptr::{GuestPtr, addr_of, read_u16, read_u32, read_u64, write_u16, write_u32, write_u64};
 use crate::{stubs, sync};
 
@@ -327,12 +327,8 @@ const CURRENT_PROCESS: u64 = u64::MAX;
 /// Map the file at the NUL-terminated DOS path `path` flat and read-only:
 /// (view, size), or the status of the open or the mapping.
 fn map_file(path: u64) -> Result<(u64, u64), u32> {
-    let mut nt = UnicodeString::default();
-    let s = crate::path::RtlDosPathNameToNtPathName_U_WithStatus(path, GuestPtr::of(&mut nt), 0, 0);
-    if s != 0 {
-        return Err(s);
-    }
-    let mut attrs = ObjectAttributes::new(addr_of(&mut nt), OBJ_CASE_INSENSITIVE);
+    let mut nt = NtPath::of_dos(path).map_err(NtStatus::to_raw)?;
+    let mut attrs = nt.attributes();
     let (mut file, mut iosb) = (0u64, IoStatusBlock::default());
     let s = stubs::NtOpenFile(
         addr_of(&mut file),
@@ -342,8 +338,7 @@ fn map_file(path: u64) -> Result<(u64, u64), u32> {
         share::READ | share::DELETE,
         options::FILE_SYNCHRONOUS_IO_NONALERT | options::FILE_NON_DIRECTORY_FILE,
     );
-    // The NT path's buffer, `RtlDosPathNameToNtPathName_U`'s.
-    drop(HeapBlock::from_raw(nt.buffer.addr()));
+    drop(nt);
     if s != 0 {
         return Err(s);
     }
@@ -1138,15 +1133,12 @@ const NO_MORE_FILES: u32 = 0x8000_0006;
 
 /// Is there a file (not a directory) at the NUL-terminated DOS path `path`?
 fn file_exists(path: u64) -> bool {
-    let mut nt = UnicodeString::default();
-    if crate::path::RtlDosPathNameToNtPathName_U_WithStatus(path, GuestPtr::of(&mut nt), 0, 0) != 0 {
-        return false;
-    }
-    let mut attrs = ObjectAttributes::new(addr_of(&mut nt), OBJ_CASE_INSENSITIVE);
+    let Ok(mut nt) = NtPath::of_dos(path) else { return false };
+    let mut attrs = nt.attributes();
     // FILE_BASIC_INFORMATION: four times, then FileAttributes at 32.
     let mut info = [0u64; 5];
     let s = stubs::NtQueryAttributesFile(addr_of(&mut attrs), addr_of(&mut info));
-    drop(HeapBlock::from_raw(nt.buffer.addr()));
+    drop(nt);
     s == 0 && info[4] as u32 & 0x10 == 0
 }
 
