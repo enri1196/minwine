@@ -295,12 +295,15 @@ pub extern "system" fn ImageList_Create(cx: i32, cy: i32, flags: u32, initial: i
         return 0;
     }
     l.save(block.addr());
-    if !crate::register(block.addr()) {
-        destroy_bitmaps(&l);
-        return 0;
+    // The table's, its address the program's HIMAGELIST, until
+    // `ImageList_Destroy`.
+    match crate::LIVE.insert(block) {
+        Ok(h) => h,
+        Err(_) => {
+            destroy_bitmaps(&l);
+            0
+        }
     }
-    // The program's HIMAGELIST until `ImageList_Destroy`.
-    block.into_raw()
 }
 
 fn destroy_bitmaps(l: &List) {
@@ -316,12 +319,10 @@ fn destroy_bitmaps(l: &List) {
 pub extern "system" fn ImageList_Destroy(h: u64) -> u32 {
     crate::locked(|| {
         let Some(l) = List::read(h) else { return 0 };
-        if !crate::unregister(h) {
-            return 0;
-        }
+        let Some(block) = crate::LIVE.remove(h) else { return 0 };
         destroy_bitmaps(&l);
         ptr::write_u64(h, 0);
-        drop(HeapBlock::from_raw(h));
+        drop(block);
         1
     })
 }
@@ -762,11 +763,11 @@ fn end_drag() {
     let copy = dget(D_LIST);
     dset(D_LIST, 0);
     if let Some(l) = List::read(copy)
-        && crate::unregister(copy)
+        && let Some(block) = crate::LIVE.remove(copy)
     {
         destroy_bitmaps(&l);
         ptr::write_u64(copy, 0);
-        drop(HeapBlock::from_raw(copy));
+        drop(block);
     }
 }
 

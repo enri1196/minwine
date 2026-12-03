@@ -2,10 +2,11 @@
 //! item 6, the plan's §2.5). It replaces each DLL's fixed `LIVE` arrays of
 //! raw addresses.
 //!
-//! The table owns each object through its owner `O`, a pointer that owns
-//! its target on the heap (a `Box<T, ProcessHeap>`), and the handle the
-//! guest sees is the target's address, as a heap-allocated Windows handle
-//! is. A handle is checked against the live owners before anything reads
+//! The table owns each object through its [`Owner`] `O`, a pointer that
+//! owns its target on the heap (a `Box<T, ProcessHeap>`, or a
+//! [`HeapBlock`](crate::heap::HeapBlock) holding a byte layout), and the
+//! handle the guest sees is the target's address, as a heap-allocated
+//! Windows handle is. A handle is checked against the live owners before anything reads
 //! the object, so a stale, foreign or forged value finds nothing; the
 //! object is reached only under the table's lock, so `remove` cannot free
 //! it while another thread uses it. Nothing here turns a guest value back
@@ -13,7 +14,29 @@
 
 use core::ops::Deref;
 
+use crate::heap::{Block, Family};
 use crate::sync::SpinLock;
+
+/// An owner of an object at a stable address, which is its handle.
+pub trait Owner {
+    /// The object's address.
+    fn handle(&self) -> u64;
+}
+
+impl<O: Deref> Owner for O
+where
+    O::Target: Sized,
+{
+    fn handle(&self) -> u64 {
+        core::ptr::from_ref::<O::Target>(self) as u64
+    }
+}
+
+impl<F: Family> Owner for Block<F> {
+    fn handle(&self) -> u64 {
+        self.addr()
+    }
+}
 
 /// Up to `N` live owners.
 pub struct Table<O, const N: usize> {
@@ -38,20 +61,12 @@ impl<O, const N: usize> Table<O, N> {
     }
 }
 
-impl<O: Deref, const N: usize> Table<O, N>
-where
-    O::Target: Sized,
-{
-    /// The handle of an owner: its target's address.
-    fn handle(owner: &O) -> u64 {
-        core::ptr::from_ref::<O::Target>(owner) as u64
-    }
-
+impl<O: Owner, const N: usize> Table<O, N> {
     fn slot(slots: &[Option<O>; N], h: u64) -> Option<usize> {
         if h == 0 {
             return None;
         }
-        slots.iter().position(|s| s.as_ref().is_some_and(|o| Self::handle(o) == h))
+        slots.iter().position(|s| s.as_ref().is_some_and(|o| o.handle() == h))
     }
 
     /// Register `owner`; its handle, or the owner back when the table is
@@ -59,7 +74,7 @@ where
     pub fn insert(&self, owner: O) -> Result<u64, O> {
         let mut slots = self.slots.lock();
         match slots.iter_mut().find(|s| s.is_none()) {
-            Some(free) => Ok(Self::handle(free.insert(owner))),
+            Some(free) => Ok(free.insert(owner).handle()),
             None => Err(owner),
         }
     }
