@@ -44,13 +44,17 @@ mod st {
 /// A frame: Windows' `RTL_ACTIVATION_CONTEXT_STACK_FRAME` (phnt `ntsxs.h`:
 /// `Previous`, `ActivationContext`, `ULONG Flags`; 0x18 bytes), which a
 /// program reaches through `TEB.ActivationContextStackPointer`, then
-/// minwine's cookie after it (D683). `Flags` is 0: none of the
-/// `RTL_ACTIVATION_CONTEXT_STACK_FRAME_FLAG_*` meanings applies to these
-/// frames.
+/// minwine's cookie after it (D683), at 0x18 where Windows keeps the
+/// frame's cookie too (D684).
 mod fr {
     pub const PREV: u64 = 0;
     pub const CTX: u64 = 8;
     pub const FLAGS: u64 = 0x10;
+    /// What Windows writes in `Flags` of each frame `ActivateActCtx` pushes:
+    /// 0x28 in both frames of native run r4 (D684). 0x8 is phnt's
+    /// `RTL_ACTIVATION_CONTEXT_STACK_FRAME_FLAG_HEAP_ALLOCATED`; phnt names
+    /// no 0x20.
+    pub const PUSHED: u32 = 0x28;
     /// Windows' frame ends here.
     pub const HEADER: u64 = 0x18;
     /// minwine's: the cookie `push` returned for this frame.
@@ -265,7 +269,7 @@ pub(crate) fn push(h: u64) -> Option<u64> {
     let cookie = cookie_high(s) | seq as u64;
     write_u64(f + fr::PREV, read_u64(s + st::ACTIVE));
     write_u64(f + fr::CTX, h);
-    write_u32(f + fr::FLAGS, 0);
+    write_u32(f + fr::FLAGS, fr::PUSHED);
     write_u32(f + fr::FLAGS + 4, 0);
     write_u64(f + fr::COOKIE, cookie);
     // The stack's until `pop`.

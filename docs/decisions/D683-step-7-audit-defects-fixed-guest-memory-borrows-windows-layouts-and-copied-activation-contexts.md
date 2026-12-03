@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-03
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D684
 - **Superseded by:** —
 
 **Decision.** The step 7 audit of typed guest memory
