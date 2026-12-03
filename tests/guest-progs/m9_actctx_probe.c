@@ -22,7 +22,11 @@
 //   bogus deactivation (caught with __try), the Rtl functions' statuses;
 // - lifetime: AddRef/Release/Zombify, a released context still active;
 // - find: FindActCtxSectionString/Guid on DLL and window-class sections;
-// - threads: a new thread's context, a thread-pool callback's, an APC's.
+// - threads: a new thread's context, a thread-pool callback's, an APC's;
+//   the new thread's stack before it activates anything, the context its
+//   DLL_THREAD_ATTACH sees (m9_actctx_dll.dll next to the exe), and whether
+//   its inherited frame keeps the context alive once the creator releases it
+//   (D685).
 // Each family runs in its own thread, at most 60 s (regprobe.h's rule).
 
 #pragma clang diagnostic ignored "-Wunused-function"
@@ -1487,8 +1491,30 @@ static void find_family(void) {
 static volatile LONG seen_thread, seen_pool, seen_apc;
 static HANDLE pool_done;
 
+// D685: what a thread created under a sees on its activation stack before
+// it activates anything, read in thread_seen and printed by threads_family.
+static volatile LONG inh_stack_null = -1, inh_frame_null = -1, inh_ctx_is_a = -1, inh_prev_null = -1;
+static volatile DWORD inh_flags, inh_stack_flags, inh_next_seq;
+
+static void read_inherited(void) {
+    unsigned char *st = *(unsigned char **)(teb() + TEB_ACTIVATION_CONTEXT_STACK_POINTER);
+    inh_stack_null = st == 0;
+    if (!st)
+        return;
+    inh_stack_flags = *(DWORD *)(st + 0x18);
+    inh_next_seq = *(DWORD *)(st + 0x1C);
+    unsigned char *f = *(unsigned char **)st;
+    inh_frame_null = f == 0;
+    if (!f)
+        return;
+    inh_ctx_is_a = *(HANDLE *)(f + 8) == ctx_a;
+    inh_prev_null = *(void **)f == 0;
+    inh_flags = *(DWORD *)(f + 0x10);
+}
+
 static DWORD WINAPI thread_seen(void *p) {
     (void)p;
+    read_inherited();
     HANDLE h = current();
     seen_thread = h == 0 ? 0 : h == ctx_a ? 1 : h == ctx_b ? 2 : 3;
     // Exit with a context still active.
@@ -1520,13 +1546,47 @@ static DWORD WINAPI apc_target(void *p) {
     return 0;
 }
 
+// D685: does the new thread's inherited frame keep its context alive? The
+// creator deactivates and releases its only reference while the thread is
+// suspended; the thread then asks for and queries its context.
+static volatile LONG ref_state = -1, ref_get = -1, ref_is_ctx = -1, ref_query = -1;
+static volatile DWORD ref_query_err, ref_code;
+
+static DWORD WINAPI thread_ref(void *p) {
+    __try {
+        HANDLE cur = (HANDLE)1;
+        BOOL ok = GetCurrentActCtx(&cur);
+        ref_get = ok;
+        ref_is_ctx = cur == (HANDLE)p;
+        ACTIVATION_CONTEXT_BASIC_INFORMATION b;
+        zero(&b, sizeof b);
+        SIZE_T need = 0;
+        SetLastError(0);
+        ref_query = QueryActCtxW(0, cur, 0, ActivationContextBasicInformation, &b, sizeof b, &need);
+        ref_query_err = GetLastError();
+        if (ok && cur)
+            ReleaseActCtx(cur);
+        ref_state = 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        ref_code = GetExceptionCode();
+        ref_state = 2;
+    }
+    return 0;
+}
+
+typedef BOOL (*dll_seen_fn)(DWORD, HANDLE *, BOOL *, DWORD *);
+
 static void threads_family(void) {
     if (ctx_a == INVALID_HANDLE_VALUE || !ctx_a)
         return;
+    // D685: the observer of DLL_THREAD_ATTACH, loaded before any thread.
+    HMODULE dll = LoadLibraryW(L"m9_actctx_dll.dll");
+    dll_seen_fn dll_seen = dll ? (dll_seen_fn)(void *)GetProcAddress(dll, "actctx_dll_seen") : 0;
     ULONG_PTR c = 0;
     ActivateActCtx(ctx_a, &c);
     seen_thread = -1;
-    HANDLE t = CreateThread(0, 0, thread_seen, 0, 0, 0);
+    DWORD new_tid = 0;
+    HANDLE t = CreateThread(0, 0, thread_seen, 0, 0, &new_tid);
     WaitForSingleObject(t, 10000);
     CloseHandle(t);
     obs("thread-new-sees", 0, seen_thread);
@@ -1572,6 +1632,71 @@ static void threads_family(void) {
     CloseHandle(apc_ready);
     CloseHandle(apc_go);
     CloseHandle(pool_done);
+    // D685: the new thread's stack as it started (thread_seen, under a).
+    head("thread-inherited-frame", 0);
+    out("stack-null=");
+    dec(inh_stack_null);
+    out(" frame-null=");
+    dec(inh_frame_null);
+    out(" ctx-is-a=");
+    dec(inh_ctx_is_a);
+    out(" prev-null=");
+    dec(inh_prev_null);
+    out(" flags=");
+    hex(inh_flags);
+    out(" stack-flags=");
+    hex(inh_stack_flags);
+    out(" next-cookie-seq=");
+    dec(inh_next_seq);
+    out("\n");
+    // D685: the context DLL_THREAD_ATTACH saw on that thread.
+    head("thread-dll-attach", 0);
+    if (!dll_seen) {
+        out("no-dll\n");
+    } else {
+        HANDLE dh = 0;
+        BOOL dok = 0;
+        DWORD derr = 0;
+        if (!dll_seen(new_tid, &dh, &dok, &derr)) {
+            out("not-called\n");
+        } else {
+            out(which(dh));
+            out(" ok=");
+            dec(dok);
+            out(" err=");
+            dec(derr);
+            out("\n");
+        }
+    }
+    // D685: the creator's last reference released while its thread is
+    // suspended under the context.
+    HANDLE r = create_w("thread-ref-create", sizeof(ACTCTXW), 0, ok_path, 0, 0);
+    if (r != INVALID_HANDLE_VALUE) {
+        ULONG_PTR rc = 0;
+        ActivateActCtx(r, &rc);
+        t = CreateThread(0, 0, thread_ref, r, CREATE_SUSPENDED, 0);
+        obs_deact("thread-ref-deactivate", 0, rc);
+        ReleaseActCtx(r);
+        if (t) {
+            ResumeThread(t);
+            WaitForSingleObject(t, 10000);
+            CloseHandle(t);
+        }
+        head("thread-ref-after-creator-release", 0);
+        out("state=");
+        dec(ref_state);
+        out(" get=");
+        dec(ref_get);
+        out(" is-ctx=");
+        dec(ref_is_ctx);
+        out(" query=");
+        dec(ref_query);
+        out(" err=");
+        dec(ref_query_err);
+        out(" exception=");
+        hex(ref_code);
+        out("\n");
+    }
 }
 
 // ------------------------------------------------------------ limits
