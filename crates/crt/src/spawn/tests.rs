@@ -275,3 +275,59 @@ fn pipe_modes_of_the_native_runs() {
         assert_eq!(pipe_mode(bad), None, "{bad:#x}");
     }
 }
+
+#[test]
+fn the_interpreter_line_is_comspec_switch_command_unquoted() {
+    // r3 interp-popr0, sysenv-*-sys: `<ComSpec> /c <command>`, the command
+    // as given (quotes and spaces unchanged), ComSpec unquoted.
+    let switch = &SWITCH[..2];
+    assert_eq!(text(switch), "/c");
+    assert_eq!(SWITCH[2], 0);
+    let line = |comspec: &str, command: &str| -> String {
+        let (c, m) = (w(comspec), w(command));
+        let parts: [&[u16]; 3] = [&c, switch, &m];
+        let mut out = Vec::new();
+        join(3, |i| parts[i], |u| out.push(u)).unwrap();
+        out.pop();
+        text(&out)
+    };
+    assert_eq!(line(r"C:\a b\self.exe", "@interp k 0 out \"a b\""), "C:\\a b\\self.exe /c @interp k 0 out \"a b\"");
+    assert_eq!(line("cmd.exe", "\"quoted\""), "cmd.exe /c \"quoted\"");
+    assert_eq!(line("x", ""), "x /c ");
+    assert_eq!(text(&INTERPRETER[..7]), "cmd.exe");
+    assert_eq!(INTERPRETER[7], 0);
+}
+
+#[test]
+fn the_interpreter_falls_back_only_for_a_missing_or_refused_comspec() {
+    assert!(interpreter_fallback(dosmap::ENOENT));
+    assert!(interpreter_fallback(dosmap::EACCES));
+    for e in [0, dosmap::EINVAL, dosmap::ENOEXEC, dosmap::E2BIG, dosmap::ENOMEM, dosmap::EMFILE] {
+        assert!(!interpreter_fallback(e), "{e}");
+    }
+}
+
+#[test]
+fn popen_modes_of_the_native_runs() {
+    let m = |s: &str| popen_mode(&w(s).as_slice());
+    let ok = |write, text, stray| Some(PopenMode { write, text, stray });
+    // r3 popen-*: r, w, rt, rb, wt, wb work; r+ gives a stream and runs the
+    // handler; x and an empty mode are NULL with EINVAL.
+    assert_eq!(m("r"), ok(false, None, false));
+    assert_eq!(m("w"), ok(true, None, false));
+    assert_eq!(m("rt"), ok(false, Some(true), false));
+    assert_eq!(m("rb"), ok(false, Some(false), false));
+    assert_eq!(m("wt"), ok(true, Some(true), false));
+    assert_eq!(m("wb"), ok(true, Some(false), false));
+    assert_eq!(m("r+"), ok(false, None, true));
+    assert_eq!(m("x"), None);
+    assert_eq!(m(""), None);
+    // Not observed natively (D679): the last of t and b counts, a stray
+    // character anywhere after the first is reported once, the first
+    // character is case-sensitive.
+    assert_eq!(m("rtb"), ok(false, Some(false), false));
+    assert_eq!(m("wbt"), ok(true, Some(true), false));
+    assert_eq!(m("w+b"), ok(true, Some(false), true));
+    assert_eq!(m("R"), None);
+    assert_eq!(m("+r"), None);
+}

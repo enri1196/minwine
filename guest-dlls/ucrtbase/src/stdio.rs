@@ -58,6 +58,9 @@ pub struct Stream {
     /// pointer and a count that describe an empty buffer (D178).
     public: [AtomicU64; 2],
     public_cnt: AtomicU32,
+    /// The child process of a `_popen` stream, which `_pclose` waits for
+    /// (0 for any other stream).
+    child: AtomicU64,
 }
 
 static STREAMS: [Stream; MAX_STREAMS] = [const {
@@ -73,6 +76,7 @@ static STREAMS: [Stream; MAX_STREAMS] = [const {
         ready: AtomicU32::new(0),
         public: [const { AtomicU64::new(0) }; 2],
         public_cnt: AtomicU32::new(0),
+        child: AtomicU64::new(0),
     }
 }; MAX_STREAMS];
 /// Guards allocating and freeing slots.
@@ -430,9 +434,9 @@ pub fn flush_all() -> bool {
     ok
 }
 
-/// A free slot for descriptor `fd` with `flags`, locked; or 0 with
-/// `EMFILE`.
-fn allocate(fd: i32, flags: u32) -> Option<&'static Stream> {
+/// A free slot for descriptor `fd` with `flags`; `None` when the table is
+/// full.
+fn take_slot(fd: i32, flags: u32) -> Option<&'static Stream> {
     RtlEnterCriticalSection(TABLE_LOCK.as_ptr() as u64);
     let mut found = None;
     for s in STREAMS.iter().take(MAX_OPEN.load(R) as usize).skip(3) {
@@ -448,16 +452,54 @@ fn allocate(fd: i32, flags: u32) -> Option<&'static Stream> {
             s.public[0].store(0, R);
             s.public[1].store(0, R);
             s.public_cnt.store(0, R);
+            s.child.store(0, R);
             s.flags.store(IN_USE | flags, Ordering::Release);
             found = Some(s);
             break;
         }
     }
     RtlLeaveCriticalSection(TABLE_LOCK.as_ptr() as u64);
+    found
+}
+
+/// A free slot for descriptor `fd` with `flags`; or `None` with `EMFILE`.
+fn allocate(fd: i32, flags: u32) -> Option<&'static Stream> {
+    let found = take_slot(fd, flags);
     if found.is_none() {
         errno::set(errno::EMFILE);
     }
     found
+}
+
+/// A stream over `fd` for `_popen` (D679): reading (`write` false) or
+/// writing, in the mode `fd` has. 0 when the table is full (no `errno`:
+/// the caller sets it in its own state).
+pub fn open_child_stream(fd: i32, write: bool) -> u64 {
+    take_slot(fd, if write { WRITE } else { READ }).map_or(0, Stream::addr)
+}
+
+/// Record `process` as the child `_pclose` waits for on `file`, a stream
+/// [`open_child_stream`] gave.
+pub fn set_child(file: u64, process: u64) {
+    if let Some(s) = stream(file) {
+        s.child.store(process, Ordering::Release);
+    }
+}
+
+/// Close the `_popen` stream `file` (flushed, its descriptor closed) and
+/// give its child process, which the caller now owns. `None`, with the
+/// stream untouched, when `file` is not an open `_popen` stream.
+pub fn close_child_stream(file: u64) -> Option<u64> {
+    let s = stream(file)?;
+    s.lock();
+    let h = s.child.swap(0, Ordering::AcqRel);
+    if h == 0 {
+        s.unlock();
+        return None;
+    }
+    s.close();
+    s.unlock();
+    Some(h)
 }
 
 // ------------------------------------------------------------- exports

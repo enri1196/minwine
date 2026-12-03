@@ -935,3 +935,15 @@ _wexecl
 _wexecle
 _wexeclp
 _wexeclpe
+; M9 Task 42 slice 4 (D676 item 2, D679): system, _popen, _pclose and their
+; forms through the interpreter ComSpec names, with their _o_ twins (D154).
+system
+_wsystem
+_o_system
+_o__wsystem
+_popen
+_wpopen
+_o__popen
+_o__wpopen
+_pclose
+_o__pclose

@@ -309,5 +309,60 @@ pub fn pipe_mode(mode: i32) -> Option<PipeMode> {
     Some(PipeMode { text, inherit: mode & O_NOINHERIT == 0 })
 }
 
+// ------------------------------------------------------- the interpreter
+
+/// The switch `system` and `_popen` put between the interpreter and the
+/// command (D676 item 2: `<ComSpec> /c <command>`, nothing quoted), as a
+/// NUL-terminated wide string.
+pub const SWITCH: [u16; 3] = [b'/' as u16, b'c' as u16, 0];
+
+/// The interpreter searched for on `PATH` when `ComSpec` is unset or names
+/// nothing that runs (D676 item 2, UCRT's fallback), NUL-terminated.
+pub const INTERPRETER: [u16; 8] =
+    [b'c' as u16, b'm' as u16, b'd' as u16, b'.' as u16, b'e' as u16, b'x' as u16, b'e' as u16, 0];
+
+/// Whether a failed start of `ComSpec`, with this `errno`, falls back to
+/// searching [`INTERPRETER`] on `PATH`: a missing file (`ENOENT`) or one
+/// that cannot be opened (`EACCES`). Any other failure is the result.
+pub fn interpreter_fallback(errno: i32) -> bool {
+    errno == dosmap::ENOENT || errno == dosmap::EACCES
+}
+
+/// What `_popen`'s `mode` asks for (D675 item 8).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PopenMode {
+    /// The parent writes the child's standard input (`w`) rather than
+    /// reading its standard output (`r`).
+    pub write: bool,
+    /// Text (`t`), binary (`b`), or `_fmode`'s default (`None`).
+    pub text: Option<bool>,
+    /// A character after the first that is neither `t` nor `b` (r3
+    /// `popen-rplus`: `r+` gives a stream, and the invalid-parameter
+    /// handler runs once with `EINVAL`).
+    pub stray: bool,
+}
+
+/// The `mode` `_popen` accepts (D675 item 8): `r` or `w` first, then `t`
+/// or `b` (the last one counts). An empty mode or another first character
+/// is `None` (an invalid parameter: NULL with `EINVAL`). Any other later
+/// character sets [`PopenMode::stray`] and is otherwise ignored.
+pub fn popen_mode<T: Text>(mode: &T) -> Option<PopenMode> {
+    let write = match mode.len() {
+        0 => return None,
+        _ if mode.unit(0) == u16::from(b'r') => false,
+        _ if mode.unit(0) == u16::from(b'w') => true,
+        _ => return None,
+    };
+    let mut m = PopenMode { write, text: None, stray: false };
+    for i in 1..mode.len() {
+        match mode.unit(i) {
+            u if u == u16::from(b't') => m.text = Some(true),
+            u if u == u16::from(b'b') => m.text = Some(false),
+            _ => m.stray = true,
+        }
+    }
+    Some(m)
+}
+
 #[cfg(test)]
 mod tests;

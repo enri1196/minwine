@@ -39,11 +39,11 @@
 
 use guest_common::ptr;
 
-use crate::errno::{self, ECHILD, EMFILE, ENOMEM, State};
+use crate::errno::{self, EBADF, ECHILD, EMFILE, ENOMEM, State};
 use crate::imports::{
-    CloseHandle, CreatePipe, CreateProcessW, FreeEnvironmentStringsW, FreeLibrary, GetEnvironmentStringsW,
-    GetExitCodeProcess, GetFileAttributesW, GetLastError, GetProcAddress, LoadLibraryA, MultiByteToWideChar,
-    RtlAllocateHeap, RtlFreeHeap, SetLastError, WaitForSingleObject,
+    CloseHandle, CreatePipe, CreateProcessW, DuplicateHandle, FreeEnvironmentStringsW, FreeLibrary, GetCurrentProcess,
+    GetEnvironmentStringsW, GetExitCodeProcess, GetFileAttributesW, GetLastError, GetProcAddress, GetStdHandle,
+    LoadLibraryA, MultiByteToWideChar, RtlAllocateHeap, RtlFreeHeap, SetLastError, WaitForSingleObject,
 };
 use crate::{exit, heap, invalid, locale, lowio, startup, stdio};
 use crt::spawn::{self, Kind, Text};
@@ -60,6 +60,7 @@ const DETACHED_PROCESS: u32 = 0x8;
 const CREATE_UNICODE_ENVIRONMENT: u32 = 0x400;
 const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
 const ERROR_INVALID_HANDLE: u32 = 6;
+const STARTF_USESTDHANDLES: u32 = 0x100;
 /// Units of the buffer a search builds its candidates in.
 const CANDIDATE_UNITS: usize = 32_768;
 
@@ -229,9 +230,13 @@ fn environment_block(state: State, envp: u64, narrow: bool) -> Result<u64, u32> 
 
 /// The descriptor table a child gets (D675 item 8): 64 entries, or as many
 /// as the open descriptors need. A `_P_DETACH` child gets 0 to 2 as closed
-/// (r3 `modes-detach`: the detached child's stdout reached nothing).
+/// (r3 `modes-detach`: the detached child's stdout reached nothing). A
+/// `_popen` child, whose standard handles are explicit, gets none (D679).
 /// `(bytes, length)`.
-fn descriptor_table(state: State, mode: i32) -> Option<(u64, u16)> {
+fn descriptor_table(state: State, mode: i32, std: Option<&[u64; 3]>) -> Option<(u64, u16)> {
+    if std.is_some() {
+        return Some((0, 0));
+    }
     let count = lowio::top().clamp(crt::fdinherit::NATIVE_COUNT, crt::fdinherit::MAX_COUNT);
     let len = crt::fdinherit::encoded_len(count)?;
     let buf = alloc(state, len as u64)?;
@@ -249,15 +254,30 @@ fn kind(candidate: &[u16]) -> Kind {
     }
 }
 
-/// `CreateProcessW` of `app` with the prepared line, block and table: the
+/// `CreateProcessW` of `app` with the prepared line, block and table, and
+/// `std` as the standard handles when given (`STARTF_USESTDHANDLES`): the
 /// process and thread handles, or the Win32 error.
-fn create(app: &[u16], line: u64, block: u64, table: (u64, u16), mode: i32) -> Result<(u64, u64), u32> {
-    // STARTUPINFOW (104 bytes): cb, then cbReserved2 at 66, lpReserved2 at 72.
+fn create(
+    app: &[u16],
+    line: u64,
+    block: u64,
+    table: (u64, u16),
+    mode: i32,
+    std: Option<&[u64; 3]>,
+) -> Result<(u64, u64), u32> {
+    // STARTUPINFOW (104 bytes): cb, dwFlags at 60, cbReserved2 at 66,
+    // lpReserved2 at 72, hStdInput, hStdOutput and hStdError at 80.
     let mut si = [0u64; 13];
     let s = ptr::addr_of(&mut si);
     ptr::write_u32(s, 104);
     ptr::write_u16(s + 66, table.1);
     ptr::write_u64(s + 72, table.0);
+    if let Some(h) = std {
+        ptr::write_u32(s + 60, STARTF_USESTDHANDLES);
+        for (i, &v) in h.iter().enumerate() {
+            ptr::write_u64(s + 80 + 8 * i as u64, v);
+        }
+    }
     let mut pi = [0u64; 3];
     let mut flags = 0;
     if block != 0 {
@@ -276,8 +296,25 @@ fn create(app: &[u16], line: u64, block: u64, table: (u64, u16), mode: i32) -> R
 /// `narrow` says which width of the state's environment `PATH` and
 /// `SystemRoot` come from (the caller's).
 fn spawn_wide(state: State, mode: i32, name: u64, argv: u64, envp: u64, use_path: bool, narrow: bool) -> i64 {
+    launch(state, mode, name, argv, envp, use_path, narrow, None).unwrap_or(-1)
+}
+
+/// [`spawn_wide`], with `std` as the child's standard handles when given
+/// (`_popen`): the mode's result, or `None` once `errno` is set in `state`
+/// (a `_P_WAIT` child's exit code may itself be -1).
+#[allow(clippy::too_many_arguments)]
+fn launch(
+    state: State,
+    mode: i32,
+    name: u64,
+    argv: u64,
+    envp: u64,
+    use_path: bool,
+    narrow: bool,
+    std: Option<&[u64; 3]>,
+) -> Option<i64> {
     if !(P_WAIT..=P_DETACH).contains(&mode) {
-        return invalid::fail_in(state, -1);
+        return invalid::fail_in(state, None);
     }
     let saved = GetLastError();
     let n = count(argv);
@@ -285,9 +322,10 @@ fn spawn_wide(state: State, mode: i32, name: u64, argv: u64, envp: u64, use_path
     let mut units = 0usize;
     if let Err(e) = spawn::join(n, arg, |_| units += 1) {
         SetLastError(e);
-        return fail_dos(state, e);
+        fail_dos(state, e);
+        return None;
     }
-    let Some(line) = alloc(state, 2 * units as u64) else { return -1 };
+    let line = alloc(state, 2 * units as u64)?;
     let mut at = line;
     let _ = spawn::join(n, arg, |u| {
         ptr::write_u16(at, u);
@@ -301,13 +339,14 @@ fn spawn_wide(state: State, mode: i32, name: u64, argv: u64, envp: u64, use_path
             Err(e) => {
                 release(line);
                 SetLastError(e);
-                return fail_dos(state, e);
+                fail_dos(state, e);
+                return None;
             }
         }
     };
     let path = if use_path { env_value(state, narrow, b"PATH") } else { None };
     let path_text = path.map(W::at);
-    let table = descriptor_table(state, mode);
+    let table = descriptor_table(state, mode, std);
     let candidates = alloc(state, 2 * CANDIDATE_UNITS as u64);
     let result = match (table, candidates) {
         (Some(t), Some(c)) => spawn::search(
@@ -316,7 +355,7 @@ fn spawn_wide(state: State, mode: i32, name: u64, argv: u64, envp: u64, use_path
             use_path,
             ptr::u16_slice_mut(c, CANDIDATE_UNITS),
             kind,
-            |app| create(app, line, block, t, mode),
+            |app| create(app, line, block, t, mode, std),
         ),
         _ => Err(8),
     };
@@ -333,11 +372,14 @@ fn spawn_wide(state: State, mode: i32, name: u64, argv: u64, envp: u64, use_path
     }
     let (process, thread) = match result {
         Ok(h) => h,
-        Err(e) => return fail_dos(state, e),
+        Err(e) => {
+            fail_dos(state, e);
+            return None;
+        }
     };
     CloseHandle(thread);
     SetLastError(saved);
-    match mode {
+    Some(match mode {
         P_WAIT => {
             WaitForSingleObject(process, INFINITE);
             let mut code = 0u32;
@@ -359,7 +401,7 @@ fn spawn_wide(state: State, mode: i32, name: u64, argv: u64, envp: u64, use_path
             stdio::flush_all();
             exit::_exit(0)
         }
-    }
+    })
 }
 
 /// The argument checks of the wide forms (D675 item 2), then the core.
@@ -649,6 +691,312 @@ pub extern "C" fn _pipe(pfds: u64, size: u32, textmode: i32) -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn _o__pipe(pfds: u64, size: u32, textmode: i32) -> i32 {
     pipe(State::Os, pfds, size, textmode)
+}
+
+// ------------------------------------------------------------- the interpreter
+
+/// The ASCII `ComSpec`, as `find_ascii` compares names.
+const COMSPEC: &[u8] = b"ComSpec";
+/// `/c` and `cmd.exe` at fixed addresses, for the child's `argv`.
+static SWITCH: [u16; 3] = spawn::SWITCH;
+static INTERPRETER: [u16; 8] = spawn::INTERPRETER;
+/// `DUPLICATE_CLOSE_SOURCE | DUPLICATE_SAME_ACCESS`.
+const DUPLICATE_MOVE: u32 = 3;
+const DUPLICATE_SAME_ACCESS: u32 = 2;
+const STD_INPUT_HANDLE: u32 = 0xFFFF_FFF6;
+
+/// Start `<interp> /c <command>` (`command` wide) in `mode`, with `std`
+/// as the standard handles when given (D676 item 2): `interp` is
+/// started as the plain forms start a program (`.com`, `.exe`, `.bat`,
+/// `.cmd` appended when it has no extension), or searched for on `PATH`
+/// with `use_path`. The mode's result, or `None` with `errno` set.
+fn run_interpreter(
+    state: State,
+    interp: u64,
+    command: u64,
+    mode: i32,
+    use_path: bool,
+    narrow: bool,
+    std: Option<&[u64; 3]>,
+) -> Option<i64> {
+    let mut argv = [interp, SWITCH.as_ptr() as u64, command, 0];
+    launch(state, mode, interp, ptr::addr_of(&mut argv), 0, use_path, narrow, std)
+}
+
+/// Run `command` through the interpreter (D674 item 2, D676 item 2):
+/// `ComSpec` from `state`'s table of the caller's width; when it is unset,
+/// or its start fails with `ENOENT` or `EACCES`, `cmd.exe` searched for on
+/// `PATH` (which no minwine prefix holds, so `ENOENT`). `errno` and
+/// `_doserrno` are restored before the search.
+fn interpret(state: State, narrow: bool, command: u64, mode: i32, std: Option<&[u64; 3]>) -> Option<i64> {
+    let errno_slot = errno::ptd() + state.errno_field();
+    let dos_slot = errno::ptd() + state.doserrno_field();
+    let saved = (ptr::read_u32(errno_slot), ptr::read_u32(dos_slot));
+    if let Some(comspec) = env_value(state, narrow, COMSPEC) {
+        let r = run_interpreter(state, comspec, command, mode, false, narrow, std);
+        release(comspec);
+        if r.is_some() || !spawn::interpreter_fallback(errno::get_in(state)) {
+            return r;
+        }
+        ptr::write_u32(errno_slot, saved.0);
+        ptr::write_u32(dos_slot, saved.1);
+    }
+    run_interpreter(state, INTERPRETER.as_ptr() as u64, command, mode, true, narrow, std)
+}
+
+/// `system(NULL)` (r3 `interp-system-null`, `nocomspec-*-system-null`):
+/// 1 when `ComSpec` names an existing file; 0 when it is unset (`errno`
+/// untouched); 0 with the OS error (`ENOENT`, `_doserrno` 2 or 3) when it
+/// names nothing. No search on `PATH`.
+fn interpreter_present(state: State, narrow: bool) -> i32 {
+    let Some(comspec) = env_value(state, narrow, COMSPEC) else { return 0 };
+    let a = GetFileAttributesW(comspec);
+    let e = GetLastError();
+    release(comspec);
+    if a == u32::MAX {
+        lowio::set_os_error_in(state, e);
+        return 0;
+    }
+    1
+}
+
+/// `system` and `_wsystem` (D676 item 2): `<ComSpec> /c <command>` with
+/// `_P_WAIT`, the descriptors and standard handles inherited; the exit
+/// code, or -1 with `errno` (r3 `nocomspec-unset-system-x`: `ENOENT`,
+/// `_doserrno` 2).
+fn run_system(state: State, command: u64, wide: bool) -> i32 {
+    if command == 0 {
+        return interpreter_present(state, !wide);
+    }
+    let w = if wide {
+        command
+    } else {
+        let Some(w) = widen(state, command) else { return -1 };
+        w
+    };
+    let r = interpret(state, !wide, w, P_WAIT, None);
+    if !wide {
+        release(w);
+    }
+    r.map_or(-1, |code| code as i32)
+}
+
+/// `int system(const char *command)`
+#[unsafe(no_mangle)]
+pub extern "C" fn system(command: u64) -> i32 {
+    run_system(State::App, command, false)
+}
+
+/// `int _wsystem(const wchar_t *command)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _wsystem(command: u64) -> i32 {
+    run_system(State::App, command, true)
+}
+
+/// `system` with the OS CRT state: its errno and its environment tables,
+/// whose narrow one is the startup snapshot (D154, D676 item 3)
+#[unsafe(no_mangle)]
+pub extern "C" fn _o_system(command: u64) -> i32 {
+    run_system(State::Os, command, false)
+}
+
+/// `_wsystem` with the OS CRT state (D154, D676 item 3)
+#[unsafe(no_mangle)]
+pub extern "C" fn _o__wsystem(command: u64) -> i32 {
+    run_system(State::Os, command, true)
+}
+
+/// A narrow string in guest memory, as [`Text`].
+struct A {
+    addr: u64,
+    len: usize,
+}
+
+impl Text for A {
+    fn len(&self) -> usize {
+        self.len
+    }
+    fn unit(&self, i: usize) -> u16 {
+        u16::from(ptr::read_u8(self.addr + i as u64))
+    }
+}
+
+/// An inheritable duplicate of descriptor `fd`'s handle (the standard
+/// handle `which` when `fd` is not open), or the handle itself when it
+/// cannot be duplicated. `(handle, duplicated)`.
+fn inheritable_std(fd: i32, which: u32) -> (u64, bool) {
+    let h = if lowio::flags(fd) & lowio::FOPEN != 0 { lowio::handle(fd) } else { GetStdHandle(which) };
+    if h == 0 || h == u64::MAX {
+        return (h, false);
+    }
+    let me = GetCurrentProcess();
+    let mut dup = 0u64;
+    if DuplicateHandle(me, h, me, ptr::addr_of(&mut dup), 0, 1, DUPLICATE_SAME_ACCESS) == 0 {
+        return (h, false);
+    }
+    (dup, true)
+}
+
+/// The invalid parameter `_popen` reports when no interpreter starts (r3
+/// `nocomspec-*-popen`: NULL, `EBADF`, `_doserrno` 0, the handler run).
+fn no_interpreter(state: State) -> u64 {
+    invalid::parameter_for(state);
+    errno::set_in(state, EBADF);
+    ptr::write_u32(errno::ptd() + state.doserrno_field(), 0);
+    0
+}
+
+/// `_popen` and `_wpopen` (D674 item 9, D675 item 8): a pipe whose parent
+/// end is not inheritable, the interpreter started on the other end as
+/// its standard output (`r`) or input (`w`) with the other standard
+/// handles inherited, and a stream over the parent end in the mode's text
+/// or binary mode (`_fmode` when it names neither) that remembers the
+/// child for `_pclose`.
+fn popen(state: State, command: u64, mode: u64, wide: bool) -> u64 {
+    if command == 0 || mode == 0 {
+        return invalid::fail_in(state, 0);
+    }
+    let parsed = if wide {
+        spawn::popen_mode(&W::at(mode))
+    } else {
+        spawn::popen_mode(&A { addr: mode, len: ptr::strlen(mode) })
+    };
+    let Some(m) = parsed else { return invalid::fail_in(state, 0) };
+    if m.stray {
+        // r3 popen-rplus: the handler runs, and the stream is still made.
+        invalid::fail_in(state, ());
+    }
+    let text = m.text.unwrap_or(startup::fmode() & lowio::O_BINARY == 0);
+    let w = if wide {
+        command
+    } else {
+        let Some(w) = widen(state, command) else { return 0 };
+        w
+    };
+    let r = popen_wide(state, w, m.write, text, !wide);
+    if !wide {
+        release(w);
+    }
+    r
+}
+
+fn popen_wide(state: State, command: u64, write: bool, text: bool, narrow: bool) -> u64 {
+    let (mut read_end, mut write_end) = (0u64, 0u64);
+    if CreatePipe(ptr::addr_of(&mut read_end), ptr::addr_of(&mut write_end), 0, 0) == 0 {
+        lowio::set_os_error_in(state, GetLastError());
+        return 0;
+    }
+    let (parent, child_end) = if write { (write_end, read_end) } else { (read_end, write_end) };
+    // The child's end becomes inheritable; the parent's stays private, so
+    // no child holds it and the reader sees the end of the pipe.
+    let me = GetCurrentProcess();
+    let mut child = 0u64;
+    if DuplicateHandle(me, child_end, me, ptr::addr_of(&mut child), 0, 1, DUPLICATE_MOVE) == 0 {
+        lowio::set_os_error_in(state, GetLastError());
+        CloseHandle(child_end);
+        CloseHandle(parent);
+        return 0;
+    }
+    let mut f = lowio::FPIPE | lowio::FNOINHERIT;
+    if text {
+        f |= lowio::FTEXT;
+    }
+    let fd = lowio::allocate_in(state, parent, f);
+    if fd < 0 {
+        CloseHandle(child);
+        CloseHandle(parent);
+        return 0;
+    }
+    let file = stdio::open_child_stream(fd, write);
+    if file == 0 {
+        lowio::_close(fd);
+        CloseHandle(child);
+        errno::set_in(state, EMFILE);
+        return 0;
+    }
+    // The child's standard input (`w`) or output (`r`) is the pipe.
+    let piped = if write { 0 } else { 1 };
+    let mut std = [0u64; 3];
+    let mut owned = [false; 3];
+    for i in 0..3 {
+        if i == piped {
+            std[i] = child;
+        } else {
+            (std[i], owned[i]) = inheritable_std(i as i32, STD_INPUT_HANDLE - i as u32);
+        }
+    }
+    let process = interpret(state, narrow, command, P_NOWAIT, Some(&std));
+    CloseHandle(child);
+    for i in 0..3 {
+        if owned[i] {
+            CloseHandle(std[i]);
+        }
+    }
+    match process {
+        Some(h) => {
+            stdio::set_child(file, h as u64);
+            file
+        }
+        None => {
+            stdio::fclose(file);
+            no_interpreter(state)
+        }
+    }
+}
+
+/// `FILE *_popen(const char *command, const char *mode)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _popen(command: u64, mode: u64) -> u64 {
+    popen(State::App, command, mode, false)
+}
+
+/// `FILE *_wpopen(const wchar_t *command, const wchar_t *mode)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _wpopen(command: u64, mode: u64) -> u64 {
+    popen(State::App, command, mode, true)
+}
+
+/// `_popen` with the OS CRT state (D154, D676 item 3)
+#[unsafe(no_mangle)]
+pub extern "C" fn _o__popen(command: u64, mode: u64) -> u64 {
+    popen(State::Os, command, mode, false)
+}
+
+/// `_wpopen` with the OS CRT state (D154, D676 item 3)
+#[unsafe(no_mangle)]
+pub extern "C" fn _o__wpopen(command: u64, mode: u64) -> u64 {
+    popen(State::Os, command, mode, true)
+}
+
+/// `_pclose` (D675 item 8): close the stream, wait for its child and give
+/// its full exit status. NULL is an invalid parameter (`EINVAL`); a
+/// stream `_popen` did not make is -1 with `EBADF` and stays open (r3
+/// `interp-pclose-fopen`). A failed wait is `_cwait`'s -1.
+fn pclose(state: State, file: u64) -> i32 {
+    if file == 0 {
+        return invalid::fail_in(state, -1);
+    }
+    let Some(h) = stdio::close_child_stream(file) else {
+        errno::set_in(state, EBADF);
+        return -1;
+    };
+    let mut code = 0u32;
+    if cwait(state, ptr::addr_of(&mut code), h) == -1 {
+        return -1;
+    }
+    code as i32
+}
+
+/// `int _pclose(FILE *stream)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _pclose(file: u64) -> i32 {
+    pclose(State::App, file)
+}
+
+/// `_pclose` with the OS CRT state (D154)
+#[unsafe(no_mangle)]
+pub extern "C" fn _o__pclose(file: u64) -> i32 {
+    pclose(State::Os, file)
 }
 
 // ------------------------------------------------------------- modules

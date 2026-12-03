@@ -3890,9 +3890,9 @@ api-ms-win-crt-private-l1-1-0.dll	_o__msize	core	later	missing	POST	post-M9	tier
 api-ms-win-crt-private-l1-1-0.dll	_o__nextafter	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__nextafterf	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__open_osfhandle	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-private-l1-1-0.dll	_o__pclose	core	M9	missing	T42	M9	crt-process	process-crt
+api-ms-win-crt-private-l1-1-0.dll	_o__pclose	core	M9	partial	T42	M9	crt-process	process-crt
 api-ms-win-crt-private-l1-1-0.dll	_o__pipe	core	M9	partial	T42	M9	crt-process	process-crt
-api-ms-win-crt-private-l1-1-0.dll	_o__popen	core	M9	missing	T42	M9	crt-process	process-crt
+api-ms-win-crt-private-l1-1-0.dll	_o__popen	core	M9	partial	T42	M9	crt-process	process-crt
 api-ms-win-crt-private-l1-1-0.dll	_o__purecall	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__putc_nolock	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__putch	core	M9	tested	T40	M9	crt-conio	conio-crt
@@ -4101,7 +4101,7 @@ api-ms-win-crt-private-l1-1-0.dll	_o__wmkdir	core	later	missing	POST	post-M9	tie
 api-ms-win-crt-private-l1-1-0.dll	_o__wmktemp	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__wmktemp_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__wperror	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-private-l1-1-0.dll	_o__wpopen	core	M9	missing	T42	M9	crt-process	process-crt
+api-ms-win-crt-private-l1-1-0.dll	_o__wpopen	core	M9	partial	T42	M9	crt-process	process-crt
 api-ms-win-crt-private-l1-1-0.dll	_o__wputenv	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__wputenv_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__wremove	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -4127,7 +4127,7 @@ api-ms-win-crt-private-l1-1-0.dll	_o__wstrdate	core	later	missing	POST	post-M9	t
 api-ms-win-crt-private-l1-1-0.dll	_o__wstrdate_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__wstrtime	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__wstrtime_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-private-l1-1-0.dll	_o__wsystem	core	M9	missing	T42	M9	crt-process	process-crt
+api-ms-win-crt-private-l1-1-0.dll	_o__wsystem	core	M9	partial	T42	M9	crt-process	process-crt
 api-ms-win-crt-private-l1-1-0.dll	_o__wtmpnam_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__wtof	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__wtof_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -4356,7 +4356,7 @@ api-ms-win-crt-private-l1-1-0.dll	_o_strtol	core	later	missing	POST	post-M9	tier
 api-ms-win-crt-private-l1-1-0.dll	_o_strtoll	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o_strtoul	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o_strtoull	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-private-l1-1-0.dll	_o_system	core	M9	missing	T42	M9	crt-process	process-crt
+api-ms-win-crt-private-l1-1-0.dll	_o_system	core	M9	partial	T42	M9	crt-process	process-crt
 api-ms-win-crt-private-l1-1-0.dll	_o_tan	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o_tanf	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o_tanh	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
@@ -4534,7 +4534,7 @@ api-ms-win-crt-runtime-l1-1-0.dll	_wassert	core	M8	partial	POST	post-M9	tier-def
 api-ms-win-crt-runtime-l1-1-0.dll	_wcserror	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-runtime-l1-1-0.dll	_wcserror_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-runtime-l1-1-0.dll	_wperror	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-runtime-l1-1-0.dll	_wsystem	core	M9	missing	T42	M9	crt-process	process-crt
+api-ms-win-crt-runtime-l1-1-0.dll	_wsystem	core	M9	partial	T42	M9	crt-process	process-crt
 api-ms-win-crt-runtime-l1-1-0.dll	abort	core	M8	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-runtime-l1-1-0.dll	exit	core	M8	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-runtime-l1-1-0.dll	feclearexcept	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
@@ -4553,7 +4553,7 @@ api-ms-win-crt-runtime-l1-1-0.dll	set_terminate	core	later	missing	POST	post-M9	
 api-ms-win-crt-runtime-l1-1-0.dll	signal	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-runtime-l1-1-0.dll	strerror	core	M8	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-runtime-l1-1-0.dll	strerror_s	core	M8	tested	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-runtime-l1-1-0.dll	system	core	M9	missing	T42	M9	crt-process	process-crt
+api-ms-win-crt-runtime-l1-1-0.dll	system	core	M9	partial	T42	M9	crt-process	process-crt
 api-ms-win-crt-runtime-l1-1-0.dll	terminate	core	M8	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-stdio-l1-1-0.dll	__acrt_iob_func	core	M8	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-stdio-l1-1-0.dll	__p__commode	core	M8	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -4630,9 +4630,9 @@ api-ms-win-crt-stdio-l1-1-0.dll	_mktemp	core	later	missing	POST	post-M9	tier-def
 api-ms-win-crt-stdio-l1-1-0.dll	_mktemp_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-stdio-l1-1-0.dll	_open	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-stdio-l1-1-0.dll	_open_osfhandle	core	M8	implemented	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-stdio-l1-1-0.dll	_pclose	core	M9	missing	T42	M9	crt-process	process-crt
+api-ms-win-crt-stdio-l1-1-0.dll	_pclose	core	M9	partial	T42	M9	crt-process	process-crt
 api-ms-win-crt-stdio-l1-1-0.dll	_pipe	core	M9	partial	T42	M9	crt-process	process-crt
-api-ms-win-crt-stdio-l1-1-0.dll	_popen	core	M9	missing	T42	M9	crt-process	process-crt
+api-ms-win-crt-stdio-l1-1-0.dll	_popen	core	M9	partial	T42	M9	crt-process	process-crt
 api-ms-win-crt-stdio-l1-1-0.dll	_putc_nolock	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-stdio-l1-1-0.dll	_putw	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-stdio-l1-1-0.dll	_putwc_nolock	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -4661,7 +4661,7 @@ api-ms-win-crt-stdio-l1-1-0.dll	_wfsopen	core	later	missing	POST	post-M9	tier-de
 api-ms-win-crt-stdio-l1-1-0.dll	_wmktemp	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-stdio-l1-1-0.dll	_wmktemp_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-stdio-l1-1-0.dll	_wopen	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-stdio-l1-1-0.dll	_wpopen	core	M9	missing	T42	M9	crt-process	process-crt
+api-ms-win-crt-stdio-l1-1-0.dll	_wpopen	core	M9	partial	T42	M9	crt-process	process-crt
 api-ms-win-crt-stdio-l1-1-0.dll	_write	core	M8	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-stdio-l1-1-0.dll	_wsopen	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-stdio-l1-1-0.dll	_wsopen_dispatch	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -17331,9 +17331,9 @@ ucrtbase.dll	_o__msize	core	later	missing	POST	post-M9	tier-default-post-m9	post
 ucrtbase.dll	_o__nextafter	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__nextafterf	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__open_osfhandle	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ucrtbase.dll	_o__pclose	core	M9	missing	T42	M9	crt-process	process-crt
+ucrtbase.dll	_o__pclose	core	M9	partial	T42	M9	crt-process	process-crt
 ucrtbase.dll	_o__pipe	core	M9	partial	T42	M9	crt-process	process-crt
-ucrtbase.dll	_o__popen	core	M9	missing	T42	M9	crt-process	process-crt
+ucrtbase.dll	_o__popen	core	M9	partial	T42	M9	crt-process	process-crt
 ucrtbase.dll	_o__purecall	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__putc_nolock	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__putch	core	M9	tested	T40	M9	crt-conio	conio-crt
@@ -17542,7 +17542,7 @@ ucrtbase.dll	_o__wmkdir	core	later	missing	POST	post-M9	tier-default-post-m9	pos
 ucrtbase.dll	_o__wmktemp	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__wmktemp_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__wperror	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ucrtbase.dll	_o__wpopen	core	M9	missing	T42	M9	crt-process	process-crt
+ucrtbase.dll	_o__wpopen	core	M9	partial	T42	M9	crt-process	process-crt
 ucrtbase.dll	_o__wputenv	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__wputenv_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__wremove	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -17568,7 +17568,7 @@ ucrtbase.dll	_o__wstrdate	core	later	missing	POST	post-M9	tier-default-post-m9	p
 ucrtbase.dll	_o__wstrdate_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__wstrtime	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__wstrtime_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ucrtbase.dll	_o__wsystem	core	M9	missing	T42	M9	crt-process	process-crt
+ucrtbase.dll	_o__wsystem	core	M9	partial	T42	M9	crt-process	process-crt
 ucrtbase.dll	_o__wtmpnam_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__wtof	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__wtof_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -17797,7 +17797,7 @@ ucrtbase.dll	_o_strtol	core	later	missing	POST	post-M9	tier-default-post-m9	post
 ucrtbase.dll	_o_strtoll	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o_strtoul	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o_strtoull	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ucrtbase.dll	_o_system	core	M9	missing	T42	M9	crt-process	process-crt
+ucrtbase.dll	_o_system	core	M9	partial	T42	M9	crt-process	process-crt
 ucrtbase.dll	_o_tan	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o_tanf	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o_tanh	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
@@ -17841,9 +17841,9 @@ ucrtbase.dll	_o_wmemcpy_s	core	later	missing	POST	post-M9	tier-default-post-m9	p
 ucrtbase.dll	_o_wmemmove_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_open	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_open_osfhandle	core	M8	implemented	POST	post-M9	tier-default-post-m9	post-tracked
-ucrtbase.dll	_pclose	core	M9	missing	T42	M9	crt-process	process-crt
+ucrtbase.dll	_pclose	core	M9	partial	T42	M9	crt-process	process-crt
 ucrtbase.dll	_pipe	core	M9	partial	T42	M9	crt-process	process-crt
-ucrtbase.dll	_popen	core	M9	missing	T42	M9	crt-process	process-crt
+ucrtbase.dll	_popen	core	M9	partial	T42	M9	crt-process	process-crt
 ucrtbase.dll	_purecall	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_putc_nolock	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_putch	core	M9	tested	T40	M9	crt-conio	conio-crt
@@ -18091,7 +18091,7 @@ ucrtbase.dll	_wmktemp	core	later	missing	POST	post-M9	tier-default-post-m9	post-
 ucrtbase.dll	_wmktemp_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_wopen	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_wperror	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ucrtbase.dll	_wpopen	core	M9	missing	T42	M9	crt-process	process-crt
+ucrtbase.dll	_wpopen	core	M9	partial	T42	M9	crt-process	process-crt
 ucrtbase.dll	_wputenv	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_wputenv_s	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_wremove	core	M8	implemented	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18122,7 +18122,7 @@ ucrtbase.dll	_wstrdate	core	later	missing	POST	post-M9	tier-default-post-m9	post
 ucrtbase.dll	_wstrdate_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_wstrtime	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_wstrtime_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ucrtbase.dll	_wsystem	core	M9	missing	T42	M9	crt-process	process-crt
+ucrtbase.dll	_wsystem	core	M9	partial	T42	M9	crt-process	process-crt
 ucrtbase.dll	_wtempnam	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_wtmpnam	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_wtmpnam_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18461,7 +18461,7 @@ ucrtbase.dll	strtoul	core	M8	implemented	POST	post-M9	tier-default-post-m9	post-
 ucrtbase.dll	strtoull	core	M8	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	strtoumax	core	M8	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	strxfrm	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ucrtbase.dll	system	core	M9	missing	T42	M9	crt-process	process-crt
+ucrtbase.dll	system	core	M9	partial	T42	M9	crt-process	process-crt
 ucrtbase.dll	tan	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	tanf	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	tanh	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked

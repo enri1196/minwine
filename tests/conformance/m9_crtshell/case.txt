@@ -1,0 +1,26 @@
+# M9 Task 42 slice 4 (D674 item 2, D675 item 8, D676 items 2 and 3, D679):
+# system, _wsystem, _popen, _wpopen, _pclose and their _o_ twins
+# (tests/guest-progs/m9_crtshell.c). Self-checking: Wine is not Windows
+# here, so there is no golden (D49). ComSpec names the program itself, which
+# acts as the command interpreter ("<ComSpec> /c @interp ..."), checks its
+# command line and standard handles and exits with the status it is given;
+# no host program and no real cmd.exe ever runs. It checks the results of
+# native run r3 (GitHub run 47080069744, windows-2025, Windows Server 2025
+# 10.0.26100.33828, built from bc9d0f6;
+# docs/m9-evidence/task42-crtproc-r3-windows/m9_crtproc_probe/, families
+# interp, popen, nocomspec, sysenv, osenv and twins; D675, D676): the
+# command line, exit statuses 0, 3 and 0x12345678, pipe data and text
+# translation both ways, the popen modes, _pclose of an fopen stream and of
+# NULL, the results without an interpreter, the cmd.exe fallback on PATH
+# (a copy of the program named cmd.exe), and the twins on the OS state
+# with its startup ComSpec. The choices D679 records (NULL arguments, the
+# fallback's argv[0], which is compared only after it) are checked as
+# built. Not yet run natively. Native run: gh workflow run
+# m9-inherit-windows.yml --ref master -f programs=m9_crtshell -f
+# runner=windows-2025 (build 26100).
+exe = m9_crtshell.exe
+since = M9
+oracle = no
+timeout-seconds = 300
+profiles = no-display
+release-profiles = no-display
