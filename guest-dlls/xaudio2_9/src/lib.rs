@@ -52,29 +52,9 @@ extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 
 
 guest_common::dll_entry!(dll_main);
 
-/// Export `name` at its `exports.def` ordinal, Windows' (native run r1
-/// `export-xaudio2_9`, D554 item 1), as mmdevapi's (D507).
-macro_rules! export {
-    ($($name:ident),* $(,)?) => {
-        $(
-            #[cfg(windows)]
-            core::arch::global_asm!(
-                ".text",
-                concat!(".globl ", stringify!($name)),
-                concat!(".def ", stringify!($name), "; .scl 2; .type 32; .endef"),
-                concat!(stringify!($name), ":"),
-                "jmp {f}",
-                f = sym $name,
-            );
-        )*
-        #[cfg(not(windows))]
-        pub fn _exported() {
-            $(let _ = $name as *const ();)*
-        }
-    };
-}
-
-export! {
+// Export `name` at its `exports.def` ordinal, Windows' (native run r1
+// `export-xaudio2_9`, D554 item 1), as mmdevapi's (D507).
+guest_common::own_entry! {
     XAudio2Create, XAudio2CreateWithVersionInfo, CreateAudioReverb, CreateAudioReverbV2_8,
     CreateAudioVolumeMeter, CreateFX, X3DAudioInitialize, X3DAudioCalculate,
 }

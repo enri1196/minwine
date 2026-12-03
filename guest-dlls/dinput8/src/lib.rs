@@ -20,32 +20,11 @@ extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 
 
 guest_common::dll_entry!(dll_main);
 
-/// Export `name` at its `exports.def` ordinal: each export is an assembly
-/// label that jumps to the Rust function, which guest-build's
-/// `-export:name,@N` directive exports (as xinput1_4's and oleaut32's,
-/// D321).
-macro_rules! export {
-    ($($name:ident),* $(,)?) => {
-        $(
-            #[cfg(windows)]
-            core::arch::global_asm!(
-                ".text",
-                concat!(".globl ", stringify!($name)),
-                concat!(".def ", stringify!($name), "; .scl 2; .type 32; .endef"),
-                concat!(stringify!($name), ":"),
-                "jmp {f}",
-                f = sym $name,
-            );
-        )*
-        // Elsewhere (a host type-check), keep the functions used.
-        #[cfg(not(windows))]
-        pub fn _exported() {
-            $(let _ = $name as *const ();)*
-        }
-    };
-}
-
-export! { DirectInput8Create, DllCanUnloadNow, DllGetClassObject }
+// Export `name` at its `exports.def` ordinal: each export is an assembly
+// label that jumps to the Rust function, which guest-build's
+// `-export:name,@N` directive exports (as xinput1_4's and oleaut32's,
+// D321).
+guest_common::own_entry! { DirectInput8Create, DllCanUnloadNow, DllGetClassObject }
 
 /// `HRESULT DirectInput8Create(HINSTANCE hinst, DWORD dwVersion, REFIID
 /// riidltf, LPVOID *ppvOut, LPUNKNOWN punkOuter)` (D460).

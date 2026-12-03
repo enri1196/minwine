@@ -50,30 +50,15 @@ pub extern "system" fn PathIsDirectoryA(path: u64) -> u32 {
     is_directory(|| k::GetFileAttributesA(path))
 }
 
-/// `GetAcceptLanguagesA` (ordinal 14) and `GetAcceptLanguagesW` (ordinal
-/// 15), `HRESULT (LPSTR|LPWSTR pszLanguages, DWORD *pcchLanguages)`:
-/// shlwapi's own entries (D667 item 1), each an assembly label
-/// `shlwapi_<name>` that jumps through shlwapi's import of kernelbase's
-/// function of the same name (r1 found their answers identical), exported
-/// as `<name> = shlwapi_<name> @N`. A Rust function of that name would be
-/// the import's own symbol.
-macro_rules! entries {
-    ($($name:ident),* $(,)?) => {
-        $(
-            #[cfg(windows)]
-            core::arch::global_asm!(
-                ".text",
-                concat!(".globl shlwapi_", stringify!($name)),
-                concat!(".def shlwapi_", stringify!($name), "; .scl 2; .type 32; .endef"),
-                ".p2align 4",
-                concat!("shlwapi_", stringify!($name), ":"),
-                concat!("jmp qword ptr [rip + __imp_", stringify!($name), "]"),
-            );
-        )*
-    };
-}
-
-entries! {
+// `GetAcceptLanguagesA` (ordinal 14) and `GetAcceptLanguagesW` (ordinal
+// 15), `HRESULT (LPSTR|LPWSTR pszLanguages, DWORD *pcchLanguages)`:
+// shlwapi's own entries (D667 item 1), each an assembly label
+// `shlwapi_<name>` that jumps through shlwapi's import of kernelbase's
+// function of the same name (r1 found their answers identical), exported
+// as `<name> = shlwapi_<name> @N`. A Rust function of that name would be
+// the import's own symbol.
+guest_common::own_entry! {
+    import "shlwapi_":
     GetAcceptLanguagesA,
     GetAcceptLanguagesW,
     // `SHLoadIndirectString` (ordinal 487, M9 Task 41 slice 3): shlwapi's

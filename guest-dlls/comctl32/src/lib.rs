@@ -42,34 +42,13 @@ core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")))
 
 guest_common::dll_entry!(dll_main);
 
-/// Export `name` at its ordinal (D434, as oleaut32 does, D321): rustc would
-/// export a `#[no_mangle]` function itself at an ordinal of its own
-/// choosing, so each of these is an assembly label that jumps to the Rust
-/// function, and `exports.def`'s `name @N` line makes guest-build's
-/// `-export:name,@N` directive export that label.
-macro_rules! export {
-    ($($name:ident => $f:path),* $(,)?) => {
-        $(
-            #[cfg(windows)]
-            core::arch::global_asm!(
-                ".text",
-                concat!(".globl ", stringify!($name)),
-                concat!(".def ", stringify!($name), "; .scl 2; .type 32; .endef"),
-                concat!(stringify!($name), ":"),
-                "jmp {f}",
-                f = sym $f,
-            );
-        )*
-        // Elsewhere (a host type-check), keep the functions used.
-        #[cfg(not(windows))]
-        pub fn _exported() {
-            $(let _ = $f as *const ();)*
-        }
-    };
-}
-
 // Windows' ordinals (Notepad++ and SumatraPDF import these by ordinal).
-export! {
+// Export `name` at its ordinal (D434, as oleaut32 does, D321): rustc would
+// export a `#[no_mangle]` function itself at an ordinal of its own
+// choosing, so each of these is an assembly label that jumps to the Rust
+// function, and `exports.def`'s `name @N` line makes guest-build's
+// `-export:name,@N` directive export that label.
+guest_common::own_entry! {
     InitCommonControls => init_common_controls,
     TaskDialog => taskdialog::TaskDialog,
     TaskDialogIndirect => taskdialog::TaskDialogIndirect,

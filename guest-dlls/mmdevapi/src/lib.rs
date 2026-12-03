@@ -72,32 +72,11 @@ extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 
 
 guest_common::dll_entry!(dll_main);
 
-/// Export `name` at its `exports.def` ordinal, Windows' (native runs r1 and
-/// r2 `exports-mmdevapi`, D507): an assembly label that jumps to the Rust
-/// function, which guest-build's `-export:name,@N` directive exports, as
-/// dinput8's (D460).
-macro_rules! export {
-    ($($name:ident),* $(,)?) => {
-        $(
-            #[cfg(windows)]
-            core::arch::global_asm!(
-                ".text",
-                concat!(".globl ", stringify!($name)),
-                concat!(".def ", stringify!($name), "; .scl 2; .type 32; .endef"),
-                concat!(stringify!($name), ":"),
-                "jmp {f}",
-                f = sym $name,
-            );
-        )*
-        // Elsewhere (a host type-check), keep the functions used.
-        #[cfg(not(windows))]
-        pub fn _exported() {
-            $(let _ = $name as *const ();)*
-        }
-    };
-}
-
-export! { ActivateAudioInterfaceAsync, DllCanUnloadNow, DllGetClassObject }
+// Export `name` at its `exports.def` ordinal, Windows' (native runs r1 and
+// r2 `exports-mmdevapi`, D507): an assembly label that jumps to the Rust
+// function, which guest-build's `-export:name,@N` directive exports, as
+// dinput8's (D460).
+guest_common::own_entry! { ActivateAudioInterfaceAsync, DllCanUnloadNow, DllGetClassObject }
 
 /// `HRESULT DllGetClassObject(REFCLSID, REFIID, LPVOID *)`:
 /// CLSID_MMDeviceEnumerator.
