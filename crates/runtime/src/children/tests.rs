@@ -170,6 +170,90 @@ fn sample(fd_count: u32) -> Bootstrap {
             },
         ],
         console: None,
+        runtime_data: None,
+    }
+}
+
+/// The runtime data a UCRT parent passes (D675 item 8): a count of 64, 64
+/// flag bytes, 64 unaligned handles.
+fn ucrt_table() -> Vec<u8> {
+    let mut d = 64u32.to_le_bytes().to_vec();
+    d.extend((0..64).map(|i: u8| if i < 3 { 0x81 } else { 0 }));
+    for i in 0..64u64 {
+        d.extend((if i < 3 { 0x40 + 4 * i } else { u64::MAX }).to_le_bytes());
+    }
+    assert_eq!(d.len(), 580);
+    d
+}
+
+#[test]
+fn a_runtime_data_section_round_trips_and_is_checked() {
+    // D674 item 7: the optional section 11 with lpReserved2's bytes, of any
+    // length from 1 to 65,535, after the console's.
+    for data in [ucrt_table(), vec![0xA5], vec![0xFF; MAX_RUNTIME_DATA], (0..37).collect()] {
+        let mut b = sample(6);
+        b.runtime_data = Some(data);
+        let bytes = encode(&b);
+        assert!(bytes.len().is_multiple_of(8));
+        assert_eq!(decode(&bytes, 6).unwrap(), b);
+        let secs = sections(&bytes);
+        assert_eq!(secs.len(), 10);
+        assert_eq!(secs.last().unwrap().1, tag::RUNTIME_DATA);
+    }
+    let mut b = sample(8);
+    b.console = Some(ConsoleSource { record_fd: 6, tty_fd: Some(7), group: 0, fresh: false });
+    b.runtime_data = Some(ucrt_table());
+    for value in [0x404u64, 0x408] {
+        b.handles.push(HandleRecord {
+            value,
+            access: 0x0012_019F,
+            inherit: true,
+            protect: false,
+            object: Inherited::Console { output: value == 0x408, screen: 0 },
+        });
+    }
+    let bytes = encode(&b);
+    assert_eq!(decode(&bytes, 8).unwrap(), b);
+    let t: Vec<u16> = sections(&bytes).iter().map(|s| s.1).collect();
+    assert_eq!(t[9..], [tag::CONSOLE, tag::RUNTIME_DATA]);
+
+    let mut b = sample(6);
+    b.runtime_data = Some(ucrt_table());
+    let good = encode(&b);
+    let (sec, _) = *sections(&good).last().unwrap();
+    let patch = |at: usize, v: &[u8]| {
+        let mut m = good.clone();
+        m[at..at + v.len()].copy_from_slice(v);
+        decode(&m, 6)
+    };
+    // The count must be the payload's: 0, one short, one over, too long.
+    assert_eq!(malformed(patch(sec + 8, &0u32.to_le_bytes())), "bad runtime data length");
+    assert_eq!(malformed(patch(sec + 8, &579u32.to_le_bytes())), "trailing bytes in a section");
+    assert_eq!(malformed(patch(sec + 8, &581u32.to_le_bytes())), "truncated field");
+    assert_eq!(malformed(patch(sec + 8, &65_536u32.to_le_bytes())), "bad runtime data length");
+    // Its tag stays its own: the family's tag on it is a repeated section.
+    assert_eq!(malformed(patch(sec, &tag::FAMILY.to_le_bytes())), "repeated section");
+    // A second runtime data section.
+    let mut twice = good.clone();
+    twice.extend_from_slice(&good[sec..]);
+    let len = twice.len() as u64;
+    twice[16..24].copy_from_slice(&len.to_le_bytes());
+    twice[24..28].copy_from_slice(&11u32.to_le_bytes());
+    assert_eq!(malformed(decode(&twice, 6)), "repeated section");
+    // Without its critical flag.
+    assert_eq!(malformed(patch(sec + 2, &0u16.to_le_bytes())), "a known section without its critical flag");
+    // Every truncation, and no single-byte corruption panics.
+    for n in 0..good.len() {
+        assert!(decode(&good[..n], 6).is_err(), "a prefix of {n} bytes");
+    }
+    for i in 0..good.len() {
+        for x in [0x01u8, 0x80, 0xFF] {
+            let mut m = good.clone();
+            m[i] ^= x;
+            if let Ok(d) = decode(&m, 6) {
+                assert_ne!(d, b, "byte {i} ^ {x:#x} decoded to the original");
+            }
+        }
     }
 }
 
@@ -398,7 +482,8 @@ fn header_versions_and_sections_are_checked() {
     assert_eq!(malformed(patch(8, &2u16.to_le_bytes())), "unsupported metadata version");
     assert_eq!(malformed(patch(8, &3u16.to_le_bytes())), "unsupported metadata version");
     assert_eq!(malformed(patch(8, &4u16.to_le_bytes())), "unsupported metadata version");
-    assert_eq!(malformed(patch(8, &6u16.to_le_bytes())), "unsupported metadata version");
+    assert_eq!(malformed(patch(8, &5u16.to_le_bytes())), "unsupported metadata version");
+    assert_eq!(malformed(patch(8, &7u16.to_le_bytes())), "unsupported metadata version");
     assert_eq!(malformed(patch(16, &1u64.to_le_bytes())), "length does not match");
     let secs = sections(&good);
     assert_eq!(secs.len(), 9);

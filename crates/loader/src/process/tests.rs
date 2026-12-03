@@ -201,6 +201,37 @@ fn process_parameters_layout() {
 }
 
 #[test]
+fn process_parameters_carry_the_runtime_data() {
+    // D674 item 7: the creator's lpReserved2 bytes in RuntimeData, after the
+    // strings, Length and MaximumLength their count, the buffer absolute.
+    let base = 0x5_0000;
+    let mut p = ProcessParams::new(r"C:\app\t.exe".into(), r"C:\app\t.exe a".into(), 0x6_0000, 0x40);
+    let without = process_parameters(&p, base).unwrap();
+    for data in [vec![0x5A], (0..=255u8).cycle().take(580).collect::<Vec<u8>>(), vec![7; MAX_RUNTIME_DATA]] {
+        p.runtime_data = Some(data.clone());
+        let b = process_parameters(&p, base).unwrap();
+        assert_eq!(b.len(), process_parameters_len(&p).unwrap());
+        assert_eq!(b.len(), without.len().next_multiple_of(8) + data.len());
+        assert_eq!(u32_at(&b, pp::LENGTH) as usize, b.len());
+        let f = pp::RUNTIME_DATA;
+        assert_eq!(u16_at(&b, f + unicode_string::LENGTH) as usize, data.len());
+        assert_eq!(u16_at(&b, f + unicode_string::MAXIMUM_LENGTH) as usize, data.len());
+        let at = (u64_at(&b, f + unicode_string::BUFFER) - base) as usize;
+        assert!(at >= without.len(), "after the strings");
+        assert_eq!(&b[at..at + data.len()], data.as_slice());
+        // The strings are where they were.
+        assert_eq!(&b[pp::SIZE..without.len()], &without[pp::SIZE..]);
+        assert_eq!(unicode_at(&b, base, pp::COMMAND_LINE).0, r"C:\app\t.exe a");
+    }
+    // Empty is no runtime data; more than a WORD's worth is refused.
+    p.runtime_data = Some(Vec::new());
+    assert_eq!(process_parameters(&p, base).unwrap(), without);
+    p.runtime_data = Some(vec![0; MAX_RUNTIME_DATA + 1]);
+    assert_eq!(process_parameters(&p, base), Err(LoadError::RuntimeDataTooLarge));
+    assert_eq!(process_parameters_len(&p), Err(LoadError::RuntimeDataTooLarge));
+}
+
+#[test]
 fn process_parameters_refuses_a_long_current_directory() {
     let mut p = ProcessParams::new("a".into(), "a".into(), 0, 0);
     p.current_directory = "x".repeat(pp::CURRENT_DIRECTORY_CHARS);

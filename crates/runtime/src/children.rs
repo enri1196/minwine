@@ -28,8 +28,8 @@ const META_MAGIC: [u8; 8] = *b"MWBOOTMD";
 /// The protocol and metadata version (D271; 2 since D328's standard
 /// handles; 3 since D651's console section; 4 since D655's headless and
 /// new consoles in it; 5 since D662's console flags in the process
-/// section).
-pub const VERSION: u32 = 5;
+/// section; 6 since D674's runtime data section).
+pub const VERSION: u32 = 6;
 const HELLO_SIZE: usize = 32;
 const HEADER_SIZE: usize = 32;
 /// Longest metadata accepted.
@@ -41,6 +41,8 @@ pub const MAX_COMMAND_LINE: usize = 32_767;
 /// The longest image path, current directory or environment block taken.
 const MAX_STRING: usize = 1 << 20;
 const CRITICAL: u16 = 1;
+/// The most runtime data a child takes: `cbReserved2` is a WORD.
+pub const MAX_RUNTIME_DATA: usize = 65_535;
 
 /// Section tags (D271).
 mod tag {
@@ -60,6 +62,12 @@ mod tag {
     /// pseudoconsole, D655 item 4). Optional: a child without it has no
     /// console, or makes its own (`CREATE_NEW_CONSOLE`).
     pub const CONSOLE: u16 = 10;
+    /// `STARTUPINFO.lpReserved2`'s bytes (D674 item 7): their count (1 to
+    /// [`MAX_RUNTIME_DATA`](super::MAX_RUNTIME_DATA)) and the bytes.
+    /// Optional: a child without it has an empty `RuntimeData`.
+    pub const RUNTIME_DATA: u16 = 11;
+    /// The optional sections.
+    pub const OPTIONAL: [u16; 2] = [CONSOLE, RUNTIME_DATA];
     /// The sections every bootstrap has.
     pub const ALL: [u16; 9] =
         [PROCESS, IMAGE, COMMAND_LINE, ENVIRONMENT, CURRENT_DIRECTORY, PREFIX, STD_HANDLES, FAMILY, HANDLES];
@@ -115,6 +123,9 @@ pub struct Bootstrap {
     pub handles: Vec<HandleRecord>,
     /// The creator's console, if the child attaches to it (D651).
     pub console: Option<ConsoleSource>,
+    /// `STARTUPINFO.lpReserved2`'s bytes, the child's `RuntimeData` (D674
+    /// item 7): `None`, or 1 to [`MAX_RUNTIME_DATA`] bytes.
+    pub runtime_data: Option<Vec<u8>>,
 }
 
 /// Why a bootstrap failed.
@@ -368,13 +379,19 @@ pub fn encode(b: &Bootstrap) -> Vec<u8> {
         p.u32(u32::from(c.fresh));
         body.section(tag::CONSOLE, p);
     }
+    if let Some(d) = &b.runtime_data {
+        let mut p = Writer::default();
+        p.u32(d.len() as u32);
+        p.0.extend(d);
+        body.section(tag::RUNTIME_DATA, p);
+    }
     let mut out = Writer::default();
     out.0.extend(META_MAGIC);
     out.u16(VERSION as u16);
     out.u16(HEADER_SIZE as u16);
     out.u32(0);
     out.u64((HEADER_SIZE + body.0.len()) as u64);
-    out.u32(tag::ALL.len() as u32 + b.console.is_some() as u32);
+    out.u32(tag::ALL.len() as u32 + b.console.is_some() as u32 + b.runtime_data.is_some() as u32);
     out.u32(0);
     out.0.extend(body.0);
     out.0
@@ -681,7 +698,7 @@ pub fn decode(bytes: &[u8], fd_count: u32) -> R<Bootstrap> {
         if flags & !CRITICAL != 0 {
             return Err(bad("unknown section flags"));
         }
-        if !tag::ALL.contains(&t) && t != tag::CONSOLE {
+        if !tag::ALL.contains(&t) && !tag::OPTIONAL.contains(&t) {
             if flags & CRITICAL != 0 {
                 return Err(bad("unknown critical section"));
             }
@@ -753,6 +770,13 @@ pub fn decode(bytes: &[u8], fd_count: u32) -> R<Bootstrap> {
                 }
                 let tty_fd = (tty_fd != NO_TTY).then_some(tty_fd);
                 b.console = Some(ConsoleSource { record_fd, tty_fd, group, fresh: flags & 1 != 0 });
+            }
+            tag::RUNTIME_DATA => {
+                let n = p.u32()? as usize;
+                if n == 0 || n > MAX_RUNTIME_DATA {
+                    return Err(bad("bad runtime data length"));
+                }
+                b.runtime_data = Some(p.take(n)?.to_vec());
             }
             tag::HANDLES => {
                 let n = p.u32()? as usize;

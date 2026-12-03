@@ -26,6 +26,7 @@ fn spec() -> ProcessSpec {
         console_flags: 0,
         command_line: None,
         environment_block: None,
+        runtime_data: None,
     }
 }
 
@@ -126,6 +127,35 @@ fn builds_a_freestanding_exe() {
     assert!(env.ends_with("\0\0"));
 
     assert!(h.protects.iter().all(|(_, _, p)| !(p.writable() && p.executable())), "never W+X");
+}
+
+#[test]
+fn a_child_gets_its_runtime_data() {
+    // D674 item 7: the creator's lpReserved2 bytes reach RuntimeData; without
+    // them it is empty.
+    let exe = fixture("min.exe");
+    let image = pe::parse(&exe).unwrap();
+    let data: Vec<u8> = (0..580u32).map(|i| (i * 7) as u8).collect();
+    for runtime_data in [None, Some(data.clone())] {
+        let mut vm = new_vm();
+        map_fixed_pages(&mut vm, GATE_ENTRY).unwrap();
+        let base = map_image(&mut vm, &image, pe::map(&exe, &image)).unwrap();
+        let mut s = spec();
+        s.runtime_data = runtime_data.clone();
+        let p = build(&mut vm, &s, &ExeInfo::new(&image, base)).unwrap();
+        let h = vm.host();
+        let params = h.peek_u64(p.peb + peb::PROCESS_PARAMETERS as u64);
+        let f = params + pp::RUNTIME_DATA as u64;
+        let len = u16::from_le_bytes(h.peek(f, 2).try_into().unwrap()) as usize;
+        let buffer = h.peek_u64(f + 8);
+        match &runtime_data {
+            Some(d) => {
+                assert_eq!(len, d.len());
+                assert_eq!(&h.peek(buffer, len), d);
+            }
+            None => assert_eq!((len, buffer), (0, 0)),
+        }
+    }
 }
 
 #[test]

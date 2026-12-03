@@ -263,6 +263,16 @@ fn create(
         fl |= cp::FLAG_PSEUDOCONSOLE;
         write_u64(r + cp::PSEUDOCONSOLE as u64, hpc);
     }
+    // The C runtime's data (D674 item 7): cbReserved2 (offset 66) bytes at
+    // lpReserved2 (offset 72), which the child finds in its RuntimeData.
+    // Microsoft documents both as reserved, 0 and NULL; a count without a
+    // buffer, or a buffer without a count, passes nothing.
+    let (cb_reserved2, lp_reserved2) = (read_u16(si + 66), read_u64(si + 72));
+    if cb_reserved2 != 0 && lp_reserved2 != 0 {
+        fl |= cp::FLAG_RUNTIME_DATA;
+        write_u64(r + cp::RUNTIME_DATA as u64, lp_reserved2);
+        write_u32(r + cp::RUNTIME_DATA_LEN as u64, u32::from(cb_reserved2));
+    }
     write_u64(r + cp::IMAGE as u64, image.0);
     write_u32(r + cp::IMAGE_LEN as u64, image_len);
     write_u32(r + cp::CREATION_FLAGS as u64, flags);
@@ -342,8 +352,8 @@ pub extern "system" fn CreateProcessA(
     let (Some(a), Some(c), Some(d)) = (Wide::from_ansi(app), Wide::from_ansi(cmd), Wide::from_ansi(cwd)) else {
         return fail(err::NOT_ENOUGH_MEMORY);
     };
-    // STARTUPINFOA has the same layout; only its flags, handles and
-    // attribute list are read.
+    // STARTUPINFOA has the same layout; only its flags, handles, C runtime
+    // data and attribute list are read.
     CreateProcessW(a.ptr(), c.ptr(), pa, ta, inherit, flags, env, d.ptr(), si, pi)
 }
 

@@ -207,6 +207,9 @@ pub struct ProcessParams {
     /// creator and set for a `CREATE_NEW_PROCESS_GROUP` child on its
     /// creator's console (D654 item 2, D662 item 1).
     pub console_flags: u32,
+    /// `RuntimeData`: a child's creator's `STARTUPINFO.lpReserved2` bytes
+    /// (D674 item 7), at most 65,535; `None` leaves it empty.
+    pub runtime_data: Option<Vec<u8>>,
 }
 
 impl ProcessParams {
@@ -224,18 +227,22 @@ impl ProcessParams {
             current_directory_handle: Handle::NULL,
             console_handle: 0,
             console_flags: 0,
+            runtime_data: None,
         }
     }
 }
 
 /// A `UNICODE_STRING` to lay out after the structure: its field offset, its
-/// text and the capacity of its buffer in UTF-16 units (at least the text
-/// plus a NUL).
+/// text and the capacity of its buffer in bytes (at least the text plus a
+/// NUL for a string; exactly the bytes for `RuntimeData`).
 struct Str {
     field: usize,
     text: Vec<u8>,
     capacity: usize,
 }
+
+/// The longest `RuntimeData`: `cbReserved2` is a WORD.
+pub const MAX_RUNTIME_DATA: usize = 65_535;
 
 fn strings(p: &ProcessParams) -> Result<Vec<Str>, LoadError> {
     let s = |field, text: &str, min_capacity: usize| -> Result<Str, LoadError> {
@@ -244,19 +251,28 @@ fn strings(p: &ProcessParams) -> Result<Vec<Str>, LoadError> {
         if units > MAX_COMMAND_LINE {
             return Err(LoadError::CommandLineTooLong);
         }
-        Ok(Str { field, text, capacity: (units + 1).max(min_capacity) })
+        Ok(Str { field, text, capacity: 2 * (units + 1).max(min_capacity) })
     };
     if p.current_directory.encode_utf16().count() >= pp::CURRENT_DIRECTORY_CHARS {
         return Err(LoadError::BadFileName(p.current_directory.clone()));
     }
-    Ok(vec![
+    let mut out = vec![
         s(pp::CURRENT_DIRECTORY_DOS_PATH, &p.current_directory, pp::CURRENT_DIRECTORY_CHARS)?,
         s(pp::IMAGE_PATH_NAME, &p.image_path, 0)?,
         s(pp::COMMAND_LINE, &p.command_line, 0)?,
         // A console program started from a console sees its image path as
         // the window title.
         s(pp::WINDOW_TITLE, &p.image_path, 0)?,
-    ])
+    ];
+    // The C runtime's bytes, as Windows places `cbReserved2` and
+    // `lpReserved2` (D674 item 7): Length and MaximumLength the byte count.
+    if let Some(d) = p.runtime_data.as_ref().filter(|d| !d.is_empty()) {
+        if d.len() > MAX_RUNTIME_DATA {
+            return Err(LoadError::RuntimeDataTooLarge);
+        }
+        out.push(Str { field: pp::RUNTIME_DATA, text: d.clone(), capacity: d.len() });
+    }
+    Ok(out)
 }
 
 fn put16(b: &mut [u8], off: usize, v: u16) {
@@ -278,12 +294,13 @@ fn align8(n: usize) -> usize {
 /// Size in bytes of [`process_parameters`]' output, so the runtime can
 /// allocate before it knows the address.
 pub fn process_parameters_len(p: &ProcessParams) -> Result<usize, LoadError> {
-    Ok(strings(p)?.iter().fold(pp::SIZE, |off, s| align8(off) + 2 * s.capacity))
+    Ok(strings(p)?.iter().fold(pp::SIZE, |off, s| align8(off) + s.capacity))
 }
 
 /// A normalized `RTL_USER_PROCESS_PARAMETERS` for address `base`: the
 /// structure followed by its string buffers, all pointers absolute.
-/// `DllPath`, `DesktopInfo`, `ShellInfo` and `RuntimeData` are empty.
+/// `DllPath`, `DesktopInfo` and `ShellInfo` are empty; `RuntimeData` is
+/// [`ProcessParams::runtime_data`] (D674 item 7), else empty.
 /// `ConsoleHandle` is NULL without a console, and minwine's connection
 /// marker with one (D651 item 1).
 pub fn process_parameters(p: &ProcessParams, base: u64) -> Result<Vec<u8>, LoadError> {
@@ -305,10 +322,10 @@ pub fn process_parameters(p: &ProcessParams, base: u64) -> Result<Vec<u8>, LoadE
     for s in &strs {
         off = align8(off);
         put16(&mut b, s.field + unicode_string::LENGTH, s.text.len() as u16);
-        put16(&mut b, s.field + unicode_string::MAXIMUM_LENGTH, (2 * s.capacity) as u16);
+        put16(&mut b, s.field + unicode_string::MAXIMUM_LENGTH, s.capacity as u16);
         put64(&mut b, s.field + unicode_string::BUFFER, base + off as u64);
         b[off..off + s.text.len()].copy_from_slice(&s.text);
-        off += 2 * s.capacity;
+        off += s.capacity;
     }
     Ok(b)
 }

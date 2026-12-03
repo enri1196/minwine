@@ -1039,6 +1039,17 @@ mod create_process {
         m.write_u64(BLOCK + cp::PSEUDOCONSOLE as u64, 0x5C0_0010).unwrap();
         let Ok(LocalRequest::CreateProcess(r)) = local::decode(&call(BLOCK), &m) else { panic!() };
         assert_eq!(r.pseudoconsole, Some(0x5C0_0010));
+        assert_eq!(r.runtime_data, None, "no runtime data, whatever its fields hold");
+        // The runtime data, copied in once (D674 item 7): its bytes as given,
+        // unaligned and of any length up to 65,535.
+        m.write_u32(BLOCK + cp::FLAGS as u64, cp::FLAG_RUNTIME_DATA).unwrap();
+        m.write(STR + 0x501, &[1, 2, 3, 4, 5]).unwrap();
+        m.write_u64(BLOCK + cp::RUNTIME_DATA as u64, STR + 0x501).unwrap();
+        m.write_u32(BLOCK + cp::RUNTIME_DATA_LEN as u64, 5).unwrap();
+        let Ok(LocalRequest::CreateProcess(r)) = local::decode(&call(BLOCK), &m) else { panic!() };
+        m.write(STR + 0x501, &[9]).unwrap();
+        assert_eq!(r.runtime_data, Some(vec![1, 2, 3, 4, 5]));
+        assert_eq!(r.pseudoconsole, None);
         // An empty command line is allowed (the runtime gets none).
         m.write_u32(BLOCK + cp::COMMAND_LINE_LEN as u64, 0).unwrap();
         assert!(local::decode(&call(BLOCK), &m).is_ok());
@@ -1060,7 +1071,34 @@ mod create_process {
         // Past the mapping: the block's last bytes are not readable.
         assert_eq!(local::decode(&call(BLOCK + 0x200 - 64), &cmem()).err(), Some(NtStatus::ACCESS_VIOLATION));
         // Unknown flags, huge lengths, NULL and unmapped strings.
-        bad(&w32(cp::FLAGS, 0x20), NtStatus::INVALID_PARAMETER);
+        bad(&w32(cp::FLAGS, 0x40), NtStatus::INVALID_PARAMETER);
+        bad(&w32(cp::FLAGS, u32::MAX), NtStatus::INVALID_PARAMETER);
+        // The reserved word after the runtime data's length, with and without
+        // the flag.
+        bad(&w32(cp::RESERVED, 1), NtStatus::INVALID_PARAMETER);
+        let runtime = |len: u32, data: u64| {
+            move |m: &VecMemory| {
+                m.write_u32(BLOCK + cp::FLAGS as u64, cp::FLAG_RUNTIME_DATA).unwrap();
+                m.write_u32(BLOCK + cp::RUNTIME_DATA_LEN as u64, len).unwrap();
+                m.write_u64(BLOCK + cp::RUNTIME_DATA as u64, data).unwrap();
+            }
+        };
+        bad(
+            &|m: &VecMemory| {
+                runtime(4, STR)(m);
+                m.write_u32(BLOCK + cp::RESERVED as u64, 0x8000_0000).unwrap();
+            },
+            NtStatus::INVALID_PARAMETER,
+        );
+        // Its length: 1 to 65,535 bytes (cbReserved2 is a WORD).
+        bad(&runtime(0, STR), NtStatus::INVALID_PARAMETER);
+        bad(&runtime(cp::MAX_RUNTIME_DATA + 1, STR), NtStatus::INVALID_PARAMETER);
+        bad(&runtime(u32::MAX, STR), NtStatus::INVALID_PARAMETER);
+        // A NULL, unmapped, or partly mapped buffer.
+        bad(&runtime(4, 0), NtStatus::ACCESS_VIOLATION);
+        bad(&runtime(4, 0xdead_0000), NtStatus::ACCESS_VIOLATION);
+        bad(&runtime(4, u64::MAX - 1), NtStatus::ACCESS_VIOLATION);
+        bad(&runtime(cp::MAX_RUNTIME_DATA, STR), NtStatus::ACCESS_VIOLATION);
         bad(&w32(cp::IMAGE_LEN, cp::MAX_STRING + 1), NtStatus::INVALID_PARAMETER);
         bad(&w32(cp::COMMAND_LINE_LEN, u32::MAX), NtStatus::INVALID_PARAMETER);
         bad(&w32(cp::ENVIRONMENT_LEN, cp::MAX_ENVIRONMENT + 1), NtStatus::INVALID_PARAMETER);

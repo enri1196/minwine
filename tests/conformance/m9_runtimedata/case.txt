@@ -1,0 +1,18 @@
+# M9 Task 42 slice 2 (D674 item 7, D675 item 8, D676 item 7): the C
+# runtime's data in STARTUPINFO.cbReserved2 and lpReserved2 reaches a child
+# of CreateProcessW and CreateProcessA unchanged, as GetStartupInfoW and
+# GetStartupInfoA report it (0 and NULL without it), and a UCRT child
+# installs the descriptor table it holds: a file in append and text mode, a
+# pipe's write end in binary and a pipe's read end in text mode, used with
+# _write, _read, _get_osfhandle and _setmode; closed entries stay closed and
+# 0 to 2 come from the standard handles (tests/guest-progs/m9_runtimedata.c).
+# Self-checking against Microsoft's documentation and native probe run r2
+# (47077733406, windows-2025, build 10.0.26100.33828, the fdinherit lines of
+# docs/m9-evidence/task42-crtproc-r2-windows): no golden. Not yet run
+# natively.
+exe = m9_runtimedata.exe
+since = M9
+oracle = no
+timeout-seconds = 120
+profiles = no-display
+release-profiles = no-display

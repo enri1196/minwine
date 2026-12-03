@@ -310,6 +310,9 @@ impl<H: Host> Runtime<H> {
             family_version: nt_layer::family::VERSION,
             handles: export.records.clone(),
             console: console_source,
+            // STARTUPINFO.lpReserved2's bytes, for the child's RuntimeData
+            // (D674 item 7).
+            runtime_data: req.runtime_data.clone(),
         };
 
         // Everything the child needs, prepared before the clone.

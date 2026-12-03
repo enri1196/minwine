@@ -559,7 +559,8 @@ pub mod kernel_user_times {
 /// block's count includes its double NUL). The outputs are written back into
 /// the block on success.
 pub mod create_process {
-    pub const SIZE: usize = 128;
+    /// 144 since D674 item 7 (128 before: no runtime data).
+    pub const SIZE: usize = 144;
     /// The resolved image: a full DOS path.
     pub const IMAGE: usize = 0;
     pub const IMAGE_LEN: usize = 8;
@@ -588,6 +589,13 @@ pub mod create_process {
     /// `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`'s `HPCON` (with
     /// [`FLAG_PSEUDOCONSOLE`]; M9 Task 40 slice 6, D655 item 4).
     pub const PSEUDOCONSOLE: usize = 120;
+    /// `STARTUPINFO.lpReserved2` and `cbReserved2`, the C runtime's data
+    /// (with [`FLAG_RUNTIME_DATA`]; M9 Task 42, D674 item 7): its address,
+    /// its length in bytes (at most [`MAX_RUNTIME_DATA`]) and a reserved
+    /// `u32` that is always 0.
+    pub const RUNTIME_DATA: usize = 128;
+    pub const RUNTIME_DATA_LEN: usize = 136;
+    pub const RESERVED: usize = 140;
 
     /// `bInheritHandles`.
     pub const FLAG_INHERIT_HANDLES: u32 = 1;
@@ -600,13 +608,18 @@ pub mod create_process {
     /// A pseudoconsole attribute is present: the child attaches to it
     /// (D655 item 4).
     pub const FLAG_PSEUDOCONSOLE: u32 = 16;
-    pub const FLAGS_VALID: u32 = 31;
+    /// Runtime data is present: [`RUNTIME_DATA`] and [`RUNTIME_DATA_LEN`]
+    /// (D674 item 7).
+    pub const FLAG_RUNTIME_DATA: u32 = 32;
+    pub const FLAGS_VALID: u32 = 63;
 
     /// Bounds: a path or the command line (32,767 units, Windows' limit),
     /// the environment block, the handle list.
     pub const MAX_STRING: u32 = 32_767;
     pub const MAX_ENVIRONMENT: u32 = 4 << 20;
     pub const MAX_HANDLES: u32 = 4096;
+    /// The runtime data's bound: `cbReserved2` is a WORD.
+    pub const MAX_RUNTIME_DATA: u32 = 65_535;
 
     /// `STARTF_USESTDHANDLES`.
     pub const STARTF_USESTDHANDLES: u32 = 0x100;

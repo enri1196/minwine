@@ -54,6 +54,7 @@ imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetLastError() -> u32;
     fn SetLastError(code: u32) -> u32;
     fn GetStdHandle(which: u32) -> u64;
+    fn GetStartupInfoW(si: u64) -> ();
     fn GetFileType(h: u64) -> u32;
     fn WriteFile(h: u64, buffer: u64, n: u32, written: u64, ov: u64) -> u32;
     fn ReadFile(h: u64, buffer: u64, n: u32, read: u64, ov: u64) -> u32;

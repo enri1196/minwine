@@ -212,6 +212,7 @@ fn spawn_child_in(nt: &mut Nt, dir: &Path, role: &str, test: &str, new_group: bo
             let group = if new_group { pid } else { c.group() };
             children::ConsoleSource { record_fd: next, tty_fd: Some(next + 1), group, fresh: false }
         }),
+        runtime_data: None,
     };
     let console_fds: Vec<OwnedFd> = match nt.b.console() {
         Some(c) => vec![c.record_fd().try_clone_to_owned().unwrap(), c.tty().unwrap().try_clone_to_owned().unwrap()],
@@ -893,6 +894,7 @@ fn spawn_with(
             let next = export.fds.len() as u32 + 1;
             children::ConsoleSource { record_fd: next, tty_fd: tty.then_some(next + 1), group, fresh }
         }),
+        runtime_data: None,
     };
     let (ours, theirs) = sys::fd::socketpair().unwrap();
     sys::fd::set_cloexec(theirs.as_fd(), false).unwrap();

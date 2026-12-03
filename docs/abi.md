@@ -1407,13 +1407,15 @@ guests.
 
 - **The child bootstrap (D271, D274; `crates/runtime/src/children.rs`).** A
   `SOCK_SEQPACKET` socketpair carries a 32-byte hello (`MWBOOT\0\1`, protocol
-  version 2 since D328, 3 since D651, 4 since D655, 5 since D662, descriptor count, metadata length) with `SCM_RIGHTS`
+  version 2 since D328, 3 since D651, 4 since D655, 5 since D662, 6 since D674, descriptor count, metadata length) with `SCM_RIGHTS`
   descriptors in batches of at most 253; descriptor 0 is a memfd sealed with
-  `SHRINK|GROW|WRITE|SEAL` holding the metadata (`MWBOOTMD`, version 5,
+  `SHRINK|GROW|WRITE|SEAL` holding the metadata (`MWBOOTMD`, version 6,
   tagged critical sections: process ids and flags (since D662 the child's
   initial `ConsoleFlags`, bit 0 only, after the thread flags), image, command line,
   environment, current directory, prefix, standard handles, family, handle
-  records), descriptor 1 the family arena, the rest one per file object,
+  records; optional: the console, section 10, and since D674 the runtime
+  data, section 11, "M9 CreateProcess" below), descriptor 1 the family
+  arena, the rest one per file object,
   directory or section backing. The child answers `MWBOOTOK` and an
   NTSTATUS. Strings are UTF-16 units copied as they are (lossless). The
   child entry finds the socket at descriptor 3, with no launcher option
@@ -1800,24 +1802,45 @@ guests.
 
 - **`MinwineCreateProcess(Request)`, 101, `Local`, argc 1.** A private call
   (not exported by ntdll); kernelbase's `CreateProcessW` makes it with one
-  8-byte-aligned 128-byte request block (`nt_types::layout::create_process`),
+  8-byte-aligned 144-byte request block (`nt_types::layout::create_process`;
+  128 bytes before D674),
   little-endian: image `u64` pointer + `u32` units (a full DOS path), creation
   flags `u32` (0x0C); command line pointer + units, `STARTUPINFO.dwFlags` `u32`
   (0x1C); environment block pointer + units with its double NUL, flags `u32`
   (0x2C: 1 inherit handles, 2 and 4 the process and thread handles
   inheritable, 8 a handle list present, 16 a pseudoconsole attribute
-  present, D655); current directory pointer + units,
+  present, D655, 32 runtime data present, D674); current directory pointer + units,
   handle count `u32` (0x3C); handle list pointer (0x40); the three
   standard handles (0x48: `STARTUPINFO`'s with `STARTF_USESTDHANDLES`, else
   the creator's current ones; the runtime applies D328's table); outputs on success: process handle
   (0x60), thread handle (0x68), process id `u32` (0x70), thread id `u32`
   (0x74); the `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`'s `HPCON` (0x78, read
   with flag 16; an `HPCON` the process does not hold is
-  `STATUS_INVALID_PARAMETER`). Bounds: 32,767 units for a path or the command line, 4 Mi units for
-  the environment, 4,096 handles; an unknown flag, an empty path, an
-  environment without its double NUL or a bound passed is
+  `STATUS_INVALID_PARAMETER`); the runtime data, read with flag 32 (D674
+  item 7, D676 item 7): pointer `u64` (0x80), length in bytes `u32` (0x88,
+  1 to 65,535) and a reserved `u32` (0x8C) that is always 0. Kernelbase
+  sets flag 32 from `STARTUPINFO.cbReserved2` (offset 66) and `lpReserved2`
+  (offset 72) when both are nonzero (Microsoft documents them as reserved,
+  0 and NULL; one without the other passes nothing), for `CreateProcessW`
+  and `CreateProcessA` alike. Bounds: 32,767 units for a path or the command line, 4 Mi units for
+  the environment, 4,096 handles, 65,535 bytes of runtime data; an unknown
+  flag, an empty path, an environment without its double NUL, a reserved
+  word that is not 0, runtime data of 0 bytes or a bound passed is
   `STATUS_INVALID_PARAMETER`; a bad pointer `STATUS_ACCESS_VIOLATION`. The
   runtime launches the child (below) and returns the creation's status.
+- **The runtime data (D674 item 7).** The bytes cross in bootstrap section
+  11 `RUNTIME_DATA` (optional, critical: a `u32` byte count, 1 to 65,535,
+  then the bytes; metadata version 6). The child finds them in
+  `RTL_USER_PROCESS_PARAMETERS.RuntimeData` (0xE0), a `UNICODE_STRING`
+  whose `Length` and `MaximumLength` are the byte count and whose `Buffer`
+  points at the bytes after the parameters' strings, as Windows places
+  them; without runtime data it is empty. `GetStartupInfoW` and
+  `GetStartupInfoA` report `cbReserved2` = `RuntimeData.Length` and
+  `lpReserved2` = `RuntimeData.Buffer`, 0 and NULL without it. The bytes
+  are opaque to the runtime; UCRT's descriptor table is their usual content
+  (a `u32` count, 64 from a UCRT parent, then a flag byte and an unaligned
+  8-byte handle per descriptor, D675 item 8), which ucrtbase installs at
+  process attach (`crt::fdinherit`).
 - **`NtOpenProcess(ProcessHandle, DesiredAccess, ObjectAttributes, ClientId)`,
   102, `Broker`, argc 4; `NtGetNextProcess(ProcessHandle, DesiredAccess,
   HandleAttributes, Flags, NewProcessHandle)`, 103, `Broker`, argc 5.** As

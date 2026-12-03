@@ -77,6 +77,8 @@ pub enum LoadError {
     BadEnvironment(String),
     /// The environment block exceeds [`process::MAX_ENVIRONMENT`] bytes.
     EnvironmentTooLarge,
+    /// The runtime data exceeds [`process::MAX_RUNTIME_DATA`] bytes.
+    RuntimeDataTooLarge,
 }
 
 impl fmt::Display for LoadError {
@@ -101,6 +103,9 @@ impl fmt::Display for LoadError {
             LoadError::BadEnvironment(k) => write!(f, "invalid environment variable {k:?}"),
             LoadError::EnvironmentTooLarge => {
                 write!(f, "the environment block is larger than {} bytes", process::MAX_ENVIRONMENT)
+            }
+            LoadError::RuntimeDataTooLarge => {
+                write!(f, "the runtime data is larger than {} bytes", process::MAX_RUNTIME_DATA)
             }
         }
     }

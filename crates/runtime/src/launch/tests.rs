@@ -96,6 +96,7 @@ fn the_standard_handle_rules() {
         handle_list: None,
         std_handles: std.map(Handle),
         pseudoconsole: None,
+        runtime_data: None,
     };
     const USE: u32 = cp::STARTF_USESTDHANDLES;
     let v = [0, 0x24, 0x28];

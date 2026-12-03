@@ -294,6 +294,9 @@ pub struct CreateProcess {
     pub std_handles: [Handle; 3],
     /// The pseudoconsole attribute's `HPCON`, when present (D655 item 4).
     pub pseudoconsole: Option<u64>,
+    /// `STARTUPINFO.lpReserved2`'s `cbReserved2` bytes, when present
+    /// (D674 item 7): never empty.
+    pub runtime_data: Option<Vec<u8>>,
 }
 
 fn read_units(mem: &dyn GuestMemory, addr: u64, len: u32, max: u32) -> Result<Vec<u16>, NtStatus> {
@@ -344,6 +347,24 @@ fn decode_create_process(mem: &dyn GuestMemory, block: u64) -> Result<CreateProc
     } else {
         None
     };
+    // The runtime data (D674 item 7): 1 to 65,535 bytes; the reserved word
+    // is always 0.
+    if u32_at(cp::RESERVED) != 0 {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    let runtime_data = if flags & cp::FLAG_RUNTIME_DATA != 0 {
+        let len = u32_at(cp::RUNTIME_DATA_LEN);
+        if len == 0 || len > cp::MAX_RUNTIME_DATA {
+            return Err(NtStatus::INVALID_PARAMETER);
+        }
+        let data = u64_at(cp::RUNTIME_DATA);
+        if data == 0 {
+            return Err(NtStatus::ACCESS_VIOLATION);
+        }
+        Some(mem.read_vec(data, len as usize)?)
+    } else {
+        None
+    };
     let std = |i: usize| Handle(u64_at(cp::STD_HANDLES + 8 * i));
     Ok(CreateProcess {
         block: ptr,
@@ -357,6 +378,7 @@ fn decode_create_process(mem: &dyn GuestMemory, block: u64) -> Result<CreateProc
         handle_list,
         std_handles: [std(0), std(1), std(2)],
         pseudoconsole: (flags & cp::FLAG_PSEUDOCONSOLE != 0).then(|| u64_at(cp::PSEUDOCONSOLE)),
+        runtime_data,
     })
 }
 

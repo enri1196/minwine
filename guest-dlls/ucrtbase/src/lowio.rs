@@ -1,6 +1,8 @@
 //! Low-level I/O: the descriptor table over HANDLEs (D105).
 //!
-//! Descriptors 0 to 2 come from the standard handles at process attach.
+//! At process attach the descriptors the creator passed in
+//! `STARTUPINFO.lpReserved2` are installed (D674 item 7, D675 item 8), and
+//! descriptors 0 to 2 that are still closed come from the standard handles.
 //! In text mode (the default) writes turn LF into CR LF, and reads turn
 //! CR LF into LF and stop at Ctrl+Z, which ends a file (a device passes
 //! it on). A bad descriptor is an invalid parameter, then `EBADF`, as in
@@ -12,7 +14,8 @@ use guest_common::ptr;
 
 use crate::errno::{self, EACCES, EBADF, EINVAL, EMFILE, ENOENT, ENOMEM, ENOSPC};
 use crate::imports::{
-    CloseHandle, FlushFileBuffers, GetFileType, GetLastError, GetStdHandle, ReadFile, SetFilePointerEx, WriteFile,
+    CloseHandle, FlushFileBuffers, GetFileType, GetLastError, GetStartupInfoW, GetStdHandle, ReadFile,
+    SetFilePointerEx, WriteFile,
 };
 use crate::invalid;
 
@@ -63,11 +66,38 @@ pub fn type_flags(h: u64) -> u32 {
 
 /// Called from `DLL_PROCESS_ATTACH`.
 pub fn init() {
+    inherit();
     for (fd, which) in [(0usize, -10i32), (1, -11), (2, -12)] {
+        if FDS[fd].flags.load(Ordering::Relaxed) & FOPEN != 0 {
+            continue;
+        }
         let h = GetStdHandle(which as u32);
         if h != 0 && h != INVALID_HANDLE {
             FDS[fd].handle.store(h, Ordering::Relaxed);
             FDS[fd].flags.store(FOPEN | FTEXT | type_flags(h), Ordering::Relaxed);
+        }
+    }
+}
+
+/// Install the descriptors the creator passed (D674 item 7): the table in
+/// `STARTUPINFO.cbReserved2` bytes at `lpReserved2` (`crt::fdinherit`),
+/// read when it is one. Each open entry with a handle other than NULL and
+/// -1 is installed at its index with its flags (those `lowio` knows: `FCRLF`
+/// and `FNOINHERIT` are dropped); the rest stay closed. Indices past the
+/// table's capacity are not read.
+fn inherit() {
+    use crt::fdinherit::Table;
+    // STARTUPINFOW: cbReserved2 is the WORD at 66, lpReserved2 at 72.
+    let mut si = [0u64; 13];
+    GetStartupInfoW(ptr::addr_of(&mut si));
+    let (cb, lp) = ((si[8] >> 16) as u16, si[9]);
+    if cb == 0 || lp == 0 {
+        return;
+    }
+    let Some(table) = Table::parse(ptr::bytes(lp, usize::from(cb))) else { return };
+    for fd in 0..table.count().min(MAX_FDS) {
+        if let Some(e) = table.get(fd) {
+            install(fd as i32, e.handle, u32::from(e.flags));
         }
     }
 }

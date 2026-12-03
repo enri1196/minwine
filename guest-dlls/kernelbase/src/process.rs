@@ -88,6 +88,13 @@ pub extern "system" fn GetStartupInfoW(si: u64) {
     write_u64(si + 24, read_u64(p + pp::WINDOW_TITLE as u64 + 8));
     write_u32(si + 60, ptr::read_u32(p + 0xA4) | STARTF_USESTDHANDLES);
     write_u16(si + 64, ptr::read_u32(p + 0xA8) as u16);
+    // cbReserved2 and lpReserved2: the creator's C runtime data, from
+    // RuntimeData (D674 item 7); 0 and NULL without it.
+    let length = ptr::read_u16(p + pp::RUNTIME_DATA as u64);
+    if length != 0 {
+        write_u16(si + 66, length);
+        write_u64(si + 72, read_u64(p + pp::RUNTIME_DATA as u64 + 8));
+    }
     write_u64(si + 80, read_u64(p + pp::STANDARD_INPUT as u64));
     write_u64(si + 88, read_u64(p + pp::STANDARD_OUTPUT as u64));
     write_u64(si + 96, read_u64(p + pp::STANDARD_ERROR as u64));

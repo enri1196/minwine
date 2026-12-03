@@ -360,6 +360,9 @@ struct Startup {
     resume: Option<Arc<std::os::fd::OwnedFd>>,
     /// The initial `ConsoleFlags` (D654 item 2).
     console_flags: u32,
+    /// An application child's `RuntimeData`, its creator's
+    /// `STARTUPINFO.lpReserved2` bytes (D674 item 7).
+    runtime_data: Option<Vec<u8>>,
 }
 
 /// Run one process with direct in-process NT dispatch (D93). This is not a
@@ -386,6 +389,7 @@ pub fn run(cfg: RunConfig) -> Result<u32, RunError> {
         environment_block: None,
         resume: None,
         console_flags: 0,
+        runtime_data: None,
     };
     let mem = direct_memory()?;
     let gw = Arc::new(InProcessGateway::new(nt_layer, mem, Limits::default()));
@@ -458,6 +462,7 @@ pub fn run_child(
         environment_block: Some(environment_block),
         resume: suspended.then(|| Arc::new(sock)),
         console_flags: boot.console_flags,
+        runtime_data: boot.runtime_data.clone(),
     };
     run_prepared(rt, startup)
 }
@@ -588,6 +593,7 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
         current_directory: cwd,
         console: identity.console,
         console_flags: startup.console_flags,
+        runtime_data: startup.runtime_data.clone(),
     };
     let p = rt.with_vm(|vm| process::build(vm, &spec, &process::ExeInfo::new(&image, base)))?;
     let system = actctx::system_default();
