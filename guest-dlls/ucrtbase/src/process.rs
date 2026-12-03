@@ -727,15 +727,18 @@ fn run_interpreter(
 /// `ComSpec` from `state`'s table of the caller's width; when it is unset,
 /// or its start fails with `ENOENT` or `EACCES`, `cmd.exe` searched for on
 /// `PATH` (which no minwine prefix holds, so `ENOENT`). `errno` and
-/// `_doserrno` are restored before the search.
-fn interpret(state: State, narrow: bool, command: u64, mode: i32, std: Option<&[u64; 3]>) -> Option<i64> {
+/// `_doserrno` are restored before the search. `retry` false (`_popen`,
+/// native run r1 of m9_crtshell and r2 `nocomspec-missing-popen`): a
+/// `ComSpec` that fails to start is the result; only an unset one falls
+/// back.
+fn interpret(state: State, narrow: bool, command: u64, mode: i32, std: Option<&[u64; 3]>, retry: bool) -> Option<i64> {
     let errno_slot = errno::ptd() + state.errno_field();
     let dos_slot = errno::ptd() + state.doserrno_field();
     let saved = (ptr::read_u32(errno_slot), ptr::read_u32(dos_slot));
     if let Some(comspec) = env_value(state, narrow, COMSPEC) {
         let r = run_interpreter(state, comspec, command, mode, false, narrow, std);
         release(comspec);
-        if r.is_some() || !spawn::interpreter_fallback(errno::get_in(state)) {
+        if r.is_some() || !retry || !spawn::interpreter_fallback(errno::get_in(state)) {
             return r;
         }
         ptr::write_u32(errno_slot, saved.0);
@@ -774,7 +777,7 @@ fn run_system(state: State, command: u64, wide: bool) -> i32 {
         let Some(w) = widen(state, command) else { return -1 };
         w
     };
-    let r = interpret(state, !wide, w, P_WAIT, None);
+    let r = interpret(state, !wide, w, P_WAIT, None, true);
     if !wide {
         release(w);
     }
@@ -925,7 +928,7 @@ fn popen_wide(state: State, command: u64, write: bool, text: bool, narrow: bool)
             (std[i], owned[i]) = inheritable_std(i as i32, STD_INPUT_HANDLE - i as u32);
         }
     }
-    let process = interpret(state, narrow, command, P_NOWAIT, Some(&std));
+    let process = interpret(state, narrow, command, P_NOWAIT, Some(&std), false);
     CloseHandle(child);
     for i in 0..3 {
         if owned[i] {

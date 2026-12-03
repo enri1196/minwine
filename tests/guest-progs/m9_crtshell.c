@@ -46,7 +46,9 @@
 //   above; a missing file in an existing directory: system(NULL) 0 with
 //   _doserrno 2. Then a copy of this program named cmd.exe in a directory
 //   on PATH: with ComSpec unset or naming a missing file, system and
-//   _popen find and run it (UCRT's fallback, D676 item 2).
+//   _wsystem find and run it (UCRT's fallback, D676 item 2); _popen does so
+//   only with ComSpec unset (native run r1 of this case: a missing
+//   ComSpec is NULL with EBADF, as r2 nocomspec-missing-popen showed).
 // - twins: a child started with ComSpec naming this program and PATH
 //   empty. _o__wsystem, _o__wpopen, _o__popen and _o__pclose run the
 //   interpreter with the application's errno untouched; after _wputenv
@@ -57,10 +59,13 @@
 //   OS handler (EINVAL).
 // - osnone: a child started with ComSpec unset and PATH empty. _o_system
 //   and _o__wsystem fail with the OS errno ENOENT, _o__popen with EBADF
-//   and the OS handler, the application's errno untouched; then ComSpec
-//   set with SetEnvironmentVariableW only is invisible to system (the
-//   narrow table made at startup: -1, ENOENT) and runs through _wsystem
-//   (the wide table made on first use; r3 sysenv-setenv).
+//   and the OS handler, the application's errno untouched.
+// - split: a fresh child started like osnone that first sets ComSpec with
+//   SetEnvironmentVariableW only: it is invisible to system (the narrow
+//   table made at startup: -1, ENOENT) and runs through _wsystem (the wide
+//   table made on first use; r3 sysenv-setenv). Native run r1 had these
+//   checks after osnone's OS-state wide calls, where _wsystem did not see
+//   the change: when 26100 makes the wide tables is not settled (D680 item 2).
 // No handle values or paths print. The program prints "m9 crtshell: pass"
 // (or "fail") and exits with the number of failures.
 
@@ -476,9 +481,16 @@ static void fam_nocomspec(void) {
                  r);
         check(m, r == 5);
         expect(NULL, L"@interp pfb 6 out");
+        pre();
         FILE *f = _popen("@interp pfb 6 out", "r");
         snprintf(m, sizeof m, "nocomspec fallback %ls _popen", comspecs[round] ? comspecs[round] : L"unset");
-        check(m, f != NULL);
+        // _popen falls back only when ComSpec is unset: one that names a
+        // missing file is NULL, EBADF and the handler (native run r1 of
+        // this case, 47096371227; r2 nocomspec-missing-popen).
+        if (round)
+            check(m, f == NULL && errno == EBADF && ih_count == 1);
+        else
+            check(m, f != NULL);
         if (f) {
             char buf[16];
             size_t n = drain(f, buf, sizeof buf);
@@ -617,15 +629,22 @@ static int osnone_main(void) {
     pre_twin();
     check("osnone _o__wpopen", o_wpopen(L"x", L"w") == NULL && app_untouched() && *o_errno() == EBADF &&
                                    os_ih_count == 1);
-    // r3 sysenv-setenv: SetEnvironmentVariableW alone is invisible to the
-    // narrow table made at startup and seen by the wide table made later.
+    return failures;
+}
+
+/// r3 sysenv-setenv, in a fresh child that has made no other CRT call
+/// first: SetEnvironmentVariableW alone is invisible to the narrow table
+/// made at startup and seen by the wide table made later. Native run r1
+/// (47096371227) of this case ran these checks after osnone's OS-state
+/// wide calls, and there _wsystem did not see the change.
+static int split_main(void) {
     SetEnvironmentVariableW(L"ComSpec", self);
-    check("osnone getenv after SetEnvironmentVariableW", getenv("ComSpec") == NULL);
+    check("split getenv after SetEnvironmentVariableW", getenv("ComSpec") == NULL);
     pre();
-    check("osnone system without the narrow ComSpec", system("@interp ns1 3 std") == -1 && errno == ENOENT);
+    check("split system without the narrow ComSpec", system("@interp ns1 3 std") == -1 && errno == ENOENT);
     expect(self, L"@interp ns2 5 std");
     pre();
-    check("osnone _wsystem with the wide ComSpec", _wsystem(L"@interp ns2 5 std") == 5 && errno == 0);
+    check("split _wsystem with the wide ComSpec", _wsystem(L"@interp ns2 5 std") == 5 && errno == 0);
     return failures;
 }
 
@@ -663,6 +682,8 @@ int main(int argc, char **argv) {
         return twins_main();
     if (argc > 1 && !strcmp(argv[1], "osnone"))
         return osnone_main();
+    if (argc > 1 && !strcmp(argv[1], "split"))
+        return split_main();
     CreateDirectoryW(scr, NULL);
     CreateDirectoryW(empty, NULL);
     CreateDirectoryW(shelldir, NULL);
@@ -676,6 +697,7 @@ int main(int argc, char **argv) {
     fam_child("twins");
     put(L"ComSpec", NULL);
     fam_child("osnone");
+    fam_child("split");
     put(L"ComSpec", comspec);
     put(L"PATH", path);
     RemoveDirectoryW(shelldir);

@@ -1,0 +1,9 @@
+FAIL osnone _wsystem with the wide ComSpec
+interp: ok
+popen: ok
+FAIL nocomspec fallback missing _popen
+nocomspec: fail
+twins: ok
+FAIL osnone child (1)
+osnone: fail
+m9 crtshell: fail

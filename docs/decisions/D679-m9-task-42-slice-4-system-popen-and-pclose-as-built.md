@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-03
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D680
 - **Superseded by:** —
 
 **Decision.** Slice 4 builds D676 item 7's last slice: `system`,

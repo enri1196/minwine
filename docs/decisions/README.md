@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-667 entries: 656 active, 11 superseded.
+668 entries: 657 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -691,6 +691,7 @@ is in `claude.md`, section "Decisions".
 | D676 | M9 Task 42: native probe run r3 applied, and the build slices (amends D675) | active | M9 | — | — | [D676-m9-task-42-native-probe-run-r3-applied-and-the-build-slices-amends-d675.md](D676-m9-task-42-native-probe-run-r3-applied-and-the-build-slices-amends-d675.md) |
 | D677 | M9 Task 42 slice 2: descriptor inheritance as built | active | M9 | D678 | — | [D677-m9-task-42-slice-2-descriptor-inheritance-as-built.md](D677-m9-task-42-slice-2-descriptor-inheritance-as-built.md) |
 | D678 | M9 Task 42 slice 3: spawn, exec, `_cwait`, `_pipe` and modules as built (amends D675 and D677) | active | M9 | — | — | [D678-m9-task-42-slice-3-spawn-exec-cwait-pipe-and-modules-as-built-amends-d675-and-d677.md](D678-m9-task-42-slice-3-spawn-exec-cwait-pipe-and-modules-as-built-amends-d675-and-d677.md) |
-| D679 | M9 Task 42 slice 4: `system`, `_popen` and `_pclose` as built | active | M9 | — | — | [D679-m9-task-42-slice-4-system-popen-and-pclose-as-built.md](D679-m9-task-42-slice-4-system-popen-and-pclose-as-built.md) |
+| D679 | M9 Task 42 slice 4: `system`, `_popen` and `_pclose` as built | active | M9 | D680 | — | [D679-m9-task-42-slice-4-system-popen-and-pclose-as-built.md](D679-m9-task-42-slice-4-system-popen-and-pclose-as-built.md) |
+| D680 | M9 Task 42: native run r1 of m9_crtshell applied (amends D679) | active | M9 | — | — | [D680-m9-task-42-native-run-r1-of-m9-crtshell-applied-amends-d679.md](D680-m9-task-42-native-run-r1-of-m9-crtshell-applied-amends-d679.md) |
 
 <!-- index:end -->
