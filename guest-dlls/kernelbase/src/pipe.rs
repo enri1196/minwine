@@ -10,7 +10,7 @@ use nt_types::NtStatus;
 use nt_types::file::{access as acc, disposition as d, info_class as ic, options as opt, pipe};
 
 use crate::base::{
-    self, FALSE, IoStatusBlock, OBJ_CASE_INSENSITIVE, OBJ_INHERIT, ObjectAttributes, TRUE, UnicodeString, err,
+    self, BuffPtr, FALSE, IoStatusBlock, OBJ_CASE_INSENSITIVE, OBJ_INHERIT, ObjectAttributes, TRUE, UnicodeString, err,
 };
 use crate::imports::{self, HeapBlock};
 
@@ -33,7 +33,7 @@ const DEFAULT_TIMEOUT: i64 = -1_200_000_000;
 
 fn string_of(units: &'static [u16]) -> UnicodeString {
     let len = (2 * (units.len() - 1)) as u16;
-    UnicodeString { length: len, maximum_length: len + 2, buffer: units.as_ptr() as u64 }
+    UnicodeString { length: len, maximum_length: len + 2, buffer: BuffPtr::of(units) }
 }
 
 /// `BOOL CreatePipe(PHANDLE hReadPipe, PHANDLE hWritePipe,

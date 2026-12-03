@@ -82,12 +82,12 @@ pub fn params() -> u64 {
 
 pub use guest_common::heap::process_heap;
 
-pub use nt_types::abi::{IoStatusBlock, ObjectAttributes, UnicodeString};
+pub use nt_types::abi::{BuffPtr, IoStatusBlock, ObjectAttributes, UnicodeString};
 
 /// A `UNICODE_STRING` over the NUL-terminated string at `s` (no copy); an
 /// empty one for NULL.
 pub fn unicode_string(s: u64) -> UnicodeString {
-    if s == 0 { UnicodeString::default() } else { UnicodeString::terminated(s, ptr::wcslen(s)) }
+    if s == 0 { UnicodeString::default() } else { UnicodeString::terminated(BuffPtr::new(s), ptr::wcslen(s)) }
 }
 
 /// An NT path from `RtlDosPathNameToNtPathName_U`, freed on drop.
@@ -104,7 +104,7 @@ impl NtPath {
         let mut p = NtPath { us: UnicodeString::default() };
         let s = imports::RtlDosPathNameToNtPathName_U_WithStatus(dos, addr_of(&mut p.us), 0, 0);
         if s != 0 {
-            p.us.buffer = 0;
+            p.us.buffer = BuffPtr::null();
             return Err(s);
         }
         Ok(p)
@@ -113,7 +113,7 @@ impl NtPath {
 
 impl Drop for NtPath {
     fn drop(&mut self) {
-        if self.us.buffer != 0 {
+        if !self.us.buffer.is_null() {
             imports::RtlFreeUnicodeString(addr_of(&mut self.us));
         }
     }

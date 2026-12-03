@@ -664,7 +664,7 @@ pub extern "system" fn SetFileInformationByHandle(h: u64, class: u32, info: u64,
     let Some(b) = HeapBlock::new(20 + n + 2) else { return fail(err::NOT_ENOUGH_MEMORY) };
     ptr::copy(b.addr(), info, 16);
     write_u32(b.addr() + 16, n as u32);
-    ptr::copy(b.addr() + 20, p.us.buffer, n);
+    ptr::copy(b.addr() + 20, p.us.buffer.addr(), n);
     bool_of(set_info(h, nt, b.addr(), (20 + n) as u32))
 }
 

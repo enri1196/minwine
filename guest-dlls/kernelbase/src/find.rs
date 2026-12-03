@@ -12,7 +12,9 @@ use nt_types::NtStatus;
 use nt_types::file::{access as acc, info_class as ic, options as opt, share};
 use nt_types::layout::{file_directory_information as fdi, file_stream_information as fst};
 
-use crate::base::{self, FALSE, INVALID_HANDLE_VALUE, IoStatusBlock, NtPath, TRUE, UnicodeString, Wide, err, fail};
+use crate::base::{
+    self, BuffPtr, FALSE, INVALID_HANDLE_VALUE, IoStatusBlock, NtPath, TRUE, UnicodeString, Wide, err, fail,
+};
 use crate::imports::{self, HeapBlock};
 
 /// Marks a live find handle.
@@ -176,7 +178,7 @@ pub extern "system" fn FindFirstFileExW(name: u64, level: u32, data: u64, op: u3
     for (i, &c) in out[..tlen].iter().enumerate() {
         write_u16(pat.addr() + 2 * i as u64, c);
     }
-    let mut expr = UnicodeString::counted(pat.addr(), tlen);
+    let mut expr = UnicodeString::counted(BuffPtr::new(pat.addr()), tlen);
     // The state outlives this call (it is the handle, its buffer with it):
     // `close_state` frees them.
     let st = state.into_raw();

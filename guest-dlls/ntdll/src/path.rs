@@ -7,7 +7,7 @@
 //! into a process-heap scratch buffer first (guest buffers may be
 //! unaligned).
 
-use nt_types::abi::{IoStatusBlock, ObjectAttributes, UnicodeString};
+use nt_types::abi::{BuffPtr, IoStatusBlock, ObjectAttributes, UnicodeString};
 use nt_types::file::{OBJ_CASE_INSENSITIVE, access, options, share};
 use nt_types::layout::process_parameters as pp;
 use nt_types::{Handle, NtStatus};
@@ -40,7 +40,7 @@ impl Scratch {
 /// Free the buffer of an NT path string `RtlDosPathNameToNtPathName_U*`
 /// made.
 fn free_nt(nt: UnicodeString) {
-    drop(HeapBlock::from_raw(nt.buffer));
+    drop(HeapBlock::from_raw(nt.buffer.addr()));
 }
 
 /// Copy `n` guest units at `addr` into a scratch buffer.
@@ -59,7 +59,7 @@ fn cwd_string() -> GuestPtr<UnicodeString> {
 
 /// The units of a `UNICODE_STRING`, copied.
 fn copy_string(s: UnicodeString) -> Option<Scratch> {
-    copy_in(s.buffer, usize::from(s.length) / 2)
+    copy_in(s.buffer.addr(), usize::from(s.length) / 2)
 }
 
 /// The current directory's DOS path (with its trailing `\`), copied.
@@ -173,7 +173,11 @@ fn to_nt(name: u64, len: usize, nt: GuestPtr<UnicodeString>, file_part: u64) -> 
     // The caller's, for `RtlFreeUnicodeString`.
     let buf = nt_buf.into_raw();
     copy_out(buf, &mut out, nt_len);
-    nt.write(UnicodeString { length: 2 * nt_len as u16, maximum_length: 2 * nt_len as u16 + 2, buffer: buf });
+    nt.write(UnicodeString {
+        length: 2 * nt_len as u16,
+        maximum_length: 2 * nt_len as u16 + 2,
+        buffer: BuffPtr::new(buf),
+    });
     if file_part != 0
         && let Some(fp) = fp
     {
@@ -258,14 +262,14 @@ pub extern "system" fn RtlGetCurrentDirectory_U(size: u32, buffer: u64) -> u32 {
     let c = cwd_string().read();
     let mut n = usize::from(c.length) / 2;
     // `C:\` keeps its separator; `C:\work\` loses it.
-    if n > 3 && read_u16(c.buffer + 2 * (n as u64 - 1)) == b'\\' as u16 {
+    if n > 3 && GuestPtr::from(c.buffer.add(n - 1)).read() == b'\\' as u16 {
         n -= 1;
     }
     let need = 2 * (n as u32 + 1);
     let r = if need > size {
         need
     } else {
-        ptr::copy(buffer, c.buffer, 2 * n as u64);
+        ptr::copy(buffer, c.buffer.addr(), 2 * n as u64);
         write_u16(buffer + 2 * n as u64, 0);
         2 * n as u32
     };
@@ -279,7 +283,7 @@ pub extern "system" fn RtlGetCurrentDirectory_U(size: u32, buffer: u64) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlSetCurrentDirectory_U(name: GuestPtr<UnicodeString>) -> u32 {
     let s = name.read();
-    let (mut out, f) = match full(s.buffer, usize::from(s.length) / 2) {
+    let (mut out, f) = match full(s.buffer.addr(), usize::from(s.length) / 2) {
         Ok(v) => v,
         Err(e) => return e.to_raw(),
     };
@@ -325,8 +329,8 @@ pub extern "system" fn RtlSetCurrentDirectory_U(name: GuestPtr<UnicodeString>) -
         stubs::NtClose(handle);
         NtStatus::NAME_TOO_LONG
     } else {
-        ptr::copy(c.buffer, dos_addr, 2 * len as u64);
-        write_u16(c.buffer + 2 * len as u64, 0);
+        ptr::copy(c.buffer.addr(), dos_addr, 2 * len as u64);
+        GuestPtr::from(c.buffer.add(len)).write(0);
         field!(cd, UnicodeString.length).write(2 * len as u16);
         let at = params() + pp::CURRENT_DIRECTORY_HANDLE as u64;
         let old = read_u64(at);

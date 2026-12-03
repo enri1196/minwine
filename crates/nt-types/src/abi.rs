@@ -5,11 +5,87 @@
 //! values the rest of minwine reads guest memory with.
 //!
 //! Addresses are `u64`, as everywhere in the guest DLLs: these types
-//! describe memory, they do not own or borrow it.
+//! describe memory, they do not own or borrow it. Who owns a string's
+//! buffer is the API's contract (the caller's literal for
+//! `RtlInitUnicodeString`, the process heap for `RtlCreateUnicodeString`,
+//! the process parameters for `CurrentDirectory`), so an owner is a type
+//! of the code that holds one, around these.
 
+use core::fmt;
+use core::marker::PhantomData;
 use core::mem::{offset_of, size_of};
 
 use crate::layout::{ansi_string, io_status_block, object_attributes, unicode_string};
+
+/// The address of a buffer of `T`s, as a counted string's `Buffer` holds
+/// it: a run of elements whose length is kept elsewhere (the string's
+/// `Length`), where guest-common's `GuestPtr<T>` addresses one value. A
+/// `u64` with the element type; it neither owns nor borrows the buffer,
+/// and may be NULL.
+#[repr(transparent)]
+pub struct BuffPtr<T> {
+    addr: u64,
+    // `fn() -> T`: no `T` owned or borrowed, `Send`/`Sync` as a `u64`.
+    _t: PhantomData<fn() -> T>,
+}
+
+impl<T> BuffPtr<T> {
+    /// The buffer at `addr`.
+    pub const fn new(addr: u64) -> BuffPtr<T> {
+        BuffPtr { addr, _t: PhantomData }
+    }
+
+    /// NULL: no buffer.
+    pub const fn null() -> BuffPtr<T> {
+        BuffPtr::new(0)
+    }
+
+    /// The buffer that holds `elems` (its first element's address).
+    pub fn of(elems: &[T]) -> BuffPtr<T> {
+        BuffPtr::new(elems.as_ptr() as u64)
+    }
+
+    pub const fn addr(self) -> u64 {
+        self.addr
+    }
+
+    pub const fn is_null(self) -> bool {
+        self.addr == 0
+    }
+
+    /// The buffer from element `n` on (`Buffer + n` in C).
+    pub const fn add(self, n: usize) -> BuffPtr<T> {
+        BuffPtr::new(self.addr.wrapping_add((n * size_of::<T>()) as u64))
+    }
+}
+
+impl<T> Clone for BuffPtr<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for BuffPtr<T> {}
+
+impl<T> PartialEq for BuffPtr<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.addr == other.addr
+    }
+}
+
+impl<T> Eq for BuffPtr<T> {}
+
+impl<T> Default for BuffPtr<T> {
+    fn default() -> Self {
+        BuffPtr::null()
+    }
+}
+
+impl<T> fmt::Debug for BuffPtr<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "BuffPtr({:#x})", self.addr)
+    }
+}
 
 /// `UNICODE_STRING`: a counted UTF-16 string, its lengths in bytes.
 #[repr(C)]
@@ -17,7 +93,7 @@ use crate::layout::{ansi_string, io_status_block, object_attributes, unicode_str
 pub struct UnicodeString {
     pub length: u16,
     pub maximum_length: u16,
-    pub buffer: u64,
+    pub buffer: BuffPtr<u16>,
 }
 
 /// The most bytes a `UNICODE_STRING` built here counts: the even maximum
@@ -27,14 +103,14 @@ const MAX_BYTES: usize = 0xFFFC;
 impl UnicodeString {
     /// Over `units` UTF-16 units at `buffer`, with no NUL after them (both
     /// lengths the same).
-    pub const fn counted(buffer: u64, units: usize) -> UnicodeString {
+    pub const fn counted(buffer: BuffPtr<u16>, units: usize) -> UnicodeString {
         let n = min_bytes(units);
         UnicodeString { length: n, maximum_length: n, buffer }
     }
 
     /// Over the NUL-terminated string of `units` units (the NUL not
     /// counted) at `buffer`: `MaximumLength` counts the NUL.
-    pub const fn terminated(buffer: u64, units: usize) -> UnicodeString {
+    pub const fn terminated(buffer: BuffPtr<u16>, units: usize) -> UnicodeString {
         let n = min_bytes(units);
         UnicodeString { length: n, maximum_length: n + 2, buffer }
     }
@@ -52,7 +128,7 @@ const fn min_bytes(units: usize) -> u16 {
 pub struct AnsiString {
     pub length: u16,
     pub maximum_length: u16,
-    pub buffer: u64,
+    pub buffer: BuffPtr<u8>,
 }
 
 /// `OBJECT_ATTRIBUTES` (x64).
@@ -92,6 +168,8 @@ pub struct IoStatusBlock {
 
 // The layouts, against the offsets the rest of minwine uses.
 const _: () = {
+    assert!(size_of::<BuffPtr<u16>>() == 8);
+
     assert!(size_of::<UnicodeString>() == unicode_string::SIZE);
     assert!(offset_of!(UnicodeString, length) == unicode_string::LENGTH);
     assert!(offset_of!(UnicodeString, maximum_length) == unicode_string::MAXIMUM_LENGTH);
@@ -123,13 +201,20 @@ mod tests {
 
     #[test]
     fn unicode_string_lengths_count_bytes_and_cap() {
-        assert_eq!(UnicodeString::counted(0x1000, 5), UnicodeString { length: 10, maximum_length: 10, buffer: 0x1000 });
-        assert_eq!(
-            UnicodeString::terminated(0x1000, 5),
-            UnicodeString { length: 10, maximum_length: 12, buffer: 0x1000 }
-        );
-        assert_eq!(UnicodeString::counted(0, 0x10000).length, 0xFFFC);
-        assert_eq!(UnicodeString::terminated(0, usize::MAX).maximum_length, 0xFFFE);
+        let b = BuffPtr::new(0x1000);
+        assert_eq!(UnicodeString::counted(b, 5), UnicodeString { length: 10, maximum_length: 10, buffer: b });
+        assert_eq!(UnicodeString::terminated(b, 5), UnicodeString { length: 10, maximum_length: 12, buffer: b });
+        assert_eq!(UnicodeString::counted(BuffPtr::null(), 0x10000).length, 0xFFFC);
+        assert_eq!(UnicodeString::terminated(BuffPtr::null(), usize::MAX).maximum_length, 0xFFFE);
+    }
+
+    #[test]
+    fn buff_ptr_steps_by_element() {
+        let b = BuffPtr::<u16>::new(0x1000);
+        assert_eq!(b.add(3).addr(), 0x1006);
+        assert!(BuffPtr::<u8>::default().is_null());
+        let units = [1u16, 2, 3];
+        assert_eq!(BuffPtr::of(&units).addr(), units.as_ptr() as u64);
     }
 
     #[test]

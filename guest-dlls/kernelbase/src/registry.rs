@@ -14,7 +14,9 @@ use guest_common::ptr::{
 use nt_types::registry::{access as ka, key_class as kc, options as ko, value_class as vc, value_type as ty};
 use nt_types::{NtStatus, RawCall, Sysno};
 
-use crate::base::{self, IoStatusBlock, NtPath, OBJ_CASE_INSENSITIVE, OBJ_INHERIT, ObjectAttributes, UnicodeString};
+use crate::base::{
+    self, BuffPtr, IoStatusBlock, NtPath, OBJ_CASE_INSENSITIVE, OBJ_INHERIT, ObjectAttributes, UnicodeString,
+};
 use crate::imports::{self, HeapBlock};
 
 /// Win32 errors these functions return.
@@ -118,7 +120,7 @@ impl Buf {
     }
 
     pub fn us(&self) -> UnicodeString {
-        UnicodeString::counted(self.p(), self.units())
+        UnicodeString::counted(BuffPtr::new(self.p()), self.units())
     }
 }
 
@@ -157,7 +159,7 @@ fn ascii(s: &str) -> Buf {
 
 /// `NtOpenKeyEx(root\name)`.
 pub fn nt_open(root: u64, name: (u64, usize), access: u32, options: u32) -> Result<u64, u32> {
-    let mut us = UnicodeString::counted(name.0, name.1);
+    let mut us = UnicodeString::counted(BuffPtr::new(name.0), name.1);
     let mut oa = ObjectAttributes::new(addr_of(&mut us), OBJ_CASE_INSENSITIVE);
     oa.root_directory = root;
     let mut h = 0u64;
@@ -167,7 +169,7 @@ pub fn nt_open(root: u64, name: (u64, usize), access: u32, options: u32) -> Resu
 
 /// `NtCreateKey(root\name)`, with its disposition.
 fn nt_create(root: u64, name: (u64, usize), access: u32, options: u32, class: u64, sa: u64) -> Result<(u64, u32), u32> {
-    let mut us = UnicodeString::counted(name.0, name.1);
+    let mut us = UnicodeString::counted(BuffPtr::new(name.0), name.1);
     let mut attributes = OBJ_CASE_INSENSITIVE;
     let mut sd = 0;
     if sa != 0 {
@@ -804,7 +806,7 @@ fn clear(h: u64) -> u32 {
             Err(NO_MORE_ENTRIES) => return e::SUCCESS,
             Err(s) => return st(s),
         };
-        let mut us = UnicodeString::counted(b.p() + 12, read_u32(b.p() + 8) as usize / 2);
+        let mut us = UnicodeString::counted(BuffPtr::new(b.p() + 12), read_u32(b.p() + 8) as usize / 2);
         let s = imports::NtDeleteValueKey(h, addr_of(&mut us));
         if s != 0 {
             return st(s);
@@ -1460,7 +1462,7 @@ fn copy_tree(src: u64, dst: u64) -> u32 {
             Err(NO_MORE_ENTRIES) => break,
             Err(s) => return st(s),
         };
-        let mut us = UnicodeString::counted(b.p() + 20, read_u32(b.p() + 16) as usize / 2);
+        let mut us = UnicodeString::counted(BuffPtr::new(b.p() + 20), read_u32(b.p() + 16) as usize / 2);
         let s = imports::NtSetValueKey(
             dst,
             addr_of(&mut us),

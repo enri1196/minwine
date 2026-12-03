@@ -297,8 +297,8 @@ fn path_drive(name: u64) -> Result<u16, u32> {
     if path.us.length < 12 {
         return Err(nt_types::NtStatus::OBJECT_PATH_NOT_FOUND.to_raw());
     }
-    let drive = read_u16(path.us.buffer + 8) & !0x20;
-    if path.us.length >= 12 && matches!(drive, 0x43 | 0x5a) && read_u16(path.us.buffer + 10) == b':' as u16 {
+    let drive = read_u16(path.us.buffer.add(4).addr()) & !0x20;
+    if path.us.length >= 12 && matches!(drive, 0x43 | 0x5a) && read_u16(path.us.buffer.add(5).addr()) == b':' as u16 {
         Ok(drive)
     } else {
         Err(nt_types::NtStatus::OBJECT_PATH_NOT_FOUND.to_raw())

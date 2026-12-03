@@ -60,7 +60,7 @@ use cng::status::*;
 use cng::{fips, object, random, tag};
 use core::sync::atomic::{AtomicU64, Ordering};
 use imports::{self as im, HeapBlock, SecretBlock};
-use nt_types::abi::{IoStatusBlock, ObjectAttributes, UnicodeString};
+use nt_types::abi::{BuffPtr, IoStatusBlock, ObjectAttributes, UnicodeString};
 
 guest_common::dll_entry!();
 
@@ -464,7 +464,7 @@ fn device() -> Result<u64, u32> {
     if h != 0 {
         return Ok(h);
     }
-    let mut name = UnicodeString::counted(CNG_DEVICE.as_ptr() as u64, CNG_DEVICE.len());
+    let mut name = UnicodeString::counted(BuffPtr::of(&CNG_DEVICE), CNG_DEVICE.len());
     let mut oa = ObjectAttributes::new(ptr::addr_of(&mut name), OBJ_CASE_INSENSITIVE);
     let mut iosb = IoStatusBlock::default();
     let mut opened = 0u64;
@@ -548,13 +548,13 @@ pub extern "system" fn BCryptGenRandom(h: u64, buffer: u64, len: u32, flags: u32
 /// The policy's value: 1 if `Enabled` is a nonzero REG_DWORD, else 0 (an
 /// absent key or value included).
 fn fips_policy() -> u8 {
-    let mut key_name = UnicodeString::counted(FIPS_KEY.as_ptr() as u64, FIPS_KEY.len());
+    let mut key_name = UnicodeString::counted(BuffPtr::of(&FIPS_KEY), FIPS_KEY.len());
     let mut oa = ObjectAttributes::new(ptr::addr_of(&mut key_name), OBJ_CASE_INSENSITIVE);
     let mut key = 0u64;
     if im::NtOpenKey(ptr::addr_of(&mut key), KEY_QUERY_VALUE, ptr::addr_of(&mut oa)) != SUCCESS {
         return 0;
     }
-    let mut value = UnicodeString::counted(FIPS_VALUE.as_ptr() as u64, FIPS_VALUE.len());
+    let mut value = UnicodeString::counted(BuffPtr::of(&FIPS_VALUE), FIPS_VALUE.len());
     // KEY_VALUE_PARTIAL_INFORMATION: TitleIndex, Type, DataLength, Data.
     let mut info = [0u8; 32];
     let mut got = 0u32;

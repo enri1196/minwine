@@ -7,7 +7,7 @@ use guest_common::ptr::{self, addr_of, read_u16, read_u64};
 use nt_types::NtStatus;
 use nt_types::layout::process_parameters as pp;
 
-use crate::base::{self, FALSE, UnicodeString, Wide, bool_of, err, fail};
+use crate::base::{self, BuffPtr, FALSE, UnicodeString, Wide, bool_of, err, fail};
 use crate::imports::{self, HeapBlock};
 
 /// `DWORD GetEnvironmentVariableW(LPCWSTR lpName, LPWSTR lpBuffer, DWORD nSize)`: the
@@ -16,7 +16,7 @@ use crate::imports::{self, HeapBlock};
 pub extern "system" fn GetEnvironmentVariableW(name: u64, buffer: u64, size: u32) -> u32 {
     let mut n = base::unicode_string(name);
     let max = (size as u64 * 2).min(0xFFFE) as u16;
-    let mut v = UnicodeString { length: 0, maximum_length: max, buffer };
+    let mut v = UnicodeString { length: 0, maximum_length: max, buffer: BuffPtr::new(buffer) };
     let s = imports::RtlQueryEnvironmentVariable_U(0, addr_of(&mut n), addr_of(&mut v));
     if s == NtStatus::BUFFER_TOO_SMALL.to_raw() {
         return v.length as u32 / 2 + 1;
@@ -172,7 +172,7 @@ pub extern "system" fn SetEnvironmentStringsW(new: u64) -> u32 {
 pub extern "system" fn ExpandEnvironmentStringsW(src: u64, dst: u64, size: u32) -> u32 {
     let mut s = base::unicode_string(src);
     let max = (size as u64 * 2).min(0xFFFE) as u16;
-    let mut d = UnicodeString { length: 0, maximum_length: max, buffer: dst };
+    let mut d = UnicodeString { length: 0, maximum_length: max, buffer: BuffPtr::new(dst) };
     let mut ret = 0u32;
     let st = imports::RtlExpandEnvironmentStrings_U(0, addr_of(&mut s), addr_of(&mut d), addr_of(&mut ret));
     if st != 0 && st != NtStatus::BUFFER_TOO_SMALL.to_raw() {

@@ -343,7 +343,7 @@ fn map_file(path: u64) -> Result<(u64, u64), u32> {
         options::FILE_SYNCHRONOUS_IO_NONALERT | options::FILE_NON_DIRECTORY_FILE,
     );
     // The NT path's buffer, `RtlDosPathNameToNtPathName_U`'s.
-    drop(HeapBlock::from_raw(nt.buffer));
+    drop(HeapBlock::from_raw(nt.buffer.addr()));
     if s != 0 {
         return Err(s);
     }
@@ -395,7 +395,7 @@ fn map_satellite(module: u64, lang: u16) -> Result<(u64, u64), u32> {
         return Err(MUI_FILE_NOT_FOUND);
     }
     let name = GuestPtr::<UnicodeString>::new(e + le::FULL_DLL_NAME as u64).read();
-    let (len, buf) = (usize::from(name.length / 2), name.buffer);
+    let (len, buf) = (usize::from(name.length / 2), name.buffer.addr());
     let mut path = [0u16; 520];
     if len > path.len() {
         return Err(MUI_FILE_NOT_FOUND);
@@ -1146,7 +1146,7 @@ fn file_exists(path: u64) -> bool {
     // FILE_BASIC_INFORMATION: four times, then FileAttributes at 32.
     let mut info = [0u64; 5];
     let s = stubs::NtQueryAttributesFile(addr_of(&mut attrs), addr_of(&mut info));
-    drop(HeapBlock::from_raw(nt.buffer));
+    drop(HeapBlock::from_raw(nt.buffer.addr()));
     s == 0 && info[4] as u32 & 0x10 == 0
 }
 

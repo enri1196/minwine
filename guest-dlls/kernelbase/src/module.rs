@@ -9,7 +9,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, read_u64, write_u16, write_u64};
 use guest_common::sync::SpinLock;
-use nt_types::abi::AnsiString;
+use nt_types::abi::{AnsiString, BuffPtr};
 use nt_types::layout::{ldr_data_table_entry as le, peb};
 
 use crate::base::{self, FALSE, TRUE, UnicodeString, Wide, bool_of, err, fail};
@@ -309,7 +309,7 @@ pub extern "system" fn GetProcAddress(module: u64, name: u64) -> u64 {
     } else {
         // An ANSI_STRING.
         let n = ptr::strlen(name).min(0xFFFE) as u16;
-        let mut a = AnsiString { length: n, maximum_length: n + 1, buffer: name };
+        let mut a = AnsiString { length: n, maximum_length: n + 1, buffer: BuffPtr::new(name) };
         imports::LdrGetProcedureAddress(module, addr_of(&mut a), 0, addr_of(&mut addr))
     };
     if s != 0 {
@@ -338,7 +338,7 @@ pub extern "system" fn GetModuleFileNameW(module: u64, out: u64, size: u32) -> u
         return 0;
     };
     let name = GuestPtr::<UnicodeString>::new(e + le::FULL_DLL_NAME as u64).read();
-    let (len, buf) = (u32::from(name.length) / 2, name.buffer);
+    let (len, buf) = (u32::from(name.length) / 2, name.buffer.addr());
     if size == 0 {
         base::set_error(err::INSUFFICIENT_BUFFER);
         return 0;

@@ -9,7 +9,7 @@ use guest_common::ptr::{self, addr_of};
 use nt_types::NtStatus;
 use nt_types::sync::{event, mutant, semaphore, timer};
 
-use crate::base::{self, FALSE, OBJ_INHERIT, ObjectAttributes, TRUE, UnicodeString, Wide, err};
+use crate::base::{self, BuffPtr, FALSE, OBJ_INHERIT, ObjectAttributes, TRUE, UnicodeString, Wide, err};
 use crate::imports::{self, HeapBlock};
 
 /// `INFINITE`.
@@ -103,7 +103,7 @@ impl ObjectName {
             ptr::write_u16(block.addr() + 2 * i as u64, b as u16);
         }
         ptr::copy(block.addr() + 2 * dir.len() as u64, name + 2 * skip as u64, 2 * (n - skip) as u64);
-        let us = UnicodeString::counted(block.addr(), units);
+        let us = UnicodeString::counted(BuffPtr::new(block.addr()), units);
         Ok(Some(ObjectName { _block: block, us }))
     }
 }

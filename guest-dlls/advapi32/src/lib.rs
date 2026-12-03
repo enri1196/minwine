@@ -479,7 +479,7 @@ impl NtPath {
 
 impl Drop for NtPath {
     fn drop(&mut self) {
-        if self.0.buffer != 0 {
+        if !self.0.buffer.is_null() {
             k::RtlFreeUnicodeString(addr_of(&mut self.0));
         }
     }

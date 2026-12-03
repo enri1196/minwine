@@ -265,8 +265,9 @@ pub unsafe trait Pod: Copy {}
 macro_rules! pod {
     ($($t:ty),* $(,)?) => { $(
         // SAFETY: a primitive integer or float, or an `nt_types::abi`
-        // `#[repr(C)]` struct of integer fields only: every bit pattern of
-        // each field is valid, and its padding is part of no field.
+        // `#[repr(C)]` struct of integer and `BuffPtr` (a `u64`) fields
+        // only: every bit pattern of each field is valid, and its padding
+        // is part of no field.
         unsafe impl Pod for $t {}
     )* };
 }
@@ -281,6 +282,11 @@ pod!(
 
 // SAFETY: an array of `Pod` values is `Pod`.
 unsafe impl<T: Pod, const N: usize> Pod for [T; N] {}
+
+// SAFETY: a `#[repr(transparent)]` `u64` (and a zero-sized marker): any
+// address is a value, NULL and bad ones included, as nothing dereferences
+// it.
+unsafe impl<T> Pod for nt_types::abi::BuffPtr<T> {}
 
 /// The address of a `T` in guest memory: a `u64`, as the ABI passes it,
 /// with the type it points to. It neither owns nor borrows the memory, and
@@ -376,6 +382,13 @@ impl<T: Pod> GuestPtr<T> {
     pub fn write(self, v: T) {
         // SAFETY: guest-pointer contract above; the write is unaligned.
         unsafe { core::ptr::write_unaligned(self.addr as *mut T, v) }
+    }
+}
+
+/// A buffer's first element.
+impl<T> From<nt_types::abi::BuffPtr<T>> for GuestPtr<T> {
+    fn from(b: nt_types::abi::BuffPtr<T>) -> GuestPtr<T> {
+        GuestPtr::new(b.addr())
     }
 }
 

@@ -247,7 +247,7 @@ pub extern "system" fn MoveFileWithProgressW(from: u64, to: u64, progress: u64, 
     ptr::fill(info.addr(), 20, 0);
     ptr::write_u8(info.addr(), (flags & MOVEFILE_REPLACE_EXISTING != 0) as u8);
     write_u32(info.addr() + 16, n as u32);
-    ptr::copy(info.addr() + 20, target.us.buffer, n);
+    ptr::copy(info.addr() + 20, target.us.buffer.addr(), n);
     let s = file::set_info(h, ic::FILE_RENAME_INFORMATION, info.addr(), (20 + n) as u32);
     base::close(h);
     if s == NtStatus::NOT_SAME_DEVICE.to_raw() && flags & MOVEFILE_COPY_ALLOWED != 0 {
