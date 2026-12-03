@@ -1575,6 +1575,7 @@ static DWORD WINAPI thread_ref(void *p) {
 }
 
 typedef BOOL (*dll_seen_fn)(DWORD, HANDLE *, BOOL *, DWORD *);
+typedef BOOL (*dll_stack_fn)(DWORD, LONG *, HANDLE *);
 
 static void threads_family(void) {
     if (ctx_a == INVALID_HANDLE_VALUE || !ctx_a)
@@ -1582,6 +1583,7 @@ static void threads_family(void) {
     // D685: the observer of DLL_THREAD_ATTACH, loaded before any thread.
     HMODULE dll = LoadLibraryW(L"m9_actctx_dll.dll");
     dll_seen_fn dll_seen = dll ? (dll_seen_fn)(void *)GetProcAddress(dll, "actctx_dll_seen") : 0;
+    dll_stack_fn dll_stack = dll ? (dll_stack_fn)(void *)GetProcAddress(dll, "actctx_dll_stack") : 0;
     ULONG_PTR c = 0;
     ActivateActCtx(ctx_a, &c);
     seen_thread = -1;
@@ -1667,6 +1669,31 @@ static void threads_family(void) {
             dec(derr);
             out("\n");
         }
+    }
+    // D686: that thread's activation stack inside DLL_THREAD_ATTACH.
+    head("thread-dll-attach-stack", 0);
+    LONG sv[6] = {0, 0, 0, 0, 0, 0};
+    HANDLE sctx = 0;
+    if (!dll_stack) {
+        out("no-dll\n");
+    } else if (!dll_stack(new_tid, sv, &sctx)) {
+        out("not-called\n");
+    } else {
+        out("stack-null=");
+        dec(sv[0]);
+        out(" frame-null=");
+        dec(sv[1]);
+        out(" depth=");
+        dec(sv[2]);
+        out(" ctx=");
+        out(sv[1] ? "-" : which(sctx));
+        out(" flags=");
+        hex((DWORD)sv[3]);
+        out(" stack-flags=");
+        hex((DWORD)sv[4]);
+        out(" next-cookie-seq=");
+        dec(sv[5]);
+        out("\n");
     }
     // D685: the creator's last reference released while its thread is
     // suspended under the context.
