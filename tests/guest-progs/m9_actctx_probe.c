@@ -1138,6 +1138,26 @@ static void obs_deact(const char *name, DWORD flags, ULONG_PTR cookie) {
     out("\n");
 }
 
+/// One activation stack frame: its Flags, whether ActivationContext is the
+/// handle activated, whether Previous is NULL, and whether the word after
+/// the frame (0x18) holds the cookie ActivateActCtx returned for it.
+static void obs_frame(const char *name, unsigned char *f, HANDLE ctx, ULONG_PTR cookie) {
+    head(name, 0);
+    if (!f) {
+        out("null\n");
+        return;
+    }
+    out("flags=");
+    hex(*(DWORD *)(f + 0x10));
+    out(" ctx-is-handle=");
+    dec(*(HANDLE *)(f + 8) == ctx);
+    out(" prev-null=");
+    dec(*(void **)f == 0);
+    out(" word-0x18-is-cookie=");
+    dec(*(ULONG_PTR *)(f + 0x18) == cookie);
+    out("\n");
+}
+
 static void stack_family(void) {
     ctx_a = create_w("stack-create-a", sizeof(ACTCTXW), 0, ok_path, 0, 0);
     ctx_b = create_w("stack-create-b", sizeof(ACTCTXW), 0, acp_path, 0, 0);
@@ -1155,8 +1175,16 @@ static void stack_family(void) {
     obs_hex("stack-cookie-2", 0, c2);
     obs_current("stack-current-b");
     unsigned char *st = *(unsigned char **)(teb() + TEB_ACTIVATION_CONTEXT_STACK_POINTER);
-    if (st)
+    if (st) {
         obs("stack-next-cookie-seq", 0, *(DWORD *)(st + 0x1C));
+        // The frames ActivateActCtx pushed (b on top of a), as
+        // RTL_ACTIVATION_CONTEXT_STACK_FRAME: Previous 0x0,
+        // ActivationContext 0x8, ULONG Flags 0x10 (D683).
+        unsigned char *fb = *(unsigned char **)st;
+        unsigned char *fa = fb ? *(unsigned char **)fb : 0;
+        obs_frame("stack-frame-b", fb, ctx_b, c2);
+        obs_frame("stack-frame-a", fa, ctx_a, c1);
+    }
     obs_deact("stack-deactivate-b", 0, c2);
     obs_current("stack-current-after-b");
     obs_deact("stack-deactivate-a", 0, c1);
