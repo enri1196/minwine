@@ -3,7 +3,8 @@
 ; built DLL (`cargo xtask check-guest-binaries`). Every direct export needs
 ; an entry in api/status.txt. `Zw* = Nt*` lines are aliases: the same
 ; function under its second name (guest-build emits them as .drectve
-; directives).
+; directives). minwine_call_init_routine is minwine's private export, no
+; Windows API: the runtime calls DllMain(DLL_THREAD_ATTACH) through it (D687).
 LIBRARY ntdll.dll
 EXPORTS
 KiRaiseUserExceptionDispatcher
@@ -477,6 +478,7 @@ _local_unwind
 _setjmp
 _setjmpex
 longjmp
+minwine_call_init_routine
 ZwAlertThreadByThreadId = NtAlertThreadByThreadId
 ZwAlertResumeThread = NtAlertResumeThread
 ZwQueueApcThreadEx = NtQueueApcThreadEx

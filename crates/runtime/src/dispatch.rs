@@ -120,6 +120,9 @@ pub struct Runtime<H: Host> {
     pub(crate) thread_start: AtomicU64,
     /// `ntdll!KiUserExceptionDispatcher`, where guest faults resume (D76).
     pub(crate) exception_dispatcher: AtomicU64,
+    /// `ntdll!minwine_call_init_routine`, minwine's private export that
+    /// calls a `DllMain(DLL_THREAD_ATTACH)` under a frame of NULL (D687).
+    pub(crate) init_routine: AtomicU64,
     /// The exe's `SizeOfStackReserve`, for threads that ask for no size.
     pub(crate) default_stack: AtomicU64,
     /// The `KUSER_SHARED_DATA` clock, kept as long as the process runs.
@@ -237,6 +240,13 @@ pub(crate) fn completion(c: Completion) -> GateResult {
     }
 }
 
+/// Where and how a `DllMain(DLL_THREAD_ATTACH)` is called (D687): through
+/// `via` (`ntdll!minwine_call_init_routine`, which takes the entry first)
+/// when it is known, otherwise `entry` itself.
+fn init_call(via: u64, entry: u64, args: [u64; 3]) -> (u64, Win64CallFrame) {
+    if via == 0 { (entry, args.into()) } else { (via, [entry, args[0], args[1], args[2]].into()) }
+}
+
 /// An NT timeout (`LARGE_INTEGER`: negative is relative in 100 ns units,
 /// positive an absolute system time) as a deadline, `system_time` being
 /// the current system time.
@@ -272,6 +282,7 @@ impl<H: Host> Runtime<H> {
             end: ProcessEnd::default(),
             thread_start: AtomicU64::new(0),
             exception_dispatcher: AtomicU64::new(0),
+            init_routine: AtomicU64::new(0),
             default_stack: AtomicU64::new(0),
             clock: Mutex::new(None),
             platform: OnceLock::new(),
@@ -668,7 +679,9 @@ impl<H: Host> Runtime<H> {
 
     /// Where threads start: `ntdll!RtlUserThreadStart`, if ntdll exports
     /// it (D75). Also notes the exe's default stack reserve, and where
-    /// guest faults resume: `ntdll!KiUserExceptionDispatcher` (D76).
+    /// guest faults resume: `ntdll!KiUserExceptionDispatcher` (D76), and
+    /// what `DLL_THREAD_ATTACH` is called through:
+    /// `ntdll!minwine_call_init_routine` (D687).
     pub fn set_thread_start(&self, stack_reserve: u64) -> Option<u64> {
         self.default_stack.store(stack_reserve, Ordering::Relaxed);
         let ntdll = self.ntdll_entry()?.0;
@@ -678,6 +691,9 @@ impl<H: Host> Runtime<H> {
         };
         if let Some(addr) = export("KiUserExceptionDispatcher") {
             self.exception_dispatcher.store(addr, Ordering::Relaxed);
+        }
+        if let Some(addr) = export("minwine_call_init_routine") {
+            self.init_routine.store(addr, Ordering::Relaxed);
         }
         let addr = export("RtlUserThreadStart")?;
         self.thread_start.store(addr, Ordering::Relaxed);
@@ -733,11 +749,23 @@ impl<H: Host> Runtime<H> {
     }
 
     pub(crate) fn call_step(&self, entry: u64, args: [u64; 3]) -> Result<u32, InitError> {
-        match self.call_guest(entry, &args.into()).map_err(InitError::Host)? {
+        self.call_frame(entry, &args.into())
+    }
+
+    fn call_frame(&self, entry: u64, frame: &Win64CallFrame) -> Result<u32, InitError> {
+        match self.call_guest(entry, frame).map_err(InitError::Host)? {
             GuestReturn::Returned(v) => Ok(IntegerReturn(v).u32()),
             GuestReturn::Exited(code) => Err(InitError::Exit(code)),
             GuestReturn::ThreadExited(code) => Err(InitError::ThreadExit(code)),
         }
+    }
+
+    /// A module's `DllMain(DLL_THREAD_ATTACH)`, `entry(args)`: through
+    /// `ntdll!minwine_call_init_routine` when ntdll exports it (D687),
+    /// otherwise directly.
+    pub(crate) fn call_thread_attach(&self, entry: u64, args: [u64; 3]) -> Result<u32, InitError> {
+        let (at, frame) = init_call(self.init_routine.load(Ordering::Relaxed), entry, args);
+        self.call_frame(at, &frame)
     }
 
     /// Initialize modules: for each, its TLS callbacks (with a NULL

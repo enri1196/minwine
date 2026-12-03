@@ -321,6 +321,13 @@ user address (D42).
   initialization order under the loader lock (unless created with
   `THREAD_CREATE_FLAGS_SKIP_THREAD_ATTACH`, or the module disabled thread
   calls), then enters `ntdll!RtlUserThreadStart(start, argument)`.
+- Each `DllMain(DLL_THREAD_ATTACH)` is called through ntdll's private
+  export `BOOL minwine_call_init_routine(Entry, Base, Reason, Reserved)`
+  (D687), which the runtime finds next to `RtlUserThreadStart`: on a thread
+  that has an activation stack it pushes a frame with context NULL and
+  `Flags` 0x20 (no cookie sequence taken), calls
+  `Entry(Base, Reason, Reserved)`, and pops that frame and any left above
+  it. Without the export the runtime calls `DllMain` directly.
 - `RtlExitUserThread(status)` ends the process if the caller is the last
   thread (`ThreadAmILastThread`), else runs the thread's FLS callbacks,
   `LdrShutdownThread` (`DLL_THREAD_DETACH` in reverse order, then the TLS

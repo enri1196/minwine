@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-674 entries: 663 active, 11 superseded.
+675 entries: 664 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -339,7 +339,7 @@ is in `claude.md`, section "Decisions".
 | D312 | Synchronous transfers skip the request table, and guest copies take fewer leases (amends D95, D255, D92, D106, D302) | active | M9 | — | — | [D312-synchronous-transfers-skip-the-request-table-and-guest-copies-take-fewer-leases.md](D312-synchronous-transfers-skip-the-request-table-and-guest-copies-take-fewer-leases.md) |
 | D313 | M9 Task 20: manifest parsing with xmlparser, its limits, and the compiled context format | active | M9 | D319 | — | [D313-m9-task-20-manifest-parsing-with-xmlparser-limits-and-the-compiled-context-format.md](D313-m9-task-20-manifest-parsing-with-xmlparser-limits-and-the-compiled-context-format.md) |
 | D314 | M9 Task 20: the process manifest, version, code page and DPI at startup (amends D59, D48) | active | M9 | D595 | — | [D314-m9-task-20-the-process-manifest-version-code-page-and-dpi-at-startup-amends-d59-d48.md](D314-m9-task-20-the-process-manifest-version-code-page-and-dpi-at-startup-amends-d59-d48.md) |
-| D315 | M9 Task 20: activation contexts: handles, stacks, cookies and inheritance | active | M9 | D685 | — | [D315-m9-task-20-activation-contexts-handles-stacks-cookies-and-inheritance.md](D315-m9-task-20-activation-contexts-handles-stacks-cookies-and-inheritance.md) |
+| D315 | M9 Task 20: activation contexts: handles, stacks, cookies and inheritance | active | M9 | D685, D687 | — | [D315-m9-task-20-activation-contexts-handles-stacks-cookies-and-inheritance.md](D315-m9-task-20-activation-contexts-handles-stacks-cookies-and-inheritance.md) |
 | D316 | M9 Task 20: the built-in assembly store and dependency resolution | active | M9 | D605 | — | [D316-m9-task-20-the-built-in-assembly-store-and-dependency-resolution.md](D316-m9-task-20-the-built-in-assembly-store-and-dependency-resolution.md) |
 | D317 | Per-case observation files for native evidence shared by several cases | active | M9 | — | — | [D317-per-case-observation-files-for-native-evidence-shared-by-several-cases.md](D317-per-case-observation-files-for-native-evidence-shared-by-several-cases.md) |
 | D318 | M9 Task 21: the COM runtime: DLLs, apartments, memory and GUID text | active | M9 | — | — | [D318-m9-task-21-the-com-runtime-dlls-apartments-memory-and-guid-text.md](D318-m9-task-21-the-com-runtime-dlls-apartments-memory-and-guid-text.md) |
@@ -698,6 +698,7 @@ is in `claude.md`, section "Decisions".
 | D683 | Step 7 audit defects fixed: guest memory borrows, Windows layouts and copied activation contexts | active | M9 | D684 | — | [D683-step-7-audit-defects-fixed-guest-memory-borrows-windows-layouts-and-copied-activation-contexts.md](D683-step-7-audit-defects-fixed-guest-memory-borrows-windows-layouts-and-copied-activation-contexts.md) |
 | D684 | Activation frame Flags are 0x28, as Windows writes them (native run r4) | active | M9 | — | — | [D684-activation-frame-flags-are-0x28-as-windows-writes-them-native-run-r4.md](D684-activation-frame-flags-are-0x28-as-windows-writes-them-native-run-r4.md) |
 | D685 | A new thread's inherited activation frame owns its reference, and a thread's activation stack is freed at exit | active | M9 | D686 | — | [D685-a-new-thread-s-inherited-activation-frame-owns-its-reference-and-a-thread-s-activation-stack-is-freed-at-exit.md](D685-a-new-thread-s-inherited-activation-frame-owns-its-reference-and-a-thread-s-activation-stack-is-freed-at-exit.md) |
-| D686 | A new thread's inherited frame and stack, as Windows shows them (native run r5) | active | M9 | — | — | [D686-a-new-thread-s-inherited-frame-and-stack-as-windows-shows-them-native-run-r5.md](D686-a-new-thread-s-inherited-frame-and-stack-as-windows-shows-them-native-run-r5.md) |
+| D686 | A new thread's inherited frame and stack, as Windows shows them (native run r5) | active | M9 | D687 | — | [D686-a-new-thread-s-inherited-frame-and-stack-as-windows-shows-them-native-run-r5.md](D686-a-new-thread-s-inherited-frame-and-stack-as-windows-shows-them-native-run-r5.md) |
+| D687 | DLL_THREAD_ATTACH runs under a NULL activation frame (native run r6) | active | M9 | — | — | [D687-dll-thread-attach-runs-under-a-null-activation-frame-native-run-r6.md](D687-dll-thread-attach-runs-under-a-null-activation-frame-native-run-r6.md) |
 
 <!-- index:end -->

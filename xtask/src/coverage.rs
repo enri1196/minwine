@@ -146,6 +146,13 @@ pub struct Model {
     load_errors: Vec<String>,
 }
 
+/// minwine's private exports (`minwine_*`, D687): no Windows API, so no
+/// reference list holds them and no coverage count includes them; they
+/// still need a status line.
+fn is_private(name: &str) -> bool {
+    name.starts_with("minwine_")
+}
+
 pub fn is_contract(dll: &str) -> bool {
     dll.starts_with("api-ms-") || dll.starts_with("ext-ms-")
 }
@@ -577,7 +584,7 @@ pub fn check(m: &Model, strict: bool) -> Vec<String> {
                 }
             }
             let ordinal_only = m.ordinal_only.contains(&(dll.clone(), name.clone()));
-            if has_ref && !ordinal_only && !m.reference[dll].contains(name) {
+            if has_ref && !ordinal_only && !is_private(name) && !m.reference[dll].contains(name) {
                 errs.push(format!("{}: {dll} {name} is not in the reference list (typo?)", g.def_path.display()));
             }
         }
@@ -910,6 +917,16 @@ mod tests {
         assert!(check(&m, false).iter().any(|e| e.contains("NtOrdinalOnly is not in the reference list")));
         m.ordinal_only.insert(("ntdll.dll".into(), "NtOrdinalOnly".into()));
         assert!(!check(&m, false).iter().any(|e| e.contains("NtOrdinalOnly")));
+
+        // A private export (D687) needs a status line but no reference
+        // name.
+        m.guest.get_mut("ntdll.dll").unwrap().exports.insert("minwine_private".into(), None);
+        assert!(check(&m, false).iter().any(|e| e.contains("minwine_private has no entry")));
+        m.status.insert(
+            ("ntdll.dll".into(), "minwine_private".into()),
+            StatusEntry { status: Status::Partial, tests: vec![], line: 11 },
+        );
+        assert!(!check(&m, false).iter().any(|e| e.contains("minwine_private")));
     }
 
     #[test]

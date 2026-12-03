@@ -2816,6 +2816,7 @@ ntdll.dll RtlQueryActivationContextApplicationSettings partial  tests=conformanc
 ntdll.dll RtlQueryInformationActivationContext         partial  tests=conformance:m9_actctx,manifest::tests   # classes 1, 2, 3, 5, 6; module contexts are the process default (D315)
 ntdll.dll RtlReleaseActivationContext                  partial  tests=conformance:m9_actctx,manifest::tests
 ntdll.dll RtlZombifyActivationContext                  partial  tests=conformance:m9_actctx,manifest::tests
+ntdll.dll minwine_call_init_routine                    partial  tests=conformance:k32_tlsthreads,conformance:m9_actctx   # private (D687): the runtime calls DllMain(DLL_THREAD_ATTACH) through it, under a frame of NULL with Flags 0x20 on a thread that has an activation stack; partial: a private hook
 kernelbase.dll ActivateActCtx                          partial  tests=conformance:m9_actctx
 kernelbase.dll AddRefActCtx                            partial  tests=conformance:m9_actctx
 kernelbase.dll CreateActCtxA                           partial  tests=conformance:m9_actctx   # kernel32's on Windows; here forwarded to kernelbase (D315)

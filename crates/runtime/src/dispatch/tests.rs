@@ -120,6 +120,16 @@ fn routes_broker_calls_and_process_exit() {
     assert_eq!(t.call(exit), GateResult::Exit(7));
 }
 
+/// D687: `DLL_THREAD_ATTACH` goes through ntdll's init routine, the entry
+/// first, when ntdll exports it; otherwise straight to the entry.
+#[test]
+fn thread_attach_calls_through_the_init_routine_when_known() {
+    let (at, frame) = init_call(0, 0x1000, [0x2000, 2, 0]);
+    assert_eq!((at, frame.arguments()), (0x1000, &[0x2000, 2, 0][..]));
+    let (at, frame) = init_call(0x3000, 0x1000, [0x2000, 2, 0]);
+    assert_eq!((at, frame.arguments()), (0x3000, &[0x1000, 0x2000, 2, 0][..]));
+}
+
 #[test]
 fn routes_local_calls_to_the_va_manager() {
     let t = T::new("local");

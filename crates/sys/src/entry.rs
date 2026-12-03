@@ -176,6 +176,14 @@ impl From<[u64; 3]> for Win64CallFrame {
     }
 }
 
+impl From<[u64; 4]> for Win64CallFrame {
+    fn from(args: [u64; 4]) -> Self {
+        let mut slots = [0; 16];
+        slots[..4].copy_from_slice(&args);
+        Self { slots, fp: [0; 4], count: 4 }
+    }
+}
+
 const _: () = {
     assert!(core::mem::offset_of!(Win64CallFrame, fp) == 128);
     assert!(core::mem::offset_of!(Win64CallFrame, count) == 160);

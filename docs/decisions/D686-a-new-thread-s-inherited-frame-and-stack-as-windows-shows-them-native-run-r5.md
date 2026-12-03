@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-03
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D687
 - **Superseded by:** —
 
 **Decision.** Amends D685, whose mechanism was minwine's choice when no run

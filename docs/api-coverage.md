@@ -58,7 +58,9 @@ cargo xtask api-status --corpus tests/corpus/bin --top 50
 - an export name is not in the reference list for that DLL (usually a
   typo). DLLs with no reference list must be declared with `noref`; a real
   export the generated list lacks is added with `ref <dll> <name>` in
-  `api/scope.txt`, citing the program that imports it (D120);
+  `api/scope.txt`, citing the program that imports it (D120); minwine's
+  private exports, named `minwine_*`, need no reference name and count in
+  no coverage figure (D687);
 - `tested` lists no tests;
 - a forwarder points to a DLL that isn't ours;
 - an `nt-types` syscall is not a real syscall of the target build;

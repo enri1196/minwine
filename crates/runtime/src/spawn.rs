@@ -275,8 +275,9 @@ impl<H: Host> Runtime<H> {
             for &cb in &s.callbacks {
                 self.call_step(cb, [s.base, DLL_THREAD_ATTACH, 0])?;
             }
+            // Under a frame of NULL (D687); TLS callbacks are not observed.
             if let Some(entry) = s.entry {
-                self.call_step(entry, [s.base, DLL_THREAD_ATTACH, 0])?;
+                self.call_thread_attach(entry, [s.base, DLL_THREAD_ATTACH, 0])?;
             }
         }
         Ok(())

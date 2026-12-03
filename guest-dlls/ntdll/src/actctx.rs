@@ -8,7 +8,8 @@
 //! `TEB.ActivationContextStackPointer`; an activation frame holds no
 //! reference (run r1), except a new thread's inherited frame, which owns
 //! the one its creator took (D685). `RtlFreeThreadActivationContextStack`
-//! frees a thread's stack when it exits.
+//! frees a thread's stack when it exits. A `DllMain(DLL_THREAD_ATTACH)`
+//! runs under a frame of NULL (D687), through `minwine_call_init_routine`.
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
@@ -64,6 +65,10 @@ mod fr {
     /// reference"; 0x2 is written as observed and gives no behaviour.
     pub const RELEASE_ON_DEACTIVATION: u32 = 0x1;
     pub const NO_DEACTIVATE: u32 = 0x2;
+    /// Windows' `Flags` of the frame of NULL on top while a DLL's
+    /// `DllMain(DLL_THREAD_ATTACH)` runs (native run r6, D687). phnt names
+    /// no 0x20 bit; written as observed, it gives no behaviour.
+    pub const INIT_ROUTINE: u32 = 0x20;
     /// Windows' frame ends here.
     pub const HEADER: u64 = 0x18;
     /// minwine's: the cookie `push` returned for this frame.
@@ -332,6 +337,70 @@ fn free_frame(f: u64) {
         release(read_u64(f + fr::CTX));
     }
     drop(HeapBlock::from_raw(f));
+}
+
+/// Push the frame a `DllMain(DLL_THREAD_ATTACH)` runs under (native run r6,
+/// D687) on the calling thread's stack: context NULL, `Flags` 0x20, cookie
+/// word 0 (no cookie can pop it), no reference, and no cookie sequence
+/// taken. Only on a thread that has a stack already (D687: a thread with
+/// none is not observed and keeps minwine's call without a frame). The
+/// stack and the frame, or `None` when nothing was pushed.
+fn push_init_frame() -> Option<(u64, u64)> {
+    let s = read_u64(ptr::teb() + t::ACTIVATION_CONTEXT_STACK_POINTER as u64);
+    if s == 0 {
+        return None;
+    }
+    let frame = HeapBlock::new(fr::SIZE)?;
+    let f = frame.addr();
+    write_u64(f + fr::PREV, read_u64(s + st::ACTIVE));
+    write_u64(f + fr::CTX, 0);
+    write_u32(f + fr::FLAGS, fr::INIT_ROUTINE);
+    write_u32(f + fr::FLAGS + 4, 0);
+    write_u64(f + fr::COOKIE, 0);
+    // The stack's until `pop_init_frame` (or the stack's end).
+    write_u64(s + st::ACTIVE, frame.into_raw());
+    Some((s, f))
+}
+
+/// Take frame `f` that `push_init_frame` put on stack `s` off it, by
+/// identity, with any frame the routine left above it (D687: popped,
+/// releasing what they own, without raising). Nothing when the thread's
+/// stack is no longer `s` or `f` is no longer on it: the routine freed
+/// the stack, and the frame with it.
+fn pop_init_frame(s: u64, f: u64) {
+    if read_u64(ptr::teb() + t::ACTIVATION_CONTEXT_STACK_POINTER as u64) != s {
+        return;
+    }
+    let mut g = read_u64(s + st::ACTIVE);
+    while g != 0 && g != f {
+        g = read_u64(g + fr::PREV);
+    }
+    if g == 0 {
+        return;
+    }
+    loop {
+        let top = read_u64(s + st::ACTIVE);
+        write_u64(s + st::ACTIVE, read_u64(top + fr::PREV));
+        free_frame(top);
+        if top == f {
+            return;
+        }
+    }
+}
+
+/// `BOOL minwine_call_init_routine(PDLL_INIT_ROUTINE Entry, PVOID Base, ULONG Reason,
+/// PVOID Reserved)`: minwine's private export, no Windows API. The runtime
+/// calls each module's `DllMain(DLL_THREAD_ATTACH)` through it (D687): the
+/// frame of NULL pushed, `Entry(Base, Reason, Reserved)` called as
+/// `BOOL WINAPI (HINSTANCE, DWORD, LPVOID)`, the frame popped; its `BOOL`.
+#[unsafe(no_mangle)]
+pub extern "system" fn minwine_call_init_routine(entry: u64, base: u64, reason: u32, reserved: u64) -> u32 {
+    let frame = push_init_frame();
+    let ok = ptr::GuestFn::<extern "system" fn(u64, u32, u64) -> u32>::new(entry).call((base, reason, reserved));
+    if let Some((s, f)) = frame {
+        pop_init_frame(s, f);
+    }
+    ok
 }
 
 // ------------------------------------------------------------ exports
