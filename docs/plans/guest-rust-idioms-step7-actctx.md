@@ -165,7 +165,8 @@ until the thread's stack is freed (D685).
 
 ## 4. The D entry, written first
 
-One D entry for the area, before the first code commit. It states:
+One D entry for the area, before the first code commit. It cites D688
+(step 7's rules) and adds only what is specific to this area. It states:
 1. **The layouts and their readers.** `ActivationContextStack`,
    `RtlActivationContextStackFrame` and minwine's `Frame` are read by
    programs through the TEB, and their sizes are asserted (0x28, 0x18,

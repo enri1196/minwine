@@ -209,7 +209,8 @@ written first.
    Its part 2 covers the layouts defined or handled in `crates/` (shared
    no_std crates, host crates and their byte buffers), which part 1
    missed, and corrects rulings 5 (packed SDK headers, one definition for
-   both sides) and 8.
+   both sides) and 8. D688 settles the rulings of both parts and is
+   the step's D entry.
 
 Steps 2 to 4 are small and unblock everything else. Step 7 is most of the
 effort.

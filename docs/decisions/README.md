@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-675 entries: 664 active, 11 superseded.
+676 entries: 665 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -694,11 +694,12 @@ is in `claude.md`, section "Decisions".
 | D679 | M9 Task 42 slice 4: `system`, `_popen` and `_pclose` as built | active | M9 | D680 | — | [D679-m9-task-42-slice-4-system-popen-and-pclose-as-built.md](D679-m9-task-42-slice-4-system-popen-and-pclose-as-built.md) |
 | D680 | M9 Task 42: native run r1 of m9_crtshell applied (amends D679) | active | M9 | — | — | [D680-m9-task-42-native-run-r1-of-m9-crtshell-applied-amends-d679.md](D680-m9-task-42-native-run-r1-of-m9-crtshell-applied-amends-d679.md) |
 | D681 | M9 Task 42 close-out: CRT process, pipe and interpreter wrappers | active | M9 | — | — | [D681-m9-task-42-close-out-crt-process-pipe-and-interpreter-wrappers.md](D681-m9-task-42-close-out-crt-process-pipe-and-interpreter-wrappers.md) |
-| D682 | Idiomatic Rust in the guest DLLs: typed owners, shared crates and checked rules (amends D14, D623) | active | M9 | — | — | [D682-idiomatic-rust-in-the-guest-dlls-typed-owners-shared-crates-and-checked-rules.md](D682-idiomatic-rust-in-the-guest-dlls-typed-owners-shared-crates-and-checked-rules.md) |
+| D682 | Idiomatic Rust in the guest DLLs: typed owners, shared crates and checked rules (amends D14, D623) | active | M9 | D688 | — | [D682-idiomatic-rust-in-the-guest-dlls-typed-owners-shared-crates-and-checked-rules.md](D682-idiomatic-rust-in-the-guest-dlls-typed-owners-shared-crates-and-checked-rules.md) |
 | D683 | Step 7 audit defects fixed: guest memory borrows, Windows layouts and copied activation contexts | active | M9 | D684 | — | [D683-step-7-audit-defects-fixed-guest-memory-borrows-windows-layouts-and-copied-activation-contexts.md](D683-step-7-audit-defects-fixed-guest-memory-borrows-windows-layouts-and-copied-activation-contexts.md) |
 | D684 | Activation frame Flags are 0x28, as Windows writes them (native run r4) | active | M9 | — | — | [D684-activation-frame-flags-are-0x28-as-windows-writes-them-native-run-r4.md](D684-activation-frame-flags-are-0x28-as-windows-writes-them-native-run-r4.md) |
 | D685 | A new thread's inherited activation frame owns its reference, and a thread's activation stack is freed at exit | active | M9 | D686 | — | [D685-a-new-thread-s-inherited-activation-frame-owns-its-reference-and-a-thread-s-activation-stack-is-freed-at-exit.md](D685-a-new-thread-s-inherited-activation-frame-owns-its-reference-and-a-thread-s-activation-stack-is-freed-at-exit.md) |
 | D686 | A new thread's inherited frame and stack, as Windows shows them (native run r5) | active | M9 | D687 | — | [D686-a-new-thread-s-inherited-frame-and-stack-as-windows-shows-them-native-run-r5.md](D686-a-new-thread-s-inherited-frame-and-stack-as-windows-shows-them-native-run-r5.md) |
 | D687 | DLL_THREAD_ATTACH runs under a NULL activation frame (native run r6) | active | M9 | — | — | [D687-dll-thread-attach-runs-under-a-null-activation-frame-native-run-r6.md](D687-dll-thread-attach-runs-under-a-null-activation-frame-native-run-r6.md) |
+| D688 | Typed guest memory: the rules of step 7, in guest-dlls and crates (amends D682) | active | M9 | — | — | [D688-typed-guest-memory-the-rules-of-step-7-in-guest-dlls-and-crates.md](D688-typed-guest-memory-the-rules-of-step-7-in-guest-dlls-and-crates.md) |
 
 <!-- index:end -->

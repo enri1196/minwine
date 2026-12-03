@@ -105,6 +105,8 @@ the program's `pbKeyObject`.
 
 ## 3. Rulings needed before migration
 
+**Settled by D688** (2026-12-03), together with part 2's §P2.3.
+
 The audit found places where §2.3's "private layouts become ordinary Rust
 structs" would break D14 or change what a program sees. The D entry for
 step 7 should settle these. Each item gives the recommendation.
@@ -1456,6 +1458,9 @@ code:
   constants anyway (§I).
 
 ## P2.3 Changes to part 1's rulings, and new ones
+
+**Settled by D688** (2026-12-03), which also decides where the audio
+formats live (`nt-types`).
 
 **Ruling 5, corrected: packed SDK structures.** Every SDK header behind
 the audio layouts is `#pragma pack(1)`: XAudio2, XAPO, X3DAudio,
