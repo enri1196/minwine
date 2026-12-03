@@ -7,36 +7,8 @@
 //! broker validates everything (plan §8). On a host `cargo check` there is
 //! no ntdll to link, so the wrappers are compiled to a fail-fast there.
 
-macro_rules! ntdll {
-    ($( fn $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty; )*) => {
-        #[cfg(windows)]
-        mod raw {
-            #[link(name = "minwine_ntdll", kind = "dylib")]
-            unsafe extern "system" {
-                $( pub fn $name($($arg: $ty),*) -> $ret; )*
-            }
-        }
-        $(
-            #[allow(clippy::too_many_arguments)]
-            pub fn $name($($arg: $ty),*) -> $ret {
-                #[cfg(windows)]
-                {
-                    // SAFETY: an ntdll export with this exact signature
-                    // (see the ntdll source); every argument is a plain
-                    // integer or a guest pointer passed through.
-                    unsafe { raw::$name($($arg),*) }
-                }
-                #[cfg(not(windows))]
-                {
-                    let _ = ($($arg,)*);
-                    guest_common::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED)
-                }
-            }
-        )*
-    };
-}
-
-ntdll! {
+guest_common::imports! {
+    "minwine_ntdll", raw;
     fn LdrAccessResource(base: u64, entry: u64, data: u64, size: u64) -> u32;
     fn RtlActivateActivationContext(flags: u32, h: u64, cookie: u64) -> u32;
     fn RtlAddRefActivationContext(h: u64) -> ();

@@ -8,36 +8,7 @@
 //! integers and guest pointers (numbers). On a host `cargo check` there is
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
-macro_rules! imports {
-    ($lib:literal, $raw:ident; $( fn $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty; )*) => {
-        #[cfg(windows)]
-        mod $raw {
-            #[link(name = $lib, kind = "dylib")]
-            unsafe extern "system" {
-                $( pub fn $name($($arg: $ty),*) -> $ret; )*
-            }
-        }
-        $(
-            #[allow(clippy::too_many_arguments)]
-            pub fn $name($($arg: $ty),*) -> $ret {
-                #[cfg(windows)]
-                {
-                    // SAFETY: an export of our own DLL with this exact
-                    // signature (see its source); every argument is a
-                    // plain integer or a guest pointer passed through.
-                    unsafe { $raw::$name($($arg),*) }
-                }
-                #[cfg(not(windows))]
-                {
-                    let _ = ($($arg,)*);
-                    guest_common::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED)
-                }
-            }
-        )*
-    };
-}
-
-imports! { "minwine_ntdll", raw_ntdll;
+guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlRaiseException(record: u64) -> ();
     fn RtlAllocateHeap(heap: u64, flags: u32, size: u64) -> u64;
     fn RtlFreeHeap(heap: u64, flags: u32, ptr: u64) -> u8;
@@ -48,7 +19,7 @@ imports! { "minwine_ntdll", raw_ntdll;
     fn RtlLeaveCriticalSection(cs: u64) -> u32;
 }
 
-imports! { "minwine_kernelbase", raw_kernelbase;
+guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetSystemTimeAsFileTime(time: u64) -> ();
     fn GetProcessHeap() -> u64;
     fn GetLastError() -> u32;

@@ -5,40 +5,11 @@
 //! integers and guest pointers (numbers). On a host `cargo check` there is
 //! nothing to link, so the wrappers are compiled to a fail-fast there.
 
-macro_rules! imports {
-    ($lib:literal, $raw:ident; $( fn $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty; )*) => {
-        #[cfg(windows)]
-        mod $raw {
-            #[link(name = $lib, kind = "dylib")]
-            unsafe extern "system" {
-                $( pub fn $name($($arg: $ty),*) -> $ret; )*
-            }
-        }
-        $(
-            #[allow(clippy::too_many_arguments, dead_code)]
-            pub fn $name($($arg: $ty),*) -> $ret {
-                #[cfg(windows)]
-                {
-                    // SAFETY: an export of our own DLL with this exact
-                    // signature (see its source); every argument is a
-                    // plain integer or a guest pointer passed through.
-                    unsafe { $raw::$name($($arg),*) }
-                }
-                #[cfg(not(windows))]
-                {
-                    let _ = ($($arg,)*);
-                    guest_common::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED)
-                }
-            }
-        )*
-    };
-}
-
-imports! { "minwine_ntdll", raw_ntdll;
+guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn NtQueryKey(key: u64, class: u32, buf: u64, len: u32, result: u64) -> u32;
 }
 
-imports! { "minwine_kernelbase", raw_kernelbase;
+guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn RegOpenKeyExW(key: u64, sub: u64, options: u32, sam: u32, out: u64) -> u32;
     fn RegCreateKeyExW(key: u64, sub: u64, reserved: u32, class: u64, options: u32, sam: u32, sa: u64, out: u64, disp: u64) -> u32;
     fn RegOpenCurrentUser(sam: u32, out: u64) -> u32;
@@ -64,13 +35,13 @@ imports! { "minwine_kernelbase", raw_kernelbase;
     fn LocalFree(mem: u64) -> u64;
 }
 
-imports! { "minwine_combase", raw_combase;
+guest_common::imports! { "minwine_combase", raw_combase;
     fn CoTaskMemAlloc(size: u64) -> u64;
     fn CoTaskMemFree(p: u64) -> ();
     fn CoGetApartmentType(ty: u64, qualifier: u64) -> u32;
 }
 
-imports! { "minwine_user32", raw_user32;
+guest_common::imports! { "minwine_user32", raw_user32;
     fn IsWindow(hwnd: u64) -> u32;
     fn GetWindowLongPtrW(hwnd: u64, index: i32) -> u64;
     fn SetWindowLongPtrW(hwnd: u64, index: i32, value: u64) -> u64;
