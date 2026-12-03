@@ -13,6 +13,7 @@ use crate::imports::{FlsAlloc, FlsGetValue, FlsSetValue, GetLastError, RtlAlloca
 
 pub const ENOENT: i32 = 2;
 pub const EBADF: i32 = 9;
+pub const ECHILD: i32 = 10;
 pub const ENOMEM: i32 = 12;
 pub const EACCES: i32 = 13;
 pub const EINVAL: i32 = 22;

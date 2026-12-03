@@ -398,6 +398,14 @@ fn build_environment(wide: bool) -> Option<u64> {
     if block == 0 {
         return None;
     }
+    let table = build_environment_from(block, wide);
+    FreeEnvironmentStringsW(block);
+    table
+}
+
+/// [`build_environment`] from the OS block `block`, which stays the
+/// caller's.
+fn build_environment_from(block: u64, wide: bool) -> Option<u64> {
     let mut n = 0u64;
     for_each_os_string(block, |_, _| {
         n += 1;
@@ -405,7 +413,6 @@ fn build_environment(wide: bool) -> Option<u64> {
     });
     let table = heap::alloc(8 * (n + 1), true);
     if table == 0 {
-        FreeEnvironmentStringsW(block);
         return None;
     }
     let mut i = 0u64;
@@ -431,7 +438,6 @@ fn build_environment(wide: bool) -> Option<u64> {
         i += 1;
         true
     });
-    FreeEnvironmentStringsW(block);
     if !ok {
         for k in 0..i {
             heap::release(ptr::read_u64(table + 8 * k));
@@ -500,6 +506,109 @@ pub extern "C" fn __p__environ() -> u64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn __p__wenviron() -> u64 {
     addr(&WENVIRON)
+}
+
+// ------------------------------------------- the OS state's environment
+
+/// The OS global state's own environment (D154, D676 item 3): a copy of
+/// the OS block taken at process attach, its narrow table built from that
+/// copy on first use, and its wide table built from the process
+/// environment on first use. Nothing changes them in Task 42 (no OS-mode
+/// `_putenv` is exported); the `_o_` process twins read `PATH` and
+/// `SystemRoot` there.
+static OS_SNAPSHOT: AtomicU64 = AtomicU64::new(0);
+static OS_ENVIRON: AtomicU64 = AtomicU64::new(0);
+static OS_WENVIRON: AtomicU64 = AtomicU64::new(0);
+
+/// Called from `DLL_PROCESS_ATTACH`, after the heap: copy the OS block for
+/// the OS state's narrow table (its strings as they are at startup).
+pub fn init() {
+    let block = GetEnvironmentStringsW();
+    if block == 0 {
+        return;
+    }
+    let mut units = 0u64;
+    loop {
+        let n = ptr::wcslen(block + 2 * units) as u64;
+        units += n + 1;
+        if n == 0 {
+            break;
+        }
+    }
+    let copy = heap::alloc(2 * units.max(2), true);
+    if copy != 0 {
+        ptr::copy(copy, block, 2 * units);
+        OS_SNAPSHOT.store(copy, Ordering::Release);
+    }
+    FreeEnvironmentStringsW(block);
+}
+
+fn publish(slot: &AtomicU64, table: Option<u64>) -> u64 {
+    let Some(t) = table else { return slot.load(Ordering::Acquire) };
+    match slot.compare_exchange(0, t, Ordering::AcqRel, Ordering::Acquire) {
+        Ok(_) => t,
+        Err(theirs) => {
+            let mut k = 0;
+            while ptr::read_u64(t + 8 * k) != 0 {
+                heap::release(ptr::read_u64(t + 8 * k));
+                k += 1;
+            }
+            heap::release(t);
+            theirs
+        }
+    }
+}
+
+/// The narrow (`wide == false`) or wide environment table of `state`
+/// (D676 items 2 and 3), made on first use; 0 if it cannot be made.
+pub fn table_of(state: errno::State, wide: bool) -> u64 {
+    match (state, wide) {
+        (errno::State::App, _) => {
+            initialize_environment(wide);
+            if wide { WENVIRON.load(Ordering::Acquire) } else { ENVIRON.load(Ordering::Acquire) }
+        }
+        (errno::State::Os, false) => {
+            let t = OS_ENVIRON.load(Ordering::Acquire);
+            if t != 0 {
+                return t;
+            }
+            let snapshot = OS_SNAPSHOT.load(Ordering::Acquire);
+            let built = if snapshot != 0 { build_environment_from(snapshot, false) } else { build_environment(false) };
+            publish(&OS_ENVIRON, built)
+        }
+        (errno::State::Os, true) => {
+            let t = OS_WENVIRON.load(Ordering::Acquire);
+            if t != 0 {
+                return t;
+            }
+            publish(&OS_WENVIRON, build_environment(true))
+        }
+    }
+}
+
+/// The value of the ASCII `name` in the environment table `table` of
+/// `unit`-byte strings, compared without ASCII case; 0 if absent.
+pub fn find_ascii(table: u64, name: &[u8], unit: u64) -> u64 {
+    if table == 0 {
+        return 0;
+    }
+    let get = |a: u64| -> u32 { if unit == 2 { u32::from(ptr::read_u16(a)) } else { u32::from(ptr::read_u8(a)) } };
+    let len = name.len() as u64;
+    let mut k = 0;
+    loop {
+        let entry = ptr::read_u64(table + 8 * k);
+        if entry == 0 {
+            return 0;
+        }
+        k += 1;
+        let same = name.iter().enumerate().all(|(i, &c)| {
+            let u = get(entry + unit * i as u64);
+            u < 0x80 && (u as u8).eq_ignore_ascii_case(&c)
+        });
+        if same && get(entry + unit * len) == u32::from(b'=') {
+            return entry + unit * (len + 1);
+        }
+    }
 }
 
 /// The value of `name` (`len` units of `unit` bytes, no `=`) in the

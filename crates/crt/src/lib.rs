@@ -24,7 +24,10 @@
 //!   date and time pictures and word sort (D183); [`collation`]: the root
 //!   DUCET collation behind CompareStringW (D185); [`conio`]: UCRT conio's
 //!   extended keys, pushback and line rules (D656); [`fdinherit`]: the
-//!   descriptor table a child receives in `lpReserved2` (D674 item 7).
+//!   descriptor table a child receives in `lpReserved2` (D674 item 7);
+//!   [`spawn`]: the command line, environment block, program search and
+//!   `_pipe` modes of the spawn and exec family (D675, D676);
+//!   [`dosmap`]: the Win32 error to `errno` table (D104, D675 item 7).
 
 #![no_std]
 
@@ -33,6 +36,7 @@ pub mod allocation;
 pub mod argv;
 pub mod calendar;
 pub mod cxxeh;
+pub mod dosmap;
 pub mod errtext;
 pub mod float;
 pub mod iostream;
@@ -53,5 +57,6 @@ pub mod fileinfo;
 pub mod locale;
 pub mod nls;
 pub mod sort;
+pub mod spawn;
 pub mod time;
 pub mod windows_collation;

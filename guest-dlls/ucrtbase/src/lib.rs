@@ -10,6 +10,8 @@
 //! - [`lowio`]: descriptors over HANDLEs; [`stdio`]: streams;
 //! - [`printf`]: `__stdio_common_v*printf` over `crt::printf`; [`scanf`]: `__stdio_common_v*scanf` over `crt::scanf`;
 //! - [`signal`]: `signal`, `raise`, `_seh_filter_exe`, `_seh_filter_dll`;
+//! - [`process`]: spawn, exec, `_cwait`, `_pipe` and the module helpers
+//!   (D674 to D676);
 //! - [`string`]: strings, memory and character classes;
 //! - [`convert`]: `strtol`, `strtod`, `atoi`, `_itoa`;
 //! - [`conio`]: console input and output without stdio (D656);
@@ -37,6 +39,7 @@ pub mod locale;
 pub mod lowio;
 pub mod math;
 pub mod printf;
+pub mod process;
 mod ptr;
 pub mod scanf;
 pub mod secure;
@@ -62,6 +65,7 @@ extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 
     match reason {
         DLL_PROCESS_ATTACH => {
             heap::init();
+            startup::init();
             if !errno::init() {
                 return 0;
             }

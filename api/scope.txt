@@ -675,6 +675,47 @@ plan ucrtbase.dll _o__wsystem M9
 plan ucrtbase.dll _o_system M9
 plan ucrtbase.dll _pipe M9
 plan ucrtbase.dll _unloaddll M9
+# M9 Task 42 (D674 item 1, the user's decision of 2026-12-03): the 38 plain
+# process rows that targeted later move to M9 with their _o_ twins; the
+# api-ms-win-crt-* rows follow their host.
+plan ucrtbase.dll _execl M9
+plan ucrtbase.dll _execle M9
+plan ucrtbase.dll _execlp M9
+plan ucrtbase.dll _execlpe M9
+plan ucrtbase.dll _execute_onexit_table M9
+plan ucrtbase.dll _execv M9
+plan ucrtbase.dll _execve M9
+plan ucrtbase.dll _execvp M9
+plan ucrtbase.dll _execvpe M9
+plan ucrtbase.dll _pclose M9
+plan ucrtbase.dll _popen M9
+plan ucrtbase.dll _spawnl M9
+plan ucrtbase.dll _spawnle M9
+plan ucrtbase.dll _spawnlp M9
+plan ucrtbase.dll _spawnlpe M9
+plan ucrtbase.dll _spawnv M9
+plan ucrtbase.dll _spawnve M9
+plan ucrtbase.dll _spawnvp M9
+plan ucrtbase.dll _spawnvpe M9
+plan ucrtbase.dll _wexecl M9
+plan ucrtbase.dll _wexecle M9
+plan ucrtbase.dll _wexeclp M9
+plan ucrtbase.dll _wexeclpe M9
+plan ucrtbase.dll _wexecv M9
+plan ucrtbase.dll _wexecve M9
+plan ucrtbase.dll _wexecvp M9
+plan ucrtbase.dll _wexecvpe M9
+plan ucrtbase.dll _wpopen M9
+plan ucrtbase.dll _wspawnl M9
+plan ucrtbase.dll _wspawnle M9
+plan ucrtbase.dll _wspawnlp M9
+plan ucrtbase.dll _wspawnlpe M9
+plan ucrtbase.dll _wspawnv M9
+plan ucrtbase.dll _wspawnve M9
+plan ucrtbase.dll _wspawnvp M9
+plan ucrtbase.dll _wspawnvpe M9
+plan ucrtbase.dll _wsystem M9
+plan ucrtbase.dll system M9
 plan ucrtbase.dll _CreateFrameInfo later
 plan ucrtbase.dll _CxxThrowException later
 plan ucrtbase.dll _FindAndUnlinkFrame later

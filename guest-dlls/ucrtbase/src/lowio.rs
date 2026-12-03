@@ -12,7 +12,7 @@ use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 
 use guest_common::ptr;
 
-use crate::errno::{self, EACCES, EBADF, EINVAL, EMFILE, ENOENT, ENOMEM, ENOSPC};
+use crate::errno::{self, EBADF, EINVAL, EMFILE, ENOSPC};
 use crate::imports::{
     CloseHandle, FlushFileBuffers, GetFileType, GetLastError, GetStartupInfoW, GetStdHandle, ReadFile,
     SetFilePointerEx, WriteFile,
@@ -26,12 +26,16 @@ pub const MAX_FDS: usize = 8192;
 pub const FOPEN: u32 = 0x01;
 pub const FEOFLAG: u32 = 0x02;
 pub const FPIPE: u32 = 0x08;
+/// Opened `_O_NOINHERIT` (`_pipe`, `_open`): a child's table passes it as
+/// closed (D674 item 7, D675 item 8).
+pub const FNOINHERIT: u32 = 0x10;
 pub const FAPPEND: u32 = 0x20;
 pub const FDEV: u32 = 0x40;
 pub const FTEXT: u32 = 0x80;
 
 // `_setmode`/`_open` mode bits.
 pub const O_APPEND: i32 = 0x0008;
+pub const O_NOINHERIT: i32 = 0x0080;
 pub const O_TEXT: i32 = 0x4000;
 pub const O_BINARY: i32 = 0x8000;
 pub const O_WTEXT: i32 = 0x10000;
@@ -82,9 +86,10 @@ pub fn init() {
 /// Install the descriptors the creator passed (D674 item 7): the table in
 /// `STARTUPINFO.cbReserved2` bytes at `lpReserved2` (`crt::fdinherit`),
 /// read when it is one. Each open entry with a handle other than NULL and
-/// -1 is installed at its index with its flags (those `lowio` knows: `FCRLF`
-/// and `FNOINHERIT` are dropped); the rest stay closed. Indices past the
-/// table's capacity are not read.
+/// -1 is installed at its index with its flags (`crt::fdinherit::KEPT`:
+/// `FCRLF` and `FNOINHERIT` are dropped, so an installed descriptor is
+/// inheritable again, as its handle is); the rest stay closed. Indices
+/// past the table's capacity are not read.
 fn inherit() {
     use crt::fdinherit::Table;
     // STARTUPINFOW: cbReserved2 is the WORD at 66, lpReserved2 at 72.
@@ -102,26 +107,21 @@ fn inherit() {
     }
 }
 
-/// Windows' `errno` for an OS error.
+/// Windows' `errno` for an OS error (`crt::dosmap`, one table for I/O and
+/// the process functions).
 pub fn errno_of(os: u32) -> i32 {
-    match os {
-        2 | 3 | 15 | 18 | 53 | 161 => ENOENT,
-        4 => EMFILE,
-        5 | 19 | 32 | 33 | 36 | 65 | 67 | 89 | 108 | 132 | 145 | 158 => EACCES,
-        6 | 130 => EBADF,
-        8 | 14 => ENOMEM,
-        17 => 18,       // EXDEV
-        80 | 183 => 17, // EEXIST
-        109 => 32,      // EPIPE
-        112 => ENOSPC,
-        _ => EINVAL,
-    }
+    crt::dosmap::errno_of(os)
 }
 
 /// Record an OS error in `_doserrno` and `errno`.
 pub fn set_os_error(os: u32) {
-    ptr::write_u32(errno::ptd() + errno::field::DOSERRNO, os);
-    errno::set(errno_of(os));
+    set_os_error_in(errno::State::App, os);
+}
+
+/// Record an OS error in `state`'s `_doserrno` and `errno` (D154).
+pub fn set_os_error_in(state: errno::State, os: u32) {
+    ptr::write_u32(errno::ptd() + state.doserrno_field(), os);
+    errno::set_in(state, errno_of(os));
 }
 
 /// The flags of `fd` if it is open; otherwise reports an invalid
@@ -169,6 +169,11 @@ pub fn install(fd: i32, h: u64, f: u32) -> bool {
 
 /// A new descriptor for `h`, or -1 with `EMFILE`.
 pub fn allocate(h: u64, f: u32) -> i32 {
+    allocate_in(errno::State::App, h, f)
+}
+
+/// A new descriptor for `h`, or -1 with `EMFILE` in `state` (D154).
+pub fn allocate_in(state: errno::State, h: u64, f: u32) -> i32 {
     for (i, slot) in FDS.iter().enumerate() {
         if slot.flags.compare_exchange(0, FOPEN, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
             slot.handle.store(h, Ordering::Release);
@@ -178,8 +183,24 @@ pub fn allocate(h: u64, f: u32) -> i32 {
             return i as i32;
         }
     }
-    errno::set(EMFILE);
+    errno::set_in(state, EMFILE);
     -1
+}
+
+/// The descriptors in use are below this.
+pub fn top() -> usize {
+    TOP.load(Ordering::Acquire).max(0) as usize
+}
+
+/// What a child's table passes for `fd` (D674 item 7, D677 item 6): its
+/// flags and handle when it is open and inheritable, else `None` (flag 0,
+/// handle -1).
+pub fn inherited(fd: usize) -> Option<crt::fdinherit::Entry> {
+    let f = FDS.get(fd)?.flags.load(Ordering::Acquire);
+    if f & FOPEN == 0 || f & FNOINHERIT != 0 {
+        return None;
+    }
+    Some(crt::fdinherit::Entry { flags: (f & 0xFF) as u8, handle: FDS[fd].handle.load(Ordering::Acquire) })
 }
 
 /// `WriteFile` of all `n` bytes at `buf`. Returns the bytes written, or
@@ -452,6 +473,9 @@ pub extern "C" fn _open_osfhandle(h: u64, oflags: i32) -> i32 {
     let mut f = kind;
     if oflags & O_APPEND != 0 {
         f |= FAPPEND;
+    }
+    if oflags & O_NOINHERIT != 0 {
+        f |= FNOINHERIT;
     }
     if oflags & O_BINARY == 0 && (oflags & O_TEXT != 0 || crate::startup::fmode() & O_BINARY == 0) {
         f |= FTEXT;

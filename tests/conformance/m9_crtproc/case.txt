@@ -1,0 +1,30 @@
+# M9 Task 42 slice 3 (D674 to D676): spawn and exec in every form, _cwait,
+# _pipe, _loaddll, _unloaddll, _getdllprocaddr and their _o_ twins
+# (tests/guest-progs/m9_crtproc.c). Self-checking: Wine is not Windows
+# here, so there is no golden (D49). The program runs m9_crtproc_probe
+# (compiled in) as a child process ("--probe", standard input on a pipe,
+# output and error in files, as run.ps1 starts it) and compares the lines
+# of its families exports, argv, env, modes, exec, search, errno,
+# fdinherit, pipe, dll, twins, wenv and execflush, in order, with native
+# run r3 (GitHub run 47080069744, windows-2025, Windows Server 2025
+# 10.0.26100.33828, built from bc9d0f6;
+# docs/m9-evidence/task42-crtproc-r3-windows/m9_crtproc_probe/; D676),
+# whose lines it embeds verbatim (crates/nt-layer's host test
+# the_crtproc_case_embeds_r3 keeps the copy equal to the evidence). The
+# lines it leaves out or masks, each with its reason, are listed in the
+# program's header: slice 4's names (system, _popen, _pclose and their
+# forms), 26100's faults with a wide envp (D676 item 1) and in
+# _getdllprocaddr with ordinal -1, batch targets (no cmd.exe ships, D676
+# item 5), a trailing dot in a module path, minwine's 4,096-handle limit,
+# FreeLibrary(NULL)'s error, the size of the inherited environment and
+# GetLastError after a failed CreateProcessW (D675 item 7). It also checks
+# the variadic spawn and exec forms the probe does not call (lforms) and
+# copies the probe's wenvdrive lines (D676 item 1) to its output.
+# Not yet run natively. Native run: gh workflow run m9-inherit-windows.yml
+# --ref master -f programs=m9_crtproc -f runner=windows-2025 (build 26100).
+exe = m9_crtproc.exe
+since = M9
+oracle = no
+timeout-seconds = 300
+profiles = no-display
+release-profiles = no-display

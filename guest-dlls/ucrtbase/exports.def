@@ -872,3 +872,66 @@ _o__ungetch = _ungetch
 _o__ungetch_nolock = _ungetch_nolock
 _o__ungetwch = _ungetwch
 _o__ungetwch_nolock = _ungetwch_nolock
+; M9 Task 42 slice 3 (D674 to D676): spawn, exec, _cwait, _pipe and the
+; module helpers, with their _o_ twins (D154). The l forms are the variadic
+; entry thunks of ptr.rs (D103); the module helpers and
+; _execute_onexit_table touch no CRT state, so their twins are aliases.
+_cwait
+_o__cwait
+_pipe
+_o__pipe
+_loaddll
+_unloaddll
+_getdllprocaddr
+_o__loaddll = _loaddll
+_o__unloaddll = _unloaddll
+_o__getdllprocaddr = _getdllprocaddr
+_o__execute_onexit_table = _execute_onexit_table
+_spawnv
+_spawnve
+_spawnvp
+_spawnvpe
+_wspawnv
+_wspawnve
+_wspawnvp
+_wspawnvpe
+_o__spawnv
+_o__spawnve
+_o__spawnvp
+_o__spawnvpe
+_o__wspawnv
+_o__wspawnve
+_o__wspawnvp
+_o__wspawnvpe
+_execv
+_execve
+_execvp
+_execvpe
+_wexecv
+_wexecve
+_wexecvp
+_wexecvpe
+_o__execv
+_o__execve
+_o__execvp
+_o__execvpe
+_o__wexecv
+_o__wexecve
+_o__wexecvp
+_o__wexecvpe
+_spawnl
+_spawnle
+_spawnlp
+_spawnlpe
+_wspawnl
+_wspawnle
+_wspawnlp
+_wspawnlpe
+_execl
+_execle
+_execlp
+_execlpe
+_wexecl
+_wexecle
+_wexeclp
+_wexeclpe

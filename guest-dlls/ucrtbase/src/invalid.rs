@@ -88,8 +88,13 @@ pub extern "C" fn _invoke_watson(_e: u64, _f: u64, _file: u64, _line: u32, _r: u
 
 /// Fail an argument check: report, set `EINVAL`, and give `ret`.
 pub fn fail<T>(ret: T) -> T {
-    parameter();
-    errno::set(errno::EINVAL);
+    fail_in(State::App, ret)
+}
+
+/// [`fail`] in `state`: its handler and its `errno` (D154).
+pub fn fail_in<T>(state: State, ret: T) -> T {
+    parameter_for(state);
+    errno::set_in(state, errno::EINVAL);
     ret
 }
 

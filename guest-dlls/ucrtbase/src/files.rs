@@ -83,6 +83,9 @@ fn open_wide(path: u64, oflags: i32, shflag: i32, pmode: i32) -> i32 {
     if oflags & oflag::APPEND != 0 {
         f |= FAPPEND;
     }
+    if !args.inherit {
+        f |= lowio::FNOINHERIT;
+    }
     if oflags & oflag::BINARY == 0 && (oflags & oflag::TEXT != 0 || crate::startup::fmode() & oflag::BINARY == 0) {
         f |= FTEXT;
     }

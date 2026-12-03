@@ -98,6 +98,11 @@
 // - sysroot: CreateProcessW (CREATE_UNICODE_ENVIRONMENT) and CreateProcessA
 //   with blocks lacking SystemRoot, holding SYSTEMROOT=x, and empty; the
 //   child's names in order and SystemRoot as real, given, other or unset.
+// Added for the slice-3 case (D676 item 1), after the families above, which
+// are unchanged:
+// - wenvdrive: the wenv cases again, each in a child that first sets "=C:"
+//   with SetEnvironmentVariableW, to show whether a drive variable ends
+//   26100's fault with an explicit envp.
 // The scratch directory is <dir>\m9cp.tmp, removed at the start and the
 // end. ComSpec, PATH, PATHEXT and the working directory are restored after
 // each family that changes them. The interpreter policy (no cmd.exe ships)
@@ -2371,27 +2376,30 @@ static const char *const WENV_CASES[] = {
     "wputenv-ascii", "wputenv-nonascii", "wputenv-empty", "wputenv-null", "wputenv-wspawnv",
     "narrow-ascii",  "narrow-nonascii",  "wgetenv-narrow-ascii"};
 
+/// The family a wenv case prints under: "wenv", or "wenvdrive" (below).
+static const char *wenv_fam = "wenv";
+
 static int q_wenv(const char *c) {
     const char *base = c;
     if (!strncmp(base, "wgetenv-", 8)) {
         const wchar_t *v = _wgetenv(L"PATH");
-        obs("wenv-%s-pre wgetenv-path=%s", c, v ? "set" : "unset");
+        obs("%s-%s-pre wgetenv-path=%s", wenv_fam, c, v ? "set" : "unset");
         base += 8;
     } else if (!strncmp(base, "wputenv-", 8)) {
         int r = _wputenv(L"M9P_PRE=pre");
-        obs("wenv-%s-pre wputenv=%d", c, r);
+        obs("%s-%s-pre wputenv=%d", wenv_fam, c, r);
         base += 8;
     }
     char key[96];
     WCHAR wkey[96];
-    snprintf(key, sizeof key, "wenv-%s-gc", c);
+    snprintf(key, sizeof key, "%s-%s-gc", wenv_fam, c);
     MultiByteToWideChar(CP_ACP, 0, key, -1, wkey, 96);
     const wchar_t *wa[] = {selfw, L"@env", wkey, NULL};
     const char *na[] = {selfa, "@env", key, NULL};
     res_t x;
     if (!strncmp(base, "narrow-", 7)) {
         if (!p_spawnve) {
-            obs("wenv-%s _spawnve absent", c);
+            obs("%s-%s _spawnve absent", wenv_fam, c);
             return 0;
         }
         const char *ea[] = {"M9P_W=w", "M9P_B=b", NULL};
@@ -2399,13 +2407,13 @@ static int q_wenv(const char *c) {
         CALL(x, p_spawnve(_P_WAIT, selfa, na, !strcmp(base, "narrow-ascii") ? ea : en));
     } else if (!strcmp(base, "wspawnv")) {
         if (!p_wspawnv) {
-            obs("wenv-%s _wspawnv absent", c);
+            obs("%s-%s _wspawnv absent", wenv_fam, c);
             return 0;
         }
         CALL(x, p_wspawnv(_P_WAIT, selfw, wa));
     } else {
         if (!p_wspawnve) {
-            obs("wenv-%s _wspawnve absent", c);
+            obs("%s-%s _wspawnve absent", wenv_fam, c);
             return 0;
         }
         const wchar_t *ea[] = {L"M9P_W=w", L"M9P_B=b", NULL};
@@ -2417,7 +2425,7 @@ static int q_wenv(const char *c) {
                                                               : NULL;
         CALL(x, p_wspawnve(_P_WAIT, selfw, wa, e));
     }
-    obs("wenv-%s %s", c, fmt_res(x));
+    obs("%s-%s %s", wenv_fam, c, fmt_res(x));
     return 0;
 }
 
@@ -2809,9 +2817,35 @@ static void fam_sysroot(void) {
     sysroot_case("a-empty", 0, empty);
 }
 
+// ------------------------------------------------------------ wenvdrive (D676 item 1, the slice-3 case)
+
+/// The wenv cases again, each in a child that first sets "=C:" with
+/// SetEnvironmentVariableW: r3's runner had no "=X:" variable, and every
+/// explicit envp with a wide environment faulted (D676 item 1). Lines are
+/// "wenvdrive-<case>..." as wenv's; "-eq =C: new" lines show the drive
+/// variable in the grandchild's block.
+static int q_wenvdrive(const char *c) {
+    BOOL ok = SetEnvironmentVariableW(L"=C:", L"C:\\");
+    obs("wenvdrive-%s-setup eqc=%s", c, ok ? "set" : "failed");
+    wenv_fam = "wenvdrive";
+    return q_wenv(c);
+}
+
+static void fam_wenvdrive(void) {
+    family("wenvdrive");
+    if (!p_wspawnve && !p_wspawnv && !p_spawnve) {
+        obs("wenvdrive-all _wspawnve _wspawnv _spawnve absent");
+        return;
+    }
+    for (unsigned i = 0; i < sizeof WENV_CASES / sizeof WENV_CASES[0]; i++)
+        q_run("wenvdrive", WENV_CASES[i], NULL);
+}
+
 static int role_q(const char *fam, const char *c, const char *ev) {
     if (!strcmp(fam, "wenv"))
         return q_wenv(c);
+    if (!strcmp(fam, "wenvdrive"))
+        return q_wenvdrive(c);
     if (!strcmp(fam, "sysenv"))
         return q_sysenv(c);
     if (!strcmp(fam, "osenv"))
@@ -2885,6 +2919,7 @@ int main(int argc, char **argv) {
     guarded("execflush", fam_execflush);
     guarded("batch", fam_batch);
     guarded("sysroot", fam_sysroot);
+    guarded("wenvdrive", fam_wenvdrive);
     family("cleanup");
     env_restore();
     rmtree(scrw);

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-03
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D678
 - **Superseded by:** —
 
 **Decision.** Slice 2 builds D674 item 7, with D675 item 8's native table,

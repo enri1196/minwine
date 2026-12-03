@@ -82,3 +82,66 @@ pub fn rdrand32() -> Option<u32> {
     }
     None
 }
+
+/// A variadic export `intptr_t name(a, ...)` or `intptr_t name(a, b, ...)`
+/// whose list starts at argument `FIRST` (2 or 3): the spawn and exec `l`
+/// forms (D103, D674 item 3). Stable Rust cannot define a C-variadic
+/// function, so the export is this thunk: it spills RCX, RDX, R8 and R9 to
+/// the caller's home area, which makes every argument one contiguous run
+/// of 8-byte slots (the caller put the fifth and later ones after the home
+/// area), and calls `target` with the fixed arguments and `va`, the address
+/// of slot `FIRST`: the NULL-terminated list itself (`arg0, arg1, ...,
+/// NULL[, envp]`). The stack stays 16-byte aligned at the call, and no
+/// callee-saved register is touched. rustc exports only Rust items, so the
+/// `.drectve` section exports the thunk (D12).
+macro_rules! variadic_list {
+    ($name:literal, $va_reg:literal, $slot:literal, $target:path) => {
+        #[cfg(windows)]
+        core::arch::global_asm!(
+            concat!(
+                "    .text\n",
+                "    .globl ", $name, "\n",
+                "    .def ", $name, "; .scl 2; .type 32; .endef\n",
+                "    .p2align 4\n",
+                $name, ":\n",
+                "    .seh_proc ", $name, "\n",
+                "    mov [rsp + 8], rcx\n",
+                "    mov [rsp + 16], rdx\n",
+                "    mov [rsp + 24], r8\n",
+                "    mov [rsp + 32], r9\n",
+                "    sub rsp, 40\n",
+                "    .seh_stackalloc 40\n",
+                "    .seh_endprologue\n",
+                // Slot n (1-based) of the caller: 40 bytes of ours and the
+                // return address, then 8 bytes a slot.
+                "    lea ", $va_reg, ", [rsp + ", $slot, "]\n",
+                "    call {target}\n",
+                "    add rsp, 40\n",
+                "    ret\n",
+                "    .seh_endproc\n",
+                "    .section .drectve,\"yni\"\n",
+                "    .ascii \" -export:", $name, "\"\n",
+            ),
+            target = sym $target,
+        );
+    };
+}
+
+// `(mode, name, arg0, ...)`: the list is slot 3, the third argument (R8).
+variadic_list!("_spawnl", "r8", "64", crate::process::spawnl_va);
+variadic_list!("_spawnle", "r8", "64", crate::process::spawnle_va);
+variadic_list!("_spawnlp", "r8", "64", crate::process::spawnlp_va);
+variadic_list!("_spawnlpe", "r8", "64", crate::process::spawnlpe_va);
+variadic_list!("_wspawnl", "r8", "64", crate::process::wspawnl_va);
+variadic_list!("_wspawnle", "r8", "64", crate::process::wspawnle_va);
+variadic_list!("_wspawnlp", "r8", "64", crate::process::wspawnlp_va);
+variadic_list!("_wspawnlpe", "r8", "64", crate::process::wspawnlpe_va);
+// `(name, arg0, ...)`: the list is slot 2, the second argument (RDX).
+variadic_list!("_execl", "rdx", "56", crate::process::execl_va);
+variadic_list!("_execle", "rdx", "56", crate::process::execle_va);
+variadic_list!("_execlp", "rdx", "56", crate::process::execlp_va);
+variadic_list!("_execlpe", "rdx", "56", crate::process::execlpe_va);
+variadic_list!("_wexecl", "rdx", "56", crate::process::wexecl_va);
+variadic_list!("_wexecle", "rdx", "56", crate::process::wexecle_va);
+variadic_list!("_wexeclp", "rdx", "56", crate::process::wexeclp_va);
+variadic_list!("_wexeclpe", "rdx", "56", crate::process::wexeclpe_va);

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-03
 - **Milestone:** M9
-- **Amended by:** D676
+- **Amended by:** D676, D678
 - **Superseded by:** —
 
 **Decision.** This entry applies the answers that native runs r1 and r2 of

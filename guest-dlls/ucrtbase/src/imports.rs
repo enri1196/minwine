@@ -111,4 +111,22 @@ imports! { "minwine_kernelbase", raw_kernelbase;
     fn ReadConsoleA(h: u64, buffer: u64, n: u32, read: u64, control: u64) -> u32;
     fn ReadConsoleW(h: u64, buffer: u64, n: u32, read: u64, control: u64) -> u32;
     fn WriteConsoleW(h: u64, buffer: u64, n: u32, written: u64, reserved: u64) -> u32;
+    fn CreateProcessW(
+        app: u64,
+        cmd: u64,
+        pa: u64,
+        ta: u64,
+        inherit: u32,
+        flags: u32,
+        env: u64,
+        cwd: u64,
+        si: u64,
+        pi: u64,
+    ) -> u32;
+    fn WaitForSingleObject(h: u64, ms: u32) -> u32;
+    fn GetExitCodeProcess(h: u64, code: u64) -> u32;
+    fn CreatePipe(read: u64, write: u64, sa: u64, size: u32) -> u32;
+    fn LoadLibraryA(name: u64) -> u64;
+    fn FreeLibrary(module: u64) -> u32;
+    fn GetProcAddress(module: u64, name: u64) -> u64;
 }

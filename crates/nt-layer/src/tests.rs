@@ -767,6 +767,7 @@ mod m9_console_alloc;
 mod m9_console_case;
 mod m9_console_input;
 mod m9_console_output;
+mod m9_crtproc_case;
 mod m9_delayload_case;
 mod m9_dirnotify;
 mod m9_fsctl;
