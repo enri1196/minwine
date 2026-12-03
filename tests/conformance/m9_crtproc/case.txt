@@ -20,11 +20,21 @@
 # GetLastError after a failed CreateProcessW (D675 item 7). It also checks
 # the variadic spawn and exec forms the probe does not call (lforms) and
 # copies the probe's wenvdrive lines (D676 item 1) to its output.
-# Not yet run natively. Native run: gh workflow run m9-inherit-windows.yml
-# --ref master -f programs=m9_crtproc -f runner=windows-2025 (build 26100).
+# Native run: gh workflow run m9-inherit-windows.yml --ref master
+# -f programs=m9_crtproc -f runner=windows-2025 (build 26100).
+# Native run r1 (47091178559, built from ecafd6b; docs/m9-evidence/
+# task42-crtproc-case-r1-windows/m9_crtproc/) ran every wenvdrive case once
+# =C: was set (D676 item 1's cause), then ended in _spawnle for that cause
+# and found an exec waiter/target pair in the other order; the program now
+# sets a drive variable before its l forms and orders each exec pair.
+# Native run r2 (47092325946, windows-2025 build 10.0.26100.33828, built
+# from 3fae4c9, this source; docs/m9-evidence/task42-crtproc-case-r2-windows/
+# m9_crtproc/) compared all 598 lines and every l form (`m9 crtproc: pass`,
+# exit 0): it is the case's windows-evidence.
 exe = m9_crtproc.exe
 since = M9
 oracle = no
 timeout-seconds = 300
-profiles = no-display
-release-profiles = no-display
+profiles = no-display native-windows
+release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task42-crtproc-case-r2-windows/m9_crtproc

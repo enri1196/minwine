@@ -1,0 +1,193 @@
+observe wenvdrive-ascii-setup eqc=set
+observe wenvdrive-ascii-gc-eq =C: new
+observe wenvdrive-ascii-gc-var M9P_W=w
+observe wenvdrive-ascii-gc-var M9P_B=b
+observe wenvdrive-ascii-gc-count 4 sorted=no
+observe wenvdrive-ascii-gc-order =C:,M9P_W,M9P_B,SystemRoot
+observe wenvdrive-ascii ret=0 errno=0 dos=0 gle=0 ih=0
+observe wenvdrive-ascii-exit 0x0
+observe wenvdrive-nonascii-setup eqc=set
+observe wenvdrive-nonascii-gc-eq =C: new
+observe wenvdrive-nonascii-gc-var M9P_W=\u4e2d\u00e9
+observe wenvdrive-nonascii-gc-var M9P_B=b
+observe wenvdrive-nonascii-gc-count 4 sorted=no
+observe wenvdrive-nonascii-gc-order =C:,M9P_W,M9P_B,SystemRoot
+observe wenvdrive-nonascii ret=0 errno=0 dos=0 gle=0 ih=0
+observe wenvdrive-nonascii-exit 0x0
+observe wenvdrive-empty-setup eqc=set
+observe wenvdrive-empty-gc-eq =C: new
+observe wenvdrive-empty-gc-count 2 sorted=yes
+observe wenvdrive-empty-gc-order =C:,SystemRoot
+observe wenvdrive-empty ret=0 errno=0 dos=0 gle=0 ih=0
+observe wenvdrive-empty-exit 0x0
+observe wenvdrive-null-setup eqc=set
+observe wenvdrive-null-gc-eq =C: new
+observe wenvdrive-null-gc-var M9P_OS=os-only
+observe wenvdrive-null-gc-var M9P_PUT=put
+observe wenvdrive-null-gc-var M9P_WPUT=\u00e9\u4e2d
+observe wenvdrive-null-gc-count 162 sorted=yes
+observe wenvdrive-null ret=0 errno=0 dos=0 gle=0 ih=0
+observe wenvdrive-null-exit 0x0
+observe wenvdrive-wspawnv-setup eqc=set
+observe wenvdrive-wspawnv-gc-eq =C: new
+observe wenvdrive-wspawnv-gc-var M9P_OS=os-only
+observe wenvdrive-wspawnv-gc-var M9P_PUT=put
+observe wenvdrive-wspawnv-gc-var M9P_WPUT=\u00e9\u4e2d
+observe wenvdrive-wspawnv-gc-count 162 sorted=yes
+observe wenvdrive-wspawnv ret=0 errno=0 dos=0 gle=0 ih=0
+observe wenvdrive-wspawnv-exit 0x0
+observe wenvdrive-wgetenv-ascii-setup eqc=set
+observe wenvdrive-wgetenv-ascii-pre wgetenv-path=set
+observe wenvdrive-wgetenv-ascii-gc-eq =C: new
+observe wenvdrive-wgetenv-ascii-gc-var M9P_W=w
+observe wenvdrive-wgetenv-ascii-gc-var M9P_B=b
+observe wenvdrive-wgetenv-ascii-gc-count 4 sorted=no
+observe wenvdrive-wgetenv-ascii-gc-order =C:,M9P_W,M9P_B,SystemRoot
+observe wenvdrive-wgetenv-ascii ret=0 errno=0 dos=0 gle=0 ih=0
+observe wenvdrive-wgetenv-ascii-exit 0x0
+observe wenvdrive-wgetenv-nonascii-setup eqc=set
+observe wenvdrive-wgetenv-nonascii-pre wgetenv-path=set
+observe wenvdrive-wgetenv-nonascii-gc-eq =C: new
+observe wenvdrive-wgetenv-nonascii-gc-var M9P_W=\u4e2d\u00e9
+observe wenvdrive-wgetenv-nonascii-gc-var M9P_B=b
+observe wenvdrive-wgetenv-nonascii-gc-count 4 sorted=no
+observe wenvdrive-wgetenv-nonascii-gc-order =C:,M9P_W,M9P_B,SystemRoot
+observe wenvdrive-wgetenv-nonascii ret=0 errno=0 dos=0 gle=0 ih=0
+observe wenvdrive-wgetenv-nonascii-exit 0x0
+observe wenvdrive-wgetenv-empty-setup eqc=set
+observe wenvdrive-wgetenv-empty-pre wgetenv-path=set
+observe wenvdrive-wgetenv-empty-gc-eq =C: new
+observe wenvdrive-wgetenv-empty-gc-count 2 sorted=yes
+observe wenvdrive-wgetenv-empty-gc-order =C:,SystemRoot
+observe wenvdrive-wgetenv-empty ret=0 errno=0 dos=0 gle=0 ih=0
+observe wenvdrive-wgetenv-empty-exit 0x0
+observe wenvdrive-wgetenv-null-setup eqc=set
+observe wenvdrive-wgetenv-null-pre wgetenv-path=set
+observe wenvdrive-wgetenv-null-gc-eq =C: new
+observe wenvdrive-wgetenv-null-gc-var M9P_OS=os-only
+observe wenvdrive-wgetenv-null-gc-var M9P_PUT=put
+observe wenvdrive-wgetenv-null-gc-var M9P_WPUT=\u00e9\u4e2d
+observe wenvdrive-wgetenv-null-gc-count 162 sorted=yes
+observe wenvdrive-wgetenv-null ret=0 errno=0 dos=0 gle=0 ih=0
+observe wenvdrive-wgetenv-null-exit 0x0
+observe wenvdrive-wgetenv-wspawnv-setup eqc=set
+observe wenvdrive-wgetenv-wspawnv-pre wgetenv-path=set
+observe wenvdrive-wgetenv-wspawnv-gc-eq =C: new
+observe wenvdrive-wgetenv-wspawnv-gc-var M9P_OS=os-only
+observe wenvdrive-wgetenv-wspawnv-gc-var M9P_PUT=put
+observe wenvdrive-wgetenv-wspawnv-gc-var M9P_WPUT=\u00e9\u4e2d
+observe wenvdrive-wgetenv-wspawnv-gc-count 162 sorted=yes
+observe wenvdrive-wgetenv-wspawnv ret=0 errno=0 dos=0 gle=0 ih=0
+observe wenvdrive-wgetenv-wspawnv-exit 0x0
+observe wenvdrive-wputenv-ascii-setup eqc=set
+observe wenvdrive-wputenv-ascii-pre wputenv=0
+observe wenvdrive-wputenv-ascii-gc-eq =C: new
+observe wenvdrive-wputenv-ascii-gc-var M9P_W=w
+observe wenvdrive-wputenv-ascii-gc-var M9P_B=b
+observe wenvdrive-wputenv-ascii-gc-count 4 sorted=no
+observe wenvdrive-wputenv-ascii-gc-order =C:,M9P_W,M9P_B,SystemRoot
+observe wenvdrive-wputenv-ascii ret=0 errno=0 dos=0 gle=0 ih=0
+observe wenvdrive-wputenv-ascii-exit 0x0
+observe wenvdrive-wputenv-nonascii-setup eqc=set
+observe wenvdrive-wputenv-nonascii-pre wputenv=0
+observe wenvdrive-wputenv-nonascii-gc-eq =C: new
+observe wenvdrive-wputenv-nonascii-gc-var M9P_W=\u4e2d\u00e9
+observe wenvdrive-wputenv-nonascii-gc-var M9P_B=b
+observe wenvdrive-wputenv-nonascii-gc-count 4 sorted=no
+observe wenvdrive-wputenv-nonascii-gc-order =C:,M9P_W,M9P_B,SystemRoot
+observe wenvdrive-wputenv-nonascii ret=0 errno=0 dos=0 gle=0 ih=0
+observe wenvdrive-wputenv-nonascii-exit 0x0
+observe wenvdrive-wputenv-empty-setup eqc=set
+observe wenvdrive-wputenv-empty-pre wputenv=0
+observe wenvdrive-wputenv-empty-gc-eq =C: new
+observe wenvdrive-wputenv-empty-gc-count 2 sorted=yes
+observe wenvdrive-wputenv-empty-gc-order =C:,SystemRoot
+observe wenvdrive-wputenv-empty ret=0 errno=0 dos=0 gle=0 ih=0
+observe wenvdrive-wputenv-empty-exit 0x0
+observe wenvdrive-wputenv-null-setup eqc=set
+observe wenvdrive-wputenv-null-pre wputenv=0
+observe wenvdrive-wputenv-null-gc-eq =C: new
+observe wenvdrive-wputenv-null-gc-var M9P_OS=os-only
+observe wenvdrive-wputenv-null-gc-var M9P_PRE=pre
+observe wenvdrive-wputenv-null-gc-var M9P_PUT=put
+observe wenvdrive-wputenv-null-gc-var M9P_WPUT=\u00e9\u4e2d
+observe wenvdrive-wputenv-null-gc-count 163 sorted=yes
+observe wenvdrive-wputenv-null ret=0 errno=0 dos=0 gle=0 ih=0
+observe wenvdrive-wputenv-null-exit 0x0
+observe wenvdrive-wputenv-wspawnv-setup eqc=set
+observe wenvdrive-wputenv-wspawnv-pre wputenv=0
+observe wenvdrive-wputenv-wspawnv-gc-eq =C: new
+observe wenvdrive-wputenv-wspawnv-gc-var M9P_OS=os-only
+observe wenvdrive-wputenv-wspawnv-gc-var M9P_PRE=pre
+observe wenvdrive-wputenv-wspawnv-gc-var M9P_PUT=put
+observe wenvdrive-wputenv-wspawnv-gc-var M9P_WPUT=\u00e9\u4e2d
+observe wenvdrive-wputenv-wspawnv-gc-count 163 sorted=yes
+observe wenvdrive-wputenv-wspawnv ret=0 errno=0 dos=0 gle=0 ih=0
+observe wenvdrive-wputenv-wspawnv-exit 0x0
+observe wenvdrive-narrow-ascii-setup eqc=set
+observe wenvdrive-narrow-ascii-gc-eq =C: new
+observe wenvdrive-narrow-ascii-gc-var M9P_W=w
+observe wenvdrive-narrow-ascii-gc-var M9P_B=b
+observe wenvdrive-narrow-ascii-gc-count 4 sorted=no
+observe wenvdrive-narrow-ascii-gc-order =C:,M9P_W,M9P_B,SystemRoot
+observe wenvdrive-narrow-ascii ret=0 errno=0 dos=0 gle=0 ih=0
+observe wenvdrive-narrow-ascii-exit 0x0
+observe wenvdrive-narrow-nonascii-setup eqc=set
+observe wenvdrive-narrow-nonascii-gc-eq =C: new
+observe wenvdrive-narrow-nonascii-gc-var M9P_W=\u00e9
+observe wenvdrive-narrow-nonascii-gc-var M9P_B=b
+observe wenvdrive-narrow-nonascii-gc-count 4 sorted=no
+observe wenvdrive-narrow-nonascii-gc-order =C:,M9P_W,M9P_B,SystemRoot
+observe wenvdrive-narrow-nonascii ret=0 errno=0 dos=0 gle=0 ih=0
+observe wenvdrive-narrow-nonascii-exit 0x0
+observe wenvdrive-wgetenv-narrow-ascii-setup eqc=set
+observe wenvdrive-wgetenv-narrow-ascii-pre wgetenv-path=set
+observe wenvdrive-wgetenv-narrow-ascii-gc-eq =C: new
+observe wenvdrive-wgetenv-narrow-ascii-gc-var M9P_W=w
+observe wenvdrive-wgetenv-narrow-ascii-gc-var M9P_B=b
+observe wenvdrive-wgetenv-narrow-ascii-gc-count 4 sorted=no
+observe wenvdrive-wgetenv-narrow-ascii-gc-order =C:,M9P_W,M9P_B,SystemRoot
+observe wenvdrive-wgetenv-narrow-ascii ret=0 errno=0 dos=0 gle=0 ih=0
+observe wenvdrive-wgetenv-narrow-ascii-exit 0x0
+observe compared lines=598
+observe lforms-spawnl ret=1 want=1 ok
+observe lforms-spawnle ret=102 want=102 ok
+observe lforms-spawnlp ret=3 want=3 ok
+observe lforms-spawnlpe ret=104 want=104 ok
+observe lforms-wspawnl ret=5 want=5 ok
+observe lforms-wspawnle ret=106 want=106 ok
+observe lforms-wspawnlp ret=7 want=7 ok
+observe lforms-wspawnlpe ret=108 want=108 ok
+observe lforms-spawnl-long ret=9 want=9 ok
+observe lforms-wspawnvpe ret=110 want=110 ok
+observe lforms-execl-waiter ret=0 want=0 ok
+observe lforms-execl-target ret=21 want=21 ok
+observe lforms-execle-waiter ret=0 want=0 ok
+observe lforms-execle-target ret=122 want=122 ok
+observe lforms-execlp-waiter ret=0 want=0 ok
+observe lforms-execlp-target ret=23 want=23 ok
+observe lforms-execlpe-waiter ret=0 want=0 ok
+observe lforms-execlpe-target ret=124 want=124 ok
+observe lforms-wexecl-waiter ret=0 want=0 ok
+observe lforms-wexecl-target ret=25 want=25 ok
+observe lforms-wexecle-waiter ret=0 want=0 ok
+observe lforms-wexecle-target ret=126 want=126 ok
+observe lforms-wexeclp-waiter ret=0 want=0 ok
+observe lforms-wexeclp-target ret=27 want=27 ok
+observe lforms-wexeclpe-waiter ret=0 want=0 ok
+observe lforms-wexeclpe-target ret=128 want=128 ok
+observe lforms-execve-waiter ret=0 want=0 ok
+observe lforms-execve-target ret=131 want=131 ok
+observe lforms-execvp-waiter ret=0 want=0 ok
+observe lforms-execvp-target ret=31 want=31 ok
+observe lforms-execvpe-waiter ret=0 want=0 ok
+observe lforms-execvpe-target ret=131 want=131 ok
+observe lforms-wexecv-waiter ret=0 want=0 ok
+observe lforms-wexecv-target ret=35 want=35 ok
+observe lforms-wexecve-waiter ret=0 want=0 ok
+observe lforms-wexecve-target ret=135 want=135 ok
+observe lforms-wexecvp-waiter ret=0 want=0 ok
+observe lforms-wexecvp-target ret=35 want=35 ok
+observe lforms-wexecvpe-waiter ret=0 want=0 ok
+observe lforms-wexecvpe-target ret=135 want=135 ok
+m9 crtproc: pass
