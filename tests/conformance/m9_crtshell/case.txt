@@ -18,9 +18,17 @@
 # built. Not yet run natively. Native run: gh workflow run
 # m9-inherit-windows.yml --ref master -f programs=m9_crtshell -f
 # runner=windows-2025 (build 26100).
+# Native run r1 (47096371227, built from 33af7c1; docs/m9-evidence/
+# task42-crtshell-case-r1-windows/m9_crtshell/) failed the _popen fallback
+# with a missing ComSpec and _wsystem after osnone's OS-state wide calls;
+# D680 applies both. Native run r2 (47098151984, windows-2025 build
+# 10.0.26100.33828, built from c840ad3, this source; docs/m9-evidence/
+# task42-crtshell-case-r2-windows/m9_crtshell/) passed every family
+# (`m9 crtshell: pass`, exit 0): it is the case's windows-evidence.
 exe = m9_crtshell.exe
 since = M9
 oracle = no
 timeout-seconds = 300
-profiles = no-display
-release-profiles = no-display
+profiles = no-display native-windows
+release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task42-crtshell-case-r2-windows/m9_crtshell

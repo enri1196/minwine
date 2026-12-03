@@ -342,6 +342,14 @@ of a test provider show. The m9_bcrypt_config and m9_bcrypt_router cases pass
 under minwine and on Windows.
 
 
+Child processes from the C runtime work too (Task 42, done, D674 to D681):
+the spawn and exec families, `_cwait`, `_pipe`, `_popen` and `system`, and
+their `_o_` twins, as Windows Server 2025's UCRT behaves, with the CRT's
+descriptors inherited through STARTUPINFO. No command interpreter ships, so
+`system` and `_popen` run whatever program ComSpec names, never a Linux
+shell. Three native probe rounds fixed the behaviour, and the three cases
+built on them pass on Windows too.
+
 UI languages and MUI work too (Task 41, done, D666 to D673): the thread,
 process, user and system UI-language settings, MUI satellite files for
 resources and strings, GetFileMUIPath and GetFileMUIInfo, indirect strings

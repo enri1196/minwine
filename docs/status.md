@@ -23,7 +23,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   asymmetric keys, configuration and third-party providers) are done;
   Task 40 (a terminal-backed console and UCRT conio) is done;
   Task 41 (UI languages, MUI, resource updates and delay-load) is done;
-  Tasks 42 to 50 (targets and release work) are not started; graphics
+  Task 42 (CRT process, pipe and interpreter wrappers) is done;
+  Tasks 43 to 50 (targets and release work) are not started; graphics
   (M10) and game compatibility (M11) are not started.
 
 ## Implemented
@@ -493,6 +494,24 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     D639).
   - m9_bcrypt_config replays probe runs r1 and r2 under minwine and passed
     on Windows (case run r1).
+- CRT process, pipe and interpreter wrappers (M9 Task 42, done, D674 to
+  D681).
+  - Spawn and exec in every form (the variadic forms through a thunk),
+    `_cwait`, `_pipe`, `_loaddll`, `_unloaddll` and `_getdllprocaddr`, as
+    26100 behaves: the unquoted join, the envp block with SystemRoot, the
+    `.com .exe .bat .cmd` search, the five modes, and exec that flushes
+    and ends the caller with 0.
+  - `system`, `_wsystem`, `_popen`, `_wpopen` and `_pclose` run whatever
+    ComSpec names; no command interpreter ships, and nothing reaches a
+    host shell (the user's decision, D674 item 2).
+  - The `_o_` twins on the OS CRT state with its own environment tables;
+    UCRT's descriptor table reaches a child through `lpReserved2` and
+    `RuntimeData` (a 144-byte MinwineCreateProcess request, bootstrap
+    version 6).
+  - Three native probe runs settled the behaviour; m9_crtproc (598 lines
+    compared), m9_crtshell and m9_runtimedata pass under minwine and on
+    Windows. 140 rows: 16 tested, 124 partial with named limits (batch
+    files, no interpreter shipped, D681 item 4).
 - UI languages, MUI, resource updates and delay-load (M9 Task 41, done,
   D666 to D673).
   - System, user, process and thread UI-language settings and lists, with

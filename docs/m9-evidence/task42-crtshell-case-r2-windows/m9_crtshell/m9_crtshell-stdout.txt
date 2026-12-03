@@ -1,0 +1,7 @@
+interp: ok
+popen: ok
+nocomspec: ok
+twins: ok
+osnone: ok
+split: ok
+m9 crtshell: pass

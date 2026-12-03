@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-668 entries: 657 active, 11 superseded.
+669 entries: 658 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -693,5 +693,6 @@ is in `claude.md`, section "Decisions".
 | D678 | M9 Task 42 slice 3: spawn, exec, `_cwait`, `_pipe` and modules as built (amends D675 and D677) | active | M9 | — | — | [D678-m9-task-42-slice-3-spawn-exec-cwait-pipe-and-modules-as-built-amends-d675-and-d677.md](D678-m9-task-42-slice-3-spawn-exec-cwait-pipe-and-modules-as-built-amends-d675-and-d677.md) |
 | D679 | M9 Task 42 slice 4: `system`, `_popen` and `_pclose` as built | active | M9 | D680 | — | [D679-m9-task-42-slice-4-system-popen-and-pclose-as-built.md](D679-m9-task-42-slice-4-system-popen-and-pclose-as-built.md) |
 | D680 | M9 Task 42: native run r1 of m9_crtshell applied (amends D679) | active | M9 | — | — | [D680-m9-task-42-native-run-r1-of-m9-crtshell-applied-amends-d679.md](D680-m9-task-42-native-run-r1-of-m9-crtshell-applied-amends-d679.md) |
+| D681 | M9 Task 42 close-out: CRT process, pipe and interpreter wrappers | active | M9 | — | — | [D681-m9-task-42-close-out-crt-process-pipe-and-interpreter-wrappers.md](D681-m9-task-42-close-out-crt-process-pipe-and-interpreter-wrappers.md) |
 
 <!-- index:end -->

@@ -1,0 +1,194 @@
+
+build-output/m9_crtshell.exe:	file format coff-x86-64
+Characteristics 0x22
+	executable
+	large address aware
+
+Time/Date               Thu Dec  3 11:43:33 2026
+Magic                   020b	(PE32+)
+MajorLinkerVersion      14
+MinorLinkerVersion      0
+SizeOfCode              0000000000004800
+SizeOfInitializedData   000000000000fa00
+SizeOfUninitializedData 0000000000000000
+AddressOfEntryPoint     00000000000013b0
+BaseOfCode              0000000000001000
+ImageBase               0000000140000000
+SectionAlignment        00001000
+FileAlignment           00000200
+MajorOSystemVersion     6
+MinorOSystemVersion     0
+MajorImageVersion       0
+MinorImageVersion       0
+MajorSubsystemVersion   6
+MinorSubsystemVersion   0
+Win32Version            00000000
+SizeOfImage             00026000
+SizeOfHeaders           00000400
+CheckSum                00000000
+Subsystem               00000003	(Windows CUI)
+DllCharacteristics      00008160
+					HIGH_ENTROPY_VA
+					DYNAMIC_BASE
+					NX_COMPAT
+					TERMINAL_SERVER_AWARE
+SizeOfStackReserve      0000000000100000
+SizeOfStackCommit       0000000000001000
+SizeOfHeapReserve       0000000000100000
+SizeOfHeapCommit        0000000000001000
+LoaderFlags             00000000
+NumberOfRvaAndSizes     00000010
+
+The Data Directory
+Entry 0 0000000000000000 00000000 Export Directory [.edata (or where ever we found it)]
+Entry 1 0000000000007410 000000f0 Import Directory [parts of .idata]
+Entry 2 0000000000000000 00000000 Resource Directory [.rsrc]
+Entry 3 0000000000013000 00000150 Exception Directory [.pdata]
+Entry 4 0000000000000000 00000000 Security Directory
+Entry 5 0000000000014000 00000068 Base Relocation Directory [.reloc]
+Entry 6 0000000000009000 0000001c Debug Directory
+Entry 7 0000000000000000 00000000 Description Directory
+Entry 8 0000000000000000 00000000 Special Directory
+Entry 9 0000000000000000 00000000 Thread Storage Directory [.tls]
+Entry a 0000000000007288 00000138 Load Configuration Directory
+Entry b 0000000000000000 00000000 Bound Import Directory
+Entry c 00000000000077d0 000002d0 Import Address Table Directory
+Entry d 0000000000000000 00000000 Delay Import Directory
+Entry e 0000000000000000 00000000 CLR Runtime Header
+Entry f 0000000000000000 00000000 Reserved
+
+The Import Tables:
+  lookup 00007500 time 00000000 fwd 00000000 name 00007f3c addr 000077d0
+
+    DLL Name: api-ms-win-crt-stdio-l1-1-0.dll
+    Hint/Ord  Name
+           0  __acrt_iob_func
+           0  __p__commode
+           0  __p__fmode
+           0  __stdio_common_vfprintf
+           0  __stdio_common_vsprintf
+           0  __stdio_common_vswprintf
+           0  _fileno
+           0  _get_osfhandle
+           0  _pclose
+           0  _popen
+           0  _setmode
+           0  _wfopen
+           0  _wpopen
+           0  fclose
+           0  fflush
+           0  fputs
+           0  fread
+           0  fwrite
+           0  setvbuf
+
+  lookup 000075a0 time 00000000 fwd 00000000 name 00007f5c addr 00007870
+
+    DLL Name: api-ms-win-crt-runtime-l1-1-0.dll
+    Hint/Ord  Name
+           0  __doserrno
+           0  __p___argc
+           0  __p___argv
+           0  _cexit
+           0  _configure_narrow_argv
+           0  _crt_atexit
+           0  _errno
+           0  _exit
+           0  _initialize_narrow_environment
+           0  _initterm
+           0  _initterm_e
+           0  _seh_filter_exe
+           0  _set_app_type
+           0  _set_invalid_parameter_handler
+           0  _wsystem
+           0  abort
+           0  exit
+           0  system
+
+  lookup 00007638 time 00000000 fwd 00000000 name 00007f7e addr 00007908
+
+    DLL Name: api-ms-win-crt-string-l1-1-0.dll
+    Hint/Ord  Name
+           0  _wcsdup
+           0  strcmp
+           0  strlen
+           0  wcscmp
+           0  wcscpy
+           0  wcslen
+
+  lookup 00007670 time 00000000 fwd 00000000 name 00007f9f addr 00007940
+
+    DLL Name: api-ms-win-crt-environment-l1-1-0.dll
+    Hint/Ord  Name
+           0  __p__environ
+           0  _wgetenv
+           0  _wputenv
+           0  getenv
+
+  lookup 00007698 time 00000000 fwd 00000000 name 00007fc5 addr 00007968
+
+    DLL Name: api-ms-win-crt-process-l1-1-0.dll
+    Hint/Ord  Name
+           0  _wspawnl
+
+  lookup 000076a8 time 00000000 fwd 00000000 name 00007fe7 addr 00007978
+
+    DLL Name: api-ms-win-crt-locale-l1-1-0.dll
+    Hint/Ord  Name
+           0  _configthreadlocale
+
+  lookup 000076b8 time 00000000 fwd 00000000 name 00008008 addr 00007988
+
+    DLL Name: api-ms-win-crt-heap-l1-1-0.dll
+    Hint/Ord  Name
+           0  _set_new_mode
+           0  malloc
+
+  lookup 000076d0 time 00000000 fwd 00000000 name 00008027 addr 000079a0
+
+    DLL Name: api-ms-win-crt-private-l1-1-0.dll
+    Hint/Ord  Name
+           0  memcmp
+           0  memcpy
+           0  wcsrchr
+           0  wcsstr
+
+  lookup 000076f8 time 00000000 fwd 00000000 name 00008049 addr 000079c8
+
+    DLL Name: api-ms-win-crt-convert-l1-1-0.dll
+    Hint/Ord  Name
+           0  wcstoul
+
+  lookup 00007708 time 00000000 fwd 00000000 name 0000806b addr 000079d8
+
+    DLL Name: KERNEL32.dll
+    Hint/Ord  Name
+           0  CopyFileW
+           0  CreateDirectoryW
+           0  DeleteFileW
+           0  GetCommandLineW
+           0  GetEnvironmentVariableW
+           0  GetFileType
+           0  GetHandleInformation
+           0  GetLastError
+           0  GetModuleFileNameW
+           0  GetModuleHandleW
+           0  GetProcAddress
+           0  GetStdHandle
+           0  MultiByteToWideChar
+           0  ReadFile
+           0  RemoveDirectoryW
+           0  SetEnvironmentVariableW
+           0  SetLastError
+           0  SetUnhandledExceptionFilter
+           0  Sleep
+           0  VirtualProtect
+           0  VirtualQuery
+           0  WriteFile
+
+  lookup 000077c0 time 00000000 fwd 00000000 name 00008078 addr 00007a90
+
+    DLL Name: api-ms-win-crt-math-l1-1-0.dll
+    Hint/Ord  Name
+           0  __setusermatherr
+
