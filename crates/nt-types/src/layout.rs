@@ -59,6 +59,11 @@ pub mod teb {
     pub const TLS_SLOTS: usize = 0x1480;
     /// `TLS_MINIMUM_AVAILABLE` slots in the TEB itself.
     pub const TLS_SLOT_COUNT: usize = 64;
+    /// `ULONG HardErrorMode`: the thread's error mode, which
+    /// `RtlGetThreadErrorMode` and `RtlSetThreadErrorMode` keep. phnt's
+    /// `ntpebteb.h`: after `TlsSlots` (to 0x1680) come `TlsLinks` (16),
+    /// `Vdm`, `ReservedForNtRpc` and `DbgSsReserved[2]` (D683).
+    pub const HARD_ERROR_MODE: usize = 0x16B0;
     pub const TLS_EXPANSION_SLOTS: usize = 0x1780;
     /// `TLS_EXPANSION_SLOTS`: slots behind `TlsExpansionSlots`.
     pub const TLS_EXPANSION_SLOT_COUNT: usize = 1024;
@@ -205,6 +210,20 @@ pub mod process_parameters {
     pub const IMAGE_PATH_NAME: usize = 0x60;
     pub const COMMAND_LINE: usize = 0x70;
     pub const ENVIRONMENT: usize = 0x80;
+    /// The `STARTUPINFO` fields a creator passes on, as phnt's
+    /// `RTL_USER_PROCESS_PARAMETERS` lays them out: ten ULONGs after
+    /// `Environment`, then 4 bytes of padding before `WindowTitle` (D683).
+    pub const STARTING_X: usize = 0x88;
+    pub const STARTING_Y: usize = 0x8C;
+    pub const COUNT_X: usize = 0x90;
+    pub const COUNT_Y: usize = 0x94;
+    pub const COUNT_CHARS_X: usize = 0x98;
+    pub const COUNT_CHARS_Y: usize = 0x9C;
+    pub const FILL_ATTRIBUTE: usize = 0xA0;
+    /// `STARTUPINFO.dwFlags`.
+    pub const WINDOW_FLAGS: usize = 0xA4;
+    /// `STARTUPINFO.wShowWindow`, held in a ULONG.
+    pub const SHOW_WINDOW_FLAGS: usize = 0xA8;
     pub const WINDOW_TITLE: usize = 0xB0;
     pub const DESKTOP_INFO: usize = 0xC0;
     pub const SHELL_INFO: usize = 0xD0;

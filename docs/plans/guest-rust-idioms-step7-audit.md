@@ -196,6 +196,19 @@ step 7 should settle these. Each item gives the recommendation.
 These need fixing whether or not step 7 goes ahead. I spot-checked the
 first three in the code; the rest are as the group sections report them.
 
+**Fixed by D683** (2026-12-03), all nine. D683 also records:
+- **The ninth defect, confirmed.** phnt confirms the dynamic function
+  table overlap with `TreeNodeMax`.
+- **Two more callers with the `convert.rs` defect:** `RtlUTF8ToUnicodeN`
+  and `RtlUTF8StringToUnicodeString`, plus kernelbase's
+  `MultiByteToWideChar`.
+- **What is left:**
+  - a resource call can still race a `FreeLibrary` of its module;
+  - a frame's context can be released before `Held` takes its reference.
+- **Two minwine heap blocks grew,** which §3 item 3's size list must use:
+  - an activation-context frame is now 0x20 bytes;
+  - a dynamic function table is now 0xA0.
+
 | where | defect | section |
 |---|---|---|
 | kernelbase `registry.rs:550` `create_path` | `ptr::u16_slice_mut` makes a `&mut [u16]` over the program's sub-key string, only to read it; `nt_create` reads the same memory while the slice lives. | C |

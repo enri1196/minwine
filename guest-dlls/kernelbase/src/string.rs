@@ -82,7 +82,9 @@ pub extern "system" fn MultiByteToWideChar(cp: u32, flags: u32, src: u64, len: i
         return 0;
     }
     let n = if len < 0 { ptr::strlen(src) + 1 } else { len as usize };
-    let bytes = ptr::bytes(src, n);
+    // The program's bytes, read one at a time: no Rust reference covers
+    // them while `dst`, which may overlap them, is written (D683).
+    let bytes = (0..n).map(|i| read_u8(src + i as u64));
     let capacity = (cap > 0).then_some(cap as usize);
     let units = match cp {
         CP_UTF8 => {
@@ -107,7 +109,7 @@ pub extern "system" fn MultiByteToWideChar(cp: u32, flags: u32, src: u64, len: i
                 return 0;
             }
             if capacity.is_some() {
-                for (i, &b) in bytes.iter().enumerate() {
+                for (i, b) in bytes.enumerate() {
                     let u = match cp {
                         CP_ASCII => (b & 0x7F) as u16,
                         OEM if flags & MB_USEGLYPHCHARS != 0 => cp437::to_glyph(b),

@@ -86,8 +86,8 @@ pub extern "system" fn GetStartupInfoW(si: u64) {
     // image path, as the oracle reports.
     write_u64(si + 16, read_u64(p + pp::DESKTOP_INFO as u64 + 8));
     write_u64(si + 24, read_u64(p + pp::WINDOW_TITLE as u64 + 8));
-    write_u32(si + 60, ptr::read_u32(p + 0xA4) | STARTF_USESTDHANDLES);
-    write_u16(si + 64, ptr::read_u32(p + 0xA8) as u16);
+    write_u32(si + 60, ptr::read_u32(p + pp::WINDOW_FLAGS as u64) | STARTF_USESTDHANDLES);
+    write_u16(si + 64, ptr::read_u32(p + pp::SHOW_WINDOW_FLAGS as u64) as u16);
     // cbReserved2 and lpReserved2: the creator's C runtime data, from
     // RuntimeData (D674 item 7); 0 and NULL without it.
     let length = ptr::read_u16(p + pp::RUNTIME_DATA as u64);

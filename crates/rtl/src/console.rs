@@ -29,10 +29,21 @@ pub trait Out {
 
 /// Convert `src` into `dst_bytes` of output. `result` says whether the
 /// caller passed `ResultSize`, `utf8` whether the ANSI code page is UTF-8.
-pub fn multi_byte_to_unicode(src: &[u8], dst_bytes: u32, result: bool, utf8: bool, out: &mut impl Out) {
+///
+/// `src` yields the input a byte at a time and is cloned for the second
+/// pass, so ntdll reads the program's buffer through its guest-pointer
+/// reads and no Rust reference covers it while the output is written: the
+/// two may overlap (D683).
+pub fn multi_byte_to_unicode(
+    src: impl ExactSizeIterator<Item = u8> + Clone,
+    dst_bytes: u32,
+    result: bool,
+    utf8: bool,
+    out: &mut impl Out,
+) {
     let cap = dst_bytes as usize / 2;
     out.flag(0);
-    let units = if utf8 { utf8::to_utf16(src, Some(cap), |_, _| {}).units } else { src.len().min(cap) };
+    let units = if utf8 { utf8::to_utf16(src.clone(), Some(cap), |_, _| {}).units } else { src.len().min(cap) };
     if result {
         out.result((2 * units) as u32);
     }
@@ -44,7 +55,7 @@ pub fn multi_byte_to_unicode(src: &[u8], dst_bytes: u32, result: bool, utf8: boo
     if utf8 {
         utf8::to_utf16(src, Some(cap), &mut put);
     } else {
-        for (i, &b) in src[..units].iter().enumerate() {
+        for (i, b) in src.take(units).enumerate() {
             put(i, cp1252::to_unicode(b));
         }
     }
@@ -81,7 +92,7 @@ mod tests {
 
     fn run(src: &[u8], dst_bytes: u32, result: bool, utf8: bool) -> Seen {
         let mut s = Seen { flag: 0xCCCC_CCCC, result: 0xCCCC_CCCC, out: [0xAAAA; 8], writes: 0 };
-        multi_byte_to_unicode(src, dst_bytes, result, utf8, &mut s);
+        multi_byte_to_unicode(src.iter().copied(), dst_bytes, result, utf8, &mut s);
         s
     }
 
@@ -136,6 +147,23 @@ mod tests {
         // mbsize0.
         let s = run(b"", 16, true, false);
         assert_eq!((s.result, s.flag, s.writes), (0, 0, 0));
+    }
+
+    /// The source is read through the iterator only: the non-UTF-8 path
+    /// reads just the bytes that fit, the UTF-8 path stops when full.
+    #[test]
+    fn the_source_is_read_only_as_far_as_the_output_needs() {
+        for utf8 in [false, true] {
+            let read = core::cell::Cell::new(0);
+            let src = b"ABCDEFGH".iter().copied().inspect(|_| read.set(read.get() + 1));
+            let mut s = Seen { flag: 0xCCCC_CCCC, result: 0xCCCC_CCCC, out: [0xAAAA; 8], writes: 0 };
+            multi_byte_to_unicode(src, 4, true, utf8, &mut s);
+            assert_eq!((s.result, s.writes), (4, 2));
+            assert_eq!(s.out[..3], [0x41, 0x42, 0xAAAA]);
+            // Two passes over two bytes, plus the byte that did not fit
+            // for each UTF-8 pass.
+            assert_eq!(read.get(), if utf8 { 6 } else { 2 }, "utf8 {utf8}");
+        }
     }
 
     #[test]

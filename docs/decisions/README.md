@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-670 entries: 659 active, 11 superseded.
+671 entries: 660 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -695,5 +695,6 @@ is in `claude.md`, section "Decisions".
 | D680 | M9 Task 42: native run r1 of m9_crtshell applied (amends D679) | active | M9 | — | — | [D680-m9-task-42-native-run-r1-of-m9-crtshell-applied-amends-d679.md](D680-m9-task-42-native-run-r1-of-m9-crtshell-applied-amends-d679.md) |
 | D681 | M9 Task 42 close-out: CRT process, pipe and interpreter wrappers | active | M9 | — | — | [D681-m9-task-42-close-out-crt-process-pipe-and-interpreter-wrappers.md](D681-m9-task-42-close-out-crt-process-pipe-and-interpreter-wrappers.md) |
 | D682 | Idiomatic Rust in the guest DLLs: typed owners, shared crates and checked rules (amends D14, D623) | active | M9 | — | — | [D682-idiomatic-rust-in-the-guest-dlls-typed-owners-shared-crates-and-checked-rules.md](D682-idiomatic-rust-in-the-guest-dlls-typed-owners-shared-crates-and-checked-rules.md) |
+| D683 | Step 7 audit defects fixed: guest memory borrows, Windows layouts and copied activation contexts | active | M9 | — | — | [D683-step-7-audit-defects-fixed-guest-memory-borrows-windows-layouts-and-copied-activation-contexts.md](D683-step-7-audit-defects-fixed-guest-memory-borrows-windows-layouts-and-copied-activation-contexts.md) |
 
 <!-- index:end -->

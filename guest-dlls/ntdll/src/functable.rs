@@ -19,7 +19,9 @@ use crate::heap::HeapBlock;
 use crate::ptr::{self, read_u32, read_u64, write_u32, write_u64};
 use crate::sync;
 
-/// `DYNAMIC_FUNCTION_TABLE` (x64), with our maximum count after it.
+/// `DYNAMIC_FUNCTION_TABLE` (x64) as phnt's `ntrtl.h` lays it out, then
+/// minwine's own fields after its end (D683): a program walking the list
+/// `RtlGetFunctionTableListHead` returns sees Windows' structure whole.
 mod t {
     pub const FLINK: u64 = 0x00;
     pub const BLINK: u64 = 0x08;
@@ -32,14 +34,22 @@ mod t {
     pub const OUT_OF_PROCESS_DLL: u64 = 0x48;
     pub const TYPE: u64 = 0x50;
     pub const ENTRY_COUNT: u64 = 0x54;
-    /// After `TreeNode` (0x58, 24 bytes): the growable table's maximum.
-    pub const MAXIMUM_ENTRY_COUNT: u64 = 0x70;
+    /// `RTL_BALANCED_NODE TreeNodeMin` and `TreeNodeMax` (24 bytes each):
+    /// Windows' tree of tables by address. minwine keeps no tree, so both
+    /// stay zero.
+    pub const TREE_NODE_MIN: u64 = 0x58;
+    pub const TREE_NODE_MAX: u64 = 0x70;
+    /// Windows' structure ends here.
+    pub const WINDOWS_SIZE: u64 = 0x88;
+    /// minwine's: the growable table's maximum.
+    pub const MAXIMUM_ENTRY_COUNT: u64 = WINDOWS_SIZE;
     /// Where the entries' unwind information lies, `[lo, hi)`: it may be
     /// outside the code range (generated code often keeps it after the
     /// code).
-    pub const UNWIND_LO: u64 = 0x78;
-    pub const UNWIND_HI: u64 = 0x80;
-    pub const SIZE: u64 = 0x88;
+    pub const UNWIND_LO: u64 = WINDOWS_SIZE + 0x08;
+    pub const UNWIND_HI: u64 = WINDOWS_SIZE + 0x10;
+    pub const SIZE: u64 = WINDOWS_SIZE + 0x18;
+    const _: () = assert!(TREE_NODE_MAX + 24 == WINDOWS_SIZE && TREE_NODE_MIN + 24 == TREE_NODE_MAX);
 
     /// `FUNCTION_TABLE_TYPE`.
     pub const SORTED: u32 = 0;

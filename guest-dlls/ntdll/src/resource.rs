@@ -263,8 +263,12 @@ impl Tree {
     }
 
     /// The data of type `"MUI"`, ID 1, in its first language: the `RT_MUI`
-    /// configuration.
-    fn config(&self) -> Option<Config<'static>> {
+    /// configuration, borrowed for as long as the tree (D683). A tree's
+    /// memory outlives it: a module's image stays loaded while the call
+    /// that made the tree runs, and a flat view is unmapped only after its
+    /// tree is gone (`file_is_ln`). No configuration is read from a view in
+    /// `SATELLITES`, which `forget` can unmap on another thread.
+    fn config(&self) -> Option<Config<'_>> {
         let mut name = [u16::from(b'M'), u16::from(b'U'), u16::from(b'I'), 0];
         let names = self.find(self.root, addr_of(&mut name), true, TYPE).ok()?;
         let langs = self.find(names, 1, true, NAME).ok()?;
@@ -1043,7 +1047,7 @@ pub extern "system" fn LdrpResGetResourceDirectory(
 
 /// Load `module`'s satellite for the first of `langs` that has one.
 fn load_alternate(module: u64, langs: &[u16], base: u64, size: u64) -> u32 {
-    let mui = Tree::new(module).ok().and_then(|t| t.config()).is_some();
+    let mui = Tree::new(module).is_ok_and(|t| t.config().is_some());
     let mut first = None;
     for &l in langs {
         match satellite(module, l) {
@@ -1146,7 +1150,11 @@ fn file_exists(path: u64) -> bool {
 /// configuration? A file that cannot be mapped or parsed is not.
 fn file_is_ln(path: u64) -> bool {
     let Ok((view, size)) = map_file(path) else { return false };
-    let ln = Tree::flat(view, size).ok().and_then(|t| t.config()).is_some_and(|c| c.is_ln());
+    let ln = match Tree::flat(view, size) {
+        Ok(t) => t.config().is_some_and(|c| c.is_ln()),
+        Err(_) => false,
+    };
+    // The tree and its configuration are gone: the view can go.
     stubs::NtUnmapViewOfSection(CURRENT_PROCESS, view);
     ln
 }

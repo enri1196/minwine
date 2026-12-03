@@ -55,6 +55,11 @@ const DWLP_MSGRESULT: i32 = 0;
 const DWLP_DLGPROC: i32 = 8;
 /// The private bytes after DWLP_USER (DLGWINDOWEXTRA is 30).
 const PRIVATE: u64 = 24;
+/// The six private bytes hold the info block's address whole: every guest
+/// mapping, the process heap's blocks included, lies below
+/// `layout::GUEST_END` (2^46, D26), so an address needs at most 48 bits
+/// (D683). This fails the build if the guest range ever grows past that.
+const _: () = assert!(nt_types::layout::GUEST_END <= 1 << 48);
 
 const DLGC_WANTARROWS: u64 = 0x1;
 const DLGC_WANTTAB: u64 = 0x2;

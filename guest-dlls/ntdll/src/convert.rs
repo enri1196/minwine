@@ -13,6 +13,14 @@ use crate::strings::{self, Str, get, set, units, us_units};
 const INVALID_PARAMETER_2: u32 = 0xC000_00F0;
 const INVALID_PARAMETER_4: u32 = 0xC000_00F2;
 
+/// The `n` bytes at the program's `src`, read one at a time through
+/// `read_u8`: no Rust reference covers the source while the destination,
+/// which may overlap it, is written (D683). A bad pointer faults in the
+/// caller at the byte read, as before (D14).
+fn source(src: u64, n: usize) -> impl ExactSizeIterator<Item = u8> + Clone {
+    (0..n).map(move |i| read_u8(src + i as u64))
+}
+
 fn opt_write_u32(p: u64, v: u32) {
     if p != 0 {
         write_u32(p, v);
@@ -24,7 +32,7 @@ fn opt_write_u32(p: u64, v: u32) {
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlMultiByteToUnicodeN(dst: u64, dst_bytes: u32, written: u64, src: u64, src_bytes: u32) -> u32 {
     if crate::actctx::utf8_ansi() {
-        let r = utf8::to_utf16(ptr::bytes(src, src_bytes as usize), Some(dst_bytes as usize / 2), |i, u| {
+        let r = utf8::to_utf16(source(src, src_bytes as usize), Some(dst_bytes as usize / 2), |i, u| {
             write_u16(dst + 2 * i as u64, u)
         });
         opt_write_u32(written, (2 * r.units) as u32);
@@ -70,8 +78,13 @@ pub extern "system" fn RtlConsoleMultiByteToUnicodeN(
         }
     }
     let mut out = Guest { dst, written, control };
-    let src = ptr::bytes(src, src_bytes as usize);
-    console::multi_byte_to_unicode(src, dst_bytes, written != 0, crate::actctx::utf8_ansi(), &mut out);
+    console::multi_byte_to_unicode(
+        source(src, src_bytes as usize),
+        dst_bytes,
+        written != 0,
+        crate::actctx::utf8_ansi(),
+        &mut out,
+    );
     NtStatus::SUCCESS.to_raw()
 }
 
@@ -104,7 +117,7 @@ pub extern "system" fn RtlMultiByteToUnicodeSize(size: u64, src: u64, src_bytes:
 
 /// UTF-16 units the UTF-8 bytes at `src` decode to.
 fn utf8_units(src: u64, n: usize) -> usize {
-    utf8::to_utf16(ptr::bytes(src, n), None, |_, _| {}).units
+    utf8::to_utf16(source(src, n), None, |_, _| {}).units
 }
 
 /// UTF-8 bytes the UTF-16 units at `src` encode to.
@@ -278,7 +291,7 @@ pub extern "system" fn RtlUTF8ToUnicodeN(dst: u64, dst_bytes: u32, actual: u64, 
     if actual == 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
-    let input = ptr::bytes(src, src_bytes as usize);
+    let input = source(src, src_bytes as usize);
     let c = if dst == 0 {
         utf8::to_utf16(input, None, |_, _| {})
     } else {
@@ -313,8 +326,8 @@ pub extern "system" fn RtlUnicodeToUTF8N(dst: u64, dst_bytes: u32, actual: u64, 
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlUTF8StringToUnicodeString(dst: u64, src: u64, alloc: u8) -> u32 {
     let s = get(src);
-    let input = ptr::bytes(s.buf, s.len as usize);
-    let total = 2 * utf8::to_utf16(input, None, |_, _| {}).units + 2;
+    let input = source(s.buf, s.len as usize);
+    let total = 2 * utf8::to_utf16(input.clone(), None, |_, _| {}).units + 2;
     if total > 0xFFFF {
         return INVALID_PARAMETER_2;
     }

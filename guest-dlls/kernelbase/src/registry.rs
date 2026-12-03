@@ -547,14 +547,16 @@ fn create_path(
     let mut cur = root;
     let mut owned = false;
     let mut at = 0;
-    let units = ptr::u16_slice_mut(path.0, path.1);
+    // The program's string, read a unit at a time: `nt_create` reads the
+    // same memory, and no Rust reference may cover it meanwhile.
+    let unit = |i: usize| read_u16(path.0 + 2 * i as u64);
     let mut result = Err(NOT_FOUND);
     while at < path.1 {
         let mut end = at;
-        while end < path.1 && units[end] != BACKSLASH {
+        while end < path.1 && unit(end) != BACKSLASH {
             end += 1;
         }
-        let last = units[end..].iter().all(|&c| c == BACKSLASH);
+        let last = (end..path.1).all(|i| unit(i) == BACKSLASH);
         if end > at {
             let comp = (path.0 + 2 * at as u64, end - at);
             let r = if last {

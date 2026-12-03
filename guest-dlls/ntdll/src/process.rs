@@ -3,7 +3,7 @@
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use nt_types::layout::{KUSER_SHARED_DATA, kuser_shared_data as kusd, peb as p, peb_ldr_data};
+use nt_types::layout::{KUSER_SHARED_DATA, kuser_shared_data as kusd, peb as p, peb_ldr_data, teb as t};
 use nt_types::{Handle, NtStatus};
 use rtl::version::{self, Version};
 
@@ -282,13 +282,10 @@ pub extern "system" fn RtlGetNtGlobalFlags() -> u32 {
     read_u32(peb() + p::NT_GLOBAL_FLAG as u64)
 }
 
-/// `TEB.HardErrorMode`.
-const HARD_ERROR_MODE: u64 = 0x16B0;
-
 /// `ULONG RtlGetThreadErrorMode(VOID)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlGetThreadErrorMode() -> u32 {
-    read_u32(ptr::teb() + HARD_ERROR_MODE)
+    read_u32(ptr::teb() + t::HARD_ERROR_MODE as u64)
 }
 
 /// `NTSTATUS RtlSetThreadErrorMode(ULONG NewMode, PULONG OldMode)`: the
@@ -299,7 +296,7 @@ pub extern "system" fn RtlSetThreadErrorMode(mode: u32, old: u64) -> u32 {
     if mode & !0x70 != 0 {
         return NtStatus::INVALID_PARAMETER_1.to_raw();
     }
-    let at = ptr::teb() + HARD_ERROR_MODE;
+    let at = ptr::teb() + t::HARD_ERROR_MODE as u64;
     if old != 0 {
         write_u32(old, read_u32(at));
     }

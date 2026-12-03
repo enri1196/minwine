@@ -41,11 +41,21 @@ mod st {
     pub const ID: u64 = 0x20;
     pub const SIZE: u64 = 0x28;
 }
+/// A frame: Windows' `RTL_ACTIVATION_CONTEXT_STACK_FRAME` (phnt `ntsxs.h`:
+/// `Previous`, `ActivationContext`, `ULONG Flags`; 0x18 bytes), which a
+/// program reaches through `TEB.ActivationContextStackPointer`, then
+/// minwine's cookie after it (D683). `Flags` is 0: none of the
+/// `RTL_ACTIVATION_CONTEXT_STACK_FRAME_FLAG_*` meanings applies to these
+/// frames.
 mod fr {
     pub const PREV: u64 = 0;
     pub const CTX: u64 = 8;
-    pub const COOKIE: u64 = 16;
-    pub const SIZE: u64 = 24;
+    pub const FLAGS: u64 = 0x10;
+    /// Windows' frame ends here.
+    pub const HEADER: u64 = 0x18;
+    /// minwine's: the cookie `push` returned for this frame.
+    pub const COOKIE: u64 = HEADER;
+    pub const SIZE: u64 = HEADER + 8;
 }
 
 static PROCESS: AtomicU64 = AtomicU64::new(0);
@@ -85,13 +95,42 @@ fn new_object(blob_addr: u64, len: u64, owned: bool, flags: u32) -> Option<HeapB
     Some(b)
 }
 
-/// A compiled context at `addr`, if it is one.
+/// A compiled context at `addr`, if it is one. Only for the PEB's
+/// contexts, which nothing frees or changes while the process runs:
+/// `RtlCreateActivationContext` checks its own copy of the program's data
+/// instead.
 fn blob_at(addr: u64) -> Option<(u64, u64)> {
     if addr == 0 {
         return None;
     }
     let len = read_u32(addr + 8) as u64;
     Blob::new(ptr::bytes(addr, len as usize)).ok().map(|_| (addr, len))
+}
+
+/// A copy of the compiled context the program passes at `data`, checked
+/// once copied, so the program cannot change it between the check and the
+/// copy (D683): the copy and its checked length. The header is copied and
+/// checked first, as `Blob::new` would, so data that is no compiled context
+/// is refused before its total size is believed.
+fn copy_blob(data: u64) -> Result<(HeapBlock, u64), u32> {
+    let mut head = [0u8; blob::HEADER];
+    for (i, b) in head.iter_mut().enumerate() {
+        *b = ptr::read_u8(data + i as u64);
+    }
+    let word = |at: usize| u32::from_le_bytes([head[at], head[at + 1], head[at + 2], head[at + 3]]);
+    if word(0) != blob::MAGIC || word(4) != blob::VERSION || word(12) as usize != blob::SECTIONS {
+        return Err(STATUS_SXS_INVALID_ACTCTXDATA_FORMAT);
+    }
+    let len = u64::from(word(8));
+    if len < blob::HEADER as u64 {
+        return Err(STATUS_SXS_INVALID_ACTCTXDATA_FORMAT);
+    }
+    let copy = HeapBlock::new(len).ok_or(NtStatus::NO_MEMORY.to_raw())?;
+    ptr::copy(copy.addr(), data, len);
+    // The copy is this function's alone until it returns.
+    let checked = Blob::new(ptr::bytes(copy.addr(), len as usize)).map_err(|_| STATUS_SXS_INVALID_ACTCTXDATA_FORMAT)?;
+    let len = checked.len() as u64;
+    Ok((copy, len))
 }
 
 /// The process default's object: made from the PEB at attach, or later
@@ -124,13 +163,33 @@ pub(crate) fn init() {
     }
 }
 
-/// The compiled context of the process default (for kernelbase's version
-/// and code page through the PEB, and the Rtl queries here).
-fn blob_of(o: u64) -> Option<Blob<'static>> {
-    if o == 0 {
-        return None;
+/// An object's compiled context, read with a reference held on the
+/// object (D683): `RtlReleaseActivationContext` on another thread cannot
+/// free `RtlCreateActivationContext`'s copy while it is borrowed. The
+/// defaults (`STATIC`) are never freed and take no reference (`add_ref`).
+struct Held {
+    o: u64,
+}
+
+impl Held {
+    fn new(o: u64) -> Option<Held> {
+        if o == 0 {
+            return None;
+        }
+        add_ref(o);
+        Some(Held { o })
     }
-    Blob::new(ptr::bytes(read_u64(o + obj::BLOB), read_u64(o + obj::LEN) as usize)).ok()
+
+    /// The compiled context, borrowed for as long as the reference.
+    fn blob(&self) -> Option<Blob<'_>> {
+        Blob::new(ptr::bytes(read_u64(self.o + obj::BLOB), read_u64(self.o + obj::LEN) as usize)).ok()
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        release(self.o);
+    }
 }
 
 fn is_object(h: u64) -> bool {
@@ -206,6 +265,8 @@ pub(crate) fn push(h: u64) -> Option<u64> {
     let cookie = cookie_high(s) | seq as u64;
     write_u64(f + fr::PREV, read_u64(s + st::ACTIVE));
     write_u64(f + fr::CTX, h);
+    write_u32(f + fr::FLAGS, 0);
+    write_u32(f + fr::FLAGS + 4, 0);
     write_u64(f + fr::COOKIE, cookie);
     // The stack's until `pop`.
     write_u64(s + st::ACTIVE, frame.into_raw());
@@ -247,7 +308,7 @@ pub(crate) fn pop(cookie: u64) -> Result<(), u32> {
 
 /// `NTSTATUS RtlCreateActivationContext(ULONG Flags, PVOID ActivationContextData,
 /// ULONG ExtraBytes, PVOID NotificationRoutine, PVOID NotificationContext, PHANDLE ActCtx)`:
-/// the data is a compiled context (D313), copied.
+/// the data is a compiled context (D313), copied and then checked (D683).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlCreateActivationContext(
     _flags: u32,
@@ -260,9 +321,10 @@ pub extern "system" fn RtlCreateActivationContext(
     if data == 0 || out == 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
-    let Some((addr, len)) = blob_at(data) else { return STATUS_SXS_INVALID_ACTCTXDATA_FORMAT };
-    let Some(copy) = HeapBlock::new(len) else { return NtStatus::NO_MEMORY.to_raw() };
-    ptr::copy(copy.addr(), addr, len);
+    let (copy, len) = match copy_blob(data) {
+        Ok(c) => c,
+        Err(s) => return s,
+    };
     let Some(o) = new_object(copy.addr(), len, true, 0) else { return NtStatus::NO_MEMORY.to_raw() };
     // The object owns the copy (`release`); the caller owns the object.
     let _ = copy.into_raw();
@@ -395,7 +457,8 @@ pub extern "system" fn RtlQueryInformationActivationContext(
         Ok(o) => o,
         Err(s) => return s,
     };
-    let b = blob_of(o);
+    let held = Held::new(o);
+    let b = held.as_ref().and_then(Held::blob);
     let mut a = Answer { buf, len, need: 0 };
     let status = match class {
         1 => {
@@ -535,7 +598,12 @@ fn assembly(a: &mut Answer, b: &Blob<'_>, i: usize) -> u32 {
 
 /// Where a lookup goes: the active frame's context, the process default,
 /// the system default; a frame of NULL leaves the system default only.
-fn search(mut f: impl FnMut(u64, &Blob<'static>) -> Option<Found>) -> Option<(u64, Blob<'static>, Found)> {
+/// `answer` gets the first context `f` finds something in, while its
+/// reference is held.
+fn search<R>(
+    mut f: impl FnMut(&Blob<'_>) -> Option<Found>,
+    answer: impl FnOnce(u64, &Blob<'_>, &Found) -> R,
+) -> Option<R> {
     let process = process_obj();
     let system = SYSTEM.load(Ordering::Acquire);
     let order: [u64; 3] = match active() {
@@ -544,10 +612,11 @@ fn search(mut f: impl FnMut(u64, &Blob<'static>) -> Option<Found>) -> Option<(u6
         None => [process, system, 0],
     };
     for o in order {
-        if let Some(b) = blob_of(o)
-            && let Some(found) = f(o, &b)
+        let Some(held) = Held::new(o) else { continue };
+        if let Some(b) = held.blob()
+            && let Some(found) = f(&b)
         {
-            return Some((o, b, found));
+            return Some(answer(o, &b, &found));
         }
     }
     None
@@ -616,11 +685,8 @@ pub extern "system" fn RtlFindActivationContextSectionString(
     let n = read_u16(name) as u64 / 2;
     let buf = read_u64(name + 8);
     let key = (0..n).map(move |i| read_u16(buf + 2 * i));
-    match search(|_, b| b.find(s, key.clone())) {
-        Some((o, b, f)) => {
-            fill_keyed(data, flags, o, &b, &f);
-            NtStatus::SUCCESS.to_raw()
-        }
+    match search(|b| b.find(s, key.clone()), |o, b, f| fill_keyed(data, flags, o, b, f)) {
+        Some(()) => NtStatus::SUCCESS.to_raw(),
         None => STATUS_SXS_KEY_NOT_FOUND,
     }
 }
@@ -652,16 +718,19 @@ pub extern "system" fn RtlFindActivationContextSectionGuid(
     for (i, x) in g.iter_mut().enumerate() {
         *x = ptr::read_u8(guid + i as u64);
     }
-    match search(|_, b| b.find_com(&g)) {
-        Some((o, b, f)) => {
-            fill_keyed(data, flags, o, &b, &f);
+    let found = search(
+        |b| b.find_com(&g),
+        |o, b, f| {
+            fill_keyed(data, flags, o, b, f);
             // The entry names its ProgID and DLL by offsets in the
             // compiled context: the answer names that context as the
             // section's global data (D319, amending D313).
             write_u64(data + 24, b.bytes().as_ptr() as u64);
             write_u32(data + 32, b.len() as u32);
-            NtStatus::SUCCESS.to_raw()
-        }
+        },
+    );
+    match found {
+        Some(()) => NtStatus::SUCCESS.to_raw(),
         None => STATUS_SXS_KEY_NOT_FOUND,
     }
 }
@@ -687,7 +756,8 @@ pub extern "system" fn RtlQueryActivationContextApplicationSettings(
         Ok(o) => o,
         Err(s) => return s,
     };
-    let Some(b) = blob_of(o) else { return STATUS_SXS_KEY_NOT_FOUND };
+    let Some(held) = Held::new(o) else { return STATUS_SXS_KEY_NOT_FOUND };
+    let Some(b) = held.blob() else { return STATUS_SXS_KEY_NOT_FOUND };
     let mut nsb = [0u16; 128];
     let nn = if ns == 0 {
         let mut k = 0;
@@ -721,9 +791,14 @@ pub extern "system" fn RtlQueryActivationContextApplicationSettings(
 }
 
 /// The compiled context the process default names, for the code page and
-/// version (D314).
+/// version (D314). `'static` holds: the process default is a `STATIC`
+/// object over a PEB context, and neither is ever freed (D683).
 pub(crate) fn process_blob() -> Option<Blob<'static>> {
-    blob_of(process_obj())
+    let o = process_obj();
+    if o == 0 {
+        return None;
+    }
+    Blob::new(ptr::bytes(read_u64(o + obj::BLOB), read_u64(o + obj::LEN) as usize)).ok()
 }
 
 static ACP: AtomicU32 = AtomicU32::new(0);
