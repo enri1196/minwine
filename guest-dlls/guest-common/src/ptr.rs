@@ -387,6 +387,13 @@ pod!(
     nt_types::abi::IDropTargetVtbl,
     nt_types::abi::IDataObjectVtbl,
     nt_types::abi::IRunnableObjectVtbl,
+    // combase's OLE structures (the step 7 audit's §B unit 3).
+    nt_types::abi::PropVariant,
+    nt_types::abi::ClipData,
+    nt_types::abi::VersionedStream,
+    nt_types::abi::MultiQi,
+    nt_types::abi::StatStg,
+    nt_types::abi::IClassFactoryVtbl,
     // The CRT's public structures.
     crt::abi::Iobuf,
     crt::abi::Stat64,

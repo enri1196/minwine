@@ -3,13 +3,15 @@
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use com::bstr::Header;
 use com::guid::{IID_ICREATEERRORINFO, IID_IERRORINFO, IID_IUNKNOWN};
 use com::hr;
+use guest_common::field;
 
 use crate::base::{self, read_guid, ts, write_guid};
 use crate::f;
 use crate::imports::HeapBlock;
-use crate::ptr::{self, read_u32, read_u64, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, read_u32, read_u64, write_u32, write_u64};
 
 /// An error object (heap).
 mod eo {
@@ -27,7 +29,9 @@ mod eo {
 static VT_CREATE: AtomicU64 = AtomicU64::new(0);
 static VT_INFO: AtomicU64 = AtomicU64::new(0);
 
-/// A BSTR copy of the string at `s` (oleaut32's layout, `com::bstr`).
+/// A BSTR copy of the string at `s` (oleaut32's layout, `com::bstr`):
+/// the [`Header`]'s length (its padding not written, D693), the string,
+/// the NUL unit.
 pub fn bstr_of(s: u64) -> u64 {
     if s == 0 {
         return 0;
@@ -35,10 +39,10 @@ pub fn bstr_of(s: u64) -> u64 {
     let n = ptr::wcslen(s) as u64;
     let Some(size) = com::bstr::block_size(2 * n) else { return 0 };
     let Some(b) = HeapBlock::new(size) else { return 0 };
-    write_u32(b.addr() + 4, (2 * n) as u32);
+    field!(GuestPtr::<Header>::new(b.addr()), Header.byte_len).write((2 * n) as u32);
     let p = b.addr() + com::bstr::HEADER;
     ptr::copy(p, s, 2 * n);
-    ptr::write_u16(p + 2 * n, 0);
+    GuestPtr::<u16>::new(p).add(n as usize).write(0);
     // The caller's (or its error object's) until `bstr_free`.
     let _ = b.into_raw();
     p

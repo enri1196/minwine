@@ -1,18 +1,42 @@
 //! `PropVariantClear` (D435) over `com::propvariant`'s rules, with
 //! combase's CoTaskMem and BSTR functions.
 
+use core::mem::size_of;
+
 use com::hr;
 use com::propvariant::{self as pv, Element, Plan};
+use guest_common::field;
+use nt_types::abi::{ClipData, PropVariant, VersionedStream};
 
 use crate::base;
 use crate::errorinfo::bstr_free;
 use crate::imports as k;
 use crate::memory::CoTaskBlock;
-use crate::ptr::{self, read_u32, read_u64};
+use crate::ptr::{self, GuestPtr, read_u64};
 
-/// A PROPVARIANT's value: the first pointer, the count, the second pointer.
-const VALUE: u64 = 8;
-const POINTER2: u64 = 16;
+// `com::propvariant`'s strides are these structs' sizes.
+const _: () = assert!(size_of::<PropVariant>() as u64 == pv::SIZE);
+const _: () = assert!(size_of::<ClipData>() == 16);
+
+/// The PROPVARIANT at `v`.
+fn var(v: u64) -> GuestPtr<PropVariant> {
+    GuestPtr::new(v)
+}
+
+/// The value or the pointer.
+fn value(v: u64) -> u64 {
+    field!(var(v), PropVariant.value).read()
+}
+
+/// A counted arm's count (`cElems`, `cbSize`): the value's low `DWORD`.
+fn count(v: u64) -> u32 {
+    field!(var(v), PropVariant.value).cast::<u32>().read()
+}
+
+/// A counted arm's pointer (`pBlobData`, `pElems`).
+fn data(v: u64) -> u64 {
+    field!(var(v), PropVariant.data).read()
+}
 
 fn release(p: u64) {
     if p != 0 {
@@ -42,10 +66,10 @@ fn safe_array_destroy() -> u64 {
     p
 }
 
-/// Free a `CLIPDATA` block's data (its `pClipData` at offset 8).
+/// Free a `CLIPDATA` block's data (its `pClipData`).
 fn free_clip_data(clip: u64) {
     if clip != 0 {
-        drop(CoTaskBlock::from_raw(read_u64(clip + 8)));
+        drop(CoTaskBlock::from_raw(field!(GuestPtr::<ClipData>::new(clip), ClipData.clip_data).read()));
     }
 }
 
@@ -55,12 +79,12 @@ const MAX_DEPTH: u32 = 64;
 
 /// Free what the PROPVARIANT at `v`, of type plan `plan`, owns.
 fn free(v: u64, plan: Plan, depth: u32) {
-    let p = read_u64(v + VALUE);
+    let p = value(v);
     match plan {
         Plan::Nothing => {}
         Plan::Bstr => bstr_free(p),
         Plan::CoTask => drop(CoTaskBlock::from_raw(p)),
-        Plan::Blob => drop(CoTaskBlock::from_raw(read_u64(v + POINTER2))),
+        Plan::Blob => drop(CoTaskBlock::from_raw(data(v))),
         Plan::Interface => release(p),
         Plan::ClipData => {
             free_clip_data(p);
@@ -73,12 +97,12 @@ fn free(v: u64, plan: Plan, depth: u32) {
         }
         Plan::VersionedStream => {
             if p != 0 {
-                release(read_u64(p + 16));
+                release(field!(GuestPtr::<VersionedStream>::new(p), VersionedStream.stream).read());
             }
             drop(CoTaskBlock::from_raw(p));
         }
         Plan::Vector { size, each } => {
-            let (count, elems) = (u64::from(read_u32(v + VALUE)), read_u64(v + POINTER2));
+            let (count, elems) = (u64::from(count(v)), data(v));
             if elems != 0 {
                 for i in 0..count {
                     let e = elems + i * size;
@@ -103,10 +127,10 @@ fn free(v: u64, plan: Plan, depth: u32) {
 /// Clear the PROPVARIANT at `v`: free what it owns and zero it; a type
 /// [`pv::plan`] refuses frees nothing.
 fn clear(v: u64, depth: u32) -> u32 {
-    let plan = pv::plan(ptr::read_u16(v));
+    let plan = pv::plan(field!(var(v), PropVariant.vt).read());
     let hr = match plan {
         // A SAFEARRAY needs oleaut32.
-        Some(Plan::SafeArray) if read_u64(v + VALUE) != 0 && safe_array_destroy() == 0 => hr::STG_E_INVALIDPARAMETER,
+        Some(Plan::SafeArray) if value(v) != 0 && safe_array_destroy() == 0 => hr::STG_E_INVALIDPARAMETER,
         Some(p) => {
             if depth <= MAX_DEPTH {
                 free(v, p, depth);
@@ -115,7 +139,7 @@ fn clear(v: u64, depth: u32) -> u32 {
         }
         None => hr::STG_E_INVALIDPARAMETER,
     };
-    ptr::fill(v, pv::SIZE, 0);
+    var(v).write(PropVariant::default());
     hr
 }
 

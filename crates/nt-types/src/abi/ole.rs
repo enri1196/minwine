@@ -1,13 +1,16 @@
 //! The OLE and OLE Automation structures (D688 rule 5): `oaidl.h`
 //! (`SAFEARRAY`, `SAFEARRAYBOUND`, `VARIANT`), `objidl.h` (`STGMEDIUM`,
-//! the `IDataObject` and `IRunnableObject` vtables), `oleidl.h` (the
-//! `IDropSource` and `IDropTarget` vtables) and `unknwn.h` (`IUnknown`'s),
-//! on x64, and the 16 bytes oleaut32 keeps before a SAFEARRAY descriptor,
-//! which no header declares (D693).
+//! `MULTI_QI`, `STATSTG`, the `IDataObject` and `IRunnableObject`
+//! vtables), `propidlbase.h` (`PROPVARIANT`, `CLIPDATA`,
+//! `VERSIONEDSTREAM`), `oleidl.h` (the `IDropSource` and `IDropTarget`
+//! vtables) and `unknwn.h` (the `IUnknown` and `IClassFactory` vtables),
+//! on x64, and the 16 bytes oleaut32 keeps before a
+//! SAFEARRAY descriptor, which no header declares (D693).
 //!
 //! Each size and offset is a literal from the SDK header, cross-checked
 //! against the offsets minwine's code read and wrote by hand before (named
-//! at each struct).
+//! at each struct); those of the step 7 audit's §B unit 3 were also
+//! checked with `offsetof` against mingw-w64's headers.
 //!
 //! Padding (rule 10): an x64 hole is a named field (`_pad*`), and each
 //! struct asserts that its fields add up to its size.
@@ -16,6 +19,8 @@
 //! interface it derives from first (`unknown`): code reads a method's
 //! address by its name, through guest-common's `vtbl` and `field!`, never
 //! by a slot number.
+
+use super::{FileTime, Guid};
 
 crate::abi_struct! {
     #[layout(size = 8, no_padding)]
@@ -144,6 +149,123 @@ crate::abi_struct! {
         pub query_interface: u64 = 0,
         pub add_ref: u64 = 8,
         pub release: u64 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding)]
+    /// `PROPVARIANT` (`propidlbase.h`): `vt`, three reserved words, then
+    /// the 16-byte union, as its two quadwords, as [`Variant`]. `value` is
+    /// every arm that is one pointer or fits in 8 bytes (`pwszVal`,
+    /// `bstrVal`, `puuid`, `punkVal`, `pclipdata`, `pVersionedStream`,
+    /// `parray`, the scalars); its low `DWORD` is also the count of the
+    /// counted arms (`blob.cbSize`, `ca*.cElems`), whose pointer
+    /// (`blob.pBlobData`, `ca*.pElems`) is `data`. Before: combase
+    /// `propvariant.rs`'s `VALUE` (8) and `POINTER2` (16), and
+    /// `com::propvariant::SIZE` (24), which the vector plan keeps as the
+    /// element stride.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PropVariant {
+        pub vt: u16 = 0,
+        /// `wReserved1` to `wReserved3`.
+        pub reserved: [u16; 3] = 2,
+        /// The union's first 8 bytes: the value, the pointer or the count.
+        pub value: u64 = 8,
+        /// The union's last 8 bytes: a counted arm's pointer.
+        pub data: u64 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding)]
+    /// `CLIPDATA` (`propidlbase.h`). Before: combase `propvariant.rs`
+    /// `free_clip_data`'s `pClipData` at 8, and the 16-byte stride of a
+    /// `VT_VECTOR | VT_CF` in `com::propvariant`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ClipData {
+        /// `cbSize`.
+        pub size: u32 = 0,
+        /// `ulClipFmt`.
+        pub clip_fmt: i32 = 4,
+        /// `pClipData`.
+        pub clip_data: u64 = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding)]
+    /// `VERSIONEDSTREAM` (`propidlbase.h`). Before: combase
+    /// `propvariant.rs`'s `pStream` at 16.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct VersionedStream {
+        /// `guidVersion`.
+        pub guid_version: Guid = 0,
+        /// `pStream`.
+        pub stream: u64 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding)]
+    /// `MULTI_QI` (`objidl.h`): one interface `CoCreateInstanceEx` asks
+    /// for. Before: combase `activate.rs` `CoCreateInstanceEx`'s 24-byte
+    /// stride, `pIID` at 0, `pItf` at 8 and `hr` at 16.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MultiQi {
+        /// `pIID`.
+        pub iid: u64 = 0,
+        /// `pItf`.
+        pub itf: u64 = 8,
+        /// `hr`.
+        pub hr: u32 = 16,
+        /// The tail padding, as the program left it (never written).
+        pub _pad0: u32 = 20,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 80, no_padding)]
+    /// `STATSTG` (`objidl.h`). Before: combase `stream.rs` `stat`, which
+    /// zeroed 80 bytes and wrote `type` at 8 and `cbSize` at 16.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct StatStg {
+        /// `pwcsName`.
+        pub name: u64 = 0,
+        /// `type` (`STGTY_*`).
+        pub kind: u32 = 8,
+        /// The hole before `cbSize`.
+        pub _pad0: u32 = 12,
+        /// `cbSize`.
+        pub size: u64 = 16,
+        pub mtime: FileTime = 24,
+        pub ctime: FileTime = 32,
+        pub atime: FileTime = 40,
+        /// `grfMode`.
+        pub mode: u32 = 48,
+        /// `grfLocksSupported`.
+        pub locks_supported: u32 = 52,
+        pub clsid: Guid = 56,
+        /// `grfStateBits`.
+        pub state_bits: u32 = 72,
+        pub reserved: u32 = 76,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 40, no_padding)]
+    /// `IClassFactoryVtbl` (`unknwn.h`). Before: combase `activate.rs`
+    /// `create_here`'s slot 3 (`CreateInstance`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IClassFactoryVtbl {
+        pub unknown: IUnknownVtbl = 0,
+        pub create_instance: u64 = 24,
+        pub lock_server: u64 = 32,
     }
 }
 
@@ -278,5 +400,17 @@ mod tests {
         assert_eq!(slot(core::mem::offset_of!(IDataObjectVtbl, query_get_data)), 5);
         assert_eq!(slot(core::mem::offset_of!(IDataObjectVtbl, enum_format_etc)), 8);
         assert_eq!(slot(core::mem::offset_of!(IRunnableObjectVtbl, run)), 4);
+        // combase: IClassFactory 3.
+        assert_eq!(slot(core::mem::offset_of!(IClassFactoryVtbl, create_instance)), 3);
+    }
+
+    #[test]
+    fn a_propvariant_keeps_its_count_in_the_value_s_low_dword() {
+        let v = PropVariant { vt: 0x1013, value: 3, data: 0x5566, ..Default::default() };
+        let mut b = [0u8; 24];
+        v.write_to(&mut b);
+        assert_eq!(&b[..2], &[0x13, 0x10]);
+        assert_eq!(&b[8..12], &[3, 0, 0, 0]);
+        assert_eq!(&b[16..18], &[0x66, 0x55]);
     }
 }

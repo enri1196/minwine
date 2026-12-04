@@ -72,12 +72,11 @@ fn progid_registry(name: u64, depth: u32) -> Option<[u8; 16]> {
 
 /// The CLSID of ProgID `name` in the active context's ProgID section.
 fn progid_context(name: u64) -> Option<[u8; 16]> {
-    let mut data = [0u8; 0x48];
-    data[..4].copy_from_slice(&0x48u32.to_le_bytes());
+    let mut data = activate::keyed_data();
     if k::FindActCtxSectionStringW(0, 0, blob::SECTION_COM_PROGID_REDIRECTION, name, addr_of(&mut data)) == 0 {
         return None;
     }
-    let p = u64::from_le_bytes(data[8..16].try_into().ok()?);
+    let p = data.data;
     (p != 0).then(|| read_guid(p))
 }
 
@@ -171,14 +170,13 @@ pub extern "system" fn IIDFromString(s: u64, out: u64) -> u32 {
 
 /// The `progid` attribute of the context's `comClass` for `clsid`.
 fn progid_of_context(clsid: &[u8; 16]) -> Option<u64> {
-    let mut data = [0u8; 0x48];
-    data[..4].copy_from_slice(&0x48u32.to_le_bytes());
+    let mut data = activate::keyed_data();
     let mut c = *clsid;
     if k::FindActCtxSectionGuid(0, 0, blob::SECTION_COM_SERVER_REDIRECTION, addr_of(&mut c), addr_of(&mut data)) == 0 {
         return None;
     }
-    let addr = u64::from_le_bytes(data[24..32].try_into().ok()?);
-    let len = u32::from_le_bytes(data[32..36].try_into().ok()?) as usize;
+    let addr = data.section_global_data;
+    let len = data.section_global_data_length as usize;
     let b = Blob::new(ptr::bytes(addr, len)).ok()?;
     let f = b.find_com(clsid)?;
     let (_, progid, _) = b.com_entry(&f);

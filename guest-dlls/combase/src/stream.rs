@@ -4,6 +4,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use com::guid::{IID_ISEQUENTIALSTREAM, IID_ISTREAM, IID_IUNKNOWN};
 use com::hr;
+use nt_types::abi::StatStg;
 
 use crate::base::{self, read_guid};
 use crate::f;
@@ -29,6 +30,7 @@ mod st {
 }
 
 const GMEM_MOVEABLE: u32 = 2;
+const STGTY_STREAM: u32 = 2;
 
 static VT: AtomicU64 = AtomicU64::new(0);
 
@@ -231,9 +233,9 @@ extern "system" fn stat(this: u64, out: u64, _flag: u32) -> u32 {
     if out == 0 {
         return hr::E_INVALIDARG;
     }
-    ptr::fill(out, 80, 0);
-    write_u32(out + 8, 2);
-    write_u64(out + 16, size_of(this));
+    // All 80 bytes, the hole at 12 zero, as before.
+    let stat = StatStg { kind: STGTY_STREAM, size: size_of(this), ..Default::default() };
+    ptr::GuestPtr::<StatStg>::new(out).write(stat);
     hr::S_OK
 }
 

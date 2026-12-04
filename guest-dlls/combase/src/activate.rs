@@ -7,14 +7,16 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use com::apartment::{Caller, Model, Place, place};
 use com::guid::{IID_ICLASSFACTORY, IID_IUNKNOWN};
 use com::hr;
+use guest_common::field;
 use manifest::blob::{self, Blob};
+use nt_types::abi::{ActCtxSectionKeyedData, IClassFactoryVtbl, MultiQi};
 
 use crate::apt;
 use crate::base::{self, Wide, lock, read_guid};
 use crate::call::{self, rec};
 use crate::imports as k;
 use crate::marshal;
-use crate::ptr::{self, addr_of, read_u64, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, addr_of, read_u64, vtbl, write_u32, write_u64};
 
 const CLSCTX_INPROC_SERVER: u32 = 1;
 /// Every `CLSCTX_*` bit `CoRegisterClassObject` knows.
@@ -249,22 +251,25 @@ pub fn reg_string(key: u64, name: u64) -> Option<Wide> {
     Some(w)
 }
 
-/// `ACTCTX_SECTION_KEYED_DATA`'s size.
-const KEYED: usize = 0x48;
+/// An `ACTCTX_SECTION_KEYED_DATA` for a section lookup, in the 0x48 form
+/// combase passes (`cbSize` up to `ulFlags`, no AssemblyMetadata): ntdll
+/// writes only that far (D689 §4).
+pub fn keyed_data() -> ActCtxSectionKeyedData {
+    ActCtxSectionKeyedData { cb_size: ActCtxSectionKeyedData::SIZE_TO_FLAGS, ..Default::default() }
+}
 
 /// The active context's COM server entry for `g`: the DLL's full path and
 /// the threading model (D319).
 fn from_context(g: &[u8; 16]) -> Option<(Wide, Model)> {
-    let mut data = [0u8; KEYED];
-    data[..4].copy_from_slice(&(KEYED as u32).to_le_bytes());
+    let mut data = keyed_data();
     let mut clsid = *g;
     if k::FindActCtxSectionGuid(0, 0, blob::SECTION_COM_SERVER_REDIRECTION, addr_of(&mut clsid), addr_of(&mut data))
         == 0
     {
         return None;
     }
-    let base_addr = u64::from_le_bytes(data[24..32].try_into().ok()?);
-    let len = u32::from_le_bytes(data[32..36].try_into().ok()?) as usize;
+    let base_addr = data.section_global_data;
+    let len = data.section_global_data_length as usize;
     if base_addr == 0 || len == 0 {
         return None;
     }
@@ -329,7 +334,8 @@ pub fn create_here(g: &[u8; 16], class: Class, outer: u64, iid: &[u8; 16]) -> Re
     let f = class_object_here(g, class, &IID_ICLASSFACTORY)?;
     let mut i = *iid;
     let mut out = 0u64;
-    let r = ptr::call4(base::method(f, 3), f, outer, addr_of(&mut i), addr_of(&mut out)) as u32;
+    let create = field!(vtbl::<IClassFactoryVtbl>(f), IClassFactoryVtbl.create_instance).read();
+    let r = ptr::call4(create, f, outer, addr_of(&mut i), addr_of(&mut out)) as u32;
     base::release(f);
     if base::failed(r) {
         return Err(r);
@@ -525,31 +531,31 @@ pub extern "system" fn CoCreateInstanceEx(clsid: u64, outer: u64, ctx: u32, _ser
     if count == 0 || mqi == 0 {
         return hr::E_INVALIDARG;
     }
-    // MULTI_QI: pIID, pItf, hr (24 bytes).
-    let entry = |i: u32| mqi + 24 * u64::from(i);
+    // Each entry's fields are separate stores, in this order, as before.
+    let entry = |i: u32| GuestPtr::<MultiQi>::new(mqi).add(i as usize);
     for i in 0..count {
-        write_u64(entry(i) + 8, 0);
+        field!(entry(i), MultiQi.itf).write(0);
     }
     let g = read_guid(clsid);
     let obj = match create(&g, outer, ctx, &IID_IUNKNOWN) {
         Ok(o) => o,
         Err(e) => {
             for i in 0..count {
-                write_u32(entry(i) + 16, e);
+                field!(entry(i), MultiQi.hr).write(e);
             }
             return e;
         }
     };
     let mut ok = 0;
     for i in 0..count {
-        let iid = read_guid(read_u64(entry(i)));
+        let iid = read_guid(field!(entry(i), MultiQi.iid).read());
         match base::qi(obj, &iid) {
             Ok(p) => {
-                write_u64(entry(i) + 8, p);
-                write_u32(entry(i) + 16, hr::S_OK);
+                field!(entry(i), MultiQi.itf).write(p);
+                field!(entry(i), MultiQi.hr).write(hr::S_OK);
                 ok += 1;
             }
-            Err(e) => write_u32(entry(i) + 16, e),
+            Err(e) => field!(entry(i), MultiQi.hr).write(e),
         }
     }
     base::release(obj);

@@ -220,8 +220,10 @@ crate::abi_struct! {
     /// §4); see the `SIZE_*` constants. Today: ntdll `actctx.rs`
     /// `fill_keyed` (4, 8, 16, 24, 32, 40, 48, 56, then 64 and 68 when
     /// `cbSize` reaches 68 and 72) and `RtlFindActivationContextSectionGuid`
-    /// (24 and 32); combase `activate.rs` and `guid.rs` pass the 0x48 form
-    /// and read 8, 16, 24 and 32; comctl32 passes the 112-byte form.
+    /// (24 and 32); combase passes the 0x48 form (`activate.rs`
+    /// `keyed_data`, [`SIZE_TO_FLAGS`](Self::SIZE_TO_FLAGS)) and reads
+    /// `lpData`, `lpSectionGlobalData` and its length; comctl32 passes the
+    /// 112-byte form.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ActCtxSectionKeyedData {

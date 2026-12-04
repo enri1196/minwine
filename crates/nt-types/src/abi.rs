@@ -59,8 +59,8 @@ pub use except::{
 pub use file::{FilePipePeekBuffer, FilePipeWaitForBuffer, FileRenameInformation};
 pub use ldr::{LdrEnumResourceEntry, LdrResourceInfo};
 pub use ole::{
-    IDataObjectVtbl, IDropSourceVtbl, IDropTargetVtbl, IRunnableObjectVtbl, IUnknownVtbl, SafeArray, SafeArrayBound,
-    SafeArrayPrefix, StgMedium, Variant,
+    ClipData, IClassFactoryVtbl, IDataObjectVtbl, IDropSourceVtbl, IDropTargetVtbl, IRunnableObjectVtbl, IUnknownVtbl,
+    MultiQi, PropVariant, SafeArray, SafeArrayBound, SafeArrayPrefix, StatStg, StgMedium, Variant, VersionedStream,
 };
 pub use plain::Plain;
 #[doc(hidden)]

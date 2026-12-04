@@ -62,8 +62,8 @@ size.
 - **Freers:** oleaut32 `free` and combase `bstr_free`, at
   `bstr - HEADER`.
 
-combase's writer still spells the length's offset as a literal; it moves
-to the struct with the audit's §B unit 3.
+combase's writer writes the length through the same struct (the audit's
+§B unit 3).
 
 **COM vtables by name.** A method of an object the program gives is read
 by name from a vtable struct in `nt_types::abi` (`IUnknownVtbl`, and the
