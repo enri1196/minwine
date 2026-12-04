@@ -1,0 +1,18 @@
+# The user32 and imm32 structures a program hands over or reads back,
+# self-checking before step 7's typed-memory migration (D688 rule 13;
+# tests/guest-progs/user32_selfcheck.c): GetWindowInfo's WINDOWINFO,
+# FlashWindowEx's FLASHWINFO, EnumProps(Ex), DrawTextExW's DRAWTEXTPARAMS,
+# DeferWindowPos, Get/SetWindowPlacement, the edit control's
+# EM_SETTABSTOPS, EM_REPLACESEL, EM_GETHANDLE and EM_SETHANDLE,
+# MessageBoxIndirectW's MSGBOXPARAMSW and HELPINFO, imm32's composition
+# fonts (A and W) and ImmLockIMC's INPUTCONTEXT. The windows need a display
+# under minwine (D420), so there are no goldens. No native run of this
+# program yet: the expected values are Learn's relations, and where a
+# check says so, values native probe runs printed (task26 focus probe r3,
+# docs/m9-evidence/task26-focus-probe-r3-windows; task27 keyboard probe
+# r4, docs/m9-evidence/task27-keyboard-probe-r4-windows).
+exe = user32_selfcheck.exe
+since = M9
+oracle = no
+timeout-seconds = 120
+profiles = nested-wayland physical-desktop

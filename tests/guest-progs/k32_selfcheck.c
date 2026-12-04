@@ -1,11 +1,13 @@
 // level: kernel32-only
-// cflags: -ffreestanding -fno-builtin
+// cflags: -ffreestanding -fno-builtin -D_WIN32_WINNT=0x0A00
 //
 // M4: the kernel32 exports the pinned Wine (11.20) lacks, looked up with
 // GetProcAddress so the program links against any kernel32, and the
 // documented Windows behaviour where Wine differs (invalid dates, reads in
 // a locked range, path normalization, the UTC zone's names, the version's
-// suite mask). Each check states the documented result; the program prints
+// suite mask), and CreateFile2's and GlobalMemoryStatus's structures
+// (D688 rule 13: covered before the typed-memory migration). Each check
+// states the documented result; the program prints
 // "FAIL <check>" for each one that does not hold and exits with the number
 // of failures. The case has `oracle = no` (D49).
 
@@ -234,6 +236,93 @@ static void version_suite(void) {
            *(volatile const ULONG *)0x7FFE02D0 == (VER_SUITE_TERMINAL | VER_SUITE_SINGLEUSERTS));
 }
 
+// CREATEFILE2_EXTENDED_PARAMETERS (32 bytes): each documented member
+// reaches the file (Learn, CreateFile2 and CREATEFILE2_EXTENDED_PARAMETERS:
+// dwFileAttributes, dwFileFlags, lpSecurityAttributes). Documented
+// relations, no native run. The attribute is FILE_ATTRIBUTE_READONLY:
+// minwine keeps no hidden, system or temporary attribute (D58, D302).
+static void create_file2(void) {
+    _Static_assert(sizeof(CREATEFILE2_EXTENDED_PARAMETERS) == 32, "CREATEFILE2_EXTENDED_PARAMETERS is 32 bytes");
+    static const WCHAR name[] = L"create2.txt";
+    CREATEFILE2_EXTENDED_PARAMETERS x;
+    x.dwSize = sizeof x;
+    x.dwFileAttributes = FILE_ATTRIBUTE_READONLY;
+    x.dwFileFlags = 0;
+    x.dwSecurityQosFlags = 0;
+    x.lpSecurityAttributes = 0;
+    x.hTemplateFile = 0;
+    HANDLE h = CreateFile2(name, GENERIC_WRITE, 0, CREATE_NEW, &x);
+    expect("CreateFile2 with dwFileAttributes", h != INVALID_HANDLE_VALUE);
+    if (h != INVALID_HANDLE_VALUE)
+        CloseHandle(h);
+    DWORD a = GetFileAttributesW(name);
+    expect("CreateFile2 dwFileAttributes: read-only", a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_READONLY));
+    SetFileAttributesW(name, FILE_ATTRIBUTE_NORMAL);
+    DeleteFileW(name);
+    SECURITY_ATTRIBUTES sa = {sizeof sa, 0, TRUE};
+    x.dwFileAttributes = FILE_ATTRIBUTE_NORMAL;
+    x.dwFileFlags = FILE_FLAG_DELETE_ON_CLOSE;
+    x.lpSecurityAttributes = &sa;
+    h = CreateFile2(name, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_DELETE, CREATE_NEW, &x);
+    expect("CreateFile2 with dwFileFlags and lpSecurityAttributes", h != INVALID_HANDLE_VALUE);
+    if (h == INVALID_HANDLE_VALUE)
+        return;
+    a = GetFileAttributesW(name);
+    expect("CreateFile2 dwFileAttributes: not read-only",
+           a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_READONLY));
+    DWORD f = 0;
+    expect("CreateFile2 lpSecurityAttributes: inheritable",
+           GetHandleInformation(h, &f) && (f & HANDLE_FLAG_INHERIT));
+    CloseHandle(h);
+    SetLastError(0);
+    expect("CreateFile2 dwFileFlags: deleted on close",
+           GetFileAttributesW(name) == INVALID_FILE_ATTRIBUTES && GetLastError() == ERROR_FILE_NOT_FOUND);
+    // No extended parameters: an ordinary file, not inheritable.
+    h = CreateFile2(name, GENERIC_WRITE, 0, CREATE_ALWAYS, 0);
+    expect("CreateFile2 without extended parameters", h != INVALID_HANDLE_VALUE);
+    if (h != INVALID_HANDLE_VALUE) {
+        f = HANDLE_FLAG_INHERIT;
+        expect("CreateFile2 without extended parameters: not inheritable",
+               GetHandleInformation(h, &f) && !(f & HANDLE_FLAG_INHERIT));
+        CloseHandle(h);
+    }
+    DeleteFileW(name);
+}
+
+// MEMORYSTATUS (56 bytes on x64): GlobalMemoryStatus sets dwLength
+// itself (Learn, MEMORYSTATUS), and its members describe the same memory
+// as GlobalMemoryStatusEx's (Learn, GlobalMemoryStatus: on x64 SIZE_T
+// holds them, so no -1 overflow). The totals are fixed; the available
+// amounts may move between the calls, so they are only bounded by their
+// totals. Documented relations, no native run.
+static void memory_status(void) {
+    _Static_assert(sizeof(MEMORYSTATUS) == 56, "MEMORYSTATUS is 56 bytes on x64");
+    static struct {
+        MEMORYSTATUS m;
+        unsigned char guard[16];
+    } s;
+    unsigned char *b = (unsigned char *)&s;
+    for (unsigned i = 0; i < sizeof s; i++)
+        b[i] = 0xA5;
+    GlobalMemoryStatus(&s.m);
+    MEMORYSTATUSEX x;
+    x.dwLength = sizeof x;
+    expect("GlobalMemoryStatusEx", GlobalMemoryStatusEx(&x));
+    expect("GlobalMemoryStatus dwLength 56", s.m.dwLength == 56);
+    expect("GlobalMemoryStatus dwMemoryLoad", s.m.dwMemoryLoad <= 100);
+    expect("GlobalMemoryStatus dwTotalPhys", s.m.dwTotalPhys == x.ullTotalPhys);
+    expect("GlobalMemoryStatus dwAvailPhys", s.m.dwAvailPhys <= s.m.dwTotalPhys);
+    expect("GlobalMemoryStatus dwTotalPageFile", s.m.dwTotalPageFile == x.ullTotalPageFile);
+    expect("GlobalMemoryStatus dwAvailPageFile", s.m.dwAvailPageFile <= s.m.dwTotalPageFile);
+    expect("GlobalMemoryStatus dwTotalVirtual", s.m.dwTotalVirtual == x.ullTotalVirtual);
+    expect("GlobalMemoryStatus dwAvailVirtual",
+           s.m.dwAvailVirtual != 0 && s.m.dwAvailVirtual <= s.m.dwTotalVirtual);
+    int kept = 1;
+    for (unsigned i = 0; i < sizeof s.guard; i++)
+        kept &= s.guard[i] == 0xA5;
+    expect("GlobalMemoryStatus writes 56 bytes", kept);
+}
+
 void entry(void) {
     k32 = GetModuleHandleA("kernel32.dll");
     dates();
@@ -245,6 +334,8 @@ void entry(void) {
     unaligned();
     names();
     version_suite();
+    create_file2();
+    memory_status();
     out(failures ? "failures\n" : "all checks passed\n");
     ExitProcess(failures);
 }
