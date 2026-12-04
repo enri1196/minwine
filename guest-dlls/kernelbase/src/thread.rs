@@ -126,8 +126,12 @@ pub extern "system" fn CreateRemoteThreadEx(
     };
     if ctx != 0 {
         list.total_length += size_of::<PsAttribute>() as u64;
-        list.attributes[1] =
-            PsAttribute { attribute: th::ATTRIBUTE_TEB_ADDRESS, size: 8, value: addr_of(&mut teb), return_length: 0 };
+        list.attributes[1] = PsAttribute {
+            attribute: th::ATTRIBUTE_TEB_ADDRESS,
+            size: size_of::<u64>() as u64,
+            value: addr_of(&mut teb),
+            return_length: 0,
+        };
     }
     let mut empty = UnicodeString::default();
     let mut oa = ObjectAttributes::new(addr_of(&mut empty), 0);

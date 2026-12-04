@@ -10,7 +10,7 @@ use manifest::compile::{self, Ident, Source};
 use manifest::{Error, schema, store, text};
 use nt_types::abi::{ActCtxA, ActCtxW};
 
-use crate::base::{self, TRUE, Wide, err};
+use crate::base::{self, BuffPtr, TRUE, UnicodeString, Wide, err};
 use crate::imports::{self, HeapBlock};
 
 /// The compiled context `PEB.ActivationContextData` names (D314), viewed
@@ -487,9 +487,7 @@ pub extern "system" fn FindActCtxSectionStringW(flags: u32, ext: u64, section: u
     if n > 0x7FFE {
         return base::fail(err::INVALID_PARAMETER);
     }
-    let mut us = [0u64; 2];
-    us[0] = (2 * n as u64) | ((2 * n as u64 + 2) << 16);
-    us[1] = key;
+    let mut us = UnicodeString::terminated(BuffPtr::new(key), n);
     base::bool_of(imports::RtlFindActivationContextSectionString(flags, ext, section, addr_of(&mut us), data))
 }
 

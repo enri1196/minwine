@@ -826,7 +826,7 @@ pub extern "system" fn RtlQueryInformationActivationContext(
                 None => {
                     // No context: nothing returned (run r1: size 0); only
                     // `ElementCount` is written, as before.
-                    if buf != 0 && len >= 4 {
+                    if buf != 0 && len >= size_of::<u32>() as u64 {
                         field!(info, ActivationContextCompatibilityInformation.element_count).write(0);
                     }
                     0

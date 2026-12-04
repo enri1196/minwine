@@ -1,5 +1,32 @@
 # Plan: typed guest memory for activation contexts and thread start (step 7)
 
+**Status: done** (2026-12-04), under D689. The commits:
+- `c558c29e`: D689, the D entry (§4);
+- `eb3d425a`: step 1, the ABI structs;
+- `9b9b93a5`: step 2, the stack, the frames and their guards;
+- `a56c13bf`: step 3, context objects and the blob views;
+- `0d729108`: step 4, the query answers and keyed data;
+- `ae208b64`: step 5, kernelbase and the shared attribute list;
+- step 6's clean-up follows them.
+
+Every step left `m9_actctx_probe`'s output under minwine as step 0
+recorded it. What is left, or turned out otherwise:
+- **The PEB reads.** ntdll's `init` and kernelbase's `process_blob` and
+  `SET_PROCESS_DEFAULT` still read `PEB.ActivationContextData` through
+  `nt_types::layout::peb`, so `actctx.rs` in both DLLs keeps a
+  `computed-address` finding. They wait for the `Peb` struct.
+- **The compiled blob's total size** is read as its header's third
+  `u32` (`blob_total`), not through a `manifest::blob` constant, because
+  `crates/manifest` was out of scope.
+- **D689's fifth `unsafe` site was not needed.** `Frame` and `ActCtxObject`
+  are reached only through `field!` projections, so they need no `Pod`.
+- **One `unsafe` view D689 does not list was added:**
+  `HeapCopy::as_slice` in guest-common's `heap.rs`. It is the view
+  `copy_blob` checks its copy through before the copy is handed over.
+- **`ActCtxRef` takes an object address, not an `ActCtx`,** as `Held` did.
+  A frame's context may be a released one, and checking it first would
+  change answers.
+
 This plan applies step 7 of `docs/plans/guest-rust-idioms.md` (§2.1a typed
 owners, §2.3 typed guest memory) to one area: activation contexts and the
 code around a thread's start and exit. It is the area that D683 to D687
