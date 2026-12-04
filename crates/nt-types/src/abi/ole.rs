@@ -1,7 +1,8 @@
 //! The OLE and OLE Automation structures (D688 rule 5): `oaidl.h`
 //! (`SAFEARRAY`, `SAFEARRAYBOUND`, `VARIANT`), `objidl.h` (`STGMEDIUM`,
-//! `MULTI_QI`, `STATSTG`, the `IDataObject` and `IRunnableObject`
-//! vtables), `propidlbase.h` (`PROPVARIANT`, `CLIPDATA`,
+//! `MULTI_QI`, `STATSTG`, the `IDataObject`, `IRunnableObject`,
+//! `ISequentialStream`, `IStream` and `IClientSecurity` vtables),
+//! `propidlbase.h` (`PROPVARIANT`, `CLIPDATA`,
 //! `VERSIONEDSTREAM`), `oleidl.h` (the `IDropSource` and `IDropTarget`
 //! vtables) and `unknwn.h` (the `IUnknown` and `IClassFactory` vtables),
 //! on x64, and the 16 bytes oleaut32 keeps before a
@@ -9,8 +10,8 @@
 //!
 //! Each size and offset is a literal from the SDK header, cross-checked
 //! against the offsets minwine's code read and wrote by hand before (named
-//! at each struct); those of the step 7 audit's §B unit 3 were also
-//! checked with `offsetof` against mingw-w64's headers.
+//! at each struct); those of the step 7 audit's §B units 3 and 5 were
+//! also checked with `offsetof` against mingw-w64's headers.
 //!
 //! Padding (rule 10): an x64 hole is a named field (`_pad*`), and each
 //! struct asserts that its fields add up to its size.
@@ -270,6 +271,56 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 40, no_padding)]
+    /// `ISequentialStreamVtbl` (`objidlbase.h`). Before: combase
+    /// `marshal.rs`'s slots 3 (`Read`: `read_objref`, the dispatcher) and
+    /// 4 (`Write`: `stream_write`, `s_copyto`, the dispatcher) and
+    /// `stream.rs` `copy_to`'s 4.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ISequentialStreamVtbl {
+        pub unknown: IUnknownVtbl = 0,
+        pub read: u64 = 24,
+        pub write: u64 = 32,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 112, no_padding)]
+    /// `IStreamVtbl` (`objidlbase.h`). Before: combase `stream.rs`
+    /// `rewind`'s slot 5 (`Seek`) and `marshal.rs` `dispatch`'s 5, 6, 8 to
+    /// 13.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IStreamVtbl {
+        pub sequential: ISequentialStreamVtbl = 0,
+        pub seek: u64 = 40,
+        pub set_size: u64 = 48,
+        pub copy_to: u64 = 56,
+        pub commit: u64 = 64,
+        pub revert: u64 = 72,
+        pub lock_region: u64 = 80,
+        pub unlock_region: u64 = 88,
+        pub stat: u64 = 96,
+        pub clone: u64 = 104,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 48, no_padding)]
+    /// `IClientSecurityVtbl` (`objidl.h`). Before: combase `marshal.rs`
+    /// `CoQueryProxyBlanket`'s slot 3 (`QueryBlanket`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IClientSecurityVtbl {
+        pub unknown: IUnknownVtbl = 0,
+        pub query_blanket: u64 = 24,
+        pub set_blanket: u64 = 32,
+        pub copy_proxy: u64 = 40,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 24, no_padding)]
     /// `STGMEDIUM` (`objidl.h`): the medium's type, the union of its
     /// handles, and the object to release in its place. Before: ole32
@@ -400,8 +451,21 @@ mod tests {
         assert_eq!(slot(core::mem::offset_of!(IDataObjectVtbl, query_get_data)), 5);
         assert_eq!(slot(core::mem::offset_of!(IDataObjectVtbl, enum_format_etc)), 8);
         assert_eq!(slot(core::mem::offset_of!(IRunnableObjectVtbl, run)), 4);
-        // combase: IClassFactory 3.
+        // combase: IClassFactory 3 and 4, ISequentialStream 3 and 4,
+        // IStream 5, 6 and 8 to 13, IClientSecurity 3.
         assert_eq!(slot(core::mem::offset_of!(IClassFactoryVtbl, create_instance)), 3);
+        assert_eq!(slot(core::mem::offset_of!(IClassFactoryVtbl, lock_server)), 4);
+        assert_eq!(slot(core::mem::offset_of!(ISequentialStreamVtbl, read)), 3);
+        assert_eq!(slot(core::mem::offset_of!(ISequentialStreamVtbl, write)), 4);
+        assert_eq!(slot(core::mem::offset_of!(IStreamVtbl, seek)), 5);
+        assert_eq!(slot(core::mem::offset_of!(IStreamVtbl, set_size)), 6);
+        assert_eq!(slot(core::mem::offset_of!(IStreamVtbl, commit)), 8);
+        assert_eq!(slot(core::mem::offset_of!(IStreamVtbl, revert)), 9);
+        assert_eq!(slot(core::mem::offset_of!(IStreamVtbl, lock_region)), 10);
+        assert_eq!(slot(core::mem::offset_of!(IStreamVtbl, unlock_region)), 11);
+        assert_eq!(slot(core::mem::offset_of!(IStreamVtbl, stat)), 12);
+        assert_eq!(slot(core::mem::offset_of!(IStreamVtbl, clone)), 13);
+        assert_eq!(slot(core::mem::offset_of!(IClientSecurityVtbl, query_blanket)), 3);
     }
 
     #[test]

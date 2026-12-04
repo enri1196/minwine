@@ -3,7 +3,7 @@
 //! proxy managers, the server-side dispatcher, the free-threaded
 //! marshaler.
 
-use core::mem::size_of;
+use core::mem::{offset_of, size_of};
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use com::guid::{
@@ -13,13 +13,14 @@ use com::guid::{
 use com::hr;
 use com::objref::{self, ObjRef};
 use guest_common::field;
+use nt_types::abi::{IClassFactoryVtbl, IClientSecurityVtbl, ISequentialStreamVtbl, IStreamVtbl, IUnknownVtbl};
 
 use crate::apt::{self, MTA, NA};
 use crate::base::{self, lock, read_guid, write_guid};
 use crate::call::{self, CallRecord, rec};
 use crate::f;
 use crate::imports::HeapBlock;
-use crate::ptr::{self, GuestPtr, addr_of, read_u32, read_u64, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, addr_of, vtbl, write_u32, write_u64};
 
 // Call methods (call records).
 pub const M_ACTIVATE: u64 = 1;
@@ -237,11 +238,19 @@ fn custom_objref(iid: &[u8; 16], obj: u64) -> [u8; objref::SIZE] {
     b
 }
 
-/// The proxy manager an interface pointer belongs to, if it is ours.
+/// The proxy manager an interface pointer belongs to, if it is ours: its
+/// first qword (an abi read of any object's vtable pointer) is one of our
+/// five, and the manager is `p` less that head's offset.
 fn proxy_base(p: u64) -> Option<u64> {
-    let vt = read_u64(p);
-    let vts = [&PX_VT_UNK, &PX_VT_CF, &PX_VT_STREAM, &PX_VT_MARSHAL, &PX_VT_SEC];
-    vts.iter().position(|v| v.load(Ordering::Acquire) == vt).map(|k| p - 8 * k as u64)
+    let vt = vtbl::<IUnknownVtbl>(p).addr();
+    let vts = [
+        (&PX_VT_UNK, px::UNK),
+        (&PX_VT_CF, px::CF),
+        (&PX_VT_STREAM, px::STREAM),
+        (&PX_VT_MARSHAL, px::MARSHAL),
+        (&PX_VT_SEC, px::SEC),
+    ];
+    vts.iter().find(|(v, _)| v.load(Ordering::Acquire) == vt).map(|&(_, off)| p - off)
 }
 
 /// Marshal `obj` as `iid` with `MSHLFLAGS` `flags` from the calling
@@ -250,7 +259,7 @@ pub fn marshal_core(obj: u64, iid: &[u8; 16], flags: u32) -> Result<[u8; objref:
     let a = apt::current().ok_or(hr::CO_E_NOTINITIALIZED)?;
     // The free-threaded marshaler: the object itself crosses.
     if let Ok(m) = base::qi(obj, &IID_IMARSHAL) {
-        let is_ftm = read_u64(m) == FTM_VT_MARSHAL.load(Ordering::Acquire);
+        let is_ftm = vtbl::<IUnknownVtbl>(m).addr() == FTM_VT_MARSHAL.load(Ordering::Acquire);
         base::release(m);
         if is_ftm {
             let p = base::qi(obj, iid)?;
@@ -262,7 +271,7 @@ pub fn marshal_core(obj: u64, iid: &[u8; 16], flags: u32) -> Result<[u8; objref:
     }
     // A proxy of ours: its stub, once more.
     let (stub, home) = if let Some(px) = proxy_base(obj) {
-        let s = read_u32(px + px::STUB) as usize;
+        let s = field!(proxy(px), ProxyManager.stub).read() as usize;
         (s, STUB_APT[s].load(Ordering::Acquire) as usize)
     } else {
         if !in_subset(iid) {
@@ -313,7 +322,8 @@ pub fn marshal_core(obj: u64, iid: &[u8; 16], flags: u32) -> Result<[u8; objref:
 fn read_objref(stream: u64) -> Result<[u8; objref::SIZE], u32> {
     let mut b = [0u8; objref::SIZE];
     let mut got = 0u32;
-    let r = ptr::call4(base::method(stream, 3), stream, addr_of(&mut b), objref::SIZE as u64, addr_of(&mut got)) as u32;
+    let read = field!(vtbl::<ISequentialStreamVtbl>(stream), ISequentialStreamVtbl.read).read();
+    let r = ptr::call4(read, stream, addr_of(&mut b), objref::SIZE as u64, addr_of(&mut got)) as u32;
     if base::failed(r) {
         return Err(r);
     }
@@ -416,7 +426,8 @@ pub fn neutral_proxy(obj: u64) -> Result<u64, u32> {
 
 fn stream_write(stream: u64, b: &[u8; objref::SIZE]) -> u32 {
     let mut buf = *b;
-    ptr::call4(base::method(stream, 4), stream, addr_of(&mut buf), objref::SIZE as u64, 0) as u32
+    let write = field!(vtbl::<ISequentialStreamVtbl>(stream), ISequentialStreamVtbl.write).read();
+    ptr::call4(write, stream, addr_of(&mut buf), objref::SIZE as u64, 0) as u32
 }
 
 /// `HRESULT CoMarshalInterface(LPSTREAM pStm, REFIID riid, LPUNKNOWN pUnk, DWORD dwDestContext,
@@ -566,21 +577,79 @@ pub fn apartment_ended(a: usize) {
 
 // ------------------------------------------------------------ proxy managers
 
-/// A proxy manager (heap): five interface pointers, then its state.
-mod px {
-    pub const UNK: u64 = 0;
-    pub const CF: u64 = 8;
-    pub const STREAM: u64 = 16;
-    pub const MARSHAL: u64 = 24;
-    pub const SEC: u64 = 32;
-    pub const REFS: u64 = 40;
-    pub const STUB: u64 = 48;
-    pub const APT: u64 = 52;
+/// A proxy manager: a zeroed 64-byte process-heap block. Its head is
+/// five interface pointers the program holds, in this order (the thunks
+/// find the manager at `this - off`, `proxy_base` at `p - off`); then its
+/// state. Threads of several apartments reach it, so only through
+/// `GuestPtr` projections; `refs` and `cached` change only atomically,
+/// through their fields' addresses.
+#[repr(C)]
+struct ProxyManager {
+    unk: u64,
+    cf: u64,
+    stream: u64,
+    marshal: u64,
+    sec: u64,
+    refs: u32,
+    _pad0: u32,
+    /// The stub's index.
+    stub: u32,
+    /// The apartment it belongs to.
+    apt: u32,
     /// Interfaces already obtained: 1 IClassFactory, 2 ISequentialStream,
     /// 4 IStream.
-    pub const CACHED: u64 = 56;
-    pub const NEUTRAL: u64 = 60;
-    pub const SIZE: u64 = 64;
+    cached: u32,
+    /// 1 for a neutral proxy.
+    neutral: u32,
+}
+
+// Before: `px::UNK` 0, `CF` 8, `STREAM` 16, `MARSHAL` 24, `SEC` 32, `REFS`
+// 40, `STUB` 48, `APT` 52, `CACHED` 56, `NEUTRAL` 60 and `SIZE` 64.
+nt_types::assert_layout!(ProxyManager, size = 64, no_padding, {
+    unk: 0,
+    cf: 8,
+    stream: 16,
+    marshal: 24,
+    sec: 32,
+    refs: 40,
+    _pad0: 44,
+    stub: 48,
+    apt: 52,
+    cached: 56,
+    neutral: 60,
+});
+
+/// The head's interface offsets, which the thunks subtract.
+mod px {
+    use core::mem::offset_of;
+
+    use super::ProxyManager;
+
+    pub const UNK: u64 = offset_of!(ProxyManager, unk) as u64;
+    pub const CF: u64 = offset_of!(ProxyManager, cf) as u64;
+    pub const STREAM: u64 = offset_of!(ProxyManager, stream) as u64;
+    pub const MARSHAL: u64 = offset_of!(ProxyManager, marshal) as u64;
+    pub const SEC: u64 = offset_of!(ProxyManager, sec) as u64;
+}
+
+fn proxy(p: u64) -> GuestPtr<ProxyManager> {
+    GuestPtr::new(p)
+}
+
+fn px_refs(p: u64) -> u64 {
+    field!(proxy(p), ProxyManager.refs).addr()
+}
+
+fn px_stub(p: u64) -> usize {
+    field!(proxy(p), ProxyManager.stub).read() as usize
+}
+
+fn px_apt(p: u64) -> usize {
+    field!(proxy(p), ProxyManager.apt).read() as usize
+}
+
+fn px_neutral(p: u64) -> bool {
+    field!(proxy(p), ProxyManager.neutral).read() != 0
 }
 
 static PX_VT_UNK: AtomicU64 = AtomicU64::new(0);
@@ -600,28 +669,29 @@ fn proxy_for(s: usize, a: usize, neutral: bool) -> Result<u64, u32> {
         let _g = lock();
         (0..MAX_PROXIES)
             .map(|i| PROXY[i].load(Ordering::Acquire))
-            .find(|&p| p != 0 && read_u32(p + px::STUB) as usize == s && read_u32(p + px::APT) as usize == a)
+            .find(|&p| p != 0 && px_stub(p) == s && px_apt(p) == a)
     };
     if let Some(p) = found {
-        ptr::fetch_add_u32(p + px::REFS, 1);
+        ptr::fetch_add_u32(px_refs(p), 1);
         stub_release(s);
         return Ok(p);
     }
-    let Some(proxy) = HeapBlock::new_zeroed(px::SIZE) else {
+    let Some(block) = HeapBlock::new_zeroed(size_of::<ProxyManager>() as u64) else {
         stub_release(s);
         return Err(hr::E_OUTOFMEMORY);
     };
     // Its references counted from here: the last `px_release` frees it.
-    let p = proxy.into_raw();
-    write_u64(p + px::UNK, PX_VT_UNK.load(Ordering::Acquire));
-    write_u64(p + px::CF, PX_VT_CF.load(Ordering::Acquire));
-    write_u64(p + px::STREAM, PX_VT_STREAM.load(Ordering::Acquire));
-    write_u64(p + px::MARSHAL, PX_VT_MARSHAL.load(Ordering::Acquire));
-    write_u64(p + px::SEC, PX_VT_SEC.load(Ordering::Acquire));
-    write_u32(p + px::REFS, 1);
-    write_u32(p + px::STUB, s as u32);
-    write_u32(p + px::APT, a as u32);
-    write_u32(p + px::NEUTRAL, u32::from(neutral));
+    let p = block.into_raw();
+    let m = proxy(p);
+    field!(m, ProxyManager.unk).write(PX_VT_UNK.load(Ordering::Acquire));
+    field!(m, ProxyManager.cf).write(PX_VT_CF.load(Ordering::Acquire));
+    field!(m, ProxyManager.stream).write(PX_VT_STREAM.load(Ordering::Acquire));
+    field!(m, ProxyManager.marshal).write(PX_VT_MARSHAL.load(Ordering::Acquire));
+    field!(m, ProxyManager.sec).write(PX_VT_SEC.load(Ordering::Acquire));
+    field!(m, ProxyManager.refs).write(1);
+    field!(m, ProxyManager.stub).write(s as u32);
+    field!(m, ProxyManager.apt).write(a as u32);
+    field!(m, ProxyManager.neutral).write(u32::from(neutral));
     let _g = lock();
     if let Some(i) = (0..MAX_PROXIES).find(|&i| PROXY[i].load(Ordering::Acquire) == 0) {
         PROXY[i].store(p, Ordering::Release);
@@ -630,11 +700,11 @@ fn proxy_for(s: usize, a: usize, neutral: bool) -> Result<u64, u32> {
 }
 
 fn px_addref(p: u64) -> u32 {
-    ptr::fetch_add_u32(p + px::REFS, 1) + 1
+    ptr::fetch_add_u32(px_refs(p), 1) + 1
 }
 
 fn px_release(p: u64) -> u32 {
-    let n = ptr::fetch_add_u32(p + px::REFS, u32::MAX).wrapping_sub(1);
+    let n = ptr::fetch_add_u32(px_refs(p), u32::MAX).wrapping_sub(1);
     if n == 0 {
         {
             let _g = lock();
@@ -642,7 +712,7 @@ fn px_release(p: u64) -> u32 {
                 PROXY[i].store(0, Ordering::Release);
             }
         }
-        let s = read_u32(p + px::STUB) as usize;
+        let s = px_stub(p);
         drop(HeapBlock::from_raw(p));
         stub_release(s);
     }
@@ -652,11 +722,11 @@ fn px_release(p: u64) -> u32 {
 /// Make a call to the proxy's object: the record (for its outputs) or the
 /// HRESULT.
 fn invoke(p: u64, method: u64, args: &[u64]) -> Result<HeapBlock, u32> {
-    let neutral = read_u32(p + px::NEUTRAL) != 0;
-    if !neutral && apt::current() != Some(read_u32(p + px::APT) as usize) {
+    let neutral = px_neutral(p);
+    if !neutral && apt::current() != Some(px_apt(p)) {
         return Err(hr::RPC_E_WRONG_THREAD);
     }
-    let s = read_u32(p + px::STUB) as usize;
+    let s = px_stub(p);
     match STUB_STATE[s].load(Ordering::Acquire) {
         S_LIVE => {}
         S_DEAD | S_FREE => return Err(hr::RPC_E_SERVER_DIED_DNE),
@@ -688,10 +758,10 @@ fn invoke_hr(p: u64, method: u64, args: &[u64]) -> u32 {
 
 /// The proxy manager's QueryInterface.
 fn px_qi(p: u64, iid: &[u8; 16]) -> Result<u64, u32> {
-    let neutral = read_u32(p + px::NEUTRAL) != 0;
+    let neutral = px_neutral(p);
     // Even an answer from the cache is refused in another apartment (run
     // r5).
-    if !neutral && apt::current() != Some(read_u32(p + px::APT) as usize) {
+    if !neutral && apt::current() != Some(px_apt(p)) {
         return Err(hr::RPC_E_WRONG_THREAD);
     }
     let (offset, bit) = match *iid {
@@ -704,7 +774,7 @@ fn px_qi(p: u64, iid: &[u8; 16]) -> Result<u64, u32> {
         _ => (None, 0),
     };
     if let Some(off) = offset
-        && (bit == 0 || ptr::load_u32(p + px::CACHED) & bit != 0)
+        && (bit == 0 || ptr::load_u32(field!(proxy(p), ProxyManager.cached).addr()) & bit != 0)
     {
         px_addref(p);
         return Ok(p + off);
@@ -717,8 +787,9 @@ fn px_qi(p: u64, iid: &[u8; 16]) -> Result<u64, u32> {
     }
     match offset {
         Some(off) => {
-            let c = ptr::load_u32(p + px::CACHED);
-            ptr::store_u32(p + px::CACHED, c | bit);
+            let cached = field!(proxy(p), ProxyManager.cached).addr();
+            let c = ptr::load_u32(cached);
+            ptr::store_u32(cached, c | bit);
             px_addref(p);
             Ok(p + off)
         }
@@ -821,7 +892,8 @@ extern "system" fn s_copyto(this: u64, dst: u64, cb: u64, read: u64, written: u6
         }
         total_r += u64::from(got);
         let mut put = 0u32;
-        let w = ptr::call4(base::method(dst, 4), dst, addr_of(&mut buf), u64::from(got), addr_of(&mut put)) as u32;
+        let write = field!(vtbl::<ISequentialStreamVtbl>(dst), ISequentialStreamVtbl.write).read();
+        let w = ptr::call4(write, dst, addr_of(&mut buf), u64::from(got), addr_of(&mut put)) as u32;
         total_w += u64::from(put);
         if base::failed(w) {
             res = w;
@@ -974,7 +1046,8 @@ pub extern "system" fn CoQueryProxyBlanket(
     }
     match base::qi(proxy, &IID_ICLIENTSECURITY) {
         Ok(s) => {
-            let r = ptr::call9(base::method(s, 3), [s, proxy, authn, authz, principal, level, imp, info, caps]) as u32;
+            let query = field!(vtbl::<IClientSecurityVtbl>(s), IClientSecurityVtbl.query_blanket).read();
+            let r = ptr::call9(query, [s, proxy, authn, authz, principal, level, imp, info, caps]) as u32;
             base::release(s);
             r
         }
@@ -1011,14 +1084,20 @@ pub extern "system" fn CoSetProxyBlanket(
 
 // ------------------------------------------------------------ the server side
 
-/// Call a method of `obj` under the guard: an exception is
+/// The method `m` names (`|v| field!(v, IStreamVtbl.seek)`) of the
+/// interface pointer `i`: only that slot of its vtable is read.
+fn method_of<V>(i: u64, m: fn(GuestPtr<V>) -> GuestPtr<u64>) -> u64 {
+    m(vtbl(i)).read()
+}
+
+/// Call `method` of `obj` under the guard: an exception is
 /// `RPC_E_SERVERFAULT` (run r3).
-fn guarded(obj: u64, slot: u64, a: &[u64]) -> u32 {
+fn guarded(obj: u64, method: u64, a: &[u64]) -> u32 {
     let mut args = [obj, 0, 0, 0, 0, 0];
     for (i, &v) in a.iter().enumerate() {
         args[i + 1] = v;
     }
-    match ptr::guarded_call(base::method(obj, slot), args) {
+    match ptr::guarded_call(method, args) {
         Ok(r) => r as u32,
         Err(_) => hr::RPC_E_SERVERFAULT,
     }
@@ -1054,7 +1133,8 @@ pub fn dispatch(r: u64) -> u32 {
     match method {
         M_QI => {
             let mut out = 0u64;
-            let h = guarded(obj, 0, &[a(0), addr_of(&mut out)]);
+            let h =
+                guarded(obj, method_of(obj, |v| field!(v, IUnknownVtbl.query_interface)), &[a(0), addr_of(&mut out)]);
             if !base::failed(h) && out != 0 {
                 base::release(out);
             }
@@ -1064,7 +1144,8 @@ pub fn dispatch(r: u64) -> u32 {
             let iid = read_guid(a(0));
             let mut out = 0u64;
             let mut g = iid;
-            let h = guarded(f, 3, &[0, addr_of(&mut g), addr_of(&mut out)]);
+            let create = method_of(f, |v| field!(v, IClassFactoryVtbl.create_instance));
+            let h = guarded(f, create, &[0, addr_of(&mut g), addr_of(&mut out)]);
             if base::failed(h) || out == 0 {
                 return if base::failed(h) { h } else { hr::E_NOINTERFACE };
             }
@@ -1072,19 +1153,31 @@ pub fn dispatch(r: u64) -> u32 {
             base::release(out);
             res
         }),
-        M_CF_LOCK => with(&IID_ICLASSFACTORY, &|f| guarded(f, 4, &[a(0)])),
-        M_READ => with(&IID_ISEQUENTIALSTREAM, &|i| guarded(i, 3, &[a(0), a(1), a(2)])),
-        M_WRITE => with(&IID_ISEQUENTIALSTREAM, &|i| guarded(i, 4, &[a(0), a(1), a(2)])),
-        M_SEEK => with(&IID_ISTREAM, &|i| guarded(i, 5, &[a(0), a(1), a(2)])),
-        M_SETSIZE => with(&IID_ISTREAM, &|i| guarded(i, 6, &[a(0)])),
-        M_COMMIT => with(&IID_ISTREAM, &|i| guarded(i, 8, &[a(0)])),
-        M_REVERT => with(&IID_ISTREAM, &|i| guarded(i, 9, &[])),
-        M_LOCK => with(&IID_ISTREAM, &|i| guarded(i, 10, &[a(0), a(1), a(2)])),
-        M_UNLOCK => with(&IID_ISTREAM, &|i| guarded(i, 11, &[a(0), a(1), a(2)])),
-        M_STAT => with(&IID_ISTREAM, &|i| guarded(i, 12, &[a(0), a(1)])),
+        M_CF_LOCK => with(&IID_ICLASSFACTORY, &|f| {
+            guarded(f, method_of(f, |v| field!(v, IClassFactoryVtbl.lock_server)), &[a(0)])
+        }),
+        M_READ => with(&IID_ISEQUENTIALSTREAM, &|i| {
+            guarded(i, method_of(i, |v| field!(v, ISequentialStreamVtbl.read)), &[a(0), a(1), a(2)])
+        }),
+        M_WRITE => with(&IID_ISEQUENTIALSTREAM, &|i| {
+            guarded(i, method_of(i, |v| field!(v, ISequentialStreamVtbl.write)), &[a(0), a(1), a(2)])
+        }),
+        M_SEEK => {
+            with(&IID_ISTREAM, &|i| guarded(i, method_of(i, |v| field!(v, IStreamVtbl.seek)), &[a(0), a(1), a(2)]))
+        }
+        M_SETSIZE => with(&IID_ISTREAM, &|i| guarded(i, method_of(i, |v| field!(v, IStreamVtbl.set_size)), &[a(0)])),
+        M_COMMIT => with(&IID_ISTREAM, &|i| guarded(i, method_of(i, |v| field!(v, IStreamVtbl.commit)), &[a(0)])),
+        M_REVERT => with(&IID_ISTREAM, &|i| guarded(i, method_of(i, |v| field!(v, IStreamVtbl.revert)), &[])),
+        M_LOCK => with(&IID_ISTREAM, &|i| {
+            guarded(i, method_of(i, |v| field!(v, IStreamVtbl.lock_region)), &[a(0), a(1), a(2)])
+        }),
+        M_UNLOCK => with(&IID_ISTREAM, &|i| {
+            guarded(i, method_of(i, |v| field!(v, IStreamVtbl.unlock_region)), &[a(0), a(1), a(2)])
+        }),
+        M_STAT => with(&IID_ISTREAM, &|i| guarded(i, method_of(i, |v| field!(v, IStreamVtbl.stat)), &[a(0), a(1)])),
         M_CLONE => with(&IID_ISTREAM, &|i| {
             let mut out = 0u64;
-            let h = guarded(i, 13, &[addr_of(&mut out)]);
+            let h = guarded(i, method_of(i, |v| field!(v, IStreamVtbl.clone)), &[addr_of(&mut out)]);
             if base::failed(h) || out == 0 {
                 return if base::failed(h) { h } else { hr::E_NOINTERFACE };
             }
@@ -1098,14 +1191,36 @@ pub fn dispatch(r: u64) -> u32 {
 
 // ------------------------------------------------------------ the free-threaded marshaler
 
-/// The free-threaded marshaler (heap): the inner IUnknown, the IMarshal
-/// that delegates to the outer object, the references, the outer.
-mod ftm {
-    pub const UNK: u64 = 0;
-    pub const MARSHAL: u64 = 8;
-    pub const REFS: u64 = 16;
-    pub const OUTER: u64 = 24;
-    pub const SIZE: u64 = 32;
+/// The free-threaded marshaler: a zeroed 32-byte process-heap block whose
+/// head is the inner IUnknown and the IMarshal that delegates to the outer
+/// object, in this order (the IMarshal thunks find it at `m - off`); then
+/// the references and the outer object. Any thread may hold it, so it is
+/// reached only through `GuestPtr` projections; `refs` changes only
+/// atomically, through its field's address.
+#[repr(C)]
+struct FreeThreadedMarshaler {
+    unk: u64,
+    marshal: u64,
+    refs: u32,
+    _pad0: u32,
+    outer: u64,
+}
+
+// Before: `ftm::UNK` 0, `MARSHAL` 8, `REFS` 16, `OUTER` 24 and `SIZE` 32.
+nt_types::assert_layout!(FreeThreadedMarshaler, size = 32, no_padding, {
+    unk: 0,
+    marshal: 8,
+    refs: 16,
+    _pad0: 20,
+    outer: 24,
+});
+
+fn ftm(o: u64) -> GuestPtr<FreeThreadedMarshaler> {
+    GuestPtr::new(o)
+}
+
+fn ftm_refs(o: u64) -> u64 {
+    field!(ftm(o), FreeThreadedMarshaler.refs).addr()
 }
 
 static FTM_VT_UNK: AtomicU64 = AtomicU64::new(0);
@@ -1117,34 +1232,36 @@ extern "system" fn fu_qi(this: u64, iid: u64, out: u64) -> u32 {
     }
     let g = read_guid(iid);
     if g == IID_IUNKNOWN {
-        ptr::fetch_add_u32(this + ftm::REFS, 1);
+        ptr::fetch_add_u32(ftm_refs(this), 1);
         write_u64(out, this);
         return hr::S_OK;
     }
     if g == IID_IMARSHAL {
-        base::add_ref(read_u64(this + ftm::OUTER));
-        write_u64(out, this + ftm::MARSHAL);
+        base::add_ref(field!(ftm(this), FreeThreadedMarshaler.outer).read());
+        write_u64(out, field!(ftm(this), FreeThreadedMarshaler.marshal).addr());
         return hr::S_OK;
     }
     write_u64(out, 0);
     hr::E_NOINTERFACE
 }
 extern "system" fn fu_ar(this: u64) -> u32 {
-    ptr::fetch_add_u32(this + ftm::REFS, 1) + 1
+    ptr::fetch_add_u32(ftm_refs(this), 1) + 1
 }
 extern "system" fn fu_rl(this: u64) -> u32 {
-    let n = ptr::fetch_add_u32(this + ftm::REFS, u32::MAX).wrapping_sub(1);
+    let n = ptr::fetch_add_u32(ftm_refs(this), u32::MAX).wrapping_sub(1);
     if n == 0 {
         drop(HeapBlock::from_raw(this));
     }
     n
 }
+/// The outer object of the marshaler whose IMarshal is `m`.
 fn outer_of(m: u64) -> u64 {
-    read_u64(m - ftm::MARSHAL + ftm::OUTER)
+    let o = ftm(m - offset_of!(FreeThreadedMarshaler, marshal) as u64);
+    field!(o, FreeThreadedMarshaler.outer).read()
 }
 extern "system" fn fm_qi(this: u64, iid: u64, out: u64) -> u32 {
     let o = outer_of(this);
-    ptr::call3(base::method(o, 0), o, iid, out) as u32
+    ptr::call3(field!(base::unknown(o), IUnknownVtbl.query_interface).read(), o, iid, out) as u32
 }
 extern "system" fn fm_ar(this: u64) -> u32 {
     base::add_ref(outer_of(this))
@@ -1170,16 +1287,17 @@ pub extern "system" fn CoCreateFreeThreadedMarshaler(outer: u64, out: u64) -> u3
     if out == 0 {
         return hr::E_INVALIDARG;
     }
-    let Some(object) = HeapBlock::new_zeroed(ftm::SIZE) else {
+    let Some(object) = HeapBlock::new_zeroed(size_of::<FreeThreadedMarshaler>() as u64) else {
         write_u64(out, 0);
         return hr::E_OUTOFMEMORY;
     };
     let o = object.addr();
-    write_u64(o + ftm::UNK, FTM_VT_UNK.load(Ordering::Acquire));
-    write_u64(o + ftm::MARSHAL, FTM_VT_MARSHAL.load(Ordering::Acquire));
-    write_u32(o + ftm::REFS, 1);
+    let m = ftm(o);
+    field!(m, FreeThreadedMarshaler.unk).write(FTM_VT_UNK.load(Ordering::Acquire));
+    field!(m, FreeThreadedMarshaler.marshal).write(FTM_VT_MARSHAL.load(Ordering::Acquire));
+    field!(m, FreeThreadedMarshaler.refs).write(1);
     // Without an outer object, the marshaler is its own.
-    write_u64(o + ftm::OUTER, if outer != 0 { outer } else { o });
+    field!(m, FreeThreadedMarshaler.outer).write(if outer != 0 { outer } else { o });
     // The caller's until its last `Release`.
     write_u64(out, object.into_raw());
     hr::S_OK

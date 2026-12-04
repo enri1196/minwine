@@ -202,7 +202,7 @@ fn raw_allocation(rel: &str, code: &str) -> Option<String> {
 
 /// D688 rule 13: the files where a computed-address access is an error. A
 /// file joins when its area's unit removes its last one.
-const COMPUTED_ADDRESS_DENIED: [&str; 89] = [
+const COMPUTED_ADDRESS_DENIED: [&str; 92] = [
     // Unit U1: the public `lconv` through `GuestPtr<Lconv>`.
     "guest-dlls/guest-common/src/locale.rs",
     // §D unit 1: ntdll strings and conversions through `GuestPtr`/`GuestSlice`.
@@ -329,6 +329,11 @@ const COMPUTED_ADDRESS_DENIED: [&str; 89] = [
     // §B unit 4: combase's thread state and call records typed.
     "guest-dlls/combase/src/activate.rs",
     "guest-dlls/combase/src/apt.rs",
+    // §B unit 5: combase's error objects, streams, proxy managers and free-threaded
+    // marshaler typed; COM methods by name (D693).
+    "guest-dlls/combase/src/errorinfo.rs",
+    "guest-dlls/combase/src/marshal.rs",
+    "guest-dlls/combase/src/stream.rs",
 ];
 
 /// The accessors of D688 rule 13 (guest-common's `ptr.rs`, guest-mem's

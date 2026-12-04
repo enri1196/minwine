@@ -3,8 +3,11 @@
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
+use guest_common::field;
+use nt_types::abi::IUnknownVtbl;
+
 use crate::imports::{self as k, HeapBlock};
-use crate::ptr::{self, GuestPtr, Pod, addr_of, read_u64, write_u64};
+use crate::ptr::{self, GuestPtr, Pod, addr_of, vtbl, write_u64};
 
 // ------------------------------------------------------------ the lock
 
@@ -39,24 +42,26 @@ pub fn vtable(fns: &[u64]) -> u64 {
 
 // ------------------------------------------------------------ interfaces
 
-/// Method `slot` of interface pointer `obj`.
-pub fn method(obj: u64, slot: u64) -> u64 {
-    read_u64(read_u64(obj) + 8 * slot)
+/// The `IUnknown` methods of interface pointer `obj` (D693: every vtable
+/// starts with them).
+pub fn unknown(obj: u64) -> GuestPtr<IUnknownVtbl> {
+    vtbl(obj)
 }
 
 pub fn add_ref(obj: u64) -> u32 {
-    ptr::call1(method(obj, 1), obj) as u32
+    ptr::call1(field!(unknown(obj), IUnknownVtbl.add_ref).read(), obj) as u32
 }
 
 pub fn release(obj: u64) -> u32 {
-    ptr::call1(method(obj, 2), obj) as u32
+    ptr::call1(field!(unknown(obj), IUnknownVtbl.release).read(), obj) as u32
 }
 
 /// `obj->QueryInterface(iid)`: the interface or the HRESULT.
 pub fn qi(obj: u64, iid: &[u8; 16]) -> Result<u64, u32> {
     let mut g = *iid;
     let mut out = 0u64;
-    let hr = ptr::call3(method(obj, 0), obj, addr_of(&mut g), addr_of(&mut out)) as u32;
+    let query = field!(unknown(obj), IUnknownVtbl.query_interface).read();
+    let hr = ptr::call3(query, obj, addr_of(&mut g), addr_of(&mut out)) as u32;
     if hr & 0x8000_0000 != 0 {
         Err(hr)
     } else if out == 0 {

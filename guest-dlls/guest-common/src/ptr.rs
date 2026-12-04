@@ -394,6 +394,10 @@ pod!(
     nt_types::abi::MultiQi,
     nt_types::abi::StatStg,
     nt_types::abi::IClassFactoryVtbl,
+    // combase's COM methods by name (the step 7 audit's §B unit 5).
+    nt_types::abi::ISequentialStreamVtbl,
+    nt_types::abi::IStreamVtbl,
+    nt_types::abi::IClientSecurityVtbl,
     // The CRT's public structures.
     crt::abi::Iobuf,
     crt::abi::Stat64,

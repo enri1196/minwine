@@ -1,6 +1,7 @@
 //! Error objects (D321, run r5's errorinfo family): `CreateErrorInfo`,
 //! and each thread's error object for `SetErrorInfo`/`GetErrorInfo`.
 
+use core::mem::size_of;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use com::bstr::Header;
@@ -11,19 +12,67 @@ use guest_common::field;
 use crate::base::{self, read_guid, ts, write_guid};
 use crate::f;
 use crate::imports::HeapBlock;
-use crate::ptr::{self, GuestPtr, read_u32, read_u64, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, write_u32, write_u64};
 
-/// An error object (heap).
+/// An error object: a zeroed 72-byte process-heap block whose address
+/// plus 0 and plus 8 the program holds as its `ICreateErrorInfo` and
+/// `IErrorInfo` (the head, in this order: the thunks find the object at
+/// `this - off`). Other threads may hold it, so it is reached only through
+/// `GuestPtr` projections; `refs` changes only atomically, through its
+/// field's address.
+#[repr(C)]
+struct ErrorObject {
+    /// The `ICreateErrorInfo` vtable.
+    vt_create: u64,
+    /// The `IErrorInfo` vtable.
+    vt_info: u64,
+    refs: u32,
+    _pad0: u32,
+    guid: [u8; 16],
+    /// BSTRs (`bstr_of`), or 0.
+    source: u64,
+    description: u64,
+    helpfile: u64,
+    context: u32,
+    _pad1: u32,
+}
+
+// Before: `eo::VT_CREATE` 0, `VT_INFO` 8, `REFS` 16, `GUID` 24, `SOURCE` 40,
+// `DESCRIPTION` 48, `HELPFILE` 56, `CONTEXT` 64 and `SIZE` 72.
+nt_types::assert_layout!(ErrorObject, size = 72, no_padding, {
+    vt_create: 0,
+    vt_info: 8,
+    refs: 16,
+    _pad0: 20,
+    guid: 24,
+    source: 40,
+    description: 48,
+    helpfile: 56,
+    context: 64,
+    _pad1: 68,
+});
+
+/// The head's interface offsets, which the thunks subtract.
 mod eo {
-    pub const VT_CREATE: u64 = 0;
-    pub const VT_INFO: u64 = 8;
-    pub const REFS: u64 = 16;
-    pub const GUID: u64 = 24;
-    pub const SOURCE: u64 = 40;
-    pub const DESCRIPTION: u64 = 48;
-    pub const HELPFILE: u64 = 56;
-    pub const CONTEXT: u64 = 64;
-    pub const SIZE: u64 = 72;
+    use core::mem::offset_of;
+
+    use super::ErrorObject;
+
+    pub const VT_CREATE: u64 = offset_of!(ErrorObject, vt_create) as u64;
+    pub const VT_INFO: u64 = offset_of!(ErrorObject, vt_info) as u64;
+}
+
+/// A string field of an error object.
+type Text = fn(GuestPtr<ErrorObject>) -> GuestPtr<u64>;
+
+fn source(o: GuestPtr<ErrorObject>) -> GuestPtr<u64> {
+    field!(o, ErrorObject.source)
+}
+fn description(o: GuestPtr<ErrorObject>) -> GuestPtr<u64> {
+    field!(o, ErrorObject.description)
+}
+fn helpfile(o: GuestPtr<ErrorObject>) -> GuestPtr<u64> {
+    field!(o, ErrorObject.helpfile)
 }
 
 static VT_CREATE: AtomicU64 = AtomicU64::new(0);
@@ -55,39 +104,44 @@ pub fn bstr_free(p: u64) {
     }
 }
 
-fn obj_of(this: u64, off: u64) -> u64 {
-    this - off
+/// The error object whose interface `this` is, `off` into its head.
+fn obj_of(this: u64, off: u64) -> GuestPtr<ErrorObject> {
+    GuestPtr::new(this - off)
 }
 
-fn qi_obj(o: u64, iid: u64, out: u64) -> u32 {
+fn refs(o: GuestPtr<ErrorObject>) -> u64 {
+    field!(o, ErrorObject.refs).addr()
+}
+
+fn qi_obj(o: GuestPtr<ErrorObject>, iid: u64, out: u64) -> u32 {
     if out == 0 {
         return hr::E_POINTER;
     }
     let g = read_guid(iid);
     let p = if g == IID_IUNKNOWN || g == IID_ICREATEERRORINFO {
-        o + eo::VT_CREATE
+        field!(o, ErrorObject.vt_create).addr()
     } else if g == IID_IERRORINFO {
-        o + eo::VT_INFO
+        field!(o, ErrorObject.vt_info).addr()
     } else {
         write_u64(out, 0);
         return hr::E_NOINTERFACE;
     };
-    ptr::fetch_add_u32(o + eo::REFS, 1);
+    ptr::fetch_add_u32(refs(o), 1);
     write_u64(out, p);
     hr::S_OK
 }
 
-fn addref_obj(o: u64) -> u32 {
-    ptr::fetch_add_u32(o + eo::REFS, 1) + 1
+fn addref_obj(o: GuestPtr<ErrorObject>) -> u32 {
+    ptr::fetch_add_u32(refs(o), 1) + 1
 }
 
-fn release_obj(o: u64) -> u32 {
-    let n = ptr::fetch_add_u32(o + eo::REFS, u32::MAX).wrapping_sub(1);
+fn release_obj(o: GuestPtr<ErrorObject>) -> u32 {
+    let n = ptr::fetch_add_u32(refs(o), u32::MAX).wrapping_sub(1);
     if n == 0 {
-        for f in [eo::SOURCE, eo::DESCRIPTION, eo::HELPFILE] {
-            bstr_free(read_u64(o + f));
+        for f in [source as Text, description, helpfile] {
+            bstr_free(f(o).read());
         }
-        drop(HeapBlock::from_raw(o));
+        drop(HeapBlock::from_raw(o.addr()));
     }
     n
 }
@@ -108,63 +162,64 @@ macro_rules! thunks {
 thunks!(c_qi, c_ar, c_rl, eo::VT_CREATE);
 thunks!(i_qi, i_ar, i_rl, eo::VT_INFO);
 
-fn set_string(o: u64, field: u64, s: u64) -> u32 {
+fn set_string(this: u64, text: Text, s: u64) -> u32 {
     let new = bstr_of(s);
     if s != 0 && new == 0 {
         return hr::E_OUTOFMEMORY;
     }
-    bstr_free(read_u64(o + field));
-    write_u64(o + field, new);
+    let f = text(obj_of(this, eo::VT_CREATE));
+    bstr_free(f.read());
+    f.write(new);
     hr::S_OK
 }
 
 extern "system" fn c_set_guid(this: u64, g: u64) -> u32 {
-    write_guid(this + eo::GUID, &read_guid(g));
+    write_guid(field!(obj_of(this, eo::VT_CREATE), ErrorObject.guid).addr(), &read_guid(g));
     hr::S_OK
 }
 extern "system" fn c_set_source(this: u64, s: u64) -> u32 {
-    set_string(this, eo::SOURCE, s)
+    set_string(this, source, s)
 }
 extern "system" fn c_set_description(this: u64, s: u64) -> u32 {
-    set_string(this, eo::DESCRIPTION, s)
+    set_string(this, description, s)
 }
 extern "system" fn c_set_helpfile(this: u64, s: u64) -> u32 {
-    set_string(this, eo::HELPFILE, s)
+    set_string(this, helpfile, s)
 }
 extern "system" fn c_set_context(this: u64, c: u32) -> u32 {
-    write_u32(this + eo::CONTEXT, c);
+    field!(obj_of(this, eo::VT_CREATE), ErrorObject.context).write(c);
     hr::S_OK
 }
 
-fn get_string(this: u64, field: u64, out: u64) -> u32 {
+fn get_string(this: u64, text: Text, out: u64) -> u32 {
     if out == 0 {
         return hr::E_INVALIDARG;
     }
     let o = obj_of(this, eo::VT_INFO);
-    write_u64(out, bstr_of(read_u64(o + field)));
+    write_u64(out, bstr_of(text(o).read()));
     hr::S_OK
 }
 extern "system" fn i_get_guid(this: u64, out: u64) -> u32 {
     if out == 0 {
         return hr::E_INVALIDARG;
     }
-    write_guid(out, &read_guid(obj_of(this, eo::VT_INFO) + eo::GUID));
+    write_guid(out, &read_guid(field!(obj_of(this, eo::VT_INFO), ErrorObject.guid).addr()));
     hr::S_OK
 }
 extern "system" fn i_get_source(this: u64, out: u64) -> u32 {
-    get_string(this, eo::SOURCE, out)
+    get_string(this, source, out)
 }
 extern "system" fn i_get_description(this: u64, out: u64) -> u32 {
-    get_string(this, eo::DESCRIPTION, out)
+    get_string(this, description, out)
 }
 extern "system" fn i_get_helpfile(this: u64, out: u64) -> u32 {
-    get_string(this, eo::HELPFILE, out)
+    get_string(this, helpfile, out)
 }
 extern "system" fn i_get_context(this: u64, out: u64) -> u32 {
     if out == 0 {
         return hr::E_INVALIDARG;
     }
-    write_u32(out, read_u32(obj_of(this, eo::VT_INFO) + eo::CONTEXT));
+    write_u32(out, field!(obj_of(this, eo::VT_INFO), ErrorObject.context).read());
     hr::S_OK
 }
 
@@ -204,14 +259,14 @@ pub extern "system" fn CreateErrorInfo(out: u64) -> u32 {
     if out == 0 {
         return hr::E_INVALIDARG;
     }
-    let Some(object) = HeapBlock::new_zeroed(eo::SIZE) else {
+    let Some(object) = HeapBlock::new_zeroed(size_of::<ErrorObject>() as u64) else {
         write_u64(out, 0);
         return hr::E_OUTOFMEMORY;
     };
-    let o = object.addr();
-    write_u64(o + eo::VT_CREATE, VT_CREATE.load(Ordering::Acquire));
-    write_u64(o + eo::VT_INFO, VT_INFO.load(Ordering::Acquire));
-    write_u32(o + eo::REFS, 1);
+    let o = GuestPtr::<ErrorObject>::new(object.addr());
+    field!(o, ErrorObject.vt_create).write(VT_CREATE.load(Ordering::Acquire));
+    field!(o, ErrorObject.vt_info).write(VT_INFO.load(Ordering::Acquire));
+    field!(o, ErrorObject.refs).write(1);
     // The program's until its last `Release`.
     write_u64(out, object.into_raw() + eo::VT_CREATE);
     hr::S_OK

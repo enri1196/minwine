@@ -1,32 +1,77 @@
 //! `CreateStreamOnHGlobal`'s stream (D321, run r5's stream family).
 
+use core::mem;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use com::guid::{IID_ISEQUENTIALSTREAM, IID_ISTREAM, IID_IUNKNOWN};
 use com::hr;
-use nt_types::abi::StatStg;
+use guest_common::field;
+use nt_types::abi::{ISequentialStreamVtbl, IStreamVtbl, StatStg};
 
 use crate::base::{self, read_guid};
 use crate::f;
 use crate::imports::{self as k, GlobalBlock, HeapBlock};
-use crate::ptr::{self, read_u32, read_u64, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, vtbl, write_u32, write_u64};
 
-/// The data clones share (heap).
-mod store {
-    pub const HGLOBAL: u64 = 0;
-    pub const SIZE: u64 = 8;
-    pub const REFS: u64 = 16;
-    pub const DELETE: u64 = 20;
-    pub const BYTES: u64 = 24;
+/// The data a stream and its clones share: a zeroed 24-byte process-heap
+/// block, freed by the last stream's `Release`. Streams on other threads
+/// reach it, so only through `GuestPtr` projections; `refs` changes only
+/// atomically, through its field's address.
+#[repr(C)]
+struct HGlobalStore {
+    hglobal: u64,
+    size: u64,
+    refs: u32,
+    /// fDeleteOnRelease: 1 when the last stream frees the HGLOBAL.
+    delete: u32,
 }
 
-/// A stream (heap): its vtable, references, store and position.
-mod st {
-    pub const VT: u64 = 0;
-    pub const REFS: u64 = 8;
-    pub const STORE: u64 = 16;
-    pub const POS: u64 = 24;
-    pub const BYTES: u64 = 32;
+// Before: `store::HGLOBAL` 0, `SIZE` 8, `REFS` 16, `DELETE` 20, `BYTES` 24.
+nt_types::assert_layout!(HGlobalStore, size = 24, no_padding, { hglobal: 0, size: 8, refs: 16, delete: 20 });
+
+/// A stream: a zeroed 32-byte process-heap block whose address the
+/// program holds as its `IStream`, the vtable first. It is reached only
+/// through `GuestPtr` projections; `refs` changes only atomically,
+/// through its field's address.
+#[repr(C)]
+struct HGlobalStream {
+    vt: u64,
+    refs: u32,
+    _pad0: u32,
+    /// Its [`HGlobalStore`].
+    store: u64,
+    pos: u64,
+}
+
+// Before: `st::VT` 0, `REFS` 8, `STORE` 16, `POS` 24, `BYTES` 32.
+nt_types::assert_layout!(HGlobalStream, size = 32, no_padding, { vt: 0, refs: 8, _pad0: 12, store: 16, pos: 24 });
+
+fn stream(s: u64) -> GuestPtr<HGlobalStream> {
+    GuestPtr::new(s)
+}
+
+fn store(sto: u64) -> GuestPtr<HGlobalStore> {
+    GuestPtr::new(sto)
+}
+
+fn pos(s: u64) -> u64 {
+    field!(stream(s), HGlobalStream.pos).read()
+}
+
+fn set_pos(s: u64, p: u64) {
+    field!(stream(s), HGlobalStream.pos).write(p)
+}
+
+fn hglobal(sto: u64) -> u64 {
+    field!(store(sto), HGlobalStore.hglobal).read()
+}
+
+fn set_hglobal(sto: u64, h: u64) {
+    field!(store(sto), HGlobalStore.hglobal).write(h)
+}
+
+fn store_refs(sto: u64) -> u64 {
+    field!(store(sto), HGlobalStore.refs).addr()
 }
 
 const GMEM_MOVEABLE: u32 = 2;
@@ -37,28 +82,28 @@ static VT: AtomicU64 = AtomicU64::new(0);
 /// A new stream over `store`, the caller's until its last `Release`; 0
 /// without memory.
 fn new_stream(store: u64, pos: u64) -> u64 {
-    HeapBlock::new_zeroed(st::BYTES).map_or(0, |b| {
-        let s = b.addr();
-        write_u64(s + st::VT, VT.load(Ordering::Acquire));
-        write_u32(s + st::REFS, 1);
-        write_u64(s + st::STORE, store);
-        write_u64(s + st::POS, pos);
+    HeapBlock::new_zeroed(mem::size_of::<HGlobalStream>() as u64).map_or(0, |b| {
+        let s = stream(b.addr());
+        field!(s, HGlobalStream.vt).write(VT.load(Ordering::Acquire));
+        field!(s, HGlobalStream.refs).write(1);
+        field!(s, HGlobalStream.store).write(store);
+        field!(s, HGlobalStream.pos).write(pos);
         b.into_raw()
     })
 }
 
 fn store_of(s: u64) -> u64 {
-    read_u64(s + st::STORE)
+    field!(stream(s), HGlobalStream.store).read()
 }
 
 fn size_of(s: u64) -> u64 {
-    read_u64(store_of(s) + store::SIZE)
+    field!(store(store_of(s)), HGlobalStore.size).read()
 }
 
 /// Make the HGLOBAL hold at least `n` bytes.
 fn reserve(s: u64, n: u64) -> Result<(), u32> {
     let sto = store_of(s);
-    let h = read_u64(sto + store::HGLOBAL);
+    let h = hglobal(sto);
     if k::GlobalSize(h) >= n {
         return Ok(());
     }
@@ -72,7 +117,7 @@ fn reserve(s: u64, n: u64) -> Result<(), u32> {
     let p = k::GlobalLock(h2);
     ptr::fill(p + old, n - old, 0);
     k::GlobalUnlock(h2);
-    write_u64(sto + store::HGLOBAL, h2);
+    set_hglobal(sto, h2);
     Ok(())
 }
 
@@ -90,18 +135,22 @@ extern "system" fn qi(this: u64, iid: u64, out: u64) -> u32 {
     hr::E_NOINTERFACE
 }
 
+fn refs(s: u64) -> u64 {
+    field!(stream(s), HGlobalStream.refs).addr()
+}
+
 extern "system" fn addref(this: u64) -> u32 {
-    ptr::fetch_add_u32(this + st::REFS, 1) + 1
+    ptr::fetch_add_u32(refs(this), 1) + 1
 }
 
 extern "system" fn release(this: u64) -> u32 {
-    let n = ptr::fetch_add_u32(this + st::REFS, u32::MAX).wrapping_sub(1);
+    let n = ptr::fetch_add_u32(refs(this), u32::MAX).wrapping_sub(1);
     if n == 0 {
         let sto = store_of(this);
         drop(HeapBlock::from_raw(this));
-        if ptr::fetch_add_u32(sto + store::REFS, u32::MAX) == 1 {
-            if read_u32(sto + store::DELETE) != 0 {
-                drop(GlobalBlock::from_raw(read_u64(sto + store::HGLOBAL)));
+        if ptr::fetch_add_u32(store_refs(sto), u32::MAX) == 1 {
+            if field!(store(sto), HGlobalStore.delete).read() != 0 {
+                drop(GlobalBlock::from_raw(hglobal(sto)));
             }
             drop(HeapBlock::from_raw(sto));
         }
@@ -110,16 +159,16 @@ extern "system" fn release(this: u64) -> u32 {
 }
 
 extern "system" fn read(this: u64, pv: u64, cb: u32, got: u64) -> u32 {
-    let pos = read_u64(this + st::POS);
+    let pos = pos(this);
     let size = size_of(this);
     let n = if pos >= size { 0 } else { (size - pos).min(u64::from(cb)) };
     if n > 0 {
-        let h = read_u64(store_of(this) + store::HGLOBAL);
+        let h = hglobal(store_of(this));
         let p = k::GlobalLock(h);
         ptr::copy(pv, p + pos, n);
         k::GlobalUnlock(h);
     }
-    write_u64(this + st::POS, pos + n);
+    set_pos(this, pos + n);
     if got != 0 {
         write_u32(got, n as u32);
     }
@@ -127,22 +176,23 @@ extern "system" fn read(this: u64, pv: u64, cb: u32, got: u64) -> u32 {
 }
 
 extern "system" fn write(this: u64, pv: u64, cb: u32, done: u64) -> u32 {
-    let pos = read_u64(this + st::POS);
+    let pos = pos(this);
     let end = pos + u64::from(cb);
     if let Err(e) = reserve(this, end) {
         return e;
     }
     let sto = store_of(this);
-    if end > read_u64(sto + store::SIZE) {
-        write_u64(sto + store::SIZE, end);
+    let size = field!(store(sto), HGlobalStore.size);
+    if end > size.read() {
+        size.write(end);
     }
     if cb > 0 {
-        let h = read_u64(sto + store::HGLOBAL);
+        let h = hglobal(sto);
         let p = k::GlobalLock(h);
         ptr::copy(p + pos, pv, u64::from(cb));
         k::GlobalUnlock(h);
     }
-    write_u64(this + st::POS, end);
+    set_pos(this, end);
     if done != 0 {
         write_u32(done, cb);
     }
@@ -150,7 +200,7 @@ extern "system" fn write(this: u64, pv: u64, cb: u32, done: u64) -> u32 {
 }
 
 extern "system" fn seek(this: u64, mv: u64, origin: u32, newpos: u64) -> u32 {
-    let pos = read_u64(this + st::POS);
+    let pos = pos(this);
     let from = match origin {
         0 => 0,
         1 => pos,
@@ -170,7 +220,7 @@ extern "system" fn seek(this: u64, mv: u64, origin: u32, newpos: u64) -> u32 {
         }
         return hr::STG_E_SEEKERROR;
     }
-    write_u64(this + st::POS, to as u64);
+    set_pos(this, to as u64);
     if newpos != 0 {
         write_u64(newpos, to as u64);
     }
@@ -179,7 +229,7 @@ extern "system" fn seek(this: u64, mv: u64, origin: u32, newpos: u64) -> u32 {
 
 extern "system" fn set_size(this: u64, size: u64) -> u32 {
     let sto = store_of(this);
-    let h = read_u64(sto + store::HGLOBAL);
+    let h = hglobal(sto);
     // The HGLOBAL follows the size (run r5: GlobalSize 4 after SetSize(4)).
     if size > k::GlobalSize(h) {
         if let Err(e) = reserve(this, size) {
@@ -188,25 +238,26 @@ extern "system" fn set_size(this: u64, size: u64) -> u32 {
     } else if size < k::GlobalSize(h)
         && let Some((h2, true)) = GlobalBlock::borrowed(h, |b| b.reallocate(GMEM_MOVEABLE, size))
     {
-        write_u64(sto + store::HGLOBAL, h2);
+        set_hglobal(sto, h2);
     }
-    write_u64(sto + store::SIZE, size);
+    field!(store(sto), HGlobalStore.size).write(size);
     hr::S_OK
 }
 
 extern "system" fn copy_to(this: u64, dst: u64, cb: u64, read_out: u64, written_out: u64) -> u32 {
-    let pos = read_u64(this + st::POS);
+    let pos = pos(this);
     let size = size_of(this);
     let n = if pos >= size { 0 } else { (size - pos).min(cb) };
     let mut put = 0u32;
     let mut r = hr::S_OK;
     if n > 0 {
-        let h = read_u64(store_of(this) + store::HGLOBAL);
+        let h = hglobal(store_of(this));
         let p = k::GlobalLock(h);
-        r = ptr::call4(base::method(dst, 4), dst, p + pos, n, ptr::addr_of(&mut put)) as u32;
+        let write = field!(vtbl::<ISequentialStreamVtbl>(dst), ISequentialStreamVtbl.write).read();
+        r = ptr::call4(write, dst, p + pos, n, ptr::addr_of(&mut put)) as u32;
         k::GlobalUnlock(h);
     }
-    write_u64(this + st::POS, pos + n);
+    set_pos(this, pos + n);
     if read_out != 0 {
         write_u64(read_out, n);
     }
@@ -244,10 +295,10 @@ extern "system" fn clone(this: u64, out: u64) -> u32 {
         return hr::E_INVALIDARG;
     }
     let sto = store_of(this);
-    ptr::fetch_add_u32(sto + store::REFS, 1);
-    let c = new_stream(sto, read_u64(this + st::POS));
+    ptr::fetch_add_u32(store_refs(sto), 1);
+    let c = new_stream(sto, pos(this));
     if c == 0 {
-        ptr::fetch_add_u32(sto + store::REFS, u32::MAX);
+        ptr::fetch_add_u32(store_refs(sto), u32::MAX);
         write_u64(out, 0);
         return hr::E_OUTOFMEMORY;
     }
@@ -276,12 +327,19 @@ pub fn init() -> bool {
     vt != 0
 }
 
+/// Whether the program's interface pointer `s` is one of our streams:
+/// its first qword (an abi read of any object's vtable pointer) is our
+/// vtable.
+fn ours(s: u64) -> bool {
+    vtbl::<IStreamVtbl>(s).addr() == VT.load(Ordering::Acquire)
+}
+
 /// Back to the start (`CoMarshalInterThreadInterfaceInStream`).
 pub fn rewind(s: u64) {
-    if read_u64(s) == VT.load(Ordering::Acquire) {
-        write_u64(s + st::POS, 0);
+    if ours(s) {
+        set_pos(s, 0);
     } else {
-        ptr::call4(base::method(s, 5), s, 0, 0, 0);
+        ptr::call4(field!(vtbl::<IStreamVtbl>(s), IStreamVtbl.seek).read(), s, 0, 0, 0);
     }
 }
 
@@ -302,11 +360,11 @@ pub extern "system" fn CreateStreamOnHGlobal(h: u64, delete: u32, out: u64) -> u
         None
     };
     let size = if h == 0 { 0 } else { k::GlobalSize(h) };
-    let Some(store) = HeapBlock::new_zeroed(store::BYTES) else {
+    let Some(block) = HeapBlock::new_zeroed(mem::size_of::<HGlobalStore>() as u64) else {
         write_u64(out, 0);
         return hr::E_OUTOFMEMORY;
     };
-    let sto = store.addr();
+    let sto = block.addr();
     let s = new_stream(sto, 0);
     if s == 0 {
         write_u64(out, 0);
@@ -315,12 +373,13 @@ pub extern "system" fn CreateStreamOnHGlobal(h: u64, delete: u32, out: u64) -> u
     // The store is its streams' from here (the last one's `Release` frees
     // it). An HGLOBAL made here is theirs to free only with
     // fDeleteOnRelease; otherwise it is the program's, as on Windows.
-    let _ = store.into_raw();
+    let _ = block.into_raw();
     let h = own.map_or(h, GlobalBlock::into_raw);
-    write_u64(sto + store::HGLOBAL, h);
-    write_u64(sto + store::SIZE, size);
-    write_u32(sto + store::REFS, 1);
-    write_u32(sto + store::DELETE, u32::from(delete != 0));
+    let st = store(sto);
+    field!(st, HGlobalStore.hglobal).write(h);
+    field!(st, HGlobalStore.size).write(size);
+    field!(st, HGlobalStore.refs).write(1);
+    field!(st, HGlobalStore.delete).write(u32::from(delete != 0));
     write_u64(out, s);
     hr::S_OK
 }
@@ -329,9 +388,9 @@ pub extern "system" fn CreateStreamOnHGlobal(h: u64, delete: u32, out: u64) -> u
 /// streams only (run r5: another object is `E_INVALIDARG`).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetHGlobalFromStream(s: u64, out: u64) -> u32 {
-    if s == 0 || out == 0 || read_u64(s) != VT.load(Ordering::Acquire) {
+    if s == 0 || out == 0 || !ours(s) {
         return hr::E_INVALIDARG;
     }
-    write_u64(out, read_u64(store_of(s) + store::HGLOBAL));
+    write_u64(out, hglobal(store_of(s)));
     hr::S_OK
 }
