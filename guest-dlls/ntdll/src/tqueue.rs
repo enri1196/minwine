@@ -29,56 +29,32 @@
 //! The queue and timer arguments are dereferenced as Windows does: a value
 //! that is not one faults in the caller (run r3 q-create-*-queue).
 
-use nt_types::NtStatus;
+//!
+//! The queue, its timers and its environment are process-heap blocks, the
+//! structs below, boxed and handed out as their addresses, then reached
+//! through `GuestPtr` field projections only (D688 rule 1).
 
-use crate::heap::HeapBlock;
+use alloc::boxed::Box;
+
+use guest_common::field;
+use nt_types::NtStatus;
+use nt_types::abi::TpCallbackEnvironV3;
+
+use crate::heap::ProcessHeap;
 use crate::pool::{
     TpAllocPool, TpAllocTimer, TpReleaseTimer, TpSetPoolMaxThreads, TpSetPoolMinThreads, TpSetTimer, TpSimpleTryPost,
     TpWaitForTimer,
 };
-use crate::ptr::{addr_of, call2, fetch_add_u64, load_u32, load_u64, read_u64, store_u32, store_u64, write_u64};
+use crate::ptr::{self, GuestPtr, addr_of, call2, fetch_add_u64, load_u32, load_u64, store_u32, store_u64, write_u64};
 use crate::stubs;
 use crate::sync::{RtlAcquireSRWLockExclusive as lock, RtlReleaseSRWLockExclusive as unlock, RtlWakeAddressAll};
-
-/// A queue.
-mod q {
-    pub const MAGIC: u64 = 0;
-    pub const REFS: u64 = 8;
-    /// The one-thread pool and its `TP_CALLBACK_ENVIRON` (0 until needed).
-    pub const POOL: u64 = 16;
-    pub const ENV: u64 = 24;
-    pub const LOCK: u64 = 32;
-    pub const HEAD: u64 = 40;
-    /// Signalled when the last reference goes (a deletion's event).
-    pub const EVENT: u64 = 48;
-    pub const SIZE: u64 = 56;
-}
-
-/// A timer.
-mod t {
-    pub const MAGIC: u64 = 0;
-    pub const QUEUE: u64 = 8;
-    pub const TP: u64 = 16;
-    pub const CALLBACK: u64 = 24;
-    pub const PARAM: u64 = 32;
-    pub const PERIOD: u64 = 40;
-    /// Callbacks running now, and the thread of the last one to start.
-    pub const RUNNING: u64 = 48;
-    pub const RUNNER: u64 = 56;
-    pub const DELETED: u64 = 64;
-    /// A one-shot timer that fired (spent).
-    pub const FIRED: u64 = 72;
-    /// The event to signal when a deferred deletion is done.
-    pub const EVENT: u64 = 80;
-    pub const NEXT: u64 = 88;
-    pub const SIZE: u64 = 96;
-}
 
 /// A timer queue: a 56-byte process-heap block a program can see in a heap
 /// walk, whose address is its `HANDLE` (D688 rules 3 and 4). Its magic is
 /// read first by `RtlCreateTimer` and cleared first when it is freed (rule
 /// 10); its words are reached through field projections only (rule 1).
 #[repr(C)]
+#[derive(Default)]
 struct TimerQueue {
     /// [`QUEUE_MAGIC`] while it lives.
     magic: u32,
@@ -111,6 +87,7 @@ nt_types::assert_layout!(TimerQueue, size = 56, no_padding, {
 /// whose address is its `HANDLE` (D688 rules 3 and 4). Its magic is
 /// cleared first when it is freed (rule 10).
 #[repr(C)]
+#[derive(Default)]
 struct QueueTimer {
     /// [`TIMER_MAGIC`] while it lives.
     magic: u32,
@@ -152,40 +129,32 @@ nt_types::assert_layout!(QueueTimer, size = 96, no_padding, {
     next: 88,
 });
 
-// The structs against today's constants (the step 7 audit's §D unit 10;
-// the constants go in part C).
-const _: () = {
-    use core::mem::{offset_of, size_of};
-    use nt_types::abi::TpCallbackEnvironV3;
+type QueuePtr = GuestPtr<TimerQueue>;
+type TimerPtr = GuestPtr<QueueTimer>;
+type EnvPtr = GuestPtr<TpCallbackEnvironV3>;
 
-    assert!(size_of::<TimerQueue>() as u64 == q::SIZE);
-    assert!(offset_of!(TimerQueue, magic) as u64 == q::MAGIC);
-    assert!(offset_of!(TimerQueue, refs) as u64 == q::REFS);
-    assert!(offset_of!(TimerQueue, pool) as u64 == q::POOL);
-    assert!(offset_of!(TimerQueue, env) as u64 == q::ENV);
-    assert!(offset_of!(TimerQueue, lock) as u64 == q::LOCK);
-    assert!(offset_of!(TimerQueue, head) as u64 == q::HEAD);
-    assert!(offset_of!(TimerQueue, event) as u64 == q::EVENT);
+/// The blocks this module boxes, hands out as addresses ([`hand_out`]) and
+/// takes back to free ([`free`], through `ptr::tqueue_block_from_raw`): a
+/// queue, a timer, a queue's one-thread environment.
+pub(crate) trait TqueueBlock {}
 
-    assert!(size_of::<QueueTimer>() as u64 == t::SIZE);
-    assert!(offset_of!(QueueTimer, magic) as u64 == t::MAGIC);
-    assert!(offset_of!(QueueTimer, queue) as u64 == t::QUEUE);
-    assert!(offset_of!(QueueTimer, tp) as u64 == t::TP);
-    assert!(offset_of!(QueueTimer, callback) as u64 == t::CALLBACK);
-    assert!(offset_of!(QueueTimer, param) as u64 == t::PARAM);
-    assert!(offset_of!(QueueTimer, period) as u64 == t::PERIOD);
-    assert!(offset_of!(QueueTimer, running) as u64 == t::RUNNING);
-    assert!(offset_of!(QueueTimer, runner) as u64 == t::RUNNER);
-    assert!(offset_of!(QueueTimer, deleted) as u64 == t::DELETED);
-    assert!(offset_of!(QueueTimer, fired) as u64 == t::FIRED);
-    assert!(offset_of!(QueueTimer, event) as u64 == t::EVENT);
-    assert!(offset_of!(QueueTimer, next) as u64 == t::NEXT);
+impl TqueueBlock for TimerQueue {}
+impl TqueueBlock for QueueTimer {}
+impl TqueueBlock for TpCallbackEnvironV3 {}
 
-    // `timer_thread_env`'s block: version 3 at 0, the pool at 8.
-    assert!(size_of::<TpCallbackEnvironV3>() as u64 == ENV_SIZE);
-    assert!(offset_of!(TpCallbackEnvironV3, version) == 0);
-    assert!(offset_of!(TpCallbackEnvironV3, pool) == 8);
-};
+/// A zeroed `T` boxed on the process heap and handed out as its address,
+/// until [`free`]; `None` without memory.
+fn hand_out<T: TqueueBlock + Default>() -> Option<GuestPtr<T>> {
+    let b = guest_common::try_box!(T::default(), ProcessHeap::new()).ok()?;
+    Some(GuestPtr::new(Box::into_raw_with_allocator(b).0 as u64))
+}
+
+/// Take back a block [`hand_out`] handed out, and free it; NULL is nothing.
+fn free<T: TqueueBlock>(p: GuestPtr<T>) {
+    if !p.is_null() {
+        drop(ptr::tqueue_block_from_raw::<T>(p.addr()));
+    }
+}
 
 const QUEUE_MAGIC: u32 = 0x5154_574D; // "MWTQ"
 const TIMER_MAGIC: u32 = 0x5454_574D; // "MWTT"
@@ -194,21 +163,19 @@ const WT_EXECUTEINPERSISTENTTHREAD: u32 = 0x80;
 const INVALID_HANDLE_VALUE: u64 = u64::MAX;
 /// `INFINITE` as a due time: never.
 const NEVER: u32 = u32::MAX;
-/// `TP_CALLBACK_ENVIRON_V3`: version 3, its pool at offset 8.
-const ENV_SIZE: u64 = 72;
 
 /// Drop a reference to queue `qp`; the last frees it, after signalling its
 /// event. Its pool stays (a pool is never released, as the default one).
-fn release_queue(qp: u64) {
-    if fetch_add_u64(qp + q::REFS, u64::MAX) == 1 {
-        let ev = read_u64(qp + q::EVENT);
+fn release_queue(qp: QueuePtr) {
+    if fetch_add_u64(field!(qp, TimerQueue.refs).addr(), u64::MAX) == 1 {
+        let ev = field!(qp, TimerQueue.event).read();
         if ev != 0 {
             stubs::NtSetEvent(ev, 0);
         }
         // `timer_thread_env`'s environment, then the queue the program had.
-        drop(HeapBlock::from_raw(read_u64(qp + q::ENV)));
-        store_u32(qp + q::MAGIC, 0);
-        drop(HeapBlock::from_raw(qp));
+        free(EnvPtr::new(field!(qp, TimerQueue.env).read()));
+        store_u32(field!(qp, TimerQueue.magic).addr(), 0);
+        free(qp);
     }
 }
 
@@ -225,37 +192,39 @@ fn arm(tp: u64, due: u32, period: u32) {
 
 /// The pool callback: the timer's callback, unless the timer is deleted.
 extern "system" fn fire(_instance: u64, tm: u64, _tp: u64) {
-    fetch_add_u64(tm + t::RUNNING, 1);
-    if load_u64(tm + t::DELETED) == 0 {
-        store_u64(tm + t::RUNNER, crate::sync::thread_id());
-        if load_u32(tm + t::PERIOD) == 0 {
-            store_u64(tm + t::FIRED, 1);
+    let tm = TimerPtr::new(tm);
+    let running = field!(tm, QueueTimer.running).addr();
+    fetch_add_u64(running, 1);
+    if load_u64(field!(tm, QueueTimer.deleted).addr()) == 0 {
+        store_u64(field!(tm, QueueTimer.runner).addr(), crate::sync::thread_id());
+        if load_u32(field!(tm, QueueTimer.period).addr()) == 0 {
+            store_u64(field!(tm, QueueTimer.fired).addr(), 1);
         }
         // WAITORTIMERCALLBACK(Parameter, TimerOrWaitFired = TRUE).
-        call2(read_u64(tm + t::CALLBACK), read_u64(tm + t::PARAM), 1);
+        call2(field!(tm, QueueTimer.callback).read(), field!(tm, QueueTimer.param).read(), 1);
     }
-    if fetch_add_u64(tm + t::RUNNING, u64::MAX) == 1 {
-        RtlWakeAddressAll(tm + t::RUNNING);
+    if fetch_add_u64(running, u64::MAX) == 1 {
+        RtlWakeAddressAll(running);
     }
 }
 
 /// Unlink `tm` from its queue, release its pool timer and its block.
-fn finish(tm: u64) {
-    let qp = read_u64(tm + t::QUEUE);
-    lock(qp + q::LOCK);
-    let mut at = qp + q::HEAD;
-    while read_u64(at) != 0 {
-        if read_u64(at) == tm {
-            write_u64(at, read_u64(tm + t::NEXT));
+fn finish(tm: TimerPtr) {
+    let qp = QueuePtr::new(field!(tm, QueueTimer.queue).read());
+    lock(field!(qp, TimerQueue.lock).addr());
+    let mut at = field!(qp, TimerQueue.head);
+    while at.read() != 0 {
+        if at.read() == tm.addr() {
+            at.write(field!(tm, QueueTimer.next).read());
             break;
         }
-        at = read_u64(at) + t::NEXT;
+        at = field!(TimerPtr::new(at.read()), QueueTimer.next);
     }
-    unlock(qp + q::LOCK);
-    TpReleaseTimer(read_u64(tm + t::TP));
-    let ev = read_u64(tm + t::EVENT);
-    store_u32(tm + t::MAGIC, 0);
-    drop(HeapBlock::from_raw(tm));
+    unlock(field!(qp, TimerQueue.lock).addr());
+    TpReleaseTimer(field!(tm, QueueTimer.tp).read());
+    let ev = field!(tm, QueueTimer.event).read();
+    store_u32(field!(tm, QueueTimer.magic).addr(), 0);
+    free(tm);
     if ev != 0 {
         stubs::NtSetEvent(ev, 0);
     }
@@ -265,30 +234,31 @@ fn finish(tm: u64) {
 /// A deferred deletion, on a pool worker: wait for the timer's running
 /// callbacks (another thread's), then finish it.
 extern "system" fn finish_later(_instance: u64, tm: u64) {
-    TpWaitForTimer(read_u64(tm + t::TP), 1);
+    let tm = TimerPtr::new(tm);
+    TpWaitForTimer(field!(tm, QueueTimer.tp).read(), 1);
     finish(tm);
 }
 
 /// Delete timer `tm` (`event` as RtlDeleteTimer takes it).
-fn delete(tm: u64, event: u64) -> NtStatus {
-    store_u64(tm + t::DELETED, 1);
-    let tp = read_u64(tm + t::TP);
+fn delete(tm: TimerPtr, event: u64) -> NtStatus {
+    store_u64(field!(tm, QueueTimer.deleted).addr(), 1);
+    let tp = field!(tm, QueueTimer.tp).read();
     TpSetTimer(tp, 0, 0, 0);
-    let running = load_u64(tm + t::RUNNING);
-    let own = running != 0 && load_u64(tm + t::RUNNER) == crate::sync::thread_id();
+    let running = load_u64(field!(tm, QueueTimer.running).addr());
+    let own = running != 0 && load_u64(field!(tm, QueueTimer.runner).addr()) == crate::sync::thread_id();
     if running == 0 || (event == INVALID_HANDLE_VALUE && !own) {
         // Queued callbacks are dropped; a running one is waited for.
         TpWaitForTimer(tp, 1);
         if event != INVALID_HANDLE_VALUE && event != 0 {
-            write_u64(tm + t::EVENT, event);
+            field!(tm, QueueTimer.event).write(event);
         }
         finish(tm);
         return NtStatus::SUCCESS;
     }
     if event != INVALID_HANDLE_VALUE {
-        write_u64(tm + t::EVENT, event);
+        field!(tm, QueueTimer.event).write(event);
     }
-    if TpSimpleTryPost(finish_later as *const () as u64, tm, 0) != 0 {
+    if TpSimpleTryPost(finish_later as *const () as u64, tm.addr(), 0) != 0 {
         // No worker for the deferred part: wait here, unless that is this
         // callback's own thread (then the block is left, visibly).
         if own {
@@ -302,25 +272,25 @@ fn delete(tm: u64, event: u64) -> NtStatus {
 }
 
 /// The queue's one-thread environment, made on first need; 0 if it cannot be.
-fn timer_thread_env(qp: u64) -> u64 {
-    lock(qp + q::LOCK);
-    let mut env = read_u64(qp + q::ENV);
+fn timer_thread_env(qp: QueuePtr) -> u64 {
+    lock(field!(qp, TimerQueue.lock).addr());
+    let mut env = field!(qp, TimerQueue.env).read();
     if env == 0 {
         let mut pool = 0u64;
         if TpAllocPool(addr_of(&mut pool), 0) == 0 {
             TpSetPoolMaxThreads(pool, 1);
             TpSetPoolMinThreads(pool, 1);
-            if let Some(e) = HeapBlock::new_zeroed(ENV_SIZE) {
-                store_u32(e.addr(), 3);
-                write_u64(e.addr() + 8, pool);
-                write_u64(qp + q::POOL, pool);
+            if let Some(e) = hand_out::<TpCallbackEnvironV3>() {
+                store_u32(field!(e, TpCallbackEnvironV3.version).addr(), 3);
+                field!(e, TpCallbackEnvironV3.pool).write(pool);
+                field!(qp, TimerQueue.pool).write(pool);
                 // The queue's until `release_queue`.
-                env = e.into_raw();
-                write_u64(qp + q::ENV, env);
+                env = e.addr();
+                field!(qp, TimerQueue.env).write(env);
             }
         }
     }
-    unlock(qp + q::LOCK);
+    unlock(field!(qp, TimerQueue.lock).addr());
     env
 }
 
@@ -330,11 +300,11 @@ pub extern "system" fn RtlCreateTimerQueue(out: u64) -> u32 {
     if out == 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
-    let Some(queue) = HeapBlock::new_zeroed(q::SIZE) else { return NtStatus::NO_MEMORY.to_raw() };
-    store_u32(queue.addr() + q::MAGIC, QUEUE_MAGIC);
-    store_u64(queue.addr() + q::REFS, 1);
+    let Some(queue) = hand_out::<TimerQueue>() else { return NtStatus::NO_MEMORY.to_raw() };
+    store_u32(field!(queue, TimerQueue.magic).addr(), QUEUE_MAGIC);
+    store_u64(field!(queue, TimerQueue.refs).addr(), 1);
     // The program's reference, until `release_queue` drops the last.
-    write_u64(out, queue.into_raw());
+    write_u64(out, queue.addr());
     NtStatus::SUCCESS.to_raw()
 }
 
@@ -351,9 +321,10 @@ pub extern "system" fn RtlCreateTimer(
     period: u32,
     flags: u32,
 ) -> u32 {
+    let queue = QueuePtr::new(queue);
     // The queue is read first: a value that is not one faults (run r4
     // rtl-create-timer-null-queue).
-    if load_u32(queue + q::MAGIC) != QUEUE_MAGIC {
+    if load_u32(field!(queue, TimerQueue.magic).addr()) != QUEUE_MAGIC {
         return NtStatus::INVALID_PARAMETER_1.to_raw();
     }
     let env = if flags & (WT_EXECUTEINTIMERTHREAD | WT_EXECUTEINPERSISTENTTHREAD) != 0 {
@@ -364,27 +335,27 @@ pub extern "system" fn RtlCreateTimer(
     } else {
         0
     };
-    let Some(timer) = HeapBlock::new_zeroed(t::SIZE) else { return NtStatus::NO_MEMORY.to_raw() };
+    let Some(tm) = hand_out::<QueueTimer>() else { return NtStatus::NO_MEMORY.to_raw() };
     let mut tp = 0u64;
-    let s = TpAllocTimer(addr_of(&mut tp), fire as *const () as u64, timer.addr(), env);
+    let s = TpAllocTimer(addr_of(&mut tp), fire as *const () as u64, tm.addr(), env);
     if s != 0 {
+        free(tm);
         return s;
     }
     // The queue's list and the program's handle, until the timer is
     // deleted.
-    let tm = timer.into_raw();
-    store_u32(tm + t::MAGIC, TIMER_MAGIC);
-    write_u64(tm + t::QUEUE, queue);
-    write_u64(tm + t::TP, tp);
-    write_u64(tm + t::CALLBACK, callback);
-    write_u64(tm + t::PARAM, context);
-    store_u32(tm + t::PERIOD, period);
-    fetch_add_u64(queue + q::REFS, 1);
-    lock(queue + q::LOCK);
-    write_u64(tm + t::NEXT, read_u64(queue + q::HEAD));
-    write_u64(queue + q::HEAD, tm);
-    unlock(queue + q::LOCK);
-    write_u64(out, tm);
+    store_u32(field!(tm, QueueTimer.magic).addr(), TIMER_MAGIC);
+    field!(tm, QueueTimer.queue).write(queue.addr());
+    field!(tm, QueueTimer.tp).write(tp);
+    field!(tm, QueueTimer.callback).write(callback);
+    field!(tm, QueueTimer.param).write(context);
+    store_u32(field!(tm, QueueTimer.period).addr(), period);
+    fetch_add_u64(field!(queue, TimerQueue.refs).addr(), 1);
+    lock(field!(queue, TimerQueue.lock).addr());
+    field!(tm, QueueTimer.next).write(field!(queue, TimerQueue.head).read());
+    field!(queue, TimerQueue.head).write(tm.addr());
+    unlock(field!(queue, TimerQueue.lock).addr());
+    write_u64(out, tm.addr());
     arm(tp, due, period);
     NtStatus::SUCCESS.to_raw()
 }
@@ -400,11 +371,13 @@ pub extern "system" fn RtlUpdateTimer(queue: u64, timer: u64, due: u32, period: 
     if timer == 0 {
         return NtStatus::INVALID_PARAMETER_2.to_raw();
     }
-    if load_u64(timer + t::DELETED) != 0 || load_u64(timer + t::FIRED) != 0 {
+    let timer = TimerPtr::new(timer);
+    if load_u64(field!(timer, QueueTimer.deleted).addr()) != 0 || load_u64(field!(timer, QueueTimer.fired).addr()) != 0
+    {
         return NtStatus::SUCCESS.to_raw();
     }
-    store_u32(timer + t::PERIOD, period);
-    arm(read_u64(timer + t::TP), due, period);
+    store_u32(field!(timer, QueueTimer.period).addr(), period);
+    arm(field!(timer, QueueTimer.tp).read(), due, period);
     NtStatus::SUCCESS.to_raw()
 }
 
@@ -418,7 +391,7 @@ pub extern "system" fn RtlDeleteTimer(queue: u64, timer: u64, event: u64) -> u32
     if timer == 0 {
         return NtStatus::INVALID_PARAMETER_2.to_raw();
     }
-    delete(timer, event).to_raw()
+    delete(TimerPtr::new(timer), event).to_raw()
 }
 
 /// `NTSTATUS RtlDeleteTimerQueueEx(HANDLE TimerQueueHandle, HANDLE
@@ -428,22 +401,23 @@ pub extern "system" fn RtlDeleteTimerQueueEx(queue: u64, event: u64) -> u32 {
     if queue == 0 {
         return NtStatus::INVALID_PARAMETER_1.to_raw();
     }
+    let queue = QueuePtr::new(queue);
     let blocking = event == INVALID_HANDLE_VALUE;
     // The event goes with the queue's last reference: now, or when the
     // last deferred timer deletion is done.
     if event != 0 && !blocking {
-        write_u64(queue + q::EVENT, event);
+        field!(queue, TimerQueue.event).write(event);
     }
     let mut pending = false;
     loop {
-        lock(queue + q::LOCK);
+        lock(field!(queue, TimerQueue.lock).addr());
         // The first timer not yet being deleted.
-        let mut tm = read_u64(queue + q::HEAD);
-        while tm != 0 && load_u64(tm + t::DELETED) != 0 {
-            tm = read_u64(tm + t::NEXT);
+        let mut tm = TimerPtr::new(field!(queue, TimerQueue.head).read());
+        while !tm.is_null() && load_u64(field!(tm, QueueTimer.deleted).addr()) != 0 {
+            tm = TimerPtr::new(field!(tm, QueueTimer.next).read());
         }
-        unlock(queue + q::LOCK);
-        if tm == 0 {
+        unlock(field!(queue, TimerQueue.lock).addr());
+        if tm.is_null() {
             break;
         }
         if delete(tm, if blocking { INVALID_HANDLE_VALUE } else { 0 }) == NtStatus::PENDING {

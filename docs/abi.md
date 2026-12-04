@@ -1402,7 +1402,7 @@ SQEs and CQEs never reach the guest.
   when its file object has a port and its `ApcContext` is not 0; with an
   `ApcRoutine` it is `STATUS_INVALID_PARAMETER` (D269).
 - ntdll's `TP_IO` object reserves a word at offset 168
-  (`guest_common::pool::TP_IO_WIN32_CALLBACK`) for kernelbase's
+  (`guest_common::pool::TpObject.win32_callback`, D691) for kernelbase's
   `CreateThreadpoolIo`, which stores the application's callback there (D268);
   a private layout of minwine's own two DLLs.
 

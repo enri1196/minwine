@@ -3,8 +3,12 @@
 //! these wrap the rest, turning statuses into the last error, and build
 //! `QueueUserWorkItem` and `RegisterWaitForSingleObject` on the pool.
 
-use guest_common::pool::TP_IO_WIN32_CALLBACK;
-use guest_common::ptr::{addr_of, call1, call2, call6, read_u32, read_u64, write_u64};
+use core::mem::size_of;
+
+use guest_common::field;
+use guest_common::pool::TpObject;
+use guest_common::ptr::{GuestPtr, addr_of, call1, call2, call6, write_u64};
+use nt_types::abi::IoStatusBlock;
 
 use crate::base::{self, FALSE, INVALID_HANDLE_VALUE, TRUE, err};
 use crate::imports::{self, HeapBlock};
@@ -68,13 +72,16 @@ pub extern "system" fn CreateThreadpoolWait(callback: u64, context: u64, env: u6
 
 /// The native I/O callback kernelbase gives ntdll (D268): it calls the
 /// application's `IoCompletionCallback(Instance, Context, Overlapped,
-/// IoResult, NumberOfBytesTransferred, Io)`, stored in the object's reserved
-/// word, with the status as a system error code (NO_ERROR on success).
+/// IoResult, NumberOfBytesTransferred, Io)`, stored in the object's
+/// reserved word (`TpObject::win32_callback`, D691), with the status as a
+/// system error code (NO_ERROR on success). `iosb` is the block ntdll's
+/// worker passes on its stack.
 extern "system" fn io_callback(instance: u64, context: u64, overlapped: u64, iosb: u64, io: u64) {
-    let status = read_u32(iosb);
+    let iosb = GuestPtr::<IoStatusBlock>::new(iosb);
+    let status = field!(iosb, IoStatusBlock.status).cast::<u32>().read();
     let result = if status == 0 { 0 } else { imports::RtlNtStatusToDosError(status) };
-    let callback = read_u64(io + TP_IO_WIN32_CALLBACK);
-    call6(callback, instance, context, overlapped, result as u64, read_u64(iosb + 8), io);
+    let callback = field!(GuestPtr::<TpObject>::new(io), TpObject.win32_callback).read();
+    call6(callback, instance, context, overlapped, result as u64, field!(iosb, IoStatusBlock.information).read(), io);
 }
 
 /// `PTP_IO CreateThreadpoolIo(HANDLE fl, PTP_WIN32_IO_CALLBACK pfnio, PVOID pv,
@@ -89,7 +96,7 @@ pub extern "system" fn CreateThreadpoolIo(file: u64, callback: u64, context: u64
     let s = imports::TpAllocIoCompletion(addr_of(&mut o), file, io_callback as *const () as u64, context, env);
     let o = object(s, o);
     if o != 0 {
-        write_u64(o + TP_IO_WIN32_CALLBACK, callback);
+        field!(GuestPtr::<TpObject>::new(o), TpObject.win32_callback).write(callback);
     }
     o
 }
@@ -116,12 +123,27 @@ pub extern "system" fn CallbackMayRunLong(instance: u64) -> u32 {
 
 // ------------------------------------------------------------ the legacy pool
 
+/// The closure `QueueUserWorkItem` posts: a process-heap block a program
+/// can see in a heap walk (D688 rule 3), which ntdll passes back unread as
+/// the simple callback's context.
+#[repr(C)]
+struct WorkItem {
+    function: u64,
+    context: u64,
+}
+
+nt_types::assert_layout!(WorkItem, size = 16, no_padding, {
+    function: 0,
+    context: 8,
+});
+
 /// The simple callback behind `QueueUserWorkItem`: `Function(Context)`,
-/// then the closure ([function, context] on the process heap) goes.
+/// then the closure goes.
 extern "system" fn work_item(_instance: u64, c: u64) {
     // The closure `QueueUserWorkItem` posted is the callback's.
     let closure = HeapBlock::from_raw(c);
-    let (f, ctx) = (read_u64(c), read_u64(c + 8));
+    let c = GuestPtr::<WorkItem>::new(c);
+    let (f, ctx) = (field!(c, WorkItem.function).read(), field!(c, WorkItem.context).read());
     drop(closure);
     call1(f, ctx);
 }
@@ -130,11 +152,12 @@ extern "system" fn work_item(_instance: u64, c: u64) {
 /// the default pool; the flags are hints.
 #[unsafe(no_mangle)]
 pub extern "system" fn QueueUserWorkItem(f: u64, ctx: u64, _flags: u32) -> u32 {
-    let Some(c) = HeapBlock::new(16) else {
+    let Some(c) = HeapBlock::new(size_of::<WorkItem>() as u64) else {
         return base::fail(err::NOT_ENOUGH_MEMORY);
     };
-    write_u64(c.addr(), f);
-    write_u64(c.addr() + 8, ctx);
+    let item = GuestPtr::<WorkItem>::new(c.addr());
+    field!(item, WorkItem.function).write(f);
+    field!(item, WorkItem.context).write(ctx);
     let s = imports::TpSimpleTryPost(work_item as *const () as u64, c.addr(), 0);
     if s != 0 {
         base::nt_error(s);
@@ -149,45 +172,65 @@ pub extern "system" fn QueueUserWorkItem(f: u64, ctx: u64, _flags: u32) -> u32 {
 const WT_EXECUTEONLYONCE: u64 = 0x8;
 const WAIT_TIMEOUT: u64 = 258;
 
-/// A registered wait, on the process heap: the callback, its context,
-/// the flags, the pool wait, the handle, the timeout (ms), the thread
-/// running its callback (0 when none) and whether that callback frees the
-/// registration when it returns. It is the wait handle
-/// `RegisterWaitForSingleObject` returns.
-mod reg {
-    pub const CALLBACK: u64 = 0;
-    pub const CONTEXT: u64 = 8;
-    pub const FLAGS: u64 = 16;
-    pub const WAIT: u64 = 24;
-    pub const HANDLE: u64 = 32;
-    pub const MS: u64 = 40;
-    pub const RUNNING: u64 = 48;
-    pub const FREE_AFTER: u64 = 56;
-    pub const SIZE: u64 = 64;
+/// A registered wait: a 64-byte process-heap block a program can see in a
+/// heap walk, whose address is the wait handle `RegisterWaitForSingleObject`
+/// returns and ntdll's wait callback context (D688 rules 3 and 4). It has
+/// no magic: `UnregisterWaitEx` takes the handle as it is. The pool's worker
+/// and the unregistering thread both touch it, so it is reached through
+/// field projections only (rule 1).
+#[repr(C)]
+struct RegisteredWait {
+    callback: u64,
+    context: u64,
+    flags: u64,
+    /// The pool wait.
+    wait: u64,
+    handle: u64,
+    /// The timeout (ms).
+    ms: u64,
+    /// The thread running its callback (0 when none), and whether that
+    /// callback frees the registration when it returns.
+    running: u64,
+    free_after: u64,
 }
+
+nt_types::assert_layout!(RegisteredWait, size = 64, no_padding, {
+    callback: 0,
+    context: 8,
+    flags: 16,
+    wait: 24,
+    handle: 32,
+    ms: 40,
+    running: 48,
+    free_after: 56,
+});
+
+type Reg = GuestPtr<RegisteredWait>;
 
 fn thread_id() -> u64 {
     crate::process::GetCurrentThreadId() as u64
 }
 
 /// Arm a registered wait's pool wait again.
-fn arm(r: u64) {
-    let ms = read_u64(r + reg::MS) as u32;
+fn arm(r: Reg) {
+    let ms = field!(r, RegisteredWait.ms).read() as u32;
     let mut li = -(ms as i64) * 10_000;
     let t = if ms == u32::MAX { 0 } else { addr_of(&mut li) };
-    imports::TpSetWait(read_u64(r + reg::WAIT), read_u64(r + reg::HANDLE), t);
+    imports::TpSetWait(field!(r, RegisteredWait.wait).read(), field!(r, RegisteredWait.handle).read(), t);
 }
 
 /// The pool callback behind a registered wait: `Callback(Context, TimedOut)`, then the wait
 /// is armed again unless it runs once.
 extern "system" fn wait_item(_instance: u64, r: u64, _wait: u64, result: u64) {
-    write_u64(r + reg::RUNNING, thread_id());
-    call2(read_u64(r + reg::CALLBACK), read_u64(r + reg::CONTEXT), (result == WAIT_TIMEOUT) as u64);
-    write_u64(r + reg::RUNNING, 0);
-    if read_u64(r + reg::FREE_AFTER) != 0 {
+    let r = Reg::new(r);
+    field!(r, RegisteredWait.running).write(thread_id());
+    let (callback, context) = (field!(r, RegisteredWait.callback).read(), field!(r, RegisteredWait.context).read());
+    call2(callback, context, (result == WAIT_TIMEOUT) as u64);
+    field!(r, RegisteredWait.running).write(0);
+    if field!(r, RegisteredWait.free_after).read() != 0 {
         // Unregistered from inside the callback.
-        drop(HeapBlock::from_raw(r));
-    } else if read_u64(r + reg::FLAGS) & WT_EXECUTEONLYONCE == 0 {
+        drop(HeapBlock::from_raw(r.addr()));
+    } else if field!(r, RegisteredWait.flags).read() & WT_EXECUTEONLYONCE == 0 {
         arm(r);
     }
 }
@@ -206,22 +249,22 @@ pub extern "system" fn RegisterWaitForSingleObject(
     if out == 0 || callback == 0 {
         return base::fail(err::INVALID_PARAMETER);
     }
-    let Some(registration) = HeapBlock::new_zeroed(reg::SIZE) else {
+    let Some(registration) = HeapBlock::new_zeroed(size_of::<RegisteredWait>() as u64) else {
         return base::fail(err::NOT_ENOUGH_MEMORY);
     };
-    let r = registration.addr();
-    write_u64(r + reg::CALLBACK, callback);
-    write_u64(r + reg::CONTEXT, ctx);
-    write_u64(r + reg::FLAGS, flags as u64);
-    write_u64(r + reg::HANDLE, h);
-    write_u64(r + reg::MS, ms as u64);
+    let r = Reg::new(registration.addr());
+    field!(r, RegisteredWait.callback).write(callback);
+    field!(r, RegisteredWait.context).write(ctx);
+    field!(r, RegisteredWait.flags).write(flags as u64);
+    field!(r, RegisteredWait.handle).write(h);
+    field!(r, RegisteredWait.ms).write(ms as u64);
     let mut w = 0u64;
-    let s = imports::TpAllocWait(addr_of(&mut w), wait_item as *const () as u64, r, 0);
+    let s = imports::TpAllocWait(addr_of(&mut w), wait_item as *const () as u64, r.addr(), 0);
     if s != 0 {
         base::nt_error(s);
         return FALSE;
     }
-    write_u64(r + reg::WAIT, w);
+    field!(r, RegisteredWait.wait).write(w);
     // The program's handle until `UnregisterWaitEx`.
     write_u64(out, registration.into_raw());
     arm(r);
@@ -236,11 +279,13 @@ pub extern "system" fn UnregisterWaitEx(r: u64, event: u64) -> u32 {
     if r == 0 {
         return base::fail(err::INVALID_HANDLE);
     }
+    let r = Reg::new(r);
     // A callback still running must not arm the wait again.
-    write_u64(r + reg::FLAGS, read_u64(r + reg::FLAGS) | WT_EXECUTEONLYONCE);
-    let w = read_u64(r + reg::WAIT);
+    let flags = field!(r, RegisteredWait.flags);
+    flags.write(flags.read() | WT_EXECUTEONLYONCE);
+    let w = field!(r, RegisteredWait.wait).read();
     imports::TpSetWait(w, 0, 0);
-    let inside = read_u64(r + reg::RUNNING) == thread_id();
+    let inside = field!(r, RegisteredWait.running).read() == thread_id();
     if !inside {
         imports::TpWaitForWait(w, TRUE);
     }
@@ -249,9 +294,9 @@ pub extern "system" fn UnregisterWaitEx(r: u64, event: u64) -> u32 {
     }
     imports::TpReleaseWait(w);
     if inside {
-        write_u64(r + reg::FREE_AFTER, 1);
+        field!(r, RegisteredWait.free_after).write(1);
     } else {
-        drop(HeapBlock::from_raw(r));
+        drop(HeapBlock::from_raw(r.addr()));
     }
     TRUE
 }

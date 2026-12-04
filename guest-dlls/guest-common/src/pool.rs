@@ -93,7 +93,3 @@ nt_types::assert_layout!(TpObject, size = 184, no_padding, {
     win32_callback: 168,
     actctx: 176,
 });
-
-/// The offset of [`TpObject::win32_callback`], until kernelbase reaches the
-/// field through the struct (the step 7 audit's §D unit 10, part C).
-pub const TP_IO_WIN32_CALLBACK: u64 = core::mem::offset_of!(TpObject, win32_callback) as u64;

@@ -13,6 +13,7 @@ use rtl::unwind::Context;
 use crate::actctx::{ActCtxObject, ActCtxRef, Frame};
 use crate::heap::ProcessHeap;
 use crate::pool::PoolBlock;
+use crate::tqueue::TqueueBlock;
 use crate::uilang::LangBlock;
 
 // SAFETY: `#[repr(C)]`: a `u16`, then an array of `u16`s: 2 + 2 * N
@@ -157,5 +158,21 @@ pub(crate) fn pool_block_from_raw<T: PoolBlock>(addr: u64) -> Box<T, ProcessHeap
     // the program passes (`TpReleasePool`, `TpReleaseCleanupGroup`) is
     // trusted as Windows trusts it: a foreign or stale one is the program's
     // error, freed by `RtlFreeHeap` as `HeapBlock::from_raw` freed it before.
+    unsafe { Box::from_raw_in(addr as *mut T, ProcessHeap::new()) }
+}
+
+/// A timer-queue block at `addr` back in the box `tqueue.rs` handed it out
+/// of (the step 7 audit's §D unit 10): only `tqueue::free`, for a queue, a
+/// queue's timer or a queue's one-thread environment.
+pub(crate) fn tqueue_block_from_raw<T: TqueueBlock>(addr: u64) -> Box<T, ProcessHeap> {
+    // SAFETY: every `TqueueBlock` is made only by `tqueue::hand_out`, which
+    // boxes it in a `Box<T, ProcessHeap>` and hands out its address with
+    // `Box::into_raw_with_allocator`. `tqueue.rs` frees each block once: a
+    // timer whose `TpAllocTimer` failed, a deleted timer in `finish`, and a
+    // queue with its environment when the queue's last reference goes, each
+    // magic cleared first. A queue or timer handle the program passes is
+    // dereferenced as Windows dereferences it (run r3): a foreign or stale
+    // one is the program's error, freed by `RtlFreeHeap` as
+    // `HeapBlock::from_raw` freed it before.
     unsafe { Box::from_raw_in(addr as *mut T, ProcessHeap::new()) }
 }
