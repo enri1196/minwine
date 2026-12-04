@@ -14,7 +14,8 @@
 use guest_mem::GuestPtr;
 use nt_abi::local::LocalRequest;
 use nt_abi::{NtReply, Output};
-use nt_types::layout::{GUEST_END, GUEST_START, PAGE_SIZE, memory_basic_information as mbi};
+use nt_types::abi::MemoryBasicInformation;
+use nt_types::layout::{GUEST_END, GUEST_START, PAGE_SIZE};
 use nt_types::memory::*;
 use nt_types::{Handle, NtStatus};
 
@@ -106,10 +107,10 @@ pub fn handle<H: Host>(vm: &mut Vm<H>, req: LocalRequest) -> NtReply {
             })
         }
         LocalRequest::QueryVirtualMemory { process, address, class, buffer, length, return_length } => {
-            current(process).and_then(|()| query(vm, address, class, buffer.addr(), length)).map(|data| {
-                let mut outputs = vec![Output::new(buffer.addr(), data)];
+            current(process).and_then(|()| query(vm, address, class, buffer.addr(), length)).map(|info| {
+                let mut outputs = vec![Output::of(buffer.cast(), &info)];
                 if let Some(rl) = return_length {
-                    outputs.push(Output::u64(rl, mbi::SIZE as u64));
+                    outputs.push(Output::u64(rl, size_of::<MemoryBasicInformation>() as u64));
                 }
                 NtReply::Out { status: NtStatus::SUCCESS, outputs }
             })
@@ -484,13 +485,19 @@ pub fn flush_plan<H: Host>(vm: &Vm<H>, process: Handle, base: u64, size: u64) ->
     Ok(Flush { status: NtStatus::SUCCESS, base: start, size, sync })
 }
 
-fn query<H: Host>(vm: &Vm<H>, address: u64, class: u32, buffer: u64, length: u64) -> Result<Vec<u8>, NtStatus> {
+fn query<H: Host>(
+    vm: &Vm<H>,
+    address: u64,
+    class: u32,
+    buffer: u64,
+    length: u64,
+) -> Result<MemoryBasicInformation, NtStatus> {
     match class {
         MEMORY_BASIC_INFORMATION => {}
         c if c < MAX_MEMORY_CLASS => return Err(NtStatus::NOT_IMPLEMENTED),
         _ => return Err(NtStatus::INVALID_INFO_CLASS),
     }
-    if length < mbi::SIZE as u64 {
+    if length < size_of::<MemoryBasicInformation>() as u64 {
         return Err(NtStatus::INFO_LENGTH_MISMATCH);
     }
     if !buffer.is_multiple_of(8) {
@@ -521,16 +528,17 @@ fn query<H: Host>(vm: &Vm<H>, address: u64, class: u32, buffer: u64, length: u64
             q.kind.map_or(0, MemType::to_win32),
         )
     };
-    let mut out = vec![0u8; mbi::SIZE];
-    let mut put = |off: usize, v: &[u8]| out[off..off + v.len()].copy_from_slice(v);
-    put(mbi::BASE_ADDRESS, &base.to_le_bytes());
-    put(mbi::ALLOCATION_BASE, &alloc_base.to_le_bytes());
-    put(mbi::ALLOCATION_PROTECT, &alloc_prot.to_le_bytes());
-    put(mbi::REGION_SIZE, &region.to_le_bytes());
-    put(mbi::STATE, &state.to_le_bytes());
-    put(mbi::PROTECT, &prot.to_le_bytes());
-    put(mbi::TYPE, &kind.to_le_bytes());
-    Ok(out)
+    // `PartitionId` and the holes stay zero, as the zeroed answer had them.
+    Ok(MemoryBasicInformation {
+        base_address: base,
+        allocation_base: alloc_base,
+        allocation_protect: alloc_prot,
+        region_size: region,
+        state,
+        protect: prot,
+        type_: kind,
+        ..Default::default()
+    })
 }
 
 #[cfg(test)]

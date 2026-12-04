@@ -686,18 +686,6 @@ pub mod system_basic_information {
     pub const NUMBER_OF_PROCESSORS: usize = 56;
 }
 
-/// `MEMORY_BASIC_INFORMATION` (x64).
-pub mod memory_basic_information {
-    pub const SIZE: usize = 48;
-    pub const BASE_ADDRESS: usize = 0;
-    pub const ALLOCATION_BASE: usize = 8;
-    pub const ALLOCATION_PROTECT: usize = 16;
-    pub const REGION_SIZE: usize = 24;
-    pub const STATE: usize = 32;
-    pub const PROTECT: usize = 36;
-    pub const TYPE: usize = 40;
-}
-
 // ------------------------------------------------------------ M7: exceptions
 //
 // The x64 structures of structured exception handling, as `winnt.h` lays

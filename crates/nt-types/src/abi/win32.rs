@@ -1,8 +1,8 @@
 //! The kernel32 and COM structures several guest DLL groups share (D688
 //! rule 5, the audit's unit E0): `minwinbase.h`, `processthreadsapi.h`,
-//! `fileapi.h`, `winnt.h` (`MEMORY_BASIC_INFORMATION` and
-//! `OSVERSIONINFOEXA` too), `sysinfoapi.h`, `timezoneapi.h`, `winnls.h`,
-//! `guiddef.h` and phnt's
+//! `fileapi.h`, `winnt.h` (`MEMORY_BASIC_INFORMATION`, `PROCESSOR_NUMBER`
+//! and `OSVERSIONINFOEXA` too), `winbase.h` (`MEMORYSTATUS`),
+//! `sysinfoapi.h`, `timezoneapi.h`, `winnls.h`, `guiddef.h` and phnt's
 //! `THREAD_BASIC_INFORMATION` and `SYSTEM_PROCESSOR_INFORMATION`, on x64.
 //!
 //! Each size and offset is a literal from the SDK header, cross-checked
@@ -19,7 +19,7 @@
 //! fills the struct with zeros first), so naming it changes no byte.
 
 use super::TimeFields;
-use crate::layout::{memory_basic_information as mbi, teb};
+use crate::layout::teb;
 use crate::sync::thread::basic_information as tbi;
 
 crate::abi_struct! {
@@ -432,13 +432,15 @@ crate::abi_struct! {
 
 crate::abi_struct! {
     #[layout(size = 48, no_padding)]
-    /// `MEMORY_BASIC_INFORMATION` (`winnt.h`, x64). Today:
-    /// [`crate::layout::memory_basic_information`] (asserted below), which
-    /// runtime `local.rs` writes into a zeroed 48-byte answer to
-    /// `NtQueryVirtualMemory`; ntdll `delayload.rs` reads `Protect`, and
-    /// kernelbase `memory.rs` (`VirtualQuery`'s region walk) still reads
-    /// it by hand. `PartitionId` (20) is never written: minwine has one
-    /// partition, 0.
+    /// `MEMORY_BASIC_INFORMATION` (`winnt.h`, x64). It replaces
+    /// `layout::memory_basic_information` (`BASE_ADDRESS` 0,
+    /// `ALLOCATION_BASE` 8, `ALLOCATION_PROTECT` 16, `REGION_SIZE` 24,
+    /// `STATE` 32, `PROTECT` 36, `TYPE` 40, size 48); this struct was
+    /// asserted against it before it went. Runtime `local.rs` writes it
+    /// whole as the answer to `NtQueryVirtualMemory`; ntdll `delayload.rs`
+    /// reads `Protect`, and kernelbase `memory.rs` (the `IsBad*Ptr` region
+    /// walk) reads `BaseAddress`, `RegionSize`, `State` and `Protect`.
+    /// `PartitionId` (20) is never written: minwine has one partition, 0.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct MemoryBasicInformation {
@@ -456,6 +458,61 @@ crate::abi_struct! {
         pub type_: u32 = 40,
         /// The hole at the end; zero.
         pub _pad1: u32 = 44,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 56, no_padding)]
+    /// `MEMORYSTATUS` (`winbase.h`, x64: the `SIZE_T` fields are 8 bytes).
+    /// Today: kernelbase `memory.rs` `GlobalMemoryStatus`, which wrote
+    /// `dwLength` 56 itself, `dwMemoryLoad` at 4 and the six sizes at 8 to
+    /// 48: every byte.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MemoryStatus {
+        pub length: u32 = 0,
+        pub memory_load: u32 = 4,
+        pub total_phys: u64 = 8,
+        pub avail_phys: u64 = 16,
+        pub total_page_file: u64 = 24,
+        pub avail_page_file: u64 = 32,
+        pub total_virtual: u64 = 40,
+        pub avail_virtual: u64 = 48,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 64, no_padding)]
+    /// `MEMORYSTATUSEX` (`sysinfoapi.h`). Today: kernelbase `memory.rs`
+    /// `GlobalMemoryStatusEx`, which checks the caller's `dwLength` (64)
+    /// and writes `dwMemoryLoad` at 4 and the seven sizes at 8 to 56, never
+    /// `dwLength`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MemoryStatusEx {
+        pub length: u32 = 0,
+        pub memory_load: u32 = 4,
+        pub total_phys: u64 = 8,
+        pub avail_phys: u64 = 16,
+        pub total_page_file: u64 = 24,
+        pub avail_page_file: u64 = 32,
+        pub total_virtual: u64 = 40,
+        pub avail_virtual: u64 = 48,
+        pub avail_extended_virtual: u64 = 56,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 4, no_padding)]
+    /// `PROCESSOR_NUMBER` (`winnt.h`). Today: kernelbase `thread.rs`
+    /// (`SetThreadIdealProcessorEx` reads `Group` at 0 and `Number` at 2;
+    /// `processor_number` writes 0, 2 and 3).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ProcessorNumber {
+        pub group: u16 = 0,
+        pub number: u8 = 2,
+        pub reserved: u8 = 3,
     }
 }
 
@@ -689,15 +746,6 @@ crate::abi_struct! {
 // The layouts minwine already names in `nt_types`.
 const _: () = {
     use core::mem::{offset_of, size_of};
-
-    assert!(size_of::<MemoryBasicInformation>() == mbi::SIZE);
-    assert!(offset_of!(MemoryBasicInformation, base_address) == mbi::BASE_ADDRESS);
-    assert!(offset_of!(MemoryBasicInformation, allocation_base) == mbi::ALLOCATION_BASE);
-    assert!(offset_of!(MemoryBasicInformation, allocation_protect) == mbi::ALLOCATION_PROTECT);
-    assert!(offset_of!(MemoryBasicInformation, region_size) == mbi::REGION_SIZE);
-    assert!(offset_of!(MemoryBasicInformation, state) == mbi::STATE);
-    assert!(offset_of!(MemoryBasicInformation, protect) == mbi::PROTECT);
-    assert!(offset_of!(MemoryBasicInformation, type_) == mbi::TYPE);
 
     assert!(size_of::<ThreadBasicInformation>() == tbi::SIZE);
     assert!(offset_of!(ThreadBasicInformation, exit_status) == tbi::EXIT_STATUS);

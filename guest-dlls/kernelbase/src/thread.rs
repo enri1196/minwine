@@ -9,8 +9,9 @@
 use core::mem::size_of;
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, addr_of, read_u64, write_u32, write_u64};
-use nt_types::abi::{ClientId, PsAttribute, PsAttributeList};
+use nt_types::abi::{ClientId, ProcessorNumber, PsAttribute, PsAttributeList};
 use nt_types::layout::teb;
 use nt_types::sync::thread::{self as th, basic_information as tbi};
 use nt_types::{Handle, NtStatus};
@@ -429,12 +430,14 @@ pub extern "system" fn SetThreadIdealProcessor(h: u64, n: u32) -> u32 {
     s
 }
 
-/// `PROCESSOR_NUMBER`: Group (WORD), Number (BYTE), Reserved (BYTE).
+/// Group 0, processor `n`, into the `PROCESSOR_NUMBER` at `at` (if any),
+/// field by field.
 fn processor_number(at: u64, n: u32) {
     if at != 0 {
-        ptr::write_u16(at, 0);
-        ptr::write_u8(at + 2, n as u8);
-        ptr::write_u8(at + 3, 0);
+        let at = GuestPtr::<ProcessorNumber>::new(at);
+        field!(at, ProcessorNumber.group).write(0);
+        field!(at, ProcessorNumber.number).write(n as u8);
+        field!(at, ProcessorNumber.reserved).write(0);
     }
 }
 
@@ -442,10 +445,11 @@ fn processor_number(at: u64, n: u32) {
 /// PPROCESSOR_NUMBER lpPreviousIdealProcessor)`: group 0 only.
 #[unsafe(no_mangle)]
 pub extern "system" fn SetThreadIdealProcessorEx(h: u64, ideal: u64, previous: u64) -> u32 {
-    if ideal == 0 || ptr::read_u16(ideal) != 0 {
+    let ideal = GuestPtr::<ProcessorNumber>::new(ideal);
+    if ideal.is_null() || field!(ideal, ProcessorNumber.group).read() != 0 {
         return fail(err::INVALID_PARAMETER);
     }
-    let prev = SetThreadIdealProcessor(h, ptr::read_u8(ideal + 2) as u32);
+    let prev = SetThreadIdealProcessor(h, field!(ideal, ProcessorNumber.number).read() as u32);
     if prev == u32::MAX {
         return FALSE;
     }

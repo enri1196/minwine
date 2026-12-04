@@ -6,7 +6,11 @@
 //! `LMEM_MOVEABLE` memory is not moved: its handle is its address, which
 //! `LocalLock` returns; a prefix keeps its lock count.
 
-use guest_common::ptr::{self, addr_of, read_u32, read_u64, write_u32, write_u64};
+use core::mem::size_of;
+
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr, addr_of, read_u32, read_u64};
+use nt_types::abi::{MemoryBasicInformation, MemoryStatus, MemoryStatusEx};
 use nt_types::layout::system_basic_information as sbi;
 use nt_types::memory::{
     MEM_COMMIT, MEM_RELEASE, PAGE_EXECUTE, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY,
@@ -220,9 +224,31 @@ const LMEM_LOCKCOUNT: u32 = 0xFF;
 
 /// A moveable block is a process-heap block with this prefix: the magic,
 /// then the lock count. Its handle (and address) is just after it. Fixed
-/// blocks are plain process-heap blocks, as on Windows.
-const PREFIX: u64 = 16;
+/// blocks are plain process-heap blocks, as on Windows. The prefix is part
+/// of a block a program can see (`HeapSize`, a heap walk: D688 rule 3) and
+/// `classify` finds it by address, so it stays an in-heap layout reached
+/// by field projections, not an owner.
+#[repr(C)]
+struct MoveablePrefix {
+    magic: u64,
+    locks: u32,
+    /// Zero, written with `locks` as one 8-byte word was.
+    _pad: u32,
+}
+
+nt_types::assert_layout!(MoveablePrefix, size = 16, no_padding, {
+    magic: 0,
+    locks: 8,
+    _pad: 12,
+});
+
+const PREFIX: u64 = size_of::<MoveablePrefix>() as u64;
 const MOVEABLE_MAGIC: u64 = 0x4D57_4C4D_4F56_4531; // "MWLMOVE1"
+
+/// The prefix at the start of the heap block `block`.
+fn prefix(block: u64) -> GuestPtr<MoveablePrefix> {
+    GuestPtr::new(block)
+}
 
 /// What a `HLOCAL` is.
 #[derive(Clone, Copy)]
@@ -245,7 +271,8 @@ fn classify(h: u64) -> Option<Local> {
         return Some(Local::Fixed(h));
     }
     let block = h.checked_sub(PREFIX)?;
-    (heap_size(block).is_some_and(|n| n >= PREFIX) && read_u64(block) == MOVEABLE_MAGIC)
+    (heap_size(block).is_some_and(|n| n >= PREFIX)
+        && field!(prefix(block), MoveablePrefix.magic).read() == MOVEABLE_MAGIC)
         .then_some(Local::Moveable(block))
 }
 
@@ -259,7 +286,7 @@ fn local_of(h: u64) -> Option<Local> {
 }
 
 fn lock_count(block: u64) -> u32 {
-    read_u32(block + 8)
+    field!(prefix(block), MoveablePrefix.locks).read()
 }
 
 // The blocks kernelbase itself hands out to be freed with `LocalFree`
@@ -276,8 +303,10 @@ fn local_alloc(flags: u32, size: u64) -> u64 {
         return 0;
     }
     if moveable {
-        write_u64(p, MOVEABLE_MAGIC);
-        write_u64(p + 8, 0);
+        let m = prefix(p);
+        field!(m, MoveablePrefix.magic).write(MOVEABLE_MAGIC);
+        field!(m, MoveablePrefix.locks).write(0);
+        field!(m, MoveablePrefix._pad).write(0);
     }
     p + extra
 }
@@ -289,7 +318,7 @@ fn local_free(h: u64) -> u64 {
     let block = match local_of(h) {
         Some(Local::Fixed(p)) => p,
         Some(Local::Moveable(b)) => {
-            write_u64(b, 0);
+            field!(prefix(b), MoveablePrefix.magic).write(0);
             b
         }
         None => return h,
@@ -332,7 +361,7 @@ fn local_lock(h: u64) -> u64 {
         Some(Local::Moveable(b)) => {
             let n = lock_count(b);
             if n < LMEM_LOCKCOUNT {
-                write_u32(b + 8, n + 1);
+                field!(prefix(b), MoveablePrefix.locks).write(n + 1);
             }
             h
         }
@@ -346,7 +375,7 @@ fn local_unlock(h: u64) -> u32 {
     match local_of(h) {
         Some(Local::Moveable(b)) if lock_count(b) > 0 => {
             let n = lock_count(b) - 1;
-            write_u32(b + 8, n);
+            field!(prefix(b), MoveablePrefix.locks).write(n);
             if n > 0 {
                 return TRUE;
             }
@@ -478,14 +507,20 @@ fn memory() -> Option<(u64, u64)> {
 /// `BOOL GlobalMemoryStatusEx(LPMEMORYSTATUSEX lpBuffer)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GlobalMemoryStatusEx(m: u64) -> u32 {
-    if read_u32(m) != 64 {
+    let m = GuestPtr::<MemoryStatusEx>::new(m);
+    if field!(m, MemoryStatusEx.length).read() != size_of::<MemoryStatusEx>() as u32 {
         return fail(err::INVALID_PARAMETER);
     }
     let Some((phys, virt)) = memory() else { return fail(err::INVALID_PARAMETER) };
-    write_u32(m + 4, 0);
-    for (off, v) in [(8, phys), (16, phys), (24, phys), (32, phys), (40, virt), (48, virt), (56, 0)] {
-        write_u64(m + off, v);
-    }
+    // Field by field after the caller's `dwLength`, which stays unwritten.
+    field!(m, MemoryStatusEx.memory_load).write(0);
+    field!(m, MemoryStatusEx.total_phys).write(phys);
+    field!(m, MemoryStatusEx.avail_phys).write(phys);
+    field!(m, MemoryStatusEx.total_page_file).write(phys);
+    field!(m, MemoryStatusEx.avail_page_file).write(phys);
+    field!(m, MemoryStatusEx.total_virtual).write(virt);
+    field!(m, MemoryStatusEx.avail_virtual).write(virt);
+    field!(m, MemoryStatusEx.avail_extended_virtual).write(0);
     TRUE
 }
 
@@ -493,11 +528,16 @@ pub extern "system" fn GlobalMemoryStatusEx(m: u64) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn GlobalMemoryStatus(m: u64) {
     let Some((phys, virt)) = memory() else { return };
-    write_u32(m, 56);
-    write_u32(m + 4, 0);
-    for (off, v) in [(8, phys), (16, phys), (24, phys), (32, phys), (40, virt), (48, virt)] {
-        write_u64(m + off, v);
-    }
+    let m = GuestPtr::<MemoryStatus>::new(m);
+    // It sets `dwLength` itself.
+    field!(m, MemoryStatus.length).write(size_of::<MemoryStatus>() as u32);
+    field!(m, MemoryStatus.memory_load).write(0);
+    field!(m, MemoryStatus.total_phys).write(phys);
+    field!(m, MemoryStatus.avail_phys).write(phys);
+    field!(m, MemoryStatus.total_page_file).write(phys);
+    field!(m, MemoryStatus.avail_page_file).write(phys);
+    field!(m, MemoryStatus.total_virtual).write(virt);
+    field!(m, MemoryStatus.avail_virtual).write(virt);
 }
 
 // ------------------------------------------------------------ IsBad*Ptr
@@ -507,17 +547,15 @@ fn pages_ok(p: u64, n: u64, ok: &[u32]) -> bool {
     let Some(end) = p.checked_add(n) else { return false };
     let mut at = p & !0xFFF;
     while at < end {
-        let mut mbi = [0u64; 6];
-        let mut ret = 0u64;
-        if imports::NtQueryVirtualMemory(base::CURRENT_PROCESS, at, 0, addr_of(&mut mbi), 48, addr_of(&mut ret)) != 0 {
+        let mut mbi = MemoryBasicInformation::default();
+        let (len, mut ret) = (size_of::<MemoryBasicInformation>() as u64, 0u64);
+        if imports::NtQueryVirtualMemory(base::CURRENT_PROCESS, at, 0, addr_of(&mut mbi), len, addr_of(&mut ret)) != 0 {
             return false;
         }
-        let a = addr_of(&mut mbi);
-        let (region_end, state, protect) = (read_u64(a) + read_u64(a + 24), read_u32(a + 32), read_u32(a + 36));
-        if state != MEM_COMMIT || !ok.contains(&(protect & 0xFF)) {
+        if mbi.state != MEM_COMMIT || !ok.contains(&(mbi.protect & 0xFF)) {
             return false;
         }
-        at = region_end;
+        at = mbi.base_address + mbi.region_size;
     }
     true
 }

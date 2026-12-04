@@ -6,6 +6,7 @@ use crate::imports::{self, HeapBlock};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u16, write_u8, write_u16, write_u64};
 use nt_types::abi::{LdrEnumResourceEntry, LdrResourceInfo};
+use pe_core::image::ImageResourceDirStringU;
 
 fn module(h: u64) -> u64 {
     if h == 0 { crate::module::GetModuleHandleW(0) } else { h }
@@ -124,12 +125,15 @@ fn callback_key(key: u64, ansi: bool) -> Option<(Option<HeapBlock>, u64)> {
     if key >> 16 == 0 {
         return Some((None, key));
     }
-    let n = read_u16(key) as u64;
+    let key = GuestPtr::<ImageResourceDirStringU>::new(key);
+    let n = u64::from(field!(key, ImageResourceDirStringU.length).read());
+    let name = GuestSlice::new(field!(key, ImageResourceDirStringU.name_string).cast::<u16>(), n as usize);
     let b = HeapBlock::new(2 * (n + 1))?;
-    for i in 0..n {
-        write_u16(b.addr() + 2 * i, read_u16(key + 2 + 2 * i));
+    let copy = GuestSlice::new(GuestPtr::<u16>::new(b.addr()), n as usize + 1);
+    for (i, c) in name.iter().enumerate() {
+        copy.set(i, c);
     }
-    write_u16(b.addr() + 2 * n, 0);
+    copy.set(n as usize, 0);
     if !ansi {
         let p = b.addr();
         return Some((Some(b), p));
@@ -199,7 +203,11 @@ fn enumerate(
             continue;
         }
         previous = Some(key);
-        if flags & 8 != 0 && level < 2 && key >> 16 != 0 && read_u16(key) > 260 {
+        if flags & 8 != 0
+            && level < 2
+            && key >> 16 != 0
+            && field!(GuestPtr::<ImageResourceDirStringU>::new(key), ImageResourceDirStringU.length).read() > 260
+        {
             return base::fail(13);
         }
         let Some((_storage, arg)) = callback_key(key, ansi) else {
