@@ -273,8 +273,8 @@ macro_rules! explicit_allocators_only {
 }
 
 /// Define the DLL's heap types over its heap imports (D682 item 2):
-/// `HeapImports`, and the aliases `ProcessHeap`, `SecretHeap`, `HeapBlock`
-/// and `SecretBlock`. Invoked once, in the DLL's `imports.rs`, with the paths of
+/// `HeapImports`, and the aliases `ProcessHeap`, `SecretHeap`, `HeapBlock`,
+/// `SecretBlock` and `HeapCopy`. Invoked once, in the DLL's `imports.rs`, with the paths of
 /// its `RtlAllocateHeap` and `RtlFreeHeap`, and of its `RtlReAllocateHeap`
 /// when it resizes a `HeapBlock`.
 #[macro_export]
@@ -307,6 +307,8 @@ macro_rules! process_heap {
         pub type HeapBlock = $crate::heap::HeapBlock<HeapImports>;
         #[allow(dead_code)]
         pub type SecretBlock = $crate::heap::SecretBlock<HeapImports>;
+        #[allow(dead_code)]
+        pub type HeapCopy = $crate::heap::HeapCopy<HeapImports>;
     };
 }
 
@@ -507,6 +509,58 @@ impl<I: Imports> SecretBlock<I> {
 impl<I: Imports> Drop for SecretBlock<I> {
     fn drop(&mut self) {
         wipe(self.block.addr(), self.len);
+    }
+}
+
+/// A process-heap block holding a copy of `len` bytes of guest memory,
+/// for checking a program's data after copying it, so the program cannot
+/// change it between the check and the use (D683 item 5). The block is a
+/// plain [`HeapBlock`] of exactly `len` bytes (`RtlAllocateHeap` on the
+/// process heap, no flags); it is this value's alone, so its bytes can be
+/// read as a Rust slice, until [`into_raw`](Self::into_raw) hands it to
+/// the object that owns it, which frees it as the [`HeapBlock`] it is
+/// (`HeapBlock::from_raw`, `RtlFreeHeap`).
+pub struct HeapCopy<I: Imports> {
+    block: HeapBlock<I>,
+    len: usize,
+}
+
+impl<I: Imports> fmt::Debug for HeapCopy<I> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HeapCopy").field("addr", &self.block.addr()).field("len", &self.len).finish()
+    }
+}
+
+impl<I: Imports> HeapCopy<I> {
+    /// A new block of `len` bytes holding the `len` bytes at `src` (a
+    /// `memmove`; a bad source faults in the guest, D14); `None` without
+    /// memory.
+    pub fn copy_in(src: ptr::GuestPtr<u8>, len: u64) -> Option<Self> {
+        let block = HeapBlock::new(len)?;
+        ptr::copy(block.addr(), src.addr(), len);
+        Some(HeapCopy { block, len: len as usize })
+    }
+
+    /// The copied bytes.
+    pub fn as_slice(&self) -> &[u8] {
+        if self.len == 0 {
+            return &[];
+        }
+        // SAFETY: the block holds `len` bytes, all written by `copy_in`,
+        // and only this value has its address until `into_raw`: nothing
+        // writes them while `self` is borrowed. Bytes need no alignment.
+        unsafe { core::slice::from_raw_parts(self.block.addr() as *const u8, self.len) }
+    }
+
+    /// The block's guest address.
+    pub fn addr(&self) -> u64 {
+        self.block.addr()
+    }
+
+    /// Hand the block to the object that owns it, which frees it with
+    /// `HeapBlock::from_raw`.
+    pub fn into_raw(self) -> u64 {
+        self.block.into_raw()
     }
 }
 

@@ -672,6 +672,19 @@ impl<T: Pod> Iterator for Iter<T> {
 
 impl<T: Pod> ExactSizeIterator for Iter<T> {}
 
+/// The compiled activation context at `addr`, `len` bytes, that the PEB
+/// names (`PEB.ActivationContextData`, `PEB.SystemDefaultActivationContextData`),
+/// for the life of the process (D689's third `unsafe` site, D688 rule 7's
+/// list): ntdll's and kernelbase's lookups read it in place. Only for those
+/// blobs.
+pub fn peb_activation_context(addr: u64, len: usize) -> &'static [u8] {
+    // SAFETY: the runtime, or kernelbase's `CreateActCtx` with
+    // `ACTCTX_FLAG_SET_PROCESS_DEFAULT`, writes such a blob once before it
+    // publishes its address, and nothing frees or changes it while the
+    // process runs (D314, D683 item 4); bytes need no alignment.
+    unsafe { GuestSlice::new(GuestPtr::<u8>::new(addr), len).as_slice_unchecked() }
+}
+
 /// Copy `dst.len()` bytes from `src` into `dst` (copy-in).
 pub fn read_bytes_into(src: GuestPtr<u8>, dst: &mut [u8]) {
     GuestSlice::new(src, dst.len()).read_into(dst)

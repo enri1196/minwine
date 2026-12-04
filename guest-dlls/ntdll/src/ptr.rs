@@ -10,7 +10,7 @@ pub use guest_common::ptr::*;
 use alloc::boxed::Box;
 use rtl::unwind::Context;
 
-use crate::actctx::Frame;
+use crate::actctx::{ActCtxObject, ActCtxRef, Frame};
 use crate::heap::ProcessHeap;
 
 unsafe extern "system" {
@@ -109,4 +109,31 @@ pub(crate) fn frame_from_raw(addr: u64) -> Box<Frame, ProcessHeap> {
     // A program that writes a foreign address into the stack breaks this,
     // as it breaks Windows' own heap frames.
     unsafe { Box::from_raw_in(addr as *mut Frame, ProcessHeap::new()) }
+}
+
+/// The context object at `addr` back in the box it was handed out from
+/// (D689's second `unsafe` site): only `actctx::ActCtx::release`, when the
+/// last reference goes.
+pub(crate) fn object_from_raw(addr: u64) -> Box<ActCtxObject, ProcessHeap> {
+    // SAFETY: `addr` is a validated handle (its magic read first), and every
+    // object with the magic is one `actctx::new_object` boxed and handed out
+    // with `Box::into_raw_with_allocator`. The caller's decrement took the
+    // count to zero and cleared the magic, so no other release frees it
+    // again. A release racing a program's use of a stale handle is the
+    // program's, as on Windows (D683).
+    unsafe { Box::from_raw_in(addr as *mut ActCtxObject, ProcessHeap::new()) }
+}
+
+/// A held context's compiled context, for as long as the reference
+/// (D689's fourth `unsafe` site, D688 rule 7's list): every lookup and
+/// query reads it in place.
+pub(crate) fn held_blob(r: &ActCtxRef) -> &[u8] {
+    let (addr, len) = r.blob_range();
+    // SAFETY: `r` holds a reference on the object (or the object is a
+    // never-freed default), so its blob is not freed while `r` is borrowed:
+    // the PEB's contexts live for the process (D314) and
+    // `RtlCreateActivationContext`'s copy is freed only by the last release
+    // (D683 item 4). Nothing writes a compiled context once it is made;
+    // bytes need no alignment.
+    unsafe { GuestSlice::new(GuestPtr::<u8>::new(addr), len).as_slice_unchecked() }
 }

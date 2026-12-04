@@ -21,19 +21,38 @@ use nt_types::NtStatus;
 use nt_types::abi::{ActivationContextStack, RtlActivationContextStackFrame, frame_flags};
 use nt_types::layout::{peb as p, teb as t};
 
-use crate::heap::{HeapBlock, ProcessHeap};
+use crate::heap::{HeapBlock, HeapCopy, ProcessHeap};
 use crate::ptr::{self, GuestPtr, read_u16, read_u32, read_u64, write_u32, write_u64};
 
-/// A context object.
-mod obj {
-    pub const MAGIC: u64 = 0;
-    pub const FLAGS: u64 = 4;
-    pub const REFS: u64 = 8;
-    pub const BLOB: u64 = 16;
-    pub const LEN: u64 = 24;
-    pub const OWNED: u64 = 32;
-    pub const SIZE: u64 = 40;
+/// A context object (D689 §1): minwine's own, 40 bytes on the process
+/// heap, a size a program can see in a heap walk (D688 rule 3). Its handle
+/// is its address (rule 4), and validation reads `magic` first.
+#[repr(C)]
+pub(crate) struct ActCtxObject {
+    /// [`MAGIC`] while the object lives; cleared first when it is freed.
+    magic: u32,
+    /// [`ZOMBIE`], [`STATIC`].
+    flags: u32,
+    /// The references, changed only atomically (D689 §2).
+    refs: u32,
+    _pad: u32,
+    /// The compiled context and its checked length.
+    blob: u64,
+    len: u64,
+    /// Nonzero when the blob is the object's own copy, freed with it.
+    owned: u64,
 }
+
+nt_types::assert_layout!(ActCtxObject, size = 40, no_padding, {
+    magic: 0,
+    flags: 4,
+    refs: 8,
+    _pad: 12,
+    blob: 16,
+    len: 24,
+    owned: 32,
+});
+
 const MAGIC: u32 = u32::from_le_bytes(*b"mwCX");
 const ZOMBIE: u32 = 1;
 /// The process and system defaults: never freed.
@@ -103,7 +122,7 @@ impl Drop for OwnedFrame {
         // still hold it.
         let f = FramePtr::new(core::ptr::addr_of!(*self.0) as u64);
         if f.flags() & frame_flags::RELEASE_ON_DEACTIVATION != 0 {
-            release(f.context());
+            release_handle(f.context());
         }
     }
 }
@@ -133,31 +152,35 @@ const FIND_RETURN_HACTCTX: u32 = 1;
 const FIND_RETURN_FLAGS: u32 = 2;
 const FIND_RETURN_METADATA: u32 = 4;
 
-/// A context object over the blob at `blob_addr`, which it frees in
-/// `release` when `owned`; the program's or a static slot's once handed
-/// out with `into_raw`.
-fn new_object(blob_addr: u64, len: u64, owned: bool, flags: u32) -> Option<HeapBlock> {
-    let b = HeapBlock::new_zeroed(obj::SIZE)?;
-    let o = b.addr();
-    write_u32(o + obj::MAGIC, MAGIC);
-    write_u32(o + obj::FLAGS, flags);
-    write_u32(o + obj::REFS, 1);
-    write_u64(o + obj::BLOB, blob_addr);
-    write_u64(o + obj::LEN, len);
-    write_u64(o + obj::OWNED, owned as u64);
-    Some(b)
+/// A context object over the blob at `blob`, which it frees in `release`
+/// when `owned`; `None` without memory. Handed out with [`into_handle`].
+fn new_object(blob: u64, len: u64, owned: bool, flags: u32) -> Option<Box<ActCtxObject, ProcessHeap>> {
+    let o = ActCtxObject { magic: MAGIC, flags, refs: 1, _pad: 0, blob, len, owned: owned as u64 };
+    guest_common::try_box!(o, ProcessHeap::new()).ok()
+}
+
+/// The object's address, its handle from now on: the program's, or a
+/// static slot's. [`ActCtx::release`] frees it.
+fn into_handle(o: Box<ActCtxObject, ProcessHeap>) -> u64 {
+    Box::into_raw_with_allocator(o).0 as u64
+}
+
+/// The size of the compiled context at `addr`: its header's total, the
+/// third `u32` (D313).
+fn blob_total(addr: u64) -> u64 {
+    u64::from(GuestPtr::<u32>::new(addr).add(2).read())
 }
 
 /// A compiled context at `addr`, if it is one. Only for the PEB's
-/// contexts, which nothing frees or changes while the process runs:
-/// `RtlCreateActivationContext` checks its own copy of the program's data
-/// instead.
+/// contexts, which nothing frees or changes while the process runs (the
+/// view of `ptr::peb_activation_context`): `RtlCreateActivationContext`
+/// checks its own copy of the program's data instead.
 fn blob_at(addr: u64) -> Option<(u64, u64)> {
     if addr == 0 {
         return None;
     }
-    let len = read_u32(addr + 8) as u64;
-    Blob::new(ptr::bytes(addr, len as usize)).ok().map(|_| (addr, len))
+    let len = blob_total(addr);
+    Blob::new(ptr::peb_activation_context(addr, len as usize)).ok().map(|_| (addr, len))
 }
 
 /// A copy of the compiled context the program passes at `data`, checked
@@ -165,11 +188,9 @@ fn blob_at(addr: u64) -> Option<(u64, u64)> {
 /// copy (D683): the copy and its checked length. The header is copied and
 /// checked first, as `Blob::new` would, so data that is no compiled context
 /// is refused before its total size is believed.
-fn copy_blob(data: u64) -> Result<(HeapBlock, u64), u32> {
+fn copy_blob(data: u64) -> Result<(HeapCopy, u64), u32> {
     let mut head = [0u8; blob::HEADER];
-    for (i, b) in head.iter_mut().enumerate() {
-        *b = ptr::read_u8(data + i as u64);
-    }
+    ptr::read_bytes_into(GuestPtr::new(data), &mut head);
     let word = |at: usize| u32::from_le_bytes([head[at], head[at + 1], head[at + 2], head[at + 3]]);
     if word(0) != blob::MAGIC || word(4) != blob::VERSION || word(12) as usize != blob::SECTIONS {
         return Err(STATUS_SXS_INVALID_ACTCTXDATA_FORMAT);
@@ -178,10 +199,8 @@ fn copy_blob(data: u64) -> Result<(HeapBlock, u64), u32> {
     if len < blob::HEADER as u64 {
         return Err(STATUS_SXS_INVALID_ACTCTXDATA_FORMAT);
     }
-    let copy = HeapBlock::new(len).ok_or(NtStatus::NO_MEMORY.to_raw())?;
-    ptr::copy(copy.addr(), data, len);
-    // The copy is this function's alone until it returns.
-    let checked = Blob::new(ptr::bytes(copy.addr(), len as usize)).map_err(|_| STATUS_SXS_INVALID_ACTCTXDATA_FORMAT)?;
+    let copy = HeapCopy::copy_in(GuestPtr::new(data), len).ok_or(NtStatus::NO_MEMORY.to_raw())?;
+    let checked = Blob::new(copy.as_slice()).map_err(|_| STATUS_SXS_INVALID_ACTCTXDATA_FORMAT)?;
     let len = checked.len() as u64;
     Ok((copy, len))
 }
@@ -197,9 +216,9 @@ fn process_obj() -> u64 {
     let field = crate::peb() + p::ACTIVATION_CONTEXT_DATA as u64;
     let Some((addr, len)) = blob_at(read_u64(field)) else { return 0 };
     let Some(n) = new_object(addr, len, false, STATIC) else { return 0 };
-    match PROCESS.compare_exchange(0, n.addr(), Ordering::AcqRel, Ordering::Acquire) {
+    match PROCESS.compare_exchange(0, core::ptr::addr_of!(*n) as u64, Ordering::AcqRel, Ordering::Acquire) {
         // The process default's for the rest of the process.
-        Ok(_) => n.into_raw(),
+        Ok(_) => into_handle(n),
         Err(other) => other,
     }
 }
@@ -211,61 +230,108 @@ pub(crate) fn init() {
     {
         if let Some((addr, len)) = blob_at(read_u64(peb + field as u64)) {
             // The defaults are kept for the rest of the process.
-            slot.store(new_object(addr, len, false, STATIC).map_or(0, HeapBlock::into_raw), Ordering::Release);
+            slot.store(new_object(addr, len, false, STATIC).map_or(0, into_handle), Ordering::Release);
         }
     }
 }
 
-/// An object's compiled context, read with a reference held on the
-/// object (D683): `RtlReleaseActivationContext` on another thread cannot
-/// free `RtlCreateActivationContext`'s copy while it is borrowed. The
-/// defaults (`STATIC`) are never freed and take no reference (`add_ref`).
-struct Held {
-    o: u64,
+/// A context handle checked to name a live object: not NULL, not
+/// `INVALID_HANDLE_VALUE`, and its magic read first (D688 rule 4). Another
+/// thread can still release it between the check and its use, as before
+/// (D683's open race); [`ActCtxRef`] narrows that.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ActCtx(GuestPtr<ActCtxObject>);
+
+impl ActCtx {
+    fn from_handle(h: u64) -> Option<ActCtx> {
+        let p = GuestPtr::<ActCtxObject>::new(h);
+        (h != 0 && h != INVALID_HANDLE && field!(p, ActCtxObject.magic).read() == MAGIC).then_some(ActCtx(p))
+    }
+
+    fn flags(self) -> u32 {
+        field!(self.0, ActCtxObject.flags).read()
+    }
+
+    /// Mark it a zombie: it still answers (run r2).
+    fn zombify(self) {
+        field!(self.0, ActCtxObject.flags).write(self.flags() | ZOMBIE);
+    }
+
+    /// One more reference; none for the defaults (`STATIC`), which are
+    /// never freed.
+    fn add_ref(self) {
+        if self.flags() & STATIC == 0 {
+            ptr::atomic_add_i32(field!(self.0, ActCtxObject.refs).addr(), 1);
+        }
+    }
+
+    /// One reference fewer; the last frees the object in one place: the
+    /// magic cleared first, then the owned copy of the blob, then the
+    /// object (D688 rule 10).
+    fn release(self) {
+        if self.flags() & STATIC != 0 {
+            return;
+        }
+        if ptr::atomic_add_i32(field!(self.0, ActCtxObject.refs).addr(), -1) == 0 {
+            field!(self.0, ActCtxObject.magic).write(0);
+            if field!(self.0, ActCtxObject.owned).read() != 0 {
+                // `RtlCreateActivationContext`'s copy (`copy_blob`'s block).
+                drop(HeapBlock::from_raw(field!(self.0, ActCtxObject.blob).read()));
+            }
+            drop(ptr::object_from_raw(self.0.addr()));
+        }
+    }
 }
 
-impl Held {
-    fn new(o: u64) -> Option<Held> {
+/// Add a reference to `h` if it is a live object (NULL and
+/// `INVALID_HANDLE_VALUE` are ignored).
+fn add_ref_handle(h: u64) {
+    if let Some(c) = ActCtx::from_handle(h) {
+        c.add_ref();
+    }
+}
+
+/// Release a reference to `h` if it is a live object.
+fn release_handle(h: u64) {
+    if let Some(c) = ActCtx::from_handle(h) {
+        c.release();
+    }
+}
+
+/// An object's compiled context, read with a reference held on the object
+/// (D683): `RtlReleaseActivationContext` on another thread cannot free
+/// `RtlCreateActivationContext`'s copy while it is borrowed. The defaults
+/// (`STATIC`) are never freed and take no reference. `o` is not checked to
+/// be a live object, as before: a frame's context is the program's (frames
+/// hold no reference, D315), and the reference is taken only on a live one.
+pub(crate) struct ActCtxRef {
+    o: GuestPtr<ActCtxObject>,
+}
+
+impl ActCtxRef {
+    fn new(o: u64) -> Option<ActCtxRef> {
         if o == 0 {
             return None;
         }
-        add_ref(o);
-        Some(Held { o })
+        add_ref_handle(o);
+        Some(ActCtxRef { o: GuestPtr::new(o) })
     }
 
-    /// The compiled context, borrowed for as long as the reference.
+    /// The blob's address and length, for `ptr::held_blob`.
+    pub(crate) fn blob_range(&self) -> (u64, usize) {
+        (field!(self.o, ActCtxObject.blob).read(), field!(self.o, ActCtxObject.len).read() as usize)
+    }
+
+    /// The compiled context, borrowed for as long as the reference
+    /// (`ptr::held_blob`, D689's fourth `unsafe` site).
     fn blob(&self) -> Option<Blob<'_>> {
-        Blob::new(ptr::bytes(read_u64(self.o + obj::BLOB), read_u64(self.o + obj::LEN) as usize)).ok()
+        Blob::new(ptr::held_blob(self)).ok()
     }
 }
 
-impl Drop for Held {
+impl Drop for ActCtxRef {
     fn drop(&mut self) {
-        release(self.o);
-    }
-}
-
-fn is_object(h: u64) -> bool {
-    h != 0 && h != INVALID_HANDLE && read_u32(h + obj::MAGIC) == MAGIC
-}
-
-fn add_ref(h: u64) {
-    if is_object(h) && read_u32(h + obj::FLAGS) & STATIC == 0 {
-        ptr::atomic_add_i32(h + obj::REFS, 1);
-    }
-}
-
-fn release(h: u64) {
-    if !is_object(h) || read_u32(h + obj::FLAGS) & STATIC != 0 {
-        return;
-    }
-    if ptr::atomic_add_i32(h + obj::REFS, -1) == 0 {
-        write_u32(h + obj::MAGIC, 0);
-        if read_u64(h + obj::OWNED) != 0 {
-            // `RtlCreateActivationContext`'s copy.
-            drop(HeapBlock::from_raw(read_u64(h + obj::BLOB)));
-        }
-        drop(HeapBlock::from_raw(h));
+        release_handle(self.o.addr());
     }
 }
 
@@ -549,9 +615,10 @@ pub extern "system" fn RtlCreateActivationContext(
         Err(s) => return s,
     };
     let Some(o) = new_object(copy.addr(), len, true, 0) else { return NtStatus::NO_MEMORY.to_raw() };
-    // The object owns the copy (`release`); the caller owns the object.
+    // The object owns the copy (`ActCtx::release`); the caller owns the
+    // object.
     let _ = copy.into_raw();
-    write_u64(out, o.into_raw());
+    write_u64(out, into_handle(o));
     NtStatus::SUCCESS.to_raw()
 }
 
@@ -559,24 +626,22 @@ pub extern "system" fn RtlCreateActivationContext(
 /// `INVALID_HANDLE_VALUE` are ignored.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlAddRefActivationContext(h: u64) {
-    add_ref(h);
+    add_ref_handle(h);
 }
 
 /// `VOID RtlReleaseActivationContext(HANDLE ActCtx)`: the last reference
 /// frees it, active or not (run r1).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlReleaseActivationContext(h: u64) {
-    release(h);
+    release_handle(h);
 }
 
 /// `NTSTATUS RtlZombifyActivationContext(HANDLE ActCtx)`: marked; a zombie
 /// still answers (run r2).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlZombifyActivationContext(h: u64) -> u32 {
-    if !is_object(h) {
-        return NtStatus::INVALID_PARAMETER.to_raw();
-    }
-    write_u32(h + obj::FLAGS, read_u32(h + obj::FLAGS) | ZOMBIE);
+    let Some(c) = ActCtx::from_handle(h) else { return NtStatus::INVALID_PARAMETER.to_raw() };
+    c.zombify();
     NtStatus::SUCCESS.to_raw()
 }
 
@@ -602,7 +667,7 @@ pub extern "system" fn RtlActivateActivationContextEx(flags: u32, teb: u64, h: u
         || teb == 0
         || h == INVALID_HANDLE
         || cookie == 0
-        || (h != 0 && !is_object(h))
+        || (h != 0 && ActCtx::from_handle(h).is_none())
     {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
@@ -642,7 +707,7 @@ pub extern "system" fn RtlGetActiveActivationContext(out: u64) -> u32 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
     let h = Stack::active().unwrap_or(0);
-    add_ref(h);
+    add_ref_handle(h);
     write_u64(out, h);
     NtStatus::SUCCESS.to_raw()
 }
@@ -664,7 +729,7 @@ fn resolve(flags: u32, h: u64) -> Result<u64, u32> {
     if flags & (QUERY_IS_HMODULE | QUERY_IS_ADDRESS) != 0 || h == 0 {
         return Ok(process_obj());
     }
-    if !is_object(h) {
+    if ActCtx::from_handle(h).is_none() {
         return Err(NtStatus::INVALID_PARAMETER.to_raw());
     }
     Ok(h)
@@ -710,8 +775,8 @@ pub extern "system" fn RtlQueryInformationActivationContext(
         Ok(o) => o,
         Err(s) => return s,
     };
-    let held = Held::new(o);
-    let b = held.as_ref().and_then(Held::blob);
+    let held = ActCtxRef::new(o);
+    let b = held.as_ref().and_then(ActCtxRef::blob);
     let mut a = Answer { buf, len, need: 0 };
     let status = match class {
         1 => {
@@ -720,7 +785,7 @@ pub extern "system" fn RtlQueryInformationActivationContext(
                 // The process default answers NULL (run r1).
                 let handle = if o == process_obj() && (flags & QUERY_USE_ACTIVE != 0 || h == 0) { 0 } else { o };
                 if flags & QUERY_NO_ADDREF == 0 {
-                    add_ref(handle);
+                    add_ref_handle(handle);
                 }
                 write_u64(buf, handle);
                 write_u64(buf + 8, 0);
@@ -865,7 +930,7 @@ fn search<R>(
         None => [process, system, 0],
     };
     for o in order {
-        let Some(held) = Held::new(o) else { continue };
+        let Some(held) = ActCtxRef::new(o) else { continue };
         if let Some(b) = held.blob()
             && let Some(found) = f(&b)
         {
@@ -889,7 +954,7 @@ fn fill_keyed(data: u64, flags: u32, o: u64, b: &Blob<'_>, f: &Found) {
     write_u32(data + 48, f.section.len);
     let defaults = o == process_obj() || o == SYSTEM.load(Ordering::Acquire);
     let h = if flags & FIND_RETURN_HACTCTX != 0 && !defaults { o } else { 0 };
-    add_ref(h);
+    add_ref_handle(h);
     write_u64(data + 56, h);
     if size >= 68 {
         write_u32(data + 64, f.roster);
@@ -1009,7 +1074,7 @@ pub extern "system" fn RtlQueryActivationContextApplicationSettings(
         Ok(o) => o,
         Err(s) => return s,
     };
-    let Some(held) = Held::new(o) else { return STATUS_SXS_KEY_NOT_FOUND };
+    let Some(held) = ActCtxRef::new(o) else { return STATUS_SXS_KEY_NOT_FOUND };
     let Some(b) = held.blob() else { return STATUS_SXS_KEY_NOT_FOUND };
     let mut nsb = [0u16; 128];
     let nn = if ns == 0 {
@@ -1051,7 +1116,9 @@ pub(crate) fn process_blob() -> Option<Blob<'static>> {
     if o == 0 {
         return None;
     }
-    Blob::new(ptr::bytes(read_u64(o + obj::BLOB), read_u64(o + obj::LEN) as usize)).ok()
+    let o = GuestPtr::<ActCtxObject>::new(o);
+    let (blob, len) = (field!(o, ActCtxObject.blob).read(), field!(o, ActCtxObject.len).read());
+    Blob::new(ptr::peb_activation_context(blob, len as usize)).ok()
 }
 
 static ACP: AtomicU32 = AtomicU32::new(0);
