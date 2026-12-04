@@ -9,7 +9,9 @@
 // quotient too large) is STATUS_INTEGER_OVERFLOW, a zero divisor
 // STATUS_INTEGER_DIVIDE_BY_ZERO (Wine reports the latter for both, D85).
 // Also the non-goals, which fail closed (D78): another thread's context,
-// and debug registers. It prints "FAIL <check>" for each
+// and debug registers. Also RtlVirtualUnwind's context pointers (the step
+// 7 audit's §D unit 7: the winnt.h layout, not a native observation). It
+// prints "FAIL <check>" for each
 // check that does not hold and exits with the number of failures. The
 // case has `oracle = no`.
 
@@ -99,6 +101,36 @@ static DWORD division_fault(int which) {
     return code;
 }
 
+// RtlVirtualUnwind's ContextPointers (the step 7 audit's §D unit 7): the
+// KNONVOLATILE_CONTEXT_POINTERS layout is winnt.h's (IntegerContext[3] is
+// Rbx, FloatingContext[6] is Xmm6), and each slot of a register the
+// function saved points at the value the unwound context took. The
+// layout is the SDK's and the pointers are the documented contract; this
+// is not a native observation.
+static int rbx_slot_found, rbx_slot_matches, xmm6_slot_found, xmm6_slot_matches;
+
+__attribute__((noinline)) static void saves_nonvolatiles(void) {
+    // The clobbers make the prologue save RBX and XMM6.
+    __asm__ volatile("" ::: "rbx", "xmm6");
+    CONTEXT c;
+    RtlCaptureContext(&c);
+    DWORD64 base = 0;
+    PRUNTIME_FUNCTION f = RtlLookupFunctionEntry(c.Rip, &base, 0);
+    if (!f)
+        return;
+    KNONVOLATILE_CONTEXT_POINTERS p;
+    for (unsigned i = 0; i < sizeof p; i++)
+        ((char *)&p)[i] = 0;
+    void *data = 0;
+    DWORD64 frame = 0;
+    RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, c.Rip, f, &c, &data, &frame, &p);
+    rbx_slot_found = p.IntegerContext[3] != 0;
+    rbx_slot_matches = rbx_slot_found && *p.IntegerContext[3] == c.Rbx;
+    xmm6_slot_found = p.FloatingContext[6] != 0;
+    xmm6_slot_matches = xmm6_slot_found && p.FloatingContext[6]->Low == c.Xmm6.Low &&
+                        p.FloatingContext[6]->High == c.Xmm6.High;
+}
+
 static DWORD WINAPI idle(LPVOID p) {
     (void)p;
     return 0;
@@ -145,6 +177,13 @@ int entry(void) {
     expect("unsigned quotient too large: integer overflow", division_fault(2) == EXCEPTION_INT_OVERFLOW);
     expect("zero byte divisor: divide by zero", division_fault(3) == EXCEPTION_INT_DIVIDE_BY_ZERO);
     expect("zero divisor in memory: divide by zero", division_fault(4) == EXCEPTION_INT_DIVIDE_BY_ZERO);
+
+    // Where RtlVirtualUnwind found the saved registers.
+    saves_nonvolatiles();
+    expect("context pointers: Rbx's slot filled", rbx_slot_found);
+    expect("context pointers: Rbx's slot holds the unwound Rbx", rbx_slot_matches);
+    expect("context pointers: Xmm6's slot filled", xmm6_slot_found);
+    expect("context pointers: Xmm6's slot holds the unwound Xmm6", xmm6_slot_matches);
 
     // Another thread's context is a non-goal (plan §1, D78).
     HANDLE t = CreateThread(0, 0, idle, 0, CREATE_SUSPENDED, 0);

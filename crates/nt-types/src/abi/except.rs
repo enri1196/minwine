@@ -18,7 +18,7 @@
 
 use core::mem::{align_of, offset_of, size_of};
 
-use crate::layout::{context, dispatcher_context, exception_record, jump_buffer, xmm_save_area};
+use crate::layout::{context, dispatcher_context, exception_record, xmm_save_area};
 
 crate::abi_struct! {
     #[layout(size = 16, no_padding)]
@@ -293,9 +293,10 @@ crate::abi_struct! {
 crate::abi_struct! {
     #[layout(size = 0x100, no_padding)]
     /// `_JUMP_BUFFER` (`setjmp.h`, x64): what `_setjmp` fills (D80) and
-    /// `longjmp` and `RtlRestoreContext` read. Today: `layout::jump_buffer`
-    /// (`Frame` 0, RBX 8 to R15 0x48, RIP 0x50, `MxCsr` 0x58, `FpCsr`
-    /// 0x5C, `Xmm6` 0x60), which ntdll `except.rs` read; ntdll's `_setjmp`
+    /// `longjmp` and `RtlRestoreContext` read. Today: ntdll `except.rs`,
+    /// through `layout::jump_buffer` (`Frame` 0, RBX 8 to R15 0x48, RIP
+    /// 0x50, `MxCsr` 0x58, `FpCsr` 0x5C, `Xmm6` 0x60, size 0x100; this
+    /// struct was asserted against it before it went); ntdll's `_setjmp`
     /// writes the same offsets as literals (and `Spare` as zero).
     #[repr(C, align(16))]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -439,22 +440,6 @@ const _: () = {
     assert!(offset_of!(DispatcherContext, history_table) == dispatcher_context::HISTORY_TABLE);
     assert!(offset_of!(DispatcherContext, scope_index) == dispatcher_context::SCOPE_INDEX);
     assert!(offset_of!(DispatcherContext, fill0) == dispatcher_context::FILL0);
-
-    assert!(size_of::<JumpBuffer>() == jump_buffer::SIZE);
-    assert!(offset_of!(JumpBuffer, frame) == jump_buffer::FRAME);
-    assert!(offset_of!(JumpBuffer, rbx) == jump_buffer::RBX);
-    assert!(offset_of!(JumpBuffer, rsp) == jump_buffer::RSP);
-    assert!(offset_of!(JumpBuffer, rbp) == jump_buffer::RBP);
-    assert!(offset_of!(JumpBuffer, rsi) == jump_buffer::RSI);
-    assert!(offset_of!(JumpBuffer, rdi) == jump_buffer::RDI);
-    assert!(offset_of!(JumpBuffer, r12) == jump_buffer::R12);
-    assert!(offset_of!(JumpBuffer, r13) == jump_buffer::R13);
-    assert!(offset_of!(JumpBuffer, r14) == jump_buffer::R14);
-    assert!(offset_of!(JumpBuffer, r15) == jump_buffer::R15);
-    assert!(offset_of!(JumpBuffer, rip) == jump_buffer::RIP);
-    assert!(offset_of!(JumpBuffer, mx_csr) == jump_buffer::MX_CSR);
-    assert!(offset_of!(JumpBuffer, fp_csr) == jump_buffer::FP_CSR);
-    assert!(offset_of!(JumpBuffer, xmm) == jump_buffer::XMM6);
 };
 
 #[cfg(test)]
@@ -523,11 +508,11 @@ mod tests {
     fn a_jump_buffer_holds_xmm6_to_xmm15_from_0x60() {
         let mut j = JumpBuffer { rip: 0x4444, fp_csr: context::DEFAULT_FPU_CW, ..JumpBuffer::default() };
         j.xmm[9] = SetjmpFloat128 { part: [0x55, 0x66] };
-        let mut b = [0u8; jump_buffer::SIZE];
+        let mut b = [0u8; 0x100];
         j.write_to(&mut b);
-        assert_eq!(u64_at(&b, jump_buffer::RIP), 0x4444);
-        assert_eq!(&b[jump_buffer::FP_CSR..][..2], &context::DEFAULT_FPU_CW.to_le_bytes());
-        assert_eq!((u64_at(&b, jump_buffer::XMM6 + 16 * 9), u64_at(&b, jump_buffer::XMM6 + 16 * 9 + 8)), (0x55, 0x66));
+        assert_eq!(u64_at(&b, 0x50), 0x4444);
+        assert_eq!(&b[0x5C..][..2], &context::DEFAULT_FPU_CW.to_le_bytes());
+        assert_eq!((u64_at(&b, 0x60 + 16 * 9), u64_at(&b, 0x60 + 16 * 9 + 8)), (0x55, 0x66));
         assert_eq!(align_of::<JumpBuffer>(), 16);
     }
 }

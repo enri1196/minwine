@@ -7,11 +7,13 @@
 //! `NTSTATUS` is returned as `u32`. The decoder truncates `ULONG`s again,
 //! since the upper halves of their registers are undefined.
 
+use guest_common::field;
 use guest_common::ptr::{addr_of, gate_call};
+use nt_types::abi::ExceptionRecord;
 use nt_types::layout::{disposition as disp, exception_record as er};
 use nt_types::{NtStatus, RawCall, Sysno};
 
-use crate::ptr::{call_user_apc, read_u32};
+use crate::ptr::{GuestPtr, call_user_apc, read_u32};
 
 fn call(nr: Sysno, args: &[u64]) -> u32 {
     gate_call(&RawCall::new(nr, args)).to_raw()
@@ -99,7 +101,8 @@ pub(crate) fn user_apc_frame_active() -> bool {
 /// the queued APCs run from the thread-start handler instead (D252).
 #[cfg_attr(not(windows), allow(dead_code))] // called from the assembly, which is Windows-only
 extern "system" fn user_apc_unwind_handler(record: u64, _frame: u64, _context: u64, _dc: u64) -> u32 {
-    if read_u32(record + er::FLAGS as u64) & er::UNWIND != 0 {
+    let flags = field!(GuestPtr::<ExceptionRecord>::new(record), ExceptionRecord.exception_flags).read();
+    if flags & er::UNWIND != 0 {
         run_user_apcs();
         call(Sysno::MinwineUserApcFrame, &[APC_FRAME_LEAVE]);
     }

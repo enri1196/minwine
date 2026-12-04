@@ -325,6 +325,7 @@ pod!(
     nt_types::abi::M128A,
     nt_types::abi::XmmSaveArea32,
     nt_types::abi::Context,
+    nt_types::abi::SetjmpFloat128,
     // The CRT's public structures.
     crt::abi::Iobuf,
     crt::abi::Stat64,

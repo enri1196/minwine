@@ -882,25 +882,6 @@ pub mod machine_frame {
     pub const SEG_SS: usize = 0x20;
 }
 
-/// `_JUMP_BUFFER` (x64), what `_setjmp` fills (D80).
-pub mod jump_buffer {
-    pub const SIZE: usize = 0x100;
-    pub const FRAME: usize = 0x00;
-    pub const RBX: usize = 0x08;
-    pub const RSP: usize = 0x10;
-    pub const RBP: usize = 0x18;
-    pub const RSI: usize = 0x20;
-    pub const RDI: usize = 0x28;
-    pub const R12: usize = 0x30;
-    pub const R13: usize = 0x38;
-    pub const R14: usize = 0x40;
-    pub const R15: usize = 0x48;
-    pub const RIP: usize = 0x50;
-    pub const MX_CSR: usize = 0x58;
-    pub const FP_CSR: usize = 0x5C;
-    pub const XMM6: usize = 0x60;
-}
-
 /// `KiUserInvertedFunctionTable`, Windows 10's `INVERTED_FUNCTION_TABLE`
 /// (D77): a header, then entries sorted by image base.
 pub mod inverted_function_table {

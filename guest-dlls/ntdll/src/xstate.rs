@@ -6,7 +6,7 @@
 //! whose `XState` chunk is empty. `CONTEXT_XSTATE` (AVX) is
 //! `STATUS_NOT_SUPPORTED`: it moves to later.
 
-use core::mem::size_of;
+use core::mem::{align_of, size_of};
 
 use guest_common::field;
 use nt_types::NtStatus;
@@ -22,6 +22,8 @@ pub const LEGACY_FEATURES: u64 = 3;
 /// as Windows sizes it (0x20, with `KernelCet`), and the slack to align
 /// the `CONTEXT`.
 const CONTEXT_EX_SIZE: u32 = size_of::<ContextEx>() as u32;
+/// The `CONTEXT` (0x4D0).
+const CONTEXT_SIZE: u32 = size_of::<Context>() as u32;
 const ALIGNMENT_SLACK: u32 = 7;
 /// `CONTEXT_EX.XState.Offset` without `CONTEXT_XSTATE`, as Windows sets it.
 const NO_XSTATE_OFFSET: i32 = 25;
@@ -55,7 +57,7 @@ pub extern "system" fn RtlGetEnabledExtendedFeatures(mask: u64) -> u64 {
 /// `NTSTATUS RtlGetExtendedContextLength2(ULONG ContextFlags, PULONG ContextLength, ULONG64 XStateCompactionMask)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlGetExtendedContextLength2(flags: u32, length: u64, _mask: u64) -> u32 {
-    status(check(flags).map(|()| write_u32(length, cx::SIZE as u32 + CONTEXT_EX_SIZE + ALIGNMENT_SLACK)))
+    status(check(flags).map(|()| write_u32(length, CONTEXT_SIZE + CONTEXT_EX_SIZE + ALIGNMENT_SLACK)))
 }
 
 /// `NTSTATUS RtlGetExtendedContextLength(ULONG ContextFlags, PULONG ContextLength)`
@@ -72,11 +74,11 @@ pub extern "system" fn RtlInitializeExtendedContext2(buffer: u64, flags: u32, co
     if let Err(s) = check(flags) {
         return s.to_raw();
     }
-    let context = buffer.next_multiple_of(cx::ALIGN as u64);
-    write_u32(context + cx::CONTEXT_FLAGS as u64, flags);
-    let e = GuestPtr::<ContextEx>::new(context + cx::SIZE as u64);
+    let context = GuestPtr::<Context>::new(buffer.next_multiple_of(align_of::<Context>() as u64));
+    field!(context, Context.context_flags).write(flags);
+    let e = context.add(1).cast::<ContextEx>();
     // Chunk by chunk, in this order; `KernelCet` is not written.
-    let legacy = ContextChunk { offset: (cx::SIZE as i32).wrapping_neg(), length: cx::SIZE as u32 };
+    let legacy = ContextChunk { offset: (CONTEXT_SIZE as i32).wrapping_neg(), length: CONTEXT_SIZE };
     field!(e, ContextEx.all).write(legacy);
     field!(e, ContextEx.legacy).write(legacy);
     field!(e, ContextEx.xstate).write(ContextChunk { offset: NO_XSTATE_OFFSET, length: 0 });

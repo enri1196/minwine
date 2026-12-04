@@ -30,11 +30,14 @@
 //! module holds a lock or anything else that must be released.
 
 use core::cell::Cell;
+use core::mem::{offset_of, size_of};
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
+use guest_common::field;
+use nt_types::abi::{ExceptionRecord, JumpBuffer, KnonvolatileContextPointers};
 use nt_types::layout::{
-    GUEST_END, GUEST_START, context as cx, dispatcher_context as dcx, disposition as disp, exception_record as er,
-    inverted_function_table as ift, jump_buffer as jb, teb,
+    GUEST_END, GUEST_START, context as cx, disposition as disp, exception_record as er, inverted_function_table as ift,
+    teb,
 };
 use nt_types::sync::thread as th;
 use nt_types::{Handle, NtStatus};
@@ -42,7 +45,7 @@ use rtl::except::{Dispatched, DispatcherContext, Env, HandlerCall, Lookup, Scope
 use rtl::unwind::{self, Context, Error, Memory, RuntimeFunction, UNW_FLAG_NHANDLER};
 
 use crate::heap::HeapBlock;
-use crate::ptr::{self, addr_of, read_u32, read_u64, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u64, write_u32, write_u64};
 use crate::{functable, stubs, sync};
 
 // ------------------------------------------------------------ assembly
@@ -152,21 +155,21 @@ minwine_load_context:
     iretq
 
     // RtlpExecuteHandlerForException(record, frame, context, dispatcher,
-    // handler): the dispatcher context is kept at the establisher frame +
-    // 0x30, where the frame's own handler finds it on a nested exception.
+    // handler): the frame is a HandlerFrame, whose dispatcher context slot
+    // the frame's own handler reads on a nested exception.
     .globl minwine_execute_handler_for_exception
     .def minwine_execute_handler_for_exception; .scl 2; .type 32; .endef
     .p2align 4
 minwine_execute_handler_for_exception:
     .seh_proc minwine_execute_handler_for_exception
     .seh_handler {nested}, @except
-    sub rsp, 0x38
-    .seh_stackalloc 0x38
+    sub rsp, {frame_size}
+    .seh_stackalloc {frame_size}
     .seh_endprologue
-    mov [rsp + 0x30], r9
-    call qword ptr [rsp + 0x60]
+    mov [rsp + {frame_dc}], r9
+    call qword ptr [rsp + {frame_handler}]
     nop
-    add rsp, 0x38
+    add rsp, {frame_size}
     ret
     .seh_endproc
 
@@ -177,13 +180,13 @@ minwine_execute_handler_for_exception:
 minwine_execute_handler_for_unwind:
     .seh_proc minwine_execute_handler_for_unwind
     .seh_handler {collided}, @unwind
-    sub rsp, 0x38
-    .seh_stackalloc 0x38
+    sub rsp, {frame_size}
+    .seh_stackalloc {frame_size}
     .seh_endprologue
-    mov [rsp + 0x30], r9
-    call qword ptr [rsp + 0x60]
+    mov [rsp + {frame_dc}], r9
+    call qword ptr [rsp + {frame_handler}]
     nop
-    add rsp, 0x38
+    add rsp, {frame_size}
     ret
     .seh_endproc
 
@@ -328,7 +331,47 @@ minwine_consolidate:
     nested = sym nested_exception_handler,
     collided = sym collided_unwind_handler,
     copy_handler = sym copy_mapped_handler,
+    frame_size = const size_of::<HandlerFrame>(),
+    frame_dc = const offset_of!(HandlerFrame, dispatcher_context),
+    frame_handler = const HANDLER_ARGUMENT,
 );
+
+/// The frame of `minwine_execute_handler_for_exception` and `..._for_unwind`
+/// (`RtlpExecuteHandlerFor*`), at its establisher frame: the handler call's
+/// home slots, then the dispatcher context's address, where the frame's own
+/// handler finds it on a nested exception or a collided unwind. ntdll's
+/// own: the assembly takes its size and offsets from here as `const`
+/// operands (today's 0x38 and 0x30), and the handlers read it with
+/// `field!`. It is never built in Rust.
+#[allow(dead_code)]
+#[repr(C)]
+struct HandlerFrame {
+    /// The home slots of the handler's four arguments.
+    home: [u64; 4],
+    /// Unused: keeps the call 16-byte aligned.
+    spare: [u64; 2],
+    /// `r9`, the `DISPATCHER_CONTEXT` the handler was called with.
+    dispatcher_context: u64,
+}
+
+/// The frame's fifth argument (`handler`) from its establisher frame: past
+/// the frame, the return address and the caller's four home slots.
+const HANDLER_ARGUMENT: usize = size_of::<HandlerFrame>() + 8 + 4 * 8;
+
+// Today's offsets; RSP stays 16-byte aligned at the call (the entry RSP is
+// 8 past a multiple of 16).
+const _: () = assert!(size_of::<HandlerFrame>() == 0x38 && size_of::<HandlerFrame>() % 16 == 8);
+const _: () = assert!(offset_of!(HandlerFrame, dispatcher_context) == 0x30 && HANDLER_ARGUMENT == 0x60);
+
+/// The `EXCEPTION_RECORD` at `record`.
+fn record_at(record: u64) -> GuestPtr<ExceptionRecord> {
+    GuestPtr::new(record)
+}
+
+/// The `DISPATCHER_CONTEXT` at `dc`.
+fn dispatcher_at(dc: u64) -> GuestPtr<DispatcherContext> {
+    GuestPtr::new(dc)
+}
 
 // ------------------------------------------------------------ the inverted table
 
@@ -429,7 +472,8 @@ impl Walk {
         let t = ptr::teb();
         let stack = (read_u64(t + teb::STACK_LIMIT as u64), read_u64(t + teb::STACK_BASE as u64));
         let sized = |a: u64, n: usize| if a == 0 { (0, 0) } else { (a, n as u64) };
-        Walk { stack, trusted: [sized(record, er::SIZE), sized(context, cx::SIZE), (0, 0)], image: Cell::new((0, 0)) }
+        let trusted = [sized(record, size_of::<ExceptionRecord>()), sized(context, size_of::<Context>()), (0, 0)];
+        Walk { stack, trusted, image: Cell::new((0, 0)) }
     }
 
     fn writable(&self, addr: u64, end: u64) -> bool {
@@ -483,12 +527,12 @@ impl Env for Walk {
 /// the handler that raised it.
 #[cfg_attr(not(windows), allow(dead_code))] // called from the assembly, which is Windows-only
 extern "system" fn nested_exception_handler(record: u64, frame: u64, _context: u64, dc: u64) -> u32 {
-    if read_u32(record + er::FLAGS as u64) & er::UNWIND != 0 {
+    if field!(record_at(record), ExceptionRecord.exception_flags).read() & er::UNWIND != 0 {
         return disp::CONTINUE_SEARCH;
     }
-    let original = read_u64(frame + 0x30);
-    let establisher = read_u64(original + dcx::ESTABLISHER_FRAME as u64);
-    write_u64(dc + dcx::ESTABLISHER_FRAME as u64, establisher);
+    let original = field!(GuestPtr::<HandlerFrame>::new(frame), HandlerFrame.dispatcher_context).read();
+    let establisher = field!(dispatcher_at(original), DispatcherContext.establisher_frame).read();
+    field!(dispatcher_at(dc), DispatcherContext.establisher_frame).write(establisher);
     disp::NESTED_EXCEPTION
 }
 
@@ -497,13 +541,15 @@ extern "system" fn nested_exception_handler(record: u64, frame: u64, _context: u
 /// unwind takes over the old one's dispatcher context, all but `TargetIp`.
 #[cfg_attr(not(windows), allow(dead_code))] // called from the assembly, which is Windows-only
 extern "system" fn collided_unwind_handler(record: u64, frame: u64, _context: u64, dc: u64) -> u32 {
-    if read_u32(record + er::FLAGS as u64) & er::UNWIND == 0 {
+    if field!(record_at(record), ExceptionRecord.exception_flags).read() & er::UNWIND == 0 {
         return disp::CONTINUE_SEARCH;
     }
-    let original = read_u64(frame + 0x30);
-    ptr::copy(dc, original, dcx::TARGET_IP as u64);
-    let rest = (dcx::TARGET_IP + 8) as u64;
-    ptr::copy(dc + rest, original + rest, dcx::SIZE as u64 - rest);
+    let original = field!(GuestPtr::<HandlerFrame>::new(frame), HandlerFrame.dispatcher_context).read();
+    // The bytes before `TargetIp`, then those after it, as two copies.
+    let target_ip = offset_of!(DispatcherContext, target_ip);
+    let rest = target_ip + size_of::<u64>();
+    ptr::copy(dc, original, target_ip as u64);
+    ptr::copy(dc + rest as u64, original + rest as u64, (size_of::<DispatcherContext>() - rest) as u64);
     disp::COLLIDED_UNWIND
 }
 
@@ -532,9 +578,12 @@ pub(crate) fn dispatch_exception(record: u64, context: u64) -> bool {
 /// `record` (a bad disposition, continuing a noncontinuable exception, a
 /// bad stack while unwinding).
 fn raise_nested(status: NtStatus, record: u64) -> ! {
-    let mut r = [0u64; er::SIZE / 8];
-    r[0] = status.to_raw() as u64 | (er::NONCONTINUABLE as u64) << 32;
-    r[er::RECORD / 8] = record;
+    let mut r = ExceptionRecord {
+        exception_code: status.to_raw(),
+        exception_flags: er::NONCONTINUABLE,
+        exception_record: record,
+        ..ExceptionRecord::default()
+    };
     RtlRaiseException(addr_of(&mut r));
     second_chance(addr_of(&mut r))
 }
@@ -550,7 +599,7 @@ extern "system" fn ki_user_exception_dispatcher(record: u64, context: u64) -> ! 
 /// Nothing handled the exception: log it and end the process with its
 /// code (D78, D79).
 fn second_chance(record: u64) -> ! {
-    let code = read_u32(record + er::CODE as u64);
+    let code = field!(record_at(record), ExceptionRecord.exception_code).read();
     log_unhandled(record);
     stubs::NtTerminateProcess(Handle::CURRENT_PROCESS.0, code);
     guest_common::rt::fail_fast(NtStatus::INTERNAL_ERROR)
@@ -566,9 +615,10 @@ pub(crate) fn log_unhandled(record: u64) {
     };
     text(&mut line, b"unhandled exception ");
     let mut hex = [0u8; 18];
-    text(&mut line, format_hex(&mut hex, read_u32(record + er::CODE as u64) as u64, 8));
+    let r = record_at(record);
+    text(&mut line, format_hex(&mut hex, field!(r, ExceptionRecord.exception_code).read() as u64, 8));
     text(&mut line, b" at ");
-    text(&mut line, format_hex(&mut hex, read_u64(record + er::ADDRESS as u64), 1));
+    text(&mut line, format_hex(&mut hex, field!(r, ExceptionRecord.exception_address).read(), 1));
     stubs::minwine_log(&line[..n]);
 }
 
@@ -616,7 +666,7 @@ pub extern "system" fn RtlRaiseException(record: u64) {
     if !unwind_to_caller(&mut c) {
         second_chance(record);
     }
-    write_u64(record + er::ADDRESS as u64, c.rip);
+    field!(record_at(record), ExceptionRecord.exception_address).write(c.rip);
     let context = addr_of(&mut c);
     if dispatch_exception(record, context) {
         RtlRestoreContext(context, 0)
@@ -627,16 +677,16 @@ pub extern "system" fn RtlRaiseException(record: u64) {
 /// `VOID RtlRaiseStatus(NTSTATUS Status)`: a noncontinuable exception.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlRaiseStatus(status: u32) {
-    let mut r = [0u64; er::SIZE / 8];
-    r[0] = status as u64 | (er::NONCONTINUABLE as u64) << 32;
+    let mut r =
+        ExceptionRecord { exception_code: status, exception_flags: er::NONCONTINUABLE, ..ExceptionRecord::default() };
     RtlRaiseException(addr_of(&mut r));
 }
 
 /// `VOID RtlRaiseNoncontinuableException(PEXCEPTION_RECORD ExceptionRecord, PCONTEXT Context)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlRaiseNoncontinuableException(record: u64, context: u64) {
-    let flags = read_u32(record + er::FLAGS as u64);
-    write_u32(record + er::FLAGS as u64, flags | er::NONCONTINUABLE);
+    let flags = field!(record_at(record), ExceptionRecord.exception_flags);
+    flags.write(flags.read() | er::NONCONTINUABLE);
     NtRaiseException(record, context, 1);
 }
 
@@ -646,8 +696,7 @@ pub extern "system" fn RtlRaiseNoncontinuableException(record: u64, context: u64
 #[unsafe(no_mangle)]
 pub extern "system" fn KiRaiseUserExceptionDispatcher() -> u32 {
     let code = ptr::teb_read_u32(teb::EXCEPTION_CODE);
-    let mut r = [0u64; er::SIZE / 8];
-    r[0] = code as u64;
+    let mut r = ExceptionRecord { exception_code: code, ..ExceptionRecord::default() };
     RtlRaiseException(addr_of(&mut r));
     code
 }
@@ -677,17 +726,21 @@ fn restore(c: &mut Context) -> ! {
 
 /// The registers of a `_JUMP_BUFFER` (D80), into `c`.
 fn apply_jump_buffer(c: &mut Context, buf: u64) {
-    use unwind::RSP;
-    let regs = [(3, jb::RBX), (RSP, jb::RSP), (5, jb::RBP), (6, jb::RSI), (7, jb::RDI)];
-    for (reg, off) in regs.into_iter().chain((12..16).map(|r| (r, jb::R12 + 8 * (r - 12)))) {
-        c.set_reg(reg, read_u64(buf + off as u64));
-    }
-    c.rip = read_u64(buf + jb::RIP as u64);
-    c.mx_csr = read_u32(buf + jb::MX_CSR as u64);
-    c.flt_save.control_word = ptr::read_u16(buf + jb::FP_CSR as u64);
-    for n in 6..16 {
-        let at = buf + (jb::XMM6 + 16 * (n - 6)) as u64;
-        c.set_xmm(n, read_u64(at) as u128 | (read_u64(at + 8) as u128) << 64);
+    let j = GuestPtr::<JumpBuffer>::new(buf);
+    c.rbx = field!(j, JumpBuffer.rbx).read();
+    c.rsp = field!(j, JumpBuffer.rsp).read();
+    c.rbp = field!(j, JumpBuffer.rbp).read();
+    c.rsi = field!(j, JumpBuffer.rsi).read();
+    c.rdi = field!(j, JumpBuffer.rdi).read();
+    c.r12 = field!(j, JumpBuffer.r12).read();
+    c.r13 = field!(j, JumpBuffer.r13).read();
+    c.r14 = field!(j, JumpBuffer.r14).read();
+    c.r15 = field!(j, JumpBuffer.r15).read();
+    c.rip = field!(j, JumpBuffer.rip).read();
+    c.mx_csr = field!(j, JumpBuffer.mx_csr).read();
+    c.flt_save.control_word = field!(j, JumpBuffer.fp_csr).read();
+    for (n, x) in (6..16).zip(GuestSlice::from(field!(j, JumpBuffer.xmm)).iter()) {
+        c.set_xmm(n, x.part[0] as u128 | (x.part[1] as u128) << 64);
     }
 }
 
@@ -700,9 +753,10 @@ fn apply_jump_buffer(c: &mut Context, buf: u64) {
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlRestoreContext(context: u64, record: u64) -> ! {
     let mut c = ptr::read_context(context);
-    if record != 0 && read_u32(record + er::NUMBER_PARAMETERS as u64) >= 1 {
-        let code = read_u32(record + er::CODE as u64);
-        let info = read_u64(record + er::INFORMATION as u64);
+    let r = record_at(record);
+    if record != 0 && field!(r, ExceptionRecord.number_parameters).read() >= 1 {
+        let code = field!(r, ExceptionRecord.exception_code).read();
+        let info = GuestSlice::from(field!(r, ExceptionRecord.exception_information)).get(0);
         if code == NtStatus::LONGJUMP.to_raw() {
             apply_jump_buffer(&mut c, info);
         } else if code == NtStatus::UNWIND_CONSOLIDATE.to_raw() {
@@ -739,12 +793,12 @@ pub extern "system" fn NtContinueEx(context: u64, _argument: u64) -> u32 {
 pub extern "system" fn RtlUnwindEx(frame: u64, target_ip: u64, record: u64, retval: u64, _context: u64, _history: u64) {
     let mut c = Context::default();
     ptr::capture_context(&mut c);
-    let mut local = [0u64; er::SIZE / 8];
+    let mut local = ExceptionRecord::default();
     let record = if record != 0 {
         record
     } else {
-        local[0] = NtStatus::UNWIND.to_raw() as u64;
-        local[er::ADDRESS / 8] = c.rip;
+        local.exception_code = NtStatus::UNWIND.to_raw();
+        local.exception_address = c.rip;
         addr_of(&mut local)
     };
     let mut walk = Walk::new(record, 0);
@@ -773,13 +827,16 @@ pub extern "system" fn _local_unwind(frame: u64, target_ip: u64) {
 #[unsafe(no_mangle)]
 pub extern "system" fn longjmp(buf: u64, value: i32) -> ! {
     let value = if value == 0 { 1 } else { value } as u32 as u64;
-    let mut r = [0u64; er::SIZE / 8];
-    r[0] = NtStatus::LONGJUMP.to_raw() as u64;
-    r[er::NUMBER_PARAMETERS / 8] = 1;
-    r[er::INFORMATION / 8] = buf;
-    let frame = read_u64(buf + jb::FRAME as u64);
+    let mut r = ExceptionRecord {
+        exception_code: NtStatus::LONGJUMP.to_raw(),
+        number_parameters: 1,
+        ..ExceptionRecord::default()
+    };
+    r.exception_information[0] = buf;
+    let j = GuestPtr::<JumpBuffer>::new(buf);
+    let frame = field!(j, JumpBuffer.frame).read();
     if frame != 0 {
-        RtlUnwindEx(frame, read_u64(buf + jb::RIP as u64), addr_of(&mut r), value, 0, 0);
+        RtlUnwindEx(frame, field!(j, JumpBuffer.rip).read(), addr_of(&mut r), value, 0, 0);
     }
     let mut c = Context::default();
     ptr::capture_context(&mut c);
@@ -851,14 +908,16 @@ fn virtual_unwind(
     let u = unwind::virtual_unwind(&walk, handler_type, image_base, pc, f, &mut c, Some(&mut p))?;
     ptr::write_context(context, &c);
     if pointers != 0 {
-        // KNONVOLATILE_CONTEXT_POINTERS: FloatingContext[16], then
-        // IntegerContext[16]; only the registers found are written.
+        // Only the registers found are written, each in its slot.
+        let out = GuestPtr::<KnonvolatileContextPointers>::new(pointers);
+        let floating = GuestSlice::from(field!(out, KnonvolatileContextPointers.floating_context));
+        let integer = GuestSlice::from(field!(out, KnonvolatileContextPointers.integer_context));
         for n in 0..16 {
             if p.xmm[n] != 0 {
-                write_u64(pointers + 8 * n as u64, p.xmm[n]);
+                floating.set(n, p.xmm[n]);
             }
             if p.int[n] != 0 {
-                write_u64(pointers + 0x80 + 8 * n as u64, p.int[n]);
+                integer.set(n, p.int[n]);
             }
         }
     }
@@ -965,7 +1024,7 @@ impl ScopeEnv for Scopes {
 #[unsafe(no_mangle)]
 pub extern "system" fn __C_specific_handler(record: u64, frame: u64, context: u64, dc: u64) -> u32 {
     let mut s = Scopes(Walk::new(record, context));
-    s.0.trusted[2] = (dc, dcx::SIZE as u64);
+    s.0.trusted[2] = (dc, size_of::<DispatcherContext>() as u64);
     rtl::except::c_specific_handler(&mut s, record, frame, context, dc)
 }
 
@@ -973,8 +1032,9 @@ pub extern "system" fn __C_specific_handler(record: u64, frame: u64, context: u6
 /// the copy returns its code.
 #[cfg_attr(not(windows), allow(dead_code))] // called from the assembly, which is Windows-only
 extern "system" fn copy_mapped_handler(record: u64, frame: u64, context: u64, _dc: u64) -> u32 {
-    let code = read_u32(record + er::CODE as u64);
-    if read_u32(record + er::FLAGS as u64) & er::UNWIND != 0
+    let r = record_at(record);
+    let code = field!(r, ExceptionRecord.exception_code).read();
+    if field!(r, ExceptionRecord.exception_flags).read() & er::UNWIND != 0
         || (code != NtStatus::ACCESS_VIOLATION.to_raw() && code != NtStatus::IN_PAGE_ERROR.to_raw())
     {
         return disp::CONTINUE_SEARCH;
@@ -1015,7 +1075,7 @@ pub extern "system" fn RtlUnhandledExceptionFilter2(_pointers: u64, _flags: u32)
 /// `DLL_PROCESS_DETACH` (D84).
 #[cfg_attr(not(windows), allow(dead_code))] // called from the assembly, which is Windows-only
 pub(crate) extern "system" fn thread_start_handler(record: u64, _frame: u64, context: u64, _dc: u64) -> u32 {
-    if read_u32(record + er::FLAGS as u64) & er::UNWIND != 0 {
+    if field!(record_at(record), ExceptionRecord.exception_flags).read() & er::UNWIND != 0 {
         return disp::CONTINUE_SEARCH;
     }
     // Never set reads as 0, which is not an encoded NULL.
@@ -1034,7 +1094,10 @@ pub(crate) extern "system" fn thread_start_handler(record: u64, _frame: u64, con
         stubs::run_user_apcs();
     }
     log_unhandled(record);
-    stubs::NtTerminateProcess(Handle::CURRENT_PROCESS.0, read_u32(record + er::CODE as u64));
+    stubs::NtTerminateProcess(
+        Handle::CURRENT_PROCESS.0,
+        field!(record_at(record), ExceptionRecord.exception_code).read(),
+    );
     guest_common::rt::fail_fast(NtStatus::INTERNAL_ERROR)
 }
 
@@ -1042,6 +1105,22 @@ pub(crate) extern "system" fn thread_start_handler(record: u64, _frame: u64, con
 
 /// Most vectored handlers per list (plan §8: bounded); more fail.
 const MAX_VECTORED: usize = 64;
+
+/// A vectored handler's registration: the block
+/// `RtlAddVectoredExceptionHandler` returns as the handle, 16 bytes of the
+/// process heap (ntdll's own layout; the size is the one programs have
+/// always got, D688 rule 3). Written field by field before the list
+/// publishes it, under its lock; never built in Rust.
+#[allow(dead_code)]
+#[repr(C)]
+struct VectoredEntry {
+    /// The handler, encoded (`RtlEncodePointer`).
+    encoded_handler: u64,
+    /// The list: 0 for exception handlers, 1 for continue handlers.
+    list: u64,
+}
+
+const _: () = assert!(size_of::<VectoredEntry>() == 16);
 
 struct Vectored {
     /// An SRW lock.
@@ -1059,10 +1138,11 @@ static VECTORED: [Vectored; 2] = [const {
 
 fn add_vectored(list: usize, first: u32, handler: u64) -> u64 {
     let l = &VECTORED[list];
-    let Some(block) = HeapBlock::new(16) else { return 0 };
+    let Some(block) = HeapBlock::new(size_of::<VectoredEntry>() as u64) else { return 0 };
     let entry = block.addr();
-    write_u64(entry, crate::process::RtlEncodePointer(handler));
-    write_u64(entry + 8, list as u64);
+    let e = GuestPtr::<VectoredEntry>::new(entry);
+    field!(e, VectoredEntry.encoded_handler).write(crate::process::RtlEncodePointer(handler));
+    field!(e, VectoredEntry.list).write(list as u64);
     sync::RtlAcquireSRWLockExclusive(l.lock.as_ptr() as u64);
     let n = l.count.load(Ordering::Relaxed) as usize;
     let added = n < MAX_VECTORED;
@@ -1113,7 +1193,8 @@ fn call_vectored(l: &Vectored, record: u64, context: u64) -> bool {
     sync::RtlAcquireSRWLockShared(l.lock.as_ptr() as u64);
     let n = l.count.load(Ordering::Relaxed) as usize;
     for (h, e) in handlers.iter_mut().zip(&l.entries[..n]) {
-        *h = crate::process::RtlDecodePointer(read_u64(e.load(Ordering::Relaxed)));
+        let entry = GuestPtr::<VectoredEntry>::new(e.load(Ordering::Relaxed));
+        *h = crate::process::RtlDecodePointer(field!(entry, VectoredEntry.encoded_handler).read());
     }
     sync::RtlReleaseSRWLockShared(l.lock.as_ptr() as u64);
     let mut pointers = [record, context];
@@ -1209,7 +1290,7 @@ pub extern "system" fn NtGetContextThread(thread: u64, context: u64) -> u32 {
         return NtStatus::INTERNAL_ERROR.to_raw();
     }
     now.set_reg(unwind::RAX, 0);
-    let flags = read_u32(context + cx::CONTEXT_FLAGS as u64);
+    let flags = field!(GuestPtr::<Context>::new(context), Context.context_flags).read();
     let mut out = ptr::read_context(context);
     copy_parts(&mut out, &now, flags);
     ptr::write_context(context, &out);
@@ -1318,7 +1399,7 @@ pub extern "system" fn RtlCaptureStackBackTrace(skip: u32, count: u32, trace: u6
         if n >= count {
             return false;
         }
-        write_u64(trace + 8 * n as u64, pc);
+        GuestSlice::new(GuestPtr::<u64>::new(trace), count as usize).set(n as usize, pc);
         sum = sum.wrapping_add(pc as u32);
         n += 1;
         n < count
@@ -1344,7 +1425,7 @@ pub extern "system" fn RtlWalkFrameChain(callers: u64, count: u32, flags: u32) -
         if n >= count {
             return false;
         }
-        write_u64(callers + 8 * n as u64, pc);
+        GuestSlice::new(GuestPtr::<u64>::new(callers), count as usize).set(n as usize, pc);
         n += 1;
         n < count
     });
@@ -1387,6 +1468,3 @@ pub extern "system" fn RtlPushFrame(frame: u64) {
 pub extern "system" fn RtlPopFrame(frame: u64) {
     write_u64(ptr::teb() + teb::ACTIVE_FRAME as u64, read_u64(frame + 8));
 }
-
-/// `DISPATCHER_CONTEXT` is laid out as `nt_types` says.
-const _: () = assert!(core::mem::size_of::<DispatcherContext>() == dcx::SIZE);
