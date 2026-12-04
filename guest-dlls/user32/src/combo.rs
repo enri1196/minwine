@@ -1167,7 +1167,7 @@ pub extern "system" fn combo_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             list_send(&st, lbm::LB_GETTEXT, sel as u64, b.addr());
             let k = n.min(wp - 1);
             ptr::copy(lp, b.addr(), 2 * k);
-            ptr::write_u16(lp + 2 * k, 0);
+            GuestPtr::<u16>::new(lp).add(k as usize).write(0);
             k
         }
         CB_ADDSTRING => list_send(&load(h).unwrap_or_default(), lbm::LB_ADDSTRING, 0, lp),

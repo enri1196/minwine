@@ -90,7 +90,7 @@ struct Writer {
 impl Writer {
     fn w(&mut self, v: u16) {
         if self.n < self.cap {
-            ptr::write_u16(self.b.addr() + 2 * self.n as u64, v);
+            GuestPtr::<u16>::new(self.b.addr()).add(self.n).write(v);
             self.n += 1;
         }
     }
@@ -108,7 +108,7 @@ impl Writer {
         if p != 0 {
             let mut i = 0;
             loop {
-                let c = ptr::read_u16(p + 2 * i);
+                let c = GuestPtr::<u16>::new(p).add(i).read();
                 if c == 0 {
                     break;
                 }

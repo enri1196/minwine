@@ -9,7 +9,7 @@
 
 use crate::controls::{fill_brush, invalidate, rect_of, select, send, set_bk_mode, set_text_color, style_of};
 use crate::imports::{self as k, HeapBlock};
-use crate::ptr::GuestPtr;
+use crate::ptr::{GuestPtr, GuestSlice};
 use crate::rect::Rc;
 use crate::{call_e, ptr};
 use controls::listbox::{self as lb, Sel};
@@ -434,7 +434,7 @@ fn compare(st: &State, a: u64, an: i32, b: u64, bn: i32) -> Ordering {
 /// A copy of the string at `s`, the item's until it is deleted.
 fn copy_string(s: u64) -> Option<u64> {
     let n = units(s) as u64;
-    HeapBlock::from_units((0..n).map(|i| ptr::read_u16(s + 2 * i))).map(HeapBlock::into_raw)
+    HeapBlock::from_units(GuestSlice::new(GuestPtr::<u16>::new(s), n as usize).iter()).map(HeapBlock::into_raw)
 }
 
 // ------------------------------------------------------------ owner messages
@@ -1553,7 +1553,7 @@ pub extern "system" fn listbox_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             let n = units(p) as u64;
             if m == LB_GETTEXT && lp != 0 {
                 ptr::copy(lp, p, 2 * n);
-                ptr::write_u16(lp + 2 * n, 0);
+                GuestPtr::<u16>::new(lp).add(n as usize).write(0);
             }
             n
         }
@@ -1641,13 +1641,16 @@ pub extern "system" fn listbox_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
                 return LB_ERR;
             }
             let Some(st) = load(h) else { return LB_ERR };
+            // The caller's INT array of `wp` elements, written one index
+            // at a time.
+            let out = GuestSlice::new(GuestPtr::<i32>::new(lp), wp as usize);
             let mut n = 0u64;
             for i in 0..st.sel.count {
                 if n >= wp {
                     break;
                 }
                 if selected(&st, i) {
-                    ptr::write_u32(lp + 4 * n, i);
+                    out.set(n as usize, i as i32);
                     n += 1;
                 }
             }

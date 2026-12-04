@@ -2,7 +2,7 @@
 //! cheap helpers, D371, D387): run r3's `help-*` lines.
 
 use crate::imports as k;
-use crate::ptr;
+use crate::ptr::{self, GuestPtr};
 
 const CP_ACP: u32 = 0;
 const CP_OEMCP: u32 = 1;
@@ -41,14 +41,14 @@ fn case_w(p: u64, upper: bool) -> u64 {
     if p >> 16 == 0 {
         return u64::from(map_case(p as u16, upper));
     }
-    let mut a = p;
+    let mut a = GuestPtr::<u16>::new(p);
     loop {
-        let c = ptr::read_u16(a);
+        let c = a.read();
         if c == 0 {
             break;
         }
-        ptr::write_u16(a, map_case(c, upper));
-        a += 2;
+        a.write(map_case(c, upper));
+        a = a.add(1);
     }
     p
 }
@@ -57,9 +57,9 @@ fn case_buff_w(p: u64, n: u32, upper: bool) -> u32 {
     if p == 0 {
         return 0;
     }
-    for i in 0..u64::from(n) {
-        let a = p + 2 * i;
-        ptr::write_u16(a, map_case(ptr::read_u16(a), upper));
+    for i in 0..n as usize {
+        let a = GuestPtr::<u16>::new(p).add(i);
+        a.write(map_case(a.read(), upper));
     }
     n
 }
@@ -195,14 +195,14 @@ pub extern "system" fn OemToCharW(src: u64, dst: u64) -> u32 {
 const WSPRINTF_MAX: usize = 1024;
 
 struct Out {
-    buf: u64,
+    buf: GuestPtr<u16>,
     n: usize,
 }
 
 impl Out {
     fn push(&mut self, c: u16) {
         if self.n + 1 < WSPRINTF_MAX {
-            ptr::write_u16(self.buf + 2 * self.n as u64, c);
+            self.buf.add(self.n).write(c);
             self.n += 1;
         }
     }
@@ -223,21 +223,21 @@ pub extern "system" fn wvsprintfW(buf: u64, fmt: u64, args: u64) -> i32 {
     if buf == 0 || fmt == 0 {
         return 0;
     }
-    let mut out = Out { buf, n: 0 };
-    let mut arg = args;
+    let mut out = Out { buf: GuestPtr::new(buf), n: 0 };
+    let mut arg = GuestPtr::<u64>::new(args);
     let mut next = || {
-        let v = ptr::read_u64(arg);
-        arg += 8;
+        let v = arg.read();
+        arg = arg.add(1);
         v
     };
-    let mut f = fmt;
-    let rd = |a: u64| ptr::read_u16(a);
+    let mut f = GuestPtr::<u16>::new(fmt);
+    let rd = |a: GuestPtr<u16>| a.read();
     loop {
         let c = rd(f);
         if c == 0 {
             break;
         }
-        f += 2;
+        f = f.add(1);
         if c != u16::from(b'%') {
             out.push(c);
             continue;
@@ -250,20 +250,20 @@ pub extern "system" fn wvsprintfW(buf: u64, fmt: u64, args: u64) -> i32 {
                 0x23 => hash = true,
                 _ => break,
             }
-            f += 2;
+            f = f.add(1);
         }
         let mut width = 0usize;
         while (0x30..=0x39).contains(&rd(f)) {
             width = width * 10 + usize::from(rd(f) - 0x30);
-            f += 2;
+            f = f.add(1);
         }
         let mut precision: Option<usize> = None;
         if rd(f) == u16::from(b'.') {
-            f += 2;
+            f = f.add(1);
             let mut p = 0usize;
             while (0x30..=0x39).contains(&rd(f)) {
                 p = p * 10 + usize::from(rd(f) - 0x30);
-                f += 2;
+                f = f.add(1);
             }
             precision = Some(p);
         }
@@ -273,19 +273,19 @@ pub extern "system" fn wvsprintfW(buf: u64, fmt: u64, args: u64) -> i32 {
             match rd(f) {
                 0x68 => narrow = true,
                 0x6C | 0x77 => wide = true,
-                0x49 if rd(f + 2) == u16::from(b'6') && rd(f + 4) == u16::from(b'4') => {
+                0x49 if rd(f.add(1)) == u16::from(b'6') && rd(f.add(2)) == u16::from(b'4') => {
                     big = true;
-                    f += 4;
+                    f = f.add(2);
                 }
                 _ => break,
             }
-            f += 2;
+            f = f.add(1);
         }
         let t = rd(f);
         if t == 0 {
             break;
         }
-        f += 2;
+        f = f.add(1);
         let mut text = [0u16; 66];
         let mut len = 0usize;
         let mut ansi_str = 0u64;
@@ -403,9 +403,9 @@ pub extern "system" fn wvsprintfW(buf: u64, fmt: u64, args: u64) -> i32 {
         if is_str {
             for i in 0..body {
                 let c = if wide_str != 0 {
-                    ptr::read_u16(wide_str + 2 * i as u64)
+                    GuestPtr::<u16>::new(wide_str).add(i).read()
                 } else {
-                    let mut b = [ptr::read_u8(ansi_str + i as u64)];
+                    let mut b = [GuestPtr::<u8>::new(ansi_str).add(i).read()];
                     k::MultiByteToWideChar(CP_ACP, 0, ptr::addr_of(&mut b), 1, ptr::addr_of(&mut chars), 1);
                     chars[0]
                 };
@@ -420,7 +420,7 @@ pub extern "system" fn wvsprintfW(buf: u64, fmt: u64, args: u64) -> i32 {
             out.pad(u16::from(b' '), fill);
         }
     }
-    ptr::write_u16(buf + 2 * out.n as u64, 0);
+    out.buf.add(out.n).write(0);
     out.n as i32
 }
 
@@ -475,7 +475,7 @@ pub extern "system" fn LoadStringW(module: u64, id: u32, buf: u64, max: i32) -> 
     }
     let k2 = (n as i32).min(max - 1).max(0);
     ptr::copy(buf, s, 2 * k2 as u64);
-    ptr::write_u16(buf + 2 * k2 as u64, 0);
+    GuestPtr::<u16>::new(buf).add(k2 as usize).write(0);
     k2
 }
 
@@ -498,6 +498,6 @@ pub extern "system" fn LoadStringA(module: u64, id: u32, buf: u64, max: i32) -> 
     let all = k::WideCharToMultiByte(CP_ACP, 0, s, n as i32, t.addr(), 2 * n as i32, 0, 0).max(0);
     let bytes = all.min(max - 1);
     ptr::copy(buf, t.addr(), bytes as u64);
-    ptr::write_u8(buf + bytes as u64, 0);
+    GuestPtr::<u8>::new(buf).add(bytes as usize).write(0);
     bytes
 }

@@ -133,7 +133,7 @@ fn class_name(hwnd: u64, buf: u64, count: i32, ansi: bool) -> i32 {
     let Some(a) = proc::w_to_a(w.addr()) else { return 0 };
     let k = (ptr::strlen(a.addr()) as u64).min(count as u64 - 1);
     ptr::copy(buf, a.addr(), k);
-    ptr::write_u8(buf + k, 0);
+    GuestPtr::<u8>::new(buf).add(k as usize).write(0);
     k as i32
 }
 
@@ -256,7 +256,7 @@ pub(crate) fn default_gettext(hwnd: u64, count: u64, buf: u64, ansi: bool) -> u6
     let Some(a) = proc::w_to_a(w.addr()) else { return 0 };
     let n = (ptr::strlen(a.addr()) as u64).min(count - 1);
     ptr::copy(buf, a.addr(), n);
-    ptr::write_u8(buf + n, 0);
+    GuestPtr::<u8>::new(buf).add(n as usize).write(0);
     n
 }
 
@@ -341,7 +341,7 @@ fn foreign_text(hwnd: u64, buf: u64, count: i32, ansi: bool) -> i32 {
     let Some(w) = crate::proc::buf(2 * (n + 1)) else { return 0 };
     let got = call(op::TEXT, &[hwnd, t::GET, w.addr(), n + 1]);
     let bytes = crate::imports::WideCharToMultiByte(0, 0, w.addr(), got as i32, buf, count - 1, 0, 0).max(0);
-    ptr::write_u8(buf + bytes as u64, 0);
+    GuestPtr::<u8>::new(buf).add(bytes as usize).write(0);
     bytes
 }
 

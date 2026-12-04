@@ -13,7 +13,8 @@
 
 use crate::imports::{self as k, HeapBlock};
 use crate::ptr::{self, GuestPtr};
-use nt_types::abi::CreateStructW;
+use guest_common::field;
+use nt_types::abi::{CreateStructW, ExceptionRecord};
 use nt_types::layout::{disposition as disp, exception_record as er};
 
 pub const WM_CREATE: u32 = 0x01;
@@ -45,7 +46,7 @@ pub enum Guard {
 /// receiver's own handler around its GetMessage loop never runs).
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) extern "system" fn fatal_handler(record: u64, _frame: u64, _context: u64, _dc: u64) -> u32 {
-    if ptr::read_u32(record + er::FLAGS as u64) & er::UNWIND != 0 {
+    if field!(GuestPtr::<ExceptionRecord>::new(record), ExceptionRecord.exception_flags).read() & er::UNWIND != 0 {
         return disp::CONTINUE_SEARCH;
     }
     k::NtTerminateProcess(u64::MAX, FATAL_CALLBACK);
@@ -55,10 +56,10 @@ pub(crate) extern "system" fn fatal_handler(record: u64, _frame: u64, _context: 
 /// An exception leaves a timer procedure: unwound and dropped.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) extern "system" fn swallow_handler(record: u64, frame: u64, context: u64, _dc: u64) -> u32 {
-    if ptr::read_u32(record + er::FLAGS as u64) & er::UNWIND != 0 {
+    if field!(GuestPtr::<ExceptionRecord>::new(record), ExceptionRecord.exception_flags).read() & er::UNWIND != 0 {
         return disp::CONTINUE_SEARCH;
     }
-    let code = ptr::read_u32(record + er::CODE as u64);
+    let code = field!(GuestPtr::<ExceptionRecord>::new(record), ExceptionRecord.exception_code).read();
     k::RtlUnwindEx(frame, ptr::caught_landing(), record, u64::from(code), context, 0);
     disp::CONTINUE_SEARCH
 }
@@ -260,7 +261,7 @@ fn get_text(guard: Guard, proc: u64, hwnd: u64, wp: u64, lp: u64, to_ansi: bool)
         let fit = n.min(wp);
         ptr::copy(lp, w.addr(), 2 * fit);
         if fit < wp {
-            ptr::write_u16(lp + 2 * fit, 0);
+            GuestPtr::<u16>::new(lp).add(fit as usize).write(0);
         }
     } else {
         let Some(a) = w_to_a(tmp.addr()) else { return r };
@@ -268,7 +269,7 @@ fn get_text(guard: Guard, proc: u64, hwnd: u64, wp: u64, lp: u64, to_ansi: bool)
         let fit = n.min(wp);
         ptr::copy(lp, a.addr(), fit);
         if fit < wp {
-            ptr::write_u8(lp + fit, 0);
+            GuestPtr::<u8>::new(lp).add(fit as usize).write(0);
         }
     }
     r
