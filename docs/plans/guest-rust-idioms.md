@@ -314,6 +314,15 @@ written first.
    136 files are on the deny list. Next, per the audit's §5: input before
    audio (dinput and xinput, §F 2–3), then bcrypt (§C 12 and 15).
 
+   **Progress (2026-12-04): the input units are in** (audit §F units 2 and
+   3 with part 2's §H units 6 and 5): DirectInput, XInput and raw input
+   have one definition each in `nt_types::abi`, used by the guest DLLs,
+   nt-layer and runtime, and the host's size constants and dinput-core's
+   duplicates are gone. No D entry was needed (SDK structures).
+   `computed-address` findings went from 1,406 to 1,374, and 161 files
+   are on the deny list. Next: bcrypt (§C 12 and 15, with §G's cng
+   units); the audio units wait for the user's go-ahead.
+
 Steps 2 to 4 are small and unblock everything else. Step 7 is most of the
 effort.
 

@@ -1542,6 +1542,17 @@ Constants: 107 + 36 + 125 + 2 = 270 = `constants.json`. Literal sites: 58 = `lit
 
 Audio cases (`audio-tone`/`audio-record-ms` in case.txt: m9_wasapi*, m9_waveout*, m9_playsound, m9_xaudio2*, m9_audio_service) must not be run without the user's go-ahead. Units 2 and 3 can be verified with no sound.
 
+**Done (2026-12-04): units 2 and 3**, with unit 1's input structs and
+part 2's §H units 6 and 5. Unit 2 `5f0ce3df` (DirectInput: the dinput.h
+structs in `nt_types::abi::dinput`, used by dinput-core, nt-layer and
+runtime; `MAX_RECORDS` once in `nt_types::window::dinput`); unit 3
+`048ff275` (XInput and raw input in `nt_types::abi::xinput` and
+`abi::rawinput`, used by xinput1_4, nt-layer and runtime). dinput-core's
+object (32 bytes, A interface at +8) and factory (16) keep their heads
+and sizes. m9_dinput fails as it did before step 7. What is left: unit 1's
+audio structs and units 4 to 9 (winmm, mmdevapi, xaudio2_9), whose cases
+play sound and wait for the user's go-ahead.
+
 ### Surprises and questions
 - **COM `this` is program-supplied.** Every private COM object (125 consts) is reached through a `this` the program passes. dinput `split`, mmdevapi `object()` and xaudio2 `kind_of`/`voice_id`/`effect::id_of` also read `*p` and `p + ENGINE` from arbitrary program pointers to identify them. If `ComBox<T>` hands out `&T` from `this`, a Rust reference is formed over memory the program chose. Access needs to stay `GuestPtr<ComBox<T>>` projection reads, or validate first (D14).
 - **Interface pointers at fixed offsets inside objects are observable.** `dev` IMMEndpoint at +8, `service` IAudioClock2 at +8, `activate` IUnknown at +80 (D512 pointer inequality), engine IUnknown/Extension at +8/+16, effect IXAPOParameters at +8, dinput A at +8. `ComBox<T>` needs a `#[repr(C)]` header with several vtable pointers and a `container_of` step. Keep today's offsets, so the pointer differences the native runs compared stay as they are.
