@@ -904,6 +904,24 @@ What is left:
   The console paths are reached only through m9_console's compiled-in
   probe and nt-layer's host tests.
 
+**Done (2026-12-04): bcrypt's units 12, 13(d) and 15**, with part 2's
+§G units 11 to 16 (cng). One commit each: §G 12 `7378091b` (cng gains
+the nt-types dependency; `ObjectHead`, `AlgorithmObject`); §C 12 with §G
+11 `04eee82b` (the BCrypt SDK structs, one definition in cng); §G 13
+`d9fb1d86` (`ObjectHeader` 48, `CustomHeader`); §G 14 `5dde02c3`
+(`CipherKey`, `KdfKey`, `AsymKey` — the size D618 keeps in `extra`, not
+a second definition — and `Secret`); §G 15 `5f8ba2d6` (`Wrapper`,
+`Forwarder`, `FunctionTable`; the router's 48/32 headers named as r3's
+values); §G 16 `774e618a` (answers, config blocks and key blob headers
+as `Plain` structs over bytes, rule 12); §C 15 `a9f71019` (the five
+documented unsafe views in `ptr::in_place`, copies everywhere else,
+`ptr::state` retired); §C 13(d) `2c7332ad`. bcrypt has no
+`computed-address` finding left. Two program-visible changes, both only
+on failure paths: some copies can return NO_MEMORY under out-of-memory,
+and a CCM decryption whose AAD pointer faults now faults before the
+in-place decryption. `bytes_mut` and `u16_slice_mut` keep callers in
+kernelbase, ucrtbase, msvcrt and the audio DLLs (U14, E10, §F).
+
 ### Surprises and questions
 - **`registry.rs:550` (`create_path`) forms `&mut [u16]` over the program's sub-key string** only to read it. That is unsound today (an exclusive reference over memory the program owns and may share) and needs no mutation. It is an early fix, not just migration.
 - **bcrypt bulk paths need the unsafe view.** `key.rs` 688, 704, 721, 845 and 907 run ciphers in place over the program's output buffer of any size. Copy-in/out doubles memory traffic and needs a SecretHeap buffer as large as the data. And `bcrypt/src/ptr.rs::state` (`&'a mut T` over the key/hash object inside the program's `pbKeyObject`) is a fourth unbounded-lifetime function that the plan does not list and the tsv does not show. bcrypt's object layouts (`crates/cng` `field::`/`layout::`) live in program memory, so they cannot become heap owners. They stay `#[repr(C)]` views; needs a ruling.

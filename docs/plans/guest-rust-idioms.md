@@ -323,6 +323,19 @@ written first.
    are on the deny list. Next: bcrypt (§C 12 and 15, with §G's cng
    units); the audio units wait for the user's go-ahead.
 
+   **Progress (2026-12-04): bcrypt's units are in** (audit §C units 12,
+   13(d) and 15 with part 2's §G units 11 to 16), in eight commits: one
+   definition of each BCrypt SDK struct and of every cng object (the
+   shared `ObjectHead`, the 48-byte `ObjectHeader`, the key objects, the
+   router's wrapper and forwarder) in cng, which now depends on nt-types;
+   cng's answers and blob headers as `Plain` structs over bytes; the five
+   bulk cipher paths as D688 rule 7's documented unsafe views, and
+   `ptr::state` retired. `computed-address` findings went from 1,374 to
+   1,087, and 170 files are on the deny list. What remains of step 7:
+   the audio DLLs (§F 1 and 4–9, the user's go-ahead first), the slice
+   callers of §C U14 and §E E10, part 2's host-only units, and the final
+   `check-lints` rule.
+
 Steps 2 to 4 are small and unblock everything else. Step 7 is most of the
 effort.
 
