@@ -7,8 +7,12 @@
 //! directory handle and a buffer of entries. A stream find handle is a
 //! process-heap block holding every stream entry; `FindClose` closes both.
 
-use guest_common::ptr::{self, addr_of, read_u16, read_u32, read_u64, write_u16, write_u32, write_u64};
+use core::mem::{offset_of, size_of};
+
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u16, read_u32, read_u64, write_u16};
 use nt_types::NtStatus;
+use nt_types::abi::{FileTime, Win32FindDataW, Win32FindStreamData};
 use nt_types::file::{access as acc, info_class as ic, options as opt, share};
 use nt_types::layout::{file_directory_information as fdi, file_stream_information as fst};
 
@@ -21,9 +25,34 @@ use crate::imports::{self, HeapBlock};
 const MAGIC: u64 = 0x4846_4E49_4D57_0001;
 const BUFFER: u32 = 64 * 1024;
 
-/// The find handle: `[magic, directory, buffer, next offset, valid bytes,
-/// class]`.
-const STATE: u64 = 6 * 8;
+/// The find handle: a 48-byte process-heap block a program can see in a
+/// heap walk, whose address is the handle (D688 rules 3 and 4). `magic`
+/// is first: `valid` reads it from any value a program passes. Reached
+/// through `GuestPtr` field projections only; `HeapBlock` owns it.
+#[repr(C)]
+struct FindState {
+    /// [`MAGIC`] while the handle is live; cleared first by `close_state`.
+    magic: u64,
+    /// The directory handle.
+    dir: u64,
+    /// The entry buffer, a [`BUFFER`]-byte `HeapBlock`.
+    buffer: u64,
+    /// The next entry's offset in the buffer.
+    next: u64,
+    /// The bytes the buffer holds.
+    valid: u64,
+    /// The directory information class.
+    class: u64,
+}
+
+nt_types::assert_layout!(FindState, size = 48, no_padding, {
+    magic: 0,
+    dir: 8,
+    buffer: 16,
+    next: 24,
+    valid: 32,
+    class: 40,
+});
 
 /// Translate a Win32 expression into the NT one, into `out` (units).
 fn translate(p: &[u16], out: &mut [u16]) -> usize {
@@ -46,37 +75,41 @@ fn translate(p: &[u16], out: &mut [u16]) -> usize {
     p.len()
 }
 
-/// Fill a `WIN32_FIND_DATAW` from a directory entry of `class`.
+/// Fill a `WIN32_FIND_DATAW` from a directory entry of `class`: field by
+/// field, as the bytes after the name's NUL are left as they are.
 fn fill(data: u64, entry: u64, class: u32) {
+    let d = GuestPtr::<Win32FindDataW>::new(data);
     let name_at = if class == ic::FILE_BOTH_DIRECTORY_INFORMATION { fdi::NAME_BOTH } else { fdi::NAME_FULL };
-    write_u32(data, read_u32(entry + fdi::FILE_ATTRIBUTES as u64));
-    write_u64(data + 4, read_u64(entry + fdi::CREATION_TIME as u64));
-    write_u64(data + 12, read_u64(entry + fdi::LAST_ACCESS_TIME as u64));
-    write_u64(data + 20, read_u64(entry + fdi::LAST_WRITE_TIME as u64));
+    field!(d, Win32FindDataW.file_attributes).write(read_u32(entry + fdi::FILE_ATTRIBUTES as u64));
+    let time = |at: usize| FileTime::from_ticks(read_u64(entry + at as u64));
+    field!(d, Win32FindDataW.creation_time).write(time(fdi::CREATION_TIME));
+    field!(d, Win32FindDataW.last_access_time).write(time(fdi::LAST_ACCESS_TIME));
+    field!(d, Win32FindDataW.last_write_time).write(time(fdi::LAST_WRITE_TIME));
     let eof = read_u64(entry + fdi::END_OF_FILE as u64);
-    write_u32(data + 28, (eof >> 32) as u32);
-    write_u32(data + 32, eof as u32);
-    write_u32(data + 36, 0);
-    write_u32(data + 40, 0);
-    let n = (read_u32(entry + fdi::FILE_NAME_LENGTH as u64) as usize / 2).min(259);
-    ptr::copy(data + 44, entry + name_at as u64, 2 * n as u64);
-    write_u16(data + 44 + 2 * n as u64, 0);
+    field!(d, Win32FindDataW.file_size_high).write((eof >> 32) as u32);
+    field!(d, Win32FindDataW.file_size_low).write(eof as u32);
+    field!(d, Win32FindDataW.reserved0).write(0);
+    field!(d, Win32FindDataW.reserved1).write(0);
+    let name = GuestSlice::from(field!(d, Win32FindDataW.file_name));
+    let n = (read_u32(entry + fdi::FILE_NAME_LENGTH as u64) as usize / 2).min(name.len() - 1);
+    ptr::copy(name.ptr().addr(), entry + name_at as u64, 2 * n as u64);
+    name.set(n, 0);
     // No 8.3 names (cAlternateFileName is empty).
-    ptr::fill(data + 564, 28, 0);
+    GuestSlice::from(field!(d, Win32FindDataW.alternate_file_name)).fill(0);
 }
 
 /// Query the next batch; Err is the NTSTATUS.
-fn refill(state: u64, name: u64, restart: bool) -> Result<(), u32> {
+fn refill(state: GuestPtr<FindState>, name: u64, restart: bool) -> Result<(), u32> {
     let mut iosb = IoStatusBlock::default();
     let s = imports::NtQueryDirectoryFile(
-        read_u64(state + 8),
+        field!(state, FindState.dir).read(),
         0,
         0,
         0,
         addr_of(&mut iosb),
-        read_u64(state + 16),
+        field!(state, FindState.buffer).read(),
         BUFFER,
-        read_u64(state + 40) as u32,
+        field!(state, FindState.class).read() as u32,
         0,
         name,
         restart as u8,
@@ -84,31 +117,32 @@ fn refill(state: u64, name: u64, restart: bool) -> Result<(), u32> {
     if s != 0 {
         return Err(s);
     }
-    write_u64(state + 24, 0);
-    write_u64(state + 32, iosb.information);
+    field!(state, FindState.next).write(0);
+    field!(state, FindState.valid).write(iosb.information);
     Ok(())
 }
 
 /// The next entry, filled into `data`.
-fn next(state: u64, data: u64) -> Result<(), u32> {
-    if read_u64(state + 24) >= read_u64(state + 32) {
+fn next(state: GuestPtr<FindState>, data: u64) -> Result<(), u32> {
+    let (next, valid) = (field!(state, FindState.next), field!(state, FindState.valid));
+    if next.read() >= valid.read() {
         refill(state, 0, false)?;
     }
-    let buf = read_u64(state + 16);
-    let at = buf + read_u64(state + 24);
-    fill(data, at, read_u64(state + 40) as u32);
+    let buf = field!(state, FindState.buffer).read();
+    let at = buf + next.read();
+    fill(data, at, field!(state, FindState.class).read() as u32);
     let step = read_u32(at + fdi::NEXT_ENTRY_OFFSET as u64) as u64;
-    write_u64(state + 24, if step == 0 { read_u64(state + 32) } else { read_u64(state + 24) + step });
+    next.write(if step == 0 { valid.read() } else { next.read() + step });
     Ok(())
 }
 
 /// Close the find handle `state` and free it and its buffer, which
 /// `FindFirstFileExW` handed out.
-fn close_state(state: u64) {
-    write_u64(state, 0);
-    base::close(read_u64(state + 8));
-    drop(HeapBlock::from_raw(read_u64(state + 16)));
-    drop(HeapBlock::from_raw(state));
+fn close_state(state: GuestPtr<FindState>) {
+    field!(state, FindState.magic).write(0);
+    base::close(field!(state, FindState.dir).read());
+    drop(HeapBlock::from_raw(field!(state, FindState.buffer).read()));
+    drop(HeapBlock::from_raw(state.addr()));
 }
 
 /// `HANDLE FindFirstFileExW(LPCWSTR lpFileName, FINDEX_INFO_LEVELS fInfoLevelId,
@@ -166,7 +200,7 @@ pub extern "system" fn FindFirstFileExW(name: u64, level: u32, data: u64, op: u3
     };
     let plen = n - pat_start;
     let (Some(state), Some(buffer), Some(pat)) =
-        (HeapBlock::new(STATE), HeapBlock::new(BUFFER as u64), HeapBlock::new(2 * plen as u64))
+        (HeapBlock::new(size_of::<FindState>() as u64), HeapBlock::new(BUFFER as u64), HeapBlock::new(2 * plen as u64))
     else {
         base::close(handle);
         return invalid(err::NOT_ENOUGH_MEMORY);
@@ -181,11 +215,11 @@ pub extern "system" fn FindFirstFileExW(name: u64, level: u32, data: u64, op: u3
     let mut expr = UnicodeString::counted(BuffPtr::new(pat.addr()), tlen);
     // The state outlives this call (it is the handle, its buffer with it):
     // `close_state` frees them.
-    let st = state.into_raw();
-    write_u64(st, MAGIC);
-    write_u64(st + 8, handle);
-    write_u64(st + 16, buffer.into_raw());
-    write_u64(st + 40, class as u64);
+    let st = GuestPtr::<FindState>::new(state.into_raw());
+    field!(st, FindState.magic).write(MAGIC);
+    field!(st, FindState.dir).write(handle);
+    field!(st, FindState.buffer).write(buffer.into_raw());
+    field!(st, FindState.class).write(class as u64);
     let first = refill(st, addr_of(&mut expr), true).and_then(|()| next(st, data));
     if let Err(s) = first {
         close_state(st);
@@ -195,7 +229,7 @@ pub extern "system" fn FindFirstFileExW(name: u64, level: u32, data: u64, op: u3
         base::nt_error(s);
         return INVALID_HANDLE_VALUE;
     }
-    st
+    st.addr()
 }
 
 /// `HANDLE FindFirstFileW(LPCWSTR lpFileName, LPWIN32_FIND_DATAW lpFindFileData)`
@@ -205,7 +239,10 @@ pub extern "system" fn FindFirstFileW(name: u64, data: u64) -> u64 {
 }
 
 fn valid(h: u64) -> bool {
-    h != 0 && h != INVALID_HANDLE_VALUE && h.is_multiple_of(8) && read_u64(h) == MAGIC
+    h != 0
+        && h != INVALID_HANDLE_VALUE
+        && h.is_multiple_of(8)
+        && field!(GuestPtr::<FindState>::new(h), FindState.magic).read() == MAGIC
 }
 
 /// `BOOL FindNextFileW(HANDLE hFindFile, LPWIN32_FIND_DATAW lpFindFileData)`
@@ -214,7 +251,7 @@ pub extern "system" fn FindNextFileW(h: u64, data: u64) -> u32 {
     if !valid(h) {
         return fail(err::INVALID_HANDLE);
     }
-    match next(h, data) {
+    match next(GuestPtr::new(h), data) {
         Ok(()) => TRUE,
         Err(s) if s == NtStatus::NO_MORE_FILES.to_raw() => fail(err::NO_MORE_FILES),
         Err(s) => base::bool_of(s),
@@ -225,9 +262,9 @@ pub extern "system" fn FindNextFileW(h: u64, data: u64) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn FindClose(h: u64) -> u32 {
     if valid(h) {
-        close_state(h);
+        close_state(GuestPtr::new(h));
     } else if valid_stream(h) {
-        write_u64(h, 0);
+        field!(GuestPtr::<StreamFind>::new(h), StreamFind.magic).write(0);
         drop(HeapBlock::from_raw(h));
     } else {
         return fail(err::INVALID_HANDLE);
@@ -240,35 +277,56 @@ pub extern "system" fn FindClose(h: u64) -> u32 {
 /// Marks a live stream find handle.
 const STREAM_MAGIC: u64 = 0x4846_4E49_4D57_0002;
 
-/// The stream find handle: `[magic, next offset, valid bytes]`, then the
-/// `FILE_STREAM_INFORMATION` entries.
-const STREAM_STATE: u64 = 3 * 8;
+/// The stream find handle: a process-heap block whose address is the
+/// handle (D688 rules 3 and 4), this 24-byte header followed by every
+/// `FILE_STREAM_INFORMATION` entry. `magic` is first: `valid_stream`
+/// reads it from any value a program passes. Reached through `GuestPtr`
+/// field projections only; `HeapBlock` owns it.
+#[repr(C)]
+struct StreamFind {
+    /// [`STREAM_MAGIC`] while the handle is live; cleared first by
+    /// `FindClose`.
+    magic: u64,
+    /// The next entry's offset after the header.
+    next: u64,
+    /// The entries' bytes.
+    end: u64,
+}
+
+nt_types::assert_layout!(StreamFind, size = 24, no_padding, {
+    magic: 0,
+    next: 8,
+    end: 16,
+});
 
 /// The largest `FileStreamInformation` answer asked for.
 const STREAM_BUFFER_MAX: u64 = 1 << 20;
 
-/// `WIN32_FIND_STREAM_DATA`: `LARGE_INTEGER StreamSize; WCHAR
-/// cStreamName[MAX_PATH + 36]`.
-const STREAM_NAME_UNITS: usize = 260 + 36;
-
 fn valid_stream(h: u64) -> bool {
-    h != 0 && h != INVALID_HANDLE_VALUE && h.is_multiple_of(8) && read_u64(h) == STREAM_MAGIC
+    h != 0
+        && h != INVALID_HANDLE_VALUE
+        && h.is_multiple_of(8)
+        && field!(GuestPtr::<StreamFind>::new(h), StreamFind.magic).read() == STREAM_MAGIC
 }
 
-/// The next stream entry, filled into a `WIN32_FIND_STREAM_DATA`; false
-/// at the end.
-fn next_stream(state: u64, data: u64) -> bool {
-    let (at, end) = (read_u64(state + 8), read_u64(state + 16));
+/// The next stream entry, filled into a `WIN32_FIND_STREAM_DATA` field by
+/// field (the bytes after the name's NUL are left as they are); false at
+/// the end.
+fn next_stream(state: GuestPtr<StreamFind>, data: u64) -> bool {
+    let (at, end) = (field!(state, StreamFind.next).read(), field!(state, StreamFind.end).read());
     if at >= end {
         return false;
     }
-    let entry = state + STREAM_STATE + at;
-    write_u64(data, read_u64(entry + fst::STREAM_SIZE as u64));
-    let n = (read_u32(entry + fst::STREAM_NAME_LENGTH as u64) as usize / 2).min(STREAM_NAME_UNITS - 1);
-    ptr::copy(data + 8, entry + fst::STREAM_NAME as u64, 2 * n as u64);
-    write_u16(data + 8 + 2 * n as u64, 0);
+    // The entries follow the header.
+    let entry = state.add(1).addr() + at;
+    let d = GuestPtr::<Win32FindStreamData>::new(data);
+    field!(d, Win32FindStreamData.stream_size).write(read_u64(entry + fst::STREAM_SIZE as u64) as i64);
+    let name = GuestSlice::from(field!(d, Win32FindStreamData.stream_name));
+    let n = (read_u32(entry + fst::STREAM_NAME_LENGTH as u64) as usize / 2).min(name.len() - 1);
+    ptr::copy(name.ptr().addr(), entry + fst::STREAM_NAME as u64, 2 * n as u64);
+    name.set(n, 0);
     let step = read_u32(entry + fst::NEXT_ENTRY_OFFSET as u64) as u64;
-    write_u64(state + 8, if step == 0 { end } else { at + step });
+    field!(state, StreamFind.next).write(if step == 0 { end } else { at + step });
     true
 }
 
@@ -327,17 +385,17 @@ pub extern "system" fn FindFirstStreamW(name: u64, level: u32, data: u64, flags:
     if n == 0 {
         return invalid(err::HANDLE_EOF);
     }
-    let Some(state) = HeapBlock::new(STREAM_STATE + n) else {
+    let Some(state) = HeapBlock::new(size_of::<StreamFind>() as u64 + n) else {
         return invalid(err::NOT_ENOUGH_MEMORY);
     };
     // The handle, until `FindClose`.
-    let st = state.into_raw();
-    write_u64(st, STREAM_MAGIC);
-    write_u64(st + 8, 0);
-    write_u64(st + 16, n);
-    ptr::copy(st + STREAM_STATE, buf.addr(), n);
+    let st = GuestPtr::<StreamFind>::new(state.into_raw());
+    field!(st, StreamFind.magic).write(STREAM_MAGIC);
+    field!(st, StreamFind.next).write(0);
+    field!(st, StreamFind.end).write(n);
+    ptr::copy(st.add(1).addr(), buf.addr(), n);
     next_stream(st, data);
-    st
+    st.addr()
 }
 
 /// `BOOL FindNextStreamW(HANDLE hFindStream, LPVOID lpFindStreamData)`
@@ -346,20 +404,25 @@ pub extern "system" fn FindNextStreamW(h: u64, data: u64) -> u32 {
     if !valid_stream(h) {
         return fail(err::INVALID_HANDLE);
     }
-    if next_stream(h, data) { TRUE } else { fail(err::HANDLE_EOF) }
+    if next_stream(GuestPtr::new(h), data) { TRUE } else { fail(err::HANDLE_EOF) }
 }
 
-/// Convert a `WIN32_FIND_DATAW` to a `WIN32_FIND_DATAA`.
+/// Convert a `WIN32_FIND_DATAW` to a `WIN32_FIND_DATAA`: the fields
+/// before the name as they are, then the two names (`cFileName` at 44 and
+/// `cAlternateFileName` at 304 in the ANSI struct).
 fn to_ansi(w: u64, a: u64) {
-    ptr::copy(a, w, 44);
-    base::to_ansi(w + 44, ptr::wcslen(w + 44), a + 44, 260);
-    base::to_ansi(w + 564, ptr::wcslen(w + 564).min(13), a + 304, 14);
+    let wd = GuestPtr::<Win32FindDataW>::new(w);
+    let (name, alt) =
+        (field!(wd, Win32FindDataW.file_name).addr(), field!(wd, Win32FindDataW.alternate_file_name).addr());
+    ptr::copy(a, w, offset_of!(Win32FindDataW, file_name) as u64);
+    base::to_ansi(name, ptr::wcslen(name), a + 44, 260);
+    base::to_ansi(alt, ptr::wcslen(alt).min(13), a + 304, 14);
 }
 
 /// `HANDLE FindFirstFileExA(...)`
 #[unsafe(no_mangle)]
 pub extern "system" fn FindFirstFileExA(name: u64, level: u32, data: u64, op: u32, filter: u64, flags: u32) -> u64 {
-    let (Some(w), Some(d)) = (Wide::from_ansi(name), HeapBlock::new(592)) else {
+    let (Some(w), Some(d)) = (Wide::from_ansi(name), HeapBlock::new(size_of::<Win32FindDataW>() as u64)) else {
         base::set_error(err::NOT_ENOUGH_MEMORY);
         return INVALID_HANDLE_VALUE;
     };
@@ -379,7 +442,7 @@ pub extern "system" fn FindFirstFileA(name: u64, data: u64) -> u64 {
 /// `BOOL FindNextFileA(HANDLE hFindFile, LPWIN32_FIND_DATAA lpFindFileData)`
 #[unsafe(no_mangle)]
 pub extern "system" fn FindNextFileA(h: u64, data: u64) -> u32 {
-    let Some(d) = HeapBlock::new(592) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    let Some(d) = HeapBlock::new(size_of::<Win32FindDataW>() as u64) else { return fail(err::NOT_ENOUGH_MEMORY) };
     let r = FindNextFileW(h, d.addr());
     if r != FALSE {
         to_ansi(d.addr(), data);

@@ -66,7 +66,7 @@ pub use win32::{
     ByHandleFileInformation, ClientId, Copyfile2ChunkFinished, Copyfile2ChunkStarted, Copyfile2ExtendedParameters,
     Copyfile2Message, Copyfile2StreamFinished, Copyfile2StreamStarted, Createfile2ExtendedParameters,
     ExceptionPointers, FileTime, Guid, MemoryBasicInformation, Overlapped, ProcessInformation, SecurityAttributes,
-    StartupInfoExW, StartupInfoW, ThreadBasicInformation, Win32FileAttributeData, Win32FindDataW,
+    StartupInfoExW, StartupInfoW, ThreadBasicInformation, Win32FileAttributeData, Win32FindDataW, Win32FindStreamData,
 };
 
 /// The address of a buffer of `T`s, as a counted string's `Buffer` holds

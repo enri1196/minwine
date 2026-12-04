@@ -219,6 +219,22 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 600, no_padding)]
+    /// `WIN32_FIND_STREAM_DATA` (`fileapi.h`): `cStreamName` is
+    /// `MAX_PATH + 36` units. Today: kernelbase `find.rs` `next_stream`
+    /// (the size at 0, the name at 8, its former `STREAM_NAME_UNITS` 296),
+    /// which writes it through this struct now.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Win32FindStreamData {
+        /// `LARGE_INTEGER StreamSize`.
+        pub stream_size: i64 = 0,
+        /// NUL-terminated.
+        pub stream_name: [u16; 296] = 8,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 52, no_padding)]
     /// `BY_HANDLE_FILE_INFORMATION` (`fileapi.h`). Today: kernelbase
     /// `file.rs` `GetFileInformationByHandle` (4, 12, 20, 28, 32, 36, 40,
