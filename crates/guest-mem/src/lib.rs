@@ -5,11 +5,18 @@
 //!
 //! - [`VecMemory`]: mock used by NT unit tests (no native code).
 //! - [`DirectMemory`]: guarded local access via `sys` (D92).
+//!
+//! Typed access (D688 rule 9) mirrors guest-common's: a [`GuestPtr<T>`]
+//! reaches a field with [`field!`], and [`GuestMemoryExt::read_pod`] and
+//! [`GuestMemoryExt::write_pod`] copy a whole [`Plain`] value, encoded field
+//! by field by `nt_types::abi::Plain`. [`to_bytes`] and [`Plain::read_from`]
+//! are the same codec over a host byte buffer.
 
 use std::marker::PhantomData;
 use std::sync::Mutex;
 
 use nt_types::NtStatus;
+pub use nt_types::abi::Plain;
 
 /// A failed guest-memory access.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,9 +86,30 @@ pub trait GuestMemoryExt: GuestMemory {
     fn write_u64(&self, addr: u64, v: u64) -> Result<(), MemError> {
         self.write(addr, &v.to_le_bytes())
     }
+    /// Copy the `T` at `p` out: one [`GuestMemory::read`] of its
+    /// [`Plain::SIZE`] bytes, so all of it or an error.
+    fn read_pod<T: Plain>(&self, p: GuestPtr<T>) -> Result<T, MemError> {
+        let b = self.read_vec(p.addr(), T::SIZE)?;
+        Ok(T::read_from(&b).expect("SIZE bytes were read"))
+    }
+    /// Copy `v` to `p`: one [`GuestMemory::write`] of its [`Plain::SIZE`]
+    /// bytes, padding written as zero.
+    fn write_pod<T: Plain>(&self, p: GuestPtr<T>, v: &T) -> Result<(), MemError> {
+        self.write(p.addr(), &to_bytes(v))
+    }
 }
 
 impl<M: GuestMemory + ?Sized> GuestMemoryExt for M {}
+
+/// The [`Plain::SIZE`] bytes of `v`, as [`GuestMemoryExt::write_pod`]
+/// writes them: each field little-endian at its offset, padding zero. The
+/// byte-buffer view of D688 rule 9 (`as_bytes`); [`Plain::read_from`] is the
+/// other direction.
+pub fn to_bytes<T: Plain>(v: &T) -> Vec<u8> {
+    let mut b = vec![0; T::SIZE];
+    v.write_to(&mut b);
+    b
+}
 
 /// A typed guest address. Never dereferenced on the host; it is a number
 /// that is resolved through [`GuestMemory`].
@@ -103,6 +131,34 @@ impl<T> GuestPtr<T> {
     pub const fn is_null(self) -> bool {
         self.addr == 0
     }
+    /// The `n`th `T` after this one (`p + n` in C).
+    pub const fn add(self, n: usize) -> Self {
+        Self::new(self.addr.wrapping_add((n * size_of::<T>()) as u64))
+    }
+    /// The same address, as a pointer to a `U`.
+    pub const fn cast<U>(self) -> GuestPtr<U> {
+        GuestPtr::new(self.addr)
+    }
+    /// The field `offset` bytes in; `_field` only names its type (it is
+    /// never called). Use [`field!`], which computes both from the
+    /// definition.
+    #[doc(hidden)]
+    pub const fn project<F>(self, offset: usize, _field: fn(T) -> F) -> GuestPtr<F> {
+        GuestPtr::new(self.addr.wrapping_add(offset as u64))
+    }
+}
+
+/// `field!(p, Struct.member)`: the [`GuestPtr`] to `member` of the `Struct`
+/// that `p` (a `GuestPtr<Struct>`) points to, its offset taken from the
+/// definition with `offset_of!` (`&p->member` in C), as guest-common's
+/// `field!`. It works for packed structs too: the type witness takes the
+/// struct by value, so no reference to a field is formed.
+#[macro_export]
+macro_rules! field {
+    ($p:expr, $s:ident . $f:ident) => {{
+        let p: $crate::GuestPtr<$s> = $p;
+        p.project(::core::mem::offset_of!($s, $f), |s: $s| s.$f)
+    }};
 }
 
 impl<T> Clone for GuestPtr<T> {
@@ -246,6 +302,69 @@ mod tests {
         assert_eq!(m.read_vec(u64::MAX, 2), Err(MemError::Overflow));
         // Empty accesses always succeed, even at null.
         assert!(m.read(0, &mut []).is_ok());
+    }
+
+    nt_types::abi_struct! {
+        #[layout(size = 18, no_padding)]
+        /// `WAVEFORMATEX`'s shape (pack 1): `cbSize` at 16.
+        #[repr(C, packed)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        struct Packed {
+            format_tag: u16 = 0,
+            channels: u16 = 2,
+            samples_per_sec: u32 = 4,
+            avg_bytes_per_sec: u32 = 8,
+            block_align: u16 = 12,
+            bits_per_sample: u16 = 14,
+            cb_size: u16 = 16,
+        }
+    }
+
+    const PCM: Packed = Packed {
+        format_tag: 1,
+        channels: 2,
+        samples_per_sec: 44_100,
+        avg_bytes_per_sec: 176_400,
+        block_align: 4,
+        bits_per_sample: 16,
+        cb_size: 0,
+    };
+
+    #[test]
+    fn pods_round_trip_and_fault_whole() {
+        use nt_types::abi::IoStatusBlock;
+        let m = VecMemory::new();
+        m.map(0x1000, 0x20);
+        let p = GuestPtr::<IoStatusBlock>::new(0x1001);
+        let v = IoStatusBlock { status: 0x103, information: 0x1122_3344_5566_7788 };
+        m.write_pod(p, &v).unwrap();
+        assert_eq!(m.read_pod(p).unwrap(), v);
+        assert_eq!(m.read_vec(0x1001, 16).unwrap(), to_bytes(&v));
+        assert_eq!(m.read_pod(field!(p, IoStatusBlock.information)).unwrap(), 0x1122_3344_5566_7788);
+        // The second element ends at 0x1021, one byte past the mapping:
+        // an error, and nothing of it is read or written.
+        let last = p.add(1);
+        assert_eq!(last.addr(), 0x1011);
+        assert!(matches!(m.read_pod(last), Err(MemError::Fault { addr: 0x1011, len: 16 })));
+        assert!(m.write_pod(last, &v).is_err());
+        assert_eq!(m.read_vec(0x1011, 15).unwrap(), vec![0; 15]);
+    }
+
+    #[test]
+    fn packed_fields_project_to_their_sdk_offsets() {
+        let m = VecMemory::new();
+        m.map(0x2000, 0x40);
+        let p = GuestPtr::<Packed>::new(0x2010);
+        m.write_pod(p, &PCM).unwrap();
+        let cb = field!(p, Packed.cb_size);
+        assert_eq!(cb.addr(), 0x2020);
+        m.write_pod(cb, &0x16).unwrap();
+        assert_eq!(field!(p, Packed.samples_per_sec).addr(), 0x2014);
+        assert_eq!(m.read_pod(field!(p, Packed.samples_per_sec)).unwrap(), 44_100);
+        assert_eq!(m.read_pod(p).unwrap(), Packed { cb_size: 0x16, ..PCM });
+        assert_eq!(m.read_u16(0x2020).unwrap(), 0x16);
+        assert_eq!(p.add(1).addr(), 0x2022, "18-byte stride");
+        assert_eq!(p.cast::<u8>().addr(), 0x2010);
     }
 
     #[test]

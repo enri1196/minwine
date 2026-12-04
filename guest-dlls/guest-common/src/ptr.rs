@@ -365,10 +365,11 @@ impl<T> GuestPtr<T> {
         GuestPtr::new(self.addr)
     }
 
-    /// The field `offset` bytes in; `_field` only names its type. Use
-    /// [`field!`](crate::field), which computes both from the definition.
+    /// The field `offset` bytes in; `_field` only names its type (it is
+    /// never called). Use [`field!`](crate::field), which computes both
+    /// from the definition.
     #[doc(hidden)]
-    pub const fn project<F>(self, offset: usize, _field: fn(&T) -> &F) -> GuestPtr<F> {
+    pub const fn project<F>(self, offset: usize, _field: fn(T) -> F) -> GuestPtr<F> {
         GuestPtr::new(self.addr.wrapping_add(offset as u64))
     }
 }
@@ -403,12 +404,239 @@ impl<T> From<GuestPtr<T>> for u64 {
 
 /// `field!(p, Struct.member)`: the [`GuestPtr`] to `member` of the `Struct`
 /// that `p` (a `GuestPtr<Struct>`) points to, its offset taken from the
-/// `#[repr(C)]` definition with `offset_of!` (`&p->member` in C).
+/// `#[repr(C)]` definition with `offset_of!` (`&p->member` in C). It works
+/// for `#[repr(C, packed)]` structs too (D688 rule 6): the type witness
+/// takes the struct by value, so no reference to a field is formed.
 #[macro_export]
 macro_rules! field {
     ($p:expr, $s:ident . $f:ident) => {{
         let p: $crate::ptr::GuestPtr<$s> = $p;
-        p.project(core::mem::offset_of!($s, $f), |s: &$s| &s.$f)
+        p.project(core::mem::offset_of!($s, $f), |s: $s| s.$f)
+    }};
+}
+
+// ------------------------------------------------------------ guest slices (D688 rule 7)
+
+/// `len` consecutive `T`s in guest memory from `ptr`: a [`GuestPtr`] with a
+/// length. Like a guest pointer it neither owns nor borrows the memory,
+/// and no Rust reference is formed over it: elements are copied out and
+/// in, unaligned, under the guest-pointer contract above. A length beyond
+/// the buffer is the caller's to avoid, as any bad pointer is (it faults
+/// in the guest, D14). An index at or past `len` panics, as a slice's does.
+///
+/// Copying into a `Vec` of a DLL's allocator is [`to_vec_in!`](crate::to_vec_in),
+/// a macro as [`try_box!`](crate::try_box) is, since guest-common does not
+/// link `alloc` (D682 item 3).
+pub struct GuestSlice<T> {
+    ptr: GuestPtr<T>,
+    len: usize,
+}
+
+impl<T> Clone for GuestSlice<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for GuestSlice<T> {}
+
+impl<T> PartialEq for GuestSlice<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.ptr == other.ptr && self.len == other.len
+    }
+}
+
+impl<T> Eq for GuestSlice<T> {}
+
+impl<T> fmt::Debug for GuestSlice<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "GuestSlice({:#x}, {})", self.ptr.addr, self.len)
+    }
+}
+
+impl<T> GuestSlice<T> {
+    /// The `len` `T`s from `ptr`.
+    pub const fn new(ptr: GuestPtr<T>, len: usize) -> GuestSlice<T> {
+        GuestSlice { ptr, len }
+    }
+
+    /// The first element's address.
+    pub const fn ptr(self) -> GuestPtr<T> {
+        self.ptr
+    }
+
+    pub const fn len(self) -> usize {
+        self.len
+    }
+
+    pub const fn is_empty(self) -> bool {
+        self.len == 0
+    }
+
+    /// The bytes the elements cover.
+    const fn byte_len(self) -> usize {
+        self.len * size_of::<T>()
+    }
+
+    /// Zero every byte, for secrets (D586, D623): volatile byte writes, as
+    /// `heap`'s wipe of a block about to be freed, so the compiler cannot
+    /// drop them as dead stores.
+    pub fn wipe(self) {
+        let start = self.ptr.addr;
+        for a in start..start + self.byte_len() as u64 {
+            write_u8(a, 0);
+        }
+    }
+}
+
+impl<T: Pod> GuestSlice<T> {
+    /// Element `i`, copied out.
+    pub fn get(self, i: usize) -> T {
+        assert!(i < self.len, "GuestSlice index out of range");
+        self.ptr.add(i).read()
+    }
+
+    /// Store `v` as element `i`.
+    pub fn set(self, i: usize, v: T) {
+        assert!(i < self.len, "GuestSlice index out of range");
+        self.ptr.add(i).write(v)
+    }
+
+    /// The elements in order, each copied out when it is reached.
+    pub fn iter(self) -> Iter<T> {
+        Iter { next: self.ptr, left: self.len }
+    }
+
+    /// Copy every element into `dst`, which must be as long (as
+    /// `copy_from_slice`). A `memmove`, so `dst` may itself be guest memory.
+    pub fn read_into(self, dst: &mut [T]) {
+        assert!(dst.len() == self.len, "GuestSlice::read_into: lengths differ");
+        copy(dst.as_mut_ptr() as u64, self.ptr.addr, self.byte_len() as u64);
+    }
+
+    /// Copy `src`, which must be as long, over the elements (copy-out). A
+    /// `memmove`, so `src` may itself be guest memory.
+    pub fn copy_from(self, src: &[T]) {
+        assert!(src.len() == self.len, "GuestSlice::copy_from: lengths differ");
+        copy(self.ptr.addr, src.as_ptr() as u64, self.byte_len() as u64);
+    }
+
+    /// Store `v` in every element.
+    pub fn fill(self, v: T) {
+        for i in 0..self.len {
+            self.ptr.add(i).write(v);
+        }
+    }
+
+    /// The elements as a Rust slice, for D688 rule 7's named hot paths
+    /// only (a new one is added by its area's D entry):
+    /// - bcrypt's five bulk cipher and AEAD paths;
+    /// - ucrtbase `read_raw`'s in-place text translation;
+    /// - mmdevapi `read_packet`;
+    /// - the edit control's text in the program's LOCAL block;
+    /// - the PEB's compiled activation contexts, which live for the process;
+    /// - a held activation context's blob, while its reference is held.
+    ///
+    /// # Safety
+    ///
+    /// For all of `'a`: the memory is mapped and readable, `ptr` is aligned
+    /// for `T`, and nothing writes the elements (no other thread, no call
+    /// out of the DLL, no write through a [`GuestPtr`]). The caller
+    /// documents why that holds at the call.
+    pub unsafe fn as_slice_unchecked<'a>(self) -> &'a [T] {
+        if self.len == 0 {
+            return &[];
+        }
+        // SAFETY: the caller's contract above; any bit pattern is a `T`
+        // (`Pod`).
+        unsafe { core::slice::from_raw_parts(self.ptr.addr as *const T, self.len) }
+    }
+
+    /// The elements as a mutable Rust slice, for the hot paths
+    /// [`as_slice_unchecked`](Self::as_slice_unchecked) lists only.
+    ///
+    /// # Safety
+    ///
+    /// As for [`as_slice_unchecked`](Self::as_slice_unchecked), and the
+    /// memory is writable and nothing else reads or writes it for all of
+    /// `'a`.
+    pub unsafe fn as_mut_unchecked<'a>(self) -> &'a mut [T] {
+        if self.len == 0 {
+            return &mut [];
+        }
+        // SAFETY: the caller's contract above; any bit pattern is a `T`
+        // (`Pod`).
+        unsafe { core::slice::from_raw_parts_mut(self.ptr.addr as *mut T, self.len) }
+    }
+}
+
+/// The elements of a [`GuestSlice`], each read (unaligned) when it is
+/// reached.
+pub struct Iter<T> {
+    next: GuestPtr<T>,
+    left: usize,
+}
+
+impl<T> fmt::Debug for Iter<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Iter({:#x}, {})", self.next.addr, self.left)
+    }
+}
+
+impl<T: Pod> Iterator for Iter<T> {
+    type Item = T;
+
+    fn next(&mut self) -> Option<T> {
+        if self.left == 0 {
+            return None;
+        }
+        let v = self.next.read();
+        self.next = self.next.add(1);
+        self.left -= 1;
+        Some(v)
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (self.left, Some(self.left))
+    }
+}
+
+impl<T: Pod> ExactSizeIterator for Iter<T> {}
+
+/// Copy `dst.len()` bytes from `src` into `dst` (copy-in).
+pub fn read_bytes_into(src: GuestPtr<u8>, dst: &mut [u8]) {
+    GuestSlice::new(src, dst.len()).read_into(dst)
+}
+
+/// Copy `src` to `dst` (copy-out).
+pub fn write_bytes(dst: GuestPtr<u8>, src: &[u8]) {
+    GuestSlice::new(dst, src.len()).copy_from(src)
+}
+
+/// The NUL-terminated UTF-16 string at `p`, the NUL not included: its
+/// length is [`wcslen`]'s, and its units are read unaligned by
+/// [`GuestSlice::iter`] or copied by [`to_vec_in!`](crate::to_vec_in).
+pub fn wide_str(p: GuestPtr<u16>) -> GuestSlice<u16> {
+    GuestSlice::new(p, wcslen(p.addr))
+}
+
+/// `to_vec_in!(slice, alloc)`: the elements of a [`GuestSlice`] copied into
+/// a `Vec` of `alloc` (`ProcessHeap`, `SecretHeap`), or `None` when the
+/// allocator has no memory, so the failure stays an error the caller
+/// reports (D682 item 8). A macro, as [`try_box!`](crate::try_box) is: for a
+/// DLL that links `alloc`.
+#[macro_export]
+macro_rules! to_vec_in {
+    ($slice:expr, $alloc:expr) => {{
+        let slice: $crate::ptr::GuestSlice<_> = $slice;
+        let mut v = ::alloc::vec::Vec::new_in($alloc);
+        match v.try_reserve_exact(slice.len()) {
+            Ok(()) => {
+                v.extend(slice.iter());
+                Some(v)
+            }
+            Err(_) => None,
+        }
     }};
 }
 

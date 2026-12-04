@@ -19,8 +19,8 @@
 //!
 //! `NtRequest`/`NtReply` never cross a process boundary; only `RawCall` does.
 
-use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr};
-use nt_types::layout::{io_status_block, object_attributes, unicode_string};
+use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr, Plain};
+use nt_types::layout::{object_attributes, unicode_string};
 use nt_types::{Class, Handle, NtStatus, RawCall, Sysno};
 
 pub mod local;
@@ -641,12 +641,17 @@ impl Output {
         Output::new(ptr.addr(), v.to_le_bytes().to_vec())
     }
 
-    /// An `IO_STATUS_BLOCK`.
+    /// `v` at `ptr`: its [`Plain::SIZE`] bytes, each field at its offset
+    /// and padding zero (D688 rule 9).
+    pub fn of<T: Plain>(ptr: GuestPtr<T>, v: &T) -> Self {
+        Output::new(ptr.addr(), guest_mem::to_bytes(v))
+    }
+
+    /// An `IO_STATUS_BLOCK`: the status zero-extended into the
+    /// `Status`/`Pointer` word (its upper half zero), then `Information`.
     pub fn io_status(ptr: GuestPtr<IoStatusBlock>, status: NtStatus, information: u64) -> Self {
-        let mut b = vec![0u8; io_status_block::SIZE];
-        b[io_status_block::STATUS..io_status_block::STATUS + 4].copy_from_slice(&status.to_raw().to_le_bytes());
-        b[io_status_block::INFORMATION..io_status_block::INFORMATION + 8].copy_from_slice(&information.to_le_bytes());
-        Output::new(ptr.addr(), b)
+        let v = nt_types::abi::IoStatusBlock { status: u64::from(status.to_raw()), information };
+        Output::of(ptr.cast(), &v)
     }
 }
 

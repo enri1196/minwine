@@ -492,6 +492,17 @@ fn complete_writes_outputs_in_order() {
 }
 
 #[test]
+fn io_status_bytes_are_the_status_a_zero_half_and_the_information() {
+    let o = Output::io_status(GuestPtr::new(IOSB), NtStatus::ACCESS_VIOLATION, 0x1122_3344_5566_7788);
+    assert_eq!(o.addr, IOSB);
+    // The failure status's top bit is not sign-extended into bytes 4..8.
+    assert_eq!(o.data, [0x05, 0, 0, 0xC0, 0, 0, 0, 0, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11]);
+    let v = nt_types::abi::IoStatusBlock { status: 0x103, information: 9 };
+    assert_eq!(Output::of(GuestPtr::new(BUF), &v), Output::new(BUF, guest_mem::to_bytes(&v)));
+    assert_eq!(Output::of(GuestPtr::<u16>::new(BUF), &0x0102).data, [2, 1]);
+}
+
+#[test]
 fn complete_reports_unwritable_outputs() {
     let m = mem();
     let r = NtReply::io(NtStatus::SUCCESS, 5, GuestPtr::new(0x99_0000));

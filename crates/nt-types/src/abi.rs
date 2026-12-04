@@ -10,12 +10,22 @@
 //! `RtlInitUnicodeString`, the process heap for `RtlCreateUnicodeString`,
 //! the process parameters for `CurrentDirectory`), so an owner is a type
 //! of the code that holds one, around these.
+//!
+//! [`Plain`] is their byte codec for host code (D688 rule 9), and
+//! [`abi_struct!`](crate::abi_struct) declares a new one with its layout
+//! asserts.
 
 use core::fmt;
 use core::marker::PhantomData;
 use core::mem::{offset_of, size_of};
 
 use crate::layout::{ansi_string, io_status_block, object_attributes, unicode_string};
+
+mod plain;
+
+pub use plain::Plain;
+#[doc(hidden)]
+pub use plain::field_size;
 
 /// The address of a buffer of `T`s, as a counted string's `Buffer` holds
 /// it: a run of elements whose length is kept elsewhere (the string's
@@ -165,6 +175,18 @@ pub struct IoStatusBlock {
     pub status: u64,
     pub information: u64,
 }
+
+crate::plain_impl!(UnicodeString { length, maximum_length, buffer });
+crate::plain_impl!(AnsiString { length, maximum_length, buffer });
+crate::plain_impl!(ObjectAttributes {
+    length,
+    root_directory,
+    object_name,
+    attributes,
+    security_descriptor,
+    security_quality_of_service,
+});
+crate::plain_impl!(IoStatusBlock { status, information });
 
 // The layouts, against the offsets the rest of minwine uses.
 const _: () = {
