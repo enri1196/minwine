@@ -2,8 +2,10 @@
 
 use crt::cxxeh::fh3::FuncInfo;
 use crt::cxxeh::{self, Image};
-use guest_common::ptr::{addr_of, read_u32, read_u64};
-use nt_types::layout::{dispatcher_context as dcx, exception_record as er};
+use guest_common::field;
+use guest_common::ptr::{GuestPtr, addr_of, read_u32};
+use nt_types::abi::{DispatcherContext, ExceptionRecord};
+use nt_types::layout::exception_record as er;
 
 use vcruntime_eh::eh::{Guest, bad, handle};
 use vcruntime_eh::{FAST_FAIL_FATAL_APP_EXIT, fast_fail};
@@ -16,8 +18,9 @@ use crate::state::Vcr;
 #[unsafe(no_mangle)]
 pub extern "system" fn __CxxFrameHandler3(record: u64, frame: u64, context: u64, dc: u64) -> u32 {
     let mem = Guest::<Vcr>::new(record, context);
-    let image = Image::from_headers(&mem, read_u64(dc + dcx::IMAGE_BASE as u64)).unwrap_or_else(bad);
-    let rva = read_u32(read_u64(dc + dcx::HANDLER_DATA as u64));
+    let d = GuestPtr::<DispatcherContext>::new(dc);
+    let image = Image::from_headers(&mem, field!(d, DispatcherContext.image_base).read()).unwrap_or_else(bad);
+    let rva = read_u32(field!(d, DispatcherContext.handler_data).read());
     let fi = FuncInfo::read(&mem, image, rva).unwrap_or_else(bad);
     handle::<Vcr, _>(&fi, image, record, frame, context, dc, 3)
 }
@@ -30,12 +33,13 @@ pub extern "system" fn _CxxThrowException(object: u64, info: u64) -> ! {
     if info != 0 {
         imports::RtlPcToFileHeader(info, addr_of(&mut base));
     }
-    let mut r = [0u64; er::SIZE / 8];
-    r[0] = cxxeh::CXX_CODE as u64 | (er::NONCONTINUABLE as u64) << 32;
-    r[er::NUMBER_PARAMETERS / 8] = cxxeh::CXX_PARAMETERS as u64;
-    for (i, v) in [cxxeh::MAGIC_FIRST, object, info, base].into_iter().enumerate() {
-        r[er::INFORMATION / 8 + i] = v;
-    }
+    let mut r = ExceptionRecord {
+        exception_code: cxxeh::CXX_CODE,
+        exception_flags: er::NONCONTINUABLE,
+        number_parameters: cxxeh::CXX_PARAMETERS,
+        ..ExceptionRecord::default()
+    };
+    r.exception_information[..4].copy_from_slice(&[cxxeh::MAGIC_FIRST, object, info, base]);
     imports::RtlRaiseException(addr_of(&mut r));
     fast_fail(FAST_FAIL_FATAL_APP_EXIT)
 }

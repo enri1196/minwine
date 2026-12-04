@@ -1,12 +1,15 @@
-//! vcruntime140's thread exception block (D168) and `terminate`: the
-//! current exception record, its context, and the head of the catch-record
-//! chain, in an FLS slot allocated at process attach. [`Vcr`] gives them
-//! to the shared glue; vcruntime140_1's runtime reaches this block through
-//! `__current_exception`.
+//! vcruntime140's thread exception block (D168, D690) and `terminate`:
+//! a [`ThreadExceptionBlock`] (the current exception record, its context,
+//! and the head of the catch-record chain) in an FLS slot allocated at
+//! process attach. [`Vcr`] gives them to the shared glue; vcruntime140_1's
+//! runtime reaches this block through `__current_exception`.
 
+use core::mem::size_of;
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use guest_common::ptr::addr_of;
+use crt::abi::ThreadExceptionBlock;
+use guest_common::field;
+use guest_common::ptr::{GuestPtr, addr_of};
 
 use vcruntime_eh::{FAST_FAIL_FATAL_APP_EXIT, Runtime, fast_fail};
 
@@ -15,7 +18,9 @@ use crate::imports::{self, HeapBlock};
 /// The FLS slot of the thread's exception block (D168): the current
 /// exception record, its context, the head of the catch-record chain.
 static FLS: AtomicU32 = AtomicU32::new(u32::MAX);
-const BLOCK: u64 = 24;
+/// The block's heap size, which a heap walk shows (D688 rule 3).
+const BLOCK: u64 = size_of::<ThreadExceptionBlock>() as u64;
+const _: () = assert!(BLOCK == 24);
 
 /// The FLS callback: free the thread's block (`block`'s).
 extern "system" fn free_block(block: u64) {
@@ -86,5 +91,5 @@ pub extern "C" fn __current_exception() -> u64 {
 /// pointer.
 #[unsafe(no_mangle)]
 pub extern "C" fn __current_exception_context() -> u64 {
-    block() + 8
+    field!(GuestPtr::<ThreadExceptionBlock>::new(block()), ThreadExceptionBlock.context).addr()
 }

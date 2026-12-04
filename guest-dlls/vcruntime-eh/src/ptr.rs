@@ -40,9 +40,10 @@ minwine_vcr_guarded_call:
     .seh_endproc
 
     // u64 minwine_vcr_catch(EXCEPTION_RECORD *consolidation): the
-    // STATUS_UNWIND_CONSOLIDATE callback (D168). Its frame holds the catch
-    // record at [rsp + 0x20] (64 bytes); the frame's handler sees an
-    // exception leave the catch block.
+    // STATUS_UNWIND_CONSOLIDATE callback (D168). Its frame is a
+    // `CatchFrame`, which holds the catch record (D690); the frame's
+    // handler sees an exception leave the catch block. The funclet gets
+    // the record's `root` parameter in RDX.
     .globl minwine_vcr_catch
     .def minwine_vcr_catch; .scl 2; .type 32; .endef
     .p2align 4
@@ -51,20 +52,20 @@ minwine_vcr_catch:
     .seh_handler {unwound}, @unwind
     push rbx
     .seh_pushreg rbx
-    sub rsp, 0x60
-    .seh_stackalloc 0x60
+    sub rsp, {frame}
+    .seh_stackalloc {frame}
     .seh_endprologue
     mov rbx, rcx
-    lea rdx, [rsp + 0x20]
+    lea rdx, [rsp + {catch_record}]
     call {enter}
-    mov rdx, [rbx + 0x20 + 8 * 4]
+    mov rdx, [rbx + {root}]
     xor ecx, ecx
     call rax
     mov rcx, rax
-    lea rdx, [rsp + 0x20]
+    lea rdx, [rsp + {catch_record}]
     mov r8, rbx
     call {leave}
-    add rsp, 0x60
+    add rsp, {frame}
     pop rbx
     ret
     .seh_endproc
@@ -73,6 +74,9 @@ minwine_vcr_catch:
             unwound = sym $crate::eh::catch_unwind_handler::<$rt>,
             enter = sym $crate::eh::catch_enter::<$rt>,
             leave = sym $crate::eh::catch_leave::<$rt>,
+            frame = const ::core::mem::size_of::<$crate::eh::CatchFrame>(),
+            catch_record = const ::core::mem::offset_of!($crate::eh::CatchFrame, record),
+            root = const $crate::eh::ROOT_PARAM,
         );
     };
 }

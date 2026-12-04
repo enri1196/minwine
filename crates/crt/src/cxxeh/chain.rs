@@ -1,27 +1,22 @@
-//! The per-thread chain of catch records (D168). A record lives in the
-//! frame of the consolidation callback that runs the catch; the chain's
-//! head is the third u64 of the thread's exception block (`docs/abi.md`).
+//! The per-thread chain of catch records (D168, D690). A record
+//! ([`crate::abi::CatchRecord`]) lives in the frame of the consolidation
+//! callback that runs the catch; the chain's head is the thread block's
+//! [`chain`](crate::abi::ThreadExceptionBlock::chain).
 //! Records are keyed by the frame the catch's unwind stopped at.
 
 use super::{Error, Result};
 
-/// A record's fields (byte offsets).
+/// The fields this module reads and writes (byte offsets), from the
+/// record's one definition, [`crate::abi::CatchRecord`] (D690).
 pub mod field {
-    pub const NEXT: u64 = 0;
-    pub const TARGET: u64 = 8;
-    pub const STATE: u64 = 16;
-    /// The exception record the catch handles.
-    pub const RECORD: u64 = 24;
-    /// The current exception and context before the catch.
-    pub const PREVIOUS: u64 = 32;
-    pub const PREVIOUS_CONTEXT: u64 = 40;
-    pub const STATUS: u64 = 48;
-    /// The thrown object (0 for a structured exception).
-    pub const OBJECT: u64 = 56;
-}
+    use crate::abi::CatchRecord;
+    use core::mem::offset_of;
 
-/// Bytes of one record.
-pub const SIZE: u64 = 64;
+    pub const NEXT: u64 = offset_of!(CatchRecord, next) as u64;
+    pub const TARGET: u64 = offset_of!(CatchRecord, target) as u64;
+    pub const STATE: u64 = offset_of!(CatchRecord, state) as u64;
+    pub const STATUS: u64 = offset_of!(CatchRecord, status) as u64;
+}
 
 /// `STATUS` values.
 pub const ACTIVE: u64 = 1;

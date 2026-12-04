@@ -12,14 +12,18 @@
 
 use core::cell::Cell;
 use core::marker::PhantomData;
+use core::mem::{offset_of, size_of};
 
+use crt::abi::{CatchRecord, ConsolidationParams, ThreadExceptionBlock};
 use crt::cxxeh::chain::{self, Words};
 use crt::cxxeh::frame::{self, Catch, Env, Exception, Frame, Search, Target};
 use crt::cxxeh::throw::{CatchObject, Thrown, catch_object};
 use crt::cxxeh::{self, Action, Image, Mem, Tables};
-use guest_common::ptr::{GuestImage, addr_of, copy, read_u32, read_u64, write_u32, write_u64};
+use guest_common::field;
+use guest_common::ptr::{GuestImage, GuestPtr, GuestSlice, addr_of, copy, read_u32, read_u64, write_u64};
 use nt_types::NtStatus;
-use nt_types::layout::{dispatcher_context as dcx, disposition as disp, exception_record as er, teb};
+use nt_types::abi::{Context, DispatcherContext, ExceptionRecord};
+use nt_types::layout::{disposition as disp, exception_record as er, teb};
 use pe_core::image::{ImageHeaders, Infallibly};
 
 use crate::Runtime;
@@ -27,43 +31,55 @@ use crate::ptr::{FAST_FAIL_FATAL_APP_EXIT, fast_fail, guarded_call};
 
 // ------------------------------------------------------------ the record
 
-/// The consolidation record's parameters (D168).
-pub mod param {
-    pub const CALLBACK: usize = 0;
-    pub const TAG: usize = 1;
-    pub const RECORD: usize = 2;
-    pub const TARGET: usize = 3;
-    pub const ROOT: usize = 4;
-    pub const FUNCLET: usize = 5;
-    pub const SLOT: usize = 6;
-    pub const CATCHABLE: usize = 7;
-    pub const ADJECTIVES: usize = 8;
-    pub const STATE: usize = 9;
-    pub const CONTINUATION: usize = 10;
-    pub const IMAGE: usize = 11;
-    pub const CONTEXT: usize = 12;
-    pub const FORMAT: usize = 13;
-    pub const COUNT: usize = 14;
-}
-
-/// `param::TAG`: minwine's consolidation record, and its format.
+/// `ConsolidationParams::tag`: minwine's consolidation record, and its
+/// format.
 pub const TAG: u64 = 0x4D57_4548_0000_0000;
 
-pub fn param_of(record: u64, i: usize) -> u64 {
-    read_u64(record + (er::INFORMATION + 8 * i) as u64)
+/// How many parameters a consolidation record has (D168): the
+/// [`ConsolidationParams`].
+const PARAMS: u32 = (size_of::<ConsolidationParams>() / 8) as u32;
+
+/// The `EXCEPTION_RECORD` at `record`.
+fn record_at(record: u64) -> GuestPtr<ExceptionRecord> {
+    GuestPtr::new(record)
 }
 
+/// The `DISPATCHER_CONTEXT` at `dc`.
+fn dispatcher_at(dc: u64) -> GuestPtr<DispatcherContext> {
+    GuestPtr::new(dc)
+}
+
+/// `ExceptionInformation[i]` of `record`.
+pub fn param_of(record: u64, i: usize) -> u64 {
+    GuestSlice::from(field!(record_at(record), ExceptionRecord.exception_information)).get(i)
+}
+
+/// The parameters of the consolidation record `record` (D168, D690).
+fn params_of(record: u64) -> GuestPtr<ConsolidationParams> {
+    field!(record_at(record), ExceptionRecord.exception_information).cast()
+}
+
+/// Where the consolidation callback's assembly reads `root` from the
+/// record it gets in RCX.
+#[doc(hidden)]
+pub const ROOT_PARAM: usize =
+    offset_of!(ExceptionRecord, exception_information) + offset_of!(ConsolidationParams, root);
+
+const _: () = assert!(PARAMS as usize <= er::MAXIMUM_PARAMETERS && ROOT_PARAM == 0x20 + 8 * 4);
+
 pub fn is_cxx(record: u64) -> bool {
-    read_u32(record + er::CODE as u64) == cxxeh::CXX_CODE
-        && read_u32(record + er::NUMBER_PARAMETERS as u64) == cxxeh::CXX_PARAMETERS
+    let r = record_at(record);
+    field!(r, ExceptionRecord.exception_code).read() == cxxeh::CXX_CODE
+        && field!(r, ExceptionRecord.number_parameters).read() == cxxeh::CXX_PARAMETERS
         && (cxxeh::MAGIC_FIRST..=cxxeh::MAGIC_LAST).contains(&param_of(record, 0))
 }
 
 /// Is `record` one of our consolidation records?
 fn is_ours(record: u64) -> bool {
-    read_u32(record + er::CODE as u64) == NtStatus::UNWIND_CONSOLIDATE.to_raw()
-        && read_u32(record + er::NUMBER_PARAMETERS as u64) as usize >= param::COUNT
-        && param_of(record, param::TAG) & !0xFF == TAG
+    let r = record_at(record);
+    field!(r, ExceptionRecord.exception_code).read() == NtStatus::UNWIND_CONSOLIDATE.to_raw()
+        && field!(r, ExceptionRecord.number_parameters).read() >= PARAMS
+        && field!(params_of(record), ConsolidationParams.tag).read() & !0xFF == TAG
 }
 
 /// The thrown object of a C++ exception record, 0 for any other.
@@ -98,7 +114,7 @@ impl<R: Runtime> Guest<R> {
         let stack = (read_u64(t + teb::STACK_LIMIT as u64), read_u64(t + teb::STACK_BASE as u64));
         Guest {
             stack,
-            trusted: [(record, er::SIZE as u64), (context, 0x4D0)],
+            trusted: [(record, size_of::<ExceptionRecord>() as u64), (context, size_of::<Context>() as u64)],
             image: Cell::new((0, 0)),
             runtime: PhantomData,
         }
@@ -164,8 +180,38 @@ impl Words for Records {
     }
 }
 
+/// The calling thread's exception block (D168, D690).
+fn block<R: Runtime>() -> GuestPtr<ThreadExceptionBlock> {
+    GuestPtr::new(R::block())
+}
+
+/// The address of the chain's head, the block's `chain`.
 fn head<R: Runtime>() -> u64 {
-    R::block() + 16
+    field!(block::<R>(), ThreadExceptionBlock.chain).addr()
+}
+
+/// The consolidation callback's frame (D168): the outgoing calls' home
+/// space, then the catch record. Its `EstablisherFrame` is its RSP after
+/// the prologue (`push rbx`, then this size), which keeps RSP 16-byte
+/// aligned at its calls.
+#[doc(hidden)]
+#[repr(C)]
+pub struct CatchFrame {
+    pub home: [u64; 4],
+    pub record: CatchRecord,
+}
+
+// Today's frame: the record at RSP + 0x20, 0x60 bytes allocated.
+const _: () = assert!(
+    size_of::<CatchFrame>() == 0x60
+        && offset_of!(CatchFrame, record) == 0x20
+        && size_of::<CatchFrame>().is_multiple_of(16)
+);
+
+/// The catch record in the callback frame whose `EstablisherFrame` is
+/// `frame`.
+fn catch_record_at(frame: u64) -> GuestPtr<CatchRecord> {
+    field!(GuestPtr::<CatchFrame>::new(frame), CatchFrame.record)
 }
 
 // ------------------------------------------------------------ the frame handler
@@ -199,12 +245,13 @@ impl<R: Runtime> Env for FrameEnv<R> {
         // ScopeIndex is language-handler scratch, copied by ntdll on a
         // collision (D208). Zero means no action has started; encode -1
         // as 1 so the final action is also skipped when it collides.
-        let index = read_u32(self.dc + dcx::SCOPE_INDEX as u64);
+        let index = field!(dispatcher_at(self.dc), DispatcherContext.scope_index).read();
         frame::decode_unwind_state(index).unwrap_or_else(bad)
     }
 
     fn save_unwind_state(&mut self, state: i32) {
-        write_u32(self.dc + dcx::SCOPE_INDEX as u64, frame::encode_unwind_state(state).unwrap_or_else(bad));
+        let index = frame::encode_unwind_state(state).unwrap_or_else(bad);
+        field!(dispatcher_at(self.dc), DispatcherContext.scope_index).write(index);
     }
 
     fn call_action(&mut self, action: Action, root: u64) {
@@ -217,7 +264,8 @@ impl<R: Runtime> Env for FrameEnv<R> {
                 guarded_call(f, root.wrapping_add(off as i64 as u64), 0, 0);
             }
             Action::DtorPointer(f, off) => {
-                guarded_call(f, read_u64(root.wrapping_add(off as i64 as u64)), 0, 0);
+                let object = GuestPtr::<u64>::new(root.wrapping_add(off as i64 as u64)).read();
+                guarded_call(f, object, 0, 0);
             }
         }
     }
@@ -232,7 +280,7 @@ fn exception_of<R: Runtime>(mem: &Guest<R>, record: u64) -> (u64, Exception) {
     let mut r = record;
     if param_of(r, 2) == 0 {
         // `throw;` (D165): the current exception, or terminate.
-        r = read_u64(R::block());
+        r = field!(block::<R>(), ThreadExceptionBlock.current).read();
         if r == 0 {
             R::terminate();
         }
@@ -255,21 +303,22 @@ pub fn handle<R: Runtime, T: Tables>(
     dc: u64,
     format: u64,
 ) -> u32 {
-    let flags = read_u32(record + er::FLAGS as u64);
+    let flags = field!(record_at(record), ExceptionRecord.exception_flags).read();
     let mut env = FrameEnv { mem: Guest::<R>::new(record, context), dc, collided: flags & er::COLLIDED_UNWIND != 0 };
-    let entry = read_u64(dc + dcx::FUNCTION_ENTRY as u64);
+    let d = dispatcher_at(dc);
+    let entry = field!(d, DispatcherContext.function_entry).read();
     let f = Frame {
-        pc: read_u64(dc + dcx::CONTROL_PC as u64),
+        pc: field!(d, DispatcherContext.control_pc).read(),
         establisher: frame,
         function_start: image.base + read_u32(entry) as u64,
     };
     if flags & er::UNWIND != 0 {
         let target = if flags & er::TARGET_UNWIND == 0 {
             Target::PassThrough
-        } else if is_ours(record) && param_of(record, param::TARGET) == frame {
-            Target::State(param_of(record, param::STATE) as i64 as i32)
+        } else if is_ours(record) && field!(params_of(record), ConsolidationParams.target).read() == frame {
+            Target::State(field!(params_of(record), ConsolidationParams.state).read() as i64 as i32)
         } else {
-            Target::Ip(read_u64(dc + dcx::TARGET_IP as u64))
+            Target::Ip(field!(d, DispatcherContext.target_ip).read())
         };
         frame::unwind(&mut env, t, &f, target).unwrap_or_else(bad);
         return disp::CONTINUE_SEARCH;
@@ -288,28 +337,34 @@ pub fn handle<R: Runtime, T: Tables>(
 /// Unwind to the catch: `RtlUnwindEx` with a consolidation record whose
 /// callback runs the catch block (D165, D168). Does not return.
 fn catch<R: Runtime>(c: &Catch, image: Image, exc_record: u64, context: u64, dc: u64, format: u64) {
-    let mut r = [0u64; er::SIZE / 8];
-    r[0] = NtStatus::UNWIND_CONSOLIDATE.to_raw() as u64 | (er::NONCONTINUABLE as u64) << 32;
-    r[er::NUMBER_PARAMETERS / 8] = param::COUNT as u64;
-    let p = |r: &mut [u64; er::SIZE / 8], i: usize, v: u64| r[er::INFORMATION / 8 + i] = v;
-    p(&mut r, param::CALLBACK, crate::ptr::catch_callback());
-    p(&mut r, param::TAG, TAG | format);
-    p(&mut r, param::RECORD, exc_record);
-    p(&mut r, param::TARGET, c.target_frame);
-    p(&mut r, param::ROOT, c.root_frame);
-    p(&mut r, param::FUNCLET, c.funclet);
-    p(&mut r, param::SLOT, c.catch_object.unwrap_or(0));
-    p(&mut r, param::CATCHABLE, c.catchable.map_or(0, |ct| ct.address));
-    p(&mut r, param::ADJECTIVES, c.adjectives as u64);
-    p(&mut r, param::STATE, c.state as i64 as u64);
-    p(&mut r, param::CONTINUATION, c.continuation.unwrap_or(0));
-    p(&mut r, param::IMAGE, image.base);
-    p(&mut r, param::CONTEXT, context);
-    p(&mut r, param::FORMAT, format);
-    let pc = read_u64(dc + dcx::CONTROL_PC as u64);
-    let history = read_u64(dc + dcx::HISTORY_TABLE as u64);
-    let walk = read_u64(dc + dcx::CONTEXT_RECORD as u64);
-    R::rtl_unwind_ex(c.target_frame, pc, addr_of(&mut r), 0, walk, history);
+    let mut r = ExceptionRecord {
+        exception_code: NtStatus::UNWIND_CONSOLIDATE.to_raw(),
+        exception_flags: er::NONCONTINUABLE,
+        number_parameters: PARAMS,
+        ..ExceptionRecord::default()
+    };
+    let record = GuestPtr::of(&mut r).addr();
+    params_of(record).write(ConsolidationParams {
+        callback: crate::ptr::catch_callback(),
+        tag: TAG | format,
+        record: exc_record,
+        target: c.target_frame,
+        root: c.root_frame,
+        funclet: c.funclet,
+        slot: c.catch_object.unwrap_or(0),
+        catchable: c.catchable.map_or(0, |ct| ct.address),
+        adjectives: c.adjectives as u64,
+        state: c.state as i64 as u64,
+        continuation: c.continuation.unwrap_or(0),
+        image: image.base,
+        context,
+        format,
+    });
+    let d = dispatcher_at(dc);
+    let pc = field!(d, DispatcherContext.control_pc).read();
+    let history = field!(d, DispatcherContext.history_table).read();
+    let walk = field!(d, DispatcherContext.context_record).read();
+    R::rtl_unwind_ex(c.target_frame, pc, record, 0, walk, history);
     fast_fail(FAST_FAIL_FATAL_APP_EXIT)
 }
 
@@ -319,7 +374,10 @@ fn catch<R: Runtime>(c: &Catch, image: Image, exc_record: u64, context: u64, dc:
 /// copy constructor, destructor or unwind action terminates (D165).
 #[doc(hidden)]
 pub extern "system" fn guard_handler<R: Runtime>(record: u64, _frame: u64, _context: u64, _dc: u64) -> u32 {
-    if read_u32(record + er::FLAGS as u64) & er::UNWIND == 0 && read_u32(record + er::CODE as u64) == cxxeh::CXX_CODE {
+    let r = record_at(record);
+    if field!(r, ExceptionRecord.exception_flags).read() & er::UNWIND == 0
+        && field!(r, ExceptionRecord.exception_code).read() == cxxeh::CXX_CODE
+    {
         R::terminate();
     }
     disp::CONTINUE_SEARCH
@@ -342,9 +400,9 @@ fn destroy<R: Runtime>(record: u64) {
 /// at `slot`, make the exception current. Returns the funclet.
 #[doc(hidden)]
 pub extern "system" fn catch_enter<R: Runtime>(crec: u64, slot: u64) -> u64 {
-    let p = |i| param_of(crec, i);
-    let exc = p(param::RECORD);
-    let (dst, ct) = (p(param::SLOT), p(param::CATCHABLE));
+    let p = params_of(crec);
+    let exc = field!(p, ConsolidationParams.record).read();
+    let (dst, ct) = (field!(p, ConsolidationParams.slot).read(), field!(p, ConsolidationParams.catchable).read());
     if dst != 0 && ct != 0 && is_cxx(exc) {
         let mem = Guest::<R>::new(exc, 0);
         let thrown = Thrown::read(&mem, param_of(exc, 1), param_of(exc, 2), param_of(exc, 3)).unwrap_or_else(bad);
@@ -352,7 +410,8 @@ pub extern "system" fn catch_enter<R: Runtime>(crec: u64, slot: u64) -> u64 {
             .map(|i| thrown.catchable(&mem, i).unwrap_or_else(bad))
             .find(|c| c.address == ct)
             .unwrap_or_else(|| fast_fail(FAST_FAIL_FATAL_APP_EXIT));
-        let plan = catch_object(&mem, &Pointee, p(param::ADJECTIVES) as u32, &ct, thrown.object).unwrap_or_else(bad);
+        let adjectives = field!(p, ConsolidationParams.adjectives).read() as u32;
+        let plan = catch_object(&mem, &Pointee, adjectives, &ct, thrown.object).unwrap_or_else(bad);
         match plan {
             CatchObject::None => {}
             CatchObject::Store(v) => write_u64(dst, v),
@@ -362,38 +421,42 @@ pub extern "system" fn catch_enter<R: Runtime>(crec: u64, slot: u64) -> u64 {
             }
         }
     }
-    let b = R::block();
-    let f = |off: u64, v: u64| write_u64(slot + off, v);
-    f(chain::field::TARGET, p(param::TARGET));
-    f(chain::field::STATE, p(param::STATE));
-    f(chain::field::RECORD, exc);
-    f(chain::field::PREVIOUS, read_u64(b));
-    f(chain::field::PREVIOUS_CONTEXT, read_u64(b + 8));
-    f(chain::field::STATUS, chain::ACTIVE);
-    f(chain::field::OBJECT, object_of(exc));
-    chain::push(&mut Records, b + 16, slot).unwrap_or_else(bad);
-    write_u64(b, exc);
-    write_u64(b + 8, p(param::CONTEXT));
-    p(param::FUNCLET)
+    // Field by field, in this order (D690).
+    let b = block::<R>();
+    let (current, current_context) = (field!(b, ThreadExceptionBlock.current), field!(b, ThreadExceptionBlock.context));
+    let rec = GuestPtr::<CatchRecord>::new(slot);
+    field!(rec, CatchRecord.target).write(field!(p, ConsolidationParams.target).read());
+    field!(rec, CatchRecord.state).write(field!(p, ConsolidationParams.state).read());
+    field!(rec, CatchRecord.record).write(exc);
+    field!(rec, CatchRecord.previous).write(current.read());
+    field!(rec, CatchRecord.previous_context).write(current_context.read());
+    field!(rec, CatchRecord.status).write(chain::ACTIVE);
+    field!(rec, CatchRecord.object).write(object_of(exc));
+    chain::push(&mut Records, field!(b, ThreadExceptionBlock.chain).addr(), slot).unwrap_or_else(bad);
+    current.write(exc);
+    current_context.write(field!(p, ConsolidationParams.context).read());
+    field!(p, ConsolidationParams.funclet).read()
 }
 
 /// After the catch block returned `ret`: pop the record, restore the
 /// previous exception, destroy this one, and check the continuation.
 #[doc(hidden)]
 pub extern "system" fn catch_leave<R: Runtime>(ret: u64, slot: u64, crec: u64) -> u64 {
-    let b = R::block();
-    chain::pop(&mut Records, b + 16, slot).unwrap_or_else(bad);
-    write_u64(b, read_u64(slot + chain::field::PREVIOUS));
-    write_u64(b + 8, read_u64(slot + chain::field::PREVIOUS_CONTEXT));
-    write_u64(slot + chain::field::STATUS, 0);
-    destroy::<R>(read_u64(slot + chain::field::RECORD));
+    let b = block::<R>();
+    let rec = GuestPtr::<CatchRecord>::new(slot);
+    chain::pop(&mut Records, field!(b, ThreadExceptionBlock.chain).addr(), slot).unwrap_or_else(bad);
+    field!(b, ThreadExceptionBlock.current).write(field!(rec, CatchRecord.previous).read());
+    field!(b, ThreadExceptionBlock.context).write(field!(rec, CatchRecord.previous_context).read());
+    field!(rec, CatchRecord.status).write(0);
+    destroy::<R>(field!(rec, CatchRecord.record).read());
     let mem = Guest::<R>::new(0, 0);
-    let image = Image::from_headers(&mem, param_of(crec, param::IMAGE)).unwrap_or_else(bad);
-    let listed = match param_of(crec, param::CONTINUATION) {
+    let p = params_of(crec);
+    let image = Image::from_headers(&mem, field!(p, ConsolidationParams.image).read()).unwrap_or_else(bad);
+    let listed = match field!(p, ConsolidationParams.continuation).read() {
         0 => None,
         c => Some(c),
     };
-    let fh4 = param_of(crec, param::FORMAT) == 4;
+    let fh4 = field!(p, ConsolidationParams.format).read() == 4;
     frame::continuation(&mem, fh4, &image, ret, listed).unwrap_or_else(bad)
 }
 
@@ -402,21 +465,23 @@ pub extern "system" fn catch_leave<R: Runtime>(ret: u64, slot: u64, crec: u64) -
 /// and destroy this one unless the same object is rethrown.
 #[doc(hidden)]
 pub extern "system" fn catch_unwind_handler<R: Runtime>(record: u64, frame: u64, _context: u64, _dc: u64) -> u32 {
-    if read_u32(record + er::FLAGS as u64) & er::UNWIND == 0 {
+    if field!(record_at(record), ExceptionRecord.exception_flags).read() & er::UNWIND == 0 {
         return disp::CONTINUE_SEARCH;
     }
-    let slot = frame + 0x20;
-    if read_u64(slot + chain::field::STATUS) != chain::ACTIVE {
+    let rec = catch_record_at(frame);
+    let status = field!(rec, CatchRecord.status);
+    if status.read() != chain::ACTIVE {
         return disp::CONTINUE_SEARCH;
     }
-    write_u64(slot + chain::field::STATUS, chain::UNWOUND);
-    let b = R::block();
-    write_u64(b, read_u64(slot + chain::field::PREVIOUS));
-    write_u64(b + 8, read_u64(slot + chain::field::PREVIOUS_CONTEXT));
-    let leaving = if is_ours(record) { object_of(param_of(record, param::RECORD)) } else { 0 };
-    let own = read_u64(slot + chain::field::OBJECT);
+    status.write(chain::UNWOUND);
+    let b = block::<R>();
+    field!(b, ThreadExceptionBlock.current).write(field!(rec, CatchRecord.previous).read());
+    field!(b, ThreadExceptionBlock.context).write(field!(rec, CatchRecord.previous_context).read());
+    let leaving =
+        if is_ours(record) { object_of(field!(params_of(record), ConsolidationParams.record).read()) } else { 0 };
+    let own = field!(rec, CatchRecord.object).read();
     if own == 0 || leaving != own {
-        destroy::<R>(read_u64(slot + chain::field::RECORD));
+        destroy::<R>(field!(rec, CatchRecord.record).read());
     }
     disp::CONTINUE_SEARCH
 }

@@ -41,8 +41,9 @@ vcruntime_eh::assembly!(Vcr1);
 
 use crt::cxxeh::Image;
 use crt::cxxeh::fh4::FuncInfo4;
-use guest_common::ptr::{read_u32, read_u64};
-use nt_types::layout::dispatcher_context as dcx;
+use guest_common::field;
+use guest_common::ptr::{GuestPtr, read_u32};
+use nt_types::abi::DispatcherContext;
 
 /// `EXCEPTION_DISPOSITION __CxxFrameHandler4(EXCEPTION_RECORD *, void *EstablisherFrame,
 /// CONTEXT *, DISPATCHER_CONTEXT *)`: the FH4 frame handler (D165). The
@@ -51,9 +52,10 @@ use nt_types::layout::dispatcher_context as dcx;
 #[unsafe(no_mangle)]
 pub extern "system" fn __CxxFrameHandler4(record: u64, frame: u64, context: u64, dc: u64) -> u32 {
     let mem = Guest::<Vcr1>::new(record, context);
-    let image = Image::from_headers(&mem, read_u64(dc + dcx::IMAGE_BASE as u64)).unwrap_or_else(eh::bad);
-    let rva = read_u32(read_u64(dc + dcx::HANDLER_DATA as u64));
-    let start = image.base + read_u32(read_u64(dc + dcx::FUNCTION_ENTRY as u64)) as u64;
+    let d = GuestPtr::<DispatcherContext>::new(dc);
+    let image = Image::from_headers(&mem, field!(d, DispatcherContext.image_base).read()).unwrap_or_else(eh::bad);
+    let rva = read_u32(field!(d, DispatcherContext.handler_data).read());
+    let start = image.base + read_u32(field!(d, DispatcherContext.function_entry).read()) as u64;
     let fi = FuncInfo4::read(&mem, image, rva, start).unwrap_or_else(eh::bad);
     eh::handle::<Vcr1, _>(&fi, image, record, frame, context, dc, 4)
 }

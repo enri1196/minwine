@@ -220,6 +220,108 @@ pub struct Lconv {
 assert_layout!(Lconv, size = 152, { narrow: 0, chars: 80, wide: 88 });
 const _: () = assert!(core::mem::align_of::<Lconv>() == 8);
 
+/// `__std_exception_data` (`vcruntime_exception.h`): `const char *_What;
+/// bool _DoFree;`. Today: vcruntime140 `std.rs` (`WHAT` 0, `DO_FREE` 8).
+/// Its writers store the two fields and leave the hole untouched, so its
+/// typed form stays field by field (rule 10's partial writes).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StdExceptionData {
+    pub what: u64,
+    pub do_free: u8,
+    /// The hole after `_DoFree`; never written.
+    pub _pad0: [u8; 7],
+}
+
+assert_layout!(StdExceptionData, size = 16, { what: 0, do_free: 8, _pad0: 9 });
+
+// minwine's own vcruntime layouts (D168, D690): the two vcruntime DLLs
+// share them, and programs reach the thread block. The literals are D168's
+// and `docs/abi.md`'s; today's code read them at the offsets named below.
+
+/// vcruntime140's per-thread exception block (D168, D690): a 24-byte heap
+/// block in its FLS slot. `__current_exception()` returns its address and
+/// `__current_exception_context()` that of `context`; vcruntime140_1 finds
+/// `chain` through the first. Today: vcruntime140 `state.rs` (`BLOCK` 24,
+/// `block() + 8`) and vcruntime-eh `eh.rs` (`b`, `b + 8`, `b + 16`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ThreadExceptionBlock {
+    /// The current exception's `EXCEPTION_RECORD *`.
+    pub current: u64,
+    /// Its `CONTEXT *`.
+    pub context: u64,
+    /// The newest [`CatchRecord`], 0 for none.
+    pub chain: u64,
+}
+
+assert_layout!(ThreadExceptionBlock, size = 24, { current: 0, context: 8, chain: 16 });
+
+/// The parameters of minwine's `STATUS_UNWIND_CONSOLIDATE` record,
+/// `ExceptionInformation[0..14]` (D168, D690). `callback` is the one ntdll
+/// calls (Windows' rule for parameter 0); the rest are vcruntime's. Today:
+/// vcruntime-eh `eh.rs` `param` (0 to 13, `COUNT` 14) and the callback's
+/// assembly (`root` at `ExceptionInformation + 8 * 4`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ConsolidationParams {
+    pub callback: u64,
+    /// minwine's tag, with the format (3 or 4) in its low byte.
+    pub tag: u64,
+    /// The exception record caught.
+    pub record: u64,
+    /// The frame the unwind stops at.
+    pub target: u64,
+    /// The root frame funclets get in RDX.
+    pub root: u64,
+    pub funclet: u64,
+    /// Where the catch object goes, 0 for none.
+    pub slot: u64,
+    /// The `CatchableType`, 0 for none.
+    pub catchable: u64,
+    pub adjectives: u64,
+    /// The state while the catch runs (an `i32`, sign-extended).
+    pub state: u64,
+    /// The FH4 continuation, 0 for none.
+    pub continuation: u64,
+    /// The target's image base.
+    pub image: u64,
+    /// The exception's `CONTEXT *`.
+    pub context: u64,
+    pub format: u64,
+}
+
+assert_layout!(ConsolidationParams, size = 112, {
+    callback: 0, tag: 8, record: 16, target: 24, root: 32, funclet: 40, slot: 48, catchable: 56,
+    adjectives: 64, state: 72, continuation: 80, image: 88, context: 96, format: 104,
+});
+
+/// A catch record (D168, D690), in the consolidation callback's frame and
+/// linked from [`ThreadExceptionBlock::chain`]. Today: `cxxeh::chain::field`
+/// (0 to 56, `SIZE` 64), which now takes its offsets from this.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CatchRecord {
+    pub next: u64,
+    /// The `EstablisherFrame` the catch's unwind stopped at.
+    pub target: u64,
+    /// The state while the catch runs (an `i32`, sign-extended).
+    pub state: u64,
+    /// The exception record the catch handles.
+    pub record: u64,
+    /// The current exception and context before the catch.
+    pub previous: u64,
+    pub previous_context: u64,
+    /// `cxxeh::chain::ACTIVE`, `UNWOUND`, or 0 once the catch returned.
+    pub status: u64,
+    /// The thrown object (0 for a structured exception).
+    pub object: u64,
+}
+
+assert_layout!(CatchRecord, size = 64, {
+    next: 0, target: 8, state: 16, record: 24, previous: 32, previous_context: 40, status: 48, object: 56,
+});
+
 // `struct tm` (`corecrt_wtime.h`): nine `int`s. Today: ucrtbase and msvcrt
 // `time.rs` `read_tm` and the per-thread `TM` slot.
 assert_layout!(Tm, size = 36, {

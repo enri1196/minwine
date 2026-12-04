@@ -18,7 +18,7 @@
 
 use core::mem::{align_of, offset_of, size_of};
 
-use crate::layout::{context, dispatcher_context, exception_record, xmm_save_area};
+use crate::layout::{context, exception_record, xmm_save_area};
 
 crate::abi_struct! {
     #[layout(size = 16, no_padding)]
@@ -255,9 +255,10 @@ crate::abi_struct! {
 crate::abi_struct! {
     #[layout(size = 0x50, no_padding)]
     /// `DISPATCHER_CONTEXT` (`winnt.h`, x64): what a language handler
-    /// gets, by address. Today: `layout::dispatcher_context`, and
-    /// `rtl::except::DispatcherContext` (these fields, with a size assert
-    /// only), which this replaces.
+    /// gets, by address. It replaced `layout::dispatcher_context` (asserted
+    /// against it until its last users, the vcruntime DLLs, moved here in
+    /// §D unit 9) and `rtl::except::DispatcherContext` (these fields, with a
+    /// size assert only).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct DispatcherContext {
@@ -427,19 +428,6 @@ const _: () = {
     assert!(offset_of!(ExceptionRecord, number_parameters) == exception_record::NUMBER_PARAMETERS);
     assert!(offset_of!(ExceptionRecord, exception_information) == exception_record::INFORMATION);
     assert!(size_of::<[u64; 15]>() == 8 * exception_record::MAXIMUM_PARAMETERS);
-
-    assert!(size_of::<DispatcherContext>() == dispatcher_context::SIZE);
-    assert!(offset_of!(DispatcherContext, control_pc) == dispatcher_context::CONTROL_PC);
-    assert!(offset_of!(DispatcherContext, image_base) == dispatcher_context::IMAGE_BASE);
-    assert!(offset_of!(DispatcherContext, function_entry) == dispatcher_context::FUNCTION_ENTRY);
-    assert!(offset_of!(DispatcherContext, establisher_frame) == dispatcher_context::ESTABLISHER_FRAME);
-    assert!(offset_of!(DispatcherContext, target_ip) == dispatcher_context::TARGET_IP);
-    assert!(offset_of!(DispatcherContext, context_record) == dispatcher_context::CONTEXT_RECORD);
-    assert!(offset_of!(DispatcherContext, language_handler) == dispatcher_context::LANGUAGE_HANDLER);
-    assert!(offset_of!(DispatcherContext, handler_data) == dispatcher_context::HANDLER_DATA);
-    assert!(offset_of!(DispatcherContext, history_table) == dispatcher_context::HISTORY_TABLE);
-    assert!(offset_of!(DispatcherContext, scope_index) == dispatcher_context::SCOPE_INDEX);
-    assert!(offset_of!(DispatcherContext, fill0) == dispatcher_context::FILL0);
 };
 
 #[cfg(test)]
@@ -498,10 +486,10 @@ mod tests {
         assert_eq!(u64_at(&b, exception_record::INFORMATION + 8 * 14), 0x10E);
 
         let d = DispatcherContext { establisher_frame: 0x3333, scope_index: 5, ..DispatcherContext::default() };
-        let mut b = [0xAAu8; dispatcher_context::SIZE];
+        let mut b = [0xAAu8; 0x50];
         d.write_to(&mut b);
-        assert_eq!(u64_at(&b, dispatcher_context::ESTABLISHER_FRAME), 0x3333);
-        assert_eq!(&b[dispatcher_context::SCOPE_INDEX..][..4], &5u32.to_le_bytes());
+        assert_eq!(u64_at(&b, 0x18), 0x3333);
+        assert_eq!(&b[0x48..][..4], &5u32.to_le_bytes());
     }
 
     #[test]

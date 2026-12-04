@@ -829,22 +829,6 @@ pub mod exception_record {
     pub const UNWIND: u32 = UNWINDING | EXIT_UNWIND;
 }
 
-/// `DISPATCHER_CONTEXT` (x64).
-pub mod dispatcher_context {
-    pub const SIZE: usize = 0x50;
-    pub const CONTROL_PC: usize = 0x00;
-    pub const IMAGE_BASE: usize = 0x08;
-    pub const FUNCTION_ENTRY: usize = 0x10;
-    pub const ESTABLISHER_FRAME: usize = 0x18;
-    pub const TARGET_IP: usize = 0x20;
-    pub const CONTEXT_RECORD: usize = 0x28;
-    pub const LANGUAGE_HANDLER: usize = 0x30;
-    pub const HANDLER_DATA: usize = 0x38;
-    pub const HISTORY_TABLE: usize = 0x40;
-    pub const SCOPE_INDEX: usize = 0x48;
-    pub const FILL0: usize = 0x4C;
-}
-
 /// `EXCEPTION_DISPOSITION`, and the filter results of `__except`.
 pub mod disposition {
     pub const CONTINUE_EXECUTION: u32 = 0;

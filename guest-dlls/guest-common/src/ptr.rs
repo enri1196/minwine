@@ -337,6 +337,11 @@ pod!(
     crt::abi::Utimbuf64,
     crt::abi::Lconv,
     crt::abi::Tm,
+    // C++ EH (the step 7 audit's §D unit 9, D690).
+    crt::abi::StdExceptionData,
+    crt::abi::ThreadExceptionBlock,
+    crt::abi::ConsolidationParams,
+    crt::abi::CatchRecord,
 );
 
 // SAFETY: an array of `Pod` values is `Pod`.
