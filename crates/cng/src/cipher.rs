@@ -26,6 +26,7 @@ use cipher::{
     ParBlocksSizeUser, StreamCipher, consts::U1, consts::U8,
 };
 use core::mem::offset_of;
+use nt_types::abi::Plain;
 
 /// `STATUS_DATA_ERROR`: a padding that does not check (r1 `pad-*-last0`).
 pub const DATA_ERROR: u32 = 0xC000_003E;
@@ -802,10 +803,36 @@ pub fn rc4_keystream(r: &mut rc4::Rc4, out: &mut [u8]) {
 
 /// The opaque blob's magic, `KSSM` (r1 `kblob-opaque-XTS-AES blob=`).
 pub const OPAQUE_MAGIC: u32 = u32::from_le_bytes(*b"KSSM");
+nt_types::abi_struct! {
+    #[layout(size = 28, no_padding, plain)]
+    /// The header of `BCRYPT_OPAQUE_KEY_BLOB`'s bytes, the "KSSM" blob: a
+    /// Windows-internal format with no SDK definition, its words as native
+    /// runs r1 and r2 print them (`kblob-opaque-*`, `kopaque-*`, D614 item
+    /// 6). RC2 adds its effective key length after it; the key bytes
+    /// follow at [`opaque_key_at`]. Parsed and built as bytes (D688 rule
+    /// 12).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct OpaqueHeader {
+        /// The blob's whole length.
+        pub length: u32 = 0,
+        /// [`OPAQUE_MAGIC`].
+        pub magic: u32 = 4,
+        /// 0x0001_0000 (the version) with the algorithm's number.
+        pub version_alg: u32 = 8,
+        /// The chaining mode; XTS-AES's data unit; 0 for RC4 and
+        /// CHACHA20_POLY1305.
+        pub mode: u32 = 12,
+        pub block: u32 = 16,
+        pub strength: u32 = 20,
+        pub key_len: u32 = 24,
+    }
+}
+
 /// The opaque blob's header: length, magic, version and algorithm, the
 /// mode (XTS-AES: the data unit), block length, key strength, key length;
 /// RC2 adds its effective key length.
-pub const OPAQUE_HEADER: usize = 28;
+pub const OPAQUE_HEADER: usize = OpaqueHeader::SIZE;
 
 /// Each algorithm's opaque blob as r2 prints it (`kopaque-*`, D614 item 6):
 /// its algorithm number, total size and where its key bytes start. The
@@ -829,14 +856,6 @@ pub fn opaque_size(c: Cipher, _key_len: u32) -> Option<u32> {
     Some(opaque_layout(c).1 as u32)
 }
 
-fn put32(out: &mut [u8], at: usize, v: u32) {
-    out[at..at + 4].copy_from_slice(&v.to_le_bytes());
-}
-
-fn get32(b: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
-}
-
 /// Does the opaque blob of `c` carry the key's IV, in its last block length
 /// bytes? The block ciphers' blobs do (r3 `kopiv-AES-CBC-set ...
 /// blob=...a0a1a2a3...af`, `kopiv-3DES-CBC-set`, D615 item 2); RC4's,
@@ -858,26 +877,32 @@ pub fn opaque_write(k: &Key, key: &[u8], iv: &[u8; 16], out: &mut [u8]) {
     let (id, size, at) = opaque_layout(c);
     out.fill(0);
     let n = key.len() as u32;
-    let word = match c {
+    let mode = match c {
         Cipher::Xts => k.unit,
         Cipher::Rc4 | Cipher::ChaCha => 0,
         _ => k.mode,
     };
-    for (i, w) in
-        [size as u32, OPAQUE_MAGIC, 0x0001_0000 | id, word, c.block(), c.strength(n, k.effective), n].iter().enumerate()
-    {
-        put32(out, 4 * i, *w);
-    }
+    let h = OpaqueHeader {
+        length: size as u32,
+        magic: OPAQUE_MAGIC,
+        version_alg: 0x0001_0000 | id,
+        mode,
+        block: c.block(),
+        strength: c.strength(n, k.effective),
+        key_len: n,
+    };
+    h.write_to(out);
     if c == Cipher::Rc2 {
-        put32(out, 28, k.effective);
+        k.effective.write_to(&mut out[OPAQUE_HEADER..]);
     }
     out[at..at + key.len()].copy_from_slice(key);
     match c {
         Cipher::Desx => out[52..68].copy_from_slice(&key[8..24]),
         Cipher::Aes => {
+            // Two words of Windows' AES key schedule (r2 `kopaque-AES-*`).
             let rounds = n / 4 + 6;
-            put32(out, 528, 16 * rounds);
-            put32(out, 532, 32 * rounds);
+            (16 * rounds).write_to(&mut out[528..]);
+            (32 * rounds).write_to(&mut out[532..]);
         }
         Cipher::Rc4 => out[352] = 1,
         _ => {}
@@ -908,24 +933,28 @@ pub struct Opaque {
 /// [`opaque_key_at`].
 pub fn opaque_parse(c: Cipher, blob: &[u8]) -> Result<Opaque, u32> {
     let (id, size, at) = opaque_layout(c);
-    if blob.len() != size
-        || get32(blob, 0) as usize != size
-        || get32(blob, 4) != OPAQUE_MAGIC
-        || get32(blob, 8) != 0x0001_0000 | id
-        || get32(blob, 16) != c.block()
-    {
-        return Err(INVALID_PARAMETER);
-    }
-    let key_len = get32(blob, 24);
+    let h = match OpaqueHeader::read_from(blob) {
+        Some(h)
+            if blob.len() == size
+                && h.length as usize == size
+                && h.magic == OPAQUE_MAGIC
+                && h.version_alg == 0x0001_0000 | id
+                && h.block == c.block() =>
+        {
+            h
+        }
+        _ => return Err(INVALID_PARAMETER),
+    };
+    let key_len = h.key_len;
     if key_len as usize > size - at || c.import_len(key_len) != Ok(key_len) {
         return Err(INVALID_PARAMETER);
     }
-    let unit = if c == Cipher::Xts { get32(blob, 12) } else { 0 };
+    let unit = if c == Cipher::Xts { h.mode } else { 0 };
     if !unit.is_multiple_of(16) {
         return Err(INVALID_PARAMETER);
     }
     let effective = if c == Cipher::Rc2 {
-        let e = get32(blob, 28);
+        let e = u32::read_from(&blob[OPAQUE_HEADER..]).unwrap_or(0);
         if !(16..=1024).contains(&e) {
             return Err(INVALID_PARAMETER);
         }

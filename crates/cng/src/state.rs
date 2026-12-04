@@ -9,6 +9,7 @@ use crate::open::flags;
 use crate::prop::{Answer, Prop};
 use crate::status::*;
 use crate::tables::{self, ALGS, Value};
+use nt_types::abi::Plain;
 
 /// The chaining modes, by their property values; a state's `mode` is an
 /// index into this list plus one (0: none).
@@ -349,12 +350,8 @@ impl State {
     /// computes on a curve chosen at run time, so minwine answers
     /// `STATUS_NOT_IMPLEMENTED` there (D616 item 6's blocker, D625 item 2).
     pub fn set_params(&self, b: &[u8]) -> Result<Change, u32> {
-        if b.len() < 28 {
-            return Err(NOT_SUPPORTED);
-        }
-        let w = |i: usize| u64::from(u32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]]));
-        let len = 28 + 5 * w(3) + w(4) + w(5) + w(6);
-        if w(0) != 1 || len != b.len() as u64 {
+        let Some(h) = curves::EccParameterHeader::read_from(b) else { return Err(NOT_SUPPORTED) };
+        if h.version != 1 || h.blob_len() != b.len() as u64 {
             return Err(NOT_SUPPORTED);
         }
         let c = MODELLED.iter().position(|c| c.params == Some(b)).ok_or(NOT_IMPLEMENTED)?;

@@ -26,6 +26,41 @@
 //! field and a 21-byte order; secP224k1: 28 and 29) have an order one byte
 //! longer than the field, so their header's two lengths differ.
 
+use nt_types::abi::Plain;
+
+nt_types::abi_struct! {
+    #[layout(size = 28, no_padding, plain)]
+    /// `BCRYPT_ECC_PARAMETER_HEADER` (the SDK's `bcrypt.h` as
+    /// microsoft/win32metadata republishes it, D618; mingw-w64 has only
+    /// `BCRYPT_ECCFULLKEY_BLOB`, the same words after a magic): the head of
+    /// an `ECCParameters` blob, then p, a, b, Gx, Gy (`cbFieldLength` each),
+    /// n (`cbSubgroupOrder`), the cofactor (`cbCofactor`) and the seed
+    /// (`cbSeed`). A blob header (D688 rule 12), parsed as bytes.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct EccParameterHeader {
+        /// `BCRYPT_ECC_PARAMETERS_VERSION_V1`, 1.
+        pub version: u32 = 0,
+        pub curve_type: u32 = 4,
+        pub curve_generation_alg_id: u32 = 8,
+        pub cb_field_length: u32 = 12,
+        pub cb_subgroup_order: u32 = 16,
+        pub cb_cofactor: u32 = 20,
+        pub cb_seed: u32 = 24,
+    }
+}
+
+impl EccParameterHeader {
+    /// The length of the blob this header heads.
+    pub fn blob_len(&self) -> u64 {
+        Self::SIZE as u64
+            + 5 * u64::from(self.cb_field_length)
+            + u64::from(self.cb_subgroup_order)
+            + u64::from(self.cb_cofactor)
+            + u64::from(self.cb_seed)
+    }
+}
+
 /// The curves minwine computes on, each over its RustCrypto crate (D617,
 /// D624 item 3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -2,6 +2,8 @@
 //! `m9_bcrypt_probe` asks every handle for) and how an answer is written
 //! into the caller's buffer.
 
+use nt_types::abi::Plain;
+
 /// A property name `BCryptGetProperty` and `BCryptSetProperty` know. Names
 /// compare exactly (D574 item 3, `props-neg-name-*`): another case or a
 /// trailing space is an unknown property.
@@ -152,6 +154,71 @@ impl Prop {
     }
 }
 
+nt_types::abi_struct! {
+    #[layout(size = 12, no_padding, plain)]
+    /// `BCRYPT_KEY_LENGTHS_STRUCT` (mingw-w64's `bcrypt.h`), also
+    /// `BCRYPT_AUTH_TAG_LENGTHS_STRUCT`: an [`Answer::Triple`]. Built as
+    /// bytes (D688 rule 12); bcrypt.dll copies them to the program.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct KeyLengthsStruct {
+        pub min_length: u32 = 0,
+        pub max_length: u32 = 4,
+        pub increment: u32 = 8,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// `BCRYPT_MULTI_OBJECT_LENGTH_STRUCT` (mingw-w64's `bcrypt.h`): an
+    /// [`Answer::Pair`], built as bytes.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MultiObjectLengthStruct {
+        pub cb_per_object: u32 = 0,
+        pub cb_per_element: u32 = 4,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 16, plain)]
+    /// `BCRYPT_ECC_CURVE_NAMES` (mingw-w64's `bcrypt.h`): the head of an
+    /// [`Answer::Curves`] block, built as bytes. `names` points into the
+    /// same block, at the array of name pointers right after this head
+    /// (D574 item 3, `arr-off:16`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct EccCurveNames {
+        pub count: u32 = 0,
+        pub names: u64 = 8,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 16, plain)]
+    /// `BCRYPT_OID_LIST` (mingw-w64's `bcrypt.h`): the head of an
+    /// [`Answer::Oids`] block, built as bytes; `oids` points at the array
+    /// of [`Oid`]s right after it.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct OidList {
+        pub count: u32 = 0,
+        pub oids: u64 = 8,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 16, plain)]
+    /// `BCRYPT_OID` (mingw-w64's `bcrypt.h`): one entry of an [`OidList`],
+    /// its bytes in the same block.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Oid {
+        pub cb_oid: u32 = 0,
+        pub pb_oid: u64 = 8,
+    }
+}
+
 /// An answer of `BCryptGetProperty`: its size, and the bytes written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Answer {
@@ -163,10 +230,14 @@ pub enum Answer {
     Spelled(&'static str, u32),
     /// A handle value.
     Handle(u64),
+    /// A [`KeyLengthsStruct`]: minimum, maximum, increment.
     Triple([u32; 3]),
+    /// A [`MultiObjectLengthStruct`]: per object, per element.
     Pair([u32; 2]),
     Dwords(&'static [u32]),
+    /// An [`EccCurveNames`] block.
     Curves(&'static [&'static str]),
+    /// An [`OidList`] block.
     Oids(&'static [&'static [u8]], u32),
     Bytes(&'static [u8]),
 }
@@ -201,12 +272,15 @@ impl Answer {
             Answer::Str(_, n) => n,
             Answer::Spelled(s, _) => wide(s),
             Answer::Handle(_) => 8,
-            Answer::Triple(_) => 12,
-            Answer::Pair(_) => 8,
+            Answer::Triple(_) => KeyLengthsStruct::SIZE as u32,
+            Answer::Pair(_) => MultiObjectLengthStruct::SIZE as u32,
             Answer::Dwords(d) => 4 * d.len() as u32,
-            Answer::Curves(c) => 16 + 8 * c.len() as u32 + c.iter().map(|s| wide(s)).sum::<u32>(),
+            Answer::Curves(c) => {
+                (EccCurveNames::SIZE + u64::SIZE * c.len()) as u32 + c.iter().map(|s| wide(s)).sum::<u32>()
+            }
             Answer::Oids(o, outside) => {
-                16 + 16 * (o.len() as u32 + outside) + o.iter().map(|b| b.len() as u32).sum::<u32>()
+                (OidList::SIZE + Oid::SIZE * (o.len() + outside as usize)) as u32
+                    + o.iter().map(|b| b.len() as u32).sum::<u32>()
             }
             Answer::Bytes(b) => b.len() as u32,
         }
@@ -233,26 +307,32 @@ impl Answer {
                 }
             }
             Answer::Handle(h) => put(out, 0, &h.to_le_bytes()),
-            Answer::Triple(t) => t.iter().enumerate().for_each(|(i, v)| put(out, 4 * i, &v.to_le_bytes())),
-            Answer::Pair(p) => p.iter().enumerate().for_each(|(i, v)| put(out, 4 * i, &v.to_le_bytes())),
+            Answer::Triple([min_length, max_length, increment]) => {
+                KeyLengthsStruct { min_length, max_length, increment }.write_to(out)
+            }
+            Answer::Pair([cb_per_object, cb_per_element]) => {
+                MultiObjectLengthStruct { cb_per_object, cb_per_element }.write_to(out)
+            }
             Answer::Dwords(d) => d.iter().enumerate().for_each(|(i, v)| put(out, 4 * i, &v.to_le_bytes())),
             Answer::Curves(c) => {
-                put(out, 0, &(c.len() as u32).to_le_bytes());
-                put(out, 8, &(base + 16).to_le_bytes());
-                let mut s = 16 + 8 * c.len();
+                // The head, the name pointers after it, then the names.
+                let array = EccCurveNames::SIZE;
+                EccCurveNames { count: c.len() as u32, names: base + array as u64 }.write_to(out);
+                let mut s = array + u64::SIZE * c.len();
                 for (i, name) in c.iter().enumerate() {
-                    put(out, 16 + 8 * i, &(base + s as u64).to_le_bytes());
+                    (base + s as u64).write_to(&mut out[array + u64::SIZE * i..]);
                     s = put_wide(out, s, name);
                 }
             }
             Answer::Oids(o, outside) => {
+                // The head, the entries after it, then the OIDs' bytes.
                 let count = o.len() + outside as usize;
-                put(out, 0, &(count as u32).to_le_bytes());
-                put(out, 8, &(base + 16).to_le_bytes());
-                let mut d = 16 + 16 * count;
+                let array = OidList::SIZE;
+                OidList { count: count as u32, oids: base + array as u64 }.write_to(out);
+                let mut d = array + Oid::SIZE * count;
                 for (i, oid) in o.iter().enumerate() {
-                    put(out, 16 + 16 * i, &(oid.len() as u32).to_le_bytes());
-                    put(out, 24 + 16 * i, &(base + d as u64).to_le_bytes());
+                    Oid { cb_oid: oid.len() as u32, pb_oid: base + d as u64 }
+                        .write_to(&mut out[array + Oid::SIZE * i..]);
                     put(out, d, oid);
                     d += oid.len();
                 }

@@ -38,8 +38,19 @@ use crate::state::State;
 use crate::status::*;
 use crate::tables::{self, ALGS};
 use alloc::vec::Vec;
+use nt_types::abi::Plain;
 
 pub use rng::Rng;
+
+/// A blob header's bytes appended to `out`: how this module's key blobs
+/// are built (D688 rule 12: header structs written through [`Plain`], and
+/// read back with [`Plain::read_from`], never views of the program's
+/// buffer).
+pub(crate) fn push_header<T: Plain>(out: &mut Vec<u8>, header: T) {
+    let at = out.len();
+    out.resize(at + T::SIZE, 0);
+    header.write_to(&mut out[at..]);
+}
 
 /// `NTE_BAD_DATA`: a malformed key blob (r1 `rsablob-malformed-public cb23=0x80090005`).
 pub const NTE_BAD_DATA: u32 = 0x8009_0005;

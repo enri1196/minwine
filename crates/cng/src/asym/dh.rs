@@ -18,24 +18,47 @@ use super::{Rng, Stage, ffdhe};
 use crate::status::*;
 use alloc::vec::Vec;
 use crypto_bigint::BoxedUint;
+use nt_types::abi::Plain;
 
 pub const DHPB: u32 = 0x4250_4844;
 pub const DHPV: u32 = 0x5650_4844;
 /// `BCRYPT_DH_PARAMETERS_MAGIC`.
 pub const DHPM: u32 = 0x4D50_4844;
+nt_types::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// `BCRYPT_DH_KEY_BLOB` (mingw-w64's `bcrypt.h`): the header of a DH key
+    /// blob, p, g, y (and x) after it. A blob header (D688 rule 12), parsed
+    /// and built as bytes.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DhKeyBlob {
+        pub magic: u32 = 0,
+        pub cb_key: u32 = 4,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 12, no_padding, plain)]
+    /// `BCRYPT_DH_PARAMETER_HEADER` (mingw-w64's `bcrypt.h`): the header of
+    /// a `DHParameters` blob, p and g after it; parsed and built as bytes.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DhParameterHeader {
+        pub cb_length: u32 = 0,
+        pub magic: u32 = 4,
+        pub cb_key_length: u32 = 8,
+    }
+}
+
 /// `sizeof(BCRYPT_DH_KEY_BLOB)`.
-pub const HEADER: usize = 8;
+pub const HEADER: usize = DhKeyBlob::SIZE;
 /// `sizeof(BCRYPT_DH_PARAMETER_HEADER)`.
-pub const PARAM_HEADER: usize = 12;
+pub const PARAM_HEADER: usize = DhParameterHeader::SIZE;
 
 /// The lengths generation takes (r1 `gen-lengths-DH`: 0, or 512 to 4096
 /// bits in steps of 8).
 pub fn length_ok(bits: u32) -> bool {
     bits == 0 || ((512..=4096).contains(&bits) && bits.is_multiple_of(8))
-}
-
-fn word(b: &[u8], i: usize) -> u32 {
-    u32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]])
 }
 
 /// The integers of stored material (a key blob, or a pending key's
@@ -51,13 +74,11 @@ pub struct Parts<'a> {
 
 /// The parts of stored `material`.
 pub fn parts(m: &[u8]) -> Result<Parts<'_>, u32> {
-    if m.len() < HEADER {
-        return Err(INVALID_HANDLE);
-    }
-    let (start, cb, n) = match word(m, 0) {
-        DHPB => (HEADER, word(m, 1) as usize, 3),
-        DHPV => (HEADER, word(m, 1) as usize, 4),
-        _ if m.len() >= PARAM_HEADER && word(m, 1) == DHPM => (PARAM_HEADER, word(m, 2) as usize, 2),
+    let h = DhKeyBlob::read_from(m).ok_or(INVALID_HANDLE)?;
+    let (start, cb, n) = match (h.magic, DhParameterHeader::read_from(m)) {
+        (DHPB, _) => (HEADER, h.cb_key as usize, 3),
+        (DHPV, _) => (HEADER, h.cb_key as usize, 4),
+        (_, Some(ph)) if ph.magic == DHPM => (PARAM_HEADER, ph.cb_key_length as usize, 2),
         _ => return Err(INVALID_HANDLE),
     };
     if m.len() != start + n * cb {
@@ -84,11 +105,9 @@ pub fn parts(m: &[u8]) -> Result<Parts<'_>, u32> {
 ///   (`x-changed=0x0`), and is kept as given; on RFC 7919's, validation
 ///   checks x < q and y = g^x (r4, below).
 pub fn import(private: bool, input: &[u8], validate: bool) -> Result<(u32, Stage, Vec<u8>), u32> {
-    if input.len() < HEADER {
-        return Err(INVALID_PARAMETER);
-    }
-    let magic = word(input, 0);
-    let cb = word(input, 1) as u64;
+    let Some(h) = DhKeyBlob::read_from(input) else { return Err(INVALID_PARAMETER) };
+    let magic = h.magic;
+    let cb = u64::from(h.cb_key);
     let n = if private { 4 } else { 3 };
     let want = if private { DHPV } else { DHPB };
     if magic != want || !(64..=512).contains(&cb) || input.len() as u64 != HEADER as u64 + n * cb {
@@ -139,8 +158,7 @@ pub fn export(m: &[u8], private: bool) -> Result<Vec<u8>, u32> {
         return Err(INVALID_PARAMETER);
     }
     let mut out = Vec::with_capacity(HEADER + 4 * p.cb);
-    out.extend_from_slice(&(if private { DHPV } else { DHPB }).to_le_bytes());
-    out.extend_from_slice(&(p.cb as u32).to_le_bytes());
+    super::push_header(&mut out, DhKeyBlob { magic: if private { DHPV } else { DHPB }, cb_key: p.cb as u32 });
     out.extend_from_slice(p.p);
     out.extend_from_slice(p.g);
     out.extend_from_slice(y);
@@ -162,9 +180,8 @@ pub fn parameters(m: &[u8]) -> Result<Vec<u8>, u32> {
 fn param_blob(p: &[u8], g: &[u8]) -> Vec<u8> {
     let cb = p.len();
     let mut out = Vec::with_capacity(PARAM_HEADER + 2 * cb);
-    out.extend_from_slice(&((PARAM_HEADER + 2 * cb) as u32).to_le_bytes());
-    out.extend_from_slice(&DHPM.to_le_bytes());
-    out.extend_from_slice(&(cb as u32).to_le_bytes());
+    let h = DhParameterHeader { cb_length: (PARAM_HEADER + 2 * cb) as u32, magic: DHPM, cb_key_length: cb as u32 };
+    super::push_header(&mut out, h);
     out.extend_from_slice(p);
     out.extend_from_slice(g);
     out
@@ -185,10 +202,11 @@ pub fn set_parameters(bits: u32, input: &[u8]) -> Result<(u32, Vec<u8>), u32> {
     if input.len() < PARAM_HEADER + 2 * key_cb {
         return Err(BUFFER_TOO_SMALL);
     }
-    if word(input, 1) != DHPM {
+    let Some(h) = DhParameterHeader::read_from(input) else { return Err(BUFFER_TOO_SMALL) };
+    if h.magic != DHPM {
         return Err(INVALID_PARAMETER);
     }
-    let cb = word(input, 2) as usize;
+    let cb = h.cb_key_length as usize;
     if (bits != 0 && cb != key_cb) || !length_ok(8 * cb as u32) || cb == 0 {
         return Err(INVALID_PARAMETER);
     }
@@ -273,8 +291,7 @@ pub fn generate(bits: u32, params: Option<&[u8]>, rng: &mut Rng) -> Result<Vec<u
     let xb = be(&x, cb);
     let y = be(&pow_mod(&g, &xb, &pm), cb);
     let mut m = Vec::with_capacity(HEADER + 4 * cb);
-    m.extend_from_slice(&DHPV.to_le_bytes());
-    m.extend_from_slice(&(cb as u32).to_le_bytes());
+    super::push_header(&mut m, DhKeyBlob { magic: DHPV, cb_key: cb as u32 });
     m.extend_from_slice(&p);
     m.extend_from_slice(&g);
     m.extend_from_slice(&y);

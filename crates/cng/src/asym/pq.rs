@@ -28,6 +28,7 @@ use alloc::vec::Vec;
 use ml_dsa::signature::Keypair;
 use ml_dsa::{MlDsa44, MlDsa65, MlDsa87, MlDsaParams};
 use ml_kem::{Decapsulate, KeyExport, MlKem512, MlKem768, MlKem1024};
+use nt_types::abi::Plain;
 use zeroize::Zeroize;
 
 /// A parameter set (r1 `gen-pset-*`, `pqblob-*-layout pset=`).
@@ -166,8 +167,25 @@ pub mod magic {
     // The composite blobs' magics are `composite::magic`'s.
 }
 
+nt_types::abi_struct! {
+    #[layout(size = 12, no_padding, plain)]
+    /// `BCRYPT_PQDSA_KEY_BLOB` and `BCRYPT_MLKEM_KEY_BLOB` (the SDK's
+    /// `bcrypt.h` as microsoft/win32metadata republishes it, D618; mingw-w64
+    /// has neither): dwMagic, cbParameterSet, cbKey, then the parameter
+    /// set's UTF-16 name and the key (r1 `pqblob-*-layout`). The composite
+    /// blobs have the same header. A blob header (D688 rule 12): built by
+    /// [`write_blob`] and parsed by [`blob_lengths`] as bytes.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PqKeyBlob {
+        pub magic: u32 = 0,
+        pub cb_parameter_set: u32 = 4,
+        pub cb_key: u32 = 8,
+    }
+}
+
 /// `sizeof(BCRYPT_PQDSA_KEY_BLOB)` (dwMagic, cbParameterSet, cbKey).
-pub const HEADER: usize = 12;
+pub const HEADER: usize = PqKeyBlob::SIZE;
 
 /// The status a parameter set name the family does not know answers:
 /// ML-DSA `STATUS_INVALID_PARAMETER` (r1 `gen-pset-mldsa-768 set=0xc000000d`,
@@ -411,9 +429,7 @@ pub(crate) fn write_blob(mg: u32, set: &str, key: &[u8]) -> Result<Vec<u8>, u32>
     let cps = 2 * (name.len() + 1);
     let mut v = Vec::new();
     v.try_reserve_exact(HEADER + cps + key.len()).map_err(|_| NO_MEMORY)?;
-    v.extend_from_slice(&mg.to_le_bytes());
-    v.extend_from_slice(&(cps as u32).to_le_bytes());
-    v.extend_from_slice(&(key.len() as u32).to_le_bytes());
+    super::push_header(&mut v, PqKeyBlob { magic: mg, cb_parameter_set: cps as u32, cb_key: key.len() as u32 });
     for &c in name.iter().chain(&[0]) {
         v.extend_from_slice(&u16::from(c).to_le_bytes());
     }
@@ -447,8 +463,17 @@ pub(crate) fn check_public(s: Set, public: &[u8]) -> Result<(), u32> {
     })
 }
 
-fn word(b: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
+/// The lengths (cbParameterSet, cbKey) of an imported blob `input` with the
+/// header's magic `mg`: an input shorter than the header, another magic, or
+/// one shorter than the header's lengths is `STATUS_INVALID_PARAMETER`
+/// (ML-DSA's, ML-KEM's and the composite blobs alike).
+pub(crate) fn blob_lengths(input: &[u8], mg: u32) -> Result<(usize, usize), u32> {
+    let h = PqKeyBlob::read_from(input).filter(|h| h.magic == mg).ok_or(INVALID_PARAMETER)?;
+    let (cps, ck) = (h.cb_parameter_set as usize, h.cb_key as usize);
+    if (input.len() as u64) < HEADER as u64 + cps as u64 + ck as u64 {
+        return Err(INVALID_PARAMETER);
+    }
+    Ok((cps, ck))
 }
 
 /// `BCryptImportKeyPair` of blob `b` into an ML-DSA or ML-KEM handle (r1
@@ -477,14 +502,7 @@ fn word(b: &[u8], at: usize) -> u32 {
 /// none).
 pub fn import(f: Family, b: Blob, input: &[u8]) -> Result<(Set, Stage, Vec<u8>), u32> {
     let (k, mg) = kind(f, b)?;
-    if input.len() < HEADER || word(input, 0) != mg {
-        return Err(INVALID_PARAMETER);
-    }
-    let cps = word(input, 4) as usize;
-    let ck = word(input, 8) as usize;
-    if (input.len() as u64) < HEADER as u64 + cps as u64 + ck as u64 {
-        return Err(INVALID_PARAMETER);
-    }
+    let (cps, ck) = blob_lengths(input, mg)?;
     let name = &input[HEADER..HEADER + cps];
     let s = parameter_set(f, cps, |i| {
         if 2 * i + 1 < name.len() { u16::from_le_bytes([name[2 * i], name[2 * i + 1]]) } else { 0xFFFF }

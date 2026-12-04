@@ -22,6 +22,7 @@ extern crate alloc;
 use super::{NTE_BAD_DATA, NTE_NOT_SUPPORTED, dh, dsa, rsa};
 use crate::status::*;
 use alloc::vec::Vec;
+use nt_types::abi::Plain;
 use zeroize::Zeroize;
 
 /// `NTE_BUFFER_TOO_SMALL`: a CAPI name's short buffer (r1
@@ -55,13 +56,89 @@ const DSS2: u32 = 0x3253_5344;
 const DSS3: u32 = 0x3353_5344;
 const DSS4: u32 = 0x3453_5344;
 
-fn header(out: &mut Vec<u8>, private: bool, version: u8, alg: u32) {
-    out.extend_from_slice(&[if private { PRIVATEKEYBLOB } else { PUBLICKEYBLOB }, version, 0, 0]);
-    out.extend_from_slice(&alg.to_le_bytes());
+// The CryptoAPI blob headers (mingw-w64's `wincrypt.h`), parsed and built
+// as bytes (D688 rule 12).
+
+nt_types::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// `BLOBHEADER` (`PUBLICKEYSTRUC`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BlobHeader {
+        pub b_type: u8 = 0,
+        pub b_version: u8 = 1,
+        pub reserved: u16 = 2,
+        pub ai_key_alg: u32 = 4,
+    }
 }
 
-fn dword(out: &mut Vec<u8>, v: u32) {
-    out.extend_from_slice(&v.to_le_bytes());
+nt_types::abi_struct! {
+    #[layout(size = 12, no_padding, plain)]
+    /// `RSAPUBKEY`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RsaPubKey {
+        pub magic: u32 = 0,
+        pub bitlen: u32 = 4,
+        pub pubexp: u32 = 8,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// `DSSPUBKEY` (`DHPUBKEY`, `_PUBKEY`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PubKey {
+        pub magic: u32 = 0,
+        pub bitlen: u32 = 4,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 24, no_padding, plain)]
+    /// `DSSSEED`: the counter little-endian, the seed reversed.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DssSeed {
+        pub counter: u32 = 0,
+        pub seed: [u8; 20] = 4,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 40, no_padding, plain)]
+    /// `DHPUBKEY_VER3` and `DSSPUBKEY_VER3` (`_PUBKEYVER3`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PubKeyVer3 {
+        pub magic: u32 = 0,
+        pub bitlen_p: u32 = 4,
+        pub bitlen_q: u32 = 8,
+        pub bitlen_j: u32 = 12,
+        pub dss_seed: DssSeed = 16,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 44, no_padding, plain)]
+    /// `DHPRIVKEY_VER3` and `DSSPRIVKEY_VER3` (`_PRIVKEYVER3`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PrivKeyVer3 {
+        pub magic: u32 = 0,
+        pub bitlen_p: u32 = 4,
+        pub bitlen_q: u32 = 8,
+        pub bitlen_j: u32 = 12,
+        pub bitlen_x: u32 = 16,
+        pub dss_seed: DssSeed = 20,
+    }
+}
+
+/// The `BLOBHEADER` of a public or private blob.
+fn header(out: &mut Vec<u8>, private: bool, version: u8, alg: u32) {
+    let b_type = if private { PRIVATEKEYBLOB } else { PUBLICKEYBLOB };
+    super::push_header(out, BlobHeader { b_type, b_version: version, reserved: 0, ai_key_alg: alg });
 }
 
 /// Big-endian `be` little-endian at `width` bytes, or `None` if it does not
@@ -96,10 +173,6 @@ fn be_of(le: &[u8], width: usize) -> Option<Vec<u8>> {
     Some(out)
 }
 
-fn word(b: &[u8], o: usize) -> u32 {
-    u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
-}
-
 /// A reader over an input blob that refuses to run past it.
 struct Reader<'a> {
     b: &'a [u8],
@@ -113,8 +186,9 @@ impl<'a> Reader<'a> {
         Some(s)
     }
 
-    fn dword(&mut self) -> Option<u32> {
-        self.take(4).map(|b| word(b, 0))
+    /// The header `T` next.
+    fn header<T: Plain>(&mut self) -> Option<T> {
+        self.take(T::SIZE).and_then(T::read_from)
     }
 
     fn done(&self) -> bool {
@@ -135,18 +209,17 @@ impl<'a> Reader<'a> {
 pub fn rsa_export(material: &[u8], private: bool, sign_only: bool) -> Result<Vec<u8>, u32> {
     let form = if private { rsa::Form::Full } else { rsa::Form::Public };
     let mut blob = rsa::export(material, form)?;
-    let r = rsa_layout(&blob, private);
+    let alg = if sign_only { CALG_RSA_SIGN } else { CALG_RSA_KEYX };
+    let r = rsa_layout(&blob, private, alg);
     blob.zeroize();
-    r.map(|mut v| {
-        let alg = if sign_only { CALG_RSA_SIGN } else { CALG_RSA_KEYX };
-        v[4..8].copy_from_slice(&alg.to_le_bytes());
-        v
-    })
+    r
 }
 
-fn rsa_layout(blob: &[u8], private: bool) -> Result<Vec<u8>, u32> {
-    let w = |i: usize| word(blob, 4 * i) as usize;
-    let (bits, ce, cm, cp, cq) = (w(1), w(2), w(3), w(4), w(5));
+fn rsa_layout(blob: &[u8], private: bool, alg: u32) -> Result<Vec<u8>, u32> {
+    let h = rsa::BCryptRsaKeyBlob::read_from(blob).ok_or(INVALID_HANDLE)?;
+    let bits = h.bit_length as usize;
+    let (ce, cm, cp, cq) =
+        (h.cb_public_exp as usize, h.cb_modulus as usize, h.cb_prime1 as usize, h.cb_prime2 as usize);
     let mut o = rsa::HEADER;
     let mut next = |n: usize| {
         let s = &blob[o..o + n];
@@ -155,13 +228,14 @@ fn rsa_layout(blob: &[u8], private: bool) -> Result<Vec<u8>, u32> {
     };
     let e = next(ce);
     let n = next(cm);
-    let exp = le(e, 4).ok_or(NTE_NOT_SUPPORTED)?;
+    let exp = le(e, 4).and_then(|v| u32::read_from(&v)).ok_or(NTE_NOT_SUPPORTED)?;
     let (b8, b16) = (bits.div_ceil(8), bits.div_ceil(16));
     let mut out = Vec::new();
-    header(&mut out, private, 2, CALG_RSA_KEYX);
-    dword(&mut out, if private { RSA2 } else { RSA1 });
-    dword(&mut out, bits as u32);
-    out.extend_from_slice(&exp);
+    header(&mut out, private, 2, alg);
+    super::push_header(
+        &mut out,
+        RsaPubKey { magic: if private { RSA2 } else { RSA1 }, bitlen: bits as u32, pubexp: exp },
+    );
     push_le(&mut out, n, b8)?;
     if private {
         let (p, q) = (next(cp), next(cq));
@@ -184,14 +258,13 @@ fn rsa_layout(blob: &[u8], private: bool) -> Result<Vec<u8>, u32> {
 /// equivalent, for [`rsa::import`].
 pub fn rsa_import(input: &[u8]) -> Result<Vec<u8>, u32> {
     let mut r = Reader { b: input, o: 0 };
-    let hdr = r.take(8).ok_or(NTE_BAD_DATA)?;
-    let alg = word(hdr, 4);
-    if hdr[0] != PRIVATEKEYBLOB || hdr[1] != 2 || !matches!(alg, CALG_RSA_KEYX | CALG_RSA_SIGN) {
+    let hdr: BlobHeader = r.header().ok_or(NTE_BAD_DATA)?;
+    if hdr.b_type != PRIVATEKEYBLOB || hdr.b_version != 2 || !matches!(hdr.ai_key_alg, CALG_RSA_KEYX | CALG_RSA_SIGN) {
         return Err(NTE_BAD_DATA);
     }
-    let (magic, bits, exp) = (r.dword(), r.dword(), r.take(4));
-    let (Some(RSA2), Some(bits), Some(exp)) = (magic, bits, exp) else { return Err(NTE_BAD_DATA) };
-    let bits = bits as usize;
+    let Some(RsaPubKey { magic: RSA2, bitlen, pubexp }) = r.header() else { return Err(NTE_BAD_DATA) };
+    let exp = pubexp.to_le_bytes();
+    let bits = bitlen as usize;
     let (b8, b16) = (bits.div_ceil(8), bits.div_ceil(16));
     if bits == 0 || bits > 16384 {
         return Err(NTE_BAD_DATA);
@@ -204,7 +277,7 @@ pub fn rsa_import(input: &[u8]) -> Result<Vec<u8>, u32> {
     if !r.done() {
         return Err(NTE_BAD_DATA);
     }
-    let e = be_of(exp, 4).ok_or(NTE_BAD_DATA)?;
+    let e = be_of(&exp, 4).ok_or(NTE_BAD_DATA)?;
     let e: Vec<u8> = e.iter().skip_while(|&&b| b == 0).copied().collect();
     if e.is_empty() {
         return Err(NTE_BAD_DATA);
@@ -213,9 +286,15 @@ pub fn rsa_import(input: &[u8]) -> Result<Vec<u8>, u32> {
     let mut pv = be_of(p, b16).ok_or(NTE_BAD_DATA)?;
     let mut qv = be_of(q, b16).ok_or(NTE_BAD_DATA)?;
     let mut out = Vec::new();
-    for v in [RSA2, bits as u32, e.len() as u32, n.len() as u32, pv.len() as u32, qv.len() as u32] {
-        dword(&mut out, v);
-    }
+    let h = rsa::BCryptRsaKeyBlob {
+        magic: RSA2,
+        bit_length: bits as u32,
+        cb_public_exp: e.len() as u32,
+        cb_modulus: n.len() as u32,
+        cb_prime1: pv.len() as u32,
+        cb_prime2: qv.len() as u32,
+    };
+    super::push_header(&mut out, h);
     out.extend_from_slice(&e);
     out.extend_from_slice(&n);
     out.extend_from_slice(&pv);
@@ -243,15 +322,14 @@ pub fn dh_export(material: &[u8], private: bool) -> Result<Vec<u8>, u32> {
     let bits = 8 * p.cb as u32;
     let mut out = Vec::new();
     header(&mut out, private, 3, CALG_DH_SF);
-    dword(&mut out, if private { DH4 } else { DH3 });
-    for v in [bits, 0, 0] {
-        dword(&mut out, v);
-    }
+    // A DH key has no q: no seed.
+    let dss_seed = DssSeed { counter: 0xFFFF_FFFF, seed: [0; 20] };
     if private {
-        dword(&mut out, bits);
+        let h = PrivKeyVer3 { magic: DH4, bitlen_p: bits, bitlen_q: 0, bitlen_j: 0, bitlen_x: bits, dss_seed };
+        super::push_header(&mut out, h);
+    } else {
+        super::push_header(&mut out, PubKeyVer3 { magic: DH3, bitlen_p: bits, bitlen_q: 0, bitlen_j: 0, dss_seed });
     }
-    dword(&mut out, 0xFFFF_FFFF);
-    out.extend_from_slice(&[0u8; 20]);
     for v in [p.p, p.g, y] {
         push_le(&mut out, v, p.cb)?;
     }
@@ -273,13 +351,13 @@ pub fn dh_export(material: &[u8], private: bool) -> Result<Vec<u8>, u32> {
 pub fn dh_import(input: &[u8]) -> Result<Vec<u8>, u32> {
     let bad = INVALID_PARAMETER;
     let mut r = Reader { b: input, o: 0 };
-    let hdr = r.take(8).ok_or(bad)?;
-    if hdr[0] != PRIVATEKEYBLOB || hdr[1] != 3 || !matches!(word(hdr, 4), CALG_DH_SF | CALG_DH_EPHEM) {
+    let hdr: BlobHeader = r.header().ok_or(bad)?;
+    if hdr.b_type != PRIVATEKEYBLOB || hdr.b_version != 3 || !matches!(hdr.ai_key_alg, CALG_DH_SF | CALG_DH_EPHEM) {
         return Err(bad);
     }
-    let f: Option<[u32; 5]> = (|| Some([r.dword()?, r.dword()?, r.dword()?, r.dword()?, r.dword()?]))();
-    let [magic, bp, bq, bj, bx] = f.ok_or(bad)?;
-    r.take(24).ok_or(bad)?;
+    // The seed is not read: DH keeps p and g.
+    let k: PrivKeyVer3 = r.header().ok_or(bad)?;
+    let (magic, bp, bq, bj, bx) = (k.magic, k.bitlen_p, k.bitlen_q, k.bitlen_j, k.bitlen_x);
     if magic != DH4 || bp == 0 || bx > bp {
         return Err(bad);
     }
@@ -294,8 +372,7 @@ pub fn dh_import(input: &[u8]) -> Result<Vec<u8>, u32> {
         return Err(bad);
     }
     let mut out = Vec::new();
-    dword(&mut out, dh::DHPV);
-    dword(&mut out, cp as u32);
+    super::push_header(&mut out, dh::DhKeyBlob { magic: dh::DHPV, cb_key: cp as u32 });
     for v in [p, g, y, x] {
         let mut b = be_of(v, cp).ok_or(bad)?;
         out.extend_from_slice(&b);
@@ -340,21 +417,21 @@ pub fn dsa_export(material: &[u8], private: bool, layout: Dss) -> Result<Vec<u8>
     }
     let x = p.x.unwrap_or(&[]);
     let bits = 8 * p.cb as u32;
-    let mut seed = Vec::with_capacity(24);
-    dword(&mut seed, p.counter);
-    seed.extend(p.seed.iter().rev());
+    let mut reversed = [0u8; 20];
+    reversed.iter_mut().zip(p.seed.iter().rev()).for_each(|(o, &b)| *o = b);
+    let dss_seed = DssSeed { counter: p.counter, seed: reversed };
     let mut out = Vec::new();
     match layout {
         Dss::V3 => {
             header(&mut out, private, 3, CALG_DSS_SIGN);
-            dword(&mut out, if private { DSS4 } else { DSS3 });
-            for v in [bits, 160, 0] {
-                dword(&mut out, v);
-            }
             if private {
-                dword(&mut out, 160);
+                let h =
+                    PrivKeyVer3 { magic: DSS4, bitlen_p: bits, bitlen_q: 160, bitlen_j: 0, bitlen_x: 160, dss_seed };
+                super::push_header(&mut out, h);
+            } else {
+                let h = PubKeyVer3 { magic: DSS3, bitlen_p: bits, bitlen_q: 160, bitlen_j: 0, dss_seed };
+                super::push_header(&mut out, h);
             }
-            out.extend_from_slice(&seed);
             push_le(&mut out, p.p, p.cb)?;
             push_le(&mut out, p.q, 20)?;
             push_le(&mut out, p.g, p.cb)?;
@@ -365,8 +442,7 @@ pub fn dsa_export(material: &[u8], private: bool, layout: Dss) -> Result<Vec<u8>
         }
         Dss::V2 => {
             header(&mut out, private, 2, CALG_DSS_SIGN);
-            dword(&mut out, if private { DSS2 } else { DSS1 });
-            dword(&mut out, bits);
+            super::push_header(&mut out, PubKey { magic: if private { DSS2 } else { DSS1 }, bitlen: bits });
             push_le(&mut out, p.p, p.cb)?;
             push_le(&mut out, p.q, 20)?;
             push_le(&mut out, p.g, p.cb)?;
@@ -375,7 +451,7 @@ pub fn dsa_export(material: &[u8], private: bool, layout: Dss) -> Result<Vec<u8>
             } else {
                 push_le(&mut out, y, p.cb)?;
             }
-            out.extend_from_slice(&seed);
+            super::push_header(&mut out, dss_seed);
         }
     }
     Ok(out)
@@ -393,21 +469,20 @@ pub fn dsa_export(material: &[u8], private: bool, layout: Dss) -> Result<Vec<u8>
 pub fn dsa_import(input: &[u8], layout: Dss) -> Result<Vec<u8>, u32> {
     let bad = INVALID_PARAMETER;
     let mut r = Reader { b: input, o: 0 };
-    let hdr = r.take(8).ok_or(bad)?;
+    let hdr: BlobHeader = r.header().ok_or(bad)?;
     let version = if layout == Dss::V3 { 3 } else { 2 };
-    if hdr[0] != PRIVATEKEYBLOB || hdr[1] != version || word(hdr, 4) != CALG_DSS_SIGN {
+    if hdr.b_type != PRIVATEKEYBLOB || hdr.b_version != version || hdr.ai_key_alg != CALG_DSS_SIGN {
         return Err(bad);
     }
-    let (cb, p, q, g, y, x, counter, seed);
+    let (cb, p, q, g, y, x, s): (usize, _, _, _, _, _, DssSeed);
     match layout {
         Dss::V3 => {
-            let f: Option<[u32; 5]> = (|| Some([r.dword()?, r.dword()?, r.dword()?, r.dword()?, r.dword()?]))();
-            let [magic, bp, bq, bj, bx] = f.ok_or(bad)?;
-            if magic != DSS4 || bq != 160 || bx > 160 || bp == 0 || bp > 1024 {
+            let k: PrivKeyVer3 = r.header().ok_or(bad)?;
+            let (bp, bj, bx) = (k.bitlen_p, k.bitlen_j, k.bitlen_x);
+            if k.magic != DSS4 || k.bitlen_q != 160 || bx > 160 || bp == 0 || bp > 1024 {
                 return Err(bad);
             }
-            let s = r.take(24).ok_or(bad)?;
-            (counter, seed) = (word(s, 0), &s[4..]);
+            s = k.dss_seed;
             cb = bp.div_ceil(8) as usize;
             p = r.take(cb).ok_or(bad)?;
             q = r.take(20).ok_or(bad)?;
@@ -417,7 +492,7 @@ pub fn dsa_import(input: &[u8], layout: Dss) -> Result<Vec<u8>, u32> {
             x = r.take(bx.div_ceil(8) as usize).ok_or(bad)?;
         }
         Dss::V2 => {
-            let (magic, bits) = (r.dword().ok_or(bad)?, r.dword().ok_or(bad)?);
+            let PubKey { magic, bitlen: bits } = r.header().ok_or(bad)?;
             if magic != DSS2 || bits == 0 || bits > 1024 {
                 return Err(bad);
             }
@@ -427,8 +502,7 @@ pub fn dsa_import(input: &[u8], layout: Dss) -> Result<Vec<u8>, u32> {
             g = r.take(cb).ok_or(bad)?;
             y = None;
             x = r.take(20).ok_or(bad)?;
-            let s = r.take(24).ok_or(bad)?;
-            (counter, seed) = (word(s, 0), &s[4..]);
+            s = r.header().ok_or(bad)?;
         }
     }
     if !r.done() {
@@ -444,12 +518,12 @@ pub fn dsa_import(input: &[u8], layout: Dss) -> Result<Vec<u8>, u32> {
             super::fips186::be(&super::fips186::pow_mod(&gb, &xb, &pm), cb)
         }
     };
+    let q: [u8; 20] = be_of(q, 20).and_then(|v| v.try_into().ok()).ok_or(bad)?;
+    let mut seed = s.seed;
+    seed.reverse();
     let mut out = Vec::new();
-    dword(&mut out, dsa::DSPV);
-    dword(&mut out, cb as u32);
-    out.extend_from_slice(&counter.to_be_bytes());
-    out.extend(seed.iter().rev());
-    out.extend_from_slice(&be_of(q, 20).ok_or(bad)?);
+    let h = dsa::DsaKeyBlob { magic: dsa::DSPV, cb_key: cb as u32, count: s.counter.to_be_bytes(), seed, q };
+    super::push_header(&mut out, h);
     out.extend_from_slice(&pb);
     out.extend_from_slice(&gb);
     out.extend_from_slice(&yb);

@@ -23,8 +23,10 @@ use super::fips186::{self as f, be, bit_len, int, modulus, pow_mod, prec};
 use super::{INVALID_SIGNATURE, Rng, Stage};
 use crate::status::*;
 use alloc::vec::Vec;
+use core::mem::offset_of;
 use crypto_bigint::BoxedUint;
 use dsa::{Components, SigningKey, VerifyingKey};
+use nt_types::abi::Plain;
 use signature::hazmat::{PrehashVerifier, RandomizedPrehashSigner};
 
 pub const DSPB: u32 = 0x4250_5344;
@@ -50,8 +52,84 @@ pub fn length_ok(bits: u32) -> bool {
     bits == 0 || ((512..=3072).contains(&bits) && bits.is_multiple_of(64))
 }
 
-fn word(b: &[u8], i: usize) -> u32 {
-    u32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]])
+nt_types::abi_struct! {
+    #[layout(size = 52, no_padding, plain)]
+    /// `BCRYPT_DSA_KEY_BLOB` (mingw-w64's `bcrypt.h`): a V1 key blob's
+    /// header, p, g, y (and x) after it. The blob headers here are parsed
+    /// and built as bytes (D688 rule 12).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DsaKeyBlob {
+        pub magic: u32 = 0,
+        pub cb_key: u32 = 4,
+        /// Big-endian.
+        pub count: [u8; 4] = 8,
+        pub seed: [u8; 20] = 12,
+        pub q: [u8; 20] = 32,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 28, no_padding, plain)]
+    /// `BCRYPT_DSA_KEY_BLOB_V2` (mingw-w64's `bcrypt.h`): a V2 key blob's
+    /// header, the seed, q, p, g, y (and x) after it.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DsaKeyBlobV2 {
+        pub magic: u32 = 0,
+        pub cb_key: u32 = 4,
+        pub hash_algorithm: u32 = 8,
+        pub standard_version: u32 = 12,
+        pub cb_seed_length: u32 = 16,
+        pub cb_group_size: u32 = 20,
+        /// Big-endian.
+        pub count: [u8; 4] = 24,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 56, no_padding, plain)]
+    /// `BCRYPT_DSA_PARAMETER_HEADER` (mingw-w64's `bcrypt.h`): a V1
+    /// parameter blob's header, p and g after it.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DsaParameterHeader {
+        pub cb_length: u32 = 0,
+        pub magic: u32 = 4,
+        pub cb_key_length: u32 = 8,
+        /// Big-endian.
+        pub count: [u8; 4] = 12,
+        pub seed: [u8; 20] = 16,
+        pub q: [u8; 20] = 36,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 32, no_padding, plain)]
+    /// `BCRYPT_DSA_PARAMETER_HEADER_V2` (mingw-w64's `bcrypt.h`): a V2
+    /// parameter blob's header, the seed, q, p and g after it.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DsaParameterHeaderV2 {
+        pub cb_length: u32 = 0,
+        pub magic: u32 = 4,
+        pub cb_key_length: u32 = 8,
+        pub hash_algorithm: u32 = 12,
+        pub standard_version: u32 = 16,
+        pub cb_seed_length: u32 = 20,
+        pub cb_group_size: u32 = 24,
+        /// Big-endian.
+        pub count: [u8; 4] = 28,
+    }
+}
+
+/// The 20 bytes of a V1 blob's seed or q (every V1 [`Parts`] has 20,
+/// [`fields`]).
+fn v1_array(s: &[u8]) -> [u8; 20] {
+    let mut a = [0u8; 20];
+    let n = s.len().min(20);
+    a[..n].copy_from_slice(&s[..n]);
+    a
 }
 
 /// A key's or a parameter blob's fields.
@@ -90,31 +168,77 @@ enum Kind {
     Params,
 }
 
-/// The fields of `b`, a key blob or parameter blob, with every length
-/// checked against `b`'s (`None` for a short or inconsistent blob).
-fn fields(b: &[u8]) -> Option<(Kind, Parts<'_>)> {
+/// A blob's header words: what it holds, its version, cbKey (or
+/// cbKeyLength), the V2 words, the seed's and q's lengths, and where Count
+/// starts.
+struct Head {
+    kind: Kind,
+    v2: bool,
+    cb: u32,
+    hash: u32,
+    version: u32,
+    seed_len: usize,
+    group: usize,
+    count: usize,
+}
+
+/// The header of `b`, a key blob or parameter blob, by its magic (a key
+/// blob's first word, a parameter blob's second, after cbLength); `None`
+/// for another magic or a blob shorter than its header.
+fn head(b: &[u8]) -> Option<Head> {
     if b.len() < 8 {
         return None;
     }
-    let (kind, v2, base) = match word(b, 0) {
-        DSPB => (Kind::Public, false, 0),
-        DSPV => (Kind::Private, false, 0),
-        DPB2 => (Kind::Public, true, 0),
-        DPV2 => (Kind::Private, true, 0),
-        // Parameter blobs: cbLength first, then the magic.
-        _ if word(b, 1) == DSPM => (Kind::Params, false, 4),
-        _ if word(b, 1) == DPM2 => (Kind::Params, true, 4),
-        _ => return None,
-    };
-    let w = |i: usize| (base + 4 * i + 4 <= b.len()).then(|| word(&b[base..], i));
-    let cb = w(1)? as usize;
-    let (hash, version, seed_len, group, at) = if v2 {
-        let at = base + 24;
-        (w(2)?, w(3)?, w(4)? as usize, w(5)? as usize, at)
-    } else {
-        (0, 0, 20, 20, base + 8)
-    };
-    let mut o = at;
+    let kind = |magic| if magic == DSPV || magic == DPV2 { Kind::Private } else { Kind::Public };
+    Some(match u32::read_from(b)? {
+        DSPB | DSPV => {
+            let h = DsaKeyBlob::read_from(b)?;
+            let (seed_len, group, count) = (h.seed.len(), h.q.len(), offset_of!(DsaKeyBlob, count));
+            Head { kind: kind(h.magic), v2: false, cb: h.cb_key, hash: 0, version: 0, seed_len, group, count }
+        }
+        DPB2 | DPV2 => {
+            let h = DsaKeyBlobV2::read_from(b)?;
+            Head {
+                kind: kind(h.magic),
+                v2: true,
+                cb: h.cb_key,
+                hash: h.hash_algorithm,
+                version: h.standard_version,
+                seed_len: h.cb_seed_length as usize,
+                group: h.cb_group_size as usize,
+                count: offset_of!(DsaKeyBlobV2, count),
+            }
+        }
+        _ => match u32::read_from(&b[offset_of!(DsaParameterHeader, magic)..])? {
+            DSPM => {
+                let h = DsaParameterHeader::read_from(b)?;
+                let (seed_len, group, count) = (h.seed.len(), h.q.len(), offset_of!(DsaParameterHeader, count));
+                Head { kind: Kind::Params, v2: false, cb: h.cb_key_length, hash: 0, version: 0, seed_len, group, count }
+            }
+            DPM2 => {
+                let h = DsaParameterHeaderV2::read_from(b)?;
+                Head {
+                    kind: Kind::Params,
+                    v2: true,
+                    cb: h.cb_key_length,
+                    hash: h.hash_algorithm,
+                    version: h.standard_version,
+                    seed_len: h.cb_seed_length as usize,
+                    group: h.cb_group_size as usize,
+                    count: offset_of!(DsaParameterHeaderV2, count),
+                }
+            }
+            _ => return None,
+        },
+    })
+}
+
+/// The fields of `b`, a key blob or parameter blob, with every length
+/// checked against `b`'s (`None` for a short or inconsistent blob).
+fn fields(b: &[u8]) -> Option<(Kind, Parts<'_>)> {
+    let Head { kind, v2, cb, hash, version, seed_len, group, count } = head(b)?;
+    let cb = cb as usize;
+    let mut o = count;
     let mut take = |n: usize| -> Option<&[u8]> {
         let s = b.get(o..o.checked_add(n)?)?;
         o += n;
@@ -226,16 +350,23 @@ fn build(p: &Parts, y: &[u8], x: Option<&[u8]>) -> Vec<u8> {
         (true, false) => DPB2,
         (true, true) => DPV2,
     };
-    out.extend_from_slice(&magic.to_le_bytes());
-    out.extend_from_slice(&(p.cb as u32).to_le_bytes());
+    let (cb_key, count) = (p.cb as u32, p.counter.to_be_bytes());
     if p.v2 {
-        for v in [p.hash, p.version, p.seed.len() as u32, p.group() as u32] {
-            out.extend_from_slice(&v.to_le_bytes());
-        }
+        let h = DsaKeyBlobV2 {
+            magic,
+            cb_key,
+            hash_algorithm: p.hash,
+            standard_version: p.version,
+            cb_seed_length: p.seed.len() as u32,
+            cb_group_size: p.group() as u32,
+            count,
+        };
+        super::push_header(&mut out, h);
+        out.extend_from_slice(p.seed);
+        out.extend_from_slice(p.q);
+    } else {
+        super::push_header(&mut out, DsaKeyBlob { magic, cb_key, count, seed: v1_array(p.seed), q: v1_array(p.q) });
     }
-    out.extend_from_slice(&p.counter.to_be_bytes());
-    out.extend_from_slice(p.seed);
-    out.extend_from_slice(p.q);
     out.extend_from_slice(p.p);
     out.extend_from_slice(p.g);
     out.extend_from_slice(y);
@@ -270,34 +401,39 @@ pub fn export(m: &[u8], private: bool) -> Result<Vec<u8>, u32> {
 /// key's length and the parameter blob it keeps.
 pub fn set_parameters(bits: u32, input: &[u8]) -> Result<(u32, Vec<u8>), u32> {
     let key_cb = (bits / 8) as usize;
-    if input.len() < 12 {
+    // cbLength, dwMagic and cbKeyLength: the words both headers start with.
+    let word = |at: usize| input.get(at..).and_then(u32::read_from);
+    let (Some(magic), Some(cb)) =
+        (word(offset_of!(DsaParameterHeader, magic)), word(offset_of!(DsaParameterHeader, cb_key_length)))
+    else {
         return Err(BUFFER_TOO_SMALL);
-    }
-    let v2 = match word(input, 1) {
+    };
+    let v2 = match magic {
         DSPM => false,
         DPM2 => true,
         _ => return Err(INVALID_PARAMETER),
     };
-    let cb = word(input, 2) as usize;
+    let cb = cb as usize;
     if bits != 0 && cb != key_cb {
         return Err(INVALID_PARAMETER);
     }
-    let fixed = if v2 { 32 } else { 56 };
+    let fixed = if v2 { DsaParameterHeaderV2::SIZE } else { DsaParameterHeader::SIZE };
     if input.len() < fixed + 2 * cb {
         return Err(BUFFER_TOO_SMALL);
     }
     // The blob without trailing bytes, cbLength made exact.
-    let total = if v2 {
-        let (sl, gs) = (word(input, 5) as usize, word(input, 6) as usize);
-        fixed.saturating_add(sl).saturating_add(gs).saturating_add(2 * cb)
-    } else {
-        fixed + 2 * cb
+    let total = match DsaParameterHeaderV2::read_from(input) {
+        Some(h) if v2 => fixed
+            .saturating_add(h.cb_seed_length as usize)
+            .saturating_add(h.cb_group_size as usize)
+            .saturating_add(2 * cb),
+        _ => fixed + 2 * cb,
     };
     if input.len() < total {
         return Err(BUFFER_TOO_SMALL);
     }
     let mut m = input[..total].to_vec();
-    m[..4].copy_from_slice(&(total as u32).to_le_bytes());
+    (total as u32).write_to(&mut m[offset_of!(DsaParameterHeader, cb_length)..]);
     let (_, p) = fields(&m).ok_or(INVALID_PARAMETER)?;
     if !structure_ok(&p) || !length_ok(8 * cb as u32) {
         return Err(INVALID_PARAMETER);
@@ -322,21 +458,35 @@ pub fn generate(bits: u32, params: Option<&[u8]>, rng: &mut Rng) -> Result<Vec<u
             let d = f::generate(bits, rng)?;
             let v2 = bits > 1024;
             let mut b = Vec::new();
-            for v in [0u32, if v2 { DPM2 } else { DSPM }, d.p.len() as u32] {
-                b.extend_from_slice(&v.to_le_bytes());
-            }
+            let (cb_key_length, count) = (d.p.len() as u32, d.counter.to_be_bytes());
+            // cbLength is the whole blob's, written once its length is known.
             if v2 {
-                for v in [HASH_SHA256, FIPS186_3, d.seed.len() as u32, d.q.len() as u32] {
-                    b.extend_from_slice(&v.to_le_bytes());
-                }
+                let h = DsaParameterHeaderV2 {
+                    cb_length: 0,
+                    magic: DPM2,
+                    cb_key_length,
+                    hash_algorithm: HASH_SHA256,
+                    standard_version: FIPS186_3,
+                    cb_seed_length: d.seed.len() as u32,
+                    cb_group_size: d.q.len() as u32,
+                    count,
+                };
+                super::push_header(&mut b, h);
+                b.extend_from_slice(&d.seed);
+                b.extend_from_slice(&d.q);
+            } else {
+                // FIPS 186-2's seed and q are 20 bytes; anything else fails
+                // to parse below, as it did when written as bytes.
+                let (Ok(seed), Ok(q)) = (d.seed.as_slice().try_into(), d.q.as_slice().try_into()) else {
+                    return Err(INVALID_HANDLE);
+                };
+                let h = DsaParameterHeader { cb_length: 0, magic: DSPM, cb_key_length, count, seed, q };
+                super::push_header(&mut b, h);
             }
-            b.extend_from_slice(&d.counter.to_be_bytes());
-            b.extend_from_slice(&d.seed);
-            b.extend_from_slice(&d.q);
             b.extend_from_slice(&d.p);
             b.extend_from_slice(&d.g);
             let n = b.len() as u32;
-            b[..4].copy_from_slice(&n.to_le_bytes());
+            n.write_to(&mut b[offset_of!(DsaParameterHeader, cb_length)..]);
             owned = b;
             parts(&owned)?
         }

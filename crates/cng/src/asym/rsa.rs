@@ -18,6 +18,7 @@ use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 use crypto_bigint::{BoxedUint, ConcatenatingMul, Integer, NonZero, Resize};
+use nt_types::abi::Plain;
 use rsa::traits::PublicKeyParts;
 use rsa::{Oaep, Pkcs1v15Encrypt, Pkcs1v15Sign, PrivateKey, Pss, PublicKey};
 use zeroize::Zeroize;
@@ -26,10 +27,11 @@ pub const RSA1: u32 = 0x3141_5352;
 pub const RSA2: u32 = 0x3241_5352;
 pub const RSA3: u32 = 0x3341_5352;
 nt_types::abi_struct! {
-    #[layout(size = 24, no_padding)]
+    #[layout(size = 24, no_padding, plain)]
     /// `BCRYPT_RSAKEY_BLOB` (mingw-w64's `bcrypt.h`): the header of an RSA
     /// key blob, the exponent, modulus and primes after it. A blob header
-    /// (D688 rule 12): this module parses and builds the blobs as bytes;
+    /// (D688 rule 12): this module parses and builds the blobs as bytes
+    /// through [`Plain`];
     /// bcrypt.dll's one projection is the `BitLength` a finalized key's
     /// `KeyLength` rewrites in its own copy of the blob, after checking the
     /// copy holds the field.
@@ -64,8 +66,9 @@ pub enum Form {
     AnyPrivate,
 }
 
-fn word(b: &[u8], i: usize) -> u32 {
-    u32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]])
+/// The header of blob or material `b`; `None` if `b` is shorter.
+fn header(b: &[u8]) -> Option<BCryptRsaKeyBlob> {
+    BCryptRsaKeyBlob::read_from(b)
 }
 
 /// Big-endian bytes without leading zeros (one zero byte for 0).
@@ -111,15 +114,14 @@ impl Drop for Parts {
 
 /// The parts of stored material.
 fn parts(material: &[u8]) -> Result<Parts, u32> {
-    if material.len() < HEADER {
-        return Err(INVALID_HANDLE);
-    }
-    let w = |i| word(material, i) as usize;
-    let (bits, ce, cm, cp, cq) = (word(material, 1), w(2), w(3), w(4), w(5));
+    let h = header(material).ok_or(INVALID_HANDLE)?;
+    let bits = h.bit_length;
+    let (ce, cm, cp, cq) =
+        (h.cb_public_exp as usize, h.cb_modulus as usize, h.cb_prime1 as usize, h.cb_prime2 as usize);
     let at = |o: usize, n: usize| material.get(o..o + n).ok_or(INVALID_HANDLE);
     let e = at(HEADER, ce)?.to_vec();
     let n = at(HEADER + ce, cm)?.to_vec();
-    let p = if word(material, 0) == RSA3 {
+    let p = if h.magic == RSA3 {
         Some((at(HEADER + ce + cm, cp)?.to_vec(), at(HEADER + ce + cm + cp, cq)?.to_vec()))
     } else {
         None
@@ -148,9 +150,15 @@ fn build(p: &Parts, form: Form) -> Result<Vec<u8>, u32> {
     };
     let cp = if primes.is_some() { half.max(trimmed(&bytes_of(&pv, 0)).len()) } else { 0 };
     let cq = if primes.is_some() { half.max(trimmed(&bytes_of(&qv, 0)).len()) } else { 0 };
-    for v in [magic, p.bits, e.len() as u32, n.len() as u32, cp as u32, cq as u32] {
-        out.extend_from_slice(&v.to_le_bytes());
-    }
+    let h = BCryptRsaKeyBlob {
+        magic,
+        bit_length: p.bits,
+        cb_public_exp: e.len() as u32,
+        cb_modulus: n.len() as u32,
+        cb_prime1: cp as u32,
+        cb_prime2: cq as u32,
+    };
+    super::push_header(&mut out, h);
     out.extend_from_slice(e);
     out.extend_from_slice(n);
     if primes.is_some() {
@@ -205,18 +213,17 @@ fn crt(e: &BoxedUint, p: &BoxedUint, q: &BoxedUint) -> Option<(BoxedUint, BoxedU
 ///   full blob's CRT values and d are recomputed from p and q (r1: a
 ///   changed dp still signs correctly, a changed d re-exports another).
 pub fn import(form: Form, input: &[u8], validate: bool) -> Result<(u32, Stage, Vec<u8>), u32> {
-    if input.len() < HEADER {
-        return Err(NTE_BAD_DATA);
-    }
-    let w = |i| word(input, i) as u64;
-    let magic = word(input, 0);
+    let Some(h) = header(input) else { return Err(NTE_BAD_DATA) };
+    let magic = h.magic;
     let magic_ok = match form {
         Form::Public => magic == RSA1,
         Form::Private => magic == RSA2,
         Form::Full => magic == RSA3,
         Form::AnyPrivate => magic == RSA2 || magic == RSA3,
     };
-    let (bits, ce, cm, cp, cq) = (word(input, 1), w(2), w(3), w(4), w(5));
+    let bits = h.bit_length;
+    let (ce, cm, cp, cq) =
+        (u64::from(h.cb_public_exp), u64::from(h.cb_modulus), u64::from(h.cb_prime1), u64::from(h.cb_prime2));
     let len = match magic {
         RSA1 => HEADER as u64 + ce + cm + if cp != 0 || cq != 0 { u64::MAX / 4 } else { 0 },
         RSA2 => HEADER as u64 + ce + cm + cp + cq,
@@ -268,7 +275,7 @@ pub fn import(form: Form, input: &[u8], validate: bool) -> Result<(u32, Stage, V
         // private operations fail (D624 item 5).
         Err(_) if !validate => {
             let mut m = input.to_vec();
-            m[..4].copy_from_slice(&RSA2.to_le_bytes());
+            BCryptRsaKeyBlob { magic: RSA2, ..h }.write_to(&mut m);
             m.truncate(po + cp + cq);
             Ok((bits, Stage::Private, m))
         }
@@ -280,7 +287,7 @@ pub fn import(form: Form, input: &[u8], validate: bool) -> Result<(u32, Stage, V
 /// public key is `STATUS_INVALID_PARAMETER` (D624 item 4).
 pub fn export(material: &[u8], form: Form) -> Result<Vec<u8>, u32> {
     let p = parts(material)?;
-    if form != Form::Public && word(material, 0) == RSA2 {
+    if form != Form::Public && header(material).is_some_and(|h| h.magic == RSA2) {
         // A key imported unvalidated: its private blob as given.
         if form == Form::Private {
             return Ok(material.to_vec());
@@ -311,11 +318,11 @@ pub const INTERNAL_ERROR: u32 = 0xC000_00E5;
 
 /// The modulus length in bytes of stored `material`.
 pub fn modulus_len(material: &[u8]) -> usize {
-    if material.len() < HEADER { 0 } else { word(material, 3) as usize }
+    header(material).map_or(0, |h| h.cb_modulus as usize)
 }
 
 pub fn is_private(material: &[u8]) -> bool {
-    material.len() >= HEADER && word(material, 0) != RSA1
+    header(material).is_some_and(|h| h.magic != RSA1)
 }
 
 /// The crate's public key, or `None` for a modulus the arithmetic cannot

@@ -7,6 +7,33 @@ use crate::class;
 use crate::names::{self, Matched};
 use crate::status::*;
 use crate::tables::{self, ALGS, PROPS};
+use nt_types::abi::Plain;
+
+nt_types::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// `BCRYPT_ALGORITHM_IDENTIFIER` (mingw-w64's `bcrypt.h`): one entry of
+    /// `BCryptEnumAlgorithms`' block, built as bytes (D688 rule 12);
+    /// `name` points at the name in the same block.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AlgorithmIdentifier {
+        pub name: u64 = 0,
+        pub class: u32 = 8,
+        pub flags: u32 = 12,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// `BCRYPT_PROVIDER_NAME` (mingw-w64's `bcrypt.h`): the entry of
+    /// `BCryptEnumProviders`' block, built as bytes; `name` points at the
+    /// name in the same block.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ProviderName {
+        pub name: u64 = 0,
+    }
+}
 
 /// `BCryptOpenAlgorithmProvider`'s flags.
 pub mod flags {
@@ -107,22 +134,21 @@ fn wide_len(s: &str) -> usize {
     2 * (s.encode_utf16().count() + 1)
 }
 
-/// The size of the block for `mask`: the 16-byte identifiers, then the
-/// names in the same order (D574 item 3, `enum-mask*-layout`).
+/// The size of the block for `mask`: the [`AlgorithmIdentifier`]s, then
+/// the names in the same order (D574 item 3, `enum-mask*-layout`).
 pub fn enum_size(mask: u32) -> usize {
-    enumerated(mask).map(|i| 16 + wide_len(ALGS[i].name)).sum()
+    enumerated(mask).map(|i| AlgorithmIdentifier::SIZE + wide_len(ALGS[i].name)).sum()
 }
 
 /// Write the block for `mask` into `out` ([`enum_size`] bytes), which the
 /// program sees at `base`; returns the count.
 pub fn enum_write(mask: u32, base: u64, out: &mut [u8]) -> u32 {
+    const ID: usize = AlgorithmIdentifier::SIZE;
     let n = enumerated(mask).count();
-    let mut s = 16 * n;
+    let mut s = ID * n;
     for (k, i) in enumerated(mask).enumerate() {
         let a = ALGS[i];
-        out[16 * k..16 * k + 8].copy_from_slice(&(base + s as u64).to_le_bytes());
-        out[16 * k + 8..16 * k + 12].copy_from_slice(&a.class.to_le_bytes());
-        out[16 * k + 12..16 * k + 16].copy_from_slice(&a.flags.to_le_bytes());
+        AlgorithmIdentifier { name: base + s as u64, class: a.class, flags: a.flags }.write_to(&mut out[ID * k..]);
         for u in a.name.encode_utf16().chain([0]) {
             out[s..s + 2].copy_from_slice(&u.to_le_bytes());
             s += 2;
@@ -135,7 +161,7 @@ pub fn enum_write(mask: u32, base: u64, out: &mut [u8]) -> u32 {
 /// (Task 39, D645 item 8: those registered providers list), each with
 /// flags 0.
 pub fn enum_size_with(mask: u32, extra: &[(&[u16], u32)]) -> usize {
-    enum_size(mask) + extra.iter().map(|(n, _)| 16 + 2 * (n.len() + 1)).sum::<usize>()
+    enum_size(mask) + extra.iter().map(|(n, _)| AlgorithmIdentifier::SIZE + 2 * (n.len() + 1)).sum::<usize>()
 }
 
 /// [`enum_write`] with `extra`: each after the last of the table's
@@ -144,13 +170,12 @@ pub fn enum_size_with(mask: u32, extra: &[(&[u16], u32)]) -> usize {
 /// MinwineToyCipher:0x1:0x0,MinwineEnumCipher:0x1:0x0,SHA256:0x2:0x0…`).
 /// The identifiers of all, then the names of all; the count.
 pub fn enum_write_with(mask: u32, extra: &[(&[u16], u32)], base: u64, out: &mut [u8]) -> u32 {
+    const ID: usize = AlgorithmIdentifier::SIZE;
     let order = enum_order(mask, extra);
     let total = order.len();
-    let mut s = 16 * total;
+    let mut s = ID * total;
     for (k, (units, class, flags)) in order.iter().enumerate() {
-        out[16 * k..16 * k + 8].copy_from_slice(&(base + s as u64).to_le_bytes());
-        out[16 * k + 8..16 * k + 12].copy_from_slice(&class.to_le_bytes());
-        out[16 * k + 12..16 * k + 16].copy_from_slice(&flags.to_le_bytes());
+        AlgorithmIdentifier { name: base + s as u64, class: *class, flags: *flags }.write_to(&mut out[ID * k..]);
         for &u in units.iter().chain(&[0]) {
             out[s..s + 2].copy_from_slice(&u.to_le_bytes());
             s += 2;
@@ -196,16 +221,16 @@ pub fn providers_check(name_null: bool, flags: u32, count_null: bool, list_null:
     if name_null || flags != 0 || count_null || list_null { Err(INVALID_PARAMETER) } else { Ok(()) }
 }
 
-/// The size of `BCryptEnumProviders`' block: one `BCRYPT_PROVIDER_NAME`,
-/// then the name (66 bytes, `providers-lower-aes heapsize=66`).
+/// The size of `BCryptEnumProviders`' block: one [`ProviderName`], then
+/// the name (66 bytes, `providers-lower-aes heapsize=66`).
 pub fn providers_size() -> usize {
-    8 + wide_len(tables::PROVIDER)
+    ProviderName::SIZE + wide_len(tables::PROVIDER)
 }
 
 /// Write that block into `out`, seen at `base`; returns the count (1).
 pub fn providers_write(base: u64, out: &mut [u8]) -> u32 {
-    out[..8].copy_from_slice(&(base + 8).to_le_bytes());
-    let mut s = 8;
+    let mut s = ProviderName::SIZE;
+    ProviderName { name: base + s as u64 }.write_to(out);
     for u in tables::PROVIDER.encode_utf16().chain([0]) {
         out[s..s + 2].copy_from_slice(&u.to_le_bytes());
         s += 2;

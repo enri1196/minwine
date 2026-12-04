@@ -574,10 +574,6 @@ pub fn export(s: Set, m: &[u8], b: Blob) -> Result<Vec<u8>, u32> {
     pq::write_blob(mg, s.name(), key)
 }
 
-fn word(b: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
-}
-
 /// `BCryptImportKeyPair` of blob `b` into a composite handle of family `f`,
 /// checked as [`pq::import`] checks ML-DSA's and ML-KEM's: the name
 /// ([`kind`]); a short input, another magic (r1 `pqblob-cross
@@ -592,14 +588,7 @@ fn word(b: &[u8], at: usize) -> u32 {
 /// observed.
 pub fn import(f: Family, b: Blob, input: &[u8]) -> Result<(Set, Stage, Vec<u8>), u32> {
     let (k, mg) = kind(f, b)?;
-    if input.len() < pq::HEADER || word(input, 0) != mg {
-        return Err(INVALID_PARAMETER);
-    }
-    let cps = word(input, 4) as usize;
-    let ck = word(input, 8) as usize;
-    if (input.len() as u64) < pq::HEADER as u64 + cps as u64 + ck as u64 {
-        return Err(INVALID_PARAMETER);
-    }
+    let (cps, ck) = pq::blob_lengths(input, mg)?;
     let name = &input[pq::HEADER..pq::HEADER + cps];
     let s = parameter_set(f, cps, |i| {
         if 2 * i + 1 < name.len() { u16::from_le_bytes([name[2 * i], name[2 * i + 1]]) } else { 0xFFFF }

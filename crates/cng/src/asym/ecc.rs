@@ -23,7 +23,7 @@
 extern crate alloc;
 
 use super::{Family, INVALID_SIGNATURE, Rng, Stage, key_flag};
-use crate::curves::{Id, MODELLED};
+use crate::curves::{EccParameterHeader, Id, MODELLED};
 use crate::status::*;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -31,6 +31,7 @@ use ecdsa::EcdsaCurve;
 use elliptic_curve::point::AffineCoordinates;
 use elliptic_curve::sec1::{FromSec1Point, ModulusSize, ToSec1Point};
 use elliptic_curve::{CurveArithmetic, FieldBytesSize, Generate, PrimeCurve, PublicKey, SecretKey};
+use nt_types::abi::Plain;
 use zeroize::Zeroize;
 
 pub(crate) mod weier;
@@ -304,8 +305,30 @@ fn of_magic(m: u32) -> Option<(Family, bool, Option<Id>)> {
     }
 }
 
-fn word(b: &[u8], i: usize) -> u32 {
-    u32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]])
+nt_types::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// `BCRYPT_ECCKEY_BLOB` (mingw-w64's `bcrypt.h`): the header of an ECC
+    /// key blob, X, Y (and d) after it. The blob headers here are parsed
+    /// and built as bytes (D688 rule 12).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct EccKeyBlob {
+        pub magic: u32 = 0,
+        pub cb_key: u32 = 4,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 32, no_padding, plain)]
+    /// `BCRYPT_ECCFULLKEY_BLOB` (mingw-w64's `bcrypt.h`): the magic, then
+    /// the curve's `ECCParameters` blob, whose header this is the rest of;
+    /// Qx, Qy (and d) after the parameters.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct EccFullKeyBlob {
+        pub magic: u32 = 0,
+        pub params: EccParameterHeader = 4,
+    }
 }
 
 /// `BCryptExportKey` of `material` on curve `curve` ([`MODELLED`] index):
@@ -327,13 +350,13 @@ pub fn export(family: Family, curve: usize, material: &[u8], form: Form) -> Resu
         return Err(INVALID_HANDLE);
     }
     let mut out = Vec::new();
-    out.extend_from_slice(&magic(family, c.id, private).to_le_bytes());
+    let magic = magic(family, c.id, private);
     match form {
         Form::Public | Form::Private => {
             // Each coordinate at the field's width at the start of its
             // cbKey slot, d right-aligned in its own (see [`import`]).
             let f = prime_len(c.id);
-            out.extend_from_slice(&(k as u32).to_le_bytes());
+            super::push_header(&mut out, EccKeyBlob { magic, cb_key: k as u32 });
             for i in 0..2 {
                 out.extend_from_slice(&material[i * k + (k - f)..(i + 1) * k]);
                 out.resize(out.len() + (k - f), 0);
@@ -343,7 +366,11 @@ pub fn export(family: Family, curve: usize, material: &[u8], form: Form) -> Resu
             }
         }
         Form::FullPublic | Form::FullPrivate => {
-            out.extend_from_slice(c.params.ok_or(NOT_IMPLEMENTED)?);
+            // `dwMagic`, then the curve's parameter blob, which starts with
+            // the rest of the `BCRYPT_ECCFULLKEY_BLOB` header.
+            let params = c.params.ok_or(NOT_IMPLEMENTED)?;
+            super::push_header(&mut out, magic);
+            out.extend_from_slice(params);
             let (f, o) = (prime_len(c.id), order_len(c.id));
             out.extend_from_slice(&material[k - f..k]);
             out.extend_from_slice(&material[2 * k - f..2 * k]);
@@ -396,26 +423,21 @@ pub fn import(
         Blob::Private => None,
         _ => return Err(NOT_SUPPORTED),
     };
-    if input.len() < 8 {
-        return Err(INVALID_PARAMETER);
-    }
-    let (mfamily, private, named) = of_magic(word(input, 0)).ok_or(INVALID_PARAMETER)?;
+    let Some(head) = EccKeyBlob::read_from(input) else { return Err(INVALID_PARAMETER) };
+    let (mfamily, private, named) = of_magic(head.magic).ok_or(INVALID_PARAMETER)?;
     if mfamily != family || want_private.is_some_and(|w| w != private) {
         return Err(INVALID_PARAMETER);
     }
     let mut flags = 0;
     let (curve, at) = if full {
-        // magic, then the parameter header (version, type, generation
-        // algorithm, cbFieldLength, cbSubgroupOrder, cbCofactor, cbSeed).
-        if input.len() < 32 {
+        // The magic, then the parameter blob, its header first.
+        let Some(h) = EccFullKeyBlob::read_from(input) else { return Err(INVALID_PARAMETER) };
+        let at = core::mem::offset_of!(EccFullKeyBlob, params) as u64;
+        let plen = h.params.blob_len();
+        if h.params.version != 1 || input.len() as u64 <= at + plen {
             return Err(INVALID_PARAMETER);
         }
-        let h = |i: usize| u64::from(word(input, 1 + i));
-        let plen = 28 + 5 * h(3) + h(4) + h(5) + h(6);
-        if h(0) != 1 || input.len() as u64 <= 4 + plen {
-            return Err(INVALID_PARAMETER);
-        }
-        let given = by_params(&input[4..4 + plen as usize])?;
+        let given = by_params(&input[at as usize..(at + plen) as usize])?;
         let id = MODELLED[given].id;
         let c = match curve {
             Some(c) if MODELLED[c].id != id => return Err(INVALID_PARAMETER),
@@ -428,7 +450,7 @@ pub fn import(
         if named.is_some_and(|n| n != id) {
             return Err(INVALID_PARAMETER);
         }
-        (c, 4 + plen as usize)
+        (c, (at + plen) as usize)
     } else {
         let c = match (curve, named) {
             (Some(c), Some(n)) if MODELLED[c].id != n => return Err(INVALID_PARAMETER),
@@ -436,10 +458,10 @@ pub fn import(
             (None, Some(n)) => MODELLED.iter().position(|m| m.id == n).ok_or(INVALID_PARAMETER)?,
             (None, None) => return Err(INVALID_PARAMETER),
         };
-        if word(input, 1) as usize != field_len(MODELLED[c].id) {
+        if head.cb_key as usize != field_len(MODELLED[c].id) {
             return Err(INVALID_PARAMETER);
         }
-        (c, 8)
+        (c, EccKeyBlob::SIZE)
     };
     let _ = fixed;
     let id = MODELLED[curve].id;
