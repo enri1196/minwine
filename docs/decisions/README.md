@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-680 entries: 669 active, 11 superseded.
+681 entries: 670 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -345,7 +345,7 @@ is in `claude.md`, section "Decisions".
 | D318 | M9 Task 21: the COM runtime: DLLs, apartments, memory and GUID text | active | M9 | — | — | [D318-m9-task-21-the-com-runtime-dlls-apartments-memory-and-guid-text.md](D318-m9-task-21-the-com-runtime-dlls-apartments-memory-and-guid-text.md) |
 | D319 | M9 Task 21: activation: class objects, threading models and unloading (amends D313) | active | M9 | D322 | — | [D319-m9-task-21-activation-class-objects-threading-models-and-unloading-amends-d313.md](D319-m9-task-21-activation-class-objects-threading-models-and-unloading-amends-d313.md) |
 | D320 | M9 Task 21: cross-apartment calls: the standard marshaling subset, call queues and CoWait | active | M9 | D322, D333 | — | [D320-m9-task-21-cross-apartment-calls-standard-marshaling-subset-and-cowait.md](D320-m9-task-21-cross-apartment-calls-standard-marshaling-subset-and-cowait.md) |
-| D321 | M9 Task 21: oleaut32's BSTR, VARIANT and SAFEARRAY subset, and the ole32 functions programs reach | active | M9 | D373, D399 | — | [D321-m9-task-21-oleaut32-bstr-variant-safearray-and-the-ole32-functions-programs-reach.md](D321-m9-task-21-oleaut32-bstr-variant-safearray-and-the-ole32-functions-programs-reach.md) |
+| D321 | M9 Task 21: oleaut32's BSTR, VARIANT and SAFEARRAY subset, and the ole32 functions programs reach | active | M9 | D373, D399, D693 | — | [D321-m9-task-21-oleaut32-bstr-variant-safearray-and-the-ole32-functions-programs-reach.md](D321-m9-task-21-oleaut32-bstr-variant-safearray-and-the-ole32-functions-programs-reach.md) |
 | D322 | M9 Task 21: server DLLs, host apartments and table marshal data (amends D319, D320) | active | M9 | — | — | [D322-m9-task-21-server-dlls-host-apartments-and-table-marshal-data-amends-d319-d320.md](D322-m9-task-21-server-dlls-host-apartments-and-table-marshal-data-amends-d319-d320.md) |
 | D323 | The wait and wake paths: polling waits, a lock-free shutdown check and reused wait outcomes (M9) | active | M9 | — | — | [D323-the-wait-and-wake-paths-polling-waits-a-lock-free-shutdown-check-and-reused-wait-outcomes-m9.md](D323-the-wait-and-wake-paths-polling-waits-a-lock-free-shutdown-check-and-reused-wait-outcomes-m9.md) |
 | D324 | SRW locks spin before waiting, and the thread pool keeps one polling worker and its nodes (M9) | active | M9 | D424 | — | [D324-srw-locks-spin-before-waiting-and-the-thread-pool-keeps-one-polling-worker-and-its-nodes-m9.md](D324-srw-locks-spin-before-waiting-and-the-thread-pool-keeps-one-polling-worker-and-its-nodes-m9.md) |
@@ -705,5 +705,6 @@ is in `claude.md`, section "Decisions".
 | D690 | Typed guest memory for C++ EH: the vcruntime thread block, consolidation parameters and catch records (amends D168) | active | M9 | — | — | [D690-typed-guest-memory-for-c-eh-the-vcruntime-thread-block-consolidation-parameters-and-catch-records.md](D690-typed-guest-memory-for-c-eh-the-vcruntime-thread-block-consolidation-parameters-and-catch-records.md) |
 | D691 | Typed guest memory for the thread pool: the pool object and its kernelbase word (amends D268) | active | M9 | — | — | [D691-typed-guest-memory-for-the-thread-pool-the-pool-object-and-its-kernelbase-word.md](D691-typed-guest-memory-for-the-thread-pool-the-pool-object-and-its-kernelbase-word.md) |
 | D692 | Typed guest memory for the console call's request and reply blocks: their writers and readers | active | M9 | — | — | [D692-typed-guest-memory-for-the-console-call-s-request-and-reply-blocks-their-writers-and-readers.md](D692-typed-guest-memory-for-the-console-call-s-request-and-reply-blocks-their-writers-and-readers.md) |
+| D693 | Typed guest memory for oleaut32: the SAFEARRAY prefix, the BSTR header and COM vtables by name (amends D321) | active | M9 | — | — | [D693-typed-guest-memory-for-oleaut32-the-safearray-prefix-the-bstr-header-and-com-vtables-by-name.md](D693-typed-guest-memory-for-oleaut32-the-safearray-prefix-the-bstr-header-and-com-vtables-by-name.md) |
 
 <!-- index:end -->
