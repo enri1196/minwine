@@ -282,6 +282,22 @@ written first.
    list. Next, per the audit's §5: COM and controls (§B), then user32 and
    the display DLLs (§A).
 
+   **Progress (2026-12-04): COM's and comctl32's units are in** (audit §B
+   units 1 to 14), under one new D entry: D693 (the SAFEARRAY prefix, the
+   BSTR header, and calling COM methods through typed vtables in
+   `nt_types::abi::ole`, amending D321). combase's objects keep their
+   vtable heads in today's order with `offset_of!` container-of; its
+   cross-thread records keep their atomics. comctl32's controls are
+   private `repr(C)` blocks over a typed `Items<T>` store (no `Vec`:
+   comctl32 links no alloc and the program can reach its blocks), the SDK
+   structs live in `nt_types::abi::commctrl`, and each control now finds
+   an item again after a send instead of keeping its address. Two
+   program-visible defects surfaced and wait for their own changes
+   (NMTCKEYDOWN's packing, RBN_DELETINGBAND's mask); the audit's §B "Done"
+   note lists them with the uncovered paths. `computed-address` findings
+   went from 2,303 to 1,669, and 99 files are on the deny list. Next:
+   user32 and the display DLLs (§A), after §3 item 7's cases.
+
 Steps 2 to 4 are small and unblock everything else. Step 7 is most of the
 effort.
 

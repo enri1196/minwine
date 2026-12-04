@@ -592,6 +592,42 @@ No constant in this group is shared. Two shared layouts are reached only through
 
 Once units 1–14 have landed, this group no longer calls `bytes_mut` or `u16_slice_mut`.
 
+**Done (2026-12-04): units 1 to 14.** One commit per unit unless named:
+1 D693 `a2540e20` and `0fd84d3c` (the SAFEARRAY prefix, the BSTR header
+and group B's form for COM methods: typed vtables in `nt_types::abi::ole`
+read through `ptr::vtbl`); 2 `4affa8f4`; 3 `e6f8b9e1`; 4 `c25327ca`; 5
+`d1d97ca5`; 6 `6b6d51ef` (`nt_types::abi::commctrl`, `ControlCommon` and
+the typed `Items<T>` store: comctl32 links no alloc and its blocks are
+program-reachable, so no `Vec`); 7 `cd554210`; 8 `162cd520` (comctl32
+gains a `ptr.rs` for its items' `Pod` impls); 9 `c92034a3`; 10
+`50b93e0d`; 11 `d7ba2e6c`; 12 `63cc5cad` (`Arr` and the slot get/set
+retired); 13 `38a95b1e`; 14 `f1a24483` (the `mwAC` total length read in
+one place, `ptr::activation_context_total`, by ntdll, kernelbase and
+comctl32). The controls now find an item again by index after each send
+instead of keeping its address: tooltip `add_tool`, `fetch_text`,
+`del_tool`; toolbar `image_of`, `draw_button`, `press`; rebar
+`set_band`, `delete`, `paint`. What is left:
+- **Two program-visible defects found, not fixed** (each needs its own
+  change): `NMTCKEYDOWN` is packed to 1 in commctrl.h (`flags` at 26)
+  but tab.rs writes `flags` at 28, so those two lines stay untyped;
+  RBN_DELETINGBAND's `NMREBAR.dwMask` carries `RBBIM_*` bits where the
+  SDK names `RBNM_*`. Both read from the SDK header, not observed
+  natively.
+- **Paths no case runs, migrated as fields pinned by SDK literals:** the
+  SAFEARRAY IID prefix (minwine's Task 21 choice, D693); `VT_RECORD`,
+  `VT_CF`, `VT_VERSIONED_STREAM`; the IDropTarget slots; tooltip's A
+  forms, TTN_GETDISPINFO, titles and V1 TOOLINFO; tab's TCM_SETITEMEXTRA
+  inserts, images and A forms; most toolbar notifications and
+  TB_GET/SETMETRICS, INSERTMARK, ADDBITMAP. cc_selfcheck gained checks for
+  DllGetVersion, the property-sheet page copy and ImageList_GetImageInfo
+  (SDK-derived lines labelled as not natively observed).
+- **Left for other units:** comctl32 `icon.rs` and user32's
+  `LookupIconIdFromDirectoryEx` parse GRPICONDIR/ICONDIR (rule 12's
+  format pass); BITMAPINFO, BITMAP, ICONINFO, WNDCLASSEXW, TEXTMETRIC,
+  NONCLIENTMETRICS, LOGFONT, MONITORINFO and MARGINS locals (group A's
+  structs); taskdialog.rs and tab.rs keep 3 and 2 findings; combase's
+  `vtable()` builder, GUID byte loops and `exception_record` reads.
+
 ### Surprises and questions
 - **Re-entrancy is the main risk in comctl32.** Each window proc reads its block, then calls `SendMessageW`: WM_NOTIFY, WM_DRAWITEM, NF_QUERY and TTN_* all go to the parent or owner. While that call runs, the program can send messages back to the control or destroy it, and WM_NCDESTROY then frees the block. A `&mut ToolbarState` held across one of these calls is UB, and so is any Rust reference that outlives the block. The block structs need `Cell` fields or access through a raw pointer, re-read after each send. The same applies to:
   - `TaskState`: its address is in DWLP_USER while the program's callback runs.
