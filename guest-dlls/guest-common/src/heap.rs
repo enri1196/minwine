@@ -685,6 +685,10 @@ const PAGE_READWRITE: u32 = 0x04;
 /// hands them over: DIB bits, font files read whole, environment blocks.
 pub struct VirtualRegion<I: PageImports> {
     base: NonZeroU64,
+    /// The bytes [`commit`](Self::commit) asked for; 0 for a region taken
+    /// back with [`from_raw`](Self::from_raw), whose size this value does
+    /// not know.
+    len: usize,
     _imports: PhantomData<fn() -> I>,
 }
 
@@ -705,19 +709,36 @@ impl<I: PageImports> VirtualRegion<I> {
         }
         // A success with no base is the kernel's error: nothing to free.
         let base = NonZeroU64::new(base).ok_or(NtStatus::NO_MEMORY)?;
-        Ok(VirtualRegion { base, _imports: PhantomData })
+        Ok(VirtualRegion { base, len: len as usize, _imports: PhantomData })
     }
 
     /// Take ownership of the region at `base`, one that
     /// [`into_raw`](Self::into_raw) handed out (or that the API contract
     /// has minwine release); `None` for 0.
     pub fn from_raw(base: u64) -> Option<Self> {
-        Some(VirtualRegion { base: NonZeroU64::new(base)?, _imports: PhantomData })
+        Some(VirtualRegion { base: NonZeroU64::new(base)?, len: 0, _imports: PhantomData })
     }
 
     /// The region's first byte.
     pub fn addr(&self) -> u64 {
         self.base.get()
+    }
+
+    /// The `len` bytes [`commit`](Self::commit) asked for, to fill before
+    /// [`into_raw`](Self::into_raw) publishes the region (empty for one
+    /// taken back with [`from_raw`](Self::from_raw)).
+    pub fn as_mut_bytes(&mut self) -> &mut [u8] {
+        if self.len == 0 {
+            return &mut [];
+        }
+        // SAFETY: `commit` committed at least `len` read-write bytes at
+        // `base`, zeroed by the kernel, and they stay committed until this
+        // value drops. The region is minwine's and unpublished: until
+        // `into_raw` only this value owns it, and its address leaves it
+        // only through `addr` for a call that has returned (no program or
+        // other thread keeps it), so nothing else reads or writes it while
+        // `self` is mutably borrowed. Bytes need no alignment.
+        unsafe { core::slice::from_raw_parts_mut(self.base.get() as *mut u8, self.len) }
     }
 
     /// Hand the region over; [`from_raw`](Self::from_raw) takes it back.

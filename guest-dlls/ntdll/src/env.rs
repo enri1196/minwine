@@ -9,7 +9,7 @@ use nt_types::layout::process_parameters as pp;
 use rtl::env;
 
 use crate::heap::VirtualRegion;
-use crate::path::Scratch;
+use crate::path::{Scratch, scratch};
 use crate::process::{RtlAcquirePebLock, RtlReleasePebLock, params};
 use crate::ptr::{self, GuestPtr, GuestSlice, read_u64, write_u64};
 use crate::strings::set;
@@ -44,15 +44,15 @@ fn which(env: u64) -> u64 {
 /// into a heap scratch buffer.
 fn name_units(s: UnicodeString) -> Option<Scratch> {
     let n = s.length as usize / 2;
-    let mut out = Scratch::new(n)?;
-    GuestSlice::new(GuestPtr::from(s.buffer), n).read_into(out.slice());
+    let mut out = scratch(n)?;
+    GuestSlice::new(GuestPtr::from(s.buffer), n).read_into(&mut out);
     Some(out)
 }
 
 /// UTF-16 units of guest bytes, into a heap scratch buffer.
 fn to_units(b: &[u8]) -> Option<Scratch> {
-    let mut s = Scratch::new(b.len() / 2)?;
-    for (i, u) in s.slice().iter_mut().enumerate() {
+    let mut s = scratch(b.len() / 2)?;
+    for (i, u) in s.iter_mut().enumerate() {
         *u = u16::from_le_bytes([b[2 * i], b[2 * i + 1]]);
     }
     Some(s)
@@ -61,9 +61,9 @@ fn to_units(b: &[u8]) -> Option<Scratch> {
 /// Find the name `n` in the block at `env`: the value's start address and
 /// units.
 fn lookup(env: u64, n: Option<Scratch>) -> Result<Option<(u64, usize)>, NtStatus> {
-    let mut n = n.ok_or(NtStatus::NO_MEMORY)?;
+    let n = n.ok_or(NtStatus::NO_MEMORY)?;
     let b = block(env);
-    Ok(env::find(b, n.slice()).map(|(start, len)| (env + 2 * start as u64, len)))
+    Ok(env::find(b, &n).map(|(start, len)| (env + 2 * start as u64, len)))
 }
 
 /// `NTSTATUS RtlQueryEnvironmentVariable_U(PVOID Environment, PCUNICODE_STRING Name,
@@ -164,11 +164,11 @@ pub extern "system" fn RtlSetEnvironmentVariable(
     name: GuestPtr<UnicodeString>,
     value: GuestPtr<UnicodeString>,
 ) -> u32 {
-    let Some(mut nu) = name_units(name.read()) else { return NtStatus::NO_MEMORY.to_raw() };
-    if !env::valid_name(nu.slice()) {
+    let Some(nu) = name_units(name.read()) else { return NtStatus::NO_MEMORY.to_raw() };
+    if !env::valid_name(&nu) {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
-    let mut vu = if value.is_null() {
+    let vu = if value.is_null() {
         None
     } else {
         match name_units(value.read()) {
@@ -184,10 +184,11 @@ pub extern "system" fn RtlSetEnvironmentVariable(
     let old = read_u64(slot);
     let r = (|| -> Result<(), NtStatus> {
         let b = block(old);
-        let v = vu.as_mut().map(|s| &*s.slice());
-        let units = env::set_len(b, nu.slice(), v);
-        let new = allocate(units).ok_or(NtStatus::NO_MEMORY)?;
-        let used = env::set(b, nu.slice(), v, ptr::bytes_mut(new.addr(), 2 * units));
+        let v = vu.as_deref();
+        let units = env::set_len(b, &nu, v);
+        let mut new = allocate(units).ok_or(NtStatus::NO_MEMORY)?;
+        // The new block, still only `new`'s: its `2 * units` bytes.
+        let used = env::set(b, &nu, v, new.as_mut_bytes());
         // The slot's environment now (the PEB's or the caller's).
         write_u64(slot, new.into_raw());
         if process {
@@ -215,7 +216,7 @@ pub extern "system" fn RtlExpandEnvironmentStrings_U(
     dest: GuestPtr<UnicodeString>,
     ret: u64,
 ) -> u32 {
-    let Some(mut su) = name_units(source.read()) else { return NtStatus::NO_MEMORY.to_raw() };
+    let Some(su) = name_units(source.read()) else { return NtStatus::NO_MEMORY.to_raw() };
     let lock = environment == 0;
     if lock {
         RtlAcquirePebLock();
@@ -223,13 +224,13 @@ pub extern "system" fn RtlExpandEnvironmentStrings_U(
     let b = block(which(environment));
     let d = dest.read();
     let room = d.maximum_length as usize / 2;
-    let Some(mut out) = Scratch::new(room) else {
+    let Some(mut out) = scratch(room) else {
         if lock {
             RtlReleasePebLock();
         }
         return NtStatus::NO_MEMORY.to_raw();
     };
-    let n = env::expand(su.slice(), |name| env::find(b, name), b, out.slice());
+    let n = env::expand(&su, |name| env::find(b, name), b, &mut out);
     if lock {
         RtlReleasePebLock();
     }
@@ -240,7 +241,7 @@ pub extern "system" fn RtlExpandEnvironmentStrings_U(
         return NtStatus::BUFFER_TOO_SMALL.to_raw();
     }
     let to = GuestPtr::from(d.buffer);
-    GuestSlice::new(to, n).copy_from(&out.slice()[..n]);
+    GuestSlice::new(to, n).copy_from(&out[..n]);
     to.add(n).write(0);
     set(dest, UnicodeString { length: 2 * n as u16, ..d });
     NtStatus::SUCCESS.to_raw()
