@@ -5,12 +5,14 @@
 //! each end and the quotas are native observations); named pipes (step 2,
 //! D284) below.
 
-use guest_common::ptr::{self, addr_of, read_u32, read_u64, write_u32, write_u64};
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr, addr_of, read_u32, write_u32, write_u64};
 use nt_types::NtStatus;
+use nt_types::abi::{FilePipePeekBuffer, FilePipeWaitForBuffer, Overlapped};
 use nt_types::file::{access as acc, disposition as d, info_class as ic, options as opt, pipe};
 
 use crate::base::{
-    self, BuffPtr, FALSE, IoStatusBlock, OBJ_CASE_INSENSITIVE, OBJ_INHERIT, ObjectAttributes, TRUE, UnicodeString, err,
+    self, BuffPtr, FALSE, IoStatusBlock, OBJ_CASE_INSENSITIVE, ObjectAttributes, TRUE, UnicodeString, err,
 };
 use crate::imports::{self, HeapBlock};
 
@@ -40,10 +42,7 @@ fn string_of(units: &'static [u16]) -> UnicodeString {
 /// LPSECURITY_ATTRIBUTES lpPipeAttributes, DWORD nSize)`
 #[unsafe(no_mangle)]
 pub extern "system" fn CreatePipe(read: u64, write: u64, sa: u64, size: u32) -> u32 {
-    let mut attrs = OBJ_CASE_INSENSITIVE;
-    if sa != 0 && read_u32(sa + 16) != 0 {
-        attrs |= OBJ_INHERIT;
-    }
+    let attrs = OBJ_CASE_INSENSITIVE | base::inherit(sa);
     // The pipe file system's root.
     let mut root_name = string_of(&ROOT);
     let mut root_oa = ObjectAttributes::new(addr_of(&mut root_name), OBJ_CASE_INSENSITIVE);
@@ -116,34 +115,37 @@ fn fail_nt(s: u32) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn PeekNamedPipe(h: u64, buffer: u64, size: u32, read: u64, avail: u64, left: u64) -> u32 {
     let size = if buffer == 0 { 0 } else { size };
-    let total = (size as u64).saturating_add(pipe::PEEK_HEADER as u64);
+    let header = size_of::<FilePipePeekBuffer>();
+    let total = (size as u64).saturating_add(header as u64);
     if total > u32::MAX as u64 {
         return base::fail(err::NOT_ENOUGH_MEMORY);
     }
     let Some(peek) = HeapBlock::new(total) else {
         return base::fail(err::NOT_ENOUGH_MEMORY);
     };
-    let out = peek.addr();
+    let out = GuestPtr::<FilePipePeekBuffer>::new(peek.addr());
     let mut iosb = IoStatusBlock::default();
-    let s = imports::NtFsControlFile(h, 0, 0, 0, addr_of(&mut iosb), pipe::FSCTL_PIPE_PEEK, 0, 0, out, total as u32);
+    let s =
+        imports::NtFsControlFile(h, 0, 0, 0, addr_of(&mut iosb), pipe::FSCTL_PIPE_PEEK, 0, 0, out.addr(), total as u32);
     // More data than room is a success: the room is filled.
     if s != 0 && s != NtStatus::BUFFER_OVERFLOW.to_raw() {
         return fail_nt(s);
     }
-    let got = (iosb.information as u32).saturating_sub(pipe::PEEK_HEADER as u32);
+    let got = (iosb.information as u32).saturating_sub(header as u32);
     if got > 0 {
-        ptr::copy(buffer, out + pipe::PEEK_HEADER as u64, got as u64);
+        // `Data`, after the fixed part.
+        ptr::copy(buffer, out.add(1).addr(), got as u64);
     }
     if read != 0 {
         write_u32(read, got);
     }
     if avail != 0 {
-        write_u32(avail, read_u32(out + 4));
+        write_u32(avail, field!(out, FilePipePeekBuffer.read_data_available).read());
     }
     if left != 0 {
         // The message length less what was read: wraps for a byte pipe, as
         // observed (D282).
-        write_u32(left, read_u32(out + 12).wrapping_sub(got));
+        write_u32(left, field!(out, FilePipePeekBuffer.message_length).read().wrapping_sub(got));
     }
     TRUE
 }
@@ -316,10 +318,7 @@ pub extern "system" fn CreateNamedPipeW(
         options |= opt::FILE_WRITE_THROUGH;
     }
     let disposition = if open_mode & FILE_FLAG_FIRST_PIPE_INSTANCE != 0 { d::FILE_CREATE } else { d::FILE_OPEN_IF };
-    let mut attrs = OBJ_CASE_INSENSITIVE;
-    if sa != 0 && read_u32(sa + 16) != 0 {
-        attrs |= OBJ_INHERIT;
-    }
+    let attrs = OBJ_CASE_INSENSITIVE | base::inherit(sa);
     // nDefaultTimeOut 0 is 50 ms (documented).
     let ms = if timeout_ms == 0 { 50 } else { timeout_ms };
     let mut timeout = -(ms as i64 * 10_000);
@@ -392,9 +391,10 @@ fn remote(name: u64) -> Option<u32> {
 /// pipe control call here shares (as `ReadFile`'s, D260).
 fn control(h: u64, code: u32, input: u64, input_len: u32, ov: u64) -> u32 {
     if ov != 0 {
-        let event = read_u64(ov + 24);
+        let o = GuestPtr::<Overlapped>::new(ov);
+        let event = field!(o, Overlapped.event).read();
         let ctx = if event & 1 != 0 { 0 } else { ov };
-        write_u64(ov, STATUS_PENDING as u64);
+        field!(o, Overlapped.internal).write(STATUS_PENDING as u64);
         let s = imports::NtFsControlFile(h, event, 0, ctx, ov, code, input, input_len, 0, 0);
         if s == STATUS_PENDING {
             return base::fail(ERROR_IO_PENDING);
@@ -455,21 +455,21 @@ pub extern "system" fn WaitNamedPipeW(name: u64, timeout_ms: u32) -> u32 {
         Err(e) => return base::fail(e),
     };
     let bytes = 2 * n;
-    let total = pipe::WAIT_HEADER + bytes;
+    let total = size_of::<FilePipeWaitForBuffer>() + bytes;
     let Some(wait) = HeapBlock::new(total as u64) else {
         return base::fail(err::NOT_ENOUGH_MEMORY);
     };
     let buf = wait.addr();
-    // FILE_PIPE_WAIT_FOR_BUFFER: Timeout, NameLength, TimeoutSpecified.
+    let header = GuestPtr::<FilePipeWaitForBuffer>::new(buf);
     let (timeout, specified) = match timeout_ms {
         NMPWAIT_USE_DEFAULT_WAIT => (0i64, 0u8),
         NMPWAIT_WAIT_FOREVER => (i64::MIN, 1),
         ms => (-(ms as i64 * 10_000), 1),
     };
-    write_u64(buf, timeout as u64);
-    write_u32(buf + 8, bytes as u32);
-    ptr::write_u16(buf + 12, specified as u16);
-    ptr::copy(buf + pipe::WAIT_HEADER as u64, units, bytes as u64);
+    // The fixed part's 14 bytes, the zero after `TimeoutSpecified` included,
+    // then `Name`.
+    header.write(FilePipeWaitForBuffer { timeout, name_length: bytes as u32, timeout_specified: specified, _pad: 0 });
+    ptr::copy(header.add(1).addr(), units, bytes as u64);
     let mut root_name = string_of(&ROOT);
     let mut root_oa = ObjectAttributes::new(addr_of(&mut root_name), OBJ_CASE_INSENSITIVE);
     let (mut root, mut iosb) = (0u64, IoStatusBlock::default());

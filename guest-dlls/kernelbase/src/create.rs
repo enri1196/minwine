@@ -171,11 +171,6 @@ fn attributes(list: u64) -> Result<Attributes, u32> {
     Ok((handles, pseudo))
 }
 
-/// The inheritance bit of a `SECURITY_ATTRIBUTES` (NULL: none).
-fn inherits(sa: u64) -> bool {
-    sa != 0 && read_u32(sa + 16) != 0
-}
-
 #[allow(clippy::too_many_arguments)]
 fn create(
     app: u64,
@@ -248,10 +243,10 @@ fn create(
     if inherit != 0 {
         fl |= cp::FLAG_INHERIT_HANDLES;
     }
-    if inherits(process_attributes) {
+    if base::inherit(process_attributes) != 0 {
         fl |= cp::FLAG_INHERIT_PROCESS_HANDLE;
     }
-    if inherits(thread_attributes) {
+    if base::inherit(thread_attributes) != 0 {
         fl |= cp::FLAG_INHERIT_THREAD_HANDLE;
     }
     if let Some((handles, count)) = list {

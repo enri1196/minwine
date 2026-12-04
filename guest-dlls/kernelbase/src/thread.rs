@@ -9,9 +9,8 @@
 use core::mem::size_of;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, addr_of, read_u64, write_u32, write_u64};
-use nt_types::abi::{ClientId, PsAttribute, PsAttributeList, SecurityAttributes};
+use nt_types::abi::{ClientId, PsAttribute, PsAttributeList};
 use nt_types::layout::teb;
 use nt_types::sync::thread::{self as th, basic_information as tbi};
 use nt_types::{Handle, NtStatus};
@@ -136,9 +135,7 @@ pub extern "system" fn CreateRemoteThreadEx(
     let mut empty = UnicodeString::default();
     let mut oa = ObjectAttributes::new(addr_of(&mut empty), 0);
     oa.object_name = 0;
-    if sa != 0 && field!(GuestPtr::<SecurityAttributes>::new(sa), SecurityAttributes.inherit_handle).read() != 0 {
-        oa.attributes = OBJ_INHERIT;
-    }
+    oa.attributes = base::inherit(sa);
     let suspended = flags & CREATE_SUSPENDED != 0;
     let mut h = 0u64;
     let s = imports::NtCreateThreadEx(
@@ -512,11 +509,13 @@ pub extern "system" fn GetThreadDescription(h: u64, out: u64) -> u32 {
     if s != 0 {
         return hresult(s);
     }
-    let units = ptr::read_u16(info.addr()) as u64 / 2;
+    // `THREAD_NAME_INFORMATION`: a `UNICODE_STRING`, its text after it.
+    let name = GuestPtr::<UnicodeString>::new(info.addr()).read();
+    let units = name.length as u64 / 2;
     let Some(copy) = LocalBlock::new_zeroed(2 * units + 2) else {
         return hresult(NtStatus::NO_MEMORY.to_raw());
     };
-    ptr::copy(copy.addr(), read_u64(info.addr() + 8), 2 * units);
+    ptr::copy(copy.addr(), name.buffer.addr(), 2 * units);
     // The caller's, for `LocalFree`.
     write_u64(out, copy.into_raw());
     0

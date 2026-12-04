@@ -53,7 +53,7 @@ pub extern "system" fn CreateFileMappingW(file: u64, sa: u64, protect: u32, hi: 
     let mut size = ((hi as u64) << 32) | lo as u64;
     let maximum = if size == 0 { 0 } else { addr_of(&mut size) };
     let file = if file == u64::MAX { 0 } else { file };
-    sync::create_named(name, sync::inherit(sa), |h, oa| {
+    sync::create_named(name, base::inherit(sa), |h, oa| {
         imports::NtCreateSection(h, access, oa, maximum, protection, attributes, file)
     })
 }

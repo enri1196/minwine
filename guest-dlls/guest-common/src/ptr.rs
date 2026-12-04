@@ -305,6 +305,9 @@ pod!(
     nt_types::abi::ThreadBasicInformation,
     nt_types::abi::LdrResourceInfo,
     nt_types::abi::LdrEnumResourceEntry,
+    // The named-pipe control buffers (the step 7 audit's §C unit 2).
+    nt_types::abi::FilePipePeekBuffer,
+    nt_types::abi::FilePipeWaitForBuffer,
     // Activation contexts and thread creation (D689).
     nt_types::abi::ActivationContextStack,
     nt_types::abi::RtlActivationContextStackFrame,

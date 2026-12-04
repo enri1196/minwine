@@ -1,7 +1,9 @@
 //! The C:/Z: drives (D97), with the existing virtual volume information (D58):
 //! the logical drives, volume information and volume paths.
 
-use guest_common::ptr::{self, addr_of, read_u16, write_u32, write_u64};
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, write_u32, write_u64};
+use nt_types::abi::Overlapped;
 use nt_types::file::fs_class;
 
 use crate::base::{self, FALSE, IoStatusBlock, NtPath, TRUE, Wide, bool_of, err, fail};
@@ -332,15 +334,16 @@ pub extern "system" fn DeviceIoControl(
     }
     let not_error = |s: u32| s >> 30 != 3;
     if overlapped != 0 {
-        let event = ptr::read_u64(overlapped + 24);
+        let o = GuestPtr::<Overlapped>::new(overlapped);
+        let event = field!(o, Overlapped.event).read();
         let ctx = if event & 1 != 0 { 0 } else { overlapped };
-        write_u64(overlapped, STATUS_PENDING as u64);
+        field!(o, Overlapped.internal).write(STATUS_PENDING as u64);
         let s = imports::NtFsControlFile(device, event, 0, ctx, overlapped, code, input, in_len, output, out_len);
         if s == STATUS_PENDING {
             return fail(ERROR_IO_PENDING);
         }
         if returned != 0 && not_error(s) {
-            write_u32(returned, ptr::read_u64(overlapped + 8) as u32);
+            write_u32(returned, field!(o, Overlapped.internal_high).read() as u32);
         }
         return bool_of(s);
     }

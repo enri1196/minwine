@@ -3,8 +3,9 @@
 //! two SID readers), which advapi32 forwards here as Windows' does through
 //! the API sets, and `QueryFullProcessImageNameW`.
 
-use guest_common::ptr;
+use guest_common::ptr::{self, GuestPtr};
 use nt_types::NtStatus;
+use nt_types::abi::UnicodeString;
 
 use crate::base::{bool_of, fail};
 use crate::imports::{self, HeapBlock};
@@ -77,8 +78,10 @@ pub extern "system" fn QueryFullProcessImageNameW(process: u64, flags: u32, out:
     if !NtStatus(s).is_success() {
         return bool_of(s);
     }
-    let units = u32::from(ptr::read_u16(buf)) / 2;
-    let text = ptr::read_u64(buf + 8);
+    // A `UNICODE_STRING`, its text after it in the block.
+    let name = GuestPtr::<UnicodeString>::new(buf).read();
+    let units = u32::from(name.length) / 2;
+    let text = name.buffer.addr();
     if units + 1 > ptr::read_u32(size) {
         return fail(INSUFFICIENT_BUFFER);
     }

@@ -3,6 +3,7 @@
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use guest_common::field;
 use guest_common::ptr::{self, addr_of, read_u16, read_u64};
 use nt_types::NtStatus;
 use nt_types::layout::process_parameters as pp;
@@ -199,7 +200,7 @@ pub extern "system" fn ExpandEnvironmentStringsA(src: u64, dst: u64, size: u32) 
 /// `LPWSTR GetCommandLineW(void)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetCommandLineW() -> u64 {
-    read_u64(base::params() + pp::COMMAND_LINE as u64 + 8)
+    field!(base::param_string(pp::COMMAND_LINE), UnicodeString.buffer).read().addr()
 }
 
 static COMMAND_LINE_A: AtomicU64 = AtomicU64::new(0);

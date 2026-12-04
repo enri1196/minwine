@@ -30,6 +30,7 @@ use crate::layout::{ansi_string, io_status_block, object_attributes, unicode_str
 
 mod actctx;
 mod except;
+mod file;
 mod ldr;
 mod plain;
 mod pool;
@@ -49,6 +50,7 @@ pub use except::{
     Context, DispatcherContext, ExceptionRecord, JumpBuffer, KnonvolatileContextPointers, M128A, SetjmpFloat128,
     TebActiveFrame, TebActiveFrameContext, XmmSaveArea32,
 };
+pub use file::{FilePipePeekBuffer, FilePipeWaitForBuffer};
 pub use ldr::{LdrEnumResourceEntry, LdrResourceInfo};
 pub use plain::Plain;
 #[doc(hidden)]

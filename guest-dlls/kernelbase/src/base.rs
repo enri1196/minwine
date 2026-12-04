@@ -2,7 +2,9 @@
 //! and process parameters, heap buffers, NT paths, object attributes and
 //! the ANSI <-> UTF-16 conversions of the `*A` functions.
 
-use guest_common::ptr::{self, addr_of, read_u16, read_u64, write_u16};
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, read_u64, write_u16};
+use nt_types::abi::SecurityAttributes;
 use nt_types::layout::{peb, process_parameters as pp};
 use nt_types::{Handle, NtStatus};
 
@@ -80,6 +82,12 @@ pub fn params() -> u64 {
     read_u64(peb_addr() + peb::PROCESS_PARAMETERS as u64)
 }
 
+/// The process parameters' `UNICODE_STRING` at `offset` (a
+/// `process_parameters` constant).
+pub fn param_string(offset: usize) -> GuestPtr<UnicodeString> {
+    GuestPtr::new(params() + offset as u64)
+}
+
 pub use guest_common::heap::process_heap;
 
 pub use nt_types::abi::{BuffPtr, IoStatusBlock, ObjectAttributes, UnicodeString};
@@ -122,6 +130,13 @@ impl Drop for NtPath {
 /// `OBJ_CASE_INSENSITIVE`, `OBJ_INHERIT`.
 pub const OBJ_CASE_INSENSITIVE: u32 = 0x40;
 pub const OBJ_INHERIT: u32 = 0x02;
+
+/// `bInheritHandle` of the `SECURITY_ATTRIBUTES` at `sa` (NULL: none), as
+/// object attributes: `OBJ_INHERIT` or 0. Only that member is read.
+pub fn inherit(sa: u64) -> u32 {
+    let sa = GuestPtr::<SecurityAttributes>::new(sa);
+    if !sa.is_null() && field!(sa, SecurityAttributes.inherit_handle).read() != 0 { OBJ_INHERIT } else { 0 }
+}
 
 /// Open an NT path with `NtOpenFile`.
 pub fn open_nt(nt: &mut UnicodeString, access: u32, share: u32, options: u32) -> Result<u64, u32> {

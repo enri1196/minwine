@@ -8,15 +8,15 @@
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
+use guest_common::field;
 use guest_common::ptr::{
-    self, addr_of, copy, fill, gate_call, read_u16, read_u32, read_u64, write_u16, write_u32, write_u64,
+    self, GuestPtr, addr_of, copy, fill, gate_call, read_u16, read_u32, read_u64, write_u16, write_u32, write_u64,
 };
+use nt_types::abi::SecurityAttributes;
 use nt_types::registry::{access as ka, key_class as kc, options as ko, value_class as vc, value_type as ty};
 use nt_types::{NtStatus, RawCall, Sysno};
 
-use crate::base::{
-    self, BuffPtr, IoStatusBlock, NtPath, OBJ_CASE_INSENSITIVE, OBJ_INHERIT, ObjectAttributes, UnicodeString,
-};
+use crate::base::{self, BuffPtr, IoStatusBlock, NtPath, OBJ_CASE_INSENSITIVE, ObjectAttributes, UnicodeString};
 use crate::imports::{self, HeapBlock};
 
 /// Win32 errors these functions return.
@@ -170,16 +170,9 @@ pub fn nt_open(root: u64, name: (u64, usize), access: u32, options: u32) -> Resu
 /// `NtCreateKey(root\name)`, with its disposition.
 fn nt_create(root: u64, name: (u64, usize), access: u32, options: u32, class: u64, sa: u64) -> Result<(u64, u32), u32> {
     let mut us = UnicodeString::counted(BuffPtr::new(name.0), name.1);
-    let mut attributes = OBJ_CASE_INSENSITIVE;
-    let mut sd = 0;
-    if sa != 0 {
-        // SECURITY_ATTRIBUTES: nLength, lpSecurityDescriptor, bInheritHandle.
-        sd = read_u64(sa + 8);
-        if read_u32(sa + 16) != 0 {
-            attributes |= OBJ_INHERIT;
-        }
-    }
-    let mut oa = ObjectAttributes::new(addr_of(&mut us), attributes);
+    let sa = GuestPtr::<SecurityAttributes>::new(sa);
+    let sd = if sa.is_null() { 0 } else { field!(sa, SecurityAttributes.security_descriptor).read() };
+    let mut oa = ObjectAttributes::new(addr_of(&mut us), OBJ_CASE_INSENSITIVE | base::inherit(sa.addr()));
     oa.root_directory = root;
     oa.security_descriptor = sd;
     let mut cls = base::unicode_string(class);

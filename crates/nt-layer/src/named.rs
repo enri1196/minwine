@@ -24,6 +24,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use nt_abi::{CreateFile, CreateNamedPipe, NtReply};
+use nt_types::abi::{FilePipeWaitForBuffer, Plain};
 use nt_types::file::{access as acc, created, disposition as d, pipe};
 use nt_types::{Handle, NtStatus};
 
@@ -1781,21 +1782,18 @@ pub(crate) fn prepare_wait(
         }
         _ => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
     }
-    if input.len() < pipe::WAIT_HEADER {
+    let Some(wait) = FilePipeWaitForBuffer::read_from(input) else {
+        return Err(NtStatus::INVALID_PARAMETER);
+    };
+    let timeout = wait.timeout;
+    let name_len = wait.name_length as usize;
+    let specified = wait.timeout_specified != 0;
+    let at = FilePipeWaitForBuffer::SIZE;
+    if !name_len.is_multiple_of(2) || at + name_len > input.len() {
         return Err(NtStatus::INVALID_PARAMETER);
     }
-    let timeout = i64::from_le_bytes(input[0..8].try_into().expect("8 bytes"));
-    let name_len = u32::from_le_bytes(input[8..12].try_into().expect("4 bytes")) as usize;
-    let specified = input[12] != 0;
-    if !name_len.is_multiple_of(2) || pipe::WAIT_HEADER + name_len > input.len() {
-        return Err(NtStatus::INVALID_PARAMETER);
-    }
-    let name: Vec<u16> = input[pipe::WAIT_HEADER..pipe::WAIT_HEADER + name_len]
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|c| u16::from_le_bytes([c[0], c[1]]))
-        .collect();
+    let name: Vec<u16> =
+        input[at..at + name_len].as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
     check_name(&name)?;
     let root = root(b).map_err(|_| NtStatus::OBJECT_NAME_NOT_FOUND)?;
     let dir = PipeDir::open(root, &key(&name), false).map_err(|_| NtStatus::OBJECT_NAME_NOT_FOUND)?;

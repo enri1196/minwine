@@ -20,6 +20,7 @@ use std::os::fd::AsFd;
 use std::sync::{Arc, Mutex};
 
 use nt_abi::{CreateFile, CreateNamedPipe, IoStatusBlock, NtReply};
+use nt_types::abi::{FilePipePeekBuffer, Plain};
 use nt_types::file::{access as acc, info_class as ic, options as opt, pipe, share};
 use nt_types::layout::file_standard_information as fsi;
 use nt_types::{Handle, NtStatus};
@@ -662,13 +663,13 @@ pub(crate) fn fs_control(
         return Err(NtStatus::NOT_IMPLEMENTED);
     }
     // Shorter than the header: an invalid parameter (observed, D283).
-    if (output_length as usize) < pipe::PEEK_HEADER {
+    if (output_length as usize) < FilePipePeekBuffer::SIZE {
         return Err(NtStatus::INVALID_PARAMETER);
     }
     if !p.reads() || !granted.contains(Access::READ) {
         return Err(NtStatus::ACCESS_DENIED);
     }
-    let room = output_length as usize - pipe::PEEK_HEADER;
+    let room = output_length as usize - FilePipePeekBuffer::SIZE;
     let (state, queued, message_length, data) = match &p.named {
         Some(ne) => crate::named::peek(&f, ne, room)?,
         None => {
@@ -680,12 +681,14 @@ pub(crate) fn fs_control(
             (state(&f, p)?, queued, 0, data)
         }
     };
-    let messages = u32::from(message_length > 0);
-    let mut out: Vec<u8> =
-        [state, queued.min(u32::MAX as u64) as u32, messages, message_length.min(u32::MAX as u64) as u32]
-            .iter()
-            .flat_map(|w| w.to_le_bytes())
-            .collect();
+    let header = FilePipePeekBuffer {
+        named_pipe_state: state,
+        read_data_available: queued.min(u32::MAX as u64) as u32,
+        number_of_messages: u32::from(message_length > 0),
+        message_length: message_length.min(u32::MAX as u64) as u32,
+    };
+    let mut out = vec![0; FilePipePeekBuffer::SIZE];
+    header.write_to(&mut out);
     let status = if (data.len() as u64) < queued.max(message_length) && data.len() == room {
         NtStatus::BUFFER_OVERFLOW
     } else {

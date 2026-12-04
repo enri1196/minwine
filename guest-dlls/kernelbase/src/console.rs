@@ -922,8 +922,7 @@ pub extern "system" fn CreateConsoleScreenBuffer(access: u32, _share: u32, sa: u
     if access & 0x4000_0000 != 0 || access & 0x1000_0000 != 0 {
         a |= fa::FILE_GENERIC_WRITE;
     }
-    let inherit = sa != 0 && read_u32(sa + 16) != 0;
-    let mut input = [a, if inherit { nt_types::file::OBJ_INHERIT } else { 0 }, flags];
+    let mut input = [a, base::inherit(sa), flags];
     let mut handle = 0u64;
     let s = call(0, output_op::CREATE_SCREEN_BUFFER, addr_of(&mut input), 12, addr_of(&mut handle), 8, 0);
     if !ok(s) {

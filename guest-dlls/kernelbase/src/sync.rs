@@ -108,11 +108,6 @@ impl ObjectName {
     }
 }
 
-/// `bInheritHandle` of a `SECURITY_ATTRIBUTES`, as object attributes.
-pub(crate) fn inherit(sa: u64) -> u32 {
-    if sa != 0 && ptr::read_u32(sa + 16) != 0 { OBJ_INHERIT } else { 0 }
-}
-
 /// Create or open a named object (`create` gets the object attributes):
 /// the handle, with the last error `ERROR_ALREADY_EXISTS` if the name
 /// existed, or NULL with the error set.
@@ -208,7 +203,7 @@ pub extern "system" fn CreateEventExW(sa: u64, name: u64, flags: u32, access: u3
     }
     let ty = if flags & CREATE_EVENT_MANUAL_RESET != 0 { event::NOTIFICATION } else { event::SYNCHRONIZATION };
     let initial = (flags & CREATE_EVENT_INITIAL_SET != 0) as u8;
-    create_named(name, inherit(sa), |h, oa| imports::NtCreateEvent(h, access, oa, ty, initial))
+    create_named(name, base::inherit(sa), |h, oa| imports::NtCreateEvent(h, access, oa, ty, initial))
 }
 
 /// `HANDLE CreateEventExA(LPSECURITY_ATTRIBUTES lpEventAttributes, LPCSTR lpName,
@@ -300,10 +295,10 @@ pub extern "system" fn CreateWaitableTimerExW(sa: u64, name: u64, flags: u32, ac
     if flags & CREATE_WAITABLE_TIMER_HIGH_RESOLUTION != 0 && name == 0 {
         // NtCreateTimer2's attributes: high resolution, bit 31 for manual reset.
         let attributes = 4 | if manual { 0x8000_0000 } else { 0 };
-        return create_named(0, inherit(sa), |h, oa| imports::NtCreateTimer2(h, 0, oa, attributes, access));
+        return create_named(0, base::inherit(sa), |h, oa| imports::NtCreateTimer2(h, 0, oa, attributes, access));
     }
     let ty = if manual { timer::NOTIFICATION } else { timer::SYNCHRONIZATION };
-    create_named(name, inherit(sa), |h, oa| imports::NtCreateTimer(h, access, oa, ty))
+    create_named(name, base::inherit(sa), |h, oa| imports::NtCreateTimer(h, access, oa, ty))
 }
 
 /// `HANDLE CreateWaitableTimerW(LPSECURITY_ATTRIBUTES lpTimerAttributes,
@@ -390,7 +385,7 @@ pub extern "system" fn CreateMutexExW(sa: u64, name: u64, flags: u32, access: u3
         return 0;
     }
     let owner = (flags & CREATE_MUTEX_INITIAL_OWNER != 0) as u8;
-    create_named(name, inherit(sa), |h, oa| imports::NtCreateMutant(h, access, oa, owner))
+    create_named(name, base::inherit(sa), |h, oa| imports::NtCreateMutant(h, access, oa, owner))
 }
 
 /// `HANDLE CreateMutexExA(LPSECURITY_ATTRIBUTES lpMutexAttributes, LPCSTR lpName,
@@ -454,7 +449,7 @@ pub extern "system" fn CreateSemaphoreExW(
         base::set_error(err::INVALID_PARAMETER);
         return 0;
     }
-    create_named(name, inherit(sa), |h, oa| imports::NtCreateSemaphore(h, access, oa, initial, maximum))
+    create_named(name, base::inherit(sa), |h, oa| imports::NtCreateSemaphore(h, access, oa, initial, maximum))
 }
 
 /// `HANDLE CreateSemaphoreExA(LPSECURITY_ATTRIBUTES lpSemaphoreAttributes, LONG lInitialCount,

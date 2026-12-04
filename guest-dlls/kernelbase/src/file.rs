@@ -1,15 +1,17 @@
 //! Files by handle: `CreateFile`, `ReadFile`, `WriteFile`, pointers, sizes,
 //! types, information classes, times, locks and final paths.
 
-use guest_common::ptr::{self, addr_of, read_u16, read_u32, read_u64, write_u32, write_u64};
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, read_u32, read_u64, write_u32, write_u64};
 use nt_types::NtStatus;
+use nt_types::abi::Overlapped;
 use nt_types::file::{
     access as acc, attribute, created, device, disposition as d, fs_class, info_class as ic, options as opt,
 };
 
 use crate::base::{
-    self, FALSE, INVALID_HANDLE_VALUE, IoStatusBlock, NtPath, OBJ_CASE_INSENSITIVE, OBJ_INHERIT, ObjectAttributes,
-    TRUE, Wide, bool_of, err, fail,
+    self, FALSE, INVALID_HANDLE_VALUE, IoStatusBlock, NtPath, OBJ_CASE_INSENSITIVE, ObjectAttributes, TRUE,
+    UnicodeString, Wide, bool_of, err, fail,
 };
 use crate::imports::{self, HeapBlock};
 
@@ -95,11 +97,8 @@ pub extern "system" fn CreateFileW(
     if flags & flag::OPEN_REPARSE_POINT != 0 {
         options |= opt::FILE_OPEN_REPARSE_POINT;
     }
-    let mut attrs = if flags & flag::POSIX_SEMANTICS != 0 { 0 } else { OBJ_CASE_INSENSITIVE };
-    if sa != 0 && read_u32(sa + 16) != 0 {
-        attrs |= OBJ_INHERIT;
-    }
-    let mut oa = ObjectAttributes::new(addr_of(&mut path.us), attrs);
+    let case = if flags & flag::POSIX_SEMANTICS != 0 { 0 } else { OBJ_CASE_INSENSITIVE };
+    let mut oa = ObjectAttributes::new(addr_of(&mut path.us), case | base::inherit(sa));
     let (mut h, mut iosb) = (0u64, IoStatusBlock::default());
     let s = imports::NtCreateFile(
         addr_of(&mut h),
@@ -158,18 +157,13 @@ pub extern "system" fn CreateFile2(name: u64, access: u32, share: u32, creation:
 
 /// `OVERLAPPED.Offset | OffsetHigh << 32`.
 fn overlapped_offset(ov: u64) -> u64 {
-    read_u32(ov + 16) as u64 | (read_u32(ov + 20) as u64) << 32
+    let ov = GuestPtr::<Overlapped>::new(ov);
+    field!(ov, Overlapped.offset).read() as u64 | (field!(ov, Overlapped.offset_high).read() as u64) << 32
 }
 
-/// `OVERLAPPED` members (D260): `Internal` (the `IO_STATUS_BLOCK`'s status),
-/// `InternalHigh` (its information), `Offset`/`OffsetHigh` (a
-/// `LARGE_INTEGER`), `hEvent`.
-pub(crate) mod ovl {
-    pub const INTERNAL: u64 = 0;
-    pub const INTERNAL_HIGH: u64 = 8;
-    pub const OFFSET: u64 = 16;
-    pub const EVENT: u64 = 24;
-}
+// An `OVERLAPPED`'s members (D260): `Internal` is the request's
+// `IO_STATUS_BLOCK` status, `InternalHigh` its information,
+// `Offset`/`OffsetHigh` the `LARGE_INTEGER` byte offset, then `hEvent`.
 
 /// `STATUS_PENDING`.
 pub(crate) const STATUS_PENDING: u32 = 0x0000_0103;
@@ -184,7 +178,7 @@ pub(crate) fn nt_is_error(s: u32) -> bool {
 
 /// `OVERLAPPED.Internal`'s status, as another thread publishes it.
 fn ov_status(ov: u64) -> u32 {
-    ptr::read_u32_volatile(ov + ovl::INTERNAL)
+    ptr::read_u32_volatile(field!(GuestPtr::<Overlapped>::new(ov), Overlapped.internal).addr())
 }
 
 /// `ReadFile`/`WriteFile`: the shared body. With an `OVERLAPPED` its own
@@ -202,12 +196,13 @@ fn transfer(write: bool, h: u64, buffer: u64, n: u32, count: u64, ov: u64) -> u3
         }
     };
     if ov != 0 {
-        let event = read_u64(ov + ovl::EVENT);
+        let o = GuestPtr::<Overlapped>::new(ov);
+        let event = field!(o, Overlapped.event).read();
         // The completion-port context, unless the event's low bit asks for
         // no packet (Task 12 posts packets).
         let ctx = if event & 1 != 0 { 0 } else { ov };
-        write_u64(ov + ovl::INTERNAL, STATUS_PENDING as u64);
-        let s = call(event, ctx, ov, ov + ovl::OFFSET);
+        field!(o, Overlapped.internal).write(STATUS_PENDING as u64);
+        let s = call(event, ctx, ov, field!(o, Overlapped.offset).addr());
         if s == STATUS_PENDING {
             return fail(ERROR_IO_PENDING);
         }
@@ -224,7 +219,7 @@ fn transfer(write: bool, h: u64, buffer: u64, n: u32, count: u64, ov: u64) -> u3
             return FALSE;
         }
         if count != 0 {
-            write_u32(count, read_u64(ov + ovl::INTERNAL_HIGH) as u32);
+            write_u32(count, field!(o, Overlapped.internal_high).read() as u32);
         }
         return TRUE;
     }
@@ -282,11 +277,12 @@ pub extern "system" fn WriteFile(h: u64, buffer: u64, n: u32, written: u64, ov: 
 /// `Internal` is `STATUS_PENDING`.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetOverlappedResultEx(h: u64, ov: u64, count: u64, ms: u32, alertable: u32) -> u32 {
+    let o = GuestPtr::<Overlapped>::new(ov);
     if ov_status(ov) == STATUS_PENDING {
         if ms == 0 {
             return fail(ERROR_IO_INCOMPLETE);
         }
-        let event = read_u64(ov + ovl::EVENT);
+        let event = field!(o, Overlapped.event).read();
         let on = if event != 0 { event } else { h };
         match crate::sync::WaitForSingleObjectEx(on, ms, alertable) {
             0 => {}
@@ -301,7 +297,7 @@ pub extern "system" fn GetOverlappedResultEx(h: u64, ov: u64, count: u64, ms: u3
         }
     }
     if count != 0 {
-        write_u32(count, read_u64(ov + ovl::INTERNAL_HIGH) as u32);
+        write_u32(count, field!(o, Overlapped.internal_high).read() as u32);
     }
     bool_of(ov_status(ov))
 }
@@ -319,19 +315,22 @@ pub extern "system" fn GetOverlappedResult(h: u64, ov: u64, count: u64, wait: u3
 /// block.
 pub(crate) extern "system" fn io_completion(routine: u64, ov: u64, _reserved: u64) {
     let error = imports::RtlNtStatusToDosError(ov_status(ov));
-    ptr::call3(routine, error as u64, read_u64(ov + ovl::INTERNAL_HIGH) & 0xFFFF_FFFF, ov);
+    let transferred = field!(GuestPtr::<Overlapped>::new(ov), Overlapped.internal_high).read();
+    ptr::call3(routine, error as u64, transferred & 0xFFFF_FFFF, ov);
 }
 
 fn transfer_ex(write: bool, h: u64, buffer: u64, n: u32, ov: u64, routine: u64) -> u32 {
     if ov == 0 || routine == 0 {
         return fail(err::INVALID_PARAMETER);
     }
-    write_u64(ov + ovl::INTERNAL, STATUS_PENDING as u64);
+    let o = GuestPtr::<Overlapped>::new(ov);
+    field!(o, Overlapped.internal).write(STATUS_PENDING as u64);
     let apc = io_completion as extern "system" fn(u64, u64, u64) as usize as u64;
+    let offset = field!(o, Overlapped.offset).addr();
     let s = if write {
-        imports::NtWriteFile(h, 0, apc, routine, ov, buffer, n, ov + ovl::OFFSET, 0)
+        imports::NtWriteFile(h, 0, apc, routine, ov, buffer, n, offset, 0)
     } else {
-        imports::NtReadFile(h, 0, apc, routine, ov, buffer, n, ov + ovl::OFFSET, 0)
+        imports::NtReadFile(h, 0, apc, routine, ov, buffer, n, offset, 0)
     };
     if nt_is_error(s) {
         base::nt_error(s);
@@ -719,8 +718,9 @@ fn lock(h: u64, offset: u64, length: u64, flags: u32, ov: u64) -> u32 {
         (flags & LOCK_EXCLUSIVE != 0) as u8,
     );
     if ov != 0 {
-        write_u64(ov + ovl::INTERNAL_HIGH, 0);
-        write_u64(ov + ovl::INTERNAL, s as u64);
+        let ov = GuestPtr::<Overlapped>::new(ov);
+        field!(ov, Overlapped.internal_high).write(0);
+        field!(ov, Overlapped.internal).write(s as u64);
     }
     bool_of(s)
 }
@@ -796,8 +796,10 @@ pub extern "system" fn GetFinalPathNameByHandleW(h: u64, out: u64, size: u32, fl
         base::nt_error(s);
         return 0;
     }
-    let full = read_u64(buf.addr() + 8);
-    let full_len = read_u16(buf.addr()) as usize / 2;
+    // `OBJECT_NAME_INFORMATION`: a `UNICODE_STRING`, its text after it.
+    let name = GuestPtr::<UnicodeString>::new(buf.addr()).read();
+    let full = name.buffer.addr();
+    let full_len = name.length as usize / 2;
     let device = r"\Device\HarddiskVolume1";
     let prefix_len = device.len();
     if full_len < prefix_len

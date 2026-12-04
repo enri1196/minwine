@@ -4,14 +4,16 @@
 
 use core::sync::atomic::AtomicU64;
 
-use guest_common::ptr::{addr_of, read_u64, write_u32, write_u64};
+use guest_common::field;
+use guest_common::ptr::{GuestPtr, addr_of, write_u32};
 use nt_types::NtStatus;
+use nt_types::abi::Overlapped;
 use nt_types::file::{access as acc, notify as n, options as opt};
 
 use crate::base::{
     self, FALSE, INVALID_HANDLE_VALUE, IoStatusBlock, NtPath, OBJ_CASE_INSENSITIVE, ObjectAttributes, TRUE, Wide, err,
 };
-use crate::file::{STATUS_PENDING, io_completion, nt_is_error, ovl};
+use crate::file::{STATUS_PENDING, io_completion, nt_is_error};
 use crate::imports;
 
 /// The `IO_STATUS_BLOCK` of every change-notification handle's request
@@ -62,12 +64,12 @@ fn read_changes(
     let (event, apc, ctx) = if routine != 0 {
         (0, io_completion as extern "system" fn(u64, u64, u64) as usize as u64, routine)
     } else {
-        let event = read_u64(ov + ovl::EVENT);
+        let event = field!(GuestPtr::<Overlapped>::new(ov), Overlapped.event).read();
         // The completion-port context, unless the event's low bit asks for
         // no packet (D267).
         (event, 0, if event & 1 != 0 { 0 } else { ov })
     };
-    write_u64(ov + ovl::INTERNAL, STATUS_PENDING as u64);
+    field!(GuestPtr::<Overlapped>::new(ov), Overlapped.internal).write(STATUS_PENDING as u64);
     let s = imports::NtNotifyChangeDirectoryFileEx(h, event, apc, ctx, ov, buffer, length, filter, tree, class);
     if nt_is_error(s) {
         base::nt_error(s);

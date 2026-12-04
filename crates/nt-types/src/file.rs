@@ -317,9 +317,11 @@ pub mod pipe {
     pub const UNLIMITED_INSTANCES: u32 = 0xFFFF_FFFF;
     /// The quota `CreatePipe` uses for `nSize` 0 (observed, D282).
     pub const DEFAULT_QUOTA: u32 = 4096;
-    /// `FSCTL_PIPE_PEEK`.
+    /// `FSCTL_PIPE_PEEK`: its output is an `abi::FilePipePeekBuffer`, then
+    /// the data.
     pub const FSCTL_PIPE_PEEK: u32 = 0x0011_400C;
     /// `FSCTL_PIPE_DISCONNECT`, `_LISTEN`, `_WAIT`, `_TRANSCEIVE` (D284).
+    /// `_WAIT`'s input is an `abi::FilePipeWaitForBuffer`, then the name.
     pub const FSCTL_PIPE_DISCONNECT: u32 = 0x0011_0004;
     pub const FSCTL_PIPE_LISTEN: u32 = 0x0011_0008;
     pub const FSCTL_PIPE_WAIT: u32 = 0x0011_0018;
@@ -334,15 +336,9 @@ pub mod pipe {
     /// `ServerProcessId` and `ServerSessionId`, as the connection
     /// attribute's.
     pub const FSCTL_MINWINE_PIPE_SERVER_ATTRIBUTE: u32 = 0x0011_2000;
-    /// `FILE_PIPE_WAIT_FOR_BUFFER`'s fixed part: Timeout (i64), NameLength
-    /// (bytes, u32), TimeoutSpecified (u8), a pad byte; the name follows.
-    pub const WAIT_HEADER: usize = 14;
     /// The default timeout a pipe created with `nDefaultTimeOut` 0 gives
     /// `WaitNamedPipe` (documented: 50 ms), in 100 ns units.
     pub const DEFAULT_WAIT_100NS: i64 = 500_000;
-    /// `FILE_PIPE_PEEK_BUFFER`'s fixed part: state, ReadDataAvailable,
-    /// NumberOfMessages, MessageLength.
-    pub const PEEK_HEADER: usize = 16;
     /// `FILE_PIPE_LOCAL_INFORMATION`'s size.
     pub const LOCAL_INFORMATION_SIZE: usize = 40;
 }

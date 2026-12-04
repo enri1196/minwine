@@ -69,9 +69,10 @@ crate::abi_struct! {
 
 crate::abi_struct! {
     #[layout(size = 24, no_padding)]
-    /// `SECURITY_ATTRIBUTES` (`minwinbase.h`). Today: kernelbase `sync.rs`
-    /// `inherit` (`bInheritHandle` at 16) and ucrtbase `process.rs` `pipe`
-    /// (`[24u64, 0, inherit]`, holes zero).
+    /// `SECURITY_ATTRIBUTES` (`minwinbase.h`). Checked against kernelbase's
+    /// `sa + 8`/`sa + 16` reads (now `base::inherit` and `registry.rs`
+    /// through this struct) and ucrtbase `process.rs` `pipe` (`[24u64, 0,
+    /// inherit]`, holes zero).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SecurityAttributes {
@@ -87,9 +88,10 @@ crate::abi_struct! {
 
 crate::abi_struct! {
     #[layout(size = 32, no_padding)]
-    /// `OVERLAPPED` (`minwinbase.h`). Today: kernelbase `file.rs` `ovl`
-    /// (`INTERNAL` 0, `INTERNAL_HIGH` 8, `OFFSET` 16, `EVENT` 24) and the
-    /// literal 16/20 reads in `file.rs`, `pipe.rs` and `volume.rs`.
+    /// `OVERLAPPED` (`minwinbase.h`). Checked against kernelbase `file.rs`'s
+    /// former `ovl` constants (`INTERNAL` 0, `INTERNAL_HIGH` 8, `OFFSET` 16,
+    /// `EVENT` 24) and the literal 8/16/20/24 offsets in `file.rs`,
+    /// `pipe.rs` and `volume.rs`, which use this struct now.
     ///
     /// The union at 16 is modelled by its `Offset`/`OffsetHigh` arm, as
     /// minwine reads it: two `DWORD`s that make the 64-bit position, whose
