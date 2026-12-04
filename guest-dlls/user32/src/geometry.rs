@@ -6,7 +6,7 @@
 //! Windows' order (run r2 of `m9_dpi_probe`).
 
 use crate::imports::HeapBlock;
-use crate::ptr::GuestPtr;
+use crate::ptr::{GuestPtr, GuestSlice};
 use crate::rect::Rc;
 use crate::{Record, call, call_e, notify, proc, ptr};
 use guest_common::field;
@@ -407,9 +407,15 @@ impl Pos {
         }
         if bits & 256 != 0 {
             // Another thread's window: done on its thread.
-            let mut args =
-                [after, x as i64 as u64, y as i64 as u64, cx as i64 as u64, cy as i64 as u64, u64::from(flags)];
-            let r = crate::SendMessageW(self.hwnd, private::SETPOS, 0, ptr::addr_of(&mut args));
+            let mut args = SetPosArgs {
+                after,
+                x: i64::from(x),
+                y: i64::from(y),
+                cx: i64::from(cx),
+                cy: i64::from(cy),
+                flags: u64::from(flags),
+            };
+            let r = crate::SendMessageW(self.hwnd, private::SETPOS, 0, GuestPtr::of(&mut args).addr());
             self.remote = true;
             return if r != 0 { Some(false) } else { None };
         }
@@ -670,22 +676,76 @@ pub extern "system" fn SetWindowPlacement(hwnd: u64, wp: u64) -> u32 {
 
 // ------------------------------------------------------------ DeferWindowPos
 
-/// An HDWP: a process-heap block holding a magic, a count, a capacity and
-/// that many (hwnd, after, x, y, cx, cy, flags) entries of 6 u64 each.
+nt_types::abi_struct! {
+    // Before: the magic at `p`, the count at `p + 8`, the capacity at
+    // `p + 16`, entry `n` at `p + 24 + 48 * n`.
+    #[layout(size = 24, no_padding)]
+    /// An HDWP: a process-heap block holding a magic, a count, a capacity
+    /// and that many [`DeferEntry`]s after this header. The handle is the
+    /// block's address, which the program holds (D688 rule 4): it is
+    /// validated by reading the magic through it, so a garbage handle
+    /// faults as today. Its size, `24 + 48 * capacity`, stays (rule 3).
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct DeferBlock {
+        magic: u64 = 0,
+        count: u64 = 8,
+        cap: u64 = 16,
+        entries: [DeferEntry; 0] = 24,
+    }
+}
+
+nt_types::abi_struct! {
+    // Before: 6 u64s at `e + 8 * k`: hwnd, after, x, y, cx (each
+    // sign-extended), then cy's low 32 bits and the flags in the high 32.
+    #[layout(size = 48, no_padding)]
+    /// One deferred SetWindowPos.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub(crate) struct DeferEntry {
+        hwnd: u64 = 0,
+        after: u64 = 8,
+        x: i64 = 16,
+        y: i64 = 24,
+        cx: i64 = 32,
+        cy: i32 = 40,
+        flags: u32 = 44,
+    }
+}
+
 const DWP_MAGIC: u64 = 0x5057_4457_4d6e_6957; // "WinMWDWP"
 const ERROR_INVALID_DWP_HANDLE: u32 = 1405;
 
+/// The HDWP `dwp` names, or `None` (ERROR_INVALID_DWP_HANDLE set) for NULL
+/// or a block without the magic.
+fn dwp_block(dwp: u64) -> Option<GuestPtr<DeferBlock>> {
+    let p = GuestPtr::<DeferBlock>::new(dwp);
+    if dwp == 0 || field!(p, DeferBlock.magic).read() != DWP_MAGIC {
+        ptr::set_last_error(ERROR_INVALID_DWP_HANDLE);
+        return None;
+    }
+    Some(p)
+}
+
+/// The first `n` entries of the HDWP at `p`.
+fn dwp_entries(p: GuestPtr<DeferBlock>, n: usize) -> GuestSlice<DeferEntry> {
+    GuestSlice::new(field!(p, DeferBlock.entries).cast(), n)
+}
+
 /// A new HDWP, the program's until `EndDeferWindowPos` (`dwp_free`).
 fn dwp_alloc(cap: u64) -> u64 {
-    let Some(b) = crate::proc::buf(24 + 48 * cap.max(1)) else { return 0 };
-    ptr::write_u64(b.addr(), DWP_MAGIC);
-    ptr::write_u64(b.addr() + 8, 0);
-    ptr::write_u64(b.addr() + 16, cap.max(1));
+    let cap = cap.max(1);
+    let size = size_of::<DeferBlock>() as u64 + size_of::<DeferEntry>() as u64 * cap;
+    let Some(b) = crate::proc::buf(size) else { return 0 };
+    let p = GuestPtr::<DeferBlock>::new(b.addr());
+    field!(p, DeferBlock.magic).write(DWP_MAGIC);
+    field!(p, DeferBlock.count).write(0);
+    field!(p, DeferBlock.cap).write(cap);
     b.into_raw()
 }
 
 fn dwp_free(p: u64) {
-    ptr::write_u64(p, 0);
+    field!(GuestPtr::<DeferBlock>::new(p), DeferBlock.magic).write(0);
     drop(HeapBlock::from_raw(p));
 }
 
@@ -711,58 +771,52 @@ pub extern "system" fn DeferWindowPos(
     cy: i32,
     flags: u32,
 ) -> u64 {
-    if dwp == 0 || ptr::read_u64(dwp) != DWP_MAGIC {
-        ptr::set_last_error(ERROR_INVALID_DWP_HANDLE);
-        return 0;
-    }
+    let Some(old) = dwp_block(dwp) else { return 0 };
     if call_e(op::WINDOW_STATE, &[hwnd, 0]).1 != 0 {
         dwp_free(dwp);
         ptr::set_last_error(1400);
         return 0;
     }
-    let (n, cap) = (ptr::read_u64(dwp + 8), ptr::read_u64(dwp + 16));
-    let mut p = dwp;
+    let (n, cap) = (field!(old, DeferBlock.count).read(), field!(old, DeferBlock.cap).read());
+    let mut p = old;
     if n == cap {
         let q = dwp_alloc(cap * 2);
         if q == 0 {
             ptr::set_last_error(8);
             return 0;
         }
-        ptr::copy(q + 24, dwp + 24, 48 * n);
-        ptr::write_u64(q + 8, n);
+        let q = GuestPtr::<DeferBlock>::new(q);
+        let (from, to) = (dwp_entries(old, n as usize), dwp_entries(q, n as usize));
+        for i in 0..n as usize {
+            to.set(i, from.get(i));
+        }
+        field!(q, DeferBlock.count).write(n);
         dwp_free(dwp);
         p = q;
     }
-    let e = p + 24 + 48 * n;
-    let last = u64::from(cy as u32) | (u64::from(flags) << 32);
-    for (i, v) in [hwnd, after, x as i64 as u64, y as i64 as u64, cx as i64 as u64, last].into_iter().enumerate() {
-        ptr::write_u64(e + 8 * i as u64, v);
-    }
-    ptr::write_u64(p + 8, n + 1);
-    p
+    let e = DeferEntry { hwnd, after, x: i64::from(x), y: i64::from(y), cx: i64::from(cx), cy, flags };
+    dwp_entries(p, n as usize + 1).set(n as usize, e);
+    field!(p, DeferBlock.count).write(n + 1);
+    p.addr()
 }
 
 /// EndDeferWindowPos: every WM_WINDOWPOSCHANGING and WM_NCCALCSIZE, then
 /// every repaint, then every WM_WINDOWPOSCHANGED (run r2, defer-trace).
 #[unsafe(no_mangle)]
 pub extern "system" fn EndDeferWindowPos(dwp: u64) -> u32 {
-    if dwp == 0 || ptr::read_u64(dwp) != DWP_MAGIC {
-        ptr::set_last_error(ERROR_INVALID_DWP_HANDLE);
-        return 0;
-    }
-    let n = ptr::read_u64(dwp + 8) as usize;
+    let Some(block) = dwp_block(dwp) else { return 0 };
+    let n = field!(block, DeferBlock.count).read() as usize;
+    let entries = dwp_entries(block, n);
     // In groups of 8 (a stack bound); a program defers a few windows.
     let mut start = 0;
     while start < n {
         let mut done: [Option<Pos>; 8] = [const { None }; 8];
         for (i, slot) in done.iter_mut().enumerate().take(n - start) {
-            let e = dwp + 24 + 48 * (start + i) as u64;
-            let v = |k: u64| ptr::read_u64(e + 8 * k);
-            let last = v(5);
+            let e = entries.get(start + i);
             // In place: the host keeps the addresses of its WINDOWPOS and
             // NCCALCSIZE_PARAMS until the commit.
-            let p = slot.insert(Pos::new(v(0)));
-            let r = p.prepare(v(1), v(2) as i32, v(3) as i32, v(4) as i32, last as u32 as i32, (last >> 32) as u32, 0);
+            let p = slot.insert(Pos::new(e.hwnd));
+            let r = p.prepare(e.after, e.x as i32, e.y as i32, e.cx as i32, e.cy, e.flags, 0);
             if r != Some(true) {
                 *slot = None;
             }
@@ -780,6 +834,25 @@ pub extern "system" fn EndDeferWindowPos(dwp: u64) -> u32 {
 }
 
 // ------------------------------------------------------------ private work
+
+nt_types::abi_struct! {
+    // Before: `[u64; 6]`, read at `lp + 8 * k`.
+    #[layout(size = 48, no_padding)]
+    /// SetWindowPos's arguments for a window of another thread: a local of
+    /// the sending thread, whose address is `private::SETPOS`'s lParam; the
+    /// window's thread reads it while the sender waits in SendMessageW.
+    /// Only user32 reads it (the host carries the send).
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub(crate) struct SetPosArgs {
+        after: u64 = 0,
+        x: i64 = 8,
+        y: i64 = 16,
+        cx: i64 = 24,
+        cy: i64 = 32,
+        flags: u64 = 40,
+    }
+}
 
 /// Geometry work the host queued for a window of this thread (a private
 /// notify send): a compositor resize or move, a DPI change, ShowWindowAsync,
@@ -843,8 +916,8 @@ pub(crate) fn serve_private(hwnd: u64, message: u32, wp: u64, lp: u64) -> u64 {
             0
         }
         private::SETPOS => {
-            let v = |k: u64| ptr::read_u64(lp + 8 * k);
-            u64::from(set_window_pos(hwnd, v(0), v(1) as i32, v(2) as i32, v(3) as i32, v(4) as i32, v(5) as u32, 0))
+            let SetPosArgs { after, x, y, cx, cy, flags } = GuestPtr::<SetPosArgs>::new(lp).read();
+            u64::from(set_window_pos(hwnd, after, x as i32, y as i32, cx as i32, cy as i32, flags as u32, 0))
         }
         _ => 0,
     }

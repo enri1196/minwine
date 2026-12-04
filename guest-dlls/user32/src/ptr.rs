@@ -37,6 +37,19 @@ unsafe impl Pod for crate::dialog::DialogInfo {}
 // of each field is a value, and the hole is part of no field.
 unsafe impl Pod for crate::msgbox::MsgBoxInit {}
 
+// SAFETY: `#[repr(C)]`: six `u64`/`i64`s, 48 bytes with no padding
+// (geometry.rs asserts it); every bit pattern of each field is a value.
+unsafe impl Pod for crate::geometry::SetPosArgs {}
+
+// SAFETY: `#[repr(C)]`: five `u64`/`i64`s, an `i32` and a `u32`, 48 bytes
+// with no padding (geometry.rs asserts it); every bit pattern of each
+// field is a value.
+unsafe impl Pod for crate::geometry::DeferEntry {}
+
+// SAFETY: `#[repr(C)]`: six `u64`/`i64`s, 48 bytes with no padding
+// (hooks.rs asserts it); every bit pattern of each field is a value.
+unsafe impl Pod for crate::hooks::HookForward {}
+
 /// The edit control's text as a Rust slice: D688 rule 7's named hot path,
 /// "the edit control's text in the program's LOCAL block", which
 /// `controls::edit` walks on every key, paint and layout. Only for

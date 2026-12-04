@@ -74,13 +74,35 @@ fn run(r: &Record, code: i32, wp: u64, lp: u64) -> u64 {
     v
 }
 
+nt_types::abi_struct! {
+    // Before: `[u64; 6]`, read at `wp + 8 * i`.
+    #[layout(size = 48, no_padding)]
+    /// A hook call forwarded to the thread that installed the hook: a local
+    /// of the calling thread, whose address the host carries as
+    /// `private::HOOK_FORWARD`'s wParam (crates/runtime hooks.rs, FORWARD);
+    /// the hook's thread reads it while the caller waits for the reply.
+    /// Only user32 reads it. The first three are the chain record's hook
+    /// type, sequence and global flag (`hk::BEGIN_AT`'s arguments).
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub(crate) struct HookForward {
+        id: u64 = 0,
+        seq: u64 = 8,
+        global: u64 = 16,
+        code: i64 = 24,
+        w_param: u64 = 32,
+        l_param: u64 = 40,
+    }
+}
+
 /// A low-level hook of another thread: a sync send to it, served while
 /// this thread waits; a hook that does not answer within the timeout is
 /// removed and the call answers 0 (Learn, LowLevelKeyboardProc).
 fn forward(r: &Record, code: i32, wp: u64, lp: u64) -> u64 {
-    let mut block = [r[5], r[3], r[4], code as i64 as u64, wp, lp];
+    let mut block = HookForward { id: r[5], seq: r[3], global: r[4], code: i64::from(code), w_param: wp, l_param: lp };
     let mut s: Record = [0; 8];
-    let (ok, _) = call_e(op::HOOK, &[hk::FORWARD, r[2], ptr::addr_of(&mut block), ptr::addr_of(&mut s)]);
+    let block = GuestPtr::of(&mut block).addr();
+    let (ok, _) = call_e(op::HOOK, &[hk::FORWARD, r[2], block, ptr::addr_of(&mut s)]);
     if ok == 0 {
         return 0;
     }
@@ -140,12 +162,12 @@ pub(crate) fn serve(message: u32, wp: u64) -> u64 {
             run(&r, HC_ACTION, u64::from(msg), ptr::addr_of(&mut data))
         }
         private::HOOK_FORWARD => {
-            let b = |i: u64| ptr::read_u64(wp + 8 * i);
+            let f = GuestPtr::<HookForward>::new(wp).read();
             let mut r: Record = [0; 8];
-            if call_e(op::HOOK, &[hk::BEGIN_AT, b(0), b(1), b(2), ptr::addr_of(&mut r)]).0 == 0 {
+            if call_e(op::HOOK, &[hk::BEGIN_AT, f.id, f.seq, f.global, ptr::addr_of(&mut r)]).0 == 0 {
                 return 0;
             }
-            run(&r, b(3) as i64 as i32, b(4), b(5))
+            run(&r, f.code as i32, f.w_param, f.l_param)
         }
         _ => 0,
     }
