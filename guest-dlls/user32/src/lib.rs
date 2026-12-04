@@ -31,12 +31,15 @@ mod shape;
 mod state;
 mod text;
 
+use guest_common::field;
 use imports::{self as k, HeapBlock};
 use nt_types::{
     RawCall, Sysno,
+    abi::Msg,
     window::{self as op, record as rec, send as sf},
 };
 use proc::{Guard, call_proc, convert_char};
+use ptr::GuestPtr;
 
 /// One bridge call: the value and the Win32 error (0 for none).
 fn call_e(operation: u32, args: &[u64]) -> (u64, u32) {
@@ -932,9 +935,10 @@ fn retrieve(msg: u64, hwnd: u64, min: u32, max: u32, flags: u32, get: bool, ansi
                     hooks::call(hooks::WH_GETMESSAGE, hooks::HC_ACTION, u64::from(remove), msg);
                 }
                 if ansi {
-                    let m = ptr::read_u32(msg + 8);
-                    let wp = ptr::read_u64(msg + 16);
-                    ptr::write_u64(msg + 16, convert_char(m, wp, true));
+                    let p = GuestPtr::<Msg>::new(msg);
+                    let m = field!(p, Msg.message).read();
+                    let wp = field!(p, Msg.w_param).read();
+                    field!(p, Msg.w_param).write(convert_char(m, wp, true));
                 }
                 return v;
             }
@@ -976,7 +980,7 @@ pub extern "system" fn GetMessageA(msg: u64, hwnd: u64, min: u32, max: u32) -> i
 pub extern "system" fn TranslateMessage(msg: u64) -> u32 {
     // A NULL or bad MSG faults in the caller, as on Windows (r2
     // `tm-null-exception`). black_box keeps the read: its value is unused.
-    core::hint::black_box(ptr::read_u32(msg + 8));
+    core::hint::black_box(field!(GuestPtr::<Msg>::new(msg), Msg.message).read());
     call(op::TRANSLATE, &[msg]) as u32
 }
 
@@ -985,12 +989,13 @@ fn dispatch(msg: u64, ansi: bool) -> u64 {
         ptr::set_last_error(998);
         return 0;
     }
+    let p = GuestPtr::<Msg>::new(msg);
     let (hwnd, message, wp, lp, time) = (
-        ptr::read_u64(msg),
-        ptr::read_u32(msg + 8),
-        ptr::read_u64(msg + 16),
-        ptr::read_u64(msg + 24),
-        ptr::read_u32(msg + 32),
+        field!(p, Msg.hwnd).read(),
+        field!(p, Msg.message).read(),
+        field!(p, Msg.w_param).read(),
+        field!(p, Msg.l_param).read(),
+        field!(p, Msg.time).read(),
     );
     let mut r: Record = [0; 8];
     let (_, e) = call_e(op::DISPATCH, &[hwnd, u64::from(message), wp, lp, ptr::addr_of(&mut r)]);

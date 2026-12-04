@@ -40,6 +40,7 @@ mod pool;
 mod registry;
 mod rtl;
 mod user;
+mod uxtheme;
 mod win32;
 
 pub use actctx::{
@@ -84,6 +85,7 @@ pub use rtl::{
     RtlCriticalSection, SlistHeader, function_table_type,
 };
 pub use user::{CreateStructW, DrawItemStruct, LogFontW, Msg, NmHdr, Point, Rect, Size};
+pub use uxtheme::{BpAnimationParams, BpPaintParams};
 pub use win32::{
     ByHandleFileInformation, ClientId, Copyfile2ChunkFinished, Copyfile2ChunkStarted, Copyfile2ExtendedParameters,
     Copyfile2Message, Copyfile2StreamFinished, Copyfile2StreamStarted, CpInfo, CpInfoExA, CpInfoExW,

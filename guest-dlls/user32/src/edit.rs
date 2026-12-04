@@ -14,9 +14,12 @@ use crate::controls::{
     fill_brush, invalidate, notify_parent, rect_of, select, send, set_bk_mode, set_text_color, style_of,
 };
 use crate::imports::{self as k, GlobalBlock, HeapBlock, LocalBlock};
+use crate::ptr::GuestPtr;
 use crate::rect::Rc;
 use crate::{call_e, ptr};
 use controls::edit::{self as e, Kind, Layout, Line, Measure, Outcome, State, Store, Tabs};
+use guest_common::field;
+use nt_types::abi::Msg;
 use nt_types::window::{self as op, gdi_text as t};
 
 const WM_NCCREATE: u32 = 0x81;
@@ -590,7 +593,7 @@ fn text_color(hdc: u64) -> u32 {
 }
 
 fn out(hdc: u64, x: i32, y: i32, clip: Rc, s: &[u16]) {
-    let mut r = clip.bytes();
+    let mut r = clip.abi();
     let _ = call_e(
         op::GDI_TEXT,
         &[
@@ -1739,8 +1742,9 @@ pub extern "system" fn edit_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             if style & ES_MULTILINE == 0 {
                 return DLGC_SINGLE;
             }
-            if lp != 0 && ptr::read_u32(lp + 8) == WM_KEYDOWN {
-                let vk = ptr::read_u64(lp + 16);
+            let msg = GuestPtr::<Msg>::new(lp);
+            if lp != 0 && field!(msg, Msg.message).read() == WM_KEYDOWN {
+                let vk = field!(msg, Msg.w_param).read();
                 if vk == 0x1B || (vk == 0x0D && style & ES_WANTRETURN == 0) {
                     return DLGC_SINGLE;
                 }

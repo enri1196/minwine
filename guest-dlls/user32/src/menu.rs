@@ -7,8 +7,11 @@
 use crate::imports as k;
 use crate::imports::HeapBlock;
 use crate::proc;
+use crate::ptr::GuestPtr;
 use crate::{call, call_e, ptr};
 use core::sync::atomic::{AtomicU64, Ordering};
+use guest_common::field;
+use nt_types::abi::Msg;
 use nt_types::window::{self as op, menu as m};
 
 const MF_BITMAP: u32 = 0x4;
@@ -741,13 +744,13 @@ fn pointer_of(message: u32, wparam: u64) -> Option<Pointer> {
 }
 
 /// MSG.pt: the message's screen point.
-fn msg_point(msg: &[u8; 48]) -> (i32, i32) {
-    let v = |i: usize| i32::from_le_bytes(msg[i..i + 4].try_into().expect("4"));
-    (v(36), v(40))
+fn msg_point(msg: GuestPtr<Msg>) -> (i32, i32) {
+    let pt = field!(msg, Msg.pt).read();
+    (pt.x, pt.y)
 }
 
-fn msg_time(msg: &[u8; 48]) -> u32 {
-    u32::from_le_bytes(msg[32..36].try_into().expect("4"))
+fn msg_time(msg: GuestPtr<Msg>) -> u32 {
+    field!(msg, Msg.time).read()
 }
 
 fn screen_rect(window: u64) -> [i32; 4] {
@@ -1030,13 +1033,14 @@ fn track(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
     let mut chosen: Option<(u64, i32)> = None;
     let mut replay: Option<u8> = None;
     let mut idle_sent = false;
-    let mut msg = [0u8; 48];
+    let mut msg = Msg::default();
+    let msg = GuestPtr::of(&mut msg);
     loop {
         if call_e(op::MENU, &[m::TRACK_ENDED]).0 != 0 {
             break;
         }
         lv.tick(tick());
-        if crate::PeekMessageW(ptr::addr_of(&mut msg), 0, 0, 0, 1) == 0 {
+        if crate::PeekMessageW(msg.addr(), 0, 0, 0, 1) == 0 {
             // An empty queue: WM_ENTERIDLE once (run r3
             // menu-track-trace-timer-only `idle:2`), then wait.
             if notify && !idle_sent {
@@ -1050,15 +1054,15 @@ fn track(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
         idle_sent = false;
         // WH_SYSMSGFILTER and WH_MSGFILTER with MSGF_MENU (M9 Task 46,
         // D442).
-        if crate::hooks::msg_filter(ptr::addr_of(&mut msg), crate::hooks::MSGF_MENU) {
+        if crate::hooks::msg_filter(msg.addr(), crate::hooks::MSGF_MENU) {
             continue;
         }
-        let message = u32::from_le_bytes(msg[8..12].try_into().expect("4"));
-        let wparam = u64::from_le_bytes(msg[16..24].try_into().expect("8"));
+        let message = field!(msg, Msg.message).read();
+        let wparam = field!(msg, Msg.w_param).read();
         // The pointer, read by its screen point and dispatched only for the
         // right button's release without TPM_RIGHTBUTTON (D446).
         if let Some(p) = pointer_of(message, wparam) {
-            let (px, py) = msg_point(&msg);
+            let (px, py) = msg_point(msg);
             let now = tick();
             let at = lv.hit(px, py);
             match (p, at) {
@@ -1077,7 +1081,7 @@ fn track(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
                     }
                 }
                 (Pointer::Up(1), _) if !right => {
-                    crate::DispatchMessageW(ptr::addr_of(&mut msg));
+                    crate::DispatchMessageW(msg.addr());
                 }
                 _ => {}
             }
@@ -1124,7 +1128,7 @@ fn track(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
                     0x1B | VK_MENU | VK_F10 => break,
                     // Another key's character chooses by mnemonic (D412).
                     _ => {
-                        crate::TranslateMessage(ptr::addr_of(&mut msg));
+                        crate::TranslateMessage(msg.addr());
                     }
                 }
             }
@@ -1146,7 +1150,7 @@ fn track(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
             // The menu owns the keyboard while it runs.
             WM_KEYUP | WM_SYSKEYUP | WM_DEADCHAR | WM_SYSDEADCHAR => {}
             _ => {
-                crate::DispatchMessageW(ptr::addr_of(&mut msg));
+                crate::DispatchMessageW(msg.addr());
             }
         }
     }
@@ -1427,7 +1431,7 @@ impl Bar {
     }
 
     /// A key-down (r3 `mb-*`). True when the loop ends.
-    fn key(&mut self, vk: u32, msg: &mut [u8; 48]) -> bool {
+    fn key(&mut self, vk: u32, msg: GuestPtr<Msg>) -> bool {
         match vk {
             // Alt or F10 ends it at once (mb-f10-alt, mb-f10-f10).
             VK_MENU | VK_F10 => true,
@@ -1480,7 +1484,7 @@ impl Bar {
                 },
             },
             _ => {
-                crate::TranslateMessage(ptr::addr_of(msg));
+                crate::TranslateMessage(msg.addr());
                 false
             }
         }
@@ -1588,7 +1592,7 @@ impl Bar {
     /// A pointer message at screen point (`x`, `y`) and message time `time`
     /// (D446). `Some(replay)` ends the loop, giving the press back when
     /// `replay` holds its button.
-    fn pointer(&mut self, p: Pointer, x: i32, y: i32, time: u32, msg: &mut [u8; 48]) -> Option<Option<u8>> {
+    fn pointer(&mut self, p: Pointer, x: i32, y: i32, time: u32, msg: GuestPtr<Msg>) -> Option<Option<u8>> {
         let now = tick();
         let popup = self.lv.hit(x, y);
         let bar = if popup.is_none() { self.bar_hit(x, y) } else { None };
@@ -1637,7 +1641,7 @@ impl Bar {
             // The right button's release goes to the owner as ordinary
             // input (r4 `mm-click-file-rclick-open`: `M.rup`, `M.ctxmenu`).
             (Pointer::Up(1), _, _) => {
-                crate::DispatchMessageW(ptr::addr_of(msg));
+                crate::DispatchMessageW(msg.addr());
             }
             _ => {}
         }
@@ -1712,25 +1716,26 @@ fn run_bar(owner: u64, start: Start) {
         },
     };
     let mut replay: Option<u8> = None;
-    let mut msg = [0u8; 48];
+    let mut msg = Msg::default();
+    let msg = GuestPtr::of(&mut msg);
     while !done {
         if call_e(op::MENU, &[m::TRACK_ENDED]).0 != 0 {
             break;
         }
         b.lv.tick(tick());
-        if crate::PeekMessageW(ptr::addr_of(&mut msg), 0, 0, 0, 1) == 0 {
+        if crate::PeekMessageW(msg.addr(), 0, 0, 0, 1) == 0 {
             crate::MsgWaitForMultipleObjects(0, 0, 0, b.lv.wait_ms(tick()), 0x4FF);
             continue;
         }
-        if crate::hooks::msg_filter(ptr::addr_of(&mut msg), crate::hooks::MSGF_MENU) {
+        if crate::hooks::msg_filter(msg.addr(), crate::hooks::MSGF_MENU) {
             continue;
         }
-        let message = u32::from_le_bytes(msg[8..12].try_into().expect("4"));
-        let wparam = u64::from_le_bytes(msg[16..24].try_into().expect("8"));
+        let message = field!(msg, Msg.message).read();
+        let wparam = field!(msg, Msg.w_param).read();
         // The pointer, read by its screen point (D446).
         if let Some(p) = pointer_of(message, wparam) {
-            let (x, y) = msg_point(&msg);
-            if let Some(r) = b.pointer(p, x, y, msg_time(&msg), &mut msg) {
+            let (x, y) = msg_point(msg);
+            if let Some(r) = b.pointer(p, x, y, msg_time(msg), msg) {
                 replay = r;
                 break;
             }
@@ -1741,12 +1746,12 @@ fn run_bar(owner: u64, start: Start) {
                 crate::PostQuitMessage(wparam as i32);
                 true
             }
-            WM_KEYDOWN | WM_SYSKEYDOWN => b.key(wparam as u32, &mut msg),
+            WM_KEYDOWN | WM_SYSKEYDOWN => b.key(wparam as u32, msg),
             WM_CHAR | WM_SYSCHAR => b.character(wparam as u16),
             // The loop owns the keyboard (D415).
             WM_KEYUP | WM_SYSKEYUP | WM_DEADCHAR | WM_SYSDEADCHAR => false,
             _ => {
-                crate::DispatchMessageW(ptr::addr_of(&mut msg));
+                crate::DispatchMessageW(msg.addr());
                 false
             }
         };

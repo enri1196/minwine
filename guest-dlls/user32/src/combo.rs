@@ -14,6 +14,7 @@ use crate::imports::HeapBlock;
 use crate::listbox as lbm;
 use crate::rect::Rc;
 use crate::{call_e, ptr};
+use nt_types::abi::Plain;
 use nt_types::window as op;
 
 const WM_CREATE: u32 = 0x01;
@@ -337,7 +338,7 @@ fn draw_selection(h: u64, st: &State, hdc: u64, brush: u64) {
         dis[16..20].copy_from_slice(&ods.to_le_bytes());
         dis[24..32].copy_from_slice(&h.to_le_bytes());
         dis[32..40].copy_from_slice(&hdc.to_le_bytes());
-        dis[40..56].copy_from_slice(&t.bytes());
+        t.abi().write_to(&mut dis[40..56]);
         let data = if sel >= 0 { list_send(st, lbm::LB_GETITEMDATA, sel as u64, 0) } else { 0 };
         dis[56..64].copy_from_slice(&data.to_le_bytes());
         let parent = crate::state::GetParent(h);
@@ -362,13 +363,13 @@ fn draw_selection(h: u64, st: &State, hdc: u64, brush: u64) {
             && let Some(b) = crate::proc::buf(2 * n + 2)
         {
             list_send(st, lbm::LB_GETTEXT, sel as u64, b.addr());
-            let mut r = Rc { l: t.l + 2, ..t }.bytes();
+            let mut r = Rc { l: t.l + 2, ..t }.abi();
             crate::draw::DrawTextW(hdc, b.addr(), n as i32, ptr::addr_of(&mut r), 0x20 | 0x4 | 0x800);
         }
     }
     crate::controls::set_text_color(hdc, old_text);
     if focused {
-        let mut f = t.bytes();
+        let mut f = t.abi();
         crate::draw::DrawFocusRect(hdc, ptr::addr_of(&mut f));
     }
 }
@@ -384,10 +385,10 @@ fn paint_face(h: u64, hdc: u64) {
     let brush = ctlcolor(h, hdc);
     let r = rect_of(h);
     let face = Rc { b: r.t + st.face, ..r };
-    let mut e = face.bytes();
+    let mut e = face.abi();
     crate::draw::DrawEdge(hdc, ptr::addr_of(&mut e), 0xA, 0xF);
     if kind(style) != CBS_SIMPLE {
-        let mut b = button_rect(h, &st).bytes();
+        let mut b = button_rect(h, &st).abi();
         let mut state = 5 | if st.flags & PRESSED != 0 { 0x200 } else { 0 };
         if style & WS_DISABLED != 0 {
             state |= 0x100;

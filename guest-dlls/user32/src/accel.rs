@@ -4,7 +4,10 @@
 //! of `m9_keyboard_probe`, `acc-*` and `ta-*`, with r3's parameters.
 
 use crate::imports::{self as k, HeapBlock};
+use crate::ptr::GuestPtr;
 use crate::{SendMessageW, call, call_e, ptr};
+use guest_common::field;
+use nt_types::abi::Msg;
 use nt_types::window::{self as op, accel as a};
 
 const FVIRTKEY: u8 = 0x01;
@@ -229,8 +232,9 @@ fn holder(menu: u64, cmd: u32, position: i32, depth: u32) -> Option<Holder> {
 /// command was sent or not; the last error is left alone then.
 fn translate(hwnd: u64, table: u64, msg: u64, ansi: bool) -> i32 {
     // A NULL or bad MSG faults in the caller (r2 `ta-null-msg-exception`).
-    let message = ptr::read_u32(msg + 8);
-    let wparam = ptr::read_u64(msg + 16);
+    let msg = GuestPtr::<Msg>::new(msg);
+    let message = field!(msg, Msg.message).read();
+    let wparam = field!(msg, Msg.w_param).read();
     if hwnd == 0 {
         return 0;
     }

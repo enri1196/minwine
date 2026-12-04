@@ -11,9 +11,12 @@
 
 use crate::imports::{self as k, HeapBlock};
 use crate::proc::Guard;
+use crate::ptr::GuestPtr;
 use crate::rect::Rc;
 use crate::{call_e, ptr};
 use controls::dialog::{self as dl, Ctl, Name, Words};
+use guest_common::field;
+use nt_types::abi::Msg;
 use nt_types::window::{self as op, gdi_text as t};
 
 const WM_NULL: u32 = 0x00;
@@ -201,7 +204,7 @@ fn style_of(h: u64) -> u32 {
 }
 
 fn dlgcode(h: u64, msg: u64) -> u64 {
-    let wp = if msg != 0 { ptr::read_u64(msg + 16) } else { 0 };
+    let wp = if msg != 0 { field!(GuestPtr::<Msg>::new(msg), Msg.w_param).read() } else { 0 };
     send(h, WM_GETDLGCODE, wp, msg)
 }
 
@@ -561,12 +564,13 @@ pub extern "system" fn IsDialogMessageW(dlg: u64, msg: u64) -> u32 {
     if msg == 0 || dlg == 0 || crate::state::IsWindow(dlg) == 0 {
         return 0;
     }
-    let hwnd = ptr::read_u64(msg);
+    let p = GuestPtr::<Msg>::new(msg);
+    let hwnd = field!(p, Msg.hwnd).read();
     if hwnd != dlg && crate::focus::IsChild(dlg, hwnd) == 0 {
         return 0;
     }
-    let m = ptr::read_u32(msg + 8);
-    let wp = ptr::read_u64(msg + 16);
+    let m = field!(p, Msg.message).read();
+    let wp = field!(p, Msg.w_param).read();
     match m {
         WM_KEYDOWN => {
             let code = dlgcode(hwnd, msg);
@@ -651,12 +655,12 @@ pub extern "system" fn IsDialogMessageA(dlg: u64, msg: u64) -> u32 {
     if msg == 0 {
         return 0;
     }
-    let m = ptr::read_u32(msg + 8);
+    let p = GuestPtr::<Msg>::new(msg);
+    let m = field!(p, Msg.message).read();
     if matches!(m, WM_CHAR | WM_SYSCHAR) {
-        let mut copy = [0u8; 48];
-        ptr::copy(ptr::addr_of(&mut copy), msg, 48);
-        let wp = ptr::read_u64(msg + 16);
-        copy[16..24].copy_from_slice(&crate::proc::char_a_to_w(wp).to_le_bytes());
+        let mut copy = p.read();
+        let wp = field!(p, Msg.w_param).read();
+        copy.w_param = crate::proc::char_a_to_w(wp);
         return IsDialogMessageW(dlg, ptr::addr_of(&mut copy));
     }
     IsDialogMessageW(dlg, msg)
@@ -810,9 +814,9 @@ pub(crate) fn create(inst: u64, tpl: u64, owner: u64, proc: u64, param: u64, ans
         n => crate::menu::LoadMenuW(inst, name_arg(tpl, n, &mut menu_ord)),
     };
     let mut r = Rc { l: 0, t: 0, r: cw, b: ch };
-    let mut rb = r.bytes();
+    let mut rb = r.abi();
     crate::geometry::AdjustWindowRectEx(ptr::addr_of(&mut rb), style & !WS_VISIBLE, u32::from(menu != 0), ex);
-    r = Rc::read(ptr::addr_of(&mut rb));
+    r = Rc::from(rb);
     let (ww, wh) = (r.r - r.l, r.b - r.t);
     let mut x = dl::to_pixels(i32::from(hd.x), base.0, true);
     let mut y = dl::to_pixels(i32::from(hd.y), base.1, false);
@@ -1036,13 +1040,14 @@ pub(crate) fn modal(inst: u64, tpl: u64, owner: u64, proc: u64, param: u64, ansi
     if h == 0 {
         return -1;
     }
-    let mut msg = [0u8; 48];
+    let mut msg = Msg::default();
+    let msg = GuestPtr::of(&mut msg);
     let mut quit: Option<u64> = None;
     while let Some(i) = info(h) {
         if i.flags & ENDED != 0 {
             break;
         }
-        if crate::PeekMessageW(ptr::addr_of(&mut msg), 0, 0, 0, 0) == 0 {
+        if crate::PeekMessageW(msg.addr(), 0, 0, 0, 0) == 0 {
             if i.flags & SHOWN == 0 {
                 let mut i = i;
                 i.flags |= SHOWN;
@@ -1055,18 +1060,18 @@ pub(crate) fn modal(inst: u64, tpl: u64, owner: u64, proc: u64, param: u64, ansi
                 send(i.owner, WM_ENTERIDLE, 0, h);
             }
         }
-        if crate::GetMessageW(ptr::addr_of(&mut msg), 0, 0, 0) <= 0 {
-            quit = Some(ptr::read_u64(ptr::addr_of(&mut msg) + 16));
+        if crate::GetMessageW(msg.addr(), 0, 0, 0) <= 0 {
+            quit = Some(field!(msg, Msg.w_param).read());
             break;
         }
         // WH_SYSMSGFILTER and WH_MSGFILTER with MSGF_DIALOGBOX (a message
         // box's loop too, Learn's MessageProc; M9 Task 46, D442).
-        if crate::hooks::msg_filter(ptr::addr_of(&mut msg), crate::hooks::MSGF_DIALOGBOX) {
+        if crate::hooks::msg_filter(msg.addr(), crate::hooks::MSGF_DIALOGBOX) {
             continue;
         }
-        if IsDialogMessageW(h, ptr::addr_of(&mut msg)) == 0 {
-            crate::TranslateMessage(ptr::addr_of(&mut msg));
-            crate::DispatchMessageW(ptr::addr_of(&mut msg));
+        if IsDialogMessageW(h, msg.addr()) == 0 {
+            crate::TranslateMessage(msg.addr());
+            crate::DispatchMessageW(msg.addr());
         }
     }
     let result = info(h).map_or(0, |i| i.result);

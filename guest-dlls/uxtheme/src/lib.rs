@@ -17,8 +17,10 @@ mod imports;
 
 use controls::theme::{self as th, AnimationArgs, Format, Rect};
 use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
-use guest_common::ptr;
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr};
 use imports as im;
+use nt_types::abi::{self, BpAnimationParams, BpPaintParams, Point};
 
 guest_common::dll_entry!();
 
@@ -53,12 +55,8 @@ fn note_once(bit: u32, parts: &[&[u8]]) {
 }
 
 fn read_rect(at: u64) -> Rect {
-    Rect {
-        l: ptr::read_u32(at) as i32,
-        t: ptr::read_u32(at + 4) as i32,
-        r: ptr::read_u32(at + 8) as i32,
-        b: ptr::read_u32(at + 12) as i32,
-    }
+    let r = GuestPtr::<abi::Rect>::new(at).read();
+    Rect { l: r.left, t: r.top, r: r.right, b: r.bottom }
 }
 
 // ------------------------------------------------------------ themes
@@ -204,7 +202,7 @@ pub extern "system" fn DrawThemeParentBackground(hwnd: u64, hdc: u64, prc: u64) 
     if hdc == 0 {
         return E_INVALIDARG;
     }
-    let mut origin = [0i32; 2];
+    let mut origin = Point::default();
     im::MapWindowPoints(hwnd, parent, ptr::addr_of(&mut origin), 1);
     let saved = im::SaveDC(hdc);
     if saved == 0 {
@@ -215,7 +213,7 @@ pub extern "system" fn DrawThemeParentBackground(hwnd: u64, hdc: u64, prc: u64) 
         im::IntersectClipRect(hdc, r.l, r.t, r.r, r.b);
     }
     // Parent client coordinates: its origin lands at the child's.
-    im::OffsetWindowOrgEx(hdc, origin[0], origin[1], 0);
+    im::OffsetWindowOrgEx(hdc, origin.x, origin.y, 0);
     im::SendMessageW(parent, WM_ERASEBKGND, hdc, 0);
     im::SendMessageW(parent, WM_PRINTCLIENT, hdc, PRF_CLIENT);
     im::RestoreDC(hdc, saved);
@@ -304,18 +302,24 @@ pub extern "system" fn BeginBufferedAnimation(
     from: u64,
     to: u64,
 ) -> u64 {
+    // Each structure is read by field, cbSize first, as the checks need.
+    let paint = GuestPtr::<BpPaintParams>::new(paint);
+    let animation = GuestPtr::<BpAnimationParams>::new(animation);
     let args = AnimationArgs {
         target: (prc != 0).then(|| read_rect(prc)),
         format,
-        paint: (paint != 0).then(|| ptr::read_u32(paint)),
-        animation: (animation != 0).then(|| (ptr::read_u32(animation), ptr::read_u32(animation + 12))),
+        paint: (!paint.is_null()).then(|| field!(paint, BpPaintParams.cb_size).read()),
+        animation: (!animation.is_null()).then(|| {
+            (field!(animation, BpAnimationParams.cb_size).read(), field!(animation, BpAnimationParams.duration).read())
+        }),
     };
     if target == 0 {
         return 0;
     }
     let Ok(b) = th::animation_buffer(&args) else { return 0 };
-    let (exclude, blend) = if paint != 0 {
-        let (ex, bl) = (ptr::read_u64(paint + 8), ptr::read_u64(paint + 16));
+    let (exclude, blend) = if !paint.is_null() {
+        let (ex, bl) =
+            (field!(paint, BpPaintParams.exclude).read(), field!(paint, BpPaintParams.blend_function).read());
         ((ex != 0).then(|| read_rect(ex)), if bl != 0 { ptr::read_u32(bl) } else { 0 })
     } else {
         (None, 0)

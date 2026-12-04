@@ -6,7 +6,11 @@
 //! Windows' order (run r2 of `m9_dpi_probe`).
 
 use crate::imports::HeapBlock;
+use crate::ptr::GuestPtr;
+use crate::rect::Rc;
 use crate::{Record, call, call_e, notify, proc, ptr};
+use guest_common::field;
+use nt_types::abi::{Msg, Rect, Size};
 use nt_types::window::{self as op, dpi as sel, pos, private, show};
 
 const WM_MOVE: u32 = 0x03;
@@ -141,10 +145,8 @@ fn adjust(rect: u64, style: u32, menu: u32, ex: u32, dpi: u32, for_dpi: bool) ->
         return 0;
     }
     let side = |i: usize| f[i] as i32;
-    ptr::write_u32(rect, (ptr::read_u32(rect) as i32 - side(0)) as u32);
-    ptr::write_u32(rect + 4, (ptr::read_u32(rect + 4) as i32 - side(1)) as u32);
-    ptr::write_u32(rect + 8, (ptr::read_u32(rect + 8) as i32 + side(2)) as u32);
-    ptr::write_u32(rect + 12, (ptr::read_u32(rect + 12) as i32 + side(3)) as u32);
+    let r = Rc::read(rect);
+    Rc { l: r.l - side(0), t: r.t - side(1), r: r.r + side(2), b: r.b + side(3) }.write(rect);
     1
 }
 
@@ -285,7 +287,7 @@ pub extern "system" fn ChangeDisplaySettingsExW(name: u64, dm: u64, hwnd: u64, f
     }
     if v == 0 && flags & 2 == 0 {
         // Serve the WM_DISPLAYCHANGE sends to this thread now.
-        let mut msg = [0u64; 6];
+        let mut msg = Msg::default();
         crate::PeekMessageW(ptr::addr_of(&mut msg), 0, 0, 0, 0x0040_0000);
     }
     v as i32
@@ -786,26 +788,27 @@ pub(crate) fn serve_private(hwnd: u64, message: u32, wp: u64, lp: u64) -> u64 {
             u64::from(set_window_pos(hwnd, 0, lo(wp), hi(wp), lo(lp), hi(lp), flags, pos::FROM_COMPOSITOR))
         }
         private::DPI_CHANGED => {
-            let mut rect = [0u64; 2];
+            let mut rect = Rect::default();
+            let at = GuestPtr::of(&mut rect);
             let mut r: Record = [0; 8];
-            let (ok, _) = call_e(op::DPI_CHANGE, &[hwnd, ptr::addr_of(&mut rect), ptr::addr_of(&mut r)]);
+            let (ok, _) = call_e(op::DPI_CHANGE, &[hwnd, at.addr(), ptr::addr_of(&mut r)]);
             if ok == 0 {
                 return 0;
             }
             let d = r[1];
-            let at = ptr::addr_of(&mut rect);
             if r[2] != 0 {
                 // Per monitor v2: the program may choose the new size.
-                let l = ptr::read_u32(at) as i32;
-                let t = ptr::read_u32(at + 4) as i32;
-                let mut size =
-                    [((ptr::read_u32(at + 8) as i32 - l) as u32), ((ptr::read_u32(at + 12) as i32 - t) as u32)];
-                if notify(hwnd, WM_GETDPISCALEDSIZE, d, ptr::addr_of(&mut size)).is_some_and(|v| v != 0) {
-                    ptr::write_u32(at + 8, (l + size[0] as i32) as u32);
-                    ptr::write_u32(at + 12, (t + size[1] as i32) as u32);
+                let now = at.read();
+                let (l, t) = (now.left, now.top);
+                let mut size = Size { cx: now.right - l, cy: now.bottom - t };
+                let size = GuestPtr::of(&mut size);
+                if notify(hwnd, WM_GETDPISCALEDSIZE, d, size.addr()).is_some_and(|v| v != 0) {
+                    let size = size.read();
+                    field!(at, Rect.right).write(l + size.cx);
+                    field!(at, Rect.bottom).write(t + size.cy);
                 }
             }
-            notify(hwnd, WM_DPICHANGED, d | (d << 16), at);
+            notify(hwnd, WM_DPICHANGED, d | (d << 16), at.addr());
             0
         }
         private::SHOW => u64::from(show_window(hwnd, wp as u32, 0)),

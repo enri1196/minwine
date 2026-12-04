@@ -1,8 +1,13 @@
 //! The rectangle helpers (M9 Task 26, D365's cheap helpers, D387): run r3's
 //! `help-*` lines. A NULL rectangle answers FALSE with no error.
 
-use crate::ptr;
+use crate::ptr::GuestPtr;
+use nt_types::abi::Rect;
 
+/// A rectangle's four edges, as user32's code computes with them. Its
+/// layout in memory is `RECT`'s, `nt_types::abi::Rect` (D688 rule 5):
+/// [`read`](Self::read), [`write`](Self::write) and [`abi`](Self::abi) go
+/// through it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Rc {
     pub l: i32,
@@ -13,31 +18,26 @@ pub(crate) struct Rc {
 
 impl Rc {
     pub fn read(p: u64) -> Rc {
-        Rc {
-            l: ptr::read_u32(p) as i32,
-            t: ptr::read_u32(p + 4) as i32,
-            r: ptr::read_u32(p + 8) as i32,
-            b: ptr::read_u32(p + 12) as i32,
-        }
+        GuestPtr::<Rect>::new(p).read().into()
     }
 
     pub fn write(&self, p: u64) {
-        ptr::write_u32(p, self.l as u32);
-        ptr::write_u32(p + 4, self.t as u32);
-        ptr::write_u32(p + 8, self.r as u32);
-        ptr::write_u32(p + 12, self.b as u32);
+        GuestPtr::<Rect>::new(p).write(self.abi());
     }
 
     pub fn empty(&self) -> bool {
         self.l >= self.r || self.t >= self.b
     }
 
-    pub fn bytes(&self) -> [u8; 16] {
-        let mut b = [0u8; 16];
-        for (i, v) in [self.l, self.t, self.r, self.b].into_iter().enumerate() {
-            b[4 * i..4 * i + 4].copy_from_slice(&v.to_le_bytes());
-        }
-        b
+    /// The `RECT`, for a local whose address a function takes.
+    pub fn abi(self) -> Rect {
+        Rect { left: self.l, top: self.t, right: self.r, bottom: self.b }
+    }
+}
+
+impl From<Rect> for Rc {
+    fn from(r: Rect) -> Rc {
+        Rc { l: r.left, t: r.top, r: r.right, b: r.bottom }
     }
 }
 

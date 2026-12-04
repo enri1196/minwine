@@ -7,6 +7,7 @@
 use crate::imports::HeapBlock;
 use crate::rect::Rc;
 use crate::{call_e, ptr};
+use nt_types::abi::{Plain, Rect};
 use nt_types::window::{self as op, gdi_text as t};
 
 const WM_ENABLE: u32 = 0x0A;
@@ -128,9 +129,9 @@ pub(crate) fn style_of(h: u64) -> u32 {
 }
 
 pub(crate) fn rect_of(h: u64) -> Rc {
-    let mut b = [0u8; 16];
+    let mut b = Rect::default();
     crate::GetClientRect(h, ptr::addr_of(&mut b));
-    Rc::read(ptr::addr_of(&mut b))
+    Rc::from(b)
 }
 
 /// The window's text in a heap buffer, and its length: read as Windows'
@@ -157,9 +158,9 @@ pub(crate) fn select(hdc: u64, object: u64) -> u64 {
 }
 
 fn draw_text(hdc: u64, text: u64, n: i32, r: &mut Rc, flags: u32) -> i32 {
-    let mut b = r.bytes();
+    let mut b = r.abi();
     let v = crate::draw::DrawTextW(hdc, text, n, ptr::addr_of(&mut b), flags);
-    *r = Rc::read(ptr::addr_of(&mut b));
+    *r = Rc::from(b);
     v
 }
 
@@ -251,7 +252,7 @@ fn paint_button(h: u64, hdc: u64) {
         dis[16..20].copy_from_slice(&ods.to_le_bytes());
         dis[24..32].copy_from_slice(&h.to_le_bytes());
         dis[32..40].copy_from_slice(&hdc.to_le_bytes());
-        dis[40..56].copy_from_slice(&r.bytes());
+        r.abi().write_to(&mut dis[40..56]);
         if parent != 0 {
             send(parent, WM_DRAWITEM, u64::from(id), ptr::addr_of(&mut dis));
         }
@@ -268,7 +269,7 @@ fn paint_button(h: u64, hdc: u64) {
             let mut m = [0u8; 60];
             call_e(op::GDI_TEXT, &[t::METRICS, hdc, ptr::addr_of(&mut m), 0]);
             let th = i32::from_le_bytes(m[..4].try_into().expect("4"));
-            let mut frame = Rc { t: r.t + th / 2, ..r }.bytes();
+            let mut frame = Rc { t: r.t + th / 2, ..r }.abi();
             crate::draw::DrawEdge(hdc, ptr::addr_of(&mut frame), 6, 0xF);
             if tn > 0 {
                 let mut tr = Rc { l: r.l + 8, t: r.t, r: r.r - 8, b: r.t + th };
@@ -285,7 +286,7 @@ fn paint_button(h: u64, hdc: u64) {
             let three = matches!(kind(style), BS_3STATE | BS_AUTO3STATE);
             let size = 13;
             let top = r.t + (r.b - r.t - size) / 2;
-            let mut boxr = Rc { l: r.l, t: top, r: r.l + size, b: top + size }.bytes();
+            let mut boxr = Rc { l: r.l, t: top, r: r.l + size, b: top + size }.abi();
             let mut dfcs = if radio {
                 4
             } else if three {
@@ -314,7 +315,7 @@ fn paint_button(h: u64, hdc: u64) {
                 draw_text(hdc, tp, tn, &mut fr, 0x424);
                 let h2 = fr.b - fr.t;
                 let ft = r.t + (r.b - r.t - h2) / 2;
-                let mut f = Rc { l: fr.l - 1, t: ft - 1, r: fr.r + 1, b: ft + h2 + 1 }.bytes();
+                let mut f = Rc { l: fr.l - 1, t: ft - 1, r: fr.r + 1, b: ft + h2 + 1 }.abi();
                 crate::draw::DrawFocusRect(hdc, ptr::addr_of(&mut f));
             }
         }
@@ -329,7 +330,7 @@ fn paint_button(h: u64, hdc: u64) {
                 fill(hdc, Rc { l: r.r - 1, ..r }, COLOR_WINDOWFRAME);
                 face = Rc { l: r.l + 1, t: r.t + 1, r: r.r - 1, b: r.b - 1 };
             }
-            let mut fb = face.bytes();
+            let mut fb = face.abi();
             let pushed = if st & BST_PUSHED != 0 { 0x200 } else { 0 };
             crate::draw::DrawFrameControl(hdc, ptr::addr_of(&mut fb), 4, 0x10 | pushed);
             set_text_color(hdc, crate::draw::GetSysColor(ink as i32));
@@ -337,7 +338,7 @@ fn paint_button(h: u64, hdc: u64) {
             let mut tr = Rc { l: face.l + off, t: face.t + off, r: face.r + off, b: face.b + off };
             draw_text(hdc, tp, tn, &mut tr, 0x25);
             if st & BST_FOCUS != 0 && !hides_focus(h) {
-                let mut f = Rc { l: face.l + 3, t: face.t + 3, r: face.r - 3, b: face.b - 3 }.bytes();
+                let mut f = Rc { l: face.l + 3, t: face.t + 3, r: face.r - 3, b: face.b - 3 }.abi();
                 crate::draw::DrawFocusRect(hdc, ptr::addr_of(&mut f));
             }
         }
@@ -352,7 +353,7 @@ fn fill(hdc: u64, r: Rc, color: u64) {
     if r.empty() {
         return;
     }
-    let mut b = r.bytes();
+    let mut b = r.abi();
     let _ = call_e(op::GDI_FILL_RECT, &[hdc, ptr::addr_of(&mut b), color + 1]);
 }
 
@@ -360,7 +361,7 @@ pub(crate) fn fill_brush(hdc: u64, r: Rc, brush: u64) {
     if r.empty() || brush == 0 {
         return;
     }
-    let mut b = r.bytes();
+    let mut b = r.abi();
     let _ = call_e(op::GDI_FILL_RECT, &[hdc, ptr::addr_of(&mut b), brush]);
 }
 
@@ -706,9 +707,9 @@ fn paint_static(h: u64, hdc: u64) {
     let mut r = rect_of(h);
     let disabled = style & WS_DISABLED != 0;
     if style & SS_SUNKEN != 0 {
-        let mut b = r.bytes();
+        let mut b = r.abi();
         crate::draw::DrawEdge(hdc, ptr::addr_of(&mut b), 0xA, 0xF | 0x2000);
-        r = Rc::read(ptr::addr_of(&mut b));
+        r = Rc::from(b);
     }
     match static_type(style) {
         SS_BLACKRECT => fill(hdc, r, 6),
@@ -731,7 +732,7 @@ fn paint_static(h: u64, hdc: u64) {
                 SS_ETCHEDVERT => 0x1,
                 _ => 0xF,
             };
-            let mut b = r.bytes();
+            let mut b = r.abi();
             crate::draw::DrawEdge(hdc, ptr::addr_of(&mut b), 6, flags);
         }
         SS_ICON => {
@@ -754,7 +755,7 @@ fn paint_static(h: u64, hdc: u64) {
             dis[12..16].copy_from_slice(&1u32.to_le_bytes());
             dis[24..32].copy_from_slice(&h.to_le_bytes());
             dis[32..40].copy_from_slice(&hdc.to_le_bytes());
-            dis[40..56].copy_from_slice(&r.bytes());
+            r.abi().write_to(&mut dis[40..56]);
             if parent != 0 {
                 send(parent, WM_DRAWITEM, u64::from(id), ptr::addr_of(&mut dis));
             }

@@ -4,7 +4,9 @@
 //! GDI_DC. Structures a function only reads (RECT, LOGBRUSH) are read here,
 //! so a bad pointer faults in the caller as on Windows.
 
+use crate::ptr::GuestPtr;
 use crate::{call, ptr, s};
+use nt_types::abi::Rect;
 use nt_types::window::{self as op, gdi_dc as d};
 
 const CLR_INVALID: u32 = 0xFFFF_FFFF;
@@ -32,7 +34,8 @@ fn point(hdc: u64, which: u64, x: i32, y: i32, out: u64) -> u32 {
 }
 
 fn rect(at: u64) -> [i32; 4] {
-    [0, 4, 8, 12].map(|o| ptr::read_u32(at + o) as i32)
+    let r = GuestPtr::<Rect>::new(at).read();
+    [r.left, r.top, r.right, r.bottom]
 }
 
 // ------------------------------------------------------------ state

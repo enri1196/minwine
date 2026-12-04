@@ -12,6 +12,7 @@ use crate::rect::Rc;
 use crate::{call_e, ptr};
 use controls::listbox::{self as lb, Sel};
 use core::cmp::Ordering;
+use nt_types::abi::Plain;
 use nt_types::window::{self as op, gdi_text as t};
 
 const WM_CREATE: u32 = 0x01;
@@ -528,7 +529,7 @@ fn draw_item(h: u64, st: &State, style: u32, hdc: u64, i: u32, r: Rc, brush: u64
         dis[16..20].copy_from_slice(&ods.to_le_bytes());
         dis[24..32].copy_from_slice(&h.to_le_bytes());
         dis[32..40].copy_from_slice(&hdc.to_le_bytes());
-        dis[40..56].copy_from_slice(&r.bytes());
+        r.abi().write_to(&mut dis[40..56]);
         dis[56..64].copy_from_slice(&data_of(st, i).to_le_bytes());
         let o = owner(h, st);
         if o != 0 {
@@ -548,7 +549,7 @@ fn draw_item(h: u64, st: &State, style: u32, hdc: u64, i: u32, r: Rc, brush: u64
     }
     let p = text_of(st, i);
     if p != 0 {
-        let mut b = Rc { l: r.l + 2, ..r }.bytes();
+        let mut b = Rc { l: r.l + 2, ..r }.abi();
         // DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX, tabs expanded under
         // LBS_USETABSTOPS.
         let mut fmt = 0x20 | 0x4 | 0x800;
@@ -559,7 +560,7 @@ fn draw_item(h: u64, st: &State, style: u32, hdc: u64, i: u32, r: Rc, brush: u64
     }
     set_text_color(hdc, old_text);
     if focus {
-        let mut f = r.bytes();
+        let mut f = r.abi();
         crate::draw::DrawFocusRect(hdc, ptr::addr_of(&mut f));
     }
 }

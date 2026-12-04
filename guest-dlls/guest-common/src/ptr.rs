@@ -434,6 +434,9 @@ pod!(
     // `IMAGEINFO`, written whole (the step 7 audit's §B unit 14; that
     // unit's size-bounded structures are reached only by field).
     nt_types::abi::ImageInfo,
+    // uxtheme's buffered painting (the step 7 audit's §A units 1 and 13).
+    nt_types::abi::BpPaintParams,
+    nt_types::abi::BpAnimationParams,
     // The CRT's public structures.
     crt::abi::Iobuf,
     crt::abi::Stat64,

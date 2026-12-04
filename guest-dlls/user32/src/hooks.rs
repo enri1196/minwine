@@ -8,8 +8,11 @@
 //! chain step that reaches another thread's low-level hook forwards the
 //! call there and waits for it (at most LowLevelHooksTimeout).
 use crate::proc::{self, Guard};
+use crate::ptr::GuestPtr;
 use crate::{Record, call_e, ptr};
 use core::sync::atomic::{AtomicU32, Ordering};
+use guest_common::field;
+use nt_types::abi::Msg;
 use nt_types::window::{self as op, hook as hk, private, record as rec};
 
 pub const WH_MSGFILTER: i32 = -1;
@@ -184,8 +187,13 @@ pub(crate) fn input_blocked(msg: u64, r: &Record, remove: bool) -> bool {
         return false;
     }
     let code = if remove { HC_ACTION } else { HC_NOREMOVE };
-    let (hwnd, m, wp, lp) =
-        (ptr::read_u64(msg), ptr::read_u32(msg + 8), ptr::read_u64(msg + 16), ptr::read_u64(msg + 24));
+    let p = GuestPtr::<Msg>::new(msg);
+    let (hwnd, m, wp, lp) = (
+        field!(p, Msg.hwnd).read(),
+        field!(p, Msg.message).read(),
+        field!(p, Msg.w_param).read(),
+        field!(p, Msg.l_param).read(),
+    );
     let blocked = if (0x100..=0x105).contains(&m) && m != 0x102 && m != 0x103 {
         installed(WH_KEYBOARD) && {
             let b = call(WH_KEYBOARD, code, wp & 0xFF, lp) != 0;
@@ -200,7 +208,8 @@ pub(crate) fn input_blocked(msg: u64, r: &Record, remove: bool) -> bool {
             // (a non-client message's wParam, else HTCLIENT), the extra
             // information.
             let hit = if m < 0x200 { wp & 0xFFFF } else { 1 };
-            let pt = u64::from(ptr::read_u32(msg + 36)) | (u64::from(ptr::read_u32(msg + 40)) << 32);
+            let pt = field!(p, Msg.pt).read();
+            let pt = u64::from(pt.x as u32) | (u64::from(pt.y as u32) << 32);
             let mut mhs = [pt, hwnd, hit, r[7]];
             let b = call(WH_MOUSE, code, u64::from(m), ptr::addr_of(&mut mhs)) != 0;
             if b {

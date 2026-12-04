@@ -4,9 +4,12 @@
 //! window. Their state is the NT layer's (op::SCROLL), by
 //! `controls::scroll`'s rules (run r3 `ctl-sb-*`, `ctl-win-*`).
 
+use crate::ptr::GuestPtr;
 use crate::rect::Rc;
 use crate::{call_e, ptr};
 use controls::scroll::{self as sb, Bar};
+use guest_common::field;
+use nt_types::abi::Msg;
 use nt_types::window::{self as op, scroll as sel};
 
 const SB_HORZ: u32 = 0;
@@ -409,7 +412,7 @@ fn fill(hdc: u64, r: Rc, brush: u64) {
     if r.empty() || brush == 0 {
         return;
     }
-    let mut b = r.bytes();
+    let mut b = r.abi();
     let _ = call_e(op::GDI_FILL_RECT, &[hdc, ptr::addr_of(&mut b), brush]);
 }
 
@@ -425,13 +428,13 @@ fn draw_bar(hdc: u64, r: Rc, vertical: bool, bar: &Bar, track: u64, inactive: bo
     };
     let off = inactive || !bar.scrollable();
     let gray = |bit: u32| if off || bar.disabled & bit != 0 { 0x100 } else { 0 };
-    let mut a = seg(0, p.arrow).bytes();
+    let mut a = seg(0, p.arrow).abi();
     crate::draw::DrawFrameControl(hdc, ptr::addr_of(&mut a), 3, if vertical { 0 } else { 2 } | gray(sb::DISABLE_LTUP));
-    let mut b = seg(len - p.arrow, len).bytes();
+    let mut b = seg(len - p.arrow, len).abi();
     crate::draw::DrawFrameControl(hdc, ptr::addr_of(&mut b), 3, if vertical { 1 } else { 3 } | gray(sb::DISABLE_RTDN));
     fill(hdc, seg(p.arrow, len - p.arrow), track);
     if p.thumb.0 != p.thumb.1 && !off {
-        let mut t = seg(p.thumb.0, p.thumb.1).bytes();
+        let mut t = seg(p.thumb.0, p.thumb.1).abi();
         crate::draw::DrawFrameControl(hdc, ptr::addr_of(&mut t), 4, 0x10);
     }
 }
@@ -535,9 +538,9 @@ pub(crate) fn paint_nonclient(h: u64) {
         let dlg = st & WS_DLGFRAME != 0 && st & 0x00C0_0000 != 0x00C0_0000 || ex & WS_EX_DLGMODALFRAME != 0;
         if st & WS_THICKFRAME != 0 || dlg {
             // EDGE_RAISED, then the face to three pixels.
-            let mut b = r.bytes();
+            let mut b = r.abi();
             crate::draw::DrawEdge(hdc, ptr::addr_of(&mut b), 0x5, 0xF | 0x2000);
-            r = Rc::read(ptr::addr_of(&mut b));
+            r = Rc::from(b);
             let face = crate::draw::GetSysColorBrush(COLOR_3DFACE);
             fill(hdc, Rc { b: r.t + 1, ..r }, face);
             fill(hdc, Rc { t: r.b - 1, ..r }, face);
@@ -553,13 +556,13 @@ pub(crate) fn paint_nonclient(h: u64) {
             r = Rc { l: r.l + 1, t: r.t + 1, r: r.r - 1, b: r.b - 1 };
         }
         if ex & WS_EX_CLIENTEDGE != 0 {
-            let mut b = r.bytes();
+            let mut b = r.abi();
             crate::draw::DrawEdge(hdc, ptr::addr_of(&mut b), 0xA, 0xF | 0x2000);
-            r = Rc::read(ptr::addr_of(&mut b));
+            r = Rc::from(b);
         }
         if ex & WS_EX_STATICEDGE != 0 {
             // BDR_SUNKENOUTER.
-            let mut b = r.bytes();
+            let mut b = r.abi();
             crate::draw::DrawEdge(hdc, ptr::addr_of(&mut b), 0x2, 0xF);
         }
     }
@@ -601,7 +604,8 @@ fn track(owner: u64, bar_id: u32, r: Rc, vertical: bool, at: (i32, i32), notify:
     crate::SetTimer(owner, REPEAT_TIMER, FIRST_REPEAT_MS, 0);
     let mut last = at;
     let mut tracked = s.bar.pos;
-    let mut m = [0u8; 48];
+    let mut m = Msg::default();
+    let m = GuestPtr::of(&mut m);
     // The window's origin in client coordinates, for a window's own bar.
     let mut origin = [0i32; 2];
     if !client {
@@ -611,17 +615,16 @@ fn track(owner: u64, bar_id: u32, r: Rc, vertical: bool, at: (i32, i32), notify:
         origin = [origin[0] - wr[0], origin[1] - wr[1]];
     }
     loop {
-        if crate::GetMessageW(ptr::addr_of(&mut m), 0, 0, 0) <= 0 {
+        if crate::GetMessageW(m.addr(), 0, 0, 0) <= 0 {
             break;
         }
         // WH_SYSMSGFILTER and WH_MSGFILTER with MSGF_SCROLLBAR (M9 Task 46,
         // D442).
-        if crate::hooks::msg_filter(ptr::addr_of(&mut m), crate::hooks::MSGF_SCROLLBAR) {
+        if crate::hooks::msg_filter(m.addr(), crate::hooks::MSGF_SCROLLBAR) {
             continue;
         }
-        let (hwnd, message, lp) = (ptr::read_u64(ptr::addr_of(&mut m)), ptr::read_u32(ptr::addr_of(&mut m) + 8), {
-            ptr::read_u64(ptr::addr_of(&mut m) + 24)
-        });
+        let (hwnd, message, lp) =
+            (field!(m, Msg.hwnd).read(), field!(m, Msg.message).read(), field!(m, Msg.l_param).read());
         let point = || {
             let (x, y) = (i32::from(lp as u16 as i16), i32::from((lp >> 16) as u16 as i16));
             (x + origin[0], y + origin[1])
@@ -647,7 +650,7 @@ fn track(owner: u64, bar_id: u32, r: Rc, vertical: bool, at: (i32, i32), notify:
                     }
                 }
             }
-            WM_TIMER if hwnd == owner && ptr::read_u64(ptr::addr_of(&mut m) + 16) == REPEAT_TIMER => {
+            WM_TIMER if hwnd == owner && field!(m, Msg.w_param).read() == REPEAT_TIMER => {
                 crate::SetTimer(owner, REPEAT_TIMER, REPEAT_MS, 0);
                 if code != SB_THUMBTRACK
                     && let Ok(now) = state(owner, bar_id)
@@ -659,8 +662,8 @@ fn track(owner: u64, bar_id: u32, r: Rc, vertical: bool, at: (i32, i32), notify:
                 }
             }
             _ => {
-                crate::TranslateMessage(ptr::addr_of(&mut m));
-                crate::DispatchMessageW(ptr::addr_of(&mut m));
+                crate::TranslateMessage(m.addr());
+                crate::DispatchMessageW(m.addr());
             }
         }
         if crate::focus::GetCapture() != owner {
@@ -822,13 +825,11 @@ pub extern "system" fn ScrollWindowEx(
     }
     if flags & SW_INVALIDATE != 0 {
         for p in &parts[..n] {
-            let mut b = p.bytes();
+            let mut b = p.abi();
             crate::InvalidateRect(h, ptr::addr_of(&mut b), u32::from(flags & SW_ERASE != 0));
         }
     }
-    let mut rects = [0u8; 32];
-    rects[..16].copy_from_slice(&parts[0].bytes());
-    rects[16..].copy_from_slice(&parts[1].bytes());
+    let mut rects = [parts[0].abi(), parts[1].abi()];
     let kind = if rgn != 0 {
         call_e(op::SCROLL, &[sel::REGION, rgn, ptr::addr_of(&mut rects), n as u64]).0 as i32
     } else {

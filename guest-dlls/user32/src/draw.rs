@@ -45,7 +45,7 @@ fn fill(hdc: u64, r: Rc, color: u64) {
     if r.empty() {
         return;
     }
-    let mut b = r.bytes();
+    let mut b = r.abi();
     let _ = call_e(op::GDI_FILL_RECT, &[hdc, ptr::addr_of(&mut b), color + 1]);
 }
 
@@ -53,7 +53,7 @@ fn fill_brush(hdc: u64, r: Rc, brush: u64) {
     if r.empty() {
         return;
     }
-    let mut b = r.bytes();
+    let mut b = r.abi();
     let _ = call_e(op::GDI_FILL_RECT, &[hdc, ptr::addr_of(&mut b), brush]);
 }
 
@@ -486,7 +486,7 @@ struct Ctx<'a> {
 fn draw_line(c: &Ctx, line0: usize, a: usize, b: usize, x: i32, y: i32, ellipsis: bool) {
     let _ = line0;
     let base = if a == 0 { 0 } else { pos_at(c.pos, a - 1) };
-    let mut rect = c.rect.bytes();
+    let mut rect = c.rect.abi();
     let options = if c.clip { ETO_CLIPPED } else { 0 };
     let prect = if c.clip { ptr::addr_of(&mut rect) } else { 0 };
     let mut i = a;

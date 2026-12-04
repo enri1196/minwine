@@ -2,7 +2,9 @@
 //! global memory handle holding a `DROPFILES` block (`shell::drop`); the
 //! names are read in place, bounded by the block's size.
 
-use guest_common::ptr::{read_u8, read_u16, read_u32, write_u16, write_u32};
+use guest_common::field;
+use guest_common::ptr::{GuestPtr, read_u8, read_u16, read_u32, write_u16};
+use nt_types::abi::Point;
 use shell::drop as df;
 
 use crate::imports::{self as k, GlobalBlock, LocalBlock};
@@ -98,8 +100,9 @@ pub extern "system" fn DragQueryFileW(h: u64, index: u32, buf: u64, cch: u32) ->
 #[unsafe(no_mangle)]
 pub extern "system" fn DragQueryPoint(h: u64, pt: u64) -> u32 {
     let Some(l) = Locked::new(h) else { return 0 };
-    write_u32(pt, read_u32(l.base + df::PT_X as u64));
-    write_u32(pt + 4, read_u32(l.base + df::PT_Y as u64));
+    let pt = GuestPtr::<Point>::new(pt);
+    field!(pt, Point.x).write(read_u32(l.base + df::PT_X as u64) as i32);
+    field!(pt, Point.y).write(read_u32(l.base + df::PT_Y as u64) as i32);
     u32::from(read_u32(l.base + df::F_NC as u64) == 0)
 }
 

@@ -25,9 +25,10 @@ crate::abi_struct! {
 
 crate::abi_struct! {
     #[layout(size = 16, no_padding)]
-    /// `RECT` (`windef.h`). Today: user32 `rect.rs` (`Rc`), uxtheme
-    /// `read_rect`, gdi32 `dc.rs` (`[0, 4, 8, 12]`) and comctl32 `ctl.rs`
-    /// `read_rect`/`write_rect`: left, top, right, bottom at 0, 4, 8, 12.
+    /// `RECT` (`windef.h`): left, top, right, bottom at 0, 4, 8, 12, as
+    /// user32 `rect.rs` (`Rc`), uxtheme `read_rect`, gdi32 `dc.rs` and
+    /// comctl32 `ctl.rs` read and wrote them by hand before; they go
+    /// through this struct now.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Rect {
@@ -52,10 +53,11 @@ crate::abi_struct! {
 crate::abi_struct! {
     #[layout(size = 48, no_padding)]
     /// `MSG` (`winuser.h`), with the trailing `lPrivate` of the current SDK:
-    /// 48 bytes. Today: the `[u8; 48]` buffers of user32 (`menu.rs`
-    /// `msg_point` 36/40 and `msg_time` 32, `dialog.rs`), comctl32, ole32,
-    /// and nt-layer `messages.rs` `Message::bytes`, which writes the 48
-    /// bytes with 12..16 and `lPrivate` zero.
+    /// 48 bytes. Before: the `[u8; 48]` buffers of user32 (`menu.rs`
+    /// `msg_point` 36/40 and `msg_time` 32, `dialog.rs`, `scroll.rs`) and
+    /// its `msg + 8/16/24/32/36/40` reads, comctl32 and ole32. Today:
+    /// nt-layer `messages.rs` `Message::bytes`, which writes the 48 bytes
+    /// with 12..16 and `lPrivate` zero.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Msg {
