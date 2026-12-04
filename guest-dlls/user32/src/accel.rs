@@ -6,8 +6,9 @@
 use crate::imports::{self as k, HeapBlock};
 use crate::ptr::GuestPtr;
 use crate::{SendMessageW, call, call_e, ptr};
+use core::mem::size_of;
 use guest_common::field;
-use nt_types::abi::Msg;
+use nt_types::abi::{Accel, Msg};
 use nt_types::window::{self as op, accel as a};
 
 const FVIRTKEY: u8 = 0x01;
@@ -15,7 +16,8 @@ const FSHIFT: u8 = 0x04;
 const FCONTROL: u8 = 0x08;
 const FALT: u8 = 0x10;
 const MODIFIERS: u8 = FSHIFT | FCONTROL | FALT;
-const ENTRY: u64 = 6;
+/// An ACCEL's size (6).
+const ENTRY: u64 = size_of::<Accel>() as u64;
 /// The most entries one table holds (D416).
 const MAX_ENTRIES: i32 = 32767;
 const RT_ACCELERATOR: u64 = 9;
@@ -37,12 +39,13 @@ const WS_SYSMENU: u32 = 0x0008_0000;
 /// How deep the menu bar's submenus are searched (D416).
 const MAX_DEPTH: u32 = 8;
 
-fn key_at(p: u64, i: u64) -> u64 {
-    p + i * ENTRY + 2
+/// Entry `i` of the ACCEL array at `p`.
+fn entry(p: u64, i: u64) -> GuestPtr<Accel> {
+    GuestPtr::<Accel>::new(p).add(i as usize)
 }
 
 fn is_char(p: u64, i: u64) -> bool {
-    ptr::read_u8(p + i * ENTRY) & FVIRTKEY == 0
+    field!(entry(p, i), Accel.virt).read() & FVIRTKEY == 0
 }
 
 /// CreateAcceleratorTableW: a NULL array is NULL with the last error left
@@ -78,9 +81,10 @@ pub extern "system" fn CreateAcceleratorTableA(entries: u64, count: i32) -> u64 
     let copy = table.addr();
     ptr::copy(copy, entries, n * ENTRY);
     for i in 0..n {
-        let key = ptr::read_u16(key_at(copy, i));
-        if is_char(copy, i) && key <= 0xFF {
-            ptr::write_u16(key_at(copy, i), crate::proc::byte_to_w(key as u8));
+        let key = field!(entry(copy, i), Accel.key);
+        let k = key.read();
+        if is_char(copy, i) && k <= 0xFF {
+            key.write(crate::proc::byte_to_w(k as u8));
         }
     }
     call(op::ACCEL, &[a::CREATE, copy, n])
@@ -101,8 +105,8 @@ pub extern "system" fn CopyAcceleratorTableA(table: u64, buffer: u64, count: i32
     if buffer != 0 {
         for i in 0..n.max(0) as u64 {
             if is_char(buffer, i) {
-                let key = ptr::read_u16(key_at(buffer, i));
-                ptr::write_u16(key_at(buffer, i), u16::from(crate::proc::w_to_byte(key)));
+                let key = field!(entry(buffer, i), Accel.key);
+                key.write(u16::from(crate::proc::w_to_byte(key.read())));
             }
         }
     }
@@ -192,10 +196,11 @@ fn find(table: u64, n: u64, message: u32, key: u64) -> Option<Result<u16, u32>> 
     let mods = modifiers();
     let mut found = None;
     for i in 0..got {
-        let flags = ptr::read_u8(entries + i * ENTRY);
-        let k = u64::from(ptr::read_u16(key_at(entries, i)));
+        let e = entry(entries, i);
+        let flags = field!(e, Accel.virt).read();
+        let k = u64::from(field!(e, Accel.key).read());
         if (flags & FVIRTKEY != 0) == virt && k == key && flags & MODIFIERS == mods {
-            found = Some(Ok(ptr::read_u16(entries + i * ENTRY + 4)));
+            found = Some(Ok(field!(e, Accel.cmd).read()));
             break;
         }
     }

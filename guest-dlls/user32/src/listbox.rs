@@ -8,11 +8,13 @@
 
 use crate::controls::{fill_brush, invalidate, rect_of, select, send, set_bk_mode, set_text_color, style_of};
 use crate::imports::{self as k, HeapBlock};
+use crate::ptr::GuestPtr;
 use crate::rect::Rc;
 use crate::{call_e, ptr};
 use controls::listbox::{self as lb, Sel};
 use core::cmp::Ordering;
-use nt_types::abi::Plain;
+use guest_common::field;
+use nt_types::abi::{CompareItemStruct, DeleteItemStruct, DrawItemStruct, MeasureItemStruct, TextMetricW};
 use nt_types::window::{self as op, gdi_text as t};
 
 const WM_CREATE: u32 = 0x01;
@@ -383,19 +385,24 @@ fn copy_string(s: u64) -> Option<u64> {
 
 // ------------------------------------------------------------ owner messages
 
+/// WM_MEASUREITEM: the height the owner leaves in the local, read back
+/// through its pointer after the send.
 fn measure(h: u64, st: &State, i: u32, data: u64) -> i32 {
-    let mut mis = [0u8; 32];
-    mis[..4].copy_from_slice(&ODT_LISTBOX.to_le_bytes());
     let id = crate::focus::GetDlgCtrlID(h) as u32;
-    mis[4..8].copy_from_slice(&id.to_le_bytes());
-    mis[8..12].copy_from_slice(&i.to_le_bytes());
-    mis[16..20].copy_from_slice(&(st.item_h.max(1) as u32).to_le_bytes());
-    mis[24..32].copy_from_slice(&data.to_le_bytes());
+    let mut mis = MeasureItemStruct {
+        ctl_type: ODT_LISTBOX,
+        ctl_id: id,
+        item_id: i,
+        item_height: st.item_h.max(1) as u32,
+        item_data: data,
+        ..MeasureItemStruct::default()
+    };
+    let p = GuestPtr::of(&mut mis);
     let o = owner(h, st);
     if o != 0 {
-        send(o, WM_MEASUREITEM, u64::from(id), ptr::addr_of(&mut mis));
+        send(o, WM_MEASUREITEM, u64::from(id), p.addr());
     }
-    i32::from_le_bytes(mis[16..20].try_into().expect("4")).max(1)
+    (field!(p, MeasureItemStruct.item_height).read() as i32).max(1)
 }
 
 fn delete_item_message(h: u64, st: &State, i: u32) {
@@ -404,33 +411,38 @@ fn delete_item_message(h: u64, st: &State, i: u32) {
     if style & (LBS_OWNERDRAWFIXED | LBS_OWNERDRAWVARIABLE) == 0 && data == 0 {
         return;
     }
-    let mut dis = [0u8; 32];
-    dis[..4].copy_from_slice(&ODT_LISTBOX.to_le_bytes());
     let id = crate::focus::GetDlgCtrlID(h) as u32;
-    dis[4..8].copy_from_slice(&id.to_le_bytes());
-    dis[8..12].copy_from_slice(&i.to_le_bytes());
-    dis[16..24].copy_from_slice(&h.to_le_bytes());
-    dis[24..32].copy_from_slice(&data.to_le_bytes());
+    let mut dis = DeleteItemStruct {
+        ctl_type: ODT_LISTBOX,
+        ctl_id: id,
+        item_id: i,
+        hwnd_item: h,
+        item_data: data,
+        ..DeleteItemStruct::default()
+    };
     let o = owner(h, st);
     if o != 0 {
-        send(o, WM_DELETEITEM, u64::from(id), ptr::addr_of(&mut dis));
+        send(o, WM_DELETEITEM, u64::from(id), GuestPtr::of(&mut dis).addr());
     }
 }
 
 /// WM_COMPAREITEM for a sorted owner-draw list with no strings.
 fn compare_item(h: u64, st: &State, new: u64, i: u32) -> Ordering {
-    let mut cis = [0u8; 56];
-    cis[..4].copy_from_slice(&ODT_LISTBOX.to_le_bytes());
     let id = crate::focus::GetDlgCtrlID(h) as u32;
-    cis[4..8].copy_from_slice(&id.to_le_bytes());
-    cis[8..16].copy_from_slice(&h.to_le_bytes());
-    cis[16..20].copy_from_slice(&u32::MAX.to_le_bytes());
-    cis[24..32].copy_from_slice(&new.to_le_bytes());
-    cis[32..36].copy_from_slice(&i.to_le_bytes());
-    cis[40..48].copy_from_slice(&data_of(st, i).to_le_bytes());
-    cis[48..52].copy_from_slice(&0x400u32.to_le_bytes());
+    // The new item is -1 with its data; the locale LOCALE_USER_DEFAULT.
+    let mut cis = CompareItemStruct {
+        ctl_type: ODT_LISTBOX,
+        ctl_id: id,
+        hwnd_item: h,
+        item_id1: u32::MAX,
+        item_data1: new,
+        item_id2: i,
+        item_data2: data_of(st, i),
+        locale_id: 0x400,
+        ..CompareItemStruct::default()
+    };
     let o = owner(h, st);
-    let r = if o != 0 { send(o, WM_COMPAREITEM, u64::from(id), ptr::addr_of(&mut cis)) as i32 } else { 0 };
+    let r = if o != 0 { send(o, WM_COMPAREITEM, u64::from(id), GuestPtr::of(&mut cis).addr()) as i32 } else { 0 };
     r.cmp(&0)
 }
 
@@ -510,12 +522,7 @@ fn draw_item(h: u64, st: &State, style: u32, hdc: u64, i: u32, r: Rc, brush: u64
     let focus = st.flags & FOCUSED != 0 && st.sel.caret == i as i32;
     let disabled = style & WS_DISABLED != 0;
     if style & (LBS_OWNERDRAWFIXED | LBS_OWNERDRAWVARIABLE) != 0 {
-        let mut dis = [0u8; 64];
-        dis[..4].copy_from_slice(&ODT_LISTBOX.to_le_bytes());
         let id = crate::focus::GetDlgCtrlID(h) as u32;
-        dis[4..8].copy_from_slice(&id.to_le_bytes());
-        dis[8..12].copy_from_slice(&i.to_le_bytes());
-        dis[12..16].copy_from_slice(&ODA_DRAWENTIRE.to_le_bytes());
         let mut ods = 0;
         if sel {
             ods |= ODS_SELECTED;
@@ -526,14 +533,21 @@ fn draw_item(h: u64, st: &State, style: u32, hdc: u64, i: u32, r: Rc, brush: u64
         if focus {
             ods |= ODS_FOCUS;
         }
-        dis[16..20].copy_from_slice(&ods.to_le_bytes());
-        dis[24..32].copy_from_slice(&h.to_le_bytes());
-        dis[32..40].copy_from_slice(&hdc.to_le_bytes());
-        r.abi().write_to(&mut dis[40..56]);
-        dis[56..64].copy_from_slice(&data_of(st, i).to_le_bytes());
+        let mut dis = DrawItemStruct {
+            ctl_type: ODT_LISTBOX,
+            ctl_id: id,
+            item_id: i,
+            item_action: ODA_DRAWENTIRE,
+            item_state: ods,
+            hwnd_item: h,
+            hdc,
+            rc_item: r.abi(),
+            item_data: data_of(st, i),
+            ..DrawItemStruct::default()
+        };
         let o = owner(h, st);
         if o != 0 {
-            send(o, WM_DRAWITEM, u64::from(id), ptr::addr_of(&mut dis));
+            send(o, WM_DRAWITEM, u64::from(id), GuestPtr::of(&mut dis).addr());
         }
         return;
     }
@@ -1007,13 +1021,14 @@ fn metrics(h: u64) {
         return;
     }
     let old = if st.font != 0 { select(hdc, u64::from(st.font)) } else { 0 };
-    let mut tm = [0u8; 60];
-    let (ok, _) = call_e(op::GDI_TEXT, &[t::METRICS, hdc, ptr::addr_of(&mut tm), 0]);
+    let mut tm = TextMetricW::default();
+    let tp = GuestPtr::of(&mut tm);
+    let (ok, _) = call_e(op::GDI_TEXT, &[t::METRICS, hdc, tp.addr(), 0]);
     if old != 0 {
         select(hdc, old);
     }
     crate::ReleaseDC(h, hdc);
-    st.item_h = if ok != 0 { i32::from_le_bytes(tm[..4].try_into().expect("4")).max(1) } else { 16 };
+    st.item_h = if ok != 0 { field!(tp, TextMetricW.height).read().max(1) } else { 16 };
     save(h, &st);
 }
 

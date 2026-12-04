@@ -16,7 +16,7 @@ use crate::rect::Rc;
 use crate::{call_e, ptr};
 use controls::dialog::{self as dl, Ctl, Name, Words};
 use guest_common::field;
-use nt_types::abi::Msg;
+use nt_types::abi::{LogFontW, Msg, TextMetricW};
 use nt_types::window::{self as op, gdi_text as t};
 
 const WM_NULL: u32 = 0x00;
@@ -699,9 +699,10 @@ fn base_units(font: u64) -> (i32, i32) {
         return (8, 16);
     }
     let old = if font != 0 { crate::controls::select(hdc, font) } else { 0 };
-    let mut tm = [0u8; 60];
-    let (ok, _) = call_e(op::GDI_TEXT, &[t::METRICS, hdc, ptr::addr_of(&mut tm), 0]);
-    let height = if ok != 0 { i32::from_le_bytes(tm[..4].try_into().expect("4")) } else { 16 };
+    let mut tm = TextMetricW::default();
+    let tp = GuestPtr::of(&mut tm);
+    let (ok, _) = call_e(op::GDI_TEXT, &[t::METRICS, hdc, tp.addr(), 0]);
+    let height = if ok != 0 { field!(tp, TextMetricW.height).read() } else { 16 };
     let letters: [u16; 52] = core::array::from_fn(|i| if i < 26 { 65 + i as u16 } else { 97 + (i - 26) as u16 });
     let mut size = [0i32; 2];
     let (ok2, _) =
@@ -747,20 +748,21 @@ pub extern "system" fn MapDialogRect(dlg: u64, rect: u64) -> u32 {
 /// per inch, weight, italic, charset and face (run r3 dlg-font-*: -11,
 /// 400, MS Shell Dlg).
 fn create_font(tpl: u64, f: &dl::Font) -> u64 {
-    let mut lf = [0u8; 92];
     let dpi = crate::geometry::GetDpiForSystem().max(96) as i32;
-    let height = -dl::mul_div(i32::from(f.points), dpi, 72);
-    lf[..4].copy_from_slice(&height.to_le_bytes());
-    lf[16..20].copy_from_slice(&i32::from(f.weight).to_le_bytes());
-    lf[20] = u8::from(f.italic);
-    lf[23] = f.charset;
+    let mut lf = LogFontW {
+        height: -dl::mul_div(i32::from(f.points), dpi, 72),
+        weight: i32::from(f.weight),
+        italic: u8::from(f.italic),
+        char_set: f.charset,
+        ..LogFontW::default()
+    };
     if let Name::Text { at, len } = f.face {
-        for i in 0..len.min(31) {
-            let c = ptr::read_u16(tpl + (at + 2 * i) as u64);
-            lf[28 + 2 * i..30 + 2 * i].copy_from_slice(&c.to_le_bytes());
+        // The template's face, a unit stream (D688 rule 12's parse).
+        for (i, c) in lf.face_name[..len.min(31)].iter_mut().enumerate() {
+            *c = ptr::read_u16(tpl + (at + 2 * i) as u64);
         }
     }
-    call_e(op::GDI_TEXT, &[t::CREATE_FONT, ptr::addr_of(&mut lf)]).0
+    call_e(op::GDI_TEXT, &[t::CREATE_FONT, GuestPtr::of(&mut lf).addr()]).0
 }
 
 fn keep_on_screen(h: u64) {

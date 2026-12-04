@@ -16,7 +16,9 @@ use crate::ptr::GuestPtr;
 use crate::rect::Rc;
 use crate::{call_e, ptr};
 use guest_common::field;
-use nt_types::abi::{CreateStructW, Plain};
+use nt_types::abi::{
+    ComboBoxInfo, CompareItemStruct, CreateStructW, DeleteItemStruct, DrawItemStruct, MeasureItemStruct, TextMetricW,
+};
 use nt_types::window as op;
 
 const WM_CREATE: u32 = 0x01;
@@ -285,13 +287,14 @@ fn face_height(h: u64, font: u32) -> i32 {
         return 22;
     }
     let old = if font != 0 { select(hdc, u64::from(font)) } else { 0 };
-    let mut tm = [0u8; 60];
-    let (ok, _) = call_e(op::GDI_TEXT, &[nt_types::window::gdi_text::METRICS, hdc, ptr::addr_of(&mut tm), 0]);
+    let mut tm = TextMetricW::default();
+    let p = GuestPtr::of(&mut tm);
+    let (ok, _) = call_e(op::GDI_TEXT, &[nt_types::window::gdi_text::METRICS, hdc, p.addr(), 0]);
     if old != 0 {
         select(hdc, old);
     }
     crate::ReleaseDC(h, hdc);
-    let lh = if ok != 0 { i32::from_le_bytes(tm[..4].try_into().expect("4")) } else { 16 };
+    let lh = if ok != 0 { field!(p, TextMetricW.height).read() } else { 16 };
     lh + 6
 }
 
@@ -327,25 +330,27 @@ fn draw_selection(h: u64, st: &State, hdc: u64, brush: u64) {
     let sel = cursel(st);
     let focused = st.flags & FOCUSED != 0 && st.flags & DROPPED == 0;
     if style & (CBS_OWNERDRAWFIXED | CBS_OWNERDRAWVARIABLE) != 0 {
-        let mut dis = [0u8; 64];
-        dis[..4].copy_from_slice(&ODT_COMBOBOX.to_le_bytes());
         let id = crate::focus::GetDlgCtrlID(h) as u32;
-        dis[4..8].copy_from_slice(&id.to_le_bytes());
-        dis[8..12].copy_from_slice(&(sel as u32).to_le_bytes());
-        dis[12..16].copy_from_slice(&1u32.to_le_bytes());
         let mut ods = ODS_COMBOBOXEDIT;
         if focused {
             ods |= 0x11;
         }
-        dis[16..20].copy_from_slice(&ods.to_le_bytes());
-        dis[24..32].copy_from_slice(&h.to_le_bytes());
-        dis[32..40].copy_from_slice(&hdc.to_le_bytes());
-        t.abi().write_to(&mut dis[40..56]);
         let data = if sel >= 0 { list_send(st, lbm::LB_GETITEMDATA, sel as u64, 0) } else { 0 };
-        dis[56..64].copy_from_slice(&data.to_le_bytes());
+        let mut dis = DrawItemStruct {
+            ctl_type: ODT_COMBOBOX,
+            ctl_id: id,
+            item_id: sel as u32,
+            item_action: 1,
+            item_state: ods,
+            hwnd_item: h,
+            hdc,
+            rc_item: t.abi(),
+            item_data: data,
+            ..DrawItemStruct::default()
+        };
         let parent = crate::state::GetParent(h);
         if parent != 0 {
-            send(parent, WM_DRAWITEM, u64::from(id), ptr::addr_of(&mut dis));
+            send(parent, WM_DRAWITEM, u64::from(id), GuestPtr::of(&mut dis).addr());
         }
         return;
     }
@@ -778,12 +783,15 @@ fn forward_owner_draw(h: u64, m: u32, lp: u64) -> u64 {
         return 0;
     }
     let id = crate::focus::GetDlgCtrlID(h) as u32;
-    ptr::write_u32(lp, ODT_COMBOBOX);
-    ptr::write_u32(lp + 4, id);
+    // CtlType and CtlID head all four structures (MEASUREITEMSTRUCT's are
+    // DRAWITEMSTRUCT's, asserted at 0 and 4); hwndItem is each one's own.
+    let head = GuestPtr::<MeasureItemStruct>::new(lp);
+    field!(head, MeasureItemStruct.ctl_type).write(ODT_COMBOBOX);
+    field!(head, MeasureItemStruct.ctl_id).write(id);
     match m {
-        WM_DRAWITEM => ptr::write_u64(lp + 24, h),
-        WM_DELETEITEM => ptr::write_u64(lp + 16, h),
-        WM_COMPAREITEM => ptr::write_u64(lp + 8, h),
+        WM_DRAWITEM => field!(GuestPtr::<DrawItemStruct>::new(lp), DrawItemStruct.hwnd_item).write(h),
+        WM_DELETEITEM => field!(GuestPtr::<DeleteItemStruct>::new(lp), DeleteItemStruct.hwnd_item).write(h),
+        WM_COMPAREITEM => field!(GuestPtr::<CompareItemStruct>::new(lp), CompareItemStruct.hwnd_item).write(h),
         _ => {}
     }
     send(parent, m, u64::from(id), lp)
@@ -1302,18 +1310,21 @@ pub extern "system" fn combo_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
         }
         CB_GETCOMBOBOXINFO => {
             let Some(st) = load(h) else { return 0 };
-            if lp == 0 || ptr::read_u32(lp) != 64 {
+            let info = GuestPtr::<ComboBoxInfo>::new(lp);
+            if lp == 0 || field!(info, ComboBoxInfo.cb_size).read() != 64 {
                 ptr::set_last_error(INVALID_PARAMETER);
                 return 0;
             }
             let t = text_rect(h, &st);
             let b = if kind(style_of(h)) == CBS_SIMPLE { Rc::default() } else { button_rect(h, &st) };
-            t.write(lp + 4);
-            b.write(lp + 20);
-            ptr::write_u32(lp + 36, if st.flags & PRESSED != 0 { 8 } else { 0 });
-            ptr::write_u64(lp + 40, h);
-            ptr::write_u64(lp + 48, st.edit);
-            ptr::write_u64(lp + 56, st.list);
+            // Every field but cbSize, in order, each a store of its own
+            // (D688 rule 10).
+            field!(info, ComboBoxInfo.rc_item).write(t.abi());
+            field!(info, ComboBoxInfo.rc_button).write(b.abi());
+            field!(info, ComboBoxInfo.state_button).write(if st.flags & PRESSED != 0 { 8 } else { 0 });
+            field!(info, ComboBoxInfo.hwnd_combo).write(h);
+            field!(info, ComboBoxInfo.hwnd_item).write(st.edit);
+            field!(info, ComboBoxInfo.hwnd_list).write(st.list);
             1
         }
         _ => crate::DefWindowProcW(h, m, wp, lp),

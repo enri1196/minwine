@@ -1,5 +1,5 @@
-//! The window and GDI structures several guest DLL groups share (D688 rule
-//! 5): `windef.h`, `winuser.h`, `wingdi.h` and `commctrl.h`, on x64.
+//! The window structures several guest DLL groups share (D688 rule 5):
+//! `windef.h` and `winuser.h`, on x64; `wingdi.h`'s are in `gdi.rs`.
 //!
 //! Each size and offset is a literal from the SDK header, cross-checked
 //! against the offsets minwine's code reads and writes today (named at each
@@ -139,31 +139,6 @@ crate::abi_struct! {
         pub hdc: u64 = 32,
         pub rc_item: Rect = 40,
         pub item_data: u64 = 56,
-    }
-}
-
-crate::abi_struct! {
-    #[layout(size = 92, no_padding)]
-    /// `LOGFONTW` (`wingdi.h`). Today: nt-layer `imm.rs` `LOGFONT_SIZE`
-    /// (92), which imm32's `LOGFONT_SIZE` repeats.
-    #[repr(C)]
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub struct LogFontW {
-        pub height: i32 = 0,
-        pub width: i32 = 4,
-        pub escapement: i32 = 8,
-        pub orientation: i32 = 12,
-        pub weight: i32 = 16,
-        pub italic: u8 = 20,
-        pub underline: u8 = 21,
-        pub strike_out: u8 = 22,
-        pub char_set: u8 = 23,
-        pub out_precision: u8 = 24,
-        pub clip_precision: u8 = 25,
-        pub quality: u8 = 26,
-        pub pitch_and_family: u8 = 27,
-        /// `LF_FACESIZE` (32) units, NUL-terminated.
-        pub face_name: [u16; 32] = 28,
     }
 }
 
@@ -442,6 +417,208 @@ crate::abi_struct! {
         /// The hole before `hWndActive`.
         pub _pad0: u32 = 4,
         pub hwnd_active: u64 = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding)]
+    /// `MEASUREITEMSTRUCT` (`winuser.h`): WM_MEASUREITEM's lParam. Before:
+    /// user32 `listbox.rs` `measure`, a `[u8; 32]` (type 0, id 4, item 8,
+    /// height 16, data 24).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MeasureItemStruct {
+        pub ctl_type: u32 = 0,
+        pub ctl_id: u32 = 4,
+        pub item_id: u32 = 8,
+        pub item_width: u32 = 12,
+        pub item_height: u32 = 16,
+        /// The hole before `itemData`; zero.
+        pub _pad0: u32 = 20,
+        pub item_data: u64 = 24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding)]
+    /// `DELETEITEMSTRUCT` (`winuser.h`): WM_DELETEITEM's lParam. Before:
+    /// user32 `listbox.rs` `delete_item_message`, a `[u8; 32]` (type 0, id
+    /// 4, item 8, window 16, data 24), and `combo.rs` `forward_owner_draw`
+    /// (the window at 16).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DeleteItemStruct {
+        pub ctl_type: u32 = 0,
+        pub ctl_id: u32 = 4,
+        pub item_id: u32 = 8,
+        /// The hole before `hwndItem`; zero.
+        pub _pad0: u32 = 12,
+        pub hwnd_item: u64 = 16,
+        pub item_data: u64 = 24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 56, no_padding)]
+    /// `COMPAREITEMSTRUCT` (`winuser.h`): WM_COMPAREITEM's lParam. Before:
+    /// user32 `listbox.rs` `compare_item`, a `[u8; 56]` (type 0, id 4,
+    /// window 8, the items 16 and 32, their data 24 and 40, the locale
+    /// 48), and `combo.rs` `forward_owner_draw` (the window at 8).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CompareItemStruct {
+        pub ctl_type: u32 = 0,
+        pub ctl_id: u32 = 4,
+        pub hwnd_item: u64 = 8,
+        pub item_id1: u32 = 16,
+        /// The hole before `itemData1`; zero.
+        pub _pad0: u32 = 20,
+        pub item_data1: u64 = 24,
+        pub item_id2: u32 = 32,
+        /// The hole before `itemData2`; zero.
+        pub _pad1: u32 = 36,
+        pub item_data2: u64 = 40,
+        pub locale_id: u32 = 48,
+        /// The tail padding; zero.
+        pub _pad2: u32 = 52,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 28, no_padding)]
+    /// `SCROLLINFO` (`winuser.h`). Before: user32 `scroll.rs` (`read_info`
+    /// 4 to 20, `write_info` 8 to 24 by `fMask`, and the `[u32; 7]` locals
+    /// of SetScrollPos, SetScrollRange and `set_bar`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ScrollInfo {
+        pub cb_size: u32 = 0,
+        pub mask: u32 = 4,
+        pub min: i32 = 8,
+        pub max: i32 = 12,
+        pub page: u32 = 16,
+        pub pos: i32 = 20,
+        pub track_pos: i32 = 24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 60, no_padding)]
+    /// `SCROLLBARINFO` (`winuser.h`), `rgstate` of `CCHILDREN_SCROLLBAR + 1`
+    /// (6). Before: user32 `scroll.rs` `fill_barinfo` (the rectangle at 4,
+    /// 20 to 32, the states from 36).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ScrollBarInfo {
+        pub cb_size: u32 = 0,
+        pub rc_scroll_bar: Rect = 4,
+        pub dxy_line_button: i32 = 20,
+        pub xy_thumb_top: i32 = 24,
+        pub xy_thumb_bottom: i32 = 28,
+        pub reserved: i32 = 32,
+        pub rgstate: [u32; 6] = 36,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 64, no_padding)]
+    /// `COMBOBOXINFO` (`winuser.h`). Before: user32 `combo.rs`
+    /// CB_GETCOMBOBOXINFO (the rectangles at 4 and 20, the button's state
+    /// 36, the windows 40, 48 and 56).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ComboBoxInfo {
+        pub cb_size: u32 = 0,
+        pub rc_item: Rect = 4,
+        pub rc_button: Rect = 20,
+        pub state_button: u32 = 36,
+        pub hwnd_combo: u64 = 40,
+        pub hwnd_item: u64 = 48,
+        pub hwnd_list: u64 = 56,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 20, no_padding)]
+    /// `DRAWTEXTPARAMS` (`winuser.h`). Before: user32 `draw.rs` `draw_text`
+    /// (the tab length 4, the margins 8 and 12, `uiLengthDrawn` 16).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DrawTextParams {
+        pub cb_size: u32 = 0,
+        pub tab_length: i32 = 4,
+        pub left_margin: i32 = 8,
+        pub right_margin: i32 = 12,
+        pub length_drawn: u32 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 6, no_padding)]
+    /// `ACCEL` (`winuser.h`): no `#pragma pack` around it, so its natural
+    /// layout, 2-aligned, has `key` at 2 after a pad byte: the 6 bytes the
+    /// step 7 audit read as packed. Before: user32 `accel.rs` (`ENTRY` 6,
+    /// `key_at` 2, the command at 4). nt-layer `accels.rs` `Accel::read` and
+    /// `bytes` repeat it on the host (part 2's §H unit 4).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Accel {
+        /// `fVirt`: `FVIRTKEY`, `FSHIFT`, `FCONTROL`, `FALT`.
+        pub virt: u8 = 0,
+        /// The pad byte before `key`.
+        pub _pad0: u8 = 1,
+        pub key: u16 = 2,
+        pub cmd: u16 = 4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 80, no_padding)]
+    /// `MSGBOXPARAMSW` (`winuser.h`), and `MSGBOXPARAMSA`, whose layout is
+    /// the same. Before: user32 `msgbox.rs` `indirect` (owner 8, instance
+    /// 16, text 24, caption 32, style 40, icon 48, help id 56, callback
+    /// 64).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MsgBoxParamsW {
+        pub cb_size: u32 = 0,
+        /// The hole before `hwndOwner`.
+        pub _pad0: u32 = 4,
+        pub hwnd_owner: u64 = 8,
+        pub instance: u64 = 16,
+        /// `LPCWSTR lpszText`.
+        pub text: u64 = 24,
+        pub caption: u64 = 32,
+        pub style: u32 = 40,
+        /// The hole before `lpszIcon`.
+        pub _pad1: u32 = 44,
+        /// `LPCWSTR lpszIcon`, or a resource ordinal.
+        pub icon: u64 = 48,
+        pub context_help_id: u64 = 56,
+        /// `MSGBOXCALLBACK lpfnMsgBoxCallback`.
+        pub callback: u64 = 64,
+        pub language_id: u32 = 72,
+        /// The tail padding.
+        pub _pad2: u32 = 76,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 40, no_padding)]
+    /// `HELPINFO` (`winuser.h`): WM_HELP's lParam. Before: user32
+    /// `msgbox.rs` `help`, a `[u8; 40]` (cbSize 0, the context type 4, the
+    /// window 16, the context id 24).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct HelpInfo {
+        pub cb_size: u32 = 0,
+        pub context_type: i32 = 4,
+        pub ctrl_id: i32 = 8,
+        /// The hole before `hItemHandle`; zero.
+        pub _pad0: u32 = 12,
+        pub item_handle: u64 = 16,
+        pub context_id: u64 = 24,
+        pub mouse_pos: Point = 32,
     }
 }
 

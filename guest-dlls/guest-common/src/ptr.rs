@@ -450,6 +450,18 @@ pod!(
     nt_types::abi::MouseHookStruct,
     nt_types::abi::CbtCreateWnd,
     nt_types::abi::CbtActivateStruct,
+    // user32's control structures (the step 7 audit's §A unit 3).
+    nt_types::abi::MeasureItemStruct,
+    nt_types::abi::DeleteItemStruct,
+    nt_types::abi::CompareItemStruct,
+    nt_types::abi::ScrollInfo,
+    nt_types::abi::ScrollBarInfo,
+    nt_types::abi::ComboBoxInfo,
+    nt_types::abi::DrawTextParams,
+    nt_types::abi::Accel,
+    nt_types::abi::MsgBoxParamsW,
+    nt_types::abi::HelpInfo,
+    nt_types::abi::TextMetricW,
     // uxtheme's buffered painting (the step 7 audit's §A units 1 and 13).
     nt_types::abi::BpPaintParams,
     nt_types::abi::BpAnimationParams,

@@ -9,7 +9,7 @@ use crate::rect::Rc;
 use crate::{call_e, ptr};
 use controls::scroll::{self as sb, Bar};
 use guest_common::field;
-use nt_types::abi::Msg;
+use nt_types::abi::{Msg, ScrollBarInfo, ScrollInfo};
 use nt_types::window::{self as op, scroll as sel};
 
 const SB_HORZ: u32 = 0;
@@ -144,31 +144,41 @@ fn frame_changed(h: u64) {
 
 // ------------------------------------------------------------ SCROLLINFO
 
+/// The mask, range, page and position: field by field, `cbSize` unread
+/// (ctl-sb-setinfo-bad-cbsize) and `nTrackPos` not read.
 fn read_info(si: u64) -> (u32, i32, i32, u32, i32) {
+    let si = GuestPtr::<ScrollInfo>::new(si);
     (
-        ptr::read_u32(si + 4),
-        ptr::read_u32(si + 8) as i32,
-        ptr::read_u32(si + 12) as i32,
-        ptr::read_u32(si + 16),
-        ptr::read_u32(si + 20) as i32,
+        field!(si, ScrollInfo.mask).read(),
+        field!(si, ScrollInfo.min).read(),
+        field!(si, ScrollInfo.max).read(),
+        field!(si, ScrollInfo.page).read(),
+        field!(si, ScrollInfo.pos).read(),
     )
 }
 
+/// The fields `fMask` asks for, each a store of its own (D688 rule 10).
 fn write_info(si: u64, b: &Bar) {
-    let mask = ptr::read_u32(si + 4);
+    let si = GuestPtr::<ScrollInfo>::new(si);
+    let mask = field!(si, ScrollInfo.mask).read();
     if mask & sb::SIF_RANGE != 0 {
-        ptr::write_u32(si + 8, b.min as u32);
-        ptr::write_u32(si + 12, b.max as u32);
+        field!(si, ScrollInfo.min).write(b.min);
+        field!(si, ScrollInfo.max).write(b.max);
     }
     if mask & sb::SIF_PAGE != 0 {
-        ptr::write_u32(si + 16, b.page);
+        field!(si, ScrollInfo.page).write(b.page);
     }
     if mask & sb::SIF_POS != 0 {
-        ptr::write_u32(si + 20, b.pos as u32);
+        field!(si, ScrollInfo.pos).write(b.pos);
     }
     if mask & sb::SIF_TRACKPOS != 0 {
-        ptr::write_u32(si + 24, b.track as u32);
+        field!(si, ScrollInfo.track_pos).write(b.track);
     }
+}
+
+/// A SCROLLINFO local for SetScrollInfo: `mask`'s fields set.
+fn info(mask: u32, min: i32, max: i32, page: u32, pos: i32) -> ScrollInfo {
+    ScrollInfo { cb_size: core::mem::size_of::<ScrollInfo>() as u32, mask, min, max, page, pos, track_pos: 0 }
 }
 
 // ------------------------------------------------------------ functions
@@ -255,8 +265,8 @@ pub extern "system" fn SetScrollPos(h: u64, bar: i32, pos: i32, redraw: u32) -> 
             return 0;
         }
     };
-    let mut si = [28u32, sb::SIF_POS, 0, 0, 0, pos as u32, 0];
-    SetScrollInfo(h, bar, ptr::addr_of(&mut si), redraw);
+    let mut si = info(sb::SIF_POS, 0, 0, 0, pos);
+    SetScrollInfo(h, bar, GuestPtr::of(&mut si).addr(), redraw);
     old
 }
 
@@ -300,8 +310,8 @@ pub extern "system" fn SetScrollRange(h: u64, bar: i32, min: i32, max: i32, redr
         crate::SendMessageW(h, m, min as i64 as u64, max as i64 as u64);
         return 1;
     }
-    let mut si = [28u32, sb::SIF_RANGE, min as u32, max as u32, 0, 0, 0];
-    SetScrollInfo(h, bar, ptr::addr_of(&mut si), redraw);
+    let mut si = info(sb::SIF_RANGE, min, max, 0, 0);
+    SetScrollInfo(h, bar, GuestPtr::of(&mut si).addr(), redraw);
     u32::from(ptr::last_error() == 0)
 }
 
@@ -345,7 +355,7 @@ pub extern "system" fn EnableScrollBar(h: u64, bar: u32, arrows: u32) -> u32 {
 /// scroll bar control (sent SBM_GETSCROLLBARINFO); cbSize must be 60.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetScrollBarInfo(h: u64, id: i32, sbi: u64) -> u32 {
-    if sbi == 0 || ptr::read_u32(sbi) != 60 {
+    if sbi == 0 || field!(GuestPtr::<ScrollBarInfo>::new(sbi), ScrollBarInfo.cb_size).read() != 60 {
         ptr::set_last_error(INVALID_PARAMETER);
         return 0;
     }
@@ -375,15 +385,17 @@ pub extern "system" fn GetScrollBarInfo(h: u64, id: i32, sbi: u64) -> u32 {
     }
 }
 
-/// SCROLLBARINFO for a bar at screen rectangle `r`.
+/// SCROLLBARINFO for a bar at screen rectangle `r`: every field but
+/// `cbSize`, in order, each a store of its own (D688 rule 10).
 fn fill_barinfo(sbi: u64, r: Rc, vertical: bool, s: &State) {
     let (len, thick) = if vertical { (r.b - r.t, r.r - r.l) } else { (r.r - r.l, r.b - r.t) };
     let p = sb::parts(&s.bar, len, thick);
-    r.write(sbi + 4);
-    ptr::write_u32(sbi + 20, p.arrow as u32);
-    ptr::write_u32(sbi + 24, p.thumb.0 as u32);
-    ptr::write_u32(sbi + 28, p.thumb.1 as u32);
-    ptr::write_u32(sbi + 32, 0);
+    let sbi = GuestPtr::<ScrollBarInfo>::new(sbi);
+    field!(sbi, ScrollBarInfo.rc_scroll_bar).write(r.abi());
+    field!(sbi, ScrollBarInfo.dxy_line_button).write(p.arrow);
+    field!(sbi, ScrollBarInfo.xy_thumb_top).write(p.thumb.0);
+    field!(sbi, ScrollBarInfo.xy_thumb_bottom).write(p.thumb.1);
+    field!(sbi, ScrollBarInfo.reserved).write(0);
     let mut st = [0u32; 6];
     if !s.shown {
         st[0] = STATE_SYSTEM_INVISIBLE;
@@ -401,9 +413,7 @@ fn fill_barinfo(sbi: u64, r: Rc, vertical: bool, s: &State) {
         st[3] = STATE_SYSTEM_INVISIBLE;
         st[4] = STATE_SYSTEM_INVISIBLE;
     }
-    for (i, v) in st.iter().enumerate() {
-        ptr::write_u32(sbi + 36 + 4 * i as u64, *v);
-    }
+    field!(sbi, ScrollBarInfo.rgstate).write(st);
 }
 
 // ------------------------------------------------------------ drawing
@@ -1039,8 +1049,8 @@ pub extern "system" fn scrollbar_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
 pub(crate) fn set_bar(h: u64, bar: u32, max: i32, page: u32, pos: i32, keep: bool) {
     let e = ptr::last_error();
     let mask = sb::SIF_RANGE | sb::SIF_PAGE | sb::SIF_POS | if keep { sb::SIF_DISABLENOSCROLL } else { 0 };
-    let mut si = [28u32, mask, 0, max as u32, page, pos as u32, 0];
-    SetScrollInfo(h, bar as i32, ptr::addr_of(&mut si), 1);
+    let mut si = info(mask, 0, max, page, pos);
+    SetScrollInfo(h, bar as i32, GuestPtr::of(&mut si).addr(), 1);
     ptr::set_last_error(e);
 }
 

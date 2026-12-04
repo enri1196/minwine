@@ -19,7 +19,7 @@ use crate::rect::Rc;
 use crate::{call_e, ptr};
 use controls::edit::{self as e, Kind, Layout, Line, Measure, Outcome, State, Store, Tabs};
 use guest_common::field;
-use nt_types::abi::{CreateStructW, Msg};
+use nt_types::abi::{CreateStructW, Msg, TextMetricW};
 use nt_types::window::{self as op, gdi_text as t};
 
 const WM_NCCREATE: u32 = 0x81;
@@ -355,13 +355,14 @@ impl Drop for Dc {
 
 /// The font's line height and average width in `hdc`.
 fn font_metrics(hdc: u64) -> (i32, i32) {
-    let mut tm = [0u8; 60];
-    let (ok, _) = call_e(op::GDI_TEXT, &[t::METRICS, hdc, ptr::addr_of(&mut tm), 0]);
+    let mut tm = TextMetricW::default();
+    let tp = GuestPtr::of(&mut tm);
+    let (ok, _) = call_e(op::GDI_TEXT, &[t::METRICS, hdc, tp.addr(), 0]);
     if ok == 0 {
         return (16, 8);
     }
-    let v = |i: usize| i32::from_le_bytes(tm[4 * i..4 * i + 4].try_into().expect("4"));
-    (v(0).max(1), v(5).max(1))
+    let tm = tp.read();
+    (tm.height.max(1), tm.ave_char_width.max(1))
 }
 
 // ------------------------------------------------------------ the control

@@ -25,7 +25,7 @@ use core::mem::size_of;
 use core::sync::atomic::{AtomicU32, Ordering};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
-use nt_types::abi::{TaskDialogButton, TaskDialogConfig};
+use nt_types::abi::{TaskDialogButton, TaskDialogConfig, TextMetricW};
 
 const S_OK: u32 = 0;
 const S_FALSE: u64 = 1;
@@ -754,12 +754,9 @@ fn layout(h: u64, st: St) {
     let hdc = im::GetDC(h);
     let font = im::SendMessageW(h, WM_GETFONT, 0, 0);
     let old = if font != 0 && hdc != 0 { im::SelectObject(hdc, font) } else { 0 };
-    let mut tm = [0u8; 60];
-    let line = if im::GetTextMetricsW(hdc, ptr::addr_of(&mut tm)) != 0 {
-        i32::from_le_bytes(tm[..4].try_into().expect("4"))
-    } else {
-        16
-    };
+    let mut tm = TextMetricW::default();
+    let tp = GuestPtr::of(&mut tm);
+    let line = if im::GetTextMetricsW(hdc, tp.addr()) != 0 { field!(tp, TextMetricW.height).read() } else { 16 };
     let mut work = [0i32; 4];
     im::SystemParametersInfoW(0x30, 0, ptr::addr_of(&mut work), 0);
     let (margin, gap) = (12, 8);

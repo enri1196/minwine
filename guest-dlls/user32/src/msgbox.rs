@@ -7,7 +7,11 @@
 //! the Cancel button's id where there is one.
 
 use crate::imports::HeapBlock;
+use crate::ptr::GuestPtr;
 use crate::{call_e, ptr};
+use core::mem::size_of;
+use guest_common::field;
+use nt_types::abi::{HelpInfo, MsgBoxParamsW, TextMetricW};
 use nt_types::window::{self as op, gdi_text as t};
 
 const WM_INITDIALOG: u32 = 0x110;
@@ -261,9 +265,10 @@ fn layout(h: u64, b: &Box) {
         // DT_EDITCONTROL.
         crate::draw::DrawTextW(hdc, tb.addr(), -1, ptr::addr_of(&mut r), 0x400 | 0x10 | 0x40 | 0x800 | 0x2000);
     }
-    let mut tm = [0u8; 60];
-    let (ok, _) = call_e(op::GDI_TEXT, &[t::METRICS, hdc, ptr::addr_of(&mut tm), 0]);
-    let line = if ok != 0 { i32::from_le_bytes(tm[..4].try_into().expect("4")) } else { 16 };
+    let mut tm = TextMetricW::default();
+    let tp = GuestPtr::of(&mut tm);
+    let (ok, _) = call_e(op::GDI_TEXT, &[t::METRICS, hdc, tp.addr(), 0]);
+    let line = if ok != 0 { field!(tp, TextMetricW.height).read() } else { 16 };
     // The widest button label.
     let list = buttons(b.kind & MB_TYPEMASK);
     let mut bw = 75;
@@ -392,15 +397,19 @@ fn read(p: u64) -> Box {
 /// The Help button: MSGBOXPARAMS' callback, else WM_HELP to the owner,
 /// with a HELPINFO for the box.
 fn help(h: u64, b: &Box) {
-    let mut hi = [0u8; 40];
-    hi[..4].copy_from_slice(&40u32.to_le_bytes());
-    hi[4..8].copy_from_slice(&1u32.to_le_bytes());
-    hi[16..24].copy_from_slice(&h.to_le_bytes());
-    hi[24..32].copy_from_slice(&b.help_id.to_le_bytes());
+    // HELPINFO_WINDOW (1); the control id and the mouse position zero.
+    let mut hi = HelpInfo {
+        cb_size: size_of::<HelpInfo>() as u32,
+        context_type: 1,
+        item_handle: h,
+        context_id: b.help_id,
+        ..HelpInfo::default()
+    };
+    let hp = GuestPtr::of(&mut hi);
     if b.callback != 0 {
-        ptr::call1(b.callback, ptr::addr_of(&mut hi));
+        ptr::call1(b.callback, hp.addr());
     } else if b.owner != 0 {
-        crate::SendMessageW(b.owner, WM_HELP, 0, ptr::addr_of(&mut hi));
+        crate::SendMessageW(b.owner, WM_HELP, 0, hp.addr());
     }
 }
 
@@ -434,17 +443,19 @@ pub extern "system" fn MessageBoxExA(owner: u64, text: u64, caption: u64, kind: 
 /// MessageBoxIndirect: MSGBOXPARAMS (80 bytes): an MB_USERICON from its
 /// module, its help id and callback.
 fn indirect(p: u64, ansi: bool) -> i32 {
-    if p == 0 || ptr::read_u32(p) != 80 {
+    let p = GuestPtr::<MsgBoxParamsW>::new(p);
+    if p.is_null() || field!(p, MsgBoxParamsW.cb_size).read() != 80 {
         ptr::set_last_error(87);
         return 0;
     }
-    let owner = ptr::read_u64(p + 8);
-    let inst = ptr::read_u64(p + 16);
-    let (text, caption) = (ptr::read_u64(p + 24), ptr::read_u64(p + 32));
-    let kind = ptr::read_u32(p + 40);
-    let icon = ptr::read_u64(p + 48);
-    let help = ptr::read_u64(p + 56);
-    let callback = ptr::read_u64(p + 64);
+    // The fields used, each read once, in order (dwLanguageId is not).
+    let owner = field!(p, MsgBoxParamsW.hwnd_owner).read();
+    let inst = field!(p, MsgBoxParamsW.instance).read();
+    let (text, caption) = (field!(p, MsgBoxParamsW.text).read(), field!(p, MsgBoxParamsW.caption).read());
+    let kind = field!(p, MsgBoxParamsW.style).read();
+    let icon = field!(p, MsgBoxParamsW.icon).read();
+    let help = field!(p, MsgBoxParamsW.context_help_id).read();
+    let callback = field!(p, MsgBoxParamsW.callback).read();
     if ansi {
         let (t, c) = (wide(text), wide(caption));
         let ic = if icon > 0xFFFF { wide(icon) } else { None };

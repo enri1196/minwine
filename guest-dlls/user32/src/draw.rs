@@ -4,8 +4,11 @@
 //! D385.
 
 use crate::imports::HeapBlock;
+use crate::ptr::GuestPtr;
 use crate::rect::Rc;
 use crate::{call_e, ptr};
+use guest_common::field;
+use nt_types::abi::{DrawTextParams, TextMetricW};
 use nt_types::window::{self as op, SYS_COLORS, gdi_text as t};
 
 const COLOR_WINDOW: u64 = 5;
@@ -394,13 +397,14 @@ struct Metrics {
 }
 
 fn metrics(hdc: u64) -> Option<Metrics> {
-    let mut tm = [0u8; 60];
-    let (ok, _) = call_e(op::GDI_TEXT, &[t::METRICS, hdc, ptr::addr_of(&mut tm), 0]);
+    let mut tm = TextMetricW::default();
+    let p = GuestPtr::of(&mut tm);
+    let (ok, _) = call_e(op::GDI_TEXT, &[t::METRICS, hdc, p.addr(), 0]);
     if ok == 0 {
         return None;
     }
-    let v = |i: usize| i32::from_le_bytes(tm[4 * i..4 * i + 4].try_into().expect("4"));
-    Some(Metrics { height: v(0), ascent: v(1), ave: v(5), external: v(4) })
+    let tm = p.read();
+    Some(Metrics { height: tm.height, ascent: tm.ascent, ave: tm.ave_char_width, external: tm.external_leading })
 }
 
 /// The width of `n` units at `s` in `hdc`'s font, and each unit's extent
@@ -539,7 +543,7 @@ fn draw_text(hdc: u64, src: u64, count: i32, rc: u64, format: u32, params: u64) 
         // An empty string draws nothing and answers 1 (run r3
         // help-drawtext-empty 1 12345).
         if params != 0 {
-            ptr::write_u32(params + 16, 0);
+            field!(GuestPtr::<DrawTextParams>::new(params), DrawTextParams.length_drawn).write(0);
         }
         return 1;
     }
@@ -549,16 +553,17 @@ fn draw_text(hdc: u64, src: u64, count: i32, rc: u64, format: u32, params: u64) 
     let mut flags = format;
     let mut tab_chars = 8;
     let (mut lm, mut rm) = (0, 0);
+    let dtp = GuestPtr::<DrawTextParams>::new(params);
     if params != 0 {
-        if ptr::read_u32(params) != 20 {
+        if field!(dtp, DrawTextParams.cb_size).read() != 20 {
             ptr::set_last_error(87);
             return 0;
         }
         if format & DT_TABSTOP != 0 {
-            tab_chars = ptr::read_u32(params + 4) as i32;
+            tab_chars = field!(dtp, DrawTextParams.tab_length).read();
         }
-        lm = ptr::read_u32(params + 8) as i32;
-        rm = ptr::read_u32(params + 12) as i32;
+        lm = field!(dtp, DrawTextParams.left_margin).read();
+        rm = field!(dtp, DrawTextParams.right_margin).read();
     } else if format & DT_TABSTOP != 0 {
         tab_chars = ((format >> 8) & 0xFF) as i32;
         flags &= !0xFF00;
@@ -677,7 +682,7 @@ fn draw_text(hdc: u64, src: u64, count: i32, rc: u64, format: u32, params: u64) 
     let ellipsis = flags & (DT_END_ELLIPSIS | DT_WORD_ELLIPSIS | DT_PATH_ELLIPSIS) != 0;
     let total = nl as i32 * lh;
     if params != 0 {
-        ptr::write_u32(params + 16, n as u32);
+        field!(dtp, DrawTextParams.length_drawn).write(n as u32);
     }
     if flags & DT_CALCRECT != 0 {
         let w = if ellipsis && maxw > width && width > 0 { width } else { maxw };

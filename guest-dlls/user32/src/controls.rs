@@ -5,9 +5,11 @@
 //! orders (`ctl-*-trace`).
 
 use crate::imports::HeapBlock;
+use crate::ptr::GuestPtr;
 use crate::rect::Rc;
 use crate::{call_e, ptr};
-use nt_types::abi::{Plain, Rect, WndClassExW};
+use guest_common::field;
+use nt_types::abi::{DrawItemStruct, Rect, TextMetricW, WndClassExW};
 use nt_types::window::{self as op, gdi_text as t};
 
 const WM_ENABLE: u32 = 0x0A;
@@ -235,11 +237,7 @@ fn paint_button(h: u64, hdc: u64) {
     if kind(style) == BS_OWNERDRAW {
         // DRAWITEMSTRUCT: CtlType ODT_BUTTON (4), CtlID, itemID 0, the action
         // and state, the window, the DC, the rectangle, item data 0.
-        let mut dis = [0u8; 64];
-        dis[..4].copy_from_slice(&4u32.to_le_bytes());
         let id = crate::focus::GetDlgCtrlID(h) as u32;
-        dis[4..8].copy_from_slice(&id.to_le_bytes());
-        dis[12..16].copy_from_slice(&1u32.to_le_bytes());
         let mut ods = 0u32;
         if st & BST_PUSHED != 0 {
             ods |= 1;
@@ -250,12 +248,18 @@ fn paint_button(h: u64, hdc: u64) {
         if st & BST_FOCUS != 0 {
             ods |= 0x10;
         }
-        dis[16..20].copy_from_slice(&ods.to_le_bytes());
-        dis[24..32].copy_from_slice(&h.to_le_bytes());
-        dis[32..40].copy_from_slice(&hdc.to_le_bytes());
-        r.abi().write_to(&mut dis[40..56]);
+        let mut dis = DrawItemStruct {
+            ctl_type: 4,
+            ctl_id: id,
+            item_action: 1,
+            item_state: ods,
+            hwnd_item: h,
+            hdc,
+            rc_item: r.abi(),
+            ..DrawItemStruct::default()
+        };
         if parent != 0 {
-            send(parent, WM_DRAWITEM, u64::from(id), ptr::addr_of(&mut dis));
+            send(parent, WM_DRAWITEM, u64::from(id), GuestPtr::of(&mut dis).addr());
         }
         return;
     }
@@ -267,9 +271,10 @@ fn paint_button(h: u64, hdc: u64) {
     match kind(style) {
         BS_GROUPBOX => {
             fill_brush(hdc, r, brush);
-            let mut m = [0u8; 60];
-            call_e(op::GDI_TEXT, &[t::METRICS, hdc, ptr::addr_of(&mut m), 0]);
-            let th = i32::from_le_bytes(m[..4].try_into().expect("4"));
+            let mut m = TextMetricW::default();
+            let mp = GuestPtr::of(&mut m);
+            call_e(op::GDI_TEXT, &[t::METRICS, hdc, mp.addr(), 0]);
+            let th = field!(mp, TextMetricW.height).read();
             let mut frame = Rc { t: r.t + th / 2, ..r }.abi();
             crate::draw::DrawEdge(hdc, ptr::addr_of(&mut frame), 6, 0xF);
             if tn > 0 {
@@ -749,16 +754,18 @@ fn paint_static(h: u64, hdc: u64) {
             }
         }
         SS_OWNERDRAW => {
-            let mut dis = [0u8; 64];
-            dis[..4].copy_from_slice(&6u32.to_le_bytes());
             let id = crate::focus::GetDlgCtrlID(h) as u32;
-            dis[4..8].copy_from_slice(&id.to_le_bytes());
-            dis[12..16].copy_from_slice(&1u32.to_le_bytes());
-            dis[24..32].copy_from_slice(&h.to_le_bytes());
-            dis[32..40].copy_from_slice(&hdc.to_le_bytes());
-            r.abi().write_to(&mut dis[40..56]);
+            let mut dis = DrawItemStruct {
+                ctl_type: 6,
+                ctl_id: id,
+                item_action: 1,
+                hwnd_item: h,
+                hdc,
+                rc_item: r.abi(),
+                ..DrawItemStruct::default()
+            };
             if parent != 0 {
-                send(parent, WM_DRAWITEM, u64::from(id), ptr::addr_of(&mut dis));
+                send(parent, WM_DRAWITEM, u64::from(id), GuestPtr::of(&mut dis).addr());
             }
         }
         SS_BITMAP => fill_brush(hdc, r, brush),

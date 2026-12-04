@@ -20,7 +20,7 @@ use crate::imports::{self as im, HeapBlock};
 use controls::theme::Rect;
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, Pod};
-use nt_types::abi::{self, CreateStructW, Msg, NmCustomDraw, NmHdr, NmMouse, Point, TtToolInfoW};
+use nt_types::abi::{self, CreateStructW, Msg, NmCustomDraw, NmHdr, NmMouse, Point, TextMetricW, TtToolInfoW};
 
 pub(crate) const WM_CREATE: u32 = 0x01;
 pub(crate) const WM_DESTROY: u32 = 0x02;
@@ -464,11 +464,12 @@ pub(crate) fn extent(h: u64, font: u64, s: u64, n: usize) -> (i32, i32) {
     if n > 0 {
         im::GetTextExtentPoint32W(hdc, s, n as i32, ptr::addr_of(&mut size));
     }
-    let mut tm = [0u8; 64];
-    im::GetTextMetricsW(hdc, ptr::addr_of(&mut tm));
+    let mut tm = TextMetricW::default();
+    let tp = GuestPtr::of(&mut tm);
+    im::GetTextMetricsW(hdc, tp.addr());
     im::SelectObject(hdc, old);
     im::ReleaseDC(h, hdc);
-    (size[0], i32::from_le_bytes(tm[0..4].try_into().expect("4 bytes")))
+    (size[0], field!(tp, TextMetricW.height).read())
 }
 
 /// The font's height (TEXTMETRIC.tmHeight).

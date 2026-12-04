@@ -15,12 +15,12 @@
 //! [`abi_struct!`](crate::abi_struct) declares a new one with its layout
 //! asserts.
 //!
-//! The Win32 structures several DLL groups share (D688 rule 5) are in two
-//! files, re-exported here: the window and GDI ones (`RECT`, `MSG`,
-//! `LOGFONTW`, ...) and the kernel32 and COM ones (`STARTUPINFOW`,
-//! `OVERLAPPED`, `WIN32_FIND_DATAW`, `GUID`, ...). Their users still spell
-//! the layouts by hand; each copy is removed in the commit that types its
-//! user, not before.
+//! The Win32 structures several DLL groups share (D688 rule 5) are in
+//! files by header, re-exported here: the window ones (`RECT`, `MSG`,
+//! ...), the GDI ones (`LOGFONTW`, `TEXTMETRICW`) and the kernel32 and COM
+//! ones (`STARTUPINFOW`, `OVERLAPPED`, `WIN32_FIND_DATAW`, `GUID`, ...).
+//! Their users still spell the layouts by hand; each copy is removed in
+//! the commit that types its user, not before.
 
 use core::fmt;
 use core::marker::PhantomData;
@@ -33,6 +33,7 @@ mod commctrl;
 mod console;
 mod except;
 mod file;
+mod gdi;
 mod ldr;
 mod ole;
 mod plain;
@@ -66,6 +67,7 @@ pub use except::{
     TebActiveFrame, TebActiveFrameContext, XmmSaveArea32,
 };
 pub use file::{FilePipePeekBuffer, FilePipeWaitForBuffer, FileRenameInformation};
+pub use gdi::{LogFontW, TextMetricW};
 pub use ldr::{LdrEnumResourceEntry, LdrResourceInfo};
 pub use ole::{
     ClipData, IClassFactoryVtbl, IClientSecurityVtbl, IDataObjectVtbl, IDropSourceVtbl, IDropTargetVtbl,
@@ -85,9 +87,10 @@ pub use rtl::{
     RtlCriticalSection, SlistHeader, function_table_type,
 };
 pub use user::{
-    CbtActivateStruct, CbtCreateWnd, CreateStructW, CwpRetStruct, CwpStruct, DrawItemStruct, FlashWInfo, LogFontW,
-    MinMaxInfo, MouseHookStruct, Msg, NcCalcSizeParams, NmHdr, PaintStruct, Point, Rect, Size, TrackMouseEvent,
-    WindowInfo, WindowPlacement, WindowPos, WndClassExW, WndClassW,
+    Accel, CbtActivateStruct, CbtCreateWnd, ComboBoxInfo, CompareItemStruct, CreateStructW, CwpRetStruct, CwpStruct,
+    DeleteItemStruct, DrawItemStruct, DrawTextParams, FlashWInfo, HelpInfo, MeasureItemStruct, MinMaxInfo,
+    MouseHookStruct, Msg, MsgBoxParamsW, NcCalcSizeParams, NmHdr, PaintStruct, Point, Rect, ScrollBarInfo, ScrollInfo,
+    Size, TrackMouseEvent, WindowInfo, WindowPlacement, WindowPos, WndClassExW, WndClassW,
 };
 pub use uxtheme::{BpAnimationParams, BpPaintParams};
 pub use win32::{
