@@ -11,9 +11,9 @@
 use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 
 use crt::calendar::{self, Context, FtimeError, Rule, Rules, TimeLocale, Tm, Zone};
-use guest_common::ptr;
+use guest_common::{field, ptr};
 
-use crate::errno::{self, EINVAL, ERANGE, field};
+use crate::errno::{self, EINVAL, ERANGE, Ptd};
 use crate::imports::{GetTimeZoneInformation, WideCharToMultiByte};
 use crate::invalid;
 
@@ -232,7 +232,7 @@ fn read_tm(src: u64) -> Tm {
 
 /// This thread's `tm`.
 fn thread_tm() -> u64 {
-    errno::ptd() + field::TM
+    field!(errno::ptd(), Ptd.tm).addr()
 }
 
 /// The `_s` conversions: `EINVAL` for a NULL pointer (with the handler)
@@ -428,11 +428,11 @@ pub extern "C" fn _wasctime_s(out: u64, cap: u64, src: u64) -> i32 {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn asctime(src: u64) -> u64 {
-    let out = errno::ptd() + field::ASCTIME;
+    let out = field!(errno::ptd(), Ptd.asctime).addr();
     if asctime_buffer(out, 26, src, false) != 0 { 0 } else { out }
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn _wasctime(src: u64) -> u64 {
-    let out = errno::ptd() + field::WASCTIME;
+    let out = field!(errno::ptd(), Ptd.wasctime).addr();
     if asctime_buffer(out, 26, src, true) != 0 { 0 } else { out }
 }

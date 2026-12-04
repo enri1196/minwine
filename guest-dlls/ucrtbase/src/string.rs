@@ -8,9 +8,9 @@
 //! have no class in the "C" locale; wide characters above 0x7F are
 //! classified by Unicode (partial: Windows uses its own NLS tables).
 
-use guest_common::ptr;
+use guest_common::{field, ptr};
 
-use crate::errno::{self, EINVAL, ERANGE, field};
+use crate::errno::{self, EINVAL, ERANGE, Ptd};
 use crate::ptr::{cstr, strlen};
 use crate::{heap, invalid};
 
@@ -487,7 +487,7 @@ pub extern "C" fn strtok(s: u64, delim: u64) -> u64 {
     if delim == 0 {
         return invalid::fail(0);
     }
-    tok(s, delim, errno::ptd() + field::STRTOK)
+    tok(s, delim, field!(errno::ptd(), Ptd.strtok).addr())
 }
 
 /// `char *strtok_s(char *s, const char *delim, char **context)`

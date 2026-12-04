@@ -399,7 +399,7 @@ fn access_wide(w: u64, mode: i32) -> i32 {
     }
     if mode & 2 != 0 && a & FILE_ATTRIBUTE_READONLY != 0 && a & FILE_ATTRIBUTE_DIRECTORY == 0 {
         errno::set(EACCES);
-        ptr::write_u32(errno::ptd() + errno::field::DOSERRNO, 5);
+        errno::State::App.doserrno().write(5);
         return -1;
     }
     0

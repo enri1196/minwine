@@ -120,7 +120,7 @@ pub fn set_os_error(os: u32) {
 
 /// Record an OS error in `state`'s `_doserrno` and `errno` (D154).
 pub fn set_os_error_in(state: errno::State, os: u32) {
-    ptr::write_u32(errno::ptd() + state.doserrno_field(), os);
+    state.doserrno().write(os);
     errno::set_in(state, errno_of(os));
 }
 
@@ -245,7 +245,7 @@ pub fn write_raw(fd: i32, buf: u64, n: u64) -> i64 {
                     return 0;
                 }
                 errno::set(ENOSPC);
-                ptr::write_u32(errno::ptd() + errno::field::DOSERRNO, 0);
+                errno::State::App.doserrno().write(0);
                 -1
             }
             Some(k) => k as i64,
@@ -303,7 +303,7 @@ fn read_some(fd: i32, buf: u64, n: u32) -> Option<u32> {
         }
         if e == 5 {
             errno::set(EBADF);
-            ptr::write_u32(errno::ptd() + errno::field::DOSERRNO, e);
+            errno::State::App.doserrno().write(e);
             return None;
         }
         set_os_error(e);
@@ -519,7 +519,7 @@ pub extern "C" fn _commit(fd: i32) -> i32 {
     }
     if FlushFileBuffers(handle(fd)) == 0 {
         let e = GetLastError();
-        ptr::write_u32(errno::ptd() + errno::field::DOSERRNO, e);
+        errno::State::App.doserrno().write(e);
         errno::set(EBADF);
         return -1;
     }

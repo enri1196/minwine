@@ -7,7 +7,9 @@
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-use guest_common::ptr;
+use crt::abi::{Lconv, Tm};
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr};
 
 use crate::imports::{FlsAlloc, FlsGetValue, FlsSetValue, GetLastError, HeapBlock, SetLastError};
 
@@ -22,67 +24,104 @@ pub const ENOSPC: i32 = 28;
 pub const ERANGE: i32 = 34;
 pub const EILSEQ: i32 = 42;
 
-/// Offsets in the per-thread block.
-pub mod field {
-    pub const ERRNO: u64 = 0;
-    pub const DOSERRNO: u64 = 4;
+/// The per-thread block, minwine's own layout: a zeroed 624-byte process-heap block a heap walk or `HeapSize`
+/// shows (D688 rule 3). The program holds interior pointers into it
+/// (`_errno`, `__doserrno`, `__fpecode`, `localeconv`, `gmtime`,
+/// `asctime`, `_wasctime`) and writes through them, so it is reached only
+/// through `GuestPtr<Ptd>` field projections, never a Rust reference
+/// (rule 1).
+#[repr(C)]
+pub struct Ptd {
+    pub errno: i32,
+    pub doserrno: u32,
     /// `strtok`'s and `wcstok`'s saved positions.
-    pub const STRTOK: u64 = 8;
-    pub const WCSTOK: u64 = 16;
+    pub strtok: u64,
+    pub wcstok: u64,
     /// `rand`'s state (per thread in UCRT).
-    pub const RAND: u64 = 24;
+    pub rand: u32,
+    /// The hole before `invalid_handler`; zero.
+    pub _pad0: u32,
     /// The thread's invalid-parameter handler.
-    pub const INVALID_HANDLER: u64 = 32;
+    pub invalid_handler: u64,
     /// `_configthreadlocale`'s setting: 0 default, 1 per thread, 2 global.
-    pub const LOCALE_MODE: u64 = 40;
+    pub locale_mode: u32,
     /// Last floating-point signal code, independently writable per thread.
-    pub const FPECODE: u64 = 44;
-    pub const OS_ERRNO: u64 = 48;
-    pub const OS_DOSERRNO: u64 = 52;
-    pub const OS_INVALID_HANDLER: u64 = 56;
+    pub fpecode: i32,
+    pub os_errno: i32,
+    pub os_doserrno: u32,
+    pub os_invalid_handler: u64,
     /// D157 checked large polynomial workspaces, including interrupted calls.
-    pub const POLYNOMIAL_ALLOCATIONS: u64 = 64;
-    pub const LOCALE_STATE: u64 = 72;
+    pub polynomial_allocations: u64,
+    pub locale_state: u32,
     /// D192: generation of the public lconv object; zero means never built.
-    pub const LCONV_GENERATION: u64 = 76;
-    pub const LCONV: u64 = 80;
-    pub const LOCALE_QUERY: u64 = 232;
+    pub lconv_generation: u32,
+    /// guest-common's `lconv` writes all of it.
+    pub lconv: Lconv,
+    pub locale_query: [u8; 256],
     /// The handle `_endthread` closes for a `_beginthread` thread (D178).
-    pub const THREAD_HANDLE: u64 = 488;
+    pub thread_handle: u64,
     /// The `tm` that `gmtime`, `localtime` and `mktime` share (D178).
-    pub const TM: u64 = 496;
-    pub const ASCTIME: u64 = 536;
-    pub const WASCTIME: u64 = 568;
-    pub const SIZE: u64 = 624;
+    pub tm: Tm,
+    /// The hole before `asctime`; zero.
+    pub _pad1: u32,
+    pub asctime: [u8; 32],
+    pub wasctime: [u16; 28],
 }
 
-// guest-common's `lconv` writes a whole `crt::abi::Lconv` at `LCONV`.
-const _: () = assert!(field::LOCALE_QUERY - field::LCONV >= core::mem::size_of::<crt::abi::Lconv>() as u64);
+// Today's offsets (the `field` constants this struct replaces).
+nt_types::assert_layout!(Ptd, size = 624, no_padding, {
+    errno: 0,
+    doserrno: 4,
+    strtok: 8,
+    wcstok: 16,
+    rand: 24,
+    _pad0: 28,
+    invalid_handler: 32,
+    locale_mode: 40,
+    fpecode: 44,
+    os_errno: 48,
+    os_doserrno: 52,
+    os_invalid_handler: 56,
+    polynomial_allocations: 64,
+    locale_state: 72,
+    lconv_generation: 76,
+    lconv: 80,
+    locale_query: 232,
+    thread_handle: 488,
+    tm: 496,
+    _pad1: 532,
+    asctime: 536,
+    wasctime: 568,
+});
 
 /// `FLS_OUT_OF_INDEXES`.
 const NO_SLOT: u32 = u32::MAX;
 
 static SLOT: AtomicU32 = AtomicU32::new(NO_SLOT);
 /// Used when a thread's block cannot be allocated, so `errno` still has
-/// somewhere to live.
-static FALLBACK: [AtomicU64; (field::SIZE / 8) as usize] = [const { AtomicU64::new(0) }; (field::SIZE / 8) as usize];
+/// somewhere to live: a [`Ptd`]'s size and alignment, in atomic words so
+/// that it is writable through the pointers handed out.
+static FALLBACK: [AtomicU64; FALLBACK_WORDS] = [const { AtomicU64::new(0) }; FALLBACK_WORDS];
+const FALLBACK_WORDS: usize = size_of::<Ptd>() / 8;
+const _: () = assert!(size_of::<[AtomicU64; FALLBACK_WORDS]>() == size_of::<Ptd>());
+const _: () = assert!(align_of::<AtomicU64>() >= align_of::<Ptd>());
 
 /// The FLS callback: the thread's block (`ptd`) and the polynomial
 /// workspaces it still owns.
 extern "system" fn free_block(block: u64) {
-    if block == fallback() {
+    if block == fallback().addr() {
         return;
     }
     let Some(block) = HeapBlock::from_raw(block) else { return };
-    let mut allocation = ptr::read_u64(block.addr() + field::POLYNOMIAL_ALLOCATIONS);
+    let mut allocation = field!(GuestPtr::<Ptd>::new(block.addr()), Ptd.polynomial_allocations).read();
     while let Some(workspace) = HeapBlock::from_raw(allocation) {
         allocation = ptr::read_u64(workspace.addr());
         drop(workspace);
     }
 }
 
-fn fallback() -> u64 {
-    FALLBACK.as_ptr() as u64
+fn fallback() -> GuestPtr<Ptd> {
+    GuestPtr::new(FALLBACK.as_ptr() as u64)
 }
 
 /// Called from `DLL_PROCESS_ATTACH`, after the heap.
@@ -93,19 +132,19 @@ pub fn init() -> bool {
 }
 
 /// This thread's block.
-pub fn ptd() -> u64 {
+pub fn ptd() -> GuestPtr<Ptd> {
     let slot = SLOT.load(Ordering::Relaxed);
     if slot == NO_SLOT {
         return fallback();
     }
     let saved = GetLastError();
-    let mut block = FlsGetValue(slot);
-    if block == 0 {
-        block = match HeapBlock::new_zeroed(field::SIZE) {
+    let mut block = GuestPtr::new(FlsGetValue(slot));
+    if block.is_null() {
+        block = match HeapBlock::new_zeroed(size_of::<Ptd>() as u64) {
             Some(b) if FlsSetValue(slot, b.addr()) != 0 => {
-                ptr::write_u32(b.addr() + field::RAND, 1);
+                field!(GuestPtr::<Ptd>::new(b.addr()), Ptd.rand).write(1);
                 // The FLS slot's until `free_block`.
-                b.into_raw()
+                GuestPtr::new(b.into_raw())
             }
             _ => fallback(),
         };
@@ -122,25 +161,31 @@ pub enum State {
 }
 
 impl State {
-    pub fn errno_field(self) -> u64 {
-        if self == Self::App { field::ERRNO } else { field::OS_ERRNO }
+    /// This thread's `errno` of the state.
+    pub fn errno(self) -> GuestPtr<i32> {
+        let p = ptd();
+        if self == Self::App { field!(p, Ptd.errno) } else { field!(p, Ptd.os_errno) }
     }
 
-    pub fn doserrno_field(self) -> u64 {
-        if self == Self::App { field::DOSERRNO } else { field::OS_DOSERRNO }
+    /// This thread's `_doserrno` of the state.
+    pub fn doserrno(self) -> GuestPtr<u32> {
+        let p = ptd();
+        if self == Self::App { field!(p, Ptd.doserrno) } else { field!(p, Ptd.os_doserrno) }
     }
 
-    pub fn invalid_field(self) -> u64 {
-        if self == Self::App { field::INVALID_HANDLER } else { field::OS_INVALID_HANDLER }
+    /// This thread's invalid-parameter handler of the state.
+    pub fn invalid_handler(self) -> GuestPtr<u64> {
+        let p = ptd();
+        if self == Self::App { field!(p, Ptd.invalid_handler) } else { field!(p, Ptd.os_invalid_handler) }
     }
 }
 
 pub fn set_in(state: State, e: i32) {
-    ptr::write_u32(ptd() + state.errno_field(), e as u32);
+    state.errno().write(e);
 }
 
 pub fn get_in(state: State) -> i32 {
-    ptr::read_u32(ptd() + state.errno_field()) as i32
+    state.errno().read()
 }
 
 pub fn set(e: i32) {
@@ -154,13 +199,13 @@ pub fn get() -> i32 {
 /// `int *_errno(void)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _errno() -> u64 {
-    ptd() + field::ERRNO
+    field!(ptd(), Ptd.errno).addr()
 }
 
 /// `unsigned long *__doserrno(void)`
 #[unsafe(no_mangle)]
 pub extern "C" fn __doserrno() -> u64 {
-    ptd() + field::DOSERRNO
+    field!(ptd(), Ptd.doserrno).addr()
 }
 
 /// `errno_t _get_errno(int *value)`
@@ -188,35 +233,37 @@ pub extern "C" fn _get_doserrno(value: u64) -> i32 {
         crate::invalid::parameter();
         return EINVAL;
     }
-    ptr::write_u32(value, ptr::read_u32(ptd() + field::DOSERRNO));
+    ptr::write_u32(value, field!(ptd(), Ptd.doserrno).read());
     0
 }
 
 /// `errno_t _set_doserrno(unsigned long value)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _set_doserrno(value: u32) -> i32 {
-    ptr::write_u32(ptd() + field::DOSERRNO, value);
+    field!(ptd(), Ptd.doserrno).write(value);
     0
 }
 
 // D154 ordinary Microsoft prototypes plus documented OS-mode substitution.
 #[unsafe(no_mangle)]
 pub extern "C" fn _o__errno() -> u64 {
-    ptd() + field::OS_ERRNO
+    field!(ptd(), Ptd.os_errno).addr()
 }
 
-fn os_get(value: u64, field: u64) -> i32 {
+/// `value` NULL is the OS state's invalid parameter; else `*value` is what
+/// `read` reads (after the check, as the thread's block may be made then).
+fn os_get(value: u64, read: impl FnOnce() -> u32) -> i32 {
     if value == 0 {
         crate::invalid::parameter_for(State::Os);
         return EINVAL;
     }
-    ptr::write_u32(value, ptr::read_u32(ptd() + field));
+    ptr::write_u32(value, read());
     0
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn _o__get_errno(value: u64) -> i32 {
-    os_get(value, field::OS_ERRNO)
+    os_get(value, || State::Os.errno().read() as u32)
 }
 
 #[unsafe(no_mangle)]
@@ -227,11 +274,11 @@ pub extern "C" fn _o__set_errno(value: i32) -> i32 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn _o__get_doserrno(value: u64) -> i32 {
-    os_get(value, field::OS_DOSERRNO)
+    os_get(value, || State::Os.doserrno().read())
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn _o__set_doserrno(value: u32) -> i32 {
-    ptr::write_u32(ptd() + field::OS_DOSERRNO, value);
+    field!(ptd(), Ptd.os_doserrno).write(value);
     0
 }

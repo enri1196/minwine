@@ -8,9 +8,9 @@
 //! (`_beginthreadex`) or `_endthread` (`_beginthread`), which closes the
 //! thread's handle, as Microsoft documents ("_beginthread, _beginthreadex").
 
-use guest_common::ptr;
+use guest_common::{field, ptr};
 
-use crate::errno::{self, EINVAL};
+use crate::errno::{self, EINVAL, Ptd};
 use crate::imports::{CloseHandle, CreateThread, ExitThread, GetLastError, ResumeThread};
 use crate::{heap, invalid, lowio};
 
@@ -44,7 +44,7 @@ extern "system" fn start_ex(block: u64) -> u32 {
 extern "system" fn start_plain(block: u64) -> u32 {
     let (func, arg, h) = (ptr::read_u64(block + FUNC), ptr::read_u64(block + ARG), ptr::read_u64(block + HANDLE));
     heap::release(block);
-    ptr::write_u64(errno::ptd() + errno::field::THREAD_HANDLE, h);
+    field!(errno::ptd(), Ptd.thread_handle).write(h);
     ptr::call1(func, arg);
     _endthread()
 }
@@ -119,10 +119,10 @@ pub extern "C" fn _beginthread(start: u64, stack_size: u32, arg: u64) -> u64 {
 /// closed first. Called from another kind of thread it just ends the thread.
 #[unsafe(no_mangle)]
 pub extern "C" fn _endthread() -> ! {
-    let slot = errno::ptd() + errno::field::THREAD_HANDLE;
-    let h = ptr::read_u64(slot);
+    let slot = field!(errno::ptd(), Ptd.thread_handle);
+    let h = slot.read();
     if h != 0 {
-        ptr::write_u64(slot, 0);
+        slot.write(0);
         CloseHandle(h);
     }
     ExitThread(0)

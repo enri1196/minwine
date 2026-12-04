@@ -1,17 +1,17 @@
 //! D107 locale subset; independent categories and per-thread snapshots (D177).
-use crate::errno::{self, field};
+use crate::errno::{self, Ptd};
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use crt::locale::{LconvGeneration, Locale, State};
 use crt::secure::{EILSEQ, EINVAL, ERANGE, Pending, STRUNCATE, Step, TRUNCATE, utf8_step};
-use guest_common::ptr;
+use guest_common::{field, ptr};
 
 static GLOBAL: AtomicU32 = AtomicU32::new(0);
 static GENERATION: LconvGeneration = LconvGeneration::initial();
 
 pub fn state() -> State {
     let ptd = errno::ptd();
-    if ptr::read_u32(ptd + field::LOCALE_MODE) == 1 {
-        State(ptr::read_u32(ptd + field::LOCALE_STATE))
+    if field!(ptd, Ptd.locale_mode).read() == 1 {
+        State(field!(ptd, Ptd.locale_state).read())
     } else {
         State(GLOBAL.load(Ordering::Acquire))
     }
@@ -19,17 +19,17 @@ pub fn state() -> State {
 
 pub fn configure(kind: i32) -> i32 {
     let ptd = errno::ptd();
-    let slot = ptd + field::LOCALE_MODE;
-    let old = if ptr::read_u32(slot) == 1 { 1 } else { 2 };
+    let slot = field!(ptd, Ptd.locale_mode);
+    let old = if slot.read() == 1 { 1 } else { 2 };
     match kind {
         0 => {}
         1 => {
             if old != 1 {
-                ptr::write_u32(ptd + field::LOCALE_STATE, GLOBAL.load(Ordering::Acquire));
+                field!(ptd, Ptd.locale_state).write(GLOBAL.load(Ordering::Acquire));
             }
-            ptr::write_u32(slot, 1);
+            slot.write(1);
         }
-        2 | -1 => ptr::write_u32(slot, 2),
+        2 | -1 => slot.write(2),
         _ => return crate::invalid::fail(-1),
     }
     if kind != 0 && (if kind == 1 { 1 } else { 2 }) != old {
@@ -46,9 +46,9 @@ pub extern "C" fn setlocale(category: i32, name: u64) -> u64 {
     if name != 0 {
         let Some(locale) = Locale::lookup_ucrt(crate::ptr::cstr(name)) else { return 0 };
         let ptd = errno::ptd();
-        if ptr::read_u32(ptd + field::LOCALE_MODE) == 1 {
-            let slot = ptd + field::LOCALE_STATE;
-            ptr::write_u32(slot, State(ptr::read_u32(slot)).set(category, locale).0);
+        if field!(ptd, Ptd.locale_mode).read() == 1 {
+            let slot = field!(ptd, Ptd.locale_state);
+            slot.write(State(slot.read()).set(category, locale).0);
         } else if let Ok(previous) =
             GLOBAL.try_update(Ordering::AcqRel, Ordering::Acquire, |s| Some(State(s).set(category, locale).0))
             && matches!(category, 0 | 3 | 4)
@@ -65,7 +65,7 @@ pub extern "C" fn setlocale(category: i32, name: u64) -> u64 {
         // D203 setter result; the unobserved LC_ALL query representation is unchanged.
         s.get(1).ucrt_set_name(crate::ptr::cstr(name)).as_ptr() as u64
     } else if category == 0 {
-        guest_common::locale::describe(errno::ptd() + field::LOCALE_QUERY, s)
+        guest_common::locale::describe(field!(errno::ptd(), Ptd.locale_query).addr(), s)
     } else {
         s.get(category).name().as_ptr() as u64
     }
@@ -74,15 +74,15 @@ pub extern "C" fn setlocale(category: i32, name: u64) -> u64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn localeconv() -> u64 {
     let ptd = errno::ptd();
-    if let Some(generation) = GENERATION.refresh_generation(ptr::read_u32(ptd + field::LCONV_GENERATION)) {
+    if let Some(generation) = GENERATION.refresh_generation(field!(ptd, Ptd.lconv_generation).read()) {
         refresh_lconv(generation);
     }
-    ptd + field::LCONV
+    field!(ptd, Ptd.lconv).addr()
 }
 fn refresh_lconv(generation: u32) {
     let ptd = errno::ptd();
-    guest_common::locale::lconv(ptd + field::LCONV, state(), false);
-    ptr::write_u32(ptd + field::LCONV_GENERATION, generation);
+    guest_common::locale::lconv(field!(ptd, Ptd.lconv).addr(), state(), false);
+    field!(ptd, Ptd.lconv_generation).write(generation);
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn ___lc_codepage_func() -> u32 {

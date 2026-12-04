@@ -4,24 +4,24 @@
 use core::cmp::Ordering;
 
 use crt::sort;
-use guest_common::ptr;
+use guest_common::{field, ptr};
 
-use crate::errno::{self, ENOMEM, field};
+use crate::errno::{self, ENOMEM, Ptd};
 use crate::invalid;
 
 /// `int rand(void)`: 0 to `RAND_MAX` (0x7FFF).
 #[unsafe(no_mangle)]
 pub extern "C" fn rand() -> i32 {
-    let slot = errno::ptd() + field::RAND;
-    let (next, r) = sort::rand_step(ptr::read_u32(slot));
-    ptr::write_u32(slot, next);
+    let slot = field!(errno::ptd(), Ptd.rand);
+    let (next, r) = sort::rand_step(slot.read());
+    slot.write(next);
     r
 }
 
 /// `void srand(unsigned seed)`
 #[unsafe(no_mangle)]
 pub extern "C" fn srand(seed: u32) {
-    ptr::write_u32(errno::ptd() + field::RAND, seed);
+    field!(errno::ptd(), Ptd.rand).write(seed);
 }
 
 /// `errno_t rand_s(unsigned *value)`: 32 random bits from the processor's

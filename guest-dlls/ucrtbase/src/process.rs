@@ -598,7 +598,7 @@ fn cwait(state: State, termstat: u64, h: u64) -> i64 {
             ptr::write_u32(termstat, u32::MAX);
         }
         if e == ERROR_INVALID_HANDLE {
-            ptr::write_u32(errno::ptd() + state.doserrno_field(), e);
+            state.doserrno().write(e);
             errno::set_in(state, ECHILD);
             return -1;
         }
@@ -724,17 +724,16 @@ fn run_interpreter(
 /// `ComSpec` that fails to start is the result; only an unset one falls
 /// back.
 fn interpret(state: State, narrow: bool, command: u64, mode: i32, std: Option<&[u64; 3]>, retry: bool) -> Option<i64> {
-    let errno_slot = errno::ptd() + state.errno_field();
-    let dos_slot = errno::ptd() + state.doserrno_field();
-    let saved = (ptr::read_u32(errno_slot), ptr::read_u32(dos_slot));
+    let (errno_slot, dos_slot) = (state.errno(), state.doserrno());
+    let saved = (errno_slot.read(), dos_slot.read());
     if let Some(comspec) = env_value(state, narrow, COMSPEC) {
         let r = run_interpreter(state, comspec.addr(), command, mode, false, narrow, std);
         drop(comspec);
         if r.is_some() || !retry || !spawn::interpreter_fallback(errno::get_in(state)) {
             return r;
         }
-        ptr::write_u32(errno_slot, saved.0);
-        ptr::write_u32(dos_slot, saved.1);
+        errno_slot.write(saved.0);
+        dos_slot.write(saved.1);
     }
     run_interpreter(state, INTERPRETER.as_ptr() as u64, command, mode, true, narrow, std)
 }
@@ -837,7 +836,7 @@ fn inheritable_std(fd: i32, which: u32) -> (u64, bool) {
 fn no_interpreter(state: State) -> u64 {
     invalid::parameter_for(state);
     errno::set_in(state, EBADF);
-    ptr::write_u32(errno::ptd() + state.doserrno_field(), 0);
+    state.doserrno().write(0);
     0
 }
 

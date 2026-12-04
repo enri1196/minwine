@@ -40,7 +40,7 @@ fn polynomial(format: Format, bits: u64, table: u64, degree: i32, name: &[u8], s
         // The PTD retains ownership even if guest SEH unwinds a coefficient
         // pointer fault. Thread cleanup releases every interrupted workspace.
         let allocation = workspace.into_raw();
-        let head = crate::errno::ptd() + crate::errno::field::POLYNOMIAL_ALLOCATIONS;
+        let head = guest_common::field!(crate::errno::ptd(), Ptd.polynomial_allocations).addr();
         ptr::write_u64(allocation, ptr::read_u64(head));
         ptr::write_u64(head, allocation);
         let mut storage = PolynomialWords { address: allocation + 16, words };

@@ -1,5 +1,7 @@
 //! Documented x64 control/status exports (D135).
-use guest_common::{intrinsics, ptr};
+use guest_common::{field, intrinsics, ptr};
+
+use crate::errno::Ptd;
 
 fn change(value: u32, mask: u32, preserve_denormal_exception: bool) -> Option<u32> {
     let result = intrinsics::control_fp(value, mask, preserve_denormal_exception);
@@ -77,7 +79,7 @@ pub extern "C" fn __fpe_flt_rounds() -> i32 {
 /// The writable last floating-point signal code belongs to the current CRT/thread.
 #[unsafe(no_mangle)]
 pub extern "C" fn __fpecode() -> u64 {
-    crate::errno::ptd() + crate::errno::field::FPECODE
+    field!(crate::errno::ptd(), Ptd.fpecode).addr()
 }
 
 /// D154 OS-state twin: controls remain hardware/thread state, while invalid

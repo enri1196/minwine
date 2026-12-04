@@ -23,7 +23,7 @@ pub fn init() {
 }
 
 fn report(state: State, expression: u64, function: u64, file: u64, line: u64) {
-    let mut h = ptr::read_u64(errno::ptd() + state.invalid_field());
+    let mut h = state.invalid_handler().read();
     if h == 0 {
         h = GLOBAL[usize::from(state == State::Os)].load(Ordering::Acquire);
     }
@@ -54,16 +54,16 @@ pub extern "C" fn _get_invalid_parameter_handler() -> u64 {
 /// `_invalid_parameter_handler _set_thread_local_invalid_parameter_handler(h)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _set_thread_local_invalid_parameter_handler(h: u64) -> u64 {
-    let slot = errno::ptd() + State::App.invalid_field();
-    let old = ptr::read_u64(slot);
-    ptr::write_u64(slot, h);
+    let slot = State::App.invalid_handler();
+    let old = slot.read();
+    slot.write(h);
     old
 }
 
 /// `_invalid_parameter_handler _get_thread_local_invalid_parameter_handler(void)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _get_thread_local_invalid_parameter_handler() -> u64 {
-    ptr::read_u64(errno::ptd() + State::App.invalid_field())
+    State::App.invalid_handler().read()
 }
 
 /// `void _invalid_parameter_noinfo(void)`
@@ -115,13 +115,13 @@ pub extern "C" fn _o__get_invalid_parameter_handler() -> u64 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn _o__set_thread_local_invalid_parameter_handler(handler: u64) -> u64 {
-    let slot = errno::ptd() + State::Os.invalid_field();
-    let old = ptr::read_u64(slot);
-    ptr::write_u64(slot, handler);
+    let slot = State::Os.invalid_handler();
+    let old = slot.read();
+    slot.write(handler);
     old
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn _o__get_thread_local_invalid_parameter_handler() -> u64 {
-    ptr::read_u64(errno::ptd() + State::Os.invalid_field())
+    State::Os.invalid_handler().read()
 }

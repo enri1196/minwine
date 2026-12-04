@@ -1,6 +1,6 @@
 //! Exact math export adapters (D123). Algorithms live in safe crt::math.
 
-use crate::errno::State;
+use crate::errno::{Ptd, State};
 use crt::math::{Error, Format, Function};
 use guest_common::{intrinsics, ptr};
 
