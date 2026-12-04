@@ -19,7 +19,7 @@ use crate::kdf;
 use crate::ptr::{self, GuestPtr};
 use crate::{NewObject, free_object, head_kind, head_tag, header, lock, tag_at, units};
 use cng::aead::{self, AuthenticatedCipherModeInfo as Info};
-use cng::cipher::{self as cc, BlockCipher, Call, Cipher, Dir, Iv, Key, SetCipher, layout};
+use cng::cipher::{self as cc, BlockCipher, Call, Cipher, CipherKey, Dir, Iv, Key, SetCipher};
 use cng::hash::{self as ch, ObjectHeader, Place};
 use cng::key::{self as ck, Blob, KeyDataBlobHeader, Kind};
 use cng::pseudo::{self, Kind as Handle};
@@ -45,16 +45,23 @@ fn key_kind(h: u64) -> Result<Kind, u32> {
     Kind::of_word(ptr::load_u32(head_kind(h).addr())).ok_or(INVALID_HANDLE)
 }
 
+/// The cipher key object at `h` (its header's kind checked by the caller),
+/// in the caller's buffer or a process-heap block: reached through field
+/// addresses only (D688 rule 1).
+fn cipher_key(h: u64) -> GuestPtr<CipherKey> {
+    GuestPtr::new(h)
+}
+
 /// The settings of cipher key `h` (its busy word held by the caller or not
 /// needed: the words are aligned and read whole).
 fn settings(h: u64) -> Option<Key> {
     let cipher = Cipher::of_alg(ptr::load_u32(field!(header(h), ObjectHeader.alg).addr()) as usize)?;
     Some(Key {
         cipher,
-        mode: ptr::load_u32(h + layout::MODE),
-        segment: ptr::load_u32(h + layout::SEGMENT),
-        effective: ptr::load_u32(h + layout::EFFECTIVE),
-        unit: ptr::load_u32(h + layout::UNIT),
+        mode: ptr::load_u32(field!(cipher_key(h), CipherKey.mode).addr()),
+        segment: ptr::load_u32(field!(cipher_key(h), CipherKey.segment).addr()),
+        effective: ptr::load_u32(field!(cipher_key(h), CipherKey.effective).addr()),
+        unit: ptr::load_u32(field!(cipher_key(h), CipherKey.unit).addr()),
         key_len: ptr::load_u32(field!(header(h), ObjectHeader.count).addr()),
     })
 }
@@ -79,8 +86,8 @@ impl Snapshot {
         let s = settings(h).map(|key| {
             let mut s = Snapshot { key, bytes: [0; cc::MAX_KEY], iv: [0; 16] };
             let n = (key.key_len as usize).min(cc::MAX_KEY);
-            s.bytes[..n].copy_from_slice(ptr::bytes(h + layout::KEY, n));
-            s.iv.copy_from_slice(ptr::bytes(h + layout::IV, 16));
+            s.bytes[..n].copy_from_slice(ptr::bytes(field!(cipher_key(h), CipherKey.key).addr(), n));
+            s.iv.copy_from_slice(ptr::bytes(field!(cipher_key(h), CipherKey.iv).addr(), 16));
             s
         });
         drop(busy);
@@ -134,17 +141,17 @@ fn build(
     ptr::store_u64(field!(header(h), ObjectHeader.block).addr(), 0);
     ptr::store_u32(field!(header(h), ObjectHeader.count).addr(), k.key_len);
     ptr::store_u32(field!(header(h), ObjectHeader.extra).addr(), extent);
-    ptr::store_u32(h + layout::MODE, k.mode);
-    ptr::store_u32(h + layout::SEGMENT, k.segment);
-    ptr::store_u32(h + layout::EFFECTIVE, k.effective);
-    ptr::store_u32(h + layout::UNIT, k.unit);
-    ptr::copy(h + layout::KEY, bytes.as_ptr() as u64, bytes.len() as u64);
+    ptr::store_u32(field!(cipher_key(h), CipherKey.mode).addr(), k.mode);
+    ptr::store_u32(field!(cipher_key(h), CipherKey.segment).addr(), k.segment);
+    ptr::store_u32(field!(cipher_key(h), CipherKey.effective).addr(), k.effective);
+    ptr::store_u32(field!(cipher_key(h), CipherKey.unit).addr(), k.unit);
+    ptr::copy(field!(cipher_key(h), CipherKey.key).addr(), bytes.as_ptr() as u64, bytes.len() as u64);
     if let Some(v) = iv {
-        ptr::copy(h + layout::IV, v.as_ptr() as u64, 16);
+        ptr::copy(field!(cipher_key(h), CipherKey.iv).addr(), v.as_ptr() as u64, 16);
     }
     if k.cipher == Cipher::Rc4 {
         let Some(r) = cc::rc4_new(bytes) else { return INTERNAL };
-        ptr::init(h + layout::RC4, h + u64::from(used), r);
+        ptr::init(field!(cipher_key(h), CipherKey.rc4).addr(), h + u64::from(used), r);
     }
     // The tag last: the key is a handle only once it is whole.
     ptr::store_u32(head_tag(h).addr(), tag::KEY);
@@ -731,7 +738,7 @@ fn crypt(
             ptr::copy(iv, chain.as_ptr() as u64, b as u64);
         }
         let busy = lock(h);
-        ptr::copy(h + layout::IV, chain.as_ptr() as u64, b as u64);
+        ptr::copy(field!(cipher_key(h), CipherKey.iv).addr(), chain.as_ptr() as u64, b as u64);
         drop(busy);
     }
     ch::wipe(&mut chain);
@@ -966,7 +973,7 @@ fn rc4(h: u64, input: u64, output: u64, n: u32) -> u32 {
     while at < n as usize {
         let len = (n as usize - at).min(ks.len());
         let busy = lock(h);
-        let r: &mut cc::Rc4 = ptr::state(h + layout::RC4, h + used);
+        let r: &mut cc::Rc4 = ptr::state(field!(cipher_key(h), CipherKey.rc4).addr(), h + used);
         cc::rc4_keystream(r, &mut ks[..len]);
         drop(busy);
         let out = ptr::bytes_mut(output + at as u64, len);
@@ -1060,7 +1067,7 @@ pub fn get_property(h: u64, name: u64, output: u64, cb_output: u32, result: u64,
         Some(cc::KeyAnswer::Iv(n)) => {
             let mut iv = [0u8; 16];
             let busy = lock(h);
-            iv[..n as usize].copy_from_slice(ptr::bytes(h + layout::IV, n as usize));
+            iv[..n as usize].copy_from_slice(ptr::bytes(field!(cipher_key(h), CipherKey.iv).addr(), n as usize));
             drop(busy);
             ptr::copy(output, iv.as_ptr() as u64, u64::from(n));
         }
@@ -1097,11 +1104,11 @@ pub fn set_property(h: u64, name: u64, input: u64, cb_input: u32, flags: u32) ->
     }
     let busy = lock(h);
     match change {
-        SetCipher::Mode(m) => ptr::store_u32(h + layout::MODE, m),
-        SetCipher::Segment(v) => ptr::store_u32(h + layout::SEGMENT, v),
-        SetCipher::Effective(v) => ptr::store_u32(h + layout::EFFECTIVE, v),
-        SetCipher::Unit(v) => ptr::store_u32(h + layout::UNIT, v),
-        SetCipher::Iv => ptr::copy(h + layout::IV, iv.as_ptr() as u64, u64::from(cb_input)),
+        SetCipher::Mode(m) => ptr::store_u32(field!(cipher_key(h), CipherKey.mode).addr(), m),
+        SetCipher::Segment(v) => ptr::store_u32(field!(cipher_key(h), CipherKey.segment).addr(), v),
+        SetCipher::Effective(v) => ptr::store_u32(field!(cipher_key(h), CipherKey.effective).addr(), v),
+        SetCipher::Unit(v) => ptr::store_u32(field!(cipher_key(h), CipherKey.unit).addr(), v),
+        SetCipher::Iv => ptr::copy(field!(cipher_key(h), CipherKey.iv).addr(), iv.as_ptr() as u64, u64::from(cb_input)),
     }
     drop(busy);
     SUCCESS

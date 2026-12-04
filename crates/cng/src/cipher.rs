@@ -12,6 +12,7 @@
 //! ChaCha20-Poly1305) make, export, import and duplicate keys here; their
 //! encryption is [`crate::aead`]'s (D614).
 
+use crate::hash::ObjectHeader;
 use crate::prop::{Answer, Prop};
 use crate::state::{self, CBC, CCM, CFB, ECB, GCM, State};
 use crate::status::*;
@@ -24,6 +25,7 @@ use cipher::{
     BlockCipherEncrypt, BlockModeDecrypt, BlockModeEncrypt, BlockSizeUser, InOut, InnerIvInit, IvState, KeyInit,
     ParBlocksSizeUser, StreamCipher, consts::U1, consts::U8,
 };
+use core::mem::offset_of;
 
 /// `STATUS_DATA_ERROR`: a padding that does not check (r1 `pad-*-last0`).
 pub const DATA_ERROR: u32 = 0xC000_003E;
@@ -38,23 +40,33 @@ pub const BLOCK_PADDING: u32 = 0x1;
 /// `0x80000000` refused; 0x8 is not observed and refused, D613 item 7).
 pub const ACCEPTED_FLAGS: u32 = 0x7;
 
-/// A cipher key's words and bytes after the common header (D610 item 1, as
-/// built: D613 item 4).
-pub mod layout {
-    /// The chaining mode ([`crate::state::MODES`] index plus one).
-    pub const MODE: u64 = 48;
-    /// The CFB message block length (1 or the block length).
-    pub const SEGMENT: u64 = 52;
-    /// RC2's effective key length in bits.
-    pub const EFFECTIVE: u64 = 56;
-    /// XTS-AES's data unit (0 until set).
-    pub const UNIT: u64 = 60;
-    /// The key's IV (block length bytes, at most 16).
-    pub const IV: u64 = 64;
-    /// The key bytes (`COUNT` of them, at most [`super::MAX_KEY`]).
-    pub const KEY: u64 = 80;
-    /// RC4's stream state (`rc4::Rc4`, 258 bytes, alignment 1).
-    pub const RC4: u64 = 144;
+nt_types::abi_struct! {
+    #[layout(size = 408)]
+    /// A cipher key object (D610 item 1, as built: D613 item 4): the common
+    /// header ([`ObjectHeader`]: tag `KEY`, kind `CIPHER_KEY`, the key's
+    /// length in `count`, its extent in `extra`), then its words and bytes,
+    /// in the caller's buffer or a process-heap block. bcrypt.dll reaches
+    /// each field through its address (D688 rule 1); a key uses the bytes
+    /// [`Cipher::used`] says, never the 6 bytes of tail padding.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct CipherKey {
+        pub head: ObjectHeader = 0,
+        /// The chaining mode ([`crate::state::MODES`] index plus one).
+        pub mode: u32 = 48,
+        /// The CFB message block length (1 or the block length).
+        pub segment: u32 = 52,
+        /// RC2's effective key length in bits.
+        pub effective: u32 = 56,
+        /// XTS-AES's data unit (0 until set).
+        pub unit: u32 = 60,
+        /// The key's IV (block length bytes, at most 16).
+        pub iv: [u8; 16] = 64,
+        /// The key bytes (`count` of them).
+        pub key: [u8; MAX_KEY] = 80,
+        /// RC4's stream state, an [`Rc4`] written in place.
+        pub rc4: [u8; 258] = 144,
+    }
 }
 
 /// The longest key a cipher key keeps (RC4's and XTS-AES's 512 bits).
@@ -184,16 +196,17 @@ impl Cipher {
     /// The bytes a key of `key_len` bytes uses from its handle.
     pub fn used(self, key_len: u32) -> u32 {
         if self == Cipher::Rc4 {
-            layout::RC4 as u32 + core::mem::size_of::<rc4::Rc4>() as u32
+            offset_of!(CipherKey, rc4) as u32 + size_of::<rc4::Rc4>() as u32
         } else {
-            layout::KEY as u32 + key_len
+            offset_of!(CipherKey, key) as u32 + key_len
         }
     }
 }
 
 // Every key fits the shortest buffer Windows accepts: `ObjectLength - 30`
-// (r1 `kgen-min-*-aligned`, D613 item 3), the handle 16-aligned in it.
-const _: () = assert!(layout::KEY as usize + MAX_KEY <= layout::RC4 as usize);
+// (r1 `kgen-min-*-aligned`, D613 item 3), the handle 16-aligned in it
+// (`cipher_tests`). RC4's state fills `rc4` and needs no alignment.
+const _: () = assert!(size_of::<rc4::Rc4>() == 258 && align_of::<rc4::Rc4>() == 1);
 
 /// A cipher key's settings, as its object's words hold them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

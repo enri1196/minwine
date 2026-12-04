@@ -598,7 +598,7 @@ nt_types::abi_struct! {
     /// reference is formed over it), the tag stored last and cleared first.
     /// Its size is observable: the shortest buffer a program may pass is
     /// `ObjectLength - HASH_SLACK` (or `KEY_SLACK`), which must hold it and
-    /// the state after it (the footprint asserts below, [`crate::kdf::key`]).
+    /// the state after it (the footprint asserts below, [`crate::kdf::KdfKey`]).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ObjectHeader {

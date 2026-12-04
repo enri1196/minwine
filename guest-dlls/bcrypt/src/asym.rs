@@ -5,12 +5,12 @@
 //! ([`crate::key`]): export, encryption, destruction and the key
 //! properties.
 //!
-//! A kind-5 key is always a process-heap object of `cng::asym::layout::SIZE`
+//! A kind-5 key is always a process-heap `cng::asym::AsymKey` of 64
 //! bytes (asymmetric keys take no caller buffer, D616 item 3), its key
 //! material a second process-heap block named by the header's `BLOCK` and
 //! `COUNT`, read and replaced under the busy word and wiped before it is
 //! freed. A secret is a process-heap object holding the agreement's value
-//! (`cng::asym::secret::layout`). The rules are `cng::asym`'s; this module
+//! (`cng::asym::secret::Secret`). The rules are `cng::asym`'s; this module
 //! reads the program's arguments and writes the answers.
 
 extern crate alloc;
@@ -20,10 +20,10 @@ use crate::ptr::{self, GuestPtr};
 use crate::{head_kind, head_tag, header, lock, tag_at, units};
 use alloc::vec::Vec;
 use cng::asym::rsa::{self as crsa, BCryptRsaKeyBlob, Crypt, Scheme};
-use cng::asym::secret::{self as csec, Kdf};
+use cng::asym::secret::{self as csec, Kdf, Secret};
 use cng::asym::{
-    self as ca, Answered, BCryptOaepPaddingInfo, BCryptPqdsaPaddingInfo, BCryptPssPaddingInfo, Family, Kem, Key, Rng,
-    SetKey, Stage, composite, dh, dsa, ecc, pad, pq,
+    self as ca, Answered, AsymKey, BCryptOaepPaddingInfo, BCryptPqdsaPaddingInfo, BCryptPssPaddingInfo, Family, Kem,
+    Key, Rng, SetKey, Stage, composite, dh, dsa, ecc, pad, pq,
 };
 use cng::cipher::Dir;
 use cng::hash::{self as ch, ObjectHeader, object_flag, object_kind};
@@ -63,24 +63,36 @@ fn wipe_vec(v: &mut [u8]) {
 
 // ------------------------------------------------------------ key objects
 
+/// The kind-5 key object at `h` (its header's kind checked by the caller),
+/// a process-heap block a program holds as its handle: reached through
+/// field addresses only (D688 rule 1).
+fn asym_object(h: u64) -> GuestPtr<AsymKey> {
+    GuestPtr::new(h)
+}
+
+/// The secret object at `h` (its tag checked by the caller), a
+/// process-heap block a program holds as its handle: reached through field
+/// addresses only (D688 rule 1).
+fn secret_object(h: u64) -> GuestPtr<Secret> {
+    GuestPtr::new(h)
+}
+
 /// The words of the kind-5 key at `h` (its kind already checked).
 fn key_words(h: u64) -> Option<Key> {
-    use ca::layout as l;
     Key::of_words(
         ptr::load_u32(field!(header(h), ObjectHeader.alg).addr()),
-        ptr::load_u32(h + l::STATE),
-        ptr::load_u32(h + l::BITS),
-        ptr::load_u32(h + l::CURVE),
-        ptr::load_u32(h + l::FLAGS),
+        ptr::load_u32(field!(asym_object(h), AsymKey.state).addr()),
+        ptr::load_u32(field!(asym_object(h), AsymKey.bits).addr()),
+        ptr::load_u32(field!(asym_object(h), AsymKey.curve).addr()),
+        ptr::load_u32(field!(asym_object(h), AsymKey.flags).addr()),
     )
 }
 
 fn store_words(h: u64, k: &Key) {
-    use ca::layout as l;
-    ptr::store_u32(h + l::STATE, k.stage.word());
-    ptr::store_u32(h + l::BITS, k.bits);
-    ptr::store_u32(h + l::CURVE, k.curve_word());
-    ptr::store_u32(h + l::FLAGS, k.flags);
+    ptr::store_u32(field!(asym_object(h), AsymKey.state).addr(), k.stage.word());
+    ptr::store_u32(field!(asym_object(h), AsymKey.bits).addr(), k.bits);
+    ptr::store_u32(field!(asym_object(h), AsymKey.curve).addr(), k.curve_word());
+    ptr::store_u32(field!(asym_object(h), AsymKey.flags).addr(), k.flags);
 }
 
 /// A copy of the key's material, taken under its busy word.
@@ -115,7 +127,7 @@ fn material_back(block: u64, count: u32) -> Option<SecretBlock> {
 /// Make a key object of `k` (and `m`, its material, if it has one) and
 /// publish it in `*out`.
 fn make_key(k: &Key, provider: u64, m: Option<&[u8]>, out: u64) -> u32 {
-    let size = u64::from(ca::layout::SIZE);
+    let size = size_of::<AsymKey>() as u64;
     let Some(key) = SecretBlock::new_zeroed(size) else { return NO_MEMORY };
     let block = match m.map(material_block).transpose() {
         Ok(b) => b,
@@ -160,7 +172,7 @@ pub fn destroy(h: u64) {
         ptr::load_u64(field!(header(h), ObjectHeader.block).addr()),
         ptr::load_u32(field!(header(h), ObjectHeader.count).addr()),
     ));
-    drop(SecretBlock::from_raw(h, u64::from(ca::layout::SIZE)));
+    drop(SecretBlock::from_raw(h, size_of::<AsymKey>() as u64));
 }
 
 // ------------------------------------------------------------ generation and import
@@ -224,7 +236,7 @@ pub extern "system" fn BCryptFinalizeKeyPair(h: u64, flags: u32) -> u32 {
         }
     };
     let busy = lock(h);
-    let st = if Stage::of_word(ptr::load_u32(h + ca::layout::STATE)) == Some(Stage::Pending) {
+    let st = if Stage::of_word(ptr::load_u32(field!(asym_object(h), AsymKey.state).addr())) == Some(Stage::Pending) {
         // The parameters the pending key held.
         let old = material_back(
             ptr::load_u64(field!(header(h), ObjectHeader.block).addr()),
@@ -233,7 +245,7 @@ pub extern "system" fn BCryptFinalizeKeyPair(h: u64, flags: u32) -> u32 {
         // The key's now: `destroy` takes it back.
         ptr::store_u64(field!(header(h), ObjectHeader.block).addr(), block.into_raw());
         ptr::store_u32(field!(header(h), ObjectHeader.count).addr(), m.len() as u32);
-        ptr::store_u32(h + ca::layout::STATE, Stage::Private.word());
+        ptr::store_u32(field!(asym_object(h), AsymKey.state).addr(), Stage::Private.word());
         Ok(old)
     } else {
         // Another thread finalized it first: the new block is dropped.
@@ -1216,7 +1228,7 @@ pub extern "system" fn BCryptSecretAgreement(private: u64, public: u64, out: u64
         Ok(z) => z,
         Err(e) => return e,
     };
-    let size = u64::from(csec::layout::SIZE);
+    let size = size_of::<Secret>() as u64;
     let Some(secret) = SecretBlock::new_zeroed(size) else {
         wipe_vec(&mut z);
         return NO_MEMORY;
@@ -1231,7 +1243,7 @@ pub extern "system" fn BCryptSecretAgreement(private: u64, public: u64, out: u64
         ptr::load_u64(field!(header(private), ObjectHeader.provider).addr()),
     );
     ptr::store_u32(field!(header(s), ObjectHeader.count).addr(), z.len() as u32);
-    ptr::copy(s + csec::layout::Z, z.as_ptr() as u64, z.len() as u64);
+    ptr::copy(field!(secret_object(s), Secret.z).addr(), z.as_ptr() as u64, z.len() as u64);
     wipe_vec(&mut z);
     ptr::store_u32(head_tag(s).addr(), tag::SECRET);
     // The program's handle: BCryptDestroySecret takes it back.
@@ -1278,7 +1290,7 @@ pub extern "system" fn BCryptDestroySecret(h: u64) -> u32 {
     if !secret_ok(h) || !ptr::cas_u32(head_tag(h).addr(), tag::SECRET, 0) {
         return INVALID_HANDLE;
     }
-    drop(SecretBlock::from_raw(h, u64::from(csec::layout::SIZE)));
+    drop(SecretBlock::from_raw(h, size_of::<Secret>() as u64));
     SUCCESS
 }
 
@@ -1388,14 +1400,14 @@ pub extern "system" fn BCryptDeriveKey(
         }
     }
     let busy = lock(h);
-    let mut z = ptr::bytes(h + csec::layout::Z, z_len as usize).to_vec();
+    let mut z = ptr::bytes(field!(secret_object(h), Secret.z).addr(), z_len as usize).to_vec();
     if which == Kdf::Concat {
         // SP 800-56A's Z is destroyed after its use (D624 item 8).
         ptr::store_u32(
             field!(header(h), ObjectHeader.flags).addr(),
             ptr::load_u32(field!(header(h), ObjectHeader.flags).addr()) | csec::flag::SPENT,
         );
-        ch::wipe(ptr::bytes_mut(h + csec::layout::Z, z_len as usize));
+        ch::wipe(ptr::bytes_mut(field!(secret_object(h), Secret.z).addr(), z_len as usize));
     }
     drop(busy);
     let mut out = alloc::vec![0u8; plan.out_len as usize];

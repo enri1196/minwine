@@ -4,7 +4,7 @@
 //! destruction, duplication, the secret for `BCRYPT_KEY_DATA_BLOB`, and the
 //! answers to `BCryptGetProperty` and `BCryptSetProperty`.
 //!
-//! - A KDF key is `cng::kdf::key`'s object in the caller's buffer or a
+//! - A KDF key is a `cng::kdf::KdfKey` object in the caller's buffer or a
 //!   process-heap block of `ObjectLength` (702) bytes, the handle 16-aligned;
 //!   its secret is copied into a process-heap block of its exact length,
 //!   wiped and freed at destroy (D581 item 7).
@@ -19,11 +19,18 @@ use crate::imports::{self as im, SecretBlock};
 use crate::ptr::{self, GuestPtr};
 use crate::{NewObject, free_object, head_kind, head_tag, header, lock, tag_at, units};
 use cng::hash::{self as ch, ObjectHeader, Place, object_flag, object_kind};
-use cng::kdf::{self as ck, BCryptBuffer, BCryptBufferDesc, Hkdf, Kdf, List, Param, Prf, SetKey, key};
+use cng::kdf::{self as ck, BCryptBuffer, BCryptBufferDesc, Hkdf, Kdf, KdfKey, List, Param, Prf, SetKey};
 use cng::state::{self, State};
 use cng::status::*;
 use cng::tag;
 use guest_common::field;
+
+/// The KDF key object at `h` (its header's kind checked by the caller), in
+/// the caller's buffer or a process-heap block: reached through field
+/// addresses only (D688 rule 1).
+fn kdf_key(h: u64) -> GuestPtr<KdfKey> {
+    GuestPtr::new(h)
+}
 
 fn fault() {
     im::RtlRaiseStatus(ACCESS_VIOLATION);
@@ -92,7 +99,7 @@ pub fn generate(
     // Touched before anything is allocated (D593).
     ptr::probe_read(secret, u64::from(cb_secret));
     if let Place::Caller(h) = place {
-        ptr::probe_write(h, u64::from(key::USED));
+        ptr::probe_write(h, u64::from(KdfKey::USED));
     }
     let block = match secret_block(u64::from(cb_secret)) {
         Ok(b) => b,
@@ -111,13 +118,15 @@ pub fn generate(
     ptr::store_u32(field!(header(h), ObjectHeader.alg).addr(), s.alg as u32);
     ptr::store_u32(field!(header(h), ObjectHeader.flags).addr(), oflags);
     ptr::store_u32(field!(header(h), ObjectHeader.busy).addr(), 0);
-    ptr::store_u32(field!(header(h), ObjectHeader.used).addr(), key::USED);
+    ptr::store_u32(field!(header(h), ObjectHeader.used).addr(), KdfKey::USED);
     ptr::store_u64(field!(header(h), ObjectHeader.provider).addr(), provider);
     // The key's: `destroy` takes it back.
     ptr::store_u64(field!(header(h), ObjectHeader.block).addr(), block.map_or(0, SecretBlock::into_raw));
     ptr::store_u32(field!(header(h), ObjectHeader.count).addr(), cb_secret);
     ptr::store_u32(field!(header(h), ObjectHeader.extra).addr(), 0);
-    ptr::fill(h + key::PRK_LEN, u64::from(key::USED) - key::PRK_LEN, 0);
+    // Zero from the PRK's length to the end of the key.
+    let from = field!(kdf_key(h), KdfKey.prk_len).addr();
+    ptr::fill(from, h + u64::from(KdfKey::USED) - from, 0);
     // The tag last: the key is a handle only once it is whole.
     ptr::store_u32(head_tag(h).addr(), tag::KEY);
     ptr::write_u64(out, obj.publish());
@@ -154,7 +163,7 @@ pub fn duplicate(h: u64, to: u64, oflags: u32) -> u32 {
             return e;
         }
     };
-    ptr::copy(to, h, u64::from(key::USED));
+    ptr::copy(to, h, u64::from(KdfKey::USED));
     if let Some(b) = &block {
         ptr::copy(b.addr(), ptr::load_u64(field!(header(h), ObjectHeader.block).addr()), u64::from(len));
     }
@@ -257,7 +266,11 @@ pub extern "system" fn BCryptKeyDerivation(h: u64, list: u64, out: u64, cb: u32,
     // The key: HKDF's PRK (in the object) unless the secret is the PRK.
     let from_object = kdf == Kdf::Hkdf && !hkdf.prk_is_secret;
     let busy = lock(h);
-    let key_len = if from_object { u64::from(ptr::load_u32(h + key::PRK_LEN)) } else { u64::from(secret_len) };
+    let key_len = if from_object {
+        u64::from(ptr::load_u32(field!(kdf_key(h), KdfKey.prk_len).addr()))
+    } else {
+        u64::from(secret_len)
+    };
     drop(busy);
     let total = key_len + params_len;
     let scratch = match secret_block(total) {
@@ -267,7 +280,7 @@ pub extern "system" fn BCryptKeyDerivation(h: u64, list: u64, out: u64, cb: u32,
     let block = scratch.as_ref().map_or(0, SecretBlock::addr);
     let busy = lock(h);
     if from_object {
-        ptr::copy(block, h + key::PRK, key_len);
+        ptr::copy(block, field!(kdf_key(h), KdfKey.prk).addr(), key_len);
     } else if key_len != 0 {
         ptr::copy(block, ptr::load_u64(field!(header(h), ObjectHeader.block).addr()), key_len);
     }
@@ -423,8 +436,8 @@ pub fn set_property(h: u64, name: u64, input: u64, cb_input: u32, flags: u32) ->
             let mut prk = [0u8; 64];
             let n = ck::hkdf_extract(prf, salt, ikm, &mut prk);
             let busy = lock(h);
-            ptr::copy(h + key::PRK, prk.as_ptr() as u64, n as u64);
-            ptr::store_u32(h + key::PRK_LEN, n as u32);
+            ptr::copy(field!(kdf_key(h), KdfKey.prk).addr(), prk.as_ptr() as u64, n as u64);
+            ptr::store_u32(field!(kdf_key(h), KdfKey.prk_len).addr(), n as u32);
             let f = ptr::load_u32(field!(header(h), ObjectHeader.flags).addr());
             ptr::store_u32(field!(header(h), ObjectHeader.flags).addr(), f | object_flag::HKDF_FINAL);
             drop(busy);

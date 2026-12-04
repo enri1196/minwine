@@ -835,21 +835,34 @@ pub fn run(plan: &Plan, key: &[u8], params: [&[u8]; 5], out: &mut [u8]) {
 
 // ------------------------------------------------------------ KDF keys
 
-/// A KDF key object (D581 item 7, D586 item 5, D593): the hash objects'
-/// 48-byte header ([`crate::hash::ObjectHeader`]: tag `KEY`, kind `KDF_KEY`, the
-/// algorithm, flags `HKDF_FINAL` and `HKDF_PRK_IS_SECRET`, the busy word,
-/// the provider, the secret's process-heap block in `BLOCK`, its length in
-/// `COUNT`, the HKDF hash's [`Prf::code`] in `EXTRA`), then the PRK's
-/// length and the PRK `HkdfSaltAndFinalize` computes.
-pub mod key {
-    pub const PRK_LEN: u64 = crate::hash::HEADER;
-    pub const PRK: u64 = crate::hash::HEADER + 16;
-    /// The bytes a KDF key uses from its handle (inside the shortest
-    /// buffer, `ObjectLength - 30` = 672, D585 item 4).
-    pub const USED: u32 = PRK as u32 + 64;
+nt_types::abi_struct! {
+    #[layout(size = 128, no_padding)]
+    /// A KDF key object (D581 item 7, D586 item 5, D593), in the caller's
+    /// buffer or a process-heap block: the hash objects' 48-byte header
+    /// ([`crate::hash::ObjectHeader`]: tag `KEY`, kind `KDF_KEY`, the
+    /// algorithm, flags `HKDF_FINAL` and `HKDF_PRK_IS_SECRET`, the busy word,
+    /// the provider, the secret's process-heap block in `block`, its length
+    /// in `count`, the HKDF hash's [`Prf::code`] in `extra`), then the PRK's
+    /// length and the PRK `HkdfSaltAndFinalize` computes. bcrypt.dll reaches
+    /// each field through its address (D688 rule 1).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct KdfKey {
+        pub head: crate::hash::ObjectHeader = 0,
+        pub prk_len: u32 = 48,
+        /// Reserved, 0.
+        pub _r: [u8; 12] = 52,
+        pub prk: [u8; 64] = 64,
+    }
 }
 
-const _: () = assert!(key::USED <= 702 - crate::hash::KEY_SLACK);
+impl KdfKey {
+    /// The bytes a KDF key uses from its handle, all of it (inside the
+    /// shortest buffer, `ObjectLength - 30` = 672, D585 item 4).
+    pub const USED: u32 = size_of::<KdfKey>() as u32;
+}
+
+const _: () = assert!(KdfKey::USED <= 702 - crate::hash::KEY_SLACK);
 
 /// The KDF a `BCryptGenerateSymmetricKey` handle opens (D579 item 2, D585
 /// item 4): a hash algorithm is `STATUS_NOT_SUPPORTED`; ciphers and the

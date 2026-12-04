@@ -19,16 +19,23 @@ use crate::names::{self, Matched};
 use crate::status::*;
 use alloc::vec::Vec;
 
-/// A secret object (D616 item 3): a process-heap block with the hash
-/// objects' header ([`crate::hash::ObjectHeader`]: tag `SECRET`, the private key's
-/// algorithm in `ALG`, [`flag`] in `FLAGS`, the busy word, the provider in
-/// `PROVIDER`, Z's length in `COUNT`), then Z.
-pub mod layout {
-    use crate::hash::HEADER;
-    pub const Z: u64 = HEADER;
-    /// Z of a 4096-bit DH group, the longest.
-    pub const MAX_Z: u32 = 512;
-    pub const SIZE: u32 = HEADER as u32 + MAX_Z;
+/// Z of a 4096-bit DH group, the longest.
+pub const MAX_Z: u32 = 512;
+
+nt_types::abi_struct! {
+    #[layout(size = 560, no_padding)]
+    /// A secret object (D616 item 3): a process-heap block of this size with
+    /// the hash objects' header ([`crate::hash::ObjectHeader`]: tag
+    /// `SECRET`, the private key's algorithm in `alg`, [`flag`] in `flags`,
+    /// the busy word, the provider in `provider`, Z's length in `count`),
+    /// then Z. bcrypt.dll reaches each field through its address (D688
+    /// rule 1).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Secret {
+        pub head: crate::hash::ObjectHeader = 0,
+        pub z: [u8; MAX_Z as usize] = 48,
+    }
 }
 
 /// The secret's flag word.

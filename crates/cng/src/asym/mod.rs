@@ -182,24 +182,30 @@ pub fn fixed_curve(alg: usize) -> Option<usize> {
 
 // ------------------------------------------------------------ the key object
 
-/// A kind-5 key object (D616 item 3, D618 item 7): the hash objects'
-/// 48-byte header ([`hash::ObjectHeader`]: tag `KEY`, kind `ASYMMETRIC_KEY`, the
-/// algorithm, the flags (`PROVIDER_ALLOCATED` always: an asymmetric key has
-/// no caller buffer), the busy word, the provider, the key material's
-/// process-heap block in `BLOCK`, its length in `COUNT`, the object's size
-/// in `EXTRA`), then these words.
-pub mod layout {
-    use crate::hash::HEADER;
-    /// [`super::State`] as a word.
-    pub const STATE: u64 = HEADER;
-    /// `KeyLength`.
-    pub const BITS: u64 = HEADER + 4;
-    /// The curve's [`crate::curves::MODELLED`] index plus one, 0 for none.
-    pub const CURVE: u64 = HEADER + 8;
-    /// [`super::key_flag`].
-    pub const FLAGS: u64 = HEADER + 12;
-    /// The object's size: a process-heap block, wiped whole when destroyed.
-    pub const SIZE: u32 = HEADER as u32 + 16;
+nt_types::abi_struct! {
+    #[layout(size = 64, no_padding)]
+    /// A kind-5 key object (D616 item 3, D618 item 7): always a process-heap
+    /// block of this size, wiped whole when destroyed. The hash objects'
+    /// 48-byte header ([`hash::ObjectHeader`]: tag `KEY`, kind
+    /// `ASYMMETRIC_KEY`, the algorithm, the flags (`PROVIDER_ALLOCATED`
+    /// always: an asymmetric key has no caller buffer), the busy word, the
+    /// provider, the key material's process-heap block in `block`, its
+    /// length in `count`, the object's size in `extra`, as a cipher key's
+    /// extent is), then these words. bcrypt.dll reaches each field through
+    /// its address (D688 rule 1).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AsymKey {
+        pub head: hash::ObjectHeader = 0,
+        /// The key's [`Stage`] as a word.
+        pub state: u32 = 48,
+        /// `KeyLength`.
+        pub bits: u32 = 52,
+        /// The curve's [`crate::curves::MODELLED`] index plus one, 0 for none.
+        pub curve: u32 = 56,
+        /// [`key_flag`].
+        pub flags: u32 = 60,
+    }
 }
 
 /// A key's stage (D618 item 4).
