@@ -28,16 +28,25 @@
 //!   (`TpStartAsyncIoOperation`); one that was discarded by a cancelling
 //!   wait runs none. Neither the port nor the thread is ever released.
 //!
-//! Everything lives in process-heap blocks, at the offsets below.
+//! Everything lives in process-heap blocks, the structs below (the callback
+//! object is guest-common's `TpObject`, shared with kernelbase, D691). Each
+//! is boxed whole before anything else can reach it, handed out as its
+//! address, and reached from then on through `GuestPtr` field projections
+//! only: other threads and the program hold these addresses (D688 rule 1).
 
+use alloc::boxed::Box;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use nt_types::abi::IoStatusBlock;
+use guest_common::pool::TpObject;
+use nt_types::abi::{IoStatusBlock, TpCallbackEnvironV3, TpPoolStackInformation};
 use nt_types::{Handle, NtStatus};
 
-use crate::heap::HeapBlock;
+use crate::heap::ProcessHeap;
+use guest_common::field;
+
 use crate::ptr::{
-    addr_of, call2, call3, call4, call5, fetch_add_u64, load_u32, load_u64, read_u64, store_u32, store_u64, write_u64,
+    self, GuestPtr, GuestSlice, addr_of, call2, call3, call4, call5, fetch_add_u64, load_u32, load_u64, store_u32,
+    write_u64,
 };
 use crate::stubs;
 use crate::sync::{
@@ -46,127 +55,11 @@ use crate::sync::{
 
 // ------------------------------------------------------------ layouts
 
-/// A pool (`pl`, as the module is `pool`).
-mod pl {
-    pub const LOCK: u64 = 0;
-    pub const CV: u64 = 8;
-    pub const HEAD: u64 = 16;
-    pub const TAIL: u64 = 24;
-    pub const THREADS: u64 = 32;
-    pub const IDLE: u64 = 36;
-    pub const MAX: u64 = 40;
-    pub const MIN: u64 = 44;
-    pub const CLOSING: u64 = 48;
-    pub const STACK_RESERVE: u64 = 56;
-    pub const STACK_COMMIT: u64 = 64;
-    /// Spent nodes kept for reuse (D324), linked through `node::NEXT`,
-    /// and how many; under `LOCK`.
-    pub const FREE: u64 = 72;
-    pub const FREE_COUNT: u64 = 80;
-    /// 1 while an idle worker polls the queue before it sleeps (D324).
-    pub const LINGERING: u64 = 84;
-    pub const SIZE: u64 = 88;
-}
-
-/// A queued callback.
-mod node {
-    pub const NEXT: u64 = 0;
-    pub const OBJECT: u64 = 8;
-    /// The wait result, for wait callbacks; the `ApcContext` of an I/O
-    /// callback.
-    pub const ARG: u64 = 16;
-    /// An I/O callback's status and information.
-    pub const STATUS: u64 = 24;
-    pub const INFORMATION: u64 = 32;
-    pub const SIZE: u64 = 40;
-}
-
-/// A callback object.
-mod obj {
-    pub const KIND: u64 = 0;
-    pub const CALLBACK: u64 = 8;
-    pub const CONTEXT: u64 = 16;
-    pub const POOL: u64 = 24;
-    pub const PENDING: u64 = 32;
-    pub const REFS: u64 = 40;
-    pub const GROUP: u64 = 48;
-    pub const GROUP_NEXT: u64 = 56;
-    pub const CANCEL_CALLBACK: u64 = 64;
-    pub const FINALIZE: u64 = 72;
-    /// Timers: the due time (system time), the period (ms), whether set,
-    /// the next timer in the timer list.
-    pub const DUE: u64 = 80;
-    pub const PERIOD: u64 = 88;
-    pub const SET: u64 = 92;
-    pub const TIMER_NEXT: u64 = 96;
-    /// Waits: the wait thread and slot it is armed in (slot + 1; 0 when
-    /// not armed), its handle and deadline (system time; `u64::MAX` for
-    /// none).
-    pub const WAITER: u64 = 104;
-    pub const SLOT: u64 = 112;
-    pub const HANDLE: u64 = 120;
-    pub const DEADLINE: u64 = 128;
-    /// Timers: what `TpIsTimerSet` reports. A one-shot timer that fired
-    /// still counts as set (the oracle); only setting it to NULL clears it.
-    pub const REPORTED: u64 = 136;
-    /// I/O (D268): the started operations whose packet has not come (each
-    /// holds a reference), how many of them a cancelling wait discarded,
-    /// and the lock over both.
-    pub const IO_STARTED: u64 = 144;
-    pub const IO_DISCARDED: u64 = 152;
-    pub const IO_LOCK: u64 = 160;
-    /// Reserved for kernelbase (`guest_common::pool::TP_IO_WIN32_CALLBACK`).
-    pub const WIN32_CALLBACK: u64 = 168;
-    /// The activation context active when the object was made, with a
-    /// reference; its callbacks run with it (D315).
-    pub const ACTCTX: u64 = 176;
-    pub const SIZE: u64 = 184;
-}
-
-/// A cleanup group.
-mod group {
-    pub const LOCK: u64 = 0;
-    pub const HEAD: u64 = 8;
-    pub const SIZE: u64 = 16;
-}
-
-/// A callback instance (`PTP_CALLBACK_INSTANCE`), on the worker's stack.
-mod inst {
-    pub const EVENT: u64 = 0;
-    pub const SEMAPHORE: u64 = 8;
-    pub const SEMAPHORE_COUNT: u64 = 16;
-    pub const MUTEX: u64 = 24;
-    pub const CRITICAL_SECTION: u64 = 32;
-    pub const OBJECT: u64 = 40;
-    pub const DISASSOCIATED: u64 = 48;
-    pub const DLL: u64 = 56;
-    pub const WORDS: usize = 8;
-}
-
-/// `TP_CALLBACK_ENVIRON_V3` offsets.
-mod env {
-    pub const POOL: u64 = 8;
-    pub const CLEANUP_GROUP: u64 = 16;
-    pub const CANCEL_CALLBACK: u64 = 24;
-    pub const FINALIZATION: u64 = 48;
-}
-
-/// A wait thread: its lock, wake event, the next wait thread, and its
-/// slots (the armed wait objects).
-mod waiter {
-    pub const LOCK: u64 = 0;
-    pub const WAKE: u64 = 8;
-    pub const NEXT: u64 = 16;
-    pub const SLOTS: u64 = 24;
-    /// Waits per thread: 64 handles less the wake event.
-    pub const COUNT: usize = 63;
-    pub const SIZE: u64 = SLOTS + 8 * COUNT as u64;
-}
-
 /// A pool: a process-heap block a program can see in a heap walk, its
 /// address the `PTP_POOL` it holds (D688 rules 3 and 4). Its words are
 /// touched by several threads, through field projections only (rule 1).
 #[repr(C)]
+#[derive(Default)]
 struct Pool {
     /// The SRW lock over the rest, and the condition variable idle workers
     /// sleep on.
@@ -215,6 +108,7 @@ nt_types::assert_layout!(Pool, size = 88, no_padding, {
 /// A queued callback: a process-heap block on its pool's queue or free
 /// list (D324).
 #[repr(C)]
+#[derive(Default)]
 struct Node {
     next: u64,
     object: u64,
@@ -237,6 +131,7 @@ nt_types::assert_layout!(Node, size = 40, no_padding, {
 /// A cleanup group: its SRW lock and its first member (linked through
 /// `TpObject::group_next`). Its address is the `PTP_CLEANUP_GROUP`.
 #[repr(C)]
+#[derive(Default)]
 struct CleanupGroup {
     lock: u64,
     head: u64,
@@ -252,6 +147,7 @@ nt_types::assert_layout!(CleanupGroup, size = 16, no_padding, {
 /// returns through the `TpCallback*` functions, so it is reached through
 /// field projections only (D688 rule 1).
 #[repr(C)]
+#[derive(Default)]
 struct CallbackInstance {
     event: u64,
     semaphore: u64,
@@ -274,6 +170,9 @@ nt_types::assert_layout!(CallbackInstance, size = 64, no_padding, {
     dll: 56,
 });
 
+/// Waits per wait thread: 64 handles less the wake event.
+const WAIT_SLOTS: usize = 63;
+
 /// A wait thread's block: its SRW lock, wake event, the next wait thread,
 /// and its slots (the armed wait objects). A process-heap block a program
 /// can see in a heap walk, kept for the rest of the process.
@@ -282,7 +181,7 @@ struct Waiter {
     lock: u64,
     wake: u64,
     next: u64,
-    slots: [u64; waiter::COUNT],
+    slots: [u64; WAIT_SLOTS],
 }
 
 nt_types::assert_layout!(Waiter, size = 528, no_padding, {
@@ -292,92 +191,29 @@ nt_types::assert_layout!(Waiter, size = 528, no_padding, {
     slots: 24,
 });
 
-// The structs against today's constants (the step 7 audit's §D unit 10;
-// the constants go in part B).
-const _: () = {
-    use core::mem::{offset_of, size_of};
-    use guest_common::pool::TpObject;
-    use nt_types::abi::{TpCallbackEnvironV3, TpPoolStackInformation};
+impl Waiter {
+    /// A block with no wake event yet, no next thread and no armed wait.
+    const fn empty() -> Waiter {
+        Waiter { lock: 0, wake: 0, next: 0, slots: [0; WAIT_SLOTS] }
+    }
+}
 
-    assert!(size_of::<Pool>() as u64 == pl::SIZE);
-    assert!(offset_of!(Pool, lock) as u64 == pl::LOCK);
-    assert!(offset_of!(Pool, cv) as u64 == pl::CV);
-    assert!(offset_of!(Pool, head) as u64 == pl::HEAD);
-    assert!(offset_of!(Pool, tail) as u64 == pl::TAIL);
-    assert!(offset_of!(Pool, threads) as u64 == pl::THREADS);
-    assert!(offset_of!(Pool, idle) as u64 == pl::IDLE);
-    assert!(offset_of!(Pool, max) as u64 == pl::MAX);
-    assert!(offset_of!(Pool, min) as u64 == pl::MIN);
-    assert!(offset_of!(Pool, closing) as u64 == pl::CLOSING);
-    assert!(offset_of!(Pool, stack_reserve) as u64 == pl::STACK_RESERVE);
-    assert!(offset_of!(Pool, stack_commit) as u64 == pl::STACK_COMMIT);
-    assert!(offset_of!(Pool, free) as u64 == pl::FREE);
-    assert!(offset_of!(Pool, free_count) as u64 == pl::FREE_COUNT);
-    assert!(offset_of!(Pool, lingering) as u64 == pl::LINGERING);
+type PoolPtr = GuestPtr<Pool>;
+type NodePtr = GuestPtr<Node>;
+type ObjPtr = GuestPtr<TpObject>;
+type GroupPtr = GuestPtr<CleanupGroup>;
+type InstPtr = GuestPtr<CallbackInstance>;
+type WaiterPtr = GuestPtr<Waiter>;
 
-    assert!(size_of::<Node>() as u64 == node::SIZE);
-    assert!(offset_of!(Node, next) as u64 == node::NEXT);
-    assert!(offset_of!(Node, object) as u64 == node::OBJECT);
-    assert!(offset_of!(Node, arg) as u64 == node::ARG);
-    assert!(offset_of!(Node, status) as u64 == node::STATUS);
-    assert!(offset_of!(Node, information) as u64 == node::INFORMATION);
+/// The blocks this module boxes, hands out as addresses ([`hand_out`]) and
+/// takes back to free ([`free`], through `ptr::pool_block_from_raw`).
+pub(crate) trait PoolBlock {}
 
-    assert!(size_of::<TpObject>() as u64 == obj::SIZE);
-    assert!(offset_of!(TpObject, kind) as u64 == obj::KIND);
-    assert!(offset_of!(TpObject, callback) as u64 == obj::CALLBACK);
-    assert!(offset_of!(TpObject, context) as u64 == obj::CONTEXT);
-    assert!(offset_of!(TpObject, pool) as u64 == obj::POOL);
-    assert!(offset_of!(TpObject, pending) as u64 == obj::PENDING);
-    assert!(offset_of!(TpObject, refs) as u64 == obj::REFS);
-    assert!(offset_of!(TpObject, group) as u64 == obj::GROUP);
-    assert!(offset_of!(TpObject, group_next) as u64 == obj::GROUP_NEXT);
-    assert!(offset_of!(TpObject, cancel_callback) as u64 == obj::CANCEL_CALLBACK);
-    assert!(offset_of!(TpObject, finalize) as u64 == obj::FINALIZE);
-    assert!(offset_of!(TpObject, due) as u64 == obj::DUE);
-    assert!(offset_of!(TpObject, period) as u64 == obj::PERIOD);
-    assert!(offset_of!(TpObject, set) as u64 == obj::SET);
-    assert!(offset_of!(TpObject, timer_next) as u64 == obj::TIMER_NEXT);
-    assert!(offset_of!(TpObject, waiter) as u64 == obj::WAITER);
-    assert!(offset_of!(TpObject, slot) as u64 == obj::SLOT);
-    assert!(offset_of!(TpObject, handle) as u64 == obj::HANDLE);
-    assert!(offset_of!(TpObject, deadline) as u64 == obj::DEADLINE);
-    assert!(offset_of!(TpObject, reported) as u64 == obj::REPORTED);
-    assert!(offset_of!(TpObject, io_started) as u64 == obj::IO_STARTED);
-    assert!(offset_of!(TpObject, io_discarded) as u64 == obj::IO_DISCARDED);
-    assert!(offset_of!(TpObject, io_lock) as u64 == obj::IO_LOCK);
-    assert!(offset_of!(TpObject, win32_callback) as u64 == obj::WIN32_CALLBACK);
-    assert!(offset_of!(TpObject, actctx) as u64 == obj::ACTCTX);
-
-    assert!(size_of::<CleanupGroup>() as u64 == group::SIZE);
-    assert!(offset_of!(CleanupGroup, lock) as u64 == group::LOCK);
-    assert!(offset_of!(CleanupGroup, head) as u64 == group::HEAD);
-
-    assert!(size_of::<CallbackInstance>() == 8 * inst::WORDS);
-    assert!(offset_of!(CallbackInstance, event) as u64 == inst::EVENT);
-    assert!(offset_of!(CallbackInstance, semaphore) as u64 == inst::SEMAPHORE);
-    assert!(offset_of!(CallbackInstance, semaphore_count) as u64 == inst::SEMAPHORE_COUNT);
-    assert!(offset_of!(CallbackInstance, mutex) as u64 == inst::MUTEX);
-    assert!(offset_of!(CallbackInstance, critical_section) as u64 == inst::CRITICAL_SECTION);
-    assert!(offset_of!(CallbackInstance, object) as u64 == inst::OBJECT);
-    assert!(offset_of!(CallbackInstance, disassociated) as u64 == inst::DISASSOCIATED);
-    assert!(offset_of!(CallbackInstance, dll) as u64 == inst::DLL);
-
-    assert!(offset_of!(TpCallbackEnvironV3, pool) as u64 == env::POOL);
-    assert!(offset_of!(TpCallbackEnvironV3, cleanup_group) as u64 == env::CLEANUP_GROUP);
-    assert!(offset_of!(TpCallbackEnvironV3, cleanup_group_cancel_callback) as u64 == env::CANCEL_CALLBACK);
-    assert!(offset_of!(TpCallbackEnvironV3, finalization_callback) as u64 == env::FINALIZATION);
-
-    // `TpSetPoolStackInformation` and `TpQueryPoolStackInformation`'s
-    // `info` and `info + 8`.
-    assert!(offset_of!(TpPoolStackInformation, stack_reserve) == 0);
-    assert!(offset_of!(TpPoolStackInformation, stack_commit) == 8);
-
-    assert!(size_of::<Waiter>() as u64 == waiter::SIZE);
-    assert!(offset_of!(Waiter, lock) as u64 == waiter::LOCK);
-    assert!(offset_of!(Waiter, wake) as u64 == waiter::WAKE);
-    assert!(offset_of!(Waiter, next) as u64 == waiter::NEXT);
-    assert!(offset_of!(Waiter, slots) as u64 == waiter::SLOTS);
-};
+impl PoolBlock for Pool {}
+impl PoolBlock for Node {}
+impl PoolBlock for TpObject {}
+impl PoolBlock for CleanupGroup {}
+impl PoolBlock for Waiter {}
 
 const WORK: u32 = 1;
 const TIMER: u32 = 2;
@@ -385,18 +221,23 @@ const WAIT: u32 = 3;
 const SIMPLE: u32 = 4;
 const IO: u32 = 5;
 
-const _: () = assert!(obj::WIN32_CALLBACK == guest_common::pool::TP_IO_WIN32_CALLBACK);
-
 /// Windows' default maximum.
 const DEFAULT_MAX: u32 = 500;
 
 const WAIT_TIMEOUT: u64 = 258;
 const NO_DEADLINE: u64 = u64::MAX;
 
-/// Take back a pool, node, callback object or cleanup group this module
-/// handed out with `into_raw` (to the program or to a list), and free it.
-fn free(p: u64) {
-    drop(HeapBlock::from_raw(p));
+/// `v` boxed on the process heap and handed out as its address (to the
+/// program or to a list), until [`free`]; `None` without memory.
+fn hand_out<T: PoolBlock>(v: T) -> Option<GuestPtr<T>> {
+    let b = guest_common::try_box!(v, ProcessHeap::new()).ok()?;
+    Some(GuestPtr::new(Box::into_raw_with_allocator(b).0 as u64))
+}
+
+/// Take back a pool, node, callback object, cleanup group or wait thread's
+/// block this module handed out with [`hand_out`], and free it.
+fn free<T: PoolBlock>(p: GuestPtr<T>) {
+    drop(ptr::pool_block_from_raw::<T>(p.addr()));
 }
 
 fn now() -> u64 {
@@ -430,10 +271,8 @@ fn spawn(start: extern "system" fn(u64) -> u32, param: u64, reserve: u64, commit
 static DEFAULT_POOL: AtomicU64 = AtomicU64::new(0);
 
 /// A new pool, the program's (or the default's) until `free_pool`.
-fn new_pool() -> Option<HeapBlock> {
-    let p = HeapBlock::new_zeroed(pl::SIZE)?;
-    store_u32(p.addr() + pl::MAX, DEFAULT_MAX);
-    Some(p)
+fn new_pool() -> Option<PoolPtr> {
+    hand_out(Pool { max: DEFAULT_MAX, ..Pool::default() })
 }
 
 /// The default pool, made on first use.
@@ -445,36 +284,41 @@ fn default_pool() -> u64 {
     let Some(n) = new_pool() else { return 0 };
     match DEFAULT_POOL.compare_exchange(0, n.addr(), Ordering::AcqRel, Ordering::Acquire) {
         // The default pool lives as long as the process.
-        Ok(_) => n.into_raw(),
-        Err(other) => other,
+        Ok(_) => n.addr(),
+        Err(other) => {
+            free(n);
+            other
+        }
     }
 }
 
-/// The pool an environment names.
-fn env_pool(e: u64) -> u64 {
-    let p = if e != 0 { read_u64(e + env::POOL) } else { 0 };
+/// The pool an environment names. The environment is the program's, read
+/// field by field (a V1 environment is shorter than V3, D691).
+fn env_pool(e: GuestPtr<TpCallbackEnvironV3>) -> u64 {
+    let p = if !e.is_null() { field!(e, TpCallbackEnvironV3.pool).read() } else { 0 };
     if p != 0 { p } else { default_pool() }
 }
 
 /// Count one more worker if none is idle and the pool allows it. Under the
 /// pool's lock; the thread itself starts after it.
-fn want_worker(p: u64) -> bool {
-    let threads = load_u32(p + pl::THREADS);
-    let idle = load_u32(p + pl::IDLE) + load_u32(p + pl::LINGERING);
-    if idle == 0 && threads < load_u32(p + pl::MAX) {
-        store_u32(p + pl::THREADS, threads + 1);
+fn want_worker(p: PoolPtr) -> bool {
+    let threads = load_u32(field!(p, Pool.threads).addr());
+    let idle = load_u32(field!(p, Pool.idle).addr()) + load_u32(field!(p, Pool.lingering).addr());
+    if idle == 0 && threads < load_u32(field!(p, Pool.max).addr()) {
+        store_u32(field!(p, Pool.threads).addr(), threads + 1);
         return true;
     }
     false
 }
 
-fn start_worker(p: u64) -> bool {
-    if spawn(worker, p, read_u64(p + pl::STACK_RESERVE), read_u64(p + pl::STACK_COMMIT)) {
+fn start_worker(p: PoolPtr) -> bool {
+    let (reserve, commit) = (field!(p, Pool.stack_reserve).read(), field!(p, Pool.stack_commit).read());
+    if spawn(worker, p.addr(), reserve, commit) {
         true
     } else {
-        lock(p + pl::LOCK);
-        store_u32(p + pl::THREADS, load_u32(p + pl::THREADS) - 1);
-        unlock(p + pl::LOCK);
+        lock(field!(p, Pool.lock).addr());
+        store_u32(field!(p, Pool.threads).addr(), load_u32(field!(p, Pool.threads).addr()) - 1);
+        unlock(field!(p, Pool.lock).addr());
         false
     }
 }
@@ -487,27 +331,30 @@ const LINGER_TICKS: u64 = 5_000;
 /// A worker thread: run queued callbacks until the pool closes. Its spent
 /// node goes back to the pool's free list the next time it holds the lock.
 extern "system" fn worker(p: u64) -> u32 {
-    let mut spent = 0u64;
+    let p = PoolPtr::new(p);
+    let (lock_at, head, closing) = (field!(p, Pool.lock).addr(), field!(p, Pool.head), field!(p, Pool.closing));
+    let (idle, lingering) = (field!(p, Pool.idle).addr(), field!(p, Pool.lingering).addr());
+    let mut spent: Option<NodePtr> = None;
     // Whether this worker's poll of the empty queue has run out since its
     // last callback: then it sleeps (D424). Before, it polled again at
     // once, and so never slept: an idle pool kept one processor busy for
     // good.
     let mut lingered = false;
     loop {
-        lock(p + pl::LOCK);
-        if spent != 0 {
-            keep_node(p, spent);
+        lock(lock_at);
+        if let Some(n) = spent {
+            keep_node(p, n);
         }
-        while read_u64(p + pl::HEAD) == 0 && load_u32(p + pl::CLOSING) == 0 {
+        while head.read() == 0 && load_u32(closing.addr()) == 0 {
             // One idle worker at a time polls the queue for a moment before
             // it sleeps (D324): work posted meanwhile needs no wake-up. The
             // others sleep at once, so pollers never crowd the lock.
-            if !lingered && load_u32(p + pl::LINGERING) == 0 {
-                store_u32(p + pl::LINGERING, 1);
-                unlock(p + pl::LOCK);
+            if !lingered && load_u32(lingering) == 0 {
+                store_u32(lingering, 1);
+                unlock(lock_at);
                 let start = crate::time::performance_counter();
                 let mut n = 0u32;
-                while load_u64(p + pl::HEAD) == 0 && load_u32(p + pl::CLOSING) == 0 {
+                while load_u64(head.addr()) == 0 && load_u32(closing.addr()) == 0 {
                     core::hint::spin_loop();
                     n += 1;
                     if n.is_multiple_of(32) && crate::time::performance_counter().wrapping_sub(start) >= LINGER_TICKS {
@@ -517,33 +364,33 @@ extern "system" fn worker(p: u64) -> u32 {
                         break;
                     }
                 }
-                lock(p + pl::LOCK);
-                store_u32(p + pl::LINGERING, 0);
+                lock(lock_at);
+                store_u32(lingering, 0);
                 continue;
             }
-            store_u32(p + pl::IDLE, load_u32(p + pl::IDLE) + 1);
-            crate::sync::RtlSleepConditionVariableSRW(p + pl::CV, p + pl::LOCK, 0, 0);
-            store_u32(p + pl::IDLE, load_u32(p + pl::IDLE) - 1);
+            store_u32(idle, load_u32(idle) + 1);
+            crate::sync::RtlSleepConditionVariableSRW(field!(p, Pool.cv).addr(), lock_at, 0, 0);
+            store_u32(idle, load_u32(idle) - 1);
         }
-        let n = read_u64(p + pl::HEAD);
-        if n == 0 {
+        let n = NodePtr::new(head.read());
+        if n.is_null() {
             // Closing, nothing left: the last worker frees the pool.
-            let left = load_u32(p + pl::THREADS) - 1;
-            store_u32(p + pl::THREADS, left);
-            unlock(p + pl::LOCK);
+            let left = load_u32(field!(p, Pool.threads).addr()) - 1;
+            store_u32(field!(p, Pool.threads).addr(), left);
+            unlock(lock_at);
             if left == 0 {
                 free_pool(p);
             }
             return 0;
         }
-        let next = read_u64(n + node::NEXT);
-        write_u64(p + pl::HEAD, next);
+        let next = field!(n, Node.next).read();
+        head.write(next);
         if next == 0 {
-            write_u64(p + pl::TAIL, 0);
+            field!(p, Pool.tail).write(0);
         }
-        unlock(p + pl::LOCK);
-        run(read_u64(n + node::OBJECT), n);
-        spent = n;
+        unlock(lock_at);
+        run(ObjPtr::new(field!(n, Node.object).read()), n);
+        spent = Some(n);
         lingered = false;
     }
 }
@@ -553,22 +400,22 @@ const FREE_MAX: u32 = 256;
 
 /// Put spent node `n` on `p`'s free list, or free it past [`FREE_MAX`].
 /// Under the pool's lock.
-fn keep_node(p: u64, n: u64) {
-    let count = load_u32(p + pl::FREE_COUNT);
+fn keep_node(p: PoolPtr, n: NodePtr) {
+    let count = load_u32(field!(p, Pool.free_count).addr());
     if count >= FREE_MAX {
         free(n);
         return;
     }
-    write_u64(n + node::NEXT, read_u64(p + pl::FREE));
-    write_u64(p + pl::FREE, n);
-    store_u32(p + pl::FREE_COUNT, count + 1);
+    field!(n, Node.next).write(field!(p, Pool.free).read());
+    field!(p, Pool.free).write(n.addr());
+    store_u32(field!(p, Pool.free_count).addr(), count + 1);
 }
 
 /// Free pool `p` and the nodes it kept.
-fn free_pool(p: u64) {
-    let mut n = read_u64(p + pl::FREE);
-    while n != 0 {
-        let next = read_u64(n + node::NEXT);
+fn free_pool(p: PoolPtr) {
+    let mut n = NodePtr::new(field!(p, Pool.free).read());
+    while !n.is_null() {
+        let next = NodePtr::new(field!(n, Node.next).read());
         free(n);
         n = next;
     }
@@ -577,9 +424,9 @@ fn free_pool(p: u64) {
 
 /// Queue a callback of object `o` (with `arg`, a wait result). False if
 /// out of memory.
-fn submit(o: u64, arg: u64) -> bool {
-    fetch_add_u64(o + obj::PENDING, 1);
-    fetch_add_u64(o + obj::REFS, 1);
+fn submit(o: ObjPtr, arg: u64) -> bool {
+    fetch_add_u64(field!(o, TpObject.pending).addr(), 1);
+    fetch_add_u64(field!(o, TpObject.refs).addr(), 1);
     if enqueue(o, arg, 0, 0) {
         return true;
     }
@@ -592,40 +439,41 @@ fn submit(o: u64, arg: u64) -> bool {
 /// and information) on its pool; the callback's count and reference are
 /// already taken. Its node comes from the pool's free list (D324), or the
 /// heap when that is empty. False if out of memory.
-fn enqueue(o: u64, arg: u64, status: u64, information: u64) -> bool {
-    let p = read_u64(o + obj::POOL);
-    lock(p + pl::LOCK);
-    let mut n = read_u64(p + pl::FREE);
-    if n != 0 {
-        write_u64(p + pl::FREE, read_u64(n + node::NEXT));
-        store_u32(p + pl::FREE_COUNT, load_u32(p + pl::FREE_COUNT) - 1);
+fn enqueue(o: ObjPtr, arg: u64, status: u64, information: u64) -> bool {
+    let p = PoolPtr::new(field!(o, TpObject.pool).read());
+    let lock_at = field!(p, Pool.lock).addr();
+    lock(lock_at);
+    let mut n = NodePtr::new(field!(p, Pool.free).read());
+    if !n.is_null() {
+        field!(p, Pool.free).write(field!(n, Node.next).read());
+        store_u32(field!(p, Pool.free_count).addr(), load_u32(field!(p, Pool.free_count).addr()) - 1);
     } else {
-        unlock(p + pl::LOCK);
+        unlock(lock_at);
         // The queue's, then the free list's, until `keep_node` or
         // `free_pool` frees it.
-        let Some(fresh) = HeapBlock::new_zeroed(node::SIZE) else { return false };
-        n = fresh.into_raw();
-        lock(p + pl::LOCK);
+        let Some(fresh) = hand_out(Node::default()) else { return false };
+        n = fresh;
+        lock(lock_at);
     }
-    write_u64(n + node::NEXT, 0);
-    write_u64(n + node::OBJECT, o);
-    write_u64(n + node::ARG, arg);
-    write_u64(n + node::STATUS, status);
-    write_u64(n + node::INFORMATION, information);
-    let tail = read_u64(p + pl::TAIL);
-    if tail == 0 {
-        write_u64(p + pl::HEAD, n);
+    field!(n, Node.next).write(0);
+    field!(n, Node.object).write(o.addr());
+    field!(n, Node.arg).write(arg);
+    field!(n, Node.status).write(status);
+    field!(n, Node.information).write(information);
+    let tail = NodePtr::new(field!(p, Pool.tail).read());
+    if tail.is_null() {
+        field!(p, Pool.head).write(n.addr());
     } else {
-        write_u64(tail + node::NEXT, n);
+        field!(tail, Node.next).write(n.addr());
     }
-    write_u64(p + pl::TAIL, n);
+    field!(p, Pool.tail).write(n.addr());
     let start = want_worker(p);
     // Only an idle worker sleeps on the variable (D324); busy ones come
     // back to the queue by themselves, and a polling one sees the work.
-    if load_u32(p + pl::IDLE) != 0 && load_u32(p + pl::LINGERING) == 0 {
-        crate::sync::RtlWakeConditionVariable(p + pl::CV);
+    if load_u32(field!(p, Pool.idle).addr()) != 0 && load_u32(field!(p, Pool.lingering).addr()) == 0 {
+        crate::sync::RtlWakeConditionVariable(field!(p, Pool.cv).addr());
     }
-    unlock(p + pl::LOCK);
+    unlock(lock_at);
     if start {
         start_worker(p);
     }
@@ -633,30 +481,30 @@ fn enqueue(o: u64, arg: u64, status: u64, information: u64) -> bool {
 }
 
 /// Drop the queued callbacks of `o`; how many there were.
-fn cancel_queued(o: u64) -> u64 {
-    let p = read_u64(o + obj::POOL);
-    lock(p + pl::LOCK);
-    let (mut prev, mut n) = (0u64, read_u64(p + pl::HEAD));
+fn cancel_queued(o: ObjPtr) -> u64 {
+    let p = PoolPtr::new(field!(o, TpObject.pool).read());
+    lock(field!(p, Pool.lock).addr());
+    let (mut prev, mut n) = (NodePtr::null(), NodePtr::new(field!(p, Pool.head).read()));
     let mut dropped = 0u64;
-    while n != 0 {
-        let next = read_u64(n + node::NEXT);
-        if read_u64(n + node::OBJECT) == o {
-            if prev == 0 {
-                write_u64(p + pl::HEAD, next);
+    while !n.is_null() {
+        let next = field!(n, Node.next).read();
+        if field!(n, Node.object).read() == o.addr() {
+            if prev.is_null() {
+                field!(p, Pool.head).write(next);
             } else {
-                write_u64(prev + node::NEXT, next);
+                field!(prev, Node.next).write(next);
             }
-            if read_u64(p + pl::TAIL) == n {
-                write_u64(p + pl::TAIL, prev);
+            if field!(p, Pool.tail).read() == n.addr() {
+                field!(p, Pool.tail).write(prev.addr());
             }
             keep_node(p, n);
             dropped += 1;
         } else {
             prev = n;
         }
-        n = next;
+        n = NodePtr::new(next);
     }
-    unlock(p + pl::LOCK);
+    unlock(field!(p, Pool.lock).addr());
     for _ in 0..dropped {
         done_pending(o);
         release(o);
@@ -665,90 +513,97 @@ fn cancel_queued(o: u64) -> u64 {
 }
 
 /// One of `o`'s callbacks has finished (or will not run).
-fn done_pending(o: u64) {
-    if fetch_add_u64(o + obj::PENDING, u64::MAX) == 1 {
-        RtlWakeAddressAll(o + obj::PENDING);
+fn done_pending(o: ObjPtr) {
+    let pending = field!(o, TpObject.pending).addr();
+    if fetch_add_u64(pending, u64::MAX) == 1 {
+        RtlWakeAddressAll(pending);
     }
 }
 
 /// Wait until `o` has no callback queued or running.
-fn wait_idle(o: u64) {
+fn wait_idle(o: ObjPtr) {
+    let pending = field!(o, TpObject.pending).addr();
     loop {
-        let mut v = load_u64(o + obj::PENDING);
+        let mut v = load_u64(pending);
         if v == 0 {
             return;
         }
-        RtlWaitOnAddress(o + obj::PENDING, addr_of(&mut v), 8, 0);
+        RtlWaitOnAddress(pending, addr_of(&mut v), 8, 0);
     }
 }
 
 /// Drop a reference to `o`; the last frees it.
-fn release(o: u64) {
-    if fetch_add_u64(o + obj::REFS, u64::MAX) == 1 {
-        crate::actctx::RtlReleaseActivationContext(read_u64(o + obj::ACTCTX));
+fn release(o: ObjPtr) {
+    if fetch_add_u64(field!(o, TpObject.refs).addr(), u64::MAX) == 1 {
+        crate::actctx::RtlReleaseActivationContext(field!(o, TpObject.actctx).read());
         free(o);
     }
 }
 
 /// Run one callback of `o` (its queued node `n`), then the instance's
 /// actions.
-fn run(o: u64, n: u64) {
-    let mut instance = [0u64; inst::WORDS];
-    let i = addr_of(&mut instance);
-    write_u64(i + inst::OBJECT, o);
-    let (cb, ctx) = (read_u64(o + obj::CALLBACK), read_u64(o + obj::CONTEXT));
-    let arg = read_u64(n + node::ARG);
-    let actctx = read_u64(o + obj::ACTCTX);
+fn run(o: ObjPtr, n: NodePtr) {
+    let mut instance = CallbackInstance::default();
+    // The callback writes the instance through its address: from here on it
+    // is reached only through `i`.
+    let i = InstPtr::of(&mut instance);
+    field!(i, CallbackInstance.object).write(o.addr());
+    let (cb, ctx) = (field!(o, TpObject.callback).read(), field!(o, TpObject.context).read());
+    let arg = field!(n, Node.arg).read();
+    let actctx = field!(o, TpObject.actctx).read();
     let activation = if actctx != 0 { crate::actctx::PoolActivation::push(actctx) } else { None };
-    match load_u32(o + obj::KIND) {
+    match load_u32(field!(o, TpObject.kind).addr()) {
         SIMPLE => {
-            call2(cb, i, ctx);
+            call2(cb, i.addr(), ctx);
         }
         WAIT => {
-            call4(cb, i, ctx, o, arg);
+            call4(cb, i.addr(), ctx, o.addr(), arg);
         }
         IO => {
             // `PTP_IO_CALLBACK(Instance, Context, ApcContext, IoStatusBlock, Io)`
             // with the block on this stack (D268).
-            let mut iosb = [read_u64(n + node::STATUS), read_u64(n + node::INFORMATION)];
-            call5(cb, i, ctx, arg, addr_of(&mut iosb), o);
+            let mut iosb = IoStatusBlock {
+                status: field!(n, Node.status).read(),
+                information: field!(n, Node.information).read(),
+            };
+            call5(cb, i.addr(), ctx, arg, addr_of(&mut iosb), o.addr());
         }
         _ => {
-            call3(cb, i, ctx, o);
+            call3(cb, i.addr(), ctx, o.addr());
         }
     }
     // The environment's finalization callback follows every callback run
     // (the oracle).
-    let fin = read_u64(o + obj::FINALIZE);
+    let fin = field!(o, TpObject.finalize).read();
     if fin != 0 {
-        call2(fin, i, ctx);
+        call2(fin, i.addr(), ctx);
     }
     // Popped by cookie, the result ignored (`PoolActivation`).
     drop(activation);
-    let e = read_u64(i + inst::EVENT);
+    let e = field!(i, CallbackInstance.event).read();
     if e != 0 {
         stubs::NtSetEvent(e, 0);
     }
-    let s = read_u64(i + inst::SEMAPHORE);
+    let s = field!(i, CallbackInstance.semaphore).read();
     if s != 0 {
-        stubs::NtReleaseSemaphore(s, read_u64(i + inst::SEMAPHORE_COUNT) as i32, 0);
+        stubs::NtReleaseSemaphore(s, field!(i, CallbackInstance.semaphore_count).read() as i32, 0);
     }
-    let m = read_u64(i + inst::MUTEX);
+    let m = field!(i, CallbackInstance.mutex).read();
     if m != 0 {
         stubs::NtReleaseMutant(m, 0);
     }
-    let cs = read_u64(i + inst::CRITICAL_SECTION);
+    let cs = field!(i, CallbackInstance.critical_section).read();
     if cs != 0 {
         crate::critsec::RtlLeaveCriticalSection(cs);
     }
-    let dll = read_u64(i + inst::DLL);
+    let dll = field!(i, CallbackInstance.dll).read();
     if dll != 0 {
         stubs::LdrUnloadDll(dll);
     }
-    if read_u64(i + inst::DISASSOCIATED) == 0 {
+    if field!(i, CallbackInstance.disassociated).read() == 0 {
         done_pending(o);
     }
-    if load_u32(o + obj::KIND) == SIMPLE {
+    if load_u32(field!(o, TpObject.kind).addr()) == SIMPLE {
         // A simple callback is its own creator: it goes after one run.
         leave_group(o);
         release(o);
@@ -762,59 +617,62 @@ fn new_object(out: u64, kind: u32, callback: u64, context: u64, e: u64) -> u32 {
     if out == 0 || callback == 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
+    let e = GuestPtr::<TpCallbackEnvironV3>::new(e);
     let p = env_pool(e);
     if p == 0 {
         return NtStatus::NO_MEMORY.to_raw();
     }
-    let Some(object) = HeapBlock::new_zeroed(obj::SIZE) else { return NtStatus::NO_MEMORY.to_raw() };
-    // The creator's reference, until `release` drops the last.
-    let o = object.into_raw();
-    store_u32(o + obj::KIND, kind);
-    write_u64(o + obj::CALLBACK, callback);
-    write_u64(o + obj::CONTEXT, context);
-    write_u64(o + obj::POOL, p);
-    store_u64(o + obj::REFS, 1);
-    let mut actctx = 0u64;
-    crate::actctx::RtlGetActiveActivationContext(addr_of(&mut actctx));
-    write_u64(o + obj::ACTCTX, actctx);
-    if e != 0 {
-        write_u64(o + obj::FINALIZE, read_u64(e + env::FINALIZATION));
-        let g = read_u64(e + env::CLEANUP_GROUP);
-        if g != 0 {
-            write_u64(o + obj::CANCEL_CALLBACK, read_u64(e + env::CANCEL_CALLBACK));
-            write_u64(o + obj::GROUP, g);
-            lock(g + group::LOCK);
-            write_u64(o + obj::GROUP_NEXT, read_u64(g + group::HEAD));
-            write_u64(g + group::HEAD, o);
-            unlock(g + group::LOCK);
+    // The environment's callbacks and cleanup group, read field by field
+    // (D691).
+    let (mut finalize, mut group, mut cancel_callback) = (0, 0, 0);
+    if !e.is_null() {
+        finalize = field!(e, TpCallbackEnvironV3.finalization_callback).read();
+        group = field!(e, TpCallbackEnvironV3.cleanup_group).read();
+        if group != 0 {
+            cancel_callback = field!(e, TpCallbackEnvironV3.cleanup_group_cancel_callback).read();
         }
     }
-    write_u64(out, o);
+    // Whole before anything else can reach it (D691), with the creator's
+    // reference, until `release` drops the last.
+    let object =
+        TpObject { kind, callback, context, pool: p, refs: 1, group, cancel_callback, finalize, ..TpObject::default() };
+    let Some(o) = hand_out(object) else { return NtStatus::NO_MEMORY.to_raw() };
+    let mut actctx = 0u64;
+    crate::actctx::RtlGetActiveActivationContext(addr_of(&mut actctx));
+    field!(o, TpObject.actctx).write(actctx);
+    if group != 0 {
+        let g = GroupPtr::new(group);
+        lock(field!(g, CleanupGroup.lock).addr());
+        field!(o, TpObject.group_next).write(field!(g, CleanupGroup.head).read());
+        field!(g, CleanupGroup.head).write(o.addr());
+        unlock(field!(g, CleanupGroup.lock).addr());
+    }
+    write_u64(out, o.addr());
     NtStatus::SUCCESS.to_raw()
 }
 
 /// Remove `o` from its cleanup group, if it is in one.
-fn leave_group(o: u64) {
-    let g = read_u64(o + obj::GROUP);
-    if g == 0 {
+fn leave_group(o: ObjPtr) {
+    let g = GroupPtr::new(field!(o, TpObject.group).read());
+    if g.is_null() {
         return;
     }
-    lock(g + group::LOCK);
-    let mut at = g + group::HEAD;
-    while read_u64(at) != 0 {
-        if read_u64(at) == o {
-            write_u64(at, read_u64(o + obj::GROUP_NEXT));
+    lock(field!(g, CleanupGroup.lock).addr());
+    let mut at = field!(g, CleanupGroup.head);
+    while at.read() != 0 {
+        if at.read() == o.addr() {
+            at.write(field!(o, TpObject.group_next).read());
             break;
         }
-        at = read_u64(at) + obj::GROUP_NEXT;
+        at = field!(ObjPtr::new(at.read()), TpObject.group_next);
     }
-    write_u64(o + obj::GROUP, 0);
-    unlock(g + group::LOCK);
+    field!(o, TpObject.group).write(0);
+    unlock(field!(g, CleanupGroup.lock).addr());
 }
 
 /// Stop whatever would queue new callbacks of `o`: its timer or wait.
-fn disarm(o: u64) {
-    match load_u32(o + obj::KIND) {
+fn disarm(o: ObjPtr) {
+    match load_u32(field!(o, TpObject.kind).addr()) {
         TIMER => {
             set_timer(o, None, 0);
         }
@@ -830,6 +688,7 @@ fn close(o: u64) {
     if o == 0 {
         return;
     }
+    let o = ObjPtr::new(o);
     disarm(o);
     leave_group(o);
     release(o);
@@ -840,6 +699,7 @@ fn wait_callbacks(o: u64, cancel: u32) {
     if o == 0 {
         return;
     }
+    let o = ObjPtr::new(o);
     if cancel != 0 {
         disarm(o);
         discard_started(o);
@@ -856,7 +716,7 @@ pub extern "system" fn TpAllocPool(out: u64, _reserved: u64) -> u32 {
     }
     let Some(p) = new_pool() else { return NtStatus::NO_MEMORY.to_raw() };
     // The program's, for `TpReleasePool`.
-    write_u64(out, p.into_raw());
+    write_u64(out, p.addr());
     NtStatus::SUCCESS.to_raw()
 }
 
@@ -867,11 +727,12 @@ pub extern "system" fn TpReleasePool(p: u64) {
     if p == 0 || p == DEFAULT_POOL.load(Ordering::Acquire) {
         return;
     }
-    lock(p + pl::LOCK);
-    store_u32(p + pl::CLOSING, 1);
-    let none = load_u32(p + pl::THREADS) == 0;
-    crate::sync::RtlWakeAllConditionVariable(p + pl::CV);
-    unlock(p + pl::LOCK);
+    let p = PoolPtr::new(p);
+    lock(field!(p, Pool.lock).addr());
+    store_u32(field!(p, Pool.closing).addr(), 1);
+    let none = load_u32(field!(p, Pool.threads).addr()) == 0;
+    crate::sync::RtlWakeAllConditionVariable(field!(p, Pool.cv).addr());
+    unlock(field!(p, Pool.lock).addr());
     if none {
         free_pool(p);
     }
@@ -881,7 +742,7 @@ pub extern "system" fn TpReleasePool(p: u64) {
 #[unsafe(no_mangle)]
 pub extern "system" fn TpSetPoolMaxThreads(p: u64, max: u32) {
     if p != 0 {
-        store_u32(p + pl::MAX, max.max(1));
+        store_u32(field!(PoolPtr::new(p), Pool.max).addr(), max.max(1));
     }
 }
 
@@ -892,15 +753,16 @@ pub extern "system" fn TpSetPoolMinThreads(p: u64, min: u32) -> u32 {
     if p == 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
-    store_u32(p + pl::MIN, min);
+    let p = PoolPtr::new(p);
+    store_u32(field!(p, Pool.min).addr(), min);
     loop {
-        lock(p + pl::LOCK);
-        let threads = load_u32(p + pl::THREADS);
+        lock(field!(p, Pool.lock).addr());
+        let threads = load_u32(field!(p, Pool.threads).addr());
         let more = threads < min;
         if more {
-            store_u32(p + pl::THREADS, threads + 1);
+            store_u32(field!(p, Pool.threads).addr(), threads + 1);
         }
-        unlock(p + pl::LOCK);
+        unlock(field!(p, Pool.lock).addr());
         if !more {
             return NtStatus::SUCCESS.to_raw();
         }
@@ -916,8 +778,9 @@ pub extern "system" fn TpSetPoolStackInformation(p: u64, info: u64) -> u32 {
     if p == 0 || info == 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
-    write_u64(p + pl::STACK_RESERVE, read_u64(info));
-    write_u64(p + pl::STACK_COMMIT, read_u64(info + 8));
+    let (p, info) = (PoolPtr::new(p), GuestPtr::<TpPoolStackInformation>::new(info));
+    field!(p, Pool.stack_reserve).write(field!(info, TpPoolStackInformation.stack_reserve).read());
+    field!(p, Pool.stack_commit).write(field!(info, TpPoolStackInformation.stack_commit).read());
     NtStatus::SUCCESS.to_raw()
 }
 
@@ -927,8 +790,9 @@ pub extern "system" fn TpQueryPoolStackInformation(p: u64, info: u64) -> u32 {
     if p == 0 || info == 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
-    write_u64(info, read_u64(p + pl::STACK_RESERVE));
-    write_u64(info + 8, read_u64(p + pl::STACK_COMMIT));
+    let (p, info) = (PoolPtr::new(p), GuestPtr::<TpPoolStackInformation>::new(info));
+    field!(info, TpPoolStackInformation.stack_reserve).write(field!(p, Pool.stack_reserve).read());
+    field!(info, TpPoolStackInformation.stack_commit).write(field!(p, Pool.stack_commit).read());
     NtStatus::SUCCESS.to_raw()
 }
 
@@ -945,7 +809,7 @@ pub extern "system" fn TpAllocWork(out: u64, callback: u64, context: u64, e: u64
 #[unsafe(no_mangle)]
 pub extern "system" fn TpPostWork(w: u64) {
     if w != 0 {
-        submit(w, 0);
+        submit(ObjPtr::new(w), 0);
     }
 }
 
@@ -970,7 +834,7 @@ pub extern "system" fn TpSimpleTryPost(callback: u64, context: u64, e: u64) -> u
     if s != 0 {
         return s;
     }
-    if !submit(o, 0) {
+    if !submit(ObjPtr::new(o), 0) {
         close(o);
         return NtStatus::NO_MEMORY.to_raw();
     }
@@ -982,34 +846,35 @@ pub extern "system" fn TpSimpleTryPost(callback: u64, context: u64, e: u64) -> u
 /// `VOID TpCallbackSetEventOnCompletion(PTP_CALLBACK_INSTANCE Instance, HANDLE Event)`
 #[unsafe(no_mangle)]
 pub extern "system" fn TpCallbackSetEventOnCompletion(i: u64, event: u64) {
-    write_u64(i + inst::EVENT, event);
+    field!(InstPtr::new(i), CallbackInstance.event).write(event);
 }
 
 /// `VOID TpCallbackReleaseSemaphoreOnCompletion(PTP_CALLBACK_INSTANCE Instance,
 /// HANDLE Semaphore, LONG ReleaseCount)`
 #[unsafe(no_mangle)]
 pub extern "system" fn TpCallbackReleaseSemaphoreOnCompletion(i: u64, sem: u64, count: u32) {
-    write_u64(i + inst::SEMAPHORE, sem);
-    write_u64(i + inst::SEMAPHORE_COUNT, count as u64);
+    let i = InstPtr::new(i);
+    field!(i, CallbackInstance.semaphore).write(sem);
+    field!(i, CallbackInstance.semaphore_count).write(count as u64);
 }
 
 /// `VOID TpCallbackReleaseMutexOnCompletion(PTP_CALLBACK_INSTANCE Instance, HANDLE Mutex)`
 #[unsafe(no_mangle)]
 pub extern "system" fn TpCallbackReleaseMutexOnCompletion(i: u64, mutex: u64) {
-    write_u64(i + inst::MUTEX, mutex);
+    field!(InstPtr::new(i), CallbackInstance.mutex).write(mutex);
 }
 
 /// `VOID TpCallbackLeaveCriticalSectionOnCompletion(PTP_CALLBACK_INSTANCE Instance,
 /// PRTL_CRITICAL_SECTION CriticalSection)`
 #[unsafe(no_mangle)]
 pub extern "system" fn TpCallbackLeaveCriticalSectionOnCompletion(i: u64, cs: u64) {
-    write_u64(i + inst::CRITICAL_SECTION, cs);
+    field!(InstPtr::new(i), CallbackInstance.critical_section).write(cs);
 }
 
 /// `VOID TpCallbackUnloadDllOnCompletion(PTP_CALLBACK_INSTANCE Instance, PVOID DllHandle)`
 #[unsafe(no_mangle)]
 pub extern "system" fn TpCallbackUnloadDllOnCompletion(i: u64, dll: u64) {
-    write_u64(i + inst::DLL, dll);
+    field!(InstPtr::new(i), CallbackInstance.dll).write(dll);
 }
 
 /// `NTSTATUS TpCallbackMayRunLong(PTP_CALLBACK_INSTANCE Instance)`: another worker
@@ -1017,10 +882,12 @@ pub extern "system" fn TpCallbackUnloadDllOnCompletion(i: u64, dll: u64) {
 /// pool is at it.
 #[unsafe(no_mangle)]
 pub extern "system" fn TpCallbackMayRunLong(i: u64) -> u32 {
-    let p = read_u64(read_u64(i + inst::OBJECT) + obj::POOL);
-    lock(p + pl::LOCK);
-    let room = load_u32(p + pl::THREADS) < load_u32(p + pl::MAX) || load_u32(p + pl::IDLE) > 0;
-    unlock(p + pl::LOCK);
+    let o = ObjPtr::new(field!(InstPtr::new(i), CallbackInstance.object).read());
+    let p = PoolPtr::new(field!(o, TpObject.pool).read());
+    lock(field!(p, Pool.lock).addr());
+    let room = load_u32(field!(p, Pool.threads).addr()) < load_u32(field!(p, Pool.max).addr())
+        || load_u32(field!(p, Pool.idle).addr()) > 0;
+    unlock(field!(p, Pool.lock).addr());
     if room { NtStatus::SUCCESS.to_raw() } else { NtStatus::TOO_MANY_THREADS.to_raw() }
 }
 
@@ -1028,9 +895,10 @@ pub extern "system" fn TpCallbackMayRunLong(i: u64) -> u32 {
 /// counts for `TpWaitFor*`.
 #[unsafe(no_mangle)]
 pub extern "system" fn TpDisassociateCallback(i: u64) {
-    if read_u64(i + inst::DISASSOCIATED) == 0 {
-        write_u64(i + inst::DISASSOCIATED, 1);
-        done_pending(read_u64(i + inst::OBJECT));
+    let i = InstPtr::new(i);
+    if field!(i, CallbackInstance.disassociated).read() == 0 {
+        field!(i, CallbackInstance.disassociated).write(1);
+        done_pending(ObjPtr::new(field!(i, CallbackInstance.object).read()));
     }
 }
 
@@ -1048,35 +916,36 @@ fn timers_lock() -> u64 {
 }
 
 /// Unlink `t` from the timer list. Under the timers' lock.
-fn unlist(t: u64) {
-    let mut at = TIMERS.as_ptr() as u64;
-    while read_u64(at) != 0 {
-        if read_u64(at) == t {
-            write_u64(at, read_u64(t + obj::TIMER_NEXT));
+fn unlist(t: ObjPtr) {
+    let mut at = GuestPtr::<u64>::new(TIMERS.as_ptr() as u64);
+    while at.read() != 0 {
+        if at.read() == t.addr() {
+            at.write(field!(t, TpObject.timer_next).read());
             break;
         }
-        at = read_u64(at) + obj::TIMER_NEXT;
+        at = field!(ObjPtr::new(at.read()), TpObject.timer_next);
     }
 }
 
 /// Set (due time in system time) or cancel timer `t`. Returns whether it
 /// was set.
-fn set_timer(t: u64, due: Option<u64>, period: u32) -> bool {
+fn set_timer(t: ObjPtr, due: Option<u64>, period: u32) -> bool {
     lock(timers_lock());
-    let was = load_u32(t + obj::SET) != 0;
+    let set = field!(t, TpObject.set).addr();
+    let was = load_u32(set) != 0;
     if was {
         unlist(t);
-        store_u32(t + obj::SET, 0);
+        store_u32(set, 0);
         release(t);
     }
-    store_u32(t + obj::REPORTED, due.is_some() as u32);
+    store_u32(field!(t, TpObject.reported).addr(), due.is_some() as u32);
     if let Some(d) = due {
-        write_u64(t + obj::DUE, d);
-        store_u32(t + obj::PERIOD, period);
-        store_u32(t + obj::SET, 1);
-        fetch_add_u64(t + obj::REFS, 1);
-        write_u64(t + obj::TIMER_NEXT, TIMERS.load(Ordering::Relaxed));
-        TIMERS.store(t, Ordering::Relaxed);
+        field!(t, TpObject.due).write(d);
+        store_u32(field!(t, TpObject.period).addr(), period);
+        store_u32(set, 1);
+        fetch_add_u64(field!(t, TpObject.refs).addr(), 1);
+        field!(t, TpObject.timer_next).write(TIMERS.load(Ordering::Relaxed));
+        TIMERS.store(t.addr(), Ordering::Relaxed);
     }
     TIMERS_CHANGED.fetch_add(1, Ordering::AcqRel);
     unlock(timers_lock());
@@ -1096,16 +965,16 @@ extern "system" fn timer_thread(_: u64) -> u32 {
         lock(timers_lock());
         let t_now = now();
         let mut next = NO_DEADLINE;
-        let mut t = TIMERS.load(Ordering::Relaxed);
-        while t != 0 {
-            let after = read_u64(t + obj::TIMER_NEXT);
-            let due = read_u64(t + obj::DUE);
+        let mut t = ObjPtr::new(TIMERS.load(Ordering::Relaxed));
+        while !t.is_null() {
+            let after = ObjPtr::new(field!(t, TpObject.timer_next).read());
+            let due = field!(t, TpObject.due).read();
             if due <= t_now {
                 submit(t, 0);
-                let period = load_u32(t + obj::PERIOD);
+                let period = load_u32(field!(t, TpObject.period).addr());
                 if period == 0 {
                     unlist(t);
-                    store_u32(t + obj::SET, 0);
+                    store_u32(field!(t, TpObject.set).addr(), 0);
                     release(t);
                 } else {
                     // One callback per expiry (D254, as D253 for NT timers):
@@ -1113,7 +982,7 @@ extern "system" fn timer_thread(_: u64) -> u32 {
                     // first period boundary after now, not now.
                     let p = period as u64 * 10_000;
                     let d = t_now.saturating_add(p - (t_now - due) % p);
-                    write_u64(t + obj::DUE, d);
+                    field!(t, TpObject.due).write(d);
                     next = next.min(d);
                 }
             } else {
@@ -1144,7 +1013,7 @@ fn sleep_until(word: u64, seen: &mut u64, deadline: u64) {
 
 /// A `LARGE_INTEGER*` due time as system time: negative is relative.
 fn due_time(at: u64) -> u64 {
-    let v = read_u64(at) as i64;
+    let v = GuestPtr::<i64>::new(at).read();
     if v < 0 { now().saturating_add(v.unsigned_abs()) } else { v as u64 }
 }
 
@@ -1160,7 +1029,7 @@ pub extern "system" fn TpAllocTimer(out: u64, callback: u64, context: u64, e: u6
 #[unsafe(no_mangle)]
 pub extern "system" fn TpSetTimerEx(t: u64, due: u64, period: u32, _window: u32) -> u32 {
     let d = (due != 0).then(|| due_time(due));
-    set_timer(t, d, period) as u32
+    set_timer(ObjPtr::new(t), d, period) as u32
 }
 
 /// `VOID TpSetTimer(PTP_TIMER Timer, PLARGE_INTEGER DueTime, LONG Period, LONG WindowLength)`
@@ -1172,7 +1041,7 @@ pub extern "system" fn TpSetTimer(t: u64, due: u64, period: u32, window: u32) {
 /// `LOGICAL TpIsTimerSet(PTP_TIMER Timer)`
 #[unsafe(no_mangle)]
 pub extern "system" fn TpIsTimerSet(t: u64) -> u32 {
-    load_u32(t + obj::REPORTED)
+    load_u32(field!(ObjPtr::new(t), TpObject.reported).addr())
 }
 
 /// `VOID TpWaitForTimer(PTP_TIMER Timer, LOGICAL CancelPendingCallbacks)`
@@ -1197,58 +1066,63 @@ fn waiters_lock() -> u64 {
     WAITERS_LOCK.as_ptr() as u64
 }
 
+/// A wait thread's slots.
+fn slots(w: WaiterPtr) -> GuestSlice<u64> {
+    GuestSlice::from(field!(w, Waiter.slots))
+}
+
 /// A wait thread with a free slot, started if none has one; the thread
 /// and the slot, with the thread's lock held.
-fn free_slot() -> Option<(u64, u64)> {
+fn free_slot() -> Option<(WaiterPtr, usize)> {
     lock(waiters_lock());
-    let mut w = WAITERS.load(Ordering::Acquire);
-    while w != 0 {
-        lock(w + waiter::LOCK);
-        if let Some(i) = (0..waiter::COUNT as u64).find(|&i| read_u64(w + waiter::SLOTS + 8 * i) == 0) {
+    let mut w = WaiterPtr::new(WAITERS.load(Ordering::Acquire));
+    while !w.is_null() {
+        lock(field!(w, Waiter.lock).addr());
+        if let Some(i) = (0..WAIT_SLOTS).find(|&i| slots(w).get(i) == 0) {
             unlock(waiters_lock());
             return Some((w, i));
         }
-        unlock(w + waiter::LOCK);
-        w = read_u64(w + waiter::NEXT);
+        unlock(field!(w, Waiter.lock).addr());
+        w = WaiterPtr::new(field!(w, Waiter.next).read());
     }
-    let Some(waiter) = HeapBlock::new_zeroed(waiter::SIZE) else {
+    let Some(w) = hand_out(Waiter::empty()) else {
         unlock(waiters_lock());
         return None;
     };
     let mut wake = 0u64;
     if stubs::NtCreateEvent(addr_of(&mut wake), nt_types::sync::event::ALL_ACCESS, 0, 1, 0) != 0 {
         unlock(waiters_lock());
+        free(w);
         return None;
     }
-    let w = waiter.addr();
-    write_u64(w + waiter::WAKE, wake);
-    if !spawn(wait_thread, w, 0, 0) {
+    field!(w, Waiter.wake).write(wake);
+    if !spawn(wait_thread, w.addr(), 0, 0) {
         stubs::NtClose(wake);
         unlock(waiters_lock());
+        free(w);
         return None;
     }
     // Its thread's and the waiter list's for the rest of the process.
-    let _ = waiter.into_raw();
-    write_u64(w + waiter::NEXT, WAITERS.load(Ordering::Acquire));
-    WAITERS.store(w, Ordering::Release);
-    lock(w + waiter::LOCK);
+    field!(w, Waiter.next).write(WAITERS.load(Ordering::Acquire));
+    WAITERS.store(w.addr(), Ordering::Release);
+    lock(field!(w, Waiter.lock).addr());
     unlock(waiters_lock());
     Some((w, 0))
 }
 
 /// Disarm wait `o` if it is armed. Returns whether it was.
-fn disarm_wait(o: u64) -> bool {
+fn disarm_wait(o: ObjPtr) -> bool {
     lock(waiters_lock());
-    let w = read_u64(o + obj::WAITER);
-    let armed = w != 0;
+    let w = WaiterPtr::new(field!(o, TpObject.waiter).read());
+    let armed = !w.is_null();
     if armed {
-        lock(w + waiter::LOCK);
-        let slot = read_u64(o + obj::SLOT) - 1;
-        write_u64(w + waiter::SLOTS + 8 * slot, 0);
-        write_u64(o + obj::WAITER, 0);
-        write_u64(o + obj::SLOT, 0);
-        unlock(w + waiter::LOCK);
-        stubs::NtSetEvent(read_u64(w + waiter::WAKE), 0);
+        lock(field!(w, Waiter.lock).addr());
+        let slot = field!(o, TpObject.slot).read() - 1;
+        slots(w).set(slot as usize, 0);
+        field!(o, TpObject.waiter).write(0);
+        field!(o, TpObject.slot).write(0);
+        unlock(field!(w, Waiter.lock).addr());
+        stubs::NtSetEvent(field!(w, Waiter.wake).read(), 0);
     }
     unlock(waiters_lock());
     if armed {
@@ -1259,10 +1133,10 @@ fn disarm_wait(o: u64) -> bool {
 
 /// Fire wait `o` (armed in thread `w`, slot `i`, whose lock is held) with
 /// `result`: disarm it, queue its callback, drop the arming reference.
-fn fire(w: u64, i: u64, o: u64, result: u64) {
-    write_u64(w + waiter::SLOTS + 8 * i, 0);
-    write_u64(o + obj::WAITER, 0);
-    write_u64(o + obj::SLOT, 0);
+fn fire(w: WaiterPtr, i: usize, o: ObjPtr, result: u64) {
+    slots(w).set(i, 0);
+    field!(o, TpObject.waiter).write(0);
+    field!(o, TpObject.slot).write(0);
     submit(o, result);
     release(o);
 }
@@ -1270,32 +1144,33 @@ fn fire(w: u64, i: u64, o: u64, result: u64) {
 /// A wait thread: wait for its armed waits' handles, their deadlines, or
 /// its wake event (the slots changed).
 extern "system" fn wait_thread(w: u64) -> u32 {
-    let mut handles = [0u64; waiter::COUNT + 1];
-    let mut objects = [0u64; waiter::COUNT];
+    let w = WaiterPtr::new(w);
+    let mut handles = [0u64; WAIT_SLOTS + 1];
+    let mut objects = [ObjPtr::null(); WAIT_SLOTS];
     loop {
-        lock(w + waiter::LOCK);
-        handles[0] = read_u64(w + waiter::WAKE);
+        lock(field!(w, Waiter.lock).addr());
+        handles[0] = field!(w, Waiter.wake).read();
         let mut n = 0usize;
         let mut next = NO_DEADLINE;
         let t_now = now();
-        for i in 0..waiter::COUNT as u64 {
-            let o = read_u64(w + waiter::SLOTS + 8 * i);
-            if o == 0 {
+        for i in 0..WAIT_SLOTS {
+            let o = ObjPtr::new(slots(w).get(i));
+            if o.is_null() {
                 continue;
             }
-            let deadline = read_u64(o + obj::DEADLINE);
+            let deadline = field!(o, TpObject.deadline).read();
             if deadline <= t_now {
                 fire(w, i, o, WAIT_TIMEOUT);
                 continue;
             }
             next = next.min(deadline);
-            handles[1 + n] = read_u64(o + obj::HANDLE);
+            handles[1 + n] = field!(o, TpObject.handle).read();
             objects[n] = o;
             // Kept alive while the wait below may name it.
-            fetch_add_u64(o + obj::REFS, 1);
+            fetch_add_u64(field!(o, TpObject.refs).addr(), 1);
             n += 1;
         }
-        unlock(w + waiter::LOCK);
+        unlock(field!(w, Waiter.lock).addr());
         let mut li = -(next.saturating_sub(now()).min(i64::MAX as u64) as i64);
         let timeout = if next == NO_DEADLINE { 0 } else { addr_of(&mut li) };
         let s = stubs::NtWaitForMultipleObjects(1 + n as u32, addr_of(&mut handles), 1, 0, timeout) as u64;
@@ -1306,15 +1181,15 @@ extern "system" fn wait_thread(w: u64) -> u32 {
         };
         if index != 0 && index as usize <= n {
             let o = objects[index as usize - 1];
-            lock(w + waiter::LOCK);
+            lock(field!(w, Waiter.lock).addr());
             // Still armed here, and not disarmed and armed again meanwhile.
-            if read_u64(o + obj::WAITER) == w {
-                let slot = read_u64(o + obj::SLOT) - 1;
-                if read_u64(w + waiter::SLOTS + 8 * slot) == o {
+            if field!(o, TpObject.waiter).read() == w.addr() {
+                let slot = (field!(o, TpObject.slot).read() - 1) as usize;
+                if slots(w).get(slot) == o.addr() {
                     fire(w, slot, o, if s >= 0x80 { 0x80 } else { 0 });
                 }
             }
-            unlock(w + waiter::LOCK);
+            unlock(field!(w, Waiter.lock).addr());
         }
         for &o in &objects[..n] {
             release(o);
@@ -1336,20 +1211,21 @@ pub extern "system" fn TpSetWaitEx(o: u64, h: u64, timeout: u64, _reserved: u64)
     if o == 0 {
         return 0;
     }
+    let o = ObjPtr::new(o);
     let was = disarm_wait(o);
     if h == 0 {
         return was as u32;
     }
     let deadline = if timeout == 0 { NO_DEADLINE } else { due_time(timeout) };
     let Some((w, i)) = free_slot() else { return was as u32 };
-    fetch_add_u64(o + obj::REFS, 1);
-    write_u64(o + obj::HANDLE, h);
-    write_u64(o + obj::DEADLINE, deadline);
-    write_u64(o + obj::WAITER, w);
-    write_u64(o + obj::SLOT, i + 1);
-    write_u64(w + waiter::SLOTS + 8 * i, o);
-    unlock(w + waiter::LOCK);
-    stubs::NtSetEvent(read_u64(w + waiter::WAKE), 0);
+    fetch_add_u64(field!(o, TpObject.refs).addr(), 1);
+    field!(o, TpObject.handle).write(h);
+    field!(o, TpObject.deadline).write(deadline);
+    field!(o, TpObject.waiter).write(w.addr());
+    field!(o, TpObject.slot).write(i as u64 + 1);
+    slots(w).set(i, o.addr());
+    unlock(field!(w, Waiter.lock).addr());
+    stubs::NtSetEvent(field!(w, Waiter.wake).read(), 0);
     was as u32
 }
 
@@ -1379,9 +1255,9 @@ pub extern "system" fn TpAllocCleanupGroup(out: u64) -> u32 {
     if out == 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
-    let Some(g) = HeapBlock::new_zeroed(group::SIZE) else { return NtStatus::NO_MEMORY.to_raw() };
+    let Some(g) = hand_out(CleanupGroup::default()) else { return NtStatus::NO_MEMORY.to_raw() };
     // The program's, for `TpReleaseCleanupGroup`.
-    write_u64(out, g.into_raw());
+    write_u64(out, g.addr());
     NtStatus::SUCCESS.to_raw()
 }
 
@@ -1393,28 +1269,29 @@ pub extern "system" fn TpReleaseCleanupGroupMembers(g: u64, cancel: u32, cleanup
     if g == 0 {
         return;
     }
+    let g = GroupPtr::new(g);
     loop {
-        lock(g + group::LOCK);
-        let o = read_u64(g + group::HEAD);
-        if o != 0 {
-            write_u64(g + group::HEAD, read_u64(o + obj::GROUP_NEXT));
-            write_u64(o + obj::GROUP, 0);
+        lock(field!(g, CleanupGroup.lock).addr());
+        let o = ObjPtr::new(field!(g, CleanupGroup.head).read());
+        if !o.is_null() {
+            field!(g, CleanupGroup.head).write(field!(o, TpObject.group_next).read());
+            field!(o, TpObject.group).write(0);
             // Keep it alive while it is waited for.
-            fetch_add_u64(o + obj::REFS, 1);
+            fetch_add_u64(field!(o, TpObject.refs).addr(), 1);
         }
-        unlock(g + group::LOCK);
-        if o == 0 {
+        unlock(field!(g, CleanupGroup.lock).addr());
+        if o.is_null() {
             return;
         }
-        let simple = load_u32(o + obj::KIND) == SIMPLE;
+        let simple = load_u32(field!(o, TpObject.kind).addr()) == SIMPLE;
         let mut dropped = false;
         if cancel != 0 {
             disarm(o);
             discard_started(o);
             dropped = cancel_queued(o) != 0;
-            let cb = read_u64(o + obj::CANCEL_CALLBACK);
+            let cb = field!(o, TpObject.cancel_callback).read();
             if cb != 0 && (dropped || !simple) {
-                call2(cb, read_u64(o + obj::CONTEXT), cleanup_context);
+                call2(cb, field!(o, TpObject.context).read(), cleanup_context);
             }
         }
         wait_idle(o);
@@ -1431,7 +1308,9 @@ pub extern "system" fn TpReleaseCleanupGroupMembers(g: u64, cancel: u32, cleanup
 /// `VOID TpReleaseCleanupGroup(PTP_CLEANUP_GROUP CleanupGroup)`
 #[unsafe(no_mangle)]
 pub extern "system" fn TpReleaseCleanupGroup(g: u64) {
-    free(g);
+    if g != 0 {
+        free(GroupPtr::new(g));
+    }
 }
 
 // ------------------------------------------------------------ I/O (D268)
@@ -1481,22 +1360,23 @@ extern "system" fn io_thread(port: u64) -> u32 {
             }
             continue;
         }
-        let o = key;
-        if o == 0 {
+        let o = ObjPtr::new(key);
+        if o.is_null() {
             continue;
         }
-        lock(o + obj::IO_LOCK);
-        let started = read_u64(o + obj::IO_STARTED);
+        let io_lock = field!(o, TpObject.io_lock).addr();
+        lock(io_lock);
+        let started = field!(o, TpObject.io_started).read();
         if started == 0 {
-            unlock(o + obj::IO_LOCK);
+            unlock(io_lock);
             continue;
         }
-        write_u64(o + obj::IO_STARTED, started - 1);
-        let discarded = read_u64(o + obj::IO_DISCARDED);
+        field!(o, TpObject.io_started).write(started - 1);
+        let discarded = field!(o, TpObject.io_discarded).read();
         if discarded > 0 {
-            write_u64(o + obj::IO_DISCARDED, discarded - 1);
+            field!(o, TpObject.io_discarded).write(discarded - 1);
         }
-        unlock(o + obj::IO_LOCK);
+        unlock(io_lock);
         if discarded > 0 {
             release(o);
             continue;
@@ -1513,15 +1393,16 @@ extern "system" fn io_thread(port: u64) -> u32 {
 /// A cancelling wait (or cleanup group release): the started operations of
 /// I/O object `o` run no callback when their packets come; they no longer
 /// count as outstanding (documented: pending I/O is not cancelled).
-fn discard_started(o: u64) {
-    if load_u32(o + obj::KIND) != IO {
+fn discard_started(o: ObjPtr) {
+    if load_u32(field!(o, TpObject.kind).addr()) != IO {
         return;
     }
-    lock(o + obj::IO_LOCK);
-    let started = read_u64(o + obj::IO_STARTED);
-    let fresh = started - read_u64(o + obj::IO_DISCARDED);
-    write_u64(o + obj::IO_DISCARDED, started);
-    unlock(o + obj::IO_LOCK);
+    let io_lock = field!(o, TpObject.io_lock).addr();
+    lock(io_lock);
+    let started = field!(o, TpObject.io_started).read();
+    let fresh = started - field!(o, TpObject.io_discarded).read();
+    field!(o, TpObject.io_discarded).write(started);
+    unlock(io_lock);
     for _ in 0..fresh {
         done_pending(o);
     }
@@ -1569,11 +1450,13 @@ pub extern "system" fn TpStartAsyncIoOperation(o: u64) {
     if o == 0 {
         return;
     }
-    fetch_add_u64(o + obj::PENDING, 1);
-    fetch_add_u64(o + obj::REFS, 1);
-    lock(o + obj::IO_LOCK);
-    write_u64(o + obj::IO_STARTED, read_u64(o + obj::IO_STARTED) + 1);
-    unlock(o + obj::IO_LOCK);
+    let o = ObjPtr::new(o);
+    fetch_add_u64(field!(o, TpObject.pending).addr(), 1);
+    fetch_add_u64(field!(o, TpObject.refs).addr(), 1);
+    let io_lock = field!(o, TpObject.io_lock).addr();
+    lock(io_lock);
+    field!(o, TpObject.io_started).write(field!(o, TpObject.io_started).read() + 1);
+    unlock(io_lock);
 }
 
 /// `VOID TpCancelAsyncIoOperation(PTP_IO Io)`: one expected completion fewer
@@ -1583,20 +1466,22 @@ pub extern "system" fn TpCancelAsyncIoOperation(o: u64) {
     if o == 0 {
         return;
     }
-    lock(o + obj::IO_LOCK);
-    let started = read_u64(o + obj::IO_STARTED);
-    let discarded = read_u64(o + obj::IO_DISCARDED);
+    let o = ObjPtr::new(o);
+    let io_lock = field!(o, TpObject.io_lock).addr();
+    lock(io_lock);
+    let started = field!(o, TpObject.io_started).read();
+    let discarded = field!(o, TpObject.io_discarded).read();
     if started == 0 {
-        unlock(o + obj::IO_LOCK);
+        unlock(io_lock);
         return;
     }
-    write_u64(o + obj::IO_STARTED, started - 1);
+    field!(o, TpObject.io_started).write(started - 1);
     // A counted one first; else one a cancelling wait discarded.
     let counted = started > discarded;
     if !counted {
-        write_u64(o + obj::IO_DISCARDED, discarded - 1);
+        field!(o, TpObject.io_discarded).write(discarded - 1);
     }
-    unlock(o + obj::IO_LOCK);
+    unlock(io_lock);
     if counted {
         done_pending(o);
     }

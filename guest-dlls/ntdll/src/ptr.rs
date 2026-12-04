@@ -12,6 +12,7 @@ use rtl::unwind::Context;
 
 use crate::actctx::{ActCtxObject, ActCtxRef, Frame};
 use crate::heap::ProcessHeap;
+use crate::pool::PoolBlock;
 use crate::uilang::LangBlock;
 
 // SAFETY: `#[repr(C)]`: a `u16`, then an array of `u16`s: 2 + 2 * N
@@ -140,4 +141,21 @@ pub(crate) fn held_blob(r: &ActCtxRef) -> &[u8] {
     // (D683 item 4). Nothing writes a compiled context once it is made;
     // bytes need no alignment.
     unsafe { GuestSlice::new(GuestPtr::<u8>::new(addr), len).as_slice_unchecked() }
+}
+
+/// A thread-pool block at `addr` back in the box `pool.rs` handed it out of
+/// (the step 7 audit's §D unit 10): only `pool::free`, for a pool, a queued
+/// node, a callback object, a cleanup group or a wait thread's block.
+pub(crate) fn pool_block_from_raw<T: PoolBlock>(addr: u64) -> Box<T, ProcessHeap> {
+    // SAFETY: every `PoolBlock` is made only by `pool::hand_out`, which boxes
+    // it in a `Box<T, ProcessHeap>` and hands out its address with
+    // `Box::into_raw_with_allocator`. `pool.rs` frees each block once: a
+    // callback object when its last reference goes, a node past the free
+    // list's bound or with its pool, a pool when its last worker ends or
+    // `TpReleasePool` finds none, a wait thread's block or the default pool
+    // only when it could not be published. A pool or cleanup group handle
+    // the program passes (`TpReleasePool`, `TpReleaseCleanupGroup`) is
+    // trusted as Windows trusts it: a foreign or stale one is the program's
+    // error, freed by `RtlFreeHeap` as `HeapBlock::from_raw` freed it before.
+    unsafe { Box::from_raw_in(addr as *mut T, ProcessHeap::new()) }
 }

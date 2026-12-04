@@ -13,7 +13,7 @@
 /// Every field is ntdll's, except [`win32_callback`](Self::win32_callback),
 /// which is kernelbase's (D691).
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct TpObject {
     /// What it is: ntdll's `WORK`, `TIMER`, `WAIT`, `SIMPLE` or `IO`.
     pub kind: u32,
