@@ -32,6 +32,7 @@ mod actctx;
 mod except;
 mod ldr;
 mod plain;
+mod pool;
 mod registry;
 mod rtl;
 mod user;
@@ -52,6 +53,7 @@ pub use ldr::{LdrEnumResourceEntry, LdrResourceInfo};
 pub use plain::Plain;
 #[doc(hidden)]
 pub use plain::field_size;
+pub use pool::{TpCallbackEnvironV3, TpPoolStackInformation};
 pub use registry::{KeyBasicInformation, KeyValuePartialInformation};
 pub use rtl::{
     ContextChunk, ContextEx, DynamicFunctionTable, ListEntry, OsVersionInfoExW, RtlBalancedNode, RtlBitmap,
@@ -306,5 +308,18 @@ mod tests {
         assert_eq!(oa.length, 48);
         assert_eq!((oa.root_directory, oa.object_name, oa.attributes), (0, 0x2000, 0x40));
         assert_eq!((oa.security_descriptor, oa.security_quality_of_service), (0, 0));
+    }
+
+    #[test]
+    fn timer_queue_environment_has_the_bytes_tqueue_wrote() {
+        // ntdll `tqueue.rs` wrote a zeroed 72-byte block with version 3 at
+        // 0 and the pool at 8.
+        let env = TpCallbackEnvironV3 { version: 3, pool: 0x1122_3344_5566_7788, ..Default::default() };
+        let mut bytes = [0xAAu8; 72];
+        env.write_to(&mut bytes);
+        let mut want = [0u8; 72];
+        want[0] = 3;
+        want[8..16].copy_from_slice(&0x1122_3344_5566_7788u64.to_le_bytes());
+        assert_eq!(bytes, want);
     }
 }

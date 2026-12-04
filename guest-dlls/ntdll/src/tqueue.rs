@@ -74,6 +74,119 @@ mod t {
     pub const SIZE: u64 = 96;
 }
 
+/// A timer queue: a 56-byte process-heap block a program can see in a heap
+/// walk, whose address is its `HANDLE` (D688 rules 3 and 4). Its magic is
+/// read first by `RtlCreateTimer` and cleared first when it is freed (rule
+/// 10); its words are reached through field projections only (rule 1).
+#[repr(C)]
+struct TimerQueue {
+    /// [`QUEUE_MAGIC`] while it lives.
+    magic: u32,
+    _pad0: u32,
+    /// Its references: the program's and one per timer; changed only
+    /// atomically.
+    refs: u64,
+    /// The one-thread pool and its callback environment (0 until needed).
+    pool: u64,
+    env: u64,
+    /// The SRW lock over its timer list, and the list's first timer.
+    lock: u64,
+    head: u64,
+    /// Signalled when the last reference goes (a deletion's event).
+    event: u64,
+}
+
+nt_types::assert_layout!(TimerQueue, size = 56, no_padding, {
+    magic: 0,
+    _pad0: 4,
+    refs: 8,
+    pool: 16,
+    env: 24,
+    lock: 32,
+    head: 40,
+    event: 48,
+});
+
+/// A timer of a queue: a 96-byte process-heap block around a `TP_TIMER`,
+/// whose address is its `HANDLE` (D688 rules 3 and 4). Its magic is
+/// cleared first when it is freed (rule 10).
+#[repr(C)]
+struct QueueTimer {
+    /// [`TIMER_MAGIC`] while it lives.
+    magic: u32,
+    _pad0: u32,
+    queue: u64,
+    /// The pool timer.
+    tp: u64,
+    /// `WAITORTIMERCALLBACK` and its parameter.
+    callback: u64,
+    param: u64,
+    period: u32,
+    _pad1: u32,
+    /// Callbacks running now, and the thread of the last one to start.
+    running: u64,
+    runner: u64,
+    deleted: u64,
+    /// A one-shot timer that fired (spent).
+    fired: u64,
+    /// The event to signal when a deferred deletion is done.
+    event: u64,
+    /// The next timer of its queue.
+    next: u64,
+}
+
+nt_types::assert_layout!(QueueTimer, size = 96, no_padding, {
+    magic: 0,
+    _pad0: 4,
+    queue: 8,
+    tp: 16,
+    callback: 24,
+    param: 32,
+    period: 40,
+    _pad1: 44,
+    running: 48,
+    runner: 56,
+    deleted: 64,
+    fired: 72,
+    event: 80,
+    next: 88,
+});
+
+// The structs against today's constants (the step 7 audit's §D unit 10;
+// the constants go in part C).
+const _: () = {
+    use core::mem::{offset_of, size_of};
+    use nt_types::abi::TpCallbackEnvironV3;
+
+    assert!(size_of::<TimerQueue>() as u64 == q::SIZE);
+    assert!(offset_of!(TimerQueue, magic) as u64 == q::MAGIC);
+    assert!(offset_of!(TimerQueue, refs) as u64 == q::REFS);
+    assert!(offset_of!(TimerQueue, pool) as u64 == q::POOL);
+    assert!(offset_of!(TimerQueue, env) as u64 == q::ENV);
+    assert!(offset_of!(TimerQueue, lock) as u64 == q::LOCK);
+    assert!(offset_of!(TimerQueue, head) as u64 == q::HEAD);
+    assert!(offset_of!(TimerQueue, event) as u64 == q::EVENT);
+
+    assert!(size_of::<QueueTimer>() as u64 == t::SIZE);
+    assert!(offset_of!(QueueTimer, magic) as u64 == t::MAGIC);
+    assert!(offset_of!(QueueTimer, queue) as u64 == t::QUEUE);
+    assert!(offset_of!(QueueTimer, tp) as u64 == t::TP);
+    assert!(offset_of!(QueueTimer, callback) as u64 == t::CALLBACK);
+    assert!(offset_of!(QueueTimer, param) as u64 == t::PARAM);
+    assert!(offset_of!(QueueTimer, period) as u64 == t::PERIOD);
+    assert!(offset_of!(QueueTimer, running) as u64 == t::RUNNING);
+    assert!(offset_of!(QueueTimer, runner) as u64 == t::RUNNER);
+    assert!(offset_of!(QueueTimer, deleted) as u64 == t::DELETED);
+    assert!(offset_of!(QueueTimer, fired) as u64 == t::FIRED);
+    assert!(offset_of!(QueueTimer, event) as u64 == t::EVENT);
+    assert!(offset_of!(QueueTimer, next) as u64 == t::NEXT);
+
+    // `timer_thread_env`'s block: version 3 at 0, the pool at 8.
+    assert!(size_of::<TpCallbackEnvironV3>() as u64 == ENV_SIZE);
+    assert!(offset_of!(TpCallbackEnvironV3, version) == 0);
+    assert!(offset_of!(TpCallbackEnvironV3, pool) == 8);
+};
+
 const QUEUE_MAGIC: u32 = 0x5154_574D; // "MWTQ"
 const TIMER_MAGIC: u32 = 0x5454_574D; // "MWTT"
 const WT_EXECUTEINTIMERTHREAD: u32 = 0x20;

@@ -163,6 +163,222 @@ mod waiter {
     pub const SIZE: u64 = SLOTS + 8 * COUNT as u64;
 }
 
+/// A pool: a process-heap block a program can see in a heap walk, its
+/// address the `PTP_POOL` it holds (D688 rules 3 and 4). Its words are
+/// touched by several threads, through field projections only (rule 1).
+#[repr(C)]
+struct Pool {
+    /// The SRW lock over the rest, and the condition variable idle workers
+    /// sleep on.
+    lock: u64,
+    cv: u64,
+    /// The queued callbacks' nodes, first and last.
+    head: u64,
+    tail: u64,
+    /// The workers, those sleeping, and the bounds `TpSetPool*Threads` set.
+    threads: u32,
+    idle: u32,
+    max: u32,
+    min: u32,
+    /// 1 once `TpReleasePool` closed it.
+    closing: u32,
+    _pad0: u32,
+    /// The workers' stacks (`TpSetPoolStackInformation`).
+    stack_reserve: u64,
+    stack_commit: u64,
+    /// Spent nodes kept for reuse (D324), linked through `Node::next`, and
+    /// how many; under `lock`.
+    free: u64,
+    free_count: u32,
+    /// 1 while an idle worker polls the queue before it sleeps (D324).
+    lingering: u32,
+}
+
+nt_types::assert_layout!(Pool, size = 88, no_padding, {
+    lock: 0,
+    cv: 8,
+    head: 16,
+    tail: 24,
+    threads: 32,
+    idle: 36,
+    max: 40,
+    min: 44,
+    closing: 48,
+    _pad0: 52,
+    stack_reserve: 56,
+    stack_commit: 64,
+    free: 72,
+    free_count: 80,
+    lingering: 84,
+});
+
+/// A queued callback: a process-heap block on its pool's queue or free
+/// list (D324).
+#[repr(C)]
+struct Node {
+    next: u64,
+    object: u64,
+    /// The wait result, for wait callbacks; the `ApcContext` of an I/O
+    /// callback.
+    arg: u64,
+    /// An I/O callback's status and information.
+    status: u64,
+    information: u64,
+}
+
+nt_types::assert_layout!(Node, size = 40, no_padding, {
+    next: 0,
+    object: 8,
+    arg: 16,
+    status: 24,
+    information: 32,
+});
+
+/// A cleanup group: its SRW lock and its first member (linked through
+/// `TpObject::group_next`). Its address is the `PTP_CLEANUP_GROUP`.
+#[repr(C)]
+struct CleanupGroup {
+    lock: u64,
+    head: u64,
+}
+
+nt_types::assert_layout!(CleanupGroup, size = 16, no_padding, {
+    lock: 0,
+    head: 8,
+});
+
+/// A callback instance (`PTP_CALLBACK_INSTANCE`), on the worker's stack:
+/// the callback gets its address and sets the actions to take when it
+/// returns through the `TpCallback*` functions, so it is reached through
+/// field projections only (D688 rule 1).
+#[repr(C)]
+struct CallbackInstance {
+    event: u64,
+    semaphore: u64,
+    semaphore_count: u64,
+    mutex: u64,
+    critical_section: u64,
+    object: u64,
+    disassociated: u64,
+    dll: u64,
+}
+
+nt_types::assert_layout!(CallbackInstance, size = 64, no_padding, {
+    event: 0,
+    semaphore: 8,
+    semaphore_count: 16,
+    mutex: 24,
+    critical_section: 32,
+    object: 40,
+    disassociated: 48,
+    dll: 56,
+});
+
+/// A wait thread's block: its SRW lock, wake event, the next wait thread,
+/// and its slots (the armed wait objects). A process-heap block a program
+/// can see in a heap walk, kept for the rest of the process.
+#[repr(C)]
+struct Waiter {
+    lock: u64,
+    wake: u64,
+    next: u64,
+    slots: [u64; waiter::COUNT],
+}
+
+nt_types::assert_layout!(Waiter, size = 528, no_padding, {
+    lock: 0,
+    wake: 8,
+    next: 16,
+    slots: 24,
+});
+
+// The structs against today's constants (the step 7 audit's §D unit 10;
+// the constants go in part B).
+const _: () = {
+    use core::mem::{offset_of, size_of};
+    use guest_common::pool::TpObject;
+    use nt_types::abi::{TpCallbackEnvironV3, TpPoolStackInformation};
+
+    assert!(size_of::<Pool>() as u64 == pl::SIZE);
+    assert!(offset_of!(Pool, lock) as u64 == pl::LOCK);
+    assert!(offset_of!(Pool, cv) as u64 == pl::CV);
+    assert!(offset_of!(Pool, head) as u64 == pl::HEAD);
+    assert!(offset_of!(Pool, tail) as u64 == pl::TAIL);
+    assert!(offset_of!(Pool, threads) as u64 == pl::THREADS);
+    assert!(offset_of!(Pool, idle) as u64 == pl::IDLE);
+    assert!(offset_of!(Pool, max) as u64 == pl::MAX);
+    assert!(offset_of!(Pool, min) as u64 == pl::MIN);
+    assert!(offset_of!(Pool, closing) as u64 == pl::CLOSING);
+    assert!(offset_of!(Pool, stack_reserve) as u64 == pl::STACK_RESERVE);
+    assert!(offset_of!(Pool, stack_commit) as u64 == pl::STACK_COMMIT);
+    assert!(offset_of!(Pool, free) as u64 == pl::FREE);
+    assert!(offset_of!(Pool, free_count) as u64 == pl::FREE_COUNT);
+    assert!(offset_of!(Pool, lingering) as u64 == pl::LINGERING);
+
+    assert!(size_of::<Node>() as u64 == node::SIZE);
+    assert!(offset_of!(Node, next) as u64 == node::NEXT);
+    assert!(offset_of!(Node, object) as u64 == node::OBJECT);
+    assert!(offset_of!(Node, arg) as u64 == node::ARG);
+    assert!(offset_of!(Node, status) as u64 == node::STATUS);
+    assert!(offset_of!(Node, information) as u64 == node::INFORMATION);
+
+    assert!(size_of::<TpObject>() as u64 == obj::SIZE);
+    assert!(offset_of!(TpObject, kind) as u64 == obj::KIND);
+    assert!(offset_of!(TpObject, callback) as u64 == obj::CALLBACK);
+    assert!(offset_of!(TpObject, context) as u64 == obj::CONTEXT);
+    assert!(offset_of!(TpObject, pool) as u64 == obj::POOL);
+    assert!(offset_of!(TpObject, pending) as u64 == obj::PENDING);
+    assert!(offset_of!(TpObject, refs) as u64 == obj::REFS);
+    assert!(offset_of!(TpObject, group) as u64 == obj::GROUP);
+    assert!(offset_of!(TpObject, group_next) as u64 == obj::GROUP_NEXT);
+    assert!(offset_of!(TpObject, cancel_callback) as u64 == obj::CANCEL_CALLBACK);
+    assert!(offset_of!(TpObject, finalize) as u64 == obj::FINALIZE);
+    assert!(offset_of!(TpObject, due) as u64 == obj::DUE);
+    assert!(offset_of!(TpObject, period) as u64 == obj::PERIOD);
+    assert!(offset_of!(TpObject, set) as u64 == obj::SET);
+    assert!(offset_of!(TpObject, timer_next) as u64 == obj::TIMER_NEXT);
+    assert!(offset_of!(TpObject, waiter) as u64 == obj::WAITER);
+    assert!(offset_of!(TpObject, slot) as u64 == obj::SLOT);
+    assert!(offset_of!(TpObject, handle) as u64 == obj::HANDLE);
+    assert!(offset_of!(TpObject, deadline) as u64 == obj::DEADLINE);
+    assert!(offset_of!(TpObject, reported) as u64 == obj::REPORTED);
+    assert!(offset_of!(TpObject, io_started) as u64 == obj::IO_STARTED);
+    assert!(offset_of!(TpObject, io_discarded) as u64 == obj::IO_DISCARDED);
+    assert!(offset_of!(TpObject, io_lock) as u64 == obj::IO_LOCK);
+    assert!(offset_of!(TpObject, win32_callback) as u64 == obj::WIN32_CALLBACK);
+    assert!(offset_of!(TpObject, actctx) as u64 == obj::ACTCTX);
+
+    assert!(size_of::<CleanupGroup>() as u64 == group::SIZE);
+    assert!(offset_of!(CleanupGroup, lock) as u64 == group::LOCK);
+    assert!(offset_of!(CleanupGroup, head) as u64 == group::HEAD);
+
+    assert!(size_of::<CallbackInstance>() == 8 * inst::WORDS);
+    assert!(offset_of!(CallbackInstance, event) as u64 == inst::EVENT);
+    assert!(offset_of!(CallbackInstance, semaphore) as u64 == inst::SEMAPHORE);
+    assert!(offset_of!(CallbackInstance, semaphore_count) as u64 == inst::SEMAPHORE_COUNT);
+    assert!(offset_of!(CallbackInstance, mutex) as u64 == inst::MUTEX);
+    assert!(offset_of!(CallbackInstance, critical_section) as u64 == inst::CRITICAL_SECTION);
+    assert!(offset_of!(CallbackInstance, object) as u64 == inst::OBJECT);
+    assert!(offset_of!(CallbackInstance, disassociated) as u64 == inst::DISASSOCIATED);
+    assert!(offset_of!(CallbackInstance, dll) as u64 == inst::DLL);
+
+    assert!(offset_of!(TpCallbackEnvironV3, pool) as u64 == env::POOL);
+    assert!(offset_of!(TpCallbackEnvironV3, cleanup_group) as u64 == env::CLEANUP_GROUP);
+    assert!(offset_of!(TpCallbackEnvironV3, cleanup_group_cancel_callback) as u64 == env::CANCEL_CALLBACK);
+    assert!(offset_of!(TpCallbackEnvironV3, finalization_callback) as u64 == env::FINALIZATION);
+
+    // `TpSetPoolStackInformation` and `TpQueryPoolStackInformation`'s
+    // `info` and `info + 8`.
+    assert!(offset_of!(TpPoolStackInformation, stack_reserve) == 0);
+    assert!(offset_of!(TpPoolStackInformation, stack_commit) == 8);
+
+    assert!(size_of::<Waiter>() as u64 == waiter::SIZE);
+    assert!(offset_of!(Waiter, lock) as u64 == waiter::LOCK);
+    assert!(offset_of!(Waiter, wake) as u64 == waiter::WAKE);
+    assert!(offset_of!(Waiter, next) as u64 == waiter::NEXT);
+    assert!(offset_of!(Waiter, slots) as u64 == waiter::SLOTS);
+};
+
 const WORK: u32 = 1;
 const TIMER: u32 = 2;
 const WAIT: u32 = 3;
