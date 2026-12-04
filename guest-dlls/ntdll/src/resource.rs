@@ -33,6 +33,7 @@ use nt_types::NtStatus;
 use nt_types::abi::{IoStatusBlock, LdrEnumResourceEntry, LdrResourceInfo, UnicodeString};
 use nt_types::file::{access, options, share};
 use nt_types::layout::ldr_data_table_entry as le;
+use rtl::heap::RecursiveLock;
 use rtl::mui::{self, Config, Key, Step};
 use rtl::uilang;
 
@@ -349,13 +350,13 @@ fn type_key(t: u64, buf: &mut [u16; 128]) -> Option<Key<'_>> {
 const SLOTS: usize = 64;
 static SATELLITES: [[AtomicU64; 4]; SLOTS] = [const { [const { AtomicU64::new(0) }; 4] }; SLOTS];
 /// Guards `SATELLITES` ([`sync::lock_recursive`]).
-static LOCK: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+static LOCK: RecursiveLock = RecursiveLock::new();
 
 fn lock() {
-    sync::lock_recursive(LOCK.as_ptr() as u64);
+    sync::lock_recursive(GuestPtr::new(&raw const LOCK as u64));
 }
 fn unlock() {
-    sync::unlock_recursive(LOCK.as_ptr() as u64);
+    sync::unlock_recursive(GuestPtr::new(&raw const LOCK as u64));
 }
 
 const SECTION_QUERY: u32 = 0x1;

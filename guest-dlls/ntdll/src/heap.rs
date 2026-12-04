@@ -9,11 +9,12 @@
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use guest_common::field;
 use nt_types::memory::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_EXECUTE_READWRITE, PAGE_READWRITE};
 use nt_types::{Handle, NtStatus};
-use rtl::heap::{self, Heap, Memory};
+use rtl::heap::{self, Heap, Memory, RecursiveLock};
 
-use crate::ptr::{self, addr_of};
+use crate::ptr::{self, GuestPtr, addr_of};
 use crate::{stubs, sync};
 
 /// Most heaps a process can have at once.
@@ -71,6 +72,11 @@ pub(crate) fn process_heap() -> u64 {
     ptr::read_u64(crate::peb() + nt_types::layout::peb::PROCESS_HEAP as u64)
 }
 
+/// The heap's lock, in its header.
+fn lock_of(heap: Heap) -> GuestPtr<RecursiveLock> {
+    GuestPtr::new(heap.lock_word())
+}
+
 /// Run `f` under heap `h`'s lock, unless `flags` or the heap say not to
 /// serialize, or `h` is not a heap (then `f` fails on its own).
 fn locked<R>(h: u64, flags: u32, f: impl FnOnce() -> R) -> R {
@@ -78,9 +84,9 @@ fn locked<R>(h: u64, flags: u32, f: impl FnOnce() -> R) -> R {
     if !heap.valid(&Guest) || !heap.serialized(&Guest, flags) {
         return f();
     }
-    sync::lock_recursive(heap.lock_word());
+    sync::lock_recursive(lock_of(heap));
     let r = f();
-    sync::unlock_recursive(heap.lock_word());
+    sync::unlock_recursive(lock_of(heap));
     r
 }
 
@@ -199,33 +205,64 @@ const CACHE_BATCH: u64 = 8;
 /// thread that frees much more than it allocates gives the rest back.
 const CACHE_BUDGET: u64 = 64 << 10;
 /// The small classes, by index (2 to 64 are used).
-const CACHE_CLASSES: u64 = 65;
-/// A cache: the heap, the bytes it holds, then a head and a count per class.
-const CACHE_SIZE: u64 = 16 + 16 * CACHE_CLASSES;
+const CACHE_CLASSES: usize = 65;
 
-/// Where class `class`'s head and count are in cache `c`.
-fn cache_list(c: u64, class: u64) -> (u64, u64) {
-    (c + 16 + 16 * class, c + 24 + 16 * class)
+/// A class of a thread's cache: its first cached block (the blocks link
+/// through [`Heap::link_word`]) and how many it holds.
+#[repr(C)]
+struct CacheClass {
+    head: u64,
+    count: u64,
+}
+
+nt_types::assert_layout!(CacheClass, size = 16, no_padding, {
+    head: 0,
+    count: 8,
+});
+
+/// A thread's cache: the heap, the bytes it holds, then a head and a count
+/// per class. A process-heap block (made zeroed) a program can see in a
+/// heap walk, so its 1056 bytes stay (D688 rule 3); only its thread
+/// touches it, through field projections.
+#[repr(C)]
+struct HeapCache {
+    heap: u64,
+    held: u64,
+    classes: [CacheClass; CACHE_CLASSES],
+}
+
+nt_types::assert_layout!(HeapCache, size = 1056, no_padding, {
+    heap: 0,
+    held: 8,
+    classes: 16,
+});
+
+type CachePtr = GuestPtr<HeapCache>;
+
+/// Class `class` (below [`CACHE_CLASSES`]) of cache `c`.
+fn class_in(c: CachePtr, class: usize) -> GuestPtr<CacheClass> {
+    field!(c, HeapCache.classes).cast::<CacheClass>().add(class)
 }
 
 fn cache_slot() -> u64 {
     ptr::teb() + nt_types::layout::teb::HEAP_CACHE as u64
 }
 
-/// The calling thread's cache of heap `h`, made at its first use; 0 when
+/// The calling thread's cache of heap `h`, made at its first use; NULL when
 /// `h` is not the process heap or a cache cannot be made.
-fn cache_of(h: u64) -> u64 {
+fn cache_of(h: u64) -> CachePtr {
     if h == 0 || h != process_heap() {
-        return 0;
+        return CachePtr::null();
     }
     let c = ptr::read_u64(cache_slot());
     if c != 0 {
-        return c;
+        return CachePtr::new(c);
     }
-    let c = locked(h, 0, || Heap(h).alloc(&mut Guest, heap::HEAP_ZERO_MEMORY, CACHE_SIZE)).unwrap_or(0);
-    if c != 0 {
-        ptr::write_u64(c, h);
-        ptr::write_u64(cache_slot(), c);
+    let c = locked(h, 0, || Heap(h).alloc(&mut Guest, heap::HEAP_ZERO_MEMORY, size_of::<HeapCache>() as u64))
+        .map_or(CachePtr::null(), CachePtr::new);
+    if !c.is_null() {
+        field!(c, HeapCache.heap).write(h);
+        ptr::write_u64(cache_slot(), c.addr());
     }
     c
 }
@@ -240,24 +277,26 @@ fn cache_alloc(h: u64, flags: u32, size: u64) -> Option<u64> {
     }
     let class = Heap::cache_class(size)?;
     let c = cache_of(h);
-    if c == 0 {
+    if c.is_null() {
         return None;
     }
-    let (head_at, count_at) = cache_list(c, class as u64);
+    let k = class_in(c, class);
+    let (head_at, count_at, held) =
+        (field!(k, CacheClass.head), field!(k, CacheClass.count), field!(c, HeapCache.held));
     let bytes = Heap::class_bytes(class);
-    let mut head = ptr::read_u64(head_at);
+    let mut head = head_at.read();
     if head == 0 {
         let (taken, n) = locked(h, 0, || Heap(h).cache_take(&mut Guest, class, CACHE_BATCH));
         if n == 0 {
             return None;
         }
         head = taken;
-        ptr::write_u64(count_at, n);
-        ptr::write_u64(c + 8, ptr::read_u64(c + 8) + n * bytes);
+        count_at.write(n);
+        held.write(held.read() + n * bytes);
     }
-    ptr::write_u64(head_at, ptr::read_u64(head + 16));
-    ptr::write_u64(count_at, ptr::read_u64(count_at) - 1);
-    ptr::write_u64(c + 8, ptr::read_u64(c + 8) - bytes);
+    head_at.write(ptr::read_u64(Heap::link_word(head)));
+    count_at.write(count_at.read() - 1);
+    held.write(held.read() - bytes);
     Some(Heap(h).cached_to_busy(&mut Guest, head, flags, size))
 }
 
@@ -270,15 +309,17 @@ fn cache_free(h: u64, p: u64) -> bool {
         return false;
     }
     let c = cache_of(h);
-    if c == 0 {
+    if c.is_null() {
         return false;
     }
     let Some((block, busy)) = Heap(h).cacheable(&Guest, p) else { return false };
     let class = Heap::class_of_tag(busy);
     let bytes = Heap::class_bytes(class);
-    let (head_at, count_at) = cache_list(c, class as u64);
-    let mut count = ptr::read_u64(count_at);
-    let mut held = ptr::read_u64(c + 8);
+    let k = class_in(c, class);
+    let (head_at, count_at, held_at) =
+        (field!(k, CacheClass.head), field!(k, CacheClass.count), field!(c, HeapCache.held));
+    let mut count = count_at.read();
+    let mut held = held_at.read();
     if count >= CACHE_CAP || held + bytes > CACHE_BUDGET {
         // Full, or over the budget: a batch of this class goes back first;
         // with none of this class to give, the block goes the locked way.
@@ -286,25 +327,26 @@ fn cache_free(h: u64, p: u64) -> bool {
             return false;
         }
         let n = count.min(CACHE_BATCH);
-        let rest = locked(h, 0, || Heap(h).cache_give(&mut Guest, ptr::read_u64(head_at), n));
-        ptr::write_u64(head_at, rest);
+        let rest = locked(h, 0, || Heap(h).cache_give(&mut Guest, head_at.read(), n));
+        head_at.write(rest);
         count -= n;
         held -= n * bytes;
         if held + bytes > CACHE_BUDGET {
-            ptr::write_u64(count_at, count);
-            ptr::write_u64(c + 8, held);
+            count_at.write(count);
+            held_at.write(held);
             return false;
         }
     }
-    if !ptr::cas_u64(block + 8, busy, Heap::cached_tag(busy)) {
-        ptr::write_u64(count_at, count);
-        ptr::write_u64(c + 8, held);
+    if !ptr::cas_u64(Heap::tag_word(block), busy, Heap::cached_tag(busy)) {
+        count_at.write(count);
+        held_at.write(held);
         return false;
     }
-    ptr::write_u64(p, ptr::read_u64(head_at));
-    ptr::write_u64(head_at, block);
-    ptr::write_u64(count_at, count + 1);
-    ptr::write_u64(c + 8, held + bytes);
+    // `p` is the block's first user word: its link in the cache.
+    ptr::write_u64(Heap::link_word(block), head_at.read());
+    head_at.write(block);
+    count_at.write(count + 1);
+    held_at.write(held + bytes);
     true
 }
 
@@ -312,18 +354,18 @@ fn cache_free(h: u64, p: u64) -> bool {
 /// memory: when the thread exits (after its DLL detach notifications and
 /// FLS callbacks, which may still free).
 pub(crate) fn cache_flush() {
-    let c = ptr::read_u64(cache_slot());
-    if c == 0 {
+    let c = CachePtr::new(ptr::read_u64(cache_slot()));
+    if c.is_null() {
         return;
     }
-    let h = ptr::read_u64(c);
+    let h = field!(c, HeapCache.heap).read();
     ptr::write_u64(cache_slot(), 0);
     locked(h, 0, || {
         for class in 0..CACHE_CLASSES {
-            let head = ptr::read_u64(cache_list(c, class).0);
+            let head = field!(class_in(c, class), CacheClass.head).read();
             Heap(h).cache_give(&mut Guest, head, u64::MAX);
         }
-        Heap(h).free(&mut Guest, c)
+        Heap(h).free(&mut Guest, c.addr())
     });
 }
 
@@ -355,7 +397,7 @@ pub extern "system" fn RtlLockHeap(h: u64) -> u8 {
         return 0;
     }
     if heap.serialized(&Guest, 0) {
-        sync::lock_recursive(heap.lock_word());
+        sync::lock_recursive(lock_of(heap));
     }
     1
 }
@@ -367,7 +409,7 @@ pub extern "system" fn RtlUnlockHeap(h: u64) -> u8 {
     if !heap.valid(&Guest) {
         return 0;
     }
-    (!heap.serialized(&Guest, 0) || sync::unlock_recursive(heap.lock_word())) as u8
+    (!heap.serialized(&Guest, 0) || sync::unlock_recursive(lock_of(heap))) as u8
 }
 
 /// `ULONG RtlGetProcessHeaps(ULONG NumberOfHeaps, PVOID *ProcessHeaps)`: the
@@ -377,7 +419,7 @@ pub extern "system" fn RtlGetProcessHeaps(count: u32, out: u64) -> u32 {
     let mut n = 0u32;
     for h in HEAPS.iter().map(|s| s.load(Ordering::Acquire)).filter(|&h| h > CLAIMED) {
         if n < count {
-            ptr::write_u64(out + 8 * n as u64, h);
+            GuestPtr::<u64>::new(out).add(n as usize).write(h);
         }
         n += 1;
     }

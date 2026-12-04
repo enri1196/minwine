@@ -21,6 +21,33 @@
 //! room for a lock (two words, [`Heap::lock_word`]); ntdll takes it around
 //! every operation unless `HEAP_NO_SERIALIZE` says not to (M6, D73).
 
+use core::sync::atomic::AtomicU64;
+
+/// A recursive lock in two words (ntdll's `sync::lock_recursive`): the
+/// owner's thread id, with bit 0 set while threads wait, then the
+/// recursion count. The heap header holds one at `H_LOCK`
+/// ([`Heap::lock_word`]); ntdll's FLS and resource-satellite locks are
+/// statics of it. ntdll reaches its words only through their addresses,
+/// with atomics (the step 7 audit's §D unit 11).
+#[repr(C)]
+#[derive(Debug, Default)]
+pub struct RecursiveLock {
+    pub owner: AtomicU64,
+    pub count: AtomicU64,
+}
+
+nt_types::assert_layout!(RecursiveLock, size = 16, no_padding, {
+    owner: 0,
+    count: 8,
+});
+
+impl RecursiveLock {
+    /// Free: no owner, no recursion.
+    pub const fn new() -> RecursiveLock {
+        RecursiveLock { owner: AtomicU64::new(0), count: AtomicU64::new(0) }
+    }
+}
+
 /// Guest memory and address space, as the heap uses them.
 pub trait Memory {
     fn read_u64(&self, addr: u64) -> u64;
@@ -80,9 +107,10 @@ const H_LARGE: u64 = 48;
 /// How far blocks were carved in the first segment, once a later one is
 /// current (the current segment's is `H_BUMP`).
 const H_FIRST_USED: u64 = 56;
-/// The heap lock: the owner and the recursion count (ntdll's).
+/// The heap lock: a [`RecursiveLock`] (ntdll's).
 const H_LOCK: u64 = 64;
 const H_FREE: u64 = 80;
+const _: () = assert!(H_LOCK + size_of::<RecursiveLock>() as u64 == H_FREE, "the heap lock fills 64 to 80");
 /// The layout sequence (D393): odd while the segment list or the current
 /// segment changes, so [`Heap::cacheable`] can check ownership without the
 /// lock.
@@ -157,9 +185,23 @@ pub fn create<M: Memory>(m: &mut M, flags: u32, reserve: u64) -> Option<Heap> {
 impl Heap {
     /// Does `self` point at a heap? Checked before every operation, so a
     /// bad heap handle fails instead of corrupting memory.
-    /// The two words of the heap's lock.
+    /// The address of the heap's [`RecursiveLock`].
     pub fn lock_word(self) -> u64 {
         self.0 + H_LOCK
+    }
+
+    /// The address of the tag of the block whose header is at `block`: the
+    /// header's second word, after the requested size. A thread cache swaps
+    /// it atomically (D393).
+    pub fn tag_word(block: u64) -> u64 {
+        block + 8
+    }
+
+    /// The address of the link of the cached block whose header is at
+    /// `block`: its first user word, after the header, which links a
+    /// thread cache's list (D393).
+    pub fn link_word(block: u64) -> u64 {
+        block + HEADER
     }
 
     /// Must an operation with `flags` take the heap's lock? Not if the heap
@@ -657,7 +699,7 @@ mod tests {
         let mut b = head;
         while b != 0 {
             blocks.push(b);
-            b = m.read_u64(b + HEADER);
+            b = m.read_u64(Heap::link_word(b));
         }
         assert_eq!(blocks.len(), 4);
         assert!(blocks.contains(&(freed - HEADER)), "the free list first");
@@ -677,7 +719,10 @@ mod tests {
         assert_eq!(m.read_u64(p), 0, "zeroed");
         let (block, t) = h.cacheable(&m, p).unwrap();
         assert_eq!((block, Heap::class_of_tag(t)), (blocks[0], class));
-        m.write_u64(block + 8, Heap::cached_tag(t));
+        // ntdll's cache reaches the tag and the link through the accessors.
+        assert_eq!(m.read_u64(Heap::tag_word(block)), t);
+        assert_eq!(Heap::link_word(block), p, "the link is the first user word");
+        m.write_u64(Heap::tag_word(block), Heap::cached_tag(t));
         assert!(!h.free(&mut m, p), "taken by a cache: no longer busy");
         // Given back: on the free list, reused by the locked path.
         let rest = h.cache_give(&mut m, blocks[1], 3);

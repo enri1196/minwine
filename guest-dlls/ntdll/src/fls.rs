@@ -10,15 +10,35 @@
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use guest_common::field;
 use nt_types::NtStatus;
 use nt_types::layout::teb;
+use rtl::heap::RecursiveLock;
 
 use crate::heap::HeapBlock;
-use crate::ptr::{self, read_u64, write_u64};
+use crate::ptr::{self, GuestPtr, GuestSlice, read_u64, write_u64};
 use crate::sync;
 
 /// `FLS_MAXIMUM_AVAILABLE` (10.0.19045).
 pub const FLS_SLOTS: usize = 4080;
+
+/// A thread's values, one per index: a process-heap block (made zeroed)
+/// behind `TEB.FlsData`, whose size a program can see in a heap walk
+/// (D688 rule 3). `RtlFlsFree` clears an index in every thread's array, so
+/// it is reached only through element projections (D688 rule 1).
+#[repr(C)]
+struct FlsArray {
+    values: [u64; FLS_SLOTS],
+}
+
+nt_types::assert_layout!(FlsArray, size = 32640, no_padding, {
+    values: 0,
+});
+
+/// The values of the array at `d` (a thread's `FlsData`).
+fn values(d: u64) -> GuestSlice<u64> {
+    GuestSlice::from(field!(GuestPtr::<FlsArray>::new(d), FlsArray.values))
+}
 
 /// Per index: 0 free, else [`IN_USE`] with the callback (0 for none) in the
 /// low bits.
@@ -33,14 +53,14 @@ const IN_USE: u64 = 1 << 63;
 const MAX_ARRAYS: usize = 1024;
 static ARRAYS: [AtomicU64; MAX_ARRAYS] = [const { AtomicU64::new(0) }; MAX_ARRAYS];
 /// Guards `ARRAYS` and clearing an index ([`sync::lock_recursive`]).
-static LOCK: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+static LOCK: RecursiveLock = RecursiveLock::new();
 
 fn lock() {
-    sync::lock_recursive(LOCK.as_ptr() as u64);
+    sync::lock_recursive(GuestPtr::new(&raw const LOCK as u64));
 }
 
 fn unlock() {
-    sync::unlock_recursive(LOCK.as_ptr() as u64);
+    sync::unlock_recursive(GuestPtr::new(&raw const LOCK as u64));
 }
 
 /// `RtlProcessFlsData` flags: run the callbacks, free the array.
@@ -58,7 +78,7 @@ fn data(create: bool) -> Option<u64> {
     if d != 0 || !create {
         return (d != 0).then_some(d);
     }
-    let array = HeapBlock::new_zeroed(8 * FLS_SLOTS as u64)?;
+    let array = HeapBlock::new_zeroed(size_of::<FlsArray>() as u64)?;
     let d = array.addr();
     lock();
     let listed = ARRAYS.iter().any(|a| a.compare_exchange(0, d, Ordering::AcqRel, Ordering::Relaxed).is_ok());
@@ -98,8 +118,9 @@ pub extern "system" fn RtlFlsFree(i: u32) -> u32 {
         if d == 0 {
             continue;
         }
-        let v = read_u64(d + 8 * i as u64);
-        write_u64(d + 8 * i as u64, 0);
+        let values = values(d);
+        let v = values.get(i as usize);
+        values.set(i as usize, 0);
         if v != 0 && cb != 0 {
             ptr::call1(cb, v);
         }
@@ -114,7 +135,7 @@ pub extern "system" fn RtlFlsGetValue(i: u32, value: u64) -> u32 {
     if !valid(i) {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
-    ptr::write_u64(value, data(false).map_or(0, |d| read_u64(d + 8 * i as u64)));
+    ptr::write_u64(value, data(false).map_or(0, |d| values(d).get(i as usize)));
     NtStatus::SUCCESS.to_raw()
 }
 
@@ -126,7 +147,7 @@ pub extern "system" fn RtlFlsSetValue(i: u32, value: u64) -> u32 {
     }
     match data(true) {
         Some(d) => {
-            write_u64(d + 8 * i as u64, value);
+            values(d).set(i as usize, value);
             NtStatus::SUCCESS.to_raw()
         }
         None => NtStatus::NO_MEMORY.to_raw(),
@@ -141,11 +162,12 @@ pub extern "system" fn RtlProcessFlsData(d: u64, flags: u32) {
         return;
     }
     if flags & FLS_RUN_CALLBACKS != 0 {
+        let values = values(d);
         for (i, f) in CALLBACKS.iter().enumerate() {
             let cb = f.load(Ordering::Acquire) & !IN_USE;
-            let v = read_u64(d + 8 * i as u64);
+            let v = values.get(i);
             if v != 0 {
-                write_u64(d + 8 * i as u64, 0);
+                values.set(i, 0);
                 if cb != 0 {
                     ptr::call1(cb, v);
                 }

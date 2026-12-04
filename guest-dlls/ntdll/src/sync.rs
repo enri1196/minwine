@@ -16,11 +16,14 @@
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
+use guest_common::field;
 use nt_types::NtStatus;
 use nt_types::layout::teb;
+use rtl::heap::RecursiveLock;
 
 use crate::ptr::{
-    self, addr_of, cas_u32, cas_u64, fetch_add_u64, load_u32, load_u64, store_u32, store_u64, store_u64_release,
+    self, GuestPtr, GuestSlice, addr_of, cas_u32, cas_u64, fetch_add_u64, load_u32, load_u64, store_u32, store_u64,
+    store_u64_release,
 };
 use crate::stubs;
 
@@ -82,42 +85,67 @@ pub(crate) fn discard_terminated_waiters() {
     }
 }
 
-/// A waiter's node: five words on its stack. `NEXT` and `PREV` link the
-/// bucket's list; `WOKEN` is set by the waker, after which the node is
-/// the waiter's again.
-const N_ADDRESS: u64 = 0;
-const N_TID: u64 = 8;
-const N_NEXT: u64 = 16;
-const N_PREV: u64 = 24;
-const N_WOKEN: u64 = 32;
+/// A waiter's node: five words on its stack. `next` and `prev` link the
+/// bucket's list (by address; the bucket's `head` is the first one's);
+/// `woken` is set by the waker, after which the node is the waiter's
+/// again. Wakers on other threads read and write it, so it is reached only
+/// through field projections (D688 rule 1), each word with the atomic call
+/// it had before.
+#[repr(C)]
+#[derive(Default)]
+struct WaitNode {
+    address: u64,
+    tid: u64,
+    next: u64,
+    prev: u64,
+    woken: u64,
+}
+
+nt_types::assert_layout!(WaitNode, size = 40, no_padding, {
+    address: 0,
+    tid: 8,
+    next: 16,
+    prev: 24,
+    woken: 32,
+});
+
+type NodePtr = GuestPtr<WaitNode>;
+
+fn next_of(node: NodePtr) -> u64 {
+    field!(node, WaitNode.next).addr()
+}
+
+fn prev_of(node: NodePtr) -> u64 {
+    field!(node, WaitNode.prev).addr()
+}
 
 /// Append `node` to the bucket's list (FIFO). Under the bucket lock.
-fn link(b: &Bucket, node: u64) {
-    store_u64(node + N_NEXT, 0);
+fn link(b: &Bucket, node: NodePtr) {
+    store_u64(next_of(node), 0);
     let head = b.head.load(Ordering::Relaxed);
     if head == 0 {
-        store_u64(node + N_PREV, 0);
-        b.head.store(node, Ordering::Relaxed);
+        store_u64(prev_of(node), 0);
+        b.head.store(node.addr(), Ordering::Relaxed);
         return;
     }
-    let mut last = head;
-    while load_u64(last + N_NEXT) != 0 {
-        last = load_u64(last + N_NEXT);
+    let mut last = NodePtr::new(head);
+    while load_u64(next_of(last)) != 0 {
+        last = NodePtr::new(load_u64(next_of(last)));
     }
-    store_u64(last + N_NEXT, node);
-    store_u64(node + N_PREV, last);
+    store_u64(next_of(last), node.addr());
+    store_u64(prev_of(node), last.addr());
 }
 
 /// Remove `node` from the bucket's list. Under the bucket lock.
-fn unlink(b: &Bucket, node: u64) {
-    let (next, prev) = (load_u64(node + N_NEXT), load_u64(node + N_PREV));
+fn unlink(b: &Bucket, node: NodePtr) {
+    let (next, prev) = (load_u64(next_of(node)), load_u64(prev_of(node)));
     if prev == 0 {
         b.head.store(next, Ordering::Relaxed);
     } else {
-        store_u64(prev + N_NEXT, next);
+        store_u64(next_of(NodePtr::new(prev)), next);
     }
     if next != 0 {
-        store_u64(next + N_PREV, prev);
+        store_u64(prev_of(NodePtr::new(next)), prev);
     }
 }
 
@@ -140,16 +168,19 @@ pub extern "system" fn RtlWaitOnAddress(address: u64, compare: u64, size: u64, t
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
     let b = Bucket::of(address);
-    let mut node = [0u64; 5];
-    let n = addr_of(&mut node);
+    let mut node = WaitNode::default();
+    // Wakers reach the node through its address: from here on it is
+    // reached only through `n`.
+    let n = NodePtr::of(&mut node);
+    let woken_at = field!(n, WaitNode.woken).addr();
     b.lock();
     if !same(address, compare, size) {
         b.unlock();
         return NtStatus::SUCCESS.to_raw();
     }
-    store_u64(n + N_ADDRESS, address);
-    store_u64(n + N_TID, thread_id());
-    store_u64(n + N_WOKEN, 0);
+    store_u64(field!(n, WaitNode.address).addr(), address);
+    store_u64(field!(n, WaitNode.tid).addr(), thread_id());
+    store_u64(woken_at, 0);
     link(b, n);
     b.unlock();
     // An alert already pending on the thread's word needs no gateway call
@@ -159,11 +190,11 @@ pub extern "system" fn RtlWaitOnAddress(address: u64, compare: u64, size: u64, t
     } else {
         stubs::NtWaitForAlertByThreadId(address, timeout)
     };
-    if load_u64(n + N_WOKEN) != 0 {
+    if load_u64(woken_at) != 0 {
         return NtStatus::SUCCESS.to_raw();
     }
     b.lock();
-    let woken = load_u64(n + N_WOKEN) != 0;
+    let woken = load_u64(woken_at) != 0;
     if !woken {
         unlink(b, n);
     }
@@ -182,17 +213,17 @@ fn wake(address: u64, all: bool) {
 /// Unlink the first waiter on `address` and mark it woken, under the bucket
 /// lock; its thread id, or 0 if there was none. Guest thread ids are never 0.
 fn take_waiter(b: &Bucket, address: u64) -> u64 {
-    let mut at = b.head.load(Ordering::Relaxed);
-    while at != 0 {
-        let next = load_u64(at + N_NEXT);
-        if load_u64(at + N_ADDRESS) == address {
+    let mut at = NodePtr::new(b.head.load(Ordering::Relaxed));
+    while !at.is_null() {
+        let next = load_u64(next_of(at));
+        if load_u64(field!(at, WaitNode.address).addr()) == address {
             unlink(b, at);
-            let tid = load_u64(at + N_TID);
+            let tid = load_u64(field!(at, WaitNode.tid).addr());
             // The node is the waiter's again from here: no more access.
-            store_u64(at + N_WOKEN, 1);
+            store_u64(field!(at, WaitNode.woken).addr(), 1);
             return tid;
         }
-        at = next;
+        at = NodePtr::new(next);
     }
     0
 }
@@ -273,17 +304,20 @@ fn wait_u32(word: u64, mut seen: u32) {
 
 // ------------------------------------------------------------ internal locks
 
-/// A recursive lock in two words at `word`: the owner's thread id (bit 0
-/// set while threads wait) and the recursion count. The heap locks.
+/// A [`RecursiveLock`] at `lock`: the owner's thread id (bit 0 set while
+/// threads wait) and the recursion count. The heap locks, and the FLS and
+/// resource-satellite statics. Its words are reached by their fields'
+/// addresses, with the atomics they had before.
 ///
 /// Only the owner reads or writes the count, so its stores need no full
 /// barrier: the acquiring CAS and the releasing swap of the owner word
 /// order them for the next owner.
-pub(crate) fn lock_recursive(word: u64) {
+pub(crate) fn lock_recursive(lock: GuestPtr<RecursiveLock>) {
+    let (word, count) = (field!(lock, RecursiveLock.owner).addr(), field!(lock, RecursiveLock.count).addr());
     let me = thread_id();
     let v = load_u64(word);
     if v & !3 == me {
-        store_u64_release(word + 8, load_u64(word + 8) + 1);
+        store_u64_release(count, load_u64(count) + 1);
         return;
     }
     if !cas_u64(word, 0, me) {
@@ -302,22 +336,23 @@ pub(crate) fn lock_recursive(word: u64) {
             wait_u64(word, v | 1);
         }
     }
-    store_u64_release(word + 8, 1);
+    store_u64_release(count, 1);
 }
 
 /// Release one level of [`lock_recursive`]. False if the caller does not
 /// hold it.
-pub(crate) fn unlock_recursive(word: u64) -> bool {
+pub(crate) fn unlock_recursive(lock: GuestPtr<RecursiveLock>) -> bool {
+    let (word, count_at) = (field!(lock, RecursiveLock.owner).addr(), field!(lock, RecursiveLock.count).addr());
     let me = thread_id();
     if load_u64(word) & !3 != me {
         return false;
     }
-    let count = load_u64(word + 8);
+    let count = load_u64(count_at);
     if count > 1 {
-        store_u64_release(word + 8, count - 1);
+        store_u64_release(count_at, count - 1);
         return true;
     }
-    store_u64_release(word + 8, 0);
+    store_u64_release(count_at, 0);
     if ptr::swap_u64(word, 0) & 1 != 0 {
         RtlWakeAddressSingle(word);
     }
@@ -686,11 +721,30 @@ pub extern "system" fn RtlRunOnceExecuteOnce(once: u64, init: u64, param: u64, c
 
 // ------------------------------------------------------------ barriers
 
-/// An `RTL_BARRIER` (32 bytes): the thread count, the threads still to
-/// arrive, the generation (bumped when the last one arrives).
-const B_TOTAL: u64 = 0;
-const B_LEFT: u64 = 4;
-const B_GENERATION: u64 = 8;
+/// minwine's own barrier, in the program's 32-byte `RTL_BARRIER`
+/// (`SYNCHRONIZATION_BARRIER`): the thread count, the threads still to
+/// arrive, the generation (bumped when the last one arrives), and two words
+/// `RtlInitBarrier` zeroes. These are not phnt's `RTL_BARRIER` fields
+/// (`Barrier`, `LeftBarrier`, `WaitEvent[2]`, `TotalProcessors`, `Spins`):
+/// the structure is opaque to programs, which only allocate its 32 bytes
+/// (the step 7 audit's §D "Surprises"). In the program's memory and shared
+/// by its threads: reached only through field projections (D688 rule 1).
+#[repr(C)]
+struct MinwineBarrier {
+    total: u32,
+    left: u32,
+    generation: u64,
+    zeroed: [u64; 2],
+}
+
+nt_types::assert_layout!(MinwineBarrier, size = 32, no_padding, {
+    total: 0,
+    left: 4,
+    generation: 8,
+    zeroed: 16,
+});
+
+type BarrierPtr = GuestPtr<MinwineBarrier>;
 
 /// `NTSTATUS RtlInitBarrier(PRTL_BARRIER Barrier, ULONG TotalThreads, ULONG SpinCount)`
 #[unsafe(no_mangle)]
@@ -698,11 +752,13 @@ pub extern "system" fn RtlInitBarrier(b: u64, total: u32, _spin: u32) -> u32 {
     if total == 0 {
         return NtStatus::INVALID_PARAMETER_2.to_raw();
     }
-    store_u32(b + B_TOTAL, total);
-    store_u32(b + B_LEFT, total);
-    store_u64(b + B_GENERATION, 0);
-    ptr::write_u64(b + 16, 0);
-    ptr::write_u64(b + 24, 0);
+    let b = BarrierPtr::new(b);
+    store_u32(field!(b, MinwineBarrier.total).addr(), total);
+    store_u32(field!(b, MinwineBarrier.left).addr(), total);
+    store_u64(field!(b, MinwineBarrier.generation).addr(), 0);
+    let zeroed = GuestSlice::from(field!(b, MinwineBarrier.zeroed));
+    zeroed.set(0, 0);
+    zeroed.set(1, 0);
     NtStatus::SUCCESS.to_raw()
 }
 
@@ -710,27 +766,29 @@ pub extern "system" fn RtlInitBarrier(b: u64, total: u32, _spin: u32) -> u32 {
 /// others; TRUE for the last thread to arrive.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlBarrier(b: u64, _flags: u32) -> u8 {
-    let generation = load_u64(b + B_GENERATION);
+    let b = BarrierPtr::new(b);
+    let (left_at, generation_at) = (field!(b, MinwineBarrier.left).addr(), field!(b, MinwineBarrier.generation).addr());
+    let generation = load_u64(generation_at);
     let mut n = 0;
     loop {
-        let left = load_u32(b + B_LEFT);
+        let left = load_u32(left_at);
         if left == 0 {
             // Not initialized, or already deleted: nothing to wait for.
             return 1;
         }
-        if cas_u32(b + B_LEFT, left, left - 1) {
+        if cas_u32(left_at, left, left - 1) {
             if left == 1 {
-                store_u32(b + B_LEFT, load_u32(b + B_TOTAL));
-                fetch_add_u64(b + B_GENERATION, 1);
-                RtlWakeAddressAll(b + B_GENERATION);
+                store_u32(left_at, load_u32(field!(b, MinwineBarrier.total).addr()));
+                fetch_add_u64(generation_at, 1);
+                RtlWakeAddressAll(generation_at);
                 return 1;
             }
             break;
         }
         backoff(&mut n);
     }
-    while load_u64(b + B_GENERATION) == generation {
-        wait_u64(b + B_GENERATION, generation);
+    while load_u64(generation_at) == generation {
+        wait_u64(generation_at, generation);
     }
     0
 }
