@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-04
 - **Milestone:** M8b
-- **Amended by:** —
+- **Amended by:** D690
 - **Superseded by:** —
 
 Recorded for the user's review on 2026-11-04 and accepted for the Task 14

@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-677 entries: 666 active, 11 superseded.
+678 entries: 667 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -192,7 +192,7 @@ is in `claude.md`, section "Decisions".
 | D165 | The Microsoft C++ exception ABI and its runtime contract (M8b Task 13) | active | M8b | — | — | [D165-the-microsoft-c-exception-abi-and-its-runtime-contract-m8b-task-13.md](D165-the-microsoft-c-exception-abi-and-its-runtime-contract-m8b-task-13.md) |
 | D166 | The glslang run's MSVC DLL chain (M8b Task 13) | active | M8b | — | — | [D166-the-glslang-runs-msvc-dll-chain-m8b-task-13.md](D166-the-glslang-runs-msvc-dll-chain-m8b-task-13.md) |
 | D167 | Microsoft-ABI fixtures and the toolchain they need (M8b Task 13) | active | M8b | D622 | — | [D167-microsoft-abi-fixtures-and-the-toolchain-they-need-m8b-task-13.md](D167-microsoft-abi-fixtures-and-the-toolchain-they-need-m8b-task-13.md) |
-| D168 | Building D165: the consolidation frame, catch records and funclet frames (M8b Task 14) | active | M8b | — | — | [D168-building-d165-the-consolidation-frame-catch-records-and-funclet-frames-m8b-task-14.md](D168-building-d165-the-consolidation-frame-catch-records-and-funclet-frames-m8b-task-14.md) |
+| D168 | Building D165: the consolidation frame, catch records and funclet frames (M8b Task 14) | active | M8b | D690 | — | [D168-building-d165-the-consolidation-frame-catch-records-and-funclet-frames-m8b-task-14.md](D168-building-d165-the-consolidation-frame-catch-records-and-funclet-frames-m8b-task-14.md) |
 | D169 | Building msvcp140: the ABI form, the objects and what stays open (M8b Task 14) | active | M8b | — | — | [D169-building-msvcp140-the-abi-form-the-objects-and-what-stays-open-m8b-task-14.md](D169-building-msvcp140-the-abi-form-the-objects-and-what-stays-open-m8b-task-14.md) |
 | D170 | File sections, views and the VA manager (M8b Task 15) | active | M8b | D173, D176, D445 | — | [D170-file-sections-views-and-the-va-manager-m8b-task-15.md](D170-file-sections-views-and-the-va-manager-m8b-task-15.md) |
 | D171 | Implementing D170: the refinements Task 16 needed (M8b Task 16) | active | M8b | — | — | [D171-implementing-d170-the-refinements-task-16-needed-m8b-task-16.md](D171-implementing-d170-the-refinements-task-16-needed-m8b-task-16.md) |
@@ -702,5 +702,6 @@ is in `claude.md`, section "Decisions".
 | D687 | DLL_THREAD_ATTACH runs under a NULL activation frame (native run r6) | active | M9 | — | — | [D687-dll-thread-attach-runs-under-a-null-activation-frame-native-run-r6.md](D687-dll-thread-attach-runs-under-a-null-activation-frame-native-run-r6.md) |
 | D688 | Typed guest memory: the rules of step 7, in guest-dlls and crates (amends D682) | active | M9 | — | — | [D688-typed-guest-memory-the-rules-of-step-7-in-guest-dlls-and-crates.md](D688-typed-guest-memory-the-rules-of-step-7-in-guest-dlls-and-crates.md) |
 | D689 | Typed guest memory for activation contexts and thread start: layouts, readers, guards and unsafe sites | active | M9 | — | — | [D689-typed-guest-memory-for-activation-contexts-and-thread-start-layouts-readers-guards-and-unsafe-sites.md](D689-typed-guest-memory-for-activation-contexts-and-thread-start-layouts-readers-guards-and-unsafe-sites.md) |
+| D690 | Typed guest memory for C++ EH: the vcruntime thread block, consolidation parameters and catch records (amends D168) | active | M9 | — | — | [D690-typed-guest-memory-for-c-eh-the-vcruntime-thread-block-consolidation-parameters-and-catch-records.md](D690-typed-guest-memory-for-c-eh-the-vcruntime-thread-block-consolidation-parameters-and-catch-records.md) |
 
 <!-- index:end -->
