@@ -249,6 +249,22 @@ written first.
    findings went from 3,671 to 2,967, and 33 files are on the deny list.
    Next: kernelbase and kernel32 (§C units 2 to 11) with part 2's pairs.
 
+   **Progress (2026-12-04): kernelbase's and kernel32's units are in**
+   (audit §C units 2 to 11), with part 2's pairs: §H unit 2 (the console
+   request blocks, under the new D692) and §H unit 9 (the registry
+   information classes) change both sides in one commit, and the pipe
+   FSCTL buffers, `FILE_RENAME_INFORMATION`, `SYSTEM_PROCESSOR_INFORMATION`
+   and `MEMORY_BASIC_INFORMATION` moved their host side with them, which
+   retired four more `nt_types::layout` modules and the console's offset
+   modules. kernelbase keeps its private blocks (find handles, the
+   moveable prefix, the attribute list) as `#[repr(C)]` views read by
+   field, since it has no `ptr.rs`. The audit's §C "Done" note lists the
+   commits and what is left (the create_process request for §H unit 11,
+   `SYSTEM_BASIC_INFORMATION` and the TEB/PEB reads for part 2's structs,
+   the strides of U13). `computed-address` findings went from 2,967 to
+   2,727, and 39 files are on the deny list. Next: the CRTs (§E units E2
+   to E9).
+
 Steps 2 to 4 are small and unblock everything else. Step 7 is most of the
 effort.
 

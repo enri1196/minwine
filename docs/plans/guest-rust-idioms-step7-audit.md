@@ -799,6 +799,40 @@ Each unit is one commit; abi structs go into `nt_types::abi` with size/offset as
 15. **U15 bcrypt slice callers** (24 mutable, 21 read-only) and bcrypt `ptr::state`: SecretHeap `Vec` for secrets and answers, fills for wipes, the documented unsafe view for the five bulk cipher paths. Cases: the six m9_bcrypt cases; host tests in `crates/cng`.
 16. **U16 (after every group's callers are gone):** remove `bytes_mut` and `u16_slice_mut` from `guest-common/src/ptr.rs`.
 
+**Done (2026-12-04): units 2 to 11**, with part 2's pairs. One commit per
+unit unless named: 2 `1080d245` (with the pipe FSCTL buffers on nt-layer's
+side); 3 `e9ff2d8a`; 4 `2daa82e4` (`layout::file_rename_information`
+retired, nt-layer's reader moved); 5 `5effabb8`; 6 `a7113d88`
+(`layout::system_processor_information` retired, nt-layer's writer
+moved); 7 `44550250`; 8 `b5f24b85` (with part 2's §H unit 9's
+information classes; `create_path` reads through a `GuestSlice`); 9 D692
+`ecf34666` and `9bccd055` (with part 2's §H unit 2: `screen_info`,
+`read_header`, `input_header` and the `InputRecord` newtype retired); 10
+`0ce8a888` (`layout::memory_basic_information` retired, runtime
+`local.rs` moved; the pool rows were done by §D unit 10); 11 `6fda0913`.
+What is left:
+- **The create_process request** stays on its `cp::` constants, one
+  definition already; typing it is part 2's §H unit 11 and needs a rule 8
+  D entry (writer kernelbase `create.rs`, reader nt-abi
+  `decode_create_process`, outputs written back by runtime `dispatch.rs`).
+- **`SYSTEM_BASIC_INFORMATION`** reads in kernelbase `memory.rs` and
+  `version.rs` (with nt-layer `info.rs`'s writer, §H unit 8), and the TEB,
+  PEB and process-parameter reads (`process.rs`, `thread.rs`,
+  `console.rs`), wait for part 2's structs; `WIN32_FIND_DATAA` in
+  `find.rs` `to_ansi` and `KEY_NAME_INFORMATION` (`name_of`) have no
+  struct yet. nt-layer's other registry classes (NAME, CACHED, FLAGS,
+  VIRTUALIZATION, HANDLE_TAGS) still write `u32le`s; `hivefile.rs` and
+  `security.rs` are format parsing (rule 12).
+- **Element strides** (U13) and the slice callers of U14 and U15 are the
+  rest of these files' `computed-address` findings.
+- **Paths no case runs, migrated as plain fields pinned by literal
+  asserts:** `CreateFile2`, `GlobalMemoryStatus` (non-Ex),
+  `RegQueryMultipleValuesA`, `SetFileInformationByHandle`'s DOS-path
+  rebuild, registry `nt_create`, `CreateConsoleScreenBuffer` and
+  `DeviceIoControl` with a non-NULL `SECURITY_ATTRIBUTES` or `OVERLAPPED`.
+  The console paths are reached only through m9_console's compiled-in
+  probe and nt-layer's host tests.
+
 ### Surprises and questions
 - **`registry.rs:550` (`create_path`) forms `&mut [u16]` over the program's sub-key string** only to read it. That is unsound today (an exclusive reference over memory the program owns and may share) and needs no mutation. It is an early fix, not just migration.
 - **bcrypt bulk paths need the unsafe view.** `key.rs` 688, 704, 721, 845 and 907 run ciphers in place over the program's output buffer of any size. Copy-in/out doubles memory traffic and needs a SecretHeap buffer as large as the data. And `bcrypt/src/ptr.rs::state` (`&'a mut T` over the key/hash object inside the program's `pbKeyObject`) is a fourth unbounded-lifetime function that the plan does not list and the tsv does not show. bcrypt's object layouts (`crates/cng` `field::`/`layout::`) live in program memory, so they cannot become heap owners. They stay `#[repr(C)]` views; needs a ruling.
@@ -1051,7 +1085,8 @@ in `pe_core::image`); 3 `50b10a25`; 4 D689 and `eb3d425a` to `bc2e17f3`
   (nt-layer's writer; kernelbase `registry.rs` and bcrypt `config.rs`,
   `lib.rs` readers: §C U8 with §H); `MEMORY_BASIC_INFORMATION` (runtime
   `local.rs`, kernelbase `memory.rs`); `OSVERSIONINFOEXW` (kernelbase
-  `version.rs`, §C U6); msvcrt's heap-stream `FILE` offset 48 (group E);
+  `version.rs`, §C U6; these three were done by §C U8, U10 and U6);
+  msvcrt's heap-stream `FILE` offset 48 (group E);
   `RUNTIME_FUNCTION` read as `[u32; 3]` until §G unit 3.
 - **Paths no case runs, migrated as plain fields:** the cleanup group's
   cancel callback (`TpObject.cancel_callback`), and kernelbase's
