@@ -1,9 +1,11 @@
 //! D107 locale subset; independent categories and per-thread snapshots (D177).
 use crate::errno::{self, Ptd};
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use crt::abi::MbState;
 use crt::locale::{LconvGeneration, Locale, State};
 use crt::secure::{EILSEQ, EINVAL, ERANGE, Pending, STRUNCATE, Step, TRUNCATE, utf8_step};
-use guest_common::{field, ptr};
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr};
 
 static GLOBAL: AtomicU32 = AtomicU32::new(0);
 static GENERATION: LconvGeneration = LconvGeneration::initial();
@@ -263,16 +265,19 @@ fn state_at(ps: u64, internal: &AtomicU64) -> u64 {
     if ps != 0 { ps } else { internal.as_ptr() as u64 }
 }
 
-/// `mbstate_t` is `{ unsigned long _Wchar; unsigned short _Byte, _State; }`.
+/// `mbstate_t` ([`MbState`]): `_Wchar` and `_Byte` hold the pending
+/// sequence, `_State` is zero.
 fn load_pending(ps: u64) -> Pending {
-    Pending::unpack(ptr::read_u32(ps), ptr::read_u16(ps + 4))
+    let ps = GuestPtr::<MbState>::new(ps);
+    Pending::unpack(field!(ps, MbState.wchar).read(), field!(ps, MbState.byte).read())
 }
 
 fn store_pending(ps: u64, p: Pending) {
+    let ps = GuestPtr::<MbState>::new(ps);
     let (w, n) = p.pack();
-    ptr::write_u32(ps, w);
-    ptr::write_u16(ps + 4, n);
-    ptr::write_u16(ps + 6, 0);
+    field!(ps, MbState.wchar).write(w);
+    field!(ps, MbState.byte).write(n);
+    field!(ps, MbState.state).write(0);
 }
 
 fn mbrtowc_at(out: u64, src: u64, n: u64, ps: u64) -> u64 {

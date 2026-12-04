@@ -150,12 +150,6 @@ pub extern "C" fn _o__except1(flags: u32, op: i32, arg: f64, result: f64, cw: u3
 #[repr(C, align(16))]
 struct Record([u8; crt::math::fpieee::RECORD_SIZE]);
 
-// x64 CONTEXT offsets (winnt.h layout).
-const CONTEXT_MXCSR: u64 = 0x34;
-const CONTEXT_RAX: u64 = 0x78;
-const CONTEXT_RIP: u64 = 0xf8;
-const CONTEXT_FLTSAVE_MXCSR: u64 = 0x100 + 0x18;
-const CONTEXT_XMM0: u64 = 0x1a0;
 const EXCEPTION_CONTINUE_SEARCH: i32 = 0;
 const EXCEPTION_CONTINUE_EXECUTION: i32 = -1;
 
@@ -164,25 +158,35 @@ const EXCEPTION_CONTINUE_EXECUTION: i32 = -1;
 #[unsafe(no_mangle)]
 pub extern "C" fn _fpieee_flt(code: u32, info: u64, handler: u64) -> i32 {
     use crt::math::fpieee::{self, FORMAT_FP32, Source};
+    use guest_common::field;
+    use guest_common::ptr::GuestPtr;
+    use nt_types::abi::{Context, ExceptionPointers, M128A, XmmSaveArea32};
     if info == 0 || handler == 0 {
         return EXCEPTION_CONTINUE_SEARCH;
     }
-    let context = ptr::read_u64(info + 8);
-    if context == 0 {
+    let context = GuestPtr::<Context>::new(field!(GuestPtr::<ExceptionPointers>::new(info), ExceptionPointers.context_record).read());
+    if context.is_null() {
         return EXCEPTION_CONTINUE_SEARCH;
     }
-    let mxcsr = ptr::read_u32(context + CONTEXT_MXCSR);
+    let mxcsr = field!(context, Context.mx_csr).read();
     let Some(cause) = fpieee::cause(code, mxcsr) else { return EXCEPTION_CONTINUE_SEARCH };
-    let rip = ptr::read_u64(context + CONTEXT_RIP);
+    let rip = field!(context, Context.rip).read();
+    // Rax to R15, consecutive in `CONTEXT`.
+    let rax = field!(context, Context.rax);
     let mut gpr = [0u64; 16];
     for (n, value) in gpr.iter_mut().enumerate() {
-        *value = ptr::read_u64(context + CONTEXT_RAX + 8 * n as u64);
+        *value = rax.add(n).read();
     }
     let mut fetch = |address: u64| Some(ptr::read_u8(address));
     let Some(instruction) = fpieee::decode(&mut fetch, rip, &gpr) else { return EXCEPTION_CONTINUE_SEARCH };
+    let flt_save = field!(context, Context.flt_save);
+    // `Xmm<register>`'s low lane.
+    let xmm = |register: u8| -> GuestPtr<M128A> {
+        field!(flt_save, XmmSaveArea32.xmm_registers).cast::<M128A>().add(usize::from(register))
+    };
     let lane = |register: u8, format: u32| {
-        let at = context + CONTEXT_XMM0 + 16 * u64::from(register);
-        if format == FORMAT_FP32 { u64::from(ptr::read_u32(at)) } else { ptr::read_u64(at) }
+        let at = xmm(register);
+        if format == FORMAT_FP32 { u64::from(at.cast::<u32>().read()) } else { at.cast::<u64>().read() }
     };
     let destination = lane(instruction.dest, instruction.source_format);
     let source = match instruction.source {
@@ -194,16 +198,18 @@ pub extern "C" fn _fpieee_flt(code: u32, info: u64, handler: u64) -> i32 {
     let answer = ptr::call1(handler, &mut record as *mut Record as u64) as i32;
     if answer == EXCEPTION_CONTINUE_EXECUTION {
         let value = fpieee::result(&instruction, &record.0);
-        let at = context + CONTEXT_XMM0 + 16 * u64::from(instruction.dest);
+        let at = xmm(instruction.dest);
         if instruction.result_format == FORMAT_FP32 {
-            ptr::write_u32(at, value as u32)
+            at.cast::<u32>().write(value as u32)
         } else {
-            ptr::write_u64(at, value)
+            at.cast::<u64>().write(value)
         };
         let clear = !fpieee::to_mxcsr(cause);
-        ptr::write_u32(context + CONTEXT_MXCSR, ptr::read_u32(context + CONTEXT_MXCSR) & clear);
-        ptr::write_u32(context + CONTEXT_FLTSAVE_MXCSR, ptr::read_u32(context + CONTEXT_FLTSAVE_MXCSR) & clear);
-        ptr::write_u64(context + CONTEXT_RIP, rip.wrapping_add(instruction.length));
+        let mx_csr = field!(context, Context.mx_csr);
+        mx_csr.write(mx_csr.read() & clear);
+        let flt_mx_csr = field!(flt_save, XmmSaveArea32.mx_csr);
+        flt_mx_csr.write(flt_mx_csr.read() & clear);
+        field!(context, Context.rip).write(rip.wrapping_add(instruction.length));
     }
     answer
 }

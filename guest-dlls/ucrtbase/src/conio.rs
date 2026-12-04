@@ -31,7 +31,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use crt::conio::{self as logic, EOF, Fifo, LineCall, Lines, NARROW_DEPTH, WEOF, WIDE_DEPTH};
 use crt::printf::{self, Config, Error, Out, Unit};
 use crt::scanf::{self, Scan};
-use guest_common::ptr;
+use guest_common::ptr::{self, GuestPtr};
 use guest_common::sync::CriticalSectionStorage;
 
 use crate::errno::{self, EBADF, EILSEQ, EINVAL, State};
@@ -884,9 +884,9 @@ fn cgets_legacy(state: State, buf: u64, wide: bool) -> u64 {
         return 0;
     }
     if wide {
-        ptr::write_u16(buf + 2, n as u16);
+        GuestPtr::<u16>::new(buf).add(1).write(n as u16);
     } else {
-        ptr::write_u8(buf + 1, n as u8);
+        GuestPtr::<u8>::new(buf).add(1).write(n as u8);
     }
     buf + 2 * unit
 }

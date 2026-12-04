@@ -38,6 +38,7 @@
 //! `exports.def` aliases.
 
 use guest_common::ptr;
+use nt_types::abi::{SecurityAttributes, StartupInfoW};
 
 use crate::errno::{self, EBADF, ECHILD, EMFILE, ENOMEM, State};
 use crate::imports::{
@@ -271,19 +272,19 @@ fn create(
     mode: i32,
     std: Option<&[u64; 3]>,
 ) -> Result<(u64, u64), u32> {
-    // STARTUPINFOW (104 bytes): cb, dwFlags at 60, cbReserved2 at 66,
-    // lpReserved2 at 72, hStdInput, hStdOutput and hStdError at 80.
-    let mut si = [0u64; 13];
-    let s = ptr::addr_of(&mut si);
-    ptr::write_u32(s, 104);
-    ptr::write_u16(s + 66, table.1);
-    ptr::write_u64(s + 72, table.0);
-    if let Some(h) = std {
-        ptr::write_u32(s + 60, STARTF_USESTDHANDLES);
-        for (i, &v) in h.iter().enumerate() {
-            ptr::write_u64(s + 80 + 8 * i as u64, v);
-        }
+    let mut si = StartupInfoW {
+        cb: size_of::<StartupInfoW>() as u32,
+        cb_reserved2: table.1,
+        reserved2: table.0,
+        ..StartupInfoW::default()
+    };
+    if let Some(&[input, output, error]) = std {
+        si.flags = STARTF_USESTDHANDLES;
+        si.std_input = input;
+        si.std_output = output;
+        si.std_error = error;
     }
+    let s = ptr::addr_of(&mut si);
     let mut pi = [0u64; 3];
     let mut flags = 0;
     if block != 0 {
@@ -641,8 +642,11 @@ fn pipe(state: State, pfds: u64, size: u32, textmode: i32) -> i32 {
     ptr::write_u32(pfds + 4, u32::MAX);
     let Some(mode) = spawn::pipe_mode(textmode) else { return invalid::fail_in(state, -1) };
     let text = mode.text.unwrap_or(startup::fmode() & lowio::O_BINARY == 0);
-    // SECURITY_ATTRIBUTES: nLength, lpSecurityDescriptor, bInheritHandle.
-    let mut sa = [24u64, 0, u64::from(mode.inherit)];
+    let mut sa = SecurityAttributes {
+        length: size_of::<SecurityAttributes>() as u32,
+        inherit_handle: u32::from(mode.inherit),
+        ..SecurityAttributes::default()
+    };
     let (mut r, mut w) = (0u64, 0u64);
     if CreatePipe(ptr::addr_of(&mut r), ptr::addr_of(&mut w), ptr::addr_of(&mut sa), size) == 0 {
         lowio::set_os_error_in(state, GetLastError());

@@ -8,7 +8,8 @@
 //! (`_beginthreadex`) or `_endthread` (`_beginthread`), which closes the
 //! thread's handle, as Microsoft documents ("_beginthread, _beginthreadex").
 
-use guest_common::{field, ptr};
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr};
 
 use crate::errno::{self, EINVAL, Ptd};
 use crate::imports::{CloseHandle, CreateThread, ExitThread, GetLastError, ResumeThread};
@@ -18,23 +19,30 @@ use crate::{heap, invalid, lowio};
 const CREATE_SUSPENDED: u32 = 0x4;
 /// The start block: the function, its argument and, for `_beginthread`,
 /// the thread's handle (0 for `_beginthreadex`), freed by the start routine.
-const FUNC: u64 = 0;
-const ARG: u64 = 8;
-const HANDLE: u64 = 16;
-const BLOCK: u64 = 24;
+/// A zeroed 24-byte process-heap block (D688 rule 3).
+#[repr(C)]
+struct ThreadStart {
+    func: u64,
+    arg: u64,
+    handle: u64,
+}
+
+// Today's offsets (the former `FUNC`, `ARG`, `HANDLE` and `BLOCK`).
+nt_types::assert_layout!(ThreadStart, size = 24, no_padding, { func: 0, arg: 8, handle: 16 });
 
 /// A start block for `func` and `arg`, or 0 with `ENOMEM`.
 fn new_block(func: u64, arg: u64) -> u64 {
-    let b = heap::alloc(BLOCK, true);
-    if b != 0 {
-        ptr::write_u64(b + FUNC, func);
-        ptr::write_u64(b + ARG, arg);
+    let b = GuestPtr::<ThreadStart>::new(heap::alloc(size_of::<ThreadStart>() as u64, true));
+    if !b.is_null() {
+        field!(b, ThreadStart.func).write(func);
+        field!(b, ThreadStart.arg).write(arg);
     }
-    b
+    b.addr()
 }
 
 extern "system" fn start_ex(block: u64) -> u32 {
-    let (func, arg) = (ptr::read_u64(block + FUNC), ptr::read_u64(block + ARG));
+    let b = GuestPtr::<ThreadStart>::new(block);
+    let (func, arg) = (field!(b, ThreadStart.func).read(), field!(b, ThreadStart.arg).read());
     heap::release(block);
     // `unsigned (__stdcall *)(void *)`: on x64 one convention.
     let code = ptr::call1(func, arg) as u32;
@@ -42,7 +50,9 @@ extern "system" fn start_ex(block: u64) -> u32 {
 }
 
 extern "system" fn start_plain(block: u64) -> u32 {
-    let (func, arg, h) = (ptr::read_u64(block + FUNC), ptr::read_u64(block + ARG), ptr::read_u64(block + HANDLE));
+    let b = GuestPtr::<ThreadStart>::new(block);
+    let (func, arg, h) =
+        (field!(b, ThreadStart.func).read(), field!(b, ThreadStart.arg).read(), field!(b, ThreadStart.handle).read());
     heap::release(block);
     field!(errno::ptd(), Ptd.thread_handle).write(h);
     ptr::call1(func, arg);
@@ -104,7 +114,7 @@ pub extern "C" fn _beginthread(start: u64, stack_size: u32, arg: u64) -> u64 {
         heap::release(block);
         return u64::MAX;
     }
-    ptr::write_u64(block + HANDLE, h);
+    field!(GuestPtr::<ThreadStart>::new(block), ThreadStart.handle).write(h);
     if ResumeThread(h) == u32::MAX {
         // Not started: nothing else holds the block or the handle.
         lowio::set_os_error(GetLastError());

@@ -4,6 +4,7 @@
 
 use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 
+use crt::abi::OnexitTable;
 use crt::argv::{self, ArgSink};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
@@ -721,12 +722,16 @@ pub extern "C" fn _configthreadlocale(kind: i32) -> i32 {
 
 // --------------------------------------------------------- onexit tables
 
-/// `_onexit_table_t`: first, last, end.
-pub static EXE_ATEXIT: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
-pub static EXE_QUICK_EXIT: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
+/// ucrtbase's own `_onexit_table_t`s ([`OnexitTable`]: first, last, end),
+/// in atomic words.
+pub static EXE_ATEXIT: [AtomicU64; ONEXIT_WORDS] = [const { AtomicU64::new(0) }; ONEXIT_WORDS];
+pub static EXE_QUICK_EXIT: [AtomicU64; ONEXIT_WORDS] = [const { AtomicU64::new(0) }; ONEXIT_WORDS];
 pub static TLS_EXIT_CALLBACK: AtomicU64 = AtomicU64::new(0);
+const ONEXIT_WORDS: usize = size_of::<OnexitTable>() / 8;
+const _: () = assert!(size_of::<[AtomicU64; ONEXIT_WORDS]>() == size_of::<OnexitTable>());
+const _: () = assert!(align_of::<AtomicU64>() >= align_of::<OnexitTable>());
 
-pub fn table_addr(t: &[AtomicU64; 3]) -> u64 {
+pub fn table_addr(t: &[AtomicU64; ONEXIT_WORDS]) -> u64 {
     t.as_ptr() as u64
 }
 
@@ -736,10 +741,11 @@ pub extern "C" fn _initialize_onexit_table(table: u64) -> i32 {
     if table == 0 {
         return -1;
     }
-    if ptr::read_u64(table) == ptr::read_u64(table + 16) {
-        for k in 0..3 {
-            ptr::write_u64(table + 8 * k, 0);
-        }
+    let t = GuestPtr::<OnexitTable>::new(table);
+    if field!(t, OnexitTable.first).read() == field!(t, OnexitTable.end).read() {
+        field!(t, OnexitTable.first).write(0);
+        field!(t, OnexitTable.last).write(0);
+        field!(t, OnexitTable.end).write(0);
     }
     0
 }
@@ -751,9 +757,10 @@ pub extern "C" fn _register_onexit_function(table: u64, f: u64) -> i32 {
         return -1;
     }
     crate::exit::lock();
-    let first = ptr::read_u64(table);
-    let mut last = ptr::read_u64(table + 8);
-    let end = ptr::read_u64(table + 16);
+    let t = GuestPtr::<OnexitTable>::new(table);
+    let first = field!(t, OnexitTable.first).read();
+    let mut last = field!(t, OnexitTable.last).read();
+    let end = field!(t, OnexitTable.end).read();
     if last == end {
         let count = (last - first) / 8;
         let grown = (count * 2).max(32);
@@ -763,11 +770,12 @@ pub extern "C" fn _register_onexit_function(table: u64, f: u64) -> i32 {
             return -1;
         }
         last = block + 8 * count;
-        ptr::write_u64(table, block);
-        ptr::write_u64(table + 16, block + 8 * grown);
+        field!(t, OnexitTable.first).write(block);
+        field!(t, OnexitTable.end).write(block + 8 * grown);
     }
-    ptr::write_u64(last, f);
-    ptr::write_u64(table + 8, last + 8);
+    let slot = GuestPtr::<u64>::new(last);
+    slot.write(f);
+    field!(t, OnexitTable.last).write(slot.add(1).addr());
     crate::exit::unlock();
     0
 }
@@ -779,20 +787,23 @@ pub extern "C" fn _execute_onexit_table(table: u64) -> i32 {
     if table == 0 {
         return -1;
     }
+    let t = GuestPtr::<OnexitTable>::new(table);
     loop {
         crate::exit::lock();
-        let first = ptr::read_u64(table);
-        let last = ptr::read_u64(table + 8);
+        let first = field!(t, OnexitTable.first).read();
+        let last = field!(t, OnexitTable.last).read();
         if last <= first {
-            ptr::write_u64(table, 0);
-            ptr::write_u64(table + 8, 0);
-            ptr::write_u64(table + 16, 0);
+            field!(t, OnexitTable.first).write(0);
+            field!(t, OnexitTable.last).write(0);
+            field!(t, OnexitTable.end).write(0);
             crate::exit::unlock();
             heap::release(first);
             return 0;
         }
-        let f = ptr::read_u64(last - 8);
-        ptr::write_u64(table + 8, last - 8);
+        // The entry before `last`.
+        let slot = GuestPtr::<u64>::new(last - size_of::<u64>() as u64);
+        let f = slot.read();
+        field!(t, OnexitTable.last).write(slot.addr());
         crate::exit::unlock();
         if f != 0 {
             ptr::call0(f);

@@ -11,7 +11,8 @@
 use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 
 use crt::calendar::{self, Context, FtimeError, Rule, Rules, TimeLocale, Tm, Zone};
-use guest_common::{field, ptr};
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr};
 
 use crate::errno::{self, EINVAL, ERANGE, Ptd};
 use crate::imports::{GetTimeZoneInformation, WideCharToMultiByte};
@@ -220,14 +221,13 @@ pub extern "C" fn _get_tzname(ret: u64, buf: u64, size: u64, index: i32) -> i32 
 
 // ------------------------------------------------------------- conversions
 
+/// A whole `struct tm` (36 bytes, no padding).
 fn write_tm(dst: u64, tm: &Tm) {
-    for (i, v) in tm.to_array().iter().enumerate() {
-        ptr::write_u32(dst + 4 * i as u64, *v as u32);
-    }
+    GuestPtr::<Tm>::new(dst).write(*tm);
 }
 
 fn read_tm(src: u64) -> Tm {
-    Tm::from_array(core::array::from_fn(|i| ptr::read_u32(src + 4 * i as u64) as i32))
+    GuestPtr::<Tm>::new(src).read()
 }
 
 /// This thread's `tm`.

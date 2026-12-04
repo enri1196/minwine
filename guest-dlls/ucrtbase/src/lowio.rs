@@ -11,6 +11,7 @@
 use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 
 use guest_common::ptr;
+use nt_types::abi::StartupInfoW;
 
 use crate::errno::{self, EBADF, EINVAL, EMFILE, ENOSPC};
 use crate::imports::{
@@ -92,10 +93,9 @@ pub fn init() {
 /// past the table's capacity are not read.
 fn inherit() {
     use crt::fdinherit::Table;
-    // STARTUPINFOW: cbReserved2 is the WORD at 66, lpReserved2 at 72.
-    let mut si = [0u64; 13];
+    let mut si = StartupInfoW::default();
     GetStartupInfoW(ptr::addr_of(&mut si));
-    let (cb, lp) = ((si[8] >> 16) as u16, si[9]);
+    let (cb, lp) = (si.cb_reserved2, si.reserved2);
     if cb == 0 || lp == 0 {
         return;
     }

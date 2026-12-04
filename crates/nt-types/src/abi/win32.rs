@@ -75,7 +75,7 @@ crate::abi_struct! {
     /// `SECURITY_ATTRIBUTES` (`minwinbase.h`). Checked against kernelbase's
     /// `sa + 8`/`sa + 16` reads (now `base::inherit` and `registry.rs`
     /// through this struct) and ucrtbase `process.rs` `pipe` (`[24u64, 0,
-    /// inherit]`, holes zero).
+    /// inherit]`, holes zero; this struct since step 7 unit E7).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SecurityAttributes {
@@ -125,10 +125,10 @@ crate::abi_struct! {
     #[layout(size = 104, no_padding)]
     /// `STARTUPINFOW` (`processthreadsapi.h`). Checked against kernelbase
     /// `process.rs` `GetStartupInfoW` (104, filled with zeros first; 16, 24,
-    /// 60, 64, 66, 72, 80, 88, 96) and `create.rs` (60, 66, 72, 80), which
-    /// use this struct now; still by hand: ucrtbase `process.rs` `create`
-    /// (60, 66, 72, 80) and `lowio.rs` `inherit` (`[u64; 13]`: `si[8] >>
-    /// 16` is 66, `si[9]` is 72).
+    /// 60, 64, 66, 72, 80, 88, 96) and `create.rs` (60, 66, 72, 80), and
+    /// ucrtbase `process.rs` `create` (60, 66, 72, 80) and `lowio.rs`
+    /// `inherit` (`[u64; 13]`: `si[8] >> 16` is 66, `si[9]` is 72), which
+    /// all use this struct now (ucrtbase since step 7 unit E7).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct StartupInfoW {
@@ -187,8 +187,10 @@ crate::abi_struct! {
 
 crate::abi_struct! {
     #[layout(size = 16, no_padding)]
-    /// `EXCEPTION_POINTERS` (`winnt.h`). Today: ucrtbase
-    /// `primitive_exports.rs` `_fpieee_flt` (`ContextRecord` at 8).
+    /// `EXCEPTION_POINTERS` (`winnt.h`). Checked against ucrtbase
+    /// `primitive_exports.rs` `_fpieee_flt`'s former `info + 8`
+    /// (`ContextRecord`), which reads it through this struct now (step 7
+    /// unit E7).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ExceptionPointers {
@@ -791,8 +793,8 @@ mod tests {
 
     #[test]
     fn startup_info_puts_the_runtime_data_where_ucrtbase_reads_it() {
-        // ucrtbase `lowio::inherit`: cbReserved2 is `si[8] >> 16`,
-        // lpReserved2 is `si[9]`.
+        // ucrtbase `lowio::inherit`'s former reading: cbReserved2 is
+        // `si[8] >> 16`, lpReserved2 is `si[9]`.
         let si = StartupInfoW { cb: 104, flags: 0x100, cb_reserved2: 0x1234, reserved2: 0x5000, ..Default::default() };
         let mut b = [0xAAu8; 104];
         si.write_to(&mut b);

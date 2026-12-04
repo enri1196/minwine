@@ -153,8 +153,9 @@ assert_layout!(Finddata64i32, size = 296, {
     attrib: 0, _pad0: 4, time_create: 8, time_access: 16, time_write: 24, size: 32, name: 36,
 });
 
-/// `mbstate_t` (`_Mbstatet`, `corecrt.h`). Today: ucrtbase `locale.rs`
-/// `load_pending`/`store_pending` (`_Wchar` 0, `_Byte` 4, `_State` 6).
+/// `mbstate_t` (`_Mbstatet`, `corecrt.h`). Checked against ucrtbase
+/// `locale.rs` `load_pending`/`store_pending`'s former offsets (`_Wchar` 0,
+/// `_Byte` 4, `_State` 6), which use this struct now (step 7 unit E7).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MbState {
@@ -165,8 +166,9 @@ pub struct MbState {
 
 assert_layout!(MbState, size = 8, { wchar: 0, byte: 4, state: 6 });
 
-/// `fenv_t` (`fenv.h`). Today: ucrtbase `fp_control.rs`
-/// `store_environment` and `fesetenv` (two `u32`s at 0 and 4).
+/// `fenv_t` (`fenv.h`). Checked against ucrtbase `fp_control.rs`
+/// `store_environment` and `fesetenv`'s former two `u32`s at 0 and 4,
+/// which use this struct now (step 7 unit E7).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FEnv {
@@ -176,9 +178,11 @@ pub struct FEnv {
 
 assert_layout!(FEnv, size = 8, { fe_ctl: 0, fe_stat: 4 });
 
-/// `_onexit_table_t` (`corecrt_startup.h`). Today: ucrtbase `startup.rs`
-/// `_initialize_onexit_table`, `_register_onexit_function` and
-/// `_execute_onexit_table` (0, 8, 16).
+/// `_onexit_table_t` (`corecrt_startup.h`). Checked against ucrtbase
+/// `startup.rs` `_initialize_onexit_table`, `_register_onexit_function`
+/// and `_execute_onexit_table`'s former offsets (0, 8, 16), which use this
+/// struct now (step 7 unit E7), as do its `EXE_ATEXIT` and
+/// `EXE_QUICK_EXIT` tables' sizes.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OnexitTable {
@@ -329,8 +333,9 @@ assert_layout!(CatchRecord, size = 64, {
     next: 0, target: 8, state: 16, record: 24, previous: 32, previous_context: 40, status: 48, object: 56,
 });
 
-// `struct tm` (`corecrt_wtime.h`): nine `int`s. Today: ucrtbase and msvcrt
-// `time.rs` `read_tm` and the per-thread `TM` slot.
+// `struct tm` (`corecrt_wtime.h`): nine `int`s. Checked against ucrtbase's
+// and msvcrt's former `time.rs` `read_tm`/`write_tm` (`4 * i`) and the
+// per-thread `TM` slot; both read and write it whole now (units E5, E7).
 assert_layout!(Tm, size = 36, {
     sec: 0, min: 4, hour: 8, mday: 12, mon: 16, year: 20, wday: 24, yday: 28, isdst: 32,
 });

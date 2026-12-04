@@ -1,5 +1,7 @@
 //! Documented x64 control/status exports (D135).
-use guest_common::{field, intrinsics, ptr};
+use crt::abi::FEnv;
+use guest_common::ptr::{self, GuestPtr};
+use guest_common::{field, intrinsics};
 
 use crate::errno::Ptd;
 
@@ -98,9 +100,10 @@ pub extern "C" fn _o__controlfp_s(current: u64, value: u32, mask: u32) -> i32 {
 }
 
 fn store_environment(pointer: u64, raw: u32) {
-    let environment = crt::math::private_environment::encode(raw);
-    ptr::write_u32(pointer, environment[0]);
-    ptr::write_u32(pointer + 4, environment[1]);
+    let [fe_ctl, fe_stat] = crt::math::private_environment::encode(raw);
+    let environment = GuestPtr::<FEnv>::new(pointer);
+    field!(environment, FEnv.fe_ctl).write(fe_ctl);
+    field!(environment, FEnv.fe_stat).write(fe_stat);
 }
 
 #[unsafe(no_mangle)]
@@ -111,7 +114,8 @@ pub extern "C" fn fegetenv(environment: u64) -> i32 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn fesetenv(environment: u64) -> i32 {
-    let encoded = [ptr::read_u32(environment), ptr::read_u32(environment + 4)];
+    let environment = GuestPtr::<FEnv>::new(environment);
+    let encoded = [field!(environment, FEnv.fe_ctl).read(), field!(environment, FEnv.fe_stat).read()];
     let Some((control, status)) = crt::math::private_environment::decode(encoded) else { return 1 };
     i32::from(!intrinsics::restore_fp_environment(control, status))
 }
