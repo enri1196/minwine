@@ -25,7 +25,7 @@ use core::mem::size_of;
 use core::sync::atomic::{AtomicU32, Ordering};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
-use nt_types::abi::{TaskDialogButton, TaskDialogConfig, TextMetricW};
+use nt_types::abi::{NonClientMetricsW, TaskDialogButton, TaskDialogConfig, TextMetricW};
 
 const S_OK: u32 = 0;
 const S_FALSE: u64 = 1;
@@ -331,17 +331,16 @@ impl Writer {
     }
 }
 
-/// NONCLIENTMETRICSW's lfMessageFont (at 408 of 504 bytes) in points at
-/// the system DPI, and its face; Segoe UI 9 if unanswered.
+/// NONCLIENTMETRICSW's lfMessageFont in points at the system DPI, and its
+/// face; Segoe UI 9 if unanswered.
 fn message_font() -> (u16, [u16; 33]) {
-    let mut ncm = [0u8; 504];
-    ncm[..4].copy_from_slice(&504u32.to_le_bytes());
+    let mut ncm = NonClientMetricsW { cb_size: size_of::<NonClientMetricsW>() as u32, ..NonClientMetricsW::default() };
+    let np = GuestPtr::of(&mut ncm);
     let mut face = [0u16; 33];
-    if im::SystemParametersInfoW(0x29, 504, ptr::addr_of(&mut ncm), 0) != 0 {
-        let height = i32::from_le_bytes(ncm[408..412].try_into().expect("4"));
-        for (i, c) in face[..32].iter_mut().enumerate() {
-            *c = u16::from_le_bytes([ncm[436 + 2 * i], ncm[437 + 2 * i]]);
-        }
+    if im::SystemParametersInfoW(0x29, size_of::<NonClientMetricsW>() as u32, np.addr(), 0) != 0 {
+        let font = field!(np, NonClientMetricsW.message_font).read();
+        let height = font.height;
+        face[..32].copy_from_slice(&font.face_name);
         let dpi = im::GetDpiForSystem().max(1) as i32;
         if face[0] != 0 && height != 0 {
             let points = controls::dialog::mul_div(height.abs(), 72, dpi);

@@ -11,10 +11,11 @@
 
 use crate::imports::{self as k, HeapBlock};
 use crate::proc::Guard;
-use crate::ptr::GuestPtr;
+use crate::ptr::{GuestPtr, HeapUnits};
 use crate::rect::Rc;
 use crate::{call_e, ptr};
 use controls::dialog::{self as dl, Ctl, Name, Words};
+use core::mem::size_of;
 use guest_common::field;
 use nt_types::abi::{LogFontW, Msg, TextMetricW};
 use nt_types::window::{self as op, gdi_text as t};
@@ -144,55 +145,95 @@ struct Info {
     style: u32,
 }
 
-const WORDS: usize = 14;
+/// The dialog's info block, whose address the six private bytes at
+/// DLGWINDOWEXTRA 24 hold: 56 bytes, the 14 words of before, so its size
+/// stays (D688 rule 3). Packed to 4, as the words were: the focus,
+/// result and owner `u64`s sit at 20, 28 and 36. [`info`] copies it out
+/// into an [`Info`] and [`save`] copies it back whole.
+#[repr(C, packed(4))]
+#[derive(Clone, Copy)]
+pub(crate) struct DialogInfo {
+    font: u64,
+    base_x: i32,
+    base_y: i32,
+    def_id: u32,
+    focus: u64,
+    result: u64,
+    owner: u64,
+    flags: u32,
+    style: u32,
+    /// The last word, zero.
+    _pad: u32,
+}
 
-fn info_block(h: u64) -> u64 {
-    call_e(op::LONG, &[h, PRIVATE, 0, 0, 6, 0]).0
+// Before: `WORDS` 14: the font at words 0-1, the base units 2-3, the
+// default id 4, the focus 5-6, the result 7-8, the owner 9-10, the flags
+// 11, the style 12, word 13 zero.
+nt_types::assert_layout!(DialogInfo, size = 56, no_padding, {
+    font: 0,
+    base_x: 8,
+    base_y: 12,
+    def_id: 16,
+    focus: 20,
+    result: 28,
+    owner: 36,
+    flags: 44,
+    style: 48,
+    _pad: 52,
+});
+
+impl From<Info> for DialogInfo {
+    fn from(i: Info) -> DialogInfo {
+        DialogInfo {
+            font: i.font,
+            base_x: i.base.0,
+            base_y: i.base.1,
+            def_id: i.def_id,
+            focus: i.focus,
+            result: i.result,
+            owner: i.owner,
+            flags: i.flags,
+            style: i.style,
+            _pad: 0,
+        }
+    }
+}
+
+impl From<DialogInfo> for Info {
+    fn from(b: DialogInfo) -> Info {
+        Info {
+            font: b.font,
+            base: (b.base_x, b.base_y),
+            def_id: b.def_id,
+            focus: b.focus,
+            result: b.result,
+            owner: b.owner,
+            flags: b.flags,
+            style: b.style,
+        }
+    }
+}
+
+/// The info block's address: the six private bytes read whole (48 bits,
+/// which every guest address fits: `PRIVATE`'s assert).
+fn info_block(h: u64) -> GuestPtr<DialogInfo> {
+    GuestPtr::new(call_e(op::LONG, &[h, PRIVATE, 0, 0, 6, 0]).0)
 }
 
 fn info(h: u64) -> Option<Info> {
     let b = info_block(h);
-    if b == 0 {
+    if b.is_null() {
         return None;
     }
-    let w = |i: u64| ptr::read_u32(b + 4 * i);
-    let q = |i: u64| u64::from(w(i)) | (u64::from(w(i + 1)) << 32);
-    Some(Info {
-        font: q(0),
-        base: (w(2) as i32, w(3) as i32),
-        def_id: w(4),
-        focus: q(5),
-        result: q(7),
-        owner: q(9),
-        flags: w(11),
-        style: w(12),
-    })
+    Some(b.read().into())
 }
 
 fn save(h: u64, i: &Info) {
     let b = info_block(h);
-    if b == 0 {
+    if b.is_null() {
         return;
     }
-    let v = [
-        i.font as u32,
-        (i.font >> 32) as u32,
-        i.base.0 as u32,
-        i.base.1 as u32,
-        i.def_id,
-        i.focus as u32,
-        (i.focus >> 32) as u32,
-        i.result as u32,
-        (i.result >> 32) as u32,
-        i.owner as u32,
-        (i.owner >> 32) as u32,
-        i.flags,
-        i.style,
-        0,
-    ];
-    for (n, x) in v.iter().enumerate() {
-        ptr::write_u32(b + 4 * n as u64, *x);
-    }
+    b.write((*i).into());
 }
 
 fn send(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
@@ -349,7 +390,7 @@ fn default_dlg(h: u64, m: u32, wp: u64, lp: u64, ansi: bool) -> u64 {
                 if i.flags & OWN_FONT != 0 && i.font != 0 {
                     let _ = call_e(op::GDI_DELETE, &[i.font]);
                 }
-                drop(HeapBlock::from_raw(info_block(h)));
+                drop(HeapBlock::from_raw(info_block(h).addr()));
                 let _ = call_e(op::LONG, &[h, PRIVATE, 1, 0, 6, 0]);
             }
             crate::DefWindowProcW(h, m, wp, lp)
@@ -532,9 +573,10 @@ fn mnemonic(dlg: u64, ch: u16) -> bool {
             continue;
         }
         let len = crate::state::default_gettextlength(h, false);
-        let Some(b) = crate::proc::buf(2 * len + 2) else { continue };
-        let got = crate::state::default_gettext(h, len + 1, b.addr(), false) as usize;
-        let text = ptr::u16_slice_mut(b.addr(), got);
+        let Some(mut b) = HeapUnits::zeroed(2 * len + 2) else { continue };
+        let got = crate::state::default_gettext(h, len + 1, b.addr().addr(), false) as usize;
+        b.set_len(got.min(b.cap()));
+        let text = b.as_slice();
         let hit = text.windows(2).any(|w| w[0] == b'&' as u16 && w[1] != b'&' as u16 && up(w[1]) == up(ch));
         if !hit {
             continue;
@@ -862,7 +904,8 @@ pub(crate) fn create(inst: u64, tpl: u64, owner: u64, proc: u64, param: u64, ans
         keep_on_screen(h);
     }
     // The dialog's until WM_NCDESTROY.
-    let block = HeapBlock::new_zeroed(4 * WORDS as u64).map_or(0, HeapBlock::into_raw);
+    let block = HeapBlock::new_zeroed(size_of::<DialogInfo>() as u64).map_or(0, HeapBlock::into_raw);
+    // Six bytes: 48 bits hold the address (`PRIVATE`'s assert).
     let _ = call_e(op::LONG, &[h, PRIVATE, 1, block, 6, 0]);
     let mut i = Info { font, base, def_id: IDOK, style, ..Info::default() };
     if font != 0 {

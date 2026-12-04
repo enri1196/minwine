@@ -2,7 +2,10 @@
 //! and the process's asynchronous view, through bridge operation 104.
 
 use crate::imports::HeapBlock;
+use crate::ptr::{GuestPtr, GuestSlice};
 use crate::{SendMessageW, call};
+use core::mem::size_of;
+use nt_types::abi::LogFontW;
 use nt_types::window::{self as op, keyboard as k};
 
 /// A key-state byte as GetKeyState's SHORT: down -128, toggled 1 (run r2
@@ -79,9 +82,10 @@ pub extern "system" fn LoadKeyboardLayoutW(klid: u64, flags: u32) -> u64 {
 #[unsafe(no_mangle)]
 pub extern "system" fn LoadKeyboardLayoutA(klid: u64, flags: u32) -> u64 {
     // A KLID is hex digits: each byte is its character.
+    let klid = GuestPtr::<u8>::new(klid);
     let mut w = [0u16; 33];
     for (i, slot) in w.iter_mut().take(32).enumerate() {
-        let b = crate::ptr::read_u8(klid + i as u64);
+        let b = klid.add(i).read();
         if b == 0 {
             break;
         }
@@ -160,8 +164,9 @@ pub extern "system" fn ToAscii(vk: u32, scan: u32, keys: u64, out: u64, flags: u
     let mut w = [0u16; 2];
     let rc = ToUnicodeEx(vk, scan, keys, crate::ptr::addr_of(&mut w), 2, flags, 0);
     let n = if rc == -1 { 1 } else { rc.clamp(0, 2) as usize };
+    let out = GuestPtr::<u8>::new(out);
     for (i, u) in w.iter().take(n).enumerate() {
-        crate::ptr::write_u8(out + i as u64, crate::proc::w_to_byte(*u));
+        out.add(i).write(crate::proc::w_to_byte(*u));
     }
     rc
 }
@@ -215,10 +220,11 @@ pub extern "system" fn GetKeyNameTextA(lparam: i32, buffer: u64, size: i32) -> i
     if n <= 0 {
         return 0;
     }
+    let buffer = GuestPtr::<u8>::new(buffer);
     for (i, u) in w.iter().take(n as usize).enumerate() {
-        crate::ptr::write_u8(buffer + i as u64, crate::proc::w_to_byte(*u));
+        buffer.add(i).write(crate::proc::w_to_byte(*u));
     }
-    crate::ptr::write_u8(buffer + n as u64, 0);
+    buffer.add(n as usize).write(0);
     n
 }
 
@@ -367,11 +373,13 @@ fn send_result(hwnd: u64) {
         return;
     }
     let Some(result) = HeapBlock::new(size) else { return };
-    let buf = result.addr();
-    let (n, e) = crate::call_e(op::IMM, &[i::GET_STRING, ctx, GCS_RESULTSTR, buf, size]);
+    let (n, e) = crate::call_e(op::IMM, &[i::GET_STRING, ctx, GCS_RESULTSTR, result.addr(), size]);
     if e == 0 {
-        for k in 0..n.min(size) / 2 {
-            SendMessageW(hwnd, WM_IME_CHAR, u64::from(crate::ptr::read_u16(buf + 2 * k)), 1);
+        // Each unit read from the scratch block after the last send: no
+        // view of it across the program's WM_IME_CHAR handlers.
+        let units = GuestSlice::new(GuestPtr::<u16>::new(result.addr()), (n.min(size) / 2) as usize);
+        for k in 0..units.len() {
+            SendMessageW(hwnd, WM_IME_CHAR, u64::from(units.get(k)), 1);
         }
     }
 }
@@ -420,12 +428,13 @@ pub fn ime_font(hwnd: u64, font: u64) {
     use nt_types::window::imm as i;
     let Some(ctx) = context(hwnd) else { return };
     let font = if font != 0 { font } else { crate::call_e(op::GDI_STOCK, &[SYSTEM_FONT]).0 };
-    let mut lf = [0u8; 92];
-    let (n, e) = crate::call_e(op::GDI_OBJECT, &[font, 92, crate::ptr::addr_of(&mut lf), 0]);
+    let mut lf = LogFontW::default();
+    let lp = GuestPtr::of(&mut lf);
+    let (n, e) = crate::call_e(op::GDI_OBJECT, &[font, size_of::<LogFontW>() as u64, lp.addr(), 0]);
     if e != 0 || n == 0 {
         return;
     }
-    let (r, e) = crate::call_e(op::IMM, &[i::SET_FONT, ctx, crate::ptr::addr_of(&mut lf)]);
+    let (r, e) = crate::call_e(op::IMM, &[i::SET_FONT, ctx, lp.addr()]);
     if e == 0 && r & (1 << IMN_SETCOMPOSITIONFONT) != 0 {
         notify_context(ctx, IMN_SETCOMPOSITIONFONT);
     }

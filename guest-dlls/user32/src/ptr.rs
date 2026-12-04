@@ -26,6 +26,17 @@ unsafe impl Pod for crate::listbox::Item {}
 // forming no reference to a field.
 unsafe impl Pod for crate::edit::Block {}
 
+// SAFETY: `#[repr(C, packed(4))]`: `u64`s and `u32`/`i32`s, 56 bytes with
+// no padding (dialog.rs asserts it); every bit pattern of each field is a
+// value, and GuestPtr reads and writes it unaligned, forming no reference
+// to a field.
+unsafe impl Pod for crate::dialog::DialogInfo {}
+
+// SAFETY: `#[repr(C)]`: a `u32` and four `u64`s, 40 bytes with a 4-byte
+// hole after the `u32` (msgbox.rs asserts the offsets); every bit pattern
+// of each field is a value, and the hole is part of no field.
+unsafe impl Pod for crate::msgbox::MsgBoxInit {}
+
 /// The edit control's text as a Rust slice: D688 rule 7's named hot path,
 /// "the edit control's text in the program's LOCAL block", which
 /// `controls::edit` walks on every key, paint and layout. Only for
@@ -51,7 +62,7 @@ pub(crate) fn edit_text(t: &crate::edit::Text) -> &[u16] {
 /// UTF-16 units in a process-heap block this value alone owns: user32's
 /// form of the step 7 audit's `Vec<u16, ProcessHeap>` (user32 links no
 /// `alloc`), for the edit control's undo store and scratch copies, and
-/// other private scratch. The block is a `proc::buf` (zeroed, at
+/// dialog.rs's mnemonic scratch. The block is a `proc::buf` (zeroed, at
 /// least 2 bytes) or a block an [`into_raw`](Self::into_raw) handed out,
 /// so its sizes stay today's (D688 rule 3). As guest_common's `HeapCopy`,
 /// it lends its units as a Rust slice: no other code has the block's

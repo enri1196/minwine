@@ -89,8 +89,8 @@ pub use rtl::{
 pub use user::{
     Accel, CbtActivateStruct, CbtCreateWnd, ComboBoxInfo, CompareItemStruct, CreateStructW, CwpRetStruct, CwpStruct,
     DeleteItemStruct, DrawItemStruct, DrawTextParams, FlashWInfo, HelpInfo, MeasureItemStruct, MinMaxInfo,
-    MouseHookStruct, Msg, MsgBoxParamsW, NcCalcSizeParams, NmHdr, PaintStruct, Point, Rect, ScrollBarInfo, ScrollInfo,
-    Size, TrackMouseEvent, WindowInfo, WindowPlacement, WindowPos, WndClassExW, WndClassW,
+    MouseHookStruct, Msg, MsgBoxParamsW, NcCalcSizeParams, NmHdr, NonClientMetricsW, PaintStruct, Point, Rect,
+    ScrollBarInfo, ScrollInfo, Size, TrackMouseEvent, WindowInfo, WindowPlacement, WindowPos, WndClassExW, WndClassW,
 };
 pub use uxtheme::{BpAnimationParams, BpPaintParams};
 pub use win32::{

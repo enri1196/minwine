@@ -11,7 +11,7 @@ use crate::ptr::GuestPtr;
 use crate::{call_e, ptr};
 use core::mem::size_of;
 use guest_common::field;
-use nt_types::abi::{HelpInfo, MsgBoxParamsW, TextMetricW};
+use nt_types::abi::{HelpInfo, MsgBoxParamsW, NonClientMetricsW, TextMetricW};
 use nt_types::window::{self as op, gdi_text as t};
 
 const WM_INITDIALOG: u32 = 0x110;
@@ -61,16 +61,29 @@ fn buttons(kind: u32) -> &'static [(&'static str, u16)] {
 }
 
 /// What the box procedure knows: the type, the owner, the icon, the help
-/// id and callback.
+/// id and callback. `message_box`'s local, whose address is the dialog's
+/// init parameter (WM_INITDIALOG's lParam, then DWLP_USER); the box
+/// procedure copies it out through [`read`].
 #[derive(Clone, Copy, Default)]
 #[repr(C)]
-struct Box {
+pub(crate) struct MsgBoxInit {
     kind: u32,
     owner: u64,
     icon: u64,
     help_id: u64,
     callback: u64,
 }
+
+// Before: `read`'s literals, the type at 0 and the owner, icon, help id
+// and callback at 8, 16, 24 and 32; the hole at 4 is the local's own, as
+// before (the struct is only read through a GuestPtr).
+nt_types::assert_layout!(MsgBoxInit, size = 40, {
+    kind: 0,
+    owner: 8,
+    icon: 16,
+    help_id: 24,
+    callback: 32,
+});
 
 /// A template being written, by unit.
 struct Writer {
@@ -128,17 +141,16 @@ impl Writer {
     }
 }
 
-/// NONCLIENTMETRICSW's lfMessageFont (at 408 of 504 bytes): its height in
-/// points at the system DPI and its face; Segoe UI 9 if unanswered.
+/// NONCLIENTMETRICSW's lfMessageFont: its height in points at the system
+/// DPI and its face; Segoe UI 9 if unanswered.
 fn message_font() -> (u16, [u16; 33]) {
-    let mut ncm = [0u8; 504];
-    ncm[..4].copy_from_slice(&504u32.to_le_bytes());
+    let mut ncm = NonClientMetricsW { cb_size: size_of::<NonClientMetricsW>() as u32, ..NonClientMetricsW::default() };
+    let np = GuestPtr::of(&mut ncm);
     let mut face = [0u16; 33];
-    if crate::geometry::SystemParametersInfoW(0x29, 504, ptr::addr_of(&mut ncm), 0) != 0 {
-        let height = i32::from_le_bytes(ncm[408..412].try_into().expect("4"));
-        for (i, c) in face[..32].iter_mut().enumerate() {
-            *c = u16::from_le_bytes([ncm[436 + 2 * i], ncm[437 + 2 * i]]);
-        }
+    if crate::geometry::SystemParametersInfoW(0x29, size_of::<NonClientMetricsW>() as u32, np.addr(), 0) != 0 {
+        let font = field!(np, NonClientMetricsW.message_font).read();
+        let height = font.height;
+        face[..32].copy_from_slice(&font.face_name);
         let dpi = crate::geometry::GetDpiForSystem().max(1) as i32;
         if face[0] != 0 && height != 0 {
             let points = controls::dialog::mul_div(height.abs(), 72, dpi);
@@ -238,7 +250,7 @@ fn message_box(
     wr.item(TEXT_STYLE, TEXT_ID, 0x82);
     wr.ws(text);
     wr.w(0);
-    let mut info = Box { kind, owner, icon, help_id: help, callback };
+    let mut info = MsgBoxInit { kind, owner, icon, help_id: help, callback };
     let p = box_proc as extern "system" fn(u64, u32, u64, u64) -> u64;
     let r = crate::dialog::modal(inst, wr.b.addr(), owner, p as usize as u64, ptr::addr_of(&mut info), false);
     ptr::set_last_error(0);
@@ -248,7 +260,7 @@ fn message_box(
 /// Lay the box out: the text measured in the dialog font (word-wrapped at
 /// three fifths of the work area), the icon left of it, the buttons
 /// centred below; the box centred on its owner or the work area.
-fn layout(h: u64, b: &Box) {
+fn layout(h: u64, b: &MsgBoxInit) {
     let font = crate::SendMessageW(h, WM_GETFONT, 0, 0);
     let text = crate::state::GetDlgItem(h, i32::from(TEXT_ID));
     let mut work = [0i32; 4];
@@ -381,22 +393,17 @@ pub extern "system" fn box_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
     }
 }
 
-fn read(p: u64) -> Box {
-    if p == 0 {
-        return Box::default();
+fn read(p: u64) -> MsgBoxInit {
+    let p = GuestPtr::<MsgBoxInit>::new(p);
+    if p.is_null() {
+        return MsgBoxInit::default();
     }
-    Box {
-        kind: ptr::read_u32(p),
-        owner: ptr::read_u64(p + 8),
-        icon: ptr::read_u64(p + 16),
-        help_id: ptr::read_u64(p + 24),
-        callback: ptr::read_u64(p + 32),
-    }
+    p.read()
 }
 
 /// The Help button: MSGBOXPARAMS' callback, else WM_HELP to the owner,
 /// with a HELPINFO for the box.
-fn help(h: u64, b: &Box) {
+fn help(h: u64, b: &MsgBoxInit) {
     // HELPINFO_WINDOW (1); the control id and the mouse position zero.
     let mut hi = HelpInfo {
         cb_size: size_of::<HelpInfo>() as u32,

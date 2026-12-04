@@ -4,6 +4,7 @@
 
 use crate::imports::{self as k, GlobalBlock, HeapBlock};
 use crate::proc;
+use crate::ptr::GuestPtr;
 use crate::{SendMessageW, call, call_e, ptr};
 use nt_types::window::{self as op, clipboard as cb};
 
@@ -204,17 +205,19 @@ fn convert(to: u32, from: u32, source: u64) -> Option<GlobalBlock> {
     let cp = |f: u32| if f == CF_OEMTEXT { CP_OEMCP } else { CP_ACP };
     // To UTF-16 first (the source's own units up to its NUL).
     let wide: Option<HeapBlock> = if from == CF_UNICODETEXT {
+        let units = GuestPtr::<u16>::new(p);
         let mut n = 0u64;
-        while 2 * n + 1 < size && ptr::read_u16(p + 2 * n) != 0 {
+        while 2 * n + 1 < size && units.add(n as usize).read() != 0 {
             n += 1;
         }
         crate::proc::buf(2 * (n + 1)).inspect(|b| {
             ptr::copy(b.addr(), p, 2 * n);
-            ptr::write_u16(b.addr() + 2 * n, 0);
+            GuestPtr::<u16>::new(b.addr()).add(n as usize).write(0);
         })
     } else {
+        let bytes = GuestPtr::<u8>::new(p);
         let mut n = 0u64;
-        while n < size && ptr::read_u8(p + n) != 0 {
+        while n < size && bytes.add(n as usize).read() != 0 {
             n += 1;
         }
         let units = k::MultiByteToWideChar(cp(from), 0, p, (n + 1) as i32, 0, 0).max(0) as u64;
@@ -224,8 +227,9 @@ fn convert(to: u32, from: u32, source: u64) -> Option<GlobalBlock> {
     };
     k::GlobalUnlock(source);
     let w = wide?;
+    let wp = GuestPtr::<u16>::new(w.addr());
     let mut units = 0u64;
-    while ptr::read_u16(w.addr() + 2 * units) != 0 {
+    while wp.add(units as usize).read() != 0 {
         units += 1;
     }
     if to == CF_UNICODETEXT {
@@ -389,7 +393,7 @@ pub extern "system" fn GetClipboardFormatNameA(format: u32, buf: u64, count: i32
     let Some(a) = proc::w_to_a(w.addr()) else { return 0 };
     let m = (ptr::strlen(a.addr()) as u64).min(count as u64 - 1);
     ptr::copy(buf, a.addr(), m);
-    ptr::write_u8(buf + m, 0);
+    GuestPtr::<u8>::new(buf).add(m as usize).write(0);
     m as i32
 }
 

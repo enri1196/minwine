@@ -12,6 +12,8 @@
 //! in what minwine writes today (its buffers start zeroed), so naming it
 //! changes no byte.
 
+use super::gdi::LogFontW;
+
 crate::abi_struct! {
     #[layout(size = 8, no_padding)]
     /// `POINT` (`windef.h`).
@@ -619,6 +621,37 @@ crate::abi_struct! {
         pub item_handle: u64 = 16,
         pub context_id: u64 = 24,
         pub mouse_pos: Point = 32,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 504, no_padding)]
+    /// `NONCLIENTMETRICSW` (`winuser.h`, `WINVER >= 0x0600`):
+    /// SPI_GETNONCLIENTMETRICS' buffer. Before: user32 `msgbox.rs` and
+    /// comctl32 `taskdialog.rs` `message_font`, a `[u8; 504]` (cbSize 0,
+    /// lfMessageFont's height 408 and face 436). Today: the host's writer,
+    /// `display::NonClient::bytes_w` (504, or 500 without
+    /// iPaddedBorderWidth), which part 2's §G unit 22 moves onto this
+    /// struct.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NonClientMetricsW {
+        pub cb_size: u32 = 0,
+        pub border_width: i32 = 4,
+        pub scroll_width: i32 = 8,
+        pub scroll_height: i32 = 12,
+        pub caption_width: i32 = 16,
+        pub caption_height: i32 = 20,
+        pub caption_font: LogFontW = 24,
+        pub sm_caption_width: i32 = 116,
+        pub sm_caption_height: i32 = 120,
+        pub sm_caption_font: LogFontW = 124,
+        pub menu_width: i32 = 216,
+        pub menu_height: i32 = 220,
+        pub menu_font: LogFontW = 224,
+        pub status_font: LogFontW = 316,
+        pub message_font: LogFontW = 408,
+        pub padded_border_width: i32 = 500,
     }
 }
 
