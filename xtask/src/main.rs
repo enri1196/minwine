@@ -69,7 +69,9 @@ Builds
   bench-publish [RUN_DIR]                    commit a clean run (default: HEAD's newest) to bench-results
 
 Checks
-  check-lints                                 unsafe-code lint levels of every crate; D682's source rules (#[path], raw allocations)
+  check-lints [--list-warnings]               unsafe-code lint levels of every crate; D682's source rules (#[path], raw allocations)
+                                              and D688's computed-address rule, whose warnings print as a summary
+                                              unless --list-warnings lists each
   decisions [--check|--index]                 validate docs/decisions/ and regenerate its index (claude.md, Decisions)
   check-guest-unsafe                          unsafe confinement in guest DLL sources; #[global_allocator] only in bcrypt and guest-common (D623, D682)
   check-guest-binaries                        imports/exports of built guest DLLs
@@ -222,7 +224,7 @@ fn ci(release: bool, without_math_reference: bool) -> Result<()> {
             "--test-threads=1",
         ])?;
     }
-    report(checks::lints(&root), "check-lints")?;
+    report(checks::lints(&root, false), "check-lints")?;
     decisions::run(&root, &[])?;
     report(checks::guest_unsafe(&root), "check-guest-unsafe")?;
     report(checks::nt_layer_deps(&root), "check-nt-layer-deps")?;
@@ -364,7 +366,10 @@ fn main() -> ExitCode {
         "check-nt-layer-deps" => {
             no_more(&args).and_then(|()| report(checks::nt_layer_deps(&root), "check-nt-layer-deps"))
         }
-        "check-lints" => no_more(&args).and_then(|()| report(checks::lints(&root), "check-lints")),
+        "check-lints" => {
+            let list = take_flag(&mut args, "--list-warnings");
+            no_more(&args).and_then(|()| report(checks::lints(&root, list), "check-lints"))
+        }
         "check-guest-unsafe" => no_more(&args).and_then(|()| report(checks::guest_unsafe(&root), "check-guest-unsafe")),
         "check-guest-binaries" => {
             no_more(&args).and_then(|()| checks::guest_binaries(&root)).and_then(|e| report(e, "check-guest-binaries"))

@@ -9,7 +9,10 @@ use crate::util::{self, Result};
 /// Plan §3: every host crate except `sys` uses the workspace lints
 /// (`unsafe_code = "forbid"`), and so does every guest DLL crate (the guest
 /// workspace has its own lint table). `sys` must not.
-pub fn lints(root: &Path) -> Vec<String> {
+///
+/// A warning rule prints one summary line; `list_warnings` prints each
+/// warning instead.
+pub fn lints(root: &Path, list_warnings: bool) -> Vec<String> {
     let mut errs = Vec::new();
     let mut manifests = vec![root.join("xtask/Cargo.toml")];
     for dir in ["crates", "guest-dlls"] {
@@ -35,13 +38,35 @@ pub fn lints(root: &Path) -> Vec<String> {
             errs.push(format!("{}: missing `[lints]\\nworkspace = true`", m.display()));
         }
     }
-    for rule in SOURCE_RULES {
-        for finding in rule.findings(root) {
-            if rule.deny {
+    errs.extend(source_findings(root, &SOURCE_RULES, list_warnings));
+    errs
+}
+
+/// The errors of `rules`. Each rule's warnings print as one summary line,
+/// or one line each with `list_warnings`.
+fn source_findings(root: &Path, rules: &[SourceRule], list_warnings: bool) -> Vec<String> {
+    let mut errs = Vec::new();
+    for rule in rules {
+        let mut warnings = Vec::new();
+        for (rel, finding) in rule.findings(root) {
+            if rule.denies(&rel) {
                 errs.push(finding);
             } else {
-                eprintln!("warning: {finding}");
+                warnings.push((rel, finding));
             }
+        }
+        if list_warnings {
+            warnings.iter().for_each(|(_, w)| eprintln!("warning: {w}"));
+        } else if !warnings.is_empty() {
+            let files = warnings.iter().map(|(rel, _)| rel).collect::<BTreeSet<_>>().len();
+            let guest = warnings.iter().filter(|(rel, _)| rel.starts_with("guest-dlls/")).count();
+            eprintln!(
+                "warning: {}: {} finding(s) in {files} file(s) (guest-dlls {guest}, crates {}); \
+                 `cargo xtask check-lints --list-warnings` lists them",
+                rule.name,
+                warnings.len(),
+                warnings.len() - guest
+            );
         }
     }
     errs
@@ -49,15 +74,26 @@ pub fn lints(root: &Path) -> Vec<String> {
 
 /// A line-based rule over the Rust sources of `guest-dlls/` and `crates/`.
 struct SourceRule {
+    /// The rule's name in the warning summary.
+    name: &'static str,
     /// Whether a finding fails `check-lints` or only warns (D682 item 7: a
     /// rule warns until the step that removes its last violation).
     deny: bool,
+    /// Files where a finding is an error although the rule warns elsewhere
+    /// (D688 rule 13: a rule becomes an error file by file).
+    deny_in: &'static [&'static str],
     /// The finding on a line of code (comments stripped), if any.
     check: fn(rel: &str, code: &str) -> Option<String>,
 }
 
 impl SourceRule {
-    fn findings(&self, root: &Path) -> Vec<String> {
+    /// Whether a finding in `rel` is an error.
+    fn denies(&self, rel: &str) -> bool {
+        self.deny || self.deny_in.contains(&rel)
+    }
+
+    /// Each finding, with the file it is in.
+    fn findings(&self, root: &Path) -> Vec<(String, String)> {
         let mut out = Vec::new();
         for dir in ["guest-dlls", "crates"] {
             let mut files: Vec<_> =
@@ -69,7 +105,7 @@ impl SourceRule {
                 for (i, line) in text.lines().enumerate() {
                     let code = line.split("//").next().unwrap_or("");
                     if let Some(f) = (self.check)(&rel, code) {
-                        out.push(format!("{rel}:{}: {f}", i + 1));
+                        out.push((rel.clone(), format!("{rel}:{}: {f}", i + 1)));
                     }
                 }
             }
@@ -78,9 +114,12 @@ impl SourceRule {
     }
 }
 
-/// D682's source rules, in the order of the plan's steps.
-const SOURCE_RULES: [SourceRule; 2] =
-    [SourceRule { deny: true, check: path_outside_crate }, SourceRule { deny: true, check: raw_allocation }];
+/// D682's source rules, in the order of the plan's steps, then D688's.
+const SOURCE_RULES: [SourceRule; 3] = [
+    SourceRule { name: "path-outside-crate", deny: true, deny_in: &[], check: path_outside_crate },
+    SourceRule { name: "raw-allocation", deny: true, deny_in: &[], check: raw_allocation },
+    SourceRule { name: "computed-address", deny: false, deny_in: &COMPUTED_ADDRESS_DENIED, check: computed_address },
+];
 
 /// D682 item 5: a `#[path]` that leaves its own crate shares source by
 /// copying it; shared code is a crate. A sibling file of the same crate
@@ -159,6 +198,125 @@ fn raw_allocation(rel: &str, code: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// D688 rule 13: the files where a computed-address access is an error. A
+/// file joins when its area's unit removes its last one.
+const COMPUTED_ADDRESS_DENIED: [&str; 0] = [];
+
+/// The accessors of D688 rule 13 (guest-common's `ptr.rs`, guest-mem's
+/// `GuestMemoryExt`, and the host's own memory traits): a name with one of
+/// these prefixes and one of these widths as a component, such as
+/// `read_u32`, `store_u64_release`, `fetch_add_u32` or `atomic_add_i32`.
+/// `teb_read_u32` takes a TEB offset, `write_u64s` an array: neither matches.
+const ACCESSOR_PREFIXES: [&str; 9] =
+    ["read_", "write_", "load_", "store_", "cas_", "swap_", "fetch_", "compare_exchange_", "atomic_"];
+const ACCESSOR_WIDTHS: [&str; 12] =
+    ["u8", "u16", "u32", "u64", "u128", "i8", "i16", "i32", "i64", "i128", "usize", "isize"];
+
+/// Where the accessors are implemented, on raw addresses: guest-common's
+/// `ptr.rs` (its `strlen` loops), guest-mem (its tests probe unaligned
+/// addresses) and `sys` (the host's mappings, such as the KUSD page).
+const COMPUTED_ADDRESS_HOMES: [&str; 3] = ["guest-dlls/guest-common/src/ptr.rs", "crates/guest-mem/", "crates/sys/"];
+
+/// Where a free accessor takes the memory first and the address second
+/// (`read_u32(m, at + 4)`): crt's C++ EH tables and rtl's unwinder, read by
+/// rtl's `except.rs` too. A method call there takes the address first.
+const ADDRESS_SECOND: [&str; 2] = ["crates/crt/src/cxxeh/", "crates/rtl/src/"];
+
+/// D688 rule 13: an accessor call whose address is computed, as in
+/// `read_u32(p + 8)`, `mem.write_u64(addr + OFF, v)`, `read_u64(p - 16)`
+/// or `store_u32(x.wrapping_add(4), 1)`. Only the address argument counts,
+/// so `write_u32(p, n + 1)` and `read_u32(&b[o + 4..])` pass. An address
+/// built with `offset_of!` passes: rule 10's ordered stores keep field
+/// stores at offsets a struct supplies. Calls that span lines are not seen.
+fn computed_address(rel: &str, code: &str) -> Option<String> {
+    if COMPUTED_ADDRESS_HOMES.iter().any(|h| rel.starts_with(h)) {
+        return None;
+    }
+    let address_second = ADDRESS_SECOND.iter().any(|p| rel.starts_with(p));
+    let ident = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let mut rest = code;
+    while let Some(i) = rest.find(|c: char| c.is_ascii_alphabetic() || c == '_') {
+        let before = &code[..code.len() - rest.len() + i];
+        let tail = &rest[i..];
+        let len = tail.find(|c: char| !ident(c)).unwrap_or(tail.len());
+        let (name, after) = tail.split_at(len);
+        rest = after;
+        let accessor = ACCESSOR_PREFIXES.iter().any(|p| name.starts_with(p))
+            && name.split('_').any(|c| ACCESSOR_WIDTHS.contains(&c));
+        let word_start = !before.ends_with(ident);
+        let defined = before.trim_end().ends_with("fn");
+        let Some(args) = after.strip_prefix('(') else { continue };
+        if !accessor || !word_start || defined {
+            continue;
+        }
+        let args = arguments(args);
+        let free = !before.ends_with('.');
+        let address = if address_second && free { args.get(1) } else { args.first() };
+        if let Some(a) = address.filter(|a| computed(a)) {
+            return Some(format!(
+                "`{name}` on the computed address `{}`; use a typed field or element (D688 rule 13)",
+                a.trim()
+            ));
+        }
+    }
+    None
+}
+
+/// The top-level arguments of a call, from just after its `(` to its `)` or
+/// the end of the line.
+fn arguments(s: &str) -> Vec<&str> {
+    let (mut depth, mut from, mut out) = (0usize, 0, Vec::new());
+    for (i, c) in s.char_indices() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' if depth == 0 => {
+                out.push(&s[from..i]);
+                return out;
+            }
+            ')' | ']' | '}' => depth -= 1,
+            ',' if depth == 0 => {
+                out.push(&s[from..i]);
+                from = i + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(&s[from..]);
+    out
+}
+
+/// Whether an address argument is arithmetic at its top level: a binary
+/// `+` or `-`, or a wrapping or checked add or sub.
+fn computed(arg: &str) -> bool {
+    if arg.contains("offset_of!") {
+        return false;
+    }
+    let mut depth = 0usize;
+    for (i, c) in arg.char_indices() {
+        let next = arg[i + 1..].chars().next();
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            _ if depth > 0 => {}
+            '+' if next != Some('=') => return true,
+            '-' if !matches!(next, Some('=' | '>')) => {
+                let prev = arg[..i].trim_end().chars().last();
+                if prev.is_some_and(|p| p.is_ascii_alphanumeric() || matches!(p, '_' | ')' | ']')) {
+                    return true;
+                }
+            }
+            '.' if ["wrapping_add(", "wrapping_sub(", "checked_add(", "checked_sub("]
+                .iter()
+                .any(|m| arg[i + 1..].starts_with(m)) =>
+            {
+                return true;
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Keep PE parsing/module loading out of NT object and file semantics.
@@ -538,6 +696,70 @@ mod tests {
         assert_eq!(raw_allocation("guest-dlls/user32/src/imports.rs", "RtlAllocateHeap(a, b, c)"), None);
         assert_eq!(raw_allocation("guest-dlls/guest-common/src/heap.rs", "RtlAllocateHeap(a, b, c)"), None);
         assert_eq!(raw_allocation("crates/rtl/src/lib.rs", "RtlAllocateHeap(a, b, c)"), None);
+    }
+
+    #[test]
+    fn computed_address_rule_finds_accessors_on_computed_addresses() {
+        let dll = "guest-dlls/user32/src/edit.rs";
+        let host = "crates/runtime/src/geometry.rs";
+        assert!(computed_address(dll, "let v = read_u32(p + 8);").is_some());
+        assert!(computed_address(dll, "    ptr::write_u64(base + OFF_X, v);").is_some());
+        assert!(computed_address(dll, "store_u32(x.wrapping_add(4), 1)").is_some());
+        assert!(computed_address(dll, "ptr::read_u64(p - 16) != align").is_some());
+        assert!(computed_address(dll, "write_u16(dst + 2 * n as u64, 0)").is_some());
+        assert!(computed_address(dll, "fetch_add_u32(this + REFS, 1)").is_some());
+        assert!(computed_address(dll, "ptr::write_u32(lp, ptr::read_u32(a.at(i) + B_ID));").is_some());
+        assert!(computed_address(dll, "if read_u32(at) == 0 && load_u64(at + 8) == 0 {").is_some());
+        assert!(computed_address(host, "let mm = self.mem.read_u64(addr + 0x10)?;").is_some());
+        assert!(computed_address(host, "mem.read_u64(p.checked_add(8).ok_or(E)?)").is_some());
+        // crt and rtl pass the memory first to their free accessors.
+        assert!(computed_address("crates/crt/src/cxxeh/fh3.rs", "read_u32(m, at + 12)?").is_some());
+        assert!(computed_address("crates/rtl/src/except.rs", "write_u32(env, dc + d::SCOPE, i + 1)?;").is_some());
+        assert!(computed_address("crates/rtl/src/heap.rs", "m.write_u64(seg + 8, size);").is_some());
+    }
+
+    #[test]
+    fn computed_address_rule_passes_other_calls() {
+        let dll = "guest-dlls/user32/src/edit.rs";
+        // Definitions, plain addresses, value arithmetic, slices.
+        assert_eq!(computed_address(dll, "pub fn read_u32(addr: u64) -> u32 {"), None);
+        assert_eq!(computed_address(dll, "fn write_u64(&self, addr: u64, v: u64) {"), None);
+        assert_eq!(computed_address(dll, "let v = read_u32(p);"), None);
+        assert_eq!(computed_address(dll, "write_u32(addr, a + b);"), None);
+        assert_eq!(computed_address(dll, "ptr::write_u64(count_at, count + 1);"), None);
+        assert_eq!(computed_address(dll, "let v = read_u32(&b[o + 4..o + 8]);"), None);
+        assert_eq!(computed_address(dll, "read_u32(field(c, OFF + 4))"), None);
+        assert_eq!(computed_address(dll, "read_u64(-8i64 as u64)"), None);
+        // Not an accessor, not a call, another name.
+        assert_eq!(computed_address(dll, "teb_read_u32(off + 8)"), None);
+        assert_eq!(computed_address(dll, "h.write_u64s(at + 8, &v)"), None);
+        assert_eq!(computed_address(dll, "read_file(p + 8)"), None);
+        assert_eq!(computed_address(dll, "let f = read_u32; f(p + 8)"), None);
+        // Rule 10's ordered stores take their offsets from a struct.
+        assert_eq!(computed_address(dll, "store_u32(at + offset_of!(KSystemTime, high2), h)"), None);
+        // The accessors' homes, and crt's address in second place.
+        assert_eq!(computed_address("guest-dlls/guest-common/src/ptr.rs", "read_u8(addr + n)"), None);
+        assert_eq!(computed_address("crates/guest-mem/tests/direct.rs", "m.read_u64(addr + 1)"), None);
+        assert_eq!(computed_address("crates/crt/src/cxxeh/fh3.rs", "read_u32(m, at)? + 1"), None);
+    }
+
+    /// A warning rule is an error in the files of its deny list only.
+    #[test]
+    fn warning_rule_is_an_error_in_its_deny_list() {
+        let f = Fixture::new("deny-in");
+        let put = |rel: &str, text: &str| util::write(&f.0.join(rel), text).unwrap();
+        put("guest-dlls/user32/src/a.rs", "read_u32(p + 8);\n");
+        put("guest-dlls/user32/src/b.rs", "// read_u32(p + 8)\nread_u32(p);\nwrite_u64(q + 16, 0);\n");
+        put("crates/runtime/src/c.rs", "mem.read_u32(p + 8)?;\n");
+        let rule = |deny_in: &'static [&'static str]| {
+            [SourceRule { name: "computed-address", deny: false, deny_in, check: computed_address }]
+        };
+        assert!(source_findings(&f.0, &rule(&[]), false).is_empty());
+        let errs = source_findings(&f.0, &rule(&["guest-dlls/user32/src/b.rs"]), false);
+        assert_eq!(errs.len(), 1, "{errs:?}");
+        assert!(errs[0].starts_with("guest-dlls/user32/src/b.rs:3: `write_u64`"), "{errs:?}");
+        assert_eq!(SOURCE_RULES[2].deny_in, &COMPUTED_ADDRESS_DENIED);
+        assert!(SOURCE_RULES[..2].iter().all(|r| r.deny && r.deny_in.is_empty()));
     }
 
     #[test]
