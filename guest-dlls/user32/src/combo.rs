@@ -15,6 +15,7 @@ use crate::listbox as lbm;
 use crate::ptr::GuestPtr;
 use crate::rect::Rc;
 use crate::{call_e, ptr};
+use core::mem::size_of;
 use guest_common::field;
 use nt_types::abi::{
     ComboBoxInfo, CompareItemStruct, CreateStructW, DeleteItemStruct, DrawItemStruct, MeasureItemStruct, TextMetricW,
@@ -176,8 +177,15 @@ const CHOOSING: u32 = 16;
 const ALL: u64 = 0x7FFF_FFFF;
 const MK_LBUTTON: u64 = 0x1;
 
+/// The combo box's state between messages: the 48-byte block whose
+/// address is the window's extra slot 0 (a program can read it, or replace
+/// it with SetWindowLongPtr, so its size stays: D688 rule 3). [`load`]
+/// copies it out and [`save`] copies it back whole, each time through the
+/// slot; a copy is loaded again after a message that reaches the parent
+/// before it is used or saved (D688 rule 1).
+#[repr(C)]
 #[derive(Clone, Copy, Default)]
-struct State {
+pub(crate) struct State {
     list: u64,
     edit: u64,
     font: u32,
@@ -190,56 +198,44 @@ struct State {
     sel_at_drop: i32,
     /// The list's style bits the combo box gave it (its own scroll bars).
     scroll: u32,
+    /// The last word, zero.
+    _pad0: u32,
 }
 
-const WORDS: usize = 12;
+// Before: 12 words (`WORDS`), the list at words 0-1, the edit at 2-3, then
+// font, flags, face, drop height, drop width, selection at drop and
+// scroll at 4 to 10, word 11 zero.
+nt_types::assert_layout!(State, size = 48, no_padding, {
+    list: 0,
+    edit: 8,
+    font: 16,
+    flags: 20,
+    face: 24,
+    drop_h: 28,
+    drop_w: 32,
+    sel_at_drop: 36,
+    scroll: 40,
+    _pad0: 44,
+});
 
-fn block(h: u64) -> u64 {
-    crate::GetWindowLongPtrW(h, 0)
+fn block(h: u64) -> GuestPtr<State> {
+    GuestPtr::new(crate::GetWindowLongPtrW(h, 0))
 }
 
 fn load(h: u64) -> Option<State> {
     let b = block(h);
-    if b == 0 {
+    if b.is_null() {
         return None;
     }
-    let w = |i: u64| ptr::read_u32(b + 4 * i);
-    let q = |i: u64| u64::from(w(i)) | (u64::from(w(i + 1)) << 32);
-    Some(State {
-        list: q(0),
-        edit: q(2),
-        font: w(4),
-        flags: w(5),
-        face: w(6) as i32,
-        drop_h: w(7) as i32,
-        drop_w: w(8) as i32,
-        sel_at_drop: w(9) as i32,
-        scroll: w(10),
-    })
+    Some(b.read())
 }
 
 fn save(h: u64, st: &State) {
     let b = block(h);
-    if b == 0 {
+    if b.is_null() {
         return;
     }
-    let v = [
-        st.list as u32,
-        (st.list >> 32) as u32,
-        st.edit as u32,
-        (st.edit >> 32) as u32,
-        st.font,
-        st.flags,
-        st.face as u32,
-        st.drop_h as u32,
-        st.drop_w as u32,
-        st.sel_at_drop as u32,
-        st.scroll,
-        0,
-    ];
-    for (i, x) in v.iter().enumerate() {
-        ptr::write_u32(b + 4 * i as u64, *x);
-    }
+    b.write(State { _pad0: 0, ..*st });
 }
 
 fn kind(style: u32) -> u32 {
@@ -390,6 +386,8 @@ fn paint_face(h: u64, hdc: u64) {
     let old_font = if st.font != 0 { select(hdc, u64::from(st.font)) } else { 0 };
     let old_mode = set_bk_mode(hdc, 1);
     let brush = ctlcolor(h, hdc);
+    // Again after the parent's WM_CTLCOLOREDIT (D688 rule 1).
+    let st = load(h).unwrap_or(st);
     let r = rect_of(h);
     let face = Rc { b: r.t + st.face, ..r };
     let mut e = face.abi();
@@ -404,6 +402,7 @@ fn paint_face(h: u64, hdc: u64) {
     }
     if kind(style) == CBS_DROPDOWNLIST {
         let brush = ctlcolor(h, hdc);
+        let st = load(h).unwrap_or(st);
         draw_selection(h, &st, hdc, brush);
     } else {
         fill_brush(hdc, Rc { t: face.b, ..r }, brush);
@@ -440,6 +439,8 @@ fn redraw_selection(h: u64) {
     let old_font = if st.font != 0 { select(hdc, u64::from(st.font)) } else { 0 };
     let old_mode = set_bk_mode(hdc, 1);
     let brush = ctlcolor(h, hdc);
+    // Again after the parent's WM_CTLCOLOREDIT (D688 rule 1).
+    let st = load(h).unwrap_or(st);
     draw_selection(h, &st, hdc, brush);
     set_bk_mode(hdc, old_mode);
     if old_font != 0 {
@@ -525,6 +526,8 @@ fn drop_down(h: u64, capture: bool) {
     st = st2;
     save(h, &st);
     repaint_now(h);
+    // Again after the repaint's messages to the parent (D688 rule 1).
+    let st = load(h).unwrap_or(st);
     // Below the combo box, in screen coordinates: the dropped height, or
     // the items' if fewer.
     let mut wr = [0i32; 4];
@@ -633,7 +636,7 @@ fn face_released(h: u64) {
 // ------------------------------------------------------------ creation
 
 fn create(h: u64, cs: u64) -> bool {
-    let Some(b) = HeapBlock::new_zeroed(4 * WORDS as u64) else { return false };
+    let Some(b) = HeapBlock::new_zeroed(size_of::<State>() as u64) else { return false };
     // The window's until `destroy`.
     crate::SetWindowLongPtrW(h, 0, b.into_raw());
     let style = style_of(h);
@@ -767,7 +770,7 @@ fn destroy(h: u64) {
         if st.list != 0 && kind(style_of(h)) != CBS_SIMPLE {
             crate::DestroyWindow(st.list);
         }
-        drop(HeapBlock::from_raw(block(h)));
+        drop(HeapBlock::from_raw(block(h).addr()));
         crate::SetWindowLongPtrW(h, 0, 0);
     }
 }

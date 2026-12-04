@@ -4,6 +4,22 @@
 
 pub use guest_common::ptr::*;
 
+// SAFETY: `#[repr(C)]`: two `u64`s and eight `u32`/`i32`s, 48 bytes with
+// no implicit padding (combo.rs asserts it); every bit pattern of each
+// field is a value.
+unsafe impl Pod for crate::combo::State {}
+
+// SAFETY: `#[repr(C, packed(4))]`: `u64`s and `u32`/`i32`s, 84 bytes with
+// no padding (listbox.rs asserts it); every bit pattern of each field is
+// a value, and GuestPtr reads and writes it unaligned, forming no
+// reference to a field.
+unsafe impl Pod for crate::listbox::Block {}
+
+// SAFETY: `#[repr(C)]`: two `u64`s, a `u32` and an `i32`, 24 bytes with no
+// implicit padding (listbox.rs asserts it); every bit pattern of each
+// field is a value.
+unsafe impl Pod for crate::listbox::Item {}
+
 #[cfg(windows)]
 use crate::proc::{fatal_handler, swallow_handler};
 

@@ -1,10 +1,11 @@
 //! The ListBox class (M9 Task 26, D371, D396): user32's window procedure
 //! over `controls::listbox`, registered as a system class with run r3's
 //! class data (`ctl-classinfo-listbox`). The items are a heap array of
-//! records (text, data, selection, height); the state is words in a heap
-//! block whose address is the window's extra bytes, saved before anything
-//! that sends a message. ComboLBox, a combo box's list, is this procedure
-//! with LBS_COMBOBOX: it tells and asks its combo box instead of its parent.
+//! records (text, data, selection, height); the state is a heap block
+//! whose address is the window's extra bytes, saved before anything that
+//! sends a message and loaded again after it. ComboLBox, a combo box's
+//! list, is this procedure with LBS_COMBOBOX: it tells and asks its combo
+//! box instead of its parent.
 
 use crate::controls::{fill_brush, invalidate, rect_of, select, send, set_bk_mode, set_text_color, style_of};
 use crate::imports::{self as k, HeapBlock};
@@ -13,6 +14,7 @@ use crate::rect::Rc;
 use crate::{call_e, ptr};
 use controls::listbox::{self as lb, Sel};
 use core::cmp::Ordering;
+use core::mem::size_of;
 use guest_common::field;
 use nt_types::abi::{CompareItemStruct, DeleteItemStruct, DrawItemStruct, MeasureItemStruct, TextMetricW};
 use nt_types::window::{self as op, gdi_text as t};
@@ -141,8 +143,29 @@ const ODA_DRAWENTIRE: u32 = 1;
 const ODS_SELECTED: u32 = 1;
 const ODS_DISABLED: u32 = 4;
 const ODS_FOCUS: u32 = 0x10;
-/// The item records: text (a heap string, or 0), data, selected, height.
-const ITEM: u64 = 24;
+/// An item record of the items block, a heap array of `cap` of them that
+/// grows by doubling and moves its tail on an insertion or a deletion as
+/// before (its size and reallocations stay: D688 rule 3). Items are
+/// reached by index through the block's address in the state, loaded again
+/// after a message to the owner, never kept by address.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(crate) struct Item {
+    /// The item's string, a heap copy (0: none).
+    text: u64,
+    data: u64,
+    /// LBS_MULTIPLESEL and LBS_EXTENDEDSEL's selection, 0 or 1.
+    selected: u32,
+    /// LBS_OWNERDRAWVARIABLE's height.
+    height: i32,
+}
+
+// Before: `ITEM` 24, the text at 0, the data at 8, selected at 16, the
+// height at 20.
+nt_types::assert_layout!(Item, size = 24, no_padding, { text: 0, data: 8, selected: 16, height: 20 });
+
+/// An item record's size.
+const ITEM: u64 = size_of::<Item>() as u64;
 
 const LISTBOX: &[u16] = &[76, 105, 115, 116, 66, 111, 120, 0];
 
@@ -194,54 +217,103 @@ struct State {
     wheel: i32,
 }
 
-const WORDS: usize = 21;
+/// The list box's state block, whose address is the window's extra slot 0
+/// (a program can read it, or replace it with SetWindowLongPtr): 84 bytes,
+/// the 21 words of before, so its size stays (D688 rule 3). Packed to 4:
+/// the `u64`s at 0, 56 and 72 are 8-aligned already, but `#[repr(C)]`
+/// alone would round the size up to 88. [`load`] copies it out into a
+/// [`State`] and [`save`] copies it back whole.
+#[repr(C, packed(4))]
+#[derive(Clone, Copy)]
+pub(crate) struct Block {
+    items: u64,
+    cap: u32,
+    count: u32,
+    caret: i32,
+    anchor: i32,
+    single: i32,
+    top: u32,
+    item_h: i32,
+    font: u32,
+    flags: u32,
+    extent: i32,
+    x_off: i32,
+    col_w: i32,
+    tabs: u64,
+    tab_n: u32,
+    locale: u32,
+    combo: u64,
+    wheel: i32,
+}
 
-impl State {
-    fn to_words(self) -> [u32; WORDS] {
-        let lo = |v: u64| v as u32;
-        let hi = |v: u64| (v >> 32) as u32;
-        [
-            lo(self.items),
-            hi(self.items),
-            self.cap,
-            self.sel.count,
-            self.sel.caret as u32,
-            self.sel.anchor as u32,
-            self.sel.single as u32,
-            self.sel.top,
-            self.item_h as u32,
-            self.font,
-            self.flags,
-            self.extent as u32,
-            self.x_off as u32,
-            self.col_w as u32,
-            lo(self.tabs),
-            hi(self.tabs),
-            self.tab_n,
-            self.locale,
-            lo(self.combo),
-            hi(self.combo),
-            self.wheel as u32,
-        ]
+// Before: `WORDS` 21, `to_words`/`from_words`: the items at words 0-1, the
+// capacity 2, the selection's count, caret, anchor, single and top 3 to 7,
+// the item height 8, font 9, flags 10, extent 11, offset 12, column width
+// 13, the tab stops 14-15 and their count 16, the locale 17, the combo box
+// 18-19, the wheel 20.
+nt_types::assert_layout!(Block, size = 84, no_padding, {
+    items: 0,
+    cap: 8,
+    count: 12,
+    caret: 16,
+    anchor: 20,
+    single: 24,
+    top: 28,
+    item_h: 32,
+    font: 36,
+    flags: 40,
+    extent: 44,
+    x_off: 48,
+    col_w: 52,
+    tabs: 56,
+    tab_n: 64,
+    locale: 68,
+    combo: 72,
+    wheel: 80,
+});
+
+impl From<State> for Block {
+    fn from(s: State) -> Block {
+        Block {
+            items: s.items,
+            cap: s.cap,
+            count: s.sel.count,
+            caret: s.sel.caret,
+            anchor: s.sel.anchor,
+            single: s.sel.single,
+            top: s.sel.top,
+            item_h: s.item_h,
+            font: s.font,
+            flags: s.flags,
+            extent: s.extent,
+            x_off: s.x_off,
+            col_w: s.col_w,
+            tabs: s.tabs,
+            tab_n: s.tab_n,
+            locale: s.locale,
+            combo: s.combo,
+            wheel: s.wheel,
+        }
     }
+}
 
-    fn from_words(w: &[u32; WORDS]) -> State {
-        let q = |i: usize| u64::from(w[i]) | (u64::from(w[i + 1]) << 32);
+impl From<Block> for State {
+    fn from(b: Block) -> State {
         State {
-            items: q(0),
-            cap: w[2],
-            sel: Sel { count: w[3], caret: w[4] as i32, anchor: w[5] as i32, single: w[6] as i32, top: w[7] },
-            item_h: w[8] as i32,
-            font: w[9],
-            flags: w[10],
-            extent: w[11] as i32,
-            x_off: w[12] as i32,
-            col_w: w[13] as i32,
-            tabs: q(14),
-            tab_n: w[16],
-            locale: w[17],
-            combo: q(18),
-            wheel: w[20] as i32,
+            items: b.items,
+            cap: b.cap,
+            sel: Sel { count: b.count, caret: b.caret, anchor: b.anchor, single: b.single, top: b.top },
+            item_h: b.item_h,
+            font: b.font,
+            flags: b.flags,
+            extent: b.extent,
+            x_off: b.x_off,
+            col_w: b.col_w,
+            tabs: b.tabs,
+            tab_n: b.tab_n,
+            locale: b.locale,
+            combo: b.combo,
+            wheel: b.wheel,
         }
     }
 }
@@ -252,30 +324,24 @@ fn heap_free(p: u64) {
     drop(HeapBlock::from_raw(p));
 }
 
-fn block(h: u64) -> u64 {
-    crate::GetWindowLongPtrW(h, 0)
+fn block(h: u64) -> GuestPtr<Block> {
+    GuestPtr::new(crate::GetWindowLongPtrW(h, 0))
 }
 
 fn load(h: u64) -> Option<State> {
     let b = block(h);
-    if b == 0 {
+    if b.is_null() {
         return None;
     }
-    let mut w = [0u32; WORDS];
-    for (i, v) in w.iter_mut().enumerate() {
-        *v = ptr::read_u32(b + 4 * i as u64);
-    }
-    Some(State::from_words(&w))
+    Some(b.read().into())
 }
 
 fn save(h: u64, st: &State) {
     let b = block(h);
-    if b == 0 {
+    if b.is_null() {
         return;
     }
-    for (i, v) in st.to_words().iter().enumerate() {
-        ptr::write_u32(b + 4 * i as u64, *v);
-    }
+    b.write((*st).into());
 }
 
 /// The ComboLBox's combo box, for a list box that belongs to one.
@@ -291,28 +357,33 @@ pub(crate) fn combo_of(h: u64) -> u64 {
     load(h).map_or(0, |s| s.combo)
 }
 
-fn item(st: &State, i: u32) -> u64 {
-    st.items + ITEM * u64::from(i)
+/// Item `i` of the items block `st` names.
+fn item(st: &State, i: u32) -> GuestPtr<Item> {
+    GuestPtr::<Item>::new(st.items).add(i as usize)
 }
 
 fn text_of(st: &State, i: u32) -> u64 {
-    ptr::read_u64(item(st, i))
+    field!(item(st, i), Item.text).read()
 }
 
 fn data_of(st: &State, i: u32) -> u64 {
-    ptr::read_u64(item(st, i) + 8)
+    field!(item(st, i), Item.data).read()
 }
 
 fn selected(st: &State, i: u32) -> bool {
-    ptr::read_u32(item(st, i) + 16) != 0
+    field!(item(st, i), Item.selected).read() != 0
 }
 
 fn set_selected(st: &State, i: u32, on: bool) {
-    ptr::write_u32(item(st, i) + 16, u32::from(on));
+    field!(item(st, i), Item.selected).write(u32::from(on));
+}
+
+fn set_height(st: &State, i: u32, height: i32) {
+    field!(item(st, i), Item.height).write(height);
 }
 
 fn height_of(st: &State, style: u32, i: u32) -> i32 {
-    if style & LBS_OWNERDRAWVARIABLE != 0 { (ptr::read_u32(item(st, i) + 20) as i32).max(1) } else { st.item_h.max(1) }
+    if style & LBS_OWNERDRAWVARIABLE != 0 { field!(item(st, i), Item.height).read().max(1) } else { st.item_h.max(1) }
 }
 
 fn has_strings(style: u32) -> bool {
@@ -426,8 +497,12 @@ fn delete_item_message(h: u64, st: &State, i: u32) {
     }
 }
 
-/// WM_COMPAREITEM for a sorted owner-draw list with no strings.
-fn compare_item(h: u64, st: &State, new: u64, i: u32) -> Ordering {
+/// WM_COMPAREITEM for a sorted owner-draw list with no strings: item `i`
+/// found again in the state as it is now, since the previous comparison
+/// went to the owner (D688 rule 1).
+fn compare_item(h: u64, new: u64, i: u32) -> Ordering {
+    let Some(st) = load(h) else { return Ordering::Equal };
+    let st = &st;
     let id = crate::focus::GetDlgCtrlID(h) as u32;
     // The new item is -1 with its data; the locale LOCALE_USER_DEFAULT.
     let mut cis = CompareItemStruct {
@@ -587,13 +662,19 @@ fn draw_items(h: u64, hdc: u64, brush: u64) {
     let old_mode = set_bk_mode(hdc, 1);
     let client = rect_of(h);
     let mut bottom = 0;
-    for i in st.sel.top..st.sel.count {
+    let mut i = st.sel.top;
+    // The state again for each item: an owner-drawn one's WM_DRAWITEM went
+    // to the owner (D688 rule 1).
+    while let Some(st) = load(h)
+        && i < st.sel.count
+    {
         let Some(r) = item_rect(h, &st, style, i) else { break };
         if r.t >= client.b || r.l >= client.r {
             break;
         }
         draw_item(h, &st, style, hdc, i, r, brush);
         bottom = bottom.max(r.b);
+        i += 1;
     }
     if style & LBS_MULTICOLUMN == 0 {
         fill_brush(hdc, Rc { t: bottom, ..client }, brush);
@@ -685,7 +766,7 @@ fn show_item(h: u64, st: &mut State, i: u32) {
 /// Insert an item at `at` (None: its sorted place, or the end): its index,
 /// or LB_ERR, LB_ERRSPACE.
 fn insert(h: u64, at: Option<u32>, value: u64) -> u64 {
-    let Some(mut st) = load(h) else { return LB_ERR };
+    let Some(st) = load(h) else { return LB_ERR };
     let style = style_of(h);
     if style & LBS_NODATA != 0 {
         return LB_ERR;
@@ -703,11 +784,16 @@ fn insert(h: u64, at: Option<u32>, value: u64) -> u64 {
                 let v = value;
                 lb::sorted_pos(count, |i| compare(&st, v, -1, text_of(&st, i), -1))
             } else {
-                lb::sorted_pos(count, |i| compare_item(h, &st, value, i))
+                lb::sorted_pos(count, |i| compare_item(h, value, i))
             }
         }
         None => count,
     };
+    // Again after the comparisons the owner was sent (D688 rule 1); the
+    // place within the items there are now.
+    let Some(mut st) = load(h) else { return LB_ERR };
+    let count = st.sel.count;
+    let at = at.min(count);
     if !reserve(&mut st, count + 1) {
         notify(h, &st, LBN_ERRSPACE);
         return LB_ERRSPACE;
@@ -722,11 +808,8 @@ fn insert(h: u64, at: Option<u32>, value: u64) -> u64 {
         (0, value)
     };
     let a = item(&st, at);
-    ptr::copy(a + ITEM, a, ITEM * u64::from(count - at));
-    ptr::write_u64(a, text);
-    ptr::write_u64(a + 8, data);
-    ptr::write_u32(a + 16, 0);
-    ptr::write_u32(a + 20, st.item_h as u32);
+    ptr::copy(a.add(1).addr(), a.addr(), ITEM * u64::from(count - at));
+    a.write(Item { text, data, selected: 0, height: st.item_h });
     lb::inserted(&mut st.sel, at);
     save(h, &st);
     // Windows reallocates its item storage for each item past the second:
@@ -739,7 +822,7 @@ fn insert(h: u64, at: Option<u32>, value: u64) -> u64 {
     if style & LBS_OWNERDRAWVARIABLE != 0 {
         let hgt = measure(h, &st, at, data);
         if let Some(st) = load(h) {
-            ptr::write_u32(item(&st, at) + 20, hgt as u32);
+            set_height(&st, at, hgt);
         }
     }
     changed_list(h);
@@ -761,7 +844,7 @@ fn delete(h: u64, i: u32) -> u64 {
     }
     heap_free(text_of(&st, i));
     let a = item(&st, i);
-    ptr::copy(a, a + ITEM, ITEM * u64::from(st.sel.count - i - 1));
+    ptr::copy(a.addr(), a.add(1).addr(), ITEM * u64::from(st.sel.count - i - 1));
     lb::deleted(&mut st.sel, i);
     save(h, &st);
     changed_list(h);
@@ -1060,7 +1143,7 @@ fn integral_height(h: u64) {
 // ------------------------------------------------------------ the procedure
 
 fn create(h: u64) -> bool {
-    let Some(b) = HeapBlock::new_zeroed(4 * WORDS as u64) else { return false };
+    let Some(b) = HeapBlock::new_zeroed(size_of::<Block>() as u64) else { return false };
     // The window's until `destroy`.
     crate::SetWindowLongPtrW(h, 0, b.into_raw());
     let mut st = State::default();
@@ -1091,7 +1174,7 @@ fn destroy(h: u64) {
     if let Some(st) = load(h) {
         heap_free(st.items);
         heap_free(st.tabs);
-        heap_free(block(h));
+        heap_free(block(h).addr());
         crate::SetWindowLongPtrW(h, 0, 0);
     }
 }
@@ -1118,7 +1201,7 @@ fn mouse_xy(lp: u64) -> (i32, i32) {
 
 fn on_key(h: u64, wp: u64, lp: u64) -> u64 {
     let style = style_of(h);
-    let Some(st) = load(h) else { return 0 };
+    let Some(mut st) = load(h) else { return 0 };
     if style & LBS_WANTKEYBOARDINPUT != 0 {
         let o = owner(h, &st);
         if o != 0 {
@@ -1126,6 +1209,9 @@ fn on_key(h: u64, wp: u64, lp: u64) -> u64 {
             if r == -2 {
                 return 0;
             }
+            // Again after the owner's WM_VKEYTOITEM (D688 rule 1).
+            let Some(now) = load(h) else { return 0 };
+            st = now;
             if r >= 0 {
                 choose(h, (r as u32).min(st.sel.count.saturating_sub(1)), false);
                 return 0;
@@ -1198,7 +1284,10 @@ fn on_char(h: u64, wp: u64) -> u64 {
             let o = owner(h, &st);
             if o != 0 {
                 let r = send(o, WM_CHARTOITEM, (wp & 0xFFFF) | ((st.sel.caret.max(0) as u64) << 16), h) as i64;
-                if r >= 0 {
+                // Again after the owner's WM_CHARTOITEM (D688 rule 1).
+                if r >= 0
+                    && let Some(st) = load(h)
+                {
                     choose(h, (r as u32).min(st.sel.count.saturating_sub(1)), false);
                 }
             }
@@ -1499,7 +1588,7 @@ pub extern "system" fn listbox_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
                 ptr::set_last_error(INVALID_INDEX);
                 return LB_ERR;
             }
-            ptr::write_u64(item(&st, wp as u32) + 8, lp);
+            field!(item(&st, wp as u32), Item.data).write(lp);
             // TRUE (run r3 ctl-lb-setitemdata 1).
             1
         }
@@ -1632,7 +1721,7 @@ pub extern "system" fn listbox_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
                 if wp as u32 >= st.sel.count {
                     return LB_ERR;
                 }
-                ptr::write_u32(item(&st, wp as u32) + 20, hgt as u32);
+                set_height(&st, wp as u32, hgt);
             } else {
                 st.item_h = hgt;
                 save(h, &st);
