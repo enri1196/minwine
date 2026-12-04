@@ -462,6 +462,14 @@ pod!(
     nt_types::abi::MsgBoxParamsW,
     nt_types::abi::HelpInfo,
     nt_types::abi::TextMetricW,
+    // gdi32's pens, glyph transforms and font enumeration (the step 7
+    // audit's §A unit 10).
+    nt_types::abi::LogBrush,
+    nt_types::abi::Fixed,
+    nt_types::abi::Mat2,
+    nt_types::abi::FontSignature,
+    nt_types::abi::NewTextMetricW,
+    nt_types::abi::NewTextMetricExW,
     // The message box's font (the step 7 audit's §A unit 6).
     nt_types::abi::NonClientMetricsW,
     // uxtheme's buffered painting (the step 7 audit's §A units 1 and 13).

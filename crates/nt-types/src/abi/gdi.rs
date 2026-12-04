@@ -75,6 +75,260 @@ crate::abi_struct! {
     }
 }
 
+crate::abi_struct! {
+    #[layout(size = 60, no_padding)]
+    /// `LOGFONTA` (`wingdi.h`): [`LogFontW`]'s first 28 bytes, then a
+    /// 32-byte `lfFaceName`. Before: gdi32 `text.rs` `EnumFontFamiliesA`,
+    /// the first 60 bytes of a zeroed `[u8; 188]` (the 28 bytes copied from
+    /// the W record, the face narrowed at 28 within 32 bytes).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LogFontA {
+        pub height: i32 = 0,
+        pub width: i32 = 4,
+        pub escapement: i32 = 8,
+        pub orientation: i32 = 12,
+        pub weight: i32 = 16,
+        pub italic: u8 = 20,
+        pub underline: u8 = 21,
+        pub strike_out: u8 = 22,
+        pub char_set: u8 = 23,
+        pub out_precision: u8 = 24,
+        pub clip_precision: u8 = 25,
+        pub quality: u8 = 26,
+        pub pitch_and_family: u8 = 27,
+        /// `LF_FACESIZE` (32) bytes, NUL-terminated.
+        pub face_name: [u8; 32] = 28,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 56, no_padding)]
+    /// `TEXTMETRICA` (`wingdi.h`, `pshpack4`): [`TextMetricW`]'s eleven
+    /// `LONG`s, the four characters as bytes, the five bytes and 3 bytes
+    /// of tail padding. Before: gdi32 `text.rs` `EnumFontFamiliesA`, the
+    /// longs copied to 0, the characters at 44, the bytes copied to 48. The
+    /// host's `text::TextMetrics::to_a` writes the same layout for
+    /// GetTextMetricsA.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TextMetricA {
+        pub height: i32 = 0,
+        pub ascent: i32 = 4,
+        pub descent: i32 = 8,
+        pub internal_leading: i32 = 12,
+        pub external_leading: i32 = 16,
+        pub ave_char_width: i32 = 20,
+        pub max_char_width: i32 = 24,
+        pub weight: i32 = 28,
+        pub overhang: i32 = 32,
+        pub digitized_aspect_x: i32 = 36,
+        pub digitized_aspect_y: i32 = 40,
+        pub first_char: u8 = 44,
+        pub last_char: u8 = 45,
+        pub default_char: u8 = 46,
+        pub break_char: u8 = 47,
+        pub italic: u8 = 48,
+        pub underlined: u8 = 49,
+        pub struck_out: u8 = 50,
+        pub pitch_and_family: u8 = 51,
+        pub char_set: u8 = 52,
+        /// The tail padding; zero.
+        pub _pad0: [u8; 3] = 53,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 76, no_padding)]
+    /// `NEWTEXTMETRICW` (`wingdi.h`, `pshpack4`). The header repeats
+    /// TEXTMETRICW's fields inline; `tm` holds them, with the same offsets
+    /// (`tmCharSet` 56, its 3 bytes of padding, `ntmFlags` 60). Before:
+    /// gdi32 `text.rs`, the W record's metrics read at 0, 44, 52 and 60.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NewTextMetricW {
+        pub tm: TextMetricW = 0,
+        /// `NTM_ITALIC`, `NTM_BOLD`, `NTM_REGULAR`, ...
+        pub ntm_flags: u32 = 60,
+        pub ntm_size_em: u32 = 64,
+        pub ntm_cell_height: u32 = 68,
+        pub ntm_avg_width: u32 = 72,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 72, no_padding)]
+    /// `NEWTEXTMETRICA` (`wingdi.h`, `pshpack4`): TEXTMETRICA's fields
+    /// inline (`tm`, `tmCharSet` 52, 3 bytes of padding), `ntmFlags` at 56.
+    /// Before: gdi32 `text.rs` `EnumFontFamiliesA`, the ntm fields copied
+    /// to 56.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NewTextMetricA {
+        pub tm: TextMetricA = 0,
+        pub ntm_flags: u32 = 56,
+        pub ntm_size_em: u32 = 60,
+        pub ntm_cell_height: u32 = 64,
+        pub ntm_avg_width: u32 = 68,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding)]
+    /// `FONTSIGNATURE` (`wingdi.h`): `fsUsb[4]`, then `fsCsb[2]`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FontSignature {
+        pub usb: [u32; 4] = 0,
+        pub csb: [u32; 2] = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 100, no_padding)]
+    /// `NEWTEXTMETRICEXW` (`wingdi.h`): what EnumFontFamiliesExW's
+    /// procedure gets. Today: the second part of a
+    /// `nt_types::window::gdi_text::ENUM` record, from
+    /// [`ENUM_METRICS`](crate::window::gdi_text::ENUM_METRICS), written by
+    /// the host's `text::Enumerated::metrics_w` (TEXTMETRICW at 0, the ntm
+    /// fields from 60, FONTSIGNATURE from 76).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NewTextMetricExW {
+        pub ntm_tm: NewTextMetricW = 0,
+        pub ntm_font_sig: FontSignature = 76,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 96, no_padding)]
+    /// `NEWTEXTMETRICEXA` (`wingdi.h`). Before: gdi32 `text.rs`
+    /// `EnumFontFamiliesA`, a zeroed `[u8; 96]` (the ntm fields and
+    /// FONTSIGNATURE copied to 56).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NewTextMetricExA {
+        pub ntm_tm: NewTextMetricA = 0,
+        pub ntm_font_sig: FontSignature = 72,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 348, no_padding)]
+    /// `ENUMLOGFONTEXW` (`wingdi.h`): what EnumFontFamiliesExW's procedure
+    /// gets; ENUMLOGFONTW is its first 284 bytes. Today: the first part of
+    /// a `nt_types::window::gdi_text::ENUM` record, written by the host's
+    /// `text::Enumerated::logfont_w` (LOGFONTW at 0, the full name at 92,
+    /// the style at 220, the script at 284).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct EnumLogFontExW {
+        pub elf_log_font: LogFontW = 0,
+        /// `LF_FULLFACESIZE` (64) units.
+        pub elf_full_name: [u16; 64] = 92,
+        /// `LF_FACESIZE` (32) units.
+        pub elf_style: [u16; 32] = 220,
+        pub elf_script: [u16; 32] = 284,
+    }
+}
+
+impl Default for EnumLogFontExW {
+    /// All zero (`Default` is not derived for a 64-unit array).
+    fn default() -> Self {
+        EnumLogFontExW {
+            elf_log_font: LogFontW::default(),
+            elf_full_name: [0; 64],
+            elf_style: [0; 32],
+            elf_script: [0; 32],
+        }
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 188, no_padding)]
+    /// `ENUMLOGFONTEXA` (`wingdi.h`). Before: gdi32 `text.rs`
+    /// `EnumFontFamiliesA`, a zeroed `[u8; 188]` (LOGFONTA at 0, the full
+    /// name narrowed at 60, the style at 124, the script at 156).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct EnumLogFontExA {
+        pub elf_log_font: LogFontA = 0,
+        /// `LF_FULLFACESIZE` (64) bytes.
+        pub elf_full_name: [u8; 64] = 60,
+        /// `LF_FACESIZE` (32) bytes.
+        pub elf_style: [u8; 32] = 124,
+        pub elf_script: [u8; 32] = 156,
+    }
+}
+
+impl Default for EnumLogFontExA {
+    /// All zero (`Default` is not derived for a 64-byte array).
+    fn default() -> Self {
+        EnumLogFontExA {
+            elf_log_font: LogFontA::default(),
+            elf_full_name: [0; 64],
+            elf_style: [0; 32],
+            elf_script: [0; 32],
+        }
+    }
+}
+
+// The ENUM record the host writes is ENUMLOGFONTEXW then NEWTEXTMETRICEXW
+// (D695).
+const _: () = {
+    use crate::window::gdi_text::{ENUM_METRICS, ENUM_RECORD};
+    assert!(size_of::<EnumLogFontExW>() as u64 == ENUM_METRICS);
+    assert!((size_of::<EnumLogFontExW>() + size_of::<NewTextMetricExW>()) as u64 == ENUM_RECORD);
+};
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding)]
+    /// `LOGBRUSH` (`wingdi.h`): ExtCreatePen's brush. Before: gdi32
+    /// `dc.rs` `ExtCreatePen`, `lbStyle` at 0, `lbColor` at 4 and
+    /// `lbHatch` at 8.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LogBrush {
+        pub style: u32 = 0,
+        /// `COLORREF`.
+        pub color: u32 = 4,
+        /// `ULONG_PTR lbHatch`: a hatch style, or a packed DIB's handle.
+        pub hatch: u64 = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 4, no_padding)]
+    /// `FIXED` (`wingdi.h`): a 16.16 number, the fraction first.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Fixed {
+        pub fract: u16 = 0,
+        pub value: i16 = 2,
+    }
+}
+
+impl Fixed {
+    /// The 32 bits as one 16.16 value (`value` high, `fract` low).
+    pub const fn bits(self) -> u32 {
+        ((self.value as u16 as u32) << 16) | self.fract as u32
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding)]
+    /// `MAT2` (`wingdi.h`): GetGlyphOutline's transform. Before: gdi32
+    /// `font.rs` `GetGlyphOutlineW`, four `u32`s at 0, 4, 8 and 12.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Mat2 {
+        pub m11: Fixed = 0,
+        pub m12: Fixed = 4,
+        pub m21: Fixed = 8,
+        pub m22: Fixed = 12,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -92,5 +346,12 @@ mod tests {
         let tm = TextMetricW::read_from(&b).expect("60 bytes");
         assert_eq!((tm.height, tm.ave_char_width, tm.first_char, tm.char_set), (16, 7, 0x20, 1));
         assert_eq!(tm._pad0, [0; 3]);
+    }
+
+    #[test]
+    fn fixed_bits_are_the_value_then_the_fraction() {
+        // -0.5 is value -1, fraction 0x8000: the 16.16 integer 0xFFFF8000.
+        assert_eq!(Fixed { fract: 0x8000, value: -1 }.bits(), 0xFFFF_8000);
+        assert_eq!(Fixed { fract: 0, value: 1 }.bits(), 0x0001_0000);
     }
 }

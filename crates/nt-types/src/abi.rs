@@ -68,7 +68,10 @@ pub use except::{
     TebActiveFrame, TebActiveFrameContext, XmmSaveArea32,
 };
 pub use file::{FilePipePeekBuffer, FilePipeWaitForBuffer, FileRenameInformation};
-pub use gdi::{LogFontW, TextMetricW};
+pub use gdi::{
+    EnumLogFontExA, EnumLogFontExW, Fixed, FontSignature, LogBrush, LogFontA, LogFontW, Mat2, NewTextMetricA,
+    NewTextMetricExA, NewTextMetricExW, NewTextMetricW, TextMetricA, TextMetricW,
+};
 pub use ldr::{LdrEnumResourceEntry, LdrResourceInfo};
 pub use ole::{
     ClipData, IClassFactoryVtbl, IClientSecurityVtbl, IDataObjectVtbl, IDropSourceVtbl, IDropTargetVtbl,

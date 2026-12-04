@@ -6,7 +6,7 @@
 
 use crate::ptr::GuestPtr;
 use crate::{call, ptr, s};
-use nt_types::abi::Rect;
+use nt_types::abi::{LogBrush, Rect};
 use nt_types::window::{self as op, gdi_dc as d};
 
 const CLR_INVALID: u32 = 0xFFFF_FFFF;
@@ -199,8 +199,16 @@ pub extern "system" fn CreatePen(style: i32, width: i32, color: u32) -> u64 {
 
 #[unsafe(no_mangle)]
 pub extern "system" fn ExtCreatePen(style: u32, width: u32, brush: u64, count: u32, styles: u64) -> u64 {
-    let (bs, bc, bh) = (ptr::read_u32(brush), ptr::read_u32(brush + 4), ptr::read_u64(brush + 8));
-    let args = [u64::from(style), u64::from(width), u64::from(bs), u64::from(bc), bh, u64::from(count), styles];
+    let lb = GuestPtr::<LogBrush>::new(brush).read();
+    let args = [
+        u64::from(style),
+        u64::from(width),
+        u64::from(lb.style),
+        u64::from(lb.color),
+        lb.hatch,
+        u64::from(count),
+        styles,
+    ];
     dc(d::EXT_PEN, &args)
 }
 

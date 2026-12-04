@@ -5,8 +5,9 @@
 //! to 9.
 
 use crate::imports::{self as k, VirtualRegion};
+use crate::ptr::GuestPtr;
 use crate::{call, call_e, ptr};
-use nt_types::abi::{IoStatusBlock, ObjectAttributes, UnicodeString};
+use nt_types::abi::{IoStatusBlock, Mat2, ObjectAttributes, UnicodeString};
 use nt_types::file::{OBJ_CASE_INSENSITIVE, access, info_class, options, share};
 use nt_types::window::{self as op, gdi_text as t};
 
@@ -121,7 +122,8 @@ pub extern "system" fn GetGlyphOutlineW(hdc: u64, ch: u32, format: u32, gm: u64,
     if mat == 0 {
         return GDI_ERROR;
     }
-    let m: [u64; 4] = core::array::from_fn(|i| u64::from(ptr::read_u32(mat + 4 * i as u64)));
+    let m2 = GuestPtr::<Mat2>::new(mat).read();
+    let m = [m2.m11, m2.m12, m2.m21, m2.m22].map(|f| u64::from(f.bits()));
     let (v, e) = call_e(
         op::GDI_TEXT,
         &[t::GLYPH_OUTLINE, hdc, u64::from(ch), u64::from(format), gm, u64::from(size), buf, m[0], m[1], m[2], m[3]],

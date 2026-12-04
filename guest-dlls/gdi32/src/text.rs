@@ -5,7 +5,12 @@
 //! lpnDx entries then match one to one).
 
 use crate::imports::{self as k, HeapBlock};
+use crate::ptr::{GuestPtr, GuestSlice};
 use crate::{call, call_e, ptr, s};
+use guest_common::field;
+use nt_types::abi::{
+    EnumLogFontExA, EnumLogFontExW, LogFontA, LogFontW, NewTextMetricA, NewTextMetricExA, NewTextMetricExW, TextMetricA,
+};
 use nt_types::window::{self as op, gdi_text as t};
 
 const CLR_INVALID: u32 = 0xFFFF_FFFF;
@@ -59,26 +64,30 @@ pub extern "system" fn CreateFontW(
     pitch_family: u32,
     face: u64,
 ) -> u64 {
-    let mut lf = [0u8; 92];
-    for (i, v) in [height, width, escapement, orientation, weight].into_iter().enumerate() {
-        lf[4 * i..4 * i + 4].copy_from_slice(&v.to_le_bytes());
-    }
-    for (i, v) in [italic, underline, strikeout, charset, out_precision, clip_precision, quality, pitch_family]
-        .into_iter()
-        .enumerate()
-    {
-        lf[20 + i] = v as u8;
-    }
+    let mut lf = LogFontW {
+        height,
+        width,
+        escapement,
+        orientation,
+        weight,
+        italic: italic as u8,
+        underline: underline as u8,
+        strike_out: strikeout as u8,
+        char_set: charset as u8,
+        out_precision: out_precision as u8,
+        clip_precision: clip_precision as u8,
+        quality: quality as u8,
+        pitch_and_family: pitch_family as u8,
+        ..LogFontW::default()
+    };
     if face != 0 {
-        for i in 0..31 {
-            let c = ptr::read_u16(face + 2 * i as u64);
-            if c == 0 {
-                break;
-            }
-            lf[28 + 2 * i..30 + 2 * i].copy_from_slice(&c.to_le_bytes());
+        // At most 31 units, read up to the face's NUL.
+        let units = GuestSlice::new(GuestPtr::<u16>::new(face), 31).iter().take_while(|&c| c != 0);
+        for (d, c) in lf.face_name.iter_mut().zip(units) {
+            *d = c;
         }
     }
-    CreateFontIndirectW(ptr::addr_of(&mut lf))
+    CreateFontIndirectW(GuestPtr::of(&mut lf).addr())
 }
 
 #[unsafe(no_mangle)]
@@ -300,22 +309,28 @@ pub extern "system" fn EnumFontFamiliesW(_hdc: u64, face: u64, proc: u64, lparam
 #[unsafe(no_mangle)]
 pub extern "system" fn EnumFontFamiliesExW(_hdc: u64, lf: u64, proc: u64, lparam: u64, _flags: u32) -> i32 {
     const DEFAULT_CHARSET: u8 = 1;
-    let (face, charset) = if lf == 0 { (0, DEFAULT_CHARSET) } else { (lf + 28, ptr::read_u8(lf + 23)) };
+    let (face, charset) = if lf == 0 {
+        (0, DEFAULT_CHARSET)
+    } else {
+        let lf = GuestPtr::<LogFontW>::new(lf);
+        (field!(lf, LogFontW.face_name).addr(), field!(lf, LogFontW.char_set).read())
+    };
     let Some((b, n)) = fonts(face, Some(charset)) else {
         return 0;
     };
     each_font(&b, n, |rec| ptr::call4(proc, rec, rec + t::ENUM_METRICS, TRUETYPE_FONTTYPE, lparam) as i32)
 }
 
-/// Up to `units` UTF-16 units at `src` (to a NUL) in the ANSI code page at
-/// `dst`, NUL-terminated within `cap` bytes.
-fn narrow(dst: u64, cap: u32, src: u64, units: u64) {
-    let n = (0..units).take_while(|&i| ptr::read_u16(src + 2 * i) != 0).count() as u32;
+/// The units of `src` (to a NUL) in the ANSI code page in `dst`,
+/// NUL-terminated within its bytes.
+fn narrow(dst: GuestSlice<u8>, src: GuestSlice<u16>) {
+    let cap = dst.len() as u32;
+    let n = src.iter().take_while(|&c| c != 0).count() as u32;
     let mut written = 0u32;
-    if k::RtlUnicodeToMultiByteN(dst, cap - 1, ptr::addr_of(&mut written), src, 2 * n) != 0 {
+    if k::RtlUnicodeToMultiByteN(dst.ptr().addr(), cap - 1, ptr::addr_of(&mut written), src.ptr().addr(), 2 * n) != 0 {
         written = 0;
     }
-    ptr::write_u8(dst + u64::from(written.min(cap - 1)), 0);
+    dst.set(written.min(cap - 1) as usize, 0);
 }
 
 /// `int EnumFontFamiliesA(HDC, LPCSTR face, FONTENUMPROCA, LPARAM)`: as
@@ -340,25 +355,75 @@ pub extern "system" fn EnumFontFamiliesA(_hdc: u64, face: u64, proc: u64, lparam
         return 0;
     };
     each_font(&b, n, |rec| {
-        // ENUMLOGFONTEXA: LOGFONTA (the 28 bytes before lfFaceName, then
-        // lfFaceName[32]), elfFullName[64], elfStyle[32], elfScript[32].
-        let mut elf = [0u8; 188];
-        let mut ntm = [0u8; 96];
-        let (a, m) = (ptr::addr_of(&mut elf), ptr::addr_of(&mut ntm));
-        ptr::copy(a, rec, 28);
-        narrow(a + 28, 32, rec + 28, 32);
-        narrow(a + 60, 64, rec + 92, 64);
-        narrow(a + 124, 32, rec + 220, 32);
-        narrow(a + 156, 32, rec + 284, 32);
-        // NEWTEXTMETRICEXA: the 11 LONGs, the 4 characters as bytes, the
-        // 5 BYTEs, padding, the ntm fields, then FONTSIGNATURE.
-        let w = rec + t::ENUM_METRICS;
-        ptr::copy(m, w, 44);
-        for i in 0..4 {
-            ptr::write_u8(m + 44 + i, ptr::read_u16(w + 44 + 2 * i).min(0xFF) as u8);
-        }
-        ptr::copy(m + 48, w + 52, 5);
-        ptr::copy(m + 56, w + 60, 40);
-        ptr::call4(proc, a, m, TRUETYPE_FONTTYPE, lparam) as i32
+        // ENUMLOGFONTEXA: LOGFONTA (LOGFONTW's fields before lfFaceName,
+        // then lfFaceName narrowed), and the three names narrowed.
+        let elf_w = GuestPtr::<EnumLogFontExW>::new(rec);
+        let lf_w = field!(elf_w, EnumLogFontExW.elf_log_font);
+        let lf = lf_w.read();
+        let mut elf = EnumLogFontExA {
+            elf_log_font: LogFontA {
+                height: lf.height,
+                width: lf.width,
+                escapement: lf.escapement,
+                orientation: lf.orientation,
+                weight: lf.weight,
+                italic: lf.italic,
+                underline: lf.underline,
+                strike_out: lf.strike_out,
+                char_set: lf.char_set,
+                out_precision: lf.out_precision,
+                clip_precision: lf.clip_precision,
+                quality: lf.quality,
+                pitch_and_family: lf.pitch_and_family,
+                face_name: [0; 32],
+            },
+            ..EnumLogFontExA::default()
+        };
+        let a = GuestPtr::of(&mut elf);
+        narrow(
+            field!(field!(a, EnumLogFontExA.elf_log_font), LogFontA.face_name).into(),
+            field!(lf_w, LogFontW.face_name).into(),
+        );
+        narrow(field!(a, EnumLogFontExA.elf_full_name).into(), field!(elf_w, EnumLogFontExW.elf_full_name).into());
+        narrow(field!(a, EnumLogFontExA.elf_style).into(), field!(elf_w, EnumLogFontExW.elf_style).into());
+        narrow(field!(a, EnumLogFontExA.elf_script).into(), field!(elf_w, EnumLogFontExW.elf_script).into());
+        // NEWTEXTMETRICEXA: TEXTMETRICW's fields with the four characters
+        // as bytes, the ntm fields, then FONTSIGNATURE.
+        let w = GuestPtr::<NewTextMetricExW>::new(rec + t::ENUM_METRICS).read();
+        let tm = w.ntm_tm.tm;
+        let byte = |c: u16| c.min(0xFF) as u8;
+        let mut ntm = NewTextMetricExA {
+            ntm_tm: NewTextMetricA {
+                tm: TextMetricA {
+                    height: tm.height,
+                    ascent: tm.ascent,
+                    descent: tm.descent,
+                    internal_leading: tm.internal_leading,
+                    external_leading: tm.external_leading,
+                    ave_char_width: tm.ave_char_width,
+                    max_char_width: tm.max_char_width,
+                    weight: tm.weight,
+                    overhang: tm.overhang,
+                    digitized_aspect_x: tm.digitized_aspect_x,
+                    digitized_aspect_y: tm.digitized_aspect_y,
+                    first_char: byte(tm.first_char),
+                    last_char: byte(tm.last_char),
+                    default_char: byte(tm.default_char),
+                    break_char: byte(tm.break_char),
+                    italic: tm.italic,
+                    underlined: tm.underlined,
+                    struck_out: tm.struck_out,
+                    pitch_and_family: tm.pitch_and_family,
+                    char_set: tm.char_set,
+                    _pad0: [0; 3],
+                },
+                ntm_flags: w.ntm_tm.ntm_flags,
+                ntm_size_em: w.ntm_tm.ntm_size_em,
+                ntm_cell_height: w.ntm_tm.ntm_cell_height,
+                ntm_avg_width: w.ntm_tm.ntm_avg_width,
+            },
+            ntm_font_sig: w.ntm_font_sig,
+        };
+        ptr::call4(proc, a.addr(), GuestPtr::of(&mut ntm).addr(), TRUETYPE_FONTTYPE, lparam) as i32
     })
 }
