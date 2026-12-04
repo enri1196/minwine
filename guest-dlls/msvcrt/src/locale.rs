@@ -1,8 +1,8 @@
 //! msvcrt-owned global locales and per-thread public lconv buffers (D177).
-use crate::errno::{self, field};
+use crate::errno::{self, Ptd};
 use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use crt::locale::{LconvGeneration, Locale, State};
-use guest_common::ptr;
+use guest_common::{field, ptr};
 
 #[allow(non_upper_case_globals)]
 #[unsafe(no_mangle)]
@@ -42,7 +42,7 @@ pub extern "C" fn setlocale(category: i32, name: u64) -> u64 {
     }
     let s = state();
     if category == 0 {
-        guest_common::locale::describe(errno::ptd() + field::LOCALE_QUERY, s)
+        guest_common::locale::describe(field!(errno::ptd(), Ptd.locale_query).addr(), s)
     } else {
         s.get(category).name().as_ptr() as u64
     }
@@ -50,15 +50,15 @@ pub extern "C" fn setlocale(category: i32, name: u64) -> u64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn localeconv() -> u64 {
     let ptd = errno::ptd();
-    if let Some(generation) = GENERATION.refresh_generation(ptr::read_u32(ptd + field::LCONV_GENERATION)) {
+    if let Some(generation) = GENERATION.refresh_generation(field!(ptd, Ptd.lconv_generation).read()) {
         refresh_lconv(generation);
     }
-    ptd + field::LCONV
+    field!(ptd, Ptd.lconv).addr()
 }
 fn refresh_lconv(generation: u32) {
     let ptd = errno::ptd();
-    guest_common::locale::lconv(ptd + field::LCONV, state(), UNSIGNED.load(Ordering::Acquire));
-    ptr::write_u32(ptd + field::LCONV_GENERATION, generation);
+    guest_common::locale::lconv(field!(ptd, Ptd.lconv).addr(), state(), UNSIGNED.load(Ordering::Acquire));
+    field!(ptd, Ptd.lconv_generation).write(generation);
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn __lconv_init() -> i32 {

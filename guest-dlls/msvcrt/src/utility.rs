@@ -8,9 +8,10 @@ use core::cmp::Ordering as Order;
 use core::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 
 use crt::sort;
-use guest_common::ptr;
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr};
 
-use crate::errno::{self, EINVAL, field};
+use crate::errno::{self, EINVAL, Ptd, RandState};
 use crate::heap;
 use crate::imports::{CreateThread, ExitThread, GetLastError, QueryPerformanceCounter, QueryPerformanceFrequency};
 
@@ -19,24 +20,24 @@ use crate::imports::{CreateThread, ExitThread, GetLastError, QueryPerformanceCou
 /// `int rand(void)`: 0 to 0x7FFF, per thread; a thread starts at seed 1.
 #[unsafe(no_mangle)]
 pub extern "C" fn rand() -> i32 {
-    let slot = errno::ptd() + field::RAND;
+    let slot = field!(errno::ptd(), Ptd.rand);
     // The block is zeroed: 0 stands for the initial seed 1.
-    let state = match ptr::read_u32(slot + 4) {
+    let state = match field!(slot, RandState.seeded).read() {
         0 => 1,
-        _ => ptr::read_u32(slot),
+        _ => field!(slot, RandState.state).read(),
     };
     let (next, r) = sort::rand_step(state);
-    ptr::write_u32(slot, next);
-    ptr::write_u32(slot + 4, 1);
+    field!(slot, RandState.state).write(next);
+    field!(slot, RandState.seeded).write(1);
     r
 }
 
 /// `void srand(unsigned seed)`
 #[unsafe(no_mangle)]
 pub extern "C" fn srand(seed: u32) {
-    let slot = errno::ptd() + field::RAND;
-    ptr::write_u32(slot, seed);
-    ptr::write_u32(slot + 4, 1);
+    let slot = field!(errno::ptd(), Ptd.rand);
+    field!(slot, RandState.state).write(seed);
+    field!(slot, RandState.seeded).write(1);
 }
 
 // ------------------------------------------------------------- sorting
@@ -207,8 +208,20 @@ pub extern "C" fn _assert(message: u64, file: u64, line: u32) -> ! {
 
 // ------------------------------------------------------------- threads
 
+/// The start block `_beginthreadex` hands its start routine, which frees
+/// it: a 16-byte heap block (D688 rule 3).
+#[repr(C)]
+struct ThreadStart {
+    func: u64,
+    arg: u64,
+}
+
+// Today's offsets (`block`, `block + 8`).
+nt_types::assert_layout!(ThreadStart, size = 16, no_padding, { func: 0, arg: 8 });
+
 extern "system" fn start(block: u64) -> u32 {
-    let (func, arg) = (ptr::read_u64(block), ptr::read_u64(block + 8));
+    let b = GuestPtr::<ThreadStart>::new(block);
+    let (func, arg) = (field!(b, ThreadStart.func).read(), field!(b, ThreadStart.arg).read());
     heap::release(block);
     let code = ptr::call1(func, arg) as u32;
     ExitThread(code)
@@ -231,13 +244,14 @@ pub extern "C" fn _beginthreadex(
         errno::set(EINVAL);
         return 0;
     }
-    let block = heap::alloc(16, false);
+    let block = heap::alloc(size_of::<ThreadStart>() as u64, false);
     if block == 0 {
         errno::set(errno::ENOMEM);
         return 0;
     }
-    ptr::write_u64(block, func);
-    ptr::write_u64(block + 8, arg);
+    let b = GuestPtr::<ThreadStart>::new(block);
+    field!(b, ThreadStart.func).write(func);
+    field!(b, ThreadStart.arg).write(arg);
     let h = CreateThread(security, u64::from(stack_size), start as *const () as u64, block, initflag, thrdaddr);
     if h == 0 {
         errno::set_os_error(GetLastError());

@@ -9,7 +9,9 @@
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-use guest_common::ptr;
+use crt::abi::{Lconv, Tm};
+use guest_common::field;
+use guest_common::ptr::GuestPtr;
 
 use crate::heap;
 use crate::imports::{FlsAlloc, FlsFree, FlsGetValue, FlsSetValue, GetLastError, SetLastError};
@@ -25,43 +27,79 @@ pub const ENOSPC: i32 = 28;
 pub const ERANGE: i32 = 34;
 pub const EILSEQ: i32 = 42;
 
-/// Offsets in the per-thread block.
-pub mod field {
-    pub const ERRNO: u64 = 0;
-    pub const DOSERRNO: u64 = 4;
+/// The per-thread block, minwine's own layout: a zeroed 488-byte process-heap block a heap walk or
+/// `HeapSize` shows (D688 rule 3). The program holds interior pointers into
+/// it (`_errno`, `__doserrno`, `localeconv`, the `tm` conversions,
+/// `setlocale`'s query) and writes through them, so it is reached only
+/// through `GuestPtr<Ptd>` field projections, never a Rust reference
+/// (rule 1).
+#[repr(C)]
+pub struct Ptd {
+    pub errno: i32,
+    pub doserrno: u32,
     /// `strtok`'s and `wcstok`'s saved positions.
-    pub const STRTOK: u64 = 8;
-    pub const WCSTOK: u64 = 16;
-    pub const LCONV: u64 = 24;
-    pub const LOCALE_QUERY: u64 = 176;
-    /// `rand`'s state and whether it was seeded (D178).
-    pub const RAND: u64 = 432;
+    pub strtok: u64,
+    pub wcstok: u64,
+    /// guest-common's `lconv` writes all of it.
+    pub lconv: Lconv,
+    pub locale_query: [u8; 256],
+    pub rand: RandState,
     /// The `tm` the time conversions share (D178).
-    pub const TM: u64 = 440;
+    pub tm: Tm,
+    /// The hole before `lconv_generation`; zero.
+    pub _pad0: u32,
     /// D192: generation of the public lconv object; zero means never built.
-    pub const LCONV_GENERATION: u64 = 480;
-    pub const SIZE: u64 = 488;
+    pub lconv_generation: u32,
+    /// The tail to the block's size; zero.
+    pub _pad1: u32,
 }
 
-// guest-common's `lconv` writes a whole `crt::abi::Lconv` at `LCONV`.
-const _: () = assert!(field::LOCALE_QUERY - field::LCONV >= core::mem::size_of::<crt::abi::Lconv>() as u64);
+// Today's offsets (the `field` constants this struct replaces).
+nt_types::assert_layout!(Ptd, size = 488, no_padding, {
+    errno: 0,
+    doserrno: 4,
+    strtok: 8,
+    wcstok: 16,
+    lconv: 24,
+    locale_query: 176,
+    rand: 432,
+    tm: 440,
+    _pad0: 476,
+    lconv_generation: 480,
+    _pad1: 484,
+});
+
+/// `rand`'s state and whether it was seeded (D178). The block is zeroed,
+/// so an unseeded thread has `seeded` 0 and `rand` starts from seed 1.
+#[repr(C)]
+pub struct RandState {
+    pub state: u32,
+    pub seeded: u32,
+}
+
+// Today's offsets (`RAND`, `RAND + 4`).
+nt_types::assert_layout!(RandState, size = 8, no_padding, { state: 0, seeded: 4 });
 
 /// `FLS_OUT_OF_INDEXES`.
 const NO_SLOT: u32 = u32::MAX;
 
 static SLOT: AtomicU32 = AtomicU32::new(NO_SLOT);
 /// Used when a thread's block cannot be allocated, so `errno` still has
-/// somewhere to live.
-static FALLBACK: [AtomicU64; (field::SIZE / 8) as usize] = [const { AtomicU64::new(0) }; (field::SIZE / 8) as usize];
+/// somewhere to live: a [`Ptd`]'s size and alignment, in atomic words so
+/// that it is writable through the pointers handed out.
+static FALLBACK: [AtomicU64; FALLBACK_WORDS] = [const { AtomicU64::new(0) }; FALLBACK_WORDS];
+const FALLBACK_WORDS: usize = size_of::<Ptd>() / 8;
+const _: () = assert!(size_of::<[AtomicU64; FALLBACK_WORDS]>() == size_of::<Ptd>());
+const _: () = assert!(align_of::<AtomicU64>() >= align_of::<Ptd>());
 
 extern "system" fn free_block(block: u64) {
-    if block != fallback() {
+    if block != fallback().addr() {
         heap::release(block);
     }
 }
 
-fn fallback() -> u64 {
-    FALLBACK.as_ptr() as u64
+fn fallback() -> GuestPtr<Ptd> {
+    GuestPtr::new(FALLBACK.as_ptr() as u64)
 }
 
 /// Called from `DLL_PROCESS_ATTACH`, after the heap; false when no slot
@@ -83,7 +121,7 @@ pub fn rollback() {
 }
 
 /// This thread's block.
-pub fn ptd() -> u64 {
+pub fn ptd() -> GuestPtr<Ptd> {
     let slot = SLOT.load(Ordering::Relaxed);
     if slot == NO_SLOT {
         return fallback();
@@ -91,38 +129,38 @@ pub fn ptd() -> u64 {
     let saved = GetLastError();
     let mut block = FlsGetValue(slot);
     if block == 0 {
-        block = heap::alloc(field::SIZE, true);
+        block = heap::alloc(size_of::<Ptd>() as u64, true);
         if block == 0 || FlsSetValue(slot, block) == 0 {
             heap::release(block);
-            block = fallback();
+            block = fallback().addr();
         }
     }
     SetLastError(saved);
-    block
+    GuestPtr::new(block)
 }
 
 pub fn set(e: i32) {
-    ptr::write_u32(ptd() + field::ERRNO, e as u32);
+    field!(ptd(), Ptd.errno).write(e);
 }
 
 /// `int *_errno(void)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _errno() -> u64 {
-    ptd() + field::ERRNO
+    field!(ptd(), Ptd.errno).addr()
 }
 
 /// `unsigned long *__doserrno(void)`
 #[unsafe(no_mangle)]
 pub extern "C" fn __doserrno() -> u64 {
-    ptd() + field::DOSERRNO
+    field!(ptd(), Ptd.doserrno).addr()
 }
 
 pub fn get() -> i32 {
-    ptr::read_u32(ptd() + field::ERRNO) as i32
+    field!(ptd(), Ptd.errno).read()
 }
 
 pub fn set_doserrno(e: u32) {
-    ptr::write_u32(ptd() + field::DOSERRNO, e);
+    field!(ptd(), Ptd.doserrno).write(e);
 }
 
 /// Windows' `errno` for an OS error code, by the C runtime's table.

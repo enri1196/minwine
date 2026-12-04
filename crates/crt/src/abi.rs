@@ -212,9 +212,8 @@ assert_layout!(Utimbuf64, size = 16, { actime: 0, modtime: 8 });
 ///   `_W_positive_sign`, `_W_negative_sign`.
 ///
 /// guest-common's `lconv` writes all 152 bytes into each CRT's per-thread
-/// block (ucrtbase's `errno::Ptd::lconv`, an `Lconv`; msvcrt `errno.rs`
-/// `field::LCONV`, whose slot it asserts is that large). Today's offsets:
-/// that writer's 80 and 88.
+/// block (ucrtbase's and msvcrt's `errno::Ptd::lconv`, an `Lconv`).
+/// Today's offsets: that writer's 80 and 88.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Lconv {

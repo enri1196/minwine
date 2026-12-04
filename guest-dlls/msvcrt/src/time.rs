@@ -11,9 +11,10 @@
 use core::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
 use crt::calendar::{self, Context, FtimeError, TimeLocale, Tm, Zone};
-use guest_common::ptr;
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr};
 
-use crate::errno::{self, EINVAL, ERANGE, field};
+use crate::errno::{self, EINVAL, ERANGE, Ptd};
 use crate::imports::{GetTimeZoneInformation, WideCharToMultiByte};
 
 #[unsafe(no_mangle)]
@@ -121,16 +122,6 @@ pub extern "C" fn _tzset() {
     SET.store(true, Ordering::Release);
 }
 
-fn write_tm(dst: u64, tm: &Tm) {
-    for (i, v) in tm.to_array().iter().enumerate() {
-        ptr::write_u32(dst + 4 * i as u64, *v as u32);
-    }
-}
-
-fn read_tm(src: u64) -> Tm {
-    Tm::from_array(core::array::from_fn(|i| ptr::read_u32(src + 4 * i as u64) as i32))
-}
-
 fn convert(src: u64, f: impl FnOnce(i64) -> Option<Tm>) -> u64 {
     if src == 0 {
         errno::set(EINVAL);
@@ -138,9 +129,9 @@ fn convert(src: u64, f: impl FnOnce(i64) -> Option<Tm>) -> u64 {
     }
     match f(ptr::read_u64(src) as i64) {
         Some(tm) => {
-            let out = errno::ptd() + field::TM;
-            write_tm(out, &tm);
-            out
+            let out = field!(errno::ptd(), Ptd.tm);
+            out.write(tm);
+            out.addr()
         }
         None => {
             errno::set(EINVAL);
@@ -170,9 +161,10 @@ pub extern "C" fn _mktime64(tm: u64) -> i64 {
         errno::set(EINVAL);
         return -1;
     }
-    match calendar::mktime(&read_tm(tm), &zone()) {
+    let tm = GuestPtr::<Tm>::new(tm);
+    match calendar::mktime(&tm.read(), &zone()) {
         Some((t, n)) => {
-            write_tm(tm, &n);
+            tm.write(n);
             t
         }
         None => -1,
@@ -188,7 +180,7 @@ pub extern "C" fn strftime(buf: u64, size: u64, format: u64, tm: u64) -> u64 {
         errno::set(EINVAL);
         return 0;
     }
-    let t = read_tm(tm);
+    let t = GuestPtr::<Tm>::new(tm).read();
     let z = zone();
     let locale =
         if crate::locale::state().get(5) == crt::locale::Locale::C { TimeLocale::C } else { TimeLocale::EnglishUs };
