@@ -1,7 +1,7 @@
 //! The router for third-party providers (M9 Task 39 slices 3 to 3c, D636,
 //! D641, D644): an algorithm opened through a registered provider's image,
-//! and every object made from it, is a wrapper ([`cng::router::wrapper`]'s
-//! layout, tag `cRTE`) of the provider's handle; each export that receives
+//! and every object made from it, is a wrapper ([`cng::router::Wrapper`],
+//! tag `cRTE`) of the provider's handle; each export that receives
 //! one calls the matching entry of the provider's table with the provider's
 //! handles (D641 item 3). The logic (layouts, versions, entries, peers,
 //! the module table, the object-buffer header, PBKDF2) is
@@ -23,12 +23,15 @@ use crate::imports::{self as im, SecretBlock};
 use crate::ptr;
 use crate::tag_at;
 use alloc::vec::Vec;
+use cng::ObjectHead;
 use cng::config::open::Outcome;
 use cng::pseudo::{self, Kind as Handle};
-use cng::router::{self as cr, Kind, Modules, Op, Peer, Retained, Routed, Stage, forwarder, wrapper};
+use cng::router::{self as cr, Forwarder, Kind, Modules, Op, Peer, Retained, Routed, Stage, Wrapper};
 use cng::status::*;
 use cng::tag;
+use guest_common::field;
 use guest_common::sync::SpinLock;
+use ptr::GuestPtr;
 
 /// The provider modules the process keeps loaded (D644 item 4, D645 item
 /// 6).
@@ -68,19 +71,51 @@ pub struct W {
     fwd: u64,
 }
 
+/// The [`Wrapper`] at `at`, a process-heap block whose address is the
+/// program's handle: reached through its fields' addresses with atomics,
+/// never through a reference (D688 rule 1); the tag is stored last and
+/// cleared first.
+fn wrapper(at: u64) -> GuestPtr<Wrapper> {
+    GuestPtr::new(at)
+}
+
+/// The tag of the wrapper at `at`.
+fn wrapper_tag(at: u64) -> GuestPtr<u32> {
+    field!(field!(wrapper(at), Wrapper.head), ObjectHead.tag)
+}
+
+/// The `children` word of the wrapper at `at` (D645 item 4).
+fn children(at: u64) -> GuestPtr<u32> {
+    field!(wrapper(at), Wrapper.children)
+}
+
+/// The [`Forwarder`] at `at`, in the header of a caller's object buffer
+/// (D645 item 3), which the program holds as the handle: reached through
+/// its fields' addresses, its tag stored last and cleared first.
+fn forwarder(at: u64) -> GuestPtr<Forwarder> {
+    GuestPtr::new(at)
+}
+
+/// The tag of the forwarder at `at`.
+fn forwarder_tag(at: u64) -> GuestPtr<u32> {
+    field!(field!(forwarder(at), Forwarder.head), ObjectHead.tag)
+}
+
 /// The wrapper at `at` (its tag checked by the caller).
 fn read_wrapper(at: u64) -> Option<W> {
-    let kind = Kind::of_word(ptr::load_u32(at + wrapper::KIND))?;
+    let p = wrapper(at);
+    let kind = Kind::of_word(ptr::load_u32(field!(field!(p, Wrapper.head), ObjectHead.word1).addr()))?;
     let r = Routed {
         kind,
-        iface: ptr::load_u32(at + wrapper::IFACE),
-        version: ptr::load_u32(at + wrapper::VERSION),
-        table: ptr::load_u64(at + wrapper::TABLE),
-        handle: ptr::load_u64(at + wrapper::HANDLE),
-        module: ptr::load_u64(at + wrapper::MODULE),
-        parent: ptr::load_u64(at + wrapper::PARENT),
+        iface: ptr::load_u32(field!(p, Wrapper.iface).addr()),
+        version: ptr::load_u32(field!(p, Wrapper.version).addr()),
+        table: ptr::load_u64(field!(p, Wrapper.table).addr()),
+        handle: ptr::load_u64(field!(p, Wrapper.handle).addr()),
+        module: ptr::load_u64(field!(p, Wrapper.module).addr()),
+        parent: ptr::load_u64(field!(p, Wrapper.parent).addr()),
     };
-    Some(W { at, r, alg: ptr::load_u64(at + wrapper::ALG), fwd: ptr::load_u64(at + wrapper::FORWARD) })
+    let alg = ptr::load_u64(field!(p, Wrapper.alg).addr());
+    Some(W { at, r, alg, fwd: ptr::load_u64(field!(p, Wrapper.forward).addr()) })
 }
 
 /// The wrapper `h` names, if it is one: a pointer (not NULL or a
@@ -95,7 +130,7 @@ pub fn of(h: u64) -> Option<W> {
     match tag_at(h) {
         tag::ROUTED if h.is_multiple_of(16) => read_wrapper(h),
         tag::ROUTED_REF if h.is_multiple_of(8) => {
-            let at = ptr::load_u64(h + forwarder::WRAPPER);
+            let at = ptr::load_u64(field!(forwarder(h), Forwarder.wrapper).addr());
             (at != 0 && at.is_multiple_of(16) && tag_at(at) == tag::ROUTED).then(|| read_wrapper(at)).flatten()
         }
         _ => None,
@@ -132,7 +167,8 @@ fn algorithm_of(r: &Routed) -> Routed {
 }
 
 /// `f(old)` stored atomically at `at`; the old value.
-fn update_u32(at: u64, f: impl Fn(u32) -> u32) -> u32 {
+fn update_u32(at: GuestPtr<u32>, f: impl Fn(u32) -> u32) -> u32 {
+    let at = at.addr();
     loop {
         let old = ptr::load_u32(at);
         if ptr::cas_u32(at, old, f(old)) {
@@ -145,19 +181,20 @@ fn update_u32(at: u64, f: impl Fn(u32) -> u32) -> u32 {
 /// Its handle goes to the program with `into_raw`, and [`free_wrapper`]
 /// takes it back.
 fn new_wrapper(r: &Routed, block: u64, alg: u64, fwd: u64) -> Option<SecretBlock> {
-    let w = SecretBlock::new_zeroed(wrapper::SIZE)?;
-    let p = w.addr();
-    ptr::store_u32(p + wrapper::KIND, r.kind as u32);
-    ptr::store_u32(p + wrapper::IFACE, r.iface);
-    ptr::store_u32(p + wrapper::VERSION, r.version);
-    ptr::store_u64(p + wrapper::TABLE, r.table);
-    ptr::store_u64(p + wrapper::HANDLE, r.handle);
-    ptr::store_u64(p + wrapper::MODULE, r.module);
-    ptr::store_u64(p + wrapper::PARENT, r.parent);
-    ptr::store_u64(p + wrapper::BLOCK, block);
-    ptr::store_u64(p + wrapper::ALG, alg);
-    ptr::store_u64(p + wrapper::FORWARD, fwd);
-    ptr::store_u32(p + wrapper::TAG, tag::ROUTED);
+    let w = SecretBlock::new_zeroed(size_of::<Wrapper>() as u64)?;
+    let p = wrapper(w.addr());
+    ptr::store_u32(field!(field!(p, Wrapper.head), ObjectHead.word1).addr(), r.kind as u32);
+    ptr::store_u32(field!(p, Wrapper.iface).addr(), r.iface);
+    ptr::store_u32(field!(p, Wrapper.version).addr(), r.version);
+    ptr::store_u64(field!(p, Wrapper.table).addr(), r.table);
+    ptr::store_u64(field!(p, Wrapper.handle).addr(), r.handle);
+    ptr::store_u64(field!(p, Wrapper.module).addr(), r.module);
+    ptr::store_u64(field!(p, Wrapper.parent).addr(), r.parent);
+    ptr::store_u64(field!(p, Wrapper.block).addr(), block);
+    ptr::store_u64(field!(p, Wrapper.alg).addr(), alg);
+    ptr::store_u64(field!(p, Wrapper.forward).addr(), fwd);
+    // The tag last: the wrapper is a handle only once it is whole.
+    ptr::store_u32(wrapper_tag(w.addr()).addr(), tag::ROUTED);
     Some(w)
 }
 
@@ -174,8 +211,8 @@ fn block_back(block: u64) -> Option<SecretBlock> {
 
 /// Wipe and free the wrapper at `at` and its object block.
 fn free_wrapper(at: u64) {
-    drop(block_back(ptr::load_u64(at + wrapper::BLOCK)));
-    drop(SecretBlock::from_raw(at, wrapper::SIZE));
+    drop(block_back(ptr::load_u64(field!(wrapper(at), Wrapper.block).addr())));
+    drop(SecretBlock::from_raw(at, size_of::<Wrapper>() as u64));
 }
 
 /// The provider's close of the algorithm wrapper at `at`, whose program
@@ -190,7 +227,7 @@ fn final_close(at: u64) {
 /// One object of the algorithm wrapper at `alg` fewer; the last one of a
 /// closed algorithm closes it.
 fn release(alg: u64) {
-    if alg != 0 && cr::close_now_on_release(update_u32(alg + wrapper::CHILDREN, |c| c - 1)) {
+    if alg != 0 && cr::close_now_on_release(update_u32(children(alg), |c| c - 1)) {
         final_close(alg);
     }
 }
@@ -290,10 +327,11 @@ fn make(
         b.into_raw();
     }
     let p = wrapped.into_raw();
-    update_u32(alg + wrapper::CHILDREN, |c| c + 1);
+    update_u32(children(alg), |c| c + 1);
     let handle = if fwd != 0 {
-        ptr::store_u64(fwd + forwarder::WRAPPER, p);
-        ptr::store_u32(fwd + forwarder::TAG, tag::ROUTED_REF);
+        // The wrapper first, the tag last.
+        ptr::store_u64(field!(forwarder(fwd), Forwarder.wrapper).addr(), p);
+        ptr::store_u32(forwarder_tag(fwd).addr(), tag::ROUTED_REF);
         fwd
     } else {
         p
@@ -310,16 +348,16 @@ fn destroy(w: &W, op: Op, args: &[u64]) -> u32 {
         Ok(f) => f,
         Err(e) => return e,
     };
-    if !ptr::cas_u32(w.at + wrapper::TAG, tag::ROUTED, 0) {
+    if !ptr::cas_u32(wrapper_tag(w.at).addr(), tag::ROUTED, 0) {
         return INVALID_HANDLE;
     }
     let st = ptr::call(f, args);
     if st != SUCCESS {
-        ptr::store_u32(w.at + wrapper::TAG, tag::ROUTED);
+        ptr::store_u32(wrapper_tag(w.at).addr(), tag::ROUTED);
         return st;
     }
     if w.fwd != 0 {
-        ptr::cas_u32(w.fwd + forwarder::TAG, tag::ROUTED_REF, 0);
+        ptr::cas_u32(forwarder_tag(w.fwd).addr(), tag::ROUTED_REF, 0);
     }
     free_wrapper(w.at);
     release(w.alg);
@@ -436,17 +474,17 @@ pub fn close(w: &W, flags: u32) -> u32 {
         Ok(f) => f,
         Err(e) => return e,
     };
-    if !ptr::cas_u32(w.at + wrapper::TAG, tag::ROUTED, 0) {
+    if !ptr::cas_u32(wrapper_tag(w.at).addr(), tag::ROUTED, 0) {
         return INVALID_HANDLE;
     }
-    let old = update_u32(w.at + wrapper::CHILDREN, |c| c | wrapper::CLOSED);
+    let old = update_u32(children(w.at), |c| c | Wrapper::CLOSED);
     if !cr::close_now_on_close(old) {
         return SUCCESS;
     }
     let st = ptr::call(f, &[w.r.handle, u64::from(flags)]);
     if st != SUCCESS {
-        update_u32(w.at + wrapper::CHILDREN, |c| c & !wrapper::CLOSED);
-        ptr::store_u32(w.at + wrapper::TAG, tag::ROUTED);
+        update_u32(children(w.at), |c| c & !Wrapper::CLOSED);
+        ptr::store_u32(wrapper_tag(w.at).addr(), tag::ROUTED);
         return st;
     }
     free_wrapper(w.at);
@@ -469,12 +507,14 @@ pub fn get_property(w: &W, name: u64, output: u64, cb: u32, result: u64, flags: 
 
 /// Is the NUL-terminated string at `name` exactly `want` (NUL-terminated)?
 fn is_named(name: u64, want: &[u16]) -> bool {
-    want.iter().enumerate().all(|(i, &u)| ptr::read_u16(name + 2 * i as u64) == u)
+    let name = GuestPtr::<u16>::new(name);
+    want.iter().enumerate().all(|(i, &u)| name.add(i).read() == u)
 }
 
 /// Is the NUL-terminated string at `name` exactly `ObjectLength`?
 fn is_object_length(name: u64) -> bool {
-    OBJECT_LENGTH.iter().enumerate().all(|(i, &u)| ptr::read_u16(name + 2 * i as u64) == u)
+    let name = GuestPtr::<u16>::new(name);
+    OBJECT_LENGTH.iter().enumerate().all(|(i, &u)| name.add(i).read() == u)
 }
 
 pub fn set_property(w: &W, name: u64, input: u64, cb: u32, flags: u32) -> u32 {

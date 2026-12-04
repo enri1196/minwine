@@ -198,7 +198,7 @@ nt_types::abi_struct! {
     /// 4): the algorithm object, the 48-byte header of hash, KDF-key,
     /// cipher-key, asymmetric-key and secret objects ([`hash::ObjectHeader`]), the
     /// router's wrapper and the forwarder it leaves in a caller's buffer
-    /// ([`router::wrapper`], [`router::forwarder`]). bcrypt.dll's `tag_at`
+    /// ([`router::Wrapper`], [`router::Forwarder`]). bcrypt.dll's `tag_at`
     /// reads `tag` of whatever handle a program passes, through this struct,
     /// before it knows which object it is.
     ///
@@ -237,12 +237,3 @@ nt_types::abi_struct! {
         pub curve: u64 = 24,
     }
 }
-
-// The objects not yet typed start with an `ObjectHead` too: their tag and
-// second word sit where its fields do.
-const _: () = {
-    use core::mem::offset_of;
-    let (tag, word1) = (offset_of!(ObjectHead, tag) as u64, offset_of!(ObjectHead, word1) as u64);
-    assert!(router::wrapper::TAG == tag && router::wrapper::KIND == word1);
-    assert!(router::forwarder::TAG == tag);
-};

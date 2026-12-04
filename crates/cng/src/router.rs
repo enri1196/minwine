@@ -2,14 +2,15 @@
 //! what bcrypt.dll needs to drive a registered provider's image through its
 //! `Get*Interface` tables, as pure logic.
 //!
-//! - [`layout`], [`slot`]: the seven tables of `bcrypt_provider.h` (D633),
+//! - [`layout`], [`slot`], [`FunctionTable`]: the seven tables of
+//!   `bcrypt_provider.h` (D633),
 //!   their entries in order, and which entries a table's version defines
 //!   (D641 item 1: every table at major 1 or more; the hash table's
 //!   multi-hash entries from major 2);
 //! - [`open`]: the open's sequence over a [`Provider`] (D641 item 2): the
 //!   `Get*Interface` call, the table and version checks, the table's
 //!   `OpenAlgorithmProvider`;
-//! - [`Routed`]: a wrapper's contents ([`wrapper`]'s layout, D641 item 3),
+//! - [`Routed`]: a wrapper's contents ([`Wrapper`], D641 item 3),
 //!   which entry an export calls ([`Routed::entry`]) and how an argument
 //!   naming another object is unwrapped ([`Routed::peer`], D641 item 4);
 //! - [`Modules`]: the provider modules the process keeps loaded (D644
@@ -220,14 +221,44 @@ pub fn slot(iface: u32, major: u16, op: Op) -> Option<usize> {
     layout(iface)[..entries(iface, major)].iter().position(|&o| o == op)
 }
 
-/// The byte offset of entry `slot`: `BCRYPT_INTERFACE_VERSION` (four bytes,
-/// then four of padding on x64), then one pointer per entry.
-pub fn entry_offset(slot: usize) -> u64 {
-    8 + 8 * slot as u64
+nt_types::abi_struct! {
+    #[layout(size = 4, no_padding)]
+    /// `BCRYPT_INTERFACE_VERSION` (`bcrypt.h`): the first word of every
+    /// provider table.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct InterfaceVersion {
+        pub major: u16 = 0,
+        pub minor: u16 = 2,
+    }
 }
 
-/// A table's version word (the first four bytes, little-endian): major,
-/// minor.
+nt_types::abi_struct! {
+    #[layout(size = 8, no_padding)]
+    /// The head of every `BCRYPT_*_FUNCTION_TABLE` of `bcrypt_provider.h`
+    /// (D633: the header as microsoft/win32metadata republishes it;
+    /// mingw-w64 ships no `bcrypt_provider.h`): `BCRYPT_INTERFACE_VERSION`,
+    /// four bytes of padding on x64, then one pointer per entry, as many as
+    /// [`entries`] gives for the interface and version, in [`layout`]'s
+    /// order. A third-party provider's image holds the table; bcrypt.dll
+    /// reads its words through their addresses ([`Routed::entry`]).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FunctionTable {
+        pub version: InterfaceVersion = 0,
+        pub _pad: u32 = 4,
+        /// The entries, `entries[slot]` the function of [`layout`]`[slot]`.
+        pub entries: [u64; 0] = 8,
+    }
+}
+
+/// The byte offset of entry `slot` in a [`FunctionTable`].
+pub fn entry_offset(slot: usize) -> u64 {
+    (core::mem::offset_of!(FunctionTable, entries) + size_of::<u64>() * slot) as u64
+}
+
+/// A table's version word (its [`InterfaceVersion`], read little-endian):
+/// major, minor.
 pub fn version(word: u32) -> (u16, u16) {
     (word as u16, (word >> 16) as u16)
 }
@@ -238,64 +269,82 @@ pub fn compatible(major: u16) -> bool {
     LOADER_MAJOR <= major
 }
 
-/// The layout of a wrapper (D641 item 3): a process-heap block, every
-/// field aligned so it is read whole.
-pub mod wrapper {
-    /// `cng::tag::ROUTED`, written last and cleared first.
-    pub const TAG: u64 = 0;
-    /// [`super::Kind`].
-    pub const KIND: u64 = 4;
-    /// The interface (1 to 7).
-    pub const IFACE: u64 = 8;
-    /// The table's version word.
-    pub const VERSION: u64 = 12;
-    pub const TABLE: u64 = 16;
-    /// The provider's handle.
-    pub const HANDLE: u64 = 24;
-    /// The module, for [`super::Modules`].
-    pub const MODULE: u64 = 32;
-    /// The provider's algorithm handle an object comes from (0 for an
-    /// algorithm).
-    pub const PARENT: u64 = 40;
-    /// The router's own object block (D644 item 5), 0 for none.
-    pub const BLOCK: u64 = 48;
-    /// The algorithm wrapper an object counts in (D645 item 4); 0 for an
-    /// algorithm.
-    pub const ALG: u64 = 56;
-    /// An algorithm wrapper's count of live objects, with [`CLOSED`] once
-    /// the program closed it.
-    pub const CHILDREN: u64 = 64;
-    /// The forwarder in the caller's buffer (D645 item 3), 0 for none.
-    pub const FORWARD: u64 = 72;
-    pub const SIZE: u64 = 80;
-    /// [`CHILDREN`]'s bit for a closed algorithm handle.
+nt_types::abi_struct! {
+    #[layout(size = 80, no_padding)]
+    /// A wrapper (D641 item 3): a process-heap block (a `SecretBlock`, its
+    /// address the program's handle, D688 rule 4), every field aligned so
+    /// it is read whole. bcrypt.dll reaches each field through its address
+    /// with atomics, never through a reference (D688 rule 1): the tag is
+    /// stored last and cleared first by compare-and-swap, and `children`
+    /// changes by compare-and-swap.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Wrapper {
+        /// `tag` is `cng::tag::ROUTED`; `word1` the [`Kind`].
+        pub head: crate::ObjectHead = 0,
+        /// The interface (1 to 7).
+        pub iface: u32 = 8,
+        /// The table's version word.
+        pub version: u32 = 12,
+        pub table: u64 = 16,
+        /// The provider's handle.
+        pub handle: u64 = 24,
+        /// The module, for [`Modules`].
+        pub module: u64 = 32,
+        /// The provider's algorithm handle an object comes from (0 for an
+        /// algorithm).
+        pub parent: u64 = 40,
+        /// The router's own object block (D644 item 5), 0 for none.
+        pub block: u64 = 48,
+        /// The algorithm wrapper an object counts in (D645 item 4); 0 for an
+        /// algorithm.
+        pub alg: u64 = 56,
+        /// An algorithm wrapper's count of live objects, with
+        /// [`Wrapper::CLOSED`] once the program closed it.
+        pub children: u32 = 64,
+        pub _pad: u32 = 68,
+        /// The forwarder in the caller's buffer (D645 item 3), 0 for none.
+        pub forward: u64 = 72,
+    }
+}
+
+impl Wrapper {
+    /// [`Wrapper::children`]'s bit for a closed algorithm handle.
     pub const CLOSED: u32 = 0x8000_0000;
 }
 
-/// The forwarder a routed object leaves in the header of a caller's
-/// buffer (D645 item 3): `cng::tag::ROUTED_REF`, then the wrapper's
-/// address, so the handle is the buffer.
-pub mod forwarder {
-    pub const TAG: u64 = 0;
-    pub const WRAPPER: u64 = 8;
-    pub const SIZE: u64 = 16;
+nt_types::abi_struct! {
+    #[layout(size = 16, no_padding)]
+    /// The forwarder a routed object leaves in the header of a caller's
+    /// buffer (D645 item 3), which the program holds as the handle:
+    /// `cng::tag::ROUTED_REF`, then the wrapper's address. bcrypt.dll
+    /// stores the wrapper, then the tag, and clears the tag by
+    /// compare-and-swap; the head's second word is not written. It fits in
+    /// the header the router keeps ([`KEY_HEADER_R3`]).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Forwarder {
+        /// `tag` is `cng::tag::ROUTED_REF`; `word1` padding.
+        pub head: crate::ObjectHead = 0,
+        pub wrapper: u64 = 8,
+    }
 }
 
 /// What a closing or a destroyed object does to an algorithm wrapper's
-/// [`wrapper::CHILDREN`] word `old` (D645 item 4): is the provider's
+/// [`Wrapper::children`] word `old` (D645 item 4): is the provider's
 /// algorithm to be closed now? The program's close sets
-/// [`wrapper::CLOSED`]: it closes at once when no object lives. An object
+/// [`Wrapper::CLOSED`]: it closes at once when no object lives. An object
 /// going takes one away: it closes when it was the last of a closed
 /// algorithm.
 pub fn close_now_on_close(old: u32) -> bool {
-    old & !wrapper::CLOSED == 0
+    old & !Wrapper::CLOSED == 0
 }
 
 pub fn close_now_on_release(old: u32) -> bool {
-    old == wrapper::CLOSED | 1
+    old == Wrapper::CLOSED | 1
 }
 
-/// A wrapper's contents.
+/// A [`Wrapper`]'s contents.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Routed {
     pub kind: Kind,
@@ -429,7 +478,7 @@ pub fn open(
     if status != SUCCESS {
         return Err(before(status));
     }
-    let v = p.read(table) as u32;
+    let v = p.read(table + core::mem::offset_of!(FunctionTable, version) as u64) as u32;
     if !compatible(version(v).0) {
         return Err(before(NOT_SUPPORTED));
     }
@@ -542,12 +591,26 @@ pub struct Buffers {
     pub extra: u32,
 }
 
+/// The header 26100's router keeps at the start of a caller's hash object
+/// buffer (r3 `hash-tp CreateHash … obj=base+48/122`): Windows' size, which
+/// a program sees through the buffer the provider gets, not minwine's
+/// [`crate::hash::ObjectHeader`].
+pub const HASH_HEADER_R3: u32 = 48;
+
+/// The header 26100's router keeps at the start of a caller's key or
+/// secret object buffer (r2/r3 `cipher-tp GenerateKey … obj=base+32/94`).
+pub const KEY_HEADER_R3: u32 = 32;
+
+// minwine keeps a `Forwarder` in the header (D645 item 3): it fits the
+// smaller one.
+const _: () = assert!(size_of::<Forwarder>() as u32 <= KEY_HEADER_R3 && KEY_HEADER_R3 <= HASH_HEADER_R3);
+
 /// The [`Buffers`] of interface `iface`'s objects.
 pub fn buffers(iface: u32) -> Buffers {
     if iface == class::HASH {
-        Buffers { header: 48, overhead: 70, extra: 22 }
+        Buffers { header: HASH_HEADER_R3, overhead: 70, extra: 22 }
     } else {
-        Buffers { header: 32, overhead: 62, extra: 30 }
+        Buffers { header: KEY_HEADER_R3, overhead: 62, extra: 30 }
     }
 }
 

@@ -244,7 +244,7 @@ fn object_buffers_keep_a_header() {
 /// record, `CloseAlgorithmProvider` after `DestroyHash`).
 #[test]
 fn an_algorithm_closes_after_its_last_object() {
-    use router::wrapper::CLOSED;
+    const CLOSED: u32 = router::Wrapper::CLOSED;
     assert!(router::close_now_on_close(0));
     assert!(!router::close_now_on_close(1));
     assert!(router::close_now_on_release(CLOSED | 1));
