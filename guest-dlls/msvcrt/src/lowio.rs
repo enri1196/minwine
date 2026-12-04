@@ -15,8 +15,12 @@
 
 use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 
-use guest_common::ptr;
+use crt::abi::Stat64;
+use crt::fileinfo::{self, stat};
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr};
 use guest_common::sync::CriticalSectionStorage;
+use nt_types::abi::ByHandleFileInformation;
 
 use crate::errno::{self, EBADF, EINVAL, EMFILE, ENOSPC};
 use crate::heap;
@@ -697,43 +701,15 @@ pub fn commit(fd: i32) -> bool {
 
 // ------------------------------------------------------------------ stat
 
-/// `struct _stat64` on x64: `st_dev` (4), `st_ino`, `st_mode`, `st_nlink`,
-/// `st_uid`, `st_gid` (2 each), `st_rdev` (4, at 16), then the 8-byte
-/// `st_size`, `st_atime`, `st_mtime` and `st_ctime` from 24: 56 bytes.
-pub mod stat {
-    pub const DEV: u64 = 0;
-    pub const INO: u64 = 4;
-    pub const MODE: u64 = 6;
-    pub const NLINK: u64 = 8;
-    pub const RDEV: u64 = 16;
-    pub const SIZE: u64 = 24;
-    pub const ATIME: u64 = 32;
-    pub const MTIME: u64 = 40;
-    pub const CTIME: u64 = 48;
-    pub const LEN: u64 = 56;
-
-    pub const S_IFIFO: u16 = 0x1000;
-    pub const S_IFCHR: u16 = 0x2000;
-    pub const S_IFDIR: u16 = 0x4000;
-    pub const S_IFREG: u16 = 0x8000;
-    pub const S_IREAD: u16 = 0x0100;
-    pub const S_IWRITE: u16 = 0x0080;
-    pub const S_IEXEC: u16 = 0x0040;
-
-    /// The owner's permission bits copied to group and other.
-    pub fn spread(owner: u16) -> u16 {
-        owner | (owner >> 3) | (owner >> 6)
-    }
+/// The owner's `st_mode` permission bits copied to group and other.
+pub fn spread(owner: u16) -> u16 {
+    owner | (owner >> 3) | (owner >> 6)
 }
 
-/// Seconds since 1970 of a `FILETIME` value (100 ns since 1601).
-pub fn unix_time(ft: u64) -> i64 {
-    (ft as i64 - 116_444_736_000_000_000).div_euclid(10_000_000)
+/// A size kernelbase gives as high and low halves.
+pub fn file_size(high: u32, low: u32) -> i64 {
+    (u64::from(low) | (u64::from(high) << 32)) as i64
 }
-
-/// `BY_HANDLE_FILE_INFORMATION`: attributes, three `FILETIME`s, the volume
-/// serial, the size (high, low), the link count and the index.
-const BHFI_LEN: usize = 52;
 
 /// `int _fstat64(int fd, struct _stat64 *buffer)`
 #[unsafe(no_mangle)]
@@ -743,30 +719,31 @@ pub extern "C" fn _fstat64(fd: i32, buffer: u64) -> i32 {
         errno::set(EINVAL);
         return -1;
     }
-    ptr::fill(buffer, stat::LEN, 0);
-    let rw = stat::spread(stat::S_IREAD | stat::S_IWRITE);
+    // Zeroed before the query, so a failed call leaves it zero; then
+    // field by field, as before.
+    let b = GuestPtr::<Stat64>::new(buffer);
+    b.write(Stat64::default());
+    let rw = spread(stat::S_IREAD | stat::S_IWRITE);
     if f & (FDEV | FPIPE) != 0 {
         let kind = if f & FDEV != 0 { stat::S_IFCHR } else { stat::S_IFIFO };
-        ptr::write_u16(buffer + stat::MODE, kind | rw);
-        ptr::write_u16(buffer + stat::NLINK, 1);
-        ptr::write_u32(buffer + stat::DEV, fd as u32);
-        ptr::write_u32(buffer + stat::RDEV, fd as u32);
+        field!(b, Stat64.mode).write(kind | rw);
+        field!(b, Stat64.nlink).write(1);
+        field!(b, Stat64.dev).write(fd as u32);
+        field!(b, Stat64.rdev).write(fd as u32);
         return 0;
     }
-    let mut info = [0u8; BHFI_LEN];
+    let mut info = ByHandleFileInformation::default();
     if GetFileInformationByHandle(h, ptr::addr_of(&mut info)) == 0 {
         errno::set_os_error(GetLastError());
         return -1;
     }
-    let word = |o: usize| u32::from_le_bytes([info[o], info[o + 1], info[o + 2], info[o + 3]]);
-    let time = |o: usize| unix_time(u64::from(word(o)) | (u64::from(word(o + 4)) << 32));
-    let readonly = word(0) & FILE_ATTRIBUTE_READONLY != 0;
-    let perm = if readonly { stat::spread(stat::S_IREAD) } else { rw };
-    ptr::write_u16(buffer + stat::MODE, stat::S_IFREG | perm);
-    ptr::write_u16(buffer + stat::NLINK, word(40) as u16);
-    ptr::write_u64(buffer + stat::SIZE, u64::from(word(36)) | (u64::from(word(32)) << 32));
-    ptr::write_u64(buffer + stat::CTIME, time(4) as u64);
-    ptr::write_u64(buffer + stat::ATIME, time(12) as u64);
-    ptr::write_u64(buffer + stat::MTIME, time(20) as u64);
+    let readonly = info.file_attributes & FILE_ATTRIBUTE_READONLY != 0;
+    let perm = if readonly { spread(stat::S_IREAD) } else { rw };
+    field!(b, Stat64.mode).write(stat::S_IFREG | perm);
+    field!(b, Stat64.nlink).write(info.number_of_links as i16);
+    field!(b, Stat64.size).write(file_size(info.file_size_high, info.file_size_low));
+    field!(b, Stat64.ctime).write(fileinfo::unix_time(info.creation_time.ticks()));
+    field!(b, Stat64.atime).write(fileinfo::unix_time(info.last_access_time.ticks()));
+    field!(b, Stat64.mtime).write(fileinfo::unix_time(info.last_write_time.ticks()));
     0
 }

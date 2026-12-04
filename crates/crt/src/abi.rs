@@ -70,10 +70,11 @@ assert_layout!(Iobuf, size = 48, {
 });
 
 /// `struct _stat64` (`sys/stat.h`). Checked against `crate::fileinfo::stat`'s
-/// offsets (0, 6, 8, 16, 24, 32, 40, 48; `LEN` 56), which ucrtbase `files.rs`
-/// filled it with until it wrote this struct (step 7 unit E2), and msvcrt
-/// `lowio.rs` `stat`'s copy of them; both DLLs zero the 56 bytes first, so
-/// the holes are zero.
+/// former offsets (0, 6, 8, 16, 24, 32, 40, 48; `LEN` 56) and msvcrt
+/// `lowio.rs` `stat`'s copy of them (with `INO` 4), with which ucrtbase
+/// `files.rs` and msvcrt `files.rs`/`lowio.rs` filled it before writing
+/// this struct (step 7 units E2 and E3); both DLLs zero the 56 bytes first,
+/// so the holes are zero.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Stat64 {
@@ -187,8 +188,8 @@ pub struct OnexitTable {
 assert_layout!(OnexitTable, size = 24, { first: 0, last: 8, end: 16 });
 
 /// `struct __utimbuf64` (`sys/utime.h`). Checked against ucrtbase
-/// `files.rs` `_futime64` (which reads it through this struct now) and
-/// msvcrt `files.rs` `_utime64` (0, 8).
+/// `files.rs` `_futime64` and msvcrt `files.rs` `_utime64` (0, 8), which
+/// read it through this struct now.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Utimbuf64 {

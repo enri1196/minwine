@@ -5,7 +5,11 @@
 //! msvcrt does. An OS error is reported through `_doserrno` and `errno`
 //! (Windows' table); the result is -1, or NULL for the string functions.
 
-use guest_common::ptr;
+use crt::abi::{Stat64, Utimbuf64};
+use crt::fileinfo::{self, stat};
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr};
+use nt_types::abi::Win32FileAttributeData;
 
 use crate::errno::{self, EINVAL, ENOENT, ERANGE};
 use crate::heap;
@@ -14,7 +18,7 @@ use crate::imports::{
     GetFileAttributesW, GetFullPathNameW, GetLastError, GetSystemTimeAsFileTime, MoveFileExW, MultiByteToWideChar,
     RemoveDirectoryW, SetCurrentDirectoryW, SetFileAttributesW, SetFileTime, WideCharToMultiByte,
 };
-use crate::lowio::{self, S_IWRITE, stat};
+use crate::lowio::{self, S_IWRITE};
 
 const INVALID_ATTRIBUTES: u32 = u32::MAX;
 const FILE_ATTRIBUTE_READONLY: u32 = 0x1;
@@ -216,10 +220,6 @@ pub extern "C" fn _fullpath(abs: u64, rel: u64, max: u64) -> u64 {
     r
 }
 
-/// `WIN32_FILE_ATTRIBUTE_DATA`: attributes, three `FILETIME`s, size (high,
-/// low).
-const FAD_LEN: usize = 36;
-
 /// Whether the name at `w` ends in an extension Windows runs.
 fn executable(w: u64) -> bool {
     let n = ptr::wcslen(w) as u64;
@@ -266,15 +266,13 @@ pub extern "C" fn _stat64(path: u64, buffer: u64) -> i32 {
             errno::set(ENOENT);
             return -1;
         }
-        let mut data = [0u8; FAD_LEN];
+        let mut data = Win32FileAttributeData::default();
         if GetFileAttributesExW(w, 0, ptr::addr_of(&mut data)) == 0 {
             // Only errno, as msvcrt's _stat does (the oracle agrees).
             errno::set(ENOENT);
             return -1;
         }
-        let word = |o: usize| u32::from_le_bytes([data[o], data[o + 1], data[o + 2], data[o + 3]]);
-        let time = |o: usize| lowio::unix_time(u64::from(word(o)) | (u64::from(word(o + 4)) << 32));
-        let a = word(0);
+        let a = data.file_attributes;
         let dir = a & FILE_ATTRIBUTE_DIRECTORY != 0;
         let mut owner = stat::S_IREAD;
         if a & FILE_ATTRIBUTE_READONLY == 0 {
@@ -285,17 +283,19 @@ pub extern "C" fn _stat64(path: u64, buffer: u64) -> i32 {
         }
         let kind = if dir { stat::S_IFDIR } else { stat::S_IFREG };
         let drive = drive_of(w);
-        ptr::fill(buffer, stat::LEN, 0);
-        ptr::write_u32(buffer + stat::DEV, drive);
-        ptr::write_u32(buffer + stat::RDEV, drive);
-        ptr::write_u16(buffer + stat::MODE, kind | stat::spread(owner));
-        ptr::write_u16(buffer + stat::NLINK, 1);
-        if !dir {
-            ptr::write_u64(buffer + stat::SIZE, u64::from(word(32)) | (u64::from(word(28)) << 32));
-        }
-        ptr::write_u64(buffer + stat::CTIME, time(4) as u64);
-        ptr::write_u64(buffer + stat::ATIME, time(12) as u64);
-        ptr::write_u64(buffer + stat::MTIME, time(20) as u64);
+        // All 56 bytes, the holes zero, as the zero fill and field stores
+        // before it wrote them.
+        GuestPtr::<Stat64>::new(buffer).write(Stat64 {
+            dev: drive,
+            rdev: drive,
+            mode: kind | lowio::spread(owner),
+            nlink: 1,
+            size: if dir { 0 } else { lowio::file_size(data.file_size_high, data.file_size_low) },
+            ctime: fileinfo::unix_time(data.creation_time.ticks()),
+            atime: fileinfo::unix_time(data.last_access_time.ticks()),
+            mtime: fileinfo::unix_time(data.last_write_time.ticks()),
+            ..Stat64::default()
+        });
         0
     })
 }
@@ -320,7 +320,8 @@ pub extern "C" fn _utime64(path: u64, times: u64) -> i32 {
         GetSystemTimeAsFileTime(ptr::addr_of(&mut now));
         (now, now)
     } else {
-        let (a, m) = (ptr::read_u64(times) as i64, ptr::read_u64(times + 8) as i64);
+        let t = GuestPtr::<Utimbuf64>::new(times);
+        let (a, m) = (field!(t, Utimbuf64.actime).read(), field!(t, Utimbuf64.modtime).read());
         if a < 0 || m < 0 {
             errno::set(EINVAL);
             return -1;
