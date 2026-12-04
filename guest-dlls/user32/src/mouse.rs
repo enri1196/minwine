@@ -3,7 +3,10 @@
 //! WM_MOUSEACTIVATE chain and the click's activation, WM_SETCURSOR), and
 //! DefWindowProc's mouse messages. Orders are native runs r1 to r3 of
 //! `m9_mouse_probe`.
+use crate::ptr::GuestPtr;
 use crate::{SendMessageW, call, ptr};
+use guest_common::field;
+use nt_types::abi::TrackMouseEvent;
 use nt_types::window::{self as op, mouse as sel, record as rec};
 
 const WM_SETCURSOR: u32 = 0x20;
@@ -296,11 +299,16 @@ const TME_QUERY: u32 = 0x4000_0000;
 /// is 1004, a missing window 1400; TME_QUERY fills the structure.
 #[unsafe(no_mangle)]
 pub extern "system" fn TrackMouseEvent(tme: u64) -> u32 {
-    if tme == 0 || ptr::read_u32(tme) != 24 {
+    let tme = GuestPtr::<TrackMouseEvent>::new(tme);
+    if tme.is_null() || field!(tme, TrackMouseEvent.cb_size).read() != 24 {
         ptr::set_last_error(87);
         return 0;
     }
-    let (flags, hwnd, hover) = (ptr::read_u32(tme + 4), ptr::read_u64(tme + 8), ptr::read_u32(tme + 16));
+    let (flags, hwnd, hover) = (
+        field!(tme, TrackMouseEvent.flags).read(),
+        field!(tme, TrackMouseEvent.hwnd_track).read(),
+        field!(tme, TrackMouseEvent.hover_time).read(),
+    );
     if flags & !TME_KNOWN != 0 {
         ptr::set_last_error(1004);
         return 0;
@@ -308,9 +316,10 @@ pub extern "system" fn TrackMouseEvent(tme: u64) -> u32 {
     if flags & TME_QUERY != 0 {
         let mut v = [0u64; 3];
         call(op::MOUSE, &[sel::TRACK_QUERY, ptr::addr_of(&mut v)]);
-        ptr::write_u32(tme + 4, v[0] as u32);
-        ptr::write_u64(tme + 8, v[1]);
-        ptr::write_u32(tme + 16, v[2] as u32);
+        // The fields after cbSize, one by one (D688 rule 10).
+        field!(tme, TrackMouseEvent.flags).write(v[0] as u32);
+        field!(tme, TrackMouseEvent.hwnd_track).write(v[1]);
+        field!(tme, TrackMouseEvent.hover_time).write(v[2] as u32);
         return 1;
     }
     if hwnd == 0 || crate::state::IsWindow(hwnd) == 0 {

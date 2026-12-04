@@ -11,7 +11,7 @@ use crate::ptr::GuestPtr;
 use crate::{call, call_e, ptr};
 use core::sync::atomic::{AtomicU64, Ordering};
 use guest_common::field;
-use nt_types::abi::Msg;
+use nt_types::abi::{Msg, WndClassExW};
 use nt_types::window::{self as op, menu as m};
 
 const MF_BITMAP: u32 = 0x4;
@@ -390,15 +390,17 @@ const EXTRA_SELECTED: i32 = 8;
 
 /// Register user32's system classes (D371, D386): at process start.
 pub(crate) fn register_system_classes(instance: u64) {
-    let mut wc = [0u8; 80];
-    wc[..4].copy_from_slice(&80u32.to_le_bytes());
-    wc[4..8].copy_from_slice(&MENU_CLASS_STYLE.to_le_bytes());
     let procedure = menu_window_proc as extern "system" fn(u64, u32, u64, u64) -> u64;
-    wc[8..16].copy_from_slice(&(procedure as usize as u64).to_le_bytes());
-    wc[20..24].copy_from_slice(&24u32.to_le_bytes());
-    wc[24..32].copy_from_slice(&instance.to_le_bytes());
-    wc[48..56].copy_from_slice(&5u64.to_le_bytes());
-    wc[64..72].copy_from_slice(&(MENU_CLASS.as_ptr() as u64).to_le_bytes());
+    let mut wc = WndClassExW {
+        cb_size: 80,
+        style: MENU_CLASS_STYLE,
+        wnd_proc: procedure as usize as u64,
+        wnd_extra: 24,
+        instance,
+        background: 5,
+        class_name: MENU_CLASS.as_ptr() as u64,
+        ..WndClassExW::default()
+    };
     // 2: a system class (op::REGISTER), Unicode.
     let _ = call_e(op::REGISTER, &[ptr::addr_of(&mut wc), 2]);
     crate::controls::register(instance);

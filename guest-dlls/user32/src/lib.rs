@@ -35,7 +35,7 @@ use guest_common::field;
 use imports::{self as k, HeapBlock};
 use nt_types::{
     RawCall, Sysno,
-    abi::Msg,
+    abi::{CbtCreateWnd, CreateStructW, MinMaxInfo, Msg, PaintStruct, Rect, WndClassExW, WndClassW},
     window::{self as op, record as rec, send as sf},
 };
 use proc::{Guard, call_proc, convert_char};
@@ -131,27 +131,38 @@ fn serve(r: &Record) -> Receipt {
 
 // ------------------------------------------------------------ classes
 
-/// WNDCLASSW/WNDCLASSA (72 bytes) to WNDCLASSEXW (80): the same offsets
-/// from the procedure on, `cbSize` and the style in front.
-fn class_ex(wc: u64) -> [u8; 80] {
-    let mut ex = [0u8; 80];
-    ptr::copy(ptr::addr_of(&mut ex) + 8, wc + 8, 64);
-    ex[..4].copy_from_slice(&80u32.to_le_bytes());
-    ex[4..8].copy_from_slice(&ptr::read_u32(wc).to_le_bytes());
-    ex
+/// WNDCLASSW/WNDCLASSA (72 bytes) to WNDCLASSEXW (80): the same fields
+/// from the procedure on, `cbSize` and the style in front, `hIconSm` NULL.
+/// The A form has the W form's layout (its names are pointers too).
+fn class_ex(wc: u64) -> WndClassExW {
+    let wc = GuestPtr::<WndClassW>::new(wc).read();
+    WndClassExW {
+        cb_size: 80,
+        style: wc.style,
+        wnd_proc: wc.wnd_proc,
+        cls_extra: wc.cls_extra,
+        wnd_extra: wc.wnd_extra,
+        instance: wc.instance,
+        icon: wc.icon,
+        cursor: wc.cursor,
+        background: wc.background,
+        menu_name: wc.menu_name,
+        class_name: wc.class_name,
+        icon_sm: 0,
+    }
 }
 
-fn register(ex: &mut [u8; 80], ansi: bool) -> u16 {
+fn register(ex: &mut WndClassExW, ansi: bool) -> u16 {
     let mut name_buf = None;
     if ansi {
-        let name = u64::from_le_bytes(ex[64..72].try_into().expect("8 bytes"));
+        let name = ex.class_name;
         if name > 0xFFFF {
             name_buf = proc::a_to_w(name);
             let Some(b) = &name_buf else {
                 ptr::set_last_error(8);
                 return 0;
             };
-            ex[64..72].copy_from_slice(&b.addr().to_le_bytes());
+            ex.class_name = b.addr();
         }
     }
     let atom = call(op::REGISTER, &[ptr::addr_of(ex), u64::from(ansi)]) as u16;
@@ -166,13 +177,13 @@ pub extern "system" fn RegisterClassExW(class: u64) -> u16 {
 
 #[unsafe(no_mangle)]
 pub extern "system" fn RegisterClassExA(class: u64) -> u16 {
-    if class == 0 || ptr::read_u32(class) != 80 {
+    let class = GuestPtr::<WndClassExW>::new(class);
+    if class.is_null() || field!(class, WndClassExW.cb_size).read() != 80 {
         ptr::set_last_error(87);
         return 0;
     }
-    let mut ex = [0u8; 80];
-    ptr::copy(ptr::addr_of(&mut ex), class, 80);
-    register(&mut ex, true)
+    // WNDCLASSEXA has WNDCLASSEXW's layout.
+    register(&mut class.read(), true)
 }
 
 #[unsafe(no_mangle)]
@@ -274,24 +285,33 @@ fn create(cs: u64) -> u64 {
     // WH_CBT's HCBT_CREATEWND before any message (M9 Task 46, D442): a
     // veto destroys the window without WM_DESTROY; the hook may move or
     // size it through the CREATESTRUCT, or place it with hwndInsertAfter.
+    let at = GuestPtr::<CreateStructW>::new(cs);
     if hooks::installed(hooks::WH_CBT) {
-        let geometry =
-            |cs: u64| [ptr::read_u32(cs + 32), ptr::read_u32(cs + 36), ptr::read_u32(cs + 40), ptr::read_u32(cs + 44)];
-        let before = geometry(cs);
-        let mut cbt = [cs, 0u64];
-        if hooks::cbt(hooks::HCBT_CREATEWND, hwnd, ptr::addr_of(&mut cbt)) {
+        let geometry = || {
+            [
+                field!(at, CreateStructW.cy).read(),
+                field!(at, CreateStructW.cx).read(),
+                field!(at, CreateStructW.y).read(),
+                field!(at, CreateStructW.x).read(),
+            ]
+        };
+        let before = geometry();
+        let mut cbt = CbtCreateWnd { lpcs: cs, hwnd_insert_after: 0 };
+        let cbt = GuestPtr::of(&mut cbt);
+        if hooks::cbt(hooks::HCBT_CREATEWND, hwnd, cbt.addr()) {
             call(op::CREATE_DONE, &[hwnd, 0]);
             return 0;
         }
-        let moved = geometry(cs) != before;
-        if moved || cbt[1] != 0 {
-            call(op::CREATE_GEOMETRY, &[hwnd, 3, cs, cbt[1], u64::from(moved)]);
+        let moved = geometry() != before;
+        let after = field!(cbt, CbtCreateWnd.hwnd_insert_after).read();
+        if moved || after != 0 {
+            call(op::CREATE_GEOMETRY, &[hwnd, 3, cs, after, u64::from(moved)]);
         }
     }
     // WM_GETMINMAXINFO before WM_NCCREATE, for overlapped and sizing
     // windows, whose size it bounds (M9 Task 25, run r2 create-trace-*).
-    let mut mm = [0u64; 5];
-    let mut rect = [0u64; 2];
+    let mut mm = MinMaxInfo::default();
+    let mut rect = Rect::default();
     let mm_at = if call(op::POS_MINMAX, &[hwnd, ptr::addr_of(&mut mm)]) == 1 {
         let _ = notify(hwnd, 0x24, 0, ptr::addr_of(&mut mm));
         ptr::addr_of(&mut mm)
@@ -344,13 +364,13 @@ fn create(cs: u64) -> u64 {
     }
     // A child tells its ancestors (M9 Task 26, run r3
     // own-create-child-visible-trace: A.pnotify:0x1,101 before the show).
-    if ptr::read_u32(cs + 48) & WS_CHILD != 0 {
+    if field!(at, CreateStructW.style).read() as u32 & WS_CHILD != 0 {
         parent_notify(h, 0x01);
     }
     // WS_MAXIMIZE or WS_MINIMIZE, then WS_VISIBLE's ShowWindow, whose
     // WM_NCPAINT and WM_ERASEBKGND come before it returns (Task 24 run r1,
     // nobrush-trace).
-    geometry::create_states(h, ptr::read_u32(cs + 48));
+    geometry::create_states(h, field!(at, CreateStructW.style).read() as u32);
     // A window made leaves the last error 0 (Task 04 follow-up run r2,
     // created-no-nccreate).
     ptr::set_last_error(0);
@@ -371,17 +391,22 @@ fn create_struct(
     menu: u64,
     instance: u64,
     param: u64,
-) -> [u8; 80] {
-    let mut cs = [0u8; 80];
-    for (offset, value) in [(0, param), (8, instance), (16, menu), (24, parent), (56, title), (64, class)] {
-        cs[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
+) -> CreateStructW {
+    CreateStructW {
+        create_params: param,
+        instance,
+        menu,
+        hwnd_parent: parent,
+        cy: height,
+        cx: width,
+        y,
+        x,
+        style: style as i32,
+        name: title,
+        class,
+        ex_style,
+        ..CreateStructW::default()
     }
-    for (offset, value) in
-        [(32, height as u32), (36, width as u32), (40, y as u32), (44, x as u32), (48, style), (72, ex_style)]
-    {
-        cs[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
-    }
-    cs
 }
 
 #[unsafe(no_mangle)]
@@ -413,14 +438,10 @@ fn class_menu(style: u32, menu: u64, class: u64, instance: u64) -> (u64, bool) {
         return (menu, false);
     }
     let error = ptr::last_error();
-    let mut wc = [0u8; 80];
-    wc[..4].copy_from_slice(&80u32.to_le_bytes());
+    let mut wc = WndClassExW { cb_size: 80, ..WndClassExW::default() };
     let mut loaded = 0;
-    if state::GetClassInfoExW(instance, class, ptr::addr_of(&mut wc)) != 0 {
-        let q = |i: usize| u64::from_le_bytes(wc[i..i + 8].try_into().expect("8"));
-        if q(56) != 0 {
-            loaded = menu::LoadMenuW(q(24), q(56));
-        }
+    if state::GetClassInfoExW(instance, class, ptr::addr_of(&mut wc)) != 0 && wc.menu_name != 0 {
+        loaded = menu::LoadMenuW(wc.instance, wc.menu_name);
     }
     ptr::set_last_error(error);
     (loaded, loaded != 0)
@@ -1361,7 +1382,7 @@ pub extern "system" fn BeginPaint(hwnd: u64, ps: u64) -> u64 {
         let _ = notify(hwnd, WM_NCPAINT, 1, 0);
     }
     if (r[2] != 0 && notify(hwnd, WM_ERASEBKGND, hdc, 0) == Some(0)) || r[7] != 0 {
-        ptr::write_u32(ps + 8, 1);
+        field!(GuestPtr::<PaintStruct>::new(ps), PaintStruct.erase).write(1);
     }
     hdc
 }

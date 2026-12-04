@@ -84,7 +84,11 @@ pub use rtl::{
     ContextChunk, ContextEx, DynamicFunctionTable, ListEntry, OsVersionInfoExW, RtlBalancedNode, RtlBitmap,
     RtlCriticalSection, SlistHeader, function_table_type,
 };
-pub use user::{CreateStructW, DrawItemStruct, LogFontW, Msg, NmHdr, Point, Rect, Size};
+pub use user::{
+    CbtActivateStruct, CbtCreateWnd, CreateStructW, CwpRetStruct, CwpStruct, DrawItemStruct, FlashWInfo, LogFontW,
+    MinMaxInfo, MouseHookStruct, Msg, NcCalcSizeParams, NmHdr, PaintStruct, Point, Rect, Size, TrackMouseEvent,
+    WindowInfo, WindowPlacement, WindowPos, WndClassExW, WndClassW,
+};
 pub use uxtheme::{BpAnimationParams, BpPaintParams};
 pub use win32::{
     ByHandleFileInformation, ClientId, Copyfile2ChunkFinished, Copyfile2ChunkStarted, Copyfile2ExtendedParameters,

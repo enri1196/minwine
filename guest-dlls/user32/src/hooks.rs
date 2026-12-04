@@ -12,7 +12,7 @@ use crate::ptr::GuestPtr;
 use crate::{Record, call_e, ptr};
 use core::sync::atomic::{AtomicU32, Ordering};
 use guest_common::field;
-use nt_types::abi::Msg;
+use nt_types::abi::{CwpRetStruct, CwpStruct, MouseHookStruct, Msg};
 use nt_types::window::{self as op, hook as hk, private, record as rec};
 
 pub const WH_MSGFILTER: i32 = -1;
@@ -167,12 +167,13 @@ pub(crate) fn around_sent(
 ) -> u64 {
     let hooked = installed(WH_CALLWNDPROC);
     if hooked {
-        let mut cwp = [lp, wp, u64::from(msg), hwnd];
+        let mut cwp = CwpStruct { l_param: lp, w_param: wp, message: msg, hwnd, ..CwpStruct::default() };
         call(WH_CALLWNDPROC, HC_ACTION, u64::from(same_thread), ptr::addr_of(&mut cwp));
     }
     let result = f(hooked);
     if installed(WH_CALLWNDPROCRET) {
-        let mut ret = [result, lp, wp, u64::from(msg), hwnd];
+        let mut ret =
+            CwpRetStruct { l_result: result, l_param: lp, w_param: wp, message: msg, hwnd, ..CwpRetStruct::default() };
         call(WH_CALLWNDPROCRET, HC_ACTION, 1, ptr::addr_of(&mut ret));
     }
     result
@@ -207,10 +208,10 @@ pub(crate) fn input_blocked(msg: u64, r: &Record, remove: bool) -> bool {
             // MOUSEHOOKSTRUCT: the screen point, the window, the hit test
             // (a non-client message's wParam, else HTCLIENT), the extra
             // information.
-            let hit = if m < 0x200 { wp & 0xFFFF } else { 1 };
+            let hit = if m < 0x200 { (wp & 0xFFFF) as u32 } else { 1 };
             let pt = field!(p, Msg.pt).read();
-            let pt = u64::from(pt.x as u32) | (u64::from(pt.y as u32) << 32);
-            let mut mhs = [pt, hwnd, hit, r[7]];
+            let mut mhs =
+                MouseHookStruct { pt, hwnd, hit_test_code: hit, extra_info: r[7], ..MouseHookStruct::default() };
             let b = call(WH_MOUSE, code, u64::from(m), ptr::addr_of(&mut mhs)) != 0;
             if b {
                 call(WH_CBT, HCBT_CLICKSKIPPED, u64::from(m), ptr::addr_of(&mut mhs));

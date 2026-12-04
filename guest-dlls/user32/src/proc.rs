@@ -12,7 +12,8 @@
 //! - a timer procedure's exception is swallowed (fatal 5).
 
 use crate::imports::{self as k, HeapBlock};
-use crate::ptr;
+use crate::ptr::{self, GuestPtr};
+use nt_types::abi::CreateStructW;
 use nt_types::layout::{disposition as disp, exception_record as er};
 
 pub const WM_CREATE: u32 = 0x01;
@@ -209,18 +210,15 @@ pub fn call_proc(
         m if is_char(m) => call4(guard, proc, hwnd, u64::from(msg), convert_char(m, wp, to_ansi), lp),
         WM_NCCREATE | WM_CREATE if lp != 0 => {
             // A copy of the CREATESTRUCT with its names converted.
-            let mut cs = [0u8; 80];
-            ptr::copy(ptr::addr_of(&mut cs), lp, 80);
+            let mut cs = GuestPtr::<CreateStructW>::new(lp).read();
             let conv = |p: u64| if to_ansi { w_to_a(p) } else { a_to_w(p) };
-            let name = u64::from_le_bytes(cs[56..64].try_into().expect("8 bytes"));
-            let class = u64::from_le_bytes(cs[64..72].try_into().expect("8 bytes"));
-            let name_b = if name != 0 { conv(name) } else { None };
-            let class_b = if class > 0xFFFF { conv(class) } else { None };
+            let name_b = if cs.name != 0 { conv(cs.name) } else { None };
+            let class_b = if cs.class > 0xFFFF { conv(cs.class) } else { None };
             if let Some(b) = &name_b {
-                cs[56..64].copy_from_slice(&b.addr().to_le_bytes());
+                cs.name = b.addr();
             }
             if let Some(b) = &class_b {
-                cs[64..72].copy_from_slice(&b.addr().to_le_bytes());
+                cs.class = b.addr();
             }
             call4(guard, proc, hwnd, u64::from(msg), wp, ptr::addr_of(&mut cs))
         }

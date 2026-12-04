@@ -7,7 +7,7 @@
 use crate::imports::HeapBlock;
 use crate::rect::Rc;
 use crate::{call_e, ptr};
-use nt_types::abi::{Plain, Rect};
+use nt_types::abi::{Plain, Rect, WndClassExW};
 use nt_types::window::{self as op, gdi_text as t};
 
 const WM_ENABLE: u32 = 0x0A;
@@ -87,15 +87,16 @@ const BS_NOTIFY: u32 = 0x4000;
 /// Register system class `name` with `extra` window bytes and system
 /// cursor `cursor` (run r3 ctl-classinfo-*).
 pub(crate) fn class(name: &[u16], style: u32, procedure: u64, instance: u64, cursor: u64, extra: u32) {
-    let mut wc = [0u8; 80];
-    wc[..4].copy_from_slice(&80u32.to_le_bytes());
-    wc[4..8].copy_from_slice(&style.to_le_bytes());
-    wc[8..16].copy_from_slice(&procedure.to_le_bytes());
-    wc[20..24].copy_from_slice(&extra.to_le_bytes());
-    wc[24..32].copy_from_slice(&instance.to_le_bytes());
-    let cursor = crate::cursor::LoadCursorW(0, cursor);
-    wc[40..48].copy_from_slice(&cursor.to_le_bytes());
-    wc[64..72].copy_from_slice(&(name.as_ptr() as u64).to_le_bytes());
+    let mut wc = WndClassExW {
+        cb_size: 80,
+        style,
+        wnd_proc: procedure,
+        wnd_extra: extra as i32,
+        instance,
+        cursor: crate::cursor::LoadCursorW(0, cursor),
+        class_name: name.as_ptr() as u64,
+        ..WndClassExW::default()
+    };
     let _ = call_e(op::REGISTER, &[ptr::addr_of(&mut wc), 2]);
 }
 

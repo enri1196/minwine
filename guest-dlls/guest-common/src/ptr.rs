@@ -434,6 +434,22 @@ pod!(
     // `IMAGEINFO`, written whole (the step 7 audit's §B unit 14; that
     // unit's size-bounded structures are reached only by field).
     nt_types::abi::ImageInfo,
+    // user32's window structures (the step 7 audit's §A unit 2).
+    nt_types::abi::WndClassExW,
+    nt_types::abi::WndClassW,
+    nt_types::abi::WindowPos,
+    nt_types::abi::NcCalcSizeParams,
+    nt_types::abi::MinMaxInfo,
+    nt_types::abi::WindowPlacement,
+    nt_types::abi::WindowInfo,
+    nt_types::abi::FlashWInfo,
+    nt_types::abi::PaintStruct,
+    nt_types::abi::TrackMouseEvent,
+    nt_types::abi::CwpStruct,
+    nt_types::abi::CwpRetStruct,
+    nt_types::abi::MouseHookStruct,
+    nt_types::abi::CbtCreateWnd,
+    nt_types::abi::CbtActivateStruct,
     // uxtheme's buffered painting (the step 7 audit's §A units 1 and 13).
     nt_types::abi::BpPaintParams,
     nt_types::abi::BpAnimationParams,

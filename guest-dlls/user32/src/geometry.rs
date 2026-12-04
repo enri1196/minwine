@@ -10,7 +10,7 @@ use crate::ptr::GuestPtr;
 use crate::rect::Rc;
 use crate::{Record, call, call_e, notify, proc, ptr};
 use guest_common::field;
-use nt_types::abi::{Msg, Rect, Size};
+use nt_types::abi::{MinMaxInfo, Msg, NcCalcSizeParams, Rect, Size, WindowPlacement, WindowPos};
 use nt_types::window::{self as op, dpi as sel, pos, private, show};
 
 const WM_MOVE: u32 = 0x03;
@@ -353,19 +353,30 @@ struct Pos {
     hwnd: u64,
     /// Another thread's window: the call was sent to it.
     remote: bool,
-    wp: [u64; 5],
-    params: [u64; 7],
-    mm: [u64; 5],
+    wp: WindowPos,
+    params: NcCalcSizeParams,
+    mm: MinMaxInfo,
     calc: u64,
     committed: u64,
 }
 
 impl Pos {
     fn new(hwnd: u64) -> Pos {
-        Pos { hwnd, remote: false, wp: [0; 5], params: [0; 7], mm: [0; 5], calc: 0, committed: 0 }
+        Pos {
+            hwnd,
+            remote: false,
+            wp: WindowPos::default(),
+            params: NcCalcSizeParams::default(),
+            mm: MinMaxInfo::default(),
+            calc: 0,
+            committed: 0,
+        }
     }
-    fn wp(&mut self) -> u64 {
-        ptr::addr_of(&mut self.wp)
+
+    /// The WINDOWPOS the host fills and the program's procedure sees (and
+    /// may change): read through its address after each call.
+    fn wp(&mut self) -> GuestPtr<WindowPos> {
+        GuestPtr::of(&mut self.wp)
     }
 
     /// WM_WINDOWPOSCHANGING, WM_GETMINMAXINFO and WM_NCCALCSIZE: `None`
@@ -383,7 +394,7 @@ impl Pos {
                 cx as i64 as u64,
                 cy as i64 as u64,
                 u64::from(flags),
-                wp,
+                wp.addr(),
                 source,
             ],
         );
@@ -403,9 +414,9 @@ impl Pos {
             return if r != 0 { Some(false) } else { None };
         }
         if bits & pos::CHANGING != 0 {
-            notify(self.hwnd, WM_WINDOWPOSCHANGING, 0, wp);
+            notify(self.hwnd, WM_WINDOWPOSCHANGING, 0, wp.addr());
         }
-        let now_flags = ptr::read_u32(wp + 32);
+        let now_flags = field!(wp, WindowPos.flags).read();
         let mut mm_at = 0;
         // No WM_GETMINMAXINFO under SWP_NOSENDCHANGING (run r2).
         if now_flags & (SWP_NOSIZE | 0x400) == 0 {
@@ -416,7 +427,7 @@ impl Pos {
             }
         }
         let params = ptr::addr_of(&mut self.params);
-        let b = call(op::POS_CALC, &[wp, mm_at, params]);
+        let b = call(op::POS_CALC, &[wp.addr(), mm_at, params]);
         if b & pos::DONE != 0 {
             return Some(false);
         }
@@ -431,7 +442,7 @@ impl Pos {
     /// Apply, and send WM_NCPAINT and WM_ERASEBKGND when due.
     fn commit(&mut self) {
         let wp = self.wp();
-        self.committed = call(op::POS_COMMIT, &[wp, self.calc]);
+        self.committed = call(op::POS_COMMIT, &[wp.addr(), self.calc]);
         if self.committed & pos::ERASE != 0 {
             crate::erase_now(self.hwnd);
         }
@@ -445,7 +456,7 @@ impl Pos {
     fn changed(&mut self) {
         if self.committed & pos::CHANGED != 0 {
             let wp = self.wp();
-            notify(self.hwnd, WM_WINDOWPOSCHANGED, 0, wp);
+            notify(self.hwnd, WM_WINDOWPOSCHANGED, 0, wp.addr());
         }
     }
 }
@@ -464,7 +475,7 @@ pub(crate) fn set_window_pos(hwnd: u64, after: u64, x: i32, y: i32, cx: i32, cy:
             // The activation comes after WM_WINDOWPOSCHANGING (and
             // WM_NCCALCSIZE), before the window is painted and told
             // (M9 Task 26, run r3 act-show-a-trace, act-restore-trace).
-            let now_flags = if changes { ptr::read_u32(p.wp() + 32) } else { flags };
+            let now_flags = if changes { field!(p.wp(), WindowPos.flags).read() } else { flags };
             // A child is not activated: it gets WM_CHILDACTIVATE (run r3
             // own-setparent-child-trace: posing, childact, posed).
             let child = call_e(op::LONG, &[hwnd, (-16i64) as u64, 0, 0, 4, 0]).0 & 0x4000_0000 != 0;
@@ -536,7 +547,7 @@ pub(crate) fn show_window(hwnd: u64, cmd: u32, source: u64) -> u32 {
         return 0;
     }
     let first = r[0];
-    let mut mm = [0u64; 5];
+    let mut mm = MinMaxInfo::default();
     if first & show::MINMAX != 0 {
         let at = ptr::addr_of(&mut mm);
         call(op::POS_MINMAX, &[hwnd, at]);
@@ -648,14 +659,12 @@ pub extern "system" fn SetWindowPlacement(hwnd: u64, wp: u64) -> u32 {
         ptr::set_last_error(e);
         return 0;
     }
+    let wp = GuestPtr::<WindowPlacement>::new(wp);
     if normal != 0 {
-        let l = ptr::read_u32(wp + 28) as i32;
-        let t = ptr::read_u32(wp + 32) as i32;
-        let r = ptr::read_u32(wp + 36) as i32;
-        let b = ptr::read_u32(wp + 40) as i32;
-        set_window_pos(hwnd, 0, l, t, r - l, b - t, SWP_NOZORDER | SWP_NOACTIVATE, 0);
+        let r = field!(wp, WindowPlacement.normal_position).read();
+        set_window_pos(hwnd, 0, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE, 0);
     }
-    show_window(hwnd, ptr::read_u32(wp + 8), 0);
+    show_window(hwnd, field!(wp, WindowPlacement.show_cmd).read(), 0);
     1
 }
 

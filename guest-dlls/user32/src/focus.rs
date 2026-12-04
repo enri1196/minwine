@@ -4,7 +4,10 @@
 //! window's thread, as Windows' kernel sends them.
 
 use crate::imports::HeapBlock;
+use crate::ptr::GuestPtr;
 use crate::{Record, SendMessageW, call, call_e, ptr};
+use guest_common::field;
+use nt_types::abi::{CbtActivateStruct, FlashWInfo, Point, Rect, WindowInfo, WindowPos};
 use nt_types::window::{self as op, focus as f, relation as rel};
 
 const WM_WINDOWPOSCHANGING: u32 = 0x46;
@@ -27,8 +30,9 @@ pub(crate) fn run_plan(id: u64) {
 pub(crate) fn send_steps(id: u64) {
     loop {
         let mut r: Record = [0; 8];
-        let mut wpos = [0u64; 5];
-        let (more, _) = call_e(op::FOCUS, &[f::NEXT, id, ptr::addr_of(&mut r), ptr::addr_of(&mut wpos)]);
+        let mut wpos = WindowPos::default();
+        let wpos = GuestPtr::of(&mut wpos);
+        let (more, _) = call_e(op::FOCUS, &[f::NEXT, id, ptr::addr_of(&mut r), wpos.addr()]);
         if more == 0 {
             return;
         }
@@ -38,11 +42,10 @@ pub(crate) fn send_steps(id: u64) {
             }
             f::STEP_ZTOP => {
                 let hwnd = r[1];
-                let at = ptr::addr_of(&mut wpos);
-                SendMessageW(hwnd, WM_WINDOWPOSCHANGING, 0, at);
+                SendMessageW(hwnd, WM_WINDOWPOSCHANGING, 0, wpos.addr());
                 if call_e(op::FOCUS, &[f::ZORDER, hwnd, r[5]]).0 != 0 {
-                    ptr::write_u32(at + 32, ZTOP_CHANGED);
-                    SendMessageW(hwnd, WM_WINDOWPOSCHANGED, 0, at);
+                    field!(wpos, WindowPos.flags).write(ZTOP_CHANGED);
+                    SendMessageW(hwnd, WM_WINDOWPOSCHANGED, 0, wpos.addr());
                 }
             }
             _ => return,
@@ -109,7 +112,7 @@ fn activation_vetoed(hwnd: u64, mouse: bool) -> bool {
     if hwnd == active {
         return false;
     }
-    let mut s = [u64::from(mouse), active];
+    let mut s = CbtActivateStruct { mouse: u32::from(mouse), hwnd_active: active, ..CbtActivateStruct::default() };
     crate::hooks::cbt(crate::hooks::HCBT_ACTIVATE, hwnd, ptr::addr_of(&mut s))
 }
 
@@ -233,11 +236,12 @@ pub extern "system" fn AllowSetForegroundWindow(pid: u32) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn FlashWindowEx(info: u64) -> u32 {
     const WM_NCACTIVATE: u32 = 0x86;
-    if info == 0 || ptr::read_u32(info) != 32 {
+    let info = GuestPtr::<FlashWInfo>::new(info);
+    if info.is_null() || field!(info, FlashWInfo.cb_size).read() != 32 {
         ptr::set_last_error(87);
         return 0;
     }
-    let (hwnd, flags) = (ptr::read_u64(info + 8), ptr::read_u32(info + 16));
+    let (hwnd, flags) = (field!(info, FlashWInfo.hwnd).read(), field!(info, FlashWInfo.flags).read());
     if crate::state::IsWindow(hwnd) == 0 {
         ptr::set_last_error(87);
         return 0;
@@ -287,29 +291,30 @@ pub extern "system" fn GetWindowInfo(hwnd: u64, info: u64) -> u32 {
         ptr::set_last_error(87);
         return 0;
     }
-    let bad_size = ptr::read_u32(info) != 60;
-    let mut wr = [0i32; 4];
+    // Every field but cbSize, one by one (D688 rule 10).
+    let info = GuestPtr::<WindowInfo>::new(info);
+    let bad_size = field!(info, WindowInfo.cb_size).read() != 60;
+    let mut wr = Rect::default();
     crate::geometry::GetWindowRect(hwnd, ptr::addr_of(&mut wr));
-    let mut cr = [0i32; 4];
+    let mut cr = Rect::default();
     crate::GetClientRect(hwnd, ptr::addr_of(&mut cr));
-    let mut origin = [0i32; 2];
+    let mut origin = Point::default();
     crate::geometry::ClientToScreen(hwnd, ptr::addr_of(&mut origin));
-    let client = [origin[0], origin[1], origin[0] + cr[2], origin[1] + cr[3]];
-    for (i, v) in wr.iter().chain(client.iter()).enumerate() {
-        ptr::write_u32(info + 4 + 4 * i as u64, *v as u32);
-    }
+    let client = Rect { left: origin.x, top: origin.y, right: origin.x + cr.right, bottom: origin.y + cr.bottom };
+    field!(info, WindowInfo.window).write(wr);
+    field!(info, WindowInfo.client).write(client);
     let style = crate::GetWindowLongW(hwnd, -16);
     let ex = crate::GetWindowLongW(hwnd, -20);
-    ptr::write_u32(info + 36, style);
-    ptr::write_u32(info + 40, ex);
+    field!(info, WindowInfo.style).write(style);
+    field!(info, WindowInfo.ex_style).write(ex);
     // WS_ACTIVECAPTION (run r3 desk-windowinfo-b-status 0x0 for an
     // inactive window).
-    ptr::write_u32(info + 44, u32::from(GetActiveWindow() == hwnd));
-    ptr::write_u32(info + 48, (client[0] - wr[0]).max(0) as u32);
-    ptr::write_u32(info + 52, (wr[3] - client[3]).max(0) as u32);
+    field!(info, WindowInfo.window_status).write(u32::from(GetActiveWindow() == hwnd));
+    field!(info, WindowInfo.cx_window_borders).write((client.left - wr.left).max(0) as u32);
+    field!(info, WindowInfo.cy_window_borders).write((wr.bottom - client.bottom).max(0) as u32);
     let atom = crate::GetClassLongPtrW(hwnd, -32) as u16;
-    ptr::write_u16(info + 56, atom);
-    ptr::write_u16(info + 58, 0x0400);
+    field!(info, WindowInfo.atom_window_type).write(atom);
+    field!(info, WindowInfo.creator_version).write(0x0400);
     if bad_size {
         ptr::set_last_error(87);
     }

@@ -91,9 +91,11 @@ crate::abi_struct! {
 
 crate::abi_struct! {
     #[layout(size = 80, no_padding)]
-    /// `CREATESTRUCTW` (`winuser.h`). Today: user32 `lib.rs` (`cy`..`x` at
-    /// 32..44, `style` at 48), `edit.rs` and `state.rs` (`lpszName` at 56),
-    /// `combo.rs` (`cy` at 32).
+    /// `CREATESTRUCTW` (`winuser.h`), and `CREATESTRUCTA`, whose layout is
+    /// the same. Before: user32 `lib.rs` (`create_struct`'s `[u8; 80]`,
+    /// `cy`..`x` at 32..44, `style` at 48), `proc.rs` (the A/W copy,
+    /// `lpszName` 56 and `lpszClass` 64), `edit.rs` and `state.rs`
+    /// (`lpszName` at 56), `combo.rs` (`cy` at 32).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CreateStructW {
@@ -162,6 +164,284 @@ crate::abi_struct! {
         pub pitch_and_family: u8 = 27,
         /// `LF_FACESIZE` (32) units, NUL-terminated.
         pub face_name: [u16; 32] = 28,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 80, no_padding)]
+    /// `WNDCLASSEXW` (`winuser.h`). Before: user32 `menu.rs` and
+    /// `controls.rs` built it as a `[u8; 80]` (cbSize 0, style 4, the
+    /// procedure 8, cbWndExtra 20, hInstance 24, hCursor 40, the brush 48,
+    /// the class name 64), and `state.rs` wrote `lpszClassName` at 64 after
+    /// the host's GetClassInfoEx. The host's class INFO writes the rest.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct WndClassExW {
+        pub cb_size: u32 = 0,
+        pub style: u32 = 4,
+        /// `WNDPROC lpfnWndProc`.
+        pub wnd_proc: u64 = 8,
+        pub cls_extra: i32 = 16,
+        pub wnd_extra: i32 = 20,
+        pub instance: u64 = 24,
+        pub icon: u64 = 32,
+        pub cursor: u64 = 40,
+        pub background: u64 = 48,
+        /// `LPCWSTR lpszMenuName`.
+        pub menu_name: u64 = 56,
+        /// `LPCWSTR lpszClassName`, or an atom.
+        pub class_name: u64 = 64,
+        pub icon_sm: u64 = 72,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 72, no_padding)]
+    /// `WNDCLASSW` (`winuser.h`), and `WNDCLASSA`, whose layout is the
+    /// same. Before: user32 `lib.rs` `class_ex` copied its 64 bytes from
+    /// the procedure on into a `WNDCLASSEXW` at the same offsets, after
+    /// the style at 0.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct WndClassW {
+        pub style: u32 = 0,
+        /// The hole before `lpfnWndProc`.
+        pub _pad0: u32 = 4,
+        pub wnd_proc: u64 = 8,
+        pub cls_extra: i32 = 16,
+        pub wnd_extra: i32 = 20,
+        pub instance: u64 = 24,
+        pub icon: u64 = 32,
+        pub cursor: u64 = 40,
+        pub background: u64 = 48,
+        pub menu_name: u64 = 56,
+        pub class_name: u64 = 64,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 40, no_padding)]
+    /// `WINDOWPOS` (`winuser.h`). Before: user32 `geometry.rs` `Pos.wp`
+    /// (`[u64; 5]`: x, y, cx, cy at 16..32, flags at 32) and `focus.rs`
+    /// (flags at 32); the host's `write_windowpos`/`read_windowpos`
+    /// (crates/runtime `geometry.rs`) use the same offsets.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct WindowPos {
+        pub hwnd: u64 = 0,
+        pub hwnd_insert_after: u64 = 8,
+        pub x: i32 = 16,
+        pub y: i32 = 20,
+        pub cx: i32 = 24,
+        pub cy: i32 = 28,
+        pub flags: u32 = 32,
+        /// The tail padding; zero.
+        pub _pad0: u32 = 36,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 56, no_padding)]
+    /// `NCCALCSIZE_PARAMS` (`winuser.h`). Before: user32 `geometry.rs`
+    /// `Pos.params` (`[u64; 7]`), which the host fills: three rectangles,
+    /// then the `WINDOWPOS` pointer at 48.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NcCalcSizeParams {
+        pub rgrc: [Rect; 3] = 0,
+        /// `PWINDOWPOS lppos`.
+        pub lppos: u64 = 48,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 40, no_padding)]
+    /// `MINMAXINFO` (`winuser.h`). Before: user32 `geometry.rs` `Pos.mm`
+    /// and `show_window`, `lib.rs` `create` (`[u64; 5]`), which the host
+    /// fills and reads (crates/runtime `geometry.rs` `read_minmax`, ten
+    /// `i32`s).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MinMaxInfo {
+        pub reserved: Point = 0,
+        pub max_size: Point = 8,
+        pub max_position: Point = 16,
+        pub min_track_size: Point = 24,
+        pub max_track_size: Point = 32,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 44, no_padding)]
+    /// `WINDOWPLACEMENT` (`winuser.h`, without the `_MAC` tail). Before:
+    /// user32 `geometry.rs` SetWindowPlacement (showCmd at 8,
+    /// rcNormalPosition at 28..44); the host's placement call (crates/runtime
+    /// `geometry.rs`) reads and writes the rest.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct WindowPlacement {
+        pub length: u32 = 0,
+        pub flags: u32 = 4,
+        pub show_cmd: u32 = 8,
+        pub min_position: Point = 12,
+        pub max_position: Point = 20,
+        pub normal_position: Rect = 28,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 60, no_padding)]
+    /// `WINDOWINFO` (`winuser.h`). Before: user32 `focus.rs` GetWindowInfo
+    /// (the two rectangles at 4..36, styles 36 and 40, status 44, borders
+    /// 48 and 52, atom 56, version 58), which writes all but `cbSize`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct WindowInfo {
+        pub cb_size: u32 = 0,
+        pub window: Rect = 4,
+        pub client: Rect = 20,
+        pub style: u32 = 36,
+        pub ex_style: u32 = 40,
+        pub window_status: u32 = 44,
+        pub cx_window_borders: u32 = 48,
+        pub cy_window_borders: u32 = 52,
+        pub atom_window_type: u16 = 56,
+        pub creator_version: u16 = 58,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding)]
+    /// `FLASHWINFO` (`winuser.h`). Before: user32 `focus.rs` FlashWindowEx
+    /// (cbSize 0, hwnd 8, dwFlags 16).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FlashWInfo {
+        pub cb_size: u32 = 0,
+        /// The hole before `hwnd`.
+        pub _pad0: u32 = 4,
+        pub hwnd: u64 = 8,
+        pub flags: u32 = 16,
+        pub count: u32 = 20,
+        pub timeout: u32 = 24,
+        /// The tail padding.
+        pub _pad1: u32 = 28,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 72, no_padding)]
+    /// `PAINTSTRUCT` (`winuser.h`). Before: user32 `lib.rs` BeginPaint
+    /// (`fErase` at 8); the host's BeginPaint writes the rest.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PaintStruct {
+        pub hdc: u64 = 0,
+        pub erase: u32 = 8,
+        pub rc_paint: Rect = 12,
+        pub restore: u32 = 28,
+        pub inc_update: u32 = 32,
+        pub reserved: [u8; 32] = 36,
+        /// The tail padding.
+        pub _pad0: u32 = 68,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding)]
+    /// `TRACKMOUSEEVENT` (`winuser.h`). Before: user32 `mouse.rs`
+    /// TrackMouseEvent (cbSize 0, dwFlags 4, hwndTrack 8, dwHoverTime 16).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TrackMouseEvent {
+        pub cb_size: u32 = 0,
+        pub flags: u32 = 4,
+        pub hwnd_track: u64 = 8,
+        pub hover_time: u32 = 16,
+        /// The tail padding.
+        pub _pad0: u32 = 20,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding)]
+    /// `CWPSTRUCT` (`winuser.h`): WH_CALLWNDPROC's lParam. Before: user32
+    /// `hooks.rs` `around_sent`, a `[u64; 4]` (lParam, wParam, message,
+    /// hwnd).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CwpStruct {
+        pub l_param: u64 = 0,
+        pub w_param: u64 = 8,
+        pub message: u32 = 16,
+        /// The hole before `hwnd`.
+        pub _pad0: u32 = 20,
+        pub hwnd: u64 = 24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 40, no_padding)]
+    /// `CWPRETSTRUCT` (`winuser.h`): WH_CALLWNDPROCRET's lParam. Before:
+    /// user32 `hooks.rs` `around_sent`, a `[u64; 5]` (lResult, lParam,
+    /// wParam, message, hwnd).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CwpRetStruct {
+        pub l_result: u64 = 0,
+        pub l_param: u64 = 8,
+        pub w_param: u64 = 16,
+        pub message: u32 = 24,
+        /// The hole before `hwnd`.
+        pub _pad0: u32 = 28,
+        pub hwnd: u64 = 32,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding)]
+    /// `MOUSEHOOKSTRUCT` (`winuser.h`): WH_MOUSE's lParam. Before: user32
+    /// `hooks.rs` `input_blocked`, a `[u64; 4]` (the point, hwnd, the hit
+    /// test, the extra information).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MouseHookStruct {
+        pub pt: Point = 0,
+        pub hwnd: u64 = 8,
+        pub hit_test_code: u32 = 16,
+        /// The hole before `dwExtraInfo`.
+        pub _pad0: u32 = 20,
+        pub extra_info: u64 = 24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding)]
+    /// `CBT_CREATEWNDW` (`winuser.h`): WH_CBT's HCBT_CREATEWND lParam.
+    /// Before: user32 `lib.rs` `create`, a `[u64; 2]` (the CREATESTRUCTW
+    /// pointer, hwndInsertAfter).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CbtCreateWnd {
+        /// `LPCREATESTRUCTW lpcs`.
+        pub lpcs: u64 = 0,
+        pub hwnd_insert_after: u64 = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding)]
+    /// `CBTACTIVATESTRUCT` (`winuser.h`): WH_CBT's HCBT_ACTIVATE lParam.
+    /// Before: user32 `focus.rs` `activation_vetoed`, a `[u64; 2]` (fMouse,
+    /// hWndActive).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CbtActivateStruct {
+        /// `BOOL fMouse`.
+        pub mouse: u32 = 0,
+        /// The hole before `hWndActive`.
+        pub _pad0: u32 = 4,
+        pub hwnd_active: u64 = 8,
     }
 }
 

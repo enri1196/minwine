@@ -12,9 +12,11 @@
 use crate::controls::{fill_brush, invalidate, rect_of, select, send, set_bk_mode, style_of};
 use crate::imports::HeapBlock;
 use crate::listbox as lbm;
+use crate::ptr::GuestPtr;
 use crate::rect::Rc;
 use crate::{call_e, ptr};
-use nt_types::abi::Plain;
+use guest_common::field;
+use nt_types::abi::{CreateStructW, Plain};
 use nt_types::window as op;
 
 const WM_CREATE: u32 = 0x01;
@@ -642,7 +644,7 @@ fn create(h: u64, cs: u64) -> bool {
     }
     let mut st = State { scroll, sel_at_drop: -1, ..State::default() };
     st.face = face_height(h, 0);
-    let cy = if cs != 0 { ptr::read_u32(cs + 32) as i32 } else { 0 };
+    let cy = if cs != 0 { field!(GuestPtr::<CreateStructW>::new(cs), CreateStructW.cy).read() } else { 0 };
     st.drop_h = (cy - st.face).max(st.face);
     save(h, &st);
     true

@@ -19,7 +19,7 @@ use crate::rect::Rc;
 use crate::{call_e, ptr};
 use controls::edit::{self as e, Kind, Layout, Line, Measure, Outcome, State, Store, Tabs};
 use guest_common::field;
-use nt_types::abi::Msg;
+use nt_types::abi::{CreateStructW, Msg};
 use nt_types::window::{self as op, gdi_text as t};
 
 const WM_NCCREATE: u32 = 0x81;
@@ -1295,7 +1295,7 @@ fn create(h: u64, cs: u64) -> bool {
     let Some(b) = HeapBlock::new_zeroed(4 * e::WORDS as u64) else { return false };
     let mut st = State::new();
     let style = style_of(h);
-    let name = if cs != 0 { ptr::read_u64(cs + 56) } else { 0 };
+    let name = if cs != 0 { field!(GuestPtr::<CreateStructW>::new(cs), CreateStructW.name).read() } else { 0 };
     let n = if name != 0 && ptr::read_u16(name) != 0xFFFF { ptr::wcslen(name) } else { 0 };
     let Some(text) = LocalBlock::with_flags(LMEM_MOVEABLE | LMEM_ZEROINIT, 2 * n as u64 + 2) else { return false };
     let p = k::LocalLock(text.addr());

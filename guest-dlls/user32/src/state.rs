@@ -6,7 +6,10 @@
 
 use crate::imports::HeapBlock;
 use crate::proc;
+use crate::ptr::GuestPtr;
 use crate::{SendMessageA, SendMessageW, call, call_e, ptr};
+use guest_common::field;
+use nt_types::abi::{CreateStructW, WndClassExW};
 use nt_types::window::{self as op, query as q, text as t};
 
 const WM_ENABLE: u32 = 0x0A;
@@ -154,7 +157,7 @@ pub extern "system" fn GetClassNameA(hwnd: u64, buf: u64, count: i32) -> i32 {
 pub extern "system" fn GetClassInfoExW(instance: u64, name: u64, wcx: u64) -> u32 {
     let a = call(op::CLASS, &[nt_types::window::class::INFO, instance, name, wcx]);
     if a != 0 {
-        ptr::write_u64(wcx + 64, name);
+        field!(GuestPtr::<WndClassExW>::new(wcx), WndClassExW.class_name).write(name);
     }
     a as u32
 }
@@ -165,7 +168,8 @@ pub extern "system" fn GetClassInfoExA(instance: u64, name: u64, wcx: u64) -> u3
     let n = w.as_ref().map_or(name, |b| b.addr());
     let a = call(op::CLASS, &[nt_types::window::class::INFO, instance, n, wcx]);
     if a != 0 {
-        ptr::write_u64(wcx + 64, name);
+        // WNDCLASSEXA has WNDCLASSEXW's layout.
+        field!(GuestPtr::<WndClassExW>::new(wcx), WndClassExW.class_name).write(name);
     }
     a as u32
 }
@@ -210,7 +214,7 @@ pub(crate) fn default_nccreate(hwnd: u64, cs: u64, ansi: bool) {
     if cs == 0 {
         return;
     }
-    let name = ptr::read_u64(cs + 56);
+    let name = field!(GuestPtr::<CreateStructW>::new(cs), CreateStructW.name).read();
     // A resource ordinal (0xFFFF, id) names nothing here.
     if name == 0 || (!ansi && ptr::read_u16(name) == 0xFFFF) {
         return;
