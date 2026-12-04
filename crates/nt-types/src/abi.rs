@@ -64,9 +64,10 @@ pub use rtl::{
 pub use user::{CreateStructW, DrawItemStruct, LogFontW, Msg, NmHdr, Point, Rect, Size};
 pub use win32::{
     ByHandleFileInformation, ClientId, Copyfile2ChunkFinished, Copyfile2ChunkStarted, Copyfile2ExtendedParameters,
-    Copyfile2Message, Copyfile2StreamFinished, Copyfile2StreamStarted, Createfile2ExtendedParameters,
-    ExceptionPointers, FileTime, Guid, MemoryBasicInformation, OsVersionInfoExA, Overlapped, ProcessInformation,
-    SecurityAttributes, StartupInfoExW, StartupInfoW, SystemInfo, SystemProcessorInformation, ThreadBasicInformation,
+    Copyfile2Message, Copyfile2StreamFinished, Copyfile2StreamStarted, CpInfo, CpInfoExA, CpInfoExW,
+    Createfile2ExtendedParameters, DynamicTimeZoneInformation, ExceptionPointers, FileTime, Guid,
+    MemoryBasicInformation, OsVersionInfoExA, Overlapped, ProcessInformation, SecurityAttributes, StartupInfoExW,
+    StartupInfoW, SystemInfo, SystemProcessorInformation, SystemTime, ThreadBasicInformation, TimeZoneInformation,
     Win32FileAttributeData, Win32FindDataW, Win32FindStreamData,
 };
 

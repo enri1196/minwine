@@ -3,7 +3,9 @@
 //! zone, which is always UTC ("Coordinated Universal Time", as Windows
 //! names it; the host's zone is never exposed).
 
-use guest_common::ptr::{self, read_u16, read_u32, read_u64, write_u16, write_u32, write_u64};
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr, read_u32, read_u64, write_u16, write_u32, write_u64};
+use nt_types::abi::{DynamicTimeZoneInformation, SystemTime, TimeZoneInformation};
 use nt_types::layout::{KUSER_SHARED_DATA, kuser_shared_data as kusd};
 use rtl::time::{self as rt, TimeFields};
 
@@ -36,26 +38,13 @@ pub extern "system" fn GetSystemTimePreciseAsFileTime(ft: u64) {
     write_u64(ft, imports::RtlGetSystemTimePrecise());
 }
 
-/// `SYSTEMTIME { wYear, wMonth, wDayOfWeek, wDay, wHour, wMinute, wSecond,
-/// wMilliseconds }`.
+/// Write `f` as the `SYSTEMTIME` at `st`: all 16 bytes.
 fn write_systemtime(st: u64, f: &TimeFields) {
-    for (i, v) in [f.year, f.month, f.weekday, f.day, f.hour, f.minute, f.second, f.milliseconds].iter().enumerate() {
-        write_u16(st + 2 * i as u64, *v);
-    }
+    GuestPtr::<SystemTime>::new(st).write(SystemTime::from_fields(f));
 }
 
 fn read_systemtime(st: u64) -> TimeFields {
-    let g = |i: u64| read_u16(st + 2 * i);
-    TimeFields {
-        year: g(0),
-        month: g(1),
-        weekday: g(2),
-        day: g(3),
-        hour: g(4),
-        minute: g(5),
-        second: g(6),
-        milliseconds: g(7),
-    }
+    GuestPtr::<SystemTime>::new(st).read().fields()
 }
 
 /// `void GetSystemTime(LPSYSTEMTIME lpSystemTime)`
@@ -233,19 +222,24 @@ pub extern "system" fn FileTimeToDosDateTime(ft: u64, date: u64, time: u64) -> u
     TRUE
 }
 
-/// "Coordinated Universal Time", the standard and daylight name of UTC.
-fn utc_name(at: u64) {
-    ptr::fill(at, 64, 0);
-    for (i, c) in "Coordinated Universal Time".encode_utf16().enumerate() {
-        write_u16(at + 2 * i as u64, c);
+/// "Coordinated Universal Time", the standard and daylight name of UTC,
+/// zero after it.
+fn utc_name() -> [u16; 32] {
+    let mut name = [0; 32];
+    for (d, c) in name.iter_mut().zip("Coordinated Universal Time".encode_utf16()) {
+        *d = c;
     }
+    name
 }
 
 /// `TIME_ZONE_INFORMATION` for UTC: bias 0, no daylight time.
+fn utc() -> TimeZoneInformation {
+    TimeZoneInformation { standard_name: utc_name(), daylight_name: utc_name(), ..Default::default() }
+}
+
+/// UTC's `TIME_ZONE_INFORMATION` at `tz`: all 172 bytes.
 fn fill_tz(tz: u64) {
-    ptr::fill(tz, 172, 0);
-    utc_name(tz + 4);
-    utc_name(tz + 88);
+    GuestPtr::<TimeZoneInformation>::new(tz).write(utc());
 }
 
 /// `TIME_ZONE_ID_UNKNOWN`: no daylight saving time.
@@ -262,11 +256,18 @@ pub extern "system" fn GetTimeZoneInformation(tz: u64) -> u32 {
 /// key `UTC`.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetDynamicTimeZoneInformation(dtz: u64) -> u32 {
-    fill_tz(dtz);
-    ptr::fill(dtz + 172, 260, 0);
-    for (i, c) in "UTC".encode_utf16().enumerate() {
-        write_u16(dtz + 172 + 2 * i as u64, c);
+    // All 432 bytes: UTC, the key name, the flag and the hole after it
+    // zero.
+    let mut key = [0u16; 128];
+    for (d, c) in key.iter_mut().zip("UTC".encode_utf16()) {
+        *d = c;
     }
+    GuestPtr::<DynamicTimeZoneInformation>::new(dtz).write(DynamicTimeZoneInformation {
+        time_zone: utc(),
+        time_zone_key_name: key,
+        dynamic_daylight_time_disabled: 0,
+        _pad0: [0; 3],
+    });
     TIME_ZONE_ID_UNKNOWN
 }
 
@@ -305,7 +306,12 @@ fn shift(src: u64, dst: u64, minutes: i64) -> u32 {
 /// The bias of a `TIME_ZONE_INFORMATION` (NULL: the current zone, UTC):
 /// `Bias + StandardBias`. Daylight saving rules are not applied.
 fn bias(tz: u64) -> i64 {
-    if tz == 0 { 0 } else { read_u32(tz) as i32 as i64 + read_u32(tz + 84) as i32 as i64 }
+    let tz = GuestPtr::<TimeZoneInformation>::new(tz);
+    if tz.is_null() {
+        0
+    } else {
+        field!(tz, TimeZoneInformation.bias).read() as i64 + field!(tz, TimeZoneInformation.standard_bias).read() as i64
+    }
 }
 
 /// `BOOL SystemTimeToTzSpecificLocalTime(const TIME_ZONE_INFORMATION *lpTimeZoneInformation,

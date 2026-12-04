@@ -6,7 +6,8 @@
 //! come with NLS, so other code pages are invalid. `lstrcmp`/`lstrcmpi` compare by upcased units, not
 //! by the linguistic sort Windows uses (M8).
 
-use guest_common::ptr::{self, read_u8, read_u16, write_u8, write_u16, write_u32};
+use guest_common::ptr::{self, GuestPtr, read_u8, read_u16, write_u8, write_u16, write_u32};
+use nt_types::abi::{CpInfo, CpInfoExA, CpInfoExW};
 use rtl::{cp437, cp1252, utf8};
 
 use crate::base::{self, FALSE, TRUE, err, fail};
@@ -201,18 +202,22 @@ pub extern "system" fn WideCharToMultiByte(
     n as i32
 }
 
-/// `CPINFO`: `MaxCharSize`, `DefaultChar[2]`, `LeadByte[12]`.
-fn fill_cpinfo(cp: u32, info: u64) {
-    ptr::fill(info, 20, 0);
-    write_u32(info, if cp == CP_UTF8 { 4 } else { 1 });
-    write_u8(info + 4, b'?');
+/// `CPINFO` for `cp`: no lead bytes, `?` the default character.
+fn cpinfo(cp: u32) -> CpInfo {
+    CpInfo { max_char_size: if cp == CP_UTF8 { 4 } else { 1 }, default_char: [b'?', 0], lead_byte: [0; 12], _pad0: 0 }
 }
 
-/// `BOOL GetCPInfo(UINT CodePage, LPCPINFO lpCPInfo)`
+/// The `UnicodeDefaultChar` of the EX forms.
+fn unicode_default(cp: u32) -> u16 {
+    if cp == CP_UTF8 { 0xFFFD } else { b'?' as u16 }
+}
+
+/// `BOOL GetCPInfo(UINT CodePage, LPCPINFO lpCPInfo)`: all 20 bytes, the
+/// hole zero.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetCPInfo(cp: u32, info: u64) -> u32 {
     let Some(cp) = resolve(cp) else { return fail(err::INVALID_PARAMETER) };
-    fill_cpinfo(cp, info);
+    GuestPtr::<CpInfo>::new(info).write(cpinfo(cp));
     TRUE
 }
 
@@ -225,31 +230,45 @@ fn cp_name(cp: u32) -> &'static str {
     }
 }
 
-/// `BOOL GetCPInfoExW(UINT CodePage, DWORD dwFlags, LPCPINFOEXW lpCPInfoEx)`
+/// `BOOL GetCPInfoExW(UINT CodePage, DWORD dwFlags, LPCPINFOEXW lpCPInfoEx)`:
+/// all 544 bytes, the name's tail zero.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetCPInfoExW(cp: u32, _flags: u32, info: u64) -> u32 {
     let Some(cp) = resolve(cp) else { return fail(err::INVALID_PARAMETER) };
-    fill_cpinfo(cp, info);
-    write_u16(info + 18, if cp == CP_UTF8 { 0xFFFD } else { b'?' as u16 });
-    write_u32(info + 20, cp);
-    ptr::fill(info + 24, 520, 0);
-    for (i, c) in cp_name(cp).encode_utf16().enumerate() {
-        write_u16(info + 24 + 2 * i as u64, c);
+    let head = cpinfo(cp);
+    let mut name = [0u16; 260];
+    for (d, c) in name.iter_mut().zip(cp_name(cp).encode_utf16()) {
+        *d = c;
     }
+    GuestPtr::<CpInfoExW>::new(info).write(CpInfoExW {
+        max_char_size: head.max_char_size,
+        default_char: head.default_char,
+        lead_byte: head.lead_byte,
+        unicode_default_char: unicode_default(cp),
+        code_page: cp,
+        code_page_name: name,
+    });
     TRUE
 }
 
-/// `BOOL GetCPInfoExA(UINT CodePage, DWORD dwFlags, LPCPINFOEXA lpCPInfoEx)`
+/// `BOOL GetCPInfoExA(UINT CodePage, DWORD dwFlags, LPCPINFOEXA lpCPInfoEx)`:
+/// all 284 bytes, the name's tail zero.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetCPInfoExA(cp: u32, _flags: u32, info: u64) -> u32 {
     let Some(cp) = resolve(cp) else { return fail(err::INVALID_PARAMETER) };
-    fill_cpinfo(cp, info);
-    write_u16(info + 18, if cp == CP_UTF8 { 0xFFFD } else { b'?' as u16 });
-    write_u32(info + 20, cp);
-    ptr::fill(info + 24, 260, 0);
-    for (i, c) in cp_name(cp).bytes().enumerate() {
-        write_u8(info + 24 + i as u64, c);
+    let head = cpinfo(cp);
+    let mut name = [0u8; 260];
+    for (d, c) in name.iter_mut().zip(cp_name(cp).bytes()) {
+        *d = c;
     }
+    GuestPtr::<CpInfoExA>::new(info).write(CpInfoExA {
+        max_char_size: head.max_char_size,
+        default_char: head.default_char,
+        lead_byte: head.lead_byte,
+        unicode_default_char: unicode_default(cp),
+        code_page: cp,
+        code_page_name: name,
+    });
     TRUE
 }
 

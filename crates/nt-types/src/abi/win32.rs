@@ -1,7 +1,8 @@
 //! The kernel32 and COM structures several guest DLL groups share (D688
 //! rule 5, the audit's unit E0): `minwinbase.h`, `processthreadsapi.h`,
 //! `fileapi.h`, `winnt.h` (`MEMORY_BASIC_INFORMATION` and
-//! `OSVERSIONINFOEXA` too), `sysinfoapi.h`, `guiddef.h` and phnt's
+//! `OSVERSIONINFOEXA` too), `sysinfoapi.h`, `timezoneapi.h`, `winnls.h`,
+//! `guiddef.h` and phnt's
 //! `THREAD_BASIC_INFORMATION` and `SYSTEM_PROCESSOR_INFORMATION`, on x64.
 //!
 //! Each size and offset is a literal from the SDK header, cross-checked
@@ -17,6 +18,7 @@
 //! in what minwine writes today (its buffers start zeroed, or the writer
 //! fills the struct with zeros first), so naming it changes no byte.
 
+use super::TimeFields;
 use crate::layout::{memory_basic_information as mbi, teb};
 use crate::sync::thread::basic_information as tbi;
 
@@ -532,6 +534,158 @@ crate::abi_struct! {
     }
 }
 
+crate::abi_struct! {
+    #[layout(size = 16, no_padding)]
+    /// `SYSTEMTIME` (`minwinbase.h`): eight `WORD`s, the day of the week
+    /// third. Today: kernelbase `time.rs` `read_systemtime` and
+    /// `write_systemtime` (unit `i` at `st + 2 * i`, all eight) and
+    /// `nls.rs` `system_time`. `TIME_FIELDS` has the same members in
+    /// another order ([`TimeFields`]).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SystemTime {
+        pub year: u16 = 0,
+        pub month: u16 = 2,
+        /// 0 is Sunday.
+        pub day_of_week: u16 = 4,
+        pub day: u16 = 6,
+        pub hour: u16 = 8,
+        pub minute: u16 = 10,
+        pub second: u16 = 12,
+        pub milliseconds: u16 = 14,
+    }
+}
+
+impl SystemTime {
+    /// The same members, from `TIME_FIELDS`' order.
+    pub const fn from_fields(f: &TimeFields) -> SystemTime {
+        SystemTime {
+            year: f.year,
+            month: f.month,
+            day_of_week: f.weekday,
+            day: f.day,
+            hour: f.hour,
+            minute: f.minute,
+            second: f.second,
+            milliseconds: f.milliseconds,
+        }
+    }
+
+    /// The same members, in `TIME_FIELDS`' order.
+    pub const fn fields(&self) -> TimeFields {
+        TimeFields {
+            year: self.year,
+            month: self.month,
+            day: self.day,
+            hour: self.hour,
+            minute: self.minute,
+            second: self.second,
+            milliseconds: self.milliseconds,
+            weekday: self.day_of_week,
+        }
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 172, no_padding)]
+    /// `TIME_ZONE_INFORMATION` (`timezoneapi.h`). Today: kernelbase
+    /// `time.rs` `fill_tz` (172 bytes zeroed, the names at 4 and 88) and
+    /// `bias` (`Bias` at 0, `StandardBias` at 84); crt `calendar.rs`
+    /// `zone_from_tzi` reads the same offsets from bytes (`TZI_LEN` 172,
+    /// `TZI_NAMES` 4 and 88, the biases at 0, 84 and 168, `DaylightDate`
+    /// at 152).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TimeZoneInformation {
+        pub bias: i32 = 0,
+        /// `WCHAR StandardName[32]`.
+        pub standard_name: [u16; 32] = 4,
+        pub standard_date: SystemTime = 68,
+        pub standard_bias: i32 = 84,
+        /// `WCHAR DaylightName[32]`.
+        pub daylight_name: [u16; 32] = 88,
+        pub daylight_date: SystemTime = 152,
+        pub daylight_bias: i32 = 168,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 432, no_padding)]
+    /// `DYNAMIC_TIME_ZONE_INFORMATION` (`timezoneapi.h`): the members of
+    /// `TIME_ZONE_INFORMATION` (here as one, the same 172 bytes), then the
+    /// key name and the flag. Today: kernelbase `time.rs`
+    /// `GetDynamicTimeZoneInformation` (`fill_tz` over 0 to 172, then 260
+    /// bytes zeroed from 172: the key name, the flag and the hole after
+    /// it).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct DynamicTimeZoneInformation {
+        /// `Bias` to `DaylightBias`.
+        pub time_zone: TimeZoneInformation = 0,
+        /// `WCHAR TimeZoneKeyName[128]`.
+        pub time_zone_key_name: [u16; 128] = 172,
+        /// `BOOLEAN DynamicDaylightTimeDisabled`.
+        pub dynamic_daylight_time_disabled: u8 = 428,
+        /// The hole at the end; zero.
+        pub _pad0: [u8; 3] = 429,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 20, no_padding)]
+    /// `CPINFO` (`winnls.h`). Today: kernelbase `string.rs` `fill_cpinfo`
+    /// (20 bytes zeroed, `MaxCharSize` at 0, `DefaultChar[0]` at 4).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CpInfo {
+        pub max_char_size: u32 = 0,
+        /// `BYTE DefaultChar[MAX_DEFAULTCHAR]`.
+        pub default_char: [u8; 2] = 4,
+        /// `BYTE LeadByte[MAX_LEADBYTES]`.
+        pub lead_byte: [u8; 12] = 6,
+        /// The hole at the end (`UnicodeDefaultChar` in the EX forms);
+        /// zero.
+        pub _pad0: u16 = 18,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 544, no_padding)]
+    /// `CPINFOEXW` (`winnls.h`): `CPINFO`'s members, then
+    /// `UnicodeDefaultChar` in its hole, the code page and its name.
+    /// Today: kernelbase `string.rs` `GetCPInfoExW` (`fill_cpinfo` over 0
+    /// to 20, 18, 20, then 520 bytes zeroed from 24 and the name there).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct CpInfoExW {
+        pub max_char_size: u32 = 0,
+        pub default_char: [u8; 2] = 4,
+        pub lead_byte: [u8; 12] = 6,
+        pub unicode_default_char: u16 = 18,
+        pub code_page: u32 = 20,
+        /// `WCHAR CodePageName[MAX_PATH]`.
+        pub code_page_name: [u16; 260] = 24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 284, no_padding)]
+    /// `CPINFOEXA` (`winnls.h`): [`CpInfoExW`] with a `CHAR` name. Today:
+    /// kernelbase `string.rs` `GetCPInfoExA` (as the W form, 260 bytes
+    /// zeroed from 24).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct CpInfoExA {
+        pub max_char_size: u32 = 0,
+        pub default_char: [u8; 2] = 4,
+        pub lead_byte: [u8; 12] = 6,
+        pub unicode_default_char: u16 = 18,
+        pub code_page: u32 = 20,
+        /// `CHAR CodePageName[MAX_PATH]`.
+        pub code_page_name: [u8; 260] = 24,
+    }
+}
+
 // The layouts minwine already names in `nt_types`.
 const _: () = {
     use core::mem::{offset_of, size_of};
@@ -608,6 +762,23 @@ mod tests {
         assert_eq!(&b[0..4], &[2, 0, 0, 0]);
         assert_eq!(&b[32..40], &3u64.to_le_bytes());
         assert_eq!(&b[72..80], &9u64.to_le_bytes());
+    }
+
+    #[test]
+    fn system_time_puts_the_day_of_week_third() {
+        // kernelbase `time.rs` wrote year, month, weekday, day, hour,
+        // minute, second, milliseconds at 0 to 14.
+        let f =
+            TimeFields { year: 2024, month: 7, day: 14, hour: 10, minute: 30, second: 5, milliseconds: 9, weekday: 0 };
+        let st = SystemTime::from_fields(&f);
+        let mut b = [0xAAu8; 16];
+        st.write_to(&mut b);
+        let unit = |i: usize| u16::from_le_bytes([b[2 * i], b[2 * i + 1]]);
+        assert_eq!(
+            [unit(0), unit(1), unit(2), unit(3), unit(4), unit(5), unit(6), unit(7)],
+            [2024, 7, 0, 14, 10, 30, 5, 9]
+        );
+        assert_eq!(st.fields(), f);
     }
 
     #[test]

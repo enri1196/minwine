@@ -324,6 +324,13 @@ pod!(
     nt_types::abi::OsVersionInfoExA,
     nt_types::abi::SystemInfo,
     nt_types::abi::SystemProcessorInformation,
+    // Code pages and time (the step 7 audit's §C unit 7).
+    nt_types::abi::CpInfo,
+    nt_types::abi::CpInfoExW,
+    nt_types::abi::CpInfoExA,
+    nt_types::abi::SystemTime,
+    nt_types::abi::TimeZoneInformation,
+    nt_types::abi::DynamicTimeZoneInformation,
     // Activation contexts and thread creation (D689).
     nt_types::abi::ActivationContextStack,
     nt_types::abi::RtlActivationContextStackFrame,

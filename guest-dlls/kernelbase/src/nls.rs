@@ -1,7 +1,8 @@
 //! Retained NLS/classification subset, with explicit unsupported inputs (D177).
 use crate::base::{FALSE, TRUE, err, fail};
 use crate::imports::HeapBlock;
-use guest_common::ptr;
+use guest_common::ptr::{self, GuestPtr};
+use nt_types::abi::SystemTime;
 
 #[unsafe(no_mangle)]
 pub extern "system" fn IsDBCSLeadByteEx(cp: u32, byte: u8) -> u32 {
@@ -414,16 +415,14 @@ fn emit_into(buf: u64, cch: i32, emit: impl Fn(&mut dyn FnMut(u16))) -> i32 {
 }
 
 /// A SYSTEMTIME: the caller's, or the current local time.
-fn system_time(st: u64) -> [u16; 8] {
-    let mut t = [0u16; 8];
+fn system_time(st: u64) -> SystemTime {
     if st == 0 {
-        crate::time::GetLocalTime(t.as_mut_ptr() as u64);
+        let mut t = SystemTime::default();
+        crate::time::GetLocalTime(ptr::addr_of(&mut t));
+        t
     } else {
-        for (i, v) in t.iter_mut().enumerate() {
-            *v = ptr::read_u16(st + 2 * i as u64);
-        }
+        GuestPtr::<SystemTime>::new(st).read()
     }
-    t
 }
 
 /// A picture: the caller's wide string or one of ours.
@@ -496,7 +495,7 @@ pub extern "system" fn GetDateFormatW(lcid: u32, flags: u32, st: u64, fmt: u64, 
         return 0;
     }
     let t = system_time(st);
-    let Some(d) = nls::date(t[0], t[1], t[3]) else {
+    let Some(d) = nls::date(t.year, t.month, t.day) else {
         fail(err::INVALID_PARAMETER);
         return 0;
     };
@@ -539,12 +538,12 @@ pub extern "system" fn GetTimeFormatW(lcid: u32, flags: u32, st: u64, fmt: u64, 
         return 0;
     }
     let t = system_time(st);
-    if !nls::valid_time(t[4], t[5], t[6], t[7]) {
+    if !nls::valid_time(t.hour, t.minute, t.second, t.milliseconds) {
         fail(err::INVALID_PARAMETER);
         return 0;
     }
     let pic = picture(fmt, nls::TIME_FORMAT);
-    emit_into(buf, cch, |out| nls::format_time(&pic, t[4], t[5], t[6], flags, &mut |c| out(c)))
+    emit_into(buf, cch, |out| nls::format_time(&pic, t.hour, t.minute, t.second, flags, &mut |c| out(c)))
 }
 
 /// `int CompareStringW(LCID Locale, DWORD dwCmpFlags, PCNZWCH lpString1, int
