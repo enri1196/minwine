@@ -50,7 +50,7 @@ pub use except::{
     Context, DispatcherContext, ExceptionRecord, JumpBuffer, KnonvolatileContextPointers, M128A, SetjmpFloat128,
     TebActiveFrame, TebActiveFrameContext, XmmSaveArea32,
 };
-pub use file::{FilePipePeekBuffer, FilePipeWaitForBuffer};
+pub use file::{FilePipePeekBuffer, FilePipeWaitForBuffer, FileRenameInformation};
 pub use ldr::{LdrEnumResourceEntry, LdrResourceInfo};
 pub use plain::Plain;
 #[doc(hidden)]
@@ -63,9 +63,10 @@ pub use rtl::{
 };
 pub use user::{CreateStructW, DrawItemStruct, LogFontW, Msg, NmHdr, Point, Rect, Size};
 pub use win32::{
-    ByHandleFileInformation, ClientId, ExceptionPointers, FileTime, Guid, MemoryBasicInformation, Overlapped,
-    ProcessInformation, SecurityAttributes, StartupInfoExW, StartupInfoW, ThreadBasicInformation,
-    Win32FileAttributeData, Win32FindDataW,
+    ByHandleFileInformation, ClientId, Copyfile2ChunkFinished, Copyfile2ChunkStarted, Copyfile2ExtendedParameters,
+    Copyfile2Message, Copyfile2StreamFinished, Copyfile2StreamStarted, Createfile2ExtendedParameters,
+    ExceptionPointers, FileTime, Guid, MemoryBasicInformation, Overlapped, ProcessInformation, SecurityAttributes,
+    StartupInfoExW, StartupInfoW, ThreadBasicInformation, Win32FileAttributeData, Win32FindDataW,
 };
 
 /// The address of a buffer of `T`s, as a counted string's `Buffer` holds

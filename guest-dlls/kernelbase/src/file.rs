@@ -4,7 +4,9 @@
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, read_u32, read_u64, write_u32, write_u64};
 use nt_types::NtStatus;
-use nt_types::abi::Overlapped;
+use nt_types::abi::{
+    ByHandleFileInformation, Createfile2ExtendedParameters, FileRenameInformation, FileTime, Overlapped,
+};
 use nt_types::file::{
     access as acc, attribute, created, device, disposition as d, fs_class, info_class as ic, options as opt,
 };
@@ -149,9 +151,16 @@ pub extern "system" fn CreateFileA(
 /// DWORD dwCreationDisposition, LPCREATEFILE2_EXTENDED_PARAMETERS pCreateExParams)`
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateFile2(name: u64, access: u32, share: u32, creation: u32, ex: u64) -> u64 {
-    // CREATEFILE2_EXTENDED_PARAMETERS { dwSize, dwFileAttributes, dwFileFlags,
-    // dwSecurityQosFlags, lpSecurityAttributes, hTemplateFile }.
-    let (flags, sa) = if ex == 0 { (0, 0) } else { (read_u32(ex + 4) | read_u32(ex + 8), read_u64(ex + 16)) };
+    // The attributes, the flags and the security attributes; `dwSize` is
+    // not checked.
+    let ex = GuestPtr::<Createfile2ExtendedParameters>::new(ex);
+    let (flags, sa) = if ex.is_null() {
+        (0, 0)
+    } else {
+        let attributes = field!(ex, Createfile2ExtendedParameters.file_attributes).read();
+        let flags = field!(ex, Createfile2ExtendedParameters.file_flags).read();
+        (attributes | flags, field!(ex, Createfile2ExtendedParameters.security_attributes).read())
+    };
     CreateFileW(name, access, share, sa, creation, flags, 0)
 }
 
@@ -569,17 +578,20 @@ pub extern "system" fn GetFileInformationByHandle(h: u64, info: u64) -> u32 {
     }
     // FILE_ALL_INFORMATION: basic (times at 0..32, attributes at 32),
     // standard (allocation 40, end of file 48, links 56), internal (64).
-    write_u32(info, all[4] as u32);
-    for i in 0..3 {
-        write_u64(info + 4 + 8 * i, all[i as usize]);
-    }
-    write_u32(info + 28, vol[2]);
+    // Every byte of the 52 is written, as one store.
     let eof = all[6];
-    write_u32(info + 32, (eof >> 32) as u32);
-    write_u32(info + 36, eof as u32);
-    write_u32(info + 40, all[7] as u32);
-    write_u32(info + 44, (all[8] >> 32) as u32);
-    write_u32(info + 48, all[8] as u32);
+    GuestPtr::<ByHandleFileInformation>::new(info).write(ByHandleFileInformation {
+        file_attributes: all[4] as u32,
+        creation_time: FileTime::from_ticks(all[0]),
+        last_access_time: FileTime::from_ticks(all[1]),
+        last_write_time: FileTime::from_ticks(all[2]),
+        volume_serial_number: vol[2],
+        file_size_high: (eof >> 32) as u32,
+        file_size_low: eof as u32,
+        number_of_links: all[7] as u32,
+        file_index_high: (all[8] >> 32) as u32,
+        file_index_low: all[8] as u32,
+    });
     TRUE
 }
 
@@ -642,13 +654,15 @@ pub extern "system" fn SetFileInformationByHandle(h: u64, class: u32, info: u64,
     if nt != ic::FILE_RENAME_INFORMATION && nt != ic::FILE_RENAME_INFORMATION_EX {
         return bool_of(set_info(h, nt, info, size));
     }
-    if size < 20 {
+    const NAME: u64 = core::mem::size_of::<FileRenameInformation>() as u64;
+    if (size as u64) < NAME {
         return fail(err::INVALID_PARAMETER);
     }
-    let len = read_u32(info + 16) as usize / 2;
-    let name = info + 20;
+    let fri = GuestPtr::<FileRenameInformation>::new(info);
+    let len = field!(fri, FileRenameInformation.file_name_length).read() as usize / 2;
+    let name = info + NAME;
     let has_sep = (0..len).any(|i| ptr::read_u16(name + 2 * i as u64) == b'\\' as u16);
-    if !has_sep || read_u64(info + 8) != 0 {
+    if !has_sep || field!(fri, FileRenameInformation.root_directory).read() != 0 {
         return bool_of(set_info(h, nt, info, size));
     }
     // A full DOS path: convert it, then build the information again.
@@ -660,11 +674,13 @@ pub extern "system" fn SetFileInformationByHandle(h: u64, class: u32, info: u64,
         Err(s) => return bool_of(s),
     };
     let n = p.us.length as u64;
-    let Some(b) = HeapBlock::new(20 + n + 2) else { return fail(err::NOT_ENOUGH_MEMORY) };
-    ptr::copy(b.addr(), info, 16);
-    write_u32(b.addr() + 16, n as u32);
-    ptr::copy(b.addr() + 20, p.us.buffer.addr(), n);
-    bool_of(set_info(h, nt, b.addr(), (20 + n) as u32))
+    let Some(b) = HeapBlock::new(NAME + n + 2) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    // The program's flags (all four bytes), hole and root, with the NT
+    // name's length: the 20 bytes are written as one store.
+    GuestPtr::<FileRenameInformation>::new(b.addr())
+        .write(FileRenameInformation { file_name_length: n as u32, ..fri.read() });
+    ptr::copy(b.addr() + NAME, p.us.buffer.addr(), n);
+    bool_of(set_info(h, nt, b.addr(), (NAME + n) as u32))
 }
 
 /// `BOOL GetFileTime(HANDLE hFile, LPFILETIME lpCreationTime, LPFILETIME lpLastAccessTime,

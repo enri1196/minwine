@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex};
 use nt_abi::{NtReply, NtRequest};
 use std::sync::atomic::Ordering;
 
+use nt_types::abi::{FileRenameInformation, Plain};
 use nt_types::file::{
     FILE_USE_FILE_POINTER_POSITION, FILE_WRITE_TO_END_OF_FILE, access as acc, attribute as attr, device,
     disposition_ex, fs_class, info_class as ic, options as opt, rename_ex,
@@ -29,7 +30,7 @@ use nt_types::layout::{
     file_all_information as fai, file_basic_information as fbi, file_directory_information as fdi,
     file_fs_attribute_information as ffa, file_fs_device_information as ffd, file_fs_full_size_information as fff,
     file_fs_size_information as ffs, file_fs_volume_information as ffv, file_network_open_information as fno,
-    file_rename_information as fri, file_standard_information as fsi, file_stream_information as fst,
+    file_standard_information as fsi, file_stream_information as fst,
 };
 use nt_types::{Handle, NtStatus};
 use sys::fs::Stat;
@@ -1963,7 +1964,7 @@ pub(crate) fn set_information(
     }
     let min = match class {
         ic::FILE_BASIC_INFORMATION => fbi::SIZE,
-        ic::FILE_RENAME_INFORMATION | ic::FILE_RENAME_INFORMATION_EX => fri::FILE_NAME,
+        ic::FILE_RENAME_INFORMATION | ic::FILE_RENAME_INFORMATION_EX => FileRenameInformation::SIZE,
         ic::FILE_DISPOSITION_INFORMATION => 1,
         ic::FILE_DISPOSITION_INFORMATION_EX => 4,
         ic::FILE_POSITION_INFORMATION | ic::FILE_ALLOCATION_INFORMATION | ic::FILE_END_OF_FILE_INFORMATION => 8,
@@ -2065,18 +2066,18 @@ pub(crate) fn set_information(
         }
         ic::FILE_RENAME_INFORMATION | ic::FILE_RENAME_INFORMATION_EX => {
             need(acc::DELETE)?;
-            let flags = if class == ic::FILE_RENAME_INFORMATION { (data[0] != 0) as u32 } else { u32_at(0) };
-            let root = Handle(i64_at(fri::ROOT_DIRECTORY) as u64);
-            let len = u32_at(fri::FILE_NAME_LENGTH) as usize;
-            if !len.is_multiple_of(2) || data.len() < fri::FILE_NAME + len || len == 0 {
+            // At least `SIZE` bytes (`min` above); the name follows them.
+            let info = FileRenameInformation::read_from(data).ok_or(NtStatus::INFO_LENGTH_MISMATCH)?;
+            const NAME: usize = FileRenameInformation::SIZE;
+            // `ReplaceIfExists` is the union's low byte.
+            let flags = if class == ic::FILE_RENAME_INFORMATION { (info.flags as u8 != 0) as u32 } else { info.flags };
+            let root = Handle(info.root_directory);
+            let len = info.file_name_length as usize;
+            if !len.is_multiple_of(2) || data.len() < NAME + len || len == 0 {
                 return Err(NtStatus::INVALID_PARAMETER);
             }
-            let units: Vec<u16> = data[fri::FILE_NAME..fri::FILE_NAME + len]
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|c| u16::from_le_bytes([c[0], c[1]]))
-                .collect();
+            let units: Vec<u16> =
+                data[NAME..NAME + len].as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
             let name = vfs::utf16_name(&units)?;
             rename(
                 b,

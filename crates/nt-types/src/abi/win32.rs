@@ -258,6 +258,136 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 32, no_padding)]
+    /// `CREATEFILE2_EXTENDED_PARAMETERS` (`fileapi.h`). Today: kernelbase
+    /// `file.rs` `CreateFile2` (4, 8, 16), which reads it through this
+    /// struct now; `dwSize` is not checked.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Createfile2ExtendedParameters {
+        pub size: u32 = 0,
+        pub file_attributes: u32 = 4,
+        pub file_flags: u32 = 8,
+        pub security_qos_flags: u32 = 12,
+        pub security_attributes: u64 = 16,
+        pub template_file: u64 = 24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding)]
+    /// `COPYFILE2_EXTENDED_PARAMETERS` (`winbase.h`). Today: kernelbase
+    /// `fileops.rs` `CopyFile2` (`dwSize` 32 checked first, then 4, 8, 16,
+    /// 24), which reads it through this struct now.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Copyfile2ExtendedParameters {
+        pub size: u32 = 0,
+        pub copy_flags: u32 = 4,
+        /// `BOOL *pfCancel`.
+        pub cancel: u64 = 8,
+        /// `PCOPYFILE2_PROGRESS_ROUTINE pProgressRoutine`.
+        pub progress_routine: u64 = 16,
+        pub callback_context: u64 = 24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 80, no_padding)]
+    /// `COPYFILE2_MESSAGE` (`winbase.h`): the type, `dwPadding`, then the
+    /// `Info` union at 8, 72 bytes (its largest arm, `ChunkFinished`). The
+    /// union is `info`'s bytes; an arm is one of the `Copyfile2*` structs
+    /// below, written at `info`'s address. Today: kernelbase `copy.rs`
+    /// (`C2_MESSAGE` 80, filled with zeros before each message; the type
+    /// at 0, the arms' fields at 8 to 72), which writes it through these
+    /// structs now; the program's progress routine reads it.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Copyfile2Message {
+        /// `COPYFILE2_MESSAGE_TYPE Type`.
+        pub message_type: u32 = 0,
+        /// `DWORD dwPadding`; zero.
+        pub padding: u32 = 4,
+        /// The `Info` union.
+        pub info: [u64; 9] = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 56, no_padding)]
+    /// `COPYFILE2_MESSAGE`'s `Info.ChunkStarted` (offsets in `Info`; add 8
+    /// for the message's: 32 chunk number, 40 chunk size, 48 stream size,
+    /// 56 total size in `copy.rs` today).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Copyfile2ChunkStarted {
+        pub stream_number: u32 = 0,
+        pub reserved: u32 = 4,
+        pub source_file: u64 = 8,
+        pub destination_file: u64 = 16,
+        pub chunk_number: u64 = 24,
+        pub chunk_size: u64 = 32,
+        pub stream_size: u64 = 40,
+        pub total_file_size: u64 = 48,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 72, no_padding)]
+    /// `COPYFILE2_MESSAGE`'s `Info.ChunkFinished` (offsets in `Info`; add 8
+    /// for the message's: 32 to 72 in `copy.rs` today).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Copyfile2ChunkFinished {
+        pub stream_number: u32 = 0,
+        pub flags: u32 = 4,
+        pub source_file: u64 = 8,
+        pub destination_file: u64 = 16,
+        pub chunk_number: u64 = 24,
+        pub chunk_size: u64 = 32,
+        pub stream_size: u64 = 40,
+        pub stream_bytes_transferred: u64 = 48,
+        pub total_file_size: u64 = 56,
+        pub total_bytes_transferred: u64 = 64,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 40, no_padding)]
+    /// `COPYFILE2_MESSAGE`'s `Info.StreamStarted` (offsets in `Info`; add 8
+    /// for the message's: 32 stream size, 40 total size in `copy.rs`
+    /// today).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Copyfile2StreamStarted {
+        pub stream_number: u32 = 0,
+        pub reserved: u32 = 4,
+        pub source_file: u64 = 8,
+        pub destination_file: u64 = 16,
+        pub stream_size: u64 = 24,
+        pub total_file_size: u64 = 32,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 56, no_padding)]
+    /// `COPYFILE2_MESSAGE`'s `Info.StreamFinished` (offsets in `Info`; add
+    /// 8 for the message's: 32 to 56 in `copy.rs` today).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Copyfile2StreamFinished {
+        pub stream_number: u32 = 0,
+        pub reserved: u32 = 4,
+        pub source_file: u64 = 8,
+        pub destination_file: u64 = 16,
+        pub stream_size: u64 = 24,
+        pub stream_bytes_transferred: u64 = 32,
+        pub total_file_size: u64 = 40,
+        pub total_bytes_transferred: u64 = 48,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 48, no_padding)]
     /// `THREAD_BASIC_INFORMATION` (phnt `ntpsapi.h`). Today:
     /// [`crate::sync::thread::basic_information`] (asserted below), which
@@ -333,6 +463,12 @@ const _: () = {
 
     // `TEB.ClientId`.
     assert!(offset_of!(ClientId, unique_thread) == teb::CLIENT_ID_THREAD - teb::CLIENT_ID_PROCESS);
+
+    // `COPYFILE2_MESSAGE.Info`: every arm fits, `ChunkFinished` exactly.
+    assert!(size_of::<Copyfile2ChunkFinished>() == size_of::<[u64; 9]>());
+    assert!(size_of::<Copyfile2ChunkStarted>() <= size_of::<[u64; 9]>());
+    assert!(size_of::<Copyfile2StreamStarted>() <= size_of::<[u64; 9]>());
+    assert!(size_of::<Copyfile2StreamFinished>() <= size_of::<[u64; 9]>());
 };
 
 #[cfg(test)]
@@ -367,6 +503,19 @@ mod tests {
         assert_eq!(&b[4..12], &0x0102_0304_0506_0708u64.to_le_bytes());
         assert_eq!(&b[32..36], &[9, 0, 0, 0]);
         assert_eq!(fad.creation_time.ticks(), 0x0102_0304_0506_0708);
+    }
+
+    #[test]
+    fn copyfile2_chunk_finished_lands_where_copy_rs_wrote_it() {
+        // kernelbase `copy.rs`: the chunk number at 32, the total
+        // transferred at 72, in the 80-byte message.
+        let arm = Copyfile2ChunkFinished { chunk_number: 3, total_bytes_transferred: 9, ..Default::default() };
+        let mut b = [0u8; 80];
+        Copyfile2Message { message_type: 2, ..Default::default() }.write_to(&mut b);
+        arm.write_to(&mut b[8..]);
+        assert_eq!(&b[0..4], &[2, 0, 0, 0]);
+        assert_eq!(&b[32..40], &3u64.to_le_bytes());
+        assert_eq!(&b[72..80], &9u64.to_le_bytes());
     }
 
     #[test]

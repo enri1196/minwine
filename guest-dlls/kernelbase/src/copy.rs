@@ -5,8 +5,14 @@
 //! the calling thread, the cancel flag read after each, and the cleanup
 //! Windows does (native runs r1 and r2).
 
-use guest_common::ptr::{self, addr_of, read_u32, write_u32, write_u64};
+use core::mem::size_of;
+
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr, Pod, addr_of, read_u32};
 use nt_types::NtStatus;
+use nt_types::abi::{
+    Copyfile2ChunkFinished, Copyfile2ChunkStarted, Copyfile2Message, Copyfile2StreamFinished, Copyfile2StreamStarted,
+};
 use nt_types::file::{access as acc, attribute, fsctl, info_class as ic};
 
 use crate::base::{self, IoStatusBlock, err};
@@ -57,8 +63,6 @@ const C2_CHUNK_STARTED: u32 = 1;
 const C2_CHUNK_FINISHED: u32 = 2;
 const C2_STREAM_STARTED: u32 = 3;
 const C2_STREAM_FINISHED: u32 = 4;
-/// `sizeof(COPYFILE2_MESSAGE)`.
-const C2_MESSAGE: u64 = 80;
 
 /// Who hears about the copy.
 #[derive(Clone, Copy)]
@@ -117,20 +121,21 @@ impl Copy {
         }
     }
 
-    /// One `CopyFile2` message; `fill` writes its `Info`.
-    fn message(&mut self, kind: u32, fill: impl FnOnce(u64)) -> Next {
+    /// One `CopyFile2` message of `kind`, whose `Info` arm `info` makes
+    /// from the stream number (1) and the two handles. The message is
+    /// zeroed whole first, so every byte the arm leaves out is zero.
+    fn message<I: Pod>(&mut self, kind: u32, info: impl FnOnce(u32, u64, u64) -> I) -> Next {
+        const { assert!(size_of::<I>() <= size_of::<[u64; 9]>()) };
         let Reporter::Two { routine, context } = self.rep else { return Next::Go };
         if routine == 0 {
             return Next::Go;
         }
-        let Some(m) = self.msg.as_ref().map(|b| b.addr()) else { return Next::Go };
-        ptr::fill(m, C2_MESSAGE, 0);
-        write_u32(m, kind);
-        write_u32(m + 8, 1); // dwStreamNumber
-        write_u64(m + 16, self.src);
-        write_u64(m + 24, self.dst);
-        fill(m);
-        match ptr::call2(routine, m, context) as u32 {
+        let Some(m) = self.msg.as_ref().map(|b| GuestPtr::<Copyfile2Message>::new(b.addr())) else {
+            return Next::Go;
+        };
+        m.write(Copyfile2Message { message_type: kind, ..Default::default() });
+        field!(m, Copyfile2Message.info).cast::<I>().write(info(1, self.src, self.dst));
+        match ptr::call2(routine, m.addr(), context) as u32 {
             // COPYFILE2_PROGRESS_CANCEL and _STOP (r1: both delete).
             1 | 2 => Next::Cancel,
             3 => {
@@ -143,11 +148,15 @@ impl Copy {
 
     fn stream_finished(&mut self, done: u64) {
         let size = self.size;
-        self.message(C2_STREAM_FINISHED, |m| {
-            write_u64(m + 32, size);
-            write_u64(m + 40, done);
-            write_u64(m + 48, size);
-            write_u64(m + 56, done);
+        self.message(C2_STREAM_FINISHED, |stream_number, source_file, destination_file| Copyfile2StreamFinished {
+            stream_number,
+            source_file,
+            destination_file,
+            stream_size: size,
+            stream_bytes_transferred: done,
+            total_file_size: size,
+            total_bytes_transferred: done,
+            ..Default::default()
         });
     }
 
@@ -251,7 +260,7 @@ fn copy_open(src: u64, to: u64, flags: u32, rep: Reporter, cancel: u64) -> Resul
         return Err(ptr::last_error());
     }
     let msg = match rep {
-        Reporter::Two { .. } => HeapBlock::new(C2_MESSAGE),
+        Reporter::Two { .. } => HeapBlock::new(size_of::<Copyfile2Message>() as u64),
         _ => None,
     };
     let mut c = Copy { rep, cancel, src, dst, size, msg };
@@ -283,9 +292,13 @@ fn run(c: &mut Copy) -> Result<(), (u32, Next)> {
     let size = c.size;
     let mut next = c.call_ex(CALLBACK_STREAM_SWITCH, 0, true);
     if next == Next::Go {
-        next = c.message(C2_STREAM_STARTED, |m| {
-            write_u64(m + 32, size);
-            write_u64(m + 40, size);
+        next = c.message(C2_STREAM_STARTED, |stream_number, source_file, destination_file| Copyfile2StreamStarted {
+            stream_number,
+            source_file,
+            destination_file,
+            stream_size: size,
+            total_file_size: size,
+            ..Default::default()
         });
     }
     if next == Next::Go && c.cancelled() {
@@ -303,12 +316,17 @@ fn run(c: &mut Copy) -> Result<(), (u32, Next)> {
         // The chunk size a started chunk reports: 1 MiB, or the whole file
         // when it is smaller (r1: 5 for a 5-byte file, 1 MiB for the 1-byte
         // last chunk of a larger one).
-        let mut next = c.message(C2_CHUNK_STARTED, |m| {
-            write_u64(m + 32, number);
-            write_u64(m + 40, CHUNK.min(size));
-            write_u64(m + 48, size);
-            write_u64(m + 56, size);
-        });
+        let mut next =
+            c.message(C2_CHUNK_STARTED, |stream_number, source_file, destination_file| Copyfile2ChunkStarted {
+                stream_number,
+                source_file,
+                destination_file,
+                chunk_number: number,
+                chunk_size: CHUNK.min(size),
+                stream_size: size,
+                total_file_size: size,
+                ..Default::default()
+            });
         if next == Next::Go && c.cancelled() {
             next = Next::Cancel;
         }
@@ -326,14 +344,19 @@ fn run(c: &mut Copy) -> Result<(), (u32, Next)> {
         done += got;
         let mut next = c.call_ex(CALLBACK_CHUNK_FINISHED, done, false);
         if next == Next::Go {
-            next = c.message(C2_CHUNK_FINISHED, |m| {
-                write_u64(m + 32, number);
-                write_u64(m + 40, got);
-                write_u64(m + 48, size);
-                write_u64(m + 56, done);
-                write_u64(m + 64, size);
-                write_u64(m + 72, done);
-            });
+            next =
+                c.message(C2_CHUNK_FINISHED, |stream_number, source_file, destination_file| Copyfile2ChunkFinished {
+                    stream_number,
+                    source_file,
+                    destination_file,
+                    chunk_number: number,
+                    chunk_size: got,
+                    stream_size: size,
+                    stream_bytes_transferred: done,
+                    total_file_size: size,
+                    total_bytes_transferred: done,
+                    ..Default::default()
+                });
         }
         if next == Next::Go && c.cancelled() {
             next = Next::Cancel;

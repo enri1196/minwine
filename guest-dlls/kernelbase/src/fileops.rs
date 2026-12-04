@@ -4,11 +4,13 @@
 //! The `*A` forms convert through code page 1252 (D48; the OEM code page
 //! of `SetFileApisToOEM` is M8).
 
+use core::mem::size_of;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use guest_common::field;
-use guest_common::ptr::{self, addr_of, read_u16, read_u32, read_u64, write_u32, write_u64};
+use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, write_u32, write_u64};
 use nt_types::NtStatus;
+use nt_types::abi::{Copyfile2ExtendedParameters, FileRenameInformation, FileTime, Win32FileAttributeData};
 use nt_types::file::{access as acc, attribute, disposition as d, disposition_ex, info_class as ic, options as opt};
 use nt_types::layout::process_parameters as pp;
 
@@ -65,12 +67,15 @@ pub extern "system" fn GetFileAttributesExW(name: u64, level: u32, info: u64) ->
     }
     match full_attributes(name) {
         Ok(n) => {
-            write_u32(info, n[6] as u32);
-            write_u64(info + 4, n[0]);
-            write_u64(info + 12, n[1]);
-            write_u64(info + 20, n[2]);
-            write_u32(info + 28, (n[5] >> 32) as u32);
-            write_u32(info + 32, n[5] as u32);
+            // Every byte of the 36 is written, as one store.
+            GuestPtr::<Win32FileAttributeData>::new(info).write(Win32FileAttributeData {
+                file_attributes: n[6] as u32,
+                creation_time: FileTime::from_ticks(n[0]),
+                last_access_time: FileTime::from_ticks(n[1]),
+                last_write_time: FileTime::from_ticks(n[2]),
+                file_size_high: (n[5] >> 32) as u32,
+                file_size_low: n[5] as u32,
+            });
             TRUE
         }
         Err(s) => bool_of(s),
@@ -242,15 +247,20 @@ pub extern "system" fn MoveFileWithProgressW(from: u64, to: u64, progress: u64, 
         }
     };
     let n = target.us.length as u64;
-    let Some(info) = HeapBlock::new(20 + n) else {
+    let head = size_of::<FileRenameInformation>() as u64;
+    let Some(info) = HeapBlock::new(head + n) else {
         base::close(h);
         return fail(err::NOT_ENOUGH_MEMORY);
     };
-    ptr::fill(info.addr(), 20, 0);
-    ptr::write_u8(info.addr(), (flags & MOVEFILE_REPLACE_EXISTING != 0) as u8);
-    write_u32(info.addr() + 16, n as u32);
-    ptr::copy(info.addr() + 20, target.us.buffer.addr(), n);
-    let s = file::set_info(h, ic::FILE_RENAME_INFORMATION, info.addr(), (20 + n) as u32);
+    // `ReplaceIfExists` is the union's low byte; the other 19 bytes are
+    // zero but the length.
+    GuestPtr::<FileRenameInformation>::new(info.addr()).write(FileRenameInformation {
+        flags: (flags & MOVEFILE_REPLACE_EXISTING != 0) as u32,
+        file_name_length: n as u32,
+        ..Default::default()
+    });
+    ptr::copy(info.addr() + head, target.us.buffer.addr(), n);
+    let s = file::set_info(h, ic::FILE_RENAME_INFORMATION, info.addr(), (head + n) as u32);
     base::close(h);
     if s == NtStatus::NOT_SAME_DEVICE.to_raw() && flags & MOVEFILE_COPY_ALLOWED != 0 {
         let copy_flags = (flags & MOVEFILE_REPLACE_EXISTING == 0) as u32 * COPY_FILE_FAIL_IF_EXISTS;
@@ -337,15 +347,16 @@ pub extern "system" fn CopyFileExA(from: u64, to: u64, progress: u64, data: u64,
 /// `CopyFileExW` with `CopyFile2`'s messages (D302).
 #[unsafe(no_mangle)]
 pub extern "system" fn CopyFile2(from: u64, to: u64, ex: u64) -> u32 {
-    // COPYFILE2_EXTENDED_PARAMETERS { dwSize, dwCopyFlags, pfCancel,
-    // pProgressRoutine, pvCallbackContext }: 32 bytes.
-    let (flags, cancel, rep) = if ex == 0 {
+    // `dwSize` first: the rest is read only when it is 32.
+    let ex = GuestPtr::<Copyfile2ExtendedParameters>::new(ex);
+    let (flags, cancel, rep) = if ex.is_null() {
         (0, 0, Reporter::None)
     } else {
-        if read_u32(ex) != 32 {
+        if field!(ex, Copyfile2ExtendedParameters.size).read() as usize != size_of::<Copyfile2ExtendedParameters>() {
             return 0x8007_0057; // E_INVALIDARG, no message (r1)
         }
-        (read_u32(ex + 4), read_u64(ex + 8), Reporter::Two { routine: read_u64(ex + 16), context: read_u64(ex + 24) })
+        let p = ex.read();
+        (p.copy_flags, p.cancel, Reporter::Two { routine: p.progress_routine, context: p.callback_context })
     };
     match copy_file(from, to, flags, rep, cancel) {
         Ok(()) => 0,

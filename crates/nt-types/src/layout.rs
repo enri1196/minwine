@@ -418,16 +418,6 @@ pub mod file_all_information {
     pub const NAME: usize = 96;
 }
 
-/// `FILE_RENAME_INFORMATION` (x64): `{ union { BOOLEAN ReplaceIfExists;
-/// ULONG Flags; }; HANDLE RootDirectory; ULONG FileNameLength; WCHAR
-/// FileName[1]; }`.
-pub mod file_rename_information {
-    pub const FLAGS: usize = 0;
-    pub const ROOT_DIRECTORY: usize = 8;
-    pub const FILE_NAME_LENGTH: usize = 16;
-    pub const FILE_NAME: usize = 20;
-}
-
 /// `FILE_STREAM_INFORMATION`: one entry per stream, 8-byte aligned and
 /// chained by `NextEntryOffset`.
 pub mod file_stream_information {

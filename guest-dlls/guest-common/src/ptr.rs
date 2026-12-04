@@ -310,6 +310,15 @@ pod!(
     // The named-pipe control buffers (the step 7 audit's §C unit 2).
     nt_types::abi::FilePipePeekBuffer,
     nt_types::abi::FilePipeWaitForBuffer,
+    // File information and CopyFile2 (the step 7 audit's §C unit 4).
+    nt_types::abi::FileRenameInformation,
+    nt_types::abi::Createfile2ExtendedParameters,
+    nt_types::abi::Copyfile2ExtendedParameters,
+    nt_types::abi::Copyfile2Message,
+    nt_types::abi::Copyfile2ChunkStarted,
+    nt_types::abi::Copyfile2ChunkFinished,
+    nt_types::abi::Copyfile2StreamStarted,
+    nt_types::abi::Copyfile2StreamFinished,
     // Activation contexts and thread creation (D689).
     nt_types::abi::ActivationContextStack,
     nt_types::abi::RtlActivationContextStackFrame,
