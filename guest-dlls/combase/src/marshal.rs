@@ -3,6 +3,7 @@
 //! proxy managers, the server-side dispatcher, the free-threaded
 //! marshaler.
 
+use core::mem::size_of;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use com::guid::{
@@ -11,13 +12,14 @@ use com::guid::{
 };
 use com::hr;
 use com::objref::{self, ObjRef};
+use guest_common::field;
 
 use crate::apt::{self, MTA, NA};
 use crate::base::{self, lock, read_guid, write_guid};
-use crate::call::{self, rec};
+use crate::call::{self, CallRecord, rec};
 use crate::f;
 use crate::imports::HeapBlock;
-use crate::ptr::{self, addr_of, read_u32, read_u64, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, addr_of, read_u32, read_u64, write_u32, write_u64};
 
 // Call methods (call records).
 pub const M_ACTIVATE: u64 = 1;
@@ -82,7 +84,7 @@ fn stub_for(identity: u64, a: usize) -> Option<usize> {
     STUB_APT[i].store(a as u32, Ordering::Release);
     STUB_OBJ[i].store(identity, Ordering::Release);
     STUB_REFS[i].store(0, Ordering::Release);
-    let holds = a == MTA && base::ts_u32(crate::base::ts::WORKER) != 0;
+    let holds = a == MTA && base::ts_get(base::ts::worker) != 0;
     if holds {
         apt::mta_user_locked(true);
     }
@@ -91,21 +93,36 @@ fn stub_for(identity: u64, a: usize) -> Option<usize> {
     Some(i)
 }
 
-/// Released references to drop once the lock is gone.
+/// Released references to drop once the lock is gone: a lock-free list
+/// of [`DeferredRelease`] nodes.
 static DEFERRED: AtomicU64 = AtomicU64::new(0);
+
+/// A node of [`DEFERRED`]: a zeroed 16-byte process-heap block, reached
+/// through `GuestPtr` projections (another thread may pop it).
+#[repr(C)]
+struct DeferredRelease {
+    next: u64,
+    obj: u64,
+}
+
+nt_types::assert_layout!(DeferredRelease, size = 16, no_padding, { next: 0, obj: 8 });
+
+fn deferred(n: u64) -> GuestPtr<DeferredRelease> {
+    GuestPtr::new(n)
+}
 
 fn drop_ref_unlocked(obj: u64) {
     // A release can run guest code; never under the lock: push it on a
     // list the caller empties after unlocking.
-    let Some(owner) = HeapBlock::new_zeroed(16) else {
+    let Some(owner) = HeapBlock::new_zeroed(size_of::<DeferredRelease>() as u64) else {
         return;
     };
-    write_u64(owner.addr() + 8, obj);
+    field!(deferred(owner.addr()), DeferredRelease.obj).write(obj);
     // The list's until `flush_deferred` pops it.
     let node = owner.into_raw();
     let mut head = DEFERRED.load(Ordering::Acquire);
     loop {
-        write_u64(node, head);
+        field!(deferred(node), DeferredRelease.next).write(head);
         match DEFERRED.compare_exchange(head, node, Ordering::AcqRel, Ordering::Acquire) {
             Ok(_) => break,
             Err(h) => head = h,
@@ -117,8 +134,8 @@ fn drop_ref_unlocked(obj: u64) {
 fn flush_deferred() {
     let mut n = DEFERRED.swap(0, Ordering::AcqRel);
     while n != 0 {
-        let next = read_u64(n);
-        let obj = read_u64(n + 8);
+        let next = field!(deferred(n), DeferredRelease.next).read();
+        let obj = field!(deferred(n), DeferredRelease.obj).read();
         drop(HeapBlock::from_raw(n));
         release_in_apartment(obj, None);
         n = next;
@@ -369,9 +386,7 @@ pub fn unmarshal_bytes(b: &[u8; objref::SIZE], iid: &[u8; 16]) -> Result<u64, u3
 pub fn marshal_into_record(r: u64, obj: u64, iid: &[u8; 16]) -> u32 {
     match marshal_core(obj, iid, objref::MSHLFLAGS_NORMAL) {
         Ok(b) => {
-            for (k, &x) in b.iter().enumerate() {
-                ptr::write_u8(r + rec::OBJREF + k as u64, x);
-            }
+            field!(rec(r), CallRecord.objref).write(b);
             hr::S_OK
         }
         Err(e) => e,
@@ -379,11 +394,7 @@ pub fn marshal_into_record(r: u64, obj: u64, iid: &[u8; 16]) -> u32 {
 }
 
 pub fn unmarshal_record(r: u64, iid: &[u8; 16]) -> Result<u64, u32> {
-    let mut b = [0u8; objref::SIZE];
-    for (k, x) in b.iter_mut().enumerate() {
-        *x = ptr::read_u8(r + rec::OBJREF + k as u64);
-    }
-    unmarshal_bytes(&b, iid)
+    unmarshal_bytes(&field!(rec(r), CallRecord.objref).read(), iid)
 }
 
 /// QueryInterface of a new object for its creator: an interface that
@@ -655,7 +666,7 @@ fn invoke(p: u64, method: u64, args: &[u64]) -> Result<HeapBlock, u32> {
         return Err(hr::E_OUTOFMEMORY);
     };
     let r = record.addr();
-    write_u64(r + rec::STUB, s as u64);
+    field!(rec(r), CallRecord.stub).write(s as u64);
     for (i, &v) in args.iter().enumerate() {
         call::set_arg(r, i as u64, v);
     }
@@ -663,14 +674,14 @@ fn invoke(p: u64, method: u64, args: &[u64]) -> Result<HeapBlock, u32> {
     if base::failed(result) && method != M_QI {
         return Err(result);
     }
-    write_u32(r + rec::RESULT, result);
+    field!(rec(r), CallRecord.result).write(result);
     Ok(record)
 }
 
 /// Run a call: void and HRESULT methods give their HRESULT.
 fn invoke_hr(p: u64, method: u64, args: &[u64]) -> u32 {
     match invoke(p, method, args) {
-        Ok(r) => read_u32(r.addr() + rec::RESULT),
+        Ok(r) => field!(rec(r.addr()), CallRecord.result).read(),
         Err(e) => e,
     }
 }
@@ -1015,7 +1026,7 @@ fn guarded(obj: u64, slot: u64, a: &[u64]) -> u32 {
 
 /// Run call record `r` in its target apartment (call.rs).
 pub fn dispatch(r: u64) -> u32 {
-    let method = read_u64(r + rec::METHOD);
+    let method = field!(rec(r), CallRecord.method).read();
     match method {
         M_ACTIVATE => return crate::activate::remote_activate(r),
         M_RELEASE => {
@@ -1024,7 +1035,7 @@ pub fn dispatch(r: u64) -> u32 {
         }
         _ => {}
     }
-    let s = read_u64(r + rec::STUB) as usize;
+    let s = field!(rec(r), CallRecord.stub).read() as usize;
     if s >= MAX_STUBS || STUB_STATE[s].load(Ordering::Acquire) != S_LIVE {
         return hr::CO_E_OBJNOTCONNECTED;
     }

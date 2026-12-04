@@ -3,78 +3,124 @@
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use core::mem::size_of;
+
 use com::hr;
 use com::wait::{self as cw, Check};
+use guest_common::field;
 use nt_types::layout::{disposition as disp, exception_record as er};
 
 use crate::apt::{self, EVENT, MTA, QHEAD, QTAIL};
 use crate::base::{self, lock, ts};
 use crate::f;
 use crate::imports::{self as k, HeapBlock};
-use crate::ptr::{self, read_u32, read_u64, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, GuestSlice, read_u32, write_u32};
 
-/// A call record (heap).
-pub mod rec {
-    pub const NEXT: u64 = 0;
-    pub const METHOD: u64 = 8;
+/// A call record: a zeroed 208-byte process-heap block that crosses
+/// threads. The caller fills it and posts it; the target apartment's
+/// thread runs it, writes `result` (and `objref`), then stores `state`
+/// (atomically) and signals `done`, after which the caller reads it. It is
+/// reached only through `GuestPtr` projections; `state`, which the caller
+/// polls, only atomically, through its field's address.
+#[repr(C)]
+pub struct CallRecord {
+    /// The next record in an STA's queue.
+    pub next: u64,
+    pub method: u64,
     /// The stub's index (a method call) or 0.
-    pub const STUB: u64 = 16;
-    pub const ARGS: u64 = 24; // 8 words
-    pub const RESULT: u64 = 88;
+    pub stub: u64,
+    pub args: [u64; 8],
+    pub result: u32,
+    pub _pad0: [u32; 3],
     /// The reply event, 0 for an asynchronous call.
-    pub const DONE: u64 = 104;
+    pub done: u64,
     /// The calling thread if it is an STA's, else 0.
-    pub const CALLER: u64 = 112;
-    pub const STATE: u64 = 116;
-    pub const APT: u64 = 120;
-    /// Marshal data returned by the call (68 bytes).
-    pub const OBJREF: u64 = 128;
-    pub const SIZE: u64 = 208;
+    pub caller: u32,
+    /// 1 once the call ran (a synchronous call).
+    pub state: u32,
+    pub apt: u64,
+    /// Marshal data returned by the call (`com::objref::SIZE` bytes).
+    pub objref: [u8; 68],
+    pub _pad1: [u8; 12],
+}
+
+// Before: `rec::NEXT` 0, `METHOD` 8, `STUB` 16, `ARGS` 24 (8 words),
+// `RESULT` 88, `DONE` 104, `CALLER` 112, `STATE` 116, `APT` 120, `OBJREF`
+// 128 and `SIZE` 208.
+nt_types::assert_layout!(CallRecord, size = 208, no_padding, {
+    next: 0,
+    method: 8,
+    stub: 16,
+    args: 24,
+    result: 88,
+    _pad0: 92,
+    done: 104,
+    caller: 112,
+    state: 116,
+    apt: 120,
+    objref: 128,
+    _pad1: 196,
+});
+const _: () = assert!(com::objref::SIZE == 68);
+
+/// The call record at `r`.
+pub fn rec(r: u64) -> GuestPtr<CallRecord> {
+    GuestPtr::new(r)
+}
+
+fn args(r: u64) -> GuestSlice<u64> {
+    GuestSlice::from(field!(rec(r), CallRecord.args))
 }
 
 /// A new call record for `method`: the caller's for a synchronous
 /// [`call`]; [`post_async`] gives it to the apartment, which frees it once
 /// it ran.
 pub fn new_record(method: u64) -> Option<HeapBlock> {
-    let r = HeapBlock::new_zeroed(rec::SIZE)?;
-    write_u64(r.addr() + rec::METHOD, method);
+    let r = HeapBlock::new_zeroed(size_of::<CallRecord>() as u64)?;
+    field!(rec(r.addr()), CallRecord.method).write(method);
     Some(r)
 }
 
 pub fn arg(r: u64, i: u64) -> u64 {
-    read_u64(r + rec::ARGS + 8 * i)
+    args(r).get(i as usize)
 }
 
 pub fn set_arg(r: u64, i: u64, v: u64) {
-    write_u64(r + rec::ARGS + 8 * i, v);
+    args(r).set(i as usize, v);
+}
+
+/// Argument `i`'s address (an activation record keeps a CLSID in
+/// arguments 1 and 2).
+pub fn arg_ptr(r: u64, i: usize) -> GuestPtr<u64> {
+    args(r).ptr().add(i)
 }
 
 /// Finish a record: the caller is told, or an asynchronous one is freed.
 fn complete(r: u64, result: u32) {
-    write_u32(r + rec::RESULT, result);
-    let done = read_u64(r + rec::DONE);
+    field!(rec(r), CallRecord.result).write(result);
+    let done = field!(rec(r), CallRecord.done).read();
     if done == 0 {
         // Asynchronous: the record is the apartment's (`post_async`).
         drop(HeapBlock::from_raw(r));
         return;
     }
-    ptr::store_u32(r + rec::STATE, 1);
+    ptr::store_u32(field!(rec(r), CallRecord.state).addr(), 1);
     k::SetEvent(done);
 }
 
 /// Run a record on this thread (its target apartment's).
 pub fn run(r: u64) {
-    let saved = base::ts_u32(ts::CALLER);
-    base::set_ts_u32(ts::CALLER, read_u32(r + rec::CALLER));
+    let saved = base::ts_get(ts::caller);
+    base::ts_set(ts::caller, field!(rec(r), CallRecord.caller).read());
     let result = crate::marshal::dispatch(r);
-    base::set_ts_u32(ts::CALLER, saved);
+    base::ts_set(ts::caller, saved);
     complete(r, result);
 }
 
 extern "system" fn mta_worker(r: u64) -> u32 {
     apt::minwine_com_internal_thread();
     apt::CoInitializeEx(0, 0);
-    base::set_ts_u32(ts::WORKER, 1);
+    base::ts_set(ts::worker, 1);
     run(r);
     apt::CoUninitialize();
     0
@@ -88,7 +134,7 @@ pub fn post_async(a: usize, r: HeapBlock) {
 
 /// Post `r` to apartment `a`: an STA's queue, or an MTA worker thread.
 fn post(a: usize, r: u64) {
-    write_u64(r + rec::APT, a as u64);
+    field!(rec(r), CallRecord.apt).write(a as u64);
     if a == MTA {
         let h = k::CreateThread(0, 0, f!(mta_worker), r, 0, 0);
         if h == 0 {
@@ -107,7 +153,7 @@ fn post(a: usize, r: u64) {
             if tail == 0 {
                 QHEAD[a].store(r, Ordering::Release);
             } else {
-                write_u64(tail + rec::NEXT, r);
+                field!(rec(tail), CallRecord.next).write(r);
             }
             QTAIL[a].store(r, Ordering::Release);
             EVENT[a].load(Ordering::Acquire)
@@ -124,12 +170,12 @@ fn pop(a: usize) -> u64 {
     let _g = lock();
     let r = QHEAD[a].load(Ordering::Acquire);
     if r != 0 {
-        let next = read_u64(r + rec::NEXT);
+        let next = field!(rec(r), CallRecord.next).read();
         QHEAD[a].store(next, Ordering::Release);
         if next == 0 {
             QTAIL[a].store(0, Ordering::Release);
         }
-        write_u64(r + rec::NEXT, 0);
+        field!(rec(r), CallRecord.next).write(0);
     }
     r
 }
@@ -182,11 +228,11 @@ pub fn serve(ms: u32) {
 /// Wait for the reply to `r`, serving incoming calls when the caller is an
 /// STA (D320); returns the result.
 pub fn wait_reply(r: u64) -> u32 {
-    let done = read_u64(r + rec::DONE);
+    let done = field!(rec(r), CallRecord.done).read();
     match apt::own().filter(|&a| apt::is_sta(a)) {
         Some(a) => {
             let mut hs = [done, EVENT[a].load(Ordering::Acquire)];
-            while ptr::load_u32(r + rec::STATE) == 0 {
+            while ptr::load_u32(field!(rec(r), CallRecord.state).addr()) == 0 {
                 drain();
                 // Sent messages are served while the STA waits (Task 23).
                 match ui() {
@@ -210,7 +256,7 @@ pub fn wait_reply(r: u64) -> u32 {
             k::WaitForSingleObject(done, u32::MAX);
         }
     }
-    read_u32(r + rec::RESULT)
+    field!(rec(r), CallRecord.result).read()
 }
 
 /// Make a synchronous call: post `r` (its method and arguments set) to
@@ -222,12 +268,12 @@ pub fn call(a: usize, record: &HeapBlock) -> u32 {
     if done == 0 {
         return hr::E_OUTOFMEMORY;
     }
-    write_u64(r + rec::DONE, done);
+    field!(rec(r), CallRecord.done).write(done);
     let caller = match apt::own() {
         Some(x) if apt::is_sta(x) => k::GetCurrentThreadId(),
         _ => 0,
     };
-    write_u32(r + rec::CALLER, caller);
+    field!(rec(r), CallRecord.caller).write(caller);
     post(a, r);
     let result = wait_reply(r);
     k::CloseHandle(done);

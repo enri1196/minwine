@@ -226,8 +226,8 @@ pub extern "system" fn SetErrorInfo(reserved: u32, info: u64) -> u32 {
     if info != 0 {
         base::add_ref(info);
     }
-    let old = base::ts_u64(ts::ERRINFO);
-    base::set_ts_u64(ts::ERRINFO, info);
+    let old = base::ts_get(ts::errinfo);
+    base::ts_set(ts::errinfo, info);
     if old != 0 {
         base::release(old);
     }
@@ -241,8 +241,8 @@ pub extern "system" fn GetErrorInfo(reserved: u32, out: u64) -> u32 {
     if reserved != 0 || out == 0 {
         return hr::E_INVALIDARG;
     }
-    let cur = base::ts_u64(ts::ERRINFO);
-    base::set_ts_u64(ts::ERRINFO, 0);
+    let cur = base::ts_get(ts::errinfo);
+    base::ts_set(ts::errinfo, 0);
     write_u64(out, cur);
     if cur == 0 { hr::S_FALSE } else { hr::S_OK }
 }

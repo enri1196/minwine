@@ -4,7 +4,7 @@
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use crate::imports::{self as k, HeapBlock};
-use crate::ptr::{self, addr_of, read_u32, read_u64, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, Pod, addr_of, read_u64, write_u64};
 
 // ------------------------------------------------------------ the lock
 
@@ -91,25 +91,77 @@ pub fn failed(hr: u32) -> bool {
 
 // ------------------------------------------------------------ thread state
 
-/// Each thread's state, a heap block found through a TLS slot.
-pub mod ts {
+/// Each thread's state: a zeroed 48-byte process-heap block found through
+/// a TLS slot, which only its own thread uses. It is reached through
+/// `GuestPtr` projections ([`ts`], [`ts_get`], [`ts_set`]), never a Rust
+/// reference: the program's code runs between its uses.
+#[repr(C)]
+pub struct ThreadState {
     /// Apartment index + 1, 0 for none.
-    pub const APT: u64 = 0;
+    pub apt: u64,
     /// `CoInitialize(Ex)` count.
-    pub const INIT: u64 = 8;
+    pub init: u32,
+    pub _pad0: u32,
     /// The thread's error object (`SetErrorInfo`).
-    pub const ERRINFO: u64 = 16;
+    pub errinfo: u64,
     /// `CoSetCancelObject`'s object.
-    pub const CANCEL: u64 = 24;
+    pub cancel: u64,
     /// The calling thread of the incoming call this thread runs (0 for none
     /// or an MTA caller).
-    pub const CALLER: u64 = 32;
+    pub caller: u32,
     /// 1 on combase's MTA worker threads.
-    pub const WORKER: u64 = 36;
+    pub worker: u32,
     /// 1 on minwine's own DLL worker threads (`minwine_com_internal_thread`,
     /// D561): their MTA membership is not the program's.
-    pub const INTERNAL: u64 = 40;
-    pub const SIZE: u64 = 48;
+    pub internal: u32,
+    pub _pad1: u32,
+}
+
+// Before: `ts::APT` 0, `INIT` 8, `ERRINFO` 16, `CANCEL` 24, `CALLER` 32,
+// `WORKER` 36, `INTERNAL` 40 and `SIZE` 48.
+nt_types::assert_layout!(ThreadState, size = 48, no_padding, {
+    apt: 0,
+    init: 8,
+    _pad0: 12,
+    errinfo: 16,
+    cancel: 24,
+    caller: 32,
+    worker: 36,
+    internal: 40,
+    _pad1: 44,
+});
+
+/// [`ThreadState`]'s fields, as the projections [`ts_get`] and [`ts_set`]
+/// take.
+pub mod ts {
+    use guest_common::field;
+
+    use super::ThreadState;
+    use crate::ptr::GuestPtr;
+
+    type State = GuestPtr<ThreadState>;
+
+    pub fn apt(s: State) -> GuestPtr<u64> {
+        field!(s, ThreadState.apt)
+    }
+    pub fn init(s: State) -> GuestPtr<u32> {
+        field!(s, ThreadState.init)
+    }
+    pub fn errinfo(s: State) -> GuestPtr<u64> {
+        field!(s, ThreadState.errinfo)
+    }
+    pub fn cancel(s: State) -> GuestPtr<u64> {
+        field!(s, ThreadState.cancel)
+    }
+    pub fn caller(s: State) -> GuestPtr<u32> {
+        field!(s, ThreadState.caller)
+    }
+    pub fn worker(s: State) -> GuestPtr<u32> {
+        field!(s, ThreadState.worker)
+    }
+    pub fn internal(s: State) -> GuestPtr<u32> {
+        field!(s, ThreadState.internal)
+    }
 }
 
 static SLOT: AtomicU32 = AtomicU32::new(u32::MAX);
@@ -130,7 +182,7 @@ pub fn state() -> u64 {
     let mut b = k::TlsGetValue(slot);
     if b == 0 {
         // The slot owns it until `drop_state`.
-        b = HeapBlock::new_zeroed(ts::SIZE).map_or(0, HeapBlock::into_raw);
+        b = HeapBlock::new_zeroed(core::mem::size_of::<ThreadState>() as u64).map_or(0, HeapBlock::into_raw);
         if b != 0 {
             k::TlsSetValue(slot, b);
         }
@@ -159,27 +211,17 @@ pub fn drop_state() {
     }
 }
 
-pub fn ts_u64(field: u64) -> u64 {
+/// A field ([`ts`]) of this thread's state; 0 if it has none.
+pub fn ts_get<F: Pod + Default>(field: fn(GuestPtr<ThreadState>) -> GuestPtr<F>) -> F {
     let b = state_if_any();
-    if b == 0 { 0 } else { read_u64(b + field) }
+    if b == 0 { F::default() } else { field(GuestPtr::new(b)).read() }
 }
 
-pub fn ts_u32(field: u64) -> u32 {
-    let b = state_if_any();
-    if b == 0 { 0 } else { read_u32(b + field) }
-}
-
-pub fn set_ts_u64(field: u64, v: u64) {
+/// Set a field ([`ts`]) of this thread's state, made on first use.
+pub fn ts_set<F: Pod>(field: fn(GuestPtr<ThreadState>) -> GuestPtr<F>, v: F) {
     let b = state();
     if b != 0 {
-        write_u64(b + field, v);
-    }
-}
-
-pub fn set_ts_u32(field: u64, v: u32) {
-    let b = state();
-    if b != 0 {
-        write_u32(b + field, v);
+        field(GuestPtr::new(b)).write(v);
     }
 }
 

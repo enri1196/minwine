@@ -13,10 +13,10 @@ use nt_types::abi::{ActCtxSectionKeyedData, IClassFactoryVtbl, MultiQi};
 
 use crate::apt;
 use crate::base::{self, Wide, lock, read_guid};
-use crate::call::{self, rec};
+use crate::call::{self, CallRecord, rec};
 use crate::imports as k;
 use crate::marshal;
-use crate::ptr::{self, GuestPtr, addr_of, read_u64, vtbl, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, addr_of, vtbl, write_u32, write_u64};
 
 const CLSCTX_INPROC_SERVER: u32 = 1;
 /// Every `CLSCTX_*` bit `CoRegisterClassObject` knows.
@@ -346,8 +346,8 @@ pub fn create_here(g: &[u8; 16], class: Class, outer: u64, iid: &[u8; 16]) -> Re
 /// The method of an activation record (D319): run in the target
 /// apartment, make the object (or the class object) and marshal it.
 pub fn remote_activate(r: u64) -> u32 {
-    let a = read_u64(r + rec::APT) as usize;
-    let g = read_guid(r + rec::ARGS + 8);
+    let a = field!(rec(r), CallRecord.apt).read() as usize;
+    let g = read_guid(call::arg_ptr(r, 1).addr());
     let want_factory = call::arg(r, 0) != 0;
     // The caller's resolved server (its activation context, D322), or a
     // lookup here.
@@ -386,7 +386,7 @@ fn activate_in(target: usize, g: &[u8; 16], class: &Class, factory: bool, iid: &
     };
     let r = record.addr();
     call::set_arg(r, 0, u64::from(factory));
-    base::write_guid(r + rec::ARGS + 8, g);
+    base::write_guid(call::arg_ptr(r, 1).addr(), g);
     if let Class::Server(path, model) = class {
         call::set_arg(r, 3, path.addr());
         call::set_arg(r, 4, model_code(*model));

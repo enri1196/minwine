@@ -14,7 +14,7 @@ use com::hr;
 use crate::base::{self, lock, read_guid, ts};
 use crate::f;
 use crate::imports::{self as k, HeapBlock};
-use crate::ptr::{read_u64, write_u32, write_u64};
+use crate::ptr::{GuestPtr, read_u64, write_u32, write_u64};
 
 pub const MAX: usize = 64;
 pub const MTA: usize = 0;
@@ -91,7 +91,7 @@ pub fn init() -> bool {
 
 /// The thread's own apartment (from `CoInitializeEx`).
 pub fn own() -> Option<usize> {
-    let a = base::ts_u64(ts::APT);
+    let a = base::ts_get(ts::apt);
     (a != 0).then(|| a as usize - 1)
 }
 
@@ -190,7 +190,7 @@ pub extern "system" fn CoInitializeEx(reserved: u64, flags: u32) -> u32 {
         if is_sta(a) != want_sta {
             return hr::RPC_E_CHANGED_MODE;
         }
-        base::set_ts_u32(ts::INIT, base::ts_u32(ts::INIT) + 1);
+        base::ts_set(ts::init, base::ts_get(ts::init) + 1);
         return hr::S_FALSE;
     }
     let a = if want_sta {
@@ -201,25 +201,26 @@ pub extern "system" fn CoInitializeEx(reserved: u64, flags: u32) -> u32 {
     } else {
         let _g = lock();
         join_mta_locked();
-        if base::ts_u32(ts::INTERNAL) != 0 {
+        if base::ts_get(ts::internal) != 0 {
             INTERNAL_MTA.fetch_add(1, Ordering::AcqRel);
         }
         MTA
     };
-    write_u64(st + ts::APT, a as u64 + 1);
-    write_u32(st + ts::INIT, 1);
+    let st = GuestPtr::new(st);
+    ts::apt(st).write(a as u64 + 1);
+    ts::init(st).write(1);
     hr::S_OK
 }
 
 /// Leave the thread's apartment whatever its count.
 fn leave() {
     let Some(a) = own() else { return };
-    base::set_ts_u64(ts::APT, 0);
-    base::set_ts_u32(ts::INIT, 0);
+    base::ts_set(ts::apt, 0);
+    base::ts_set(ts::init, 0);
     if a == MTA {
         let last = {
             let _g = lock();
-            if base::ts_u32(ts::INTERNAL) != 0 {
+            if base::ts_get(ts::internal) != 0 {
                 INTERNAL_MTA.fetch_sub(1, Ordering::AcqRel);
             }
             leave_mta_locked()
@@ -235,12 +236,12 @@ fn leave() {
 /// `void CoUninitialize(void)`
 #[unsafe(no_mangle)]
 pub extern "system" fn CoUninitialize() {
-    let n = base::ts_u32(ts::INIT);
+    let n = base::ts_get(ts::init);
     if n == 0 {
         return;
     }
     if n > 1 {
-        base::set_ts_u32(ts::INIT, n - 1);
+        base::ts_set(ts::init, n - 1);
         return;
     }
     leave();
@@ -252,8 +253,8 @@ pub fn thread_detach() {
         return;
     }
     leave();
-    let e = base::ts_u64(ts::ERRINFO);
-    let c = base::ts_u64(ts::CANCEL);
+    let e = base::ts_get(ts::errinfo);
+    let c = base::ts_get(ts::cancel);
     base::drop_state();
     if e != 0 {
         base::release(e);
@@ -315,11 +316,11 @@ pub extern "system" fn CoDecrementMTAUsage(cookie: u64) -> u32 {
 /// a program sees through Windows' functions changes.
 #[unsafe(no_mangle)]
 pub extern "system" fn minwine_com_internal_thread() {
-    if base::ts_u32(ts::INTERNAL) != 0 {
+    if base::ts_get(ts::internal) != 0 {
         return;
     }
     let _g = lock();
-    base::set_ts_u32(ts::INTERNAL, 1);
+    base::ts_set(ts::internal, 1);
     if own() == Some(MTA) {
         INTERNAL_MTA.fetch_add(1, Ordering::AcqRel);
     }
@@ -377,7 +378,7 @@ pub extern "system" fn CoGetCallerTID(out: u64) -> u32 {
     if out == 0 {
         return hr::E_INVALIDARG;
     }
-    write_u32(out, base::ts_u32(ts::CALLER));
+    write_u32(out, base::ts_get(ts::caller));
     hr::S_OK
 }
 
@@ -411,8 +412,8 @@ pub extern "system" fn CoSetCancelObject(obj: u64) -> u32 {
             Err(e) => return e,
         }
     };
-    let old = base::ts_u64(ts::CANCEL);
-    base::set_ts_u64(ts::CANCEL, new);
+    let old = base::ts_get(ts::cancel);
+    base::ts_set(ts::cancel, new);
     if old != 0 {
         base::release(old);
     }
