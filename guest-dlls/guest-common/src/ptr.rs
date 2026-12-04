@@ -347,6 +347,16 @@ pod!(
     // ntdll's small ABI (the step 7 audit's §D unit 5).
     nt_types::abi::RtlBitmap,
     nt_types::abi::ContextChunk,
+    // The registry's information classes and multiple-value entries (the
+    // step 7 audit's §C unit 8 with part 2's §H unit 9).
+    nt_types::abi::KeyBasicInformation,
+    nt_types::abi::KeyNodeInformation,
+    nt_types::abi::KeyFullInformation,
+    nt_types::abi::KeyValueBasicInformation,
+    nt_types::abi::KeyValueFullInformation,
+    nt_types::abi::KeyValuePartialInformation,
+    nt_types::abi::KeyValueEntry,
+    nt_types::abi::ValentW,
     // Exceptions (the step 7 audit's §D unit 7).
     nt_types::abi::M128A,
     nt_types::abi::XmmSaveArea32,

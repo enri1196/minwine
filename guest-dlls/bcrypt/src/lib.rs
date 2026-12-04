@@ -60,7 +60,7 @@ use cng::status::*;
 use cng::{fips, object, random, tag};
 use core::sync::atomic::{AtomicU64, Ordering};
 use imports::{self as im, HeapBlock, SecretBlock};
-use nt_types::abi::{BuffPtr, IoStatusBlock, ObjectAttributes, UnicodeString};
+use nt_types::abi::{BuffPtr, IoStatusBlock, KeyValuePartialInformation, ObjectAttributes, Plain, UnicodeString};
 
 guest_common::dll_entry!();
 
@@ -555,7 +555,7 @@ fn fips_policy() -> u8 {
         return 0;
     }
     let mut value = UnicodeString::counted(BuffPtr::of(&FIPS_VALUE), FIPS_VALUE.len());
-    // KEY_VALUE_PARTIAL_INFORMATION: TitleIndex, Type, DataLength, Data.
+    // KEY_VALUE_PARTIAL_INFORMATION and the data.
     let mut info = [0u8; 32];
     let mut got = 0u32;
     let st = im::NtQueryValueKey(
@@ -570,9 +570,10 @@ fn fips_policy() -> u8 {
     if st != SUCCESS {
         return 0;
     }
-    let ty = u32::from_le_bytes([info[4], info[5], info[6], info[7]]);
-    let n = (u32::from_le_bytes([info[8], info[9], info[10], info[11]]) as usize).min(info.len() - 12);
-    fips::enabled(ty, &info[12..12 + n])
+    let v = KeyValuePartialInformation::read_from(&info).expect("32 bytes hold the fixed part");
+    let at = KeyValuePartialInformation::SIZE;
+    let n = (v.data_length as usize).min(info.len() - at);
+    fips::enabled(v.type_, &info[at..at + n])
 }
 
 /// `NTSTATUS BCryptGetFipsAlgorithmMode(BOOLEAN *pfEnabled)` (D572, D574

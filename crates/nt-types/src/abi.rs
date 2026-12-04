@@ -56,7 +56,10 @@ pub use plain::Plain;
 #[doc(hidden)]
 pub use plain::field_size;
 pub use pool::{TpCallbackEnvironV3, TpPoolStackInformation};
-pub use registry::{KeyBasicInformation, KeyValuePartialInformation};
+pub use registry::{
+    KeyBasicInformation, KeyFullInformation, KeyNodeInformation, KeyValueBasicInformation, KeyValueEntry,
+    KeyValueFullInformation, KeyValuePartialInformation, ValentA, ValentW,
+};
 pub use rtl::{
     ContextChunk, ContextEx, DynamicFunctionTable, ListEntry, OsVersionInfoExW, RtlBalancedNode, RtlBitmap,
     RtlCriticalSection, SlistHeader, function_table_type,

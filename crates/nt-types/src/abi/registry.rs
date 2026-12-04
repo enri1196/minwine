@@ -1,24 +1,27 @@
-//! The registry's information structures (phnt `ntregapi.h`, x64): what
-//! `NtQueryKey`, `NtEnumerateKey`, `NtQueryValueKey` and
-//! `NtEnumerateValueKey` write (D690).
+//! The registry's information structures (`wdm.h`, phnt `ntregapi.h`,
+//! x64): what `NtQueryKey`, `NtEnumerateKey`, `NtQueryValueKey` and
+//! `NtEnumerateValueKey` write, laid out as D305 records them, and the
+//! entries of `NtQueryMultipleValueKey` and `RegQueryMultipleValues`.
 //!
-//! Each struct is the fixed part, up to the variable-length array that
-//! ends the SDK's struct (`Name[1]`, `Data[1]`): its size is that array's
-//! offset, which is also the shortest buffer the call accepts (nt-layer
-//! `registry/info.rs`, `fixed`). The SDK's `sizeof` counts one element and
-//! the padding after it, so it is larger. The offsets are literals from
-//! phnt, cross-checked against the bytes nt-layer writes (its tests
-//! compare them with native runs r3 and r4) and the offsets the readers
-//! use today (named at each struct).
+//! Each information struct is the fixed part, up to the variable-length
+//! array that ends the SDK's struct (`Name[1]`, `Class[1]`, `Data[1]`): its
+//! size is that array's offset, which is also the shortest buffer the call
+//! accepts (nt-layer `registry/info.rs`, `fixed`). The SDK's `sizeof`
+//! counts one element and the padding after it, so it is larger. The
+//! offsets are literals from the SDK, cross-checked against the bytes
+//! nt-layer writes (its tests compare them with native runs r3 and r4) and
+//! the offsets the readers used (named at each struct). nt-layer writes
+//! them; ntdll `uilang.rs`, kernelbase `registry.rs`/`registry_a.rs` and
+//! bcrypt `config.rs`/`lib.rs` read them (D688 rule 5: one definition).
 
 crate::abi_struct! {
     #[layout(size = 16, no_padding)]
     /// `KEY_BASIC_INFORMATION` (class `KeyBasicInformation`, 0) up to
     /// `Name`, which follows at 16 (`NameLength` bytes, no NUL); the SDK's
-    /// `sizeof` is 24. Today: written by nt-layer `registry/info.rs` `key`
+    /// `sizeof` is 24. Written by nt-layer `registry/info.rs` `key`
     /// (`kc::BASIC`: the time, 0, the name's length, then the name; fixed
-    /// 16); read by ntdll `uilang.rs` (12, 16), kernelbase `registry.rs`
-    /// and bcrypt `config.rs` (12, 16), still by hand.
+    /// 16); read by ntdll `uilang.rs`, kernelbase `registry.rs` (`sid`,
+    /// `clear`, `merge`: 12, 16) and bcrypt `config.rs` (12, 16).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct KeyBasicInformation {
@@ -30,14 +33,100 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 24, no_padding)]
+    /// `KEY_NODE_INFORMATION` (class `KeyNodeInformation`, 1) up to `Name`,
+    /// which follows at 24; the class, when the key has one, is at
+    /// `ClassOffset` from the start (`u32::MAX` without one); the SDK's
+    /// `sizeof` is 32. Written by nt-layer `registry/info.rs` `key`
+    /// (`kc::NODE`: fixed 24, the class at the name's end aligned to 4,
+    /// r4 `fullinfo-key`); read by kernelbase `registry.rs`
+    /// (`RegEnumKeyExW`, `copy_tree`: 12, 16, 20, 24).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct KeyNodeInformation {
+        /// `LARGE_INTEGER LastWriteTime`.
+        pub last_write_time: i64 = 0,
+        pub title_index: u32 = 8,
+        pub class_offset: u32 = 12,
+        pub class_length: u32 = 16,
+        pub name_length: u32 = 20,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 44, no_padding)]
+    /// `KEY_FULL_INFORMATION` (class `KeyFullInformation`, 2) up to
+    /// `Class`, which follows at 44 (`ClassOffset` is 44 with a class,
+    /// `u32::MAX` without); the SDK's `sizeof` is 48. Packed to 4 so the
+    /// fixed part ends at 44: `LastWriteTime`'s 8-byte alignment would round
+    /// the size to 48, and every SDK offset stays where it is (asserted).
+    /// Written by nt-layer `registry/info.rs` `key` (`kc::FULL`, fixed 44,
+    /// the class offset a literal 44 before); read by kernelbase
+    /// `registry.rs` `query_info` (0, 12 to 40).
+    #[repr(C, packed(4))]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct KeyFullInformation {
+        /// `LARGE_INTEGER LastWriteTime`.
+        pub last_write_time: i64 = 0,
+        pub title_index: u32 = 8,
+        pub class_offset: u32 = 12,
+        pub class_length: u32 = 16,
+        pub sub_keys: u32 = 20,
+        /// Bytes, as every length here.
+        pub max_name_len: u32 = 24,
+        pub max_class_len: u32 = 28,
+        pub values: u32 = 32,
+        pub max_value_name_len: u32 = 36,
+        pub max_value_data_len: u32 = 40,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 12, no_padding)]
+    /// `KEY_VALUE_BASIC_INFORMATION` (class `KeyValueBasicInformation`, 0)
+    /// up to `Name`, which follows at 12; the SDK's `sizeof` is 16. Written
+    /// by nt-layer `registry/info.rs` `value` (`vc::BASIC`, fixed 12); read
+    /// by kernelbase `registry.rs` (`clear`, `merge`: 8, 12).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct KeyValueBasicInformation {
+        pub title_index: u32 = 0,
+        /// `ULONG Type` (`REG_*`).
+        pub type_: u32 = 4,
+        pub name_length: u32 = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 20, no_padding)]
+    /// `KEY_VALUE_FULL_INFORMATION` (classes `KeyValueFullInformation`, 1,
+    /// and `KeyValueFullInformationAlign64`, 3) up to `Name`, which follows
+    /// at 20; the data is at `DataOffset` from the start; the SDK's
+    /// `sizeof` is 24. Written by nt-layer `registry/info.rs` `value`
+    /// (`vc::FULL`: fixed 20, the data at the name's end aligned to 8, r4
+    /// `fullinfo`); read by kernelbase `registry.rs` (`enum_value`,
+    /// `copy_tree`: 4 to 20).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct KeyValueFullInformation {
+        pub title_index: u32 = 0,
+        /// `ULONG Type` (`REG_*`).
+        pub type_: u32 = 4,
+        pub data_offset: u32 = 8,
+        pub data_length: u32 = 12,
+        pub name_length: u32 = 16,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 12, no_padding)]
     /// `KEY_VALUE_PARTIAL_INFORMATION` (class
     /// `KeyValuePartialInformation`, 2) up to `Data`, which follows at 12
-    /// (`DataLength` bytes); the SDK's `sizeof` is 16. Today: written by
-    /// nt-layer `registry/info.rs` `value` (`vc::PARTIAL`: 0, the type,
-    /// the data's length, then the data; fixed 12); read by ntdll
-    /// `uilang.rs` (4, 8, 12), kernelbase `registry.rs` and bcrypt
-    /// `config.rs` and `lib.rs` (4, 8, 12), still by hand.
+    /// (`DataLength` bytes); the SDK's `sizeof` is 16. Written by nt-layer
+    /// `registry/info.rs` `value` (`vc::PARTIAL`: 0, the type, the data's
+    /// length, then the data; fixed 12); read by ntdll `uilang.rs`,
+    /// kernelbase `registry.rs` `value` and bcrypt `config.rs` and
+    /// `lib.rs` (4, 8, 12).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct KeyValuePartialInformation {
@@ -47,6 +136,60 @@ crate::abi_struct! {
         pub data_length: u32 = 8,
     }
 }
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding)]
+    /// `KEY_VALUE_ENTRY` (`wdm.h`, `winternl.h`), an element of
+    /// `NtQueryMultipleValueKey`'s `ValueEntries`. The caller sets
+    /// `ValueName`; the call writes `DataLength`, `DataOffset` (into the
+    /// value buffer) and `Type`, the 12 bytes from 8, and never the name or
+    /// the hole at 20. Today: nt-abi `registry.rs` reads the name (stride
+    /// 24, `VALUE_ENTRY_SIZE` before), nt-layer `registry/calls.rs` writes
+    /// 8 to 20, and kernelbase `registry.rs` `RegQueryMultipleValuesW`
+    /// builds the array and reads it back (0, 8, 12, 16).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct KeyValueEntry {
+        /// `PUNICODE_STRING ValueName`.
+        pub value_name: u64 = 0,
+        pub data_length: u32 = 8,
+        pub data_offset: u32 = 12,
+        /// `ULONG Type` (`REG_*`).
+        pub type_: u32 = 16,
+        /// The hole after `Type`; no one writes it.
+        pub _pad0: u32 = 20,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding)]
+    /// `VALENTW` (`winreg.h` `value_entW`), an element of
+    /// `RegQueryMultipleValuesW`'s list: the program sets `ve_valuename`,
+    /// the call stores `ve_valuelen`, `ve_valueptr` and `ve_type` in that
+    /// order and never the holes. kernelbase `registry.rs` (8, 16, 24 and
+    /// the stride 32 before). `VALENTA` is the same layout
+    /// ([`ValentA`]).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ValentW {
+        /// `LPWSTR ve_valuename`.
+        pub valuename: u64 = 0,
+        pub valuelen: u32 = 8,
+        /// The hole before `ve_valueptr`; never written.
+        pub _pad0: u32 = 12,
+        /// `DWORD_PTR ve_valueptr`.
+        pub valueptr: u64 = 16,
+        pub type_: u32 = 24,
+        /// The hole after `ve_type`; never written.
+        pub _pad1: u32 = 28,
+    }
+}
+
+/// `VALENTA` (`winreg.h` `value_entA`): `VALENTW`'s layout, the name an
+/// `LPSTR`; kernelbase `registry_a.rs` `RegQueryMultipleValuesA` (8, 16,
+/// 24, stride 32 before). One definition, so the offsets
+/// `RegQueryMultipleValuesW`'s case checks are the ones the A form uses.
+pub type ValentA = ValentW;
 
 #[cfg(test)]
 mod tests {
@@ -66,5 +209,28 @@ mod tests {
         let mut b = [0xAAu8; 16];
         k.write_to(&mut b);
         assert_eq!(b, [8, 7, 6, 5, 4, 3, 2, 1, 0, 0, 0, 0, 6, 0, 0, 0]);
+        // r3 `buf-ntquerykey`, "buf" with no class: node information's
+        // fixed part from 8 (the time before it is 0).
+        let n = KeyNodeInformation { class_offset: u32::MAX, name_length: 6, ..Default::default() };
+        let mut b = [0xAAu8; 24];
+        n.write_to(&mut b);
+        assert_eq!(b[8..], [0, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 6, 0, 0, 0]);
+        // r4 `fullinfo`: a value named "sz" with 12 bytes of data at 24.
+        let f = KeyValueFullInformation { title_index: 0, type_: 1, data_offset: 24, data_length: 12, name_length: 4 };
+        let mut b = [0xAAu8; 20];
+        f.write_to(&mut b);
+        assert_eq!(b, [0, 0, 0, 0, 1, 0, 0, 0, 24, 0, 0, 0, 12, 0, 0, 0, 4, 0, 0, 0]);
+    }
+
+    #[test]
+    fn full_information_is_packed_to_its_class_offset() {
+        assert_eq!((KeyFullInformation::SIZE, core::mem::align_of::<KeyFullInformation>()), (44, 4));
+        let k =
+            KeyFullInformation { last_write_time: 1, class_offset: 44, max_value_data_len: 0x0C, ..Default::default() };
+        let mut b = [0xAAu8; 44];
+        k.write_to(&mut b);
+        assert_eq!(b[..8], [1, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(b[12..16], [44, 0, 0, 0]);
+        assert_eq!(b[40..], [0x0C, 0, 0, 0]);
     }
 }

@@ -2,6 +2,10 @@
 //! does (native runs r3 and r4 of M9 Task 19).
 
 use nt_types::NtStatus;
+use nt_types::abi::{
+    KeyBasicInformation, KeyFullInformation, KeyNodeInformation, KeyValueBasicInformation, KeyValueFullInformation,
+    KeyValuePartialInformation, Plain,
+};
 use nt_types::registry::{key_class as kc, value_class as vc};
 
 /// What a key's information classes report.
@@ -53,6 +57,15 @@ fn u32le(o: &mut Vec<u8>, v: u32) {
     o.extend(v.to_le_bytes());
 }
 
+/// Append a class's fixed part `h` (D688 rule 9); its size, which is the
+/// shortest buffer the class accepts.
+fn fixed_part<T: Plain>(o: &mut Vec<u8>, h: &T) -> usize {
+    let at = o.len();
+    o.resize(at + T::SIZE, 0);
+    h.write_to(&mut o[at..]);
+    T::SIZE
+}
+
 fn units(o: &mut Vec<u8>, s: &[u16]) {
     for c in s {
         o.extend(c.to_le_bytes());
@@ -72,41 +85,58 @@ pub(crate) fn key(v: &KeyView, class: u32) -> Result<Info, NtStatus> {
     let mut o = Vec::new();
     let fixed = match class {
         kc::BASIC => {
-            o.extend(v.last_write.to_le_bytes());
-            u32le(&mut o, 0);
-            u32le(&mut o, bytes(v.name.len()));
+            let n = fixed_part(
+                &mut o,
+                &KeyBasicInformation {
+                    last_write_time: v.last_write as i64,
+                    title_index: 0,
+                    name_length: bytes(v.name.len()),
+                },
+            );
             units(&mut o, &v.name);
-            16
+            n
         }
         kc::NODE => {
-            o.extend(v.last_write.to_le_bytes());
-            u32le(&mut o, 0);
-            let class_at = align(24 + v.name.len() * 2, 4);
-            u32le(&mut o, if v.class.is_some() { class_at as u32 } else { u32::MAX });
-            u32le(&mut o, v.class.as_ref().map_or(0, |c| bytes(c.len())));
-            u32le(&mut o, bytes(v.name.len()));
+            // The class at the name's end aligned to 4 (r4, `fullinfo-key`).
+            let class_at = align(KeyNodeInformation::SIZE + v.name.len() * 2, 4);
+            let n = fixed_part(
+                &mut o,
+                &KeyNodeInformation {
+                    last_write_time: v.last_write as i64,
+                    title_index: 0,
+                    class_offset: if v.class.is_some() { class_at as u32 } else { u32::MAX },
+                    class_length: v.class.as_ref().map_or(0, |c| bytes(c.len())),
+                    name_length: bytes(v.name.len()),
+                },
+            );
             units(&mut o, &v.name);
             if let Some(c) = &v.class {
                 o.resize(class_at, 0);
                 units(&mut o, c);
             }
-            24
+            n
         }
         kc::FULL => {
-            o.extend(v.last_write.to_le_bytes());
-            u32le(&mut o, 0);
-            u32le(&mut o, if v.class.is_some() { 44 } else { u32::MAX });
-            u32le(&mut o, v.class.as_ref().map_or(0, |c| bytes(c.len())));
-            u32le(&mut o, v.subkeys);
-            u32le(&mut o, v.max_name * 2);
-            u32le(&mut o, v.max_class * 2);
-            u32le(&mut o, v.values);
-            u32le(&mut o, v.max_value_name * 2);
-            u32le(&mut o, v.max_value_data);
+            // The class right after the fixed part.
+            let n = fixed_part(
+                &mut o,
+                &KeyFullInformation {
+                    last_write_time: v.last_write as i64,
+                    title_index: 0,
+                    class_offset: if v.class.is_some() { KeyFullInformation::SIZE as u32 } else { u32::MAX },
+                    class_length: v.class.as_ref().map_or(0, |c| bytes(c.len())),
+                    sub_keys: v.subkeys,
+                    max_name_len: v.max_name * 2,
+                    max_class_len: v.max_class * 2,
+                    values: v.values,
+                    max_value_name_len: v.max_value_name * 2,
+                    max_value_data_len: v.max_value_data,
+                },
+            );
             if let Some(c) = &v.class {
                 units(&mut o, c);
             }
-            44
+            n
         }
         kc::NAME => {
             u32le(&mut o, bytes(v.full_name.len()));
@@ -152,31 +182,38 @@ pub(crate) fn value(name: &[u16], ty: u32, data: &[u8], class: u32) -> Result<In
     let len32 = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
     let fixed = match class {
         vc::BASIC => {
-            u32le(&mut o, 0);
-            u32le(&mut o, ty);
-            u32le(&mut o, bytes(name.len()));
+            let n = fixed_part(
+                &mut o,
+                &KeyValueBasicInformation { title_index: 0, type_: ty, name_length: bytes(name.len()) },
+            );
             units(&mut o, name);
-            12
+            n
         }
         vc::FULL | vc::FULL_ALIGN64 => {
             // The data at the name's end aligned to 8 (r4, `fullinfo`).
-            let at = align(20 + name.len() * 2, 8);
-            u32le(&mut o, 0);
-            u32le(&mut o, ty);
-            u32le(&mut o, at as u32);
-            u32le(&mut o, len32(data.len()));
-            u32le(&mut o, bytes(name.len()));
+            let at = align(KeyValueFullInformation::SIZE + name.len() * 2, 8);
+            let n = fixed_part(
+                &mut o,
+                &KeyValueFullInformation {
+                    title_index: 0,
+                    type_: ty,
+                    data_offset: at as u32,
+                    data_length: len32(data.len()),
+                    name_length: bytes(name.len()),
+                },
+            );
             units(&mut o, name);
             o.resize(at, 0);
             o.extend(data);
-            20
+            n
         }
         vc::PARTIAL => {
-            u32le(&mut o, 0);
-            u32le(&mut o, ty);
-            u32le(&mut o, len32(data.len()));
+            let n = fixed_part(
+                &mut o,
+                &KeyValuePartialInformation { title_index: 0, type_: ty, data_length: len32(data.len()) },
+            );
             o.extend(data);
-            12
+            n
         }
         vc::PARTIAL_ALIGN64 => {
             u32le(&mut o, ty);

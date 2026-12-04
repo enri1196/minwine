@@ -4,7 +4,8 @@
 //! `ResultLength` too, a misaligned value buffer
 //! `STATUS_DATATYPE_MISALIGNMENT`.
 
-use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr};
+use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr, field};
+use nt_types::abi::{KeyValueEntry, Plain};
 use nt_types::{Handle, NtStatus, Sysno};
 
 use crate::IoStatusBlock;
@@ -14,8 +15,6 @@ use crate::{IoNotify, NtRequest, ObjectAttributes, boolean, io_status_ptr, misal
 pub const MAX_VALUE_DATA: usize = 1 << 30;
 /// The most entries `NtQueryMultipleValueKey` and `NtCompactKeys` take.
 pub const MAX_ENTRIES: usize = 4096;
-/// `KEY_VALUE_ENTRY`'s size.
-const VALUE_ENTRY_SIZE: u64 = 24;
 
 /// A registry call, decoded.
 #[derive(Debug, PartialEq, Eq)]
@@ -372,10 +371,9 @@ pub(crate) fn decode(nr: Sysno, a: &[u64], mem: &dyn GuestMemory) -> Result<NtRe
             }
             let mut entries = Vec::with_capacity(count);
             for i in 0..count as u64 {
-                let at = a[1].checked_add(i * VALUE_ENTRY_SIZE).ok_or(NtStatus::ACCESS_VIOLATION)?;
-                let mut p = [0u8; 8];
-                mem.read(at, &mut p)?;
-                entries.push((name(mem, u64::from_le_bytes(p))?, at));
+                let at = a[1].checked_add(i * KeyValueEntry::SIZE as u64).ok_or(NtStatus::ACCESS_VIOLATION)?;
+                let value_name = mem.read_pod(field!(GuestPtr::<KeyValueEntry>::new(at), KeyValueEntry.value_name))?;
+                entries.push((name(mem, value_name)?, at));
             }
             let length_ptr = out_ptr(a[4], 4)?;
             let mut l = [0u8; 4];

@@ -10,9 +10,12 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use guest_common::field;
 use guest_common::ptr::{
-    self, GuestPtr, addr_of, copy, fill, gate_call, read_u16, read_u32, read_u64, write_u16, write_u32, write_u64,
+    self, GuestPtr, GuestSlice, addr_of, copy, fill, gate_call, read_u16, read_u32, write_u16, write_u32, write_u64,
 };
-use nt_types::abi::SecurityAttributes;
+use nt_types::abi::{
+    KeyBasicInformation, KeyFullInformation, KeyNodeInformation, KeyValueBasicInformation, KeyValueEntry,
+    KeyValueFullInformation, KeyValuePartialInformation, SecurityAttributes, ValentW,
+};
 use nt_types::registry::{access as ka, key_class as kc, options as ko, value_class as vc, value_type as ty};
 use nt_types::{NtStatus, RawCall, Sysno};
 
@@ -216,8 +219,14 @@ fn info(h: u64, index: Option<u32>, class: u32, value: Option<&mut UnicodeString
 fn value(h: u64, name: u64) -> Result<(u32, Buf, usize, usize), u32> {
     let mut us = base::unicode_string(name);
     let b = info(h, None, vc::PARTIAL, Some(&mut us), true)?;
-    let (t, n) = (read_u32(b.p() + 4), read_u32(b.p() + 8) as usize);
-    Ok((t, b, 12, n))
+    let v = GuestPtr::<KeyValuePartialInformation>::new(b.p()).read();
+    Ok((v.type_, b, size_of::<KeyValuePartialInformation>(), v.data_length as usize))
+}
+
+/// The UTF-16 name or class `bytes` long that follows the fixed part at
+/// `p` (a class's `Name` tail): its address and units.
+fn tail<T>(p: GuestPtr<T>, bytes: u32) -> (u64, usize) {
+    (p.add(1).addr(), bytes as usize / 2)
 }
 
 /// A key's full name (`KeyNameInformation`).
@@ -282,8 +291,10 @@ fn sid() -> Option<Buf> {
     let mut found = None;
     for i in 0.. {
         let Ok(b) = info(h, Some(i), kc::BASIC, None, false) else { break };
-        let n = read_u32(b.p() + 12) as usize / 2;
-        let name = |j: usize| read_u16(b.p() + 16 + 2 * j as u64);
+        let k = GuestPtr::<KeyBasicInformation>::new(b.p());
+        let (at, n) = tail(k, field!(k, KeyBasicInformation.name_length).read());
+        let units = GuestSlice::new(GuestPtr::<u16>::new(at), n);
+        let name = |j: usize| units.get(j);
         let prefix = "S-1-5-21-".encode_utf16().enumerate().all(|(j, c)| j < n && name(j) == c);
         let classes = n > 8 && (0..8).all(|j| name(n - 8 + j) == "_Classes".as_bytes()[j] as u16);
         if prefix && !classes && n <= SID.len() {
@@ -542,7 +553,8 @@ fn create_path(
     let mut at = 0;
     // The program's string, read a unit at a time: `nt_create` reads the
     // same memory, and no Rust reference may cover it meanwhile.
-    let unit = |i: usize| read_u16(path.0 + 2 * i as u64);
+    let units = GuestSlice::new(GuestPtr::<u16>::new(path.0), path.1);
+    let unit = |i: usize| units.get(i);
     let mut result = Err(NOT_FOUND);
     while at < path.1 {
         let mut end = at;
@@ -551,7 +563,7 @@ fn create_path(
         }
         let last = (end..path.1).all(|i| unit(i) == BACKSLASH);
         if end > at {
-            let comp = (path.0 + 2 * at as u64, end - at);
+            let comp = (units.ptr().add(at).addr(), end - at);
             let r = if last {
                 nt_create(cur, comp, access, options, class, sa)
             } else {
@@ -780,8 +792,8 @@ fn clear(h: u64) -> u32 {
             Err(NO_MORE_ENTRIES) => break,
             Err(s) => return st(s),
         };
-        let n = read_u32(b.p() + 12) as usize / 2;
-        let c = match nt_open(h, (b.p() + 16, n), ka::ALL, ko::OPEN_LINK) {
+        let k = GuestPtr::<KeyBasicInformation>::new(b.p());
+        let c = match nt_open(h, tail(k, field!(k, KeyBasicInformation.name_length).read()), ka::ALL, ko::OPEN_LINK) {
             Ok(c) => c,
             Err(s) => return st(s),
         };
@@ -801,7 +813,9 @@ fn clear(h: u64) -> u32 {
             Err(NO_MORE_ENTRIES) => return e::SUCCESS,
             Err(s) => return st(s),
         };
-        let mut us = UnicodeString::counted(BuffPtr::new(b.p() + 12), read_u32(b.p() + 8) as usize / 2);
+        let v = GuestPtr::<KeyValueBasicInformation>::new(b.p());
+        let (at, n) = tail(v, field!(v, KeyValueBasicInformation.name_length).read());
+        let mut us = UnicodeString::counted(BuffPtr::new(at), n);
         let s = imports::NtDeleteValueKey(h, addr_of(&mut us));
         if s != 0 {
             return st(s);
@@ -1079,16 +1093,18 @@ pub extern "system" fn RegQueryMultipleValuesW(hkey: u64, list: u64, count: u32,
         Ok(k) => k,
         Err(x) => return x,
     };
-    // KEY_VALUE_ENTRY { PUNICODE_STRING, DataLength, DataOffset, Type }
-    // and the names' UNICODE_STRINGs.
+    // The KEY_VALUE_ENTRYs, then the names' UNICODE_STRINGs.
     let n = count as usize;
-    let Some(mut tab) = Buf::with(n * (24 + 16) + 8) else { return e::NOT_ENOUGH_MEMORY };
-    let strings = tab.p() + 24 * n as u64;
+    let Some(mut tab) = Buf::with(n * (size_of::<KeyValueEntry>() + size_of::<UnicodeString>()) + 8) else {
+        return e::NOT_ENOUGH_MEMORY;
+    };
+    let list = GuestPtr::<ValentW>::new(list);
+    let entries = GuestPtr::<KeyValueEntry>::new(tab.p());
+    let strings = entries.add(n).cast::<UnicodeString>();
     for i in 0..n {
-        let name = read_u64(list + 32 * i as u64);
-        let mut us = base::unicode_string(name);
-        copy(strings + 16 * i as u64, addr_of(&mut us), 16);
-        write_u64(tab.p() + 24 * i as u64, strings + 16 * i as u64);
+        let name = field!(list.add(i), ValentW.valuename).read();
+        strings.add(i).write(base::unicode_string(name));
+        field!(entries.add(i), KeyValueEntry.value_name).write(strings.add(i).addr());
     }
     tab.len = tab.cap;
     let mut length = read_u32(total);
@@ -1102,12 +1118,13 @@ pub extern "system" fn RegQueryMultipleValuesW(hkey: u64, list: u64, count: u32,
         return st(s);
     }
     write_u32(total, length);
+    // The three fields in this order, never the name or the holes.
     for i in 0..n {
-        let entry = tab.p() + 24 * i as u64;
-        let v = list + 32 * i as u64;
-        write_u32(v + 8, read_u32(entry + 8));
-        write_u64(v + 16, buffer + read_u32(entry + 12) as u64);
-        write_u32(v + 24, read_u32(entry + 16));
+        let entry = entries.add(i).read();
+        let v = list.add(i);
+        field!(v, ValentW.valuelen).write(entry.data_length);
+        field!(v, ValentW.valueptr).write(buffer + entry.data_offset as u64);
+        field!(v, ValentW.type_).write(entry.type_);
     }
     e::SUCCESS
 }
@@ -1120,18 +1137,43 @@ pub extern "system" fn RegQueryMultipleValuesW(hkey: u64, list: u64, count: u32,
 /// name, the user's entry first.
 struct Merged {
     chars: Buf,
-    /// `(offset in units, units, key, index)`, 24 bytes each.
+    /// [`MergedEntry`]s.
     entries: Buf,
 }
 
+/// One merged entry in `Merged::entries`' process-heap block: its name
+/// (`off` and `units` in `chars`), and the key and index it is read from.
+/// 24 bytes, as the six words written before (its block's size grows with
+/// it, D688 rule 3).
+#[repr(C)]
+struct MergedEntry {
+    off: u32,
+    units: u32,
+    key: u64,
+    index: u32,
+    /// Zero.
+    _pad: u32,
+}
+
+nt_types::assert_layout!(MergedEntry, size = 24, no_padding, { off: 0, units: 4, key: 8, index: 16, _pad: 20 });
+
 impl Merged {
     fn count(&self) -> usize {
-        self.entries.len / 24
+        self.entries.len / size_of::<MergedEntry>()
+    }
+
+    fn at(&self, i: usize) -> GuestPtr<MergedEntry> {
+        GuestPtr::<MergedEntry>::new(self.entries.p()).add(i)
     }
 
     fn entry(&self, i: usize) -> (usize, usize, u64, u32) {
-        let at = self.entries.p() + 24 * i as u64;
-        (read_u32(at) as usize, read_u32(at + 4) as usize, read_u64(at + 8), read_u32(at + 16))
+        let e = self.at(i);
+        (
+            field!(e, MergedEntry.off).read() as usize,
+            field!(e, MergedEntry.units).read() as usize,
+            field!(e, MergedEntry.key).read(),
+            field!(e, MergedEntry.index).read(),
+        )
     }
 
     fn name(&self, i: usize) -> (u64, usize) {
@@ -1162,9 +1204,11 @@ fn merge(k: Key, m: u64, values: bool) -> Result<Merged, u32> {
                 Err(s) => return Err(s),
             };
             let (p, n) = if values {
-                (b.p() + 12, read_u32(b.p() + 8) as usize / 2)
+                let v = GuestPtr::<KeyValueBasicInformation>::new(b.p());
+                tail(v, field!(v, KeyValueBasicInformation.name_length).read())
             } else {
-                (b.p() + 16, read_u32(b.p() + 12) as usize / 2)
+                let k = GuestPtr::<KeyBasicInformation>::new(b.p());
+                tail(k, field!(k, KeyBasicInformation.name_length).read())
             };
             // The user's entry wins a name both halves have.
             if h == m && (0..out.count()).any(|j| cmp_fold(out.name(j), (p, n)).is_eq()) {
@@ -1174,8 +1218,8 @@ fn merge(k: Key, m: u64, values: bool) -> Result<Merged, u32> {
             if !out.chars.push(p, 2 * n) {
                 return Err(NtStatus::NO_MEMORY.0);
             }
-            let mut rec = [off as u32, n as u32, h as u32, (h >> 32) as u32, i, 0];
-            if !out.entries.push(addr_of(&mut rec), 24) {
+            let mut rec = MergedEntry { off: off as u32, units: n as u32, key: h, index: i, _pad: 0 };
+            if !out.entries.push(addr_of(&mut rec), size_of::<MergedEntry>()) {
                 return Err(NtStatus::NO_MEMORY.0);
             }
         }
@@ -1185,11 +1229,12 @@ fn merge(k: Key, m: u64, values: bool) -> Result<Merged, u32> {
     for i in 1..count {
         let mut j = i;
         while j > 0 && cmp_fold(out.name(j - 1), out.name(j)).is_gt() {
-            let (a, b) = (out.entries.p() + 24 * (j - 1) as u64, out.entries.p() + 24 * j as u64);
-            let mut tmp = [0u8; 24];
-            copy(addr_of(&mut tmp), a, 24);
-            copy(a, b, 24);
-            copy(b, addr_of(&mut tmp), 24);
+            const N: usize = size_of::<MergedEntry>();
+            let (a, b) = (out.at(j - 1).addr(), out.at(j).addr());
+            let mut tmp = [0u8; N];
+            copy(addr_of(&mut tmp), a, N as u64);
+            copy(a, b, N as u64);
+            copy(b, addr_of(&mut tmp), N as u64);
             j -= 1;
         }
     }
@@ -1263,17 +1308,17 @@ pub extern "system" fn RegEnumKeyExW(
         Ok(b) => b,
         Err(s) => return st(s),
     };
-    // KEY_NODE_INFORMATION: time, title, class offset, class length, name length, name.
-    let (coff, clen, nlen) =
-        (read_u32(b.p() + 12) as u64, read_u32(b.p() + 16) as usize / 2, read_u32(b.p() + 20) as usize / 2);
-    if !put_name(b.p() + 24, nlen, name, cch) {
+    let p = GuestPtr::<KeyNodeInformation>::new(b.p());
+    let node = p.read();
+    let (at, nlen) = tail(p, node.name_length);
+    if !put_name(at, nlen, name, cch) {
         return e::MORE_DATA;
     }
-    if class != 0 && !put_name(b.p() + coff, clen, class, cch_class) {
+    if class != 0 && !put_name(b.p() + node.class_offset as u64, node.class_length as usize / 2, class, cch_class) {
         return e::MORE_DATA;
     }
     if time != 0 {
-        write_u64(time, read_u64(b.p()));
+        write_u64(time, node.last_write_time as u64);
     }
     e::SUCCESS
 }
@@ -1311,7 +1356,7 @@ pub extern "system" fn RegEnumValueW(
     if !names_fit || !data_fits {
         return e::MORE_DATA;
     }
-    put_name(b.p() + 20, nlen, name, cch);
+    put_name(full_name(&b), nlen, name, cch);
     if data != 0 {
         copy(data, b.p() + doff as u64, dlen as u64);
     }
@@ -1319,7 +1364,8 @@ pub extern "system" fn RegEnumValueW(
 }
 
 /// Value `index` of `hkey` (merged for HKCR): `(type, KEY_VALUE_FULL_INFORMATION,
-/// name units, data offset, data length)`.
+/// name units, data offset, data length)`; the name follows the fixed part
+/// ([`full_name`]).
 pub fn enum_value(hkey: u64, index: u32) -> Result<(u32, Buf, usize, usize, usize), u32> {
     let k = key(hkey)?;
     let (h, i, m) = source(k, index, true).map_err(st)?;
@@ -1328,10 +1374,13 @@ pub fn enum_value(hkey: u64, index: u32) -> Result<(u32, Buf, usize, usize, usiz
         base::close(m);
     }
     let b = r.map_err(st)?;
-    let vt = read_u32(b.p() + 4);
-    let (doff, dlen, nlen) =
-        (read_u32(b.p() + 8) as usize, read_u32(b.p() + 12) as usize, read_u32(b.p() + 16) as usize / 2);
-    Ok((vt, b, nlen, doff, dlen))
+    let v = GuestPtr::<KeyValueFullInformation>::new(b.p()).read();
+    Ok((v.type_, b, v.name_length as usize / 2, v.data_offset as usize, v.data_length as usize))
+}
+
+/// The name in [`enum_value`]'s `KEY_VALUE_FULL_INFORMATION` `b`.
+pub fn full_name(b: &Buf) -> u64 {
+    GuestPtr::<KeyValueFullInformation>::new(b.p()).add(1).addr()
 }
 
 /// `RegQueryInfoKey`'s numbers: `[subkeys, max subkey name, max class,
@@ -1354,17 +1403,18 @@ pub fn query_info(hkey: u64) -> Result<KeyInfo, u32> {
     let k = key(hkey)?;
     let full = |h: u64| -> Result<([u32; 6], Buf, u64), u32> {
         let b = info(h, None, kc::FULL, None, false)?;
+        let f = GuestPtr::<KeyFullInformation>::new(b.p()).read();
         let n = [
-            read_u32(b.p() + 20),
-            read_u32(b.p() + 24) / 2,
-            read_u32(b.p() + 28) / 2,
-            read_u32(b.p() + 32),
-            read_u32(b.p() + 36) / 2,
-            read_u32(b.p() + 40),
+            f.sub_keys,
+            f.max_name_len / 2,
+            f.max_class_len / 2,
+            f.values,
+            f.max_value_name_len / 2,
+            f.max_value_data_len,
         ];
         let mut class = Buf::new();
-        class.push(b.p() + read_u32(b.p() + 12) as u64, read_u32(b.p() + 16) as usize);
-        Ok((n, class, read_u64(b.p())))
+        class.push(b.p() + f.class_offset as u64, f.class_length as usize);
+        Ok((n, class, f.last_write_time as u64))
     };
     let (mut n, class, time) = full(k.h).map_err(st)?;
     if let Some(m) = counterpart(k, ka::READ) {
@@ -1457,15 +1507,11 @@ fn copy_tree(src: u64, dst: u64) -> u32 {
             Err(NO_MORE_ENTRIES) => break,
             Err(s) => return st(s),
         };
-        let mut us = UnicodeString::counted(BuffPtr::new(b.p() + 20), read_u32(b.p() + 16) as usize / 2);
-        let s = imports::NtSetValueKey(
-            dst,
-            addr_of(&mut us),
-            0,
-            read_u32(b.p() + 4),
-            b.p() + read_u32(b.p() + 8) as u64,
-            read_u32(b.p() + 12),
-        );
+        let p = GuestPtr::<KeyValueFullInformation>::new(b.p());
+        let v = p.read();
+        let (at, n) = tail(p, v.name_length);
+        let mut us = UnicodeString::counted(BuffPtr::new(at), n);
+        let s = imports::NtSetValueKey(dst, addr_of(&mut us), 0, v.type_, b.p() + v.data_offset as u64, v.data_length);
         if s != 0 {
             return st(s);
         }
@@ -1476,9 +1522,11 @@ fn copy_tree(src: u64, dst: u64) -> u32 {
             Err(NO_MORE_ENTRIES) => break,
             Err(s) => return st(s),
         };
-        let name = (b.p() + 24, read_u32(b.p() + 20) as usize / 2);
+        let p = GuestPtr::<KeyNodeInformation>::new(b.p());
+        let node = p.read();
+        let name = tail(p, node.name_length);
         let mut cls = Buf::new();
-        cls.push(b.p() + read_u32(b.p() + 12) as u64, read_u32(b.p() + 16) as usize);
+        cls.push(b.p() + node.class_offset as u64, node.class_length as usize);
         cls.push_u16(0);
         let c = match nt_open(src, name, ka::READ, 0) {
             Ok(c) => c,

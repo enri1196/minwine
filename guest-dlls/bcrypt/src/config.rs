@@ -27,7 +27,10 @@ use cng::config::resolve::{self, Request};
 use cng::config::{self, Image, Interface, OBJECT_NAME_NOT_FOUND, Registration, Registry, W};
 use cng::status::*;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use nt_types::abi::{AnsiString, BuffPtr, IoStatusBlock, ObjectAttributes, UnicodeString};
+use nt_types::abi::{
+    AnsiString, BuffPtr, IoStatusBlock, KeyBasicInformation, KeyValuePartialInformation, ObjectAttributes, Plain,
+    UnicodeString,
+};
 
 const KEY_QUERY_VALUE: u32 = 0x1;
 const KEY_SET_VALUE: u32 = 0x2;
@@ -115,10 +118,9 @@ fn query_value(key: u64, name: &[u16]) -> Result<Option<(u32, Vec<u8>)>, u32> {
         );
         match st {
             SUCCESS => {
-                // KEY_VALUE_PARTIAL_INFORMATION: TitleIndex, Type, DataLength, Data.
-                let ty = u32::from_le_bytes([buf[4], buf[5], buf[6], buf[7]]);
-                let n = u32::from_le_bytes([buf[8], buf[9], buf[10], buf[11]]) as usize;
-                return Ok(Some((ty, buf[12..12 + n].to_vec())));
+                let v = KeyValuePartialInformation::read_from(&buf).expect("the buffer holds the fixed part");
+                let at = KeyValuePartialInformation::SIZE;
+                return Ok(Some((v.type_, buf[at..at + v.data_length as usize].to_vec())));
             }
             OBJECT_NAME_NOT_FOUND => return Ok(None),
             BUFFER_OVERFLOW | BUFFER_TOO_SMALL if got as usize > buf.len() => buf.resize(got as usize, 0),
@@ -194,10 +196,14 @@ impl Registry for NtRegistry {
             );
             match st {
                 SUCCESS => {
-                    // KEY_BASIC_INFORMATION: LastWriteTime, TitleIndex,
-                    // NameLength, Name.
-                    let n = u32::from_le_bytes([buf[12], buf[13], buf[14], buf[15]]) as usize;
-                    let name = buf[16..16 + n].as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
+                    let k = KeyBasicInformation::read_from(&buf).expect("the buffer holds the fixed part");
+                    let at = KeyBasicInformation::SIZE;
+                    let name = buf[at..at + k.name_length as usize]
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|c| u16::from_le_bytes(*c))
+                        .collect();
                     out.push(name);
                     i += 1;
                 }

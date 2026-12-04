@@ -7,7 +7,9 @@
 //!   converted in the caller's buffer when the UTF-16 data fits there, and
 //!   an odd trailing byte is dropped (r3 `ansi-query-w`).
 
-use guest_common::ptr::{self, addr_of, copy, read_u32, read_u64, write_u8, write_u32, write_u64};
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr, addr_of, copy, read_u32, write_u8, write_u32, write_u64};
+use nt_types::abi::ValentA;
 use nt_types::registry::value_type as ty;
 
 use crate::base::Wide;
@@ -250,7 +252,7 @@ pub extern "system" fn RegEnumValueA(
     }
     let res = put_data(vt, b.p() + doff as u64, dlen, data, size);
     if res == e::SUCCESS {
-        put_name(b.p() + 20, nlen, name, cch);
+        put_name(r::full_name(&b), nlen, name, cch);
     }
     res
 }
@@ -446,9 +448,10 @@ pub extern "system" fn RegQueryMultipleValuesA(hkey: u64, list: u64, count: u32,
     let cap = read_u32(total) as usize;
     let mut at = 0usize;
     let mut fits = true;
-    for i in 0..count as u64 {
-        let v = list + 32 * i;
-        let Some(name) = w(read_u64(v)) else { return e::NOT_ENOUGH_MEMORY };
+    let list = GuestPtr::<ValentA>::new(list);
+    for i in 0..count as usize {
+        let v = list.add(i);
+        let Some(name) = w(field!(v, ValentA.valuename).read()) else { return e::NOT_ENOUGH_MEMORY };
         let (vt, b, off, n) = match r::read_value(k, name.ptr()) {
             Ok(x) => x,
             Err(s) => return r::st(s),
@@ -461,9 +464,10 @@ pub extern "system" fn RegQueryMultipleValuesA(hkey: u64, list: u64, count: u32,
             } else {
                 copy(buffer + at as u64, raw, n as u64);
             }
-            write_u32(v + 8, len as u32);
-            write_u64(v + 16, buffer + at as u64);
-            write_u32(v + 24, vt);
+            // The three fields in this order, never the name or the holes.
+            field!(v, ValentA.valuelen).write(len as u32);
+            field!(v, ValentA.valueptr).write(buffer + at as u64);
+            field!(v, ValentA.type_).write(vt);
         } else {
             fits = false;
         }

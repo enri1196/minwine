@@ -1,11 +1,13 @@
 //! The key calls (D305 to D308): checks in the order Windows makes them,
 //! as native runs r3 to r6 of M9 Task 19 measured.
 
+use std::mem::offset_of;
 use std::sync::Arc;
 
-use guest_mem::GuestPtr;
+use guest_mem::{GuestPtr, field};
 use nt_abi::registry::KeyRequest;
 use nt_abi::{NtReply, ObjectAttributes, Output};
+use nt_types::abi::KeyValueEntry;
 use nt_types::registry::{access as acc, disposition, options as opt, set_class};
 use nt_types::{Handle, NtStatus};
 use registry::{HiveKind, KeyId, ROOT};
@@ -513,11 +515,13 @@ pub(crate) fn dispatch(b: &mut NtLayer, ctx: &CallCtx, r: KeyRequest) -> Result<
                 let (_, ty, data) = value_of(&mut b.registry, &k, Ok(name))?;
                 let off = packed.len() as u32;
                 packed.extend(&data);
-                let mut e = Vec::new();
-                e.extend((data.len() as u32).to_le_bytes());
-                e.extend(off.to_le_bytes());
-                e.extend(ty.to_le_bytes());
-                outputs.push(Output::new(at + 8, e));
+                // The entry's DataLength, DataOffset and Type: its 12 bytes
+                // from 8, not the caller's name or the hole after Type.
+                let e =
+                    KeyValueEntry { data_length: data.len() as u32, data_offset: off, type_: ty, ..Default::default() };
+                let (from, to) = (offset_of!(KeyValueEntry, data_length), offset_of!(KeyValueEntry, _pad0));
+                let p = field!(GuestPtr::<KeyValueEntry>::new(*at), KeyValueEntry.data_length);
+                outputs.push(Output::new(p.addr(), guest_mem::to_bytes(&e)[from..to].to_vec()));
             }
             let total = packed.len() as u32;
             if let Some(req) = required {
