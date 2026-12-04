@@ -48,7 +48,10 @@ guest_common::own_entry! {
     XInputGetCapabilitiesEx,
 }
 
+use core::mem::size_of;
+
 use guest_common::ptr;
+use nt_types::abi::{XInputBatteryInformation, XInputCapabilities, XInputCapabilitiesEx, XInputKeystroke, XInputState};
 use nt_types::window::{self as op, gamepad as sel};
 use nt_types::{NtStatus, RawCall, Sysno};
 
@@ -122,7 +125,7 @@ fn get_state(index: u32, out: u64, selector: u64) -> u32 {
     if bad_index(index) || out == 0 {
         return ERROR_BAD_ARGUMENTS;
     }
-    let mut b = [0u8; 16];
+    let mut b = [0u8; size_of::<XInputState>()];
     query(&[selector, u64::from(index)], &mut b, out, on_success)
 }
 
@@ -173,7 +176,7 @@ pub extern "system" fn XInputGetCapabilities(index: u32, flags: u32, out: u64) -
     if bad_index(index) {
         return ERROR_BAD_ARGUMENTS;
     }
-    let mut b = [0u8; 20];
+    let mut b = [0u8; size_of::<XInputCapabilities>()];
     caps(index, flags, out, sel::CAPS, &mut b)
 }
 
@@ -188,7 +191,7 @@ pub extern "system" fn XInputGetCapabilitiesEx(a: u32, index: u32, flags: u32, o
     if a != 1 {
         return ERROR_INVALID_DATA;
     }
-    let mut b = [0u8; 32];
+    let mut b = [0u8; size_of::<XInputCapabilitiesEx>()];
     caps(index, flags, out, sel::CAPS_EX, &mut b)
 }
 
@@ -206,7 +209,7 @@ pub extern "system" fn XInputGetBatteryInformation(index: u32, device: u8, out: 
     if bad_index(index) || out == 0 {
         return ERROR_BAD_ARGUMENTS;
     }
-    let mut b = [0u8; 2];
+    let mut b = [0u8; size_of::<XInputBatteryInformation>()];
     query(&[sel::BATTERY, u64::from(index), u64::from(device)], &mut b, out, |code| {
         code == 0 || code == ERROR_DEVICE_NOT_CONNECTED
     })
@@ -220,7 +223,7 @@ pub extern "system" fn XInputGetKeystroke(index: u32, _reserved: u32, out: u64) 
     if (bad_index(index) && index != INDEX_ANY) || out == 0 {
         return ERROR_BAD_ARGUMENTS;
     }
-    let mut b = [0u8; 8];
+    let mut b = [0u8; size_of::<XInputKeystroke>()];
     query(&[sel::KEYSTROKE, u64::from(index)], &mut b, out, on_success)
 }
 

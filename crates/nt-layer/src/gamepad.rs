@@ -11,7 +11,11 @@
 //! keystrokes and vibration going with it. A pad that comes back is a new
 //! connection.
 
-use guest_mem::{GuestMemory, GuestMemoryExt};
+use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr};
+use nt_types::abi::{
+    Plain, XInputBatteryInformation, XInputCapabilities, XInputCapabilitiesEx, XInputGamepad, XInputKeystroke,
+    XInputState, XInputVibration,
+};
 use std::collections::VecDeque;
 
 pub const ERROR_SUCCESS: u32 = 0;
@@ -183,18 +187,6 @@ pub struct Input {
     pub axes: [i16; 6],
 }
 
-/// XINPUT_GAMEPAD.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Gamepad {
-    pub buttons: u16,
-    pub left_trigger: u8,
-    pub right_trigger: u8,
-    pub thumb_lx: i16,
-    pub thumb_ly: i16,
-    pub thumb_rx: i16,
-    pub thumb_ry: i16,
-}
-
 /// A stick's Y as XInput reports it: SDL's value with its bits inverted,
 /// up positive, both endpoints kept; 0 stays 0 (D453).
 pub fn thumb_y(sdl: i16) -> i16 {
@@ -207,48 +199,33 @@ pub fn trigger(sdl: i16) -> u8 {
     ((v * 255 + 16383) / 32767) as u8
 }
 
-impl Gamepad {
-    /// D453's conversion of the host's state, with the Guide button.
-    pub fn from_input(i: &Input) -> Self {
-        let buttons =
-            SDL_BUTTONS.iter().enumerate().filter(|(n, _)| i.buttons & (1 << n) != 0).fold(0, |b, (_, x)| b | x);
-        Gamepad {
-            buttons,
-            left_trigger: trigger(i.axes[4]),
-            right_trigger: trigger(i.axes[5]),
-            thumb_lx: i.axes[0],
-            thumb_ly: thumb_y(i.axes[1]),
-            thumb_rx: i.axes[2],
-            thumb_ry: thumb_y(i.axes[3]),
-        }
+/// D453's conversion of the host's state to XINPUT_GAMEPAD, with the
+/// Guide button.
+pub fn gamepad_of(i: &Input) -> XInputGamepad {
+    let buttons = SDL_BUTTONS.iter().enumerate().filter(|(n, _)| i.buttons & (1 << n) != 0).fold(0, |b, (_, x)| b | x);
+    XInputGamepad {
+        buttons,
+        left_trigger: trigger(i.axes[4]),
+        right_trigger: trigger(i.axes[5]),
+        thumb_lx: i.axes[0],
+        thumb_ly: thumb_y(i.axes[1]),
+        thumb_rx: i.axes[2],
+        thumb_ry: thumb_y(i.axes[3]),
     }
+}
 
-    /// Its 12 bytes.
-    pub fn bytes(&self) -> [u8; 12] {
-        let mut b = [0; 12];
-        b[0..2].copy_from_slice(&self.buttons.to_le_bytes());
-        b[2] = self.left_trigger;
-        b[3] = self.right_trigger;
-        b[4..6].copy_from_slice(&self.thumb_lx.to_le_bytes());
-        b[6..8].copy_from_slice(&self.thumb_ly.to_le_bytes());
-        b[8..10].copy_from_slice(&self.thumb_rx.to_le_bytes());
-        b[10..12].copy_from_slice(&self.thumb_ry.to_le_bytes());
-        b
+/// The VK_PAD_* keys `g` holds down, in the table's order.
+fn keys(g: &XInputGamepad) -> Vec<u16> {
+    let mut k: Vec<u16> = BUTTON_KEYS.iter().filter(|(b, _)| g.buttons & b != 0).map(|(_, v)| *v).collect();
+    if g.left_trigger > TRIGGER_THRESHOLD {
+        k.push(VK_PAD_LTRIGGER);
     }
-
-    /// The VK_PAD_* keys it holds down, in the table's order.
-    fn keys(&self) -> Vec<u16> {
-        let mut k: Vec<u16> = BUTTON_KEYS.iter().filter(|(b, _)| self.buttons & b != 0).map(|(_, v)| *v).collect();
-        if self.left_trigger > TRIGGER_THRESHOLD {
-            k.push(VK_PAD_LTRIGGER);
-        }
-        if self.right_trigger > TRIGGER_THRESHOLD {
-            k.push(VK_PAD_RTRIGGER);
-        }
-        k.extend(stick_key(self.thumb_lx, self.thumb_ly, LEFT_THUMB_DEADZONE, VK_PAD_LTHUMB_UP));
-        k.extend(stick_key(self.thumb_rx, self.thumb_ry, RIGHT_THUMB_DEADZONE, VK_PAD_RTHUMB_UP));
-        k
+    if g.right_trigger > TRIGGER_THRESHOLD {
+        k.push(VK_PAD_RTRIGGER);
     }
+    k.extend(stick_key(g.thumb_lx, g.thumb_ly, LEFT_THUMB_DEADZONE, VK_PAD_LTHUMB_UP));
+    k.extend(stick_key(g.thumb_rx, g.thumb_ry, RIGHT_THUMB_DEADZONE, VK_PAD_RTHUMB_UP));
+    k
 }
 
 /// A stick's direction key: each axis counts past its dead zone, and two
@@ -267,25 +244,6 @@ fn stick_key(x: i16, y: i16, dead: i16, up: u16) -> Option<u16> {
         _ => return None,
     };
     Some(up + offset)
-}
-
-/// XINPUT_KEYSTROKE (8 bytes: VirtualKey, Unicode 0, Flags, UserIndex,
-/// HidCode 0).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Keystroke {
-    pub virtual_key: u16,
-    pub flags: u16,
-    pub user_index: u8,
-}
-
-impl Keystroke {
-    pub fn bytes(&self) -> [u8; 8] {
-        let mut b = [0; 8];
-        b[0..2].copy_from_slice(&self.virtual_key.to_le_bytes());
-        b[4..6].copy_from_slice(&self.flags.to_le_bytes());
-        b[6] = self.user_index;
-        b
-    }
 }
 
 /// A vibration the host must be given: pad `key`'s motors.
@@ -329,14 +287,15 @@ struct Held {
 struct Slot {
     pad: Pad,
     /// The pad's state now.
-    live: Gamepad,
+    live: XInputGamepad,
     /// The packet number and the data it numbers.
     packet: u32,
-    packet_data: Gamepad,
+    packet_data: XInputGamepad,
     /// The keys down in the state the keystrokes were last derived from.
     held: Vec<Held>,
-    /// Keystrokes with their process-wide sequence numbers.
-    queue: VecDeque<(u64, Keystroke)>,
+    /// Keystrokes (Unicode and HidCode 0) with their process-wide sequence
+    /// numbers.
+    queue: VecDeque<(u64, XInputKeystroke)>,
     /// XInputSetState's last value, and what the host was last sent.
     vibration: (u16, u16),
     sent: (u16, u16),
@@ -348,7 +307,7 @@ struct Slot {
 #[derive(Debug)]
 pub struct Gamepads {
     slots: [Option<Slot>; SLOTS],
-    waiting: VecDeque<(Pad, Gamepad)>,
+    waiting: VecDeque<(Pad, XInputGamepad)>,
     enabled: bool,
     sequence: u64,
     /// The process is ending: no vibration is sent any more.
@@ -367,6 +326,11 @@ fn valid(index: u32) -> bool {
 
 fn write(mem: &dyn GuestMemory, at: u64, b: &[u8]) -> Result<(), Fault> {
     mem.write(at, b).map_err(|_| Fault)
+}
+
+/// Write the structure `v` to `at`.
+fn put<T: Plain>(mem: &dyn GuestMemory, at: u64, v: &T) -> Result<(), Fault> {
+    mem.write_pod(GuestPtr::new(at), v).map_err(|_| Fault)
 }
 
 impl Gamepads {
@@ -394,7 +358,7 @@ impl Gamepads {
         if self.waiting.iter().any(|(p, _)| p.key == pad.key) {
             return None;
         }
-        let g = Gamepad::from_input(input);
+        let g = gamepad_of(input);
         match self.slots.iter().position(Option::is_none) {
             Some(i) => {
                 self.connect(i, pad, g);
@@ -409,9 +373,9 @@ impl Gamepads {
 
     /// Slot `i` gets a new connection: packet 1, and the keys it holds are
     /// held without a KEYDOWN.
-    fn connect(&mut self, i: usize, pad: Pad, g: Gamepad) {
-        let shown = if self.enabled { g } else { Gamepad::default() };
-        let held = shown.keys().into_iter().map(|key| Held { key, next: None }).collect();
+    fn connect(&mut self, i: usize, pad: Pad, g: XInputGamepad) {
+        let shown = if self.enabled { g } else { XInputGamepad::default() };
+        let held = keys(&shown).into_iter().map(|key| Held { key, next: None }).collect();
         self.slots[i] = Some(Slot {
             pad,
             live: g,
@@ -441,7 +405,7 @@ impl Gamepads {
     /// packet number moves when the data change (the Guide bit included),
     /// and the keys that went down or up are queued.
     pub fn state(&mut self, key: u32, input: &Input, now: u64) {
-        let g = Gamepad::from_input(input);
+        let g = gamepad_of(input);
         if let Some((_, w)) = self.waiting.iter_mut().find(|(p, _)| p.key == key) {
             *w = g;
             return;
@@ -489,7 +453,7 @@ impl Gamepads {
                 Self::number(s);
                 s.live
             } else {
-                Gamepad::default()
+                XInputGamepad::default()
             };
             self.derive(i, to, now);
         }
@@ -497,8 +461,8 @@ impl Gamepads {
 
     /// Queue slot `i`'s key changes from its held keys to `to`'s: the keys
     /// that went up, then those that went down, in the table's order.
-    fn derive(&mut self, i: usize, to: Gamepad, now: u64) {
-        let keys = to.keys();
+    fn derive(&mut self, i: usize, to: XInputGamepad, now: u64) {
+        let keys = keys(&to);
         let s = self.slots[i].as_mut().expect("slot");
         let mut events = Vec::new();
         s.held.retain(|h| {
@@ -523,7 +487,8 @@ impl Gamepads {
         let n = self.sequence;
         let s = self.slots[i].as_mut().expect("slot");
         if s.queue.len() < QUEUE {
-            s.queue.push_back((n, Keystroke { virtual_key: key, flags, user_index: i as u8 }));
+            let k = XInputKeystroke { virtual_key: key, flags, user_index: i as u8, ..Default::default() };
+            s.queue.push_back((n, k));
             self.sequence += 1;
         }
     }
@@ -567,14 +532,11 @@ impl Gamepads {
             return Ok(Reply::BAD);
         }
         let Some(s) = self.slot(index) else { return Ok(self.absent()) };
-        let mut g = if self.enabled { s.live } else { Gamepad::default() };
+        let mut gamepad = if self.enabled { s.live } else { XInputGamepad::default() };
         if !ex {
-            g.buttons &= !GUIDE;
+            gamepad.buttons &= !GUIDE;
         }
-        let mut b = [0; 16];
-        b[0..4].copy_from_slice(&s.packet.to_le_bytes());
-        b[4..].copy_from_slice(&g.bytes());
-        write(mem, out, &b)?;
+        put(mem, out, &XInputState { packet_number: s.packet, gamepad })?;
         Ok(Reply::SUCCESS)
     }
 
@@ -588,9 +550,8 @@ impl Gamepads {
         if self.slot(index).is_none() {
             return Ok(self.absent());
         }
-        let b = mem.read_vec(vibration, 4).map_err(|_| Fault)?;
-        let v = (u16::from_le_bytes([b[0], b[1]]), u16::from_le_bytes([b[2], b[3]]));
-        self.slots[index as usize].as_mut().expect("slot").vibration = v;
+        let v: XInputVibration = mem.read_pod(GuestPtr::new(vibration)).map_err(|_| Fault)?;
+        self.slots[index as usize].as_mut().expect("slot").vibration = (v.left_motor_speed, v.right_motor_speed);
         Ok(Reply::SUCCESS)
     }
 
@@ -609,12 +570,7 @@ impl Gamepads {
         }
         let Some(s) = self.slot(index) else { return Ok(self.absent()) };
         let p = &s.pad;
-        let mut b = [0u8; 32];
-        b[0] = DEVTYPE_GAMEPAD;
-        b[1] = DEVSUBTYPE_GAMEPAD;
-        let caps = if p.rumble { CAPS_FFB_SUPPORTED } else { 0 } | if p.wireless { CAPS_WIRELESS } else { 0 };
-        b[2..4].copy_from_slice(&caps.to_le_bytes());
-        let reach = Gamepad {
+        let reach = XInputGamepad {
             // Every reported button bit but Guide (0x0400) and 0x0800: 0xF3FF.
             buttons: !GUIDE & !0x0800,
             left_trigger: 0xFF,
@@ -624,14 +580,26 @@ impl Gamepads {
             thumb_rx: 0xFFC0u16 as i16,
             thumb_ry: 0xFFC0u16 as i16,
         };
-        b[4..16].copy_from_slice(&reach.bytes());
         let motor: u16 = if p.rumble { 0xFFFF } else { 0 };
-        b[16..18].copy_from_slice(&motor.to_le_bytes());
-        b[18..20].copy_from_slice(&motor.to_le_bytes());
-        b[20..22].copy_from_slice(&p.vendor.to_le_bytes());
-        b[22..24].copy_from_slice(&p.product.to_le_bytes());
-        b[24..26].copy_from_slice(&p.version.to_le_bytes());
-        write(mem, out, &b[..if ex { 32 } else { 20 }])?;
+        let capabilities = XInputCapabilities {
+            ty: DEVTYPE_GAMEPAD,
+            sub_type: DEVSUBTYPE_GAMEPAD,
+            flags: if p.rumble { CAPS_FFB_SUPPORTED } else { 0 } | if p.wireless { CAPS_WIRELESS } else { 0 },
+            gamepad: reach,
+            vibration: XInputVibration { left_motor_speed: motor, right_motor_speed: motor },
+        };
+        if ex {
+            let caps = XInputCapabilitiesEx {
+                capabilities,
+                vendor_id: p.vendor,
+                product_id: p.product,
+                version_number: p.version,
+                ..Default::default()
+            };
+            put(mem, out, &caps)?;
+        } else {
+            put(mem, out, &capabilities)?;
+        }
         Ok(Reply::SUCCESS)
     }
 
@@ -641,16 +609,14 @@ impl Gamepads {
         if !valid(index) || out == 0 {
             return Ok(Reply::BAD);
         }
+        const NONE: XInputBatteryInformation =
+            XInputBatteryInformation { battery_type: BATTERY_TYPE_DISCONNECTED, battery_level: BATTERY_LEVEL_EMPTY };
         let Some(s) = self.slot(index) else {
-            write(mem, out, &[BATTERY_TYPE_DISCONNECTED, BATTERY_LEVEL_EMPTY])?;
+            put(mem, out, &NONE)?;
             return Ok(self.absent());
         };
-        let b = if device == BATTERY_DEVTYPE_HEADSET {
-            [BATTERY_TYPE_DISCONNECTED, BATTERY_LEVEL_EMPTY]
-        } else {
-            battery_of(&s.pad)
-        };
-        write(mem, out, &b)?;
+        let b = if device == BATTERY_DEVTYPE_HEADSET { NONE } else { battery_of(&s.pad) };
+        put(mem, out, &b)?;
         Ok(Reply::SUCCESS)
     }
 
@@ -680,7 +646,7 @@ impl Gamepads {
         let Some(i) = from else { return Ok(Reply { code: ERROR_EMPTY, clear_last_error: true }) };
         let s = self.slots[i].as_mut().expect("slot");
         let (_, k) = *s.queue.front().expect("an event");
-        write(mem, out, &k.bytes())?;
+        put(mem, out, &k)?;
         s.queue.pop_front();
         Ok(Reply::SUCCESS)
     }
@@ -767,21 +733,21 @@ pub fn level(percent: Option<u8>) -> u8 {
 /// A connected pad's XINPUT_BATTERY_INFORMATION (D453): a pad on its cable
 /// is WIRED and FULL; one on its battery (wireless, or SDL says so) is
 /// BATTERY_TYPE_UNKNOWN, no chemistry being claimed, with SDL's level.
-pub fn battery_of(pad: &Pad) -> [u8; 2] {
+pub fn battery_of(pad: &Pad) -> XInputBatteryInformation {
     let on_battery = match pad.power {
         Power::Battery(_) => true,
         Power::Wired => false,
         _ => pad.wireless,
     };
     if !on_battery {
-        return [BATTERY_TYPE_WIRED, BATTERY_LEVEL_FULL];
+        return XInputBatteryInformation { battery_type: BATTERY_TYPE_WIRED, battery_level: BATTERY_LEVEL_FULL };
     }
-    let l = match pad.power {
+    let battery_level = match pad.power {
         Power::Charged => BATTERY_LEVEL_FULL,
         Power::Battery(p) | Power::Charging(p) => level(p),
         _ => level(None),
     };
-    [BATTERY_TYPE_UNKNOWN, l]
+    XInputBatteryInformation { battery_type: BATTERY_TYPE_UNKNOWN, battery_level }
 }
 
 #[cfg(test)]

@@ -4,10 +4,11 @@
 //! registration, the device list and information, and copy records into
 //! guest buffers.
 use crate::{Runtime, dispatch::lock, vm::Host};
-use guest_mem::GuestMemoryExt;
+use guest_mem::{GuestMemoryExt, to_bytes};
 use nt_layer::messages::Message;
 use nt_layer::rawinput::{self as raw, Data, Kind, Record, Registration};
 use nt_layer::windows::Desktop;
+use nt_types::abi::{Plain, RawInputDevice, RawInputDeviceList, RawInputHeader, RidDeviceInfo};
 use nt_types::window::mouse as sel;
 
 type R = std::result::Result<u64, u32>;
@@ -185,24 +186,21 @@ impl<H: Host> Runtime<H> {
 
     /// RegisterRawInputDevices (r1 `reg-*`).
     fn raw_register(&self, list: u64, count: u32, size: u32) -> R {
-        if size as usize != raw::DEVICE_SIZE || list == 0 || count == 0 {
+        if size as usize != size_of::<RawInputDevice>() || list == 0 || count == 0 {
             return Err(ERROR_INVALID_PARAMETER);
         }
         if u64::from(count) > MAX_ENTRIES {
             return Err(ERROR_INVALID_PARAMETER);
         }
-        let b = self.mem.read_vec(list, count as usize * raw::DEVICE_SIZE).map_err(|_| ERROR_NOACCESS)?;
+        // The array in one read.
+        let b = self.mem.read_vec(list, count as usize * size_of::<RawInputDevice>()).map_err(|_| ERROR_NOACCESS)?;
         let entries: Vec<raw::Entry> = b
-            .as_chunks::<{ raw::DEVICE_SIZE }>()
+            .as_chunks::<{ size_of::<RawInputDevice>() }>()
             .0
             .iter()
             .map(|e| {
-                (
-                    u16::from_le_bytes([e[0], e[1]]),
-                    u16::from_le_bytes([e[2], e[3]]),
-                    u32::from_le_bytes(e[4..8].try_into().expect("4 bytes")),
-                    u64::from_le_bytes(e[8..16].try_into().expect("8 bytes")),
-                )
+                let d = RawInputDevice::read_from(e).expect("a whole RAWINPUTDEVICE");
+                (d.usage_page, d.usage, d.flags, d.hwnd_target)
             })
             .collect();
         let now = self.now_ms();
@@ -228,7 +226,7 @@ impl<H: Host> Runtime<H> {
 
     /// GetRegisteredRawInputDevices.
     fn raw_registered(&self, list: u64, count: u64, size: u32) -> R {
-        if size as usize != raw::DEVICE_SIZE {
+        if size as usize != size_of::<RawInputDevice>() {
             return Err(ERROR_INVALID_PARAMETER);
         }
         let have = self.count_in(count)?;
@@ -241,13 +239,12 @@ impl<H: Host> Runtime<H> {
             self.count_out(count, regs.len())?;
             return Err(ERROR_INSUFFICIENT_BUFFER);
         }
-        let mut b = Vec::with_capacity(regs.len() * raw::DEVICE_SIZE);
-        for (page, usage, flags, hwnd) in &regs {
-            b.extend_from_slice(&page.to_le_bytes());
-            b.extend_from_slice(&usage.to_le_bytes());
-            b.extend_from_slice(&flags.to_le_bytes());
-            b.extend_from_slice(&hwnd.to_le_bytes());
-        }
+        let b: Vec<u8> = regs
+            .iter()
+            .flat_map(|&(usage_page, usage, flags, hwnd_target)| {
+                to_bytes(&RawInputDevice { usage_page, usage, flags, hwnd_target })
+            })
+            .collect();
         self.mem.write(list, &b).map_err(|_| ERROR_NOACCESS)?;
         Ok(regs.len() as u64)
     }
@@ -255,7 +252,7 @@ impl<H: Host> Runtime<H> {
     /// GetRawInputDeviceList (r1 `ridl-*`): the count stays as given on
     /// success.
     fn raw_devices(&self, list: u64, count: u64, size: u32) -> R {
-        if size as usize != raw::LIST_SIZE {
+        if size as usize != size_of::<RawInputDeviceList>() {
             return Err(ERROR_INVALID_PARAMETER);
         }
         let have = self.count_in(count)?;
@@ -268,11 +265,10 @@ impl<H: Host> Runtime<H> {
             self.count_out(count, devs.len())?;
             return Err(ERROR_INSUFFICIENT_BUFFER);
         }
-        let mut b = vec![0u8; devs.len() * raw::LIST_SIZE];
-        for (i, k) in devs.iter().enumerate() {
-            b[16 * i..16 * i + 8].copy_from_slice(&k.handle().to_le_bytes());
-            b[16 * i + 8..16 * i + 12].copy_from_slice(&k.rim().to_le_bytes());
-        }
+        let b: Vec<u8> = devs
+            .iter()
+            .flat_map(|k| to_bytes(&RawInputDeviceList { device: k.handle(), ty: k.rim(), _pad0: 0 }))
+            .collect();
         self.mem.write(list, &b).map_err(|_| ERROR_NOACCESS)?;
         Ok(devs.len() as u64)
     }
@@ -315,7 +311,8 @@ impl<H: Host> Runtime<H> {
             }
             raw::RIDI_DEVICEINFO => {
                 // cbSize is not checked: 0 is accepted (r1 `ridi-info-cbsize0`).
-                self.sized_out(data, size, &kind.info(), raw::INFO_SIZE, raw::INFO_SIZE as u64)
+                let info = size_of::<RidDeviceInfo>();
+                self.sized_out(data, size, &to_bytes(&kind.info()), info, info as u64)
             }
             raw::RIDI_PREPARSEDDATA => {
                 // No HID data (D428): no bytes.
@@ -329,14 +326,14 @@ impl<H: Host> Runtime<H> {
     /// GetRawInputData (r1 `life-*`): the header size first, then the
     /// handle (readable on this thread), then the command.
     fn raw_data(&self, h: u64, command: u32, data: u64, size: u64, header: u32) -> R {
-        if header as usize != raw::HEADER_SIZE {
+        if header as usize != size_of::<RawInputHeader>() {
             return Err(ERROR_INVALID_PARAMETER);
         }
         let record = lock(&self.windows).queues.raw.read(self.tid(), h).ok_or(ERROR_INVALID_HANDLE)?;
         let mut bytes = record.bytes();
         match command {
             raw::RID_INPUT => {}
-            raw::RID_HEADER => bytes.truncate(raw::HEADER_SIZE),
+            raw::RID_HEADER => bytes.truncate(size_of::<RawInputHeader>()),
             _ => return Err(ERROR_INVALID_PARAMETER),
         }
         if size == 0 {
@@ -349,7 +346,7 @@ impl<H: Host> Runtime<H> {
     /// WM_INPUT is still queued, oldest first, as many as fit, each at the
     /// next 8-byte boundary (NEXTRAWINPUTBLOCK); their WM_INPUT messages go.
     fn raw_buffer(&self, data: u64, size: u64, header: u32) -> R {
-        if header as usize != raw::HEADER_SIZE || size == 0 {
+        if header as usize != size_of::<RawInputHeader>() || size == 0 {
             return Err(ERROR_INVALID_PARAMETER);
         }
         let have = self.count_in(size)?;

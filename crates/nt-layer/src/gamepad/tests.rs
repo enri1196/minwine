@@ -40,14 +40,14 @@ const ABSENT: Reply = Reply { code: 1167, clear_last_error: true };
 const ABSENT_DISABLED: Reply = Reply { code: 1167, clear_last_error: false };
 const EMPTY: Reply = Reply { code: 4306, clear_last_error: true };
 
-fn state(g: &Gamepads, m: &VecMemory, index: u32, ex: bool) -> (u32, Gamepad) {
+fn state(g: &Gamepads, m: &VecMemory, index: u32, ex: bool) -> (u32, XInputGamepad) {
     assert_eq!(g.get_state(m, index, OUT, ex), Ok(SUCCESS));
     let b = m.read_vec(OUT, 16).unwrap();
     let w = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
     let packet = u32::from_le_bytes(b[0..4].try_into().unwrap());
     (
         packet,
-        Gamepad {
+        XInputGamepad {
             buttons: w(4),
             left_trigger: b[6],
             right_trigger: b[7],
@@ -84,16 +84,16 @@ fn drain(g: &mut Gamepads, m: &VecMemory, index: u32, now: u64) -> Vec<(u16, u16
 fn the_state_conversion_follows_d453() {
     // Every positional button to its XInput bit.
     for (n, bit) in SDL_BUTTONS.iter().enumerate() {
-        assert_eq!(Gamepad::from_input(&input(sdl(n as u32), [0; 6])).buttons, *bit, "SDL button {n}");
+        assert_eq!(gamepad_of(&input(sdl(n as u32), [0; 6])).buttons, *bit, "SDL button {n}");
     }
     // SDL's extra buttons (misc, paddles, touchpad) are not reported.
-    assert_eq!(Gamepad::from_input(&input(0xFFFF_8000, [0; 6])).buttons, 0);
-    assert_eq!(Gamepad::from_input(&input(0x7FFF, [0; 6])).buttons, 0xF7FF, "every bit but 0x0800");
+    assert_eq!(gamepad_of(&input(0xFFFF_8000, [0; 6])).buttons, 0);
+    assert_eq!(gamepad_of(&input(0x7FFF, [0; 6])).buttons, 0xF7FF, "every bit but 0x0800");
     // Y inverted, both endpoints kept, 0 stays 0; X as SDL gives it.
     for (sdl_y, xinput) in [(0, 0), (-32768, 32767), (32767, -32768), (1, -2), (-1, 0), (100, -101)] {
         assert_eq!(thumb_y(sdl_y), xinput, "{sdl_y}");
     }
-    let g = Gamepad::from_input(&input(0, [-32768, -32768, 32767, 32767, 0, 32767]));
+    let g = gamepad_of(&input(0, [-32768, -32768, 32767, 32767, 0, 32767]));
     assert_eq!((g.thumb_lx, g.thumb_ly, g.thumb_rx, g.thumb_ry), (-32768, 32767, 32767, -32768));
     // Triggers: 0 is 0, 32767 is 255, rounding to nearest; nothing below 0.
     for (v, t) in [(0, 0), (32767, 255), (64, 0), (65, 1), (128, 1), (16384, 128), (-5, 0), (-32768, 0)] {
@@ -101,7 +101,7 @@ fn the_state_conversion_follows_d453() {
     }
     assert_eq!((g.left_trigger, g.right_trigger), (0, 255));
     assert_eq!(
-        Gamepad {
+        guest_mem::to_bytes(&XInputGamepad {
             buttons: 0x1234,
             left_trigger: 1,
             right_trigger: 2,
@@ -109,8 +109,7 @@ fn the_state_conversion_follows_d453() {
             thumb_ly: 3,
             thumb_rx: 4,
             thumb_ry: 5
-        }
-        .bytes(),
+        }),
         [0x34, 0x12, 1, 2, 0xff, 0xff, 3, 0, 4, 0, 5, 0]
     );
 }
@@ -262,7 +261,7 @@ fn slots_are_the_lowest_free_and_a_fifth_pad_waits() {
     // A removal frees the slot at once; the first waiting pad takes it.
     assert_eq!(g.removed(3), Some(1));
     assert_eq!(g.slot_of(99), Some(1));
-    assert_eq!(state(&g, &m, 1, false), (1, Gamepad { buttons: B, ..Default::default() }));
+    assert_eq!(state(&g, &m, 1, false), (1, XInputGamepad { buttons: B, ..Default::default() }));
     assert_eq!(g.waiting(), 1);
     // A waiting pad that goes leaves the queue.
     assert_eq!(g.removed(98), None);
@@ -274,7 +273,7 @@ fn slots_are_the_lowest_free_and_a_fifth_pad_waits() {
     assert_eq!(state(&g, &m, 0, false).0, 2);
     assert_eq!(g.removed(40), Some(0));
     assert_eq!(g.added(pad(40), &input(sdl(0), [0; 6])), Some(0));
-    assert_eq!(state(&g, &m, 0, false), (1, Gamepad { buttons: A, ..Default::default() }));
+    assert_eq!(state(&g, &m, 0, false), (1, XInputGamepad { buttons: A, ..Default::default() }));
     assert_eq!(g.added(pad(17), &Input::default()), Some(2));
     // An unknown key changes nothing.
     g.state(1234, &input(sdl(0), [0; 6]), 7);
@@ -322,9 +321,9 @@ fn xinput_enable_gives_neutral_data_and_keeps_the_vibration() {
     g.enable(false, 21);
     assert_eq!(g.rumble(22), [Rumble { key: 1, low: 0, high: 0 }], "stopped on the host");
     // Neutral data, the packet number kept (and frozen by changes).
-    assert_eq!(state(&g, &m, 0, true), (1, Gamepad::default()));
+    assert_eq!(state(&g, &m, 0, true), (1, XInputGamepad::default()));
     g.state(1, &input(sdl(1), [0; 6]), 30);
-    assert_eq!(state(&g, &m, 0, true), (1, Gamepad::default()));
+    assert_eq!(state(&g, &m, 0, true), (1, XInputGamepad::default()));
     // SetState while disabled is kept, not sent.
     m.write(OUT, &[1, 0, 2, 0]).unwrap();
     assert_eq!(g.set_state(&m, 0, OUT), Ok(SUCCESS));
@@ -333,7 +332,7 @@ fn xinput_enable_gives_neutral_data_and_keeps_the_vibration() {
     assert_eq!(g.capabilities(&m, 0, 0, OUT, false), Ok(SUCCESS));
     assert_eq!(g.battery(&m, 0, 0, OUT), Ok(SUCCESS));
     g.enable(true, 40);
-    assert_eq!(state(&g, &m, 0, true), (2, Gamepad { buttons: B, ..Default::default() }));
+    assert_eq!(state(&g, &m, 0, true), (2, XInputGamepad { buttons: B, ..Default::default() }));
     assert_eq!(g.rumble(41), [Rumble { key: 1, low: 1, high: 2 }], "sent again at enable");
     // A pad without rumble is never sent one.
     let mut quiet = pad(2);
@@ -417,7 +416,10 @@ fn capabilities_and_battery_come_from_what_the_host_reports() {
         assert_eq!(level(p), l, "{p:?}");
     }
     assert_eq!(level(None), BATTERY_LEVEL_FULL);
-    let with = |wireless, power| battery_of(&Pad { wireless, power, ..pad(1) });
+    let with = |wireless, power| {
+        let b = battery_of(&Pad { wireless, power, ..pad(1) });
+        [b.battery_type, b.battery_level]
+    };
     assert_eq!(with(false, Power::Unknown), [BATTERY_TYPE_WIRED, BATTERY_LEVEL_FULL]);
     assert_eq!(with(false, Power::Charging(Some(10))), [BATTERY_TYPE_WIRED, BATTERY_LEVEL_FULL]);
     assert_eq!(with(false, Power::Battery(Some(10))), [BATTERY_TYPE_UNKNOWN, BATTERY_LEVEL_LOW]);

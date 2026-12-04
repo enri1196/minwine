@@ -36,7 +36,8 @@ const BAD: u64 = 0x10;
 #[test]
 fn task_29_gamepad_operation_checks_its_arguments() {
     let t = T::new("window-task29-gamepad");
-    let (out, cnt) = (t.page + 0x3000, t.page + 0x3800);
+    // The render and capture counts: two UINTs.
+    let (out, cnt, cnt2) = (t.page + 0x3000, t.page + 0x3800, t.page + 0x3804);
     let fresh = |t: &T| t.mem.write(out, &[0xcc; 64]).unwrap();
     fresh(&t);
     // An unknown selector.
@@ -83,14 +84,14 @@ fn task_29_gamepad_operation_checks_its_arguments() {
     assert_eq!(win(&t, &[gp::BATTERY, 0, 0, BAD]), (0, 998));
     // Audio (r1 `audio-*`): counts needed for buffers, and one at least.
     t.mem.write_u32(cnt, 300).unwrap();
-    t.mem.write_u32(cnt + 4, 300).unwrap();
-    assert_eq!(win(&t, &[gp::AUDIO, 0, out, cnt, out + 32, cnt + 4]), cleared(1167));
+    t.mem.write_u32(cnt2, 300).unwrap();
+    assert_eq!(win(&t, &[gp::AUDIO, 0, out, cnt, out + 32, cnt2]), cleared(1167));
     assert_eq!(win(&t, &[gp::AUDIO, 0, out, cnt, 0, 0]), cleared(1167));
-    assert_eq!(win(&t, &[gp::AUDIO, 0, 0, 0, out, cnt + 4]), cleared(1167));
+    assert_eq!(win(&t, &[gp::AUDIO, 0, 0, 0, out, cnt2]), cleared(1167));
     assert_eq!(win(&t, &[gp::AUDIO, 0, out, 0, out + 32, 0]), kept(160));
     assert_eq!(win(&t, &[gp::AUDIO, 0, 0, 0, 0, 0]), kept(160));
     assert_eq!(win(&t, &[gp::AUDIO, 0, BAD, 0, 0, 0]), kept(160));
-    assert_eq!((t.mem.read_u32(cnt).unwrap(), t.mem.read_u32(cnt + 4).unwrap()), (300, 300));
+    assert_eq!((t.mem.read_u32(cnt).unwrap(), t.mem.read_u32(cnt2).unwrap()), (300, 300));
     // XInputEnable (r1 `begin-enable`): nothing returned, the last error
     // kept; while disabled nothing is queried (the last error kept), but
     // the audio query is not gated.
@@ -102,7 +103,7 @@ fn task_29_gamepad_operation_checks_its_arguments() {
     assert_eq!(win(&t, &[gp::KEYSTROKE, 0, out]), kept(1167));
     assert_eq!(win(&t, &[gp::KEYSTROKE, 255, out]), kept(4306));
     assert_eq!(win(&t, &[gp::BATTERY, 0, 0, out]), kept(1167));
-    assert_eq!(win(&t, &[gp::AUDIO, 0, out, cnt, out + 32, cnt + 4]), cleared(1167));
+    assert_eq!(win(&t, &[gp::AUDIO, 0, out, cnt, out + 32, cnt2]), cleared(1167));
     // Any nonzero argument enables (`getstate-enable2-0`).
     assert_eq!(win(&t, &[gp::ENABLE, 2]), (0, 0));
     assert_eq!(win(&t, &[gp::STATE, 0, out]), cleared(1167));

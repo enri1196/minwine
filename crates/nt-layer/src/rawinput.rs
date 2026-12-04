@@ -5,6 +5,12 @@
 //! (`docs/m9-evidence/task28-mouse-probe-r*-windows`, families `rawinfo`
 //! and `rawsi`).
 
+use guest_mem::to_bytes;
+use nt_types::abi::{
+    Plain, RawInputHeader, RawKeyboard, RawMouse, RidDeviceInfo, RidDeviceInfoKeyboard, RidDeviceInfoMouse,
+};
+use std::mem::size_of;
+
 pub const WM_INPUT_DEVICE_CHANGE: u32 = 0xFE;
 pub const WM_INPUT: u32 = 0xFF;
 /// WM_INPUT's wParam: the input came while the process had the focus.
@@ -57,12 +63,6 @@ pub const RIDI_DEVICEINFO: u32 = 0x2000_000B;
 pub const RID_INPUT: u32 = 0x1000_0003;
 pub const RID_HEADER: u32 = 0x1000_0005;
 
-/// RAWINPUTHEADER, RAWINPUTDEVICE, RAWINPUTDEVICELIST and RID_DEVICE_INFO.
-pub const HEADER_SIZE: usize = 24;
-pub const DEVICE_SIZE: usize = 16;
-pub const LIST_SIZE: usize = 16;
-pub const INFO_SIZE: usize = 32;
-
 const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_INVALID_FLAGS: u32 = 1004;
 
@@ -114,20 +114,28 @@ impl Kind {
         }
     }
 
-    /// RID_DEVICE_INFO (32 bytes): the mouse's dwId 256, 5 buttons, sample
-    /// rate 0 and a horizontal wheel (D429); the keyboard's HID values of
-    /// r1 (type 81, subtype 0, mode 1, 12 function keys, 3 indicators, 101
-    /// keys).
-    pub fn info(self) -> [u8; INFO_SIZE] {
-        let words: [u32; 8] = match self {
-            Kind::Mouse => [INFO_SIZE as u32, RIM_TYPEMOUSE, 256, 5, 0, 1, 0, 0],
-            Kind::Keyboard => [INFO_SIZE as u32, RIM_TYPEKEYBOARD, 81, 0, 1, 12, 3, 101],
-        };
-        let mut b = [0u8; INFO_SIZE];
-        for (i, w) in words.iter().enumerate() {
-            b[4 * i..4 * i + 4].copy_from_slice(&w.to_le_bytes());
+    /// RID_DEVICE_INFO: the mouse's dwId 256, 5 buttons, sample rate 0 and
+    /// a horizontal wheel (D429); the keyboard's HID values of r1 (type 81,
+    /// subtype 0, mode 1, 12 function keys, 3 indicators, 101 keys). The
+    /// union's bytes past the mouse's arm are zero.
+    pub fn info(self) -> RidDeviceInfo {
+        let mut device = [0u8; 24];
+        match self {
+            Kind::Mouse => {
+                RidDeviceInfoMouse { id: 256, number_of_buttons: 5, sample_rate: 0, has_horizontal_wheel: 1 }
+                    .write_to(&mut device)
+            }
+            Kind::Keyboard => RidDeviceInfoKeyboard {
+                ty: 81,
+                sub_type: 0,
+                keyboard_mode: 1,
+                number_of_function_keys: 12,
+                number_of_indicators: 3,
+                number_of_keys_total: 101,
+            }
+            .write_to(&mut device),
         }
-        b
+        RidDeviceInfo { size: size_of::<RidDeviceInfo>() as u32, ty: self.rim(), device }
     }
 }
 
@@ -149,40 +157,36 @@ pub struct Record {
 }
 
 impl Record {
-    /// dwSize: 48 for the mouse, 40 for the keyboard (r1 `n48`, `n40`).
+    /// dwSize: the header and RAWMOUSE (48) or RAWKEYBOARD (40) (r1
+    /// `n48`, `n40`).
     pub fn size(&self) -> usize {
-        match self.data {
-            Data::Mouse { .. } => HEADER_SIZE + 24,
-            Data::Keyboard { .. } => HEADER_SIZE + 16,
-        }
+        size_of::<RawInputHeader>()
+            + match self.data {
+                Data::Mouse { .. } => size_of::<RawMouse>(),
+                Data::Keyboard { .. } => size_of::<RawKeyboard>(),
+            }
     }
 
-    /// RAWINPUT in Windows' 64-bit layout.
+    /// RAWINPUT in Windows' 64-bit layout: ulRawButtons,
+    /// ulExtraInformation, Reserved and ExtraInformation 0.
     pub fn bytes(&self) -> Vec<u8> {
-        let mut b = vec![0u8; self.size()];
-        let kind = match self.data {
+        let ty = match self.data {
             Data::Mouse { .. } => RIM_TYPEMOUSE,
             Data::Keyboard { .. } => RIM_TYPEKEYBOARD,
         };
-        b[0..4].copy_from_slice(&kind.to_le_bytes());
-        b[4..8].copy_from_slice(&(self.size() as u32).to_le_bytes());
-        b[8..16].copy_from_slice(&self.device.to_le_bytes());
-        b[16..24].copy_from_slice(&self.wparam.to_le_bytes());
+        let header = RawInputHeader { ty, size: self.size() as u32, device: self.device, w_param: self.wparam };
+        let mut b = to_bytes(&header);
         match self.data {
-            Data::Mouse { flags, buttons, data, x, y } => {
-                b[24..26].copy_from_slice(&flags.to_le_bytes());
-                b[28..30].copy_from_slice(&buttons.to_le_bytes());
-                b[30..32].copy_from_slice(&data.to_le_bytes());
-                // ulRawButtons 0 at 32.
-                b[36..40].copy_from_slice(&x.to_le_bytes());
-                b[40..44].copy_from_slice(&y.to_le_bytes());
-                // ulExtraInformation 0 at 44.
-            }
+            Data::Mouse { flags, buttons, data, x, y } => b.extend(to_bytes(&RawMouse {
+                flags,
+                button_flags: buttons,
+                button_data: data,
+                last_x: x,
+                last_y: y,
+                ..Default::default()
+            })),
             Data::Keyboard { make, flags, vk, message } => {
-                b[24..26].copy_from_slice(&make.to_le_bytes());
-                b[26..28].copy_from_slice(&flags.to_le_bytes());
-                b[30..32].copy_from_slice(&vk.to_le_bytes());
-                b[32..36].copy_from_slice(&message.to_le_bytes());
+                b.extend(to_bytes(&RawKeyboard { make_code: make, flags, vkey: vk, message, ..Default::default() }))
             }
         }
         b

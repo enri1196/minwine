@@ -149,9 +149,9 @@ fn devices_answer_as_run_r1() {
     assert!(Kind::Keyboard.name().ends_with("{884b96c3-56ef-11d1-bc8c-00a0c91405dd}"));
     assert_eq!(Kind::of_handle(0x1234), None);
     let word = |b: &[u8], i: usize| u32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
-    let m = Kind::Mouse.info();
+    let m = guest_mem::to_bytes(&Kind::Mouse.info());
     assert_eq!((0..6).map(|i| word(&m, i)).collect::<Vec<_>>(), [32, 0, 256, 5, 0, 1]);
-    let k = Kind::Keyboard.info();
+    let k = guest_mem::to_bytes(&Kind::Keyboard.info());
     assert_eq!((0..8).map(|i| word(&k, i)).collect::<Vec<_>>(), [32, 1, 81, 0, 1, 12, 3, 101]);
 }
 

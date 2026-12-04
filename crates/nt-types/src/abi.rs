@@ -41,12 +41,14 @@ mod ldr;
 mod ole;
 mod plain;
 mod pool;
+mod rawinput;
 mod registry;
 mod rtl;
 mod shell;
 mod user;
 mod uxtheme;
 mod win32;
+mod xinput;
 
 pub use actctx::{
     ActCtxA, ActCtxSectionKeyedData, ActCtxSectionKeyedDataAssemblyMetadata, ActCtxW,
@@ -91,6 +93,10 @@ pub use plain::Plain;
 #[doc(hidden)]
 pub use plain::field_size;
 pub use pool::{TpCallbackEnvironV3, TpPoolStackInformation};
+pub use rawinput::{
+    RawInputDevice, RawInputDeviceList, RawInputHeader, RawKeyboard, RawMouse, RidDeviceInfo, RidDeviceInfoKeyboard,
+    RidDeviceInfoMouse,
+};
 pub use registry::{
     KeyBasicInformation, KeyFullInformation, KeyNameInformation, KeyNodeInformation, KeyValueBasicInformation,
     KeyValueEntry, KeyValueFullInformation, KeyValuePartialInformation, ValentA, ValentW,
@@ -115,6 +121,10 @@ pub use win32::{
     ProcessorNumber, SecurityAttributes, StartupInfoExW, StartupInfoW, SystemInfo, SystemProcessorInformation,
     SystemTime, ThreadBasicInformation, TimeZoneInformation, Win32FileAttributeData, Win32FindDataW,
     Win32FindStreamData,
+};
+pub use xinput::{
+    XInputBatteryInformation, XInputCapabilities, XInputCapabilitiesEx, XInputGamepad, XInputKeystroke, XInputState,
+    XInputVibration,
 };
 
 /// The address of a buffer of `T`s, as a counted string's `Buffer` holds
