@@ -25,8 +25,10 @@
 //! header freed.
 
 use crate::imports::{self as im, HeapBlock};
+use core::mem::size_of;
 use core::sync::atomic::AtomicU64;
-use guest_common::ptr;
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr};
 
 /// The headers' lock (an SRWLOCK): GetWindowSubclass may read from any
 /// thread while the owner changes the chain. Never held across a call.
@@ -66,49 +68,102 @@ const PROP: [u16; 17] = [
 
 const MAGIC: u64 = u64::from_le_bytes(*b"MWSUBCLS");
 
-// The header's fields.
-const H_MAGIC: u64 = 0;
-/// The thread that owns the window (u32).
-const H_THREAD: u64 = 8;
-/// Entries in use, holes included (u32).
-const H_COUNT: u64 = 12;
-/// Entries the block holds (u32).
-const H_CAPACITY: u64 = 16;
-/// Open frames (u32).
-const H_FRAMES: u64 = 20;
-/// Holes waiting for the last frame to end (u32).
-const H_HOLES: u64 = 24;
-/// WM_NCDESTROY has been seen (u32).
-const H_DEAD: u64 = 28;
-/// The original window procedure.
-const H_ORIGINAL: u64 = 32;
-/// The innermost open frame's address (0: none).
-const H_FRAME: u64 = 40;
-/// The entries: callback, id, reference data; a callback of 0 is a hole.
-const H_ENTRIES: u64 = 48;
-const HEADER_SIZE: u64 = 56;
-const ENTRY: u64 = 24;
+/// A subclassed window's header: a zeroed process-heap block named by the
+/// window's `CC32SubclassInfo` property. A program can read the property,
+/// the block's address, but not its layout, which is comctl32's own.
+///
+/// It is reached through `GuestPtr` projections, never a Rust reference,
+/// and each field is read again where it is used (D688 rule 1): the
+/// callbacks run between its uses and may change the chain (add or remove
+/// callbacks, send the window another message), and `frame` points into a
+/// stack frame of [`master`] while the chain recurses.
+#[repr(C)]
+struct Header {
+    magic: u64,
+    /// The thread that owns the window.
+    thread: u32,
+    /// Entries in use, holes included.
+    count: u32,
+    /// Entries the block holds.
+    capacity: u32,
+    /// Open frames.
+    frames: u32,
+    /// Holes waiting for the last frame to end.
+    holes: u32,
+    /// WM_NCDESTROY has been seen.
+    dead: u32,
+    /// The original window procedure.
+    original: u64,
+    /// The innermost open [`Frame`]'s address (0: none).
+    frame: u64,
+    /// The [`Entry`] block's address.
+    entries: u64,
+}
+
+// Before: `H_MAGIC` 0, `H_THREAD` 8, `H_COUNT` 12, `H_CAPACITY` 16,
+// `H_FRAMES` 20, `H_HOLES` 24, `H_DEAD` 28, `H_ORIGINAL` 32, `H_FRAME` 40,
+// `H_ENTRIES` 48 and `HEADER_SIZE` 56.
+nt_types::assert_layout!(Header, size = 56, no_padding, {
+    magic: 0,
+    thread: 8,
+    count: 12,
+    capacity: 16,
+    frames: 20,
+    holes: 24,
+    dead: 28,
+    original: 32,
+    frame: 40,
+    entries: 48,
+});
+
+/// One callback of the chain; a callback of 0 is a hole.
+#[repr(C)]
+struct Entry {
+    proc: u64,
+    id: u64,
+    /// The reference data.
+    data: u64,
+}
+
+// Before: the callback at 0, the id at 8, the data at 16 and `ENTRY` 24.
+nt_types::assert_layout!(Entry, size = 24, no_padding, { proc: 0, id: 8, data: 16 });
+
+/// A message's frame, on [`master`]'s stack: the index below which
+/// DefSubclassProc looks for the next callback, and the frame it hides.
+#[repr(C)]
+struct Frame {
+    index: u64,
+    prev: u64,
+}
+
+// Before: a `[u64; 2]`, the index at 0 and the hidden frame at 8.
+nt_types::assert_layout!(Frame, size = 16, no_padding, { index: 0, prev: 8 });
+
+type Hdr = GuestPtr<Header>;
 
 fn prop() -> u64 {
     PROP.as_ptr() as u64
 }
 
-fn header(hwnd: u64) -> u64 {
-    let h = im::GetPropW(hwnd, prop());
-    if h != 0 && ptr::read_u64(h + H_MAGIC) == MAGIC { h } else { 0 }
+/// The window's header; NULL when it has none.
+fn header(hwnd: u64) -> Hdr {
+    let h = Hdr::new(im::GetPropW(hwnd, prop()));
+    if !h.is_null() && field!(h, Header.magic).read() == MAGIC { h } else { Hdr::null() }
 }
 
-fn count(h: u64) -> u64 {
-    u64::from(ptr::read_u32(h + H_COUNT))
+fn count(h: Hdr) -> u64 {
+    u64::from(field!(h, Header.count).read())
 }
 
-fn entry(h: u64, i: u64) -> u64 {
-    ptr::read_u64(h + H_ENTRIES) + ENTRY * i
+fn entry(h: Hdr, i: u64) -> GuestPtr<Entry> {
+    GuestPtr::<Entry>::new(field!(h, Header.entries).read()).add(i as usize)
 }
 
 /// The live entry of (callback, id).
-fn find(h: u64, proc: u64, id: u64) -> Option<u64> {
-    (0..count(h)).map(|i| entry(h, i)).find(|&e| ptr::read_u64(e) == proc && ptr::read_u64(e + 8) == id)
+fn find(h: Hdr, proc: u64, id: u64) -> Option<GuestPtr<Entry>> {
+    (0..count(h))
+        .map(|i| entry(h, i))
+        .find(|&e| field!(e, Entry.proc).read() == proc && field!(e, Entry.id).read() == id)
 }
 
 fn master_addr() -> u64 {
@@ -123,72 +178,73 @@ fn own_window(hwnd: u64) -> bool {
     im::IsWindow(hwnd) != 0 && im::GetWindowThreadProcessId(hwnd, 0) == im::GetCurrentThreadId()
 }
 
-/// A new header with the master procedure installed; 0 when that fails.
-fn attach(hwnd: u64) -> u64 {
-    let Some(header) = HeapBlock::new_zeroed(HEADER_SIZE) else { return 0 };
-    let h = header.addr();
-    ptr::write_u64(h + H_MAGIC, MAGIC);
-    ptr::write_u32(h + H_THREAD, im::GetCurrentThreadId());
-    if im::SetPropW(hwnd, prop(), h) == 0 {
-        return 0;
+/// A new header with the master procedure installed; NULL when that fails.
+fn attach(hwnd: u64) -> Hdr {
+    let Some(header) = HeapBlock::new_zeroed(size_of::<Header>() as u64) else { return Hdr::null() };
+    let h = Hdr::new(header.addr());
+    field!(h, Header.magic).write(MAGIC);
+    field!(h, Header.thread).write(im::GetCurrentThreadId());
+    if im::SetPropW(hwnd, prop(), h.addr()) == 0 {
+        return Hdr::null();
     }
     ptr::set_last_error(0);
     let original = im::SetWindowLongPtrW(hwnd, GWLP_WNDPROC, master_addr());
     if original == 0 && ptr::last_error() != 0 {
         im::RemovePropW(hwnd, prop());
-        return 0;
+        return Hdr::null();
     }
-    ptr::write_u64(h + H_ORIGINAL, original);
+    field!(h, Header.original).write(original);
     // The window property's until `detach`.
-    header.into_raw()
+    Hdr::new(header.into_raw())
 }
 
 /// Drop the header: the original procedure back when the master one is
 /// still the window's; otherwise (`force` aside) the header stays, empty,
 /// and the master procedure passes messages on.
-fn detach(hwnd: u64, h: u64, force: bool) {
+fn detach(hwnd: u64, h: Hdr, force: bool) {
     if im::GetWindowLongPtrW(hwnd, GWLP_WNDPROC) == master_addr() {
-        im::SetWindowLongPtrW(hwnd, GWLP_WNDPROC, ptr::read_u64(h + H_ORIGINAL));
+        im::SetWindowLongPtrW(hwnd, GWLP_WNDPROC, field!(h, Header.original).read());
     } else if !force {
         return;
     }
     im::RemovePropW(hwnd, prop());
-    ptr::write_u64(h + H_MAGIC, 0);
-    drop(HeapBlock::from_raw(ptr::read_u64(h + H_ENTRIES)));
-    drop(HeapBlock::from_raw(h));
+    field!(h, Header.magic).write(0);
+    drop(HeapBlock::from_raw(field!(h, Header.entries).read()));
+    drop(HeapBlock::from_raw(h.addr()));
 }
 
 /// Close the holes (no frame is open).
-fn compact(h: u64) {
+fn compact(h: Hdr) {
     let n = count(h);
     let mut kept = 0;
     for i in 0..n {
         let e = entry(h, i);
-        if ptr::read_u64(e) != 0 {
+        if field!(e, Entry.proc).read() != 0 {
             if kept != i {
-                ptr::copy(entry(h, kept), e, ENTRY);
+                ptr::copy(entry(h, kept).addr(), e.addr(), size_of::<Entry>() as u64);
             }
             kept += 1;
         }
     }
-    ptr::write_u32(h + H_COUNT, kept as u32);
-    ptr::write_u32(h + H_HOLES, 0);
+    field!(h, Header.count).write(kept as u32);
+    field!(h, Header.holes).write(0);
 }
 
 /// Room for one more entry.
-fn reserve(h: u64) -> bool {
-    let (n, cap) = (count(h), u64::from(ptr::read_u32(h + H_CAPACITY)));
+fn reserve(h: Hdr) -> bool {
+    let (n, cap) = (count(h), u64::from(field!(h, Header.capacity).read()));
     if n < cap {
         return true;
     }
     let new_cap = (cap * 2).max(4);
-    let Some(entries) = HeapBlock::new_zeroed(new_cap * ENTRY) else { return false };
-    if let Some(old) = HeapBlock::from_raw(ptr::read_u64(h + H_ENTRIES)) {
-        ptr::copy(entries.addr(), old.addr(), n * ENTRY);
+    let size = size_of::<Entry>() as u64;
+    let Some(entries) = HeapBlock::new_zeroed(new_cap * size) else { return false };
+    if let Some(old) = HeapBlock::from_raw(field!(h, Header.entries).read()) {
+        ptr::copy(entries.addr(), old.addr(), n * size);
     }
     // The header's until `detach`.
-    ptr::write_u64(h + H_ENTRIES, entries.into_raw());
-    ptr::write_u32(h + H_CAPACITY, new_cap as u32);
+    field!(h, Header.entries).write(entries.into_raw());
+    field!(h, Header.capacity).write(new_cap as u32);
     true
 }
 
@@ -202,27 +258,27 @@ pub extern "system" fn SetWindowSubclass(hwnd: u64, proc: u64, id: u64, data: u6
     }
     locked(|| {
         let mut h = header(hwnd);
-        if h == 0 {
+        if h.is_null() {
             h = attach(hwnd);
-            if h == 0 {
+            if h.is_null() {
                 return 0;
             }
         }
         if let Some(e) = find(h, proc, id) {
-            ptr::write_u64(e + 16, data);
+            field!(e, Entry.data).write(data);
             return 1;
         }
         if !reserve(h) {
-            if count(h) == 0 && ptr::read_u32(h + H_FRAMES) == 0 {
+            if count(h) == 0 && field!(h, Header.frames).read() == 0 {
                 detach(hwnd, h, false);
             }
             return 0;
         }
         let e = entry(h, count(h));
-        ptr::write_u64(e, proc);
-        ptr::write_u64(e + 8, id);
-        ptr::write_u64(e + 16, data);
-        ptr::write_u32(h + H_COUNT, count(h) as u32 + 1);
+        field!(e, Entry.proc).write(proc);
+        field!(e, Entry.id).write(id);
+        field!(e, Entry.data).write(data);
+        field!(h, Header.count).write(count(h) as u32 + 1);
         1
     })
 }
@@ -234,7 +290,7 @@ pub extern "system" fn GetWindowSubclass(hwnd: u64, proc: u64, id: u64, data_out
     let found = if proc != 0 && im::IsWindow(hwnd) != 0 {
         locked(|| {
             let h = header(hwnd);
-            if h == 0 { None } else { find(h, proc, id).map(|e| ptr::read_u64(e + 16)) }
+            if h.is_null() { None } else { find(h, proc, id).map(|e| field!(e, Entry.data).read()) }
         })
     } else {
         None
@@ -255,13 +311,13 @@ pub extern "system" fn RemoveWindowSubclass(hwnd: u64, proc: u64, id: u64) -> u3
     }
     locked(|| {
         let h = header(hwnd);
-        if h == 0 {
+        if h.is_null() {
             return 0;
         }
         let Some(e) = find(h, proc, id) else { return 0 };
-        ptr::write_u64(e, 0);
-        ptr::write_u32(h + H_HOLES, ptr::read_u32(h + H_HOLES) + 1);
-        if ptr::read_u32(h + H_FRAMES) == 0 {
+        field!(e, Entry.proc).write(0);
+        field!(h, Header.holes).write(field!(h, Header.holes).read() + 1);
+        if field!(h, Header.frames).read() == 0 {
             compact(h);
             if count(h) == 0 {
                 detach(hwnd, h, false);
@@ -274,25 +330,27 @@ pub extern "system" fn RemoveWindowSubclass(hwnd: u64, proc: u64, id: u64) -> u3
 /// The next callback below the innermost frame's index, or the original
 /// procedure; the frame's index is put back after the call, so a callback
 /// that calls DefSubclassProc twice reaches the same next one twice.
-fn call_next(h: u64, hwnd: u64, msg: u32, wp: u64, lp: u64) -> u64 {
-    let frame = ptr::read_u64(h + H_FRAME);
-    let saved = ptr::read_u64(frame);
+fn call_next(h: Hdr, hwnd: u64, msg: u32, wp: u64, lp: u64) -> u64 {
+    // The frame is on the stack of the `master` call that opened it, which
+    // outlives this call, wherever the header goes meanwhile.
+    let index = field!(GuestPtr::<Frame>::new(field!(h, Header.frame).read()), Frame.index);
+    let saved = index.read();
     let mut i = saved;
     while i > 0 {
         i -= 1;
         let e = entry(h, i);
-        let proc = ptr::read_u64(e);
+        let proc = field!(e, Entry.proc).read();
         if proc != 0 {
-            let (id, data) = (ptr::read_u64(e + 8), ptr::read_u64(e + 16));
-            ptr::write_u64(frame, i);
+            let (id, data) = (field!(e, Entry.id).read(), field!(e, Entry.data).read());
+            index.write(i);
             let r = ptr::call6(proc, hwnd, u64::from(msg), wp, lp, id, data);
-            ptr::write_u64(frame, saved);
+            index.write(saved);
             return r;
         }
     }
-    ptr::write_u64(frame, 0);
-    let r = im::CallWindowProcW(ptr::read_u64(h + H_ORIGINAL), hwnd, msg, wp, lp);
-    ptr::write_u64(frame, saved);
+    index.write(0);
+    let r = im::CallWindowProcW(field!(h, Header.original).read(), hwnd, msg, wp, lp);
+    index.write(saved);
     r
 }
 
@@ -302,11 +360,11 @@ fn call_next(h: u64, hwnd: u64, msg: u32, wp: u64, lp: u64) -> u64 {
 /// window that is not subclassed it is 0.
 pub extern "system" fn DefSubclassProc(hwnd: u64, msg: u32, wp: u64, lp: u64) -> u64 {
     let h = header(hwnd);
-    if h == 0 {
+    if h.is_null() {
         return 0;
     }
-    if ptr::read_u64(h + H_FRAME) == 0 {
-        return im::CallWindowProcW(ptr::read_u64(h + H_ORIGINAL), hwnd, msg, wp, lp);
+    if field!(h, Header.frame).read() == 0 {
+        return im::CallWindowProcW(field!(h, Header.original).read(), hwnd, msg, wp, lp);
     }
     call_next(h, hwnd, msg, wp, lp)
 }
@@ -316,28 +374,29 @@ pub extern "system" fn DefSubclassProc(hwnd: u64, msg: u32, wp: u64, lp: u64) ->
 /// WM_NCDESTROY the header dropped.
 extern "system" fn master(hwnd: u64, msg: u32, wp: u64, lp: u64) -> u64 {
     let h = header(hwnd);
-    if h == 0 {
+    if h.is_null() {
         return im::DefWindowProcW(hwnd, msg, wp, lp);
     }
-    // The frame: the index to look below, the frame it hides.
-    let mut frame = [count(h), ptr::read_u64(h + H_FRAME)];
-    let at = ptr::addr_of(&mut frame);
-    ptr::write_u64(h + H_FRAME, at);
-    ptr::write_u32(h + H_FRAMES, ptr::read_u32(h + H_FRAMES) + 1);
+    // The frame: the index to look below, the frame it hides. Reached only
+    // through `at` from here on, as the calls below reach it.
+    let mut frame = Frame { index: count(h), prev: field!(h, Header.frame).read() };
+    let at = GuestPtr::of(&mut frame);
+    field!(h, Header.frame).write(at.addr());
+    field!(h, Header.frames).write(field!(h, Header.frames).read() + 1);
     let r = call_next(h, hwnd, msg, wp, lp);
-    ptr::write_u64(h + H_FRAME, ptr::read_u64(at + 8));
-    let frames = ptr::read_u32(h + H_FRAMES) - 1;
-    ptr::write_u32(h + H_FRAMES, frames);
+    field!(h, Header.frame).write(field!(at, Frame.prev).read());
+    let frames = field!(h, Header.frames).read() - 1;
+    field!(h, Header.frames).write(frames);
     if msg == WM_NCDESTROY {
-        ptr::write_u32(h + H_DEAD, 1);
+        field!(h, Header.dead).write(1);
     }
     if frames == 0 {
         locked(|| {
-            if ptr::read_u32(h + H_DEAD) != 0 {
+            if field!(h, Header.dead).read() != 0 {
                 detach(hwnd, h, true);
                 return;
             }
-            if ptr::read_u32(h + H_HOLES) != 0 {
+            if field!(h, Header.holes).read() != 0 {
                 compact(h);
                 if count(h) == 0 {
                     detach(hwnd, h, false);
