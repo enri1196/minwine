@@ -428,6 +428,9 @@ pod!(
     nt_types::abi::NmRebar,
     nt_types::abi::NmRebarChevron,
     nt_types::abi::RbHitTestInfo,
+    // The task dialog's, packed (the step 7 audit's §B unit 13).
+    nt_types::abi::TaskDialogConfig,
+    nt_types::abi::TaskDialogButton,
     // The CRT's public structures.
     crt::abi::Iobuf,
     crt::abi::Stat64,

@@ -30,3 +30,7 @@ unsafe impl Pod for crate::toolbar::Button {}
 // (four `i32`s each) and two `u32`s, 152 bytes with no implicit padding
 // (rebar.rs asserts it); every bit pattern of each field is a value.
 unsafe impl Pod for crate::rebar::Band {}
+
+// SAFETY: `#[repr(C)]`: three `u64`s, 24 bytes with no implicit padding
+// (taskdialog.rs asserts it); every bit pattern of each field is a value.
+unsafe impl Pod for crate::taskdialog::ButtonEntry {}

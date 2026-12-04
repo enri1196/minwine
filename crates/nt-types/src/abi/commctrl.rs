@@ -626,6 +626,85 @@ crate::abi_struct! {
     }
 }
 
+crate::abi_struct! {
+    #[layout(size = 160, no_padding)]
+    /// `TASKDIALOGCONFIG`: TaskDialogIndirect's configuration, declared
+    /// under `#include <pshpack1.h>`, so packed to 1 (D688 rule 6) with its
+    /// pointers at 4 mod 8. Before: comctl32 `taskdialog.rs`'s `C_*`
+    /// offsets (parent 4, instance 12, flags 20, common buttons 24, title
+    /// 28, main icon 36, instruction 44, content 52, button count 60,
+    /// buttons 64, default button 72, radio count 76, radios 80, default
+    /// radio 88, verification 92, expanded 100, footer icon 124, footer
+    /// 132, callback 140, its data 148, width 156) and `CONFIG_SIZE` 160.
+    #[repr(C, packed)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TaskDialogConfig {
+        pub cb_size: u32 = 0,
+        /// `hwndParent`.
+        pub hwnd_parent: u64 = 4,
+        /// `hInstance`.
+        pub hinstance: u64 = 12,
+        /// `dwFlags` (`TDF_*`).
+        pub flags: u32 = 20,
+        /// `dwCommonButtons` (`TDCBF_*`).
+        pub common_buttons: u32 = 24,
+        /// `pszWindowTitle`.
+        pub window_title: u64 = 28,
+        /// `hMainIcon` or `pszMainIcon`.
+        pub main_icon: u64 = 36,
+        /// `pszMainInstruction`.
+        pub main_instruction: u64 = 44,
+        /// `pszContent`.
+        pub content: u64 = 52,
+        /// `cButtons`.
+        pub c_buttons: u32 = 60,
+        /// `pButtons` ([`TaskDialogButton`]s).
+        pub buttons: u64 = 64,
+        /// `nDefaultButton`.
+        pub default_button: i32 = 72,
+        /// `cRadioButtons`.
+        pub c_radio_buttons: u32 = 76,
+        /// `pRadioButtons` ([`TaskDialogButton`]s).
+        pub radio_buttons: u64 = 80,
+        /// `nDefaultRadioButton`.
+        pub default_radio_button: i32 = 88,
+        /// `pszVerificationText`.
+        pub verification_text: u64 = 92,
+        /// `pszExpandedInformation`.
+        pub expanded_information: u64 = 100,
+        /// `pszExpandedControlText`.
+        pub expanded_control_text: u64 = 108,
+        /// `pszCollapsedControlText`.
+        pub collapsed_control_text: u64 = 116,
+        /// `hFooterIcon` or `pszFooterIcon`.
+        pub footer_icon: u64 = 124,
+        /// `pszFooter`.
+        pub footer: u64 = 132,
+        /// `pfCallback`.
+        pub callback: u64 = 140,
+        /// `lpCallbackData`.
+        pub callback_data: u64 = 148,
+        /// `cxWidth` (dialog units).
+        pub cx_width: u32 = 156,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 12, no_padding)]
+    /// `TASKDIALOG_BUTTON`: a custom push button or a radio button,
+    /// packed to 1 as [`TaskDialogConfig`] is (D688 rule 6). Before:
+    /// comctl32 `taskdialog.rs`, the id at 0, the text at 4 and
+    /// `BUTTON_SIZE` 12.
+    #[repr(C, packed)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TaskDialogButton {
+        /// `nButtonID`.
+        pub button_id: i32 = 0,
+        /// `pszButtonText`: a string or a string resource id.
+        pub button_text: u64 = 4,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

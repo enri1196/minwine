@@ -21,8 +21,11 @@
 //! one a row, labelled with their first line.
 
 use crate::imports::{self as im, HeapBlock};
+use core::mem::size_of;
 use core::sync::atomic::{AtomicU32, Ordering};
-use guest_common::ptr;
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr};
+use nt_types::abi::{TaskDialogButton, TaskDialogConfig};
 
 const S_OK: u32 = 0;
 const S_FALSE: u64 = 1;
@@ -30,32 +33,16 @@ const E_INVALIDARG: u32 = 0x8007_0057;
 const E_OUTOFMEMORY: u32 = 0x8007_000E;
 const E_FAIL: u32 = 0x8000_4005;
 /// sizeof(TASKDIALOGCONFIG) on x64 (the structure is packed to 1 byte).
-const CONFIG_SIZE: u32 = 160;
-/// sizeof(TASKDIALOG_BUTTON), packed.
-const BUTTON_SIZE: u64 = 12;
+const CONFIG_SIZE: u32 = size_of::<TaskDialogConfig>() as u32;
 
-// TASKDIALOGCONFIG's fields.
-const C_PARENT: u64 = 4;
-const C_INSTANCE: u64 = 12;
-const C_FLAGS: u64 = 20;
-const C_COMMON: u64 = 24;
-const C_TITLE: u64 = 28;
-const C_MAIN_ICON: u64 = 36;
-const C_INSTRUCTION: u64 = 44;
-const C_CONTENT: u64 = 52;
-const C_BUTTON_COUNT: u64 = 60;
-const C_BUTTONS: u64 = 64;
-const C_DEFAULT_BUTTON: u64 = 72;
-const C_RADIO_COUNT: u64 = 76;
-const C_RADIOS: u64 = 80;
-const C_DEFAULT_RADIO: u64 = 88;
-const C_VERIFICATION: u64 = 92;
-const C_EXPANDED: u64 = 100;
-const C_FOOTER_ICON: u64 = 124;
-const C_FOOTER: u64 = 132;
-const C_CALLBACK: u64 = 140;
-const C_DATA: u64 = 148;
-const C_WIDTH: u64 = 156;
+/// The program's TASKDIALOGCONFIG.
+type Cfg = GuestPtr<TaskDialogConfig>;
+
+/// TASKDIALOG_BUTTON `i` of the program's array at `p` (packed, 12 bytes
+/// each).
+fn button_at(p: u64, i: u64) -> GuestPtr<TaskDialogButton> {
+    GuestPtr::<TaskDialogButton>::new(p).add(i as usize)
+}
 
 // TDF_* flags.
 const TDF_ENABLE_HYPERLINKS: u32 = 0x1;
@@ -156,34 +143,101 @@ const COMMON: [(u32, u32, &str); 6] = [
     (0x20, 8, "&Close"),
 ];
 
-// The state, words on TaskDialogIndirect's stack the dialog procedure
-// reaches through DWLP_USER.
-const S_CONFIG: u64 = 0;
-const S_FLAGS: u64 = 1;
-/// Push buttons: count, and a block of (id, label pointer, label length)
-/// as three words each.
-const S_BUTTONS: u64 = 2;
-const S_BUTTON_LIST: u64 = 3;
-const S_RADIOS: u64 = 4;
-const S_RADIO_LIST: u64 = 5;
-const S_RADIO: u64 = 6;
-const S_VERIFY: u64 = 7;
-const S_RESULT: u64 = 8;
-const S_START: u64 = 9;
-const S_FONT: u64 = 10;
-const S_CANCEL: u64 = 11;
-const S_ICON: u64 = 12;
-const S_DEFAULT: u64 = 13;
-const S_HAS_VERIFY: u64 = 14;
-const S_ENDED: u64 = 15;
-const STATE_WORDS: usize = 16;
-
-fn get(st: u64, f: u64) -> u64 {
-    ptr::read_u64(st + 8 * f)
+/// The dialog's state, on TaskDialogIndirect's stack, in 8-byte words as
+/// before; the dialog procedure reaches it through DWLP_USER. It is reached
+/// through `GuestPtr` projections and each field is read again where it is
+/// used (D688 rule 1): the program's callback runs while the dialog does,
+/// and the TDM_* messages it sends back change the state.
+#[repr(C)]
+struct TaskState {
+    /// The program's TASKDIALOGCONFIG.
+    config: u64,
+    flags: u64,
+    /// Push buttons: count, and a block of [`ButtonEntry`]s.
+    buttons: u64,
+    button_list: u64,
+    /// Radio buttons: count, and a block of their ids (`u64`s).
+    radios: u64,
+    radio_list: u64,
+    radio: u64,
+    verify: u64,
+    result: u64,
+    start: u64,
+    font: u64,
+    cancel: u64,
+    icon: u64,
+    /// The default push button's index.
+    default_button: u64,
+    has_verify: u64,
+    ended: u64,
 }
 
-fn set(st: u64, f: u64, v: u64) {
-    ptr::write_u64(st + 8 * f, v)
+// Before: words `S_CONFIG` 0, `S_FLAGS` 1, `S_BUTTONS` 2, `S_BUTTON_LIST`
+// 3, `S_RADIOS` 4, `S_RADIO_LIST` 5, `S_RADIO` 6, `S_VERIFY` 7, `S_RESULT`
+// 8, `S_START` 9, `S_FONT` 10, `S_CANCEL` 11, `S_ICON` 12, `S_DEFAULT` 13,
+// `S_HAS_VERIFY` 14, `S_ENDED` 15 and `STATE_WORDS` 16.
+nt_types::assert_layout!(TaskState, size = 128, no_padding, {
+    config: 0,
+    flags: 8,
+    buttons: 16,
+    button_list: 24,
+    radios: 32,
+    radio_list: 40,
+    radio: 48,
+    verify: 56,
+    result: 64,
+    start: 72,
+    font: 80,
+    cancel: 88,
+    icon: 96,
+    default_button: 104,
+    has_verify: 112,
+    ended: 120,
+});
+
+type St = GuestPtr<TaskState>;
+
+/// Field `$f` of the state `$st`.
+macro_rules! get {
+    ($st:expr, $f:ident) => {{
+        let st: St = $st;
+        field!(st, TaskState.$f).read()
+    }};
+}
+
+/// Set field `$f` of the state `$st`.
+macro_rules! set {
+    ($st:expr, $f:ident, $v:expr) => {{
+        let st: St = $st;
+        let v: u64 = $v;
+        field!(st, TaskState.$f).write(v);
+    }};
+}
+
+/// A push button of the dialog (24 bytes): an item of the button list,
+/// comctl32's own block.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(crate) struct ButtonEntry {
+    /// The id the dialog ends with.
+    id: u64,
+    /// The label (the program's string, a string resource or ours).
+    text: u64,
+    /// The label's length.
+    len: u64,
+}
+
+// Before: (id, label pointer, label length) as three words, stride 24.
+nt_types::assert_layout!(ButtonEntry, size = 24, no_padding, { id: 0, text: 8, len: 16 });
+
+/// Entry `i` of the button list at `list`.
+fn entry(list: u64, i: u64) -> GuestPtr<ButtonEntry> {
+    GuestPtr::<ButtonEntry>::new(list).add(i as usize)
+}
+
+/// Radio button `i`'s id in the radio list at `list`.
+fn radio_at(list: u64, i: u64) -> GuestPtr<u64> {
+    GuestPtr::<u64>::new(list).add(i as usize)
 }
 
 // ------------------------------------------------------------ diagnostics
@@ -304,8 +358,12 @@ fn message_font() -> (u16, [u16; 33]) {
 
 /// The main icon: a handle under TDF_USE_HICON_MAIN; TD_*_ICON as the
 /// system icons; a resource of hInstance; else a system icon.
-fn main_icon(cfg: u64, flags: u32) -> u64 {
-    icon_of(ptr::read_u64(cfg + C_INSTANCE), ptr::read_u64(cfg + C_MAIN_ICON), flags & TDF_USE_HICON_MAIN != 0)
+fn main_icon(cfg: Cfg, flags: u32) -> u64 {
+    icon_of(
+        field!(cfg, TaskDialogConfig.hinstance).read(),
+        field!(cfg, TaskDialogConfig.main_icon).read(),
+        flags & TDF_USE_HICON_MAIN != 0,
+    )
 }
 
 /// An icon member or TDM_UPDATE_ICON's value: a handle, a TD_*_ICON, a
@@ -339,13 +397,15 @@ fn icon_of(inst: u64, v: u64, handle: bool) -> u64 {
 /// configuration, a size other than TASKDIALOGCONFIG's, or buttons named
 /// with no array is E_INVALIDARG.
 pub extern "system" fn TaskDialogIndirect(cfg: u64, button_out: u64, radio_out: u64, verify_out: u64) -> u32 {
-    if cfg == 0 || ptr::read_u32(cfg) != CONFIG_SIZE {
+    let c = Cfg::new(cfg);
+    if c.is_null() || field!(c, TaskDialogConfig.cb_size).read() != CONFIG_SIZE {
         return E_INVALIDARG;
     }
-    let flags = ptr::read_u32(cfg + C_FLAGS);
-    let inst = ptr::read_u64(cfg + C_INSTANCE);
-    let (nb, nr) = (ptr::read_u32(cfg + C_BUTTON_COUNT), ptr::read_u32(cfg + C_RADIO_COUNT));
-    let (buttons, radios) = (ptr::read_u64(cfg + C_BUTTONS), ptr::read_u64(cfg + C_RADIOS));
+    let flags = field!(c, TaskDialogConfig.flags).read();
+    let inst = field!(c, TaskDialogConfig.hinstance).read();
+    let (nb, nr) = (field!(c, TaskDialogConfig.c_buttons).read(), field!(c, TaskDialogConfig.c_radio_buttons).read());
+    let (buttons, radios) =
+        (field!(c, TaskDialogConfig.buttons).read(), field!(c, TaskDialogConfig.radio_buttons).read());
     if (nb != 0 && buttons == 0) || (nr != 0 && radios == 0) || nb > MAX_ITEMS || nr > MAX_ITEMS {
         return E_INVALIDARG;
     }
@@ -355,17 +415,17 @@ pub extern "system" fn TaskDialogIndirect(cfg: u64, button_out: u64, radio_out: 
     if flags & TDF_ENABLE_HYPERLINKS != 0 {
         not_built(0x2, b"hyperlinks (shown as plain text)");
     }
-    if ptr::read_u64(cfg + C_EXPANDED) != 0 && flags & TDF_EXPANDED_BY_DEFAULT == 0 {
+    if field!(c, TaskDialogConfig.expanded_information).read() != 0 && flags & TDF_EXPANDED_BY_DEFAULT == 0 {
         not_built(0x4, b"the expando button (the expanded information shows)");
     }
-    if ptr::read_u64(cfg + C_FOOTER_ICON) != 0 {
+    if field!(c, TaskDialogConfig.footer_icon).read() != 0 {
         not_built(0x10, b"the footer icon");
     }
     let strip = flags & TDF_ENABLE_HYPERLINKS != 0;
     let links = flags & (TDF_USE_COMMAND_LINKS | TDF_USE_COMMAND_LINKS_NO_ICON) != 0;
 
     // The push buttons: (id, label pointer, label length), custom first.
-    let common = ptr::read_u32(cfg + C_COMMON);
+    let common = field!(c, TaskDialogConfig.common_buttons).read();
     let n_common = COMMON.iter().filter(|(f, _, _)| common & f != 0).count() as u64;
     let mut total = u64::from(nb) + n_common;
     let ok_only = total == 0;
@@ -380,19 +440,17 @@ pub extern "system" fn TaskDialogIndirect(cfg: u64, button_out: u64, radio_out: 
     let (list, rlist) = (buttons_block.addr(), radios_block.addr());
     let mut k = 0u64;
     let mut put = |id: u32, (p, len): (u64, usize)| {
-        ptr::write_u64(list + 24 * k, u64::from(id));
-        ptr::write_u64(list + 24 * k + 8, p);
-        ptr::write_u64(list + 24 * k + 16, len as u64);
+        entry(list, k).write(ButtonEntry { id: u64::from(id), text: p, len: len as u64 });
         k += 1;
     };
     for i in 0..u64::from(nb) {
-        let b = buttons + BUTTON_SIZE * i;
-        let (p, mut len) = text(inst, ptr::read_u64(b + 4));
+        let b = button_at(buttons, i);
+        let (p, mut len) = text(inst, field!(b, TaskDialogButton.button_text).read());
         if links {
             // A command link's first line is its label here.
             len = (0..len).find(|&j| ptr::read_u16(p + 2 * j as u64) == 0x0A).unwrap_or(len);
         }
-        put(ptr::read_u32(b), (p, len));
+        put(field!(b, TaskDialogButton.button_id).read() as u32, (p, len));
     }
     let mut labels: [[u16; 8]; 6] = [[0; 8]; 6];
     for (j, (_, _, l)) in COMMON.iter().enumerate() {
@@ -405,38 +463,47 @@ pub extern "system" fn TaskDialogIndirect(cfg: u64, button_out: u64, radio_out: 
             put(*id, (labels[j].as_ptr() as u64, l.len()));
         }
     }
-    let ids = |i: u64| ptr::read_u64(list + 24 * i) as u32;
+    let ids = |i: u64| field!(entry(list, i), ButtonEntry.id).read() as u32;
     let cancel = flags & TDF_ALLOW_DIALOG_CANCELLATION != 0 || (0..total).any(|i| ids(i) == IDCANCEL);
     for i in 0..u64::from(nr) {
-        ptr::write_u64(rlist + 8 * i, u64::from(ptr::read_u32(radios + BUTTON_SIZE * i)));
+        radio_at(rlist, i).write(u64::from(field!(button_at(radios, i), TaskDialogButton.button_id).read() as u32));
     }
 
     // The template.
-    let lens = [C_TITLE, C_INSTRUCTION, C_CONTENT, C_EXPANDED, C_FOOTER, C_VERIFICATION]
-        .iter()
-        .map(|&f| text(inst, ptr::read_u64(cfg + f)).1)
+    let lens = [
+        field!(c, TaskDialogConfig.window_title),
+        field!(c, TaskDialogConfig.main_instruction),
+        field!(c, TaskDialogConfig.content),
+        field!(c, TaskDialogConfig.expanded_information),
+        field!(c, TaskDialogConfig.footer),
+        field!(c, TaskDialogConfig.verification_text),
+    ]
+    .iter()
+    .map(|f| text(inst, f.read()).1)
+    .sum::<usize>();
+    let blens = (0..total).map(|i| field!(entry(list, i), ButtonEntry.len).read() as usize).sum::<usize>();
+    let rlens = (0..u64::from(nr))
+        .map(|i| text(inst, field!(button_at(radios, i), TaskDialogButton.button_text).read()).1)
         .sum::<usize>();
-    let blens = (0..total).map(|i| ptr::read_u64(list + 24 * i + 16) as usize).sum::<usize>();
-    let rlens = (0..u64::from(nr)).map(|i| text(inst, ptr::read_u64(radios + BUTTON_SIZE * i + 4)).1).sum::<usize>();
     let cap = 256 + lens + blens + rlens + 16 * (total as usize + nr as usize + 8);
     let Some(template) = HeapBlock::new_zeroed(2 * cap as u64) else { return E_OUTOFMEMORY };
     let tpl = template.addr();
     let mut wr = Writer { b: tpl, n: 0, cap };
     wr.dw(DIALOG_STYLE | if flags & TDF_CAN_BE_MINIMIZED != 0 { WS_MINIMIZEBOX } else { 0 });
     wr.dw(0);
-    let icon = main_icon(cfg, flags);
-    let get_text = |f: u64| text(inst, ptr::read_u64(cfg + f));
-    let present = |f: u64| get_text(f).1 != 0;
-    let has = |f: u64| u16::from(present(f));
-    let has_verify = present(C_VERIFICATION);
+    let icon = main_icon(c, flags);
+    let get_text = |f: GuestPtr<u64>| text(inst, f.read());
+    let present = |f: GuestPtr<u64>| get_text(f).1 != 0;
+    let has = |f: GuestPtr<u64>| u16::from(present(f));
+    let has_verify = present(field!(c, TaskDialogConfig.verification_text));
     let count = u16::from(icon != 0)
-        + has(C_INSTRUCTION)
-        + has(C_CONTENT)
-        + has(C_EXPANDED)
+        + has(field!(c, TaskDialogConfig.main_instruction))
+        + has(field!(c, TaskDialogConfig.content))
+        + has(field!(c, TaskDialogConfig.expanded_information))
         + nr as u16
         + u16::from(has_verify)
         + total as u16
-        + has(C_FOOTER);
+        + has(field!(c, TaskDialogConfig.footer));
     wr.w(count);
     for _ in 0..4 {
         wr.w(0);
@@ -444,7 +511,7 @@ pub extern "system" fn TaskDialogIndirect(cfg: u64, button_out: u64, radio_out: 
     wr.w(0);
     wr.w(0);
     // The caption: the title, else the program's file name.
-    let title = get_text(C_TITLE);
+    let title = get_text(field!(c, TaskDialogConfig.window_title));
     if title.1 != 0 {
         wr.text(title, false);
     } else {
@@ -461,7 +528,11 @@ pub extern "system" fn TaskDialogIndirect(cfg: u64, button_out: u64, radio_out: 
         wr.w(0);
         wr.w(0);
     }
-    for (f, id) in [(C_INSTRUCTION, ID_INSTRUCTION), (C_CONTENT, ID_CONTENT), (C_EXPANDED, ID_EXPANDED)] {
+    for (f, id) in [
+        (field!(c, TaskDialogConfig.main_instruction), ID_INSTRUCTION),
+        (field!(c, TaskDialogConfig.content), ID_CONTENT),
+        (field!(c, TaskDialogConfig.expanded_information), ID_EXPANDED),
+    ] {
         if present(f) {
             wr.item(WS_CHILD_VISIBLE | SS_NOPREFIX, id, CLASS_STATIC);
             wr.text(get_text(f), strip);
@@ -471,16 +542,16 @@ pub extern "system" fn TaskDialogIndirect(cfg: u64, button_out: u64, radio_out: 
     for i in 0..u64::from(nr) {
         let style = WS_CHILD_VISIBLE | WS_TABSTOP | BS_AUTORADIOBUTTON | if i == 0 { WS_GROUP } else { 0 };
         wr.item(style, RADIO_BASE + i as u16, CLASS_BUTTON);
-        wr.text(text(inst, ptr::read_u64(radios + BUTTON_SIZE * i + 4)), false);
+        wr.text(text(inst, field!(button_at(radios, i), TaskDialogButton.button_text).read()), false);
         wr.w(0);
     }
     if has_verify {
         wr.item(WS_CHILD_VISIBLE | WS_TABSTOP | WS_GROUP | BS_AUTOCHECKBOX, ID_VERIFY, CLASS_BUTTON);
-        wr.text(get_text(C_VERIFICATION), false);
+        wr.text(get_text(field!(c, TaskDialogConfig.verification_text)), false);
         wr.w(0);
     }
     // The default button: nDefaultButton when it is one, else the first.
-    let want = ptr::read_u32(cfg + C_DEFAULT_BUTTON);
+    let want = field!(c, TaskDialogConfig.default_button).read() as u32;
     let default = (0..total).find(|&i| want != 0 && ids(i) == want).unwrap_or(0);
     for i in 0..total {
         let mut style = WS_CHILD_VISIBLE | WS_TABSTOP | if i == 0 { WS_GROUP } else { 0 };
@@ -488,30 +559,41 @@ pub extern "system" fn TaskDialogIndirect(cfg: u64, button_out: u64, radio_out: 
             style |= BS_DEFPUSHBUTTON;
         }
         wr.item(style, BUTTON_BASE + i as u16, CLASS_BUTTON);
-        wr.text((ptr::read_u64(list + 24 * i + 8), ptr::read_u64(list + 24 * i + 16) as usize), false);
+        let e = entry(list, i);
+        wr.text((field!(e, ButtonEntry.text).read(), field!(e, ButtonEntry.len).read() as usize), false);
         wr.w(0);
     }
-    if present(C_FOOTER) {
+    if present(field!(c, TaskDialogConfig.footer)) {
         wr.item(WS_CHILD_VISIBLE | SS_NOPREFIX | WS_GROUP, ID_FOOTER, CLASS_STATIC);
-        wr.text(get_text(C_FOOTER), strip);
+        wr.text(get_text(field!(c, TaskDialogConfig.footer)), strip);
         wr.w(0);
     }
 
-    let mut st = [0u64; STATE_WORDS];
-    let s = ptr::addr_of(&mut st);
-    set(s, S_CONFIG, cfg);
-    set(s, S_FLAGS, u64::from(flags));
-    set(s, S_BUTTONS, total);
-    set(s, S_BUTTON_LIST, list);
-    set(s, S_RADIOS, u64::from(nr));
-    set(s, S_RADIO_LIST, rlist);
-    set(s, S_CANCEL, u64::from(cancel));
-    set(s, S_ICON, icon);
-    set(s, S_DEFAULT, default);
-    set(s, S_HAS_VERIFY, u64::from(has_verify));
-    set(s, S_VERIFY, u64::from(has_verify && flags & TDF_VERIFICATION_FLAG_CHECKED != 0));
+    // The state as before: these words, the others zero.
+    let mut st = TaskState {
+        config: cfg,
+        flags: u64::from(flags),
+        buttons: total,
+        button_list: list,
+        radios: u64::from(nr),
+        radio_list: rlist,
+        radio: 0,
+        verify: u64::from(has_verify && flags & TDF_VERIFICATION_FLAG_CHECKED != 0),
+        result: 0,
+        start: 0,
+        font: 0,
+        cancel: u64::from(cancel),
+        icon,
+        default_button: default,
+        has_verify: u64::from(has_verify),
+        ended: 0,
+    };
+    // Reached only through `s` from here on: the dialog procedure changes
+    // it while the dialog runs.
+    let s = St::of(&mut st);
     let p = dialog_proc as extern "system" fn(u64, u32, u64, u64) -> u64;
-    let r = im::DialogBoxIndirectParamW(inst, tpl, ptr::read_u64(cfg + C_PARENT), p as usize as u64, s);
+    let parent = field!(c, TaskDialogConfig.hwnd_parent).read();
+    let r = im::DialogBoxIndirectParamW(inst, tpl, parent, p as usize as u64, s.addr());
     let error = ptr::last_error();
     drop((template, buttons_block, radios_block));
     if r == -1 {
@@ -521,15 +603,15 @@ pub extern "system" fn TaskDialogIndirect(cfg: u64, button_out: u64, radio_out: 
         };
     }
     // A dialog ended by someone else's EndDialog answers its value.
-    let result = if get(s, S_ENDED) != 0 { get(s, S_RESULT) as u32 } else { r as u32 };
+    let result = if get!(s, ended) != 0 { get!(s, result) as u32 } else { r as u32 };
     if button_out != 0 {
         ptr::write_u32(button_out, result);
     }
     if radio_out != 0 {
-        ptr::write_u32(radio_out, get(s, S_RADIO) as u32);
+        ptr::write_u32(radio_out, get!(s, radio) as u32);
     }
     if verify_out != 0 {
-        ptr::write_u32(verify_out, get(s, S_VERIFY) as u32);
+        ptr::write_u32(verify_out, get!(s, verify) as u32);
     }
     S_OK
 }
@@ -549,49 +631,48 @@ pub extern "system" fn TaskDialog(
     icon: u64,
     button_out: u64,
 ) -> u32 {
-    let mut cfg = [0u8; CONFIG_SIZE as usize];
-    let mut put = |at: u64, v: u64, width: usize| {
-        let a = at as usize;
-        cfg[a..a + width].copy_from_slice(&v.to_le_bytes()[..width]);
+    // The same 160 bytes as before: these members, every other byte zero.
+    let mut cfg = TaskDialogConfig {
+        cb_size: CONFIG_SIZE,
+        hwnd_parent: owner,
+        hinstance: inst,
+        common_buttons: common,
+        window_title: title,
+        main_icon: icon,
+        main_instruction: instruction,
+        content,
+        ..TaskDialogConfig::default()
     };
-    put(0, u64::from(CONFIG_SIZE), 4);
-    put(C_PARENT, owner, 8);
-    put(C_INSTANCE, inst, 8);
-    put(C_COMMON, u64::from(common), 4);
-    put(C_TITLE, title, 8);
-    put(C_MAIN_ICON, icon, 8);
-    put(C_INSTRUCTION, instruction, 8);
-    put(C_CONTENT, content, 8);
-    TaskDialogIndirect(ptr::addr_of(&mut cfg), button_out, 0, 0)
+    TaskDialogIndirect(GuestPtr::of(&mut cfg).addr(), button_out, 0, 0)
 }
 
 // ------------------------------------------------------------ the dialog
 
-fn notify(h: u64, st: u64, n: u64, wp: u64, lp: u64) -> u64 {
-    let cfg = get(st, S_CONFIG);
-    let cb = ptr::read_u64(cfg + C_CALLBACK);
+fn notify(h: u64, st: St, n: u64, wp: u64, lp: u64) -> u64 {
+    let cfg = Cfg::new(get!(st, config));
+    let cb = field!(cfg, TaskDialogConfig.callback).read();
     if cb == 0 {
         return 0;
     }
-    ptr::call5(cb, h, n, wp, lp, ptr::read_u64(cfg + C_DATA))
+    ptr::call5(cb, h, n, wp, lp, field!(cfg, TaskDialogConfig.callback_data).read())
 }
 
-fn button_index(st: u64, id: u32) -> Option<u64> {
-    let list = get(st, S_BUTTON_LIST);
-    (0..get(st, S_BUTTONS)).find(|&i| ptr::read_u64(list + 24 * i) as u32 == id)
+fn button_index(st: St, id: u32) -> Option<u64> {
+    let list = get!(st, button_list);
+    (0..get!(st, buttons)).find(|&i| field!(entry(list, i), ButtonEntry.id).read() as u32 == id)
 }
 
-fn radio_index(st: u64, id: u32) -> Option<u64> {
-    let list = get(st, S_RADIO_LIST);
-    (0..get(st, S_RADIOS)).find(|&i| ptr::read_u64(list + 8 * i) as u32 == id)
+fn radio_index(st: St, id: u32) -> Option<u64> {
+    let list = get!(st, radio_list);
+    (0..get!(st, radios)).find(|&i| radio_at(list, i).read() as u32 == id)
 }
 
-fn end(h: u64, st: u64, id: u32) {
-    if get(st, S_ENDED) != 0 {
+fn end(h: u64, st: St, id: u32) {
+    if get!(st, ended) != 0 {
         return;
     }
-    set(st, S_ENDED, 1);
-    set(st, S_RESULT, u64::from(id));
+    set!(st, ended, 1);
+    set!(st, result, u64::from(id));
     im::KillTimer(h, TIMER_ID);
     im::EndDialog(h, i64::from(id));
 }
@@ -600,12 +681,12 @@ fn end(h: u64, st: u64, id: u32) {
 /// then the end unless the callback answers S_FALSE. IDCANCEL counts when
 /// the dialog may be cancelled; another id that is no button of the
 /// dialog, or a disabled button, does nothing.
-fn click(h: u64, st: u64, id: u32) {
+fn click(h: u64, st: St, id: u32) {
     let ok = match button_index(st, id) {
         Some(i) => im::IsWindowEnabled(im::GetDlgItem(h, i32::from(BUTTON_BASE + i as u16))) != 0,
-        None => id == IDCANCEL && get(st, S_CANCEL) != 0,
+        None => id == IDCANCEL && get!(st, cancel) != 0,
     };
-    if !ok || get(st, S_ENDED) != 0 {
+    if !ok || get!(st, ended) != 0 {
         return;
     }
     if notify(h, st, TDN_BUTTON_CLICKED, u64::from(id), 0) != S_FALSE {
@@ -613,21 +694,21 @@ fn click(h: u64, st: u64, id: u32) {
     }
 }
 
-fn select_radio(h: u64, st: u64, i: u64, notice: bool) {
-    let list = get(st, S_RADIO_LIST);
-    for j in 0..get(st, S_RADIOS) {
+fn select_radio(h: u64, st: St, i: u64, notice: bool) {
+    let list = get!(st, radio_list);
+    for j in 0..get!(st, radios) {
         im::SendMessageW(im::GetDlgItem(h, i32::from(RADIO_BASE + j as u16)), BM_SETCHECK, u64::from(j == i), 0);
     }
-    let id = ptr::read_u64(list + 8 * i);
-    set(st, S_RADIO, id);
+    let id = radio_at(list, i).read();
+    set!(st, radio, id);
     if notice {
         notify(h, st, TDN_RADIO_BUTTON_CLICKED, id, 0);
     }
 }
 
-fn set_verify(h: u64, st: u64, on: bool, notice: bool) {
+fn set_verify(h: u64, st: St, on: bool, notice: bool) {
     im::SendMessageW(im::GetDlgItem(h, i32::from(ID_VERIFY)), BM_SETCHECK, u64::from(on), 0);
-    set(st, S_VERIFY, u64::from(on));
+    set!(st, verify, u64::from(on));
     if notice {
         notify(h, st, TDN_VERIFICATION_CLICKED, u64::from(on), 0);
     }
@@ -665,9 +746,9 @@ fn label_width(hdc: u64, ctl: u64) -> i32 {
 /// radio buttons, the check box, the buttons right-aligned in a row (or
 /// command links one a row), the footer; the window centred on the parent
 /// (TDF_POSITION_RELATIVE_TO_WINDOW) or the work area.
-fn layout(h: u64, st: u64) {
-    let cfg = get(st, S_CONFIG);
-    let flags = get(st, S_FLAGS) as u32;
+fn layout(h: u64, st: St) {
+    let cfg = Cfg::new(get!(st, config));
+    let flags = get!(st, flags) as u32;
     let links = flags & (TDF_USE_COMMAND_LINKS | TDF_USE_COMMAND_LINKS_NO_ICON) != 0;
     let item = |id: u16| im::GetDlgItem(h, i32::from(id));
     let hdc = im::GetDC(h);
@@ -682,10 +763,10 @@ fn layout(h: u64, st: u64) {
     let mut work = [0i32; 4];
     im::SystemParametersInfoW(0x30, 0, ptr::addr_of(&mut work), 0);
     let (margin, gap) = (12, 8);
-    let icon = if get(st, S_ICON) != 0 { 32 } else { 0 };
+    let icon = if get!(st, icon) != 0 { 32 } else { 0 };
     let text_x = margin + if icon != 0 { icon + margin } else { 0 };
     // The buttons' widths.
-    let n = get(st, S_BUTTONS);
+    let n = get!(st, buttons);
     let mut widths = [0i32; 64];
     let mut row_w = 0;
     for i in 0..n {
@@ -699,7 +780,7 @@ fn layout(h: u64, st: u64) {
     // The text width: cxWidth (dialog units) when given, else the widest
     // line, from 260 to 460 pixels (within three fifths of the work area).
     let max_w = ((work[2] - work[0]) * 3 / 5).clamp(260, 460);
-    let given = ptr::read_u32(cfg + C_WIDTH) as i32;
+    let given = field!(cfg, TaskDialogConfig.cx_width).read() as i32;
     let mut text_w = if given > 0 {
         let mut r = [0i32, 0, given, 0];
         im::MapDialogRect(h, ptr::addr_of(&mut r));
@@ -730,7 +811,7 @@ fn layout(h: u64, st: u64) {
         }
     }
     y = y.max(margin + icon + gap);
-    for i in 0..get(st, S_RADIOS) {
+    for i in 0..get!(st, radios) {
         place(item(RADIO_BASE + i as u16), text_x, y, text_w, line + 4);
         y += line + 6;
     }
@@ -742,7 +823,7 @@ fn layout(h: u64, st: u64) {
         }
     }
     y += gap / 2;
-    if get(st, S_HAS_VERIFY) != 0 {
+    if get!(st, has_verify) != 0 {
         place(item(ID_VERIFY), margin, y, client_w - 2 * margin, line + 4);
         y += line + 4 + gap;
     }
@@ -772,7 +853,7 @@ fn layout(h: u64, st: u64) {
     let mut wr = [0i32, 0, client_w, y];
     im::AdjustWindowRectEx(ptr::addr_of(&mut wr), style, 0, ex);
     let (ww, wh) = (wr[2] - wr[0], wr[3] - wr[1]);
-    let parent = ptr::read_u64(cfg + C_PARENT);
+    let parent = field!(cfg, TaskDialogConfig.hwnd_parent).read();
     let mut area = work;
     if flags & TDF_POSITION_RELATIVE_TO_WINDOW != 0 && parent != 0 && im::IsWindowVisible(parent) != 0 {
         im::GetWindowRect(parent, ptr::addr_of(&mut area));
@@ -783,7 +864,7 @@ fn layout(h: u64, st: u64) {
 }
 
 /// The main instruction's font: the dialog's, a third larger.
-fn instruction_font(h: u64, st: u64) {
+fn instruction_font(h: u64, st: St) {
     let c = im::GetDlgItem(h, i32::from(ID_INSTRUCTION));
     let font = im::SendMessageW(h, WM_GETFONT, 0, 0);
     if c == 0 || font == 0 {
@@ -797,25 +878,25 @@ fn instruction_font(h: u64, st: u64) {
     lf[..4].copy_from_slice(&(height * 4 / 3).to_le_bytes());
     let big = im::CreateFontIndirectW(ptr::addr_of(&mut lf));
     if big != 0 {
-        set(st, S_FONT, big);
+        set!(st, font, big);
         im::SendMessageW(c, WM_SETFONT, big, 0);
     }
 }
 
-fn init(h: u64, st: u64) {
-    im::SetWindowLongPtrW(h, DWLP_USER, st);
-    let flags = get(st, S_FLAGS) as u32;
-    let cfg = get(st, S_CONFIG);
+fn init(h: u64, st: St) {
+    im::SetWindowLongPtrW(h, DWLP_USER, st.addr());
+    let flags = get!(st, flags) as u32;
+    let cfg = Cfg::new(get!(st, config));
     instruction_font(h, st);
-    let icon = get(st, S_ICON);
+    let icon = get!(st, icon);
     if icon != 0 {
         im::SendMessageW(im::GetDlgItem(h, i32::from(ID_ICON)), STM_SETICON, icon, 0);
     }
     // The default radio button: nDefaultRadioButton when it is one, else
     // the first unless TDF_NO_DEFAULT_RADIO_BUTTON (which leaves an
     // explicit default selected, as Wine 11.22 does; D434).
-    let nr = get(st, S_RADIOS);
-    let want = ptr::read_u32(cfg + C_DEFAULT_RADIO);
+    let nr = get!(st, radios);
+    let want = field!(cfg, TaskDialogConfig.default_radio_button).read() as u32;
     let default_radio = match radio_index(st, want).filter(|_| want != 0) {
         Some(i) => Some(i),
         None if flags & TDF_NO_DEFAULT_RADIO_BUTTON == 0 && nr != 0 => Some(0),
@@ -824,18 +905,18 @@ fn init(h: u64, st: u64) {
     if let Some(i) = default_radio {
         select_radio(h, st, i, false);
     }
-    if get(st, S_HAS_VERIFY) != 0 {
-        set_verify(h, st, get(st, S_VERIFY) != 0, false);
+    if get!(st, has_verify) != 0 {
+        set_verify(h, st, get!(st, verify) != 0, false);
     }
-    if get(st, S_CANCEL) == 0 {
+    if get!(st, cancel) == 0 {
         // No cancel: the close command is greyed (SC_CLOSE, MF_GRAYED).
         im::EnableMenuItem(im::GetSystemMenu(h, 0), 0xF060, 1);
     }
     layout(h, st);
-    let def = BUTTON_BASE + get(st, S_DEFAULT) as u16;
+    let def = BUTTON_BASE + get!(st, default_button) as u16;
     im::SendMessageW(h, DM_SETDEFID, u64::from(def), 0);
     im::SendMessageW(h, WM_NEXTDLGCTL, im::GetDlgItem(h, i32::from(def)), 1);
-    set(st, S_START, u64::from(im::GetTickCount()));
+    set!(st, start, u64::from(im::GetTickCount()));
     if flags & TDF_CALLBACK_TIMER != 0 {
         im::SetTimer(h, TIMER_ID, 200, 0);
     }
@@ -844,8 +925,8 @@ fn init(h: u64, st: u64) {
     // The default radio button announced after TDN_CREATED, as Wine 11.22
     // does (D434), unless the dialog ended or another one was chosen.
     if let Some(i) = default_radio {
-        let id = ptr::read_u64(get(st, S_RADIO_LIST) + 8 * i);
-        if get(st, S_ENDED) == 0 && get(st, S_RADIO) == id {
+        let id = radio_at(get!(st, radio_list), i).read();
+        if get!(st, ended) == 0 && get!(st, radio) == id {
             notify(h, st, TDN_RADIO_BUTTON_CLICKED, id, 0);
         }
     }
@@ -853,7 +934,7 @@ fn init(h: u64, st: u64) {
 
 /// TDM_SET_ELEMENT_TEXT and TDM_UPDATE_ELEMENT_TEXT: the element's new
 /// text (a pointer or a string resource id); SET lays the dialog out again.
-fn element_text(h: u64, st: u64, element: u64, value: u64, relayout: bool) {
+fn element_text(h: u64, st: St, element: u64, value: u64, relayout: bool) {
     let id = match element {
         0 => ID_CONTENT,
         1 => ID_EXPANDED,
@@ -865,7 +946,7 @@ fn element_text(h: u64, st: u64, element: u64, value: u64, relayout: bool) {
     if c == 0 {
         return;
     }
-    let inst = ptr::read_u64(get(st, S_CONFIG) + C_INSTANCE);
+    let inst = field!(Cfg::new(get!(st, config)), TaskDialogConfig.hinstance).read();
     let (p, len) = text(inst, value);
     let Some(text) = HeapBlock::new_zeroed(2 * len as u64 + 2) else { return };
     if len != 0 {
@@ -879,7 +960,7 @@ fn element_text(h: u64, st: u64, element: u64, value: u64, relayout: bool) {
     }
 }
 
-fn message(h: u64, st: u64, m: u32, wp: u64, lp: u64) -> bool {
+fn message(h: u64, st: St, m: u32, wp: u64, lp: u64) -> bool {
     match m {
         TDM_CLICK_BUTTON => click(h, st, wp as u32),
         TDM_CLICK_RADIO_BUTTON => {
@@ -888,7 +969,7 @@ fn message(h: u64, st: u64, m: u32, wp: u64, lp: u64) -> bool {
             }
         }
         TDM_CLICK_VERIFICATION => {
-            if get(st, S_HAS_VERIFY) != 0 {
+            if get!(st, has_verify) != 0 {
                 set_verify(h, st, wp != 0, true);
                 if lp != 0 {
                     im::SendMessageW(h, WM_NEXTDLGCTL, im::GetDlgItem(h, i32::from(ID_VERIFY)), 1);
@@ -910,8 +991,8 @@ fn message(h: u64, st: u64, m: u32, wp: u64, lp: u64) -> bool {
         TDM_UPDATE_ICON => {
             if wp == 0 {
                 let c = im::GetDlgItem(h, i32::from(ID_ICON));
-                let inst = ptr::read_u64(get(st, S_CONFIG) + C_INSTANCE);
-                let icon = icon_of(inst, lp, get(st, S_FLAGS) as u32 & TDF_USE_HICON_MAIN != 0);
+                let inst = field!(Cfg::new(get!(st, config)), TaskDialogConfig.hinstance).read();
+                let icon = icon_of(inst, lp, get!(st, flags) as u32 & TDF_USE_HICON_MAIN != 0);
                 if c != 0 {
                     im::SendMessageW(c, STM_SETICON, icon, 0);
                 }
@@ -931,11 +1012,11 @@ fn message(h: u64, st: u64, m: u32, wp: u64, lp: u64) -> bool {
 /// The task dialog's dialog procedure.
 extern "system" fn dialog_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
     if m == WM_INITDIALOG {
-        init(h, lp);
+        init(h, St::new(lp));
         return 0;
     }
-    let st = im::GetWindowLongPtrW(h, DWLP_USER);
-    if st == 0 {
+    let st = St::new(im::GetWindowLongPtrW(h, DWLP_USER));
+    if st.is_null() {
         return 0;
     }
     match m {
@@ -945,23 +1026,23 @@ extern "system" fn dialog_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             if id == IDCANCEL as u16 {
                 // Escape, Alt+F4 and the close box.
                 click(h, st, IDCANCEL);
-            } else if (BUTTON_BASE..BUTTON_BASE + get(st, S_BUTTONS) as u16).contains(&id) {
-                let list = get(st, S_BUTTON_LIST);
-                click(h, st, ptr::read_u64(list + 24 * u64::from(id - BUTTON_BASE)) as u32);
-            } else if (RADIO_BASE..RADIO_BASE + get(st, S_RADIOS) as u16).contains(&id) && code == BN_CLICKED {
+            } else if (BUTTON_BASE..BUTTON_BASE + get!(st, buttons) as u16).contains(&id) {
+                let list = get!(st, button_list);
+                click(h, st, field!(entry(list, u64::from(id - BUTTON_BASE)), ButtonEntry.id).read() as u32);
+            } else if (RADIO_BASE..RADIO_BASE + get!(st, radios) as u16).contains(&id) && code == BN_CLICKED {
                 select_radio(h, st, u64::from(id - RADIO_BASE), true);
             } else if id == ID_VERIFY && code == BN_CLICKED {
                 let on = im::SendMessageW(im::GetDlgItem(h, i32::from(ID_VERIFY)), BM_GETCHECK, 0, 0) != 0;
-                set(st, S_VERIFY, u64::from(on));
+                set!(st, verify, u64::from(on));
                 notify(h, st, TDN_VERIFICATION_CLICKED, u64::from(on), 0);
             }
             1
         }
         WM_TIMER if wp == TIMER_ID => {
             let now = im::GetTickCount();
-            let elapsed = now.wrapping_sub(get(st, S_START) as u32);
+            let elapsed = now.wrapping_sub(get!(st, start) as u32);
             if notify(h, st, TDN_TIMER, u64::from(elapsed), 0) == S_FALSE {
-                set(st, S_START, u64::from(now));
+                set!(st, start, u64::from(now));
             }
             1
         }
@@ -978,10 +1059,10 @@ extern "system" fn dialog_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
         WM_DESTROY => {
             im::KillTimer(h, TIMER_ID);
             notify(h, st, TDN_DESTROYED, 0, 0);
-            let font = get(st, S_FONT);
+            let font = get!(st, font);
             if font != 0 {
                 im::DeleteObject(font);
-                set(st, S_FONT, 0);
+                set!(st, font, 0);
             }
             0
         }
