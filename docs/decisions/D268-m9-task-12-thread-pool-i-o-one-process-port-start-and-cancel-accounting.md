@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-12
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D691
 - **Superseded by:** —
 
 **Scope.** Task 12 item 4: ntdll's `TpAllocIoCompletion`,

@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-678 entries: 667 active, 11 superseded.
+679 entries: 668 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -292,7 +292,7 @@ is in `claude.md`, section "Decisions".
 | D265 | M9 Task 10 reopens for the guarded-copy defect and closes again on a faulting-target host test and the guest run | active | M9 | — | — | [D265-m9-task-10-reopens-for-the-guarded-copy-defect-and-closes-again-on-a-host-test-and-the-guest-run.md](D265-m9-task-10-reopens-for-the-guarded-copy-defect-and-closes-again-on-a-host-test-and-the-guest-run.md) |
 | D266 | M9 Task 11 closes; the guest pipe traffic of the m9_uring family moves to Task 15 | active | M9 | — | — | [D266-m9-task-11-closes-and-the-guest-pipe-traffic-of-m9-uring-moves-to-task-15.md](D266-m9-task-11-closes-and-the-guest-pipe-traffic-of-m9-uring-moves-to-task-15.md) |
 | D267 | M9 Task 12: NT completion ports, file association, packets and the Win32 IOCP functions | active | M9 | D269 | — | [D267-m9-task-12-nt-completion-ports-file-association-packets-and-the-win32-iocp-functions.md](D267-m9-task-12-nt-completion-ports-file-association-packets-and-the-win32-iocp-functions.md) |
-| D268 | M9 Task 12: thread-pool I/O, one process port, start and cancel accounting | active | M9 | — | — | [D268-m9-task-12-thread-pool-i-o-one-process-port-start-and-cancel-accounting.md](D268-m9-task-12-thread-pool-i-o-one-process-port-start-and-cancel-accounting.md) |
+| D268 | M9 Task 12: thread-pool I/O, one process port, start and cancel accounting | active | M9 | D691 | — | [D268-m9-task-12-thread-pool-i-o-one-process-port-start-and-cancel-accounting.md](D268-m9-task-12-thread-pool-i-o-one-process-port-start-and-cancel-accounting.md) |
 | D269 | M9 Task 12: native evidence: an associated file refuses an APC routine, and a synchronous file refuses a port (amends D267) | active | M9 | — | — | [D269-m9-task-12-native-evidence-an-associated-file-refuses-an-apc-routine-and-a-synchronous-file-refuses-a-port-amends-d267.md](D269-m9-task-12-native-evidence-an-associated-file-refuses-an-apc-routine-and-a-synchronous-file-refuses-a-port-amends-d267.md) |
 | D270 | M9 Task 12: the remaining limitations are closed as bounded or not needed; SuspendThread's effect on the active count is observed natively | active | M9 | — | — | [D270-m9-task-12-limitations-closed-as-bounded-or-not-needed-and-a-native-suspend-check.md](D270-m9-task-12-limitations-closed-as-bounded-or-not-needed-and-a-native-suspend-check.md) |
 | D271 | M9 Task 13: the application-child bootstrap protocol and the handle transfer ABI | active | M9 | D274, D275, D276, D282, D328 | — | [D271-m9-task-13-child-bootstrap-protocol-and-the-handle-transfer-abi.md](D271-m9-task-13-child-bootstrap-protocol-and-the-handle-transfer-abi.md) |
@@ -703,5 +703,6 @@ is in `claude.md`, section "Decisions".
 | D688 | Typed guest memory: the rules of step 7, in guest-dlls and crates (amends D682) | active | M9 | — | — | [D688-typed-guest-memory-the-rules-of-step-7-in-guest-dlls-and-crates.md](D688-typed-guest-memory-the-rules-of-step-7-in-guest-dlls-and-crates.md) |
 | D689 | Typed guest memory for activation contexts and thread start: layouts, readers, guards and unsafe sites | active | M9 | — | — | [D689-typed-guest-memory-for-activation-contexts-and-thread-start-layouts-readers-guards-and-unsafe-sites.md](D689-typed-guest-memory-for-activation-contexts-and-thread-start-layouts-readers-guards-and-unsafe-sites.md) |
 | D690 | Typed guest memory for C++ EH: the vcruntime thread block, consolidation parameters and catch records (amends D168) | active | M9 | — | — | [D690-typed-guest-memory-for-c-eh-the-vcruntime-thread-block-consolidation-parameters-and-catch-records.md](D690-typed-guest-memory-for-c-eh-the-vcruntime-thread-block-consolidation-parameters-and-catch-records.md) |
+| D691 | Typed guest memory for the thread pool: the pool object and its kernelbase word (amends D268) | active | M9 | — | — | [D691-typed-guest-memory-for-the-thread-pool-the-pool-object-and-its-kernelbase-word.md](D691-typed-guest-memory-for-the-thread-pool-the-pool-object-and-its-kernelbase-word.md) |
 
 <!-- index:end -->
