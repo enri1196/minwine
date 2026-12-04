@@ -1,13 +1,20 @@
 //! BSTRs (D321, run r5's bstr family): process-heap blocks in
-//! `com::bstr`'s layout, the length 4 bytes before the string.
+//! `com::bstr`'s layout, the length in the [`Header`] before the string
+//! (D693).
 
-use com::bstr::{HEADER, block_size};
-use guest_common::ptr::{self, read_u32, read_u64, write_u32, write_u64};
+use com::bstr::{HEADER, Header, block_size};
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr, GuestSlice, read_u64, write_u64};
 
 use crate::imports as k;
 
 fn heap() -> u64 {
     k::GetProcessHeap()
+}
+
+/// The header before the BSTR `p`.
+fn header(p: u64) -> GuestPtr<Header> {
+    GuestPtr::new(p - HEADER)
 }
 
 /// A BSTR of `bytes` bytes copied from `src` (`copy` of them; 0 copies
@@ -18,12 +25,13 @@ pub fn make(src: u64, bytes: u64, copy: u64) -> u64 {
     if b == 0 {
         return 0;
     }
-    write_u32(b + 4, bytes as u32);
+    field!(GuestPtr::<Header>::new(b), Header.byte_len).write(bytes as u32);
     let p = b + HEADER;
     if src != 0 && copy > 0 {
         ptr::copy(p, src, copy.min(bytes));
     }
-    ptr::write_u16(p + bytes, 0);
+    // The NUL unit after the string's bytes (an odd count leaves it odd).
+    GuestPtr::<u8>::new(p).add(bytes as usize).cast::<u16>().write(0);
     p
 }
 
@@ -34,7 +42,7 @@ pub fn free(p: u64) {
 }
 
 pub fn byte_len(p: u64) -> u32 {
-    if p == 0 { 0 } else { read_u32(p - 4) }
+    if p == 0 { 0 } else { field!(header(p), Header.byte_len).read() }
 }
 
 /// A copy of BSTR `p` (NULL stays NULL).
@@ -50,9 +58,7 @@ pub fn dup(p: u64) -> u64 {
 pub fn of_units(s: &[u16]) -> u64 {
     let p = make(0, 2 * s.len() as u64, 0);
     if p != 0 {
-        for (i, &u) in s.iter().enumerate() {
-            ptr::write_u16(p + 2 * i as u64, u);
-        }
+        GuestSlice::new(GuestPtr::<u16>::new(p), s.len()).copy_from(s);
     }
     p
 }

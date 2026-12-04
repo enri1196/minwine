@@ -1,0 +1,181 @@
+//! The OLE and OLE Automation structures (D688 rule 5): `oaidl.h`
+//! (`SAFEARRAY`, `SAFEARRAYBOUND`, `VARIANT`), `unknwn.h` (`IUnknown`'s
+//! vtable), on x64, and the 16 bytes oleaut32 keeps before a SAFEARRAY
+//! descriptor, which no header declares (D693).
+//!
+//! Each size and offset is a literal from the SDK header, cross-checked
+//! against the offsets minwine's code read and wrote by hand before (named
+//! at each struct).
+//!
+//! Padding (rule 10): an x64 hole is a named field (`_pad*`), and each
+//! struct asserts that its fields add up to its size.
+//!
+//! A COM vtable is a struct of method addresses in slot order, the
+//! interface it derives from first (`unknown`): code reads a method's
+//! address by its name, through guest-common's `vtbl` and `field!`, never
+//! by a slot number.
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding)]
+    /// `SAFEARRAYBOUND` (`oaidl.h`): one dimension's element count and lower
+    /// bound. Before: oleaut32 `safearray.rs` `bound()` and `descriptor`
+    /// (`b`, `b + 4`), `SafeArrayCreate`'s reads of the caller's array.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SafeArrayBound {
+        /// `cElements`.
+        pub elements: u32 = 0,
+        /// `lLbound`.
+        pub lbound: i32 = 4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding)]
+    /// `SAFEARRAY` (`oaidl.h`) with its first bound: the descriptor holds
+    /// `cDims` bounds from `rgsabound` on, the last dimension first (D321),
+    /// so its size is 24 + 8 * `cDims` (`descriptor_size`). Before: oleaut32
+    /// `safearray.rs`'s `DIMS` 0, `FEATURES` 2, `ELEMSIZE` 4, `LOCKS` 8,
+    /// `DATA` 16 and `BOUNDS` 24.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SafeArray {
+        /// `cDims`.
+        pub dims: u16 = 0,
+        /// `fFeatures` (`FADF_*`).
+        pub features: u16 = 2,
+        /// `cbElements`: one element's size.
+        pub element_size: u32 = 4,
+        /// `cLocks`.
+        pub locks: u32 = 8,
+        /// The hole before `pvData`; zero in what oleaut32 makes (its
+        /// block is allocated zeroed).
+        pub _pad0: u32 = 12,
+        /// `pvData`.
+        pub data: u64 = 16,
+        /// `rgsabound`: the first of `cDims` bounds.
+        pub bounds: [SafeArrayBound; 1] = 24,
+    }
+}
+
+impl SafeArray {
+    /// The bytes of a descriptor of `dims` dimensions: the struct up to
+    /// `rgsabound`, then one `SAFEARRAYBOUND` each.
+    pub const fn descriptor_size(dims: u32) -> u64 {
+        core::mem::offset_of!(SafeArray, bounds) as u64 + dims as u64 * core::mem::size_of::<SafeArrayBound>() as u64
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding)]
+    /// The 16 bytes oleaut32 keeps right before a SAFEARRAY descriptor, in
+    /// the same heap block (D321, D693). No SDK header declares it; its
+    /// layout is Windows' as run r5 shows it, and programs read it at
+    /// `psa - 4`. Which arm it holds follows the descriptor's `fFeatures`:
+    /// - `FADF_HAVEVARTYPE`: `vartype`, the `VARTYPE` as a `DWORD` at
+    ///   `psa - 4` (r5 `safearray-vector-i4 ... vt-before=3`), with the 12
+    ///   bytes before it zero;
+    /// - `FADF_HAVEIID`: the interface's IID in all 16 bytes, from
+    ///   `psa - 16` ([`of_iid`](Self::of_iid)), so `vartype` holds the IID's
+    ///   last four bytes.
+    ///
+    /// Before: oleaut32 `safearray.rs`'s `PRE` (16), the IID's 16 byte
+    /// writes at the block and the `VARTYPE` at `psa - 4`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SafeArrayPrefix {
+        /// Zero, or the IID's first 12 bytes.
+        pub iid_head: [u8; 12] = 0,
+        /// The `VARTYPE`, or the IID's last 4 bytes.
+        pub vartype: u32 = 12,
+    }
+}
+
+impl SafeArrayPrefix {
+    /// The `FADF_HAVEIID` arm: the IID's 16 bytes in order.
+    pub fn of_iid(iid: [u8; 16]) -> SafeArrayPrefix {
+        let mut iid_head = [0u8; 12];
+        iid_head.copy_from_slice(&iid[..12]);
+        SafeArrayPrefix { iid_head, vartype: u32::from_le_bytes([iid[12], iid[13], iid[14], iid[15]]) }
+    }
+
+    /// The IID the `FADF_HAVEIID` arm holds.
+    pub fn iid(&self) -> [u8; 16] {
+        let mut iid = [0u8; 16];
+        iid[..12].copy_from_slice(&self.iid_head);
+        iid[12..].copy_from_slice(&self.vartype.to_le_bytes());
+        iid
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding)]
+    /// `VARIANT` (`oaidl.h`): `vt`, three reserved words, then the 16-byte
+    /// union, as its two quadwords. `value` is every arm that fits in 8
+    /// bytes (the scalars, `bstrVal`, `punkVal`, `pdispVal`, `parray`,
+    /// `byref` and `BRECORD.pvRecord`); `record_info` is
+    /// `BRECORD.pRecInfo`. `DECIMAL` (`decVal`) covers the whole 24 bytes,
+    /// `vt` included, and is not read here. 8-aligned as the SDK's (the
+    /// union holds pointers and `LONGLONG`). Before: oleaut32 `variant.rs`'s
+    /// `VALUE` (8), `SIZE` (24) and the `pRecInfo` literal 16.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Variant {
+        pub vt: u16 = 0,
+        /// `wReserved1` to `wReserved3`, kept as the program wrote them.
+        pub reserved: [u16; 3] = 2,
+        /// The union's first 8 bytes: the value or the pointer.
+        pub value: u64 = 8,
+        /// The union's last 8 bytes: `BRECORD.pRecInfo`.
+        pub record_info: u64 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding)]
+    /// `IUnknownVtbl` (`unknwn.h`): the three methods every COM interface's
+    /// vtable starts with. Before: `read_u64(vtable + 8 * slot)` with slots
+    /// 0 to 2 (oleaut32 `variant.rs` `add_ref`/`release`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IUnknownVtbl {
+        pub query_interface: u64 = 0,
+        pub add_ref: u64 = 8,
+        pub release: u64 = 16,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::abi::Plain;
+
+    #[test]
+    fn a_descriptor_has_one_bound_per_dimension() {
+        assert_eq!(SafeArray::descriptor_size(1), 32);
+        assert_eq!(SafeArray::descriptor_size(2), 40);
+        assert_eq!(SafeArray::descriptor_size(64), 24 + 8 * 64);
+    }
+
+    #[test]
+    fn the_prefix_keeps_the_vartype_in_its_last_dword_and_the_iid_in_order() {
+        let mut b = [0xAAu8; 16];
+        SafeArrayPrefix { vartype: 3, ..Default::default() }.write_to(&mut b);
+        assert_eq!(b, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0]);
+        let iid: [u8; 16] = core::array::from_fn(|i| i as u8 + 1);
+        let p = SafeArrayPrefix::of_iid(iid);
+        p.write_to(&mut b);
+        assert_eq!(b, iid);
+        assert_eq!(p.iid(), iid);
+    }
+
+    #[test]
+    fn a_variant_keeps_its_value_and_record_info_at_8_and_16() {
+        let v = Variant { vt: 36, value: 0x1122, record_info: 0x3344, ..Default::default() };
+        let mut b = [0u8; 24];
+        v.write_to(&mut b);
+        assert_eq!(&b[..2], &[36, 0]);
+        assert_eq!(&b[8..10], &[0x22, 0x11]);
+        assert_eq!(&b[16..18], &[0x44, 0x33]);
+    }
+}

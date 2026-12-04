@@ -1,14 +1,19 @@
 //! SAFEARRAYs (D321, run r5's safearray family).
 //!
-//! A descriptor (`cDims`, `fFeatures`, `cbElements`, `cLocks`, `pvData`,
-//! then the bounds, the last dimension first) is preceded by 16 bytes that
-//! hold the `VARTYPE` (at -4) or the IID (at -16). `SafeArrayCreateVector`
-//! puts the data in the same block (`FADF_CREATEVECTOR`); otherwise it is
-//! a block of its own.
+//! A descriptor (`SafeArray`: `cDims`, `fFeatures`, `cbElements`,
+//! `cLocks`, `pvData`, then the bounds, the last dimension first) is
+//! preceded by a `SafeArrayPrefix` (D693), 16 bytes that hold the
+//! `VARTYPE` (at -4) or the IID (at -16). `SafeArrayCreateVector` puts the
+//! data in the same block (`FADF_CREATEVECTOR`); otherwise it is a block
+//! of its own.
+
+use core::mem::size_of;
 
 use com::hr;
 use com::variant::vt;
-use guest_common::ptr::{self, read_u16, read_u32, read_u64, write_u16, write_u32, write_u64};
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr, read_u64, write_u16, write_u32, write_u64};
+use nt_types::abi::{SafeArray, SafeArrayBound, SafeArrayPrefix};
 
 use crate::bstr;
 use crate::imports::HeapBlock;
@@ -22,13 +27,8 @@ const FADF_DISPATCH: u16 = 0x400;
 const FADF_VARIANT: u16 = 0x800;
 const FADF_CREATEVECTOR: u16 = 0x2000;
 
-const PRE: u64 = 16;
-const DIMS: u64 = 0;
-const FEATURES: u64 = 2;
-const ELEMSIZE: u64 = 4;
-const LOCKS: u64 = 8;
-const DATA: u64 = 16;
-const BOUNDS: u64 = 24;
+/// The prefix's bytes before the descriptor (D693).
+const PRE: u64 = size_of::<SafeArrayPrefix>() as u64;
 
 const IID_IUNKNOWN: [u8; 16] = com::guid::IID_IUNKNOWN;
 const IID_IDISPATCH: [u8; 16] = com::guid::ole(0x0002_0400);
@@ -46,22 +46,41 @@ fn layout(t: u16) -> Option<(u32, u16)> {
     })
 }
 
+/// The descriptor at `psa`.
+fn sa(psa: u64) -> GuestPtr<SafeArray> {
+    GuestPtr::new(psa)
+}
+
+/// The prefix before the descriptor at `psa`.
+fn prefix(psa: u64) -> GuestPtr<SafeArrayPrefix> {
+    GuestPtr::new(psa - PRE)
+}
+
 fn dims(psa: u64) -> u32 {
-    u32::from(read_u16(psa + DIMS))
+    u32::from(field!(sa(psa), SafeArray.dims).read())
 }
 
 fn features(psa: u64) -> u16 {
-    read_u16(psa + FEATURES)
+    field!(sa(psa), SafeArray.features).read()
 }
 
 fn elem_size(psa: u64) -> u64 {
-    u64::from(read_u32(psa + ELEMSIZE))
+    u64::from(field!(sa(psa), SafeArray.element_size).read())
 }
 
-/// Bound `i` as stored (the last dimension is stored first): (count, lbound).
+fn data(psa: u64) -> u64 {
+    field!(sa(psa), SafeArray.data).read()
+}
+
+/// Bound `i` as stored (the last dimension is stored first).
+fn bound_at(psa: u64, i: u32) -> GuestPtr<SafeArrayBound> {
+    field!(sa(psa), SafeArray.bounds).cast::<SafeArrayBound>().add(i as usize)
+}
+
+/// Bound `i` as stored: (count, lbound).
 fn bound(psa: u64, i: u32) -> (u32, i32) {
-    let b = psa + BOUNDS + 8 * u64::from(i);
-    (read_u32(b), read_u32(b + 4) as i32)
+    let b = bound_at(psa, i).read();
+    (b.elements, b.lbound)
 }
 
 fn count(psa: u64) -> u64 {
@@ -73,37 +92,34 @@ fn count(psa: u64) -> u64 {
 fn descriptor(t: u16, n: u32, bounds: &[(u32, i32)], inline: bool) -> u64 {
     let Some((size, flags)) = layout(t) else { return 0 };
     let total: u64 = bounds.iter().fold(1u64, |a, b| a.saturating_mul(u64::from(b.0)));
-    let desc = BOUNDS + 8 * u64::from(n);
+    let desc = SafeArray::descriptor_size(n);
     let data = if inline { total.saturating_mul(u64::from(size)) } else { 0 };
     let Some(owner) = HeapBlock::new_zeroed(PRE + desc + data) else {
         return 0;
     };
     let block = owner.addr();
     let psa = block + PRE;
-    write_u16(psa + DIMS, n as u16);
-    write_u16(psa + FEATURES, flags | if inline { FADF_CREATEVECTOR } else { 0 });
-    write_u32(psa + ELEMSIZE, size);
+    let a = sa(psa);
+    field!(a, SafeArray.dims).write(n as u16);
+    field!(a, SafeArray.features).write(flags | if inline { FADF_CREATEVECTOR } else { 0 });
+    field!(a, SafeArray.element_size).write(size);
     for (i, &(c, lb)) in bounds.iter().rev().enumerate() {
-        let b = psa + BOUNDS + 8 * i as u64;
-        write_u32(b, c);
-        write_u32(b + 4, lb as u32);
+        bound_at(psa, i as u32).write(SafeArrayBound { elements: c, lbound: lb });
     }
     if flags & FADF_HAVEIID != 0 {
         let iid = if t == vt::DISPATCH { IID_IDISPATCH } else { IID_IUNKNOWN };
-        for (i, &x) in iid.iter().enumerate() {
-            ptr::write_u8(block + i as u64, x);
-        }
+        prefix(psa).write(SafeArrayPrefix::of_iid(iid));
     } else {
-        write_u32(psa - 4, u32::from(t));
+        field!(prefix(psa), SafeArrayPrefix.vartype).write(u32::from(t));
     }
     if inline {
-        write_u64(psa + DATA, psa + desc);
+        field!(a, SafeArray.data).write(psa + desc);
     } else {
         let Some(d) = HeapBlock::new_zeroed(total.saturating_mul(u64::from(size)).max(1)) else {
             return 0;
         };
         // The array's until `SafeArrayDestroy`.
-        write_u64(psa + DATA, d.into_raw());
+        field!(a, SafeArray.data).write(d.into_raw());
     }
     // The caller's until `SafeArrayDestroy`.
     owner.into_raw() + PRE
@@ -114,10 +130,11 @@ pub extern "system" fn SafeArrayCreate(t: u16, n: u32, bounds: u64) -> u64 {
     if n == 0 || bounds == 0 || n > 64 || matches!(t, vt::EMPTY | vt::NULL) {
         return 0;
     }
+    let given = GuestPtr::<SafeArrayBound>::new(bounds);
     let mut b = [(0u32, 0i32); 64];
     for (i, slot) in b.iter_mut().take(n as usize).enumerate() {
-        let p = bounds + 8 * i as u64;
-        *slot = (read_u32(p), read_u32(p + 4) as i32);
+        let g = given.add(i).read();
+        *slot = (g.elements, g.lbound);
     }
     descriptor(t, n, &b[..n as usize], false)
 }
@@ -138,7 +155,7 @@ fn element(psa: u64, indices: u64) -> Result<u64, u32> {
     let mut stride: u64 = 1;
     for i in 0..n {
         let (c, lb) = bound(psa, n - 1 - i);
-        let idx = read_u32(indices + 4 * u64::from(i)) as i32;
+        let idx = GuestPtr::<i32>::new(indices).add(i as usize).read();
         let rel = i64::from(idx) - i64::from(lb);
         if rel < 0 || rel >= i64::from(c) {
             return Err(hr::DISP_E_BADINDEX);
@@ -146,7 +163,7 @@ fn element(psa: u64, indices: u64) -> Result<u64, u32> {
         off += rel as u64 * stride;
         stride = stride.saturating_mul(u64::from(c));
     }
-    Ok(read_u64(psa + DATA) + off * elem_size(psa))
+    Ok(data(psa) + off * elem_size(psa))
 }
 
 /// `HRESULT SafeArrayPutElement(SAFEARRAY *psa, LONG *rgIndices, void *pv)`
@@ -222,7 +239,7 @@ pub extern "system" fn SafeArrayGetDim(psa: u64) -> u32 {
 
 /// `UINT SafeArrayGetElemsize(SAFEARRAY *psa)`
 pub extern "system" fn SafeArrayGetElemsize(psa: u64) -> u32 {
-    if psa == 0 { 0 } else { read_u32(psa + ELEMSIZE) }
+    if psa == 0 { 0 } else { field!(sa(psa), SafeArray.element_size).read() }
 }
 
 fn bound_of(psa: u64, n: u32, out: u64, upper: bool) -> u32 {
@@ -256,7 +273,7 @@ pub extern "system" fn SafeArrayGetVartype(psa: u64, out: u64) -> u32 {
     }
     let f = features(psa);
     let t = if f & FADF_HAVEVARTYPE != 0 {
-        read_u32(psa - 4) as u16
+        field!(prefix(psa), SafeArrayPrefix.vartype).read() as u16
     } else if f & FADF_DISPATCH != 0 {
         vt::DISPATCH
     } else if f & FADF_UNKNOWN != 0 {
@@ -273,11 +290,12 @@ pub extern "system" fn SafeArrayLock(psa: u64) -> u32 {
     if psa == 0 {
         return hr::E_INVALIDARG;
     }
-    let n = read_u32(psa + LOCKS);
+    let locks = field!(sa(psa), SafeArray.locks);
+    let n = locks.read();
     if n == u32::MAX {
         return hr::E_UNEXPECTED;
     }
-    write_u32(psa + LOCKS, n + 1);
+    locks.write(n + 1);
     hr::S_OK
 }
 
@@ -287,11 +305,12 @@ pub extern "system" fn SafeArrayUnlock(psa: u64) -> u32 {
     if psa == 0 {
         return hr::E_INVALIDARG;
     }
-    let n = read_u32(psa + LOCKS);
+    let locks = field!(sa(psa), SafeArray.locks);
+    let n = locks.read();
     if n == 0 {
         return hr::E_UNEXPECTED;
     }
-    write_u32(psa + LOCKS, n - 1);
+    locks.write(n - 1);
     hr::S_OK
 }
 
@@ -302,7 +321,7 @@ pub extern "system" fn SafeArrayAccessData(psa: u64, out: u64) -> u32 {
     }
     let r = SafeArrayLock(psa);
     if r == hr::S_OK {
-        write_u64(out, read_u64(psa + DATA));
+        write_u64(out, data(psa));
     }
     r
 }
@@ -315,7 +334,7 @@ pub extern "system" fn SafeArrayUnaccessData(psa: u64) -> u32 {
 /// Free each element's resources.
 fn clear_elements(psa: u64) {
     let f = features(psa);
-    let data = read_u64(psa + DATA);
+    let data = data(psa);
     let size = elem_size(psa);
     for i in 0..count(psa) {
         let at = data + i * size;
@@ -339,12 +358,12 @@ pub extern "system" fn SafeArrayDestroy(psa: u64) -> u32 {
     if psa == 0 {
         return hr::S_OK;
     }
-    if read_u32(psa + LOCKS) != 0 {
+    if field!(sa(psa), SafeArray.locks).read() != 0 {
         return hr::DISP_E_ARRAYISLOCKED;
     }
     clear_elements(psa);
     if features(psa) & FADF_CREATEVECTOR == 0 {
-        drop(HeapBlock::from_raw(read_u64(psa + DATA)));
+        drop(HeapBlock::from_raw(data(psa)));
     }
     drop(HeapBlock::from_raw(psa - PRE));
     hr::S_OK
@@ -374,7 +393,7 @@ pub extern "system" fn SafeArrayCopy(psa: u64, out: u64) -> u32 {
         return hr::E_OUTOFMEMORY;
     }
     let f = features(psa);
-    let (src, dst, size) = (read_u64(psa + DATA), read_u64(c + DATA), elem_size(psa));
+    let (src, dst, size) = (data(psa), data(c), elem_size(psa));
     for i in 0..count(psa) {
         let (s, d) = (src + i * size, dst + i * size);
         if f & FADF_BSTR != 0 {

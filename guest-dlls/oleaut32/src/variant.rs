@@ -3,51 +3,70 @@
 
 use com::hr;
 use com::variant::{self as cv, EN_US, Val, vt};
-use guest_common::ptr::{self, read_u16, read_u64, write_u16, write_u64};
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr, GuestSlice, read_u64};
+use nt_types::abi::{IUnknownVtbl, Variant};
 
 use crate::bstr;
 use crate::imports as k;
 use crate::safearray;
 
-/// A VARIANT's value field.
-const VALUE: u64 = 8;
-const SIZE: u64 = 24;
-
 const VARIANT_ALPHABOOL: u16 = 0x2;
 const VARIANT_LOCALBOOL: u16 = 0x10;
 
+/// The VARIANT at `v`.
+fn var(v: u64) -> GuestPtr<Variant> {
+    GuestPtr::new(v)
+}
+
+fn vt_of(v: u64) -> u16 {
+    field!(var(v), Variant.vt).read()
+}
+
+fn set_vt(v: u64, t: u16) {
+    field!(var(v), Variant.vt).write(t)
+}
+
+fn value(v: u64) -> u64 {
+    field!(var(v), Variant.value).read()
+}
+
+fn set_value(v: u64, x: u64) {
+    field!(var(v), Variant.value).write(x)
+}
+
 pub fn add_ref(p: u64) {
-    ptr::call1(read_u64(read_u64(p) + 8), p);
+    ptr::call1(field!(ptr::vtbl::<IUnknownVtbl>(p), IUnknownVtbl.add_ref).read(), p);
 }
 
 pub fn release(p: u64) {
-    ptr::call1(read_u64(read_u64(p) + 16), p);
+    ptr::call1(field!(ptr::vtbl::<IUnknownVtbl>(p), IUnknownVtbl.release).read(), p);
 }
 
 /// `void VariantInit(VARIANTARG *pvarg)`: all 24 bytes zero (run r5).
 pub extern "system" fn VariantInit(v: u64) {
-    ptr::fill(v, SIZE, 0);
+    var(v).write(Variant::default());
 }
 
-/// Free what a VARIANT of type `t` owns (its value at `v + VALUE`).
+/// Free what a VARIANT of type `t` owns (its value at `v`).
 fn free_value(v: u64, t: u16) {
     if t & vt::BYREF != 0 {
         return;
     }
     if t & vt::ARRAY != 0 {
-        safearray::SafeArrayDestroy(read_u64(v + VALUE));
+        safearray::SafeArrayDestroy(value(v));
         return;
     }
     match t {
-        vt::BSTR => bstr::free(read_u64(v + VALUE)),
+        vt::BSTR => bstr::free(value(v)),
         vt::UNKNOWN | vt::DISPATCH => {
-            let p = read_u64(v + VALUE);
+            let p = value(v);
             if p != 0 {
                 release(p);
             }
         }
         vt::RECORD => {
-            let info = read_u64(v + 16);
+            let info = field!(var(v), Variant.record_info).read();
             if info != 0 {
                 release(info);
             }
@@ -59,48 +78,48 @@ fn free_value(v: u64, t: u16) {
 /// `HRESULT VariantClear(VARIANTARG *pvarg)`: only `vt` changes (run r5);
 /// a type it does not know is `DISP_E_BADVARTYPE`.
 pub extern "system" fn VariantClear(v: u64) -> u32 {
-    let t = read_u16(v);
+    let t = vt_of(v);
     if !cv::known(t) {
         return hr::DISP_E_BADVARTYPE;
     }
     free_value(v, t);
-    write_u16(v, vt::EMPTY);
+    set_vt(v, vt::EMPTY);
     hr::S_OK
 }
 
 /// Deep copies of what `src` (24 bytes already copied into `dst`) owns.
 fn deepen(dst: u64) -> u32 {
-    let t = read_u16(dst);
+    let t = vt_of(dst);
     if t & vt::BYREF != 0 {
         return hr::S_OK;
     }
     if t & vt::ARRAY != 0 {
         let mut copy = 0u64;
-        let r = safearray::SafeArrayCopy(read_u64(dst + VALUE), ptr::addr_of(&mut copy));
-        write_u64(dst + VALUE, copy);
+        let r = safearray::SafeArrayCopy(value(dst), ptr::addr_of(&mut copy));
+        set_value(dst, copy);
         if r != hr::S_OK {
-            write_u16(dst, vt::EMPTY);
+            set_vt(dst, vt::EMPTY);
         }
         return r;
     }
     match t {
         vt::BSTR => {
-            let s = read_u64(dst + VALUE);
+            let s = value(dst);
             let c = bstr::dup(s);
-            write_u64(dst + VALUE, c);
+            set_value(dst, c);
             if s != 0 && c == 0 {
-                write_u16(dst, vt::EMPTY);
+                set_vt(dst, vt::EMPTY);
                 return hr::E_OUTOFMEMORY;
             }
         }
         vt::UNKNOWN | vt::DISPATCH => {
-            let p = read_u64(dst + VALUE);
+            let p = value(dst);
             if p != 0 {
                 add_ref(p);
             }
         }
         vt::RECORD => {
-            let info = read_u64(dst + 16);
+            let info = field!(var(dst), Variant.record_info).read();
             if info != 0 {
                 add_ref(info);
             }
@@ -115,53 +134,54 @@ pub extern "system" fn VariantCopy(dst: u64, src: u64) -> u32 {
     if dst == src {
         return hr::S_OK;
     }
-    if !cv::known(read_u16(src)) {
+    if !cv::known(vt_of(src)) {
         return hr::DISP_E_BADVARTYPE;
     }
     let r = VariantClear(dst);
     if r != hr::S_OK {
         return r;
     }
-    ptr::copy(dst, src, SIZE);
+    var(dst).write(var(src).read());
     deepen(dst)
 }
 
 /// The VARIANT a `VT_BYREF` one refers to, in `out` (24 bytes, shallow).
 fn deref(src: u64, out: u64) -> u32 {
-    let t = read_u16(src);
+    let t = vt_of(src);
     let base = t & !vt::BYREF;
-    let p = read_u64(src + VALUE);
+    let p = value(src);
     VariantInit(out);
     if base == vt::VARIANT {
-        ptr::copy(out, p, SIZE);
+        var(out).write(var(p).read());
         return hr::S_OK;
     }
     if base & vt::ARRAY != 0 || matches!(base, vt::BSTR | vt::UNKNOWN | vt::DISPATCH) {
-        write_u64(out + VALUE, read_u64(p));
+        set_value(out, read_u64(p));
     } else if let Some(n) = cv::scalar_size(base) {
-        ptr::copy(out + VALUE, p, n as u64);
+        ptr::copy(field!(var(out), Variant.value).addr(), p, n as u64);
     } else {
         return hr::DISP_E_BADVARTYPE;
     }
-    write_u16(out, base);
+    set_vt(out, base);
     hr::S_OK
 }
 
 /// `HRESULT VariantCopyInd(VARIANT *pvarDest, const VARIANTARG *pvargSrc)`
 pub extern "system" fn VariantCopyInd(dst: u64, src: u64) -> u32 {
-    let t = read_u16(src);
+    let t = vt_of(src);
     if !cv::known(t) {
         return hr::DISP_E_BADVARTYPE;
     }
     if t & vt::BYREF == 0 {
         return VariantCopy(dst, src);
     }
-    let mut tmp = [0u64; 3];
-    let r = deref(src, ptr::addr_of(&mut tmp));
+    let mut tmp = Variant::default();
+    let tmp = ptr::addr_of(&mut tmp);
+    let r = deref(src, tmp);
     if r != hr::S_OK {
         return r;
     }
-    let r = deepen(ptr::addr_of(&mut tmp));
+    let r = deepen(tmp);
     if r != hr::S_OK {
         return r;
     }
@@ -169,11 +189,11 @@ pub extern "system" fn VariantCopyInd(dst: u64, src: u64) -> u32 {
     if dst != src {
         let c = VariantClear(dst);
         if c != hr::S_OK {
-            free_value(ptr::addr_of(&mut tmp), read_u16(ptr::addr_of(&mut tmp)));
+            free_value(tmp, vt_of(tmp));
             return c;
         }
     }
-    ptr::copy(dst, ptr::addr_of(&mut tmp), SIZE);
+    var(dst).write(var(tmp).read());
     hr::S_OK
 }
 
@@ -214,7 +234,7 @@ fn date_text(d: f64) -> Result<u64, u32> {
 
 /// The new VARIANT's type and 8 value bytes (a BSTR's pointer).
 fn change(src: u64, flags: u16, to: u16) -> Result<(u16, [u8; 8]), u32> {
-    let from = read_u16(src);
+    let from = vt_of(src);
     let target = to & vt::TYPEMASK;
     if !cv::known(to) || !cv::known(from) {
         return Err(hr::DISP_E_BADVARTYPE);
@@ -228,19 +248,14 @@ fn change(src: u64, flags: u16, to: u16) -> Result<(u16, [u8; 8]), u32> {
     if matches!(from, vt::UNKNOWN | vt::DISPATCH | vt::RECORD) || from & vt::ARRAY != 0 {
         return Err(hr::DISP_E_TYPEMISMATCH);
     }
-    let mut value = [0u8; 8];
-    for (i, b) in value.iter_mut().enumerate() {
-        *b = ptr::read_u8(src + VALUE + i as u64);
-    }
+    let bytes = value(src).to_le_bytes();
     // From a BSTR: parse; to a BSTR: format.
     let val = if from == vt::BSTR {
-        let s = read_u64(src + VALUE);
+        let s = value(src);
         let n = (bstr::byte_len(s) / 2) as usize;
         let mut units = [0u16; 512];
         let n = n.min(units.len());
-        for (i, u) in units.iter_mut().take(n).enumerate() {
-            *u = ptr::read_u16(s + 2 * i as u64);
-        }
+        GuestSlice::new(GuestPtr::<u16>::new(s), n).read_into(&mut units[..n]);
         let text = &units[..n];
         match target {
             vt::BSTR => {
@@ -257,7 +272,7 @@ fn change(src: u64, flags: u16, to: u16) -> Result<(u16, [u8; 8]), u32> {
             _ => cv::parse(text, EN_US).ok_or(hr::DISP_E_TYPEMISMATCH)?.val(),
         }
     } else {
-        Val::read(from, &value).ok_or(hr::DISP_E_BADVARTYPE)?
+        Val::read(from, &bytes).ok_or(hr::DISP_E_BADVARTYPE)?
     };
     if target == vt::BSTR {
         return match val {
@@ -281,8 +296,8 @@ pub extern "system" fn VariantChangeTypeEx(dst: u64, src: u64, lcid: u32, flags:
     if !locale_ok(lcid) {
         return hr::E_INVALIDARG;
     }
-    let mut tmp = [0u64; 3];
-    let from = read_u16(src);
+    let mut tmp = Variant::default();
+    let from = vt_of(src);
     let source = if from & vt::BYREF != 0 && cv::known(from) {
         let r = deref(src, ptr::addr_of(&mut tmp));
         if r != hr::S_OK {
@@ -307,10 +322,8 @@ pub extern "system" fn VariantChangeTypeEx(dst: u64, src: u64, lcid: u32, flags:
     } else {
         free_value(src, from);
     }
-    write_u16(dst, t);
-    for (i, &b) in value.iter().enumerate() {
-        ptr::write_u8(dst + VALUE + i as u64, b);
-    }
+    set_vt(dst, t);
+    set_value(dst, u64::from_le_bytes(value));
     hr::S_OK
 }
 

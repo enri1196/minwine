@@ -375,6 +375,12 @@ pod!(
     nt_types::abi::XmmSaveArea32,
     nt_types::abi::Context,
     nt_types::abi::SetjmpFloat128,
+    // OLE Automation (the step 7 audit's §B unit 1, D693).
+    nt_types::abi::SafeArray,
+    nt_types::abi::SafeArrayBound,
+    nt_types::abi::SafeArrayPrefix,
+    nt_types::abi::Variant,
+    nt_types::abi::IUnknownVtbl,
     // The CRT's public structures.
     crt::abi::Iobuf,
     crt::abi::Stat64,
@@ -1013,6 +1019,14 @@ impl<F: Signature> GuestFn<F> {
     pub fn call(self, args: F::Args) -> F::Output {
         F::call_at(self.addr, args)
     }
+}
+
+/// The vtable of the COM interface pointer `obj`: the address its first
+/// qword holds, as a `V`, one of `nt_types::abi`'s vtable structs
+/// (`IUnknownVtbl`, ...). A method's address is then read by its name with
+/// [`field!`](crate::field), never by a slot number.
+pub fn vtbl<V>(obj: u64) -> GuestPtr<V> {
+    GuestPtr::new(GuestPtr::<u64>::new(obj).read())
 }
 
 /// Call guest code at `f` as `ULONG_PTR (WINAPI *)(ULONG_PTR)`: thread

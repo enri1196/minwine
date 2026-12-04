@@ -33,6 +33,7 @@ mod console;
 mod except;
 mod file;
 mod ldr;
+mod ole;
 mod plain;
 mod pool;
 mod registry;
@@ -57,6 +58,7 @@ pub use except::{
 };
 pub use file::{FilePipePeekBuffer, FilePipeWaitForBuffer, FileRenameInformation};
 pub use ldr::{LdrEnumResourceEntry, LdrResourceInfo};
+pub use ole::{IUnknownVtbl, SafeArray, SafeArrayBound, SafeArrayPrefix, Variant};
 pub use plain::Plain;
 #[doc(hidden)]
 pub use plain::field_size;
