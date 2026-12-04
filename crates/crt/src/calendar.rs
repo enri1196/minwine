@@ -11,7 +11,9 @@
 
 use crate::time::MAX_TIME64;
 
-/// `struct tm`: nine `int`s.
+/// `struct tm`: nine `int`s, in the header's order (its layout asserts are
+/// in [`crate::abi`]).
+#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Tm {
     pub sec: i32,

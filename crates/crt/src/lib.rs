@@ -27,10 +27,13 @@
 //!   descriptor table a child receives in `lpReserved2` (D674 item 7);
 //!   [`spawn`]: the command line, environment block, program search and
 //!   `_pipe` modes of the spawn and exec family (D675, D676);
-//!   [`dosmap`]: the Win32 error to `errno` table (D104, D675 item 7).
+//!   [`dosmap`]: the Win32 error to `errno` table (D104, D675 item 7);
+//! - [`abi`]: the CRT's public structures (`FILE`, `_stat64`, `lconv`,
+//!   `tm`, ...) as `#[repr(C)]` types (D688 rule 5).
 
 #![no_std]
 
+pub mod abi;
 pub mod aligned;
 pub mod allocation;
 pub mod argv;

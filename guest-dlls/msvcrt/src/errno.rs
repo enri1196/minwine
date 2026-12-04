@@ -43,6 +43,9 @@ pub mod field {
     pub const SIZE: u64 = 488;
 }
 
+// guest-common's `lconv` writes a whole `crt::abi::Lconv` at `LCONV`.
+const _: () = assert!(field::LOCALE_QUERY - field::LCONV >= core::mem::size_of::<crt::abi::Lconv>() as u64);
+
 /// `FLS_OUT_OF_INDEXES`.
 const NO_SLOT: u32 = u32::MAX;
 

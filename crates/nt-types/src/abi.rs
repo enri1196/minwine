@@ -14,6 +14,13 @@
 //! [`Plain`] is their byte codec for host code (D688 rule 9), and
 //! [`abi_struct!`](crate::abi_struct) declares a new one with its layout
 //! asserts.
+//!
+//! The Win32 structures several DLL groups share (D688 rule 5) are in two
+//! files, re-exported here: the window and GDI ones (`RECT`, `MSG`,
+//! `LOGFONTW`, ...) and the kernel32 and COM ones (`STARTUPINFOW`,
+//! `OVERLAPPED`, `WIN32_FIND_DATAW`, `GUID`, ...). Their users still spell
+//! the layouts by hand; each copy is removed in the commit that types its
+//! user, not before.
 
 use core::fmt;
 use core::marker::PhantomData;
@@ -22,10 +29,17 @@ use core::mem::{offset_of, size_of};
 use crate::layout::{ansi_string, io_status_block, object_attributes, unicode_string};
 
 mod plain;
+mod user;
+mod win32;
 
 pub use plain::Plain;
 #[doc(hidden)]
 pub use plain::field_size;
+pub use user::{CreateStructW, DrawItemStruct, LogFontW, Msg, NmHdr, Point, Rect, Size};
+pub use win32::{
+    ByHandleFileInformation, ClientId, ExceptionPointers, FileTime, Guid, Overlapped, SecurityAttributes, StartupInfoW,
+    ThreadBasicInformation, Win32FileAttributeData, Win32FindDataW,
+};
 
 /// The address of a buffer of `T`s, as a counted string's `Buffer` holds
 /// it: a run of elements whose length is kept elsewhere (the string's

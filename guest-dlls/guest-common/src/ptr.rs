@@ -267,9 +267,10 @@ pub unsafe trait Pod: Copy {}
 
 macro_rules! pod {
     ($($t:ty),* $(,)?) => { $(
-        // SAFETY: a primitive integer or float, or an `nt_types::abi`
-        // `#[repr(C)]` struct of integer and `BuffPtr` (a `u64`) fields
-        // only: every bit pattern of each field is valid, and its padding
+        // SAFETY: a primitive integer or float, or an `nt_types::abi` or
+        // `crt::abi` `#[repr(C)]` struct whose fields are integers,
+        // `BuffPtr`s (a `u64`), arrays of integers, or structs of this
+        // list: every bit pattern of each field is valid, and its padding
         // is part of no field.
         unsafe impl Pod for $t {}
     )* };
@@ -281,6 +282,37 @@ pod!(
     nt_types::abi::AnsiString,
     nt_types::abi::ObjectAttributes,
     nt_types::abi::IoStatusBlock,
+    // D688 rule 5's shared Win32 structures.
+    nt_types::abi::Point,
+    nt_types::abi::Rect,
+    nt_types::abi::Size,
+    nt_types::abi::Msg,
+    nt_types::abi::NmHdr,
+    nt_types::abi::CreateStructW,
+    nt_types::abi::DrawItemStruct,
+    nt_types::abi::LogFontW,
+    nt_types::abi::Guid,
+    nt_types::abi::FileTime,
+    nt_types::abi::ClientId,
+    nt_types::abi::SecurityAttributes,
+    nt_types::abi::Overlapped,
+    nt_types::abi::StartupInfoW,
+    nt_types::abi::ExceptionPointers,
+    nt_types::abi::Win32FindDataW,
+    nt_types::abi::ByHandleFileInformation,
+    nt_types::abi::Win32FileAttributeData,
+    nt_types::abi::ThreadBasicInformation,
+    // The CRT's public structures.
+    crt::abi::Iobuf,
+    crt::abi::Stat64,
+    crt::abi::Stat64i32,
+    crt::abi::Finddata64i32,
+    crt::abi::MbState,
+    crt::abi::FEnv,
+    crt::abi::OnexitTable,
+    crt::abi::Utimbuf64,
+    crt::abi::Lconv,
+    crt::abi::Tm,
 );
 
 // SAFETY: an array of `Pod` values is `Pod`.
@@ -486,6 +518,14 @@ impl<T> GuestSlice<T> {
         for a in start..start + self.byte_len() as u64 {
             write_u8(a, 0);
         }
+    }
+}
+
+/// An array field's elements (a `T[N]` member reached with
+/// [`field!`](crate::field)): its length is the array type's.
+impl<T, const N: usize> From<GuestPtr<[T; N]>> for GuestSlice<T> {
+    fn from(p: GuestPtr<[T; N]>) -> GuestSlice<T> {
+        GuestSlice::new(p.cast(), N)
     }
 }
 

@@ -1,0 +1,311 @@
+//! The kernel32 and COM structures several guest DLL groups share (D688
+//! rule 5, the audit's unit E0): `minwinbase.h`, `processthreadsapi.h`,
+//! `fileapi.h`, `winnt.h`, `guiddef.h` and phnt's `THREAD_BASIC_INFORMATION`,
+//! on x64.
+//!
+//! Each size and offset is a literal from the SDK header, cross-checked
+//! against the offsets minwine's code reads and writes today (named at each
+//! struct, and asserted against `nt_types` where it has them). Those users
+//! (kernelbase, ucrtbase, msvcrt, msvcp140, shell32) still spell the
+//! layouts by hand: each copy goes in the commit that types its user (rule
+//! 5), not here.
+//!
+//! Padding (rule 10): an x64 hole is a named field (`_pad*`), always zero,
+//! and each struct asserts that its fields add up to its size, so a
+//! whole-struct write stores no unspecified bytes. Every hole here is zero
+//! in what minwine writes today (its buffers start zeroed, or the writer
+//! fills the struct with zeros first), so naming it changes no byte.
+
+use crate::layout::teb;
+use crate::sync::thread::basic_information as tbi;
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding)]
+    /// `GUID` (`guiddef.h`). Today: combase `base.rs` `read_guid` and
+    /// `write_guid` (16 bytes) and the `com` crate's byte form.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Guid {
+        pub data1: u32 = 0,
+        pub data2: u16 = 4,
+        pub data3: u16 = 6,
+        pub data4: [u8; 8] = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding)]
+    /// `FILETIME` (`minwinbase.h`): two `DWORD`s, so 4-byte aligned inside
+    /// the structures below (a `u64` would move them).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FileTime {
+        pub low_date_time: u32 = 0,
+        pub high_date_time: u32 = 4,
+    }
+}
+
+impl FileTime {
+    /// The 100 ns count since 1601 the two halves hold.
+    pub const fn ticks(self) -> u64 {
+        (self.high_date_time as u64) << 32 | self.low_date_time as u64
+    }
+
+    pub const fn from_ticks(ticks: u64) -> FileTime {
+        FileTime { low_date_time: ticks as u32, high_date_time: (ticks >> 32) as u32 }
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding)]
+    /// `CLIENT_ID` (`winternl.h`): the process and thread ids, as `HANDLE`s.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ClientId {
+        pub unique_process: u64 = 0,
+        pub unique_thread: u64 = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding)]
+    /// `SECURITY_ATTRIBUTES` (`minwinbase.h`). Today: kernelbase `sync.rs`
+    /// `inherit` (`bInheritHandle` at 16) and ucrtbase `process.rs` `pipe`
+    /// (`[24u64, 0, inherit]`, holes zero).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SecurityAttributes {
+        pub length: u32 = 0,
+        /// The hole before `lpSecurityDescriptor`; zero.
+        pub _pad0: u32 = 4,
+        pub security_descriptor: u64 = 8,
+        pub inherit_handle: u32 = 16,
+        /// The tail padding; zero.
+        pub _pad1: u32 = 20,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding)]
+    /// `OVERLAPPED` (`minwinbase.h`). Today: kernelbase `file.rs` `ovl`
+    /// (`INTERNAL` 0, `INTERNAL_HIGH` 8, `OFFSET` 16, `EVENT` 24) and the
+    /// literal 16/20 reads in `file.rs`, `pipe.rs` and `volume.rs`.
+    ///
+    /// The union at 16 is modelled by its `Offset`/`OffsetHigh` arm, as
+    /// minwine reads it: two `DWORD`s that make the 64-bit position, whose
+    /// address kernelbase passes to `NtReadFile`/`NtWriteFile` as the
+    /// `LARGE_INTEGER` byte offset. The `PVOID Pointer` arm overlays both;
+    /// nothing in minwine reads it.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Overlapped {
+        /// `ULONG_PTR Internal`: the status.
+        pub internal: u64 = 0,
+        /// `ULONG_PTR InternalHigh`: the bytes transferred.
+        pub internal_high: u64 = 8,
+        pub offset: u32 = 16,
+        pub offset_high: u32 = 20,
+        pub event: u64 = 24,
+    }
+}
+
+impl Overlapped {
+    /// The 64-bit file position `Offset` and `OffsetHigh` make.
+    pub const fn position(&self) -> u64 {
+        (self.offset_high as u64) << 32 | self.offset as u64
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 104, no_padding)]
+    /// `STARTUPINFOW` (`processthreadsapi.h`). Today: kernelbase `process.rs`
+    /// `GetStartupInfoW` (104, fills it with zeros first; 16, 24, 60, 64,
+    /// 66, 72, 80, 88, 96) and `create.rs`; ucrtbase `process.rs` `create`
+    /// (60, 66, 72, 80) and `lowio.rs` `inherit` (`[u64; 13]`: `si[8] >>
+    /// 16` is 66, `si[9]` is 72).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct StartupInfoW {
+        pub cb: u32 = 0,
+        /// The hole before `lpReserved`; zero.
+        pub _pad0: u32 = 4,
+        pub reserved: u64 = 8,
+        pub desktop: u64 = 16,
+        pub title: u64 = 24,
+        pub x: u32 = 32,
+        pub y: u32 = 36,
+        pub x_size: u32 = 40,
+        pub y_size: u32 = 44,
+        pub x_count_chars: u32 = 48,
+        pub y_count_chars: u32 = 52,
+        pub fill_attribute: u32 = 56,
+        pub flags: u32 = 60,
+        pub show_window: u16 = 64,
+        pub cb_reserved2: u16 = 66,
+        /// The hole before `lpReserved2`; zero.
+        pub _pad1: u32 = 68,
+        pub reserved2: u64 = 72,
+        pub std_input: u64 = 80,
+        pub std_output: u64 = 88,
+        pub std_error: u64 = 96,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding)]
+    /// `EXCEPTION_POINTERS` (`winnt.h`). Today: ucrtbase
+    /// `primitive_exports.rs` `_fpieee_flt` (`ContextRecord` at 8).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ExceptionPointers {
+        pub exception_record: u64 = 0,
+        pub context_record: u64 = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 592, no_padding)]
+    /// `WIN32_FIND_DATAW` (`minwinbase.h`), without the Mac-only tail.
+    /// Today: kernelbase `find.rs` `fill` (4, 12, 20, 28, 32, 36, 40, the
+    /// name at 44, the 28 bytes from 564), ucrtbase `fsops.rs` (`FIND_LEN`
+    /// 592, `FIND_NAME` 44) and `startup.rs` (`FIND_DATA_SIZE` 592,
+    /// `FIND_NAME` 44).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Win32FindDataW {
+        pub file_attributes: u32 = 0,
+        pub creation_time: FileTime = 4,
+        pub last_access_time: FileTime = 12,
+        pub last_write_time: FileTime = 20,
+        pub file_size_high: u32 = 28,
+        pub file_size_low: u32 = 32,
+        pub reserved0: u32 = 36,
+        pub reserved1: u32 = 40,
+        /// `MAX_PATH` units, NUL-terminated.
+        pub file_name: [u16; 260] = 44,
+        pub alternate_file_name: [u16; 14] = 564,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 52, no_padding)]
+    /// `BY_HANDLE_FILE_INFORMATION` (`fileapi.h`). Today: kernelbase
+    /// `file.rs` `GetFileInformationByHandle` (4, 12, 20, 28, 32, 36, 40,
+    /// 44, 48), ucrtbase `files.rs` and msvcrt `lowio.rs` (`BHFI_LEN` 52;
+    /// 32/36 size, 40 links).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ByHandleFileInformation {
+        pub file_attributes: u32 = 0,
+        pub creation_time: FileTime = 4,
+        pub last_access_time: FileTime = 12,
+        pub last_write_time: FileTime = 20,
+        pub volume_serial_number: u32 = 28,
+        pub file_size_high: u32 = 32,
+        pub file_size_low: u32 = 36,
+        pub number_of_links: u32 = 40,
+        pub file_index_high: u32 = 44,
+        pub file_index_low: u32 = 48,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 36, no_padding)]
+    /// `WIN32_FILE_ATTRIBUTE_DATA` (`fileapi.h`). Today: kernelbase
+    /// `fileops.rs` `GetFileAttributesExW` (4, 12, 20, 28, 32), ucrtbase
+    /// and msvcrt `files.rs` (`FAD_LEN` 36; 28/32 size).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Win32FileAttributeData {
+        pub file_attributes: u32 = 0,
+        pub creation_time: FileTime = 4,
+        pub last_access_time: FileTime = 12,
+        pub last_write_time: FileTime = 20,
+        pub file_size_high: u32 = 28,
+        pub file_size_low: u32 = 32,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 48, no_padding)]
+    /// `THREAD_BASIC_INFORMATION` (phnt `ntpsapi.h`). Today:
+    /// [`crate::sync::thread::basic_information`] (asserted below), which
+    /// nt-layer `threads.rs` writes into a zeroed 48-byte buffer and
+    /// kernelbase `thread.rs` reads; msvcp140 `_Thrd_join` reads it as
+    /// `[u64; 6]`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ThreadBasicInformation {
+        /// `NTSTATUS ExitStatus`.
+        pub exit_status: u32 = 0,
+        /// The hole before `TebBaseAddress`; zero.
+        pub _pad0: u32 = 4,
+        pub teb_base_address: u64 = 8,
+        pub client_id: ClientId = 16,
+        pub affinity_mask: u64 = 32,
+        /// `KPRIORITY Priority`.
+        pub priority: i32 = 40,
+        /// `LONG BasePriority`.
+        pub base_priority: i32 = 44,
+    }
+}
+
+// The layouts minwine already names in `nt_types`.
+const _: () = {
+    use core::mem::{offset_of, size_of};
+
+    assert!(size_of::<ThreadBasicInformation>() == tbi::SIZE);
+    assert!(offset_of!(ThreadBasicInformation, exit_status) == tbi::EXIT_STATUS);
+    assert!(offset_of!(ThreadBasicInformation, teb_base_address) == tbi::TEB_BASE_ADDRESS);
+    assert!(offset_of!(ThreadBasicInformation, client_id) == tbi::CLIENT_ID);
+    assert!(offset_of!(ThreadBasicInformation, affinity_mask) == tbi::AFFINITY_MASK);
+    assert!(offset_of!(ThreadBasicInformation, priority) == tbi::PRIORITY);
+    assert!(offset_of!(ThreadBasicInformation, base_priority) == tbi::BASE_PRIORITY);
+
+    // `TEB.ClientId`.
+    assert!(offset_of!(ClientId, unique_thread) == teb::CLIENT_ID_THREAD - teb::CLIENT_ID_PROCESS);
+};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::abi::Plain;
+
+    #[test]
+    fn startup_info_puts_the_runtime_data_where_ucrtbase_reads_it() {
+        // ucrtbase `lowio::inherit`: cbReserved2 is `si[8] >> 16`,
+        // lpReserved2 is `si[9]`.
+        let si = StartupInfoW { cb: 104, flags: 0x100, cb_reserved2: 0x1234, reserved2: 0x5000, ..Default::default() };
+        let mut b = [0xAAu8; 104];
+        si.write_to(&mut b);
+        let word = |i: usize| u64::from_le_bytes(b[8 * i..8 * i + 8].try_into().unwrap());
+        assert_eq!((word(8) >> 16) as u16, 0x1234);
+        assert_eq!(word(9), 0x5000);
+        assert_eq!(word(0), 104, "the hole after cb is zero");
+        assert_eq!(StartupInfoW::read_from(&b), Some(si));
+    }
+
+    #[test]
+    fn file_times_sit_unaligned_at_4() {
+        let fad = Win32FileAttributeData {
+            file_attributes: 0x20,
+            creation_time: FileTime::from_ticks(0x0102_0304_0506_0708),
+            file_size_low: 9,
+            ..Default::default()
+        };
+        let mut b = [0u8; 36];
+        fad.write_to(&mut b);
+        assert_eq!(&b[4..12], &0x0102_0304_0506_0708u64.to_le_bytes());
+        assert_eq!(&b[32..36], &[9, 0, 0, 0]);
+        assert_eq!(fad.creation_time.ticks(), 0x0102_0304_0506_0708);
+    }
+
+    #[test]
+    fn overlapped_position_is_offset_then_offset_high() {
+        let ov = Overlapped { offset: 0x89AB_CDEF, offset_high: 0x0123_4567, ..Default::default() };
+        assert_eq!(ov.position(), 0x0123_4567_89AB_CDEF);
+        let mut b = [0u8; 32];
+        ov.write_to(&mut b);
+        assert_eq!(&b[16..24], &0x0123_4567_89AB_CDEFu64.to_le_bytes());
+    }
+}

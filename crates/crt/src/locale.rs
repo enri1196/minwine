@@ -109,14 +109,8 @@ impl State {
         at
     }
 }
-/// x64 Windows public layout, including the Windows 7+ wide tail in msvcrt.
-#[derive(Debug)]
-#[repr(C)]
-pub struct Lconv {
-    pub narrow: [u64; 10],
-    pub chars: [u8; 8],
-    pub wide: [u64; 8],
-}
+/// The public `lconv` layout, defined with the CRT's other structures.
+pub use crate::abi::Lconv;
 /// String indices shared by narrow and wide lconv fields.
 pub const C_STRINGS: [usize; 10] = [1, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 pub const US_STRINGS: [usize; 10] = [1, 2, 3, 4, 5, 1, 2, 3, 0, 6];
@@ -205,11 +199,7 @@ mod tests {
         }
     }
     #[test]
-    fn independent_categories_and_layout() {
-        assert_eq!(core::mem::size_of::<Lconv>(), 152);
-        assert_eq!(core::mem::align_of::<Lconv>(), 8);
-        assert_eq!(core::mem::offset_of!(Lconv, chars), 80);
-        assert_eq!(core::mem::offset_of!(Lconv, wide), 88);
+    fn independent_categories() {
         let state = State(0).set(4, Locale::Ansi);
         assert_eq!(state.get(2), Locale::C);
         assert_eq!(conventions(state, false).0, [1, 2, 3, 0, 0, 0, 0, 0, 0, 0]);
