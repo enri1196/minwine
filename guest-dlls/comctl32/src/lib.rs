@@ -21,6 +21,7 @@ mod ctl;
 mod icon;
 mod imagelist;
 mod imports;
+mod ptr;
 mod rebar;
 mod status;
 mod subclass;
@@ -31,7 +32,6 @@ mod tooltip;
 
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use guest_common::handles::Table;
-use guest_common::ptr;
 use imports::{self as im, HeapBlock};
 
 // The forwarders of exports.def: `_TrackMouseEvent` is user32's

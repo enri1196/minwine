@@ -375,7 +375,8 @@ impl<T> Clone for Items<T> {
 impl<T> Copy for Items<T> {}
 
 // The controls move their items from `Arr` onto `Items` one by one, in the
-// step 7 audit's §B units 8 to 12; until then nothing uses it.
+// step 7 audit's §B units 8 to 12 (the tooltip's first); until the last,
+// some of its methods have no user.
 #[allow(dead_code)]
 impl<T: Pod> Items<T> {
     /// The store at `slots` (a typed block's field).

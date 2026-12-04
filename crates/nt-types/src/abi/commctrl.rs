@@ -86,6 +86,100 @@ crate::abi_struct! {
     }
 }
 
+crate::abi_struct! {
+    #[layout(size = 216, no_padding)]
+    /// `NMTTDISPINFOW`: TTN_GETDISPINFOW, a tooltip asking a tool's window
+    /// for its text. Before: comctl32 `tooltip.rs` `fetch_text`, a zeroed
+    /// `[u8; 216]` with lpszText at 24, szText at 32 and the tail (hinst,
+    /// uFlags, lParam) after a 160-byte buffer, at 192, 200 and 208.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct NmTtDispInfoW {
+        pub hdr: NmHdr = 0,
+        /// `lpszText`: the text, a resource id of `hinst`, or `sz_text`.
+        pub text: u64 = 24,
+        /// `szText[80]`.
+        pub sz_text: [u16; 80] = 32,
+        pub hinst: u64 = 192,
+        /// `uFlags` (`TTF_*`).
+        pub flags: u32 = 200,
+        /// The hole before `lParam`.
+        pub _pad0: u32 = 204,
+        pub lparam: u64 = 208,
+    }
+}
+
+impl Default for NmTtDispInfoW {
+    /// All zero (`Default` is not derived for an 80-unit array).
+    fn default() -> Self {
+        NmTtDispInfoW { hdr: NmHdr::default(), text: 0, sz_text: [0; 80], hinst: 0, flags: 0, _pad0: 0, lparam: 0 }
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 136, no_padding)]
+    /// `NMTTDISPINFOA`: TTN_GETDISPINFOA. Its `szText` is 80 bytes, so its
+    /// tail starts 80 bytes before [`NmTtDispInfoW`]'s. Before: comctl32
+    /// `tooltip.rs` `fetch_text`, the same buffer with the tail after an
+    /// 80-byte buffer, at 112, 120 and 128.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct NmTtDispInfoA {
+        pub hdr: NmHdr = 0,
+        /// `lpszText`.
+        pub text: u64 = 24,
+        /// `szText[80]`.
+        pub sz_text: [u8; 80] = 32,
+        pub hinst: u64 = 112,
+        /// `uFlags` (`TTF_*`).
+        pub flags: u32 = 120,
+        /// The hole before `lParam`.
+        pub _pad0: u32 = 124,
+        pub lparam: u64 = 128,
+    }
+}
+
+impl Default for NmTtDispInfoA {
+    /// All zero (`Default` is not derived for an 80-byte array).
+    fn default() -> Self {
+        NmTtDispInfoA { hdr: NmHdr::default(), text: 0, sz_text: [0; 80], hinst: 0, flags: 0, _pad0: 0, lparam: 0 }
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 88, no_padding)]
+    /// `TTHITTESTINFOW` (and `TTHITTESTINFOA`, whose `TTTOOLINFOA` has the
+    /// same layout): TTM_HITTEST. Before: comctl32 `tooltip.rs`, the window
+    /// at 0, the point at 8 and 12 and the TOOLINFO at 16.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TtHitTestInfoW {
+        pub hwnd: u64 = 0,
+        pub pt: Point = 8,
+        pub ti: TtToolInfoW = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding)]
+    /// `TTGETTITLE`: TTM_GETTITLE. Before: comctl32 `tooltip.rs`, the icon
+    /// at 4, the buffer's size at 8 and the buffer at 16.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TtGetTitle {
+        /// `dwSize`.
+        pub size: u32 = 0,
+        /// `uTitleBitmap`.
+        pub bitmap: u32 = 4,
+        /// `cch`: `title`'s size in characters.
+        pub cch: u32 = 8,
+        /// The hole before `pszTitle`.
+        pub _pad0: u32 = 12,
+        /// `pszTitle`.
+        pub title: u64 = 16,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -114,6 +208,23 @@ mod tests {
         }
         want[48..56].copy_from_slice(&[0xFF; 8]);
         assert_eq!(b, want);
+    }
+
+    #[test]
+    fn the_two_dispinfo_forms_differ_in_their_tails_by_80_bytes() {
+        // `fetch_text`'s offsets before: hinst, uFlags and lParam at 32 +
+        // 160 (W) or 32 + 80 (A), then + 8 and + 16.
+        let w = NmTtDispInfoW { hinst: 1, flags: 2, lparam: 3, ..NmTtDispInfoW::default() };
+        let a = NmTtDispInfoA { hinst: 1, flags: 2, lparam: 3, ..NmTtDispInfoA::default() };
+        let (mut bw, mut ba) = ([0xAAu8; 216], [0xAAu8; 136]);
+        w.write_to(&mut bw);
+        a.write_to(&mut ba);
+        for (b, tail) in [(&bw[..], 192), (&ba[..], 112)] {
+            assert_eq!(b[tail], 1);
+            assert_eq!(b[tail + 8], 2);
+            assert_eq!(b[tail + 16], 3);
+            assert!(b[..tail].iter().all(|&x| x == 0));
+        }
     }
 
     #[test]

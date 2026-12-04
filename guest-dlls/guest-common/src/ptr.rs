@@ -402,6 +402,11 @@ pod!(
     nt_types::abi::NmMouse,
     nt_types::abi::NmCustomDraw,
     nt_types::abi::TtToolInfoW,
+    // The tooltip's (the step 7 audit's §B unit 8).
+    nt_types::abi::NmTtDispInfoW,
+    nt_types::abi::NmTtDispInfoA,
+    nt_types::abi::TtHitTestInfoW,
+    nt_types::abi::TtGetTitle,
     // The CRT's public structures.
     crt::abi::Iobuf,
     crt::abi::Stat64,

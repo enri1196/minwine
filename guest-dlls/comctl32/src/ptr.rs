@@ -1,0 +1,10 @@
+//! comctl32's guest-pointer boundary: guest_common's helpers, and the
+//! `Pod` impls of comctl32's own item types, which the controls' item
+//! stores (`ctl.rs` `Items`) copy in and out of their items blocks.
+
+pub(crate) use guest_common::ptr::*;
+
+// SAFETY: `#[repr(C)]`: a `u32`, a named `u32` hole, `u64`s and an
+// `nt_types::abi::Rect` (four `i32`s), 64 bytes with no implicit padding
+// (tooltip.rs asserts it); every bit pattern of each field is a value.
+unsafe impl Pod for crate::tooltip::Tool {}

@@ -49,7 +49,7 @@ pub use actctx::{
     ActivationContextRunLevelInformation, ActivationContextStack, PsAttribute, PsAttributeList,
     RtlActivationContextStackFrame, frame_flags,
 };
-pub use commctrl::{NmCustomDraw, NmMouse, TtToolInfoW};
+pub use commctrl::{NmCustomDraw, NmMouse, NmTtDispInfoA, NmTtDispInfoW, TtGetTitle, TtHitTestInfoW, TtToolInfoW};
 pub use console::{
     CharInfo, ConsoleCursorInfo, ConsoleReadConsoleControl, ConsoleScreenBufferInfo, ConsoleScreenBufferInfoEx, Coord,
     InputRecord, KeyEventRecord, SmallRect,
