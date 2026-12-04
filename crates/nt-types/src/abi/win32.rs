@@ -221,6 +221,25 @@ crate::abi_struct! {
     }
 }
 
+impl Default for Win32FindDataW {
+    /// All zero (`Default` is not derived for a 260-unit array): the local
+    /// a caller passes to `FindFirstFileW` or `FindNextFileW`.
+    fn default() -> Self {
+        Win32FindDataW {
+            file_attributes: 0,
+            creation_time: FileTime::default(),
+            last_access_time: FileTime::default(),
+            last_write_time: FileTime::default(),
+            file_size_high: 0,
+            file_size_low: 0,
+            reserved0: 0,
+            reserved1: 0,
+            file_name: [0; 260],
+            alternate_file_name: [0; 14],
+        }
+    }
+}
+
 crate::abi_struct! {
     #[layout(size = 600, no_padding)]
     /// `WIN32_FIND_STREAM_DATA` (`fileapi.h`): `cStreamName` is

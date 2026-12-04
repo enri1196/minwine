@@ -69,9 +69,11 @@ assert_layout!(Iobuf, size = 48, {
     ptr: 0, cnt: 8, _pad0: 12, base: 16, flag: 24, file: 28, charbuf: 32, bufsiz: 36, tmpfname: 40,
 });
 
-/// `struct _stat64` (`sys/stat.h`). Today: `crate::fileinfo::stat` (asserted
-/// below) and its copy msvcrt `lowio.rs` `stat`; both DLLs fill the 56
-/// bytes with zeros first, so the holes are zero.
+/// `struct _stat64` (`sys/stat.h`). Checked against `crate::fileinfo::stat`'s
+/// offsets (0, 6, 8, 16, 24, 32, 40, 48; `LEN` 56), which ucrtbase `files.rs`
+/// filled it with until it wrote this struct (step 7 unit E2), and msvcrt
+/// `lowio.rs` `stat`'s copy of them; both DLLs zero the 56 bytes first, so
+/// the holes are zero.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Stat64 {
@@ -98,8 +100,9 @@ assert_layout!(Stat64, size = 56, {
 });
 
 /// `struct _stat64i32` (`sys/stat.h`): `_stat64` with a 32-bit `st_size`.
-/// Today: ucrtbase `fsops.rs` `_wstat64i32` (`S32_SIZE` 20, `S32_ATIME` 24,
-/// `S32_LEN` 48; the first 20 bytes copied from a `_stat64`).
+/// Checked against ucrtbase `fsops.rs` `_wstat64i32`'s former `S32_SIZE`
+/// 20, `S32_ATIME` 24 and `S32_LEN` 48 (the first 20 bytes copied from a
+/// `_stat64`), which writes it through this struct now.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Stat64i32 {
@@ -123,11 +126,11 @@ assert_layout!(Stat64i32, size = 48, {
     atime: 24, mtime: 32, ctime: 40,
 });
 
-/// `struct _finddata64i32_t` (`corecrt_io.h`). Today: ucrtbase `fsops.rs`
-/// (`FD_CREATE` 8, `FD_ACCESS` 16, `FD_WRITE` 24, `FD_SIZE` 32, `FD_NAME`
-/// 36, `FD_NAME_LEN` 260). Its `fill` writes each field but neither the
-/// hole at 4 nor the name past its NUL, so its typed form stays field by
-/// field (rule 10's partial writes).
+/// `struct _finddata64i32_t` (`corecrt_io.h`). Checked against ucrtbase
+/// `fsops.rs`'s former `FD_CREATE` 8, `FD_ACCESS` 16, `FD_WRITE` 24,
+/// `FD_SIZE` 32, `FD_NAME` 36 and `FD_NAME_LEN` 260. Its `fill` writes each
+/// field but neither the hole at 4 nor the name past its NUL, so it writes
+/// this struct field by field (rule 10's partial writes).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Finddata64i32 {
@@ -183,8 +186,9 @@ pub struct OnexitTable {
 
 assert_layout!(OnexitTable, size = 24, { first: 0, last: 8, end: 16 });
 
-/// `struct __utimbuf64` (`sys/utime.h`). Today: ucrtbase `files.rs`
-/// `_futime64` and msvcrt `files.rs` `_utime64` (0, 8).
+/// `struct __utimbuf64` (`sys/utime.h`). Checked against ucrtbase
+/// `files.rs` `_futime64` (which reads it through this struct now) and
+/// msvcrt `files.rs` `_utime64` (0, 8).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Utimbuf64 {
@@ -327,21 +331,3 @@ assert_layout!(CatchRecord, size = 64, {
 assert_layout!(Tm, size = 36, {
     sec: 0, min: 4, hour: 8, mday: 12, mon: 16, year: 20, wday: 24, yday: 28, isdst: 32,
 });
-
-// `_stat64` against `crate::fileinfo::stat`, which both DLLs fill with.
-const _: () = {
-    use crate::fileinfo::stat;
-    use core::mem::{offset_of, size_of};
-
-    assert!(size_of::<Stat64>() as u64 == stat::LEN);
-    assert!(offset_of!(Stat64, dev) as u64 == stat::DEV);
-    assert!(offset_of!(Stat64, mode) as u64 == stat::MODE);
-    assert!(offset_of!(Stat64, nlink) as u64 == stat::NLINK);
-    assert!(offset_of!(Stat64, rdev) as u64 == stat::RDEV);
-    assert!(offset_of!(Stat64, size) as u64 == stat::SIZE);
-    assert!(offset_of!(Stat64, atime) as u64 == stat::ATIME);
-    assert!(offset_of!(Stat64, mtime) as u64 == stat::MTIME);
-    assert!(offset_of!(Stat64, ctime) as u64 == stat::CTIME);
-    // `_wstat64i32` copies `_stat64`'s first 20 bytes and its three times.
-    assert!(offset_of!(Stat64i32, size) == offset_of!(Stat64, rdev) + 4);
-};

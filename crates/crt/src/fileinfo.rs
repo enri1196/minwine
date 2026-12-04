@@ -1,6 +1,6 @@
-//! UCRT's low-level open flags and `struct _stat64`, without guest memory
-//! (D178). The DLL turns these into `CreateFileW` arguments and fills the
-//! public structure through its own pointer helpers.
+//! UCRT's low-level open flags and `struct _stat64`'s values, without guest
+//! memory (D178). The DLL turns these into `CreateFileW` arguments and fills
+//! the public structure (`crate::abi::Stat64`) through its own pointers.
 
 /// `_open` access and creation bits (`fcntl.h`).
 pub mod oflag {
@@ -111,20 +111,9 @@ pub fn create_args(oflag: i32, shflag: i32, pmode: i32) -> Option<CreateArgs> {
     Some(CreateArgs { access, share, disposition, attributes, inherit: oflag & oflag::NOINHERIT == 0 })
 }
 
-/// `struct _stat64` on x64: `st_dev` (4), `st_ino`, `st_mode`, `st_nlink`,
-/// `st_uid`, `st_gid` (2 each), `st_rdev` (4, at 16), then the 8-byte
-/// `st_size`, `st_atime`, `st_mtime` and `st_ctime` from 24: 56 bytes.
+/// `st_mode`'s bits (`sys/stat.h`). The structures themselves are
+/// [`crate::abi::Stat64`] and its relatives.
 pub mod stat {
-    pub const DEV: u64 = 0;
-    pub const MODE: u64 = 6;
-    pub const NLINK: u64 = 8;
-    pub const RDEV: u64 = 16;
-    pub const SIZE: u64 = 24;
-    pub const ATIME: u64 = 32;
-    pub const MTIME: u64 = 40;
-    pub const CTIME: u64 = 48;
-    pub const LEN: u64 = 56;
-
     pub const S_IFIFO: u16 = 0x1000;
     pub const S_IFCHR: u16 = 0x2000;
     pub const S_IFDIR: u16 = 0x4000;

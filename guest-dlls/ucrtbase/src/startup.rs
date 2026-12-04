@@ -5,7 +5,9 @@
 use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 
 use crt::argv::{self, ArgSink};
-use guest_common::ptr;
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr};
+use nt_types::abi::Win32FindDataW;
 
 use crate::errno::{self, EINVAL, ENOMEM, ERANGE};
 use crate::heap;
@@ -210,10 +212,6 @@ fn less(a: u64, b: u64, unit: u64) -> bool {
     }
 }
 
-/// `WIN32_FIND_DATAW`: 592 bytes, `cFileName` at 44.
-const FIND_DATA_SIZE: usize = 592;
-const FIND_NAME: u64 = 44;
-
 /// Append to `out` the files matching the wildcard argument `arg`, each
 /// with the pattern's directory part, sorted. Returns how many.
 fn matches(arg: u64, unit: u64, out: &mut List) -> Option<u64> {
@@ -224,13 +222,13 @@ fn matches(arg: u64, unit: u64, out: &mut List) -> Option<u64> {
     let n = ptr::wcslen(pattern) as u64;
     let prefix =
         (0..n).rev().find(|&i| matches!(ptr::read_u16(pattern + 2 * i), 0x5c | 0x2f | 0x3a)).map_or(0, |i| i + 1);
-    let mut data = [0u8; FIND_DATA_SIZE];
+    let mut data = Win32FindDataW::default();
     let h = FindFirstFileW(pattern, ptr::addr_of(&mut data));
     let start = out.len;
     let mut ok = true;
     if h != u64::MAX {
         loop {
-            let name = ptr::addr_of(&mut data) + FIND_NAME;
+            let name = field!(GuestPtr::of(&mut data), Win32FindDataW.file_name).addr();
             let len = ptr::wcslen(name) as u64;
             let dot = ptr::read_u16(name) == 0x2e;
             let skip = dot && (len == 1 || (len == 2 && ptr::read_u16(name + 2) == 0x2e));

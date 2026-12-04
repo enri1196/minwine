@@ -10,8 +10,11 @@
 
 use core::sync::atomic::{AtomicI32, Ordering};
 
+use crt::abi::{Stat64, Utimbuf64};
 use crt::fileinfo::{self, oflag, share, stat};
-use guest_common::ptr;
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr};
+use nt_types::abi::{ByHandleFileInformation, FileTime, Win32FileAttributeData};
 
 use crate::errno::{self, EACCES, EINVAL, ENOENT, ERANGE};
 use crate::imports::{
@@ -154,19 +157,14 @@ pub extern "C" fn _umask(mode: i32) -> i32 {
 
 // ------------------------------------------------------------- stat
 
-/// `BY_HANDLE_FILE_INFORMATION`: attributes, three `FILETIME`s, the volume
-/// serial, the size (high, low), the link count and the index.
-const BHFI_LEN: usize = 52;
-/// `WIN32_FILE_ATTRIBUTE_DATA`: attributes, three `FILETIME`s, size (high,
-/// low).
-const FAD_LEN: usize = 36;
-
-fn word(b: &[u8], o: usize) -> u32 {
-    u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
+/// A `FILETIME` as `time_t`.
+fn unix(t: FileTime) -> i64 {
+    fileinfo::unix_time(t.ticks())
 }
 
-fn time_at(b: &[u8], o: usize) -> i64 {
-    fileinfo::unix_time(u64::from(word(b, o)) | (u64::from(word(b, o + 4)) << 32))
+/// A size kernelbase gives as high and low halves.
+fn size(high: u32, low: u32) -> i64 {
+    (u64::from(low) | (u64::from(high) << 32)) as i64
 }
 
 /// `int _fstat64(int fd, struct _stat64 *buffer)`: a device or pipe has
@@ -177,30 +175,33 @@ pub extern "C" fn _fstat64(fd: i32, buffer: u64) -> i32 {
     if buffer == 0 {
         return invalid::fail(-1);
     }
-    ptr::fill(buffer, stat::LEN, 0);
+    // Zeroed before the query, so a failed call leaves it zero; then
+    // field by field, as before.
+    let b = GuestPtr::<Stat64>::new(buffer);
+    b.write(Stat64::default());
     let rw = stat::S_IREAD | stat::S_IWRITE;
     let rw = rw | (rw >> 3) | (rw >> 6);
     if f & (FDEV | FPIPE) != 0 {
         let kind = if f & FDEV != 0 { stat::S_IFCHR } else { stat::S_IFIFO };
-        ptr::write_u16(buffer + stat::MODE, kind | rw);
-        ptr::write_u16(buffer + stat::NLINK, 1);
-        ptr::write_u32(buffer + stat::DEV, fd as u32);
-        ptr::write_u32(buffer + stat::RDEV, fd as u32);
+        field!(b, Stat64.mode).write(kind | rw);
+        field!(b, Stat64.nlink).write(1);
+        field!(b, Stat64.dev).write(fd as u32);
+        field!(b, Stat64.rdev).write(fd as u32);
         return 0;
     }
-    let mut info = [0u8; BHFI_LEN];
+    let mut info = ByHandleFileInformation::default();
     if GetFileInformationByHandle(lowio::handle(fd), ptr::addr_of(&mut info)) == 0 {
         lowio::set_os_error(GetLastError());
         return -1;
     }
-    let a = word(&info, 0);
+    let a = info.file_attributes;
     let mode = if a & FILE_ATTRIBUTE_DIRECTORY != 0 { fileinfo::mode(a, b"") } else { fileinfo::mode(a, b"txt") };
-    ptr::write_u16(buffer + stat::MODE, mode);
-    ptr::write_u16(buffer + stat::NLINK, word(&info, 40) as u16);
-    ptr::write_u64(buffer + stat::SIZE, u64::from(word(&info, 36)) | (u64::from(word(&info, 32)) << 32));
-    ptr::write_u64(buffer + stat::CTIME, time_at(&info, 4) as u64);
-    ptr::write_u64(buffer + stat::ATIME, time_at(&info, 12) as u64);
-    ptr::write_u64(buffer + stat::MTIME, time_at(&info, 20) as u64);
+    field!(b, Stat64.mode).write(mode);
+    field!(b, Stat64.nlink).write(info.number_of_links as i16);
+    field!(b, Stat64.size).write(size(info.file_size_high, info.file_size_low));
+    field!(b, Stat64.ctime).write(unix(info.creation_time));
+    field!(b, Stat64.atime).write(unix(info.last_access_time));
+    field!(b, Stat64.mtime).write(unix(info.last_write_time));
     0
 }
 
@@ -247,26 +248,28 @@ pub(crate) fn stat_wide(w: u64, buffer: u64) -> i32 {
         errno::set(ENOENT);
         return -1;
     }
-    let mut data = [0u8; FAD_LEN];
+    let mut data = Win32FileAttributeData::default();
     if GetFileAttributesExW(w, 0, ptr::addr_of(&mut data)) == 0 {
         lowio::set_os_error(GetLastError());
         return -1;
     }
-    let a = word(&data, 0);
+    let a = data.file_attributes;
     let mut ext = [0u8; 3];
     let k = extension(w, &mut ext);
     let drive = drive_of(w);
-    ptr::fill(buffer, stat::LEN, 0);
-    ptr::write_u32(buffer + stat::DEV, drive);
-    ptr::write_u32(buffer + stat::RDEV, drive);
-    ptr::write_u16(buffer + stat::MODE, fileinfo::mode(a, &ext[..k]));
-    ptr::write_u16(buffer + stat::NLINK, 1);
-    if a & FILE_ATTRIBUTE_DIRECTORY == 0 {
-        ptr::write_u64(buffer + stat::SIZE, u64::from(word(&data, 32)) | (u64::from(word(&data, 28)) << 32));
-    }
-    ptr::write_u64(buffer + stat::CTIME, time_at(&data, 4) as u64);
-    ptr::write_u64(buffer + stat::ATIME, time_at(&data, 12) as u64);
-    ptr::write_u64(buffer + stat::MTIME, time_at(&data, 20) as u64);
+    // All 56 bytes, the holes zero, as the zero fill and field stores
+    // before it wrote them.
+    GuestPtr::<Stat64>::new(buffer).write(Stat64 {
+        dev: drive,
+        rdev: drive,
+        mode: fileinfo::mode(a, &ext[..k]),
+        nlink: 1,
+        size: if a & FILE_ATTRIBUTE_DIRECTORY == 0 { size(data.file_size_high, data.file_size_low) } else { 0 },
+        ctime: unix(data.creation_time),
+        atime: unix(data.last_access_time),
+        mtime: unix(data.last_write_time),
+        ..Stat64::default()
+    });
     0
 }
 
@@ -301,8 +304,9 @@ pub extern "C" fn _futime64(fd: i32, times: u64) -> i32 {
         crate::imports::GetSystemTimeAsFileTime(ptr::addr_of(&mut now));
         (now, now)
     } else {
-        let a = fileinfo::filetime(ptr::read_u64(times) as i64);
-        let m = fileinfo::filetime(ptr::read_u64(times + 8) as i64);
+        let t = GuestPtr::<Utimbuf64>::new(times);
+        let a = fileinfo::filetime(field!(t, Utimbuf64.actime).read());
+        let m = fileinfo::filetime(field!(t, Utimbuf64.modtime).read());
         match (a, m) {
             (Some(a), Some(m)) => (a, m),
             _ => return invalid::fail(-1),

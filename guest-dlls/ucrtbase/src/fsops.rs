@@ -5,8 +5,11 @@
 //! kernelbase's wide functions. OS errors use Windows' table (`lowio`),
 //! except where Learn names another `errno` for a function.
 
+use crt::abi::{Finddata64i32, Stat64, Stat64i32};
 use crt::fileinfo;
-use guest_common::ptr;
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr, GuestSlice};
+use nt_types::abi::{FileTime, Win32FindDataW};
 
 use crate::errno::{self, EACCES, EBADF, EINVAL, ENOENT, ENOMEM, ERANGE};
 use crate::files::{stat_wide, wide_result, with_wide};
@@ -137,11 +140,6 @@ pub extern "C" fn _wgetcwd(buffer: u64, maxlen: i32) -> u64 {
     r
 }
 
-// `struct _stat64i32`: `_stat64`'s fields with a 32-bit `st_size`.
-const S32_SIZE: u64 = 20;
-const S32_ATIME: u64 = 24;
-const S32_LEN: u64 = 48;
-
 /// `int _wstat64i32(const wchar_t *path, struct _stat64i32 *buffer)`: a
 /// size above 2 GiB - 1 is `EOVERFLOW` (unverified choice).
 #[unsafe(no_mangle)]
@@ -149,59 +147,56 @@ pub extern "C" fn _wstat64i32(path: u64, buffer: u64) -> i32 {
     if path == 0 || buffer == 0 {
         return invalid::fail(-1);
     }
-    let mut full = [0u8; fileinfo::stat::LEN as usize];
-    let at = ptr::addr_of(&mut full);
-    if stat_wide(path, at) != 0 {
+    let mut full = Stat64::default();
+    if stat_wide(path, ptr::addr_of(&mut full)) != 0 {
         return -1;
     }
-    let size = ptr::read_u64(at + fileinfo::stat::SIZE);
-    if size > i32::MAX as u64 {
+    if full.size as u64 > i32::MAX as u64 {
         errno::set(EOVERFLOW);
         return -1;
     }
-    ptr::fill(buffer, S32_LEN, 0);
-    ptr::copy(buffer, at, 20);
-    ptr::write_u32(buffer + S32_SIZE, size as u32);
-    ptr::copy(buffer + S32_ATIME, at + fileinfo::stat::ATIME, 24);
+    // `_stat64` with a 32-bit `st_size`: all 48 bytes, as the zero fill
+    // and the copies of the first 20 bytes and the three times wrote them.
+    GuestPtr::<Stat64i32>::new(buffer).write(Stat64i32 {
+        dev: full.dev,
+        ino: full.ino,
+        mode: full.mode,
+        nlink: full.nlink,
+        uid: full.uid,
+        gid: full.gid,
+        _pad0: full._pad0,
+        rdev: full.rdev,
+        size: full.size as i32,
+        atime: full.atime,
+        mtime: full.mtime,
+        ctime: full.ctime,
+    });
     0
 }
 
 // ------------------------------------------------------------- searches
 
-/// `WIN32_FIND_DATAW`: attributes, three `FILETIME`s, size (high, low), two
-/// reserved words, then the name.
-const FIND_LEN: usize = 592;
-const FIND_NAME: u64 = 44;
-// `struct _finddata64i32_t`.
-const FD_CREATE: u64 = 8;
-const FD_ACCESS: u64 = 16;
-const FD_WRITE: u64 = 24;
-const FD_SIZE: u64 = 32;
-const FD_NAME: u64 = 36;
-const FD_NAME_LEN: i32 = 260;
-
-fn word(b: &[u8], o: usize) -> u32 {
-    u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
-}
-
 /// A `FILETIME` as `time_t`; -1 when the file system has none.
-fn time_of(b: &[u8], o: usize) -> i64 {
-    let ft = u64::from(word(b, o)) | (u64::from(word(b, o + 4)) << 32);
+fn time_of(t: FileTime) -> i64 {
+    let ft = t.ticks();
     if ft == 0 { -1 } else { fileinfo::unix_time(ft) }
 }
 
 /// Fill a `_finddata64i32_t` from a `WIN32_FIND_DATAW`; the name in the
-/// file-name code page (ANSI, or UTF-8 in a UTF-8 locale).
-fn fill(out: u64, data: &[u8; FIND_LEN]) -> bool {
-    let a = word(data, 0);
-    ptr::write_u32(out, if a == FILE_ATTRIBUTE_NORMAL { 0 } else { a });
-    ptr::write_u64(out + FD_CREATE, time_of(data, 4) as u64);
-    ptr::write_u64(out + FD_ACCESS, time_of(data, 12) as u64);
-    ptr::write_u64(out + FD_WRITE, time_of(data, 20) as u64);
-    ptr::write_u32(out + FD_SIZE, word(data, 32));
-    let name = data.as_ptr() as u64 + FIND_NAME;
+/// file-name code page (ANSI, or UTF-8 in a UTF-8 locale). Field by field:
+/// neither the hole after `attrib` nor the name past its NUL is written.
+fn fill(out: u64, data: &mut Win32FindDataW) -> bool {
+    let o = GuestPtr::<Finddata64i32>::new(out);
+    let a = data.file_attributes;
+    field!(o, Finddata64i32.attrib).write(if a == FILE_ATTRIBUTE_NORMAL { 0 } else { a });
+    field!(o, Finddata64i32.time_create).write(time_of(data.creation_time));
+    field!(o, Finddata64i32.time_access).write(time_of(data.last_access_time));
+    field!(o, Finddata64i32.time_write).write(time_of(data.last_write_time));
+    field!(o, Finddata64i32.size).write(data.file_size_low);
+    let name = field!(GuestPtr::of(data), Win32FindDataW.file_name).addr();
+    let to = GuestSlice::from(field!(o, Finddata64i32.name));
     let cp = crate::locale::file_codepage();
-    WideCharToMultiByte(cp, 0, name, -1, out + FD_NAME, FD_NAME_LEN, 0, 0) > 0
+    WideCharToMultiByte(cp, 0, name, -1, to.ptr().addr(), to.len() as i32, 0, 0) > 0
 }
 
 /// Learn's `errno` for a failed search: no match is `ENOENT`.
@@ -221,13 +216,13 @@ pub extern "C" fn _findfirst64i32(spec: u64, out: u64) -> i64 {
     if spec == 0 || out == 0 {
         return invalid::fail(-1);
     }
-    let mut data = [0u8; FIND_LEN];
+    let mut data = Win32FindDataW::default();
     let h = with_wide(spec, INVALID_HANDLE, |w| FindFirstFileW(w, ptr::addr_of(&mut data)));
     if h == INVALID_HANDLE {
         search_error();
         return -1;
     }
-    if !fill(out, &data) {
+    if !fill(out, &mut data) {
         FindClose(h);
         errno::set(EINVAL);
         return -1;
@@ -241,12 +236,12 @@ pub extern "C" fn _findnext64i32(handle: i64, out: u64) -> i32 {
     if out == 0 || handle == -1 {
         return invalid::fail(-1);
     }
-    let mut data = [0u8; FIND_LEN];
+    let mut data = Win32FindDataW::default();
     if FindNextFileW(handle as u64, ptr::addr_of(&mut data)) == 0 {
         search_error();
         return -1;
     }
-    if !fill(out, &data) {
+    if !fill(out, &mut data) {
         errno::set(EINVAL);
         return -1;
     }
