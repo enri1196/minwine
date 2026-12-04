@@ -31,7 +31,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use crt::conio::{self as logic, EOF, Fifo, LineCall, Lines, NARROW_DEPTH, WEOF, WIDE_DEPTH};
 use crt::printf::{self, Config, Error, Out, Unit};
 use crt::scanf::{self, Scan};
-use guest_common::ptr::{self, GuestPtr};
+use guest_common::ptr::{self, GuestPtr, GuestSlice};
 use guest_common::sync::CriticalSectionStorage;
 
 use crate::errno::{self, EBADF, EILSEQ, EINVAL, State};
@@ -533,8 +533,8 @@ fn cputws_in(state: State, s: u64) -> i32 {
     locked(|| {
         let mut sink = WideSink { buf: [0; 256], n: 0, failed: false };
         let len = ptr::wcslen(s);
-        for i in 0..len as u64 {
-            sink.put(&[ptr::read_u16(s + 2 * i)]);
+        for c in GuestSlice::new(GuestPtr::<u16>::new(s), len).iter() {
+            sink.put(&[c]);
         }
         let ok = write_units(&sink.buf[..sink.n]);
         if sink.failed || !ok { -1 } else { 0 }
@@ -790,7 +790,11 @@ fn cooked_read(h: u64, buf: u64, count: u32, wide: bool) -> Result<usize, u32> {
 fn cgets_in(state: State, buf: u64, size: u64, size_read: u64, wide: bool) -> i32 {
     let unit = if wide { 2 } else { 1 };
     let put = |i: u64, v: u16| {
-        if wide { ptr::write_u16(buf + 2 * i, v) } else { ptr::write_u8(buf + i, v as u8) }
+        if wide {
+            GuestPtr::<u16>::new(buf).add(i as usize).write(v)
+        } else {
+            GuestPtr::<u8>::new(buf).add(i as usize).write(v as u8)
+        }
     };
     if buf == 0 || size == 0 {
         return fail_in(state, EINVAL);

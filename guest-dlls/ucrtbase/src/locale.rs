@@ -151,7 +151,7 @@ fn read_character(src: u64, max: usize) -> Option<([u16; 2], usize, usize)> {
         return None;
     }
     for (i, byte) in bytes.iter_mut().enumerate().take(n).skip(1) {
-        *byte = ptr::read_u8(src + i as u64);
+        *byte = GuestPtr::<u8>::new(src).add(i).read();
         if *byte == 0 {
             return None;
         }
@@ -182,7 +182,7 @@ pub extern "C" fn wctomb(out: u64, unit: u16) -> i32 {
         return -1;
     };
     for (i, &v) in b[..n].iter().enumerate() {
-        ptr::write_u8(out + i as u64, v);
+        GuestPtr::<u8>::new(out).add(i).write(v);
     }
     n as i32
 }
@@ -202,7 +202,7 @@ pub extern "C" fn mbstowcs(out: u64, src: u64, max: usize) -> usize {
         }
         if out != 0 {
             for (i, &u) in units[..n].iter().enumerate() {
-                ptr::write_u16(out + 2 * (written + i) as u64, u);
+                GuestPtr::<u16>::new(out).add(written + i).write(u);
             }
         }
         if units[0] == 0 {
@@ -220,11 +220,11 @@ pub extern "C" fn wcstombs(out: u64, src: u64, max: usize) -> usize {
     }
     let (mut units, mut written) = (0, 0);
     while out == 0 || written < max {
-        let u = ptr::read_u16(src + 2 * units);
+        let u = GuestPtr::<u16>::new(src).add(units).read();
         let mut c = u32::from(u);
         let mut used = 1;
         if (0xd800..=0xdbff).contains(&u) && state().get(2) == Locale::Utf8 {
-            let low = ptr::read_u16(src + 2 * units + 2);
+            let low = GuestPtr::<u16>::new(src).add(units + 1).read();
             if !(0xdc00..=0xdfff).contains(&low) {
                 errno::set(errno::EILSEQ);
                 return usize::MAX;
@@ -241,7 +241,7 @@ pub extern "C" fn wcstombs(out: u64, src: u64, max: usize) -> usize {
         }
         if out != 0 {
             for (i, &v) in b[..n].iter().enumerate() {
-                ptr::write_u8(out + (written + i) as u64, v);
+                GuestPtr::<u8>::new(out).add(written + i).write(v);
             }
         }
         if u == 0 {
@@ -290,7 +290,7 @@ fn mbrtowc_at(out: u64, src: u64, n: u64, ps: u64) -> u64 {
                 store_pending(ps, st);
                 return u64::MAX - 1;
             }
-            let b = ptr::read_u8(src + used);
+            let b = GuestPtr::<u8>::new(src).add(used as usize).read();
             used += 1;
             match utf8_step(&mut st, &[b]) {
                 Step::Done { ch, .. } => break ch,
@@ -349,7 +349,7 @@ pub extern "C" fn wcrtomb(out: u64, wc: u16, ps: u64) -> u64 {
         return 1;
     }
     for (i, &v) in b[..k].iter().enumerate() {
-        ptr::write_u8(out + i as u64, v);
+        GuestPtr::<u8>::new(out).add(i).write(v);
     }
     k as u64
 }
@@ -404,14 +404,14 @@ pub extern "C" fn mbstowcs_s(ret: u64, dst: u64, size: u64, src: u64, count: u64
                 return fail_s(ret, dst, size, ERANGE, 2);
             }
             for (i, &u) in units[..n as usize].iter().enumerate() {
-                ptr::write_u16(dst + 2 * (stored + i as u64), u);
+                GuestPtr::<u16>::new(dst).add(stored as usize + i).write(u);
             }
         }
         stored += n;
         bytes += used as u64;
     }
     if dst != 0 {
-        ptr::write_u16(dst + 2 * stored, 0);
+        GuestPtr::<u16>::new(dst).add(stored as usize).write(0);
     }
     if ret != 0 {
         ptr::write_u64(ret, stored + 1);
@@ -425,7 +425,7 @@ pub extern "C" fn mbstowcs_s(ret: u64, dst: u64, size: u64, src: u64, count: u64
 fn next_wide(src: u64) -> Option<([u8; 4], usize, u64)> {
     let u = ptr::read_u16(src);
     if (0xd800..=0xdbff).contains(&u) && state().get(2) == Locale::Utf8 {
-        let low = ptr::read_u16(src + 2);
+        let low = GuestPtr::<u16>::new(src).add(1).read();
         if !(0xdc00..=0xdfff).contains(&low) {
             return None;
         }
@@ -446,7 +446,7 @@ pub extern "C" fn wcstombs_s(ret: u64, dst: u64, size: u64, src: u64, count: u64
         if dst != 0 && count != TRUNCATE && stored == count {
             break;
         }
-        if ptr::read_u16(src + 2 * units) == 0 {
+        if GuestPtr::<u16>::new(src).add(units as usize).read() == 0 {
             break;
         }
         let Some((b, n, used)) = next_wide(src + 2 * units) else {
@@ -466,7 +466,7 @@ pub extern "C" fn wcstombs_s(ret: u64, dst: u64, size: u64, src: u64, count: u64
                 return fail_s(ret, dst, size, ERANGE, 1);
             }
             for (i, &v) in b[..n as usize].iter().enumerate() {
-                ptr::write_u8(dst + stored + i as u64, v);
+                GuestPtr::<u8>::new(dst).add(stored as usize + i).write(v);
             }
         }
         stored += n;
@@ -477,7 +477,7 @@ pub extern "C" fn wcstombs_s(ret: u64, dst: u64, size: u64, src: u64, count: u64
             stored -= 1;
             truncated = true;
         }
-        ptr::write_u8(dst + stored, 0);
+        GuestPtr::<u8>::new(dst).add(stored as usize).write(0);
     }
     if ret != 0 {
         ptr::write_u64(ret, stored + 1);

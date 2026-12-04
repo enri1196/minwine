@@ -10,7 +10,7 @@
 use core::sync::atomic::Ordering;
 
 use crt::printf::{self, Config, Env, Error, Out, STANDARD_SNPRINTF_BEHAVIOR, Unit};
-use guest_common::ptr;
+use guest_common::ptr::{self, GuestPtr};
 
 use crate::errno::{self, EILSEQ, ERANGE};
 use crate::stdio::{self, COUNT_OUTPUT, Stream};
@@ -197,7 +197,11 @@ fn common_vsprintf_with<C: Unit>(cfg: &Config, buf: u64, count: u64, format: u64
     }
     let unit = if C::WIDE { 2 } else { 1 };
     let terminate = |at: u64| {
-        if C::WIDE { ptr::write_u16(buf + 2 * at, 0) } else { ptr::write_u8(buf + at, 0) }
+        if C::WIDE {
+            GuestPtr::<u16>::new(buf).add(at as usize).write(0)
+        } else {
+            GuestPtr::<u8>::new(buf).add(at as usize).write(0)
+        }
     };
     let mut out = BufOut { buf, cap: count, n: 0, unit };
     let r = printf::format::<C, _, _>(format, &mut GuestEnv::new(va), &mut out, cfg);
@@ -267,7 +271,11 @@ fn common_vsprintf_s<C: Unit>(options: u64, buf: u64, count: u64, format: u64, v
     }
     let unit = if C::WIDE { 2 } else { 1 };
     let terminate = |at: u64| {
-        if C::WIDE { ptr::write_u16(buf + 2 * at, 0) } else { ptr::write_u8(buf + at, 0) }
+        if C::WIDE {
+            GuestPtr::<u16>::new(buf).add(at as usize).write(0)
+        } else {
+            GuestPtr::<u8>::new(buf).add(at as usize).write(0)
+        }
     };
     let mut out = BufOut { buf, cap: count, n: 0, unit };
     let r = printf::format::<C, _, _>(format, &mut GuestEnv::new(va), &mut out, &config(options));
@@ -394,7 +402,11 @@ fn common_vsnprintf_s<C: Unit>(options: u64, buf: u64, size: u64, count: u64, fo
     }
     let unit = if C::WIDE { 2 } else { 1 };
     let terminate = |at: u64| {
-        if C::WIDE { ptr::write_u16(buf + 2 * at, 0) } else { ptr::write_u8(buf + at, 0) }
+        if C::WIDE {
+            GuestPtr::<u16>::new(buf).add(at as usize).write(0)
+        } else {
+            GuestPtr::<u8>::new(buf).add(at as usize).write(0)
+        }
     };
     if count == 0 {
         terminate(0);

@@ -4,12 +4,17 @@
 //! destination is an error, not an overrun.
 
 use crt::secure::{self, Outcome};
-use guest_common::ptr;
+use guest_common::ptr::{self, GuestPtr};
 
 use crate::{errno, invalid};
 
 fn unit_at(s: u64, i: u64, unit: u64) -> u32 {
-    if unit == 2 { u32::from(ptr::read_u16(s + 2 * i)) } else { u32::from(ptr::read_u8(s + i)) }
+    let i = i as usize;
+    if unit == 2 {
+        u32::from(GuestPtr::<u16>::new(s).add(i).read())
+    } else {
+        u32::from(GuestPtr::<u8>::new(s).add(i).read())
+    }
 }
 
 /// The length of `s` in units, but at most `max`.

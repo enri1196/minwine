@@ -13,7 +13,7 @@ use core::sync::atomic::{AtomicI32, Ordering};
 use crt::abi::{Stat64, Utimbuf64};
 use crt::fileinfo::{self, oflag, share, stat};
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr};
+use guest_common::ptr::{self, GuestPtr, GuestSlice};
 use nt_types::abi::{ByHandleFileInformation, FileTime, Win32FileAttributeData};
 
 use crate::errno::{self, EACCES, EINVAL, ENOENT, ERANGE};
@@ -211,14 +211,18 @@ pub(crate) fn drive_of(w: u64) -> u32 {
         let c = (c as u8).to_ascii_uppercase();
         c.is_ascii_uppercase().then(|| u32::from(c - b'A'))
     };
-    if ptr::read_u16(w + 2) == u16::from(b':')
+    if GuestPtr::<u16>::new(w).add(1).read() == u16::from(b':')
         && let Some(d) = letter(ptr::read_u16(w))
     {
         return d;
     }
     match wide_result(GetCurrentDirectoryW) {
         Some(cwd) => {
-            let d = if ptr::read_u16(cwd + 2) == u16::from(b':') { letter(ptr::read_u16(cwd)) } else { None };
+            let d = if GuestPtr::<u16>::new(cwd).add(1).read() == u16::from(b':') {
+                letter(ptr::read_u16(cwd))
+            } else {
+                None
+            };
             heap::release(cwd);
             d.unwrap_or(0)
         }
@@ -228,13 +232,14 @@ pub(crate) fn drive_of(w: u64) -> u32 {
 
 /// The lowercase extension of the wide name at `w`, up to three letters.
 fn extension(w: u64, out: &mut [u8; 3]) -> usize {
-    let n = ptr::wcslen(w) as u64;
-    for k in 1..=3u64.min(n.saturating_sub(1)) {
-        if ptr::read_u16(w + 2 * (n - k - 1)) == u16::from(b'.') {
-            for i in 0..k {
-                out[i as usize] = (ptr::read_u16(w + 2 * (n - k + i)) as u8).to_ascii_lowercase();
+    let units = GuestPtr::<u16>::new(w);
+    let n = ptr::wcslen(w);
+    for k in 1..=3usize.min(n.saturating_sub(1)) {
+        if units.add(n - k - 1).read() == u16::from(b'.') {
+            for (i, o) in out.iter_mut().enumerate().take(k) {
+                *o = (units.add(n - k + i).read() as u8).to_ascii_lowercase();
             }
-            return k as usize;
+            return k;
         }
     }
     0
@@ -242,8 +247,8 @@ fn extension(w: u64, out: &mut [u8; 3]) -> usize {
 
 /// `_wstat64` on the wide name `w`.
 pub(crate) fn stat_wide(w: u64, buffer: u64) -> i32 {
-    let n = ptr::wcslen(w) as u64;
-    if (0..n).any(|i| matches!(ptr::read_u16(w + 2 * i), 0x2a | 0x3f)) {
+    let n = ptr::wcslen(w);
+    if GuestSlice::new(GuestPtr::<u16>::new(w), n).iter().any(|c| matches!(c, 0x2a | 0x3f)) {
         // A name with wildcards names no file.
         errno::set(ENOENT);
         return -1;

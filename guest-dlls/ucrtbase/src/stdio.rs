@@ -10,7 +10,7 @@
 
 use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 
-use guest_common::ptr;
+use guest_common::ptr::{self, GuestPtr};
 use guest_common::sync::CriticalSectionStorage;
 
 use crate::errno::{self, EBADF, EINVAL};
@@ -296,7 +296,7 @@ impl Stream {
         if self.pushback.load(R) == 0 && self.flags() & UNBUFFERED == 0 {
             let p = self.pos.load(R);
             let base = self.base.load(R);
-            if base != 0 && p > base && ptr::read_u8(p - 1) == b {
+            if base != 0 && p > base && GuestPtr::<u8>::new(base).add((p - 1 - base) as usize).read() == b {
                 self.pos.store(p - 1, R);
                 self.cnt.fetch_add(1, R);
                 self.clear(AT_EOF);
@@ -354,7 +354,7 @@ impl Stream {
             }
             let pb = self.pushback.swap(0, R);
             if pb != 0 {
-                ptr::write_u8(dst + done, pb as u8);
+                GuestPtr::<u8>::new(dst).add(done as usize).write(pb as u8);
                 done += 1;
             }
         }
@@ -615,12 +615,13 @@ pub extern "C" fn fgets(buffer: u64, n: i32, file: u64) -> u64 {
     if buffer == 0 || n <= 0 {
         return invalid::fail(0);
     }
+    let out = GuestPtr::<u8>::new(buffer);
     with(file, 0, |s| {
         let mut i = 0u64;
         while i + 1 < n as u64 {
             match s.read_byte() {
                 Some(b) => {
-                    ptr::write_u8(buffer + i, b);
+                    out.add(i as usize).write(b);
                     i += 1;
                     if b == b'\n' {
                         break;
@@ -632,7 +633,7 @@ pub extern "C" fn fgets(buffer: u64, n: i32, file: u64) -> u64 {
         if i == 0 {
             return 0;
         }
-        ptr::write_u8(buffer + i, 0);
+        out.add(i as usize).write(0);
         buffer
     })
 }
@@ -1027,7 +1028,7 @@ pub extern "C" fn _wfopen(path: u64, mode: u64) -> u64 {
     if path == 0 || mode == 0 {
         return invalid::fail(0);
     }
-    let Some(m) = parse_mode(|i| u32::from(ptr::read_u16(mode + 2 * i as u64))) else { return invalid::fail(0) };
+    let Some(m) = parse_mode(|i| u32::from(GuestPtr::<u16>::new(mode).add(i).read())) else { return invalid::fail(0) };
     open(path, m)
 }
 
@@ -1037,7 +1038,7 @@ pub extern "C" fn fopen(path: u64, mode: u64) -> u64 {
     if path == 0 || mode == 0 {
         return invalid::fail(0);
     }
-    let Some(m) = parse_mode(|i| u32::from(ptr::read_u8(mode + i as u64))) else { return invalid::fail(0) };
+    let Some(m) = parse_mode(|i| u32::from(GuestPtr::<u8>::new(mode).add(i).read())) else { return invalid::fail(0) };
     let w = widen(path);
     if w == 0 {
         return 0;
@@ -1077,7 +1078,7 @@ pub extern "C" fn _fsopen(path: u64, mode: u64, shflag: i32) -> u64 {
     if path == 0 || mode == 0 || ptr::read_u8(mode) == 0 {
         return invalid::fail(0);
     }
-    let Some(m) = parse_mode(|i| u32::from(ptr::read_u8(mode + i as u64))) else { return invalid::fail(0) };
+    let Some(m) = parse_mode(|i| u32::from(GuestPtr::<u8>::new(mode).add(i).read())) else { return invalid::fail(0) };
     let Some(share) = share_of(shflag) else { return invalid::fail(0) };
     let w = widen(path);
     if w == 0 {
@@ -1106,7 +1107,9 @@ pub extern "C" fn freopen_s(result: u64, path: u64, mode: u64, file: u64) -> i32
         errno::set(crate::errno::EBADF);
         return crate::errno::EBADF;
     }
-    let Some(m) = parse_mode(|i| u32::from(ptr::read_u8(mode + i as u64))) else { return invalid::fail(EINVAL) };
+    let Some(m) = parse_mode(|i| u32::from(GuestPtr::<u8>::new(mode).add(i).read())) else {
+        return invalid::fail(EINVAL);
+    };
     let Some(s) = checked(file) else { return EINVAL };
     let w = widen(path);
     if w == 0 {
@@ -1145,7 +1148,7 @@ pub extern "C" fn _fdopen(fd: i32, mode: u64) -> u64 {
     if lowio::check(fd).is_none() {
         return 0;
     }
-    let Some(m) = parse_mode(|i| u32::from(ptr::read_u8(mode + i as u64))) else { return invalid::fail(0) };
+    let Some(m) = parse_mode(|i| u32::from(GuestPtr::<u8>::new(mode).add(i).read())) else { return invalid::fail(0) };
     allocate(fd, m.flags).map_or(0, Stream::addr)
 }
 

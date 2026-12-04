@@ -14,7 +14,7 @@
 use core::cell::Cell;
 
 use crt::scanf::{self, Config, EOF, Scan};
-use guest_common::ptr;
+use guest_common::ptr::{self, GuestPtr};
 
 use crate::stdio::{self, Stream};
 use crate::{invalid, locale};
@@ -63,9 +63,9 @@ pub(crate) struct Format {
 impl Format {
     fn at(&self, i: usize) -> u32 {
         if self.wide {
-            u32::from(ptr::read_u16(self.addr + 2 * i as u64))
+            u32::from(GuestPtr::<u16>::new(self.addr).add(i).read())
         } else {
-            u32::from(ptr::read_u8(self.addr + i as u64))
+            u32::from(GuestPtr::<u8>::new(self.addr).add(i).read())
         }
     }
 }
@@ -82,9 +82,9 @@ struct StrScan {
 impl StrScan {
     fn unit(&self, i: usize) -> u32 {
         if self.fmt.wide {
-            u32::from(ptr::read_u16(self.input + 2 * i as u64))
+            u32::from(GuestPtr::<u16>::new(self.input).add(i).read())
         } else {
-            u32::from(ptr::read_u8(self.input + i as u64))
+            u32::from(GuestPtr::<u8>::new(self.input).add(i).read())
         }
     }
 }

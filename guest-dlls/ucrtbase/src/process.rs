@@ -37,7 +37,7 @@
 //! D676 item 3). The module helpers touch no CRT state, so their twins are
 //! `exports.def` aliases.
 
-use guest_common::ptr;
+use guest_common::ptr::{self, GuestPtr};
 use nt_types::abi::{SecurityAttributes, StartupInfoW};
 
 use crate::errno::{self, EBADF, ECHILD, EMFILE, ENOMEM, State};
@@ -84,7 +84,7 @@ impl Text for W {
         self.len
     }
     fn unit(&self, i: usize) -> u16 {
-        ptr::read_u16(self.addr + 2 * i as u64)
+        GuestPtr::<u16>::new(self.addr).add(i).read()
     }
 }
 
@@ -106,7 +106,7 @@ fn fail_dos(state: State, dos: u32) -> i64 {
 
 fn count(list: u64) -> usize {
     let mut n = 0;
-    while ptr::read_u64(list + 8 * n as u64) != 0 {
+    while startup::table_slot(list, n as u64).read() != 0 {
         n += 1;
     }
     n
@@ -160,15 +160,15 @@ fn widen_list(state: State, list: u64) -> Option<WideList> {
     let wide = WideList(Some(alloc(state, 8 * (n + 1))?));
     let table = wide.addr();
     for i in 0..n {
-        let Some(w) = widen(state, ptr::read_u64(list + 8 * i)) else {
+        let Some(w) = widen(state, startup::table_slot(list, i).read()) else {
             // The table ends here: it frees the copies before this one.
-            ptr::write_u64(table + 8 * i, 0);
+            startup::table_slot(table, i).write(0);
             return None;
         };
         // The table's from here.
-        ptr::write_u64(table + 8 * i, w.into_raw());
+        startup::table_slot(table, i).write(w.into_raw());
     }
-    ptr::write_u64(table + 8 * n, 0);
+    startup::table_slot(table, n).write(0);
     Some(wide)
 }
 
@@ -193,7 +193,7 @@ fn env_value(state: State, narrow: bool, name: &[u8]) -> Option<HeapBlock> {
 /// Win32 error.
 fn environment_block(state: State, envp: u64, narrow: bool) -> Result<HeapBlock, u32> {
     let n = count(envp);
-    let entry = |i: usize| W::at(ptr::read_u64(envp + 8 * i as u64));
+    let entry = |i: usize| W::at(startup::table_slot(envp, i as u64).read());
     // The process's own "=" variables come first: copied from the OS block.
     let os = GetEnvironmentStringsW();
     let mut drives = [0u64; 64];
@@ -325,7 +325,7 @@ fn launch(
     }
     let saved = GetLastError();
     let n = count(argv);
-    let arg = |i: usize| W::at(ptr::read_u64(argv + 8 * i as u64));
+    let arg = |i: usize| W::at(startup::table_slot(argv, i as u64).read());
     let mut units = 0usize;
     if let Err(e) = spawn::join(n, arg, |_| units += 1) {
         SetLastError(e);
@@ -437,7 +437,7 @@ fn spawn_a(state: State, mode: i32, name: u64, argv: u64, envp: u64, use_path: b
 
 /// The `envp` after the NULL that ends a variadic list at `va`.
 fn envp_after(va: u64) -> u64 {
-    ptr::read_u64(va + 8 * (count(va) as u64 + 1))
+    startup::table_slot(va, count(va) as u64 + 1).read()
 }
 
 // ------------------------------------------------------------- exports
@@ -638,8 +638,9 @@ fn pipe(state: State, pfds: u64, size: u32, textmode: i32) -> i32 {
     if pfds == 0 {
         return invalid::fail_in(state, -1);
     }
-    ptr::write_u32(pfds, u32::MAX);
-    ptr::write_u32(pfds + 4, u32::MAX);
+    let fds = GuestPtr::<i32>::new(pfds);
+    fds.write(-1);
+    fds.add(1).write(-1);
     let Some(mode) = spawn::pipe_mode(textmode) else { return invalid::fail_in(state, -1) };
     let text = mode.text.unwrap_or(startup::fmode() & lowio::O_BINARY == 0);
     let mut sa = SecurityAttributes {
@@ -672,8 +673,8 @@ fn pipe(state: State, pfds: u64, size: u32, textmode: i32) -> i32 {
         errno::set_in(state, EMFILE);
         return -1;
     }
-    ptr::write_u32(pfds, fd0 as u32);
-    ptr::write_u32(pfds + 4, fd1 as u32);
+    fds.write(fd0);
+    fds.add(1).write(fd1);
     0
 }
 
@@ -815,7 +816,7 @@ impl Text for A {
         self.len
     }
     fn unit(&self, i: usize) -> u16 {
-        u16::from(ptr::read_u8(self.addr + i as u64))
+        u16::from(GuestPtr::<u8>::new(self.addr).add(i).read())
     }
 }
 

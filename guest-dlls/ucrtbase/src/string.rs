@@ -8,7 +8,8 @@
 //! have no class in the "C" locale; wide characters above 0x7F are
 //! classified by Unicode (partial: Windows uses its own NLS tables).
 
-use guest_common::{field, ptr};
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr};
 
 use crate::errno::{self, EINVAL, ERANGE, Ptd};
 use crate::ptr::{cstr, strlen};
@@ -236,8 +237,9 @@ fn bounded<'a>(addr: u64, n: u64) -> &'a [u8] {
     if n == 0 {
         return &[];
     }
+    let s = GuestPtr::<u8>::new(addr);
     let mut len = 0u64;
-    while len < n && ptr::read_u8(addr + len) != 0 {
+    while len < n && s.add(len as usize).read() != 0 {
         len += 1;
     }
     ptr::bytes(addr, len as usize)
@@ -307,7 +309,7 @@ pub extern "C" fn strncat(dst: u64, src: u64, n: u64) -> u64 {
     let end = dst + strlen(dst) as u64;
     let k = bounded(src, n).len() as u64;
     ptr::copy(end, src, k);
-    ptr::write_u8(end + k, 0);
+    GuestPtr::<u8>::new(end).add(k as usize).write(0);
     dst
 }
 
@@ -386,13 +388,13 @@ pub extern "C" fn strpbrk(s: u64, accept: u64) -> u64 {
 /// parameter validation for `_mbsrev` only).
 #[unsafe(no_mangle)]
 pub extern "C" fn _strrev(s: u64) -> u64 {
-    let n = strlen(s) as u64;
-    let (mut i, mut j) = (0u64, n);
+    let p = GuestPtr::<u8>::new(s);
+    let (mut i, mut j) = (0, strlen(s));
     while i + 1 < j {
         j -= 1;
-        let (a, b) = (ptr::read_u8(s + i), ptr::read_u8(s + j));
-        ptr::write_u8(s + i, b);
-        ptr::write_u8(s + j, a);
+        let (a, b) = (p.add(i).read(), p.add(j).read());
+        p.add(i).write(b);
+        p.add(j).write(a);
         i += 1;
     }
     s
@@ -565,7 +567,7 @@ pub extern "C" fn strerror_s(buffer: u64, size: u64, errnum: i32) -> i32 {
     let m = message(errnum);
     let k = (m.len() as u64 - 1).min(size - 1);
     ptr::copy(buffer, m.as_ptr() as u64, k);
-    ptr::write_u8(buffer + k, 0);
+    GuestPtr::<u8>::new(buffer).add(k as usize).write(0);
     if k < m.len() as u64 - 1 { ERANGE } else { 0 }
 }
 
@@ -593,7 +595,7 @@ fn wlen(s: u64) -> u64 {
 
 fn wbounded(s: u64, n: u64) -> u64 {
     let mut k = 0;
-    while k < n && ptr::read_u16(s + 2 * k) != 0 {
+    while k < n && GuestPtr::<u16>::new(s).add(k as usize).read() != 0 {
         k += 1;
     }
     k
@@ -601,8 +603,9 @@ fn wbounded(s: u64, n: u64) -> u64 {
 
 fn wcmp(a: u64, b: u64, n: u64, fold: bool) -> i32 {
     let f = |c: u16| if fold && (0x41..=0x5a).contains(&c) { c + 0x20 } else { c };
-    for i in 0..n {
-        let (x, y) = (f(ptr::read_u16(a + 2 * i)), f(ptr::read_u16(b + 2 * i)));
+    let (a, b) = (GuestPtr::<u16>::new(a), GuestPtr::<u16>::new(b));
+    for i in 0..n as usize {
+        let (x, y) = (f(a.add(i).read()), f(b.add(i).read()));
         if x != y {
             return if x < y { -1 } else { 1 };
         }
@@ -714,7 +717,10 @@ pub extern "C" fn wcsstr(s: u64, sub: u64) -> u64 {
     (0..=n.saturating_sub(m))
         .take_while(|_| m <= n)
         .map(|i| s + 2 * i)
-        .find(|&p| (0..m).all(|k| ptr::read_u16(p + 2 * k) == ptr::read_u16(sub + 2 * k)))
+        .find(|&p| {
+            let (p, sub) = (GuestPtr::<u16>::new(p), GuestPtr::<u16>::new(sub));
+            (0..m as usize).all(|k| p.add(k).read() == sub.add(k).read())
+        })
         .unwrap_or(0)
 }
 
@@ -757,11 +763,11 @@ pub extern "C" fn wcsxfrm(dst: u64, src: u64, count: u64) -> u64 {
     // Both ANSI and UTF-8 are English-US; inspect LC_COLLATE, not LC_CTYPE.
     let english = crate::locale::state().get(1) != crt::locale::Locale::C;
     crt::windows_collation::transform(
-        |i| ptr::read_u16(src + 2 * i as u64),
+        |i| GuestPtr::<u16>::new(src).add(i).read(),
         n,
         english,
         count as usize,
-        |i, w| ptr::write_u16(dst + 2 * i as u64, w),
+        |i, w| GuestPtr::<u16>::new(dst).add(i).write(w),
     ) as u64
 }
 

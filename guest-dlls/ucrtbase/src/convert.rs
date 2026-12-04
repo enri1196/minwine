@@ -3,17 +3,17 @@
 //! with `ERANGE`; a NULL string or a bad base is an invalid parameter.
 
 use crt::strto;
-use guest_common::ptr;
+use guest_common::ptr::{self, GuestPtr};
 
 use crate::errno::{self, EINVAL, ERANGE};
 use crate::invalid;
 
 fn at8(s: u64) -> impl Fn(usize) -> u32 {
-    move |i| u32::from(ptr::read_u8(s + i as u64))
+    move |i| u32::from(GuestPtr::<u8>::new(s).add(i).read())
 }
 
 fn at16(s: u64) -> impl Fn(usize) -> u32 {
-    move |i| u32::from(ptr::read_u16(s + 2 * i as u64))
+    move |i| u32::from(GuestPtr::<u16>::new(s).add(i).read())
 }
 
 fn integer(s: u64, end: u64, base: i32, signed: bool, bits: u32, wide: bool) -> u64 {

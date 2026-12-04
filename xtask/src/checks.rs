@@ -202,7 +202,7 @@ fn raw_allocation(rel: &str, code: &str) -> Option<String> {
 
 /// D688 rule 13: the files where a computed-address access is an error. A
 /// file joins when its area's unit removes its last one.
-const COMPUTED_ADDRESS_DENIED: [&str; 60] = [
+const COMPUTED_ADDRESS_DENIED: [&str; 74] = [
     // Unit U1: the public `lconv` through `GuestPtr<Lconv>`.
     "guest-dlls/guest-common/src/locale.rs",
     // §D unit 1: ntdll strings and conversions through `GuestPtr`/`GuestSlice`.
@@ -294,6 +294,21 @@ const COMPUTED_ADDRESS_DENIED: [&str; 60] = [
     "guest-dlls/msvcp140/src/stdstream.rs",
     "guest-dlls/msvcp140/src/streambuf.rs",
     "guest-dlls/msvcp140/src/thread.rs",
+    // §E unit E9: ucrtbase's element strides through `GuestPtr::add`/`GuestSlice`.
+    "guest-dlls/ucrtbase/src/conio.rs",
+    "guest-dlls/ucrtbase/src/convert.rs",
+    "guest-dlls/ucrtbase/src/files.rs",
+    "guest-dlls/ucrtbase/src/fsops.rs",
+    "guest-dlls/ucrtbase/src/locale.rs",
+    "guest-dlls/ucrtbase/src/math/primitive_exports.rs",
+    "guest-dlls/ucrtbase/src/printf.rs",
+    "guest-dlls/ucrtbase/src/process.rs",
+    "guest-dlls/ucrtbase/src/scanf.rs",
+    "guest-dlls/ucrtbase/src/secure.rs",
+    "guest-dlls/ucrtbase/src/startup.rs",
+    "guest-dlls/ucrtbase/src/stdio.rs",
+    "guest-dlls/ucrtbase/src/string.rs",
+    "guest-dlls/ucrtbase/src/time.rs",
 ];
 
 /// The accessors of D688 rule 13 (guest-common's `ptr.rs`, guest-mem's

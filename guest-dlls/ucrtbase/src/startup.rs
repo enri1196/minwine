@@ -7,7 +7,7 @@ use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 use crt::abi::OnexitTable;
 use crt::argv::{self, ArgSink};
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr};
+use guest_common::ptr::{self, GuestPtr, GuestSlice};
 use nt_types::abi::Win32FindDataW;
 
 use crate::errno::{self, EINVAL, ENOMEM, ERANGE};
@@ -35,6 +35,12 @@ static WENVIRON: AtomicU64 = AtomicU64::new(0);
 /// The `_fmode` default for new descriptors and streams.
 pub fn fmode() -> i32 {
     FMODE.load(Ordering::Relaxed)
+}
+
+/// Entry `k` of the NULL-terminated pointer table at `table` (`argv`,
+/// `environ`).
+pub(crate) fn table_slot(table: u64, k: u64) -> GuestPtr<u64> {
+    GuestPtr::new(table).add(k as usize)
 }
 
 fn addr<T>(v: &T) -> u64 {
@@ -132,7 +138,7 @@ impl ArgSink for Fill {
     }
     fn end(&mut self) {
         self.unit(0);
-        ptr::write_u64(self.table + 8 * self.index, self.start);
+        table_slot(self.table, self.index).write(self.start);
         self.index += 1;
         self.start = self.pos;
     }
@@ -141,9 +147,7 @@ impl ArgSink for Fill {
 /// Split the command line at `line` (units of `unit` bytes) into one
 /// block: the pointer table, then the strings. Returns (argc, table).
 fn build_argv(line: u64, unit: u64) -> Option<(usize, u64)> {
-    let at = |i: usize| -> u32 {
-        if unit == 2 { u32::from(ptr::read_u16(line + 2 * i as u64)) } else { u32::from(ptr::read_u8(line + i as u64)) }
-    };
+    let at = |i: usize| unit_at(line, i as u64, unit);
     let mut count = Count::default();
     argv::split(at, &mut count);
     let table_size = 8 * (count.args as u64 + 1);
@@ -153,7 +157,7 @@ fn build_argv(line: u64, unit: u64) -> Option<(usize, u64)> {
     }
     let mut fill = Fill { table: block, pos: block + table_size, start: block + table_size, index: 0, unit };
     argv::split(at, &mut fill);
-    ptr::write_u64(block + 8 * count.args as u64, 0);
+    table_slot(block, count.args as u64).write(0);
     Some((count.args, block))
 }
 
@@ -179,14 +183,20 @@ impl List {
             self.p = p;
             self.cap = cap;
         }
-        ptr::write_u64(self.p + 8 * self.len, v);
+        table_slot(self.p, self.len).write(v);
         self.len += 1;
         true
     }
 }
 
+/// Unit `i` of the string at `s` of `unit`-byte units.
 fn unit_at(s: u64, i: u64, unit: u64) -> u32 {
-    if unit == 2 { u32::from(ptr::read_u16(s + 2 * i)) } else { u32::from(ptr::read_u8(s + i)) }
+    let i = i as usize;
+    if unit == 2 {
+        u32::from(GuestPtr::<u16>::new(s).add(i).read())
+    } else {
+        u32::from(GuestPtr::<u8>::new(s).add(i).read())
+    }
 }
 
 fn has_wildcard(s: u64, unit: u64) -> bool {
@@ -221,8 +231,9 @@ fn matches(arg: u64, unit: u64, out: &mut List) -> Option<u64> {
         return None;
     }
     let n = ptr::wcslen(pattern) as u64;
+    let units = GuestPtr::<u16>::new(pattern);
     let prefix =
-        (0..n).rev().find(|&i| matches!(ptr::read_u16(pattern + 2 * i), 0x5c | 0x2f | 0x3a)).map_or(0, |i| i + 1);
+        (0..n).rev().find(|&i| matches!(units.add(i as usize).read(), 0x5c | 0x2f | 0x3a)).map_or(0, |i| i + 1);
     let mut data = Win32FindDataW::default();
     let h = FindFirstFileW(pattern, ptr::addr_of(&mut data));
     let start = out.len;
@@ -232,7 +243,7 @@ fn matches(arg: u64, unit: u64, out: &mut List) -> Option<u64> {
             let name = field!(GuestPtr::of(&mut data), Win32FindDataW.file_name).addr();
             let len = ptr::wcslen(name) as u64;
             let dot = ptr::read_u16(name) == 0x2e;
-            let skip = dot && (len == 1 || (len == 2 && ptr::read_u16(name + 2) == 0x2e));
+            let skip = dot && (len == 1 || (len == 2 && GuestPtr::<u16>::new(name).add(1).read() == 0x2e));
             if !skip {
                 // The wide path: the pattern's directory, then the name.
                 let wide = heap::alloc(2 * (prefix + len + 1), false);
@@ -269,13 +280,13 @@ fn matches(arg: u64, unit: u64, out: &mut List) -> Option<u64> {
     }
     // Insertion sort of this argument's matches.
     for i in start + 1..out.len {
-        let v = ptr::read_u64(out.p + 8 * i);
+        let v = table_slot(out.p, i).read();
         let mut j = i;
-        while j > start && less(v, ptr::read_u64(out.p + 8 * (j - 1)), unit) {
-            ptr::write_u64(out.p + 8 * j, ptr::read_u64(out.p + 8 * (j - 1)));
+        while j > start && less(v, table_slot(out.p, j - 1).read(), unit) {
+            table_slot(out.p, j).write(table_slot(out.p, j - 1).read());
             j -= 1;
         }
-        ptr::write_u64(out.p + 8 * j, v);
+        table_slot(out.p, j).write(v);
     }
     ok.then_some(out.len - start)
 }
@@ -285,12 +296,12 @@ fn matches(arg: u64, unit: u64, out: &mut List) -> Option<u64> {
 /// directory part), or stays as it is if none match ("Expanding wildcard
 /// arguments", Microsoft Learn).
 fn expand(argc: usize, table: u64, unit: u64) -> Option<(usize, u64)> {
-    if !(1..argc).any(|i| has_wildcard(ptr::read_u64(table + 8 * i as u64), unit)) {
+    if !(1..argc).any(|i| has_wildcard(table_slot(table, i as u64).read(), unit)) {
         return Some((argc, table));
     }
     let mut out = List { p: 0, len: 0, cap: 0 };
     for i in 0..argc {
-        let arg = ptr::read_u64(table + 8 * i as u64);
+        let arg = table_slot(table, i as u64).read();
         let found = if i > 0 && has_wildcard(arg, unit) { matches(arg, unit, &mut out)? } else { 0 };
         if found == 0 && !out.push(arg) {
             return None;
@@ -433,13 +444,13 @@ fn build_environment_from(block: u64, wide: bool) -> Option<u64> {
         if copy == 0 {
             return false;
         }
-        ptr::write_u64(table + 8 * i, copy);
+        table_slot(table, i).write(copy);
         i += 1;
         true
     });
     if !ok {
         for k in 0..i {
-            heap::release(ptr::read_u64(table + 8 * k));
+            heap::release(table_slot(table, k).read());
         }
         heap::release(table);
         return None;
@@ -457,8 +468,8 @@ fn initialize_environment(wide: bool) -> i32 {
             if slot.compare_exchange(0, t, Ordering::AcqRel, Ordering::Acquire).is_err() {
                 // Another thread got there first; keep its copy.
                 let mut k = 0;
-                while ptr::read_u64(t + 8 * k) != 0 {
-                    heap::release(ptr::read_u64(t + 8 * k));
+                while table_slot(t, k).read() != 0 {
+                    heap::release(table_slot(t, k).read());
                     k += 1;
                 }
                 heap::release(t);
@@ -548,8 +559,8 @@ fn publish(slot: &AtomicU64, table: Option<u64>) -> u64 {
         Ok(_) => t,
         Err(theirs) => {
             let mut k = 0;
-            while ptr::read_u64(t + 8 * k) != 0 {
-                heap::release(ptr::read_u64(t + 8 * k));
+            while table_slot(t, k).read() != 0 {
+                heap::release(table_slot(t, k).read());
                 k += 1;
             }
             heap::release(t);
@@ -595,7 +606,7 @@ pub fn find_ascii(table: u64, name: &[u8], unit: u64) -> u64 {
     let len = name.len() as u64;
     let mut k = 0;
     loop {
-        let entry = ptr::read_u64(table + 8 * k);
+        let entry = table_slot(table, k).read();
         if entry == 0 {
             return 0;
         }
@@ -620,7 +631,7 @@ fn find(table: u64, name: u64, len: usize, unit: u64) -> u64 {
     let upper = |c: u32| if (u32::from(b'a')..=u32::from(b'z')).contains(&c) { c - 32 } else { c };
     let mut k = 0;
     loop {
-        let entry = ptr::read_u64(table + 8 * k);
+        let entry = table_slot(table, k).read();
         if entry == 0 {
             return 0;
         }
@@ -841,7 +852,7 @@ fn update_environment(old: u64, text: u64, name_len: usize, wide: bool) -> Optio
     let replaced = if found == 0 { 0 } else { found - unit * (name_len as u64 + 1) };
     let remove = len == name_len + 1;
     let mut count = 0;
-    while old != 0 && ptr::read_u64(old + 8 * count) != 0 {
+    while old != 0 && table_slot(old, count).read() != 0 {
         count += 1;
     }
     let table = heap::alloc(8 * (count + 2), true);
@@ -861,15 +872,15 @@ fn update_environment(old: u64, text: u64, name_len: usize, wide: bool) -> Optio
     };
     let mut at = 0;
     for i in 0..count {
-        let s = ptr::read_u64(old + 8 * i);
+        let s = table_slot(old, i).read();
         if s == replaced {
             continue;
         }
-        ptr::write_u64(table + 8 * at, s);
+        table_slot(table, at).write(s);
         at += 1;
     }
     if copy != 0 {
-        ptr::write_u64(table + 8 * at, copy);
+        table_slot(table, at).write(copy);
     }
     Some((table, copy))
 }
@@ -904,9 +915,7 @@ fn putenv_impl(text: u64, wide: bool) -> i32 {
         return invalid::fail(-1);
     }
     let (unit, len) = if wide { (2u64, ptr::wcslen(text)) } else { (1u64, ptr::strlen(text)) };
-    let at = |i: usize| -> u32 {
-        if wide { u32::from(ptr::read_u16(text + 2 * i as u64)) } else { u32::from(ptr::read_u8(text + i as u64)) }
-    };
+    let at = |i: usize| unit_at(text, i as u64, unit);
     let Some(name_len) = (0..len).find(|i| at(*i) == u32::from(b'=')) else {
         return invalid::fail(-1);
     };
@@ -942,9 +951,7 @@ fn putenv_impl(text: u64, wide: bool) -> i32 {
             crate::imports::MultiByteToWideChar(0, 0, text, -1, t, need);
         }
         let olen = if wide { ptr::strlen(t) } else { ptr::wcslen(t) };
-        let oat = |i: usize| -> u32 {
-            if wide { u32::from(ptr::read_u8(t + i as u64)) } else { u32::from(ptr::read_u16(t + 2 * i as u64)) }
-        };
+        let oat = |i: usize| unit_at(t, i as u64, ounit);
         let sep = (0..olen).find(|i| oat(*i) == u32::from(b'=')).unwrap_or(olen);
         let updated = update_environment(other_old, t, sep, !wide);
         let replaced = find(other_old, t, sep, ounit);
@@ -1002,7 +1009,7 @@ pub extern "C" fn _wputenv_s(name: u64, value: u64) -> i32 {
         return invalid::fail(EINVAL);
     }
     let (n, v) = (ptr::wcslen(name) as u64, ptr::wcslen(value) as u64);
-    if n == 0 || (0..n).any(|i| ptr::read_u16(name + 2 * i) == u16::from(b'=')) {
+    if n == 0 || GuestSlice::new(GuestPtr::<u16>::new(name), n as usize).iter().any(|c| c == u16::from(b'=')) {
         return invalid::fail(EINVAL);
     }
     let text = heap::alloc(2 * (n + v + 2), false);
@@ -1011,9 +1018,10 @@ pub extern "C" fn _wputenv_s(name: u64, value: u64) -> i32 {
         return ENOMEM;
     }
     ptr::copy(text, name, 2 * n);
-    ptr::write_u16(text + 2 * n, u16::from(b'='));
+    let units = GuestPtr::<u16>::new(text);
+    units.add(n as usize).write(u16::from(b'='));
     ptr::copy(text + 2 * (n + 1), value, 2 * v);
-    ptr::write_u16(text + 2 * (n + 1 + v), 0);
+    units.add((n + 1 + v) as usize).write(0);
     let r = putenv_impl(text, true);
     heap::release(text);
     if r == 0 { 0 } else { errno::get() }

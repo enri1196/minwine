@@ -46,7 +46,7 @@ fn os(ok: u32) -> i32 {
 pub extern "C" fn _getdrive() -> i32 {
     let Some(cwd) = wide_result(GetCurrentDirectoryW) else { return 0 };
     let c = ptr::read_u16(cwd) as u8;
-    let d = if ptr::read_u16(cwd + 2) == u16::from(b':') && c.is_ascii_alphabetic() {
+    let d = if GuestPtr::<u16>::new(cwd).add(1).read() == u16::from(b':') && c.is_ascii_alphabetic() {
         i32::from(c.to_ascii_uppercase() - b'A') + 1
     } else {
         0

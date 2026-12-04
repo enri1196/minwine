@@ -54,7 +54,7 @@ fn name_addr(i: usize) -> u64 {
 fn set_name(i: usize, s: &[u8]) {
     let n = s.len().min(NAME_LEN as usize - 1);
     ptr::copy(name_addr(i), s.as_ptr() as u64, n as u64);
-    ptr::write_u8(name_addr(i) + n as u64, 0);
+    GuestPtr::<u8>::new(name_addr(i)).add(n).write(0);
 }
 
 fn pack(r: &Rule) -> u64 {
@@ -115,7 +115,7 @@ fn from_os() {
     for (i, o) in calendar::TZI_NAMES.into_iter().enumerate() {
         let src = ptr::addr_of(&mut tzi) + o as u64;
         let n = WideCharToMultiByte(0, 0, src, -1, name_addr(i), NAME_LEN as i32 - 1, 0, 0);
-        ptr::write_u8(name_addr(i) + if n > 0 { n as u64 - 1 } else { 0 }, 0);
+        GuestPtr::<u8>::new(name_addr(i)).add(if n > 0 { n as usize - 1 } else { 0 }).write(0);
     }
 }
 
@@ -372,7 +372,7 @@ fn ftime(buf: u64, size: u64, format: u64, tm: u64) -> u64 {
     let out = ptr::bytes_mut(buf, size);
     match calendar::strftime(&mut out[..size - 1], crate::ptr::cstr(format), &t, &cx) {
         Ok(n) => {
-            ptr::write_u8(buf + n as u64, 0);
+            GuestPtr::<u8>::new(buf).add(n).write(0);
             n as u64
         }
         Err(FtimeError::Full) => {
@@ -395,7 +395,6 @@ pub extern "C" fn strftime(buf: u64, size: u64, format: u64, tm: u64) -> u64 {
 }
 
 fn asctime_buffer(out: u64, cap: u64, src: u64, wide: bool) -> i32 {
-    let unit = if wide { 2 } else { 1 };
     if out != 0 && cap != 0 {
         if wide {
             ptr::write_u16(out, 0);
@@ -411,9 +410,9 @@ fn asctime_buffer(out: u64, cap: u64, src: u64, wide: bool) -> i32 {
     };
     for (i, &c) in text.iter().enumerate() {
         if wide {
-            ptr::write_u16(out + unit * i as u64, c as u16);
+            GuestPtr::<u16>::new(out).add(i).write(c as u16);
         } else {
-            ptr::write_u8(out + i as u64, c);
+            GuestPtr::<u8>::new(out).add(i).write(c);
         }
     }
     0

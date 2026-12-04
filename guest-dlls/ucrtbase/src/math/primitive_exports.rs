@@ -50,14 +50,15 @@ pub extern "C" fn _o__fdexp(out: u64, y: f32, exponent: i32) -> i16 {
 /// word last (`_D0_C = 3`, `_F0_C = 1`). Unchanged values are not written.
 fn normalize_words(format: Format, words: u64) -> i16 {
     let count = if format == Format::Binary64 { 4 } else { 2 };
+    let w = ptr::GuestPtr::<u16>::new(words);
     let mut bits = 0u64;
     for n in 0..count {
-        bits |= u64::from(ptr::read_u16(words + 2 * n)) << (16 * n);
+        bits |= u64::from(w.add(n).read()) << (16 * n);
     }
     let (out, class) = crt::math::private_construct::normalize(format, bits);
     if out != bits {
         for n in 0..count {
-            ptr::write_u16(words + 2 * n, (out >> (16 * n)) as u16);
+            w.add(n).write((out >> (16 * n)) as u16);
         }
     }
     class
