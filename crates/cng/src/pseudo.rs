@@ -154,9 +154,9 @@ pub fn set_status(k: Kind) -> Option<u32> {
 }
 
 /// The state of an object whose first word is `tag` and whose other words
-/// follow ([`crate::object`]); `None` (`STATUS_INVALID_HANDLE`) when it is
-/// not a live algorithm object (a zeroed or filled block, a closed handle,
-/// a hash or key handle).
+/// follow ([`crate::AlgorithmObject`]); `None` (`STATUS_INVALID_HANDLE`)
+/// when it is not a live algorithm object (a zeroed or filled block, a
+/// closed handle, a hash or key handle).
 pub fn object_state(tag: u32, words: [u32; 5], curve: u64) -> Option<State> {
     if tag != crate::tag::ALGORITHM {
         return None;

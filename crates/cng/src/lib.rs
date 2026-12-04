@@ -2,7 +2,7 @@
 //! D576, re-based on build 26100 by D588 and D589).
 //!
 //! `no_std`, no `unsafe` (the RustCrypto crates are its only dependencies,
-//! D580, D586, D590, D609, D617); [`asym`]'s RSA allocates through `alloc`,
+//! D580, D586, D590, D609, D617, besides `nt-types` for `abi_struct!`, D688); [`asym`]'s RSA allocates through `alloc`,
 //! which bcrypt.dll serves from its zeroizing process heap (D623, D624):
 //! `guest-dlls/bcrypt`
 //! reads the program's arguments out of guest memory, asks this crate what
@@ -192,15 +192,58 @@ pub mod tag {
     pub const ROUTED_REF: u32 = u32::from_le_bytes(*b"cRTF");
 }
 
-/// The layout of an algorithm object in the process heap (D576 item 4): one
-/// aligned word per field, so a racing `BCryptSetProperty` is seen whole.
-pub mod object {
-    pub const TAG: u64 = 0;
-    pub const ALG: u64 = 4;
-    pub const FLAGS: u64 = 8;
-    pub const MODE: u64 = 12;
-    pub const MESSAGE_BLOCK: u64 = 16;
-    pub const EFFECTIVE_KEY: u64 = 20;
-    pub const CURVE: u64 = 24;
-    pub const SIZE: u64 = 32;
+nt_types::abi_struct! {
+    #[layout(size = 8, no_padding)]
+    /// The first two words of every bcrypt object (D569 item 2, D576 item
+    /// 4): the algorithm object, the 48-byte header of hash, KDF-key,
+    /// cipher-key, asymmetric-key and secret objects ([`hash::field`]), the
+    /// router's wrapper and the forwarder it leaves in a caller's buffer
+    /// ([`router::wrapper`], [`router::forwarder`]). bcrypt.dll's `tag_at`
+    /// reads `tag` of whatever handle a program passes, through this struct,
+    /// before it knows which object it is.
+    ///
+    /// `word1` is the object's second word, named for its place rather than
+    /// its meaning, because the tag decides the meaning: the algorithm's
+    /// [`tables::ALGS`] index in an [`AlgorithmObject`], the object kind
+    /// ([`hash::object_kind`]) in a hash/key/secret header, the
+    /// [`router::Kind`] in a wrapper, and padding in a forwarder. Every object
+    /// struct starts with an `ObjectHead`, so the tag sits at 0 in all of
+    /// them.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ObjectHead {
+        /// A [`tag`] value: written last and cleared first.
+        pub tag: u32 = 0,
+        pub word1: u32 = 4,
+    }
 }
+
+nt_types::abi_struct! {
+    #[layout(size = 32, no_padding)]
+    /// An algorithm object in the process heap, the algorithm handle (D576
+    /// item 4): one aligned word per field, so a racing `BCryptSetProperty`
+    /// is seen whole. bcrypt.dll reaches each field through its address
+    /// with atomics; the tag is written last and cleared first. Its 32
+    /// bytes are what the heap shows a program.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AlgorithmObject {
+        /// `tag` is [`tag::ALGORITHM`]; `word1` the [`tables::ALGS`] index.
+        pub head: ObjectHead = 0,
+        pub flags: u32 = 8,
+        pub mode: u32 = 12,
+        pub message_block: u32 = 16,
+        pub effective_key: u32 = 20,
+        pub curve: u64 = 24,
+    }
+}
+
+// The objects not yet typed start with an `ObjectHead` too: their tag and
+// second word sit where its fields do.
+const _: () = {
+    use core::mem::offset_of;
+    let (tag, word1) = (offset_of!(ObjectHead, tag) as u64, offset_of!(ObjectHead, word1) as u64);
+    assert!(hash::field::TAG == tag && hash::field::KIND == word1);
+    assert!(router::wrapper::TAG == tag && router::wrapper::KIND == word1);
+    assert!(router::forwarder::TAG == tag);
+};

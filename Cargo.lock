@@ -280,6 +280,7 @@ dependencies = [
  "md4",
  "ml-dsa",
  "ml-kem",
+ "nt-types",
  "p192",
  "p224",
  "p256",

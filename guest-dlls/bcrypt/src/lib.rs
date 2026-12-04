@@ -9,7 +9,7 @@
 //!   them) (`exports.def`); the others stay absent until their task adds
 //!   them.
 //! - An algorithm handle is a 32-byte process-heap object whose first word
-//!   is minwine's algorithm tag ([`cng::object`], D569, D576 item 4), or one
+//!   is minwine's algorithm tag ([`cng::AlgorithmObject`], D569, D576 item 4), or one
 //!   of Windows' pseudo-handles. A handle is read through guest memory, so
 //!   an unmapped one faults as on Windows (D574 item 7); a wrong tag is
 //!   `STATUS_INVALID_HANDLE`. Closing clears the tag, zeroes the object and
@@ -57,10 +57,12 @@ use cng::open::{self as cngopen};
 use cng::pseudo::{self, Kind};
 use cng::state::{self, Change, Setter, State};
 use cng::status::*;
-use cng::{fips, object, random, tag};
+use cng::{AlgorithmObject, ObjectHead, fips, random, tag};
 use core::sync::atomic::{AtomicU64, Ordering};
+use guest_common::field;
 use imports::{self as im, HeapBlock, SecretBlock};
 use nt_types::abi::{BuffPtr, IoStatusBlock, KeyValuePartialInformation, ObjectAttributes, Plain, UnicodeString};
+use ptr::GuestPtr;
 
 guest_common::dll_entry!();
 
@@ -162,11 +164,22 @@ fn units(s: u64) -> impl FnMut(usize) -> u16 {
     move |i| ptr::read_u16(s + 2 * i as u64)
 }
 
-/// The first word at `h`, read byte by byte with volatile reads, so the read
-/// happens whatever `h`'s alignment (an unmapped `h` faults here, as on
-/// Windows; an optimizer may not skip it).
+/// The tag of the [`ObjectHead`] at `h`, read byte by byte with volatile
+/// reads, so the read happens whatever `h`'s alignment (an unmapped `h`
+/// faults here, as on Windows; an optimizer may not skip it).
 fn tag_at(h: u64) -> u32 {
-    u32::from_le_bytes([0, 1, 2, 3].map(|i| ptr::read_u8(h + object::TAG + i)))
+    let tag = field!(GuestPtr::<ObjectHead>::new(h), ObjectHead.tag).cast::<u8>();
+    u32::from_le_bytes([0, 1, 2, 3].map(|i| ptr::read_u8(tag.add(i).addr())))
+}
+
+/// The algorithm index of algorithm object `o`: its head's second word.
+fn alg_word(o: GuestPtr<AlgorithmObject>) -> GuestPtr<u32> {
+    field!(field!(o, AlgorithmObject.head), ObjectHead.word1)
+}
+
+/// The tag of algorithm object `o`.
+fn alg_tag(o: GuestPtr<AlgorithmObject>) -> GuestPtr<u32> {
+    field!(field!(o, AlgorithmObject.head), ObjectHead.tag)
 }
 
 /// The state of the algorithm object at `h`: its tag is read first
@@ -177,9 +190,16 @@ fn object(h: u64) -> Result<State, u32> {
     if t != tag::ALGORITHM || !h.is_multiple_of(16) {
         return Err(INVALID_HANDLE);
     }
-    let w = |o: u64| ptr::load_u32(h + o);
-    let words = [w(object::ALG), w(object::FLAGS), w(object::MODE), w(object::MESSAGE_BLOCK), w(object::EFFECTIVE_KEY)];
-    pseudo::object_state(t, words, ptr::load_u64(h + object::CURVE)).ok_or(INVALID_HANDLE)
+    let o = GuestPtr::<AlgorithmObject>::new(h);
+    let w = |p: GuestPtr<u32>| ptr::load_u32(p.addr());
+    let words = [
+        w(alg_word(o)),
+        w(field!(o, AlgorithmObject.flags)),
+        w(field!(o, AlgorithmObject.mode)),
+        w(field!(o, AlgorithmObject.message_block)),
+        w(field!(o, AlgorithmObject.effective_key)),
+    ];
+    pseudo::object_state(t, words, ptr::load_u64(field!(o, AlgorithmObject.curve).addr())).ok_or(INVALID_HANDLE)
 }
 
 /// Any algorithm handle's state and the value its `ProviderHandle` answers.
@@ -231,17 +251,17 @@ fn open_primitive(out: u64, a: usize, flags: u32) -> u32 {
     if let Err(e) = cngopen::check_flags(a, flags) {
         return e;
     }
-    let Some(o) = SecretBlock::new_zeroed(object::SIZE) else { return NO_MEMORY };
-    let p = o.addr();
+    let Some(o) = SecretBlock::new_zeroed(size_of::<AlgorithmObject>() as u64) else { return NO_MEMORY };
+    let p = GuestPtr::<AlgorithmObject>::new(o.addr());
     let s = State::open(a, flags);
-    ptr::store_u32(p + object::ALG, s.alg as u32);
-    ptr::store_u32(p + object::FLAGS, s.flags);
-    ptr::store_u32(p + object::MODE, s.mode);
-    ptr::store_u32(p + object::MESSAGE_BLOCK, s.message_block);
-    ptr::store_u32(p + object::EFFECTIVE_KEY, s.effective_key);
-    ptr::store_u64(p + object::CURVE, s.curve);
+    ptr::store_u32(alg_word(p).addr(), s.alg as u32);
+    ptr::store_u32(field!(p, AlgorithmObject.flags).addr(), s.flags);
+    ptr::store_u32(field!(p, AlgorithmObject.mode).addr(), s.mode);
+    ptr::store_u32(field!(p, AlgorithmObject.message_block).addr(), s.message_block);
+    ptr::store_u32(field!(p, AlgorithmObject.effective_key).addr(), s.effective_key);
+    ptr::store_u64(field!(p, AlgorithmObject.curve).addr(), s.curve);
     // The tag last: the object is a handle only once it is whole.
-    ptr::store_u32(p + object::TAG, tag::ALGORITHM);
+    ptr::store_u32(alg_tag(p).addr(), tag::ALGORITHM);
     // The program's handle: BCryptCloseAlgorithmProvider takes it back.
     ptr::write_u64(out, o.into_raw());
     SUCCESS
@@ -263,10 +283,10 @@ pub extern "system" fn BCryptCloseAlgorithmProvider(h: u64, flags: u32) -> u32 {
     if tag_at(h) != tag::ALGORITHM || !h.is_multiple_of(16) {
         return INVALID_HANDLE;
     }
-    if !ptr::cas_u32(h + object::TAG, tag::ALGORITHM, 0) {
+    if !ptr::cas_u32(alg_tag(GuestPtr::new(h)).addr(), tag::ALGORITHM, 0) {
         return INVALID_HANDLE;
     }
-    drop(SecretBlock::from_raw(h, object::SIZE));
+    drop(SecretBlock::from_raw(h, size_of::<AlgorithmObject>() as u64));
     SUCCESS
 }
 
@@ -364,15 +384,16 @@ pub extern "system" fn BCryptSetProperty(h: u64, name: u64, input: u64, cb_input
             }
         }
     });
+    let o = GuestPtr::<AlgorithmObject>::new(h);
     match change {
-        Ok(Change::Mode(m)) => ptr::store_u32(h + object::MODE, m),
+        Ok(Change::Mode(m)) => ptr::store_u32(field!(o, AlgorithmObject.mode).addr(), m),
         Ok(Change::MessageBlock(v)) => {
-            ptr::store_u32(h + object::MESSAGE_BLOCK, v);
-            let f = ptr::load_u32(h + object::FLAGS);
-            ptr::store_u32(h + object::FLAGS, f | state::MESSAGE_BLOCK_SET);
+            ptr::store_u32(field!(o, AlgorithmObject.message_block).addr(), v);
+            let flags = field!(o, AlgorithmObject.flags).addr();
+            ptr::store_u32(flags, ptr::load_u32(flags) | state::MESSAGE_BLOCK_SET);
         }
-        Ok(Change::EffectiveKey(v)) => ptr::store_u32(h + object::EFFECTIVE_KEY, v),
-        Ok(Change::Curve(c)) => ptr::store_u64(h + object::CURVE, c),
+        Ok(Change::EffectiveKey(v)) => ptr::store_u32(field!(o, AlgorithmObject.effective_key).addr(), v),
+        Ok(Change::Curve(c)) => ptr::store_u64(field!(o, AlgorithmObject.curve).addr(), c),
         Err(e) => return e,
     }
     SUCCESS
