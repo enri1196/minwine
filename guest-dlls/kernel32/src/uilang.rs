@@ -4,7 +4,8 @@
 //! function of the same name; the ANSI enumerations and
 //! `NotifyUILanguageChange` are kernel32's alone.
 
-use guest_common::ptr;
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr};
 
 use crate::imports;
 
@@ -41,9 +42,10 @@ guest_common::own_entry! {
 /// The ASCII string at `w` (a language name, LANGID or LCID: never
 /// anything else) as bytes with a NUL.
 fn narrow(w: u64) -> [u8; 32] {
+    let w = GuestPtr::<u16>::new(w);
     let mut out = [0u8; 32];
     for (i, slot) in out.iter_mut().take(31).enumerate() {
-        let u = ptr::read_u16(w + 2 * i as u64);
+        let u = w.add(i).read();
         if u == 0 {
             break;
         }
@@ -52,19 +54,35 @@ fn narrow(w: u64) -> [u8; 32] {
     out
 }
 
+/// The caller's ANSI callback and its lParam, on the A function's stack:
+/// its address is the `lParam` of kernelbase's W enumeration, which hands
+/// it back to the thunk unread.
+#[repr(C)]
+struct EnumThunk {
+    proc_: u64,
+    lparam: u64,
+}
+
+nt_types::assert_layout!(EnumThunk, size = 16, no_padding, {
+    proc_: 0,
+    lparam: 8,
+});
+
 /// `UILANGUAGE_ENUMPROCW` for `EnumUILanguagesA`: the caller's procedure
 /// with the name in ANSI.
 extern "system" fn ui_thunk(name: u64, cb: u64) -> u32 {
-    let c = ptr::read_u64(cb);
-    let lparam = ptr::read_u64(cb + 8);
+    let cb = GuestPtr::<EnumThunk>::new(cb);
+    let c = field!(cb, EnumThunk.proc_).read();
+    let lparam = field!(cb, EnumThunk.lparam).read();
     let mut a = narrow(name);
     ptr::call2(c, ptr::addr_of(&mut a), lparam) as u32
 }
 
 /// `LANGGROUPLOCALE_ENUMPROCW` for `EnumLanguageGroupLocalesA`.
 extern "system" fn lgl_thunk(group: u32, lcid: u32, name: u64, cb: u64) -> u32 {
-    let c = ptr::read_u64(cb);
-    let lparam = ptr::read_u64(cb + 8);
+    let cb = GuestPtr::<EnumThunk>::new(cb);
+    let c = field!(cb, EnumThunk.proc_).read();
+    let lparam = field!(cb, EnumThunk.lparam).read();
     let mut a = narrow(name);
     ptr::call4(c, u64::from(group), u64::from(lcid), ptr::addr_of(&mut a), lparam) as u32
 }
@@ -77,9 +95,7 @@ pub extern "system" fn EnumUILanguagesA(proc_: u64, flags: u32, lparam: u64) -> 
         imports::SetLastError(ERROR_INVALID_PARAMETER);
         return 0;
     }
-    // The caller's ANSI callback and its lParam, which kernelbase's W
-    // enumeration hands back to the thunk.
-    let mut cb = [proc_, lparam];
+    let mut cb = EnumThunk { proc_, lparam };
     let thunk = ui_thunk as extern "system" fn(u64, u64) -> u32;
     imports::EnumUILanguagesW(thunk as usize as u64, flags, ptr::addr_of(&mut cb))
 }
@@ -91,9 +107,7 @@ pub extern "system" fn EnumLanguageGroupLocalesA(proc_: u64, group: u32, flags: 
         imports::SetLastError(ERROR_INVALID_PARAMETER);
         return 0;
     }
-    // The caller's ANSI callback and its lParam, which kernelbase's W
-    // enumeration hands back to the thunk.
-    let mut cb = [proc_, lparam];
+    let mut cb = EnumThunk { proc_, lparam };
     let thunk = lgl_thunk as extern "system" fn(u32, u32, u64, u64) -> u32;
     imports::EnumLanguageGroupLocalesW(thunk as usize as u64, group, flags, ptr::addr_of(&mut cb))
 }

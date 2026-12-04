@@ -19,7 +19,7 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 use guest_common::handles::Table;
-use guest_common::ptr;
+use guest_common::ptr::{self, GuestPtr};
 
 use crate::imports::{self, ProcessHeap};
 
@@ -220,11 +220,11 @@ fn ansi(s: u64) -> Option<HeapVec<u16>> {
 /// little-endian bytes a key holds (r2 `names`: "MiXed" is stored as
 /// "MIXED", "#123" stays a name).
 fn upper(s: u64) -> Option<HeapVec<u8>> {
-    let n = ptr::wcslen(s);
+    let s = ptr::wide_str(GuestPtr::new(s));
     let mut w = Vec::new_in(ProcessHeap::new());
-    w.try_reserve_exact(2 * n).ok()?;
-    for i in 0..n as u64 {
-        w.extend_from_slice(&imports::RtlUpcaseUnicodeChar(ptr::read_u16(s + 2 * i)).to_le_bytes());
+    w.try_reserve_exact(2 * s.len()).ok()?;
+    for u in s.iter() {
+        w.extend_from_slice(&imports::RtlUpcaseUnicodeChar(u).to_le_bytes());
     }
     Some(w)
 }
@@ -265,10 +265,18 @@ pub extern "system" fn UpdateResourceW(h: u64, ty: u64, name: u64, lang: u16, da
     let (t, n) = (kt.key(), kn.key());
     // The new record is built from the caller's bytes before the table's
     // lock is taken: reading `lpData` may fault or take long, and neither
-    // may happen while every handle's updates wait on the lock.
+    // may happen while every handle's updates wait on the lock. The bytes
+    // are copied in first, so no Rust slice spans the program's buffer
+    // (D688 rule 7).
     let mut record = Vec::new_in(ProcessHeap::new());
-    if data != 0 && !UpdateState::append(&mut record, &t, &n, lang, ptr::bytes(data, size as usize)) {
-        return fail(ERROR_NOT_ENOUGH_MEMORY);
+    if data != 0 {
+        let Some(mut bytes) = zeros::<u8>(size as usize) else {
+            return fail(ERROR_NOT_ENOUGH_MEMORY);
+        };
+        ptr::read_bytes_into(GuestPtr::new(data), &mut bytes);
+        if !UpdateState::append(&mut record, &t, &n, lang, &bytes) {
+            return fail(ERROR_NOT_ENOUGH_MEMORY);
+        }
     }
     let r = UPDATES.with(h, |state| {
         let table = &mut state.table;
