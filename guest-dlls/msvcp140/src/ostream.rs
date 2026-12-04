@@ -8,19 +8,25 @@
 //! unlock. A C++ exception from a program's stream buffer is not caught
 //! here; it leaves through our frames (D169).
 
+use core::mem::offset_of;
+
 use crt::float::Rounding;
 use crt::iostream::{self, Field, Int, Sink};
-use guest_common::ptr::{call1, read_u64, write_u32, write_u64};
+use guest_common::field;
+use guest_common::ptr::{GuestPtr, call1};
 
 use crate::ios::{self, BADBIT};
-use crate::layout::{ios_base, read_i32, stream, vbase};
+use crate::layout::{IosBase, Ostream, OstreamPart, vbase, vtordisp};
 use crate::{imports, ptr, streambuf};
+
+/// Where `basic_ostream`'s own layout puts its virtual base.
+pub const VBASE: u64 = offset_of!(Ostream, ios) as u64;
 
 /// Install basic_ostream's vftable in the virtual base, with its vtordisp.
 fn install(this: u64) {
     let vb = vbase(this);
-    write_u64(vb, ptr::vt_ostream());
-    write_u32(vb - 4, (vb.wrapping_sub(this).wrapping_sub(stream::OSTREAM_VBASE)) as u32);
+    field!(ios::base(vb), IosBase.vfptr).write(ptr::vt_ostream());
+    vtordisp(vb).write(vb.wrapping_sub(this).wrapping_sub(VBASE) as i32);
 }
 
 /// The ostream at the start of `this` whose own constructor is done:
@@ -28,8 +34,9 @@ fn install(this: u64) {
 #[unsafe(export_name = "??0?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@_N@Z")]
 pub extern "C" fn ctor(this: u64, sb: u64, isstd: u64, most_derived: u32) -> u64 {
     if most_derived != 0 {
-        write_u64(this, ptr::vb_ostream());
-        ios::ctor(this + stream::OSTREAM_VBASE);
+        let os = GuestPtr::<Ostream>::new(this);
+        field!(field!(os, Ostream.part), OstreamPart.vbptr).write(ptr::vb_ostream());
+        ios::ctor(field!(os, Ostream.ios).addr());
     }
     install(this);
     ios::init(vbase(this), sb, isstd as u8 != 0);
@@ -45,14 +52,14 @@ pub fn ctor_noinit(this: u64) {
 /// class's own layout places it.
 #[unsafe(export_name = "??1?$basic_ostream@DU?$char_traits@D@std@@@std@@UEAA@XZ")]
 pub extern "C" fn dtor(p: u64) {
-    install(p - stream::OSTREAM_VBASE);
+    install(p - VBASE);
 }
 
 /// The deleting destructor in the vftable: `this` is the `ios_base`;
 /// the vtordisp before it gives the object.
 pub extern "C" fn os_del(p: u64, flags: u32) -> u64 {
-    let this = p.wrapping_sub(read_i32(p - 4) as i64 as u64) - stream::OSTREAM_VBASE;
-    dtor(this + stream::OSTREAM_VBASE);
+    let this = p.wrapping_sub(vtordisp(p).read() as i64 as u64) - VBASE;
+    dtor(this + VBASE);
     ios::dtor(vbase(this));
     if flags & 1 != 0 {
         imports::free(this);
@@ -186,8 +193,8 @@ fn insert(this: u64, v: Num) -> u64 {
     if sentry(this) {
         let f = Field {
             flags: ios::flags_of(ios),
-            width: read_u64(ios + ios_base::WIDE) as i64,
-            precision: read_u64(ios + ios_base::PREC) as i64,
+            width: field!(ios::base(ios), IosBase.wide).read(),
+            precision: field!(ios::base(ios), IosBase.prec).read(),
             fill: ios::fill_of(ios),
         };
         let mut out = Out { sb: ios::rdbuf_of(ios), failed: false };
@@ -196,7 +203,7 @@ fn insert(this: u64, v: Num) -> u64 {
             Num::Bool(b) => iostream::put_bool(&f, b, &mut out),
             Num::Float(x) => iostream::put_float(&f, x, Rounding::from_mxcsr(ptr::mxcsr()), &mut out),
         };
-        write_u64(ios + ios_base::WIDE, 0);
+        field!(ios::base(ios), IosBase.wide).write(0);
         if !ok {
             state |= BADBIT;
         }

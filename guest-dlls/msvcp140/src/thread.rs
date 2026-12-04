@@ -3,26 +3,28 @@
 //! the `_Thrd_t` and `_Mtx_internal_imp_t` layouts of
 //! `__msvc_threads_core.hpp`.
 
-use guest_common::ptr::{addr_of, read_u32, read_u64, teb, write_u32};
+use guest_common::field;
+use guest_common::ptr::{GuestPtr, addr_of, teb_read_u32, write_u32};
+use nt_types::abi::ThreadBasicInformation;
+use nt_types::layout::teb;
 
 use crate::imports;
-use crate::layout::{mtx, read_i32};
+use crate::layout::{CsStorage, Mtx, Thrd};
 
 /// `_Thrd_result`.
 const SUCCESS: i32 = 0;
 const BUSY: i32 = 3;
 const ERROR: i32 = 4;
 /// `_Mtx_recursive`.
-const RECURSIVE: u32 = 0x100;
-/// `ThreadBasicInformation`; `THREAD_BASIC_INFORMATION` is 48 bytes and
-/// starts with `ExitStatus`.
+const RECURSIVE: i32 = 0x100;
+/// `ThreadBasicInformation`.
 const THREAD_BASIC_INFORMATION: u32 = 0;
 
 /// `_Thrd_id_t _Thrd_id(void)`: the calling thread's id
-/// (`TEB.ClientId.UniqueThread`).
+/// (`TEB.ClientId.UniqueThread`, its low 32 bits).
 #[unsafe(no_mangle)]
 pub extern "C" fn _Thrd_id() -> u32 {
-    read_u64(teb() + 0x48) as u32
+    teb_read_u32(teb::CLIENT_ID_THREAD)
 }
 
 /// `_Thrd_result _Thrd_join(_Thrd_t thr, int *res)`: wait for the thread,
@@ -30,16 +32,17 @@ pub extern "C" fn _Thrd_id() -> u32 {
 /// 16-byte `_Thrd_t` arrives by reference (Win64).
 #[unsafe(no_mangle)]
 pub extern "C" fn _Thrd_join(thr: u64, res: u64) -> i32 {
-    let handle = read_u64(thr);
+    let handle = field!(GuestPtr::<Thrd>::new(thr), Thrd.hnd).read();
     if imports::NtWaitForSingleObject(handle, 0, 0) != 0 {
         return ERROR;
     }
     if res != 0 {
-        let mut tbi = [0u64; 6];
-        if imports::NtQueryInformationThread(handle, THREAD_BASIC_INFORMATION, addr_of(&mut tbi), 48, 0) != 0 {
+        let mut tbi = ThreadBasicInformation::default();
+        let len = size_of::<ThreadBasicInformation>() as u32;
+        if imports::NtQueryInformationThread(handle, THREAD_BASIC_INFORMATION, addr_of(&mut tbi), len, 0) != 0 {
             return ERROR;
         }
-        write_u32(res, tbi[0] as u32);
+        write_u32(res, tbi.exit_status);
     }
     imports::NtClose(handle);
     SUCCESS
@@ -50,29 +53,37 @@ pub extern "C" fn _Thrd_join(thr: u64, res: u64) -> i32 {
 /// inlined `lock()` reports as `resource_deadlock_would_occur`.
 #[unsafe(no_mangle)]
 pub extern "C" fn _Mtx_lock(m: u64) -> i32 {
+    let m = GuestPtr::<Mtx>::new(m);
     let me = _Thrd_id() as i32;
-    if read_i32(m + mtx::THREAD_ID) == me {
-        if read_u32(m + mtx::TYPE) & RECURSIVE == 0 {
+    if field!(m, Mtx.thread_id).read() == me {
+        if field!(m, Mtx.type_).read() & RECURSIVE == 0 {
             return BUSY;
         }
-        write_u32(m + mtx::COUNT, read_u32(m + mtx::COUNT).wrapping_add(1));
+        let count = field!(m, Mtx.count);
+        count.write(count.read().wrapping_add(1));
         return SUCCESS;
     }
-    imports::RtlAcquireSRWLockExclusive(m + mtx::SRW);
-    write_u32(m + mtx::THREAD_ID, me as u32);
-    write_u32(m + mtx::COUNT, 1);
+    imports::RtlAcquireSRWLockExclusive(srw(m));
+    field!(m, Mtx.thread_id).write(me);
+    field!(m, Mtx.count).write(1);
     SUCCESS
+}
+
+/// The SRW lock in the mutex's critical-section storage.
+fn srw(m: GuestPtr<Mtx>) -> u64 {
+    field!(field!(m, Mtx.cs), CsStorage.srw_lock).addr()
 }
 
 /// `_Thrd_result _Mtx_unlock(_Mtx_t)`: one level less; the last releases
 /// the lock. It always succeeds (`xthreads.h`).
 #[unsafe(no_mangle)]
 pub extern "C" fn _Mtx_unlock(m: u64) -> i32 {
-    let count = read_u32(m + mtx::COUNT).wrapping_sub(1);
-    write_u32(m + mtx::COUNT, count);
+    let m = GuestPtr::<Mtx>::new(m);
+    let count = field!(m, Mtx.count).read().wrapping_sub(1);
+    field!(m, Mtx.count).write(count);
     if count == 0 {
-        write_u32(m + mtx::THREAD_ID, u32::MAX);
-        imports::RtlReleaseSRWLockExclusive(m + mtx::SRW);
+        field!(m, Mtx.thread_id).write(-1);
+        imports::RtlReleaseSRWLockExclusive(srw(m));
     }
     SUCCESS
 }

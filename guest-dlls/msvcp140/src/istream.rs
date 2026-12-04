@@ -2,13 +2,28 @@
 //! the constructors and destructors, `operator>>(double&)` over the
 //! classic `num_get` (`crt::iostream`), `read`, `seekg` and `tellg`.
 
+use core::mem::offset_of;
+
 use crt::iostream::{self, FloatField};
-use guest_common::ptr::{write_u32, write_u64};
+use guest_common::field;
+use guest_common::ptr::{GuestPtr, write_u64};
 
 use crate::ios::{self, BADBIT, EOFBIT, FAILBIT};
-use crate::layout::{fpos, read_i32, stream, vbase};
+use crate::layout::{IosBase, Iostream, Istream, IstreamPart, OstreamPart, vbase, vtordisp};
 use crate::streambuf::{self, EOF};
 use crate::{imports, ostream, ptr};
+
+/// Where `basic_istream`'s and `basic_iostream`'s own layouts put their
+/// virtual base.
+const ISTREAM_VBASE: u64 = offset_of!(Istream, ios) as u64;
+const IOSTREAM_VBASE: u64 = offset_of!(Iostream, ios) as u64;
+/// The `basic_ostream` part of a `basic_iostream`.
+const IOSTREAM_OSTREAM: u64 = offset_of!(Iostream, os) as u64;
+
+/// The `_Chcount` of the `basic_istream` at `this`.
+fn chcount(this: u64) -> GuestPtr<i64> {
+    field!(GuestPtr::<IstreamPart>::new(this), IstreamPart.chcount)
+}
 
 /// `ios_base::in`.
 const IN: i32 = 1;
@@ -16,19 +31,20 @@ const SEEK_CUR: i32 = 1;
 
 fn install(this: u64, vt: u64, static_vbase: u64) {
     let vb = vbase(this);
-    write_u64(vb, vt);
-    write_u32(vb - 4, vb.wrapping_sub(this).wrapping_sub(static_vbase) as u32);
+    field!(ios::base(vb), IosBase.vfptr).write(vt);
+    vtordisp(vb).write(vb.wrapping_sub(this).wrapping_sub(static_vbase) as i32);
 }
 
 /// `basic_istream(sb, isstd)` with the hidden "most derived" flag.
 #[unsafe(export_name = "??0?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@_N@Z")]
 pub extern "C" fn ctor(this: u64, sb: u64, isstd: u64, most_derived: u32) -> u64 {
     if most_derived != 0 {
-        write_u64(this, ptr::vb_istream());
-        ios::ctor(this + stream::ISTREAM_VBASE);
+        let is = GuestPtr::<Istream>::new(this);
+        field!(field!(is, Istream.part), IstreamPart.vbptr).write(ptr::vb_istream());
+        ios::ctor(field!(is, Istream.ios).addr());
     }
-    write_u64(this + stream::ISTREAM_CHCOUNT, 0);
-    install(this, ptr::vt_istream(), stream::ISTREAM_VBASE);
+    chcount(this).write(0);
+    install(this, ptr::vt_istream(), ISTREAM_VBASE);
     ios::init(vbase(this), sb, isstd as u8 != 0);
     this
 }
@@ -37,13 +53,13 @@ pub extern "C" fn ctor(this: u64, sb: u64, isstd: u64, most_derived: u32) -> u64
 /// class's own layout places it.
 #[unsafe(export_name = "??1?$basic_istream@DU?$char_traits@D@std@@@std@@UEAA@XZ")]
 pub extern "C" fn dtor(p: u64) {
-    install(p - stream::ISTREAM_VBASE, ptr::vt_istream(), stream::ISTREAM_VBASE);
+    install(p - ISTREAM_VBASE, ptr::vt_istream(), ISTREAM_VBASE);
 }
 
 /// The deleting destructor in the vftable (`this` is the `ios_base`).
 pub extern "C" fn is_del(p: u64, flags: u32) -> u64 {
-    let this = p.wrapping_sub(read_i32(p - 4) as i64 as u64) - stream::ISTREAM_VBASE;
-    dtor(this + stream::ISTREAM_VBASE);
+    let this = p.wrapping_sub(vtordisp(p).read() as i64 as u64) - ISTREAM_VBASE;
+    dtor(this + ISTREAM_VBASE);
     ios::dtor(vbase(this));
     if flags & 1 != 0 {
         imports::free(this);
@@ -56,29 +72,30 @@ pub extern "C" fn is_del(p: u64, flags: u32) -> u64 {
 #[unsafe(export_name = "??0?$basic_iostream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@@Z")]
 pub extern "C" fn iostream_ctor(this: u64, sb: u64, most_derived: u32) -> u64 {
     if most_derived != 0 {
-        write_u64(this, ptr::vb_iostream_is());
-        write_u64(this + stream::IOSTREAM_OSTREAM, ptr::vb_iostream_os());
-        ios::ctor(this + stream::IOSTREAM_VBASE);
+        let ios2 = GuestPtr::<Iostream>::new(this);
+        field!(field!(ios2, Iostream.is), IstreamPart.vbptr).write(ptr::vb_iostream_is());
+        field!(field!(ios2, Iostream.os), OstreamPart.vbptr).write(ptr::vb_iostream_os());
+        ios::ctor(field!(ios2, Iostream.ios).addr());
     }
     ctor(this, sb, 0, 0);
-    ostream::ctor_noinit(this + stream::IOSTREAM_OSTREAM);
-    install(this, ptr::vt_iostream(), stream::IOSTREAM_VBASE);
+    ostream::ctor_noinit(this + IOSTREAM_OSTREAM);
+    install(this, ptr::vt_iostream(), IOSTREAM_VBASE);
     this
 }
 
 /// `basic_iostream::~basic_iostream()`: then the two bases' destructors.
 #[unsafe(export_name = "??1?$basic_iostream@DU?$char_traits@D@std@@@std@@UEAA@XZ")]
 pub extern "C" fn iostream_dtor(p: u64) {
-    let this = p - stream::IOSTREAM_VBASE;
-    install(this, ptr::vt_iostream(), stream::IOSTREAM_VBASE);
-    ostream::dtor(this + stream::IOSTREAM_OSTREAM + stream::OSTREAM_VBASE);
-    dtor(this + stream::ISTREAM_VBASE);
+    let this = p - IOSTREAM_VBASE;
+    install(this, ptr::vt_iostream(), IOSTREAM_VBASE);
+    ostream::dtor(this + IOSTREAM_OSTREAM + ostream::VBASE);
+    dtor(this + ISTREAM_VBASE);
 }
 
 /// `basic_iostream`'s deleting destructor.
 pub extern "C" fn ios2_del(p: u64, flags: u32) -> u64 {
-    let this = p.wrapping_sub(read_i32(p - 4) as i64 as u64) - stream::IOSTREAM_VBASE;
-    iostream_dtor(this + stream::IOSTREAM_VBASE);
+    let this = p.wrapping_sub(vtordisp(p).read() as i64 as u64) - IOSTREAM_VBASE;
+    iostream_dtor(this + IOSTREAM_VBASE);
     ios::dtor(vbase(this));
     if flags & 1 != 0 {
         imports::free(this);
@@ -163,10 +180,10 @@ pub extern "C" fn extract_double(this: u64, val: u64) -> u64 {
 pub extern "C" fn read(this: u64, s: u64, n: i64) -> u64 {
     let ios = vbase(this);
     let mut state = 0;
-    write_u64(this + stream::ISTREAM_CHCOUNT, 0);
+    chcount(this).write(0);
     if sentry(this, true) && n > 0 {
         let got = streambuf::sgetn(ios::rdbuf_of(ios), s, n);
-        write_u64(this + stream::ISTREAM_CHCOUNT, got as u64);
+        chcount(this).write(got);
         if got != n {
             state |= EOFBIT | FAILBIT;
         }
@@ -199,9 +216,7 @@ pub extern "C" fn tellg(this: u64, ret: u64) -> u64 {
     if ios::rdstate(ios) & (BADBIT | FAILBIT) == 0 {
         streambuf::seekoff_into(ios::rdbuf_of(ios), ret, 0, SEEK_CUR, IN);
     } else {
-        write_u64(ret + fpos::MYOFF, u64::MAX);
-        write_u64(ret + fpos::FPOS, 0);
-        write_u64(ret + fpos::STATE, 0);
+        streambuf::bad_pos(ret);
     }
     sentry_end(this);
     ret

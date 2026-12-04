@@ -1,11 +1,13 @@
 //! `std::_Lockit` (`yvals.h`): the library's nested locks (D169). Eight
 //! recursive locks, one per kind, initialized at process attach.
 
-use guest_common::ptr::{read_u32, write_u32};
+use guest_common::field;
+use guest_common::ptr::GuestPtr;
 use guest_common::sync::CriticalSectionStorage;
 use nt_types::NtStatus;
 
 use crate::imports;
+use crate::layout::Lockit;
 
 const KINDS: usize = 8;
 
@@ -40,12 +42,12 @@ pub fn leave(kind: u32) {
 #[unsafe(export_name = "??0_Lockit@std@@QEAA@H@Z")]
 pub extern "C" fn lockit_ctor(this: u64, kind: u32) -> u64 {
     enter(kind);
-    write_u32(this, kind);
+    field!(GuestPtr::<Lockit>::new(this), Lockit.locktype).write(kind as i32);
     this
 }
 
 /// `_Lockit::~_Lockit()`: unlock the remembered kind.
 #[unsafe(export_name = "??1_Lockit@std@@QEAA@XZ")]
 pub extern "C" fn lockit_dtor(this: u64) {
-    leave(read_u32(this));
+    leave(field!(GuestPtr::<Lockit>::new(this), Lockit.locktype).read() as u32);
 }

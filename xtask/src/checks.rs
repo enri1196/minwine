@@ -202,7 +202,7 @@ fn raw_allocation(rel: &str, code: &str) -> Option<String> {
 
 /// D688 rule 13: the files where a computed-address access is an error. A
 /// file joins when its area's unit removes its last one.
-const COMPUTED_ADDRESS_DENIED: [&str; 49] = [
+const COMPUTED_ADDRESS_DENIED: [&str; 60] = [
     // Unit U1: the public `lconv` through `GuestPtr<Lconv>`.
     "guest-dlls/guest-common/src/locale.rs",
     // §D unit 1: ntdll strings and conversions through `GuestPtr`/`GuestSlice`.
@@ -281,6 +281,19 @@ const COMPUTED_ADDRESS_DENIED: [&str; 49] = [
     "guest-dlls/ucrtbase/src/fp_control.rs",
     "guest-dlls/ucrtbase/src/lowio.rs",
     "guest-dlls/ucrtbase/src/thread.rs",
+    // §E unit E8: msvcp140's STL classes (`layout.rs`'s structs, the
+    // vftable slot enums read through `vfn`).
+    "guest-dlls/msvcp140/src/except.rs",
+    "guest-dlls/msvcp140/src/fiopen.rs",
+    "guest-dlls/msvcp140/src/ios.rs",
+    "guest-dlls/msvcp140/src/istream.rs",
+    "guest-dlls/msvcp140/src/layout.rs",
+    "guest-dlls/msvcp140/src/locale.rs",
+    "guest-dlls/msvcp140/src/ostream.rs",
+    "guest-dlls/msvcp140/src/ptr.rs",
+    "guest-dlls/msvcp140/src/stdstream.rs",
+    "guest-dlls/msvcp140/src/streambuf.rs",
+    "guest-dlls/msvcp140/src/thread.rs",
 ];
 
 /// The accessors of D688 rule 13 (guest-common's `ptr.rs`, guest-mem's

@@ -8,9 +8,10 @@
 
 use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 
-use guest_common::ptr::{GuestFn, atomic_add_i32, read_u64, write_u8, write_u32, write_u64};
+use guest_common::field;
+use guest_common::ptr::{GuestFn, GuestPtr, atomic_add_i32, read_u64, write_u64};
 
-use crate::layout::{facet, locale, vfn};
+use crate::layout::{Facet, FacetSlot, Locale, Locimp, Yarn, vfn};
 use crate::{except, imports, lock, ptr};
 
 /// `codecvt_base::noconv`.
@@ -18,13 +19,7 @@ const NOCONV: i32 = 3;
 /// `_X_CTYPE` (`xlocinfo`: `LC_CTYPE`).
 const X_CTYPE: u64 = 2;
 /// `_M_ALL` (`xlocinfo`): every category.
-const M_ALL: u32 = 0x3F;
-/// Facet slots: `_Facet_base` then `codecvt_base` then `codecvt`.
-const SLOT_DECREF: u64 = 2;
-const SLOT_ALWAYS_NOCONV: u64 = 3;
-const SLOT_IN: u64 = 6;
-const SLOT_OUT: u64 = 7;
-const SLOT_UNSHIFT: u64 = 8;
+const M_ALL: i32 = 0x3F;
 /// Facet index slots in the classic locale.
 const FACETS: usize = 4;
 
@@ -36,15 +31,39 @@ pub static CODECVT_ID: AtomicU64 = AtomicU64::new(0);
 #[unsafe(export_name = "?_Id_cnt@id@locale@std@@0HA")]
 pub static ID_CNT: AtomicI32 = AtomicI32::new(0);
 
-static LOCIMP: [AtomicU64; facet::LOCIMP_SIZE / 8] = [const { AtomicU64::new(0) }; facet::LOCIMP_SIZE / 8];
+// The static objects, in atomic words of each class's size and alignment.
+const LOCIMP_WORDS: usize = size_of::<Locimp>() / 8;
+const FACET_WORDS: usize = size_of::<Facet>() / 8;
+const LOCALE_WORDS: usize = size_of::<Locale>() / 8;
+const _: () = {
+    assert!(size_of::<[AtomicU64; LOCIMP_WORDS]>() == size_of::<Locimp>());
+    assert!(size_of::<[AtomicU64; FACET_WORDS]>() == size_of::<Facet>());
+    assert!(size_of::<[AtomicU64; LOCALE_WORDS]>() == size_of::<Locale>());
+    assert!(align_of::<AtomicU64>() >= align_of::<Locimp>());
+};
+
+static LOCIMP: [AtomicU64; LOCIMP_WORDS] = [const { AtomicU64::new(0) }; LOCIMP_WORDS];
 static FACETVEC: [AtomicU64; FACETS] = [const { AtomicU64::new(0) }; FACETS];
-static CODECVT: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+static CODECVT: [AtomicU64; FACET_WORDS] = [const { AtomicU64::new(0) }; FACET_WORDS];
 /// The object `locale::classic()` returns.
-static CLASSIC: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+static CLASSIC: [AtomicU64; LOCALE_WORDS] = [const { AtomicU64::new(0) }; LOCALE_WORDS];
 static NAME: [u8; 2] = *b"C\0";
 
 fn locimp() -> u64 {
     LOCIMP.as_ptr() as u64
+}
+
+fn facet(f: u64) -> GuestPtr<Facet> {
+    GuestPtr::new(f)
+}
+
+fn loc(l: u64) -> GuestPtr<Locale> {
+    GuestPtr::new(l)
+}
+
+/// The `locale::_Locimp` a locale's `_Ptr` holds.
+fn imp_of(l: u64) -> GuestPtr<Locimp> {
+    GuestPtr::new(field!(loc(l), Locale.ptr).read())
 }
 
 fn our_codecvt() -> u64 {
@@ -59,33 +78,35 @@ pub fn attach() {
     lock::leave(0);
     let id = id as usize;
     let cvt = our_codecvt();
-    write_u64(cvt, ptr::vt_codecvt());
+    field!(facet(cvt), Facet.vfptr).write(ptr::vt_codecvt());
     // One reference: the classic locale's.
-    write_u32(cvt + facet::REFS, 1);
+    field!(facet(cvt), Facet.myrefs).write(1);
     if id < FACETS {
         FACETVEC[id].store(cvt, Ordering::Relaxed);
     }
-    let imp = locimp();
-    write_u64(imp, ptr::vt_locimp());
+    let imp = GuestPtr::<Locimp>::new(locimp());
+    let base = field!(imp, Locimp.facet);
+    field!(base, Facet.vfptr).write(ptr::vt_locimp());
     // References: `classic()`'s object and the global locale.
-    write_u32(imp + facet::REFS, 2);
-    write_u64(imp + facet::FACETVEC, FACETVEC.as_ptr() as u64);
-    write_u64(imp + facet::FACETCOUNT, (id + 1).min(FACETS) as u64);
-    write_u32(imp + facet::CATMASK, M_ALL);
-    write_u8(imp + facet::XPARENT, 0);
-    write_u64(imp + facet::NAME, NAME.as_ptr() as u64);
-    write_u8(imp + facet::NAME_NUL, 0);
-    write_u64(CLASSIC.as_ptr() as u64 + locale::PTR, imp);
+    field!(base, Facet.myrefs).write(2);
+    field!(imp, Locimp.facetvec).write(FACETVEC.as_ptr() as u64);
+    field!(imp, Locimp.facetcount).write((id + 1).min(FACETS) as u64);
+    field!(imp, Locimp.catmask).write(M_ALL);
+    field!(imp, Locimp.xparent).write(0);
+    let name = field!(imp, Locimp.name);
+    field!(name, Yarn.myptr).write(NAME.as_ptr() as u64);
+    field!(name, Yarn.nul).write(0);
+    field!(loc(classic()), Locale.ptr).write(imp.addr());
 }
 
 /// `void _Incref()` of a facet: `_MT_INCR` of `_Myrefs`.
 pub extern "C" fn facet_incref(this: u64) {
-    atomic_add_i32(this + facet::REFS, 1);
+    atomic_add_i32(field!(facet(this), Facet.myrefs).addr(), 1);
 }
 
 /// `_Facet_base *_Decref()`: the facet when the count reaches zero.
 pub extern "C" fn facet_decref(this: u64) -> u64 {
-    if atomic_add_i32(this + facet::REFS, -1) == 0 { this } else { 0 }
+    if atomic_add_i32(field!(facet(this), Facet.myrefs).addr(), -1) == 0 { this } else { 0 }
 }
 
 fn is_static(this: u64) -> bool {
@@ -163,40 +184,40 @@ pub extern "C" fn get_global_locale() -> u64 {
 
 /// `locale()` into the 16 bytes at `dst`: the global locale.
 pub fn init(dst: u64) {
-    write_u64(dst, 0);
-    write_u64(dst + locale::PTR, locimp());
+    field!(loc(dst), Locale.bases).write(0);
+    field!(loc(dst), Locale.ptr).write(locimp());
     facet_incref(locimp());
 }
 
 /// `locale(const locale&)` into `dst`.
 pub fn copy(dst: u64, src: u64) {
-    let p = read_u64(src + locale::PTR);
-    write_u64(dst, 0);
-    write_u64(dst + locale::PTR, p);
+    let p = field!(loc(src), Locale.ptr).read();
+    field!(loc(dst), Locale.bases).write(0);
+    field!(loc(dst), Locale.ptr).write(p);
     if p != 0 {
         facet_incref(p);
     }
 }
 
 /// `~locale()`: `delete _Ptr->_Decref()`.
-pub fn destroy(loc: u64) {
-    let p = read_u64(loc + locale::PTR);
+pub fn destroy(l: u64) {
+    let p = field!(loc(l), Locale.ptr).read();
     if p == 0 {
         return;
     }
-    let dead = guest_common::ptr::call1(vfn(p, SLOT_DECREF), p);
+    let dead = guest_common::ptr::call1(vfn(p, FacetSlot::Decref), p);
     if dead != 0 {
-        guest_common::ptr::call2(vfn(dead, 0), dead, 1);
+        guest_common::ptr::call2(vfn(dead, FacetSlot::Del), dead, 1);
     }
 }
 
 /// `locale::operator=`.
 pub fn assign(dst: u64, src: u64) {
-    let old = read_u64(dst + locale::PTR);
-    let new = read_u64(src + locale::PTR);
+    let old = field!(loc(dst), Locale.ptr).read();
+    let new = field!(loc(src), Locale.ptr).read();
     if old != new {
         destroy(dst);
-        write_u64(dst + locale::PTR, new);
+        field!(loc(dst), Locale.ptr).write(new);
         if new != 0 {
             facet_incref(new);
         }
@@ -206,7 +227,7 @@ pub fn assign(dst: u64, src: u64) {
 /// `new locale`: a heap block from ucrtbase's `malloc`, as `operator new`
 /// gives; `bad_alloc` if there is none.
 pub fn new() -> u64 {
-    let p = imports::malloc(locale::SIZE);
+    let p = imports::malloc(size_of::<Locale>() as u64);
     if p == 0 {
         except::bad_alloc();
     }
@@ -224,11 +245,11 @@ pub fn delete(p: u64) {
 
 /// The `codecvt<char, char, _Mbstatet>` facet of the locale at `loc`, or
 /// our own when it has none (the `_Getcat` facet would be the same).
-pub fn codecvt_of(loc: u64) -> u64 {
-    let imp = read_u64(loc + locale::PTR);
+pub fn codecvt_of(l: u64) -> u64 {
+    let imp = imp_of(l);
     let id = CODECVT_ID.load(Ordering::Relaxed);
-    if imp != 0 && id < read_u64(imp + facet::FACETCOUNT) {
-        let f = read_u64(read_u64(imp + facet::FACETVEC) + 8 * id);
+    if !imp.is_null() && id < field!(imp, Locimp.facetcount).read() {
+        let f = GuestPtr::<u64>::new(field!(imp, Locimp.facetvec).read()).add(id as usize).read();
         if f != 0 {
             return f;
         }
@@ -241,12 +262,12 @@ pub fn codecvt_of(loc: u64) -> u64 {
 #[unsafe(export_name = "?_Getcat@?$codecvt@DDU_Mbstatet@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z")]
 pub extern "C" fn codecvt_getcat(ppf: u64, _ploc: u64) -> u64 {
     if ppf != 0 && read_u64(ppf) == 0 {
-        let f = imports::malloc(facet::SIZE);
+        let f = imports::malloc(size_of::<Facet>() as u64);
         if f == 0 {
             except::bad_alloc();
         }
-        write_u64(f, ptr::vt_codecvt());
-        write_u32(f + facet::REFS, 0);
+        field!(facet(f), Facet.vfptr).write(ptr::vt_codecvt());
+        field!(facet(f), Facet.myrefs).write(0);
         write_u64(ppf, f);
     }
     X_CTYPE
@@ -255,27 +276,27 @@ pub extern "C" fn codecvt_getcat(ppf: u64, _ploc: u64) -> u64 {
 /// `bool codecvt_base::always_noconv() const`: `do_always_noconv()`.
 #[unsafe(export_name = "?always_noconv@codecvt_base@std@@QEBA_NXZ")]
 pub extern "C" fn always_noconv(this: u64) -> u8 {
-    u8::from(guest_common::ptr::call1(vfn(this, SLOT_ALWAYS_NOCONV), this) as u8 != 0)
+    u8::from(guest_common::ptr::call1(vfn(this, FacetSlot::AlwaysNoconv), this) as u8 != 0)
 }
 
 /// `codecvt::in(state, first1, last1, mid1, first2, last2, mid2)`: `do_in`.
 #[unsafe(export_name = "?in@?$codecvt@DDU_Mbstatet@@@std@@QEBAHAEAU_Mbstatet@@PEBD1AEAPEBDPEAD3AEAPEAD@Z")]
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn codecvt_in(t: u64, s: u64, f1: u64, l1: u64, m1: u64, f2: u64, l2: u64, m2: u64) -> i32 {
-    GuestFn::<ptr::DoConvert>::new(vfn(t, SLOT_IN)).call((t, s, f1, l1, m1, f2, l2, m2)) as i32
+    GuestFn::<ptr::DoConvert>::new(vfn(t, FacetSlot::In)).call((t, s, f1, l1, m1, f2, l2, m2)) as i32
 }
 
 /// `codecvt::out(...)`: `do_out`.
 #[unsafe(export_name = "?out@?$codecvt@DDU_Mbstatet@@@std@@QEBAHAEAU_Mbstatet@@PEBD1AEAPEBDPEAD3AEAPEAD@Z")]
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn codecvt_out(t: u64, s: u64, f1: u64, l1: u64, m1: u64, f2: u64, l2: u64, m2: u64) -> i32 {
-    GuestFn::<ptr::DoConvert>::new(vfn(t, SLOT_OUT)).call((t, s, f1, l1, m1, f2, l2, m2)) as i32
+    GuestFn::<ptr::DoConvert>::new(vfn(t, FacetSlot::Out)).call((t, s, f1, l1, m1, f2, l2, m2)) as i32
 }
 
 /// `codecvt::unshift(state, first2, last2, mid2)`: `do_unshift`.
 #[unsafe(export_name = "?unshift@?$codecvt@DDU_Mbstatet@@@std@@QEBAHAEAU_Mbstatet@@PEAD1AEAPEAD@Z")]
 pub extern "C" fn codecvt_unshift(t: u64, s: u64, f2: u64, l2: u64, m2: u64) -> i32 {
-    guest_common::ptr::call5(vfn(t, SLOT_UNSHIFT), t, s, f2, l2, m2) as i32
+    guest_common::ptr::call5(vfn(t, FacetSlot::Unshift), t, s, f2, l2, m2) as i32
 }
 
 /// Whether the facet's `always_noconv()` holds.

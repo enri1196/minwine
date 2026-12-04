@@ -11,6 +11,13 @@
 #[cfg(windows)]
 use crate::{except, ios, istream, locale, ostream, streambuf};
 
+use guest_common::ptr::Pod;
+
+// SAFETY: `#[repr(C)]`: an `i32`, a `u32` and a `u64`, 16 bytes with no
+// padding (layout.rs asserts it); every bit pattern of each field is a
+// value.
+unsafe impl Pod for crate::layout::ErrorCode {}
+
 #[cfg(windows)]
 core::arch::global_asm!(
     r#"

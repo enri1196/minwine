@@ -11,10 +11,12 @@
 
 use core::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
-use guest_common::ptr::{addr_of, call3, copy, read_u64, strlen, write_u8, write_u32, write_u64};
+use crt::abi::StdExceptionData;
+use guest_common::field;
+use guest_common::ptr::{GuestPtr, GuestSlice, addr_of, call3, copy, strlen};
 use nt_types::NtStatus;
 
-use crate::layout::{exception as ex, read_i32, string, vfn};
+use crate::layout::{CategorySlot, ErrorCategory, ErrorCode, Exception, StdString, SystemError, vfn};
 use crate::{imports, ptr};
 
 static BAD_ALLOCATION: &[u8] = b"bad allocation\0";
@@ -31,8 +33,16 @@ const IO_ERRC_STREAM: i32 = 1;
 const GENERIC_ADDR: u64 = 3;
 const IOSTREAM_ADDR: u64 = 5;
 
-static GENERIC_CATEGORY: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
-static IOSTREAM_CATEGORY: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+/// The category objects, in atomic words of `error_category`'s size and
+/// alignment.
+const CATEGORY_WORDS: usize = size_of::<ErrorCategory>() / 8;
+const _: () = assert!(size_of::<[AtomicU64; CATEGORY_WORDS]>() == size_of::<ErrorCategory>());
+static GENERIC_CATEGORY: [AtomicU64; CATEGORY_WORDS] = [const { AtomicU64::new(0) }; CATEGORY_WORDS];
+static IOSTREAM_CATEGORY: [AtomicU64; CATEGORY_WORDS] = [const { AtomicU64::new(0) }; CATEGORY_WORDS];
+
+fn category(c: u64) -> GuestPtr<ErrorCategory> {
+    GuestPtr::new(c)
+}
 
 /// The `errc` texts of `_Syserror_map`, NUL-terminated, built at attach,
 /// and the address of each by `errc` value.
@@ -43,12 +53,12 @@ static TEXT_AT: [AtomicU64; ERRC_MAX] = [const { AtomicU64::new(0) }; ERRC_MAX];
 
 /// Build the category objects and the texts (process attach).
 pub fn attach() {
-    let g = GENERIC_CATEGORY.as_ptr() as u64;
-    write_u64(g, ptr::vt_generic_category());
-    write_u64(g + ex::CATEGORY_ADDR, GENERIC_ADDR);
-    let i = IOSTREAM_CATEGORY.as_ptr() as u64;
-    write_u64(i, ptr::vt_iostream_category());
-    write_u64(i + ex::CATEGORY_ADDR, IOSTREAM_ADDR);
+    let g = category(GENERIC_CATEGORY.as_ptr() as u64);
+    field!(g, ErrorCategory.vfptr).write(ptr::vt_generic_category());
+    field!(g, ErrorCategory.addr).write(GENERIC_ADDR);
+    let i = category(IOSTREAM_CATEGORY.as_ptr() as u64);
+    field!(i, ErrorCategory.vfptr).write(ptr::vt_iostream_category());
+    field!(i, ErrorCategory.addr).write(IOSTREAM_ADDR);
     let base = TEXTS.as_ptr() as u64;
     let mut at = 0usize;
     for &(v, name) in crt::syserr::ERRC {
@@ -90,7 +100,8 @@ pub extern "C" fn winerror_map(e: i32) -> i32 {
 
 // ------------------------------------------------------------ throwing
 
-fn throw(obj: &mut [u64; 5], info: u64) -> ! {
+/// Throw the object (an [`Exception`] or a [`SystemError`] in our frame).
+fn throw<T>(obj: &mut T, info: u64) -> ! {
     imports::_CxxThrowException(addr_of(obj), info);
     guest_common::rt::fail_fast(NtStatus::INTERNAL_ERROR)
 }
@@ -101,18 +112,34 @@ pub fn rethrow() -> ! {
     guest_common::rt::fail_fast(NtStatus::INTERNAL_ERROR)
 }
 
+/// `__std_exception_data` `{what, do_free}`, its hole zero.
+fn data(what: u64, do_free: u8) -> StdExceptionData {
+    StdExceptionData { what, do_free, _pad0: [0; 7] }
+}
+
+/// An `exception` (or a class of its layout) with vftable `vt` and no
+/// message yet.
+fn exception(vt: u64) -> Exception {
+    Exception { vfptr: vt, data: data(0, 0) }
+}
+
+/// A `system_error` with vftable `vt`, code `e` of `category`, and no
+/// message yet.
+fn system_error(vt: u64, e: i32, category: u64) -> SystemError {
+    SystemError { exception: exception(vt), code: ErrorCode { myval: e, _pad0: 0, mycat: category } }
+}
+
 /// `exception(const char *msg)`: an owned copy of `msg`
 /// (`__std_exception_copy` of `{msg, true}`).
-fn owned_message(obj: &mut [u64; 5], msg: u64) {
-    let mut from = [msg, 1u64];
-    obj[1] = 0;
-    obj[2] = 0;
-    imports::__std_exception_copy(addr_of(&mut from), addr_of(obj) + ex::DATA);
+fn owned_message(obj: &mut Exception, msg: u64) {
+    let mut from = data(msg, 1);
+    obj.data = data(0, 0);
+    imports::__std_exception_copy(addr_of(&mut from), addr_of(&mut obj.data));
 }
 
 /// `throw bad_alloc()`, which internal allocation failures use too.
 pub fn bad_alloc() -> ! {
-    let mut obj = [ptr::vt_bad_alloc(), sz(BAD_ALLOCATION), 0, 0, 0];
+    let mut obj = Exception { vfptr: ptr::vt_bad_alloc(), data: data(sz(BAD_ALLOCATION), 0) };
     throw(&mut obj, ptr::ti_bad_alloc())
 }
 
@@ -125,7 +152,7 @@ pub extern "C" fn x_bad_alloc() -> ! {
 /// `[[noreturn]] void _Xlength_error(const char*)`: `length_error(msg)`.
 #[unsafe(export_name = "?_Xlength_error@std@@YAXPEBD@Z")]
 pub extern "C" fn x_length_error(msg: u64) -> ! {
-    let mut obj = [ptr::vt_length_error(), 0, 0, 0, 0];
+    let mut obj = exception(ptr::vt_length_error());
     owned_message(&mut obj, msg);
     throw(&mut obj, ptr::ti_length_error())
 }
@@ -133,7 +160,7 @@ pub extern "C" fn x_length_error(msg: u64) -> ! {
 /// `[[noreturn]] void _Xout_of_range(const char*)`: `out_of_range(msg)`.
 #[unsafe(export_name = "?_Xout_of_range@std@@YAXPEBD@Z")]
 pub extern "C" fn x_out_of_range(msg: u64) -> ! {
-    let mut obj = [ptr::vt_out_of_range(), 0, 0, 0, 0];
+    let mut obj = exception(ptr::vt_out_of_range());
     owned_message(&mut obj, msg);
     throw(&mut obj, ptr::ti_out_of_range())
 }
@@ -141,7 +168,7 @@ pub extern "C" fn x_out_of_range(msg: u64) -> ! {
 /// `[[noreturn]] void _Xbad_function_call()`: `bad_function_call()`.
 #[unsafe(export_name = "?_Xbad_function_call@std@@YAXXZ")]
 pub extern "C" fn x_bad_function_call() -> ! {
-    let mut obj = [ptr::vt_bad_function_call(), 0, 0, 0, 0];
+    let mut obj = exception(ptr::vt_bad_function_call());
     throw(&mut obj, ptr::ti_bad_function_call())
 }
 
@@ -153,8 +180,8 @@ pub extern "C" fn throw_cpp_error(code: i32) -> ! {
     // _DEVICE_OR_RESOURCE_BUSY .. _RESOURCE_UNAVAILABLE_TRY_AGAIN.
     const ERRC: [i32; 7] = [16, 22, 3, 12, 1, 36, 11];
     let Some(&e) = ERRC.get(code as usize) else { guest_common::rt::fail_fast(NtStatus::NOT_IMPLEMENTED) };
-    let mut obj = [ptr::vt_system_error(), 0, 0, e as u32 as u64, GENERIC_CATEGORY.as_ptr() as u64];
-    owned_message(&mut obj, syserror_map(e));
+    let mut obj = system_error(ptr::vt_system_error(), e, GENERIC_CATEGORY.as_ptr() as u64);
+    owned_message(&mut obj.exception, syserror_map(e));
     throw(&mut obj, ptr::ti_system_error())
 }
 
@@ -170,8 +197,8 @@ pub fn failure(msg: &[u8]) -> ! {
             n += 1;
         }
     }
-    let mut obj = [ptr::vt_failure(), 0, 0, IO_ERRC_STREAM as u64, IOSTREAM_CATEGORY.as_ptr() as u64];
-    owned_message(&mut obj, addr_of(&mut text));
+    let mut obj = system_error(ptr::vt_failure(), IO_ERRC_STREAM, IOSTREAM_CATEGORY.as_ptr() as u64);
+    owned_message(&mut obj.exception, addr_of(&mut text));
     throw(&mut obj, ptr::ti_failure())
 }
 
@@ -179,7 +206,7 @@ pub fn failure(msg: &[u8]) -> ! {
 
 /// `~exception()` (the ThrowInfo's `pmfnUnwind`): free an owned message.
 pub extern "C" fn exc_dtor(this: u64) {
-    imports::__std_exception_destroy(this + ex::DATA);
+    imports::__std_exception_destroy(field!(GuestPtr::<Exception>::new(this), Exception.data).addr());
 }
 
 /// The scalar deleting destructor of every exception class here.
@@ -193,7 +220,7 @@ pub extern "C" fn exc_del(this: u64, flags: u32) -> u64 {
 
 /// `exception::what()`: the message, or "Unknown exception".
 pub extern "C" fn exc_what(this: u64) -> u64 {
-    let w = read_u64(this + ex::WHAT);
+    let w = field!(field!(GuestPtr::<Exception>::new(this), Exception.data), StdExceptionData.what).read();
     if w != 0 { w } else { sz(UNKNOWN_EXCEPTION) }
 }
 
@@ -203,12 +230,14 @@ pub extern "C" fn bfc_what(_this: u64) -> u64 {
 }
 
 fn copy_into(dst: u64, src: u64, vt: u64, system: bool) -> u64 {
-    write_u64(dst, vt);
-    write_u64(dst + ex::DATA, 0);
-    write_u64(dst + ex::DATA + 8, 0);
-    imports::__std_exception_copy(src + ex::DATA, dst + ex::DATA);
+    let (d, s) = (GuestPtr::<Exception>::new(dst), GuestPtr::<Exception>::new(src));
+    field!(d, Exception.vfptr).write(vt);
+    // Both words of `__std_exception_data`, the hole included, as before.
+    field!(d, Exception.data).write(data(0, 0));
+    imports::__std_exception_copy(field!(s, Exception.data).addr(), field!(d, Exception.data).addr());
     if system {
-        copy(dst + ex::CODE, src + ex::CODE, 16);
+        let (d, s) = (d.cast::<SystemError>(), s.cast::<SystemError>());
+        field!(d, SystemError.code).write(field!(s, SystemError.code).read());
     }
     dst
 }
@@ -255,11 +284,13 @@ pub extern "C" fn type_info_del(_this: u64, _flags: u32) -> u64 {
 /// A `std::string` at `ret` (`xstring`): the text of `s` (`n` bytes) in
 /// the 16-byte buffer, or in a `malloc` block of capacity `n | 15`.
 fn make_string(ret: u64, s: u64, n: u64) -> u64 {
+    let r = GuestPtr::<StdString>::new(ret);
+    let bx = field!(r, StdString.bx);
     if n < 16 {
-        copy(ret, s, n);
-        write_u8(ret + n, 0);
-        write_u64(ret + string::SIZE, n);
-        write_u64(ret + string::RES, 15);
+        copy(bx.addr(), s, n);
+        GuestSlice::from(bx).set(n as usize, 0);
+        field!(r, StdString.mysize).write(n);
+        field!(r, StdString.myres).write(15);
         return ret;
     }
     let cap = n | 15;
@@ -268,10 +299,11 @@ fn make_string(ret: u64, s: u64, n: u64) -> u64 {
         bad_alloc();
     }
     copy(p, s, n);
-    write_u8(p + n, 0);
-    write_u64(ret, p);
-    write_u64(ret + string::SIZE, n);
-    write_u64(ret + string::RES, cap);
+    GuestPtr::<u8>::new(p).add(n as usize).write(0);
+    // `_Bx` holds the pointer.
+    bx.cast::<u64>().write(p);
+    field!(r, StdString.mysize).write(n);
+    field!(r, StdString.myres).write(cap);
     ret
 }
 
@@ -306,25 +338,28 @@ pub extern "C" fn iostream_message(_this: u64, ret: u64, e: i32) -> u64 {
 
 /// `error_condition default_error_condition(int) const`: `{e, *this}`.
 pub extern "C" fn cat_condition(this: u64, ret: u64, e: i32) -> u64 {
-    write_u64(ret, 0);
-    write_u32(ret, e as u32);
-    write_u64(ret + 8, this);
+    // The whole `error_condition`, its hole zero, as before.
+    GuestPtr::<ErrorCode>::new(ret).write(ErrorCode { myval: e, _pad0: 0, mycat: this });
     ret
 }
 
 fn same_category(a: u64, b: u64) -> bool {
-    read_u64(a + ex::CATEGORY_ADDR) == read_u64(b + ex::CATEGORY_ADDR)
+    field!(category(a), ErrorCategory.addr).read() == field!(category(b), ErrorCategory.addr).read()
 }
 
 /// `bool equivalent(const error_code&, int) const`.
 pub extern "C" fn cat_equiv_code(this: u64, code: u64, e: i32) -> u8 {
-    u8::from(same_category(this, read_u64(code + 8)) && read_i32(code) == e)
+    let code = GuestPtr::<ErrorCode>::new(code);
+    u8::from(same_category(this, field!(code, ErrorCode.mycat).read()) && field!(code, ErrorCode.myval).read() == e)
 }
 
 /// `bool equivalent(int, const error_condition&) const`:
 /// `default_error_condition(e) == cond`.
 pub extern "C" fn cat_equiv_cond(this: u64, e: i32, cond: u64) -> u8 {
-    let mut c = [0u64; 2];
-    call3(vfn(this, 3), this, addr_of(&mut c), e as u32 as u64);
-    u8::from(c[0] as u32 as i32 == read_i32(cond) && same_category(c[1], read_u64(cond + 8)))
+    let mut c = ErrorCode::default();
+    call3(vfn(this, CategorySlot::DefaultErrorCondition), this, addr_of(&mut c), e as u32 as u64);
+    let cond = GuestPtr::<ErrorCode>::new(cond);
+    u8::from(
+        c.myval == field!(cond, ErrorCode.myval).read() && same_category(c.mycat, field!(cond, ErrorCode.mycat).read()),
+    )
 }

@@ -1,8 +1,9 @@
 //! `ios_base` (`xiosbase`) and `basic_ios<char>` (`ios`), D169.
 
-use guest_common::ptr::{call3, fill, read_u8, read_u32, read_u64, write_u8, write_u32, write_u64};
+use guest_common::field;
+use guest_common::ptr::{GuestPtr, call3, fill};
 
-use crate::layout::{basic_ios, ios_base, iosarray, read_i32};
+use crate::layout::{BasicIos, Fnarray, IosBase, Iosarray, Smanip};
 use crate::{except, imports, locale, ptr};
 
 pub const GOODBIT: i32 = 0;
@@ -17,32 +18,42 @@ const FMTMASK: i32 = 0xFFFF;
 const ERASE_EVENT: u64 = 0;
 const IMBUE_EVENT: u64 = 1;
 
+/// The `ios_base` at `ios` (a `basic_ios`'s first member).
+pub fn base(ios: u64) -> GuestPtr<IosBase> {
+    GuestPtr::new(ios)
+}
+
+/// The `basic_ios` at `ios`.
+pub fn bios(ios: u64) -> GuestPtr<BasicIos> {
+    GuestPtr::new(ios)
+}
+
 pub fn rdstate(ios: u64) -> i32 {
-    read_i32(ios + ios_base::MYSTATE)
+    field!(base(ios), IosBase.mystate).read()
 }
 
 pub fn flags_of(ios: u64) -> i32 {
-    read_i32(ios + ios_base::FMTFL)
+    field!(base(ios), IosBase.fmtfl).read()
 }
 
 pub fn rdbuf_of(ios: u64) -> u64 {
-    read_u64(ios + basic_ios::MYSTRBUF)
+    field!(bios(ios), BasicIos.mystrbuf).read()
 }
 
 pub fn tie_of(ios: u64) -> u64 {
-    read_u64(ios + basic_ios::TIESTR)
+    field!(bios(ios), BasicIos.tiestr).read()
 }
 
 pub fn fill_of(ios: u64) -> u8 {
-    read_u8(ios + basic_ios::FILLCH)
+    field!(bios(ios), BasicIos.fillch).read()
 }
 
 /// `ios_base::clear(state, reraise)`: set the state; throw
 /// `ios_base::failure` (or rethrow) when `exceptions()` asks for it.
 pub fn base_clear(ios: u64, state: i32, reraise: bool) {
     let state = state & STATMASK;
-    write_u32(ios + ios_base::MYSTATE, state as u32);
-    let filtered = state & read_i32(ios + ios_base::EXCEPT);
+    field!(base(ios), IosBase.mystate).write(state);
+    let filtered = state & field!(base(ios), IosBase.except).read();
     if filtered == 0 {
         return;
     }
@@ -72,58 +83,61 @@ pub fn setstate(ios: u64, state: i32, reraise: bool) {
 
 /// `_Callfns(event)`: each registered callback, newest first.
 fn callfns(ios: u64, event: u64) {
-    let mut p = read_u64(ios + ios_base::CALLS);
-    while p != 0 {
-        call3(read_u64(p + iosarray::PFN), event, ios, u64::from(read_u32(p + iosarray::INDEX)));
-        p = read_u64(p + iosarray::NEXT);
+    let mut p = GuestPtr::<Fnarray>::new(field!(base(ios), IosBase.calls).read());
+    while !p.is_null() {
+        call3(field!(p, Fnarray.pfn).read(), event, ios, u64::from(field!(p, Fnarray.index).read() as u32));
+        p = GuestPtr::new(field!(p, Fnarray.next).read());
     }
 }
 
-fn free_list(head: u64) {
+/// Free a list of `_Iosarray` or `_Fnarray` nodes, `next` naming the link.
+fn free_list<T>(head: u64, next: fn(GuestPtr<T>) -> GuestPtr<u64>) {
     let mut p = head;
     while p != 0 {
-        let next = read_u64(p + iosarray::NEXT);
+        let n = next(GuestPtr::new(p)).read();
         imports::free(p);
-        p = next;
+        p = n;
     }
 }
 
 /// `~ios_base()`: the erase callbacks, then the storage, unless this is a
 /// standard stream (`_Stdstr` nonzero, D169).
 fn base_dtor(ios: u64) {
-    if read_u64(ios + ios_base::STDSTR) != 0 {
+    let b = base(ios);
+    if field!(b, IosBase.stdstr).read() != 0 {
         return;
     }
     callfns(ios, ERASE_EVENT);
-    free_list(read_u64(ios + ios_base::ARR));
-    write_u64(ios + ios_base::ARR, 0);
-    free_list(read_u64(ios + ios_base::CALLS));
-    write_u64(ios + ios_base::CALLS, 0);
-    locale::delete(read_u64(ios + ios_base::PLOC));
-    write_u64(ios + ios_base::PLOC, 0);
+    free_list::<Iosarray>(field!(b, IosBase.arr).read(), |p| field!(p, Iosarray.next));
+    field!(b, IosBase.arr).write(0);
+    free_list::<Fnarray>(field!(b, IosBase.calls).read(), |p| field!(p, Fnarray.next));
+    field!(b, IosBase.calls).write(0);
+    locale::delete(field!(b, IosBase.ploc).read());
+    field!(b, IosBase.ploc).write(0);
 }
 
 /// `basic_ios::init(sb, isstd)` (with `ios_base::_Init`).
 pub fn init(ios: u64, sb: u64, isstd: bool) {
-    write_u64(ios + ios_base::PLOC, 0);
-    write_u64(ios + ios_base::STDSTR, 0);
-    write_u32(ios + ios_base::EXCEPT, 0);
-    write_u32(ios + ios_base::FMTFL, (crt::iostream::flags::SKIPWS | crt::iostream::flags::DEC) as u32);
-    write_u64(ios + ios_base::PREC, 6);
-    write_u64(ios + ios_base::WIDE, 0);
-    write_u64(ios + ios_base::ARR, 0);
-    write_u64(ios + ios_base::CALLS, 0);
+    let (b, bi) = (base(ios), bios(ios));
+    field!(b, IosBase.ploc).write(0);
+    field!(b, IosBase.stdstr).write(0);
+    field!(b, IosBase.except).write(0);
+    field!(b, IosBase.fmtfl).write(crt::iostream::flags::SKIPWS | crt::iostream::flags::DEC);
+    field!(b, IosBase.prec).write(6);
+    field!(b, IosBase.wide).write(0);
+    field!(b, IosBase.arr).write(0);
+    field!(b, IosBase.calls).write(0);
     base_clear(ios, GOODBIT, false);
-    write_u64(ios + ios_base::PLOC, locale::new());
-    write_u64(ios + basic_ios::MYSTRBUF, sb);
-    write_u64(ios + basic_ios::TIESTR, 0);
-    write_u8(ios + basic_ios::FILLCH, b' ');
+    field!(b, IosBase.ploc).write(locale::new());
+    field!(bi, BasicIos.mystrbuf).write(sb);
+    field!(bi, BasicIos.tiestr).write(0);
+    field!(bi, BasicIos.fillch).write(b' ');
     if sb == 0 {
         setstate(ios, BADBIT, false);
     }
     if isstd {
         // `_Addstd`: a standard stream, whose destruction is suppressed.
-        write_u64(ios + ios_base::STDSTR, 1);
+        field!(b, IosBase.stdstr).write(1);
     }
 }
 
@@ -139,7 +153,7 @@ pub extern "C" fn flags_get(this: u64) -> i32 {
 #[unsafe(export_name = "?flags@ios_base@std@@QEAAHH@Z")]
 pub extern "C" fn flags_set(this: u64, f: i32) -> i32 {
     let old = flags_of(this);
-    write_u32(this + ios_base::FMTFL, (f & FMTMASK) as u32);
+    field!(base(this), IosBase.fmtfl).write(f & FMTMASK);
     old
 }
 
@@ -147,7 +161,7 @@ pub extern "C" fn flags_set(this: u64, f: i32) -> i32 {
 #[unsafe(export_name = "?setf@ios_base@std@@QEAAHHH@Z")]
 pub extern "C" fn setf(this: u64, f: i32, mask: i32) -> i32 {
     let old = flags_of(this);
-    write_u32(this + ios_base::FMTFL, ((old & !mask) | (f & mask & FMTMASK)) as u32);
+    field!(base(this), IosBase.fmtfl).write((old & !mask) | (f & mask & FMTMASK));
     old
 }
 
@@ -160,28 +174,28 @@ pub extern "C" fn good(this: u64) -> u8 {
 /// `streamsize ios_base::precision() const`.
 #[unsafe(export_name = "?precision@ios_base@std@@QEBA_JXZ")]
 pub extern "C" fn precision_get(this: u64) -> i64 {
-    read_u64(this + ios_base::PREC) as i64
+    field!(base(this), IosBase.prec).read()
 }
 
 /// `streamsize ios_base::precision(streamsize)`.
 #[unsafe(export_name = "?precision@ios_base@std@@QEAA_J_J@Z")]
 pub extern "C" fn precision_set(this: u64, p: i64) -> i64 {
     let old = precision_get(this);
-    write_u64(this + ios_base::PREC, p as u64);
+    field!(base(this), IosBase.prec).write(p);
     old
 }
 
 /// `streamsize ios_base::width() const`.
 #[unsafe(export_name = "?width@ios_base@std@@QEBA_JXZ")]
 pub extern "C" fn width_get(this: u64) -> i64 {
-    read_u64(this + ios_base::WIDE) as i64
+    field!(base(this), IosBase.wide).read()
 }
 
 /// `streamsize ios_base::width(streamsize)`.
 #[unsafe(export_name = "?width@ios_base@std@@QEAA_J_J@Z")]
 pub extern "C" fn width_set(this: u64, w: i64) -> i64 {
     let old = width_get(this);
-    write_u64(this + ios_base::WIDE, w as u64);
+    field!(base(this), IosBase.wide).write(w);
     old
 }
 
@@ -194,8 +208,9 @@ extern "C" fn setw_fn(ios: u64, n: i64) {
 /// hidden pointer (a 16-byte structure, Win64).
 #[unsafe(export_name = "?setw@std@@YA?AU?$_Smanip@_J@1@_J@Z")]
 pub extern "C" fn setw(ret: u64, n: i64) -> u64 {
-    write_u64(ret, setw_fn as extern "C" fn(u64, i64) as usize as u64);
-    write_u64(ret + 8, n as u64);
+    let r = GuestPtr::<Smanip>::new(ret);
+    field!(r, Smanip.pfun).write(setw_fn as extern "C" fn(u64, i64) as usize as u64);
+    field!(r, Smanip.manarg).write(n);
     ret
 }
 
@@ -205,15 +220,15 @@ pub extern "C" fn setw(ret: u64, n: i64) -> u64 {
 /// else (`init` comes from the derived stream).
 #[unsafe(export_name = "??0?$basic_ios@DU?$char_traits@D@std@@@std@@IEAA@XZ")]
 pub extern "C" fn ctor(this: u64) -> u64 {
-    fill(this, basic_ios::SIZE, 0);
-    write_u64(this, ptr::vt_ios());
+    fill(this, size_of::<BasicIos>() as u64, 0);
+    field!(base(this), IosBase.vfptr).write(ptr::vt_ios());
     this
 }
 
 /// `basic_ios::~basic_ios()`.
 #[unsafe(export_name = "??1?$basic_ios@DU?$char_traits@D@std@@@std@@UEAA@XZ")]
 pub extern "C" fn dtor(this: u64) {
-    write_u64(this, ptr::vt_ios());
+    field!(base(this), IosBase.vfptr).write(ptr::vt_ios());
     base_dtor(this);
 }
 
@@ -248,7 +263,7 @@ pub extern "C" fn fill_get(this: u64) -> u8 {
 #[unsafe(export_name = "?fill@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAADD@Z")]
 pub extern "C" fn fill_set(this: u64, c: u64) -> u8 {
     let old = fill_of(this);
-    write_u8(this + basic_ios::FILLCH, c as u8);
+    field!(bios(this), BasicIos.fillch).write(c as u8);
     old
 }
 
@@ -275,7 +290,7 @@ pub extern "C" fn widen(_this: u64, c: u64) -> u8 {
 /// stream buffer's `pubimbue`; the old locale through the hidden pointer.
 #[unsafe(export_name = "?imbue@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAA?AVlocale@2@AEBV32@@Z")]
 pub extern "C" fn imbue(this: u64, ret: u64, loc: u64) -> u64 {
-    let ploc = read_u64(this + ios_base::PLOC);
+    let ploc = field!(base(this), IosBase.ploc).read();
     locale::copy(ret, ploc);
     locale::assign(ploc, loc);
     callfns(this, IMBUE_EVENT);
