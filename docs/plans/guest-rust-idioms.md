@@ -265,6 +265,23 @@ written first.
    2,727, and 39 files are on the deny list. Next: the CRTs (§E units E2
    to E9).
 
+   **Progress (2026-12-04): the CRTs' units are in** (audit §E units E2
+   to E9). Both CRTs read kernelbase's file answers into typed locals and
+   write `_stat64`, `_finddata` and `__utimbuf64` through `crt::abi`
+   (msvcrt's copies of `crt::fileinfo` are gone); the per-thread blocks
+   (ucrtbase 624 bytes, msvcrt 488), msvcrt's heap streams and descriptor
+   table, and ucrtbase's thread block, onexit tables and `CONTEXT` reads
+   are typed and reached only through `GuestPtr` projections, since the
+   program writes through their interior pointers. msvcp140's STL
+   classes became hand-laid `repr(C)` structs checked against
+   docs/abi.md's tables, virtual bases and vtordisps included. No D entry
+   was needed: none of these layouts is shared between minwine's own
+   components. The audit's §E "Done" note lists the commits and what is
+   left (ucrtbase's `_dpoly` tables wait for a case). `computed-address`
+   findings went from 2,727 to 2,303, and 81 files are on the deny
+   list. Next, per the audit's §5: COM and controls (§B), then user32 and
+   the display DLLs (§A).
+
 Steps 2 to 4 are small and unblock everything else. Step 7 is most of the
 effort.
 

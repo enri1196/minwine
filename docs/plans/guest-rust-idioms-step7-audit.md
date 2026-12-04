@@ -1298,6 +1298,26 @@ Three groups need care:
     - Then the read-only `cstr`/`bounded` wrappers get a tied lifetime.
     - Cases: `msvcrt_stdio`, `crt_files21`, `crt_locale_time`, `msvcrt_locale_time`, `m9_crtproc`, `m9_crtshell`.
 
+**Done (2026-12-04): units E2 to E9.** One commit per unit unless named:
+E2 `ce0edebd` (`crt::fileinfo::stat` keeps only the `st_mode` bits); E3
+`99f3f208`; E4 `e4b7a891`; E5 `15230494`; E6 `4d418eb7`; E7 `0d4f623b`;
+E8 `aff3ae07` (agreed with docs/abi.md's msvcp140 tables everywhere);
+E9 `54e34895` (ucrtbase) and `0b2b112b` (msvcrt). The Ptd blocks, the
+heap streams and the stream objects stay zeroed raw heap blocks reached
+only through `GuestPtr` projections, with their sizes (624, 488, 96)
+asserted; the `FALLBACK` and `_iob` statics are atomic words sized from
+the structs. msvcrt and msvcp140 have no `computed-address` finding left.
+What is left:
+- **ucrtbase `math/polynomial_exports.rs`:** the `_dpoly`, `_fdpoly` and
+  `_ldpoly` coefficient tables (4 strides) are held back: no case or test
+  calls them (rule 13). The migration is written; it needs a
+  self-checking case first (`math_control` is the closest model).
+- **ucrtbase `aligned.rs`:** the 32-byte header before an aligned block
+  (9 sites), a private struct no unit listed.
+- **ucrtbase `process.rs`** builds `PROCESS_INFORMATION` as a `[u64; 3]`
+  (no finding).
+- **E10** (the slice callers) waits until every other group's are gone.
+
 ### Surprises and questions
 - **Duplicates of `nt_types::layout`:**
   - ucrtbase `primitive_exports::CONTEXT_*` (5 consts) duplicate `context::{MX_CSR, RAX, RIP, XMM0}` and `FLT_SAVE + xmm_save_area::MX_CSR`.
