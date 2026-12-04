@@ -28,11 +28,19 @@ use core::mem::{offset_of, size_of};
 
 use crate::layout::{ansi_string, io_status_block, object_attributes, unicode_string};
 
+mod actctx;
 mod ldr;
 mod plain;
 mod user;
 mod win32;
 
+pub use actctx::{
+    ActCtxA, ActCtxSectionKeyedData, ActCtxSectionKeyedDataAssemblyMetadata, ActCtxW,
+    ActivationContextAssemblyDetailedInformation, ActivationContextBasicInformation,
+    ActivationContextCompatibilityInformation, ActivationContextDetailedInformation,
+    ActivationContextRunLevelInformation, ActivationContextStack, PsAttribute, PsAttributeList,
+    RtlActivationContextStackFrame, frame_flags,
+};
 pub use ldr::{LdrEnumResourceEntry, LdrResourceInfo};
 pub use plain::Plain;
 #[doc(hidden)]

@@ -305,6 +305,19 @@ pod!(
     nt_types::abi::ThreadBasicInformation,
     nt_types::abi::LdrResourceInfo,
     nt_types::abi::LdrEnumResourceEntry,
+    // Activation contexts and thread creation (D689).
+    nt_types::abi::ActivationContextStack,
+    nt_types::abi::RtlActivationContextStackFrame,
+    nt_types::abi::ActivationContextBasicInformation,
+    nt_types::abi::ActivationContextDetailedInformation,
+    nt_types::abi::ActivationContextAssemblyDetailedInformation,
+    nt_types::abi::ActivationContextRunLevelInformation,
+    nt_types::abi::ActivationContextCompatibilityInformation,
+    nt_types::abi::ActCtxSectionKeyedDataAssemblyMetadata,
+    nt_types::abi::ActCtxSectionKeyedData,
+    nt_types::abi::ActCtxW,
+    nt_types::abi::ActCtxA,
+    nt_types::abi::PsAttribute,
     // The CRT's public structures.
     crt::abi::Iobuf,
     crt::abi::Stat64,
@@ -320,6 +333,11 @@ pod!(
 
 // SAFETY: an array of `Pod` values is `Pod`.
 unsafe impl<T: Pod, const N: usize> Pod for [T; N] {}
+
+// SAFETY: `#[repr(C)]`: a `u64` and an array of `PsAttribute`s, which are
+// `Pod` (four `u64`s each, 8-aligned): 8 + 32 * N bytes and no padding,
+// for any `N`.
+unsafe impl<const N: usize> Pod for nt_types::abi::PsAttributeList<N> {}
 
 // SAFETY: a `#[repr(transparent)]` `u64` (and a zero-sized marker): any
 // address is a value, NULL and bad ones included, as nothing dereferences
