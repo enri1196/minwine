@@ -1,8 +1,9 @@
 //! The run-time library structures ntdll fills in or reads for a program
 //! (`winnt.h` and phnt's `ntrtl.h`, x64): the TLS bitmaps of the PEB, the
 //! version information, the extended context's header and the interlocked
-//! list header (the step 7 audit's §D unit 5), and the critical section
-//! (unit 6).
+//! list header (the step 7 audit's §D unit 5), the critical section
+//! (unit 6), and the dynamic function table with its list links and tree
+//! node (unit 8).
 //!
 //! Each size and offset is a literal from the SDK or phnt, cross-checked
 //! against the offsets minwine's code read and wrote before it used these
@@ -138,4 +139,89 @@ crate::abi_struct! {
         /// `ULONG_PTR SpinCount`.
         pub spin_count: u64 = 32,
     }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding)]
+    /// `LIST_ENTRY` (`winnt.h`, x64): a doubly linked list's links, each
+    /// the address of the neighbour's `LIST_ENTRY`; a head links to itself
+    /// when the list is empty. Today: ntdll `functable.rs` (`t::FLINK` 0,
+    /// `t::BLINK` 8, on the list head and on each table).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ListEntry {
+        /// `struct _LIST_ENTRY *Flink`: the next entry.
+        pub flink: u64 = 0,
+        /// `struct _LIST_ENTRY *Blink`: the previous entry.
+        pub blink: u64 = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding)]
+    /// `RTL_BALANCED_NODE` (phnt `ntrtl.h`, `winnt.h`; x64): a node of a
+    /// red-black or AVL tree. Today: ntdll `functable.rs`
+    /// (`t::TREE_NODE_MIN` 0x58 and `t::TREE_NODE_MAX` 0x70, 24 bytes
+    /// each), where minwine keeps them zero.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RtlBalancedNode {
+        /// `Children[2]` (`Left`, `Right`).
+        pub children: [u64; 2] = 0,
+        /// `ULONG_PTR ParentValue`: the parent's address, with `Red` or
+        /// `Balance` in its low bits.
+        pub parent_value: u64 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 0x88, no_padding)]
+    /// `DYNAMIC_FUNCTION_TABLE` (phnt `ntrtl.h`, under `_WIN64`; D683 item
+    /// 7): a table `RtlAddFunctionTable`, `RtlInstallFunctionTableCallback`
+    /// or `RtlAddGrowableFunctionTable` registers, on the list
+    /// `RtlGetFunctionTableListHead` returns, which a program or debugger
+    /// can walk. Today: ntdll `functable.rs` `mod t` (`FLINK` 0, `BLINK` 8,
+    /// `FUNCTION_TABLE` 0x10, `MINIMUM_ADDRESS` 0x20, `MAXIMUM_ADDRESS`
+    /// 0x28, `BASE_ADDRESS` 0x30, `CALLBACK` 0x38, `CONTEXT` 0x40,
+    /// `OUT_OF_PROCESS_DLL` 0x48, `TYPE` 0x50, `ENTRY_COUNT` 0x54,
+    /// `TREE_NODE_MIN` 0x58, `TREE_NODE_MAX` 0x70, `WINDOWS_SIZE` 0x88).
+    /// minwine leaves `TimeStamp` and both tree nodes zero. Its fields are
+    /// read and written one by one, by address, the links under the list's
+    /// lock: no whole-struct access (D688 rules 1 and 10).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DynamicFunctionTable {
+        pub list_entry: ListEntry = 0x00,
+        /// `PRUNTIME_FUNCTION FunctionTable`; for a callback, the
+        /// identifier.
+        pub function_table: u64 = 0x10,
+        /// `LARGE_INTEGER TimeStamp`.
+        pub time_stamp: i64 = 0x18,
+        pub minimum_address: u64 = 0x20,
+        pub maximum_address: u64 = 0x28,
+        pub base_address: u64 = 0x30,
+        /// `PGET_RUNTIME_FUNCTION_CALLBACK Callback`.
+        pub callback: u64 = 0x38,
+        /// `PVOID Context`: the callback's.
+        pub context: u64 = 0x40,
+        /// `PWSTR OutOfProcessCallbackDll`.
+        pub out_of_process_callback_dll: u64 = 0x48,
+        /// `FUNCTION_TABLE_TYPE Type`: [`function_table_type`].
+        pub type_: u32 = 0x50,
+        pub entry_count: u32 = 0x54,
+        pub tree_node_min: RtlBalancedNode = 0x58,
+        pub tree_node_max: RtlBalancedNode = 0x70,
+    }
+}
+
+/// `FUNCTION_TABLE_TYPE` (phnt `ntrtl.h`): [`DynamicFunctionTable`]'s
+/// `Type`. Today: ntdll `functable.rs` (`t::SORTED` 0, `t::UNSORTED` 1,
+/// `t::CALLBACK_TYPE` 2).
+pub mod function_table_type {
+    /// `RF_SORTED`: searched by binary search.
+    pub const SORTED: u32 = 0;
+    /// `RF_UNSORTED`: searched linearly.
+    pub const UNSORTED: u32 = 1;
+    /// `RF_CALLBACK`: the callback finds the entry.
+    pub const CALLBACK: u32 = 2;
 }

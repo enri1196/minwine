@@ -8,53 +8,81 @@
 //! inverted table misses, as Windows does. Callbacks are called outside
 //! the lock (D81).
 
+use core::mem::size_of;
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use guest_common::field;
 use nt_types::NtStatus;
+use nt_types::abi::{DynamicFunctionTable, ListEntry, function_table_type};
 use rtl::except::Lookup;
 use rtl::unwind::{self, RuntimeFunction};
 
 use crate::except::Raw;
 use crate::heap::HeapBlock;
-use crate::ptr::{self, read_u32, read_u64, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, GuestSlice};
 use crate::sync;
 
-/// `DYNAMIC_FUNCTION_TABLE` (x64) as phnt's `ntrtl.h` lays it out, then
-/// minwine's own fields after its end (D683): a program walking the list
-/// `RtlGetFunctionTableListHead` returns sees Windows' structure whole.
-mod t {
-    pub const FLINK: u64 = 0x00;
-    pub const BLINK: u64 = 0x08;
-    pub const FUNCTION_TABLE: u64 = 0x10;
-    pub const MINIMUM_ADDRESS: u64 = 0x20;
-    pub const MAXIMUM_ADDRESS: u64 = 0x28;
-    pub const BASE_ADDRESS: u64 = 0x30;
-    pub const CALLBACK: u64 = 0x38;
-    pub const CONTEXT: u64 = 0x40;
-    pub const OUT_OF_PROCESS_DLL: u64 = 0x48;
-    pub const TYPE: u64 = 0x50;
-    pub const ENTRY_COUNT: u64 = 0x54;
-    /// `RTL_BALANCED_NODE TreeNodeMin` and `TreeNodeMax` (24 bytes each):
-    /// Windows' tree of tables by address. minwine keeps no tree, so both
-    /// stay zero.
-    pub const TREE_NODE_MIN: u64 = 0x58;
-    pub const TREE_NODE_MAX: u64 = 0x70;
-    /// Windows' structure ends here.
-    pub const WINDOWS_SIZE: u64 = 0x88;
-    /// minwine's: the growable table's maximum.
-    pub const MAXIMUM_ENTRY_COUNT: u64 = WINDOWS_SIZE;
+/// A table's block (D683 item 7): Windows' `DYNAMIC_FUNCTION_TABLE`
+/// (phnt `ntrtl.h`), which a program walking the list
+/// `RtlGetFunctionTableListHead` returns sees whole, then minwine's own
+/// fields after its end. Its size is the one programs have had since D683
+/// (D688 rule 3). Windows' `TreeNodeMin` and `TreeNodeMax` hold its tree of
+/// tables by address; minwine keeps no tree, so both stay zero, as
+/// `TimeStamp` does. A zeroed process-heap block, filled field by field
+/// before `insert` links it and reached by address only (D688 rule 1):
+/// never built in Rust.
+#[allow(dead_code)]
+#[repr(C)]
+struct DynamicTable {
+    head: DynamicFunctionTable,
+    /// The growable table's maximum; 0 for the others.
+    maximum_entry_count: u64,
     /// Where the entries' unwind information lies, `[lo, hi)`: it may be
     /// outside the code range (generated code often keeps it after the
     /// code).
-    pub const UNWIND_LO: u64 = WINDOWS_SIZE + 0x08;
-    pub const UNWIND_HI: u64 = WINDOWS_SIZE + 0x10;
-    pub const SIZE: u64 = WINDOWS_SIZE + 0x18;
-    const _: () = assert!(TREE_NODE_MAX + 24 == WINDOWS_SIZE && TREE_NODE_MIN + 24 == TREE_NODE_MAX);
+    unwind_lo: u64,
+    unwind_hi: u64,
+}
 
-    /// `FUNCTION_TABLE_TYPE`.
-    pub const SORTED: u32 = 0;
-    pub const UNSORTED: u32 = 1;
-    pub const CALLBACK_TYPE: u32 = 2;
+// The offsets functable.rs's `mod t` had (`MAXIMUM_ENTRY_COUNT` 0x88,
+// `UNWIND_LO` 0x90, `UNWIND_HI` 0x98, `SIZE` 0xA0; D683 item 7).
+nt_types::assert_layout!(DynamicTable, size = 0xA0, no_padding, {
+    head: 0,
+    maximum_entry_count: 0x88,
+    unwind_lo: 0x90,
+    unwind_hi: 0x98,
+});
+
+/// The table block at `e`.
+fn block(e: u64) -> GuestPtr<DynamicTable> {
+    GuestPtr::new(e)
+}
+
+/// The Windows part of the table at `e`.
+fn windows(e: u64) -> GuestPtr<DynamicFunctionTable> {
+    field!(block(e), DynamicTable.head)
+}
+
+/// The `LIST_ENTRY` at `at`: the list head, or a table's `ListEntry`. That
+/// is the table's first field (asserted above and in `nt_types::abi`), so a
+/// link is also the table's address.
+fn links(at: u64) -> GuestPtr<ListEntry> {
+    GuestPtr::new(at)
+}
+
+/// `RUNTIME_FUNCTION` in a program's table: `BeginAddress`, `EndAddress`,
+/// `UnwindData`. `rtl::unwind::RuntimeFunction` is its value, read field
+/// by field; it is not `#[repr(C)]` yet (the step 7 audit's §G unit 3), so
+/// an entry is reached here as its three `u32`s.
+type Entry = [u32; 3];
+const BEGIN: usize = 0;
+const END: usize = 1;
+const UNWIND_DATA: usize = 2;
+const _: () = assert!(size_of::<Entry>() as u64 == RuntimeFunction::SIZE);
+
+/// Entry `i` of the table at `at`.
+fn entry(at: u64, i: u64) -> GuestSlice<u32> {
+    GuestSlice::from(GuestPtr::<Entry>::new(at).add(i as usize))
 }
 
 /// The list head (`LIST_ENTRY`), self-linked once used; and its lock.
@@ -72,9 +100,9 @@ fn lock_word() -> u64 {
 /// The head, linked to itself the first time.
 fn ensure_head() -> u64 {
     let h = head();
-    if read_u64(h + t::FLINK) == 0 {
-        write_u64(h + t::FLINK, h);
-        write_u64(h + t::BLINK, h);
+    if field!(links(h), ListEntry.flink).read() == 0 {
+        field!(links(h), ListEntry.flink).write(h);
+        field!(links(h), ListEntry.blink).write(h);
     }
     h
 }
@@ -88,9 +116,9 @@ fn each(exclusive: bool, mut f: impl FnMut(u64) -> bool) {
         sync::RtlAcquireSRWLockShared(lock_word());
     }
     let h = head();
-    let mut e = read_u64(h + t::FLINK);
+    let mut e = field!(links(h), ListEntry.flink).read();
     while e != 0 && e != h {
-        let next = read_u64(e + t::FLINK);
+        let next = field!(links(e), ListEntry.flink).read();
         if f(e) {
             break;
         }
@@ -109,11 +137,11 @@ fn insert(e: HeapBlock) -> u64 {
     let e = e.into_raw();
     sync::RtlAcquireSRWLockExclusive(lock_word());
     let h = ensure_head();
-    let last = read_u64(h + t::BLINK);
-    write_u64(e + t::FLINK, h);
-    write_u64(e + t::BLINK, last);
-    write_u64(last + t::FLINK, e);
-    write_u64(h + t::BLINK, e);
+    let last = field!(links(h), ListEntry.blink).read();
+    field!(links(e), ListEntry.flink).write(h);
+    field!(links(e), ListEntry.blink).write(last);
+    field!(links(last), ListEntry.flink).write(e);
+    field!(links(h), ListEntry.blink).write(e);
     sync::RtlReleaseSRWLockExclusive(lock_word());
     e
 }
@@ -125,9 +153,9 @@ fn remove(pick: impl Fn(u64) -> bool) -> bool {
         if !pick(e) {
             return false;
         }
-        let (next, prev) = (read_u64(e + t::FLINK), read_u64(e + t::BLINK));
-        write_u64(prev + t::FLINK, next);
-        write_u64(next + t::BLINK, prev);
+        let (next, prev) = (field!(links(e), ListEntry.flink).read(), field!(links(e), ListEntry.blink).read());
+        field!(links(prev), ListEntry.flink).write(next);
+        field!(links(next), ListEntry.blink).write(prev);
         found = e;
         true
     });
@@ -138,33 +166,36 @@ fn remove(pick: impl Fn(u64) -> bool) -> bool {
 
 /// The most an `UNWIND_INFO` takes: the header, 255 codes (padded to an
 /// even count), and a chained `RUNTIME_FUNCTION` after them.
-const MAX_UNWIND_INFO: u64 = 4 + 2 * 256 + 12;
+const MAX_UNWIND_INFO: u64 = 4 + 2 * 256 + RuntimeFunction::SIZE;
 
 /// Note where the first `count` entries' unwind information lies.
 fn set_unwind_span(e: u64, count: u32) {
-    let (table, base) = (read_u64(e + t::FUNCTION_TABLE), read_u64(e + t::BASE_ADDRESS));
+    let w = windows(e);
+    let (table, base) =
+        (field!(w, DynamicFunctionTable.function_table).read(), field!(w, DynamicFunctionTable.base_address).read());
     let (mut lo, mut hi) = (u32::MAX, 0u32);
     for i in 0..count as u64 {
-        let at = read_u32(table + 12 * i + 8) & !1;
+        let at = entry(table, i).get(UNWIND_DATA) & !1;
         lo = lo.min(at);
         hi = hi.max(at);
     }
     if count != 0 {
-        write_u64(e + t::UNWIND_LO, base + lo as u64);
-        write_u64(e + t::UNWIND_HI, base + hi as u64 + MAX_UNWIND_INFO);
+        field!(block(e), DynamicTable.unwind_lo).write(base + lo as u64);
+        field!(block(e), DynamicTable.unwind_hi).write(base + hi as u64 + MAX_UNWIND_INFO);
     }
 }
 
 fn new_table(kind: u32, table: u64, base: u64, min: u64, max: u64, count: u32) -> Option<HeapBlock> {
-    let b = HeapBlock::new_zeroed(t::SIZE)?;
+    let b = HeapBlock::new_zeroed(size_of::<DynamicTable>() as u64)?;
     let e = b.addr();
-    write_u64(e + t::FUNCTION_TABLE, table);
-    write_u64(e + t::BASE_ADDRESS, base);
-    write_u64(e + t::MINIMUM_ADDRESS, min);
-    write_u64(e + t::MAXIMUM_ADDRESS, max);
-    write_u32(e + t::TYPE, kind);
-    write_u32(e + t::ENTRY_COUNT, count);
-    if kind != t::CALLBACK_TYPE {
+    let w = windows(e);
+    field!(w, DynamicFunctionTable.function_table).write(table);
+    field!(w, DynamicFunctionTable.base_address).write(base);
+    field!(w, DynamicFunctionTable.minimum_address).write(min);
+    field!(w, DynamicFunctionTable.maximum_address).write(max);
+    field!(w, DynamicFunctionTable.type_).write(kind);
+    field!(w, DynamicFunctionTable.entry_count).write(count);
+    if kind != function_table_type::CALLBACK {
         set_unwind_span(e, count);
     }
     Some(b)
@@ -176,7 +207,8 @@ fn new_table(kind: u32, table: u64, base: u64, min: u64, max: u64, count: u32) -
 pub extern "system" fn RtlAddFunctionTable(table: u64, count: u32, base: u64) -> u8 {
     let (mut min, mut max, mut sorted, mut last) = (u32::MAX, 0u32, true, 0u32);
     for i in 0..count as u64 {
-        let (begin, end) = (read_u32(table + 12 * i), read_u32(table + 12 * i + 4));
+        let e = entry(table, i);
+        let (begin, end) = (e.get(BEGIN), e.get(END));
         min = min.min(begin);
         max = max.max(end);
         sorted &= begin >= last;
@@ -185,7 +217,7 @@ pub extern "system" fn RtlAddFunctionTable(table: u64, count: u32, base: u64) ->
     if count == 0 {
         min = 0;
     }
-    let kind = if sorted { t::SORTED } else { t::UNSORTED };
+    let kind = if sorted { function_table_type::SORTED } else { function_table_type::UNSORTED };
     let Some(e) = new_table(kind, table, base, base + min as u64, base + max as u64, count) else { return 0 };
     insert(e);
     1
@@ -206,10 +238,11 @@ pub extern "system" fn RtlInstallFunctionTableCallback(
     if id & 3 != 3 || callback == 0 {
         return 0;
     }
-    let Some(e) = new_table(t::CALLBACK_TYPE, id, base, base, base + length as u64, 0) else { return 0 };
-    write_u64(e.addr() + t::CALLBACK, callback);
-    write_u64(e.addr() + t::CONTEXT, context);
-    write_u64(e.addr() + t::OUT_OF_PROCESS_DLL, dll);
+    let Some(e) = new_table(function_table_type::CALLBACK, id, base, base, base + length as u64, 0) else { return 0 };
+    let w = windows(e.addr());
+    field!(w, DynamicFunctionTable.callback).write(callback);
+    field!(w, DynamicFunctionTable.context).write(context);
+    field!(w, DynamicFunctionTable.out_of_process_callback_dll).write(dll);
     insert(e);
     1
 }
@@ -218,7 +251,10 @@ pub extern "system" fn RtlInstallFunctionTableCallback(
 /// table added with `RtlAddFunctionTable`, or a callback's identifier.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlDeleteFunctionTable(table: u64) -> u8 {
-    remove(|e| read_u64(e + t::FUNCTION_TABLE) == table && read_u64(e + t::MAXIMUM_ENTRY_COUNT) == 0) as u8
+    remove(|e| {
+        field!(windows(e), DynamicFunctionTable.function_table).read() == table
+            && field!(block(e), DynamicTable.maximum_entry_count).read() == 0
+    }) as u8
 }
 
 /// `DWORD RtlAddGrowableFunctionTable(PVOID *DynamicTable, PRUNTIME_FUNCTION FunctionTable,
@@ -236,11 +272,11 @@ pub extern "system" fn RtlAddGrowableFunctionTable(
     if out == 0 || max_count == 0 || count > max_count || range_end <= range_base {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
-    let Some(e) = new_table(t::SORTED, table, range_base, range_base, range_end, count) else {
+    let Some(e) = new_table(function_table_type::SORTED, table, range_base, range_base, range_end, count) else {
         return NtStatus::NO_MEMORY.to_raw();
     };
-    write_u64(e.addr() + t::MAXIMUM_ENTRY_COUNT, max_count as u64);
-    write_u64(out, insert(e));
+    field!(block(e.addr()), DynamicTable.maximum_entry_count).write(max_count as u64);
+    GuestPtr::<u64>::new(out).write(insert(e));
     NtStatus::SUCCESS.to_raw()
 }
 
@@ -252,9 +288,10 @@ pub extern "system" fn RtlGrowFunctionTable(table: u64, count: u32) {
         if e != table {
             return false;
         }
-        let max = read_u64(e + t::MAXIMUM_ENTRY_COUNT) as u32;
-        if count >= read_u32(e + t::ENTRY_COUNT) && count <= max {
-            write_u32(e + t::ENTRY_COUNT, count);
+        let max = field!(block(e), DynamicTable.maximum_entry_count).read() as u32;
+        let entry_count = field!(windows(e), DynamicFunctionTable.entry_count);
+        if count >= entry_count.read() && count <= max {
+            entry_count.write(count);
             set_unwind_span(e, count);
         }
         true
@@ -264,7 +301,7 @@ pub extern "system" fn RtlGrowFunctionTable(table: u64, count: u32) {
 /// `VOID RtlDeleteGrowableFunctionTable(PVOID DynamicTable)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlDeleteGrowableFunctionTable(table: u64) {
-    remove(|e| e == table && read_u64(e + t::MAXIMUM_ENTRY_COUNT) != 0);
+    remove(|e| e == table && field!(block(e), DynamicTable.maximum_entry_count).read() != 0);
 }
 
 /// `PLIST_ENTRY RtlGetFunctionTableListHead(VOID)`
@@ -295,26 +332,29 @@ pub(crate) fn lookup(pc: u64) -> Option<Lookup> {
     }
     let mut found = None;
     each(false, |e| {
-        if pc < read_u64(e + t::MINIMUM_ADDRESS) || pc >= read_u64(e + t::MAXIMUM_ADDRESS) {
+        let w = windows(e);
+        if pc < field!(w, DynamicFunctionTable.minimum_address).read()
+            || pc >= field!(w, DynamicFunctionTable.maximum_address).read()
+        {
             return false;
         }
         found = Some(Found {
-            kind: read_u32(e + t::TYPE),
-            table: read_u64(e + t::FUNCTION_TABLE),
-            base: read_u64(e + t::BASE_ADDRESS),
-            count: read_u32(e + t::ENTRY_COUNT),
-            callback: read_u64(e + t::CALLBACK),
-            context: read_u64(e + t::CONTEXT),
+            kind: field!(w, DynamicFunctionTable.type_).read(),
+            table: field!(w, DynamicFunctionTable.function_table).read(),
+            base: field!(w, DynamicFunctionTable.base_address).read(),
+            count: field!(w, DynamicFunctionTable.entry_count).read(),
+            callback: field!(w, DynamicFunctionTable.callback).read(),
+            context: field!(w, DynamicFunctionTable.context).read(),
         });
         true
     });
     let f = found?;
     let hit = match f.kind {
-        t::CALLBACK_TYPE => {
+        function_table_type::CALLBACK => {
             let entry = ptr::call2(f.callback, pc, f.context);
             if entry == 0 { None } else { RuntimeFunction::read(&Raw, entry).ok().map(|r| (entry, r)) }
         }
-        t::SORTED => unwind::search_table(&Raw, f.table, f.count, f.base, pc).ok().flatten(),
+        function_table_type::SORTED => unwind::search_table(&Raw, f.table, f.count, f.base, pc).ok().flatten(),
         _ => unwind::scan_table(&Raw, f.table, f.count, f.base, pc).ok().flatten(),
     };
     Some(match hit {
@@ -332,13 +372,22 @@ pub(crate) fn covers(addr: u64, end: u64) -> bool {
     }
     let mut yes = false;
     each(false, |e| {
-        let (lo, hi) = (read_u64(e + t::MINIMUM_ADDRESS), read_u64(e + t::MAXIMUM_ADDRESS));
-        let table = read_u64(e + t::FUNCTION_TABLE);
-        let table_end = table + 12 * read_u32(e + t::ENTRY_COUNT) as u64;
-        let base = read_u64(e + t::BASE_ADDRESS);
-        let (unwind_lo, unwind_hi) = (read_u64(e + t::UNWIND_LO), read_u64(e + t::UNWIND_HI));
+        let w = windows(e);
+        let (lo, hi) = (
+            field!(w, DynamicFunctionTable.minimum_address).read(),
+            field!(w, DynamicFunctionTable.maximum_address).read(),
+        );
+        let table = field!(w, DynamicFunctionTable.function_table).read();
+        let table_end =
+            GuestPtr::<Entry>::new(table).add(field!(w, DynamicFunctionTable.entry_count).read() as usize).addr();
+        let base = field!(w, DynamicFunctionTable.base_address).read();
+        let t = block(e);
+        let (unwind_lo, unwind_hi) =
+            (field!(t, DynamicTable.unwind_lo).read(), field!(t, DynamicTable.unwind_hi).read());
         yes = (addr >= lo && end <= hi)
-            || (read_u32(e + t::TYPE) != t::CALLBACK_TYPE && addr >= table && end <= table_end)
+            || (field!(w, DynamicFunctionTable.type_).read() != function_table_type::CALLBACK
+                && addr >= table
+                && end <= table_end)
             || (addr >= base && end <= hi)
             || (addr >= unwind_lo && end <= unwind_hi);
         yes
