@@ -4,6 +4,7 @@ use super::props::*;
 use super::*;
 use crate::sync::{Engine, SyncBackend};
 use guest_mem::VecMemory;
+use nt_types::abi::{DiPropDword, DiPropHeader, DiPropPointer, DiPropRange};
 
 const GUID_AT: u64 = 0x1_0000;
 const FORMAT_AT: u64 = 0x1_1000;
@@ -41,8 +42,18 @@ fn hi(v: Answer) -> u32 {
     (v.unwrap() >> 32) as u32
 }
 
+/// A GUID's 16 bytes, to compare with what a structure holds.
+fn gb(g: &Guid) -> Vec<u8> {
+    to_bytes(g)
+}
+
+/// Write the structure `v` at `at`.
+fn put<T: Plain>(m: &VecMemory, at: u64, v: &T) {
+    m.write_pod(GuestPtr::new(at), v).unwrap();
+}
+
 fn create(di: &mut DirectInput, m: &VecMemory, g: &Guid, legacy: bool) -> u64 {
-    m.write(GUID_AT, g).unwrap();
+    put(m, GUID_AT, g);
     let v = di.create(m, GUID_AT, legacy, 0);
     assert_eq!(lo(v), S_OK);
     u64::from(hi(v))
@@ -51,29 +62,32 @@ fn create(di: &mut DirectInput, m: &VecMemory, g: &Guid, legacy: bool) -> u64 {
 /// A format object: GUID (or none), offset, dwType, dwFlags.
 type Fo = (Option<Guid>, u32, u32, u32);
 
+/// One change to a DIDATAFORMAT, named.
+type FormatChange = (&'static str, fn(&mut DiDataFormat));
+
 fn put_format(m: &VecMemory, flags: u32, size: u32, objs: &[Fo]) {
-    let mut h = Vec::new();
-    for v in [FORMAT_SIZE, FORMAT_OBJECT_SIZE, flags, size, objs.len() as u32, 0] {
-        h.extend_from_slice(&v.to_le_bytes());
-    }
-    h.extend_from_slice(&OBJS_AT.to_le_bytes());
-    m.write(FORMAT_AT, &h).unwrap();
-    let mut b = Vec::new();
-    for (i, (g, ofs, ty, fl)) in objs.iter().enumerate() {
-        let p = match g {
+    let format = DiDataFormat {
+        size: dw_size::<DiDataFormat>(),
+        obj_size: dw_size::<DiObjectDataFormat>(),
+        flags,
+        data_size: size,
+        num_objs: objs.len() as u32,
+        _pad0: 0,
+        objects: OBJS_AT,
+    };
+    put(m, FORMAT_AT, &format);
+    let array = GuestPtr::<DiObjectDataFormat>::new(OBJS_AT);
+    let guids = GuestPtr::<Guid>::new(GUIDS_AT);
+    for (i, &(g, ofs, ty, flags)) in objs.iter().enumerate() {
+        let guid = match g {
             Some(g) => {
-                let at = GUIDS_AT + 16 * i as u64;
-                m.write(at, g).unwrap();
-                at
+                put(m, guids.add(i).addr(), &g);
+                guids.add(i).addr()
             }
             None => 0,
         };
-        b.extend_from_slice(&p.to_le_bytes());
-        for v in [*ofs, *ty, *fl, 0] {
-            b.extend_from_slice(&v.to_le_bytes());
-        }
+        put(m, array.add(i).addr(), &DiObjectDataFormat { guid, ofs, ty, flags, _pad0: 0 });
     }
-    m.write(OBJS_AT, &b).unwrap();
 }
 
 fn keyboard_format() -> Vec<Fo> {
@@ -118,20 +132,17 @@ fn set_format(di: &mut DirectInput, m: &VecMemory, id: u64, flags: u32, size: u3
     lo(di.set_format(m, id, FORMAT_AT))
 }
 
+/// A DIPROPHEADER of `size` (the property's whole structure).
+fn prop_header(size: u32, obj: u32, how: u32) -> DiPropHeader {
+    DiPropHeader { size, header_size: dw_size::<DiPropHeader>(), obj, how }
+}
+
 fn dword_prop(m: &VecMemory, obj: u32, how: u32, value: u32) {
-    let mut b = Vec::new();
-    for v in [20, HEADER_SIZE, obj, how, value] {
-        b.extend_from_slice(&v.to_le_bytes());
-    }
-    m.write(HEADER_AT, &b).unwrap();
+    put(m, HEADER_AT, &DiPropDword { header: prop_header(dw_size::<DiPropDword>(), obj, how), data: value });
 }
 
 fn header(m: &VecMemory, size: u32, obj: u32, how: u32) {
-    let mut b = Vec::new();
-    for v in [size, HEADER_SIZE, obj, how] {
-        b.extend_from_slice(&v.to_le_bytes());
-    }
-    m.write(HEADER_AT, &b).unwrap();
+    put(m, HEADER_AT, &prop_header(size, obj, how));
 }
 
 fn set_dword(di: &mut DirectInput, m: &VecMemory, id: u64, p: u32, obj: u32, how: u32, v: u32) -> u32 {
@@ -185,7 +196,7 @@ fn tap(di: &mut DirectInput, dik: u8, f: &Focus) {
 
 /// GetDeviceData into OUT: the code, the count, and the records.
 fn data(di: &mut DirectInput, m: &VecMemory, id: u64, count: u32, flags: u32) -> (u32, u32, Vec<Record>) {
-    let v = di.data(m, id, RECORD_SIZE, OUT, count, flags).unwrap();
+    let v = di.data(m, id, dw_size::<DiDeviceObjectData>(), OUT, count, flags).unwrap();
     let (code, n) = (v as u32, (v >> 32) as u32);
     let recs = if code == S_OK || code == S_FALSE {
         let b = m.read_vec(OUT, 24 * n as usize).unwrap();
@@ -231,7 +242,7 @@ fn ids_pack_a_slot_and_a_generation_and_stale_ids_are_refused() {
     assert_eq!(k2 & 0xFFFF, k & 0xFFFF);
     assert_ne!(k2, k);
     for bad in [k, 0, u64::MAX, 0x1_0000, 1 << 32 | k2, k2 + 1] {
-        assert_eq!(di.caps(&m, bad, CAPS, OUT), Err(Error::BadId), "{bad:#x}");
+        assert_eq!(di.caps(&m, bad, dw_size::<DiDevCaps>(), OUT), Err(Error::BadId), "{bad:#x}");
         assert_eq!(di.close(bad), Err(Error::BadId));
         assert_eq!(di.acquire(bad, &focus(A)), Err(Error::BadId));
         assert_eq!(di.data(&m, bad, 24, OUT, 1, 0), Err(Error::BadId));
@@ -240,7 +251,7 @@ fn ids_pack_a_slot_and_a_generation_and_stale_ids_are_refused() {
     for _ in 1..MAX_DEVICES {
         create(&mut di, &m, &GUID_SYS_MOUSE, false);
     }
-    m.write(GUID_AT, &GUID_SYS_MOUSE).unwrap();
+    put(&m, GUID_AT, &GUID_SYS_MOUSE);
     assert_eq!(lo(di.create(&m, GUID_AT, false, 0)), E_OUTOFMEMORY);
 }
 
@@ -249,7 +260,7 @@ fn create_device_serves_the_two_devices_and_their_aliases() {
     let (m, mut di) = (mem(), DirectInput::default());
     // Digest 5 `CreateDevice`.
     for g in [GUID_JOYSTICK, GUID_NULL, guid(0x6D77_0000, 0x1234, 0x4D77, [0x80, 1, 2, 3, 4, 5, 6, 7])] {
-        m.write(GUID_AT, &g).unwrap();
+        put(&m, GUID_AT, &g);
         assert_eq!(di.create(&m, GUID_AT, false, 0), Ok(u64::from(DEVICENOTREG)));
     }
     assert_eq!(di.create(&m, 0, false, 0), Ok(u64::from(E_POINTER)));
@@ -263,24 +274,24 @@ fn create_device_serves_the_two_devices_and_their_aliases() {
         (GUID_SYS_MOUSE_EM2, GUID_SYS_MOUSE_EM2, GUID_SYS_MOUSE, 0x112),
     ] {
         let id = create(&mut di, &m, &g, false);
-        assert_eq!(lo(di.info(&m, id, true, INSTANCE_W, OUT)), S_OK);
+        assert_eq!(lo(di.info(&m, id, true, dw_size::<DiDeviceInstanceW>(), OUT)), S_OK);
         let b = m.read_vec(OUT, 40).unwrap();
         assert_eq!(
             (&b[4..20], &b[20..36], u32::from_le_bytes(b[36..40].try_into().unwrap())),
-            (&inst[..], &prod[..], ty)
+            (&gb(&inst)[..], &gb(&prod)[..], ty)
         );
     }
     // Initialize with another device: it becomes that one, unset; with an
     // unknown GUID it stays.
     let k = create(&mut di, &m, &GUID_SYS_KEYBOARD, false);
     assert_eq!(set_format(&mut di, &m, k, DIDF_RELAXIS, 256, &keyboard_format()), S_OK);
-    m.write(GUID_AT, &GUID_JOYSTICK).unwrap();
+    put(&m, GUID_AT, &GUID_JOYSTICK);
     assert_eq!(di.create(&m, GUID_AT, false, k), Ok(u64::from(DEVICENOTREG)));
-    m.write(GUID_AT, &GUID_SYS_KEYBOARD).unwrap();
+    put(&m, GUID_AT, &GUID_SYS_KEYBOARD);
     assert_eq!(hi(di.create(&m, GUID_AT, false, k)), k as u32);
     assert_eq!(lo(di.acquire_code(k)), S_OK, "the same device keeps its format");
     assert_eq!(lo(di.unacquire(k)), S_OK);
-    m.write(GUID_AT, &GUID_SYS_MOUSE).unwrap();
+    put(&m, GUID_AT, &GUID_SYS_MOUSE);
     assert_eq!(di.create(&m, GUID_AT, false, k), Ok(u64::from(S_OK) | k << 32));
     assert_eq!(lo(di.acquire_code(k)), E_INVALIDARG, "no format any more");
     assert_eq!(di.create(&m, GUID_AT, false, 0x7777), Err(Error::BadId));
@@ -348,9 +359,9 @@ fn enum_devices_counts_follow_digest_4() {
     ];
     for (i, g) in order.iter().enumerate() {
         assert_eq!(at(i as u64, 0, 4), 1100u32.to_le_bytes());
-        assert_eq!(at(i as u64, 4, 16), g);
+        assert_eq!(at(i as u64, 4, 16), gb(g));
     }
-    assert_eq!(at(1, 20, 16), GUID_SYS_MOUSE, "an alias's product is the base device");
+    assert_eq!(at(1, 20, 16), gb(&GUID_SYS_MOUSE), "an alias's product is the base device");
     assert_eq!(at(3, 36, 4), 0x413u32.to_le_bytes());
     assert_eq!(at(0, 40, 12), [b'M', 0, b'o', 0, b'u', 0, b's', 0, b'e', 0, 0, 0]);
     assert_eq!(at(6, 0, 4), [0xCC; 4], "nothing past the list");
@@ -360,7 +371,7 @@ fn enum_devices_counts_follow_digest_4() {
     let b = m.read_vec(OUT, 580 + 4).unwrap();
     assert_eq!(
         (&b[0..4], &b[4..20], &b[36..40], &b[40..49]),
-        (&580u32.to_le_bytes()[..], &GUID_SYS_KEYBOARD[..], &0x403u32.to_le_bytes()[..], &b"Keyboard\0"[..])
+        (&580u32.to_le_bytes()[..], &gb(&GUID_SYS_KEYBOARD)[..], &0x403u32.to_le_bytes()[..], &b"Keyboard\0"[..])
     );
     assert_eq!(&b[580..], [0xCC; 4]);
     assert_eq!(di.enumerate(&m, 0, 0, false, true, BAD, 0, 16), Err(Error::Fault));
@@ -378,7 +389,7 @@ fn device_status_and_find_device_follow_digest_4() {
         (GUID_JOYSTICK, DEVICENOTREG),
         (GUID_NULL, DEVICENOTREG),
     ] {
-        m.write(GUID_AT, &g).unwrap();
+        put(&m, GUID_AT, &g);
         assert_eq!(lo(di.status(&m, GUID_AT)), want);
     }
     assert_eq!(lo(di.status(&m, 0)), E_POINTER);
@@ -635,7 +646,7 @@ fn enum_objects_lists_native_offsets_with_digest_5s_filters() {
     for (i, (g, ofs, ty, fl, name)) in want.iter().enumerate() {
         let b = rec(i as u64);
         assert_eq!(u32::from_le_bytes(b[0..4].try_into().unwrap()), 576);
-        assert_eq!(&b[4..20], g);
+        assert_eq!(&b[4..20], &gb(g)[..]);
         assert_eq!(long(&b, 20) as u32, *ofs);
         assert_eq!(long(&b, 24) as u32, *ty);
         assert_eq!(long(&b, 28) as u32, *fl);
@@ -744,25 +755,39 @@ fn data_formats_are_validated_and_matched_as_digest_6() {
         assert_eq!(set_format(&mut di, &m, id, DIDF_ABSAXIS, 80, &joystick_format()), jf);
     }
     // One field changed at a time.
-    let field = |di: &mut DirectInput, id: u64, at: u64, v: u32| {
+    let format = |change: fn(&mut DiDataFormat)| {
         put_format(&m, DIDF_RELAXIS, 16, &mouse_format());
-        m.write_u32(FORMAT_AT + at, v).unwrap();
+        let mut f = m.read_pod(GuestPtr::<DiDataFormat>::new(FORMAT_AT)).unwrap();
+        change(&mut f);
+        put(&m, FORMAT_AT, &f);
+    };
+    let field = |di: &mut DirectInput, id: u64, change: fn(&mut DiDataFormat)| {
+        format(change);
         lo(di.set_format(&m, id, FORMAT_AT))
     };
+    let bad: [FormatChange; 8] = [
+        ("dwSize 0", |f| f.size = 0),
+        ("dwSize 36", |f| f.size = 36),
+        ("dwSize 24", |f| f.size = 24),
+        ("dwObjSize 16", |f| f.obj_size = 16),
+        ("dwObjSize 28", |f| f.obj_size = 28),
+        ("dwDataSize 18", |f| f.data_size = 18),
+        ("dwFlags 3", |f| f.flags = 3),
+        ("dwFlags 4", |f| f.flags = 4),
+    ];
     for id in [k, mo] {
         assert_eq!(lo(di.set_format(&m, id, 0)), E_POINTER);
-        for (at, v) in [(0, 0), (0, 36), (0, 24), (4, 16), (4, 28), (12, 18), (8, 3), (8, 4)] {
-            assert_eq!(field(&mut di, id, at, v), E_INVALIDARG, "offset {at} value {v}");
+        for (what, change) in bad {
+            assert_eq!(field(&mut di, id, change), E_INVALIDARG, "{what}");
         }
-        assert_eq!(field(&mut di, id, 16, 0), S_OK, "no objects");
-        put_format(&m, DIDF_RELAXIS, 16, &mouse_format());
-        m.write_u64(FORMAT_AT + 24, 0).unwrap();
+        assert_eq!(field(&mut di, id, |f| f.num_objs = 0), S_OK, "no objects");
+        format(|f| f.objects = 0);
         assert_eq!(lo(di.set_format(&m, id, FORMAT_AT)), E_POINTER, "NULL rgodf");
-        m.write_u64(FORMAT_AT + 24, BAD).unwrap();
+        format(|f| f.objects = BAD);
         assert_eq!(di.set_format(&m, id, FORMAT_AT), Err(Error::Fault));
         assert_eq!(di.set_format(&m, id, BAD), Err(Error::Fault));
-        assert_eq!(field(&mut di, id, 16, MAX_FORMAT_OBJECTS + 1), E_INVALIDARG);
-        assert_eq!(field(&mut di, id, 8, 0), if id == k { E_INVALIDARG } else { S_OK });
+        assert_eq!(field(&mut di, id, |f| f.num_objs = MAX_FORMAT_OBJECTS + 1), E_INVALIDARG);
+        assert_eq!(field(&mut di, id, |f| f.flags = 0), if id == k { E_INVALIDARG } else { S_OK });
     }
     let any = DIDFT_ANYINSTANCE;
     let button = |ofs: u32| (None, ofs, DIDFT_BUTTON | any, 0);
@@ -939,8 +964,7 @@ fn properties_answer_digest_8s_table() {
     assert_eq!(lo(di.set_prop(&m, k, u64::from(DIPROP_KEYNAME), HEADER_AT)), UNSUPPORTED);
     // APPDATA: one value by offset or by id (r3 `pr-*-appdata-id-fmt`).
     let set_app = |di: &mut DirectInput, id: u64, obj: u32, how: u32, v: u64| {
-        header(&m, 24, obj, how);
-        m.write_u64(HEADER_AT + 16, v).unwrap();
+        put(&m, HEADER_AT, &DiPropPointer { header: prop_header(24, obj, how), data: v });
         lo(di.set_prop(&m, id, u64::from(DIPROP_APPDATA), HEADER_AT))
     };
     assert_eq!(set_app(&mut di, k, ka, DIPH_BYOFFSET, 0x1234), S_OK);
@@ -1027,8 +1051,7 @@ fn moved_formats_resolve_properties_by_format_offset() {
     assert_eq!(get(&di, &m, mo, DIPROP_GRANULARITY, 4, DIPH_BYOFFSET).0, OBJECTNOTFOUND);
     // APPDATA per object: through 0 button 0's, through 12 Y's.
     let set_app = |di: &mut DirectInput, obj: u32, v: u64| {
-        header(&m, 24, obj, DIPH_BYOFFSET);
-        m.write_u64(HEADER_AT + 16, v).unwrap();
+        put(&m, HEADER_AT, &DiPropPointer { header: prop_header(24, obj, DIPH_BYOFFSET), data: v });
         lo(di.set_prop(&m, mo, u64::from(DIPROP_APPDATA), HEADER_AT))
     };
     assert_eq!(set_app(&mut di, 0, 0xA1), S_OK);

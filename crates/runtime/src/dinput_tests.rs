@@ -4,7 +4,7 @@
 //! cursor, and the foreground rules.
 use super::*;
 use crate::mouse::{pointer_event, pointer_plan};
-use guest_mem::{GuestMemory, GuestMemoryExt, VecMemory};
+use guest_mem::{GuestMemoryExt, GuestPtr, VecMemory};
 use nt_layer::CallCtx;
 use nt_layer::dinput::{
     AcquireNote, DIDF_RELAXIS, DIDFT_ANYINSTANCE, DIDFT_AXIS, DIDFT_BUTTON, DIDFT_OPTIONAL, DISCL_EXCLUSIVE,
@@ -14,6 +14,7 @@ use nt_layer::dinput::{
 use nt_layer::messages::{Filter, Message, Next};
 use nt_layer::sync::Engine;
 use nt_layer::windows::Class;
+use nt_types::abi::{DiDataFormat, DiDeviceObjectData, DiObjectDataFormat, DiPropDword, DiPropHeader};
 use platform::video::{Command as Video, WindowEvent};
 
 const TID: u32 = 2;
@@ -106,33 +107,36 @@ fn device(
     coop: u32,
     hwnd: u64,
 ) -> u64 {
-    m.write(GUID_AT, g).unwrap();
+    m.write_pod(GuestPtr::new(GUID_AT), g).unwrap();
     let id = ui.dinput.create(m, GUID_AT, false, 0).unwrap() >> 32;
-    let mut h = Vec::new();
-    for v in [32u32, 24, DIDF_RELAXIS, size, objs.len() as u32, 0] {
-        h.extend_from_slice(&v.to_le_bytes());
-    }
-    h.extend_from_slice(&OBJS_AT.to_le_bytes());
-    m.write(FORMAT_AT, &h).unwrap();
-    let mut b = Vec::new();
-    for (i, (g, ofs, ty)) in objs.iter().enumerate() {
-        let p = if *g == [0; 16] { 0 } else { OUT + 0x1_0000 + 16 * i as u64 };
-        if p != 0 {
-            m.write(p, g).unwrap();
+    let format = DiDataFormat {
+        size: size_of::<DiDataFormat>() as u32,
+        obj_size: size_of::<DiObjectDataFormat>() as u32,
+        flags: DIDF_RELAXIS,
+        data_size: size,
+        num_objs: objs.len() as u32,
+        _pad0: 0,
+        objects: OBJS_AT,
+    };
+    m.write_pod(GuestPtr::new(FORMAT_AT), &format).unwrap();
+    let (array, guids) = (GuestPtr::<DiObjectDataFormat>::new(OBJS_AT), GuestPtr::<Guid>::new(OUT + 0x1_0000));
+    for (i, &(g, ofs, ty)) in objs.iter().enumerate() {
+        let guid = if g == Guid::default() { 0 } else { guids.add(i).addr() };
+        if guid != 0 {
+            m.write_pod(guids.add(i), &g).unwrap();
         }
-        b.extend_from_slice(&p.to_le_bytes());
-        for v in [*ofs, *ty, 0, 0] {
-            b.extend_from_slice(&v.to_le_bytes());
-        }
+        m.write_pod(array.add(i), &DiObjectDataFormat { guid, ofs, ty, flags: 0, _pad0: 0 }).unwrap();
     }
-    m.write(OBJS_AT, &b).unwrap();
     assert_eq!(ui.dinput.set_format(m, id, FORMAT_AT), Ok(0));
     assert_eq!(ui.dinput.set_coop(id, nt_layer::dinput::CoopWindow::Valid(hwnd), coop), Ok(0));
-    let mut p = Vec::new();
-    for v in [20u32, 16, 0, 0, 16] {
-        p.extend_from_slice(&v.to_le_bytes());
-    }
-    m.write(FORMAT_AT, &p).unwrap();
+    // DIPROP_BUFFERSIZE 16.
+    let header = DiPropHeader {
+        size: size_of::<DiPropDword>() as u32,
+        header_size: size_of::<DiPropHeader>() as u32,
+        obj: 0,
+        how: 0,
+    };
+    m.write_pod(GuestPtr::new(FORMAT_AT), &DiPropDword { header, data: 16 }).unwrap();
     assert_eq!(ui.dinput.set_prop(m, id, 1, FORMAT_AT), Ok(0));
     let f = focus(ui);
     assert_eq!(ui.dinput.acquire(id, &f).unwrap().0, S_OK);
@@ -150,8 +154,8 @@ fn mouse(ui: &mut Desktop, m: &VecMemory, coop: u32, hwnd: u64) -> u64 {
         (GUID_X_AXIS, 0, DIDFT_AXIS | any),
         (GUID_Y_AXIS, 4, DIDFT_AXIS | any),
         (GUID_Z_AXIS, 8, DIDFT_OPTIONAL | DIDFT_AXIS | any),
-        ([0; 16], 12, DIDFT_BUTTON | any),
-        ([0; 16], 13, DIDFT_BUTTON | any),
+        (Guid::default(), 12, DIDFT_BUTTON | any),
+        (Guid::default(), 13, DIDFT_BUTTON | any),
     ];
     device(ui, m, &GUID_SYS_MOUSE, &objs, 16, coop, hwnd)
 }
@@ -160,13 +164,11 @@ fn mouse(ui: &mut Desktop, m: &VecMemory, coop: u32, hwnd: u64) -> u64 {
 fn records(ui: &mut Desktop, m: &VecMemory, id: u64) -> Vec<(u32, i32, u32)> {
     let v = ui.dinput.data(m, id, 24, OUT, 64, 0).unwrap();
     assert!(v as u32 <= 1, "{v:#x}");
-    let b = m.read_vec(OUT, 24 * (v >> 32) as usize).unwrap();
-    b.as_chunks::<24>()
-        .0
-        .iter()
-        .map(|r| {
-            let w = |i: usize| u32::from_le_bytes(r[i..i + 4].try_into().unwrap());
-            (w(0), w(4) as i32, w(8))
+    let out = GuestPtr::<DiDeviceObjectData>::new(OUT);
+    (0..(v >> 32) as usize)
+        .map(|i| {
+            let r = m.read_pod(out.add(i)).unwrap();
+            (r.ofs, r.data as i32, r.time_stamp)
         })
         .collect()
 }

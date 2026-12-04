@@ -11,30 +11,32 @@
 //! (ERROR_NOACCESS) the same reads are made here, so the access violation
 //! is the caller's, in its thread.
 
+use core::mem::size_of;
+
+use guest_common::field;
+use nt_types::abi::{
+    DiDataFormat, DiDevCaps, DiDeviceInstanceW, DiDeviceObjectData, DiDeviceObjectInstanceA, DiDeviceObjectInstanceW,
+    DiObjectDataFormat, DiPropHeader,
+};
 use nt_types::window::dinput as sel;
 
 use crate::base::{
-    self, DEVICENOTREG, E_INVALIDARG, E_NOTIMPL, E_OUTOFMEMORY, E_POINTER, ERROR_NOACCESS, NOTINITIALIZED, S_FALSE,
-    S_OK, UNSUPPORTED, call, code, high, read_guid,
+    self, DEVICENOTREG, E_INVALIDARG, E_NOTIMPL, E_OUTOFMEMORY, E_POINTER, ERROR_NOACCESS, Guid, NOTINITIALIZED,
+    S_FALSE, S_OK, UNSUPPORTED, call, code, high, read_guid,
 };
 use crate::f;
 use crate::imports::HeapBlock;
 use crate::obj::{self, Kind};
-use crate::ptr::{self, addr_of, read_u32, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, addr_of, read_u32, write_u32, write_u64};
 
-/// DIDEVICEINSTANCEW and DIDEVICEOBJECTINSTANCEW: the largest structures
-/// the operation writes for one entry.
-const INSTANCE_W: usize = 1100;
-const OBJECT_W: usize = 576;
-/// The most bytes GetProperty writes (DIPROPGUIDANDPATH).
+/// The most bytes GetProperty writes: a bound over every property's
+/// structure (DIPROPGUIDANDPATH's 552 the largest), not one of them.
 const PROPERTY_MAX: usize = 600;
-/// GetCapabilities' DIDEVCAPS.
-const CAPS: usize = 44;
+/// DIPROPHEADER, which every property's structure starts with.
+const HEADER: usize = size_of::<DiPropHeader>();
 /// DIDEVICEOBJECTDATA on x64, and DIDEVICEOBJECTDATA_DX3.
-const RECORD: u32 = 24;
-const RECORD_DX3: u32 = 16;
-/// The most records one device keeps (`nt_layer::dinput::MAX_RECORDS`).
-const MAX_RECORDS: u32 = 0x1_0000;
+const RECORD: u32 = size_of::<DiDeviceObjectData>() as u32;
+const RECORD_DX3: u32 = DiDeviceObjectData::DX3_SIZE as u32;
 
 /// A buffer of the DLL's own for an answer: on the stack when small, else
 /// on the heap.
@@ -110,7 +112,7 @@ extern "system" fn get_capabilities(this: u64, caps: u64) -> u32 {
         return NOTINITIALIZED;
     }
     let size = read_u32(caps);
-    let mut b = [0u8; CAPS];
+    let mut b = [0u8; size_of::<DiDevCaps>()];
     query(&[sel::CAPS, u64::from(id), u64::from(size)], size, &mut b, caps)
 }
 
@@ -125,7 +127,8 @@ extern "system" fn get_device_info(this: u64, info: u64) -> u32 {
         return NOTINITIALIZED;
     }
     let size = read_u32(info);
-    let mut b = [0u8; INSTANCE_W];
+    // DIDEVICEINSTANCEW: the larger of the two the operation writes.
+    let mut b = [0u8; size_of::<DiDeviceInstanceW>()];
     query(&[sel::INFO, u64::from(id), u64::from(wide), u64::from(size)], size, &mut b, info)
 }
 
@@ -140,7 +143,8 @@ extern "system" fn get_object_info(this: u64, info: u64, obj: u32, how: u32) -> 
         return NOTINITIALIZED;
     }
     let size = read_u32(info);
-    let mut b = [0u8; OBJECT_W];
+    // DIDEVICEOBJECTINSTANCEW: the larger of the two the operation writes.
+    let mut b = [0u8; size_of::<DiDeviceObjectInstanceW>()];
     let args = [sel::OBJECT_INFO, u64::from(id), u64::from(obj), u64::from(how), u64::from(wide), u64::from(size)];
     query(&args, size, &mut b, info)
 }
@@ -157,8 +161,8 @@ extern "system" fn enum_objects(this: u64, callback: u64, context: u64, flags: u
     if id == 0 {
         return NOTINITIALIZED;
     }
-    let size = if wide { OBJECT_W } else { 316 };
-    let mut buf = [0u8; 16 * OBJECT_W];
+    let size = if wide { size_of::<DiDeviceObjectInstanceW>() } else { size_of::<DiDeviceObjectInstanceA>() };
+    let mut buf = [0u8; 16 * size_of::<DiDeviceObjectInstanceW>()];
     let capacity = buf.len() / size;
     let mut first = 0u32;
     loop {
@@ -201,15 +205,17 @@ extern "system" fn get_property(this: u64, property: u64, header: u64) -> u32 {
     }
     let mut b = [0u8; PROPERTY_MAX];
     let r = call(&[sel::GET_PROP, u64::from(id), property, header, b.as_mut_ptr() as u64]);
+    let h = GuestPtr::<DiPropHeader>::new(header);
     if r == Err(ERROR_NOACCESS) {
-        base::touch(header, 16);
+        base::touch_one(h);
         return E_POINTER;
     }
     let hr = code(r);
     if hr == S_OK || hr == S_FALSE {
-        let size = (read_u32(header) as usize).min(PROPERTY_MAX);
-        if size > 16 {
-            ptr::copy(header + 16, b.as_ptr() as u64 + 16, (size - 16) as u64);
+        // The value, after the header, to the caller's.
+        let size = (field!(h, DiPropHeader.size).read() as usize).min(PROPERTY_MAX);
+        if size > HEADER {
+            ptr::copy(h.add(1).addr(), b[HEADER..].as_ptr() as u64, (size - HEADER) as u64);
         }
     }
     hr
@@ -223,8 +229,9 @@ extern "system" fn set_property(this: u64, property: u64, header: u64) -> u32 {
     }
     let r = call(&[sel::SET_PROP, u64::from(id), property, header]);
     if r == Err(ERROR_NOACCESS) {
-        base::touch(header, 16);
-        base::touch(header, u64::from(read_u32(header)));
+        let h = GuestPtr::<DiPropHeader>::new(header);
+        base::touch_one(h);
+        base::touch(header, u64::from(field!(h, DiPropHeader.size).read()));
         return E_POINTER;
     }
     code(r)
@@ -293,7 +300,7 @@ extern "system" fn get_device_data(this: u64, size: u32, records: u64, in_out: u
     }
     let count = read_u32(in_out);
     let record = if obj::kind(o).legacy() { RECORD_DX3 } else { RECORD };
-    let wanted = if records == 0 { 0 } else { u64::from(count.min(MAX_RECORDS)) * u64::from(RECORD) };
+    let wanted = if records == 0 { 0 } else { u64::from(count.min(sel::MAX_RECORDS)) * u64::from(RECORD) };
     let Some(mut s) = Scratch::new(wanted) else { return E_OUTOFMEMORY };
     let at = if records == 0 { 0 } else { s.addr() };
     let r = call(&[sel::DATA, u64::from(id), u64::from(size), at, u64::from(count), u64::from(flags)]);
@@ -320,14 +327,15 @@ extern "system" fn set_data_format(this: u64, format: u64) -> u32 {
     if r == Err(ERROR_NOACCESS) {
         // The operation's reads, in its order: the header, the object
         // array, each object's GUID.
-        base::touch(format, 32);
-        let count = u64::from(read_u32(format + 16));
-        let array = ptr::read_u64(format + 24);
-        base::touch(array, 24 * count);
+        let f = GuestPtr::<DiDataFormat>::new(format);
+        base::touch_one(f);
+        let count = field!(f, DiDataFormat.num_objs).read() as usize;
+        let array = GuestPtr::<DiObjectDataFormat>::new(field!(f, DiDataFormat.objects).read());
+        base::touch(array.addr(), (count * size_of::<DiObjectDataFormat>()) as u64);
         for i in 0..count {
-            let g = ptr::read_u64(array + 24 * i);
+            let g = field!(array.add(i), DiObjectDataFormat.guid).read();
             if g != 0 {
-                base::touch(g, 16);
+                base::touch_one(GuestPtr::<Guid>::new(g));
             }
         }
         return E_POINTER;

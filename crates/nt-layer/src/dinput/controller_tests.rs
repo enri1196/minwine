@@ -74,8 +74,8 @@ fn listed(
             let name: Vec<u16> =
                 b[40..560].as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).take_while(|u| *u != 0).collect();
             (
-                b[4..20].try_into().unwrap(),
-                b[20..36].try_into().unwrap(),
+                Guid::read_from(&b[4..]).unwrap(),
+                Guid::read_from(&b[20..]).unwrap(),
                 u32::from_le_bytes(b[36..40].try_into().unwrap()),
                 String::from_utf16(&name).unwrap(),
                 u16::from_le_bytes([b[1096], b[1097]]),
@@ -174,7 +174,7 @@ fn instance_guids_take_the_lowest_free_ordinal_and_come_back_with_their_device()
     let got: Vec<Guid> = listed(&di, &m, 4, 0, false).into_iter().map(|l| l.0).collect();
     assert_eq!(got, [g(0), g(1)]);
     let status = |di: &DirectInput, guid: &Guid| {
-        m.write(GUID_AT, guid).unwrap();
+        put(&m, GUID_AT, guid);
         lo(di.status(&m, GUID_AT))
     };
     assert_eq!(status(&di, &g(0)), S_OK);
@@ -186,7 +186,7 @@ fn instance_guids_take_the_lowest_free_ordinal_and_come_back_with_their_device()
     assert_eq!(status(&di, &g(0)), S_FALSE);
     assert_eq!(status(&di, &g(2)), DEVICENOTREG);
     // CreateDevice serves connected controllers only.
-    m.write(GUID_AT, &g(0)).unwrap();
+    put(&m, GUID_AT, &g(0));
     assert_eq!(lo(di.create(&m, GUID_AT, false, 0)), DEVICENOTREG);
     // It comes back under a new SDL id: the same GUID.
     let a2 = pad(3, 0, 0x054c, 0x0ce6);
@@ -206,7 +206,7 @@ fn guid_and_path_ids_names_and_find_device() {
     for (id, want) in [(p, pad_path), (j, joy_path)] {
         let (code, b) = get(&di, &m, id, DIPROP_GUIDANDPATH, 0, DIPH_DEVICE);
         assert_eq!(code, S_OK);
-        assert_eq!(&b[..16], GUID_DEVCLASS_HIDCLASS);
+        assert_eq!(&b[..16], &gb(&GUID_DEVCLASS_HIDCLASS)[..]);
         let path: Vec<u16> =
             b[16..].as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).take_while(|u| *u != 0).collect();
         assert_eq!(String::from_utf16(&path).unwrap(), want);
@@ -224,7 +224,7 @@ fn guid_and_path_ids_names_and_find_device() {
     assert_eq!(lo(di.set_prop(&m, p, u64::from(DIPROP_GUIDANDPATH), HEADER_AT)), ACCESSDENIED);
     // FindDevice: the HID class or interface GUID and the path, any case.
     let find = |di: &DirectInput, class: &Guid, path: &str| {
-        m.write(GUID_AT, class).unwrap();
+        put(&m, GUID_AT, class);
         let mut units: Vec<u8> = path.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
         units.extend_from_slice(&[0, 0]);
         m.write(OUT + 0x1000, &units).unwrap();
@@ -232,8 +232,8 @@ fn guid_and_path_ids_names_and_find_device() {
         let code = lo(di.find(&m, GUID_AT, OUT + 0x1000, OUT));
         (code, m.read_vec(OUT, 16).unwrap())
     };
-    assert_eq!(find(&di, &GUID_DEVCLASS_HIDCLASS, pad_path), (S_OK, pad_guid().to_vec()));
-    assert_eq!(find(&di, &GUID_DEVINTERFACE_HID, &joy_path.to_uppercase()), (S_OK, joy_guid().to_vec()));
+    assert_eq!(find(&di, &GUID_DEVCLASS_HIDCLASS, pad_path), (S_OK, gb(&pad_guid())));
+    assert_eq!(find(&di, &GUID_DEVINTERFACE_HID, &joy_path.to_uppercase()), (S_OK, gb(&joy_guid())));
     assert_eq!(find(&di, &GUID_SYS_MOUSE, pad_path), (DEVICENOTREG, vec![0xCC; 16]));
     assert_eq!(find(&di, &GUID_DEVCLASS_HIDCLASS, "\\\\?\\hid#vid_0000"), (DEVICENOTREG, vec![0xCC; 16]));
     assert_eq!(di.find(&m, GUID_AT, BAD, OUT), Err(Error::Fault));
@@ -250,7 +250,7 @@ fn a_pad_has_five_axes_a_pov_and_ten_buttons_in_dijoystate2s_layout() {
         let b = m.read_vec(OUT + i * 576, 576).unwrap();
         let name: Vec<u16> =
             b[32..552].as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).take_while(|u| *u != 0).collect();
-        let guid: Guid = b[4..20].try_into().unwrap();
+        let guid = Guid::read_from(&b[4..]).unwrap();
         let usage = (u16::from_le_bytes([b[564], b[565]]), u16::from_le_bytes([b[566], b[567]]));
         (guid, u32s(&b, 20), u32s(&b, 24), u32s(&b, 28), String::from_utf16(&name).unwrap(), usage)
     };
@@ -268,7 +268,7 @@ fn a_pad_has_five_axes_a_pov_and_ten_buttons_in_dijoystate2s_layout() {
     assert_eq!(hi(di.objects(&m, p, DIDFT_BUTTON, true, OUT, 0, 0)), 10);
     // GetCapabilities: attached only, the counts.
     m.write(OUT, &[0xCC; 48]).unwrap();
-    assert_eq!(lo(di.caps(&m, p, CAPS, OUT)), S_OK);
+    assert_eq!(lo(di.caps(&m, p, dw_size::<DiDevCaps>(), OUT)), S_OK);
     let b = m.read_vec(OUT, 48).unwrap();
     let words: Vec<u32> = (0..11).map(|i| u32s(&b, 4 * i)).collect();
     assert_eq!(words, [44, DIDC_ATTACHED, 0x1_0215, 5, 10, 1, 0, 0, 0, 0, 0]);
@@ -297,11 +297,11 @@ fn a_joystick_presents_eight_axes_four_hats_and_128_buttons_and_says_so_once() {
     let id = create(&mut di, &m, &instance_guid(0x1234, 0xb10a, 0), false);
     assert_eq!(hi(di.objects(&m, id, DIDFT_AXIS, true, OUT, 0, 16)), 8);
     let b = m.read_vec(OUT + 7 * 576, 576).unwrap();
-    assert_eq!((&b[4..20], u32s(&b, 20), u32s(&b, 24)), (&GUID_SLIDER[..], 28, 0x702));
+    assert_eq!((&b[4..20], u32s(&b, 20), u32s(&b, 24)), (&gb(&GUID_SLIDER)[..], 28, 0x702));
     assert_eq!(hi(di.objects(&m, id, DIDFT_POV, true, OUT, 0, 16)), 4);
     assert_eq!(hi(di.objects(&m, id, DIDFT_BUTTON, true, OUT, 0, 0)), 128);
     m.write(OUT, &[0; 44]).unwrap();
-    assert_eq!(lo(di.caps(&m, id, CAPS, OUT)), S_OK);
+    assert_eq!(lo(di.caps(&m, id, dw_size::<DiDevCaps>(), OUT)), S_OK);
     let b = m.read_vec(OUT, 24).unwrap();
     assert_eq!((u32s(&b, 12), u32s(&b, 16), u32s(&b, 20)), (8, 128, 4));
 }
@@ -365,13 +365,8 @@ fn properties_set_ranges_dead_zones_and_saturation_per_axis_or_device() {
         (code, long(&b, 0), long(&b, 4))
     };
     let set_range = |di: &mut DirectInput, obj: u32, how: u32, lo_: i32, hi_: i32| {
-        let mut b = Vec::new();
-        for v in [24, HEADER_SIZE, obj, how] {
-            b.extend_from_slice(&v.to_le_bytes());
-        }
-        b.extend_from_slice(&lo_.to_le_bytes());
-        b.extend_from_slice(&hi_.to_le_bytes());
-        m.write(HEADER_AT, &b).unwrap();
+        let header = prop_header(dw_size::<DiPropRange>(), obj, how);
+        put(&m, HEADER_AT, &DiPropRange { header, min: lo_, max: hi_ });
         lo(di.set_prop(&m, p, u64::from(DIPROP_RANGE), HEADER_AT))
     };
     assert_eq!(range(&di, 0, DIPH_BYOFFSET), (S_OK, 0, 65535));
@@ -535,7 +530,7 @@ fn a_gone_controller_is_lost_unplugged_left_out_and_comes_back_with_an_empty_buf
     assert_eq!(listed(&di, &m, 4, 0, false).len(), 1, "left out");
     assert_eq!(listed(&di, &m, 4, DIEDFL_ATTACHEDONLY, false).len(), 1);
     m.write(OUT, &[0; 8]).unwrap();
-    assert_eq!(lo(di.caps(&m, j, CAPS_DX3, OUT)), S_OK);
+    assert_eq!(lo(di.caps(&m, j, DiDevCaps::DX3_SIZE as u32, OUT)), S_OK);
     assert_eq!(u32s(&m.read_vec(OUT, 8).unwrap(), 4), 0, "not attached");
     // The identity stays readable.
     assert_eq!(get_dword(&di, &m, j, DIPROP_JOYSTICKID, 0, DIPH_DEVICE), (S_OK, 1));
@@ -560,8 +555,8 @@ fn legacy_game_controllers_take_16_byte_records() {
     assert_eq!(set_dword(&mut di, &m, p, DIPROP_BUFFERSIZE, 0, DIPH_DEVICE, 4), S_OK);
     assert_eq!(di.acquire_code(p), Ok(0));
     send(&mut di, PAD_KEY, pad_input(1, [0; 6]), &focus(0), 1);
-    assert_eq!(hi(di.data(&m, p, RECORD_SIZE_DX3, OUT, 4, 0)), 1);
+    assert_eq!(hi(di.data(&m, p, DiDeviceObjectData::DX3_SIZE as u32, OUT, 4, 0)), 1);
     m.write(OUT, &[0; 44]).unwrap();
-    assert_eq!(lo(di.caps(&m, p, CAPS, OUT)), S_OK);
+    assert_eq!(lo(di.caps(&m, p, dw_size::<DiDevCaps>(), OUT)), S_OK);
     assert_eq!(u32s(&m.read_vec(OUT, 12).unwrap(), 8), 0x1_0804);
 }

@@ -4,9 +4,12 @@
 use super::*;
 use guest_mem::GuestPtr;
 use nt_layer::dinput::{
-    self as model, ACQUIRED, CAPS, DEVICENOTREG, DISCL_BACKGROUND, DISCL_EXCLUSIVE, DISCL_FOREGROUND,
-    DISCL_NONEXCLUSIVE, E_HANDLE, E_INVALIDARG, E_POINTER, GUID_JOYSTICK, GUID_SYS_KEYBOARD, GUID_SYS_MOUSE, INPUTLOST,
-    INSTANCE_W, NOTACQUIRED, NOTBUFFERED, S_FALSE, S_OK, UNSUPPORTED,
+    self as model, ACQUIRED, DEVICENOTREG, DISCL_BACKGROUND, DISCL_EXCLUSIVE, DISCL_FOREGROUND, DISCL_NONEXCLUSIVE,
+    E_HANDLE, E_INVALIDARG, E_POINTER, GUID_JOYSTICK, GUID_SYS_KEYBOARD, GUID_SYS_MOUSE, Guid, INPUTLOST, NOTACQUIRED,
+    NOTBUFFERED, S_FALSE, S_OK, UNSUPPORTED,
+};
+use nt_types::abi::{
+    DiDataFormat, DiDevCaps, DiDeviceInstanceW, DiDeviceObjectInstanceW, DiObjectDataFormat, DiPropDword, DiPropHeader,
 };
 use nt_types::window::{self as op, WindowCall, WindowResult, dinput as di};
 
@@ -19,6 +22,35 @@ fn win(t: &T, args: &[u64]) -> (u64, u32) {
     assert_eq!(t.status(RawCall::new(Sysno::MinwineWindow, &[u64::from(op::DINPUT), at, out])), NtStatus::SUCCESS);
     let r = t.mem.read_pod(GuestPtr::<WindowResult>::new(out)).unwrap();
     (r.value, r.error)
+}
+
+/// The size of structure `T`, as a selector's argument.
+fn size<T>() -> u64 {
+    size_of::<T>() as u64
+}
+
+/// A DIDATAFORMAT at `fmt` of `size` bytes and `flags`, its objects at
+/// `objs`: each `(GUID address or 0, dwOfs, dwType)`.
+fn put_format(t: &T, fmt: u64, objs: u64, flags: u32, size: u32, list: &[(u64, u32, u32)]) {
+    let format = DiDataFormat {
+        size: size_of::<DiDataFormat>() as u32,
+        obj_size: size_of::<DiObjectDataFormat>() as u32,
+        flags,
+        data_size: size,
+        num_objs: list.len() as u32,
+        _pad0: 0,
+        objects: objs,
+    };
+    t.mem.write_pod(GuestPtr::new(fmt), &format).unwrap();
+    let array = GuestPtr::<DiObjectDataFormat>::new(objs);
+    for (i, &(guid, ofs, ty)) in list.iter().enumerate() {
+        t.mem.write_pod(array.add(i), &DiObjectDataFormat { guid, ofs, ty, flags: 0, _pad0: 0 }).unwrap();
+    }
+}
+
+/// The GUID `g` at `at`.
+fn put_guid(t: &T, at: u64, g: &Guid) {
+    t.mem.write_pod(GuestPtr::new(at), g).unwrap();
 }
 
 /// An HRESULT answer with the bridge's error 0.
@@ -40,7 +72,7 @@ fn task_30_dinput_operation_checks_its_arguments() {
     assert_eq!(win(&t, &[di::ENUM, 0xFF, 0, 0, 1, out, 0, 4]), hr(E_INVALIDARG));
     assert_eq!(win(&t, &[di::ENUM, 0, 2, 0, 1, out, 0, 4]), hr(E_INVALIDARG));
     assert_eq!(win(&t, &[di::ENUM, 0, 0, 0, 1, BAD, 0, 4]), (0, 998));
-    t.mem.write(guid, &GUID_SYS_KEYBOARD).unwrap();
+    put_guid(&t, guid, &GUID_SYS_KEYBOARD);
     assert_eq!(win(&t, &[di::STATUS, guid]), hr(S_OK));
     assert_eq!(win(&t, &[di::STATUS, 0]), hr(E_POINTER));
     assert_eq!(win(&t, &[di::STATUS, BAD]), (0, 998));
@@ -49,9 +81,9 @@ fn task_30_dinput_operation_checks_its_arguments() {
     // CreateDevice.
     assert_eq!(win(&t, &[di::CREATE, 0, 0, 0]), hr(E_POINTER));
     assert_eq!(win(&t, &[di::CREATE, BAD, 0, 0]), (0, 998));
-    t.mem.write(guid, &GUID_JOYSTICK).unwrap();
+    put_guid(&t, guid, &GUID_JOYSTICK);
     assert_eq!(win(&t, &[di::CREATE, guid, 0, 0]), hr(DEVICENOTREG));
-    t.mem.write(guid, &GUID_SYS_KEYBOARD).unwrap();
+    put_guid(&t, guid, &GUID_SYS_KEYBOARD);
     let (v, e) = win(&t, &[di::CREATE, guid, 0, 0]);
     assert_eq!((v as u32, e), (S_OK, 0));
     let k = v >> 32;
@@ -61,34 +93,27 @@ fn task_30_dinput_operation_checks_its_arguments() {
         for s in [di::CLOSE, di::ACQUIRE, di::UNACQUIRE, di::POLL, di::SEND] {
             assert_eq!(win(&t, &[s, bad]), (0, 6), "selector {s} id {bad:#x}");
         }
-        assert_eq!(win(&t, &[di::CAPS, bad, u64::from(CAPS), out]), (0, 6));
+        assert_eq!(win(&t, &[di::CAPS, bad, size::<DiDevCaps>(), out]), (0, 6));
         assert_eq!(win(&t, &[di::DATA, bad, 24, out, 1, 0]), (0, 6));
         assert_eq!(win(&t, &[di::CREATE, guid, 0, bad.max(1)]), (0, 6));
     }
     // Sizes and buffers.
     assert_eq!(win(&t, &[di::CAPS, k, 45, out]), hr(E_INVALIDARG));
-    assert_eq!(win(&t, &[di::CAPS, k, u64::from(CAPS), out]), hr(S_OK));
-    assert_eq!(win(&t, &[di::CAPS, k, u64::from(CAPS), BAD]), (0, 998));
-    assert_eq!(win(&t, &[di::INFO, k, 1, u64::from(INSTANCE_W), out]), hr(S_OK));
-    assert_eq!(win(&t, &[di::INFO, k, 0, u64::from(INSTANCE_W), out]), hr(E_INVALIDARG));
+    assert_eq!(win(&t, &[di::CAPS, k, size::<DiDevCaps>(), out]), hr(S_OK));
+    assert_eq!(win(&t, &[di::CAPS, k, size::<DiDevCaps>(), BAD]), (0, 998));
+    assert_eq!(win(&t, &[di::INFO, k, 1, size::<DiDeviceInstanceW>(), out]), hr(S_OK));
+    assert_eq!(win(&t, &[di::INFO, k, 0, size::<DiDeviceInstanceW>(), out]), hr(E_INVALIDARG));
     assert_eq!(win(&t, &[di::OBJECTS, k, 0, 1, out, 0, 2]), (127 << 32, 0));
     assert_eq!(win(&t, &[di::OBJECTS, k, 0x20, 1, out, 0, 2]), hr(E_INVALIDARG));
-    assert_eq!(win(&t, &[di::OBJECT_INFO, k, 0x1E04, 2, 1, 576, out]), hr(S_OK));
-    assert_eq!(win(&t, &[di::OBJECT_INFO, k, 0x1E, 1, 1, 576, out]), hr(model::OBJECTNOTFOUND));
+    assert_eq!(win(&t, &[di::OBJECT_INFO, k, 0x1E04, 2, 1, size::<DiDeviceObjectInstanceW>(), out]), hr(S_OK));
+    assert_eq!(
+        win(&t, &[di::OBJECT_INFO, k, 0x1E, 1, 1, size::<DiDeviceObjectInstanceW>(), out]),
+        hr(model::OBJECTNOTFOUND)
+    );
     // The format: NULL, a bad pointer, then a keyboard format of one key.
     assert_eq!(win(&t, &[di::SET_FORMAT, k, 0]), hr(E_POINTER));
     assert_eq!(win(&t, &[di::SET_FORMAT, k, BAD]), (0, 998));
-    let mut h = Vec::new();
-    for v in [32u32, 24, 2, 4, 1, 0] {
-        h.extend_from_slice(&v.to_le_bytes());
-    }
-    h.extend_from_slice(&objs.to_le_bytes());
-    t.mem.write(fmt, &h).unwrap();
-    let mut o = 0u64.to_le_bytes().to_vec();
-    for v in [0u32, 0x8000_1E0C, 0, 0] {
-        o.extend_from_slice(&v.to_le_bytes());
-    }
-    t.mem.write(objs, &o).unwrap();
+    put_format(&t, fmt, objs, 2, 4, &[(0, 0, 0x8000_1E0C)]);
     assert_eq!(win(&t, &[di::SET_FORMAT, k, fmt]), hr(S_OK));
     // Levels: no window of the process is a valid one here.
     let (fg, bg, ex, ne) = (
@@ -106,9 +131,9 @@ fn task_30_dinput_operation_checks_its_arguments() {
     let prop = t.page + 0x2800;
     assert_eq!(win(&t, &[di::GET_PROP, k, 1, 0, out]), hr(E_INVALIDARG));
     assert_eq!(win(&t, &[di::GET_PROP, k, 1, BAD, out]), (0, 998));
-    for (at, v) in [(0, 20u32), (4, 16), (8, 0), (12, 0), (16, 8)] {
-        t.mem.write_u32(prop + at, v).unwrap();
-    }
+    let header =
+        DiPropHeader { size: size::<DiPropDword>() as u32, header_size: size::<DiPropHeader>() as u32, obj: 0, how: 0 };
+    t.mem.write_pod(GuestPtr::new(prop), &DiPropDword { header, data: 8 }).unwrap();
     assert_eq!(win(&t, &[di::GET_PROP, k, 1, prop, BAD]), (0, 998));
     assert_eq!(win(&t, &[di::GET_PROP, k, 1, prop, out]), hr(S_OK));
     assert_eq!(win(&t, &[di::SET_PROP, k, 1, prop]), hr(S_OK));
@@ -130,10 +155,10 @@ fn task_30_dinput_operation_checks_its_arguments() {
     assert_eq!(win(&t, &[di::NOTIFY, k, 0]), hr(S_OK));
     assert_eq!(win(&t, &[di::SET_PROP, k, 1, prop]), hr(S_OK));
     // A legacy mouse: legacy types, 16-byte records.
-    t.mem.write(guid, &GUID_SYS_MOUSE).unwrap();
+    put_guid(&t, guid, &GUID_SYS_MOUSE);
     let m = win(&t, &[di::CREATE, guid, 1, 0]).0 >> 32;
     assert_eq!(win(&t, &[di::ENUM, 2, 0, 1, 0, out, 0, 4]), (1 << 32, 0));
-    assert_eq!(t.mem.read_u32(out + 36).unwrap(), 0x102);
+    assert_eq!(t.mem.read_pod(GuestPtr::<DiDeviceInstanceW>::new(out)).unwrap().dev_type, 0x102);
     assert_eq!(win(&t, &[di::DATA, m, 24, out, 4, 0]), (4 << 32, 0), "S_OK, the count left");
     assert_eq!(win(&t, &[di::DATA, m, 16, out, 4, 0]), hr(NOTBUFFERED));
     assert_eq!(win(&t, &[di::CLOSE, m]), hr(S_OK));
@@ -220,44 +245,33 @@ fn task_30_game_controllers_start_on_demand_and_follow_the_pumps() {
     // The keyboard's and mouse's calls start nothing.
     assert_eq!(win(&t, &[di::ENUM, 3, 0, 0, 1, out, 0, 4]), (1 << 32, 0));
     assert_eq!(win(&t, &[di::ENUM, 2, 0, 1, 1, out, 0, 4]), (1 << 32, 0));
-    t.mem.write(guid, &GUID_SYS_KEYBOARD).unwrap();
+    put_guid(&t, guid, &GUID_SYS_KEYBOARD);
     assert_eq!(win(&t, &[di::STATUS, guid]), hr(S_OK));
     assert_eq!(win(&t, &[di::CREATE, guid, 0, 0]).0 as u32, S_OK);
-    t.mem.write(guid, &model::GUID_SYS_MOUSE_EM).unwrap();
+    put_guid(&t, guid, &model::GUID_SYS_MOUSE_EM);
     assert_eq!(win(&t, &[di::STATUS, guid]), hr(S_FALSE));
     assert_eq!(t.rt.gamepad_start.get(), None);
     // EnumDevices of every device starts it: the pad and the joystick of
     // the first pump are listed by its answer.
     assert_eq!(win(&t, &[di::ENUM, 0, 0, 0, 1, out, 0, 8]), (4 << 32, 0));
     assert_eq!(t.rt.gamepad_start.get(), Some(&true));
-    assert_eq!(t.mem.read_u32(out + 2 * 1100 + 36).unwrap(), 0x1_0215, "the pad");
-    let stick: [u8; 16] = t.mem.read_vec(out + 3 * 1100 + 4, 16).unwrap().try_into().unwrap();
+    let listed = GuestPtr::<DiDeviceInstanceW>::new(out);
+    assert_eq!(t.mem.read_pod(listed.add(2)).unwrap().dev_type, 0x1_0215, "the pad");
+    let stick = t.mem.read_pod(listed.add(3)).unwrap().instance;
     assert_eq!(stick, model::instance_guid(0x044f, 0xb10a, 0));
     assert_eq!(win(&t, &[di::ENUM, 4, 0, 0, 1, out, 0, 8]), (2 << 32, 0));
     assert_eq!(starts.load(std::sync::atomic::Ordering::Relaxed), 1, "once");
     // The joystick: X and button 0, background non-exclusive, acquired.
-    t.mem.write(guid, &stick).unwrap();
+    put_guid(&t, guid, &stick);
     let (v, e) = win(&t, &[di::CREATE, guid, 0, 0]);
     assert_eq!((v as u32, e), (S_OK, 0));
     let j = v >> 32;
-    t.mem.write(xguid, &model::GUID_X_AXIS).unwrap();
-    let mut h = Vec::new();
-    for v in [32u32, 24, model::DIDF_ABSAXIS, 8, 2, 0] {
-        h.extend_from_slice(&v.to_le_bytes());
-    }
-    h.extend_from_slice(&objs.to_le_bytes());
-    t.mem.write(fmt, &h).unwrap();
-    let mut o = Vec::new();
-    for (g, ofs, ty) in [
+    put_guid(&t, xguid, &model::GUID_X_AXIS);
+    let list = [
         (xguid, 0u32, model::DIDFT_AXIS | model::DIDFT_ANYINSTANCE),
         (0, 4, model::DIDFT_BUTTON | model::DIDFT_ANYINSTANCE),
-    ] {
-        o.extend_from_slice(&g.to_le_bytes());
-        for v in [ofs, ty, 0, 0] {
-            o.extend_from_slice(&v.to_le_bytes());
-        }
-    }
-    t.mem.write(objs, &o).unwrap();
+    ];
+    put_format(&t, fmt, objs, model::DIDF_ABSAXIS, 8, &list);
     assert_eq!(win(&t, &[di::SET_FORMAT, j, fmt]), hr(S_OK));
     let (bg, ex) = (u64::from(DISCL_BACKGROUND), u64::from(DISCL_EXCLUSIVE));
     let desktop = crate::geometry::DESKTOP_HWND;
@@ -287,7 +301,7 @@ fn task_30_game_controllers_start_on_demand_and_follow_the_pumps() {
         std::thread::sleep(Duration::from_millis(2));
     }
     assert_eq!(win(&t, &[di::ACQUIRE, j]), hr(model::UNPLUGGED));
-    t.mem.write(guid, &stick).unwrap();
+    put_guid(&t, guid, &stick);
     assert_eq!(win(&t, &[di::STATUS, guid]), hr(S_FALSE), "known and gone");
     assert!(!lock(&t.rt.windows).queues.has(t.rt.tid()));
     client.stop();

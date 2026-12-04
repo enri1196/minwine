@@ -6,21 +6,19 @@
 
 use std::borrow::Cow;
 
-/// A GUID in its memory layout (Data1, Data2 and Data3 little-endian).
-pub type Guid = [u8; 16];
+use guest_mem::to_bytes;
+pub use nt_types::abi::Guid;
+use nt_types::abi::{DiDeviceInstanceA, DiDeviceInstanceW, DiDeviceObjectInstanceA, DiDeviceObjectInstanceW};
 
 /// A GUID from its parts.
 pub const fn guid(d1: u32, d2: u16, d3: u16, d4: [u8; 8]) -> Guid {
-    let a = d1.to_le_bytes();
-    let b = d2.to_le_bytes();
-    let c = d3.to_le_bytes();
-    [a[0], a[1], a[2], a[3], b[0], b[1], c[0], c[1], d4[0], d4[1], d4[2], d4[3], d4[4], d4[5], d4[6], d4[7]]
+    Guid { data1: d1, data2: d2, data3: d3, data4: d4 }
 }
 
 /// DirectInput's own Data4 (`BF C7 44 45 53 54 00 00`).
 const DI: [u8; 8] = [0xBF, 0xC7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00];
 
-pub const GUID_NULL: Guid = [0; 16];
+pub const GUID_NULL: Guid = guid(0, 0, 0, [0; 8]);
 pub const GUID_SYS_MOUSE: Guid = guid(0x6F1D_2B60, 0xD5A0, 0x11CF, DI);
 pub const GUID_SYS_KEYBOARD: Guid = guid(0x6F1D_2B61, 0xD5A0, 0x11CF, DI);
 pub const GUID_JOYSTICK: Guid = guid(0x6F1D_2B70, 0xD5A0, 0x11CF, DI);
@@ -333,75 +331,105 @@ impl Instance {
     }
 }
 
-/// `s` as a TCHAR array of `chars` characters, zero-terminated and padded:
-/// UTF-16 (`wide`) or bytes (anything beyond ASCII as `?`).
-pub fn tchars(s: &str, chars: usize, wide: bool) -> Vec<u8> {
-    let mut out = Vec::with_capacity(if wide { 2 * chars } else { chars });
-    if wide {
-        for u in s.encode_utf16().take(chars - 1) {
-            out.extend_from_slice(&u.to_le_bytes());
-        }
-        out.resize(2 * chars, 0);
-    } else {
-        for c in s.chars().take(chars - 1) {
-            out.push(if c.is_ascii() { c as u8 } else { b'?' });
-        }
-        out.resize(chars, 0);
+/// `s` as a WCHAR array of `N` units, zero-terminated and padded (UTF-16).
+pub fn wide_chars<const N: usize>(s: &str) -> [u16; N] {
+    let mut out = [0u16; N];
+    for (o, u) in out.iter_mut().zip(s.encode_utf16().take(N - 1)) {
+        *o = u;
     }
     out
 }
 
-/// sizeof(DIDEVICEINSTANCEW/A), and the DirectX 3 forms without
-/// guidFFDriver and the usages.
-pub const INSTANCE_W: u32 = 1100;
-pub const INSTANCE_A: u32 = 580;
-pub const INSTANCE_W_DX3: u32 = 1080;
-pub const INSTANCE_A_DX3: u32 = 560;
+/// `s` as a CHAR array of `N` bytes, zero-terminated and padded: anything
+/// beyond ASCII as `?`.
+pub fn ansi_chars<const N: usize>(s: &str) -> [u8; N] {
+    let mut out = [0u8; N];
+    for (o, c) in out.iter_mut().zip(s.chars().take(N - 1)) {
+        *o = if c.is_ascii() { c as u8 } else { b'?' };
+    }
+    out
+}
 
-/// The full DIDEVICEINSTANCE of `i` (dwSize the full size).
-pub fn instance_bytes(i: &Instance, legacy: bool, wide: bool) -> Vec<u8> {
-    let size = if wide { INSTANCE_W } else { INSTANCE_A };
-    let mut b = Vec::with_capacity(size as usize);
-    b.extend_from_slice(&size.to_le_bytes());
-    b.extend_from_slice(&i.instance);
-    b.extend_from_slice(&i.product);
-    b.extend_from_slice(&i.kind.dev_type(legacy).to_le_bytes());
-    let name = tchars(&i.name, 260, wide);
-    b.extend_from_slice(&name);
-    b.extend_from_slice(&name);
+/// The DIDEVICEINSTANCEW or ...A of `i` (`wide`), its dwSize `size`, cut
+/// to `size` bytes: the full size, or the DirectX 3 form's without
+/// guidFFDriver and the usages.
+pub fn instance_bytes(i: &Instance, legacy: bool, wide: bool, size: u32) -> Vec<u8> {
+    let dev_type = i.kind.dev_type(legacy);
     // guidFFDriver GUID_NULL (no force feedback, D459), the HID usages.
-    b.extend_from_slice(&GUID_NULL);
-    let (page, usage) = i.kind.usage();
-    b.extend_from_slice(&page.to_le_bytes());
-    b.extend_from_slice(&usage.to_le_bytes());
-    debug_assert_eq!(b.len(), size as usize);
+    let (usage_page, usage) = i.kind.usage();
+    let mut b = if wide {
+        let name = wide_chars(&i.name);
+        to_bytes(&DiDeviceInstanceW {
+            size,
+            instance: i.instance,
+            product: i.product,
+            dev_type,
+            instance_name: name,
+            product_name: name,
+            ff_driver: GUID_NULL,
+            usage_page,
+            usage,
+        })
+    } else {
+        let name = ansi_chars(&i.name);
+        to_bytes(&DiDeviceInstanceA {
+            size,
+            instance: i.instance,
+            product: i.product,
+            dev_type,
+            instance_name: name,
+            product_name: name,
+            ff_driver: GUID_NULL,
+            usage_page,
+            usage,
+        })
+    };
+    b.truncate(size as usize);
     b
 }
 
-/// sizeof(DIDEVICEOBJECTINSTANCEW/A), and the DirectX 3 forms ending
-/// with tszName.
-pub const OBJECT_W: u32 = 576;
-pub const OBJECT_A: u32 = 316;
-pub const OBJECT_W_DX3: u32 = 552;
-pub const OBJECT_A_DX3: u32 = 292;
-
-/// The full DIDEVICEOBJECTINSTANCE of `o` (dwSize the full size).
-pub fn object_bytes(o: &Object, wide: bool) -> Vec<u8> {
-    let size = if wide { OBJECT_W } else { OBJECT_A };
-    let mut b = Vec::with_capacity(size as usize);
-    b.extend_from_slice(&size.to_le_bytes());
-    b.extend_from_slice(&o.guid);
-    b.extend_from_slice(&o.ofs.to_le_bytes());
-    b.extend_from_slice(&o.ty.to_le_bytes());
-    b.extend_from_slice(&o.flags.to_le_bytes());
-    b.extend_from_slice(&tchars(&o.name, 260, wide));
-    // dwFFMaxForce, dwFFForceResolution, wCollectionNumber,
-    // wDesignatorIndex: 0.
-    b.extend_from_slice(&[0; 12]);
-    b.extend_from_slice(&o.usage_page.to_le_bytes());
-    b.extend_from_slice(&o.usage.to_le_bytes());
-    // dwDimension, wExponent, wReportId: 0.
-    b.extend_from_slice(&[0; 8]);
-    debug_assert_eq!(b.len(), size as usize);
+/// The DIDEVICEOBJECTINSTANCEW or ...A of `o` (`wide`), its dwSize `size`,
+/// cut to `size` bytes: the full size, or the DirectX 3 form's ending with
+/// tszName. dwFFMaxForce, dwFFForceResolution, wCollectionNumber,
+/// wDesignatorIndex, dwDimension, wExponent and wReportId are 0.
+pub fn object_bytes(o: &Object, wide: bool, size: u32) -> Vec<u8> {
+    let mut b = if wide {
+        to_bytes(&DiDeviceObjectInstanceW {
+            size,
+            guid_type: o.guid,
+            ofs: o.ofs,
+            ty: o.ty,
+            flags: o.flags,
+            name: wide_chars(&o.name),
+            ff_max_force: 0,
+            ff_force_resolution: 0,
+            collection_number: 0,
+            designator_index: 0,
+            usage_page: o.usage_page,
+            usage: o.usage,
+            dimension: 0,
+            exponent: 0,
+            report_id: 0,
+        })
+    } else {
+        to_bytes(&DiDeviceObjectInstanceA {
+            size,
+            guid_type: o.guid,
+            ofs: o.ofs,
+            ty: o.ty,
+            flags: o.flags,
+            name: ansi_chars(&o.name),
+            ff_max_force: 0,
+            ff_force_resolution: 0,
+            collection_number: 0,
+            designator_index: 0,
+            usage_page: o.usage_page,
+            usage: o.usage,
+            dimension: 0,
+            exponent: 0,
+            report_id: 0,
+        })
+    };
+    b.truncate(size as usize);
     b
 }

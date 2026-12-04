@@ -563,6 +563,11 @@ pub mod dinput {
     /// `[id]`: SendDeviceData's answer (its count is set to 0 when the
     /// answer is E_NOTIMPL).
     pub const SEND: u64 = 19;
+
+    /// The most records one device keeps, whatever DIPROP_BUFFERSIZE asks
+    /// (minwine's bound on memory): [`DATA`]'s count never exceeds it, so a
+    /// DLL's buffer for this many records takes any answer.
+    pub const MAX_RECORDS: u32 = 0x1_0000;
 }
 
 pub mod xaudio2 {

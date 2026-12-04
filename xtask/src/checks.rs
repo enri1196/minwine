@@ -202,7 +202,7 @@ fn raw_allocation(rel: &str, code: &str) -> Option<String> {
 
 /// D688 rule 13: the files where a computed-address access is an error. A
 /// file joins when its area's unit removes its last one.
-const COMPUTED_ADDRESS_DENIED: [&str; 136] = [
+const COMPUTED_ADDRESS_DENIED: [&str; 153] = [
     // Unit U1: the public `lconv` through `GuestPtr<Lconv>`.
     "guest-dlls/guest-common/src/locale.rs",
     // §D unit 1: ntdll strings and conversions through `GuestPtr`/`GuestSlice`.
@@ -412,6 +412,26 @@ const COMPUTED_ADDRESS_DENIED: [&str; 136] = [
     "guest-dlls/shell32/src/drop.rs",
     "guest-dlls/shell32/src/idl.rs",
     "guest-dlls/shell32/src/lib.rs",
+    // §F unit 2 with §H unit 6: DirectInput's structures typed on both
+    // sides, dinput-core's object and factory heads typed (guid.rs, lib.rs
+    // and the two DLLs' lib.rs had none).
+    "crates/nt-layer/src/dinput.rs",
+    "crates/nt-layer/src/dinput/controller_tests.rs",
+    "crates/nt-layer/src/dinput/objects.rs",
+    "crates/nt-layer/src/dinput/props.rs",
+    "crates/nt-layer/src/dinput/tests.rs",
+    "crates/runtime/src/dinput.rs",
+    "crates/runtime/src/dinput_tests.rs",
+    "crates/runtime/src/dispatch/tests/dinput.rs",
+    "guest-dlls/dinput-core/src/base.rs",
+    "guest-dlls/dinput-core/src/device.rs",
+    "guest-dlls/dinput-core/src/di.rs",
+    "guest-dlls/dinput-core/src/factory.rs",
+    "guest-dlls/dinput-core/src/guid.rs",
+    "guest-dlls/dinput-core/src/lib.rs",
+    "guest-dlls/dinput-core/src/obj.rs",
+    "guest-dlls/dinput/src/lib.rs",
+    "guest-dlls/dinput8/src/lib.rs",
 ];
 
 /// The accessors of D688 rule 13 (guest-common's `ptr.rs`, guest-mem's

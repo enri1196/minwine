@@ -3,21 +3,20 @@
 //! dinput.dll). An object made by a class factory is uninitialized until
 //! Initialize (digest 3).
 
+use core::mem::size_of;
+
+use nt_types::abi::{DiDeviceInstanceA, DiDeviceInstanceW};
 use nt_types::window::dinput as sel;
 
 use crate::base::{
-    self, DEVICENOTREG, E_INVALIDARG, E_NOINTERFACE, E_POINTER, ERROR_NOACCESS, NOTINITIALIZED, S_OK, UNSUPPORTED,
-    call, code, high, read_guid,
+    self, DEVICENOTREG, E_INVALIDARG, E_NOINTERFACE, E_POINTER, ERROR_NOACCESS, Guid, NOTINITIALIZED, S_OK,
+    UNSUPPORTED, call, code, high, read_guid,
 };
 use crate::device;
 use crate::f;
 use crate::imports as k;
 use crate::obj::{self, Kind};
-use crate::ptr::{self, addr_of, write_u64};
-
-/// DIDEVICEINSTANCEW and ...A.
-const INSTANCE_W: usize = 1100;
-const INSTANCE_A: usize = 580;
+use crate::ptr::{self, GuestPtr, addr_of, write_u64};
 /// The device paths FindDevice converts from ANSI (units with the NUL).
 const PATH_UNITS: usize = 1024;
 
@@ -98,8 +97,8 @@ extern "system" fn enum_devices(this: u64, ty: u32, callback: u64, context: u64,
         return E_INVALIDARG;
     }
     let legacy = obj::kind(o).legacy();
-    let size = if wide { INSTANCE_W } else { INSTANCE_A };
-    let mut buf = [0u8; 8 * INSTANCE_W];
+    let size = if wide { size_of::<DiDeviceInstanceW>() } else { size_of::<DiDeviceInstanceA>() };
+    let mut buf = [0u8; 8 * size_of::<DiDeviceInstanceW>()];
     let capacity = buf.len() / size;
     let mut first = 0u32;
     loop {
@@ -176,7 +175,7 @@ extern "system" fn find_device(this: u64, class: u64, name: u64, out: u64) -> u3
     if !init {
         return DEVICENOTREG;
     }
-    let mut g = if class != 0 { read_guid(class) } else { [0; 16] };
+    let mut g = if class != 0 { read_guid(class) } else { Guid::default() };
     let class_at = if class != 0 { addr_of(&mut g) } else { 0 };
     let mut units = [0u16; PATH_UNITS];
     let name_at = if name == 0 || wide {
@@ -190,7 +189,7 @@ extern "system" fn find_device(this: u64, class: u64, name: u64, out: u64) -> u3
         }
         units.as_mut_ptr() as u64
     };
-    let mut found = [0u8; 16];
+    let mut found = Guid::default();
     let out_at = if out != 0 { addr_of(&mut found) } else { 0 };
     let r = call(&[sel::FIND, class_at, name_at, out_at]);
     if r == Err(ERROR_NOACCESS) {
@@ -203,7 +202,7 @@ extern "system" fn find_device(this: u64, class: u64, name: u64, out: u64) -> u3
     }
     let hr = code(r);
     if hr == S_OK && out != 0 {
-        ptr::copy(out, found.as_ptr() as u64, 16);
+        GuestPtr::<Guid>::new(out).write(found);
     }
     hr
 }

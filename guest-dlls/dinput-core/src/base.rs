@@ -8,7 +8,7 @@ use nt_types::window::{self as op};
 use nt_types::{NtStatus, RawCall, Sysno};
 
 use crate::imports::{self as k, HeapBlock};
-use crate::ptr::{self, write_u64};
+use crate::ptr::{self, GuestPtr, GuestSlice};
 
 // HRESULTs (digest 0).
 pub const S_OK: u32 = 0;
@@ -46,9 +46,7 @@ pub fn failed(hr: u32) -> bool {
 /// rest of the process; 0 without memory.
 pub fn vtable(fns: &[u64]) -> u64 {
     HeapBlock::new_zeroed(8 * fns.len() as u64).map_or(0, |v| {
-        for (i, &f) in fns.iter().enumerate() {
-            write_u64(v.addr() + 8 * i as u64, f);
-        }
+        GuestSlice::new(GuestPtr::<u64>::new(v.addr()), fns.len()).copy_from(fns);
         v.into_raw()
     })
 }
@@ -91,21 +89,24 @@ pub fn can_unload_now() -> u32 {
 
 // ------------------------------------------------------------ GUIDs
 
-pub type Guid = [u8; 16];
+pub use nt_types::abi::Guid;
 
 /// The GUID at `addr` (a bad pointer faults in the caller).
 pub fn read_guid(addr: u64) -> Guid {
-    let mut g = [0u8; 16];
-    g.copy_from_slice(ptr::bytes(addr, 16));
-    g
+    GuestPtr::<Guid>::new(addr).read()
 }
 
 /// Read `len` bytes at `addr` as the operation did, so a pointer it could
 /// not read faults here, in the caller's thread.
 pub fn touch(addr: u64, len: u64) {
-    for i in 0..len {
-        core::hint::black_box(ptr::read_u8(addr.wrapping_add(i)));
+    for b in GuestSlice::new(GuestPtr::<u8>::new(addr), len as usize).iter() {
+        core::hint::black_box(b);
     }
+}
+
+/// Read the `T` at `p` byte by byte, as [`touch`] does.
+pub fn touch_one<T>(p: GuestPtr<T>) {
+    touch(p.addr(), core::mem::size_of::<T>() as u64);
 }
 
 // ------------------------------------------------------------ operation 113

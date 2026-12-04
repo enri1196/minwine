@@ -5,6 +5,7 @@
 //! settable, and the lock while acquired, in that order.
 
 use super::*;
+use nt_types::abi::{DiPropDword, DiPropGuidAndPath, DiPropHeader, DiPropPointer, DiPropRange, DiPropString};
 
 pub const DIPROP_BUFFERSIZE: u32 = 1;
 pub const DIPROP_AXISMODE: u32 = 2;
@@ -32,9 +33,6 @@ pub const DIPROP_VIDPID: u32 = 24;
 pub const DIPROP_USERNAME: u32 = 25;
 pub const DIPROP_TYPENAME: u32 = 26;
 
-/// sizeof(DIPROPHEADER).
-pub const HEADER_SIZE: u32 = 16;
-
 /// The structure a property takes (x64), `None` for a number DirectInput
 /// does not define.
 pub fn prop_size(p: u32) -> Option<u32> {
@@ -50,19 +48,20 @@ pub fn prop_size(p: u32) -> Option<u32> {
         | DIPROP_CALIBRATIONMODE
         | DIPROP_JOYSTICKID
         | DIPROP_SCANCODE
-        | DIPROP_VIDPID => 20,
-        DIPROP_RANGE | DIPROP_PHYSICALRANGE | DIPROP_LOGICALRANGE => 24,
+        | DIPROP_VIDPID => dw_size::<DiPropDword>(),
+        DIPROP_RANGE | DIPROP_PHYSICALRANGE | DIPROP_LOGICALRANGE => dw_size::<DiPropRange>(),
+        // DIPROPCAL, which no device serves.
         DIPROP_CALIBRATION => 28,
-        DIPROP_GUIDANDPATH => 552,
+        DIPROP_GUIDANDPATH => dw_size::<DiPropGuidAndPath>(),
         DIPROP_INSTANCENAME
         | DIPROP_PRODUCTNAME
         | DIPROP_GETPORTDISPLAYNAME
         | DIPROP_KEYNAME
         | DIPROP_USERNAME
-        | DIPROP_TYPENAME => 536,
+        | DIPROP_TYPENAME => dw_size::<DiPropString>(),
+        // DIPROPCPOINTS, which no device serves.
         DIPROP_CPOINTS => 84,
-        // DIPROPPOINTER: the header and a UINT_PTR.
-        DIPROP_APPDATA => 24,
+        DIPROP_APPDATA => dw_size::<DiPropPointer>(),
         _ => return None,
     })
 }
@@ -88,13 +87,13 @@ enum Target {
 /// The header checks (digest 8): dwHeaderSize 16, dwSize the property's
 /// structure, a known dwHow, DIPH_DEVICE with dwObj 0, and no DIPH_DEVICE
 /// for a property only objects have. Then the object it names.
-fn target(d: &Device, prop: Option<u32>, h: &[u8]) -> Result<Target, u32> {
-    let (size, header, obj, how) = (u32_at(h, 0), u32_at(h, 4), u32_at(h, 8), u32_at(h, 12));
-    if header != HEADER_SIZE || how > DIPH_BYUSAGE || (how == DIPH_DEVICE && obj != 0) {
+fn target(d: &Device, prop: Option<u32>, h: &DiPropHeader) -> Result<Target, u32> {
+    let (obj, how) = (h.obj, h.how);
+    if h.header_size != dw_size::<DiPropHeader>() || how > DIPH_BYUSAGE || (how == DIPH_DEVICE && obj != 0) {
         return Err(E_INVALIDARG);
     }
     if let Some(p) = prop
-        && prop_size(p).is_some_and(|s| s != size)
+        && prop_size(p).is_some_and(|s| s != h.size)
     {
         return Err(E_INVALIDARG);
     }
@@ -111,6 +110,12 @@ fn target(d: &Device, prop: Option<u32>, h: &[u8]) -> Result<Target, u32> {
 /// GUID's address (none is served).
 fn number(property: u64) -> Option<u32> {
     (property <= 0xFFFF).then_some(property as u32)
+}
+
+/// A set property's structure `raw` (its header included), read as a
+/// DIPROPDWORD: every served property's is at least that long.
+fn dword(raw: &[u8]) -> u32 {
+    DiPropDword::read_from(raw).expect("a property structure").data
 }
 
 impl Device {
@@ -163,13 +168,13 @@ impl Device {
     /// SATURATION (0 to 10000), per axis or for every axis on the device;
     /// AXISMODE, which cannot become relative. `None` for the other
     /// properties.
-    fn set_controller(&mut self, p: u32, t: Target, data: &[u8]) -> Option<u32> {
+    fn set_controller(&mut self, p: u32, t: Target, raw: &[u8]) -> Option<u32> {
         let axes: Vec<usize> = match t {
             Target::Device => (0..self.objects.len()).filter(|&o| self.objects[o].is_axis()).collect(),
             Target::Object(o) if self.objects[o].is_axis() => vec![o],
             Target::Object(_) => Vec::new(),
         };
-        let dword = u32_at(data, 0);
+        let dword = dword(raw);
         Some(match p {
             DIPROP_AXISMODE if t == Target::Device => match dword {
                 // DI_PROPNOEFFECT, as the keyboard answers (D462).
@@ -178,7 +183,8 @@ impl Device {
                 _ => E_INVALIDARG,
             },
             DIPROP_RANGE if !axes.is_empty() => {
-                let (lo, hi) = (dword as i32, u32_at(data, 4) as i32);
+                let r = DiPropRange::read_from(raw).expect("a DIPROPRANGE");
+                let (lo, hi) = (r.min, r.max);
                 if lo >= hi {
                     return Some(E_INVALIDARG);
                 }
@@ -246,8 +252,9 @@ impl Device {
     }
 
     /// SetProperty's answer after the header and the object (digest 8's
-    /// "set" columns and its derived order).
-    fn set(&mut self, p: Option<u32>, t: Target, data: &[u8]) -> u32 {
+    /// "set" columns and its derived order); `raw` is the property's whole
+    /// structure, its header included.
+    fn set(&mut self, p: Option<u32>, t: Target, raw: &[u8]) -> u32 {
         const READ_ONLY: [u32; 7] = [
             DIPROP_GRANULARITY,
             DIPROP_FFLOAD,
@@ -272,11 +279,11 @@ impl Device {
             return ACQUIRED;
         }
         if self.kind.is_controller()
-            && let Some(code) = self.set_controller(p, t, data)
+            && let Some(code) = self.set_controller(p, t, raw)
         {
             return code;
         }
-        let dword = || u32_at(data, 0);
+        let dword = || dword(raw);
         match (p, t) {
             (DIPROP_BUFFERSIZE, Target::Device) => {
                 self.dev.buffer_size = dword();
@@ -311,7 +318,7 @@ impl Device {
                 _ => E_INVALIDARG,
             },
             (DIPROP_APPDATA, Target::Object(o)) => {
-                self.props[o].app_data = u64_at(data, 0);
+                self.props[o].app_data = DiPropPointer::read_from(raw).expect("a DIPROPPOINTER").data;
                 S_OK
             }
             _ => UNSUPPORTED,
@@ -327,7 +334,7 @@ impl DirectInput {
         if header == 0 {
             return hr(E_INVALIDARG);
         }
-        let h = read(mem, header, HEADER_SIZE as usize)?;
+        let h: DiPropHeader = read_pod(mem, header)?;
         let p = number(property);
         let t = match target(d, p, &h) {
             Ok(t) => t,
@@ -342,22 +349,16 @@ impl DirectInput {
             Ok(v) => v,
             Err(code) => return hr(code),
         };
-        let size = prop_size(p).expect("served properties have a size") as usize;
-        let mut b = h.clone();
-        match value {
-            Value::Dword(v) => b.extend_from_slice(&v.to_le_bytes()),
-            Value::Range(lo, hi) => {
-                b.extend_from_slice(&lo.to_le_bytes());
-                b.extend_from_slice(&hi.to_le_bytes());
-            }
-            Value::Pointer(v) => b.extend_from_slice(&v.to_le_bytes()),
-            Value::Text(s) => b.extend_from_slice(&tchars(&s, 260, true)),
-            Value::GuidPath(g, path) => {
-                b.extend_from_slice(&g);
-                b.extend_from_slice(&tchars(&path, 260, true));
-            }
-        }
-        b.resize(size, 0);
+        // The header as the caller wrote it, then the value: each served
+        // property's structure is exactly its size.
+        let b = match value {
+            Value::Dword(data) => to_bytes(&DiPropDword { header: h, data }),
+            Value::Range(min, max) => to_bytes(&DiPropRange { header: h, min, max }),
+            Value::Pointer(data) => to_bytes(&DiPropPointer { header: h, data }),
+            Value::Text(s) => to_bytes(&DiPropString { header: h, text: wide_chars(&s) }),
+            Value::GuidPath(class, path) => to_bytes(&DiPropGuidAndPath { header: h, class, path: wide_chars(&path) }),
+        };
+        debug_assert_eq!(Some(b.len() as u32), prop_size(p), "the property's structure");
         write(mem, out, &b)?;
         hr(code)
     }
@@ -368,15 +369,16 @@ impl DirectInput {
         if header == 0 {
             return hr(E_INVALIDARG);
         }
-        let h = read(mem, header, HEADER_SIZE as usize)?;
+        let h: DiPropHeader = read_pod(mem, header)?;
         let p = number(property);
         let t = match target(d, p, &h) {
             Ok(t) => t,
             Err(code) => return hr(code),
         };
-        let size = p.and_then(prop_size).unwrap_or(HEADER_SIZE);
-        let data = read(mem, header, size as usize)?.split_off(HEADER_SIZE as usize);
+        // The property's whole structure, in one read.
+        let size = p.and_then(prop_size).unwrap_or(dw_size::<DiPropHeader>());
+        let raw = read(mem, header, size as usize)?;
         let d = self.dev_mut(id)?;
-        hr(d.set(p, t, &data))
+        hr(d.set(p, t, &raw))
     }
 }

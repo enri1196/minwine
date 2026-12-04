@@ -2,28 +2,53 @@
 //! and an A interface pointer, one reference count for both, IUnknown the
 //! W pointer, and QueryInterface answering only the object's own
 //! generation.
-//!
-//! Layout: the W vtable at 0 (the W pointer), the A vtable at 8 (the A
-//! pointer), the reference count at 16, the kind at 20, the state at 24
-//! (an IDirectInput object: 1 once initialized; a device: its host id, 0
-//! while uninitialized), the version at 28.
 
+use core::mem::{offset_of, size_of};
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use guest_common::field;
 use nt_types::window::dinput as sel;
 
 use crate::base::Guid;
 use crate::base::{self, E_NOINTERFACE, E_POINTER, S_OK, read_guid};
 use crate::guid;
 use crate::imports::HeapBlock;
-use crate::ptr::{self, read_u32, read_u64, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, write_u64};
 
-pub const VT_A: u64 = 8;
-const REFS: u64 = 16;
-const KIND: u64 = 20;
-pub const STATE: u64 = 24;
-pub const VERSION: u64 = 28;
-const SIZE: u64 = 32;
+nt_types::abi_struct! {
+    // Before: `VT_A` 8, `REFS` 16, `KIND` 20, `STATE` 24, `VERSION` 28 and
+    // `SIZE` 32.
+    #[layout(size = 32, no_padding)]
+    /// An object: a zeroed 32-byte process-heap block whose address plus 0
+    /// and plus 8 the program holds as its W and A interface pointers (the
+    /// head, in this order: [`split`] finds the object at `this - 8`).
+    /// Other threads and the program may hold it, so it is reached only
+    /// through `GuestPtr` projections; `refs` changes only atomically,
+    /// through its field's address.
+    #[repr(C)]
+    pub struct DiObject {
+        /// The W vtable (the W pointer).
+        pub vt_w: u64 = 0,
+        /// The A vtable (the A pointer).
+        pub vt_a: u64 = 8,
+        pub refs: u32 = 16,
+        /// The [`Kind`].
+        pub kind: u32 = 20,
+        /// An IDirectInput object: 1 once initialized; a device: its host
+        /// id, 0 while uninitialized.
+        pub state: u32 = 24,
+        /// The version it was created or initialized with.
+        pub version: u32 = 28,
+    }
+}
+
+/// The A pointer's offset in the head.
+const VT_A: u64 = offset_of!(DiObject, vt_a) as u64;
+
+/// Object `o`'s fields.
+fn at(o: u64) -> GuestPtr<DiObject> {
+    GuestPtr::new(o)
+}
 
 /// What an object is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,7 +119,7 @@ pub fn ready() -> bool {
 /// The object an interface pointer belongs to, and whether it is the W
 /// pointer.
 pub fn split(this: u64) -> (u64, bool) {
-    let vt = read_u64(this);
+    let vt = GuestPtr::<u64>::new(this).read();
     for k in KINDS {
         if vtables(k).1 == vt {
             return (this - VT_A, false);
@@ -104,54 +129,59 @@ pub fn split(this: u64) -> (u64, bool) {
 }
 
 pub fn kind(o: u64) -> Kind {
-    Kind::of(read_u32(o + KIND))
+    Kind::of(field!(at(o), DiObject.kind).read())
 }
 
 pub fn state(o: u64) -> u32 {
-    read_u32(o + STATE)
+    field!(at(o), DiObject.state).read()
 }
 
 pub fn set_state(o: u64, v: u32) {
-    write_u32(o + STATE, v);
+    field!(at(o), DiObject.state).write(v);
 }
 
 pub fn version(o: u64) -> u32 {
-    read_u32(o + VERSION)
+    field!(at(o), DiObject.version).read()
 }
 
 pub fn set_version(o: u64, v: u32) {
-    write_u32(o + VERSION, v);
+    field!(at(o), DiObject.version).write(v);
 }
 
 /// A new object with one reference; its W pointer, or 0 without memory.
 pub fn new(kind: Kind, state: u32, version: u32) -> u64 {
-    let Some(object) = HeapBlock::new_zeroed(SIZE) else {
+    let Some(object) = HeapBlock::new_zeroed(size_of::<DiObject>() as u64) else {
         return 0;
     };
-    let o = object.addr();
+    let o = at(object.addr());
     let (w, a) = vtables(kind);
-    write_u64(o, w);
-    write_u64(o + VT_A, a);
-    write_u32(o + REFS, 1);
-    write_u32(o + KIND, kind as u32);
-    write_u32(o + STATE, state);
-    write_u32(o + VERSION, version);
+    field!(o, DiObject.vt_w).write(w);
+    field!(o, DiObject.vt_a).write(a);
+    field!(o, DiObject.refs).write(1);
+    field!(o, DiObject.kind).write(kind as u32);
+    field!(o, DiObject.state).write(state);
+    field!(o, DiObject.version).write(version);
     base::counted(object)
 }
 
 /// The interface pointer of object `o`: W or A.
 pub fn pointer(o: u64, wide: bool) -> u64 {
-    if wide { o } else { o + VT_A }
+    if wide { field!(at(o), DiObject.vt_w).addr() } else { field!(at(o), DiObject.vt_a).addr() }
+}
+
+/// The reference count's address, for its atomic updates.
+fn refs(o: u64) -> u64 {
+    field!(at(o), DiObject.refs).addr()
 }
 
 pub fn add_ref(o: u64) -> u32 {
-    ptr::fetch_add_u32(o + REFS, 1).wrapping_add(1)
+    ptr::fetch_add_u32(refs(o), 1).wrapping_add(1)
 }
 
 /// Drop a reference; the last one frees the object, and a device's
 /// closes its host device (D460, D463: unacquired and freed).
 pub fn release(o: u64) -> u32 {
-    let n = ptr::fetch_add_u32(o + REFS, u32::MAX).wrapping_sub(1);
+    let n = ptr::fetch_add_u32(refs(o), u32::MAX).wrapping_sub(1);
     if n == 0 {
         let id = state(o);
         if kind(o).is_device() && id != 0 {

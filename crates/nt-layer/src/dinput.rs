@@ -25,8 +25,14 @@ pub use controllers::*;
 pub use objects::*;
 
 use crate::sync::{Engine, SyncBackend, SyncObject};
-use guest_mem::{GuestMemory, GuestMemoryExt};
+use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr, to_bytes};
+use nt_types::abi::{
+    DiDataFormat, DiDevCaps, DiDeviceInstanceA, DiDeviceInstanceW, DiDeviceObjectData, DiDeviceObjectInstanceA,
+    DiDeviceObjectInstanceW, DiObjectDataFormat, Plain,
+};
+pub use nt_types::window::dinput::MAX_RECORDS;
 use std::collections::VecDeque;
+use std::mem::size_of;
 
 // HRESULTs (digest 0).
 pub const S_OK: u32 = 0;
@@ -70,8 +76,6 @@ pub const DISCL_NOWINKEY: u32 = 0x10;
 // SetDataFormat (DIDATAFORMAT, DIOBJECTDATAFORMAT on x64).
 pub const DIDF_ABSAXIS: u32 = 1;
 pub const DIDF_RELAXIS: u32 = 2;
-pub const FORMAT_SIZE: u32 = 32;
-pub const FORMAT_OBJECT_SIZE: u32 = 24;
 /// The most format objects and data bytes minwine takes (its own bounds;
 /// the standard formats use 256 objects and 272 bytes): beyond them,
 /// E_INVALIDARG.
@@ -80,19 +84,10 @@ pub const MAX_DATA_SIZE: u32 = 0x10_0000;
 
 // GetDeviceData.
 pub const DIGDD_PEEK: u32 = 1;
-/// sizeof(DIDEVICEOBJECTDATA) on x64, and DIDEVICEOBJECTDATA_DX3's.
-pub const RECORD_SIZE: u32 = 24;
-pub const RECORD_SIZE_DX3: u32 = 16;
-/// The most records one device keeps, whatever BUFFERSIZE asks (minwine's
-/// bound on memory; a DLL's buffer for [`MAX_RECORDS`] records takes any
-/// answer).
-pub const MAX_RECORDS: u32 = 0x1_0000;
 
 // GetCapabilities.
 pub const DIDC_ATTACHED: u32 = 0x1;
 pub const DIDC_EMULATED: u32 = 0x4;
-pub const CAPS_DX3: u32 = 24;
-pub const CAPS: u32 = 44;
 
 // The DIPH_* ways of naming an object.
 pub const DIPH_DEVICE: u32 = 0;
@@ -133,16 +128,17 @@ fn write(mem: &dyn GuestMemory, at: u64, b: &[u8]) -> Result<(), Error> {
     mem.write(at, b).map_err(|_| Error::Fault)
 }
 
+fn read_pod<T: Plain>(mem: &dyn GuestMemory, at: u64) -> Result<T, Error> {
+    mem.read_pod(GuestPtr::new(at)).map_err(|_| Error::Fault)
+}
+
 fn read_guid(mem: &dyn GuestMemory, at: u64) -> Result<Guid, Error> {
-    Ok(read(mem, at, 16)?.try_into().expect("16 bytes"))
+    read_pod(mem, at)
 }
 
-fn u32_at(b: &[u8], i: usize) -> u32 {
-    u32::from_le_bytes(b[i..i + 4].try_into().expect("validated structure"))
-}
-
-fn u64_at(b: &[u8], i: usize) -> u64 {
-    u64::from_le_bytes(b[i..i + 8].try_into().expect("validated structure"))
+/// The size of structure `T`, as its `dwSize` holds it.
+const fn dw_size<T>() -> u32 {
+    size_of::<T>() as u32
 }
 
 /// What the process's windows say when the runtime asks (the model knows
@@ -234,14 +230,16 @@ pub struct Record {
 }
 
 impl Record {
+    /// The DIDEVICEOBJECTDATA, or its DirectX 3 form's first `size` bytes.
     fn bytes(&self, size: u32) -> Vec<u8> {
-        let mut b = Vec::with_capacity(size as usize);
-        for v in [self.ofs, self.data, self.time, self.sequence] {
-            b.extend_from_slice(&v.to_le_bytes());
-        }
-        if size == RECORD_SIZE {
-            b.extend_from_slice(&self.app_data.to_le_bytes());
-        }
+        let mut b = to_bytes(&DiDeviceObjectData {
+            ofs: self.ofs,
+            data: self.data,
+            time_stamp: self.time,
+            sequence: self.sequence,
+            app_data: self.app_data,
+        });
+        b.truncate(size as usize);
         b
     }
 }
@@ -573,15 +571,15 @@ impl DirectInput {
             .filter(|_| flags & DIEDFL_FORCEFEEDBACK == 0)
             .filter(|i| filter(i.kind))
             .collect();
-        let size = if wide { INSTANCE_W } else { INSTANCE_A } as usize;
+        let size = if wide { dw_size::<DiDeviceInstanceW>() } else { dw_size::<DiDeviceInstanceA>() };
         let take: Vec<u8> = list
             .iter()
             .skip(first as usize)
             .take(capacity as usize)
-            .flat_map(|i| instance_bytes(i, legacy, wide))
+            .flat_map(|i| instance_bytes(i, legacy, wide, size))
             .collect();
         if !take.is_empty() {
-            debug_assert_eq!(take.len() % size, 0);
+            debug_assert_eq!(take.len() % size as usize, 0);
             write(mem, out, &take)?;
         }
         with(S_OK, list.len() as u32)
@@ -617,7 +615,7 @@ impl DirectInput {
         }
         match self.find_path(mem, &read_guid(mem, class)?, name)? {
             Some(g) => {
-                write(mem, out, &g)?;
+                mem.write_pod(GuestPtr::new(out), &g).map_err(|_| Error::Fault)?;
                 hr(S_OK)
             }
             None => hr(DEVICENOTREG),
@@ -686,14 +684,15 @@ impl DirectInput {
     /// set (digest 5).
     pub fn info(&self, mem: &dyn GuestMemory, id: u64, wide: bool, size: u32, out: u64) -> Answer {
         let d = self.dev(id)?;
-        let ok = if wide { [INSTANCE_W, INSTANCE_W_DX3] } else { [INSTANCE_A, INSTANCE_A_DX3] };
+        let ok = if wide {
+            [dw_size::<DiDeviceInstanceW>(), DiDeviceInstanceW::DX3_SIZE as u32]
+        } else {
+            [dw_size::<DiDeviceInstanceA>(), DiDeviceInstanceA::DX3_SIZE as u32]
+        };
         if !ok.contains(&size) {
             return hr(E_INVALIDARG);
         }
-        let mut b = instance_bytes(&d.instance, d.legacy, wide);
-        b.truncate(size as usize);
-        b[..4].copy_from_slice(&size.to_le_bytes());
-        write(mem, out, &b)?;
+        write(mem, out, &instance_bytes(&d.instance, d.legacy, wide, size))?;
         hr(S_OK)
     }
 
@@ -702,7 +701,7 @@ impl DirectInput {
     /// (D462).
     pub fn caps(&self, mem: &dyn GuestMemory, id: u64, size: u32, out: u64) -> Answer {
         let d = self.dev(id)?;
-        if size != CAPS_DX3 && size != CAPS {
+        if size != DiDevCaps::DX3_SIZE as u32 && size != dw_size::<DiDevCaps>() {
             return hr(E_INVALIDARG);
         }
         let (axes, buttons, povs) = d.instance.counts();
@@ -711,8 +710,10 @@ impl DirectInput {
             Some(_) => 0,
             None => DIDC_ATTACHED | DIDC_EMULATED,
         };
-        let words = [size, flags, d.kind.dev_type(d.legacy), axes, buttons, povs, 0, 0, 0, 0, 0];
-        let b: Vec<u8> = words.iter().take(size as usize / 4).flat_map(|w| w.to_le_bytes()).collect();
+        let caps =
+            DiDevCaps { size, flags, dev_type: d.kind.dev_type(d.legacy), axes, buttons, povs, ..Default::default() };
+        let mut b = to_bytes(&caps);
+        b.truncate(size as usize);
         write(mem, out, &b)?;
         hr(S_OK)
     }
@@ -735,8 +736,13 @@ impl DirectInput {
             return hr(E_INVALIDARG);
         }
         let list: Vec<&Object> = d.objects.iter().filter(|o| object_filter(filter, o)).collect();
-        let b: Vec<u8> =
-            list.iter().skip(first as usize).take(capacity as usize).flat_map(|o| object_bytes(o, wide)).collect();
+        let size = if wide { dw_size::<DiDeviceObjectInstanceW>() } else { dw_size::<DiDeviceObjectInstanceA>() };
+        let b: Vec<u8> = list
+            .iter()
+            .skip(first as usize)
+            .take(capacity as usize)
+            .flat_map(|o| object_bytes(o, wide, size))
+            .collect();
         if !b.is_empty() {
             write(mem, out, &b)?;
         }
@@ -773,7 +779,11 @@ impl DirectInput {
         out: u64,
     ) -> Answer {
         let d = self.dev(id)?;
-        let ok = if wide { [OBJECT_W, OBJECT_W_DX3] } else { [OBJECT_A, OBJECT_A_DX3] };
+        let ok = if wide {
+            [dw_size::<DiDeviceObjectInstanceW>(), DiDeviceObjectInstanceW::DX3_SIZE as u32]
+        } else {
+            [dw_size::<DiDeviceObjectInstanceA>(), DiDeviceObjectInstanceA::DX3_SIZE as u32]
+        };
         if !ok.contains(&size) {
             return hr(E_INVALIDARG);
         }
@@ -781,10 +791,7 @@ impl DirectInput {
             Ok(o) => o,
             Err(code) => return hr(code),
         };
-        let mut b = object_bytes(&d.objects[o], wide);
-        b.truncate(size as usize);
-        b[..4].copy_from_slice(&size.to_le_bytes());
-        write(mem, out, &b)?;
+        write(mem, out, &object_bytes(&d.objects[o], wide, size))?;
         hr(S_OK)
     }
 
@@ -799,14 +806,13 @@ impl DirectInput {
         if at == 0 {
             return hr(E_POINTER);
         }
-        let h = read(mem, at, FORMAT_SIZE as usize)?;
-        let (size, obj_size, flags, data_size, count, array) =
-            (u32_at(&h, 0), u32_at(&h, 4), u32_at(&h, 8), u32_at(&h, 12), u32_at(&h, 16), u64_at(&h, 24));
+        let h: DiDataFormat = read_pod(mem, at)?;
+        let (flags, data_size, count, array) = (h.flags, h.data_size, h.num_objs, h.objects);
         if count > 0 && array == 0 {
             return hr(E_POINTER);
         }
-        if size != FORMAT_SIZE
-            || obj_size != FORMAT_OBJECT_SIZE
+        if h.size != dw_size::<DiDataFormat>()
+            || h.obj_size != dw_size::<DiObjectDataFormat>()
             || data_size % 4 != 0
             || !matches!(flags, 0 | DIDF_ABSAXIS | DIDF_RELAXIS)
             || count > MAX_FORMAT_OBJECTS
@@ -814,14 +820,17 @@ impl DirectInput {
         {
             return hr(E_INVALIDARG);
         }
-        let raw = if count > 0 { read(mem, array, (count * FORMAT_OBJECT_SIZE) as usize)? } else { Vec::new() };
+        // The object array in one read, then each object's GUID.
+        let raw =
+            if count > 0 { read(mem, array, (count * dw_size::<DiObjectDataFormat>()) as usize)? } else { Vec::new() };
         let mut wanted = Vec::with_capacity(count as usize);
-        for e in raw.as_chunks::<{ FORMAT_OBJECT_SIZE as usize }>().0 {
-            let g = match u64_at(e, 0) {
+        for e in raw.as_chunks::<{ size_of::<DiObjectDataFormat>() }>().0 {
+            let o = DiObjectDataFormat::read_from(e).expect("a whole DIOBJECTDATAFORMAT");
+            let g = match o.guid {
                 0 => None,
                 p => Some(read_guid(mem, p)?),
             };
-            wanted.push((g, u32_at(e, 8), u32_at(e, 12), u32_at(e, 16)));
+            wanted.push((g, o.ofs, o.ty, o.flags));
         }
         let Some(format) = match_format(&d.objects, data_size, &wanted) else { return hr(E_INVALIDARG) };
         let d = self.dev_mut(id)?;
@@ -985,12 +994,12 @@ impl DirectInput {
     /// to store back.
     pub fn data(&mut self, mem: &dyn GuestMemory, id: u64, size: u32, out: u64, count: u32, flags: u32) -> Answer {
         let d = self.dev_mut(id)?;
-        if d.legacy && size != RECORD_SIZE_DX3 {
+        if d.legacy && size != DiDeviceObjectData::DX3_SIZE as u32 {
             // A legacy device answers S_OK, writes nothing and leaves the
             // count (r3 `ld3-cb24-*`).
             return with(S_OK, count);
         }
-        if !d.legacy && size != RECORD_SIZE {
+        if !d.legacy && size != dw_size::<DiDeviceObjectData>() {
             return hr(E_INVALIDARG);
         }
         if d.dev.buffer_size == 0 {

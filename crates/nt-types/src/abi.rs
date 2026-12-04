@@ -32,6 +32,7 @@ use crate::layout::{ansi_string, io_status_block, object_attributes, unicode_str
 mod actctx;
 mod commctrl;
 mod console;
+mod dinput;
 mod except;
 mod file;
 mod gdi;
@@ -64,6 +65,11 @@ pub use commctrl::{
 pub use console::{
     CharInfo, ConsoleCursorInfo, ConsoleReadConsoleControl, ConsoleScreenBufferInfo, ConsoleScreenBufferInfoEx, Coord,
     InputRecord, KeyEventRecord, SmallRect,
+};
+pub use dinput::{
+    DiDataFormat, DiDevCaps, DiDeviceInstanceA, DiDeviceInstanceW, DiDeviceObjectData, DiDeviceObjectInstanceA,
+    DiDeviceObjectInstanceW, DiObjectDataFormat, DiPropDword, DiPropGuidAndPath, DiPropHeader, DiPropPointer,
+    DiPropRange, DiPropString,
 };
 pub use except::{
     Context, DispatcherContext, ExceptionRecord, JumpBuffer, KnonvolatileContextPointers, M128A, SetjmpFloat128,

@@ -162,10 +162,10 @@ impl<H: Host> Runtime<H> {
         match a[0] {
             sel::ENUM if a[3] != 0 => matches!(a[1] & 0xFF, 0 | 4),
             sel::ENUM => matches!(a[1], 0 | 4 | 0x14..=0x18),
-            sel::CREATE | sel::STATUS => guest_mem::GuestMemoryExt::read_vec(&*self.mem, a[1], 16)
-                .ok()
-                .and_then(|g| g.try_into().ok())
-                .is_some_and(|g: model::Guid| a[1] != 0 && model::system_instance(&g).is_none()),
+            sel::CREATE | sel::STATUS => {
+                guest_mem::GuestMemoryExt::read_pod(&*self.mem, guest_mem::GuestPtr::<model::Guid>::new(a[1]))
+                    .is_ok_and(|g| a[1] != 0 && model::system_instance(&g).is_none())
+            }
             sel::FIND => a[1] != 0,
             _ => false,
         }

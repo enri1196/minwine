@@ -1,16 +1,20 @@
 //! The interface and class identifiers DirectInput serves (Microsoft's
 //! `<dinput.h>` values, as the probe names them).
 
-use com::guid::of;
-
 use crate::base::Guid;
+
+/// A GUID from its parts.
+const fn of(d1: u32, d2: u16, d3: u16, d4: [u8; 8]) -> Guid {
+    Guid { data1: d1, data2: d2, data3: d3, data4: d4 }
+}
 
 const DI: [u8; 8] = [0xBF, 0xC7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00];
 const D7: [u8; 8] = [0x8E, 0x9D, 0x00, 0xC0, 0x4F, 0x68, 0x44, 0xAE];
 const D8: [u8; 8] = [0xAA, 0x99, 0x5D, 0x64, 0xED, 0x36, 0x97, 0x00];
 const DV8: [u8; 8] = [0xA4, 0x1B, 0x74, 0x8F, 0x73, 0xA3, 0x81, 0x79];
 
-pub use com::guid::{IID_ICLASSFACTORY, IID_IUNKNOWN};
+pub const IID_IUNKNOWN: Guid = Guid::from_bytes(com::guid::IID_IUNKNOWN);
+pub const IID_ICLASSFACTORY: Guid = Guid::from_bytes(com::guid::IID_ICLASSFACTORY);
 
 pub const CLSID_DIRECTINPUT: Guid = of(0x25E6_09E0, 0xB259, 0x11CF, DI);
 pub const CLSID_DIRECTINPUTDEVICE: Guid = of(0x25E6_09E1, 0xB259, 0x11CF, DI);

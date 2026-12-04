@@ -2,7 +2,10 @@
 //! `create8-*`, `dicreate-*`, `dicreateex-*`, `gco8-*`, `cf8-*`,
 //! `legacy-*`).
 
+use core::mem::size_of;
 use core::sync::atomic::{AtomicU64, Ordering};
+
+use guest_common::field;
 
 use crate::base::{
     self, CLASS_E_CLASSNOTAVAILABLE, CLASS_E_NOAGGREGATION, E_INVALIDARG, E_NOINTERFACE, E_OUTOFMEMORY, E_POINTER,
@@ -11,19 +14,34 @@ use crate::base::{
 use crate::guid::{IID_ICLASSFACTORY, IID_IUNKNOWN};
 use crate::imports::HeapBlock;
 use crate::obj::{self, Kind};
-use crate::ptr::{self, read_u32, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, write_u64};
 use crate::{device, di, f};
 
-/// A factory (heap): its vtable at 0, its reference count at 8, the kind
-/// it makes at 12.
-const REFS: u64 = 8;
-const KIND: u64 = 12;
-const SIZE: u64 = 16;
+nt_types::abi_struct! {
+    // Before: `REFS` 8, `KIND` 12 and `SIZE` 16.
+    #[layout(size = 16, no_padding)]
+    /// A class factory: a zeroed 16-byte process-heap block whose address
+    /// the program holds as its `IClassFactory`. Reached only through
+    /// `GuestPtr` projections; `refs` changes only atomically, through its
+    /// field's address.
+    #[repr(C)]
+    struct ClassFactory {
+        vtable: u64 = 0,
+        refs: u32 = 8,
+        /// The [`Kind`] it makes.
+        kind: u32 = 12,
+    }
+}
 
 static VTABLE: AtomicU64 = AtomicU64::new(0);
 
+/// Factory `f`'s fields (`this`, or a new block).
+fn at(f: u64) -> GuestPtr<ClassFactory> {
+    GuestPtr::new(f)
+}
+
 fn made_kind(f: u64) -> Kind {
-    match read_u32(f + KIND) {
+    match field!(at(f), ClassFactory.kind).read() {
         2 => Kind::Di,
         3 => Kind::Dev8,
         4 => Kind::Dev,
@@ -50,11 +68,11 @@ extern "system" fn cf_query_interface(this: u64, iid: u64, out: u64) -> u32 {
 }
 
 extern "system" fn cf_add_ref(this: u64) -> u32 {
-    ptr::fetch_add_u32(this + REFS, 1).wrapping_add(1)
+    ptr::fetch_add_u32(field!(at(this), ClassFactory.refs).addr(), 1).wrapping_add(1)
 }
 
 extern "system" fn cf_release(this: u64) -> u32 {
-    let n = ptr::fetch_add_u32(this + REFS, u32::MAX).wrapping_sub(1);
+    let n = ptr::fetch_add_u32(field!(at(this), ClassFactory.refs).addr(), u32::MAX).wrapping_sub(1);
     if n == 0 {
         base::free_object(this);
     }
@@ -128,14 +146,14 @@ pub fn get_class_object(clsid: u64, iid: u64, out: u64, classes: &[(Guid, Kind);
         write_u64(out, 0);
         return E_NOINTERFACE;
     }
-    let Some(factory) = HeapBlock::new_zeroed(SIZE) else {
+    let Some(factory) = HeapBlock::new_zeroed(size_of::<ClassFactory>() as u64) else {
         write_u64(out, 0);
         return E_OUTOFMEMORY;
     };
-    let f = factory.addr();
-    write_u64(f, VTABLE.load(Ordering::Acquire));
-    write_u32(f + REFS, 1);
-    write_u32(f + KIND, kind as u32);
+    let f = at(factory.addr());
+    field!(f, ClassFactory.vtable).write(VTABLE.load(Ordering::Acquire));
+    field!(f, ClassFactory.refs).write(1);
+    field!(f, ClassFactory.kind).write(kind as u32);
     write_u64(out, base::counted(factory));
     S_OK
 }
