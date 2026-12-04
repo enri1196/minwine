@@ -222,25 +222,22 @@ const LMEM_MODIFY: u32 = 0x80;
 const LMEM_INVALID_HANDLE: u32 = 0x8000;
 const LMEM_LOCKCOUNT: u32 = 0xFF;
 
-/// A moveable block is a process-heap block with this prefix: the magic,
-/// then the lock count. Its handle (and address) is just after it. Fixed
-/// blocks are plain process-heap blocks, as on Windows. The prefix is part
-/// of a block a program can see (`HeapSize`, a heap walk: D688 rule 3) and
-/// `classify` finds it by address, so it stays an in-heap layout reached
-/// by field projections, not an owner.
-#[repr(C)]
-struct MoveablePrefix {
-    magic: u64,
-    locks: u32,
-    /// Zero, written with `locks` as one 8-byte word was.
-    _pad: u32,
+nt_types::abi_struct! {
+    #[layout(size = 16, no_padding)]
+    /// A moveable block is a process-heap block with this prefix: the magic,
+    /// then the lock count. Its handle (and address) is just after it. Fixed
+    /// blocks are plain process-heap blocks, as on Windows. The prefix is part
+    /// of a block a program can see (`HeapSize`, a heap walk: D688 rule 3) and
+    /// `classify` finds it by address, so it stays an in-heap layout reached
+    /// by field projections, not an owner.
+    #[repr(C)]
+    struct MoveablePrefix {
+        magic: u64 = 0,
+        locks: u32 = 8,
+        /// Zero, written with `locks` as one 8-byte word was.
+        _pad: u32 = 12,
+    }
 }
-
-nt_types::assert_layout!(MoveablePrefix, size = 16, no_padding, {
-    magic: 0,
-    locks: 8,
-    _pad: 12,
-});
 
 const PREFIX: u64 = size_of::<MoveablePrefix>() as u64;
 const MOVEABLE_MAGIC: u64 = 0x4D57_4C4D_4F56_4531; // "MWLMOVE1"

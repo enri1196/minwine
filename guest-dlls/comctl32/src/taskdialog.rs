@@ -143,57 +143,41 @@ const COMMON: [(u32, u32, &str); 6] = [
     (0x20, 8, "&Close"),
 ];
 
-/// The dialog's state, on TaskDialogIndirect's stack, in 8-byte words as
-/// before; the dialog procedure reaches it through DWLP_USER. It is reached
-/// through `GuestPtr` projections and each field is read again where it is
-/// used (D688 rule 1): the program's callback runs while the dialog does,
-/// and the TDM_* messages it sends back change the state.
-#[repr(C)]
-struct TaskState {
-    /// The program's TASKDIALOGCONFIG.
-    config: u64,
-    flags: u64,
-    /// Push buttons: count, and a block of [`ButtonEntry`]s.
-    buttons: u64,
-    button_list: u64,
-    /// Radio buttons: count, and a block of their ids (`u64`s).
-    radios: u64,
-    radio_list: u64,
-    radio: u64,
-    verify: u64,
-    result: u64,
-    start: u64,
-    font: u64,
-    cancel: u64,
-    icon: u64,
-    /// The default push button's index.
-    default_button: u64,
-    has_verify: u64,
-    ended: u64,
+nt_types::abi_struct! {
+    // Before: words `S_CONFIG` 0, `S_FLAGS` 1, `S_BUTTONS` 2, `S_BUTTON_LIST`
+    // 3, `S_RADIOS` 4, `S_RADIO_LIST` 5, `S_RADIO` 6, `S_VERIFY` 7, `S_RESULT`
+    // 8, `S_START` 9, `S_FONT` 10, `S_CANCEL` 11, `S_ICON` 12, `S_DEFAULT` 13,
+    // `S_HAS_VERIFY` 14, `S_ENDED` 15 and `STATE_WORDS` 16.
+    #[layout(size = 128, no_padding)]
+    /// The dialog's state, on TaskDialogIndirect's stack, in 8-byte words as
+    /// before; the dialog procedure reaches it through DWLP_USER. It is reached
+    /// through `GuestPtr` projections and each field is read again where it is
+    /// used (D688 rule 1): the program's callback runs while the dialog does,
+    /// and the TDM_* messages it sends back change the state.
+    #[repr(C)]
+    struct TaskState {
+        /// The program's TASKDIALOGCONFIG.
+        config: u64 = 0,
+        flags: u64 = 8,
+        /// Push buttons: count, and a block of [`ButtonEntry`]s.
+        buttons: u64 = 16,
+        button_list: u64 = 24,
+        /// Radio buttons: count, and a block of their ids (`u64`s).
+        radios: u64 = 32,
+        radio_list: u64 = 40,
+        radio: u64 = 48,
+        verify: u64 = 56,
+        result: u64 = 64,
+        start: u64 = 72,
+        font: u64 = 80,
+        cancel: u64 = 88,
+        icon: u64 = 96,
+        /// The default push button's index.
+        default_button: u64 = 104,
+        has_verify: u64 = 112,
+        ended: u64 = 120,
+    }
 }
-
-// Before: words `S_CONFIG` 0, `S_FLAGS` 1, `S_BUTTONS` 2, `S_BUTTON_LIST`
-// 3, `S_RADIOS` 4, `S_RADIO_LIST` 5, `S_RADIO` 6, `S_VERIFY` 7, `S_RESULT`
-// 8, `S_START` 9, `S_FONT` 10, `S_CANCEL` 11, `S_ICON` 12, `S_DEFAULT` 13,
-// `S_HAS_VERIFY` 14, `S_ENDED` 15 and `STATE_WORDS` 16.
-nt_types::assert_layout!(TaskState, size = 128, no_padding, {
-    config: 0,
-    flags: 8,
-    buttons: 16,
-    button_list: 24,
-    radios: 32,
-    radio_list: 40,
-    radio: 48,
-    verify: 56,
-    result: 64,
-    start: 72,
-    font: 80,
-    cancel: 88,
-    icon: 96,
-    default_button: 104,
-    has_verify: 112,
-    ended: 120,
-});
 
 type St = GuestPtr<TaskState>;
 
@@ -214,21 +198,22 @@ macro_rules! set {
     }};
 }
 
-/// A push button of the dialog (24 bytes): an item of the button list,
-/// comctl32's own block.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub(crate) struct ButtonEntry {
-    /// The id the dialog ends with.
-    id: u64,
-    /// The label (the program's string, a string resource or ours).
-    text: u64,
-    /// The label's length.
-    len: u64,
+nt_types::abi_struct! {
+    // Before: (id, label pointer, label length) as three words, stride 24.
+    #[layout(size = 24, no_padding)]
+    /// A push button of the dialog (24 bytes): an item of the button list,
+    /// comctl32's own block.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub(crate) struct ButtonEntry {
+        /// The id the dialog ends with.
+        id: u64 = 0,
+        /// The label (the program's string, a string resource or ours).
+        text: u64 = 8,
+        /// The label's length.
+        len: u64 = 16,
+    }
 }
-
-// Before: (id, label pointer, label length) as three words, stride 24.
-nt_types::assert_layout!(ButtonEntry, size = 24, no_padding, { id: 0, text: 8, len: 16 });
 
 /// Entry `i` of the button list at `list`.
 fn entry(list: u64, i: u64) -> GuestPtr<ButtonEntry> {

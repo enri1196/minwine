@@ -395,7 +395,7 @@ impl InputRecord {
 // the struct and the data after it).
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding)]
+    #[layout(size = 24, no_padding, plain)]
     /// [`input_op::READ`]'s header, then `initial` UTF-16 units. Written by
     /// kernelbase `read_console`; read by nt-layer `console/input.rs`
     /// `read`. Before: `read_header` (0, 4, 8, 16, size 24) and the
@@ -418,7 +418,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding)]
+    #[layout(size = 16, no_padding, plain)]
     /// [`input_op::READ_INPUT`]'s input. Written by kernelbase
     /// `input_records` (before: a `[u64; 2]`, `flags` zero-extended over the
     /// reserved word); read by nt-layer `console/input.rs` `read_input`.
@@ -437,7 +437,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 4, no_padding)]
+    #[layout(size = 4, no_padding, plain)]
     /// [`input_op::WRITE_INPUT`]'s header, then whole `INPUT_RECORD`s.
     /// Written by kernelbase `write_input` (the records at `+ 4` before);
     /// read by nt-layer `console/input.rs` `write_input`.
@@ -450,7 +450,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 12, no_padding)]
+    #[layout(size = 12, no_padding, plain)]
     /// [`output_op::READ_CHARS`]'s input. Written by kernelbase
     /// `read_output` (a `[u32; 3]` before); read by nt-layer
     /// `console/output.rs` `request` (0, 4, 8).
@@ -465,7 +465,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 8, no_padding)]
+    #[layout(size = 8, no_padding, plain)]
     /// [`output_op::READ_ATTRS`]'s input: [`ReadCharsRequest`] without
     /// `flags`. Written by kernelbase `read_output` (the first 8 bytes of
     /// its `[u32; 3]` before); read by nt-layer `console/output.rs`
@@ -479,7 +479,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 8, no_padding)]
+    #[layout(size = 8, no_padding, plain)]
     /// [`output_op::WRITE_CHARS`]'s header, then the units (W) or bytes
     /// (A). [`output_op::WRITE_ATTRS`]'s header is a bare [`Coord`], then
     /// the `u16` attributes. Written by kernelbase `write_output` (`head` 8
@@ -494,7 +494,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding)]
+    #[layout(size = 16, no_padding, plain)]
     /// [`output_op::FILL`]'s input. Written by kernelbase `fill_output` (a
     /// `[u32; 4]` before); read by nt-layer `console/output.rs` `request`
     /// (0, 4, 8, 12).
@@ -511,7 +511,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 12, no_padding)]
+    #[layout(size = 12, no_padding, plain)]
     /// [`output_op::READ_RECT`]'s input, and [`output_op::WRITE_RECT`]'s
     /// header, then the region's `CHAR_INFO`s row by row. Both replies are
     /// the region clipped to the buffer (a `SMALL_RECT`), READ_RECT's then
@@ -528,7 +528,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 32, no_padding)]
+    #[layout(size = 32, no_padding, plain)]
     /// [`output_op::SCROLL`]'s input. Written by kernelbase `scroll` (a
     /// `[u32; 8]` before); read by nt-layer `console/output.rs` `request`
     /// (0, 8, 12, 20, 24, 26, 28).
@@ -547,7 +547,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 12, no_padding)]
+    #[layout(size = 12, no_padding, plain)]
     /// [`output_op::CREATE_SCREEN_BUFFER`]'s input; the reply is the new
     /// handle (`u64`). Written by kernelbase `CreateConsoleScreenBuffer` (a
     /// `[u32; 3]` before); read by nt-layer `console/output.rs`
@@ -565,7 +565,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 8, no_padding)]
+    #[layout(size = 8, no_padding, plain)]
     /// [`op::SET_CP`]'s input. Written by kernelbase `set_cp`; read by
     /// nt-layer `console.rs` `request`.
     #[repr(C)]
@@ -578,7 +578,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 12, no_padding)]
+    #[layout(size = 12, no_padding, plain)]
     /// [`op::SET_WINDOW_INFO`]'s input. Written by kernelbase
     /// `SetConsoleWindowInfo` (the rect as two `u32` halves before); read
     /// by nt-layer `console.rs` `request` (0, 4, 8).
@@ -592,7 +592,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 8, no_padding)]
+    #[layout(size = 8, no_padding, plain)]
     /// [`ctrl_op::GENERATE`]'s input. Written by kernelbase
     /// `GenerateConsoleCtrlEvent`; read by nt-layer `console.rs` `request`.
     #[repr(C)]
@@ -604,7 +604,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 8, no_padding)]
+    #[layout(size = 8, no_padding, plain)]
     /// [`alloc_op::ALLOC`]'s input; the reply is an [`AllocReply`]. Written
     /// by kernelbase `alloc`; read by nt-layer `console.rs` `request`
     /// (`two_u32` before).
@@ -619,7 +619,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 8, no_padding)]
+    #[layout(size = 8, no_padding, plain)]
     /// [`alloc_op::ATTACH`]'s input; the reply is an [`AllocReply`] (result
     /// 0). Written by kernelbase `AttachConsole`; read by nt-layer
     /// `console.rs` `request` (`two_u32` before).
@@ -634,7 +634,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 32, no_padding)]
+    #[layout(size = 32, no_padding, plain)]
     /// [`alloc_op::ALLOC`]'s and [`alloc_op::ATTACH`]'s reply. Written by
     /// nt-layer `console.rs` `handles_reply`; read by kernelbase `alloc` and
     /// `AttachConsole` (a `[u64; 4]` before: the result in the low half of
@@ -653,7 +653,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding)]
+    #[layout(size = 24, no_padding, plain)]
     /// [`alloc_op::CREATE_PSEUDO`]'s input; the reply is the `HPCON`
     /// (`u64`). Written by kernelbase `CreatePseudoConsole` (a `[u64; 3]`
     /// before, the size and flags packed in the first); read by nt-layer
@@ -672,7 +672,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 12, no_padding)]
+    #[layout(size = 12, no_padding, plain)]
     /// [`alloc_op::RESIZE_PSEUDO`]'s input: 12 bytes, which the host checks
     /// exactly, so packed to 4 (a `u64` then a `COORD` is 16 bytes
     /// unpacked). Written by kernelbase `ResizePseudoConsole` (the first 12
@@ -687,7 +687,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 8, no_padding)]
+    #[layout(size = 8, no_padding, plain)]
     /// [`alloc_op::CLOSE_PSEUDO`]'s input. Written by kernelbase
     /// `ClosePseudoConsole`; read by nt-layer `console/pseudo.rs` `request`.
     #[repr(C)]

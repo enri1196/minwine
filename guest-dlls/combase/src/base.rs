@@ -96,45 +96,36 @@ pub fn failed(hr: u32) -> bool {
 
 // ------------------------------------------------------------ thread state
 
-/// Each thread's state: a zeroed 48-byte process-heap block found through
-/// a TLS slot, which only its own thread uses. It is reached through
-/// `GuestPtr` projections ([`ts`], [`ts_get`], [`ts_set`]), never a Rust
-/// reference: the program's code runs between its uses.
-#[repr(C)]
-pub struct ThreadState {
-    /// Apartment index + 1, 0 for none.
-    pub apt: u64,
-    /// `CoInitialize(Ex)` count.
-    pub init: u32,
-    pub _pad0: u32,
-    /// The thread's error object (`SetErrorInfo`).
-    pub errinfo: u64,
-    /// `CoSetCancelObject`'s object.
-    pub cancel: u64,
-    /// The calling thread of the incoming call this thread runs (0 for none
-    /// or an MTA caller).
-    pub caller: u32,
-    /// 1 on combase's MTA worker threads.
-    pub worker: u32,
-    /// 1 on minwine's own DLL worker threads (`minwine_com_internal_thread`,
-    /// D561): their MTA membership is not the program's.
-    pub internal: u32,
-    pub _pad1: u32,
+nt_types::abi_struct! {
+    // Before: `ts::APT` 0, `INIT` 8, `ERRINFO` 16, `CANCEL` 24, `CALLER` 32,
+    // `WORKER` 36, `INTERNAL` 40 and `SIZE` 48.
+    #[layout(size = 48, no_padding)]
+    /// Each thread's state: a zeroed 48-byte process-heap block found through
+    /// a TLS slot, which only its own thread uses. It is reached through
+    /// `GuestPtr` projections ([`ts`], [`ts_get`], [`ts_set`]), never a Rust
+    /// reference: the program's code runs between its uses.
+    #[repr(C)]
+    pub struct ThreadState {
+        /// Apartment index + 1, 0 for none.
+        pub apt: u64 = 0,
+        /// `CoInitialize(Ex)` count.
+        pub init: u32 = 8,
+        pub _pad0: u32 = 12,
+        /// The thread's error object (`SetErrorInfo`).
+        pub errinfo: u64 = 16,
+        /// `CoSetCancelObject`'s object.
+        pub cancel: u64 = 24,
+        /// The calling thread of the incoming call this thread runs (0 for none
+        /// or an MTA caller).
+        pub caller: u32 = 32,
+        /// 1 on combase's MTA worker threads.
+        pub worker: u32 = 36,
+        /// 1 on minwine's own DLL worker threads (`minwine_com_internal_thread`,
+        /// D561): their MTA membership is not the program's.
+        pub internal: u32 = 40,
+        pub _pad1: u32 = 44,
+    }
 }
-
-// Before: `ts::APT` 0, `INIT` 8, `ERRINFO` 16, `CANCEL` 24, `CALLER` 32,
-// `WORKER` 36, `INTERNAL` 40 and `SIZE` 48.
-nt_types::assert_layout!(ThreadState, size = 48, no_padding, {
-    apt: 0,
-    init: 8,
-    _pad0: 12,
-    errinfo: 16,
-    cancel: 24,
-    caller: 32,
-    worker: 36,
-    internal: 40,
-    _pad1: 44,
-});
 
 /// [`ThreadState`]'s fields, as the projections [`ts_get`] and [`ts_set`]
 /// take.

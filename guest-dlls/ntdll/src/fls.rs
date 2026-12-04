@@ -22,18 +22,17 @@ use crate::sync;
 /// `FLS_MAXIMUM_AVAILABLE` (10.0.19045).
 pub const FLS_SLOTS: usize = 4080;
 
-/// A thread's values, one per index: a process-heap block (made zeroed)
-/// behind `TEB.FlsData`, whose size a program can see in a heap walk
-/// (D688 rule 3). `RtlFlsFree` clears an index in every thread's array, so
-/// it is reached only through element projections (D688 rule 1).
-#[repr(C)]
-struct FlsArray {
-    values: [u64; FLS_SLOTS],
+nt_types::abi_struct! {
+    #[layout(size = 32640, no_padding)]
+    /// A thread's values, one per index: a process-heap block (made zeroed)
+    /// behind `TEB.FlsData`, whose size a program can see in a heap walk
+    /// (D688 rule 3). `RtlFlsFree` clears an index in every thread's array, so
+    /// it is reached only through element projections (D688 rule 1).
+    #[repr(C)]
+    struct FlsArray {
+        values: [u64; FLS_SLOTS] = 0,
+    }
 }
-
-nt_types::assert_layout!(FlsArray, size = 32640, no_padding, {
-    values: 0,
-});
 
 /// The values of the array at `d` (a thread's `FlsData`).
 fn values(d: u64) -> GuestSlice<u64> {

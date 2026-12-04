@@ -145,100 +145,69 @@ const HINST_COMMCTRL: u64 = u64::MAX;
 const TBNF_IMAGE: u32 = 0x1;
 const TBNF_DI_SETITEM: u32 = 0x1000_0000;
 
-/// The toolbar's block (`ctl.rs`): [`ControlCommon`], then the toolbar's
-/// own fields in 8-byte slots as before. A program can reach it through
-/// the window's extra bytes, so its size stays (D688 rule 3). It is
-/// reached through `GuestPtr` projections and each field is read again
-/// where it is used (D688 rule 1): the notifications and NM_CUSTOMDRAW go
-/// to the parent, which may send messages back or destroy the toolbar.
-#[repr(C)]
-struct Toolbar {
-    common: ControlCommon,
-    /// The buttons ([`Button`]).
-    buttons: ItemSlots,
-    /// TB_ADDSTRING's strings: heap copies ([`ctl::dup`]).
-    strings: ItemSlots,
-    /// The tooltip's tools: their command ids.
-    tools: ItemSlots,
-    btn_size: u64,
-    bmp_size: u64,
-    padding: u64,
-    ex_style: u64,
-    il: u64,
-    il_hot: u64,
-    il_dis: u64,
-    il_pressed: u64,
-    /// The image list TB_ADDBITMAP made (destroyed with the toolbar).
-    il_own: u64,
-    tip: u64,
-    own_tip: u64,
-    /// The hot button as i64 (-1: none).
-    hot: u64,
-    /// The button the left button went down on, index + 1, and whether its
-    /// arrow part.
-    pressed: u64,
-    arrow: u64,
-    indent: u64,
-    spacing: u64,
-    rows: u64,
-    /// TB_BUTTONSTRUCTSIZE (0: TBBUTTON's).
-    button_struct: u64,
-    /// TB_SETMAXTEXTROWS + 1 (0: the default, one row).
-    text_rows: u64,
-    /// TB_SETDRAWTEXTFLAGS: the mask in the high half, the flags in the low.
-    dt_flags: u64,
-    anchor: u64,
-    insert_mark: u64,
-    insert_clr: u64,
-    button_width: u64,
-    bar_pad: u64,
-    noted: u64,
-    /// TB_AUTOSIZE is under way (its own WM_SIZE does not size again).
-    sizing: u64,
+nt_types::abi_struct! {
+    // Before, in slots after `S_FIRST` 4: `BUTTONS` + 0, `STRINGS` + 3 and
+    // `TOOLS` + 6 (3 slots each), `S_BTNSIZE` + 9, `S_BMPSIZE` + 10,
+    // `S_PADDING` + 11, `S_EXSTYLE` + 12, `S_IL` + 13, `S_IL_HOT` + 14,
+    // `S_IL_DIS` + 15, `S_IL_PRESSED` + 16, `S_IL_OWN` + 17, `S_TIP` + 18,
+    // `S_OWN_TIP` + 19, `S_HOT` + 20, `S_PRESSED` + 21, `S_ARROW` + 22,
+    // `S_INDENT` + 23, `S_SPACING` + 24, `S_ROWS` + 25, `S_STRUCT` + 26,
+    // `S_TEXTROWS` + 27, `S_DTFLAGS` + 28, `S_ANCHOR` + 29, `S_INSERTMARK` +
+    // 30, `S_INSERTCLR` + 31, `S_BUTTONWIDTH` + 32, `S_BARPAD` + 33,
+    // `S_NOTED` + 34, `S_SIZING` + 35 and `SLOTS` + 36.
+    #[layout(size = 320, no_padding)]
+    /// The toolbar's block (`ctl.rs`): [`ControlCommon`], then the toolbar's
+    /// own fields in 8-byte slots as before. A program can reach it through
+    /// the window's extra bytes, so its size stays (D688 rule 3). It is
+    /// reached through `GuestPtr` projections and each field is read again
+    /// where it is used (D688 rule 1): the notifications and NM_CUSTOMDRAW go
+    /// to the parent, which may send messages back or destroy the toolbar.
+    #[repr(C)]
+    struct Toolbar {
+        common: ControlCommon = 0,
+        /// The buttons ([`Button`]).
+        buttons: ItemSlots = 32,
+        /// TB_ADDSTRING's strings: heap copies ([`ctl::dup`]).
+        strings: ItemSlots = 56,
+        /// The tooltip's tools: their command ids.
+        tools: ItemSlots = 80,
+        btn_size: u64 = 104,
+        bmp_size: u64 = 112,
+        padding: u64 = 120,
+        ex_style: u64 = 128,
+        il: u64 = 136,
+        il_hot: u64 = 144,
+        il_dis: u64 = 152,
+        il_pressed: u64 = 160,
+        /// The image list TB_ADDBITMAP made (destroyed with the toolbar).
+        il_own: u64 = 168,
+        tip: u64 = 176,
+        own_tip: u64 = 184,
+        /// The hot button as i64 (-1: none).
+        hot: u64 = 192,
+        /// The button the left button went down on, index + 1, and whether its
+        /// arrow part.
+        pressed: u64 = 200,
+        arrow: u64 = 208,
+        indent: u64 = 216,
+        spacing: u64 = 224,
+        rows: u64 = 232,
+        /// TB_BUTTONSTRUCTSIZE (0: TBBUTTON's).
+        button_struct: u64 = 240,
+        /// TB_SETMAXTEXTROWS + 1 (0: the default, one row).
+        text_rows: u64 = 248,
+        /// TB_SETDRAWTEXTFLAGS: the mask in the high half, the flags in the low.
+        dt_flags: u64 = 256,
+        anchor: u64 = 264,
+        insert_mark: u64 = 272,
+        insert_clr: u64 = 280,
+        button_width: u64 = 288,
+        bar_pad: u64 = 296,
+        noted: u64 = 304,
+        /// TB_AUTOSIZE is under way (its own WM_SIZE does not size again).
+        sizing: u64 = 312,
+    }
 }
-
-// Before, in slots after `S_FIRST` 4: `BUTTONS` + 0, `STRINGS` + 3 and
-// `TOOLS` + 6 (3 slots each), `S_BTNSIZE` + 9, `S_BMPSIZE` + 10,
-// `S_PADDING` + 11, `S_EXSTYLE` + 12, `S_IL` + 13, `S_IL_HOT` + 14,
-// `S_IL_DIS` + 15, `S_IL_PRESSED` + 16, `S_IL_OWN` + 17, `S_TIP` + 18,
-// `S_OWN_TIP` + 19, `S_HOT` + 20, `S_PRESSED` + 21, `S_ARROW` + 22,
-// `S_INDENT` + 23, `S_SPACING` + 24, `S_ROWS` + 25, `S_STRUCT` + 26,
-// `S_TEXTROWS` + 27, `S_DTFLAGS` + 28, `S_ANCHOR` + 29, `S_INSERTMARK` +
-// 30, `S_INSERTCLR` + 31, `S_BUTTONWIDTH` + 32, `S_BARPAD` + 33,
-// `S_NOTED` + 34, `S_SIZING` + 35 and `SLOTS` + 36.
-nt_types::assert_layout!(Toolbar, size = 320, no_padding, {
-    common: 0,
-    buttons: 32,
-    strings: 56,
-    tools: 80,
-    btn_size: 104,
-    bmp_size: 112,
-    padding: 120,
-    ex_style: 128,
-    il: 136,
-    il_hot: 144,
-    il_dis: 152,
-    il_pressed: 160,
-    il_own: 168,
-    tip: 176,
-    own_tip: 184,
-    hot: 192,
-    pressed: 200,
-    arrow: 208,
-    indent: 216,
-    spacing: 224,
-    rows: 232,
-    button_struct: 240,
-    text_rows: 248,
-    dt_flags: 256,
-    anchor: 264,
-    insert_mark: 272,
-    insert_clr: 280,
-    button_width: 288,
-    bar_pad: 296,
-    noted: 304,
-    sizing: 312,
-});
 
 type Block = GuestPtr<Toolbar>;
 
@@ -274,52 +243,41 @@ fn set_at(b: Block, f: GuestPtr<u64>, v: u64) {
     }
 }
 
-/// A button (64 bytes): an item of the buttons' items block, which is
-/// comctl32's own. Its first 32 bytes are TBBUTTON's layout, of which the
-/// reserved bytes are never written (zero); [`tbbutton`] gives a program
-/// the TBBUTTON with them zero, as before.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub(crate) struct Button {
-    /// iBitmap.
-    bitmap: i32,
-    /// idCommand.
-    id: u32,
-    /// TBSTATE_*.
-    state: u8,
-    /// BTNS_*.
-    style: u8,
-    /// Never written: zero.
-    _reserved: [u8; 6],
-    /// dwData.
-    data: u64,
-    /// iString as given: a string pool index, or a string ([`Button::text`]
-    /// keeps a copy).
-    string: u64,
-    /// The button's own text (a copy), else 0 and the string pool's.
-    text: u64,
-    /// TBBUTTONINFO's cx (0: none).
-    cx: u32,
-    rect: abi::Rect,
-    /// Never written: zero.
-    _pad: u32,
+nt_types::abi_struct! {
+    // Before: `B_BITMAP` 0, `B_ID` 4, `B_STATE` 8, `B_STYLE` 9, `B_DATA` 16,
+    // `B_STRING` 24, `B_TEXT` 32, `B_CX` 40, `B_RECT` 44 and `BUTTON` 64.
+    #[layout(size = 64, no_padding)]
+    /// A button (64 bytes): an item of the buttons' items block, which is
+    /// comctl32's own. Its first 32 bytes are TBBUTTON's layout, of which the
+    /// reserved bytes are never written (zero); [`tbbutton`] gives a program
+    /// the TBBUTTON with them zero, as before.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub(crate) struct Button {
+        /// iBitmap.
+        bitmap: i32 = 0,
+        /// idCommand.
+        id: u32 = 4,
+        /// TBSTATE_*.
+        state: u8 = 8,
+        /// BTNS_*.
+        style: u8 = 9,
+        /// Never written: zero.
+        _reserved: [u8; 6] = 10,
+        /// dwData.
+        data: u64 = 16,
+        /// iString as given: a string pool index, or a string ([`Button::text`]
+        /// keeps a copy).
+        string: u64 = 24,
+        /// The button's own text (a copy), else 0 and the string pool's.
+        text: u64 = 32,
+        /// TBBUTTONINFO's cx (0: none).
+        cx: u32 = 40,
+        rect: abi::Rect = 44,
+        /// Never written: zero.
+        _pad: u32 = 60,
+    }
 }
-
-// Before: `B_BITMAP` 0, `B_ID` 4, `B_STATE` 8, `B_STYLE` 9, `B_DATA` 16,
-// `B_STRING` 24, `B_TEXT` 32, `B_CX` 40, `B_RECT` 44 and `BUTTON` 64.
-nt_types::assert_layout!(Button, size = 64, no_padding, {
-    bitmap: 0,
-    id: 4,
-    state: 8,
-    style: 9,
-    _reserved: 10,
-    data: 16,
-    string: 24,
-    text: 32,
-    cx: 40,
-    rect: 44,
-    _pad: 60,
-});
 
 type At = GuestPtr<Button>;
 

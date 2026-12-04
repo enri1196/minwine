@@ -29,54 +29,48 @@ use nt_types::layout::{peb as p, teb as t};
 use crate::heap::{HeapBlock, HeapCopy, ProcessHeap};
 use crate::ptr::{self, GuestPtr, GuestSlice, read_u32, read_u64, write_u64};
 
-/// A context object (D689 §1): minwine's own, 40 bytes on the process
-/// heap, a size a program can see in a heap walk (D688 rule 3). Its handle
-/// is its address (rule 4), and validation reads `magic` first.
-#[repr(C)]
-pub(crate) struct ActCtxObject {
-    /// [`MAGIC`] while the object lives; cleared first when it is freed.
-    magic: u32,
-    /// [`ZOMBIE`], [`STATIC`].
-    flags: u32,
-    /// The references, changed only atomically (D689 §2).
-    refs: u32,
-    _pad: u32,
-    /// The compiled context and its checked length.
-    blob: u64,
-    len: u64,
-    /// Nonzero when the blob is the object's own copy, freed with it.
-    owned: u64,
+nt_types::abi_struct! {
+    #[layout(size = 40, no_padding)]
+    /// A context object (D689 §1): minwine's own, 40 bytes on the process
+    /// heap, a size a program can see in a heap walk (D688 rule 3). Its handle
+    /// is its address (rule 4), and validation reads `magic` first.
+    #[repr(C)]
+    pub(crate) struct ActCtxObject {
+        /// [`MAGIC`] while the object lives; cleared first when it is freed.
+        magic: u32 = 0,
+        /// [`ZOMBIE`], [`STATIC`].
+        flags: u32 = 4,
+        /// The references, changed only atomically (D689 §2).
+        refs: u32 = 8,
+        _pad: u32 = 12,
+        /// The compiled context and its checked length.
+        blob: u64 = 16,
+        len: u64 = 24,
+        /// Nonzero when the blob is the object's own copy, freed with it.
+        owned: u64 = 32,
+    }
 }
-
-nt_types::assert_layout!(ActCtxObject, size = 40, no_padding, {
-    magic: 0,
-    flags: 4,
-    refs: 8,
-    _pad: 12,
-    blob: 16,
-    len: 24,
-    owned: 32,
-});
 
 const MAGIC: u32 = u32::from_le_bytes(*b"mwCX");
 const ZOMBIE: u32 = 1;
 /// The process and system defaults: never freed.
 const STATIC: u32 = 2;
 
-/// minwine's frame block (D689 §1): Windows' `RTL_ACTIVATION_CONTEXT_STACK_FRAME`
-/// (D683 item 8), which a program reaches through
-/// `TEB.ActivationContextStackPointer`, then the cookie the push returned
-/// for it, at 0x18 where Windows keeps the frame's cookie too (D684). A
-/// `Box<Frame, ProcessHeap>` while it is off a stack ([`OwnedFrame`]); its
-/// address while it is on one ([`FramePtr`]).
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct Frame {
-    frame: RtlActivationContextStackFrame,
-    cookie: u64,
+nt_types::abi_struct! {
+    #[layout(size = 0x20, no_padding)]
+    /// minwine's frame block (D689 §1): Windows' `RTL_ACTIVATION_CONTEXT_STACK_FRAME`
+    /// (D683 item 8), which a program reaches through
+    /// `TEB.ActivationContextStackPointer`, then the cookie the push returned
+    /// for it, at 0x18 where Windows keeps the frame's cookie too (D684). A
+    /// `Box<Frame, ProcessHeap>` while it is off a stack ([`OwnedFrame`]); its
+    /// address while it is on one ([`FramePtr`]).
+    #[repr(C)]
+    #[derive(Default)]
+    pub(crate) struct Frame {
+        frame: RtlActivationContextStackFrame = 0,
+        cookie: u64 = 0x18,
+    }
 }
-
-nt_types::assert_layout!(Frame, size = 0x20, no_padding, { frame: 0, cookie: 0x18 });
 
 /// A frame on a stack, by address. A program can read and write it through
 /// the TEB, so it is reached through `GuestPtr` projections only, never a

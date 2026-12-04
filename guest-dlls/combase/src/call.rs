@@ -16,51 +16,39 @@ use crate::f;
 use crate::imports::{self as k, HeapBlock};
 use crate::ptr::{self, GuestPtr, GuestSlice, read_u32, write_u32};
 
-/// A call record: a zeroed 208-byte process-heap block that crosses
-/// threads. The caller fills it and posts it; the target apartment's
-/// thread runs it, writes `result` (and `objref`), then stores `state`
-/// (atomically) and signals `done`, after which the caller reads it. It is
-/// reached only through `GuestPtr` projections; `state`, which the caller
-/// polls, only atomically, through its field's address.
-#[repr(C)]
-pub struct CallRecord {
-    /// The next record in an STA's queue.
-    pub next: u64,
-    pub method: u64,
-    /// The stub's index (a method call) or 0.
-    pub stub: u64,
-    pub args: [u64; 8],
-    pub result: u32,
-    pub _pad0: [u32; 3],
-    /// The reply event, 0 for an asynchronous call.
-    pub done: u64,
-    /// The calling thread if it is an STA's, else 0.
-    pub caller: u32,
-    /// 1 once the call ran (a synchronous call).
-    pub state: u32,
-    pub apt: u64,
-    /// Marshal data returned by the call (`com::objref::SIZE` bytes).
-    pub objref: [u8; 68],
-    pub _pad1: [u8; 12],
+nt_types::abi_struct! {
+    // Before: `rec::NEXT` 0, `METHOD` 8, `STUB` 16, `ARGS` 24 (8 words),
+    // `RESULT` 88, `DONE` 104, `CALLER` 112, `STATE` 116, `APT` 120, `OBJREF`
+    // 128 and `SIZE` 208.
+    #[layout(size = 208, no_padding)]
+    /// A call record: a zeroed 208-byte process-heap block that crosses
+    /// threads. The caller fills it and posts it; the target apartment's
+    /// thread runs it, writes `result` (and `objref`), then stores `state`
+    /// (atomically) and signals `done`, after which the caller reads it. It is
+    /// reached only through `GuestPtr` projections; `state`, which the caller
+    /// polls, only atomically, through its field's address.
+    #[repr(C)]
+    pub struct CallRecord {
+        /// The next record in an STA's queue.
+        pub next: u64 = 0,
+        pub method: u64 = 8,
+        /// The stub's index (a method call) or 0.
+        pub stub: u64 = 16,
+        pub args: [u64; 8] = 24,
+        pub result: u32 = 88,
+        pub _pad0: [u32; 3] = 92,
+        /// The reply event, 0 for an asynchronous call.
+        pub done: u64 = 104,
+        /// The calling thread if it is an STA's, else 0.
+        pub caller: u32 = 112,
+        /// 1 once the call ran (a synchronous call).
+        pub state: u32 = 116,
+        pub apt: u64 = 120,
+        /// Marshal data returned by the call (`com::objref::SIZE` bytes).
+        pub objref: [u8; 68] = 128,
+        pub _pad1: [u8; 12] = 196,
+    }
 }
-
-// Before: `rec::NEXT` 0, `METHOD` 8, `STUB` 16, `ARGS` 24 (8 words),
-// `RESULT` 88, `DONE` 104, `CALLER` 112, `STATE` 116, `APT` 120, `OBJREF`
-// 128 and `SIZE` 208.
-nt_types::assert_layout!(CallRecord, size = 208, no_padding, {
-    next: 0,
-    method: 8,
-    stub: 16,
-    args: 24,
-    result: 88,
-    _pad0: 92,
-    done: 104,
-    caller: 112,
-    state: 116,
-    apt: 120,
-    objref: 128,
-    _pad1: 196,
-});
 const _: () = assert!(com::objref::SIZE == 68);
 
 /// The call record at `r`.

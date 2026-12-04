@@ -85,29 +85,24 @@ pub(crate) fn discard_terminated_waiters() {
     }
 }
 
-/// A waiter's node: five words on its stack. `next` and `prev` link the
-/// bucket's list (by address; the bucket's `head` is the first one's);
-/// `woken` is set by the waker, after which the node is the waiter's
-/// again. Wakers on other threads read and write it, so it is reached only
-/// through field projections (D688 rule 1), each word with the atomic call
-/// it had before.
-#[repr(C)]
-#[derive(Default)]
-struct WaitNode {
-    address: u64,
-    tid: u64,
-    next: u64,
-    prev: u64,
-    woken: u64,
+nt_types::abi_struct! {
+    #[layout(size = 40, no_padding)]
+    /// A waiter's node: five words on its stack. `next` and `prev` link the
+    /// bucket's list (by address; the bucket's `head` is the first one's);
+    /// `woken` is set by the waker, after which the node is the waiter's
+    /// again. Wakers on other threads read and write it, so it is reached only
+    /// through field projections (D688 rule 1), each word with the atomic call
+    /// it had before.
+    #[repr(C)]
+    #[derive(Default)]
+    struct WaitNode {
+        address: u64 = 0,
+        tid: u64 = 8,
+        next: u64 = 16,
+        prev: u64 = 24,
+        woken: u64 = 32,
+    }
 }
-
-nt_types::assert_layout!(WaitNode, size = 40, no_padding, {
-    address: 0,
-    tid: 8,
-    next: 16,
-    prev: 24,
-    woken: 32,
-});
 
 type NodePtr = GuestPtr<WaitNode>;
 
@@ -721,28 +716,24 @@ pub extern "system" fn RtlRunOnceExecuteOnce(once: u64, init: u64, param: u64, c
 
 // ------------------------------------------------------------ barriers
 
-/// minwine's own barrier, in the program's 32-byte `RTL_BARRIER`
-/// (`SYNCHRONIZATION_BARRIER`): the thread count, the threads still to
-/// arrive, the generation (bumped when the last one arrives), and two words
-/// `RtlInitBarrier` zeroes. These are not phnt's `RTL_BARRIER` fields
-/// (`Barrier`, `LeftBarrier`, `WaitEvent[2]`, `TotalProcessors`, `Spins`):
-/// the structure is opaque to programs, which only allocate its 32 bytes
-/// (the step 7 audit's §D "Surprises"). In the program's memory and shared
-/// by its threads: reached only through field projections (D688 rule 1).
-#[repr(C)]
-struct MinwineBarrier {
-    total: u32,
-    left: u32,
-    generation: u64,
-    zeroed: [u64; 2],
+nt_types::abi_struct! {
+    #[layout(size = 32, no_padding)]
+    /// minwine's own barrier, in the program's 32-byte `RTL_BARRIER`
+    /// (`SYNCHRONIZATION_BARRIER`): the thread count, the threads still to
+    /// arrive, the generation (bumped when the last one arrives), and two words
+    /// `RtlInitBarrier` zeroes. These are not phnt's `RTL_BARRIER` fields
+    /// (`Barrier`, `LeftBarrier`, `WaitEvent[2]`, `TotalProcessors`, `Spins`):
+    /// the structure is opaque to programs, which only allocate its 32 bytes
+    /// (the step 7 audit's §D "Surprises"). In the program's memory and shared
+    /// by its threads: reached only through field projections (D688 rule 1).
+    #[repr(C)]
+    struct MinwineBarrier {
+        total: u32 = 0,
+        left: u32 = 4,
+        generation: u64 = 8,
+        zeroed: [u64; 2] = 16,
+    }
 }
-
-nt_types::assert_layout!(MinwineBarrier, size = 32, no_padding, {
-    total: 0,
-    left: 4,
-    generation: 8,
-    zeroed: 16,
-});
 
 type BarrierPtr = GuestPtr<MinwineBarrier>;
 

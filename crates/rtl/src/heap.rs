@@ -23,23 +23,21 @@
 
 use core::sync::atomic::AtomicU64;
 
-/// A recursive lock in two words (ntdll's `sync::lock_recursive`): the
-/// owner's thread id, with bit 0 set while threads wait, then the
-/// recursion count. The heap header holds one at `H_LOCK`
-/// ([`Heap::lock_word`]); ntdll's FLS and resource-satellite locks are
-/// statics of it. ntdll reaches its words only through their addresses,
-/// with atomics (the step 7 audit's §D unit 11).
-#[repr(C)]
-#[derive(Debug, Default)]
-pub struct RecursiveLock {
-    pub owner: AtomicU64,
-    pub count: AtomicU64,
+nt_types::abi_struct! {
+    #[layout(size = 16, no_padding)]
+    /// A recursive lock in two words (ntdll's `sync::lock_recursive`): the
+    /// owner's thread id, with bit 0 set while threads wait, then the
+    /// recursion count. The heap header holds one at `H_LOCK`
+    /// ([`Heap::lock_word`]); ntdll's FLS and resource-satellite locks are
+    /// statics of it. ntdll reaches its words only through their addresses,
+    /// with atomics (the step 7 audit's §D unit 11).
+    #[repr(C)]
+    #[derive(Debug, Default)]
+    pub struct RecursiveLock {
+        pub owner: AtomicU64 = 0,
+        pub count: AtomicU64 = 8,
+    }
 }
-
-nt_types::assert_layout!(RecursiveLock, size = 16, no_padding, {
-    owner: 0,
-    count: 8,
-});
 
 impl RecursiveLock {
     /// Free: no owner, no recursion.

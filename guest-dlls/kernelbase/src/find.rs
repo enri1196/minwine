@@ -25,34 +25,28 @@ use crate::imports::{self, HeapBlock};
 const MAGIC: u64 = 0x4846_4E49_4D57_0001;
 const BUFFER: u32 = 64 * 1024;
 
-/// The find handle: a 48-byte process-heap block a program can see in a
-/// heap walk, whose address is the handle (D688 rules 3 and 4). `magic`
-/// is first: `valid` reads it from any value a program passes. Reached
-/// through `GuestPtr` field projections only; `HeapBlock` owns it.
-#[repr(C)]
-struct FindState {
-    /// [`MAGIC`] while the handle is live; cleared first by `close_state`.
-    magic: u64,
-    /// The directory handle.
-    dir: u64,
-    /// The entry buffer, a [`BUFFER`]-byte `HeapBlock`.
-    buffer: u64,
-    /// The next entry's offset in the buffer.
-    next: u64,
-    /// The bytes the buffer holds.
-    valid: u64,
-    /// The directory information class.
-    class: u64,
+nt_types::abi_struct! {
+    #[layout(size = 48, no_padding)]
+    /// The find handle: a 48-byte process-heap block a program can see in a
+    /// heap walk, whose address is the handle (D688 rules 3 and 4). `magic`
+    /// is first: `valid` reads it from any value a program passes. Reached
+    /// through `GuestPtr` field projections only; `HeapBlock` owns it.
+    #[repr(C)]
+    struct FindState {
+        /// [`MAGIC`] while the handle is live; cleared first by `close_state`.
+        magic: u64 = 0,
+        /// The directory handle.
+        dir: u64 = 8,
+        /// The entry buffer, a [`BUFFER`]-byte `HeapBlock`.
+        buffer: u64 = 16,
+        /// The next entry's offset in the buffer.
+        next: u64 = 24,
+        /// The bytes the buffer holds.
+        valid: u64 = 32,
+        /// The directory information class.
+        class: u64 = 40,
+    }
 }
-
-nt_types::assert_layout!(FindState, size = 48, no_padding, {
-    magic: 0,
-    dir: 8,
-    buffer: 16,
-    next: 24,
-    valid: 32,
-    class: 40,
-});
 
 /// Translate a Win32 expression into the NT one, into `out` (units).
 fn translate(p: &[u16], out: &mut [u16]) -> usize {
@@ -277,27 +271,24 @@ pub extern "system" fn FindClose(h: u64) -> u32 {
 /// Marks a live stream find handle.
 const STREAM_MAGIC: u64 = 0x4846_4E49_4D57_0002;
 
-/// The stream find handle: a process-heap block whose address is the
-/// handle (D688 rules 3 and 4), this 24-byte header followed by every
-/// `FILE_STREAM_INFORMATION` entry. `magic` is first: `valid_stream`
-/// reads it from any value a program passes. Reached through `GuestPtr`
-/// field projections only; `HeapBlock` owns it.
-#[repr(C)]
-struct StreamFind {
-    /// [`STREAM_MAGIC`] while the handle is live; cleared first by
-    /// `FindClose`.
-    magic: u64,
-    /// The next entry's offset after the header.
-    next: u64,
-    /// The entries' bytes.
-    end: u64,
+nt_types::abi_struct! {
+    #[layout(size = 24, no_padding)]
+    /// The stream find handle: a process-heap block whose address is the
+    /// handle (D688 rules 3 and 4), this 24-byte header followed by every
+    /// `FILE_STREAM_INFORMATION` entry. `magic` is first: `valid_stream`
+    /// reads it from any value a program passes. Reached through `GuestPtr`
+    /// field projections only; `HeapBlock` owns it.
+    #[repr(C)]
+    struct StreamFind {
+        /// [`STREAM_MAGIC`] while the handle is live; cleared first by
+        /// `FindClose`.
+        magic: u64 = 0,
+        /// The next entry's offset after the header.
+        next: u64 = 8,
+        /// The entries' bytes.
+        end: u64 = 16,
+    }
 }
-
-nt_types::assert_layout!(StreamFind, size = 24, no_padding, {
-    magic: 0,
-    next: 8,
-    end: 16,
-});
 
 /// The largest `FileStreamInformation` answer asked for.
 const STREAM_BUFFER_MAX: u64 = 1 << 20;

@@ -13,7 +13,7 @@
 use super::Plain;
 
 crate::abi_struct! {
-    #[layout(size = 4, no_padding)]
+    #[layout(size = 4, no_padding, plain)]
     /// `COORD` (`wincontypes.h`): a cell's column and row, or a size in
     /// cells. Passed by value as its 32 bits, `X` low
     /// ([`from_bits`](Self::from_bits)).
@@ -39,7 +39,7 @@ impl Coord {
 }
 
 crate::abi_struct! {
-    #[layout(size = 8, no_padding)]
+    #[layout(size = 8, no_padding, plain)]
     /// `SMALL_RECT` (`wincontypes.h`): inclusive cell coordinates. Before:
     /// kernelbase `read_rect`/`write_rect` (`[0, 2, 4, 6]`) and its two
     /// `u32` halves at 0 and 4; nt-layer `output.rs` `rect_arg` and
@@ -55,7 +55,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 4, no_padding)]
+    #[layout(size = 4, no_padding, plain)]
     /// `CHAR_INFO` (`wincontypes.h`): a cell. `Char` is a union of the
     /// `WCHAR UnicodeChar` and the `CHAR AsciiChar` in its low byte; the
     /// A forms use the low byte. Before: nt-layer `output.rs` (the
@@ -70,7 +70,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 8, no_padding)]
+    #[layout(size = 8, no_padding, plain)]
     /// `CONSOLE_CURSOR_INFO` (`consoleapi2.h`). kernelbase passes the
     /// program's pointer straight to the console call; nt-layer reads it
     /// (`SET_CURSOR_INFO`) and writes it (`GET_CURSOR_INFO`).
@@ -85,7 +85,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding)]
+    #[layout(size = 16, no_padding, plain)]
     /// `CONSOLE_READCONSOLE_CONTROL` (`consoleapi.h`), `ReadConsoleW`'s
     /// last argument. kernelbase reads `nInitialChars` and
     /// `dwCtrlWakeupMask` (4, 8 before) and writes `dwControlKeyState`
@@ -101,7 +101,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 22, no_padding)]
+    #[layout(size = 22, no_padding, plain)]
     /// `CONSOLE_SCREEN_BUFFER_INFO` (`consoleapi2.h`): the fields of
     /// [`ConsoleScreenBufferInfoEx`] from `dwSize` to
     /// `dwMaximumWindowSize`, in the same order (the Ex structure's bytes 4
@@ -118,7 +118,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 96, no_padding)]
+    #[layout(size = 96, no_padding, plain)]
     /// `CONSOLE_SCREEN_BUFFER_INFOEX` (`consoleapi2.h`): `GET_SCREEN_INFO`'s
     /// reply, which nt-layer `output.rs` `screen_info` writes whole with
     /// `cbSize` set, and kernelbase reads (`GetConsoleScreenBufferInfo`,
@@ -158,7 +158,7 @@ impl ConsoleScreenBufferInfoEx {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding)]
+    #[layout(size = 16, no_padding, plain)]
     /// `KEY_EVENT_RECORD` (`wincontypes.h`), the `KeyEvent` arm of
     /// [`InputRecord`]'s `Event`. Before: the record's bytes 4 to 20.
     #[repr(C)]
@@ -176,7 +176,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 20, no_padding)]
+    #[layout(size = 20, no_padding, plain)]
     /// `INPUT_RECORD` (`wincontypes.h`): `EventType`, the two bytes before
     /// the union (kept as they came, so a record a program writes reads
     /// back byte for byte), and the 16-byte `Event` union, whose arm

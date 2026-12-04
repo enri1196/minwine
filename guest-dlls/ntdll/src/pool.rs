@@ -55,141 +55,107 @@ use crate::sync::{
 
 // ------------------------------------------------------------ layouts
 
-/// A pool: a process-heap block a program can see in a heap walk, its
-/// address the `PTP_POOL` it holds (D688 rules 3 and 4). Its words are
-/// touched by several threads, through field projections only (rule 1).
-#[repr(C)]
-#[derive(Default)]
-struct Pool {
-    /// The SRW lock over the rest, and the condition variable idle workers
-    /// sleep on.
-    lock: u64,
-    cv: u64,
-    /// The queued callbacks' nodes, first and last.
-    head: u64,
-    tail: u64,
-    /// The workers, those sleeping, and the bounds `TpSetPool*Threads` set.
-    threads: u32,
-    idle: u32,
-    max: u32,
-    min: u32,
-    /// 1 once `TpReleasePool` closed it.
-    closing: u32,
-    _pad0: u32,
-    /// The workers' stacks (`TpSetPoolStackInformation`).
-    stack_reserve: u64,
-    stack_commit: u64,
-    /// Spent nodes kept for reuse (D324), linked through `Node::next`, and
-    /// how many; under `lock`.
-    free: u64,
-    free_count: u32,
-    /// 1 while an idle worker polls the queue before it sleeps (D324).
-    lingering: u32,
+nt_types::abi_struct! {
+    #[layout(size = 88, no_padding)]
+    /// A pool: a process-heap block a program can see in a heap walk, its
+    /// address the `PTP_POOL` it holds (D688 rules 3 and 4). Its words are
+    /// touched by several threads, through field projections only (rule 1).
+    #[repr(C)]
+    #[derive(Default)]
+    struct Pool {
+        /// The SRW lock over the rest, and the condition variable idle workers
+        /// sleep on.
+        lock: u64 = 0,
+        cv: u64 = 8,
+        /// The queued callbacks' nodes, first and last.
+        head: u64 = 16,
+        tail: u64 = 24,
+        /// The workers, those sleeping, and the bounds `TpSetPool*Threads` set.
+        threads: u32 = 32,
+        idle: u32 = 36,
+        max: u32 = 40,
+        min: u32 = 44,
+        /// 1 once `TpReleasePool` closed it.
+        closing: u32 = 48,
+        _pad0: u32 = 52,
+        /// The workers' stacks (`TpSetPoolStackInformation`).
+        stack_reserve: u64 = 56,
+        stack_commit: u64 = 64,
+        /// Spent nodes kept for reuse (D324), linked through `Node::next`, and
+        /// how many; under `lock`.
+        free: u64 = 72,
+        free_count: u32 = 80,
+        /// 1 while an idle worker polls the queue before it sleeps (D324).
+        lingering: u32 = 84,
+    }
 }
 
-nt_types::assert_layout!(Pool, size = 88, no_padding, {
-    lock: 0,
-    cv: 8,
-    head: 16,
-    tail: 24,
-    threads: 32,
-    idle: 36,
-    max: 40,
-    min: 44,
-    closing: 48,
-    _pad0: 52,
-    stack_reserve: 56,
-    stack_commit: 64,
-    free: 72,
-    free_count: 80,
-    lingering: 84,
-});
-
-/// A queued callback: a process-heap block on its pool's queue or free
-/// list (D324).
-#[repr(C)]
-#[derive(Default)]
-struct Node {
-    next: u64,
-    object: u64,
-    /// The wait result, for wait callbacks; the `ApcContext` of an I/O
-    /// callback.
-    arg: u64,
-    /// An I/O callback's status and information.
-    status: u64,
-    information: u64,
+nt_types::abi_struct! {
+    #[layout(size = 40, no_padding)]
+    /// A queued callback: a process-heap block on its pool's queue or free
+    /// list (D324).
+    #[repr(C)]
+    #[derive(Default)]
+    struct Node {
+        next: u64 = 0,
+        object: u64 = 8,
+        /// The wait result, for wait callbacks; the `ApcContext` of an I/O
+        /// callback.
+        arg: u64 = 16,
+        /// An I/O callback's status and information.
+        status: u64 = 24,
+        information: u64 = 32,
+    }
 }
 
-nt_types::assert_layout!(Node, size = 40, no_padding, {
-    next: 0,
-    object: 8,
-    arg: 16,
-    status: 24,
-    information: 32,
-});
-
-/// A cleanup group: its SRW lock and its first member (linked through
-/// `TpObject::group_next`). Its address is the `PTP_CLEANUP_GROUP`.
-#[repr(C)]
-#[derive(Default)]
-struct CleanupGroup {
-    lock: u64,
-    head: u64,
+nt_types::abi_struct! {
+    #[layout(size = 16, no_padding)]
+    /// A cleanup group: its SRW lock and its first member (linked through
+    /// `TpObject::group_next`). Its address is the `PTP_CLEANUP_GROUP`.
+    #[repr(C)]
+    #[derive(Default)]
+    struct CleanupGroup {
+        lock: u64 = 0,
+        head: u64 = 8,
+    }
 }
 
-nt_types::assert_layout!(CleanupGroup, size = 16, no_padding, {
-    lock: 0,
-    head: 8,
-});
-
-/// A callback instance (`PTP_CALLBACK_INSTANCE`), on the worker's stack:
-/// the callback gets its address and sets the actions to take when it
-/// returns through the `TpCallback*` functions, so it is reached through
-/// field projections only (D688 rule 1).
-#[repr(C)]
-#[derive(Default)]
-struct CallbackInstance {
-    event: u64,
-    semaphore: u64,
-    semaphore_count: u64,
-    mutex: u64,
-    critical_section: u64,
-    object: u64,
-    disassociated: u64,
-    dll: u64,
+nt_types::abi_struct! {
+    #[layout(size = 64, no_padding)]
+    /// A callback instance (`PTP_CALLBACK_INSTANCE`), on the worker's stack:
+    /// the callback gets its address and sets the actions to take when it
+    /// returns through the `TpCallback*` functions, so it is reached through
+    /// field projections only (D688 rule 1).
+    #[repr(C)]
+    #[derive(Default)]
+    struct CallbackInstance {
+        event: u64 = 0,
+        semaphore: u64 = 8,
+        semaphore_count: u64 = 16,
+        mutex: u64 = 24,
+        critical_section: u64 = 32,
+        object: u64 = 40,
+        disassociated: u64 = 48,
+        dll: u64 = 56,
+    }
 }
-
-nt_types::assert_layout!(CallbackInstance, size = 64, no_padding, {
-    event: 0,
-    semaphore: 8,
-    semaphore_count: 16,
-    mutex: 24,
-    critical_section: 32,
-    object: 40,
-    disassociated: 48,
-    dll: 56,
-});
 
 /// Waits per wait thread: 64 handles less the wake event.
 const WAIT_SLOTS: usize = 63;
 
-/// A wait thread's block: its SRW lock, wake event, the next wait thread,
-/// and its slots (the armed wait objects). A process-heap block a program
-/// can see in a heap walk, kept for the rest of the process.
-#[repr(C)]
-struct Waiter {
-    lock: u64,
-    wake: u64,
-    next: u64,
-    slots: [u64; WAIT_SLOTS],
+nt_types::abi_struct! {
+    #[layout(size = 528, no_padding)]
+    /// A wait thread's block: its SRW lock, wake event, the next wait thread,
+    /// and its slots (the armed wait objects). A process-heap block a program
+    /// can see in a heap walk, kept for the rest of the process.
+    #[repr(C)]
+    struct Waiter {
+        lock: u64 = 0,
+        wake: u64 = 8,
+        next: u64 = 16,
+        slots: [u64; WAIT_SLOTS] = 24,
+    }
 }
-
-nt_types::assert_layout!(Waiter, size = 528, no_padding, {
-    lock: 0,
-    wake: 8,
-    next: 16,
-    slots: 24,
-});
 
 impl Waiter {
     /// A block with no wake event yet, no next thread and no armed wait.

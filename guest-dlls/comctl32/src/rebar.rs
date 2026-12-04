@@ -91,50 +91,38 @@ const STATE_SYSTEM_HOTTRACKED: u32 = 0x80;
 const CLR_NONE: u64 = 0xFFFF_FFFF;
 const CLR_DEFAULT: u64 = 0xFF00_0000;
 
-/// The rebar's block (`ctl.rs`): [`ControlCommon`], then the rebar's own
-/// fields in 8-byte slots as before. A program can reach it through the
-/// window's extra bytes, so its size stays (D688 rule 3). It is reached
-/// through `GuestPtr` projections and each field is read again where it is
-/// used (D688 rule 1): RBN_* and NM_CUSTOMDRAW go to the parent, and the
-/// bands' children get messages when they are moved, shown or hidden; the
-/// program may send messages back or destroy the rebar while they run.
-#[repr(C)]
-struct Rebar {
-    common: ControlCommon,
-    /// The bands ([`Band`]).
-    bands: ItemSlots,
-    himl: u64,
-    /// Colours with bit 32 set when set.
-    bk: u64,
-    fg: u64,
-    height: u64,
-    rows: u64,
-    tip: u64,
-    ex_style: u64,
-    palette: u64,
-    /// The band whose chevron is hot, index + 1.
-    hot: u64,
-    sizing: u64,
+nt_types::abi_struct! {
+    // Before, in slots after `S_FIRST` 4: `BANDS` + 0 (3 slots), `S_HIML` +
+    // 3, `S_BK` + 4, `S_FG` + 5, `S_HEIGHT` + 6, `S_ROWS` + 7, `S_TIP` + 8,
+    // `S_EXSTYLE` + 9, `S_PALETTE` + 10, `S_HOT` + 11, `S_SIZING` + 12 and
+    // `SLOTS` + 13.
+    #[layout(size = 136, no_padding)]
+    /// The rebar's block (`ctl.rs`): [`ControlCommon`], then the rebar's own
+    /// fields in 8-byte slots as before. A program can reach it through the
+    /// window's extra bytes, so its size stays (D688 rule 3). It is reached
+    /// through `GuestPtr` projections and each field is read again where it is
+    /// used (D688 rule 1): RBN_* and NM_CUSTOMDRAW go to the parent, and the
+    /// bands' children get messages when they are moved, shown or hidden; the
+    /// program may send messages back or destroy the rebar while they run.
+    #[repr(C)]
+    struct Rebar {
+        common: ControlCommon = 0,
+        /// The bands ([`Band`]).
+        bands: ItemSlots = 32,
+        himl: u64 = 56,
+        /// Colours with bit 32 set when set.
+        bk: u64 = 64,
+        fg: u64 = 72,
+        height: u64 = 80,
+        rows: u64 = 88,
+        tip: u64 = 96,
+        ex_style: u64 = 104,
+        palette: u64 = 112,
+        /// The band whose chevron is hot, index + 1.
+        hot: u64 = 120,
+        sizing: u64 = 128,
+    }
 }
-
-// Before, in slots after `S_FIRST` 4: `BANDS` + 0 (3 slots), `S_HIML` +
-// 3, `S_BK` + 4, `S_FG` + 5, `S_HEIGHT` + 6, `S_ROWS` + 7, `S_TIP` + 8,
-// `S_EXSTYLE` + 9, `S_PALETTE` + 10, `S_HOT` + 11, `S_SIZING` + 12 and
-// `SLOTS` + 13.
-nt_types::assert_layout!(Rebar, size = 136, no_padding, {
-    common: 0,
-    bands: 32,
-    himl: 56,
-    bk: 64,
-    fg: 72,
-    height: 80,
-    rows: 88,
-    tip: 96,
-    ex_style: 104,
-    palette: 112,
-    hot: 120,
-    sizing: 128,
-});
 
 type Block = GuestPtr<Rebar>;
 
@@ -171,86 +159,61 @@ fn set_at(b: Block, f: GuestPtr<u64>, v: u64) {
     }
 }
 
-/// A band (152 bytes): an item of the bands' items block, which is
-/// comctl32's own.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub(crate) struct Band {
-    /// fStyle (`RBBS_*`).
-    style: u32,
-    /// clrFore.
-    fore: u32,
-    /// clrBack.
-    back: u32,
-    /// Our flags: bit 0 the colours were set, bit 1 cxHeader was set.
-    flags: u32,
-    /// The band's text (a copy, [`ctl::dup`]).
-    text: u64,
-    /// iImage.
-    image: i32,
-    /// Never written: zero.
-    _pad0: u32,
-    /// hwndChild.
-    child: u64,
-    min_cx: u32,
-    min_cy: u32,
-    cx: u32,
-    /// cyChild.
-    cy: u32,
-    max_cy: u32,
-    integral: u32,
-    /// cxIdeal.
-    ideal: u32,
-    /// cxHeader as set (flags bit 1).
-    header: u32,
-    /// hbmBack.
-    bitmap: u64,
-    /// wID.
-    id: u32,
-    /// uChevronState.
-    chev_state: u32,
-    lparam: u64,
-    /// The band's place, its child's and its chevron's (when `has_chev`).
-    rect: abi::Rect,
-    child_rect: abi::Rect,
-    chevron: abi::Rect,
-    has_chev: u32,
-    /// Never written: zero.
-    _pad1: u32,
+nt_types::abi_struct! {
+    // Before: `D_STYLE` 0, `D_FORE` 4, `D_BACK` 8, `D_FLAGS` 12, `D_TEXT` 16,
+    // `D_IMAGE` 24, `D_CHILD` 32, `D_MINCX` 40, `D_MINCY` 44, `D_CX` 48,
+    // `D_CY` 52, `D_MAXCY` 56, `D_INTEGRAL` 60, `D_IDEAL` 64, `D_HEADER` 68,
+    // `D_BITMAP` 72, `D_ID` 80, `D_CHEVSTATE` 84, `D_LPARAM` 88, `D_RECT` 96,
+    // `D_CHILDRECT` 112, `D_CHEVRON` 128, `D_HASCHEV` 144 and `BAND` 152.
+    #[layout(size = 152, no_padding)]
+    /// A band (152 bytes): an item of the bands' items block, which is
+    /// comctl32's own.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub(crate) struct Band {
+        /// fStyle (`RBBS_*`).
+        style: u32 = 0,
+        /// clrFore.
+        fore: u32 = 4,
+        /// clrBack.
+        back: u32 = 8,
+        /// Our flags: bit 0 the colours were set, bit 1 cxHeader was set.
+        flags: u32 = 12,
+        /// The band's text (a copy, [`ctl::dup`]).
+        text: u64 = 16,
+        /// iImage.
+        image: i32 = 24,
+        /// Never written: zero.
+        _pad0: u32 = 28,
+        /// hwndChild.
+        child: u64 = 32,
+        min_cx: u32 = 40,
+        min_cy: u32 = 44,
+        cx: u32 = 48,
+        /// cyChild.
+        cy: u32 = 52,
+        max_cy: u32 = 56,
+        integral: u32 = 60,
+        /// cxIdeal.
+        ideal: u32 = 64,
+        /// cxHeader as set (flags bit 1).
+        header: u32 = 68,
+        /// hbmBack.
+        bitmap: u64 = 72,
+        /// wID.
+        id: u32 = 80,
+        /// uChevronState.
+        chev_state: u32 = 84,
+        lparam: u64 = 88,
+        /// The band's place, its child's and its chevron's (when `has_chev`).
+        rect: abi::Rect = 96,
+        child_rect: abi::Rect = 112,
+        chevron: abi::Rect = 128,
+        has_chev: u32 = 144,
+        /// Never written: zero.
+        _pad1: u32 = 148,
+    }
 }
-
-// Before: `D_STYLE` 0, `D_FORE` 4, `D_BACK` 8, `D_FLAGS` 12, `D_TEXT` 16,
-// `D_IMAGE` 24, `D_CHILD` 32, `D_MINCX` 40, `D_MINCY` 44, `D_CX` 48,
-// `D_CY` 52, `D_MAXCY` 56, `D_INTEGRAL` 60, `D_IDEAL` 64, `D_HEADER` 68,
-// `D_BITMAP` 72, `D_ID` 80, `D_CHEVSTATE` 84, `D_LPARAM` 88, `D_RECT` 96,
-// `D_CHILDRECT` 112, `D_CHEVRON` 128, `D_HASCHEV` 144 and `BAND` 152.
-nt_types::assert_layout!(Band, size = 152, no_padding, {
-    style: 0,
-    fore: 4,
-    back: 8,
-    flags: 12,
-    text: 16,
-    image: 24,
-    _pad0: 28,
-    child: 32,
-    min_cx: 40,
-    min_cy: 44,
-    cx: 48,
-    cy: 52,
-    max_cy: 56,
-    integral: 60,
-    ideal: 64,
-    header: 68,
-    bitmap: 72,
-    id: 80,
-    chev_state: 84,
-    lparam: 88,
-    rect: 96,
-    child_rect: 112,
-    chevron: 128,
-    has_chev: 144,
-    _pad1: 148,
-});
 
 type At = GuestPtr<Band>;
 

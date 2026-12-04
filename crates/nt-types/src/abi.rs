@@ -13,7 +13,8 @@
 //!
 //! [`Plain`] is their byte codec for host code (D688 rule 9), and
 //! [`abi_struct!`](crate::abi_struct) declares a new one with its layout
-//! asserts.
+//! asserts and, with `plain`, its [`Plain`] impl. Every struct here takes
+//! `plain`; minwine's private guest blocks use the same macro without it.
 //!
 //! The Win32 structures several DLL groups share (D688 rule 5) are in
 //! files by header, re-exported here: the window ones (`RECT`, `MSG`,
@@ -253,7 +254,7 @@ pub struct IoStatusBlock {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding)]
+    #[layout(size = 16, no_padding, plain)]
     /// `TIME_FIELDS` (`wdm.h`): eight `CSHORT`s, at 0 to 14.
     /// Today: ntdll `time.rs`'s `RtlTimeToTimeFields` and
     /// `RtlTimeFieldsToTime`, which read and wrote unit `i` at `p + 2 * i`

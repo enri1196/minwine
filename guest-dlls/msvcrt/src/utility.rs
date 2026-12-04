@@ -208,16 +208,17 @@ pub extern "C" fn _assert(message: u64, file: u64, line: u32) -> ! {
 
 // ------------------------------------------------------------- threads
 
-/// The start block `_beginthreadex` hands its start routine, which frees
-/// it: a 16-byte heap block (D688 rule 3).
-#[repr(C)]
-struct ThreadStart {
-    func: u64,
-    arg: u64,
+nt_types::abi_struct! {
+    // Today's offsets (`block`, `block + 8`).
+    #[layout(size = 16, no_padding)]
+    /// The start block `_beginthreadex` hands its start routine, which frees
+    /// it: a 16-byte heap block (D688 rule 3).
+    #[repr(C)]
+    struct ThreadStart {
+        func: u64 = 0,
+        arg: u64 = 8,
+    }
 }
-
-// Today's offsets (`block`, `block + 8`).
-nt_types::assert_layout!(ThreadStart, size = 16, no_padding, { func: 0, arg: 8 });
 
 extern "system" fn start(block: u64) -> u32 {
     let b = GuestPtr::<ThreadStart>::new(block);

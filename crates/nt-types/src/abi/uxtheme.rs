@@ -7,7 +7,7 @@
 //! and with `offsetof` against mingw-w64's headers. Neither has a hole.
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding)]
+    #[layout(size = 24, no_padding, plain)]
     /// `BP_PAINTPARAMS`. Before: uxtheme `BeginBufferedAnimation` read
     /// `cbSize` at 0, `prcExclude` at 8 and `pBlendFunction` at 16.
     #[repr(C)]
@@ -23,7 +23,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding)]
+    #[layout(size = 16, no_padding, plain)]
     /// `BP_ANIMATIONPARAMS`. Before: uxtheme `BeginBufferedAnimation` read
     /// `cbSize` at 0 and `dwDuration` at 12.
     #[repr(C)]

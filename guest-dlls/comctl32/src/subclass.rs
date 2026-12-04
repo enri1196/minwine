@@ -68,76 +68,68 @@ const PROP: [u16; 17] = [
 
 const MAGIC: u64 = u64::from_le_bytes(*b"MWSUBCLS");
 
-/// A subclassed window's header: a zeroed process-heap block named by the
-/// window's `CC32SubclassInfo` property. A program can read the property,
-/// the block's address, but not its layout, which is comctl32's own.
-///
-/// It is reached through `GuestPtr` projections, never a Rust reference,
-/// and each field is read again where it is used (D688 rule 1): the
-/// callbacks run between its uses and may change the chain (add or remove
-/// callbacks, send the window another message), and `frame` points into a
-/// stack frame of [`master`] while the chain recurses.
-#[repr(C)]
-struct Header {
-    magic: u64,
-    /// The thread that owns the window.
-    thread: u32,
-    /// Entries in use, holes included.
-    count: u32,
-    /// Entries the block holds.
-    capacity: u32,
-    /// Open frames.
-    frames: u32,
-    /// Holes waiting for the last frame to end.
-    holes: u32,
-    /// WM_NCDESTROY has been seen.
-    dead: u32,
-    /// The original window procedure.
-    original: u64,
-    /// The innermost open [`Frame`]'s address (0: none).
-    frame: u64,
-    /// The [`Entry`] block's address.
-    entries: u64,
+nt_types::abi_struct! {
+    // Before: `H_MAGIC` 0, `H_THREAD` 8, `H_COUNT` 12, `H_CAPACITY` 16,
+    // `H_FRAMES` 20, `H_HOLES` 24, `H_DEAD` 28, `H_ORIGINAL` 32, `H_FRAME` 40,
+    // `H_ENTRIES` 48 and `HEADER_SIZE` 56.
+    #[layout(size = 56, no_padding)]
+    /// A subclassed window's header: a zeroed process-heap block named by the
+    /// window's `CC32SubclassInfo` property. A program can read the property,
+    /// the block's address, but not its layout, which is comctl32's own.
+    ///
+    /// It is reached through `GuestPtr` projections, never a Rust reference,
+    /// and each field is read again where it is used (D688 rule 1): the
+    /// callbacks run between its uses and may change the chain (add or remove
+    /// callbacks, send the window another message), and `frame` points into a
+    /// stack frame of [`master`] while the chain recurses.
+    #[repr(C)]
+    struct Header {
+        magic: u64 = 0,
+        /// The thread that owns the window.
+        thread: u32 = 8,
+        /// Entries in use, holes included.
+        count: u32 = 12,
+        /// Entries the block holds.
+        capacity: u32 = 16,
+        /// Open frames.
+        frames: u32 = 20,
+        /// Holes waiting for the last frame to end.
+        holes: u32 = 24,
+        /// WM_NCDESTROY has been seen.
+        dead: u32 = 28,
+        /// The original window procedure.
+        original: u64 = 32,
+        /// The innermost open [`Frame`]'s address (0: none).
+        frame: u64 = 40,
+        /// The [`Entry`] block's address.
+        entries: u64 = 48,
+    }
 }
 
-// Before: `H_MAGIC` 0, `H_THREAD` 8, `H_COUNT` 12, `H_CAPACITY` 16,
-// `H_FRAMES` 20, `H_HOLES` 24, `H_DEAD` 28, `H_ORIGINAL` 32, `H_FRAME` 40,
-// `H_ENTRIES` 48 and `HEADER_SIZE` 56.
-nt_types::assert_layout!(Header, size = 56, no_padding, {
-    magic: 0,
-    thread: 8,
-    count: 12,
-    capacity: 16,
-    frames: 20,
-    holes: 24,
-    dead: 28,
-    original: 32,
-    frame: 40,
-    entries: 48,
-});
-
-/// One callback of the chain; a callback of 0 is a hole.
-#[repr(C)]
-struct Entry {
-    proc: u64,
-    id: u64,
-    /// The reference data.
-    data: u64,
+nt_types::abi_struct! {
+    // Before: the callback at 0, the id at 8, the data at 16 and `ENTRY` 24.
+    #[layout(size = 24, no_padding)]
+    /// One callback of the chain; a callback of 0 is a hole.
+    #[repr(C)]
+    struct Entry {
+        proc: u64 = 0,
+        id: u64 = 8,
+        /// The reference data.
+        data: u64 = 16,
+    }
 }
 
-// Before: the callback at 0, the id at 8, the data at 16 and `ENTRY` 24.
-nt_types::assert_layout!(Entry, size = 24, no_padding, { proc: 0, id: 8, data: 16 });
-
-/// A message's frame, on [`master`]'s stack: the index below which
-/// DefSubclassProc looks for the next callback, and the frame it hides.
-#[repr(C)]
-struct Frame {
-    index: u64,
-    prev: u64,
+nt_types::abi_struct! {
+    // Before: a `[u64; 2]`, the index at 0 and the hidden frame at 8.
+    #[layout(size = 16, no_padding)]
+    /// A message's frame, on [`master`]'s stack: the index below which
+    /// DefSubclassProc looks for the next callback, and the frame it hides.
+    #[repr(C)]
+    struct Frame {
+        index: u64 = 0,
+        prev: u64 = 8,
+    }
 }
-
-// Before: a `[u64; 2]`, the index at 0 and the hidden frame at 8.
-nt_types::assert_layout!(Frame, size = 16, no_padding, { index: 0, prev: 8 });
 
 type Hdr = GuestPtr<Header>;
 

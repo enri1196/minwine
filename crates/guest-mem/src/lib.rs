@@ -305,7 +305,7 @@ mod tests {
     }
 
     nt_types::abi_struct! {
-        #[layout(size = 18, no_padding)]
+        #[layout(size = 18, no_padding, plain)]
         /// `WAVEFORMATEX`'s shape (pack 1): `cbSize` at 16.
         #[repr(C, packed)]
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]

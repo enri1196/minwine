@@ -123,19 +123,17 @@ pub extern "system" fn CallbackMayRunLong(instance: u64) -> u32 {
 
 // ------------------------------------------------------------ the legacy pool
 
-/// The closure `QueueUserWorkItem` posts: a process-heap block a program
-/// can see in a heap walk (D688 rule 3), which ntdll passes back unread as
-/// the simple callback's context.
-#[repr(C)]
-struct WorkItem {
-    function: u64,
-    context: u64,
+nt_types::abi_struct! {
+    #[layout(size = 16, no_padding)]
+    /// The closure `QueueUserWorkItem` posts: a process-heap block a program
+    /// can see in a heap walk (D688 rule 3), which ntdll passes back unread as
+    /// the simple callback's context.
+    #[repr(C)]
+    struct WorkItem {
+        function: u64 = 0,
+        context: u64 = 8,
+    }
 }
-
-nt_types::assert_layout!(WorkItem, size = 16, no_padding, {
-    function: 0,
-    context: 8,
-});
 
 /// The simple callback behind `QueueUserWorkItem`: `Function(Context)`,
 /// then the closure goes.
@@ -172,38 +170,30 @@ pub extern "system" fn QueueUserWorkItem(f: u64, ctx: u64, _flags: u32) -> u32 {
 const WT_EXECUTEONLYONCE: u64 = 0x8;
 const WAIT_TIMEOUT: u64 = 258;
 
-/// A registered wait: a 64-byte process-heap block a program can see in a
-/// heap walk, whose address is the wait handle `RegisterWaitForSingleObject`
-/// returns and ntdll's wait callback context (D688 rules 3 and 4). It has
-/// no magic: `UnregisterWaitEx` takes the handle as it is. The pool's worker
-/// and the unregistering thread both touch it, so it is reached through
-/// field projections only (rule 1).
-#[repr(C)]
-struct RegisteredWait {
-    callback: u64,
-    context: u64,
-    flags: u64,
-    /// The pool wait.
-    wait: u64,
-    handle: u64,
-    /// The timeout (ms).
-    ms: u64,
-    /// The thread running its callback (0 when none), and whether that
-    /// callback frees the registration when it returns.
-    running: u64,
-    free_after: u64,
+nt_types::abi_struct! {
+    #[layout(size = 64, no_padding)]
+    /// A registered wait: a 64-byte process-heap block a program can see in a
+    /// heap walk, whose address is the wait handle `RegisterWaitForSingleObject`
+    /// returns and ntdll's wait callback context (D688 rules 3 and 4). It has
+    /// no magic: `UnregisterWaitEx` takes the handle as it is. The pool's worker
+    /// and the unregistering thread both touch it, so it is reached through
+    /// field projections only (rule 1).
+    #[repr(C)]
+    struct RegisteredWait {
+        callback: u64 = 0,
+        context: u64 = 8,
+        flags: u64 = 16,
+        /// The pool wait.
+        wait: u64 = 24,
+        handle: u64 = 32,
+        /// The timeout (ms).
+        ms: u64 = 40,
+        /// The thread running its callback (0 when none), and whether that
+        /// callback frees the registration when it returns.
+        running: u64 = 48,
+        free_after: u64 = 56,
+    }
 }
-
-nt_types::assert_layout!(RegisteredWait, size = 64, no_padding, {
-    callback: 0,
-    context: 8,
-    flags: 16,
-    wait: 24,
-    handle: 32,
-    ms: 40,
-    running: 48,
-    free_after: 56,
-});
 
 type Reg = GuestPtr<RegisteredWait>;
 

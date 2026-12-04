@@ -14,43 +14,33 @@ use crate::f;
 use crate::imports::HeapBlock;
 use crate::ptr::{self, GuestPtr, write_u32, write_u64};
 
-/// An error object: a zeroed 72-byte process-heap block whose address
-/// plus 0 and plus 8 the program holds as its `ICreateErrorInfo` and
-/// `IErrorInfo` (the head, in this order: the thunks find the object at
-/// `this - off`). Other threads may hold it, so it is reached only through
-/// `GuestPtr` projections; `refs` changes only atomically, through its
-/// field's address.
-#[repr(C)]
-struct ErrorObject {
-    /// The `ICreateErrorInfo` vtable.
-    vt_create: u64,
-    /// The `IErrorInfo` vtable.
-    vt_info: u64,
-    refs: u32,
-    _pad0: u32,
-    guid: [u8; 16],
-    /// BSTRs (`bstr_of`), or 0.
-    source: u64,
-    description: u64,
-    helpfile: u64,
-    context: u32,
-    _pad1: u32,
+nt_types::abi_struct! {
+    // Before: `eo::VT_CREATE` 0, `VT_INFO` 8, `REFS` 16, `GUID` 24, `SOURCE` 40,
+    // `DESCRIPTION` 48, `HELPFILE` 56, `CONTEXT` 64 and `SIZE` 72.
+    #[layout(size = 72, no_padding)]
+    /// An error object: a zeroed 72-byte process-heap block whose address
+    /// plus 0 and plus 8 the program holds as its `ICreateErrorInfo` and
+    /// `IErrorInfo` (the head, in this order: the thunks find the object at
+    /// `this - off`). Other threads may hold it, so it is reached only through
+    /// `GuestPtr` projections; `refs` changes only atomically, through its
+    /// field's address.
+    #[repr(C)]
+    struct ErrorObject {
+        /// The `ICreateErrorInfo` vtable.
+        vt_create: u64 = 0,
+        /// The `IErrorInfo` vtable.
+        vt_info: u64 = 8,
+        refs: u32 = 16,
+        _pad0: u32 = 20,
+        guid: [u8; 16] = 24,
+        /// BSTRs (`bstr_of`), or 0.
+        source: u64 = 40,
+        description: u64 = 48,
+        helpfile: u64 = 56,
+        context: u32 = 64,
+        _pad1: u32 = 68,
+    }
 }
-
-// Before: `eo::VT_CREATE` 0, `VT_INFO` 8, `REFS` 16, `GUID` 24, `SOURCE` 40,
-// `DESCRIPTION` 48, `HELPFILE` 56, `CONTEXT` 64 and `SIZE` 72.
-nt_types::assert_layout!(ErrorObject, size = 72, no_padding, {
-    vt_create: 0,
-    vt_info: 8,
-    refs: 16,
-    _pad0: 20,
-    guid: 24,
-    source: 40,
-    description: 48,
-    helpfile: 56,
-    context: 64,
-    _pad1: 68,
-});
 
 /// The head's interface offsets, which the thunks subtract.
 mod eo {

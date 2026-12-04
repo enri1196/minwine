@@ -6,7 +6,7 @@
 //!   field by field at the offsets of its `#[repr(C)]` (or packed)
 //!   definition. Safe: no bytes are reinterpreted.
 //! - [`abi_struct!`](crate::abi_struct): declares a struct once, with its
-//!   [`Plain`] impl and its layout asserts.
+//!   layout asserts and, when asked (`plain`), its [`Plain`] impl.
 //! - [`plain_impl!`](crate::plain_impl): the [`Plain`] impl of a struct
 //!   declared elsewhere.
 //! - [`assert_layout!`](crate::assert_layout): size and offset asserts
@@ -180,16 +180,24 @@ macro_rules! assert_layout {
     };
 }
 
-/// Declares an ABI struct once (D688 rule 5): the struct as written, its
-/// [`Plain`] impl ([`plain_impl!`](crate::plain_impl)) and its layout
-/// asserts ([`assert_layout!`](crate::assert_layout)) against the size in
-/// `#[layout(size = N)]` and the offset after each field, all literals
-/// written from the SDK header. `#[layout(size = N, no_padding)]` adds the
-/// padding check.
+/// Declares a struct with a fixed layout once (D688 rule 5): the struct as
+/// written and its layout asserts ([`assert_layout!`](crate::assert_layout))
+/// against the size in `#[layout(size = N)]` and the offset after each
+/// field, all literals written from the SDK header or, for a layout private
+/// to minwine, from today's offsets. Options follow the size, in this order:
+///
+/// - `no_padding` adds the padding check (rule 10);
+/// - `plain` also implements [`Plain`] ([`plain_impl!`](crate::plain_impl)),
+///   for a struct host code reads or writes as bytes. Every field must then
+///   be [`Plain`].
+///
+/// An SDK structure that host code encodes takes `plain`:
 ///
 /// ```
+/// use nt_types::abi::Plain;
+///
 /// nt_types::abi_struct! {
-///     #[layout(size = 18, no_padding)]
+///     #[layout(size = 18, no_padding, plain)]
 ///     /// `WAVEFORMATEX` (`mmreg.h`, `#pragma pack(1)`).
 ///     #[repr(C, packed)]
 ///     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -203,11 +211,33 @@ macro_rules! assert_layout {
 ///         pub cb_size: u16 = 16,
 ///     }
 /// }
+///
+/// assert_eq!(WaveFormatEx::SIZE, 18);
+/// ```
+///
+/// A private guest block that no host code reads as bytes leaves it out,
+/// so its fields may be atomics, pointers or anything else with a fixed
+/// layout:
+///
+/// ```
+/// use core::sync::atomic::AtomicU64;
+///
+/// nt_types::abi_struct! {
+///     #[layout(size = 24, no_padding)]
+///     /// A lock and the count it guards, reached by address only.
+///     #[repr(C)]
+///     pub struct Guarded {
+///         pub owner: AtomicU64 = 0,
+///         pub count: u32 = 8,
+///         pub _pad: u32 = 12,
+///         pub next: *mut Guarded = 16,
+///     }
+/// }
 /// ```
 #[macro_export]
 macro_rules! abi_struct {
     (
-        #[layout(size = $size:literal $(, $pad:ident)?)]
+        #[layout(size = $size:literal $(, $opt:ident)*)]
         $(#[$m:meta])*
         $vis:vis struct $s:ident {
             $( $(#[$fm:meta])* $fvis:vis $f:ident: $t:ty = $off:literal ),+ $(,)?
@@ -218,8 +248,27 @@ macro_rules! abi_struct {
             $( $(#[$fm])* $fvis $f: $t, )+
         }
 
+        $crate::abi_struct!(@impls $s, $size, { $($f: $off),+ }, $($opt)*);
+    };
+    (@impls $s:ident, $size:literal, { $($f:ident: $off:literal),+ }, ) => {
+        $crate::assert_layout!($s, size = $size, { $($f: $off),+ });
+    };
+    (@impls $s:ident, $size:literal, { $($f:ident: $off:literal),+ }, no_padding) => {
+        $crate::assert_layout!($s, size = $size, no_padding, { $($f: $off),+ });
+    };
+    (@impls $s:ident, $size:literal, { $($f:ident: $off:literal),+ }, plain) => {
         $crate::plain_impl!($s { $($f),+ });
-        $crate::assert_layout!($s, size = $size, $($pad,)? { $($f: $off),+ });
+        $crate::assert_layout!($s, size = $size, { $($f: $off),+ });
+    };
+    (@impls $s:ident, $size:literal, { $($f:ident: $off:literal),+ }, no_padding plain) => {
+        $crate::plain_impl!($s { $($f),+ });
+        $crate::assert_layout!($s, size = $size, no_padding, { $($f: $off),+ });
+    };
+    (@impls $s:ident, $size:literal, $fields:tt, $($opt:ident)*) => {
+        ::core::compile_error!(concat!(
+            "abi_struct! ", stringify!($s), ": the options are `no_padding` and `plain`, in that order; got `",
+            stringify!($($opt),*), "`",
+        ));
     };
 }
 
@@ -228,7 +277,7 @@ mod tests {
     use super::*;
 
     crate::abi_struct! {
-        #[layout(size = 18, no_padding)]
+        #[layout(size = 18, no_padding, plain)]
         /// `WAVEFORMATEX`'s shape (`mmreg.h`, pack 1): `cbSize` at 16.
         #[repr(C, packed)]
         #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -244,7 +293,7 @@ mod tests {
     }
 
     crate::abi_struct! {
-        #[layout(size = 16)]
+        #[layout(size = 16, plain)]
         /// A 4-byte hole after `a`.
         #[repr(C)]
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]

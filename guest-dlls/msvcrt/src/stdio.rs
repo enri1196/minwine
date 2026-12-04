@@ -83,23 +83,24 @@ const _: () = assert!(align_of::<AtomicU64>() >= align_of::<Iobuf>());
 /// `CRITICAL_SECTION` of each `_iob` stream.
 static STD_LOCKS: [CriticalSectionStorage; 3] = [const { CriticalSectionStorage::new() }; 3];
 
-/// A heap stream's block, minwine's own layout: a zeroed 96-byte
-/// process-heap block (a heap walk or `HeapSize` shows it, D688 rule 3)
-/// holding the stream's lock, then its `FILE`, which is the `FILE *` the
-/// program gets and writes through (`fclose` finds the block from it).
-/// Reached only through `GuestPtr` projections (rule 1); the lock only by
-/// its address, through the `Rtl*CriticalSection` calls.
-#[repr(C)]
-struct HeapStream {
-    lock: RtlCriticalSection,
-    /// The hole before `file`; zero.
-    _pad0: u64,
-    file: Iobuf,
+nt_types::abi_struct! {
+    // Today's offsets (the lock at the block, the `FILE` at the former
+    // `STATE` 48; the block `STATE + SIZE`).
+    #[layout(size = 96, no_padding)]
+    /// A heap stream's block, minwine's own layout: a zeroed 96-byte
+    /// process-heap block (a heap walk or `HeapSize` shows it, D688 rule 3)
+    /// holding the stream's lock, then its `FILE`, which is the `FILE *` the
+    /// program gets and writes through (`fclose` finds the block from it).
+    /// Reached only through `GuestPtr` projections (rule 1); the lock only by
+    /// its address, through the `Rtl*CriticalSection` calls.
+    #[repr(C)]
+    struct HeapStream {
+        lock: RtlCriticalSection = 0,
+        /// The hole before `file`; zero.
+        _pad0: u64 = 40,
+        file: Iobuf = 48,
+    }
 }
-
-// Today's offsets (the lock at the block, the `FILE` at the former
-// `STATE` 48; the block `STATE + SIZE`).
-nt_types::assert_layout!(HeapStream, size = 96, no_padding, { lock: 0, _pad0: 40, file: 48 });
 
 /// The open heap streams: a heap array of `FILE` addresses (0 for a free
 /// entry) and its capacity, under `LIST_LOCK`.

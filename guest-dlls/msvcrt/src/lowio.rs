@@ -73,19 +73,20 @@ pub static _fmode: AtomicI32 = AtomicI32::new(O_TEXT);
 /// `_umask`'s mask: permission bits `_open` and `_creat` clear.
 static UMASK: AtomicI32 = AtomicI32::new(0);
 
-/// A descriptor's entry, minwine's own layout (`__pioinfo` is not
-/// exported, so no program sees it).
-#[repr(C)]
-struct FdEntry {
-    handle: u64,
-    /// The `_osfile` bits.
-    flags: u32,
-    /// A byte read ahead from a pipe or device after a CR, plus 0x100.
-    lookahead: u32,
+nt_types::abi_struct! {
+    // Today's offsets (the former `HANDLE`, `FLAGS`, `LOOKAHEAD` and `ENTRY`).
+    #[layout(size = 16, no_padding)]
+    /// A descriptor's entry, minwine's own layout (`__pioinfo` is not
+    /// exported, so no program sees it).
+    #[repr(C)]
+    struct FdEntry {
+        handle: u64 = 0,
+        /// The `_osfile` bits.
+        flags: u32 = 8,
+        /// A byte read ahead from a pipe or device after a CR, plus 0x100.
+        lookahead: u32 = 12,
+    }
 }
-
-// Today's offsets (the former `HANDLE`, `FLAGS`, `LOOKAHEAD` and `ENTRY`).
-nt_types::assert_layout!(FdEntry, size = 16, no_padding, { handle: 0, flags: 8, lookahead: 12 });
 
 const INITIAL: u32 = 32;
 

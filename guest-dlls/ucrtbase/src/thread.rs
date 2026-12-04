@@ -17,18 +17,19 @@ use crate::{heap, invalid, lowio};
 
 /// `CREATE_SUSPENDED`.
 const CREATE_SUSPENDED: u32 = 0x4;
-/// The start block: the function, its argument and, for `_beginthread`,
-/// the thread's handle (0 for `_beginthreadex`), freed by the start routine.
-/// A zeroed 24-byte process-heap block (D688 rule 3).
-#[repr(C)]
-struct ThreadStart {
-    func: u64,
-    arg: u64,
-    handle: u64,
+nt_types::abi_struct! {
+    // Today's offsets (the former `FUNC`, `ARG`, `HANDLE` and `BLOCK`).
+    #[layout(size = 24, no_padding)]
+    /// The start block: the function, its argument and, for `_beginthread`,
+    /// the thread's handle (0 for `_beginthreadex`), freed by the start routine.
+    /// A zeroed 24-byte process-heap block (D688 rule 3).
+    #[repr(C)]
+    struct ThreadStart {
+        func: u64 = 0,
+        arg: u64 = 8,
+        handle: u64 = 16,
+    }
 }
-
-// Today's offsets (the former `FUNC`, `ARG`, `HANDLE` and `BLOCK`).
-nt_types::assert_layout!(ThreadStart, size = 24, no_padding, { func: 0, arg: 8, handle: 16 });
 
 /// A start block for `func` and `arg`, or 0 with `ENOMEM`.
 fn new_block(func: u64, arg: u64) -> u64 {

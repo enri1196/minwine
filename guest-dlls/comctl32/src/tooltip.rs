@@ -65,72 +65,53 @@ const TTN_GETDISPINFOW: i32 = -530;
 const TTN_SHOW: i32 = -521;
 const TTN_POP: i32 = -522;
 
-/// The tooltip's block (`ctl.rs`): [`ControlCommon`], then the tooltip's
-/// own fields, one 8-byte slot each as before. A program can reach it
-/// through the window's extra bytes, so its size stays (D688 rule 3). It
-/// is reached through `GuestPtr` projections and each field is read again
-/// where it is used (D688 rule 1): TTN_* notifications go to a tool's
-/// window, which may send messages back or destroy the tooltip.
-#[repr(C)]
-struct Tooltip {
-    common: ControlCommon,
-    /// The tools ([`Tool`]).
-    tools: ItemSlots,
-    /// TTM_ACTIVATE(FALSE).
-    active_off: u64,
-    /// The tool under the cursor or shown, index + 1.
-    cur: u64,
-    shown: u64,
-    initial: u64,
-    autopop: u64,
-    reshow: u64,
-    /// The delays were set (else they follow the double-click time).
-    delays_set: u64,
-    /// TTM_SETMAXTIPWIDTH, as an i64 (-1: none, the default).
-    maxw: u64,
-    /// Colours, with bit 32 set when set.
-    bk: u64,
-    fg: u64,
-    /// TTM_SETMARGIN, four i16s.
-    margin: u64,
-    /// The text shown (a heap copy).
-    text: u64,
-    /// A tracking tool, index + 1, and the tracking position (two i32s).
-    track: u64,
-    trackpos: u64,
-    /// When the last tip went (tick), for the reshow delay.
-    popped: u64,
-    title: u64,
-    title_icon: u64,
+nt_types::abi_struct! {
+    // Before, in slots after `S_FIRST` 4: `TOOLS` + 0 (3 slots),
+    // `S_ACTIVE_OFF` + 3, `S_CUR` + 4, `S_SHOWN` + 5, `S_INITIAL` + 6,
+    // `S_AUTOPOP` + 7, `S_RESHOW` + 8, `S_DELAYS_SET` + 9, `S_MAXW` + 10,
+    // `S_BK` + 11, `S_FG` + 12, `S_MARGIN` + 13, `S_TEXT` + 14, `S_TRACK` + 15,
+    // `S_TRACKPOS` + 16, `S_POPPED` + 17, `S_TITLE` + 18, `S_TITLE_ICON` + 19
+    // and `SLOTS` + 20.
+    #[layout(size = 192, no_padding)]
+    /// The tooltip's block (`ctl.rs`): [`ControlCommon`], then the tooltip's
+    /// own fields, one 8-byte slot each as before. A program can reach it
+    /// through the window's extra bytes, so its size stays (D688 rule 3). It
+    /// is reached through `GuestPtr` projections and each field is read again
+    /// where it is used (D688 rule 1): TTN_* notifications go to a tool's
+    /// window, which may send messages back or destroy the tooltip.
+    #[repr(C)]
+    struct Tooltip {
+        common: ControlCommon = 0,
+        /// The tools ([`Tool`]).
+        tools: ItemSlots = 32,
+        /// TTM_ACTIVATE(FALSE).
+        active_off: u64 = 56,
+        /// The tool under the cursor or shown, index + 1.
+        cur: u64 = 64,
+        shown: u64 = 72,
+        initial: u64 = 80,
+        autopop: u64 = 88,
+        reshow: u64 = 96,
+        /// The delays were set (else they follow the double-click time).
+        delays_set: u64 = 104,
+        /// TTM_SETMAXTIPWIDTH, as an i64 (-1: none, the default).
+        maxw: u64 = 112,
+        /// Colours, with bit 32 set when set.
+        bk: u64 = 120,
+        fg: u64 = 128,
+        /// TTM_SETMARGIN, four i16s.
+        margin: u64 = 136,
+        /// The text shown (a heap copy).
+        text: u64 = 144,
+        /// A tracking tool, index + 1, and the tracking position (two i32s).
+        track: u64 = 152,
+        trackpos: u64 = 160,
+        /// When the last tip went (tick), for the reshow delay.
+        popped: u64 = 168,
+        title: u64 = 176,
+        title_icon: u64 = 184,
+    }
 }
-
-// Before, in slots after `S_FIRST` 4: `TOOLS` + 0 (3 slots),
-// `S_ACTIVE_OFF` + 3, `S_CUR` + 4, `S_SHOWN` + 5, `S_INITIAL` + 6,
-// `S_AUTOPOP` + 7, `S_RESHOW` + 8, `S_DELAYS_SET` + 9, `S_MAXW` + 10,
-// `S_BK` + 11, `S_FG` + 12, `S_MARGIN` + 13, `S_TEXT` + 14, `S_TRACK` + 15,
-// `S_TRACKPOS` + 16, `S_POPPED` + 17, `S_TITLE` + 18, `S_TITLE_ICON` + 19
-// and `SLOTS` + 20.
-nt_types::assert_layout!(Tooltip, size = 192, no_padding, {
-    common: 0,
-    tools: 32,
-    active_off: 56,
-    cur: 64,
-    shown: 72,
-    initial: 80,
-    autopop: 88,
-    reshow: 96,
-    delays_set: 104,
-    maxw: 112,
-    bk: 120,
-    fg: 128,
-    margin: 136,
-    text: 144,
-    track: 152,
-    trackpos: 160,
-    popped: 168,
-    title: 176,
-    title_icon: 184,
-});
 
 type Block = GuestPtr<Tooltip>;
 
@@ -153,41 +134,33 @@ macro_rules! set {
     }};
 }
 
-/// A tool (64 bytes): TTTOOLINFO's fields from uFlags on, at TTTOOLINFO's
-/// own offsets from hwnd on. An item of the tooltip's items block, which
-/// is comctl32's own.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub(crate) struct Tool {
-    /// uFlags, with [`T_ANSI`].
-    flags: u32,
-    /// Never written: zero.
-    _pad0: u32,
-    hwnd: u64,
-    id: u64,
-    rect: abi::Rect,
-    hinst: u64,
-    /// The text as kept: LPSTR_TEXTCALLBACK, a resource id (at most 0xFFFF,
-    /// with `hinst`), or a heap copy ([`ctl::dup`], 0 for none). A `u64`,
-    /// not an enum: the item is `Pod`, and each site tests the kinds as it
-    /// did, so every getter returns the bits it stored.
-    text: u64,
-    /// lParam, from a TOOLINFO that has it (V2 and later).
-    lparam: u64,
+nt_types::abi_struct! {
+    // Before: `T_FLAGS` 0, `T_HWND` 8, `T_ID` 16, `T_RECT` 24, `T_HINST` 40,
+    // `T_TEXT` 48, `T_LPARAM` 56 and `TOOL` 64.
+    #[layout(size = 64, no_padding)]
+    /// A tool (64 bytes): TTTOOLINFO's fields from uFlags on, at TTTOOLINFO's
+    /// own offsets from hwnd on. An item of the tooltip's items block, which
+    /// is comctl32's own.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub(crate) struct Tool {
+        /// uFlags, with [`T_ANSI`].
+        flags: u32 = 0,
+        /// Never written: zero.
+        _pad0: u32 = 4,
+        hwnd: u64 = 8,
+        id: u64 = 16,
+        rect: abi::Rect = 24,
+        hinst: u64 = 40,
+        /// The text as kept: LPSTR_TEXTCALLBACK, a resource id (at most 0xFFFF,
+        /// with `hinst`), or a heap copy ([`ctl::dup`], 0 for none). A `u64`,
+        /// not an enum: the item is `Pod`, and each site tests the kinds as it
+        /// did, so every getter returns the bits it stored.
+        text: u64 = 48,
+        /// lParam, from a TOOLINFO that has it (V2 and later).
+        lparam: u64 = 56,
+    }
 }
-
-// Before: `T_FLAGS` 0, `T_HWND` 8, `T_ID` 16, `T_RECT` 24, `T_HINST` 40,
-// `T_TEXT` 48, `T_LPARAM` 56 and `TOOL` 64.
-nt_types::assert_layout!(Tool, size = 64, no_padding, {
-    flags: 0,
-    _pad0: 4,
-    hwnd: 8,
-    id: 16,
-    rect: 24,
-    hinst: 40,
-    text: 48,
-    lparam: 56,
-});
 
 /// Our own bit in [`Tool::flags`]: the tool's window wants ANSI
 /// notifications.

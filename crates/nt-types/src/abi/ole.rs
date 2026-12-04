@@ -24,7 +24,7 @@
 use super::{FileTime, Guid};
 
 crate::abi_struct! {
-    #[layout(size = 8, no_padding)]
+    #[layout(size = 8, no_padding, plain)]
     /// `SAFEARRAYBOUND` (`oaidl.h`): one dimension's element count and lower
     /// bound. Before: oleaut32 `safearray.rs` `bound()` and `descriptor`
     /// (`b`, `b + 4`), `SafeArrayCreate`'s reads of the caller's array.
@@ -39,7 +39,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 32, no_padding)]
+    #[layout(size = 32, no_padding, plain)]
     /// `SAFEARRAY` (`oaidl.h`) with its first bound: the descriptor holds
     /// `cDims` bounds from `rgsabound` on, the last dimension first (D321),
     /// so its size is 24 + 8 * `cDims` (`descriptor_size`). Before: oleaut32
@@ -75,7 +75,7 @@ impl SafeArray {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding)]
+    #[layout(size = 16, no_padding, plain)]
     /// The 16 bytes oleaut32 keeps right before a SAFEARRAY descriptor, in
     /// the same heap block (D321, D693). No SDK header declares it; its
     /// layout is Windows' as run r5 shows it, and programs read it at
@@ -117,7 +117,7 @@ impl SafeArrayPrefix {
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding)]
+    #[layout(size = 24, no_padding, plain)]
     /// `VARIANT` (`oaidl.h`): `vt`, three reserved words, then the 16-byte
     /// union, as its two quadwords. `value` is every arm that fits in 8
     /// bytes (the scalars, `bstrVal`, `punkVal`, `pdispVal`, `parray`,
@@ -140,7 +140,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding)]
+    #[layout(size = 24, no_padding, plain)]
     /// `IUnknownVtbl` (`unknwn.h`): the three methods every COM interface's
     /// vtable starts with. Before: `read_u64(vtable + 8 * slot)` with slots
     /// 0 to 2 (oleaut32 `variant.rs` `add_ref`/`release`).
@@ -154,7 +154,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding)]
+    #[layout(size = 24, no_padding, plain)]
     /// `PROPVARIANT` (`propidlbase.h`): `vt`, three reserved words, then
     /// the 16-byte union, as its two quadwords, as [`Variant`]. `value` is
     /// every arm that is one pointer or fits in 8 bytes (`pwszVal`,
@@ -179,7 +179,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding)]
+    #[layout(size = 16, no_padding, plain)]
     /// `CLIPDATA` (`propidlbase.h`). Before: combase `propvariant.rs`
     /// `free_clip_data`'s `pClipData` at 8, and the 16-byte stride of a
     /// `VT_VECTOR | VT_CF` in `com::propvariant`.
@@ -196,7 +196,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding)]
+    #[layout(size = 24, no_padding, plain)]
     /// `VERSIONEDSTREAM` (`propidlbase.h`). Before: combase
     /// `propvariant.rs`'s `pStream` at 16.
     #[repr(C)]
@@ -210,7 +210,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding)]
+    #[layout(size = 24, no_padding, plain)]
     /// `MULTI_QI` (`objidl.h`): one interface `CoCreateInstanceEx` asks
     /// for. Before: combase `activate.rs` `CoCreateInstanceEx`'s 24-byte
     /// stride, `pIID` at 0, `pItf` at 8 and `hr` at 16.
@@ -229,7 +229,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 80, no_padding)]
+    #[layout(size = 80, no_padding, plain)]
     /// `STATSTG` (`objidl.h`). Before: combase `stream.rs` `stat`, which
     /// zeroed 80 bytes and wrote `type` at 8 and `cbSize` at 16.
     #[repr(C)]
@@ -258,7 +258,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 40, no_padding)]
+    #[layout(size = 40, no_padding, plain)]
     /// `IClassFactoryVtbl` (`unknwn.h`). Before: combase `activate.rs`
     /// `create_here`'s slot 3 (`CreateInstance`).
     #[repr(C)]
@@ -271,7 +271,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 40, no_padding)]
+    #[layout(size = 40, no_padding, plain)]
     /// `ISequentialStreamVtbl` (`objidlbase.h`). Before: combase
     /// `marshal.rs`'s slots 3 (`Read`: `read_objref`, the dispatcher) and
     /// 4 (`Write`: `stream_write`, `s_copyto`, the dispatcher) and
@@ -286,7 +286,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 112, no_padding)]
+    #[layout(size = 112, no_padding, plain)]
     /// `IStreamVtbl` (`objidlbase.h`). Before: combase `stream.rs`
     /// `rewind`'s slot 5 (`Seek`) and `marshal.rs` `dispatch`'s 5, 6, 8 to
     /// 13.
@@ -307,7 +307,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 48, no_padding)]
+    #[layout(size = 48, no_padding, plain)]
     /// `IClientSecurityVtbl` (`objidl.h`). Before: combase `marshal.rs`
     /// `CoQueryProxyBlanket`'s slot 3 (`QueryBlanket`).
     #[repr(C)]
@@ -321,7 +321,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding)]
+    #[layout(size = 24, no_padding, plain)]
     /// `STGMEDIUM` (`objidl.h`): the medium's type, the union of its
     /// handles, and the object to release in its place. Before: ole32
     /// `lib.rs` `ReleaseStgMedium` (`tymed` at 0, the handle at 8,
@@ -342,7 +342,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 40, no_padding)]
+    #[layout(size = 40, no_padding, plain)]
     /// `IDropSourceVtbl` (`oleidl.h`). Before: ole32 `dragdrop.rs`'s
     /// `QUERY_CONTINUE_DRAG` (3) and `GIVE_FEEDBACK` (4) slots.
     #[repr(C)]
@@ -355,7 +355,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 56, no_padding)]
+    #[layout(size = 56, no_padding, plain)]
     /// `IDropTargetVtbl` (`oleidl.h`). Before: ole32 `dragdrop.rs`'s
     /// `DRAG_ENTER` (3), `DRAG_OVER` (4), `DRAG_LEAVE` (5) and `DROP` (6)
     /// slots.
@@ -371,7 +371,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 96, no_padding)]
+    #[layout(size = 96, no_padding, plain)]
     /// `IDataObjectVtbl` (`objidl.h`). Before: ole32 `dragdrop.rs`'s
     /// `QUERY_GET_DATA` (5) and `ENUM_FORMAT_ETC` (8) slots.
     #[repr(C)]
@@ -391,7 +391,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 64, no_padding)]
+    #[layout(size = 64, no_padding, plain)]
     /// `IRunnableObjectVtbl` (`objidl.h`). Before: ole32 `lib.rs`
     /// `OleRun`'s slot 4 (`Run`).
     #[repr(C)]

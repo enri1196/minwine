@@ -13,38 +13,40 @@ use crate::f;
 use crate::imports::{self as k, GlobalBlock, HeapBlock};
 use crate::ptr::{self, GuestPtr, vtbl, write_u32, write_u64};
 
-/// The data a stream and its clones share: a zeroed 24-byte process-heap
-/// block, freed by the last stream's `Release`. Streams on other threads
-/// reach it, so only through `GuestPtr` projections; `refs` changes only
-/// atomically, through its field's address.
-#[repr(C)]
-struct HGlobalStore {
-    hglobal: u64,
-    size: u64,
-    refs: u32,
-    /// fDeleteOnRelease: 1 when the last stream frees the HGLOBAL.
-    delete: u32,
+nt_types::abi_struct! {
+    // Before: `store::HGLOBAL` 0, `SIZE` 8, `REFS` 16, `DELETE` 20, `BYTES` 24.
+    #[layout(size = 24, no_padding)]
+    /// The data a stream and its clones share: a zeroed 24-byte process-heap
+    /// block, freed by the last stream's `Release`. Streams on other threads
+    /// reach it, so only through `GuestPtr` projections; `refs` changes only
+    /// atomically, through its field's address.
+    #[repr(C)]
+    struct HGlobalStore {
+        hglobal: u64 = 0,
+        size: u64 = 8,
+        refs: u32 = 16,
+        /// fDeleteOnRelease: 1 when the last stream frees the HGLOBAL.
+        delete: u32 = 20,
+    }
 }
 
-// Before: `store::HGLOBAL` 0, `SIZE` 8, `REFS` 16, `DELETE` 20, `BYTES` 24.
-nt_types::assert_layout!(HGlobalStore, size = 24, no_padding, { hglobal: 0, size: 8, refs: 16, delete: 20 });
-
-/// A stream: a zeroed 32-byte process-heap block whose address the
-/// program holds as its `IStream`, the vtable first. It is reached only
-/// through `GuestPtr` projections; `refs` changes only atomically,
-/// through its field's address.
-#[repr(C)]
-struct HGlobalStream {
-    vt: u64,
-    refs: u32,
-    _pad0: u32,
-    /// Its [`HGlobalStore`].
-    store: u64,
-    pos: u64,
+nt_types::abi_struct! {
+    // Before: `st::VT` 0, `REFS` 8, `STORE` 16, `POS` 24, `BYTES` 32.
+    #[layout(size = 32, no_padding)]
+    /// A stream: a zeroed 32-byte process-heap block whose address the
+    /// program holds as its `IStream`, the vtable first. It is reached only
+    /// through `GuestPtr` projections; `refs` changes only atomically,
+    /// through its field's address.
+    #[repr(C)]
+    struct HGlobalStream {
+        vt: u64 = 0,
+        refs: u32 = 8,
+        _pad0: u32 = 12,
+        /// Its [`HGlobalStore`].
+        store: u64 = 16,
+        pos: u64 = 24,
+    }
 }
-
-// Before: `st::VT` 0, `REFS` 8, `STORE` 16, `POS` 24, `BYTES` 32.
-nt_types::assert_layout!(HGlobalStream, size = 32, no_padding, { vt: 0, refs: 8, _pad0: 12, store: 16, pos: 24 });
 
 fn stream(s: u64) -> GuestPtr<HGlobalStream> {
     GuestPtr::new(s)

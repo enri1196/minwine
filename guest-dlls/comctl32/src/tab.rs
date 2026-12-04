@@ -61,70 +61,51 @@ const TCIF_STATE: u32 = 0x10;
 const TCIS_BUTTONPRESSED: u32 = 0x1;
 const TCIS_HIGHLIGHTED: u32 = 0x2;
 
-/// The tab control's block (`ctl.rs`): [`ControlCommon`], then the
-/// control's own fields in 8-byte slots as before. A program can reach it
-/// through the window's extra bytes, so its size stays (D688 rule 3). It
-/// is reached through `GuestPtr` projections and each field is read again
-/// where it is used (D688 rule 1): the notifications and WM_DRAWITEM go to
-/// the parent, which may send messages back or destroy the control.
-#[repr(C)]
-struct TabCtl {
-    common: ControlCommon,
-    /// The tabs ([`Tab`], each with its program data after it).
-    items: ItemSlots,
-    /// TCM_SETITEMEXTRA (0: the default, 8).
-    extra: u64,
-    /// The selection and the focus, as i64 (-1: none).
-    sel: u64,
-    focus: u64,
-    images: u64,
-    tip: u64,
-    /// The tooltip is the control's own (TCS_TOOLTIPS): destroyed with it.
-    own_tip: u64,
-    /// TCM_SETPADDING (0: the default) and TCM_SETITEMSIZE, packed.
-    padding: u64,
-    item_size: u64,
-    /// TCM_SETMINTABWIDTH as i64 (-1: the default).
-    min_w: u64,
-    first_shown: u64,
-    rows: u64,
-    scroll: u64,
-    ex_style: u64,
-    /// The hot tab, index + 1 (TCS_HOTTRACK).
-    hot: u64,
-    tab_h: u64,
-    /// The tools the tooltip has (one a tab).
-    tools: u64,
-    /// The left button went down in the control (NM_CLICK on its release).
-    down: u64,
+nt_types::abi_struct! {
+    // Before, in slots after `S_FIRST` 4: `ITEMS` + 0 (3 slots), `S_EXTRA` +
+    // 3, `S_SEL` + 4, `S_FOCUS` + 5, `S_IMAGES` + 6, `S_TIP` + 7, `S_OWN_TIP`
+    // + 8, `S_PADDING` + 9, `S_ITEMSIZE` + 10, `S_MINW` + 11, `S_FIRST_SHOWN`
+    // + 12, `S_ROWS` + 13, `S_SCROLL` + 14, `S_EXSTYLE` + 15, `S_HOT` + 16,
+    // `S_TABH` + 17, `S_TOOLS` + 18, `S_DOWN` + 19 and `SLOTS` + 20.
+    #[layout(size = 192, no_padding)]
+    /// The tab control's block (`ctl.rs`): [`ControlCommon`], then the
+    /// control's own fields in 8-byte slots as before. A program can reach it
+    /// through the window's extra bytes, so its size stays (D688 rule 3). It
+    /// is reached through `GuestPtr` projections and each field is read again
+    /// where it is used (D688 rule 1): the notifications and WM_DRAWITEM go to
+    /// the parent, which may send messages back or destroy the control.
+    #[repr(C)]
+    struct TabCtl {
+        common: ControlCommon = 0,
+        /// The tabs ([`Tab`], each with its program data after it).
+        items: ItemSlots = 32,
+        /// TCM_SETITEMEXTRA (0: the default, 8).
+        extra: u64 = 56,
+        /// The selection and the focus, as i64 (-1: none).
+        sel: u64 = 64,
+        focus: u64 = 72,
+        images: u64 = 80,
+        tip: u64 = 88,
+        /// The tooltip is the control's own (TCS_TOOLTIPS): destroyed with it.
+        own_tip: u64 = 96,
+        /// TCM_SETPADDING (0: the default) and TCM_SETITEMSIZE, packed.
+        padding: u64 = 104,
+        item_size: u64 = 112,
+        /// TCM_SETMINTABWIDTH as i64 (-1: the default).
+        min_w: u64 = 120,
+        first_shown: u64 = 128,
+        rows: u64 = 136,
+        scroll: u64 = 144,
+        ex_style: u64 = 152,
+        /// The hot tab, index + 1 (TCS_HOTTRACK).
+        hot: u64 = 160,
+        tab_h: u64 = 168,
+        /// The tools the tooltip has (one a tab).
+        tools: u64 = 176,
+        /// The left button went down in the control (NM_CLICK on its release).
+        down: u64 = 184,
+    }
 }
-
-// Before, in slots after `S_FIRST` 4: `ITEMS` + 0 (3 slots), `S_EXTRA` +
-// 3, `S_SEL` + 4, `S_FOCUS` + 5, `S_IMAGES` + 6, `S_TIP` + 7, `S_OWN_TIP`
-// + 8, `S_PADDING` + 9, `S_ITEMSIZE` + 10, `S_MINW` + 11, `S_FIRST_SHOWN`
-// + 12, `S_ROWS` + 13, `S_SCROLL` + 14, `S_EXSTYLE` + 15, `S_HOT` + 16,
-// `S_TABH` + 17, `S_TOOLS` + 18, `S_DOWN` + 19 and `SLOTS` + 20.
-nt_types::assert_layout!(TabCtl, size = 192, no_padding, {
-    common: 0,
-    items: 32,
-    extra: 56,
-    sel: 64,
-    focus: 72,
-    images: 80,
-    tip: 88,
-    own_tip: 96,
-    padding: 104,
-    item_size: 112,
-    min_w: 120,
-    first_shown: 128,
-    rows: 136,
-    scroll: 144,
-    ex_style: 152,
-    hot: 160,
-    tab_h: 168,
-    tools: 176,
-    down: 184,
-});
 
 type Block = GuestPtr<TabCtl>;
 
@@ -147,25 +128,26 @@ macro_rules! set {
     }};
 }
 
-/// A tab (32 bytes): an item of the tabs' items block, which is
-/// comctl32's own. The program's data (TCM_SETITEMEXTRA's size, 8 by
-/// default: the lParam) follows each tab in the items block, its bytes
-/// copied raw ([`Items::tail`]).
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub(crate) struct Tab {
-    /// A heap copy of the label ([`ctl::dup`], 0 for none).
-    text: u64,
-    /// The image list index (-1: none), as TCITEM's `iImage`.
-    image: i32,
-    /// TCIS_*.
-    state: u32,
-    rect: abi::Rect,
+nt_types::abi_struct! {
+    // Before: `I_TEXT` 0, `I_IMAGE` 8, `I_STATE` 12, `I_RECT` 16 and `I_DATA`
+    // 32.
+    #[layout(size = 32, no_padding)]
+    /// A tab (32 bytes): an item of the tabs' items block, which is
+    /// comctl32's own. The program's data (TCM_SETITEMEXTRA's size, 8 by
+    /// default: the lParam) follows each tab in the items block, its bytes
+    /// copied raw ([`Items::tail`]).
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub(crate) struct Tab {
+        /// A heap copy of the label ([`ctl::dup`], 0 for none).
+        text: u64 = 0,
+        /// The image list index (-1: none), as TCITEM's `iImage`.
+        image: i32 = 8,
+        /// TCIS_*.
+        state: u32 = 12,
+        rect: abi::Rect = 16,
+    }
 }
-
-// Before: `I_TEXT` 0, `I_IMAGE` 8, `I_STATE` 12, `I_RECT` 16 and `I_DATA`
-// 32.
-nt_types::assert_layout!(Tab, size = 32, no_padding, { text: 0, image: 8, state: 12, rect: 16 });
 
 type Ti = GuestPtr<TcItemW>;
 

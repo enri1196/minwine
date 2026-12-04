@@ -6,7 +6,7 @@
 //! offsets minwine's code reads and writes today (named at each struct).
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding)]
+    #[layout(size = 24, no_padding, plain)]
     /// `LDR_RESOURCE_INFO`: the key of each level of a resource lookup,
     /// an ID (below 0x10000) or the address of a NUL-terminated UTF-16
     /// name, as three `ULONG_PTR`s. `LdrResSearchResource`'s path is the
@@ -23,7 +23,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 40, no_padding)]
+    #[layout(size = 40, no_padding, plain)]
     /// `LDR_ENUM_RESOURCE_ENTRY`: one resource `LdrEnumResources` finds.
     /// `Path` is its type, name and language keys, each an ID or the
     /// address of the tree's counted name; then its data and size, and a

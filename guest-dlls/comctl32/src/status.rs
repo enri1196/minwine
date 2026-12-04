@@ -38,42 +38,35 @@ const SB_GETICON: u32 = 0x414;
 const SBN_SIMPLEMODECHANGE: i32 = -880;
 const CLR_DEFAULT: u64 = 0xFF00_0000;
 
-/// The status bar's block (`ctl.rs`): [`ControlCommon`], then the bar's
-/// own fields in 8-byte slots as before, the simple part taking six of
-/// them. A program can reach it through the window's extra bytes, so its
-/// size stays (D688 rule 3). It is reached through `GuestPtr` projections
-/// and each field is read again where it is used (D688 rule 1):
-/// WM_DRAWITEM and the notifications go to the parent, which may send
-/// messages back or destroy the bar.
-#[repr(C)]
-struct Status {
-    common: ControlCommon,
-    /// The parts ([`Part`]).
-    parts: ItemSlots,
-    /// SB_SIMPLE(TRUE).
-    simple: u64,
-    /// The simple mode's part, in the block's own memory.
-    simple_part: Part,
-    /// SB_SETMINHEIGHT.
-    min_h: u64,
-    /// CCM_SETBKCOLOR (0: the default).
-    bk: u64,
-    /// WM_SIZE is placing the bar.
-    placing: u64,
+nt_types::abi_struct! {
+    // Before, in slots after `S_FIRST` 4: `PARTS` + 0 (3 slots), `S_SIMPLE`
+    // + 3, `S_SIMPLE_PART` + 4 (`PART` / 8 slots), `S_MINH` + 10, `S_BK` + 11,
+    // `S_PLACING` + 12 and `SLOTS` + 13.
+    #[layout(size = 136, no_padding)]
+    /// The status bar's block (`ctl.rs`): [`ControlCommon`], then the bar's
+    /// own fields in 8-byte slots as before, the simple part taking six of
+    /// them. A program can reach it through the window's extra bytes, so its
+    /// size stays (D688 rule 3). It is reached through `GuestPtr` projections
+    /// and each field is read again where it is used (D688 rule 1):
+    /// WM_DRAWITEM and the notifications go to the parent, which may send
+    /// messages back or destroy the bar.
+    #[repr(C)]
+    struct Status {
+        common: ControlCommon = 0,
+        /// The parts ([`Part`]).
+        parts: ItemSlots = 32,
+        /// SB_SIMPLE(TRUE).
+        simple: u64 = 56,
+        /// The simple mode's part, in the block's own memory.
+        simple_part: Part = 64,
+        /// SB_SETMINHEIGHT.
+        min_h: u64 = 112,
+        /// CCM_SETBKCOLOR (0: the default).
+        bk: u64 = 120,
+        /// WM_SIZE is placing the bar.
+        placing: u64 = 128,
+    }
 }
-
-// Before, in slots after `S_FIRST` 4: `PARTS` + 0 (3 slots), `S_SIMPLE`
-// + 3, `S_SIMPLE_PART` + 4 (`PART` / 8 slots), `S_MINH` + 10, `S_BK` + 11,
-// `S_PLACING` + 12 and `SLOTS` + 13.
-nt_types::assert_layout!(Status, size = 136, no_padding, {
-    common: 0,
-    parts: 32,
-    simple: 56,
-    simple_part: 64,
-    min_h: 112,
-    bk: 120,
-    placing: 128,
-});
 
 type Block = GuestPtr<Status>;
 
@@ -96,30 +89,31 @@ macro_rules! set {
     }};
 }
 
-/// A part (48 bytes, six block slots; 32 are used): an item of the parts'
-/// items block, which is comctl32's own, or the block's simple part.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub(crate) struct Part {
-    /// SB_SETPARTS' right edge.
-    edge: u32,
-    /// The SBT_* type.
-    kind: u32,
-    /// A heap copy of the text ([`ctl::dup`], 0 for none), or under
-    /// SBT_OWNERDRAW the program's data, which SB_GETTEXT returns as
-    /// stored and WM_DRAWITEM hands back. A `u64`, not an enum: the item is
-    /// `Pod`, and `kind` says which it holds.
-    text: u64,
-    icon: u64,
-    /// A heap copy of the tip (0 for none).
-    tip: u64,
-    /// Never written: zero.
-    _rest: [u64; 2],
+nt_types::abi_struct! {
+    // Before: `P_EDGE` 0, `P_TYPE` 4, `P_TEXT` 8, `P_ICON` 16, `P_TIP` 24 and
+    // `PART` 48.
+    #[layout(size = 48, no_padding)]
+    /// A part (48 bytes, six block slots; 32 are used): an item of the parts'
+    /// items block, which is comctl32's own, or the block's simple part.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub(crate) struct Part {
+        /// SB_SETPARTS' right edge.
+        edge: u32 = 0,
+        /// The SBT_* type.
+        kind: u32 = 4,
+        /// A heap copy of the text ([`ctl::dup`], 0 for none), or under
+        /// SBT_OWNERDRAW the program's data, which SB_GETTEXT returns as
+        /// stored and WM_DRAWITEM hands back. A `u64`, not an enum: the item is
+        /// `Pod`, and `kind` says which it holds.
+        text: u64 = 8,
+        icon: u64 = 16,
+        /// A heap copy of the tip (0 for none).
+        tip: u64 = 24,
+        /// Never written: zero.
+        _rest: [u64; 2] = 32,
+    }
 }
-
-// Before: `P_EDGE` 0, `P_TYPE` 4, `P_TEXT` 8, `P_ICON` 16, `P_TIP` 24 and
-// `PART` 48.
-nt_types::assert_layout!(Part, size = 48, no_padding, { edge: 0, kind: 4, text: 8, icon: 16, tip: 24, _rest: 32 });
 
 type P = GuestPtr<Part>;
 

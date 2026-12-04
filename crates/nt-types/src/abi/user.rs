@@ -15,7 +15,7 @@
 use super::gdi::LogFontW;
 
 crate::abi_struct! {
-    #[layout(size = 8, no_padding)]
+    #[layout(size = 8, no_padding, plain)]
     /// `POINT` (`windef.h`).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -26,7 +26,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding)]
+    #[layout(size = 16, no_padding, plain)]
     /// `RECT` (`windef.h`): left, top, right, bottom at 0, 4, 8, 12, as
     /// user32 `rect.rs` (`Rc`), uxtheme `read_rect`, gdi32 `dc.rs` and
     /// comctl32 `ctl.rs` read and wrote them by hand before; they go
@@ -42,7 +42,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 8, no_padding)]
+    #[layout(size = 8, no_padding, plain)]
     /// `SIZE` (`windef.h`).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -53,7 +53,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 48, no_padding)]
+    #[layout(size = 48, no_padding, plain)]
     /// `MSG` (`winuser.h`), with the trailing `lPrivate` of the current SDK:
     /// 48 bytes. Before: the `[u8; 48]` buffers of user32 (`menu.rs`
     /// `msg_point` 36/40 and `msg_time` 32, `dialog.rs`, `scroll.rs`) and
@@ -76,7 +76,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding)]
+    #[layout(size = 24, no_padding, plain)]
     /// `NMHDR` (`winuser.h`). Today: comctl32 `ctl.rs` `notify` (8, 16; the
     /// caller's zeroed buffer holds the tail).
     #[repr(C)]
@@ -92,7 +92,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 80, no_padding)]
+    #[layout(size = 80, no_padding, plain)]
     /// `CREATESTRUCTW` (`winuser.h`), and `CREATESTRUCTA`, whose layout is
     /// the same. Before: user32 `lib.rs` (`create_struct`'s `[u8; 80]`,
     /// `cy`..`x` at 32..44, `style` at 48), `proc.rs` (the A/W copy,
@@ -122,7 +122,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 64, no_padding)]
+    #[layout(size = 64, no_padding, plain)]
     /// `DRAWITEMSTRUCT` (`winuser.h`). Today: user32 `controls.rs` (a
     /// `[u8; 64]`: type 0, id 4, action 12, state 16) and comctl32
     /// `status.rs` (id 4, item 8, action 12, window 24, DC 32, rectangle
@@ -145,7 +145,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 80, no_padding)]
+    #[layout(size = 80, no_padding, plain)]
     /// `WNDCLASSEXW` (`winuser.h`). Before: user32 `menu.rs` and
     /// `controls.rs` built it as a `[u8; 80]` (cbSize 0, style 4, the
     /// procedure 8, cbWndExtra 20, hInstance 24, hCursor 40, the brush 48,
@@ -173,7 +173,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 72, no_padding)]
+    #[layout(size = 72, no_padding, plain)]
     /// `WNDCLASSW` (`winuser.h`), and `WNDCLASSA`, whose layout is the
     /// same. Before: user32 `lib.rs` `class_ex` copied its 64 bytes from
     /// the procedure on into a `WNDCLASSEXW` at the same offsets, after
@@ -197,7 +197,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 40, no_padding)]
+    #[layout(size = 40, no_padding, plain)]
     /// `WINDOWPOS` (`winuser.h`). Before: user32 `geometry.rs` `Pos.wp`
     /// (`[u64; 5]`: x, y, cx, cy at 16..32, flags at 32) and `focus.rs`
     /// (flags at 32); the host's `write_windowpos`/`read_windowpos`
@@ -218,7 +218,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 56, no_padding)]
+    #[layout(size = 56, no_padding, plain)]
     /// `NCCALCSIZE_PARAMS` (`winuser.h`). Before: user32 `geometry.rs`
     /// `Pos.params` (`[u64; 7]`), which the host fills: three rectangles,
     /// then the `WINDOWPOS` pointer at 48.
@@ -232,7 +232,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 40, no_padding)]
+    #[layout(size = 40, no_padding, plain)]
     /// `MINMAXINFO` (`winuser.h`). Before: user32 `geometry.rs` `Pos.mm`
     /// and `show_window`, `lib.rs` `create` (`[u64; 5]`), which the host
     /// fills and reads (crates/runtime `geometry.rs` `read_minmax`, ten
@@ -249,7 +249,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 44, no_padding)]
+    #[layout(size = 44, no_padding, plain)]
     /// `WINDOWPLACEMENT` (`winuser.h`, without the `_MAC` tail). Before:
     /// user32 `geometry.rs` SetWindowPlacement (showCmd at 8,
     /// rcNormalPosition at 28..44); the host's placement call (crates/runtime
@@ -267,7 +267,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 60, no_padding)]
+    #[layout(size = 60, no_padding, plain)]
     /// `WINDOWINFO` (`winuser.h`). Before: user32 `focus.rs` GetWindowInfo
     /// (the two rectangles at 4..36, styles 36 and 40, status 44, borders
     /// 48 and 52, atom 56, version 58), which writes all but `cbSize`.
@@ -288,7 +288,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 32, no_padding)]
+    #[layout(size = 32, no_padding, plain)]
     /// `FLASHWINFO` (`winuser.h`). Before: user32 `focus.rs` FlashWindowEx
     /// (cbSize 0, hwnd 8, dwFlags 16).
     #[repr(C)]
@@ -307,7 +307,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 72, no_padding)]
+    #[layout(size = 72, no_padding, plain)]
     /// `PAINTSTRUCT` (`winuser.h`). Before: user32 `lib.rs` BeginPaint
     /// (`fErase` at 8); the host's BeginPaint writes the rest.
     #[repr(C)]
@@ -325,7 +325,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding)]
+    #[layout(size = 24, no_padding, plain)]
     /// `TRACKMOUSEEVENT` (`winuser.h`). Before: user32 `mouse.rs`
     /// TrackMouseEvent (cbSize 0, dwFlags 4, hwndTrack 8, dwHoverTime 16).
     #[repr(C)]
@@ -341,7 +341,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 32, no_padding)]
+    #[layout(size = 32, no_padding, plain)]
     /// `CWPSTRUCT` (`winuser.h`): WH_CALLWNDPROC's lParam. Before: user32
     /// `hooks.rs` `around_sent`, a `[u64; 4]` (lParam, wParam, message,
     /// hwnd).
@@ -358,7 +358,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 40, no_padding)]
+    #[layout(size = 40, no_padding, plain)]
     /// `CWPRETSTRUCT` (`winuser.h`): WH_CALLWNDPROCRET's lParam. Before:
     /// user32 `hooks.rs` `around_sent`, a `[u64; 5]` (lResult, lParam,
     /// wParam, message, hwnd).
@@ -376,7 +376,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 32, no_padding)]
+    #[layout(size = 32, no_padding, plain)]
     /// `MOUSEHOOKSTRUCT` (`winuser.h`): WH_MOUSE's lParam. Before: user32
     /// `hooks.rs` `input_blocked`, a `[u64; 4]` (the point, hwnd, the hit
     /// test, the extra information).
@@ -393,7 +393,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding)]
+    #[layout(size = 16, no_padding, plain)]
     /// `CBT_CREATEWNDW` (`winuser.h`): WH_CBT's HCBT_CREATEWND lParam.
     /// Before: user32 `lib.rs` `create`, a `[u64; 2]` (the CREATESTRUCTW
     /// pointer, hwndInsertAfter).
@@ -407,7 +407,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding)]
+    #[layout(size = 16, no_padding, plain)]
     /// `CBTACTIVATESTRUCT` (`winuser.h`): WH_CBT's HCBT_ACTIVATE lParam.
     /// Before: user32 `focus.rs` `activation_vetoed`, a `[u64; 2]` (fMouse,
     /// hWndActive).
@@ -423,7 +423,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 32, no_padding)]
+    #[layout(size = 32, no_padding, plain)]
     /// `MEASUREITEMSTRUCT` (`winuser.h`): WM_MEASUREITEM's lParam. Before:
     /// user32 `listbox.rs` `measure`, a `[u8; 32]` (type 0, id 4, item 8,
     /// height 16, data 24).
@@ -442,7 +442,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 32, no_padding)]
+    #[layout(size = 32, no_padding, plain)]
     /// `DELETEITEMSTRUCT` (`winuser.h`): WM_DELETEITEM's lParam. Before:
     /// user32 `listbox.rs` `delete_item_message`, a `[u8; 32]` (type 0, id
     /// 4, item 8, window 16, data 24), and `combo.rs` `forward_owner_draw`
@@ -461,7 +461,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 56, no_padding)]
+    #[layout(size = 56, no_padding, plain)]
     /// `COMPAREITEMSTRUCT` (`winuser.h`): WM_COMPAREITEM's lParam. Before:
     /// user32 `listbox.rs` `compare_item`, a `[u8; 56]` (type 0, id 4,
     /// window 8, the items 16 and 32, their data 24 and 40, the locale
@@ -487,7 +487,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 28, no_padding)]
+    #[layout(size = 28, no_padding, plain)]
     /// `SCROLLINFO` (`winuser.h`). Before: user32 `scroll.rs` (`read_info`
     /// 4 to 20, `write_info` 8 to 24 by `fMask`, and the `[u32; 7]` locals
     /// of SetScrollPos, SetScrollRange and `set_bar`).
@@ -505,7 +505,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 60, no_padding)]
+    #[layout(size = 60, no_padding, plain)]
     /// `SCROLLBARINFO` (`winuser.h`), `rgstate` of `CCHILDREN_SCROLLBAR + 1`
     /// (6). Before: user32 `scroll.rs` `fill_barinfo` (the rectangle at 4,
     /// 20 to 32, the states from 36).
@@ -523,7 +523,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 64, no_padding)]
+    #[layout(size = 64, no_padding, plain)]
     /// `COMBOBOXINFO` (`winuser.h`). Before: user32 `combo.rs`
     /// CB_GETCOMBOBOXINFO (the rectangles at 4 and 20, the button's state
     /// 36, the windows 40, 48 and 56).
@@ -541,7 +541,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 20, no_padding)]
+    #[layout(size = 20, no_padding, plain)]
     /// `DRAWTEXTPARAMS` (`winuser.h`). Before: user32 `draw.rs` `draw_text`
     /// (the tab length 4, the margins 8 and 12, `uiLengthDrawn` 16).
     #[repr(C)]
@@ -556,7 +556,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 6, no_padding)]
+    #[layout(size = 6, no_padding, plain)]
     /// `ACCEL` (`winuser.h`): no `#pragma pack` around it, so its natural
     /// layout, 2-aligned, has `key` at 2 after a pad byte: the 6 bytes the
     /// step 7 audit read as packed. Before: user32 `accel.rs` (`ENTRY` 6,
@@ -575,7 +575,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 80, no_padding)]
+    #[layout(size = 80, no_padding, plain)]
     /// `MSGBOXPARAMSW` (`winuser.h`), and `MSGBOXPARAMSA`, whose layout is
     /// the same. Before: user32 `msgbox.rs` `indirect` (owner 8, instance
     /// 16, text 24, caption 32, style 40, icon 48, help id 56, callback
@@ -606,7 +606,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 40, no_padding)]
+    #[layout(size = 40, no_padding, plain)]
     /// `HELPINFO` (`winuser.h`): WM_HELP's lParam. Before: user32
     /// `msgbox.rs` `help`, a `[u8; 40]` (cbSize 0, the context type 4, the
     /// window 16, the context id 24).
@@ -625,7 +625,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 504, no_padding)]
+    #[layout(size = 504, no_padding, plain)]
     /// `NONCLIENTMETRICSW` (`winuser.h`, `WINVER >= 0x0600`):
     /// SPI_GETNONCLIENTMETRICS' buffer. Before: user32 `msgbox.rs` and
     /// comctl32 `taskdialog.rs` `message_font`, a `[u8; 504]` (cbSize 0,

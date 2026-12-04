@@ -8,7 +8,7 @@
 //! minwine writes (D688 rule 10).
 
 crate::abi_struct! {
-    #[layout(size = 72, no_padding)]
+    #[layout(size = 72, no_padding, plain)]
     /// `TP_CALLBACK_ENVIRON_V3` (`winnt.h`): what
     /// `InitializeThreadpoolEnvironment` fills in and the `SetThreadpool*`
     /// inline functions change. Today: ntdll `pool.rs`'s `env` module (the
@@ -48,7 +48,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding)]
+    #[layout(size = 16, no_padding, plain)]
     /// `TP_POOL_STACK_INFORMATION` (`winnt.h`). Today: ntdll `pool.rs`'s
     /// `TpSetPoolStackInformation` and `TpQueryPoolStackInformation`, which
     /// read and wrote `info` and `info + 8`.

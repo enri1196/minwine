@@ -1141,21 +1141,22 @@ struct Merged {
     entries: Buf,
 }
 
-/// One merged entry in `Merged::entries`' process-heap block: its name
-/// (`off` and `units` in `chars`), and the key and index it is read from.
-/// 24 bytes, as the six words written before (its block's size grows with
-/// it, D688 rule 3).
-#[repr(C)]
-struct MergedEntry {
-    off: u32,
-    units: u32,
-    key: u64,
-    index: u32,
-    /// Zero.
-    _pad: u32,
+nt_types::abi_struct! {
+    #[layout(size = 24, no_padding)]
+    /// One merged entry in `Merged::entries`' process-heap block: its name
+    /// (`off` and `units` in `chars`), and the key and index it is read from.
+    /// 24 bytes, as the six words written before (its block's size grows with
+    /// it, D688 rule 3).
+    #[repr(C)]
+    struct MergedEntry {
+        off: u32 = 0,
+        units: u32 = 4,
+        key: u64 = 8,
+        index: u32 = 16,
+        /// Zero.
+        _pad: u32 = 20,
+    }
 }
-
-nt_types::assert_layout!(MergedEntry, size = 24, no_padding, { off: 0, units: 4, key: 8, index: 16, _pad: 20 });
 
 impl Merged {
     fn count(&self) -> usize {

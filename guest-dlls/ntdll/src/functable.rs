@@ -22,36 +22,32 @@ use crate::heap::HeapBlock;
 use crate::ptr::{self, GuestPtr, GuestSlice};
 use crate::sync;
 
-/// A table's block (D683 item 7): Windows' `DYNAMIC_FUNCTION_TABLE`
-/// (phnt `ntrtl.h`), which a program walking the list
-/// `RtlGetFunctionTableListHead` returns sees whole, then minwine's own
-/// fields after its end. Its size is the one programs have had since D683
-/// (D688 rule 3). Windows' `TreeNodeMin` and `TreeNodeMax` hold its tree of
-/// tables by address; minwine keeps no tree, so both stay zero, as
-/// `TimeStamp` does. A zeroed process-heap block, filled field by field
-/// before `insert` links it and reached by address only (D688 rule 1):
-/// never built in Rust.
-#[allow(dead_code)]
-#[repr(C)]
-struct DynamicTable {
-    head: DynamicFunctionTable,
-    /// The growable table's maximum; 0 for the others.
-    maximum_entry_count: u64,
-    /// Where the entries' unwind information lies, `[lo, hi)`: it may be
-    /// outside the code range (generated code often keeps it after the
-    /// code).
-    unwind_lo: u64,
-    unwind_hi: u64,
+nt_types::abi_struct! {
+    // The offsets functable.rs's `mod t` had (`MAXIMUM_ENTRY_COUNT` 0x88,
+    // `UNWIND_LO` 0x90, `UNWIND_HI` 0x98, `SIZE` 0xA0; D683 item 7).
+    #[layout(size = 0xA0, no_padding)]
+    /// A table's block (D683 item 7): Windows' `DYNAMIC_FUNCTION_TABLE`
+    /// (phnt `ntrtl.h`), which a program walking the list
+    /// `RtlGetFunctionTableListHead` returns sees whole, then minwine's own
+    /// fields after its end. Its size is the one programs have had since D683
+    /// (D688 rule 3). Windows' `TreeNodeMin` and `TreeNodeMax` hold its tree of
+    /// tables by address; minwine keeps no tree, so both stay zero, as
+    /// `TimeStamp` does. A zeroed process-heap block, filled field by field
+    /// before `insert` links it and reached by address only (D688 rule 1):
+    /// never built in Rust.
+    #[allow(dead_code)]
+    #[repr(C)]
+    struct DynamicTable {
+        head: DynamicFunctionTable = 0,
+        /// The growable table's maximum; 0 for the others.
+        maximum_entry_count: u64 = 0x88,
+        /// Where the entries' unwind information lies, `[lo, hi)`: it may be
+        /// outside the code range (generated code often keeps it after the
+        /// code).
+        unwind_lo: u64 = 0x90,
+        unwind_hi: u64 = 0x98,
+    }
 }
-
-// The offsets functable.rs's `mod t` had (`MAXIMUM_ENTRY_COUNT` 0x88,
-// `UNWIND_LO` 0x90, `UNWIND_HI` 0x98, `SIZE` 0xA0; D683 item 7).
-nt_types::assert_layout!(DynamicTable, size = 0xA0, no_padding, {
-    head: 0,
-    maximum_entry_count: 0x88,
-    unwind_lo: 0x90,
-    unwind_hi: 0x98,
-});
 
 /// The table block at `e`.
 fn block(e: u64) -> GuestPtr<DynamicTable> {

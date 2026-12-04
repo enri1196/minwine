@@ -14,7 +14,7 @@
 //! `prepare_wait`, `files.rs` `set_information`).
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding)]
+    #[layout(size = 16, no_padding, plain)]
     /// `FILE_PIPE_PEEK_BUFFER` up to `Data`, which follows at 16 (the
     /// peeked bytes); the SDK's `sizeof` is 20. Today: written by nt-layer
     /// `pipes.rs` `fs_control` (the four `ULONG`s in order, then the data);
@@ -31,7 +31,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 14, no_padding)]
+    #[layout(size = 14, no_padding, plain)]
     /// `FILE_PIPE_WAIT_FOR_BUFFER` up to `Name`, which follows at 14
     /// (`NameLength` bytes, no NUL); the SDK's `sizeof` is 16. Packed to 2,
     /// `Name`'s alignment, so the struct ends where the name starts. Today:
@@ -54,7 +54,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 20, no_padding)]
+    #[layout(size = 20, no_padding, plain)]
     /// `FILE_RENAME_INFORMATION` up to `FileName`, which follows at 20
     /// (`FileNameLength` bytes, no NUL); the SDK's `sizeof` is 24. The
     /// Win32 `FILE_RENAME_INFO` (`winbase.h`) has the same layout. Packed

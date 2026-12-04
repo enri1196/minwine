@@ -9,7 +9,7 @@
 //! `user.rs`.
 
 crate::abi_struct! {
-    #[layout(size = 92, no_padding)]
+    #[layout(size = 92, no_padding, plain)]
     /// `LOGFONTW` (`wingdi.h`). Today: nt-layer `imm.rs` `LOGFONT_SIZE`
     /// (92), which imm32's `LOGFONT_SIZE` repeats. Before: user32
     /// `dialog.rs` `create_font`, a `[u8; 92]` (height 0, weight 16, italic
@@ -36,7 +36,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 60, no_padding)]
+    #[layout(size = 60, no_padding, plain)]
     /// `TEXTMETRICW` (`wingdi.h`): eleven `LONG`s, four `WCHAR`s, five
     /// bytes and 3 bytes of tail padding. Before: the `[u8; 60]` buffers of
     /// user32 (`draw.rs` `metrics`: height 0, ascent 4, external leading

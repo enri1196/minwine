@@ -168,88 +168,58 @@ fn heap_free(p: u64) {
     drop(HeapBlock::from_raw(p));
 }
 
-/// The edit control's state block, whose address is the window's extra
-/// slot 0 (a program can read it, or replace it with SetWindowLongPtr):
-/// 160 bytes, the 40 words of before, so its size stays (D688 rule 3).
-/// Packed to 4, as the words were: the tab stops' `u64` sits at 108.
-/// [`load`] copies it out into a `controls::edit::State` and [`save`]
-/// copies it back whole.
-#[repr(C, packed(4))]
-#[derive(Clone, Copy)]
-pub(crate) struct Block {
-    anchor: u32,
-    caret: u32,
-    len: u32,
-    limit: u32,
-    undo_pos: u32,
-    undo_inserted: u32,
-    undo_deleted: u32,
-    undo_kind: u32,
-    modified: u32,
-    flags: u32,
-    first: u32,
-    x_offset: i32,
-    password: u32,
-    margin_left: i32,
-    margin_right: i32,
-    rect: [i32; 4],
-    font: u32,
-    line_height: i32,
-    ave_width: i32,
-    text: u64,
-    undo_buf: u64,
-    undo_cap: u32,
-    tabs: u64,
-    tab_count: u32,
-    word_break: u64,
-    ime_status: u32,
-    goal_x: i32,
-    word: [u32; 2],
-    wheel: i32,
-    /// The last three words, zero.
-    _pad: [u32; 3],
+nt_types::abi_struct! {
+    // Before: `controls::edit::WORDS` 40, `State::to_words`/`from_words`: the
+    // anchor, caret, length and limit at words 0-3, the undo record 4-7,
+    // modified 8, flags 9, first 10, x offset 11, password 12, the margins
+    // 13-14, the rectangle 15-18, the font 19, line height 20, average width
+    // 21, the text 22-23, the undo store 24-25 and its capacity 26, the tab
+    // stops 27-28 and their count 29, the word-break procedure 30-31, the IME
+    // status 32, the goal x 33, the word 34-35, the wheel 36, words 37-39
+    // zero.
+    #[layout(size = 160, no_padding)]
+    /// The edit control's state block, whose address is the window's extra
+    /// slot 0 (a program can read it, or replace it with SetWindowLongPtr):
+    /// 160 bytes, the 40 words of before, so its size stays (D688 rule 3).
+    /// Packed to 4, as the words were: the tab stops' `u64` sits at 108.
+    /// [`load`] copies it out into a `controls::edit::State` and [`save`]
+    /// copies it back whole.
+    #[repr(C, packed(4))]
+    #[derive(Clone, Copy)]
+    pub(crate) struct Block {
+        anchor: u32 = 0,
+        caret: u32 = 4,
+        len: u32 = 8,
+        limit: u32 = 12,
+        undo_pos: u32 = 16,
+        undo_inserted: u32 = 20,
+        undo_deleted: u32 = 24,
+        undo_kind: u32 = 28,
+        modified: u32 = 32,
+        flags: u32 = 36,
+        first: u32 = 40,
+        x_offset: i32 = 44,
+        password: u32 = 48,
+        margin_left: i32 = 52,
+        margin_right: i32 = 56,
+        rect: [i32; 4] = 60,
+        font: u32 = 76,
+        line_height: i32 = 80,
+        ave_width: i32 = 84,
+        text: u64 = 88,
+        undo_buf: u64 = 96,
+        undo_cap: u32 = 104,
+        tabs: u64 = 108,
+        tab_count: u32 = 116,
+        word_break: u64 = 120,
+        ime_status: u32 = 128,
+        goal_x: i32 = 132,
+        word: [u32; 2] = 136,
+        wheel: i32 = 144,
+        /// The last three words, zero.
+        _pad: [u32; 3] = 148,
+    }
 }
-
-// Before: `controls::edit::WORDS` 40, `State::to_words`/`from_words`: the
-// anchor, caret, length and limit at words 0-3, the undo record 4-7,
-// modified 8, flags 9, first 10, x offset 11, password 12, the margins
-// 13-14, the rectangle 15-18, the font 19, line height 20, average width
-// 21, the text 22-23, the undo store 24-25 and its capacity 26, the tab
-// stops 27-28 and their count 29, the word-break procedure 30-31, the IME
-// status 32, the goal x 33, the word 34-35, the wheel 36, words 37-39
-// zero.
-nt_types::assert_layout!(Block, size = 160, no_padding, {
-    anchor: 0,
-    caret: 4,
-    len: 8,
-    limit: 12,
-    undo_pos: 16,
-    undo_inserted: 20,
-    undo_deleted: 24,
-    undo_kind: 28,
-    modified: 32,
-    flags: 36,
-    first: 40,
-    x_offset: 44,
-    password: 48,
-    margin_left: 52,
-    margin_right: 56,
-    rect: 60,
-    font: 76,
-    line_height: 80,
-    ave_width: 84,
-    text: 88,
-    undo_buf: 96,
-    undo_cap: 104,
-    tabs: 108,
-    tab_count: 116,
-    word_break: 120,
-    ime_status: 128,
-    goal_x: 132,
-    word: 136,
-    wheel: 144,
-    _pad: 148,
-});
 
 impl From<State> for Block {
     fn from(s: State) -> Block {

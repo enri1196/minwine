@@ -98,15 +98,16 @@ fn stub_for(identity: u64, a: usize) -> Option<usize> {
 /// of [`DeferredRelease`] nodes.
 static DEFERRED: AtomicU64 = AtomicU64::new(0);
 
-/// A node of [`DEFERRED`]: a zeroed 16-byte process-heap block, reached
-/// through `GuestPtr` projections (another thread may pop it).
-#[repr(C)]
-struct DeferredRelease {
-    next: u64,
-    obj: u64,
+nt_types::abi_struct! {
+    #[layout(size = 16, no_padding)]
+    /// A node of [`DEFERRED`]: a zeroed 16-byte process-heap block, reached
+    /// through `GuestPtr` projections (another thread may pop it).
+    #[repr(C)]
+    struct DeferredRelease {
+        next: u64 = 0,
+        obj: u64 = 8,
+    }
 }
-
-nt_types::assert_layout!(DeferredRelease, size = 16, no_padding, { next: 0, obj: 8 });
 
 fn deferred(n: u64) -> GuestPtr<DeferredRelease> {
     GuestPtr::new(n)
@@ -577,47 +578,36 @@ pub fn apartment_ended(a: usize) {
 
 // ------------------------------------------------------------ proxy managers
 
-/// A proxy manager: a zeroed 64-byte process-heap block. Its head is
-/// five interface pointers the program holds, in this order (the thunks
-/// find the manager at `this - off`, `proxy_base` at `p - off`); then its
-/// state. Threads of several apartments reach it, so only through
-/// `GuestPtr` projections; `refs` and `cached` change only atomically,
-/// through their fields' addresses.
-#[repr(C)]
-struct ProxyManager {
-    unk: u64,
-    cf: u64,
-    stream: u64,
-    marshal: u64,
-    sec: u64,
-    refs: u32,
-    _pad0: u32,
-    /// The stub's index.
-    stub: u32,
-    /// The apartment it belongs to.
-    apt: u32,
-    /// Interfaces already obtained: 1 IClassFactory, 2 ISequentialStream,
-    /// 4 IStream.
-    cached: u32,
-    /// 1 for a neutral proxy.
-    neutral: u32,
+nt_types::abi_struct! {
+    // Before: `px::UNK` 0, `CF` 8, `STREAM` 16, `MARSHAL` 24, `SEC` 32, `REFS`
+    // 40, `STUB` 48, `APT` 52, `CACHED` 56, `NEUTRAL` 60 and `SIZE` 64.
+    #[layout(size = 64, no_padding)]
+    /// A proxy manager: a zeroed 64-byte process-heap block. Its head is
+    /// five interface pointers the program holds, in this order (the thunks
+    /// find the manager at `this - off`, `proxy_base` at `p - off`); then its
+    /// state. Threads of several apartments reach it, so only through
+    /// `GuestPtr` projections; `refs` and `cached` change only atomically,
+    /// through their fields' addresses.
+    #[repr(C)]
+    struct ProxyManager {
+        unk: u64 = 0,
+        cf: u64 = 8,
+        stream: u64 = 16,
+        marshal: u64 = 24,
+        sec: u64 = 32,
+        refs: u32 = 40,
+        _pad0: u32 = 44,
+        /// The stub's index.
+        stub: u32 = 48,
+        /// The apartment it belongs to.
+        apt: u32 = 52,
+        /// Interfaces already obtained: 1 IClassFactory, 2 ISequentialStream,
+        /// 4 IStream.
+        cached: u32 = 56,
+        /// 1 for a neutral proxy.
+        neutral: u32 = 60,
+    }
 }
-
-// Before: `px::UNK` 0, `CF` 8, `STREAM` 16, `MARSHAL` 24, `SEC` 32, `REFS`
-// 40, `STUB` 48, `APT` 52, `CACHED` 56, `NEUTRAL` 60 and `SIZE` 64.
-nt_types::assert_layout!(ProxyManager, size = 64, no_padding, {
-    unk: 0,
-    cf: 8,
-    stream: 16,
-    marshal: 24,
-    sec: 32,
-    refs: 40,
-    _pad0: 44,
-    stub: 48,
-    apt: 52,
-    cached: 56,
-    neutral: 60,
-});
 
 /// The head's interface offsets, which the thunks subtract.
 mod px {
@@ -1191,29 +1181,24 @@ pub fn dispatch(r: u64) -> u32 {
 
 // ------------------------------------------------------------ the free-threaded marshaler
 
-/// The free-threaded marshaler: a zeroed 32-byte process-heap block whose
-/// head is the inner IUnknown and the IMarshal that delegates to the outer
-/// object, in this order (the IMarshal thunks find it at `m - off`); then
-/// the references and the outer object. Any thread may hold it, so it is
-/// reached only through `GuestPtr` projections; `refs` changes only
-/// atomically, through its field's address.
-#[repr(C)]
-struct FreeThreadedMarshaler {
-    unk: u64,
-    marshal: u64,
-    refs: u32,
-    _pad0: u32,
-    outer: u64,
+nt_types::abi_struct! {
+    // Before: `ftm::UNK` 0, `MARSHAL` 8, `REFS` 16, `OUTER` 24 and `SIZE` 32.
+    #[layout(size = 32, no_padding)]
+    /// The free-threaded marshaler: a zeroed 32-byte process-heap block whose
+    /// head is the inner IUnknown and the IMarshal that delegates to the outer
+    /// object, in this order (the IMarshal thunks find it at `m - off`); then
+    /// the references and the outer object. Any thread may hold it, so it is
+    /// reached only through `GuestPtr` projections; `refs` changes only
+    /// atomically, through its field's address.
+    #[repr(C)]
+    struct FreeThreadedMarshaler {
+        unk: u64 = 0,
+        marshal: u64 = 8,
+        refs: u32 = 16,
+        _pad0: u32 = 20,
+        outer: u64 = 24,
+    }
 }
-
-// Before: `ftm::UNK` 0, `MARSHAL` 8, `REFS` 16, `OUTER` 24 and `SIZE` 32.
-nt_types::assert_layout!(FreeThreadedMarshaler, size = 32, no_padding, {
-    unk: 0,
-    marshal: 8,
-    refs: 16,
-    _pad0: 20,
-    outer: 24,
-});
 
 fn ftm(o: u64) -> GuestPtr<FreeThreadedMarshaler> {
     GuestPtr::new(o)

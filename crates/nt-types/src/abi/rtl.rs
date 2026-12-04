@@ -11,7 +11,7 @@
 //! everything minwine writes (D688 rule 10).
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding)]
+    #[layout(size = 16, no_padding, plain)]
     /// `RTL_BITMAP` (phnt `ntrtl.h`): the bitmap's size in bits and the
     /// address of its `ULONG`s. Today: ntdll `process.rs` `init`, which
     /// wrote the PEB's two (`PEB.TlsBitmap`, `PEB.TlsExpansionBitmap`) at
@@ -31,7 +31,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 284, no_padding)]
+    #[layout(size = 284, no_padding, plain)]
     /// `OSVERSIONINFOEXW` (`winnt.h`), which is also phnt's
     /// `RTL_OSVERSIONINFOEXW`; `OSVERSIONINFOW` (276 bytes) is the same up
     /// to `szCSDVersion`, so its size is
@@ -60,7 +60,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 8, no_padding)]
+    #[layout(size = 8, no_padding, plain)]
     /// `CONTEXT_CHUNK` (`winnt.h`): a part of an extended context, at
     /// `Offset` bytes from its `CONTEXT_EX` (negative for the `CONTEXT`
     /// before it). Today: ntdll `xstate.rs`, `{LONG Offset, DWORD Length}`
@@ -74,7 +74,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 0x20, no_padding)]
+    #[layout(size = 0x20, no_padding, plain)]
     /// `CONTEXT_EX` (`winnt.h`) with `KernelCet`, as current SDKs and
     /// Windows size it: 0x20, the size `RtlGetExtendedContextLength` counts
     /// (older SDKs end at `XState`, 0x18; the step 7 audit's note). Today:
@@ -92,7 +92,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding)]
+    #[layout(size = 16, no_padding, plain)]
     /// `SLIST_HEADER` (`winnt.h`, x64): 16-byte aligned, changed only by
     /// `cmpxchg16b` of the whole header. As `HeaderX64`: `Alignment` holds
     /// `Depth` (bits 0 to 15) and `Sequence` (16 to 63), `Region` the
@@ -111,7 +111,7 @@ crate::abi_struct! {
 const _: () = assert!(core::mem::align_of::<SlistHeader>() == 16);
 
 crate::abi_struct! {
-    #[layout(size = 40, no_padding)]
+    #[layout(size = 40, no_padding, plain)]
     /// `RTL_CRITICAL_SECTION` (`winnt.h`/phnt `ntrtl.h`, x64): a lock in
     /// the program's memory, shared by its threads. Today: ntdll
     /// `critsec.rs` (`layout::critical_section`: 0, 8, 12, 16, 24, 32,
@@ -142,7 +142,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding)]
+    #[layout(size = 16, no_padding, plain)]
     /// `LIST_ENTRY` (`winnt.h`, x64): a doubly linked list's links, each
     /// the address of the neighbour's `LIST_ENTRY`; a head links to itself
     /// when the list is empty. Today: ntdll `functable.rs` (`t::FLINK` 0,
@@ -158,7 +158,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding)]
+    #[layout(size = 24, no_padding, plain)]
     /// `RTL_BALANCED_NODE` (phnt `ntrtl.h`, `winnt.h`; x64): a node of a
     /// red-black or AVL tree. Today: ntdll `functable.rs`
     /// (`t::TREE_NODE_MIN` 0x58 and `t::TREE_NODE_MAX` 0x70, 24 bytes
@@ -175,7 +175,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 0x88, no_padding)]
+    #[layout(size = 0x88, no_padding, plain)]
     /// `DYNAMIC_FUNCTION_TABLE` (phnt `ntrtl.h`, under `_WIN64`; D683 item
     /// 7): a table `RtlAddFunctionTable`, `RtlInstallFunctionTableCallback`
     /// or `RtlAddGrowableFunctionTable` registers, on the list

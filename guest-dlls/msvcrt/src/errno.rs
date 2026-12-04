@@ -27,58 +27,48 @@ pub const ENOSPC: i32 = 28;
 pub const ERANGE: i32 = 34;
 pub const EILSEQ: i32 = 42;
 
-/// The per-thread block, minwine's own layout: a zeroed 488-byte process-heap block a heap walk or
-/// `HeapSize` shows (D688 rule 3). The program holds interior pointers into
-/// it (`_errno`, `__doserrno`, `localeconv`, the `tm` conversions,
-/// `setlocale`'s query) and writes through them, so it is reached only
-/// through `GuestPtr<Ptd>` field projections, never a Rust reference
-/// (rule 1).
-#[repr(C)]
-pub struct Ptd {
-    pub errno: i32,
-    pub doserrno: u32,
-    /// `strtok`'s and `wcstok`'s saved positions.
-    pub strtok: u64,
-    pub wcstok: u64,
-    /// guest-common's `lconv` writes all of it.
-    pub lconv: Lconv,
-    pub locale_query: [u8; 256],
-    pub rand: RandState,
-    /// The `tm` the time conversions share (D178).
-    pub tm: Tm,
-    /// The hole before `lconv_generation`; zero.
-    pub _pad0: u32,
-    /// D192: generation of the public lconv object; zero means never built.
-    pub lconv_generation: u32,
-    /// The tail to the block's size; zero.
-    pub _pad1: u32,
+nt_types::abi_struct! {
+    // Today's offsets (the `field` constants this struct replaces).
+    #[layout(size = 488, no_padding)]
+    /// The per-thread block, minwine's own layout: a zeroed 488-byte process-heap block a heap walk or
+    /// `HeapSize` shows (D688 rule 3). The program holds interior pointers into
+    /// it (`_errno`, `__doserrno`, `localeconv`, the `tm` conversions,
+    /// `setlocale`'s query) and writes through them, so it is reached only
+    /// through `GuestPtr<Ptd>` field projections, never a Rust reference
+    /// (rule 1).
+    #[repr(C)]
+    pub struct Ptd {
+        pub errno: i32 = 0,
+        pub doserrno: u32 = 4,
+        /// `strtok`'s and `wcstok`'s saved positions.
+        pub strtok: u64 = 8,
+        pub wcstok: u64 = 16,
+        /// guest-common's `lconv` writes all of it.
+        pub lconv: Lconv = 24,
+        pub locale_query: [u8; 256] = 176,
+        pub rand: RandState = 432,
+        /// The `tm` the time conversions share (D178).
+        pub tm: Tm = 440,
+        /// The hole before `lconv_generation`; zero.
+        pub _pad0: u32 = 476,
+        /// D192: generation of the public lconv object; zero means never built.
+        pub lconv_generation: u32 = 480,
+        /// The tail to the block's size; zero.
+        pub _pad1: u32 = 484,
+    }
 }
 
-// Today's offsets (the `field` constants this struct replaces).
-nt_types::assert_layout!(Ptd, size = 488, no_padding, {
-    errno: 0,
-    doserrno: 4,
-    strtok: 8,
-    wcstok: 16,
-    lconv: 24,
-    locale_query: 176,
-    rand: 432,
-    tm: 440,
-    _pad0: 476,
-    lconv_generation: 480,
-    _pad1: 484,
-});
-
-/// `rand`'s state and whether it was seeded (D178). The block is zeroed,
-/// so an unseeded thread has `seeded` 0 and `rand` starts from seed 1.
-#[repr(C)]
-pub struct RandState {
-    pub state: u32,
-    pub seeded: u32,
+nt_types::abi_struct! {
+    // Today's offsets (`RAND`, `RAND + 4`).
+    #[layout(size = 8, no_padding)]
+    /// `rand`'s state and whether it was seeded (D178). The block is zeroed,
+    /// so an unseeded thread has `seeded` 0 and `rand` starts from seed 1.
+    #[repr(C)]
+    pub struct RandState {
+        pub state: u32 = 0,
+        pub seeded: u32 = 4,
+    }
 }
-
-// Today's offsets (`RAND`, `RAND + 4`).
-nt_types::assert_layout!(RandState, size = 8, no_padding, { state: 0, seeded: 4 });
 
 /// `FLS_OUT_OF_INDEXES`.
 const NO_SLOT: u32 = u32::MAX;

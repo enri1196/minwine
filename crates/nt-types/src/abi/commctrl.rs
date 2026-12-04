@@ -15,7 +15,7 @@ use core::mem::{offset_of, size_of};
 use super::{NmHdr, Point, Rect};
 
 crate::abi_struct! {
-    #[layout(size = 56, no_padding)]
+    #[layout(size = 56, no_padding, plain)]
     /// `NMMOUSE` (`NMCLICK`): NM_CLICK and the other mouse notifications.
     /// Before: comctl32 `ctl.rs` `notify_mouse`, a zeroed `[u8; 56]` with
     /// the item at 24, its data at 32, the point at 40 and 44 and the hit
@@ -35,7 +35,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 80, no_padding)]
+    #[layout(size = 80, no_padding, plain)]
     /// `NMCUSTOMDRAW`: one NM_CUSTOMDRAW stage, the head of each control's
     /// larger custom-draw structure. Before: comctl32 `ctl.rs`
     /// `custom_draw` (stage 24, DC 32, rectangle 40, item 56, state 64,
@@ -62,7 +62,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 72, no_padding)]
+    #[layout(size = 72, no_padding, plain)]
     /// `TTTOOLINFOW` at its current size (`TTTOOLINFOW_V3_SIZE`, 72). The
     /// earlier sizes end before `lParam` (`TTTOOLINFOW_V1_SIZE`, 56) and
     /// before `lpReserved` (`TTTOOLINFOW_V2_SIZE`, 64): a program's
@@ -90,7 +90,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 216, no_padding)]
+    #[layout(size = 216, no_padding, plain)]
     /// `NMTTDISPINFOW`: TTN_GETDISPINFOW, a tooltip asking a tool's window
     /// for its text. Before: comctl32 `tooltip.rs` `fetch_text`, a zeroed
     /// `[u8; 216]` with lpszText at 24, szText at 32 and the tail (hinst,
@@ -120,7 +120,7 @@ impl Default for NmTtDispInfoW {
 }
 
 crate::abi_struct! {
-    #[layout(size = 136, no_padding)]
+    #[layout(size = 136, no_padding, plain)]
     /// `NMTTDISPINFOA`: TTN_GETDISPINFOA. Its `szText` is 80 bytes, so its
     /// tail starts 80 bytes before [`NmTtDispInfoW`]'s. Before: comctl32
     /// `tooltip.rs` `fetch_text`, the same buffer with the tail after an
@@ -150,7 +150,7 @@ impl Default for NmTtDispInfoA {
 }
 
 crate::abi_struct! {
-    #[layout(size = 88, no_padding)]
+    #[layout(size = 88, no_padding, plain)]
     /// `TTHITTESTINFOW` (and `TTHITTESTINFOA`, whose `TTTOOLINFOA` has the
     /// same layout): TTM_HITTEST. Before: comctl32 `tooltip.rs`, the window
     /// at 0, the point at 8 and 12 and the TOOLINFO at 16.
@@ -164,7 +164,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding)]
+    #[layout(size = 24, no_padding, plain)]
     /// `TTGETTITLE`: TTM_GETTITLE. Before: comctl32 `tooltip.rs`, the icon
     /// at 4, the buffer's size at 8 and the buffer at 16.
     #[repr(C)]
@@ -184,7 +184,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 40, no_padding)]
+    #[layout(size = 40, no_padding, plain)]
     /// `TCITEMW` (and `TCITEMA`, the same layout with an ANSI `pszText`):
     /// TCM_INSERTITEM, TCM_SETITEM and TCM_GETITEM. After TCM_SETITEMEXTRA
     /// the program's structure is `TCITEMHEADER` (these fields up to
@@ -216,7 +216,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 12, no_padding)]
+    #[layout(size = 12, no_padding, plain)]
     /// `TCHITTESTINFO`: TCM_HITTEST. Before: comctl32 `tab.rs`, the point
     /// at 0 and 4 and the flags at 8.
     #[repr(C)]
@@ -229,7 +229,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 32, no_padding)]
+    #[layout(size = 32, no_padding, plain)]
     /// `TBBUTTON`: TB_ADDBUTTONS, TB_INSERTBUTTON, TB_GETBUTTON and
     /// NMTOOLBAR's button. Before: comctl32 `toolbar.rs` `read_tbbutton`
     /// and TB_GETBUTTON, the bitmap at 0, the command at 4, the state at
@@ -255,7 +255,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 48, no_padding)]
+    #[layout(size = 48, no_padding, plain)]
     /// `TBBUTTONINFOW` (and `TBBUTTONINFOA`, the same layout with an ANSI
     /// `pszText`): TB_GETBUTTONINFO and TB_SETBUTTONINFO. Before: comctl32
     /// `toolbar.rs` `get_info` and `set_info`, the mask at 4, the command
@@ -289,7 +289,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding)]
+    #[layout(size = 16, no_padding, plain)]
     /// `TBADDBITMAP`: TB_ADDBITMAP. Before: comctl32 `toolbar.rs`
     /// `add_bitmap`, the instance at 0 and the id at 8.
     #[repr(C)]
@@ -303,7 +303,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 96, no_padding)]
+    #[layout(size = 96, no_padding, plain)]
     /// `NMTOOLBARW`: TBN_DROPDOWN and the other toolbar notifications
     /// about a button. Before: comctl32 `toolbar.rs` `dropdown`, a zeroed
     /// `[u8; 96]` with the item at 24, the button at 32 (its state at 40,
@@ -330,7 +330,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 160, no_padding)]
+    #[layout(size = 160, no_padding, plain)]
     /// `NMTBCUSTOMDRAW`: the toolbar's NM_CUSTOMDRAW, an [`NmCustomDraw`]
     /// and the colours and modes a program may change. Before: comctl32
     /// `toolbar.rs` `paint` and `erase`, a zeroed `[u8; 160]`, and
@@ -374,7 +374,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 64, no_padding)]
+    #[layout(size = 64, no_padding, plain)]
     /// `NMTBDISPINFOW`: TBN_GETDISPINFOW. Before: comctl32 `toolbar.rs`
     /// `image_of`, a zeroed `[u8; 64]` with the mask at 24, the command at
     /// 28, the lParam at 32 and the image at 40.
@@ -401,7 +401,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 40, no_padding)]
+    #[layout(size = 40, no_padding, plain)]
     /// `NMTBHOTITEM`: TBN_HOTITEMCHANGE. Before: comctl32 `toolbar.rs`
     /// `set_hot`, a zeroed `[u8; 40]` with the old command at 24, the new
     /// at 28 and the flags at 32.
@@ -421,7 +421,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 48, no_padding)]
+    #[layout(size = 48, no_padding, plain)]
     /// `NMTBGETINFOTIPW`: TBN_GETINFOTIPW. Before: comctl32 `toolbar.rs`
     /// `tip_text`, a zeroed `[u8; 56]` with the buffer at 24, its size at
     /// 32, the command at 36 and the lParam at 40.
@@ -440,7 +440,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 32, no_padding)]
+    #[layout(size = 32, no_padding, plain)]
     /// `NMTOOLTIPSCREATED`: NM_TOOLTIPSCREATED. Before: comctl32
     /// `toolbar.rs` WM_CREATE, a zeroed `[u8; 32]` with the tooltip at 24.
     #[repr(C)]
@@ -453,7 +453,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 8, no_padding)]
+    #[layout(size = 8, no_padding, plain)]
     /// `TBINSERTMARK`: TB_GETINSERTMARK and TB_SETINSERTMARK. Before:
     /// comctl32 `toolbar.rs`, the button at 0 and the flags at 4.
     #[repr(C)]
@@ -467,7 +467,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 32, no_padding)]
+    #[layout(size = 32, no_padding, plain)]
     /// `TBMETRICS`: TB_GETMETRICS and TB_SETMETRICS. Before: comctl32
     /// `toolbar.rs`, the mask at 4 and an offset table of the three pairs
     /// at 8, 16 and 24.
@@ -493,7 +493,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding)]
+    #[layout(size = 16, no_padding, plain)]
     /// `REBARINFO`: RB_GETBARINFO and RB_SETBARINFO. Before: comctl32
     /// `rebar.rs`, the size at 0, the mask at 4 and the image list at 8.
     #[repr(C)]
@@ -507,7 +507,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 128, no_padding)]
+    #[layout(size = 128, no_padding, plain)]
     /// `REBARBANDINFOW` (and `REBARBANDINFOA`, the same layout with an
     /// ANSI `lpText`) at its current size, 128. The earlier sizes end
     /// after `wID` (`REBARBANDINFOW_V3_SIZE`, 76) and after `cxHeader`
@@ -573,7 +573,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 48, no_padding)]
+    #[layout(size = 48, no_padding, plain)]
     /// `NMREBAR`: RBN_DELETINGBAND and RBN_DELETEDBAND. Before: comctl32
     /// `rebar.rs` `delete`, a zeroed `[u8; 48]` with the mask at 24, the
     /// band at 28, its style at 32, its id at 36 and its lParam at 40.
@@ -594,7 +594,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 64, no_padding)]
+    #[layout(size = 64, no_padding, plain)]
     /// `NMREBARCHEVRON`: RBN_CHEVRONPUSHED. Before: comctl32 `rebar.rs`
     /// `chevron`, a zeroed `[u8; 64]` with the band at 24, its id at 28,
     /// its lParam at 32, the chevron at 40 and RB_PUSHCHEVRON's lParam at
@@ -615,7 +615,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding)]
+    #[layout(size = 16, no_padding, plain)]
     /// `RBHITTESTINFO`: RB_HITTEST. Before: comctl32 `rebar.rs`, the point
     /// at 0 and 4, the flags at 8 and the band at 12.
     #[repr(C)]
@@ -630,7 +630,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 160, no_padding)]
+    #[layout(size = 160, no_padding, plain)]
     /// `TASKDIALOGCONFIG`: TaskDialogIndirect's configuration, declared
     /// under `#include <pshpack1.h>`, so packed to 1 (D688 rule 6) with its
     /// pointers at 4 mod 8. Before: comctl32 `taskdialog.rs`'s `C_*`
@@ -693,7 +693,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 12, no_padding)]
+    #[layout(size = 12, no_padding, plain)]
     /// `TASKDIALOG_BUTTON`: a custom push button or a radio button,
     /// packed to 1 as [`TaskDialogConfig`] is (D688 rule 6). Before:
     /// comctl32 `taskdialog.rs`, the id at 0, the text at 4 and
@@ -709,7 +709,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 20, no_padding)]
+    #[layout(size = 20, no_padding, plain)]
     /// `DLLVERSIONINFO` (`shlwapi.h`): what `DllGetVersion` fills in after
     /// `cbSize`. Before: comctl32 `lib.rs` `DllGetVersion` (cbSize read at
     /// 0, then the major version at 4, the minor at 8, the build at 12 and
@@ -735,7 +735,7 @@ impl DllVersionInfo {
 }
 
 crate::abi_struct! {
-    #[layout(size = 32, no_padding)]
+    #[layout(size = 32, no_padding, plain)]
     /// `DLLVERSIONINFO2` (`shlwapi.h`): [`DllVersionInfo`], then `dwFlags`
     /// and the packed `ullVersion` (`MAKEDLLVERULL`: major, minor, build
     /// and QFE, 16 bits each from the top). A caller's `cbSize` (20 or 32)
@@ -755,7 +755,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 8, no_padding)]
+    #[layout(size = 8, no_padding, plain)]
     /// `INITCOMMONCONTROLSEX`. Before: comctl32 `lib.rs`
     /// `InitCommonControlsEx` (dwSize at 0, then dwICC at 4).
     #[repr(C)]
@@ -769,7 +769,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 104, no_padding)]
+    #[layout(size = 104, no_padding, plain)]
     /// `PROPSHEETPAGEW` (`prsht.h`) at its largest form, V4
     /// (`PROPSHEETPAGEW_V4_SIZE`, 104). The earlier forms end before
     /// `pszHeaderTitle` (V1, 72), before `hActCtx` (V2, 88) and before
@@ -839,7 +839,7 @@ const _: () = {
 };
 
 crate::abi_struct! {
-    #[layout(size = 40, no_padding)]
+    #[layout(size = 40, no_padding, plain)]
     /// `IMAGEINFO`: `ImageList_GetImageInfo`'s answer, written whole.
     /// Before: comctl32 `imagelist.rs` (the image bitmap at 0, the mask at
     /// 8, zeros at 16 and 20, the rectangle at 24).

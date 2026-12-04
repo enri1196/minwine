@@ -143,26 +143,27 @@ const ODA_DRAWENTIRE: u32 = 1;
 const ODS_SELECTED: u32 = 1;
 const ODS_DISABLED: u32 = 4;
 const ODS_FOCUS: u32 = 0x10;
-/// An item record of the items block, a heap array of `cap` of them that
-/// grows by doubling and moves its tail on an insertion or a deletion as
-/// before (its size and reallocations stay: D688 rule 3). Items are
-/// reached by index through the block's address in the state, loaded again
-/// after a message to the owner, never kept by address.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub(crate) struct Item {
-    /// The item's string, a heap copy (0: none).
-    text: u64,
-    data: u64,
-    /// LBS_MULTIPLESEL and LBS_EXTENDEDSEL's selection, 0 or 1.
-    selected: u32,
-    /// LBS_OWNERDRAWVARIABLE's height.
-    height: i32,
+nt_types::abi_struct! {
+    // Before: `ITEM` 24, the text at 0, the data at 8, selected at 16, the
+    // height at 20.
+    #[layout(size = 24, no_padding)]
+    /// An item record of the items block, a heap array of `cap` of them that
+    /// grows by doubling and moves its tail on an insertion or a deletion as
+    /// before (its size and reallocations stay: D688 rule 3). Items are
+    /// reached by index through the block's address in the state, loaded again
+    /// after a message to the owner, never kept by address.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub(crate) struct Item {
+        /// The item's string, a heap copy (0: none).
+        text: u64 = 0,
+        data: u64 = 8,
+        /// LBS_MULTIPLESEL and LBS_EXTENDEDSEL's selection, 0 or 1.
+        selected: u32 = 16,
+        /// LBS_OWNERDRAWVARIABLE's height.
+        height: i32 = 20,
+    }
 }
-
-// Before: `ITEM` 24, the text at 0, the data at 8, selected at 16, the
-// height at 20.
-nt_types::assert_layout!(Item, size = 24, no_padding, { text: 0, data: 8, selected: 16, height: 20 });
 
 /// An item record's size.
 const ITEM: u64 = size_of::<Item>() as u64;
@@ -217,60 +218,42 @@ struct State {
     wheel: i32,
 }
 
-/// The list box's state block, whose address is the window's extra slot 0
-/// (a program can read it, or replace it with SetWindowLongPtr): 84 bytes,
-/// the 21 words of before, so its size stays (D688 rule 3). Packed to 4:
-/// the `u64`s at 0, 56 and 72 are 8-aligned already, but `#[repr(C)]`
-/// alone would round the size up to 88. [`load`] copies it out into a
-/// [`State`] and [`save`] copies it back whole.
-#[repr(C, packed(4))]
-#[derive(Clone, Copy)]
-pub(crate) struct Block {
-    items: u64,
-    cap: u32,
-    count: u32,
-    caret: i32,
-    anchor: i32,
-    single: i32,
-    top: u32,
-    item_h: i32,
-    font: u32,
-    flags: u32,
-    extent: i32,
-    x_off: i32,
-    col_w: i32,
-    tabs: u64,
-    tab_n: u32,
-    locale: u32,
-    combo: u64,
-    wheel: i32,
+nt_types::abi_struct! {
+    // Before: `WORDS` 21, `to_words`/`from_words`: the items at words 0-1, the
+    // capacity 2, the selection's count, caret, anchor, single and top 3 to 7,
+    // the item height 8, font 9, flags 10, extent 11, offset 12, column width
+    // 13, the tab stops 14-15 and their count 16, the locale 17, the combo box
+    // 18-19, the wheel 20.
+    #[layout(size = 84, no_padding)]
+    /// The list box's state block, whose address is the window's extra slot 0
+    /// (a program can read it, or replace it with SetWindowLongPtr): 84 bytes,
+    /// the 21 words of before, so its size stays (D688 rule 3). Packed to 4:
+    /// the `u64`s at 0, 56 and 72 are 8-aligned already, but `#[repr(C)]`
+    /// alone would round the size up to 88. [`load`] copies it out into a
+    /// [`State`] and [`save`] copies it back whole.
+    #[repr(C, packed(4))]
+    #[derive(Clone, Copy)]
+    pub(crate) struct Block {
+        items: u64 = 0,
+        cap: u32 = 8,
+        count: u32 = 12,
+        caret: i32 = 16,
+        anchor: i32 = 20,
+        single: i32 = 24,
+        top: u32 = 28,
+        item_h: i32 = 32,
+        font: u32 = 36,
+        flags: u32 = 40,
+        extent: i32 = 44,
+        x_off: i32 = 48,
+        col_w: i32 = 52,
+        tabs: u64 = 56,
+        tab_n: u32 = 64,
+        locale: u32 = 68,
+        combo: u64 = 72,
+        wheel: i32 = 80,
+    }
 }
-
-// Before: `WORDS` 21, `to_words`/`from_words`: the items at words 0-1, the
-// capacity 2, the selection's count, caret, anchor, single and top 3 to 7,
-// the item height 8, font 9, flags 10, extent 11, offset 12, column width
-// 13, the tab stops 14-15 and their count 16, the locale 17, the combo box
-// 18-19, the wheel 20.
-nt_types::assert_layout!(Block, size = 84, no_padding, {
-    items: 0,
-    cap: 8,
-    count: 12,
-    caret: 16,
-    anchor: 20,
-    single: 24,
-    top: 28,
-    item_h: 32,
-    font: 36,
-    flags: 40,
-    extent: 44,
-    x_off: 48,
-    col_w: 52,
-    tabs: 56,
-    tab_n: 64,
-    locale: 68,
-    combo: 72,
-    wheel: 80,
-});
 
 impl From<State> for Block {
     fn from(s: State) -> Block {

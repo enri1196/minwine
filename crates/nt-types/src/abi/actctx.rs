@@ -48,7 +48,7 @@ pub mod frame_flags {
 }
 
 crate::abi_struct! {
-    #[layout(size = 0x28, no_padding)]
+    #[layout(size = 0x28, no_padding, plain)]
     /// `ACTIVATION_CONTEXT_STACK` (phnt `ntsxs.h`): what
     /// `TEB.ActivationContextStackPointer` (0x2C8) points to. Today: ntdll
     /// `actctx.rs` `mod st` (`ACTIVE` 0, `FLAGS` 0x18, `NEXT_SEQ` 0x1C, `ID`
@@ -71,7 +71,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 0x18, no_padding)]
+    #[layout(size = 0x18, no_padding, plain)]
     /// `RTL_ACTIVATION_CONTEXT_STACK_FRAME` (phnt `ntsxs.h`; D683 item 8).
     /// Today: ntdll `actctx.rs` `mod fr` (`PREV` 0, `CTX` 8, `FLAGS` 0x10,
     /// `HEADER` 0x18); `push` and `push_init_frame` write the 4 bytes after
@@ -89,7 +89,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding)]
+    #[layout(size = 16, no_padding, plain)]
     /// `ACTIVATION_CONTEXT_BASIC_INFORMATION` (`winnt.h`), information
     /// class 1. Today: ntdll `RtlQueryInformationActivationContext` writes
     /// the handle at 0 and a zero `u64` at 8 (`dwFlags` and the hole).
@@ -104,7 +104,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 64, no_padding)]
+    #[layout(size = 64, no_padding, plain)]
     /// `ACTIVATION_CONTEXT_DETAILED_INFORMATION` (`winnt.h`), class 2: the
     /// fixed part, before the strings ntdll writes after it. Today: ntdll
     /// `actctx.rs` `detailed` zeroes 64 bytes, then writes 4, 8, 12, 16,
@@ -130,7 +130,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 104, no_padding)]
+    #[layout(size = 104, no_padding, plain)]
     /// `ACTIVATION_CONTEXT_ASSEMBLY_DETAILED_INFORMATION` (`winnt.h`),
     /// class 3: the fixed part. The lengths are in bytes. Today: ntdll
     /// `actctx.rs` `assembly` zeroes 104 bytes, then writes 0, 4, 8, 12,
@@ -165,7 +165,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 12, no_padding)]
+    #[layout(size = 12, no_padding, plain)]
     /// `ACTIVATION_CONTEXT_RUN_LEVEL_INFORMATION` (`winnt.h`), class 5;
     /// `RunLevel` is the `ACTCTX_REQUESTED_RUN_LEVEL` enum. Today: ntdll
     /// writes 0, the level and the UI access at 0, 4 and 8.
@@ -179,7 +179,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 8, no_padding)]
+    #[layout(size = 8, no_padding, plain)]
     /// `ACTIVATION_CONTEXT_COMPATIBILITY_INFORMATION` (`winnt.h`), class 6:
     /// the header only. Its `COMPATIBILITY_CONTEXT_ELEMENT Elements[]`
     /// (32 bytes each, 8-aligned) start at 8; minwine copies them from the
@@ -195,7 +195,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 40, no_padding)]
+    #[layout(size = 40, no_padding, plain)]
     /// `ACTCTX_SECTION_KEYED_DATA_ASSEMBLY_METADATA` (`winnt.h`): the tail
     /// of [`ActCtxSectionKeyedData`]. ntdll does not write it.
     #[repr(C)]
@@ -214,7 +214,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 112, no_padding)]
+    #[layout(size = 112, no_padding, plain)]
     /// `ACTCTX_SECTION_KEYED_DATA` (`winbase.h`): the answer of a section
     /// lookup, written up to the caller's `cbSize` and never whole (D689
     /// §4); see the `SIZE_*` constants. Today: ntdll `actctx.rs`
@@ -262,7 +262,7 @@ impl ActCtxSectionKeyedData {
 }
 
 crate::abi_struct! {
-    #[layout(size = 56, no_padding)]
+    #[layout(size = 56, no_padding, plain)]
     /// `ACTCTXW` (`winbase.h`). Today: kernelbase `actctx.rs` `create`
     /// reads `cbSize` 0, `dwFlags` 4, `lpSource` 8, `lpAssemblyDirectory`
     /// 24 and `lpResourceName` 32, field by field (D689 §4).
@@ -284,7 +284,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 56, no_padding)]
+    #[layout(size = 56, no_padding, plain)]
     /// `ACTCTXA` (`winbase.h`): [`ActCtxW`]'s layout with ANSI strings.
     /// Today: kernelbase `CreateActCtxA` reads it whole as `[u64; 7]` and
     /// replaces the strings at 8, 24, 32 and 40 (D689 §4: one 56-byte
@@ -307,7 +307,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 32, no_padding)]
+    #[layout(size = 32, no_padding, plain)]
     /// `PS_ATTRIBUTE` (phnt `ntpsapi.h`): `ULONG_PTR Attribute`, `SIZE_T
     /// Size`, the `Value`/`ValuePtr` union and `PSIZE_T ReturnLength`.
     /// Today: kernelbase `CreateRemoteThreadEx` and ntdll

@@ -23,7 +23,7 @@ use crate::layout::teb;
 use crate::sync::thread::basic_information as tbi;
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding)]
+    #[layout(size = 16, no_padding, plain)]
     /// `GUID` (`guiddef.h`). Today: combase `base.rs` `read_guid` and
     /// `write_guid` (16 bytes) and the `com` crate's byte form.
     #[repr(C)]
@@ -37,7 +37,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 8, no_padding)]
+    #[layout(size = 8, no_padding, plain)]
     /// `FILETIME` (`minwinbase.h`): two `DWORD`s, so 4-byte aligned inside
     /// the structures below (a `u64` would move them).
     #[repr(C)]
@@ -60,7 +60,7 @@ impl FileTime {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding)]
+    #[layout(size = 16, no_padding, plain)]
     /// `CLIENT_ID` (`winternl.h`): the process and thread ids, as `HANDLE`s.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -71,7 +71,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding)]
+    #[layout(size = 24, no_padding, plain)]
     /// `SECURITY_ATTRIBUTES` (`minwinbase.h`). Checked against kernelbase's
     /// `sa + 8`/`sa + 16` reads (now `base::inherit` and `registry.rs`
     /// through this struct) and ucrtbase `process.rs` `pipe` (`[24u64, 0,
@@ -90,7 +90,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 32, no_padding)]
+    #[layout(size = 32, no_padding, plain)]
     /// `OVERLAPPED` (`minwinbase.h`). Checked against kernelbase `file.rs`'s
     /// former `ovl` constants (`INTERNAL` 0, `INTERNAL_HIGH` 8, `OFFSET` 16,
     /// `EVENT` 24) and the literal 8/16/20/24 offsets in `file.rs`,
@@ -122,7 +122,7 @@ impl Overlapped {
 }
 
 crate::abi_struct! {
-    #[layout(size = 104, no_padding)]
+    #[layout(size = 104, no_padding, plain)]
     /// `STARTUPINFOW` (`processthreadsapi.h`). Checked against kernelbase
     /// `process.rs` `GetStartupInfoW` (104, filled with zeros first; 16, 24,
     /// 60, 64, 66, 72, 80, 88, 96) and `create.rs` (60, 66, 72, 80), and
@@ -158,7 +158,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 112, no_padding)]
+    #[layout(size = 112, no_padding, plain)]
     /// `STARTUPINFOEXW` (`winbase.h`): `lpAttributeList` after the
     /// 104-byte `STARTUPINFOW`. Today: kernelbase `create.rs` (its former
     /// `STARTUPINFO_SIZE` 104 and `STARTUPINFOEX_SIZE` 112: the `cb` bound
@@ -172,7 +172,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding)]
+    #[layout(size = 24, no_padding, plain)]
     /// `PROCESS_INFORMATION` (`processthreadsapi.h`). Today: kernelbase
     /// `create.rs` `create` (0, 8, 16, 20, all four written).
     #[repr(C)]
@@ -186,7 +186,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding)]
+    #[layout(size = 16, no_padding, plain)]
     /// `EXCEPTION_POINTERS` (`winnt.h`). Checked against ucrtbase
     /// `primitive_exports.rs` `_fpieee_flt`'s former `info + 8`
     /// (`ContextRecord`), which reads it through this struct now (step 7
@@ -200,7 +200,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 592, no_padding)]
+    #[layout(size = 592, no_padding, plain)]
     /// `WIN32_FIND_DATAW` (`minwinbase.h`), without the Mac-only tail.
     /// Today: kernelbase `find.rs` `fill` (4, 12, 20, 28, 32, 36, 40, the
     /// name at 44, the 28 bytes from 564), ucrtbase `fsops.rs` (`FIND_LEN`
@@ -243,7 +243,7 @@ impl Default for Win32FindDataW {
 }
 
 crate::abi_struct! {
-    #[layout(size = 600, no_padding)]
+    #[layout(size = 600, no_padding, plain)]
     /// `WIN32_FIND_STREAM_DATA` (`fileapi.h`): `cStreamName` is
     /// `MAX_PATH + 36` units. Today: kernelbase `find.rs` `next_stream`
     /// (the size at 0, the name at 8, its former `STREAM_NAME_UNITS` 296),
@@ -259,7 +259,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 52, no_padding)]
+    #[layout(size = 52, no_padding, plain)]
     /// `BY_HANDLE_FILE_INFORMATION` (`fileapi.h`). Today: kernelbase
     /// `file.rs` `GetFileInformationByHandle` (4, 12, 20, 28, 32, 36, 40,
     /// 44, 48), ucrtbase `files.rs` and msvcrt `lowio.rs` (`BHFI_LEN` 52;
@@ -281,7 +281,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 36, no_padding)]
+    #[layout(size = 36, no_padding, plain)]
     /// `WIN32_FILE_ATTRIBUTE_DATA` (`fileapi.h`). Today: kernelbase
     /// `fileops.rs` `GetFileAttributesExW` (4, 12, 20, 28, 32), ucrtbase
     /// and msvcrt `files.rs` (`FAD_LEN` 36; 28/32 size).
@@ -298,7 +298,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 32, no_padding)]
+    #[layout(size = 32, no_padding, plain)]
     /// `CREATEFILE2_EXTENDED_PARAMETERS` (`fileapi.h`). Today: kernelbase
     /// `file.rs` `CreateFile2` (4, 8, 16), which reads it through this
     /// struct now; `dwSize` is not checked.
@@ -315,7 +315,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 32, no_padding)]
+    #[layout(size = 32, no_padding, plain)]
     /// `COPYFILE2_EXTENDED_PARAMETERS` (`winbase.h`). Today: kernelbase
     /// `fileops.rs` `CopyFile2` (`dwSize` 32 checked first, then 4, 8, 16,
     /// 24), which reads it through this struct now.
@@ -333,7 +333,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 80, no_padding)]
+    #[layout(size = 80, no_padding, plain)]
     /// `COPYFILE2_MESSAGE` (`winbase.h`): the type, `dwPadding`, then the
     /// `Info` union at 8, 72 bytes (its largest arm, `ChunkFinished`). The
     /// union is `info`'s bytes; an arm is one of the `Copyfile2*` structs
@@ -354,7 +354,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 56, no_padding)]
+    #[layout(size = 56, no_padding, plain)]
     /// `COPYFILE2_MESSAGE`'s `Info.ChunkStarted` (offsets in `Info`; add 8
     /// for the message's: 32 chunk number, 40 chunk size, 48 stream size,
     /// 56 total size in `copy.rs` today).
@@ -373,7 +373,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 72, no_padding)]
+    #[layout(size = 72, no_padding, plain)]
     /// `COPYFILE2_MESSAGE`'s `Info.ChunkFinished` (offsets in `Info`; add 8
     /// for the message's: 32 to 72 in `copy.rs` today).
     #[repr(C)]
@@ -393,7 +393,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 40, no_padding)]
+    #[layout(size = 40, no_padding, plain)]
     /// `COPYFILE2_MESSAGE`'s `Info.StreamStarted` (offsets in `Info`; add 8
     /// for the message's: 32 stream size, 40 total size in `copy.rs`
     /// today).
@@ -410,7 +410,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 56, no_padding)]
+    #[layout(size = 56, no_padding, plain)]
     /// `COPYFILE2_MESSAGE`'s `Info.StreamFinished` (offsets in `Info`; add
     /// 8 for the message's: 32 to 56 in `copy.rs` today).
     #[repr(C)]
@@ -428,7 +428,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 48, no_padding)]
+    #[layout(size = 48, no_padding, plain)]
     /// `THREAD_BASIC_INFORMATION` (phnt `ntpsapi.h`). Today:
     /// [`crate::sync::thread::basic_information`] (asserted below), which
     /// nt-layer `threads.rs` writes into a zeroed 48-byte buffer and
@@ -452,7 +452,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 48, no_padding)]
+    #[layout(size = 48, no_padding, plain)]
     /// `MEMORY_BASIC_INFORMATION` (`winnt.h`, x64). It replaces
     /// `layout::memory_basic_information` (`BASE_ADDRESS` 0,
     /// `ALLOCATION_BASE` 8, `ALLOCATION_PROTECT` 16, `REGION_SIZE` 24,
@@ -483,7 +483,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 56, no_padding)]
+    #[layout(size = 56, no_padding, plain)]
     /// `MEMORYSTATUS` (`winbase.h`, x64: the `SIZE_T` fields are 8 bytes).
     /// Today: kernelbase `memory.rs` `GlobalMemoryStatus`, which wrote
     /// `dwLength` 56 itself, `dwMemoryLoad` at 4 and the six sizes at 8 to
@@ -503,7 +503,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 64, no_padding)]
+    #[layout(size = 64, no_padding, plain)]
     /// `MEMORYSTATUSEX` (`sysinfoapi.h`). Today: kernelbase `memory.rs`
     /// `GlobalMemoryStatusEx`, which checks the caller's `dwLength` (64)
     /// and writes `dwMemoryLoad` at 4 and the seven sizes at 8 to 56, never
@@ -524,7 +524,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 4, no_padding)]
+    #[layout(size = 4, no_padding, plain)]
     /// `PROCESSOR_NUMBER` (`winnt.h`). Today: kernelbase `thread.rs`
     /// (`SetThreadIdealProcessorEx` reads `Group` at 0 and `Number` at 2;
     /// `processor_number` writes 0, 2 and 3).
@@ -538,7 +538,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 156, no_padding)]
+    #[layout(size = 156, no_padding, plain)]
     /// `OSVERSIONINFOEXA` (`winnt.h`): [`OsVersionInfoExW`](crate::abi::OsVersionInfoExW)
     /// with a `CHAR` string, so everything after it moves 128 bytes down;
     /// `OSVERSIONINFOA` (148 bytes) is the same up to `szCSDVersion`, so its
@@ -565,7 +565,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 48, no_padding)]
+    #[layout(size = 48, no_padding, plain)]
     /// `SYSTEM_INFO` (`sysinfoapi.h`, x64), with the
     /// `wProcessorArchitecture`/`wReserved` arm of its first union. Today:
     /// kernelbase `version.rs` `GetSystemInfo`, which zeroed the 48 bytes
@@ -591,7 +591,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 12, no_padding)]
+    #[layout(size = 12, no_padding, plain)]
     /// `SYSTEM_PROCESSOR_INFORMATION` (phnt `ntexapi.h`), the answer to
     /// `NtQuerySystemInformation(SystemProcessorInformation)`. It replaces
     /// `layout::system_processor_information` (`PROCESSOR_ARCHITECTURE` 0,
@@ -613,7 +613,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding)]
+    #[layout(size = 16, no_padding, plain)]
     /// `SYSTEMTIME` (`minwinbase.h`): eight `WORD`s, the day of the week
     /// third. Today: kernelbase `time.rs` `read_systemtime` and
     /// `write_systemtime` (unit `i` at `st + 2 * i`, all eight) and
@@ -665,7 +665,7 @@ impl SystemTime {
 }
 
 crate::abi_struct! {
-    #[layout(size = 172, no_padding)]
+    #[layout(size = 172, no_padding, plain)]
     /// `TIME_ZONE_INFORMATION` (`timezoneapi.h`). Today: kernelbase
     /// `time.rs` `fill_tz` (172 bytes zeroed, the names at 4 and 88) and
     /// `bias` (`Bias` at 0, `StandardBias` at 84); crt `calendar.rs`
@@ -688,7 +688,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 432, no_padding)]
+    #[layout(size = 432, no_padding, plain)]
     /// `DYNAMIC_TIME_ZONE_INFORMATION` (`timezoneapi.h`): the members of
     /// `TIME_ZONE_INFORMATION` (here as one, the same 172 bytes), then the
     /// key name and the flag. Today: kernelbase `time.rs`
@@ -710,7 +710,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 20, no_padding)]
+    #[layout(size = 20, no_padding, plain)]
     /// `CPINFO` (`winnls.h`). Today: kernelbase `string.rs` `fill_cpinfo`
     /// (20 bytes zeroed, `MaxCharSize` at 0, `DefaultChar[0]` at 4).
     #[repr(C)]
@@ -728,7 +728,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 544, no_padding)]
+    #[layout(size = 544, no_padding, plain)]
     /// `CPINFOEXW` (`winnls.h`): `CPINFO`'s members, then
     /// `UnicodeDefaultChar` in its hole, the code page and its name.
     /// Today: kernelbase `string.rs` `GetCPInfoExW` (`fill_cpinfo` over 0
@@ -747,7 +747,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 284, no_padding)]
+    #[layout(size = 284, no_padding, plain)]
     /// `CPINFOEXA` (`winnls.h`): [`CpInfoExW`] with a `CHAR` name. Today:
     /// kernelbase `string.rs` `GetCPInfoExA` (as the W form, 260 bytes
     /// zeroed from 24).

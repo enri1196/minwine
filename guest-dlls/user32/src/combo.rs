@@ -177,46 +177,36 @@ const CHOOSING: u32 = 16;
 const ALL: u64 = 0x7FFF_FFFF;
 const MK_LBUTTON: u64 = 0x1;
 
-/// The combo box's state between messages: the 48-byte block whose
-/// address is the window's extra slot 0 (a program can read it, or replace
-/// it with SetWindowLongPtr, so its size stays: D688 rule 3). [`load`]
-/// copies it out and [`save`] copies it back whole, each time through the
-/// slot; a copy is loaded again after a message that reaches the parent
-/// before it is used or saved (D688 rule 1).
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub(crate) struct State {
-    list: u64,
-    edit: u64,
-    font: u32,
-    flags: u32,
-    /// The face's height, the dropped list's height, its width (0: the
-    /// combo box's), the selection when the list dropped.
-    face: i32,
-    drop_h: i32,
-    drop_w: i32,
-    sel_at_drop: i32,
-    /// The list's style bits the combo box gave it (its own scroll bars).
-    scroll: u32,
-    /// The last word, zero.
-    _pad0: u32,
+nt_types::abi_struct! {
+    // Before: 12 words (`WORDS`), the list at words 0-1, the edit at 2-3, then
+    // font, flags, face, drop height, drop width, selection at drop and
+    // scroll at 4 to 10, word 11 zero.
+    #[layout(size = 48, no_padding)]
+    /// The combo box's state between messages: the 48-byte block whose
+    /// address is the window's extra slot 0 (a program can read it, or replace
+    /// it with SetWindowLongPtr, so its size stays: D688 rule 3). [`load`]
+    /// copies it out and [`save`] copies it back whole, each time through the
+    /// slot; a copy is loaded again after a message that reaches the parent
+    /// before it is used or saved (D688 rule 1).
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub(crate) struct State {
+        list: u64 = 0,
+        edit: u64 = 8,
+        font: u32 = 16,
+        flags: u32 = 20,
+        /// The face's height, the dropped list's height, its width (0: the
+        /// combo box's), the selection when the list dropped.
+        face: i32 = 24,
+        drop_h: i32 = 28,
+        drop_w: i32 = 32,
+        sel_at_drop: i32 = 36,
+        /// The list's style bits the combo box gave it (its own scroll bars).
+        scroll: u32 = 40,
+        /// The last word, zero.
+        _pad0: u32 = 44,
+    }
 }
-
-// Before: 12 words (`WORDS`), the list at words 0-1, the edit at 2-3, then
-// font, flags, face, drop height, drop width, selection at drop and
-// scroll at 4 to 10, word 11 zero.
-nt_types::assert_layout!(State, size = 48, no_padding, {
-    list: 0,
-    edit: 8,
-    font: 16,
-    flags: 20,
-    face: 24,
-    drop_h: 28,
-    drop_w: 32,
-    sel_at_drop: 36,
-    scroll: 40,
-    _pad0: 44,
-});
 
 fn block(h: u64) -> GuestPtr<State> {
     GuestPtr::new(crate::GetWindowLongPtrW(h, 0))

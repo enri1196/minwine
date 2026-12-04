@@ -135,27 +135,23 @@ pub(crate) const TEXT_CALLBACK: u64 = u64::MAX;
 
 // ------------------------------------------------------------ the block
 
-/// The head every block has, its first four slots.
-#[repr(C)]
-pub(crate) struct ControlCommon {
-    /// The window notifications go to.
-    pub parent: u64,
-    /// WM_SETFONT's font (0: DEFAULT_GUI_FONT).
-    pub font: u64,
-    /// 1 when the parent asked for ANSI notifications (NFR_ANSI).
-    pub ansi: u64,
-    /// The control's own window.
-    pub hwnd: u64,
+nt_types::abi_struct! {
+    // Before: slots `S_PARENT` 0, `S_FONT` 1, `S_ANSI` 2, `S_SELF` 3 and
+    // `S_FIRST` 4.
+    #[layout(size = 32, no_padding)]
+    /// The head every block has, its first four slots.
+    #[repr(C)]
+    pub(crate) struct ControlCommon {
+        /// The window notifications go to.
+        pub parent: u64 = 0,
+        /// WM_SETFONT's font (0: DEFAULT_GUI_FONT).
+        pub font: u64 = 8,
+        /// 1 when the parent asked for ANSI notifications (NFR_ANSI).
+        pub ansi: u64 = 16,
+        /// The control's own window.
+        pub hwnd: u64 = 24,
+    }
 }
-
-// Before: slots `S_PARENT` 0, `S_FONT` 1, `S_ANSI` 2, `S_SELF` 3 and
-// `S_FIRST` 4.
-nt_types::assert_layout!(ControlCommon, size = 32, no_padding, {
-    parent: 0,
-    font: 8,
-    ansi: 16,
-    hwnd: 24,
-});
 
 /// [`ControlCommon`]'s fields, as [`common`] and [`set_common`] take them.
 pub(crate) mod cc {
@@ -245,16 +241,17 @@ pub(crate) fn notify_format(h: u64, b: u64, lp: u64) -> u64 {
 
 // ------------------------------------------------------------ item arrays
 
-/// Where a store's items are, how many there are and how many the items
-/// block holds: three slots of a block.
-#[repr(C)]
-pub(crate) struct ItemSlots {
-    pub items: u64,
-    pub len: u64,
-    pub cap: u64,
+nt_types::abi_struct! {
+    #[layout(size = 24, no_padding)]
+    /// Where a store's items are, how many there are and how many the items
+    /// block holds: three slots of a block.
+    #[repr(C)]
+    pub(crate) struct ItemSlots {
+        pub items: u64 = 0,
+        pub len: u64 = 8,
+        pub cap: u64 = 16,
+    }
 }
-
-nt_types::assert_layout!(ItemSlots, size = 24, no_padding, { items: 0, len: 8, cap: 16 });
 
 /// A growable array of `T`s whose [`ItemSlots`] are in a block, with the
 /// layout and growth the controls' item arrays had before step 7 (zeroed

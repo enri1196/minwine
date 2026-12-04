@@ -13,41 +13,33 @@ use nt_types::{Handle, NtStatus, RawCall, Sysno};
 use crate::base::{self, ObjectAttributes, TRUE, Wide, err, fail};
 use crate::imports::{self, HeapBlock};
 
-/// `PROC_THREAD_ATTRIBUTE_LIST`, our opaque layout (D278): this 24-byte
-/// header, then an [`AttributeEntry`] per attribute. The sizes are those
-/// `InitializeProcThreadAttributeList` reports on Windows x64, which a
-/// program sees through `lpSize` (D688 rule 3). The program allocates the
-/// list, so it is only ever reached through a `GuestPtr` (rule 1).
-#[repr(C)]
-struct AttributeList {
-    _flags: u32,
-    capacity: u32,
-    count: u32,
-    _reserved0: u32,
-    _reserved1: u64,
+nt_types::abi_struct! {
+    #[layout(size = 24, no_padding)]
+    /// `PROC_THREAD_ATTRIBUTE_LIST`, our opaque layout (D278): this 24-byte
+    /// header, then an [`AttributeEntry`] per attribute. The sizes are those
+    /// `InitializeProcThreadAttributeList` reports on Windows x64, which a
+    /// program sees through `lpSize` (D688 rule 3). The program allocates the
+    /// list, so it is only ever reached through a `GuestPtr` (rule 1).
+    #[repr(C)]
+    struct AttributeList {
+        _flags: u32 = 0,
+        capacity: u32 = 4,
+        count: u32 = 8,
+        _reserved0: u32 = 12,
+        _reserved1: u64 = 16,
+    }
 }
 
-nt_types::assert_layout!(AttributeList, size = 24, no_padding, {
-    _flags: 0,
-    capacity: 4,
-    count: 8,
-    _reserved0: 12,
-    _reserved1: 16,
-});
-
-/// One attribute: its id, its value's size and the value's address.
-#[repr(C)]
-struct AttributeEntry {
-    attribute: u64,
-    size: u64,
-    value: u64,
+nt_types::abi_struct! {
+    #[layout(size = 24, no_padding)]
+    /// One attribute: its id, its value's size and the value's address.
+    #[repr(C)]
+    struct AttributeEntry {
+        attribute: u64 = 0,
+        size: u64 = 8,
+        value: u64 = 16,
+    }
 }
-
-nt_types::assert_layout!(AttributeEntry, size = 24, no_padding, {
-    attribute: 0,
-    size: 8,
-    value: 16,
-});
 
 /// Windows refuses more attributes (`PROC_THREAD_ATTRIBUTE_*` has fewer
 /// kinds).

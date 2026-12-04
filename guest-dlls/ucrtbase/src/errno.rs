@@ -24,75 +24,53 @@ pub const ENOSPC: i32 = 28;
 pub const ERANGE: i32 = 34;
 pub const EILSEQ: i32 = 42;
 
-/// The per-thread block, minwine's own layout: a zeroed 624-byte process-heap block a heap walk or `HeapSize`
-/// shows (D688 rule 3). The program holds interior pointers into it
-/// (`_errno`, `__doserrno`, `__fpecode`, `localeconv`, `gmtime`,
-/// `asctime`, `_wasctime`) and writes through them, so it is reached only
-/// through `GuestPtr<Ptd>` field projections, never a Rust reference
-/// (rule 1).
-#[repr(C)]
-pub struct Ptd {
-    pub errno: i32,
-    pub doserrno: u32,
-    /// `strtok`'s and `wcstok`'s saved positions.
-    pub strtok: u64,
-    pub wcstok: u64,
-    /// `rand`'s state (per thread in UCRT).
-    pub rand: u32,
-    /// The hole before `invalid_handler`; zero.
-    pub _pad0: u32,
-    /// The thread's invalid-parameter handler.
-    pub invalid_handler: u64,
-    /// `_configthreadlocale`'s setting: 0 default, 1 per thread, 2 global.
-    pub locale_mode: u32,
-    /// Last floating-point signal code, independently writable per thread.
-    pub fpecode: i32,
-    pub os_errno: i32,
-    pub os_doserrno: u32,
-    pub os_invalid_handler: u64,
-    /// D157 checked large polynomial workspaces, including interrupted calls.
-    pub polynomial_allocations: u64,
-    pub locale_state: u32,
-    /// D192: generation of the public lconv object; zero means never built.
-    pub lconv_generation: u32,
-    /// guest-common's `lconv` writes all of it.
-    pub lconv: Lconv,
-    pub locale_query: [u8; 256],
-    /// The handle `_endthread` closes for a `_beginthread` thread (D178).
-    pub thread_handle: u64,
-    /// The `tm` that `gmtime`, `localtime` and `mktime` share (D178).
-    pub tm: Tm,
-    /// The hole before `asctime`; zero.
-    pub _pad1: u32,
-    pub asctime: [u8; 32],
-    pub wasctime: [u16; 28],
+nt_types::abi_struct! {
+    // Today's offsets (the `field` constants this struct replaces).
+    #[layout(size = 624, no_padding)]
+    /// The per-thread block, minwine's own layout: a zeroed 624-byte process-heap block a heap walk or `HeapSize`
+    /// shows (D688 rule 3). The program holds interior pointers into it
+    /// (`_errno`, `__doserrno`, `__fpecode`, `localeconv`, `gmtime`,
+    /// `asctime`, `_wasctime`) and writes through them, so it is reached only
+    /// through `GuestPtr<Ptd>` field projections, never a Rust reference
+    /// (rule 1).
+    #[repr(C)]
+    pub struct Ptd {
+        pub errno: i32 = 0,
+        pub doserrno: u32 = 4,
+        /// `strtok`'s and `wcstok`'s saved positions.
+        pub strtok: u64 = 8,
+        pub wcstok: u64 = 16,
+        /// `rand`'s state (per thread in UCRT).
+        pub rand: u32 = 24,
+        /// The hole before `invalid_handler`; zero.
+        pub _pad0: u32 = 28,
+        /// The thread's invalid-parameter handler.
+        pub invalid_handler: u64 = 32,
+        /// `_configthreadlocale`'s setting: 0 default, 1 per thread, 2 global.
+        pub locale_mode: u32 = 40,
+        /// Last floating-point signal code, independently writable per thread.
+        pub fpecode: i32 = 44,
+        pub os_errno: i32 = 48,
+        pub os_doserrno: u32 = 52,
+        pub os_invalid_handler: u64 = 56,
+        /// D157 checked large polynomial workspaces, including interrupted calls.
+        pub polynomial_allocations: u64 = 64,
+        pub locale_state: u32 = 72,
+        /// D192: generation of the public lconv object; zero means never built.
+        pub lconv_generation: u32 = 76,
+        /// guest-common's `lconv` writes all of it.
+        pub lconv: Lconv = 80,
+        pub locale_query: [u8; 256] = 232,
+        /// The handle `_endthread` closes for a `_beginthread` thread (D178).
+        pub thread_handle: u64 = 488,
+        /// The `tm` that `gmtime`, `localtime` and `mktime` share (D178).
+        pub tm: Tm = 496,
+        /// The hole before `asctime`; zero.
+        pub _pad1: u32 = 532,
+        pub asctime: [u8; 32] = 536,
+        pub wasctime: [u16; 28] = 568,
+    }
 }
-
-// Today's offsets (the `field` constants this struct replaces).
-nt_types::assert_layout!(Ptd, size = 624, no_padding, {
-    errno: 0,
-    doserrno: 4,
-    strtok: 8,
-    wcstok: 16,
-    rand: 24,
-    _pad0: 28,
-    invalid_handler: 32,
-    locale_mode: 40,
-    fpecode: 44,
-    os_errno: 48,
-    os_doserrno: 52,
-    os_invalid_handler: 56,
-    polynomial_allocations: 64,
-    locale_state: 72,
-    lconv_generation: 76,
-    lconv: 80,
-    locale_query: 232,
-    thread_handle: 488,
-    tm: 496,
-    _pad1: 532,
-    asctime: 536,
-    wasctime: 568,
-});
 
 /// `FLS_OUT_OF_INDEXES`.
 const NO_SLOT: u32 = u32::MAX;

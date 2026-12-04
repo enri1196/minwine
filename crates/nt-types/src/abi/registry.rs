@@ -15,7 +15,7 @@
 //! bcrypt `config.rs`/`lib.rs` read them (D688 rule 5: one definition).
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding)]
+    #[layout(size = 16, no_padding, plain)]
     /// `KEY_BASIC_INFORMATION` (class `KeyBasicInformation`, 0) up to
     /// `Name`, which follows at 16 (`NameLength` bytes, no NUL); the SDK's
     /// `sizeof` is 24. Written by nt-layer `registry/info.rs` `key`
@@ -33,7 +33,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding)]
+    #[layout(size = 24, no_padding, plain)]
     /// `KEY_NODE_INFORMATION` (class `KeyNodeInformation`, 1) up to `Name`,
     /// which follows at 24; the class, when the key has one, is at
     /// `ClassOffset` from the start (`u32::MAX` without one); the SDK's
@@ -54,7 +54,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 44, no_padding)]
+    #[layout(size = 44, no_padding, plain)]
     /// `KEY_FULL_INFORMATION` (class `KeyFullInformation`, 2) up to
     /// `Class`, which follows at 44 (`ClassOffset` is 44 with a class,
     /// `u32::MAX` without); the SDK's `sizeof` is 48. Packed to 4 so the
@@ -82,7 +82,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 12, no_padding)]
+    #[layout(size = 12, no_padding, plain)]
     /// `KEY_VALUE_BASIC_INFORMATION` (class `KeyValueBasicInformation`, 0)
     /// up to `Name`, which follows at 12; the SDK's `sizeof` is 16. Written
     /// by nt-layer `registry/info.rs` `value` (`vc::BASIC`, fixed 12); read
@@ -98,7 +98,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 20, no_padding)]
+    #[layout(size = 20, no_padding, plain)]
     /// `KEY_VALUE_FULL_INFORMATION` (classes `KeyValueFullInformation`, 1,
     /// and `KeyValueFullInformationAlign64`, 3) up to `Name`, which follows
     /// at 20; the data is at `DataOffset` from the start; the SDK's
@@ -119,7 +119,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 12, no_padding)]
+    #[layout(size = 12, no_padding, plain)]
     /// `KEY_VALUE_PARTIAL_INFORMATION` (class
     /// `KeyValuePartialInformation`, 2) up to `Data`, which follows at 12
     /// (`DataLength` bytes); the SDK's `sizeof` is 16. Written by nt-layer
@@ -138,7 +138,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding)]
+    #[layout(size = 24, no_padding, plain)]
     /// `KEY_VALUE_ENTRY` (`wdm.h`, `winternl.h`), an element of
     /// `NtQueryMultipleValueKey`'s `ValueEntries`. The caller sets
     /// `ValueName`; the call writes `DataLength`, `DataOffset` (into the
@@ -162,7 +162,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 32, no_padding)]
+    #[layout(size = 32, no_padding, plain)]
     /// `VALENTW` (`winreg.h` `value_entW`), an element of
     /// `RegQueryMultipleValuesW`'s list: the program sets `ve_valuename`,
     /// the call stores `ve_valuelen`, `ve_valueptr` and `ve_type` in that

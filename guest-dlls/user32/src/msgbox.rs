@@ -60,30 +60,25 @@ fn buttons(kind: u32) -> &'static [(&'static str, u16)] {
     }
 }
 
-/// What the box procedure knows: the type, the owner, the icon, the help
-/// id and callback. `message_box`'s local, whose address is the dialog's
-/// init parameter (WM_INITDIALOG's lParam, then DWLP_USER); the box
-/// procedure copies it out through [`read`].
-#[derive(Clone, Copy, Default)]
-#[repr(C)]
-pub(crate) struct MsgBoxInit {
-    kind: u32,
-    owner: u64,
-    icon: u64,
-    help_id: u64,
-    callback: u64,
+nt_types::abi_struct! {
+    // Before: `read`'s literals, the type at 0 and the owner, icon, help id
+    // and callback at 8, 16, 24 and 32; the hole at 4 is the local's own, as
+    // before (the struct is only read through a GuestPtr).
+    #[layout(size = 40)]
+    /// What the box procedure knows: the type, the owner, the icon, the help
+    /// id and callback. `message_box`'s local, whose address is the dialog's
+    /// init parameter (WM_INITDIALOG's lParam, then DWLP_USER); the box
+    /// procedure copies it out through [`read`].
+    #[derive(Clone, Copy, Default)]
+    #[repr(C)]
+    pub(crate) struct MsgBoxInit {
+        kind: u32 = 0,
+        owner: u64 = 8,
+        icon: u64 = 16,
+        help_id: u64 = 24,
+        callback: u64 = 32,
+    }
 }
-
-// Before: `read`'s literals, the type at 0 and the owner, icon, help id
-// and callback at 8, 16, 24 and 32; the hole at 4 is the local's own, as
-// before (the struct is only read through a GuestPtr).
-nt_types::assert_layout!(MsgBoxInit, size = 40, {
-    kind: 0,
-    owner: 8,
-    icon: 16,
-    help_id: 24,
-    callback: 32,
-});
 
 /// A template being written, by unit.
 struct Writer {

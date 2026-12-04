@@ -54,19 +54,17 @@ fn narrow(w: u64) -> [u8; 32] {
     out
 }
 
-/// The caller's ANSI callback and its lParam, on the A function's stack:
-/// its address is the `lParam` of kernelbase's W enumeration, which hands
-/// it back to the thunk unread.
-#[repr(C)]
-struct EnumThunk {
-    proc_: u64,
-    lparam: u64,
+nt_types::abi_struct! {
+    #[layout(size = 16, no_padding)]
+    /// The caller's ANSI callback and its lParam, on the A function's stack:
+    /// its address is the `lParam` of kernelbase's W enumeration, which hands
+    /// it back to the thunk unread.
+    #[repr(C)]
+    struct EnumThunk {
+        proc_: u64 = 0,
+        lparam: u64 = 8,
+    }
 }
-
-nt_types::assert_layout!(EnumThunk, size = 16, no_padding, {
-    proc_: 0,
-    lparam: 8,
-});
 
 /// `UILANGUAGE_ENUMPROCW` for `EnumUILanguagesA`: the caller's procedure
 /// with the name in ANSI.

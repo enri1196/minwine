@@ -21,7 +21,7 @@ use core::mem::{align_of, offset_of, size_of};
 use crate::layout::{context, exception_record, xmm_save_area};
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding)]
+    #[layout(size = 16, no_padding, plain)]
     /// `M128A` (`winnt.h`): a 128-bit register image, 16-byte aligned
     /// (`DECLSPEC_ALIGN(16)`), the low quadword first.
     #[repr(C, align(16))]
@@ -47,7 +47,7 @@ impl M128A {
 }
 
 crate::abi_struct! {
-    #[layout(size = 512, no_padding)]
+    #[layout(size = 512, no_padding, plain)]
     /// `XMM_SAVE_AREA32` (`winnt.h`): the `FXSAVE` image, 16-byte aligned.
     /// Today: `layout::xmm_save_area` (control word 0, status word 2, tag
     /// word 4, `MxCsr` 0x18, `MxCsr_Mask` 0x1C, the x87 registers at 0x20,
@@ -102,7 +102,7 @@ impl Default for XmmSaveArea32 {
 }
 
 crate::abi_struct! {
-    #[layout(size = 0x4D0, no_padding)]
+    #[layout(size = 0x4D0, no_padding, plain)]
     /// `CONTEXT` (`winnt.h`, x64), 16-byte aligned. `FltSave` is the
     /// union's `XMM_SAVE_AREA32` member; its other member (`Header[2]`,
     /// `Legacy[8]`, `Xmm0` to `Xmm15`) names the same bytes, so `Xmm<n>`
@@ -226,7 +226,7 @@ impl Context {
 }
 
 crate::abi_struct! {
-    #[layout(size = 0x98, no_padding)]
+    #[layout(size = 0x98, no_padding, plain)]
     /// `EXCEPTION_RECORD` (`winnt.h`, x64). Today: `layout::exception_record`
     /// (0, 4, 8, 0x10, 0x18, the information at 0x20, size 0x98), which
     /// ntdll `except.rs` and `stubs.rs` read records at and built them
@@ -253,7 +253,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 0x50, no_padding)]
+    #[layout(size = 0x50, no_padding, plain)]
     /// `DISPATCHER_CONTEXT` (`winnt.h`, x64): what a language handler
     /// gets, by address. It replaced `layout::dispatcher_context` (asserted
     /// against it until its last users, the vcruntime DLLs, moved here in
@@ -281,7 +281,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding)]
+    #[layout(size = 16, no_padding, plain)]
     /// `SETJMP_FLOAT128` (`setjmp.h`): an XMM register in a jump buffer,
     /// 16-byte aligned (`_CRT_ALIGN(16)`), the low quadword first.
     #[repr(C, align(16))]
@@ -292,7 +292,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 0x100, no_padding)]
+    #[layout(size = 0x100, no_padding, plain)]
     /// `_JUMP_BUFFER` (`setjmp.h`, x64): what `_setjmp` fills (D80) and
     /// `longjmp` and `RtlRestoreContext` read. Today: ntdll `except.rs`,
     /// through `layout::jump_buffer` (`Frame` 0, RBX 8 to R15 0x48, RIP
@@ -323,7 +323,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 0x100, no_padding)]
+    #[layout(size = 0x100, no_padding, plain)]
     /// `KNONVOLATILE_CONTEXT_POINTERS` (`winnt.h`, x64): where
     /// `RtlVirtualUnwind` found each register, as the union's arrays
     /// (`Xmm0` to `Xmm15`, `Rax` to `R15`, both in register-number order).
@@ -340,7 +340,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding)]
+    #[layout(size = 16, no_padding, plain)]
     /// `TEB_ACTIVE_FRAME_CONTEXT` (phnt `ntpebteb.h`, x64): a frame's name.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -354,7 +354,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding)]
+    #[layout(size = 24, no_padding, plain)]
     /// `TEB_ACTIVE_FRAME` (phnt `ntpebteb.h`, x64): an entry of the list
     /// `TEB.ActiveFrame` (`layout::teb::ACTIVE_FRAME`) heads, which
     /// `RtlPushFrame` and `RtlPopFrame` keep. Today: ntdll `except.rs`,

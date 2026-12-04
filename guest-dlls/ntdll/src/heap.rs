@@ -207,35 +207,30 @@ const CACHE_BUDGET: u64 = 64 << 10;
 /// The small classes, by index (2 to 64 are used).
 const CACHE_CLASSES: usize = 65;
 
-/// A class of a thread's cache: its first cached block (the blocks link
-/// through [`Heap::link_word`]) and how many it holds.
-#[repr(C)]
-struct CacheClass {
-    head: u64,
-    count: u64,
+nt_types::abi_struct! {
+    #[layout(size = 16, no_padding)]
+    /// A class of a thread's cache: its first cached block (the blocks link
+    /// through [`Heap::link_word`]) and how many it holds.
+    #[repr(C)]
+    struct CacheClass {
+        head: u64 = 0,
+        count: u64 = 8,
+    }
 }
 
-nt_types::assert_layout!(CacheClass, size = 16, no_padding, {
-    head: 0,
-    count: 8,
-});
-
-/// A thread's cache: the heap, the bytes it holds, then a head and a count
-/// per class. A process-heap block (made zeroed) a program can see in a
-/// heap walk, so its 1056 bytes stay (D688 rule 3); only its thread
-/// touches it, through field projections.
-#[repr(C)]
-struct HeapCache {
-    heap: u64,
-    held: u64,
-    classes: [CacheClass; CACHE_CLASSES],
+nt_types::abi_struct! {
+    #[layout(size = 1056, no_padding)]
+    /// A thread's cache: the heap, the bytes it holds, then a head and a count
+    /// per class. A process-heap block (made zeroed) a program can see in a
+    /// heap walk, so its 1056 bytes stay (D688 rule 3); only its thread
+    /// touches it, through field projections.
+    #[repr(C)]
+    struct HeapCache {
+        heap: u64 = 0,
+        held: u64 = 8,
+        classes: [CacheClass; CACHE_CLASSES] = 16,
+    }
 }
-
-nt_types::assert_layout!(HeapCache, size = 1056, no_padding, {
-    heap: 0,
-    held: 8,
-    classes: 16,
-});
 
 type CachePtr = GuestPtr<HeapCache>;
 

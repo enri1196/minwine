@@ -145,42 +145,32 @@ struct Info {
     style: u32,
 }
 
-/// The dialog's info block, whose address the six private bytes at
-/// DLGWINDOWEXTRA 24 hold: 56 bytes, the 14 words of before, so its size
-/// stays (D688 rule 3). Packed to 4, as the words were: the focus,
-/// result and owner `u64`s sit at 20, 28 and 36. [`info`] copies it out
-/// into an [`Info`] and [`save`] copies it back whole.
-#[repr(C, packed(4))]
-#[derive(Clone, Copy)]
-pub(crate) struct DialogInfo {
-    font: u64,
-    base_x: i32,
-    base_y: i32,
-    def_id: u32,
-    focus: u64,
-    result: u64,
-    owner: u64,
-    flags: u32,
-    style: u32,
-    /// The last word, zero.
-    _pad: u32,
+nt_types::abi_struct! {
+    // Before: `WORDS` 14: the font at words 0-1, the base units 2-3, the
+    // default id 4, the focus 5-6, the result 7-8, the owner 9-10, the flags
+    // 11, the style 12, word 13 zero.
+    #[layout(size = 56, no_padding)]
+    /// The dialog's info block, whose address the six private bytes at
+    /// DLGWINDOWEXTRA 24 hold: 56 bytes, the 14 words of before, so its size
+    /// stays (D688 rule 3). Packed to 4, as the words were: the focus,
+    /// result and owner `u64`s sit at 20, 28 and 36. [`info`] copies it out
+    /// into an [`Info`] and [`save`] copies it back whole.
+    #[repr(C, packed(4))]
+    #[derive(Clone, Copy)]
+    pub(crate) struct DialogInfo {
+        font: u64 = 0,
+        base_x: i32 = 8,
+        base_y: i32 = 12,
+        def_id: u32 = 16,
+        focus: u64 = 20,
+        result: u64 = 28,
+        owner: u64 = 36,
+        flags: u32 = 44,
+        style: u32 = 48,
+        /// The last word, zero.
+        _pad: u32 = 52,
+    }
 }
-
-// Before: `WORDS` 14: the font at words 0-1, the base units 2-3, the
-// default id 4, the focus 5-6, the result 7-8, the owner 9-10, the flags
-// 11, the style 12, word 13 zero.
-nt_types::assert_layout!(DialogInfo, size = 56, no_padding, {
-    font: 0,
-    base_x: 8,
-    base_y: 12,
-    def_id: 16,
-    focus: 20,
-    result: 28,
-    owner: 36,
-    flags: 44,
-    style: 48,
-    _pad: 52,
-});
 
 impl From<Info> for DialogInfo {
     fn from(i: Info) -> DialogInfo {
