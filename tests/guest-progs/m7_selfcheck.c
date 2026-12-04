@@ -10,7 +10,10 @@
 // STATUS_INTEGER_DIVIDE_BY_ZERO (Wine reports the latter for both, D85).
 // Also the non-goals, which fail closed (D78): another thread's context,
 // and debug registers. Also RtlVirtualUnwind's context pointers (the step
-// 7 audit's §D unit 7: the winnt.h layout, not a native observation). It
+// 7 audit's §D unit 7: the winnt.h layout, not a native observation). Also
+// the dynamic function tables a program sees through
+// RtlGetFunctionTableListHead (the step 7 audit's §D unit 8: phnt's
+// DYNAMIC_FUNCTION_TABLE layout, not a native observation). It
 // prints "FAIL <check>" for each
 // check that does not hold and exits with the number of failures. The
 // case has `oracle = no`.
@@ -131,6 +134,140 @@ __attribute__((noinline)) static void saves_nonvolatiles(void) {
                         p.FloatingContext[6]->High == c.Xmm6.High;
 }
 
+// DYNAMIC_FUNCTION_TABLE (x64) as phnt's ntrtl.h lays it out: what a
+// program walking the list RtlGetFunctionTableListHead returns reads. The
+// layout is phnt's and minwine's tree nodes are its own choice (D683 item
+// 7: it keeps no tree, so they stay zero); this is not a native
+// observation.
+typedef struct {
+    LIST_ENTRY ListEntry;
+    PRUNTIME_FUNCTION FunctionTable;
+    LARGE_INTEGER TimeStamp;
+    DWORD64 MinimumAddress;
+    DWORD64 MaximumAddress;
+    DWORD64 BaseAddress;
+    PGET_RUNTIME_FUNCTION_CALLBACK Callback;
+    PVOID Context;
+    PWSTR OutOfProcessCallbackDll;
+    DWORD Type; // FUNCTION_TABLE_TYPE: RF_SORTED 0, RF_UNSORTED 1, RF_CALLBACK 2
+    ULONG EntryCount;
+    ULONG_PTR TreeNodeMin[3]; // RTL_BALANCED_NODE
+    ULONG_PTR TreeNodeMax[3];
+} DYN_TABLE;
+_Static_assert(sizeof(DYN_TABLE) == 0x88, "DYNAMIC_FUNCTION_TABLE is 0x88 bytes");
+_Static_assert(__builtin_offsetof(DYN_TABLE, Type) == 0x50, "Type at 0x50");
+_Static_assert(__builtin_offsetof(DYN_TABLE, TreeNodeMax) == 0x70, "TreeNodeMax at 0x70");
+
+// Two entries out of address order (an unsorted table), and a growable
+// table's room for four, sorted, the first two filled.
+static RUNTIME_FUNCTION unsorted_entries[2] = {{0x200, 0x280, 0x800}, {0x100, 0x180, 0x810}};
+static RUNTIME_FUNCTION growable_entries[4] = {{0x100, 0x140, 0x800}, {0x140, 0x1C0, 0x810}};
+static RUNTIME_FUNCTION callback_entry = {0x100, 0x180, 0x800};
+
+static PRUNTIME_FUNCTION CALLBACK table_callback(DWORD64 pc, PVOID context) {
+    (void)pc;
+    return context;
+}
+
+static DYN_TABLE *find_table(LIST_ENTRY *head, void *function_table) {
+    for (LIST_ENTRY *e = head->Flink; e != head; e = e->Flink)
+        if (((DYN_TABLE *)e)->FunctionTable == function_table)
+            return (DYN_TABLE *)e;
+    return 0;
+}
+
+static int tree_nodes_zero(const DYN_TABLE *t) {
+    for (int i = 0; i < 3; i++)
+        if (t->TreeNodeMin[i] || t->TreeNodeMax[i])
+            return 0;
+    return 1;
+}
+
+static void dynamic_function_tables(void) {
+    HMODULE nt = GetModuleHandleW(L"ntdll.dll");
+    LIST_ENTRY *(NTAPI * list_head)(void) = (void *)GetProcAddress(nt, "RtlGetFunctionTableListHead");
+    DWORD(NTAPI * add_growable)(PVOID *, PRUNTIME_FUNCTION, DWORD, DWORD, ULONG_PTR, ULONG_PTR) =
+        (void *)GetProcAddress(nt, "RtlAddGrowableFunctionTable");
+    VOID(NTAPI * grow)(PVOID, DWORD) = (void *)GetProcAddress(nt, "RtlGrowFunctionTable");
+    VOID(NTAPI * delete_growable)(PVOID) = (void *)GetProcAddress(nt, "RtlDeleteGrowableFunctionTable");
+    expect("dynamic tables: the ntdll exports", list_head && add_growable && grow && delete_growable);
+    if (!(list_head && add_growable && grow && delete_growable))
+        return;
+    char *base = VirtualAlloc(0, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    char *cb_base = VirtualAlloc(0, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    char *g_base = VirtualAlloc(0, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    LIST_ENTRY *head = list_head();
+
+    RtlAddFunctionTable(unsorted_entries, 2, (DWORD64)base);
+    DWORD64 cb_id = (DWORD64)cb_base | 3;
+    RtlInstallFunctionTableCallback(cb_id, (DWORD64)cb_base, 0x400, table_callback, &callback_entry, L"x.dll");
+    PVOID growable = 0;
+    DWORD status = add_growable(&growable, growable_entries, 1, 4, (ULONG_PTR)g_base, (ULONG_PTR)g_base + 0x400);
+    expect("growable table: added", status == 0 && growable);
+
+    DYN_TABLE *u = find_table(head, unsorted_entries);
+    expect("dynamic tables: the unsorted table is listed", u != 0);
+    if (u) {
+        expect("unsorted table: Type RF_UNSORTED", u->Type == 1);
+        expect("unsorted table: EntryCount", u->EntryCount == 2);
+        expect("unsorted table: BaseAddress", u->BaseAddress == (DWORD64)base);
+        expect("unsorted table: the range its entries cover",
+               u->MinimumAddress == (DWORD64)base + 0x100 && u->MaximumAddress == (DWORD64)base + 0x280);
+        expect("unsorted table: no callback", u->Callback == 0 && u->Context == 0);
+        expect("unsorted table: minwine's tree nodes stay zero", tree_nodes_zero(u));
+        expect("unsorted table: linked both ways", u->ListEntry.Flink->Blink == &u->ListEntry &&
+                                                        u->ListEntry.Blink->Flink == &u->ListEntry);
+    }
+    DYN_TABLE *c = find_table(head, (void *)cb_id);
+    expect("dynamic tables: the callback table is listed", c != 0);
+    if (c) {
+        expect("callback table: Type RF_CALLBACK", c->Type == 2);
+        expect("callback table: the range",
+               c->MinimumAddress == (DWORD64)cb_base && c->MaximumAddress == (DWORD64)cb_base + 0x400);
+        expect("callback table: Callback and Context",
+               c->Callback == table_callback && c->Context == &callback_entry);
+        expect("callback table: OutOfProcessCallbackDll", c->OutOfProcessCallbackDll != 0 &&
+                                                              c->OutOfProcessCallbackDll[0] == L'x');
+        expect("callback table: minwine's tree nodes stay zero", tree_nodes_zero(c));
+    }
+    DYN_TABLE *g = find_table(head, growable_entries);
+    expect("dynamic tables: the growable table is listed", g != 0);
+    if (g) {
+        expect("growable table: the handle is the listed table", (void *)g == growable);
+        expect("growable table: Type RF_SORTED", g->Type == 0);
+        expect("growable table: the range given",
+               g->MinimumAddress == (DWORD64)g_base && g->MaximumAddress == (DWORD64)g_base + 0x400 &&
+                   g->BaseAddress == (DWORD64)g_base);
+        expect("growable table: EntryCount", g->EntryCount == 1);
+        expect("growable table: minwine's tree nodes stay zero", tree_nodes_zero(g));
+        expect("growable table: the last on the list", g->ListEntry.Flink == head && head->Blink == &g->ListEntry);
+    }
+    DWORD64 found_base = 0;
+    expect("growable table: the second entry not yet found",
+           RtlLookupFunctionEntry((DWORD64)g_base + 0x150, &found_base, 0) == 0);
+    grow(growable, 2);
+    expect("growable table: grown", g && g->EntryCount == 2);
+    expect("growable table: the second entry found",
+           RtlLookupFunctionEntry((DWORD64)g_base + 0x150, &found_base, 0) == &growable_entries[1] &&
+               found_base == (DWORD64)g_base);
+    grow(growable, 5);
+    expect("growable table: not past its maximum", g && g->EntryCount == 2);
+    grow(growable, 1);
+    expect("growable table: never shrunk", g && g->EntryCount == 2);
+    expect("unsorted table: an entry found",
+           RtlLookupFunctionEntry((DWORD64)base + 0x110, &found_base, 0) == &unsorted_entries[1]);
+
+    expect("RtlDeleteFunctionTable leaves a growable table", !RtlDeleteFunctionTable(growable_entries));
+    delete_growable(growable);
+    RtlDeleteFunctionTable((PRUNTIME_FUNCTION)cb_id);
+    RtlDeleteFunctionTable(unsorted_entries);
+    expect("dynamic tables: none left listed", !find_table(head, unsorted_entries) && !find_table(head, (void *)cb_id) &&
+                                                   !find_table(head, growable_entries));
+    VirtualFree(g_base, 0, MEM_RELEASE);
+    VirtualFree(cb_base, 0, MEM_RELEASE);
+    VirtualFree(base, 0, MEM_RELEASE);
+}
+
 static DWORD WINAPI idle(LPVOID p) {
     (void)p;
     return 0;
@@ -184,6 +321,8 @@ int entry(void) {
     expect("context pointers: Rbx's slot holds the unwound Rbx", rbx_slot_matches);
     expect("context pointers: Xmm6's slot filled", xmm6_slot_found);
     expect("context pointers: Xmm6's slot holds the unwound Xmm6", xmm6_slot_matches);
+
+    dynamic_function_tables();
 
     // Another thread's context is a non-goal (plan §1, D78).
     HANDLE t = CreateThread(0, 0, idle, 0, CREATE_SUSPENDED, 0);
