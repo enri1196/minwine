@@ -525,16 +525,6 @@ pub mod object_handle_flag_information {
     pub const PROTECT_FROM_CLOSE: usize = 1;
 }
 
-/// `SYSTEM_PROCESSOR_INFORMATION`.
-pub mod system_processor_information {
-    pub const SIZE: usize = 12;
-    pub const PROCESSOR_ARCHITECTURE: usize = 0;
-    pub const PROCESSOR_LEVEL: usize = 2;
-    pub const PROCESSOR_REVISION: usize = 4;
-    pub const MAXIMUM_PROCESSORS: usize = 6;
-    pub const PROCESSOR_FEATURE_BITS: usize = 8;
-}
-
 /// `PROCESS_BASIC_INFORMATION`.
 pub mod process_basic_information {
     pub const SIZE: usize = 48;

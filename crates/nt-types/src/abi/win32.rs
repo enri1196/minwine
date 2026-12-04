@@ -1,7 +1,8 @@
 //! The kernel32 and COM structures several guest DLL groups share (D688
 //! rule 5, the audit's unit E0): `minwinbase.h`, `processthreadsapi.h`,
-//! `fileapi.h`, `winnt.h` (`MEMORY_BASIC_INFORMATION` too), `guiddef.h` and
-//! phnt's `THREAD_BASIC_INFORMATION`, on x64.
+//! `fileapi.h`, `winnt.h` (`MEMORY_BASIC_INFORMATION` and
+//! `OSVERSIONINFOEXA` too), `sysinfoapi.h`, `guiddef.h` and phnt's
+//! `THREAD_BASIC_INFORMATION` and `SYSTEM_PROCESSOR_INFORMATION`, on x64.
 //!
 //! Each size and offset is a literal from the SDK header, cross-checked
 //! against the offsets minwine's code reads and writes today (named at each
@@ -453,6 +454,81 @@ crate::abi_struct! {
         pub type_: u32 = 40,
         /// The hole at the end; zero.
         pub _pad1: u32 = 44,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 156, no_padding)]
+    /// `OSVERSIONINFOEXA` (`winnt.h`): [`OsVersionInfoExW`](crate::abi::OsVersionInfoExW)
+    /// with a `CHAR` string, so everything after it moves 128 bytes down;
+    /// `OSVERSIONINFOA` (148 bytes) is the same up to `szCSDVersion`, so its
+    /// size is `offset_of!(OsVersionInfoExA, service_pack_major)`. Today:
+    /// kernelbase `version.rs` (`GetVersionExA`, `VerifyVersionInfoA`: 4 to
+    /// 16, the string at 20 for 128 bytes, 148 to 155).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct OsVersionInfoExA {
+        /// `dwOSVersionInfoSize`: 148 or 156, the caller's.
+        pub os_version_info_size: u32 = 0,
+        pub major_version: u32 = 4,
+        pub minor_version: u32 = 8,
+        pub build_number: u32 = 12,
+        pub platform_id: u32 = 16,
+        /// `CHAR szCSDVersion[128]`.
+        pub csd_version: [u8; 128] = 20,
+        pub service_pack_major: u16 = 148,
+        pub service_pack_minor: u16 = 150,
+        pub suite_mask: u16 = 152,
+        pub product_type: u8 = 154,
+        pub reserved: u8 = 155,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 48, no_padding)]
+    /// `SYSTEM_INFO` (`sysinfoapi.h`, x64), with the
+    /// `wProcessorArchitecture`/`wReserved` arm of its first union. Today:
+    /// kernelbase `version.rs` `GetSystemInfo`, which zeroed the 48 bytes
+    /// and wrote every field but `wReserved` at 0, 4, 8, 16, 24, 32, 36,
+    /// 40, 44 and 46.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SystemInfo {
+        pub processor_architecture: u16 = 0,
+        /// `wReserved`; zero.
+        pub reserved: u16 = 2,
+        pub page_size: u32 = 4,
+        pub minimum_application_address: u64 = 8,
+        pub maximum_application_address: u64 = 16,
+        /// `DWORD_PTR dwActiveProcessorMask`.
+        pub active_processor_mask: u64 = 24,
+        pub number_of_processors: u32 = 32,
+        pub processor_type: u32 = 36,
+        pub allocation_granularity: u32 = 40,
+        pub processor_level: u16 = 44,
+        pub processor_revision: u16 = 46,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 12, no_padding)]
+    /// `SYSTEM_PROCESSOR_INFORMATION` (phnt `ntexapi.h`), the answer to
+    /// `NtQuerySystemInformation(SystemProcessorInformation)`. It replaces
+    /// `layout::system_processor_information` (`PROCESSOR_ARCHITECTURE` 0,
+    /// `PROCESSOR_LEVEL` 2, `PROCESSOR_REVISION` 4, `MAXIMUM_PROCESSORS` 6,
+    /// `PROCESSOR_FEATURE_BITS` 8, size 12); this struct was asserted
+    /// against it before it went. Written by nt-layer `info.rs`
+    /// `query_system` (architecture, level and maximum processors, the
+    /// rest zero); read by kernelbase `version.rs` `GetSystemInfo` (0, 2
+    /// and 4 of a 12-byte local).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SystemProcessorInformation {
+        pub processor_architecture: u16 = 0,
+        pub processor_level: u16 = 2,
+        pub processor_revision: u16 = 4,
+        pub maximum_processors: u16 = 6,
+        pub processor_feature_bits: u32 = 8,
     }
 }
 

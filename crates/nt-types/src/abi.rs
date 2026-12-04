@@ -65,8 +65,9 @@ pub use user::{CreateStructW, DrawItemStruct, LogFontW, Msg, NmHdr, Point, Rect,
 pub use win32::{
     ByHandleFileInformation, ClientId, Copyfile2ChunkFinished, Copyfile2ChunkStarted, Copyfile2ExtendedParameters,
     Copyfile2Message, Copyfile2StreamFinished, Copyfile2StreamStarted, Createfile2ExtendedParameters,
-    ExceptionPointers, FileTime, Guid, MemoryBasicInformation, Overlapped, ProcessInformation, SecurityAttributes,
-    StartupInfoExW, StartupInfoW, ThreadBasicInformation, Win32FileAttributeData, Win32FindDataW, Win32FindStreamData,
+    ExceptionPointers, FileTime, Guid, MemoryBasicInformation, OsVersionInfoExA, Overlapped, ProcessInformation,
+    SecurityAttributes, StartupInfoExW, StartupInfoW, SystemInfo, SystemProcessorInformation, ThreadBasicInformation,
+    Win32FileAttributeData, Win32FindDataW, Win32FindStreamData,
 };
 
 /// The address of a buffer of `T`s, as a counted string's `Buffer` holds

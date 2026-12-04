@@ -5,7 +5,11 @@
 //! manifest naming Windows 10 (D59); manifests are not read. `RtlGetVersion`
 //! and the PEB keep the real 10.0.26100 (D595).
 
-use guest_common::ptr::{self, addr_of, read_u32, read_u64, write_u16, write_u32, write_u64};
+use core::mem::{offset_of, size_of};
+
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u32, read_u64, write_u16, write_u32};
+use nt_types::abi::{OsVersionInfoExA, OsVersionInfoExW, SystemInfo, SystemProcessorInformation};
 use nt_types::layout::system_basic_information as sbi;
 use rtl::version::Version;
 
@@ -50,48 +54,62 @@ pub extern "system" fn GetVersion() -> u32 {
     }
 }
 
-/// `BOOL GetVersionExW(LPOSVERSIONINFOW lpVersionInformation)`
+/// `sizeof(OSVERSIONINFOW)` (276): the EX form up to `wServicePackMajor`.
+const OSVERSIONINFOW_SIZE: u32 = offset_of!(OsVersionInfoExW, service_pack_major) as u32;
+/// `sizeof(OSVERSIONINFOEXW)` (284).
+const OSVERSIONINFOEXW_SIZE: u32 = size_of::<OsVersionInfoExW>() as u32;
+/// `sizeof(OSVERSIONINFOA)` (148).
+const OSVERSIONINFOA_SIZE: u32 = offset_of!(OsVersionInfoExA, service_pack_major) as u32;
+/// `sizeof(OSVERSIONINFOEXA)` (156).
+const OSVERSIONINFOEXA_SIZE: u32 = size_of::<OsVersionInfoExA>() as u32;
+
+/// `BOOL GetVersionExW(LPOSVERSIONINFOW lpVersionInformation)`. Field by
+/// field, up to the size the caller gave: `dwOSVersionInfoSize` is not
+/// written, nor the EX fields of the short form.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetVersionExW(info: u64) -> u32 {
-    let size = read_u32(info);
-    if size != 276 && size != 284 {
+    let i = GuestPtr::<OsVersionInfoExW>::new(info);
+    let size = field!(i, OsVersionInfoExW.os_version_info_size).read();
+    if size != OSVERSIONINFOW_SIZE && size != OSVERSIONINFOEXW_SIZE {
         return fail(err::INSUFFICIENT_BUFFER);
     }
     let c = compat();
-    write_u32(info + 4, c.major);
-    write_u32(info + 8, c.minor);
-    write_u32(info + 12, c.build);
-    write_u32(info + 16, c.platform);
-    ptr::fill(info + 20, 256, 0);
-    if size == 284 {
-        write_u16(info + 276, 0);
-        write_u16(info + 278, 0);
-        write_u16(info + 280, c.suite);
-        ptr::write_u8(info + 282, c.product_type);
-        ptr::write_u8(info + 283, 0);
+    field!(i, OsVersionInfoExW.major_version).write(c.major);
+    field!(i, OsVersionInfoExW.minor_version).write(c.minor);
+    field!(i, OsVersionInfoExW.build_number).write(c.build);
+    field!(i, OsVersionInfoExW.platform_id).write(c.platform);
+    GuestSlice::from(field!(i, OsVersionInfoExW.csd_version)).fill(0);
+    if size == OSVERSIONINFOEXW_SIZE {
+        field!(i, OsVersionInfoExW.service_pack_major).write(0);
+        field!(i, OsVersionInfoExW.service_pack_minor).write(0);
+        field!(i, OsVersionInfoExW.suite_mask).write(c.suite);
+        field!(i, OsVersionInfoExW.product_type).write(c.product_type);
+        field!(i, OsVersionInfoExW.reserved).write(0);
     }
     TRUE
 }
 
-/// `BOOL GetVersionExA(LPOSVERSIONINFOA lpVersionInformation)`
+/// `BOOL GetVersionExA(LPOSVERSIONINFOA lpVersionInformation)`: as
+/// [`GetVersionExW`], over the ANSI layout.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetVersionExA(info: u64) -> u32 {
-    let size = read_u32(info);
-    if size != 148 && size != 156 {
+    let i = GuestPtr::<OsVersionInfoExA>::new(info);
+    let size = field!(i, OsVersionInfoExA.os_version_info_size).read();
+    if size != OSVERSIONINFOA_SIZE && size != OSVERSIONINFOEXA_SIZE {
         return fail(err::INSUFFICIENT_BUFFER);
     }
     let c = compat();
-    write_u32(info + 4, c.major);
-    write_u32(info + 8, c.minor);
-    write_u32(info + 12, c.build);
-    write_u32(info + 16, c.platform);
-    ptr::fill(info + 20, 128, 0);
-    if size == 156 {
-        write_u16(info + 148, 0);
-        write_u16(info + 150, 0);
-        write_u16(info + 152, c.suite);
-        ptr::write_u8(info + 154, c.product_type);
-        ptr::write_u8(info + 155, 0);
+    field!(i, OsVersionInfoExA.major_version).write(c.major);
+    field!(i, OsVersionInfoExA.minor_version).write(c.minor);
+    field!(i, OsVersionInfoExA.build_number).write(c.build);
+    field!(i, OsVersionInfoExA.platform_id).write(c.platform);
+    GuestSlice::from(field!(i, OsVersionInfoExA.csd_version)).fill(0);
+    if size == OSVERSIONINFOEXA_SIZE {
+        field!(i, OsVersionInfoExA.service_pack_major).write(0);
+        field!(i, OsVersionInfoExA.service_pack_minor).write(0);
+        field!(i, OsVersionInfoExA.suite_mask).write(c.suite);
+        field!(i, OsVersionInfoExA.product_type).write(c.product_type);
+        field!(i, OsVersionInfoExA.reserved).write(0);
     }
     TRUE
 }
@@ -113,16 +131,16 @@ fn verify(wanted: Version, type_mask: u32, conditions: u64) -> u32 {
 /// DWORDLONG dwlConditionMask)`
 #[unsafe(no_mangle)]
 pub extern "system" fn VerifyVersionInfoW(info: u64, type_mask: u32, conditions: u64) -> u32 {
-    let g16 = |o: u64| ptr::read_u16(info + o);
+    let i = GuestPtr::<OsVersionInfoExW>::new(info);
     let wanted = Version {
-        major: read_u32(info + 4),
-        minor: read_u32(info + 8),
-        build: read_u32(info + 12),
-        platform: read_u32(info + 16),
-        sp_major: g16(276),
-        sp_minor: g16(278),
-        suite: g16(280),
-        product_type: ptr::read_u8(info + 282),
+        major: field!(i, OsVersionInfoExW.major_version).read(),
+        minor: field!(i, OsVersionInfoExW.minor_version).read(),
+        build: field!(i, OsVersionInfoExW.build_number).read(),
+        platform: field!(i, OsVersionInfoExW.platform_id).read(),
+        sp_major: field!(i, OsVersionInfoExW.service_pack_major).read(),
+        sp_minor: field!(i, OsVersionInfoExW.service_pack_minor).read(),
+        suite: field!(i, OsVersionInfoExW.suite_mask).read(),
+        product_type: field!(i, OsVersionInfoExW.product_type).read(),
     };
     verify(wanted, type_mask, conditions)
 }
@@ -130,16 +148,16 @@ pub extern "system" fn VerifyVersionInfoW(info: u64, type_mask: u32, conditions:
 /// `BOOL VerifyVersionInfoA(LPOSVERSIONINFOEXA lpVersionInformation, ...)`
 #[unsafe(no_mangle)]
 pub extern "system" fn VerifyVersionInfoA(info: u64, type_mask: u32, conditions: u64) -> u32 {
-    let g16 = |o: u64| ptr::read_u16(info + o);
+    let i = GuestPtr::<OsVersionInfoExA>::new(info);
     let wanted = Version {
-        major: read_u32(info + 4),
-        minor: read_u32(info + 8),
-        build: read_u32(info + 12),
-        platform: read_u32(info + 16),
-        sp_major: g16(148),
-        sp_minor: g16(150),
-        suite: g16(152),
-        product_type: ptr::read_u8(info + 154),
+        major: field!(i, OsVersionInfoExA.major_version).read(),
+        minor: field!(i, OsVersionInfoExA.minor_version).read(),
+        build: field!(i, OsVersionInfoExA.build_number).read(),
+        platform: field!(i, OsVersionInfoExA.platform_id).read(),
+        sp_major: field!(i, OsVersionInfoExA.service_pack_major).read(),
+        sp_minor: field!(i, OsVersionInfoExA.service_pack_minor).read(),
+        suite: field!(i, OsVersionInfoExA.suite_mask).read(),
+        product_type: field!(i, OsVersionInfoExA.product_type).read(),
     };
     verify(wanted, type_mask, conditions)
 }
@@ -147,26 +165,28 @@ pub extern "system" fn VerifyVersionInfoA(info: u64, type_mask: u32, conditions:
 /// `PROCESSOR_AMD_X8664`.
 const PROCESSOR_AMD_X8664: u32 = 8664;
 
-/// `void GetSystemInfo(LPSYSTEM_INFO lpSystemInfo)`
+/// `void GetSystemInfo(LPSYSTEM_INFO lpSystemInfo)`: every byte of the
+/// 48 is written (`wReserved` zero), as one store.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetSystemInfo(si: u64) {
     let mut b = [0u64; 8];
-    let mut p = [0u32; 3];
+    let mut p = SystemProcessorInformation::default();
     imports::NtQuerySystemInformation(0, addr_of(&mut b), sbi::SIZE as u32, 0);
-    imports::NtQuerySystemInformation(1, addr_of(&mut p), 12, 0);
+    imports::NtQuerySystemInformation(1, addr_of(&mut p), size_of::<SystemProcessorInformation>() as u32, 0);
     let a = addr_of(&mut b);
-    let pa = addr_of(&mut p);
-    ptr::fill(si, 48, 0);
-    write_u16(si, ptr::read_u16(pa));
-    write_u32(si + 4, read_u32(a + sbi::PAGE_SIZE as u64));
-    write_u64(si + 8, read_u64(a + sbi::MINIMUM_USER_MODE_ADDRESS as u64));
-    write_u64(si + 16, read_u64(a + sbi::MAXIMUM_USER_MODE_ADDRESS as u64));
-    write_u64(si + 24, read_u64(a + sbi::ACTIVE_PROCESSORS_AFFINITY_MASK as u64));
-    write_u32(si + 32, ptr::read_u8(a + sbi::NUMBER_OF_PROCESSORS as u64) as u32);
-    write_u32(si + 36, PROCESSOR_AMD_X8664);
-    write_u32(si + 40, read_u32(a + sbi::ALLOCATION_GRANULARITY as u64));
-    write_u16(si + 44, ptr::read_u16(pa + 2));
-    write_u16(si + 46, ptr::read_u16(pa + 4));
+    GuestPtr::<SystemInfo>::new(si).write(SystemInfo {
+        processor_architecture: p.processor_architecture,
+        reserved: 0,
+        page_size: read_u32(a + sbi::PAGE_SIZE as u64),
+        minimum_application_address: read_u64(a + sbi::MINIMUM_USER_MODE_ADDRESS as u64),
+        maximum_application_address: read_u64(a + sbi::MAXIMUM_USER_MODE_ADDRESS as u64),
+        active_processor_mask: read_u64(a + sbi::ACTIVE_PROCESSORS_AFFINITY_MASK as u64),
+        number_of_processors: ptr::read_u8(a + sbi::NUMBER_OF_PROCESSORS as u64) as u32,
+        processor_type: PROCESSOR_AMD_X8664,
+        allocation_granularity: read_u32(a + sbi::ALLOCATION_GRANULARITY as u64),
+        processor_level: p.processor_level,
+        processor_revision: p.processor_revision,
+    });
 }
 
 /// `void GetNativeSystemInfo(LPSYSTEM_INFO lpSystemInfo)`: x64 is native.

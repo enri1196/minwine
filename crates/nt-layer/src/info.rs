@@ -2,9 +2,10 @@
 //! classes (plan M3: "minimal"), and from M4 `ProcessCookie` and
 //! `SystemProcessorInformation`.
 
+use nt_types::abi::{Plain, SystemProcessorInformation};
 use nt_types::layout::{
     ALLOCATION_GRANULARITY, GUEST_END, GUEST_START, PAGE_SIZE, process_basic_information as pbi,
-    system_basic_information as sbi, system_processor_information as spi,
+    system_basic_information as sbi,
 };
 use nt_types::memory::{
     PROCESS_BASIC_INFORMATION, PROCESS_COOKIE, PROCESSOR_ARCHITECTURE_AMD64, SYSTEM_BASIC_INFORMATION,
@@ -83,18 +84,22 @@ pub(crate) fn query_system(b: &NtLayer, class: u32, length: u32, buffer: u64) ->
     match class {
         SYSTEM_BASIC_INFORMATION => {}
         SYSTEM_PROCESSOR_INFORMATION => {
-            if length as usize != spi::SIZE {
+            if length as usize != SystemProcessorInformation::SIZE {
                 return Err(NtStatus::INFO_LENGTH_MISMATCH);
             }
             if !buffer.is_multiple_of(4) {
                 return Err(NtStatus::DATATYPE_MISALIGNMENT);
             }
-            let mut out = vec![0u8; spi::SIZE];
-            put(&mut out, spi::PROCESSOR_ARCHITECTURE, &PROCESSOR_ARCHITECTURE_AMD64.to_le_bytes());
-            // A family 6 processor, as most x86-64 CPUs report; the host's
-            // model is not exposed.
-            put(&mut out, spi::PROCESSOR_LEVEL, &6u16.to_le_bytes());
-            put(&mut out, spi::MAXIMUM_PROCESSORS, &(b.system.number_of_processors.min(64) as u16).to_le_bytes());
+            let mut out = vec![0u8; SystemProcessorInformation::SIZE];
+            SystemProcessorInformation {
+                processor_architecture: PROCESSOR_ARCHITECTURE_AMD64,
+                // A family 6 processor, as most x86-64 CPUs report; the
+                // host's model is not exposed.
+                processor_level: 6,
+                maximum_processors: b.system.number_of_processors.min(64) as u16,
+                ..Default::default()
+            }
+            .write_to(&mut out);
             return Ok(out);
         }
         c if c < MAX_SYSTEM_CLASS => return Err(NtStatus::NOT_IMPLEMENTED),

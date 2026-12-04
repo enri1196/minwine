@@ -320,6 +320,10 @@ pod!(
     nt_types::abi::Copyfile2ChunkFinished,
     nt_types::abi::Copyfile2StreamStarted,
     nt_types::abi::Copyfile2StreamFinished,
+    // Version and system information (the step 7 audit's §C unit 6).
+    nt_types::abi::OsVersionInfoExA,
+    nt_types::abi::SystemInfo,
+    nt_types::abi::SystemProcessorInformation,
     // Activation contexts and thread creation (D689).
     nt_types::abi::ActivationContextStack,
     nt_types::abi::RtlActivationContextStackFrame,
