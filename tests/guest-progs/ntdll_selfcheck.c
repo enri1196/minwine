@@ -32,6 +32,9 @@ IMPORT u64 NTAPI RtlGetInterruptTimePrecise(u64 *);
 IMPORT NTSTATUS NTAPI RtlImageNtHeaderEx(u32, void *, u64, void **);
 IMPORT u32 NTAPI RtlTryAcquirePebLock(void);
 IMPORT void NTAPI RtlReleasePebLock(void);
+IMPORT void *NTAPI RtlGetFrame(void);
+IMPORT void NTAPI RtlPushFrame(void *);
+IMPORT void NTAPI RtlPopFrame(void *);
 IMPORT NTSTATUS NTAPI NtQueryDirectoryFileEx(HANDLE, HANDLE, void *, void *, IO_STATUS_BLOCK *, void *, u32, u32, u32,
                                              UNICODE_STRING *);
 IMPORT NTSTATUS NTAPI NtLockFile(HANDLE, HANDLE, void *, void *, IO_STATUS_BLOCK *, i64 *, i64 *, u32, BOOLEAN, BOOLEAN);
@@ -146,6 +149,33 @@ static void recursion_count(void) {
     RtlLeaveCriticalSection(cs);
     expect("RtlGetCriticalSectionRecursionCount released", RtlGetCriticalSectionRecursionCount(cs) == 0);
     RtlDeleteCriticalSection(cs);
+}
+
+// TEB_ACTIVE_FRAME (phnt ntpebteb.h, x64): ULONG Flags, then Previous at 8
+// and Context at 16; TEB.ActiveFrame at 0x17C0 heads the list. phnt's and
+// ReactOS's layout and push/pop (Previous takes the old head, the TEB the
+// frame); not observed on a native run.
+typedef struct active_frame {
+    u32 flags;
+    struct active_frame *previous;
+    void *context;
+} active_frame;
+
+static void active_frames(void) {
+    active_frame *outer = RtlGetFrame();
+    active_frame a = {1, (active_frame *)0x1111, (void *)0xA}, b = {2, (active_frame *)0x2222, (void *)0xB};
+    RtlPushFrame(&a);
+    expect("RtlPushFrame: Previous at 8 is the old head", a.previous == outer);
+    expect("RtlGetFrame: the pushed frame", RtlGetFrame() == &a);
+    expect("TEB.ActiveFrame at 0x17C0: the pushed frame", *(active_frame **)(teb() + 0x17C0) == &a);
+    RtlPushFrame(&b);
+    expect("RtlPushFrame twice: chains the first", b.previous == &a && RtlGetFrame() == &b);
+    expect("RtlPushFrame: Flags and Context untouched", a.flags == 1 && a.context == (void *)0xA && b.flags == 2 &&
+                                                            b.context == (void *)0xB);
+    RtlPopFrame(&b);
+    expect("RtlPopFrame: the previous frame again", RtlGetFrame() == &a);
+    RtlPopFrame(&a);
+    expect("RtlPopFrame: the old head again", RtlGetFrame() == outer);
 }
 
 static void find_char(void) {
@@ -272,6 +302,7 @@ void entry(void) {
     memory();
     validate();
     recursion_count();
+    active_frames();
     find_char();
     wildcards();
     process_bits();

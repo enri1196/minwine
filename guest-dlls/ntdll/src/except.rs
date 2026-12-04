@@ -34,7 +34,7 @@ use core::mem::{offset_of, size_of};
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use guest_common::field;
-use nt_types::abi::{ExceptionRecord, JumpBuffer, KnonvolatileContextPointers};
+use nt_types::abi::{ExceptionRecord, JumpBuffer, KnonvolatileContextPointers, TebActiveFrame, XmmSaveArea32};
 use nt_types::layout::{
     GUEST_END, GUEST_START, context as cx, disposition as disp, exception_record as er, inverted_function_table as ift,
     teb,
@@ -82,37 +82,37 @@ RtlCaptureContext:
     pushfq
     .seh_stackalloc 8
     .seh_endprologue
-    mov [rcx + 0x78], rax
-    mov [rcx + 0x80], rcx
-    mov [rcx + 0x88], rdx
-    mov [rcx + 0x90], rbx
-    mov [rcx + 0xA0], rbp
-    mov [rcx + 0xA8], rsi
-    mov [rcx + 0xB0], rdi
-    mov [rcx + 0xB8], r8
-    mov [rcx + 0xC0], r9
-    mov [rcx + 0xC8], r10
-    mov [rcx + 0xD0], r11
-    mov [rcx + 0xD8], r12
-    mov [rcx + 0xE0], r13
-    mov [rcx + 0xE8], r14
-    mov [rcx + 0xF0], r15
-    mov word ptr [rcx + 0x38], cs
-    mov word ptr [rcx + 0x3A], ds
-    mov word ptr [rcx + 0x3C], es
-    mov word ptr [rcx + 0x3E], fs
-    mov word ptr [rcx + 0x40], gs
-    mov word ptr [rcx + 0x42], ss
-    fxsave [rcx + 0x100]
-    stmxcsr [rcx + 0x34]
+    mov [rcx + {cx_rax}], rax
+    mov [rcx + {cx_rcx}], rcx
+    mov [rcx + {cx_rdx}], rdx
+    mov [rcx + {cx_rbx}], rbx
+    mov [rcx + {cx_rbp}], rbp
+    mov [rcx + {cx_rsi}], rsi
+    mov [rcx + {cx_rdi}], rdi
+    mov [rcx + {cx_r8}], r8
+    mov [rcx + {cx_r9}], r9
+    mov [rcx + {cx_r10}], r10
+    mov [rcx + {cx_r11}], r11
+    mov [rcx + {cx_r12}], r12
+    mov [rcx + {cx_r13}], r13
+    mov [rcx + {cx_r14}], r14
+    mov [rcx + {cx_r15}], r15
+    mov word ptr [rcx + {cx_segcs}], cs
+    mov word ptr [rcx + {cx_segds}], ds
+    mov word ptr [rcx + {cx_seges}], es
+    mov word ptr [rcx + {cx_segfs}], fs
+    mov word ptr [rcx + {cx_seggs}], gs
+    mov word ptr [rcx + {cx_segss}], ss
+    fxsave [rcx + {cx_flt}]
+    stmxcsr [rcx + {cx_mxcsr}]
     mov rax, [rsp]
-    mov [rcx + 0x44], eax
+    mov [rcx + {cx_eflags}], eax
     lea rax, [rsp + 16]
-    mov [rcx + 0x98], rax
+    mov [rcx + {cx_rsp}], rax
     mov rax, [rsp + 8]
-    mov [rcx + 0xF8], rax
-    mov dword ptr [rcx + 0x30], 0x10000F
-    mov rax, [rcx + 0x78]
+    mov [rcx + {cx_rip}], rax
+    mov dword ptr [rcx + {cx_flags}], {captured_flags}
+    mov rax, [rcx + {cx_rax}]
     popfq
     ret
     .seh_endproc
@@ -130,28 +130,28 @@ RtlCaptureContext2:
     .def minwine_load_context; .scl 2; .type 32; .endef
     .p2align 4
 minwine_load_context:
-    fxrstor [rcx + 0x100]
-    push 0x2B
-    push qword ptr [rcx + 0x98]
-    mov eax, dword ptr [rcx + 0x44]
+    fxrstor [rcx + {cx_flt}]
+    push {user_ss}
+    push qword ptr [rcx + {cx_rsp}]
+    mov eax, dword ptr [rcx + {cx_eflags}]
     push rax
-    push 0x33
-    push qword ptr [rcx + 0xF8]
-    mov rax, [rcx + 0x78]
-    mov rdx, [rcx + 0x88]
-    mov rbx, [rcx + 0x90]
-    mov rbp, [rcx + 0xA0]
-    mov rsi, [rcx + 0xA8]
-    mov rdi, [rcx + 0xB0]
-    mov r8, [rcx + 0xB8]
-    mov r9, [rcx + 0xC0]
-    mov r10, [rcx + 0xC8]
-    mov r11, [rcx + 0xD0]
-    mov r12, [rcx + 0xD8]
-    mov r13, [rcx + 0xE0]
-    mov r14, [rcx + 0xE8]
-    mov r15, [rcx + 0xF0]
-    mov rcx, [rcx + 0x80]
+    push {user_cs}
+    push qword ptr [rcx + {cx_rip}]
+    mov rax, [rcx + {cx_rax}]
+    mov rdx, [rcx + {cx_rdx}]
+    mov rbx, [rcx + {cx_rbx}]
+    mov rbp, [rcx + {cx_rbp}]
+    mov rsi, [rcx + {cx_rsi}]
+    mov rdi, [rcx + {cx_rdi}]
+    mov r8, [rcx + {cx_r8}]
+    mov r9, [rcx + {cx_r9}]
+    mov r10, [rcx + {cx_r10}]
+    mov r11, [rcx + {cx_r11}]
+    mov r12, [rcx + {cx_r12}]
+    mov r13, [rcx + {cx_r13}]
+    mov r14, [rcx + {cx_r14}]
+    mov r15, [rcx + {cx_r15}]
+    mov rcx, [rcx + {cx_rcx}]
     iretq
 
     // RtlpExecuteHandlerForException(record, frame, context, dispatcher,
@@ -196,32 +196,32 @@ minwine_execute_handler_for_unwind:
     .def _setjmp; .scl 2; .type 32; .endef
     .p2align 4
 _setjmp:
-    mov [rcx + 0x00], rdx
-    mov [rcx + 0x08], rbx
+    mov [rcx + {jb_frame}], rdx
+    mov [rcx + {jb_rbx}], rbx
     lea rax, [rsp + 8]
-    mov [rcx + 0x10], rax
-    mov [rcx + 0x18], rbp
-    mov [rcx + 0x20], rsi
-    mov [rcx + 0x28], rdi
-    mov [rcx + 0x30], r12
-    mov [rcx + 0x38], r13
-    mov [rcx + 0x40], r14
-    mov [rcx + 0x48], r15
+    mov [rcx + {jb_rsp}], rax
+    mov [rcx + {jb_rbp}], rbp
+    mov [rcx + {jb_rsi}], rsi
+    mov [rcx + {jb_rdi}], rdi
+    mov [rcx + {jb_r12}], r12
+    mov [rcx + {jb_r13}], r13
+    mov [rcx + {jb_r14}], r14
+    mov [rcx + {jb_r15}], r15
     mov rax, [rsp]
-    mov [rcx + 0x50], rax
-    stmxcsr [rcx + 0x58]
-    fnstcw [rcx + 0x5C]
-    mov word ptr [rcx + 0x5E], 0
-    movdqu [rcx + 0x60], xmm6
-    movdqu [rcx + 0x70], xmm7
-    movdqu [rcx + 0x80], xmm8
-    movdqu [rcx + 0x90], xmm9
-    movdqu [rcx + 0xA0], xmm10
-    movdqu [rcx + 0xB0], xmm11
-    movdqu [rcx + 0xC0], xmm12
-    movdqu [rcx + 0xD0], xmm13
-    movdqu [rcx + 0xE0], xmm14
-    movdqu [rcx + 0xF0], xmm15
+    mov [rcx + {jb_rip}], rax
+    stmxcsr [rcx + {jb_mxcsr}]
+    fnstcw [rcx + {jb_fpcsr}]
+    mov word ptr [rcx + {jb_spare}], 0
+    movdqu [rcx + {jb_xmm} + 0x00], xmm6
+    movdqu [rcx + {jb_xmm} + 0x10], xmm7
+    movdqu [rcx + {jb_xmm} + 0x20], xmm8
+    movdqu [rcx + {jb_xmm} + 0x30], xmm9
+    movdqu [rcx + {jb_xmm} + 0x40], xmm10
+    movdqu [rcx + {jb_xmm} + 0x50], xmm11
+    movdqu [rcx + {jb_xmm} + 0x60], xmm12
+    movdqu [rcx + {jb_xmm} + 0x70], xmm13
+    movdqu [rcx + {jb_xmm} + 0x80], xmm14
+    movdqu [rcx + {jb_xmm} + 0x90], xmm15
     xor eax, eax
     ret
 
@@ -263,7 +263,8 @@ minwine_copy_mapped_done:
     // minwine_consolidate(const CONTEXT *target, EXCEPTION_RECORD *record,
     // callback): RtlRestoreContext's call of a STATUS_UNWIND_CONSOLIDATE
     // callback (D168). The target CONTEXT is copied to [rsp + 0x20] and a
-    // machine frame (its RIP and RSP) is written at [rsp + 0x4F8]. The
+    // machine frame (its RIP and RSP; RSP at +0x18) is written past it, at
+    // [rsp + 0x4F8]. The
     // unwind codes restore the target's callee-saved registers from the
     // copy and RIP and RSP from the machine frame, so a walk from inside
     // the callback (a catch block) reaches the target frame next. They do
@@ -281,37 +282,37 @@ minwine_consolidate:
     and rsp, -16
     sub rsp, 0x28
     .seh_pushframe
-    sub rsp, 0x4F8
-    .seh_stackalloc 0x4F8
-    .seh_savereg rbx, 0x20 + 0x90
-    .seh_savereg rbp, 0x20 + 0xA0
-    .seh_savereg rsi, 0x20 + 0xA8
-    .seh_savereg rdi, 0x20 + 0xB0
-    .seh_savereg r12, 0x20 + 0xD8
-    .seh_savereg r13, 0x20 + 0xE0
-    .seh_savereg r14, 0x20 + 0xE8
-    .seh_savereg r15, 0x20 + 0xF0
-    .seh_savexmm xmm6, 0x20 + 0x200
-    .seh_savexmm xmm7, 0x20 + 0x210
-    .seh_savexmm xmm8, 0x20 + 0x220
-    .seh_savexmm xmm9, 0x20 + 0x230
-    .seh_savexmm xmm10, 0x20 + 0x240
-    .seh_savexmm xmm11, 0x20 + 0x250
-    .seh_savexmm xmm12, 0x20 + 0x260
-    .seh_savexmm xmm13, 0x20 + 0x270
-    .seh_savexmm xmm14, 0x20 + 0x280
-    .seh_savexmm xmm15, 0x20 + 0x290
+    sub rsp, {consolidate_machine_frame}
+    .seh_stackalloc {consolidate_machine_frame}
+    .seh_savereg rbx, 0x20 + {cx_rbx}
+    .seh_savereg rbp, 0x20 + {cx_rbp}
+    .seh_savereg rsi, 0x20 + {cx_rsi}
+    .seh_savereg rdi, 0x20 + {cx_rdi}
+    .seh_savereg r12, 0x20 + {cx_r12}
+    .seh_savereg r13, 0x20 + {cx_r13}
+    .seh_savereg r14, 0x20 + {cx_r14}
+    .seh_savereg r15, 0x20 + {cx_r15}
+    .seh_savexmm xmm6, 0x20 + {cx_xmm0} + 6 * 16
+    .seh_savexmm xmm7, 0x20 + {cx_xmm0} + 7 * 16
+    .seh_savexmm xmm8, 0x20 + {cx_xmm0} + 8 * 16
+    .seh_savexmm xmm9, 0x20 + {cx_xmm0} + 9 * 16
+    .seh_savexmm xmm10, 0x20 + {cx_xmm0} + 10 * 16
+    .seh_savexmm xmm11, 0x20 + {cx_xmm0} + 11 * 16
+    .seh_savexmm xmm12, 0x20 + {cx_xmm0} + 12 * 16
+    .seh_savexmm xmm13, 0x20 + {cx_xmm0} + 13 * 16
+    .seh_savexmm xmm14, 0x20 + {cx_xmm0} + 14 * 16
+    .seh_savexmm xmm15, 0x20 + {cx_xmm0} + 15 * 16
     .seh_endprologue
     mov r10, rdx
     mov r11, r8
     mov rsi, rcx
     lea rdi, [rsp + 0x20]
-    mov ecx, 0x4D0 / 8
+    mov ecx, {cx_size} / 8
     rep movsq
-    mov rax, [rsp + 0x20 + 0xF8]
-    mov [rsp + 0x4F8], rax
-    mov rax, [rsp + 0x20 + 0x98]
-    mov [rsp + 0x4F8 + 0x18], rax
+    mov rax, [rsp + 0x20 + {cx_rip}]
+    mov [rsp + {consolidate_machine_frame}], rax
+    mov rax, [rsp + 0x20 + {cx_rsp}]
+    mov [rsp + {consolidate_machine_frame} + 0x18], rax
     mov rcx, r10
     call r11
     mov rsp, rbx
@@ -334,6 +335,56 @@ minwine_consolidate:
     frame_size = const size_of::<HandlerFrame>(),
     frame_dc = const offset_of!(HandlerFrame, dispatcher_context),
     frame_handler = const HANDLER_ARGUMENT,
+    // The CONTEXT (D688 rule 5: its offsets from nt_types::abi::Context).
+    cx_flags = const offset_of!(Context, context_flags),
+    cx_mxcsr = const offset_of!(Context, mx_csr),
+    cx_segcs = const offset_of!(Context, seg_cs),
+    cx_segds = const offset_of!(Context, seg_ds),
+    cx_seges = const offset_of!(Context, seg_es),
+    cx_segfs = const offset_of!(Context, seg_fs),
+    cx_seggs = const offset_of!(Context, seg_gs),
+    cx_segss = const offset_of!(Context, seg_ss),
+    cx_eflags = const offset_of!(Context, eflags),
+    cx_rax = const offset_of!(Context, rax),
+    cx_rcx = const offset_of!(Context, rcx),
+    cx_rdx = const offset_of!(Context, rdx),
+    cx_rbx = const offset_of!(Context, rbx),
+    cx_rsp = const offset_of!(Context, rsp),
+    cx_rbp = const offset_of!(Context, rbp),
+    cx_rsi = const offset_of!(Context, rsi),
+    cx_rdi = const offset_of!(Context, rdi),
+    cx_r8 = const offset_of!(Context, r8),
+    cx_r9 = const offset_of!(Context, r9),
+    cx_r10 = const offset_of!(Context, r10),
+    cx_r11 = const offset_of!(Context, r11),
+    cx_r12 = const offset_of!(Context, r12),
+    cx_r13 = const offset_of!(Context, r13),
+    cx_r14 = const offset_of!(Context, r14),
+    cx_r15 = const offset_of!(Context, r15),
+    cx_rip = const offset_of!(Context, rip),
+    cx_flt = const offset_of!(Context, flt_save),
+    cx_xmm0 = const CONTEXT_XMM0,
+    cx_size = const size_of::<Context>(),
+    captured_flags = const cx::FULL | cx::SEGMENTS,
+    user_cs = const cx::USER_CS,
+    user_ss = const cx::USER_SS,
+    consolidate_machine_frame = const CONSOLIDATE_MACHINE_FRAME,
+    // The _JUMP_BUFFER (nt_types::abi::JumpBuffer).
+    jb_frame = const offset_of!(JumpBuffer, frame),
+    jb_rbx = const offset_of!(JumpBuffer, rbx),
+    jb_rsp = const offset_of!(JumpBuffer, rsp),
+    jb_rbp = const offset_of!(JumpBuffer, rbp),
+    jb_rsi = const offset_of!(JumpBuffer, rsi),
+    jb_rdi = const offset_of!(JumpBuffer, rdi),
+    jb_r12 = const offset_of!(JumpBuffer, r12),
+    jb_r13 = const offset_of!(JumpBuffer, r13),
+    jb_r14 = const offset_of!(JumpBuffer, r14),
+    jb_r15 = const offset_of!(JumpBuffer, r15),
+    jb_rip = const offset_of!(JumpBuffer, rip),
+    jb_mxcsr = const offset_of!(JumpBuffer, mx_csr),
+    jb_fpcsr = const offset_of!(JumpBuffer, fp_csr),
+    jb_spare = const offset_of!(JumpBuffer, spare),
+    jb_xmm = const offset_of!(JumpBuffer, xmm),
 );
 
 /// The frame of `minwine_execute_handler_for_exception` and `..._for_unwind`
@@ -353,6 +404,19 @@ struct HandlerFrame {
     /// `r9`, the `DISPATCHER_CONTEXT` the handler was called with.
     dispatcher_context: u64,
 }
+
+/// `Xmm0` in a `CONTEXT`: the union's `FltSave.XmmRegisters[0]`.
+const CONTEXT_XMM0: usize = offset_of!(Context, flt_save) + offset_of!(XmmSaveArea32, xmm_registers);
+
+/// `minwine_consolidate`'s allocation, and where its machine frame sits
+/// (right above it): the home slots (0x20), the CONTEXT copy, and 8 bytes
+/// that, with the 0x28 above, keep RSP 16-byte aligned at the call.
+const CONSOLIDATE_MACHINE_FRAME: usize = 0x20 + size_of::<Context>() + 8;
+
+// Today's literals, which the assembly had.
+const _: () = assert!(CONTEXT_XMM0 == 0x1A0 && CONSOLIDATE_MACHINE_FRAME == 0x4F8 && size_of::<Context>() == 0x4D0);
+const _: () = assert!(cx::FULL | cx::SEGMENTS == 0x10_000F && cx::USER_CS == 0x33 && cx::USER_SS == 0x2B);
+const _: () = assert!(offset_of!(JumpBuffer, spare) == 0x5E && offset_of!(JumpBuffer, xmm) == 0x60);
 
 /// The frame's fifth argument (`handler`) from its establisher frame: past
 /// the frame, the return address and the caller's four home slots.
@@ -1450,21 +1514,28 @@ pub extern "system" fn RtlGetCallersAddress(callers_address: u64, callers_caller
     write_u64(callers_caller, found[1]);
 }
 
+/// `TEB.ActiveFrame`, the head of the thread's `TEB_ACTIVE_FRAME` list
+/// (`layout::teb` until the TEB has its struct).
+fn active_frame() -> GuestPtr<u64> {
+    GuestPtr::new(ptr::teb() + teb::ACTIVE_FRAME as u64)
+}
+
 /// `PTEB_ACTIVE_FRAME RtlGetFrame(VOID)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlGetFrame() -> u64 {
-    read_u64(ptr::teb() + teb::ACTIVE_FRAME as u64)
+    active_frame().read()
 }
 
-/// `VOID RtlPushFrame(PTEB_ACTIVE_FRAME Frame)`: `Previous` is at 8.
+/// `VOID RtlPushFrame(PTEB_ACTIVE_FRAME Frame)`: the frame's `Previous`
+/// takes the head, then the head the frame; nothing else in it is written.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlPushFrame(frame: u64) {
-    write_u64(frame + 8, RtlGetFrame());
-    write_u64(ptr::teb() + teb::ACTIVE_FRAME as u64, frame);
+    field!(GuestPtr::<TebActiveFrame>::new(frame), TebActiveFrame.previous).write(RtlGetFrame());
+    active_frame().write(frame);
 }
 
 /// `VOID RtlPopFrame(PTEB_ACTIVE_FRAME Frame)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlPopFrame(frame: u64) {
-    write_u64(ptr::teb() + teb::ACTIVE_FRAME as u64, read_u64(frame + 8));
+    active_frame().write(field!(GuestPtr::<TebActiveFrame>::new(frame), TebActiveFrame.previous).read());
 }
