@@ -3,6 +3,14 @@
 //! No allocation, std, guest pointers or unsafe; offsets are checked slices.
 //! The public version subset is RT_VERSION/ID 1 without MUI merging (D181);
 //! `named_resource` finds the `RT_MUI` configuration (M9 Task 41, D667 item 6).
+//! The headers are read through [`crate::image`]'s view; a field past the
+//! end of the file is [`PeError::Truncated`], as any other short read.
+
+use crate::image::{
+    Format, IMAGE_DIRECTORY_ENTRY_RESOURCE, IMAGE_DOS_SIGNATURE, IMAGE_FILE_MACHINE_AMD64,
+    IMAGE_NT_OPTIONAL_HDR64_MAGIC, IMAGE_NT_SIGNATURE, ImageDataDirectory, ImageHeaders, ImageSectionHeader,
+    OutOfBounds,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PeError {
@@ -12,6 +20,14 @@ pub enum PeError {
     InvalidResource,
     MissingVersion,
 }
+
+/// A header field past the end of the file.
+impl From<OutOfBounds> for PeError {
+    fn from(_: OutOfBounds) -> PeError {
+        PeError::Truncated
+    }
+}
+
 fn span(b: &[u8], p: usize, n: usize) -> Result<&[u8], PeError> {
     b.get(p..p.checked_add(n).ok_or(PeError::Truncated)?).ok_or(PeError::Truncated)
 }
@@ -44,43 +60,53 @@ fn child(b: &[u8], dir: usize, id: Option<u32>, directory: bool) -> Result<usize
 /// A raw file's section table, for mapping RVAs to file ranges.
 struct Raw<'a> {
     file: &'a [u8],
-    sections: usize,
+    headers: ImageHeaders<'a, [u8]>,
+    /// The section table's offset.
+    sections: u64,
     count: usize,
     /// The resource directory's RVA and size (0 when absent).
     res: (u32, u32),
 }
 
+/// The optional header up to the end of `DataDirectory[2]`, the resource
+/// directory: the least a file must have.
+const THROUGH_RESOURCES: usize =
+    Format::Pe32Plus.data_directory() + (IMAGE_DIRECTORY_ENTRY_RESOURCE as usize + 1) * size_of::<ImageDataDirectory>();
+
 impl<'a> Raw<'a> {
     fn new(file: &'a [u8]) -> Result<Self, PeError> {
-        if u16at(file, 0)? != 0x5a4d {
+        if ImageHeaders::dos_magic(file, 0)? != IMAGE_DOS_SIGNATURE {
             return Err(PeError::InvalidHeader);
         }
-        let nt = u32at(file, 0x3c)? as usize;
-        if u32at(file, nt)? != 0x4550 || u16at(file, nt + 4)? != 0x8664 {
+        let h = ImageHeaders::new(file, u64::from(ImageHeaders::e_lfanew(file, 0)?));
+        if h.signature()? != IMAGE_NT_SIGNATURE || h.machine()? != IMAGE_FILE_MACHINE_AMD64 {
             return Err(PeError::InvalidHeader);
         }
-        let opt = nt + 24;
-        let opts = u16at(file, nt + 20)? as usize;
-        if opts < 136 || u16at(file, opt)? != 0x20b || u32at(file, opt + 108)? < 3 {
+        let opts = h.size_of_optional_header()?;
+        if usize::from(opts) < THROUGH_RESOURCES
+            || h.magic()? != IMAGE_NT_OPTIONAL_HDR64_MAGIC
+            || h.number_of_rva_and_sizes(Format::Pe32Plus)? <= IMAGE_DIRECTORY_ENTRY_RESOURCE
+        {
             return Err(PeError::InvalidHeader);
         }
-        span(file, opt, opts)?;
-        let sections = opt + opts;
-        let count = u16at(file, nt + 6)? as usize;
+        span(file, h.optional_header() as usize, usize::from(opts))?;
+        let sections = h.section_table(opts);
+        let count = usize::from(h.number_of_sections()?);
         if count == 0 || count > 96 {
             return Err(PeError::InvalidHeader);
         }
-        span(file, sections, 40 * count)?;
-        Ok(Raw { file, sections, count, res: (u32at(file, opt + 128)?, u32at(file, opt + 132)?) })
+        span(file, sections as usize, size_of::<ImageSectionHeader>() * count)?;
+        let res = h.data_directory(Format::Pe32Plus, IMAGE_DIRECTORY_ENTRY_RESOURCE)?;
+        Ok(Raw { file, headers: h, sections, count, res: (res.virtual_address, res.size) })
     }
 
     fn raw(&self, rva: u32, n: u32) -> Result<&'a [u8], PeError> {
         for i in 0..self.count {
-            let s = self.sections + 40 * i;
-            let start = u32at(self.file, s + 12)?;
-            let size = u32at(self.file, s + 16)?;
+            let s = self.headers.section(self.sections, i as u64);
+            let start = s.virtual_address()?;
+            let size = s.size_of_raw_data()?;
             if rva >= start && rva - start <= size && n <= size - (rva - start) {
-                let offset = u32at(self.file, s + 20)? as usize + (rva - start) as usize;
+                let offset = s.pointer_to_raw_data()? as usize + (rva - start) as usize;
                 return span(self.file, offset, n as usize);
             }
         }

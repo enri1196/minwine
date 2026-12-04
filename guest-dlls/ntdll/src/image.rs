@@ -10,8 +10,14 @@ use nt_types::NtStatus;
 use nt_types::abi::UnicodeString;
 use nt_types::layout::{ldr_data_table_entry as le, peb as p, peb_ldr_data as pl};
 
+use guest_common::field;
+use pe_core::image::{
+    Format, IMAGE_DIRECTORY_ENTRY_EXPORT, IMAGE_DOS_SIGNATURE, IMAGE_NT_SIGNATURE, ImageExportDirectory, ImageHeaders,
+    Infallibly, OPTIONAL_HEADER, Section,
+};
+
 use crate::peb;
-use crate::ptr::{self, GuestPtr, addr_of, read_u16, read_u32, read_u64, write_u64};
+use crate::ptr::{self, GuestImage, GuestPtr, GuestSlice, addr_of, read_u32, read_u64, write_u64};
 use crate::strings::set;
 use crate::stubs;
 
@@ -100,18 +106,25 @@ pub extern "system" fn LdrGetDllHandleEx(flags: u32, path: u64, chars: u64, name
 
 // ------------------------------------------------------------ headers
 
+/// The NT headers at `nt`, read in guest memory through
+/// `pe_core::image`'s view (D688 rule 5).
+pub(crate) fn headers(nt: u64) -> ImageHeaders<'static, GuestImage> {
+    ImageHeaders::new(&GuestImage, nt)
+}
+
 /// The NT headers of the image at `base`, if its DOS and PE signatures are
 /// right and `e_lfanew` stays within `limit` bytes.
 fn nt_headers(base: u64, limit: u64) -> Option<u64> {
-    if base == 0 || read_u16(base) != 0x5A4D {
+    if base == 0 || ImageHeaders::dos_magic(&GuestImage, base).infallible() != IMAGE_DOS_SIGNATURE {
         return None;
     }
-    let lfanew = read_u32(base + 0x3C) as u64;
-    if lfanew >= limit || lfanew + 4 + 20 > limit {
+    let lfanew = u64::from(ImageHeaders::e_lfanew(&GuestImage, base).infallible());
+    // The signature and the file header must fit.
+    if lfanew >= limit || lfanew + OPTIONAL_HEADER as u64 > limit {
         return None;
     }
-    let nt = base + lfanew;
-    (read_u32(nt) == 0x0000_4550).then_some(nt)
+    let h = headers(base + lfanew);
+    (h.signature().infallible() == IMAGE_NT_SIGNATURE).then_some(h.nt())
 }
 
 /// `PIMAGE_NT_HEADERS RtlImageNtHeader(PVOID Base)`
@@ -138,40 +151,36 @@ pub extern "system" fn RtlImageNtHeaderEx(flags: u32, base: u64, size: u64, out:
     }
 }
 
-/// The sections: (first header, count).
-fn sections(nt: u64) -> (u64, u64) {
-    let count = read_u16(nt + 6) as u64;
-    let opt_size = read_u16(nt + 20) as u64;
-    (nt + 24 + opt_size, count)
+/// The section of the NT headers at `nt` holding `rva`: the first of at
+/// most 96 whose `VirtualAddress` and the larger of `SizeOfRawData` and
+/// `VirtualSize` cover it.
+fn section_of(nt: u64, rva: u32) -> Option<Section<'static, GuestImage>> {
+    let h = headers(nt);
+    let count = u64::from(h.number_of_sections().infallible());
+    let table = h.section_table(h.size_of_optional_header().infallible());
+    (0..count.min(96)).map(|i| h.section(table, i)).find(|s| {
+        let va = s.virtual_address().infallible();
+        let size = s.size_of_raw_data().infallible().max(s.virtual_size().infallible());
+        rva >= va && rva - va < size
+    })
 }
 
 /// `PIMAGE_SECTION_HEADER RtlImageRvaToSection(PIMAGE_NT_HEADERS NtHeaders, PVOID Base,
 /// ULONG Rva)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlImageRvaToSection(nt: u64, _base: u64, rva: u32) -> u64 {
-    let (first, count) = sections(nt);
-    (0..count.min(96))
-        .map(|i| first + 40 * i)
-        .find(|&s| {
-            let va = read_u32(s + 12);
-            let size = read_u32(s + 16).max(read_u32(s + 8));
-            rva >= va && rva - va < size
-        })
-        .unwrap_or(0)
+    section_of(nt, rva).map_or(0, |s| s.addr())
 }
 
 /// `PVOID RtlImageRvaToVa(PIMAGE_NT_HEADERS NtHeaders, PVOID Base, ULONG Rva,
 /// PIMAGE_SECTION_HEADER *LastRvaSection)`: for an image read as a file.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlImageRvaToVa(nt: u64, base: u64, rva: u32, last: u64) -> u64 {
-    let s = RtlImageRvaToSection(nt, base, rva);
-    if s == 0 {
-        return 0;
-    }
+    let Some(s) = section_of(nt, rva) else { return 0 };
     if last != 0 {
-        write_u64(last, s);
+        write_u64(last, s.addr());
     }
-    base + (rva - read_u32(s + 12)) as u64 + read_u32(s + 20) as u64
+    base + (rva - s.virtual_address().infallible()) as u64 + s.pointer_to_raw_data().infallible() as u64
 }
 
 /// `PVOID RtlImageDirectoryEntryToData(PVOID Base, BOOLEAN MappedAsImage,
@@ -182,24 +191,20 @@ pub extern "system" fn RtlImageDirectoryEntryToData(base: u64, mapped: u8, entry
     // A data-file mapping has bit 0 of the base set.
     let b = base & !1;
     let Some(nt) = nt_headers(b, 0x1000_0000) else { return 0 };
-    let opt = nt + 24;
+    let h = headers(nt);
     // NumberOfRvaAndSizes and the directory array of each header format.
-    let (count_at, dirs_at) = match read_u16(opt) {
-        0x20B => (108, 112),
-        0x10B => (92, 96),
-        _ => return 0,
-    };
-    if entry as u32 >= read_u32(opt + count_at) {
+    let Some(format) = Format::of(h.magic().infallible()) else { return 0 };
+    if u32::from(entry) >= h.number_of_rva_and_sizes(format).infallible() {
         return 0;
     }
-    let dir = opt + dirs_at + 8 * entry as u64;
-    let (rva, len) = (read_u32(dir), read_u32(dir + 4));
-    if rva == 0 {
+    let dir = h.data_directory(format, u32::from(entry)).infallible();
+    if dir.virtual_address == 0 {
         return 0;
     }
     if size != 0 {
-        ptr::write_u32(size, len);
+        ptr::write_u32(size, dir.size);
     }
+    let rva = dir.virtual_address;
     if mapped != 0 && base & 1 == 0 { b + rva as u64 } else { RtlImageRvaToVa(nt, b, rva, 0) }
 }
 
@@ -209,24 +214,35 @@ pub extern "system" fn RtlImageDirectoryEntryToData(base: u64, mapped: u8, entry
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlFindExportedRoutineByName(base: u64, name: u64) -> u64 {
     let mut size = 0u32;
-    let dir = RtlImageDirectoryEntryToData(base, 1, 0, addr_of(&mut size));
+    let dir = RtlImageDirectoryEntryToData(base, 1, IMAGE_DIRECTORY_ENTRY_EXPORT as u16, addr_of(&mut size));
     if dir == 0 {
         return 0;
     }
-    let (count, functions, names, ordinals) =
-        (read_u32(dir + 24) as u64, read_u32(dir + 28) as u64, read_u32(dir + 32) as u64, read_u32(dir + 36) as u64);
+    let dir = GuestPtr::<ImageExportDirectory>::new(dir);
+    let count = field!(dir, ImageExportDirectory.number_of_names).read() as usize;
+    let functions = field!(dir, ImageExportDirectory.address_of_functions).read();
+    let names = field!(dir, ImageExportDirectory.address_of_names).read();
+    let ordinals = field!(dir, ImageExportDirectory.address_of_name_ordinals).read();
+    let rva = |r: u32| base + r as u64;
+    let count = count.min(65536);
+    // The name RVAs (sorted) and their ordinals, `NumberOfNames` each; the
+    // functions as far as a 16-bit ordinal reaches (NumberOfFunctions is
+    // not read).
+    let names = GuestSlice::new(GuestPtr::<u32>::new(rva(names)), count);
+    let ordinals = GuestSlice::new(GuestPtr::<u16>::new(rva(ordinals)), count);
+    let functions = GuestSlice::new(GuestPtr::<u32>::new(rva(functions)), 1 << 16);
     let want = ptr::bytes(name, ptr::strlen(name));
-    let (mut lo, mut hi) = (0u64, count.min(65536));
+    let (mut lo, mut hi) = (0, count);
     while lo < hi {
         let mid = (lo + hi) / 2;
-        let at = base + read_u32(base + names + 4 * mid) as u64;
+        let at = rva(names.get(mid));
         let cand = ptr::bytes(at, ptr::strlen(at));
         match cand.cmp(want) {
             core::cmp::Ordering::Less => lo = mid + 1,
             core::cmp::Ordering::Greater => hi = mid,
             core::cmp::Ordering::Equal => {
-                let ord = read_u16(base + ordinals + 2 * mid) as u64;
-                return base + read_u32(base + functions + 4 * ord) as u64;
+                let ord = ordinals.get(mid);
+                return rva(functions.get(usize::from(ord)));
             }
         }
     }

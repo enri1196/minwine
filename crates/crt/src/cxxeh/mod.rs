@@ -21,6 +21,10 @@ pub mod fh4;
 pub mod frame;
 pub mod throw;
 
+use pe_core::image::{
+    IMAGE_DOS_SIGNATURE, IMAGE_NT_OPTIONAL_HDR64_MAGIC, IMAGE_NT_SIGNATURE, IMAGE_SCN_MEM_EXECUTE, ImageHeaders, Reader,
+};
+
 #[cfg(test)]
 mod tests;
 
@@ -94,22 +98,39 @@ pub struct Image {
     pub size: u64,
 }
 
-/// `IMAGE_SCN_MEM_EXECUTE`.
-const SCN_EXECUTE: u32 = 0x2000_0000;
 /// Most sections an image may have (the PE format's limit is 96).
 const MAX_SECTIONS: u16 = 96;
+
+/// The image headers as the engine reads them (`pe_core::image`, D688
+/// rule 5): through [`Mem`], a failed read being an [`Error::Fault`] at the
+/// field's address.
+struct Headers<'m, M: ?Sized>(&'m M);
+
+impl<M: Mem + ?Sized> Reader for Headers<'_, M> {
+    type Error = Error;
+
+    fn read_u16(&self, at: u64) -> Result<u16> {
+        read_u16(self.0, at)
+    }
+
+    fn read_u32(&self, at: u64) -> Result<u32> {
+        read_u32(self.0, at)
+    }
+}
 
 impl Image {
     /// The image at `base`, from its headers (`MZ`, `PE\0\0`, PE32+).
     pub fn from_headers<M: Mem + ?Sized>(m: &M, base: u64) -> Result<Image> {
-        if base == 0 || read_u16(m, base)? != 0x5A4D {
+        let r = Headers(m);
+        if base == 0 || ImageHeaders::dos_magic(&r, base)? != IMAGE_DOS_SIGNATURE {
             return Err(Error::Table("no MZ header at the image base"));
         }
-        let nt = base.checked_add(read_u32(m, base + 0x3C)? as u64).ok_or(Error::Table("e_lfanew"))?;
-        if read_u32(m, nt)? != 0x4550 || read_u16(m, nt + 0x18)? != 0x20B {
+        let nt = base.checked_add(ImageHeaders::e_lfanew(&r, base)? as u64).ok_or(Error::Table("e_lfanew"))?;
+        let h = ImageHeaders::new(&r, nt);
+        if h.signature()? != IMAGE_NT_SIGNATURE || h.magic()? != IMAGE_NT_OPTIONAL_HDR64_MAGIC {
             return Err(Error::Table("no PE32+ header"));
         }
-        let size = read_u32(m, nt + 0x18 + 0x38)? as u64;
+        let size = h.size_of_image()? as u64;
         Ok(Image { base, size })
     }
 
@@ -128,16 +149,17 @@ impl Image {
             return Ok(false);
         }
         let rva = addr - self.base;
-        let nt = self.base + read_u32(m, self.base + 0x3C)? as u64;
-        let count = read_u16(m, nt + 6)?;
+        let r = Headers(m);
+        let h = ImageHeaders::new(&r, self.base + ImageHeaders::e_lfanew(&r, self.base)? as u64);
+        let count = h.number_of_sections()?;
         if count > MAX_SECTIONS {
             return Err(Error::Table("too many sections"));
         }
-        let first = nt + 0x18 + read_u16(m, nt + 0x14)? as u64;
+        let first = h.section_table(h.size_of_optional_header()?);
         for i in 0..count as u64 {
-            let s = first + 40 * i;
-            let (vsize, va, chars) = (read_u32(m, s + 8)? as u64, read_u32(m, s + 12)? as u64, read_u32(m, s + 36)?);
-            if chars & SCN_EXECUTE != 0 && rva >= va && rva < va + vsize {
+            let s = h.section(first, i);
+            let (vsize, va, chars) = (s.virtual_size()? as u64, s.virtual_address()? as u64, s.characteristics()?);
+            if chars & IMAGE_SCN_MEM_EXECUTE != 0 && rva >= va && rva < va + vsize {
                 return Ok(true);
             }
         }

@@ -662,6 +662,25 @@ pub fn write_bytes(dst: GuestPtr<u8>, src: &[u8]) {
     GuestSlice::new(dst, src.len()).copy_from(src)
 }
 
+/// Guest memory as `pe_core::image` reads a loaded image's headers (D688
+/// rule 5): each field copied out through [`GuestPtr`], unaligned. A bad
+/// address faults in the guest, as any guest pointer does, so a read never
+/// returns an error.
+#[derive(Clone, Copy, Debug)]
+pub struct GuestImage;
+
+impl pe_core::image::Reader for GuestImage {
+    type Error = core::convert::Infallible;
+
+    fn read_u16(&self, at: u64) -> Result<u16, Self::Error> {
+        Ok(GuestPtr::<u16>::new(at).read())
+    }
+
+    fn read_u32(&self, at: u64) -> Result<u32, Self::Error> {
+        Ok(GuestPtr::<u32>::new(at).read())
+    }
+}
+
 /// The NUL-terminated UTF-16 string at `p`, the NUL not included: its
 /// length is [`wcslen`]'s, and its units are read unaligned by
 /// [`GuestSlice::iter`] or copied by [`to_vec_in!`](crate::to_vec_in).

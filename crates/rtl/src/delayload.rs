@@ -37,7 +37,13 @@
 //! (r1 has no such import): only a missing ordinal of a loaded DLL gets
 //! the hooks' value; `Flags` is not read.
 
+use core::convert::Infallible;
+
 use nt_types::NtStatus;
+use pe_core::image::{
+    Format, IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT, IMAGE_DOS_SIGNATURE, IMAGE_NT_OPTIONAL_HDR64_MAGIC, IMAGE_NT_SIGNATURE,
+    ImageHeaders, Infallibly, Reader,
+};
 
 use crate::error::dos_error;
 
@@ -51,8 +57,6 @@ pub const ORDINAL_FLAG: u64 = 1 << 63;
 pub const INFO_SIZE: usize = 72;
 /// The hook's `NotificationReason` for a failed bind (r1: `reason=4`).
 pub const REASON_FAILURE: u32 = 4;
-/// `IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT`.
-const DIR_DELAY_IMPORT: u64 = 13;
 /// Descriptors read at most (bounds a directory without a terminator).
 const MAX_DESCRIPTORS: u64 = 4096;
 /// Imports of one descriptor bound at most by [`resolve_from_dll`].
@@ -230,18 +234,37 @@ pub fn resolve<E: Env + ?Sized>(
     v
 }
 
+/// The image headers as `pe_core::image` reads them (D688 rule 5), through
+/// [`Env`]'s reads, which cannot fail.
+struct Headers<'e, E: ?Sized>(&'e E);
+
+impl<E: Env + ?Sized> Reader for Headers<'_, E> {
+    type Error = Infallible;
+
+    /// [`Env`] has no 16-bit read: the low half of a 32-bit one, as
+    /// [`descriptors`] has always read the optional header's `Magic`.
+    fn read_u16(&self, at: u64) -> Result<u16, Infallible> {
+        Ok(self.0.read_u32(at) as u16)
+    }
+
+    fn read_u32(&self, at: u64) -> Result<u32, Infallible> {
+        Ok(self.0.read_u32(at))
+    }
+}
+
 /// The delay-load descriptors of the PE32+ image at `base`: their
 /// addresses, in directory order, up to the terminator (a zero DLL name).
 pub fn descriptors<E: Env + ?Sized>(env: &E, base: u64) -> impl Iterator<Item = u64> + '_ {
     let mut dir = 0;
-    if env.read_u8(base) == b'M' && env.read_u8(base + 1) == b'Z' {
-        let nt = base + u64::from(env.read_u32(base + 0x3C));
+    let r = Headers(env);
+    if ImageHeaders::dos_magic(&r, base).infallible() == IMAGE_DOS_SIGNATURE {
+        let h = ImageHeaders::new(&r, base + u64::from(ImageHeaders::e_lfanew(&r, base).infallible()));
         // "PE\0\0", a PE32+ optional header, and enough data directories.
-        if env.read_u32(nt) == 0x0000_4550
-            && env.read_u32(nt + 24) & 0xFFFF == 0x20B
-            && u64::from(env.read_u32(nt + 24 + 108)) > DIR_DELAY_IMPORT
+        if h.signature().infallible() == IMAGE_NT_SIGNATURE
+            && h.magic().infallible() == IMAGE_NT_OPTIONAL_HDR64_MAGIC
+            && h.number_of_rva_and_sizes(Format::Pe32Plus).infallible() > IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT
         {
-            dir = env.read_u32(nt + 24 + 112 + 8 * DIR_DELAY_IMPORT);
+            dir = env.read_u32(h.data_directory_at(Format::Pe32Plus, IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT));
         }
     }
     let first = base + u64::from(dir);

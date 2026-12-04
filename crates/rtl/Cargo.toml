@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 nt-types.workspace = true
+pe-core.workspace = true
 
 [lints]
 workspace = true

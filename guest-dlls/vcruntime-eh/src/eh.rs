@@ -17,9 +17,10 @@ use crt::cxxeh::chain::{self, Words};
 use crt::cxxeh::frame::{self, Catch, Env, Exception, Frame, Search, Target};
 use crt::cxxeh::throw::{CatchObject, Thrown, catch_object};
 use crt::cxxeh::{self, Action, Image, Mem, Tables};
-use guest_common::ptr::{addr_of, copy, read_u32, read_u64, write_u32, write_u64};
+use guest_common::ptr::{GuestImage, addr_of, copy, read_u32, read_u64, write_u32, write_u64};
 use nt_types::NtStatus;
 use nt_types::layout::{dispatcher_context as dcx, disposition as disp, exception_record as er, teb};
+use pe_core::image::{ImageHeaders, Infallibly};
 
 use crate::Runtime;
 use crate::ptr::{FAST_FAIL_FATAL_APP_EXIT, fast_fail, guarded_call};
@@ -87,8 +88,8 @@ fn image_of<R: Runtime>(addr: u64) -> Option<(u64, u64)> {
     if R::rtl_pc_to_file_header(addr, addr_of(&mut base)) == 0 {
         return None;
     }
-    let nt = base + read_u32(base + 0x3C) as u64;
-    Some((base, read_u32(nt + 0x18 + 0x38) as u64))
+    let nt = base + u64::from(ImageHeaders::e_lfanew(&GuestImage, base).infallible());
+    Some((base, u64::from(ImageHeaders::new(&GuestImage, nt).size_of_image().infallible())))
 }
 
 impl<R: Runtime> Guest<R> {

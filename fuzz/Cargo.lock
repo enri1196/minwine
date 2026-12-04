@@ -214,6 +214,7 @@ name = "rtl"
 version = "0.0.0"
 dependencies = [
  "nt-types",
+ "pe-core",
 ]
 
 [[package]]

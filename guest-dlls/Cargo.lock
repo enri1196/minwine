@@ -302,6 +302,9 @@ dependencies = [
 [[package]]
 name = "crt"
 version = "0.0.0"
+dependencies = [
+ "pe-core",
+]
 
 [[package]]
 name = "crypto-bigint"
@@ -599,6 +602,7 @@ dependencies = [
  "crt",
  "heap-core",
  "nt-types",
+ "pe-core",
 ]
 
 [[package]]
@@ -839,6 +843,7 @@ dependencies = [
  "guest-common",
  "manifest",
  "nt-types",
+ "pe-core",
  "rtl",
 ]
 
@@ -1083,6 +1088,7 @@ name = "rtl"
 version = "0.0.0"
 dependencies = [
  "nt-types",
+ "pe-core",
 ]
 
 [[package]]
@@ -1347,6 +1353,7 @@ dependencies = [
  "crt",
  "guest-common",
  "nt-types",
+ "pe-core",
 ]
 
 [[package]]

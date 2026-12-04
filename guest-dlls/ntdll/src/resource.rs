@@ -34,9 +34,14 @@ use nt_types::layout::ldr_data_table_entry as le;
 use rtl::mui::{self, Config, Key, Step};
 use rtl::uilang;
 
-use crate::image::{LdrFindEntryForAddress, RtlImageNtHeader};
+use pe_core::image::{
+    Format, IMAGE_DIRECTORY_ENTRY_RESOURCE, IMAGE_DOS_SIGNATURE, IMAGE_NT_SIGNATURE, ImageDataDirectory,
+    ImageDosHeader, ImageHeaders, ImageSectionHeader, Infallibly, OPTIONAL_HEADER,
+};
+
+use crate::image::{LdrFindEntryForAddress, RtlImageNtHeader, headers};
 use crate::path::NtPath;
-use crate::ptr::{GuestPtr, addr_of, read_u16, read_u32, read_u64, write_u16, write_u32, write_u64};
+use crate::ptr::{GuestImage, GuestPtr, addr_of, read_u16, read_u32, read_u64, write_u16, write_u32, write_u64};
 use crate::{stubs, sync};
 
 const DATA: u32 = 0xC000_0089;
@@ -53,20 +58,16 @@ const MUI_FILE_NOT_LOADED: u32 = 0xC00B_0006;
 /// No language level (a directory found above it).
 const NO_LANG: u64 = u64::MAX;
 
-/// The resource directory entry of the NT headers at `nt` and where its
-/// header fields end: (RVA, size, end of the directory array).
-fn resource_dir(nt: u64) -> Result<(u64, u64, u64), u32> {
-    let opt = nt + 24;
-    let (count_at, dirs_at) = match read_u16(opt) {
-        0x20B => (108, 112),
-        0x10B => (92, 96),
-        _ => return Err(BAD),
-    };
-    if read_u32(opt + count_at) <= 2 {
-        return Ok((0, 0, opt + dirs_at));
+/// The resource directory entry of the NT headers at `nt`: (RVA, size),
+/// (0, 0) when the header has no such entry.
+fn resource_dir(nt: u64) -> Result<(u64, u64), u32> {
+    let h = headers(nt);
+    let Some(format) = Format::of(h.magic().infallible()) else { return Err(BAD) };
+    if h.number_of_rva_and_sizes(format).infallible() <= IMAGE_DIRECTORY_ENTRY_RESOURCE {
+        return Ok((0, 0));
     }
-    let d = opt + dirs_at + 16;
-    Ok((u64::from(read_u32(d)), u64::from(read_u32(d + 4)), d + 8))
+    let d = h.data_directory(format, IMAGE_DIRECTORY_ENTRY_RESOURCE).infallible();
+    Ok((u64::from(d.virtual_address), u64::from(d.size)))
 }
 
 struct Tree {
@@ -90,8 +91,8 @@ impl Tree {
         if nt == 0 {
             return Err(BAD);
         }
-        let size = u64::from(read_u32(nt + 24 + 56));
-        let (rva, len, _) = resource_dir(nt)?;
+        let size = u64::from(headers(nt).size_of_image().infallible());
+        let (rva, len) = resource_dir(nt)?;
         if rva == 0 || len == 0 {
             return Err(DATA);
         }
@@ -106,32 +107,36 @@ impl Tree {
         if base == 0 {
             return Err(INVALID);
         }
-        if len < 0x40 || read_u16(base) != 0x5A4D {
+        if len < size_of::<ImageDosHeader>() as u64
+            || ImageHeaders::dos_magic(&GuestImage, base).infallible() != IMAGE_DOS_SIGNATURE
+        {
             return Err(BAD);
         }
-        let lfanew = u64::from(read_u32(base + 0x3C));
-        if lfanew > len || len - lfanew < 24 + 2 {
+        let lfanew = u64::from(ImageHeaders::e_lfanew(&GuestImage, base).infallible());
+        // The signature, the file header and the optional header's Magic.
+        if lfanew > len || len - lfanew < OPTIONAL_HEADER as u64 + 2 {
             return Err(BAD);
         }
         let nt = base + lfanew;
-        if read_u32(nt) != 0x4550 {
+        let h = headers(nt);
+        if h.signature().infallible() != IMAGE_NT_SIGNATURE {
             return Err(BAD);
         }
-        let opt_size = u64::from(read_u16(nt + 20));
-        let sections = lfanew + 24 + opt_size;
-        let count = u64::from(read_u16(nt + 6));
-        if count > 96 || sections > len || 40 * count > len - sections || opt_size < 2 {
+        let opt_size = h.size_of_optional_header().infallible();
+        let sections = lfanew + OPTIONAL_HEADER as u64 + u64::from(opt_size);
+        let count = u64::from(h.number_of_sections().infallible());
+        let section_size = size_of::<ImageSectionHeader>() as u64;
+        if count > 96 || sections > len || section_size * count > len - sections || opt_size < 2 {
             return Err(BAD);
         }
-        let magic_end = match read_u16(nt + 24) {
-            0x20B => 112,
-            0x10B => 96,
-            _ => return Err(BAD),
-        };
-        if opt_size < magic_end + 24 {
+        let Some(format) = Format::of(h.magic().infallible()) else { return Err(BAD) };
+        // The directories up to the resource directory's.
+        let through_resources =
+            format.data_directory() + (IMAGE_DIRECTORY_ENTRY_RESOURCE as usize + 1) * size_of::<ImageDataDirectory>();
+        if usize::from(opt_size) < through_resources {
             return Err(BAD);
         }
-        let (rva, size, _) = resource_dir(nt)?;
+        let (rva, size) = resource_dir(nt)?;
         if rva == 0 || size == 0 {
             return Err(DATA);
         }
@@ -147,10 +152,15 @@ impl Tree {
         let Some(len) = self.flat else {
             return if rva > self.size || n > self.size - rva { Err(BAD) } else { Ok(self.base + rva) };
         };
-        let first = self.nt + 24 + u64::from(read_u16(self.nt + 20));
-        for i in 0..u64::from(read_u16(self.nt + 6)).min(96) {
-            let s = first + 40 * i;
-            let (va, raw, at) = (u64::from(read_u32(s + 12)), u64::from(read_u32(s + 16)), u64::from(read_u32(s + 20)));
+        let h = headers(self.nt);
+        let first = h.section_table(h.size_of_optional_header().infallible());
+        for i in 0..u64::from(h.number_of_sections().infallible()).min(96) {
+            let s = h.section(first, i);
+            let (va, raw, at) = (
+                u64::from(s.virtual_address().infallible()),
+                u64::from(s.size_of_raw_data().infallible()),
+                u64::from(s.pointer_to_raw_data().infallible()),
+            );
             if rva >= va && rva - va <= raw && n <= raw - (rva - va) {
                 let off = at + (rva - va);
                 if off > len || n > len - off {
@@ -852,7 +862,7 @@ fn res_lookup(module: u64, info: u64, level: u32, directory: bool, flags: u32) -
         if nt == 0 {
             return Err(BAD);
         }
-        let t = Tree::flat(base, u64::from(read_u32(nt + 24 + 56)))?;
+        let t = Tree::flat(base, u64::from(headers(nt).size_of_image().infallible()))?;
         let (p, lang) = t.lookup(info, level, directory)?;
         return Ok(Found { p, lang, satellite: None });
     }
@@ -1015,7 +1025,7 @@ pub extern "system" fn LdrResGetRCConfig(module: u64, length: u64, config: u64, 
 pub extern "system" fn LdrpResGetMappingSize(base: u64, size: u64, _flags: u32, _from_table: u8) {
     let nt = RtlImageNtHeader(base & !3);
     if size != 0 {
-        write_u64(size, if nt == 0 { 0 } else { u64::from(read_u32(nt + 24 + 56)) });
+        write_u64(size, if nt == 0 { 0 } else { u64::from(headers(nt).size_of_image().infallible()) });
     }
 }
 
