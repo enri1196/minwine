@@ -50,8 +50,9 @@ pub use actctx::{
     RtlActivationContextStackFrame, frame_flags,
 };
 pub use commctrl::{
-    NmCustomDraw, NmMouse, NmTtDispInfoA, NmTtDispInfoW, TcHitTestInfo, TcItemW, TtGetTitle, TtHitTestInfoW,
-    TtToolInfoW,
+    NmCustomDraw, NmMouse, NmTbCustomDraw, NmTbDispInfoW, NmTbGetInfoTipW, NmTbHotItem, NmToolTipsCreated, NmToolbarW,
+    NmTtDispInfoA, NmTtDispInfoW, TbAddBitmap, TbButton, TbButtonInfoW, TbInsertMark, TbMetrics, TcHitTestInfo,
+    TcItemW, TtGetTitle, TtHitTestInfoW, TtToolInfoW,
 };
 pub use console::{
     CharInfo, ConsoleCursorInfo, ConsoleReadConsoleControl, ConsoleScreenBufferInfo, ConsoleScreenBufferInfoEx, Coord,

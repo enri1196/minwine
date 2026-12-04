@@ -18,3 +18,9 @@ unsafe impl Pod for crate::status::Part {}
 // `nt_types::abi::Rect` (four `i32`s), 32 bytes with no implicit padding
 // (tab.rs asserts it); every bit pattern of each field is a value.
 unsafe impl Pod for crate::tab::Tab {}
+
+// SAFETY: `#[repr(C)]`: an `i32`, a `u32`, two `u8`s, a `[u8; 6]`, three
+// `u64`s, a `u32`, an `nt_types::abi::Rect` (four `i32`s) and a `u32`, 64
+// bytes with no implicit padding (toolbar.rs asserts it); every bit
+// pattern of each field is a value.
+unsafe impl Pod for crate::toolbar::Button {}

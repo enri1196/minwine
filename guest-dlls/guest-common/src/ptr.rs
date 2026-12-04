@@ -410,6 +410,18 @@ pod!(
     // The tab control's (the step 7 audit's §B unit 10).
     nt_types::abi::TcItemW,
     nt_types::abi::TcHitTestInfo,
+    // The toolbar's (the step 7 audit's §B unit 11).
+    nt_types::abi::TbButton,
+    nt_types::abi::TbButtonInfoW,
+    nt_types::abi::TbAddBitmap,
+    nt_types::abi::NmToolbarW,
+    nt_types::abi::NmTbCustomDraw,
+    nt_types::abi::NmTbDispInfoW,
+    nt_types::abi::NmTbHotItem,
+    nt_types::abi::NmTbGetInfoTipW,
+    nt_types::abi::NmToolTipsCreated,
+    nt_types::abi::TbInsertMark,
+    nt_types::abi::TbMetrics,
     // The CRT's public structures.
     crt::abi::Iobuf,
     crt::abi::Stat64,

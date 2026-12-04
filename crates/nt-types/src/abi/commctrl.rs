@@ -225,6 +225,270 @@ crate::abi_struct! {
     }
 }
 
+crate::abi_struct! {
+    #[layout(size = 32, no_padding)]
+    /// `TBBUTTON`: TB_ADDBUTTONS, TB_INSERTBUTTON, TB_GETBUTTON and
+    /// NMTOOLBAR's button. Before: comctl32 `toolbar.rs` `read_tbbutton`
+    /// and TB_GETBUTTON, the bitmap at 0, the command at 4, the state at
+    /// 8, the style at 9, the data at 16 and the string at 24.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TbButton {
+        /// `iBitmap`.
+        pub bitmap: i32 = 0,
+        /// `idCommand`.
+        pub id_command: i32 = 4,
+        /// `fsState` (`TBSTATE_*`).
+        pub state: u8 = 8,
+        /// `fsStyle` (`BTNS_*`).
+        pub style: u8 = 9,
+        /// `bReserved[6]` (x64), the hole before `dwData`.
+        pub reserved: [u8; 6] = 10,
+        /// `dwData`.
+        pub data: u64 = 16,
+        /// `iString`: a string pool index or a string.
+        pub string: u64 = 24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 48, no_padding)]
+    /// `TBBUTTONINFOW` (and `TBBUTTONINFOA`, the same layout with an ANSI
+    /// `pszText`): TB_GETBUTTONINFO and TB_SETBUTTONINFO. Before: comctl32
+    /// `toolbar.rs` `get_info` and `set_info`, the mask at 4, the command
+    /// at 8, the image at 12, the state at 16, the style at 17, the width
+    /// at 18, the lParam at 24, the text at 32 and its size at 40.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TbButtonInfoW {
+        pub cb_size: u32 = 0,
+        /// `dwMask` (`TBIF_*`).
+        pub mask: u32 = 4,
+        /// `idCommand`.
+        pub id_command: i32 = 8,
+        /// `iImage`.
+        pub image: i32 = 12,
+        /// `fsState`.
+        pub state: u8 = 16,
+        /// `fsStyle`.
+        pub style: u8 = 17,
+        pub cx: u16 = 18,
+        /// The hole before `lParam`.
+        pub _pad0: u32 = 20,
+        pub lparam: u64 = 24,
+        /// `pszText`.
+        pub text: u64 = 32,
+        /// `cchText`.
+        pub cch_text: i32 = 40,
+        /// The tail padding.
+        pub _pad1: u32 = 44,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding)]
+    /// `TBADDBITMAP`: TB_ADDBITMAP. Before: comctl32 `toolbar.rs`
+    /// `add_bitmap`, the instance at 0 and the id at 8.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TbAddBitmap {
+        /// `hInst` (NULL: `id` is an HBITMAP).
+        pub hinst: u64 = 0,
+        /// `nID`.
+        pub id: u64 = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 96, no_padding)]
+    /// `NMTOOLBARW`: TBN_DROPDOWN and the other toolbar notifications
+    /// about a button. Before: comctl32 `toolbar.rs` `dropdown`, a zeroed
+    /// `[u8; 96]` with the item at 24, the button at 32 (its state at 40,
+    /// style at 41, data at 48 and string at 56) and the rectangle at 80.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NmToolbarW {
+        pub hdr: NmHdr = 0,
+        /// `iItem`: the button's command.
+        pub item: i32 = 24,
+        /// The hole before `tbButton`.
+        pub _pad0: u32 = 28,
+        /// `tbButton`.
+        pub button: TbButton = 32,
+        /// `cchText`.
+        pub cch_text: i32 = 64,
+        /// The hole before `pszText`.
+        pub _pad1: u32 = 68,
+        /// `pszText`.
+        pub text: u64 = 72,
+        /// `rcButton`.
+        pub rc_button: Rect = 80,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 160, no_padding)]
+    /// `NMTBCUSTOMDRAW`: the toolbar's NM_CUSTOMDRAW, an [`NmCustomDraw`]
+    /// and the colours and modes a program may change. Before: comctl32
+    /// `toolbar.rs` `paint` and `erase`, a zeroed `[u8; 160]`, and
+    /// `draw_button` with the text colour at 104, the highlighted text's
+    /// at 112, the face's at 116, the highlight's at 120, the hot track's
+    /// at 124 and the background mode at 144.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NmTbCustomDraw {
+        /// `nmcd`.
+        pub nmcd: NmCustomDraw = 0,
+        /// `hbrMonoDither`.
+        pub hbr_mono_dither: u64 = 80,
+        /// `hbrLines`.
+        pub hbr_lines: u64 = 88,
+        /// `hpenLines`.
+        pub hpen_lines: u64 = 96,
+        /// `clrText`.
+        pub clr_text: u32 = 104,
+        /// `clrMark`.
+        pub clr_mark: u32 = 108,
+        /// `clrTextHighlight`.
+        pub clr_text_highlight: u32 = 112,
+        /// `clrBtnFace`.
+        pub clr_btn_face: u32 = 116,
+        /// `clrBtnHighlight`.
+        pub clr_btn_highlight: u32 = 120,
+        /// `clrHighlightHotTrack`.
+        pub clr_highlight_hot_track: u32 = 124,
+        /// `rcText`.
+        pub rc_text: Rect = 128,
+        /// `nStringBkMode`.
+        pub string_bk_mode: i32 = 144,
+        /// `nHLStringBkMode`.
+        pub hl_string_bk_mode: i32 = 148,
+        /// `iListGap`.
+        pub list_gap: i32 = 152,
+        /// The tail padding.
+        pub _pad0: u32 = 156,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 64, no_padding)]
+    /// `NMTBDISPINFOW`: TBN_GETDISPINFOW. Before: comctl32 `toolbar.rs`
+    /// `image_of`, a zeroed `[u8; 64]` with the mask at 24, the command at
+    /// 28, the lParam at 32 and the image at 40.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NmTbDispInfoW {
+        pub hdr: NmHdr = 0,
+        /// `dwMask` (`TBNF_*`).
+        pub mask: u32 = 24,
+        /// `idCommand`.
+        pub id_command: i32 = 28,
+        pub lparam: u64 = 32,
+        /// `iImage`.
+        pub image: i32 = 40,
+        /// The hole before `pszText`.
+        pub _pad0: u32 = 44,
+        /// `pszText`.
+        pub text: u64 = 48,
+        /// `cchText`.
+        pub cch_text: i32 = 56,
+        /// The tail padding.
+        pub _pad1: u32 = 60,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 40, no_padding)]
+    /// `NMTBHOTITEM`: TBN_HOTITEMCHANGE. Before: comctl32 `toolbar.rs`
+    /// `set_hot`, a zeroed `[u8; 40]` with the old command at 24, the new
+    /// at 28 and the flags at 32.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NmTbHotItem {
+        pub hdr: NmHdr = 0,
+        /// `idOld`.
+        pub id_old: i32 = 24,
+        /// `idNew`.
+        pub id_new: i32 = 28,
+        /// `dwFlags` (`HICF_*`).
+        pub flags: u32 = 32,
+        /// The tail padding.
+        pub _pad0: u32 = 36,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 48, no_padding)]
+    /// `NMTBGETINFOTIPW`: TBN_GETINFOTIPW. Before: comctl32 `toolbar.rs`
+    /// `tip_text`, a zeroed `[u8; 56]` with the buffer at 24, its size at
+    /// 32, the command at 36 and the lParam at 40.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NmTbGetInfoTipW {
+        pub hdr: NmHdr = 0,
+        /// `pszText`.
+        pub text: u64 = 24,
+        /// `cchTextMax`.
+        pub cch_text_max: i32 = 32,
+        /// `iItem`: the button's command.
+        pub item: i32 = 36,
+        pub lparam: u64 = 40,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding)]
+    /// `NMTOOLTIPSCREATED`: NM_TOOLTIPSCREATED. Before: comctl32
+    /// `toolbar.rs` WM_CREATE, a zeroed `[u8; 32]` with the tooltip at 24.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NmToolTipsCreated {
+        pub hdr: NmHdr = 0,
+        /// `hwndToolTips`.
+        pub hwnd_tooltips: u64 = 24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding)]
+    /// `TBINSERTMARK`: TB_GETINSERTMARK and TB_SETINSERTMARK. Before:
+    /// comctl32 `toolbar.rs`, the button at 0 and the flags at 4.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TbInsertMark {
+        /// `iButton` (-1: none).
+        pub button: i32 = 0,
+        /// `dwFlags` (`TBIMHT_*`).
+        pub flags: u32 = 4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding)]
+    /// `TBMETRICS`: TB_GETMETRICS and TB_SETMETRICS. Before: comctl32
+    /// `toolbar.rs`, the mask at 4 and an offset table of the three pairs
+    /// at 8, 16 and 24.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TbMetrics {
+        pub cb_size: u32 = 0,
+        /// `dwMask` (`TBMF_*`).
+        pub mask: u32 = 4,
+        /// `cxPad`.
+        pub cx_pad: i32 = 8,
+        /// `cyPad`.
+        pub cy_pad: i32 = 12,
+        /// `cxBarPad`.
+        pub cx_bar_pad: i32 = 16,
+        /// `cyBarPad`.
+        pub cy_bar_pad: i32 = 20,
+        /// `cxButtonSpacing`.
+        pub cx_button_spacing: i32 = 24,
+        /// `cyButtonSpacing`.
+        pub cy_button_spacing: i32 = 28,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -291,6 +555,36 @@ mod tests {
             assert_eq!(b[tail + 16], 3);
             assert!(b[..tail].iter().all(|&x| x == 0));
         }
+    }
+
+    #[test]
+    fn a_dropdown_notification_carries_the_button_at_32() {
+        // `dropdown`'s bytes before: the item at 24, the bitmap and command
+        // at 32, the state and style at 40, the data at 48, the string at
+        // 56 and the rectangle at 80, every other byte zero.
+        let n = NmToolbarW {
+            item: 7,
+            button: TbButton {
+                bitmap: 1,
+                id_command: 7,
+                state: 4,
+                style: 8,
+                data: 9,
+                string: 10,
+                ..TbButton::default()
+            },
+            rc_button: Rect { left: 1, top: 2, right: 3, bottom: 4 },
+            ..NmToolbarW::default()
+        };
+        let mut b = [0xAAu8; 96];
+        n.write_to(&mut b);
+        let mut want = [0u8; 96];
+        for (at, v) in
+            [(24, 7u8), (32, 1), (36, 7), (40, 4), (41, 8), (48, 9), (56, 10), (80, 1), (84, 2), (88, 3), (92, 4)]
+        {
+            want[at] = v;
+        }
+        assert_eq!(b, want);
     }
 
     #[test]
