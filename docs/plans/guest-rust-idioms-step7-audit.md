@@ -427,6 +427,41 @@ Row sums: abi consts 1+1+3+2+2 = 9; private 1+1+1+1+1+4 = 9; shared 1.
 12. **shell32 and shcore.** argv.rs, drop.rs, idl.rs, lib.rs. 19 sites. Needs `DROPFILES` (moved from `shell::drop` offsets), `SHITEMID`, `WIN32_FIND_DATAW`, `IShellItemVtbl`; `ShellItem` private repr(C). Cases: shell_argv_drop, shell_accept, shell_selfcheck, m9_shell_idlist, m9_known_folders (m9_shell_idlist_probe is native only).
 13. uxtheme's BP_* structs go with unit 1 (5 sites); dwmapi needs nothing. `u16_slice_mut` can go once units 5 and 6 land.
 
+**Done (2026-12-04): units 0 to 12**, with part 2's §I unit 5 (in part)
+and §H unit 3. One commit per unit unless named: 0 `3c705952` (§3 item
+7's coverage: `user32_selfcheck`, new, and `k32_selfcheck`'s CreateFile2
+and GlobalMemoryStatus); 1 `4b2be780`; 2 `6437c625`; 3 `9dcfc87c`
+(`nt_types::abi::gdi` starts); 4 `bfed6b0f`; 5 `7ebf79a0` (the edit
+text is rule 7's one view, `ptr::edit_text`); 6 `6eb94e10`; 7
+`d1d8ddea`; 8 D694 `6efd2c38` and `93c20cc8` (the call envelope, result,
+property entries and window lists on both sides); 9 `fdfb9219`; 10 D695
+`e32e913b` and `1178156e`; 11 D696 `c6044ce7` (amends D688 rule 8: the
+host writes the IMM block, the program reads it, imm32 only allocates)
+and `992a4054`; 12 `7733b82e`. Between units 6 and 7, `33d9bece` made
+`abi_struct!`'s `Plain` impl opt-in (`plain`) and moved the 91 private
+guest structs onto it. user32 links no alloc, so its blocks stay
+HeapBlocks of their sizes with typed views (list box, combo, edit,
+dialog, HDWP); each state is reloaded after a send to the parent. What
+is left:
+- **The window bridge record** (`nt_types::window::record`, 8 slots, per
+  operation arms) stays `[u64; 8]` on its `rec::` offsets; D694 names
+  every writer and reader. Its user32 sites: lib.rs 75–130, 938–951,
+  1031–1106; mouse.rs 178; hooks.rs 209.
+- **Host sides still on byte offsets:** runtime `geometry.rs`'s
+  WINDOWPOS, MINMAXINFO, NCCALCSIZE_PARAMS, WINDOWPLACEMENT and
+  WNDCLASSEXW (part 2's §I unit 15(a)); crates/text's font enumeration
+  record (D695, §G unit 21); nt-layer `accels.rs`'s ACCEL (§H unit 4);
+  `display::NonClient::bytes_w` (§G unit 22); runtime imm TAKE's event
+  record.
+- **Rule 12 parsers left as they are:** dialog and message-box templates,
+  user32 cursor.rs and comctl32 icon.rs icon directories.
+- **Possible separate fixes noticed:** the edit control's word-break
+  procedure gets 0x2 for an empty text (Windows would pass the buffer);
+  EM_SETHANDLE frees the old buffer where Learn says the program does
+  (unverified natively).
+- `ptr::u16_slice_mut` keeps three callers (kernelbase `mui.rs` 241,
+  332; ucrtbase `process.rs` 364), for §C U14 and §E E10.
+
 ### Surprises and questions
 - **Coverage gap.** Many layouts here are exercised only by native-only probes (`profiles = native-windows`): m9_focus_probe (GetWindowInfo, FlashWindowEx, EnumProps, DrawTextEx, wsprintf, ScrollWindowEx, EM_SETTABSTOPS, EM_REPLACESEL), m9_dpi_probe (DeferWindowPos, SetWindowPlacement), m9_shell_idlist_probe. No case at all calls MessageBoxIndirect, ImmLockIMC, ImmGet/SetCompositionFontA or EM_GETHANDLE. A field-offset slip in units 2, 5, 7, 8 and 11 would pass ci. Self-checking cases are needed first, or these units wait for one.
 - **Heap block sizes are observable.** The combo (48 B), dialog (56 B), list box (84 B) and edit state blocks, list box item arrays, HDWP blocks and `proc::buf` scratch are process-heap blocks today. `Box<State>`/`Vec` changes their sizes and how often they are reallocated (heap walks, HeapSize). The list box comment at listbox.rs:717 even ties the last error to Windows' reallocation pattern. Decide whether these sizes must stay; if they must, keep `HeapBlock` sizes explicit.

@@ -298,6 +298,22 @@ written first.
    went from 2,303 to 1,669, and 99 files are on the deny list. Next:
    user32 and the display DLLs (§A), after §3 item 7's cases.
 
+   **Progress (2026-12-04): user32's and the display DLLs' units are in**
+   (audit §A units 0 to 12), coverage first: a new self-checking
+   `user32_selfcheck` (and `k32_selfcheck` additions) checks every
+   structure §3 item 7 listed before any of them was typed. Three new D
+   entries: D694 (the window bridge's envelope, result, record, property
+   entries and window lists), D695 (the font enumeration record) and D696
+   (the IMM block, amending D688 rule 8). The window bridge's call
+   envelope and result, the property entries and the IMM block moved on
+   both sides; the record and several host-side writers stay on their
+   offsets for part 2 (the audit's §A "Done" note lists them).
+   `abi_struct!` now implements `Plain` only on request (`plain`), and
+   every private guest struct uses it too, so each offset sits next to
+   its field. `computed-address` findings went from 1,669 to 1,406, and
+   136 files are on the deny list. Next, per the audit's §5: input before
+   audio (dinput and xinput, §F 2–3), then bcrypt (§C 12 and 15).
+
 Steps 2 to 4 are small and unblock everything else. Step 7 is most of the
 effort.
 
