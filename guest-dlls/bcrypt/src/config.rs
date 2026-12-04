@@ -145,7 +145,8 @@ impl cng::config::open::Loader for NtLoader {
     /// directory only, never the program's or the search path.
     fn load(&mut self, name: &[u16]) -> Result<u64, u32> {
         let root = nt_types::layout::KUSER_SHARED_DATA + nt_types::layout::kuser_shared_data::NT_SYSTEM_ROOT as u64;
-        let mut path: Vec<u16> = (0..).map(|i| ptr::read_u16(root + 2 * i)).take_while(|&c| c != 0).collect();
+        let root = GuestPtr::<u16>::new(root);
+        let mut path: Vec<u16> = (0..).map(|i| root.add(i).read()).take_while(|&c| c != 0).collect();
         path.extend(r"\System32\".encode_utf16());
         path.extend_from_slice(name);
         let mut us = UnicodeString::counted(BuffPtr::of(&path), path.len());
@@ -544,7 +545,7 @@ pub extern "system" fn BCryptUnregisterConfigChangeNotify(h: u64) -> u32 {
 /// The NUL-terminated string at `p`, `None` for NULL; a bad pointer faults
 /// as Windows' string read does (r1 `hazard-pointers create-name=exc:`).
 pub(crate) fn string(p: u64) -> Option<W> {
-    (p != 0).then(|| (0..ptr::wcslen(p)).map(|i| ptr::read_u16(p + 2 * i as u64)).collect())
+    (p != 0).then(|| ptr::wide_str(GuestPtr::new(p)).iter().collect())
 }
 
 /// A `CRYPT_CONTEXT_CONFIG` or `CRYPT_CONTEXT_FUNCTION_CONFIG`.
@@ -560,17 +561,17 @@ fn image(p: u64) -> Option<Image> {
     }
     let p = GuestPtr::<CryptImageReg>::new(p);
     let n = field!(p, CryptImageReg.c_interfaces).read();
-    let array = field!(p, CryptImageReg.rgp_interfaces).read();
+    let array = GuestPtr::<u64>::new(field!(p, CryptImageReg.rgp_interfaces).read());
     let mut interfaces = Vec::new();
-    for i in 0..u64::from(n) {
-        let f = ptr::read_u64(array + 8 * i);
+    for i in 0..n as usize {
+        let f = array.add(i).read();
         if f == 0 {
             continue;
         }
         let f = GuestPtr::<CryptInterfaceReg>::new(f);
         let count = field!(f, CryptInterfaceReg.c_functions).read();
-        let names = field!(f, CryptInterfaceReg.rgpsz_functions).read();
-        let functions = (0..u64::from(count)).filter_map(|j| string(ptr::read_u64(names + 8 * j))).collect::<Vec<_>>();
+        let names = GuestPtr::<u64>::new(field!(f, CryptInterfaceReg.rgpsz_functions).read());
+        let functions = (0..count as usize).filter_map(|j| string(names.add(j).read())).collect::<Vec<_>>();
         let (id, flags) = (field!(f, CryptInterfaceReg.interface).read(), field!(f, CryptInterfaceReg.flags).read());
         interfaces.push(Interface { id, flags, functions });
     }
@@ -584,8 +585,8 @@ fn registration(p: u64) -> Option<Registration> {
     }
     let p = GuestPtr::<CryptProviderReg>::new(p);
     let n = field!(p, CryptProviderReg.c_aliases).read();
-    let array = field!(p, CryptProviderReg.rgpsz_aliases).read();
-    let aliases = (0..u64::from(n)).filter_map(|i| string(ptr::read_u64(array + 8 * i))).collect();
+    let array = GuestPtr::<u64>::new(field!(p, CryptProviderReg.rgpsz_aliases).read());
+    let aliases = (0..n as usize).filter_map(|i| string(array.add(i).read())).collect();
     let um = image(field!(p, CryptProviderReg.um).read());
     Some(Registration { aliases, um, km: image(field!(p, CryptProviderReg.km).read()) })
 }

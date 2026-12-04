@@ -244,7 +244,7 @@ pub extern "system" fn BCryptKeyDerivation(h: u64, list: u64, out: u64, cb: u32,
     let hkdf = hkdf_state(h);
     let secret_len = ptr::load_u32(field!(header(h), ObjectHeader.count).addr());
     drop(busy);
-    let read = &mut |p: Param, i: usize| ptr::read_u16(p.addr + 2 * i as u64);
+    let read = &mut |p: Param, i: usize| GuestPtr::<u16>::new(p.addr).add(i).read();
     let plan = match ck::plan(kdf, &l, cb, flags, secret_len, hkdf, read, &mut read_int) {
         Ok(p) => p,
         Err(ACCESS_VIOLATION) => {
@@ -408,7 +408,7 @@ pub fn set_property(h: u64, name: u64, input: u64, cb_input: u32, flags: u32) ->
     let busy = lock(h);
     let hk = hkdf_state(h);
     drop(busy);
-    let set = ck::key_set(prop, flags, input == 0, cb_input, hk, |i| ptr::read_u16(input + 2 * i as u64));
+    let set = ck::key_set(prop, flags, input == 0, cb_input, hk, |i| GuestPtr::<u16>::new(input).add(i).read());
     match set {
         Err(ACCESS_VIOLATION) => {
             fault();

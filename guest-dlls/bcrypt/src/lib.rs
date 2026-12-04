@@ -181,7 +181,7 @@ fn provider_object() -> u64 {
 
 /// A reader of the NUL-terminated UTF-16 string at `s`, one unit at a time.
 fn units(s: u64) -> impl FnMut(usize) -> u16 {
-    move |i| ptr::read_u16(s + 2 * i as u64)
+    move |i| GuestPtr::<u16>::new(s).add(i).read()
 }
 
 /// The tag of the [`ObjectHead`] at `h`, read byte by byte with volatile
@@ -475,14 +475,15 @@ pub extern "system" fn BCryptEnumProviders(alg: u64, count: u64, list: u64, flag
     if let Some(names) = cng::config::open::enum_names(&mut config::NtRegistry, &name, class) {
         let size = 8 * names.len() + names.iter().map(|n| 2 * (n.len() + 1)).sum::<usize>();
         let Some(block) = HeapBlock::new(size as u64) else { return NO_MEMORY };
-        let p = block.addr();
-        let mut at = 8 * names.len() as u64;
+        // The name pointers, then the names, each stored where it lies.
+        let pointers = GuestPtr::<u64>::new(block.addr());
+        let mut at = pointers.add(names.len()).cast::<u16>();
         for (i, n) in names.iter().enumerate() {
-            ptr::write_u64(p + 8 * i as u64, p + at);
+            pointers.add(i).write(at.addr());
             for (j, &u) in n.iter().chain(&[0]).enumerate() {
-                ptr::write_u16(p + at + 2 * j as u64, u);
+                at.add(j).write(u);
             }
-            at += 2 * (n.len() as u64 + 1);
+            at = at.add(n.len() + 1);
         }
         ptr::write_u32(count, names.len() as u32);
         // The program's: BCryptFreeBuffer frees it.

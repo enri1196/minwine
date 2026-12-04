@@ -1372,7 +1372,7 @@ pub extern "system" fn BCryptDeriveKey(
         _ => cng::hash::HashAlg::Sha512,
     };
     let query = output == 0 || cb_output == 0;
-    let mut read = |p: Param, i: usize| ptr::read_u16(p.addr + 2 * i as u64);
+    let mut read = |p: Param, i: usize| GuestPtr::<u16>::new(p.addr).add(i).read();
     let mut int = |p: Param| ptr::read_u32(p.addr);
     let plan =
         match csec::plan(which, &params, flags, query, cb_output, z_len, concat_default, spent, &mut read, &mut int) {
