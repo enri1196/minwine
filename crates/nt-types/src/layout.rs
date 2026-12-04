@@ -179,13 +179,6 @@ pub mod ldr_data_table_entry {
     pub const LOAD_REASON_DYNAMIC_LOAD: u32 = 4;
 }
 
-/// `RTL_BITMAP { ULONG SizeOfBitMap; PULONG Buffer; }`.
-pub mod rtl_bitmap {
-    pub const SIZE: usize = 16;
-    pub const SIZE_OF_BITMAP: usize = 0;
-    pub const BUFFER: usize = 8;
-}
-
 /// `RTL_USER_PROCESS_PARAMETERS` field offsets.
 pub mod process_parameters {
     /// The structure without the strings that follow it, as 10.0.19045

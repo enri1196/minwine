@@ -1,7 +1,7 @@
 //! The kernel32 and COM structures several guest DLL groups share (D688
 //! rule 5, the audit's unit E0): `minwinbase.h`, `processthreadsapi.h`,
-//! `fileapi.h`, `winnt.h`, `guiddef.h` and phnt's `THREAD_BASIC_INFORMATION`,
-//! on x64.
+//! `fileapi.h`, `winnt.h` (`MEMORY_BASIC_INFORMATION` too), `guiddef.h` and
+//! phnt's `THREAD_BASIC_INFORMATION`, on x64.
 //!
 //! Each size and offset is a literal from the SDK header, cross-checked
 //! against the offsets minwine's code reads and writes today (named at each
@@ -16,7 +16,7 @@
 //! in what minwine writes today (its buffers start zeroed, or the writer
 //! fills the struct with zeros first), so naming it changes no byte.
 
-use crate::layout::teb;
+use crate::layout::{memory_basic_information as mbi, teb};
 use crate::sync::thread::basic_information as tbi;
 
 crate::abi_struct! {
@@ -250,9 +250,47 @@ crate::abi_struct! {
     }
 }
 
+crate::abi_struct! {
+    #[layout(size = 48, no_padding)]
+    /// `MEMORY_BASIC_INFORMATION` (`winnt.h`, x64). Today:
+    /// [`crate::layout::memory_basic_information`] (asserted below), which
+    /// runtime `local.rs` writes into a zeroed 48-byte answer to
+    /// `NtQueryVirtualMemory`; ntdll `delayload.rs` reads `Protect`, and
+    /// kernelbase `memory.rs` (`VirtualQuery`'s region walk) still reads
+    /// it by hand. `PartitionId` (20) is never written: minwine has one
+    /// partition, 0.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MemoryBasicInformation {
+        pub base_address: u64 = 0,
+        pub allocation_base: u64 = 8,
+        pub allocation_protect: u32 = 16,
+        /// `WORD PartitionId`.
+        pub partition_id: u16 = 20,
+        /// The hole before `RegionSize`; zero.
+        pub _pad0: u16 = 22,
+        pub region_size: u64 = 24,
+        pub state: u32 = 32,
+        pub protect: u32 = 36,
+        /// `DWORD Type`.
+        pub type_: u32 = 40,
+        /// The hole at the end; zero.
+        pub _pad1: u32 = 44,
+    }
+}
+
 // The layouts minwine already names in `nt_types`.
 const _: () = {
     use core::mem::{offset_of, size_of};
+
+    assert!(size_of::<MemoryBasicInformation>() == mbi::SIZE);
+    assert!(offset_of!(MemoryBasicInformation, base_address) == mbi::BASE_ADDRESS);
+    assert!(offset_of!(MemoryBasicInformation, allocation_base) == mbi::ALLOCATION_BASE);
+    assert!(offset_of!(MemoryBasicInformation, allocation_protect) == mbi::ALLOCATION_PROTECT);
+    assert!(offset_of!(MemoryBasicInformation, region_size) == mbi::REGION_SIZE);
+    assert!(offset_of!(MemoryBasicInformation, state) == mbi::STATE);
+    assert!(offset_of!(MemoryBasicInformation, protect) == mbi::PROTECT);
+    assert!(offset_of!(MemoryBasicInformation, type_) == mbi::TYPE);
 
     assert!(size_of::<ThreadBasicInformation>() == tbi::SIZE);
     assert!(offset_of!(ThreadBasicInformation, exit_status) == tbi::EXIT_STATUS);

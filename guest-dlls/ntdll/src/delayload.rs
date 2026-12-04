@@ -15,10 +15,14 @@
 //!
 //! Neither function sets the thread's last error (r1: `e=0`).
 
+use core::mem::size_of;
+
 use nt_types::NtStatus;
+use nt_types::abi::{AnsiString, BuffPtr, MemoryBasicInformation, UnicodeString};
 use rtl::delayload::{self, Env, INFO_SIZE, Import, Info};
 
-use crate::ptr::{self, addr_of, read_u8, read_u32, read_u64};
+use crate::heap::ProcessHeap;
+use crate::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u8, read_u32, read_u64};
 use crate::stubs;
 
 /// `LDR_ADDREF_DLL_PIN`.
@@ -30,26 +34,16 @@ const PAGE_READWRITE: u32 = 0x04;
 /// The protections a write needs no change for: `PAGE_READWRITE`,
 /// `PAGE_WRITECOPY`, `PAGE_EXECUTE_READWRITE`, `PAGE_EXECUTE_WRITECOPY`.
 const WRITABLE: u32 = 0x04 | 0x08 | 0x40 | 0x80;
-/// `MEMORY_BASIC_INFORMATION.Protect`.
-const MBI_PROTECT: usize = 36;
 /// The longest DLL name loaded (`MAX_PATH` units, the NUL excluded).
 const MAX_NAME: usize = 259;
-
-/// `UNICODE_STRING` and `ANSI_STRING` (the buffer's units differ).
-#[repr(C)]
-struct Counted {
-    len: u16,
-    max: u16,
-    buf: u64,
-}
 
 /// Run `write` on the eight bytes at `addr`, making their page read-write
 /// first when it is not, and restoring its protection after.
 fn writable(addr: u64, write: impl FnOnce()) {
-    let mut mbi = [0u64; 6];
-    let s = stubs::NtQueryVirtualMemory(CURRENT_PROCESS, addr, 0, addr_of(&mut mbi), 48, 0);
-    let protect = read_u32(addr_of(&mut mbi) + MBI_PROTECT as u64);
-    if s != 0 || protect & WRITABLE != 0 {
+    let mut mbi = MemoryBasicInformation::default();
+    let len = size_of::<MemoryBasicInformation>() as u64;
+    let s = stubs::NtQueryVirtualMemory(CURRENT_PROCESS, addr, 0, addr_of(&mut mbi), len, 0);
+    if s != 0 || mbi.protect & WRITABLE != 0 {
         write();
         return;
     }
@@ -96,10 +90,10 @@ impl Env for Guest {
             return Err(NtStatus::NAME_TOO_LONG);
         }
         let mut units = [0u16; MAX_NAME + 1];
-        for (i, u) in units.iter_mut().enumerate().take(n) {
-            *u = rtl::cp1252::to_unicode(read_u8(name + i as u64));
+        for (u, b) in units.iter_mut().zip(GuestSlice::new(GuestPtr::<u8>::new(name), n).iter()) {
+            *u = rtl::cp1252::to_unicode(b);
         }
-        let mut us = Counted { len: (2 * n) as u16, max: (2 * n + 2) as u16, buf: addr_of(&mut units) };
+        let mut us = UnicodeString::terminated(BuffPtr::of(&units), n);
         let mut h = 0u64;
         let s = stubs::LdrLoadDll(0, 0, addr_of(&mut us), addr_of(&mut h));
         if s != 0 {
@@ -116,7 +110,7 @@ impl Env for Guest {
         let s = match import {
             Import::Name(name) => {
                 let n = ptr::strlen(name).min(0xFFFE) as u16;
-                let mut a = Counted { len: n, max: n + 1, buf: name };
+                let mut a = AnsiString { length: n, maximum_length: n + 1, buffer: BuffPtr::new(name) };
                 stubs::LdrGetProcedureAddress(module, addr_of(&mut a), 0, addr_of(&mut addr))
             }
             Import::Ordinal(o) => stubs::LdrGetProcedureAddress(module, 0, u32::from(o), addr_of(&mut addr)),
@@ -178,6 +172,18 @@ pub extern "system" fn LdrResolveDelayLoadsFromDll(base: u64, name: u64, flags: 
     if flags != 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
-    let name = ptr::bytes(name, ptr::strlen(name));
-    delayload::resolve_from_dll(&mut Guest, base, name, flags).to_raw()
+    // The name is copied in: the loads run `DllMain`s, program code that
+    // may change it (D688 rule 1). Any name a load can take fits on the
+    // stack; a longer one, which can still match a descriptor, goes to
+    // the heap.
+    let name = GuestSlice::new(GuestPtr::<u8>::new(name), ptr::strlen(name));
+    let mut copy = [0u8; MAX_NAME + 1];
+    if let Some(on_stack) = copy.get_mut(..name.len()) {
+        name.read_into(on_stack);
+        return delayload::resolve_from_dll(&mut Guest, base, on_stack, flags).to_raw();
+    }
+    match guest_common::to_vec_in!(name, ProcessHeap::new()) {
+        Some(on_heap) => delayload::resolve_from_dll(&mut Guest, base, &on_heap, flags).to_raw(),
+        None => NtStatus::NO_MEMORY.to_raw(),
+    }
 }

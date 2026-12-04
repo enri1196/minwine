@@ -16,8 +16,8 @@
 //!   `UserPrefLanguages` (0x17D8, once), a new `MergedPrefLanguages`
 //!   (0x17E0) and the flag at 0x17E8 (r1 `teb-query-thread-merged`). Each
 //!   block has 26100's size (94, 16 and 214 bytes, r1 `teb`); inside, the
-//!   layout is minwine's: a count, then the LANGIDs. A list is replaced by
-//!   allocating the new block before freeing the old one.
+//!   layout is minwine's ([`LangBlock`]): a count, then the LANGIDs. A list
+//!   is replaced by allocating the new block before freeing the old one.
 //!   [`RtlCleanUpTEBLangLists`] frees them; thread exit calls it.
 //! - **Setters.** `RtlSet{Thread,Process}PreferredUILanguages(2)`,
 //!   `RtlRestoreThreadPreferredUILanguages` and `RtlGetThreadLangIdByIndex`
@@ -25,14 +25,18 @@
 //!   their ABI through the documented getters (D668 item 4). kernelbase's
 //!   `Set*` and `Restore*` functions call them.
 
+use core::mem::size_of;
 use core::sync::atomic::{AtomicU32, Ordering};
 
+use guest_common::field;
+use nt_types::abi::{BuffPtr, KeyBasicInformation, KeyValuePartialInformation, ObjectAttributes, UnicodeString};
 use nt_types::layout::teb;
+use nt_types::registry::{key_class, value_class};
 use rtl::uilang::{self, Form, Ids};
 
 use crate::heap::HeapBlock;
 use crate::process::{RtlAcquirePebLock, RtlReleasePebLock};
-use crate::ptr::{self, addr_of, read_u16, read_u32, read_u64, write_u16, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u16, read_u32, read_u64, write_u16, write_u32, write_u64};
 use crate::stubs;
 
 const SUCCESS: u32 = 0;
@@ -52,10 +56,28 @@ const MUI_MERGE: u32 = 0x30;
 const MUI_THREAD_LANGUAGES: u32 = 0x40;
 const MUI_MACHINE_LANGUAGE_SETTINGS: u32 = 0x400;
 
-/// The heap blocks' sizes on 26100 (r1 `teb`: `size=94`, `16`, `214`).
-const THREAD_BLOCK: u64 = 94;
-const USER_BLOCK: u64 = 16;
-const MERGED_BLOCK: u64 = 214;
+/// A list block: the count, then up to `N` LANGIDs, the rest zero. The
+/// layout is minwine's (phnt has none); the sizes are 26100's heap blocks
+/// (r1 `teb`: `size=94`, `16`, `214`), which a program can see in a heap
+/// walk (D688 rule 3). The TEB reaches them, so they are read and written
+/// through `GuestPtr` only.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(crate) struct LangBlock<const N: usize> {
+    count: u16,
+    ids: [u16; N],
+}
+
+/// The LANGIDs each block holds: `PreferredLanguages` (and a snapshot),
+/// `UserPrefLanguages`, `MergedPrefLanguages`.
+const THREAD_IDS: usize = 46;
+const USER_IDS: usize = 7;
+const MERGED_IDS: usize = 106;
+
+type ThreadBlock = LangBlock<THREAD_IDS>;
+nt_types::assert_layout!(ThreadBlock, size = 94, no_padding, { count: 0, ids: 2 });
+nt_types::assert_layout!(LangBlock<USER_IDS>, size = 16, no_padding, { count: 0, ids: 2 });
+nt_types::assert_layout!(LangBlock<MERGED_IDS>, size = 214, no_padding, { count: 0, ids: 2 });
 
 /// What `RtlGetUILanguageInfo` answers for an installed language (r1
 /// `nt-RtlGetUILanguageInfo-en-US`: 0x171).
@@ -67,27 +89,31 @@ fn teb_slot(offset: usize) -> u64 {
     ptr::teb() + offset as u64
 }
 
-/// The LANGIDs of the block at `p` (0: none).
+// A thread block holds a whole list.
+const _: () = assert!(uilang::MAX_LIST <= THREAD_IDS);
+
+/// The LANGIDs of the thread block at `p` (0: none): the count, then that
+/// many, at most `MAX_LIST`.
 fn read_block(p: u64) -> Ids {
     let mut out = Ids::new();
     if p != 0 {
-        let n = usize::from(read_u16(p)).min(uilang::MAX_LIST);
-        for i in 0..n {
-            out.push(read_u16(p + 2 + 2 * i as u64));
+        let b = GuestPtr::<ThreadBlock>::new(p);
+        let n = usize::from(field!(b, ThreadBlock.count).read()).min(uilang::MAX_LIST);
+        for id in GuestSlice::from(field!(b, ThreadBlock.ids)).iter().take(n) {
+            out.push(id);
         }
     }
     out
 }
 
-/// A new zeroed block of `size` bytes holding `ids`; `None` when out of
-/// memory.
-fn new_block(size: u64, ids: &[u16]) -> Option<HeapBlock> {
-    let b = HeapBlock::new_zeroed(size)?;
-    let n = ids.len().min((size as usize - 2) / 2);
-    write_u16(b.addr(), n as u16);
-    for (i, &id) in ids.iter().take(n).enumerate() {
-        write_u16(b.addr() + 2 + 2 * i as u64, id);
-    }
+/// A new block holding `ids` (at most `N`); `None` when out of memory.
+fn new_block<const N: usize>(ids: &[u16]) -> Option<HeapBlock> {
+    let b = HeapBlock::new_zeroed(size_of::<LangBlock<N>>() as u64)?;
+    let n = ids.len().min(N);
+    let mut block = LangBlock { count: n as u16, ids: [0; N] };
+    block.ids[..n].copy_from_slice(&ids[..n]);
+    // A fresh block, not yet in the TEB: written whole.
+    GuestPtr::<LangBlock<N>>::new(b.addr()).write(block);
     Some(b)
 }
 
@@ -96,11 +122,11 @@ fn free_block(p: u64) {
     drop(HeapBlock::from_raw(p));
 }
 
-/// Put a new block holding `ids` (none when empty) in TEB slot `offset`,
-/// then free the old one unless `keep_old`; the old block.
-fn replace(offset: usize, size: u64, ids: &[u16], keep_old: bool) -> Result<u64, u32> {
+/// Put a new block of `N` LANGIDs holding `ids` (none when empty) in TEB
+/// slot `offset`, then free the old one unless `keep_old`; the old block.
+fn replace<const N: usize>(offset: usize, ids: &[u16], keep_old: bool) -> Result<u64, u32> {
     let slot = teb_slot(offset);
-    let new = if ids.is_empty() { None } else { Some(new_block(size, ids).ok_or(NO_MEMORY)?) };
+    let new = if ids.is_empty() { None } else { Some(new_block::<N>(ids).ok_or(NO_MEMORY)?) };
     let old = read_u64(slot);
     // The thread's (its TEB's) until replaced or cleaned up.
     write_u64(slot, new.map_or(0, HeapBlock::into_raw));
@@ -141,21 +167,18 @@ impl Path {
     }
 }
 
-/// A `UNICODE_STRING` over `units` (`[Length, MaximumLength]` and the
-/// buffer).
-fn unicode(units: &mut [u16], len: usize) -> [u64; 2] {
-    let bytes = (2 * len) as u64;
-    [bytes | (bytes << 16), addr_of(&mut units[0])]
+/// A `UNICODE_STRING` over the first `len` of `units`.
+fn unicode(units: &[u16], len: usize) -> UnicodeString {
+    UnicodeString::counted(BuffPtr::of(&units[..len]), len)
 }
 
 const KEY_READ: u32 = 0x2_0019;
-const OBJ_CASE_INSENSITIVE: u64 = 0x40;
+const OBJ_CASE_INSENSITIVE: u32 = 0x40;
 
 /// Open the key at NT path `p`.
 fn open(p: &mut Path) -> Option<u64> {
-    let len = p.len;
-    let mut name = unicode(&mut p.units, len);
-    let mut oa = [48u64, 0, addr_of(&mut name), OBJ_CASE_INSENSITIVE, 0, 0];
+    let mut name = unicode(&p.units, p.len);
+    let mut oa = ObjectAttributes::new(addr_of(&mut name), OBJ_CASE_INSENSITIVE);
     let mut h = 0u64;
     let s = stubs::NtOpenKey(addr_of(&mut h), KEY_READ, addr_of(&mut oa));
     (s == SUCCESS).then_some(h)
@@ -171,23 +194,44 @@ fn first_language(p: &mut Path, name: &str, form: Form) -> Option<u16> {
         n[k] = u;
         k += 1;
     }
-    let mut us = unicode(&mut n, k);
-    // KEY_VALUE_PARTIAL_INFORMATION: TitleIndex, Type, DataLength, Data.
-    let mut info = [0u32; 64];
+    let mut us = unicode(&n, k);
+    let mut answer = ValueAnswer { info: KeyValuePartialInformation::default(), data: [0; 122] };
     let mut got = 0u32;
-    let s = stubs::NtQueryValueKey(h, addr_of(&mut us), 2, addr_of(&mut info), 256, addr_of(&mut got));
+    let s = stubs::NtQueryValueKey(
+        h,
+        addr_of(&mut us),
+        value_class::PARTIAL,
+        addr_of(&mut answer),
+        size_of::<ValueAnswer>() as u32,
+        addr_of(&mut got),
+    );
     stubs::NtClose(h);
-    if s != SUCCESS || !(info[1] == 1 || info[1] == 7) {
+    // REG_SZ or REG_MULTI_SZ.
+    if s != SUCCESS || !(answer.info.type_ == 1 || answer.info.type_ == 7) {
         return None;
     }
-    let units = (info[2] as usize / 2).min(2 * (info.len() - 3));
-    let mut data = [0u16; 128];
-    for (i, slot) in data.iter_mut().take(units).enumerate() {
-        *slot = read_u16(addr_of(&mut info) + 12 + 2 * i as u64);
-    }
-    let first = data[..units].split(|&u| u == 0).next()?;
+    let units = (answer.info.data_length as usize / 2).min(answer.data.len());
+    let first = answer.data[..units].split(|&u| u == 0).next()?;
     uilang::parse_one(first, form)
 }
+
+/// What `first_language` asks `NtQueryValueKey` for: the partial
+/// information and its data, 256 bytes on this stack.
+#[repr(C)]
+struct ValueAnswer {
+    info: KeyValuePartialInformation,
+    data: [u16; 122],
+}
+const _: () = assert!(size_of::<ValueAnswer>() == 256);
+
+/// What `user_root` asks `NtEnumerateKey` for: the basic information and
+/// the name, 320 bytes on this stack.
+#[repr(C)]
+struct KeyAnswer {
+    info: KeyBasicInformation,
+    name: [u16; 152],
+}
+const _: () = assert!(size_of::<KeyAnswer>() == 320);
 
 /// `\REGISTRY\USER\<SID>`, the user's hive: the key of `\REGISTRY\USER`
 /// that is a user's (`S-1-5-21-…`), not its `_Classes` hive (kernelbase's
@@ -198,15 +242,14 @@ fn user_root() -> Option<Path> {
     let h = open(&mut users)?;
     let mut found = None;
     for i in 0..64 {
-        // KEY_BASIC_INFORMATION: LastWriteTime, TitleIndex, NameLength, Name.
-        let mut info = [0u64; 40];
+        let mut answer = KeyAnswer { info: KeyBasicInformation::default(), name: [0; 152] };
         let mut got = 0u32;
-        if stubs::NtEnumerateKey(h, i, 0, addr_of(&mut info), 320, addr_of(&mut got)) != SUCCESS {
+        let (class, len) = (key_class::BASIC, size_of::<KeyAnswer>() as u32);
+        if stubs::NtEnumerateKey(h, i, class, addr_of(&mut answer), len, addr_of(&mut got)) != SUCCESS {
             break;
         }
-        let base = addr_of(&mut info);
-        let n = (read_u32(base + 12) as usize / 2).min(140);
-        let unit = |j: usize| read_u16(base + 16 + 2 * j as u64);
+        let n = (answer.info.name_length as usize / 2).min(140);
+        let unit = |j: usize| answer.name[j];
         let prefix = "S-1-5-21-".encode_utf16().enumerate().all(|(j, c)| j < n && unit(j) == c);
         let classes = n > 8 && "_Classes".encode_utf16().enumerate().all(|(j, c)| unit(n - 8 + j) == c);
         if prefix && !classes {
@@ -316,10 +359,11 @@ fn out_list(ids: &[u16], form: Form, num: u64, write_num: bool, buf: u64, len: u
     if buf == 0 {
         return SUCCESS;
     }
+    let out = GuestPtr::<u16>::new(buf);
     if cap < need {
         let k = uilang::fitting_prefix(&m[..need], cap);
         for (i, &u) in m.iter().take(k).enumerate() {
-            write_u16(buf + 2 * i as u64, u);
+            out.add(i).write(u);
         }
         if cap >= 2 {
             write_u32(buf, 0);
@@ -327,7 +371,7 @@ fn out_list(ids: &[u16], form: Form, num: u64, write_num: bool, buf: u64, len: u
         return BUFFER_TOO_SMALL;
     }
     for (i, &u) in m.iter().take(need).enumerate() {
-        write_u16(buf + 2 * i as u64, u);
+        out.add(i).write(u);
     }
     SUCCESS
 }
@@ -353,9 +397,9 @@ fn resolved(merged: bool) -> Result<Ids, u32> {
     let ids = uilang::resolve(thread.as_slice(), process.as_slice(), &user, &installed(), merged);
     if merged {
         if read_u64(teb_slot(teb::USER_PREF_LANGUAGES)) == 0 {
-            replace(teb::USER_PREF_LANGUAGES, USER_BLOCK, &user, false)?;
+            replace::<USER_IDS>(teb::USER_PREF_LANGUAGES, &user, false)?;
         }
-        replace(teb::MERGED_PREF_LANGUAGES, MERGED_BLOCK, ids.as_slice(), false)?;
+        replace::<MERGED_IDS>(teb::MERGED_PREF_LANGUAGES, ids.as_slice(), false)?;
         write_u32(teb_slot(teb::MUI_IMPERSONATION), 1);
     }
     Ok(ids)
@@ -486,10 +530,11 @@ pub extern "system" fn RtlGetUILanguageInfo(flags: u32, langs: u64, fallback: u6
         write_u32(fallback, 0);
     }
     let form = uilang::form(flags);
-    let mut at = langs;
+    let mut at = GuestPtr::<u16>::new(langs);
     let mut status = SUCCESS;
     loop {
-        let n = ptr::wcslen(at);
+        let s = ptr::wide_str(at);
+        let n = s.len();
         if n == 0 {
             break;
         }
@@ -497,15 +542,13 @@ pub extern "system" fn RtlGetUILanguageInfo(flags: u32, langs: u64, fallback: u6
         if n > item.len() {
             return INVALID_PARAMETER;
         }
-        for (i, slot) in item.iter_mut().take(n).enumerate() {
-            *slot = read_u16(at + 2 * i as u64);
-        }
+        s.read_into(&mut item[..n]);
         match uilang::parse_one(&item[..n], form) {
             None => return INVALID_PARAMETER,
             Some(id) if !installed().contains(&id) => status = OBJECT_NAME_NOT_FOUND,
             Some(_) => {}
         }
-        at += 2 * (n as u64 + 1);
+        at = at.add(n + 1);
     }
     if status == SUCCESS && attrs != 0 {
         write_u32(attrs, INSTALLED_ATTRIBUTES);
@@ -532,10 +575,11 @@ pub extern "system" fn RtlCleanUpTEBLangLists() {
 
 /// The languages of the multi-string at `list` (at most what one holds).
 fn read_list(list: u64, form: Form) -> Result<Ids, u32> {
+    let src = GuestPtr::<u16>::new(list);
     let mut units = [0u16; 512];
     let mut n = 0;
     while n + 1 < units.len() {
-        let u = read_u16(list + 2 * n as u64);
+        let u = src.add(n).read();
         units[n] = u;
         n += 1;
         if u == 0 && (n == 1 || units[n - 2] == 0) {
@@ -567,7 +611,7 @@ fn set_thread(flags: u32, list: u64, num: u64, snapshot: u64) -> u32 {
             Err(s) => return s,
         }
     };
-    let old = match replace(teb::PREFERRED_LANGUAGES, THREAD_BLOCK, ids.as_slice(), snapshot != 0) {
+    let old = match replace::<THREAD_IDS>(teb::PREFERRED_LANGUAGES, ids.as_slice(), snapshot != 0) {
         Ok(old) => old,
         Err(s) => return s,
     };
@@ -575,7 +619,7 @@ fn set_thread(flags: u32, list: u64, num: u64, snapshot: u64) -> u32 {
         // The previous block is the snapshot; an empty list gets an empty
         // block, so a snapshot is never NULL (r1 `set2-null`: snap=set).
         // The caller's, for `RtlRestoreThreadPreferredUILanguages`.
-        let snap = if old != 0 { old } else { new_block(THREAD_BLOCK, &[]).map_or(0, HeapBlock::into_raw) };
+        let snap = if old != 0 { old } else { new_block::<THREAD_IDS>(&[]).map_or(0, HeapBlock::into_raw) };
         write_u64(snapshot, snap);
     }
     if num != 0 && !ids.is_empty() {

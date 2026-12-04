@@ -12,6 +12,12 @@ use rtl::unwind::Context;
 
 use crate::actctx::{ActCtxObject, ActCtxRef, Frame};
 use crate::heap::ProcessHeap;
+use crate::uilang::LangBlock;
+
+// SAFETY: `#[repr(C)]`: a `u16`, then an array of `u16`s: 2 + 2 * N
+// bytes, 2-aligned, with no padding (uilang.rs asserts the three sizes it
+// uses); every bit pattern of each field is a value.
+unsafe impl<const N: usize> Pod for LangBlock<N> {}
 
 unsafe extern "system" {
     fn RtlCaptureContext(context: *mut Context);

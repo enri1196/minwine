@@ -10,6 +10,11 @@
 //       not compared with 0, so the golden does not depend on Wine's value)
 //   8   LastError written through gs:[0x68] reads back, through GS and the TEB
 //   16  a local variable lies within StackLimit..StackBase
+//   32  PEB.TlsBitmap (0x78) and PEB.TlsExpansionBitmap (0x238) are
+//       RTL_BITMAPs of 64 and 1024 bits over the PEB's own TlsBitmapBits
+//       (0x80) and TlsExpansionBitmapBits (0x240), as ntdll sets them up;
+//       the layout and sizes are phnt's and Wine's loader's, not observed
+//       on a native run (step 7, ntdll unit 5)
 
 typedef unsigned long long u64;
 typedef unsigned int u32;
@@ -57,6 +62,12 @@ int entry(void) {
     char *p = (char *)&local;
     if (!(p >= stack_limit && p < stack_base))
         failed |= 16;
+
+    char *tls = *(char **)(peb + 0x78);
+    char *expansion = *(char **)(peb + 0x238);
+    if (!tls || *(u32 *)tls != 64 || *(char **)(tls + 8) != peb + 0x80 || !expansion ||
+        *(u32 *)expansion != 1024 || *(char **)(expansion + 8) != peb + 0x240)
+        failed |= 32;
 
     return failed;
 }

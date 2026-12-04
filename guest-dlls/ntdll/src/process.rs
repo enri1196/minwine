@@ -1,8 +1,11 @@
 //! Process-wide state (M4): the PEB lock, process exit, pointer encoding,
 //! the version, processor features, global flags and error modes.
 
+use core::mem::{offset_of, size_of};
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use guest_common::field;
+use nt_types::abi::{OsVersionInfoExW, RtlBitmap};
 use nt_types::layout::{KUSER_SHARED_DATA, kuser_shared_data as kusd, peb as p, peb_ldr_data, teb as t};
 use nt_types::{Handle, NtStatus};
 use rtl::version::{self, Version};
@@ -10,7 +13,7 @@ use rtl::version::{self, Version};
 use crate::critsec;
 use crate::heap::HeapBlock;
 use crate::peb;
-use crate::ptr::{self, addr_of, read_u8, read_u16, read_u32, read_u64, write_u8, write_u16, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u8, read_u32, read_u64, write_u32, write_u64};
 use crate::stubs;
 
 /// `RTL_USER_PROCESS_PARAMETERS` of the process.
@@ -24,19 +27,25 @@ pub(crate) fn params() -> u64 {
 pub(crate) fn init() -> bool {
     let peb = peb();
     let lock = HeapBlock::new_zeroed(nt_types::layout::critical_section::SIZE as u64);
-    let (Some(lock), Some(bitmaps)) = (lock, HeapBlock::new_zeroed(32)) else { return false };
+    let bitmaps = HeapBlock::new_zeroed(size_of::<TlsBitmaps>() as u64);
+    let (Some(lock), Some(bitmaps)) = (lock, bitmaps) else { return false };
     // The PEB's for the rest of the process.
-    let (lock, bitmaps) = (lock.into_raw(), bitmaps.into_raw());
+    let (lock, bitmaps) = (lock.into_raw(), GuestPtr::<RtlBitmap>::new(bitmaps.into_raw()));
     critsec::RtlInitializeCriticalSection(lock);
     write_u64(peb + p::FAST_PEB_LOCK as u64, lock);
-    write_u32(bitmaps, 64);
-    write_u64(bitmaps + 8, peb + p::TLS_BITMAP_BITS as u64);
-    write_u32(bitmaps + 16, 1024);
-    write_u64(bitmaps + 24, peb + p::TLS_EXPANSION_BITMAP_BITS as u64);
-    write_u64(peb + p::TLS_BITMAP as u64, bitmaps);
-    write_u64(peb + p::TLS_EXPANSION_BITMAP as u64, bitmaps + 16);
+    let (tls, expansion) = (bitmaps, bitmaps.add(1));
+    tls.write(RtlBitmap { size_of_bitmap: 64, _pad0: 0, buffer: peb + p::TLS_BITMAP_BITS as u64 });
+    expansion.write(RtlBitmap { size_of_bitmap: 1024, _pad0: 0, buffer: peb + p::TLS_EXPANSION_BITMAP_BITS as u64 });
+    write_u64(peb + p::TLS_BITMAP as u64, tls.addr());
+    write_u64(peb + p::TLS_EXPANSION_BITMAP as u64, expansion.addr());
     true
 }
+
+/// The block of the PEB's two `RTL_BITMAP`s, `TlsBitmap` then
+/// `TlsExpansionBitmap`: 32 bytes of the process heap, a size a program
+/// can see in a heap walk (D688 rule 3).
+type TlsBitmaps = [RtlBitmap; 2];
+const _: () = assert!(size_of::<TlsBitmaps>() == 32);
 
 /// `VOID RtlAcquirePebLock(VOID)`
 #[unsafe(no_mangle)]
@@ -164,43 +173,48 @@ pub(crate) const VERSION: Version = Version {
     product_type: 1,
 };
 
-/// `sizeof(OSVERSIONINFOW)` and `sizeof(OSVERSIONINFOEXW)`.
-pub(crate) const OSVERSIONINFOW_SIZE: u32 = 276;
-pub(crate) const OSVERSIONINFOEXW_SIZE: u32 = 284;
+/// `sizeof(OSVERSIONINFOW)`: the EX form up to `wServicePackMajor`.
+const OSVERSIONINFOW_SIZE: u32 = offset_of!(OsVersionInfoExW, service_pack_major) as u32;
+/// `sizeof(OSVERSIONINFOEXW)`.
+const OSVERSIONINFOEXW_SIZE: u32 = size_of::<OsVersionInfoExW>() as u32;
 
 /// Fill an `OSVERSIONINFO(EX)W` at `info` (its size field says which) with
-/// `v`. False for any other size.
+/// `v`. False for any other size. Field by field, up to the size the
+/// caller gave (D688 rule 10).
 pub(crate) fn fill_version(info: u64, v: &Version) -> bool {
-    let size = read_u32(info);
+    let i = GuestPtr::<OsVersionInfoExW>::new(info);
+    let size = field!(i, OsVersionInfoExW.os_version_info_size).read();
     if size != OSVERSIONINFOW_SIZE && size != OSVERSIONINFOEXW_SIZE {
         return false;
     }
-    write_u32(info + 4, v.major);
-    write_u32(info + 8, v.minor);
-    write_u32(info + 12, v.build);
-    write_u32(info + 16, v.platform);
-    ptr::fill(info + 20, 256, 0);
+    field!(i, OsVersionInfoExW.major_version).write(v.major);
+    field!(i, OsVersionInfoExW.minor_version).write(v.minor);
+    field!(i, OsVersionInfoExW.build_number).write(v.build);
+    field!(i, OsVersionInfoExW.platform_id).write(v.platform);
+    GuestSlice::from(field!(i, OsVersionInfoExW.csd_version)).fill(0);
     if size == OSVERSIONINFOEXW_SIZE {
-        write_u16(info + 276, v.sp_major);
-        write_u16(info + 278, v.sp_minor);
-        write_u16(info + 280, v.suite);
-        write_u8(info + 282, v.product_type);
-        write_u8(info + 283, 0);
+        field!(i, OsVersionInfoExW.service_pack_major).write(v.sp_major);
+        field!(i, OsVersionInfoExW.service_pack_minor).write(v.sp_minor);
+        field!(i, OsVersionInfoExW.suite_mask).write(v.suite);
+        field!(i, OsVersionInfoExW.product_type).write(v.product_type);
+        field!(i, OsVersionInfoExW.reserved).write(0);
     }
     true
 }
 
-/// Read the fields of an `OSVERSIONINFOEXW` for comparison.
+/// Read the fields of an `OSVERSIONINFOEXW` for comparison: these only,
+/// not the string or the reserved byte.
 pub(crate) fn read_version(info: u64) -> Version {
+    let i = GuestPtr::<OsVersionInfoExW>::new(info);
     Version {
-        major: read_u32(info + 4),
-        minor: read_u32(info + 8),
-        build: read_u32(info + 12),
-        platform: read_u32(info + 16),
-        sp_major: read_u16(info + 276),
-        sp_minor: read_u16(info + 278),
-        suite: read_u16(info + 280),
-        product_type: read_u8(info + 282),
+        major: field!(i, OsVersionInfoExW.major_version).read(),
+        minor: field!(i, OsVersionInfoExW.minor_version).read(),
+        build: field!(i, OsVersionInfoExW.build_number).read(),
+        platform: field!(i, OsVersionInfoExW.platform_id).read(),
+        sp_major: field!(i, OsVersionInfoExW.service_pack_major).read(),
+        sp_minor: field!(i, OsVersionInfoExW.service_pack_minor).read(),
+        suite: field!(i, OsVersionInfoExW.suite_mask).read(),
+        product_type: field!(i, OsVersionInfoExW.product_type).read(),
     }
 }
 

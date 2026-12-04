@@ -31,6 +31,8 @@ use crate::layout::{ansi_string, io_status_block, object_attributes, unicode_str
 mod actctx;
 mod ldr;
 mod plain;
+mod registry;
+mod rtl;
 mod user;
 mod win32;
 
@@ -45,10 +47,12 @@ pub use ldr::{LdrEnumResourceEntry, LdrResourceInfo};
 pub use plain::Plain;
 #[doc(hidden)]
 pub use plain::field_size;
+pub use registry::{KeyBasicInformation, KeyValuePartialInformation};
+pub use rtl::{ContextChunk, ContextEx, OsVersionInfoExW, RtlBitmap, SlistHeader};
 pub use user::{CreateStructW, DrawItemStruct, LogFontW, Msg, NmHdr, Point, Rect, Size};
 pub use win32::{
-    ByHandleFileInformation, ClientId, ExceptionPointers, FileTime, Guid, Overlapped, SecurityAttributes, StartupInfoW,
-    ThreadBasicInformation, Win32FileAttributeData, Win32FindDataW,
+    ByHandleFileInformation, ClientId, ExceptionPointers, FileTime, Guid, MemoryBasicInformation, Overlapped,
+    SecurityAttributes, StartupInfoW, ThreadBasicInformation, Win32FileAttributeData, Win32FindDataW,
 };
 
 /// The address of a buffer of `T`s, as a counted string's `Buffer` holds

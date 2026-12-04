@@ -3,8 +3,14 @@
 //! sequence number (48 bits, against ABA), the second the first entry's
 //! address shifted right by 4 (entries are 16-byte aligned) above 4 header
 //! bits. Every change is one `cmpxchg16b` of the whole header.
+//!
+//! The header is `nt_types::abi::SlistHeader`; its two words are only ever
+//! loaded and stored atomically, at the addresses its fields name.
 
-use crate::ptr::{self, cas_u128};
+use guest_common::field;
+use nt_types::abi::SlistHeader;
+
+use crate::ptr::{self, GuestPtr, cas_u128};
 
 const DEPTH_MASK: u64 = 0xFFFF;
 const SEQUENCE_ONE: u64 = 1 << 16;
@@ -14,8 +20,16 @@ fn first(hi: u64) -> u64 {
     hi & !TYPE_BITS
 }
 
+/// The addresses of the header's two words, `Alignment` (depth and
+/// sequence) and `Region` (type bits and the first entry).
+fn words(head: u64) -> (u64, u64) {
+    let h = GuestPtr::<SlistHeader>::new(head);
+    (field!(h, SlistHeader.alignment).addr(), field!(h, SlistHeader.region).addr())
+}
+
 fn read(head: u64) -> (u64, u64) {
-    (ptr::load_u64(head), ptr::load_u64(head + 8))
+    let (lo, hi) = words(head);
+    (ptr::load_u64(lo), ptr::load_u64(hi))
 }
 
 /// The header word after a change of `delta` entries.
@@ -27,20 +41,21 @@ fn next_lo(lo: u64, delta: i64) -> u64 {
 /// `VOID RtlInitializeSListHead(PSLIST_HEADER ListHead)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlInitializeSListHead(head: u64) {
-    ptr::store_u64(head, 0);
-    ptr::store_u64(head + 8, 0);
+    let (lo, hi) = words(head);
+    ptr::store_u64(lo, 0);
+    ptr::store_u64(hi, 0);
 }
 
 /// `PSLIST_ENTRY RtlFirstEntrySList(const SLIST_HEADER *ListHead)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlFirstEntrySList(head: u64) -> u64 {
-    first(ptr::load_u64(head + 8))
+    first(ptr::load_u64(words(head).1))
 }
 
 /// `USHORT RtlQueryDepthSList(PSLIST_HEADER ListHead)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlQueryDepthSList(head: u64) -> u16 {
-    (ptr::load_u64(head) & DEPTH_MASK) as u16
+    (ptr::load_u64(words(head).0) & DEPTH_MASK) as u16
 }
 
 /// Push the chain `list..=last` (`count` entries); the previous first

@@ -318,6 +318,9 @@ pod!(
     nt_types::abi::ActCtxW,
     nt_types::abi::ActCtxA,
     nt_types::abi::PsAttribute,
+    // ntdll's small ABI (the step 7 audit's §D unit 5).
+    nt_types::abi::RtlBitmap,
+    nt_types::abi::ContextChunk,
     // The CRT's public structures.
     crt::abi::Iobuf,
     crt::abi::Stat64,

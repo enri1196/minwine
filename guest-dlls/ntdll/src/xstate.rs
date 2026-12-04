@@ -6,30 +6,27 @@
 //! whose `XState` chunk is empty. `CONTEXT_XSTATE` (AVX) is
 //! `STATUS_NOT_SUPPORTED`: it moves to later.
 
+use core::mem::size_of;
+
+use guest_common::field;
 use nt_types::NtStatus;
+use nt_types::abi::{ContextChunk, ContextEx};
 use nt_types::layout::context as cx;
 use rtl::unwind::Context;
 
-use crate::ptr::{self, read_u32, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, write_u32, write_u64};
 
 /// `XSTATE_MASK_LEGACY`: x87 and SSE.
 pub const LEGACY_FEATURES: u64 = 3;
 /// What a context buffer needs besides the `CONTEXT`: the `CONTEXT_EX`
-/// as Windows sizes it, and the slack to align the `CONTEXT`.
-const CONTEXT_EX_SIZE: u32 = 0x20;
+/// as Windows sizes it (0x20, with `KernelCet`), and the slack to align
+/// the `CONTEXT`.
+const CONTEXT_EX_SIZE: u32 = size_of::<ContextEx>() as u32;
 const ALIGNMENT_SLACK: u32 = 7;
 /// `CONTEXT_EX.XState.Offset` without `CONTEXT_XSTATE`, as Windows sets it.
-const NO_XSTATE_OFFSET: u32 = 25;
+const NO_XSTATE_OFFSET: i32 = 25;
 /// The `ContextFlags` bits an x64 context may have.
 const VALID_FLAGS: u32 = 0xD800_0000 | cx::ALL | cx::XSTATE;
-
-/// `CONTEXT_EX` chunks: `All`, `Legacy`, `XState`, each {LONG Offset,
-/// DWORD Length}.
-mod ex {
-    pub const ALL: u64 = 0;
-    pub const LEGACY: u64 = 8;
-    pub const XSTATE: u64 = 16;
-}
 
 /// Check `flags` for an x64 context without AVX state.
 fn check(flags: u32) -> Result<(), NtStatus> {
@@ -77,14 +74,13 @@ pub extern "system" fn RtlInitializeExtendedContext2(buffer: u64, flags: u32, co
     }
     let context = buffer.next_multiple_of(cx::ALIGN as u64);
     write_u32(context + cx::CONTEXT_FLAGS as u64, flags);
-    let e = context + cx::SIZE as u64;
-    for chunk in [ex::ALL, ex::LEGACY] {
-        write_u32(e + chunk, (cx::SIZE as i32).wrapping_neg() as u32);
-        write_u32(e + chunk + 4, cx::SIZE as u32);
-    }
-    write_u32(e + ex::XSTATE, NO_XSTATE_OFFSET);
-    write_u32(e + ex::XSTATE + 4, 0);
-    write_u64(context_ex, e);
+    let e = GuestPtr::<ContextEx>::new(context + cx::SIZE as u64);
+    // Chunk by chunk, in this order; `KernelCet` is not written.
+    let legacy = ContextChunk { offset: (cx::SIZE as i32).wrapping_neg(), length: cx::SIZE as u32 };
+    field!(e, ContextEx.all).write(legacy);
+    field!(e, ContextEx.legacy).write(legacy);
+    field!(e, ContextEx.xstate).write(ContextChunk { offset: NO_XSTATE_OFFSET, length: 0 });
+    write_u64(context_ex, e.addr());
     NtStatus::SUCCESS.to_raw()
 }
 
@@ -97,10 +93,11 @@ pub extern "system" fn RtlInitializeExtendedContext(buffer: u64, flags: u32, con
 /// `PCONTEXT RtlLocateLegacyContext(PCONTEXT_EX ContextEx, PULONG Length)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlLocateLegacyContext(context_ex: u64, length: u64) -> u64 {
+    let legacy = field!(GuestPtr::<ContextEx>::new(context_ex), ContextEx.legacy);
     if length != 0 {
-        write_u32(length, read_u32(context_ex + ex::LEGACY + 4));
+        write_u32(length, field!(legacy, ContextChunk.length).read());
     }
-    context_ex.wrapping_add(read_u32(context_ex + ex::LEGACY) as i32 as i64 as u64)
+    context_ex.wrapping_add(field!(legacy, ContextChunk.offset).read() as i64 as u64)
 }
 
 /// `PVOID RtlLocateExtendedFeature2(PCONTEXT_EX ContextEx, ULONG FeatureId,
