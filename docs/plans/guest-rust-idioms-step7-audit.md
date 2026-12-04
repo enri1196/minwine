@@ -242,6 +242,9 @@ first three in the code; the rest are as the group sections report them.
 The units in §§A–F are grouped so that each commit can be checked by the
 conformance cases it names.
 
+**Step 1 done** (2026-12-04, `56796d1d` and `dd0c0851`), with part 2's
+foundations; see the plan's step 7 for what each commit holds.
+
 1. **Foundations, host-tested:**
    - group C unit 1: the guest-common helpers;
    - the shared `nt_types::abi` structs of §3 item 5;

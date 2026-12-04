@@ -211,6 +211,28 @@ written first.
    missed, and corrects rulings 5 (packed SDK headers, one definition for
    both sides) and 8. D688 settles the rulings of both parts and is
    the step's D entry.
+   **Progress (2026-12-04): the foundations are in** (audit §5 step 1
+   and §P2.4 step 1), in three commits:
+   - `4f732931`: rule 13's `computed-address` rule in `check-lints`,
+     warning everywhere but the files of `COMPUTED_ADDRESS_DENIED`
+     (3,671 findings in 258 files when it landed);
+   - `56796d1d`: typed access on both sides. Host code cannot use
+     `unsafe`, so it goes through a safe codec, `nt_types::abi::Plain`,
+     with `abi_struct!`/`assert_layout!` (literal offsets, packed
+     structs, `no_padding`); guest-mem's `read_pod`/`write_pod`/`field!`;
+     guest-common's `GuestSlice`, copy helpers, `wide_str`, `to_vec_in!`
+     and `field!` on packed structs;
+   - `dd0c0851`: the shared `nt_types::abi` structs (`abi::user`,
+     `abi::win32`), `crt::abi`, and the first unit's user, guest-common's
+     `lconv`, which is the first file on the deny list.
+
+   Left for the units that need them: `PROPVARIANT` (a 24-byte struct
+   with typed accessors, not a Rust `union`) and the audio structures
+   (audio is last); whether `crt` should depend on `nt-types` to share
+   `abi_struct!` (it has a local assert macro today); and how a hot path
+   reaches `GuestSlice`'s unsafe views, since `check-guest-unsafe` allows
+   `unsafe` only in each DLL's `ptr.rs`. The next units are part 1's §5
+   step 2 (ntdll, then kernelbase) with part 2's pairs.
 
 Steps 2 to 4 are small and unblock everything else. Step 7 is most of the
 effort.
