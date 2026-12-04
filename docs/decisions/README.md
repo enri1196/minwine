@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-679 entries: 668 active, 11 superseded.
+680 entries: 669 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -704,5 +704,6 @@ is in `claude.md`, section "Decisions".
 | D689 | Typed guest memory for activation contexts and thread start: layouts, readers, guards and unsafe sites | active | M9 | — | — | [D689-typed-guest-memory-for-activation-contexts-and-thread-start-layouts-readers-guards-and-unsafe-sites.md](D689-typed-guest-memory-for-activation-contexts-and-thread-start-layouts-readers-guards-and-unsafe-sites.md) |
 | D690 | Typed guest memory for C++ EH: the vcruntime thread block, consolidation parameters and catch records (amends D168) | active | M9 | — | — | [D690-typed-guest-memory-for-c-eh-the-vcruntime-thread-block-consolidation-parameters-and-catch-records.md](D690-typed-guest-memory-for-c-eh-the-vcruntime-thread-block-consolidation-parameters-and-catch-records.md) |
 | D691 | Typed guest memory for the thread pool: the pool object and its kernelbase word (amends D268) | active | M9 | — | — | [D691-typed-guest-memory-for-the-thread-pool-the-pool-object-and-its-kernelbase-word.md](D691-typed-guest-memory-for-the-thread-pool-the-pool-object-and-its-kernelbase-word.md) |
+| D692 | Typed guest memory for the console call's request and reply blocks: their writers and readers | active | M9 | — | — | [D692-typed-guest-memory-for-the-console-call-s-request-and-reply-blocks-their-writers-and-readers.md](D692-typed-guest-memory-for-the-console-call-s-request-and-reply-blocks-their-writers-and-readers.md) |
 
 <!-- index:end -->
