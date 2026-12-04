@@ -4,8 +4,9 @@
 
 use crate::imports::HeapBlock;
 use crate::proc;
+use crate::ptr::{GuestPtr, GuestSlice};
 use crate::{call, call_e, ptr};
-use nt_types::window::{self as op, prop};
+use nt_types::window::{self as op, PropEntry, prop};
 
 /// A name argument in UTF-16: an atom passes as it is; an ANSI string is
 /// converted (the buffer lives as long as the call needs it).
@@ -99,12 +100,11 @@ fn enum_props(hwnd: u64, f: u64, data: u64, ex: bool, ansi: bool) -> i32 {
     if n == 0 {
         return -1;
     }
-    let Some(list) = crate::proc::buf(16 * n) else { return -1 };
-    let got = call_e(op::PROP, &[hwnd, prop::LIST, 0, list.addr(), n]).0.min(n);
+    let Some(block) = crate::proc::buf(size_of::<PropEntry>() as u64 * n) else { return -1 };
+    let got = call_e(op::PROP, &[hwnd, prop::LIST, 0, block.addr(), n]).0.min(n);
+    let list = GuestSlice::<PropEntry>::new(GuestPtr::new(block.addr()), got as usize);
     let mut last = -1;
-    for i in 0..got {
-        let atom = ptr::read_u64(list.addr() + 16 * i);
-        let value = ptr::read_u64(list.addr() + 16 * i + 8);
+    for PropEntry { atom, value } in list.iter() {
         let Some((name, _keep)) = enum_name(atom, ansi) else { continue };
         last = if ex { ptr::call4(f, hwnd, name, value, data) } else { ptr::call4(f, hwnd, name, value, 0) } as i32;
         if last == 0 {

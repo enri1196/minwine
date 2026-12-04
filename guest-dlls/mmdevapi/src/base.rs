@@ -121,16 +121,16 @@ pub fn can_unload_now() -> u32 {
 /// itself refused the call, which the bridge never does for a known
 /// operation.
 pub fn call(args: &[u64]) -> Option<u64> {
-    let mut slots = [0u64; 12];
-    for (s, a) in slots.iter_mut().zip(args) {
+    let mut request = op::WindowCall::default();
+    for (s, a) in request.args.iter_mut().zip(args) {
         *s = *a;
     }
-    let mut result = [0u64; 2];
+    let mut result = op::WindowResult::default();
     let status = ptr::gate_call(&RawCall::new(
         Sysno::MinwineWindow,
-        &[u64::from(op::AUDIO), slots.as_ptr() as u64, result.as_mut_ptr() as u64],
+        &[u64::from(op::AUDIO), ptr::addr_of(&mut request), ptr::addr_of(&mut result)],
     ));
-    (status == NtStatus::SUCCESS && result[1] == 0).then_some(result[0])
+    (status == NtStatus::SUCCESS && result.error == 0 && result.reserved == 0).then_some(result.value)
 }
 
 /// The HRESULT of an operation 114 answer (D482): a pending status is

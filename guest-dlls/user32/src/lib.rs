@@ -39,21 +39,21 @@ use nt_types::{
     window::{self as op, record as rec, send as sf},
 };
 use proc::{Guard, call_proc, convert_char};
-use ptr::GuestPtr;
+use ptr::{GuestPtr, GuestSlice};
 
 /// One bridge call: the value and the Win32 error (0 for none).
 fn call_e(operation: u32, args: &[u64]) -> (u64, u32) {
-    let mut slots = [0u64; 12];
-    slots[..args.len()].copy_from_slice(args);
-    let mut result = [0u64; 2];
+    let mut request = op::WindowCall::default();
+    request.args[..args.len()].copy_from_slice(args);
+    let mut result = op::WindowResult::default();
     let status = ptr::gate_call(&RawCall::new(
         Sysno::MinwineWindow,
-        &[u64::from(operation), slots.as_ptr() as u64, result.as_mut_ptr() as u64],
+        &[u64::from(operation), ptr::addr_of(&mut request), ptr::addr_of(&mut result)],
     ));
     if status != nt_types::NtStatus::SUCCESS {
         return (if operation == op::GET { u64::MAX } else { 0 }, 998);
     }
-    (result[0], result[1] as u32)
+    (result.value, result.error)
 }
 
 /// One bridge call; an error becomes the thread's last error.
@@ -517,29 +517,31 @@ pub(crate) fn kernel_send(hwnd: u64, msg: u32, wp: u64, lp: u64) {
     }
 }
 
-/// The direct children or owned windows of `hwnd` (a snapshot).
-pub(crate) fn listed(hwnd: u64, selector: u64) -> Option<(HeapBlock, u64)> {
+/// The direct children or owned windows of `hwnd` (a snapshot): the block
+/// the host wrote them into and its handles (D694).
+pub(crate) fn listed(hwnd: u64, selector: u64) -> Option<(HeapBlock, GuestSlice<u64>)> {
     let n = call_e(op::RELATION, &[hwnd, selector, 0, 0]).0;
     let b = crate::proc::buf(8 * n.max(1))?;
     let m = call_e(op::RELATION, &[hwnd, selector, b.addr(), n]).0.min(n);
-    Some((b, m))
+    let list = GuestSlice::new(GuestPtr::new(b.addr()), m as usize);
+    Some((b, list))
 }
 
 /// WM_DESTROY to `hwnd` and its descendants in pre-order.
 fn destroy_pre(hwnd: u64) {
     kernel_send(hwnd, 0x02, 0, 0);
-    if let Some((b, n)) = listed(hwnd, nt_types::window::relation::CHILDREN) {
-        for i in 0..n {
-            destroy_pre(ptr::read_u64(b.addr() + 8 * i));
+    if let Some((_b, list)) = listed(hwnd, nt_types::window::relation::CHILDREN) {
+        for h in list.iter() {
+            destroy_pre(h);
         }
     }
 }
 
 /// WM_NCDESTROY to `hwnd`'s descendants in post-order, then to it.
 fn ncdestroy_post(hwnd: u64) {
-    if let Some((b, n)) = listed(hwnd, nt_types::window::relation::CHILDREN) {
-        for i in 0..n {
-            ncdestroy_post(ptr::read_u64(b.addr() + 8 * i));
+    if let Some((_b, list)) = listed(hwnd, nt_types::window::relation::CHILDREN) {
+        for h in list.iter() {
+            ncdestroy_post(h);
         }
     }
     kernel_send(hwnd, 0x82, 0, 0);
@@ -576,9 +578,9 @@ pub extern "system" fn DestroyWindow(hwnd: u64) -> u32 {
         }
         geometry::set_window_pos(hwnd, 0, 0, 0, 0, 0, 0x97, 0);
     }
-    if let Some((b, n)) = listed(hwnd, nt_types::window::relation::OWNED) {
-        for i in 0..n {
-            DestroyWindow(ptr::read_u64(b.addr() + 8 * i));
+    if let Some((_b, list)) = listed(hwnd, nt_types::window::relation::OWNED) {
+        for h in list.iter() {
+            DestroyWindow(h);
         }
     }
     // Activation leaves the window before its WM_DESTROY (M9 Task 26, run

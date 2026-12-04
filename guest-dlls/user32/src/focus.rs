@@ -4,7 +4,7 @@
 //! window's thread, as Windows' kernel sends them.
 
 use crate::imports::HeapBlock;
-use crate::ptr::GuestPtr;
+use crate::ptr::{GuestPtr, GuestSlice};
 use crate::{Record, SendMessageW, call, call_e, ptr};
 use guest_common::field;
 use nt_types::abi::{CbtActivateStruct, FlashWInfo, Point, Rect, WindowInfo, WindowPos};
@@ -379,8 +379,9 @@ pub extern "system" fn GetDlgCtrlID(hwnd: u64) -> i32 {
     call(op::QUERY, &[hwnd, nt_types::window::query::CONTROL_ID]) as i32
 }
 
-/// A snapshot of windows from `selector` (TOP_LEVEL or CHILDREN).
-fn snapshot(hwnd: u64, selector: u64, thread: u64) -> Option<(HeapBlock, usize)> {
+/// A snapshot of windows from `selector` (TOP_LEVEL or CHILDREN): the
+/// block the host wrote them into and its handles (D694).
+fn snapshot(hwnd: u64, selector: u64, thread: u64) -> Option<(HeapBlock, GuestSlice<u64>)> {
     let args = |out: u64, cap: u64| {
         if selector == rel::CHILDREN { [hwnd, selector, out, cap, 0] } else { [hwnd, selector, thread, out, cap] }
     };
@@ -391,14 +392,14 @@ fn snapshot(hwnd: u64, selector: u64, thread: u64) -> Option<(HeapBlock, usize)>
     }
     let b = crate::proc::buf(8 * n.max(1))?;
     let (m, _) = call_e(op::RELATION, &args(b.addr(), n));
-    Some((b, (m.min(n)) as usize))
+    let list = GuestSlice::new(GuestPtr::new(b.addr()), m.min(n) as usize);
+    Some((b, list))
 }
 
 /// Call `proc(hwnd, lparam)` for each window of the snapshot that still
 /// exists; false when it answered FALSE.
-fn each(list: &(HeapBlock, usize), proc: u64, lparam: u64, mut also: impl FnMut(u64) -> bool) -> bool {
-    for i in 0..list.1 {
-        let h = ptr::read_u64(list.0.addr() + 8 * i as u64);
+fn each(list: &(HeapBlock, GuestSlice<u64>), proc: u64, lparam: u64, mut also: impl FnMut(u64) -> bool) -> bool {
+    for h in list.1.iter() {
         if crate::state::IsWindow(h) == 0 {
             continue;
         }

@@ -54,18 +54,18 @@ const STRING_INDEXES: [u32; 4] = [0x1, 0x8, 0x200, 0x800];
 
 /// One bridge call: the value and the Win32 error (0 for none).
 fn bridge(selector: u64, args: &[u64]) -> (u64, u32) {
-    let mut slots = [0u64; 12];
-    slots[0] = selector;
-    slots[1..1 + args.len()].copy_from_slice(args);
-    let mut result = [0u64; 2];
+    let mut request = op::WindowCall::default();
+    request.args[0] = selector;
+    request.args[1..1 + args.len()].copy_from_slice(args);
+    let mut result = op::WindowResult::default();
     let status = ptr::gate_call(&RawCall::new(
         Sysno::MinwineWindow,
-        &[u64::from(op::IMM), slots.as_ptr() as u64, result.as_mut_ptr() as u64],
+        &[u64::from(op::IMM), ptr::addr_of(&mut request), ptr::addr_of(&mut result)],
     ));
     if status != nt_types::NtStatus::SUCCESS {
         return (0, 998);
     }
-    (result[0], result[1] as u32)
+    (result.value, result.error)
 }
 
 /// Free a context's INPUTCONTEXT block the host hands back (1 or 0: none

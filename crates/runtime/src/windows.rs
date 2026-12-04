@@ -14,7 +14,7 @@ use crate::{
     vm::Host,
 };
 use gateway::Completion;
-use guest_mem::GuestMemoryExt;
+use guest_mem::{GuestMemoryExt, Plain};
 use keyboard::translate::{WM_CHAR, WM_KEYDOWN, WM_SYSCHAR};
 use nt_layer::{
     CallCtx,
@@ -24,7 +24,7 @@ use nt_layer::{
 };
 use nt_types::{
     Handle, NtStatus,
-    window::{self as op, private, record as rec, send as sf},
+    window::{self as op, WindowResult, private, record as rec, send as sf},
 };
 use platform::{
     service::Command,
@@ -2476,7 +2476,7 @@ impl<H: Host> Runtime<H> {
 
     pub(crate) fn window_request(&self, r: nt_abi::window::Request) -> GateResult {
         // Guarded output validation precedes every operation and callback.
-        let mut old = [0u8; 16];
+        let mut old = [0u8; <WindowResult as Plain>::SIZE];
         if let Err(e) = self.mem.read(r.output.addr(), &mut old) {
             return status(e.into());
         }
@@ -2490,10 +2490,7 @@ impl<H: Host> Runtime<H> {
         };
         // A foreground DirectInput device follows the foreground (D463).
         self.dinput_after_window_call();
-        let mut b = [0; 16];
-        b[..8].copy_from_slice(&value.to_le_bytes());
-        b[8..12].copy_from_slice(&error.to_le_bytes());
-        match self.mem.write(r.output.addr(), &b) {
+        match self.mem.write_pod(r.output, &WindowResult { value, error, reserved: 0 }) {
             Ok(()) => status(NtStatus::SUCCESS),
             Err(e) => status(e.into()),
         }

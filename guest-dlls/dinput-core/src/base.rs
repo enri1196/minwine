@@ -113,20 +113,20 @@ pub fn touch(addr: u64, len: u64) {
 /// Window-bridge operation 113 (`docs/abi.md` "M9 DirectInput"): the
 /// answer (HRESULT low, count or id high), or the bridge's Win32 error.
 pub fn call(args: &[u64]) -> Result<u64, u32> {
-    let mut slots = [0u64; 12];
-    for (s, a) in slots.iter_mut().zip(args) {
+    let mut request = op::WindowCall::default();
+    for (s, a) in request.args.iter_mut().zip(args) {
         *s = *a;
     }
-    let mut result = [0u64; 2];
+    let mut result = op::WindowResult::default();
     let status = ptr::gate_call(&RawCall::new(
         Sysno::MinwineWindow,
-        &[u64::from(op::DINPUT), slots.as_ptr() as u64, result.as_mut_ptr() as u64],
+        &[u64::from(op::DINPUT), ptr::addr_of(&mut request), ptr::addr_of(&mut result)],
     ));
     if status != NtStatus::SUCCESS {
         return Err(u32::MAX);
     }
-    match result[1] as u32 {
-        0 => Ok(result[0]),
+    match result.error {
+        0 => Ok(result.value),
         e => Err(e),
     }
 }

@@ -268,9 +268,9 @@ pub unsafe trait Pod: Copy {}
 macro_rules! pod {
     ($($t:ty),* $(,)?) => { $(
         // SAFETY: a primitive integer or float, or an `nt_types::abi`,
-        // `nt_types::console` or `crt::abi` `#[repr(C)]` struct whose
-        // fields are integers, `BuffPtr`s (a `u64`), structs of this list,
-        // or arrays of these:
+        // `nt_types::console`, `nt_types::window` or `crt::abi`
+        // `#[repr(C)]` struct whose fields are integers, `BuffPtr`s (a
+        // `u64`), structs of this list, or arrays of these:
         // every bit pattern of each field is valid, and its padding is part
         // of no field.
         unsafe impl Pod for $t {}
@@ -483,6 +483,8 @@ pod!(
     crt::abi::ThreadExceptionBlock,
     crt::abi::ConsolidationParams,
     crt::abi::CatchRecord,
+    // The window bridge's shared layouts (D694).
+    nt_types::window::PropEntry,
 );
 
 // SAFETY: an array of `Pod` values is `Pod`.

@@ -5,21 +5,20 @@
 //! facade's engine thread and are the `m9_xaudio2` case's.
 use super::*;
 use ::xaudio2::hr::{E_NOTIMPL, S_OK, XAUDIO2_E_INVALID_CALL};
-use nt_types::window::{self as op, xaudio2 as sel};
+use guest_mem::GuestPtr;
+use nt_types::window::{self as op, WindowCall, WindowResult, xaudio2 as sel};
 
 /// The bridge's HRESULT and high half.
 fn x(t: &T, args: &[u64]) -> (u32, u32) {
     let at = t.page + 0x400;
     let out = t.page + 0x500;
-    let mut b = [0; 96];
-    for (i, v) in args.iter().enumerate() {
-        b[i * 8..i * 8 + 8].copy_from_slice(&v.to_le_bytes());
-    }
-    t.mem.write(at, &b).unwrap();
+    let mut call = WindowCall::default();
+    call.args[..args.len()].copy_from_slice(args);
+    t.mem.write_pod(GuestPtr::new(at), &call).unwrap();
     assert_eq!(t.status(RawCall::new(Sysno::MinwineWindow, &[u64::from(op::XAUDIO2), at, out])), NtStatus::SUCCESS);
-    assert_eq!(t.mem.read_u32(out + 8).unwrap(), 0, "no Win32 error");
-    let v = t.mem.read_u64(out).unwrap();
-    (v as u32, (v >> 32) as u32)
+    let r = t.mem.read_pod(GuestPtr::<WindowResult>::new(out)).unwrap();
+    assert_eq!(r.error, 0, "no Win32 error");
+    (r.value as u32, (r.value >> 32) as u32)
 }
 
 #[test]

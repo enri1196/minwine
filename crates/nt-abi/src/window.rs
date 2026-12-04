@@ -1,24 +1,21 @@
 //! Fixed private bridge copy; Win32 pointer arguments are consumed by the adapter.
-use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr};
+use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr, Plain};
+use nt_types::window::{WindowCall, WindowResult};
 use nt_types::{NtStatus, window as wire};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
     pub operation: u32,
     pub args: [u64; 12],
-    pub output: GuestPtr<u8>,
+    pub output: GuestPtr<WindowResult>,
 }
 pub fn decode(mem: &dyn GuestMemory, a: &[u64; 16]) -> Result<Request, NtStatus> {
     let operation = u32::try_from(a[0]).map_err(|_| NtStatus::INVALID_PARAMETER)?;
     if !(wire::REGISTER..=wire::LAST).contains(&operation) {
         return Err(NtStatus::NOT_IMPLEMENTED);
     }
-    a[1].checked_add(wire::ARG_BYTES as u64).ok_or(NtStatus::ACCESS_VIOLATION)?;
-    a[2].checked_add(wire::RESULT_BYTES as u64).ok_or(NtStatus::ACCESS_VIOLATION)?;
-    let b = mem.read_vec(a[1], wire::ARG_BYTES)?;
-    let mut args = [0; 12];
-    for (dst, &src) in args.iter_mut().zip(b.as_chunks::<8>().0) {
-        *dst = u64::from_le_bytes(src);
-    }
+    a[1].checked_add(WindowCall::SIZE as u64).ok_or(NtStatus::ACCESS_VIOLATION)?;
+    a[2].checked_add(WindowResult::SIZE as u64).ok_or(NtStatus::ACCESS_VIOLATION)?;
+    let WindowCall { args } = mem.read_pod(GuestPtr::<WindowCall>::new(a[1]))?;
     Ok(Request { operation, args, output: crate::out_ptr(a[2], 8)? })
 }
 #[cfg(test)]

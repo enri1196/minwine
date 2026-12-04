@@ -603,9 +603,8 @@ const SW_PARENTOPENING: u64 = 3;
 /// The visible windows `hwnd` owns hide with it (D366).
 fn owned_hide(hwnd: u64) {
     use nt_types::window::relation as rel;
-    let Some((b, n)) = crate::listed(hwnd, rel::OWNED) else { return };
-    for i in 0..n {
-        let o = ptr::read_u64(b.addr() + 8 * i);
+    let Some((_b, list)) = crate::listed(hwnd, rel::OWNED) else { return };
+    for o in list.iter() {
         if crate::state::IsWindowVisible(o) == 0 {
             continue;
         }
@@ -619,9 +618,8 @@ fn owned_hide(hwnd: u64) {
 /// The windows its minimize hid show again (D366).
 fn owned_show(hwnd: u64) {
     use nt_types::window::relation as rel;
-    let Some((b, n)) = crate::listed(hwnd, rel::OWNED) else { return };
-    for i in 0..n {
-        let o = ptr::read_u64(b.addr() + 8 * i);
+    let Some((_b, list)) = crate::listed(hwnd, rel::OWNED) else { return };
+    for o in list.iter() {
         if call_e(op::RELATION, &[o, rel::OWNER_HIDDEN, 2]).0 == 0 {
             continue;
         }

@@ -8,17 +8,17 @@ use nt_types::{NtStatus, RawCall, Sysno, window as op};
 
 /// One power operation: the value, or the Win32 error.
 fn call(selector: u64, arg: u64) -> Result<u64, u32> {
-    let slots = [selector, arg, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-    let mut result = [0u64; 2];
+    let mut request = op::WindowCall { args: [selector, arg, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] };
+    let mut result = op::WindowResult::default();
     let status = ptr::gate_call(&RawCall::new(
         Sysno::MinwineWindow,
-        &[u64::from(op::POWER), slots.as_ptr() as u64, result.as_mut_ptr() as u64],
+        &[u64::from(op::POWER), ptr::addr_of(&mut request), ptr::addr_of(&mut result)],
     ));
     if status != NtStatus::SUCCESS {
         return Err(998);
     }
-    match result[1] as u32 {
-        0 => Ok(result[0]),
+    match result.error {
+        0 => Ok(result.value),
         e => Err(e),
     }
 }

@@ -202,7 +202,7 @@ fn raw_allocation(rel: &str, code: &str) -> Option<String> {
 
 /// D688 rule 13: the files where a computed-address access is an error. A
 /// file joins when its area's unit removes its last one.
-const COMPUTED_ADDRESS_DENIED: [&str; 111] = [
+const COMPUTED_ADDRESS_DENIED: [&str; 116] = [
     // Unit U1: the public `lconv` through `GuestPtr<Lconv>`.
     "guest-dlls/guest-common/src/locale.rs",
     // §D unit 1: ntdll strings and conversions through `GuestPtr`/`GuestSlice`.
@@ -376,6 +376,14 @@ const COMPUTED_ADDRESS_DENIED: [&str; 111] = [
     "guest-dlls/user32/src/keyboard.rs",
     // §A unit 7: user32's hook forward block typed (`HookForward`).
     "guest-dlls/user32/src/hooks.rs",
+    // §A unit 8 with §I unit 5 (D694): the window bridge's envelope,
+    // property entries and window lists typed on both sides; user32's
+    // HDWP and SetWindowPos arguments (unit 7) in geometry.rs.
+    "crates/nt-abi/src/window.rs",
+    "guest-dlls/user32/src/focus.rs",
+    "guest-dlls/user32/src/geometry.rs",
+    "guest-dlls/user32/src/lib.rs",
+    "guest-dlls/user32/src/props.rs",
 ];
 
 /// The accessors of D688 rule 13 (guest-common's `ptr.rs`, guest-mem's

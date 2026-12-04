@@ -1432,12 +1432,26 @@ pub mod prop {
     pub const SET: u64 = 1;
     /// RemoveProp: the value removed.
     pub const REMOVE: u64 = 2;
-    /// `[out*, capacity]` (name unused): the properties, newest first, 16
-    /// bytes each (atom, value); the value is how many there are.
+    /// `[out*, capacity]` (name unused): the properties, newest first, a
+    /// [`super::PropEntry`] each; the value is how many there are.
     pub const LIST: u64 = 3;
     /// `[buffer*, capacity]` (name: a string atom): the atom's name with a
     /// NUL, at most `capacity` units; the value is its length.
     pub const ATOM_NAME: u64 = 4;
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// One property of [`prop::LIST`]'s list (D694). Written by runtime
+    /// `focus.rs` `prop_op`; read by user32 `props.rs` `enum_props`.
+    /// Before: 16 bytes at `16 * i` (atom), `16 * i + 8` (value).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PropEntry {
+        /// The name's `ATOM`, zero-extended.
+        pub atom: u64 = 0,
+        pub value: u64 = 8,
+    }
 }
 
 /// [`TEXT`] selectors. The text is UTF-16; user32 converts for ANSI.
@@ -1578,8 +1592,39 @@ pub mod private {
     /// The first private message number.
     pub const FIRST: u32 = 0x7FFF_0000;
 }
-pub const ARG_BYTES: usize = 96;
-pub const RESULT_BYTES: usize = 16;
+
+crate::abi_struct! {
+    #[layout(size = 96, no_padding, plain)]
+    /// The call's arguments (D694): twelve slots, those an operation does
+    /// not use zero. Written on its stack by each guest DLL's bridge
+    /// wrapper (user32, gdi32, shcore, imm32, kernelbase `power.rs`,
+    /// xinput1_4, dinput-core, mmdevapi, xaudio2_9); read once by nt-abi
+    /// `window.rs` `decode`. Before: `ARG_BYTES` (96) and a `[u64; 12]` in
+    /// each wrapper.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct WindowCall {
+        pub args: [u64; 12] = 0,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// The call's result (D694). Written whole by runtime `windows.rs`
+    /// `window_request`; read by the wrappers that wrote the
+    /// [`WindowCall`]. Before: `RESULT_BYTES` (16) and a `[u64; 2]` in
+    /// each wrapper.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct WindowResult {
+        /// The operation's value.
+        pub value: u64 = 0,
+        /// A Win32 error; 0 leaves the last error as it is.
+        pub error: u32 = 8,
+        /// Always 0.
+        pub reserved: u32 = 12,
+    }
+}
 
 /// The record user32 passes for answers with more than one value: eight
 /// little-endian u64 slots.

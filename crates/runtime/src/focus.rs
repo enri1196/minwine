@@ -12,7 +12,7 @@ use crate::{Runtime, dispatch::lock, geometry::DESKTOP_HWND, vm::Host};
 use guest_mem::GuestMemoryExt;
 use nt_layer::focus::{Foreground, Step};
 use nt_layer::windows::Desktop;
-use nt_types::window::{self as op, focus as sel, private, prop, record as rec, relation as rel};
+use nt_types::window::{self as op, PropEntry, focus as sel, private, prop, record as rec, relation as rel};
 use platform::video::Command as Video;
 
 type R = std::result::Result<u64, u32>;
@@ -425,7 +425,8 @@ impl<H: Host> Runtime<H> {
                     }
                 };
                 let n = list.len().min(cap as usize);
-                let b: Vec<u8> = list[..n].iter().flat_map(|h| h.to_le_bytes()).collect();
+                // `u64` handles (D694): the guest reads a `GuestSlice<u64>`.
+                let b: Vec<u8> = list[..n].iter().flat_map(guest_mem::to_bytes).collect();
                 if n > 0 {
                     self.mem.write(out, &b).map_err(|_| BAD_POINTER)?;
                 }
@@ -634,7 +635,7 @@ impl<H: Host> Runtime<H> {
                 let n = list.len().min(a[4] as usize);
                 let b: Vec<u8> = list[..n]
                     .iter()
-                    .flat_map(|(x, v)| u64::from(*x).to_le_bytes().into_iter().chain(v.to_le_bytes()))
+                    .flat_map(|&(atom, value)| guest_mem::to_bytes(&PropEntry { atom: u64::from(atom), value }))
                     .collect();
                 if n > 0 {
                     self.mem.write(a[3], &b).map_err(|_| BAD_POINTER)?;

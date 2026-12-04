@@ -1,19 +1,21 @@
 //! M9 Task 31 (D469, D475): window-bridge operation 114, AUDIO, through
 //! the gate's decoding, with no platform: the audio part is unavailable.
 use super::*;
-use nt_types::window::{self as op, audio as au};
+use guest_mem::GuestPtr;
+use nt_types::window::{self as op, WindowCall, WindowResult, audio as au};
 
 /// The bridge's value and Win32 error for operation `operation`.
 fn bridge(t: &T, operation: u32, args: &[u64]) -> Result<(u64, u32), NtStatus> {
     let at = t.page + 0x400;
     let out = t.page + 0x500;
-    let mut b = [0; 96];
-    for (i, v) in args.iter().enumerate() {
-        b[i * 8..i * 8 + 8].copy_from_slice(&v.to_le_bytes());
-    }
-    t.mem.write(at, &b).unwrap();
+    let mut call = WindowCall::default();
+    call.args[..args.len()].copy_from_slice(args);
+    t.mem.write_pod(GuestPtr::new(at), &call).unwrap();
     match t.status(RawCall::new(Sysno::MinwineWindow, &[u64::from(operation), at, out])) {
-        NtStatus::SUCCESS => Ok((t.mem.read_u64(out).unwrap(), t.mem.read_u32(out + 8).unwrap())),
+        NtStatus::SUCCESS => {
+            let r = t.mem.read_pod(GuestPtr::<WindowResult>::new(out)).unwrap();
+            Ok((r.value, r.error))
+        }
         s => Err(s),
     }
 }

@@ -1,6 +1,7 @@
 //! End-to-end private bridge with deterministic SDL and guest callback doubles.
 use super::*;
-use nt_types::window as op;
+use guest_mem::GuestPtr;
+use nt_types::window::{self as op, WindowCall, WindowResult};
 use platform::{
     service::{Backend, Owner},
     video::Command as Video,
@@ -42,13 +43,12 @@ impl GuestCaller for NoProc {
 fn win(t: &T, operation: u32, args: &[u64]) -> (u64, u32) {
     let at = t.page + 0x400;
     let out = t.page + 0x500;
-    let mut b = [0; 96];
-    for (i, v) in args.iter().enumerate() {
-        b[i * 8..i * 8 + 8].copy_from_slice(&v.to_le_bytes());
-    }
-    t.mem.write(at, &b).unwrap();
+    let mut call = WindowCall::default();
+    call.args[..args.len()].copy_from_slice(args);
+    t.mem.write_pod(GuestPtr::new(at), &call).unwrap();
     assert_eq!(t.status(RawCall::new(Sysno::MinwineWindow, &[u64::from(operation), at, out])), NtStatus::SUCCESS);
-    (t.mem.read_u64(out).unwrap(), t.mem.read_u32(out + 8).unwrap())
+    let r = t.mem.read_pod(GuestPtr::<WindowResult>::new(out)).unwrap();
+    (r.value, r.error)
 }
 fn record(t: &T, at: u64) -> [u64; 8] {
     let mut r = [0; 8];

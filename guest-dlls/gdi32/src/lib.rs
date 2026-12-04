@@ -21,17 +21,17 @@ guest_common::dll_entry!();
 
 /// One bridge call: the value and the Win32 error (0 for none).
 fn call_e(operation: u32, args: &[u64]) -> (u64, u32) {
-    let mut slots = [0u64; 12];
-    slots[..args.len()].copy_from_slice(args);
-    let mut result = [0u64; 2];
+    let mut request = op::WindowCall::default();
+    request.args[..args.len()].copy_from_slice(args);
+    let mut result = op::WindowResult::default();
     let status = ptr::gate_call(&RawCall::new(
         Sysno::MinwineWindow,
-        &[u64::from(operation), slots.as_ptr() as u64, result.as_mut_ptr() as u64],
+        &[u64::from(operation), ptr::addr_of(&mut request), ptr::addr_of(&mut result)],
     ));
     if status != nt_types::NtStatus::SUCCESS {
         return (0, 998);
     }
-    (result[0], result[1] as u32)
+    (result.value, result.error)
 }
 
 /// One bridge call; an error becomes the thread's last error.

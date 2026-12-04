@@ -33,18 +33,18 @@ pub fn release(o: u64) {
 /// One operation 115 call (D550 item 5): (HRESULT, value). A refused
 /// bridge call is `E_FAIL`.
 pub fn x(selector: u64, args: &[u64]) -> (u32, u32) {
-    let mut slots = [0u64; 12];
-    slots[0] = selector;
-    slots[1..=args.len()].copy_from_slice(args);
-    let mut result = [0u64; 2];
+    let mut request = op::WindowCall::default();
+    request.args[0] = selector;
+    request.args[1..=args.len()].copy_from_slice(args);
+    let mut result = op::WindowResult::default();
     let status = ptr::gate_call(&RawCall::new(
         Sysno::MinwineWindow,
-        &[u64::from(op::XAUDIO2), slots.as_ptr() as u64, result.as_mut_ptr() as u64],
+        &[u64::from(op::XAUDIO2), ptr::addr_of(&mut request), ptr::addr_of(&mut result)],
     ));
-    if status != NtStatus::SUCCESS || result[1] != 0 {
+    if status != NtStatus::SUCCESS || result.error != 0 || result.reserved != 0 {
         return (xaudio2::hr::E_FAIL, 0);
     }
-    (result[0] as u32, (result[0] >> 32) as u32)
+    (result.value as u32, (result.value >> 32) as u32)
 }
 
 /// The HRESULT of an operation 115 call.

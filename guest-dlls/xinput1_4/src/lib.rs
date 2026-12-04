@@ -71,25 +71,25 @@ fn bad_index(index: u32) -> bool {
 /// The operation's answer: the XInput code, after the last error was set
 /// to 0 when the answer says so; or the bridge's Win32 error.
 fn call(args: &[u64]) -> Result<u32, u32> {
-    let mut slots = [0u64; 12];
-    for (s, a) in slots.iter_mut().zip(args) {
+    let mut request = op::WindowCall::default();
+    for (s, a) in request.args.iter_mut().zip(args) {
         *s = *a;
     }
-    let mut result = [0u64; 2];
+    let mut result = op::WindowResult::default();
     let status = ptr::gate_call(&RawCall::new(
         Sysno::MinwineWindow,
-        &[u64::from(op::GAMEPAD), slots.as_ptr() as u64, result.as_mut_ptr() as u64],
+        &[u64::from(op::GAMEPAD), ptr::addr_of(&mut request), ptr::addr_of(&mut result)],
     ));
     if status != NtStatus::SUCCESS {
         // No bridge: no pad (never success).
         return Ok(ERROR_DEVICE_NOT_CONNECTED);
     }
-    match result[1] as u32 {
+    match result.error {
         0 => {
-            if result[0] & sel::LAST_ERROR_ZERO != 0 {
+            if result.value & sel::LAST_ERROR_ZERO != 0 {
                 ptr::set_last_error(0);
             }
-            Ok(result[0] as u32)
+            Ok(result.value as u32)
         }
         e => Err(e),
     }
