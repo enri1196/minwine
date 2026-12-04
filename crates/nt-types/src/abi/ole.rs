@@ -1,7 +1,9 @@
 //! The OLE and OLE Automation structures (D688 rule 5): `oaidl.h`
-//! (`SAFEARRAY`, `SAFEARRAYBOUND`, `VARIANT`), `unknwn.h` (`IUnknown`'s
-//! vtable), on x64, and the 16 bytes oleaut32 keeps before a SAFEARRAY
-//! descriptor, which no header declares (D693).
+//! (`SAFEARRAY`, `SAFEARRAYBOUND`, `VARIANT`), `objidl.h` (`STGMEDIUM`,
+//! the `IDataObject` and `IRunnableObject` vtables), `oleidl.h` (the
+//! `IDropSource` and `IDropTarget` vtables) and `unknwn.h` (`IUnknown`'s),
+//! on x64, and the 16 bytes oleaut32 keeps before a SAFEARRAY descriptor,
+//! which no header declares (D693).
 //!
 //! Each size and offset is a literal from the SDK header, cross-checked
 //! against the offsets minwine's code read and wrote by hand before (named
@@ -145,6 +147,92 @@ crate::abi_struct! {
     }
 }
 
+crate::abi_struct! {
+    #[layout(size = 24, no_padding)]
+    /// `STGMEDIUM` (`objidl.h`): the medium's type, the union of its
+    /// handles, and the object to release in its place. Before: ole32
+    /// `lib.rs` `ReleaseStgMedium` (`tymed` at 0, the handle at 8,
+    /// `pUnkForRelease` at 16).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct StgMedium {
+        /// `TYMED_*`.
+        pub tymed: u32 = 0,
+        /// The hole before the union, as the program wrote it.
+        pub _pad0: u32 = 4,
+        /// The union: `hGlobal`, `lpszFileName`, `pstm`, `pstg` or a GDI
+        /// handle, as `tymed` says.
+        pub handle: u64 = 8,
+        /// `pUnkForRelease`.
+        pub unk_for_release: u64 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 40, no_padding)]
+    /// `IDropSourceVtbl` (`oleidl.h`). Before: ole32 `dragdrop.rs`'s
+    /// `QUERY_CONTINUE_DRAG` (3) and `GIVE_FEEDBACK` (4) slots.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IDropSourceVtbl {
+        pub unknown: IUnknownVtbl = 0,
+        pub query_continue_drag: u64 = 24,
+        pub give_feedback: u64 = 32,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 56, no_padding)]
+    /// `IDropTargetVtbl` (`oleidl.h`). Before: ole32 `dragdrop.rs`'s
+    /// `DRAG_ENTER` (3), `DRAG_OVER` (4), `DRAG_LEAVE` (5) and `DROP` (6)
+    /// slots.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IDropTargetVtbl {
+        pub unknown: IUnknownVtbl = 0,
+        pub drag_enter: u64 = 24,
+        pub drag_over: u64 = 32,
+        pub drag_leave: u64 = 40,
+        pub drop: u64 = 48,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 96, no_padding)]
+    /// `IDataObjectVtbl` (`objidl.h`). Before: ole32 `dragdrop.rs`'s
+    /// `QUERY_GET_DATA` (5) and `ENUM_FORMAT_ETC` (8) slots.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IDataObjectVtbl {
+        pub unknown: IUnknownVtbl = 0,
+        pub get_data: u64 = 24,
+        pub get_data_here: u64 = 32,
+        pub query_get_data: u64 = 40,
+        pub get_canonical_format_etc: u64 = 48,
+        pub set_data: u64 = 56,
+        pub enum_format_etc: u64 = 64,
+        pub d_advise: u64 = 72,
+        pub d_unadvise: u64 = 80,
+        pub enum_d_advise: u64 = 88,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 64, no_padding)]
+    /// `IRunnableObjectVtbl` (`objidl.h`). Before: ole32 `lib.rs`
+    /// `OleRun`'s slot 4 (`Run`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IRunnableObjectVtbl {
+        pub unknown: IUnknownVtbl = 0,
+        pub get_running_class: u64 = 24,
+        pub run: u64 = 32,
+        pub is_running: u64 = 40,
+        pub lock_running: u64 = 48,
+        pub set_contained_object: u64 = 56,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -177,5 +265,18 @@ mod tests {
         assert_eq!(&b[..2], &[36, 0]);
         assert_eq!(&b[8..10], &[0x22, 0x11]);
         assert_eq!(&b[16..18], &[0x44, 0x33]);
+    }
+
+    #[test]
+    fn vtable_slots_are_eight_bytes_apart_from_iunknown_s_three() {
+        // The slot numbers ole32 used before: IDropSource 3 and 4,
+        // IDropTarget 3 to 6, IDataObject 5 and 8, IRunnableObject 4.
+        let slot = |off: usize| off / 8;
+        assert_eq!(slot(core::mem::offset_of!(IDropSourceVtbl, query_continue_drag)), 3);
+        assert_eq!(slot(core::mem::offset_of!(IDropSourceVtbl, give_feedback)), 4);
+        assert_eq!(slot(core::mem::offset_of!(IDropTargetVtbl, drop)), 6);
+        assert_eq!(slot(core::mem::offset_of!(IDataObjectVtbl, query_get_data)), 5);
+        assert_eq!(slot(core::mem::offset_of!(IDataObjectVtbl, enum_format_etc)), 8);
+        assert_eq!(slot(core::mem::offset_of!(IRunnableObjectVtbl, run)), 4);
     }
 }

@@ -381,6 +381,12 @@ pod!(
     nt_types::abi::SafeArrayPrefix,
     nt_types::abi::Variant,
     nt_types::abi::IUnknownVtbl,
+    // OLE's drag and drop and STGMEDIUM (the step 7 audit's §B unit 2).
+    nt_types::abi::StgMedium,
+    nt_types::abi::IDropSourceVtbl,
+    nt_types::abi::IDropTargetVtbl,
+    nt_types::abi::IDataObjectVtbl,
+    nt_types::abi::IRunnableObjectVtbl,
     // The CRT's public structures.
     crt::abi::Iobuf,
     crt::abi::Stat64,

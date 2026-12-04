@@ -14,7 +14,9 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use com::guid::IID_IRUNNABLEOBJECT;
 use com::hr;
-use guest_common::ptr::{self, addr_of, read_u32, read_u64, write_u32};
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr, addr_of, vtbl};
+use nt_types::abi::{IRunnableObjectVtbl, IUnknownVtbl, StgMedium};
 
 use imports as k;
 
@@ -100,12 +102,12 @@ pub extern "system" fn OleUninitialize() {
 
 // ------------------------------------------------------------ OleRun, ReleaseStgMedium
 
-pub(crate) fn method(obj: u64, slot: u64) -> u64 {
-    read_u64(read_u64(obj) + 8 * slot)
+pub(crate) fn add_ref(obj: u64) {
+    ptr::call1(field!(vtbl::<IUnknownVtbl>(obj), IUnknownVtbl.add_ref).read(), obj);
 }
 
 pub(crate) fn release(obj: u64) {
-    ptr::call1(method(obj, 2), obj);
+    ptr::call1(field!(vtbl::<IUnknownVtbl>(obj), IUnknownVtbl.release).read(), obj);
 }
 
 /// `HRESULT OleRun(LPUNKNOWN pUnknown)`: `IRunnableObject::Run` when the
@@ -117,11 +119,12 @@ pub extern "system" fn OleRun(unk: u64) -> u32 {
     }
     let mut iid = IID_IRUNNABLEOBJECT;
     let mut r = 0u64;
-    let q = ptr::call3(method(unk, 0), unk, addr_of(&mut iid), addr_of(&mut r)) as u32;
+    let qi = field!(vtbl::<IUnknownVtbl>(unk), IUnknownVtbl.query_interface).read();
+    let q = ptr::call3(qi, unk, addr_of(&mut iid), addr_of(&mut r)) as u32;
     if q & 0x8000_0000 != 0 || r == 0 {
         return hr::S_OK;
     }
-    let res = ptr::call2(method(r, 4), r, 0) as u32;
+    let res = ptr::call2(field!(vtbl::<IRunnableObjectVtbl>(r), IRunnableObjectVtbl.run).read(), r, 0) as u32;
     release(r);
     res
 }
@@ -139,9 +142,10 @@ pub extern "system" fn ReleaseStgMedium(m: u64) {
     if m == 0 {
         return;
     }
-    let ty = read_u32(m);
-    let h = read_u64(m + 8);
-    let unk = read_u64(m + 16);
+    let medium = GuestPtr::<StgMedium>::new(m);
+    let ty = field!(medium, StgMedium.tymed).read();
+    let h = field!(medium, StgMedium.handle).read();
+    let unk = field!(medium, StgMedium.unk_for_release).read();
     if unk != 0 {
         release(unk);
     } else if h != 0 {
@@ -155,7 +159,7 @@ pub extern "system" fn ReleaseStgMedium(m: u64) {
             _ => {}
         }
     }
-    write_u32(m, 0);
+    field!(medium, StgMedium.tymed).write(0);
 }
 
 // ------------------------------------------------------------ drag and drop
@@ -229,7 +233,7 @@ pub extern "system" fn RegisterDragDrop(hwnd: u64, target: u64) -> u32 {
         k::SetLastError(e);
         return hr::DRAGDROP_E_ALREADYREGISTERED;
     }
-    ptr::call1(method(target, 1), target);
+    add_ref(target);
     if k::SetPropW(hwnd, prop_name(), target) == 0 {
         k::SetLastError(e);
         release(target);

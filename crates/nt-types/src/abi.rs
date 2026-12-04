@@ -58,7 +58,10 @@ pub use except::{
 };
 pub use file::{FilePipePeekBuffer, FilePipeWaitForBuffer, FileRenameInformation};
 pub use ldr::{LdrEnumResourceEntry, LdrResourceInfo};
-pub use ole::{IUnknownVtbl, SafeArray, SafeArrayBound, SafeArrayPrefix, Variant};
+pub use ole::{
+    IDataObjectVtbl, IDropSourceVtbl, IDropTargetVtbl, IRunnableObjectVtbl, IUnknownVtbl, SafeArray, SafeArrayBound,
+    SafeArrayPrefix, StgMedium, Variant,
+};
 pub use plain::Plain;
 #[doc(hidden)]
 pub use plain::field_size;
