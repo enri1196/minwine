@@ -180,10 +180,76 @@ crate::abi_struct! {
     }
 }
 
+crate::abi_struct! {
+    #[layout(size = 40, no_padding)]
+    /// `TCITEMW` (and `TCITEMA`, the same layout with an ANSI `pszText`):
+    /// TCM_INSERTITEM, TCM_SETITEM and TCM_GETITEM. After TCM_SETITEMEXTRA
+    /// the program's structure is `TCITEMHEADER` (these fields up to
+    /// `iImage`) followed by its own bytes from `lParam`'s offset on, as
+    /// many as it asked for (8 to 200 here): those are copied raw, from
+    /// `lparam`'s address. Before: comctl32 `tab.rs` `set_item` and
+    /// `get_item`, the mask at 0, the state at 4, its mask at 8, the text
+    /// at 16, its buffer's size at 24, the image at 28 and the data at 32.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TcItemW {
+        /// `mask` (`TCIF_*`).
+        pub mask: u32 = 0,
+        /// `dwState` (`TCIS_*`).
+        pub state: u32 = 4,
+        /// `dwStateMask`.
+        pub state_mask: u32 = 8,
+        /// The hole before `pszText`.
+        pub _pad0: u32 = 12,
+        /// `pszText`.
+        pub text: u64 = 16,
+        /// `cchTextMax`.
+        pub cch_text_max: i32 = 24,
+        /// `iImage`.
+        pub image: i32 = 28,
+        /// `lParam`: the first 8 bytes of the program's data.
+        pub lparam: u64 = 32,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 12, no_padding)]
+    /// `TCHITTESTINFO`: TCM_HITTEST. Before: comctl32 `tab.rs`, the point
+    /// at 0 and 4 and the flags at 8.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TcHitTestInfo {
+        pub pt: Point = 0,
+        /// `flags` (`TCHT_*`).
+        pub flags: u32 = 8,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::abi::Plain;
+
+    #[test]
+    fn a_tab_item_keeps_the_offsets_comctl32_used() {
+        let t = TcItemW {
+            mask: 1,
+            state: 2,
+            state_mask: 3,
+            text: 4,
+            cch_text_max: 5,
+            image: -1,
+            lparam: 6,
+            ..TcItemW::default()
+        };
+        let mut b = [0xAAu8; 40];
+        t.write_to(&mut b);
+        for (at, v) in [(0, 1u8), (4, 2), (8, 3), (16, 4), (24, 5), (32, 6)] {
+            assert_eq!(b[at], v);
+        }
+        assert_eq!(&b[12..16], &[0; 4]);
+        assert_eq!(&b[28..32], &[0xFF; 4]);
+    }
 
     #[test]
     fn a_tool_with_its_text_asked_for_encodes_as_comctl32_built_it() {

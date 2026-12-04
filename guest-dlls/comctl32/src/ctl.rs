@@ -351,9 +351,12 @@ pub(crate) struct ItemSlots {
 nt_types::assert_layout!(ItemSlots, size = 24, no_padding, { items: 0, len: 8, cap: 16 });
 
 /// [`Arr`] typed: a growable array of `T`s whose [`ItemSlots`] are in a
-/// block, with [`Arr`]'s layout and growth (zeroed items blocks of
-/// `size_of::<T>()` times 8, 16, 32, ... items), so a control's items move
-/// onto it without changing a block or an items block.
+/// block, with [`Arr`]'s layout and growth (zeroed items blocks of the
+/// stride times 8, 16, 32, ... items), so a control's items move onto it
+/// without changing a block or an items block. The stride is
+/// `size_of::<T>()`, plus the bytes a store's items carry after their `T`
+/// ([`with_tail`](Self::with_tail): the tab control's program data, whose
+/// size TCM_SETITEMEXTRA sets at run time).
 ///
 /// The items block is comctl32's own process-heap block, whose address no
 /// program is given. Like the block it is reached through `GuestPtr` and
@@ -363,6 +366,8 @@ nt_types::assert_layout!(ItemSlots, size = 24, no_padding, { items: 0, len: 8, c
 /// and would be borrowed there.
 pub(crate) struct Items<T> {
     slots: GuestPtr<ItemSlots>,
+    /// The bytes each item carries after its `T` (0 for most stores).
+    tail: u64,
     _t: PhantomData<fn() -> T>,
 }
 
@@ -381,7 +386,13 @@ impl<T> Copy for Items<T> {}
 impl<T: Pod> Items<T> {
     /// The store at `slots` (a typed block's field).
     pub(crate) fn new(slots: GuestPtr<ItemSlots>) -> Items<T> {
-        Items { slots, _t: PhantomData }
+        Items::with_tail(slots, 0)
+    }
+
+    /// The store at `slots` whose items each carry `tail` bytes after
+    /// their `T` ([`tail`](Self::tail)), copied raw.
+    pub(crate) fn with_tail(slots: GuestPtr<ItemSlots>, tail: u64) -> Items<T> {
+        Items { slots, tail, _t: PhantomData }
     }
 
     /// The store in slots `slot` to `slot + 2` of block `b` (an [`Arr`]'s
@@ -404,6 +415,11 @@ impl<T: Pod> Items<T> {
 
     const SIZE: u64 = size_of::<T>() as u64;
 
+    /// One item's bytes: its `T` and its tail.
+    fn stride(self) -> u64 {
+        Self::SIZE + self.tail
+    }
+
     pub(crate) fn len(self) -> usize {
         self.count().read() as usize
     }
@@ -411,7 +427,12 @@ impl<T: Pod> Items<T> {
     /// Item `i` (below [`len`](Self::len); the caller checks, as with
     /// [`Arr::at`]).
     pub(crate) fn at(self, i: usize) -> GuestPtr<T> {
-        GuestPtr::<T>::new(self.items().read()).add(i)
+        GuestPtr::<T>::new(self.items().read() + self.stride() * i as u64)
+    }
+
+    /// The bytes item `i` carries after its `T` (as [`at`](Self::at)).
+    pub(crate) fn tail(self, i: usize) -> GuestPtr<u8> {
+        self.at(i).add(1).cast()
     }
 
     /// Item `i` copied out; `None` past the end.
@@ -427,17 +448,17 @@ impl<T: Pod> Items<T> {
         let cap = self.cap().read() as usize;
         if n == cap {
             let new_cap = (cap * 2).max(8);
-            let items = HeapBlock::new_zeroed(Self::SIZE * new_cap as u64)?;
+            let items = HeapBlock::new_zeroed(self.stride() * new_cap as u64)?;
             if let Some(old) = HeapBlock::from_raw(self.items().read()) {
-                ptr::copy(items.addr(), old.addr(), Self::SIZE * n as u64);
+                ptr::copy(items.addr(), old.addr(), self.stride() * n as u64);
             }
             // The block's slots own the items until `clear`.
             self.items().write(items.into_raw());
             self.cap().write(new_cap as u64);
         }
         let at = self.at(i);
-        ptr::copy(at.add(1).addr(), at.addr(), Self::SIZE * (n - i) as u64);
-        ptr::fill(at.addr(), Self::SIZE, 0);
+        ptr::copy(self.at(i + 1).addr(), at.addr(), self.stride() * (n - i) as u64);
+        ptr::fill(at.addr(), self.stride(), 0);
         self.count().write(n as u64 + 1);
         Some(at)
     }
@@ -449,7 +470,7 @@ impl<T: Pod> Items<T> {
             return;
         }
         let at = self.at(i);
-        ptr::copy(at.addr(), at.add(1).addr(), Self::SIZE * (n - i - 1) as u64);
+        ptr::copy(at.addr(), self.at(i + 1).addr(), self.stride() * (n - i - 1) as u64);
         self.count().write(n as u64 - 1);
     }
 
@@ -468,12 +489,17 @@ impl<T: Pod> Items<T> {
             return;
         }
         let item = self.at(from).read();
+        // The tail as `Arr::shift` moves an item's bytes, up to 256.
+        let mut tail = [0u8; 256];
+        let tail = &mut tail[..(self.tail as usize).min(256)];
+        ptr::read_bytes_into(self.tail(from), tail);
         if from < to {
-            ptr::copy(self.at(from).addr(), self.at(from + 1).addr(), Self::SIZE * (to - from) as u64);
+            ptr::copy(self.at(from).addr(), self.at(from + 1).addr(), self.stride() * (to - from) as u64);
         } else {
-            ptr::copy(self.at(to + 1).addr(), self.at(to).addr(), Self::SIZE * (from - to) as u64);
+            ptr::copy(self.at(to + 1).addr(), self.at(to).addr(), self.stride() * (from - to) as u64);
         }
         self.at(to).write(item);
+        ptr::write_bytes(self.tail(to), tail);
     }
 }
 

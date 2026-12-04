@@ -407,6 +407,9 @@ pod!(
     nt_types::abi::NmTtDispInfoA,
     nt_types::abi::TtHitTestInfoW,
     nt_types::abi::TtGetTitle,
+    // The tab control's (the step 7 audit's §B unit 10).
+    nt_types::abi::TcItemW,
+    nt_types::abi::TcHitTestInfo,
     // The CRT's public structures.
     crt::abi::Iobuf,
     crt::abi::Stat64,
