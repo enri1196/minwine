@@ -234,6 +234,21 @@ written first.
    `unsafe` only in each DLL's `ptr.rs`. The next units are part 1's §5
    step 2 (ntdll, then kernelbase) with part 2's pairs.
 
+   **Progress (2026-12-04): ntdll's units are in** (audit §D units 1 to
+   12, with part 2's §G unit 1 for the PE headers), under three new D
+   entries: D689 (activation contexts and thread start, with its own
+   plan), D690 (the vcruntime thread block, consolidation parameters and
+   catch records, amending D168) and D691 (the thread pool's shared
+   object, amending D268). The audit's §D "Done" note lists each unit's
+   commits and what is left: the TEB, PEB and KUSD reads wait for part 2's
+   §I unit 6 structs, and the exception frame for §I unit 9. A guest
+   hot path reaches `unsafe` through a typed wrapper in its DLL's
+   `ptr.rs` (ntdll's frame, context-object and pool-block `from_raw`, the
+   held blob view) or an owner view in guest-common's `heap.rs`
+   (`HeapCopy`, `VirtualRegion::as_mut_bytes`). `computed-address`
+   findings went from 3,671 to 2,967, and 33 files are on the deny list.
+   Next: kernelbase and kernel32 (§C units 2 to 11) with part 2's pairs.
+
 Steps 2 to 4 are small and unblock everything else. Step 7 is most of the
 effort.
 

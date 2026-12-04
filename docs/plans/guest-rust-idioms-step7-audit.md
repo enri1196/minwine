@@ -1030,6 +1030,38 @@ Each unit is one commit. The site counts include the layout-module uses that bec
     - Files: path.rs (`Scratch` becomes `Vec<u16, ProcessHeap>`), env.rs:173 (the `VirtualRegion` view).
     - Cases: `ntdll_rtl`, `k32_more`, `crt_closure_putenv_os`, `m9_createprocess`.
 
+**Done (2026-12-04): units 1 to 12.** One commit per unit unless named:
+1 `2ad98b94`; 2 `7235dc42` (with part 2's §G unit 1, the PE header view
+in `pe_core::image`); 3 `50b10a25`; 4 D689 and `eb3d425a` to `bc2e17f3`
+(its own plan); 5 `e5b0f652`; 6 `61372aa3`; 7 `62fa9c09`, `a0fd6007`,
+`2177b1cf`; 8 `14d50490` (coverage) and `422311c6`; 9 D690 and
+`957dee08`; 10 D691 and `b4cb559a`, `07539a8b`, `1212d2ba`; 11
+`43aa4f47`; 12 `a198abf7` (ntdll's callers only: 38 `bytes_mut` and 13
+`u16_slice_mut` calls remain in other groups, for §C U16). What is left:
+- **TEB, PEB and KUSD reads** in ntdll (`process.rs`, `sync.rs`,
+  `heap.rs`, `except.rs`, `env.rs`, `actctx.rs`, `thread.rs`,
+  `critsec.rs`) wait for the `Teb`, `Peb`, `RtlUserProcessParameters` and
+  `KuserSharedData` structs (part 2's §I unit 6 and 8); those files are
+  not on `check-lints`' deny list yet.
+- **Part 2's §I unit 9** keeps `KiUserExceptionDispatcher`'s 0x4F0/0x590
+  and the machine frame's +0x18 (`exception_frame`, `machine_frame`), and
+  the `context`, `exception_record` and `xmm_save_area` layout modules
+  (sys, kernelbase, user32, combase use them; their flag values stay).
+- **Duplicates for other units:** the registry `KEY_*` fixed parts
+  (nt-layer's writer; kernelbase `registry.rs` and bcrypt `config.rs`,
+  `lib.rs` readers: §C U8 with §H); `MEMORY_BASIC_INFORMATION` (runtime
+  `local.rs`, kernelbase `memory.rs`); `OSVERSIONINFOEXW` (kernelbase
+  `version.rs`, §C U6); msvcrt's heap-stream `FILE` offset 48 (group E);
+  `RUNTIME_FUNCTION` read as `[u32; 3]` until §G unit 3.
+- **Paths no case runs, migrated as plain fields:** the cleanup group's
+  cancel callback (`TpObject.cancel_callback`), and kernelbase's
+  `RegisteredWait.free_after` (a wait unregistered from its own
+  callback). A check would have pinned minwine's own, unobserved rule.
+- **Checks added for coverage**, each labelled as SDK/phnt layout and not
+  a native observation: `teb_peb` 32 (PEB TLS bitmaps, re-recorded under
+  Wine 11.23), `ntdll_selfcheck` (critical-section fields, TEB active
+  frames), `m7_selfcheck` (context pointers, dynamic function tables).
+
 ### Surprises and questions
 - **`DYNAMIC_FUNCTION_TABLE` tail.** functable.rs puts minwine's `MAXIMUM_ENTRY_COUNT` at 0x70, "after TreeNode (0x58, 24 bytes)". As I recall, phnt's Windows 10+ struct has both `TreeNodeMin` and `TreeNodeMax` (24 B each, so 0x58 + 48 = 0x88). In that case minwine's tail overlaps `TreeNodeMax`, which a program walking `RtlGetFunctionTableListHead` could read. Check this against phnt before writing the abi struct.
 - **Activation context frame.** `fr::COOKIE` stores a u64 cookie at 0x10, where `RTL_ACTIVATION_CONTEXT_STACK_FRAME` has `ULONG Flags`. A program walking the TEB activation stack sees the cookie as its flags. Also, `PEB.ActivationContextData` holds minwine's `mwAC` blob, not Windows' `ACTIVATION_CONTEXT_DATA` (D313, by design). It cannot become a Windows struct.
