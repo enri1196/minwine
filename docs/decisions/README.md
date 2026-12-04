@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-682 entries: 671 active, 11 superseded.
+683 entries: 672 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -707,5 +707,6 @@ is in `claude.md`, section "Decisions".
 | D692 | Typed guest memory for the console call's request and reply blocks: their writers and readers | active | M9 | — | — | [D692-typed-guest-memory-for-the-console-call-s-request-and-reply-blocks-their-writers-and-readers.md](D692-typed-guest-memory-for-the-console-call-s-request-and-reply-blocks-their-writers-and-readers.md) |
 | D693 | Typed guest memory for oleaut32: the SAFEARRAY prefix, the BSTR header and COM vtables by name (amends D321) | active | M9 | — | — | [D693-typed-guest-memory-for-oleaut32-the-safearray-prefix-the-bstr-header-and-com-vtables-by-name.md](D693-typed-guest-memory-for-oleaut32-the-safearray-prefix-the-bstr-header-and-com-vtables-by-name.md) |
 | D694 | Typed guest memory for the window bridge: the call envelope, the result, the record, property entries and window lists | active | M9 | — | — | [D694-typed-guest-memory-for-the-window-bridge-the-call-envelope-the-result-the-record-property-entries-and-window-lists.md](D694-typed-guest-memory-for-the-window-bridge-the-call-envelope-the-result-the-record-property-entries-and-window-lists.md) |
+| D695 | Typed guest memory for the font enumeration record: its writers and readers | active | M9 | — | — | [D695-typed-guest-memory-for-the-font-enumeration-record-its-writers-and-readers.md](D695-typed-guest-memory-for-the-font-enumeration-record-its-writers-and-readers.md) |
 
 <!-- index:end -->
