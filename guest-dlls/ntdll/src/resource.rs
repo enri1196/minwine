@@ -25,23 +25,27 @@
 //! - **The `LdrRes*` helpers** have phnt's declarations (D666 item 6) and
 //!   r2's behaviour on the generated image (`ldrres-gen-*`).
 
+use core::mem::offset_of;
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use guest_common::field;
 use nt_types::NtStatus;
-use nt_types::abi::{IoStatusBlock, UnicodeString};
+use nt_types::abi::{IoStatusBlock, LdrEnumResourceEntry, LdrResourceInfo, UnicodeString};
 use nt_types::file::{access, options, share};
 use nt_types::layout::ldr_data_table_entry as le;
 use rtl::mui::{self, Config, Key, Step};
 use rtl::uilang;
 
 use pe_core::image::{
-    Format, IMAGE_DIRECTORY_ENTRY_RESOURCE, IMAGE_DOS_SIGNATURE, IMAGE_NT_SIGNATURE, ImageDataDirectory,
-    ImageDosHeader, ImageHeaders, ImageSectionHeader, Infallibly, OPTIONAL_HEADER,
+    Format, IMAGE_DIRECTORY_ENTRY_RESOURCE, IMAGE_DOS_SIGNATURE, IMAGE_NT_SIGNATURE, IMAGE_RESOURCE_DATA_IS_DIRECTORY,
+    IMAGE_RESOURCE_NAME_IS_STRING, ImageDataDirectory, ImageDosHeader, ImageHeaders, ImageResourceDataEntry,
+    ImageResourceDirStringU, ImageResourceDirectory, ImageResourceDirectoryEntry, ImageSectionHeader, Infallibly,
+    MessageResourceBlock, MessageResourceData, MessageResourceEntry, OPTIONAL_HEADER,
 };
 
 use crate::image::{LdrFindEntryForAddress, RtlImageNtHeader, headers};
 use crate::path::NtPath;
-use crate::ptr::{GuestImage, GuestPtr, addr_of, read_u16, read_u32, read_u64, write_u16, write_u32, write_u64};
+use crate::ptr::{GuestImage, GuestPtr, GuestSlice, addr_of, read_u32, read_u64, write_u16, write_u32, write_u64};
 use crate::{stubs, sync};
 
 const DATA: u32 = 0xC000_0089;
@@ -172,6 +176,11 @@ impl Tree {
         Err(BAD)
     }
 
+    /// The first entry of the directory at `dir`, after its header.
+    fn entries(dir: u64) -> GuestPtr<ImageResourceDirectoryEntry> {
+        GuestPtr::<ImageResourceDirectory>::new(dir).add(1).cast()
+    }
+
     fn contains(&self, p: u64) -> bool {
         p >= self.root && p < self.end
     }
@@ -179,33 +188,40 @@ impl Tree {
         if p < self.root || p > self.end || len > self.end - p { Err(BAD) } else { Ok(()) }
     }
     fn count(&self, dir: u64) -> Result<u32, u32> {
-        self.range(dir, 16)?;
-        let count = read_u16(dir + 12) as u32 + read_u16(dir + 14) as u32;
-        self.range(dir + 16, 8 * count as u64)?;
+        self.range(dir, size_of::<ImageResourceDirectory>() as u64)?;
+        let d = GuestPtr::<ImageResourceDirectory>::new(dir);
+        let count = u32::from(field!(d, ImageResourceDirectory.number_of_named_entries).read())
+            + u32::from(field!(d, ImageResourceDirectory.number_of_id_entries).read());
+        self.range(Self::entries(dir).addr(), size_of::<ImageResourceDirectoryEntry>() as u64 * u64::from(count))?;
         Ok(count)
     }
-    fn key(&self, e: u64) -> Result<u64, u32> {
-        let key = read_u32(e);
-        if key & 0x8000_0000 == 0 {
-            return Ok(key as u64);
+    /// The entry's key: an ID, or the address of its name.
+    fn key(&self, e: GuestPtr<ImageResourceDirectoryEntry>) -> Result<u64, u32> {
+        let key = field!(e, ImageResourceDirectoryEntry.name).read();
+        if key & IMAGE_RESOURCE_NAME_IS_STRING == 0 {
+            return Ok(u64::from(key));
         }
-        let p = self.root + (key & 0x7fff_ffff) as u64;
-        self.range(p, 2)?;
-        self.range(p + 2, 2 * read_u16(p) as u64)?;
+        let p = self.root + u64::from(key & !IMAGE_RESOURCE_NAME_IS_STRING);
+        let name = GuestPtr::<ImageResourceDirStringU>::new(p);
+        self.range(p, offset_of!(ImageResourceDirStringU, name_string) as u64)?;
+        let units = u64::from(field!(name, ImageResourceDirStringU.length).read());
+        self.range(field!(name, ImageResourceDirStringU.name_string).addr(), 2 * units)?;
         Ok(p)
     }
-    fn child(&self, e: u64, directory: bool) -> Result<u64, u32> {
-        let v = read_u32(e + 4);
-        if (v & 0x8000_0000 != 0) != directory {
+    /// The subdirectory (`directory`) or data entry the entry points to.
+    fn child(&self, e: GuestPtr<ImageResourceDirectoryEntry>, directory: bool) -> Result<u64, u32> {
+        let v = field!(e, ImageResourceDirectoryEntry.offset_to_data).read();
+        if (v & IMAGE_RESOURCE_DATA_IS_DIRECTORY != 0) != directory {
             return Err(BAD);
         }
-        let p = self.root + (v & 0x7fff_ffff) as u64;
-        self.range(p, 16)?;
+        let p = self.root + u64::from(v & !IMAGE_RESOURCE_DATA_IS_DIRECTORY);
+        // A directory's header or a data entry: 16 bytes either way.
+        self.range(p, size_of::<ImageResourceDirectory>() as u64)?;
         Ok(p)
     }
     fn find(&self, dir: u64, want: u64, directory: bool, missing: u32) -> Result<u64, u32> {
         for i in 0..self.count(dir)? {
-            let e = dir + 16 + 8 * i as u64;
+            let e = Self::entries(dir).add(i as usize);
             let key = self.key(e)?;
             if key_matches(key, want) {
                 return self.child(e, directory);
@@ -232,7 +248,7 @@ impl Tree {
                 },
                 Step::First => {
                     if self.count(dir)? > 0 {
-                        let e = dir + 16;
+                        let e = Self::entries(dir);
                         let k = self.key(e)?;
                         return Ok((self.child(e, directory)?, k));
                     }
@@ -248,10 +264,13 @@ impl Tree {
         if level > 3 || (info == 0 && level != 0) || (!directory && level != 3) {
             return Err(INVALID);
         }
+        // The keys as `LdrResSearchResource`'s path: an array of `level`
+        // `ULONG_PTR`s, `LDR_RESOURCE_INFO`'s fields in order.
+        let path = GuestSlice::new(GuestPtr::<u64>::new(info), level as usize);
         let mut at = self.root;
         let mut lang = NO_LANG;
         for depth in 0..level {
-            let want = read_u64(info + 8 * depth as u64);
+            let want = path.get(depth as usize);
             let isdir = depth < 2 || directory;
             if depth == 2 && want >> 16 == 0 {
                 (at, lang) = self.language(at, want as u16, isdir)?;
@@ -266,10 +285,11 @@ impl Tree {
     }
 
     fn data(&self, entry: u64) -> Result<(u64, u32), u32> {
-        self.range(entry, 16)?;
-        let rva = read_u32(entry) as u64;
-        let len = read_u32(entry + 4);
-        Ok((self.va(rva, len as u64)?, len))
+        self.range(entry, size_of::<ImageResourceDataEntry>() as u64)?;
+        let d = GuestPtr::<ImageResourceDataEntry>::new(entry);
+        let rva = u64::from(field!(d, ImageResourceDataEntry.offset_to_data).read());
+        let len = field!(d, ImageResourceDataEntry.size).read();
+        Ok((self.va(rva, u64::from(len))?, len))
     }
 
     /// The data of type `"MUI"`, ID 1, in its first language: the `RT_MUI`
@@ -285,18 +305,24 @@ impl Tree {
         if self.count(langs).ok()? == 0 {
             return None;
         }
-        let (p, n) = self.data(self.child(langs + 16, false).ok()?).ok()?;
+        let (p, n) = self.data(self.child(Self::entries(langs), false).ok()?).ok()?;
         Config::parse(crate::ptr::bytes(p, n as usize))
     }
 }
 
+/// Does the tree's key `key` (an ID, or the address of its counted name)
+/// match the lookup's `want` (an ID, or a NUL-terminated name), names
+/// compared case-insensitively?
 fn key_matches(key: u64, want: u64) -> bool {
     if key >> 16 == 0 || want >> 16 == 0 {
         return key == want;
     }
-    let n = read_u16(key) as u64;
-    (0..n).all(|j| rtl::case::upcase(read_u16(key + 2 + 2 * j)) == rtl::case::upcase(read_u16(want + 2 * j)))
-        && read_u16(want + 2 * n) == 0
+    let key = GuestPtr::<ImageResourceDirStringU>::new(key);
+    let n = usize::from(field!(key, ImageResourceDirStringU.length).read());
+    let name = GuestSlice::new(field!(key, ImageResourceDirStringU.name_string).cast::<u16>(), n);
+    let want = GuestPtr::<u16>::new(want);
+    name.iter().enumerate().all(|(j, u)| rtl::case::upcase(u) == rtl::case::upcase(want.add(j).read()))
+        && want.add(n).read() == 0
 }
 
 /// A resource type as `rtl::mui` compares it: an ID, or a name read into
@@ -305,8 +331,9 @@ fn type_key(t: u64, buf: &mut [u16; 128]) -> Option<Key<'_>> {
     if t >> 16 == 0 {
         return Some(Key::Id(t as u32));
     }
+    let t = GuestPtr::<u16>::new(t);
     for i in 0..buf.len() {
-        let u = read_u16(t + 2 * i as u64);
+        let u = t.add(i).read();
         if u == 0 {
             return Some(Key::Name(&buf[..i]));
         }
@@ -404,14 +431,12 @@ fn map_satellite(module: u64, lang: u16) -> Result<(u64, u64), u32> {
         return Err(MUI_FILE_NOT_FOUND);
     }
     let name = GuestPtr::<UnicodeString>::new(e + le::FULL_DLL_NAME as u64).read();
-    let (len, buf) = (usize::from(name.length / 2), name.buffer.addr());
+    let len = usize::from(name.length / 2);
     let mut path = [0u16; 520];
     if len > path.len() {
         return Err(MUI_FILE_NOT_FOUND);
     }
-    for (i, u) in path.iter_mut().take(len).enumerate() {
-        *u = read_u16(buf + 2 * i as u64);
-    }
+    GuestSlice::new(GuestPtr::from(name.buffer), len).read_into(&mut path[..len]);
     let mut out = [0u16; 600];
     let Some(n) = mui::satellite_path(&path[..len], l.name, &mut out[..599]) else {
         return Err(MUI_FILE_NOT_FOUND);
@@ -532,16 +557,17 @@ impl Found {
 /// satellites when its configuration keeps that type there.
 fn find_mui(module: u64, info: u64, level: u32, directory: bool) -> Result<Found, u32> {
     let t = Tree::new(module)?;
+    let keys = GuestPtr::<LdrResourceInfo>::new(info);
     if level >= 1
         && info != 0
         && let Some(cfg) = t.config()
         && cfg.is_ln()
     {
         let mut name = [0u16; 128];
-        if let Some(key) = type_key(read_u64(info), &mut name)
+        if let Some(key) = type_key(field!(keys, LdrResourceInfo.type_).read(), &mut name)
             && cfg.is_mui_type(key)
         {
-            let want = if level == 3 { read_u64(info + 16) } else { 0 };
+            let want = if level == 3 { field!(keys, LdrResourceInfo.language).read() } else { 0 };
             let want = if want >> 16 == 0 { want as u16 } else { 0 };
             let main = cfg.is_main_type(key);
             if !(main && mui::is_neutral(want)) {
@@ -625,8 +651,10 @@ pub extern "system" fn LdrAccessResource(base: u64, entry: u64, out: u64, size: 
     }
 }
 
-/// LDR_ENUM_RESOURCE_INFO is three ULONG_PTR keys, a pointer, DWORD size,
-/// and DWORD reserved (40 bytes on x64). Named keys point to counted UTF-16.
+/// `NTSTATUS LdrEnumResources(PVOID DllHandle, PLDR_RESOURCE_INFO
+/// ResourceInfo, ULONG Level, PULONG ResourceCount, PLDR_ENUM_RESOURCE_ENTRY
+/// Resources)` (phnt): each resource under the first `Level` keys, as an
+/// [`LdrEnumResourceEntry`]. Named keys point to the tree's counted UTF-16.
 #[unsafe(no_mangle)]
 pub extern "system" fn LdrEnumResources(base: u64, info: u64, level: u32, count: u64, out: u64) -> u32 {
     if count == 0 || level > 3 || (level != 0 && info == 0) {
@@ -637,37 +665,40 @@ pub extern "system" fn LdrEnumResources(base: u64, info: u64, level: u32, count:
         Err(s) => return s,
     };
     let cap = read_u32(count);
+    let keys = GuestPtr::<LdrResourceInfo>::new(info);
+    let out = GuestPtr::<LdrEnumResourceEntry>::new(out);
     let mut found = 0u32;
     let result = (|| -> Result<(), u32> {
         for i in 0..tree.count(tree.root)? {
-            let e = tree.root + 16 + 8 * i as u64;
+            let e = Tree::entries(tree.root).add(i as usize);
             let t = tree.key(e)?;
-            if level > 0 && !key_matches(t, read_u64(info)) {
+            if level > 0 && !key_matches(t, field!(keys, LdrResourceInfo.type_).read()) {
                 continue;
             }
             let names = tree.child(e, true)?;
             for j in 0..tree.count(names)? {
-                let e = names + 16 + 8 * j as u64;
+                let e = Tree::entries(names).add(j as usize);
                 let n = tree.key(e)?;
-                if level > 1 && !key_matches(n, read_u64(info + 8)) {
+                if level > 1 && !key_matches(n, field!(keys, LdrResourceInfo.name).read()) {
                     continue;
                 }
                 let langs = tree.child(e, true)?;
                 for k in 0..tree.count(langs)? {
-                    let e = langs + 16 + 8 * k as u64;
+                    let e = Tree::entries(langs).add(k as usize);
                     let l = tree.key(e)?;
-                    if level > 2 && l != read_u64(info + 16) {
+                    if level > 2 && l != field!(keys, LdrResourceInfo.language).read() {
                         continue;
                     }
                     let (data, size) = tree.data(tree.child(e, false)?)?;
-                    if found < cap && out != 0 {
-                        let p = out + 40 * found as u64;
-                        write_u64(p, t);
-                        write_u64(p + 8, n);
-                        write_u64(p + 16, l);
-                        write_u64(p + 24, data);
-                        write_u32(p + 32, size);
-                        write_u32(p + 36, 0);
+                    if found < cap && !out.is_null() {
+                        // 40 bytes with no padding: the bytes the fields
+                        // were written as, `Reserved` 0.
+                        out.add(found as usize).write(LdrEnumResourceEntry {
+                            path: [t, n, l],
+                            data,
+                            size,
+                            reserved: 0,
+                        });
                     }
                     found = found.checked_add(1).ok_or(BAD)?;
                 }
@@ -679,7 +710,7 @@ pub extern "system" fn LdrEnumResources(base: u64, info: u64, level: u32, count:
     if let Err(s) = result {
         return s;
     }
-    if found > cap || (found != 0 && out == 0) { NtStatus::INFO_LENGTH_MISMATCH.to_raw() } else { 0 }
+    if found > cap || (found != 0 && out.is_null()) { NtStatus::INFO_LENGTH_MISMATCH.to_raw() } else { 0 }
 }
 
 /// MESSAGE_RESOURCE_DATA lookup (D181). The resource name is 1. Return the
@@ -689,37 +720,45 @@ pub extern "system" fn RtlFindMessage(base: u64, kind: u32, language: u32, id: u
     if out == 0 {
         return INVALID;
     }
+    // The table's header (`NumberOfBlocks`) and an entry's (`Length` and
+    // `Flags`): 4 bytes each.
+    const DATA_HEADER: u64 = offset_of!(MessageResourceData, blocks) as u64;
+    const ENTRY_HEADER: u64 = offset_of!(MessageResourceEntry, text) as u64;
     let result = (|| -> Result<u64, u32> {
-        let mut info = [kind as u64, 1, language as u64];
+        let mut info = LdrResourceInfo { type_: u64::from(kind), name: 1, language: u64::from(language) };
         let f = find_mui(base, addr_of(&mut info), 3, false)?;
         let (p, len) = f.data(base)?;
-        if len < 4 {
+        if u64::from(len) < DATA_HEADER {
             return Err(BAD);
         }
-        let count = read_u32(p);
-        if count as u64 > (len as u64 - 4) / 12 {
+        let table = GuestPtr::<MessageResourceData>::new(p);
+        let count = field!(table, MessageResourceData.number_of_blocks).read();
+        if u64::from(count) > (u64::from(len) - DATA_HEADER) / size_of::<MessageResourceBlock>() as u64 {
             return Err(BAD);
         }
+        let blocks = field!(table, MessageResourceData.blocks).cast::<MessageResourceBlock>();
         for i in 0..count {
-            let b = p + 4 + 12 * i as u64;
-            let lo = read_u32(b);
-            let hi = read_u32(b + 4);
+            let b = blocks.add(i as usize);
+            let lo = field!(b, MessageResourceBlock.low_id).read();
+            let hi = field!(b, MessageResourceBlock.high_id).read();
             if hi < lo {
                 return Err(BAD);
             }
             if id < lo || id > hi {
                 continue;
             }
-            let mut offset = read_u32(b + 8) as u64;
-            if (id - lo) as u64 > len as u64 / 4 {
+            let mut offset = u64::from(field!(b, MessageResourceBlock.offset_to_entries).read());
+            // Each entry before it takes at least its header.
+            if (id - lo) as u64 > len as u64 / ENTRY_HEADER {
                 return Err(BAD);
             }
             for current in lo..=id {
-                if offset > len as u64 || len as u64 - offset < 4 {
+                if offset > len as u64 || len as u64 - offset < ENTRY_HEADER {
                     return Err(BAD);
                 }
-                let size = read_u16(p + offset) as u64;
-                if size < 4 || size > len as u64 - offset {
+                let entry = GuestPtr::<MessageResourceEntry>::new(p + offset);
+                let size = u64::from(field!(entry, MessageResourceEntry.length).read());
+                if size < ENTRY_HEADER || size > len as u64 - offset {
                     return Err(BAD);
                 }
                 if current == id {
@@ -751,10 +790,11 @@ fn put_culture(lang: u16, name: u64, len: u64) -> u32 {
             write_u32(len, need);
             return BUFFER_TOO_SMALL;
         }
+        let name = GuestPtr::<u16>::new(name);
         for (i, b) in s.bytes().enumerate() {
-            write_u16(name + 2 * i as u64, u16::from(b));
+            name.add(i).write(u16::from(b));
         }
-        write_u16(name + 2 * s.len() as u64, 0);
+        name.add(s.len()).write(0);
     }
     if len != 0 {
         write_u32(len, need);
@@ -795,10 +835,11 @@ pub extern "system" fn RtlLoadString(
     let lang = if language == 0 {
         0
     } else {
+        let language = GuestPtr::<u16>::new(language);
         let mut units = [0u16; 86];
-        let n = (0..units.len()).find(|&i| read_u16(language + 2 * i as u64) == 0).unwrap_or(units.len());
+        let n = (0..units.len()).find(|&i| language.add(i).read() == 0).unwrap_or(units.len());
         for (i, u) in units.iter_mut().take(n).enumerate() {
-            *u = read_u16(language + 2 * i as u64);
+            *u = language.add(i).read();
         }
         match uilang::by_name(&units[..n]) {
             Some(l) => l.id,
@@ -806,7 +847,7 @@ pub extern "system" fn RtlLoadString(
         }
     };
     let result = (|| -> Result<(u64, u16, u16), u32> {
-        let mut info = [6u64, u64::from(id / 16 + 1), u64::from(lang)];
+        let mut info = LdrResourceInfo { type_: 6, name: u64::from(id / 16 + 1), language: u64::from(lang) };
         let f = find_mui(base, addr_of(&mut info), 3, false)?;
         let (p, len) = f.data(base)?;
         let end = p + u64::from(len);
@@ -815,7 +856,7 @@ pub extern "system" fn RtlLoadString(
             if end - at < 2 {
                 return Err(BAD);
             }
-            let n = read_u16(at);
+            let n = GuestPtr::<u16>::new(at).read();
             if (end - at - 2) / 2 < u64::from(n) {
                 return Err(BAD);
             }
@@ -907,7 +948,7 @@ pub extern "system" fn LdrResFindResource(
     clen: u64,
     flags: u32,
 ) -> u32 {
-    let mut info = [ty, name, language];
+    let mut info = LdrResourceInfo { type_: ty, name, language };
     match res_lookup(module, addr_of(&mut info), 3, false, flags) {
         Ok(f) => put_found(module, &f, buf, len, culture, clen),
         Err(s) => s,
@@ -967,7 +1008,7 @@ pub extern "system" fn LdrResFindResourceDirectory(
     clen: u64,
     flags: u32,
 ) -> u32 {
-    let mut info = [ty, name, 0];
+    let mut info = LdrResourceInfo { type_: ty, name, language: 0 };
     match res_lookup(module, addr_of(&mut info), 2, true, flags) {
         Ok(f) => {
             let s = put_culture(f.culture(), culture, clen);
@@ -1005,7 +1046,7 @@ pub extern "system" fn LdrResGetRCConfig(module: u64, length: u64, config: u64, 
         if t.count(langs)? == 0 {
             return Err(LANG);
         }
-        Ok(t.data(t.child(langs + 16, false)?)?.0)
+        Ok(t.data(t.child(Tree::entries(langs), false)?)?.0)
     })();
     match result {
         Ok(p) => {
@@ -1249,8 +1290,9 @@ pub extern "system" fn RtlGetFileMUIPath(
     let start = mui::enumerator::start(read_u64(en));
     let mut name = [0u16; 520];
     let mut n = None;
+    let units = GuestPtr::<u16>::new(path);
     for (i, slot) in name.iter_mut().enumerate() {
-        let u = read_u16(path + 2 * i as u64);
+        let u = units.add(i).read();
         if u == 0 {
             n = Some(i);
             break;
@@ -1276,18 +1318,20 @@ pub extern "system" fn RtlGetFileMUIPath(
             let form = if flags & mui::MUI_LANGUAGE_ID != 0 { uilang::Form::Id } else { uilang::Form::Name };
             let m = uilang::write_one(id, form, &mut one);
             if read_u32(lcch) > m as u32 {
+                let lang = GuestPtr::<u16>::new(lang);
                 for (j, &u) in one[..m].iter().enumerate() {
-                    write_u16(lang + 2 * j as u64, u);
+                    lang.add(j).write(u);
                 }
-                write_u16(lang + 2 * m as u64, 0);
+                lang.add(m).write(0);
             }
         }
         if out == 0 || read_u32(pcch) < k as u32 + 1 {
             write_u32(pcch, k as u32 + 1);
             return 0;
         }
+        let out = GuestPtr::<u16>::new(out);
         for (j, &u) in sat[..=k].iter().enumerate() {
-            write_u16(out + 2 * j as u64, u);
+            out.add(j).write(u);
         }
         write_u64(en, mui::enumerator::next(i + 1));
         return 0;

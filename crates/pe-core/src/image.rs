@@ -13,6 +13,17 @@
 //! `PointerToRawData` 20 and `Characteristics` 36, and the export directory's
 //! `NumberOfNames` 24 to `AddressOfNameOrdinals` 36). None has padding.
 //!
+//! The resource tree's structures and the message table's (`winnt.h`) are
+//! here too, for ntdll's walks over a loaded image (D688 rule 5), checked
+//! against the offsets ntdll and [`crate::resource_file`] and
+//! [`crate::resource_write`] use: a 16-byte directory with its counts at
+//! 12 and 14, then 8-byte entries (`Name` 0, `OffsetToData` 4); 16-byte
+//! data entries (RVA 0, size 4, code page 8); names as a `u16` length then
+//! the units; a message table's block count then 12-byte blocks from 4
+//! (`LowId` 0, `HighId` 4, `OffsetToEntries` 8), and entries with their
+//! `u16` length first and a 4-byte header. Only `MESSAGE_RESOURCE_ENTRY`
+//! has padding (one byte after `Text[1]`).
+//!
 //! The view reads one field at a time through a [`Reader`]: guest memory
 //! (guest-common's reader, `crt::cxxeh`'s `Mem`, `rtl::delayload`'s `Env`)
 //! or a host byte buffer (`[u8]`, as [`crate::resource_file`] reads a file).
@@ -55,8 +66,12 @@ const fn field_size<T, F>(_field: fn(T) -> F) -> usize {
 /// written from `winnt.h`, and that the listed fields add up to the size
 /// (no implicit padding, no field left out). pe-core has no dependencies,
 /// so this is its own copy of the `crt::abi` macro.
+///
+/// `assert_layout!(Struct, size = N, padded, { ... })` leaves out the
+/// padding check, for a struct whose `winnt.h` size has a tail of padding
+/// (`MESSAGE_RESOURCE_ENTRY`); it is only read, never written whole.
 macro_rules! assert_layout {
-    ($s:ty, size = $size:literal, { $($f:ident: $off:literal),+ $(,)? }) => {
+    ($s:ty, size = $size:literal, padded, { $($f:ident: $off:literal),+ $(,)? }) => {
         const _: () = {
             assert!(size_of::<$s>() == $size, concat!("the size of ", stringify!($s)));
             $(
@@ -65,11 +80,14 @@ macro_rules! assert_layout {
                     concat!("the offset of ", stringify!($s), ".", stringify!($f)),
                 );
             )+
-            assert!(
-                0 $(+ field_size(|s: $s| s.$f))+ == $size,
-                concat!(stringify!($s), " has implicit padding, or a field is not listed"),
-            );
         };
+    };
+    ($s:ty, size = $size:literal, { $($f:ident: $off:literal),+ $(,)? }) => {
+        assert_layout!($s, size = $size, padded, { $($f: $off),+ });
+        const _: () = assert!(
+            0 $(+ field_size(|s: $s| s.$f))+ == $size,
+            concat!(stringify!($s), " has implicit padding, or a field is not listed"),
+        );
     };
 }
 
@@ -299,6 +317,111 @@ assert_layout!(ImageExportDirectory, size = 40, {
     number_of_functions: 20, number_of_names: 24, address_of_functions: 28, address_of_names: 32,
     address_of_name_ordinals: 36,
 });
+
+// ------------------------------------------------------------ the resource tree
+
+/// `IMAGE_RESOURCE_NAME_IS_STRING`: the high bit of an entry's `Name`, set
+/// when the rest is the offset of an [`ImageResourceDirStringU`] from the
+/// tree's root rather than an ID.
+pub const IMAGE_RESOURCE_NAME_IS_STRING: u32 = 0x8000_0000;
+/// `IMAGE_RESOURCE_DATA_IS_DIRECTORY`: the high bit of an entry's
+/// `OffsetToData`, set when the rest is the offset of a subdirectory from
+/// the tree's root rather than of an [`ImageResourceDataEntry`].
+pub const IMAGE_RESOURCE_DATA_IS_DIRECTORY: u32 = 0x8000_0000;
+
+/// `IMAGE_RESOURCE_DIRECTORY`. Its `NumberOfNamedEntries` and then
+/// `NumberOfIdEntries` [`ImageResourceDirectoryEntry`]s follow it.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ImageResourceDirectory {
+    pub characteristics: u32,
+    pub time_date_stamp: u32,
+    pub major_version: u16,
+    pub minor_version: u16,
+    pub number_of_named_entries: u16,
+    pub number_of_id_entries: u16,
+}
+
+assert_layout!(ImageResourceDirectory, size = 16, {
+    characteristics: 0, time_date_stamp: 4, major_version: 8, minor_version: 10,
+    number_of_named_entries: 12, number_of_id_entries: 14,
+});
+
+/// `IMAGE_RESOURCE_DIRECTORY_ENTRY`: two unions of a `DWORD` each, read
+/// whole. `Name` is an ID, or with [`IMAGE_RESOURCE_NAME_IS_STRING`] the
+/// offset of the name; `OffsetToData` is the offset of a data entry, or
+/// with [`IMAGE_RESOURCE_DATA_IS_DIRECTORY`] of a subdirectory.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ImageResourceDirectoryEntry {
+    pub name: u32,
+    pub offset_to_data: u32,
+}
+
+assert_layout!(ImageResourceDirectoryEntry, size = 8, { name: 0, offset_to_data: 4 });
+
+/// `IMAGE_RESOURCE_DATA_ENTRY`: the data's RVA (`OffsetToData`), its size
+/// and code page.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ImageResourceDataEntry {
+    pub offset_to_data: u32,
+    pub size: u32,
+    pub code_page: u32,
+    pub reserved: u32,
+}
+
+assert_layout!(ImageResourceDataEntry, size = 16, { offset_to_data: 0, size: 4, code_page: 8, reserved: 12 });
+
+/// `IMAGE_RESOURCE_DIR_STRING_U`: a name's `Length` in UTF-16 units, then
+/// that many units, not terminated (`NameString[1]` in `winnt.h`, a
+/// flexible array).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ImageResourceDirStringU {
+    pub length: u16,
+    pub name_string: [u16; 1],
+}
+
+assert_layout!(ImageResourceDirStringU, size = 4, { length: 0, name_string: 2 });
+
+/// `MESSAGE_RESOURCE_ENTRY`: one message of a block, `Length` bytes with
+/// this header; `Flags` says whether `Text` is ANSI or UTF-16 (`Text[1]`
+/// in `winnt.h`, a flexible array, after which `winnt.h`'s size has one
+/// byte of padding).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MessageResourceEntry {
+    pub length: u16,
+    pub flags: u16,
+    pub text: [u8; 1],
+}
+
+assert_layout!(MessageResourceEntry, size = 6, padded, { length: 0, flags: 2, text: 4 });
+
+/// `MESSAGE_RESOURCE_BLOCK`: the IDs `LowId..=HighId`, whose entries start
+/// `OffsetToEntries` bytes into the [`MessageResourceData`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MessageResourceBlock {
+    pub low_id: u32,
+    pub high_id: u32,
+    pub offset_to_entries: u32,
+}
+
+assert_layout!(MessageResourceBlock, size = 12, { low_id: 0, high_id: 4, offset_to_entries: 8 });
+
+/// `MESSAGE_RESOURCE_DATA`: an `RT_MESSAGETABLE` resource, its
+/// `NumberOfBlocks` blocks from `Blocks` (`Blocks[1]` in `winnt.h`, a
+/// flexible array).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MessageResourceData {
+    pub number_of_blocks: u32,
+    pub blocks: [MessageResourceBlock; 1],
+}
+
+assert_layout!(MessageResourceData, size = 16, { number_of_blocks: 0, blocks: 4 });
 
 // The view reads the fields both optional-header formats share at one
 // offset: Magic and SizeOfImage.

@@ -3,7 +3,9 @@
 //! loaders `LoadStringA/W` are kernelbase's own (D667 item 1).
 use crate::base::{self, Wide, err};
 use crate::imports::{self, HeapBlock};
-use guest_common::ptr::{self, addr_of, read_u16, read_u64, write_u8, write_u16, write_u64};
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u16, write_u8, write_u16, write_u64};
+use nt_types::abi::{LdrEnumResourceEntry, LdrResourceInfo};
 
 fn module(h: u64) -> u64 {
     if h == 0 { crate::module::GetModuleHandleW(0) } else { h }
@@ -34,7 +36,7 @@ fn find(h: u64, t: u64, n: u64, l: u16) -> u64 {
         base::set_error(err::INVALID_PARAMETER);
         return 0;
     };
-    let mut info = [t, n, l as u64];
+    let mut info = LdrResourceInfo { type_: t, name: n, language: u64::from(l) };
     let mut entry = 0u64;
     let s = imports::LdrFindResource_U(module(h), addr_of(&mut info), 3, addr_of(&mut entry));
     if s != 0 {
@@ -164,7 +166,7 @@ fn enumerate(
         return base::fail(err::INVALID_PARAMETER);
     };
     let h = module(h);
-    let mut info = [tid, nid, 0];
+    let mut info = LdrResourceInfo { type_: tid, name: nid, language: 0 };
     let mut count = 0u32;
     let s = imports::LdrEnumResources(h, addr_of(&mut info), level, addr_of(&mut count), 0);
     if s != 0 && s != nt_types::NtStatus::INFO_LENGTH_MISMATCH.to_raw() {
@@ -179,7 +181,7 @@ fn enumerate(
             1814
         });
     }
-    let Some(entries) = HeapBlock::new(40 * count as u64) else {
+    let Some(entries) = HeapBlock::new(size_of::<LdrEnumResourceEntry>() as u64 * u64::from(count)) else {
         return base::fail(err::NOT_ENOUGH_MEMORY);
     };
     let s = imports::LdrEnumResources(h, addr_of(&mut info), level, addr_of(&mut count), entries.addr());
@@ -187,9 +189,11 @@ fn enumerate(
         return base::fail(base::nt_error(s));
     }
     let mut previous = None;
+    let first = GuestPtr::<LdrEnumResourceEntry>::new(entries.addr());
     for i in 0..count {
-        let e = entries.addr() + 40 * i as u64;
-        let key = read_u64(e + 8 * level as u64);
+        let e = first.add(i as usize);
+        // The key at this level: the type, the name or the language.
+        let key = GuestSlice::from(field!(e, LdrEnumResourceEntry.path)).get(level as usize);
         // Traversal emits adjacent languages/names for each directory key.
         if level < 2 && previous == Some(key) {
             continue;

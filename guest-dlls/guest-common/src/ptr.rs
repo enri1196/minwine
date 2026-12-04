@@ -303,6 +303,8 @@ pod!(
     nt_types::abi::ByHandleFileInformation,
     nt_types::abi::Win32FileAttributeData,
     nt_types::abi::ThreadBasicInformation,
+    nt_types::abi::LdrResourceInfo,
+    nt_types::abi::LdrEnumResourceEntry,
     // The CRT's public structures.
     crt::abi::Iobuf,
     crt::abi::Stat64,
