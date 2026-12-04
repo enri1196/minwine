@@ -8,8 +8,8 @@
 //! at a width, after the last space that fits ([`Layout::line`]). Widths come
 //! from a [`Measure`] (the DC's font) with tabs expanded to [`Tabs`].
 //!
-//! The control's state is [`State`], kept by user32 as [`WORDS`] 32-bit
-//! words between messages. Its undo is Windows' single level: one record of
+//! The control's state is [`State`], kept by user32 in its state block
+//! between messages. Its undo is Windows' single level: one record of
 //! what the last change put in and took out; consecutive typing,
 //! backspacing or deleting extends it, and undoing swaps it.
 
@@ -543,9 +543,6 @@ pub struct State {
     pub wheel: i32,
 }
 
-/// The words [`State`] is kept in.
-pub const WORDS: usize = 40;
-
 impl State {
     pub fn new() -> State {
         State { limit: DEFAULT_LIMIT, ..State::default() }
@@ -566,85 +563,6 @@ impl State {
             self.flags |= flag;
         } else {
             self.flags &= !flag;
-        }
-    }
-
-    pub fn to_words(&self) -> [u32; WORDS] {
-        let mut w = [0u32; WORDS];
-        let lo = |v: u64| v as u32;
-        let hi = |v: u64| (v >> 32) as u32;
-        let v: [u32; 37] = [
-            self.anchor,
-            self.caret,
-            self.len,
-            self.limit,
-            self.undo.pos,
-            self.undo.inserted,
-            self.undo.deleted,
-            self.undo.kind,
-            self.modified,
-            self.flags,
-            self.first,
-            self.x_offset as u32,
-            self.password,
-            self.margin_left as u32,
-            self.margin_right as u32,
-            self.rect[0] as u32,
-            self.rect[1] as u32,
-            self.rect[2] as u32,
-            self.rect[3] as u32,
-            self.font,
-            self.line_height as u32,
-            self.ave_width as u32,
-            lo(self.text),
-            hi(self.text),
-            lo(self.undo_buf),
-            hi(self.undo_buf),
-            self.undo_cap,
-            lo(self.tabs),
-            hi(self.tabs),
-            self.tab_count,
-            lo(self.word_break),
-            hi(self.word_break),
-            self.ime_status,
-            self.goal_x as u32,
-            self.word.0,
-            self.word.1,
-            self.wheel as u32,
-        ];
-        w[..v.len()].copy_from_slice(&v);
-        w
-    }
-
-    pub fn from_words(w: &[u32; WORDS]) -> State {
-        let q = |i: usize| u64::from(w[i]) | (u64::from(w[i + 1]) << 32);
-        State {
-            anchor: w[0],
-            caret: w[1],
-            len: w[2],
-            limit: w[3],
-            undo: Undo { pos: w[4], inserted: w[5], deleted: w[6], kind: w[7] },
-            modified: w[8],
-            flags: w[9],
-            first: w[10],
-            x_offset: w[11] as i32,
-            password: w[12],
-            margin_left: w[13] as i32,
-            margin_right: w[14] as i32,
-            rect: [w[15] as i32, w[16] as i32, w[17] as i32, w[18] as i32],
-            font: w[19],
-            line_height: w[20] as i32,
-            ave_width: w[21] as i32,
-            text: q(22),
-            undo_buf: q(24),
-            undo_cap: w[26],
-            tabs: q(27),
-            tab_count: w[29],
-            word_break: q(30),
-            ime_status: w[32],
-            goal_x: w[33] as i32,
-            word: (w[34], w[35]),
-            wheel: w[36] as i32,
         }
     }
 }
@@ -796,13 +714,27 @@ pub fn undo(st: &mut State, text: &mut impl Store, undo: &mut impl Store) -> boo
 /// ctl-edit-text-over-limit-settext), the selection at the start, nothing
 /// to undo, not modified, scrolled home.
 pub fn set_text(st: &mut State, text: &mut impl Store, undo: &mut impl Store, new: &[u16]) -> bool {
-    if !text.reserve(new.len()) {
+    set_text_by(st, text, undo, new.len(), |t, len| t.splice(0, len, new))
+}
+
+/// [`set_text`] with the `n` new units put in by `put(text, len)`, which
+/// replaces all `len` units of the text with them as [`Store::splice`]
+/// does, within the room reserved (user32 copies a program's string in
+/// unit by unit this way, with no slice of it).
+pub fn set_text_by<T: Store>(
+    st: &mut State,
+    text: &mut T,
+    undo: &mut impl Store,
+    n: usize,
+    put: impl FnOnce(&mut T, usize),
+) -> bool {
+    if !text.reserve(n) {
         return false;
     }
     let len = text.units().len();
-    text.splice(0, len, new);
+    put(text, len);
     clear_undo(st, undo);
-    st.len = new.len() as u32;
+    st.len = n as u32;
     st.anchor = 0;
     st.caret = 0;
     st.modified = 0;

@@ -14,10 +14,11 @@ use crate::controls::{
     fill_brush, invalidate, notify_parent, rect_of, select, send, set_bk_mode, set_text_color, style_of,
 };
 use crate::imports::{self as k, GlobalBlock, HeapBlock, LocalBlock};
-use crate::ptr::GuestPtr;
+use crate::ptr::{GuestPtr, GuestSlice, HeapUnits};
 use crate::rect::Rc;
 use crate::{call_e, ptr};
-use controls::edit::{self as e, Kind, Layout, Line, Measure, Outcome, State, Store, Tabs};
+use controls::edit::{self as e, Kind, Layout, Line, Measure, Outcome, State, Store, Tabs, Undo};
+use core::mem::size_of;
 use guest_common::field;
 use nt_types::abi::{CreateStructW, Msg, TextMetricW};
 use nt_types::window::{self as op, gdi_text as t};
@@ -167,43 +168,214 @@ fn heap_free(p: u64) {
     drop(HeapBlock::from_raw(p));
 }
 
-fn block(h: u64) -> u64 {
-    crate::GetWindowLongPtrW(h, 0)
+/// The edit control's state block, whose address is the window's extra
+/// slot 0 (a program can read it, or replace it with SetWindowLongPtr):
+/// 160 bytes, the 40 words of before, so its size stays (D688 rule 3).
+/// Packed to 4, as the words were: the tab stops' `u64` sits at 108.
+/// [`load`] copies it out into a `controls::edit::State` and [`save`]
+/// copies it back whole.
+#[repr(C, packed(4))]
+#[derive(Clone, Copy)]
+pub(crate) struct Block {
+    anchor: u32,
+    caret: u32,
+    len: u32,
+    limit: u32,
+    undo_pos: u32,
+    undo_inserted: u32,
+    undo_deleted: u32,
+    undo_kind: u32,
+    modified: u32,
+    flags: u32,
+    first: u32,
+    x_offset: i32,
+    password: u32,
+    margin_left: i32,
+    margin_right: i32,
+    rect: [i32; 4],
+    font: u32,
+    line_height: i32,
+    ave_width: i32,
+    text: u64,
+    undo_buf: u64,
+    undo_cap: u32,
+    tabs: u64,
+    tab_count: u32,
+    word_break: u64,
+    ime_status: u32,
+    goal_x: i32,
+    word: [u32; 2],
+    wheel: i32,
+    /// The last three words, zero.
+    _pad: [u32; 3],
+}
+
+// Before: `controls::edit::WORDS` 40, `State::to_words`/`from_words`: the
+// anchor, caret, length and limit at words 0-3, the undo record 4-7,
+// modified 8, flags 9, first 10, x offset 11, password 12, the margins
+// 13-14, the rectangle 15-18, the font 19, line height 20, average width
+// 21, the text 22-23, the undo store 24-25 and its capacity 26, the tab
+// stops 27-28 and their count 29, the word-break procedure 30-31, the IME
+// status 32, the goal x 33, the word 34-35, the wheel 36, words 37-39
+// zero.
+nt_types::assert_layout!(Block, size = 160, no_padding, {
+    anchor: 0,
+    caret: 4,
+    len: 8,
+    limit: 12,
+    undo_pos: 16,
+    undo_inserted: 20,
+    undo_deleted: 24,
+    undo_kind: 28,
+    modified: 32,
+    flags: 36,
+    first: 40,
+    x_offset: 44,
+    password: 48,
+    margin_left: 52,
+    margin_right: 56,
+    rect: 60,
+    font: 76,
+    line_height: 80,
+    ave_width: 84,
+    text: 88,
+    undo_buf: 96,
+    undo_cap: 104,
+    tabs: 108,
+    tab_count: 116,
+    word_break: 120,
+    ime_status: 128,
+    goal_x: 132,
+    word: 136,
+    wheel: 144,
+    _pad: 148,
+});
+
+impl From<State> for Block {
+    fn from(s: State) -> Block {
+        Block {
+            anchor: s.anchor,
+            caret: s.caret,
+            len: s.len,
+            limit: s.limit,
+            undo_pos: s.undo.pos,
+            undo_inserted: s.undo.inserted,
+            undo_deleted: s.undo.deleted,
+            undo_kind: s.undo.kind,
+            modified: s.modified,
+            flags: s.flags,
+            first: s.first,
+            x_offset: s.x_offset,
+            password: s.password,
+            margin_left: s.margin_left,
+            margin_right: s.margin_right,
+            rect: s.rect,
+            font: s.font,
+            line_height: s.line_height,
+            ave_width: s.ave_width,
+            text: s.text,
+            undo_buf: s.undo_buf,
+            undo_cap: s.undo_cap,
+            tabs: s.tabs,
+            tab_count: s.tab_count,
+            word_break: s.word_break,
+            ime_status: s.ime_status,
+            goal_x: s.goal_x,
+            word: [s.word.0, s.word.1],
+            wheel: s.wheel,
+            _pad: [0; 3],
+        }
+    }
+}
+
+impl From<Block> for State {
+    fn from(b: Block) -> State {
+        State {
+            anchor: b.anchor,
+            caret: b.caret,
+            len: b.len,
+            limit: b.limit,
+            undo: Undo { pos: b.undo_pos, inserted: b.undo_inserted, deleted: b.undo_deleted, kind: b.undo_kind },
+            modified: b.modified,
+            flags: b.flags,
+            first: b.first,
+            x_offset: b.x_offset,
+            password: b.password,
+            margin_left: b.margin_left,
+            margin_right: b.margin_right,
+            rect: b.rect,
+            font: b.font,
+            line_height: b.line_height,
+            ave_width: b.ave_width,
+            text: b.text,
+            undo_buf: b.undo_buf,
+            undo_cap: b.undo_cap,
+            tabs: b.tabs,
+            tab_count: b.tab_count,
+            word_break: b.word_break,
+            ime_status: b.ime_status,
+            goal_x: b.goal_x,
+            word: (b.word[0], b.word[1]),
+            wheel: b.wheel,
+        }
+    }
+}
+
+fn block(h: u64) -> GuestPtr<Block> {
+    GuestPtr::new(crate::GetWindowLongPtrW(h, 0))
 }
 
 fn load(h: u64) -> Option<State> {
     let b = block(h);
-    if b == 0 {
+    if b.is_null() {
         return None;
     }
-    let mut w = [0u32; e::WORDS];
-    for (i, v) in w.iter_mut().enumerate() {
-        *v = ptr::read_u32(b + 4 * i as u64);
-    }
-    Some(State::from_words(&w))
+    Some(b.read().into())
 }
 
 fn save(h: u64, st: &State) {
     let b = block(h);
-    if b == 0 {
+    if b.is_null() {
         return;
     }
-    for (i, v) in st.to_words().iter().enumerate() {
-        ptr::write_u32(b + 4 * i as u64, *v);
-    }
+    b.write((*st).into());
 }
 
-/// The text, locked for the length of a handler's work.
-struct Text {
+/// The text, locked for the length of a handler's work: the program's
+/// LOCAL block (EM_GETHANDLE gives it out, EM_SETHANDLE takes one in),
+/// NUL-terminated. Its units are a Rust slice only through
+/// [`Store::units`] (`ptr::edit_text`, D688 rule 7's named view), which
+/// lives while no message is sent; copies to and from program buffers go
+/// through [`slice`](Self::slice).
+pub(crate) struct Text {
     h: u64,
-    p: u64,
+    p: GuestPtr<u16>,
     len: usize,
 }
 
 impl Text {
     fn open(st: &State) -> Option<Text> {
-        let p = k::LocalLock(st.text);
-        (p != 0).then_some(Text { h: st.text, p, len: st.len as usize })
+        let p = GuestPtr::new(k::LocalLock(st.text));
+        (!p.is_null()).then_some(Text { h: st.text, p, len: st.len as usize })
+    }
+
+    /// The text's units, for copies through GuestPtr (no view).
+    pub(crate) fn slice(&self) -> GuestSlice<u16> {
+        GuestSlice::new(self.p, self.len)
+    }
+
+    /// [`Store::splice`] with the insertion read from guest memory unit by
+    /// unit, no view of it: a program's string that is not this block.
+    fn splice_from(&mut self, at: usize, remove: usize, insert: GuestSlice<u16>) {
+        let tail = self.len - at - remove;
+        let src = self.p.add(at + remove);
+        let dst = self.p.add(at + insert.len());
+        ptr::copy(dst.addr(), src.addr(), 2 * tail as u64);
+        for i in 0..insert.len() {
+            self.p.add(at + i).write(insert.get(i));
+        }
+        self.len = at + insert.len() + tail;
+        self.p.add(self.len).write(0);
     }
 }
 
@@ -215,7 +387,7 @@ impl Drop for Text {
 
 impl Store for Text {
     fn units(&self) -> &[u16] {
-        ptr::u16_slice_mut(self.p, self.len)
+        ptr::edit_text(self)
     }
 
     fn reserve(&mut self, n: usize) -> bool {
@@ -229,71 +401,72 @@ impl Store for Text {
         if let Some((h, _)) = grown {
             self.h = h;
         }
-        self.p = k::LocalLock(self.h);
-        matches!(grown, Some((_, true))) && self.p != 0
+        self.p = GuestPtr::new(k::LocalLock(self.h));
+        matches!(grown, Some((_, true))) && !self.p.is_null()
     }
 
     fn splice(&mut self, at: usize, remove: usize, insert: &[u16]) {
         let tail = self.len - at - remove;
-        let src = self.p + 2 * (at + remove) as u64;
-        let dst = self.p + 2 * (at + insert.len()) as u64;
-        ptr::copy(dst, src, 2 * tail as u64);
-        for (i, &c) in insert.iter().enumerate() {
-            ptr::write_u16(self.p + 2 * (at + i) as u64, c);
-        }
+        let src = self.p.add(at + remove);
+        let dst = self.p.add(at + insert.len());
+        ptr::copy(dst.addr(), src.addr(), 2 * tail as u64);
+        // `insert` is never this block: the callers' strings are copies.
+        GuestSlice::new(self.p.add(at), insert.len()).copy_from(insert);
         self.len = at + insert.len() + tail;
-        ptr::write_u16(self.p + 2 * self.len as u64, 0);
+        self.p.add(self.len).write(0);
     }
 }
 
-/// The undo store: what the last change took out, in a heap block.
+/// The undo store: what the last change took out, in a heap block the
+/// state keeps (`undo_buf`, room for `undo_cap` units) between messages.
 struct UndoBuf {
-    p: u64,
-    cap: usize,
-    len: usize,
+    units: Option<HeapUnits>,
 }
 
 impl UndoBuf {
     fn of(st: &State) -> UndoBuf {
-        UndoBuf { p: st.undo_buf, cap: st.undo_cap as usize, len: st.undo.deleted as usize }
+        UndoBuf { units: HeapUnits::from_raw(st.undo_buf, st.undo_cap as usize, st.undo.deleted as usize) }
     }
 
-    fn keep(&self, st: &mut State) {
-        st.undo_buf = self.p;
-        st.undo_cap = self.cap as u32;
+    /// Give the block back to the state, which keeps it until `destroy`.
+    fn keep(self, st: &mut State) {
+        let cap = self.units.as_ref().map_or(st.undo_cap as usize, HeapUnits::cap);
+        st.undo_buf = self.units.map_or(0, HeapUnits::into_raw);
+        st.undo_cap = cap as u32;
     }
 }
 
 impl Store for UndoBuf {
     fn units(&self) -> &[u16] {
-        if self.p == 0 { &[] } else { ptr::u16_slice_mut(self.p, self.len) }
+        self.units.as_ref().map_or(&[], HeapUnits::as_slice)
     }
 
     fn reserve(&mut self, n: usize) -> bool {
-        if n <= self.cap && self.p != 0 {
+        if let Some(u) = &self.units
+            && n <= u.cap()
+        {
             return true;
         }
         let cap = n.max(16) + n / 2;
-        let Some(buf) = HeapBlock::new_zeroed(2 * cap as u64) else { return false };
-        if let Some(old) = HeapBlock::from_raw(self.p) {
-            ptr::copy(buf.addr(), old.addr(), 2 * self.len as u64);
+        let Some(mut buf) = HeapUnits::zeroed(2 * cap as u64) else { return false };
+        if let Some(old) = self.units.take() {
+            buf.set_len(old.as_slice().len());
+            buf.as_mut_slice().copy_from_slice(old.as_slice());
         }
-        // The window's (`keep`) until `destroy`.
-        self.p = buf.into_raw();
-        self.cap = cap;
+        self.units = Some(buf);
         true
     }
 
     fn splice(&mut self, at: usize, remove: usize, insert: &[u16]) {
-        if self.p == 0 {
-            return;
-        }
-        let tail = self.len - at - remove;
-        ptr::copy(self.p + 2 * (at + insert.len()) as u64, self.p + 2 * (at + remove) as u64, 2 * tail as u64);
-        for (i, &c) in insert.iter().enumerate() {
-            ptr::write_u16(self.p + 2 * (at + i) as u64, c);
-        }
-        self.len = at + insert.len() + tail;
+        let Some(u) = &mut self.units else { return };
+        let len = u.as_slice().len();
+        let tail = len - at - remove;
+        let new_len = at + insert.len() + tail;
+        u.set_len(len.max(new_len));
+        let s = u.as_mut_slice();
+        s.copy_within(at + remove..len, at + insert.len());
+        s[at..at + insert.len()].copy_from_slice(insert);
+        u.set_len(new_len);
     }
 }
 
@@ -434,8 +607,9 @@ impl Ctl {
     fn tabs(&self, stops: &mut [i32; MAX_TABS]) -> (usize, i32) {
         let ave = self.st.ave_width.max(1);
         let n = (self.st.tab_count as usize).min(MAX_TABS);
-        for (i, s) in stops.iter_mut().take(n).enumerate() {
-            *s = ptr::read_u32(self.st.tabs + 4 * i as u64) as i32 * ave / 4;
+        let kept = GuestSlice::new(GuestPtr::<i32>::new(self.st.tabs), n);
+        for (s, v) in stops.iter_mut().zip(kept.iter()) {
+            *s = v * ave / 4;
         }
         (n, 8 * ave)
     }
@@ -478,16 +652,15 @@ fn with_layout<R>(p: &Params, hdc: u64, f: impl FnOnce(&mut Layout<'_, Gdi>) -> 
 
 /// The text as shown: a password control shows its character as often.
 struct Shown {
-    mask: Option<HeapBlock>,
+    mask: Option<HeapUnits>,
 }
 
 impl Shown {
     fn of(c: &Ctl, len: usize) -> Shown {
         let mask = c.password().and_then(|ch| {
-            let b = crate::proc::buf(2 * len as u64 + 2)?;
-            for i in 0..len {
-                ptr::write_u16(b.addr() + 2 * i as u64, ch);
-            }
+            let mut b = HeapUnits::zeroed(2 * len as u64 + 2)?;
+            b.set_len(len);
+            b.as_mut_slice().fill(ch);
             Some(b)
         });
         Shown { mask }
@@ -495,7 +668,7 @@ impl Shown {
 
     fn units<'a>(&'a self, text: &'a [u16]) -> &'a [u16] {
         match &self.mask {
-            Some(b) => ptr::u16_slice_mut(b.addr(), text.len()),
+            Some(b) => &b.as_slice()[..text.len()],
             None => text,
         }
     }
@@ -564,12 +737,16 @@ fn keep_caret(c: &mut Ctl, lay: &mut Layout<'_, Gdi>, t: &[u16]) -> bool {
     (c.st.first, c.st.x_offset) != before
 }
 
-/// Move the caret to its position (while focused).
-fn place_caret(c: &Ctl, lay: &mut Layout<'_, Gdi>, t: &[u16]) {
-    if !c.focused() {
-        return;
-    }
-    let (x, y) = point_of(c, lay, t, (c.st.caret as usize).min(t.len()));
+/// The caret's client point (while focused), for [`place_caret`].
+fn caret_point(c: &Ctl, lay: &mut Layout<'_, Gdi>, t: &[u16]) -> Option<(i32, i32)> {
+    c.focused().then(|| point_of(c, lay, t, (c.st.caret as usize).min(t.len())))
+}
+
+/// Move the caret to `at`, [`caret_point`]'s. Called after the text's
+/// view's last use (the text still locked): the composition window's
+/// WM_IME_NOTIFY reaches the program (D688 rule 1).
+fn place_caret(c: &Ctl, at: Option<(i32, i32)>) {
+    let Some((x, y)) = at else { return };
     crate::cursor::SetCaretPos(x, y);
     // The input method's composition window follows the caret (D410, D418).
     crate::keyboard::ime_caret(c.h, x, y);
@@ -761,11 +938,11 @@ fn moved(h: u64, sel_before: (usize, usize)) {
     let units = text.units();
     let shown = Shown::of(&c, units.len());
     let t = shown.units(units);
-    let scrolled = with_layout(&Params::of(&c), dc.hdc, |lay| {
+    let (scrolled, at) = with_layout(&Params::of(&c), dc.hdc, |lay| {
         let s = keep_caret(&mut c, lay, t);
-        place_caret(&c, lay, t);
-        s
+        (s, caret_point(&c, lay, t))
     });
+    place_caret(&c, at);
     drop(text);
     drop(dc);
     c.save();
@@ -828,13 +1005,14 @@ fn exceeds_view(c: &Ctl, ins: &[u16]) -> bool {
     let (s, en) = c.st.sel();
     let (s, en) = (s.min(t.len()), en.min(t.len()));
     let n = s + ins.len() + (t.len() - en);
-    let Some(b) = crate::proc::buf(2 * n as u64 + 2) else { return false };
-    let joined = ptr::u16_slice_mut(b.addr(), n);
+    let Some(mut b) = HeapUnits::zeroed(2 * n as u64 + 2) else { return false };
+    b.set_len(n);
+    let joined = b.as_mut_slice();
     joined[..s].copy_from_slice(&t[..s]);
     joined[s..s + ins.len()].copy_from_slice(ins);
     joined[s + ins.len()..].copy_from_slice(&t[en..]);
     let shown = Shown::of(c, n);
-    let view = shown.units(joined);
+    let view = shown.units(b.as_slice());
     let f = c.format();
     with_layout(&Params::of(c), dc.hdc, |lay| {
         if single_fixed { lay.width(view) > f.r - f.l } else { lay.count(view) > c.visible() }
@@ -886,10 +1064,11 @@ fn changed(h: u64, draw: bool) {
         let units = text.units();
         let shown = Shown::of(&c, units.len());
         let t = shown.units(units);
-        with_layout(&Params::of(&c), dc.hdc, |lay| {
+        let at = with_layout(&Params::of(&c), dc.hdc, |lay| {
             keep_caret(&mut c, lay, t);
-            place_caret(&c, lay, t);
+            caret_point(&c, lay, t)
         });
+        place_caret(&c, at);
         drop(text);
         drop(dc);
         c.save();
@@ -1182,21 +1361,20 @@ fn select_pair(h: u64, anchor: usize, caret: usize) {
 fn word_of(h: u64, p: usize) -> Option<(usize, usize)> {
     let c = Ctl::get(h)?;
     let text = Text::open(&c.st)?;
-    let t = text.units();
     if c.st.word_break != 0 {
+        // The program's procedure gets the locked text's address, with no
+        // view of it alive (it may change the text, D688 rule 1).
+        let t = text.slice();
+        // An empty text passes an empty slice's address, as before (not
+        // the block's: a behaviour to settle apart from step 7).
+        let lpch = if t.is_empty() { core::ptr::NonNull::<u16>::dangling().as_ptr() as u64 } else { t.ptr().addr() };
         let call = |code: u64| {
-            crate::proc::call4(
-                crate::proc::Guard::None,
-                c.st.word_break,
-                t.as_ptr() as u64,
-                p as u64,
-                t.len() as u64,
-                code,
-            ) as u32 as usize
+            crate::proc::call4(crate::proc::Guard::None, c.st.word_break, lpch, p as u64, t.len() as u64, code) as u32
+                as usize
         };
         return Some((call(0).min(t.len()), call(1).min(t.len())));
     }
-    Some(e::word_at(t, p))
+    Some(e::word_at(text.units(), p))
 }
 
 /// A combo box's edit (its creator marks it, D449).
@@ -1238,12 +1416,12 @@ fn copy(h: u64) {
     let t = text.units();
     let part = &t[s.min(t.len())..en.min(t.len())];
     let Some(g) = GlobalBlock::with_flags(GMEM_MOVEABLE, 2 * part.len() as u64 + 2) else { return };
-    let p = k::GlobalLock(g.addr());
-    if p == 0 {
+    let p = GuestPtr::<u16>::new(k::GlobalLock(g.addr()));
+    if p.is_null() {
         return;
     }
-    ptr::copy(p, part.as_ptr() as u64, 2 * part.len() as u64);
-    ptr::write_u16(p + 2 * part.len() as u64, 0);
+    GuestSlice::new(p, part.len()).copy_from(part);
+    p.add(part.len()).write(0);
     k::GlobalUnlock(g.addr());
     drop(text);
     if crate::clipboard::OpenClipboard(h) == 0 {
@@ -1267,24 +1445,25 @@ fn paste(h: u64) {
         return;
     }
     let g = crate::clipboard::GetClipboardData(CF_UNICODETEXT);
-    let p = if g != 0 { k::GlobalLock(g) } else { 0 };
-    let copy = (p != 0).then(|| {
-        let mut n = ptr::wcslen(p);
+    let p = GuestPtr::<u16>::new(if g != 0 { k::GlobalLock(g) } else { 0 });
+    // A copy in, the clipboard's block unlocked before the change.
+    let copy = (!p.is_null()).then(|| {
+        let mut data = ptr::wide_str(p);
         if !c.multi() {
-            n = (0..n).find(|&i| matches!(ptr::read_u16(p + 2 * i as u64), e::CR | e::LF)).unwrap_or(n);
+            let n = data.iter().position(|u| matches!(u, e::CR | e::LF)).unwrap_or(data.len());
+            data = GuestSlice::new(p, n);
         }
-        let b = crate::proc::buf(2 * n as u64 + 2);
-        if let Some(b) = &b {
-            ptr::copy(b.addr(), p, 2 * n as u64);
-        }
-        b.map(|b| (b, n))
+        let mut b = HeapUnits::zeroed(2 * data.len() as u64 + 2)?;
+        b.set_len(data.len());
+        data.read_into(b.as_mut_slice());
+        Some(b)
     });
-    if p != 0 {
+    if !p.is_null() {
         k::GlobalUnlock(g);
     }
     crate::clipboard::CloseClipboard();
-    if let Some(Some((b, n))) = copy {
-        change(h, ptr::u16_slice_mut(b.addr(), n), Kind::Other);
+    if let Some(Some(b)) = copy {
+        change(h, b.as_slice(), Kind::Other);
     }
 }
 
@@ -1293,7 +1472,7 @@ fn paste(h: u64) {
 /// WM_NCCREATE: the state and the text (CREATESTRUCT's name); a password
 /// control shows `*` (run r3 ctl-edit-password-char 42).
 fn create(h: u64, cs: u64) -> bool {
-    let Some(b) = HeapBlock::new_zeroed(4 * e::WORDS as u64) else { return false };
+    let Some(b) = HeapBlock::new_zeroed(size_of::<Block>() as u64) else { return false };
     let mut st = State::new();
     let style = style_of(h);
     let name = if cs != 0 { field!(GuestPtr::<CreateStructW>::new(cs), CreateStructW.name).read() } else { 0 };
@@ -1306,7 +1485,7 @@ fn create(h: u64, cs: u64) -> bool {
     if n > 0 {
         ptr::copy(p, name, 2 * n as u64);
     }
-    ptr::write_u16(p + 2 * n as u64, 0);
+    GuestPtr::<u16>::new(p).add(n).write(0);
     k::LocalUnlock(text.addr());
     // The window's until `destroy` (or EM_SETHANDLE), with its state.
     crate::SetWindowLongPtrW(h, 0, b.into_raw());
@@ -1337,7 +1516,7 @@ fn destroy(h: u64) {
         drop(LocalBlock::from_raw(st.text));
         heap_free(st.undo_buf);
         heap_free(st.tabs);
-        heap_free(block(h));
+        heap_free(block(h).addr());
         crate::SetWindowLongPtrW(h, 0, 0);
     }
 }
@@ -1360,11 +1539,28 @@ pub(crate) fn set_text_quiet(h: u64, s: u64) -> u64 {
 fn set_text_as(h: u64, s: u64, quiet: bool) -> u64 {
     let Some(mut c) = Ctl::get(h) else { return 0 };
     let n = if s != 0 { ptr::wcslen(s) } else { 0 };
+    let new = GuestSlice::new(GuestPtr::<u16>::new(s), n);
     let ok = {
         let Some(mut text) = Text::open(&c.st) else { return 0 };
         let mut undo = UndoBuf::of(&c.st);
-        let new = if n > 0 { ptr::u16_slice_mut(s, n) } else { &mut [] };
-        let ok = e::set_text(&mut c.st, &mut text, &mut undo, new);
+        let own = GuestSlice::new(text.p, text.len + 1);
+        let ok = if n > 0 && overlaps(new.ptr(), n, own) {
+            // The program's string is the control's own text (EM_GETHANDLE),
+            // which the change rewrites and may move: a copy in first, in a
+            // scratch block (no memory: as when the text cannot grow).
+            match HeapUnits::zeroed(2 * n as u64 + 2) {
+                Some(mut b) => {
+                    b.set_len(n);
+                    new.read_into(b.as_mut_slice());
+                    e::set_text(&mut c.st, &mut text, &mut undo, b.as_slice())
+                }
+                None => false,
+            }
+        } else {
+            // Unit by unit from the program's string, as before, with no
+            // view of it and no copy.
+            e::set_text_by(&mut c.st, &mut text, &mut undo, n, |t, len| t.splice_from(0, len, new))
+        };
         c.st.text = text.h;
         undo.keep(&mut c.st);
         ok
@@ -1394,16 +1590,32 @@ fn get_text(h: u64, count: u64, buf: u64) -> u64 {
     }
     let Some(c) = Ctl::get(h) else { return 0 };
     let Some(text) = Text::open(&c.st) else { return 0 };
-    let t = text.units();
+    let out = GuestPtr::<u16>::new(buf);
     let max = (count - 1) as usize;
     let mut n = 0usize;
     let mut put = |u: u16| {
         if n < max {
-            ptr::write_u16(buf + 2 * n as u64, u);
+            out.add(n).write(u);
             n += 1;
         }
     };
     if c.multi() && c.st.has(e::FMTLINES) && c.wrap().is_some() {
+        // The layout walks the text's view while the program's buffer is
+        // written: a buffer over the text itself (EM_GETHANDLE) is laid
+        // out from a copy of it.
+        let copy;
+        let t = if overlaps(out, max, text.slice()) {
+            let Some(mut b) = HeapUnits::zeroed(2 * text.slice().len() as u64 + 2) else {
+                out.write(0);
+                return 0;
+            };
+            b.set_len(text.slice().len());
+            text.slice().read_into(b.as_mut_slice());
+            copy = b;
+            copy.as_slice()
+        } else {
+            text.units()
+        };
         if let Some(dc) = Dc::get(h, c.st.font) {
             with_layout(&Params::of(&c), dc.hdc, |lay| {
                 lay.lines(t, |_, l| {
@@ -1420,12 +1632,21 @@ fn get_text(h: u64, count: u64, buf: u64) -> u64 {
             });
         }
     } else {
-        for &u in t.iter().take(max) {
+        // Unit by unit through GuestPtr, no view: a buffer over the text
+        // reads what it has written, as before.
+        for u in text.slice().iter().take(max) {
             put(u);
         }
     }
-    ptr::write_u16(buf + 2 * n as u64, 0);
+    out.add(n).write(0);
     n as u64
+}
+
+/// Does the program's buffer of `n` units at `buf` share memory with the
+/// text `t`?
+fn overlaps(buf: GuestPtr<u16>, n: usize, t: GuestSlice<u16>) -> bool {
+    let (b0, t0) = (buf.addr(), t.ptr().addr());
+    b0 < t0.wrapping_add(2 * t.len() as u64) && t0 < b0.wrapping_add(2 * n as u64)
 }
 
 fn text_length(h: u64) -> u64 {
@@ -1560,7 +1781,8 @@ fn scroll_by(h: u64, dy: i64, dx: i32) -> i64 {
             && let Some(dc) = Dc::get(h, c.st.font)
         {
             let t = text.units();
-            with_layout(&Params::of(&c), dc.hdc, |lay| place_caret(&c, lay, t));
+            let at = with_layout(&Params::of(&c), dc.hdc, |lay| caret_point(&c, lay, t));
+            place_caret(&c, at);
         }
         invalidate(h, true);
         sync_bars(h);
@@ -1674,7 +1896,9 @@ fn get_line(h: u64, n: u64, buf: u64) -> u64 {
     ptr::set_last_error(0);
     let Some(l) = line else { return 0 };
     let k = (l.end - l.start).min(max);
-    ptr::copy(buf, t[l.start..].as_ptr() as u64, 2 * k as u64);
+    // After the view's last use: the buffer may be the text itself
+    // (EM_GETHANDLE), so a `memmove` of the units, as before.
+    ptr::copy(buf, text.slice().ptr().add(l.start).addr(), 2 * k as u64);
     k as u64
 }
 
@@ -1962,18 +2186,18 @@ pub extern "system" fn edit_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
                 && let Some(dc) = Dc::get(h, c.st.font)
             {
                 let t = text.units();
-                with_layout(&Params::of(&c), dc.hdc, |lay| place_caret(&c, lay, t));
+                let at = with_layout(&Params::of(&c), dc.hdc, |lay| caret_point(&c, lay, t));
+                place_caret(&c, at);
             }
             0
         }
         EM_REPLACESEL => {
             let n = if lp != 0 { ptr::wcslen(lp) } else { 0 };
-            let ins: &[u16] = if n > 0 { ptr::u16_slice_mut(lp, n) } else { &[] };
-            let Some(b) = crate::proc::buf(2 * n as u64 + 2) else { return 0 };
-            // A copy: the caller's string may be the control's own text.
-            let copy = ptr::u16_slice_mut(b.addr(), n);
-            copy.copy_from_slice(ins);
-            change(h, copy, if wp != 0 { Kind::Other } else { Kind::NoUndo });
+            let Some(mut b) = HeapUnits::zeroed(2 * n as u64 + 2) else { return 0 };
+            // A copy in: the caller's string may be the control's own text.
+            b.set_len(n);
+            GuestSlice::new(GuestPtr::<u16>::new(lp), n).read_into(b.as_mut_slice());
+            change(h, b.as_slice(), if wp != 0 { Kind::Other } else { Kind::NoUndo });
             0
         }
         EM_GETMODIFY => load(h).map_or(0, |s| u64::from(s.modified != 0)),
@@ -2215,8 +2439,11 @@ fn set_tabs(h: u64, n: u64, stops: u64) -> u64 {
         // The window's until `destroy`.
         c.st.tabs = tabs.into_raw();
     }
+    // Each stop read from the program's array and kept in turn, as before.
+    let (from, to) =
+        (GuestSlice::new(GuestPtr::<u32>::new(stops), keep), GuestSlice::new(GuestPtr::<u32>::new(c.st.tabs), keep));
     for i in 0..keep {
-        ptr::write_u32(c.st.tabs + 4 * i as u64, ptr::read_u32(stops + 4 * i as u64));
+        to.set(i, from.get(i));
     }
     c.st.tab_count = keep as u32;
     c.save();

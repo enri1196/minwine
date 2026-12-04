@@ -278,39 +278,6 @@ fn scrolling_by_thirds() {
     assert_eq!(scroll_lines(4, 2, 3), 2);
 }
 
-#[test]
-fn state_words_round_trip() {
-    let st = State {
-        anchor: 3,
-        caret: 9,
-        len: 12,
-        limit: 30000,
-        undo: Undo { pos: 1, inserted: 2, deleted: 3, kind: UNDO_TYPING },
-        modified: 1,
-        flags: FOCUSED | FMTLINES,
-        first: 4,
-        x_offset: -5,
-        password: 42,
-        margin_left: 2,
-        margin_right: 3,
-        rect: [1, 2, 3, 4],
-        font: 0x0A0B_0C0D,
-        line_height: 16,
-        ave_width: 7,
-        text: 0x1234_5678_9ABC,
-        undo_buf: 0xDEAD_BEEF_0001,
-        undo_cap: 64,
-        tabs: 0x7000_0000_0010,
-        tab_count: 2,
-        word_break: 0x1_0000_2000,
-        ime_status: 1,
-        goal_x: 77,
-        word: (6, 11),
-        wheel: -80,
-    };
-    assert_eq!(State::from_words(&st.to_words()), st);
-}
-
 mod scroll_bars {
     use crate::scroll::*;
 

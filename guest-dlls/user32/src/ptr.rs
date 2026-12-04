@@ -20,6 +20,101 @@ unsafe impl Pod for crate::listbox::Block {}
 // field is a value.
 unsafe impl Pod for crate::listbox::Item {}
 
+// SAFETY: `#[repr(C, packed(4))]`: `u64`s, `u32`/`i32`s and arrays of
+// them, 160 bytes with no padding (edit.rs asserts it); every bit pattern
+// of each field is a value, and GuestPtr reads and writes it unaligned,
+// forming no reference to a field.
+unsafe impl Pod for crate::edit::Block {}
+
+/// The edit control's text as a Rust slice: D688 rule 7's named hot path,
+/// "the edit control's text in the program's LOCAL block", which
+/// `controls::edit` walks on every key, paint and layout. Only for
+/// [`crate::edit::Text`]'s `Store::units`.
+pub(crate) fn edit_text(t: &crate::edit::Text) -> &[u16] {
+    // SAFETY: `t` holds the LOCAL block locked (LocalLock) for its whole
+    // life, so the block neither moves nor goes while `t` is borrowed; its
+    // first `len` units are mapped and 2-aligned (a heap block's address).
+    // Nothing writes them while the borrow lives:
+    // - the control changes its text only through `&mut Text` (`splice`,
+    //   `reserve`), which the borrow excludes;
+    // - edit.rs sends no message and calls no program code while a view
+    //   lives: the parent's WM_CTLCOLOR* comes before the view is taken;
+    //   the caret's IME notification (WM_IME_NOTIFY), the word-break
+    //   procedure, and copies into a program buffer that may be this block
+    //   (EM_GETHANDLE) come after the view's last use, or go through
+    //   GuestPtr with no view;
+    // - another program thread writing the block meanwhile races as it
+    //   does on Windows (the control's text is the window thread's).
+    unsafe { t.slice().as_slice_unchecked() }
+}
+
+/// UTF-16 units in a process-heap block this value alone owns: user32's
+/// form of the step 7 audit's `Vec<u16, ProcessHeap>` (user32 links no
+/// `alloc`), for the edit control's undo store and scratch copies, and
+/// other private scratch. The block is a `proc::buf` (zeroed, at
+/// least 2 bytes) or a block an [`into_raw`](Self::into_raw) handed out,
+/// so its sizes stay today's (D688 rule 3). As guest_common's `HeapCopy`,
+/// it lends its units as a Rust slice: no other code has the block's
+/// address while it is this value's.
+pub(crate) struct HeapUnits {
+    block: crate::imports::HeapBlock,
+    /// Units the block has room for.
+    cap: usize,
+    /// Units in use, at most `cap`.
+    len: usize,
+}
+
+impl HeapUnits {
+    /// A zeroed block of `size` bytes (`proc::buf`'s, at least 2), with
+    /// no units in use; `None` without memory.
+    pub(crate) fn zeroed(size: u64) -> Option<HeapUnits> {
+        let block = crate::proc::buf(size)?;
+        Some(HeapUnits { block, cap: (size.max(2) / 2) as usize, len: 0 })
+    }
+
+    /// Take back a block [`into_raw`](Self::into_raw) handed out, with
+    /// room for `cap` units and `len` of them in use (the edit control's
+    /// undo store, whose state keeps the three); `None` for 0.
+    pub(crate) fn from_raw(raw: u64, cap: usize, len: usize) -> Option<HeapUnits> {
+        let block = crate::imports::HeapBlock::from_raw(raw)?;
+        Some(HeapUnits { block, cap, len: len.min(cap) })
+    }
+
+    /// Hand the block to the state that keeps it (and frees it with
+    /// `HeapBlock::from_raw`).
+    pub(crate) fn into_raw(self) -> u64 {
+        self.block.into_raw()
+    }
+
+    pub(crate) fn addr(&self) -> GuestPtr<u16> {
+        GuestPtr::new(self.block.addr())
+    }
+
+    pub(crate) fn cap(&self) -> usize {
+        self.cap
+    }
+
+    /// Use the first `len` units (at most the room).
+    pub(crate) fn set_len(&mut self, len: usize) {
+        assert!(len <= self.cap, "HeapUnits::set_len past the block");
+        self.len = len;
+    }
+
+    pub(crate) fn as_slice(&self) -> &[u16] {
+        // SAFETY: the block holds `cap` units, mapped and 2-aligned (a
+        // heap block), of which `len` are in use; its address is this
+        // value's alone (no window, program or other thread has it while
+        // it is), and writes go through `&mut self`, which the borrow
+        // excludes.
+        unsafe { GuestSlice::new(self.addr(), self.len).as_slice_unchecked() }
+    }
+
+    pub(crate) fn as_mut_slice(&mut self) -> &mut [u16] {
+        // SAFETY: as for `as_slice`; the borrow of `self` is exclusive.
+        unsafe { GuestSlice::new(self.addr(), self.len).as_mut_unchecked() }
+    }
+}
+
 #[cfg(windows)]
 use crate::proc::{fatal_handler, swallow_handler};
 
