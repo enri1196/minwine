@@ -25,8 +25,28 @@ use zeroize::Zeroize;
 pub const RSA1: u32 = 0x3141_5352;
 pub const RSA2: u32 = 0x3241_5352;
 pub const RSA3: u32 = 0x3341_5352;
+nt_types::abi_struct! {
+    #[layout(size = 24, no_padding)]
+    /// `BCRYPT_RSAKEY_BLOB` (mingw-w64's `bcrypt.h`): the header of an RSA
+    /// key blob, the exponent, modulus and primes after it. A blob header
+    /// (D688 rule 12): this module parses and builds the blobs as bytes;
+    /// bcrypt.dll's one projection is the `BitLength` a finalized key's
+    /// `KeyLength` rewrites in its own copy of the blob, after checking the
+    /// copy holds the field.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BCryptRsaKeyBlob {
+        pub magic: u32 = 0,
+        pub bit_length: u32 = 4,
+        pub cb_public_exp: u32 = 8,
+        pub cb_modulus: u32 = 12,
+        pub cb_prime1: u32 = 16,
+        pub cb_prime2: u32 = 20,
+    }
+}
+
 /// `sizeof(BCRYPT_RSAKEY_BLOB)`.
-pub const HEADER: usize = 24;
+pub const HEADER: usize = size_of::<BCryptRsaKeyBlob>();
 
 /// The lengths generation takes (r1 `gen-lengths-RSA`: 512 to 16384 bits in
 /// steps of 8).

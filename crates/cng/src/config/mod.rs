@@ -276,6 +276,70 @@ pub fn get_flags(r: &mut impl Registry, path: &[&[u16]]) -> Result<u32, u32> {
     Ok(get(r, path, names::FLAGS)?.map_or(0, |(t, d)| decode_dword(t, &d)))
 }
 
+nt_types::abi_struct! {
+    #[layout(size = 8, no_padding)]
+    /// `CRYPT_CONTEXT_CONFIG` (mingw-w64's `bcrypt.h`), as a program passes
+    /// it to `BCryptCreateContext` or `BCryptConfigureContext`: read field
+    /// by field from the program's memory. `CRYPT_CONTEXT_FUNCTION_CONFIG`
+    /// has the same layout ([`CryptContextFunctionConfig`]). The query
+    /// blocks [`block`] builds hold the same 8 bytes.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CryptContextConfig {
+        pub flags: u32 = 0,
+        pub reserved: u32 = 4,
+    }
+}
+
+/// `CRYPT_CONTEXT_FUNCTION_CONFIG`: `dwFlags`, `dwReserved`, as
+/// [`CryptContextConfig`].
+pub type CryptContextFunctionConfig = CryptContextConfig;
+
+nt_types::abi_struct! {
+    #[layout(size = 32)]
+    /// `CRYPT_PROVIDER_REG` (mingw-w64's `bcrypt.h`) as a program passes it
+    /// to `BCryptRegisterProvider`, read field by field from its memory into
+    /// a [`Registration`]. [`block::registration`] builds the same layout.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CryptProviderReg {
+        pub c_aliases: u32 = 0,
+        /// An array of `c_aliases` string pointers.
+        pub rgpsz_aliases: u64 = 8,
+        /// A [`CryptImageReg`], or NULL.
+        pub um: u64 = 16,
+        pub km: u64 = 24,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 24)]
+    /// `CRYPT_IMAGE_REG` (mingw-w64's `bcrypt.h`), read into an [`Image`].
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CryptImageReg {
+        pub image: u64 = 0,
+        pub c_interfaces: u32 = 8,
+        /// An array of `c_interfaces` [`CryptInterfaceReg`] pointers.
+        pub rgp_interfaces: u64 = 16,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 24)]
+    /// `CRYPT_INTERFACE_REG` (mingw-w64's `bcrypt.h`), read into an
+    /// [`Interface`].
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CryptInterfaceReg {
+        pub interface: u32 = 0,
+        pub flags: u32 = 4,
+        pub c_functions: u32 = 8,
+        /// An array of `c_functions` string pointers.
+        pub rgpsz_functions: u64 = 16,
+    }
+}
+
 /// A provider registration (`CRYPT_PROVIDER_REG`), as a program passes it
 /// to `BCryptRegisterProvider` or the registry holds it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

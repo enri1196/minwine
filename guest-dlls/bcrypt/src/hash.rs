@@ -25,13 +25,16 @@
 //!   D592); the rules are `cng::hash`'s and `cng::kdf`'s.
 
 use crate::imports::{self as im, SecretBlock};
-use crate::ptr;
+use crate::ptr::{self, GuestPtr};
 use crate::{NewObject, free_object, lock, provider_object, tag_at, units};
-use cng::hash::{self as ch, Engine, Kind, Place, SetHash, custom, field, object_flag, object_kind};
+use cng::hash::{
+    self as ch, Engine, Kind, MultiHashOperation, Place, SetHash, custom, field, object_flag, object_kind,
+};
 use cng::pseudo::{self, Kind as Handle};
 use cng::state::{self, State};
 use cng::status::*;
 use cng::tag;
+use guest_common::field;
 
 /// A live-looking hash object: its tag, alignment, kind word and algorithm.
 #[derive(Clone, Copy)]
@@ -708,8 +711,13 @@ fn element_finish<E: Engine>(h: u64, kind: Kind, i: u32, out: u64) {
 /// Operation `i` of the array at `ops`: (`iHash`, `hashOperation`,
 /// `pbBuffer`, `cbBuffer`), `BCRYPT_MULTI_HASH_OPERATION`'s 24-byte layout.
 fn operation(ops: u64, i: usize) -> (u32, u32, u64, u32) {
-    let a = ops + (i as u64) * u64::from(ch::OPERATION_SIZE);
-    (ptr::read_u32(a), ptr::read_u32(a + 4), ptr::read_u64(a + 8), ptr::read_u32(a + 16))
+    let a = GuestPtr::<MultiHashOperation>::new(ops).add(i);
+    (
+        field!(a, MultiHashOperation.i_hash).read(),
+        field!(a, MultiHashOperation.hash_operation).read(),
+        field!(a, MultiHashOperation.pb_buffer).read(),
+        field!(a, MultiHashOperation.cb_buffer).read(),
+    )
 }
 
 /// `NTSTATUS BCryptProcessMultiOperations(BCRYPT_HASH_HANDLE hHash,

@@ -16,13 +16,14 @@
 //!   them (D585, D592).
 
 use crate::imports::{self as im, SecretBlock};
-use crate::ptr;
+use crate::ptr::{self, GuestPtr};
 use crate::{NewObject, free_object, lock, tag_at, units};
 use cng::hash::{self as ch, Place, field, object_flag, object_kind};
-use cng::kdf::{self as ck, Hkdf, Kdf, List, Param, Prf, SetKey, key};
+use cng::kdf::{self as ck, BCryptBuffer, BCryptBufferDesc, Hkdf, Kdf, List, Param, Prf, SetKey, key};
 use cng::state::{self, State};
 use cng::status::*;
 use cng::tag;
+use guest_common::field;
 
 fn fault() {
     im::RtlRaiseStatus(ACCESS_VIOLATION);
@@ -188,16 +189,17 @@ fn read_list(list: u64) -> List {
     if list == 0 {
         return l;
     }
-    let n = ptr::read_u32(list + 4);
-    let array = ptr::read_u64(list + 8);
-    if n != 0 && array == 0 {
+    let list = GuestPtr::<BCryptBufferDesc>::new(list);
+    let n = field!(list, BCryptBufferDesc.c_buffers).read();
+    let array = GuestPtr::<BCryptBuffer>::new(field!(list, BCryptBufferDesc.p_buffers).read());
+    if n != 0 && array.is_null() {
         fault();
         return l;
     }
-    for i in 0..u64::from(n) {
-        let e = array + i * ck::BUFFER_SIZE;
-        let p = Param { cb: ptr::read_u32(e), addr: ptr::read_u64(e + 8) };
-        l.add(ptr::read_u32(e + 4), p);
+    for i in 0..n as usize {
+        let e = array.add(i);
+        let p = Param { cb: field!(e, BCryptBuffer.cb_buffer).read(), addr: field!(e, BCryptBuffer.pv_buffer).read() };
+        l.add(field!(e, BCryptBuffer.buffer_type).read(), p);
     }
     l
 }

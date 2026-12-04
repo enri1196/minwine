@@ -16,16 +16,18 @@
 use crate::asym;
 use crate::imports::SecretBlock;
 use crate::kdf;
-use crate::ptr;
+use crate::ptr::{self, GuestPtr};
 use crate::{NewObject, free_object, lock, tag_at, units};
-use cng::aead;
+use cng::aead::{self, AuthenticatedCipherModeInfo as Info};
 use cng::cipher::{self as cc, BlockCipher, Call, Cipher, Dir, Iv, Key, SetCipher, layout};
 use cng::hash::{self as ch, Place, field};
-use cng::key::{self as ck, Blob, Kind};
+use cng::key::{self as ck, Blob, KeyDataBlobHeader, Kind};
 use cng::pseudo::{self, Kind as Handle};
 use cng::state::{self, CBC, CFB, State};
 use cng::status::*;
 use cng::{class, tag};
+use guest_common::field;
+use nt_types::abi::Plain;
 
 /// Is the value at `h` (a pointer, not a pseudo-handle) a key object? For
 /// the property functions, which take every kind of handle.
@@ -400,8 +402,9 @@ pub extern "system" fn BCryptExportKey(
                 }
             }
             ptr::probe_write(output, u64::from(size));
-            ptr::copy(output, ck::key_data_header(n).as_ptr() as u64, 12);
-            kdf::secret(h, output + 12);
+            let header = ck::key_data_header(n);
+            ptr::copy(output, header.as_ptr() as u64, header.len() as u64);
+            kdf::secret(h, key_data(output));
             ptr::write_u32(result, size);
             SUCCESS
         }
@@ -447,8 +450,9 @@ fn export_cipher(h: u64, export_key: u64, blob: Blob, output: u64, cb_output: u3
     let out = &mut buf[..size as usize];
     match blob {
         Blob::KeyData => {
-            out[..12].copy_from_slice(&ck::key_data_header(n));
-            out[12..].copy_from_slice(s.bytes());
+            let (header, key) = out.split_at_mut(KeyDataBlobHeader::SIZE);
+            header.copy_from_slice(&ck::key_data_header(n));
+            key.copy_from_slice(s.bytes());
         }
         Blob::Opaque => cc::opaque_write(&s.key, s.bytes(), &s.iv, out),
         Blob::AesWrap => {
@@ -540,11 +544,11 @@ fn read_blob(
             if cb_input < ck::KEY_DATA_HEADER {
                 return Err(BUFFER_TOO_SMALL);
             }
-            let mut hdr = [0u8; 12];
-            ptr::copy(hdr.as_mut_ptr() as u64, input, 12);
+            let mut hdr = [0u8; KeyDataBlobHeader::SIZE];
+            ptr::copy(hdr.as_mut_ptr() as u64, input, hdr.len() as u64);
             let declared = ck::key_data_len(&hdr, cb_input)?;
             let n = cipher.import_len(declared)? as usize;
-            ptr::copy(bytes.as_mut_ptr() as u64, input + 12, n as u64);
+            ptr::copy(bytes.as_mut_ptr() as u64, key_data(input), n as u64);
             Ok((n, None))
         }
         Blob::Opaque => {
@@ -608,8 +612,8 @@ fn import_kdf(
     if cb_input < ck::KEY_DATA_HEADER {
         return BUFFER_TOO_SMALL;
     }
-    let mut hdr = [0u8; 12];
-    ptr::copy(hdr.as_mut_ptr() as u64, input, 12);
+    let mut hdr = [0u8; KeyDataBlobHeader::SIZE];
+    ptr::copy(hdr.as_mut_ptr() as u64, input, hdr.len() as u64);
     let n = match ck::key_data_len(&hdr, cb_input) {
         Ok(n) => n,
         Err(e) => return e,
@@ -617,7 +621,7 @@ fn import_kdf(
     if cng::kdf::Kdf::of_alg(s.alg) == Some(cng::kdf::Kdf::Hkdf) {
         return INVALID_PARAMETER;
     }
-    kdf::generate(s, provider, out, buffer, cb_buffer, input + 12, n, 0)
+    kdf::generate(s, provider, out, buffer, cb_buffer, key_data(input), n, 0)
 }
 
 /// `BCryptEncrypt` and `BCryptDecrypt` (D611, D613 items 2 and 7).
@@ -745,21 +749,31 @@ struct Args {
     flags: u32,
 }
 
+/// The program's `BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO`, reached field by
+/// field (its padding is never read or written).
+type InfoPtr = GuestPtr<Info>;
+
+/// The key bytes of the `BCRYPT_KEY_DATA_BLOB` at `blob`: after its
+/// [`KeyDataBlobHeader`].
+fn key_data(blob: u64) -> u64 {
+    GuestPtr::<u8>::new(blob).add(KeyDataBlobHeader::SIZE).addr()
+}
+
 /// `BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO` at `p` (read through guest
 /// memory: an unmapped one faults, r1 `hazard-unmapped padinfo=`).
 fn read_info(p: u64) -> aead::Info {
-    use aead::info as f;
+    let p = InfoPtr::new(p);
     aead::Info {
-        cb_size: ptr::read_u32(p + f::CB_SIZE),
-        version: ptr::read_u32(p + f::VERSION),
-        nonce_null: ptr::read_u64(p + f::NONCE) == 0,
-        cb_nonce: ptr::read_u32(p + f::CB_NONCE),
-        cb_tag: ptr::read_u32(p + f::CB_TAG),
-        mac_null: ptr::read_u64(p + f::MAC) == 0,
-        cb_mac: ptr::read_u32(p + f::CB_MAC),
-        cb_aad: ptr::read_u32(p + f::CB_AAD),
-        cb_data: ptr::read_u64(p + f::CB_DATA),
-        flags: ptr::read_u32(p + f::FLAGS),
+        cb_size: field!(p, Info.cb_size).read(),
+        version: field!(p, Info.info_version).read(),
+        nonce_null: field!(p, Info.nonce).read() == 0,
+        cb_nonce: field!(p, Info.cb_nonce).read(),
+        cb_tag: field!(p, Info.cb_tag).read(),
+        mac_null: field!(p, Info.mac_context).read() == 0,
+        cb_mac: field!(p, Info.cb_mac_context).read(),
+        cb_aad: field!(p, Info.cb_aad).read(),
+        cb_data: field!(p, Info.cb_data).read(),
+        flags: field!(p, Info.flags).read(),
     }
 }
 
@@ -813,14 +827,14 @@ fn crypt_auth(dir: Dir, h: u64, k: &Key, a: &Args) -> u32 {
 }
 
 fn auth_run(dir: Dir, h: u64, a: &Args, mode: aead::Mode, run: &aead::Run, info: Option<aead::Info>) -> u32 {
-    use aead::info as f;
     let Some(i) = info else { return INTERNAL };
+    let info = InfoPtr::new(a.info);
     let n = a.cb_input as usize;
     ptr::probe_read(a.input, n as u64);
     ptr::probe_write(a.output, n as u64);
-    let nonce = guest_bytes(ptr::read_u64(a.info + f::NONCE), i.cb_nonce as usize);
-    let aad = guest_bytes(ptr::read_u64(a.info + f::AUTH_DATA), ptr::read_u32(a.info + f::CB_AUTH_DATA) as usize);
-    let tag_at = ptr::read_u64(a.info + f::TAG);
+    let nonce = guest_bytes(field!(info, Info.nonce).read(), i.cb_nonce as usize);
+    let aad = guest_bytes(field!(info, Info.auth_data).read(), field!(info, Info.cb_auth_data).read() as usize);
+    let tag_at = field!(info, Info.tag).read();
     let t = i.cb_tag as usize;
     let mut want = [0u8; 16];
     let expect = if dir == Dir::Decrypt && !run.chained {
@@ -854,7 +868,7 @@ fn auth_run(dir: Dir, h: u64, a: &Args, mode: aead::Mode, run: &aead::Run, info:
             Err(e) => e,
         };
     }
-    let mac = ptr::read_u64(a.info + f::MAC);
+    let mac = field!(info, Info.mac_context).read();
     let mut st = aead::GcmState { y: [0; 16], cb_data: i.cb_data, cb_aad: i.cb_aad };
     if run.cont {
         let mut m = [0u8; 16];
@@ -875,9 +889,9 @@ fn auth_run(dir: Dir, h: u64, a: &Args, mode: aead::Mode, run: &aead::Run, info:
         let counter = aead::gcm_counter(snap.bytes(), nonce, st.cb_data);
         ptr::probe_write(a.iv, ivn);
         ptr::copy(a.iv, counter.as_ptr() as u64, ivn);
-        ptr::write_u32(a.info + f::CB_AAD, st.cb_aad);
-        ptr::write_u64(a.info + f::CB_DATA, st.cb_data);
-        ptr::write_u32(a.info + f::FLAGS, i.flags | aead::IN_PROGRESS);
+        field!(info, Info.cb_aad).write(st.cb_aad);
+        field!(info, Info.cb_data).write(st.cb_data);
+        field!(info, Info.flags).write(i.flags | aead::IN_PROGRESS);
         return SUCCESS;
     }
     if dir == Dir::Encrypt {
@@ -888,9 +902,9 @@ fn auth_run(dir: Dir, h: u64, a: &Args, mode: aead::Mode, run: &aead::Run, info:
         ptr::fill(mac, 16, 0);
         ptr::probe_write(a.iv, ivn);
         ptr::fill(a.iv, ivn, 0);
-        ptr::write_u32(a.info + f::CB_AAD, 0);
-        ptr::write_u64(a.info + f::CB_DATA, 0);
-        ptr::write_u32(a.info + f::FLAGS, i.flags & !aead::IN_PROGRESS);
+        field!(info, Info.cb_aad).write(0);
+        field!(info, Info.cb_data).write(0);
+        field!(info, Info.flags).write(i.flags & !aead::IN_PROGRESS);
     }
     SUCCESS
 }

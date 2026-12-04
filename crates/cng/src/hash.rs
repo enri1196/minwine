@@ -910,8 +910,25 @@ pub mod custom {
 
 // ------------------------------------------------------------ multi-hash
 
-/// The size of `BCRYPT_MULTI_HASH_OPERATION`.
-pub const OPERATION_SIZE: u32 = 24;
+nt_types::abi_struct! {
+    #[layout(size = 24)]
+    /// `BCRYPT_MULTI_HASH_OPERATION` on x64 (mingw-w64's `bcrypt.h`; D584
+    /// item 9): one element of `BCryptProcessMultiOperations`' array, in the
+    /// program's memory, read field by field (the 4 bytes after `cbBuffer`
+    /// are padding).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MultiHashOperation {
+        pub i_hash: u32 = 0,
+        /// [`HASH_DATA`] or [`FINISH_HASH`].
+        pub hash_operation: u32 = 4,
+        pub pb_buffer: u64 = 8,
+        pub cb_buffer: u32 = 16,
+    }
+}
+
+/// The size of [`MultiHashOperation`], which `cbOperations` counts in.
+const OPERATION_SIZE: u32 = size_of::<MultiHashOperation>() as u32;
 /// `BCRYPT_OPERATION_TYPE_HASH`.
 pub const OPERATION_TYPE_HASH: u32 = 1;
 /// `BCRYPT_HASH_OPERATION_HASH_DATA`, `_FINISH_HASH`.

@@ -16,18 +16,22 @@
 extern crate alloc;
 
 use crate::imports::{self as im, SecretBlock};
-use crate::ptr;
+use crate::ptr::{self, GuestPtr};
 use crate::{lock, tag_at, units};
 use alloc::vec::Vec;
-use cng::asym::rsa::{self as crsa, Crypt, Scheme};
+use cng::asym::rsa::{self as crsa, BCryptRsaKeyBlob, Crypt, Scheme};
 use cng::asym::secret::{self as csec, Kdf};
-use cng::asym::{self as ca, Answered, Family, Kem, Key, Rng, SetKey, Stage, composite, dh, dsa, ecc, pad, pq};
+use cng::asym::{
+    self as ca, Answered, BCryptOaepPaddingInfo, BCryptPqdsaPaddingInfo, BCryptPssPaddingInfo, Family, Kem, Key, Rng,
+    SetKey, Stage, composite, dh, dsa, ecc, pad, pq,
+};
 use cng::cipher::Dir;
 use cng::hash::{self as ch, field, object_flag, object_kind};
-use cng::kdf::Param;
+use cng::kdf::{BCryptBuffer, BCryptBufferDesc, Param};
 use cng::state;
 use cng::status::*;
 use cng::tag;
+use guest_common::field;
 
 /// `BCRYPT_USE_SYSTEM_PREFERRED_RNG`.
 const SYSTEM_RNG: u32 = 0x2;
@@ -392,7 +396,9 @@ fn rsa_flags(flags: u32, info: u64, verify: bool) -> Result<(), u32> {
 /// The scheme the structure at `info` names: PKCS#1 v1.5 when its flag is
 /// set, PSS otherwise (flags 0 included).
 fn rsa_scheme(flags: u32, info: u64) -> Result<Scheme, u32> {
-    let alg = ptr::read_u64(info);
+    // `pszAlgId`, the first field of the PKCS#1 structure and of the PSS one.
+    let info = GuestPtr::<BCryptPssPaddingInfo>::new(info);
+    let alg = field!(info, BCryptPssPaddingInfo.alg_id).read();
     if flags & pad::PKCS1 != 0 {
         if alg == 0 {
             return Ok(Scheme::Pkcs1(None));
@@ -404,7 +410,7 @@ fn rsa_scheme(flags: u32, info: u64) -> Result<Scheme, u32> {
             Scheme::Pkcs1(Some(h))
         });
     }
-    let salt = ptr::read_u32(info + 8);
+    let salt = field!(info, BCryptPssPaddingInfo.cb_salt).read();
     if alg == 0 {
         return Err(INVALID_PARAMETER);
     }
@@ -691,8 +697,16 @@ fn verify_mldsa(h: u64, k: &Key, info: u64, input: u64, cb_input: u32, sig: u64,
     if input == 0 || sig == 0 {
         return INVALID_PARAMETER;
     }
-    let (ctx_at, cb_ctx, alg) =
-        if info != 0 { (ptr::read_u64(info), ptr::read_u32(info + 8), ptr::read_u64(info + 16)) } else { (0, 0, 0) };
+    let (ctx_at, cb_ctx, alg) = if info != 0 {
+        let p = GuestPtr::<BCryptPqdsaPaddingInfo>::new(info);
+        (
+            field!(p, BCryptPqdsaPaddingInfo.ctx).read(),
+            field!(p, BCryptPqdsaPaddingInfo.cb_ctx).read(),
+            field!(p, BCryptPqdsaPaddingInfo.prehash_alg_id).read(),
+        )
+    } else {
+        (0, 0, 0)
+    };
     if cb_ctx != 0 && ctx_at == 0 {
         return INVALID_PARAMETER;
     }
@@ -921,8 +935,10 @@ fn crypt_rsa(
     // `*pcbResult` is written (r1 `rsaenc-oaep-null-label-len5
     // st=exc:0xc0000005 res=untouched`).
     let oaep = flags & pad::PKCS1 == 0 && flags & pad::OAEP != 0;
+    let oaep_info = GuestPtr::<BCryptOaepPaddingInfo>::new(info);
     if oaep && info != 0 {
-        ptr::probe_read(ptr::read_u64(info + 8), u64::from(ptr::read_u32(info + 16)));
+        let label = field!(oaep_info, BCryptOaepPaddingInfo.label).read();
+        ptr::probe_read(label, u64::from(field!(oaep_info, BCryptOaepPaddingInfo.cb_label).read()));
     }
     // An encryption answers the ciphertext's length from here on, a
     // decryption 0 until it has a plaintext (r1 `rsaenc-pkcs1 len=118
@@ -943,9 +959,9 @@ fn crypt_rsa(
         if info == 0 {
             return INVALID_PARAMETER;
         }
-        let alg = ptr::read_u64(info);
-        let label = ptr::read_u64(info + 8);
-        let cb_label = ptr::read_u32(info + 16);
+        let alg = field!(oaep_info, BCryptOaepPaddingInfo.alg_id).read();
+        let label = field!(oaep_info, BCryptOaepPaddingInfo.label).read();
+        let cb_label = field!(oaep_info, BCryptOaepPaddingInfo.cb_label).read();
         if alg == 0 {
             return INVALID_PARAMETER;
         }
@@ -1093,10 +1109,12 @@ pub fn set_property(h: u64, name: u64, input: u64, cb_input: u32, flags: u32) ->
         Some(now) if now.stage != Stage::Pending => match change {
             SetKey::FinalBits(b) => {
                 store_words(h, &ca::with(now, &change));
-                // `BitLength` is the RSA blob's second word.
+                // `BitLength` is the RSA blob's second word: the key's copy
+                // holds it when it has 8 bytes.
                 let block = ptr::load_u64(h + field::BLOCK);
                 if block != 0 && ptr::load_u32(h + field::COUNT) >= 8 {
-                    ptr::store_u32(block + 4, b);
+                    let blob = GuestPtr::<BCryptRsaKeyBlob>::new(block);
+                    ptr::store_u32(field!(blob, BCryptRsaKeyBlob.bit_length).addr(), b);
                 }
                 SUCCESS
             }
@@ -1281,15 +1299,18 @@ fn read_list(list: u64) -> Vec<(u32, Param)> {
     if list == 0 {
         return v;
     }
-    let n = ptr::read_u32(list + 4);
-    let array = ptr::read_u64(list + 8);
-    if n != 0 && array == 0 {
+    let list = GuestPtr::<BCryptBufferDesc>::new(list);
+    let n = field!(list, BCryptBufferDesc.c_buffers).read();
+    let array = GuestPtr::<BCryptBuffer>::new(field!(list, BCryptBufferDesc.p_buffers).read());
+    if n != 0 && array.is_null() {
         im::RtlRaiseStatus(ACCESS_VIOLATION);
         return v;
     }
-    for i in 0..u64::from(n) {
-        let e = array + i * cng::kdf::BUFFER_SIZE;
-        v.push((ptr::read_u32(e + 4), Param { cb: ptr::read_u32(e), addr: ptr::read_u64(e + 8) }));
+    for i in 0..n as usize {
+        let e = array.add(i);
+        let ty = field!(e, BCryptBuffer.buffer_type).read();
+        let p = Param { cb: field!(e, BCryptBuffer.cb_buffer).read(), addr: field!(e, BCryptBuffer.pv_buffer).read() };
+        v.push((ty, p));
     }
     v
 }

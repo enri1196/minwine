@@ -19,14 +19,18 @@
 //! [`cng::config::open`] (D639 item 5).
 
 use crate::imports::{self as im, HeapBlock};
-use crate::ptr;
+use crate::ptr::{self, GuestPtr};
 use alloc::vec::Vec;
 use cng::config::block::Block;
 use cng::config::ops::{self, Action, Buffer, Query, deliver};
 use cng::config::resolve::{self, Request};
-use cng::config::{self, Image, Interface, OBJECT_NAME_NOT_FOUND, Registration, Registry, W};
+use cng::config::{
+    self, CryptContextConfig, CryptImageReg, CryptInterfaceReg, CryptProviderReg, Image, Interface,
+    OBJECT_NAME_NOT_FOUND, Registration, Registry, W,
+};
 use cng::status::*;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use guest_common::field;
 use nt_types::abi::{
     AnsiString, BuffPtr, IoStatusBlock, KeyBasicInformation, KeyValuePartialInformation, ObjectAttributes, Plain,
     UnicodeString,
@@ -545,7 +549,8 @@ pub(crate) fn string(p: u64) -> Option<W> {
 
 /// A `CRYPT_CONTEXT_CONFIG` or `CRYPT_CONTEXT_FUNCTION_CONFIG`.
 fn cfg(p: u64) -> Option<(u32, u32)> {
-    (p != 0).then(|| (ptr::read_u32(p), ptr::read_u32(p + 4)))
+    let p = GuestPtr::<CryptContextConfig>::new(p);
+    (!p.is_null()).then(|| (field!(p, CryptContextConfig.flags).read(), field!(p, CryptContextConfig.reserved).read()))
 }
 
 /// A `CRYPT_IMAGE_REG` (pointer at `p`).
@@ -553,20 +558,23 @@ fn image(p: u64) -> Option<Image> {
     if p == 0 {
         return None;
     }
-    let n = ptr::read_u32(p + 8);
-    let array = ptr::read_u64(p + 16);
+    let p = GuestPtr::<CryptImageReg>::new(p);
+    let n = field!(p, CryptImageReg.c_interfaces).read();
+    let array = field!(p, CryptImageReg.rgp_interfaces).read();
     let mut interfaces = Vec::new();
     for i in 0..u64::from(n) {
         let f = ptr::read_u64(array + 8 * i);
         if f == 0 {
             continue;
         }
-        let count = ptr::read_u32(f + 8);
-        let names = ptr::read_u64(f + 16);
+        let f = GuestPtr::<CryptInterfaceReg>::new(f);
+        let count = field!(f, CryptInterfaceReg.c_functions).read();
+        let names = field!(f, CryptInterfaceReg.rgpsz_functions).read();
         let functions = (0..u64::from(count)).filter_map(|j| string(ptr::read_u64(names + 8 * j))).collect::<Vec<_>>();
-        interfaces.push(Interface { id: ptr::read_u32(f), flags: ptr::read_u32(f + 4), functions });
+        let (id, flags) = (field!(f, CryptInterfaceReg.interface).read(), field!(f, CryptInterfaceReg.flags).read());
+        interfaces.push(Interface { id, flags, functions });
     }
-    Some(Image { image: string(ptr::read_u64(p)).unwrap_or_default(), interfaces })
+    Some(Image { image: string(field!(p, CryptImageReg.image).read()).unwrap_or_default(), interfaces })
 }
 
 /// A `CRYPT_PROVIDER_REG`.
@@ -574,10 +582,12 @@ fn registration(p: u64) -> Option<Registration> {
     if p == 0 {
         return None;
     }
-    let n = ptr::read_u32(p);
-    let array = ptr::read_u64(p + 8);
+    let p = GuestPtr::<CryptProviderReg>::new(p);
+    let n = field!(p, CryptProviderReg.c_aliases).read();
+    let array = field!(p, CryptProviderReg.rgpsz_aliases).read();
     let aliases = (0..u64::from(n)).filter_map(|i| string(ptr::read_u64(array + 8 * i))).collect();
-    Some(Registration { aliases, um: image(ptr::read_u64(p + 16)), km: image(ptr::read_u64(p + 24)) })
+    let um = image(field!(p, CryptProviderReg.um).read());
+    Some(Registration { aliases, um, km: image(field!(p, CryptProviderReg.km).read()) })
 }
 
 /// One query (D635 item 5): `pcbBuffer` NULL is `STATUS_INVALID_PARAMETER`;

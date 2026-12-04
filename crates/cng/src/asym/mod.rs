@@ -61,6 +61,48 @@ pub mod pad {
     pub const PKCS1_OPTIONAL_HASH_OID: u32 = 0x10;
 }
 
+nt_types::abi_struct! {
+    #[layout(size = 16)]
+    /// `BCRYPT_PSS_PADDING_INFO` (mingw-w64's `bcrypt.h`): `pPaddingInfo`
+    /// of a PSS signature, in the program's memory, read field by field.
+    /// `alg_id` is also the only field of `BCRYPT_PKCS1_PADDING_INFO`, at
+    /// the same offset.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BCryptPssPaddingInfo {
+        pub alg_id: u64 = 0,
+        pub cb_salt: u32 = 8,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 24)]
+    /// `BCRYPT_OAEP_PADDING_INFO` (mingw-w64's `bcrypt.h`): `pPaddingInfo`
+    /// of an OAEP encryption, in the program's memory, read field by field.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BCryptOaepPaddingInfo {
+        pub alg_id: u64 = 0,
+        pub label: u64 = 8,
+        pub cb_label: u32 = 16,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 24)]
+    /// `BCRYPT_PQDSA_PADDING_INFO` (Microsoft Learn, "Using ML-DSA with
+    /// CNG", D616; not in mingw-w64's `bcrypt.h`; the asym probe's `PQ_`
+    /// asserts its 24 bytes): `pPaddingInfo` of an ML-DSA signature, in the
+    /// program's memory, read field by field.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BCryptPqdsaPaddingInfo {
+        pub ctx: u64 = 0,
+        pub cb_ctx: u32 = 8,
+        pub prehash_alg_id: u64 = 16,
+    }
+}
+
 /// An asymmetric algorithm family.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Family {

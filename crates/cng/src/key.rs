@@ -9,6 +9,7 @@
 use crate::hash::object_kind;
 use crate::names::{self, Matched};
 use crate::status::*;
+use nt_types::abi::Plain;
 
 /// The key kinds of the common header's kind word (D608 item 4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,16 +70,29 @@ pub fn blob(read: impl FnMut(usize) -> u16) -> Result<Blob, u32> {
 /// `BCRYPT_KEY_DATA_BLOB_MAGIC` ("KDBM") and `BCRYPT_KEY_DATA_BLOB_VERSION1`.
 pub const KEY_DATA_MAGIC: u32 = 0x4d42_444b;
 pub const KEY_DATA_VERSION: u32 = 1;
+nt_types::abi_struct! {
+    #[layout(size = 12, no_padding, plain)]
+    /// `BCRYPT_KEY_DATA_BLOB_HEADER` (mingw-w64's `bcrypt.h`): the header of
+    /// a `BCRYPT_KEY_DATA_BLOB`, the key bytes after it. A blob header (D688
+    /// rule 12): built and parsed as bytes ([`Plain`]), never a view of the
+    /// program's buffer.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct KeyDataBlobHeader {
+        pub magic: u32 = 0,
+        pub version: u32 = 4,
+        pub cb_key_data: u32 = 8,
+    }
+}
+
 /// `sizeof(BCRYPT_KEY_DATA_BLOB_HEADER)`.
-pub const KEY_DATA_HEADER: u32 = 12;
+pub const KEY_DATA_HEADER: u32 = KeyDataBlobHeader::SIZE as u32;
 
 /// The header of a `BCRYPT_KEY_DATA_BLOB` of `n` key bytes (r1
 /// `kblob-keydata-* blob=4b44424d01000000...`).
-pub fn key_data_header(n: u32) -> [u8; 12] {
-    let mut h = [0u8; 12];
-    h[..4].copy_from_slice(&KEY_DATA_MAGIC.to_le_bytes());
-    h[4..8].copy_from_slice(&KEY_DATA_VERSION.to_le_bytes());
-    h[8..].copy_from_slice(&n.to_le_bytes());
+pub fn key_data_header(n: u32) -> [u8; KeyDataBlobHeader::SIZE] {
+    let mut h = [0u8; KeyDataBlobHeader::SIZE];
+    KeyDataBlobHeader { magic: KEY_DATA_MAGIC, version: KEY_DATA_VERSION, cb_key_data: n }.write_to(&mut h);
     h
 }
 
@@ -87,10 +101,10 @@ pub fn key_data_header(n: u32) -> [u8; 12] {
 /// zero length or one past the input is `STATUS_INVALID_PARAMETER`;
 /// trailing bytes are fine. The caller checks `cb_input >= 12` first
 /// (shorter is `STATUS_BUFFER_TOO_SMALL`, `kblob-import-input11`).
-pub fn key_data_len(h: &[u8; 12], cb_input: u32) -> Result<u32, u32> {
-    let w = |i: usize| u32::from_le_bytes([h[i], h[i + 1], h[i + 2], h[i + 3]]);
-    let n = w(8);
-    if w(0) != KEY_DATA_MAGIC || w(4) != KEY_DATA_VERSION || n == 0 || n > cb_input - KEY_DATA_HEADER {
+pub fn key_data_len(h: &[u8; KeyDataBlobHeader::SIZE], cb_input: u32) -> Result<u32, u32> {
+    let Some(h) = KeyDataBlobHeader::read_from(h) else { return Err(INVALID_PARAMETER) };
+    let n = h.cb_key_data;
+    if h.magic != KEY_DATA_MAGIC || h.version != KEY_DATA_VERSION || n == 0 || n > cb_input - KEY_DATA_HEADER {
         return Err(INVALID_PARAMETER);
     }
     Ok(n)

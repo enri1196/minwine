@@ -17,23 +17,29 @@ use ghash::GHash;
 use ghash::universal_hash::UniversalHash;
 use zeroize::Zeroize;
 
-/// `BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO` on x64 (Learn, mingw-w64's
-/// `bcrypt.h`; D611): field offsets and size.
-pub mod info {
-    pub const CB_SIZE: u64 = 0;
-    pub const VERSION: u64 = 4;
-    pub const NONCE: u64 = 8;
-    pub const CB_NONCE: u64 = 16;
-    pub const AUTH_DATA: u64 = 24;
-    pub const CB_AUTH_DATA: u64 = 32;
-    pub const TAG: u64 = 40;
-    pub const CB_TAG: u64 = 48;
-    pub const MAC: u64 = 56;
-    pub const CB_MAC: u64 = 64;
-    pub const CB_AAD: u64 = 68;
-    pub const CB_DATA: u64 = 72;
-    pub const FLAGS: u64 = 80;
-    pub const SIZE: u32 = 88;
+nt_types::abi_struct! {
+    #[layout(size = 88)]
+    /// `BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO` on x64 (Learn, mingw-w64's
+    /// `bcrypt.h`; D611), in the program's memory. bcrypt.dll reads and
+    /// writes it field by field (the chain state's `cbAAD`, `cbData` and
+    /// `dwFlags`), so its four padding holes are never touched.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AuthenticatedCipherModeInfo {
+        pub cb_size: u32 = 0,
+        pub info_version: u32 = 4,
+        pub nonce: u64 = 8,
+        pub cb_nonce: u32 = 16,
+        pub auth_data: u64 = 24,
+        pub cb_auth_data: u32 = 32,
+        pub tag: u64 = 40,
+        pub cb_tag: u32 = 48,
+        pub mac_context: u64 = 56,
+        pub cb_mac_context: u32 = 64,
+        pub cb_aad: u32 = 68,
+        pub cb_data: u64 = 72,
+        pub flags: u32 = 80,
+    }
 }
 
 /// `BCRYPT_AUTH_MODE_CHAIN_CALLS_FLAG` and `BCRYPT_AUTH_MODE_IN_PROGRESS_FLAG`.
@@ -144,7 +150,11 @@ pub fn plan(mode: Mode, c: &Call, info: Option<&Info>) -> Result<Run, Fail> {
         return Err(fail(INVALID_PARAMETER, r));
     }
     let Some(i) = info else { return Err(fail(INVALID_PARAMETER, r)) };
-    if i.cb_size < info::SIZE || i.version != 1 || i.flags & !(CHAIN | IN_PROGRESS) != 0 || i.nonce_null {
+    if i.cb_size < size_of::<AuthenticatedCipherModeInfo>() as u32
+        || i.version != 1
+        || i.flags & !(CHAIN | IN_PROGRESS) != 0
+        || i.nonce_null
+    {
         return Err(fail(INVALID_PARAMETER, r));
     }
     let nonce_ok = match mode {

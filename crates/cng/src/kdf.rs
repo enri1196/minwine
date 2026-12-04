@@ -54,8 +54,35 @@ pub const CAPI_AES_FLAG: u32 = 0x10;
 pub const MAX_SECRET: u32 = 2048;
 /// PBKDF2's documented default iteration count (D582 item 2).
 pub const DEFAULT_ITERATIONS: u64 = 10_000;
-/// The size of one `BCryptBuffer` and of `BCryptBufferDesc` (D582 item 1).
-pub const BUFFER_SIZE: u64 = 16;
+nt_types::abi_struct! {
+    #[layout(size = 16, no_padding)]
+    /// `BCryptBuffer` on x64 (mingw-w64's `bcrypt.h`; D582 item 1): one
+    /// parameter of a [`BCryptBufferDesc`], in the program's memory, read
+    /// field by field.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BCryptBuffer {
+        pub cb_buffer: u32 = 0,
+        /// A [`buffer`] type.
+        pub buffer_type: u32 = 4,
+        pub pv_buffer: u64 = 8,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 16, no_padding)]
+    /// `BCryptBufferDesc` on x64 (mingw-w64's `bcrypt.h`; D582 item 1): the
+    /// parameter list of the key derivation exports, in the program's
+    /// memory; `ulVersion` is never read.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BCryptBufferDesc {
+        pub ul_version: u32 = 0,
+        pub c_buffers: u32 = 4,
+        /// The array of `c_buffers` [`BCryptBuffer`]s.
+        pub p_buffers: u64 = 8,
+    }
+}
 
 /// The seven key derivation algorithms of the matrix.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
