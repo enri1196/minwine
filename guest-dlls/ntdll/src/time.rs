@@ -2,45 +2,25 @@
 //! counter and the tick count. Local time is UTC: the time zone is never
 //! the host's.
 
+use nt_types::abi::TimeFields;
 use nt_types::layout::{KUSER_SHARED_DATA, kuser_shared_data as kusd};
-use rtl::time::{self, TimeFields};
+use rtl::time;
 
-use crate::ptr::{addr_of, read_u16, read_u32, read_u64, write_u16, write_u32, write_u64};
+use crate::ptr::{GuestPtr, addr_of, read_u32, read_u64, write_u32, write_u64};
 use crate::stubs;
 
-/// `TIME_FIELDS { CSHORT Year, Month, Day, Hour, Minute, Second,
-/// Milliseconds, Weekday; }`.
-fn read_fields(p: u64) -> TimeFields {
-    let f = |i: u64| read_u16(p + 2 * i);
-    TimeFields {
-        year: f(0),
-        month: f(1),
-        day: f(2),
-        hour: f(3),
-        minute: f(4),
-        second: f(5),
-        milliseconds: f(6),
-        weekday: f(7),
-    }
-}
-
-fn write_fields(p: u64, t: &TimeFields) {
-    for (i, v) in [t.year, t.month, t.day, t.hour, t.minute, t.second, t.milliseconds, t.weekday].iter().enumerate() {
-        write_u16(p + 2 * i as u64, *v);
-    }
-}
-
-/// `VOID RtlTimeToTimeFields(PLARGE_INTEGER Time, PTIME_FIELDS TimeFields)`
+/// `VOID RtlTimeToTimeFields(PLARGE_INTEGER Time, PTIME_FIELDS TimeFields)`:
+/// all eight fields, written whole (the struct has no padding).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlTimeToTimeFields(t: u64, fields: u64) {
+pub extern "system" fn RtlTimeToTimeFields(t: u64, fields: GuestPtr<TimeFields>) {
     let v = read_u64(t) as i64;
-    write_fields(fields, &time::to_fields(v.max(0)).unwrap_or_default());
+    fields.write(time::to_fields(v.max(0)).unwrap_or_default());
 }
 
 /// `BOOLEAN RtlTimeFieldsToTime(PTIME_FIELDS TimeFields, PLARGE_INTEGER Time)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlTimeFieldsToTime(fields: u64, t: u64) -> u8 {
-    match time::from_fields(&read_fields(fields)) {
+pub extern "system" fn RtlTimeFieldsToTime(fields: GuestPtr<TimeFields>, t: u64) -> u8 {
+    match time::from_fields(&fields.read()) {
         Some(v) => {
             write_u64(t, v as u64);
             1

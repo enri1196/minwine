@@ -17,7 +17,7 @@ use crate::heap::HeapBlock;
 use crate::process::{RtlAcquirePebLock, RtlReleasePebLock, params};
 use guest_common::field;
 
-use crate::ptr::{self, GuestPtr, addr_of, read_u16, read_u64, write_u16, write_u64};
+use crate::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u64, write_u64};
 use crate::stubs;
 
 /// A heap scratch buffer of UTF-16 units, freed on drop.
@@ -88,9 +88,7 @@ impl NtPath {
 /// Copy `n` guest units at `addr` into a scratch buffer.
 fn copy_in(addr: u64, n: usize) -> Option<Scratch> {
     let mut s = Scratch::new(n)?;
-    for (i, u) in s.slice().iter_mut().enumerate() {
-        *u = read_u16(addr + 2 * i as u64);
-    }
+    GuestSlice::new(GuestPtr::new(addr), n).read_into(s.slice());
     Some(s)
 }
 
@@ -123,9 +121,7 @@ pub extern "system" fn RtlDetermineDosPathNameType_U(p: u64) -> u32 {
     // Only the first four units matter.
     let n = ptr::wcslen(p).min(4);
     let mut u = [0u16; 4];
-    for (i, x) in u.iter_mut().enumerate().take(n) {
-        *x = read_u16(p + 2 * i as u64);
-    }
+    GuestSlice::new(GuestPtr::new(p), n).read_into(&mut u[..n]);
     path::path_type(&u[..n]) as u32
 }
 
@@ -151,10 +147,9 @@ fn full(name: u64, name_len: usize) -> Result<(Scratch, path::Full), NtStatus> {
 
 /// Copy `len` units and a NUL from `src` to the guest buffer `dst`.
 fn copy_out(dst: u64, src: &mut Scratch, len: usize) {
-    for (i, &u) in src.slice()[..len].iter().enumerate() {
-        write_u16(dst + 2 * i as u64, u);
-    }
-    write_u16(dst + 2 * len as u64, 0);
+    let dst = GuestPtr::<u16>::new(dst);
+    GuestSlice::new(dst, len).copy_from(&src.slice()[..len]);
+    dst.add(len).write(0);
 }
 
 /// `ULONG RtlGetFullPathName_U(PCWSTR FileName, ULONG BufferLength, PWSTR Buffer,
@@ -300,7 +295,7 @@ pub extern "system" fn RtlGetCurrentDirectory_U(size: u32, buffer: u64) -> u32 {
         need
     } else {
         ptr::copy(buffer, c.buffer.addr(), 2 * n as u64);
-        write_u16(buffer + 2 * n as u64, 0);
+        GuestPtr::<u16>::new(buffer).add(n).write(0);
         2 * n as u32
     };
     RtlReleasePebLock();

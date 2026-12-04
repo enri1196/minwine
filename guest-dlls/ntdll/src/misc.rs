@@ -1,11 +1,12 @@
 //! Memory helpers, integer conversions, and error and status values.
 
 use nt_types::NtStatus;
+use nt_types::abi::UnicodeString;
 use nt_types::layout::teb;
 use rtl::number;
 
-use crate::ptr::{self, read_u8, read_u32, write_u8, write_u16, write_u32};
-use crate::strings::{get, set, units};
+use crate::ptr::{self, GuestPtr, GuestSlice, read_u32, write_bytes, write_u32};
+use crate::strings::{set, us_units};
 
 // ------------------------------------------------------------ memory
 
@@ -13,7 +14,9 @@ use crate::strings::{get, set, units};
 /// the number of leading bytes that match.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlCompareMemory(a: u64, b: u64, len: u64) -> u64 {
-    (0..len).find(|&i| read_u8(a + i) != read_u8(b + i)).unwrap_or(len)
+    let (a, b) =
+        (GuestSlice::<u8>::new(GuestPtr::new(a), len as usize), GuestSlice::new(GuestPtr::new(b), len as usize));
+    a.iter().zip(b.iter()).position(|(x, y)| x != y).map_or(len, |i| i as u64)
 }
 
 /// `SIZE_T RtlCompareMemoryUlong(PVOID Source, SIZE_T Length, ULONG Pattern)`: the
@@ -21,7 +24,8 @@ pub extern "system" fn RtlCompareMemory(a: u64, b: u64, len: u64) -> u64 {
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlCompareMemoryUlong(src: u64, len: u64, pattern: u32) -> u64 {
     let n = len / 4;
-    4 * (0..n).find(|&i| read_u32(src + 4 * i) != pattern).unwrap_or(n)
+    let ulongs = GuestSlice::<u32>::new(GuestPtr::new(src), n as usize);
+    4 * ulongs.iter().position(|v| v != pattern).map_or(n, |i| i as u64)
 }
 
 /// `VOID RtlCopyMemory(VOID *Destination, const VOID *Source, SIZE_T Length)`
@@ -51,7 +55,7 @@ pub extern "system" fn RtlZeroMemory(dst: u64, len: u64) {
 /// `BOOLEAN RtlIsZeroMemory(PVOID Buffer, SIZE_T Length)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlIsZeroMemory(buf: u64, len: u64) -> u8 {
-    (0..len).all(|i| read_u8(buf + i) == 0) as u8
+    GuestSlice::<u8>::new(GuestPtr::new(buf), len as usize).iter().all(|b| b == 0) as u8
 }
 
 // ------------------------------------------------------------ integers
@@ -72,9 +76,8 @@ pub extern "system" fn RtlCharToInteger(s: u64, base: u32, value: u64) -> u32 {
 
 /// `NTSTATUS RtlUnicodeStringToInteger(PCUNICODE_STRING String, ULONG Base, PULONG Value)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlUnicodeStringToInteger(s: u64, base: u32, value: u64) -> u32 {
-    let st = get(s);
-    match number::parse(units(st.buf, st.len as usize / 2), base) {
+pub extern "system" fn RtlUnicodeStringToInteger(s: GuestPtr<UnicodeString>, base: u32, value: u64) -> u32 {
+    match number::parse(us_units(s.read()), base) {
         Ok(_) if value == 0 => NtStatus::ACCESS_VIOLATION.to_raw(),
         Ok(v) => {
             write_u32(value, v);
@@ -99,11 +102,10 @@ fn to_chars(value: u64, base: u32, length: i32, out: u64) -> u32 {
     if out == 0 {
         return NtStatus::ACCESS_VIOLATION.to_raw();
     }
-    for (i, &d) in digits.iter().enumerate() {
-        write_u8(out + i as u64, d);
-    }
+    let out = GuestPtr::<u8>::new(out);
+    write_bytes(out, digits);
     if n < length as i64 {
-        write_u8(out + n as u64, 0);
+        out.add(digits.len()).write(0);
     }
     NtStatus::SUCCESS.to_raw()
 }
@@ -122,35 +124,36 @@ pub extern "system" fn RtlLargeIntegerToChar(value: u64, base: u32, length: i32,
 }
 
 /// Write the digits of `value` into a `UNICODE_STRING`.
-fn to_unicode_string(value: u64, base: u32, s: u64) -> u32 {
+fn to_unicode_string(value: u64, base: u32, s: GuestPtr<UnicodeString>) -> u32 {
     let mut buf = [0u8; 64];
     let digits = match number::format(value, base, &mut buf) {
         Ok(d) => d,
         Err(e) => return e.to_raw(),
     };
-    let mut st = get(s);
-    st.len = 2 * digits.len() as u16;
-    if st.len >= st.max {
+    let mut st = s.read();
+    st.length = 2 * digits.len() as u16;
+    if st.length >= st.maximum_length {
         set(s, st);
         return NtStatus::BUFFER_OVERFLOW.to_raw();
     }
+    let out = GuestPtr::from(st.buffer);
     for (i, &d) in digits.iter().enumerate() {
-        write_u16(st.buf + 2 * i as u64, d as u16);
+        out.add(i).write(d as u16);
     }
-    write_u16(st.buf + st.len as u64, 0);
+    out.add(digits.len()).write(0);
     set(s, st);
     NtStatus::SUCCESS.to_raw()
 }
 
 /// `NTSTATUS RtlIntegerToUnicodeString(ULONG Value, ULONG Base, PUNICODE_STRING String)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlIntegerToUnicodeString(value: u32, base: u32, s: u64) -> u32 {
+pub extern "system" fn RtlIntegerToUnicodeString(value: u32, base: u32, s: GuestPtr<UnicodeString>) -> u32 {
     to_unicode_string(value as u64, base, s)
 }
 
 /// `NTSTATUS RtlInt64ToUnicodeString(ULONGLONG Value, ULONG Base, PUNICODE_STRING String)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlInt64ToUnicodeString(value: u64, base: u32, s: u64) -> u32 {
+pub extern "system" fn RtlInt64ToUnicodeString(value: u64, base: u32, s: GuestPtr<UnicodeString>) -> u32 {
     to_unicode_string(value, base, s)
 }
 

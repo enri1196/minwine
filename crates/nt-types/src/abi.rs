@@ -190,6 +190,31 @@ pub struct IoStatusBlock {
     pub information: u64,
 }
 
+crate::abi_struct! {
+    #[layout(size = 16, no_padding)]
+    /// `TIME_FIELDS` (`wdm.h`): eight `CSHORT`s, at 0 to 14.
+    /// Today: ntdll `time.rs`'s `RtlTimeToTimeFields` and
+    /// `RtlTimeFieldsToTime`, which read and wrote unit `i` at `p + 2 * i`
+    /// in this order. The fields are `u16`, as minwine has always read
+    /// them (`rtl::time`'s range checks take a negative `CSHORT` as a large
+    /// one); the layout is the same. `rtl::time` uses this struct for its
+    /// calendar fields, `SYSTEMTIME`'s members included (another order in
+    /// memory, written by kernelbase).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TimeFields {
+        pub year: u16 = 0,
+        pub month: u16 = 2,
+        pub day: u16 = 4,
+        pub hour: u16 = 6,
+        pub minute: u16 = 8,
+        pub second: u16 = 10,
+        pub milliseconds: u16 = 12,
+        /// 0 is Sunday.
+        pub weekday: u16 = 14,
+    }
+}
+
 crate::plain_impl!(UnicodeString { length, maximum_length, buffer });
 crate::plain_impl!(AnsiString { length, maximum_length, buffer });
 crate::plain_impl!(ObjectAttributes {

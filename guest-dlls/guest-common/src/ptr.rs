@@ -282,6 +282,7 @@ pod!(
     nt_types::abi::AnsiString,
     nt_types::abi::ObjectAttributes,
     nt_types::abi::IoStatusBlock,
+    nt_types::abi::TimeFields,
     // D688 rule 5's shared Win32 structures.
     nt_types::abi::Point,
     nt_types::abi::Rect,
@@ -615,6 +616,14 @@ impl<T: Pod> GuestSlice<T> {
 pub struct Iter<T> {
     next: GuestPtr<T>,
     left: usize,
+}
+
+/// A copy starts where this one is, and reads the elements again when it
+/// reaches them.
+impl<T> Clone for Iter<T> {
+    fn clone(&self) -> Self {
+        Iter { next: self.next, left: self.left }
+    }
 }
 
 impl<T> fmt::Debug for Iter<T> {

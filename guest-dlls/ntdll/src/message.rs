@@ -10,7 +10,7 @@
 use crt::printf::{self, Config, Env, LEGACY_WIDE_SPECIFIERS, Out};
 use rtl::message::{self, Error, Insert, Options};
 
-use crate::ptr::{read_u8, read_u16, read_u64, write_u16, write_u32};
+use crate::ptr::{GuestPtr, read_u8, read_u16, read_u64, write_u32};
 
 const STATUS_BUFFER_OVERFLOW: u32 = 0x8000_0005;
 const STATUS_INVALID_PARAMETER: u32 = 0xC000_000D;
@@ -72,7 +72,7 @@ impl Out<u16> for Put<'_> {
 
 /// The caller's buffer: `cap` units, everything counted.
 struct Buffer {
-    addr: u64,
+    addr: GuestPtr<u16>,
     cap: u64,
     n: u64,
     insert_start: u64,
@@ -81,7 +81,7 @@ struct Buffer {
 impl message::Out for Buffer {
     fn unit(&mut self, u: u16) {
         if self.n < self.cap {
-            write_u16(self.addr + 2 * self.n, u);
+            self.addr.add(self.n as usize).write(u);
         }
         self.n += 1;
     }
@@ -93,7 +93,7 @@ impl message::Out for Buffer {
         // An insert that fills the available room terminates inside that room;
         // ordinary literal overflow never reserves a terminator.
         if self.insert_start < self.cap && self.n >= self.cap {
-            write_u16(self.addr + 2 * (self.cap - 1), 0);
+            self.addr.add(self.cap as usize - 1).write(0);
         }
     }
 }
@@ -123,7 +123,7 @@ fn format_message(
         msvcrt_sizes: false,
         positional: false,
     };
-    let mut out = Buffer { addr: buffer, cap: u64::from(size / 2), n: 0, insert_start: 0 };
+    let mut out = Buffer { addr: GuestPtr::new(buffer), cap: u64::from(size / 2), n: 0, insert_start: 0 };
     let insert = |ins: &Insert, put: &mut dyn FnMut(u16)| -> Result<(), Error> {
         let spec = &ins.spec[..ins.len];
         if spec.is_empty() {
@@ -145,7 +145,8 @@ fn format_message(
             .map(|_| ())
             .map_err(|_| Error::Invalid)
     };
-    let at = |i: usize| read_u16(format + 2 * i as u64);
+    let format = GuestPtr::<u16>::new(format);
+    let at = |i: usize| format.add(i).read();
     if message::format(at, opts, &mut out, insert).is_err() {
         return STATUS_INVALID_PARAMETER;
     }
@@ -153,7 +154,7 @@ fn format_message(
     if need > u64::from(size) {
         return STATUS_BUFFER_OVERFLOW;
     }
-    write_u16(buffer + 2 * out.n, 0);
+    out.addr.add(out.n as usize).write(0);
     if returned != 0 {
         write_u32(returned, need as u32);
     }

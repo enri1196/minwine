@@ -7,11 +7,12 @@
 //! Windows code reads them.
 
 use nt_types::NtStatus;
+use nt_types::abi::UnicodeString;
 use nt_types::layout::{ldr_data_table_entry as le, peb as p, peb_ldr_data as pl};
 
 use crate::peb;
-use crate::ptr::{self, addr_of, read_u16, read_u32, read_u64, write_u64};
-use crate::strings::{get, set};
+use crate::ptr::{self, GuestPtr, addr_of, read_u16, read_u32, read_u64, write_u64};
+use crate::strings::set;
 use crate::stubs;
 
 /// Longest list followed (bounds a corrupt list).
@@ -58,19 +59,20 @@ pub extern "system" fn LdrFindEntryForAddress(addr: u64, entry: u64) -> u32 {
 /// `NTSTATUS LdrGetDllFullName(PVOID DllHandle, PUNICODE_STRING FullDllName)`:
 /// NULL means the exe.
 #[unsafe(no_mangle)]
-pub extern "system" fn LdrGetDllFullName(module: u64, full: u64) -> u32 {
+pub extern "system" fn LdrGetDllFullName(module: u64, full: GuestPtr<UnicodeString>) -> u32 {
     let base = if module == 0 { read_u64(peb() + p::IMAGE_BASE_ADDRESS as u64) } else { module };
     let Some(e) = entries().find(|&e| read_u64(e + le::DLL_BASE as u64) == base) else {
         return NtStatus::DLL_NOT_FOUND.to_raw();
     };
-    let name = get(e + le::FULL_DLL_NAME as u64);
-    let mut out = get(full);
-    let n = name.len.min(out.max.saturating_sub(2));
-    ptr::copy(out.buf, name.buf, n as u64);
-    ptr::write_u16(out.buf + n as u64, 0);
-    out.len = n;
+    let name = GuestPtr::<UnicodeString>::new(e + le::FULL_DLL_NAME as u64).read();
+    let mut out = full.read();
+    let n = name.length.min(out.maximum_length.saturating_sub(2));
+    ptr::copy(out.buffer.addr(), name.buffer.addr(), n as u64);
+    // `n` counts bytes, and may be odd.
+    GuestPtr::<u8>::new(out.buffer.addr()).add(n as usize).cast::<u16>().write(0);
+    out.length = n;
     set(full, out);
-    if n < name.len { NtStatus::BUFFER_TOO_SMALL.to_raw() } else { NtStatus::SUCCESS.to_raw() }
+    if n < name.length { NtStatus::BUFFER_TOO_SMALL.to_raw() } else { NtStatus::SUCCESS.to_raw() }
 }
 
 /// `NTSTATUS LdrGetDllHandleEx(ULONG Flags, PWSTR DllPath, PULONG DllCharacteristics,

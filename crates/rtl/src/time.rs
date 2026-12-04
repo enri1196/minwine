@@ -3,19 +3,8 @@
 //! fields, on the proleptic Gregorian calendar, as Windows counts.
 
 /// `TIME_FIELDS` (and `SYSTEMTIME`, which has the same members in another
-/// order).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct TimeFields {
-    pub year: u16,
-    pub month: u16,
-    pub day: u16,
-    pub hour: u16,
-    pub minute: u16,
-    pub second: u16,
-    pub milliseconds: u16,
-    /// 0 is Sunday.
-    pub weekday: u16,
-}
+/// order): the one definition is `nt_types::abi`'s (D688 rule 5).
+pub use nt_types::abi::TimeFields;
 
 pub const TICKS_PER_SECOND: i64 = 10_000_000;
 const TICKS_PER_DAY: i64 = 86_400 * TICKS_PER_SECOND;

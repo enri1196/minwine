@@ -4,39 +4,62 @@
 //! MaximumLength; PVOID Buffer; }`, lengths in bytes. Allocating functions
 //! use the process heap, and the matching `RtlFree*String` frees there.
 
+use guest_common::field;
 use nt_types::NtStatus;
+use nt_types::abi::{AnsiString, BuffPtr, UnicodeString};
 use rtl::{case, compare};
 
 use crate::heap::HeapBlock;
-use crate::ptr::{self, read_u16, read_u64, write_u16, write_u64};
+use crate::ptr::{self, GuestPtr, GuestSlice, Pod, write_u16};
 
-/// A counted string's header.
-#[derive(Clone, Copy)]
-pub(crate) struct Str {
-    pub len: u16,
-    pub max: u16,
-    pub buf: u64,
+/// The counted strings: `UNICODE_STRING`, and `ANSI_STRING` (`STRING`,
+/// `UTF8_STRING`), one layout over 16-bit or 8-bit units.
+pub(crate) trait Counted: Pod {
+    /// `(Length, MaximumLength, Buffer)`.
+    fn parts(self) -> (u16, u16, u64);
+    fn from_parts(length: u16, maximum_length: u16, buffer: u64) -> Self;
+    /// Store `s` at `p` as three field stores, in field order: the 4-byte
+    /// hole after `MaximumLength` is the caller's, and nothing writes it
+    /// (D688 rule 10).
+    fn store(p: GuestPtr<Self>, s: Self);
 }
 
-pub(crate) fn get(p: u64) -> Str {
-    Str { len: read_u16(p), max: read_u16(p + 2), buf: read_u64(p + 8) }
+macro_rules! counted {
+    ($($s:ident),*) => { $(
+        impl Counted for $s {
+            fn parts(self) -> (u16, u16, u64) {
+                (self.length, self.maximum_length, self.buffer.addr())
+            }
+
+            fn from_parts(length: u16, maximum_length: u16, buffer: u64) -> $s {
+                $s { length, maximum_length, buffer: BuffPtr::new(buffer) }
+            }
+
+            fn store(p: GuestPtr<$s>, s: $s) {
+                field!(p, $s.length).write(s.length);
+                field!(p, $s.maximum_length).write(s.maximum_length);
+                field!(p, $s.buffer).write(s.buffer);
+            }
+        }
+    )* };
 }
 
-pub(crate) fn set(p: u64, s: Str) {
-    write_u16(p, s.len);
-    write_u16(p + 2, s.max);
-    write_u64(p + 8, s.buf);
+counted!(UnicodeString, AnsiString);
+
+/// Store a counted string's three fields (see [`Counted::store`]).
+pub(crate) fn set<S: Counted>(p: GuestPtr<S>, s: S) {
+    S::store(p, s)
 }
 
 /// `n` UTF-16 units at `addr`, read one at a time (the buffer may be
 /// unaligned).
 pub(crate) fn units(addr: u64, n: usize) -> impl Iterator<Item = u16> + Clone {
-    (0..n as u64).map(move |i| read_u16(addr + 2 * i))
+    GuestSlice::new(GuestPtr::new(addr), n).iter()
 }
 
 /// The units of a `UNICODE_STRING`.
-pub(crate) fn us_units(s: Str) -> impl Iterator<Item = u16> + Clone {
-    units(s.buf, s.len as usize / 2)
+pub(crate) fn us_units(s: UnicodeString) -> impl Iterator<Item = u16> + Clone {
+    units(s.buffer.addr(), s.length as usize / 2)
 }
 
 fn boolean(b: bool) -> u8 {
@@ -56,115 +79,115 @@ const MAX_UNICODE: usize = 0xFFFC;
 /// Largest `Length` of an initialized `STRING`.
 const MAX_ANSI: usize = 0xFFFE;
 
-fn init_ansi(dst: u64, src: u64) -> NtStatus {
+fn init_ansi(dst: GuestPtr<AnsiString>, src: u64) -> NtStatus {
     if src == 0 {
-        set(dst, Str { len: 0, max: 0, buf: 0 });
+        set(dst, AnsiString::default());
         return NtStatus::SUCCESS;
     }
     let n = ptr::strlen(src);
     let len = n.min(MAX_ANSI);
-    set(dst, Str { len: len as u16, max: len as u16 + 1, buf: src });
+    set(dst, AnsiString { length: len as u16, maximum_length: len as u16 + 1, buffer: BuffPtr::new(src) });
     if n > MAX_ANSI { NtStatus::NAME_TOO_LONG } else { NtStatus::SUCCESS }
 }
 
-fn init_unicode(dst: u64, src: u64) -> NtStatus {
+fn init_unicode(dst: GuestPtr<UnicodeString>, src: u64) -> NtStatus {
     if src == 0 {
-        set(dst, Str { len: 0, max: 0, buf: 0 });
+        set(dst, UnicodeString::default());
         return NtStatus::SUCCESS;
     }
     let bytes = 2 * ptr::wcslen(src);
     let len = bytes.min(MAX_UNICODE);
-    set(dst, Str { len: len as u16, max: len as u16 + 2, buf: src });
+    set(dst, UnicodeString { length: len as u16, maximum_length: len as u16 + 2, buffer: BuffPtr::new(src) });
     if bytes > MAX_UNICODE { NtStatus::NAME_TOO_LONG } else { NtStatus::SUCCESS }
 }
 
 /// `VOID RtlInitString(PSTRING DestinationString, PCSZ SourceString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlInitString(dst: u64, src: u64) {
+pub extern "system" fn RtlInitString(dst: GuestPtr<AnsiString>, src: u64) {
     init_ansi(dst, src);
 }
 
 /// `VOID RtlInitAnsiString(PANSI_STRING DestinationString, PCSZ SourceString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlInitAnsiString(dst: u64, src: u64) {
+pub extern "system" fn RtlInitAnsiString(dst: GuestPtr<AnsiString>, src: u64) {
     init_ansi(dst, src);
 }
 
 /// `VOID RtlInitUTF8String(PUTF8_STRING DestinationString, PCSZ SourceString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlInitUTF8String(dst: u64, src: u64) {
+pub extern "system" fn RtlInitUTF8String(dst: GuestPtr<AnsiString>, src: u64) {
     init_ansi(dst, src);
 }
 
 /// `NTSTATUS RtlInitStringEx(PSTRING DestinationString, PCSZ SourceString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlInitStringEx(dst: u64, src: u64) -> u32 {
+pub extern "system" fn RtlInitStringEx(dst: GuestPtr<AnsiString>, src: u64) -> u32 {
     init_ansi(dst, src).to_raw()
 }
 
 /// `NTSTATUS RtlInitAnsiStringEx(PANSI_STRING DestinationString, PCSZ SourceString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlInitAnsiStringEx(dst: u64, src: u64) -> u32 {
+pub extern "system" fn RtlInitAnsiStringEx(dst: GuestPtr<AnsiString>, src: u64) -> u32 {
     init_ansi(dst, src).to_raw()
 }
 
 /// `NTSTATUS RtlInitUTF8StringEx(PUTF8_STRING DestinationString, PCSZ SourceString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlInitUTF8StringEx(dst: u64, src: u64) -> u32 {
+pub extern "system" fn RtlInitUTF8StringEx(dst: GuestPtr<AnsiString>, src: u64) -> u32 {
     init_ansi(dst, src).to_raw()
 }
 
 /// `VOID RtlInitUnicodeString(PUNICODE_STRING DestinationString, PCWSTR SourceString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlInitUnicodeString(dst: u64, src: u64) {
+pub extern "system" fn RtlInitUnicodeString(dst: GuestPtr<UnicodeString>, src: u64) {
     init_unicode(dst, src);
 }
 
 /// `NTSTATUS RtlInitUnicodeStringEx(PUNICODE_STRING DestinationString, PCWSTR SourceString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlInitUnicodeStringEx(dst: u64, src: u64) -> u32 {
+pub extern "system" fn RtlInitUnicodeStringEx(dst: GuestPtr<UnicodeString>, src: u64) -> u32 {
     init_unicode(dst, src).to_raw()
 }
 
 /// `VOID RtlCopyString(PSTRING DestinationString, const STRING *SourceString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlCopyString(dst: u64, src: u64) {
-    let mut d = get(dst);
-    if src == 0 {
-        d.len = 0;
+pub extern "system" fn RtlCopyString(dst: GuestPtr<AnsiString>, src: GuestPtr<AnsiString>) {
+    let mut d = dst.read();
+    if src.is_null() {
+        d.length = 0;
     } else {
-        let s = get(src);
-        let n = s.len.min(d.max);
-        ptr::copy(d.buf, s.buf, n as u64);
-        d.len = n;
+        let s = src.read();
+        let n = s.length.min(d.maximum_length);
+        ptr::copy(d.buffer.addr(), s.buffer.addr(), n as u64);
+        d.length = n;
     }
     set(dst, d);
 }
 
 /// `VOID RtlCopyUnicodeString(PUNICODE_STRING DestinationString, PCUNICODE_STRING SourceString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlCopyUnicodeString(dst: u64, src: u64) {
-    let mut d = get(dst);
-    if src == 0 {
-        d.len = 0;
+pub extern "system" fn RtlCopyUnicodeString(dst: GuestPtr<UnicodeString>, src: GuestPtr<UnicodeString>) {
+    let mut d = dst.read();
+    if src.is_null() {
+        d.length = 0;
     } else {
-        let s = get(src);
-        let n = s.len.min(d.max) & !1;
-        ptr::copy(d.buf, s.buf, n as u64);
-        d.len = n;
-        if d.len + 2 <= d.max {
-            write_u16(d.buf + d.len as u64, 0);
+        let s = src.read();
+        let n = s.length.min(d.maximum_length) & !1;
+        ptr::copy(d.buffer.addr(), s.buffer.addr(), n as u64);
+        d.length = n;
+        if d.length + 2 <= d.maximum_length {
+            GuestPtr::from(d.buffer.add(d.length as usize / 2)).write(0);
         }
     }
     set(dst, d);
 }
 
-fn ansi_bytes<'a>(s: Str) -> &'a [u8] {
-    ptr::bytes(s.buf, s.len as usize)
+fn ansi_bytes<'a>(s: AnsiString) -> &'a [u8] {
+    ptr::bytes(s.buffer.addr(), s.length as usize)
 }
 
-fn compare_ansi(a: u64, b: u64, ci: u8) -> i32 {
-    let (a, b) = (ansi_bytes(get(a)), ansi_bytes(get(b)));
+fn compare_ansi(a: GuestPtr<AnsiString>, b: GuestPtr<AnsiString>, ci: u8) -> i32 {
+    let (a, b) = (ansi_bytes(a.read()), ansi_bytes(b.read()));
     let fold = |c: u8| if ci != 0 { case::upper_char(c) } else { c };
     compare(a.iter().copied(), b.iter().copied(), fold)
 }
@@ -176,21 +199,21 @@ fn compare_unicode(a: impl Iterator<Item = u16>, b: impl Iterator<Item = u16>, c
 
 /// `LONG RtlCompareString(const STRING *String1, const STRING *String2, BOOLEAN CaseInSensitive)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlCompareString(a: u64, b: u64, ci: u8) -> i32 {
+pub extern "system" fn RtlCompareString(a: GuestPtr<AnsiString>, b: GuestPtr<AnsiString>, ci: u8) -> i32 {
     compare_ansi(a, b, ci)
 }
 
 /// `BOOLEAN RtlEqualString(const STRING *String1, const STRING *String2, BOOLEAN CaseInSensitive)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlEqualString(a: u64, b: u64, ci: u8) -> u8 {
-    boolean(get(a).len == get(b).len && compare_ansi(a, b, ci) == 0)
+pub extern "system" fn RtlEqualString(a: GuestPtr<AnsiString>, b: GuestPtr<AnsiString>, ci: u8) -> u8 {
+    boolean(a.read().length == b.read().length && compare_ansi(a, b, ci) == 0)
 }
 
 /// `LONG RtlCompareUnicodeString(PCUNICODE_STRING String1, PCUNICODE_STRING String2,
 /// BOOLEAN CaseInSensitive)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlCompareUnicodeString(a: u64, b: u64, ci: u8) -> i32 {
-    compare_unicode(us_units(get(a)), us_units(get(b)), ci)
+pub extern "system" fn RtlCompareUnicodeString(a: GuestPtr<UnicodeString>, b: GuestPtr<UnicodeString>, ci: u8) -> i32 {
+    compare_unicode(us_units(a.read()), us_units(b.read()), ci)
 }
 
 /// `LONG RtlCompareUnicodeStrings(PCWCH String1, SIZE_T String1Length, PCWCH String2,
@@ -203,32 +226,36 @@ pub extern "system" fn RtlCompareUnicodeStrings(a: u64, la: u64, b: u64, lb: u64
 /// `BOOLEAN RtlEqualUnicodeString(PCUNICODE_STRING String1, PCUNICODE_STRING String2,
 /// BOOLEAN CaseInSensitive)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlEqualUnicodeString(a: u64, b: u64, ci: u8) -> u8 {
-    let (x, y) = (get(a), get(b));
-    boolean(x.len == y.len && compare_unicode(us_units(x), us_units(y), ci) == 0)
+pub extern "system" fn RtlEqualUnicodeString(a: GuestPtr<UnicodeString>, b: GuestPtr<UnicodeString>, ci: u8) -> u8 {
+    let (x, y) = (a.read(), b.read());
+    boolean(x.length == y.length && compare_unicode(us_units(x), us_units(y), ci) == 0)
 }
 
 /// `BOOLEAN RtlPrefixString(const STRING *String1, const STRING *String2, BOOLEAN CaseInSensitive)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlPrefixString(prefix: u64, s: u64, ci: u8) -> u8 {
-    let (p, s) = (get(prefix), get(s));
-    if p.len > s.len {
+pub extern "system" fn RtlPrefixString(prefix: GuestPtr<AnsiString>, s: GuestPtr<AnsiString>, ci: u8) -> u8 {
+    let (p, s) = (prefix.read(), s.read());
+    if p.length > s.length {
         return 0;
     }
     let fold = |c: u8| if ci != 0 { case::upper_char(c) } else { c };
-    let (a, b) = (ansi_bytes(p), &ansi_bytes(s)[..p.len as usize]);
+    let (a, b) = (ansi_bytes(p), &ansi_bytes(s)[..p.length as usize]);
     boolean(compare(a.iter().copied(), b.iter().copied(), fold) == 0)
 }
 
 /// `BOOLEAN RtlPrefixUnicodeString(PCUNICODE_STRING String1, PCUNICODE_STRING String2,
 /// BOOLEAN CaseInSensitive)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlPrefixUnicodeString(prefix: u64, s: u64, ci: u8) -> u8 {
-    let (p, s) = (get(prefix), get(s));
-    if p.len / 2 > s.len / 2 {
+pub extern "system" fn RtlPrefixUnicodeString(
+    prefix: GuestPtr<UnicodeString>,
+    s: GuestPtr<UnicodeString>,
+    ci: u8,
+) -> u8 {
+    let (p, s) = (prefix.read(), s.read());
+    if p.length / 2 > s.length / 2 {
         return 0;
     }
-    boolean(compare_unicode(us_units(p), units(s.buf, p.len as usize / 2), ci) == 0)
+    boolean(compare_unicode(us_units(p), units(s.buffer.addr(), p.length as usize / 2), ci) == 0)
 }
 
 /// `CHAR RtlUpperChar(CHAR Character)`
@@ -239,13 +266,16 @@ pub extern "system" fn RtlUpperChar(c: u8) -> u8 {
 
 /// `VOID RtlUpperString(PSTRING DestinationString, const STRING *SourceString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlUpperString(dst: u64, src: u64) {
-    let (mut d, s) = (get(dst), get(src));
-    let n = s.len.min(d.max);
-    for i in 0..n as u64 {
-        ptr::write_u8(d.buf + i, case::upper_char(ptr::read_u8(s.buf + i)));
+pub extern "system" fn RtlUpperString(dst: GuestPtr<AnsiString>, src: GuestPtr<AnsiString>) {
+    let (mut d, s) = (dst.read(), src.read());
+    let n = s.length.min(d.maximum_length);
+    // Each byte read just before its own is written, as the buffers may be
+    // one.
+    let (from, to) = (GuestPtr::from(s.buffer), GuestPtr::from(d.buffer));
+    for i in 0..n as usize {
+        to.add(i).write(case::upper_char(from.add(i).read()));
     }
-    d.len = n;
+    d.length = n;
     set(dst, d);
 }
 
@@ -264,27 +294,28 @@ pub extern "system" fn RtlDowncaseUnicodeChar(c: u16) -> u16 {
 /// The destination of a conversion that may allocate: with `alloc`, a new
 /// buffer of `max` bytes from the process heap; otherwise the existing
 /// buffer, which must hold `need` bytes.
-fn destination(dst: u64, alloc: u8, need: u16, max: u16) -> Result<Str, NtStatus> {
-    let mut d = get(dst);
+fn destination(dst: GuestPtr<UnicodeString>, alloc: u8, need: u16, max: u16) -> Result<UnicodeString, NtStatus> {
+    let mut d = dst.read();
     if alloc != 0 {
         let b = caller_buffer(max as u64).ok_or(NtStatus::NO_MEMORY)?;
-        d = Str { len: 0, max, buf: b };
-    } else if d.max < need {
+        d = UnicodeString { length: 0, maximum_length: max, buffer: BuffPtr::new(b) };
+    } else if d.maximum_length < need {
         return Err(NtStatus::BUFFER_OVERFLOW);
     }
     Ok(d)
 }
 
-fn map_unicode(dst: u64, src: u64, alloc: u8, f: fn(u16) -> u16) -> NtStatus {
-    let s = get(src);
-    let mut d = match destination(dst, alloc, s.len, s.len) {
+fn map_unicode(dst: GuestPtr<UnicodeString>, src: GuestPtr<UnicodeString>, alloc: u8, f: fn(u16) -> u16) -> NtStatus {
+    let s = src.read();
+    let mut d = match destination(dst, alloc, s.length, s.length) {
         Ok(d) => d,
         Err(e) => return e,
     };
+    let out = GuestPtr::from(d.buffer);
     for (i, c) in us_units(s).enumerate() {
-        write_u16(d.buf + 2 * i as u64, f(c));
+        out.add(i).write(f(c));
     }
-    d.len = s.len & !1;
+    d.length = s.length & !1;
     set(dst, d);
     NtStatus::SUCCESS
 }
@@ -292,47 +323,56 @@ fn map_unicode(dst: u64, src: u64, alloc: u8, f: fn(u16) -> u16) -> NtStatus {
 /// `NTSTATUS RtlUpcaseUnicodeString(PUNICODE_STRING DestinationString,
 /// PCUNICODE_STRING SourceString, BOOLEAN AllocateDestinationString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlUpcaseUnicodeString(dst: u64, src: u64, alloc: u8) -> u32 {
+pub extern "system" fn RtlUpcaseUnicodeString(
+    dst: GuestPtr<UnicodeString>,
+    src: GuestPtr<UnicodeString>,
+    alloc: u8,
+) -> u32 {
     map_unicode(dst, src, alloc, case::upcase).to_raw()
 }
 
 /// `NTSTATUS RtlDowncaseUnicodeString(PUNICODE_STRING DestinationString,
 /// PCUNICODE_STRING SourceString, BOOLEAN AllocateDestinationString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlDowncaseUnicodeString(dst: u64, src: u64, alloc: u8) -> u32 {
+pub extern "system" fn RtlDowncaseUnicodeString(
+    dst: GuestPtr<UnicodeString>,
+    src: GuestPtr<UnicodeString>,
+    alloc: u8,
+) -> u32 {
     map_unicode(dst, src, alloc, case::downcase).to_raw()
 }
 
 /// Append `n` bytes at `from` to the counted string at `dst`, then a
 /// UTF-16 terminator if `terminate` and there is room.
-fn append(dst: u64, from: u64, n: usize, terminate: bool) -> NtStatus {
-    let mut d = get(dst);
-    let total = d.len as usize + n;
-    if total > d.max as usize {
+fn append<S: Counted>(dst: GuestPtr<S>, from: u64, n: usize, terminate: bool) -> NtStatus {
+    let (len, max, buf) = dst.read().parts();
+    let total = len as usize + n;
+    if total > max as usize {
         return NtStatus::BUFFER_TOO_SMALL;
     }
-    ptr::copy(d.buf + d.len as u64, from, n as u64);
-    d.len = total as u16;
-    if terminate && total + 2 <= d.max as usize {
-        write_u16(d.buf + total as u64, 0);
+    // Byte offsets: a malformed `UNICODE_STRING` may count an odd length.
+    let bytes = GuestPtr::<u8>::new(buf);
+    ptr::copy(bytes.add(len as usize).addr(), from, n as u64);
+    if terminate && total + 2 <= max as usize {
+        bytes.add(total).cast::<u16>().write(0);
     }
-    set(dst, d);
+    set(dst, S::from_parts(total as u16, max, buf));
     NtStatus::SUCCESS
 }
 
 /// `NTSTATUS RtlAppendStringToString(PSTRING Destination, const STRING *Source)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlAppendStringToString(dst: u64, src: u64) -> u32 {
-    let s = get(src);
-    if s.len == 0 {
+pub extern "system" fn RtlAppendStringToString(dst: GuestPtr<AnsiString>, src: GuestPtr<AnsiString>) -> u32 {
+    let s = src.read();
+    if s.length == 0 {
         return NtStatus::SUCCESS.to_raw();
     }
-    append(dst, s.buf, s.len as usize, false).to_raw()
+    append(dst, s.buffer.addr(), s.length as usize, false).to_raw()
 }
 
 /// `NTSTATUS RtlAppendAsciizToString(PSTRING Destination, PCSZ Source)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlAppendAsciizToString(dst: u64, src: u64) -> u32 {
+pub extern "system" fn RtlAppendAsciizToString(dst: GuestPtr<AnsiString>, src: u64) -> u32 {
     if src == 0 {
         return NtStatus::SUCCESS.to_raw();
     }
@@ -341,17 +381,20 @@ pub extern "system" fn RtlAppendAsciizToString(dst: u64, src: u64) -> u32 {
 
 /// `NTSTATUS RtlAppendUnicodeStringToString(PUNICODE_STRING Destination, PCUNICODE_STRING Source)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlAppendUnicodeStringToString(dst: u64, src: u64) -> u32 {
-    let s = get(src);
-    if s.len == 0 {
+pub extern "system" fn RtlAppendUnicodeStringToString(
+    dst: GuestPtr<UnicodeString>,
+    src: GuestPtr<UnicodeString>,
+) -> u32 {
+    let s = src.read();
+    if s.length == 0 {
         return NtStatus::SUCCESS.to_raw();
     }
-    append(dst, s.buf, s.len as usize, true).to_raw()
+    append(dst, s.buffer.addr(), s.length as usize, true).to_raw()
 }
 
 /// `NTSTATUS RtlAppendUnicodeToString(PUNICODE_STRING Destination, PCWSTR Source)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlAppendUnicodeToString(dst: u64, src: u64) -> u32 {
+pub extern "system" fn RtlAppendUnicodeToString(dst: GuestPtr<UnicodeString>, src: u64) -> u32 {
     if src == 0 {
         return NtStatus::SUCCESS.to_raw();
     }
@@ -360,22 +403,22 @@ pub extern "system" fn RtlAppendUnicodeToString(dst: u64, src: u64) -> u32 {
 
 /// `BOOLEAN RtlCreateUnicodeString(PUNICODE_STRING DestinationString, PCWSTR SourceString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlCreateUnicodeString(dst: u64, src: u64) -> u8 {
+pub extern "system" fn RtlCreateUnicodeString(dst: GuestPtr<UnicodeString>, src: u64) -> u8 {
     let bytes = 2 * ptr::wcslen(src);
     if bytes > MAX_UNICODE {
         return 0;
     }
     let Some(b) = caller_buffer(bytes as u64 + 2) else { return 0 };
     ptr::copy(b, src, bytes as u64 + 2);
-    set(dst, Str { len: bytes as u16, max: bytes as u16 + 2, buf: b });
+    set(dst, UnicodeString { length: bytes as u16, maximum_length: bytes as u16 + 2, buffer: BuffPtr::new(b) });
     1
 }
 
 /// `BOOLEAN RtlCreateUnicodeStringFromAsciiz(PUNICODE_STRING DestinationString, PCSZ SourceString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlCreateUnicodeStringFromAsciiz(dst: u64, src: u64) -> u8 {
-    let mut ansi = [0u8; 16];
-    let a = ptr::addr_of(&mut ansi);
+pub extern "system" fn RtlCreateUnicodeStringFromAsciiz(dst: GuestPtr<UnicodeString>, src: u64) -> u8 {
+    let mut ansi = AnsiString::default();
+    let a = GuestPtr::of(&mut ansi);
     init_ansi(a, src);
     boolean(crate::convert::RtlAnsiStringToUnicodeString(dst, a, 1) == NtStatus::SUCCESS.to_raw())
 }
@@ -388,65 +431,70 @@ const DUP_ALLOCATE_NULL_STRING: u32 = 2;
 /// `NTSTATUS RtlDuplicateUnicodeString(ULONG Flags, PCUNICODE_STRING StringIn,
 /// PUNICODE_STRING StringOut)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlDuplicateUnicodeString(flags: u32, src: u64, dst: u64) -> u32 {
-    if src == 0 || dst == 0 || flags > (DUP_NULL_TERMINATE | DUP_ALLOCATE_NULL_STRING) {
+pub extern "system" fn RtlDuplicateUnicodeString(
+    flags: u32,
+    src: GuestPtr<UnicodeString>,
+    dst: GuestPtr<UnicodeString>,
+) -> u32 {
+    if src.is_null() || dst.is_null() || flags > (DUP_NULL_TERMINATE | DUP_ALLOCATE_NULL_STRING) {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
-    let s = get(src);
-    if !s.len.is_multiple_of(2) || s.len > s.max {
+    let s = src.read();
+    if !s.length.is_multiple_of(2) || s.length > s.maximum_length {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
-    if s.len == 0 && flags & DUP_ALLOCATE_NULL_STRING == 0 {
-        set(dst, Str { len: 0, max: 0, buf: 0 });
+    if s.length == 0 && flags & DUP_ALLOCATE_NULL_STRING == 0 {
+        set(dst, UnicodeString::default());
         return NtStatus::SUCCESS.to_raw();
     }
     let terminator = if flags & DUP_NULL_TERMINATE != 0 { 2 } else { 0 };
-    let max = s.len as u32 + terminator;
+    let max = s.length as u32 + terminator;
     if max > 0xFFFF {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
     let Some(b) = caller_buffer(max.max(2) as u64) else { return NtStatus::NO_MEMORY.to_raw() };
-    ptr::copy(b, s.buf, s.len as u64);
+    ptr::copy(b, s.buffer.addr(), s.length as u64);
+    let buffer = BuffPtr::<u16>::new(b);
     if terminator != 0 {
-        write_u16(b + s.len as u64, 0);
+        GuestPtr::from(buffer.add(s.length as usize / 2)).write(0);
     }
-    set(dst, Str { len: s.len, max: max as u16, buf: b });
+    set(dst, UnicodeString { length: s.length, maximum_length: max as u16, buffer });
     NtStatus::SUCCESS.to_raw()
 }
 
-pub(crate) fn free_string(s: u64) {
+pub(crate) fn free_string<S: Counted>(s: GuestPtr<S>) {
     // A `caller_buffer`, or a buffer the program allocated on the process
     // heap as the API contract asks.
-    drop(HeapBlock::from_raw(get(s).buf));
-    set(s, Str { len: 0, max: 0, buf: 0 });
+    drop(HeapBlock::from_raw(s.read().parts().2));
+    set(s, S::from_parts(0, 0, 0));
 }
 
 /// `VOID RtlFreeUnicodeString(PUNICODE_STRING UnicodeString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlFreeUnicodeString(s: u64) {
+pub extern "system" fn RtlFreeUnicodeString(s: GuestPtr<UnicodeString>) {
     free_string(s)
 }
 
 /// `VOID RtlFreeAnsiString(PANSI_STRING AnsiString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlFreeAnsiString(s: u64) {
+pub extern "system" fn RtlFreeAnsiString(s: GuestPtr<AnsiString>) {
     free_string(s)
 }
 
 /// `VOID RtlFreeUTF8String(PUTF8_STRING Utf8String)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlFreeUTF8String(s: u64) {
+pub extern "system" fn RtlFreeUTF8String(s: GuestPtr<AnsiString>) {
     free_string(s)
 }
 
 /// `VOID RtlEraseUnicodeString(PUNICODE_STRING String)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlEraseUnicodeString(s: u64) {
-    let mut st = get(s);
-    if st.buf != 0 {
-        ptr::fill(st.buf, st.max as u64, 0);
+pub extern "system" fn RtlEraseUnicodeString(s: GuestPtr<UnicodeString>) {
+    let mut st = s.read();
+    if !st.buffer.is_null() {
+        ptr::fill(st.buffer.addr(), st.maximum_length as u64, 0);
     }
-    st.len = 0;
+    st.length = 0;
     set(s, st);
 }
 
@@ -457,22 +505,28 @@ const FIND_CASE_INSENSITIVE: u32 = 4;
 /// `NTSTATUS RtlFindCharInUnicodeString(ULONG Flags, PCUNICODE_STRING StringToSearch,
 /// PCUNICODE_STRING CharSet, PUSHORT NonInclusivePrefixLength)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlFindCharInUnicodeString(flags: u32, search: u64, set_: u64, position: u64) -> u32 {
+pub extern "system" fn RtlFindCharInUnicodeString(
+    flags: u32,
+    search: GuestPtr<UnicodeString>,
+    set_: GuestPtr<UnicodeString>,
+    position: u64,
+) -> u32 {
     if flags > (FIND_FROM_END | FIND_COMPLEMENT | FIND_CASE_INSENSITIVE) {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
-    let (s, cs) = (get(search), get(set_));
+    let (s, cs) = (search.read(), set_.read());
     let fold = |c: u16| if flags & FIND_CASE_INSENSITIVE != 0 { case::upcase(c) } else { c };
     let in_set = |c: u16| {
         let f = fold(c);
         let found = us_units(cs).any(|m| fold(m) == f);
         found != (flags & FIND_COMPLEMENT != 0)
     };
-    let n = s.len as usize / 2;
+    let n = s.length as usize / 2;
+    let chars = GuestSlice::new(GuestPtr::from(s.buffer), n);
     let hit = if flags & FIND_FROM_END != 0 {
-        (0..n).rev().find(|&i| in_set(read_u16(s.buf + 2 * i as u64))).map(|i| i * 2)
+        (0..n).rev().find(|&i| in_set(chars.get(i))).map(|i| i * 2)
     } else {
-        (0..n).find(|&i| in_set(read_u16(s.buf + 2 * i as u64))).map(|i| (i + 1) * 2)
+        (0..n).find(|&i| in_set(chars.get(i))).map(|i| (i + 1) * 2)
     };
     match hit {
         Some(p) => {
@@ -492,11 +546,11 @@ const STATUS_NOT_FOUND: u32 = 0xC000_0225;
 /// `NTSTATUS RtlHashUnicodeString(PCUNICODE_STRING String, BOOLEAN CaseInSensitive,
 /// ULONG HashAlgorithm, PULONG HashValue)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlHashUnicodeString(s: u64, ci: u8, algorithm: u32, out: u64) -> u32 {
-    if s == 0 || out == 0 {
+pub extern "system" fn RtlHashUnicodeString(s: GuestPtr<UnicodeString>, ci: u8, algorithm: u32, out: u64) -> u32 {
+    if s.is_null() || out == 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
-    match rtl::hash::hash(us_units(get(s)), ci != 0, algorithm) {
+    match rtl::hash::hash(us_units(s.read()), ci != 0, algorithm) {
         Ok(h) => {
             ptr::write_u32(out, h);
             NtStatus::SUCCESS.to_raw()
@@ -507,18 +561,18 @@ pub extern "system" fn RtlHashUnicodeString(s: u64, ci: u8, algorithm: u32, out:
 
 /// `NTSTATUS RtlValidateUnicodeString(ULONG Flags, PCUNICODE_STRING String)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlValidateUnicodeString(flags: u32, s: u64) -> u32 {
+pub extern "system" fn RtlValidateUnicodeString(flags: u32, s: GuestPtr<UnicodeString>) -> u32 {
     if flags != 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
-    if s == 0 {
+    if s.is_null() {
         return NtStatus::SUCCESS.to_raw();
     }
-    let st = get(s);
-    let bad = !st.len.is_multiple_of(2)
-        || !st.max.is_multiple_of(2)
-        || st.len > st.max
-        || (st.buf == 0 && (st.len != 0 || st.max != 0));
+    let st = s.read();
+    let bad = !st.length.is_multiple_of(2)
+        || !st.maximum_length.is_multiple_of(2)
+        || st.length > st.maximum_length
+        || (st.buffer.is_null() && (st.length != 0 || st.maximum_length != 0));
     if bad { NtStatus::INVALID_PARAMETER.to_raw() } else { NtStatus::SUCCESS.to_raw() }
 }
 
