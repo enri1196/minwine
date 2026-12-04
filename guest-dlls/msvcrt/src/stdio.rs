@@ -31,10 +31,14 @@
 //! fallback for a process that ended another way, unless `_exit` or
 //! `_amsg_exit` ended it: they do not flush.
 
+use core::mem::offset_of;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use guest_common::ptr;
+use crt::abi::Iobuf;
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr, GuestSlice};
 use guest_common::sync::CriticalSectionStorage;
+use nt_types::abi::RtlCriticalSection;
 
 use crate::errno::{self, EINVAL, ENOMEM};
 use crate::heap;
@@ -45,18 +49,6 @@ use crate::imports::{
 use crate::lowio::{self, FAPPEND, FDEV, FTEXT};
 
 pub const EOF: i32 = -1;
-
-/// Offsets in `FILE` (verified under the oracle in Task 06).
-mod field {
-    pub const PTR: u64 = 0;
-    pub const CNT: u64 = 8;
-    pub const BASE: u64 = 16;
-    pub const FLAG: u64 = 24;
-    pub const FILE: u64 = 28;
-    pub const CHARBUF: u64 = 32;
-    pub const BUFSIZ: u64 = 36;
-    pub const SIZE: u64 = 48;
-}
 
 // `_flag` bits.
 pub const IOREAD: u32 = 0x0001;
@@ -78,15 +70,36 @@ const SETBUF_SIZE: u64 = 512;
 const CHARBUF_SIZE: u32 = 2;
 
 /// `_iob` (`FILE[3]`): stdin, stdout and stderr, at storage that never
-/// moves; `__iob_func` returns its address.
+/// moves; `__iob_func` returns its address. Three [`Iobuf`]s (48 bytes
+/// each, the size the SDK's `_iob[i]` strides by), in atomic words so that
+/// the program can write them through the pointers handed out.
 #[allow(non_upper_case_globals)]
 #[unsafe(no_mangle)]
-pub static _iob: [AtomicU64; 18] = [const { AtomicU64::new(0) }; 18];
+pub static _iob: [AtomicU64; IOB_WORDS] = [const { AtomicU64::new(0) }; IOB_WORDS];
+const IOB_WORDS: usize = 3 * size_of::<Iobuf>() / 8;
+const _: () = assert!(size_of::<[AtomicU64; IOB_WORDS]>() == 3 * size_of::<Iobuf>());
+const _: () = assert!(align_of::<AtomicU64>() >= align_of::<Iobuf>());
 
 /// `CRITICAL_SECTION` of each `_iob` stream.
 static STD_LOCKS: [CriticalSectionStorage; 3] = [const { CriticalSectionStorage::new() }; 3];
-/// A heap stream's block: its lock, then (at this offset) its `FILE`.
-const STATE: u64 = 48;
+
+/// A heap stream's block, minwine's own layout: a zeroed 96-byte
+/// process-heap block (a heap walk or `HeapSize` shows it, D688 rule 3)
+/// holding the stream's lock, then its `FILE`, which is the `FILE *` the
+/// program gets and writes through (`fclose` finds the block from it).
+/// Reached only through `GuestPtr` projections (rule 1); the lock only by
+/// its address, through the `Rtl*CriticalSection` calls.
+#[repr(C)]
+struct HeapStream {
+    lock: RtlCriticalSection,
+    /// The hole before `file`; zero.
+    _pad0: u64,
+    file: Iobuf,
+}
+
+// Today's offsets (the lock at the block, the `FILE` at the former
+// `STATE` 48; the block `STATE + SIZE`).
+nt_types::assert_layout!(HeapStream, size = 96, no_padding, { lock: 0, _pad0: 40, file: 48 });
 
 /// The open heap streams: a heap array of `FILE` addresses (0 for a free
 /// entry) and its capacity, under `LIST_LOCK`.
@@ -100,8 +113,18 @@ fn iob() -> u64 {
     _iob.as_ptr() as u64
 }
 
+/// `_iob[i]`.
+fn std_stream(i: usize) -> u64 {
+    GuestPtr::<Iobuf>::new(iob()).add(i).addr()
+}
+
 fn is_std(f: u64) -> bool {
-    (iob()..iob() + 3 * field::SIZE).contains(&f)
+    (iob()..std_stream(3)).contains(&f)
+}
+
+/// The open heap streams' list, `capacity` entries.
+fn list(capacity: u64) -> GuestSlice<u64> {
+    GuestSlice::new(GuestPtr::new(LIST.load(R)), capacity as usize)
 }
 
 /// A `FILE *`.
@@ -109,8 +132,19 @@ fn is_std(f: u64) -> bool {
 pub struct Stream(u64);
 
 impl Stream {
+    fn file(self) -> GuestPtr<Iobuf> {
+        GuestPtr::new(self.0)
+    }
+    /// A heap stream's block.
+    fn block(self) -> GuestPtr<HeapStream> {
+        GuestPtr::new(self.0 - offset_of!(HeapStream, file) as u64)
+    }
     fn lock_addr(self) -> u64 {
-        if is_std(self.0) { STD_LOCKS[((self.0 - iob()) / field::SIZE) as usize].addr() } else { self.0 - STATE }
+        if is_std(self.0) {
+            STD_LOCKS[((self.0 - iob()) / size_of::<Iobuf>() as u64) as usize].addr()
+        } else {
+            field!(self.block(), HeapStream.lock).addr()
+        }
     }
     pub fn lock(self) {
         RtlEnterCriticalSection(self.lock_addr());
@@ -120,10 +154,10 @@ impl Stream {
     }
 
     fn flag(self) -> u32 {
-        ptr::read_u32(self.0 + field::FLAG)
+        field!(self.file(), Iobuf.flag).read() as u32
     }
     fn set_flag(self, v: u32) {
-        ptr::write_u32(self.0 + field::FLAG, v);
+        field!(self.file(), Iobuf.flag).write(v as i32);
     }
     fn or(self, bits: u32) {
         self.set_flag(self.flag() | bits);
@@ -132,36 +166,41 @@ impl Stream {
         self.set_flag(self.flag() & !bits);
     }
     fn ptr(self) -> u64 {
-        ptr::read_u64(self.0 + field::PTR)
+        field!(self.file(), Iobuf.ptr).read()
     }
     fn set_ptr(self, v: u64) {
-        ptr::write_u64(self.0 + field::PTR, v);
+        field!(self.file(), Iobuf.ptr).write(v);
     }
     /// `_cnt`, which a caller's macro may have taken below zero.
     fn cnt(self) -> u64 {
-        (ptr::read_u32(self.0 + field::CNT) as i32).max(0) as u64
+        field!(self.file(), Iobuf.cnt).read().max(0) as u64
     }
     fn set_cnt(self, v: u64) {
-        ptr::write_u32(self.0 + field::CNT, v as u32);
+        field!(self.file(), Iobuf.cnt).write(v as i32);
     }
     fn base(self) -> u64 {
-        ptr::read_u64(self.0 + field::BASE)
+        field!(self.file(), Iobuf.base).read()
     }
     fn bufsiz(self) -> u64 {
-        u64::from(ptr::read_u32(self.0 + field::BUFSIZ))
+        u64::from(field!(self.file(), Iobuf.bufsiz).read() as u32)
+    }
+    /// `_charbuf`'s address, an unbuffered stream's buffer.
+    fn charbuf(self) -> u64 {
+        field!(self.file(), Iobuf.charbuf).addr()
     }
     pub fn fd(self) -> i32 {
-        ptr::read_u32(self.0 + field::FILE) as i32
+        field!(self.file(), Iobuf.file).read()
     }
     pub fn failed(self) -> bool {
         self.flag() & IOERR != 0
     }
 
     fn set_buffer(self, base: u64, size: u32) {
-        ptr::write_u64(self.0 + field::BASE, base);
-        ptr::write_u64(self.0 + field::PTR, base);
-        ptr::write_u32(self.0 + field::BUFSIZ, size);
-        ptr::write_u32(self.0 + field::CNT, 0);
+        let f = self.file();
+        field!(f, Iobuf.base).write(base);
+        field!(f, Iobuf.ptr).write(base);
+        field!(f, Iobuf.bufsiz).write(size as i32);
+        field!(f, Iobuf.cnt).write(0);
     }
 
     fn has_buffer(self) -> bool {
@@ -187,7 +226,7 @@ impl Stream {
             self.set_buffer(b, BUFFER);
         } else {
             self.or(IONBF);
-            self.set_buffer(self.0 + field::CHARBUF, CHARBUF_SIZE);
+            self.set_buffer(self.charbuf(), CHARBUF_SIZE);
         }
     }
 
@@ -468,8 +507,8 @@ impl Stream {
 
     /// The stream's fields for a newly opened descriptor.
     fn open_as(self, fd: i32, flags: u32) {
-        ptr::fill(self.0, field::SIZE, 0);
-        ptr::write_u32(self.0 + field::FILE, fd as u32);
+        ptr::fill(self.0, size_of::<Iobuf>() as u64, 0);
+        field!(self.file(), Iobuf.file).write(fd);
         self.set_flag(flags);
     }
 }
@@ -494,7 +533,7 @@ pub fn init() {
     RtlInitializeCriticalSection(LIST_LOCK.addr());
     for (i, lock) in STD_LOCKS.iter().enumerate() {
         RtlInitializeCriticalSection(lock.addr());
-        Stream(iob() + i as u64 * field::SIZE).open_as(i as i32, if i == 0 { IOREAD } else { IOWRT });
+        Stream(std_stream(i)).open_as(i as i32, if i == 0 { IOREAD } else { IOWRT });
     }
 }
 
@@ -517,30 +556,29 @@ fn list_unlock() {
 /// Add `file` to the list of open heap streams; false if it cannot grow.
 fn register(file: u64) -> bool {
     list_lock();
-    let mut list = LIST.load(R);
     let cap = LIST_CAPACITY.load(R);
-    let free = (0..cap).find(|&i| ptr::read_u64(list + 8 * i) == 0);
+    let free = list(cap).iter().position(|f| f == 0);
     let slot = match free {
         Some(i) => Some(i),
         None => {
             let new_cap = (cap * 2).max(16);
-            let grown = heap::alloc(8 * new_cap, true);
+            let grown = heap::alloc(size_of::<u64>() as u64 * new_cap, true);
             if grown != 0 {
-                if list != 0 {
-                    ptr::copy(grown, list, 8 * cap);
-                    heap::release(list);
+                let old = LIST.load(R);
+                if old != 0 {
+                    ptr::copy(grown, old, size_of::<u64>() as u64 * cap);
+                    heap::release(old);
                 }
-                list = grown;
-                LIST.store(list, R);
+                LIST.store(grown, R);
                 LIST_CAPACITY.store(new_cap, R);
-                Some(cap)
+                Some(cap as usize)
             } else {
                 None
             }
         }
     };
     if let Some(i) = slot {
-        ptr::write_u64(list + 8 * i, file);
+        list(LIST_CAPACITY.load(R)).set(i, file);
     }
     list_unlock();
     slot.is_some()
@@ -548,9 +586,9 @@ fn register(file: u64) -> bool {
 
 fn unregister(file: u64) {
     list_lock();
-    let list = LIST.load(R);
-    if let Some(i) = (0..LIST_CAPACITY.load(R)).find(|&i| ptr::read_u64(list + 8 * i) == file) {
-        ptr::write_u64(list + 8 * i, 0);
+    let list = list(LIST_CAPACITY.load(R));
+    if let Some(i) = list.iter().position(|f| f == file) {
+        list.set(i, 0);
     }
     list_unlock();
 }
@@ -576,7 +614,7 @@ fn flush_streams(detaching: bool) -> bool {
         }
         s.unlock();
     };
-    (0..3).for_each(|i| one(iob() + i * field::SIZE));
+    (0..3).for_each(|i| one(std_stream(i)));
     if detaching {
         if RtlTryEnterCriticalSection(LIST_LOCK.addr()) == 0 {
             return ok;
@@ -584,9 +622,7 @@ fn flush_streams(detaching: bool) -> bool {
     } else {
         list_lock();
     }
-    let list = LIST.load(R);
-    for i in 0..LIST_CAPACITY.load(R) {
-        let file = ptr::read_u64(list + 8 * i);
+    for file in list(LIST_CAPACITY.load(R)).iter() {
         if file != 0 {
             one(file);
         }
@@ -610,17 +646,17 @@ pub fn flush_at_detach() {
 /// A new heap stream over `fd` with `_flag` `flags`, listed and with its
 /// lock made; or 0 with `ENOMEM`.
 fn new_stream(fd: i32, flags: u32) -> u64 {
-    let block = heap::alloc(STATE + field::SIZE, true);
-    if block == 0 {
+    let block = GuestPtr::<HeapStream>::new(heap::alloc(size_of::<HeapStream>() as u64, true));
+    if block.is_null() {
         errno::set(ENOMEM);
         return 0;
     }
-    RtlInitializeCriticalSection(block);
-    let file = block + STATE;
+    RtlInitializeCriticalSection(field!(block, HeapStream.lock).addr());
+    let file = field!(block, HeapStream.file).addr();
     Stream(file).open_as(fd, flags);
     if !register(file) {
-        RtlDeleteCriticalSection(block);
-        heap::release(block);
+        RtlDeleteCriticalSection(field!(block, HeapStream.lock).addr());
+        heap::release(block.addr());
         errno::set(ENOMEM);
         return 0;
     }
@@ -640,7 +676,12 @@ fn stdin() -> u64 {
 }
 
 fn stdout() -> u64 {
-    iob() + field::SIZE
+    std_stream(1)
+}
+
+/// `stderr`, `&_iob[2]`.
+pub fn stderr() -> u64 {
+    std_stream(2)
 }
 
 /// `size_t fwrite(const void *buffer, size_t size, size_t count, FILE *stream)`
@@ -819,7 +860,7 @@ pub extern "C" fn setvbuf(file: u64, buffer: u64, mode: i32, size: u64) -> i32 {
         s.drop_buffer();
         if mode == IONBF_MODE {
             s.or(IONBF);
-            s.set_buffer(s.0 + field::CHARBUF, CHARBUF_SIZE);
+            s.set_buffer(s.charbuf(), CHARBUF_SIZE);
             return 0;
         }
         let (b, kind) = if buffer == 0 { (heap::alloc(size, false), IOMYBUF) } else { (buffer, IOYOURBUF) };
@@ -849,8 +890,9 @@ pub extern "C" fn fclose(file: u64) -> i32 {
     let ok = with(file, false, |s| s.close());
     if file != 0 && !is_std(file) {
         unregister(file);
-        RtlDeleteCriticalSection(file - STATE);
-        heap::release(file - STATE);
+        let block = Stream(file).block();
+        RtlDeleteCriticalSection(field!(block, HeapStream.lock).addr());
+        heap::release(block.addr());
     }
     if ok { 0 } else { EOF }
 }

@@ -211,7 +211,7 @@ pub extern "C" fn strerror(errnum: i32) -> u64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn perror(prefix: u64) {
     let m = crt::errtext::message(crate::errno::get());
-    let err = crate::stdio::__iob_func() + 2 * 48;
+    let err = crate::stdio::stderr();
     crate::stdio::with(err, (), |s| {
         if prefix != 0 && ptr::read_u8(prefix) != 0 {
             s.write(prefix, ptr::strlen(prefix) as u64);

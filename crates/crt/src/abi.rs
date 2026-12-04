@@ -48,8 +48,10 @@ macro_rules! assert_layout {
 }
 
 /// msvcrt's `FILE` (`struct _iobuf`, the msvcrt SDK's `stdio.h`; UCRT's
-/// `FILE` is opaque). Today: msvcrt `stdio.rs` `field` (`PTR` 0, `CNT` 8,
-/// `BASE` 16, `FLAG` 24, `FILE` 28, `CHARBUF` 32, `BUFSIZ` 36, `SIZE` 48).
+/// `FILE` is opaque). Checked against msvcrt `stdio.rs`'s former `field`
+/// offsets (`PTR` 0, `CNT` 8, `BASE` 16, `FLAG` 24, `FILE` 28, `CHARBUF`
+/// 32, `BUFSIZ` 36, `SIZE` 48), which reads and writes `_iob` and its heap
+/// streams through this struct now (step 7 unit E6).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Iobuf {

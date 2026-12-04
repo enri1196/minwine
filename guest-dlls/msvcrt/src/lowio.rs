@@ -73,11 +73,20 @@ pub static _fmode: AtomicI32 = AtomicI32::new(O_TEXT);
 /// `_umask`'s mask: permission bits `_open` and `_creat` clear.
 static UMASK: AtomicI32 = AtomicI32::new(0);
 
-const ENTRY: u64 = 16;
-const HANDLE: u64 = 0;
-const FLAGS: u64 = 8;
-/// A byte read ahead from a pipe or device after a CR, plus 0x100.
-const LOOKAHEAD: u64 = 12;
+/// A descriptor's entry, minwine's own layout (`__pioinfo` is not
+/// exported, so no program sees it).
+#[repr(C)]
+struct FdEntry {
+    handle: u64,
+    /// The `_osfile` bits.
+    flags: u32,
+    /// A byte read ahead from a pipe or device after a CR, plus 0x100.
+    lookahead: u32,
+}
+
+// Today's offsets (the former `HANDLE`, `FLAGS`, `LOOKAHEAD` and `ENTRY`).
+nt_types::assert_layout!(FdEntry, size = 16, no_padding, { handle: 0, flags: 8, lookahead: 12 });
+
 const INITIAL: u32 = 32;
 
 static TABLE: AtomicU64 = AtomicU64::new(0);
@@ -95,10 +104,20 @@ fn unlock() {
     RtlLeaveCriticalSection(LOCK.addr());
 }
 
-/// Run `f` on `fd`'s entry address, under the lock; `None` past the table.
-fn with_entry<T>(fd: i32, f: impl FnOnce(u64) -> T) -> Option<T> {
+/// Entry `fd` of the table at `table`.
+fn entry(table: u64, fd: u32) -> GuestPtr<FdEntry> {
+    GuestPtr::<FdEntry>::new(table).add(fd as usize)
+}
+
+/// The bytes of a table of `n` entries.
+fn table_size(n: u32) -> u64 {
+    size_of::<FdEntry>() as u64 * u64::from(n)
+}
+
+/// Run `f` on `fd`'s entry, under the lock; `None` past the table.
+fn with_entry<T>(fd: i32, f: impl FnOnce(GuestPtr<FdEntry>) -> T) -> Option<T> {
     lock();
-    let r = (fd >= 0 && (fd as u32) < CAPACITY.load(R)).then(|| f(TABLE.load(R) + ENTRY * fd as u64));
+    let r = (fd >= 0 && (fd as u32) < CAPACITY.load(R)).then(|| f(entry(TABLE.load(R), fd as u32)));
     unlock();
     r
 }
@@ -114,18 +133,19 @@ fn type_flags(h: u64) -> u32 {
 /// Called from `DLL_PROCESS_ATTACH`: the table with descriptors 0 to 2,
 /// or false.
 pub fn init() -> bool {
-    let table = heap::alloc(ENTRY * u64::from(INITIAL), true);
+    let table = heap::alloc(table_size(INITIAL), true);
     if table == 0 {
         return false;
     }
     RtlInitializeCriticalSection(LOCK.addr());
     TABLE.store(table, R);
     CAPACITY.store(INITIAL, R);
-    for (fd, which) in [(0u64, -10i32), (1, -11), (2, -12)] {
+    for (fd, which) in [(0u32, -10i32), (1, -11), (2, -12)] {
         let h = GetStdHandle(which as u32);
         if h != 0 && h != INVALID_HANDLE {
-            ptr::write_u64(table + ENTRY * fd + HANDLE, h);
-            ptr::write_u32(table + ENTRY * fd + FLAGS, FOPEN | FTEXT | type_flags(h));
+            let e = entry(table, fd);
+            field!(e, FdEntry.handle).write(h);
+            field!(e, FdEntry.flags).write(FOPEN | FTEXT | type_flags(h));
         }
     }
     true
@@ -140,7 +160,8 @@ pub fn rollback() {
 
 /// `fd`'s handle and flags if it is open.
 pub fn info(fd: i32) -> Option<(u64, u32)> {
-    with_entry(fd, |e| (ptr::read_u64(e + HANDLE), ptr::read_u32(e + FLAGS))).filter(|&(_, f)| f & FOPEN != 0)
+    with_entry(fd, |e| (field!(e, FdEntry.handle).read(), field!(e, FdEntry.flags).read()))
+        .filter(|&(_, f)| f & FOPEN != 0)
 }
 
 /// [`info`], or `EBADF` with `_doserrno` 0.
@@ -159,7 +180,10 @@ pub fn flags(fd: i32) -> u32 {
 }
 
 fn update_flags(fd: i32, set: u32, clear: u32) {
-    with_entry(fd, |e| ptr::write_u32(e + FLAGS, (ptr::read_u32(e + FLAGS) & !clear) | set));
+    with_entry(fd, |e| {
+        let flags = field!(e, FdEntry.flags);
+        flags.write((flags.read() & !clear) | set);
+    });
 }
 
 /// Clear `fd`'s end-of-file flag (`clearerr`, a seek).
@@ -176,11 +200,11 @@ fn grow(want: u32) -> bool {
     }
     let new_cap = want.max(cap.saturating_mul(2));
     let old = TABLE.load(R);
-    let table = heap::alloc(ENTRY * u64::from(new_cap), true);
+    let table = heap::alloc(table_size(new_cap), true);
     if table == 0 {
         return false;
     }
-    ptr::copy(table, old, ENTRY * u64::from(cap));
+    ptr::copy(table, old, table_size(cap));
     TABLE.store(table, R);
     CAPACITY.store(new_cap, R);
     heap::release(old);
@@ -188,10 +212,10 @@ fn grow(want: u32) -> bool {
 }
 
 fn fill(fd: i32, h: u64, f: u32) {
-    let e = TABLE.load(R) + ENTRY * fd as u64;
-    ptr::write_u64(e + HANDLE, h);
-    ptr::write_u32(e + LOOKAHEAD, 0);
-    ptr::write_u32(e + FLAGS, FOPEN | f);
+    let e = entry(TABLE.load(R), fd as u32);
+    field!(e, FdEntry.handle).write(h);
+    field!(e, FdEntry.lookahead).write(0);
+    field!(e, FdEntry.flags).write(FOPEN | f);
 }
 
 /// The lowest free descriptor, now holding `h` with flags `f`; or -1
@@ -200,7 +224,7 @@ pub fn allocate(h: u64, f: u32) -> i32 {
     lock();
     let cap = CAPACITY.load(R);
     let table = TABLE.load(R);
-    let free = (0..cap).find(|&i| ptr::read_u32(table + ENTRY * u64::from(i) + FLAGS) & FOPEN == 0);
+    let free = (0..cap).find(|&i| field!(entry(table, i), FdEntry.flags).read() & FOPEN == 0);
     let fd = match free {
         Some(i) => Some(i),
         None if grow(cap + 1) => Some(cap),
@@ -223,9 +247,9 @@ pub fn allocate(h: u64, f: u32) -> i32 {
 /// Mark `fd` free.
 fn release(fd: i32) {
     with_entry(fd, |e| {
-        ptr::write_u64(e + HANDLE, 0);
-        ptr::write_u32(e + FLAGS, 0);
-        ptr::write_u32(e + LOOKAHEAD, 0);
+        field!(e, FdEntry.handle).write(0);
+        field!(e, FdEntry.flags).write(0);
+        field!(e, FdEntry.lookahead).write(0);
     });
 }
 
@@ -358,8 +382,9 @@ pub fn read_raw(fd: i32, buf: u64, n: u32) -> i32 {
     }
     let mut have = 0u32;
     let la = with_entry(fd, |e| {
-        let v = ptr::read_u32(e + LOOKAHEAD);
-        ptr::write_u32(e + LOOKAHEAD, 0);
+        let lookahead = field!(e, FdEntry.lookahead);
+        let v = lookahead.read();
+        lookahead.write(0);
         v
     })
     .unwrap_or(0);
@@ -416,7 +441,7 @@ pub fn read_raw(fd: i32, buf: u64, n: u32) -> i32 {
             Some(1) => {
                 data[w] = b'\r';
                 if f & (FDEV | FPIPE) != 0 {
-                    with_entry(fd, |e| ptr::write_u32(e + LOOKAHEAD, 0x100 | u32::from(next)));
+                    with_entry(fd, |e| field!(e, FdEntry.lookahead).write(0x100 | u32::from(next)));
                 } else {
                     SetFilePointerEx(h, -1, 0, 1);
                 }
@@ -455,8 +480,9 @@ pub extern "C" fn _lseeki64(fd: i32, offset: i64, origin: i32) -> i64 {
         return -1;
     }
     with_entry(fd, |e| {
-        ptr::write_u32(e + FLAGS, ptr::read_u32(e + FLAGS) & !FEOFLAG);
-        ptr::write_u32(e + LOOKAHEAD, 0);
+        let flags = field!(e, FdEntry.flags);
+        flags.write(flags.read() & !FEOFLAG);
+        field!(e, FdEntry.lookahead).write(0);
     });
     pos
 }

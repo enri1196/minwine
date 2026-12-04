@@ -174,7 +174,7 @@ pub extern "C" fn abort() -> ! {
 /// `abort` ("_assert, _wassert", Microsoft Learn).
 #[unsafe(no_mangle)]
 pub extern "C" fn _assert(message: u64, file: u64, line: u32) -> ! {
-    let err = crate::stdio::__iob_func() + 2 * 48;
+    let err = crate::stdio::stderr();
     crate::stdio::with(err, (), |s| {
         let put = |t: &[u8]| {
             s.write(t.as_ptr() as u64, t.len() as u64);
