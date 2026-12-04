@@ -1,16 +1,23 @@
 //! bcrypt.dll's guest-memory boundary (D581 item 1, D586 item 6):
-//! guest_common's helpers, typed views of a hash state inside an object
-//! buffer, and the only `unsafe` Task 36 adds. The Rust allocator (D623)
-//! is guest-common's `SecretHeap` (D682 item 2).
+//! guest_common's helpers, the copies in and out of the program's memory
+//! (D688 rule 7), the states inside an object buffer, and the only `unsafe`
+//! of bcrypt.dll. The Rust allocator (D623) is guest-common's `SecretHeap`
+//! (D682 item 2), so a `Vec` here is wiped before it is freed.
 //!
 //! A hash object's state is a value of one of `crates/cng`'s state types
-//! (`cng::with_engine!` names it from the object's kind), written in place
-//! by [`init`] at creation or duplication and reached by [`state`] while the
-//! object's busy word is held. Both check that the value is aligned for its
-//! type and lies before `end`, the end of the bytes the object uses from
-//! its buffer; a violation is minwine's own bug and fails fast.
+//! (`cng::with_engine!` names it from the object's kind), and a cipher
+//! key's RC4 position a `cng::cipher::Rc4`: written in place by [`init`] at
+//! creation or duplication, and copied out, changed and copied back by
+//! [`with_state`] while the object's busy word is held. The object lies in
+//! memory the program can reach, so no reference is formed over it (D688
+//! rule 1). Both check that the value is aligned for its type and lies
+//! before `end`, the end of the bytes the object uses from its buffer; a
+//! violation is minwine's own bug and fails fast.
 
 pub use guest_common::ptr::*;
+
+use alloc::vec::Vec;
+use cng::status::NO_MEMORY;
 
 fn check<T>(addr: u64, end: u64) {
     let fits = addr.checked_add(core::mem::size_of::<T>() as u64).is_some_and(|e| e <= end);
@@ -29,14 +36,81 @@ pub fn init<T>(addr: u64, end: u64, v: T) {
     unsafe { core::ptr::write(addr as *mut T, v) }
 }
 
-/// The `T` that [`init`] wrote at `addr`. The caller holds the object's
-/// busy word (D581 item 8), so no other view of it is alive.
-pub fn state<'a, T>(addr: u64, end: u64) -> &'a mut T {
+/// Run `f` on a copy of the `T` that [`init`] wrote at `addr`, then store
+/// the copy back; the copy on the stack is wiped after (D586 item 1). The
+/// caller holds the object's busy word (D581 item 8), so no other copy of
+/// the state is taken or stored meanwhile.
+pub fn with_state<T, R>(addr: u64, end: u64, f: impl FnOnce(&mut T) -> R) -> R {
     check::<T>(addr, end);
+    let mut copy = core::mem::MaybeUninit::<T>::uninit();
     // SAFETY: guest-pointer contract; `addr` is aligned, in the object's
     // buffer, and holds a `T` written by `init` (the object's tag and kind
-    // were checked by the caller); the busy word makes this view exclusive.
-    unsafe { &mut *(addr as *mut T) }
+    // were checked by the caller). The bitwise copy moves the value out and
+    // the copy back moves it in again, so it is never dropped twice and no
+    // reference over the object is formed; the busy word makes the two
+    // copies the only accesses to the state meanwhile.
+    let r = unsafe {
+        core::ptr::copy_nonoverlapping(addr as *const T, copy.as_mut_ptr(), 1);
+        let r = f(copy.assume_init_mut());
+        core::ptr::copy_nonoverlapping(copy.as_ptr(), addr as *mut T, 1);
+        r
+    };
+    GuestSlice::new(GuestPtr::<u8>::new(copy.as_mut_ptr() as u64), core::mem::size_of::<T>()).wipe();
+    r
+}
+
+/// `len` bytes of the program's memory at `addr` copied into a `Vec`
+/// (copy-in, D688 rule 7): touched first, so a fault there allocates
+/// nothing (D593); `STATUS_NO_MEMORY` if the heap refuses. A length of 0
+/// touches nothing.
+pub fn copy_in(addr: u64, len: usize) -> Result<Vec<u8>, u32> {
+    probe_read(addr, len as u64);
+    let mut v = Vec::new();
+    v.try_reserve_exact(len).map_err(|_| NO_MEMORY)?;
+    v.resize(len, 0);
+    GuestSlice::new(GuestPtr::<u8>::new(addr), len).read_into(&mut v);
+    Ok(v)
+}
+
+/// `len` bytes built by `f` in a zeroed buffer of bcrypt.dll's, then
+/// copied to `dst` (copy-out, D688 rule 7): a short one on the stack, a
+/// longer one in the heap (`STATUS_NO_MEMORY` if it refuses). The buffer
+/// is wiped after (D586 item 1): it may hold a derived key.
+pub fn copy_out<R>(dst: u64, len: usize, f: impl FnOnce(&mut [u8]) -> R) -> Result<R, u32> {
+    let mut small = [0u8; 256];
+    let mut large = Vec::new();
+    let buf = if len <= small.len() {
+        &mut small[..len]
+    } else {
+        large.try_reserve_exact(len).map_err(|_| NO_MEMORY)?;
+        large.resize(len, 0);
+        &mut large[..]
+    };
+    let r = f(buf);
+    write_bytes(GuestPtr::new(dst), buf);
+    cng::hash::wipe(&mut small);
+    Ok(r)
+}
+
+/// `len` bytes of the program's output buffer at `output`, handed to `f`,
+/// which transforms them in place: bcrypt.dll's five bulk cipher and AEAD
+/// paths only, D688 rule 7's first named hot path (`key.rs`: the XTS run,
+/// the unpadding run, the block cipher run, GCM and CCM in `auth_run`,
+/// ChaCha20-Poly1305 encryption). A copy would double the memory traffic
+/// and need a buffer as large as the data.
+pub fn in_place<R>(output: u64, len: usize, f: impl FnOnce(&mut [u8]) -> R) -> R {
+    // SAFETY: D688 rule 7's documented view for these five paths. `output`
+    // is the program's `pbOutput` of at least `len` bytes, which each
+    // caller has touched for writing (`probe_write`) and filled from the
+    // input before this call: the program hands that buffer to the
+    // `BCryptEncrypt`/`BCryptDecrypt` call, which owns it until it returns,
+    // as Windows' does when it works in place. The view lives only while
+    // `f` runs minwine's cipher code: no program code runs, nothing calls
+    // out of the DLL and nothing writes the bytes through a `GuestPtr`
+    // meanwhile. Bytes need no alignment; a length of 0 forms no view of
+    // the address.
+    let data = unsafe { GuestSlice::new(GuestPtr::<u8>::new(output), len).as_mut_unchecked() };
+    f(data)
 }
 
 /// The page size the probes step by.

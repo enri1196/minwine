@@ -16,8 +16,9 @@
 //!   them (D585, D592).
 
 use crate::imports::{self as im, SecretBlock};
-use crate::ptr::{self, GuestPtr};
+use crate::ptr::{self, GuestPtr, GuestSlice};
 use crate::{NewObject, free_object, head_kind, head_tag, header, lock, tag_at, units};
+use alloc::vec::Vec;
 use cng::hash::{self as ch, ObjectHeader, Place, object_flag, object_kind};
 use cng::kdf::{self as ck, BCryptBuffer, BCryptBufferDesc, Hkdf, Kdf, KdfKey, List, Param, Prf, SetKey};
 use cng::state::{self, State};
@@ -141,7 +142,7 @@ pub fn destroy(h: u64) {
     let flags = ptr::load_u32(field!(header(h), ObjectHeader.flags).addr());
     let count = u64::from(ptr::load_u32(field!(header(h), ObjectHeader.count).addr()));
     drop(SecretBlock::from_raw(ptr::load_u64(field!(header(h), ObjectHeader.block).addr()), count));
-    ch::wipe(ptr::bytes_mut(h, used as usize));
+    GuestSlice::new(GuestPtr::<u8>::new(h), used as usize).wipe();
     free_object(h, flags);
 }
 
@@ -272,32 +273,37 @@ pub extern "system" fn BCryptKeyDerivation(h: u64, list: u64, out: u64, cb: u32,
         u64::from(secret_len)
     };
     drop(busy);
-    let total = key_len + params_len;
-    let scratch = match secret_block(total) {
-        Ok(b) => b,
-        Err(e) => return e,
-    };
-    let block = scratch.as_ref().map_or(0, SecretBlock::addr);
+    // One scratch buffer (bcrypt.dll's heap, wiped when it is freed): the
+    // key, then the parameters the plan reads, in order.
+    let total = (key_len + params_len) as usize;
+    let mut scratch = Vec::new();
+    if scratch.try_reserve_exact(total).is_err() {
+        return NO_MEMORY;
+    }
+    scratch.resize(total, 0);
+    let (key_bytes, mut rest) = scratch.split_at_mut(key_len as usize);
     let busy = lock(h);
     if from_object {
-        ptr::copy(block, field!(kdf_key(h), KdfKey.prk).addr(), key_len);
+        GuestSlice::new(field!(kdf_key(h), KdfKey.prk).cast(), key_len as usize).read_into(key_bytes);
     } else if key_len != 0 {
-        ptr::copy(block, ptr::load_u64(field!(header(h), ObjectHeader.block).addr()), key_len);
+        let block = GuestPtr::<u8>::new(ptr::load_u64(field!(header(h), ObjectHeader.block).addr()));
+        GuestSlice::new(block, key_len as usize).read_into(key_bytes);
     }
     drop(busy);
     let mut params: [&[u8]; 5] = [&[]; 5];
-    let mut at = block + key_len;
     for (slot, p) in params.iter_mut().zip(plan.reads.iter()) {
         if let Some(p) = p
             && p.cb != 0
         {
-            ptr::copy(at, p.addr, u64::from(p.cb));
-            *slot = ptr::bytes(at, p.cb as usize);
-            at += u64::from(p.cb);
+            let (param, tail) = core::mem::take(&mut rest).split_at_mut(p.cb as usize);
+            GuestSlice::new(GuestPtr::<u8>::new(p.addr), param.len()).read_into(param);
+            *slot = param;
+            rest = tail;
         }
     }
-    let key_bytes = ptr::bytes(block, key_len as usize);
-    ck::run(&plan, key_bytes, params, ptr::bytes_mut(out, plan.out_len as usize));
+    if let Err(e) = ptr::copy_out(out, plan.out_len as usize, |o| ck::run(&plan, key_bytes, params, o)) {
+        return e;
+    }
     drop(scratch);
     ptr::write_u32(result, plan.out_len);
     SUCCESS
@@ -341,19 +347,19 @@ pub extern "system" fn BCryptDeriveKeyPBKDF2(
     ptr::probe_read(password, u64::from(cb_password));
     ptr::probe_read(salt, u64::from(cb_salt));
     ptr::probe_write(out, u64::from(cb_out));
-    let total = u64::from(cb_password) + u64::from(cb_salt);
-    let scratch = match secret_block(total) {
-        Ok(b) => b,
+    // Copies in bcrypt.dll's heap, wiped when they are freed (D623).
+    let pw = match ptr::copy_in(password, cb_password as usize) {
+        Ok(v) => v,
         Err(e) => return e,
     };
-    let block = scratch.as_ref().map_or(0, SecretBlock::addr);
-    ptr::copy(block, password, u64::from(cb_password));
-    ptr::copy(block + u64::from(cb_password), salt, u64::from(cb_salt));
-    let pw = ptr::bytes(block, cb_password as usize);
-    let sl = ptr::bytes(block + u64::from(cb_password), cb_salt as usize);
-    ck::pbkdf2(prf, pw, sl, rounds, ptr::bytes_mut(out, cb_out as usize));
-    drop(scratch);
-    SUCCESS
+    let sl = match ptr::copy_in(salt, cb_salt as usize) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    match ptr::copy_out(out, cb_out as usize, |o| ck::pbkdf2(prf, &pw, &sl, rounds, o)) {
+        Ok(()) => SUCCESS,
+        Err(e) => e,
+    }
 }
 
 /// `BCryptGetProperty` on a KDF key (D585 item 4).
@@ -376,8 +382,10 @@ pub fn get_property(h: u64, name: u64, output: u64, cb_output: u32, result: u64,
     if let Some(n) = g.size {
         ptr::write_u32(result, n);
     }
-    if let Some(answer) = g.answer {
-        answer.write(output, ptr::bytes_mut(output, answer.size() as usize));
+    if let Some(answer) = g.answer
+        && let Err(e) = crate::write_answer(&answer, output)
+    {
+        return e;
     }
     g.status
 }
@@ -431,10 +439,16 @@ pub fn set_property(h: u64, name: u64, input: u64, cb_input: u32, flags: u32) ->
                 ptr::load_u32(field!(header(h), ObjectHeader.count).addr()),
             );
             drop(busy);
-            let ikm = ptr::bytes(block, len as usize);
-            let salt = ptr::bytes(input, cb_input as usize);
+            let ikm = match ptr::copy_in(block, len as usize) {
+                Ok(v) => v,
+                Err(e) => return e,
+            };
+            let salt = match ptr::copy_in(input, cb_input as usize) {
+                Ok(v) => v,
+                Err(e) => return e,
+            };
             let mut prk = [0u8; 64];
-            let n = ck::hkdf_extract(prf, salt, ikm, &mut prk);
+            let n = ck::hkdf_extract(prf, &salt, &ikm, &mut prk);
             let busy = lock(h);
             ptr::copy(field!(kdf_key(h), KdfKey.prk).addr(), prk.as_ptr() as u64, n as u64);
             ptr::store_u32(field!(kdf_key(h), KdfKey.prk_len).addr(), n as u32);

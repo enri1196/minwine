@@ -14,10 +14,10 @@
 //! D610 item 7).
 
 use crate::asym;
-use crate::imports::SecretBlock;
 use crate::kdf;
-use crate::ptr::{self, GuestPtr};
+use crate::ptr::{self, GuestPtr, GuestSlice};
 use crate::{NewObject, free_object, head_kind, head_tag, header, lock, tag_at, units};
+use alloc::vec::Vec;
 use cng::aead::{self, AuthenticatedCipherModeInfo as Info};
 use cng::cipher::{self as cc, BlockCipher, Call, Cipher, CipherKey, Dir, Iv, Key, SetCipher};
 use cng::hash::{self as ch, ObjectHeader, Place};
@@ -86,8 +86,8 @@ impl Snapshot {
         let s = settings(h).map(|key| {
             let mut s = Snapshot { key, bytes: [0; cc::MAX_KEY], iv: [0; 16] };
             let n = (key.key_len as usize).min(cc::MAX_KEY);
-            s.bytes[..n].copy_from_slice(ptr::bytes(field!(cipher_key(h), CipherKey.key).addr(), n));
-            s.iv.copy_from_slice(ptr::bytes(field!(cipher_key(h), CipherKey.iv).addr(), 16));
+            GuestSlice::new(field!(cipher_key(h), CipherKey.key).cast(), n).read_into(&mut s.bytes[..n]);
+            GuestSlice::from(field!(cipher_key(h), CipherKey.iv)).read_into(&mut s.iv);
             s
         });
         drop(busy);
@@ -268,7 +268,7 @@ pub extern "system" fn BCryptDestroyKey(h: u64) -> u32 {
         Kind::Cipher => {
             let flags = ptr::load_u32(field!(header(h), ObjectHeader.flags).addr());
             let extent = ptr::load_u32(field!(header(h), ObjectHeader.extra).addr());
-            ch::wipe(ptr::bytes_mut(h, extent as usize));
+            GuestSlice::new(GuestPtr::<u8>::new(h), extent as usize).wipe();
             free_object(h, flags);
         }
     }
@@ -698,7 +698,7 @@ fn crypt(
     if k.cipher == Cipher::Xts {
         let seq = ptr::read_u64(iv);
         ptr::copy(output, input, n);
-        cc::xts(snap.bytes(), k.unit, seq, dir, ptr::bytes_mut(output, cb_input as usize));
+        ptr::in_place(output, cb_input as usize, |data| cc::xts(snap.bytes(), k.unit, seq, dir, data));
         return SUCCESS;
     }
     let b = k.block() as usize;
@@ -714,7 +714,7 @@ fn crypt(
         let mut last = [0u8; 16];
         ptr::copy(last.as_mut_ptr() as u64, input + m as u64, b as u64);
         ptr::copy(output, input, m as u64);
-        engine.run(k.mode, segment, dir, &mut chain, ptr::bytes_mut(output, m));
+        ptr::in_place(output, m, |data| engine.run(k.mode, segment, dir, &mut chain, data));
         engine.run(k.mode, segment, dir, &mut chain, &mut last[..b]);
         let (res, copy, st) = cc::unpad(&last[..b], cb_input);
         if m + copy > cb_output as usize {
@@ -731,7 +731,7 @@ fn crypt(
             let pad = run.size - cb_input;
             ptr::fill(output + n, u64::from(pad), pad as u8);
         }
-        engine.run(k.mode, segment, dir, &mut chain, ptr::bytes_mut(output, run.size as usize));
+        ptr::in_place(output, run.size as usize, |data| engine.run(k.mode, segment, dir, &mut chain, data));
     }
     if matches!(k.mode, CBC | CFB) {
         if run.iv == Iv::Given {
@@ -786,10 +786,19 @@ fn read_info(p: u64) -> aead::Info {
     }
 }
 
-/// `len` bytes at `addr` (an empty slice for a length of 0, whatever the
-/// address).
-fn guest_bytes<'a>(addr: u64, len: usize) -> &'a [u8] {
-    if len == 0 || addr == 0 { &[] } else { ptr::bytes(addr, len) }
+/// A copy of `len` bytes at `addr` (empty for a length of 0 or a NULL
+/// address), or `STATUS_NO_MEMORY`.
+fn guest_bytes(addr: u64, len: usize) -> Result<Vec<u8>, u32> {
+    if len == 0 || addr == 0 { Ok(Vec::new()) } else { ptr::copy_in(addr, len) }
+}
+
+/// Copies of the call's nonce and AAD (D688 rule 7: small, and read before
+/// the data is changed in place), or `STATUS_NO_MEMORY`. Taken where the
+/// crate read them before, after the data was moved.
+fn nonce_aad(info: InfoPtr, cb_nonce: u32) -> Result<(Vec<u8>, Vec<u8>), u32> {
+    let nonce = guest_bytes(field!(info, Info.nonce).read(), cb_nonce as usize)?;
+    let aad = guest_bytes(field!(info, Info.auth_data).read(), field!(info, Info.cb_auth_data).read() as usize)?;
+    Ok((nonce, aad))
 }
 
 /// `BCryptEncrypt`/`BCryptDecrypt` in GCM, CCM and ChaCha20-Poly1305 (D614
@@ -841,8 +850,6 @@ fn auth_run(dir: Dir, h: u64, a: &Args, mode: aead::Mode, run: &aead::Run, info:
     let n = a.cb_input as usize;
     ptr::probe_read(a.input, n as u64);
     ptr::probe_write(a.output, n as u64);
-    let nonce = guest_bytes(field!(info, Info.nonce).read(), i.cb_nonce as usize);
-    let aad = guest_bytes(field!(info, Info.auth_data).read(), field!(info, Info.cb_auth_data).read() as usize);
     let tag_at = field!(info, Info.tag).read();
     let t = i.cb_tag as usize;
     let mut want = [0u8; 16];
@@ -860,14 +867,18 @@ fn auth_run(dir: Dir, h: u64, a: &Args, mode: aead::Mode, run: &aead::Run, info:
     }
     let Some(snap) = Snapshot::of(h) else { return INVALID_HANDLE };
     if mode == aead::Mode::ChaCha {
-        return chacha(dir, a, snap.bytes(), nonce, aad, expect, tag_at);
+        return chacha(dir, a, snap.bytes(), info, i.cb_nonce, expect, tag_at);
     }
     if n != 0 {
         ptr::copy(a.output, a.input, n as u64);
     }
-    let data: &mut [u8] = if n == 0 { &mut [] } else { ptr::bytes_mut(a.output, n) };
+    let (nonce, aad) = match nonce_aad(info, i.cb_nonce) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
     if mode == aead::Mode::Ccm {
-        return match aead::ccm(snap.bytes(), nonce, aad, t, dir, data, expect) {
+        let r = ptr::in_place(a.output, n, |data| aead::ccm(snap.bytes(), &nonce, &aad, t, dir, data, expect));
+        return match r {
             Ok(tag) => {
                 if dir == Dir::Encrypt {
                     ptr::copy(tag_at, tag.as_ptr() as u64, t as u64);
@@ -884,7 +895,8 @@ fn auth_run(dir: Dir, h: u64, a: &Args, mode: aead::Mode, run: &aead::Run, info:
         ptr::copy(m.as_mut_ptr() as u64, mac, 16);
         st.y = aead::mac_context(&m);
     }
-    let tag = match aead::gcm(snap.bytes(), nonce, aad, run, dir, &mut st, data, expect) {
+    let r = ptr::in_place(a.output, n, |data| aead::gcm(snap.bytes(), &nonce, &aad, run, dir, &mut st, data, expect));
+    let tag = match r {
         Ok(tag) => tag,
         Err(e) => return e,
     };
@@ -895,7 +907,7 @@ fn auth_run(dir: Dir, h: u64, a: &Args, mode: aead::Mode, run: &aead::Run, info:
         // The running value, the next counter block, then the lengths and
         // the flag go back to the caller (r2 `chain2-gcm-16-16-32`).
         ptr::copy(mac, aead::mac_context(&st.y).as_ptr() as u64, 16);
-        let counter = aead::gcm_counter(snap.bytes(), nonce, st.cb_data);
+        let counter = aead::gcm_counter(snap.bytes(), &nonce, st.cb_data);
         ptr::probe_write(a.iv, ivn);
         ptr::copy(a.iv, counter.as_ptr() as u64, ivn);
         field!(info, Info.cb_aad).write(st.cb_aad);
@@ -921,14 +933,17 @@ fn auth_run(dir: Dir, h: u64, a: &Args, mode: aead::Mode, run: &aead::Run, info:
 /// ChaCha20-Poly1305 through the crate: encryption in the output; a
 /// decryption into a process-heap copy, so a tag mismatch leaves the output
 /// untouched (r1 `auth-chacha-dec-tag-bit wrote=0`).
-fn chacha(dir: Dir, a: &Args, key: &[u8], nonce: &[u8], aad: &[u8], expect: Option<&[u8]>, tag_at: u64) -> u32 {
+fn chacha(dir: Dir, a: &Args, key: &[u8], info: InfoPtr, cb_nonce: u32, expect: Option<&[u8]>, tag_at: u64) -> u32 {
     let n = a.cb_input as usize;
     if dir == Dir::Encrypt {
         if n != 0 {
             ptr::copy(a.output, a.input, n as u64);
         }
-        let data: &mut [u8] = if n == 0 { &mut [] } else { ptr::bytes_mut(a.output, n) };
-        return match aead::chacha(key, nonce, aad, dir, data, None) {
+        let (nonce, aad) = match nonce_aad(info, cb_nonce) {
+            Ok(v) => v,
+            Err(e) => return e,
+        };
+        return match ptr::in_place(a.output, n, |data| aead::chacha(key, &nonce, &aad, dir, data, None)) {
             Ok(tag) => {
                 ptr::copy(tag_at, tag.as_ptr() as u64, 16);
                 SUCCESS
@@ -936,30 +951,23 @@ fn chacha(dir: Dir, a: &Args, key: &[u8], nonce: &[u8], aad: &[u8], expect: Opti
             Err(e) => e,
         };
     }
-    let copy = if n == 0 {
-        None
-    } else {
-        match SecretBlock::new(n as u64) {
-            Some(b) => Some(b),
-            None => return NO_MEMORY,
-        }
+    // The input was touched already; the copy is bcrypt.dll's own, wiped
+    // when it is freed (D623).
+    let mut data = match ptr::copy_in(a.input, n) {
+        Ok(d) => d,
+        Err(e) => return e,
     };
-    let block = copy.as_ref().map_or(0, SecretBlock::addr);
-    if n != 0 {
-        ptr::copy(block, a.input, n as u64);
-    }
-    let data: &mut [u8] = if n == 0 { &mut [] } else { ptr::bytes_mut(block, n) };
-    let st = match aead::chacha(key, nonce, aad, dir, data, expect) {
+    let (nonce, aad) = match nonce_aad(info, cb_nonce) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    match aead::chacha(key, &nonce, &aad, dir, &mut data, expect) {
         Ok(_) => {
-            if n != 0 {
-                ptr::copy(a.output, block, n as u64);
-            }
+            ptr::write_bytes(GuestPtr::new(a.output), &data);
             SUCCESS
         }
         Err(e) => e,
-    };
-    drop(copy);
-    st
+    }
 }
 
 /// RC4 over `n` bytes: the input moved into the output, then the keystream
@@ -968,19 +976,24 @@ fn chacha(dir: Dir, a: &Args, key: &[u8], nonce: &[u8], aad: &[u8], expect: Opti
 fn rc4(h: u64, input: u64, output: u64, n: u32) -> u32 {
     ptr::copy(output, input, u64::from(n));
     let mut ks = [0u8; 1024];
+    let mut chunk = [0u8; 1024];
     let mut at = 0usize;
     let used = u64::from(ptr::load_u32(field!(header(h), ObjectHeader.used).addr()));
     while at < n as usize {
         let len = (n as usize - at).min(ks.len());
         let busy = lock(h);
-        let r: &mut cc::Rc4 = ptr::state(field!(cipher_key(h), CipherKey.rc4).addr(), h + used);
-        cc::rc4_keystream(r, &mut ks[..len]);
+        let state = field!(cipher_key(h), CipherKey.rc4).addr();
+        ptr::with_state(state, h + used, |r: &mut cc::Rc4| cc::rc4_keystream(r, &mut ks[..len]));
         drop(busy);
-        let out = ptr::bytes_mut(output + at as u64, len);
-        out.iter_mut().zip(&ks[..len]).for_each(|(o, k)| *o ^= k);
+        // The chunk is read, XORed with the keystream and written back.
+        let out = GuestSlice::new(GuestPtr::<u8>::new(output).add(at), len);
+        out.read_into(&mut chunk[..len]);
+        chunk[..len].iter_mut().zip(&ks[..len]).for_each(|(o, k)| *o ^= k);
+        out.copy_from(&chunk[..len]);
         at += len;
     }
     ch::wipe(&mut ks);
+    ch::wipe(&mut chunk);
     SUCCESS
 }
 
@@ -1063,11 +1076,15 @@ pub fn get_property(h: u64, name: u64, output: u64, cb_output: u32, result: u64,
         ptr::write_u32(result, n);
     }
     match g.answer {
-        Some(cc::KeyAnswer::Plain(a)) => a.write(output, ptr::bytes_mut(output, a.size() as usize)),
+        Some(cc::KeyAnswer::Plain(a)) => {
+            if let Err(e) = crate::write_answer(&a, output) {
+                return e;
+            }
+        }
         Some(cc::KeyAnswer::Iv(n)) => {
             let mut iv = [0u8; 16];
             let busy = lock(h);
-            iv[..n as usize].copy_from_slice(ptr::bytes(field!(cipher_key(h), CipherKey.iv).addr(), n as usize));
+            GuestSlice::new(field!(cipher_key(h), CipherKey.iv).cast(), n as usize).read_into(&mut iv[..n as usize]);
             drop(busy);
             ptr::copy(output, iv.as_ptr() as u64, u64::from(n));
         }

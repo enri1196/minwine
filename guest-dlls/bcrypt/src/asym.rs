@@ -16,7 +16,7 @@
 extern crate alloc;
 
 use crate::imports::{self as im, SecretBlock};
-use crate::ptr::{self, GuestPtr};
+use crate::ptr::{self, GuestPtr, GuestSlice, copy_in};
 use crate::{head_kind, head_tag, header, lock, tag_at, units};
 use alloc::vec::Vec;
 use cng::asym::rsa::{self as crsa, BCryptRsaKeyBlob, Crypt, Scheme};
@@ -43,18 +43,6 @@ fn fill(dst: &mut [u8]) -> u32 {
         return SUCCESS;
     }
     crate::BCryptGenRandom(0, dst.as_mut_ptr() as u64, dst.len() as u32, SYSTEM_RNG)
-}
-
-/// `len` guest bytes at `addr` copied into a Rust buffer (a fault raises,
-/// as Windows' read would); `NO_MEMORY` if the heap refuses.
-fn copy_in(addr: u64, len: usize) -> Result<Vec<u8>, u32> {
-    let mut v = Vec::new();
-    v.try_reserve_exact(len).map_err(|_| NO_MEMORY)?;
-    if len != 0 {
-        ptr::probe_read(addr, len as u64);
-        v.extend_from_slice(ptr::bytes(addr, len));
-    }
-    Ok(v)
 }
 
 fn wipe_vec(v: &mut [u8]) {
@@ -103,7 +91,8 @@ fn material(h: u64) -> Result<Vec<u8>, u32> {
     let mut v = Vec::new();
     let r = v.try_reserve_exact(n).map_err(|_| NO_MEMORY);
     if r.is_ok() && block != 0 {
-        v.extend_from_slice(ptr::bytes(block, n));
+        v.resize(n, 0);
+        GuestSlice::new(GuestPtr::<u8>::new(block), n).read_into(&mut v);
     }
     drop(busy);
     r.map(|_| v)
@@ -1067,8 +1056,11 @@ pub fn get_property(h: u64, name: u64, output: u64, cb_output: u32, result: u64,
             let short = if zero { 0 } else { answer.size() };
             let (status, size) = state::fits(&answer, output == 0, cb_output, short);
             ptr::write_u32(result, size);
-            if status == SUCCESS && output != 0 {
-                answer.write(output, ptr::bytes_mut(output, answer.size() as usize));
+            if status == SUCCESS
+                && output != 0
+                && let Err(e) = crate::write_answer(&answer, output)
+            {
+                return e;
             }
             status
         }
@@ -1310,8 +1302,11 @@ pub fn secret_get_property(h: u64, name: u64, output: u64, cb_output: u32, resul
     let answer = cng::prop::Answer::Handle(ptr::load_u64(field!(header(h), ObjectHeader.provider).addr()));
     let (status, size) = state::fits(&answer, output == 0, cb_output, 8);
     ptr::write_u32(result, size);
-    if status == SUCCESS && output != 0 {
-        answer.write(output, ptr::bytes_mut(output, 8));
+    if status == SUCCESS
+        && output != 0
+        && let Err(e) = crate::write_answer(&answer, output)
+    {
+        return e;
     }
     status
 }
@@ -1400,14 +1395,21 @@ pub extern "system" fn BCryptDeriveKey(
         }
     }
     let busy = lock(h);
-    let mut z = ptr::bytes(field!(secret_object(h), Secret.z).addr(), z_len as usize).to_vec();
+    let z_at = GuestSlice::new(field!(secret_object(h), Secret.z).cast::<u8>(), z_len as usize);
+    let mut z = Vec::new();
+    if z.try_reserve_exact(z_at.len()).is_err() {
+        drop(busy);
+        return NO_MEMORY;
+    }
+    z.resize(z_at.len(), 0);
+    z_at.read_into(&mut z);
     if which == Kdf::Concat {
         // SP 800-56A's Z is destroyed after its use (D624 item 8).
         ptr::store_u32(
             field!(header(h), ObjectHeader.flags).addr(),
             ptr::load_u32(field!(header(h), ObjectHeader.flags).addr()) | csec::flag::SPENT,
         );
-        ch::wipe(ptr::bytes_mut(field!(secret_object(h), Secret.z).addr(), z_len as usize));
+        z_at.wipe();
     }
     drop(busy);
     let mut out = alloc::vec![0u8; plan.out_len as usize];

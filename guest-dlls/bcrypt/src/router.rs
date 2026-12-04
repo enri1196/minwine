@@ -878,7 +878,10 @@ pub fn pbkdf2(
     ptr::probe_read(password, u64::from(cb_password));
     ptr::probe_read(salt, u64::from(cb_salt));
     ptr::probe_write(out, u64::from(cb_out));
-    let s: Vec<u8> = ptr::bytes(salt, cb_salt as usize).to_vec();
+    let s = match ptr::copy_in(salt, cb_salt as usize) {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
     let mut buf: Vec<u8> = alloc::vec![0; cb_out as usize];
     let r = cr::pbkdf2(hlen, &s, rounds, &mut buf, |parts, o| {
         let p: Vec<(u64, u32)> = parts.iter().map(|x| (x.as_ptr() as u64, x.len() as u32)).collect();

@@ -25,8 +25,9 @@
 //!   D592); the rules are `cng::hash`'s and `cng::kdf`'s.
 
 use crate::imports::{self as im, SecretBlock};
-use crate::ptr::{self, GuestPtr};
+use crate::ptr::{self, GuestPtr, GuestSlice};
 use crate::{NewObject, free_object, head_kind, head_tag, header, lock, provider_object, tag_at, units};
+use alloc::vec::Vec;
 use cng::hash::custom::CustomHeader;
 use cng::hash::{
     self as ch, Engine, Kind, MultiHashOperation, ObjectHeader, Place, SetHash, custom, object_flag, object_kind,
@@ -90,9 +91,11 @@ fn state_at(h: u64) -> u64 {
     header(h).add(1).addr()
 }
 
-/// The state of the object at `h` (its busy word held).
-fn st<'a, E: Engine>(h: u64) -> &'a mut E {
-    ptr::state::<E>(state_at(h), h + u64::from(ptr::load_u32(field!(header(h), ObjectHeader.used).addr())))
+/// Run `f` on the state of the object at `h` (its busy word held), copied
+/// out of the object and back ([`ptr::with_state`]).
+fn st<E: Engine, R>(h: u64, f: impl FnOnce(&mut E) -> R) -> R {
+    let end = h + u64::from(ptr::load_u32(field!(header(h), ObjectHeader.used).addr()));
+    ptr::with_state::<E, R>(state_at(h), end, f)
 }
 
 /// Raise `STATUS_ACCESS_VIOLATION` as Windows' read of a NULL pointer with
@@ -140,8 +143,8 @@ fn block_back(h: u64) -> Option<SecretBlock> {
     SecretBlock::from_raw(block, size)
 }
 
-/// A new key, N and S block: `key`, `n`, `s` each either bytes of the old
-/// block or caller memory (address, length). `None` when the heap is
+/// A new key, N and S block: `key`, `n`, `s` each bytes of the old block,
+/// of bcrypt.dll's copy of the secret, or caller memory (address, length). `None` when the heap is
 /// exhausted.
 fn new_block(parts: [(u64, u32); 3]) -> Option<SecretBlock> {
     let size = custom::size(parts[0].1, parts[1].1, parts[2].1);
@@ -158,9 +161,10 @@ fn new_block(parts: [(u64, u32); 3]) -> Option<SecretBlock> {
     Some(block)
 }
 
-/// The key, N and S of block `b` (empty when there is none).
-fn block_parts<'a>(b: u64) -> (&'a [u8], &'a [u8], &'a [u8]) {
-    if b == 0 { (&[], &[], &[]) } else { custom::parts(ptr::bytes(b, block_size(b) as usize)) }
+/// A copy of block `b` (its key, N and S through [`custom::parts`]), or
+/// `STATUS_NO_MEMORY`; `b` is not 0.
+fn block_copy(b: u64) -> Result<Vec<u8>, u32> {
+    ptr::copy_in(b, block_size(b) as usize)
 }
 
 fn init_state<E: Engine>(h: u64, end: u64, secret: &[u8]) {
@@ -221,8 +225,12 @@ pub extern "system" fn BCryptCreateHash(
     if let Place::Caller(h) = place {
         ptr::probe_write(h, kind.footprint() as u64);
     }
+    let key = match ptr::copy_in(secret, cb_secret as usize) {
+        Ok(k) => k,
+        Err(e) => return e,
+    };
     let block = if kind.custom_block() {
-        match new_block([(secret, cb_secret), (0, 0), (0, 0)]) {
+        match new_block([(key.as_ptr() as u64, cb_secret), (0, 0), (0, 0)]) {
             Some(b) => Some(b),
             None => return NO_MEMORY,
         }
@@ -253,9 +261,8 @@ pub extern "system" fn BCryptCreateHash(
     ptr::store_u64(field!(header(h), ObjectHeader.block).addr(), block);
     ptr::store_u32(field!(header(h), ObjectHeader.count).addr(), 0);
     ptr::store_u32(field!(header(h), ObjectHeader.extra).addr(), 0);
-    let key = if block != 0 { block_parts(block).0 } else { ptr::bytes(secret, cb_secret as usize) };
     let end = h + u64::from(used);
-    cng::with_engine!(kind, E => init_state::<E>(h, end, key));
+    cng::with_engine!(kind, E => init_state::<E>(h, end, &key));
     // The tag last: the object is a handle only once it is whole.
     ptr::store_u32(head_tag(h).addr(), tag::HASH);
     ptr::write_u64(out, obj.publish());
@@ -264,14 +271,14 @@ pub extern "system" fn BCryptCreateHash(
 
 fn ready<E: Engine>(h: u64) -> bool {
     let busy = lock(h);
-    let r = st::<E>(h).ready();
+    let r = st(h, |e: &mut E| e.ready());
     drop(busy);
     r
 }
 
 fn update<E: Engine>(h: u64, data: &[u8]) {
     let busy = lock(h);
-    st::<E>(h).update(data);
+    st(h, |e: &mut E| e.update(data));
     drop(busy);
 }
 
@@ -321,11 +328,10 @@ pub extern "system" fn BCryptHashData(h: u64, input: u64, len: u32, flags: u32) 
 fn finish<E: Engine>(o: Obj, partial: bool, out: u64, cb: u32) -> u32 {
     let h = o.h;
     let busy = lock(h);
-    if !st::<E>(h).ready() {
+    let Some(mut c) = st(h, |e: &mut E| e.ready().then(|| e.clone())) else {
         drop(busy);
         return REQUEST_OUT_OF_SEQUENCE;
-    }
-    let mut c = st::<E>(h).clone();
+    };
     drop(busy);
     let mut at = out;
     ch::output(o.kind, &mut c, partial, u64::from(cb), |b| {
@@ -334,9 +340,9 @@ fn finish<E: Engine>(o: Obj, partial: bool, out: u64, cb: u32) -> u32 {
     });
     let busy = lock(h);
     if partial {
-        *st::<E>(h) = c;
+        st(h, |e: &mut E| *e = c);
     } else if o.reusable() {
-        st::<E>(h).reset();
+        st(h, |e: &mut E| e.reset());
     } else {
         let f = ptr::load_u32(field!(header(h), ObjectHeader.flags).addr());
         ptr::store_u32(field!(header(h), ObjectHeader.flags).addr(), f | object_flag::FINISHED);
@@ -372,7 +378,7 @@ pub extern "system" fn BCryptFinishHash(h: u64, out: u64, cb: u32, flags: u32) -
 
 fn duplicate<E: Engine>(src: u64, dst: u64, end: u64) {
     let busy = lock(src);
-    let c = st::<E>(src).clone();
+    let c = st(src, |e: &mut E| e.clone());
     ptr::init::<E>(state_at(dst), end, c);
     drop(busy);
 }
@@ -464,7 +470,7 @@ pub extern "system" fn BCryptDestroyHash(h: u64) -> u32 {
     let used = ptr::load_u32(field!(header(h), ObjectHeader.used).addr());
     let flags = ptr::load_u32(field!(header(h), ObjectHeader.flags).addr());
     drop(block_back(h));
-    ch::wipe(ptr::bytes_mut(h, used as usize));
+    GuestSlice::new(GuestPtr::<u8>::new(h), used as usize).wipe();
     free_object(h, flags);
     SUCCESS
 }
@@ -527,8 +533,11 @@ pub extern "system" fn BCryptHash(
         fault();
         return ACCESS_VIOLATION;
     }
-    let key = ptr::bytes(secret, cb_secret as usize);
-    cng::with_engine!(kind, E => oneshot::<E>(kind, key, input, cb_input, out, cb_out))
+    let key = match ptr::copy_in(secret, cb_secret as usize) {
+        Ok(k) => k,
+        Err(e) => return e,
+    };
+    cng::with_engine!(kind, E => oneshot::<E>(kind, &key, input, cb_input, out, cb_out))
 }
 
 /// `BCryptGetProperty` on a hash object (D584 item 7, D592 item 6).
@@ -550,22 +559,26 @@ pub fn get_property(h: u64, name: u64, output: u64, cb_output: u32, result: u64,
     if let Some(n) = g.size {
         ptr::write_u32(result, n);
     }
-    if let Some(answer) = g.answer {
-        answer.write(output, ptr::bytes_mut(output, answer.size() as usize));
+    if let Some(answer) = g.answer
+        && let Err(e) = crate::write_answer(&answer, output)
+    {
+        return e;
     }
     g.status
 }
 
 fn set_iv<E: Engine>(h: u64, iv: &[u8]) {
     let busy = lock(h);
-    st::<E>(h).set_iv(iv);
+    st(h, |e: &mut E| e.set_iv(iv));
     drop(busy);
 }
 
-fn customize<E: Engine>(h: u64, block: u64) {
-    let (k, n, s) = block_parts(block);
+/// Give the object at `h` its new key, N and S `block`, a copy of which is
+/// `bytes`.
+fn customize<E: Engine>(h: u64, block: u64, bytes: &[u8]) {
+    let (k, n, s) = custom::parts(bytes);
     let busy = lock(h);
-    st::<E>(h).customize(n, s, k);
+    st(h, |e: &mut E| e.customize(n, s, k));
     ptr::store_u64(field!(header(h), ObjectHeader.block).addr(), block);
     drop(busy);
 }
@@ -600,10 +613,14 @@ pub fn set_property(h: u64, name: u64, input: u64, cb_input: u32, flags: u32) ->
                 _ => [(at, kl), (at + u64::from(kl), nl), given],
             };
             let Some(block) = new_block(parts) else { return NO_MEMORY };
+            let bytes = match block_copy(block.addr()) {
+                Ok(b) => b,
+                Err(e) => return e,
+            };
             let old = block_back(h);
             // The object's now: BCryptDestroyHash takes it back.
             let block = block.into_raw();
-            cng::with_engine!(o.kind, E => customize::<E>(h, block));
+            cng::with_engine!(o.kind, E => customize::<E>(h, block, &bytes));
             drop(old);
             SUCCESS
         }
@@ -675,6 +692,10 @@ pub extern "system" fn BCryptCreateMultiHash(
     if let Place::Caller(h) = place {
         ptr::probe_write(h, ch::HEADER);
     }
+    let key = match ptr::copy_in(secret, cb_secret as usize) {
+        Ok(k) => k,
+        Err(e) => return e,
+    };
     let (stride, size) = cng::kdf::multi_block(kind, n);
     let Some(states) = SecretBlock::new(size) else { return NO_MEMORY };
     let obj = match NewObject::new(place, total) {
@@ -687,9 +708,8 @@ pub extern "system" fn BCryptCreateMultiHash(
     if s.hmac() {
         oflags |= object_flag::HMAC;
     }
-    let key = ptr::bytes(secret, cb_secret as usize);
     for i in 0..u64::from(n) {
-        cng::with_engine!(kind, E => init_element::<E>(block + i * stride, block + size, key));
+        cng::with_engine!(kind, E => init_element::<E>(block + i * stride, block + size, &key));
     }
     ptr::store_u32(head_tag(h).addr(), 0);
     ptr::store_u32(head_kind(h).addr(), object_kind::MULTI);
@@ -706,17 +726,17 @@ pub extern "system" fn BCryptCreateMultiHash(
     SUCCESS
 }
 
-/// Element `i`'s state (the object's busy word held).
-fn element<'a, E: Engine>(h: u64, i: u32) -> &'a mut E {
-    let block = ptr::load_u64(field!(header(h), ObjectHeader.block).addr());
+/// Run `f` on element `i`'s state (the object's busy word held), copied
+/// out of the object's block and back ([`ptr::with_state`]).
+fn element<E: Engine, R>(h: u64, i: u32, f: impl FnOnce(&mut E) -> R) -> R {
+    let block = GuestPtr::<E>::new(ptr::load_u64(field!(header(h), ObjectHeader.block).addr()));
     let n = ptr::load_u32(field!(header(h), ObjectHeader.count).addr());
-    let stride = core::mem::size_of::<E>() as u64;
-    ptr::state::<E>(block + u64::from(i) * stride, block + u64::from(n) * stride)
+    ptr::with_state::<E, R>(block.add(i as usize).addr(), block.add(n as usize).addr(), f)
 }
 
 fn element_update<E: Engine>(h: u64, i: u32, data: &[u8]) {
     let busy = lock(h);
-    element::<E>(h, i).update(data);
+    element(h, i, |e: &mut E| e.update(data));
     drop(busy);
 }
 
@@ -724,7 +744,7 @@ fn element_update<E: Engine>(h: u64, i: u32, data: &[u8]) {
 /// written outside the busy word; then the element restarts (D586 item 6).
 fn element_finish<E: Engine>(h: u64, kind: Kind, i: u32, out: u64) {
     let busy = lock(h);
-    let mut c = element::<E>(h, i).clone();
+    let mut c = element(h, i, |e: &mut E| e.clone());
     drop(busy);
     let mut at = out;
     ch::output(kind, &mut c, false, kind.digest_len() as u64, |b| {
@@ -732,7 +752,7 @@ fn element_finish<E: Engine>(h: u64, kind: Kind, i: u32, out: u64) {
         at += b.len() as u64;
     });
     let busy = lock(h);
-    element::<E>(h, i).reset();
+    element(h, i, |e: &mut E| e.reset());
     drop(busy);
 }
 
@@ -831,11 +851,10 @@ fn target_is_aes(target: u64) -> bool {
 fn capi<E: Engine>(o: Obj, aes: bool, out: u64, cb: u32) -> u32 {
     let h = o.h;
     let busy = lock(h);
-    if !st::<E>(h).ready() {
+    let Some(mut c) = st(h, |e: &mut E| e.ready().then(|| e.clone())) else {
         drop(busy);
         return REQUEST_OUT_OF_SEQUENCE;
-    }
-    let mut c = st::<E>(h).clone();
+    };
     drop(busy);
     let dl = o.kind.digest_len();
     let mut value = [0u8; 64];
@@ -853,7 +872,7 @@ fn capi<E: Engine>(o: Obj, aes: bool, out: u64, cb: u32) -> u32 {
     ch::wipe(&mut key);
     let busy = lock(h);
     if o.reusable() {
-        st::<E>(h).reset();
+        st(h, |e: &mut E| e.reset());
     } else {
         let f = ptr::load_u32(field!(header(h), ObjectHeader.flags).addr());
         ptr::store_u32(field!(header(h), ObjectHeader.flags).addr(), f | object_flag::FINISHED);

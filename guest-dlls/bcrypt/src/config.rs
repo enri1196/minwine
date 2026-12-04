@@ -610,19 +610,23 @@ fn query(q: Query, pcb: u64, pp: u64, answer: impl FnOnce(&mut NtRegistry) -> Re
     match (d.action, &a) {
         (Action::Allocate(n), Ok(b)) => {
             let Some(p) = HeapBlock::new_zeroed(u64::from(n)) else { return NO_MEMORY };
-            b.write(p.addr(), ptr::bytes_mut(p.addr(), b.bytes.len()));
+            if let Err(e) = ptr::copy_out(p.addr(), b.bytes.len(), |o| b.write(p.addr(), o)) {
+                return e;
+            }
             // The program's: BCryptFreeBuffer frees it.
             ptr::write_u64(pp, p.into_raw());
         }
         (Action::Write, Ok(b)) => {
             let dst = ptr::read_u64(pp);
             ptr::probe_write(dst, b.bytes.len() as u64);
-            b.write(dst, ptr::bytes_mut(dst, b.bytes.len()));
+            if let Err(e) = ptr::copy_out(dst, b.bytes.len(), |o| b.write(dst, o)) {
+                return e;
+            }
         }
         (Action::Prefix(n), Ok(b)) => {
             let dst = ptr::read_u64(pp);
             ptr::probe_write(dst, n as u64);
-            ptr::bytes_mut(dst, n).copy_from_slice(&b.bytes[..n]);
+            ptr::write_bytes(GuestPtr::new(dst), &b.bytes[..n]);
         }
         _ => {}
     }
@@ -789,10 +793,10 @@ pub extern "system" fn BCryptSetContextFunctionProperty(
     value: u64,
 ) -> u32 {
     let (c, f, p) = (string(ctx), string(func), string(prop));
-    let v: Option<Vec<u8>> = (value != 0).then(|| {
-        ptr::probe_read(value, u64::from(cb));
-        ptr::bytes(value, cb as usize).to_vec()
-    });
+    let v = match (value != 0).then(|| ptr::copy_in(value, cb as usize)).transpose() {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
     write(|r| ops::set_property(r, table, c.as_deref(), iface, f.as_deref(), p.as_deref(), v.as_deref()))
 }
 

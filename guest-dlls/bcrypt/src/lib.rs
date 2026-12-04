@@ -347,10 +347,20 @@ pub extern "system" fn BCryptGetProperty(
     if let Some(n) = g.size {
         ptr::write_u32(result, n);
     }
-    if let Some(answer) = g.answer {
-        answer.write(output, ptr::bytes_mut(output, answer.size() as usize));
+    if let Some(answer) = g.answer
+        && let Err(e) = write_answer(&answer, output)
+    {
+        return e;
     }
     g.status
+}
+
+/// Write `answer` to the program's `output`, where the program sees it
+/// (the curve and OID lists point into it): built in bcrypt.dll's buffer,
+/// then copied out ([`ptr::copy_out`]); `STATUS_NO_MEMORY` if a long one
+/// finds no heap.
+fn write_answer(answer: &cng::prop::Answer, output: u64) -> Result<(), u32> {
+    ptr::copy_out(output, answer.size() as usize, |o| answer.write(output, o))
 }
 
 /// `NTSTATUS BCryptSetProperty(BCRYPT_HANDLE hObject, LPCWSTR pszProperty,
@@ -400,7 +410,10 @@ pub extern "system" fn BCryptSetProperty(h: u64, name: u64, input: u64, cb_input
                 Err(NOT_SUPPORTED)
             } else {
                 ptr::probe_read(input, u64::from(cb_input));
-                s.set_params(ptr::bytes(input, cb_input as usize))
+                let mut params = [0u8; 1024];
+                let params = &mut params[..cb_input as usize];
+                ptr::read_bytes_into(GuestPtr::new(input), params);
+                s.set_params(params)
             }
         }
     });
@@ -433,7 +446,11 @@ pub extern "system" fn BCryptEnumAlgorithms(mask: u32, count: u64, list: u64, fl
     let extra: alloc::vec::Vec<(&[u16], u32)> = extra.iter().map(|(n, c)| (n.as_slice(), *c)).collect();
     let size = cngopen::enum_size_with(mask, &extra);
     let Some(p) = HeapBlock::new(size as u64) else { return NO_MEMORY };
-    let n = cngopen::enum_write_with(mask, &extra, p.addr(), ptr::bytes_mut(p.addr(), size));
+    // Built in bcrypt.dll's buffer, then copied into the block.
+    let n = match ptr::copy_out(p.addr(), size, |o| cngopen::enum_write_with(mask, &extra, p.addr(), o)) {
+        Ok(n) => n,
+        Err(e) => return e,
+    };
     ptr::write_u32(count, n);
     // The program's: BCryptFreeBuffer frees it.
     ptr::write_u64(list, p.into_raw());
@@ -483,7 +500,11 @@ pub extern "system" fn BCryptEnumProviders(alg: u64, count: u64, list: u64, flag
     }
     let size = cngopen::providers_size();
     let Some(p) = HeapBlock::new(size as u64) else { return NO_MEMORY };
-    let n = cngopen::providers_write(p.addr(), ptr::bytes_mut(p.addr(), size));
+    // Built in bcrypt.dll's buffer, then copied into the block.
+    let n = match ptr::copy_out(p.addr(), size, |o| cngopen::providers_write(p.addr(), o)) {
+        Ok(n) => n,
+        Err(e) => return e,
+    };
     ptr::write_u32(count, n);
     // The program's: BCryptFreeBuffer frees it.
     ptr::write_u64(list, p.into_raw());
