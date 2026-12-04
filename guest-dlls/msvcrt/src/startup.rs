@@ -12,7 +12,7 @@
 use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 
 use crt::argv::{self, ArgSink};
-use guest_common::ptr;
+use guest_common::ptr::{self, GuestPtr};
 
 use crate::errno::{self, EINVAL, ENOMEM};
 use crate::heap;
@@ -103,6 +103,12 @@ impl ArgSink for Count {
     }
 }
 
+/// Entry `k` of the NULL-terminated pointer table at `table` (`argv`,
+/// `environ`).
+fn table_slot(table: u64, k: u64) -> GuestPtr<u64> {
+    GuestPtr::new(table).add(k as usize)
+}
+
 struct Fill {
     table: u64,
     pos: u64,
@@ -117,7 +123,7 @@ impl ArgSink for Fill {
     }
     fn end(&mut self) {
         self.unit(0);
-        ptr::write_u64(self.table + 8 * self.index, self.start);
+        table_slot(self.table, self.index).write(self.start);
         self.index += 1;
         self.start = self.pos;
     }
@@ -127,7 +133,7 @@ impl ArgSink for Fill {
 /// table, then the strings. Returns (argc, table).
 fn build_argv() -> Option<(u64, u64)> {
     let line = GetCommandLineA();
-    let at = |i: usize| u32::from(ptr::read_u8(line + i as u64));
+    let at = |i: usize| u32::from(GuestPtr::<u8>::new(line).add(i).read());
     let mut count = Count::default();
     argv::split(at, &mut count);
     let table_size = 8 * (count.args + 1);
@@ -137,7 +143,7 @@ fn build_argv() -> Option<(u64, u64)> {
     }
     let mut fill = Fill { table: block, pos: block + table_size, start: block + table_size, index: 0 };
     argv::split(at, &mut fill);
-    ptr::write_u64(block + 8 * count.args, 0);
+    table_slot(block, count.args).write(0);
     Some((count.args, block))
 }
 
@@ -206,7 +212,7 @@ pub extern "C" fn _initterm(first: u64, last: u64) {
 fn free_table(table: u64) {
     let mut k = 0;
     loop {
-        let s = ptr::read_u64(table + 8 * k);
+        let s = table_slot(table, k).read();
         if s == 0 {
             break;
         }
@@ -257,7 +263,7 @@ fn build_environment() -> Option<u64> {
             return false;
         }
         WideCharToMultiByte(CP_ACP, 0, s, -1, copy, size, 0, 0);
-        ptr::write_u64(table + 8 * i, copy);
+        table_slot(table, i).write(copy);
         i += 1;
         true
     });
@@ -288,12 +294,13 @@ pub fn init() -> bool {
 fn find(table: u64, name: u64, len: u64) -> (u64, bool) {
     let mut k = 0;
     loop {
-        let entry = ptr::read_u64(table + 8 * k);
+        let entry = table_slot(table, k).read();
         if entry == 0 {
             return (k, false);
         }
-        let same = (0..len).all(|i| ptr::read_u8(entry + i).eq_ignore_ascii_case(&ptr::read_u8(name + i)));
-        if same && ptr::read_u8(entry + len) == b'=' {
+        let (e, n) = (GuestPtr::<u8>::new(entry), GuestPtr::<u8>::new(name));
+        let same = (0..len as usize).all(|i| e.add(i).read().eq_ignore_ascii_case(&n.add(i).read()));
+        if same && e.add(len as usize).read() == b'=' {
             return (k, true);
         }
         k += 1;
@@ -312,7 +319,7 @@ pub extern "C" fn getenv(name: u64) -> u64 {
     lock::_lock(ENV_LOCK);
     let table = _environ.load(Ordering::Acquire);
     let r = match find(table, name, len) {
-        (k, true) if table != 0 => ptr::read_u64(table + 8 * k) + len + 1,
+        (k, true) if table != 0 => table_slot(table, k).read() + len + 1,
         _ => 0,
     };
     lock::_unlock(ENV_LOCK);
@@ -322,7 +329,7 @@ pub extern "C" fn getenv(name: u64) -> u64 {
 /// Whether `s` is one of the strings of the table built at attach.
 fn initial_string(s: u64) -> bool {
     let initial = INITIAL_ENVIRON.load(Ordering::Acquire);
-    (0..).map(|k| ptr::read_u64(initial + 8 * k)).take_while(|&e| e != 0).any(|e| e == s)
+    (0..).map(|k| table_slot(initial, k).read()).take_while(|&e| e != 0).any(|e| e == s)
 }
 
 /// Set (or with an empty value, remove) the OS variable `NAME=value` at
@@ -337,7 +344,7 @@ fn set_os_variable(entry: u64, len: u64) {
         return;
     }
     MultiByteToWideChar(CP_ACP, 0, entry, -1, w, n);
-    ptr::write_u16(w + 2 * len, 0);
+    GuestPtr::<u16>::new(w).add(len as usize).write(0);
     let value = w + 2 * (len + 1);
     SetEnvironmentVariableW(w, if ptr::read_u16(value) == 0 { 0 } else { value });
     heap::release(w);
@@ -353,7 +360,8 @@ pub extern "C" fn _putenv(text: u64) -> i32 {
         return -1;
     }
     let n = ptr::strlen(text) as u64;
-    let Some(len) = (0..n).find(|&i| ptr::read_u8(text + i) == b'=').filter(|&i| i > 0) else { return -1 };
+    let chars = GuestPtr::<u8>::new(text);
+    let Some(len) = (0..n).find(|&i| chars.add(i as usize).read() == b'=').filter(|&i| i > 0) else { return -1 };
     let remove = len + 1 == n;
     let copy = if remove { 0 } else { heap::alloc(n + 1, false) };
     if !remove {
@@ -366,7 +374,7 @@ pub extern "C" fn _putenv(text: u64) -> i32 {
     lock::_lock(ENV_LOCK);
     let old = _environ.load(Ordering::Acquire);
     let (k, found) = find(old, text, len);
-    let count = (k..).take_while(|&i| ptr::read_u64(old + 8 * i) != 0).count() as u64 + k;
+    let count = (k..).take_while(|&i| table_slot(old, i).read() != 0).count() as u64 + k;
     // A new table each time, so the one at attach stays as main saw it.
     let size = count + if found || remove { 1 } else { 2 };
     let table = heap::alloc(8 * size, true);
@@ -378,7 +386,7 @@ pub extern "C" fn _putenv(text: u64) -> i32 {
     }
     let mut j = 0;
     for i in 0..count {
-        let e = ptr::read_u64(old + 8 * i);
+        let e = table_slot(old, i).read();
         if found && i == k {
             if !initial_string(e) {
                 heap::release(e);
@@ -386,14 +394,14 @@ pub extern "C" fn _putenv(text: u64) -> i32 {
             if remove {
                 continue;
             }
-            ptr::write_u64(table + 8 * j, copy);
+            table_slot(table, j).write(copy);
         } else {
-            ptr::write_u64(table + 8 * j, e);
+            table_slot(table, j).write(e);
         }
         j += 1;
     }
     if !found && !remove {
-        ptr::write_u64(table + 8 * j, copy);
+        table_slot(table, j).write(copy);
     }
     _environ.store(table, Ordering::Release);
     if old != INITIAL_ENVIRON.load(Ordering::Acquire) {

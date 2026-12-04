@@ -4,7 +4,7 @@
 //! by `exports.def` aliases, as ucrtbase does (D103); the rest are thin
 //! wrappers over guest memory, which compare bytes as `unsigned char`.
 
-use guest_common::ptr;
+use guest_common::ptr::{self, GuestPtr};
 
 /// The NUL-terminated string at `addr`, without its terminator.
 fn cstr<'a>(addr: u64) -> &'a [u8] {
@@ -19,8 +19,9 @@ pub extern "C" fn strcmp(a: u64, b: u64) -> i32 {
 
 /// The string at `addr`, at most `n` bytes of it.
 fn bounded<'a>(addr: u64, n: u64) -> &'a [u8] {
+    let s = GuestPtr::<u8>::new(addr);
     let mut len = 0u64;
-    while len < n && ptr::read_u8(addr + len) != 0 {
+    while len < n && s.add(len as usize).read() != 0 {
         len += 1;
     }
     ptr::bytes(addr, len as usize)
@@ -158,7 +159,7 @@ pub extern "C" fn wcslen(s: u64) -> u64 {
 }
 
 fn wide_at(s: u64, i: u64) -> u16 {
-    ptr::read_u16(s + 2 * i)
+    GuestPtr::<u16>::new(s).add(i as usize).read()
 }
 
 /// `int wcscmp(const wchar_t *a, const wchar_t *b)`: -1, 0 or 1.

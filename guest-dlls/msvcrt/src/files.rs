@@ -8,7 +8,7 @@
 use crt::abi::{Stat64, Utimbuf64};
 use crt::fileinfo::{self, stat};
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr};
+use guest_common::ptr::{self, GuestPtr, GuestSlice};
 use nt_types::abi::Win32FileAttributeData;
 
 use crate::errno::{self, EINVAL, ENOENT, ERANGE};
@@ -222,11 +222,11 @@ pub extern "C" fn _fullpath(abs: u64, rel: u64, max: u64) -> u64 {
 
 /// Whether the name at `w` ends in an extension Windows runs.
 fn executable(w: u64) -> bool {
-    let n = ptr::wcslen(w) as u64;
-    if n < 4 || ptr::read_u16(w + 2 * (n - 4)) != u16::from(b'.') {
+    let (units, n) = (GuestPtr::<u16>::new(w), ptr::wcslen(w));
+    if n < 4 || units.add(n - 4).read() != u16::from(b'.') {
         return false;
     }
-    let ext: [u8; 3] = core::array::from_fn(|i| (ptr::read_u16(w + 2 * (n - 3 + i as u64)) as u8).to_ascii_lowercase());
+    let ext: [u8; 3] = core::array::from_fn(|i| (units.add(n - 3 + i).read() as u8).to_ascii_lowercase());
     matches!(&ext, b"exe" | b"com" | b"bat" | b"cmd")
 }
 
@@ -236,14 +236,18 @@ fn drive_of(w: u64) -> u32 {
         let c = (c as u8).to_ascii_uppercase();
         c.is_ascii_uppercase().then(|| u32::from(c - b'A'))
     };
-    if ptr::read_u16(w + 2) == u16::from(b':')
+    if GuestPtr::<u16>::new(w).add(1).read() == u16::from(b':')
         && let Some(d) = letter(ptr::read_u16(w))
     {
         return d;
     }
     match wide_result(GetCurrentDirectoryW) {
         Some(cwd) => {
-            let d = if ptr::read_u16(cwd + 2) == u16::from(b':') { letter(ptr::read_u16(cwd)) } else { None };
+            let d = if GuestPtr::<u16>::new(cwd).add(1).read() == u16::from(b':') {
+                letter(ptr::read_u16(cwd))
+            } else {
+                None
+            };
             heap::release(cwd);
             d.unwrap_or(0)
         }
@@ -261,8 +265,8 @@ pub extern "C" fn _stat64(path: u64, buffer: u64) -> i32 {
         return -1;
     }
     with_wide(path, |w| {
-        let n = ptr::wcslen(w) as u64;
-        if (0..n).any(|i| matches!(ptr::read_u16(w + 2 * i), 0x2a | 0x3f)) {
+        let n = ptr::wcslen(w);
+        if GuestSlice::new(GuestPtr::<u16>::new(w), n).iter().any(|c| matches!(c, 0x2a | 0x3f)) {
             errno::set(ENOENT);
             return -1;
         }

@@ -780,12 +780,13 @@ pub extern "C" fn fgets(buffer: u64, n: i32, file: u64) -> u64 {
         errno::set(EINVAL);
         return 0;
     }
+    let out = GuestPtr::<u8>::new(buffer);
     with(file, 0, |s| {
         let mut i = 0u64;
         while i + 1 < n as u64 {
             match s.read_byte() {
                 Some(b) => {
-                    ptr::write_u8(buffer + i, b);
+                    out.add(i as usize).write(b);
                     i += 1;
                     if b == b'\n' {
                         break;
@@ -797,7 +798,7 @@ pub extern "C" fn fgets(buffer: u64, n: i32, file: u64) -> u64 {
         if i == 0 && n > 1 {
             return 0;
         }
-        ptr::write_u8(buffer + i, 0);
+        out.add(i as usize).write(0);
         buffer
     })
 }
@@ -822,7 +823,8 @@ pub extern "C" fn ungetc(c: i32, file: u64) -> i32 {
             }
             p += 1;
         }
-        ptr::write_u8(p - 1, c as u8);
+        // `p[-1]`: `_ptr` is the program's to move, so no index from `_base`.
+        GuestPtr::<u8>::new(p - 1).write(c as u8);
         s.set_ptr(p - 1);
         s.set_cnt(s.cnt() + 1);
         s.clear(IOEOF);
@@ -1005,7 +1007,7 @@ fn parse_mode(mode: u64) -> Option<Mode> {
         (false, false, false, false, false, false, false);
     let mut i = 1;
     loop {
-        let c = ptr::read_u8(mode + i);
+        let c = GuestPtr::<u8>::new(mode).add(i).read();
         let seen = match c {
             b'+' => core::mem::replace(&mut plus, true),
             b't' | b'b' => core::mem::replace(&mut kind, true),
@@ -1110,7 +1112,7 @@ pub extern "C" fn _fdopen(fd: i32, mode: u64) -> u64 {
 /// The length of the root at the start of the wide path `path` (`n`
 /// units): `X:` for a drive letter, `\\server\share` for a UNC path.
 fn root_len(path: u64, n: u64) -> Option<u64> {
-    let at = |i: u64| ptr::read_u16(path + 2 * i);
+    let at = |i: u64| GuestPtr::<u16>::new(path).add(i as usize).read();
     let sep = u16::from(b'\\');
     if n >= 2 && at(1) == u16::from(b':') {
         return Some(2);
@@ -1146,8 +1148,9 @@ fn current_root() -> u64 {
                 errno::set(ENOMEM);
             } else {
                 ptr::copy(root, cwd, 2 * len);
-                ptr::write_u16(root + 2 * len, u16::from(b'\\'));
-                ptr::write_u16(root + 2 * len + 2, 0);
+                let units = GuestPtr::<u16>::new(root);
+                units.add(len as usize).write(u16::from(b'\\'));
+                units.add(len as usize + 1).write(0);
             }
             root
         }

@@ -21,7 +21,7 @@
 
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use guest_common::ptr;
+use guest_common::ptr::{self, GuestPtr};
 
 use crate::heap;
 use crate::imports::{ExitProcess, GetStdHandle, WriteFile};
@@ -121,7 +121,8 @@ fn run_onexit_table() {
         if end <= begin {
             break;
         }
-        let f = ptr::read_u64(end - 8);
+        // `end[-1]`, the last entry.
+        let f = GuestPtr::<u64>::new(end - 8).read();
         ONEXIT_END.store(end - 8, Ordering::Relaxed);
         if f != 0 {
             ptr::call0(f);

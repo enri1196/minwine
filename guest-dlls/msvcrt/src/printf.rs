@@ -19,7 +19,7 @@ use crt::printf::{
     self, Config, Env, Error, LEGACY_MSVCRT_COMPATIBILITY, LEGACY_THREE_DIGIT_EXPONENTS, LEGACY_WIDE_SPECIFIERS, Out,
 };
 use crt::scanf::{self, Scan};
-use guest_common::ptr;
+use guest_common::ptr::{self, GuestPtr};
 
 use crate::errno::{self, EILSEQ, EINVAL};
 use crate::stdio::{self, Stream};
@@ -153,7 +153,7 @@ pub extern "C" fn _vsnprintf(buf: u64, count: u64, format: u64, va: u64) -> i32 
     if buf == 0 || len == count {
         len.min(i32::MAX as u64) as i32
     } else if len < count {
-        ptr::write_u8(buf + len, 0);
+        GuestPtr::<u8>::new(buf).add(len as usize).write(0);
         len as i32
     } else {
         -1
@@ -183,7 +183,7 @@ pub extern "C" fn sprintf_va(buf: u64, format: u64, va: u64) -> i32 {
     }
     match format_into(buf, u64::MAX, format, va) {
         Ok(n) => {
-            ptr::write_u8(buf + n, 0);
+            GuestPtr::<u8>::new(buf).add(n as usize).write(0);
             n.min(i32::MAX as u64) as i32
         }
         Err(e) => e,
@@ -202,10 +202,10 @@ struct GuestScan {
 
 impl Scan for GuestScan {
     fn fmt(&self, i: usize) -> u32 {
-        if i < self.format_len { u32::from(ptr::read_u8(self.format + i as u64)) } else { 0 }
+        if i < self.format_len { u32::from(GuestPtr::<u8>::new(self.format).add(i).read()) } else { 0 }
     }
     fn input(&self, i: usize) -> Option<u32> {
-        (i < self.input_len).then(|| u32::from(ptr::read_u8(self.input + i as u64)))
+        (i < self.input_len).then(|| u32::from(GuestPtr::<u8>::new(self.input).add(i).read()))
     }
     fn arg(&mut self) -> u64 {
         let v = ptr::read_u64(self.va);
