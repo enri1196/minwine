@@ -398,6 +398,10 @@ pod!(
     nt_types::abi::ISequentialStreamVtbl,
     nt_types::abi::IStreamVtbl,
     nt_types::abi::IClientSecurityVtbl,
+    // The common controls' shared structures (the step 7 audit's §B unit 6).
+    nt_types::abi::NmMouse,
+    nt_types::abi::NmCustomDraw,
+    nt_types::abi::TtToolInfoW,
     // The CRT's public structures.
     crt::abi::Iobuf,
     crt::abi::Stat64,

@@ -991,7 +991,7 @@ fn release(h: u64, b: u64, x: i32, y: i32) {
     let id = ptr::read_u32(at + B_ID);
     ctl::notify_mouse(h, NM_CLICK, u64::from(id), ptr::read_u64(at + B_DATA), (x, y), 0);
     // WM_COMMAND with BN_CLICKED to the parent (or TB_SETPARENT's window).
-    let parent = get(b, S_PARENT);
+    let parent = common(b, cc::parent);
     if parent != 0 {
         im::SendMessageW(parent, WM_COMMAND, u64::from(id & 0xFFFF), h);
     }
@@ -1110,11 +1110,11 @@ extern "system" fn proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             0
         }
         WM_SETFONT => {
-            set(b, S_FONT, wp);
+            set_common(b, cc::font, wp);
             changed(h, b);
             0
         }
-        WM_GETFONT => get(b, S_FONT),
+        WM_GETFONT => common(b, cc::font),
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
             let (x, y) = ctl::point(lp);
             press(h, b, x, y);
@@ -1313,8 +1313,8 @@ extern "system" fn proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             0
         }
         TB_SETPARENT => {
-            let old = get(b, S_PARENT);
-            set(b, S_PARENT, wp);
+            let old = common(b, cc::parent);
+            set_common(b, cc::parent, wp);
             old
         }
         TB_SETROWS => {

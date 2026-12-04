@@ -353,7 +353,7 @@ fn draw_owner(h: u64, b: u64, hdc: u64, i: usize, r: Rect, selected: bool, focus
     ptr::write_u64(p + 32, hdc);
     ctl::write_rect(p + 40, r);
     ptr::write_u64(p + 56, ptr::read_u64(items(b).at(i) + I_DATA));
-    let parent = get(b, S_PARENT);
+    let parent = common(b, cc::parent);
     if parent != 0 {
         im::SendMessageW(parent, WM_DRAWITEM, u64::from(id), p);
     }
@@ -577,14 +577,14 @@ extern "system" fn proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             0
         }
         WM_SETFONT => {
-            set(b, S_FONT, wp);
+            set_common(b, cc::font, wp);
             relayout(h, b);
             if lp & 0xFFFF != 0 {
                 ctl::redraw(h);
             }
             0
         }
-        WM_GETFONT => get(b, S_FONT),
+        WM_GETFONT => common(b, cc::font),
         WM_SETFOCUS | WM_KILLFOCUS => {
             ctl::redraw(h);
             0

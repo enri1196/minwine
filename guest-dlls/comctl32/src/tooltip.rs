@@ -619,7 +619,7 @@ extern "system" fn proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
         WM_PAINT | WM_PRINTCLIENT => ctl::paint(h, wp, |hdc| paint(h, b, hdc)),
         WM_ERASEBKGND => 1,
         WM_SETFONT => {
-            set(b, S_FONT, wp);
+            set_common(b, cc::font, wp);
             0
         }
         WM_GETFONT => ctl::font(b),

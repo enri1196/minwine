@@ -662,11 +662,11 @@ extern "system" fn proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             1
         }
         WM_SETFONT => {
-            set(b, S_FONT, wp);
+            set_common(b, cc::font, wp);
             relayout(h, b);
             0
         }
-        WM_GETFONT => get(b, S_FONT),
+        WM_GETFONT => common(b, cc::font),
         // The children's notifications and commands go to the parent.
         WM_NOTIFY | WM_COMMAND => ctl::forward(h, m, wp, lp),
         WM_NOTIFYFORMAT => ctl::notify_format(h, b, lp),
@@ -748,8 +748,8 @@ extern "system" fn proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             1
         }
         RB_SETPARENT => {
-            let old = get(b, S_PARENT);
-            set(b, S_PARENT, wp);
+            let old = common(b, cc::parent);
+            set_common(b, cc::parent, wp);
             old
         }
         RB_HITTEST => {

@@ -29,6 +29,7 @@ use core::mem::{offset_of, size_of};
 use crate::layout::{ansi_string, io_status_block, object_attributes, unicode_string};
 
 mod actctx;
+mod commctrl;
 mod console;
 mod except;
 mod file;
@@ -48,6 +49,7 @@ pub use actctx::{
     ActivationContextRunLevelInformation, ActivationContextStack, PsAttribute, PsAttributeList,
     RtlActivationContextStackFrame, frame_flags,
 };
+pub use commctrl::{NmCustomDraw, NmMouse, TtToolInfoW};
 pub use console::{
     CharInfo, ConsoleCursorInfo, ConsoleReadConsoleControl, ConsoleScreenBufferInfo, ConsoleScreenBufferInfoEx, Coord,
     InputRecord, KeyEventRecord, SmallRect,

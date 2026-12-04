@@ -4,13 +4,23 @@
 //!
 //! Each class has 8 window extra bytes holding the address of its block, a
 //! zeroed heap block of 8-byte slots made at WM_NCCREATE and freed at
-//! WM_NCDESTROY. Slots 0 to 3 are common: the window notifications go to
-//! (CREATESTRUCT's parent, as Windows' controls keep it), the font, the
-//! parent's notification format and the window itself.
+//! WM_NCDESTROY. It begins with [`ControlCommon`]: the window notifications
+//! go to (CREATESTRUCT's parent, as Windows' controls keep it), the font,
+//! the parent's notification format and the window itself.
+//!
+//! A block is reached through `GuestPtr` projections and copied in and
+//! out, never borrowed (D688 rule 1): a control's code sends messages to
+//! the parent between its uses, and the program may send messages back or
+//! destroy the control (WM_NCDESTROY frees the block) while it waits.
+
+use core::marker::PhantomData;
+use core::mem::size_of;
 
 use crate::imports::{self as im, HeapBlock};
 use controls::theme::Rect;
-use guest_common::ptr;
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr, Pod};
+use nt_types::abi::{self, CreateStructW, Msg, NmCustomDraw, NmHdr, NmMouse, Point, TtToolInfoW};
 
 pub(crate) const WM_CREATE: u32 = 0x01;
 pub(crate) const WM_DESTROY: u32 = 0x02;
@@ -125,27 +135,80 @@ pub(crate) const TEXT_CALLBACK: u64 = u64::MAX;
 
 // ------------------------------------------------------------ the block
 
-/// Slots every block has.
-pub(crate) const S_PARENT: u64 = 0;
-pub(crate) const S_FONT: u64 = 1;
-/// 1 when the parent asked for ANSI notifications (NFR_ANSI).
-pub(crate) const S_ANSI: u64 = 2;
-pub(crate) const S_SELF: u64 = 3;
-/// The first slot of a class's own.
-pub(crate) const S_FIRST: u64 = 4;
+/// The head every block has, its first four slots.
+#[repr(C)]
+pub(crate) struct ControlCommon {
+    /// The window notifications go to.
+    pub parent: u64,
+    /// WM_SETFONT's font (0: DEFAULT_GUI_FONT).
+    pub font: u64,
+    /// 1 when the parent asked for ANSI notifications (NFR_ANSI).
+    pub ansi: u64,
+    /// The control's own window.
+    pub hwnd: u64,
+}
+
+// Before: slots `S_PARENT` 0, `S_FONT` 1, `S_ANSI` 2, `S_SELF` 3 and
+// `S_FIRST` 4.
+nt_types::assert_layout!(ControlCommon, size = 32, no_padding, {
+    parent: 0,
+    font: 8,
+    ansi: 16,
+    hwnd: 24,
+});
+
+/// [`ControlCommon`]'s fields, as [`common`] and [`set_common`] take them.
+pub(crate) mod cc {
+    use super::ControlCommon;
+    use guest_common::field;
+    use guest_common::ptr::GuestPtr;
+
+    type Common = GuestPtr<ControlCommon>;
+
+    pub(crate) fn parent(c: Common) -> GuestPtr<u64> {
+        field!(c, ControlCommon.parent)
+    }
+    pub(crate) fn font(c: Common) -> GuestPtr<u64> {
+        field!(c, ControlCommon.font)
+    }
+    pub(crate) fn ansi(c: Common) -> GuestPtr<u64> {
+        field!(c, ControlCommon.ansi)
+    }
+    pub(crate) fn hwnd(c: Common) -> GuestPtr<u64> {
+        field!(c, ControlCommon.hwnd)
+    }
+}
+
+/// The first slot of a class's own, after [`ControlCommon`].
+pub(crate) const S_FIRST: u64 = (size_of::<ControlCommon>() / 8) as u64;
 
 /// The window's block (0 before WM_NCCREATE and after WM_NCDESTROY).
 pub(crate) fn block(h: u64) -> u64 {
     im::GetWindowLongPtrW(h, 0)
 }
 
-pub(crate) fn get(b: u64, slot: u64) -> u64 {
-    if b == 0 { 0 } else { ptr::read_u64(b + 8 * slot) }
+/// A field ([`cc`]) of block `b`'s [`ControlCommon`]; 0 without a block.
+pub(crate) fn common(b: u64, field: fn(GuestPtr<ControlCommon>) -> GuestPtr<u64>) -> u64 {
+    if b == 0 { 0 } else { field(GuestPtr::new(b)).read() }
 }
 
+/// Set a field ([`cc`]) of block `b`'s [`ControlCommon`]; nothing without
+/// a block.
+pub(crate) fn set_common(b: u64, field: fn(GuestPtr<ControlCommon>) -> GuestPtr<u64>, v: u64) {
+    if b != 0 {
+        field(GuestPtr::new(b)).write(v);
+    }
+}
+
+/// Slot `slot` of block `b`; 0 without a block.
+pub(crate) fn get(b: u64, slot: u64) -> u64 {
+    if b == 0 { 0 } else { GuestPtr::<u64>::new(b).add(slot as usize).read() }
+}
+
+/// Set slot `slot` of block `b`; nothing without a block.
 pub(crate) fn set(b: u64, slot: u64, v: u64) {
     if b != 0 {
-        ptr::write_u64(b + 8 * slot, v);
+        GuestPtr::<u64>::new(b).add(slot as usize).write(v);
     }
 }
 
@@ -157,13 +220,13 @@ pub(crate) fn create_block(h: u64, cs: u64, slots: u64) -> bool {
     // The window's until WM_NCDESTROY (`destroy_block`).
     let b = b.into_raw();
     im::SetWindowLongPtrW(h, 0, b);
-    let parent = ptr::read_u64(cs + 24);
-    set(b, S_PARENT, parent);
-    set(b, S_SELF, h);
+    let parent = field!(GuestPtr::<CreateStructW>::new(cs), CreateStructW.hwnd_parent).read();
+    set_common(b, cc::parent, parent);
+    set_common(b, cc::hwnd, h);
     if parent != 0 {
         // NF_QUERY; NFR_ANSI is 1.
         let f = im::SendMessageW(parent, WM_NOTIFYFORMAT, h, 3);
-        set(b, S_ANSI, u64::from(f == 1));
+        set_common(b, cc::ansi, u64::from(f == 1));
     }
     true
 }
@@ -177,7 +240,7 @@ pub(crate) fn destroy_block(h: u64) {
 
 /// The font a control draws with: WM_SETFONT's, else DEFAULT_GUI_FONT.
 pub(crate) fn font(b: u64) -> u64 {
-    match get(b, S_FONT) {
+    match common(b, cc::font) {
         0 => im::GetStockObject(17),
         f => f,
     }
@@ -188,11 +251,11 @@ pub(crate) fn font(b: u64) -> u64 {
 /// the parent again.
 pub(crate) fn notify_format(h: u64, b: u64, lp: u64) -> u64 {
     if lp == 4 {
-        let parent = get(b, S_PARENT);
+        let parent = common(b, cc::parent);
         let f = if parent != 0 { im::SendMessageW(parent, WM_NOTIFYFORMAT, h, 3) } else { 2 };
-        set(b, S_ANSI, u64::from(f == 1));
+        set_common(b, cc::ansi, u64::from(f == 1));
     }
-    if get(b, S_ANSI) != 0 { 1 } else { 2 }
+    if common(b, cc::ansi) != 0 { 1 } else { 2 }
 }
 
 // ------------------------------------------------------------ item arrays
@@ -265,13 +328,151 @@ impl Arr {
         }
         let mut tmp = [0u8; 256];
         let s = (self.size as usize).min(256);
-        tmp[..s].copy_from_slice(ptr::bytes(self.at(from), s));
+        ptr::read_bytes_into(GuestPtr::new(self.at(from)), &mut tmp[..s]);
         if from < to {
             ptr::copy(self.at(from), self.at(from + 1), self.size * (to - from) as u64);
         } else {
             ptr::copy(self.at(to + 1), self.at(to), self.size * (from - to) as u64);
         }
-        ptr::copy(self.at(to), tmp.as_ptr() as u64, s as u64);
+        ptr::write_bytes(GuestPtr::new(self.at(to)), &tmp[..s]);
+    }
+}
+
+/// Where a store's items are, how many there are and how many the items
+/// block holds: three slots of a block, the layout [`Arr`] keeps in slots
+/// `slot` to `slot + 2`.
+#[repr(C)]
+pub(crate) struct ItemSlots {
+    pub items: u64,
+    pub len: u64,
+    pub cap: u64,
+}
+
+nt_types::assert_layout!(ItemSlots, size = 24, no_padding, { items: 0, len: 8, cap: 16 });
+
+/// [`Arr`] typed: a growable array of `T`s whose [`ItemSlots`] are in a
+/// block, with [`Arr`]'s layout and growth (zeroed items blocks of
+/// `size_of::<T>()` times 8, 16, 32, ... items), so a control's items move
+/// onto it without changing a block or an items block.
+///
+/// The items block is comctl32's own process-heap block, whose address no
+/// program is given. Like the block it is reached through `GuestPtr` and
+/// copied in and out, never borrowed, and read again after every call out
+/// of the DLL (D688 rule 1). It is not a `Vec`: the vector would live in
+/// the block, which a program can reach through the window's extra bytes,
+/// and would be borrowed there.
+pub(crate) struct Items<T> {
+    slots: GuestPtr<ItemSlots>,
+    _t: PhantomData<fn() -> T>,
+}
+
+impl<T> Clone for Items<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for Items<T> {}
+
+// The controls move their items from `Arr` onto `Items` one by one, in the
+// step 7 audit's §B units 8 to 12; until then nothing uses it.
+#[allow(dead_code)]
+impl<T: Pod> Items<T> {
+    /// The store at `slots` (a typed block's field).
+    pub(crate) fn new(slots: GuestPtr<ItemSlots>) -> Items<T> {
+        Items { slots, _t: PhantomData }
+    }
+
+    /// The store in slots `slot` to `slot + 2` of block `b` (an [`Arr`]'s
+    /// slots); `None` without a block.
+    pub(crate) fn in_block(b: u64, slot: u64) -> Option<Items<T>> {
+        (b != 0).then(|| Items::new(GuestPtr::<u64>::new(b).add(slot as usize).cast()))
+    }
+
+    fn items(self) -> GuestPtr<u64> {
+        field!(self.slots, ItemSlots.items)
+    }
+
+    fn count(self) -> GuestPtr<u64> {
+        field!(self.slots, ItemSlots.len)
+    }
+
+    fn cap(self) -> GuestPtr<u64> {
+        field!(self.slots, ItemSlots.cap)
+    }
+
+    const SIZE: u64 = size_of::<T>() as u64;
+
+    pub(crate) fn len(self) -> usize {
+        self.count().read() as usize
+    }
+
+    /// Item `i` (below [`len`](Self::len); the caller checks, as with
+    /// [`Arr::at`]).
+    pub(crate) fn at(self, i: usize) -> GuestPtr<T> {
+        GuestPtr::<T>::new(self.items().read()).add(i)
+    }
+
+    /// Item `i` copied out; `None` past the end.
+    pub(crate) fn get(self, i: usize) -> Option<T> {
+        (i < self.len()).then(|| self.at(i).read())
+    }
+
+    /// A zeroed item inserted at `i` (clamped to the end); `None` without
+    /// memory.
+    pub(crate) fn insert(self, i: usize) -> Option<GuestPtr<T>> {
+        let n = self.len();
+        let i = i.min(n);
+        let cap = self.cap().read() as usize;
+        if n == cap {
+            let new_cap = (cap * 2).max(8);
+            let items = HeapBlock::new_zeroed(Self::SIZE * new_cap as u64)?;
+            if let Some(old) = HeapBlock::from_raw(self.items().read()) {
+                ptr::copy(items.addr(), old.addr(), Self::SIZE * n as u64);
+            }
+            // The block's slots own the items until `clear`.
+            self.items().write(items.into_raw());
+            self.cap().write(new_cap as u64);
+        }
+        let at = self.at(i);
+        ptr::copy(at.add(1).addr(), at.addr(), Self::SIZE * (n - i) as u64);
+        ptr::fill(at.addr(), Self::SIZE, 0);
+        self.count().write(n as u64 + 1);
+        Some(at)
+    }
+
+    /// Item `i` out (the caller freed what it owned).
+    pub(crate) fn remove(self, i: usize) {
+        let n = self.len();
+        if i >= n {
+            return;
+        }
+        let at = self.at(i);
+        ptr::copy(at.addr(), at.add(1).addr(), Self::SIZE * (n - i - 1) as u64);
+        self.count().write(n as u64 - 1);
+    }
+
+    /// Every item out and the memory freed.
+    pub(crate) fn clear(self) {
+        drop(HeapBlock::from_raw(self.items().read()));
+        self.items().write(0);
+        self.count().write(0);
+        self.cap().write(0);
+    }
+
+    /// Move item `from` to `to`.
+    pub(crate) fn shift(self, from: usize, to: usize) {
+        let n = self.len();
+        if from >= n || to >= n || from == to {
+            return;
+        }
+        let item = self.at(from).read();
+        if from < to {
+            ptr::copy(self.at(from).addr(), self.at(from + 1).addr(), Self::SIZE * (to - from) as u64);
+        } else {
+            ptr::copy(self.at(to + 1).addr(), self.at(to).addr(), Self::SIZE * (from - to) as u64);
+        }
+        self.at(to).write(item);
     }
 }
 
@@ -294,7 +495,7 @@ pub(crate) fn dup(p: u64, ansi: bool) -> u64 {
             im::MultiByteToWideChar(0, 0, p, -1, w.addr(), n);
         })
     } else {
-        HeapBlock::from_units((0..ptr::wcslen(p) as u64).map(|i| ptr::read_u16(p + 2 * i)))
+        HeapBlock::from_units(ptr::wide_str(GuestPtr::new(p)).iter())
     };
     copy.map_or(0, HeapBlock::into_raw)
 }
@@ -322,13 +523,13 @@ pub(crate) fn put(dst: u64, max: i32, src: u64, ansi: bool) -> usize {
     if ansi {
         let w = if n > 0 { im::WideCharToMultiByte(0, 0, src, n as i32, dst, max - 1, 0, 0) } else { 0 };
         let w = w.max(0) as u64;
-        ptr::write_u8(dst + w, 0);
+        GuestPtr::<u8>::new(dst).add(w as usize).write(0);
         return w as usize;
     }
     if n > 0 {
         ptr::copy(dst, src, 2 * n as u64);
     }
-    ptr::write_u16(dst + 2 * n as u64, 0);
+    GuestPtr::<u16>::new(dst).add(n).write(0);
     n
 }
 
@@ -354,20 +555,22 @@ pub(crate) fn font_height(h: u64, font: u64) -> i32 {
 
 // ------------------------------------------------------------ rectangles and points
 
-pub(crate) fn read_rect(p: u64) -> Rect {
-    Rect {
-        l: ptr::read_u32(p) as i32,
-        t: ptr::read_u32(p + 4) as i32,
-        r: ptr::read_u32(p + 8) as i32,
-        b: ptr::read_u32(p + 12) as i32,
-    }
+fn from_abi(r: abi::Rect) -> Rect {
+    Rect { l: r.left, t: r.top, r: r.right, b: r.bottom }
 }
 
+fn to_abi(r: Rect) -> abi::Rect {
+    abi::Rect { left: r.l, top: r.t, right: r.r, bottom: r.b }
+}
+
+/// The RECT at `p`.
+pub(crate) fn read_rect(p: u64) -> Rect {
+    from_abi(GuestPtr::<abi::Rect>::new(p).read())
+}
+
+/// `r` stored as the RECT at `p` (its 16 bytes, as before).
 pub(crate) fn write_rect(p: u64, r: Rect) {
-    ptr::write_u32(p, r.l as u32);
-    ptr::write_u32(p + 4, r.t as u32);
-    ptr::write_u32(p + 8, r.r as u32);
-    ptr::write_u32(p + 12, r.b as u32);
+    GuestPtr::<abi::Rect>::new(p).write(to_abi(r));
 }
 
 pub(crate) fn arr(r: Rect) -> [i32; 4] {
@@ -407,11 +610,14 @@ pub(crate) fn style(h: u64) -> u32 {
 /// the block's parent. The answer.
 pub(crate) fn notify(h: u64, nm: u64, code: i32) -> u64 {
     let b = block(h);
-    let parent = get(b, S_PARENT);
+    let parent = common(b, cc::parent);
     let id = im::GetDlgCtrlID(h) as u32 as u64;
-    ptr::write_u64(nm, h);
-    ptr::write_u64(nm + 8, id);
-    ptr::write_u32(nm + 16, code as u32);
+    // Field stores: NMHDR's first 20 bytes, its tail padding as the
+    // caller's structure has it (D688 rule 10).
+    let p = GuestPtr::<NmHdr>::new(nm);
+    field!(p, NmHdr.hwnd_from).write(h);
+    field!(p, NmHdr.id_from).write(id);
+    field!(p, NmHdr.code).write(code as u32);
     if parent == 0 {
         return 0;
     }
@@ -420,40 +626,43 @@ pub(crate) fn notify(h: u64, nm: u64, code: i32) -> u64 {
 
 /// A bare NMHDR notification.
 pub(crate) fn notify_code(h: u64, code: i32) -> u64 {
-    let mut nm = [0u8; 24];
-    notify(h, ptr::addr_of(&mut nm), code)
+    let mut nm = NmHdr::default();
+    notify(h, GuestPtr::of(&mut nm).addr(), code)
 }
 
 /// NM_CLICK and the others with an NMMOUSE: the item, its data and the
 /// point.
 pub(crate) fn notify_mouse(h: u64, code: i32, item: u64, data: u64, pt: (i32, i32), hit: u64) -> u64 {
-    let mut nm = [0u8; 56];
-    let p = ptr::addr_of(&mut nm);
-    ptr::write_u64(p + 24, item);
-    ptr::write_u64(p + 32, data);
-    ptr::write_u32(p + 40, pt.0 as u32);
-    ptr::write_u32(p + 44, pt.1 as u32);
-    ptr::write_u64(p + 48, hit);
-    notify(h, p, code)
+    let mut nm = NmMouse {
+        item_spec: item,
+        item_data: data,
+        pt: Point { x: pt.0, y: pt.1 },
+        hit_info: hit,
+        ..NmMouse::default()
+    };
+    notify(h, GuestPtr::of(&mut nm).addr(), code)
 }
 
 /// One NM_CUSTOMDRAW stage with an NMCUSTOMDRAW of `size` bytes at `nm`
-/// (the caller's larger structure begins with it).
+/// (the caller's larger structure begins with it). Field stores: the holes
+/// and the caller's tail keep what the stage before left there (D688 rule
+/// 10).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn custom_draw(h: u64, nm: u64, stage: u32, hdc: u64, r: Rect, item: u64, state: u32, lparam: u64) -> u64 {
-    ptr::write_u32(nm + 24, stage);
-    ptr::write_u64(nm + 32, hdc);
-    write_rect(nm + 40, r);
-    ptr::write_u64(nm + 56, item);
-    ptr::write_u32(nm + 64, state);
-    ptr::write_u64(nm + 72, lparam);
+    let p = GuestPtr::<NmCustomDraw>::new(nm);
+    field!(p, NmCustomDraw.draw_stage).write(stage);
+    field!(p, NmCustomDraw.hdc).write(hdc);
+    field!(p, NmCustomDraw.rc).write(to_abi(r));
+    field!(p, NmCustomDraw.item_spec).write(item);
+    field!(p, NmCustomDraw.item_state).write(state);
+    field!(p, NmCustomDraw.item_lparam).write(lparam);
     notify(h, nm, NM_CUSTOMDRAW)
 }
 
 /// Forward a notification or command from a window of the control's own
 /// (its tooltip, a band's child) to the control's parent.
 pub(crate) fn forward(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
-    let parent = get(block(h), S_PARENT);
+    let parent = common(block(h), cc::parent);
     if parent == 0 { 0 } else { im::SendMessageW(parent, m, wp, lp) }
 }
 
@@ -596,26 +805,23 @@ pub(crate) fn set_tool(tip: u64, h: u64, id: u64, r: Rect, add: bool) {
     if tip == 0 {
         return;
     }
-    let mut ti = [0u8; 72];
-    let p = ptr::addr_of(&mut ti);
-    ptr::write_u32(p, 72);
-    ptr::write_u64(p + 8, h);
-    ptr::write_u64(p + 16, id);
-    write_rect(p + 24, r);
-    ptr::write_u64(p + 48, TEXT_CALLBACK);
-    im::SendMessageW(tip, if add { TTM_ADDTOOLW } else { TTM_NEWTOOLRECTW }, 0, p);
+    let mut ti = TtToolInfoW {
+        cb_size: size_of::<TtToolInfoW>() as u32,
+        hwnd: h,
+        id,
+        rect: to_abi(r),
+        text: TEXT_CALLBACK,
+        ..TtToolInfoW::default()
+    };
+    im::SendMessageW(tip, if add { TTM_ADDTOOLW } else { TTM_NEWTOOLRECTW }, 0, GuestPtr::of(&mut ti).addr());
 }
 
 pub(crate) fn del_tool(tip: u64, h: u64, id: u64) {
     if tip == 0 {
         return;
     }
-    let mut ti = [0u8; 72];
-    let p = ptr::addr_of(&mut ti);
-    ptr::write_u32(p, 72);
-    ptr::write_u64(p + 8, h);
-    ptr::write_u64(p + 16, id);
-    im::SendMessageW(tip, TTM_DELTOOLW, 0, p);
+    let mut ti = TtToolInfoW { cb_size: size_of::<TtToolInfoW>() as u32, hwnd: h, id, ..TtToolInfoW::default() };
+    im::SendMessageW(tip, TTM_DELTOOLW, 0, GuestPtr::of(&mut ti).addr());
 }
 
 /// Hand a mouse message to the control's tooltip (TTM_RELAYEVENT's MSG).
@@ -623,13 +829,8 @@ pub(crate) fn relay(tip: u64, h: u64, m: u32, wp: u64, lp: u64) {
     if tip == 0 || !(WM_MOUSEFIRST..=WM_MOUSELAST).contains(&m) {
         return;
     }
-    let mut msg = [0u8; 48];
-    let p = ptr::addr_of(&mut msg);
-    ptr::write_u64(p, h);
-    ptr::write_u32(p + 8, m);
-    ptr::write_u64(p + 16, wp);
-    ptr::write_u64(p + 24, lp);
-    im::SendMessageW(tip, TTM_RELAYEVENT, 0, p);
+    let mut msg = Msg { hwnd: h, message: m, w_param: wp, l_param: lp, ..Msg::default() };
+    im::SendMessageW(tip, TTM_RELAYEVENT, 0, GuestPtr::of(&mut msg).addr());
 }
 
 // ------------------------------------------------------------ classes

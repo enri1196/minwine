@@ -220,7 +220,7 @@ fn draw_part(h: u64, b: u64, hdc: u64, p: u64, r: Rect, i: u32) {
         ptr::write_u64(d + 32, hdc);
         ctl::write_rect(d + 40, inner);
         ptr::write_u64(d + 56, ptr::read_u64(p + P_TEXT));
-        let parent = get(b, S_PARENT);
+        let parent = common(b, cc::parent);
         if parent != 0 {
             im::SendMessageW(parent, WM_DRAWITEM, u64::from(id), d);
         }
@@ -361,13 +361,13 @@ extern "system" fn proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             1
         }
         WM_SETFONT => {
-            set(b, S_FONT, wp);
+            set_common(b, cc::font, wp);
             if lp & 0xFFFF != 0 {
                 ctl::redraw(h);
             }
             0
         }
-        WM_GETFONT => get(b, S_FONT),
+        WM_GETFONT => common(b, cc::font),
         WM_SETTEXT => set_text(h, b, 0, lp, false),
         WM_GETTEXT => match shown_part(b, 0) {
             Some(p) if !owner_drawn(p) => ctl::put(lp, wp as i32, ptr::read_u64(p + P_TEXT), false) as u64,
