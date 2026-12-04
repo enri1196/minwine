@@ -963,6 +963,44 @@ pub mod imm {
     /// first unit (1 for a cancel or an empty result); 0 when no
     /// composition runs.
     pub const END: u64 = 23;
+
+    use crate::abi::InputContext;
+
+    crate::abi_struct! {
+        #[layout(size = 64, no_padding, plain)]
+        /// One of [`LockedImc`]'s sub-blocks (D417, D696): `dwSize` 64,
+        /// then zero. Written by runtime `imm.rs` `write_block` at the
+        /// first lock. Before: nt-layer `imm.rs` `SUB_BLOCK` (64), the size
+        /// at 0.
+        #[repr(C)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub struct ImcSubBlock {
+            pub size: u32 = 0,
+            pub _rest: [u8; 60] = 4,
+        }
+    }
+
+    impl ImcSubBlock {
+        /// A fresh sub-block: its size, the rest zero.
+        pub const FRESH: ImcSubBlock = ImcSubBlock { size: size_of::<ImcSubBlock>() as u32, _rest: [0; 60] };
+    }
+
+    crate::abi_struct! {
+        #[layout(size = 608, no_padding)]
+        /// ImmLockIMC's block (D417, D696): allocated and freed by imm32
+        /// (608 bytes of the process heap), written by the host (the
+        /// [`InputContext`] nt-layer builds, at the first lock and after
+        /// every setter; the sub-blocks at the first lock), read by the
+        /// program. `hCompStr` to `hPrivate` hold the sub-blocks'
+        /// addresses. Before: nt-layer `imm.rs` `BLOCK_SIZE` (352 + 4 *
+        /// 64), which imm32's `BLOCK_SIZE` (608) repeated.
+        #[repr(C)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub struct LockedImc {
+            pub input_context: InputContext = 0,
+            pub sub_blocks: [ImcSubBlock; 4] = 352,
+        }
+    }
 }
 
 /// [`ACCEL`] selectors (D409, D416). The ANSI forms convert in user32.

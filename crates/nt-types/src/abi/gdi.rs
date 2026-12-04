@@ -10,8 +10,8 @@
 
 crate::abi_struct! {
     #[layout(size = 92, no_padding, plain)]
-    /// `LOGFONTW` (`wingdi.h`). Today: nt-layer `imm.rs` `LOGFONT_SIZE`
-    /// (92), which imm32's `LOGFONT_SIZE` repeats. Before: user32
+    /// `LOGFONTW` (`wingdi.h`). Before: nt-layer `imm.rs` `LOGFONT_SIZE`
+    /// (92), which imm32's `LOGFONTW` repeated (D696); user32
     /// `dialog.rs` `create_font`, a `[u8; 92]` (height 0, weight 16, italic
     /// 20, charset 23, the face from 28).
     #[repr(C)]

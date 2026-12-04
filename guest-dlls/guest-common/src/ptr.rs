@@ -475,6 +475,8 @@ pod!(
     // uxtheme's buffered painting (the step 7 audit's §A units 1 and 13).
     nt_types::abi::BpPaintParams,
     nt_types::abi::BpAnimationParams,
+    // imm32's ANSI composition font (the step 7 audit's §A unit 11, D696).
+    nt_types::abi::LogFontA,
     // The CRT's public structures.
     crt::abi::Iobuf,
     crt::abi::Stat64,

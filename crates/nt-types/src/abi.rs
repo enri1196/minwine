@@ -35,6 +35,7 @@ mod console;
 mod except;
 mod file;
 mod gdi;
+mod imm;
 mod ldr;
 mod ole;
 mod plain;
@@ -72,6 +73,7 @@ pub use gdi::{
     EnumLogFontExA, EnumLogFontExW, Fixed, FontSignature, LogBrush, LogFontA, LogFontW, Mat2, NewTextMetricA,
     NewTextMetricExA, NewTextMetricExW, NewTextMetricW, TextMetricA, TextMetricW,
 };
+pub use imm::{CandidateForm, CompositionForm, InputContext};
 pub use ldr::{LdrEnumResourceEntry, LdrResourceInfo};
 pub use ole::{
     ClipData, IClassFactoryVtbl, IClientSecurityVtbl, IDataObjectVtbl, IDropSourceVtbl, IDropTargetVtbl,

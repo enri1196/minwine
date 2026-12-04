@@ -3,10 +3,11 @@
 //! messages its answers ask for.
 
 use crate::{Runtime, dispatch::lock, geometry::DESKTOP_HWND, vm::Host};
-use guest_mem::GuestMemoryExt;
-use nt_layer::imm::{self, Answer, CANDFORM_SIZE, COMPFORM_SIZE, LOGFONT_SIZE, SUB_BLOCK};
+use guest_mem::{GuestMemoryExt, GuestPtr, field};
+use nt_layer::imm::{self, Answer};
 use nt_layer::windows::Desktop;
-use nt_types::window::imm as sel;
+use nt_types::abi::{CandidateForm, CompositionForm, LogFontW, Plain, Point, Rect};
+use nt_types::window::imm::{self as sel, ImcSubBlock, LockedImc};
 use platform::video::Command as Video;
 
 type R = std::result::Result<u64, u32>;
@@ -92,11 +93,11 @@ impl<H: Host> Runtime<H> {
             sel::GET_COMP_FORM => {
                 let f = lock(&self.windows).imm.get(a[1])?.comp_form;
                 let Some(f) = f else { return Ok(0) };
-                self.mem.write(a[2], &f).map_err(|_| BAD_POINTER)?;
+                self.mem.write_pod(GuestPtr::new(a[2]), &f).map_err(|_| BAD_POINTER)?;
                 Ok(1)
             }
             sel::SET_COMP_FORM => {
-                let f = self.read_array::<COMPFORM_SIZE>(a[2])?;
+                let f = self.read_in::<CompositionForm>(a[2])?;
                 self.change(a[1], |m, h| m.set_comp_form(h, f))
             }
             sel::GET_CAND_FORM => {
@@ -104,20 +105,20 @@ impl<H: Host> Runtime<H> {
                 let c = ui.imm.get(a[1])?;
                 let Some(slot) = c.cand_forms.get(a[2] as usize) else { return Ok(1) };
                 let Some(f) = slot else { return Ok(0) };
-                self.mem.write(a[3], f).map_err(|_| BAD_POINTER)?;
+                self.mem.write_pod(GuestPtr::new(a[3]), f).map_err(|_| BAD_POINTER)?;
                 Ok(1)
             }
             sel::SET_CAND_FORM => {
-                let f = self.read_array::<CANDFORM_SIZE>(a[2])?;
+                let f = self.read_in::<CandidateForm>(a[2])?;
                 self.change(a[1], |m, h| m.set_cand_form(h, f))
             }
             sel::GET_FONT => {
                 let f = lock(&self.windows).imm.get(a[1])?.font;
-                self.mem.write(a[2], &f).map_err(|_| BAD_POINTER)?;
+                self.mem.write_pod(GuestPtr::new(a[2]), &f).map_err(|_| BAD_POINTER)?;
                 Ok(1)
             }
             sel::SET_FONT => {
-                let f = self.read_array::<LOGFONT_SIZE>(a[2])?;
+                let f = self.read_in::<LogFontW>(a[2])?;
                 self.change(a[1], |m, h| m.set_font(h, f))
             }
             sel::GET_OPEN => Ok(u64::from(lock(&self.windows).imm.get(a[1])?.open)),
@@ -140,15 +141,12 @@ impl<H: Host> Runtime<H> {
             sel::GET_STATUS => {
                 let s = lock(&self.windows).imm.get(a[1])?.status;
                 let Some((x, y)) = s else { return Ok(0) };
-                let b: Vec<u8> = x.to_le_bytes().into_iter().chain(y.to_le_bytes()).collect();
-                self.mem.write(a[2], &b).map_err(|_| BAD_POINTER)?;
+                self.mem.write_pod(GuestPtr::new(a[2]), &Point { x, y }).map_err(|_| BAD_POINTER)?;
                 Ok(1)
             }
             sel::SET_STATUS => {
-                let b = self.read_array::<8>(a[2])?;
-                let x = i32::from_le_bytes(b[..4].try_into().expect("4"));
-                let y = i32::from_le_bytes(b[4..].try_into().expect("4"));
-                self.change(a[1], |m, h| m.set_status(h, x, y))
+                let p = self.read_in::<Point>(a[2])?;
+                self.change(a[1], |m, h| m.set_status(h, p.x, p.y))
             }
             sel::GET_STRING => {
                 let answer = lock(&self.windows).imm.get(a[1])?.composition.answer(a[2] as u32);
@@ -195,9 +193,9 @@ impl<H: Host> Runtime<H> {
         }
     }
 
-    fn read_array<const N: usize>(&self, at: u64) -> std::result::Result<[u8; N], u32> {
-        let v = self.mem.read_vec(at, N).map_err(|_| BAD_POINTER)?;
-        Ok(v.try_into().expect("N bytes"))
+    /// The program's `T` at `at`, read whole.
+    fn read_in<T: Plain>(&self, at: u64) -> std::result::Result<T, u32> {
+        self.mem.read_pod(GuestPtr::new(at)).map_err(|_| BAD_POINTER)
     }
 
     /// A setter: the change, then the locked block rewritten (D417).
@@ -211,17 +209,16 @@ impl<H: Host> Runtime<H> {
     }
 
     /// The INPUTCONTEXT into the context's locked block; at the first lock
-    /// also the sub-blocks' sizes.
+    /// also the sub-blocks, one after the other (D417, D696).
     fn write_block(&self, ui: &Desktop, h: u64, fresh: bool) -> std::result::Result<(), u32> {
         let c = ui.imm.get(h)?;
-        let block = c.block;
-        self.mem.write(block, &c.input_context(block)).map_err(|_| BAD_POINTER)?;
+        let block = GuestPtr::<LockedImc>::new(c.block);
+        let ic = c.input_context(block.addr());
+        self.mem.write_pod(field!(block, LockedImc.input_context), &ic).map_err(|_| BAD_POINTER)?;
         if fresh {
+            let subs = field!(block, LockedImc.sub_blocks).cast::<ImcSubBlock>();
             for i in 0..4 {
-                let at = block + (imm::INPUT_CONTEXT_SIZE + i * SUB_BLOCK) as u64;
-                let mut sub = [0u8; SUB_BLOCK];
-                sub[..4].copy_from_slice(&(SUB_BLOCK as u32).to_le_bytes());
-                self.mem.write(at, &sub).map_err(|_| BAD_POINTER)?;
+                self.mem.write_pod(subs.add(i), &ImcSubBlock::FRESH).map_err(|_| BAD_POINTER)?;
             }
         }
         Ok(())
@@ -297,29 +294,27 @@ fn wanted_text_input(ui: &Desktop) -> Option<(u64, Option<[i32; 4]>)> {
 fn area(ui: &Desktop, f: u64, tid: u32, ctx: u64, root: u64) -> Option<[i32; 4]> {
     let c = ui.imm.get(ctx).ok();
     let caret = ui.input.state(tid).caret.filter(|k| k.hwnd == f);
-    let d = |b: &[u8], at: usize| i32::from_le_bytes(b[at..at + 4].try_into().expect("4"));
     let point_height = caret.map(|k| k.height).filter(|h| *h > 0).or_else(|| {
-        let h = c.map_or(0, |c| d(&c.font, 0).saturating_abs());
+        let h = c.map_or(0, |c| c.font.height.saturating_abs());
         (h > 0).then_some(h)
     });
-    let point = |x: i32, y: i32| [x, y, 1, point_height.unwrap_or(16)];
-    let from_cand = c.and_then(|c| c.cand_forms[0]).and_then(|b| {
-        let style = d(&b, 4) as u32;
-        if style & CFS_EXCLUDE != 0 {
-            Some([d(&b, 16), d(&b, 20), d(&b, 24) - d(&b, 16), d(&b, 28) - d(&b, 20)])
-        } else if style & CFS_CANDIDATEPOS != 0 {
-            Some(point(d(&b, 8), d(&b, 12)))
+    let point = |p: Point| [p.x, p.y, 1, point_height.unwrap_or(16)];
+    let rect = |r: Rect| [r.left, r.top, r.right - r.left, r.bottom - r.top];
+    let from_cand = c.and_then(|c| c.cand_forms[0]).and_then(|f| {
+        if f.style & CFS_EXCLUDE != 0 {
+            Some(rect(f.area))
+        } else if f.style & CFS_CANDIDATEPOS != 0 {
+            Some(point(f.current_pos))
         } else {
             None
         }
     });
     let from_comp = || {
-        c.and_then(|c| c.comp_form).and_then(|b| {
-            let style = d(&b, 0) as u32;
-            if style & CFS_RECT != 0 {
-                Some([d(&b, 12), d(&b, 16), d(&b, 20) - d(&b, 12), d(&b, 24) - d(&b, 16)])
-            } else if style & (CFS_POINT | CFS_FORCE_POSITION) != 0 {
-                Some(point(d(&b, 4), d(&b, 8)))
+        c.and_then(|c| c.comp_form).and_then(|f| {
+            if f.style & CFS_RECT != 0 {
+                Some(rect(f.area))
+            } else if f.style & (CFS_POINT | CFS_FORCE_POSITION) != 0 {
+                Some(point(f.current_pos))
             } else {
                 None
             }

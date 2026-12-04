@@ -5,7 +5,7 @@ use crate::imports::HeapBlock;
 use crate::ptr::{GuestPtr, GuestSlice};
 use crate::{SendMessageW, call};
 use core::mem::size_of;
-use nt_types::abi::LogFontW;
+use nt_types::abi::{CompositionForm, LogFontW, Point};
 use nt_types::window::{self as op, keyboard as k};
 
 /// A key-state byte as GetKeyState's SHORT: down -128, toggled 1 (run r2
@@ -445,11 +445,8 @@ pub fn ime_font(hwnd: u64, font: u64) {
 pub fn ime_caret(hwnd: u64, x: i32, y: i32) {
     use nt_types::window::imm as i;
     let Some(ctx) = context(hwnd) else { return };
-    let mut form = [0u8; 28];
-    form[..4].copy_from_slice(&CFS_POINT.to_le_bytes());
-    form[4..8].copy_from_slice(&x.to_le_bytes());
-    form[8..12].copy_from_slice(&y.to_le_bytes());
-    let (r, e) = crate::call_e(op::IMM, &[i::SET_COMP_FORM, ctx, crate::ptr::addr_of(&mut form)]);
+    let mut form = CompositionForm { style: CFS_POINT, current_pos: Point { x, y }, ..CompositionForm::default() };
+    let (r, e) = crate::call_e(op::IMM, &[i::SET_COMP_FORM, ctx, GuestPtr::of(&mut form).addr()]);
     if e == 0 && r & (1 << IMN_SETCOMPOSITIONWINDOW) != 0 {
         notify_context(ctx, IMN_SETCOMPOSITIONWINDOW);
     }

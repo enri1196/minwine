@@ -5,6 +5,10 @@
 //! guest memory; imm32 sends the messages.
 
 use std::collections::{HashMap, VecDeque};
+use std::mem::{offset_of, size_of};
+
+use nt_types::abi::{CandidateForm, CompositionForm, InputContext, LogFontW, Point};
+use nt_types::window::imm::{ImcSubBlock, LockedImc};
 
 pub type Result<T> = std::result::Result<T, u32>;
 
@@ -14,15 +18,6 @@ pub const NOT_ENOUGH_MEMORY: u32 = 8;
 /// The handle mark ("IM"): `MARK << 48 | generation << 16 | index + 1`.
 const MARK: u64 = 0x494D;
 const MAX_CONTEXTS: usize = 65535;
-
-/// INPUTCONTEXT's size on x64 and the locked block's (D417).
-pub const INPUT_CONTEXT_SIZE: usize = 352;
-pub const SUB_BLOCK: usize = 64;
-pub const BLOCK_SIZE: usize = INPUT_CONTEXT_SIZE + 4 * SUB_BLOCK;
-/// LOGFONTW, COMPOSITIONFORM and CANDIDATEFORM.
-pub const LOGFONT_SIZE: usize = 92;
-pub const COMPFORM_SIZE: usize = 28;
-pub const CANDFORM_SIZE: usize = 32;
 
 /// WM_IME_NOTIFY commands, as bits of a setter's answer (bit 0: done).
 pub mod imn {
@@ -114,9 +109,9 @@ pub struct Context {
     pub open: bool,
     pub conversion: u32,
     pub sentence: u32,
-    pub font: [u8; LOGFONT_SIZE],
-    pub comp_form: Option<[u8; COMPFORM_SIZE]>,
-    pub cand_forms: [Option<[u8; CANDFORM_SIZE]>; 4],
+    pub font: LogFontW,
+    pub comp_form: Option<CompositionForm>,
+    pub cand_forms: [Option<CandidateForm>; 4],
     pub status: Option<(i32, i32)>,
     pub init: u32,
     pub composition: Composition,
@@ -128,10 +123,9 @@ pub struct Context {
 impl Context {
     fn new(default_of: Option<u32>) -> Self {
         // r2 `imm-ictx`: font height 16, face "System".
-        let mut font = [0u8; LOGFONT_SIZE];
-        font[..4].copy_from_slice(&16i32.to_le_bytes());
-        for (i, c) in "System".encode_utf16().enumerate() {
-            font[28 + 2 * i..30 + 2 * i].copy_from_slice(&c.to_le_bytes());
+        let mut font = LogFontW { height: 16, ..LogFontW::default() };
+        for (u, c) in font.face_name.iter_mut().zip("System".encode_utf16()) {
+            *u = c;
         }
         Self {
             default_of,
@@ -150,34 +144,31 @@ impl Context {
         }
     }
 
-    /// The INPUTCONTEXT at `block` (x64 layout; D417's sub-blocks after it).
-    pub fn input_context(&self, block: u64) -> [u8; INPUT_CONTEXT_SIZE] {
-        let mut b = [0u8; INPUT_CONTEXT_SIZE];
-        let put = |b: &mut [u8; INPUT_CONTEXT_SIZE], at: usize, v: &[u8]| b[at..at + v.len()].copy_from_slice(v);
-        put(&mut b, 0, &self.window.to_le_bytes());
-        put(&mut b, 8, &u32::from(self.open).to_le_bytes());
-        let (sx, sy) = self.status.unwrap_or((0, 0));
-        put(&mut b, 12, &sx.to_le_bytes());
-        put(&mut b, 16, &sy.to_le_bytes());
-        put(&mut b, 28, &self.conversion.to_le_bytes());
-        put(&mut b, 32, &self.sentence.to_le_bytes());
-        put(&mut b, 36, &self.font);
-        if let Some(f) = &self.comp_form {
-            put(&mut b, 128, f);
+    /// The INPUTCONTEXT of the [`LockedImc`] at `block` (D417, D696):
+    /// every field not set here zero, a candidate form never set
+    /// `dwIndex` 0xFFFFFFFF, `hCompStr` to `hPrivate` the sub-blocks'
+    /// addresses.
+    pub fn input_context(&self, block: u64) -> InputContext {
+        let (x, y) = self.status.unwrap_or((0, 0));
+        let sub = |i: usize| block + (offset_of!(LockedImc, sub_blocks) + i * size_of::<ImcSubBlock>()) as u64;
+        InputContext {
+            hwnd: self.window,
+            open: u32::from(self.open),
+            status_wnd_pos: Point { x, y },
+            conversion: self.conversion,
+            sentence: self.sentence,
+            font: self.font,
+            comp_form: self.comp_form.unwrap_or_default(),
+            cand_form: self
+                .cand_forms
+                .map(|f| f.unwrap_or(CandidateForm { index: u32::MAX, ..CandidateForm::default() })),
+            comp_str: sub(0),
+            cand_info: sub(1),
+            guide_line: sub(2),
+            private: sub(3),
+            init: self.init,
+            ..InputContext::default()
         }
-        for (i, f) in self.cand_forms.iter().enumerate() {
-            let at = 156 + i * CANDFORM_SIZE;
-            match f {
-                Some(f) => put(&mut b, at, f),
-                None => put(&mut b, at, &u32::MAX.to_le_bytes()),
-            }
-        }
-        for i in 0..4 {
-            let sub = block + (INPUT_CONTEXT_SIZE + i * SUB_BLOCK) as u64;
-            put(&mut b, 288 + 8 * i, &sub.to_le_bytes());
-        }
-        put(&mut b, 336, &self.init.to_le_bytes());
-        b
     }
 }
 
@@ -395,18 +386,18 @@ impl Imm {
         Ok(Some(b))
     }
 
-    pub fn set_comp_form(&mut self, h: u64, f: [u8; COMPFORM_SIZE]) -> Result<u32> {
+    pub fn set_comp_form(&mut self, h: u64, f: CompositionForm) -> Result<u32> {
         let c = self.get_mut(h)?;
         c.comp_form = Some(f);
         c.init |= INIT_COMPFORM;
         Ok(1 | 1 << imn::SETCOMPOSITIONWINDOW)
     }
 
-    /// ImmSetCandidateWindow: the index is the form's first DWORD; 4 or
+    /// ImmSetCandidateWindow: the index is the form's `dwIndex`; 4 or
     /// more is refused (`Ok(0)`, the last error left alone).
-    pub fn set_cand_form(&mut self, h: u64, f: [u8; CANDFORM_SIZE]) -> Result<u32> {
+    pub fn set_cand_form(&mut self, h: u64, f: CandidateForm) -> Result<u32> {
         let c = self.get_mut(h)?;
-        let i = u32::from_le_bytes(f[..4].try_into().expect("4")) as usize;
+        let i = f.index as usize;
         if i >= 4 {
             return Ok(0);
         }
@@ -415,7 +406,7 @@ impl Imm {
         Ok(1 | 1 << imn::SETCANDIDATEPOS)
     }
 
-    pub fn set_font(&mut self, h: u64, f: [u8; LOGFONT_SIZE]) -> Result<u32> {
+    pub fn set_font(&mut self, h: u64, f: LogFontW) -> Result<u32> {
         self.get_mut(h)?.font = f;
         Ok(1 | 1 << imn::SETCOMPOSITIONFONT)
     }
@@ -682,7 +673,9 @@ mod tests {
         let mut m = Imm::default();
         let a = m.context_of(0x10, 1).unwrap();
         assert_eq!(m.window(a, 0x10, 1), Ok(0x10));
-        let b = m.get(a).unwrap().input_context(0x1000);
+        let ic = m.get(a).unwrap().input_context(0x1000);
+        let mut b = [0u8; 352];
+        nt_types::abi::Plain::write_to(&ic, &mut b);
         let d = |at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
         assert_eq!(u64::from_le_bytes(b[..8].try_into().unwrap()), 0x10, "hwnd=A");
         assert_eq!((d(8), d(28), d(32), d(36)), (0, 1, 8, 16), "open, conv, sent, font height");
@@ -700,13 +693,20 @@ mod tests {
         assert_eq!(m.set_open(a, true), Ok(1));
         assert_eq!(m.set_conversion(a, 9, 8), Ok(1 | 1 << 6), "r2 imm-conv-set-trace");
         assert_eq!(m.set_status(a, 7, 8), Ok(1 | 1 << 0xC));
-        let mut f = [0u8; CANDFORM_SIZE];
-        f[4] = 0x40;
+        let mut f = CandidateForm { style: 0x40, ..CandidateForm::default() };
         assert_eq!(m.set_cand_form(a, f), Ok(1 | 1 << 9));
-        f[0] = 4;
+        f.index = 4;
         assert_eq!(m.set_cand_form(a, f), Ok(0), "r2 imm-candwin-set-4");
-        assert_eq!(m.set_comp_form(a, [0; COMPFORM_SIZE]), Ok(1 | 1 << 0xB));
+        assert_eq!(m.set_comp_form(a, CompositionForm::default()), Ok(1 | 1 << 0xB));
         assert_eq!(m.get(a).unwrap().init, 0x5B, "r2 imm-ictx-after init=0x5b");
+        // D696: the INPUTCONTEXT's bytes at immdev.h's offsets.
+        let ic = m.get(a).unwrap().input_context(0x1000);
+        let mut b = [0u8; 352];
+        nt_types::abi::Plain::write_to(&ic, &mut b);
+        let d = |at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+        assert_eq!((d(8), d(12), d(16), d(28), d(32)), (1, 7, 8, 9, 8), "open, status, conversion, sentence");
+        assert_eq!((d(156), d(160), d(188), d(284), d(336)), (0, 0x40, u32::MAX, 0, 0x5B), "cand forms, init");
+        assert_eq!(u64::from_le_bytes(b[312..320].try_into().unwrap()), 0x1000 + 352 + 3 * 64, "hPrivate");
     }
 
     #[test]

@@ -7,11 +7,17 @@
 
 mod imports;
 
-use guest_common::ptr;
+use core::mem::size_of;
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr, GuestSlice};
 use imports::{self as im, HeapBlock};
 use nt_types::{
     RawCall, Sysno,
-    window::{self as op, imm as sel},
+    abi::{CandidateForm, LogFontA, LogFontW},
+    window::{
+        self as op,
+        imm::{self as sel, LockedImc},
+    },
 };
 
 guest_common::dll_entry!();
@@ -35,10 +41,6 @@ const IACE_IGNORENOCONTEXT: u32 = 0x20;
 const MODE_DEFAULT: u64 = 1;
 const MODE_CHILDREN: u64 = 2;
 const MODE_SKIP_NONE: u64 = 4;
-const BLOCK_SIZE: u64 = 608;
-const LOGFONTW: usize = 92;
-const LOGFONT_FIXED: usize = 28;
-const FACE: usize = 32;
 const SYSTEM_CP: u32 = 1252;
 const NI_COMPOSITIONSTR: u32 = 0x15;
 const CPS_COMPLETE: u32 = 0x1;
@@ -243,7 +245,8 @@ pub extern "system" fn ImmLockIMC(ctx: u64) -> u64 {
     if ctx == 0 {
         return 0;
     }
-    let Some(block) = HeapBlock::new_zeroed(BLOCK_SIZE) else { return 0 };
+    // D696: 608 bytes, the host's to write, the program's to read.
+    let Some(block) = HeapBlock::new_zeroed(size_of::<LockedImc>() as u64) else { return 0 };
     let (v, e) = bridge(sel::LOCK, &[ctx, block.addr()]);
     if e != 0 {
         return 0;
@@ -296,7 +299,7 @@ pub extern "system" fn ImmGetCandidateWindow(ctx: u64, index: u32, form: u64) ->
 
 #[unsafe(no_mangle)]
 pub extern "system" fn ImmSetCandidateWindow(ctx: u64, form: u64) -> u32 {
-    let index = if form != 0 && ctx != 0 { ptr::read_u32(form) } else { 0 };
+    let index = if form != 0 && ctx != 0 { field!(GuestPtr::new(form), CandidateForm.index).read() } else { 0 };
     setter(sel::SET_CAND_FORM, ctx, &[form], index.min(31))
 }
 
@@ -310,33 +313,65 @@ pub extern "system" fn ImmSetCompositionFontW(ctx: u64, font: u64) -> u32 {
     setter(sel::SET_FONT, ctx, &[font], 0)
 }
 
-/// LOGFONTA: LOGFONTW's fixed part, then the face in the system code page.
+/// LOGFONTA: LOGFONTW's fixed part, then each of the 32 face units as a
+/// byte of the system code page (a NUL as 0).
 #[unsafe(no_mangle)]
 pub extern "system" fn ImmGetCompositionFontA(ctx: u64, font: u64) -> u32 {
-    let mut w = [0u8; LOGFONTW];
-    let r = getter(sel::GET_FONT, &[ctx, w.as_mut_ptr() as u64]) as u32;
+    let mut w = LogFontW::default();
+    let r = getter(sel::GET_FONT, &[ctx, GuestPtr::of(&mut w).addr()]) as u32;
     if r != 0 {
-        ptr::copy(font, w.as_ptr() as u64, LOGFONT_FIXED as u64);
-        for i in 0..FACE {
-            let u = u16::from_le_bytes([w[LOGFONT_FIXED + 2 * i], w[LOGFONT_FIXED + 2 * i + 1]]);
-            ptr::write_u8(font + (LOGFONT_FIXED + i) as u64, if u == 0 { 0 } else { to_byte(u) });
+        let mut a = LogFontA {
+            height: w.height,
+            width: w.width,
+            escapement: w.escapement,
+            orientation: w.orientation,
+            weight: w.weight,
+            italic: w.italic,
+            underline: w.underline,
+            strike_out: w.strike_out,
+            char_set: w.char_set,
+            out_precision: w.out_precision,
+            clip_precision: w.clip_precision,
+            quality: w.quality,
+            pitch_and_family: w.pitch_and_family,
+            face_name: [0; 32],
+        };
+        for (b, &u) in a.face_name.iter_mut().zip(&w.face_name) {
+            *b = if u == 0 { 0 } else { to_byte(u) };
         }
+        GuestPtr::new(font).write(a);
     }
     r
 }
 
+/// LOGFONTW from the program's LOGFONTA: its fixed part, then each of the
+/// 32 face bytes as a unit (a NUL as 0).
 #[unsafe(no_mangle)]
 pub extern "system" fn ImmSetCompositionFontA(ctx: u64, font: u64) -> u32 {
-    let mut w = [0u8; LOGFONTW];
+    let mut w = LogFontW::default();
     if font != 0 {
-        ptr::copy(w.as_mut_ptr() as u64, font, LOGFONT_FIXED as u64);
-        for i in 0..FACE {
-            let b = ptr::read_u8(font + (LOGFONT_FIXED + i) as u64);
-            let u = if b == 0 { 0 } else { to_unit(b) };
-            w[LOGFONT_FIXED + 2 * i..LOGFONT_FIXED + 2 * i + 2].copy_from_slice(&u.to_le_bytes());
+        let a: LogFontA = GuestPtr::new(font).read();
+        w = LogFontW {
+            height: a.height,
+            width: a.width,
+            escapement: a.escapement,
+            orientation: a.orientation,
+            weight: a.weight,
+            italic: a.italic,
+            underline: a.underline,
+            strike_out: a.strike_out,
+            char_set: a.char_set,
+            out_precision: a.out_precision,
+            clip_precision: a.clip_precision,
+            quality: a.quality,
+            pitch_and_family: a.pitch_and_family,
+            face_name: [0; 32],
+        };
+        for (u, &b) in w.face_name.iter_mut().zip(&a.face_name) {
+            *u = if b == 0 { 0 } else { to_unit(b) };
         }
     }
-    let p = if font == 0 { 0 } else { w.as_ptr() as u64 };
+    let p = if font == 0 { 0 } else { GuestPtr::of(&mut w).addr() };
     setter(sel::SET_FONT, ctx, &[p], 0)
 }
 
@@ -399,8 +434,12 @@ pub extern "system" fn ImmGetCompositionStringA(ctx: u64, index: u32, buffer: u6
     let w = wide.addr();
     getter(sel::GET_STRING, &[ctx, u64::from(index), w, size as u64]);
     let n = units.min(u64::from(length));
-    for i in 0..n {
-        ptr::write_u8(buffer + i, to_byte(ptr::read_u16(w + 2 * i)));
+    let (src, dst) = (
+        GuestSlice::<u16>::new(GuestPtr::new(w), n as usize),
+        GuestSlice::<u8>::new(GuestPtr::new(buffer), n as usize),
+    );
+    for i in 0..n as usize {
+        dst.set(i, to_byte(src.get(i)));
     }
     ptr::set_last_error(0);
     n as i32
