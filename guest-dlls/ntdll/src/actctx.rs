@@ -11,14 +11,18 @@
 //! frees a thread's stack when it exits. A `DllMain(DLL_THREAD_ATTACH)`
 //! runs under a frame of NULL (D687), through `minwine_call_init_routine`.
 
+use alloc::boxed::Box;
+use core::mem::size_of;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
+use guest_common::field;
 use manifest::blob::{self, Blob, Found};
 use nt_types::NtStatus;
+use nt_types::abi::{ActivationContextStack, RtlActivationContextStackFrame, frame_flags};
 use nt_types::layout::{peb as p, teb as t};
 
-use crate::heap::HeapBlock;
-use crate::ptr::{self, read_u16, read_u32, read_u64, write_u32, write_u64};
+use crate::heap::{HeapBlock, ProcessHeap};
+use crate::ptr::{self, GuestPtr, read_u16, read_u32, read_u64, write_u32, write_u64};
 
 /// A context object.
 mod obj {
@@ -35,45 +39,73 @@ const ZOMBIE: u32 = 1;
 /// The process and system defaults: never freed.
 const STATIC: u32 = 2;
 
-/// The activation stack (`ACTIVATION_CONTEXT_STACK`'s fields that run r1
-/// showed) and a frame.
-mod st {
-    pub const ACTIVE: u64 = 0;
-    pub const FLAGS: u64 = 0x18;
-    pub const NEXT_SEQ: u64 = 0x1C;
-    pub const ID: u64 = 0x20;
-    pub const SIZE: u64 = 0x28;
+/// minwine's frame block (D689 §1): Windows' `RTL_ACTIVATION_CONTEXT_STACK_FRAME`
+/// (D683 item 8), which a program reaches through
+/// `TEB.ActivationContextStackPointer`, then the cookie the push returned
+/// for it, at 0x18 where Windows keeps the frame's cookie too (D684). A
+/// `Box<Frame, ProcessHeap>` while it is off a stack ([`OwnedFrame`]); its
+/// address while it is on one ([`FramePtr`]).
+#[repr(C)]
+#[derive(Default)]
+pub(crate) struct Frame {
+    frame: RtlActivationContextStackFrame,
+    cookie: u64,
 }
-/// A frame: Windows' `RTL_ACTIVATION_CONTEXT_STACK_FRAME` (phnt `ntsxs.h`:
-/// `Previous`, `ActivationContext`, `ULONG Flags`; 0x18 bytes), which a
-/// program reaches through `TEB.ActivationContextStackPointer`, then
-/// minwine's cookie after it (D683), at 0x18 where Windows keeps the
-/// frame's cookie too (D684).
-mod fr {
-    pub const PREV: u64 = 0;
-    pub const CTX: u64 = 8;
-    pub const FLAGS: u64 = 0x10;
-    /// What Windows writes in `Flags` of each frame `ActivateActCtx` pushes:
-    /// 0x28 in both frames of native run r4 (D684). 0x8 is phnt's
-    /// `RTL_ACTIVATION_CONTEXT_STACK_FRAME_FLAG_HEAP_ALLOCATED`; phnt names
-    /// no 0x20.
-    pub const PUSHED: u32 = 0x28;
-    /// phnt's `RTL_ACTIVATION_CONTEXT_STACK_FRAME_FLAG_RELEASE_ON_DEACTIVATION`
-    /// (0x1) and `_NO_DEACTIVATE` (0x2): Windows' `Flags` of a new thread's
-    /// inherited frame is 0x2B (native run r5, D686), the frame that owns
-    /// its creator's reference (D685). minwine reads 0x1 as "owns its
-    /// reference"; 0x2 is written as observed and gives no behaviour.
-    pub const RELEASE_ON_DEACTIVATION: u32 = 0x1;
-    pub const NO_DEACTIVATE: u32 = 0x2;
-    /// Windows' `Flags` of the frame of NULL on top while a DLL's
-    /// `DllMain(DLL_THREAD_ATTACH)` runs (native run r6, D687). phnt names
-    /// no 0x20 bit; written as observed, it gives no behaviour.
-    pub const INIT_ROUTINE: u32 = 0x20;
-    /// Windows' frame ends here.
-    pub const HEADER: u64 = 0x18;
-    /// minwine's: the cookie `push` returned for this frame.
-    pub const COOKIE: u64 = HEADER;
-    pub const SIZE: u64 = HEADER + 8;
+
+nt_types::assert_layout!(Frame, size = 0x20, no_padding, { frame: 0, cookie: 0x18 });
+
+/// A frame on a stack, by address. A program can read and write it through
+/// the TEB, so it is reached through `GuestPtr` projections only, never a
+/// Rust reference (D688 rule 1, D689 §2).
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct FramePtr(GuestPtr<Frame>);
+
+impl FramePtr {
+    fn new(addr: u64) -> FramePtr {
+        FramePtr(GuestPtr::new(addr))
+    }
+
+    fn addr(self) -> u64 {
+        self.0.addr()
+    }
+
+    fn header(self) -> GuestPtr<RtlActivationContextStackFrame> {
+        field!(self.0, Frame.frame)
+    }
+
+    /// `Previous`: the frame below, 0 for none.
+    fn previous(self) -> u64 {
+        field!(self.header(), RtlActivationContextStackFrame.previous).read()
+    }
+
+    /// `ActivationContext`: 0 for a frame of NULL.
+    fn context(self) -> u64 {
+        field!(self.header(), RtlActivationContextStackFrame.activation_context).read()
+    }
+
+    fn flags(self) -> u32 {
+        field!(self.header(), RtlActivationContextStackFrame.flags).read()
+    }
+
+    fn cookie(self) -> u64 {
+        field!(self.0, Frame.cookie).read()
+    }
+}
+
+/// A frame off its stack, owned: dropping it releases the context when the
+/// frame owns its reference (`Flags` has `RELEASE_ON_DEACTIVATION`, D685,
+/// D686), then frees the block.
+struct OwnedFrame(Box<Frame, ProcessHeap>);
+
+impl Drop for OwnedFrame {
+    fn drop(&mut self) {
+        // Read through the frame's address, as on the stack: a program may
+        // still hold it.
+        let f = FramePtr::new(core::ptr::addr_of!(*self.0) as u64);
+        if f.flags() & frame_flags::RELEASE_ON_DEACTIVATION != 0 {
+            release(f.context());
+        }
+    }
 }
 
 /// `RTL_ACTIVATE_ACTIVATION_CONTEXT_EX_FLAG_RELEASE_ON_STACK_DEALLOCATION`.
@@ -239,152 +271,246 @@ fn release(h: u64) {
 
 // ------------------------------------------------------------ the stack
 
-/// The stack of the thread whose TEB is `teb`, made on first use. Its
-/// `Flags` is 2 when the thread makes its own; 0 when another thread makes
-/// it for a new thread's inherited frame (native run r5, D686). What 2
-/// means is not known.
-fn stack(teb: u64) -> u64 {
-    let slot = teb + t::ACTIVATION_CONTEXT_STACK_POINTER as u64;
-    let s = read_u64(slot);
-    if s != 0 {
-        return s;
-    }
-    let Some(stack) = HeapBlock::new_zeroed(st::SIZE) else { return 0 };
-    let s = stack.addr();
-    write_u32(s + st::FLAGS, if teb == ptr::teb() { 2 } else { 0 });
-    write_u32(s + st::NEXT_SEQ, 1);
-    write_u32(s + st::ID, NEXT_STACK.fetch_add(1, Ordering::Relaxed) & 0x0FFF_FFFF);
-    // The thread's (its TEB's) from now on.
-    write_u64(slot, stack.into_raw());
-    s
-}
+/// A thread's activation stack (`ACTIVATION_CONTEXT_STACK`), by address: a
+/// process-heap block the TEB names, which a program can read and write, so
+/// it is reached through `GuestPtr` projections only (D688 rule 1).
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Stack(GuestPtr<ActivationContextStack>);
 
-fn cookie_high(s: u64) -> u64 {
-    (0x1000_0000 | read_u32(s + st::ID) as u64) << 32
-}
-
-/// The top frame, 0 without one.
-fn top() -> u64 {
-    let s = read_u64(ptr::teb() + t::ACTIVATION_CONTEXT_STACK_POINTER as u64);
-    if s == 0 { 0 } else { read_u64(s + st::ACTIVE) }
-}
-
-/// The context of the top frame: `None` without a frame, `Some(0)` for a
-/// frame of NULL.
-fn active() -> Option<u64> {
-    let f = top();
-    (f != 0).then(|| read_u64(f + fr::CTX))
-}
-
-/// Push a frame for `h` (0 allowed) on the stack of the thread whose TEB
-/// is `teb`; its cookie, from that stack. With `owns`, the frame takes over
-/// a reference to `h` and releases it when it goes (D685).
-pub(crate) fn push(teb: u64, h: u64, owns: bool) -> Option<u64> {
-    let s = stack(teb);
-    if s == 0 {
-        return None;
+impl Stack {
+    /// `TEB.ActivationContextStackPointer` of the thread whose TEB is `teb`.
+    fn slot(teb: u64) -> GuestPtr<u64> {
+        GuestPtr::new(teb + t::ACTIVATION_CONTEXT_STACK_POINTER as u64)
     }
-    let frame = HeapBlock::new(fr::SIZE)?;
-    let f = frame.addr();
-    let seq = read_u32(s + st::NEXT_SEQ);
-    write_u32(s + st::NEXT_SEQ, seq.wrapping_add(1));
-    let cookie = cookie_high(s) | seq as u64;
-    write_u64(f + fr::PREV, read_u64(s + st::ACTIVE));
-    write_u64(f + fr::CTX, h);
-    let flags = if owns { fr::PUSHED | fr::RELEASE_ON_DEACTIVATION | fr::NO_DEACTIVATE } else { fr::PUSHED };
-    write_u32(f + fr::FLAGS, flags);
-    write_u32(f + fr::FLAGS + 4, 0);
-    write_u64(f + fr::COOKIE, cookie);
-    // The stack's until `pop`.
-    write_u64(s + st::ACTIVE, frame.into_raw());
-    Some(cookie)
-}
 
-/// Pop the frame of `cookie`: `Ok` when popped or ignorable, otherwise the
-/// status Windows raises (run r2).
-pub(crate) fn pop(cookie: u64) -> Result<(), u32> {
-    if cookie == 0 {
-        return Ok(());
+    /// The stack of the thread whose TEB is `teb`, if it has one.
+    fn of(teb: u64) -> Option<Stack> {
+        let s = Stack::slot(teb).read();
+        (s != 0).then(|| Stack(GuestPtr::new(s)))
     }
-    let s = read_u64(ptr::teb() + t::ACTIVATION_CONTEXT_STACK_POINTER as u64);
-    if s == 0 {
-        return Err(NtStatus::INVALID_PARAMETER.to_raw());
+
+    /// The calling thread's stack, if it has one.
+    fn current() -> Option<Stack> {
+        Stack::of(ptr::teb())
     }
-    let f = read_u64(s + st::ACTIVE);
-    if f != 0 && read_u64(f + fr::COOKIE) == cookie {
-        write_u64(s + st::ACTIVE, read_u64(f + fr::PREV));
-        free_frame(f);
-        return Ok(());
+
+    /// The stack of the thread whose TEB is `teb`, made on first use. Its
+    /// `Flags` is 2 when the thread makes its own; 0 when another thread
+    /// makes it for a new thread's inherited frame (native run r5, D686).
+    /// What 2 means is not known.
+    fn get_or_make(teb: u64) -> Option<Stack> {
+        if let Some(s) = Stack::of(teb) {
+            return Some(s);
+        }
+        let block = HeapBlock::new_zeroed(size_of::<ActivationContextStack>() as u64)?;
+        let s = Stack(GuestPtr::new(block.addr()));
+        s.0.write(ActivationContextStack {
+            flags: if teb == ptr::teb() { 2 } else { 0 },
+            next_cookie_sequence_number: 1,
+            stack_id: NEXT_STACK.fetch_add(1, Ordering::Relaxed) & 0x0FFF_FFFF,
+            ..Default::default()
+        });
+        // The thread's (its TEB's) from now on, until `free`.
+        Stack::slot(teb).write(block.into_raw());
+        Some(s)
     }
-    let mut g = if f == 0 { 0 } else { read_u64(f + fr::PREV) };
-    while g != 0 {
-        if read_u64(g + fr::COOKIE) == cookie {
+
+    fn active_field(self) -> GuestPtr<u64> {
+        field!(self.0, ActivationContextStack.active_frame)
+    }
+
+    /// `ActiveFrame` as it is, NULL included.
+    fn active_frame(self) -> FramePtr {
+        FramePtr::new(self.active_field().read())
+    }
+
+    /// The top frame, if any.
+    fn top(self) -> Option<FramePtr> {
+        let f = self.active_frame();
+        (f.addr() != 0).then_some(f)
+    }
+
+    /// The frames from the top down, following `Previous`.
+    fn frames(self) -> impl Iterator<Item = FramePtr> {
+        core::iter::successors(self.top(), |f| {
+            let p = f.previous();
+            (p != 0).then(|| FramePtr::new(p))
+        })
+    }
+
+    /// The context of the calling thread's top frame: `None` without a
+    /// frame, `Some(0)` for a frame of NULL.
+    fn active() -> Option<u64> {
+        Stack::current().and_then(Stack::top).map(FramePtr::context)
+    }
+
+    /// The high half of every cookie this stack issues.
+    fn cookie_high(self) -> u64 {
+        (0x1000_0000 | field!(self.0, ActivationContextStack.stack_id).read() as u64) << 32
+    }
+
+    /// Push a frame for `h` (0 allowed) with `flags`; its cookie, from this
+    /// stack's sequence. With `RELEASE_ON_DEACTIVATION` in `flags` the frame
+    /// takes over a reference to `h` and releases it when it goes (D685).
+    fn push(self, h: u64, flags: u32) -> Option<u64> {
+        let mut frame = guest_common::try_box!(Frame::default(), ProcessHeap::new()).ok()?;
+        let next = field!(self.0, ActivationContextStack.next_cookie_sequence_number);
+        let seq = next.read();
+        next.write(seq.wrapping_add(1));
+        let cookie = self.cookie_high() | seq as u64;
+        // The frame is this function's alone until `link` publishes it.
+        *frame = Frame {
+            frame: RtlActivationContextStackFrame {
+                previous: self.active_field().read(),
+                activation_context: h,
+                flags,
+                _pad: 0,
+            },
+            cookie,
+        };
+        self.link(frame);
+        Some(cookie)
+    }
+
+    /// Put `frame` on top: the stack's until it is taken off.
+    fn link(self, frame: Box<Frame, ProcessHeap>) -> FramePtr {
+        let f = FramePtr::new(Box::into_raw_with_allocator(frame).0 as u64);
+        self.active_field().write(f.addr());
+        f
+    }
+
+    /// Take frame `f` off the top (`ActiveFrame` becomes its `Previous`)
+    /// and own it again.
+    fn unlink(self, f: FramePtr) -> OwnedFrame {
+        self.active_field().write(f.previous());
+        Stack::take(f)
+    }
+
+    /// Own frame `f` again: a frame this stack's code linked, found by
+    /// walking a stack from its `ActiveFrame` (D689's first `unsafe` site,
+    /// `ptr::frame_from_raw`). The only place a frame goes back in its box.
+    fn take(f: FramePtr) -> OwnedFrame {
+        OwnedFrame(ptr::frame_from_raw(f.addr()))
+    }
+
+    /// Pop the calling thread's frame of `cookie`: `Ok` when popped or
+    /// ignorable, otherwise the status Windows raises (run r2).
+    fn pop_cookie(cookie: u64) -> Result<(), u32> {
+        if cookie == 0 {
+            return Ok(());
+        }
+        let Some(s) = Stack::current() else { return Err(NtStatus::INVALID_PARAMETER.to_raw()) };
+        if let Some(f) = s.top()
+            && f.cookie() == cookie
+        {
+            drop(s.unlink(f));
+            return Ok(());
+        }
+        if s.frames().skip(1).any(|g| g.cookie() == cookie) {
             return Err(STATUS_SXS_EARLY_DEACTIVATION);
         }
-        g = read_u64(g + fr::PREV);
+        // Issued by this stack and gone already: nothing to do.
+        let seq = cookie as u32;
+        let next = field!(s.0, ActivationContextStack.next_cookie_sequence_number).read();
+        if cookie & !0xFFFF_FFFF == s.cookie_high() && seq != 0 && seq < next {
+            return Ok(());
+        }
+        Err(NtStatus::INVALID_PARAMETER.to_raw())
     }
-    // Issued by this stack and gone already: nothing to do.
-    let seq = cookie as u32;
-    if cookie & !0xFFFF_FFFF == cookie_high(s) && seq != 0 && seq < read_u32(s + st::NEXT_SEQ) {
-        return Ok(());
-    }
-    Err(NtStatus::INVALID_PARAMETER.to_raw())
-}
 
-/// Free a frame that is off its stack, releasing the reference it owns.
-fn free_frame(f: u64) {
-    if read_u32(f + fr::FLAGS) & fr::RELEASE_ON_DEACTIVATION != 0 {
-        release(read_u64(f + fr::CTX));
-    }
-    drop(HeapBlock::from_raw(f));
-}
-
-/// Push the frame a `DllMain(DLL_THREAD_ATTACH)` runs under (native run r6,
-/// D687) on the calling thread's stack: context NULL, `Flags` 0x20, cookie
-/// word 0 (no cookie can pop it), no reference, and no cookie sequence
-/// taken. Only on a thread that has a stack already (D687: a thread with
-/// none is not observed and keeps minwine's call without a frame). The
-/// stack and the frame, or `None` when nothing was pushed.
-fn push_init_frame() -> Option<(u64, u64)> {
-    let s = read_u64(ptr::teb() + t::ACTIVATION_CONTEXT_STACK_POINTER as u64);
-    if s == 0 {
-        return None;
-    }
-    let frame = HeapBlock::new(fr::SIZE)?;
-    let f = frame.addr();
-    write_u64(f + fr::PREV, read_u64(s + st::ACTIVE));
-    write_u64(f + fr::CTX, 0);
-    write_u32(f + fr::FLAGS, fr::INIT_ROUTINE);
-    write_u32(f + fr::FLAGS + 4, 0);
-    write_u64(f + fr::COOKIE, 0);
-    // The stack's until `pop_init_frame` (or the stack's end).
-    write_u64(s + st::ACTIVE, frame.into_raw());
-    Some((s, f))
-}
-
-/// Take frame `f` that `push_init_frame` put on stack `s` off it, by
-/// identity, with any frame the routine left above it (D687: popped,
-/// releasing what they own, without raising). Nothing when the thread's
-/// stack is no longer `s` or `f` is no longer on it: the routine freed
-/// the stack, and the frame with it.
-fn pop_init_frame(s: u64, f: u64) {
-    if read_u64(ptr::teb() + t::ACTIVATION_CONTEXT_STACK_POINTER as u64) != s {
-        return;
-    }
-    let mut g = read_u64(s + st::ACTIVE);
-    while g != 0 && g != f {
-        g = read_u64(g + fr::PREV);
-    }
-    if g == 0 {
-        return;
-    }
-    loop {
-        let top = read_u64(s + st::ACTIVE);
-        write_u64(s + st::ACTIVE, read_u64(top + fr::PREV));
-        free_frame(top);
-        if top == f {
+    /// Take frame `f` off this stack, by identity, with any frame above it
+    /// (D687: popped, releasing what they own, without raising). Nothing
+    /// when this is no longer the calling thread's stack or `f` is no longer
+    /// on it: the thread freed the stack, and the frame with it.
+    fn pop_through(self, f: FramePtr) {
+        if Stack::current() != Some(self) || !self.frames().any(|g| g == f) {
             return;
         }
+        loop {
+            let top = self.active_frame();
+            drop(self.unlink(top));
+            if top == f {
+                return;
+            }
+        }
+    }
+
+    /// Free this stack, which its TEB no longer names, and every frame
+    /// still on it, releasing the references frames own (D685).
+    fn free(self) {
+        let mut f = self.active_frame();
+        while f.addr() != 0 {
+            let prev = f.previous();
+            drop(Stack::take(f));
+            f = FramePtr::new(prev);
+        }
+        drop(HeapBlock::from_raw(self.0.addr()));
+    }
+}
+
+/// Push a frame for `h` (0 allowed) on the stack of the thread whose TEB is
+/// `teb`, made if need be; its cookie. With `owns`, the frame takes over a
+/// reference to `h` (D685) and has `Flags` 0x2B (D686), otherwise 0x28
+/// (D684).
+fn push(teb: u64, h: u64, owns: bool) -> Option<u64> {
+    let flags = if owns { frame_flags::OBSERVED_INHERITED } else { frame_flags::OBSERVED_PUSHED };
+    Stack::get_or_make(teb)?.push(h, flags)
+}
+
+/// The frame a thread-pool callback runs under: the context its work item
+/// was queued with, pushed on the calling thread's stack, popped by cookie
+/// when the guard goes, ignoring the result (`pool.rs` `run`, as before).
+pub(crate) struct PoolActivation {
+    cookie: u64,
+}
+
+impl PoolActivation {
+    /// `None` when nothing could be pushed.
+    pub(crate) fn push(h: u64) -> Option<PoolActivation> {
+        push(ptr::teb(), h, false).map(|cookie| PoolActivation { cookie })
+    }
+}
+
+impl Drop for PoolActivation {
+    fn drop(&mut self) {
+        let _ = Stack::pop_cookie(self.cookie);
+    }
+}
+
+/// The frame a `DllMain(DLL_THREAD_ATTACH)` runs under (native run r6,
+/// D687), on the calling thread's stack: context NULL, `Flags` 0x20,
+/// cookie word 0 (no cookie can pop it), no reference, and no cookie
+/// sequence taken. Dropping it takes it off by identity
+/// ([`Stack::pop_through`]).
+struct InitFrame {
+    stack: Stack,
+    frame: FramePtr,
+}
+
+impl InitFrame {
+    /// Only on a thread that has a stack already (D687: a thread with none
+    /// is not observed and keeps minwine's call without a frame); `None`
+    /// when nothing was pushed.
+    fn push() -> Option<InitFrame> {
+        let stack = Stack::current()?;
+        let mut frame = guest_common::try_box!(Frame::default(), ProcessHeap::new()).ok()?;
+        // The frame is this function's alone until `link` publishes it.
+        *frame = Frame {
+            frame: RtlActivationContextStackFrame {
+                previous: stack.active_field().read(),
+                activation_context: 0,
+                flags: frame_flags::OBSERVED_INIT_ROUTINE,
+                _pad: 0,
+            },
+            cookie: 0,
+        };
+        Some(InitFrame { stack, frame: stack.link(frame) })
+    }
+}
+
+impl Drop for InitFrame {
+    fn drop(&mut self) {
+        self.stack.pop_through(self.frame);
     }
 }
 
@@ -395,11 +521,9 @@ fn pop_init_frame(s: u64, f: u64) {
 /// `BOOL WINAPI (HINSTANCE, DWORD, LPVOID)`, the frame popped; its `BOOL`.
 #[unsafe(no_mangle)]
 pub extern "system" fn minwine_call_init_routine(entry: u64, base: u64, reason: u32, reserved: u64) -> u32 {
-    let frame = push_init_frame();
+    let frame = InitFrame::push();
     let ok = ptr::GuestFn::<extern "system" fn(u64, u32, u64) -> u32>::new(entry).call((base, reason, reserved));
-    if let Some((s, f)) = frame {
-        pop_init_frame(s, f);
-    }
+    drop(frame);
     ok
 }
 
@@ -496,26 +620,16 @@ pub extern "system" fn RtlActivateActivationContextEx(flags: u32, teb: u64, h: u
 /// references frames own (D685). `RtlExitUserThread` calls it.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlFreeThreadActivationContextStack() {
-    let slot = ptr::teb() + t::ACTIVATION_CONTEXT_STACK_POINTER as u64;
-    let s = read_u64(slot);
-    if s == 0 {
-        return;
-    }
-    write_u64(slot, 0);
-    let mut f = read_u64(s + st::ACTIVE);
-    while f != 0 {
-        let prev = read_u64(f + fr::PREV);
-        free_frame(f);
-        f = prev;
-    }
-    drop(HeapBlock::from_raw(s));
+    let Some(s) = Stack::current() else { return };
+    Stack::slot(ptr::teb()).write(0);
+    s.free();
 }
 
 /// `VOID RtlDeactivateActivationContext(ULONG Flags, ULONG_PTR Cookie)`:
 /// raises on an earlier frame's or an unknown cookie (D315).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlDeactivateActivationContext(_flags: u32, cookie: u64) {
-    if let Err(s) = pop(cookie) {
+    if let Err(s) = Stack::pop_cookie(cookie) {
         crate::except::RtlRaiseStatus(s);
     }
 }
@@ -527,7 +641,7 @@ pub extern "system" fn RtlGetActiveActivationContext(out: u64) -> u32 {
     if out == 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
-    let h = active().unwrap_or(0);
+    let h = Stack::active().unwrap_or(0);
     add_ref(h);
     write_u64(out, h);
     NtStatus::SUCCESS.to_raw()
@@ -540,7 +654,7 @@ fn resolve(flags: u32, h: u64) -> Result<u64, u32> {
         return Err(NtStatus::INVALID_PARAMETER.to_raw());
     }
     if flags & QUERY_USE_ACTIVE != 0 {
-        return Ok(match active() {
+        return Ok(match Stack::active() {
             Some(c) if c != 0 => c,
             _ => process_obj(),
         });
@@ -745,7 +859,7 @@ fn search<R>(
 ) -> Option<R> {
     let process = process_obj();
     let system = SYSTEM.load(Ordering::Acquire);
-    let order: [u64; 3] = match active() {
+    let order: [u64; 3] = match Stack::active() {
         Some(0) => [system, 0, 0],
         Some(c) => [c, process, system],
         None => [process, system, 0],

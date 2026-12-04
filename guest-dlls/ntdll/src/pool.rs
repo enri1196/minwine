@@ -483,7 +483,7 @@ fn run(o: u64, n: u64) {
     let (cb, ctx) = (read_u64(o + obj::CALLBACK), read_u64(o + obj::CONTEXT));
     let arg = read_u64(n + node::ARG);
     let actctx = read_u64(o + obj::ACTCTX);
-    let cookie = if actctx != 0 { crate::actctx::push(crate::ptr::teb(), actctx, false) } else { None };
+    let activation = if actctx != 0 { crate::actctx::PoolActivation::push(actctx) } else { None };
     match load_u32(o + obj::KIND) {
         SIMPLE => {
             call2(cb, i, ctx);
@@ -507,9 +507,8 @@ fn run(o: u64, n: u64) {
     if fin != 0 {
         call2(fin, i, ctx);
     }
-    if let Some(c) = cookie {
-        let _ = crate::actctx::pop(c);
-    }
+    // Popped by cookie, the result ignored (`PoolActivation`).
+    drop(activation);
     let e = read_u64(i + inst::EVENT);
     if e != 0 {
         stubs::NtSetEvent(e, 0);

@@ -7,7 +7,11 @@
 
 pub use guest_common::ptr::*;
 
+use alloc::boxed::Box;
 use rtl::unwind::Context;
+
+use crate::actctx::Frame;
+use crate::heap::ProcessHeap;
 
 unsafe extern "system" {
     fn RtlCaptureContext(context: *mut Context);
@@ -92,4 +96,17 @@ pub fn read_context(addr: u64) -> Context {
 /// Write `c` to the `CONTEXT` at `addr`.
 pub fn write_context(addr: u64, c: &Context) {
     copy(addr, c.bytes.as_ptr() as u64, c.bytes.len() as u64);
+}
+
+/// The activation frame at `addr` back in the box it left (D689's first
+/// `unsafe` site): only `actctx::Stack::take`, with a frame it found by
+/// walking a thread's activation stack from its `ActiveFrame`.
+pub(crate) fn frame_from_raw(addr: u64) -> Box<Frame, ProcessHeap> {
+    // SAFETY: every frame on an activation stack is one `actctx::Stack::link`
+    // put there with `Box::into_raw_with_allocator` of a
+    // `Box<Frame, ProcessHeap>`, and the caller takes it off (or frees the
+    // stack it is on) before this call, so this is the only box over it.
+    // A program that writes a foreign address into the stack breaks this,
+    // as it breaks Windows' own heap frames.
+    unsafe { Box::from_raw_in(addr as *mut Frame, ProcessHeap::new()) }
 }

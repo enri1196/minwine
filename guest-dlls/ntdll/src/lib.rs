@@ -32,6 +32,8 @@
 #![no_std]
 #![allow(non_snake_case)]
 
+extern crate alloc;
+
 pub mod actctx;
 pub mod convert;
 pub mod critsec;
@@ -64,6 +66,10 @@ pub mod xstate;
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
 
 guest_common::dll_entry!(dll_main);
+
+// Every allocation names its allocator (D682 item 3): the activation
+// frames' `Box<_, ProcessHeap>` (D689).
+guest_common::explicit_allocators_only!();
 
 /// `DLL_PROCESS_ATTACH`.
 const DLL_PROCESS_ATTACH: u32 = 1;
