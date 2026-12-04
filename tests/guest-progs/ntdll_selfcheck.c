@@ -135,6 +135,13 @@ static void recursion_count(void) {
     RtlEnterCriticalSection(cs);
     RtlEnterCriticalSection(cs);
     expect("RtlGetCriticalSectionRecursionCount held", RtlGetCriticalSectionRecursionCount(cs) == 2);
+    // RTL_CRITICAL_SECTION (winnt.h, x64) as the program reads it:
+    // RecursionCount (LONG) at 12 and OwningThread (HANDLE) at 16, which
+    // holds the owner's TEB.ClientId.UniqueThread (0x48). The SDK's layout;
+    // the thread id in OwningThread is Wine's and ReactOS's reading of the
+    // field, not observed on a native run.
+    expect("RTL_CRITICAL_SECTION.RecursionCount held", ((u32 *)cs)[3] == 2);
+    expect("RTL_CRITICAL_SECTION.OwningThread held", cs[2] == *(u64 *)(teb() + 0x48));
     RtlLeaveCriticalSection(cs);
     RtlLeaveCriticalSection(cs);
     expect("RtlGetCriticalSectionRecursionCount released", RtlGetCriticalSectionRecursionCount(cs) == 0);

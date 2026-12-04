@@ -1,25 +1,22 @@
 //! `std::_Lockit` (`yvals.h`): the library's nested locks (D169). Eight
 //! recursive locks, one per kind, initialized at process attach.
 
-use core::sync::atomic::AtomicU64;
-
 use guest_common::ptr::{read_u32, write_u32};
+use guest_common::sync::CriticalSectionStorage;
 use nt_types::NtStatus;
 
 use crate::imports;
 
 const KINDS: usize = 8;
-/// `RTL_CRITICAL_SECTION` is 40 bytes.
-const CS_QWORDS: usize = 5;
 
-static LOCKS: [AtomicU64; KINDS * CS_QWORDS] = [const { AtomicU64::new(0) }; KINDS * CS_QWORDS];
+static LOCKS: [CriticalSectionStorage; KINDS] = [const { CriticalSectionStorage::new() }; KINDS];
 
 fn lock_addr(kind: u32) -> u64 {
     if kind as usize >= KINDS {
         // D169: a kind outside 0 to 7 is not implemented.
         guest_common::rt::fail_fast(NtStatus::NOT_IMPLEMENTED);
     }
-    LOCKS.as_ptr() as u64 + (kind as u64) * (CS_QWORDS as u64 * 8)
+    LOCKS[kind as usize].addr()
 }
 
 /// Initialize the locks (process attach).

@@ -34,6 +34,7 @@
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::ptr;
+use guest_common::sync::CriticalSectionStorage;
 
 use crate::errno::{self, EINVAL, ENOMEM};
 use crate::heap;
@@ -82,8 +83,8 @@ const CHARBUF_SIZE: u32 = 2;
 #[unsafe(no_mangle)]
 pub static _iob: [AtomicU64; 18] = [const { AtomicU64::new(0) }; 18];
 
-/// `CRITICAL_SECTION` (40 bytes) of each `_iob` stream.
-static STD_LOCKS: [[AtomicU64; 5]; 3] = [const { [const { AtomicU64::new(0) }; 5] }; 3];
+/// `CRITICAL_SECTION` of each `_iob` stream.
+static STD_LOCKS: [CriticalSectionStorage; 3] = [const { CriticalSectionStorage::new() }; 3];
 /// A heap stream's block: its lock, then (at this offset) its `FILE`.
 const STATE: u64 = 48;
 
@@ -91,7 +92,7 @@ const STATE: u64 = 48;
 /// entry) and its capacity, under `LIST_LOCK`.
 static LIST: AtomicU64 = AtomicU64::new(0);
 static LIST_CAPACITY: AtomicU64 = AtomicU64::new(0);
-static LIST_LOCK: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+static LIST_LOCK: CriticalSectionStorage = CriticalSectionStorage::new();
 
 const R: Ordering = Ordering::Relaxed;
 
@@ -109,11 +110,7 @@ pub struct Stream(u64);
 
 impl Stream {
     fn lock_addr(self) -> u64 {
-        if is_std(self.0) {
-            STD_LOCKS[((self.0 - iob()) / field::SIZE) as usize].as_ptr() as u64
-        } else {
-            self.0 - STATE
-        }
+        if is_std(self.0) { STD_LOCKS[((self.0 - iob()) / field::SIZE) as usize].addr() } else { self.0 - STATE }
     }
     pub fn lock(self) {
         RtlEnterCriticalSection(self.lock_addr());
@@ -494,27 +491,27 @@ pub fn with<T>(file: u64, fail: T, f: impl FnOnce(Stream) -> T) -> T {
 /// locks and the standard streams (read for stdin, write for stdout and
 /// stderr, no buffer yet).
 pub fn init() {
-    RtlInitializeCriticalSection(LIST_LOCK.as_ptr() as u64);
+    RtlInitializeCriticalSection(LIST_LOCK.addr());
     for (i, lock) in STD_LOCKS.iter().enumerate() {
-        RtlInitializeCriticalSection(lock.as_ptr() as u64);
+        RtlInitializeCriticalSection(lock.addr());
         Stream(iob() + i as u64 * field::SIZE).open_as(i as i32, if i == 0 { IOREAD } else { IOWRT });
     }
 }
 
 /// Undo [`init`] when a later part of the attach fails.
 pub fn rollback() {
-    RtlDeleteCriticalSection(LIST_LOCK.as_ptr() as u64);
+    RtlDeleteCriticalSection(LIST_LOCK.addr());
     for lock in &STD_LOCKS {
-        RtlDeleteCriticalSection(lock.as_ptr() as u64);
+        RtlDeleteCriticalSection(lock.addr());
     }
 }
 
 fn list_lock() {
-    RtlEnterCriticalSection(LIST_LOCK.as_ptr() as u64);
+    RtlEnterCriticalSection(LIST_LOCK.addr());
 }
 
 fn list_unlock() {
-    RtlLeaveCriticalSection(LIST_LOCK.as_ptr() as u64);
+    RtlLeaveCriticalSection(LIST_LOCK.addr());
 }
 
 /// Add `file` to the list of open heap streams; false if it cannot grow.
@@ -581,7 +578,7 @@ fn flush_streams(detaching: bool) -> bool {
     };
     (0..3).for_each(|i| one(iob() + i * field::SIZE));
     if detaching {
-        if RtlTryEnterCriticalSection(LIST_LOCK.as_ptr() as u64) == 0 {
+        if RtlTryEnterCriticalSection(LIST_LOCK.addr()) == 0 {
             return ok;
         }
     } else {

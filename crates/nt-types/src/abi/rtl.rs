@@ -1,7 +1,8 @@
 //! The run-time library structures ntdll fills in or reads for a program
 //! (`winnt.h` and phnt's `ntrtl.h`, x64): the TLS bitmaps of the PEB, the
 //! version information, the extended context's header and the interlocked
-//! list header (the step 7 audit's §D unit 5).
+//! list header (the step 7 audit's §D unit 5), and the critical section
+//! (unit 6).
 //!
 //! Each size and offset is a literal from the SDK or phnt, cross-checked
 //! against the offsets minwine's code read and wrote before it used these
@@ -107,3 +108,34 @@ crate::abi_struct! {
 
 // `DECLSPEC_ALIGN(16)`: `cmpxchg16b` needs it.
 const _: () = assert!(core::mem::align_of::<SlistHeader>() == 16);
+
+crate::abi_struct! {
+    #[layout(size = 40, no_padding)]
+    /// `RTL_CRITICAL_SECTION` (`winnt.h`/phnt `ntrtl.h`, x64): a lock in
+    /// the program's memory, shared by its threads. Today: ntdll
+    /// `critsec.rs` (`layout::critical_section`: 0, 8, 12, 16, 24, 32,
+    /// size 40; this struct was asserted against it before it went) and
+    /// the CRTs' static sections, 40 bytes each. minwine's own uses of the
+    /// words: `DebugInfo` is -1 (no debug information; minwine never
+    /// builds an `RTL_CRITICAL_SECTION_DEBUG`), `LockCount` the classic NT
+    /// count (-1 free), `OwningThread` the owner's thread id and
+    /// `LockSemaphore` minwine's token and sleeper counts (D108). Its words
+    /// are only ever read and written one by one, by address, several of
+    /// them atomically: no whole-struct access (D688 rules 1 and 10).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RtlCriticalSection {
+        /// `PRTL_CRITICAL_SECTION_DEBUG DebugInfo`.
+        pub debug_info: u64 = 0,
+        /// `LONG LockCount`.
+        pub lock_count: i32 = 8,
+        /// `LONG RecursionCount`.
+        pub recursion_count: i32 = 12,
+        /// `HANDLE OwningThread`.
+        pub owning_thread: u64 = 16,
+        /// `HANDLE LockSemaphore`.
+        pub lock_semaphore: u64 = 24,
+        /// `ULONG_PTR SpinCount`.
+        pub spin_count: u64 = 32,
+    }
+}

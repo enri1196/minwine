@@ -12,16 +12,17 @@
 //! The C termination runs once; a second `exit` (from an `atexit`
 //! function, or another thread) goes straight to `ExitProcess`.
 
-use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use guest_common::ptr;
+use guest_common::sync::CriticalSectionStorage;
 
 use crate::imports::{ExitProcess, RtlEnterCriticalSection, RtlInitializeCriticalSection, RtlLeaveCriticalSection};
 use crate::startup::{EXE_ATEXIT, EXE_QUICK_EXIT, TLS_EXIT_CALLBACK, table_addr};
 use crate::{signal, stdio};
 
 /// `CRITICAL_SECTION` guarding the onexit tables and the termination.
-static LOCK: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+static LOCK: CriticalSectionStorage = CriticalSectionStorage::new();
 static TERMINATED: AtomicBool = AtomicBool::new(false);
 /// Set by the paths that must not flush at DLL detach.
 static NO_FLUSH: AtomicBool = AtomicBool::new(false);
@@ -33,7 +34,7 @@ static ABORT_BEHAVIOR: AtomicU32 = AtomicU32::new(CALL_REPORTFAULT);
 const FAST_FAIL_FATAL_APP_EXIT: u32 = 7;
 
 fn lock_addr() -> u64 {
-    LOCK.as_ptr() as u64
+    LOCK.addr()
 }
 
 pub fn init() {

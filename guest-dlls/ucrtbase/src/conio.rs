@@ -32,6 +32,7 @@ use crt::conio::{self as logic, EOF, Fifo, LineCall, Lines, NARROW_DEPTH, WEOF, 
 use crt::printf::{self, Config, Error, Out, Unit};
 use crt::scanf::{self, Scan};
 use guest_common::ptr;
+use guest_common::sync::CriticalSectionStorage;
 
 use crate::errno::{self, EBADF, EILSEQ, EINVAL, State};
 use crate::imports::{
@@ -55,7 +56,7 @@ const KEY_EVENT: u32 = 1;
 const COOKED: u32 = 0x7;
 
 /// The conio lock (`CRITICAL_SECTION`).
-static LOCK: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+static LOCK: CriticalSectionStorage = CriticalSectionStorage::new();
 /// conio's `CONIN$` and `CONOUT$`, 0 until opened.
 static CONIN: AtomicU64 = AtomicU64::new(0);
 static CONOUT: AtomicU64 = AtomicU64::new(0);
@@ -70,13 +71,13 @@ static PUTCH: AtomicU64 = AtomicU64::new(0);
 
 /// Called from `DLL_PROCESS_ATTACH`.
 pub fn init() {
-    RtlInitializeCriticalSection(LOCK.as_ptr() as u64);
+    RtlInitializeCriticalSection(LOCK.addr());
 }
 
 fn locked<T>(f: impl FnOnce() -> T) -> T {
-    RtlEnterCriticalSection(LOCK.as_ptr() as u64);
+    RtlEnterCriticalSection(LOCK.addr());
     let r = f();
-    RtlLeaveCriticalSection(LOCK.as_ptr() as u64);
+    RtlLeaveCriticalSection(LOCK.addr());
     r
 }
 

@@ -5,7 +5,7 @@
 //! runtime error R6017 ("unexpected multithread lock error"), never an
 //! access past the table.
 
-use core::sync::atomic::AtomicU64;
+use guest_common::sync::CriticalSectionStorage;
 
 use crate::imports::{
     RtlDeleteCriticalSection, RtlEnterCriticalSection, RtlInitializeCriticalSection, RtlLeaveCriticalSection,
@@ -18,13 +18,10 @@ pub const EXIT_LOCK1: i32 = 8;
 /// `_RT_LOCK`: R6017.
 const RT_LOCK: i32 = 17;
 
-/// `RTL_CRITICAL_SECTION` is 40 bytes on x64.
-const CS_WORDS: usize = 5;
-
-static TABLE: [[AtomicU64; CS_WORDS]; COUNT] = [const { [const { AtomicU64::new(0) }; CS_WORDS] }; COUNT];
+static TABLE: [CriticalSectionStorage; COUNT] = [const { CriticalSectionStorage::new() }; COUNT];
 
 fn section(n: usize) -> u64 {
-    TABLE[n].as_ptr() as u64
+    TABLE[n].addr()
 }
 
 /// Called from `DLL_PROCESS_ATTACH`: every section, or none (the ones

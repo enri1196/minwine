@@ -718,17 +718,6 @@ pub mod memory_basic_information {
     pub const TYPE: usize = 40;
 }
 
-/// `RTL_CRITICAL_SECTION` (x64).
-pub mod critical_section {
-    pub const SIZE: usize = 40;
-    pub const DEBUG_INFO: usize = 0;
-    pub const LOCK_COUNT: usize = 8;
-    pub const RECURSION_COUNT: usize = 12;
-    pub const OWNING_THREAD: usize = 16;
-    pub const LOCK_SEMAPHORE: usize = 24;
-    pub const SPIN_COUNT: usize = 32;
-}
-
 // ------------------------------------------------------------ M7: exceptions
 //
 // The x64 structures of structured exception handling, as `winnt.h` lays

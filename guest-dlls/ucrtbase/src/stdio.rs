@@ -11,6 +11,7 @@
 use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 
 use guest_common::ptr;
+use guest_common::sync::CriticalSectionStorage;
 
 use crate::errno::{self, EBADF, EINVAL};
 use crate::imports::{
@@ -41,7 +42,7 @@ const READING: u32 = 0x800;
 
 pub struct Stream {
     /// `CRITICAL_SECTION`.
-    lock: [AtomicU64; 5],
+    lock: CriticalSectionStorage,
     base: AtomicU64,
     /// Next byte to read in the buffer.
     pos: AtomicU64,
@@ -65,7 +66,7 @@ pub struct Stream {
 
 static STREAMS: [Stream; MAX_STREAMS] = [const {
     Stream {
-        lock: [const { AtomicU64::new(0) }; 5],
+        lock: CriticalSectionStorage::new(),
         base: AtomicU64::new(0),
         pos: AtomicU64::new(0),
         cnt: AtomicU32::new(0),
@@ -80,7 +81,7 @@ static STREAMS: [Stream; MAX_STREAMS] = [const {
     }
 }; MAX_STREAMS];
 /// Guards allocating and freeing slots.
-static TABLE_LOCK: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+static TABLE_LOCK: CriticalSectionStorage = CriticalSectionStorage::new();
 /// `_set_printf_count_output`.
 pub static COUNT_OUTPUT: AtomicI32 = AtomicI32::new(0);
 
@@ -88,7 +89,7 @@ const R: Ordering = Ordering::Relaxed;
 
 impl Stream {
     fn lock_addr(&self) -> u64 {
-        self.lock.as_ptr() as u64
+        self.lock.addr()
     }
     fn addr(&self) -> u64 {
         self as *const Stream as u64
@@ -412,7 +413,7 @@ pub fn with<T>(file: u64, fail: T, f: impl FnOnce(&Stream) -> T) -> T {
 
 /// Called from `DLL_PROCESS_ATTACH`, after the descriptors.
 pub fn init() {
-    RtlInitializeCriticalSection(TABLE_LOCK.as_ptr() as u64);
+    RtlInitializeCriticalSection(TABLE_LOCK.addr());
     for (i, s) in STREAMS.iter().take(3).enumerate() {
         RtlInitializeCriticalSection(s.lock_addr());
         s.ready.store(1, R);
@@ -437,7 +438,7 @@ pub fn flush_all() -> bool {
 /// A free slot for descriptor `fd` with `flags`; `None` when the table is
 /// full.
 fn take_slot(fd: i32, flags: u32) -> Option<&'static Stream> {
-    RtlEnterCriticalSection(TABLE_LOCK.as_ptr() as u64);
+    RtlEnterCriticalSection(TABLE_LOCK.addr());
     let mut found = None;
     for s in STREAMS.iter().take(MAX_OPEN.load(R) as usize).skip(3) {
         let f = s.flags.load(Ordering::Acquire);
@@ -458,7 +459,7 @@ fn take_slot(fd: i32, flags: u32) -> Option<&'static Stream> {
             break;
         }
     }
-    RtlLeaveCriticalSection(TABLE_LOCK.as_ptr() as u64);
+    RtlLeaveCriticalSection(TABLE_LOCK.addr());
     found
 }
 
@@ -1111,7 +1112,7 @@ pub extern "C" fn freopen_s(result: u64, path: u64, mode: u64, file: u64) -> i32
     if w == 0 {
         return errno::get();
     }
-    RtlEnterCriticalSection(TABLE_LOCK.as_ptr() as u64);
+    RtlEnterCriticalSection(TABLE_LOCK.addr());
     s.lock();
     s.close();
     let fd = open_fd(w, &m, SHARE_READ_WRITE);
@@ -1126,7 +1127,7 @@ pub extern "C" fn freopen_s(result: u64, path: u64, mode: u64, file: u64) -> i32
         s.flags.store(IN_USE | m.flags, Ordering::Release);
     }
     s.unlock();
-    RtlLeaveCriticalSection(TABLE_LOCK.as_ptr() as u64);
+    RtlLeaveCriticalSection(TABLE_LOCK.addr());
     heap::release(w);
     if fd < 0 {
         return errno::get();
@@ -1175,8 +1176,8 @@ pub extern "C" fn _setmaxstdio(n: i32) -> i32 {
         errno::set(errno::ENOMEM);
         return -1;
     }
-    RtlEnterCriticalSection(TABLE_LOCK.as_ptr() as u64);
+    RtlEnterCriticalSection(TABLE_LOCK.addr());
     MAX_OPEN.store(n as u32, R);
-    RtlLeaveCriticalSection(TABLE_LOCK.as_ptr() as u64);
+    RtlLeaveCriticalSection(TABLE_LOCK.addr());
     n
 }

@@ -10,11 +10,17 @@
 //! with `RtlWaitOnAddress` ([`crate::sync`]), as NT's waiters sleep on the
 //! semaphore. The high half counts the sleepers, so `Leave` skips the wake
 //! when nobody sleeps (D108).
+//!
+//! The section is `nt_types::abi::RtlCriticalSection`; its words are only
+//! ever read and written one by one, at the addresses its fields name, in
+//! the order and with the atomic calls they had before (D688 rule 10).
 
+use guest_common::field;
 use nt_types::NtStatus;
-use nt_types::layout::{critical_section as cs, peb};
+use nt_types::abi::RtlCriticalSection;
+use nt_types::layout::peb;
 
-use crate::ptr::{self, read_u32, read_u64, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, read_u32, read_u64, write_u32, write_u64};
 use crate::sync;
 
 /// `DebugInfo` of a section without debug information.
@@ -39,21 +45,48 @@ fn multiprocessor() -> bool {
 
 /// Take ownership of a section whose `LockCount` the caller moved.
 fn own(c: u64, me: u64) {
-    write_u64(field(c, cs::OWNING_THREAD), me);
-    write_u32(field(c, cs::RECURSION_COUNT), 1);
+    write_u64(owning_thread(c), me);
+    write_u32(recursion_count(c), 1);
 }
 
-fn field(c: u64, off: usize) -> u64 {
-    c + off as u64
+/// The section at `c`, in the program's memory and shared by its threads:
+/// never a Rust reference (D688 rule 1). Each word is read and written by
+/// the address its field names, with the same call as before.
+fn section(c: u64) -> GuestPtr<RtlCriticalSection> {
+    GuestPtr::new(c)
+}
+
+fn debug_info(c: u64) -> u64 {
+    field!(section(c), RtlCriticalSection.debug_info).addr()
+}
+
+fn lock_count(c: u64) -> u64 {
+    field!(section(c), RtlCriticalSection.lock_count).addr()
+}
+
+fn recursion_count(c: u64) -> u64 {
+    field!(section(c), RtlCriticalSection.recursion_count).addr()
+}
+
+fn owning_thread(c: u64) -> u64 {
+    field!(section(c), RtlCriticalSection.owning_thread).addr()
+}
+
+fn lock_semaphore(c: u64) -> u64 {
+    field!(section(c), RtlCriticalSection.lock_semaphore).addr()
+}
+
+fn spin_count(c: u64) -> u64 {
+    field!(section(c), RtlCriticalSection.spin_count).addr()
 }
 
 fn init(c: u64, spin: u64) -> u32 {
-    write_u64(field(c, cs::DEBUG_INFO), NO_DEBUG_INFO);
-    write_u32(field(c, cs::LOCK_COUNT), -1i32 as u32);
-    write_u32(field(c, cs::RECURSION_COUNT), 0);
-    write_u64(field(c, cs::OWNING_THREAD), 0);
-    write_u64(field(c, cs::LOCK_SEMAPHORE), 0);
-    write_u64(field(c, cs::SPIN_COUNT), spin & SPIN_COUNT_MASK);
+    write_u64(debug_info(c), NO_DEBUG_INFO);
+    write_u32(lock_count(c), -1i32 as u32);
+    write_u32(recursion_count(c), 0);
+    write_u64(owning_thread(c), 0);
+    write_u64(lock_semaphore(c), 0);
+    write_u64(spin_count(c), spin & SPIN_COUNT_MASK);
     NtStatus::SUCCESS.to_raw()
 }
 
@@ -80,11 +113,11 @@ pub extern "system" fn RtlInitializeCriticalSectionEx(c: u64, spin: u32, _flags:
 /// `NTSTATUS RtlDeleteCriticalSection(PRTL_CRITICAL_SECTION CriticalSection)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlDeleteCriticalSection(c: u64) -> u32 {
-    write_u64(field(c, cs::DEBUG_INFO), 0);
-    write_u32(field(c, cs::LOCK_COUNT), -1i32 as u32);
-    write_u32(field(c, cs::RECURSION_COUNT), 0);
-    write_u64(field(c, cs::OWNING_THREAD), 0);
-    write_u64(field(c, cs::LOCK_SEMAPHORE), 0);
+    write_u64(debug_info(c), 0);
+    write_u32(lock_count(c), -1i32 as u32);
+    write_u32(recursion_count(c), 0);
+    write_u64(owning_thread(c), 0);
+    write_u64(lock_semaphore(c), 0);
     NtStatus::SUCCESS.to_raw()
 }
 
@@ -92,7 +125,7 @@ pub extern "system" fn RtlDeleteCriticalSection(c: u64) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlEnterCriticalSection(c: u64) -> u32 {
     let me = thread_id();
-    let lock = field(c, cs::LOCK_COUNT);
+    let lock = lock_count(c);
     if ptr::load_u32(lock) as i32 != -1 || !ptr::compare_exchange_i32(lock, -1, 0) {
         return enter_held(c, me);
     }
@@ -104,12 +137,12 @@ pub extern "system" fn RtlEnterCriticalSection(c: u64) -> u32 {
 /// Out of line, so the free case stays short.
 #[inline(never)]
 fn enter_held(c: u64, me: u64) -> u32 {
-    let lock = field(c, cs::LOCK_COUNT);
-    if read_u64(field(c, cs::OWNING_THREAD)) != me && multiprocessor() {
+    let lock = lock_count(c);
+    if read_u64(owning_thread(c)) != me && multiprocessor() {
         // Spin while not counted in, so a section freed meanwhile is taken
         // without a token (D108). Read before the exchange: polling with it
         // would steal the line from the owner.
-        let spin = match read_u64(field(c, cs::SPIN_COUNT)) & SPIN_COUNT_MASK {
+        let spin = match read_u64(spin_count(c)) & SPIN_COUNT_MASK {
             0 => DEFAULT_SPINS,
             n => n,
         };
@@ -122,8 +155,8 @@ fn enter_held(c: u64, me: u64) -> u32 {
         }
     }
     if ptr::atomic_add_i32(lock, 1) != 0 {
-        if read_u64(field(c, cs::OWNING_THREAD)) == me {
-            write_u32(field(c, cs::RECURSION_COUNT), read_u32(field(c, cs::RECURSION_COUNT)) + 1);
+        if read_u64(owning_thread(c)) == me {
+            write_u32(recursion_count(c), read_u32(recursion_count(c)) + 1);
             return NtStatus::SUCCESS.to_raw();
         }
         RtlpWaitForCriticalSection(c);
@@ -137,7 +170,7 @@ fn enter_held(c: u64, me: u64) -> u32 {
 /// owner's `Leave` hands over.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlpWaitForCriticalSection(c: u64) -> u32 {
-    let sem = field(c, cs::LOCK_SEMAPHORE);
+    let sem = lock_semaphore(c);
     loop {
         let v = ptr::load_u64(sem);
         if v as u32 != 0 {
@@ -159,7 +192,7 @@ pub extern "system" fn RtlpWaitForCriticalSection(c: u64) -> u32 {
 /// its token, and wake one if any is asleep.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlpUnWaitCriticalSection(c: u64) {
-    let sem = field(c, cs::LOCK_SEMAPHORE);
+    let sem = lock_semaphore(c);
     if ptr::fetch_add_u64(sem, TOKEN) >> 32 != 0 {
         sync::RtlWakeAddressSingle(sem);
     }
@@ -178,14 +211,14 @@ pub extern "system" fn RtlpNotOwnerCriticalSection(_c: u64) {
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlTryEnterCriticalSection(c: u64) -> u32 {
     let me = thread_id();
-    if ptr::compare_exchange_i32(field(c, cs::LOCK_COUNT), -1, 0) {
-        write_u64(field(c, cs::OWNING_THREAD), me);
-        write_u32(field(c, cs::RECURSION_COUNT), 1);
+    if ptr::compare_exchange_i32(lock_count(c), -1, 0) {
+        write_u64(owning_thread(c), me);
+        write_u32(recursion_count(c), 1);
         return 1;
     }
-    if read_u64(field(c, cs::OWNING_THREAD)) == me {
-        ptr::atomic_add_i32(field(c, cs::LOCK_COUNT), 1);
-        write_u32(field(c, cs::RECURSION_COUNT), read_u32(field(c, cs::RECURSION_COUNT)) + 1);
+    if read_u64(owning_thread(c)) == me {
+        ptr::atomic_add_i32(lock_count(c), 1);
+        write_u32(recursion_count(c), read_u32(recursion_count(c)) + 1);
         return 1;
     }
     0
@@ -196,17 +229,17 @@ pub extern "system" fn RtlTryEnterCriticalSection(c: u64) -> u32 {
 /// builds.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlLeaveCriticalSection(c: u64) -> u32 {
-    let depth = read_u32(field(c, cs::RECURSION_COUNT)) as i32;
+    let depth = read_u32(recursion_count(c)) as i32;
     if depth <= 0 {
         return NtStatus::SUCCESS.to_raw();
     }
-    write_u32(field(c, cs::RECURSION_COUNT), (depth - 1) as u32);
+    write_u32(recursion_count(c), (depth - 1) as u32);
     if depth > 1 {
-        ptr::atomic_add_i32(field(c, cs::LOCK_COUNT), -1);
+        ptr::atomic_add_i32(lock_count(c), -1);
         return NtStatus::SUCCESS.to_raw();
     }
-    write_u64(field(c, cs::OWNING_THREAD), 0);
-    if ptr::atomic_add_i32(field(c, cs::LOCK_COUNT), -1) >= 0 {
+    write_u64(owning_thread(c), 0);
+    if ptr::atomic_add_i32(lock_count(c), -1) >= 0 {
         // Others counted themselves in: one of them goes next.
         RtlpUnWaitCriticalSection(c);
     }
@@ -216,27 +249,27 @@ pub extern "system" fn RtlLeaveCriticalSection(c: u64) -> u32 {
 /// `LOGICAL RtlIsCriticalSectionLocked(PRTL_CRITICAL_SECTION CriticalSection)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlIsCriticalSectionLocked(c: u64) -> u32 {
-    (read_u32(field(c, cs::RECURSION_COUNT)) != 0) as u32
+    (read_u32(recursion_count(c)) != 0) as u32
 }
 
 /// `LOGICAL RtlIsCriticalSectionLockedByThread(PRTL_CRITICAL_SECTION CriticalSection)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlIsCriticalSectionLockedByThread(c: u64) -> u32 {
-    (read_u64(field(c, cs::OWNING_THREAD)) == thread_id()) as u32
+    (read_u64(owning_thread(c)) == thread_id()) as u32
 }
 
 /// `ULONG RtlGetCriticalSectionRecursionCount(PRTL_CRITICAL_SECTION CriticalSection)`:
 /// the depth if the caller holds it, else 0.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlGetCriticalSectionRecursionCount(c: u64) -> u32 {
-    if read_u64(field(c, cs::OWNING_THREAD)) == thread_id() { read_u32(field(c, cs::RECURSION_COUNT)) } else { 0 }
+    if read_u64(owning_thread(c)) == thread_id() { read_u32(recursion_count(c)) } else { 0 }
 }
 
 /// `ULONG RtlSetCriticalSectionSpinCount(PRTL_CRITICAL_SECTION CriticalSection, ULONG SpinCount)`:
 /// returns the previous spin count.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlSetCriticalSectionSpinCount(c: u64, spin: u32) -> u32 {
-    let old = read_u64(field(c, cs::SPIN_COUNT));
-    write_u64(field(c, cs::SPIN_COUNT), spin as u64 & SPIN_COUNT_MASK);
+    let old = read_u64(spin_count(c));
+    write_u64(spin_count(c), spin as u64 & SPIN_COUNT_MASK);
     old as u32
 }

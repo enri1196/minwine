@@ -16,6 +16,7 @@
 use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 
 use guest_common::ptr;
+use guest_common::sync::CriticalSectionStorage;
 
 use crate::errno::{self, EBADF, EINVAL, EMFILE, ENOSPC};
 use crate::heap;
@@ -78,16 +79,16 @@ const INITIAL: u32 = 32;
 static TABLE: AtomicU64 = AtomicU64::new(0);
 static CAPACITY: AtomicU32 = AtomicU32::new(0);
 /// `CRITICAL_SECTION` guarding the table.
-static LOCK: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+static LOCK: CriticalSectionStorage = CriticalSectionStorage::new();
 
 const R: Ordering = Ordering::Relaxed;
 
 fn lock() {
-    RtlEnterCriticalSection(LOCK.as_ptr() as u64);
+    RtlEnterCriticalSection(LOCK.addr());
 }
 
 fn unlock() {
-    RtlLeaveCriticalSection(LOCK.as_ptr() as u64);
+    RtlLeaveCriticalSection(LOCK.addr());
 }
 
 /// Run `f` on `fd`'s entry address, under the lock; `None` past the table.
@@ -113,7 +114,7 @@ pub fn init() -> bool {
     if table == 0 {
         return false;
     }
-    RtlInitializeCriticalSection(LOCK.as_ptr() as u64);
+    RtlInitializeCriticalSection(LOCK.addr());
     TABLE.store(table, R);
     CAPACITY.store(INITIAL, R);
     for (fd, which) in [(0u64, -10i32), (1, -11), (2, -12)] {
@@ -128,7 +129,7 @@ pub fn init() -> bool {
 
 /// Undo [`init`] when a later part of the attach fails.
 pub fn rollback() {
-    RtlDeleteCriticalSection(LOCK.as_ptr() as u64);
+    RtlDeleteCriticalSection(LOCK.addr());
     heap::release(TABLE.swap(0, R));
     CAPACITY.store(0, R);
 }

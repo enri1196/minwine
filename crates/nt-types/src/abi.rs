@@ -48,7 +48,7 @@ pub use plain::Plain;
 #[doc(hidden)]
 pub use plain::field_size;
 pub use registry::{KeyBasicInformation, KeyValuePartialInformation};
-pub use rtl::{ContextChunk, ContextEx, OsVersionInfoExW, RtlBitmap, SlistHeader};
+pub use rtl::{ContextChunk, ContextEx, OsVersionInfoExW, RtlBitmap, RtlCriticalSection, SlistHeader};
 pub use user::{CreateStructW, DrawItemStruct, LogFontW, Msg, NmHdr, Point, Rect, Size};
 pub use win32::{
     ByHandleFileInformation, ClientId, ExceptionPointers, FileTime, Guid, MemoryBasicInformation, Overlapped,

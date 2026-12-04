@@ -5,7 +5,7 @@ use core::mem::{offset_of, size_of};
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::field;
-use nt_types::abi::{OsVersionInfoExW, RtlBitmap};
+use nt_types::abi::{OsVersionInfoExW, RtlBitmap, RtlCriticalSection};
 use nt_types::layout::{KUSER_SHARED_DATA, kuser_shared_data as kusd, peb as p, peb_ldr_data, teb as t};
 use nt_types::{Handle, NtStatus};
 use rtl::version::{self, Version};
@@ -26,7 +26,7 @@ pub(crate) fn params() -> u64 {
 /// `PEB.TlsExpansionBitmap` (kernelbase's `TlsAlloc` uses them).
 pub(crate) fn init() -> bool {
     let peb = peb();
-    let lock = HeapBlock::new_zeroed(nt_types::layout::critical_section::SIZE as u64);
+    let lock = HeapBlock::new_zeroed(size_of::<RtlCriticalSection>() as u64);
     let bitmaps = HeapBlock::new_zeroed(size_of::<TlsBitmaps>() as u64);
     let (Some(lock), Some(bitmaps)) = (lock, bitmaps) else { return false };
     // The PEB's for the rest of the process.
