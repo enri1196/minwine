@@ -13,8 +13,7 @@
 //! - [`listbox`]: the ListBox control's index logic (D396);
 //! - [`dialog`]: dialog templates, dialog units, the tab and group order
 //!   and GetDlgItemInt's number (D397);
-//! - [`imagelist`]: comctl32's image-list layout and indexes, and the
-//!   property sheet page sizes (D398);
+//! - [`imagelist`]: comctl32's image-list layout and indexes (D398);
 //! - [`icons`]: LoadIconWithScaleDown's choice of an icon image (D434);
 //! - [`theme`]: uxtheme with visual styles off: the buffered animation's
 //!   checks (D437, D438);

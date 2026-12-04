@@ -50,10 +50,11 @@ pub use actctx::{
     RtlActivationContextStackFrame, frame_flags,
 };
 pub use commctrl::{
-    NmCustomDraw, NmMouse, NmRebar, NmRebarChevron, NmTbCustomDraw, NmTbDispInfoW, NmTbGetInfoTipW, NmTbHotItem,
-    NmToolTipsCreated, NmToolbarW, NmTtDispInfoA, NmTtDispInfoW, RbHitTestInfo, RebarBandInfoW, RebarInfo,
-    TaskDialogButton, TaskDialogConfig, TbAddBitmap, TbButton, TbButtonInfoW, TbInsertMark, TbMetrics, TcHitTestInfo,
-    TcItemW, TtGetTitle, TtHitTestInfoW, TtToolInfoW,
+    DllVersionInfo, DllVersionInfo2, ImageInfo, InitCommonControlsEx, NmCustomDraw, NmMouse, NmRebar, NmRebarChevron,
+    NmTbCustomDraw, NmTbDispInfoW, NmTbGetInfoTipW, NmTbHotItem, NmToolTipsCreated, NmToolbarW, NmTtDispInfoA,
+    NmTtDispInfoW, PropSheetPageW, RbHitTestInfo, RebarBandInfoW, RebarInfo, TaskDialogButton, TaskDialogConfig,
+    TbAddBitmap, TbButton, TbButtonInfoW, TbInsertMark, TbMetrics, TcHitTestInfo, TcItemW, TtGetTitle, TtHitTestInfoW,
+    TtToolInfoW,
 };
 pub use console::{
     CharInfo, ConsoleCursorInfo, ConsoleReadConsoleControl, ConsoleScreenBufferInfo, ConsoleScreenBufferInfoEx, Coord,

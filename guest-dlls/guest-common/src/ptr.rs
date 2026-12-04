@@ -431,6 +431,9 @@ pod!(
     // The task dialog's, packed (the step 7 audit's §B unit 13).
     nt_types::abi::TaskDialogConfig,
     nt_types::abi::TaskDialogButton,
+    // `IMAGEINFO`, written whole (the step 7 audit's §B unit 14; that
+    // unit's size-bounded structures are reached only by field).
+    nt_types::abi::ImageInfo,
     // The CRT's public structures.
     crt::abi::Iobuf,
     crt::abi::Stat64,
@@ -801,6 +804,13 @@ pub fn peb_activation_context(addr: u64, len: usize) -> &'static [u8] {
     // publishes its address, and nothing frees or changes it while the
     // process runs (D314, D683 item 4); bytes need no alignment.
     unsafe { GuestSlice::new(GuestPtr::<u8>::new(addr), len).as_slice_unchecked() }
+}
+
+/// The size of the compiled activation context at `addr`: its header's
+/// total, the third `u32` (D313). The one place guest DLLs read it
+/// (ntdll, kernelbase and comctl32).
+pub fn activation_context_total(addr: u64) -> u64 {
+    u64::from(GuestPtr::<u32>::new(addr).add(2).read())
 }
 
 /// Copy `dst.len()` bytes from `src` into `dst` (copy-in).

@@ -638,8 +638,7 @@ mod image_lists {
     }
 
     #[test]
-    fn page_sizes_masks_and_strides() {
-        assert!(psp_size_ok(104) && psp_size_ok(72) && !psp_size_ok(8) && !psp_size_ok(112));
+    fn masks_and_strides() {
         // Magenta: RGB(255, 0, 255) is 0x00FF00FF either way round.
         assert!(masked(0x00FF_00FF, 0x00FF_00FF));
         // Pure red in memory (0x00FF0000) is COLORREF 0x000000FF.

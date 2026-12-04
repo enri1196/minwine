@@ -22,13 +22,7 @@ pub fn process_blob() -> Option<Blob<'static>> {
     if a == 0 {
         return None;
     }
-    Blob::new(ptr::peb_activation_context(a, blob_total(a) as usize)).ok()
-}
-
-/// The size of the compiled context at `addr`: its header's total, the
-/// third `u32` (D313).
-fn blob_total(addr: u64) -> u64 {
-    u64::from(GuestPtr::<u32>::new(addr).add(2).read())
+    Blob::new(ptr::peb_activation_context(a, ptr::activation_context_total(a) as usize)).ok()
 }
 
 /// `ACTCTX_FLAG_*`.
@@ -323,7 +317,7 @@ fn create(actctx: u64) -> Result<u64, u32> {
         if read_u64(field) != 0 {
             return Err(ERROR_SXS_PROCESS_DEFAULT_ALREADY_SET);
         }
-        let len = blob_total(blob.addr());
+        let len = ptr::activation_context_total(blob.addr());
         let keep = HeapBlock::new(len).ok_or(err::NOT_ENOUGH_MEMORY)?;
         ptr::copy(keep.addr(), blob.addr(), len);
         if !ptr::cas_u64(field, 0, keep.addr()) {

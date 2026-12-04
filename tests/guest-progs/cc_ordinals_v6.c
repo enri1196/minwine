@@ -20,6 +20,9 @@
 //   documents and Wine 11.22 does otherwise: LoadIconWithScaleDown's
 //   choice (a larger image scaled down rather than a closer smaller one
 //   scaled up), and SetWindowSubclass failing for a destroyed window;
+//   DllGetVersion's two forms, a property sheet page's copy, callback,
+//   parent count and strings at the V1 and V4 sizes, and
+//   ImageList_GetImageInfo's fields (named exports, by GetProcAddress);
 // - `taskdialog` (case cc_taskdialog, self-checking, needs a display):
 //   TaskDialogIndirect's notifications, buttons, radio buttons, check box,
 //   cancellation, timer and results, and TaskDialog.
@@ -508,7 +511,176 @@ static void scaled(const char *name, int ask, int want_size, char want_colour) {
     DestroyIcon(h);
 }
 
+// ------------------------------------------------------------ selfcheck: the version, pages and image info
+
+/// A named export of comctl32, typed from its <commctrl.h> prototype.
+#define CF(name) ((__typeof__(&name))(void *)GetProcAddress(GetModuleHandleW(L"comctl32.dll"), #name))
+
+static void fill(void *p, unsigned char b, unsigned n) {
+    volatile unsigned char *d = p;
+    for (unsigned i = 0; i < n; i++)
+        d[i] = b;
+}
+
+/// shlwapi.h's DLLVERSIONINFO2 (DLLVERSIONINFO and two fields).
+typedef struct {
+    DWORD cbSize, dwMajorVersion, dwMinorVersion, dwBuildNumber, dwPlatformID;
+    DWORD dwFlags;
+    ULONGLONG ullVersion;
+} dllversion2_t;
+typedef HRESULT(CALLBACK *dllgetversion_fn)(dllversion2_t *);
+
+/// DllGetVersion under the Common-Controls 6 manifest: 6.16, build 10586,
+/// DLLVER_PLATFORM_NT for the 20-byte form, as native runs show
+/// (task51-version-r1 and r2, `comctl-v6-version`). The 32-byte form's
+/// dwFlags 0 and ullVersion MAKEDLLVERULL(6, 16, 10586, 0), and the
+/// 20-byte form's bytes past cbSize left alone, follow the SDK and the
+/// documentation: not natively observed.
+static void version_checks(void) {
+    dllgetversion_fn f = (dllgetversion_fn)(void *)GetProcAddress(GetModuleHandleW(L"comctl32.dll"), "DllGetVersion");
+    expect("dllver-export", f != 0, 1);
+    if (!f)
+        return;
+    dllversion2_t v;
+    fill(&v, 0xAA, sizeof v);
+    v.cbSize = 20;
+    expect("dllver-hr", f(&v), S_OK);
+    expect("dllver-size", v.cbSize, 20);
+    expect("dllver-major", v.dwMajorVersion, 6);
+    expect("dllver-minor", v.dwMinorVersion, 16);
+    expect("dllver-build", v.dwBuildNumber, 10586);
+    expect("dllver-platform", v.dwPlatformID, 2);
+    expect("dllver-past-size", v.dwFlags, 0xAAAAAAAA);
+    fill(&v, 0xAA, sizeof v);
+    v.cbSize = sizeof v;
+    expect("dllver2-size-of", sizeof v, 32);
+    expect("dllver2-hr", f(&v), S_OK);
+    expect("dllver2-major", v.dwMajorVersion, 6);
+    expect("dllver2-minor", v.dwMinorVersion, 16);
+    expect("dllver2-build", v.dwBuildNumber, 10586);
+    expect("dllver2-platform", v.dwPlatformID, 2);
+    expect("dllver2-flags", v.dwFlags, 0);
+    expect("dllver2-ullversion", (long long)v.ullVersion, (6LL << 48) | (16LL << 32) | (10586LL << 16));
+}
+
+/// What the page callback saw: its calls, the last message, and the
+/// page's size, lParam and strings.
+static int psp_calls, psp_msg, psp_size, psp_title, psp_header, psp_subtitle;
+static LPARAM psp_lparam;
+
+static UINT CALLBACK psp_cb(HWND h, UINT msg, LPPROPSHEETPAGEW p) {
+    (void)h;
+    psp_calls++;
+    psp_msg = (int)msg;
+    psp_size = (int)p->dwSize;
+    psp_lparam = p->lParam;
+    psp_title = p->pszTitle && wsame(p->pszTitle, L"Page");
+    psp_header = p->dwSize >= PROPSHEETPAGEW_V2_SIZE && p->pszHeaderTitle && wsame(p->pszHeaderTitle, L"Head");
+    psp_subtitle =
+        p->dwSize >= PROPSHEETPAGEW_V2_SIZE && p->pszHeaderSubTitle && wsame(p->pszHeaderSubTitle, L"Sub");
+    return 1;
+}
+
+/// One page of `size` bytes with a title, header strings (from V2), a
+/// callback and a parent count: PSPCB_ADDREF and the count up at
+/// creation, PSPCB_RELEASE and the count down at destruction (Learn's
+/// PROPSHEETPAGE and PropSheetPageProc); the strings are the page's own
+/// copies (D372), so the caller's buffers may change between the two. Not
+/// natively observed beyond r3's `cc-psp-*` results.
+static void page_checks(const char *name, UINT size) {
+    static const struct {
+        DLGTEMPLATE t;
+        WORD menu, cls, title;
+    } tpl = {{WS_CHILD, 0, 0, 0, 0, 100, 50}, 0, 0, 0};
+    WCHAR title[] = L"Page", head[] = L"Head", sub[] = L"Sub";
+    UINT ref = 0;
+    // Room for the V4 form (hbmHeader after hActCtx), which this SDK
+    // configuration's PROPSHEETPAGEW (V3, 96 bytes) leaves out.
+    struct {
+        PROPSHEETPAGEW p;
+        HBITMAP header_bitmap;
+    } room;
+    fill(&room, 0, sizeof room);
+    PROPSHEETPAGEW *pg = &room.p;
+    pg->dwSize = size;
+    pg->dwFlags = PSP_DLGINDIRECT | PSP_USETITLE | PSP_USEREFPARENT | PSP_USECALLBACK | PSP_USEHEADERTITLE |
+                 PSP_USEHEADERSUBTITLE;
+    pg->pResource = &tpl.t;
+    pg->pszTitle = title;
+    pg->lParam = 0x5150;
+    pg->pfnCallback = psp_cb;
+    pg->pcRefParent = &ref;
+    pg->pszHeaderTitle = head;
+    pg->pszHeaderSubTitle = sub;
+    int headers = size >= PROPSHEETPAGEW_V2_SIZE;
+    psp_calls = 0;
+    HPROPSHEETPAGE hp = CF(CreatePropertySheetPageW)(pg);
+    expect(cat(name, "-create"), hp != 0, 1);
+    if (!hp)
+        return;
+    expect(cat(name, "-create-ref"), ref, 1);
+    expect(cat(name, "-create-calls"), psp_calls, 1);
+    expect(cat(name, "-create-msg"), psp_msg, PSPCB_ADDREF);
+    expect(cat(name, "-create-size"), psp_size, size);
+    expect(cat(name, "-create-lparam"), psp_lparam, 0x5150);
+    expect(cat(name, "-create-title"), psp_title, 1);
+    expect(cat(name, "-create-header"), psp_header, headers);
+    expect(cat(name, "-create-subtitle"), psp_subtitle, headers);
+    title[0] = head[0] = sub[0] = L'X';
+    psp_calls = 0;
+    expect(cat(name, "-destroy"), CF(DestroyPropertySheetPage)(hp), 1);
+    expect(cat(name, "-destroy-ref"), ref, 0);
+    expect(cat(name, "-destroy-calls"), psp_calls, 1);
+    expect(cat(name, "-destroy-msg"), psp_msg, PSPCB_RELEASE);
+    expect(cat(name, "-destroy-lparam"), psp_lparam, 0x5150);
+    expect(cat(name, "-destroy-title"), psp_title, 1);
+    expect(cat(name, "-destroy-header"), psp_header, headers);
+    expect(cat(name, "-destroy-subtitle"), psp_subtitle, headers);
+}
+
+/// ImageList_GetImageInfo under version 6: the second of two 16x16
+/// images below the first (r3's version 6 pass, `cc-il-imageinfo-rect
+/// 0,16,16,32`), the list's bitmap, and its monochrome mask, NULL for a
+/// list without one (Learn's IMAGEINFO: not natively observed).
+static void imageinfo_checks(void) {
+    HBITMAP img = CreateBitmap(32, 16, 1, 32, 0), msk = CreateBitmap(32, 16, 1, 1, 0);
+    for (int masked = 1; masked >= 0; masked--) {
+        const char *name = masked ? "il-masked" : "il-plain";
+        HIMAGELIST il = CF(ImageList_Create)(16, 16, ILC_COLOR32 | (masked ? ILC_MASK : 0), 4, 4);
+        expect(cat(name, "-create"), il != 0, 1);
+        if (!il)
+            continue;
+        expect(cat(name, "-add"), CF(ImageList_Add)(il, img, masked ? msk : 0), 0);
+        IMAGEINFO ii;
+        fill(&ii, 0xAA, sizeof ii);
+        expect(cat(name, "-info"), CF(ImageList_GetImageInfo)(il, 1, &ii), 1);
+        expect(cat(name, "-info-left"), ii.rcImage.left, 0);
+        expect(cat(name, "-info-top"), ii.rcImage.top, 16);
+        expect(cat(name, "-info-right"), ii.rcImage.right, 16);
+        expect(cat(name, "-info-bottom"), ii.rcImage.bottom, 32);
+        BITMAP bm;
+        fill(&bm, 0, sizeof bm);
+        expect(cat(name, "-info-image"), GetObjectW(ii.hbmImage, sizeof bm, &bm) != 0, 1);
+        if (masked) {
+            fill(&bm, 0, sizeof bm);
+            expect(cat(name, "-info-mask"), GetObjectW(ii.hbmMask, sizeof bm, &bm) != 0, 1);
+            expect(cat(name, "-info-mask-bits"), bm.bmBitsPixel, 1);
+        } else {
+            expect(cat(name, "-info-mask"), ii.hbmMask == 0, 1);
+        }
+        expect(cat(name, "-info-bad"), CF(ImageList_GetImageInfo)(il, 9, &ii), 0);
+        CF(ImageList_Destroy)(il);
+    }
+    DeleteObject(img);
+    DeleteObject(msk);
+}
+
 static int mode_selfcheck(void) {
+    version_checks();
+    page_checks("psp-v1", PROPSHEETPAGEW_V1_SIZE);
+    page_checks("psp-v4", 104);
+    imageinfo_checks();
+
     // A red 24 and a blue 48.
     static const int sizes[] = {24, 48};
     static const unsigned colors[] = {0x0000FF, 0xFF0000};

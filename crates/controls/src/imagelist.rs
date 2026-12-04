@@ -1,6 +1,6 @@
-//! comctl32's image-list and property-sheet-page rules (D372, D398): where
-//! an image sits in the list's bitmaps, how the bitmaps grow, which
-//! indexes a call accepts, and which PROPSHEETPAGE sizes are known.
+//! comctl32's image-list rules (D372, D398): where an image sits in the
+//! list's bitmaps, how the bitmaps grow and which indexes a call accepts.
+//! The PROPSHEETPAGE sizes are `nt_types::abi::PropSheetPageW::SIZES`.
 
 /// Image `i`'s top-left corner in the list's bitmaps: version 5 lays the
 /// images out in one row, version 6 in one column (run r3
@@ -50,14 +50,6 @@ pub fn replace_target(index: i32, count: usize) -> Option<(usize, bool)> {
 /// A valid image index.
 pub fn valid(index: i32, count: usize) -> bool {
     index >= 0 && (index as usize) < count
-}
-
-/// PROPSHEETPAGEW's sizes on x64: the V1 to V4 forms (D372, run r3
-/// `cc-psp-create-bad-size 0`).
-pub const PSP_SIZES: [u32; 4] = [72, 88, 96, 104];
-
-pub fn psp_size_ok(size: u32) -> bool {
-    PSP_SIZES.contains(&size)
 }
 
 /// AddMasked's mask bit for a 32-bit image pixel (0x00RRGGBB in memory as

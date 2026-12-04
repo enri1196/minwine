@@ -170,12 +170,6 @@ fn into_handle(o: Box<ActCtxObject, ProcessHeap>) -> u64 {
     Box::into_raw_with_allocator(o).0 as u64
 }
 
-/// The size of the compiled context at `addr`: its header's total, the
-/// third `u32` (D313).
-fn blob_total(addr: u64) -> u64 {
-    u64::from(GuestPtr::<u32>::new(addr).add(2).read())
-}
-
 /// A compiled context at `addr`, if it is one. Only for the PEB's
 /// contexts, which nothing frees or changes while the process runs (the
 /// view of `ptr::peb_activation_context`): `RtlCreateActivationContext`
@@ -184,7 +178,7 @@ fn blob_at(addr: u64) -> Option<(u64, u64)> {
     if addr == 0 {
         return None;
     }
-    let len = blob_total(addr);
+    let len = ptr::activation_context_total(addr);
     Blob::new(ptr::peb_activation_context(addr, len as usize)).ok().map(|_| (addr, len))
 }
 

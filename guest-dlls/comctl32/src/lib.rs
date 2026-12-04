@@ -30,9 +30,15 @@ mod taskdialog;
 mod toolbar;
 mod tooltip;
 
+use core::mem::{offset_of, size_of};
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use guest_common::field;
 use guest_common::handles::Table;
+use guest_common::ptr::GuestPtr;
 use imports::{self as im, HeapBlock};
+use nt_types::abi::{
+    ActCtxSectionKeyedData, DllVersionInfo, DllVersionInfo2, InitCommonControlsEx as Icc, PropSheetPageW,
+};
 
 // The forwarders of exports.def: `_TrackMouseEvent` is user32's
 // TrackMouseEvent (M9 Task 28, D365, D430).
@@ -111,7 +117,7 @@ fn manifest_v6() -> bool {
     if a == 0 {
         return false;
     }
-    let Ok(blob) = Blob::new(ptr::bytes(a, ptr::read_u32(a + 8) as usize)) else { return false };
+    let Ok(blob) = Blob::new(ptr::bytes(a, ptr::activation_context_total(a) as usize)) else { return false };
     (0..blob.count(S_ASSEMBLY)).any(|i| {
         let asm = blob.assembly(i);
         asm.version[0] == 6
@@ -134,13 +140,12 @@ pub(crate) fn note_activated_context() {
     if im::GetCurrentActCtx(ptr::addr_of(&mut active)) == 0 || active == 0 {
         return;
     }
-    // ACTCTX_SECTION_KEYED_DATA (112 bytes); hActCtx at 56.
-    let mut data = [0u8; 112];
-    data[..4].copy_from_slice(&112u32.to_le_bytes());
+    // The 112-byte form, which ends after AssemblyMetadata.
+    let mut data = ActCtxSectionKeyedData { cb_size: size_of::<ActCtxSectionKeyedData>() as u32, ..Default::default() };
     let name: [u16; 13] = [99, 111, 109, 99, 116, 108, 51, 50, 46, 100, 108, 108, 0];
     // FIND_ACTCTX_SECTION_KEY_RETURN_HACTCTX, the DLL redirection section.
     if im::FindActCtxSectionStringW(1, 0, 2, name.as_ptr() as u64, ptr::addr_of(&mut data)) != 0 {
-        let found = u64::from_le_bytes(data[56..64].try_into().expect("8 bytes"));
+        let found = data.act_ctx;
         if found == active && !CONTEXT_NOTED.swap(true, Ordering::Relaxed) {
             log(&[b"comctl32: loaded under an activated context; this process has no Common-Controls 6 manifest, \
                      so comctl32 is version 5.82 (D372)"]);
@@ -163,20 +168,25 @@ pub extern "system" fn DllGetVersion(info: u64) -> u32 {
     if info == 0 {
         return E_INVALIDARG;
     }
-    let size = ptr::read_u32(info);
-    if size != 20 && size != 32 {
+    // Field by field after cbSize, the tail only for the 32-byte form, as
+    // before (D688 rule 10).
+    let v = GuestPtr::<DllVersionInfo>::new(info);
+    let size = field!(v, DllVersionInfo.cb_size).read();
+    let (v1, v2) = (size_of::<DllVersionInfo>() as u32, size_of::<DllVersionInfo2>() as u32);
+    if size != v1 && size != v2 {
         return E_INVALIDARG;
     }
     let (major, minor) = if v6() { (6u32, 16u32) } else { (5, 82) };
     let build = 10586u32;
-    ptr::write_u32(info + 4, major);
-    ptr::write_u32(info + 8, minor);
-    ptr::write_u32(info + 12, build);
-    ptr::write_u32(info + 16, 2);
-    if size == 32 {
-        ptr::write_u32(info + 20, 0);
+    field!(v, DllVersionInfo.major_version).write(major);
+    field!(v, DllVersionInfo.minor_version).write(minor);
+    field!(v, DllVersionInfo.build_number).write(build);
+    field!(v, DllVersionInfo.platform_id).write(DllVersionInfo::PLATFORM_NT);
+    if size == v2 {
+        let v = v.cast::<DllVersionInfo2>();
+        field!(v, DllVersionInfo2.flags).write(0);
         let packed = (u64::from(major) << 48) | (u64::from(minor) << 32) | (u64::from(build) << 16);
-        ptr::write_u64(info + 24, packed);
+        field!(v, DllVersionInfo2.version).write(packed);
     }
     0
 }
@@ -275,10 +285,12 @@ static NOTED: AtomicU32 = AtomicU32::new(0);
 #[unsafe(no_mangle)]
 pub extern "system" fn InitCommonControlsEx(p: u64) -> u32 {
     note_activated_context();
-    if ptr::read_u32(p) != 8 {
+    // dwSize first, then dwICC only once it says 8, as before.
+    let p = GuestPtr::<Icc>::new(p);
+    if field!(p, Icc.size).read() != size_of::<Icc>() as u32 {
         return 0;
     }
-    let icc = ptr::read_u32(p + 4);
+    let icc = field!(p, Icc.icc).read();
     if !register_families(icc, b"InitCommonControlsEx") {
         ptr::set_last_error(ERROR_NOT_SUPPORTED);
         return 0;
@@ -384,13 +396,28 @@ const PSP_USEHEADERSUBTITLE: u32 = 0x2000;
 const PSPCB_ADDREF: u64 = 0;
 const PSPCB_RELEASE: u64 = 1;
 
+/// A page's block: the magic, then the copy of the program's page, whose
+/// address is the handle. Only the copy's first `dwSize` bytes exist (the
+/// block is 8 + `dwSize` bytes, as before), so the copy is reached only by
+/// field, never read or written whole.
+#[repr(C)]
+struct PageBlock {
+    magic: u64,
+    page: PropSheetPageW,
+}
+
+/// The block's header: the handle's distance from the block.
+const PAGE_HEADER: u64 = offset_of!(PageBlock, page) as u64;
+const _: () = assert!(PAGE_HEADER == 8);
+
 /// A string field the page keeps its own copy of: a pointer (not a
-/// resource id) under its flag.
-fn page_strings(size: u32, flags: u32) -> [(u64, bool); 3] {
+/// resource id) under its flag, the header strings only from V2 on.
+fn page_strings(page: GuestPtr<PropSheetPageW>, size: u32, flags: u32) -> [(GuestPtr<u64>, bool); 3] {
+    let v2 = size >= PropSheetPageW::SIZE_V2;
     [
-        (32, flags & PSP_USETITLE != 0),
-        (72, size >= 88 && flags & PSP_USEHEADERTITLE != 0),
-        (80, size >= 88 && flags & PSP_USEHEADERSUBTITLE != 0),
+        (field!(page, PropSheetPageW.title), flags & PSP_USETITLE != 0),
+        (field!(page, PropSheetPageW.header_title), v2 && flags & PSP_USEHEADERTITLE != 0),
+        (field!(page, PropSheetPageW.header_subtitle), v2 && flags & PSP_USEHEADERSUBTITLE != 0),
     ]
 }
 
@@ -404,51 +431,53 @@ pub extern "system" fn CreatePropertySheetPageW(p: u64) -> u64 {
     if p == 0 {
         return 0;
     }
-    let size = ptr::read_u32(p);
-    if !controls::imagelist::psp_size_ok(size) {
+    let size = field!(GuestPtr::<PropSheetPageW>::new(p), PropSheetPageW.size).read();
+    if !PropSheetPageW::is_size(size) {
         return 0;
     }
-    let Some(block) = HeapBlock::new_zeroed(8 + u64::from(size)) else {
+    let Some(block) = HeapBlock::new_zeroed(PAGE_HEADER + u64::from(size)) else {
         ptr::set_last_error(8);
         return 0;
     };
-    let page = block.addr() + 8;
-    ptr::write_u64(block.addr(), PAGE);
-    ptr::copy(page, p, u64::from(size));
-    let flags = ptr::read_u32(page + 4);
-    for (at, on) in page_strings(size, flags) {
-        let s = ptr::read_u64(page + at);
+    let b = GuestPtr::<PageBlock>::new(block.addr());
+    let page = field!(b, PageBlock.page);
+    field!(b, PageBlock.magic).write(PAGE);
+    // The program's page, as far as its dwSize.
+    ptr::copy(page.addr(), p, u64::from(size));
+    let flags = field!(page, PropSheetPageW.flags).read();
+    for (at, on) in page_strings(page, size, flags) {
+        let s = at.read();
         if on && s > 0xFFFF {
-            let units = (0..ptr::wcslen(s) as u64).map(|i| ptr::read_u16(s + 2 * i));
+            let units = ptr::wide_str(GuestPtr::new(s)).iter();
             // The page's: `free_strings` takes it back.
-            ptr::write_u64(page + at, HeapBlock::from_units(units).map_or(0, HeapBlock::into_raw));
+            at.write(HeapBlock::from_units(units).map_or(0, HeapBlock::into_raw));
         }
     }
     // The table's until DestroyPropertySheetPage.
     if let Err(block) = LIVE.insert(block) {
-        free_strings(block.addr(), size, flags);
+        free_strings(field!(GuestPtr::<PageBlock>::new(block.addr()), PageBlock.page), size, flags);
         ptr::set_last_error(8);
         return 0;
     }
     if flags & PSP_USEREFPARENT != 0 {
-        let r = ptr::read_u64(page + 64);
+        let r = field!(page, PropSheetPageW.ref_parent).read();
         if r != 0 {
             ptr::write_u32(r, ptr::read_u32(r).wrapping_add(1));
         }
     }
     if flags & PSP_USECALLBACK != 0 {
-        let cb = ptr::read_u64(page + 56);
+        let cb = field!(page, PropSheetPageW.callback).read();
         if cb != 0 {
-            ptr::call3(cb, 0, PSPCB_ADDREF, page);
+            ptr::call3(cb, 0, PSPCB_ADDREF, page.addr());
         }
     }
-    page
+    page.addr()
 }
 
-/// Free the copies of the strings of the page at `block`.
-fn free_strings(block: u64, size: u32, flags: u32) {
-    for (at, on) in page_strings(size, flags) {
-        let s = ptr::read_u64(block + 8 + at);
+/// Free the copies of the strings of `page`.
+fn free_strings(page: GuestPtr<PropSheetPageW>, size: u32, flags: u32) {
+    for (at, on) in page_strings(page, size, flags) {
+        let s = at.read();
         if on && s > 0xFFFF {
             drop(HeapBlock::from_raw(s));
         }
@@ -460,25 +489,27 @@ fn free_strings(block: u64, size: u32, flags: u32) {
 /// handle that is no page is FALSE.
 #[unsafe(no_mangle)]
 pub extern "system" fn DestroyPropertySheetPage(h: u64) -> u32 {
-    let block = h.wrapping_sub(8);
-    if h < 8 || !live(block, PAGE) {
+    let block = h.wrapping_sub(PAGE_HEADER);
+    if h < PAGE_HEADER || !live(block, PAGE) {
         return 0;
     }
     let Some(block) = LIVE.remove(block) else { return 0 };
-    let (size, flags) = (ptr::read_u32(h), ptr::read_u32(h + 4));
+    let page = GuestPtr::<PropSheetPageW>::new(h);
+    let (size, flags) = (field!(page, PropSheetPageW.size).read(), field!(page, PropSheetPageW.flags).read());
     if flags & PSP_USECALLBACK != 0 {
-        let cb = ptr::read_u64(h + 56);
+        let cb = field!(page, PropSheetPageW.callback).read();
         if cb != 0 {
             ptr::call3(cb, 0, PSPCB_RELEASE, h);
         }
     }
+    // Read again after the callback, as before.
     if flags & PSP_USEREFPARENT != 0 {
-        let r = ptr::read_u64(h + 64);
+        let r = field!(page, PropSheetPageW.ref_parent).read();
         if r != 0 {
             ptr::write_u32(r, ptr::read_u32(r).wrapping_sub(1));
         }
     }
-    free_strings(block.addr(), size, flags);
+    free_strings(page, size, flags);
     drop(block);
     1
 }

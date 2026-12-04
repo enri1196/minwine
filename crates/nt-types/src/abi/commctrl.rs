@@ -1,6 +1,7 @@
-//! The common controls' structures (D688 rule 5): `commctrl.h`, on x64.
-//! `NMHDR` (`winuser.h`), `RECT` and `POINT` (`windef.h`), which these
-//! embed, are in `user.rs`.
+//! The common controls' structures (D688 rule 5): `commctrl.h`, on x64,
+//! with `prsht.h`'s `PROPSHEETPAGEW` and `shlwapi.h`'s `DLLVERSIONINFO` and
+//! `DLLVERSIONINFO2`, which comctl32's exports take. `NMHDR` (`winuser.h`),
+//! `RECT` and `POINT` (`windef.h`), which these embed, are in `user.rs`.
 //!
 //! Each size and offset is a literal from the SDK header, cross-checked
 //! against the offsets comctl32 read and wrote by hand before (named at
@@ -8,6 +9,8 @@
 //!
 //! Padding (rule 10): an x64 hole is a named field (`_pad*`), and each
 //! struct asserts that its fields add up to its size.
+
+use core::mem::{offset_of, size_of};
 
 use super::{NmHdr, Point, Rect};
 
@@ -705,6 +708,157 @@ crate::abi_struct! {
     }
 }
 
+crate::abi_struct! {
+    #[layout(size = 20, no_padding)]
+    /// `DLLVERSIONINFO` (`shlwapi.h`): what `DllGetVersion` fills in after
+    /// `cbSize`. Before: comctl32 `lib.rs` `DllGetVersion` (cbSize read at
+    /// 0, then the major version at 4, the minor at 8, the build at 12 and
+    /// the platform at 16).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DllVersionInfo {
+        pub cb_size: u32 = 0,
+        /// `dwMajorVersion`.
+        pub major_version: u32 = 4,
+        /// `dwMinorVersion`.
+        pub minor_version: u32 = 8,
+        /// `dwBuildNumber`.
+        pub build_number: u32 = 12,
+        /// `dwPlatformID` (`DLLVER_PLATFORM_*`).
+        pub platform_id: u32 = 16,
+    }
+}
+
+impl DllVersionInfo {
+    /// `DLLVER_PLATFORM_NT`.
+    pub const PLATFORM_NT: u32 = 2;
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding)]
+    /// `DLLVERSIONINFO2` (`shlwapi.h`): [`DllVersionInfo`], then `dwFlags`
+    /// and the packed `ullVersion` (`MAKEDLLVERULL`: major, minor, build
+    /// and QFE, 16 bits each from the top). A caller's `cbSize` (20 or 32)
+    /// says which form it passed; the tail is written only for the 32-byte
+    /// one. Before: comctl32 `lib.rs` `DllGetVersion` (dwFlags at 20,
+    /// ullVersion at 24).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DllVersionInfo2 {
+        /// `info1`.
+        pub info1: DllVersionInfo = 0,
+        /// `dwFlags` (reserved).
+        pub flags: u32 = 20,
+        /// `ullVersion`.
+        pub version: u64 = 24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding)]
+    /// `INITCOMMONCONTROLSEX`. Before: comctl32 `lib.rs`
+    /// `InitCommonControlsEx` (dwSize at 0, then dwICC at 4).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct InitCommonControlsEx {
+        /// `dwSize` (8).
+        pub size: u32 = 0,
+        /// `dwICC` (`ICC_*`).
+        pub icc: u32 = 4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 104, no_padding)]
+    /// `PROPSHEETPAGEW` (`prsht.h`) at its largest form, V4
+    /// (`PROPSHEETPAGEW_V4_SIZE`, 104). The earlier forms end before
+    /// `pszHeaderTitle` (V1, 72), before `hActCtx` (V2, 88) and before
+    /// `hbmHeader` (V3, 96): a program's page is read, and its copy
+    /// reached, only as far as its `dwSize` (see [`SIZES`](Self::SIZES)).
+    /// Before: comctl32 `lib.rs` `CreatePropertySheetPageW` and
+    /// `DestroyPropertySheetPage` (dwFlags 4, pfnCallback 56, pcRefParent
+    /// 64, and in `page_strings` the strings at 32, 72 and 80) and
+    /// `controls::imagelist::PSP_SIZES` ([72, 88, 96, 104]).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PropSheetPageW {
+        /// `dwSize`.
+        pub size: u32 = 0,
+        /// `dwFlags` (`PSP_*`).
+        pub flags: u32 = 4,
+        /// `hInstance`.
+        pub instance: u64 = 8,
+        /// `pszTemplate` or `pResource`.
+        pub template: u64 = 16,
+        /// `hIcon` or `pszIcon`.
+        pub icon: u64 = 24,
+        /// `pszTitle`.
+        pub title: u64 = 32,
+        /// `pfnDlgProc`.
+        pub dlg_proc: u64 = 40,
+        pub lparam: u64 = 48,
+        /// `pfnCallback`.
+        pub callback: u64 = 56,
+        /// `pcRefParent` (a `UINT *`).
+        pub ref_parent: u64 = 64,
+        /// `pszHeaderTitle` (from V2).
+        pub header_title: u64 = 72,
+        /// `pszHeaderSubTitle` (from V2).
+        pub header_subtitle: u64 = 80,
+        /// `hActCtx` (from V3).
+        pub act_ctx: u64 = 88,
+        /// `hbmHeader` or `pszbmHeader` (V4).
+        pub header_bitmap: u64 = 96,
+    }
+}
+
+impl PropSheetPageW {
+    /// `PROPSHEETPAGEW_V1_SIZE`: up to `pcRefParent`.
+    pub const SIZE_V1: u32 = offset_of!(PropSheetPageW, header_title) as u32;
+    /// `PROPSHEETPAGEW_V2_SIZE`: up to `pszHeaderSubTitle`.
+    pub const SIZE_V2: u32 = offset_of!(PropSheetPageW, act_ctx) as u32;
+    /// `PROPSHEETPAGEW_V3_SIZE`: up to `hActCtx`.
+    pub const SIZE_V3: u32 = offset_of!(PropSheetPageW, header_bitmap) as u32;
+    /// `PROPSHEETPAGEW_V4_SIZE`: the whole structure.
+    pub const SIZE_V4: u32 = size_of::<PropSheetPageW>() as u32;
+    /// The sizes a page may have (D372, run r3 `cc-psp-create-bad-size
+    /// 0`: any other is refused).
+    pub const SIZES: [u32; 4] = [Self::SIZE_V1, Self::SIZE_V2, Self::SIZE_V3, Self::SIZE_V4];
+
+    /// `size` is one of [`SIZES`](Self::SIZES).
+    pub fn is_size(size: u32) -> bool {
+        Self::SIZES.contains(&size)
+    }
+}
+
+const _: () = {
+    assert!(PropSheetPageW::SIZE_V1 == 72);
+    assert!(PropSheetPageW::SIZE_V2 == 88);
+    assert!(PropSheetPageW::SIZE_V3 == 96);
+    assert!(PropSheetPageW::SIZE_V4 == 104);
+};
+
+crate::abi_struct! {
+    #[layout(size = 40, no_padding)]
+    /// `IMAGEINFO`: `ImageList_GetImageInfo`'s answer, written whole.
+    /// Before: comctl32 `imagelist.rs` (the image bitmap at 0, the mask at
+    /// 8, zeros at 16 and 20, the rectangle at 24).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ImageInfo {
+        /// `hbmImage`.
+        pub image: u64 = 0,
+        /// `hbmMask` (NULL without a mask).
+        pub mask: u64 = 8,
+        /// `Unused1`.
+        pub _unused1: i32 = 16,
+        /// `Unused2`.
+        pub _unused2: i32 = 20,
+        /// `rcImage`.
+        pub rc_image: Rect = 24,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -799,6 +953,58 @@ mod tests {
             [(24, 7u8), (32, 1), (36, 7), (40, 4), (41, 8), (48, 9), (56, 10), (80, 1), (84, 2), (88, 3), (92, 4)]
         {
             want[at] = v;
+        }
+        assert_eq!(b, want);
+    }
+
+    #[test]
+    fn page_sizes_are_the_four_forms() {
+        assert_eq!(PropSheetPageW::SIZES, [72, 88, 96, 104]);
+        assert!(PropSheetPageW::is_size(104) && PropSheetPageW::is_size(72));
+        assert!(!PropSheetPageW::is_size(8) && !PropSheetPageW::is_size(112));
+    }
+
+    #[test]
+    fn a_version_answer_encodes_as_dllgetversion_wrote_it() {
+        // `DllGetVersion`'s stores before, for a 32-byte DLLVERSIONINFO2:
+        // 6, 16, 10586 and 2 at 4 to 16, 0 at 20 and the packed version at
+        // 24 (cbSize is the caller's).
+        let v = DllVersionInfo2 {
+            info1: DllVersionInfo {
+                cb_size: 32,
+                major_version: 6,
+                minor_version: 16,
+                build_number: 10586,
+                platform_id: DllVersionInfo::PLATFORM_NT,
+            },
+            flags: 0,
+            version: (6 << 48) | (16 << 32) | (10586 << 16),
+        };
+        let mut b = [0xAAu8; 32];
+        v.write_to(&mut b);
+        let mut want = [0u8; 32];
+        for (at, x) in [(0, 32u32), (4, 6), (8, 16), (12, 10586), (16, 2)] {
+            want[at..at + 4].copy_from_slice(&x.to_le_bytes());
+        }
+        want[24..32].copy_from_slice(&0x0006_0010_295A_0000u64.to_le_bytes());
+        assert_eq!(b, want);
+    }
+
+    #[test]
+    fn image_info_puts_its_rectangle_at_24() {
+        let i = ImageInfo {
+            image: 1,
+            mask: 2,
+            rc_image: Rect { left: 0, top: 16, right: 16, bottom: 32 },
+            ..ImageInfo::default()
+        };
+        let mut b = [0xAAu8; 40];
+        i.write_to(&mut b);
+        let mut want = [0u8; 40];
+        want[0] = 1;
+        want[8] = 2;
+        for (k, v) in [0u8, 16, 16, 32].into_iter().enumerate() {
+            want[24 + 4 * k] = v;
         }
         assert_eq!(b, want);
     }

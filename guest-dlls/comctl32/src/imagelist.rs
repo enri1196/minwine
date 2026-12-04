@@ -8,10 +8,11 @@
 use crate::imports::{self as im, HeapBlock};
 use controls::imagelist as rules;
 use core::sync::atomic::{AtomicU64, Ordering};
-use guest_common::ptr;
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr};
+use nt_types::abi::{ImageInfo, Rect};
 
 const MAGIC: u64 = u64::from_le_bytes(*b"MWIMLIST");
-const WORDS: u64 = 13;
 const ILC_MASK: u32 = 0x1;
 const SRCCOPY: u32 = 0x00CC_0020;
 const SRCAND: u32 = 0x0088_00C6;
@@ -23,6 +24,30 @@ const ILD_MASK: u32 = 0x10;
 const ILD_IMAGE: u32 = 0x20;
 const CLR_DEFAULT: u32 = 0xFF00_0000;
 const ERROR_INVALID_HANDLE: u32 = 6;
+
+/// A list's block, its address the program's HIMAGELIST: the magic, then
+/// [`List`]'s fields, each widened to a `u64` (signed ones sign-extended),
+/// 104 bytes as before (D688 rule 3: a program sees the block's size). Read
+/// and saved whole: under the image lists' lock once the handle is out.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(crate) struct ListBlock {
+    magic: u64,
+    cx: u64,
+    cy: u64,
+    flags: u64,
+    count: u64,
+    cap: u64,
+    grow: u64,
+    image: u64,
+    image_bits: u64,
+    mask: u64,
+    mask_bits: u64,
+    v6: u64,
+    initial: u64,
+}
+
+const _: () = assert!(core::mem::size_of::<ListBlock>() == 104);
 
 /// A list's state, read from and saved to its block.
 #[derive(Clone, Copy, Default)]
@@ -46,42 +71,39 @@ impl List {
         if !crate::live(h, MAGIC) {
             return None;
         }
-        let w = |i: u64| ptr::read_u64(h + 8 * i);
+        let b = GuestPtr::<ListBlock>::new(h).read();
         Some(List {
-            cx: w(1) as i32,
-            cy: w(2) as i32,
-            flags: w(3) as u32,
-            count: w(4) as usize,
-            cap: w(5) as usize,
-            grow: w(6) as usize,
-            image: w(7),
-            image_bits: w(8),
-            mask: w(9),
-            mask_bits: w(10),
-            v6: w(11) != 0,
-            initial: w(12) as usize,
+            cx: b.cx as i32,
+            cy: b.cy as i32,
+            flags: b.flags as u32,
+            count: b.count as usize,
+            cap: b.cap as usize,
+            grow: b.grow as usize,
+            image: b.image,
+            image_bits: b.image_bits,
+            mask: b.mask,
+            mask_bits: b.mask_bits,
+            v6: b.v6 != 0,
+            initial: b.initial as usize,
         })
     }
 
     fn save(&self, h: u64) {
-        let v = [
-            MAGIC,
-            self.cx as u64,
-            self.cy as u64,
-            u64::from(self.flags),
-            self.count as u64,
-            self.cap as u64,
-            self.grow as u64,
-            self.image,
-            self.image_bits,
-            self.mask,
-            self.mask_bits,
-            u64::from(self.v6),
-            self.initial as u64,
-        ];
-        for (i, x) in v.iter().enumerate() {
-            ptr::write_u64(h + 8 * i as u64, *x);
-        }
+        GuestPtr::<ListBlock>::new(h).write(ListBlock {
+            magic: MAGIC,
+            cx: self.cx as u64,
+            cy: self.cy as u64,
+            flags: u64::from(self.flags),
+            count: self.count as u64,
+            cap: self.cap as u64,
+            grow: self.grow as u64,
+            image: self.image,
+            image_bits: self.image_bits,
+            mask: self.mask,
+            mask_bits: self.mask_bits,
+            v6: u64::from(self.v6),
+            initial: self.initial as u64,
+        });
     }
 
     fn width(&self) -> i32 {
@@ -278,7 +300,7 @@ pub extern "system" fn ImageList_Create(cx: i32, cy: i32, flags: u32, initial: i
     if cx <= 0 || cy <= 0 {
         return 0;
     }
-    let Some(block) = HeapBlock::new_zeroed(8 * WORDS) else { return 0 };
+    let Some(block) = HeapBlock::new_zeroed(core::mem::size_of::<ListBlock>() as u64) else { return 0 };
     let initial = initial.max(1) as usize;
     let mut l = List {
         cx,
@@ -321,7 +343,7 @@ pub extern "system" fn ImageList_Destroy(h: u64) -> u32 {
         let Some(l) = List::read(h) else { return 0 };
         let Some(block) = crate::LIVE.remove(h) else { return 0 };
         destroy_bitmaps(&l);
-        ptr::write_u64(h, 0);
+        field!(GuestPtr::<ListBlock>::new(h), ListBlock.magic).write(0);
         drop(block);
         1
     })
@@ -497,13 +519,13 @@ pub extern "system" fn ImageList_GetImageInfo(h: u64, i: i32, info: u64) -> u32 
             return 0;
         }
         let (x, y) = l.cell(i as usize);
-        ptr::write_u64(info, l.image);
-        ptr::write_u64(info + 8, l.mask);
-        ptr::write_u32(info + 16, 0);
-        ptr::write_u32(info + 20, 0);
-        for (k, v) in [x, y, x + l.cx, y + l.cy].iter().enumerate() {
-            ptr::write_u32(info + 24 + 4 * k as u64, *v as u32);
-        }
+        // All 40 bytes, the unused fields 0, as before.
+        GuestPtr::<ImageInfo>::new(info).write(ImageInfo {
+            image: l.image,
+            mask: l.mask,
+            rc_image: Rect { left: x, top: y, right: x + l.cx, bottom: y + l.cy },
+            ..ImageInfo::default()
+        });
         1
     })
 }
@@ -584,26 +606,45 @@ pub extern "system" fn ImageList_Draw(h: u64, i: i32, hdc: u64, x: i32, y: i32, 
 
 // ------------------------------------------------------------ drag images
 
-/// The process's drag image (D372): a one-image list copied at BeginDrag,
-/// its hot spot, the window it was entered for and the DC on it, its place
-/// in window coordinates, and the saved pixels under it while shown.
-static DRAG: [AtomicU64; 9] = [const { AtomicU64::new(0) }; 9];
-const D_LIST: usize = 0;
-const D_HOT: usize = 1;
-const D_HWND: usize = 2;
-const D_DC: usize = 3;
-const D_POS: usize = 4;
-const D_SHOWN: usize = 5;
-const D_SAVED: usize = 6;
-const D_SAVED_DC: usize = 7;
-const D_ENTERED: usize = 8;
-
-fn dget(k: usize) -> u64 {
-    DRAG[k].load(Ordering::Relaxed)
+/// The process's drag image (D372), minwine's own statics (no program
+/// sees them), used only under the image lists' lock.
+struct Drag {
+    /// The one-image list copied at BeginDrag.
+    list: AtomicU64,
+    /// Its hot spot ([`pack`]ed).
+    hot: AtomicU64,
+    /// The window it was entered for, and the DC on it.
+    hwnd: AtomicU64,
+    dc: AtomicU64,
+    /// Its place in window coordinates ([`pack`]ed).
+    pos: AtomicU64,
+    /// Shown (1) or not (0).
+    shown: AtomicU64,
+    /// The saved pixels under it while shown, and their DC.
+    saved: AtomicU64,
+    saved_dc: AtomicU64,
+    /// Entered (1) or not (0).
+    entered: AtomicU64,
 }
 
-fn dset(k: usize, v: u64) {
-    DRAG[k].store(v, Ordering::Relaxed);
+static DRAG: Drag = Drag {
+    list: AtomicU64::new(0),
+    hot: AtomicU64::new(0),
+    hwnd: AtomicU64::new(0),
+    dc: AtomicU64::new(0),
+    pos: AtomicU64::new(0),
+    shown: AtomicU64::new(0),
+    saved: AtomicU64::new(0),
+    saved_dc: AtomicU64::new(0),
+    entered: AtomicU64::new(0),
+};
+
+fn dget(k: &AtomicU64) -> u64 {
+    k.load(Ordering::Relaxed)
+}
+
+fn dset(k: &AtomicU64, v: u64) {
+    k.store(v, Ordering::Relaxed);
 }
 
 fn pair(v: u64) -> (i32, i32) {
@@ -616,49 +657,49 @@ fn pack(x: i32, y: i32) -> u64 {
 
 /// Where the drag image's corner is.
 fn corner() -> (i32, i32) {
-    let ((x, y), (hx, hy)) = (pair(dget(D_POS)), pair(dget(D_HOT)));
+    let ((x, y), (hx, hy)) = (pair(dget(&DRAG.pos)), pair(dget(&DRAG.hot)));
     (x - hx, y - hy)
 }
 
 fn show_drag() {
-    let Some(l) = List::read(dget(D_LIST)) else { return };
-    let dc = dget(D_DC);
-    if dc == 0 || dget(D_SHOWN) != 0 {
+    let Some(l) = List::read(dget(&DRAG.list)) else { return };
+    let dc = dget(&DRAG.dc);
+    if dc == 0 || dget(&DRAG.shown) != 0 {
         return;
     }
     let (x, y) = corner();
-    let saved_dc = dget(D_SAVED_DC);
+    let saved_dc = dget(&DRAG.saved_dc);
     im::BitBlt(saved_dc, 0, 0, l.cx, l.cy, dc, x, y, SRCCOPY);
     draw(&l, 0, dc, x, y, 0);
-    dset(D_SHOWN, 1);
+    dset(&DRAG.shown, 1);
 }
 
 fn hide_drag() {
-    let Some(l) = List::read(dget(D_LIST)) else { return };
-    let dc = dget(D_DC);
-    if dc == 0 || dget(D_SHOWN) == 0 {
+    let Some(l) = List::read(dget(&DRAG.list)) else { return };
+    let dc = dget(&DRAG.dc);
+    if dc == 0 || dget(&DRAG.shown) == 0 {
         return;
     }
     let (x, y) = corner();
-    im::BitBlt(dc, x, y, l.cx, l.cy, dget(D_SAVED_DC), 0, 0, SRCCOPY);
-    dset(D_SHOWN, 0);
+    im::BitBlt(dc, x, y, l.cx, l.cy, dget(&DRAG.saved_dc), 0, 0, SRCCOPY);
+    dset(&DRAG.shown, 0);
 }
 
 fn leave_drag() {
     hide_drag();
-    let dc = dget(D_DC);
+    let dc = dget(&DRAG.dc);
     if dc != 0 {
-        im::ReleaseDC(dget(D_HWND), dc);
+        im::ReleaseDC(dget(&DRAG.hwnd), dc);
     }
-    let sdc = dget(D_SAVED_DC);
+    let sdc = dget(&DRAG.saved_dc);
     if sdc != 0 {
         im::DeleteDC(sdc);
     }
-    let saved = dget(D_SAVED);
+    let saved = dget(&DRAG.saved);
     if saved != 0 {
         im::DeleteObject(saved);
     }
-    for k in [D_DC, D_HWND, D_SAVED, D_SAVED_DC, D_ENTERED] {
+    for k in [&DRAG.dc, &DRAG.hwnd, &DRAG.saved, &DRAG.saved_dc, &DRAG.entered] {
         dset(k, 0);
     }
 }
@@ -678,8 +719,8 @@ pub extern "system" fn ImageList_BeginDrag(h: u64, i: i32, dx: i32, dy: i32) -> 
         copy_cell(&l, i as usize, &c, 0);
         c.count = 1;
         c.save(copy);
-        dset(D_LIST, copy);
-        dset(D_HOT, pack(dx, dy));
+        dset(&DRAG.list, copy);
+        dset(&DRAG.hot, pack(dx, dy));
         1
     })
 }
@@ -690,7 +731,7 @@ pub extern "system" fn ImageList_BeginDrag(h: u64, i: i32, dx: i32, dy: i32) -> 
 #[unsafe(no_mangle)]
 pub extern "system" fn ImageList_DragEnter(hwnd: u64, x: i32, y: i32) -> u32 {
     crate::locked(|| {
-        let Some(l) = List::read(dget(D_LIST)) else { return 0 };
+        let Some(l) = List::read(dget(&DRAG.list)) else { return 0 };
         if hwnd == 0 || im::IsWindow(hwnd) == 0 {
             ptr::set_last_error(50);
             return 0;
@@ -713,12 +754,12 @@ pub extern "system" fn ImageList_DragEnter(hwnd: u64, x: i32, y: i32) -> u32 {
             return 0;
         }
         im::SelectObject(sdc, saved);
-        dset(D_HWND, hwnd);
-        dset(D_DC, dc);
-        dset(D_SAVED, saved);
-        dset(D_SAVED_DC, sdc);
-        dset(D_POS, pack(x, y));
-        dset(D_ENTERED, 1);
+        dset(&DRAG.hwnd, hwnd);
+        dset(&DRAG.dc, dc);
+        dset(&DRAG.saved, saved);
+        dset(&DRAG.saved_dc, sdc);
+        dset(&DRAG.pos, pack(x, y));
+        dset(&DRAG.entered, 1);
         show_drag();
         1
     })
@@ -729,12 +770,12 @@ pub extern "system" fn ImageList_DragEnter(hwnd: u64, x: i32, y: i32) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn ImageList_DragMove(x: i32, y: i32) -> u32 {
     crate::locked(|| {
-        if List::read(dget(D_LIST)).is_none() {
+        if List::read(dget(&DRAG.list)).is_none() {
             return 0;
         }
-        let shown = dget(D_SHOWN) != 0;
+        let shown = dget(&DRAG.shown) != 0;
         hide_drag();
-        dset(D_POS, pack(x, y));
+        dset(&DRAG.pos, pack(x, y));
         if shown {
             show_drag();
         }
@@ -746,10 +787,10 @@ pub extern "system" fn ImageList_DragMove(x: i32, y: i32) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn ImageList_DragShowNolock(show: u32) -> u32 {
     crate::locked(|| {
-        if List::read(dget(D_LIST)).is_none() {
+        if List::read(dget(&DRAG.list)).is_none() {
             return 0;
         }
-        if show != 0 && dget(D_ENTERED) != 0 {
+        if show != 0 && dget(&DRAG.entered) != 0 {
             show_drag();
         } else {
             hide_drag();
@@ -760,13 +801,13 @@ pub extern "system" fn ImageList_DragShowNolock(show: u32) -> u32 {
 
 fn end_drag() {
     leave_drag();
-    let copy = dget(D_LIST);
-    dset(D_LIST, 0);
+    let copy = dget(&DRAG.list);
+    dset(&DRAG.list, 0);
     if let Some(l) = List::read(copy)
         && let Some(block) = crate::LIVE.remove(copy)
     {
         destroy_bitmaps(&l);
-        ptr::write_u64(copy, 0);
+        field!(GuestPtr::<ListBlock>::new(copy), ListBlock.magic).write(0);
         drop(block);
     }
 }

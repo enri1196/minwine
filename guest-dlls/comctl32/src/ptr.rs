@@ -1,6 +1,7 @@
 //! comctl32's guest-pointer boundary: guest_common's helpers, and the
 //! `Pod` impls of comctl32's own item types, which the controls' item
-//! stores (`ctl.rs` `Items`) copy in and out of their items blocks.
+//! stores (`ctl.rs` `Items`) copy in and out of their items blocks, and of
+//! the image lists' block (`imagelist.rs` `ListBlock`).
 
 pub(crate) use guest_common::ptr::*;
 
@@ -34,3 +35,7 @@ unsafe impl Pod for crate::rebar::Band {}
 // SAFETY: `#[repr(C)]`: three `u64`s, 24 bytes with no implicit padding
 // (taskdialog.rs asserts it); every bit pattern of each field is a value.
 unsafe impl Pod for crate::taskdialog::ButtonEntry {}
+
+// SAFETY: `#[repr(C)]`: thirteen `u64`s, 104 bytes with no padding
+// (imagelist.rs asserts it); every bit pattern of each field is a value.
+unsafe impl Pod for crate::imagelist::ListBlock {}
