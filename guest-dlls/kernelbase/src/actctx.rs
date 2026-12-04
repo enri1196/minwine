@@ -3,22 +3,32 @@
 //! guest (D313), and hands the compiled context to
 //! `RtlCreateActivationContext`.
 
-use guest_common::ptr::{self, addr_of, read_u16, read_u32, read_u64};
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr, addr_of, read_u64};
 use manifest::blob::{ASM_PRIVATE, ASM_STORE, Blob};
 use manifest::compile::{self, Ident, Source};
 use manifest::{Error, schema, store, text};
+use nt_types::abi::{ActCtxA, ActCtxW};
 
 use crate::base::{self, TRUE, Wide, err};
 use crate::imports::{self, HeapBlock};
 
-/// The compiled context `PEB.ActivationContextData` names (D314).
+/// The compiled context `PEB.ActivationContextData` names (D314), viewed
+/// for the process's life as ntdll views it (`ptr::peb_activation_context`,
+/// D689): the PEB's contexts are never freed or changed.
 pub fn process_blob() -> Option<Blob<'static>> {
     let peb = read_u64(ptr::teb() + nt_types::layout::teb::PEB as u64);
     let a = read_u64(peb + nt_types::layout::peb::ACTIVATION_CONTEXT_DATA as u64);
     if a == 0 {
         return None;
     }
-    Blob::new(ptr::bytes(a, read_u32(a + 8) as usize)).ok()
+    Blob::new(ptr::peb_activation_context(a, blob_total(a) as usize)).ok()
+}
+
+/// The size of the compiled context at `addr`: its header's total, the
+/// third `u32` (D313).
+fn blob_total(addr: u64) -> u64 {
+    u64::from(GuestPtr::<u32>::new(addr).add(2).read())
 }
 
 /// `ACTCTX_FLAG_*`.
@@ -219,8 +229,7 @@ impl Source for GuestSource {
 
 /// A NUL-terminated wide string as UTF-8 in `out`.
 fn utf8_of(w: u64, out: &mut [u8; PATH]) -> usize {
-    let n = ptr::wcslen(w);
-    let units = (0..n as u64).map(|i| read_u16(w + 2 * i));
+    let units = ptr::wide_str(GuestPtr::new(w)).iter();
     let mut k = 0;
     for c in char::decode_utf16(units) {
         let mut t = [0u8; 4];
@@ -238,9 +247,11 @@ fn create(actctx: u64) -> Result<u64, u32> {
     if actctx == 0 {
         return Err(err::INVALID_PARAMETER);
     }
-    let size = read_u32(actctx);
-    let flags = read_u32(actctx + 4);
-    let source = read_u64(actctx + 8);
+    // Read field by field, each when it is needed, as before (D689 §4).
+    let actctx = GuestPtr::<ActCtxW>::new(actctx);
+    let size = field!(actctx, ActCtxW.cb_size).read();
+    let flags = field!(actctx, ActCtxW.flags).read();
+    let source = field!(actctx, ActCtxW.source).read();
     if size == 0 || flags & !FLAGS_KNOWN != 0 {
         return Err(err::INVALID_PARAMETER);
     }
@@ -266,7 +277,7 @@ fn create(actctx: u64) -> Result<u64, u32> {
     let bytes = ptr::bytes(file.addr(), len as usize);
     let is_image = bytes.starts_with(b"MZ");
     let manifest: &[u8] = if flags & FLAG_RESOURCE_NAME_VALID != 0 {
-        let name = read_u64(actctx + 32);
+        let name = field!(actctx, ActCtxW.resource_name).read();
         if name >> 16 != 0 {
             // Resource names that are strings are not supported (D315).
             return Err(ERROR_RESOURCE_NAME_NOT_FOUND);
@@ -283,9 +294,9 @@ fn create(actctx: u64) -> Result<u64, u32> {
     };
     let mut src = GuestSource { items: [const { None }; MAX_ITEMS], n: 0, app: [0; PATH], app_n: 0 };
     let src_str = as_str(&src_path[..src_n]);
-    let dir = if flags & FLAG_ASSEMBLY_DIRECTORY_VALID != 0 && read_u64(actctx + 24) != 0 {
+    let dir = if flags & FLAG_ASSEMBLY_DIRECTORY_VALID != 0 && field!(actctx, ActCtxW.assembly_directory).read() != 0 {
         let mut d = [0u8; PATH];
-        let k = utf8_of(read_u64(actctx + 24), &mut d);
+        let k = utf8_of(field!(actctx, ActCtxW.assembly_directory).read(), &mut d);
         src.app_n = put(&mut src.app, as_str(&d[..k]).trim_end_matches('\\'));
         as_str(&src.app[..src.app_n])
     } else {
@@ -312,7 +323,7 @@ fn create(actctx: u64) -> Result<u64, u32> {
         if read_u64(field) != 0 {
             return Err(ERROR_SXS_PROCESS_DEFAULT_ALREADY_SET);
         }
-        let len = read_u32(blob.addr() + 8) as u64;
+        let len = blob_total(blob.addr());
         let keep = HeapBlock::new(len).ok_or(err::NOT_ENOUGH_MEMORY)?;
         ptr::copy(keep.addr(), blob.addr(), len);
         if !ptr::cas_u64(field, 0, keep.addr()) {
@@ -353,24 +364,30 @@ pub extern "system" fn CreateActCtxA(actctx: u64) -> u64 {
         base::set_error(err::INVALID_PARAMETER);
         return base::INVALID_HANDLE_VALUE;
     }
-    let mut w = [0u64; 7];
-    for (i, x) in w.iter_mut().enumerate() {
-        *x = read_u64(actctx + 8 * i as u64);
-    }
+    // One 56-byte read, as the seven words before (D689 §4).
+    let a = GuestPtr::<ActCtxA>::new(actctx).read();
     // Strings (not integer resource IDs) converted; the copies live until
     // the W call returns.
     let conv = |a: u64| if a >> 16 == 0 { Some(None) } else { Wide::from_ansi(a).map(Some) };
-    let (Some(src), Some(dir), Some(res), Some(app)) = (Wide::from_ansi(w[1]), conv(w[3]), conv(w[4]), conv(w[5]))
+    let (Some(src), Some(dir), Some(res), Some(app)) =
+        (Wide::from_ansi(a.source), conv(a.assembly_directory), conv(a.resource_name), conv(a.application_name))
     else {
         base::set_error(err::NOT_ENOUGH_MEMORY);
         return base::INVALID_HANDLE_VALUE;
     };
-    w[1] = src.ptr();
-    for (slot, c) in [(3usize, &dir), (4, &res), (5, &app)] {
-        if let Some(x) = c {
-            w[slot] = x.ptr();
-        }
-    }
+    let or = |c: &Option<Wide>, a: u64| c.as_ref().map_or(a, Wide::ptr);
+    let mut w = ActCtxW {
+        cb_size: a.cb_size,
+        flags: a.flags,
+        source: src.ptr(),
+        processor_architecture: a.processor_architecture,
+        lang_id: a.lang_id,
+        _pad: a._pad,
+        assembly_directory: or(&dir, a.assembly_directory),
+        resource_name: or(&res, a.resource_name),
+        application_name: or(&app, a.application_name),
+        module: a.module,
+    };
     CreateActCtxW(addr_of(&mut w))
 }
 
@@ -508,15 +525,41 @@ pub fn active() -> u64 {
 /// context (D315). A new thread's is a frame `CreateRemoteThreadEx` pushes
 /// on its stack instead (D685).
 pub fn with_context<R>(h: u64, f: impl FnOnce() -> R) -> R {
-    if h == 0 {
-        return f();
-    }
-    let mut cookie = 0u64;
-    let activated = imports::RtlActivateActivationContext(0, h, addr_of(&mut cookie)) == 0;
+    let activated = Activated::new(h);
     let r = f();
-    if activated {
-        imports::RtlDeactivateActivationContext(0, cookie);
-    }
-    imports::RtlReleaseActivationContext(h);
+    drop(activated);
     r
+}
+
+/// A user APC's context while it runs (D689 §5): activated when made, and
+/// when it goes, deactivated (which raises on an early deactivation,
+/// D315) if the activation succeeded, then released. The same imports in
+/// the same order as before; for 0 it does nothing.
+struct Activated {
+    h: u64,
+    /// The activation's cookie, `None` when it failed.
+    cookie: Option<u64>,
+}
+
+impl Activated {
+    fn new(h: u64) -> Activated {
+        if h == 0 {
+            return Activated { h, cookie: None };
+        }
+        let mut cookie = 0u64;
+        let activated = imports::RtlActivateActivationContext(0, h, addr_of(&mut cookie)) == 0;
+        Activated { h, cookie: activated.then_some(cookie) }
+    }
+}
+
+impl Drop for Activated {
+    fn drop(&mut self) {
+        if self.h == 0 {
+            return;
+        }
+        if let Some(cookie) = self.cookie {
+            imports::RtlDeactivateActivationContext(0, cookie);
+        }
+        imports::RtlReleaseActivationContext(self.h);
+    }
 }

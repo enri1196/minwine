@@ -310,7 +310,7 @@ crate::abi_struct! {
     /// Size`, the `Value`/`ValuePtr` union and `PSIZE_T ReturnLength`.
     /// Today: kernelbase `CreateRemoteThreadEx` and ntdll
     /// `RtlCreateUserThread` build it in `u64` arrays; the host's nt-abi
-    /// `thread_attributes` reads it in 32-byte chunks (`PS_ATTRIBUTE_SIZE`).
+    /// `thread_attributes` reads it in 32-byte chunks.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct PsAttribute {

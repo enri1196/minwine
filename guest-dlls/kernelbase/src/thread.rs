@@ -6,9 +6,12 @@
 //! kernelbase's `DLL_THREAD_ATTACH` and leaves in `DLL_THREAD_DETACH`, so
 //! `TlsFree` can clear the freed slot in every thread ([`for_each_teb`]).
 
+use core::mem::size_of;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use guest_common::ptr::{self, addr_of, read_u64, write_u32, write_u64};
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr, addr_of, read_u64, write_u32, write_u64};
+use nt_types::abi::{ClientId, PsAttribute, PsAttributeList, SecurityAttributes};
 use nt_types::layout::teb;
 use nt_types::sync::thread::{self as th, basic_information as tbi};
 use nt_types::{Handle, NtStatus};
@@ -105,21 +108,31 @@ pub extern "system" fn CreateRemoteThreadEx(
     // reference taken here (D685): the thread is created suspended and
     // resumed once the frame is there.
     let ctx = if process == Handle::CURRENT_PROCESS.0 { crate::actctx::active() } else { 0 };
-    let mut cid = [0u64; 2];
+    let mut cid = ClientId::default();
     let mut teb = 0u64;
-    // `PS_ATTRIBUTE_LIST`: TotalLength, then Attribute, Size, ValuePtr,
-    // ReturnLength per entry; the TEB's only with a context.
-    let mut list = [8 + 32, th::ATTRIBUTE_CLIENT_ID, 16, addr_of(&mut cid), 0, 0, 0, 0, 0];
+    // The client id's attribute, and the TEB's only with a context: the
+    // list counts one or two (D689).
+    let mut list = PsAttributeList {
+        total_length: size_of::<PsAttributeList<1>>() as u64,
+        attributes: [
+            PsAttribute {
+                attribute: th::ATTRIBUTE_CLIENT_ID,
+                size: size_of::<ClientId>() as u64,
+                value: addr_of(&mut cid),
+                return_length: 0,
+            },
+            PsAttribute::default(),
+        ],
+    };
     if ctx != 0 {
-        list[0] += 32;
-        list[5] = th::ATTRIBUTE_TEB_ADDRESS;
-        list[6] = 8;
-        list[7] = addr_of(&mut teb);
+        list.total_length += size_of::<PsAttribute>() as u64;
+        list.attributes[1] =
+            PsAttribute { attribute: th::ATTRIBUTE_TEB_ADDRESS, size: 8, value: addr_of(&mut teb), return_length: 0 };
     }
     let mut empty = UnicodeString::default();
     let mut oa = ObjectAttributes::new(addr_of(&mut empty), 0);
     oa.object_name = 0;
-    if sa != 0 && ptr::read_u32(sa + 16) != 0 {
+    if sa != 0 && field!(GuestPtr::<SecurityAttributes>::new(sa), SecurityAttributes.inherit_handle).read() != 0 {
         oa.attributes = OBJ_INHERIT;
     }
     let suspended = flags & CREATE_SUSPENDED != 0;
@@ -135,7 +148,7 @@ pub extern "system" fn CreateRemoteThreadEx(
         0,
         commit,
         reserve,
-        list.as_ptr() as u64,
+        addr_of(&mut list),
     );
     if s != 0 {
         if ctx != 0 {
@@ -166,7 +179,7 @@ pub extern "system" fn CreateRemoteThreadEx(
         }
     }
     if tid != 0 {
-        write_u32(tid, cid[1] as u32);
+        write_u32(tid, cid.unique_thread as u32);
     }
     h
 }

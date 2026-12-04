@@ -423,30 +423,32 @@ pub struct CreateThread {
 pub const LOCK_RAISE_ON_ERRORS: u32 = 1;
 pub const LOCK_TRY_ONLY: u32 = 2;
 
-/// `PS_ATTRIBUTE`: Attribute, Size, Value/ValuePtr, ReturnLength.
-const PS_ATTRIBUTE_SIZE: usize = 32;
-
 /// The outputs a `PS_ATTRIBUTE_LIST` asks for: the client id and the TEB.
 type ThreadAttributes = (Option<GuestPtr<u8>>, Option<GuestPtr<u64>>);
 
 /// Read a `PS_ATTRIBUTE_LIST`: its client-id and TEB outputs. Any other
 /// attribute is refused (fail closed).
 fn thread_attributes(mem: &dyn GuestMemory, list: u64) -> Result<ThreadAttributes, NtStatus> {
+    use nt_types::abi::{Plain, PsAttribute, PsAttributeList};
     use nt_types::sync::thread::{ATTRIBUTE_CLIENT_ID, ATTRIBUTE_TEB_ADDRESS, MAX_ATTRIBUTES};
     if list == 0 {
         return Ok((None, None));
     }
+    // `TotalLength`, then the attributes (`PS_ATTRIBUTE_LIST`, D689).
+    let head = core::mem::offset_of!(PsAttributeList<1>, attributes);
     let total = mem.read_u64(list)? as usize;
-    if total < 8 || !(total - 8).is_multiple_of(PS_ATTRIBUTE_SIZE) || (total - 8) / PS_ATTRIBUTE_SIZE > MAX_ATTRIBUTES {
+    if total < head
+        || !(total - head).is_multiple_of(PsAttribute::SIZE)
+        || (total - head) / PsAttribute::SIZE > MAX_ATTRIBUTES
+    {
         return Err(NtStatus::INVALID_PARAMETER);
     }
-    let raw = mem.read_vec(list.checked_add(8).ok_or(NtStatus::ACCESS_VIOLATION)?, total - 8)?;
+    let raw = mem.read_vec(list.checked_add(head as u64).ok_or(NtStatus::ACCESS_VIOLATION)?, total - head)?;
     let (mut client_id, mut teb) = (None, None);
-    for a in raw.as_chunks::<PS_ATTRIBUTE_SIZE>().0 {
-        let field = |i: usize| u64::from_le_bytes(a[i * 8..i * 8 + 8].try_into().unwrap_or([0; 8]));
-        match (field(0), field(1)) {
-            (ATTRIBUTE_CLIENT_ID, 16) => client_id = Some(out_ptr(field(2), 8)?),
-            (ATTRIBUTE_TEB_ADDRESS, 8) => teb = Some(out_ptr(field(2), 8)?),
+    for a in raw.as_chunks::<{ PsAttribute::SIZE }>().0.iter().filter_map(|a| PsAttribute::read_from(a)) {
+        match (a.attribute, a.size) {
+            (ATTRIBUTE_CLIENT_ID, 16) => client_id = Some(out_ptr(a.value, 8)?),
+            (ATTRIBUTE_TEB_ADDRESS, 8) => teb = Some(out_ptr(a.value, 8)?),
             _ => return Err(NtStatus::INVALID_PARAMETER),
         }
     }

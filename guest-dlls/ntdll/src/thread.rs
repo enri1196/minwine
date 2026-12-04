@@ -12,6 +12,9 @@
 //!   `RtlCleanUpTEBLangLists` and `NtTerminateThread(-2)`.
 //! - [`RtlCreateUserThread`]: over `NtCreateThreadEx`.
 
+use core::mem::size_of;
+
+use nt_types::abi::{PsAttribute, PsAttributeList};
 use nt_types::layout::teb;
 use nt_types::sync::thread as th;
 use nt_types::{Handle, NtStatus};
@@ -76,10 +79,6 @@ pub extern "system" fn RtlExitUserThread(status: u32) -> ! {
     guest_common::rt::fail_fast(NtStatus::INTERNAL_ERROR)
 }
 
-/// `PS_ATTRIBUTE_LIST` with one entry: TotalLength, then Attribute, Size,
-/// ValuePtr, ReturnLength.
-const ATTRIBUTE_LIST_SIZE: usize = 8 + 32;
-
 /// `NTSTATUS RtlCreateUserThread(HANDLE Process, PSECURITY_DESCRIPTOR ThreadSecurityDescriptor,
 /// BOOLEAN CreateSuspended, ULONG ZeroBits, SIZE_T MaximumStackSize, SIZE_T CommittedStackSize,
 /// PUSER_THREAD_START_ROUTINE StartAddress, PVOID Parameter, PHANDLE ThreadHandle,
@@ -97,16 +96,17 @@ pub extern "system" fn RtlCreateUserThread(
     handle_out: u64,
     client_id: u64,
 ) -> u32 {
-    let mut list = [0u64; ATTRIBUTE_LIST_SIZE / 8];
-    let attributes = if client_id != 0 {
-        list[0] = ATTRIBUTE_LIST_SIZE as u64;
-        list[1] = th::ATTRIBUTE_CLIENT_ID;
-        list[2] = nt_types::sync::CLIENT_ID_SIZE as u64;
-        list[3] = client_id;
-        addr_of(&mut list)
-    } else {
-        0
+    // The caller's `CLIENT_ID` is filled in by the host (D689).
+    let mut list = PsAttributeList {
+        total_length: size_of::<PsAttributeList<1>>() as u64,
+        attributes: [PsAttribute {
+            attribute: th::ATTRIBUTE_CLIENT_ID,
+            size: nt_types::sync::CLIENT_ID_SIZE as u64,
+            value: client_id,
+            return_length: 0,
+        }],
     };
+    let attributes = if client_id != 0 { addr_of(&mut list) } else { 0 };
     let mut h = 0u64;
     let flags = if suspended != 0 { th::CREATE_SUSPENDED } else { 0 };
     let s = stubs::NtCreateThreadEx(
