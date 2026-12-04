@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-683 entries: 672 active, 11 superseded.
+684 entries: 673 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -700,7 +700,7 @@ is in `claude.md`, section "Decisions".
 | D685 | A new thread's inherited activation frame owns its reference, and a thread's activation stack is freed at exit | active | M9 | D686 | — | [D685-a-new-thread-s-inherited-activation-frame-owns-its-reference-and-a-thread-s-activation-stack-is-freed-at-exit.md](D685-a-new-thread-s-inherited-activation-frame-owns-its-reference-and-a-thread-s-activation-stack-is-freed-at-exit.md) |
 | D686 | A new thread's inherited frame and stack, as Windows shows them (native run r5) | active | M9 | D687 | — | [D686-a-new-thread-s-inherited-frame-and-stack-as-windows-shows-them-native-run-r5.md](D686-a-new-thread-s-inherited-frame-and-stack-as-windows-shows-them-native-run-r5.md) |
 | D687 | DLL_THREAD_ATTACH runs under a NULL activation frame (native run r6) | active | M9 | — | — | [D687-dll-thread-attach-runs-under-a-null-activation-frame-native-run-r6.md](D687-dll-thread-attach-runs-under-a-null-activation-frame-native-run-r6.md) |
-| D688 | Typed guest memory: the rules of step 7, in guest-dlls and crates (amends D682) | active | M9 | — | — | [D688-typed-guest-memory-the-rules-of-step-7-in-guest-dlls-and-crates.md](D688-typed-guest-memory-the-rules-of-step-7-in-guest-dlls-and-crates.md) |
+| D688 | Typed guest memory: the rules of step 7, in guest-dlls and crates (amends D682) | active | M9 | D696 | — | [D688-typed-guest-memory-the-rules-of-step-7-in-guest-dlls-and-crates.md](D688-typed-guest-memory-the-rules-of-step-7-in-guest-dlls-and-crates.md) |
 | D689 | Typed guest memory for activation contexts and thread start: layouts, readers, guards and unsafe sites | active | M9 | — | — | [D689-typed-guest-memory-for-activation-contexts-and-thread-start-layouts-readers-guards-and-unsafe-sites.md](D689-typed-guest-memory-for-activation-contexts-and-thread-start-layouts-readers-guards-and-unsafe-sites.md) |
 | D690 | Typed guest memory for C++ EH: the vcruntime thread block, consolidation parameters and catch records (amends D168) | active | M9 | — | — | [D690-typed-guest-memory-for-c-eh-the-vcruntime-thread-block-consolidation-parameters-and-catch-records.md](D690-typed-guest-memory-for-c-eh-the-vcruntime-thread-block-consolidation-parameters-and-catch-records.md) |
 | D691 | Typed guest memory for the thread pool: the pool object and its kernelbase word (amends D268) | active | M9 | — | — | [D691-typed-guest-memory-for-the-thread-pool-the-pool-object-and-its-kernelbase-word.md](D691-typed-guest-memory-for-the-thread-pool-the-pool-object-and-its-kernelbase-word.md) |
@@ -708,5 +708,6 @@ is in `claude.md`, section "Decisions".
 | D693 | Typed guest memory for oleaut32: the SAFEARRAY prefix, the BSTR header and COM vtables by name (amends D321) | active | M9 | — | — | [D693-typed-guest-memory-for-oleaut32-the-safearray-prefix-the-bstr-header-and-com-vtables-by-name.md](D693-typed-guest-memory-for-oleaut32-the-safearray-prefix-the-bstr-header-and-com-vtables-by-name.md) |
 | D694 | Typed guest memory for the window bridge: the call envelope, the result, the record, property entries and window lists | active | M9 | — | — | [D694-typed-guest-memory-for-the-window-bridge-the-call-envelope-the-result-the-record-property-entries-and-window-lists.md](D694-typed-guest-memory-for-the-window-bridge-the-call-envelope-the-result-the-record-property-entries-and-window-lists.md) |
 | D695 | Typed guest memory for the font enumeration record: its writers and readers | active | M9 | — | — | [D695-typed-guest-memory-for-the-font-enumeration-record-its-writers-and-readers.md](D695-typed-guest-memory-for-the-font-enumeration-record-its-writers-and-readers.md) |
+| D696 | Typed guest memory for the IMM block: its writers, its reader and its allocator (amends D688) | active | M9 | — | — | [D696-typed-guest-memory-for-the-imm-block-its-writers-its-reader-and-its-allocator-amends-d688.md](D696-typed-guest-memory-for-the-imm-block-its-writers-its-reader-and-its-allocator-amends-d688.md) |
 
 <!-- index:end -->
