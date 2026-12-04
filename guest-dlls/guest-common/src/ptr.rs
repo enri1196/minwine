@@ -422,6 +422,12 @@ pod!(
     nt_types::abi::NmToolTipsCreated,
     nt_types::abi::TbInsertMark,
     nt_types::abi::TbMetrics,
+    // The rebar's (the step 7 audit's §B unit 12).
+    nt_types::abi::RebarInfo,
+    nt_types::abi::RebarBandInfoW,
+    nt_types::abi::NmRebar,
+    nt_types::abi::NmRebarChevron,
+    nt_types::abi::RbHitTestInfo,
     // The CRT's public structures.
     crt::abi::Iobuf,
     crt::abi::Stat64,

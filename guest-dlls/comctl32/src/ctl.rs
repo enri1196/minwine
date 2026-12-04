@@ -179,9 +179,6 @@ pub(crate) mod cc {
     }
 }
 
-/// The first slot of a class's own, after [`ControlCommon`].
-pub(crate) const S_FIRST: u64 = (size_of::<ControlCommon>() / 8) as u64;
-
 /// The window's block (0 before WM_NCCREATE and after WM_NCDESTROY).
 pub(crate) fn block(h: u64) -> u64 {
     im::GetWindowLongPtrW(h, 0)
@@ -197,18 +194,6 @@ pub(crate) fn common(b: u64, field: fn(GuestPtr<ControlCommon>) -> GuestPtr<u64>
 pub(crate) fn set_common(b: u64, field: fn(GuestPtr<ControlCommon>) -> GuestPtr<u64>, v: u64) {
     if b != 0 {
         field(GuestPtr::new(b)).write(v);
-    }
-}
-
-/// Slot `slot` of block `b`; 0 without a block.
-pub(crate) fn get(b: u64, slot: u64) -> u64 {
-    if b == 0 { 0 } else { GuestPtr::<u64>::new(b).add(slot as usize).read() }
-}
-
-/// Set slot `slot` of block `b`; nothing without a block.
-pub(crate) fn set(b: u64, slot: u64, v: u64) {
-    if b != 0 {
-        GuestPtr::<u64>::new(b).add(slot as usize).write(v);
     }
 }
 
@@ -260,87 +245,8 @@ pub(crate) fn notify_format(h: u64, b: u64, lp: u64) -> u64 {
 
 // ------------------------------------------------------------ item arrays
 
-/// A growable array of `size`-byte zeroed items whose address, count and
-/// capacity live in slots `slot`, `slot + 1` and `slot + 2` of a block.
-#[derive(Clone, Copy)]
-pub(crate) struct Arr {
-    pub b: u64,
-    pub slot: u64,
-    pub size: u64,
-}
-
-impl Arr {
-    pub(crate) fn len(&self) -> usize {
-        get(self.b, self.slot + 1) as usize
-    }
-
-    pub(crate) fn at(&self, i: usize) -> u64 {
-        get(self.b, self.slot) + self.size * i as u64
-    }
-
-    /// A zeroed item inserted at `i` (clamped to the end); `None` without
-    /// memory.
-    pub(crate) fn insert(&self, i: usize) -> Option<u64> {
-        let n = self.len();
-        let i = i.min(n);
-        let cap = get(self.b, self.slot + 2) as usize;
-        if n == cap {
-            let new_cap = (cap * 2).max(8);
-            let items = HeapBlock::new_zeroed(self.size * new_cap as u64)?;
-            if let Some(old) = HeapBlock::from_raw(get(self.b, self.slot)) {
-                ptr::copy(items.addr(), old.addr(), self.size * n as u64);
-            }
-            // The block's slot owns the items until `clear`.
-            set(self.b, self.slot, items.into_raw());
-            set(self.b, self.slot + 2, new_cap as u64);
-        }
-        let at = self.at(i);
-        ptr::copy(at + self.size, at, self.size * (n - i) as u64);
-        ptr::fill(at, self.size, 0);
-        set(self.b, self.slot + 1, n as u64 + 1);
-        Some(at)
-    }
-
-    /// Item `i` out (the caller freed what it owned).
-    pub(crate) fn remove(&self, i: usize) {
-        let n = self.len();
-        if i >= n {
-            return;
-        }
-        let at = self.at(i);
-        ptr::copy(at, at + self.size, self.size * (n - i - 1) as u64);
-        set(self.b, self.slot + 1, n as u64 - 1);
-    }
-
-    /// Every item out and the memory freed.
-    pub(crate) fn clear(&self) {
-        drop(HeapBlock::from_raw(get(self.b, self.slot)));
-        set(self.b, self.slot, 0);
-        set(self.b, self.slot + 1, 0);
-        set(self.b, self.slot + 2, 0);
-    }
-
-    /// Move item `from` to `to`.
-    pub(crate) fn shift(&self, from: usize, to: usize) {
-        let n = self.len();
-        if from >= n || to >= n || from == to {
-            return;
-        }
-        let mut tmp = [0u8; 256];
-        let s = (self.size as usize).min(256);
-        ptr::read_bytes_into(GuestPtr::new(self.at(from)), &mut tmp[..s]);
-        if from < to {
-            ptr::copy(self.at(from), self.at(from + 1), self.size * (to - from) as u64);
-        } else {
-            ptr::copy(self.at(to + 1), self.at(to), self.size * (from - to) as u64);
-        }
-        ptr::write_bytes(GuestPtr::new(self.at(to)), &tmp[..s]);
-    }
-}
-
 /// Where a store's items are, how many there are and how many the items
-/// block holds: three slots of a block, the layout [`Arr`] keeps in slots
-/// `slot` to `slot + 2`.
+/// block holds: three slots of a block.
 #[repr(C)]
 pub(crate) struct ItemSlots {
     pub items: u64,
@@ -350,13 +256,13 @@ pub(crate) struct ItemSlots {
 
 nt_types::assert_layout!(ItemSlots, size = 24, no_padding, { items: 0, len: 8, cap: 16 });
 
-/// [`Arr`] typed: a growable array of `T`s whose [`ItemSlots`] are in a
-/// block, with [`Arr`]'s layout and growth (zeroed items blocks of the
-/// stride times 8, 16, 32, ... items), so a control's items move onto it
-/// without changing a block or an items block. The stride is
-/// `size_of::<T>()`, plus the bytes a store's items carry after their `T`
-/// ([`with_tail`](Self::with_tail): the tab control's program data, whose
-/// size TCM_SETITEMEXTRA sets at run time).
+/// A growable array of `T`s whose [`ItemSlots`] are in a block, with the
+/// layout and growth the controls' item arrays had before step 7 (zeroed
+/// items blocks of the stride times 8, 16, 32, ... items), so a control's
+/// items moved onto it without changing a block or an items block. The
+/// stride is `size_of::<T>()`, plus the bytes a store's items carry after
+/// their `T` ([`with_tail`](Self::with_tail): the tab control's program
+/// data, whose size TCM_SETITEMEXTRA sets at run time).
 ///
 /// The items block is comctl32's own process-heap block, whose address no
 /// program is given. Like the block it is reached through `GuestPtr` and
@@ -379,10 +285,6 @@ impl<T> Clone for Items<T> {
 
 impl<T> Copy for Items<T> {}
 
-// The controls move their items from `Arr` onto `Items` one by one, in the
-// step 7 audit's §B units 8 to 12 (the tooltip's first); until the last,
-// some of its methods have no user.
-#[allow(dead_code)]
 impl<T: Pod> Items<T> {
     /// The store at `slots` (a typed block's field).
     pub(crate) fn new(slots: GuestPtr<ItemSlots>) -> Items<T> {
@@ -393,12 +295,6 @@ impl<T: Pod> Items<T> {
     /// their `T` ([`tail`](Self::tail)), copied raw.
     pub(crate) fn with_tail(slots: GuestPtr<ItemSlots>, tail: u64) -> Items<T> {
         Items { slots, tail, _t: PhantomData }
-    }
-
-    /// The store in slots `slot` to `slot + 2` of block `b` (an [`Arr`]'s
-    /// slots); `None` without a block.
-    pub(crate) fn in_block(b: u64, slot: u64) -> Option<Items<T>> {
-        (b != 0).then(|| Items::new(GuestPtr::<u64>::new(b).add(slot as usize).cast()))
     }
 
     fn items(self) -> GuestPtr<u64> {
@@ -424,8 +320,7 @@ impl<T: Pod> Items<T> {
         self.count().read() as usize
     }
 
-    /// Item `i` (below [`len`](Self::len); the caller checks, as with
-    /// [`Arr::at`]).
+    /// Item `i` (below [`len`](Self::len); the caller checks).
     pub(crate) fn at(self, i: usize) -> GuestPtr<T> {
         GuestPtr::<T>::new(self.items().read() + self.stride() * i as u64)
     }
@@ -489,7 +384,8 @@ impl<T: Pod> Items<T> {
             return;
         }
         let item = self.at(from).read();
-        // The tail as `Arr::shift` moves an item's bytes, up to 256.
+        // The tail, up to 256 bytes, as the item arrays moved an item's
+        // bytes before step 7.
         let mut tail = [0u8; 256];
         let tail = &mut tail[..(self.tail as usize).min(256)];
         ptr::read_bytes_into(self.tail(from), tail);

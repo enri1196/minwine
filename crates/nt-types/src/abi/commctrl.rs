@@ -489,6 +489,143 @@ crate::abi_struct! {
     }
 }
 
+crate::abi_struct! {
+    #[layout(size = 16, no_padding)]
+    /// `REBARINFO`: RB_GETBARINFO and RB_SETBARINFO. Before: comctl32
+    /// `rebar.rs`, the size at 0, the mask at 4 and the image list at 8.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RebarInfo {
+        pub cb_size: u32 = 0,
+        /// `fMask` (`RBIM_IMAGELIST`).
+        pub mask: u32 = 4,
+        pub himl: u64 = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 128, no_padding)]
+    /// `REBARBANDINFOW` (and `REBARBANDINFOA`, the same layout with an
+    /// ANSI `lpText`) at its current size, 128. The earlier sizes end
+    /// after `wID` (`REBARBANDINFOW_V3_SIZE`, 76) and after `cxHeader`
+    /// (`REBARBANDINFOW_V6_SIZE`, 108): a program's structure is read and
+    /// written only as far as its `cbSize`. Before: comctl32 `rebar.rs`
+    /// `set_band` and `get_band`, the mask at 4, the style at 8, the
+    /// colours at 12 and 16, the text at 24, its buffer's size at 32, the
+    /// image at 36, the child at 40, its sizes at 48 and 52, the width at
+    /// 56, the bitmap at 64, the id at 72, the child's heights at 76, 80
+    /// and 84, the ideal width at 88, the lParam at 96, the header at
+    /// 104, the chevron at 108 and its state at 124.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RebarBandInfoW {
+        pub cb_size: u32 = 0,
+        /// `fMask` (`RBBIM_*`).
+        pub mask: u32 = 4,
+        /// `fStyle` (`RBBS_*`).
+        pub style: u32 = 8,
+        /// `clrFore`.
+        pub clr_fore: u32 = 12,
+        /// `clrBack`.
+        pub clr_back: u32 = 16,
+        /// The hole before `lpText`.
+        pub _pad0: u32 = 20,
+        /// `lpText`.
+        pub text: u64 = 24,
+        /// `cch`.
+        pub cch: u32 = 32,
+        /// `iImage`.
+        pub image: i32 = 36,
+        /// `hwndChild`.
+        pub hwnd_child: u64 = 40,
+        /// `cxMinChild`.
+        pub cx_min_child: u32 = 48,
+        /// `cyMinChild`.
+        pub cy_min_child: u32 = 52,
+        pub cx: u32 = 56,
+        /// The hole before `hbmBack`.
+        pub _pad1: u32 = 60,
+        /// `hbmBack`.
+        pub hbm_back: u64 = 64,
+        /// `wID`.
+        pub id: u32 = 72,
+        /// `cyChild`.
+        pub cy_child: u32 = 76,
+        /// `cyMaxChild`.
+        pub cy_max_child: u32 = 80,
+        /// `cyIntegral`.
+        pub cy_integral: u32 = 84,
+        /// `cxIdeal`.
+        pub cx_ideal: u32 = 88,
+        /// The hole before `lParam`.
+        pub _pad2: u32 = 92,
+        pub lparam: u64 = 96,
+        /// `cxHeader`.
+        pub cx_header: u32 = 104,
+        /// `rcChevronLocation`.
+        pub rc_chevron_location: Rect = 108,
+        /// `uChevronState`.
+        pub chevron_state: u32 = 124,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 48, no_padding)]
+    /// `NMREBAR`: RBN_DELETINGBAND and RBN_DELETEDBAND. Before: comctl32
+    /// `rebar.rs` `delete`, a zeroed `[u8; 48]` with the mask at 24, the
+    /// band at 28, its style at 32, its id at 36 and its lParam at 40.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NmRebar {
+        pub hdr: NmHdr = 0,
+        /// `dwMask` (`RBNM_*`).
+        pub mask: u32 = 24,
+        /// `uBand`.
+        pub band: u32 = 28,
+        /// `fStyle`.
+        pub style: u32 = 32,
+        /// `wID`.
+        pub id: u32 = 36,
+        pub lparam: u64 = 40,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 64, no_padding)]
+    /// `NMREBARCHEVRON`: RBN_CHEVRONPUSHED. Before: comctl32 `rebar.rs`
+    /// `chevron`, a zeroed `[u8; 64]` with the band at 24, its id at 28,
+    /// its lParam at 32, the chevron at 40 and RB_PUSHCHEVRON's lParam at
+    /// 56.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NmRebarChevron {
+        pub hdr: NmHdr = 0,
+        /// `uBand`.
+        pub band: u32 = 24,
+        /// `wID`.
+        pub id: u32 = 28,
+        pub lparam: u64 = 32,
+        pub rc: Rect = 40,
+        /// `lParamNM`.
+        pub lparam_nm: u64 = 56,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding)]
+    /// `RBHITTESTINFO`: RB_HITTEST. Before: comctl32 `rebar.rs`, the point
+    /// at 0 and 4, the flags at 8 and the band at 12.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RbHitTestInfo {
+        pub pt: Point = 0,
+        /// `flags` (`RBHT_*`).
+        pub flags: u32 = 8,
+        /// `iBand` (-1: none).
+        pub band: i32 = 12,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
