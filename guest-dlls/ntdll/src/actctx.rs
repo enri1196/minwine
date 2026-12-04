@@ -18,11 +18,16 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use guest_common::field;
 use manifest::blob::{self, Blob, Found};
 use nt_types::NtStatus;
-use nt_types::abi::{ActivationContextStack, RtlActivationContextStackFrame, frame_flags};
+use nt_types::abi::{
+    ActCtxSectionKeyedData, ActivationContextAssemblyDetailedInformation, ActivationContextBasicInformation,
+    ActivationContextCompatibilityInformation, ActivationContextDetailedInformation,
+    ActivationContextRunLevelInformation, ActivationContextStack, RtlActivationContextStackFrame, UnicodeString,
+    frame_flags,
+};
 use nt_types::layout::{peb as p, teb as t};
 
 use crate::heap::{HeapBlock, HeapCopy, ProcessHeap};
-use crate::ptr::{self, GuestPtr, read_u16, read_u32, read_u64, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, GuestSlice, read_u32, read_u64, write_u64};
 
 /// A context object (D689 §1): minwine's own, 40 bytes on the process
 /// heap, a size a program can see in a heap walk (D688 rule 3). Its handle
@@ -748,13 +753,16 @@ impl Answer {
     }
 }
 
+/// Write string `s` of the compiled context at `dst`, unit by unit, then
+/// a NUL.
 fn copy_str(dst: u64, b: &Blob<'_>, s: blob::Str) {
-    let mut a = dst;
+    let dst = GuestPtr::<u16>::new(dst);
+    let mut n = 0;
     for u in b.units(s) {
-        ptr::write_u16(a, u);
-        a += 2;
+        dst.add(n).write(u);
+        n += 1;
     }
-    ptr::write_u16(a, 0);
+    dst.add(n).write(0);
 }
 
 /// `NTSTATUS RtlQueryInformationActivationContext(ULONG Flags, HANDLE ActCtx, PVOID SubInstanceIndex,
@@ -780,15 +788,15 @@ pub extern "system" fn RtlQueryInformationActivationContext(
     let mut a = Answer { buf, len, need: 0 };
     let status = match class {
         1 => {
-            a.need = 16;
+            a.need = size_of::<ActivationContextBasicInformation>() as u64;
             if a.fits() {
                 // The process default answers NULL (run r1).
                 let handle = if o == process_obj() && (flags & QUERY_USE_ACTIVE != 0 || h == 0) { 0 } else { o };
                 if flags & QUERY_NO_ADDREF == 0 {
                     add_ref_handle(handle);
                 }
-                write_u64(buf, handle);
-                write_u64(buf + 8, 0);
+                // `dwFlags` and the padding zero, as before (D689 §3).
+                GuestPtr::new(buf).write(ActivationContextBasicInformation { act_ctx: handle, ..Default::default() });
             }
             0
         }
@@ -801,36 +809,43 @@ pub extern "system" fn RtlQueryInformationActivationContext(
             }
         }
         5 => {
-            a.need = 12;
+            a.need = size_of::<ActivationContextRunLevelInformation>() as u64;
             if a.fits() {
                 let (level, ui) = b.map_or((0, 0), |b| b.run_level());
-                write_u32(buf, 0);
-                write_u32(buf + 4, level);
-                write_u32(buf + 8, ui);
+                GuestPtr::new(buf).write(ActivationContextRunLevelInformation {
+                    flags: 0,
+                    run_level: level,
+                    ui_access: ui,
+                });
             }
             0
         }
-        6 => match b {
-            None => {
-                // No context: nothing returned (run r1: size 0).
-                if buf != 0 && len >= 4 {
-                    write_u32(buf, 0);
-                }
-                0
-            }
-            Some(b) => {
-                let c = b.compat();
-                a.need = 8 + c.len() as u64;
-                if a.fits() {
-                    write_u32(buf, (c.len() / blob::COMPAT_SIZE) as u32);
-                    write_u32(buf + 4, 0);
-                    for (i, &x) in c.iter().enumerate() {
-                        ptr::write_u8(buf + 8 + i as u64, x);
+        6 => {
+            let info = GuestPtr::<ActivationContextCompatibilityInformation>::new(buf);
+            match b {
+                None => {
+                    // No context: nothing returned (run r1: size 0); only
+                    // `ElementCount` is written, as before.
+                    if buf != 0 && len >= 4 {
+                        field!(info, ActivationContextCompatibilityInformation.element_count).write(0);
                     }
+                    0
                 }
-                0
+                Some(b) => {
+                    let c = b.compat();
+                    a.need = (size_of::<ActivationContextCompatibilityInformation>() + c.len()) as u64;
+                    if a.fits() {
+                        info.write(ActivationContextCompatibilityInformation {
+                            element_count: (c.len() / blob::COMPAT_SIZE) as u32,
+                            _pad: 0,
+                        });
+                        // The elements, as the compiled context holds them.
+                        ptr::write_bytes(info.add(1).cast(), c);
+                    }
+                    0
+                }
             }
-        },
+        }
         4 => return NtStatus::NOT_SUPPORTED.to_raw(),
         _ => return STATUS_INVALID_PARAMETER_3,
     };
@@ -849,34 +864,43 @@ pub extern "system" fn RtlQueryInformationActivationContext(
 /// `ACTIVATION_CONTEXT_DETAILED_INFORMATION`: 64 bytes, then the root
 /// manifest's path and the application directory.
 fn detailed(a: &mut Answer, b: Option<&Blob<'_>>) -> u32 {
+    let info = GuestPtr::<ActivationContextDetailedInformation>::new(a.buf);
+    let fixed = size_of::<ActivationContextDetailedInformation>() as u64;
     let Some(b) = b else {
-        a.need = 64;
+        a.need = fixed;
         if a.fits() {
-            ptr::fill(a.buf, 64, 0);
+            info.write(ActivationContextDetailedInformation::default());
         }
         return 0;
     };
     let root = b.assembly(0);
     let man = root.manifest.len as u64 + 2;
     let dir = root.directory.len as u64 + 4;
-    a.need = 64 + man + dir;
+    a.need = fixed + man + dir;
     if a.fits() {
-        let buf = a.buf;
-        ptr::fill(buf, 64, 0);
-        write_u32(buf + 4, 1);
-        write_u32(buf + 8, b.count(blob::S_ASSEMBLY) as u32);
-        write_u32(buf + 12, 2);
-        write_u32(buf + 16, root.manifest.len / 2);
-        write_u32(buf + 20, 1);
-        write_u32(buf + 28, 2);
-        write_u32(buf + 32, root.directory.len / 2 + 1);
-        copy_str(buf + 64, b, root.manifest);
-        write_u64(buf + 40, buf + 64);
-        let d = buf + 64 + man;
+        // The strings follow the fixed part: the manifest's path, then the
+        // directory with a backslash.
+        let manifest = info.add(1).addr();
+        let d = manifest + man;
+        // Every field not set here, the padding included, is zero, as the
+        // fill before did (D689 §3).
+        info.write(ActivationContextDetailedInformation {
+            format_version: 1,
+            assembly_count: b.count(blob::S_ASSEMBLY) as u32,
+            root_manifest_path_type: 2,
+            root_manifest_path_chars: root.manifest.len / 2,
+            root_configuration_path_type: 1,
+            app_dir_path_type: 2,
+            app_dir_path_chars: root.directory.len / 2 + 1,
+            root_manifest_path: manifest,
+            app_dir_path: d,
+            ..Default::default()
+        });
+        copy_str(manifest, b, root.manifest);
         copy_str(d, b, root.directory);
-        ptr::write_u16(d + root.directory.len as u64, b'\\' as u16);
-        ptr::write_u16(d + root.directory.len as u64 + 2, 0);
-        write_u64(buf + 56, d);
+        let end = GuestPtr::<u8>::new(d).add(root.directory.len as usize).cast::<u16>();
+        end.write(b'\\' as u16);
+        end.add(1).write(0);
     }
     0
 }
@@ -890,25 +914,31 @@ fn assembly(a: &mut Answer, b: &Blob<'_>, i: usize) -> u32 {
     let id = x.identity.len as u64 + 2;
     let man = x.manifest.len as u64 + 2;
     let dir = if root { 0 } else { x.directory.len as u64 + 2 };
-    a.need = 104 + id + man + dir;
+    let info = GuestPtr::<ActivationContextAssemblyDetailedInformation>::new(a.buf);
+    a.need = size_of::<ActivationContextAssemblyDetailedInformation>() as u64 + id + man + dir;
     if a.fits() {
-        let buf = a.buf;
-        ptr::fill(buf, 104, 0);
-        write_u32(buf, if root { 0x11 } else { 0 });
-        write_u32(buf + 4, x.identity.len);
-        write_u32(buf + 8, 2);
-        write_u32(buf + 12, x.manifest.len);
-        write_u32(buf + 24, 1);
-        write_u32(buf + 44, 1);
-        write_u32(buf + 60, if root { 0 } else { x.directory.len });
-        let s = buf + 104;
+        // The strings follow the fixed part: the identity, the manifest's
+        // path, then (not for the root) the directory.
+        let s = info.add(1).addr();
+        // Every field not set here, the padding included, is zero, as the
+        // fill before did (D689 §3).
+        info.write(ActivationContextAssemblyDetailedInformation {
+            flags: if root { 0x11 } else { 0 },
+            encoded_assembly_identity_length: x.identity.len,
+            manifest_path_type: 2,
+            manifest_path_length: x.manifest.len,
+            policy_path_type: 1,
+            manifest_version_major: 1,
+            assembly_directory_name_length: if root { 0 } else { x.directory.len },
+            assembly_encoded_assembly_identity: s,
+            assembly_manifest_path: s + id,
+            assembly_directory_name: if root { 0 } else { s + id + man },
+            ..Default::default()
+        });
         copy_str(s, b, x.identity);
-        write_u64(buf + 64, s);
         copy_str(s + id, b, x.manifest);
-        write_u64(buf + 72, s + id);
         if !root {
             copy_str(s + id + man, b, x.directory);
-            write_u64(buf + 88, s + id + man);
         }
     }
     0
@@ -941,33 +971,37 @@ fn search<R>(
 }
 
 /// Fill an `ACTCTX_SECTION_KEYED_DATA` (`cbSize` at least 0x40, checked by
-/// the caller).
+/// the caller): field by field, up to the program's `cbSize`, never whole
+/// (D689 §4). `AssemblyMetadata` is not written.
 fn fill_keyed(data: u64, flags: u32, o: u64, b: &Blob<'_>, f: &Found) {
-    let size = read_u32(data) as u64;
+    type K = ActCtxSectionKeyedData;
+    let k = GuestPtr::<K>::new(data);
+    let size = field!(k, K.cb_size).read();
     let base = b.bytes().as_ptr() as u64;
-    write_u32(data + 4, 1);
-    write_u64(data + 8, base + f.data.off as u64);
-    write_u32(data + 16, f.data.len);
-    write_u64(data + 24, 0);
-    write_u32(data + 32, 0);
-    write_u64(data + 40, base + f.section.off as u64);
-    write_u32(data + 48, f.section.len);
+    field!(k, K.data_format_version).write(1);
+    field!(k, K.data).write(base + f.data.off as u64);
+    field!(k, K.length).write(f.data.len);
+    field!(k, K.section_global_data).write(0);
+    field!(k, K.section_global_data_length).write(0);
+    field!(k, K.section_base).write(base + f.section.off as u64);
+    field!(k, K.section_total_length).write(f.section.len);
     let defaults = o == process_obj() || o == SYSTEM.load(Ordering::Acquire);
     let h = if flags & FIND_RETURN_HACTCTX != 0 && !defaults { o } else { 0 };
     add_ref_handle(h);
-    write_u64(data + 56, h);
-    if size >= 68 {
-        write_u32(data + 64, f.roster);
+    field!(k, K.act_ctx).write(h);
+    if size >= K::SIZE_TO_ASSEMBLY_ROSTER_INDEX {
+        field!(k, K.assembly_roster_index).write(f.roster);
     }
-    if size >= 72 {
-        write_u32(data + 68, 0);
+    if size >= K::SIZE_TO_FLAGS {
+        field!(k, K.flags).write(0);
     }
 }
 
 fn check_keyed(flags: u32, data: u64) -> Result<(), u32> {
     if flags & !(FIND_RETURN_HACTCTX | FIND_RETURN_FLAGS | FIND_RETURN_METADATA) != 0
         || data == 0
-        || read_u32(data) < 0x40
+        || field!(GuestPtr::<ActCtxSectionKeyedData>::new(data), ActCtxSectionKeyedData.cb_size).read()
+            < ActCtxSectionKeyedData::SIZE_TO_ACT_CTX
     {
         return Err(NtStatus::INVALID_PARAMETER.to_raw());
     }
@@ -1000,9 +1034,11 @@ pub extern "system" fn RtlFindActivationContextSectionString(
         4..=6 | 9..=11 => return STATUS_SXS_INVALID_ACTCTXDATA_FORMAT,
         _ => return STATUS_SXS_SECTION_NOT_FOUND,
     };
-    let n = read_u16(name) as u64 / 2;
-    let buf = read_u64(name + 8);
-    let key = (0..n).map(move |i| read_u16(buf + 2 * i));
+    let name = GuestPtr::<UnicodeString>::new(name);
+    let n = field!(name, UnicodeString.length).read() as usize / 2;
+    let buf = field!(name, UnicodeString.buffer).read();
+    // Read unit by unit as the lookup compares, again for each context.
+    let key = GuestSlice::new(GuestPtr::from(buf), n).iter();
     match search(|b| b.find(s, key.clone()), |o, b, f| fill_keyed(data, flags, o, b, f)) {
         Some(()) => NtStatus::SUCCESS.to_raw(),
         None => STATUS_SXS_KEY_NOT_FOUND,
@@ -1033,9 +1069,7 @@ pub extern "system" fn RtlFindActivationContextSectionGuid(
         _ => return STATUS_SXS_SECTION_NOT_FOUND,
     }
     let mut g = [0u8; 16];
-    for (i, x) in g.iter_mut().enumerate() {
-        *x = ptr::read_u8(guid + i as u64);
-    }
+    ptr::read_bytes_into(GuestPtr::new(guid), &mut g);
     let found = search(
         |b| b.find_com(&g),
         |o, b, f| {
@@ -1043,8 +1077,9 @@ pub extern "system" fn RtlFindActivationContextSectionGuid(
             // The entry names its ProgID and DLL by offsets in the
             // compiled context: the answer names that context as the
             // section's global data (D319, amending D313).
-            write_u64(data + 24, b.bytes().as_ptr() as u64);
-            write_u32(data + 32, b.len() as u32);
+            let k = GuestPtr::<ActCtxSectionKeyedData>::new(data);
+            field!(k, ActCtxSectionKeyedData.section_global_data).write(b.bytes().as_ptr() as u64);
+            field!(k, ActCtxSectionKeyedData.section_global_data_length).write(b.len() as u32);
         },
     );
     match found {
@@ -1086,16 +1121,12 @@ pub extern "system" fn RtlQueryActivationContextApplicationSettings(
         k
     } else {
         let n = ptr::wcslen(ns).min(nsb.len());
-        for (i, x) in nsb[..n].iter_mut().enumerate() {
-            *x = read_u16(ns + 2 * i as u64);
-        }
+        GuestSlice::new(GuestPtr::new(ns), n).read_into(&mut nsb[..n]);
         n
     };
     let mut nameb = [0u16; 128];
     let mn = ptr::wcslen(name).min(nameb.len());
-    for (i, x) in nameb[..mn].iter_mut().enumerate() {
-        *x = read_u16(name + 2 * i as u64);
-    }
+    GuestSlice::new(GuestPtr::new(name), mn).read_into(&mut nameb[..mn]);
     let Some(v) = b.setting(&nsb[..nn], &nameb[..mn]) else { return STATUS_SXS_KEY_NOT_FOUND };
     let chars = v.len as u64 / 2 + 1;
     if written != 0 {
