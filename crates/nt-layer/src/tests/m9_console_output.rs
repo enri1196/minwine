@@ -14,7 +14,8 @@ use std::os::fd::AsFd;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use nt_types::console::{self as con, input_op as iop, op, output_op as oo, read_flag as rf, read_header as rh};
+use nt_types::abi::{ConsoleScreenBufferInfoEx, Plain};
+use nt_types::console::{ReadHeader, input_op as iop, op, output_op as oo, read_flag as rf};
 
 use super::*;
 
@@ -193,17 +194,16 @@ impl T {
     }
 
     /// `GetConsoleScreenBufferInfoEx` of `h`.
-    fn info_of(&mut self, h: Handle) -> Vec<u8> {
-        let (s, _) = self.oc(h, op::GET_SCREEN_INFO, &[], con::SCREEN_INFO_SIZE as u64);
+    fn info_of(&mut self, h: Handle) -> ConsoleScreenBufferInfoEx {
+        let (s, _) = self.oc(h, op::GET_SCREEN_INFO, &[], ConsoleScreenBufferInfoEx::SIZE as u64);
         assert_eq!(s, NtStatus::SUCCESS);
-        self.m.read_vec(OUTB, con::SCREEN_INFO_SIZE).unwrap()
+        self.m.read_pod(GuestPtr::new(OUTB)).unwrap()
     }
 
     /// The probe's `screen_cursor`.
     fn cursor(&mut self, h: Handle) -> (i16, i16) {
-        let v = self.info_of(h);
-        let at = con::screen_info::CURSOR;
-        (i16::from_le_bytes([v[at], v[at + 1]]), i16::from_le_bytes([v[at + 2], v[at + 3]]))
+        let c = self.info_of(h).cursor_position;
+        (c.x, c.y)
     }
 
     /// `ReadConsoleOutputAttribute` of `n` cells.
@@ -419,7 +419,7 @@ fn the_size_screen_lines_follow_r1() {
     sys::tty::set_window_size(t.b.console().unwrap().tty().unwrap(), sys::tty::WinSize { cols: 100, rows: 30 })
         .unwrap();
     let v = t.info_of(STD_OUTPUT);
-    assert_eq!((v[4], v[6]), (100, 30));
+    assert_eq!((v.size.x, v.size.y), (100, 30));
     assert_eq!(t.cursor(STD_OUTPUT), (79, 24));
     assert_eq!(t.chars_at(STD_OUTPUT, 0, 0, 4).1, "keep");
     assert_eq!(t.chars_at(STD_OUTPUT, 96, 29, 4).1, "    ");
@@ -446,8 +446,7 @@ fn the_read_screen_echo_lines_follow_r1() {
             assert!(t0.elapsed() < Duration::from_secs(5));
             std::thread::sleep(Duration::from_millis(1));
         }
-        let mut hdr = vec![0u8; rh::SIZE];
-        hdr[rh::IO_STATUS..rh::IO_STATUS + 8].copy_from_slice(&IOSB.to_le_bytes());
+        let hdr = guest_mem::to_bytes(&ReadHeader { io_status: IOSB, ..Default::default() });
         let (s, _) = t.oc(STD_INPUT, iop::READ, &hdr, 128);
         assert_eq!(s, NtStatus::SUCCESS);
         text(&t.m.read_vec(OUTB, t.info() as usize).unwrap())
@@ -538,11 +537,9 @@ fn the_screen_family_follows_r2() {
     let (mut t, master) = with_console("cout-screen", 80, 25);
     // `screen-csbi size=80,25 attr=0x7 window=0,0,79,24 max=80,25`, cursor 0,0.
     let v = t.info_of(STD_OUTPUT);
-    let w = |at: usize| i16::from_le_bytes([v[at], v[at + 1]]);
-    use con::screen_info as si;
-    assert_eq!((w(si::SIZE), w(si::SIZE + 2), w(si::ATTRIBUTES)), (80, 25, 0x7));
-    assert_eq!((w(si::WINDOW), w(si::WINDOW + 2), w(si::WINDOW + 4), w(si::WINDOW + 6)), (0, 0, 79, 24));
-    assert_eq!((w(si::MAXIMUM_WINDOW), w(si::MAXIMUM_WINDOW + 2)), (80, 25));
+    assert_eq!((v.size.x, v.size.y, v.attributes), (80, 25, 0x7));
+    assert_eq!((v.window.left, v.window.top, v.window.right, v.window.bottom), (0, 0, 79, 24));
+    assert_eq!((v.maximum_window_size.x, v.maximum_window_size.y), (80, 25));
     assert_eq!(t.cursor(STD_OUTPUT), (0, 0));
     // WriteConsoleOutputCharacterW: `woc-across n=5`, the top untouched,
     // the cursor not moved; `woc-row-end n=6` on the next row; outside 87.
@@ -662,7 +659,7 @@ fn the_screen_family_follows_r2() {
     t.clear_screen();
     assert_eq!(t.oc(STD_OUTPUT, oo::SET_TEXT_ATTRIBUTE, &0x1Eu32.to_le_bytes(), 0).0, NtStatus::SUCCESS);
     let v = t.info_of(STD_OUTPUT);
-    assert_eq!(u16::from_le_bytes([v[si::ATTRIBUTES], v[si::ATTRIBUTES + 1]]), 0x1E);
+    assert_eq!(v.attributes, 0x1E);
     t.at_row(10);
     t.wr("xyz");
     assert_eq!(t.attrs_at(0, 10, 4), [0x1E, 0x1E, 0x1E, 0x7]);
@@ -678,8 +675,7 @@ fn the_screen_family_follows_r2() {
     assert_eq!(t.oc(sb, oo::WRITE_CHARS, &v, 0), (NtStatus::SUCCESS, Some(3)));
     for h in [STD_OUTPUT, sb] {
         let v = t.info_of(h);
-        let w = |at: usize| i16::from_le_bytes([v[at], v[at + 1]]);
-        assert_eq!((w(si::SIZE), w(si::SIZE + 2), w(si::ATTRIBUTES), w(si::WINDOW + 4)), (80, 25, 0x7, 79));
+        assert_eq!((v.size.x, v.size.y, v.attributes, v.window.right), (80, 25, 0x7, 79));
         assert_eq!(t.cursor(h), (0, 0));
     }
     let conout = |t: &mut T| {

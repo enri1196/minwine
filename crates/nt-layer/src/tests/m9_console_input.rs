@@ -10,8 +10,9 @@ use std::os::fd::AsFd;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use nt_types::abi::{InputRecord, Plain};
 use nt_types::console::{
-    self as con, InputRecord, KeyEvent, STATUS_READ_ABORTED, input_op as iop, op, read_flag as rf, read_header as rh,
+    InputHeader, KeyEvent, ReadHeader, STATUS_READ_ABORTED, WriteInputHeader, input_op as iop, op, read_flag as rf,
 };
 
 use super::*;
@@ -90,13 +91,15 @@ impl T {
     }
 
     fn read_header(flags: u32, initial: &[u16], wakeup: u32) -> Vec<u8> {
-        let mut v = vec![0u8; rh::SIZE];
-        v[rh::FLAGS..rh::FLAGS + 4].copy_from_slice(&flags.to_le_bytes());
-        v[rh::INITIAL..rh::INITIAL + 4].copy_from_slice(&(initial.len() as u32).to_le_bytes());
-        v[rh::WAKEUP_MASK..rh::WAKEUP_MASK + 4].copy_from_slice(&wakeup.to_le_bytes());
-        v[rh::IO_STATUS..rh::IO_STATUS + 8].copy_from_slice(&IOSB.to_le_bytes());
+        let h = ReadHeader { flags, initial: initial.len() as u32, wakeup_mask: wakeup, reserved: 0, io_status: IOSB };
+        let mut v = guest_mem::to_bytes(&h);
         v.extend(initial.iter().flat_map(|u| u.to_le_bytes()));
         v
+    }
+
+    /// `READ_INPUT`'s header.
+    fn input_header(flags: u32, io_status: u64) -> Vec<u8> {
+        guest_mem::to_bytes(&InputHeader { flags, reserved: 0, io_status })
     }
 
     /// `ReadConsoleW` (`ansi` false) or `A` of `cap` units into OUTB: the
@@ -121,11 +124,16 @@ impl T {
     /// `PeekConsoleInputW` (`flags` NOREMOVE) or `ReadConsoleInputW` of
     /// at most `max` records.
     fn input_records(&mut self, h: Handle, flags: u32, max: u64) -> (NtStatus, Vec<InputRecord>) {
-        let mut hdr = (flags as u64).to_le_bytes().to_vec();
-        hdr.extend(IOSB.to_le_bytes());
-        let s = self.ci(h, iop::READ_INPUT, &hdr, max * con::INPUT_RECORD_SIZE as u64);
+        let hdr = Self::input_header(flags, IOSB);
+        let s = self.ci(h, iop::READ_INPUT, &hdr, max * InputRecord::SIZE as u64);
         let n = if s.is_success() { self.info() as usize } else { 0 };
-        let recs = self.m.read_vec(OUTB, n).unwrap().chunks(20).map(|c| InputRecord(c.try_into().unwrap())).collect();
+        let recs = self
+            .m
+            .read_vec(OUTB, n)
+            .unwrap()
+            .chunks(InputRecord::SIZE)
+            .map(|c| InputRecord::read_from(c).unwrap())
+            .collect();
         (s, recs)
     }
 
@@ -141,9 +149,9 @@ impl T {
     }
 
     fn write_input(&mut self, h: Handle, ansi: bool, recs: &[InputRecord]) -> (NtStatus, u32) {
-        let mut v = (if ansi { rf::ANSI } else { 0u32 }).to_le_bytes().to_vec();
+        let mut v = guest_mem::to_bytes(&WriteInputHeader { flags: if ansi { rf::ANSI } else { 0 } });
         for r in recs {
-            v.extend(r.0);
+            v.extend(r.bytes());
         }
         let s = self.ci(h, iop::WRITE_INPUT, &v, 0);
         (s, self.m.read_u32(RET).unwrap())
@@ -332,11 +340,10 @@ fn typeahead_arrows_and_vt_input_are_r1s_records() {
     t.set_in_mode(STD_INPUT, 0x1F7);
     t.set_input_cp(437);
     t.type_in(&mut master, "\u{e9}".as_bytes());
-    let mut hdr = ((rf::ANSI | rf::NOREMOVE) as u64).to_le_bytes().to_vec();
-    hdr.extend(IOSB.to_le_bytes());
+    let hdr = T::input_header(rf::ANSI | rf::NOREMOVE, IOSB);
     assert_eq!(t.ci(STD_INPUT, iop::READ_INPUT, &hdr, 40), NtStatus::SUCCESS);
     assert_eq!(t.info(), 40);
-    assert_eq!(InputRecord(t.m.read_vec(OUTB, 20).unwrap().try_into().unwrap()).as_key().unwrap().ch, 0x82);
+    assert_eq!(t.m.read_pod::<InputRecord>(GuestPtr::new(OUTB)).unwrap().as_key().unwrap().ch, 0x82);
     t.set_input_cp(65001);
     assert_eq!(t.ci(STD_INPUT, iop::READ_INPUT, &hdr, 80), NtStatus::SUCCESS);
     assert_eq!(t.info(), 80, "a UTF-8 character is a record per byte");
@@ -557,29 +564,29 @@ fn input_call_malicious_arguments() {
     // A short or malformed header; unknown flags; a reserved word; initial
     // characters past the buffer or not all there.
     assert_eq!(t.ci(STD_INPUT, iop::READ, &hdr[..20], 128), NtStatus::INVALID_PARAMETER);
-    for (at, v) in [(rh::FLAGS, 0x4u32), (rh::FLAGS, rf::FILE), (12, 1)] {
-        let mut h = hdr.clone();
-        h[at..at + 4].copy_from_slice(&v.to_le_bytes());
-        assert_eq!(t.ci(STD_INPUT, iop::READ, &h, 128), NtStatus::INVALID_PARAMETER, "{at} {v:#x}");
+    let base = ReadHeader { io_status: IOSB, ..Default::default() };
+    for bad in
+        [ReadHeader { flags: 0x4, ..base }, ReadHeader { flags: rf::FILE, ..base }, ReadHeader { reserved: 1, ..base }]
+    {
+        let h = guest_mem::to_bytes(&bad);
+        assert_eq!(t.ci(STD_INPUT, iop::READ, &h, 128), NtStatus::INVALID_PARAMETER, "{bad:?}");
     }
     let long = T::read_header(0, &units("abcd"), 0);
     assert_eq!(t.ci(STD_INPUT, iop::READ, &long, 6), NtStatus::INVALID_PARAMETER);
-    assert_eq!(t.ci(STD_INPUT, iop::READ, &long[..rh::SIZE + 4], 128), NtStatus::INVALID_PARAMETER);
+    assert_eq!(t.ci(STD_INPUT, iop::READ, &long[..ReadHeader::SIZE + 4], 128), NtStatus::INVALID_PARAMETER);
     // The IO_STATUS_BLOCK: NULL, misaligned.
     for (iosb, want) in [(0u64, NtStatus::ACCESS_VIOLATION), (IOSB + 4, NtStatus::DATATYPE_MISALIGNMENT)] {
-        let mut h = hdr.clone();
-        h[rh::IO_STATUS..rh::IO_STATUS + 8].copy_from_slice(&iosb.to_le_bytes());
+        let h = guest_mem::to_bytes(&ReadHeader { io_status: iosb, ..base });
         assert_eq!(t.ci(STD_INPUT, iop::READ, &h, 128), want);
-        let mut ih = 0u64.to_le_bytes().to_vec();
-        ih.extend(iosb.to_le_bytes());
-        assert_eq!(t.ci(STD_INPUT, iop::READ_INPUT, &ih, 20), want);
+        assert_eq!(t.ci(STD_INPUT, iop::READ_INPUT, &T::input_header(0, iosb), 20), want);
     }
-    let mut ih = 0u64.to_le_bytes().to_vec();
-    ih.extend(IOSB.to_le_bytes());
+    let ih = T::input_header(0, IOSB);
     assert_eq!(t.ci(STD_INPUT, iop::READ_INPUT, &ih[..8], 20), NtStatus::INVALID_PARAMETER);
-    let mut bad = ih.clone();
-    bad[0] = 0x4;
+    let bad = T::input_header(0x4, IOSB);
     assert_eq!(t.ci(STD_INPUT, iop::READ_INPUT, &bad, 20), NtStatus::INVALID_PARAMETER);
+    // The reserved word at 4 must be 0 (D692).
+    let reserved = guest_mem::to_bytes(&InputHeader { flags: 0, reserved: 1, io_status: IOSB });
+    assert_eq!(t.ci(STD_INPUT, iop::READ_INPUT, &reserved, 20), NtStatus::INVALID_PARAMETER);
     // A zero-length read returns at once; an unmapped output faults.
     t.m.write(IOSB, &[0xEE; 16]).unwrap();
     assert_eq!(t.ci(STD_INPUT, iop::READ, &hdr, 0), NtStatus::SUCCESS);

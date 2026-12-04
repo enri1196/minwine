@@ -24,11 +24,20 @@
 //! `GetConsoleWindow` (NULL for every console: minwine makes no window)
 //! and the pseudoconsole calls over an owned PTY.
 
-use guest_common::ptr::{self, addr_of, read_u32, read_u64, write_u8, write_u16, write_u32, write_u64};
+use core::mem::size_of;
+
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr, addr_of, read_u32, read_u64, write_u8, write_u16, write_u32, write_u64};
 use guest_common::sync::SpinLock;
+use nt_types::abi::{
+    CharInfo, ConsoleCursorInfo, ConsoleReadConsoleControl, ConsoleScreenBufferInfo, ConsoleScreenBufferInfoEx, Coord,
+    InputRecord, SmallRect,
+};
 use nt_types::console::{
-    INPUT_RECORD_SIZE, MAX_TITLE, MAX_TRANSFER, SCREEN_INFO_BASIC_SIZE, SCREEN_INFO_SIZE, STATUS_READ_ABORTED,
-    ctrl_event, ctrl_op, input_op, op, output_op, read_flag as rf, read_header as rh,
+    AllocReply, AllocRequest, AttachRequest, ClosePseudoRequest, CreatePseudoRequest, CreateScreenBufferRequest,
+    FillRequest, GenerateRequest, InputHeader, MAX_TITLE, MAX_TRANSFER, ReadAttrsRequest, ReadCharsRequest, ReadHeader,
+    RectRequest, ResizePseudoRequest, STATUS_READ_ABORTED, ScrollRequest, SetCpRequest, WindowInfoRequest,
+    WriteCharsHeader, WriteInputHeader, ctrl_event, ctrl_op, input_op, op, output_op, read_flag as rf,
 };
 use nt_types::{NtStatus, RawCall, Sysno};
 
@@ -140,8 +149,8 @@ pub extern "system" fn GetConsoleOutputCP() -> u32 {
 }
 
 fn set_cp(which: u32, cp: u32) -> u32 {
-    let mut v = [which, cp];
-    bool_of(call(0, op::SET_CP, addr_of(&mut v), 8, 0, 0, 0))
+    let mut v = SetCpRequest { which, code_page: cp };
+    bool_of(call(0, op::SET_CP, addr_of(&mut v), size_of::<SetCpRequest>(), 0, 0, 0))
 }
 
 /// `BOOL SetConsoleCP(UINT)`: a code page `IsValidCodePage` accepts, else
@@ -277,12 +286,12 @@ pub extern "system" fn SetConsoleTitleA(t: u64) -> u32 {
 /// (D651 item 7): the Ex structure's fields after `cbSize`.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetConsoleScreenBufferInfo(h: u64, info: u64) -> u32 {
-    let mut b = [0u64; SCREEN_INFO_SIZE / 8];
-    let s = call(h, op::GET_SCREEN_INFO, 0, 0, addr_of(&mut b), SCREEN_INFO_SIZE, 0);
+    let mut b = ConsoleScreenBufferInfoEx::default();
+    let s = call(h, op::GET_SCREEN_INFO, 0, 0, addr_of(&mut b), size_of::<ConsoleScreenBufferInfoEx>(), 0);
     if !ok(s) {
         return bool_of(s);
     }
-    ptr::copy(info, addr_of(&mut b) + 4, SCREEN_INFO_BASIC_SIZE as u64);
+    GuestPtr::<ConsoleScreenBufferInfo>::new(info).write(b.basic());
     TRUE
 }
 
@@ -290,10 +299,12 @@ pub extern "system" fn GetConsoleScreenBufferInfo(h: u64, info: u64) -> u32 {
 /// `cbSize` must be the structure's.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetConsoleScreenBufferInfoEx(h: u64, info: u64) -> u32 {
-    if info == 0 || read_u32(info) != SCREEN_INFO_SIZE as u32 {
+    const SIZE: usize = size_of::<ConsoleScreenBufferInfoEx>();
+    let p = GuestPtr::<ConsoleScreenBufferInfoEx>::new(info);
+    if p.is_null() || field!(p, ConsoleScreenBufferInfoEx.cb_size).read() != SIZE as u32 {
         return fail(err::INVALID_PARAMETER);
     }
-    bool_of(call(h, op::GET_SCREEN_INFO, 0, 0, info, SCREEN_INFO_SIZE, 0))
+    bool_of(call(h, op::GET_SCREEN_INFO, 0, 0, info, SIZE, 0))
 }
 
 /// `BOOL SetConsoleCursorPosition(HANDLE, COORD)`: inside the buffer, else
@@ -306,14 +317,14 @@ pub extern "system" fn SetConsoleCursorPosition(h: u64, c: u32) -> u32 {
 /// `BOOL GetConsoleCursorInfo(HANDLE, PCONSOLE_CURSOR_INFO)`.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetConsoleCursorInfo(h: u64, info: u64) -> u32 {
-    bool_of(call(h, op::GET_CURSOR_INFO, 0, 0, info, 8, 0))
+    bool_of(call(h, op::GET_CURSOR_INFO, 0, 0, info, size_of::<ConsoleCursorInfo>(), 0))
 }
 
 /// `BOOL SetConsoleCursorInfo(HANDLE, const CONSOLE_CURSOR_INFO*)`: a size
 /// of 1 to 100; the terminal gets `DECTCEM` (D653 item 3).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetConsoleCursorInfo(h: u64, info: u64) -> u32 {
-    bool_of(call(h, op::SET_CURSOR_INFO, info, 8, 0, 0, 0))
+    bool_of(call(h, op::SET_CURSOR_INFO, info, size_of::<ConsoleCursorInfo>(), 0, 0, 0))
 }
 
 /// `BOOL SetConsoleScreenBufferSize(HANDLE, COORD)`: the console's record
@@ -329,8 +340,8 @@ pub extern "system" fn SetConsoleWindowInfo(h: u64, absolute: u32, rect: u64) ->
     if rect == 0 {
         return fail(err::NOACCESS);
     }
-    let mut v = [absolute, read_u32(rect), read_u32(rect + 4)];
-    bool_of(call(h, op::SET_WINDOW_INFO, addr_of(&mut v), 12, 0, 0, 0))
+    let mut v = WindowInfoRequest { absolute, window: GuestPtr::<SmallRect>::new(rect).read() };
+    bool_of(call(h, op::SET_WINDOW_INFO, addr_of(&mut v), size_of::<WindowInfoRequest>(), 0, 0, 0))
 }
 
 /// `COORD GetLargestConsoleWindowSize(HANDLE)`: the terminal's size (D651
@@ -399,9 +410,9 @@ pub extern "system" fn WriteConsoleA(h: u64, buf: u64, n: u32, written: u64, _re
 
 /// The screen buffer's width, for calls split across rows.
 fn buffer_width(h: u64) -> Option<i32> {
-    let mut b = [0u64; SCREEN_INFO_SIZE / 8];
-    let s = call(h, op::GET_SCREEN_INFO, 0, 0, addr_of(&mut b), SCREEN_INFO_SIZE, 0);
-    ok(s).then(|| i32::from(ptr::read_u16(addr_of(&mut b) + 4) as i16).max(1))
+    let mut b = ConsoleScreenBufferInfoEx::default();
+    let s = call(h, op::GET_SCREEN_INFO, 0, 0, addr_of(&mut b), size_of::<ConsoleScreenBufferInfoEx>(), 0);
+    ok(s).then(|| i32::from(b.size.x).max(1))
 }
 
 /// `coord` moved `k` cells on in reading order, in a buffer `w` wide.
@@ -421,10 +432,18 @@ fn read_output(h: u64, buf: u64, n: u32, coord: u32, read: u64, opn: u32, flags:
     if cap > 0 && buf == 0 {
         return fail(err::NOACCESS);
     }
-    let mut input = [coord, cap as u32, flags.unwrap_or(0)];
-    let len = if flags.is_some() { 12 } else { 8 };
+    let at = Coord::from_bits(coord);
     let mut got = 0u32;
-    let s = call(h, opn, addr_of(&mut input), len, buf, cap * unit, addr_of(&mut got));
+    let s = match flags {
+        Some(flags) => {
+            let mut input = ReadCharsRequest { at, count: cap as u32, flags };
+            call(h, opn, addr_of(&mut input), size_of::<ReadCharsRequest>(), buf, cap * unit, addr_of(&mut got))
+        }
+        None => {
+            let mut input = ReadAttrsRequest { at, count: cap as u32 };
+            call(h, opn, addr_of(&mut input), size_of::<ReadAttrsRequest>(), buf, cap * unit, addr_of(&mut got))
+        }
+    };
     if !ok(s) {
         return bool_of(s);
     }
@@ -464,7 +483,8 @@ fn write_output(h: u64, buf: u64, n: u32, coord: u32, written: u64, opn: u32, fl
     if n > 0 && buf == 0 {
         return fail(err::NOACCESS);
     }
-    let head = if flags.is_some() { 8 } else { 4 };
+    // The header: a `WriteCharsHeader` with flags, a bare `COORD` without.
+    let head = if flags.is_some() { size_of::<WriteCharsHeader>() } else { size_of::<Coord>() };
     let per = (MAX_TRANSFER as usize - head) / unit;
     let Some(block) = HeapBlock::new((head + per.min(n as usize) * unit) as u64) else {
         return fail(err::NOT_ENOUGH_MEMORY);
@@ -473,12 +493,20 @@ fn write_output(h: u64, buf: u64, n: u32, coord: u32, written: u64, opn: u32, fl
     let (mut at, mut total) = (0usize, 0u32);
     loop {
         let take = (n as usize - at).min(per);
-        let c = width.map_or(coord, |w| advance(coord, at, w));
-        write_u32(block.addr(), c);
-        if let Some(f) = flags {
-            write_u32(block.addr() + 4, f);
-        }
-        ptr::copy(block.addr() + head as u64, buf + (at * unit) as u64, (take * unit) as u64);
+        let c = Coord::from_bits(width.map_or(coord, |w| advance(coord, at, w)));
+        let data = match flags {
+            Some(flags) => {
+                let p = GuestPtr::<WriteCharsHeader>::new(block.addr());
+                p.write(WriteCharsHeader { at: c, flags });
+                p.add(1).addr()
+            }
+            None => {
+                let p = GuestPtr::<Coord>::new(block.addr());
+                p.write(c);
+                p.add(1).addr()
+            }
+        };
+        ptr::copy(data, buf + (at * unit) as u64, (take * unit) as u64);
         let mut done = 0u32;
         let s = call(h, opn, block.addr(), head + take * unit, 0, 0, addr_of(&mut done));
         if !ok(s) {
@@ -521,9 +549,9 @@ pub extern "system" fn WriteConsoleOutputAttribute(h: u64, buf: u64, n: u32, coo
 /// (D658 item 4: clipped at the buffer's end; a start outside succeeds
 /// with 0).
 fn fill_output(h: u64, kind: u32, value: u32, n: u32, coord: u32, written: u64) -> u32 {
-    let mut input = [coord, n, kind, value];
+    let mut input = FillRequest { at: Coord::from_bits(coord), count: n, kind, value };
     let mut done = 0u32;
-    let s = call(h, output_op::FILL, addr_of(&mut input), 16, 0, 0, addr_of(&mut done));
+    let s = call(h, output_op::FILL, addr_of(&mut input), size_of::<FillRequest>(), 0, 0, addr_of(&mut done));
     if !ok(s) {
         if written != 0 {
             write_u32(written, 0);
@@ -554,15 +582,15 @@ pub extern "system" fn FillConsoleOutputAttribute(h: u64, attr: u16, n: u32, coo
     fill_output(h, output_op::fill::ATTRIBUTE, u32::from(attr), n, coord, written)
 }
 
-/// A `SMALL_RECT` at `p`.
-fn read_rect(p: u64) -> [i32; 4] {
-    [0, 2, 4, 6].map(|o| i32::from(ptr::read_u16(p + o) as i16))
+/// A `SMALL_RECT`'s sides, left, top, right, bottom.
+fn rect_of(r: SmallRect) -> [i32; 4] {
+    [r.left, r.top, r.right, r.bottom].map(i32::from)
 }
 
-fn write_rect(p: u64, r: [i32; 4]) {
-    for (k, v) in r.iter().enumerate() {
-        write_u16(p + 2 * k as u64, *v as i16 as u16);
-    }
+/// The `SMALL_RECT` of sides `r`, each cut to 16 bits.
+fn small_rect(r: [i32; 4]) -> SmallRect {
+    let [left, top, right, bottom] = r.map(|v| v as i16);
+    SmallRect { left, top, right, bottom }
 }
 
 /// `ReadConsoleOutputW`/`A` (`write` false) and `WriteConsoleOutputW`/`A`
@@ -574,20 +602,28 @@ fn rect_io(h: u64, buf: u64, size: u32, coord: u32, region: u64, flags: u32, wri
     if region == 0 || buf == 0 {
         return fail(err::NOACCESS);
     }
-    let (sx, sy) = (i32::from(size as u16 as i16), i32::from((size >> 16) as u16 as i16));
-    let (cx, cy) = (i32::from(coord as u16 as i16), i32::from((coord >> 16) as u16 as i16));
-    let req = read_rect(region);
+    let (size, coord) = (Coord::from_bits(size), Coord::from_bits(coord));
+    let (sx, sy) = (i32::from(size.x), i32::from(size.y));
+    let (cx, cy) = (i32::from(coord.x), i32::from(coord.y));
+    let region = GuestPtr::<SmallRect>::new(region);
+    let req = rect_of(region.read());
     // The caller's buffer bounds the region.
     let lim = [req[0], req[1], req[2].min(req[0] + sx - cx - 1), req[3].min(req[1] + sy - cy - 1)];
     if cx < 0 || cy < 0 || lim[0] > lim[2] || lim[1] > lim[3] {
-        write_rect(region, [lim[0], lim[1], lim[0] - 1, lim[1] - 1]);
+        region.write(small_rect([lim[0], lim[1], lim[0] - 1, lim[1] - 1]));
         return TRUE;
     }
+    let (head, cell) = (size_of::<RectRequest>(), size_of::<CharInfo>());
     let width = (lim[2] - lim[0] + 1) as usize;
-    let max_cells = (MAX_TRANSFER as usize - 12) / 4;
+    let max_cells = (MAX_TRANSFER as usize - head) / cell;
     let cols = width.min(max_cells);
     let rows = (max_cells / cols).max(1);
-    let Some(block) = HeapBlock::new(12 + 4 * (cols * rows) as u64) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    let Some(block) = HeapBlock::new((head + cell * cols * rows) as u64) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    // The request, its cells after it (WRITE_RECT); the reply, the clipped
+    // region and its cells after it (READ_RECT).
+    let request = GuestPtr::<RectRequest>::new(block.addr());
+    let reply = GuestPtr::<SmallRect>::new(block.addr());
+    let cells = GuestPtr::<CharInfo>::new(buf);
     let mut union: Option<[i32; 4]> = None;
     let mut first: Option<[i32; 4]> = None;
     let mut y = lim[1];
@@ -597,38 +633,40 @@ fn rect_io(h: u64, buf: u64, size: u32, coord: u32, region: u64, flags: u32, wri
         while x <= lim[2] {
             let x1 = (x + cols as i32 - 1).min(lim[2]);
             let tile = [x, y, x1, y1];
-            let cell_at = |xx: i32, yy: i32| buf + 4 * ((cy + yy - req[1]) * sx + (cx + xx - req[0])) as u64;
-            let mut clipped = [0u16; 4];
-            write_rect(block.addr(), tile);
-            write_u32(block.addr() + 8, flags);
+            let cell_at = |xx: i32, yy: i32| cells.add(((cy + yy - req[1]) * sx + (cx + xx - req[0])) as usize);
+            let mut clipped = SmallRect::default();
+            request.write(RectRequest { region: small_rect(tile), flags });
             let s = if write {
-                let mut k = 0u64;
+                let sent = request.add(1).cast::<CharInfo>();
+                let mut k = 0;
                 for yy in y..=y1 {
                     for xx in x..=x1 {
-                        write_u32(block.addr() + 12 + 4 * k, read_u32(cell_at(xx, yy)));
+                        sent.add(k).write(cell_at(xx, yy).read());
                         k += 1;
                     }
                 }
-                call(h, output_op::WRITE_RECT, block.addr(), 12 + 4 * k as usize, addr_of(&mut clipped), 8, 0)
+                let len = head + cell * k;
+                call(h, output_op::WRITE_RECT, block.addr(), len, addr_of(&mut clipped), size_of::<SmallRect>(), 0)
             } else {
-                let n = 8 + 4 * ((x1 - x + 1) * (y1 - y + 1)) as usize;
-                let s = call(h, output_op::READ_RECT, block.addr(), 12, block.addr(), n, 0);
+                let n = size_of::<SmallRect>() + cell * ((x1 - x + 1) * (y1 - y + 1)) as usize;
+                let s = call(h, output_op::READ_RECT, block.addr(), head, block.addr(), n, 0);
                 if ok(s) {
-                    ptr::copy(addr_of(&mut clipped), block.addr(), 8);
+                    clipped = reply.read();
                 }
                 s
             };
             if !ok(s) {
                 return bool_of(s);
             }
-            let c = clipped.map(|v| i32::from(v as i16));
+            let c = rect_of(clipped);
             first.get_or_insert(c);
             if c[0] <= c[2] && c[1] <= c[3] {
                 if !write {
-                    let mut k = 0u64;
+                    let got = reply.add(1).cast::<CharInfo>();
+                    let mut k = 0;
                     for yy in c[1]..=c[3] {
                         for xx in c[0]..=c[2] {
-                            write_u32(cell_at(xx, yy), read_u32(block.addr() + 8 + 4 * k));
+                            cell_at(xx, yy).write(got.add(k).read());
                             k += 1;
                         }
                     }
@@ -643,7 +681,7 @@ fn rect_io(h: u64, buf: u64, size: u32, coord: u32, region: u64, flags: u32, wri
         y = y1 + 1;
     }
     if let Some(r) = union.or(first) {
-        write_rect(region, r);
+        region.write(small_rect(r));
     }
     TRUE
 }
@@ -679,18 +717,16 @@ fn scroll(h: u64, src: u64, clip: u64, dest: u32, fill: u64, flags: u32) -> u32 
     if src == 0 || fill == 0 {
         return fail(err::NOACCESS);
     }
-    let mut v = [0u32; 8];
-    v[0] = read_u32(src);
-    v[1] = read_u32(src + 4);
-    if clip != 0 {
-        v[2] = 1;
-        v[3] = read_u32(clip);
-        v[4] = read_u32(clip + 4);
-    }
-    v[5] = dest;
-    v[6] = read_u32(fill);
-    v[7] = flags;
-    bool_of(call(h, output_op::SCROLL, addr_of(&mut v), 32, 0, 0, 0))
+    let clip = GuestPtr::<SmallRect>::new(clip);
+    let mut v = ScrollRequest {
+        source: GuestPtr::<SmallRect>::new(src).read(),
+        has_clip: u32::from(!clip.is_null()),
+        clip: if clip.is_null() { SmallRect::default() } else { clip.read() },
+        dest: Coord::from_bits(dest),
+        fill: GuestPtr::<CharInfo>::new(fill).read(),
+        flags,
+    };
+    bool_of(call(h, output_op::SCROLL, addr_of(&mut v), size_of::<ScrollRequest>(), 0, 0, 0))
 }
 
 /// `BOOL ScrollConsoleScreenBufferW(HANDLE, const SMALL_RECT*, const SMALL_RECT*, COORD, const CHAR_INFO*)`.
@@ -736,22 +772,27 @@ fn read_console(h: u64, buf: u64, n: u32, read: u64, control: u64, ansi: bool) -
     if cap > 0 && buf == 0 {
         return fail(err::NOACCESS);
     }
+    let control = GuestPtr::<ConsoleReadConsoleControl>::new(control);
     let (mut initial, mut wakeup) = (0usize, 0u32);
-    if control != 0 && !ansi {
-        initial = (read_u32(control + 4) as usize).min(cap);
-        wakeup = read_u32(control + 8);
+    if !control.is_null() && !ansi {
+        initial = (field!(control, ConsoleReadConsoleControl.initial_chars).read() as usize).min(cap);
+        wakeup = field!(control, ConsoleReadConsoleControl.ctrl_wakeup_mask).read();
     }
-    let Some(hdr) = HeapBlock::new((rh::SIZE + 2 * initial) as u64) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    let len = size_of::<ReadHeader>() + 2 * initial;
+    let Some(block) = HeapBlock::new(len as u64) else { return fail(err::NOT_ENOUGH_MEMORY) };
     let mut iosb = IoStatusBlock::default();
-    write_u32(hdr.addr() + rh::FLAGS as u64, if ansi { rf::ANSI } else { 0 });
-    write_u32(hdr.addr() + rh::INITIAL as u64, initial as u32);
-    write_u32(hdr.addr() + rh::WAKEUP_MASK as u64, wakeup);
-    write_u32(hdr.addr() + 12, 0);
-    write_u64(hdr.addr() + rh::IO_STATUS as u64, addr_of(&mut iosb));
+    let hdr = GuestPtr::<ReadHeader>::new(block.addr());
+    hdr.write(ReadHeader {
+        flags: if ansi { rf::ANSI } else { 0 },
+        initial: initial as u32,
+        wakeup_mask: wakeup,
+        reserved: 0,
+        io_status: addr_of(&mut iosb),
+    });
     if initial > 0 {
-        ptr::copy(hdr.addr() + rh::SIZE as u64, buf, 2 * initial as u64);
+        ptr::copy(hdr.add(1).addr(), buf, 2 * initial as u64);
     }
-    let s = call(h, input_op::READ, hdr.addr(), rh::SIZE + 2 * initial, buf, cap * unit, 0);
+    let s = call(h, input_op::READ, block.addr(), len, buf, cap * unit, 0);
     let got = if s == STATUS_READ_ABORTED {
         base::set_error(OPERATION_ABORTED);
         0
@@ -763,8 +804,8 @@ fn read_console(h: u64, buf: u64, n: u32, read: u64, control: u64, ansi: bool) -
     if read != 0 {
         write_u32(read, got);
     }
-    if control != 0 && !ansi {
-        write_u32(control + 12, 0);
+    if !control.is_null() && !ansi {
+        field!(control, ConsoleReadConsoleControl.control_key_state).write(0);
     }
     TRUE
 }
@@ -785,18 +826,19 @@ pub extern "system" fn ReadConsoleA(h: u64, buf: u64, n: u32, read: u64, control
 /// The records `PeekConsoleInput*`, `ReadConsoleInput*` and their `Ex`
 /// forms give (D652 item 4), `flags` from `nt_types::console::read_flag`.
 fn input_records(h: u64, buf: u64, n: u32, count: u64, flags: u32) -> u32 {
-    let max = (n as usize).min(MAX_TRANSFER as usize / INPUT_RECORD_SIZE);
+    const RECORD: usize = size_of::<InputRecord>();
+    let max = (n as usize).min(MAX_TRANSFER as usize / RECORD);
     if max > 0 && buf == 0 {
         return fail(err::NOACCESS);
     }
     let mut iosb = IoStatusBlock::default();
-    let mut hdr = [u64::from(flags), addr_of(&mut iosb)];
-    let s = call(h, input_op::READ_INPUT, addr_of(&mut hdr), 16, buf, max * INPUT_RECORD_SIZE, 0);
+    let mut hdr = InputHeader { flags, reserved: 0, io_status: addr_of(&mut iosb) };
+    let s = call(h, input_op::READ_INPUT, addr_of(&mut hdr), size_of::<InputHeader>(), buf, max * RECORD, 0);
     if !ok(s) {
         return bool_of(s);
     }
     if count != 0 {
-        write_u32(count, (iosb.information as usize / INPUT_RECORD_SIZE) as u32);
+        write_u32(count, (iosb.information as usize / RECORD) as u32);
     }
     TRUE
 }
@@ -873,15 +915,19 @@ fn write_input(h: u64, buf: u64, n: u32, written: u64, ansi: bool) -> u32 {
     if n > 0 && buf == 0 {
         return fail(err::NOACCESS);
     }
-    let per = (MAX_TRANSFER as usize - 4) / INPUT_RECORD_SIZE;
-    let Some(block) = HeapBlock::new((4 + per * INPUT_RECORD_SIZE) as u64) else { return fail(err::NOT_ENOUGH_MEMORY) };
-    write_u32(block.addr(), if ansi { rf::ANSI } else { 0 });
+    const HEAD: usize = size_of::<WriteInputHeader>();
+    const RECORD: usize = size_of::<InputRecord>();
+    let per = (MAX_TRANSFER as usize - HEAD) / RECORD;
+    let Some(block) = HeapBlock::new((HEAD + per * RECORD) as u64) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    let hdr = GuestPtr::<WriteInputHeader>::new(block.addr());
+    hdr.write(WriteInputHeader { flags: if ansi { rf::ANSI } else { 0 } });
+    let (records, from) = (hdr.add(1).cast::<InputRecord>(), GuestPtr::<InputRecord>::new(buf));
     let mut done = 0usize;
     loop {
         let k = (n as usize - done).min(per);
-        ptr::copy(block.addr() + 4, buf + (done * INPUT_RECORD_SIZE) as u64, (k * INPUT_RECORD_SIZE) as u64);
+        ptr::copy(records.addr(), from.add(done).addr(), (k * RECORD) as u64);
         let mut count = 0u32;
-        let s = call(h, input_op::WRITE_INPUT, block.addr(), 4 + k * INPUT_RECORD_SIZE, 0, 0, addr_of(&mut count));
+        let s = call(h, input_op::WRITE_INPUT, block.addr(), HEAD + k * RECORD, 0, 0, addr_of(&mut count));
         if !ok(s) {
             return bool_of(s);
         }
@@ -922,9 +968,10 @@ pub extern "system" fn CreateConsoleScreenBuffer(access: u32, _share: u32, sa: u
     if access & 0x4000_0000 != 0 || access & 0x1000_0000 != 0 {
         a |= fa::FILE_GENERIC_WRITE;
     }
-    let mut input = [a, base::inherit(sa), flags];
+    let mut input = CreateScreenBufferRequest { access: a, attributes: base::inherit(sa), flags };
     let mut handle = 0u64;
-    let s = call(0, output_op::CREATE_SCREEN_BUFFER, addr_of(&mut input), 12, addr_of(&mut handle), 8, 0);
+    let len = size_of::<CreateScreenBufferRequest>();
+    let s = call(0, output_op::CREATE_SCREEN_BUFFER, addr_of(&mut input), len, addr_of(&mut handle), 8, 0);
     if !ok(s) {
         base::nt_error(s);
         return INVALID_HANDLE_VALUE;
@@ -975,10 +1022,11 @@ fn attached(handles: &[u64; 3]) {
 
 /// `ALLOC` with `flags`: the NTSTATUS, the result, the handles.
 fn alloc(flags: u32) -> (u32, u32, [u64; 3]) {
-    let mut input = [flags, null_std_slots()];
-    let mut out = [0u64; 4];
-    let s = call(0, nt_types::console::alloc_op::ALLOC, addr_of(&mut input), 8, addr_of(&mut out), 32, 0);
-    (s, out[0] as u32, [out[1], out[2], out[3]])
+    let mut input = AllocRequest { flags, null_slots: null_std_slots() };
+    let mut out = AllocReply::default();
+    let (len, out_len) = (size_of::<AllocRequest>(), size_of::<AllocReply>());
+    let s = call(0, nt_types::console::alloc_op::ALLOC, addr_of(&mut input), len, addr_of(&mut out), out_len, 0);
+    (s, out.result, out.handles)
 }
 
 /// `BOOL AllocConsole(void)` (D655 items 2 and 3): a new console, headless
@@ -1027,14 +1075,15 @@ pub extern "system" fn AllocConsoleWithOptions(options: u64, result: u64) -> u32
 /// process has 87 (r1 `attach-bogus`), a process without a console 6.
 #[unsafe(no_mangle)]
 pub extern "system" fn AttachConsole(pid: u32) -> u32 {
-    let mut input = [pid, null_std_slots()];
-    let mut out = [0u64; 4];
-    let s = call(0, nt_types::console::alloc_op::ATTACH, addr_of(&mut input), 8, addr_of(&mut out), 32, 0);
+    let mut input = AttachRequest { pid, null_slots: null_std_slots() };
+    let mut out = AllocReply::default();
+    let (len, out_len) = (size_of::<AttachRequest>(), size_of::<AllocReply>());
+    let s = call(0, nt_types::console::alloc_op::ATTACH, addr_of(&mut input), len, addr_of(&mut out), out_len, 0);
     if !ok(s) {
         base::nt_error(s);
         return FALSE;
     }
-    attached(&[out[1], out[2], out[3]]);
+    attached(&out.handles);
     TRUE
 }
 
@@ -1105,9 +1154,10 @@ pub extern "system" fn CreatePseudoConsole(size: u32, input: u64, output: u64, f
     if pc == 0 {
         return E_INVALIDARG;
     }
-    let mut req = [u64::from(size) | u64::from(flags) << 32, input, output];
+    let mut req = CreatePseudoRequest { size: Coord::from_bits(size), flags, input, output };
     let mut hpc = 0u64;
-    let s = call(0, nt_types::console::alloc_op::CREATE_PSEUDO, addr_of(&mut req), 24, addr_of(&mut hpc), 8, 0);
+    let len = size_of::<CreatePseudoRequest>();
+    let s = call(0, nt_types::console::alloc_op::CREATE_PSEUDO, addr_of(&mut req), len, addr_of(&mut hpc), 8, 0);
     write_u64(pc, if ok(s) { hpc } else { 0 });
     pseudo_hresult(s)
 }
@@ -1115,16 +1165,17 @@ pub extern "system" fn CreatePseudoConsole(size: u32, input: u64, output: u64, f
 /// `HRESULT ResizePseudoConsole(HPCON hPC, COORD size)` (D655 item 4).
 #[unsafe(no_mangle)]
 pub extern "system" fn ResizePseudoConsole(pc: u64, size: u32) -> u32 {
-    let mut req = [pc, u64::from(size)];
-    pseudo_hresult(call(0, nt_types::console::alloc_op::RESIZE_PSEUDO, addr_of(&mut req), 12, 0, 0, 0))
+    let mut req = ResizePseudoRequest { hpcon: pc, size: Coord::from_bits(size) };
+    let len = size_of::<ResizePseudoRequest>();
+    pseudo_hresult(call(0, nt_types::console::alloc_op::RESIZE_PSEUDO, addr_of(&mut req), len, 0, 0, 0))
 }
 
 /// `void ClosePseudoConsole(HPCON hPC)` (D655 item 4): `CTRL_CLOSE_EVENT`
 /// to its processes, its output drained (at most 5 s), its PTY closed.
 #[unsafe(no_mangle)]
 pub extern "system" fn ClosePseudoConsole(pc: u64) {
-    let mut req = pc;
-    call(0, nt_types::console::alloc_op::CLOSE_PSEUDO, addr_of(&mut req), 8, 0, 0, 0);
+    let mut req = ClosePseudoRequest { hpcon: pc };
+    call(0, nt_types::console::alloc_op::CLOSE_PSEUDO, addr_of(&mut req), size_of::<ClosePseudoRequest>(), 0, 0, 0);
 }
 
 // ------------------------------------------------------------ control events (D654)
@@ -1201,8 +1252,8 @@ pub extern "system" fn SetConsoleCtrlHandler(handler: u64, add: u32) -> u32 {
 /// (26100's, not the oracle's 998; D651 item 6, r1 `nocons-gen-*`).
 #[unsafe(no_mangle)]
 pub extern "system" fn GenerateConsoleCtrlEvent(event: u32, group: u32) -> u32 {
-    let mut input = [event, group];
-    bool_of(call(0, ctrl_op::GENERATE, addr_of(&mut input), 8, 0, 0, 0))
+    let mut input = GenerateRequest { event, group };
+    bool_of(call(0, ctrl_op::GENERATE, addr_of(&mut input), size_of::<GenerateRequest>(), 0, 0, 0))
 }
 
 /// The routine the runtime starts a new thread at for each control event

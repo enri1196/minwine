@@ -30,7 +30,8 @@
 //!   no key-up (r1 `read-vt-rec-*`).
 
 use keyboard::layout::Layout;
-use nt_types::console::{InputRecord, KeyEvent, key_state as ks};
+use nt_types::abi::InputRecord;
+use nt_types::console::{KeyEvent, key_state as ks};
 
 /// How long a lone `ESC` waits for a byte after it (D652 item 2).
 pub const ESC_TIMEOUT_NS: u64 = 50_000_000;
@@ -594,7 +595,7 @@ mod tests {
     fn records_are_key_events() {
         for p in parse(b"ab\r\x1b[A", false) {
             let Parsed::Record(r) = p else { panic!() };
-            assert_eq!(r.event_type(), event::KEY);
+            assert_eq!(r.event_type, event::KEY);
             assert_eq!(r.as_key().unwrap().repeat, 1);
         }
     }

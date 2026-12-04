@@ -4306,6 +4306,13 @@ is not checked`.
   operation without `FILE_READ_DATA` access `STATUS_ACCESS_DENIED`
   (`HANDLE_KIND` excepted); an unknown operation or a malformed input
   `STATUS_INVALID_PARAMETER`.
+- **Blocks (D692):** every input or output of more than one value below is
+  a `#[repr(C)]` struct in `nt_types::console` (`ReadHeader`,
+  `InputHeader`, `RectRequest`, `ScrollRequest`, `AllocReply`,
+  `ResizePseudoRequest`, ...) or an SDK structure in `nt_types::abi`
+  (`Coord`, `SmallRect`, `CharInfo`, `ConsoleScreenBufferInfoEx`,
+  `InputRecord`); kernelbase and nt-layer both use them. D692 names each
+  block's writer and reader.
 - **Operations:** 1 GET_MODE, 2 SET_MODE, 3 GET_CP (input 0 or 1), 4 SET_CP
   (which, code page: 437, 1252, 20127 or 65001), 5 GET_TITLE (0 title, 1
   original; units without NUL; ReturnLength the length), 6 SET_TITLE (units;

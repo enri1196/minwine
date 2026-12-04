@@ -26,7 +26,11 @@
 //!   file, pipe or NUL handle (`modes-file`, `-pipe-*`, `-nul`).
 //!
 //! All integers are little-endian; a `COORD` is two `i16` (X then Y), a
-//! `SMALL_RECT` four (Left, Top, Right, Bottom).
+//! `SMALL_RECT` four (Left, Top, Right, Bottom), as `nt_types::abi`'s
+//! [`Coord`] and [`SmallRect`]. The blocks of more than one value are the
+//! structs at the end of this module (D692).
+
+use crate::abi::{CharInfo, Coord, InputRecord, KeyEventRecord, Plain, SmallRect};
 
 /// The most bytes an operation's input or output carries.
 pub const MAX_TRANSFER: u32 = 0x1_0000;
@@ -64,7 +68,7 @@ pub mod op {
     /// `SetConsoleTitleW`: input the title's units, no NUL.
     pub const SET_TITLE: u32 = 6;
     /// `GetConsoleScreenBufferInfoEx` on an output handle: output a
-    /// `CONSOLE_SCREEN_BUFFER_INFOEX` of [`SCREEN_INFO_SIZE`] bytes,
+    /// [`crate::abi::ConsoleScreenBufferInfoEx`] (96 bytes),
     /// `cbSize` set.
     pub const GET_SCREEN_INFO: u32 = 7;
     /// `SetConsoleCursorPosition`: input a `COORD`.
@@ -84,25 +88,6 @@ pub mod op {
     /// (`WriteConsoleW` on an input handle is 6, r1 `write-input-handle`).
     pub const HANDLE_KIND: u32 = 14;
 }
-
-/// `sizeof(CONSOLE_SCREEN_BUFFER_INFOEX)`.
-pub const SCREEN_INFO_SIZE: usize = 96;
-
-/// `CONSOLE_SCREEN_BUFFER_INFOEX` offsets.
-pub mod screen_info {
-    pub const CB_SIZE: usize = 0;
-    pub const SIZE: usize = 4;
-    pub const CURSOR: usize = 8;
-    pub const ATTRIBUTES: usize = 12;
-    pub const WINDOW: usize = 14;
-    pub const MAXIMUM_WINDOW: usize = 22;
-    pub const POPUP_ATTRIBUTES: usize = 26;
-    pub const FULLSCREEN: usize = 28;
-    pub const COLOR_TABLE: usize = 32;
-}
-
-/// `sizeof(CONSOLE_SCREEN_BUFFER_INFO)`.
-pub const SCREEN_INFO_BASIC_SIZE: usize = 22;
 
 /// The console modes (`consoleapi.h`).
 pub mod mode {
@@ -316,33 +301,11 @@ pub mod read_flag {
     pub const NOWAIT: u32 = 0x2_0000;
 }
 
-/// The header of [`input_op::READ`]'s input (24 bytes): `u32` flags,
-/// `u32` `nInitialChars`, `u32` `dwCtrlWakeupMask`, `u32` reserved 0, `u64`
-/// the `IO_STATUS_BLOCK`'s address (8-byte aligned).
-pub mod read_header {
-    pub const FLAGS: usize = 0;
-    pub const INITIAL: usize = 4;
-    pub const WAKEUP_MASK: usize = 8;
-    pub const IO_STATUS: usize = 16;
-    pub const SIZE: usize = 24;
-}
-
-/// The header of [`input_op::READ_INPUT`]'s input (16 bytes): `u32`
-/// flags, `u32` reserved 0, `u64` the `IO_STATUS_BLOCK`'s address.
-pub mod input_header {
-    pub const FLAGS: usize = 0;
-    pub const IO_STATUS: usize = 8;
-    pub const SIZE: usize = 16;
-}
-
 /// A line read that Ctrl-C ended with processed input on (D652 item 3,
 /// r1 `ctrl-read-c 1 995 n=0`): a success status (informational, customer
 /// bit set: never a Windows status) that kernelbase turns into TRUE, no
 /// characters and `ERROR_OPERATION_ABORTED`.
 pub const STATUS_READ_ABORTED: u32 = 0x6000_03E3;
-
-/// `sizeof(INPUT_RECORD)`.
-pub const INPUT_RECORD_SIZE: usize = 20;
 
 /// `INPUT_RECORD.EventType`.
 pub mod event {
@@ -374,57 +337,418 @@ pub struct KeyEvent {
     pub state: u32,
 }
 
-/// An `INPUT_RECORD`, as its 20 bytes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InputRecord(pub [u8; INPUT_RECORD_SIZE]);
-
+/// The `KEY_EVENT` and `WINDOW_BUFFER_SIZE_EVENT` records minwine makes
+/// and reads.
 impl InputRecord {
     pub fn key(k: KeyEvent) -> InputRecord {
-        let mut b = [0u8; INPUT_RECORD_SIZE];
-        b[0..2].copy_from_slice(&event::KEY.to_le_bytes());
-        b[4..8].copy_from_slice(&u32::from(k.down).to_le_bytes());
-        b[8..10].copy_from_slice(&k.repeat.to_le_bytes());
-        b[10..12].copy_from_slice(&k.vk.to_le_bytes());
-        b[12..14].copy_from_slice(&k.scan.to_le_bytes());
-        b[14..16].copy_from_slice(&k.ch.to_le_bytes());
-        b[16..20].copy_from_slice(&k.state.to_le_bytes());
-        InputRecord(b)
+        let arm = KeyEventRecord {
+            key_down: u32::from(k.down),
+            repeat_count: k.repeat,
+            virtual_key_code: k.vk,
+            virtual_scan_code: k.scan,
+            char_: k.ch,
+            control_key_state: k.state,
+        };
+        InputRecord::of(event::KEY, &arm)
     }
 
     /// A `WINDOW_BUFFER_SIZE_EVENT` of `cols`×`rows`.
     pub fn window_size(cols: i16, rows: i16) -> InputRecord {
-        let mut b = [0u8; INPUT_RECORD_SIZE];
-        b[0..2].copy_from_slice(&event::WINDOW_BUFFER_SIZE.to_le_bytes());
-        b[4..6].copy_from_slice(&cols.to_le_bytes());
-        b[6..8].copy_from_slice(&rows.to_le_bytes());
-        InputRecord(b)
-    }
-
-    pub fn event_type(&self) -> u16 {
-        u16::from_le_bytes([self.0[0], self.0[1]])
+        InputRecord::of(event::WINDOW_BUFFER_SIZE, &Coord { x: cols, y: rows })
     }
 
     /// The key fields of a key record.
     pub fn as_key(&self) -> Option<KeyEvent> {
-        if self.event_type() != event::KEY {
+        if self.event_type != event::KEY {
             return None;
         }
-        let w = |at: usize| u16::from_le_bytes([self.0[at], self.0[at + 1]]);
+        let k = self.key_event();
         Some(KeyEvent {
-            down: u32::from_le_bytes(self.0[4..8].try_into().expect("4 bytes")) != 0,
-            repeat: w(8),
-            vk: w(10),
-            scan: w(12),
-            ch: w(14),
-            state: u32::from_le_bytes(self.0[16..20].try_into().expect("4 bytes")),
+            down: k.key_down != 0,
+            repeat: k.repeat_count,
+            vk: k.virtual_key_code,
+            scan: k.virtual_scan_code,
+            ch: k.char_,
+            state: k.control_key_state,
         })
     }
 
-    /// The same record with another character (the A forms' conversion).
+    /// The same record with another character (the A forms' conversion):
+    /// only `uChar` changes.
     pub fn with_char(mut self, ch: u16) -> InputRecord {
-        if self.event_type() == event::KEY {
-            self.0[14..16].copy_from_slice(&ch.to_le_bytes());
+        if self.event_type == event::KEY {
+            let mut k = self.key_event();
+            k.char_ = ch;
+            k.write_to(&mut self.event);
         }
         self
+    }
+}
+
+// ------------------------------------------------------------ the request and reply blocks (D692)
+//
+// What kernelbase `console.rs` puts in `MinwineConsole`'s `Input` and what
+// nt-layer's `console` module puts in its `Output`, one definition each
+// for both sides (D688 rules 5 and 8). The offsets are the ones both sides
+// used before these structs (named at each); none has a hole, and the
+// host checks each block's length as before (exactly the struct's size, or
+// the struct and the data after it).
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding)]
+    /// [`input_op::READ`]'s header, then `initial` UTF-16 units. Written by
+    /// kernelbase `read_console`; read by nt-layer `console/input.rs`
+    /// `read`. Before: `read_header` (0, 4, 8, 16, size 24) and the
+    /// unnamed word at 12.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ReadHeader {
+        /// [`read_flag::ANSI`] or 0; any other bit is
+        /// `STATUS_INVALID_PARAMETER`.
+        pub flags: u32 = 0,
+        /// `nInitialChars`: the units after the header.
+        pub initial: u32 = 4,
+        /// `dwCtrlWakeupMask`.
+        pub wakeup_mask: u32 = 8,
+        /// 0; anything else is `STATUS_INVALID_PARAMETER`.
+        pub reserved: u32 = 12,
+        /// The `IO_STATUS_BLOCK`'s address: non-NULL, 8-byte aligned.
+        pub io_status: u64 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding)]
+    /// [`input_op::READ_INPUT`]'s input. Written by kernelbase
+    /// `input_records` (before: a `[u64; 2]`, `flags` zero-extended over the
+    /// reserved word); read by nt-layer `console/input.rs` `read_input`.
+    /// Before: `input_header` (0, 8, size 16) and the word at 4.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct InputHeader {
+        /// [`read_flag::ANSI`], [`read_flag::NOREMOVE`],
+        /// [`read_flag::NOWAIT`].
+        pub flags: u32 = 0,
+        /// 0; anything else is `STATUS_INVALID_PARAMETER`.
+        pub reserved: u32 = 4,
+        /// The `IO_STATUS_BLOCK`'s address: non-NULL, 8-byte aligned.
+        pub io_status: u64 = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 4, no_padding)]
+    /// [`input_op::WRITE_INPUT`]'s header, then whole `INPUT_RECORD`s.
+    /// Written by kernelbase `write_input` (the records at `+ 4` before);
+    /// read by nt-layer `console/input.rs` `write_input`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct WriteInputHeader {
+        /// [`read_flag::ANSI`] or 0.
+        pub flags: u32 = 0,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 12, no_padding)]
+    /// [`output_op::READ_CHARS`]'s input. Written by kernelbase
+    /// `read_output` (a `[u32; 3]` before); read by nt-layer
+    /// `console/output.rs` `request` (0, 4, 8).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ReadCharsRequest {
+        pub at: Coord = 0,
+        pub count: u32 = 4,
+        /// [`read_flag::ANSI`] or 0.
+        pub flags: u32 = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding)]
+    /// [`output_op::READ_ATTRS`]'s input: [`ReadCharsRequest`] without
+    /// `flags`. Written by kernelbase `read_output` (the first 8 bytes of
+    /// its `[u32; 3]` before); read by nt-layer `console/output.rs`
+    /// `request` (0, 4).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ReadAttrsRequest {
+        pub at: Coord = 0,
+        pub count: u32 = 4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding)]
+    /// [`output_op::WRITE_CHARS`]'s header, then the units (W) or bytes
+    /// (A). [`output_op::WRITE_ATTRS`]'s header is a bare [`Coord`], then
+    /// the `u16` attributes. Written by kernelbase `write_output` (`head` 8
+    /// or 4 before); read by nt-layer `console/output.rs` `request`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct WriteCharsHeader {
+        pub at: Coord = 0,
+        /// [`read_flag::ANSI`] or 0.
+        pub flags: u32 = 4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding)]
+    /// [`output_op::FILL`]'s input. Written by kernelbase `fill_output` (a
+    /// `[u32; 4]` before); read by nt-layer `console/output.rs` `request`
+    /// (0, 4, 8, 12).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FillRequest {
+        pub at: Coord = 0,
+        pub count: u32 = 4,
+        /// [`output_op::fill`].
+        pub kind: u32 = 8,
+        /// The character or the attribute, zero-extended.
+        pub value: u32 = 12,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 12, no_padding)]
+    /// [`output_op::READ_RECT`]'s input, and [`output_op::WRITE_RECT`]'s
+    /// header, then the region's `CHAR_INFO`s row by row. Both replies are
+    /// the region clipped to the buffer (a `SMALL_RECT`), READ_RECT's then
+    /// its cells. Written by kernelbase `rect_io` (`write_rect` and `+ 8`
+    /// before); read by nt-layer `console/output.rs` `request` (`rect_arg`,
+    /// 8), which writes the replies (`rect_bytes`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RectRequest {
+        pub region: SmallRect = 0,
+        /// [`read_flag::ANSI`] or 0.
+        pub flags: u32 = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding)]
+    /// [`output_op::SCROLL`]'s input. Written by kernelbase `scroll` (a
+    /// `[u32; 8]` before); read by nt-layer `console/output.rs` `request`
+    /// (0, 8, 12, 20, 24, 26, 28).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ScrollRequest {
+        pub source: SmallRect = 0,
+        /// 1 if `clip` is the caller's, 0 for none (`clip` then zero).
+        pub has_clip: u32 = 8,
+        pub clip: SmallRect = 12,
+        pub dest: Coord = 20,
+        pub fill: CharInfo = 24,
+        /// [`read_flag::ANSI`] or 0.
+        pub flags: u32 = 28,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 12, no_padding)]
+    /// [`output_op::CREATE_SCREEN_BUFFER`]'s input; the reply is the new
+    /// handle (`u64`). Written by kernelbase `CreateConsoleScreenBuffer` (a
+    /// `[u32; 3]` before); read by nt-layer `console/output.rs`
+    /// `create_screen_buffer`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CreateScreenBufferRequest {
+        /// The access mask, generic rights mapped.
+        pub access: u32 = 0,
+        /// `OBJ_INHERIT` or 0.
+        pub attributes: u32 = 4,
+        /// [`CONSOLE_TEXTMODE_BUFFER`].
+        pub flags: u32 = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding)]
+    /// [`op::SET_CP`]'s input. Written by kernelbase `set_cp`; read by
+    /// nt-layer `console.rs` `request`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SetCpRequest {
+        /// 0 the input code page, 1 the output's.
+        pub which: u32 = 0,
+        pub code_page: u32 = 4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 12, no_padding)]
+    /// [`op::SET_WINDOW_INFO`]'s input. Written by kernelbase
+    /// `SetConsoleWindowInfo` (the rect as two `u32` halves before); read
+    /// by nt-layer `console.rs` `request` (0, 4, 8).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct WindowInfoRequest {
+        /// `bAbsolute`.
+        pub absolute: u32 = 0,
+        pub window: SmallRect = 4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding)]
+    /// [`ctrl_op::GENERATE`]'s input. Written by kernelbase
+    /// `GenerateConsoleCtrlEvent`; read by nt-layer `console.rs` `request`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct GenerateRequest {
+        pub event: u32 = 0,
+        pub group: u32 = 4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding)]
+    /// [`alloc_op::ALLOC`]'s input; the reply is an [`AllocReply`]. Written
+    /// by kernelbase `alloc`; read by nt-layer `console.rs` `request`
+    /// (`two_u32` before).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AllocRequest {
+        /// [`alloc_flag`].
+        pub flags: u32 = 0,
+        /// The std slots that are NULL: bit 0 stdin, 1 stdout, 2 stderr.
+        pub null_slots: u32 = 4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding)]
+    /// [`alloc_op::ATTACH`]'s input; the reply is an [`AllocReply`] (result
+    /// 0). Written by kernelbase `AttachConsole`; read by nt-layer
+    /// `console.rs` `request` (`two_u32` before).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AttachRequest {
+        /// The process id, or [`ATTACH_PARENT_PROCESS`].
+        pub pid: u32 = 0,
+        /// As [`AllocRequest::null_slots`].
+        pub null_slots: u32 = 4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding)]
+    /// [`alloc_op::ALLOC`]'s and [`alloc_op::ATTACH`]'s reply. Written by
+    /// nt-layer `console.rs` `handles_reply`; read by kernelbase `alloc` and
+    /// `AttachConsole` (a `[u64; 4]` before: the result in the low half of
+    /// the first).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AllocReply {
+        /// [`alloc_result`], 0 for ATTACH.
+        pub result: u32 = 0,
+        /// 0.
+        pub reserved: u32 = 4,
+        /// The console's new handle for each NULL std slot asked for
+        /// (stdin, stdout, stderr), 0 for the others.
+        pub handles: [u64; 3] = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding)]
+    /// [`alloc_op::CREATE_PSEUDO`]'s input; the reply is the `HPCON`
+    /// (`u64`). Written by kernelbase `CreatePseudoConsole` (a `[u64; 3]`
+    /// before, the size and flags packed in the first); read by nt-layer
+    /// `console/pseudo.rs` `request` (0, 4, 8, 16).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CreatePseudoRequest {
+        pub size: Coord = 0,
+        /// [`PSEUDOCONSOLE_INHERIT_CURSOR`] or 0.
+        pub flags: u32 = 4,
+        /// The input pipe or file handle.
+        pub input: u64 = 8,
+        /// The output pipe or file handle.
+        pub output: u64 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 12, no_padding)]
+    /// [`alloc_op::RESIZE_PSEUDO`]'s input: 12 bytes, which the host checks
+    /// exactly, so packed to 4 (a `u64` then a `COORD` is 16 bytes
+    /// unpacked). Written by kernelbase `ResizePseudoConsole` (the first 12
+    /// bytes of a `[u64; 2]` before); read by nt-layer `console/pseudo.rs`
+    /// `request` (0, 8).
+    #[repr(C, packed(4))]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ResizePseudoRequest {
+        pub hpcon: u64 = 0,
+        pub size: Coord = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding)]
+    /// [`alloc_op::CLOSE_PSEUDO`]'s input. Written by kernelbase
+    /// `ClosePseudoConsole`; read by nt-layer `console/pseudo.rs` `request`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ClosePseudoRequest {
+        pub hpcon: u64 = 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_key_record_has_the_bytes_of_the_newtype_before_it() {
+        let k = KeyEvent { down: true, repeat: 1, vk: 0x41, scan: 0x1E, ch: u16::from(b'a'), state: 0x10 };
+        let b = InputRecord::key(k).bytes();
+        // EventType at 0, the hole at 2, then bKeyDown, wRepeatCount,
+        // wVirtualKeyCode, wVirtualScanCode, uChar, dwControlKeyState.
+        assert_eq!(b, [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0x41, 0, 0x1E, 0, b'a', 0, 0x10, 0, 0, 0]);
+        let r = InputRecord::read_from(&b).unwrap();
+        assert_eq!(r.as_key(), Some(k));
+        assert_eq!(r.with_char(0x82).bytes()[14..16], [0x82, 0]);
+        let w = InputRecord::window_size(100, 30).bytes();
+        assert_eq!(w, [4, 0, 0, 0, 100, 0, 30, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(InputRecord::read_from(&w).unwrap().as_key(), None);
+        assert_eq!(InputRecord::read_from(&w).unwrap().with_char(1).bytes(), w, "not a key record");
+    }
+
+    #[test]
+    fn a_program_s_record_reads_back_byte_for_byte() {
+        let b: [u8; 20] = core::array::from_fn(|i| 0xA0 + i as u8);
+        assert_eq!(InputRecord::read_from(&b).unwrap().bytes(), b);
+    }
+
+    #[test]
+    fn the_blocks_have_the_bytes_kernelbase_wrote_before() {
+        // ResizePseudoConsole: `[pc, size]`, its first 12 bytes.
+        let r = ResizePseudoRequest { hpcon: 0x0C0F_0000_0010, size: Coord::from_bits(0x001E_0050) };
+        let mut b = [0u8; 12];
+        r.write_to(&mut b);
+        let mut want = [0u8; 12];
+        want[..8].copy_from_slice(&0x0C0F_0000_0010u64.to_le_bytes());
+        want[8..].copy_from_slice(&0x001E_0050u32.to_le_bytes());
+        assert_eq!(b, want);
+        // READ_INPUT: `[u64::from(flags), iosb]`.
+        let h = InputHeader { flags: read_flag::NOREMOVE, reserved: 0, io_status: 0x1000 };
+        let mut b = [0u8; 16];
+        h.write_to(&mut b);
+        let mut want = [0u8; 16];
+        want[..8].copy_from_slice(&u64::from(read_flag::NOREMOVE).to_le_bytes());
+        want[8..].copy_from_slice(&0x1000u64.to_le_bytes());
+        assert_eq!(b, want);
+        // CREATE_PSEUDO: `[size | flags << 32, input, output]`.
+        let c = CreatePseudoRequest { size: Coord::from_bits(0x0019_0050), flags: 1, input: 8, output: 12 };
+        let mut b = [0u8; 24];
+        c.write_to(&mut b);
+        assert_eq!(u64::read_from(&b), Some(0x0019_0050 | 1 << 32));
+        assert_eq!((u64::read_from(&b[8..]), u64::read_from(&b[16..])), (Some(8), Some(12)));
+        // A `COORD` by value: X low.
+        assert_eq!(Coord::from_bits(0xFFFF_0005), Coord { x: 5, y: -1 });
+        assert_eq!(Coord { x: 5, y: -1 }.to_bits(), 0xFFFF_0005);
     }
 }

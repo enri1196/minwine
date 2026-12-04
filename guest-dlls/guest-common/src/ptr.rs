@@ -267,9 +267,10 @@ pub unsafe trait Pod: Copy {}
 
 macro_rules! pod {
     ($($t:ty),* $(,)?) => { $(
-        // SAFETY: a primitive integer or float, or an `nt_types::abi` or
-        // `crt::abi` `#[repr(C)]` struct whose fields are integers,
-        // `BuffPtr`s (a `u64`), structs of this list, or arrays of these:
+        // SAFETY: a primitive integer or float, or an `nt_types::abi`,
+        // `nt_types::console` or `crt::abi` `#[repr(C)]` struct whose
+        // fields are integers, `BuffPtr`s (a `u64`), structs of this list,
+        // or arrays of these:
         // every bit pattern of each field is valid, and its padding is part
         // of no field.
         unsafe impl Pod for $t {}
@@ -357,6 +358,18 @@ pod!(
     nt_types::abi::KeyValuePartialInformation,
     nt_types::abi::KeyValueEntry,
     nt_types::abi::ValentW,
+    // The console structures and the console call's blocks (the step 7
+    // audit's §C unit 9 with part 2's §H unit 2, D692).
+    nt_types::abi::Coord,
+    nt_types::abi::SmallRect,
+    nt_types::abi::CharInfo,
+    nt_types::abi::ConsoleReadConsoleControl,
+    nt_types::abi::ConsoleScreenBufferInfo,
+    nt_types::abi::ConsoleScreenBufferInfoEx,
+    nt_types::console::ReadHeader,
+    nt_types::console::WriteInputHeader,
+    nt_types::console::WriteCharsHeader,
+    nt_types::console::RectRequest,
     // Exceptions (the step 7 audit's §D unit 7).
     nt_types::abi::M128A,
     nt_types::abi::XmmSaveArea32,

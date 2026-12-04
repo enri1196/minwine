@@ -85,7 +85,11 @@ use std::sync::{Arc, Mutex};
 
 use guest_mem::GuestPtr;
 use nt_abi::{NtReply, Output};
-use nt_types::console::{self as con, InputRecord, MAX_TITLE, mode, op};
+use nt_types::abi::{ConsoleCursorInfo, ConsoleScreenBufferInfoEx, Coord, InputRecord, Plain};
+use nt_types::console::{
+    self as con, AllocReply, AllocRequest, AttachRequest, GenerateRequest, MAX_TITLE, SetCpRequest, WindowInfoRequest,
+    mode, op,
+};
 use nt_types::file::access as acc;
 use nt_types::{Handle, NtStatus};
 use sys::shm::SharedMap;
@@ -198,7 +202,8 @@ mod at {
     pub const QUEUE: usize = ORIGINAL + 2 * super::MAX_TITLE + 2;
     /// The screen buffers' slots ([`super::slot`]), [`super::MAX_SCREENS`]
     /// of [`super::slot::SIZE`] bytes.
-    pub const SCREENS: usize = (QUEUE + nt_types::console::INPUT_RECORD_SIZE * super::QUEUE_CAP).next_multiple_of(64);
+    pub const SCREENS: usize =
+        (QUEUE + <nt_types::abi::InputRecord as nt_types::abi::Plain>::SIZE * super::QUEUE_CAP).next_multiple_of(64);
     /// Their cells: [`super::MAX_CELLS`] words per slot.
     pub const CELLS: usize = (SCREENS + super::slot::SIZE * super::MAX_SCREENS).next_multiple_of(4096);
 }
@@ -456,18 +461,18 @@ impl Record {
 
     fn slot_off(&self, g: &Guard<'_>, i: usize) -> usize {
         let head = self.get(g, at::QUEUE_HEAD) as usize % QUEUE_CAP;
-        at::QUEUE + con::INPUT_RECORD_SIZE * ((head + i) % QUEUE_CAP)
+        at::QUEUE + InputRecord::SIZE * ((head + i) % QUEUE_CAP)
     }
 
     /// The `i`th record queued.
     pub(crate) fn queue_at(&self, g: &Guard<'_>, i: usize) -> InputRecord {
-        let b = self.bytes(g, self.slot_off(g, i), con::INPUT_RECORD_SIZE);
-        InputRecord(b.try_into().expect("a record's bytes"))
+        let b = self.bytes(g, self.slot_off(g, i), InputRecord::SIZE);
+        InputRecord::read_from(&b).expect("a record's bytes")
     }
 
     fn queue_put(&self, g: &Guard<'_>, i: usize, r: &InputRecord) {
         let off = self.slot_off(g, i);
-        self.set_bytes(g, off, &r.0);
+        self.set_bytes(g, off, &r.bytes());
     }
 
     /// Queue `r`. A full queue drops its oldest key record first (D652
@@ -1422,30 +1427,27 @@ pub fn title_sequence(units: &[u16]) -> Vec<u8> {
     v
 }
 
-fn two_u32(input: &[u8]) -> Result<(u32, u32), NtStatus> {
-    if input.len() != 8 {
+/// An operation's input block `T` (D692): exactly its size, else
+/// `STATUS_INVALID_PARAMETER`.
+pub(crate) fn arg<T: Plain>(input: &[u8]) -> Result<T, NtStatus> {
+    if input.len() != T::SIZE {
         return Err(NtStatus::INVALID_PARAMETER);
     }
-    Ok((u32_arg(&input[..4])?, u32_arg(&input[4..])?))
+    T::read_from(input).ok_or(NtStatus::INVALID_PARAMETER)
 }
 
-/// `ALLOC`'s and `ATTACH`'s reply: `u32` result, `u32` 0, three `u64`
-/// handles.
+/// `ALLOC`'s and `ATTACH`'s reply, an [`AllocReply`].
 fn handles_reply(
     result: u32,
     handles: [Handle; 3],
     output: GuestPtr<u8>,
     output_length: u32,
 ) -> Result<Done, NtStatus> {
-    if (output_length as usize) < 32 {
+    if (output_length as usize) < AllocReply::SIZE {
         return Err(NtStatus::BUFFER_TOO_SMALL);
     }
-    let mut v = result.to_le_bytes().to_vec();
-    v.extend(0u32.to_le_bytes());
-    for h in handles {
-        v.extend(h.0.to_le_bytes());
-    }
-    Ok(Done::Reply(NtReply::Out { status: NtStatus::SUCCESS, outputs: vec![Output::new(output.addr(), v)] }))
+    let reply = AllocReply { result, reserved: 0, handles: handles.map(|h| h.0) };
+    Ok(Done::Reply(NtReply::Out { status: NtStatus::SUCCESS, outputs: vec![Output::of(output.cast(), &reply)] }))
 }
 
 fn u32_arg(input: &[u8]) -> Result<u32, NtStatus> {
@@ -1453,8 +1455,8 @@ fn u32_arg(input: &[u8]) -> Result<u32, NtStatus> {
 }
 
 fn coord_arg(input: &[u8]) -> Result<(i16, i16), NtStatus> {
-    let b: [u8; 4] = input.try_into().map_err(|_| NtStatus::INVALID_PARAMETER)?;
-    Ok((i16::from_le_bytes([b[0], b[1]]), i16::from_le_bytes([b[2], b[3]])))
+    let c: Coord = arg(input)?;
+    Ok((c.x, c.y))
 }
 
 /// The console handle `h` names, and whether it is an output handle. Any
@@ -1538,16 +1540,16 @@ pub(crate) fn request(
     // Slice 6's operations work in a process without a console (D655).
     match operation {
         con::alloc_op::ALLOC => {
-            let (flags, null) = two_u32(input)?;
-            if output_length < 32 {
+            let AllocRequest { flags, null_slots: null } = arg(input)?;
+            if (output_length as usize) < AllocReply::SIZE {
                 return Err(NtStatus::BUFFER_TOO_SMALL);
             }
             let (result, handles) = b.alloc_console_op(flags, null)?;
             return handles_reply(result, handles, output, output_length);
         }
         con::alloc_op::ATTACH => {
-            let (pid, null) = two_u32(input)?;
-            if output_length < 32 {
+            let AttachRequest { pid, null_slots: null } = arg(input)?;
+            if (output_length as usize) < AllocReply::SIZE {
                 return Err(NtStatus::BUFFER_TOO_SMALL);
             }
             let handles = b.attach_console_op(pid, null)?;
@@ -1618,10 +1620,7 @@ pub(crate) fn request(
             .to_vec();
         }
         op::SET_CP => {
-            if input.len() != 8 {
-                return Err(NtStatus::INVALID_PARAMETER);
-            }
-            let (which, cp) = (u32_arg(&input[..4])?, u32_arg(&input[4..])?);
+            let SetCpRequest { which, code_page: cp } = arg(input)?;
             let field = match which {
                 0 => at::INPUT_CP,
                 1 => at::OUTPUT_CP,
@@ -1659,7 +1658,7 @@ pub(crate) fn request(
         }
         op::GET_SCREEN_INFO => {
             let i = output_of(b, &console, h, Access::READ)?;
-            if (output_length as usize) < con::SCREEN_INFO_SIZE {
+            if (output_length as usize) < ConsoleScreenBufferInfoEx::SIZE {
                 return Err(NtStatus::BUFFER_TOO_SMALL);
             }
             // The cursor of a console on a user's terminal is asked for
@@ -1691,15 +1690,15 @@ pub(crate) fn request(
         op::GET_CURSOR_INFO => {
             let i = output_of(b, &console, h, Access::READ)?;
             let g = r.lock();
-            data = r.slot_get(&g, i, slot::CURSOR_SIZE).to_le_bytes().to_vec();
-            data.extend(r.slot_get(&g, i, slot::CURSOR_VISIBLE).to_le_bytes());
+            let info = ConsoleCursorInfo {
+                size: r.slot_get(&g, i, slot::CURSOR_SIZE),
+                visible: r.slot_get(&g, i, slot::CURSOR_VISIBLE),
+            };
+            data = guest_mem::to_bytes(&info);
         }
         op::SET_CURSOR_INFO => {
             let i = output_of(b, &console, h, Access::READ)?;
-            if input.len() != 8 {
-                return Err(NtStatus::INVALID_PARAMETER);
-            }
-            let (size, visible) = (u32_arg(&input[..4])?, u32_arg(&input[4..])?);
+            let ConsoleCursorInfo { size, visible } = arg(input)?;
             if !(1..=100).contains(&size) {
                 return Err(NtStatus::INVALID_PARAMETER);
             }
@@ -1730,12 +1729,9 @@ pub(crate) fn request(
         }
         op::SET_WINDOW_INFO => {
             let i = output_of(b, &console, h, Access::READ)?;
-            if input.len() != 12 {
-                return Err(NtStatus::INVALID_PARAMETER);
-            }
-            let absolute = u32_arg(&input[..4])? != 0;
-            let (l, t) = coord_arg(&input[4..8])?;
-            let (rr, bb) = coord_arg(&input[8..])?;
+            let WindowInfoRequest { absolute, window } = arg(input)?;
+            let absolute = absolute != 0;
+            let (l, t, rr, bb) = (window.left, window.top, window.right, window.bottom);
             let g = r.lock();
             let (cl, ct) = unpack(r.slot_get(&g, i, slot::WINDOW_LT));
             let (cr, cb) = unpack(r.slot_get(&g, i, slot::WINDOW_RB));
@@ -1763,10 +1759,7 @@ pub(crate) fn request(
             ret = Some(count.max(ids.len() as u32));
         }
         con::ctrl_op::GENERATE => {
-            if input.len() != 8 {
-                return Err(NtStatus::INVALID_PARAMETER);
-            }
-            let (event, group) = (u32_arg(&input[..4])?, u32_arg(&input[4..])?);
+            let GenerateRequest { event, group } = arg(input)?;
             // Only Ctrl-C and Ctrl-Break are generated (r1 `gen-undefined`
             // 87).
             if event != con::ctrl_event::C && event != con::ctrl_event::BREAK {

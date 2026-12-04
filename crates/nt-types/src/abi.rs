@@ -29,6 +29,7 @@ use core::mem::{offset_of, size_of};
 use crate::layout::{ansi_string, io_status_block, object_attributes, unicode_string};
 
 mod actctx;
+mod console;
 mod except;
 mod file;
 mod ldr;
@@ -45,6 +46,10 @@ pub use actctx::{
     ActivationContextCompatibilityInformation, ActivationContextDetailedInformation,
     ActivationContextRunLevelInformation, ActivationContextStack, PsAttribute, PsAttributeList,
     RtlActivationContextStackFrame, frame_flags,
+};
+pub use console::{
+    CharInfo, ConsoleCursorInfo, ConsoleReadConsoleControl, ConsoleScreenBufferInfo, ConsoleScreenBufferInfoEx, Coord,
+    InputRecord, KeyEventRecord, SmallRect,
 };
 pub use except::{
     Context, DispatcherContext, ExceptionRecord, JumpBuffer, KnonvolatileContextPointers, M128A, SetjmpFloat128,

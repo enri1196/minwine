@@ -36,8 +36,9 @@ use std::sync::Arc;
 
 use nt_abi::NtReply;
 use nt_types::NtStatus;
+use nt_types::abi::{InputRecord, Plain};
 use nt_types::console::{
-    self as con, InputRecord, STATUS_READ_ABORTED, input_header as ih, mode, read_flag as rf, read_header as rh,
+    self as con, InputHeader, ReadHeader, STATUS_READ_ABORTED, WriteInputHeader, mode, read_flag as rf,
 };
 
 use super::vt::{self, Parsed};
@@ -295,20 +296,19 @@ pub(crate) fn flush(c: &Console, h: &ConsoleHandle) {
 /// `WriteConsoleInputW`/`A` (D652 item 4): the records queued as typed;
 /// the A form's characters through the input code page. The count.
 pub(crate) fn write_input(c: &Console, input: &[u8]) -> Result<u32, NtStatus> {
-    if input.len() < 4 || !(input.len() - 4).is_multiple_of(con::INPUT_RECORD_SIZE) {
+    let Some(WriteInputHeader { flags }) = WriteInputHeader::read_from(input) else {
+        return Err(NtStatus::INVALID_PARAMETER);
+    };
+    let records = &input[WriteInputHeader::SIZE..];
+    if !records.len().is_multiple_of(InputRecord::SIZE) || flags & !rf::ANSI != 0 {
         return Err(NtStatus::INVALID_PARAMETER);
     }
-    let flags = u32::from_le_bytes(input[..4].try_into().expect("4 bytes"));
-    if flags & !rf::ANSI != 0 {
-        return Err(NtStatus::INVALID_PARAMETER);
-    }
-    let records = &input[4..];
     {
         let g = c.record.lock();
         c.take_input_locked(&g);
         let cp = c.record.get(&g, at::INPUT_CP);
-        for b in records.chunks(con::INPUT_RECORD_SIZE) {
-            let mut rec = InputRecord(b.try_into().expect("a record"));
+        for b in records.chunks(InputRecord::SIZE) {
+            let mut rec = InputRecord::read_from(b).expect("a record");
             if flags & rf::ANSI != 0
                 && let Some(k) = rec.as_key()
             {
@@ -318,7 +318,7 @@ pub(crate) fn write_input(c: &Console, input: &[u8]) -> Result<u32, NtStatus> {
         }
     }
     c.wake_local();
-    Ok((records.len() / con::INPUT_RECORD_SIZE) as u32)
+    Ok((records.len() / InputRecord::SIZE) as u32)
 }
 
 /// Up to `max` records from the queue's front, removed unless peeking;
@@ -344,7 +344,7 @@ fn take_records(r: &Record, g: &Guard<'_>, flags: u32, max: usize) -> Vec<u8> {
         n += expanded.len();
         taken += 1;
         for e in expanded {
-            out.extend_from_slice(&e.0);
+            out.extend_from_slice(&e.bytes());
         }
     }
     if flags & rf::NOREMOVE == 0 {
@@ -661,14 +661,6 @@ fn io_status_of(addr: u64) -> Result<u64, NtStatus> {
     Ok(addr)
 }
 
-fn u32_at(b: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes(b[at..at + 4].try_into().expect("4 bytes"))
-}
-
-fn u64_at(b: &[u8], at: usize) -> u64 {
-    u64::from_le_bytes(b[at..at + 8].try_into().expect("8 bytes"))
-}
-
 /// A read of `handle` as pending request (D255) that a cancel reaches.
 #[allow(clippy::too_many_arguments)]
 fn start(
@@ -725,23 +717,22 @@ pub(crate) fn read(
     output: guest_mem::GuestPtr<u8>,
     output_length: u32,
 ) -> Result<Done, NtStatus> {
-    if input.len() < rh::SIZE {
+    let Some(header) = ReadHeader::read_from(input) else {
+        return Err(NtStatus::INVALID_PARAMETER);
+    };
+    let ReadHeader { flags, initial, wakeup_mask: wakeup, reserved, io_status } = header;
+    let initial = initial as usize;
+    if flags & !rf::ANSI != 0 || reserved != 0 || input.len() != ReadHeader::SIZE + 2 * initial {
         return Err(NtStatus::INVALID_PARAMETER);
     }
-    let flags = u32_at(input, rh::FLAGS);
-    let initial = u32_at(input, rh::INITIAL) as usize;
-    let wakeup = u32_at(input, rh::WAKEUP_MASK);
-    if flags & !rf::ANSI != 0 || u32_at(input, 12) != 0 || input.len() != rh::SIZE + 2 * initial {
-        return Err(NtStatus::INVALID_PARAMETER);
-    }
-    let io_status = io_status_of(u64_at(input, rh::IO_STATUS))?;
+    let io_status = io_status_of(io_status)?;
     // The initial characters are the start of the line, already in the
     // caller's buffer: as many as it holds at most.
     let unit = if flags & rf::ANSI != 0 { 1 } else { 2 };
     if initial * unit > output_length as usize {
         return Err(NtStatus::INVALID_PARAMETER);
     }
-    let initial: Vec<u16> = input[rh::SIZE..].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    let initial: Vec<u16> = input[ReadHeader::SIZE..].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
     console.take_input();
     let work = (output_length > 0).then_some(Work::Text(Text {
         flags,
@@ -800,15 +791,12 @@ pub(crate) fn read_input(
     output: guest_mem::GuestPtr<u8>,
     output_length: u32,
 ) -> Result<Done, NtStatus> {
-    if input.len() != ih::SIZE {
+    let InputHeader { flags, reserved, io_status } = super::arg(input)?;
+    if flags & !(rf::ANSI | rf::NOREMOVE | rf::NOWAIT) != 0 || reserved != 0 {
         return Err(NtStatus::INVALID_PARAMETER);
     }
-    let flags = u32_at(input, ih::FLAGS);
-    if flags & !(rf::ANSI | rf::NOREMOVE | rf::NOWAIT) != 0 || u32_at(input, 4) != 0 {
-        return Err(NtStatus::INVALID_PARAMETER);
-    }
-    let io_status = io_status_of(u64_at(input, ih::IO_STATUS))?;
-    let max = output_length as usize / con::INPUT_RECORD_SIZE;
+    let io_status = io_status_of(io_status)?;
+    let max = output_length as usize / InputRecord::SIZE;
     let data = {
         let g = console.record.lock();
         console.take_input_locked(&g);

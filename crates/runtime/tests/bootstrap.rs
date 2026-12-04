@@ -1113,7 +1113,8 @@ fn a_pseudoconsole_child_reads_what_its_creator_types() {
 
 #[test]
 fn role_pseudo_child() {
-    use nt_types::console::{input_op, read_header as rh};
+    use nt_types::abi::Plain;
+    use nt_types::console::{ReadHeader, input_op};
     if role().as_deref() != Some("pseudo") {
         return;
     }
@@ -1123,11 +1124,12 @@ fn role_pseudo_child() {
     assert_eq!(console.processes().0, 1, "the child alone (r1 `alloc-process-list 1`)");
     assert!(std.iter().all(|h| *h != Handle::NULL), "NULL std handles get the console's (r1 `*-io in=std`)");
     // ReadConsoleW of 64 units.
-    let mut hdr = vec![0u8; rh::SIZE];
-    hdr[rh::IO_STATUS..rh::IO_STATUS + 8].copy_from_slice(&IOSB.to_le_bytes());
-    c.m.write(BUF, &hdr).unwrap();
-    let st =
-        c.call(Sysno::MinwineConsole, &[std[0].0, input_op::READ as u64, BUF, rh::SIZE as u64, BUF + 0x100, 128, 0]);
+    let hdr = ReadHeader { io_status: IOSB, ..Default::default() };
+    c.m.write(BUF, &guest_mem::to_bytes(&hdr)).unwrap();
+    let st = c.call(
+        Sysno::MinwineConsole,
+        &[std[0].0, input_op::READ as u64, BUF, ReadHeader::SIZE as u64, BUF + 0x100, 128, 0],
+    );
     assert_eq!(st, NtStatus::SUCCESS);
     let n = c.m.read_u64(IOSB + 8).unwrap() as usize;
     let units: Vec<u16> =

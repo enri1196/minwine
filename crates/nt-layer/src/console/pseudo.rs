@@ -35,10 +35,11 @@ use std::time::{Duration, Instant};
 
 use guest_mem::GuestPtr;
 use nt_abi::{NtReply, Output};
-use nt_types::console::{self as con, alloc_op};
+use nt_types::abi::Coord;
+use nt_types::console::{self as con, ClosePseudoRequest, CreatePseudoRequest, ResizePseudoRequest, alloc_op};
 use nt_types::{Handle, NtStatus};
 
-use super::{Console, Done, TerminalWrite};
+use super::{Console, Done, TerminalWrite, arg};
 use crate::NtLayer;
 use crate::handles::{Access, Object};
 
@@ -194,18 +195,12 @@ fn descriptor_of(b: &NtLayer, h: Handle, need: Access) -> Result<OwnedFd, NtStat
     f.file.as_fd().try_clone_to_owned().map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)
 }
 
-fn hpcon_arg(input: &[u8]) -> Result<u64, NtStatus> {
-    Ok(u64::from_le_bytes(input.get(..8).ok_or(NtStatus::INVALID_PARAMETER)?.try_into().expect("8 bytes")))
-}
-
 /// A `COORD` that is a size: both positive.
-fn size_arg(b: &[u8]) -> Result<(u16, u16), NtStatus> {
-    let x = i16::from_le_bytes([b[0], b[1]]);
-    let y = i16::from_le_bytes([b[2], b[3]]);
-    if x <= 0 || y <= 0 {
+fn size_arg(c: Coord) -> Result<(u16, u16), NtStatus> {
+    if c.x <= 0 || c.y <= 0 {
         return Err(NtStatus::INVALID_PARAMETER);
     }
-    Ok((x as u16, y as u16))
+    Ok((c.x as u16, c.y as u16))
 }
 
 /// The pseudoconsole operations of `MinwineConsole` (D655 item 4).
@@ -218,19 +213,15 @@ pub(crate) fn request(
 ) -> Result<Done, NtStatus> {
     match operation {
         alloc_op::CREATE_PSEUDO => {
-            if input.len() != 24 {
-                return Err(NtStatus::INVALID_PARAMETER);
-            }
+            let CreatePseudoRequest { size, flags, input, output: out } = arg(input)?;
             if output_length < 8 {
                 return Err(NtStatus::BUFFER_TOO_SMALL);
             }
-            let size = size_arg(&input[..4])?;
-            let flags = u32::from_le_bytes(input[4..8].try_into().expect("4 bytes"));
+            let size = size_arg(size)?;
             if flags & !con::PSEUDOCONSOLE_INHERIT_CURSOR != 0 {
                 return Err(NtStatus::INVALID_PARAMETER);
             }
-            let h_in = Handle(u64::from_le_bytes(input[8..16].try_into().expect("8 bytes")));
-            let h_out = Handle(u64::from_le_bytes(input[16..24].try_into().expect("8 bytes")));
+            let (h_in, h_out) = (Handle(input), Handle(out));
             let fd_in = descriptor_of(b, h_in, Access::READ)?;
             let fd_out = descriptor_of(b, h_out, Access::WRITE)?;
             let pc = PseudoConsole::create(size, fd_in, fd_out, flags).map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
@@ -242,19 +233,15 @@ pub(crate) fn request(
             }))
         }
         alloc_op::RESIZE_PSEUDO => {
-            if input.len() != 12 {
-                return Err(NtStatus::INVALID_PARAMETER);
-            }
-            let pc = b.pseudoconsoles.get(&hpcon_arg(input)?).cloned().ok_or(NtStatus::INVALID_PARAMETER)?;
-            let (cols, rows) = size_arg(&input[8..12])?;
+            let ResizePseudoRequest { hpcon, size } = arg(input)?;
+            let pc = b.pseudoconsoles.get(&hpcon).cloned().ok_or(NtStatus::INVALID_PARAMETER)?;
+            let (cols, rows) = size_arg(size)?;
             pc.resize(cols, rows).map_err(|_| NtStatus::INVALID_PARAMETER)?;
             Ok(Done::Reply(NtReply::Status(NtStatus::SUCCESS)))
         }
         alloc_op::CLOSE_PSEUDO => {
-            if input.len() != 8 {
-                return Err(NtStatus::INVALID_PARAMETER);
-            }
-            let pc = b.pseudoconsoles.remove(&hpcon_arg(input)?).ok_or(NtStatus::INVALID_PARAMETER)?;
+            let ClosePseudoRequest { hpcon } = arg(input)?;
+            let pc = b.pseudoconsoles.remove(&hpcon).ok_or(NtStatus::INVALID_PARAMETER)?;
             // The drain waits without the NT-layer lock.
             Ok(Done::Write(TerminalWrite::job(move || {
                 pc.close();

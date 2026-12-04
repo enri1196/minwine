@@ -6,7 +6,8 @@
 use std::io::{Read, Write};
 use std::os::fd::AsFd;
 
-use nt_types::console::{self as con, op, screen_info as si};
+use nt_types::abi::{ConsoleScreenBufferInfoEx, Coord, Plain, SmallRect};
+use nt_types::console::{self as con, op};
 use nt_types::file::{device, fs_class, info_class as ic};
 
 use super::*;
@@ -103,9 +104,9 @@ impl T {
     }
 
     /// `CONSOLE_SCREEN_BUFFER_INFOEX`.
-    fn screen(&mut self, h: Handle) -> Result<Vec<u8>, NtStatus> {
-        match self.con(h, op::GET_SCREEN_INFO, &[], con::SCREEN_INFO_SIZE as u64) {
-            NtStatus::SUCCESS => Ok(self.m.read_vec(OUTB, con::SCREEN_INFO_SIZE).unwrap()),
+    fn screen(&mut self, h: Handle) -> Result<ConsoleScreenBufferInfoEx, NtStatus> {
+        match self.con(h, op::GET_SCREEN_INFO, &[], ConsoleScreenBufferInfoEx::SIZE as u64) {
+            NtStatus::SUCCESS => Ok(self.m.read_pod(GuestPtr::new(OUTB)).unwrap()),
             s => Err(s),
         }
     }
@@ -122,10 +123,6 @@ impl T {
             _ => None,
         }
     }
-}
-
-fn i16_at(v: &[u8], off: usize) -> i16 {
-    i16::from_le_bytes([v[off], v[off + 1]])
 }
 
 fn coord(x: i16, y: i16) -> Vec<u8> {
@@ -471,14 +468,11 @@ fn the_screen_buffer_is_the_terminals_size_and_the_record_takes_changes() {
     // `size-csbi`, `size-csbiex`.
     let v = t.screen(STD_OUTPUT).unwrap();
     assert_eq!(t.m.read_u32(OUTB).unwrap(), 96, "cbSize");
-    assert_eq!((i16_at(&v, si::SIZE), i16_at(&v, si::SIZE + 2)), (80, 25));
-    assert_eq!((i16_at(&v, si::CURSOR), i16_at(&v, si::CURSOR + 2)), (0, 0));
-    assert_eq!(i16_at(&v, si::ATTRIBUTES), 0x7);
-    assert_eq!(&v[si::WINDOW..si::WINDOW + 8], coord(0, 0).iter().chain(&coord(79, 24)).copied().collect::<Vec<_>>());
-    assert_eq!((i16_at(&v, si::MAXIMUM_WINDOW), i16_at(&v, si::MAXIMUM_WINDOW + 2)), (80, 25));
-    assert_eq!(i16_at(&v, si::POPUP_ATTRIBUTES), 0xF5);
-    assert_eq!(u32::from_le_bytes(v[si::FULLSCREEN..si::FULLSCREEN + 4].try_into().unwrap()), 0);
-    let colors: Vec<u32> = v[si::COLOR_TABLE..].chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
+    assert_eq!((v.size, v.cursor_position, v.attributes), (Coord { x: 80, y: 25 }, Coord { x: 0, y: 0 }, 0x7));
+    assert_eq!(v.window, SmallRect { left: 0, top: 0, right: 79, bottom: 24 });
+    assert_eq!(v.maximum_window_size, Coord { x: 80, y: 25 });
+    assert_eq!((v.popup_attributes, v.fullscreen_supported), (0xF5, 0));
+    let colors = v.color_table;
     assert_eq!(colors, defaults::COLOR_TABLE);
     assert_eq!(colors[..3], [0xC0C0C, 0xDA3700, 0xEA113], "as r1 prints them");
     // `size-largest`: the terminal's size (D607: no display's).
@@ -498,12 +492,12 @@ fn the_screen_buffer_is_the_terminals_size_and_the_record_takes_changes() {
         assert_eq!(t.con(STD_OUTPUT, op::SET_CURSOR_POSITION, &coord(x, y), 0), want, "{x},{y}");
     }
     let v = t.screen(STD_OUTPUT).unwrap();
-    assert_eq!((i16_at(&v, si::CURSOR), i16_at(&v, si::CURSOR + 2)), (79, 24));
+    assert_eq!(v.cursor_position, Coord { x: 79, y: 24 });
     // `size-csbi-after-resize`: the terminal's new size, at the next query.
     sys::tty::set_window_size(master.as_fd(), sys::tty::WinSize { cols: 100, rows: 30 }).unwrap();
     let v = t.screen(STD_OUTPUT).unwrap();
-    assert_eq!((i16_at(&v, si::SIZE), i16_at(&v, si::SIZE + 2)), (100, 30));
-    assert_eq!((i16_at(&v, si::WINDOW + 4), i16_at(&v, si::WINDOW + 6)), (99, 29));
+    assert_eq!(v.size, Coord { x: 100, y: 30 });
+    assert_eq!((v.window.right, v.window.bottom), (99, 29));
     // `size-set-buffer-size-*`: same and larger change the record, smaller
     // than the window is 87.
     for (x, y, ok) in [(100, 30, true), (120, 40, true), (40, 10, false), (0, 40, false)] {
@@ -511,8 +505,8 @@ fn the_screen_buffer_is_the_terminals_size_and_the_record_takes_changes() {
         assert_eq!(t.con(STD_OUTPUT, op::SET_BUFFER_SIZE, &coord(x, y), 0), want, "{x},{y}");
     }
     let v = t.screen(STD_OUTPUT).unwrap();
-    assert_eq!((i16_at(&v, si::SIZE), i16_at(&v, si::SIZE + 2)), (120, 40));
-    assert_eq!((i16_at(&v, si::MAXIMUM_WINDOW), i16_at(&v, si::MAXIMUM_WINDOW + 2)), (100, 30));
+    assert_eq!(v.size, Coord { x: 120, y: 40 });
+    assert_eq!(v.maximum_window_size, Coord { x: 100, y: 30 });
     assert_eq!(sys::tty::window_size(master.as_fd()).unwrap().cols, 100, "never the user's terminal");
     // `size-set-window-*`: accepted, larger than the buffer too.
     let rect =
@@ -520,11 +514,11 @@ fn the_screen_buffer_is_the_terminals_size_and_the_record_takes_changes() {
     for (l, tp, r, b) in [(0, 0, 99, 29), (0, 0, 39, 9), (0, 0, 139, 49)] {
         assert_eq!(t.con(STD_OUTPUT, op::SET_WINDOW_INFO, &rect(1, l, tp, r, b), 0), NtStatus::SUCCESS);
         let v = t.screen(STD_OUTPUT).unwrap();
-        assert_eq!(&v[si::WINDOW..si::WINDOW + 8], &rect(1, l, tp, r, b)[4..]);
+        assert_eq!(v.window, SmallRect { left: l, top: tp, right: r, bottom: b });
     }
     assert_eq!(t.con(STD_OUTPUT, op::SET_WINDOW_INFO, &rect(0, 1, 1, -1, -1), 0), NtStatus::SUCCESS, "relative");
     let v = t.screen(STD_OUTPUT).unwrap();
-    assert_eq!(&v[si::WINDOW..si::WINDOW + 8], &rect(1, 1, 1, 138, 48)[4..]);
+    assert_eq!(v.window, SmallRect { left: 1, top: 1, right: 138, bottom: 48 });
     assert_eq!(t.con(STD_OUTPUT, op::SET_WINDOW_INFO, &rect(1, 5, 0, 4, 9), 0), NtStatus::INVALID_PARAMETER);
     assert_eq!(t.con(STD_OUTPUT, op::SET_WINDOW_INFO, &rect(1, -1, 0, 4, 9), 0), NtStatus::INVALID_PARAMETER);
     // A screen-buffer call on an input handle, or with a short input.
@@ -538,7 +532,7 @@ fn the_screen_buffer_is_the_terminals_size_and_the_record_takes_changes() {
 fn a_terminal_without_a_size_is_80_by_25() {
     let (mut t, _m) = with_console("con-size-0", 0, 0);
     let v = t.screen(STD_OUTPUT).unwrap();
-    assert_eq!((i16_at(&v, si::SIZE), i16_at(&v, si::SIZE + 2)), (80, 25));
+    assert_eq!(v.size, Coord { x: 80, y: 25 });
 }
 
 // ------------------------------------------------------------ arguments

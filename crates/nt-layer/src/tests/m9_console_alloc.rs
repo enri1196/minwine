@@ -36,9 +36,8 @@ impl T {
     fn a_alloc_like(&mut self, op: u32, a: u32, null: u32) -> (NtStatus, u32, [Handle; 3]) {
         let input = [a.to_le_bytes(), null.to_le_bytes()].concat();
         let s = self.ac(Handle::NULL, op, &input, 32);
-        let r = self.m.read_u32(OUTB).unwrap();
-        let h = |i: u64| Handle(self.m.read_u64(OUTB + 8 + 8 * i).unwrap());
-        (s, r, [h(0), h(1), h(2)])
+        let reply: nt_types::console::AllocReply = self.m.read_pod(GuestPtr::new(OUTB)).unwrap();
+        (s, reply.result, reply.handles.map(Handle))
     }
 
     fn a_alloc(&mut self, flags: u32, null: u32) -> (NtStatus, u32, [Handle; 3]) {
@@ -107,7 +106,7 @@ fn key_records(ch: char) -> Vec<u8> {
     let mut v = Vec::new();
     for down in [true, false] {
         let k = con::KeyEvent { down, repeat: 1, vk: 0, scan: 0, ch: ch as u16, state: 0 };
-        v.extend(con::InputRecord::key(k).0);
+        v.extend(nt_types::abi::InputRecord::key(k).bytes());
     }
     v
 }

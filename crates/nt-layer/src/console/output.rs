@@ -36,13 +36,17 @@ use std::sync::atomic::Ordering;
 use guest_mem::GuestPtr;
 use nt_abi::{NtReply, Output};
 use nt_types::NtStatus;
-use nt_types::console::{self as con, mode, output_op as oo, read_flag as rf, screen_info as si};
+use nt_types::abi::{CharInfo, ConsoleScreenBufferInfoEx, Coord, Plain, SmallRect};
+use nt_types::console::{
+    self as con, CreateScreenBufferRequest, FillRequest, ReadAttrsRequest, ReadCharsRequest, RectRequest,
+    ScrollRequest, WriteCharsHeader, mode, output_op as oo, read_flag as rf,
+};
 
 use super::input::{decode_byte, encode_char};
 use super::screen::{self, Buffer, Cell, Grid, Term, Vt, Writer};
 use super::{
-    Console, Done, Guard, MAX_CELLS, MAX_SCREENS, Record, TerminalWrite, at, cells_off, defaults, flag, pack, slot,
-    unpack,
+    Console, Done, Guard, MAX_CELLS, MAX_SCREENS, Record, TerminalWrite, arg, at, cells_off, defaults, flag, pack,
+    slot, unpack,
 };
 use crate::handles::{Access, Entry, Object};
 
@@ -440,22 +444,21 @@ pub(crate) fn screen_info(c: &Console, g: &Guard<'_>, i: usize) -> Vec<u8> {
     let r = &c.record;
     let (bx, by) = unpack(r.slot_get(g, i, slot::BUFFER));
     let (tx, ty) = unpack(r.get(g, at::TERMINAL));
-    let mut v = vec![0u8; con::SCREEN_INFO_SIZE];
-    let mut put = |off: usize, bytes: &[u8]| v[off..off + bytes.len()].copy_from_slice(bytes);
-    put(si::CB_SIZE, &(con::SCREEN_INFO_SIZE as u32).to_le_bytes());
-    put(si::SIZE, &r.slot_get(g, i, slot::BUFFER).to_le_bytes());
-    put(si::CURSOR, &r.slot_get(g, i, slot::CURSOR).to_le_bytes());
-    put(si::ATTRIBUTES, &(r.slot_get(g, i, slot::ATTRIBUTES) as u16 & screen::RENDERED).to_le_bytes());
-    put(si::WINDOW, &r.slot_get(g, i, slot::WINDOW_LT).to_le_bytes());
-    put(si::WINDOW + 4, &r.slot_get(g, i, slot::WINDOW_RB).to_le_bytes());
-    // The largest window the buffer and the terminal allow.
-    put(si::MAXIMUM_WINDOW, &pack(bx.min(tx), by.min(ty)).to_le_bytes());
-    put(si::POPUP_ATTRIBUTES, &defaults::POPUP_ATTRIBUTES.to_le_bytes());
-    put(si::FULLSCREEN, &0u32.to_le_bytes());
-    for (k, col) in defaults::COLOR_TABLE.iter().enumerate() {
-        put(si::COLOR_TABLE + 4 * k, &col.to_le_bytes());
-    }
-    v
+    let (left, top) = unpack(r.slot_get(g, i, slot::WINDOW_LT));
+    let (right, bottom) = unpack(r.slot_get(g, i, slot::WINDOW_RB));
+    let info = ConsoleScreenBufferInfoEx {
+        cb_size: ConsoleScreenBufferInfoEx::SIZE as u32,
+        size: Coord { x: bx, y: by },
+        cursor_position: Coord::from_bits(r.slot_get(g, i, slot::CURSOR)),
+        attributes: r.slot_get(g, i, slot::ATTRIBUTES) as u16 & screen::RENDERED,
+        window: SmallRect { left, top, right, bottom },
+        // The largest window the buffer and the terminal allow.
+        maximum_window_size: Coord { x: bx.min(tx), y: by.min(ty) },
+        popup_attributes: defaults::POPUP_ATTRIBUTES,
+        fullscreen_supported: 0,
+        color_table: defaults::COLOR_TABLE,
+    };
+    guest_mem::to_bytes(&info)
 }
 
 /// An output `SetConsoleMode` of slot `i`: the mode, and `DECAWM` to the
@@ -525,11 +528,7 @@ pub(crate) fn create_screen_buffer(
     output: GuestPtr<u8>,
     output_length: u32,
 ) -> Result<Done, NtStatus> {
-    if input.len() != 12 {
-        return Err(NtStatus::INVALID_PARAMETER);
-    }
-    let word = |k: usize| u32::from_le_bytes(input[4 * k..4 * k + 4].try_into().expect("4 bytes"));
-    let (access, attributes, flags) = (word(0), word(1), word(2));
+    let CreateScreenBufferRequest { access, attributes, flags } = arg(input)?;
     if flags != con::CONSOLE_TEXTMODE_BUFFER {
         return Err(NtStatus::INVALID_PARAMETER);
     }
@@ -562,21 +561,18 @@ pub(crate) fn create_screen_buffer(
 /// A `SMALL_RECT`: left, top, right, bottom.
 type Rect = [i32; 4];
 
-fn rect_arg(b: &[u8]) -> Rect {
-    let v = |k: usize| i32::from(i16::from_le_bytes([b[2 * k], b[2 * k + 1]]));
-    [v(0), v(1), v(2), v(3)]
+fn rect_of(r: SmallRect) -> Rect {
+    [r.left, r.top, r.right, r.bottom].map(i32::from)
 }
 
+/// A reply's `SMALL_RECT`, each side cut to 16 bits.
 fn rect_bytes(r: Rect) -> Vec<u8> {
-    r.iter().flat_map(|&v| (v as i16).to_le_bytes()).collect()
+    let [left, top, right, bottom] = r.map(|v| v as i16);
+    guest_mem::to_bytes(&SmallRect { left, top, right, bottom })
 }
 
-fn coord(b: &[u8]) -> (i32, i32) {
-    (i32::from(i16::from_le_bytes([b[0], b[1]])), i32::from(i16::from_le_bytes([b[2], b[3]])))
-}
-
-fn u32_at(b: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes(b[at..at + 4].try_into().expect("4 bytes"))
+fn coord(c: Coord) -> (i32, i32) {
+    (i32::from(c.x), i32::from(c.y))
 }
 
 fn intersect(a: Rect, b: Rect) -> Rect {
@@ -741,13 +737,14 @@ pub(crate) fn request(
             })))
         }
         oo::READ_CHARS | oo::READ_ATTRS => {
-            let want = if op == oo::READ_CHARS { 12 } else { 8 };
-            if input.len() != want {
-                return Err(NtStatus::INVALID_PARAMETER);
-            }
-            let (x, y) = coord(input);
-            let count = u32_at(input, 4) as usize;
-            let ansi = op == oo::READ_CHARS && ansi_flag(u32_at(input, 8))?;
+            let (start, count, ansi) = if op == oo::READ_CHARS {
+                let ReadCharsRequest { at, count, flags } = arg(input)?;
+                (at, count, ansi_flag(flags)?)
+            } else {
+                let ReadAttrsRequest { at, count } = arg(input)?;
+                (at, count, false)
+            };
+            let ((x, y), count) = (coord(start), count as usize);
             let g = r.lock();
             let grid = SlotGrid::new(&g, i);
             let (w, h) = grid.size();
@@ -786,23 +783,23 @@ pub(crate) fn request(
             reply(data, Some(n))
         }
         oo::WRITE_CHARS | oo::WRITE_ATTRS => {
-            let head = if op == oo::WRITE_CHARS { 8 } else { 4 };
-            if input.len() < head {
-                return Err(NtStatus::INVALID_PARAMETER);
-            }
-            let (x, y) = coord(input);
+            let start = Coord::read_from(input).ok_or(NtStatus::INVALID_PARAMETER)?;
+            let (x, y) = coord(start);
             let items: Vec<(u16, u32)> = if op == oo::WRITE_CHARS {
-                let ansi = ansi_flag(u32_at(input, 4))?;
+                let WriteCharsHeader { flags, .. } =
+                    WriteCharsHeader::read_from(input).ok_or(NtStatus::INVALID_PARAMETER)?;
+                let ansi = ansi_flag(flags)?;
                 let cp = {
                     let g = r.lock();
                     r.get(&g, at::OUTPUT_CP)
                 };
-                chars_of(cp, ansi, &input[head..])?
+                chars_of(cp, ansi, &input[WriteCharsHeader::SIZE..])?
             } else {
-                if !(input.len() - head).is_multiple_of(2) {
+                let data = &input[Coord::SIZE..];
+                if !data.len().is_multiple_of(2) {
                     return Err(NtStatus::INVALID_PARAMETER);
                 }
-                input[head..].chunks(2).map(|p| (u16::from_le_bytes([p[0], p[1]]), 1)).collect()
+                data.chunks(2).map(|p| (u16::from_le_bytes([p[0], p[1]]), 1)).collect()
             };
             {
                 // A start outside the buffer is 87 (r2 `woc-outside-*`).
@@ -839,12 +836,8 @@ pub(crate) fn request(
             }))
         }
         oo::FILL => {
-            if input.len() != 16 {
-                return Err(NtStatus::INVALID_PARAMETER);
-            }
-            let (x, y) = coord(input);
-            let count = u32_at(input, 4);
-            let (kind, value) = (u32_at(input, 8), u32_at(input, 12));
+            let FillRequest { at: start, count, kind, value } = arg(input)?;
+            let (x, y) = coord(start);
             if kind > oo::fill::ATTRIBUTE {
                 return Err(NtStatus::INVALID_PARAMETER);
             }
@@ -878,11 +871,9 @@ pub(crate) fn request(
             }))
         }
         oo::READ_RECT => {
-            if input.len() != 12 {
-                return Err(NtStatus::INVALID_PARAMETER);
-            }
-            let region = rect_arg(input);
-            let ansi = ansi_flag(u32_at(input, 8))?;
+            let RectRequest { region, flags } = arg(input)?;
+            let region = rect_of(region);
+            let ansi = ansi_flag(flags)?;
             let g = r.lock();
             let grid = SlotGrid::new(&g, i);
             let (w, h) = grid.size();
@@ -891,7 +882,7 @@ pub(crate) fn request(
             let mut data = rect_bytes(clip);
             if !is_empty(clip) {
                 let cells = ((clip[2] - clip[0] + 1) * (clip[3] - clip[1] + 1)) as usize;
-                if 8 + 4 * cells > output_length as usize {
+                if SmallRect::SIZE + CharInfo::SIZE * cells > output_length as usize {
                     return Err(NtStatus::BUFFER_TOO_SMALL);
                 }
                 let cp = r.get(&g, at::OUTPUT_CP);
@@ -899,8 +890,7 @@ pub(crate) fn request(
                     for x in clip[0]..=clip[2] {
                         let cell = grid.get(x, y);
                         let ch = if ansi { u16::from(encode_char(cp, &[cell.ch])[0]) } else { cell.ch };
-                        data.extend(ch.to_le_bytes());
-                        data.extend(cell.attr.to_le_bytes());
+                        data.extend(guest_mem::to_bytes(&CharInfo { char_: ch, attributes: cell.attr }));
                     }
                 }
             }
@@ -910,19 +900,17 @@ pub(crate) fn request(
             reply(data, None)
         }
         oo::WRITE_RECT => {
-            if input.len() < 12 {
-                return Err(NtStatus::INVALID_PARAMETER);
-            }
-            let region = rect_arg(input);
-            let ansi = ansi_flag(u32_at(input, 8))?;
+            let RectRequest { region, flags } = RectRequest::read_from(input).ok_or(NtStatus::INVALID_PARAMETER)?;
+            let region = rect_of(region);
+            let ansi = ansi_flag(flags)?;
             if is_empty(region) {
                 return Err(NtStatus::INVALID_PARAMETER);
             }
             let cells = ((region[2] - region[0] + 1) as usize) * ((region[3] - region[1] + 1) as usize);
-            if input.len() != 12 + 4 * cells || output_length < 8 {
+            if input.len() != RectRequest::SIZE + CharInfo::SIZE * cells || (output_length as usize) < SmallRect::SIZE {
                 return Err(NtStatus::INVALID_PARAMETER);
             }
-            let data = input[12..].to_vec();
+            let data = input[RectRequest::SIZE..].to_vec();
             Ok(job(c, true, None, move |c, g| {
                 let r = &c.record;
                 let cp = r.get(g, at::OUTPUT_CP);
@@ -934,11 +922,10 @@ pub(crate) fn request(
                 if !is_empty(clip) {
                     for y in clip[1]..=clip[3] {
                         for x in clip[0]..=clip[2] {
-                            let k = (4 * ((y - region[1]) * rw + (x - region[0]))) as usize;
-                            let ch = u16::from_le_bytes([data[k], data[k + 1]]);
-                            let ch = if ansi { decode_byte(cp, ch as u8) } else { ch };
-                            let attr = u16::from_le_bytes([data[k + 2], data[k + 3]]);
-                            grid.set(x, y, Cell { ch, attr });
+                            let k = ((y - region[1]) * rw + (x - region[0])) as usize;
+                            let cell = CharInfo::read_from(&data[CharInfo::SIZE * k..]).expect("the cells are counted");
+                            let ch = if ansi { decode_byte(cp, cell.char_ as u8) } else { cell.char_ };
+                            grid.set(x, y, Cell { ch, attr: cell.attributes });
                         }
                         rows.push((y, clip[0], clip[2]));
                     }
@@ -948,16 +935,13 @@ pub(crate) fn request(
             }))
         }
         oo::SCROLL => {
-            if input.len() != 32 {
-                return Err(NtStatus::INVALID_PARAMETER);
-            }
-            let src = rect_arg(&input[0..8]);
-            let has_clip = u32_at(input, 8) != 0;
-            let clip_arg = rect_arg(&input[12..20]);
-            let dest = coord(&input[20..24]);
-            let fill_ch = u16::from_le_bytes([input[24], input[25]]);
-            let fill_attr = u16::from_le_bytes([input[26], input[27]]);
-            let ansi = ansi_flag(u32_at(input, 28))?;
+            let ScrollRequest { source, has_clip, clip, dest, fill, flags } = arg(input)?;
+            let src = rect_of(source);
+            let has_clip = has_clip != 0;
+            let clip_arg = rect_of(clip);
+            let dest = coord(dest);
+            let (fill_ch, fill_attr) = (fill.char_, fill.attributes);
+            let ansi = ansi_flag(flags)?;
             Ok(job(c, true, None, move |c, g| {
                 let r = &c.record;
                 let mut grid = SlotGrid::new(g, i);
@@ -1002,12 +986,10 @@ pub(crate) fn request(
             }))
         }
         oo::SET_TEXT_ATTRIBUTE => {
-            if input.len() != 4 {
-                return Err(NtStatus::INVALID_PARAMETER);
-            }
+            let attribute: u32 = arg(input)?;
             let g = r.lock();
             // The attribute of later writes (r2 `text-attr`).
-            r.slot_set(&g, i, slot::ATTRIBUTES, u32_at(input, 0) & 0xFFFF);
+            r.slot_set(&g, i, slot::ATTRIBUTES, attribute & 0xFFFF);
             reply(Vec::new(), None)
         }
         oo::SET_ACTIVE => Ok(job(c, true, None, move |c, g| (Ok((0, Vec::new())), set_active(c, g, i)))),
