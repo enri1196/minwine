@@ -8,3 +8,8 @@ pub(crate) use guest_common::ptr::*;
 // `nt_types::abi::Rect` (four `i32`s), 64 bytes with no implicit padding
 // (tooltip.rs asserts it); every bit pattern of each field is a value.
 unsafe impl Pod for crate::tooltip::Tool {}
+
+// SAFETY: `#[repr(C)]`: two `u32`s, three `u64`s and a `[u64; 2]`, 48
+// bytes with no implicit padding (status.rs asserts it); every bit
+// pattern of each field is a value.
+unsafe impl Pod for crate::status::Part {}

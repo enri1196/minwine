@@ -6,7 +6,10 @@ use crate::ctl::{self, *};
 use crate::imports as im;
 use controls::status as sb;
 use controls::theme::Rect;
-use guest_common::ptr;
+use core::mem::size_of;
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr, GuestSlice};
+use nt_types::abi::{self, CreateStructW, DrawItemStruct};
 
 /// "msctls_statusbar32".
 pub(crate) const CLASS: [u16; 19] =
@@ -35,78 +38,157 @@ const SB_GETICON: u32 = 0x414;
 const SBN_SIMPLEMODECHANGE: i32 = -880;
 const CLR_DEFAULT: u64 = 0xFF00_0000;
 
-// The block.
-const PARTS: u64 = S_FIRST; // 3 slots
-const S_SIMPLE: u64 = S_FIRST + 3;
-/// The simple mode's part (a part record in the block's own memory).
-const S_SIMPLE_PART: u64 = S_FIRST + 4; // PART / 8 slots
-const S_MINH: u64 = S_FIRST + 10;
-const S_BK: u64 = S_FIRST + 11;
-const S_PLACING: u64 = S_FIRST + 12;
-const SLOTS: u64 = S_FIRST + 13;
-
-// A part: right edge, SBT_* type, text (or owner-draw data), icon, tip.
-const P_EDGE: u64 = 0;
-const P_TYPE: u64 = 4;
-const P_TEXT: u64 = 8;
-const P_ICON: u64 = 16;
-const P_TIP: u64 = 24;
-const PART: u64 = 48;
-
-fn parts(b: u64) -> Arr {
-    Arr { b, slot: PARTS, size: PART }
+/// The status bar's block (`ctl.rs`): [`ControlCommon`], then the bar's
+/// own fields in 8-byte slots as before, the simple part taking six of
+/// them. A program can reach it through the window's extra bytes, so its
+/// size stays (D688 rule 3). It is reached through `GuestPtr` projections
+/// and each field is read again where it is used (D688 rule 1):
+/// WM_DRAWITEM and the notifications go to the parent, which may send
+/// messages back or destroy the bar.
+#[repr(C)]
+struct Status {
+    common: ControlCommon,
+    /// The parts ([`Part`]).
+    parts: ItemSlots,
+    /// SB_SIMPLE(TRUE).
+    simple: u64,
+    /// The simple mode's part, in the block's own memory.
+    simple_part: Part,
+    /// SB_SETMINHEIGHT.
+    min_h: u64,
+    /// CCM_SETBKCOLOR (0: the default).
+    bk: u64,
+    /// WM_SIZE is placing the bar.
+    placing: u64,
 }
 
-fn simple(b: u64) -> bool {
-    get(b, S_SIMPLE) != 0
+// Before, in slots after `S_FIRST` 4: `PARTS` + 0 (3 slots), `S_SIMPLE`
+// + 3, `S_SIMPLE_PART` + 4 (`PART` / 8 slots), `S_MINH` + 10, `S_BK` + 11,
+// `S_PLACING` + 12 and `SLOTS` + 13.
+nt_types::assert_layout!(Status, size = 136, no_padding, {
+    common: 0,
+    parts: 32,
+    simple: 56,
+    simple_part: 64,
+    min_h: 112,
+    bk: 120,
+    placing: 128,
+});
+
+type Block = GuestPtr<Status>;
+
+/// Field `$f` of block `$b`; 0 without a block (as `ctl::get`).
+macro_rules! get {
+    ($b:expr, $f:ident) => {{
+        let b: Block = $b;
+        if b.is_null() { 0 } else { field!(b, Status.$f).read() }
+    }};
+}
+
+/// Set field `$f` of block `$b`; nothing without a block (as `ctl::set`).
+macro_rules! set {
+    ($b:expr, $f:ident, $v:expr) => {{
+        let b: Block = $b;
+        let v: u64 = $v;
+        if !b.is_null() {
+            field!(b, Status.$f).write(v);
+        }
+    }};
+}
+
+/// A part (48 bytes, six block slots; 32 are used): an item of the parts'
+/// items block, which is comctl32's own, or the block's simple part.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(crate) struct Part {
+    /// SB_SETPARTS' right edge.
+    edge: u32,
+    /// The SBT_* type.
+    kind: u32,
+    /// A heap copy of the text ([`ctl::dup`], 0 for none), or under
+    /// SBT_OWNERDRAW the program's data, which SB_GETTEXT returns as
+    /// stored and WM_DRAWITEM hands back. A `u64`, not an enum: the item is
+    /// `Pod`, and `kind` says which it holds.
+    text: u64,
+    icon: u64,
+    /// A heap copy of the tip (0 for none).
+    tip: u64,
+    /// Never written: zero.
+    _rest: [u64; 2],
+}
+
+// Before: `P_EDGE` 0, `P_TYPE` 4, `P_TEXT` 8, `P_ICON` 16, `P_TIP` 24 and
+// `PART` 48.
+nt_types::assert_layout!(Part, size = 48, no_padding, { edge: 0, kind: 4, text: 8, icon: 16, tip: 24, _rest: 32 });
+
+type P = GuestPtr<Part>;
+
+fn block(h: u64) -> Block {
+    Block::new(ctl::block(h))
+}
+
+/// The parts (of a block there is: an index the caller checked).
+fn parts(b: Block) -> Items<Part> {
+    Items::new(field!(b, Status.parts))
+}
+
+/// How many parts there are; 0 without a block.
+fn count(b: Block) -> usize {
+    if b.is_null() { 0 } else { parts(b).len() }
+}
+
+fn simple(b: Block) -> bool {
+    get!(b, simple) != 0
+}
+
+fn simple_part(b: Block) -> P {
+    field!(b, Status.simple_part)
 }
 
 /// The part SB_SETTEXT's index names: SB_SIMPLEID is the simple part.
-fn part_at(b: u64, i: u32) -> Option<u64> {
+fn part_at(b: Block, i: u32) -> Option<P> {
     if i == sb::SB_SIMPLEID {
-        return Some(b + 8 * S_SIMPLE_PART);
+        return Some(simple_part(b));
     }
-    let a = parts(b);
-    ((i as usize) < a.len()).then(|| a.at(i as usize))
+    ((i as usize) < count(b)).then(|| parts(b).at(i as usize))
 }
 
 /// The part messages read: the simple part in simple mode.
-fn shown_part(b: u64, i: usize) -> Option<u64> {
+fn shown_part(b: Block, i: usize) -> Option<P> {
     if simple(b) {
-        return (i == 0 || i == sb::SB_SIMPLEID as usize).then_some(b + 8 * S_SIMPLE_PART);
+        return (i == 0 || i == sb::SB_SIMPLEID as usize).then_some(simple_part(b));
     }
-    let a = parts(b);
-    (i < a.len()).then(|| a.at(i))
+    (i < count(b)).then(|| parts(b).at(i))
 }
 
-fn owner_drawn(p: u64) -> bool {
-    ptr::read_u32(p + P_TYPE) & sb::SBT_OWNERDRAW != 0
+fn owner_drawn(p: P) -> bool {
+    field!(p, Part.kind).read() & sb::SBT_OWNERDRAW != 0
 }
 
-fn free_part(p: u64) {
+fn free_part(p: P) {
     if !owner_drawn(p) {
-        ctl::free_text(ptr::read_u64(p + P_TEXT));
+        ctl::free_text(field!(p, Part.text).read());
     }
-    ctl::free_text(ptr::read_u64(p + P_TIP));
+    ctl::free_text(field!(p, Part.tip).read());
 }
 
-fn rect_of(h: u64, b: u64, i: usize) -> Rect {
+fn rect_of(h: u64, b: Block, i: usize) -> Rect {
     let c = ctl::client(h);
     if simple(b) {
         return sb::part(c.width(), c.height(), 0, &|_| -1, 0);
     }
     let a = parts(b);
-    sb::part(c.width(), c.height(), a.len(), &|k| ptr::read_u32(a.at(k) + P_EDGE) as i32, i)
+    sb::part(c.width(), c.height(), count(b), &|k| field!(a.at(k), Part.edge).read() as i32, i)
 }
 
-fn height(h: u64, b: u64) -> i32 {
-    sb::height(ctl::font_height(h, ctl::font(b)), get(b, S_MINH) as i32)
+fn height(h: u64, b: Block) -> i32 {
+    sb::height(ctl::font_height(h, ctl::font(b.addr())), get!(b, min_h) as i32)
 }
 
 /// WM_SIZE: the bar goes to the bottom of its parent's client (the top
 /// with CCS_TOP), as wide as it, as high as its font and minimum ask;
 /// CCS_NOPARENTALIGN keeps its place and width, CCS_NORESIZE its size.
-fn place(h: u64, b: u64) {
+fn place(h: u64, b: Block) {
     let style = ctl::style(h);
     if style & 0x4 != 0 {
         return;
@@ -127,18 +209,18 @@ fn place(h: u64, b: u64) {
     im::SetWindowPos(h, 0, 0, y, pc.width(), wh, 0x4 | 0x10);
 }
 
-fn set_text(h: u64, b: u64, wp: u64, lp: u64, ansi: bool) -> u64 {
+fn set_text(h: u64, b: Block, wp: u64, lp: u64, ansi: bool) -> u64 {
     let i = (wp & 0xFF) as u32;
     let kind = (wp & 0xFF00) as u32;
     let Some(p) = part_at(b, i) else { return 0 };
     free_part(p);
-    ptr::write_u32(p + P_TYPE, kind);
+    field!(p, Part.kind).write(kind);
     if kind & sb::SBT_OWNERDRAW != 0 {
-        ptr::write_u64(p + P_TEXT, lp);
+        field!(p, Part.text).write(lp);
     } else {
-        ptr::write_u64(p + P_TEXT, ctl::dup(lp, ansi));
+        field!(p, Part.text).write(ctl::dup(lp, ansi));
     }
-    ptr::write_u64(p + P_TIP, 0);
+    field!(p, Part.tip).write(0);
     if i == sb::SB_SIMPLEID || !simple(b) {
         let r = if i == sb::SB_SIMPLEID { ctl::client(h) } else { rect_of(h, b, i as usize) };
         ctl::redraw_rect(h, r);
@@ -148,36 +230,36 @@ fn set_text(h: u64, b: u64, wp: u64, lp: u64, ansi: bool) -> u64 {
 
 /// SB_GETTEXT's answer: the length and type, or an owner-drawn part's data
 /// (Learn).
-fn get_text(b: u64, wp: u64, lp: u64, ansi: bool) -> u64 {
+fn get_text(b: Block, wp: u64, lp: u64, ansi: bool) -> u64 {
     let Some(p) = shown_part(b, wp as usize) else { return 0 };
     if owner_drawn(p) {
-        return ptr::read_u64(p + P_TEXT);
+        return field!(p, Part.text).read();
     }
-    let s = ptr::read_u64(p + P_TEXT);
+    let s = field!(p, Part.text).read();
     let n = if lp != 0 { ctl::put(lp, 0x1_0000, s, ansi) } else { ctl::len(s) };
     let n = if ansi && lp == 0 {
         im::WideCharToMultiByte(0, 0, s, ctl::len(s) as i32, 0, 0, 0, 0).max(0) as usize
     } else {
         n
     };
-    (n.min(0xFFFF) as u64) | (u64::from(ptr::read_u32(p + P_TYPE) & 0xFF00) << 16)
+    (n.min(0xFFFF) as u64) | (u64::from(field!(p, Part.kind).read() & 0xFF00) << 16)
 }
 
-fn text_length(b: u64, wp: u64, ansi: bool) -> u64 {
+fn text_length(b: Block, wp: u64, ansi: bool) -> u64 {
     let Some(p) = shown_part(b, wp as usize) else { return 0 };
     if owner_drawn(p) {
-        return u64::from(ptr::read_u32(p + P_TYPE) & 0xFF00) << 16;
+        return u64::from(field!(p, Part.kind).read() & 0xFF00) << 16;
     }
-    let s = ptr::read_u64(p + P_TEXT);
+    let s = field!(p, Part.text).read();
     let n = if ansi {
         im::WideCharToMultiByte(0, 0, s, ctl::len(s) as i32, 0, 0, 0, 0).max(0) as usize
     } else {
         ctl::len(s)
     };
-    (n.min(0xFFFF) as u64) | (u64::from(ptr::read_u32(p + P_TYPE) & 0xFF00) << 16)
+    (n.min(0xFFFF) as u64) | (u64::from(field!(p, Part.kind).read() & 0xFF00) << 16)
 }
 
-fn set_parts(h: u64, b: u64, n: usize, edges: u64) -> u64 {
+fn set_parts(h: u64, b: Block, n: usize, edges: u64) -> u64 {
     if n == 0 || n > sb::MAX_PARTS || edges == 0 {
         return 0;
     }
@@ -191,8 +273,10 @@ fn set_parts(h: u64, b: u64, n: usize, edges: u64) -> u64 {
             return 0;
         }
     }
+    // The program's int array of `n` right edges.
+    let edges = GuestSlice::new(GuestPtr::<u32>::new(edges), n);
     for k in 0..n {
-        ptr::write_u32(a.at(k) + P_EDGE, ptr::read_u32(edges + 4 * k as u64));
+        field!(a.at(k), Part.edge).write(edges.get(k));
     }
     ctl::redraw(h);
     1
@@ -200,8 +284,8 @@ fn set_parts(h: u64, b: u64, n: usize, edges: u64) -> u64 {
 
 // ------------------------------------------------------------ drawing
 
-fn draw_part(h: u64, b: u64, hdc: u64, p: u64, r: Rect, i: u32) {
-    let kind = ptr::read_u32(p + P_TYPE);
+fn draw_part(h: u64, b: Block, hdc: u64, p: P, r: Rect, i: u32) {
+    let kind = field!(p, Part.kind).read();
     if kind & sb::SBT_NOBORDERS == 0 {
         ctl::edge(hdc, r, if kind & sb::SBT_POPOUT != 0 { 0x4 } else { BDR_SUNKENOUTER }, BF_RECT);
     }
@@ -209,45 +293,50 @@ fn draw_part(h: u64, b: u64, hdc: u64, p: u64, r: Rect, i: u32) {
     if kind & sb::SBT_OWNERDRAW != 0 {
         // DRAWITEMSTRUCT: the part's index, the bar, its rectangle inside
         // the border, the 32 bits of data (Learn, "Owner-Drawn Status
-        // Bars").
-        let mut dis = [0u8; 64];
-        let d = ptr::addr_of(&mut dis);
+        // Bars"); CtlType and itemState 0 and every hole zero, as the
+        // zeroed buffer before had them.
         let id = im::GetDlgCtrlID(h) as u32;
-        ptr::write_u32(d + 4, id);
-        ptr::write_u32(d + 8, i);
-        ptr::write_u32(d + 12, 1);
-        ptr::write_u64(d + 24, h);
-        ptr::write_u64(d + 32, hdc);
-        ctl::write_rect(d + 40, inner);
-        ptr::write_u64(d + 56, ptr::read_u64(p + P_TEXT));
-        let parent = common(b, cc::parent);
+        let mut dis = DrawItemStruct {
+            ctl_id: id,
+            item_id: i,
+            // ODA_DRAWENTIRE.
+            item_action: 1,
+            hwnd_item: h,
+            hdc,
+            rc_item: abi::Rect { left: inner.l, top: inner.t, right: inner.r, bottom: inner.b },
+            item_data: field!(p, Part.text).read(),
+            ..DrawItemStruct::default()
+        };
+        let parent = common(b.addr(), cc::parent);
         if parent != 0 {
-            im::SendMessageW(parent, WM_DRAWITEM, u64::from(id), d);
+            im::SendMessageW(parent, WM_DRAWITEM, u64::from(id), GuestPtr::of(&mut dis).addr());
         }
         return;
     }
     let mut x = inner.l + sb::TEXT_MARGIN - 1;
-    let icon = ptr::read_u64(p + P_ICON);
+    let icon = field!(p, Part.icon).read();
     if icon != 0 {
         let s = im::GetSystemMetrics(49).max(16);
         im::DrawIconEx(hdc, x, inner.t + (inner.height() - s) / 2, icon, s, s, 0, 0, 3);
         x += s + 2;
     }
-    let s = ptr::read_u64(p + P_TEXT);
+    let s = field!(p, Part.text).read();
     let n = ctl::len(s);
     if n == 0 {
         return;
     }
     let text = Rect { l: x, t: inner.t, r: inner.r - sb::TEXT_MARGIN + 1, b: inner.b };
-    let units = ptr::u16_slice_mut(s, n);
-    let runs = sb::runs(units, kind & sb::SBT_NOTABPARSING == 0);
+    // The part's own heap copy (not owner-drawn here), only read: its
+    // units copied out one by one as the runs are found.
+    let units = GuestSlice::new(GuestPtr::<u16>::new(s), n);
+    let runs = sb::runs(units.iter(), kind & sb::SBT_NOTABPARSING == 0);
     let color = im::GetSysColor(COLOR_BTNTEXT);
     for (k, (a, z)) in runs.into_iter().enumerate() {
         let align = [0, DT_CENTER, DT_RIGHT][k];
         ctl::text(
             hdc,
             text,
-            s + 2 * a as u64,
+            units.ptr().add(a).addr(),
             z - a,
             align | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS,
             color,
@@ -268,19 +357,21 @@ fn draw_grip(hdc: u64, c: Rect) {
     }
 }
 
-fn background(b: u64) -> Option<u32> {
-    let v = get(b, S_BK);
+fn background(b: Block) -> Option<u32> {
+    let v = get!(b, bk);
     (v != 0 && v != CLR_DEFAULT).then_some(v as u32)
 }
 
-fn paint(h: u64, b: u64, hdc: u64) {
+fn paint(h: u64, b: Block, hdc: u64) {
     let c = ctl::client(h);
-    let old = im::SelectObject(hdc, ctl::font(b));
+    let old = im::SelectObject(hdc, ctl::font(b.addr()));
     if simple(b) {
-        draw_part(h, b, hdc, b + 8 * S_SIMPLE_PART, rect_of(h, b, 0), sb::SB_SIMPLEID);
+        draw_part(h, b, hdc, simple_part(b), rect_of(h, b, 0), sb::SB_SIMPLEID);
     } else {
+        // The count as the loop starts, each part's place read again
+        // after the one before was drawn (WM_DRAWITEM went to the parent).
         let a = parts(b);
-        for i in 0..a.len() {
+        for i in 0..count(b) {
             draw_part(h, b, hdc, a.at(i), rect_of(h, b, i), i as u32);
         }
     }
@@ -290,14 +381,14 @@ fn paint(h: u64, b: u64, hdc: u64) {
     im::SelectObject(hdc, old);
 }
 
-fn click(h: u64, b: u64, code: i32, lp: u64) {
+fn click(h: u64, b: Block, code: i32, lp: u64) {
     let (x, y) = ctl::point(lp);
     let c = ctl::client(h);
     let i = if simple(b) {
         Some(sb::SB_SIMPLEID as usize)
     } else {
         let a = parts(b);
-        sb::part_at(c.width(), c.height(), a.len(), &|k| ptr::read_u32(a.at(k) + P_EDGE) as i32, x)
+        sb::part_at(c.width(), c.height(), count(b), &|k| field!(a.at(k), Part.edge).read() as i32, x)
     };
     let i = i.map_or(u64::MAX, |i| i as u64);
     ctl::notify_mouse(h, code, i, 0, (x, y), 0);
@@ -309,17 +400,18 @@ pub(crate) fn register() -> bool {
 }
 
 extern "system" fn proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
-    let b = ctl::block(h);
+    let b = block(h);
     match m {
         WM_NCCREATE => {
-            if !ctl::create_block(h, lp, SLOTS) {
+            if !ctl::create_block(h, lp, (size_of::<Status>() / 8) as u64) {
                 return 0;
             }
-            let b = ctl::block(h);
+            let b = block(h);
             // One part across the bar, its text the window name.
             if let Some(p) = parts(b).insert(0) {
-                ptr::write_u32(p + P_EDGE, u32::MAX);
-                ptr::write_u64(p + P_TEXT, ctl::dup(ptr::read_u64(lp + 56), false));
+                field!(p, Part.edge).write(u32::MAX);
+                let name = field!(GuestPtr::<CreateStructW>::new(lp), CreateStructW.name).read();
+                field!(p, Part.text).write(ctl::dup(name, false));
             }
             im::DefWindowProcW(h, m, wp, lp)
         }
@@ -329,11 +421,13 @@ extern "system" fn proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
         }
         WM_DESTROY => {
             let a = parts(b);
-            for i in 0..a.len() {
+            for i in 0..count(b) {
                 free_part(a.at(i));
             }
-            a.clear();
-            free_part(b + 8 * S_SIMPLE_PART);
+            if !b.is_null() {
+                a.clear();
+            }
+            free_part(simple_part(b));
             0
         }
         WM_NCDESTROY => {
@@ -344,10 +438,10 @@ extern "system" fn proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
         WM_SIZE => {
             // The parent's WM_SIZE handed on (or the bar's own): fit it
             // again; the WM_SIZE that fitting sends is not.
-            if get(b, S_PLACING) == 0 {
-                set(b, S_PLACING, 1);
+            if get!(b, placing) == 0 {
+                set!(b, placing, 1);
                 place(h, b);
-                set(b, S_PLACING, 0);
+                set!(b, placing, 0);
             }
             ctl::redraw(h);
             0
@@ -361,20 +455,20 @@ extern "system" fn proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             1
         }
         WM_SETFONT => {
-            set_common(b, cc::font, wp);
+            set_common(b.addr(), cc::font, wp);
             if lp & 0xFFFF != 0 {
                 ctl::redraw(h);
             }
             0
         }
-        WM_GETFONT => common(b, cc::font),
+        WM_GETFONT => common(b.addr(), cc::font),
         WM_SETTEXT => set_text(h, b, 0, lp, false),
         WM_GETTEXT => match shown_part(b, 0) {
-            Some(p) if !owner_drawn(p) => ctl::put(lp, wp as i32, ptr::read_u64(p + P_TEXT), false) as u64,
+            Some(p) if !owner_drawn(p) => ctl::put(lp, wp as i32, field!(p, Part.text).read(), false) as u64,
             _ => 0,
         },
         WM_GETTEXTLENGTH => match shown_part(b, 0) {
-            Some(p) if !owner_drawn(p) => ctl::len(ptr::read_u64(p + P_TEXT)) as u64,
+            Some(p) if !owner_drawn(p) => ctl::len(field!(p, Part.text).read()) as u64,
             _ => 0,
         },
         WM_NCHITTEST => {
@@ -420,7 +514,7 @@ extern "system" fn proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             click(h, b, NM_RDBLCLK, lp);
             0
         }
-        WM_NOTIFYFORMAT => ctl::notify_format(h, b, lp),
+        WM_NOTIFYFORMAT => ctl::notify_format(h, b.addr(), lp),
         SB_SETTEXTA | SB_SETTEXTW => set_text(h, b, wp, lp, m == SB_SETTEXTA),
         SB_GETTEXTA | SB_GETTEXTW => get_text(b, wp, lp, m == SB_GETTEXTA),
         SB_GETTEXTLENGTHA | SB_GETTEXTLENGTHW => text_length(b, wp, m == SB_GETTEXTLENGTHA),
@@ -428,29 +522,34 @@ extern "system" fn proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
         SB_GETPARTS => {
             let a = parts(b);
             if lp != 0 {
-                for k in 0..a.len().min(wp as usize) {
-                    ptr::write_u32(lp + 4 * k as u64, ptr::read_u32(a.at(k) + P_EDGE));
+                // The program's int array of `wp` right edges.
+                let n = count(b).min(wp as usize);
+                let out = GuestSlice::new(GuestPtr::<u32>::new(lp), n);
+                for k in 0..n {
+                    out.set(k, field!(a.at(k), Part.edge).read());
                 }
             }
-            if simple(b) { 1 } else { a.len() as u64 }
+            if simple(b) { 1 } else { count(b) as u64 }
         }
         SB_GETBORDERS => {
             if lp == 0 {
                 return 0;
             }
+            // The program's int[3].
+            let out = GuestSlice::new(GuestPtr::<u32>::new(lp), sb::BORDERS.len());
             for (k, v) in sb::BORDERS.iter().enumerate() {
-                ptr::write_u32(lp + 4 * k as u64, *v as u32);
+                out.set(k, *v as u32);
             }
             1
         }
         SB_SETMINHEIGHT => {
-            set(b, S_MINH, wp & 0xFFFF_FFFF);
+            set!(b, min_h, wp & 0xFFFF_FFFF);
             0
         }
         SB_SIMPLE => {
             let on = wp & 0xFF != 0;
             if on != simple(b) {
-                set(b, S_SIMPLE, u64::from(on));
+                set!(b, simple, u64::from(on));
                 ctl::redraw(h);
                 ctl::notify_code(h, SBN_SIMPLEMODECHANGE);
             }
@@ -459,7 +558,7 @@ extern "system" fn proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
         SB_ISSIMPLE => u64::from(simple(b)),
         SB_GETRECT => {
             let i = wp as usize;
-            let n = if simple(b) { 1 } else { parts(b).len() };
+            let n = if simple(b) { 1 } else { count(b) };
             if i >= n || lp == 0 {
                 return 0;
             }
@@ -467,10 +566,10 @@ extern "system" fn proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             1
         }
         SB_SETICON => {
-            let p = if wp as i32 == -1 { Some(b + 8 * S_SIMPLE_PART) } else { part_at(b, wp as u32) };
+            let p = if wp as i32 == -1 { Some(simple_part(b)) } else { part_at(b, wp as u32) };
             match p {
                 Some(p) => {
-                    ptr::write_u64(p + P_ICON, lp);
+                    field!(p, Part.icon).write(lp);
                     ctl::redraw(h);
                     1
                 }
@@ -478,29 +577,29 @@ extern "system" fn proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             }
         }
         SB_GETICON => {
-            let p = if wp as i32 == -1 { Some(b + 8 * S_SIMPLE_PART) } else { part_at(b, wp as u32) };
-            p.map_or(0, |p| ptr::read_u64(p + P_ICON))
+            let p = if wp as i32 == -1 { Some(simple_part(b)) } else { part_at(b, wp as u32) };
+            p.map_or(0, |p| field!(p, Part.icon).read())
         }
         SB_SETTIPTEXTA | SB_SETTIPTEXTW => {
             if let Some(p) = part_at(b, wp as u32) {
-                ctl::free_text(ptr::read_u64(p + P_TIP));
-                ptr::write_u64(p + P_TIP, ctl::dup(lp, m == SB_SETTIPTEXTA));
+                ctl::free_text(field!(p, Part.tip).read());
+                field!(p, Part.tip).write(ctl::dup(lp, m == SB_SETTIPTEXTA));
             }
             0
         }
         SB_GETTIPTEXTA | SB_GETTIPTEXTW => {
             let (i, n) = (wp as u16 as u32, (wp >> 16) as u16 as i32);
             if let Some(p) = part_at(b, i) {
-                ctl::put(lp, n, ptr::read_u64(p + P_TIP), m == SB_GETTIPTEXTA);
+                ctl::put(lp, n, field!(p, Part.tip).read(), m == SB_GETTIPTEXTA);
             }
             0
         }
         CCM_SETBKCOLOR => {
-            let old = match get(b, S_BK) {
+            let old = match get!(b, bk) {
                 0 => CLR_DEFAULT,
                 v => v,
             };
-            set(b, S_BK, lp & 0xFFFF_FFFF);
+            set!(b, bk, lp & 0xFFFF_FFFF);
             ctl::redraw(h);
             old
         }

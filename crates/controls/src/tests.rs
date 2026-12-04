@@ -1057,10 +1057,10 @@ mod status_layout {
     #[test]
     fn tabs_split_the_text_into_three_alignments() {
         let s: std::vec::Vec<u16> = "L\tC\tR".encode_utf16().collect();
-        assert_eq!(runs(&s, true), [(0, 1), (2, 3), (4, 5)]);
-        assert_eq!(runs(&s, false), [(0, 5), (5, 5), (5, 5)]);
+        assert_eq!(runs(s.iter().copied(), true), [(0, 1), (2, 3), (4, 5)]);
+        assert_eq!(runs(s.iter().copied(), false), [(0, 5), (5, 5), (5, 5)]);
         let one: std::vec::Vec<u16> = "A\tB".encode_utf16().collect();
-        assert_eq!(runs(&one, true), [(0, 1), (2, 3), (3, 3)]);
+        assert_eq!(runs(one.iter().copied(), true), [(0, 1), (2, 3), (3, 3)]);
     }
 
     #[test]

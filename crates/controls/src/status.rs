@@ -58,15 +58,22 @@ pub fn part(width: i32, height: i32, n: usize, edge: &dyn Fn(usize) -> i32, i: u
 /// The three runs of a part's text: before the first tab (left-aligned),
 /// between the first and the second (centred) and after the second
 /// (right-aligned), as index ranges of `text`. With SBT_NOTABPARSING the
-/// whole text is the first run.
-pub fn runs(text: &[u16], parse: bool) -> [(usize, usize); 3] {
+/// whole text is the first run. The units come one by one, as comctl32
+/// copies them out of its heap copy, and are read only up to the second
+/// tab.
+pub fn runs<I>(text: I, parse: bool) -> [(usize, usize); 3]
+where
+    I: IntoIterator<Item = u16>,
+    I::IntoIter: ExactSizeIterator,
+{
+    let text = text.into_iter();
     let n = text.len();
     if !parse {
         return [(0, n), (n, n), (n, n)];
     }
-    let first = text.iter().position(|&c| c == 9);
-    let Some(a) = first else { return [(0, n), (n, n), (n, n)] };
-    let second = text[a + 1..].iter().position(|&c| c == 9).map(|p| a + 1 + p);
+    let mut tabs = text.enumerate().filter(|&(_, c)| c == 9).map(|(i, _)| i);
+    let Some(a) = tabs.next() else { return [(0, n), (n, n), (n, n)] };
+    let second = tabs.next();
     match second {
         None => [(0, a), (a + 1, n), (n, n)],
         Some(b) => [(0, a), (a + 1, b), (b + 1, n)],
