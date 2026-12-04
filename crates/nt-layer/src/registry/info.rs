@@ -3,8 +3,8 @@
 
 use nt_types::NtStatus;
 use nt_types::abi::{
-    KeyBasicInformation, KeyFullInformation, KeyNodeInformation, KeyValueBasicInformation, KeyValueFullInformation,
-    KeyValuePartialInformation, Plain,
+    KeyBasicInformation, KeyFullInformation, KeyNameInformation, KeyNodeInformation, KeyValueBasicInformation,
+    KeyValueFullInformation, KeyValuePartialInformation, Plain,
 };
 use nt_types::registry::{key_class as kc, value_class as vc};
 
@@ -139,9 +139,9 @@ pub(crate) fn key(v: &KeyView, class: u32) -> Result<Info, NtStatus> {
             n
         }
         kc::NAME => {
-            u32le(&mut o, bytes(v.full_name.len()));
+            let n = fixed_part(&mut o, &KeyNameInformation { name_length: bytes(v.full_name.len()) });
             units(&mut o, &v.full_name);
-            4
+            n
         }
         kc::CACHED => {
             o.extend(v.last_write.to_le_bytes());

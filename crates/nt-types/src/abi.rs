@@ -42,6 +42,7 @@ mod plain;
 mod pool;
 mod registry;
 mod rtl;
+mod shell;
 mod user;
 mod uxtheme;
 mod win32;
@@ -77,21 +78,22 @@ pub use imm::{CandidateForm, CompositionForm, InputContext};
 pub use ldr::{LdrEnumResourceEntry, LdrResourceInfo};
 pub use ole::{
     ClipData, IClassFactoryVtbl, IClientSecurityVtbl, IDataObjectVtbl, IDropSourceVtbl, IDropTargetVtbl,
-    IRunnableObjectVtbl, ISequentialStreamVtbl, IStreamVtbl, IUnknownVtbl, MultiQi, PropVariant, SafeArray,
-    SafeArrayBound, SafeArrayPrefix, StatStg, StgMedium, Variant, VersionedStream,
+    IRunnableObjectVtbl, ISequentialStreamVtbl, IShellItemVtbl, IStreamVtbl, IUnknownVtbl, MultiQi, PropVariant,
+    SafeArray, SafeArrayBound, SafeArrayPrefix, StatStg, StgMedium, Variant, VersionedStream,
 };
 pub use plain::Plain;
 #[doc(hidden)]
 pub use plain::field_size;
 pub use pool::{TpCallbackEnvironV3, TpPoolStackInformation};
 pub use registry::{
-    KeyBasicInformation, KeyFullInformation, KeyNodeInformation, KeyValueBasicInformation, KeyValueEntry,
-    KeyValueFullInformation, KeyValuePartialInformation, ValentA, ValentW,
+    KeyBasicInformation, KeyFullInformation, KeyNameInformation, KeyNodeInformation, KeyValueBasicInformation,
+    KeyValueEntry, KeyValueFullInformation, KeyValuePartialInformation, ValentA, ValentW,
 };
 pub use rtl::{
     ContextChunk, ContextEx, DynamicFunctionTable, ListEntry, OsVersionInfoExW, RtlBalancedNode, RtlBitmap,
     RtlCriticalSection, SlistHeader, function_table_type,
 };
+pub use shell::{DropFiles, ShItemId};
 pub use user::{
     Accel, CbtActivateStruct, CbtCreateWnd, ComboBoxInfo, CompareItemStruct, CreateStructW, CwpRetStruct, CwpStruct,
     DeleteItemStruct, DrawItemStruct, DrawTextParams, FlashWInfo, HelpInfo, MeasureItemStruct, MinMaxInfo,

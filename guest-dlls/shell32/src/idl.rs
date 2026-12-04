@@ -11,9 +11,11 @@
 //! name), then the 2-byte terminator. The desktop is the empty list. Lists
 //! are COM task memory (`CoTaskMemAlloc`), as on Windows.
 
+use guest_common::field;
 use guest_common::ptr::{
-    addr_of, fetch_add_u64, read_u8, read_u16, read_u64, write_u8, write_u16, write_u32, write_u64,
+    GuestPtr, GuestSlice, addr_of, fetch_add_u64, write_bytes, write_u8, write_u16, write_u32, write_u64,
 };
+use nt_types::abi::{IShellItemVtbl, IUnknownVtbl, ShItemId, Win32FindDataW};
 use shell::hr;
 use shell::known::{self, Csidl, PathBuf, kf};
 
@@ -48,13 +50,13 @@ enum Target {
 
 // ------------------------------------------------------------ building
 
-/// A new ID list of `bytes` (the terminator added).
+/// A new ID list of `bytes` (the terminator, an empty `SHITEMID`'s `cb`,
+/// added).
 fn alloc_list(bytes: &[u8]) -> Option<CoTaskBlock> {
     let p = CoTaskBlock::new(bytes.len() as u64 + 2)?;
-    for (i, &b) in bytes.iter().enumerate() {
-        write_u8(p.addr() + i as u64, b);
-    }
-    write_u16(p.addr() + bytes.len() as u64, 0);
+    let list = GuestPtr::<u8>::new(p.addr());
+    write_bytes(list, bytes);
+    field!(list.add(bytes.len()).cast(), ShItemId.cb).write(0);
     Some(p)
 }
 
@@ -94,7 +96,7 @@ fn items(t: &Target, out: &mut [u8; LIST_BYTES]) -> Option<usize> {
     for &c in &u[..2] {
         so_far.push(c);
     }
-    let mut found = [0u16; FIND_DATA_UNITS];
+    let mut found = Win32FindDataW::default();
     for given in u[2..].split(|&c| c == u16::from(b'\\')).filter(|c| !c.is_empty()) {
         if !so_far.push(u16::from(b'\\')) || !given.iter().all(|&c| so_far.push(c)) {
             return None;
@@ -114,22 +116,19 @@ fn items(t: &Target, out: &mut [u8; LIST_BYTES]) -> Option<usize> {
     Some(n)
 }
 
-/// `WIN32_FIND_DATAW`: its size in units, and `cFileName`'s offset.
-const FIND_DATA_UNITS: usize = 592 / 2;
-const FIND_NAME_AT: usize = 44 / 2;
 const INVALID_HANDLE_VALUE: u64 = u64::MAX;
 
 /// The name of the last component of `p` as the file system spells it
 /// (Windows' items hold that spelling: run r3 kfidl-path-system, "other"
 /// than the known folder's "system32"); `None` when it is not there (a
 /// folder asked for with `KF_FLAG_DONT_VERIFY`), and the given name is used.
-fn disk_name<'a>(p: &mut PathBuf, data: &'a mut [u16; FIND_DATA_UNITS]) -> Option<&'a [u16]> {
+fn disk_name<'a>(p: &mut PathBuf, data: &'a mut Win32FindDataW) -> Option<&'a [u16]> {
     let h = k::FindFirstFileW(crate::terminated(p), addr_of(data));
     if h == INVALID_HANDLE_VALUE {
         return None;
     }
     k::FindClose(h);
-    let name = &data[FIND_NAME_AT..FIND_NAME_AT + 260];
+    let name = &data.file_name[..];
     match name.iter().position(|&c| c == 0)? {
         0 => None,
         n => Some(&name[..n]),
@@ -170,6 +169,16 @@ const DESKTOP_ID: [u8; 16] =
 
 // ------------------------------------------------------------ reading
 
+/// The `SHITEMID` at `at`: its `cb`, and its first data byte (minwine's
+/// item type).
+fn cb(at: u64) -> u64 {
+    u64::from(field!(GuestPtr::new(at), ShItemId.cb).read())
+}
+
+fn kind(at: u64) -> u8 {
+    field!(GuestPtr::new(at), ShItemId.ab_id).read()[0]
+}
+
 /// The size of list `p` with its terminator (0 for NULL).
 fn size_of(p: u64) -> u64 {
     if p == 0 {
@@ -177,7 +186,7 @@ fn size_of(p: u64) -> u64 {
     }
     let mut at = p;
     loop {
-        let cb = u64::from(read_u16(at));
+        let cb = cb(at);
         if cb == 0 {
             return at - p + 2;
         }
@@ -187,49 +196,50 @@ fn size_of(p: u64) -> u64 {
 
 /// What list `p` names, if it is one of minwine's.
 fn target_of(p: u64) -> Option<Target> {
-    let cb0 = read_u16(p) as u64;
+    let cb0 = cb(p);
     if cb0 == 0 {
         return Some(Target::Desktop);
     }
-    if cb0 != ROOT_SIZE as u64 || read_u8(p + 2) != T_ROOT {
+    if cb0 != ROOT_SIZE as u64 || kind(p) != T_ROOT {
         return None;
     }
     let mut at = p + cb0;
-    let cb1 = read_u16(at) as u64;
+    let cb1 = cb(at);
     if cb1 == 0 {
         return Some(Target::Computer);
     }
-    if cb1 != DRIVE_SIZE as u64 || read_u8(at + 2) != T_DRIVE {
+    if cb1 != DRIVE_SIZE as u64 || kind(at) != T_DRIVE {
         return None;
     }
     let mut out = PathBuf::new();
+    // The drive item's "X:\" at 3.
+    let drive = GuestSlice::<u8>::new(GuestPtr::new(at), DRIVE_SIZE);
     for i in 3..6 {
-        out.push(u16::from(read_u8(at + i)));
+        out.push(u16::from(drive.get(i)));
     }
     at += cb1;
     let mut first = true;
     loop {
-        let cb = read_u16(at) as u64;
+        let cb = cb(at);
         if cb == 0 {
             return Some(Target::Path(out));
         }
-        if cb < 6 || read_u8(at + 2) != T_FOLDER {
+        if cb < 6 || kind(at) != T_FOLDER {
             return None;
         }
         if !first && !out.push(u16::from(b'\\')) {
             return None;
         }
         first = false;
-        let mut i = 4;
-        while i + 1 < cb {
-            let c = read_u16(at + i);
+        // The folder item's name from 4: the whole units the item holds.
+        let name = GuestSlice::<u16>::new(GuestPtr::<u8>::new(at).add(4).cast(), (cb as usize - 4) / 2);
+        for c in name.iter() {
             if c == 0 {
                 break;
             }
             if !out.push(c) {
                 return None;
             }
-            i += 2;
         }
         at += cb;
     }
@@ -263,8 +273,12 @@ pub extern "system" fn ILClone(p: u64) -> u64 {
         return 0;
     }
     let Some(c) = CoTaskBlock::new(n) else { return 0 };
-    for i in 0..n {
-        write_u8(c.addr() + i, read_u8(p + i));
+    let (from, to) = (
+        GuestSlice::<u8>::new(GuestPtr::new(p), n as usize),
+        GuestSlice::<u8>::new(GuestPtr::new(c.addr()), n as usize),
+    );
+    for i in 0..n as usize {
+        to.set(i, from.get(i));
     }
     // The caller's, for `ILFree`.
     c.into_raw()
@@ -284,19 +298,22 @@ pub extern "system" fn ILIsEqual(a: u64, b: u64) -> u32 {
         return u32::from(a == b);
     }
     let n = size_of(a);
-    u32::from(n == size_of(b) && (0..n).all(|i| read_u8(a + i) == read_u8(b + i)))
+    let (x, y) =
+        (GuestSlice::<u8>::new(GuestPtr::new(a), n as usize), GuestSlice::<u8>::new(GuestPtr::new(b), n as usize));
+    u32::from(n == size_of(b) && (0..n as usize).all(|i| x.get(i) == y.get(i)))
 }
 
 /// Write `p`'s units and a NUL to `buf` (`cch` units); false, with a cut
 /// and terminated copy, when it does not fit (run r2 path-ex-short).
 fn copy_out(p: &PathBuf, buf: u64, cch: u64) -> bool {
     let u = p.units();
-    let fit = (u.len() as u64).min(cch - 1);
-    for (i, &c) in u.iter().take(fit as usize).enumerate() {
-        write_u16(buf + 2 * i as u64, c);
+    let fit = (u.len() as u64).min(cch - 1) as usize;
+    let out = GuestSlice::<u16>::new(GuestPtr::new(buf), fit + 1);
+    for (i, &c) in u.iter().take(fit).enumerate() {
+        out.set(i, c);
     }
-    write_u16(buf + 2 * fit, 0);
-    fit == u.len() as u64
+    out.set(fit, 0);
+    fit == u.len()
 }
 
 /// `BOOL SHGetPathFromIDListEx(PCIDLIST_ABSOLUTE pidl, PWSTR pszPath, DWORD
@@ -424,12 +441,27 @@ const IID_IUNKNOWN: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 
 const IID_ISHELLITEM: [u8; 16] =
     [0x1E, 0x6D, 0x82, 0x43, 0x18, 0xE7, 0xEE, 0x42, 0xBC, 0x55, 0xA1, 0xE2, 0x61, 0xC3, 0x7B, 0xFE];
 
-/// An item: its vtable, its references and its ID list.
-mod item {
-    pub const VTBL: u64 = 0;
-    pub const REFS: u64 = 8;
-    pub const LIST: u64 = 16;
-    pub const SIZE: u64 = 24;
+nt_types::abi_struct! {
+    #[layout(size = 24, no_padding)]
+    /// An item, in COM task memory: its vtable (the COM head, at 0), its
+    /// references and its ID list (minwine's, private). Before: `mod item`
+    /// (`VTBL` 0, `REFS` 8, `LIST` 16, `SIZE` 24).
+    #[repr(C)]
+    struct ShellItem {
+        vtbl: u64 = 0,
+        refs: u64 = 8,
+        list: u64 = 16,
+    }
+}
+
+/// Item `this`.
+fn item(this: u64) -> GuestPtr<ShellItem> {
+    GuestPtr::new(this)
+}
+
+/// Item `this`'s ID list.
+fn list(this: u64) -> u64 {
+    field!(item(this), ShellItem.list).read()
 }
 
 /// The vtable, made once.
@@ -441,20 +473,20 @@ fn vtable() -> u64 {
     if v != 0 {
         return v;
     }
-    let fns: [u64; 8] = [
-        qi as *const () as u64,
-        add_ref as *const () as u64,
-        release as *const () as u64,
-        bind_to_handler as *const () as u64,
-        get_parent as *const () as u64,
-        get_display_name as *const () as u64,
-        get_attributes as *const () as u64,
-        compare as *const () as u64,
-    ];
-    let Some(t) = CoTaskBlock::new(8 * fns.len() as u64) else { return 0 };
-    for (i, &f) in fns.iter().enumerate() {
-        write_u64(t.addr() + 8 * i as u64, f);
-    }
+    let fns = IShellItemVtbl {
+        unknown: IUnknownVtbl {
+            query_interface: qi as *const () as u64,
+            add_ref: add_ref as *const () as u64,
+            release: release as *const () as u64,
+        },
+        bind_to_handler: bind_to_handler as *const () as u64,
+        get_parent: get_parent as *const () as u64,
+        get_display_name: get_display_name as *const () as u64,
+        get_attributes: get_attributes as *const () as u64,
+        compare: compare as *const () as u64,
+    };
+    let Some(t) = CoTaskBlock::new(core::mem::size_of::<IShellItemVtbl>() as u64) else { return 0 };
+    GuestPtr::new(t.addr()).write(fns);
     match VTBL.compare_exchange(0, t.addr(), Ordering::AcqRel, Ordering::Acquire) {
         // Kept for the rest of the process.
         Ok(_) => t.into_raw(),
@@ -469,15 +501,17 @@ fn new_item(list: CoTaskBlock) -> Result<u64, u32> {
     if vt == 0 {
         return Err(hr::E_OUTOFMEMORY);
     }
-    let o = CoTaskBlock::new(item::SIZE).ok_or(hr::E_OUTOFMEMORY)?.into_raw();
-    write_u64(o + item::VTBL, vt);
-    write_u64(o + item::REFS, 1);
-    write_u64(o + item::LIST, list.into_raw());
+    let o = CoTaskBlock::new(core::mem::size_of::<ShellItem>() as u64).ok_or(hr::E_OUTOFMEMORY)?.into_raw();
+    let it = item(o);
+    field!(it, ShellItem.vtbl).write(vt);
+    field!(it, ShellItem.refs).write(1);
+    field!(it, ShellItem.list).write(list.into_raw());
     Ok(o)
 }
 
 fn guid_is(p: u64, g: &[u8; 16]) -> bool {
-    p != 0 && (0..16).all(|i| read_u8(p + i as u64) == g[i])
+    let b = GuestSlice::<u8>::new(GuestPtr::new(p), 16);
+    p != 0 && (0..16).all(|i| b.get(i) == g[i])
 }
 
 extern "system" fn qi(this: u64, riid: u64, out: u64) -> u32 {
@@ -494,13 +528,13 @@ extern "system" fn qi(this: u64, riid: u64, out: u64) -> u32 {
 }
 
 extern "system" fn add_ref(this: u64) -> u32 {
-    (fetch_add_u64(this + item::REFS, 1) + 1) as u32
+    (fetch_add_u64(field!(item(this), ShellItem.refs).addr(), 1) + 1) as u32
 }
 
 extern "system" fn release(this: u64) -> u32 {
-    let left = fetch_add_u64(this + item::REFS, u64::MAX) - 1;
+    let left = fetch_add_u64(field!(item(this), ShellItem.refs).addr(), u64::MAX) - 1;
     if left == 0 {
-        drop(CoTaskBlock::from_raw(read_u64(this + item::LIST)));
+        drop(CoTaskBlock::from_raw(list(this)));
         drop(CoTaskBlock::from_raw(this));
     }
     left as u32
@@ -519,7 +553,7 @@ extern "system" fn bind_to_handler(_this: u64, _bc: u64, _bhid: u64, _riid: u64,
 /// desktop; the desktop has none (`MK_E_NOOBJECT`, run r2 item-parent-*).
 extern "system" fn get_parent(this: u64, out: u64) -> u32 {
     write_u64(out, 0);
-    let parent = match target_of(read_u64(this + item::LIST)) {
+    let parent = match target_of(list(this)) {
         Some(Target::Desktop) | None => return MK_E_NOOBJECT,
         Some(Target::Computer) => Target::Desktop,
         Some(Target::Path(p)) => {
@@ -564,7 +598,7 @@ extern "system" fn get_display_name(this: u64, sigdn: u32, out: u64) -> u32 {
     write_u64(out, 0);
     let mut name = PathBuf::new();
     let absolute = matches!(sigdn, SIGDN_FILESYSPATH | SIGDN_DESKTOPABSOLUTEPARSING | SIGDN_DESKTOPABSOLUTEEDITING);
-    match target_of(read_u64(this + item::LIST)) {
+    match target_of(list(this)) {
         None => return hr::E_FAIL,
         Some(Target::Computer) => {
             if sigdn == SIGDN_FILESYSPATH || sigdn == SIGDN_URL {
@@ -620,7 +654,7 @@ const SFGAO_FILESYSANCESTOR: u32 = 0x1000_0000;
 /// else `S_FALSE` (run r2 item-attributes-*). Only the three file-system
 /// and folder attributes are known here.
 extern "system" fn get_attributes(this: u64, mask: u32, out: u64) -> u32 {
-    let has = match target_of(read_u64(this + item::LIST)) {
+    let has = match target_of(list(this)) {
         Some(Target::Computer) => SFGAO_FOLDER | SFGAO_FILESYSANCESTOR,
         Some(_) => SFGAO_FILESYSTEM | SFGAO_FOLDER | SFGAO_FILESYSANCESTOR,
         None => 0,
@@ -632,7 +666,7 @@ extern "system" fn get_attributes(this: u64, mask: u32, out: u64) -> u32 {
 
 /// The parsing name of item `o`, for comparing.
 fn parsing(o: u64, out: &mut PathBuf) -> bool {
-    match target_of(read_u64(o + item::LIST)) {
+    match target_of(list(o)) {
         Some(Target::Computer) => out.push_str(COMPUTER_PARSING),
         Some(Target::Desktop) => desktop_path(out),
         Some(Target::Path(p)) => {

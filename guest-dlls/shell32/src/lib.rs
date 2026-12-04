@@ -14,7 +14,8 @@ mod drop;
 mod idl;
 mod imports;
 
-use guest_common::ptr::{addr_of, read_u8, read_u16, write_u16, write_u64};
+use guest_common::ptr::{GuestPtr, GuestSlice, addr_of, read_bytes_into, write_u64};
+use nt_types::abi::KeyNameInformation;
 use shell::hr;
 use shell::known::{self, Csidl, Fixed, PathBuf, Sys, kf};
 use shell::text::BACKSLASH;
@@ -42,6 +43,8 @@ const MAX_PATH: usize = 260;
 const ERROR_ALREADY_EXISTS: u32 = 183;
 const ERROR_NO_TOKEN: u32 = 1008;
 const KEY_NAME_INFORMATION: u32 = 3;
+/// The units of the name [`sid`] asks for.
+const KEY_NAME_UNITS: usize = 510;
 const SHGFP_TYPE_DEFAULT: u32 = 1;
 
 const USF: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders";
@@ -99,9 +102,10 @@ fn terminated(p: &mut PathBuf) -> u64 {
 /// A guest UTF-16 string into `out`.
 fn read_wide(p: u64, out: &mut PathBuf) -> bool {
     out.clear();
-    let mut i = 0u64;
+    let s = GuestPtr::<u16>::new(p);
+    let mut i = 0;
     loop {
-        let c = read_u16(p + 2 * i);
+        let c = s.add(i).read();
         if c == 0 {
             return true;
         }
@@ -158,22 +162,34 @@ fn reg_string(root: u64, sub: &mut Z, name: &str, out: &mut PathBuf) -> bool {
     out.len > 0
 }
 
+nt_types::abi_struct! {
+    #[layout(size = 1024, no_padding)]
+    /// [`sid`]'s `KEY_NAME_INFORMATION` buffer: the fixed part, then room
+    /// for a name of [`KEY_NAME_UNITS`] units. Before: a `[u16; 512]`, the
+    /// length in units 0 and 1, the name from 2.
+    #[repr(C)]
+    struct KeyName {
+        info: KeyNameInformation = 0,
+        name: [u16; KEY_NAME_UNITS] = 4,
+    }
+}
+
 /// The SID the current user's hive is mounted under.
 fn sid(out: &mut [u16; 128]) -> usize {
     let mut h = 0u64;
     if k::RegOpenCurrentUser(KEY_READ, addr_of(&mut h)) != 0 {
         return 0;
     }
-    let mut info = [0u16; 512];
+    let mut info = KeyName { info: KeyNameInformation::default(), name: [0; KEY_NAME_UNITS] };
     let mut rl = 0u32;
-    let s = k::NtQueryKey(h, KEY_NAME_INFORMATION, addr_of(&mut info), 1024, addr_of(&mut rl));
+    let s = k::NtQueryKey(h, KEY_NAME_INFORMATION, addr_of(&mut info), size_of::<KeyName>() as u32, addr_of(&mut rl));
     k::RegCloseKey(h);
     if s != 0 {
         return 0;
     }
-    // KEY_NAME_INFORMATION: the name's byte length, then the name.
-    let n = (info[0] as usize | (info[1] as usize) << 16) / 2;
-    let name = &info[2..2 + n.min(510)];
+    // The name's byte length, then the name.
+    let n = info.info.name_length as usize / 2;
+    let name = &info.name[..n.min(KEY_NAME_UNITS)];
     let last = name.iter().rposition(|&c| c == BACKSLASH).map_or(0, |p| p + 1);
     let s = &name[last..];
     let m = s.len().min(out.len());
@@ -348,9 +364,7 @@ fn resolve(i: usize, flags: u32, user: User, out: &mut PathBuf) -> Result<(), u3
 
 fn read_guid(p: u64) -> known::Guid {
     let mut b = [0u8; 16];
-    for (i, x) in b.iter_mut().enumerate() {
-        *x = read_u8(p + i as u64);
-    }
+    read_bytes_into(GuestPtr::new(p), &mut b);
     known::Guid::from_bytes(&b)
 }
 
@@ -418,10 +432,11 @@ pub extern "system" fn SHGetFolderPathW(_hwnd: u64, csidl: i32, token: u64, ty: 
     let mut p = PathBuf::new();
     let h = folder_path(csidl as u32, token, ty, &mut p);
     if h == hr::S_OK {
+        let out = GuestSlice::<u16>::new(GuestPtr::new(path), p.len + 1);
         for (j, &c) in p.units().iter().enumerate() {
-            write_u16(path + 2 * j as u64, c);
+            out.set(j, c);
         }
-        write_u16(path + 2 * p.len as u64, 0);
+        out.set(p.len, 0);
     }
     h
 }

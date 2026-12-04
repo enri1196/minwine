@@ -1,17 +1,10 @@
 //! The `DROPFILES` block an `HDROP` holds (D435), for `DragQueryFileW` and
 //! `DragQueryPoint`.
 //!
-//! The block is the 20-byte header (`pFiles`, `pt`, `fNC`, `fWide`) and,
-//! at `pFiles`, the file names, each NUL-terminated, the list ended by an
-//! empty name. `fWide` says whether the names are UTF-16 or ANSI bytes.
-
-/// The header's fields' offsets and its size.
-pub const P_FILES: usize = 0;
-pub const PT_X: usize = 4;
-pub const PT_Y: usize = 8;
-pub const F_NC: usize = 12;
-pub const F_WIDE: usize = 16;
-pub const HEADER: usize = 20;
+//! The block is the 20-byte header (`nt_types::abi::DropFiles`: `pFiles`,
+//! `pt`, `fNC`, `fWide`) and, at `pFiles`, the file names, each
+//! NUL-terminated, the list ended by an empty name. `fWide` says whether
+//! the names are UTF-16 or ANSI bytes.
 
 /// The names of a list whose unit at index `i` (from `pFiles`, in the
 /// list's own unit) is `at(i)`, zero past the block: `f(index, start,

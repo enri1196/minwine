@@ -1,10 +1,11 @@
 //! The `HDROP` functions and `DragAcceptFiles` (D435). An `HDROP` is a
-//! global memory handle holding a `DROPFILES` block (`shell::drop`); the
-//! names are read in place, bounded by the block's size.
+//! global memory handle holding a `DROPFILES` block (`DropFiles`, the names
+//! as `shell::drop` lists them); the names are read in place, bounded by
+//! the block's size.
 
 use guest_common::field;
-use guest_common::ptr::{GuestPtr, read_u8, read_u16, read_u32, write_u16};
-use nt_types::abi::Point;
+use guest_common::ptr::{GuestPtr, GuestSlice};
+use nt_types::abi::{DropFiles, Point};
 use shell::drop as df;
 
 use crate::imports::{self as k, GlobalBlock, LocalBlock};
@@ -19,7 +20,7 @@ const COUNT: u32 = 0xFFFF_FFFF;
 /// unit size and count of units; the handle is unlocked on drop.
 struct Locked {
     h: u64,
-    base: u64,
+    header: GuestPtr<DropFiles>,
     names: u64,
     wide: bool,
     units: usize,
@@ -32,18 +33,21 @@ impl Locked {
             return None;
         }
         let size = k::GlobalSize(h) as usize;
-        let off = read_u32(base + df::P_FILES as u64) as usize;
-        let wide = read_u32(base + df::F_WIDE as u64) != 0;
+        let header = GuestPtr::<DropFiles>::new(base);
+        let off = field!(header, DropFiles.files).read() as usize;
+        let wide = field!(header, DropFiles.wide).read() != 0;
         let unit = if wide { 2 } else { 1 };
         let units = size.saturating_sub(off) / unit;
-        Some(Locked { h, base, names: base + off as u64, wide, units })
+        Some(Locked { h, header, names: base + off as u64, wide, units })
     }
 
     fn at(&self) -> impl Fn(usize) -> u16 + '_ {
+        let wide = GuestSlice::<u16>::new(GuestPtr::new(self.names), self.units);
+        let ansi = GuestSlice::<u8>::new(GuestPtr::new(self.names), self.units);
         move |i| match (i < self.units, self.wide) {
             (false, _) => 0,
-            (true, true) => read_u16(self.names + 2 * i as u64),
-            (true, false) => u16::from(read_u8(self.names + i as u64)),
+            (true, true) => wide.get(i),
+            (true, false) => u16::from(ansi.get(i)),
         }
     }
 }
@@ -73,7 +77,7 @@ pub extern "system" fn DragQueryFileW(h: u64, index: u32, buf: u64, cch: u32) ->
         let n = df::copied(len, cch);
         guest_common::ptr::copy(buf, l.names + 2 * start as u64, 2 * n as u64);
         if cch != 0 {
-            write_u16(buf + 2 * n as u64, 0);
+            GuestPtr::<u16>::new(buf).add(n).write(0);
         }
         return n as u32;
     }
@@ -91,7 +95,7 @@ pub extern "system" fn DragQueryFileW(h: u64, index: u32, buf: u64, cch: u32) ->
         k::MultiByteToWideChar(CP_ACP, 0, src, len as i32, tmp.addr(), wlen as i32);
         guest_common::ptr::copy(buf, tmp.addr(), 2 * n as u64);
     }
-    write_u16(buf + 2 * n as u64, 0);
+    GuestPtr::<u16>::new(buf).add(n).write(0);
     n as u32
 }
 
@@ -101,9 +105,10 @@ pub extern "system" fn DragQueryFileW(h: u64, index: u32, buf: u64, cch: u32) ->
 pub extern "system" fn DragQueryPoint(h: u64, pt: u64) -> u32 {
     let Some(l) = Locked::new(h) else { return 0 };
     let pt = GuestPtr::<Point>::new(pt);
-    field!(pt, Point.x).write(read_u32(l.base + df::PT_X as u64) as i32);
-    field!(pt, Point.y).write(read_u32(l.base + df::PT_Y as u64) as i32);
-    u32::from(read_u32(l.base + df::F_NC as u64) == 0)
+    let from = field!(l.header, DropFiles.pt);
+    field!(pt, Point.x).write(field!(from, Point.x).read());
+    field!(pt, Point.y).write(field!(from, Point.y).read());
+    u32::from(field!(l.header, DropFiles.nc).read() == 0)
 }
 
 /// `void DragFinish(HDROP hDrop)`: frees the handle.

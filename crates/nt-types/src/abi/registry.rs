@@ -82,6 +82,21 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 4, no_padding, plain)]
+    /// `KEY_NAME_INFORMATION` (class `KeyNameInformation`, 3) up to `Name`,
+    /// which follows at 4 (`NameLength` bytes, the key's full NT name, no
+    /// NUL); the SDK's `sizeof` is 8. Written by nt-layer
+    /// `registry/info.rs` `key` (`kc::NAME`, fixed 4); read by kernelbase
+    /// `registry.rs` `name_of` and shell32 `lib.rs` `sid` (the length at 0,
+    /// the name at 4).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct KeyNameInformation {
+        pub name_length: u32 = 0,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 12, no_padding, plain)]
     /// `KEY_VALUE_BASIC_INFORMATION` (class `KeyValueBasicInformation`, 0)
     /// up to `Name`, which follows at 12; the SDK's `sizeof` is 16. Written

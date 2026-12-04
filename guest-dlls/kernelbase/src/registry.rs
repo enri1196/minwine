@@ -13,8 +13,8 @@ use guest_common::ptr::{
     self, GuestPtr, GuestSlice, addr_of, copy, fill, gate_call, read_u16, read_u32, write_u16, write_u32, write_u64,
 };
 use nt_types::abi::{
-    KeyBasicInformation, KeyFullInformation, KeyNodeInformation, KeyValueBasicInformation, KeyValueEntry,
-    KeyValueFullInformation, KeyValuePartialInformation, SecurityAttributes, ValentW,
+    KeyBasicInformation, KeyFullInformation, KeyNameInformation, KeyNodeInformation, KeyValueBasicInformation,
+    KeyValueEntry, KeyValueFullInformation, KeyValuePartialInformation, SecurityAttributes, ValentW,
 };
 use nt_types::registry::{access as ka, key_class as kc, options as ko, value_class as vc, value_type as ty};
 use nt_types::{NtStatus, RawCall, Sysno};
@@ -232,9 +232,10 @@ fn tail<T>(p: GuestPtr<T>, bytes: u32) -> (u64, usize) {
 /// A key's full name (`KeyNameInformation`).
 fn name_of(h: u64) -> Result<Buf, u32> {
     let b = info(h, None, kc::NAME, None, false)?;
-    let n = read_u32(b.p()) as usize;
+    let k = GuestPtr::<KeyNameInformation>::new(b.p());
+    let n = field!(k, KeyNameInformation.name_length).read() as usize;
     let mut out = Buf::with(n + 2).ok_or(NtStatus::NO_MEMORY.0)?;
-    out.push(b.p() + 4, n);
+    out.push(k.add(1).addr(), n);
     Ok(out)
 }
 

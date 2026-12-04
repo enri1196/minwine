@@ -477,6 +477,8 @@ pod!(
     nt_types::abi::BpAnimationParams,
     // imm32's ANSI composition font (the step 7 audit's §A unit 11, D696).
     nt_types::abi::LogFontA,
+    // shell32's shell item vtable (the step 7 audit's §A unit 12).
+    nt_types::abi::IShellItemVtbl,
     // The CRT's public structures.
     crt::abi::Iobuf,
     crt::abi::Stat64,

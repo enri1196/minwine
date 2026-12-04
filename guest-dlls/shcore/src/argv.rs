@@ -3,7 +3,7 @@
 use shell::argv::{self, Count, Sink};
 
 use crate::imports::{self as k, LocalBlock};
-use crate::ptr;
+use crate::ptr::{self, GuestPtr};
 
 const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
@@ -13,21 +13,21 @@ const PATH_UNITS: u32 = 32768;
 /// Writes the arguments into the block: each string after the pointer
 /// array, its pointer in the array.
 struct Fill {
-    table: u64,
-    at: u64,
-    start: u64,
-    index: u64,
+    table: GuestPtr<u64>,
+    at: GuestPtr<u16>,
+    start: GuestPtr<u16>,
+    index: usize,
 }
 
 impl Sink for Fill {
     fn unit(&mut self, c: u16) {
-        ptr::write_u16(self.at, c);
-        self.at += 2;
+        self.at.write(c);
+        self.at = self.at.add(1);
     }
     fn end(&mut self) {
-        ptr::write_u16(self.at, 0);
-        self.at += 2;
-        ptr::write_u64(self.table + 8 * self.index, self.start);
+        self.at.write(0);
+        self.at = self.at.add(1);
+        self.table.add(self.index).write(self.start.addr());
         self.index += 1;
         self.start = self.at;
     }
@@ -54,11 +54,13 @@ fn module_path(num: u64) -> u64 {
     let Some(tmp) = local(2 * u64::from(PATH_UNITS)) else { return 0 };
     let n = k::GetModuleFileNameW(0, tmp.addr(), PATH_UNITS) as usize;
     let Some(b) = block(&Count { args: 1, units: n + 1 }) else { return 0 };
-    let s = b.addr() + 16;
-    ptr::copy(s, tmp.addr(), 2 * n as u64);
-    ptr::write_u16(s + 2 * n as u64, 0);
-    ptr::write_u64(b.addr(), s);
-    ptr::write_u64(b.addr() + 8, 0);
+    // `argv[0]` and the NULL, then the string.
+    let table = GuestPtr::<u64>::new(b.addr());
+    let s = table.add(2).cast::<u16>();
+    ptr::copy(s.addr(), tmp.addr(), 2 * n as u64);
+    s.add(n).write(0);
+    table.write(s.addr());
+    table.add(1).write(0);
     ptr::write_u32(num, 1);
     // The caller's, for `LocalFree`.
     b.into_raw()
@@ -74,18 +76,19 @@ pub extern "system" fn CommandLineToArgvW(line: u64, num: u64) -> u64 {
         k::SetLastError(ERROR_INVALID_PARAMETER);
         return 0;
     }
-    let at = |i: usize| ptr::read_u16(line + 2 * i as u64);
+    let line = GuestPtr::<u16>::new(line);
+    let at = |i: usize| line.add(i).read();
     if at(0) == 0 {
         return module_path(num);
     }
     let mut count = Count::default();
     argv::split(at, &mut count);
     let Some(block) = block(&count) else { return 0 };
-    let b = block.addr();
-    let strings = b + 8 * (count.args as u64 + 1);
-    let mut fill = Fill { table: b, at: strings, start: strings, index: 0 };
+    let table = GuestPtr::<u64>::new(block.addr());
+    let strings = table.add(count.args + 1).cast::<u16>();
+    let mut fill = Fill { table, at: strings, start: strings, index: 0 };
     argv::split(at, &mut fill);
-    ptr::write_u64(b + 8 * count.args as u64, 0);
+    table.add(count.args).write(0);
     ptr::write_u32(num, count.args as u32);
     // The caller's, for `LocalFree`.
     block.into_raw()

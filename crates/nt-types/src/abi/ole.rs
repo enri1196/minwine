@@ -286,6 +286,23 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 64, no_padding, plain)]
+    /// `IShellItemVtbl` (`shobjidl.h`): shell32's shell items' vtable,
+    /// which shell32 `idl.rs` builds once. Before: a `[u64; 8]` written at
+    /// `8 * i`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IShellItemVtbl {
+        pub unknown: IUnknownVtbl = 0,
+        pub bind_to_handler: u64 = 24,
+        pub get_parent: u64 = 32,
+        pub get_display_name: u64 = 40,
+        pub get_attributes: u64 = 48,
+        pub compare: u64 = 56,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 112, no_padding, plain)]
     /// `IStreamVtbl` (`objidlbase.h`). Before: combase `stream.rs`
     /// `rewind`'s slot 5 (`Seek`) and `marshal.rs` `dispatch`'s 5, 6, 8 to
