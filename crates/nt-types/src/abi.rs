@@ -64,7 +64,8 @@ pub use rtl::{
 pub use user::{CreateStructW, DrawItemStruct, LogFontW, Msg, NmHdr, Point, Rect, Size};
 pub use win32::{
     ByHandleFileInformation, ClientId, ExceptionPointers, FileTime, Guid, MemoryBasicInformation, Overlapped,
-    SecurityAttributes, StartupInfoW, ThreadBasicInformation, Win32FileAttributeData, Win32FindDataW,
+    ProcessInformation, SecurityAttributes, StartupInfoExW, StartupInfoW, ThreadBasicInformation,
+    Win32FileAttributeData, Win32FindDataW,
 };
 
 /// The address of a buffer of `T`s, as a counted string's `Buffer` holds

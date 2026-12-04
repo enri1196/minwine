@@ -120,9 +120,10 @@ impl Overlapped {
 
 crate::abi_struct! {
     #[layout(size = 104, no_padding)]
-    /// `STARTUPINFOW` (`processthreadsapi.h`). Today: kernelbase `process.rs`
-    /// `GetStartupInfoW` (104, fills it with zeros first; 16, 24, 60, 64,
-    /// 66, 72, 80, 88, 96) and `create.rs`; ucrtbase `process.rs` `create`
+    /// `STARTUPINFOW` (`processthreadsapi.h`). Checked against kernelbase
+    /// `process.rs` `GetStartupInfoW` (104, filled with zeros first; 16, 24,
+    /// 60, 64, 66, 72, 80, 88, 96) and `create.rs` (60, 66, 72, 80), which
+    /// use this struct now; still by hand: ucrtbase `process.rs` `create`
     /// (60, 66, 72, 80) and `lowio.rs` `inherit` (`[u64; 13]`: `si[8] >>
     /// 16` is 66, `si[9]` is 72).
     #[repr(C)]
@@ -150,6 +151,34 @@ crate::abi_struct! {
         pub std_input: u64 = 80,
         pub std_output: u64 = 88,
         pub std_error: u64 = 96,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 112, no_padding)]
+    /// `STARTUPINFOEXW` (`winbase.h`): `lpAttributeList` after the
+    /// 104-byte `STARTUPINFOW`. Today: kernelbase `create.rs` (its former
+    /// `STARTUPINFO_SIZE` 104 and `STARTUPINFOEX_SIZE` 112: the `cb` bound
+    /// and the list read at 104).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct StartupInfoExW {
+        pub startup_info: StartupInfoW = 0,
+        pub attribute_list: u64 = 104,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding)]
+    /// `PROCESS_INFORMATION` (`processthreadsapi.h`). Today: kernelbase
+    /// `create.rs` `create` (0, 8, 16, 20, all four written).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ProcessInformation {
+        pub process: u64 = 0,
+        pub thread: u64 = 8,
+        pub process_id: u32 = 16,
+        pub thread_id: u32 = 20,
     }
 }
 

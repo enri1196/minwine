@@ -4,29 +4,65 @@
 //! the runtime launches the child through the private `MinwineCreateProcess`
 //! call (`nt_types::layout::create_process`).
 
-use guest_common::ptr::{self, addr_of, read_u16, read_u32, read_u64, write_u32, write_u64};
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, read_u32, read_u64, write_u32, write_u64};
+use nt_types::abi::{ProcessInformation, StartupInfoExW, StartupInfoW};
 use nt_types::layout::create_process as cp;
 use nt_types::{Handle, NtStatus, RawCall, Sysno};
 
-use crate::base::{self, TRUE, Wide, err, fail};
+use crate::base::{self, ObjectAttributes, TRUE, Wide, err, fail};
 use crate::imports::{self, HeapBlock};
 
-/// `PROC_THREAD_ATTRIBUTE_LIST`, our opaque layout (D278): a 24-byte header
-/// (flags `u32`, capacity `u32`, count `u32`, reserved `u32`, reserved
-/// `u64`), then 24 bytes per attribute (id, size, value pointer). The sizes
-/// are those `InitializeProcThreadAttributeList` reports on Windows x64.
-mod list {
-    pub const HEADER: u64 = 24;
-    pub const ENTRY: u64 = 24;
-    pub const CAPACITY: u64 = 4;
-    pub const COUNT: u64 = 8;
-    /// Windows refuses more (`PROC_THREAD_ATTRIBUTE_*` has fewer kinds).
-    pub const MAX_COUNT: u32 = 30;
+/// `PROC_THREAD_ATTRIBUTE_LIST`, our opaque layout (D278): this 24-byte
+/// header, then an [`AttributeEntry`] per attribute. The sizes are those
+/// `InitializeProcThreadAttributeList` reports on Windows x64, which a
+/// program sees through `lpSize` (D688 rule 3). The program allocates the
+/// list, so it is only ever reached through a `GuestPtr` (rule 1).
+#[repr(C)]
+struct AttributeList {
+    _flags: u32,
+    capacity: u32,
+    count: u32,
+    _reserved0: u32,
+    _reserved1: u64,
 }
 
-/// `STARTUPINFOEXW`: `lpAttributeList` follows the 104-byte `STARTUPINFOW`.
-const STARTUPINFO_SIZE: u32 = 104;
-const STARTUPINFOEX_SIZE: u32 = 112;
+nt_types::assert_layout!(AttributeList, size = 24, no_padding, {
+    _flags: 0,
+    capacity: 4,
+    count: 8,
+    _reserved0: 12,
+    _reserved1: 16,
+});
+
+/// One attribute: its id, its value's size and the value's address.
+#[repr(C)]
+struct AttributeEntry {
+    attribute: u64,
+    size: u64,
+    value: u64,
+}
+
+nt_types::assert_layout!(AttributeEntry, size = 24, no_padding, {
+    attribute: 0,
+    size: 8,
+    value: 16,
+});
+
+/// Windows refuses more attributes (`PROC_THREAD_ATTRIBUTE_*` has fewer
+/// kinds).
+const MAX_ATTRIBUTES: u32 = 30;
+
+/// The bytes a list of `count` attributes takes.
+const fn list_size(count: u32) -> u64 {
+    (size_of::<AttributeList>() + size_of::<AttributeEntry>() * count as usize) as u64
+}
+
+/// The `i`th entry of `list`, after its header.
+fn entry(list: GuestPtr<AttributeList>, i: u32) -> GuestPtr<AttributeEntry> {
+    list.add(1).cast::<AttributeEntry>().add(i as usize)
+}
+
 const ERROR_BAD_LENGTH: u32 = 24;
 
 /// A growing UTF-16 buffer on the process heap.
@@ -154,17 +190,20 @@ fn is_directory(p: u64) -> bool {
 /// is `ERROR_NOT_SUPPORTED`.
 type Attributes = (Option<(u64, u32)>, Option<u64>);
 
-fn attributes(list: u64) -> Result<Attributes, u32> {
-    if list == 0 {
+fn attributes(list: GuestPtr<AttributeList>) -> Result<Attributes, u32> {
+    if list.is_null() {
         return Ok((None, None));
     }
-    let count = read_u32(list + list::COUNT);
+    let count = field!(list, AttributeList.count).read();
     let (mut handles, mut pseudo) = (None, None);
-    for i in 0..count as u64 {
-        let e = list + list::HEADER + i * list::ENTRY;
-        match read_u64(e) {
-            cp::ATTRIBUTE_HANDLE_LIST => handles = Some((read_u64(e + 16), (read_u64(e + 8) / 8) as u32)),
-            cp::ATTRIBUTE_PSEUDOCONSOLE => pseudo = Some(read_u64(e + 16)),
+    for i in 0..count {
+        let e = entry(list, i);
+        match field!(e, AttributeEntry.attribute).read() {
+            cp::ATTRIBUTE_HANDLE_LIST => {
+                let value = field!(e, AttributeEntry.value).read();
+                handles = Some((value, (field!(e, AttributeEntry.size).read() / 8) as u32));
+            }
+            cp::ATTRIBUTE_PSEUDOCONSOLE => pseudo = Some(field!(e, AttributeEntry.value).read()),
             _ => return Err(err::NOT_SUPPORTED),
         }
     }
@@ -226,15 +265,16 @@ fn create(
         ptr::write_u16(dir.addr() + 2 * dir_len as u64, b'\\' as u16);
         dir_len += 1;
     }
-    // STARTUPINFO(EX).
-    let si_flags = read_u32(si + 60);
+    // STARTUPINFO(EX): only the members below are read, each as needed.
+    let si = GuestPtr::<StartupInfoW>::new(si);
+    let si_flags = field!(si, StartupInfoW.flags).read();
     let attribute_list = if flags & cp::EXTENDED_STARTUPINFO_PRESENT != 0 {
-        if read_u32(si) < STARTUPINFOEX_SIZE {
+        if field!(si, StartupInfoW.cb).read() < size_of::<StartupInfoExW>() as u32 {
             return Err(err::INVALID_PARAMETER);
         }
-        read_u64(si + STARTUPINFO_SIZE as u64)
+        GuestPtr::new(field!(si.cast::<StartupInfoExW>(), StartupInfoExW.attribute_list).read())
     } else {
-        0
+        GuestPtr::null()
     };
     let (list, pseudoconsole) = attributes(attribute_list)?;
     let mut req = [0u64; cp::SIZE / 8];
@@ -258,11 +298,12 @@ fn create(
         fl |= cp::FLAG_PSEUDOCONSOLE;
         write_u64(r + cp::PSEUDOCONSOLE as u64, hpc);
     }
-    // The C runtime's data (D674 item 7): cbReserved2 (offset 66) bytes at
-    // lpReserved2 (offset 72), which the child finds in its RuntimeData.
-    // Microsoft documents both as reserved, 0 and NULL; a count without a
-    // buffer, or a buffer without a count, passes nothing.
-    let (cb_reserved2, lp_reserved2) = (read_u16(si + 66), read_u64(si + 72));
+    // The C runtime's data (D674 item 7): cbReserved2 bytes at lpReserved2,
+    // which the child finds in its RuntimeData. Microsoft documents both as
+    // reserved, 0 and NULL; a count without a buffer, or a buffer without a
+    // count, passes nothing.
+    let (cb_reserved2, lp_reserved2) =
+        (field!(si, StartupInfoW.cb_reserved2).read(), field!(si, StartupInfoW.reserved2).read());
     if cb_reserved2 != 0 && lp_reserved2 != 0 {
         fl |= cp::FLAG_RUNTIME_DATA;
         write_u64(r + cp::RUNTIME_DATA as u64, lp_reserved2);
@@ -282,24 +323,27 @@ fn create(
     // The standard handles: STARTUPINFO's with STARTF_USESTDHANDLES, else
     // the creator's current ones (what GetStdHandle returns, after any
     // SetStdHandle). The runtime decides what the child gets (D328).
-    for (i, which) in [0xFFFF_FFF6u32, 0xFFFF_FFF5, 0xFFFF_FFF4].into_iter().enumerate() {
-        let i = i as u64;
+    let given =
+        [field!(si, StartupInfoW.std_input), field!(si, StartupInfoW.std_output), field!(si, StartupInfoW.std_error)];
+    for (i, (which, given)) in [0xFFFF_FFF6u32, 0xFFFF_FFF5, 0xFFFF_FFF4].into_iter().zip(given).enumerate() {
         let h = if si_flags & cp::STARTF_USESTDHANDLES != 0 {
-            read_u64(si + 80 + 8 * i)
+            given.read()
         } else {
             base::std_handle_slot(which).map_or(0, read_u64)
         };
-        write_u64(r + cp::STD_HANDLES as u64 + 8 * i, h);
+        write_u64(r + cp::STD_HANDLES as u64 + 8 * i as u64, h);
     }
     let status = ptr::gate_call(&RawCall::new(Sysno::MinwineCreateProcess, &[r]));
     if !status.is_success() {
         return Err(imports::RtlNtStatusToDosError(status.to_raw()));
     }
-    // PROCESS_INFORMATION.
-    write_u64(pi, read_u64(r + cp::PROCESS_HANDLE as u64));
-    write_u64(pi + 8, read_u64(r + cp::THREAD_HANDLE as u64));
-    write_u32(pi + 16, read_u32(r + cp::PROCESS_ID as u64));
-    write_u32(pi + 20, read_u32(r + cp::THREAD_ID as u64));
+    // PROCESS_INFORMATION: all 24 bytes, as before.
+    GuestPtr::<ProcessInformation>::new(pi).write(ProcessInformation {
+        process: read_u64(r + cp::PROCESS_HANDLE as u64),
+        thread: read_u64(r + cp::THREAD_HANDLE as u64),
+        process_id: read_u32(r + cp::PROCESS_ID as u64),
+        thread_id: read_u32(r + cp::THREAD_ID as u64),
+    });
     Ok(())
 }
 
@@ -427,10 +471,9 @@ pub extern "system" fn GetProcessTimes(h: u64, create: u64, exit: u64, kernel: u
 /// dwProcessId)`: NULL on failure.
 #[unsafe(no_mangle)]
 pub extern "system" fn OpenProcess(access: u32, inherit: u32, pid: u32) -> u64 {
-    let mut oa = [0u64; 6];
-    write_u32(addr_of(&mut oa), 48);
+    let mut oa = ObjectAttributes::new(0, 0);
     if inherit != 0 {
-        write_u32(addr_of(&mut oa) + 24, nt_types::file::OBJ_INHERIT);
+        oa.attributes = nt_types::file::OBJ_INHERIT;
     }
     let mut cid = [pid as u64, 0];
     let mut h = 0u64;
@@ -447,16 +490,16 @@ pub extern "system" fn OpenProcess(access: u32, inherit: u32, pid: u32) -> u64 {
 /// lpAttributeList, DWORD dwAttributeCount, DWORD dwFlags, PSIZE_T lpSize)`
 #[unsafe(no_mangle)]
 pub extern "system" fn InitializeProcThreadAttributeList(list: u64, count: u32, flags: u32, size: u64) -> u32 {
-    if flags != 0 || count > list::MAX_COUNT || size == 0 {
+    if flags != 0 || count > MAX_ATTRIBUTES || size == 0 {
         return fail(err::INVALID_PARAMETER);
     }
-    let needed = list::HEADER + list::ENTRY * count as u64;
+    let needed = list_size(count);
     if list == 0 || read_u64(size) < needed {
         write_u64(size, needed);
         return fail(err::INSUFFICIENT_BUFFER);
     }
     ptr::fill(list, needed, 0);
-    write_u32(list + list::CAPACITY, count);
+    field!(GuestPtr::<AttributeList>::new(list), AttributeList.capacity).write(count);
     write_u64(size, needed);
     TRUE
 }
@@ -502,15 +545,17 @@ pub extern "system" fn UpdateProcThreadAttribute(
         None if size == 0 || !size.is_multiple_of(8) => return fail(ERROR_BAD_LENGTH),
         _ => {}
     }
-    let count = read_u32(list + list::COUNT);
-    if count >= read_u32(list + list::CAPACITY) {
+    // The entry first, then the count that publishes it, as before.
+    let list = GuestPtr::<AttributeList>::new(list);
+    let count = field!(list, AttributeList.count).read();
+    if count >= field!(list, AttributeList.capacity).read() {
         return fail(err::INSUFFICIENT_BUFFER);
     }
-    let e = list + list::HEADER + count as u64 * list::ENTRY;
-    write_u64(e, attribute);
-    write_u64(e + 8, size);
-    write_u64(e + 16, value);
-    write_u32(list + list::COUNT, count + 1);
+    let e = entry(list, count);
+    field!(e, AttributeEntry.attribute).write(attribute);
+    field!(e, AttributeEntry.size).write(size);
+    field!(e, AttributeEntry.value).write(value);
+    field!(list, AttributeList.count).write(count + 1);
     TRUE
 }
 

@@ -298,6 +298,8 @@ pod!(
     nt_types::abi::SecurityAttributes,
     nt_types::abi::Overlapped,
     nt_types::abi::StartupInfoW,
+    nt_types::abi::StartupInfoExW,
+    nt_types::abi::ProcessInformation,
     nt_types::abi::ExceptionPointers,
     nt_types::abi::Win32FindDataW,
     nt_types::abi::ByHandleFileInformation,

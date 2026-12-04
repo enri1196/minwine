@@ -88,6 +88,12 @@ pub fn param_string(offset: usize) -> GuestPtr<UnicodeString> {
     GuestPtr::new(params() + offset as u64)
 }
 
+/// The process parameters' member at `offset` (a `process_parameters`
+/// constant), a `T`.
+pub fn param<T>(offset: usize) -> GuestPtr<T> {
+    GuestPtr::new(params() + offset as u64)
+}
+
 pub use guest_common::heap::process_heap;
 
 pub use nt_types::abi::{BuffPtr, IoStatusBlock, ObjectAttributes, UnicodeString};

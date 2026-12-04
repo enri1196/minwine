@@ -3,12 +3,14 @@
 
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use guest_common::ptr::{self, addr_of, read_u64, write_u16, write_u32, write_u64};
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr, addr_of, read_u64, write_u16, write_u32, write_u64};
 use nt_types::Handle;
+use nt_types::abi::StartupInfoW;
 use nt_types::file::duplicate as dup;
 use nt_types::layout::{peb, process_parameters as pp, teb};
 
-use crate::base::{self, FALSE, INVALID_HANDLE_VALUE, TRUE, bool_of, err, fail, params};
+use crate::base::{self, FALSE, INVALID_HANDLE_VALUE, TRUE, UnicodeString, bool_of, err, fail, param, param_string};
 use crate::imports::{self, HeapBlock};
 
 /// `HANDLE GetCurrentProcess(void)`
@@ -79,25 +81,28 @@ const STARTF_USESTDHANDLES: u32 = 0x100;
 /// `void GetStartupInfoW(LPSTARTUPINFOW lpStartupInfo)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetStartupInfoW(si: u64) {
-    let p = params();
-    ptr::fill(si, 104, 0);
-    write_u32(si, 104);
-    // lpDesktop "" (the parameters' empty DesktopInfo) and lpTitle, the
-    // image path, as the oracle reports.
-    write_u64(si + 16, read_u64(p + pp::DESKTOP_INFO as u64 + 8));
-    write_u64(si + 24, read_u64(p + pp::WINDOW_TITLE as u64 + 8));
-    write_u32(si + 60, ptr::read_u32(p + pp::WINDOW_FLAGS as u64) | STARTF_USESTDHANDLES);
-    write_u16(si + 64, ptr::read_u32(p + pp::SHOW_WINDOW_FLAGS as u64) as u16);
+    let buffer = |offset| field!(param_string(offset), UnicodeString.buffer).read().addr();
     // cbReserved2 and lpReserved2: the creator's C runtime data, from
     // RuntimeData (D674 item 7); 0 and NULL without it.
-    let length = ptr::read_u16(p + pp::RUNTIME_DATA as u64);
-    if length != 0 {
-        write_u16(si + 66, length);
-        write_u64(si + 72, read_u64(p + pp::RUNTIME_DATA as u64 + 8));
-    }
-    write_u64(si + 80, read_u64(p + pp::STANDARD_INPUT as u64));
-    write_u64(si + 88, read_u64(p + pp::STANDARD_OUTPUT as u64));
-    write_u64(si + 96, read_u64(p + pp::STANDARD_ERROR as u64));
+    let runtime_data = param_string(pp::RUNTIME_DATA);
+    let cb_reserved2 = field!(runtime_data, UnicodeString.length).read();
+    let reserved2 = if cb_reserved2 != 0 { field!(runtime_data, UnicodeString.buffer).read().addr() } else { 0 };
+    // All 104 bytes, `cb` included, the holes and unset members zero.
+    GuestPtr::<StartupInfoW>::new(si).write(StartupInfoW {
+        cb: size_of::<StartupInfoW>() as u32,
+        // lpDesktop "" (the parameters' empty DesktopInfo) and lpTitle, the
+        // image path, as the oracle reports.
+        desktop: buffer(pp::DESKTOP_INFO),
+        title: buffer(pp::WINDOW_TITLE),
+        flags: param::<u32>(pp::WINDOW_FLAGS).read() | STARTF_USESTDHANDLES,
+        show_window: param::<u32>(pp::SHOW_WINDOW_FLAGS).read() as u16,
+        cb_reserved2,
+        reserved2,
+        std_input: param::<u64>(pp::STANDARD_INPUT).read(),
+        std_output: param::<u64>(pp::STANDARD_OUTPUT).read(),
+        std_error: param::<u64>(pp::STANDARD_ERROR).read(),
+        ..StartupInfoW::default()
+    });
 }
 
 /// ANSI copies of the startup strings, made once.
@@ -108,10 +113,12 @@ static STARTUP_A: [core::sync::atomic::AtomicU64; 2] =
 #[unsafe(no_mangle)]
 pub extern "system" fn GetStartupInfoA(si: u64) {
     GetStartupInfoW(si);
-    for (i, off) in [16u64, 24].iter().enumerate() {
+    // STARTUPINFOA has STARTUPINFOW's layout.
+    let si = GuestPtr::<StartupInfoW>::new(si);
+    for (i, member) in [field!(si, StartupInfoW.desktop), field!(si, StartupInfoW.title)].into_iter().enumerate() {
         let mut a = STARTUP_A[i].load(Ordering::Relaxed);
         if a == 0 {
-            let w = read_u64(si + off);
+            let w = member.read();
             let n = if w == 0 { 0 } else { ptr::wcslen(w) };
             if let Some(copy) = HeapBlock::new(n as u64 + 1) {
                 base::to_ansi(w, n, copy.addr(), n + 1);
@@ -120,7 +127,7 @@ pub extern "system" fn GetStartupInfoA(si: u64) {
                 STARTUP_A[i].store(a, Ordering::Relaxed);
             }
         }
-        write_u64(si + off, a);
+        member.write(a);
     }
 }
 
