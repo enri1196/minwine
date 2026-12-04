@@ -17,8 +17,8 @@
 
 use crate::imports::{self as im, SecretBlock};
 use crate::ptr::{self, GuestPtr};
-use crate::{NewObject, free_object, lock, tag_at, units};
-use cng::hash::{self as ch, Place, field, object_flag, object_kind};
+use crate::{NewObject, free_object, head_kind, head_tag, header, lock, tag_at, units};
+use cng::hash::{self as ch, ObjectHeader, Place, object_flag, object_kind};
 use cng::kdf::{self as ck, BCryptBuffer, BCryptBufferDesc, Hkdf, Kdf, List, Param, Prf, SetKey, key};
 use cng::state::{self, State};
 use cng::status::*;
@@ -42,17 +42,17 @@ fn secret_block(len: u64) -> Result<Option<SecretBlock>, u32> {
 /// value faults (a pseudo-handle value too, as on Windows, D585 item 5);
 /// another object, a misaligned value or a destroyed key is `None`.
 fn key_object(h: u64) -> Option<Kdf> {
-    if tag_at(h) != tag::KEY || !h.is_multiple_of(16) || ptr::load_u32(h + field::KIND) != object_kind::KDF_KEY {
+    if tag_at(h) != tag::KEY || !h.is_multiple_of(16) || ptr::load_u32(head_kind(h).addr()) != object_kind::KDF_KEY {
         return None;
     }
-    Kdf::of_alg(ptr::load_u32(h + field::ALG) as usize)
+    Kdf::of_alg(ptr::load_u32(field!(header(h), ObjectHeader.alg).addr()) as usize)
 }
 
 /// The key's HKDF state (its busy word held).
 fn hkdf_state(h: u64) -> Hkdf {
-    let f = ptr::load_u32(h + field::FLAGS);
+    let f = ptr::load_u32(field!(header(h), ObjectHeader.flags).addr());
     Hkdf {
-        prf: Prf::from_code(ptr::load_u32(h + field::EXTRA)),
+        prf: Prf::from_code(ptr::load_u32(field!(header(h), ObjectHeader.extra).addr())),
         finalized: f & object_flag::HKDF_FINAL != 0,
         prk_is_secret: f & object_flag::HKDF_PRK_IS_SECRET != 0,
     }
@@ -106,20 +106,20 @@ pub fn generate(
         Err(e) => return e,
     };
     let (h, oflags) = (obj.h, obj.flags());
-    ptr::store_u32(h + field::TAG, 0);
-    ptr::store_u32(h + field::KIND, object_kind::KDF_KEY);
-    ptr::store_u32(h + field::ALG, s.alg as u32);
-    ptr::store_u32(h + field::FLAGS, oflags);
-    ptr::store_u32(h + field::BUSY, 0);
-    ptr::store_u32(h + field::USED, key::USED);
-    ptr::store_u64(h + field::PROVIDER, provider);
+    ptr::store_u32(head_tag(h).addr(), 0);
+    ptr::store_u32(head_kind(h).addr(), object_kind::KDF_KEY);
+    ptr::store_u32(field!(header(h), ObjectHeader.alg).addr(), s.alg as u32);
+    ptr::store_u32(field!(header(h), ObjectHeader.flags).addr(), oflags);
+    ptr::store_u32(field!(header(h), ObjectHeader.busy).addr(), 0);
+    ptr::store_u32(field!(header(h), ObjectHeader.used).addr(), key::USED);
+    ptr::store_u64(field!(header(h), ObjectHeader.provider).addr(), provider);
     // The key's: `destroy` takes it back.
-    ptr::store_u64(h + field::BLOCK, block.map_or(0, SecretBlock::into_raw));
-    ptr::store_u32(h + field::COUNT, cb_secret);
-    ptr::store_u32(h + field::EXTRA, 0);
+    ptr::store_u64(field!(header(h), ObjectHeader.block).addr(), block.map_or(0, SecretBlock::into_raw));
+    ptr::store_u32(field!(header(h), ObjectHeader.count).addr(), cb_secret);
+    ptr::store_u32(field!(header(h), ObjectHeader.extra).addr(), 0);
     ptr::fill(h + key::PRK_LEN, u64::from(key::USED) - key::PRK_LEN, 0);
     // The tag last: the key is a handle only once it is whole.
-    ptr::store_u32(h + field::TAG, tag::KEY);
+    ptr::store_u32(head_tag(h).addr(), tag::KEY);
     ptr::write_u64(out, obj.publish());
     SUCCESS
 }
@@ -128,17 +128,17 @@ pub fn generate(
 /// cleared (D581 items 5 and 7): the secret's block and the bytes the key
 /// used are wiped, and a provider object freed.
 pub fn destroy(h: u64) {
-    let used = ptr::load_u32(h + field::USED);
-    let flags = ptr::load_u32(h + field::FLAGS);
-    let count = u64::from(ptr::load_u32(h + field::COUNT));
-    drop(SecretBlock::from_raw(ptr::load_u64(h + field::BLOCK), count));
+    let used = ptr::load_u32(field!(header(h), ObjectHeader.used).addr());
+    let flags = ptr::load_u32(field!(header(h), ObjectHeader.flags).addr());
+    let count = u64::from(ptr::load_u32(field!(header(h), ObjectHeader.count).addr()));
+    drop(SecretBlock::from_raw(ptr::load_u64(field!(header(h), ObjectHeader.block).addr()), count));
     ch::wipe(ptr::bytes_mut(h, used as usize));
     free_object(h, flags);
 }
 
 /// The `ObjectLength` of a KDF key's algorithm (for duplication).
 pub fn object_length(h: u64) -> u32 {
-    ch::object_length(&State::open(ptr::load_u32(h + field::ALG) as usize, 0))
+    ch::object_length(&State::open(ptr::load_u32(field!(header(h), ObjectHeader.alg).addr()) as usize, 0))
 }
 
 /// `BCryptDuplicateKey`'s copy of KDF key `h` into `to` (placed and
@@ -146,7 +146,7 @@ pub fn object_length(h: u64) -> u32 {
 /// the HKDF state and PRK, and a copy of the secret's block.
 pub fn duplicate(h: u64, to: u64, oflags: u32) -> u32 {
     let busy = lock(h);
-    let len = ptr::load_u32(h + field::COUNT);
+    let len = ptr::load_u32(field!(header(h), ObjectHeader.count).addr());
     let block = match secret_block(u64::from(len)) {
         Ok(b) => b,
         Err(e) => {
@@ -156,15 +156,15 @@ pub fn duplicate(h: u64, to: u64, oflags: u32) -> u32 {
     };
     ptr::copy(to, h, u64::from(key::USED));
     if let Some(b) = &block {
-        ptr::copy(b.addr(), ptr::load_u64(h + field::BLOCK), u64::from(len));
+        ptr::copy(b.addr(), ptr::load_u64(field!(header(h), ObjectHeader.block).addr()), u64::from(len));
     }
     drop(busy);
-    ptr::store_u32(to + field::TAG, 0);
-    let f = ptr::load_u32(to + field::FLAGS) & !object_flag::PROVIDER_ALLOCATED;
-    ptr::store_u32(to + field::FLAGS, f | oflags);
-    ptr::store_u32(to + field::BUSY, 0);
+    ptr::store_u32(head_tag(to).addr(), 0);
+    let f = ptr::load_u32(field!(header(to), ObjectHeader.flags).addr()) & !object_flag::PROVIDER_ALLOCATED;
+    ptr::store_u32(field!(header(to), ObjectHeader.flags).addr(), f | oflags);
+    ptr::store_u32(field!(header(to), ObjectHeader.busy).addr(), 0);
     // The copy's: `destroy` takes it back.
-    ptr::store_u64(to + field::BLOCK, block.map_or(0, SecretBlock::into_raw));
+    ptr::store_u64(field!(header(to), ObjectHeader.block).addr(), block.map_or(0, SecretBlock::into_raw));
     SUCCESS
 }
 
@@ -173,9 +173,9 @@ pub fn duplicate(h: u64, to: u64, oflags: u32) -> u32 {
 /// keydata=0x0`); the length alone with a 0 `out`.
 pub fn secret(h: u64, out: u64) -> u32 {
     let busy = lock(h);
-    let len = ptr::load_u32(h + field::COUNT);
+    let len = ptr::load_u32(field!(header(h), ObjectHeader.count).addr());
     if out != 0 && len != 0 {
-        ptr::copy(out, ptr::load_u64(h + field::BLOCK), u64::from(len));
+        ptr::copy(out, ptr::load_u64(field!(header(h), ObjectHeader.block).addr()), u64::from(len));
     }
     drop(busy);
     len
@@ -232,7 +232,7 @@ pub extern "system" fn BCryptKeyDerivation(h: u64, list: u64, out: u64, cb: u32,
     let l = read_list(list);
     let busy = lock(h);
     let hkdf = hkdf_state(h);
-    let secret_len = ptr::load_u32(h + field::COUNT);
+    let secret_len = ptr::load_u32(field!(header(h), ObjectHeader.count).addr());
     drop(busy);
     let read = &mut |p: Param, i: usize| ptr::read_u16(p.addr + 2 * i as u64);
     let plan = match ck::plan(kdf, &l, cb, flags, secret_len, hkdf, read, &mut read_int) {
@@ -269,7 +269,7 @@ pub extern "system" fn BCryptKeyDerivation(h: u64, list: u64, out: u64, cb: u32,
     if from_object {
         ptr::copy(block, h + key::PRK, key_len);
     } else if key_len != 0 {
-        ptr::copy(block, ptr::load_u64(h + field::BLOCK), key_len);
+        ptr::copy(block, ptr::load_u64(field!(header(h), ObjectHeader.block).addr()), key_len);
     }
     drop(busy);
     let mut params: [&[u8]; 5] = [&[]; 5];
@@ -348,11 +348,11 @@ pub fn get_property(h: u64, name: u64, output: u64, cb_output: u32, result: u64,
     if key_object(h).is_none() {
         return INVALID_HANDLE;
     }
-    let alg = ptr::load_u32(h + field::ALG) as usize;
+    let alg = ptr::load_u32(field!(header(h), ObjectHeader.alg).addr()) as usize;
     let g = ck::key_get(
         alg,
-        ptr::load_u32(h + field::COUNT),
-        ptr::load_u64(h + field::PROVIDER),
+        ptr::load_u32(field!(header(h), ObjectHeader.count).addr()),
+        ptr::load_u64(field!(header(h), ObjectHeader.provider).addr()),
         units(name),
         name == 0,
         result == 0,
@@ -396,21 +396,27 @@ pub fn set_property(h: u64, name: u64, input: u64, cb_input: u32, flags: u32) ->
         Err(e) => e,
         Ok(SetKey::Hash(prf)) => {
             let busy = lock(h);
-            ptr::store_u32(h + field::EXTRA, prf.code());
+            ptr::store_u32(field!(header(h), ObjectHeader.extra).addr(), prf.code());
             drop(busy);
             SUCCESS
         }
         Ok(SetKey::Prk) => {
             let busy = lock(h);
-            let f = ptr::load_u32(h + field::FLAGS);
-            ptr::store_u32(h + field::FLAGS, f | object_flag::HKDF_FINAL | object_flag::HKDF_PRK_IS_SECRET);
+            let f = ptr::load_u32(field!(header(h), ObjectHeader.flags).addr());
+            ptr::store_u32(
+                field!(header(h), ObjectHeader.flags).addr(),
+                f | object_flag::HKDF_FINAL | object_flag::HKDF_PRK_IS_SECRET,
+            );
             drop(busy);
             SUCCESS
         }
         Ok(SetKey::Salt) => {
             let Some(prf) = hk.prf else { return INVALID_PARAMETER };
             let busy = lock(h);
-            let (block, len) = (ptr::load_u64(h + field::BLOCK), ptr::load_u32(h + field::COUNT));
+            let (block, len) = (
+                ptr::load_u64(field!(header(h), ObjectHeader.block).addr()),
+                ptr::load_u32(field!(header(h), ObjectHeader.count).addr()),
+            );
             drop(busy);
             let ikm = ptr::bytes(block, len as usize);
             let salt = ptr::bytes(input, cb_input as usize);
@@ -419,8 +425,8 @@ pub fn set_property(h: u64, name: u64, input: u64, cb_input: u32, flags: u32) ->
             let busy = lock(h);
             ptr::copy(h + key::PRK, prk.as_ptr() as u64, n as u64);
             ptr::store_u32(h + key::PRK_LEN, n as u32);
-            let f = ptr::load_u32(h + field::FLAGS);
-            ptr::store_u32(h + field::FLAGS, f | object_flag::HKDF_FINAL);
+            let f = ptr::load_u32(field!(header(h), ObjectHeader.flags).addr());
+            ptr::store_u32(field!(header(h), ObjectHeader.flags).addr(), f | object_flag::HKDF_FINAL);
             drop(busy);
             ch::wipe(&mut prk);
             SUCCESS

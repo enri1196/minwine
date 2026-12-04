@@ -900,3 +900,14 @@ fn the_hash_fixture_embeds_r4() {
         assert!(c.contains(&format!("{{\"{fam}\", fam_")), "{fam} not run");
     }
 }
+
+/// A CSHAKE or KMAC object's key, N and S block (D592 item 5): the 16-byte
+/// header bcrypt.dll writes, then the bytes, which `parts` finds again.
+#[test]
+fn custom_block_header_and_parts() {
+    let mut b = ch::custom::header(3, 2, 1).to_vec();
+    assert_eq!(b, [3, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+    b.extend_from_slice(b"kkknns");
+    assert_eq!(b.len() as u64, ch::custom::size(3, 2, 1));
+    assert_eq!(ch::custom::parts(&b), (&b"kkk"[..], &b"nn"[..], &b"s"[..]));
+}

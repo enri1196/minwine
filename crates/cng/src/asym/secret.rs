@@ -20,7 +20,7 @@ use crate::status::*;
 use alloc::vec::Vec;
 
 /// A secret object (D616 item 3): a process-heap block with the hash
-/// objects' header ([`crate::hash::field`]: tag `SECRET`, the private key's
+/// objects' header ([`crate::hash::ObjectHeader`]: tag `SECRET`, the private key's
 /// algorithm in `ALG`, [`flag`] in `FLAGS`, the busy word, the provider in
 /// `PROVIDER`, Z's length in `COUNT`), then Z.
 pub mod layout {

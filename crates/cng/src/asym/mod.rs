@@ -183,7 +183,7 @@ pub fn fixed_curve(alg: usize) -> Option<usize> {
 // ------------------------------------------------------------ the key object
 
 /// A kind-5 key object (D616 item 3, D618 item 7): the hash objects'
-/// 48-byte header ([`hash::field`]: tag `KEY`, kind `ASYMMETRIC_KEY`, the
+/// 48-byte header ([`hash::ObjectHeader`]: tag `KEY`, kind `ASYMMETRIC_KEY`, the
 /// algorithm, the flags (`PROVIDER_ALLOCATED` always: an asymmetric key has
 /// no caller buffer), the busy word, the provider, the key material's
 /// process-heap block in `BLOCK`, its length in `COUNT`, the object's size

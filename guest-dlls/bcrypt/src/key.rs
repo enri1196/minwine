@@ -17,10 +17,10 @@ use crate::asym;
 use crate::imports::SecretBlock;
 use crate::kdf;
 use crate::ptr::{self, GuestPtr};
-use crate::{NewObject, free_object, lock, tag_at, units};
+use crate::{NewObject, free_object, head_kind, head_tag, header, lock, tag_at, units};
 use cng::aead::{self, AuthenticatedCipherModeInfo as Info};
 use cng::cipher::{self as cc, BlockCipher, Call, Cipher, Dir, Iv, Key, SetCipher, layout};
-use cng::hash::{self as ch, Place, field};
+use cng::hash::{self as ch, ObjectHeader, Place};
 use cng::key::{self as ck, Blob, KeyDataBlobHeader, Kind};
 use cng::pseudo::{self, Kind as Handle};
 use cng::state::{self, CBC, CFB, State};
@@ -42,20 +42,20 @@ fn key_kind(h: u64) -> Result<Kind, u32> {
     if h == 0 || tag_at(h) != tag::KEY || !h.is_multiple_of(16) {
         return Err(INVALID_HANDLE);
     }
-    Kind::of_word(ptr::load_u32(h + field::KIND)).ok_or(INVALID_HANDLE)
+    Kind::of_word(ptr::load_u32(head_kind(h).addr())).ok_or(INVALID_HANDLE)
 }
 
 /// The settings of cipher key `h` (its busy word held by the caller or not
 /// needed: the words are aligned and read whole).
 fn settings(h: u64) -> Option<Key> {
-    let cipher = Cipher::of_alg(ptr::load_u32(h + field::ALG) as usize)?;
+    let cipher = Cipher::of_alg(ptr::load_u32(field!(header(h), ObjectHeader.alg).addr()) as usize)?;
     Some(Key {
         cipher,
         mode: ptr::load_u32(h + layout::MODE),
         segment: ptr::load_u32(h + layout::SEGMENT),
         effective: ptr::load_u32(h + layout::EFFECTIVE),
         unit: ptr::load_u32(h + layout::UNIT),
-        key_len: ptr::load_u32(h + field::COUNT),
+        key_len: ptr::load_u32(field!(header(h), ObjectHeader.count).addr()),
     })
 }
 
@@ -121,17 +121,19 @@ fn build(
 ) -> u32 {
     let (h, oflags) = (obj.h, obj.flags());
     let used = k.cipher.used(k.key_len);
-    ptr::store_u32(h + field::TAG, 0);
-    ptr::fill(h + 4, u64::from(used) - 4, 0);
-    ptr::store_u32(h + field::KIND, Kind::Cipher.word());
-    ptr::store_u32(h + field::ALG, alg as u32);
-    ptr::store_u32(h + field::FLAGS, oflags);
-    ptr::store_u32(h + field::BUSY, 0);
-    ptr::store_u32(h + field::USED, used);
-    ptr::store_u64(h + field::PROVIDER, provider);
-    ptr::store_u64(h + field::BLOCK, 0);
-    ptr::store_u32(h + field::COUNT, k.key_len);
-    ptr::store_u32(h + field::EXTRA, extent);
+    ptr::store_u32(head_tag(h).addr(), 0);
+    // Zero from the kind word, after the tag, to the end of what the key uses.
+    let from = head_kind(h).addr();
+    ptr::fill(from, h + u64::from(used) - from, 0);
+    ptr::store_u32(head_kind(h).addr(), Kind::Cipher.word());
+    ptr::store_u32(field!(header(h), ObjectHeader.alg).addr(), alg as u32);
+    ptr::store_u32(field!(header(h), ObjectHeader.flags).addr(), oflags);
+    ptr::store_u32(field!(header(h), ObjectHeader.busy).addr(), 0);
+    ptr::store_u32(field!(header(h), ObjectHeader.used).addr(), used);
+    ptr::store_u64(field!(header(h), ObjectHeader.provider).addr(), provider);
+    ptr::store_u64(field!(header(h), ObjectHeader.block).addr(), 0);
+    ptr::store_u32(field!(header(h), ObjectHeader.count).addr(), k.key_len);
+    ptr::store_u32(field!(header(h), ObjectHeader.extra).addr(), extent);
     ptr::store_u32(h + layout::MODE, k.mode);
     ptr::store_u32(h + layout::SEGMENT, k.segment);
     ptr::store_u32(h + layout::EFFECTIVE, k.effective);
@@ -145,7 +147,7 @@ fn build(
         ptr::init(h + layout::RC4, h + u64::from(used), r);
     }
     // The tag last: the key is a handle only once it is whole.
-    ptr::store_u32(h + field::TAG, tag::KEY);
+    ptr::store_u32(head_tag(h).addr(), tag::KEY);
     ptr::write_u64(out, obj.publish());
     SUCCESS
 }
@@ -250,15 +252,15 @@ pub extern "system" fn BCryptDestroyKey(h: u64) -> u32 {
         Ok(k) => k,
         Err(e) => return e,
     };
-    if !ptr::cas_u32(h + field::TAG, tag::KEY, 0) {
+    if !ptr::cas_u32(head_tag(h).addr(), tag::KEY, 0) {
         return INVALID_HANDLE;
     }
     match kind {
         Kind::Kdf => kdf::destroy(h),
         Kind::Asymmetric => asym::destroy(h),
         Kind::Cipher => {
-            let flags = ptr::load_u32(h + field::FLAGS);
-            let extent = ptr::load_u32(h + field::EXTRA);
+            let flags = ptr::load_u32(field!(header(h), ObjectHeader.flags).addr());
+            let extent = ptr::load_u32(field!(header(h), ObjectHeader.extra).addr());
             ch::wipe(ptr::bytes_mut(h, extent as usize));
             free_object(h, flags);
         }
@@ -307,20 +309,20 @@ pub extern "system" fn BCryptDuplicateKey(h: u64, out: u64, buffer: u64, cb_buff
         Kind::Kdf => kdf::duplicate(h, to, oflags),
         _ => {
             let busy = lock(h);
-            let used = ptr::load_u32(h + field::USED);
+            let used = ptr::load_u32(field!(header(h), ObjectHeader.used).addr());
             ptr::copy(to, h, u64::from(used));
             drop(busy);
-            ptr::store_u32(to + field::TAG, 0);
-            ptr::store_u32(to + field::FLAGS, oflags);
-            ptr::store_u32(to + field::BUSY, 0);
-            ptr::store_u32(to + field::EXTRA, extent);
+            ptr::store_u32(head_tag(to).addr(), 0);
+            ptr::store_u32(field!(header(to), ObjectHeader.flags).addr(), oflags);
+            ptr::store_u32(field!(header(to), ObjectHeader.busy).addr(), 0);
+            ptr::store_u32(field!(header(to), ObjectHeader.extra).addr(), extent);
             SUCCESS
         }
     };
     if st != SUCCESS {
         return st;
     }
-    ptr::store_u32(to + field::TAG, tag::KEY);
+    ptr::store_u32(head_tag(to).addr(), tag::KEY);
     ptr::write_u64(out, obj.publish());
     SUCCESS
 }
@@ -960,7 +962,7 @@ fn rc4(h: u64, input: u64, output: u64, n: u32) -> u32 {
     ptr::copy(output, input, u64::from(n));
     let mut ks = [0u8; 1024];
     let mut at = 0usize;
-    let used = u64::from(ptr::load_u32(h + field::USED));
+    let used = u64::from(ptr::load_u32(field!(header(h), ObjectHeader.used).addr()));
     while at < n as usize {
         let len = (n as usize - at).min(ks.len());
         let busy = lock(h);
@@ -1048,7 +1050,7 @@ pub fn get_property(h: u64, name: u64, output: u64, cb_output: u32, result: u64,
         Err(e) => return e,
     }
     let Some(k) = settings(h) else { return INVALID_HANDLE };
-    let provider = ptr::load_u64(h + field::PROVIDER);
+    let provider = ptr::load_u64(field!(header(h), ObjectHeader.provider).addr());
     let g = cc::get(&k, provider, units(name), name == 0, result == 0, output == 0, cb_output, flags);
     if let Some(n) = g.size {
         ptr::write_u32(result, n);

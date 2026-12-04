@@ -53,6 +53,7 @@ mod key;
 mod ptr;
 mod router;
 
+use cng::hash::ObjectHeader;
 use cng::open::{self as cngopen};
 use cng::pseudo::{self, Kind};
 use cng::state::{self, Change, Setter, State};
@@ -107,7 +108,26 @@ static DEVICE: AtomicU64 = AtomicU64::new(0);
 /// The busy word of hash or key object `h`, held until the guard drops:
 /// its state changes, and copies of it are taken, under the word.
 fn lock(h: u64) -> guest_common::sync::BusyWord {
-    guest_common::sync::BusyWord::lock(h + cng::hash::field::BUSY)
+    guest_common::sync::BusyWord::lock(field!(header(h), ObjectHeader.busy).addr())
+}
+
+/// The [`ObjectHeader`] of the hash, key or secret object at `h`, in the
+/// caller's buffer or a process-heap block (D581 item 1). The program can
+/// reach it, so its words are reached through their addresses with
+/// atomics and never through a reference (D688 rule 1); the tag is stored
+/// last and cleared first.
+fn header(h: u64) -> GuestPtr<ObjectHeader> {
+    GuestPtr::new(h)
+}
+
+/// The tag of the object header at `h`.
+fn head_tag(h: u64) -> GuestPtr<u32> {
+    field!(field!(header(h), ObjectHeader.head), ObjectHead.tag)
+}
+
+/// The kind word ([`cng::hash::object_kind`]) of the object header at `h`.
+fn head_kind(h: u64) -> GuestPtr<u32> {
+    field!(field!(header(h), ObjectHeader.head), ObjectHead.word1)
 }
 
 /// A new hash or key object's memory (D593): the caller's buffer, or a

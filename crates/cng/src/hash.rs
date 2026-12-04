@@ -588,33 +588,44 @@ macro_rules! with_engine {
 
 // ------------------------------------------------------------ object header
 
-/// The object header (D581 item 1): one aligned word per field.
-pub const HEADER: u64 = 48;
-
-/// Header field offsets from the handle.
-pub mod field {
-    pub const TAG: u64 = 0;
-    /// [`super::object_kind`].
-    pub const KIND: u64 = 4;
-    /// The matrix index of the object's algorithm.
-    pub const ALG: u64 = 8;
-    /// [`super::object_flag`].
-    pub const FLAGS: u64 = 12;
-    /// D581 item 8's busy word.
-    pub const BUSY: u64 = 16;
-    /// The bytes the object uses from its handle (what destroy wipes).
-    pub const USED: u64 = 20;
-    /// The algorithm handle, for `ProviderHandle` (never dereferenced).
-    pub const PROVIDER: u64 = 24;
-    /// The object's process-heap block, or 0.
-    pub const BLOCK: u64 = 32;
-    /// A multi-hash's element count, a KDF key's secret length.
-    pub const COUNT: u64 = 40;
-    /// Reserved, 0 (a KDF key's HKDF hash, [`crate::kdf`]).
-    pub const EXTRA: u64 = 44;
-    /// The state.
-    pub const STATE: u64 = super::HEADER;
+nt_types::abi_struct! {
+    #[layout(size = 48, no_padding)]
+    /// The object header (D581 item 1): the first 48 bytes of a hash,
+    /// multi-hash, KDF-key, cipher-key, asymmetric-key or secret object, in
+    /// the caller's buffer ([`Place::Caller`]) or a process-heap block. One
+    /// aligned word per field: bcrypt.dll reaches each through its address
+    /// with atomics (D688 rule 1: the program holds the memory, so no
+    /// reference is formed over it), the tag stored last and cleared first.
+    /// Its size is observable: the shortest buffer a program may pass is
+    /// `ObjectLength - HASH_SLACK` (or `KEY_SLACK`), which must hold it and
+    /// the state after it (the footprint asserts below, [`crate::kdf::key`]).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ObjectHeader {
+        /// `tag` is a [`crate::tag`] value; `word1` the object's
+        /// [`object_kind`].
+        pub head: crate::ObjectHead = 0,
+        /// The matrix index of the object's algorithm.
+        pub alg: u32 = 8,
+        /// [`object_flag`].
+        pub flags: u32 = 12,
+        /// D581 item 8's busy word.
+        pub busy: u32 = 16,
+        /// The bytes the object uses from its handle (what destroy wipes).
+        pub used: u32 = 20,
+        /// The algorithm handle, for `ProviderHandle` (never dereferenced).
+        pub provider: u64 = 24,
+        /// The object's process-heap block, or 0.
+        pub block: u64 = 32,
+        /// A multi-hash's element count, a KDF key's secret length.
+        pub count: u32 = 40,
+        /// Reserved, 0 (a KDF key's HKDF hash, [`crate::kdf`]).
+        pub extra: u32 = 44,
+    }
 }
+
+/// The size of the [`ObjectHeader`]; the state follows it.
+pub const HEADER: u64 = size_of::<ObjectHeader>() as u64;
 
 /// The header's kind word.
 pub mod object_kind {
@@ -880,10 +891,24 @@ pub fn set_property(kind: Kind, prop: Prop, f: u32, input_null: bool, cb: u32) -
 /// S (D592 item 5): three 32-bit lengths and a reserved word, then the
 /// bytes in that order.
 pub mod custom {
-    pub const HEADER: u64 = 16;
-    pub const KEY_LEN: u64 = 0;
-    pub const N_LEN: u64 = 4;
-    pub const S_LEN: u64 = 8;
+    use nt_types::abi::Plain;
+
+    nt_types::abi_struct! {
+        #[layout(size = 16, no_padding, plain)]
+        /// The block's header: built and parsed as bytes ([`Plain`]), since
+        /// bcrypt.dll copies the block whole and the program never holds it.
+        #[repr(C)]
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        pub struct CustomHeader {
+            pub key_len: u32 = 0,
+            pub n_len: u32 = 4,
+            pub s_len: u32 = 8,
+            /// Reserved, 0.
+            pub _r: u32 = 12,
+        }
+    }
+
+    pub const HEADER: u64 = CustomHeader::SIZE as u64;
 
     /// The block's size for a key, N and S of these lengths.
     pub fn size(key: u32, n: u32, s: u32) -> u64 {
@@ -892,18 +917,16 @@ pub mod custom {
 
     /// The key, N and S of a block's bytes.
     pub fn parts(block: &[u8]) -> (&[u8], &[u8], &[u8]) {
-        let len = |o: usize| u32::from_le_bytes([block[o], block[o + 1], block[o + 2], block[o + 3]]) as usize;
-        let (k, n, s) = (len(KEY_LEN as usize), len(N_LEN as usize), len(S_LEN as usize));
+        let c = CustomHeader::read_from(block).expect("a block holds its header");
+        let (k, n, s) = (c.key_len as usize, c.n_len as usize, c.s_len as usize);
         let h = HEADER as usize;
         (&block[h..h + k], &block[h + k..h + k + n], &block[h + k + n..h + k + n + s])
     }
 
     /// A block's header for these lengths.
-    pub fn header(key: u32, n: u32, s: u32) -> [u8; HEADER as usize] {
-        let mut b = [0u8; HEADER as usize];
-        b[0..4].copy_from_slice(&key.to_le_bytes());
-        b[4..8].copy_from_slice(&n.to_le_bytes());
-        b[8..12].copy_from_slice(&s.to_le_bytes());
+    pub fn header(key: u32, n: u32, s: u32) -> [u8; CustomHeader::SIZE] {
+        let mut b = [0u8; CustomHeader::SIZE];
+        CustomHeader { key_len: key, n_len: n, s_len: s, _r: 0 }.write_to(&mut b);
         b
     }
 }

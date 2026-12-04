@@ -836,7 +836,7 @@ pub fn run(plan: &Plan, key: &[u8], params: [&[u8]; 5], out: &mut [u8]) {
 // ------------------------------------------------------------ KDF keys
 
 /// A KDF key object (D581 item 7, D586 item 5, D593): the hash objects'
-/// 48-byte header ([`crate::hash::field`]: tag `KEY`, kind `KDF_KEY`, the
+/// 48-byte header ([`crate::hash::ObjectHeader`]: tag `KEY`, kind `KDF_KEY`, the
 /// algorithm, flags `HKDF_FINAL` and `HKDF_PRK_IS_SECRET`, the busy word,
 /// the provider, the secret's process-heap block in `BLOCK`, its length in
 /// `COUNT`, the HKDF hash's [`Prf::code`] in `EXTRA`), then the PRK's

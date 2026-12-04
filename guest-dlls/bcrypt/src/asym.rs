@@ -17,7 +17,7 @@ extern crate alloc;
 
 use crate::imports::{self as im, SecretBlock};
 use crate::ptr::{self, GuestPtr};
-use crate::{lock, tag_at, units};
+use crate::{head_kind, head_tag, header, lock, tag_at, units};
 use alloc::vec::Vec;
 use cng::asym::rsa::{self as crsa, BCryptRsaKeyBlob, Crypt, Scheme};
 use cng::asym::secret::{self as csec, Kdf};
@@ -26,7 +26,7 @@ use cng::asym::{
     SetKey, Stage, composite, dh, dsa, ecc, pad, pq,
 };
 use cng::cipher::Dir;
-use cng::hash::{self as ch, field, object_flag, object_kind};
+use cng::hash::{self as ch, ObjectHeader, object_flag, object_kind};
 use cng::kdf::{BCryptBuffer, BCryptBufferDesc, Param};
 use cng::state;
 use cng::status::*;
@@ -67,7 +67,7 @@ fn wipe_vec(v: &mut [u8]) {
 fn key_words(h: u64) -> Option<Key> {
     use ca::layout as l;
     Key::of_words(
-        ptr::load_u32(h + field::ALG),
+        ptr::load_u32(field!(header(h), ObjectHeader.alg).addr()),
         ptr::load_u32(h + l::STATE),
         ptr::load_u32(h + l::BITS),
         ptr::load_u32(h + l::CURVE),
@@ -86,8 +86,8 @@ fn store_words(h: u64, k: &Key) {
 /// A copy of the key's material, taken under its busy word.
 fn material(h: u64) -> Result<Vec<u8>, u32> {
     let busy = lock(h);
-    let block = ptr::load_u64(h + field::BLOCK);
-    let n = ptr::load_u32(h + field::COUNT) as usize;
+    let block = ptr::load_u64(field!(header(h), ObjectHeader.block).addr());
+    let n = ptr::load_u32(field!(header(h), ObjectHeader.count).addr()) as usize;
     let mut v = Vec::new();
     let r = v.try_reserve_exact(n).map_err(|_| NO_MEMORY);
     if r.is_ok() && block != 0 {
@@ -122,19 +122,19 @@ fn make_key(k: &Key, provider: u64, m: Option<&[u8]>, out: u64) -> u32 {
         Err(e) => return e,
     };
     let h = key.addr();
-    ptr::store_u32(h + field::KIND, object_kind::ASYMMETRIC_KEY);
-    ptr::store_u32(h + field::ALG, k.alg as u32);
-    ptr::store_u32(h + field::FLAGS, object_flag::PROVIDER_ALLOCATED);
-    ptr::store_u32(h + field::BUSY, 0);
-    ptr::store_u32(h + field::USED, size as u32);
-    ptr::store_u64(h + field::PROVIDER, provider);
+    ptr::store_u32(head_kind(h).addr(), object_kind::ASYMMETRIC_KEY);
+    ptr::store_u32(field!(header(h), ObjectHeader.alg).addr(), k.alg as u32);
+    ptr::store_u32(field!(header(h), ObjectHeader.flags).addr(), object_flag::PROVIDER_ALLOCATED);
+    ptr::store_u32(field!(header(h), ObjectHeader.busy).addr(), 0);
+    ptr::store_u32(field!(header(h), ObjectHeader.used).addr(), size as u32);
+    ptr::store_u64(field!(header(h), ObjectHeader.provider).addr(), provider);
     // The key's: `destroy` takes it back.
-    ptr::store_u64(h + field::BLOCK, block.map_or(0, SecretBlock::into_raw));
-    ptr::store_u32(h + field::COUNT, m.map_or(0, |m| m.len() as u32));
-    ptr::store_u32(h + field::EXTRA, size as u32);
+    ptr::store_u64(field!(header(h), ObjectHeader.block).addr(), block.map_or(0, SecretBlock::into_raw));
+    ptr::store_u32(field!(header(h), ObjectHeader.count).addr(), m.map_or(0, |m| m.len() as u32));
+    ptr::store_u32(field!(header(h), ObjectHeader.extra).addr(), size as u32);
     store_words(h, k);
     // The tag last: the key is a handle only once it is whole.
-    ptr::store_u32(h + field::TAG, tag::KEY);
+    ptr::store_u32(head_tag(h).addr(), tag::KEY);
     // The program's handle: BCryptDestroyKey takes it back (`destroy`).
     ptr::write_u64(out, key.into_raw());
     SUCCESS
@@ -147,7 +147,7 @@ fn asym_key(h: u64, not_asym: u32) -> Result<Key, u32> {
     if h == 0 || tag_at(h) != tag::KEY || !h.is_multiple_of(16) {
         return Err(INVALID_HANDLE);
     }
-    if ptr::load_u32(h + field::KIND) != object_kind::ASYMMETRIC_KEY {
+    if ptr::load_u32(head_kind(h).addr()) != object_kind::ASYMMETRIC_KEY {
         return Err(not_asym);
     }
     key_words(h).ok_or(INVALID_HANDLE)
@@ -156,7 +156,10 @@ fn asym_key(h: u64, not_asym: u32) -> Result<Key, u32> {
 /// `BCryptDestroyKey`'s kind-5 row (the tag is cleared already): the
 /// material and the object are wiped and freed.
 pub fn destroy(h: u64) {
-    drop(material_back(ptr::load_u64(h + field::BLOCK), ptr::load_u32(h + field::COUNT)));
+    drop(material_back(
+        ptr::load_u64(field!(header(h), ObjectHeader.block).addr()),
+        ptr::load_u32(field!(header(h), ObjectHeader.count).addr()),
+    ));
     drop(SecretBlock::from_raw(h, u64::from(ca::layout::SIZE)));
 }
 
@@ -223,10 +226,13 @@ pub extern "system" fn BCryptFinalizeKeyPair(h: u64, flags: u32) -> u32 {
     let busy = lock(h);
     let st = if Stage::of_word(ptr::load_u32(h + ca::layout::STATE)) == Some(Stage::Pending) {
         // The parameters the pending key held.
-        let old = material_back(ptr::load_u64(h + field::BLOCK), ptr::load_u32(h + field::COUNT));
+        let old = material_back(
+            ptr::load_u64(field!(header(h), ObjectHeader.block).addr()),
+            ptr::load_u32(field!(header(h), ObjectHeader.count).addr()),
+        );
         // The key's now: `destroy` takes it back.
-        ptr::store_u64(h + field::BLOCK, block.into_raw());
-        ptr::store_u32(h + field::COUNT, m.len() as u32);
+        ptr::store_u64(field!(header(h), ObjectHeader.block).addr(), block.into_raw());
+        ptr::store_u32(field!(header(h), ObjectHeader.count).addr(), m.len() as u32);
         ptr::store_u32(h + ca::layout::STATE, Stage::Private.word());
         Ok(old)
     } else {
@@ -322,7 +328,7 @@ pub fn export(h: u64, export_key: u64, blob_type: u64, output: u64, cb_output: u
     }
     if export_key != 0 {
         let cipher =
-            tag_at(export_key) == tag::KEY && ptr::load_u32(export_key + field::KIND) == object_kind::CIPHER_KEY;
+            tag_at(export_key) == tag::KEY && ptr::load_u32(head_kind(export_key).addr()) == object_kind::CIPHER_KEY;
         return if cipher { NOT_SUPPORTED } else { INVALID_HANDLE };
     }
     let blob = match ca::blob(units(blob_type)) {
@@ -1026,7 +1032,7 @@ pub fn get_property(h: u64, name: u64, output: u64, cb_output: u32, result: u64,
         Err(NOT_SUPPORTED) => return ca::unknown_property(&k),
         Err(e) => return e,
     };
-    let provider = ptr::load_u64(h + field::PROVIDER);
+    let provider = ptr::load_u64(field!(header(h), ObjectHeader.provider).addr());
     // An ML-DSA or ML-KEM key writes 0 first; a short buffer and a refused
     // name leave it (r1 `props-mldsa44-sizes keylength-3=0xc0000023 cb3=0`,
     // `props-mlkem768-sizes keylength-null=0xc00000bb cb=0`).
@@ -1111,8 +1117,8 @@ pub fn set_property(h: u64, name: u64, input: u64, cb_input: u32, flags: u32) ->
                 store_words(h, &ca::with(now, &change));
                 // `BitLength` is the RSA blob's second word: the key's copy
                 // holds it when it has 8 bytes.
-                let block = ptr::load_u64(h + field::BLOCK);
-                if block != 0 && ptr::load_u32(h + field::COUNT) >= 8 {
+                let block = ptr::load_u64(field!(header(h), ObjectHeader.block).addr());
+                if block != 0 && ptr::load_u32(field!(header(h), ObjectHeader.count).addr()) >= 8 {
                     let blob = GuestPtr::<BCryptRsaKeyBlob>::new(block);
                     ptr::store_u32(field!(blob, BCryptRsaKeyBlob.bit_length).addr(), b);
                 }
@@ -1123,10 +1129,13 @@ pub fn set_property(h: u64, name: u64, input: u64, cb_input: u32, flags: u32) ->
         Some(now) if now.stage == Stage::Pending => {
             store_words(h, &ca::with(now, &change));
             if let Some((b, n)) = block.take() {
-                old = material_back(ptr::load_u64(h + field::BLOCK), ptr::load_u32(h + field::COUNT));
+                old = material_back(
+                    ptr::load_u64(field!(header(h), ObjectHeader.block).addr()),
+                    ptr::load_u32(field!(header(h), ObjectHeader.count).addr()),
+                );
                 // The key's now: `destroy` takes it back.
-                ptr::store_u64(h + field::BLOCK, b.into_raw());
-                ptr::store_u32(h + field::COUNT, n);
+                ptr::store_u64(field!(header(h), ObjectHeader.block).addr(), b.into_raw());
+                ptr::store_u32(field!(header(h), ObjectHeader.count).addr(), n);
             }
             SUCCESS
         }
@@ -1213,15 +1222,18 @@ pub extern "system" fn BCryptSecretAgreement(private: u64, public: u64, out: u64
         return NO_MEMORY;
     };
     let s = secret.addr();
-    ptr::store_u32(s + field::ALG, kp.alg as u32);
-    ptr::store_u32(s + field::FLAGS, 0);
-    ptr::store_u32(s + field::BUSY, 0);
-    ptr::store_u32(s + field::USED, size as u32);
-    ptr::store_u64(s + field::PROVIDER, ptr::load_u64(private + field::PROVIDER));
-    ptr::store_u32(s + field::COUNT, z.len() as u32);
+    ptr::store_u32(field!(header(s), ObjectHeader.alg).addr(), kp.alg as u32);
+    ptr::store_u32(field!(header(s), ObjectHeader.flags).addr(), 0);
+    ptr::store_u32(field!(header(s), ObjectHeader.busy).addr(), 0);
+    ptr::store_u32(field!(header(s), ObjectHeader.used).addr(), size as u32);
+    ptr::store_u64(
+        field!(header(s), ObjectHeader.provider).addr(),
+        ptr::load_u64(field!(header(private), ObjectHeader.provider).addr()),
+    );
+    ptr::store_u32(field!(header(s), ObjectHeader.count).addr(), z.len() as u32);
     ptr::copy(s + csec::layout::Z, z.as_ptr() as u64, z.len() as u64);
     wipe_vec(&mut z);
-    ptr::store_u32(s + field::TAG, tag::SECRET);
+    ptr::store_u32(head_tag(s).addr(), tag::SECRET);
     // The program's handle: BCryptDestroySecret takes it back.
     ptr::write_u64(out, secret.into_raw());
     SUCCESS
@@ -1263,7 +1275,7 @@ pub extern "system" fn BCryptDestroySecret(h: u64) -> u32 {
     if let Some(w) = crate::router::of(h) {
         return crate::router::destroy_secret(&w);
     }
-    if !secret_ok(h) || !ptr::cas_u32(h + field::TAG, tag::SECRET, 0) {
+    if !secret_ok(h) || !ptr::cas_u32(head_tag(h).addr(), tag::SECRET, 0) {
         return INVALID_HANDLE;
     }
     drop(SecretBlock::from_raw(h, u64::from(csec::layout::SIZE)));
@@ -1283,7 +1295,7 @@ pub fn secret_get_property(h: u64, name: u64, output: u64, cb_output: u32, resul
         Ok(cng::prop::Prop::ProviderHandle) => {}
         _ => return INVALID_HANDLE,
     }
-    let answer = cng::prop::Answer::Handle(ptr::load_u64(h + field::PROVIDER));
+    let answer = cng::prop::Answer::Handle(ptr::load_u64(field!(header(h), ObjectHeader.provider).addr()));
     let (status, size) = state::fits(&answer, output == 0, cb_output, 8);
     ptr::write_u32(result, size);
     if status == SUCCESS && output != 0 {
@@ -1345,8 +1357,8 @@ pub extern "system" fn BCryptDeriveKey(
         Err(e) => return e,
     };
     let params = read_list(list);
-    let z_len = ptr::load_u32(h + field::COUNT);
-    let spent = ptr::load_u32(h + field::FLAGS) & csec::flag::SPENT != 0;
+    let z_len = ptr::load_u32(field!(header(h), ObjectHeader.count).addr());
+    let spent = ptr::load_u32(field!(header(h), ObjectHeader.flags).addr()) & csec::flag::SPENT != 0;
     let concat_default = match z_len {
         0..=32 => cng::hash::HashAlg::Sha256,
         33..=48 => cng::hash::HashAlg::Sha384,
@@ -1379,7 +1391,10 @@ pub extern "system" fn BCryptDeriveKey(
     let mut z = ptr::bytes(h + csec::layout::Z, z_len as usize).to_vec();
     if which == Kdf::Concat {
         // SP 800-56A's Z is destroyed after its use (D624 item 8).
-        ptr::store_u32(h + field::FLAGS, ptr::load_u32(h + field::FLAGS) | csec::flag::SPENT);
+        ptr::store_u32(
+            field!(header(h), ObjectHeader.flags).addr(),
+            ptr::load_u32(field!(header(h), ObjectHeader.flags).addr()) | csec::flag::SPENT,
+        );
         ch::wipe(ptr::bytes_mut(h + csec::layout::Z, z_len as usize));
     }
     drop(busy);
