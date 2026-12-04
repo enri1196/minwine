@@ -92,16 +92,14 @@ pub fn execute_handler(unwinding: bool, record: u64, frame: u64, context: u64, d
     }
 }
 
-/// The `CONTEXT` at `addr`, copied.
+/// The `CONTEXT` at `addr`, copied (its 0x4D0 bytes).
 pub fn read_context(addr: u64) -> Context {
-    let mut c = Context::default();
-    copy(addr_of(&mut c.bytes), addr, c.bytes.len() as u64);
-    c
+    GuestPtr::<Context>::new(addr).read()
 }
 
-/// Write `c` to the `CONTEXT` at `addr`.
+/// Write `c` to the `CONTEXT` at `addr` (its 0x4D0 bytes).
 pub fn write_context(addr: u64, c: &Context) {
-    copy(addr, c.bytes.as_ptr() as u64, c.bytes.len() as u64);
+    GuestPtr::<Context>::new(addr).write(*c)
 }
 
 /// The activation frame at `addr` back in the box it left (D689's first

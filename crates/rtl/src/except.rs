@@ -9,7 +9,10 @@
 //! stacks are guest-controlled: every bad frame ends the walk with an
 //! error (see [`crate::unwind`]).
 
+use core::mem::offset_of;
+
 use nt_types::NtStatus;
+use nt_types::abi::ExceptionRecord;
 use nt_types::layout::{GUEST_END, disposition as disp, exception_record as er};
 
 use crate::unwind::{
@@ -17,25 +20,9 @@ use crate::unwind::{
     read_u64, virtual_unwind, write_u32,
 };
 
-/// `DISPATCHER_CONTEXT` (x64), as Windows lays it out: its address is
-/// what handlers get.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[repr(C)]
-pub struct DispatcherContext {
-    pub control_pc: u64,
-    pub image_base: u64,
-    pub function_entry: u64,
-    pub establisher_frame: u64,
-    pub target_ip: u64,
-    pub context_record: u64,
-    pub language_handler: u64,
-    pub handler_data: u64,
-    pub history_table: u64,
-    pub scope_index: u32,
-    pub fill0: u32,
-}
-
-const _: () = assert!(core::mem::size_of::<DispatcherContext>() == nt_types::layout::dispatcher_context::SIZE);
+/// `DISPATCHER_CONTEXT` (x64, [`nt_types::abi::DispatcherContext`]): its
+/// address is what handlers get.
+pub use nt_types::abi::DispatcherContext;
 
 /// Where a PC lies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,12 +83,12 @@ fn frame_ok(frame: u64, (low, high): (u64, u64)) -> bool {
     frame >= low && frame < high && frame.is_multiple_of(8)
 }
 
-fn flags_of<E: Env + ?Sized>(env: &E, record: u64) -> Result<u32, Error> {
-    read_u32(env, record + er::FLAGS as u64)
+fn flags_of<M: Memory + ?Sized>(env: &M, record: u64) -> Result<u32, Error> {
+    read_u32(env, record + offset_of!(ExceptionRecord, exception_flags) as u64)
 }
 
 fn set_flags<E: Env + ?Sized>(env: &mut E, record: u64, flags: u32) -> Result<(), Error> {
-    write_u32(env, record + er::FLAGS as u64, flags)
+    write_u32(env, record + offset_of!(ExceptionRecord, exception_flags) as u64, flags)
 }
 
 /// One frame of a walk: unwind `next` (a copy of the frame's context) to
@@ -112,13 +99,13 @@ fn step<E: Env + ?Sized>(
     dc: &mut DispatcherContext,
     next: &mut Context,
 ) -> Result<Option<(u64, Option<u64>)>, Error> {
-    let pc = next.rip();
-    let rsp = next.rsp();
+    let pc = next.rip;
+    let rsp = next.rsp;
     match env.lookup(pc)? {
         Lookup::Outside => Ok(None),
         Lookup::Leaf => {
-            next.set_rip(read_u64(env, rsp)?);
-            next.set_rsp(rsp.wrapping_add(8));
+            next.rip = read_u64(env, rsp)?;
+            next.rsp = rsp.wrapping_add(8);
             Ok(Some((rsp, None)))
         }
         Lookup::Function { image_base, entry_addr, entry } => {
@@ -146,14 +133,14 @@ pub fn dispatch<E: Env + ?Sized>(env: &mut E, record: u64, context: u64) -> Resu
     let mut dc = DispatcherContext::default();
     let mut nested_frame = 0u64;
     for _ in 0..crate::unwind::MAX_FRAMES {
-        let rsp = walk.rsp();
+        let rsp = walk.rsp;
         if rsp >= limits.1 {
             break;
         }
         let Ok(Some((frame, handler))) = step(env, UNW_FLAG_EHANDLER, &mut dc, &mut walk) else {
             return Ok(Dispatched::Unhandled);
         };
-        if !frame_ok(frame, limits) || walk.rsp() <= rsp {
+        if !frame_ok(frame, limits) || walk.rsp <= rsp {
             let _ = set_flags(env, record, flags | er::STACK_INVALID);
             return Ok(Dispatched::Unhandled);
         }
@@ -223,12 +210,12 @@ pub fn unwind<E: Env + ?Sized>(
     let mut reached = false;
     for _ in 0..crate::unwind::MAX_FRAMES {
         let mut next = *ctx;
-        let rsp = ctx.rsp();
+        let rsp = ctx.rsp;
         let Some((mut frame, handler)) = step(env, UNW_FLAG_UHANDLER, &mut dc, &mut next).map_err(bad)? else {
             // Host code: the target is beyond a host boundary (D79).
             return Err(NtStatus::INVALID_UNWIND_TARGET);
         };
-        if !frame_ok(frame, limits) || next.rsp() <= rsp {
+        if !frame_ok(frame, limits) || next.rsp <= rsp {
             let _ = set_flags(env, record, flags | er::STACK_INVALID);
             return Err(NtStatus::BAD_STACK);
         }
@@ -278,8 +265,9 @@ pub fn unwind<E: Env + ?Sized>(
         return Err(NtStatus::BAD_STACK);
     }
     let _ = set_flags(env, record, flags);
-    if read_u32(env, record + er::CODE as u64).map_err(bad)? != NtStatus::UNWIND_CONSOLIDATE.to_raw() {
-        ctx.set_rip(target_ip);
+    let code = read_u32(env, record + offset_of!(ExceptionRecord, exception_code) as u64).map_err(bad)?;
+    if code != NtStatus::UNWIND_CONSOLIDATE.to_raw() {
+        ctx.rip = target_ip;
     }
     ctx.set_reg(crate::unwind::RAX, retval);
     Ok(())
@@ -313,17 +301,16 @@ pub fn c_specific_handler<E: ScopeEnv + ?Sized>(env: &mut E, record: u64, frame:
 }
 
 fn scope_walk<E: ScopeEnv + ?Sized>(env: &mut E, record: u64, frame: u64, context: u64, dc: u64) -> Result<u32, Error> {
-    use nt_types::layout::dispatcher_context as d;
-    let field = |env: &E, off: usize| read_u64(env, dc + off as u64);
-    let base = field(env, d::IMAGE_BASE)?;
-    let pc = field(env, d::CONTROL_PC)?.wrapping_sub(base);
-    let table = field(env, d::HANDLER_DATA)?;
+    let base = read_u64(env, dc + offset_of!(DispatcherContext, image_base) as u64)?;
+    let pc = read_u64(env, dc + offset_of!(DispatcherContext, control_pc) as u64)?.wrapping_sub(base);
+    let table = read_u64(env, dc + offset_of!(DispatcherContext, handler_data) as u64)?;
     let count = read_u32(env, table)?;
     if count > MAX_SCOPES {
         return Err(Error::TooManyScopes);
     }
-    let flags = read_u32(env, record + er::FLAGS as u64)?;
-    let first = read_u32(env, dc + d::SCOPE_INDEX as u64)?;
+    let flags = flags_of(env, record)?;
+    let scope_index = dc + offset_of!(DispatcherContext, scope_index) as u64;
+    let first = read_u32(env, scope_index)?;
     let scope = |env: &E, i: u32| -> Result<[u32; 4], Error> {
         let at = table + 4 + 16 * i as u64;
         Ok([read_u32(env, at)?, read_u32(env, at + 4)?, read_u32(env, at + 8)?, read_u32(env, at + 12)?])
@@ -343,15 +330,15 @@ fn scope_walk<E: ScopeEnv + ?Sized>(env: &mut E, record: u64, frame: u64, contex
                 return Ok(disp::CONTINUE_EXECUTION);
             }
             if verdict > 0 {
-                let code = read_u32(env, record + er::CODE as u64)? as u64;
-                let ctx = field(env, d::CONTEXT_RECORD)?;
-                let history = field(env, d::HISTORY_TABLE)?;
+                let code = read_u32(env, record + offset_of!(ExceptionRecord, exception_code) as u64)? as u64;
+                let ctx = read_u64(env, dc + offset_of!(DispatcherContext, context_record) as u64)?;
+                let history = read_u64(env, dc + offset_of!(DispatcherContext, history_table) as u64)?;
                 env.unwind(frame, base + jump as u64, record, code, ctx, history);
                 return Ok(disp::CONTINUE_SEARCH);
             }
         }
     } else {
-        let target = field(env, d::TARGET_IP)?.wrapping_sub(base);
+        let target = read_u64(env, dc + offset_of!(DispatcherContext, target_ip) as u64)?.wrapping_sub(base);
         for i in first..count {
             let [begin, end, handler, jump] = scope(env, i)?;
             if !(begin as u64..end as u64).contains(&pc) {
@@ -365,7 +352,7 @@ fn scope_walk<E: ScopeEnv + ?Sized>(env: &mut E, record: u64, frame: u64, contex
                 }
             }
             if jump == 0 {
-                write_u32(env, dc + d::SCOPE_INDEX as u64, i + 1)?;
+                write_u32(env, scope_index, i + 1)?;
                 env.call_termination(base + handler as u64, frame);
             }
         }

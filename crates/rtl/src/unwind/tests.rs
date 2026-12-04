@@ -1,3 +1,5 @@
+use core::mem::offset_of;
+
 use super::*;
 
 extern crate std;
@@ -32,6 +34,13 @@ impl Mem {
 
     pub fn put_u64(&mut self, addr: u64, v: u64) {
         self.put(addr, &v.to_le_bytes());
+    }
+
+    /// The `CONTEXT` `c` at `addr`, as its bytes.
+    pub fn put_context(&mut self, addr: u64, c: &Context) {
+        let mut b = [0u8; size_of::<Context>()];
+        c.write_to(&mut b);
+        self.put(addr, &b);
     }
 
     pub fn get_u32(&self, addr: u64) -> u32 {
@@ -109,10 +118,7 @@ const RBP: usize = 5;
 const R12: usize = 12;
 
 fn ctx_at(rip: u64, rsp: u64) -> Context {
-    let mut c = Context::default();
-    c.set_rip(rip);
-    c.set_rsp(rsp);
-    c
+    Context { rip, rsp, ..Context::default() }
 }
 
 /// `push rbp; push rbx; sub rsp, 0x28`, then the body.
@@ -139,8 +145,8 @@ fn unwinds_pushes_and_an_allocation() {
     push_push_stack(&mut img, sp);
     let mut c = ctx_at(BASE + 0x1007, sp);
     let mut p = Pointers::default();
-    let u = virtual_unwind(&img.mem, UNW_FLAG_EHANDLER, BASE, c.rip(), f, &mut c, Some(&mut p)).unwrap();
-    assert_eq!((c.rip(), c.rsp()), (0x4242_4242, sp + 0x40));
+    let u = virtual_unwind(&img.mem, UNW_FLAG_EHANDLER, BASE, c.rip, f, &mut c, Some(&mut p)).unwrap();
+    assert_eq!((c.rip, c.rsp), (0x4242_4242, sp + 0x40));
     assert_eq!((c.reg(RBX), c.reg(RBP)), (0xB0B0, 0xBEBE));
     assert_eq!((p.int[RBX], p.int[RBP]), (sp + 0x28, sp + 0x30));
     assert_eq!(u, Unwound { handler: None, handler_data: 0, establisher: sp, machine_frame: false });
@@ -154,8 +160,8 @@ fn inside_the_prologue_only_executed_codes_apply() {
     let sp = STACK + 0x1000 + 0x28;
     push_push_stack(&mut img, sp - 0x28);
     let mut c = ctx_at(BASE + 0x1002, sp);
-    let u = virtual_unwind(&img.mem, UNW_FLAG_EHANDLER, BASE, c.rip(), f, &mut c, None).unwrap();
-    assert_eq!((c.rip(), c.rsp(), c.reg(RBX), c.reg(RBP)), (0x4242_4242, sp + 0x18, 0xB0B0, 0xBEBE));
+    let u = virtual_unwind(&img.mem, UNW_FLAG_EHANDLER, BASE, c.rip, f, &mut c, None).unwrap();
+    assert_eq!((c.rip, c.rsp, c.reg(RBX), c.reg(RBP)), (0x4242_4242, sp + 0x18, 0xB0B0, 0xBEBE));
     assert_eq!(u.handler, None, "no handler inside the prologue");
 }
 
@@ -168,11 +174,11 @@ fn returns_the_handler_of_the_requested_type() {
     let sp = STACK + 0x1000;
     push_push_stack(&mut img, sp);
     let mut c = ctx_at(BASE + 0x1008, sp);
-    let u = virtual_unwind(&img.mem, UNW_FLAG_EHANDLER, BASE, c.rip(), f, &mut c, None).unwrap();
+    let u = virtual_unwind(&img.mem, UNW_FLAG_EHANDLER, BASE, c.rip, f, &mut c, None).unwrap();
     assert_eq!(u.handler, Some(BASE + 0x3000));
     assert_eq!(u.handler_data, BASE + f.unwind_data as u64 + 4 + 8 + 4);
     let mut c = ctx_at(BASE + 0x1008, sp);
-    let u = virtual_unwind(&img.mem, UNW_FLAG_UHANDLER, BASE, c.rip(), f, &mut c, None).unwrap();
+    let u = virtual_unwind(&img.mem, UNW_FLAG_UHANDLER, BASE, c.rip, f, &mut c, None).unwrap();
     assert_eq!(u.handler, None, "an exception handler is not an unwind handler");
 }
 
@@ -197,9 +203,9 @@ fn a_frame_register_sets_the_establisher_and_rsp() {
     // RSP moved further down in the body; the frame register still holds.
     let mut c = ctx_at(BASE + 0x1010, sp - 0x100);
     c.set_reg(RBP, sp + 0x20);
-    let u = virtual_unwind(&img.mem, UNW_FLAG_EHANDLER, BASE, c.rip(), f, &mut c, None).unwrap();
+    let u = virtual_unwind(&img.mem, UNW_FLAG_EHANDLER, BASE, c.rip, f, &mut c, None).unwrap();
     assert_eq!(u.establisher, sp);
-    assert_eq!((c.rip(), c.rsp(), c.reg(RBP), c.reg(R12)), (0x5151_0000, sp + 0x50, 0xBEBE, 0x1212));
+    assert_eq!((c.rip, c.rsp, c.reg(RBP), c.reg(R12)), (0x5151_0000, sp + 0x50, 0xBEBE, 0x1212));
 }
 
 #[test]
@@ -229,8 +235,8 @@ fn large_allocations_far_saves_and_xmm() {
     img.mem.put_u64(sp + 0x30, 0xB0B0);
     img.mem.put_u64(sp + 0x1_0100, 0xCAFE);
     let mut c = ctx_at(BASE + 0x1030, sp);
-    virtual_unwind(&img.mem, UNW_FLAG_NHANDLER, BASE, c.rip(), f, &mut c, None).unwrap();
-    assert_eq!((c.rip(), c.rsp(), c.reg(RBX)), (0xCAFE, sp + 0x1_0108, 0xB0B0));
+    virtual_unwind(&img.mem, UNW_FLAG_NHANDLER, BASE, c.rip, f, &mut c, None).unwrap();
+    assert_eq!((c.rip, c.rsp, c.reg(RBX)), (0xCAFE, sp + 0x1_0108, 0xB0B0));
     assert_eq!((c.xmm(6), c.xmm(7)), (0x6666, 0x7777));
 }
 
@@ -245,9 +251,9 @@ fn a_machine_frame_supplies_rip_and_rsp() {
     img.mem.put_u64(sp + 0x590, 0x7777_0000);
     img.mem.put_u64(sp + 0x590 + 0x18, 0x8888_0000);
     let mut c = ctx_at(BASE + 0x1004, sp);
-    let u = virtual_unwind(&img.mem, UNW_FLAG_NHANDLER, BASE, c.rip(), f, &mut c, None).unwrap();
+    let u = virtual_unwind(&img.mem, UNW_FLAG_NHANDLER, BASE, c.rip, f, &mut c, None).unwrap();
     assert!(u.machine_frame);
-    assert_eq!((c.rip(), c.rsp()), (0x7777_0000, 0x8888_0000));
+    assert_eq!((c.rip, c.rsp), (0x7777_0000, 0x8888_0000));
 }
 
 #[test]
@@ -267,8 +273,8 @@ fn chained_info_is_followed_and_its_handler_comes_from_the_last() {
     img.mem.put_u64(sp + 0x10, 0xB0B0);
     img.mem.put_u64(sp + 0x18, 0x9999);
     let mut c = ctx_at(BASE + 0x1110, sp);
-    let u = virtual_unwind(&img.mem, UNW_FLAG_EHANDLER, BASE, c.rip(), f, &mut c, None).unwrap();
-    assert_eq!((c.rip(), c.rsp(), c.reg(RBX)), (0x9999, sp + 0x20, 0xB0B0));
+    let u = virtual_unwind(&img.mem, UNW_FLAG_EHANDLER, BASE, c.rip, f, &mut c, None).unwrap();
+    assert_eq!((c.rip, c.rsp, c.reg(RBX)), (0x9999, sp + 0x20, 0xB0B0));
     assert_eq!(u.handler, Some(BASE + 0x3300));
 }
 
@@ -285,14 +291,14 @@ fn an_epilog_is_emulated() {
     push_push_stack(&mut img, sp);
     // At `add rsp, 0x28`: the whole epilog is still to run.
     let mut c = ctx_at(BASE + 0x1007, sp);
-    let u = virtual_unwind(&img.mem, UNW_FLAG_EHANDLER, BASE, c.rip(), f, &mut c, None).unwrap();
-    assert_eq!((c.rip(), c.rsp(), c.reg(RBX), c.reg(RBP)), (0x4242_4242, sp + 0x40, 0xB0B0, 0xBEBE));
+    let u = virtual_unwind(&img.mem, UNW_FLAG_EHANDLER, BASE, c.rip, f, &mut c, None).unwrap();
+    assert_eq!((c.rip, c.rsp, c.reg(RBX), c.reg(RBP)), (0x4242_4242, sp + 0x40, 0xB0B0, 0xBEBE));
     assert_eq!(u.handler, None, "no handler in an epilog");
     // At `pop rbp`: RBX is already restored and only RBP is popped.
     let mut c = ctx_at(BASE + 0x100C, sp + 0x30);
     c.set_reg(RBX, 0x1111);
-    virtual_unwind(&img.mem, UNW_FLAG_EHANDLER, BASE, c.rip(), f, &mut c, None).unwrap();
-    assert_eq!((c.rip(), c.rsp(), c.reg(RBX), c.reg(RBP)), (0x4242_4242, sp + 0x40, 0x1111, 0xBEBE));
+    virtual_unwind(&img.mem, UNW_FLAG_EHANDLER, BASE, c.rip, f, &mut c, None).unwrap();
+    assert_eq!((c.rip, c.rsp, c.reg(RBX), c.reg(RBP)), (0x4242_4242, sp + 0x40, 0x1111, 0xBEBE));
 }
 
 #[test]
@@ -306,9 +312,9 @@ fn a_jump_inside_the_function_is_not_an_epilog() {
     img.mem.put_u64(sp, 0xB0B0);
     img.mem.put_u64(sp + 8, 0x4444);
     let mut c = ctx_at(BASE + 0x1002, sp);
-    virtual_unwind(&img.mem, UNW_FLAG_NHANDLER, BASE, c.rip(), f, &mut c, None).unwrap();
+    virtual_unwind(&img.mem, UNW_FLAG_NHANDLER, BASE, c.rip, f, &mut c, None).unwrap();
     // The prologue's codes applied: RBX from [sp], return from [sp + 8].
-    assert_eq!((c.rip(), c.rsp(), c.reg(RBX)), (0x4444, sp + 16, 0xB0B0));
+    assert_eq!((c.rip, c.rsp, c.reg(RBX)), (0x4444, sp + 16, 0xB0B0));
 }
 
 // ------------------------------------------------------------ malformed data
@@ -317,8 +323,8 @@ fn unwind_err(img: &Img, f: RuntimeFunction) -> Error {
     let sp = STACK + 0x1000;
     let mut c = ctx_at(BASE + f.begin as u64 + 0x10, sp);
     let before = c;
-    let e = virtual_unwind(&img.mem, UNW_FLAG_EHANDLER, BASE, c.rip(), f, &mut c, None).unwrap_err();
-    assert_eq!(c.bytes, before.bytes, "an error leaves the context alone");
+    let e = virtual_unwind(&img.mem, UNW_FLAG_EHANDLER, BASE, c.rip, f, &mut c, None).unwrap_err();
+    assert_eq!(c, before, "an error leaves the context alone");
     e
 }
 
@@ -377,7 +383,7 @@ fn failed_reads_are_errors() {
     // A push whose slot is past the stack.
     let rva = img.info(0, 0, 0, &[code(0, UWOP_PUSH_NONVOL, 3)], &[]);
     let mut c = ctx_at(BASE + 0x1010, STACK + STACK_SIZE as u64);
-    let e = virtual_unwind(&img.mem, UNW_FLAG_NHANDLER, BASE, c.rip(), func(0x1000, 0x1100, rva), &mut c, None);
+    let e = virtual_unwind(&img.mem, UNW_FLAG_NHANDLER, BASE, c.rip, func(0x1000, 0x1100, rva), &mut c, None);
     assert_eq!(e, Err(Error::Fault(STACK + STACK_SIZE as u64)));
     // Codes cut off by the end of the image.
     let end = 0x1_0000 - 6;
@@ -459,16 +465,24 @@ fn the_inverted_table_finds_images_and_skips_a_busy_epoch() {
 }
 
 #[test]
-fn the_context_accessors_follow_the_windows_layout() {
+fn read_context_reads_the_windows_layout() {
+    let mut mem = Mem::default();
+    mem.map(STACK, 0x1000);
+    let at = STACK + 0x100;
+    mem.put_u64(at + offset_of!(Context, rsp) as u64, 0x1234);
+    mem.put_u64(at + offset_of!(Context, rip) as u64, 0x5678);
+    mem.put_u64(at + (XMM0 + 15 * 16) as u64, 0xABCD);
     let mut c = Context::default();
-    c.set_reg(RSP, 0x1234);
-    c.set_rip(0x5678);
-    c.set_xmm(15, 0xABCD);
-    assert_eq!(c.u64_at(cx::RSP), 0x1234);
-    assert_eq!(c.u64_at(cx::RIP), 0x5678);
-    assert_eq!(c.u64_at(cx::XMM0 + 15 * 16), 0xABCD);
+    assert_eq!(read_context(&mem, at, &mut c), Ok(()));
+    assert_eq!((c.reg(RSP), c.rip, c.xmm(15)), (0x1234, 0x5678, 0xABCD));
+    let before = c;
+    assert_eq!(read_context(&mem, STACK + 0xF00, &mut c), Err(Error::Fault(STACK + 0xF00)));
+    assert_eq!(c, before, "a failed read leaves the context alone");
     assert_eq!(core::mem::align_of::<Context>(), 16);
 }
+
+/// `Xmm0` in a `CONTEXT`: the union's `FltSave.XmmRegisters[0]`.
+const XMM0: usize = offset_of!(Context, flt_save) + offset_of!(nt_types::abi::XmmSaveArea32, xmm_registers);
 
 /// ntdll's `minwine_consolidate` (D168): the codes `llvm-readobj --unwind`
 /// shows for it, each register's slot inside the CONTEXT copy at RSP +
@@ -476,23 +490,22 @@ fn the_context_accessors_follow_the_windows_layout() {
 /// target context's callee-saved registers, RIP and RSP.
 #[test]
 fn the_consolidation_frame_unwinds_to_the_target_context() {
-    use nt_types::layout::context as cx;
     let mut img = Img::new();
     let at = 0x15;
     let mut codes = Vec::new();
     for x in (6..16u8).rev() {
         codes.push(code(at, UWOP_SAVE_XMM128, x));
-        codes.push(((0x20 + cx::XMM0 + 16 * x as usize) / 16) as u16);
+        codes.push(((0x20 + XMM0 + 16 * x as usize) / 16) as u16);
     }
     let regs: [(u8, usize); 8] = [
-        (15, cx::R15),
-        (14, cx::R15 - 8),
-        (13, cx::R15 - 16),
-        (12, cx::R15 - 24),
-        (7, cx::RBX + 0x20),
-        (6, cx::RBX + 0x18),
-        (5, cx::RBX + 0x10),
-        (3, cx::RBX),
+        (15, offset_of!(Context, r15)),
+        (14, offset_of!(Context, r14)),
+        (13, offset_of!(Context, r13)),
+        (12, offset_of!(Context, r12)),
+        (7, offset_of!(Context, rdi)),
+        (6, offset_of!(Context, rsi)),
+        (5, offset_of!(Context, rbp)),
+        (3, offset_of!(Context, rbx)),
     ];
     for (r, off) in regs {
         codes.push(code(at, UWOP_SAVE_NONVOL, r));
@@ -508,17 +521,17 @@ fn the_consolidation_frame_unwinds_to_the_target_context() {
         img.mem.put_u64(copy + off as u64, 0x1100 + r as u64);
     }
     for x in 6..16u64 {
-        img.mem.put_u64(copy + cx::XMM0 as u64 + 16 * x, 0x2200 + x);
-        img.mem.put_u64(copy + cx::XMM0 as u64 + 16 * x + 8, 0x3300 + x);
+        img.mem.put_u64(copy + XMM0 as u64 + 16 * x, 0x2200 + x);
+        img.mem.put_u64(copy + XMM0 as u64 + 16 * x + 8, 0x3300 + x);
     }
     img.mem.put_u64(sp + 0x4F8, BASE + 0x2345);
     img.mem.put_u64(sp + 0x4F8 + 0x18, STACK + 0x9000);
     // The PC: the return address of the callback's call, past the prologue.
     img.mem.put(BASE + 0x1040, &[0x48, 0x89, 0xDC]);
     let mut c = ctx_at(BASE + 0x1040, sp);
-    let u = virtual_unwind(&img.mem, UNW_FLAG_UHANDLER, BASE, c.rip(), f, &mut c, None).unwrap();
+    let u = virtual_unwind(&img.mem, UNW_FLAG_UHANDLER, BASE, c.rip, f, &mut c, None).unwrap();
     assert!(u.machine_frame);
-    assert_eq!((c.rip(), c.rsp()), (BASE + 0x2345, STACK + 0x9000));
+    assert_eq!((c.rip, c.rsp), (BASE + 0x2345, STACK + 0x9000));
     for (r, _) in regs {
         assert_eq!(c.reg(r as usize), 0x1100 + r as u64, "register {r}");
     }

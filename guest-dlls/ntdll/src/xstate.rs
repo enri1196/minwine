@@ -137,9 +137,9 @@ pub extern "system" fn RtlCopyContext(dst: u64, flags: u32, src: u64) -> u32 {
     let s = ptr::read_context(src);
     let mut d: Context = ptr::read_context(dst);
     // `CONTEXT_XSTATE` includes `CONTEXT_AMD64`, which must stay.
-    let take = flags & s.flags() & !(cx::XSTATE & !cx::AMD64);
+    let take = flags & s.context_flags & !(cx::XSTATE & !cx::AMD64);
     crate::except::copy_parts(&mut d, &s, take);
-    d.set_flags(d.flags() | take);
+    d.context_flags |= take;
     ptr::write_context(dst, &d);
     NtStatus::SUCCESS.to_raw()
 }

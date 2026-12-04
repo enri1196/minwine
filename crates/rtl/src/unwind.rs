@@ -15,9 +15,11 @@
 //! The frame checks (stack limits, alignment, progress, [`MAX_FRAMES`])
 //! are the dispatcher's, in [`crate::except`].
 
+use core::mem::size_of;
 use core::sync::atomic::{Ordering, fence};
 
-use nt_types::layout::{context as cx, inverted_function_table as ift};
+use nt_types::abi::Plain;
+use nt_types::layout::inverted_function_table as ift;
 
 /// Guest memory as the unwinder sees it: reads and writes that may fail.
 pub trait Memory {
@@ -95,101 +97,10 @@ pub fn write_u32<M: Memory + ?Sized>(m: &mut M, addr: u64, v: u32) -> Result<(),
 
 // ------------------------------------------------------------ CONTEXT
 
-/// An x64 `CONTEXT`, as the bytes Windows lays out (`nt_types::layout::context`).
-/// Its address is a valid `PCONTEXT` (ntdll passes it to handlers).
-#[derive(Clone, Copy)]
-#[repr(C, align(16))]
-pub struct Context {
-    pub bytes: [u8; cx::SIZE],
-}
-
-impl core::fmt::Debug for Context {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "Context {{ rip: {:#x}, rsp: {:#x} }}", self.rip(), self.rsp())
-    }
-}
-
-impl Default for Context {
-    fn default() -> Self {
-        Context { bytes: [0; cx::SIZE] }
-    }
-}
-
-impl Context {
-    pub fn u16_at(&self, off: usize) -> u16 {
-        u16::from_le_bytes([self.bytes[off], self.bytes[off + 1]])
-    }
-
-    pub fn set_u16_at(&mut self, off: usize, v: u16) {
-        self.bytes[off..off + 2].copy_from_slice(&v.to_le_bytes());
-    }
-
-    pub fn u32_at(&self, off: usize) -> u32 {
-        let mut b = [0u8; 4];
-        b.copy_from_slice(&self.bytes[off..off + 4]);
-        u32::from_le_bytes(b)
-    }
-
-    pub fn set_u32_at(&mut self, off: usize, v: u32) {
-        self.bytes[off..off + 4].copy_from_slice(&v.to_le_bytes());
-    }
-
-    pub fn u64_at(&self, off: usize) -> u64 {
-        let mut b = [0u8; 8];
-        b.copy_from_slice(&self.bytes[off..off + 8]);
-        u64::from_le_bytes(b)
-    }
-
-    pub fn set_u64_at(&mut self, off: usize, v: u64) {
-        self.bytes[off..off + 8].copy_from_slice(&v.to_le_bytes());
-    }
-
-    /// General register `n` in unwind-code order (RAX, RCX, RDX, RBX, RSP,
-    /// RBP, RSI, RDI, R8 to R15).
-    pub fn reg(&self, n: usize) -> u64 {
-        self.u64_at(cx::RAX + 8 * (n & 15))
-    }
-
-    pub fn set_reg(&mut self, n: usize, v: u64) {
-        self.set_u64_at(cx::RAX + 8 * (n & 15), v)
-    }
-
-    pub fn xmm(&self, n: usize) -> u128 {
-        let mut b = [0u8; 16];
-        let off = cx::XMM0 + 16 * (n & 15);
-        b.copy_from_slice(&self.bytes[off..off + 16]);
-        u128::from_le_bytes(b)
-    }
-
-    pub fn set_xmm(&mut self, n: usize, v: u128) {
-        let off = cx::XMM0 + 16 * (n & 15);
-        self.bytes[off..off + 16].copy_from_slice(&v.to_le_bytes());
-    }
-
-    pub fn rip(&self) -> u64 {
-        self.u64_at(cx::RIP)
-    }
-
-    pub fn set_rip(&mut self, v: u64) {
-        self.set_u64_at(cx::RIP, v)
-    }
-
-    pub fn rsp(&self) -> u64 {
-        self.reg(RSP)
-    }
-
-    pub fn set_rsp(&mut self, v: u64) {
-        self.set_reg(RSP, v)
-    }
-
-    pub fn flags(&self) -> u32 {
-        self.u32_at(cx::CONTEXT_FLAGS)
-    }
-
-    pub fn set_flags(&mut self, v: u32) {
-        self.set_u32_at(cx::CONTEXT_FLAGS, v)
-    }
-}
+/// An x64 `CONTEXT` ([`nt_types::abi::Context`]): a plain value the
+/// unwinder changes; its address is a valid `PCONTEXT` (ntdll passes it to
+/// handlers).
+pub use nt_types::abi::Context;
 
 pub const RAX: usize = 0;
 pub const RDX: usize = 2;
@@ -197,7 +108,12 @@ pub const RSP: usize = 4;
 
 /// Read a `CONTEXT` from memory.
 pub fn read_context<M: Memory + ?Sized>(m: &M, addr: u64, out: &mut Context) -> Result<(), Error> {
-    if m.read(addr, &mut out.bytes) { Ok(()) } else { Err(Error::Fault(addr)) }
+    let mut b = [0u8; size_of::<Context>()];
+    if !m.read(addr, &mut b) {
+        return Err(Error::Fault(addr));
+    }
+    *out = Context::read_from(&b).ok_or(Error::Fault(addr))?;
+    Ok(())
 }
 
 // ------------------------------------------------------------ function tables
@@ -397,7 +313,7 @@ struct Regs {
 
 impl Regs {
     fn of(c: &Context) -> Regs {
-        Regs { int: core::array::from_fn(|n| c.reg(n)), xmm: core::array::from_fn(|n| c.xmm(n)), rip: c.rip() }
+        Regs { int: core::array::from_fn(|n| c.reg(n)), xmm: core::array::from_fn(|n| c.xmm(n)), rip: c.rip }
     }
 
     fn store(&self, c: &mut Context) {
@@ -405,7 +321,7 @@ impl Regs {
             c.set_reg(n, self.int[n]);
             c.set_xmm(n, self.xmm[n]);
         }
-        c.set_rip(self.rip);
+        c.rip = self.rip;
     }
 
     fn pop<M: Memory + ?Sized>(&mut self, m: &M, reg: usize, ptrs: &mut Option<&mut Pointers>) -> Result<(), Error> {

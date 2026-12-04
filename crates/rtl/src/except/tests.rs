@@ -8,6 +8,10 @@ use std::vec::Vec;
 use crate::unwind::tests::{BASE, Img, Mem, STACK, STACK_SIZE, code, func};
 use crate::unwind::{UNW_FLAG_EHANDLER, UNW_FLAG_UHANDLER, search_table};
 
+/// `ExceptionFlags` and `ExceptionCode` in a record.
+const FLAGS: u64 = offset_of!(ExceptionRecord, exception_flags) as u64;
+const CODE: u64 = offset_of!(ExceptionRecord, exception_code) as u64;
+
 type Handler = Box<dyn for<'a> FnMut(&mut Mem, &mut HandlerCall<'a>) -> u32>;
 
 /// One recorded handler call: handler, frame, record flags, scope index.
@@ -54,7 +58,7 @@ impl Env for TestEnv {
     }
 
     fn call_handler(&mut self, mut call: HandlerCall<'_>) -> u32 {
-        let flags = self.mem.get_u32(call.record + er::FLAGS as u64);
+        let flags = self.mem.get_u32(call.record + FLAGS);
         self.calls.push(Call { handler: call.handler, frame: call.frame, flags, scope_index: call.dc.scope_index });
         let h = call.handler;
         let f = &mut self.handlers.iter_mut().find(|(a, _)| *a == h).expect("a known handler").1;
@@ -100,11 +104,9 @@ fn env() -> TestEnv {
     mem.put_u64(SP0 + 0x28, BASE + 0x1108);
     mem.put_u64(SP1 + 0x28, BASE + 0x1208);
     mem.put_u64(SP2 + 0x28, HOST);
-    let mut c = Context::default();
-    c.set_rip(BASE + 0x1008);
-    c.set_rsp(SP0);
-    mem.put(CONTEXT, &c.bytes);
-    mem.put_u32(RECORD + er::CODE as u64, 0xC000_0005);
+    let c = Context { rip: BASE + 0x1008, rsp: SP0, ..Context::default() };
+    mem.put_context(CONTEXT, &c);
+    mem.put_u32(RECORD + CODE, 0xC000_0005);
     TestEnv {
         mem,
         table: TABLE,
@@ -138,7 +140,7 @@ fn dispatch_calls_handlers_up_the_stack_until_one_continues() {
     e.handlers[0].1 = Box::new(move |_, c| {
         // The dispatcher context describes F1; its context record is the
         // walk, already unwound to F2.
-        s.set((c.dc.control_pc, c.dc.establisher_frame, c.walk.rip()));
+        s.set((c.dc.control_pc, c.dc.establisher_frame, c.walk.rip));
         assert_eq!(c.context, Some(CONTEXT));
         assert!(!c.unwinding);
         SEARCH
@@ -160,10 +162,8 @@ fn a_call_through_null_unwinds_as_a_leaf_to_its_caller() {
     // F1 called NULL: the fault's PC is 0, its return address at RSP.
     let mut e = with(env(), [disp::CONTINUE_EXECUTION, SEARCH, SEARCH]);
     e.mem.put_u64(SP0 - 8, BASE + 0x1008);
-    let mut c = Context::default();
-    c.set_rip(0);
-    c.set_rsp(SP0 - 8);
-    e.mem.put(CONTEXT, &c.bytes);
+    let c = Context { rip: 0, rsp: SP0 - 8, ..Context::default() };
+    e.mem.put_context(CONTEXT, &c);
     assert_eq!(dispatch(&mut e, RECORD, CONTEXT), Ok(Dispatched::Continue));
     assert_eq!(e.calls, [call(H1, SP0, 0)]);
     assert_eq!(leaf_or_outside(0x1234), Lookup::Leaf);
@@ -173,7 +173,7 @@ fn a_call_through_null_unwinds_as_a_leaf_to_its_caller() {
 #[test]
 fn continuing_a_noncontinuable_exception_or_a_bad_disposition_is_an_error() {
     let mut e = with(env(), [disp::CONTINUE_EXECUTION, SEARCH, SEARCH]);
-    e.mem.put_u32(RECORD + er::FLAGS as u64, er::NONCONTINUABLE);
+    e.mem.put_u32(RECORD + FLAGS, er::NONCONTINUABLE);
     assert_eq!(dispatch(&mut e, RECORD, CONTEXT), Err(NtStatus::NONCONTINUABLE_EXCEPTION));
     let mut e = with(env(), [7, SEARCH, SEARCH]);
     assert_eq!(dispatch(&mut e, RECORD, CONTEXT), Err(NtStatus::INVALID_DISPOSITION));
@@ -199,13 +199,13 @@ fn a_frame_outside_the_stack_ends_dispatch_with_stack_invalid() {
     e.limits = (SP0 + 8, STACK + STACK_SIZE as u64);
     assert_eq!(dispatch(&mut e, RECORD, CONTEXT), Ok(Dispatched::Unhandled));
     assert!(e.calls.is_empty());
-    assert_eq!(e.mem.get_u32(RECORD + er::FLAGS as u64), er::STACK_INVALID);
+    assert_eq!(e.mem.get_u32(RECORD + FLAGS), er::STACK_INVALID);
     // The stack's base ends the walk normally.
     let mut e = with(env(), [SEARCH; 3]);
     e.limits = (STACK, SP1);
     assert_eq!(dispatch(&mut e, RECORD, CONTEXT), Ok(Dispatched::Unhandled));
     assert_eq!(e.calls, [call(H1, SP0, 0)]);
-    assert_eq!(e.mem.get_u32(RECORD + er::FLAGS as u64), 0);
+    assert_eq!(e.mem.get_u32(RECORD + FLAGS), 0);
 }
 
 #[test]
@@ -227,10 +227,8 @@ fn a_stack_that_does_not_grow_ends_dispatch() {
     // F4's machine frame points RSP below the current frame.
     e.mem.put_u64(SP0, BASE + 0x1008);
     e.mem.put_u64(SP0 + 0x18, SP0 - 0x100);
-    let mut c = Context::default();
-    c.set_rip(BASE + 0x1308);
-    c.set_rsp(SP0);
-    e.mem.put(CONTEXT, &c.bytes);
+    let c = Context { rip: BASE + 0x1308, rsp: SP0, ..Context::default() };
+    e.mem.put_context(CONTEXT, &c);
     assert_eq!(dispatch(&mut e, RECORD, CONTEXT), Ok(Dispatched::Unhandled));
     assert!(e.calls.is_empty());
 }
@@ -242,18 +240,13 @@ fn an_endless_chain_of_leaves_stops_at_the_frame_limit() {
     for i in 0..(crate::unwind::MAX_FRAMES as u64 + 10) {
         e.mem.put_u64(SP0 + 8 * i, leaf);
     }
-    let mut c = Context::default();
-    c.set_rip(leaf);
-    c.set_rsp(SP0);
-    e.mem.put(CONTEXT, &c.bytes);
+    let c = Context { rip: leaf, rsp: SP0, ..Context::default() };
+    e.mem.put_context(CONTEXT, &c);
     assert_eq!(dispatch(&mut e, RECORD, CONTEXT), Ok(Dispatched::Unhandled));
 }
 
 fn start() -> Context {
-    let mut c = Context::default();
-    c.set_rip(BASE + 0x1008);
-    c.set_rsp(SP0);
-    c
+    Context { rip: BASE + 0x1008, rsp: SP0, ..Context::default() }
 }
 
 #[test]
@@ -263,7 +256,7 @@ fn unwind_calls_unwind_handlers_up_to_the_target() {
     let target = BASE + 0x1150;
     assert_eq!(unwind(&mut e, SP1, target, RECORD, 0x77, &mut ctx), Ok(()));
     assert_eq!(e.calls, [call(H1, SP0, er::UNWINDING), call(H2, SP1, er::UNWINDING | er::TARGET_UNWIND)]);
-    assert_eq!((ctx.rip(), ctx.rsp(), ctx.reg(0)), (target, SP1, 0x77));
+    assert_eq!((ctx.rip, ctx.rsp, ctx.reg(0)), (target, SP1, 0x77));
 }
 
 #[test]
@@ -296,10 +289,8 @@ fn a_collided_unwind_resumes_the_earlier_unwind() {
     let mut e = with(env(), [SEARCH; 3]);
     // The earlier unwind was at F2 (its in-frame context saved at SAVED)
     // with scope index 5 when H1's frame started this unwind.
-    let mut old = Context::default();
-    old.set_rip(BASE + 0x1108);
-    old.set_rsp(SP1);
-    e.mem.put(SAVED, &old.bytes);
+    let old = Context { rip: BASE + 0x1108, rsp: SP1, ..Context::default() };
+    e.mem.put_context(SAVED, &old);
     e.handlers[0].1 = Box::new(|_, c| {
         *c.dc = DispatcherContext {
             control_pc: BASE + 0x1108,
@@ -327,16 +318,16 @@ fn a_collided_unwind_resumes_the_earlier_unwind() {
             call(H3, SP2, u | er::TARGET_UNWIND),
         ]
     );
-    assert_eq!((ctx.rip(), ctx.rsp()), (BASE + 0x1250, SP2));
+    assert_eq!((ctx.rip, ctx.rsp), (BASE + 0x1250, SP2));
 }
 
 #[test]
 fn a_consolidating_unwind_keeps_the_handlers_rip() {
     let mut e = with(env(), [SEARCH; 3]);
-    e.mem.put_u32(RECORD + er::CODE as u64, NtStatus::UNWIND_CONSOLIDATE.to_raw());
+    e.mem.put_u32(RECORD + CODE, NtStatus::UNWIND_CONSOLIDATE.to_raw());
     let mut ctx = start();
     assert_eq!(unwind(&mut e, SP1, BASE + 0x1150, RECORD, 0, &mut ctx), Ok(()));
-    assert_eq!(ctx.rip(), BASE + 0x1108, "the target frame's own RIP");
+    assert_eq!(ctx.rip, BASE + 0x1108, "the target frame's own RIP");
 }
 
 // ------------------------------------------------------------ __C_specific_handler
@@ -413,8 +404,8 @@ fn scopes(table: &[[u32; 4]], pc: u32, flags: u32, target: u32) -> Scopes {
     for (i, w) in words.iter().enumerate() {
         s.mem.put_u64(DC + 8 * i as u64, *w);
     }
-    s.mem.put_u32(RECORD + er::CODE as u64, 0xC000_0094);
-    s.mem.put_u32(RECORD + er::FLAGS as u64, flags);
+    s.mem.put_u32(RECORD + CODE, 0xC000_0094);
+    s.mem.put_u32(RECORD + FLAGS, flags);
     s
 }
 

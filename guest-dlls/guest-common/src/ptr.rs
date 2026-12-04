@@ -269,9 +269,9 @@ macro_rules! pod {
     ($($t:ty),* $(,)?) => { $(
         // SAFETY: a primitive integer or float, or an `nt_types::abi` or
         // `crt::abi` `#[repr(C)]` struct whose fields are integers,
-        // `BuffPtr`s (a `u64`), arrays of integers, or structs of this
-        // list: every bit pattern of each field is valid, and its padding
-        // is part of no field.
+        // `BuffPtr`s (a `u64`), structs of this list, or arrays of these:
+        // every bit pattern of each field is valid, and its padding is part
+        // of no field.
         unsafe impl Pod for $t {}
     )* };
 }
@@ -321,6 +321,10 @@ pod!(
     // ntdll's small ABI (the step 7 audit's §D unit 5).
     nt_types::abi::RtlBitmap,
     nt_types::abi::ContextChunk,
+    // Exceptions (the step 7 audit's §D unit 7).
+    nt_types::abi::M128A,
+    nt_types::abi::XmmSaveArea32,
+    nt_types::abi::Context,
     // The CRT's public structures.
     crt::abi::Iobuf,
     crt::abi::Stat64,

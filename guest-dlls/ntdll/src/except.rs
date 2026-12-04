@@ -596,10 +596,10 @@ pub extern "system" fn NtRaiseException(record: u64, context: u64, first_chance:
 
 /// Unwind `c` from the function it is in to that function's caller.
 fn unwind_to_caller(c: &mut Context) -> bool {
-    match lookup(c.rip()) {
+    match lookup(c.rip) {
         Lookup::Function { image_base, entry, .. } => {
             let walk = Walk::new(0, 0);
-            unwind::virtual_unwind(&walk, UNW_FLAG_NHANDLER, image_base, c.rip(), entry, c, None).is_ok()
+            unwind::virtual_unwind(&walk, UNW_FLAG_NHANDLER, image_base, c.rip, entry, c, None).is_ok()
         }
         _ => false,
     }
@@ -616,7 +616,7 @@ pub extern "system" fn RtlRaiseException(record: u64) {
     if !unwind_to_caller(&mut c) {
         second_chance(record);
     }
-    write_u64(record + er::ADDRESS as u64, c.rip());
+    write_u64(record + er::ADDRESS as u64, c.rip);
     let context = addr_of(&mut c);
     if dispatch_exception(record, context) {
         RtlRestoreContext(context, 0)
@@ -662,17 +662,16 @@ const EFLAGS_FIXED: u32 = 0x202;
 /// Load `c`, after filling in the floating-point state if its flags lack
 /// it and sanitizing what `iretq` and `fxrstor` would refuse.
 fn restore(c: &mut Context) -> ! {
-    if c.flags() & cx::FLOATING_POINT != cx::FLOATING_POINT {
+    if c.context_flags & cx::FLOATING_POINT != cx::FLOATING_POINT {
         let mut now = Context::default();
         ptr::capture_context(&mut now);
-        c.bytes[cx::FLT_SAVE..cx::VECTOR_REGISTER].copy_from_slice(&now.bytes[cx::FLT_SAVE..cx::VECTOR_REGISTER]);
-        c.set_u32_at(cx::MX_CSR, now.u32_at(cx::MX_CSR));
+        c.flt_save = now.flt_save;
+        c.mx_csr = now.mx_csr;
     }
-    let eflags = c.u32_at(cx::EFLAGS) & EFLAGS_USER | EFLAGS_FIXED;
-    c.set_u32_at(cx::EFLAGS, eflags);
-    let mxcsr = c.u32_at(cx::MX_CSR) & 0xFFFF;
-    c.set_u32_at(cx::MX_CSR, mxcsr);
-    c.set_u32_at(cx::FLT_SAVE + nt_types::layout::xmm_save_area::MX_CSR, mxcsr);
+    c.eflags = c.eflags & EFLAGS_USER | EFLAGS_FIXED;
+    let mxcsr = c.mx_csr & 0xFFFF;
+    c.mx_csr = mxcsr;
+    c.flt_save.mx_csr = mxcsr;
     ptr::load_context(c)
 }
 
@@ -683,9 +682,9 @@ fn apply_jump_buffer(c: &mut Context, buf: u64) {
     for (reg, off) in regs.into_iter().chain((12..16).map(|r| (r, jb::R12 + 8 * (r - 12)))) {
         c.set_reg(reg, read_u64(buf + off as u64));
     }
-    c.set_rip(read_u64(buf + jb::RIP as u64));
-    c.set_u32_at(cx::MX_CSR, read_u32(buf + jb::MX_CSR as u64));
-    c.set_u16_at(cx::FLT_SAVE, ptr::read_u16(buf + jb::FP_CSR as u64));
+    c.rip = read_u64(buf + jb::RIP as u64);
+    c.mx_csr = read_u32(buf + jb::MX_CSR as u64);
+    c.flt_save.control_word = ptr::read_u16(buf + jb::FP_CSR as u64);
     for n in 6..16 {
         let at = buf + (jb::XMM6 + 16 * (n - 6)) as u64;
         c.set_xmm(n, read_u64(at) as u128 | (read_u64(at + 8) as u128) << 64);
@@ -709,7 +708,7 @@ pub extern "system" fn RtlRestoreContext(context: u64, record: u64) -> ! {
         } else if code == NtStatus::UNWIND_CONSOLIDATE.to_raw() {
             // In a frame that unwinds to the target (D168), not directly.
             let rip = ptr::consolidate(&c, record, info);
-            c.set_rip(rip);
+            c.rip = rip;
         }
     }
     restore(&mut c)
@@ -745,7 +744,7 @@ pub extern "system" fn RtlUnwindEx(frame: u64, target_ip: u64, record: u64, retv
         record
     } else {
         local[0] = NtStatus::UNWIND.to_raw() as u64;
-        local[er::ADDRESS / 8] = c.rip();
+        local[er::ADDRESS / 8] = c.rip;
         addr_of(&mut local)
     };
     let mut walk = Walk::new(record, 0);
@@ -1169,23 +1168,27 @@ fn is_current_thread(thread: u64) -> Result<bool, u32> {
     Ok(info[(th::basic_information::CLIENT_ID + 8) / 8] == me)
 }
 
-/// The parts of a `CONTEXT` each `CONTEXT_*` flag selects: (flag, ranges).
-const PARTS: [(u32, &[(usize, usize)]); 5] = [
-    (cx::CONTROL, &[(cx::SEG_CS, 2), (cx::SEG_SS, 2), (cx::EFLAGS, 4), (cx::RSP, 8), (cx::RIP, 8)]),
-    (cx::INTEGER, &[(cx::RAX, cx::RSP - cx::RAX), (cx::RBP, cx::RIP - cx::RBP)]),
-    (cx::SEGMENTS, &[(cx::SEG_DS, 8)]),
-    (cx::FLOATING_POINT, &[(cx::MX_CSR, 4), (cx::FLT_SAVE, cx::VECTOR_REGISTER - cx::FLT_SAVE)]),
-    (cx::DEBUG_REGISTERS, &[(cx::DR0, cx::DR7 + 8 - cx::DR0)]),
-];
-
-/// Copy the parts `flags` selects from `src` to `dst`.
+/// Copy the parts `flags` selects from `src` to `dst`: each `CONTEXT_*`
+/// flag's registers.
 pub(crate) fn copy_parts(dst: &mut Context, src: &Context, flags: u32) {
-    for (flag, ranges) in PARTS {
-        if flags & flag == flag {
-            for &(at, n) in ranges {
-                dst.bytes[at..at + n].copy_from_slice(&src.bytes[at..at + n]);
-            }
+    let has = |part: u32| flags & part == part;
+    if has(cx::CONTROL) {
+        (dst.seg_cs, dst.seg_ss, dst.eflags, dst.rsp, dst.rip) = (src.seg_cs, src.seg_ss, src.eflags, src.rsp, src.rip);
+    }
+    if has(cx::INTEGER) {
+        for n in (0..16).filter(|&n| n != unwind::RSP) {
+            dst.set_reg(n, src.reg(n));
         }
+    }
+    if has(cx::SEGMENTS) {
+        (dst.seg_ds, dst.seg_es, dst.seg_fs, dst.seg_gs) = (src.seg_ds, src.seg_es, src.seg_fs, src.seg_gs);
+    }
+    if has(cx::FLOATING_POINT) {
+        (dst.mx_csr, dst.flt_save) = (src.mx_csr, src.flt_save);
+    }
+    if has(cx::DEBUG_REGISTERS) {
+        (dst.dr0, dst.dr1, dst.dr2, dst.dr3) = (src.dr0, src.dr1, src.dr2, src.dr3);
+        (dst.dr6, dst.dr7) = (src.dr6, src.dr7);
     }
 }
 
@@ -1226,8 +1229,9 @@ pub extern "system" fn NtSetContextThread(thread: u64, context: u64) -> u32 {
         Err(s) => return s,
     }
     let given = ptr::read_context(context);
-    let flags = given.flags();
-    if flags & cx::DEBUG_REGISTERS == cx::DEBUG_REGISTERS && given.bytes[cx::DR0..cx::DR7 + 8].iter().any(|&b| b != 0) {
+    let flags = given.context_flags;
+    let debug = [given.dr0, given.dr1, given.dr2, given.dr3, given.dr6, given.dr7];
+    if flags & cx::DEBUG_REGISTERS == cx::DEBUG_REGISTERS && debug.iter().any(|&d| d != 0) {
         return NtStatus::NOT_SUPPORTED.to_raw();
     }
     let mut now = Context::default();
@@ -1237,7 +1241,7 @@ pub extern "system" fn NtSetContextThread(thread: u64, context: u64) -> u32 {
     }
     now.set_reg(unwind::RAX, 0);
     copy_parts(&mut now, &given, flags & !cx::DEBUG_REGISTERS);
-    now.set_flags(cx::FULL | cx::SEGMENTS);
+    now.context_flags = cx::FULL | cx::SEGMENTS;
     restore(&mut now)
 }
 
@@ -1245,21 +1249,23 @@ pub extern "system" fn NtSetContextThread(thread: u64, context: u64) -> u32 {
 /// PVOID InitialPc, PVOID InitialSp)`: a fresh user-mode context.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlInitializeContext(_process: u64, context: u64, parameter: u64, pc: u64, sp: u64) {
-    let mut c = Context::default();
-    c.set_flags(cx::FULL | cx::SEGMENTS);
-    c.set_reg(1, parameter);
-    c.set_rip(pc);
-    c.set_rsp(sp);
-    c.set_u32_at(cx::EFLAGS, EFLAGS_FIXED);
-    for (at, sel) in [(cx::SEG_CS, cx::USER_CS), (cx::SEG_SS, cx::USER_SS), (cx::SEG_DS, cx::USER_SS)] {
-        c.set_u16_at(at, sel);
-    }
-    c.set_u16_at(cx::SEG_ES, cx::USER_SS);
-    c.set_u16_at(cx::SEG_GS, cx::USER_SS);
-    c.set_u16_at(cx::SEG_FS, 0x53);
-    c.set_u32_at(cx::MX_CSR, cx::DEFAULT_MXCSR);
-    c.set_u32_at(cx::FLT_SAVE + nt_types::layout::xmm_save_area::MX_CSR, cx::DEFAULT_MXCSR);
-    c.set_u16_at(cx::FLT_SAVE, cx::DEFAULT_FPU_CW);
+    let mut c = Context {
+        context_flags: cx::FULL | cx::SEGMENTS,
+        rcx: parameter,
+        rip: pc,
+        rsp: sp,
+        eflags: EFLAGS_FIXED,
+        seg_cs: cx::USER_CS,
+        seg_ss: cx::USER_SS,
+        seg_ds: cx::USER_SS,
+        seg_es: cx::USER_SS,
+        seg_gs: cx::USER_SS,
+        seg_fs: 0x53,
+        mx_csr: cx::DEFAULT_MXCSR,
+        ..Context::default()
+    };
+    c.flt_save.mx_csr = cx::DEFAULT_MXCSR;
+    c.flt_save.control_word = cx::DEFAULT_FPU_CW;
     ptr::write_context(context, &c);
 }
 
@@ -1271,15 +1277,15 @@ fn walk_frames(start: &mut Context, skip: u32, out: &mut dyn FnMut(u64) -> bool)
     let stack_base = read_u64(ptr::teb() + teb::STACK_BASE as u64);
     let mut skip = skip;
     for _ in 0..unwind::MAX_FRAMES {
-        let rsp = start.rsp();
-        let ok = match lookup(start.rip()) {
+        let rsp = start.rsp;
+        let ok = match lookup(start.rip) {
             Lookup::Outside => false,
             Lookup::Leaf => {
                 let walk = Walk::new(0, 0);
                 match unwind::read_u64(&walk, rsp) {
                     Ok(rip) => {
-                        start.set_rip(rip);
-                        start.set_rsp(rsp + 8);
+                        start.rip = rip;
+                        start.rsp = rsp + 8;
                         true
                     }
                     Err(_) => false,
@@ -1287,12 +1293,12 @@ fn walk_frames(start: &mut Context, skip: u32, out: &mut dyn FnMut(u64) -> bool)
             }
             Lookup::Function { .. } => unwind_to_caller(start),
         };
-        if !ok || start.rsp() <= rsp || start.rsp() > stack_base || !(GUEST_START..GUEST_END).contains(&start.rip()) {
+        if !ok || start.rsp <= rsp || start.rsp > stack_base || !(GUEST_START..GUEST_END).contains(&start.rip) {
             return;
         }
         if skip > 0 {
             skip -= 1;
-        } else if !out(start.rip()) {
+        } else if !out(start.rip) {
             return;
         }
     }
