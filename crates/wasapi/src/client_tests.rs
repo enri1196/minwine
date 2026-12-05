@@ -580,6 +580,52 @@ fn the_state_round_trips_through_its_bytes() {
     assert_eq!(Client::decode(&s.encode()), s);
 }
 
+/// The state's bytes in the client object, every field distinct, against
+/// its layout written by hand: phase 0, the flag bits 1, channels 2,
+/// checkout 4, the position and epoch 8 and 16, the volumes 24, the held
+/// packet 56 to 72, the capture bits 80, zero to 88.
+#[test]
+fn the_state_has_its_layout_in_the_object() {
+    let c = Client {
+        phase: Phase::Running,
+        event_mode: true,
+        event_set: false,
+        invalidated: true,
+        dirty: false,
+        started: true,
+        checkout: 0x0A0B_0C0D,
+        channels: 6,
+        last_position: 0x0102_0304_0506_0708,
+        last_epoch: 0x1112_1314_1516_1718,
+        volumes: [0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0],
+        held: 21,
+        held_flags: 22,
+        held_position: 23,
+        held_qpc: 24,
+        empty_get: true,
+        delivered: false,
+        again: true,
+    };
+    let mut want = [0u8; 88];
+    want[0] = 2;
+    want[1] = 0b10101;
+    want[2..4].copy_from_slice(&6u16.to_le_bytes());
+    want[4..8].copy_from_slice(&0x0A0B_0C0Du32.to_le_bytes());
+    want[8..16].copy_from_slice(&0x0102_0304_0506_0708u64.to_le_bytes());
+    want[16..24].copy_from_slice(&0x1112_1314_1516_1718u64.to_le_bytes());
+    for (i, v) in c.volumes.iter().enumerate() {
+        want[24 + 4 * i..28 + 4 * i].copy_from_slice(&v.to_le_bytes());
+    }
+    want[56..60].copy_from_slice(&21u32.to_le_bytes());
+    want[60..64].copy_from_slice(&22u32.to_le_bytes());
+    want[64..72].copy_from_slice(&23u64.to_le_bytes());
+    want[72..80].copy_from_slice(&24u64.to_le_bytes());
+    want[80] = 0b101;
+    assert_eq!(client::STATE_SIZE, 88);
+    assert_eq!(c.encode(), want);
+    assert_eq!(Client::decode(&want), c);
+}
+
 #[test]
 fn stream_records_parse_at_the_abi_offsets() {
     let mut o = [0u8; stream::OPEN_SIZE];
