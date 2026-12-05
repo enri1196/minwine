@@ -21,7 +21,7 @@ use nt_types::NtStatus;
 use nt_types::abi::{
     ActCtxSectionKeyedData, ActivationContextAssemblyDetailedInformation, ActivationContextBasicInformation,
     ActivationContextCompatibilityInformation, ActivationContextDetailedInformation,
-    ActivationContextRunLevelInformation, ActivationContextStack, Peb, RtlActivationContextStackFrame, Teb,
+    ActivationContextRunLevelInformation, ActivationContextStack, Peb, Plain, RtlActivationContextStackFrame, Teb,
     UnicodeString, frame_flags,
 };
 
@@ -183,11 +183,11 @@ fn blob_at(addr: u64) -> Option<(u64, u64)> {
 fn copy_blob(data: u64) -> Result<(HeapCopy, u64), u32> {
     let mut head = [0u8; blob::HEADER];
     ptr::read_bytes_into(GuestPtr::new(data), &mut head);
-    let word = |at: usize| u32::from_le_bytes([head[at], head[at + 1], head[at + 2], head[at + 3]]);
-    if word(0) != blob::MAGIC || word(4) != blob::VERSION || word(12) as usize != blob::SECTIONS {
+    let head = blob::Header::read_from(&head).ok_or(STATUS_SXS_INVALID_ACTCTXDATA_FORMAT)?;
+    if head.magic != blob::MAGIC || head.version != blob::VERSION || head.sections as usize != blob::SECTIONS {
         return Err(STATUS_SXS_INVALID_ACTCTXDATA_FORMAT);
     }
-    let len = u64::from(word(8));
+    let len = u64::from(head.total);
     if len < blob::HEADER as u64 {
         return Err(STATUS_SXS_INVALID_ACTCTXDATA_FORMAT);
     }

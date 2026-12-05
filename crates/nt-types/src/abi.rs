@@ -52,11 +52,12 @@ mod win32;
 mod xinput;
 
 pub use actctx::{
-    ActCtxA, ActCtxSectionKeyedData, ActCtxSectionKeyedDataAssemblyMetadata, ActCtxW,
+    ActCtxA, ActCtxDataDllRedirection, ActCtxDataDllRedirectionPathSegment, ActCtxDataWindowClassRedirection,
+    ActCtxSectionKeyedData, ActCtxSectionKeyedDataAssemblyMetadata, ActCtxW,
     ActivationContextAssemblyDetailedInformation, ActivationContextBasicInformation,
     ActivationContextCompatibilityInformation, ActivationContextDetailedInformation,
-    ActivationContextRunLevelInformation, ActivationContextStack, PsAttribute, PsAttributeList,
-    RtlActivationContextStackFrame, frame_flags,
+    ActivationContextRunLevelInformation, ActivationContextStack, CompatibilityContextElement, PsAttribute,
+    PsAttributeList, RtlActivationContextStackFrame, frame_flags,
 };
 pub use commctrl::{
     DllVersionInfo, DllVersionInfo2, ImageInfo, InitCommonControlsEx, NmCustomDraw, NmMouse, NmRebar, NmRebarChevron,
