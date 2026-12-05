@@ -1,6 +1,7 @@
 //! Ordinary descriptor-relative host filesystem operations (D97).
 //! Host symlinks follow normal Linux semantics.
 
+use core::mem::offset_of;
 use std::ffi::CString;
 use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
@@ -290,24 +291,37 @@ pub fn list_dir(dir: BorrowedFd<'_>) -> io::Result<Vec<Vec<u8>>> {
         if n == 0 {
             return Ok(names);
         }
-        let mut off = 0usize;
-        // struct linux_dirent64 { u64 d_ino; i64 d_off; u16 d_reclen; u8 d_type; char d_name[]; }
-        while off + 19 <= n as usize {
-            let reclen = u16::from_le_bytes([buf[off + 16], buf[off + 17]]) as usize;
-            if reclen < 19 || off + reclen > n as usize {
-                return Err(io::Error::from_raw_os_error(EINVAL));
-            }
-            let raw = &buf[off + 19..off + reclen];
-            let name = &raw[..raw.iter().position(|&b| b == 0).unwrap_or(raw.len())];
+        let mut records = &buf[..n as usize];
+        while let Some((reclen, name)) = dirent64(records)? {
             if name != b"." && name != b".." {
                 if names.len() >= MAX_DIR_ENTRIES {
                     return Err(io::Error::from_raw_os_error(E2BIG));
                 }
                 names.push(name.to_vec());
             }
-            off += reclen;
+            records = &records[reclen..];
         }
     }
+}
+
+/// The `struct linux_dirent64` at the start of `b`, at the `libc` crate's
+/// `dirent64` offsets: its length (`d_reclen`) and its name (from `d_name`,
+/// up to its NUL). `None` when fewer bytes than a head are left (the end
+/// of getdents64's answer); `EINVAL` for a length shorter than the head or
+/// past `b`.
+fn dirent64(b: &[u8]) -> io::Result<Option<(usize, &[u8])>> {
+    const RECLEN: usize = offset_of!(libc::dirent64, d_reclen);
+    const NAME: usize = offset_of!(libc::dirent64, d_name);
+    const _: () = assert!(RECLEN == 16 && NAME == 19);
+    let Some(&[lo, hi]) = b.get(RECLEN..RECLEN + 2).filter(|_| b.len() >= NAME) else {
+        return Ok(None);
+    };
+    let reclen = usize::from(u16::from_ne_bytes([lo, hi]));
+    if reclen < NAME || reclen > b.len() {
+        return Err(io::Error::from_raw_os_error(EINVAL));
+    }
+    let raw = &b[NAME..reclen];
+    Ok(Some((reclen, &raw[..raw.iter().position(|&c| c == 0).unwrap_or(raw.len())])))
 }
 
 // ---------------------------------------------------------- M9 Task 17 (D302)
@@ -642,6 +656,22 @@ mod tests {
         names.sort();
         assert_eq!(names, vec![b"dir".to_vec(), b"new".to_vec()]);
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// `linux_dirent64` records: `d_reclen` at 16, the name from 19 up to
+    /// its NUL; a short tail ends the answer, a bad length is EINVAL.
+    #[test]
+    fn dirent64_records_are_bounded() {
+        let mut b = vec![0u8; 24];
+        b[16..18].copy_from_slice(&24u16.to_le_bytes());
+        b[19..21].copy_from_slice(b"ab");
+        let (len, name) = dirent64(&b).unwrap().unwrap();
+        assert_eq!((len, name), (24, &b"ab"[..]));
+        assert!(dirent64(&b[..18]).unwrap().is_none());
+        for bad in [18u16, 25] {
+            b[16..18].copy_from_slice(&bad.to_le_bytes());
+            assert_eq!(dirent64(&b).unwrap_err().raw_os_error(), Some(EINVAL), "{bad}");
+        }
     }
 
     fn pattern(n: usize) -> Vec<u8> {
