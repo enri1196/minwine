@@ -448,6 +448,50 @@ crate::abi_struct! {
     }
 }
 
+crate::abi_struct! {
+    #[layout(size = 24, no_padding, plain)]
+    /// `XFORM` (`wingdi.h`): six `FLOAT`s. Before: crates/runtime
+    /// `gdi_dc.rs` SetWorldTransform (`[f32; 6]` at `4 * k`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    pub struct XForm {
+        pub m11: f32 = 0,
+        pub m12: f32 = 4,
+        pub m21: f32 = 8,
+        pub m22: f32 = 12,
+        pub dx: f32 = 16,
+        pub dy: f32 = 20,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 4, no_padding, plain)]
+    /// `PALETTEENTRY` (`wingdi.h`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PaletteEntry {
+        pub red: u8 = 0,
+        pub green: u8 = 1,
+        pub blue: u8 = 2,
+        pub flags: u8 = 3,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// `LOGPALETTE` (`wingdi.h`): the header, then `palNumEntries`
+    /// entries from `palPalEntry` on (declared with one). Before:
+    /// crates/runtime `gdi_dc.rs` CreatePalette (`palNumEntries` at 2, the
+    /// entries from 4).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LogPalette {
+        pub version: u16 = 0,
+        pub num_entries: u16 = 2,
+        pub pal_entry: [PaletteEntry; 1] = 4,
+    }
+}
+
 /// All zero (`Default` is not derived for arrays past 32): the start of
 /// each structure the host fills.
 macro_rules! zeroed_default {

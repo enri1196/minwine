@@ -17,6 +17,7 @@ use gdi::rect::Rect;
 use gdi::region::Region;
 use guest_mem::{GuestMemoryExt, GuestPtr};
 use nt_layer::windows::Clip;
+use nt_types::abi::{self, PaintStruct};
 use nt_types::window::{self as op, PaintRecord};
 use platform::video::{Frame, SharedFrame};
 use std::collections::HashMap;
@@ -366,10 +367,10 @@ impl<H: Host> Runtime<H> {
                     }
                     h
                 };
-                let mut ps = [0u8; 72];
-                ps[..8].copy_from_slice(&hdc.to_le_bytes());
-                ps[12..28].copy_from_slice(&update.bounds().to_bytes());
-                self.mem.write(a[1], &ps).map_err(|_| BAD_POINTER)?;
+                let b = update.bounds();
+                let rc_paint = abi::Rect { left: b.left, top: b.top, right: b.right, bottom: b.bottom };
+                let ps = PaintStruct { hdc, rc_paint, ..PaintStruct::default() };
+                self.mem.write_pod(GuestPtr::new(a[1]), &ps).map_err(|_| BAD_POINTER)?;
                 let r = PaintRecord {
                     ncpaint: u64::from(frame),
                     erase: u64::from(erase),

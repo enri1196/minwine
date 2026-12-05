@@ -92,8 +92,8 @@ pub use file::{
 };
 pub use gdi::{
     DevModeA, DevModeW, DisplayDeviceA, DisplayDeviceW, EnumLogFontExA, EnumLogFontExW, Fixed, FontSignature, LogBrush,
-    LogFontA, LogFontW, Mat2, NewTextMetricA, NewTextMetricExA, NewTextMetricExW, NewTextMetricW, TextMetricA,
-    TextMetricW,
+    LogFontA, LogFontW, LogPalette, Mat2, NewTextMetricA, NewTextMetricExA, NewTextMetricExW, NewTextMetricW,
+    PaletteEntry, TextMetricA, TextMetricW, XForm,
 };
 pub use imm::{CandidateForm, CompositionForm, InputContext};
 pub use info::{
