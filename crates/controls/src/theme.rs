@@ -4,11 +4,15 @@
 //! DrawThemeParentBackground has the parent paint straight into the
 //! child's DC with its origin moved, so nothing here computes areas.
 
+use core::mem::size_of;
+
+use nt_types::abi::{BpAnimationParams, BpPaintParams};
+
 /// `sizeof(BP_ANIMATIONPARAMS)`: cbSize, dwFlags, style, dwDuration.
-pub const ANIMATION_PARAMS_SIZE: u32 = 16;
+pub const ANIMATION_PARAMS_SIZE: u32 = size_of::<BpAnimationParams>() as u32;
 /// `sizeof(BP_PAINTPARAMS)` on x64: cbSize, dwFlags, prcExclude,
 /// pBlendFunction.
-pub const PAINT_PARAMS_SIZE: u32 = 24;
+pub const PAINT_PARAMS_SIZE: u32 = size_of::<BpPaintParams>() as u32;
 
 /// A RECT.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
