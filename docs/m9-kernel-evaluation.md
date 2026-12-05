@@ -39,8 +39,8 @@ States:
 | 1 | All synchronous regular-file I/O through the reactor | `NtReadFile`/`NtWriteFile` on synchronous files | decided (D360) | reject (done) |
 | 2 | `RWF_NOWAIT` read on the calling thread | asynchronous regular-file reads that the page cache holds | decided (D392) | retain (done) |
 | 3 | `SINGLE_ISSUER`, `DEFER_TASKRUN`, `COOP_TASKRUN` | the reactor's ring | measured, synchronous path only (D360) | measure with `iocp-read` and `pipe-stream`, then decide |
-| 4 | One `io_uring_enter` per reactor pass | `Reactor::run`, `submit` and `wait` | open | measure |
-| 5 | Multishot poll | the reactor's wake poll and background watches | open | measure |
+| 4 | One `io_uring_enter` per reactor pass | `Reactor::run`, `submit` and `wait` | decided (D717) | retain (done) |
+| 5 | Multishot poll | the reactor's wake poll and background watches | decided (D717) | reject for the wake: an 8-byte ring read of the eventfd instead (done); watches unchanged |
 | 6 | Registered files | reactor reads and writes | measured (item 4) | reject |
 | 7 | Registered buffers | reactor reads and writes | measured (item 4) | reject |
 | 8 | Provided-buffer rings | reads of unknown length | open | reject for M9 (no call site) |
@@ -59,14 +59,14 @@ States:
 | 21 | Newer stable kernel APIs | — | open (not surveyed) | survey the official documentation |
 | 22 | The family path's cost (handed over by D272) | cross-process sync objects | open | measure if it matters |
 
-So far: 6 rows decided, 3 measured, 2 reasoned, 11 open.
+So far: 8 rows decided, 3 measured, 2 reasoned, 9 open.
 
 - Eight open rows can probably close with a cited reason and no prototype:
   8, 9, 10, 17, 18, 19, 20 and 22. Rows 19 and
   20 need the official kernel documentation. Row 22 first needs the user to
   say whether it matters.
-- Rows 4 and 5 need a measurement, and row 3 needs one on a workload where
-  the reactor is the bottleneck.
+- Row 3 needs a measurement on a workload where the reactor is the
+  bottleneck. Rows 4 and 5 were settled by D717 (2026-12-05).
 - Row 21 needs a survey of the documentation.
 
 ## Item 2: io_uring
@@ -117,7 +117,15 @@ for this on 2026-11-20.
   - Otherwise reject.
   - Then run the cancellation and teardown tests of Tasks 10 and 11.
 
-### 4. One `io_uring_enter` per reactor pass: measure
+### 4. One `io_uring_enter` per reactor pass: retained (D717)
+
+- **Decided (2026-12-05, the user, D717 item 1).** The loop's separate
+  submit goes; the wait submits what is queued, in one `io_uring_enter`.
+  Measured in `docs/m9-evidence/d717-reactor-timer-cost/`: on the 1 ms timer
+  loop, 3 to 2 `io_uring_enter` per iteration; on the pipe workload, 5.3 to
+  3.6. Timing is unchanged on this host.
+
+The draft before the decision:
 
 - **Call site.** Each pass of `Reactor::run` (`crates/runtime/src/io.rs`)
   drains every queued command into the ring. `submit` then hands the entries
@@ -133,7 +141,15 @@ for this on 2026-11-20.
   Next to item 4's evidence (a ring operation is about 200 ns of a 2,800 ns
   overlapped read), it is likely below the noise. If so, reject.
 
-### 5. Multishot poll: measure
+### 5. Multishot poll: rejected for the wake (D717)
+
+- **Decided (2026-12-05, the user, D717 item 4).** The wake is an 8-byte
+  `IORING_OP_READ` of a blocking eventfd: it removes the `read` after each
+  wake (1 call per wake), which multishot poll would not. Measured: 4.1 to
+  3.1 calls per 1 ms timer iteration on the reactor. The background watches
+  (D298) keep their one-shot polls; they were not measured.
+
+The draft before the decision:
 
 - **Availability.** `IORING_POLL_ADD_MULTI` is in the 6.8 UAPI headers.
 - **Call site.**

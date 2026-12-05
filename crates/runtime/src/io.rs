@@ -847,7 +847,7 @@ impl Loop {
         self.note_sizes();
     }
 
-    /// Room for one more operation, keeping a slot for the wake poll and
+    /// Room for one more operation, keeping a slot for the wake read and
     /// the timers' slots (D716).
     fn room(&self) -> bool {
         self.ring.in_flight() + 1 + TIMER_SLOTS < self.ring.capacity()
@@ -1571,7 +1571,7 @@ impl Loop {
             .map(|(i, target)| (user_data(KIND_POLL_REMOVE, (1 << 55) | i as u64), target))
             .collect();
         let deadline = Instant::now() + WIND_DOWN;
-        // Until everything in the ring has completed (the wake poll too), so
+        // Until everything in the ring has completed (the wake read too), so
         // nothing is left for the ring to leak, or the bound passes. The
         // cancels go in as completions make room.
         while self.ring.in_flight() > 0 && Instant::now() < deadline {

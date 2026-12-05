@@ -15,7 +15,8 @@ matches the timerfd thread it replaced in lateness and costs less than it:
    `submit_with_args` with a timeout.
    - A refused submission (`EBUSY`, `EAGAIN`: the kernel wants completions
      reaped first) is handled as the old submit handled it: reap, then
-     retry, bounded.
+     retry, bounded. When the reap finds completions, the pass handles them
+     first and the queued entries go in with the next pass.
    - Entries the kernel did not take stay queued for the next pass.
    - The overflow check and the test fault injection stay.
    - This settles Task 44 row 4 for every pass, not only for timers.
@@ -31,13 +32,17 @@ matches the timerfd thread it replaced in lateness and costs less than it:
    armed deadline in an atomic, which holds "none" when nothing is armed.
    - It stores "none" when it takes an expiry, before the pass takes the
      NT-layer lock. It publishes the new deadline after arming.
-   - A set of a timer that is not a family timer first changes the NT
-     layer, then compares its new deadline with the published one for its
-     clock.
-     - At or after the published deadline: no wake. The armed timeout fires
-       first, and its pass sees the new deadline.
-     - Earlier, or nothing armed: it asks for a pass, as D716 says.
-   - Family timers (D277) and host timer sinks (D254) always ask.
+   - A set in a process that holds no family timer first changes the NT
+     layer. Under the same lock acquisition, it reads the NT layer's
+     earliest deadline on each clock, and compares each with that clock's
+     published deadline. This covers the new timer's own deadline, and
+     needs no change to what the NT layer's set returns.
+     - All at or after the published deadlines: no wake. The armed timeout
+       fires first, and its pass sees the new deadline.
+     - One earlier, or nothing armed on its clock: it asks for a pass, as
+       D716 says.
+   - A process with family timers (D277) always asks, as do host timer
+     sinks (D254) and the start of family timers.
    - Why no wake is lost:
      - If the set changed the NT layer before the pass took the lock, the
        pass sees the new deadline.
@@ -55,13 +60,14 @@ matches the timerfd thread it replaced in lateness and costs less than it:
    - The read empties the counter in the kernel and completes once per burst
      of writes. It is pushed again with the next submission. READ is already
      required.
-   - If the kernel answers it with `-EAGAIN` instead of waiting, for example
-     because the eventfd is nonblocking, then either:
-     - the eventfd is created blocking for this use (its writers add 1, so
-       they can never fill the counter); or
-     - the reactor uses a multishot `POLL_ADD` (`IORING_POLL_ADD_MULTI`)
-       instead, re-armed when a completion lacks `IORING_CQE_F_MORE`, and
-       keeps the drain.
+   - The kernel answers a ring read of a nonblocking eventfd with
+     `-EAGAIN` instead of waiting. So the reactor's eventfd is created
+     blocking. Its writers add 1, so they can never fill the counter and
+     never block.
+   - A wake read that fails other than with `-EINTR` fails the reactor
+     rather than looping.
+   - The other way out, a multishot `POLL_ADD` (`IORING_POLL_ADD_MULTI`)
+     that keeps the drain, was not needed.
    - Task 44 row 5 named multishot poll. The read was preferred because it
      removes a system call, where multishot only removes the re-arm.
 
@@ -72,6 +78,8 @@ matches the timerfd thread it replaced in lateness and costs less than it:
 - a cancel, or a set with a later deadline: none.
 
 Both designs also make the futex wake of the guest. The evidence below
-replaces these estimates with counts.
+replaces these estimates with counts. The counts confirmed them on the
+1 ms timer loop: 3.1 calls per set and expiry on the reactor, against 9.0
+on the timerfd thread (`docs/m9-evidence/d717-reactor-timer-cost/`).
 
 **Evidence.** `docs/m9-evidence/d717-reactor-timer-cost/`.
