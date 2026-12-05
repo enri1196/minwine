@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-11
 - **Milestone:** M9
-- **Amended by:** D282, D284, D289, D361, D392
+- **Amended by:** D282, D284, D289, D361, D392, D697
 - **Superseded by:** —
 
 Each process gets one io_uring ring of 256 submission entries, owned by one
