@@ -5,7 +5,6 @@ use crt::cxxeh::{self, Image};
 use guest_common::field;
 use guest_common::ptr::{GuestPtr, addr_of, read_u32};
 use nt_types::abi::{DispatcherContext, ExceptionRecord};
-use nt_types::layout::exception_record as er;
 
 use vcruntime_eh::eh::{Guest, bad, handle};
 use vcruntime_eh::{FAST_FAIL_FATAL_APP_EXIT, fast_fail};
@@ -35,7 +34,7 @@ pub extern "system" fn _CxxThrowException(object: u64, info: u64) -> ! {
     }
     let mut r = ExceptionRecord {
         exception_code: cxxeh::CXX_CODE,
-        exception_flags: er::NONCONTINUABLE,
+        exception_flags: ExceptionRecord::NONCONTINUABLE,
         number_parameters: cxxeh::CXX_PARAMETERS,
         ..ExceptionRecord::default()
     };

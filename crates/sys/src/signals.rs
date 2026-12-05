@@ -9,7 +9,7 @@
 //! through a NULL pointer, `guest_rip`), and it is not already delivering
 //! one. Then the handler writes the exception frame on the guest stack
 //! (`CONTEXT`, `EXCEPTION_RECORD`, machine frame:
-//! `nt_types::layout::exception_frame`) and returns through
+//! `nt_types::abi::ExceptionFrame`, D698) and returns through
 //! `sigreturn` to the dispatcher with RSP at the frame. Guest handlers
 //! never run on the alternate stack.
 //!
@@ -38,11 +38,11 @@ use std::cell::Cell;
 use std::io;
 use std::marker::PhantomData;
 
+use core::mem::{offset_of, size_of};
+
 use nt_types::NtStatus;
-use nt_types::layout::{
-    GUEST_END, GUEST_START, context as cx, exception_frame as ef, exception_record as er, machine_frame as mf,
-    xmm_save_area as xsa,
-};
+use nt_types::abi::{Context, ExceptionFrame, ExceptionRecord, MachineFrame, Plain, XmmSaveArea32};
+use nt_types::layout::{GUEST_END, GUEST_START};
 
 use crate::mm::HostStack;
 
@@ -135,9 +135,8 @@ const PF_INSTR: u64 = 0x10;
 const FP_SW_MAGIC: usize = 464;
 const FP_XSTATE_MAGIC1: u32 = 0x4650_5853;
 const XSAVE_XSTATE_BV: usize = 512;
-/// What the guest sees of the FXSAVE image: Windows' `XMM_SAVE_AREA32`
-/// keeps the rest reserved.
-const FLT_SAVE_USED: usize = xsa::XMM_REGISTERS + 16 * 16;
+/// The FXSAVE image (`XMM_SAVE_AREA32`'s layout).
+const FXSAVE_SIZE: usize = size_of::<XmmSaveArea32>();
 
 /// glibc's `struct sigaction` on x86-64.
 #[repr(C)]
@@ -539,58 +538,61 @@ fn put32(b: &mut [u8], at: usize, v: u32) {
     b[at..at + 4].copy_from_slice(&v.to_le_bytes());
 }
 
-fn put64(b: &mut [u8], at: usize, v: u64) {
-    b[at..at + 8].copy_from_slice(&v.to_le_bytes());
-}
-
-/// The exception frame (D76, `docs/abi.md`) for `e`, given the faulting
-/// registers and the FXSAVE image, if any.
-fn build_frame(e: &Exception, g: &[u64; reg::COUNT], fx: Option<&[u8; xsa::SIZE]>) -> [u8; ef::SIZE] {
-    let mut f = [0u8; ef::SIZE];
-    let c = &mut f[ef::CONTEXT..ef::CONTEXT + cx::SIZE];
-    put32(c, cx::CONTEXT_FLAGS, cx::ALL);
-    put16(c, cx::SEG_CS, cx::USER_CS);
-    for at in [cx::SEG_DS, cx::SEG_ES, cx::SEG_GS, cx::SEG_SS] {
-        put16(c, at, cx::USER_SS);
-    }
-    put16(c, cx::SEG_FS, 0x53);
+/// The exception frame (D76, D698, `docs/abi.md`) for `e`, given the
+/// faulting registers and the FXSAVE image, if any. Every byte no field
+/// below sets is zero: the frame is written whole.
+fn build_frame(e: &Exception, g: &[u64; reg::COUNT], fx: Option<&[u8; FXSAVE_SIZE]>) -> ExceptionFrame {
+    let mut c = Context {
+        context_flags: Context::ALL,
+        seg_cs: Context::USER_CS,
+        seg_ds: Context::USER_SS,
+        seg_es: Context::USER_SS,
+        seg_fs: 0x53,
+        seg_gs: Context::USER_SS,
+        seg_ss: Context::USER_SS,
+        ..Context::default()
+    };
     let mut eflags = g[reg::EFL] as u32;
     if e.clear_tf {
-        eflags &= !cx::EFLAGS_TF;
+        eflags &= !Context::EFLAGS_TF;
     }
-    put32(c, cx::EFLAGS, eflags);
+    c.eflags = eflags;
     // The general registers in Win64 order, which is the encoding's.
     for (n, r) in GPR.into_iter().enumerate() {
-        put64(c, cx::RAX + 8 * n, g[r]);
+        c.set_reg(n, g[r]);
     }
-    put64(c, cx::RIP, e.address);
-    match fx {
-        Some(fx) => {
-            c[cx::FLT_SAVE..cx::FLT_SAVE + FLT_SAVE_USED].copy_from_slice(&fx[..FLT_SAVE_USED]);
-            c[cx::MX_CSR..cx::MX_CSR + 4].copy_from_slice(&fx[xsa::MX_CSR..xsa::MX_CSR + 4]);
+    c.rip = e.address;
+    match fx.and_then(|fx| XmmSaveArea32::read_from(fx)) {
+        Some(save) => {
+            // What the guest sees of the FXSAVE image: Windows'
+            // `XMM_SAVE_AREA32` keeps the rest (Linux's software area)
+            // reserved.
+            c.flt_save = XmmSaveArea32 { reserved4: [0; 96], ..save };
+            c.mx_csr = save.mx_csr;
         }
         None => {
-            put32(c, cx::MX_CSR, cx::DEFAULT_MXCSR);
-            put16(c, cx::FLT_SAVE + xsa::CONTROL_WORD, cx::DEFAULT_FPU_CW);
-            put32(c, cx::FLT_SAVE + xsa::MX_CSR, cx::DEFAULT_MXCSR);
+            c.mx_csr = Context::DEFAULT_MXCSR;
+            c.flt_save.control_word = Context::DEFAULT_FPU_CW;
+            c.flt_save.mx_csr = Context::DEFAULT_MXCSR;
         }
     }
 
-    let r = &mut f[ef::RECORD..ef::RECORD + er::SIZE];
-    put32(r, er::CODE, e.code);
-    put64(r, er::ADDRESS, e.address);
-    put32(r, er::NUMBER_PARAMETERS, e.nparams);
-    put64(r, er::INFORMATION, e.params[0]);
-    put64(r, er::INFORMATION + 8, e.params[1]);
-    put64(r, er::INFORMATION + 16, e.params[2]);
+    let mut record = ExceptionRecord {
+        exception_code: e.code,
+        exception_address: e.address,
+        number_parameters: e.nparams,
+        ..ExceptionRecord::default()
+    };
+    record.exception_information[..3].copy_from_slice(&e.params);
 
-    let m = &mut f[ef::MACHINE_FRAME..ef::MACHINE_FRAME + mf::SIZE];
-    put64(m, mf::RIP, e.address);
-    put64(m, mf::SEG_CS, cx::USER_CS as u64);
-    put64(m, mf::EFLAGS, eflags as u64);
-    put64(m, mf::RSP, g[reg::RSP]);
-    put64(m, mf::SEG_SS, cx::USER_SS as u64);
-    f
+    let machine_frame = MachineFrame {
+        rip: e.address,
+        seg_cs: Context::USER_CS as u64,
+        eflags: eflags as u64,
+        rsp: g[reg::RSP],
+        seg_ss: Context::USER_SS as u64,
+    };
+    ExceptionFrame { context: c, record, machine_frame, ..ExceptionFrame::default() }
 }
 
 /// Is a fault at `rip` the guest's by where it happened? RIP in the guest
@@ -607,7 +609,7 @@ fn guest_rip(sig: i32, rip: u64, addr: u64) -> bool {
 /// Where the frame goes below `rsp`: 16-byte aligned, inside the guest
 /// range.
 fn frame_address(rsp: u64) -> Option<u64> {
-    let at = rsp.checked_sub(ef::SIZE as u64)? & !15;
+    let at = rsp.checked_sub(size_of::<ExceptionFrame>() as u64)? & !15;
     (at >= GUEST_START && rsp <= GUEST_END).then_some(at)
 }
 
@@ -697,13 +699,14 @@ extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::ff
     } else {
         // SAFETY: a non-null fpstate is the kernel's 512-byte FXSAVE image
         // in this live signal frame, as also used to build the guest CONTEXT.
-        Some(unsafe { &*fpstate.cast::<[u8; xsa::SIZE]>() })
+        Some(unsafe { &*fpstate.cast::<[u8; FXSAVE_SIZE]>() })
     };
     if sig == SIGFPE
         && g[reg::TRAPNO] == 19
         && let Some(fx) = fx
     {
-        let mxcsr = u32::from_le_bytes(fx[xsa::MX_CSR..xsa::MX_CSR + 4].try_into().expect("FXSAVE MXCSR field"));
+        let at = offset_of!(XmmSaveArea32, mx_csr);
+        let mxcsr = u32::from_le_bytes(fx[at..at + 4].try_into().expect("FXSAVE MXCSR field"));
         if let Some(status) = simd_exception(mxcsr) {
             e.code = status.to_raw();
         }
@@ -716,11 +719,12 @@ extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::ff
     if at < guard_hi && rsp > guard_lo {
         fatal(sig, overflow, rip, addr, b"stack overflow");
     }
-    let frame = build_frame(&e, &g, fx);
+    let mut frame = [0u8; size_of::<ExceptionFrame>()];
+    build_frame(&e, &g, fx).write_to(&mut frame);
     // SAFETY: `at..at + SIZE` lies in the guest range, below the guest RSP
     // and above the guard page; if it is not writable, the fault is a nested
     // one and fatal. No host data lives there.
-    unsafe { core::ptr::copy_nonoverlapping(frame.as_ptr(), at as *mut u8, ef::SIZE) };
+    unsafe { core::ptr::copy_nonoverlapping(frame.as_ptr(), at as *mut u8, frame.len()) };
 
     // Resume in the dispatcher, with a clean floating-point environment.
     let gregs = uc.wrapping_add(UC_GREGS).cast::<u64>();
@@ -731,13 +735,13 @@ extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::ff
     };
     set(reg::RIP, dispatcher);
     set(reg::RSP, at);
-    set(reg::EFL, g[reg::EFL] & !u64::from(cx::EFLAGS_TF | cx::EFLAGS_DF));
+    set(reg::EFL, g[reg::EFL] & !u64::from(Context::EFLAGS_TF | Context::EFLAGS_DF));
     if !fpstate.is_null() {
         // SAFETY: the FXSAVE image is writable kernel signal-frame memory
         // that `sigreturn` restores from.
-        let fx = unsafe { &mut *fpstate.cast::<[u8; xsa::SIZE]>() };
-        put16(fx, xsa::CONTROL_WORD, cx::DEFAULT_FPU_CW);
-        put32(fx, xsa::MX_CSR, cx::DEFAULT_MXCSR);
+        let fx = unsafe { &mut *fpstate.cast::<[u8; FXSAVE_SIZE]>() };
+        put16(fx, offset_of!(XmmSaveArea32, control_word), Context::DEFAULT_FPU_CW);
+        put32(fx, offset_of!(XmmSaveArea32, mx_csr), Context::DEFAULT_MXCSR);
         if read64(fpstate, FP_SW_MAGIC) as u32 == FP_XSTATE_MAGIC1 {
             // An XSAVE header follows: make XRSTOR load the x87 and SSE
             // state just written rather than their init state.

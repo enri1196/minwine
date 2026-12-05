@@ -173,7 +173,7 @@ fn a_call_through_null_unwinds_as_a_leaf_to_its_caller() {
 #[test]
 fn continuing_a_noncontinuable_exception_or_a_bad_disposition_is_an_error() {
     let mut e = with(env(), [disp::CONTINUE_EXECUTION, SEARCH, SEARCH]);
-    e.mem.put_u32(RECORD + FLAGS, er::NONCONTINUABLE);
+    e.mem.put_u32(RECORD + FLAGS, ExceptionRecord::NONCONTINUABLE);
     assert_eq!(dispatch(&mut e, RECORD, CONTEXT), Err(NtStatus::NONCONTINUABLE_EXCEPTION));
     let mut e = with(env(), [7, SEARCH, SEARCH]);
     assert_eq!(dispatch(&mut e, RECORD, CONTEXT), Err(NtStatus::INVALID_DISPOSITION));
@@ -190,7 +190,7 @@ fn a_nested_exception_flags_frames_up_to_the_nested_frame() {
         disp::NESTED_EXCEPTION
     });
     assert_eq!(dispatch(&mut e, RECORD, CONTEXT), Ok(Dispatched::Unhandled));
-    assert_eq!(e.calls, [call(H1, SP0, 0), call(H2, SP1, er::NESTED_CALL), call(H3, SP2, 0)]);
+    assert_eq!(e.calls, [call(H1, SP0, 0), call(H2, SP1, ExceptionRecord::NESTED_CALL), call(H3, SP2, 0)]);
 }
 
 #[test]
@@ -199,7 +199,7 @@ fn a_frame_outside_the_stack_ends_dispatch_with_stack_invalid() {
     e.limits = (SP0 + 8, STACK + STACK_SIZE as u64);
     assert_eq!(dispatch(&mut e, RECORD, CONTEXT), Ok(Dispatched::Unhandled));
     assert!(e.calls.is_empty());
-    assert_eq!(e.mem.get_u32(RECORD + FLAGS), er::STACK_INVALID);
+    assert_eq!(e.mem.get_u32(RECORD + FLAGS), ExceptionRecord::STACK_INVALID);
     // The stack's base ends the walk normally.
     let mut e = with(env(), [SEARCH; 3]);
     e.limits = (STACK, SP1);
@@ -255,7 +255,13 @@ fn unwind_calls_unwind_handlers_up_to_the_target() {
     let mut ctx = start();
     let target = BASE + 0x1150;
     assert_eq!(unwind(&mut e, SP1, target, RECORD, 0x77, &mut ctx), Ok(()));
-    assert_eq!(e.calls, [call(H1, SP0, er::UNWINDING), call(H2, SP1, er::UNWINDING | er::TARGET_UNWIND)]);
+    assert_eq!(
+        e.calls,
+        [
+            call(H1, SP0, ExceptionRecord::UNWINDING),
+            call(H2, SP1, ExceptionRecord::UNWINDING | ExceptionRecord::TARGET_UNWIND)
+        ]
+    );
     assert_eq!((ctx.rip, ctx.rsp, ctx.reg(0)), (target, SP1, 0x77));
 }
 
@@ -263,12 +269,12 @@ fn unwind_calls_unwind_handlers_up_to_the_target() {
 fn an_exit_unwind_or_a_missing_target_cannot_cross_host_code() {
     let mut e = with(env(), [SEARCH; 3]);
     assert_eq!(unwind(&mut e, 0, 0, RECORD, 0, &mut start()), Err(NtStatus::INVALID_UNWIND_TARGET));
-    let all = er::UNWINDING | er::EXIT_UNWIND;
+    let all = ExceptionRecord::UNWINDING | ExceptionRecord::EXIT_UNWIND;
     assert_eq!(e.calls, [call(H1, SP0, all), call(H2, SP1, all), call(H3, SP2, all)]);
     // A target between frames is passed without being reached.
     let mut e = with(env(), [SEARCH; 3]);
     assert_eq!(unwind(&mut e, SP0 + 8, 0, RECORD, 0, &mut start()), Err(NtStatus::INVALID_UNWIND_TARGET));
-    assert_eq!(e.calls, [call(H1, SP0, er::UNWINDING)]);
+    assert_eq!(e.calls, [call(H1, SP0, ExceptionRecord::UNWINDING)]);
 }
 
 #[test]
@@ -309,13 +315,13 @@ fn a_collided_unwind_resumes_the_earlier_unwind() {
     });
     let mut ctx = start();
     assert_eq!(unwind(&mut e, SP2, BASE + 0x1250, RECORD, 1, &mut ctx), Ok(()));
-    let u = er::UNWINDING;
+    let u = ExceptionRecord::UNWINDING;
     assert_eq!(
         e.calls,
         [
             call(H1, SP0, u),
-            Call { handler: H2, frame: SP1, flags: u | er::COLLIDED_UNWIND, scope_index: 5 },
-            call(H3, SP2, u | er::TARGET_UNWIND),
+            Call { handler: H2, frame: SP1, flags: u | ExceptionRecord::COLLIDED_UNWIND, scope_index: 5 },
+            call(H3, SP2, u | ExceptionRecord::TARGET_UNWIND),
         ]
     );
     assert_eq!((ctx.rip, ctx.rsp), (BASE + 0x1250, SP2));
@@ -443,16 +449,16 @@ fn a_filter_can_continue_execution_and_handler_one_needs_no_filter() {
 #[test]
 fn unwinding_runs_the_finally_blocks_left() {
     let table = [[0x100, 0x200, 0x400, 0], [0x100, 0x210, 0x500, 0x220], [0x80, 0x300, 0x480, 0]];
-    let mut s = scopes(&table, 0x150, er::UNWINDING, 0x1000);
+    let mut s = scopes(&table, 0x150, ExceptionRecord::UNWINDING, 0x1000);
     assert_eq!(run(&mut s), disp::CONTINUE_SEARCH);
     assert_eq!(s.log, [('t', BASE + 0x400), ('t', BASE + 0x480)]);
     assert_eq!(s.mem.get_u32(DC + 0x48), 3, "the scope index passes each handler run");
     // The target unwind to the inner __except stops there.
-    let mut s = scopes(&table, 0x150, er::UNWINDING | er::TARGET_UNWIND, 0x220);
+    let mut s = scopes(&table, 0x150, ExceptionRecord::UNWINDING | ExceptionRecord::TARGET_UNWIND, 0x220);
     run(&mut s);
     assert_eq!(s.log, [('t', BASE + 0x400)]);
     // A collided unwind resumes after the scope index.
-    let mut s = scopes(&table, 0x150, er::UNWINDING | er::COLLIDED_UNWIND, 0x1000);
+    let mut s = scopes(&table, 0x150, ExceptionRecord::UNWINDING | ExceptionRecord::COLLIDED_UNWIND, 0x1000);
     s.mem.put_u32(DC + 0x48, 1);
     run(&mut s);
     assert_eq!(s.log, [('t', BASE + 0x480)]);
@@ -465,7 +471,7 @@ fn a_malformed_scope_table_continues_the_search() {
     assert_eq!(run(&mut s), disp::CONTINUE_SEARCH);
     assert_eq!(s.unwound, None);
     // A count past the end of the image.
-    let mut s = scopes(&[[0x100, 0x200, 0x400, 0]], 0x150, er::UNWINDING, 0);
+    let mut s = scopes(&[[0x100, 0x200, 0x400, 0]], 0x150, ExceptionRecord::UNWINDING, 0);
     s.mem.put_u32(SCOPES, 0x1000);
     s.mem.put_u32(SCOPES + 4 + 16, 0);
     assert_eq!(run(&mut s), disp::CONTINUE_SEARCH);

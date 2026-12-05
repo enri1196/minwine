@@ -15,10 +15,10 @@
 //! The frame checks (stack limits, alignment, progress, [`MAX_FRAMES`])
 //! are the dispatcher's, in [`crate::except`].
 
-use core::mem::size_of;
+use core::mem::{offset_of, size_of};
 use core::sync::atomic::{Ordering, fence};
 
-use nt_types::abi::Plain;
+use nt_types::abi::{MachineFrame, Plain};
 use nt_types::layout::inverted_function_table as ift;
 
 /// Guest memory as the unwinder sees it: reads and writes that may fail.
@@ -450,9 +450,10 @@ pub fn virtual_unwind<M: Memory + ?Sized>(
                     if i + size != count || flags & UNW_FLAG_CHAININFO != 0 || op_info > 1 {
                         return Err(Error::Opcode(op));
                     }
+                    // The MACHINE_FRAME, past an error code if `op_info`.
                     let at = r.int[RSP].wrapping_add(op_info as u64 * 8);
-                    r.rip = read_u64(m, at)?;
-                    r.int[RSP] = read_u64(m, at.wrapping_add(0x18))?;
+                    r.rip = read_u64(m, at.wrapping_add(offset_of!(MachineFrame, rip) as u64))?;
+                    r.int[RSP] = read_u64(m, at.wrapping_add(offset_of!(MachineFrame, rsp) as u64))?;
                     out.machine_frame = true;
                 }
                 _ => {} // UWOP_EPILOG: describes epilogs, nothing to undo

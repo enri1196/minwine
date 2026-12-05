@@ -3,22 +3,25 @@
 //! `CONTEXT` the dispatcher, the unwinder and the context calls copy, the
 //! `EXCEPTION_RECORD` and `DISPATCHER_CONTEXT` handlers get, the
 //! `_JUMP_BUFFER` `_setjmp` fills, the `KNONVOLATILE_CONTEXT_POINTERS`
-//! `RtlVirtualUnwind` fills, and the TEB's active frames.
+//! `RtlVirtualUnwind` fills, the TEB's active frames, the `MACHINE_FRAME`
+//! an interrupt pushes, and minwine's exception frame (D76, D698), which
+//! the signal handler writes on the guest stack for
+//! `KiUserExceptionDispatcher`.
 //!
 //! Each size and offset is a literal from the SDK or phnt, cross-checked
 //! against the offsets minwine's code read and wrote before it used these
-//! (named at each struct, and asserted below against the `nt_types::layout`
-//! modules that still have users). An x64 hole is a named `_pad*` field,
-//! zero in everything minwine writes (D688 rule 10).
+//! (named at each struct; they were asserted against the
+//! `nt_types::layout` modules they replaced until those had no user). An
+//! x64 hole is a named `_pad*` field, zero in everything minwine writes
+//! (D688 rule 10).
 //!
 //! `rtl::unwind` and `rtl::except` use [`Context`] and [`DispatcherContext`]
 //! as their own (rtl is compiled into ntdll and into the host crates), so
 //! these are plain values: copied in and out of guest memory whole, never
 //! referenced there.
 
-use core::mem::{align_of, offset_of, size_of};
-
-use crate::layout::{context, exception_record, xmm_save_area};
+#[cfg(test)]
+use core::mem::align_of;
 
 crate::abi_struct! {
     #[layout(size = 16, no_padding, plain)]
@@ -49,11 +52,12 @@ impl M128A {
 crate::abi_struct! {
     #[layout(size = 512, no_padding, plain)]
     /// `XMM_SAVE_AREA32` (`winnt.h`): the `FXSAVE` image, 16-byte aligned.
-    /// Today: `layout::xmm_save_area` (control word 0, status word 2, tag
+    /// Before: `layout::xmm_save_area` (control word 0, status word 2, tag
     /// word 4, `MxCsr` 0x18, `MxCsr_Mask` 0x1C, the x87 registers at 0x20,
     /// the XMM registers at 0xA0), which ntdll `except.rs` wrote the control
-    /// word and `MxCsr` of inside a `CONTEXT`, and `sys` (the exception
-    /// frame) still uses.
+    /// word and `MxCsr` of inside a `CONTEXT`, and `sys` used for the
+    /// exception frame and the signal frame's FXSAVE image (also
+    /// `fp::supports_daz`'s, which read `MxCsr_Mask` at 28).
     #[repr(C, align(16))]
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct XmmSaveArea32 {
@@ -106,10 +110,10 @@ crate::abi_struct! {
     /// `CONTEXT` (`winnt.h`, x64), 16-byte aligned. `FltSave` is the
     /// union's `XMM_SAVE_AREA32` member; its other member (`Header[2]`,
     /// `Legacy[8]`, `Xmm0` to `Xmm15`) names the same bytes, so `Xmm<n>`
-    /// is `flt_save.xmm_registers[n]`, at 0x1A0 + 16n. Today:
+    /// is `flt_save.xmm_registers[n]`, at 0x1A0 + 16n. Before:
     /// `layout::context`, the offsets rtl's `Context` (a `[u8; 0x4D0]`)
-    /// was read and written at, which `sys` (the exception frame) and
-    /// kernelbase still use; ntdll's assembly (`RtlCaptureContext`,
+    /// was read and written at, and `sys` (the exception frame) and
+    /// kernelbase used; ntdll's assembly (`RtlCaptureContext`,
     /// `minwine_load_context`, `minwine_consolidate`) writes the same
     /// offsets as literals.
     #[repr(C, align(16))]
@@ -122,7 +126,7 @@ crate::abi_struct! {
         pub p4_home: u64 = 0x18,
         pub p5_home: u64 = 0x20,
         pub p6_home: u64 = 0x28,
-        /// `ContextFlags` (`layout::context::CONTROL` and the others).
+        /// `ContextFlags` ([`Context::CONTROL`] and the others).
         pub context_flags: u32 = 0x30,
         pub mx_csr: u32 = 0x34,
         pub seg_cs: u16 = 0x38,
@@ -167,6 +171,31 @@ crate::abi_struct! {
 }
 
 impl Context {
+    /// `ContextFlags` (`winnt.h`): `CONTEXT_AMD64` and the parts it
+    /// selects.
+    pub const AMD64: u32 = 0x0010_0000;
+    pub const CONTROL: u32 = Self::AMD64 | 0x01;
+    pub const INTEGER: u32 = Self::AMD64 | 0x02;
+    pub const SEGMENTS: u32 = Self::AMD64 | 0x04;
+    pub const FLOATING_POINT: u32 = Self::AMD64 | 0x08;
+    pub const DEBUG_REGISTERS: u32 = Self::AMD64 | 0x10;
+    pub const FULL: u32 = Self::CONTROL | Self::INTEGER | Self::FLOATING_POINT;
+    pub const ALL: u32 = Self::FULL | Self::SEGMENTS | Self::DEBUG_REGISTERS;
+    pub const XSTATE: u32 = Self::AMD64 | 0x40;
+    /// `CONTEXT_UNWOUND_TO_CALL`: RIP is a return address.
+    pub const UNWOUND_TO_CALL: u32 = 0x2000_0000;
+
+    /// User-mode selectors: Linux's and Windows' are the same values.
+    pub const USER_CS: u16 = 0x33;
+    pub const USER_SS: u16 = 0x2B;
+    /// `EFlags`: the trap flag, the direction flag, and bit 1 (always set).
+    pub const EFLAGS_TF: u32 = 0x100;
+    pub const EFLAGS_DF: u32 = 0x400;
+    pub const EFLAGS_RESERVED: u32 = 0x2;
+    /// The default `MxCsr` (every exception masked) and x87 control word.
+    pub const DEFAULT_MXCSR: u32 = 0x1F80;
+    pub const DEFAULT_FPU_CW: u16 = 0x27F;
+
     /// General register `n` (mod 16) in the Win64 register-number order
     /// the unwind codes use: RAX, RCX, RDX, RBX, RSP, RBP, RSI, RDI, R8 to
     /// R15, the order they have in the `CONTEXT` too.
@@ -227,19 +256,21 @@ impl Context {
 
 crate::abi_struct! {
     #[layout(size = 0x98, no_padding, plain)]
-    /// `EXCEPTION_RECORD` (`winnt.h`, x64). Today: `layout::exception_record`
+    /// `EXCEPTION_RECORD` (`winnt.h`, x64). Before: `layout::exception_record`
     /// (0, 4, 8, 0x10, 0x18, the information at 0x20, size 0x98), which
     /// ntdll `except.rs` and `stubs.rs` read records at and built them
     /// with as `[u64; 0x98 / 8]` (the code and flags in word 0, `RECORD /
-    /// 8`, `ADDRESS / 8`, `NUMBER_PARAMETERS / 8`, `INFORMATION / 8`).
+    /// 8`, `ADDRESS / 8`, `NUMBER_PARAMETERS / 8`, `INFORMATION / 8`), as
+    /// did kernelbase's `RaiseException`, and `sys` (the exception frame),
+    /// combase and kernelbase read the code and flags at.
     /// The hole after `NumberParameters` is zero in every record minwine
     /// builds.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ExceptionRecord {
         pub exception_code: u32 = 0x00,
-        /// `ExceptionFlags` (`layout::exception_record::NONCONTINUABLE` and
-        /// the others).
+        /// `ExceptionFlags` ([`ExceptionRecord::NONCONTINUABLE`] and the
+        /// others).
         pub exception_flags: u32 = 0x04,
         /// `struct _EXCEPTION_RECORD *ExceptionRecord`: the chained record.
         pub exception_record: u64 = 0x08,
@@ -250,6 +281,37 @@ crate::abi_struct! {
         /// `ULONG_PTR ExceptionInformation[EXCEPTION_MAXIMUM_PARAMETERS]`.
         pub exception_information: [u64; 15] = 0x20,
     }
+}
+
+impl ExceptionRecord {
+    /// `EXCEPTION_MAXIMUM_PARAMETERS`.
+    pub const MAXIMUM_PARAMETERS: usize = 15;
+
+    /// `ExceptionFlags` (`winnt.h` `EXCEPTION_*`).
+    pub const NONCONTINUABLE: u32 = 0x01;
+    pub const UNWINDING: u32 = 0x02;
+    pub const EXIT_UNWIND: u32 = 0x04;
+    pub const STACK_INVALID: u32 = 0x08;
+    pub const NESTED_CALL: u32 = 0x10;
+    pub const TARGET_UNWIND: u32 = 0x20;
+    pub const COLLIDED_UNWIND: u32 = 0x40;
+    pub const SOFTWARE: u32 = 0x80;
+    /// Either unwinding flag (`EXCEPTION_UNWIND`).
+    pub const UNWIND: u32 = Self::UNWINDING | Self::EXIT_UNWIND;
+}
+
+/// `EXCEPTION_DISPOSITION` (`excpt.h`), what a language handler returns,
+/// and the filter results of `__except`.
+pub mod disposition {
+    pub const CONTINUE_EXECUTION: u32 = 0;
+    pub const CONTINUE_SEARCH: u32 = 1;
+    pub const NESTED_EXCEPTION: u32 = 2;
+    pub const COLLIDED_UNWIND: u32 = 3;
+    /// `EXCEPTION_EXECUTE_HANDLER`, `EXCEPTION_CONTINUE_SEARCH` and
+    /// `EXCEPTION_CONTINUE_EXECUTION`, as a filter returns them (`LONG`).
+    pub const FILTER_EXECUTE_HANDLER: i32 = 1;
+    pub const FILTER_CONTINUE_SEARCH: i32 = 0;
+    pub const FILTER_CONTINUE_EXECUTION: i32 = -1;
 }
 
 crate::abi_struct! {
@@ -372,63 +434,55 @@ crate::abi_struct! {
     }
 }
 
-// The layouts, against the offsets the rest of minwine used (D688 rule 6).
-const _: () = {
-    assert!(size_of::<XmmSaveArea32>() == xmm_save_area::SIZE);
-    assert!(offset_of!(XmmSaveArea32, control_word) == xmm_save_area::CONTROL_WORD);
-    assert!(offset_of!(XmmSaveArea32, status_word) == xmm_save_area::STATUS_WORD);
-    assert!(offset_of!(XmmSaveArea32, tag_word) == xmm_save_area::TAG_WORD);
-    assert!(offset_of!(XmmSaveArea32, mx_csr) == xmm_save_area::MX_CSR);
-    assert!(offset_of!(XmmSaveArea32, mx_csr_mask) == xmm_save_area::MX_CSR_MASK);
-    assert!(offset_of!(XmmSaveArea32, float_registers) == xmm_save_area::FLOAT_REGISTERS);
-    assert!(offset_of!(XmmSaveArea32, xmm_registers) == xmm_save_area::XMM_REGISTERS);
-    assert!(align_of::<XmmSaveArea32>() == 16);
+crate::abi_struct! {
+    #[layout(size = 0x28, no_padding, plain)]
+    /// `MACHINE_FRAME`: what an interrupt or exception pushes, lowest
+    /// address first, and what `UWOP_PUSH_MACHFRAME` unwinds (RIP from 0,
+    /// RSP from 0x18; Microsoft's "x64 exception handling": RIP, CS,
+    /// EFLAGS, old RSP, SS, one quadword each). Before:
+    /// `layout::machine_frame` (the same offsets, size 0x28), which the
+    /// signal handler wrote in the exception frame; rtl's unwinder read RSP
+    /// at +0x18, and ntdll's `minwine_consolidate` writes RIP and RSP at 0
+    /// and 0x18. The selectors and EFLAGS are written as quadwords, the
+    /// upper bytes zero.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MachineFrame {
+        pub rip: u64 = 0x00,
+        pub seg_cs: u64 = 0x08,
+        pub eflags: u64 = 0x10,
+        pub rsp: u64 = 0x18,
+        pub seg_ss: u64 = 0x20,
+    }
+}
 
-    assert!(size_of::<Context>() == context::SIZE);
-    assert!(align_of::<Context>() == context::ALIGN);
-    assert!(offset_of!(Context, p1_home) == context::P1_HOME);
-    assert!(offset_of!(Context, context_flags) == context::CONTEXT_FLAGS);
-    assert!(offset_of!(Context, mx_csr) == context::MX_CSR);
-    assert!(offset_of!(Context, seg_cs) == context::SEG_CS);
-    assert!(offset_of!(Context, seg_ds) == context::SEG_DS);
-    assert!(offset_of!(Context, seg_es) == context::SEG_ES);
-    assert!(offset_of!(Context, seg_fs) == context::SEG_FS);
-    assert!(offset_of!(Context, seg_gs) == context::SEG_GS);
-    assert!(offset_of!(Context, seg_ss) == context::SEG_SS);
-    assert!(offset_of!(Context, eflags) == context::EFLAGS);
-    assert!(offset_of!(Context, dr0) == context::DR0);
-    assert!(offset_of!(Context, dr7) == context::DR7);
-    assert!(offset_of!(Context, rax) == context::RAX);
-    assert!(offset_of!(Context, rcx) == context::RCX);
-    assert!(offset_of!(Context, rdx) == context::RDX);
-    assert!(offset_of!(Context, rbx) == context::RBX);
-    assert!(offset_of!(Context, rsp) == context::RSP);
-    assert!(offset_of!(Context, rbp) == context::RBP);
-    assert!(offset_of!(Context, rsi) == context::RSI);
-    assert!(offset_of!(Context, rdi) == context::RDI);
-    assert!(offset_of!(Context, r8) == context::R8);
-    assert!(offset_of!(Context, r12) == context::R12);
-    assert!(offset_of!(Context, r15) == context::R15);
-    assert!(offset_of!(Context, rip) == context::RIP);
-    assert!(offset_of!(Context, flt_save) == context::FLT_SAVE);
-    assert!(offset_of!(Context, flt_save) + offset_of!(XmmSaveArea32, xmm_registers) == context::XMM0);
-    assert!(offset_of!(Context, vector_register) == context::VECTOR_REGISTER);
-    assert!(offset_of!(Context, vector_control) == context::VECTOR_CONTROL);
-    assert!(offset_of!(Context, debug_control) == context::DEBUG_CONTROL);
-    assert!(offset_of!(Context, last_branch_to_rip) == context::LAST_BRANCH_TO_RIP);
-    assert!(offset_of!(Context, last_branch_from_rip) == context::LAST_BRANCH_FROM_RIP);
-    assert!(offset_of!(Context, last_exception_to_rip) == context::LAST_EXCEPTION_TO_RIP);
-    assert!(offset_of!(Context, last_exception_from_rip) == context::LAST_EXCEPTION_FROM_RIP);
-
-    assert!(size_of::<ExceptionRecord>() == exception_record::SIZE);
-    assert!(offset_of!(ExceptionRecord, exception_code) == exception_record::CODE);
-    assert!(offset_of!(ExceptionRecord, exception_flags) == exception_record::FLAGS);
-    assert!(offset_of!(ExceptionRecord, exception_record) == exception_record::RECORD);
-    assert!(offset_of!(ExceptionRecord, exception_address) == exception_record::ADDRESS);
-    assert!(offset_of!(ExceptionRecord, number_parameters) == exception_record::NUMBER_PARAMETERS);
-    assert!(offset_of!(ExceptionRecord, exception_information) == exception_record::INFORMATION);
-    assert!(size_of::<[u64; 15]>() == 8 * exception_record::MAXIMUM_PARAMETERS);
-};
+crate::abi_struct! {
+    #[layout(size = 0x5C0, no_padding, plain)]
+    /// minwine's exception frame (D76, D698, `docs/abi.md`): what the
+    /// signal handler in `sys` writes, whole, at `(RSP - 0x5C0) & ~15` on
+    /// the faulting thread's stack, and where `KiUserExceptionDispatcher`
+    /// starts with RSP at its start. Before: `layout::exception_frame`
+    /// (`CONTEXT` 0, `RECORD` 0x4F0, `MACHINE_FRAME` 0x590, size 0x5C0),
+    /// and the 0x4F0 and 0x590 ntdll's dispatcher assembly had as literals.
+    /// Every byte no field names is a zero field: the frame is guest
+    /// memory a program's handlers read (D688 rule 10).
+    #[repr(C, align(16))]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ExceptionFrame {
+        /// The `CONTEXT`: its home slots are the dispatcher's shadow space.
+        pub context: Context = 0x000,
+        /// Room for a `CONTEXT_EX` (0x20); zero.
+        pub _context_ex: [u64; 4] = 0x4D0,
+        pub record: ExceptionRecord = 0x4F0,
+        /// Zero.
+        pub _pad0: u64 = 0x588,
+        /// The frame `KiUserExceptionDispatcher`'s `.seh_pushframe`
+        /// describes: the fault's RIP and RSP.
+        pub machine_frame: MachineFrame = 0x590,
+        /// Zero: the frame is a multiple of 16 bytes.
+        pub _pad1: u64 = 0x5B8,
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -447,21 +501,21 @@ mod tests {
             c.set_xmm(n, (0x3300 + n as u128) << 64 | (0x2200 + n as u128));
         }
         c.rip = 0x5678;
-        c.context_flags = context::FULL;
-        c.flt_save.mx_csr = context::DEFAULT_MXCSR;
-        let mut b = [0u8; context::SIZE];
+        c.context_flags = Context::FULL;
+        c.flt_save.mx_csr = Context::DEFAULT_MXCSR;
+        let mut b = [0u8; 0x4D0];
         c.write_to(&mut b);
         for n in 0..16 {
-            assert_eq!(u64_at(&b, context::RAX + 8 * n), 0x1000 + n as u64, "register {n}");
+            assert_eq!(u64_at(&b, 0x78 + 8 * n), 0x1000 + n as u64, "register {n}");
             assert_eq!(c.reg(n), 0x1000 + n as u64);
-            assert_eq!(u64_at(&b, context::XMM0 + 16 * n), 0x2200 + n as u64, "xmm{n} low");
-            assert_eq!(u64_at(&b, context::XMM0 + 16 * n + 8), 0x3300 + n as u64, "xmm{n} high");
+            assert_eq!(u64_at(&b, 0x1A0 + 16 * n), 0x2200 + n as u64, "xmm{n} low");
+            assert_eq!(u64_at(&b, 0x1A0 + 16 * n + 8), 0x3300 + n as u64, "xmm{n} high");
             assert_eq!(c.xmm(n + 16), (0x3300 + n as u128) << 64 | (0x2200 + n as u128), "n is taken mod 16");
         }
-        assert_eq!(u64_at(&b, context::RSP), 0x1004);
-        assert_eq!(u64_at(&b, context::RIP), 0x5678);
-        assert_eq!(&b[context::CONTEXT_FLAGS..][..4], &context::FULL.to_le_bytes());
-        assert_eq!(&b[context::FLT_SAVE + xmm_save_area::MX_CSR..][..4], &context::DEFAULT_MXCSR.to_le_bytes());
+        assert_eq!(u64_at(&b, 0x98), 0x1004);
+        assert_eq!(u64_at(&b, 0xF8), 0x5678);
+        assert_eq!(&b[0x30..][..4], &Context::FULL.to_le_bytes());
+        assert_eq!(&b[0x100 + 0x18..][..4], &Context::DEFAULT_MXCSR.to_le_bytes());
         assert_eq!(Context::read_from(&b), Some(c));
     }
 
@@ -469,21 +523,21 @@ mod tests {
     fn records_and_dispatcher_contexts_encode_at_their_layout_offsets() {
         let r = ExceptionRecord {
             exception_code: 0xC000_0005,
-            exception_flags: exception_record::NONCONTINUABLE,
+            exception_flags: ExceptionRecord::NONCONTINUABLE,
             exception_record: 0x1111,
             exception_address: 0x2222,
             number_parameters: 2,
             exception_information: core::array::from_fn(|i| 0x100 + i as u64),
             ..ExceptionRecord::default()
         };
-        let mut b = [0xAAu8; exception_record::SIZE];
+        let mut b = [0xAAu8; 0x98];
         r.write_to(&mut b);
-        assert_eq!(&b[exception_record::CODE..][..4], &0xC000_0005u32.to_le_bytes());
-        assert_eq!(&b[exception_record::FLAGS..][..4], &exception_record::NONCONTINUABLE.to_le_bytes());
-        assert_eq!(u64_at(&b, exception_record::RECORD), 0x1111);
-        assert_eq!(u64_at(&b, exception_record::ADDRESS), 0x2222);
-        assert_eq!(&b[exception_record::NUMBER_PARAMETERS..][..8], &[2, 0, 0, 0, 0, 0, 0, 0], "the hole is zero");
-        assert_eq!(u64_at(&b, exception_record::INFORMATION + 8 * 14), 0x10E);
+        assert_eq!(&b[0..][..4], &0xC000_0005u32.to_le_bytes());
+        assert_eq!(&b[4..][..4], &ExceptionRecord::NONCONTINUABLE.to_le_bytes());
+        assert_eq!(u64_at(&b, 8), 0x1111);
+        assert_eq!(u64_at(&b, 0x10), 0x2222);
+        assert_eq!(&b[0x18..][..8], &[2, 0, 0, 0, 0, 0, 0, 0], "the hole is zero");
+        assert_eq!(u64_at(&b, 0x20 + 8 * 14), 0x10E);
 
         let d = DispatcherContext { establisher_frame: 0x3333, scope_index: 5, ..DispatcherContext::default() };
         let mut b = [0xAAu8; 0x50];
@@ -493,13 +547,30 @@ mod tests {
     }
 
     #[test]
+    fn the_exception_frame_puts_the_record_and_machine_frame_where_the_dispatcher_reads_them() {
+        let mut f = ExceptionFrame::default();
+        f.context.rip = 0x1111;
+        f.record.exception_code = 0xC000_0005;
+        f.machine_frame = MachineFrame { rip: 0x2222, seg_cs: 0x33, eflags: 0x246, rsp: 0x3333, seg_ss: 0x2B };
+        let mut b = [0xAAu8; 0x5C0];
+        f.write_to(&mut b);
+        assert_eq!(u64_at(&b, 0xF8), 0x1111);
+        assert_eq!(&b[0x4F0..][..4], &0xC000_0005u32.to_le_bytes());
+        assert_eq!([u64_at(&b, 0x590), u64_at(&b, 0x598), u64_at(&b, 0x5A0)], [0x2222, 0x33, 0x246]);
+        assert_eq!([u64_at(&b, 0x5A8), u64_at(&b, 0x5B0)], [0x3333, 0x2B]);
+        assert!(b[0x4D0..0x4F0].iter().chain(&b[0x588..0x590]).chain(&b[0x5B8..]).all(|&x| x == 0));
+        assert_eq!(ExceptionFrame::read_from(&b), Some(f));
+        assert_eq!(align_of::<ExceptionFrame>(), 16);
+    }
+
+    #[test]
     fn a_jump_buffer_holds_xmm6_to_xmm15_from_0x60() {
-        let mut j = JumpBuffer { rip: 0x4444, fp_csr: context::DEFAULT_FPU_CW, ..JumpBuffer::default() };
+        let mut j = JumpBuffer { rip: 0x4444, fp_csr: Context::DEFAULT_FPU_CW, ..JumpBuffer::default() };
         j.xmm[9] = SetjmpFloat128 { part: [0x55, 0x66] };
         let mut b = [0u8; 0x100];
         j.write_to(&mut b);
         assert_eq!(u64_at(&b, 0x50), 0x4444);
-        assert_eq!(&b[0x5C..][..2], &context::DEFAULT_FPU_CW.to_le_bytes());
+        assert_eq!(&b[0x5C..][..2], &Context::DEFAULT_FPU_CW.to_le_bytes());
         assert_eq!((u64_at(&b, 0x60 + 16 * 9), u64_at(&b, 0x60 + 16 * 9 + 8)), (0x55, 0x66));
         assert_eq!(align_of::<JumpBuffer>(), 16);
     }

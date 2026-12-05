@@ -12,8 +12,8 @@
 use core::mem::offset_of;
 
 use nt_types::NtStatus;
-use nt_types::abi::ExceptionRecord;
-use nt_types::layout::{GUEST_END, disposition as disp, exception_record as er};
+use nt_types::abi::{ExceptionRecord, disposition as disp};
+use nt_types::layout::GUEST_END;
 
 use crate::unwind::{
     Context, Error, Memory, RuntimeFunction, UNW_FLAG_EHANDLER, UNW_FLAG_NHANDLER, UNW_FLAG_UHANDLER, read_u32,
@@ -141,7 +141,7 @@ pub fn dispatch<E: Env + ?Sized>(env: &mut E, record: u64, context: u64) -> Resu
             return Ok(Dispatched::Unhandled);
         };
         if !frame_ok(frame, limits) || walk.rsp <= rsp {
-            let _ = set_flags(env, record, flags | er::STACK_INVALID);
+            let _ = set_flags(env, record, flags | ExceptionRecord::STACK_INVALID);
             return Ok(Dispatched::Unhandled);
         }
         if let Some(h) = handler {
@@ -166,20 +166,20 @@ pub fn dispatch<E: Env + ?Sized>(env: &mut E, record: u64, context: u64) -> Resu
             flags = flags_of(env, record).unwrap_or(flags);
             match d {
                 disp::CONTINUE_EXECUTION => {
-                    if flags & er::NONCONTINUABLE != 0 {
+                    if flags & ExceptionRecord::NONCONTINUABLE != 0 {
                         return Err(NtStatus::NONCONTINUABLE_EXCEPTION);
                     }
                     return Ok(Dispatched::Continue);
                 }
                 disp::CONTINUE_SEARCH => {}
                 disp::NESTED_EXCEPTION => {
-                    flags |= er::NESTED_CALL;
+                    flags |= ExceptionRecord::NESTED_CALL;
                     nested_frame = nested_frame.max(dc.establisher_frame);
                 }
                 _ => return Err(NtStatus::INVALID_DISPOSITION),
             }
             if nested_frame == frame {
-                flags &= !er::NESTED_CALL;
+                flags &= !ExceptionRecord::NESTED_CALL;
                 nested_frame = 0;
             }
         }
@@ -201,9 +201,9 @@ pub fn unwind<E: Env + ?Sized>(
     ctx: &mut Context,
 ) -> Result<(), NtStatus> {
     let bad = |_| NtStatus::BAD_FUNCTION_TABLE;
-    let mut flags = flags_of(env, record).map_err(bad)? | er::UNWINDING;
+    let mut flags = flags_of(env, record).map_err(bad)? | ExceptionRecord::UNWINDING;
     if target_frame == 0 {
-        flags |= er::EXIT_UNWIND;
+        flags |= ExceptionRecord::EXIT_UNWIND;
     }
     let limits = env.stack_limits();
     let mut dc = DispatcherContext { target_ip, ..DispatcherContext::default() };
@@ -216,7 +216,7 @@ pub fn unwind<E: Env + ?Sized>(
             return Err(NtStatus::INVALID_UNWIND_TARGET);
         };
         if !frame_ok(frame, limits) || next.rsp <= rsp {
-            let _ = set_flags(env, record, flags | er::STACK_INVALID);
+            let _ = set_flags(env, record, flags | ExceptionRecord::STACK_INVALID);
             return Err(NtStatus::BAD_STACK);
         }
         if let Some(mut h) = handler {
@@ -226,7 +226,7 @@ pub fn unwind<E: Env + ?Sized>(
             dc.scope_index = 0;
             loop {
                 if frame == target_frame {
-                    flags |= er::TARGET_UNWIND;
+                    flags |= ExceptionRecord::TARGET_UNWIND;
                 }
                 set_flags(env, record, flags).map_err(bad)?;
                 dc.establisher_frame = frame;
@@ -234,7 +234,8 @@ pub fn unwind<E: Env + ?Sized>(
                 let call =
                     HandlerCall { handler: h, record, frame, context: None, walk: ctx, dc: &mut dc, unwinding: true };
                 let d = env.call_handler(call);
-                flags = flags_of(env, record).unwrap_or(flags) & !(er::COLLIDED_UNWIND | er::TARGET_UNWIND);
+                flags = flags_of(env, record).unwrap_or(flags)
+                    & !(ExceptionRecord::COLLIDED_UNWIND | ExceptionRecord::TARGET_UNWIND);
                 match d {
                     disp::CONTINUE_SEARCH => break,
                     disp::COLLIDED_UNWIND => {
@@ -249,7 +250,7 @@ pub fn unwind<E: Env + ?Sized>(
                             .map_err(bad)?;
                         frame = dc.establisher_frame;
                         h = dc.language_handler;
-                        flags |= er::COLLIDED_UNWIND;
+                        flags |= ExceptionRecord::COLLIDED_UNWIND;
                     }
                     _ => return Err(NtStatus::INVALID_DISPOSITION),
                 }
@@ -315,7 +316,7 @@ fn scope_walk<E: ScopeEnv + ?Sized>(env: &mut E, record: u64, frame: u64, contex
         let at = table + 4 + 16 * i as u64;
         Ok([read_u32(env, at)?, read_u32(env, at + 4)?, read_u32(env, at + 8)?, read_u32(env, at + 12)?])
     };
-    if flags & er::UNWIND == 0 {
+    if flags & ExceptionRecord::UNWIND == 0 {
         for i in first..count {
             let [begin, end, handler, jump] = scope(env, i)?;
             if !(begin as u64..end as u64).contains(&pc) || jump == 0 {
@@ -344,7 +345,7 @@ fn scope_walk<E: ScopeEnv + ?Sized>(env: &mut E, record: u64, frame: u64, contex
             if !(begin as u64..end as u64).contains(&pc) {
                 continue;
             }
-            if flags & er::TARGET_UNWIND != 0 {
+            if flags & ExceptionRecord::TARGET_UNWIND != 0 {
                 // An unwind into this function: stop at the scope it
                 // lands in (its `__except` block, or a jump inside it).
                 if (begin as u64..end as u64).contains(&target) || (jump != 0 && jump as u64 == target) {

@@ -2,6 +2,8 @@
 //! No algorithms or libm calls. The guest has the same small instruction
 //! provider in its permitted guest-common intrinsic file.
 
+use nt_types::abi::XmmSaveArea32;
+
 /// Read this thread's MXCSR without changing it.
 pub fn mxcsr() -> u32 {
     let mut value = 0u32;
@@ -92,13 +94,12 @@ pub struct TestEnvironment {
 }
 
 pub fn supports_daz() -> bool {
-    #[repr(C, align(16))]
-    struct Save([u8; 512]);
-    let mut save = Save([0; 512]);
+    let mut save = XmmSaveArea32::default();
     // SAFETY: FXSAVE is part of the x86-64 baseline and writes exactly 512
-    // bytes to this live 16-byte-aligned local without modifying FP state.
-    unsafe { core::arch::asm!("fxsave [{}]", in(reg) save.0.as_mut_ptr(), options(nostack, preserves_flags)) };
-    u32::from_le_bytes(save.0[28..32].try_into().expect("MXCSR_MASK field")) & 0x40 != 0
+    // bytes (`XMM_SAVE_AREA32`, 16-byte aligned, any bytes a value) to this
+    // live local without modifying FP state.
+    unsafe { core::arch::asm!("fxsave [{}]", in(reg) &raw mut save, options(nostack, preserves_flags)) };
+    save.mx_csr_mask & 0x40 != 0
 }
 
 impl TestEnvironment {

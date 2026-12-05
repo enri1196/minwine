@@ -5,14 +5,21 @@
 //! The vectored handlers are forwarders to ntdll (`exports.def`), as on
 //! Windows.
 
+use core::mem::offset_of;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use guest_common::ptr::{self, addr_of, read_u32, read_u64, write_u32, write_u64};
-use nt_types::layout::{context as cx, disposition as disp, exception_record as er};
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr, addr_of, read_u32, read_u64, write_u32, write_u64};
+use nt_types::abi::{Context, ExceptionRecord, XmmSaveArea32, disposition as disp};
 use nt_types::{Handle, NtStatus};
 
 use crate::base::{self, FALSE, TRUE, err};
 use crate::imports;
+
+/// Where a `CONTEXT`'s `FltSave` starts, and its `Xmm0` (0x100 and 0x1A0).
+const FLT_SAVE: usize = offset_of!(Context, flt_save);
+const XMM0: usize = FLT_SAVE + offset_of!(XmmSaveArea32, xmm_registers);
+const _: () = assert!(FLT_SAVE == 0x100 && XMM0 == 0x1A0);
 
 /// `XSTATE_LEGACY_FLOATING_POINT`, `XSTATE_LEGACY_SSE` and their mask.
 const XSTATE_LEGACY_FLOATING_POINT: u32 = 0;
@@ -24,13 +31,16 @@ const XSTATE_MASK_LEGACY: u64 = 3;
 /// `EXCEPTION_NONCONTINUABLE` stays.
 #[unsafe(no_mangle)]
 pub extern "system" fn RaiseException(code: u32, flags: u32, count: u32, args: u64) {
-    let mut r = [0u64; er::SIZE / 8];
-    r[0] = code as u64 | ((flags & er::NONCONTINUABLE) as u64) << 32;
+    let mut r = ExceptionRecord {
+        exception_code: code,
+        exception_flags: flags & ExceptionRecord::NONCONTINUABLE,
+        ..ExceptionRecord::default()
+    };
     if count != 0 && args != 0 {
-        let n = (count as usize).min(er::MAXIMUM_PARAMETERS);
-        r[er::NUMBER_PARAMETERS / 8] = n as u64;
-        for i in 0..n {
-            r[er::INFORMATION / 8 + i] = read_u64(args + 8 * i as u64);
+        let n = (count as usize).min(ExceptionRecord::MAXIMUM_PARAMETERS);
+        r.number_parameters = n as u32;
+        for (i, v) in r.exception_information[..n].iter_mut().enumerate() {
+            *v = read_u64(args + 8 * i as u64);
         }
     }
     imports::RtlRaiseException(addr_of(&mut r));
@@ -79,7 +89,11 @@ pub(crate) fn install_unhandled_filter() {
 /// `STATUS_FAIL_FAST_EXCEPTION` without a record.
 #[unsafe(no_mangle)]
 pub extern "system" fn RaiseFailFastException(record: u64, _context: u64, _flags: u32) {
-    let code = if record == 0 { NtStatus::FAIL_FAST_EXCEPTION.to_raw() } else { read_u32(record + er::CODE as u64) };
+    let code = if record == 0 {
+        NtStatus::FAIL_FAST_EXCEPTION.to_raw()
+    } else {
+        field!(GuestPtr::<ExceptionRecord>::new(record), ExceptionRecord.exception_code).read()
+    };
     imports::NtTerminateProcess(Handle::CURRENT_PROCESS.0, code);
     guest_common::rt::fail_fast(NtStatus(code))
 }
@@ -150,8 +164,13 @@ pub extern "system" fn GetThreadEnabledXStateFeatures() -> u64 {
     GetEnabledXStateFeatures()
 }
 
+/// The `ContextFlags` of the program's `CONTEXT` at `context`.
+fn flags_of(context: u64) -> GuestPtr<u32> {
+    field!(GuestPtr::<Context>::new(context), Context.context_flags)
+}
+
 fn context_flags(context: u64) -> u32 {
-    read_u32(context + cx::CONTEXT_FLAGS as u64)
+    flags_of(context).read()
 }
 
 /// `BOOL GetXStateFeaturesMask(PCONTEXT Context, PDWORD64 FeatureMask)`: the
@@ -159,10 +178,10 @@ fn context_flags(context: u64) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn GetXStateFeaturesMask(context: u64, mask: u64) -> u32 {
     let flags = context_flags(context);
-    if flags & cx::AMD64 == 0 {
+    if flags & Context::AMD64 == 0 {
         return FALSE;
     }
-    write_u64(mask, if flags & cx::FLOATING_POINT == cx::FLOATING_POINT { XSTATE_MASK_LEGACY } else { 0 });
+    write_u64(mask, if flags & Context::FLOATING_POINT == Context::FLOATING_POINT { XSTATE_MASK_LEGACY } else { 0 });
     TRUE
 }
 
@@ -172,11 +191,11 @@ pub extern "system" fn GetXStateFeaturesMask(context: u64, mask: u64) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn SetXStateFeaturesMask(context: u64, mask: u64) -> u32 {
     let flags = context_flags(context);
-    if flags & cx::AMD64 == 0 {
+    if flags & Context::AMD64 == 0 {
         return FALSE;
     }
     if mask & XSTATE_MASK_LEGACY != 0 {
-        write_u32(context + cx::CONTEXT_FLAGS as u64, flags | cx::FLOATING_POINT);
+        flags_of(context).write(flags | Context::FLOATING_POINT);
     }
     if mask & !XSTATE_MASK_LEGACY == 0 { TRUE } else { FALSE }
 }
@@ -186,12 +205,12 @@ pub extern "system" fn SetXStateFeaturesMask(context: u64, mask: u64) -> u32 {
 /// registers; no other feature exists here.
 #[unsafe(no_mangle)]
 pub extern "system" fn LocateXStateFeature(context: u64, id: u32, length: u64) -> u64 {
-    if context_flags(context) & cx::AMD64 == 0 {
+    if context_flags(context) & Context::AMD64 == 0 {
         return 0;
     }
     let (at, len) = match id {
-        XSTATE_LEGACY_FLOATING_POINT => (cx::FLT_SAVE, cx::XMM0 - cx::FLT_SAVE),
-        XSTATE_LEGACY_SSE => (cx::XMM0, 16 * 16),
+        XSTATE_LEGACY_FLOATING_POINT => (FLT_SAVE, XMM0 - FLT_SAVE),
+        XSTATE_LEGACY_SSE => (XMM0, 16 * 16),
         _ => return 0,
     };
     if length != 0 {

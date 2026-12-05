@@ -75,8 +75,8 @@ pub use dinput::{
     DiPropRange, DiPropString,
 };
 pub use except::{
-    Context, DispatcherContext, ExceptionRecord, JumpBuffer, KnonvolatileContextPointers, M128A, SetjmpFloat128,
-    TebActiveFrame, TebActiveFrameContext, XmmSaveArea32,
+    Context, DispatcherContext, ExceptionFrame, ExceptionRecord, JumpBuffer, KnonvolatileContextPointers, M128A,
+    MachineFrame, SetjmpFloat128, TebActiveFrame, TebActiveFrameContext, XmmSaveArea32, disposition,
 };
 pub use file::{FilePipePeekBuffer, FilePipeWaitForBuffer, FileRenameInformation};
 pub use gdi::{

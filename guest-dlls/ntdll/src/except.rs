@@ -35,11 +35,10 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use guest_common::field;
 use nt_types::abi::{
-    ClientId, ExceptionRecord, JumpBuffer, KnonvolatileContextPointers, Teb, TebActiveFrame, XmmSaveArea32,
+    ClientId, ExceptionFrame, ExceptionRecord, JumpBuffer, KnonvolatileContextPointers, MachineFrame, Teb,
+    TebActiveFrame, XmmSaveArea32, disposition as disp,
 };
-use nt_types::layout::{
-    GUEST_END, GUEST_START, context as cx, disposition as disp, exception_record as er, inverted_function_table as ift,
-};
+use nt_types::layout::{GUEST_END, GUEST_START, inverted_function_table as ift};
 use nt_types::sync::thread as th;
 use nt_types::{Handle, NtStatus};
 use rtl::except::{Dispatched, DispatcherContext, Env, HandlerCall, Lookup, ScopeEnv};
@@ -57,18 +56,19 @@ core::arch::global_asm!(
     .text
 
     // KiUserExceptionDispatcher: RSP points at the exception frame the
-    // runtime wrote (CONTEXT at 0, EXCEPTION_RECORD at 0x4F0, the machine
-    // frame at 0x590). The CONTEXT's home slots are the shadow space.
+    // runtime wrote (ExceptionFrame, D698: the CONTEXT at 0, the
+    // EXCEPTION_RECORD at 0x4F0, the machine frame at 0x590). The
+    // CONTEXT's home slots are the shadow space.
     .globl KiUserExceptionDispatcher
     .def KiUserExceptionDispatcher; .scl 2; .type 32; .endef
     .p2align 4
 KiUserExceptionDispatcher:
     .seh_proc KiUserExceptionDispatcher
     .seh_pushframe
-    .seh_stackalloc 0x590
+    .seh_stackalloc {ef_machine_frame}
     .seh_endprologue
     cld
-    lea rcx, [rsp + 0x4F0]
+    lea rcx, [rsp + {ef_record}]
     mov rdx, rsp
     call {dispatch}
     ud2
@@ -264,8 +264,8 @@ minwine_copy_mapped_done:
     // minwine_consolidate(const CONTEXT *target, EXCEPTION_RECORD *record,
     // callback): RtlRestoreContext's call of a STATUS_UNWIND_CONSOLIDATE
     // callback (D168). The target CONTEXT is copied to [rsp + 0x20] and a
-    // machine frame (its RIP and RSP; RSP at +0x18) is written past it, at
-    // [rsp + 0x4F8]. The
+    // machine frame (its RIP and RSP; MachineFrame, RSP at +0x18) is
+    // written past it, at [rsp + 0x4F8]. The
     // unwind codes restore the target's callee-saved registers from the
     // copy and RIP and RSP from the machine frame, so a walk from inside
     // the callback (a catch block) reaches the target frame next. They do
@@ -311,9 +311,9 @@ minwine_consolidate:
     mov ecx, {cx_size} / 8
     rep movsq
     mov rax, [rsp + 0x20 + {cx_rip}]
-    mov [rsp + {consolidate_machine_frame}], rax
+    mov [rsp + {consolidate_machine_frame} + {mf_rip}], rax
     mov rax, [rsp + 0x20 + {cx_rsp}]
-    mov [rsp + {consolidate_machine_frame} + 0x18], rax
+    mov [rsp + {consolidate_machine_frame} + {mf_rsp}], rax
     mov rcx, r10
     call r11
     mov rsp, rbx
@@ -366,10 +366,14 @@ minwine_consolidate:
     cx_flt = const offset_of!(Context, flt_save),
     cx_xmm0 = const CONTEXT_XMM0,
     cx_size = const size_of::<Context>(),
-    captured_flags = const cx::FULL | cx::SEGMENTS,
-    user_cs = const cx::USER_CS,
-    user_ss = const cx::USER_SS,
+    captured_flags = const Context::FULL | Context::SEGMENTS,
+    user_cs = const Context::USER_CS,
+    user_ss = const Context::USER_SS,
     consolidate_machine_frame = const CONSOLIDATE_MACHINE_FRAME,
+    mf_rip = const offset_of!(MachineFrame, rip),
+    mf_rsp = const offset_of!(MachineFrame, rsp),
+    ef_record = const offset_of!(ExceptionFrame, record),
+    ef_machine_frame = const offset_of!(ExceptionFrame, machine_frame),
     // The _JUMP_BUFFER (nt_types::abi::JumpBuffer).
     jb_frame = const offset_of!(JumpBuffer, frame),
     jb_rbx = const offset_of!(JumpBuffer, rbx),
@@ -416,8 +420,15 @@ const CONSOLIDATE_MACHINE_FRAME: usize = 0x20 + size_of::<Context>() + 8;
 
 // Today's literals, which the assembly had.
 const _: () = assert!(CONTEXT_XMM0 == 0x1A0 && CONSOLIDATE_MACHINE_FRAME == 0x4F8 && size_of::<Context>() == 0x4D0);
-const _: () = assert!(cx::FULL | cx::SEGMENTS == 0x10_000F && cx::USER_CS == 0x33 && cx::USER_SS == 0x2B);
+const _: () =
+    assert!(Context::FULL | Context::SEGMENTS == 0x10_000F && Context::USER_CS == 0x33 && Context::USER_SS == 0x2B);
 const _: () = assert!(offset_of!(JumpBuffer, spare) == 0x5E && offset_of!(JumpBuffer, xmm) == 0x60);
+const _: () = assert!(offset_of!(MachineFrame, rip) == 0 && offset_of!(MachineFrame, rsp) == 0x18);
+// The dispatcher's frame: the CONTEXT at RSP (passed as RSP), the record
+// and the machine frame above it.
+const _: () = assert!(offset_of!(ExceptionFrame, context) == 0);
+const _: () =
+    assert!(offset_of!(ExceptionFrame, record) == 0x4F0 && offset_of!(ExceptionFrame, machine_frame) == 0x590);
 
 /// The frame's fifth argument (`handler`) from its establisher frame: past
 /// the frame, the return address and the caller's four home slots.
@@ -592,7 +603,7 @@ impl Env for Walk {
 /// the handler that raised it.
 #[cfg_attr(not(windows), allow(dead_code))] // called from the assembly, which is Windows-only
 extern "system" fn nested_exception_handler(record: u64, frame: u64, _context: u64, dc: u64) -> u32 {
-    if field!(record_at(record), ExceptionRecord.exception_flags).read() & er::UNWIND != 0 {
+    if field!(record_at(record), ExceptionRecord.exception_flags).read() & ExceptionRecord::UNWIND != 0 {
         return disp::CONTINUE_SEARCH;
     }
     let original = field!(GuestPtr::<HandlerFrame>::new(frame), HandlerFrame.dispatcher_context).read();
@@ -606,7 +617,7 @@ extern "system" fn nested_exception_handler(record: u64, frame: u64, _context: u
 /// unwind takes over the old one's dispatcher context, all but `TargetIp`.
 #[cfg_attr(not(windows), allow(dead_code))] // called from the assembly, which is Windows-only
 extern "system" fn collided_unwind_handler(record: u64, frame: u64, _context: u64, dc: u64) -> u32 {
-    if field!(record_at(record), ExceptionRecord.exception_flags).read() & er::UNWIND == 0 {
+    if field!(record_at(record), ExceptionRecord.exception_flags).read() & ExceptionRecord::UNWIND == 0 {
         return disp::CONTINUE_SEARCH;
     }
     let original = field!(GuestPtr::<HandlerFrame>::new(frame), HandlerFrame.dispatcher_context).read();
@@ -645,7 +656,7 @@ pub(crate) fn dispatch_exception(record: u64, context: u64) -> bool {
 fn raise_nested(status: NtStatus, record: u64) -> ! {
     let mut r = ExceptionRecord {
         exception_code: status.to_raw(),
-        exception_flags: er::NONCONTINUABLE,
+        exception_flags: ExceptionRecord::NONCONTINUABLE,
         exception_record: record,
         ..ExceptionRecord::default()
     };
@@ -742,8 +753,11 @@ pub extern "system" fn RtlRaiseException(record: u64) {
 /// `VOID RtlRaiseStatus(NTSTATUS Status)`: a noncontinuable exception.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlRaiseStatus(status: u32) {
-    let mut r =
-        ExceptionRecord { exception_code: status, exception_flags: er::NONCONTINUABLE, ..ExceptionRecord::default() };
+    let mut r = ExceptionRecord {
+        exception_code: status,
+        exception_flags: ExceptionRecord::NONCONTINUABLE,
+        ..ExceptionRecord::default()
+    };
     RtlRaiseException(addr_of(&mut r));
 }
 
@@ -751,7 +765,7 @@ pub extern "system" fn RtlRaiseStatus(status: u32) {
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlRaiseNoncontinuableException(record: u64, context: u64) {
     let flags = field!(record_at(record), ExceptionRecord.exception_flags);
-    flags.write(flags.read() | er::NONCONTINUABLE);
+    flags.write(flags.read() | ExceptionRecord::NONCONTINUABLE);
     NtRaiseException(record, context, 1);
 }
 
@@ -776,7 +790,7 @@ const EFLAGS_FIXED: u32 = 0x202;
 /// Load `c`, after filling in the floating-point state if its flags lack
 /// it and sanitizing what `iretq` and `fxrstor` would refuse.
 fn restore(c: &mut Context) -> ! {
-    if c.context_flags & cx::FLOATING_POINT != cx::FLOATING_POINT {
+    if c.context_flags & Context::FLOATING_POINT != Context::FLOATING_POINT {
         let mut now = Context::default();
         ptr::capture_context(&mut now);
         c.flt_save = now.flt_save;
@@ -1099,7 +1113,7 @@ pub extern "system" fn __C_specific_handler(record: u64, frame: u64, context: u6
 extern "system" fn copy_mapped_handler(record: u64, frame: u64, context: u64, _dc: u64) -> u32 {
     let r = record_at(record);
     let code = field!(r, ExceptionRecord.exception_code).read();
-    if field!(r, ExceptionRecord.exception_flags).read() & er::UNWIND != 0
+    if field!(r, ExceptionRecord.exception_flags).read() & ExceptionRecord::UNWIND != 0
         || (code != NtStatus::ACCESS_VIOLATION.to_raw() && code != NtStatus::IN_PAGE_ERROR.to_raw())
     {
         return disp::CONTINUE_SEARCH;
@@ -1140,7 +1154,7 @@ pub extern "system" fn RtlUnhandledExceptionFilter2(_pointers: u64, _flags: u32)
 /// `DLL_PROCESS_DETACH` (D84).
 #[cfg_attr(not(windows), allow(dead_code))] // called from the assembly, which is Windows-only
 pub(crate) extern "system" fn thread_start_handler(record: u64, _frame: u64, context: u64, _dc: u64) -> u32 {
-    if field!(record_at(record), ExceptionRecord.exception_flags).read() & er::UNWIND != 0 {
+    if field!(record_at(record), ExceptionRecord.exception_flags).read() & ExceptionRecord::UNWIND != 0 {
         return disp::CONTINUE_SEARCH;
     }
     // Never set reads as 0, which is not an encoded NULL.
@@ -1318,21 +1332,21 @@ fn is_current_thread(thread: u64) -> Result<bool, u32> {
 /// flag's registers.
 pub(crate) fn copy_parts(dst: &mut Context, src: &Context, flags: u32) {
     let has = |part: u32| flags & part == part;
-    if has(cx::CONTROL) {
+    if has(Context::CONTROL) {
         (dst.seg_cs, dst.seg_ss, dst.eflags, dst.rsp, dst.rip) = (src.seg_cs, src.seg_ss, src.eflags, src.rsp, src.rip);
     }
-    if has(cx::INTEGER) {
+    if has(Context::INTEGER) {
         for n in (0..16).filter(|&n| n != unwind::RSP) {
             dst.set_reg(n, src.reg(n));
         }
     }
-    if has(cx::SEGMENTS) {
+    if has(Context::SEGMENTS) {
         (dst.seg_ds, dst.seg_es, dst.seg_fs, dst.seg_gs) = (src.seg_ds, src.seg_es, src.seg_fs, src.seg_gs);
     }
-    if has(cx::FLOATING_POINT) {
+    if has(Context::FLOATING_POINT) {
         (dst.mx_csr, dst.flt_save) = (src.mx_csr, src.flt_save);
     }
-    if has(cx::DEBUG_REGISTERS) {
+    if has(Context::DEBUG_REGISTERS) {
         (dst.dr0, dst.dr1, dst.dr2, dst.dr3) = (src.dr0, src.dr1, src.dr2, src.dr3);
         (dst.dr6, dst.dr7) = (src.dr6, src.dr7);
     }
@@ -1377,7 +1391,7 @@ pub extern "system" fn NtSetContextThread(thread: u64, context: u64) -> u32 {
     let given = ptr::read_context(context);
     let flags = given.context_flags;
     let debug = [given.dr0, given.dr1, given.dr2, given.dr3, given.dr6, given.dr7];
-    if flags & cx::DEBUG_REGISTERS == cx::DEBUG_REGISTERS && debug.iter().any(|&d| d != 0) {
+    if flags & Context::DEBUG_REGISTERS == Context::DEBUG_REGISTERS && debug.iter().any(|&d| d != 0) {
         return NtStatus::NOT_SUPPORTED.to_raw();
     }
     let mut now = Context::default();
@@ -1386,8 +1400,8 @@ pub extern "system" fn NtSetContextThread(thread: u64, context: u64) -> u32 {
         return NtStatus::INTERNAL_ERROR.to_raw();
     }
     now.set_reg(unwind::RAX, 0);
-    copy_parts(&mut now, &given, flags & !cx::DEBUG_REGISTERS);
-    now.context_flags = cx::FULL | cx::SEGMENTS;
+    copy_parts(&mut now, &given, flags & !Context::DEBUG_REGISTERS);
+    now.context_flags = Context::FULL | Context::SEGMENTS;
     restore(&mut now)
 }
 
@@ -1396,22 +1410,22 @@ pub extern "system" fn NtSetContextThread(thread: u64, context: u64) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlInitializeContext(_process: u64, context: u64, parameter: u64, pc: u64, sp: u64) {
     let mut c = Context {
-        context_flags: cx::FULL | cx::SEGMENTS,
+        context_flags: Context::FULL | Context::SEGMENTS,
         rcx: parameter,
         rip: pc,
         rsp: sp,
         eflags: EFLAGS_FIXED,
-        seg_cs: cx::USER_CS,
-        seg_ss: cx::USER_SS,
-        seg_ds: cx::USER_SS,
-        seg_es: cx::USER_SS,
-        seg_gs: cx::USER_SS,
+        seg_cs: Context::USER_CS,
+        seg_ss: Context::USER_SS,
+        seg_ds: Context::USER_SS,
+        seg_es: Context::USER_SS,
+        seg_gs: Context::USER_SS,
         seg_fs: 0x53,
-        mx_csr: cx::DEFAULT_MXCSR,
+        mx_csr: Context::DEFAULT_MXCSR,
         ..Context::default()
     };
-    c.flt_save.mx_csr = cx::DEFAULT_MXCSR;
-    c.flt_save.control_word = cx::DEFAULT_FPU_CW;
+    c.flt_save.mx_csr = Context::DEFAULT_MXCSR;
+    c.flt_save.control_word = Context::DEFAULT_FPU_CW;
     ptr::write_context(context, &c);
 }
 
