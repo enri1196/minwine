@@ -10,6 +10,7 @@
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 
+use guest_mem::{Plain, to_bytes};
 use nt_abi::SyncKind;
 use nt_layer::family::ObjId;
 use nt_layer::handles::StdStream;
@@ -30,8 +31,8 @@ const META_MAGIC: [u8; 8] = *b"MWBOOTMD";
 /// new consoles in it; 5 since D662's console flags in the process
 /// section; 6 since D674's runtime data section).
 pub const VERSION: u32 = 6;
-const HELLO_SIZE: usize = 32;
-const HEADER_SIZE: usize = 32;
+const HELLO_SIZE: usize = Hello::SIZE;
+const HEADER_SIZE: usize = MetaHeader::SIZE;
 /// Longest metadata accepted.
 pub const MAX_METADATA: u64 = 16 << 20;
 /// Most descriptors one bootstrap carries: a full handle table's worth.
@@ -71,6 +72,139 @@ mod tag {
     /// The sections every bootstrap has.
     pub const ALL: [u16; 9] =
         [PROCESS, IMAGE, COMMAND_LINE, ENVIRONMENT, CURRENT_DIRECTORY, PREFIX, STD_HANDLES, FAMILY, HANDLES];
+}
+
+// ----- the fixed records (D271), parsed and written as bytes -----
+
+nt_types::abi_struct! {
+    #[layout(size = 32, no_padding, plain)]
+    /// The hello, the first message: [`HELLO_MAGIC`], the protocol
+    /// [`VERSION`], the descriptors in all (the metadata memfd's included),
+    /// the metadata's length, and zero.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Hello {
+        magic: [u8; 8] = 0,
+        version: u32 = 8,
+        total: u32 = 12,
+        meta_len: u64 = 16,
+        reserved: u64 = 24,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// A further batch of descriptors: [`BATCH_MAGIC`] and how many came
+    /// with it.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Batch {
+        magic: [u8; 4] = 0,
+        count: u32 = 4,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// The child's acknowledgement: [`ACK_MAGIC`], 0 or the NTSTATUS that
+    /// ended it, and zero.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Ack {
+        magic: [u8; 8] = 0,
+        status: u32 = 8,
+        reserved: u32 = 12,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 32, no_padding, plain)]
+    /// The metadata's header: [`META_MAGIC`], [`VERSION`], its own size,
+    /// zero, the metadata's length, the sections that follow, and zero.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct MetaHeader {
+        magic: [u8; 8] = 0,
+        version: u16 = 8,
+        header_size: u16 = 10,
+        reserved0: u32 = 12,
+        length: u64 = 16,
+        count: u32 = 24,
+        reserved1: u32 = 28,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// A section's header: its tag, its flags ([`CRITICAL`]) and its
+    /// payload's length; the payload follows, padded with zeros to a
+    /// multiple of 8.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct SectionHeader {
+        tag: u16 = 0,
+        flags: u16 = 2,
+        length: u32 = 4,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 28, no_padding, plain)]
+    /// The [`tag::PROCESS`] section: [`Bootstrap`]'s ids and flags.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct ProcessSection {
+        process_id: u32 = 0,
+        thread_id: u32 = 4,
+        parent_process_id: u32 = 8,
+        member: u32 = 12,
+        creation_flags: u32 = 16,
+        thread_flags: u32 = 20,
+        console_flags: u32 = 24,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// One of the [`tag::STD_HANDLES`] section's three handles (D328): a
+    /// kind (0 NULL, 1 a value, 2 a host stream), zero, and the value (0
+    /// unless the kind is 1).
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct StdHandleEntry {
+        kind: u32 = 0,
+        reserved: u32 = 4,
+        value: u64 = 8,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// The [`tag::FAMILY`] section: the arena's descriptor index and
+    /// version.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct FamilySection {
+        fd: u32 = 0,
+        version: u32 = 4,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 20, no_padding, plain)]
+    /// The [`tag::CONSOLE`] section ([`ConsoleSource`]): the record's and
+    /// the terminal's descriptor indices ([`NO_TTY`]: headless), the
+    /// record's version, the console process group and the flags (bit 0:
+    /// fresh).
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct ConsoleSection {
+        record_fd: u32 = 0,
+        tty_fd: u32 = 4,
+        version: u32 = 8,
+        group: u32 = 12,
+        flags: u32 = 16,
+    }
 }
 
 /// The console a child attaches to (D651 item 1): descriptor indices of
@@ -178,6 +312,10 @@ impl Writer {
     fn u64(&mut self, v: u64) {
         self.0.extend(v.to_le_bytes());
     }
+    /// A fixed record's bytes.
+    fn value<T: Plain>(&mut self, v: &T) {
+        self.0.extend(to_bytes(v));
+    }
     fn units(&mut self, s: &[u16]) {
         self.u32(s.len() as u32);
         for &u in s {
@@ -194,9 +332,7 @@ impl Writer {
         }
     }
     fn section(&mut self, tag: u16, payload: Writer) {
-        self.u16(tag);
-        self.u16(CRITICAL);
-        self.u32(payload.0.len() as u32);
+        self.value(&SectionHeader { tag, flags: CRITICAL, length: payload.0.len() as u32 });
         self.0.extend(payload.0);
         while !self.0.len().is_multiple_of(8) {
             self.0.push(0);
@@ -325,11 +461,15 @@ fn encode_record(w: &mut Writer, r: &HandleRecord) {
 pub fn encode(b: &Bootstrap) -> Vec<u8> {
     let mut body = Writer::default();
     let mut p = Writer::default();
-    for v in
-        [b.process_id, b.thread_id, b.parent_process_id, b.member, b.creation_flags, b.thread_flags, b.console_flags]
-    {
-        p.u32(v);
-    }
+    p.value(&ProcessSection {
+        process_id: b.process_id,
+        thread_id: b.thread_id,
+        parent_process_id: b.parent_process_id,
+        member: b.member,
+        creation_flags: b.creation_flags,
+        thread_flags: b.thread_flags,
+        console_flags: b.console_flags,
+    });
     body.section(tag::PROCESS, p);
     for (t, s) in [
         (tag::IMAGE, &b.image),
@@ -346,23 +486,18 @@ pub fn encode(b: &Bootstrap) -> Vec<u8> {
         p.bytes(d.as_deref());
     }
     body.section(tag::PREFIX, p);
-    // D328: per handle a kind (0 NULL, 1 a value, 2 a host stream), a
-    // reserved u32 and the value (0 unless the kind is 1).
     let mut p = Writer::default();
     for h in b.std_handles {
-        let (k, v) = match h {
+        let (kind, value) = match h {
             StdSource::Null => (0, 0),
             StdSource::Value(v) => (1, v),
             StdSource::Host => (2, 0),
         };
-        p.u32(k);
-        p.u32(0);
-        p.u64(v);
+        p.value(&StdHandleEntry { kind, reserved: 0, value });
     }
     body.section(tag::STD_HANDLES, p);
     let mut p = Writer::default();
-    p.u32(b.family_fd);
-    p.u32(b.family_version);
+    p.value(&FamilySection { fd: b.family_fd, version: b.family_version });
     body.section(tag::FAMILY, p);
     let mut p = Writer::default();
     p.u32(b.handles.len() as u32);
@@ -372,11 +507,13 @@ pub fn encode(b: &Bootstrap) -> Vec<u8> {
     body.section(tag::HANDLES, p);
     if let Some(c) = b.console {
         let mut p = Writer::default();
-        p.u32(c.record_fd);
-        p.u32(c.tty_fd.unwrap_or(NO_TTY));
-        p.u32(nt_layer::console::VERSION);
-        p.u32(c.group);
-        p.u32(u32::from(c.fresh));
+        p.value(&ConsoleSection {
+            record_fd: c.record_fd,
+            tty_fd: c.tty_fd.unwrap_or(NO_TTY),
+            version: nt_layer::console::VERSION,
+            group: c.group,
+            flags: u32::from(c.fresh),
+        });
         body.section(tag::CONSOLE, p);
     }
     if let Some(d) = &b.runtime_data {
@@ -386,13 +523,15 @@ pub fn encode(b: &Bootstrap) -> Vec<u8> {
         body.section(tag::RUNTIME_DATA, p);
     }
     let mut out = Writer::default();
-    out.0.extend(META_MAGIC);
-    out.u16(VERSION as u16);
-    out.u16(HEADER_SIZE as u16);
-    out.u32(0);
-    out.u64((HEADER_SIZE + body.0.len()) as u64);
-    out.u32(tag::ALL.len() as u32 + b.console.is_some() as u32 + b.runtime_data.is_some() as u32);
-    out.u32(0);
+    out.value(&MetaHeader {
+        magic: META_MAGIC,
+        version: VERSION as u16,
+        header_size: HEADER_SIZE as u16,
+        reserved0: 0,
+        length: (HEADER_SIZE + body.0.len()) as u64,
+        count: tag::ALL.len() as u32 + b.console.is_some() as u32 + b.runtime_data.is_some() as u32,
+        reserved1: 0,
+    });
     out.0.extend(body.0);
     out.0
 }
@@ -428,6 +567,10 @@ impl<'a> Reader<'a> {
     }
     fn u64(&mut self) -> R<u64> {
         Ok(u64::from_le_bytes(self.take(8)?.try_into().expect("8 bytes")))
+    }
+    /// A fixed record.
+    fn value<T: Plain>(&mut self) -> R<T> {
+        Ok(T::read_from(self.take(T::SIZE)?).expect("SIZE bytes"))
     }
     fn units(&mut self, max: usize) -> R<Vec<u16>> {
         let n = self.u32()? as usize;
@@ -666,31 +809,29 @@ pub fn decode(bytes: &[u8], fd_count: u32) -> R<Bootstrap> {
     if bytes.len() < HEADER_SIZE {
         return Err(bad("short header"));
     }
-    let mut h = Reader { b: &bytes[..HEADER_SIZE], at: 0 };
-    if h.take(8)? != META_MAGIC {
+    let h = MetaHeader::read_from(bytes).expect("HEADER_SIZE bytes");
+    if h.magic != META_MAGIC {
         return Err(bad("not bootstrap metadata"));
     }
-    if h.u16()? as u32 != VERSION {
+    if h.version as u32 != VERSION {
         return Err(bad("unsupported metadata version"));
     }
-    if h.u16()? as usize != HEADER_SIZE || h.u32()? != 0 {
+    if h.header_size as usize != HEADER_SIZE || h.reserved0 != 0 {
         return Err(bad("bad header"));
     }
-    if h.u64()? != bytes.len() as u64 {
+    if h.length != bytes.len() as u64 {
         return Err(bad("length does not match"));
     }
-    let count = h.u32()?;
-    if h.u32()? != 0 {
+    let count = h.count;
+    if h.reserved1 != 0 {
         return Err(bad("bad header"));
     }
     let mut r = Reader { b: bytes, at: HEADER_SIZE };
     let mut b = Bootstrap::default();
     let mut seen: Vec<u16> = Vec::new();
     for _ in 0..count {
-        let t = r.u16()?;
-        let flags = r.u16()?;
-        let len = r.u32()? as usize;
-        let payload = r.take(len)?;
+        let SectionHeader { tag: t, flags, length } = r.value()?;
+        let payload = r.take(length as usize)?;
         let pad = (8 - r.at % 8) % 8;
         if r.take(pad)?.iter().any(|&x| x != 0) {
             return Err(bad("nonzero padding"));
@@ -714,13 +855,14 @@ pub fn decode(bytes: &[u8], fd_count: u32) -> R<Bootstrap> {
         let mut p = Reader { b: payload, at: 0 };
         match t {
             tag::PROCESS => {
-                b.process_id = p.u32()?;
-                b.thread_id = p.u32()?;
-                b.parent_process_id = p.u32()?;
-                b.member = p.u32()?;
-                b.creation_flags = p.u32()?;
-                b.thread_flags = p.u32()?;
-                b.console_flags = p.u32()?;
+                let s: ProcessSection = p.value()?;
+                b.process_id = s.process_id;
+                b.thread_id = s.thread_id;
+                b.parent_process_id = s.parent_process_id;
+                b.member = s.member;
+                b.creation_flags = s.creation_flags;
+                b.thread_flags = s.thread_flags;
+                b.console_flags = s.console_flags;
                 let id_ok = |v: u32| v >= 8 && v.is_multiple_of(4);
                 if !id_ok(b.process_id) || !id_ok(b.thread_id) || b.process_id == b.thread_id {
                     return Err(bad("invalid process or thread id"));
@@ -744,8 +886,8 @@ pub fn decode(bytes: &[u8], fd_count: u32) -> R<Bootstrap> {
             }
             tag::STD_HANDLES => {
                 for h in &mut b.std_handles {
-                    let (k, reserved, v) = (p.u32()?, p.u32()?, p.u64()?);
-                    *h = match (k, v) {
+                    let StdHandleEntry { kind, reserved, value } = p.value()?;
+                    *h = match (kind, value) {
                         _ if reserved != 0 => return Err(bad("bad standard handle")),
                         (0, 0) => StdSource::Null,
                         (1, v) if v != 0 => StdSource::Value(v),
@@ -755,16 +897,14 @@ pub fn decode(bytes: &[u8], fd_count: u32) -> R<Bootstrap> {
                 }
             }
             tag::FAMILY => {
-                b.family_fd = p.u32()?;
-                b.family_version = p.u32()?;
+                let s: FamilySection = p.value()?;
+                (b.family_fd, b.family_version) = (s.fd, s.version);
             }
             tag::CONSOLE => {
-                let (record_fd, tty_fd) = (p.u32()?, p.u32()?);
-                if p.u32()? != nt_layer::console::VERSION {
+                let ConsoleSection { record_fd, tty_fd, version, group, flags } = p.value()?;
+                if version != nt_layer::console::VERSION {
                     return Err(bad("unsupported console record version"));
                 }
-                let group = p.u32()?;
-                let flags = p.u32()?;
                 if flags & !1 != 0 {
                     return Err(bad("unknown console flags"));
                 }
@@ -865,17 +1005,12 @@ pub fn send(sock: BorrowedFd<'_>, b: &Bootstrap, fds: &[BorrowedFd<'_>]) -> R<()
     let mut all: Vec<BorrowedFd<'_>> = Vec::with_capacity(total as usize);
     all.push(memfd.as_fd());
     all.extend_from_slice(fds);
-    let mut hello = Vec::with_capacity(HELLO_SIZE);
-    hello.extend(HELLO_MAGIC);
-    hello.extend(VERSION.to_le_bytes());
-    hello.extend(total.to_le_bytes());
-    hello.extend((meta.len() as u64).to_le_bytes());
-    hello.extend(0u64.to_le_bytes());
+    let hello =
+        to_bytes(&Hello { magic: HELLO_MAGIC, version: VERSION, total, meta_len: meta.len() as u64, reserved: 0 });
     let mut chunks = all.chunks(sys::fd::MAX_FDS_PER_MESSAGE);
     sys::fd::send_with_fds(sock, &hello, chunks.next().unwrap_or(&[]))?;
     for chunk in chunks {
-        let mut batch = BATCH_MAGIC.to_vec();
-        batch.extend((chunk.len() as u32).to_le_bytes());
+        let batch = to_bytes(&Batch { magic: BATCH_MAGIC, count: chunk.len() as u32 });
         sys::fd::send_with_fds(sock, &batch, chunk)?;
     }
     Ok(())
@@ -893,30 +1028,30 @@ pub fn receive(sock: BorrowedFd<'_>) -> R<(Bootstrap, Vec<Option<OwnedFd>>)> {
     if r.truncated {
         return Err(BootError::Truncated);
     }
-    if r.len != HELLO_SIZE || buf[..8] != HELLO_MAGIC {
+    let hello = Hello::read_from(&buf).expect("HELLO_SIZE bytes");
+    if r.len != HELLO_SIZE || hello.magic != HELLO_MAGIC {
         return Err(bad("not a bootstrap hello"));
     }
-    let word = |at: usize| u32::from_le_bytes(buf[at..at + 4].try_into().expect("4 bytes"));
-    if word(8) != VERSION {
+    if hello.version != VERSION {
         return Err(bad("unsupported protocol version"));
     }
-    let total = word(12);
-    let meta_len = u64::from_le_bytes(buf[16..24].try_into().expect("8 bytes"));
-    if buf[24..32] != [0; 8] || !(2..=MAX_FDS).contains(&total) || meta_len > MAX_METADATA {
+    let (total, meta_len) = (hello.total, hello.meta_len);
+    if hello.reserved != 0 || !(2..=MAX_FDS).contains(&total) || meta_len > MAX_METADATA {
         return Err(bad("bad hello"));
     }
     let mut fds: Vec<OwnedFd> = r.fds;
     while (fds.len() as u32) < total {
-        let mut batch = [0u8; 9];
-        let r = sys::fd::recv_with_fds(sock, &mut batch)?;
+        let mut buf = [0u8; Batch::SIZE + 1];
+        let r = sys::fd::recv_with_fds(sock, &mut buf)?;
         if r.len == 0 && r.fds.is_empty() {
             return Err(BootError::Closed);
         }
         if r.truncated {
             return Err(BootError::Truncated);
         }
-        let n = u32::from_le_bytes(batch[4..8].try_into().expect("4 bytes"));
-        if r.len != 8 || batch[..4] != BATCH_MAGIC || n as usize != r.fds.len() || n == 0 {
+        let batch = Batch::read_from(&buf).expect("Batch::SIZE bytes");
+        let n = batch.count;
+        if r.len != Batch::SIZE || batch.magic != BATCH_MAGIC || n as usize != r.fds.len() || n == 0 {
             return Err(bad("bad descriptor batch"));
         }
         fds.extend(r.fds);
@@ -934,23 +1069,22 @@ pub fn receive(sock: BorrowedFd<'_>) -> R<(Bootstrap, Vec<Option<OwnedFd>>)> {
 
 /// The child's answer: 0 for success, else the NTSTATUS that ended it.
 pub fn ack(sock: BorrowedFd<'_>, status: u32) -> io::Result<()> {
-    let mut m = ACK_MAGIC.to_vec();
-    m.extend(status.to_le_bytes());
-    m.extend(0u32.to_le_bytes());
+    let m = to_bytes(&Ack { magic: ACK_MAGIC, status, reserved: 0 });
     sys::fd::send_with_fds(sock, &m, &[])
 }
 
 /// The parent waits for the child's answer.
 pub fn wait_ack(sock: BorrowedFd<'_>) -> R<()> {
-    let mut buf = [0u8; 17];
+    let mut buf = [0u8; Ack::SIZE + 1];
     let r = sys::fd::recv_with_fds(sock, &mut buf)?;
     if r.len == 0 && r.fds.is_empty() {
         return Err(BootError::Closed);
     }
-    if r.truncated || !r.fds.is_empty() || r.len != 16 || buf[..8] != ACK_MAGIC {
+    let ack = Ack::read_from(&buf).expect("Ack::SIZE bytes");
+    if r.truncated || !r.fds.is_empty() || r.len != Ack::SIZE || ack.magic != ACK_MAGIC {
         return Err(bad("bad acknowledgement"));
     }
-    match u32::from_le_bytes(buf[8..12].try_into().expect("4 bytes")) {
+    match ack.status {
         0 => Ok(()),
         s => Err(BootError::Refused(s)),
     }
