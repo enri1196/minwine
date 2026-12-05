@@ -39,9 +39,18 @@ impl std::fmt::Debug for Termios {
     }
 }
 
+/// Field by field: the structure's padding is not part of the value.
 impl PartialEq for Termios {
     fn eq(&self, other: &Self) -> bool {
-        self.to_bytes() == other.to_bytes()
+        let (a, b) = (&self.0, &other.0);
+        a.c_iflag == b.c_iflag
+            && a.c_oflag == b.c_oflag
+            && a.c_cflag == b.c_cflag
+            && a.c_lflag == b.c_lflag
+            && a.c_line == b.c_line
+            && a.c_cc == b.c_cc
+            && a.c_ispeed == b.c_ispeed
+            && a.c_ospeed == b.c_ospeed
     }
 }
 
@@ -53,13 +62,23 @@ pub const TERMIOS_SIZE: usize = std::mem::size_of::<libc::termios>();
 
 impl Termios {
     /// The structure's bytes, for a record another process reads back with
-    /// [`Termios::from_bytes`].
+    /// [`Termios::from_bytes`]: each field in native byte order at its
+    /// offset, and zero in the padding after `c_cc` (copying the structure
+    /// whole would read that padding, which is uninitialised).
     pub fn to_bytes(&self) -> [u8; TERMIOS_SIZE] {
+        use std::mem::offset_of;
+        type T = libc::termios;
+        let t = &self.0;
         let mut out = [0u8; TERMIOS_SIZE];
-        // SAFETY: `libc::termios` is a plain C struct of integers (no
-        // padding with indeterminate contents is read as anything but
-        // bytes); `out` is exactly its size and does not overlap it.
-        unsafe { std::ptr::copy_nonoverlapping((&raw const self.0).cast::<u8>(), out.as_mut_ptr(), TERMIOS_SIZE) };
+        let mut put = |at: usize, b: &[u8]| out[at..at + b.len()].copy_from_slice(b);
+        put(offset_of!(T, c_iflag), &t.c_iflag.to_ne_bytes());
+        put(offset_of!(T, c_oflag), &t.c_oflag.to_ne_bytes());
+        put(offset_of!(T, c_cflag), &t.c_cflag.to_ne_bytes());
+        put(offset_of!(T, c_lflag), &t.c_lflag.to_ne_bytes());
+        put(offset_of!(T, c_line), &[t.c_line]);
+        put(offset_of!(T, c_cc), &t.c_cc);
+        put(offset_of!(T, c_ispeed), &t.c_ispeed.to_ne_bytes());
+        put(offset_of!(T, c_ospeed), &t.c_ospeed.to_ne_bytes());
         out
     }
 
@@ -545,6 +564,26 @@ mod tests {
         assert_eq!(device_id(r.as_fd()), None);
         let other = open_pty().unwrap();
         assert_ne!(device_id(other.slave.as_fd()), device_id(p.slave.as_fd()));
+    }
+
+    /// The bytes are the fields at their offsets, and zero in the padding
+    /// after `c_cc`; they read back as the same value.
+    #[test]
+    fn termios_bytes_are_its_fields_and_zero_padding() {
+        use std::mem::offset_of;
+        type T = libc::termios;
+        let t = Termios::from_bytes(&[0xA5; TERMIOS_SIZE]);
+        let b = t.to_bytes();
+        let pad = offset_of!(T, c_cc) + libc::NCCS..offset_of!(T, c_ispeed);
+        assert!(!pad.is_empty(), "x86-64 glibc's termios has padding after c_cc");
+        for (i, &x) in b.iter().enumerate() {
+            assert_eq!(x, if pad.contains(&i) { 0 } else { 0xA5 }, "byte {i}");
+        }
+        assert_eq!(Termios::from_bytes(&b), t);
+        let p = open_pty().unwrap();
+        let cooked = tcgetattr(p.slave.as_fd()).unwrap();
+        assert_eq!(Termios::from_bytes(&cooked.to_bytes()), cooked);
+        assert_ne!(cooked.raw_input(), cooked);
     }
 
     #[test]
