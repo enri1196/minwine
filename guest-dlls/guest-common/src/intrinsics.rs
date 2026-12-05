@@ -200,13 +200,12 @@ pub fn control_fp(value: u32, mask: u32, preserve_denormal_exception: bool) -> O
 }
 
 fn supported_mxcsr_mask() -> u32 {
-    #[repr(C, align(16))]
-    struct State([u8; 512]);
-    let mut state = State([0; 512]);
+    // The FXSAVE image: 512 bytes, 16-aligned.
+    let mut state = nt_types::abi::XmmSaveArea32::default();
     // SAFETY: baseline x64 FXSAVE observes the processor mask and writes
     // exactly 512 bytes to this live aligned local without changing FP state.
     unsafe { core::arch::asm!("fxsave [{}]", in(reg) &mut state, options(nostack, preserves_flags)) };
-    let raw = u32::from_le_bytes([state.0[28], state.0[29], state.0[30], state.0[31]]);
+    let raw = state.mx_csr_mask;
     if raw == 0 { 0xffbf } else { raw }
 }
 
