@@ -570,7 +570,6 @@ fn x3daudio_handles() {
     assert!(x3d::handle_ok(0x3F, 6));
     assert!(!x3d::handle_ok(0, 1));
     assert!(!x3d::handle_ok(0x3, 6));
-    assert_eq!(x3d::emitter::CURVES[4] + 8 + 8, x3d::emitter::SIZE);
 }
 
 #[test]

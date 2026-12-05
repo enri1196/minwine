@@ -197,7 +197,9 @@ fn task_34_xaudio2_effects_and_x3daudio() {
     t.mem.read(handle, &mut hb).unwrap();
     assert_eq!(&hb[..12], &[3, 0, 0, 0, 2, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF]);
     assert_eq!(x(&t, &[sel::X3D_INIT, 0, u64::from(343.5f32.to_bits()), handle + 0x40]).0, S_OK);
-    assert_eq!(t.mem.read_u32(handle + 0x44).unwrap(), 1, "r1 x3d-init-mask-0");
+    // The handle's channel count, its second UINT32 (F3DAudio's layout).
+    let words = t.mem.read_pod(GuestPtr::<[u32; 5]>::new(handle + 0x40)).unwrap();
+    assert_eq!(words[1], 1, "r1 x3d-init-mask-0");
     // A calculation whose DSP counts do not match: nothing written.
     let (listener, emitter, dsp) = (t.page + 0xE80, t.page + 0xF00, t.page + 0x1000);
     let mut lb = vec![0u8; 56];

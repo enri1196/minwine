@@ -10,7 +10,10 @@
 //! reach the program through the guarded copy only.
 
 use guest_mem::{GuestMemoryExt, GuestPtr};
-use nt_types::abi::{Plain, ReverbParameters, VolumeMeterLevels};
+use nt_types::abi::{
+    Plain, ReverbParameters, VolumeMeterLevels, X3dAudioCone, X3dAudioDistanceCurve, X3dAudioDistanceCurvePoint,
+    X3dAudioDspSettings, X3dAudioEmitter, X3dAudioListener,
+};
 use sys::faudio::ffi;
 use sys::faudio::{ChainEntry, Fapo, FxClass, X3dInput};
 use xaudio2::effect::{self, Kind};
@@ -414,7 +417,12 @@ impl XAudio2State {
                 {
                     ok &= env.mem.write(delays_at, &float_bytes(d)).is_ok();
                 }
-                ok &= env.mem.write(a[5] + x3d::dsp::OUTPUTS as u64, &float_bytes(&out.values)).is_ok();
+                // The eight outputs, from LPFDirectCoefficient on.
+                let outputs = guest_mem::field!(
+                    GuestPtr::<X3dAudioDspSettings>::new(a[5]),
+                    X3dAudioDspSettings.lpf_direct_coefficient
+                );
+                ok &= env.mem.write(outputs.addr(), &float_bytes(&out.values)).is_ok();
                 fail(if ok { S_OK } else { E_INVALIDARG })
             }
             None => fail(S_FALSE),
@@ -429,33 +437,38 @@ impl XAudio2State {
         if !x3d::handle_ok(mask, count) {
             return None;
         }
-        let listener = read(env, a[2], x3d::listener::SIZE)?;
-        let emitter = read(env, a[3], x3d::emitter::SIZE)?;
-        let dsp = read(env, a[5], x3d::dsp::SIZE)?;
+        let listener = read(env, a[2], size_of::<X3dAudioListener>())?;
+        let emitter = read(env, a[3], size_of::<X3dAudioEmitter>())?;
+        let dsp = read(env, a[5], size_of::<X3dAudioDspSettings>())?;
+        let (l, em, d) = (
+            X3dAudioListener::read_from(&listener)?,
+            X3dAudioEmitter::read_from(&emitter)?,
+            X3dAudioDspSettings::read_from(&dsp)?,
+        );
         let flags = a[4] as u32;
         let cone = |at: u64| -> Option<Option<ffi::F3DAUDIO_CONE>> {
             if at == 0 {
                 return Some(None);
             }
-            let f = floats(&read(env, at, x3d::CONE_SIZE)?);
+            let c = X3dAudioCone::read_from(&read(env, at, size_of::<X3dAudioCone>())?)?;
             Some(Some(ffi::F3DAUDIO_CONE {
-                InnerAngle: f[0],
-                OuterAngle: f[1],
-                InnerVolume: f[2],
-                OuterVolume: f[3],
-                InnerLPF: f[4],
-                OuterLPF: f[5],
-                InnerReverb: f[6],
-                OuterReverb: f[7],
+                InnerAngle: c.inner_angle,
+                OuterAngle: c.outer_angle,
+                InnerVolume: c.inner_volume,
+                OuterVolume: c.outer_volume,
+                InnerLPF: c.inner_lpf,
+                OuterLPF: c.outer_lpf,
+                InnerReverb: c.inner_reverb,
+                OuterReverb: c.outer_reverb,
             }))
         };
-        let listener_cone = cone(le_u64(&listener, x3d::listener::CONE))?;
-        let emitter_cone = cone(le_u64(&emitter, x3d::emitter::CONE))?;
-        let channels = le_u32(&emitter, x3d::emitter::CHANNEL_COUNT);
+        let listener_cone = cone(l.cone)?;
+        let emitter_cone = cone(em.cone)?;
+        let channels = em.channel_count;
         if !(1..=x3d::MAX_CHANNELS).contains(&channels) {
             return None;
         }
-        let az_at = le_u64(&emitter, x3d::emitter::AZIMUTHS);
+        let az_at = em.channel_azimuths;
         let azimuths = if az_at == 0 {
             if channels > 1 {
                 return None;
@@ -465,45 +478,42 @@ impl XAudio2State {
             Some(floats(&read(env, az_at, 4 * channels as usize)?))
         };
         let mut curves: [Option<Vec<ffi::F3DAUDIO_DISTANCE_CURVE_POINT>>; 5] = Default::default();
-        for (slot, &o) in curves.iter_mut().zip(x3d::emitter::CURVES.iter()) {
-            let at = le_u64(&emitter, o);
+        for (slot, at) in curves.iter_mut().zip(em.curves()) {
             if at == 0 {
                 continue;
             }
-            let c = read(env, at, x3d::curve::SIZE)?;
-            let n = le_u32(&c, x3d::curve::COUNT);
-            let points = le_u64(&c, x3d::curve::POINTS);
+            let c = X3dAudioDistanceCurve::read_from(&read(env, at, size_of::<X3dAudioDistanceCurve>())?)?;
+            let n = c.point_count;
             if !(2..=x3d::MAX_CURVE_POINTS).contains(&n) {
                 return None;
             }
-            let p = floats(&read(env, points, x3d::curve::POINT_SIZE * n as usize)?);
+            let p = read(env, c.points, size_of::<X3dAudioDistanceCurvePoint>() * n as usize)?;
             *slot = Some(
-                p.as_chunks::<2>()
+                p.as_chunks::<{ size_of::<X3dAudioDistanceCurvePoint>() }>()
                     .0
                     .iter()
-                    .map(|q| ffi::F3DAUDIO_DISTANCE_CURVE_POINT { Distance: q[0], DSPSetting: q[1] })
+                    .filter_map(|q| X3dAudioDistanceCurvePoint::read_from(q))
+                    .map(|q| ffi::F3DAUDIO_DISTANCE_CURVE_POINT { Distance: q.distance, DSPSetting: q.dsp_setting })
                     .collect(),
             );
         }
-        let (src, dst) = (le_u32(&dsp, x3d::dsp::SRC_CHANNELS), le_u32(&dsp, x3d::dsp::DST_CHANNELS));
+        let (src, dst) = (d.src_channel_count, d.dst_channel_count);
         if dst != count || src != channels {
             return None;
         }
-        let matrix_at = le_u64(&dsp, x3d::dsp::MATRIX);
+        let matrix_at = d.matrix_coefficients;
         let n = (src * dst) as usize;
         let matrix = if flags & x3d::X3DAUDIO_CALCULATE_MATRIX != 0 {
             floats(&read(env, matrix_at, 4 * n)?)
         } else {
             vec![0.0; n]
         };
-        let delays_at = le_u64(&dsp, x3d::dsp::DELAYS);
+        let delays_at = d.delay_times;
         let delays = (flags & x3d::X3DAUDIO_CALCULATE_DELAY != 0).then(|| {
             if delays_at == 0 { None } else { read(env, delays_at, 4 * dst as usize).map(|b| floats(&b)) }
                 .unwrap_or_else(|| vec![0.0; dst as usize])
         });
-        let v = floats(&dsp[x3d::dsp::OUTPUTS..x3d::dsp::OUTPUTS + 32]);
-        let mut values = [0f32; 8];
-        values.copy_from_slice(&v);
+        let values = d.outputs();
         let mut handle20 = [0u8; x3d::HANDLE_SIZE];
         handle20.copy_from_slice(&handle);
         Some((

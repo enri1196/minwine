@@ -39,9 +39,14 @@ pub mod ptr;
 pub mod thunk;
 pub mod voice;
 
+use guest_common::field;
+use nt_types::abi::X3dAudioDspSettings;
 use nt_types::window::xaudio2 as sel;
 use xaudio2::effect::Kind;
 use xaudio2::hr::S_OK;
+use xaudio2::x3d::{HANDLE_SIZE, X3DAUDIO_CALCULATE_MATRIX};
+
+use crate::ptr::GuestPtr;
 
 const DLL_PROCESS_ATTACH: u32 = 1;
 
@@ -101,12 +106,13 @@ pub extern "system" fn CreateFX(clsid: u64, out: u64, init: u64, size: u32) -> u
 /// SpeedOfSound, X3DAUDIO_HANDLE Instance)` (D560 item 6): F3DAudio's
 /// handle, written here so a NULL handle faults as on Windows.
 pub extern "system" fn X3DAudioInitialize(mask: u32, speed: f32, instance: u64) -> u32 {
-    let mut h = [0u8; xaudio2::x3d::HANDLE_SIZE];
+    let mut h = [0u8; HANDLE_SIZE];
     let r = base::xh(sel::X3D_INIT, &[u64::from(mask), u64::from(speed.to_bits()), h.as_mut_ptr() as u64]);
     if r != S_OK {
         return r;
     }
-    ptr::bytes_mut(instance, h.len()).copy_from_slice(&h);
+    // The handle's 20 bytes, copied out whole.
+    GuestPtr::<[u8; HANDLE_SIZE]>::new(instance).write(h);
     S_OK
 }
 
@@ -115,12 +121,12 @@ pub extern "system" fn X3DAudioInitialize(mask: u32, speed: f32, instance: u64) 
 /// (D560 item 6): the handle, and the matrix when asked for, are read here
 /// first, so NULL faults as on Windows.
 pub extern "system" fn X3DAudioCalculate(instance: u64, listener: u64, emitter: u64, flags: u32, dsp: u64) {
-    let mut h = [0u8; xaudio2::x3d::HANDLE_SIZE];
-    h.copy_from_slice(ptr::bytes(instance, xaudio2::x3d::HANDLE_SIZE));
-    if flags & xaudio2::x3d::X3DAUDIO_CALCULATE_MATRIX != 0 {
+    let h = GuestPtr::<[u8; HANDLE_SIZE]>::new(instance).read();
+    if flags & X3DAUDIO_CALCULATE_MATRIX != 0 {
         // Kept (a release build would drop an unused read): a NULL matrix
         // faults here, as on Windows (r1, r4 `x3d-calc-null-matrix`).
-        core::hint::black_box(ptr::read_u32(ptr::read_u64(dsp + xaudio2::x3d::dsp::MATRIX as u64)));
+        let matrix = field!(GuestPtr::<X3dAudioDspSettings>::new(dsp), X3dAudioDspSettings.matrix_coefficients).read();
+        core::hint::black_box(GuestPtr::<u32>::new(matrix).read());
     }
     base::xh(sel::X3D_CALC, &[h.as_ptr() as u64, listener, emitter, u64::from(flags), dsp]);
 }
