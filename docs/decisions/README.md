@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-704 entries: 693 active, 11 superseded.
+705 entries: 694 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -729,5 +729,6 @@ is in `claude.md`, section "Decisions".
 | D714 | EM_SETHANDLE answers 1 and leaves the old handle to the program (native run ctl-defects r1) | active | M9 | — | — | [D714-em-sethandle-answers-1-and-leaves-the-old-handle-to-the-program-native-run-ctl-defects-r1.md](D714-em-sethandle-answers-1-and-leaves-the-old-handle-to-the-program-native-run-ctl-defects-r1.md) |
 | D715 | Typed guest memory for operation 115's bridge records: the send list, the effect chain and the mastering voice's answer | active | M9 | — | — | [D715-typed-guest-memory-for-operation-115-s-bridge-records-the-send-list-the-effect-chain-and-the-mastering-voice-s-answer.md](D715-typed-guest-memory-for-operation-115-s-bridge-records-the-send-list-the-effect-chain-and-the-mastering-voice-s-answer.md) |
 | D716 | check-lints' byte-offset rule: layouts spelled as byte offsets in byte buffers (amends D688) | active | M9 | — | — | [D716-check-lints-byte-offset-rule-layouts-spelled-as-byte-offsets-in-byte-buffers-amends-d688.md](D716-check-lints-byte-offset-rule-layouts-spelled-as-byte-offsets-in-byte-buffers-amends-d688.md) |
+| D717 | Typed memory for X3DAUDIO_HANDLE: its writers and readers | active | M9 | — | — | [D717-typed-memory-for-x3daudio-handle-its-writers-and-readers.md](D717-typed-memory-for-x3daudio-handle-its-writers-and-readers.md) |
 
 <!-- index:end -->
