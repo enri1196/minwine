@@ -407,3 +407,110 @@ fn identities_with_entities_and_too_many_dependencies() {
     let many = COMCTL6.repeat(compile::MAX_DEPENDENCIES + 1);
     assert_eq!(build(&mut mem(&app(&many))).err(), Some(Error::TooMany));
 }
+
+/// Every record of the compiled context at its literal offsets, and the
+/// whole blob's bytes (D313): the writer (`compile`) and the reader
+/// (`Blob`) share no struct today, so a slip made on both sides at once
+/// would still round-trip. This pins what each side writes and reads.
+#[test]
+fn compiled_records_keep_their_bytes() {
+    let dep = "<dependency><dependentAssembly><assemblyIdentity type=\"win32\" name=\"Vendor.Lib\" version=\"2.0.0.0\" processorArchitecture=\"amd64\"/></dependentAssembly></dependency>";
+    let lib = std::format!(
+        "{HDR}{OPEN}<assemblyIdentity type=\"win32\" name=\"Vendor.Lib\" version=\"2.3.4.5\" processorArchitecture=\"amd64\"/><file name=\"vlib.dll\"><comClass clsid=\"{{11111111-2222-3333-4444-555555555555}}\" threadingModel=\"Free\" progid=\"Vendor.Thing.1\"/></file></assembly>"
+    );
+    let body = std::format!(
+        "{WIN81}<compatibility xmlns=\"urn:schemas-microsoft-com:compatibility.v1\"><application><maxversiontested Id=\"10.0.18362.1\"/></application></compatibility>\
+<application xmlns=\"urn:schemas-microsoft-com:asm.v3\"><windowsSettings>\
+<dpiAware xmlns=\"http://schemas.microsoft.com/SMI/2005/WindowsSettings\">true/pm</dpiAware>\
+</windowsSettings></application>\
+<trustInfo xmlns=\"urn:schemas-microsoft-com:asm.v3\"><security><requestedPrivileges><requestedExecutionLevel level=\"highestAvailable\" uiAccess=\"false\"/></requestedPrivileges></security></trustInfo>{dep}{COMCTL6}"
+    );
+    let mut m = mem(&app(&body));
+    m.private.push((r"C:\app\Vendor.Lib.manifest".to_string(), lib));
+    let b = build(&mut m).unwrap();
+    let rd = |o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
+    let text = |o: usize| {
+        let (off, len) = (rd(o) as usize, rd(o + 4) as usize);
+        assert_eq!(&b[off + len..off + len + 2], &[0, 0], "the NUL after the string");
+        String::from_utf16(
+            &b[off..off + len].as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).collect::<Vec<_>>(),
+        )
+        .unwrap()
+    };
+    // The header: magic, version, total, section count, then each
+    // section's table offset and entry count.
+    assert_eq!((rd(0), rd(4), rd(8) as usize, rd(12)), (u32::from_le_bytes(*b"mwAC"), 1, b.len(), 8));
+    let table = |s: usize| (rd(16 + 8 * s) as usize, rd(20 + 8 * s));
+    let counts: Vec<u32> = (0..8).map(|s| table(s).1).collect();
+    assert_eq!(counts[..4], [3, 2, 1, 1], "assemblies, compat, settings, run level");
+    assert_eq!(table(0).0, 80, "the first table follows the 80-byte header");
+    // Tables are consecutive: 48, 32, 24, 8, 20, 20, 40 and 20 bytes per
+    // entry.
+    let sizes = [48, 32, 24, 8, 20, 20, 40, 20];
+    for s in 1..8 {
+        assert_eq!(table(s).0, table(s - 1).0 + sizes[s - 1] * table(s - 1).1 as usize, "section {s}");
+    }
+    // Assembly 2 (Vendor.Lib, private): flags 0, identity 4, directory 12,
+    // manifest 20, name 28, the version words 36 and 40, reserved 44.
+    let a = table(0).0 + 48;
+    assert_eq!(rd(a), blob::ASM_PRIVATE);
+    assert!(text(a + 4).starts_with("Vendor.Lib,"));
+    assert_eq!(text(a + 12), r"C:\app");
+    assert_eq!(text(a + 28), "Vendor.Lib");
+    assert_eq!((rd(a + 36), rd(a + 40), rd(a + 44)), (2 << 16 | 3, 4 << 16 | 5, 0));
+    assert_eq!(text(table(0).0 + 20), r"C:\app\a.exe", "the root's manifest path");
+    // Compatibility: GUID 0, type 16, zero 20, MaxVersionTested 24.
+    let c = table(1).0;
+    assert_eq!(&b[c..c + 16], &schema::parse_guid(policy::WIN81).unwrap());
+    assert_eq!((rd(c + 16), rd(c + 20)), (1, 0));
+    assert_eq!((rd(c + 32 + 16), u64::from_le_bytes(b[c + 56..c + 64].try_into().unwrap())), (3, 0xa_0000_47ba_0001));
+    // Setting: namespace 0, name 8, value 16.
+    let s = table(2).0;
+    assert_eq!(
+        (text(s), text(s + 8), text(s + 16)),
+        (schema::WS_2005.to_string(), "dpiAware".into(), "true/pm".into())
+    );
+    // Run level: level 0, UI access 4.
+    assert_eq!((rd(table(3).0), rd(table(3).0 + 4)), (2, 0));
+    // Keyed (DLL): key 0, roster 8, data 12; the data is Windows' DLL
+    // redirection (size 20, flags 2, total path length, one segment at 20,
+    // the segment's length and offset).
+    let (k, n) = table(4);
+    let k = (0..n as usize).map(|i| k + 20 * i).find(|&e| text(e) == "vlib.dll").unwrap();
+    assert_eq!(rd(k + 8), 2);
+    let d = rd(k + 12) as usize;
+    assert_eq!(rd(k + 16), 20);
+    let path = r"C:\app\vlib.dll".len() as u32 * 2;
+    assert_eq!([rd(d), rd(d + 4), rd(d + 8), rd(d + 12), rd(d + 16), rd(d + 20)], [20, 2, path, 1, 20, path]);
+    let p = d + rd(d + 24) as usize;
+    assert_eq!(&b[p..p + 2], &(b'C' as u16).to_le_bytes());
+    // Keyed (window class): the data is Windows' window class redirection
+    // (size 24, flags 0, versioned name's length and offset, DLL name's
+    // length and offset, both from the data).
+    let (k, n) = table(5);
+    let k = (0..n as usize).map(|i| k + 20 * i).find(|&e| text(e) == "Button").unwrap();
+    let d = rd(k + 12) as usize;
+    assert_eq!((rd(d), rd(d + 4)), (24, 0));
+    let name: Vec<u16> = b[d + rd(d + 12) as usize..][..rd(d + 8) as usize]
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&c| u16::from_le_bytes(c))
+        .collect();
+    assert_eq!(String::from_utf16(&name).unwrap(), "6.0.26100.8037!Button");
+    assert_eq!(rd(d + 16), "comctl32.dll".len() as u32 * 2);
+    assert_eq!(rd(k + 16), rd(d + 20) + rd(d + 16) + 2, "the data runs to the DLL name's NUL");
+    // COM server: CLSID 0, roster 16, threading model 20, ProgID 24, DLL 32.
+    let e = table(6).0;
+    assert_eq!(&b[e..e + 16], &schema::parse_guid("{11111111-2222-3333-4444-555555555555}").unwrap());
+    assert_eq!((rd(e + 16), rd(e + 20)), (2, 2), "roster 2, Free");
+    assert_eq!((text(e + 24), text(e + 32)), ("Vendor.Thing.1".into(), "vlib.dll".into()));
+    // ProgID: key 0, roster 8, data 12 (the CLSID's 16 bytes).
+    let e = table(7).0;
+    assert_eq!((text(e), rd(e + 8), rd(e + 16)), ("Vendor.Thing.1".into(), 2, 16));
+    assert_eq!(&b[rd(e + 12) as usize..][..16], &b[table(6).0..table(6).0 + 16]);
+    // And every byte, as the writer laid them out before the records were
+    // structs (FNV-1a over the blob).
+    let fnv = b.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &x| (h ^ u64::from(x)).wrapping_mul(0x100_0000_01b3));
+    assert_eq!((b.len(), fnv), (6028, 0x9e35_2091_974c_d3e2));
+}
