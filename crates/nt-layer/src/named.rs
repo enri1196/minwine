@@ -84,37 +84,40 @@ const TAG_FIRST: u8 = b'F';
 const TAG_CONTINUED: u8 = b'C';
 const TAG_ABORT: u8 = b'A';
 /// The first record's header's length ([`FirstHead`]).
-const FIRST_HEAD: usize = FirstHead::LEN;
+const FIRST_HEAD: usize = FirstHead::SIZE;
 
-/// A message's first record's header on the socket (D285): the tag
-/// ([`TAG_FIRST`]), the message's total length (`u64`) and its serial
-/// (`u32`), little-endian and unaligned. A wire format (D688 rule 12): read
-/// from received bytes with its length checked, never projected.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct FirstHead {
-    total: u64,
-    serial: u32,
+nt_types::abi_struct! {
+    #[layout(size = 13, no_padding, plain)]
+    /// A message's first record's header on the socket (D285, D718): the
+    /// tag ([`TAG_FIRST`]), the message's total length and its serial,
+    /// little-endian and unaligned, so packed. A wire format (D688 rule 12):
+    /// decoded from received bytes with its length checked, never projected.
+    #[repr(C, packed)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    struct FirstHead {
+        tag: u8 = 0,
+        total: u64 = 1,
+        serial: u32 = 9,
+    }
 }
 
 impl FirstHead {
-    const LEN: usize = 13;
-
-    /// The header in exactly [`FirstHead::LEN`] bytes, whatever its tag
-    /// (the caller matched it); `None` for another length.
-    fn parse(b: &[u8]) -> Option<FirstHead> {
-        let b: &[u8; Self::LEN] = b.try_into().ok()?;
-        let (total, serial) = b[1..].split_at(8);
-        Some(FirstHead {
-            total: u64::from_le_bytes(total.try_into().ok()?),
-            serial: u32::from_le_bytes(serial.try_into().ok()?),
-        })
+    fn new(total: u64, serial: u32) -> FirstHead {
+        FirstHead { tag: TAG_FIRST, total, serial }
     }
 
-    fn bytes(&self) -> [u8; Self::LEN] {
-        let mut b = [0u8; Self::LEN];
-        b[0] = TAG_FIRST;
-        b[1..9].copy_from_slice(&self.total.to_le_bytes());
-        b[9..].copy_from_slice(&self.serial.to_le_bytes());
+    /// The header in exactly [`FIRST_HEAD`] bytes, whatever its tag (the
+    /// caller matched it); `None` for another length.
+    fn parse(b: &[u8]) -> Option<FirstHead> {
+        if b.len() != Self::SIZE {
+            return None;
+        }
+        Self::read_from(b)
+    }
+
+    fn bytes(&self) -> [u8; FIRST_HEAD] {
+        let mut b = [0u8; FIRST_HEAD];
+        self.write_to(&mut b);
         b
     }
 }
@@ -1296,7 +1299,7 @@ fn pull(f: &FileObject, ne: &NamedEnd, rest: &mut Option<Rest>) -> Result<bool, 
                 if n < FIRST_HEAD {
                     continue;
                 }
-                let FirstHead { total, serial } = FirstHead::parse(&h).expect("a whole header");
+                let FirstHead { total, serial, .. } = FirstHead::parse(&h).expect("a whole header");
                 let left = total.saturating_sub(body.len() as u64);
                 *rest = Some(Rest { data: body, left, serial });
                 return Ok(true);
@@ -1671,7 +1674,7 @@ pub fn write_step(f: &FileObject, w: &mut PipeWrite) -> WriteStep {
                 }
                 sys::socket::send_parts(&f.file, &[&[TAG_MESSAGE], &w.data], false).map(|n| (n, len))
             } else if w.pos == 0 {
-                let h = FirstHead { total: len as u64, serial: w.serial }.bytes();
+                let h = FirstHead::new(len as u64, w.serial).bytes();
                 sys::socket::send_parts(&f.file, &[&h, &w.data[..CAP]], false).map(|n| (n, CAP))
             } else {
                 if w.pos == len {
@@ -1988,7 +1991,7 @@ mod tests {
 
     #[test]
     fn a_first_header_keeps_its_wire_bytes() {
-        let head = FirstHead { total: 0x0102_0304_0506_0708, serial: 0x0A0B_0C0D };
+        let head = FirstHead::new(0x0102_0304_0506_0708, 0x0A0B_0C0D);
         let b = head.bytes();
         assert_eq!(b, [b'F', 8, 7, 6, 5, 4, 3, 2, 1, 0xD, 0xC, 0xB, 0xA]);
         assert_eq!(FirstHead::parse(&b), Some(head));
