@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-689 entries: 678 active, 11 superseded.
+690 entries: 679 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -714,5 +714,6 @@ is in `claude.md`, section "Decisions".
 | D699 | Typed guest memory for the inverted function table: its writer and readers | active | M9 | — | — | [D699-typed-guest-memory-for-the-inverted-function-table-its-writer-and-readers.md](D699-typed-guest-memory-for-the-inverted-function-table-its-writer-and-readers.md) |
 | D700 | Typed guest memory for the fail-closed thunk stub's RawCall: its writer and readers | active | M9 | — | — | [D700-typed-guest-memory-for-the-fail-closed-thunk-stubs-rawcall-its-writer-and-readers.md](D700-typed-guest-memory-for-the-fail-closed-thunk-stubs-rawcall-its-writer-and-readers.md) |
 | D701 | Typed guest memory for the CreateProcess request block: its writer and readers | active | M9 | — | — | [D701-typed-guest-memory-for-the-createprocess-request-block-its-writer-and-readers.md](D701-typed-guest-memory-for-the-createprocess-request-block-its-writer-and-readers.md) |
+| D702 | Typed memory for the console record: the processes that map it, and its readers and writers | active | M9 | — | — | [D702-typed-memory-for-the-console-record-the-processes-that-map-it-and-its-readers-and-writers.md](D702-typed-memory-for-the-console-record-the-processes-that-map-it-and-its-readers-and-writers.md) |
 
 <!-- index:end -->
