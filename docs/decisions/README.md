@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-688 entries: 677 active, 11 superseded.
+689 entries: 678 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -713,5 +713,6 @@ is in `claude.md`, section "Decisions".
 | D698 | Typed guest memory for the exception frame: its writer and readers | active | M9 | — | — | [D698-typed-guest-memory-for-the-exception-frame-its-writer-and-readers.md](D698-typed-guest-memory-for-the-exception-frame-its-writer-and-readers.md) |
 | D699 | Typed guest memory for the inverted function table: its writer and readers | active | M9 | — | — | [D699-typed-guest-memory-for-the-inverted-function-table-its-writer-and-readers.md](D699-typed-guest-memory-for-the-inverted-function-table-its-writer-and-readers.md) |
 | D700 | Typed guest memory for the fail-closed thunk stub's RawCall: its writer and readers | active | M9 | — | — | [D700-typed-guest-memory-for-the-fail-closed-thunk-stubs-rawcall-its-writer-and-readers.md](D700-typed-guest-memory-for-the-fail-closed-thunk-stubs-rawcall-its-writer-and-readers.md) |
+| D701 | Typed guest memory for the CreateProcess request block: its writer and readers | active | M9 | — | — | [D701-typed-guest-memory-for-the-createprocess-request-block-its-writer-and-readers.md](D701-typed-guest-memory-for-the-createprocess-request-block-its-writer-and-readers.md) |
 
 <!-- index:end -->
