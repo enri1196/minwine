@@ -1,0 +1,9 @@
+# Step 7 (D688 rules 7 and 13): text-mode _read in ucrtbase and msvcrt
+# across the CRTs' 4096-byte translation window (self-checking): a CR LF
+# split by the window's end, a lone CR there, many CR LFs compacted over
+# several windows, and Ctrl+Z past the first window. The answers are the
+# documented translation (_read: each CR LF pair becomes one LF, only the
+# LF counted; Ctrl+Z ends a file's data).
+exe = crt_text_read.exe
+since = M8
+oracle = no
