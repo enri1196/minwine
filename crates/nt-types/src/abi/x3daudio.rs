@@ -11,9 +11,9 @@
 //! `F3DAudio.h` has the same packed layouts), cross-checked against the
 //! constants of `crates/xaudio2`'s `x3d.rs` that these replace (named at
 //! each struct). Pointers are `u64`: the program's addresses. None has a
-//! hole. `X3DAUDIO_HANDLE` stays a 20-byte array (`crates/xaudio2`'s
-//! `x3d::HANDLE_SIZE`): its interior is F3DAudio's, which only the host
-//! writes and reads.
+//! hole. `X3DAUDIO_HANDLE`, a 20-byte array in `x3daudio.h`, is
+//! [`X3dAudioHandle`]: the interior native run r1 shows, which is F3DAudio's
+//! (D717).
 
 crate::abi_struct! {
     #[layout(size = 12, no_padding, plain)]
@@ -147,6 +147,31 @@ crate::abi_struct! {
         pub emitter_to_listener_distance: f32 = 44,
         pub emitter_velocity_component: f32 = 48,
         pub listener_velocity_component: f32 = 52,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 20, no_padding, plain)]
+    /// `X3DAUDIO_HANDLE` (`x3daudio.h`: `BYTE[X3DAUDIO_HANDLE_BYTESIZE]`,
+    /// 20, so alignment 1), as X3DAudioInitialize fills it: native run r1's
+    /// `x3d-init-*` bytes and FAudio's `F3DAudio.c` (`SPEAKERMASK` 0,
+    /// `SPEAKERCOUNT` 4, `SPEAKER_LF_INDEX` 8, `SPEEDOFSOUND` 12,
+    /// `SPEEDOFSOUNDEPSILON` 16; D717). Before: `crates/xaudio2`'s
+    /// `x3d::HANDLE_SIZE` 20 and the runtime's mask at 0 and count at 4.
+    #[repr(C, packed)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    pub struct X3dAudioHandle {
+        /// `SpeakerChannelMask` as given.
+        pub speaker_mask: u32 = 0,
+        /// The mask's bit count, 1 for mask 0 (r1 `x3d-init-mask-0`).
+        pub channel_count: u32 = 4,
+        /// The LFE channel's index (3 with a front centre, 2 without), or
+        /// `0xFFFFFFFF` for none.
+        pub lfe_index: u32 = 8,
+        /// `SpeedOfSound` as given.
+        pub speed_of_sound: f32 = 12,
+        /// The speed's bits minus one (r1 `x3d-init-speed-0`: `0xFFFFFFFF`).
+        pub speed_epsilon: f32 = 16,
     }
 }
 

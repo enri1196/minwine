@@ -169,7 +169,7 @@ pub use win32::{
 };
 pub use x3daudio::{
     X3dAudioCone, X3dAudioDistanceCurve, X3dAudioDistanceCurvePoint, X3dAudioDspSettings, X3dAudioEmitter,
-    X3dAudioListener, X3dAudioVector,
+    X3dAudioHandle, X3dAudioListener, X3dAudioVector,
 };
 pub use xaudio2::{
     EchoInitData, EchoParameters, EffectChain, EffectDescriptor, FilterParameters, PerformanceData, ReverbParameters,

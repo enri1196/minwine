@@ -12,7 +12,7 @@
 use guest_mem::{GuestMemoryExt, GuestPtr};
 use nt_types::abi::{
     Plain, ReverbParameters, VolumeMeterLevels, X3dAudioCone, X3dAudioDistanceCurve, X3dAudioDistanceCurvePoint,
-    X3dAudioDspSettings, X3dAudioEmitter, X3dAudioListener,
+    X3dAudioDspSettings, X3dAudioEmitter, X3dAudioHandle, X3dAudioListener,
 };
 use nt_types::window::xaudio2::ChainEntry as ChainRecord;
 use sys::faudio::ffi;
@@ -59,10 +59,6 @@ pub(super) struct Chain {
     pub(super) slots: Vec<ChainSlot>,
     pub(super) entries: Vec<ChainEntry>,
     pub(super) output: u32,
-}
-
-fn le_u32(b: &[u8], o: usize) -> u32 {
-    u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
 }
 
 fn floats(b: &[u8]) -> Vec<f32> {
@@ -392,9 +388,11 @@ impl XAudio2State {
     /// `[mask, speed bits, out*]` (D560 item 6).
     pub(super) fn x3d_init(&self, a: &[u64; 12], env: &Env) -> Answer {
         let mask = a[1] as u32;
-        let mut h = sys::faudio::x3d_initialize(mask, f32::from_bits(a[2] as u32));
-        h[4..8].copy_from_slice(&x3d::channel_count(mask).to_le_bytes());
-        fail(if env.mem.write(a[3], &h).is_ok() { S_OK } else { E_INVALIDARG })
+        // F3DAudio's 20 bytes (D717), with r1's channel count.
+        let raw = sys::faudio::x3d_initialize(mask, f32::from_bits(a[2] as u32));
+        let mut h = X3dAudioHandle::read_from(&raw).expect("the handle's bytes");
+        h.channel_count = x3d::channel_count(mask);
+        fail(if env.mem.write_pod(GuestPtr::new(a[3]), &h).is_ok() { S_OK } else { E_INVALIDARG })
     }
 
     /// `[handle*, listener*, emitter*, flags, dsp*]` (D560 item 6): S_OK
@@ -428,9 +426,10 @@ impl XAudio2State {
     /// The host copies X3DAudioCalculate needs, with the bounds of D560
     /// item 6, and the program's matrix and delay arrays.
     fn x3d_input(a: &[u64; 12], env: &Env) -> Option<(X3dInput, u64, u64)> {
-        let handle = read(env, a[1], x3d::HANDLE_SIZE)?;
-        let (mask, count) = (le_u32(&handle, 0), le_u32(&handle, 4));
-        if !x3d::handle_ok(mask, count) {
+        let handle = read(env, a[1], X3dAudioHandle::SIZE)?;
+        let h = X3dAudioHandle::read_from(&handle)?;
+        let count = h.channel_count;
+        if !x3d::handle_ok(h.speaker_mask, count) {
             return None;
         }
         let listener = read(env, a[2], size_of::<X3dAudioListener>())?;
@@ -510,11 +509,10 @@ impl XAudio2State {
                 .unwrap_or_else(|| vec![0.0; dst as usize])
         });
         let values = d.outputs();
-        let mut handle20 = [0u8; x3d::HANDLE_SIZE];
-        handle20.copy_from_slice(&handle);
         Some((
             X3dInput {
-                handle: handle20,
+                // The 20 bytes as they came (D717).
+                handle: handle.try_into().ok()?,
                 listener,
                 listener_cone,
                 emitter,

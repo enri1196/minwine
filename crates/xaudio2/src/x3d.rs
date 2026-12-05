@@ -1,12 +1,8 @@
-//! X3DAudio's handle and the bounds the runtime checks before F3DAudio
-//! computes (D560 item 6). The structures (Microsoft's `x3daudio.h`, packed
-//! to one byte as F3DAudio's `F3DAudio.h` is) are `nt_types::abi`'s
-//! `X3dAudioListener`, `X3dAudioEmitter`, `X3dAudioDspSettings` and their
-//! parts (D688 rule 5).
-
-/// `X3DAUDIO_HANDLE_BYTESIZE`: speaker mask, channel count, LFE index,
-/// speed of sound, the speed's bits minus one (r1 `x3d-init-*`).
-pub const HANDLE_SIZE: usize = 20;
+//! The bounds the runtime checks before F3DAudio computes (D560 item 6).
+//! The structures (Microsoft's `x3daudio.h`, packed to one byte as
+//! F3DAudio's `F3DAudio.h` is) are `nt_types::abi`'s `X3dAudioHandle`
+//! (D717), `X3dAudioListener`, `X3dAudioEmitter`, `X3dAudioDspSettings` and
+//! their parts (D688 rule 5).
 
 pub const X3DAUDIO_CALCULATE_MATRIX: u32 = 0x1;
 pub const X3DAUDIO_CALCULATE_DELAY: u32 = 0x2;
