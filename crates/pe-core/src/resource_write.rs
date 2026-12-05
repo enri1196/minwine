@@ -9,9 +9,52 @@
 //! The table is a byte buffer of records, appended to and never moved:
 //! `live u8, lang u16, type key, name key, size u32, data`, a key being
 //! `0xFFFF, id u16` or `units u16, UTF-16LE units`. Replacing or deleting
-//! a resource clears the live byte of the old record.
+//! a resource clears the live byte of the old record. The table is
+//! minwine's own format (D688 rule 12); the tree and the image headers are
+//! read and written at the offsets of [`crate::image`]'s `winnt.h` structs.
 
 use core::cmp::Ordering;
+use core::mem::offset_of;
+
+use crate::image::{
+    Format, IMAGE_DOS_SIGNATURE, IMAGE_NT_SIGNATURE, IMAGE_NUMBEROF_DIRECTORY_ENTRIES, ImageDataDirectory,
+    ImageFileHeader, ImageHeaders, ImageNtHeaders64, ImageOptionalHeader64, ImageResourceDataEntry,
+    ImageResourceDirStringU, ImageResourceDirectory, ImageResourceDirectoryEntry, ImageSectionHeader,
+};
+
+// The resource tree's offsets, from `winnt.h`'s structs in [`crate::image`].
+const DIRECTORY: usize = size_of::<ImageResourceDirectory>();
+const NAMED_ENTRIES: usize = offset_of!(ImageResourceDirectory, number_of_named_entries);
+const ID_ENTRIES: usize = offset_of!(ImageResourceDirectory, number_of_id_entries);
+const ENTRY: usize = size_of::<ImageResourceDirectoryEntry>();
+const ENTRY_NAME: usize = offset_of!(ImageResourceDirectoryEntry, name);
+const ENTRY_OFFSET_TO_DATA: usize = offset_of!(ImageResourceDirectoryEntry, offset_to_data);
+const DATA_ENTRY: usize = size_of::<ImageResourceDataEntry>();
+const DATA_OFFSET_TO_DATA: usize = offset_of!(ImageResourceDataEntry, offset_to_data);
+const DATA_SIZE: usize = offset_of!(ImageResourceDataEntry, size);
+const DATA_CODE_PAGE: usize = offset_of!(ImageResourceDataEntry, code_page);
+const STRING_LENGTH: usize = offset_of!(ImageResourceDirStringU, length);
+const STRING_UNITS: usize = offset_of!(ImageResourceDirStringU, name_string);
+
+// The image headers' offsets the rebuild writes: `NumberOfSections` from
+// the NT headers; `SizeOfInitializedData`, `SizeOfImage` and the end of
+// `CheckSum` from the optional header (the same in PE32, which
+// `crate::image` asserts); a section header's fields; a data directory's.
+const NUMBER_OF_SECTIONS: usize =
+    offset_of!(ImageNtHeaders64, file_header) + offset_of!(ImageFileHeader, number_of_sections);
+const SIZE_OF_INITIALIZED_DATA: usize = offset_of!(ImageOptionalHeader64, size_of_initialized_data);
+const SIZE_OF_IMAGE: usize = offset_of!(ImageOptionalHeader64, size_of_image);
+const THROUGH_CHECK_SUM: usize = offset_of!(ImageOptionalHeader64, check_sum) + size_of::<u32>();
+const SECTION: usize = size_of::<ImageSectionHeader>();
+const SECTION_NAME: usize = offset_of!(ImageSectionHeader, name);
+const SECTION_VIRTUAL_SIZE: usize = offset_of!(ImageSectionHeader, virtual_size);
+const SECTION_VIRTUAL_ADDRESS: usize = offset_of!(ImageSectionHeader, virtual_address);
+const SECTION_SIZE_OF_RAW_DATA: usize = offset_of!(ImageSectionHeader, size_of_raw_data);
+const SECTION_POINTER_TO_RAW_DATA: usize = offset_of!(ImageSectionHeader, pointer_to_raw_data);
+const SECTION_CHARACTERISTICS: usize = offset_of!(ImageSectionHeader, characteristics);
+const DATA_DIRECTORY: usize = size_of::<ImageDataDirectory>();
+const DIRECTORY_VIRTUAL_ADDRESS: usize = offset_of!(ImageDataDirectory, virtual_address);
+const DIRECTORY_SIZE: usize = offset_of!(ImageDataDirectory, size);
 
 /// A resource type or name: an ID, or a name as UTF-16LE bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,7 +97,7 @@ impl Key<'_> {
     fn string_len(&self) -> usize {
         match self {
             Key::Id(_) => 0,
-            Key::Name(s) => 2 + (s.len() & !1),
+            Key::Name(s) => STRING_UNITS + (s.len() & !1),
         }
     }
 }
@@ -262,10 +305,10 @@ fn shape(t: &[u8], order: &[u32]) -> Option<Shape> {
 
 impl Shape {
     fn dir_bytes(&self) -> usize {
-        16 * (1 + self.types + self.names) + 8 * (self.types + self.names + self.leaves)
+        DIRECTORY * (1 + self.types + self.names) + ENTRY * (self.types + self.names + self.leaves)
     }
     fn data_start(&self) -> usize {
-        align(self.dir_bytes() + 16 * self.leaves + self.strings, 4)
+        align(self.dir_bytes() + DATA_ENTRY * self.leaves + self.strings, 4)
     }
 }
 
@@ -292,10 +335,10 @@ pub fn write_tree(t: &[u8], order: &[u32], rva: u32, out: &mut [u8]) -> Option<(
     if s.types > 0xFFFF {
         return None;
     }
-    let mut type_dir = 16 + 8 * s.types;
-    let mut name_dir = 16 * (1 + s.types) + 8 * (s.types + s.names);
+    let mut type_dir = DIRECTORY + ENTRY * s.types;
+    let mut name_dir = DIRECTORY * (1 + s.types) + ENTRY * (s.types + s.names);
     let mut entry = s.dir_bytes();
-    let first_name_string = s.dir_bytes() + 16 * s.leaves;
+    let first_name_string = s.dir_bytes() + DATA_ENTRY * s.leaves;
     // Type names first, then the names, in walk order.
     let mut type_string = first_name_string;
     let mut name_string = first_name_string;
@@ -310,15 +353,15 @@ pub fn write_tree(t: &[u8], order: &[u32], rva: u32, out: &mut [u8]) -> Option<(
         }
     }
     let mut data = s.data_start();
-    let mut root_entry = 16;
+    let mut root_entry = DIRECTORY;
     let (mut named_types, mut cur_type, mut cur_name) = (0u16, 0usize, 0usize);
     let (mut type_entry, mut name_entry) = (0usize, 0usize);
     let mut prev: Option<Record<'_>> = None;
     let put_string = |out: &mut [u8], at: usize, k: &Key<'_>| {
         if let Key::Name(b) = k {
             let b = &b[..b.len() & !1];
-            wr16(out, at, (b.len() / 2) as u16);
-            out[at + 2..at + 2 + b.len()].copy_from_slice(b);
+            wr16(out, at + STRING_LENGTH, (b.len() / 2) as u16);
+            out[at + STRING_UNITS..at + STRING_UNITS + b.len()].copy_from_slice(b);
         }
     };
     for at in offsets(order) {
@@ -327,7 +370,7 @@ pub fn write_tree(t: &[u8], order: &[u32], rva: u32, out: &mut [u8]) -> Option<(
         let new_name = new_type || prev.is_some_and(|p| p.name != r.name);
         if new_type {
             cur_type = type_dir;
-            type_entry = cur_type + 16;
+            type_entry = cur_type + DIRECTORY;
             let key = match r.ty {
                 Key::Id(id) => id as u32,
                 Key::Name(_) => {
@@ -338,19 +381,19 @@ pub fn write_tree(t: &[u8], order: &[u32], rva: u32, out: &mut [u8]) -> Option<(
                     k
                 }
             };
-            wr32(out, root_entry, key);
-            wr32(out, root_entry + 4, 0x8000_0000 | cur_type as u32);
-            root_entry += 8;
-            type_dir += 16;
+            wr32(out, root_entry + ENTRY_NAME, key);
+            wr32(out, root_entry + ENTRY_OFFSET_TO_DATA, 0x8000_0000 | cur_type as u32);
+            root_entry += ENTRY;
+            type_dir += DIRECTORY;
         }
         if new_name {
             cur_name = name_dir;
-            name_entry = cur_name + 16;
+            name_entry = cur_name + DIRECTORY;
             let key = match r.name {
                 Key::Id(id) => id as u32,
                 Key::Name(_) => {
-                    let named = rd16(out, cur_type + 12)?.checked_add(1)?;
-                    wr16(out, cur_type + 12, named);
+                    let named = rd16(out, cur_type + NAMED_ENTRIES)?.checked_add(1)?;
+                    wr16(out, cur_type + NAMED_ENTRIES, named);
                     put_string(out, name_string, &r.name);
                     let k = 0x8000_0000 | name_string as u32;
                     name_string += r.name.string_len();
@@ -358,35 +401,38 @@ pub fn write_tree(t: &[u8], order: &[u32], rva: u32, out: &mut [u8]) -> Option<(
                 }
             };
             if matches!(r.name, Key::Id(_)) {
-                let ids = rd16(out, cur_type + 14)?.checked_add(1)?;
-                wr16(out, cur_type + 14, ids);
+                let ids = rd16(out, cur_type + ID_ENTRIES)?.checked_add(1)?;
+                wr16(out, cur_type + ID_ENTRIES, ids);
             }
-            wr32(out, type_entry, key);
-            wr32(out, type_entry + 4, 0x8000_0000 | cur_name as u32);
-            type_entry += 8;
-            type_dir += 8;
-            name_dir += 16;
+            wr32(out, type_entry + ENTRY_NAME, key);
+            wr32(out, type_entry + ENTRY_OFFSET_TO_DATA, 0x8000_0000 | cur_name as u32);
+            type_entry += ENTRY;
+            type_dir += ENTRY;
+            name_dir += DIRECTORY;
         }
-        let ids = rd16(out, cur_name + 14)?.checked_add(1)?;
-        wr16(out, cur_name + 14, ids);
-        wr32(out, name_entry, r.lang as u32);
-        wr32(out, name_entry + 4, entry as u32);
-        name_entry += 8;
-        name_dir += 8;
-        wr32(out, entry, rva.checked_add(data as u32)?);
-        wr32(out, entry + 4, r.data.len() as u32);
-        wr32(out, entry + 8, 1252);
-        entry += 16;
+        let ids = rd16(out, cur_name + ID_ENTRIES)?.checked_add(1)?;
+        wr16(out, cur_name + ID_ENTRIES, ids);
+        wr32(out, name_entry + ENTRY_NAME, r.lang as u32);
+        wr32(out, name_entry + ENTRY_OFFSET_TO_DATA, entry as u32);
+        name_entry += ENTRY;
+        name_dir += ENTRY;
+        wr32(out, entry + DATA_OFFSET_TO_DATA, rva.checked_add(data as u32)?);
+        wr32(out, entry + DATA_SIZE, r.data.len() as u32);
+        wr32(out, entry + DATA_CODE_PAGE, 1252);
+        entry += DATA_ENTRY;
         out[data..data + r.data.len()].copy_from_slice(r.data);
         data += align(r.data.len(), 4);
         prev = Some(r);
     }
-    wr16(out, 12, named_types);
-    wr16(out, 14, (s.types - named_types as usize) as u16);
+    wr16(out, NAMED_ENTRIES, named_types);
+    wr16(out, ID_ENTRIES, (s.types - named_types as usize) as u16);
     Some(())
 }
 
 // ------------------------------------------------------------ the image
+
+/// The resource section's name (`IMAGE_SIZEOF_SHORT_NAME` bytes, NUL-padded).
+const RSRC: &[u8; 8] = b".rsrc\0\0\0";
 
 /// Why an image cannot be updated or rebuilt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -402,6 +448,7 @@ pub enum ImageError {
 /// took, zero past the end of the file as in a mapped view).
 #[derive(Clone, Copy, Debug)]
 struct Headers {
+    nt: usize,
     opt: usize,
     nsec: usize,
     sections: usize,
@@ -413,31 +460,29 @@ struct Headers {
 }
 
 fn headers(f: &[u8]) -> Result<Headers, ImageError> {
-    let bad = ImageError::NotPe;
-    if rd16(f, 0) != Some(0x5A4D) {
-        return Err(bad);
+    let bad = |_| ImageError::NotPe;
+    if ImageHeaders::dos_magic(f, 0) != Ok(IMAGE_DOS_SIGNATURE) {
+        return Err(ImageError::NotPe);
     }
-    let nt = rd32(f, 0x3C).ok_or(bad)? as usize;
-    if nt > 0x1000_0000 || rd32(f, nt) != Some(0x4550) {
-        return Err(bad);
+    let nt = ImageHeaders::e_lfanew(f, 0).map_err(bad)? as usize;
+    let h = ImageHeaders::new(f, nt as u64);
+    if nt > 0x1000_0000 || h.signature() != Ok(IMAGE_NT_SIGNATURE) {
+        return Err(ImageError::NotPe);
     }
-    let nsec = rd16(f, nt + 6).ok_or(bad)? as usize;
-    let opt = nt + 24;
-    let optsize = rd16(f, nt + 20).ok_or(bad)? as usize;
-    let (dirs, count_at) = match rd16(f, opt).ok_or(bad)? {
-        0x10B => (opt + 96, opt + 92),
-        0x20B => (opt + 112, opt + 108),
-        _ => return Err(bad),
-    };
+    let nsec = h.number_of_sections().map_err(bad)? as usize;
+    let opt = h.optional_header() as usize;
+    let optsize = h.size_of_optional_header().map_err(bad)?;
+    let format = Format::of(h.magic().map_err(bad)?).ok_or(ImageError::NotPe)?;
     Ok(Headers {
+        nt,
         opt,
         nsec,
-        sections: opt + optsize,
-        dirs,
-        ndirs: (rd32(f, count_at).ok_or(bad)? as usize).min(16),
-        file_align: rd32(f, opt + 36).ok_or(bad)? as usize,
-        section_align: rd32(f, opt + 32).ok_or(bad)? as usize,
-        size_of_headers: rd32(f, opt + 60).ok_or(bad)? as usize,
+        sections: h.section_table(optsize) as usize,
+        dirs: h.data_directory_at(format, 0) as usize,
+        ndirs: (h.number_of_rva_and_sizes(format).map_err(bad)? as usize).min(IMAGE_NUMBEROF_DIRECTORY_ENTRIES),
+        file_align: h.file_alignment().map_err(bad)? as usize,
+        section_align: h.section_alignment().map_err(bad)? as usize,
+        size_of_headers: h.size_of_headers().map_err(bad)? as usize,
     })
 }
 
@@ -458,13 +503,13 @@ struct Section {
 }
 
 fn section(f: &[u8], h: &Headers, i: usize) -> Option<Section> {
-    let s = h.sections + 40 * i;
+    let s = ImageHeaders::new(f, h.nt as u64).section(h.sections as u64, i as u64);
     Some(Section {
-        vsize: rd32(f, s + 8)?,
-        va: rd32(f, s + 12)?,
-        raw_size: rd32(f, s + 16)?,
-        raw: rd32(f, s + 20)?,
-        chars: rd32(f, s + 36)?,
+        vsize: s.virtual_size().ok()?,
+        va: s.virtual_address().ok()?,
+        raw_size: s.size_of_raw_data().ok()?,
+        raw: s.pointer_to_raw_data().ok()?,
+        chars: s.characteristics().ok()?,
     })
 }
 
@@ -478,7 +523,8 @@ fn dir(f: &[u8], h: &Headers, i: usize) -> (u32, u32) {
     if i >= h.ndirs {
         return (0, 0);
     }
-    (rd32(f, h.dirs + 8 * i).unwrap_or(0), rd32(f, h.dirs + 8 * i + 4).unwrap_or(0))
+    let d = h.dirs + DATA_DIRECTORY * i;
+    (rd32(f, d + DIRECTORY_VIRTUAL_ADDRESS).unwrap_or(0), rd32(f, d + DIRECTORY_SIZE).unwrap_or(0))
 }
 
 /// The resources of the file (its first `len` bytes), in tree order:
@@ -495,30 +541,30 @@ pub fn existing<'a>(f: &'a [u8], mut visit: impl FnMut(Key<'a>, Key<'a>, u16, &'
     let tree = &f[base..base + size as usize];
     let mut budget = 1 << 16;
     let key = |e: usize| -> Option<Key<'a>> {
-        let k = rd32(tree, e)?;
+        let k = rd32(tree, e + ENTRY_NAME)?;
         if k & 0x8000_0000 == 0 {
             return Some(Key::Id(k as u16));
         }
         let o = (k & 0x7FFF_FFFF) as usize;
-        let n = rd16(tree, o)? as usize;
-        Some(Key::Name(tree.get(o + 2..o + 2 + 2 * n)?))
+        let n = rd16(tree, o + STRING_LENGTH)? as usize;
+        Some(Key::Name(tree.get(o + STRING_UNITS..o + STRING_UNITS + 2 * n)?))
     };
     let entries = |d: usize| -> Option<(usize, usize)> {
-        let n = rd16(tree, d + 12)? as usize + rd16(tree, d + 14)? as usize;
-        tree.get(d..d + 16 + 8 * n)?;
-        Some((d + 16, n))
+        let n = rd16(tree, d + NAMED_ENTRIES)? as usize + rd16(tree, d + ID_ENTRIES)? as usize;
+        tree.get(d..d + DIRECTORY + ENTRY * n)?;
+        Some((d + DIRECTORY, n))
     };
     let sub = |e: usize| -> Option<usize> {
-        let v = rd32(tree, e + 4)?;
+        let v = rd32(tree, e + ENTRY_OFFSET_TO_DATA)?;
         (v & 0x8000_0000 != 0).then_some((v & 0x7FFF_FFFF) as usize)
     };
     let Some((e0, n0)) = entries(0) else { return Ok(()) };
     for i in 0..n0 {
-        let e = e0 + 8 * i;
+        let e = e0 + ENTRY * i;
         let (Some(ty), Some(d1)) = (key(e), sub(e)) else { continue };
         let Some((e1, n1)) = entries(d1) else { continue };
         for j in 0..n1 {
-            let e = e1 + 8 * j;
+            let e = e1 + ENTRY * j;
             let (Some(name), Some(d2)) = (key(e), sub(e)) else { continue };
             let Some((e2, n2)) = entries(d2) else { continue };
             for k in 0..n2 {
@@ -526,14 +572,16 @@ pub fn existing<'a>(f: &'a [u8], mut visit: impl FnMut(Key<'a>, Key<'a>, u16, &'
                 if budget == 0 {
                     return Ok(());
                 }
-                let e = e2 + 8 * k;
-                let Some(v) = rd32(tree, e + 4) else { continue };
+                let e = e2 + ENTRY * k;
+                let Some(v) = rd32(tree, e + ENTRY_OFFSET_TO_DATA) else { continue };
                 if v & 0x8000_0000 != 0 {
                     continue;
                 }
-                let (Some(lang), Some(drva), Some(dsize)) =
-                    (rd32(tree, e), rd32(tree, v as usize), rd32(tree, v as usize + 4))
-                else {
+                let (Some(lang), Some(drva), Some(dsize)) = (
+                    rd32(tree, e + ENTRY_NAME),
+                    rd32(tree, v as usize + DATA_OFFSET_TO_DATA),
+                    rd32(tree, v as usize + DATA_SIZE),
+                ) else {
                     continue;
                 };
                 if let Some(o) = file_range(f, &h, drva, dsize) {
@@ -621,7 +669,8 @@ pub fn plan(view: &[u8], tree_len: usize) -> Result<Plan, ImageError> {
     let mut index = h.nsec;
     for i in 0..h.nsec {
         let s = section(view, &h, i).ok_or(lay)?;
-        let named = view.get(h.sections + 40 * i..h.sections + 40 * i + 8) == Some(b".rsrc\0\0\0");
+        let name = h.sections + SECTION * i + SECTION_NAME;
+        let named = view.get(name..name + RSRC.len()) == Some(RSRC);
         if (res_rva != 0 && s.va == res_rva) || (res_rva == 0 && named) {
             index = i;
             break;
@@ -651,7 +700,7 @@ pub fn plan(view: &[u8], tree_len: usize) -> Result<Plan, ImageError> {
             (s.va, s.raw, s.raw_size, s.span(), s.va, s.raw);
     } else {
         // A new section header after the others, inside the headers.
-        let end = h.sections + 40 * (h.nsec + 1);
+        let end = h.sections + SECTION * (h.nsec + 1);
         let mut first_raw = h.size_of_headers;
         let (mut va_end, mut raw_end) = (h.size_of_headers as u64, h.size_of_headers as u64);
         for i in 0..h.nsec {
@@ -680,7 +729,9 @@ pub fn plan(view: &[u8], tree_len: usize) -> Result<Plan, ImageError> {
     }
     // The headers' own structures, even where SizeOfHeaders is smaller.
     let new_slot = (index == h.nsec) as usize;
-    let header_end = (h.sections + 40 * (h.nsec + new_slot)).max(h.dirs + 8 * h.ndirs).max(h.opt + 68);
+    let header_end = (h.sections + SECTION * (h.nsec + new_slot))
+        .max(h.dirs + DATA_DIRECTORY * h.ndirs)
+        .max(h.opt + THROUGH_CHECK_SUM);
     len = len.max(header_end as u64);
     if len > 0x7FFF_FFFF {
         return Err(lay);
@@ -709,35 +760,34 @@ pub fn write_image(view: &[u8], p: &Plan, out: &mut [u8]) -> Result<(), ImageErr
     let mut image_end = align(h.size_of_headers, h.section_align) as u64;
     for i in 0..h.nsec {
         let s = section(view, h, i).ok_or(lay)?;
-        let at = h.sections + 40 * i;
+        let at = h.sections + SECTION * i;
         if i == p.index {
             if s.chars & 0x40 == 0 {
                 init_delta = 0;
             }
-            wr32(out, at + 8, p.vsize);
-            wr32(out, at + 16, p.raw_size);
+            wr32(out, at + SECTION_VIRTUAL_SIZE, p.vsize);
+            wr32(out, at + SECTION_SIZE_OF_RAW_DATA, p.raw_size);
             continue;
         }
         let (raw, va) = (p.moved_raw(&s), p.moved_va(s.va));
         if s.raw_size != 0 {
             copy(out, raw as usize, s.raw as usize, s.raw_size as usize);
         }
-        wr32(out, at + 12, va);
-        wr32(out, at + 20, raw);
+        wr32(out, at + SECTION_VIRTUAL_ADDRESS, va);
+        wr32(out, at + SECTION_POINTER_TO_RAW_DATA, raw);
         image_end = image_end.max(va as u64 + s.span() as u64);
     }
     if p.index == h.nsec {
-        let at = h.sections + 40 * h.nsec;
-        let slot = out.get_mut(at..at + 40).ok_or(lay)?;
+        let at = h.sections + SECTION * h.nsec;
+        let slot = out.get_mut(at..at + SECTION).ok_or(lay)?;
         slot.fill(0);
         slot[..5].copy_from_slice(b".rsrc");
-        wr32(out, at + 8, p.vsize);
-        wr32(out, at + 12, p.rva);
-        wr32(out, at + 16, p.raw_size);
-        wr32(out, at + 20, p.raw);
-        wr32(out, at + 36, 0x4000_0040);
-        let nt = h.opt - 24;
-        wr16(out, nt + 6, (h.nsec + 1) as u16);
+        wr32(out, at + SECTION_VIRTUAL_SIZE, p.vsize);
+        wr32(out, at + SECTION_VIRTUAL_ADDRESS, p.rva);
+        wr32(out, at + SECTION_SIZE_OF_RAW_DATA, p.raw_size);
+        wr32(out, at + SECTION_POINTER_TO_RAW_DATA, p.raw);
+        wr32(out, at + SECTION_CHARACTERISTICS, 0x4000_0040);
+        wr16(out, h.nt + NUMBER_OF_SECTIONS, (h.nsec + 1) as u16);
     }
     image_end = image_end.max(p.rva as u64 + p.vsize as u64);
     // Data directories: the resources at the new tree; any other RVA in a
@@ -745,18 +795,18 @@ pub fn write_image(view: &[u8], p: &Plan, out: &mut [u8]) -> Result<(), ImageErr
     // offset) is kept.
     for i in 0..h.ndirs {
         let (rva, size) = dir(view, h, i);
-        let at = h.dirs + 8 * i;
+        let at = h.dirs + DATA_DIRECTORY * i;
         if i == 2 {
-            wr32(out, at, p.rva);
-            wr32(out, at + 4, p.vsize);
+            wr32(out, at + DIRECTORY_VIRTUAL_ADDRESS, p.rva);
+            wr32(out, at + DIRECTORY_SIZE, p.vsize);
         } else if i != 4 && rva != 0 && size != 0 {
-            wr32(out, at, p.moved_va(rva));
+            wr32(out, at + DIRECTORY_VIRTUAL_ADDRESS, p.moved_va(rva));
         }
     }
-    let init = rd32(view, h.opt + 8).ok_or(lay)?;
-    wr32(out, h.opt + 8, init.wrapping_add(init_delta));
+    let init = ImageHeaders::new(view, h.nt as u64).size_of_initialized_data().map_err(|_| lay)?;
+    wr32(out, h.opt + SIZE_OF_INITIALIZED_DATA, init.wrapping_add(init_delta));
     let size_of_image = u32::try_from(align(image_end as usize, h.section_align)).map_err(|_| lay)?;
-    wr32(out, h.opt + 56, size_of_image);
+    wr32(out, h.opt + SIZE_OF_IMAGE, size_of_image);
     Ok(())
 }
 

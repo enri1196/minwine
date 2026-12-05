@@ -493,10 +493,21 @@ assert_layout!(VsFixedFileInfo, size = 52, {
 });
 
 // The view reads the fields both optional-header formats share at one
-// offset: Magic and SizeOfImage.
+// offset: Magic, SizeOfInitializedData, SectionAlignment, FileAlignment,
+// SizeOfImage, SizeOfHeaders and CheckSum.
 const _: () = {
     assert!(offset_of!(ImageOptionalHeader64, magic) == offset_of!(ImageOptionalHeader32, magic));
+    assert!(
+        offset_of!(ImageOptionalHeader64, size_of_initialized_data)
+            == offset_of!(ImageOptionalHeader32, size_of_initialized_data)
+    );
+    assert!(
+        offset_of!(ImageOptionalHeader64, section_alignment) == offset_of!(ImageOptionalHeader32, section_alignment)
+    );
+    assert!(offset_of!(ImageOptionalHeader64, file_alignment) == offset_of!(ImageOptionalHeader32, file_alignment));
     assert!(offset_of!(ImageOptionalHeader64, size_of_image) == offset_of!(ImageOptionalHeader32, size_of_image));
+    assert!(offset_of!(ImageOptionalHeader64, size_of_headers) == offset_of!(ImageOptionalHeader32, size_of_headers));
+    assert!(offset_of!(ImageOptionalHeader64, check_sum) == offset_of!(ImageOptionalHeader32, check_sum));
 };
 
 // ------------------------------------------------------------ the view
@@ -669,9 +680,30 @@ impl<'r, R: Reader + ?Sized> ImageHeaders<'r, R> {
         self.r.read_u16(self.at(OPTIONAL_HEADER + offset_of!(ImageOptionalHeader64, magic)))
     }
 
+    /// `OptionalHeader.SizeOfInitializedData` (the same offset in both
+    /// formats).
+    pub fn size_of_initialized_data(&self) -> Result<u32, R::Error> {
+        self.r.read_u32(self.at(OPTIONAL_HEADER + offset_of!(ImageOptionalHeader64, size_of_initialized_data)))
+    }
+
+    /// `OptionalHeader.SectionAlignment` (the same offset in both formats).
+    pub fn section_alignment(&self) -> Result<u32, R::Error> {
+        self.r.read_u32(self.at(OPTIONAL_HEADER + offset_of!(ImageOptionalHeader64, section_alignment)))
+    }
+
+    /// `OptionalHeader.FileAlignment` (the same offset in both formats).
+    pub fn file_alignment(&self) -> Result<u32, R::Error> {
+        self.r.read_u32(self.at(OPTIONAL_HEADER + offset_of!(ImageOptionalHeader64, file_alignment)))
+    }
+
     /// `OptionalHeader.SizeOfImage` (the same offset in both formats).
     pub fn size_of_image(&self) -> Result<u32, R::Error> {
         self.r.read_u32(self.at(OPTIONAL_HEADER + offset_of!(ImageOptionalHeader64, size_of_image)))
+    }
+
+    /// `OptionalHeader.SizeOfHeaders` (the same offset in both formats).
+    pub fn size_of_headers(&self) -> Result<u32, R::Error> {
+        self.r.read_u32(self.at(OPTIONAL_HEADER + offset_of!(ImageOptionalHeader64, size_of_headers)))
     }
 
     /// `OptionalHeader.NumberOfRvaAndSizes` of a `format` header.
