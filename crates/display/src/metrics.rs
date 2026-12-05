@@ -426,4 +426,56 @@ mod tests {
         assert_eq!(nonclient(144).bytes_w(504).len(), 504);
         assert_eq!(nonclient(144).bytes_a(344).len(), 344);
     }
+
+    /// NONCLIENTMETRICSW/A, LOGFONTW/A and RECT at `winuser.h`'s and
+    /// `wingdi.h`'s literal offsets, with and without iPaddedBorderWidth:
+    /// SPI_GETNONCLIENTMETRICS answers these bytes and no case checks them
+    /// (D688 rule 13).
+    #[test]
+    fn nonclient_metrics_keep_their_sdk_bytes() {
+        let n = nonclient(144);
+        let rd = |b: &[u8], at: usize| i32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+        // LOGFONTW: height 0, weight 16, charset 23, quality 26, face 28.
+        let lf = n.font.logfont_w();
+        assert_eq!((rd(&lf, 0), rd(&lf, 4), rd(&lf, 16), lf[20], lf[23], lf[26]), (-18, 0, 400, 0, 1, 5));
+        assert_eq!(&lf[28..32], &[b'S', 0, b'e', 0]);
+        assert_eq!(&lf[44..48], &[0, 0, 0, 0], "the face's NUL at 44");
+        // LOGFONTA: the same 28 bytes, the face as bytes.
+        let la = n.font.logfont_a();
+        assert_eq!(&la[..28], &lf[..28]);
+        assert_eq!(&la[28..37], b"Segoe UI\0");
+        let w = n.bytes_w(504);
+        assert_eq!(w.len(), 504);
+        assert_eq!(rd(&w, 0), 504);
+        assert_eq!([rd(&w, 4), rd(&w, 8), rd(&w, 12), rd(&w, 16), rd(&w, 20)], [2, 26, 26, 54, 33]);
+        assert_eq!(&w[24..116], &n.caption_font.logfont_w());
+        assert_eq!([rd(&w, 116), rd(&w, 120)], [33, 33]);
+        for at in [124, 316, 408] {
+            assert_eq!(&w[at..at + 92], &lf, "a font at {at}");
+        }
+        assert_eq!([rd(&w, 216), rd(&w, 220)], [29, 29]);
+        assert_eq!(&w[224..316], &lf);
+        assert_eq!(rd(&w, 500), 6, "iPaddedBorderWidth");
+        let w500 = n.bytes_w(500);
+        assert_eq!((w500.len(), rd(&w500, 0)), (500, 500));
+        assert_eq!(&w500[4..], &w[4..500]);
+        let a = n.bytes_a(344);
+        assert_eq!(a.len(), 344);
+        assert_eq!(rd(&a, 0), 344);
+        assert_eq!([rd(&a, 4), rd(&a, 8), rd(&a, 12), rd(&a, 16), rd(&a, 20)], [2, 26, 26, 54, 33]);
+        assert_eq!(&a[24..84], &n.caption_font.logfont_a());
+        assert_eq!([rd(&a, 84), rd(&a, 88)], [33, 33]);
+        for at in [92, 160, 220, 280] {
+            assert_eq!(&a[at..at + 60], &la, "a font at {at}");
+        }
+        assert_eq!([rd(&a, 152), rd(&a, 156)], [29, 29]);
+        assert_eq!(rd(&a, 340), 6);
+        let a340 = n.bytes_a(340);
+        assert_eq!((a340.len(), rd(&a340, 0)), (340, 340));
+        assert_eq!(&a340[4..], &a[4..340]);
+        // RECT: left, top, right, bottom.
+        let r = Rect::new(-1, 2, 300, -4);
+        assert_eq!(r.to_bytes(), [0xFF, 0xFF, 0xFF, 0xFF, 2, 0, 0, 0, 0x2C, 1, 0, 0, 0xFC, 0xFF, 0xFF, 0xFF]);
+        assert_eq!(Rect::from_bytes(&r.to_bytes()), r);
+    }
 }

@@ -1035,6 +1035,67 @@ mod tests {
         assert_eq!(&b[28..32], &[b'S', 0, b'e', 0]);
     }
 
+    /// LOGFONTW, TEXTMETRICW/A and GLYPHMETRICS at `wingdi.h`'s literal
+    /// offsets, every field distinct: the to_w/to_a round trips and the
+    /// OTM test compare these codecs with themselves (D688 rule 13).
+    #[test]
+    fn structures_keep_their_sdk_bytes() {
+        let f = LogFont {
+            height: -1,
+            width: 2,
+            escapement: 3,
+            orientation: 4,
+            weight: 5,
+            italic: true,
+            underline: false,
+            strikeout: true,
+            charset: 6,
+            out_precision: 7,
+            clip_precision: 8,
+            quality: 9,
+            pitch_family: 10,
+            face: w("Ab"),
+        };
+        let b = f.to_w();
+        let d = |b: &[u8], at: usize| i32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+        assert_eq!([d(&b, 0), d(&b, 4), d(&b, 8), d(&b, 12), d(&b, 16)], [-1, 2, 3, 4, 5]);
+        assert_eq!(&b[20..28], &[1, 0, 1, 6, 7, 8, 9, 10]);
+        assert_eq!(&b[28..34], &[b'A', 0, b'b', 0, 0, 0]);
+        let m = TextMetrics {
+            height: 11,
+            ascent: 12,
+            descent: 13,
+            internal_leading: 14,
+            external_leading: 15,
+            ave_char_width: 16,
+            max_char_width: 17,
+            weight: 18,
+            overhang: 19,
+            digitized_x: 20,
+            digitized_y: 21,
+            first_char: 0x20,
+            last_char: 0x2122,
+            default_char: 0x1F,
+            break_char: 0x41,
+            italic: true,
+            underlined: false,
+            struck_out: true,
+            pitch_and_family: 0x36,
+            charset: 0xEE,
+        };
+        let tw = m.to_w();
+        for (i, v) in (11..=21).enumerate() {
+            assert_eq!(d(&tw, 4 * i), v);
+        }
+        assert_eq!(&tw[44..52], &[0x20, 0, 0x22, 0x21, 0x1F, 0, 0x41, 0]);
+        assert_eq!(&tw[52..60], &[1, 0, 1, 0x36, 0xEE, 0, 0, 0]);
+        let ta = m.to_a();
+        assert_eq!(&ta[..44], &tw[..44]);
+        assert_eq!(&ta[44..56], &[0x20, 0xFF, 0x1F, 0x41, 1, 0, 1, 0x36, 0xEE, 0, 0, 0]);
+        let g = GlyphMetrics { black_box: (1, 0x0102_0304), origin: (-2, 3), cell_inc: (-4, 5) };
+        assert_eq!(g.to_bytes(), [1, 0, 0, 0, 4, 3, 2, 1, 0xFE, 0xFF, 0xFF, 0xFF, 3, 0, 0, 0, 0xFC, 0xFF, 5, 0],);
+    }
+
     #[test]
     fn enumerated_bytes() {
         let e = Enumerated {

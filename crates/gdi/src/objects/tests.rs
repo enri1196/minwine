@@ -514,3 +514,47 @@ fn d438_pens_palettes_tables_and_blending() {
         Err(err::INVALID_PARAMETER)
     );
 }
+
+/// RECT, the font object's LOGFONTW and LOGFONTA copies, LOGBRUSH, LOGPEN
+/// and EXTLOGPEN at `windef.h`'s and `wingdi.h`'s literal offsets: no case
+/// checks GetObject's bytes field by field (D688 rule 13).
+#[test]
+fn object_answers_keep_their_sdk_bytes() {
+    let r = Rect::new(-1, 2, 300, -4);
+    assert_eq!(r.to_bytes(), [0xFF, 0xFF, 0xFF, 0xFF, 2, 0, 0, 0, 0x2C, 1, 0, 0, 0xFC, 0xFF, 0xFF, 0xFF]);
+    assert_eq!(Rect::from_bytes(&r.to_bytes()), r);
+    let mut g = Gdi::new();
+    // LOGFONTW in, LOGFONTW and LOGFONTA (the face narrowed, `?` past
+    // ASCII) out, each in a 128-byte answer.
+    let mut lf = [0u8; 92];
+    for (i, v) in (1..=28u8).enumerate() {
+        lf[i] = v;
+    }
+    for (i, c) in [b'A' as u16, 0xE9, b'z' as u16].into_iter().enumerate() {
+        lf[28 + 2 * i..30 + 2 * i].copy_from_slice(&c.to_le_bytes());
+    }
+    let f = g.create_font(&lf).unwrap();
+    let (n, w) = g.object_bytes(f, 200, true, false).unwrap();
+    assert_eq!((n, &w[..92], &w[92..]), (128, &lf[..], &[0u8; 36][..]));
+    let (n, a) = g.object_bytes(f, 200, true, true).unwrap();
+    assert_eq!(n, 128);
+    assert_eq!(&a[..28], &lf[..28]);
+    assert_eq!(&a[28..32], &[b'A', b'?', b'z', 0]);
+    assert!(a[32..].iter().all(|&b| b == 0));
+    // LOGBRUSH: style 0, color 4, hatch 8.
+    let br = g.create_brush(0x0012_3456).unwrap();
+    let (_, b) = g.object_bytes(br, 16, true, false).unwrap();
+    assert_eq!(b, [0, 0, 0, 0, 0x56, 0x34, 0x12, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    // LOGPEN: style 0, width (a POINT) 4, color 12.
+    let p = g.create_pen(2, 7, 0x00AB_CDEF).unwrap();
+    let (_, b) = g.object_bytes(p, 16, true, false).unwrap();
+    assert_eq!(b, [2, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0xEF, 0xCD, 0xAB, 0]);
+    // EXTLOGPEN: style 0, width 4, brush style 8, color 12, hatch 16,
+    // entry count 24, the entries from 28.
+    let e = g.ext_create_pen(0x10007, 5, (0, 0x0001_0203, 0), Some(&[3, 1])).unwrap();
+    let (n, b) = g.object_bytes(e, 64, true, false).unwrap();
+    let d = |at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+    assert_eq!(n, 36);
+    assert_eq!([d(0), d(4), d(8), d(12), d(24), d(28), d(32)], [0x10007, 5, 0, 0x0001_0203, 2, 3, 1]);
+    assert_eq!(u64::from_le_bytes(b[16..24].try_into().unwrap()), 0);
+}
