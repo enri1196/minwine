@@ -3754,7 +3754,10 @@ FORMAT's and OPEN's reasons (`audio::REASON_*`): 1 the encoding, 2 the
 channels, 3 the rate, 4 a mask with fewer speakers than channels, 5 a
 speaker SDL's layout lacks, 6 two speakers in one place.
 
-**Records** (little-endian; offsets in bytes).
+**Records** (little-endian; offsets in bytes). Each is one `#[repr(C)]`
+struct in `nt_types::window::audio` that the runtime writes and wasapi
+parses (D709): `EndpointsHeader`, `EndpointRecord`, `NotificationRecord`,
+`OpenRecord` and `StatusRecord`, with SDL's format as `DeviceFormat`.
 
 ENDPOINTS' header (16 bytes): u64 generation at 0, u32 total endpoints at
 8, u32 records written at 12. An endpoint record (560 bytes):

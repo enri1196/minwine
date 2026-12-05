@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::os::fd::OwnedFd;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
-use guest_mem::{GuestMemoryExt, VecMemory};
+use guest_mem::{GuestMemoryExt, VecMemory, to_bytes};
 use nt_layer::pending::{AsyncJob, CancelTicket};
 use platform::audio::{AudioDevice, AudioEvent, Command as A, SampleFormat};
 use platform::service::{Backend, Owner};
@@ -612,7 +612,7 @@ fn the_records_carry_every_field_at_the_abi_offsets() {
     want[8..12].copy_from_slice(&11u32.to_le_bytes());
     want[12..16].copy_from_slice(&12u32.to_le_bytes());
     want[16..20].copy_from_slice(&13u32.to_le_bytes());
-    assert_eq!(open_record(0x0102_0304_0506_0708, 11, 12, 13), want, "u32 0 at 20");
+    assert_eq!(to_bytes(&open_record(0x0102_0304_0506_0708, 11, 12, 13)), want, "u32 0 at 20");
 
     let format = DeviceFormat { sdl_format: 0x8120, format: None, channels: 6, freq: 44_100, sample_frames: 512 };
     let status = StreamStatus {
@@ -656,13 +656,13 @@ fn the_records_carry_every_field_at_the_abi_offsets() {
     for (i, v) in [13u64, 14, 15, 16, 17].iter().enumerate() {
         put(96 + 8 * i, &v.to_le_bytes());
     }
-    assert_eq!(status_record(&status, &qpc), want);
+    assert_eq!(to_bytes(&status_record(&status, &qpc)), want);
     // No device format and no callback yet: the flag, the format and the
     // callback time stay 0.
     let bare = StreamStatus { device_format: None, last_callback_ns: 0, ..status };
     want[60..80].fill(0);
     want[80..88].fill(0);
-    assert_eq!(status_record(&bare, &qpc), want);
+    assert_eq!(to_bytes(&status_record(&bare, &qpc)), want);
 
     let g = Guid { data1: 0x1122_3344, data2: 0x5566, data3: 0x7788, data4: [1, 2, 3, 4, 5, 6, 7, 8] };
     let note =
@@ -675,12 +675,12 @@ fn the_records_carry_every_field_at_the_abi_offsets() {
     for (i, v) in [0x8120u32, 6, 44_100, 512].iter().enumerate() {
         want[32 + 4 * i..36 + 4 * i].copy_from_slice(&v.to_le_bytes());
     }
-    assert_eq!(notification_record(&note), want);
+    assert_eq!(to_bytes(&notification_record(&note)), want);
     let none = Notification { generation: 99, direction: Direction::Playback, change: Change::DefaultChanged(None) };
     let mut want = [0u8; 48];
     want[..8].copy_from_slice(&99u64.to_le_bytes());
     want[12..16].copy_from_slice(&sel::KIND_DEFAULT_CHANGED.to_le_bytes());
-    assert_eq!(notification_record(&none), want, "no GUID, no format");
+    assert_eq!(to_bytes(&notification_record(&none)), want, "no GUID, no format");
 }
 
 /// EVENT (D478): set after OPEN, replaced, refused without a change,

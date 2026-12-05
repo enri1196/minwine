@@ -11,14 +11,6 @@ use crate::base;
 use crate::imports::HeapBlock;
 use crate::ptr::{self, read_u16};
 
-// The record layout wasapi parses is operation 114's.
-const _: () = assert!(table::HEADER == sel::ENDPOINTS_HEADER);
-const _: () = assert!(table::ENDPOINT == sel::ENDPOINT_SIZE);
-const _: () = assert!(table::NAME == sel::ENDPOINT_NAME);
-const _: () = assert!(table::NAME_UNITS == sel::NAME_UNITS);
-const _: () = assert!(table::NOTIFICATION == sel::NOTIFICATION_SIZE);
-const _: () = assert!(table::MAX_RECORDS == sel::MAX_RECORDS);
-
 const PAGE: u64 = (table::HEADER + table::MAX_RECORDS * table::ENDPOINT) as u64;
 const RECORD: u64 = table::ENDPOINT as u64;
 

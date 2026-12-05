@@ -1,41 +1,36 @@
-//! Operation 114's ENDPOINTS and NOTIFICATIONS records, as `docs/abi.md`
-//! ("M9 audio service") lays them out: little-endian, at these offsets.
-//! The guest DLL checks these sizes against `nt_types::window::audio`'s at
-//! compile time.
+//! Operation 114's ENDPOINTS and NOTIFICATIONS records, parsed from the
+//! bytes the guest DLL copied: `nt_types::window::audio`'s structs (D709),
+//! the one definition the runtime writes them with.
+
+use core::mem::offset_of;
+
+use nt_types::abi::Plain;
+use nt_types::window::audio::{self as sel, EndpointRecord, EndpointsHeader, NotificationRecord};
 
 use crate::device::{self, Flow};
 use crate::guid::Guid;
 
-/// ENDPOINTS' header: u64 generation, u32 total, u32 records written.
-pub const HEADER: usize = 16;
-/// An endpoint record.
-pub const ENDPOINT: usize = 560;
+/// ENDPOINTS' header: [`EndpointsHeader`]'s size.
+pub const HEADER: usize = sel::ENDPOINTS_HEADER;
+/// An endpoint record: [`EndpointRecord`]'s size.
+pub const ENDPOINT: usize = sel::ENDPOINT_SIZE;
 /// The name's offset in an endpoint record, and its units with the NUL.
-pub const NAME: usize = 48;
-pub const NAME_UNITS: usize = 256;
-/// A notification record.
-pub const NOTIFICATION: usize = 48;
+pub const NAME: usize = sel::ENDPOINT_NAME;
+pub const NAME_UNITS: usize = sel::NAME_UNITS;
+/// A notification record: [`NotificationRecord`]'s size.
+pub const NOTIFICATION: usize = sel::NOTIFICATION_SIZE;
 /// The most records one ENDPOINTS or NOTIFICATIONS call copies.
-pub const MAX_RECORDS: usize = 64;
+pub const MAX_RECORDS: usize = sel::MAX_RECORDS;
 
 /// NOTIFICATIONS' kinds (D467).
-pub const KIND_ADDED: u32 = 1;
-pub const KIND_REMOVED: u32 = 2;
-pub const KIND_DEFAULT_CHANGED: u32 = 3;
-pub const KIND_FORMAT_CHANGED: u32 = 4;
+pub const KIND_ADDED: u32 = sel::KIND_ADDED;
+pub const KIND_REMOVED: u32 = sel::KIND_REMOVED;
+pub const KIND_DEFAULT_CHANGED: u32 = sel::KIND_DEFAULT_CHANGED;
+pub const KIND_FORMAT_CHANGED: u32 = sel::KIND_FORMAT_CHANGED;
 
-fn u32_at(b: &[u8], o: usize) -> u32 {
-    u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
-}
-
-fn u64_at(b: &[u8], o: usize) -> u64 {
-    u64::from(u32_at(b, o)) | u64::from(u32_at(b, o + 4)) << 32
-}
-
-fn guid_at(b: &[u8], o: usize) -> Guid {
-    let mut g = [0u8; 16];
-    g.copy_from_slice(&b[o..o + 16]);
-    g
+/// The field of type `T` at `offset` in `b`; `None` past its end.
+fn field<T: Plain>(b: &[u8], offset: usize) -> Option<T> {
+    T::read_from(b.get(offset..)?)
 }
 
 /// ENDPOINTS' header.
@@ -48,7 +43,8 @@ pub struct Header {
 
 /// The header in `b`, or `None` if `b` is shorter than one.
 pub fn header(b: &[u8]) -> Option<Header> {
-    (b.len() >= HEADER).then(|| Header { generation: u64_at(b, 0), total: u32_at(b, 8), written: u32_at(b, 12) })
+    let h = EndpointsHeader::read_from(b)?;
+    Some(Header { generation: h.generation, total: h.total, written: h.written })
 }
 
 /// What the device half uses of an endpoint record (the name is read from
@@ -65,17 +61,19 @@ pub struct Endpoint {
 }
 
 /// The endpoint record at the start of `b`; `None` if `b` is shorter than
-/// a record's fixed part or the direction is neither 0 nor 1.
+/// a record's fixed part (everything before the name) or the direction is
+/// neither 0 nor 1.
 pub fn endpoint(b: &[u8]) -> Option<Endpoint> {
     if b.len() < NAME {
         return None;
     }
+    let guid: nt_types::abi::Guid = field(b, offset_of!(EndpointRecord, guid))?;
     Some(Endpoint {
-        guid: guid_at(b, 0),
-        flow: Flow::from_direction(u32_at(b, 16))?,
-        state: device::state_of(u32_at(b, 20)),
-        is_default: u32_at(b, 24) != 0,
-        name_len: u32_at(b, 28),
+        guid: guid.to_bytes(),
+        flow: Flow::from_direction(field(b, offset_of!(EndpointRecord, direction))?)?,
+        state: device::state_of(field(b, offset_of!(EndpointRecord, state))?),
+        is_default: field::<u32>(b, offset_of!(EndpointRecord, default))? != 0,
+        name_len: field(b, offset_of!(EndpointRecord, name_len))?,
     })
 }
 
@@ -96,7 +94,8 @@ pub fn device_format(b: &[u8]) -> Option<DeviceFormat> {
     if b.len() < NAME {
         return None;
     }
-    let f = DeviceFormat { channels: u32_at(b, 36), rate: u32_at(b, 40), buffer_frames: u32_at(b, 44) };
+    let r: sel::DeviceFormat = field(b, offset_of!(EndpointRecord, format))?;
+    let f = DeviceFormat { channels: r.channels, rate: r.rate, buffer_frames: r.buffer_frames };
     (f.rate != 0 && f.buffer_frames != 0).then_some(f)
 }
 
@@ -121,14 +120,12 @@ impl Note {
 /// The notification record at the start of `b`; `None` if `b` is short or
 /// the direction is neither 0 nor 1.
 pub fn note(b: &[u8]) -> Option<Note> {
-    if b.len() < NOTIFICATION {
-        return None;
-    }
+    let r = NotificationRecord::read_from(b)?;
     Some(Note {
-        generation: u64_at(b, 0),
-        flow: Flow::from_direction(u32_at(b, 8))?,
-        kind: u32_at(b, 12),
-        guid: guid_at(b, 16),
-        channels: if u32_at(b, 12) == KIND_FORMAT_CHANGED { u32_at(b, 36) } else { 0 },
+        generation: r.generation,
+        flow: Flow::from_direction(r.direction)?,
+        kind: r.kind,
+        guid: r.guid.to_bytes(),
+        channels: if r.kind == KIND_FORMAT_CHANGED { r.format.channels } else { 0 },
     })
 }

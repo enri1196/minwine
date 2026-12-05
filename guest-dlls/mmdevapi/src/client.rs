@@ -37,8 +37,6 @@ use crate::ptr::{self, read_u16, read_u32, read_u64, write_u8, write_u16, write_
 use crate::table::Table;
 use crate::{f, service, session, sessobj};
 
-const _: () = assert!(stream::OPEN_SIZE == sel::OPEN_SIZE);
-const _: () = assert!(stream::STATUS_SIZE == sel::STATUS_SIZE);
 const _: () = assert!(client::MAX_CHANNELS == sel::MAX_FACTORS);
 
 const REFS: u64 = 8;

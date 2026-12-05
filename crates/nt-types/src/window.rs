@@ -880,31 +880,192 @@ pub mod audio {
     /// The most factors GAIN takes (SDL's layouts end at 7.1).
     pub const MAX_FACTORS: usize = 8;
 
-    /// ENDPOINTS' header: u64 generation, u32 total, u32 written.
-    pub const ENDPOINTS_HEADER: usize = 16;
-    /// An endpoint record: GUID (16), u32 direction, u32 state (0 active,
-    /// 1 absent), u32 default, u32 name length in UTF-16 units, SDL's
-    /// device format (u32 SDL_AudioFormat, channels, rate, buffer frames),
-    /// then the name: [`NAME_UNITS`] UTF-16 units, NUL-terminated.
-    pub const ENDPOINT_SIZE: usize = 560;
-    pub const ENDPOINT_NAME: usize = 48;
+    /// [`EndpointsHeader`]'s size.
+    pub const ENDPOINTS_HEADER: usize = size_of::<EndpointsHeader>();
+    /// [`EndpointRecord`]'s size and its name's offset.
+    pub const ENDPOINT_SIZE: usize = size_of::<EndpointRecord>();
+    pub const ENDPOINT_NAME: usize = offset_of!(EndpointRecord, name);
     /// The name's units in a record, its NUL included.
     pub const NAME_UNITS: usize = 256;
-    /// A notification record: u64 generation, u32 direction, u32 kind
-    /// (`KIND_*`), GUID (16; zero for no default), then for a format
-    /// change SDL's device format (u32 SDL_AudioFormat, channels, rate,
-    /// buffer frames).
-    pub const NOTIFICATION_SIZE: usize = 48;
+    /// [`NotificationRecord`]'s size.
+    pub const NOTIFICATION_SIZE: usize = size_of::<NotificationRecord>();
+    /// [`NotificationRecord::kind`].
     pub const KIND_ADDED: u32 = 1;
     pub const KIND_REMOVED: u32 = 2;
     pub const KIND_DEFAULT_CHANGED: u32 = 3;
     pub const KIND_FORMAT_CHANGED: u32 = 4;
-    /// OPEN's record: u64 stream id, u32 capacity granted (or asked, when
-    /// refused), u32 minimum, u32 maximum (written when the capacity is
-    /// refused), u32 0.
-    pub const OPEN_SIZE: usize = 24;
-    /// STATUS's record (see `docs/abi.md` for the offsets).
-    pub const STATUS_SIZE: usize = 136;
+    /// [`OpenRecord`]'s size.
+    pub const OPEN_SIZE: usize = size_of::<OpenRecord>();
+    /// [`StatusRecord`]'s size.
+    pub const STATUS_SIZE: usize = size_of::<StatusRecord>();
+    /// [`StatusRecord::flags`]: [`StatusRecord::format`] is known.
+    pub const STATUS_FORMAT_KNOWN: u32 = 1;
+
+    use core::mem::offset_of;
+
+    use crate::abi::Guid;
+
+    // The records (D709): one definition, written by the runtime's
+    // `audio.rs` and parsed by wasapi's `table.rs` and `stream.rs` for
+    // mmdevapi. Each size and offset is a literal from `docs/abi.md` ("M9
+    // audio service", Records), the offsets both sides wrote and read by
+    // hand before. None has a hole: each is written whole.
+
+    crate::abi_struct! {
+        #[layout(size = 16, no_padding, plain)]
+        /// ENDPOINTS' header (D475 item 5). Before: runtime `endpoints`'
+        /// `put64(0)`, `put32(8)`, `put32(12)`; wasapi `table::header`.
+        #[repr(C)]
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        pub struct EndpointsHeader {
+            /// The table's generation.
+            pub generation: u64 = 0,
+            /// The endpoints in the table.
+            pub total: u32 = 8,
+            /// The records after this header.
+            pub written: u32 = 12,
+        }
+    }
+
+    crate::abi_struct! {
+        #[layout(size = 16, no_padding, plain)]
+        /// SDL's choice of format for a device (D467), inside
+        /// [`EndpointRecord`], [`NotificationRecord`] and [`StatusRecord`].
+        /// Before: runtime `put_format`; wasapi `table::device_format`
+        /// (channels 4, rate 8, buffer frames 12 from the record's 32).
+        #[repr(C)]
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        pub struct DeviceFormat {
+            /// `SDL_AudioFormat`.
+            pub sdl_format: u32 = 0,
+            pub channels: u32 = 4,
+            pub rate: u32 = 8,
+            /// SDL's device buffer, in the device's frames.
+            pub buffer_frames: u32 = 12,
+        }
+    }
+
+    crate::abi_struct! {
+        #[layout(size = 560, no_padding, plain)]
+        /// An endpoint record (D475 item 5). Before: runtime
+        /// `endpoint_record`; wasapi `table::endpoint` (16 to 28) and
+        /// `table::device_format`; mmdevapi `Table::name` (48).
+        #[repr(C)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub struct EndpointRecord {
+            /// The endpoint's stable GUID (D467).
+            pub guid: Guid = 0,
+            /// 0 playback, 1 capture.
+            pub direction: u32 = 16,
+            /// 0 active, 1 absent (kept so a GUID keeps resolving).
+            pub state: u32 = 20,
+            /// 1 for the direction's default.
+            pub default: u32 = 24,
+            /// The name's full length in UTF-16 units.
+            pub name_len: u32 = 28,
+            pub format: DeviceFormat = 32,
+            /// [`NAME_UNITS`] UTF-16 units, NUL-terminated; a longer name is
+            /// cut at 255 units, never inside a surrogate pair.
+            pub name: [u16; NAME_UNITS] = 48,
+        }
+    }
+
+    crate::abi_struct! {
+        #[layout(size = 48, no_padding, plain)]
+        /// A notification record (D475 item 6). Before: runtime
+        /// `notification_record`; wasapi `table::note` (`channels` at 36
+        /// for a format change).
+        #[repr(C)]
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        pub struct NotificationRecord {
+            /// The table's generation the change made.
+            pub generation: u64 = 0,
+            pub direction: u32 = 8,
+            /// `KIND_*`.
+            pub kind: u32 = 12,
+            /// The endpoint, or all zero for "no default".
+            pub guid: Guid = 16,
+            /// SDL's new format for a [`KIND_FORMAT_CHANGED`]; else zero.
+            pub format: DeviceFormat = 32,
+        }
+    }
+
+    crate::abi_struct! {
+        #[layout(size = 24, no_padding, plain)]
+        /// OPEN's record. Before: runtime `open_record`; wasapi
+        /// `stream::opened` (id 0, capacity 8).
+        #[repr(C)]
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        pub struct OpenRecord {
+            /// The stream id; 0 when the capacity was refused.
+            pub id: u64 = 0,
+            /// The capacity granted, or asked for when refused.
+            pub capacity: u32 = 8,
+            /// The minimum and maximum capacity, written only with
+            /// `STATUS_INVALID_BUFFER_SIZE` (else 0).
+            pub min: u32 = 12,
+            pub max: u32 = 16,
+            /// Always 0.
+            pub _reserved: u32 = 20,
+        }
+    }
+
+    crate::abi_struct! {
+        #[layout(size = 136, no_padding, plain)]
+        /// STATUS's record, in the stream's own frames. Before: runtime
+        /// `status_record`; wasapi `stream::status` (4 to 48, 60, 72, 88).
+        #[repr(C)]
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        pub struct StatusRecord {
+            pub direction: u32 = 0,
+            /// 0 stopped, 1 running, 2 invalidated.
+            pub state: u32 = 4,
+            /// 0, then one more per RESET.
+            pub epoch: u64 = 8,
+            pub capacity: u32 = 16,
+            /// Playback: written and not yet taken by SDL; capture: ready
+            /// to read.
+            pub padding: u32 = 20,
+            /// Playback: frames written.
+            pub written: u64 = 24,
+            /// Playback: frames SDL took (the position).
+            pub consumed: u64 = 32,
+            /// Capture: frames handed to the guest.
+            pub delivered: u64 = 40,
+            /// Capture: frames SDL captured, discarded ones included.
+            pub captured: u64 = 48,
+            /// SDL's device buffer frames (no latency).
+            pub device_buffer_frames: u32 = 56,
+            /// [`STATUS_FORMAT_KNOWN`].
+            pub flags: u32 = 60,
+            pub format: DeviceFormat = 64,
+            /// The latest callback's time, performance-counter units (0
+            /// before the first).
+            pub last_callback: u64 = 80,
+            /// This query's time, performance-counter units.
+            pub query_time: u64 = 88,
+            /// Exact.
+            pub underflows: u64 = 96,
+            /// An upper bound.
+            pub silent_frames: u64 = 104,
+            pub overflows: u64 = 112,
+            pub discontinuities: u64 = 120,
+            pub reroutes: u64 = 128,
+        }
+    }
+
+    impl EndpointRecord {
+        /// A record of zeros.
+        pub const ZERO: EndpointRecord = EndpointRecord {
+            guid: Guid { data1: 0, data2: 0, data3: 0, data4: [0; 8] },
+            direction: 0,
+            state: 0,
+            default: 0,
+            name_len: 0,
+            format: DeviceFormat { sdl_format: 0, channels: 0, rate: 0, buffer_frames: 0 },
+            name: [0; NAME_UNITS],
+        };
+    }
 }
 
 /// [`POWER`] selectors (D436).
