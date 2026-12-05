@@ -8,6 +8,8 @@
 //! struct). Holes and tail padding are named fields (`_pad*`), zero, as in
 //! `user.rs`.
 
+use super::user::Point;
+
 crate::abi_struct! {
     #[layout(size = 92, no_padding, plain)]
     /// `LOGFONTW` (`wingdi.h`). Before: nt-layer `imm.rs` `LOGFONT_SIZE`
@@ -76,7 +78,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 60, no_padding)]
+    #[layout(size = 60, no_padding, plain)]
     /// `LOGFONTA` (`wingdi.h`): [`LogFontW`]'s first 28 bytes, then a
     /// 32-byte `lfFaceName`. Before: gdi32 `text.rs` `EnumFontFamiliesA`,
     /// the first 60 bytes of a zeroed `[u8; 188]` (the 28 bytes copied from
@@ -328,6 +330,137 @@ crate::abi_struct! {
         pub m22: Fixed = 12,
     }
 }
+
+crate::abi_struct! {
+    #[layout(size = 840, no_padding, plain)]
+    /// `DISPLAY_DEVICEW` (`wingdi.h`). Before: crates/runtime
+    /// `geometry.rs` `display_device` (`cb`, the name's 32 units at 4, the
+    /// string's 128 at 68, `StateFlags` at 324, the id and key, 128 units
+    /// each, at 328 and 584), written up to `cb` bytes (D688 rule 10).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct DisplayDeviceW {
+        pub cb: u32 = 0,
+        pub device_name: [u16; 32] = 4,
+        pub device_string: [u16; 128] = 68,
+        pub state_flags: u32 = 324,
+        pub device_id: [u16; 128] = 328,
+        pub device_key: [u16; 128] = 584,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 424, no_padding, plain)]
+    /// `DISPLAY_DEVICEA` (`wingdi.h`): [`DisplayDeviceW`] in bytes.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct DisplayDeviceA {
+        pub cb: u32 = 0,
+        pub device_name: [u8; 32] = 4,
+        pub device_string: [u8; 128] = 36,
+        pub state_flags: u32 = 164,
+        pub device_id: [u8; 128] = 168,
+        pub device_key: [u8; 128] = 296,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 220, no_padding, plain)]
+    /// `DEVMODEW` (`wingdi.h`), with the display arm of its unions
+    /// (`dmPosition`, `dmDisplayOrientation`, `dmDisplayFixedOutput`;
+    /// `dmDisplayFlags`). Before: crates/runtime `geometry.rs` `devmode`
+    /// (written up to `dmDisplayFrequency`, 188 bytes, or whole for the Ex
+    /// form) and `change_display` (`dmSize` at 68, `dmFields` at 72,
+    /// `dmBitsPerPel` to `dmDisplayFrequency` at 168 to 184).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct DevModeW {
+        pub device_name: [u16; 32] = 0,
+        pub spec_version: u16 = 64,
+        pub driver_version: u16 = 66,
+        pub size: u16 = 68,
+        pub driver_extra: u16 = 70,
+        pub fields: u32 = 72,
+        pub position: Point = 76,
+        pub display_orientation: u32 = 84,
+        pub display_fixed_output: u32 = 88,
+        pub color: i16 = 92,
+        pub duplex: i16 = 94,
+        pub y_resolution: i16 = 96,
+        pub tt_option: i16 = 98,
+        pub collate: i16 = 100,
+        pub form_name: [u16; 32] = 102,
+        pub log_pixels: u16 = 166,
+        pub bits_per_pel: u32 = 168,
+        pub pels_width: u32 = 172,
+        pub pels_height: u32 = 176,
+        pub display_flags: u32 = 180,
+        pub display_frequency: u32 = 184,
+        pub icm_method: u32 = 188,
+        pub icm_intent: u32 = 192,
+        pub media_type: u32 = 196,
+        pub dither_type: u32 = 200,
+        pub reserved1: u32 = 204,
+        pub reserved2: u32 = 208,
+        pub panning_width: u32 = 212,
+        pub panning_height: u32 = 216,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 156, no_padding, plain)]
+    /// `DEVMODEA` (`wingdi.h`): [`DevModeW`] with byte names. Before:
+    /// crates/runtime `geometry.rs` `devmode` (written up to
+    /// `dmDisplayFrequency`, 124 bytes) and `change_display` (`dmSize` at
+    /// 36, `dmFields` at 40, `dmBitsPerPel` at 104).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct DevModeA {
+        pub device_name: [u8; 32] = 0,
+        pub spec_version: u16 = 32,
+        pub driver_version: u16 = 34,
+        pub size: u16 = 36,
+        pub driver_extra: u16 = 38,
+        pub fields: u32 = 40,
+        pub position: Point = 44,
+        pub display_orientation: u32 = 52,
+        pub display_fixed_output: u32 = 56,
+        pub color: i16 = 60,
+        pub duplex: i16 = 62,
+        pub y_resolution: i16 = 64,
+        pub tt_option: i16 = 66,
+        pub collate: i16 = 68,
+        pub form_name: [u8; 32] = 70,
+        pub log_pixels: u16 = 102,
+        pub bits_per_pel: u32 = 104,
+        pub pels_width: u32 = 108,
+        pub pels_height: u32 = 112,
+        pub display_flags: u32 = 116,
+        pub display_frequency: u32 = 120,
+        pub icm_method: u32 = 124,
+        pub icm_intent: u32 = 128,
+        pub media_type: u32 = 132,
+        pub dither_type: u32 = 136,
+        pub reserved1: u32 = 140,
+        pub reserved2: u32 = 144,
+        pub panning_width: u32 = 148,
+        pub panning_height: u32 = 152,
+    }
+}
+
+/// All zero (`Default` is not derived for arrays past 32): the start of
+/// each structure the host fills.
+macro_rules! zeroed_default {
+    ($($t:ty),+) => { $(
+        impl Default for $t {
+            fn default() -> Self {
+                <$t as crate::abi::Plain>::read_from(&[0; <$t as crate::abi::Plain>::SIZE]).expect("SIZE bytes")
+            }
+        }
+    )+ };
+}
+
+zeroed_default!(DisplayDeviceW, DisplayDeviceA, DevModeW, DevModeA);
 
 #[cfg(test)]
 mod tests {

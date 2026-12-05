@@ -11,7 +11,7 @@ use crate::ptr::GuestPtr;
 use crate::{call, call_e, ptr};
 use core::sync::atomic::{AtomicU64, Ordering};
 use guest_common::field;
-use nt_types::abi::{Msg, WndClassExW};
+use nt_types::abi::{MonitorInfo, Msg, WndClassExW};
 use nt_types::window::{self as op, menu as m};
 
 const MF_BITMAP: u32 = 0x4;
@@ -492,13 +492,12 @@ fn next_item(menu: u64, from: i32, step: i32) -> i32 {
 fn work_area(x: i32, y: i32) -> Option<(i32, i32, i32, i32)> {
     let pt = u64::from(x as u32) | (u64::from(y as u32) << 32);
     let mon = crate::geometry::MonitorFromPoint(pt, 2);
-    let mut mi = [0u8; 40];
-    mi[..4].copy_from_slice(&40u32.to_le_bytes());
+    let mut mi = MonitorInfo { cb_size: size_of::<MonitorInfo>() as u32, ..MonitorInfo::default() };
     if mon == 0 || crate::geometry::GetMonitorInfoW(mon, ptr::addr_of(&mut mi)) == 0 {
         return None;
     }
-    let v = |i: usize| i32::from_le_bytes(mi[i..i + 4].try_into().expect("4"));
-    Some((v(20), v(24), v(28), v(32)))
+    let w = mi.work;
+    Some((w.left, w.top, w.right, w.bottom))
 }
 
 /// The menu window's position (D370): the point by the TPM_* alignment,

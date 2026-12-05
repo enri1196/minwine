@@ -12,7 +12,7 @@
 //! in what minwine writes today (its buffers start zeroed), so naming it
 //! changes no byte.
 
-use super::gdi::LogFontW;
+use super::gdi::{LogFontA, LogFontW};
 
 crate::abi_struct! {
     #[layout(size = 8, no_padding, plain)]
@@ -652,6 +652,75 @@ crate::abi_struct! {
         pub status_font: LogFontW = 316,
         pub message_font: LogFontW = 408,
         pub padded_border_width: i32 = 500,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 108, no_padding, plain)]
+    /// `ICONMETRICSW` (`winuser.h`), SPI_GETICONMETRICS' buffer. Before:
+    /// crates/runtime `geometry.rs` `spi_call` (`cbSize`, the two spacings
+    /// and `iTitleWrap` as four `i32`s, then the `LOGFONTW` at 16).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IconMetricsW {
+        pub cb_size: u32 = 0,
+        pub horz_spacing: i32 = 4,
+        pub vert_spacing: i32 = 8,
+        pub title_wrap: i32 = 12,
+        pub font: LogFontW = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 76, no_padding, plain)]
+    /// `ICONMETRICSA` (`winuser.h`): [`IconMetricsW`] with a `LOGFONTA`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IconMetricsA {
+        pub cb_size: u32 = 0,
+        pub horz_spacing: i32 = 4,
+        pub vert_spacing: i32 = 8,
+        pub title_wrap: i32 = 12,
+        pub font: LogFontA = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 40, no_padding, plain)]
+    /// `MONITORINFO` (`winuser.h`), the head of [`MonitorInfoExW`] and
+    /// [`MonitorInfoExA`]. Before: crates/runtime `geometry.rs`
+    /// `monitor_info` (`cbSize`, the two rectangles at 4 and 20, `dwFlags`
+    /// at 36).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MonitorInfo {
+        pub cb_size: u32 = 0,
+        pub monitor: Rect = 4,
+        pub work: Rect = 20,
+        pub flags: u32 = 36,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 104, no_padding, plain)]
+    /// `MONITORINFOEXW` (`winuser.h`): the device name after the head.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MonitorInfoExW {
+        pub info: MonitorInfo = 0,
+        /// `CCHDEVICENAME` units, NUL-padded.
+        pub device: [u16; 32] = 40,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 72, no_padding, plain)]
+    /// `MONITORINFOEXA` (`winuser.h`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MonitorInfoExA {
+        pub info: MonitorInfo = 0,
+        pub device: [u8; 32] = 40,
     }
 }
 

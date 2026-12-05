@@ -25,12 +25,17 @@ use display::{
     metrics::{self, Screen},
     topology::{self, Mode, Output, View},
 };
-use guest_mem::{GuestMemoryExt, GuestPtr, Plain, field};
+use guest_mem::{GuestMemoryExt, GuestPtr, Plain, field, to_bytes};
 use nt_layer::messages::{Envelope, SendKind};
 use nt_layer::windows::{Desktop, DisplayState, PendingPos, ShowState, Window};
-use nt_types::abi::{self, CreateStructW, MinMaxInfo, NcCalcSizeParams, Point, WindowPlacement, WindowPos};
+use nt_types::abi::{
+    self, CreateStructW, DevModeA, DevModeW, DisplayDeviceA, DisplayDeviceW, IconMetricsA, IconMetricsW, LogFontA,
+    LogFontW, MinMaxInfo, MonitorInfo, MonitorInfoExA, MonitorInfoExW, NcCalcSizeParams, Point, WindowPlacement,
+    WindowPos,
+};
 use nt_types::window::{self as op, dpi as sel, pos, private, show};
 use platform::video::{Command as Video, DisplayInfo};
+use std::mem::offset_of;
 use std::time::Duration;
 
 type R = std::result::Result<u64, u32>;
@@ -872,16 +877,15 @@ impl<H: Host> Runtime<H> {
                 }
                 let sp = metrics::icon_spacing(d);
                 let f = metrics::icon_title_font(d);
-                let mut b = Vec::new();
-                for v in [cb as i32, sp, sp, 1] {
-                    b.extend_from_slice(&v.to_le_bytes());
-                }
                 if ansi {
-                    b.extend_from_slice(&f.logfont_a());
+                    let font = LogFontA::read_from(&f.logfont_a()).expect("the structure's bytes");
+                    let m = IconMetricsA { cb_size: cb, horz_spacing: sp, vert_spacing: sp, title_wrap: 1, font };
+                    self.mem.write_pod(GuestPtr::new(pv), &m).map_err(|_| BAD_POINTER)?;
                 } else {
-                    b.extend_from_slice(&f.logfont_w());
+                    let font = LogFontW::read_from(&f.logfont_w()).expect("the structure's bytes");
+                    let m = IconMetricsW { cb_size: cb, horz_spacing: sp, vert_spacing: sp, title_wrap: 1, font };
+                    self.mem.write_pod(GuestPtr::new(pv), &m).map_err(|_| BAD_POINTER)?;
                 }
-                self.write(pv, &b)?;
                 Ok(1)
             }
             _ => {
@@ -923,8 +927,8 @@ impl<H: Host> Runtime<H> {
 
     fn monitor_info(&self, a: [u64; 12]) -> R {
         let (h, info, ansi, cb) = (a[0], a[1], a[2] != 0, a[3] as u32);
-        let ex = if ansi { 72 } else { 104 };
-        if cb != 40 && cb != ex {
+        let ex = if ansi { MonitorInfoExA::SIZE } else { MonitorInfoExW::SIZE } as u32;
+        if cb != MonitorInfo::SIZE as u32 && cb != ex {
             return Err(INVALID_PARAMETER);
         }
         let tid = self.caller_tid();
@@ -936,25 +940,20 @@ impl<H: Host> Runtime<H> {
         let primary = ds.topology.primary().is_some_and(|p| p.handle == h);
         let device = format!(r"\\.\DISPLAY{}", m.device);
         drop(ui);
-        let mut b = Vec::with_capacity(cb as usize);
-        b.extend_from_slice(&cb.to_le_bytes());
-        b.extend_from_slice(&r.to_bytes());
-        b.extend_from_slice(&w.to_bytes());
-        b.extend_from_slice(&u32::from(primary).to_le_bytes());
-        if cb == ex {
-            if ansi {
-                let mut n = [0u8; 32];
-                n[..device.len()].copy_from_slice(device.as_bytes());
-                b.extend_from_slice(&n);
-            } else {
-                let mut n = [0u8; 64];
-                for (i, u) in device.encode_utf16().enumerate() {
-                    n[2 * i..2 * i + 2].copy_from_slice(&u.to_le_bytes());
-                }
-                b.extend_from_slice(&n);
+        let head = MonitorInfo { cb_size: cb, monitor: abi_rect(r), work: abi_rect(w), flags: u32::from(primary) };
+        // `cbSize` bytes: the head alone, or with the device name.
+        let b = if ansi {
+            let mut m = MonitorInfoExA { info: head, ..MonitorInfoExA::default() };
+            m.device[..device.len()].copy_from_slice(device.as_bytes());
+            to_bytes(&m)
+        } else {
+            let mut m = MonitorInfoExW { info: head, ..MonitorInfoExW::default() };
+            for (d, u) in m.device.iter_mut().zip(device.encode_utf16()) {
+                *d = u;
             }
-        }
-        self.write(info, &b)?;
+            to_bytes(&m)
+        };
+        self.write(info, &b[..cb as usize])?;
         Ok(1)
     }
 
@@ -1076,68 +1075,78 @@ impl<H: Host> Runtime<H> {
             }
         };
         drop(ui);
-        let cb = self.mem.read_u32(out).map_err(|_| BAD_POINTER)?;
-        let mut b = Vec::new();
-        b.extend_from_slice(&cb.to_le_bytes());
-        let text = |s: &str, chars: usize, b: &mut Vec<u8>| {
-            let mut v: Vec<u8> = if ansi {
-                s.bytes().take(chars - 1).collect()
-            } else {
-                s.encode_utf16().take(chars - 1).flat_map(|u| u.to_le_bytes()).collect()
-            };
-            v.resize(chars * if ansi { 1 } else { 2 }, 0);
-            b.extend_from_slice(&v);
+        let cb = self
+            .mem
+            .read_pod(field!(GuestPtr::<DisplayDeviceW>::new(out), DisplayDeviceW.cb))
+            .map_err(|_| BAD_POINTER)?;
+        // Each string at most one unit short of its field, NUL-padded.
+        fn text<T: Copy>(to: &mut [T], from: impl Iterator<Item = T>) {
+            let n = to.len() - 1;
+            for (d, u) in to[..n].iter_mut().zip(from) {
+                *d = u;
+            }
+        }
+        let b = if ansi {
+            let mut d = DisplayDeviceA { cb, state_flags: flags as u32, ..DisplayDeviceA::default() };
+            text(&mut d.device_name, dname.bytes());
+            text(&mut d.device_string, string.bytes());
+            to_bytes(&d)
+        } else {
+            let mut d = DisplayDeviceW { cb, state_flags: flags as u32, ..DisplayDeviceW::default() };
+            text(&mut d.device_name, dname.encode_utf16());
+            text(&mut d.device_string, string.encode_utf16());
+            to_bytes(&d)
         };
-        text(&dname, 32, &mut b);
-        text(&string, 128, &mut b);
-        b.extend_from_slice(&(flags as u32).to_le_bytes());
-        text("", 128, &mut b);
-        text("", 128, &mut b);
         // A small cb is taken (run r3, device-small-cb): write what fits.
         let n = (cb as usize).clamp(4, b.len());
         self.write(out, &b[..n])?;
         Ok(1)
     }
 
-    /// The DEVMODEW (or DEVMODEA) bytes of a mode (run r2, enum-*).
+    /// The DEVMODEW (or DEVMODEA) bytes of a mode (run r2, enum-*): up to
+    /// `dmDisplayFrequency`, and the W form's last 32 bytes for the Ex call.
     fn devmode(m: Mode, pos: (i32, i32), current: bool, ex: bool, ansi: bool) -> Vec<u8> {
         let name = if current { "CDD" } else { "cdd" };
-        let mut b = Vec::new();
-        if ansi {
-            let mut n = [0u8; 32];
-            n[..name.len()].copy_from_slice(name.as_bytes());
-            b.extend_from_slice(&n);
-        } else {
-            let mut n = [0u8; 64];
-            for (i, u) in name.encode_utf16().enumerate() {
-                n[2 * i..2 * i + 2].copy_from_slice(&u.to_le_bytes());
-            }
-            b.extend_from_slice(&n);
-        }
         let size: u16 = match (ansi, ex) {
             (true, _) => 124,
             (false, false) => 188,
-            (false, true) => 220,
+            (false, true) => DevModeW::SIZE as u16,
         };
         let fields: u32 = if current { 0x207C_00A0 } else { 0x007C_0080 };
-        b.extend_from_slice(&0x0401u16.to_le_bytes()); // dmSpecVersion
-        b.extend_from_slice(&0u16.to_le_bytes()); // dmDriverVersion
-        b.extend_from_slice(&size.to_le_bytes());
-        b.extend_from_slice(&0u16.to_le_bytes()); // dmDriverExtra
-        b.extend_from_slice(&fields.to_le_bytes());
         let (px, py) = if current { pos } else { (0, 0) };
-        for v in [px, py, 0, 0] {
-            b.extend_from_slice(&v.to_le_bytes());
-        }
-        b.extend_from_slice(&[0u8; 10]); // dmColor .. dmCollate
-        b.extend_from_slice(&vec![0u8; if ansi { 32 } else { 64 }]); // dmFormName
-        b.extend_from_slice(&0u16.to_le_bytes()); // dmLogPixels
-        for v in [m.bpp, m.width as u32, m.height as u32, 0, m.hz] {
-            b.extend_from_slice(&v.to_le_bytes());
-        }
-        if !ansi && ex {
-            b.extend_from_slice(&[0u8; 32]);
-        }
+        let position = Point { x: px, y: py };
+        let mut b = if ansi {
+            let mut d = DevModeA {
+                spec_version: 0x0401,
+                size,
+                fields,
+                position,
+                bits_per_pel: m.bpp,
+                pels_width: m.width as u32,
+                pels_height: m.height as u32,
+                display_frequency: m.hz,
+                ..DevModeA::default()
+            };
+            d.device_name[..name.len()].copy_from_slice(name.as_bytes());
+            to_bytes(&d)
+        } else {
+            let mut d = DevModeW {
+                spec_version: 0x0401,
+                size,
+                fields,
+                position,
+                bits_per_pel: m.bpp,
+                pels_width: m.width as u32,
+                pels_height: m.height as u32,
+                display_frequency: m.hz,
+                ..DevModeW::default()
+            };
+            for (c, u) in d.device_name.iter_mut().zip(name.encode_utf16()) {
+                *c = u;
+            }
+            to_bytes(&d)
+        };
+        b.truncate(usize::from(size));
         b
     }
 
@@ -1201,31 +1210,37 @@ impl<H: Host> Runtime<H> {
             None
         } else {
             drop(ui);
-            // DEVMODEW/A: the device name (64 or 32 bytes), then dmSize at +4,
-            // dmFields at +8, the form name (as long as the device name) at
-            // +38, and dmBitsPerPel to dmDisplayFrequency after it.
-            let off = if ansi { 32 } else { 64 };
-            let at = 2 * off + 40;
-            let b = self.mem.read_vec(dm, at + 20).map_err(|_| BAD_POINTER)?;
-            let u16_at = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
-            let u32_at = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().expect("4"));
-            let size = u16_at(off + 4) as usize;
-            if size < at + 20 {
+            // DEVMODEW/A up to dmDisplayFrequency, read alone (a shorter
+            // structure is a bad mode; the ICM fields after it are not
+            // read).
+            let (size, fields, bpp, width, height, freq, need) = if ansi {
+                let need = offset_of!(DevModeA, display_frequency) + 4;
+                let mut b = self.mem.read_vec(dm, need).map_err(|_| BAD_POINTER)?;
+                b.resize(DevModeA::SIZE, 0);
+                let d = DevModeA::read_from(&b).expect("the structure's bytes");
+                (d.size, d.fields, d.bits_per_pel, d.pels_width, d.pels_height, d.display_frequency, need)
+            } else {
+                let need = offset_of!(DevModeW, display_frequency) + 4;
+                let mut b = self.mem.read_vec(dm, need).map_err(|_| BAD_POINTER)?;
+                b.resize(DevModeW::SIZE, 0);
+                let d = DevModeW::read_from(&b).expect("the structure's bytes");
+                (d.size, d.fields, d.bits_per_pel, d.pels_width, d.pels_height, d.display_frequency, need)
+            };
+            if usize::from(size) < need {
                 return r(DISP_CHANGE_BADMODE);
             }
-            let fields = u32_at(off + 8);
             let cur = m.mode();
             let mut want = cur;
             if fields & 0x40000 != 0 {
-                want.bpp = u32_at(at);
+                want.bpp = bpp;
             }
             if fields & 0x80000 != 0 {
-                want.width = u32_at(at + 4) as i32;
+                want.width = width as i32;
             }
             if fields & 0x100000 != 0 {
-                want.height = u32_at(at + 8) as i32;
+                want.height = height as i32;
             }
-            let freq = if fields & 0x400000 != 0 { u32_at(at + 16) } else { 0 };
+            let freq = if fields & 0x400000 != 0 { freq } else { 0 };
             let found = m.modes().into_iter().find(|x| {
                 x.bpp == want.bpp && x.width == want.width && x.height == want.height && (freq <= 1 || x.hz == freq)
             });

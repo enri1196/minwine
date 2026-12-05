@@ -91,8 +91,9 @@ pub use file::{
     FileZeroDataInformation,
 };
 pub use gdi::{
-    EnumLogFontExA, EnumLogFontExW, Fixed, FontSignature, LogBrush, LogFontA, LogFontW, Mat2, NewTextMetricA,
-    NewTextMetricExA, NewTextMetricExW, NewTextMetricW, TextMetricA, TextMetricW,
+    DevModeA, DevModeW, DisplayDeviceA, DisplayDeviceW, EnumLogFontExA, EnumLogFontExW, Fixed, FontSignature, LogBrush,
+    LogFontA, LogFontW, Mat2, NewTextMetricA, NewTextMetricExA, NewTextMetricExW, NewTextMetricW, TextMetricA,
+    TextMetricW,
 };
 pub use imm::{CandidateForm, CompositionForm, InputContext};
 pub use info::{
@@ -131,10 +132,10 @@ pub use rtl::{
 pub use shell::{DropFiles, ShItemId};
 pub use user::{
     Accel, CbtActivateStruct, CbtCreateWnd, ComboBoxInfo, CompareItemStruct, CopyDataStruct, CreateStructW,
-    CwpRetStruct, CwpStruct, DeleteItemStruct, DrawItemStruct, DrawTextParams, FlashWInfo, HelpInfo, MeasureItemStruct,
-    MinMaxInfo, MouseHookStruct, Msg, MsgBoxParamsW, NcCalcSizeParams, NmHdr, NonClientMetricsW, PaintStruct, Point,
-    Rect, ScrollBarInfo, ScrollInfo, Size, TrackMouseEvent, WindowInfo, WindowPlacement, WindowPos, WndClassExW,
-    WndClassW,
+    CwpRetStruct, CwpStruct, DeleteItemStruct, DrawItemStruct, DrawTextParams, FlashWInfo, HelpInfo, IconMetricsA,
+    IconMetricsW, MeasureItemStruct, MinMaxInfo, MonitorInfo, MonitorInfoExA, MonitorInfoExW, MouseHookStruct, Msg,
+    MsgBoxParamsW, NcCalcSizeParams, NmHdr, NonClientMetricsW, PaintStruct, Point, Rect, ScrollBarInfo, ScrollInfo,
+    Size, TrackMouseEvent, WindowInfo, WindowPlacement, WindowPos, WndClassExW, WndClassW,
 };
 pub use uxtheme::{BpAnimationParams, BpPaintParams};
 pub use win32::{
