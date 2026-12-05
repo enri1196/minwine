@@ -1,33 +1,60 @@
 //! The shared helpers: vtables, window-bridge operation 115, the
 //! locks and the log.
 
+use guest_common::field;
+use nt_types::abi::{Guid as AbiGuid, IUnknownVtbl};
 use nt_types::window::{self as op};
 use nt_types::{NtStatus, RawCall, Sysno};
+use xaudio2::guid::Guid;
 
 use crate::imports::HeapBlock;
-use crate::ptr::{self, write_u64};
+use crate::ptr::{self, GuestPtr, GuestSlice, Pod, vtbl};
 
 /// A vtable on the heap holding `fns`, built once, at attach, for the
-/// rest of the process; 0 without memory.
+/// rest of the process; 0 without memory. For the interfaces whose vtable
+/// `nt_types::abi` does not define (XAudio2's voices, IXAudio2, IXAPO);
+/// the others are [`vtable_of`]'s.
 pub fn vtable(fns: &[u64]) -> u64 {
     HeapBlock::new_zeroed(8 * fns.len() as u64).map_or(0, |v| {
-        for (i, &f) in fns.iter().enumerate() {
-            write_u64(v.addr() + 8 * i as u64, f);
-        }
+        GuestSlice::new(GuestPtr::<u64>::new(v.addr()), fns.len()).copy_from(fns);
         v.into_raw()
     })
 }
 
-/// Method `slot` of the COM object `o`.
+/// The vtable `v`, one of `nt_types::abi`'s SDK vtable structs (its slots
+/// by name), on the heap as [`vtable`] makes one: the same block of 8
+/// bytes a method, written whole before anyone has its address.
+pub fn vtable_of<V: Pod>(v: V) -> u64 {
+    HeapBlock::new_zeroed(size_of::<V>() as u64).map_or(0, |b| {
+        GuestPtr::<V>::new(b.addr()).write(v);
+        b.into_raw()
+    })
+}
+
+/// The IUnknown part of a vtable of this DLL's.
+pub fn unknown(query_interface: u64, add_ref: u64, release: u64) -> IUnknownVtbl {
+    IUnknownVtbl { query_interface, add_ref, release }
+}
+
+/// Method `slot` of the object `o`: element `slot` of its vtable's
+/// function addresses. Only for the program's callbacks, whose slots
+/// `xaudio2::slots` numbers (IXAudio2VoiceCallback and
+/// IXAudio2EngineCallback have no IUnknown); the COM interfaces this DLL
+/// calls are reached through their `nt_types::abi` vtables.
 pub fn method(o: u64, slot: usize) -> u64 {
-    ptr::read_u64(ptr::read_u64(o) + 8 * slot as u64)
+    GuestPtr::<u64>::new(GuestPtr::<u64>::new(o).read()).add(slot).read()
 }
 
 /// `IUnknown::Release` on `o` (0: nothing).
 pub fn release(o: u64) {
     if o != 0 {
-        ptr::call1(method(o, 2), o);
+        ptr::call1(field!(vtbl::<IUnknownVtbl>(o), IUnknownVtbl.release).read(), o);
     }
+}
+
+/// The GUID at `addr`, copied in (a bad pointer faults in the caller).
+pub fn read_guid(addr: u64) -> Guid {
+    GuestPtr::<AbiGuid>::new(addr).read().to_bytes()
 }
 
 /// One operation 115 call (D550 item 5): (HRESULT, value). A refused

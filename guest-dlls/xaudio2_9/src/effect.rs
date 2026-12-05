@@ -4,8 +4,9 @@
 //! another (native run r1), backed by an FAudio effect the runtime holds
 //! under an operation 115 effect id.
 //!
-//! **The object** is a heap block: the IXAPO vtable, the IXAPOParameters
-//! vtable, the program's reference count, the effect id and its kind.
+//! **The object** is a heap block ([`Effect`]): the IXAPO vtable, the
+//! IXAPOParameters vtable, the program's reference count, the effect id and
+//! its kind.
 //! AddRef and Release answer the program's references plus two per chain
 //! that holds the effect (r1's custom XAPO counts); the program's last
 //! Release frees the block and tells the runtime, which keeps the effect
@@ -19,24 +20,64 @@
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use guest_common::field;
+use nt_types::abi::{Plain, WaveFormatEx, WaveFormatExtensible};
 use nt_types::window::xaudio2 as sel;
 use xaudio2::effect::{self, FormatAnswer, Kind};
-use xaudio2::format::{WAVE_FORMAT_EXTENSIBLE, WAVEFORMATEX_SIZE};
-use xaudio2::guid::{self, Guid};
+use xaudio2::format::{EXTENSIBLE_CB, WAVE_FORMAT_EXTENSIBLE, WAVEFORMATEX_SIZE};
+use xaudio2::guid;
 use xaudio2::hr::*;
 
-use crate::base::{self, x, xh};
+use crate::base::{self, read_guid, x, xh};
 use crate::com::CoTaskBlock;
 use crate::f;
 use crate::imports::HeapBlock;
-use crate::ptr::{self, fetch_add_u32, load_u64, store_u32, store_u64, write_u64};
+use crate::ptr::{self, GuestPtr, fetch_add_u32, load_u64, read_bytes_into, store_u32, store_u64, write_u64};
 
-const VT_XAPO: u64 = 0;
-const VT_PARAMS: u64 = 8;
-const REFS: u64 = 16;
-const ID: u64 = 24;
-const KIND: u64 = 32;
-const SIZE: u64 = 40;
+nt_types::abi_struct! {
+    // Before: `VT_XAPO` 0, `VT_PARAMS` 8, `REFS` 16, `ID` 24, `KIND` 32 and
+    // `SIZE` 40.
+    #[layout(size = 40, no_padding)]
+    /// An effect: a zeroed 40-byte process-heap block whose address the
+    /// program holds as its IUnknown and IXAPO pointer, and 8 bytes on as
+    /// its IXAPOParameters pointer (native run r1; the pointer difference
+    /// stays, D688 rule 2). The program and the engine thread reach it, so
+    /// it is reached only through `GuestPtr` projections (D688 rule 1),
+    /// its words loaded and stored atomically through their fields'
+    /// addresses as before. The hole after `refs` is never written (zero).
+    #[repr(C)]
+    pub struct Effect {
+        /// The IUnknown and IXAPO vtable.
+        pub vtbl_xapo: u64 = 0,
+        /// The IXAPOParameters vtable.
+        pub vtbl_params: u64 = 8,
+        /// The program's references.
+        pub refs: u32 = 16,
+        pub _reserved: u32 = 20,
+        /// The operation 115 effect id.
+        pub id: u64 = 24,
+        /// `Kind::code`.
+        pub kind: u64 = 32,
+    }
+}
+
+/// The IXAPOParameters pointer's offset in [`Effect`].
+const PARAMS: u64 = core::mem::offset_of!(Effect, vtbl_params) as u64;
+
+/// Effect `o`'s fields.
+fn at(o: u64) -> GuestPtr<Effect> {
+    GuestPtr::new(o)
+}
+
+/// The effect id's atomic load.
+fn id_at(o: u64) -> u64 {
+    load_u64(field!(at(o), Effect.id).addr())
+}
+
+/// The reference count's address, for its atomic updates.
+fn refs(o: u64) -> u64 {
+    field!(at(o), Effect.refs).addr()
+}
 
 static VT_X: AtomicU64 = AtomicU64::new(0);
 static VT_P: AtomicU64 = AtomicU64::new(0);
@@ -72,11 +113,12 @@ pub fn id_of(p: u64) -> Option<u64> {
     if p == 0 {
         return None;
     }
-    let vt = ptr::read_u64(p);
+    // The program's pointer, read before anything validates it.
+    let vt = GuestPtr::<u64>::new(p).read();
     if vt == VT_X.load(Ordering::Acquire) {
-        Some(load_u64(p + ID))
+        Some(id_at(p))
     } else if vt == VT_P.load(Ordering::Acquire) {
-        Some(load_u64(p - VT_PARAMS + ID))
+        Some(id_at(p - PARAMS))
     } else {
         None
     }
@@ -89,16 +131,16 @@ fn create(kind: Kind, out: u64, init: u64, init_bytes: u32) -> u32 {
     if h != S_OK {
         return h;
     }
-    let Some(object) = HeapBlock::new_zeroed(SIZE) else {
+    let Some(object) = HeapBlock::new_zeroed(size_of::<Effect>() as u64) else {
         xh(sel::EFFECT_RELEASE, &[u64::from(eid)]);
         return E_OUTOFMEMORY;
     };
-    let o = object.addr();
-    store_u64(o + VT_XAPO, VT_X.load(Ordering::Acquire));
-    store_u64(o + VT_PARAMS, VT_P.load(Ordering::Acquire));
-    store_u32(o + REFS, 1);
-    store_u64(o + ID, u64::from(eid));
-    store_u64(o + KIND, kind.code());
+    let o = at(object.addr());
+    store_u64(field!(o, Effect.vtbl_xapo).addr(), VT_X.load(Ordering::Acquire));
+    store_u64(field!(o, Effect.vtbl_params).addr(), VT_P.load(Ordering::Acquire));
+    store_u32(field!(o, Effect.refs).addr(), 1);
+    store_u64(field!(o, Effect.id).addr(), u64::from(eid));
+    store_u64(field!(o, Effect.kind).addr(), kind.code());
     // The program's until its last `Release`.
     write_u64(out, object.into_raw());
     S_OK
@@ -117,8 +159,7 @@ pub fn create_plain(kind: Kind, out: u64) -> u32 {
 /// class other than the four 2.8 ones is `E_OUTOFMEMORY` with `out`
 /// untouched (r1); `out` is written through, so NULL faults as on Windows.
 pub fn create_fx(clsid: u64, out: u64, init: u64, init_bytes: u32) -> u32 {
-    let mut c: Guid = [0; 16];
-    c.copy_from_slice(ptr::bytes(clsid, 16));
+    let c = read_guid(clsid);
     let Some(kind) = effect::fx_kind(&c) else { return E_OUTOFMEMORY };
     // Touch `out` first: a NULL out faults before anything is made.
     ptr::read_u64(out);
@@ -126,12 +167,12 @@ pub fn create_fx(clsid: u64, out: u64, init: u64, init_bytes: u32) -> u32 {
 }
 
 fn kind_of(o: u64) -> Kind {
-    Kind::from_code(load_u64(o + KIND)).unwrap_or(Kind::VolumeMeter)
+    Kind::from_code(load_u64(field!(at(o), Effect.kind).addr())).unwrap_or(Kind::VolumeMeter)
 }
 
 /// Two references per chain that holds the effect (r1 `xapo-refs-*`).
 fn chain_refs(o: u64) -> u32 {
-    let (h, uses) = x(sel::EFFECT_USES, &[load_u64(o + ID)]);
+    let (h, uses) = x(sel::EFFECT_USES, &[id_at(o)]);
     if h == S_OK { 2 * uses } else { 0 }
 }
 
@@ -139,33 +180,32 @@ fn qi(o: u64, iid: u64, out: u64) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
-    let mut want: Guid = [0; 16];
-    want.copy_from_slice(ptr::bytes(iid, 16));
-    let at = if want == guid::IID_IUNKNOWN || want == guid::IID_IXAPO {
-        o + VT_XAPO
+    let want = read_guid(iid);
+    let interface = if want == guid::IID_IUNKNOWN || want == guid::IID_IXAPO {
+        field!(at(o), Effect.vtbl_xapo)
     } else if want == guid::IID_IXAPO_PARAMETERS {
-        o + VT_PARAMS
+        field!(at(o), Effect.vtbl_params)
     } else {
         write_u64(out, 0);
         return E_NOINTERFACE;
     };
-    fetch_add_u32(o + REFS, 1);
-    write_u64(out, at);
+    fetch_add_u32(refs(o), 1);
+    write_u64(out, interface.addr());
     S_OK
 }
 
 fn add_ref(o: u64) -> u32 {
-    fetch_add_u32(o + REFS, 1) + 1 + chain_refs(o)
+    fetch_add_u32(refs(o), 1) + 1 + chain_refs(o)
 }
 
 fn release(o: u64) -> u32 {
-    let n = fetch_add_u32(o + REFS, u32::MAX).wrapping_sub(1);
+    let n = fetch_add_u32(refs(o), u32::MAX).wrapping_sub(1);
     if n != 0 {
         return n + chain_refs(o);
     }
     // The program's last reference: the runtime keeps the effect while a
     // chain holds it; nothing refers to this block any more.
-    let (h, uses) = x(sel::EFFECT_RELEASE, &[load_u64(o + ID)]);
+    let (h, uses) = x(sel::EFFECT_RELEASE, &[id_at(o)]);
     drop(HeapBlock::from_raw(o));
     if h == S_OK { 2 * uses } else { 0 }
 }
@@ -173,13 +213,13 @@ fn release(o: u64) -> u32 {
 // ------------------------------------------------------------ IUnknown / IXAPO
 
 extern "system" fn x_qi(this: u64, iid: u64, out: u64) -> u32 {
-    qi(this - VT_XAPO, iid, out)
+    qi(this, iid, out)
 }
 extern "system" fn x_add_ref(this: u64) -> u32 {
-    add_ref(this - VT_XAPO)
+    add_ref(this)
 }
 extern "system" fn x_release(this: u64) -> u32 {
-    release(this - VT_XAPO)
+    release(this)
 }
 
 /// r1's properties in a CoTaskMemAlloc block the caller frees.
@@ -187,7 +227,7 @@ extern "system" fn get_registration_properties(this: u64, out: u64) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
-    let b = effect::registration_bytes(kind_of(this - VT_XAPO));
+    let b = effect::registration_bytes(kind_of(this));
     let Some(m) = CoTaskBlock::from_bytes(&b) else {
         return E_OUTOFMEMORY;
     };
@@ -201,13 +241,14 @@ fn format_supported(o: u64, requested: u64, supported: u64) -> u32 {
     if requested == 0 {
         return E_POINTER;
     }
-    let mut req = [0u8; 40];
-    req[..WAVEFORMATEX_SIZE].copy_from_slice(ptr::bytes(requested, WAVEFORMATEX_SIZE));
-    let n = if u16::from_le_bytes([req[0], req[1]]) == WAVE_FORMAT_EXTENSIBLE
-        && u16::from_le_bytes([req[16], req[17]]) >= 22
-    {
-        req[..40].copy_from_slice(ptr::bytes(requested, 40));
-        40
+    // The WAVEFORMATEX, and the extensible part when it says it has one
+    // (copies in).
+    let mut req = [0u8; size_of::<WaveFormatExtensible>()];
+    read_bytes_into(GuestPtr::new(requested), &mut req[..WAVEFORMATEX_SIZE]);
+    let head = WaveFormatEx::read_from(&req).unwrap_or_default();
+    let n = if head.format_tag == WAVE_FORMAT_EXTENSIBLE && head.cb_size >= EXTENSIBLE_CB {
+        read_bytes_into(GuestPtr::new(requested), &mut req);
+        req.len()
     } else {
         WAVEFORMATEX_SIZE
     };
@@ -224,11 +265,11 @@ fn format_supported(o: u64, requested: u64, supported: u64) -> u32 {
 }
 
 extern "system" fn is_input_format_supported(this: u64, _output: u64, requested: u64, supported: u64) -> u32 {
-    format_supported(this - VT_XAPO, requested, supported)
+    format_supported(this, requested, supported)
 }
 
 extern "system" fn is_output_format_supported(this: u64, _input: u64, requested: u64, supported: u64) -> u32 {
-    format_supported(this - VT_XAPO, requested, supported)
+    format_supported(this, requested, supported)
 }
 
 fn direct(what: &[u8]) {
@@ -277,21 +318,21 @@ extern "system" fn calc_output_frames(_this: u64, frames: u32) -> u32 {
 // ------------------------------------------------------------ IXAPOParameters
 
 extern "system" fn p_qi(this: u64, iid: u64, out: u64) -> u32 {
-    qi(this - VT_PARAMS, iid, out)
+    qi(this - PARAMS, iid, out)
 }
 extern "system" fn p_add_ref(this: u64) -> u32 {
-    add_ref(this - VT_PARAMS)
+    add_ref(this - PARAMS)
 }
 extern "system" fn p_release(this: u64) -> u32 {
-    release(this - VT_PARAMS)
+    release(this - PARAMS)
 }
 
 /// As SetEffectParameters (D560 item 5); a refused call does nothing.
 extern "system" fn set_parameters(this: u64, params: u64, size: u32) {
-    xh(sel::EFFECT_PARAMS_SET, &[load_u64(this - VT_PARAMS + ID), params, u64::from(size)]);
+    xh(sel::EFFECT_PARAMS_SET, &[id_at(this - PARAMS), params, u64::from(size)]);
 }
 
 /// As GetEffectParameters (D560 item 5).
 extern "system" fn get_parameters(this: u64, params: u64, size: u32) {
-    xh(sel::EFFECT_PARAMS_GET, &[load_u64(this - VT_PARAMS + ID), params, u64::from(size)]);
+    xh(sel::EFFECT_PARAMS_GET, &[id_at(this - PARAMS), params, u64::from(size)]);
 }

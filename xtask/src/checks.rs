@@ -219,15 +219,11 @@ fn raw_allocation(rel: &str, code: &str) -> Option<String> {
 /// Everywhere else it is an error (step 7's last rule). A file leaves the
 /// list with the unit that removes its last finding; `check-lints` fails on
 /// an entry with none left.
-const COMPUTED_ADDRESS_WARNED: [&str; 6] = [
+const COMPUTED_ADDRESS_WARNED: [&str; 2] = [
     // The audio units (audit §F 1 and 4–9, part 2 §I 14, §J), which wait for
     // the user's go-ahead to run their cases.
     "crates/runtime/src/audio_tests.rs",
-    "guest-dlls/xaudio2_9/src/base.rs",
-    "guest-dlls/xaudio2_9/src/com.rs",
-    "guest-dlls/xaudio2_9/src/effect.rs",
     "guest-dlls/xaudio2_9/src/engine.rs",
-    "guest-dlls/xaudio2_9/src/voice.rs",
 ];
 
 /// The accessors of D688 rule 13 (guest-common's `ptr.rs`, guest-mem's
