@@ -1074,8 +1074,8 @@ userspace sync engine after releasing it (D69). The engine's contract is in
 
 No call number or argument layout changes; the `Nt*` exports stay plain gate
 calls. The runtime maps the **fast-sync arena** at `0x7FF0_0000`
-(`nt_types::fastsync`, `0xA_0000` bytes, read-write, a memfd the host also
-maps at its own address) before any image:
+(`nt_types::fastsync::Arena`, D720, `0xA_0000` bytes, read-write, a memfd
+the host also maps at its own address) before any image:
 
 | offset | what |
 |---|---|

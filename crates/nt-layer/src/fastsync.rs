@@ -19,10 +19,26 @@
 //!   own mapping, so nothing the guest does to its view can fault the host,
 //!   and every value read from it is treated as untrusted.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::mem::{offset_of, size_of};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use nt_types::fastsync::{self as fs, Kind};
+
+/// Where handle index `i`'s entry is in the arena ([`fs::Arena`], D720).
+const fn entry_at(i: usize) -> u64 {
+    (offset_of!(fs::Arena, entries) + size_of::<u64>() * i) as u64
+}
+
+/// Where `field` (an `offset_of!` in [`fs::Slot`]) of slot `s` is.
+const fn slot_at(s: u32, field: usize) -> u64 {
+    (offset_of!(fs::Arena, slots) + size_of::<fs::Slot>() * s as usize + field) as u64
+}
+
+/// Where `field` (an `offset_of!` in [`fs::Alert`]) of alert word `i` is.
+const fn alert_at(i: usize, field: usize) -> u64 {
+    (offset_of!(fs::Arena, alerts) + size_of::<fs::Alert>() * i + field) as u64
+}
 
 /// A fast object's slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,7 +79,7 @@ impl Arena {
 
     /// Slot `index`'s word.
     pub(crate) fn word(&self, index: u32) -> &AtomicU64 {
-        self.region.u64_at(fs::SLOTS + fs::SLOT_STRIDE * index as u64 + fs::SLOT_WORD).expect("a slot in the arena")
+        self.region.u64_at(slot_at(index, offset_of!(fs::Slot, word))).expect("a slot in the arena")
     }
 
     /// A slot for a new object of `kind` with `state` (and `max`, for a
@@ -84,8 +100,8 @@ impl Arena {
         drop(s);
         // The maximum before the word that carries the new tag (the guest
         // reads them in the other order, `fs::release_semaphore`).
-        let max_off = fs::SLOTS + fs::SLOT_STRIDE * index as u64 + fs::SLOT_MAX;
-        self.region.u32_at(max_off).expect("a slot in the arena").store(max, Ordering::SeqCst);
+        let max_at = slot_at(index, offset_of!(fs::Slot, max));
+        self.region.u32_at(max_at).expect("a slot in the arena").store(max, Ordering::SeqCst);
         self.word(index).store(fs::word(tag, state), Ordering::SeqCst);
         Some(Slot { index, tag, kind })
     }
@@ -101,22 +117,21 @@ impl Arena {
     /// arena's table have none.
     pub(crate) fn publish(&self, i: usize, entry: u64) {
         if i < fs::MAX_HANDLES {
-            let e = self.region.u64_at(fs::ENTRIES + 8 * i as u64).expect("an entry in the arena");
+            let e = self.region.u64_at(entry_at(i)).expect("an entry in the arena");
             e.store(entry, Ordering::SeqCst);
         }
     }
 
     /// Alert word `i` (D423).
     pub fn alert_word(&self, i: usize) -> &AtomicU64 {
-        self.region.u64_at(fs::ALERTS + fs::ALERT_STRIDE * i as u64).expect("an alert word in the arena")
+        self.region.u64_at(alert_at(i, offset_of!(fs::Alert, word))).expect("an alert word in the arena")
     }
 
     /// The high half of alert word `i`, where [`fs::ALERTED`] and
     /// [`fs::SLEEPING`] are: what its owner's futex waits on. Only for the
     /// futex calls; the word itself changes through [`Arena::alert_word`].
-    pub fn alert_futex(&self, i: usize) -> &std::sync::atomic::AtomicU32 {
-        let flags = std::mem::offset_of!(fs::AlertWord, flags) as u64;
-        self.region.u32_at(fs::ALERTS + fs::ALERT_STRIDE * i as u64 + flags).expect("an alert word in the arena")
+    pub fn alert_futex(&self, i: usize) -> &AtomicU32 {
+        self.region.u32_at(alert_at(i, offset_of!(fs::Alert, word.flags))).expect("an alert word in the arena")
     }
 
     /// Give thread `tid` its alert word (D423): its index, or `None` while a
@@ -162,7 +177,7 @@ impl fs::AlertMemory for Arena {
 /// tests run the guest's own algorithms over.
 impl fs::Memory for Arena {
     fn entry(&self, i: usize) -> u64 {
-        self.region.u64_at(fs::ENTRIES + 8 * i as u64).map_or(0, |e| e.load(Ordering::SeqCst))
+        self.region.u64_at(entry_at(i)).map_or(0, |e| e.load(Ordering::SeqCst))
     }
 
     fn word(&self, s: u32) -> u64 {
@@ -170,8 +185,7 @@ impl fs::Memory for Arena {
     }
 
     fn max(&self, s: u32) -> u32 {
-        let off = fs::SLOTS + fs::SLOT_STRIDE * s as u64 + fs::SLOT_MAX;
-        self.region.u32_at(off).map_or(0, |m| m.load(Ordering::SeqCst))
+        self.region.u32_at(slot_at(s, offset_of!(fs::Slot, max))).map_or(0, |m| m.load(Ordering::SeqCst))
     }
 
     fn cas(&self, s: u32, old: u64, new: u64) -> Result<(), u64> {

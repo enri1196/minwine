@@ -41,24 +41,11 @@ pub const MAX_HANDLES: usize = 16384;
 /// is an ordinary engine object.
 pub const MAX_SLOTS: usize = 4096;
 
-/// The handle table, at the start of the arena: `MAX_HANDLES` `u64`s.
-pub const ENTRIES: u64 = 0;
-/// The slots: one per fast object, a cache line each so that unrelated
-/// objects never share one.
-pub const SLOTS: u64 = ENTRIES + 8 * MAX_HANDLES as u64;
-pub const SLOT_STRIDE: u64 = 64;
-/// A slot's state word (`u64`).
-pub const SLOT_WORD: u64 = 0;
-/// A semaphore slot's maximum count (`u32`), written before the word that
-/// gives the slot its tag.
-pub const SLOT_MAX: u64 = 8;
 /// Thread alert words (D423): one per thread, at index
-/// [`alert_index`]`(tid)`, a cache line each.
-pub const ALERTS: u64 = SLOTS + SLOT_STRIDE * MAX_SLOTS as u64;
+/// [`alert_index`]`(tid)`.
 pub const MAX_ALERTS: usize = 4096;
-pub const ALERT_STRIDE: u64 = 64;
-/// The arena's size, a multiple of the allocation granularity.
-pub const SIZE: u64 = ALERTS + ALERT_STRIDE * MAX_ALERTS as u64;
+/// The arena's size ([`Arena`]), a multiple of the allocation granularity.
+pub const SIZE: u64 = core::mem::size_of::<Arena>() as u64;
 
 /// The word: the engine took the object back, or the slot is free.
 pub const SLOW: u64 = 1 << 63;
@@ -173,24 +160,9 @@ crate::abi_struct! {
     }
 }
 
-// The structs against the constants they describe (D688 rule 6).
-const _: () = {
-    use core::mem::{offset_of, size_of};
-    assert!(offset_of!(Arena, entries) as u64 == ENTRIES && size_of::<u64>() == 8);
-    assert!(offset_of!(Arena, slots) as u64 == SLOTS && size_of::<Slot>() as u64 == SLOT_STRIDE);
-    assert!(offset_of!(Slot, word) as u64 == SLOT_WORD && offset_of!(Slot, max) as u64 == SLOT_MAX);
-    assert!(offset_of!(Arena, alerts) as u64 == ALERTS && size_of::<Alert>() as u64 == ALERT_STRIDE);
-    assert!(size_of::<Arena>() as u64 == SIZE);
-};
-
 /// The alert word index of thread `tid` (thread ids are multiples of 4).
 pub const fn alert_index(tid: u32) -> usize {
     (tid as usize >> 2) % MAX_ALERTS
-}
-
-/// The guest address of alert word `i`.
-pub const fn alert_addr(i: usize) -> u64 {
-    BASE + ALERTS + ALERT_STRIDE * i as u64
 }
 
 /// The alert words as an algorithm sees them; sequentially consistent.
@@ -291,21 +263,6 @@ pub const fn handle_index(h: u64) -> Option<usize> {
     }
     let i = ((h & !3) / 4 - 1) as usize;
     if i < MAX_HANDLES { Some(i) } else { None }
-}
-
-/// The guest address of the entry of handle index `i`.
-pub const fn entry_addr(i: usize) -> u64 {
-    BASE + ENTRIES + 8 * i as u64
-}
-
-/// The guest address of slot `s`'s word.
-pub const fn word_addr(s: u32) -> u64 {
-    BASE + SLOTS + SLOT_STRIDE * s as u64 + SLOT_WORD
-}
-
-/// The guest address of slot `s`'s semaphore maximum.
-pub const fn max_addr(s: u32) -> u64 {
-    BASE + SLOTS + SLOT_STRIDE * s as u64 + SLOT_MAX
 }
 
 /// The arena as an algorithm sees it. Every access is atomic and
@@ -633,13 +590,20 @@ mod tests {
             assert!(SIZE.is_multiple_of(0x1_0000));
             assert!(BASE + SIZE <= crate::layout::GATE_PAGE);
         }
-        assert_eq!(word_addr(1) - word_addr(0), 64);
     }
 
     /// The guest addresses of every word the guest reads (`docs/abi.md`;
-    /// D688 rule 13, written before the arena was typed), as literals.
+    /// D688 rule 13), as literals: [`BASE`] plus the structs' offsets and
+    /// element sizes, as guest-common's projections compute them.
     #[test]
     fn the_arena_s_guest_addresses_are_the_abi_s() {
+        use core::mem::{offset_of, size_of};
+        let at = |off: usize| BASE + off as u64;
+        let entry_addr = |i: usize| at(offset_of!(Arena, entries) + size_of::<u64>() * i);
+        let slot = |s: usize, field: usize| at(offset_of!(Arena, slots) + size_of::<Slot>() * s + field);
+        let word_addr = |s: usize| slot(s, offset_of!(Slot, word));
+        let max_addr = |s: usize| slot(s, offset_of!(Slot, max));
+        let alert_addr = |i: usize| at(offset_of!(Arena, alerts) + size_of::<Alert>() * i + offset_of!(Alert, word));
         assert_eq!(SIZE, 0xA_0000);
         assert_eq!(
             (entry_addr(0), entry_addr(5), entry_addr(MAX_HANDLES - 1)),

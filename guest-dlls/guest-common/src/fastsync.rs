@@ -1,49 +1,81 @@
 //! The guest side of the fast path for process-local events and semaphores
 //! (D421): [`nt_types::fastsync`]'s algorithms over the arena the runtime
-//! maps at [`fs::BASE`]. Every access is an atomic of [`crate::ptr`]; the
+//! maps at [`fs::BASE`], reached through `GuestPtr` projections of
+//! [`fs::Arena`] (D720). Every access is an atomic of [`crate::ptr`]; the
 //! callers (kernelbase's `SetEvent`, `ResetEvent`, `ReleaseSemaphore` and
 //! non-alertable waits) fall back to the `Nt*` call whenever these return
 //! `None`, and the `Nt*` exports themselves stay plain gate calls.
 
 use nt_types::NtStatus;
-use nt_types::fastsync::{self as fs, Waited};
+use nt_types::fastsync::{self as fs, Alert, Arena, Slot, Waited};
 
-use crate::ptr;
+use crate::field;
+use crate::ptr::{self, GuestPtr};
 
 /// The arena at its fixed guest address.
+const ARENA: GuestPtr<Arena> = GuestPtr::new(fs::BASE);
+
+/// Handle index `i`'s entry.
+#[inline]
+const fn entry(i: usize) -> GuestPtr<u64> {
+    field!(ARENA, Arena.entries).cast::<u64>().add(i)
+}
+
+/// Slot `s`.
+#[inline]
+const fn slot(s: u32) -> GuestPtr<Slot> {
+    field!(ARENA, Arena.slots).cast::<Slot>().add(s as usize)
+}
+
+/// Alert word `i`, as the one `u64` it is changed as.
+#[inline]
+const fn alert_word(i: usize) -> GuestPtr<u64> {
+    field!(field!(ARENA, Arena.alerts).cast::<Alert>().add(i), Alert.word).cast::<u64>()
+}
+
+// The projections land on `docs/abi.md`'s addresses (the last of each
+// table).
+const _: () = {
+    assert!(entry(fs::MAX_HANDLES - 1).addr() == 0x7FF1_FFF8);
+    assert!(field!(slot(fs::MAX_SLOTS as u32 - 1), Slot.word).addr() == 0x7FF5_FFC0);
+    assert!(field!(slot(fs::MAX_SLOTS as u32 - 1), Slot.max).addr() == 0x7FF5_FFC8);
+    assert!(alert_word(fs::MAX_ALERTS - 1).addr() == 0x7FF9_FFC0);
+};
+
+/// The arena at its fixed guest address, as the algorithms see it.
 struct Guest;
 
 impl fs::Memory for Guest {
     #[inline]
     fn entry(&self, i: usize) -> u64 {
-        ptr::load_u64(fs::entry_addr(i))
+        ptr::load_u64(entry(i).addr())
     }
 
     #[inline]
     fn word(&self, s: u32) -> u64 {
-        ptr::load_u64(fs::word_addr(s))
+        ptr::load_u64(field!(slot(s), Slot.word).addr())
     }
 
     #[inline]
     fn max(&self, s: u32) -> u32 {
-        ptr::load_u32(fs::max_addr(s))
+        ptr::load_u32(field!(slot(s), Slot.max).addr())
     }
 
     #[inline]
     fn cas(&self, s: u32, old: u64, new: u64) -> Result<(), u64> {
-        ptr::cas_u64_seen(fs::word_addr(s), old, new)
+        ptr::cas_u64_seen(field!(slot(s), Slot.word).addr(), old, new)
     }
 }
 
 impl fs::AlertMemory for Guest {
     #[inline]
     fn alert_word(&self, i: usize) -> u64 {
-        ptr::load_u64(fs::alert_addr(i))
+        ptr::load_u64(alert_word(i).addr())
     }
 
     #[inline]
     fn alert_cas(&self, i: usize, old: u64, new: u64) -> Result<(), u64> {
-        ptr::cas_u64_seen(fs::alert_addr(i), old, new)
+        ptr::cas_u64_seen(alert_word(i).addr(), old, new)
     }
 }
 
