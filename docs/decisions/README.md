@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-706 entries: 695 active, 11 superseded.
+707 entries: 696 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -731,5 +731,6 @@ is in `claude.md`, section "Decisions".
 | D716 | check-lints' byte-offset rule: layouts spelled as byte offsets in byte buffers (amends D688) | active | M9 | — | — | [D716-check-lints-byte-offset-rule-layouts-spelled-as-byte-offsets-in-byte-buffers-amends-d688.md](D716-check-lints-byte-offset-rule-layouts-spelled-as-byte-offsets-in-byte-buffers-amends-d688.md) |
 | D717 | Typed memory for X3DAUDIO_HANDLE: its writers and readers | active | M9 | — | — | [D717-typed-memory-for-x3daudio-handle-its-writers-and-readers.md](D717-typed-memory-for-x3daudio-handle-its-writers-and-readers.md) |
 | D718 | Typed memory for a message pipe's first-record header: its writer and readers | active | M9 | — | — | [D718-typed-memory-for-a-message-pipe-s-first-record-header-its-writer-and-readers.md](D718-typed-memory-for-a-message-pipe-s-first-record-header-its-writer-and-readers.md) |
+| D719 | Typed guest memory for SetParent's position answer: its writer and reader | active | M9 | — | — | [D719-typed-guest-memory-for-setparent-s-position-answer-its-writer-and-reader.md](D719-typed-guest-memory-for-setparent-s-position-answer-its-writer-and-reader.md) |
 
 <!-- index:end -->
