@@ -470,6 +470,30 @@ fn r1_effect_objects() {
     assert_eq!(effect::format_answer(Kind::Echo, &xf), FormatAnswer::Supported);
 }
 
+/// Step 7 (D688 rule 13): every byte of `XAPO_REGISTRATION_PROPERTIES`
+/// (`xapo.h`, packed: the CLSID, two 256-unit names, seven UINT32 from
+/// 1040), spelled by hand.
+#[test]
+fn registration_properties_bytes() {
+    use crate::effect;
+    for k in effect::KINDS {
+        let mut want = [0u8; 1068];
+        want[0..16].copy_from_slice(&k.clsid());
+        for (i, c) in k.name().bytes().enumerate() {
+            want[16 + 2 * i] = c;
+        }
+        for (i, c) in effect::COPYRIGHT.bytes().enumerate() {
+            want[528 + 2 * i] = c;
+        }
+        want[1040] = 1;
+        want[1048..1052].copy_from_slice(&k.flags().to_le_bytes());
+        for o in [1052, 1056, 1060, 1064] {
+            want[o] = 1;
+        }
+        assert_eq!(effect::registration_bytes(k), want, "{k:?}");
+    }
+}
+
 #[test]
 fn effect_chain_channels() {
     use crate::effect::{Kind, chain_channels};
