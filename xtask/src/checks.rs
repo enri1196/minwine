@@ -202,7 +202,7 @@ fn raw_allocation(rel: &str, code: &str) -> Option<String> {
 
 /// D688 rule 13: the files where a computed-address access is an error. A
 /// file joins when its area's unit removes its last one.
-const COMPUTED_ADDRESS_DENIED: [&str; 290] = [
+const COMPUTED_ADDRESS_DENIED: [&str; 292] = [
     // Unit U1: the public `lconv` through `GuestPtr<Lconv>`.
     "guest-dlls/guest-common/src/locale.rs",
     // §D unit 1: ntdll strings and conversions through `GuestPtr`/`GuestSlice`.
@@ -645,6 +645,10 @@ const COMPUTED_ADDRESS_DENIED: [&str; 290] = [
     // Part 2's §G unit 22: BITMAPINFOHEADER, BITMAP and DIBSECTION on the host.
     "crates/gdi/src/dib.rs",
     "crates/gdi/src/objects.rs",
+    // Part 2's §I unit 17 (part): the PE signature check and the
+    // synthesized module's header page at pe-core's header structs.
+    "crates/pe/src/headers.rs",
+    "crates/runtime/src/launch.rs",
 ];
 
 /// The accessors of D688 rule 13 (guest-common's `ptr.rs`, guest-mem's

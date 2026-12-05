@@ -696,3 +696,27 @@ fn section_images_carry_the_layout_pages_and_information() {
     assert_eq!(ne.pages, vec![page::READONLY, page::READONLY, page::WRITECOPY, page::WRITECOPY]);
     assert_eq!(section_image(b"not an image", false).unwrap_err(), ImageFileError::NotPe);
 }
+
+#[test]
+fn a_pe_signature_is_found_only_where_e_lfanew_names_it() {
+    // A header with the signature at 0x80, as native Windows probes build it.
+    let mut pe = vec![0u8; 0x200];
+    pe[0] = b'M';
+    pe[1] = b'Z';
+    pe[0x3C..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+    pe[0x80..0x84].copy_from_slice(b"PE\0\0");
+    assert!(has_pe_signature(&pe));
+    // MZ alone, text, and a short file: 216 on Windows.
+    assert!(!has_pe_signature(b"MZ"));
+    assert!(!has_pe_signature(b"not an image\r\n"));
+    // MZ with e_lfanew 0, a huge e_lfanew, or no signature there.
+    let mut zero = pe.clone();
+    zero[0x3C..0x40].copy_from_slice(&0u32.to_le_bytes());
+    assert!(!has_pe_signature(&zero));
+    let mut huge = pe.clone();
+    huge[0x3C..0x40].copy_from_slice(&0x7FFF_FF00u32.to_le_bytes());
+    assert!(!has_pe_signature(&huge));
+    let mut nosig = pe.clone();
+    nosig[0x80..0x84].copy_from_slice(&[0; 4]);
+    assert!(!has_pe_signature(&nosig));
+}

@@ -28,6 +28,7 @@ use goblin::pe::section_table::{IMAGE_SCN_MEM_EXECUTE, IMAGE_SCN_MEM_READ, IMAGE
 use nt_types::abi::SectionImageInformation;
 
 mod exports;
+mod headers;
 mod imports;
 mod reloc;
 mod tls;
@@ -37,6 +38,7 @@ mod tls;
 pub use pe_core::{resource_file, resource_write};
 
 pub use exports::{ExportTarget, Exports, Forwarder, exports};
+pub use headers::{has_pe_signature, synthetic_header};
 pub use imports::{Import, ImportDll, imports};
 pub use reloc::{REL_ABSOLUTE, REL_DIR64, reloc_sites, relocate};
 pub use tls::{MAX_TLS_CALLBACKS, Tls, tls};
@@ -328,8 +330,7 @@ pub fn parse_image_file(bytes: &[u8]) -> Result<Image, ImageFileError> {
     if bytes.len() < 0x40 || &bytes[..2] != b"MZ" {
         return Err(ImageFileError::NotPe);
     }
-    let lfanew = u32::from_le_bytes([bytes[0x3C], bytes[0x3D], bytes[0x3E], bytes[0x3F]]) as usize;
-    if lfanew.checked_add(4).is_none_or(|e| e > bytes.len()) || &bytes[lfanew..lfanew + 4] != b"PE\0\0" {
+    if !has_pe_signature(bytes) {
         return Err(ImageFileError::NotPe);
     }
     parse_with(bytes, Mode::Section).map_err(ImageFileError::Bad)

@@ -126,37 +126,9 @@ pub fn thunk(at: u64, stub: u64, id: u32) -> [u8; THUNK_SIZE] {
     t
 }
 
-/// The header page of a synthesized DLL: a DOS header, `PE\0\0`, a COFF
-/// header with no sections, and a PE32+ optional header whose data
-/// directories are all empty (no exports). Enough for code that walks a
-/// module's headers (`RtlImageNtHeader`) to find a valid image.
-pub fn synthetic_header(base: u64, size_of_image: u32) -> Vec<u8> {
-    let mut b = vec![0u8; 0x1000];
-    let put16 = |b: &mut [u8], o: usize, v: u16| b[o..o + 2].copy_from_slice(&v.to_le_bytes());
-    let put32 = |b: &mut [u8], o: usize, v: u32| b[o..o + 4].copy_from_slice(&v.to_le_bytes());
-    b[0] = b'M';
-    b[1] = b'Z';
-    put32(&mut b, 0x3C, 0x40); // e_lfanew
-    b[0x40..0x44].copy_from_slice(b"PE\0\0");
-    let coff = 0x44;
-    put16(&mut b, coff, 0x8664); // Machine
-    put16(&mut b, coff + 2, 0); // NumberOfSections
-    put16(&mut b, coff + 16, 240); // SizeOfOptionalHeader
-    put16(&mut b, coff + 18, 0x2022); // EXECUTABLE_IMAGE | LARGE_ADDRESS_AWARE | DLL
-    let opt = coff + 20;
-    put16(&mut b, opt, 0x20B); // PE32+
-    b[opt + 24..opt + 32].copy_from_slice(&base.to_le_bytes()); // ImageBase
-    put32(&mut b, opt + 32, 0x1000); // SectionAlignment
-    put32(&mut b, opt + 36, 0x200); // FileAlignment
-    put16(&mut b, opt + 40, 6); // MajorOperatingSystemVersion
-    put16(&mut b, opt + 48, 6); // MajorSubsystemVersion
-    put32(&mut b, opt + 56, size_of_image); // SizeOfImage
-    put32(&mut b, opt + 60, 0x1000); // SizeOfHeaders
-    put16(&mut b, opt + 68, 3); // Subsystem: console
-    put16(&mut b, opt + 70, 0x0160); // DllCharacteristics: HIGH_ENTROPY_VA | DYNAMIC_BASE | NX_COMPAT
-    put32(&mut b, opt + 108, 16); // NumberOfRvaAndSizes
-    b
-}
+/// The header page of a synthesized DLL: `crates/pe` builds it from
+/// pe-core's header structs.
+pub use pe::synthetic_header;
 
 #[cfg(test)]
 mod tests {
