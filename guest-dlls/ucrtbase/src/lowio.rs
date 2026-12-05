@@ -10,12 +10,12 @@
 
 use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 
-use guest_common::ptr::{self, GuestPtr};
+use guest_common::ptr::{self, GuestPtr, GuestSlice};
 use nt_types::abi::StartupInfoW;
 
 use crate::errno::{self, EBADF, EINVAL, EMFILE, ENOSPC};
 use crate::imports::{
-    CloseHandle, FlushFileBuffers, GetFileType, GetLastError, GetStartupInfoW, GetStdHandle, ReadFile,
+    CloseHandle, FlushFileBuffers, GetFileType, GetLastError, GetStartupInfoW, GetStdHandle, ProcessHeap, ReadFile,
     SetFilePointerEx, WriteFile,
 };
 use crate::invalid;
@@ -101,7 +101,11 @@ fn inherit() {
     if cb == 0 || lp == 0 {
         return;
     }
-    let Some(table) = Table::parse(ptr::bytes(lp, usize::from(cb))) else { return };
+    // A copy of the program's bytes, at most 64 KiB once at attach (D688
+    // rule 7); without memory nothing is inherited.
+    let bytes = GuestSlice::new(GuestPtr::<u8>::new(lp), usize::from(cb));
+    let Some(copy) = guest_common::to_vec_in!(bytes, ProcessHeap::new()) else { return };
+    let Some(table) = Table::parse(&copy) else { return };
     for fd in 0..table.count().min(MAX_FDS) {
         if let Some(e) = table.get(fd) {
             install(fd as i32, e.handle, u32::from(e.flags));
