@@ -37,7 +37,7 @@
 //! engine's last Release are done by the thread after the pass.
 
 use xaudio2::flags::{VIRTUAL_CLIENT_DETAIL, XAUDIO2_1024_QUANTUM, XAUDIO2_NO_VIRTUAL_AUDIO_CLIENT};
-use xaudio2::guid::{self, Guid};
+use xaudio2::guid;
 use xaudio2::hr::*;
 
 use guest_common::field;
@@ -732,8 +732,7 @@ fn engine_qi(e: u64, iid: u64, out: u64) -> u32 {
     if out == 0 {
         return XAUDIO2_E_INVALID_CALL;
     }
-    let mut want: Guid = [0; 16];
-    want.copy_from_slice(ptr::bytes(iid, 16));
+    let want = base::read_guid(iid);
     let at = if want == guid::IID_IXAUDIO2 {
         w!(e, vtbl_xaudio2).addr()
     } else if want == guid::IID_IUNKNOWN {
