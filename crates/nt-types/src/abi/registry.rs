@@ -13,6 +13,12 @@
 //! the offsets the readers used (named at each struct). nt-layer writes
 //! them; ntdll `uilang.rs`, kernelbase `registry.rs`/`registry_a.rs` and
 //! bcrypt `config.rs`/`lib.rs` read them (D688 rule 5: one definition).
+//!
+//! `NtQueryOpenSubKeysEx`'s answer, [`KeyOpenSubkeysInformation`] and its
+//! [`KeyPidArray`] entries, is laid out the same way: the fixed part, then
+//! the array.
+
+use super::UnicodeString;
 
 crate::abi_struct! {
     #[layout(size = 16, no_padding, plain)]
@@ -200,6 +206,38 @@ crate::abi_struct! {
     }
 }
 
+crate::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// `KEY_OPEN_SUBKEYS_INFORMATION` (phnt `ntregapi.h`,
+    /// `NtQueryOpenSubKeysEx`) up to `KeyArray`, which follows at 8 (`Count`
+    /// [`KeyPidArray`] entries, then the names they point to); the SDK's
+    /// `sizeof` is 32. Written by nt-layer `registry/hivefile.rs`
+    /// `open_subkeys` (the count at 0, the array at 8: once `8 + 24 * i`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct KeyOpenSubkeysInformation {
+        pub count: u32 = 0,
+        /// The hole before `KeyArray`, which is 8-aligned; zero.
+        pub _pad0: u32 = 4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding, plain)]
+    /// `KEY_PID_ARRAY` (phnt `ntregapi.h`): one open key of
+    /// [`KeyOpenSubkeysInformation`], the process holding it and the key's
+    /// full name. Written by nt-layer `registry/hivefile.rs` `open_subkeys`
+    /// (the pid at 0, `Length` and `MaximumLength` at 8 and 10, `Buffer` at
+    /// 16, the name in the same buffer after the array).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct KeyPidArray {
+        /// `HANDLE ProcessId`.
+        pub process_id: u64 = 0,
+        pub key_name: UnicodeString = 8,
+    }
+}
+
 /// `VALENTA` (`winreg.h` `value_entA`): `VALENTW`'s layout, the name an
 /// `LPSTR`; kernelbase `registry_a.rs` `RegQueryMultipleValuesA` (8, 16,
 /// 24, stride 32 before). One definition, so the offsets
@@ -235,6 +273,20 @@ mod tests {
         let mut b = [0xAAu8; 20];
         f.write_to(&mut b);
         assert_eq!(b, [0, 0, 0, 0, 1, 0, 0, 0, 24, 0, 0, 0, 12, 0, 0, 0, 4, 0, 0, 0]);
+    }
+
+    #[test]
+    fn open_subkeys_entries_are_key_pid_arrays() {
+        // nt-layer `m9_registry` `hive_files_save_load_unload_and_restore`:
+        // Count at 0 and a zero hole before the array at 8; each entry's pid,
+        // its name's two equal lengths and the name's address.
+        let mut b = [0xAAu8; 8];
+        KeyOpenSubkeysInformation { count: 2, _pad0: 0 }.write_to(&mut b);
+        assert_eq!(b, [2, 0, 0, 0, 0, 0, 0, 0]);
+        let name = UnicodeString { length: 0x30, maximum_length: 0x30, buffer: crate::abi::BuffPtr::new(0x3_0038) };
+        let mut b = [0xAAu8; 24];
+        KeyPidArray { process_id: 8, key_name: name }.write_to(&mut b);
+        assert_eq!(b, [8, 0, 0, 0, 0, 0, 0, 0, 0x30, 0, 0x30, 0, 0, 0, 0, 0, 0x38, 0, 3, 0, 0, 0, 0, 0]);
     }
 
     #[test]

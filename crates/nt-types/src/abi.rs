@@ -140,8 +140,9 @@ pub use rawinput::{
     RidDeviceInfoMouse,
 };
 pub use registry::{
-    KeyBasicInformation, KeyFullInformation, KeyNameInformation, KeyNodeInformation, KeyValueBasicInformation,
-    KeyValueEntry, KeyValueFullInformation, KeyValuePartialInformation, ValentA, ValentW,
+    KeyBasicInformation, KeyFullInformation, KeyNameInformation, KeyNodeInformation, KeyOpenSubkeysInformation,
+    KeyPidArray, KeyValueBasicInformation, KeyValueEntry, KeyValueFullInformation, KeyValuePartialInformation, ValentA,
+    ValentW,
 };
 pub use rtl::{
     ContextChunk, ContextEx, DynamicFunctionTable, InvertedFunctionTable, InvertedFunctionTableEntry, ListEntry,

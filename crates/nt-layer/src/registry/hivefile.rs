@@ -8,6 +8,7 @@ use std::sync::Arc;
 use guest_mem::GuestPtr;
 use nt_abi::registry::KeyRequest;
 use nt_abi::{NtReply, ObjectAttributes, Output};
+use nt_types::abi::{BuffPtr, KeyOpenSubkeysInformation, KeyPidArray, Plain, UnicodeString};
 use nt_types::registry::access as acc;
 use nt_types::{Handle, NtStatus};
 use registry::{KeyId, ROOT, Tree, regf};
@@ -403,10 +404,11 @@ fn open_subkeys(
         return Ok(NtReply::Out { status: NtStatus::SUCCESS, outputs: vec![Output::u32(out, count)] });
     }
     let (buf, length) = buffer.expect("the Ex call has a buffer");
-    // KEY_OPEN_SUBKEYS_INFORMATION: Count, then { ProcessId, KeyName }.
+    // KEY_OPEN_SUBKEYS_INFORMATION: Count, then { ProcessId, KeyName }, then
+    // the names.
     let names: Vec<Vec<u16>> =
         keys.iter().filter_map(|k| b.registry.key_name(k).ok()).map(|n| n.encode_utf16().collect()).collect();
-    let head = 8 + 24 * names.len();
+    let head = KeyOpenSubkeysInformation::SIZE + KeyPidArray::SIZE * names.len();
     let total = head + names.iter().map(|n| n.len() * 2).sum::<usize>();
     let mut outputs = Vec::new();
     if let Some(r) = required {
@@ -416,15 +418,20 @@ fn open_subkeys(
         return Ok(NtReply::Out { status: NtStatus::BUFFER_TOO_SMALL, outputs });
     }
     let mut d = vec![0u8; total];
-    d[..4].copy_from_slice(&(names.len() as u32).to_le_bytes());
+    KeyOpenSubkeysInformation { count: names.len() as u32, _pad0: 0 }.write_to(&mut d);
     let mut text = head;
     for (i, n) in names.iter().enumerate() {
-        let e = 8 + 24 * i;
-        d[e..e + 8].copy_from_slice(&u64::from(ctx.pid).to_le_bytes());
+        // The name's bytes, no NUL: both lengths the same.
         let bytes = (n.len() * 2) as u16;
-        d[e + 8..e + 10].copy_from_slice(&bytes.to_le_bytes());
-        d[e + 10..e + 12].copy_from_slice(&bytes.to_le_bytes());
-        d[e + 16..e + 24].copy_from_slice(&(buf.addr() + text as u64).to_le_bytes());
+        let entry = KeyPidArray {
+            process_id: u64::from(ctx.pid),
+            key_name: UnicodeString {
+                length: bytes,
+                maximum_length: bytes,
+                buffer: BuffPtr::new(buf.addr() + text as u64),
+            },
+        };
+        entry.write_to(&mut d[KeyOpenSubkeysInformation::SIZE + KeyPidArray::SIZE * i..]);
         for (j, c) in n.iter().enumerate() {
             d[text + 2 * j..text + 2 * j + 2].copy_from_slice(&c.to_le_bytes());
         }
