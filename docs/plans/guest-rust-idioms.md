@@ -336,6 +336,37 @@ written first.
    callers of §C U14 and §E E10, part 2's host-only units, and the final
    `check-lints` rule.
 
+   **Progress (2026-12-05): part 2, the guest strides and slice callers,
+   and the final rule are in** (100 commits, `b203987e` to `fd9477c1`).
+   Every unit of part 2 but audio is done: §G 1–25, §H 1–13 and §I 1–13,
+   15–17, with the guest groups' leftovers (§C U13 and U14, §E E9's
+   polynomial tables and E10). Twelve new D entries name the layouts
+   minwine shares: D697 (the KUSD counter mapping), D698 (the exception
+   frame), D699 (the inverted function table), D700 (the fail-closed
+   stub's `RawCall`), D701 (the CreateProcess request), D702–D704 (the
+   console record, the family arena, the share catalog with the pipe lock
+   files and lock hints: no offset moved, so no `VERSION` changed), D705
+   (the user APC record), D706 (the window bridge's small records), D707
+   (the platform and callback bridges) and D708 (the compiled activation
+   context's records). Where no case reached a path, a host test or a
+   self-checking case (`math_polynomial`, `crt_text_read`) landed first,
+   passing on the untyped code (rule 13). crt, manifest, com, controls,
+   registry, shell, text and display now depend on nt-types, as cng did
+   (platform may not: `check-platform-deps`); kernelbase and ucrtbase link `alloc` through
+   `explicit_allocators_only!`, as kernel32 does. `read_raw`'s text
+   translation works in 4 KiB windows (copy in, translate, copy out) and
+   `strftime` streams into the program's buffer. One pre-existing defect
+   was fixed on its own (`f41c1563`, termios padding read as bytes).
+   `computed-address` findings went from 1,087 to 375, all in the audio
+   files, winmm `time.rs` and comctl32 `tab.rs`; `191f5b24` makes the rule
+   an error everywhere else, with those 25 files on a warn list that
+   `check-lints` only lets shrink. What remains of step 7: the audio
+   units (§F 1 and 4–9, part 2 §I 14 and §J, the user's go-ahead first),
+   with them winmm's MMTIME/TIMECAPS and the removal of `ptr::bytes_mut`
+   and `u16_slice_mut` (only audio callers are left); NMTCKEYDOWN's
+   packing, a behaviour fix of its own. The audit's part 2 "Done" notes
+   list each unit's commits and what is left.
+
 Steps 2 to 4 are small and unblock everything else. Step 7 is most of the
 effort.
 

@@ -922,6 +922,14 @@ and a CCM decryption whose AAD pointer faults now faults before the
 in-place decryption. `bytes_mut` and `u16_slice_mut` keep callers in
 kernelbase, ucrtbase, msvcrt and the audio DLLs (U14, E10, §F).
 
+**Done (2026-12-05): units 13 and 14.** U13 `3240d3aa` and `6ae1bd73`
+(every kernelbase file is on the deny list), the other guest DLLs'
+strides `155a7bf4` and the icon directories as parsers `2a77df19`; U14
+`19bd3708` (kernelbase links `alloc`, actctx and mui on `Vec<_,
+ProcessHeap>`). guest-common `heap.rs` `HeapBlock::from_bytes`'s stride
+(`155a7bf4`) has only audio callers, so only the audio cases cover it.
+`ptr::bytes_mut` and `u16_slice_mut` keep callers in the audio DLLs only.
+
 ### Surprises and questions
 - **`registry.rs:550` (`create_path`) forms `&mut [u16]` over the program's sub-key string** only to read it. That is unsound today (an exclusive reference over memory the program owns and may share) and needs no mutation. It is an early fix, not just migration.
 - **bcrypt bulk paths need the unsafe view.** `key.rs` 688, 704, 721, 845 and 907 run ciphers in place over the program's output buffer of any size. Copy-in/out doubles memory traffic and needs a SecretHeap buffer as large as the data. And `bcrypt/src/ptr.rs::state` (`&'a mut T` over the key/hash object inside the program's `pbKeyObject`) is a fourth unbounded-lifetime function that the plan does not list and the tsv does not show. bcrypt's object layouts (`crates/cng` `field::`/`layout::`) live in program memory, so they cannot become heap owners. They stay `#[repr(C)]` views; needs a ruling.
@@ -1406,6 +1414,15 @@ What is left:
 - **ucrtbase `process.rs`** builds `PROCESS_INFORMATION` as a `[u64; 3]`
   (no finding).
 - **E10** (the slice callers) waits until every other group's are gone.
+
+**Done (2026-12-05): E9's rest and E10.** `6eff0d31` adds the
+self-checking `math_polynomial` case, then `dc647a65` types the `_dpoly`
+tables; `195c8736` adds `crt_text_read`, then `15fc5a35` moves `read_raw`'s
+text translation onto 4 KiB windows copied in and out (counts and bytes
+unchanged; each window now lands as one copy, not byte by byte);
+`849d5c81` makes `strftime` stream into the program's buffer;
+`b20ed12c` puts ucrtbase's spawn scratch on owned `Vec`s (ucrtbase links
+`alloc`). No guest file of group E has a finding left.
 
 ### Surprises and questions
 - **Duplicates of `nt_types::layout`:**
@@ -1958,6 +1975,32 @@ The counts add up. Constants: 886 + 61 + 88 + 28 + 22 = 1,085, the `constants.js
 24. **registry shared head.** A struct of atomics, with registry crate tests and `m9_registry`. The formats stay as parsers.
 25. **One GUID byte codec** in com, manifest `schema.rs`, shell `known.rs` and platform `audio.rs` (ruling 5's `nt_types::abi::Guid`). Covered by the crates' tests.
 
+**Done (2026-12-05): every §G unit.** One commit per unit unless named;
+coverage tests went first where no case reached a path (rule 13). 1
+`7235dc42` (with §D unit 2); 2 `fa2cb031`; 3 `5f747576` (`RuntimeFunction`,
+`UnwindInfoHeader`, `ScopeTable` in `nt_types::abi`); 4 `701af7f7` (a
+release ntdll.dll is byte-identical before and after); 5 `6e0400c6`
+(crt's local `Decode`); 6 already typed by D690; 7 already done by §E E2
+and E3; 8 `d5265116`; 9 `e41e596e`; 10 `a7524b19` (test), D708
+`8de63cec`, `c412bfce`; 11–16 with bcrypt (§C's note); 17 already done by
+`7733b82e`; 18 `01fc9b02` (test), `0f944d9c`, `02b5212a` (OBJREF, rule
+12); 19 `3ef68925`, `4b7cdd32` (test), `91617178` (dialog templates, rule
+12); 20–22 `e83541ae` (tests), `002d4b6f`, `5b262cf7`, `b16413a5`,
+`b99332c5` (test), `b911aba5`; 23 with §H 8 (`90729788`); 24 `953fe035`
+(no offset moved, `SHARED_VERSION` stays 1; D304, D306 and D311 already
+name the page); 25 `69270b6c` (platform keeps its own four-line codec,
+`fd9477c1`: `check-platform-deps` forbids it nt-types). crt, manifest,
+com, controls, registry, shell, text and display now depend on nt-types
+(rule 5: one definition), and `ba4f9dea` brings the fuzz lockfile along. The epilog
+decoder and FH4's integers became parsers in `f8d51e15`, the strides in
+crt, rtl and heap-core typed in `8c4c1d7d` after `8737def2`'s test.
+What is left: platform `audio.rs`'s own `Guid` value type and codec
+(platform may not depend on nt-types) and wasapi `id.rs`'s GUID parser
+(audio); gdi keeps its font answers as `[u8; 128]`
+buffers. Noticed, not changed: user32 `controls.rs` `select` passes a
+`FreeBits` record to GDI_SELECT and never frees the bits it gets back,
+which may leak a DIB section's bits.
+
 ### Surprises and questions
 - **Same structure defined twice, guest and cng (`crates/`).** bcrypt's literal offsets that §C classed as abi belong to structs whose sizes are consts in cng:
   - `BCryptBuffer`: `kdf::BUFFER_SIZE`;
@@ -2147,6 +2190,21 @@ Each is one commit. Every abi/shared struct gets size and offset asserts in the 
 
 The format parsers (accelerator, menu, cursor/DIB, PNG, VT, socket records) get no unit here. The separate recommendation for them is bounds-checked parsing; the cursor DIB parser should reuse `crates/gdi` `dib`.
 
+**Done (2026-12-05): every §H unit.** 1 and 2 in part 1; 3 with §A unit
+11 (D696); 4 `61f58c22`; 5 and 6 with §F units 2 and 3; 7 `5d071582`
+(D302 already names the copy-range input's two sides); 8 `125745f5`
+(SYSTEM_BASIC_INFORMATION) and `90729788`; 9 with §C unit 8; 10 D702
+`eb5d8e56`, `e6e36bb7`; 11 D703 `dbac80a3`, `7408aff0`; 12 D704
+`1591ac59`, `f4565ed9`, and the first-record header as a parser
+`a2fd841d`; 13 `c419b572`, then the remaining test scratch as private
+layouts in `64912a26`. For each cross-process region a printed offset
+table before and after matched, so no `VERSION` changed (console 5,
+family 7, share catalog 1, pipe lock files 1); the lock hint file has no
+magic or version, and D704 records that it cannot change shape without
+adding one first. Left as they are: word strides inside typed byte and
+unit fields of the console record and the family arena, all on typed
+helpers now.
+
 ### Surprises and questions
 - **Ruling 8 is wrong about imm32.** The INPUTCONTEXT block is not read by nt-layer, and it is not read by imm32 either.
   - imm32 allocates the 608-byte block and frees it.
@@ -2308,6 +2366,25 @@ Each is one commit, in this order. "Sites" counts offset uses (const or literal)
 15. **user32/gdi32 Win32 structures** (needs ruling 5's `RECT`, `POINT`, `MSG`, `LOGFONT` first), in four commits: (a) geometry: WINDOWPOS, MINMAXINFO, NCCALCSIZE_PARAMS, WINDOWPLACEMENT, CREATESTRUCTW, MONITORINFOEX, DISPLAY_DEVICE, DEVMODE, NONCLIENTMETRICS, ICONMETRICS, COPYDATASTRUCT, WNDCLASSEXW (≈ 90 sites; `m9_dpi`, `m9_wnd_state`, `m9_window`, `m9_focus`); (b) menus: MENUITEMINFOW, MENUINFO, MENUBARINFO (≈ 35; dispatch menu tests, `m9_focus`; GetMenuItemInfo's 72-byte form has no case); (c) paint and text: PAINTSTRUCT, XFORM, LOGPALETTE, TEXTMETRIC, GLYPHMETRICS (≈ 30; `m9_gdi`, `gdi_draw`, `gdi_font_enum`, `gdi_glyph`); (d) input: RAWINPUT*, KBDLLHOOKSTRUCT, MSLLHOOKSTRUCT, ICONINFO, CHANGEFILTERSTRUCT, ACCEL, COMPOSITIONFORM, CANDIDATEFORM (≈ 60; `m9_mouse_raw`, `hooks`, `m9_keyboard`, `m9_mouse_controls`, `m9_shape`; the IMM forms have no case, ruling 7).
 16. **user32/gdi32/xaudio2_9 bridge records** (shared, small): monitor entry, plan and create-geometry records, prop entry, scroll state, clipboard/caret/track/layered/IMM-event records, free and DIB-prepare records, StretchDIBits block, ENUM_RECORD, INPUTCONTEXT sub-block headers, xaudio2 send/chain/master records. Sites ≈ 70, each record with its guest reader in the same commit. Covers: dispatch tests, `m9_focus`, `m9_dpi`, `m9_gdi`, `gdi_font_enum`, `m9_xaudio2` (audio go-ahead).
 17. **Formats** (bounds-checked parser structs, not `#[repr(C)]`): synthetic PE header and `has_pe_signature` onto `crates/pe`; identity's version/icon/PNG; children's protocol; terminal record; termios; dirent64/inotify onto `libc`. Covers: loader `synthetic_header_is_a_pe_with_no_exports`, runtime `identity`/`children` tests, `sys` terminal/notify/fs tests, `cli/tests/status_fd.rs`; conformance `png_icons`, `m9_createprocess`.
+
+**Done (2026-12-05): every §I unit but 14 (audio).** 1 in part 1; 2
+`e5d841aa`; 3 D700 `93ed716b`, `b80404b6`; 4 D705 `87dee454`, `7515a26a`;
+5 `0cfb1f7b` (one 64-byte struct per arm; D694 left the choice to this
+commit); 6 `b203987e`; 7 `07521d3f`; 8 D697 `8ef8ed7d`, `1779969f`; 9
+D698 `a57a46d9`, `90a63d0b`, and the Linux signal frame through `libc`'s
+types `4fd2825d`; 10 D699 `b731bbc1`, `3f8fd994`; 11 D701 `a9808d38`,
+`68491b96`; 12 `e94a0e1c`; 13 D707 `dab0cec2`, `5726ab45` (the C side
+asserts the same offsets); 15 `7576c0d8`, `af71e79f` (test), `5e54b2db`,
+`b01eaea2` (test), `6a719284`, `0c4a9858`, `2fcfd0f2` (test), `6594accc`,
+`e0d474b7` (test), `9afc96cf`; 16 D706 `40a664cb`, `b60d1c76` (test),
+`663284cd`, `e96d764e` (test), `4ba5c3fb`; 17 `8e4e9ae3` (test),
+`ac05e2ec`, `b9a0e9a7` (test), `3b0b1d27`, `fd523263`, `66dc6db0`,
+`28e7323b`, `c51cab61` (tests), `0165dee1`. runtime's test scratch is
+typed in `2d8674b1`. Rule 13 stopped one branch: nt-abi
+`read_security_descriptor`'s absolute form, which no case or test
+reaches, keeps its literal slicing. `f41c1563` fixed a pre-existing
+defect on its own: sys `tty.rs` copied `termios` with its padding into
+bytes. What is left: unit 14 and the xaudio2 records of unit 16 (audio).
 
 ### Surprises and questions
 - **Ruling 8 corrections.** (1) user32's property list and HWND arrays are *written* by `crates/runtime/src/focus.rs` (`prop_op` LIST, `relation_op`) and *read* by user32 (`props.rs enum_props`, `lib.rs listed`), not the other way round. The HWND arrays are plain `[u64]` strides and need no struct; the property list needs `PropEntry`. (2) imm32's INPUTCONTEXT is not read by nt-layer: nt-layer builds the bytes (`input_context`), `runtime/src/imm.rs write_block` writes them and four sub-block `dwSize` headers into imm32's locked block, and imm32 and the program read them. (3) The APC record is confirmed: runtime `apc.rs` writes, ntdll `stubs.rs run_user_apcs` reads `[u64; 4]`, nt-abi checks 8-byte alignment.
