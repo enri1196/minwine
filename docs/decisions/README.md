@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-694 entries: 683 active, 11 superseded.
+695 entries: 684 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -719,5 +719,6 @@ is in `claude.md`, section "Decisions".
 | D704 | Typed memory for the share catalog, the pipe lock files and the lock hints: who maps them, and their readers and writers | active | M9 | — | — | [D704-typed-memory-for-the-share-catalog-the-pipe-lock-files-and-the-lock-hints-who-maps-them-and-their-readers-and-writers.md](D704-typed-memory-for-the-share-catalog-the-pipe-lock-files-and-the-lock-hints-who-maps-them-and-their-readers-and-writers.md) |
 | D705 | Typed guest memory for the user APC record: its writer and reader | active | M9 | — | — | [D705-typed-guest-memory-for-the-user-apc-record-its-writer-and-reader.md](D705-typed-guest-memory-for-the-user-apc-record-its-writer-and-reader.md) |
 | D706 | Typed guest memory for the window bridge's small records: their writers and readers | active | M9 | — | — | [D706-typed-guest-memory-for-the-window-bridges-small-records-their-writers-and-readers.md](D706-typed-guest-memory-for-the-window-bridges-small-records-their-writers-and-readers.md) |
+| D707 | Typed guest memory for the platform request, its completion and the callback frame: their writers and readers | active | M9 | — | — | [D707-typed-guest-memory-for-the-platform-request-its-completion-and-the-callback-frame-their-writers-and-readers.md](D707-typed-guest-memory-for-the-platform-request-its-completion-and-the-callback-frame-their-writers-and-readers.md) |
 
 <!-- index:end -->
