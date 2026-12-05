@@ -17,8 +17,10 @@ use crate::region::{self, Region};
 use crate::rop;
 use crate::stock;
 use crate::xform::{self, Mapping};
-use guest_mem::GuestMemory;
-use nt_types::abi::{ExtLogPen, LogBrush, LogPen, Plain, Point as NtPoint};
+use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr};
+use nt_types::abi::{
+    Bitmap as NtBitmap, BitmapInfoHeader, DibSection, ExtLogPen, LogBrush, LogPen, Plain, Point as NtPoint,
+};
 use std::mem::offset_of;
 use std::sync::Arc;
 
@@ -200,11 +202,11 @@ pub struct PenObj {
 
 impl PenObj {
     fn from_logpen(b: &[u8; 16], dc_pen: bool) -> PenObj {
-        let d = |o: usize| u32::from_le_bytes(b[o..o + 4].try_into().expect("4"));
+        let l = LogPen::read_from(b).expect("a LOGPEN is 16 bytes");
         PenObj {
-            style: d(0),
-            width: d(4),
-            color: d(12),
+            style: l.style,
+            width: l.width.x as u32,
+            color: l.color,
             ext: false,
             brush_style: 0,
             hatch: 0,
@@ -1543,18 +1545,15 @@ impl Gdi {
             return Err(err::INVALID_PARAMETER);
         }
         let b = self.bitmap(hbm).ok_or(0u32)?;
-        let hsize = guest_mem::GuestMemoryExt::read_u32(mem, info_at).map_err(|_| 0u32)?;
-        if hsize < 40 {
+        let info = GuestPtr::<BitmapInfoHeader>::new(info_at);
+        let hsize = mem.read_pod(guest_mem::field!(info, BitmapInfoHeader.size)).map_err(|_| 0u32)?;
+        if hsize < BitmapInfoHeader::SIZE as u32 {
             return Err(0);
         }
-        let mut head = guest_mem::GuestMemoryExt::read_vec(mem, info_at, 40).map_err(|_| 0u32)?;
-        let bpp = u16::from_le_bytes([head[14], head[15]]);
-        let compression = u32::from_le_bytes(head[16..20].try_into().expect("4"));
-        let put = |head: &mut Vec<u8>, o: usize, v: u32| head[o..o + 4].copy_from_slice(&v.to_le_bytes());
+        let mut head = mem.read_pod(info).map_err(|_| 0u32)?;
+        let (bpp, compression) = (head.bit_count, head.compression);
         if bits == 0 {
-            let w = i32::from_le_bytes(head[4..8].try_into().expect("4"));
-            let h = i32::from_le_bytes(head[8..12].try_into().expect("4"));
-            if bpp != 0 && (w <= 0 || h == 0) {
+            if bpp != 0 && (head.width <= 0 || head.height == 0) {
                 return Err(err::INVALID_PARAMETER);
             }
             if bpp == 0 {
@@ -1563,24 +1562,23 @@ impl Gdi {
                 // 32 bpp, DDB or DIB section, is described as BI_BITFIELDS
                 // (run r3, getdibits-describe-*).
                 let comp = if matches!(b.pixel, Pixel::Rgb32 | Pixel::Masks { .. }) { 3 } else { 0 };
-                put(&mut head, 4, b.layout.width);
-                put(&mut head, 8, b.layout.height);
-                head[12..16].copy_from_slice(&(1u32 | (bbpp << 16)).to_le_bytes());
-                put(&mut head, 16, comp);
-                let size = dib_stride(b.layout.width, bbpp).unwrap_or(0) * b.layout.height;
-                put(&mut head, 20, size);
-                mem.write(info_at, &head).map_err(|_| 0u32)?;
+                head.width = b.layout.width as i32;
+                head.height = b.layout.height as i32;
+                head.planes = 1;
+                head.bit_count = bbpp as u16;
+                head.compression = comp;
+                head.size_image = dib_stride(b.layout.width, bbpp).unwrap_or(0) * b.layout.height;
+                mem.write_pod(info, &head).map_err(|_| 0u32)?;
                 return Ok(1);
             }
             if bpp == 32 && compression == 3 {
-                let masks: Vec<u8> = [0xFF0000u32, 0xFF00, 0xFF].iter().flat_map(|m| m.to_le_bytes()).collect();
-                mem.write(info_at + u64::from(hsize), &masks).map_err(|_| 0u32)?;
+                let masks: [u32; 3] = [0xFF0000, 0xFF00, 0xFF];
+                mem.write_pod(GuestPtr::new(info_at + u64::from(hsize)), &masks).map_err(|_| 0u32)?;
                 return Ok(1);
             }
             return Ok(1);
         }
-        let width = i32::from_le_bytes(head[4..8].try_into().expect("4"));
-        let height = i32::from_le_bytes(head[8..12].try_into().expect("4"));
+        let (width, height) = (head.width, head.height);
         if width <= 0 || height == 0 || height == i32::MIN {
             return Err(err::INVALID_PARAMETER);
         }
@@ -1588,8 +1586,7 @@ impl Gdi {
             (1, _) => (Pixel::Indexed { bpp: 1, table: vec![0, 0xFFFFFF] }, Some(vec![0, 0xFFFFFF])),
 
             (16, 3) | (32, 3) => {
-                let m = guest_mem::GuestMemoryExt::read_vec(mem, info_at + u64::from(hsize), 12).map_err(|_| 0u32)?;
-                let m = [0, 4, 8].map(|o| u32::from_le_bytes(m[o..o + 4].try_into().expect("4")));
+                let m: [u32; 3] = mem.read_pod(GuestPtr::new(info_at + u64::from(hsize))).map_err(|_| 0u32)?;
                 (Pixel::masks(bpp as u8, m), None)
             }
             (16, _) => (Pixel::masks(16, crate::format::MASKS_555), None),
@@ -1603,8 +1600,8 @@ impl Gdi {
         };
         let hh = height.unsigned_abs();
         let stride = dib_stride(width as u32, u32::from(bpp)).ok_or(err::INVALID_PARAMETER)?;
-        put(&mut head, 20, stride.saturating_mul(hh));
-        mem.write(info_at, &head).map_err(|_| 0u32)?;
+        head.size_image = stride.saturating_mul(hh);
+        mem.write_pod(info, &head).map_err(|_| 0u32)?;
         if let Some(t) = table {
             let bytes: Vec<u8> = t.iter().flat_map(|c| c.to_le_bytes()).collect();
             mem.write(info_at + u64::from(hsize), &bytes).map_err(|_| 0u32)?;
@@ -1687,32 +1684,32 @@ fn bitmap_object(b: &Bitmap, cb: u32) -> (u32, Vec<u8>) {
         Some(_) => b.layout.stride,
         None => ddb_stride(b.layout.width, bpp).unwrap_or(0),
     };
-    let mut bm = vec![0u8; 32];
-    bm[4..8].copy_from_slice(&b.layout.width.to_le_bytes());
-    bm[8..12].copy_from_slice(&b.layout.height.to_le_bytes());
-    bm[12..16].copy_from_slice(&wb.to_le_bytes());
-    bm[16..18].copy_from_slice(&1u16.to_le_bytes());
-    bm[18..20].copy_from_slice(&(bpp as u16).to_le_bytes());
-    if let Store::Guest { base, .. } = b.store {
-        bm[24..32].copy_from_slice(&base.to_le_bytes());
-    }
+    let bm = NtBitmap {
+        width: b.layout.width as i32,
+        height: b.layout.height as i32,
+        width_bytes: wb as i32,
+        planes: 1,
+        bits_pixel: bpp as u16,
+        bits: match b.store {
+            Store::Guest { base, .. } => base,
+            _ => 0,
+        },
+        ..NtBitmap::default()
+    };
+    let (bm_size, ds_size) = (NtBitmap::SIZE as u32, DibSection::SIZE as u32);
     if cb == 0 {
-        return (32, Vec::new());
+        return (bm_size, Vec::new());
     }
-    if cb < 32 {
+    if cb < bm_size {
         return (0, Vec::new());
     }
     match &b.section {
-        Some(s) if cb >= 104 => {
-            let mut ds = bm;
-            ds.extend_from_slice(&s.header);
-            for m in s.masks {
-                ds.extend_from_slice(&m.to_le_bytes());
-            }
-            ds.resize(104, 0);
-            (104, ds)
+        // dshSection and dsOffset are zero.
+        Some(s) if cb >= ds_size => {
+            let ds = DibSection { bm, bmih: s.header, bitfields: s.masks, ..DibSection::default() };
+            (ds_size, guest_mem::to_bytes(&ds))
         }
-        _ => (32, bm),
+        _ => (bm_size, guest_mem::to_bytes(&bm)),
     }
 }
 

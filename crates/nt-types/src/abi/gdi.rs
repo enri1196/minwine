@@ -339,6 +339,74 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 40, no_padding, plain)]
+    /// `BITMAPINFOHEADER` (`wingdi.h`): a DIB's header, as CreateDIBSection,
+    /// the DIB transfers and GetDIBits read it and as GetDIBits and
+    /// GetObject's `DIBSECTION` write it. Before (§G 22): gdi's `dib.rs`
+    /// `Info::read` and `section`, and `get_dibits`, the size at 0, width
+    /// 4, height 8, planes 12, bit count 14, compression 16, image size 20,
+    /// pixels per metre 24 and 28, colours used 32 and important 36.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BitmapInfoHeader {
+        pub size: u32 = 0,
+        pub width: i32 = 4,
+        pub height: i32 = 8,
+        pub planes: u16 = 12,
+        pub bit_count: u16 = 14,
+        pub compression: u32 = 16,
+        pub size_image: u32 = 20,
+        pub x_pels_per_meter: i32 = 24,
+        pub y_pels_per_meter: i32 = 28,
+        pub clr_used: u32 = 32,
+        pub clr_important: u32 = 36,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding, plain)]
+    /// `BITMAP` (`wingdi.h`): GetObject's answer for a bitmap. Before: gdi's
+    /// `bitmap_object`, the width at 4, height 8, width bytes 12, planes 16,
+    /// bits per pixel 18 and the bits 24 (§G 22).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Bitmap {
+        pub ty: i32 = 0,
+        pub width: i32 = 4,
+        pub height: i32 = 8,
+        pub width_bytes: i32 = 12,
+        pub planes: u16 = 16,
+        pub bits_pixel: u16 = 18,
+        /// The hole before `bmBits`; zero.
+        pub _pad0: [u8; 4] = 20,
+        /// `LPVOID bmBits`.
+        pub bits: u64 = 24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 104, no_padding, plain)]
+    /// `DIBSECTION` (`wingdi.h`): GetObject's answer for a DIB section and
+    /// a buffer that holds it. Before: gdi's `bitmap_object`, the `BITMAP`,
+    /// the header from 32 and the masks from 72, zero from 84 to 104
+    /// (§G 22).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DibSection {
+        pub bm: Bitmap = 0,
+        pub bmih: BitmapInfoHeader = 32,
+        pub bitfields: [u32; 3] = 72,
+        /// The hole before `dshSection`; zero.
+        pub _pad0: [u8; 4] = 84,
+        /// `HANDLE dshSection`.
+        pub section: u64 = 88,
+        pub offset: u32 = 96,
+        /// The tail padding; zero.
+        pub _pad1: [u8; 4] = 100,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 4, no_padding, plain)]
     /// `FIXED` (`wingdi.h`): a 16.16 number, the fraction first.
     #[repr(C)]
