@@ -24,6 +24,8 @@
 #![no_std]
 #![allow(non_snake_case)]
 
+extern crate alloc;
+
 pub mod aligned;
 pub mod conio;
 pub mod convert;
@@ -54,6 +56,10 @@ pub mod utility;
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
 
 guest_common::dll_entry!(dll_main);
+
+// Every allocation of ucrtbase's own names its allocator (D682 item 3);
+// malloc stays the allocator it implements.
+guest_common::explicit_allocators_only!();
 
 const DLL_PROCESS_DETACH: u32 = 0;
 const DLL_PROCESS_ATTACH: u32 = 1;
