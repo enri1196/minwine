@@ -125,6 +125,64 @@ const _: () = {
     assert!(ALERTED >> high == 1 && SLEEPING >> high == 2 && ALERT_TID_MASK >> high == 0);
 };
 
+crate::abi_struct! {
+    #[layout(size = 64)]
+    /// A fast object's slot (D421, D720): a cache line, so that unrelated
+    /// objects never share one. The rest of the line is never touched.
+    #[repr(C, align(64))]
+    #[derive(Debug)]
+    pub struct Slot {
+        /// The state word: [`SLOW`], [`WAITERS`], the tag and the state.
+        pub word: u64 = 0,
+        /// A semaphore's maximum count, written before the word that gives
+        /// the slot its tag.
+        pub max: u32 = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 64)]
+    /// A thread's alert word (D423, D720), a cache line each, at index
+    /// [`alert_index`]`(tid)`.
+    #[repr(C, align(64))]
+    #[derive(Debug)]
+    pub struct Alert {
+        /// The word, changed whole as one `u64`; [`AlertWord`] names its
+        /// halves.
+        pub word: AlertWord = 0,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 0xA_0000, no_padding)]
+    /// The fast-sync arena at [`BASE`] (D421, D423, D720). Shared between
+    /// guest threads and the host, so no side forms a Rust value or
+    /// reference over it: the guest projects `GuestPtr`s from it, the host
+    /// takes `offset_of!` into its own mapping, and every word is reached
+    /// with sequentially consistent atomics only.
+    #[repr(C)]
+    #[derive(Debug)]
+    pub struct Arena {
+        /// The handle table: one [`Entry`] (encoded) per handle index
+        /// ([`handle_index`]); 0 is none.
+        pub entries: [u64; MAX_HANDLES] = 0,
+        /// One per fast object.
+        pub slots: [Slot; MAX_SLOTS] = 0x2_0000,
+        /// One per thread (D423).
+        pub alerts: [Alert; MAX_ALERTS] = 0x6_0000,
+    }
+}
+
+// The structs against the constants they describe (D688 rule 6).
+const _: () = {
+    use core::mem::{offset_of, size_of};
+    assert!(offset_of!(Arena, entries) as u64 == ENTRIES && size_of::<u64>() == 8);
+    assert!(offset_of!(Arena, slots) as u64 == SLOTS && size_of::<Slot>() as u64 == SLOT_STRIDE);
+    assert!(offset_of!(Slot, word) as u64 == SLOT_WORD && offset_of!(Slot, max) as u64 == SLOT_MAX);
+    assert!(offset_of!(Arena, alerts) as u64 == ALERTS && size_of::<Alert>() as u64 == ALERT_STRIDE);
+    assert!(size_of::<Arena>() as u64 == SIZE);
+};
+
 /// The alert word index of thread `tid` (thread ids are multiples of 4).
 pub const fn alert_index(tid: u32) -> usize {
     (tid as usize >> 2) % MAX_ALERTS
