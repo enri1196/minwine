@@ -601,6 +601,88 @@ fn opens_are_bounded_and_undone_on_failure() {
     assert_eq!(lock(&fake.unwatched).len(), 65);
 }
 
+/// The OPEN, STATUS and NOTIFICATIONS records with every field distinct,
+/// against `docs/abi.md`'s offsets laid out by hand: the fields wasapi
+/// never reads (OPEN's minimum and maximum, STATUS's device buffer, format,
+/// callback time and five counts) included (D709).
+#[test]
+fn the_records_carry_every_field_at_the_abi_offsets() {
+    let mut want = [0u8; 24];
+    want[..8].copy_from_slice(&0x0102_0304_0506_0708u64.to_le_bytes());
+    want[8..12].copy_from_slice(&11u32.to_le_bytes());
+    want[12..16].copy_from_slice(&12u32.to_le_bytes());
+    want[16..20].copy_from_slice(&13u32.to_le_bytes());
+    assert_eq!(open_record(0x0102_0304_0506_0708, 11, 12, 13), want, "u32 0 at 20");
+
+    let format = DeviceFormat { sdl_format: 0x8120, format: None, channels: 6, freq: 44_100, sample_frames: 512 };
+    let status = StreamStatus {
+        direction: Direction::Recording,
+        state: StreamState::Invalidated,
+        epoch: 3,
+        capacity: 4,
+        padding: 5,
+        written: 6,
+        consumed: 7,
+        delivered: 8,
+        captured: 9,
+        device_format: Some(format),
+        device_buffer_frames: 10,
+        last_callback_ns: 11,
+        query_ns: 12,
+        underflows: 13,
+        silent_frames: 14,
+        overflows: 15,
+        discontinuities: 16,
+        reroutes: 17,
+    };
+    let qpc = |ns: u64| ns + 1000;
+    let mut want = [0u8; 136];
+    let mut put = |at: usize, v: &[u8]| want[at..at + v.len()].copy_from_slice(v);
+    put(0, &1u32.to_le_bytes());
+    put(4, &2u32.to_le_bytes());
+    put(8, &3u64.to_le_bytes());
+    put(16, &4u32.to_le_bytes());
+    put(20, &5u32.to_le_bytes());
+    for (i, v) in [6u64, 7, 8, 9].iter().enumerate() {
+        put(24 + 8 * i, &v.to_le_bytes());
+    }
+    put(56, &10u32.to_le_bytes());
+    put(60, &1u32.to_le_bytes());
+    for (i, v) in [0x8120u32, 6, 44_100, 512].iter().enumerate() {
+        put(64 + 4 * i, &v.to_le_bytes());
+    }
+    put(80, &1011u64.to_le_bytes());
+    put(88, &1012u64.to_le_bytes());
+    for (i, v) in [13u64, 14, 15, 16, 17].iter().enumerate() {
+        put(96 + 8 * i, &v.to_le_bytes());
+    }
+    assert_eq!(status_record(&status, &qpc), want);
+    // No device format and no callback yet: the flag, the format and the
+    // callback time stay 0.
+    let bare = StreamStatus { device_format: None, last_callback_ns: 0, ..status };
+    want[60..80].fill(0);
+    want[80..88].fill(0);
+    assert_eq!(status_record(&bare, &qpc), want);
+
+    let g = Guid { data1: 0x1122_3344, data2: 0x5566, data3: 0x7788, data4: [1, 2, 3, 4, 5, 6, 7, 8] };
+    let note =
+        Notification { generation: 99, direction: Direction::Recording, change: Change::FormatChanged(g, format) };
+    let mut want = [0u8; 48];
+    want[..8].copy_from_slice(&99u64.to_le_bytes());
+    want[8..12].copy_from_slice(&1u32.to_le_bytes());
+    want[12..16].copy_from_slice(&sel::KIND_FORMAT_CHANGED.to_le_bytes());
+    want[16..32].copy_from_slice(&[0x44, 0x33, 0x22, 0x11, 0x66, 0x55, 0x88, 0x77, 1, 2, 3, 4, 5, 6, 7, 8]);
+    for (i, v) in [0x8120u32, 6, 44_100, 512].iter().enumerate() {
+        want[32 + 4 * i..36 + 4 * i].copy_from_slice(&v.to_le_bytes());
+    }
+    assert_eq!(notification_record(&note), want);
+    let none = Notification { generation: 99, direction: Direction::Playback, change: Change::DefaultChanged(None) };
+    let mut want = [0u8; 48];
+    want[..8].copy_from_slice(&99u64.to_le_bytes());
+    want[12..16].copy_from_slice(&sel::KIND_DEFAULT_CHANGED.to_le_bytes());
+    assert_eq!(notification_record(&none), want, "no GUID, no format");
+}
+
 /// EVENT (D478): set after OPEN, replaced, refused without a change,
 /// cleared; the kept object outlives its handle; a stale id answers before
 /// the handle is looked at.
