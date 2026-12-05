@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-684 entries: 673 active, 11 superseded.
+685 entries: 674 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -709,5 +709,6 @@ is in `claude.md`, section "Decisions".
 | D694 | Typed guest memory for the window bridge: the call envelope, the result, the record, property entries and window lists | active | M9 | — | — | [D694-typed-guest-memory-for-the-window-bridge-the-call-envelope-the-result-the-record-property-entries-and-window-lists.md](D694-typed-guest-memory-for-the-window-bridge-the-call-envelope-the-result-the-record-property-entries-and-window-lists.md) |
 | D695 | Typed guest memory for the font enumeration record: its writers and readers | active | M9 | — | — | [D695-typed-guest-memory-for-the-font-enumeration-record-its-writers-and-readers.md](D695-typed-guest-memory-for-the-font-enumeration-record-its-writers-and-readers.md) |
 | D696 | Typed guest memory for the IMM block: its writers, its reader and its allocator (amends D688) | active | M9 | — | — | [D696-typed-guest-memory-for-the-imm-block-its-writers-its-reader-and-its-allocator-amends-d688.md](D696-typed-guest-memory-for-the-imm-block-its-writers-its-reader-and-its-allocator-amends-d688.md) |
+| D697 | Typed guest memory for the KUSER_SHARED_DATA counter mapping: its writer and readers | active | M9 | — | — | [D697-typed-guest-memory-for-the-kuser-shared-data-counter-mapping-its-writer-and-readers.md](D697-typed-guest-memory-for-the-kuser-shared-data-counter-mapping-its-writer-and-readers.md) |
 
 <!-- index:end -->
