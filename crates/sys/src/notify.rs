@@ -28,7 +28,8 @@ pub fn eventfd() -> io::Result<OwnedFd> {
 }
 
 /// A close-on-exec, non-blocking eventfd: a wake that a reader drains
-/// without waiting (the io_uring reactor's command signal, D257).
+/// without waiting. (The io_uring reactor's wake is a blocking [`eventfd`]
+/// it reads in the ring, D717.)
 pub fn wake_eventfd() -> io::Result<OwnedFd> {
     rustix::event::eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK).map_err(io::Error::from)
 }

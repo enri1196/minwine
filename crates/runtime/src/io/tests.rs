@@ -1759,3 +1759,38 @@ fn a_timer_expiry_runs_its_pass_before_the_rest_of_a_batch() {
     let after = log[first_pass..].matches('c').count();
     assert!(after as u64 >= N / 2, "the pass ran behind the batch: {log}");
 }
+
+/// D717 item 4: the reactor waits on its eventfd with a ring read. A burst
+/// of writes while the reactor is held gives one more completion, which
+/// reads the whole count, and an idle reactor does not loop.
+#[test]
+fn a_burst_of_wake_writes_gives_one_read_completion_and_no_busy_loop() {
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("wake-read");
+    p.reactor().timers_ready().unwrap();
+    let s = p.reactor().stats();
+    let shared = &p.reactor().shared;
+    // Started and idle in its first wait.
+    p.until("the first pass", || s.enters.load(Ordering::SeqCst) >= 1);
+    std::thread::sleep(Duration::from_millis(50));
+    let (reads, count) = (s.wake_reads.load(Ordering::SeqCst), s.wake_count.load(Ordering::SeqCst));
+    {
+        // The reactor's first completion stops at the queue lock; the other
+        // 99 writes land meanwhile.
+        let _q = lock(&shared.queue);
+        for _ in 0..100 {
+            sys::notify::signal(&shared.wake).unwrap();
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    p.until("the count", || s.wake_count.load(Ordering::SeqCst) == count + 100);
+    let completions = s.wake_reads.load(Ordering::SeqCst) - reads;
+    assert!((1..=2).contains(&completions), "{completions} read completions for 100 writes");
+    // Idle: no pass while nothing happens.
+    std::thread::sleep(Duration::from_millis(50));
+    let loops = s.loops.load(Ordering::SeqCst);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(s.loops.load(Ordering::SeqCst), loops, "no busy loop");
+}

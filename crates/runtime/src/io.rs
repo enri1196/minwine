@@ -92,6 +92,12 @@ const TIMER_SLOTS: usize = 6;
 const REALTIME: usize = 1;
 const GEN_BITS: u64 = (1 << 55) - 1;
 
+/// The reactor's wait on its eventfd (D717): an 8-byte read, which empties
+/// the counter and completes once per burst of writes.
+fn wake_read(wake: &Holder, buf: Vec<u8>) -> Op {
+    Op::Read { fd: wake.clone(), offset: 0, buf, start: 0 }
+}
+
 /// The id of clock `clock`'s timeout of generation `generation`.
 fn timer_id(clock: usize, generation: u64) -> u64 {
     ((clock as u64) << 55) | (generation & GEN_BITS)
@@ -243,6 +249,9 @@ pub(crate) struct Stats {
     /// Sets that asked for no pass: their deadline was at or after the armed
     /// one (D717).
     pub(crate) timer_wakes_skipped: AtomicU64,
+    /// Completions of the wake read, and the counts they read (D717).
+    pub(crate) wake_reads: AtomicU64,
+    pub(crate) wake_count: AtomicU64,
     /// Loop passes, and `io_uring_enter` calls made by them (D717).
     pub(crate) loops: AtomicU64,
     pub(crate) enters: AtomicU64,
@@ -304,7 +313,10 @@ impl Reactor {
     pub(crate) fn new(sink: Arc<dyn Sink>, config: Config) -> std::io::Result<Reactor> {
         let shared = Arc::new(Shared {
             queue: Mutex::new(Queue { commands: VecDeque::new(), run: Run::Running }),
-            wake: sys::notify::wake_eventfd()?,
+            // Blocking (D717): the reactor waits on it with a ring read,
+            // which a nonblocking eventfd would answer -EAGAIN. Its writers
+            // add 1, so they never fill the counter and never block.
+            wake: sys::notify::eventfd()?,
             failure: Mutex::new(None),
             unreported: AtomicBool::new(false),
             stop: AtomicBool::new(false),
@@ -700,8 +712,8 @@ impl Loop {
             Err(e) => return self.fail(format!("the reactor thread could not guard guest copies: {e}")),
         };
         let wake: Holder = Arc::new(self.shared.wake.try_clone().expect("dup of the reactor's eventfd"));
-        if let Err(e) = self.ring.push(user_data(KIND_WAKE, 0), Op::Poll { fd: wake.clone(), events: codes::POLLIN }) {
-            return self.fail(format!("the wake poll could not be queued: {e:?}"));
+        if let Err(e) = self.ring.push(user_data(KIND_WAKE, 0), wake_read(&wake, vec![0; 8])) {
+            return self.fail(format!("the wake read could not be queued: {e:?}"));
         }
         loop {
             if self.shared.stop.load(Ordering::Acquire) {
@@ -749,9 +761,20 @@ impl Loop {
         while let Some(c) = batch.pop_front() {
             match split(c.user_data) {
                 (KIND_WAKE, _) => {
-                    let _ = sys::notify::drain(&self.shared.wake);
-                    if self.ring.push(c.user_data, Op::Poll { fd: wake.clone(), events: codes::POLLIN }).is_err() {
-                        return Err("the wake poll could not be re-armed".into());
+                    // The read emptied the counter in the kernel (D717): one
+                    // completion per burst of writes, and no read call.
+                    let buf = c.buf.unwrap_or_else(|| vec![0; 8]);
+                    match c.result {
+                        8 => {
+                            let n = u64::from_ne_bytes(buf[..8].try_into().unwrap_or([0; 8]));
+                            self.shared.stats.wake_reads.fetch_add(1, Ordering::Relaxed);
+                            self.shared.stats.wake_count.fetch_add(n, Ordering::Relaxed);
+                        }
+                        r if r == -codes::EINTR => {}
+                        r => return Err(format!("the wake read failed: {r}")),
+                    }
+                    if self.ring.push(c.user_data, wake_read(wake, buf)).is_err() {
+                        return Err("the wake read could not be queued again".into());
                     }
                 }
                 _ => self.completion(c)?,
