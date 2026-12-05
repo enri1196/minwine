@@ -17,7 +17,7 @@ use nt_types::abi::{
 };
 use wasapi::guid::{self as g, Guid};
 use wasapi::hr;
-use wasapi::props::DEVICE_FRIENDLYNAME;
+use wasapi::props::PKEY_DEVICE_FRIENDLYNAME;
 
 use crate::imports::{self as k, HeapBlock};
 use crate::ptr::{self, GuestPtr, call1, call2, call3, call4, call5, vtbl, write_u64};
@@ -189,7 +189,7 @@ fn friendly_name(dev: u64, d: &mut [u16]) {
         return;
     }
     let mut pv = PropVariant::default();
-    let mut key = DEVICE_FRIENDLYNAME;
+    let mut key = PKEY_DEVICE_FRIENDLYNAME;
     let get = field!(vtbl::<IPropertyStoreVtbl>(store), IPropertyStoreVtbl.get_value).read();
     let pvp = GuestPtr::of(&mut pv);
     if call3(get, store, GuestPtr::of(&mut key).addr(), pvp.addr()) as u32 == hr::S_OK {

@@ -552,6 +552,13 @@ pod!(
     // The completion handler's vtable winmm builds (the step 7 audit's §F
     // unit 4).
     nt_types::abi::IActivateAudioInterfaceCompletionHandlerVtbl,
+    // mmdevapi's own vtables and the property key its store reads and
+    // writes (the step 7 audit's §F unit 5).
+    nt_types::abi::IMMDeviceEnumeratorVtbl,
+    nt_types::abi::IMMDeviceCollectionVtbl,
+    nt_types::abi::IMMDeviceVtbl,
+    nt_types::abi::IPropertyStoreVtbl,
+    nt_types::abi::PropertyKey,
 );
 
 // SAFETY: an array of `Pod` values is `Pod`.

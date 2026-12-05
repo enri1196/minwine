@@ -7,31 +7,24 @@ use nt_types::abi::{Guid, PropertyKey};
 use crate::guid;
 use crate::hr;
 
-/// A `PROPERTYKEY`'s 20 bytes as programs pass and get them:
-/// [`PropertyKey`]'s, the format id (Windows' GUID layout), then the
-/// property id.
-pub type Key = [u8; 20];
-
-const fn key(fmtid: guid::Guid, pid: u32) -> Key {
-    PropertyKey { fmtid: Guid::from_bytes(fmtid), pid }.to_bytes()
+const fn key(fmtid: guid::Guid, pid: u32) -> PropertyKey {
+    PropertyKey { fmtid: Guid::from_bytes(fmtid), pid }
 }
 
 const DEVICE: guid::Guid = guid::of(0xA45C_254E, 0xDF1C, 0x4EFD, [0x80, 0x20, 0x67, 0xD1, 0x46, 0xA8, 0x50, 0xE0]);
 
 /// `PKEY_Device_FriendlyName` (`<functiondiscoverykeys_devpkey.h>`):
-/// `VT_LPWSTR`, the endpoint's friendly name. The struct winmm passes
-/// `IPropertyStore::GetValue`; [`PKEY_DEVICE_FRIENDLYNAME`] is its bytes.
-pub const DEVICE_FRIENDLYNAME: PropertyKey = PropertyKey { fmtid: Guid::from_bytes(DEVICE), pid: 14 };
-/// [`DEVICE_FRIENDLYNAME`]'s 20 bytes, as the store compares them.
-pub const PKEY_DEVICE_FRIENDLYNAME: Key = DEVICE_FRIENDLYNAME.to_bytes();
+/// `VT_LPWSTR`, the endpoint's friendly name. The key winmm passes
+/// `IPropertyStore::GetValue`.
+pub const PKEY_DEVICE_FRIENDLYNAME: PropertyKey = key(DEVICE, 14);
 /// `PKEY_Device_DeviceDesc`: documented for every endpoint but left out
 /// (D480 item 7: SDL gives one name, and splitting it would invent a
 /// value).
-pub const PKEY_DEVICE_DEVICEDESC: Key = key(DEVICE, 2);
+pub const PKEY_DEVICE_DEVICEDESC: PropertyKey = key(DEVICE, 2);
 
 /// `PKEY_AudioEngine_DeviceFormat` (`<mmdeviceapi.h>`): `VT_BLOB`, a
 /// `WAVEFORMATEX` (D490 item 3: the endpoint's mix format).
-pub const PKEY_AUDIOENGINE_DEVICEFORMAT: Key =
+pub const PKEY_AUDIOENGINE_DEVICEFORMAT: PropertyKey =
     key(guid::of(0xF19F_064D, 0x082C, 0x4E27, [0xBC, 0x73, 0x68, 0x82, 0xA1, 0xBB, 0x8E, 0x4C]), 0);
 
 /// A property the store holds.
@@ -45,7 +38,7 @@ pub enum Prop {
 }
 
 /// The store's properties, in `GetAt` order.
-const KEYS: [(Key, Prop); 2] =
+const KEYS: [(PropertyKey, Prop); 2] =
     [(PKEY_DEVICE_FRIENDLYNAME, Prop::FriendlyName), (PKEY_AUDIOENGINE_DEVICEFORMAT, Prop::DeviceFormat)];
 
 /// `GetCount`.
@@ -55,13 +48,14 @@ pub fn count() -> u32 {
 
 /// `GetAt(iProp)`: the key, or `E_INVALIDARG` at or past the count (to
 /// check, r2 `props-*-getat-past`).
-pub fn key_at(i: u32) -> Result<Key, u32> {
+pub fn key_at(i: u32) -> Result<PropertyKey, u32> {
     KEYS.get(i as usize).map(|&(k, _)| k).ok_or(hr::E_INVALIDARG)
 }
 
 /// `GetValue(key)`: the property, or `None` for a key the store lacks,
-/// which is `S_OK` with `VT_EMPTY`.
-pub fn lookup(k: &Key) -> Option<Prop> {
+/// which is `S_OK` with `VT_EMPTY`. Keys are equal when their 20 bytes
+/// are (`PropertyKey` has no padding).
+pub fn lookup(k: &PropertyKey) -> Option<Prop> {
     KEYS.iter().find(|(x, _)| x == k).map(|&(_, p)| p)
 }
 

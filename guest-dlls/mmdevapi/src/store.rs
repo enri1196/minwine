@@ -1,48 +1,69 @@
 //! The endpoint's read-only IPropertyStore (D480 item 7, D490 item 3). It
 //! reads the endpoint at each call.
-//!
-//! Layout (heap): the vtable at 0, the reference count at 8, the flow at 12,
-//! the endpoint's GUID at 16.
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use guest_common::field;
+use nt_types::abi::{Guid as AbiGuid, IPropertyStoreVtbl, PropVariant, PropertyKey};
 use wasapi::device::Flow;
 use wasapi::guid::{Guid, IID_IPROPERTYSTORE, IID_IUNKNOWN};
-use wasapi::props::{self, Key, Prop};
-use wasapi::{format, hr, table};
+use wasapi::props::{self, Prop};
+use wasapi::{format, hr};
 
 use crate::base::{self, read_guid};
 use crate::f;
 use crate::imports::{CoTaskBlock, HeapBlock};
-use crate::ptr::{self, read_u32, write_u16, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, write_u32, write_u64};
 use crate::table::Table;
 
-const REFS: u64 = 8;
-const FLOW: u64 = 12;
-const GUID: u64 = 16;
-const SIZE: u64 = 32;
-/// A PROPVARIANT's size, and its value's offset.
-const PROPVARIANT: u64 = 24;
-const VALUE: u64 = 8;
-/// A `BLOB`'s data pointer in a PROPVARIANT (`cbSize` is at [`VALUE`]).
-const BLOB_DATA: u64 = 16;
+nt_types::abi_struct! {
+    // Before: `REFS` 8, `FLOW` 12, `GUID` 16 and `SIZE` 32.
+    #[layout(size = 32, no_padding)]
+    /// A store: a zeroed 32-byte process-heap block whose address the
+    /// program holds as its IPropertyStore pointer. The program may hold
+    /// it, so it is reached only through `GuestPtr` projections; `refs`
+    /// changes only atomically, through its field's address.
+    #[repr(C)]
+    pub struct PropertyStore {
+        pub vtbl: u64 = 0,
+        pub refs: u32 = 8,
+        /// The endpoint's `EDataFlow`.
+        pub flow: u32 = 12,
+        /// The endpoint's GUID.
+        pub guid: AbiGuid = 16,
+    }
+}
 
 static VTABLE: AtomicU64 = AtomicU64::new(0);
 
+/// Store `o`'s fields.
+fn at(o: u64) -> GuestPtr<PropertyStore> {
+    GuestPtr::new(o)
+}
+
+/// The reference count's address, for its atomic updates.
+fn refs(o: u64) -> u64 {
+    field!(at(o), PropertyStore.refs).addr()
+}
+
 /// A new store for endpoint `guid` of `flow`, into `out`.
 pub fn create(flow: Flow, guid: &Guid, out: u64) -> u32 {
-    let Some(object) = HeapBlock::new_zeroed(SIZE) else {
+    let Some(object) = HeapBlock::new_zeroed(size_of::<PropertyStore>() as u64) else {
         return hr::E_OUTOFMEMORY;
     };
-    let o = object.addr();
-    write_u64(o, VTABLE.load(Ordering::Acquire));
-    write_u32(o + REFS, 1);
-    write_u32(o + FLOW, flow.edataflow());
-    for (j, &b) in guid.iter().enumerate() {
-        ptr::write_u8(o + GUID + j as u64, b);
-    }
+    let o = at(object.addr());
+    field!(o, PropertyStore.vtbl).write(VTABLE.load(Ordering::Acquire));
+    field!(o, PropertyStore.refs).write(1);
+    field!(o, PropertyStore.flow).write(flow.edataflow());
+    field!(o, PropertyStore.guid).write(AbiGuid::from_bytes(*guid));
     write_u64(out, base::counted(object));
     hr::S_OK
+}
+
+/// The endpoint store `o` reads: its flow and GUID.
+fn endpoint(o: u64) -> (Flow, Guid) {
+    let flow = Flow::from_direction(field!(at(o), PropertyStore.flow).read()).unwrap_or(Flow::Render);
+    (flow, field!(at(o), PropertyStore.guid).read().to_bytes())
 }
 
 extern "system" fn query_interface(this: u64, iid: u64, out: u64) -> u32 {
@@ -64,11 +85,11 @@ extern "system" fn query_interface(this: u64, iid: u64, out: u64) -> u32 {
 }
 
 extern "system" fn add_ref(this: u64) -> u32 {
-    ptr::fetch_add_u32(this + REFS, 1).wrapping_add(1)
+    ptr::fetch_add_u32(refs(this), 1).wrapping_add(1)
 }
 
 extern "system" fn release(this: u64) -> u32 {
-    let n = ptr::fetch_add_u32(this + REFS, u32::MAX).wrapping_sub(1);
+    let n = ptr::fetch_add_u32(refs(this), u32::MAX).wrapping_sub(1);
     if n == 0 {
         base::free_object(this);
     }
@@ -91,9 +112,7 @@ extern "system" fn get_at(_this: u64, i: u32, out: u64) -> u32 {
     }
     match props::key_at(i) {
         Ok(k) => {
-            for (j, &b) in k.iter().enumerate() {
-                ptr::write_u8(out + j as u64, b);
-            }
+            GuestPtr::<PropertyKey>::new(out).write(k);
             hr::S_OK
         }
         Err(h) => h,
@@ -107,36 +126,38 @@ extern "system" fn get_value(this: u64, key: u64, pv: u64) -> u32 {
     if key == 0 || pv == 0 {
         return hr::E_POINTER;
     }
-    ptr::fill(pv, PROPVARIANT, 0);
-    let mut k: Key = [0; 20];
-    k.copy_from_slice(ptr::bytes(key, 20));
+    // VT_EMPTY first: all 24 bytes zero.
+    let pv = GuestPtr::<PropVariant>::new(pv);
+    pv.write(PropVariant::default());
+    let k = GuestPtr::<PropertyKey>::new(key).read();
     let Some(prop) = props::lookup(&k) else { return hr::S_OK };
     match prop {
         Prop::FriendlyName => {
-            let flow = Flow::from_direction(read_u32(this + FLOW)).unwrap_or(Flow::Render);
+            let (flow, guid) = endpoint(this);
             let Some(t) = Table::read() else { return hr::E_OUTOFMEMORY };
-            let Some(i) = t.find(flow, &read_guid(this + GUID)) else { return hr::S_OK };
+            let Some(i) = t.find(flow, &guid) else { return hr::S_OK };
             let Some(s) = CoTaskBlock::from_units(t.name(i)) else {
                 return hr::E_OUTOFMEMORY;
             };
-            write_u16(pv, props::VT_LPWSTR);
-            write_u64(pv + VALUE, s.into_raw());
+            field!(pv, PropVariant.vt).write(props::VT_LPWSTR);
+            field!(pv, PropVariant.value).write(s.into_raw());
             hr::S_OK
         }
         // The mix format as a VT_BLOB (D490 item 3); PropVariantClear frees
         // the CoTaskMem block.
         Prop::DeviceFormat => {
-            let flow = Flow::from_direction(read_u32(this + FLOW)).unwrap_or(Flow::Render);
+            let (flow, guid) = endpoint(this);
             let Some(t) = Table::read() else { return hr::E_OUTOFMEMORY };
-            let Some(i) = t.find(flow, &read_guid(this + GUID)) else { return hr::S_OK };
-            let dev = table::device_format(ptr::bytes(t.rec(i), table::NAME));
+            let Some(i) = t.find(flow, &guid) else { return hr::S_OK };
+            let dev = t.device_format(i);
             let blob = format::mix(dev.map_or(0, |d| d.channels)).extensible();
             let Some(p) = CoTaskBlock::from_bytes(&blob) else {
                 return hr::E_OUTOFMEMORY;
             };
-            write_u16(pv, props::VT_BLOB);
-            write_u32(pv + VALUE, blob.len() as u32);
-            write_u64(pv + BLOB_DATA, p.into_raw());
+            field!(pv, PropVariant.vt).write(props::VT_BLOB);
+            // `blob.cbSize`, the union's first ULONG: 4 bytes, as before.
+            field!(pv, PropVariant.value).cast::<u32>().write(blob.len() as u32);
+            field!(pv, PropVariant.data).write(p.into_raw());
             hr::S_OK
         }
     }
@@ -153,16 +174,14 @@ extern "system" fn commit(_this: u64) -> u32 {
 }
 
 pub fn init() -> bool {
-    let v = base::vtable(&[
-        f!(query_interface),
-        f!(add_ref),
-        f!(release),
-        f!(get_count),
-        f!(get_at),
-        f!(get_value),
-        f!(set_value),
-        f!(commit),
-    ]);
+    let v = base::vtable_of(IPropertyStoreVtbl {
+        unknown: base::unknown(f!(query_interface), f!(add_ref), f!(release)),
+        get_count: f!(get_count),
+        get_at: f!(get_at),
+        get_value: f!(get_value),
+        set_value: f!(set_value),
+        commit: f!(commit),
+    });
     VTABLE.store(v, Ordering::Release);
     v != 0
 }

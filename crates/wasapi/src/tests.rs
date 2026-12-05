@@ -6,6 +6,8 @@ use std::format;
 use std::string::String;
 use std::vec::Vec;
 
+use nt_types::abi::PropertyKey;
+
 use crate::device::{self, Activation, Flow};
 use crate::guid::{self, Guid};
 use crate::hr;
@@ -204,18 +206,18 @@ fn the_store_holds_the_friendly_name_and_answers_empty_for_others() {
     assert_eq!(props::key_at(2), Err(hr::E_INVALIDARG));
     assert_eq!(props::lookup(&props::PKEY_AUDIOENGINE_DEVICEFORMAT), Some(props::Prop::DeviceFormat));
     // {f19f064d-082c-4e27-bc73-6882a1bb8e4c}, 0
-    assert_eq!(&props::PKEY_AUDIOENGINE_DEVICEFORMAT[..4], &[0x4D, 0x06, 0x9F, 0xF1]);
-    assert_eq!(&props::PKEY_AUDIOENGINE_DEVICEFORMAT[16..], &[0, 0, 0, 0]);
+    assert_eq!(&props::PKEY_AUDIOENGINE_DEVICEFORMAT.to_bytes()[..4], &[0x4D, 0x06, 0x9F, 0xF1]);
+    assert_eq!(&props::PKEY_AUDIOENGINE_DEVICEFORMAT.to_bytes()[16..], &[0, 0, 0, 0]);
     assert_eq!(props::key_at(u32::MAX), Err(hr::E_INVALIDARG));
     assert_eq!(props::lookup(&props::PKEY_DEVICE_FRIENDLYNAME), Some(props::Prop::FriendlyName));
     assert_eq!(props::lookup(&props::PKEY_DEVICE_DEVICEDESC), None, "left out (D480 item 7)");
     let mut other_pid = props::PKEY_DEVICE_FRIENDLYNAME;
-    other_pid[16] = 15;
+    other_pid.pid = 15;
     assert_eq!(props::lookup(&other_pid), None);
-    assert_eq!(props::lookup(&[0; 20]), None);
+    assert_eq!(props::lookup(&PropertyKey::default()), None);
     // {a45c254e-df1c-4efd-8020-67d146a850e0}, 14
-    assert_eq!(&props::PKEY_DEVICE_FRIENDLYNAME[..4], &[0x4E, 0x25, 0x5C, 0xA4]);
-    assert_eq!(&props::PKEY_DEVICE_FRIENDLYNAME[16..], &[14, 0, 0, 0]);
+    assert_eq!(&props::PKEY_DEVICE_FRIENDLYNAME.to_bytes()[..4], &[0x4E, 0x25, 0x5C, 0xA4]);
+    assert_eq!(&props::PKEY_DEVICE_FRIENDLYNAME.to_bytes()[16..], &[14, 0, 0, 0]);
     assert_eq!(props::open_mode(props::STGM_READ), Ok(()));
     assert_eq!(props::open_mode(props::STGM_WRITE), Ok(()));
     assert_eq!(props::open_mode(props::STGM_READWRITE), Ok(()));

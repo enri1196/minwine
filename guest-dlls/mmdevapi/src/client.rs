@@ -30,7 +30,7 @@ use wasapi::guid::{
 };
 use wasapi::session::{self as ws, Handle, Key};
 use wasapi::stream::{self, Status};
-use wasapi::{hr, status, table};
+use wasapi::{hr, status};
 
 use crate::base::{self, read_guid};
 use crate::imports::{self as k, CoTaskBlock, HeapBlock};
@@ -184,7 +184,7 @@ pub fn endpoint_of(flow: Flow, guid: &Guid) -> Result<(Wave, Engine), u32> {
     if e.state != device::DEVICE_STATE_ACTIVE {
         return Err(hr::AUDCLNT_E_DEVICE_INVALIDATED);
     }
-    let dev = table::device_format(ptr::bytes(t.rec(i), table::NAME));
+    let dev = t.device_format(i);
     Ok((format::mix(dev.map_or(0, |d| d.channels)), Engine::of(dev)))
 }
 

@@ -1,53 +1,62 @@
 //! One consistent read of operation 114's endpoint table (D480 item 9):
 //! ENDPOINTS in pages of 64 records, again from the start when the
 //! generation changes between pages, at most 8 times.
+//!
+//! The page and the records read are `Vec` owners on the process heap
+//! (D709): operation 114 writes the page through its address during the
+//! call, and `wasapi::table` parses the owner's bytes after it.
+
+use alloc::vec::Vec;
 
 use nt_types::window::audio as sel;
 use wasapi::device::Flow;
 use wasapi::guid::Guid;
-use wasapi::table::{self, Endpoint};
+use wasapi::table::{self, DeviceFormat, Endpoint};
 
 use crate::base;
-use crate::imports::HeapBlock;
-use crate::ptr::{self, read_u16};
+use crate::imports::ProcessHeap;
 
-const PAGE: u64 = (table::HEADER + table::MAX_RECORDS * table::ENDPOINT) as u64;
-const RECORD: u64 = table::ENDPOINT as u64;
+const PAGE: usize = table::HEADER + table::MAX_RECORDS * table::ENDPOINT;
+const RECORD: usize = table::ENDPOINT;
 
 /// The records of one read, on the heap.
 pub struct Table {
-    recs: HeapBlock,
+    recs: Vec<u8, ProcessHeap>,
     n: u32,
 }
 
 /// One page into `page`: its header, or `None` when the call failed.
-fn read_page(page: u64, first: u32) -> Option<table::Header> {
-    let v = base::call(&[sel::ENDPOINTS, page, u64::from(first), table::MAX_RECORDS as u64])?;
+fn read_page(page: &mut [u8], first: u32) -> Option<table::Header> {
+    let v = base::call(&[sel::ENDPOINTS, page.as_mut_ptr() as u64, u64::from(first), table::MAX_RECORDS as u64])?;
     if v as u32 != 0 {
         return None;
     }
-    table::header(ptr::bytes(page, table::HEADER))
+    table::header(page)
 }
 
 impl Table {
     /// The table now; `None` without memory or when operation 114 refused
     /// (an empty table, when the audio part could not start, is `Some`).
     pub fn read() -> Option<Table> {
-        let page = HeapBlock::new_zeroed(PAGE)?;
-        Self::read_into(page.addr())
+        let mut page = Vec::new_in(ProcessHeap::new());
+        page.try_reserve_exact(PAGE).ok()?;
+        page.resize(PAGE, 0);
+        Self::read_into(&mut page)
     }
 
-    fn read_into(page: u64) -> Option<Table> {
+    fn read_into(page: &mut [u8]) -> Option<Table> {
         for attempt in 0..8 {
             let h = read_page(page, 0)?;
-            let recs = HeapBlock::new_zeroed(RECORD * u64::from(h.total.max(1)))?;
-            let at = recs.addr();
+            let mut recs = Vec::new_in(ProcessHeap::new());
+            recs.try_reserve_exact(RECORD * h.total.max(1) as usize).ok()?;
             // Freed on every early return.
             let mut t = Table { recs, n: 0 };
             let mut w = h;
             let consistent = loop {
-                let take = w.written.min(h.total - t.n);
-                ptr::copy(at + RECORD * u64::from(t.n), page + table::HEADER as u64, RECORD * u64::from(take));
+                // A page holds at most MAX_RECORDS, all operation 114 writes.
+                let take = w.written.min(h.total - t.n).min(table::MAX_RECORDS as u32);
+                let records = &page[table::HEADER..table::HEADER + RECORD * take as usize];
+                t.recs.extend_from_slice(records);
                 t.n += take;
                 if w.generation != h.generation || w.total != h.total {
                     break false;
@@ -69,16 +78,26 @@ impl Table {
         self.n
     }
 
-    /// The address of record `i`.
-    pub fn rec(&self, i: u32) -> u64 {
-        self.recs.addr() + RECORD * u64::from(i)
+    /// Record `i`'s bytes (`i` below [`count`](Self::count)).
+    fn record(&self, i: u32) -> &[u8] {
+        let at = RECORD * i as usize;
+        &self.recs[at..at + RECORD]
     }
 
     pub fn get(&self, i: u32) -> Option<Endpoint> {
         if i >= self.n {
             return None;
         }
-        table::endpoint(ptr::bytes(self.rec(i), table::ENDPOINT))
+        table::endpoint(self.record(i))
+    }
+
+    /// SDL's device format in record `i` (D467), as `wasapi::table`
+    /// reads it.
+    pub fn device_format(&self, i: u32) -> Option<DeviceFormat> {
+        if i >= self.n {
+            return None;
+        }
+        table::device_format(self.record(i))
     }
 
     /// The index of endpoint `guid` of `flow`.
@@ -93,7 +112,7 @@ impl Table {
 
     /// Record `i`'s name, as the record holds it (cut at 255 units).
     pub fn name(&self, i: u32) -> impl Iterator<Item = u16> + Clone + '_ {
-        let base = self.rec(i) + table::NAME as u64;
-        (0..table::NAME_UNITS as u64 - 1).map(move |k| read_u16(base + 2 * k)).take_while(|&u| u != 0)
+        let units = &self.record(i)[table::NAME..table::NAME + 2 * (table::NAME_UNITS - 1)];
+        units.as_chunks::<2>().0.iter().map(|&u| u16::from_le_bytes(u)).take_while(|&u| u != 0)
     }
 }
