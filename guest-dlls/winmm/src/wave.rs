@@ -11,6 +11,7 @@
 //! its handle. COM calls are made on the worker, under the lock; program
 //! callbacks never run under it.
 
+use core::mem::offset_of;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::field;
@@ -22,14 +23,15 @@ use mm::mme::{self as m, Device, MAPPER, WAVEHDR_SIZE};
 use mm::text::Family;
 use mm::wave::{self as w, Callback, Delivery, Format, Headers, Message, Queue, Refusal, Sink, Target, Text};
 use nt_types::abi::{
-    IAudioClientVtbl, IAudioRenderClientVtbl, IChannelAudioVolumeVtbl, ISimpleAudioVolumeVtbl, MmTime, WaveHdr,
+    IAudioClientVtbl, IAudioRenderClientVtbl, IChannelAudioVolumeVtbl, ISimpleAudioVolumeVtbl, MmTime, WaveFormatEx,
+    WaveHdr,
 };
 use wasapi::guid as g;
 use wasapi::hr;
 
 use crate::com::{self, Endpoint, ID_UNITS};
 use crate::imports::{self as k, HeapBlock};
-use crate::ptr::{self, GuestPtr, call1, call2, call3, call4, call5, call9, vtbl, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, GuestSlice, call1, call2, call3, call4, call5, call9, vtbl, write_u32, write_u64};
 use crate::{base, f, mme, worker};
 
 const MAX_DEVICES: usize = 32;
@@ -298,25 +300,32 @@ pub fn dev_caps(id: u64, caps: u64, size: u32, wide: bool) -> u32 {
             w::caps(name.name(), false, wide)
         }),
     };
+    // The program's size bounds the copy-out (r4 `caps-size-4-copies-4`).
     let n = n.min(size as usize);
-    ptr::bytes_mut(caps, n).copy_from_slice(&rec[..n]);
+    ptr::write_bytes(GuestPtr::new(caps), &rec[..n]);
     MMSYSERR_NOERROR
 }
 
 // ------------------------------------------------------------ open and close
 
 /// The program's format at `p`, as many bytes as its tag needs (a
-/// PCMWAVEFORMAT is 16 bytes and has no `cbSize`, D513 item 4).
+/// PCMWAVEFORMAT is 16 bytes and has no `cbSize`, D513 item 4): copied in
+/// as the PCMWAVEFORMAT, then `cbSize` for another tag, then what follows
+/// the WAVEFORMATEX.
 fn read_format(p: u64) -> ([u8; 40], usize) {
+    const PCM: usize = offset_of!(WaveFormatEx, cb_size);
+    const EX: usize = size_of::<WaveFormatEx>();
     let mut b = [0u8; 40];
-    b[..16].copy_from_slice(ptr::bytes(p, 16));
+    let at = GuestPtr::<u8>::new(p);
+    ptr::read_bytes_into(at, &mut b[..PCM]);
     let tag = u16::from_le_bytes([b[0], b[1]]);
-    let mut n = 16;
+    let mut n = PCM;
     if tag != w::WAVE_FORMAT_PCM {
-        b[16..18].copy_from_slice(ptr::bytes(p + 16, 2));
-        n = w::format_len(tag, u16::from_le_bytes([b[16], b[17]]));
-        if n > 18 {
-            b[18..n].copy_from_slice(ptr::bytes(p + 18, n - 18));
+        let cb = field!(GuestPtr::<WaveFormatEx>::new(p), WaveFormatEx.cb_size).read();
+        b[PCM..EX].copy_from_slice(&cb.to_le_bytes());
+        n = w::format_len(tag, cb);
+        if n > EX {
+            ptr::read_bytes_into(at.add(EX), &mut b[EX..n]);
         }
     }
     (b, n)
@@ -1047,10 +1056,11 @@ pub fn get_id(h: u64, out: u64) -> u32 {
 
 // ------------------------------------------------------------ waveOutMessage (D513 item 6)
 
-/// Copy `units` and a NUL to `out`.
+/// Copy `units` and a NUL to `out`, one unit at a time.
 fn put_string(out: u64, units: &[u16]) {
+    let dst = GuestSlice::new(GuestPtr::<u16>::new(out), units.len() + 1);
     for (i, &c) in units.iter().chain(core::iter::once(&0)).enumerate() {
-        ptr::write_u16(out + 2 * i as u64, c);
+        dst.set(i, c);
     }
 }
 

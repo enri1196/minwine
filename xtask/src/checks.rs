@@ -219,7 +219,7 @@ fn raw_allocation(rel: &str, code: &str) -> Option<String> {
 /// Everywhere else it is an error (step 7's last rule). A file leaves the
 /// list with the unit that removes its last finding; `check-lints` fails on
 /// an entry with none left.
-const COMPUTED_ADDRESS_WARNED: [&str; 22] = [
+const COMPUTED_ADDRESS_WARNED: [&str; 19] = [
     // The audio units (audit §F 1 and 4–9, part 2 §I 14, §J), which wait for
     // the user's go-ahead to run their cases.
     "crates/runtime/src/audio_tests.rs",
@@ -235,9 +235,6 @@ const COMPUTED_ADDRESS_WARNED: [&str; 22] = [
     "guest-dlls/mmdevapi/src/sessobj.rs",
     "guest-dlls/mmdevapi/src/store.rs",
     "guest-dlls/mmdevapi/src/table.rs",
-    "guest-dlls/winmm/src/mme.rs",
-    "guest-dlls/winmm/src/sound.rs",
-    "guest-dlls/winmm/src/wave.rs",
     "guest-dlls/xaudio2_9/src/base.rs",
     "guest-dlls/xaudio2_9/src/com.rs",
     "guest-dlls/xaudio2_9/src/effect.rs",
