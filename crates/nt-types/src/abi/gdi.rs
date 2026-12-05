@@ -364,6 +364,24 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 12, no_padding, plain)]
+    /// `BITMAPCOREHEADER` (`wingdi.h`): an OS/2-style DIB's header, its
+    /// palette RGBTRIPLEs. LoadBitmap's RT_BITMAP takes one; CreateDIBSection
+    /// refuses it (gdi's `dib.rs`, run r1 dib-hdr-12). Before: nt-layer
+    /// `cursors.rs` `decode_dib`, the size at 0, width 4, height 6 (WORDs)
+    /// and bit count 10.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BitmapCoreHeader {
+        pub size: u32 = 0,
+        pub width: u16 = 4,
+        pub height: u16 = 6,
+        pub planes: u16 = 8,
+        pub bit_count: u16 = 10,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 48, no_padding)]
     /// `BITMAPINFO` (`wingdi.h`) with two `RGBQUAD`s in `bmiColors` (at
     /// 40): a 1-bit DIB's black and white palette; the 32-bit formats read

@@ -10,6 +10,7 @@
 //! (run r3 of `m9_focus_probe`) and minwine's own pixels: nothing is taken
 //! from Windows, Wine or ReactOS (D1).
 
+use nt_types::abi::{BitmapCoreHeader, BitmapInfoHeader, Plain};
 use std::collections::HashMap;
 
 pub mod png;
@@ -578,9 +579,8 @@ pub fn from_resource(data: &[u8], icon: bool) -> Option<Image> {
     let (hot, d) = if icon {
         ((0, 0), data)
     } else {
-        let hx = u16::from_le_bytes(data.get(0..2)?.try_into().ok()?);
-        let hy = u16::from_le_bytes(data.get(2..4)?.try_into().ok()?);
-        ((i32::from(hx), i32::from(hy)), data.get(4..)?)
+        let [hx, hy] = <[u16; 2]>::read_from(data)?;
+        ((i32::from(hx), i32::from(hy)), data.get(<[u16; 2]>::SIZE..)?)
     };
     if png::is_png(d) {
         let p = png::decode(d)?;
@@ -597,23 +597,22 @@ pub fn from_resource(data: &[u8], icon: bool) -> Option<Image> {
         return Some(Image { alpha: true, ..c.image(icon, hot) });
     }
     let u32_at = |i: usize| d.get(i..i + 4).map(|b| u32::from_le_bytes(b.try_into().expect("4")));
-    let u16_at = |i: usize| d.get(i..i + 2).map(|b| u16::from_le_bytes(b.try_into().expect("2")));
-    let hsize = u32_at(0)? as usize;
-    if hsize < 40 {
+    let head = DibHeader::parse(d)?;
+    if head.size < BitmapInfoHeader::SIZE {
         return None;
     }
-    let w = u32_at(4)? as i32;
-    let h2 = u32_at(8)? as i32;
-    let bpp = u16_at(14)?;
-    let compression = u32_at(16)?;
+    let DibHeader { size: hsize, width: w, height: h2, bpp, compression, used, .. } = head;
     if w <= 0 || h2 <= 1 || w > 256 || h2 > 512 || compression != 0 {
         return None;
     }
     let h = h2 / 2;
     let colors = match bpp {
         1 | 4 | 8 => {
-            let used = u32_at(32)? as usize;
-            if used != 0 { used } else { 1 << bpp }
+            if used != 0 {
+                used
+            } else {
+                1 << bpp
+            }
         }
         24 | 32 => 0,
         _ => return None,
@@ -672,22 +671,60 @@ pub fn from_resource(data: &[u8], icon: bool) -> Option<Image> {
     Some(Image { alpha: has_alpha, ..c.image(icon, hot) })
 }
 
+/// A DIB's header as [`from_resource`] and [`decode_dib`] read it (D688
+/// rule 12: their one parser): a BITMAPCOREHEADER, or a BITMAPINFOHEADER or
+/// a later header that begins with one (only its fields are read). gdi's
+/// `dib::Info` reads the same [`BitmapInfoHeader`] from guest memory for
+/// CreateDIBSection and the DIB transfers, which refuse a core header (run
+/// r1, dib-hdr-12).
+struct DibHeader {
+    /// The header's size: the palette follows it.
+    size: usize,
+    width: i32,
+    height: i32,
+    bpp: u16,
+    /// 0 in a core header.
+    compression: u32,
+    /// `biClrUsed`; 0 in a core header.
+    used: usize,
+    /// A palette entry's bytes: an RGBTRIPLE's 3 after a core header, an
+    /// RGBQUAD's 4 after the others.
+    entry: usize,
+}
+
+impl DibHeader {
+    /// `None` for data too short, or a size that is neither a core
+    /// header's nor at least a BITMAPINFOHEADER's.
+    fn parse(d: &[u8]) -> Option<DibHeader> {
+        let size = u32::read_from(d)? as usize;
+        if size == BitmapCoreHeader::SIZE {
+            let h = BitmapCoreHeader::read_from(d)?;
+            let (width, height) = (i32::from(h.width), i32::from(h.height));
+            Some(DibHeader { size, width, height, bpp: h.bit_count, compression: 0, used: 0, entry: 3 })
+        } else if size >= BitmapInfoHeader::SIZE {
+            let h = BitmapInfoHeader::read_from(d)?;
+            Some(DibHeader {
+                size,
+                width: h.width,
+                height: h.height,
+                bpp: h.bit_count,
+                compression: h.compression,
+                used: h.clr_used as usize,
+                entry: 4,
+            })
+        } else {
+            None
+        }
+    }
+}
+
 /// A packed DIB (an RT_BITMAP resource: BITMAPCOREHEADER or
 /// BITMAPINFOHEADER, palette, rows bottom-up unless the height is
 /// negative, DWORD-aligned) as 32-bpp device-bitmap rows (0x00RRGGBB,
 /// top-down): width, height, bytes. `None` for another format (compressed
 /// rows, BI_BITFIELDS) or data too short.
 pub fn decode_dib(d: &[u8]) -> Option<(i32, i32, Vec<u8>)> {
-    let u32_at = |i: usize| d.get(i..i + 4).map(|b| u32::from_le_bytes(b.try_into().expect("4")));
-    let u16_at = |i: usize| d.get(i..i + 2).map(|b| u16::from_le_bytes(b.try_into().expect("2")));
-    let hsize = u32_at(0)? as usize;
-    let (w, h, bpp, compression, used, entry) = if hsize == 12 {
-        (i32::from(u16_at(4)?), i32::from(u16_at(6)?), u16_at(10)?, 0, 0, 3)
-    } else if hsize >= 40 {
-        (u32_at(4)? as i32, u32_at(8)? as i32, u16_at(14)?, u32_at(16)?, u32_at(32)? as usize, 4)
-    } else {
-        return None;
-    };
+    let DibHeader { size: hsize, width: w, height: h, bpp, compression, used, entry } = DibHeader::parse(d)?;
     let (top_down, h) = if h < 0 { (true, -h) } else { (false, h) };
     if w <= 0 || h <= 0 || w > 4096 || h > 4096 || compression != 0 {
         return None;
