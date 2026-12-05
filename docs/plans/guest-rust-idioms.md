@@ -366,6 +366,24 @@ written first.
    and `u16_slice_mut` (only audio callers are left); NMTCKEYDOWN's
    packing, a behaviour fix of its own. The audit's part 2 "Done" notes
    list each unit's commits and what is left.
+   **Progress (2026-12-05): step 7 is done.** The audio units are in:
+   part 2 §J 6–11 with §I 14 and §I 16's xaudio2 records, and part 1 §F 1
+   and 4–9, in four batches (wasapi and the shared records, winmm,
+   mmdevapi, xaudio2_9), each layout behind a test or self-checking line
+   that passed on the old code first. D709 and D715 name the writers and
+   readers of operation 114's and 115's records. The SDK structures
+   (`mmreg.h`, `mmsystem.h`, `audioclient.h`, `mmdeviceapi.h`,
+   `xaudio2.h`, XAPO and X3DAudio) are packed where their headers are, in
+   `nt_types::abi`; `crates/xaudio2/src/layout.rs` is gone, and wasapi,
+   winmm and xaudio2 depend on nt-types. `76e7b2dc` makes
+   `computed-address` deny everywhere with no warn list (0 findings, from
+   1,087), and `2fd40e47` removes `ptr::bytes_mut` and `u16_slice_mut`;
+   mmdevapi's and winmm's unbounded `ptr::obj` went with their owners.
+   `ptr::bytes` stays for its 26 short-lived read-only callers, as D688
+   rule 7 and the audit's rows keep them. NMTCKEYDOWN's packing and the
+   other recorded control defects were settled by a native run instead
+   (`docs/m9-evidence/ctl-defects-r1-windows`, D710–D714; the audit's §B
+   and §A notes).
 
 Steps 2 to 4 are small and unblock everything else. Step 7 is most of the
 effort.

@@ -459,6 +459,13 @@ is left:
   procedure gets 0x2 for an empty text (Windows would pass the buffer);
   EM_SETHANDLE frees the old buffer where Learn says the program does
   (unverified natively).
+  **Settled (2026-12-05)** by native run ctl-defects r1: D712
+  `cc059597` (no procedure call for an empty text), D713 `8149cf66`
+  (Ctrl+Left, Ctrl+Right and the double click call the procedure as the
+  run shows; three edge cases are minwine's choice), D714 `6e49b580`
+  (EM_SETHANDLE answers 1 and leaves the old handle to the program);
+  `5c283991` makes user32_selfcheck check the calls. Still different: the
+  old buffer's LocalSize (Windows 64/84, minwine 27/52).
 - `ptr::u16_slice_mut` keeps three callers (kernelbase `mui.rs` 241,
   332; ucrtbase `process.rs` 364), for §C U14 and §E E10.
 
@@ -648,6 +655,12 @@ instead of keeping its address: tooltip `add_tool`, `fetch_text`,
   RBN_DELETINGBAND's `NMREBAR.dwMask` carries `RBBIM_*` bits where the
   SDK names `RBNM_*`. Both read from the SDK header, not observed
   natively.
+  **Settled (2026-12-05)** by native run ctl-defects r1
+  (`docs/m9-evidence/ctl-defects-r1-windows`, probe `13e8d5cb`): D710
+  `f6bbf6c4` (NMTCKEYDOWN typed, `flags` at 26 holding HIWORD(lParam);
+  tab.rs has no untyped offset left), D711 `94de8cca` (RBN_DELETINGBAND's
+  mask 0x7, RBN_DELETEDBAND's RBNM_ID, uBand 0 and wID, as comctl32 6.16
+  fills them).
 - **Paths no case runs, migrated as fields pinned by SDK literals:** the
   SAFEARRAY IID prefix (minwine's Task 21 choice, D693); `VT_RECORD`,
   `VT_CF`, `VT_VERSIONED_STREAM`; the IDropTarget slots; tooltip's A
@@ -1588,6 +1601,22 @@ and sizes. m9_dinput fails as it did before step 7. What is left: unit 1's
 audio structs and units 4 to 9 (winmm, mmdevapi, xaudio2_9), whose cases
 play sound and wait for the user's go-ahead.
 
+**Done (2026-12-05): unit 1's audio structs and units 4 to 9**, with part
+2's §J 6–11 and §I 14 and 16 (audio cases run only under the
+`audio-loopback` profile's own PipeWire instance). Unit 4 (winmm)
+`5cace643` (test), `f8c66b9c` (mmsystem.h structs in `nt_types::abi`),
+`d170a581` (COM calls through typed vtables in `abi::audioclient`,
+`abi::mmdeviceapi`, `abi::ole`), `a90584d8` (the RIFF/WAVE parser walks
+an in-memory image through `Image`, rule 12), `2acbc4a1`, `73a892f0`
+(owners; `ptr::init`/`obj` gone). Units 5 to 7 (mmdevapi) `271f17e4`
+(m9_wasapi_fixed covers SetClientProperties and the format blob),
+`052bbfab`, `ec4962e5`, `8a645597`; object sizes and interface offsets
+asserted, D507/D512/D516 fault orders kept; `08608a1f` moves the session
+table to an owner and bounds `read_packet`'s view to a closure. Units 8
+and 9 (xaudio2_9) `160073ce`, `5aa4fd3b`, `774a13f2`; the objects keep
+their `HeapBlock` owners and atomic word accesses, the completion handler
+its deliberate leak. Nothing is left in group F.
+
 ### Surprises and questions
 - **COM `this` is program-supplied.** Every private COM object (125 consts) is reached through a `this` the program passes. dinput `split`, mmdevapi `object()` and xaudio2 `kind_of`/`voice_id`/`effect::id_of` also read `*p` and `p + ENGINE` from arbitrary program pointers to identify them. If `ComBox<T>` hands out `&T` from `this`, a Rust reference is formed over memory the program chose. Access needs to stay `GuestPtr<ComBox<T>>` projection reads, or validate first (D14).
 - **Interface pointers at fixed offsets inside objects are observable.** `dev` IMMEndpoint at +8, `service` IAudioClock2 at +8, `activate` IUnknown at +80 (D512 pointer inequality), engine IUnknown/Extension at +8/+16, effect IXAPOParameters at +8, dinput A at +8. `ComBox<T>` needs a `#[repr(C)]` header with several vtable pointers and a `container_of` step. Keep today's offsets, so the pointer differences the native runs compared stay as they are.
@@ -1999,7 +2028,10 @@ What is left: platform `audio.rs`'s own `Guid` value type and codec
 (audio); gdi keeps its font answers as `[u8; 128]`
 buffers. Noticed, not changed: user32 `controls.rs` `select` passes a
 `FreeBits` record to GDI_SELECT and never frees the bits it gets back,
-which may leak a DIB section's bits.
+which may leak a DIB section's bits. Checked (2026-12-05): no leak. GDI
+returns bits only when a memory DC deselects an already deleted bitmap,
+and every user32 caller passes a window or screen DC, which refuses a
+bitmap.
 
 ### Surprises and questions
 - **Same structure defined twice, guest and cng (`crates/`).** bcrypt's literal offsets that §C classed as abi belong to structs whose sizes are consts in cng:
@@ -2386,6 +2418,11 @@ reaches, keeps its literal slicing. `f41c1563` fixed a pre-existing
 defect on its own: sys `tty.rs` copied `termios` with its padding into
 bytes. What is left: unit 14 and the xaudio2 records of unit 16 (audio).
 
+**Done (2026-12-05): units 14 and 16's xaudio2 records.** 14 is §J 7
+(D709 `5d0c1239`, `2f48db7f` test, `76db9eaf`); 16's send, chain and
+master records are D715 `d26064a6`, `8168c9c9` (test), `35131a86`.
+Nothing is left in group I.
+
 ### Surprises and questions
 - **Ruling 8 corrections.** (1) user32's property list and HWND arrays are *written* by `crates/runtime/src/focus.rs` (`prop_op` LIST, `relation_op`) and *read* by user32 (`props.rs enum_props`, `lib.rs listed`), not the other way round. The HWND arrays are plain `[u64]` strides and need no struct; the property list needs `PropEntry`. (2) imm32's INPUTCONTEXT is not read by nt-layer: nt-layer builds the bytes (`input_context`), `runtime/src/imm.rs write_block` writes them and four sub-block `dwSize` headers into imm32's locked block, and imm32 and the program read them. (3) The APC record is confirmed: runtime `apc.rs` writes, ntdll `stubs.rs run_user_apcs` reads `[u64; 4]`, nt-abi checks 8-byte alignment.
 - **Defined twice, host and guest.** The audio records: runtime `audio.rs` writes every field at a literal offset, `crates/wasapi` reads them at its own literals; mmdevapi's const asserts compare sizes only, so a moved field passes ci until an audio case runs (and those need the user's go-ahead). The nine guest `call_e` wrappers each declare the window envelope as `[u64; 12]` / `[u64; 2]` with no shared type. The fail-closed stub hard-codes RawCall's offsets in instruction bytes.
@@ -2544,6 +2581,22 @@ The units are ordered by risk: host-tested foundations first, audio last. Units 
     - **Sites:** ~70.
     - **Coverage:** xaudio2 tests, runtime `dispatch/tests/xaudio2.rs`; `m9_xaudio2` (go-ahead).
     - **Split:** the effects and X3D can be two commits.
+
+**Done (2026-12-05): units 6 to 11** (1 to 5 in part 2's earlier
+batches, §I). 6 `e753bef1` (test), `dec6ac50`: `WaveFormatEx` and
+`WaveFormatExtensible` once, packed, in `nt_types::abi::mmreg`; wasapi,
+winmm and xaudio2 depend on nt-types (the question above), and the ADPCM
+form stays in xaudio2. sys `faudio/platform.rs` `float_format` builds a
+sixth copy for FAudio, not touched. 7 D709 `5d0c1239`, `2f48db7f` (test),
+`76db9eaf`. 8 `e90c54d9` (test), `76cda6e1` (`AudioClientProperties`,
+`AudioClientActivationParams`, `PropertyKey` in `nt_types::abi`;
+`wasapi::client::ClientState`). 9 `5cace643` (test), `f8c66b9c`. 10 and 11
+`8168c9c9` (tests), `9b39eb5c`, `a51fe0ad`, `4fc027d9`: the xaudio2.h,
+XAPO/effect and X3DAudio structures in `nt_types::abi::{xaudio2,
+x3daudio}` (rule 5 puts SDK structures there, not in crates/xaudio2 as
+unit 10's text said), `layout.rs` deleted, the X3DAudio handle still
+`[u8; 20]`. XAUDIO2_BUFFER's `pContext` at 36 is pinned only by
+m9_xaudio2's callbacks and the layout asserts. Nothing is left in group J.
 
 ### Surprises and questions
 - **Packing (main risk).**
