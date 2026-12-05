@@ -105,7 +105,7 @@ impl T {
     }
 
     fn iosb_at(&self, at: u64) -> (NtStatus, u64) {
-        (NtStatus(self.m.read_u32(at).unwrap()), self.m.read_u64(at + 8).unwrap())
+        (NtStatus(self.m.read_u32(at).unwrap()), self.m.read_pod(information(at)).unwrap())
     }
 
     fn take_job(fake: &Fake) -> AsyncJob {

@@ -90,9 +90,8 @@ impl T {
     }
 
     fn open_process(&mut self, pid: u64, access: u32) -> (NtStatus, Handle) {
-        self.m.write_u32(OA + oa::LENGTH as u64, oa::SIZE as u32).unwrap();
-        self.m.write_u64(OA + oa::OBJECT_NAME as u64, 0).unwrap();
-        self.m.write_u32(OA + oa::ATTRIBUTES as u64, 0).unwrap();
+        // No name: Length, ObjectName and Attributes (the root is already 0).
+        self.m.write_pod(GuestPtr::new(OA), &ObjectAttributes::new(0, 0)).unwrap();
         self.m.write_pod(GuestPtr::new(CID), &ClientId { unique_process: pid, unique_thread: 0 }).unwrap();
         self.m.write_u64(OUT, 0).unwrap();
         let st = self.call(RawCall::new(Sysno::NtOpenProcess, &[OUT, access as u64, OA, CID]));

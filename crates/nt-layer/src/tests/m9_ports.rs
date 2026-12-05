@@ -34,7 +34,8 @@ impl T {
         let oa = match name {
             Some((n, attributes)) => {
                 self.set_name(0, n);
-                self.m.write_u32(OA + oa::ATTRIBUTES as u64, attributes).unwrap();
+                let oa = GuestPtr::<ObjectAttributes>::new(OA);
+                self.m.write_pod(field!(oa, ObjectAttributes.attributes), &attributes).unwrap();
                 OA
             }
             None => 0,
@@ -70,7 +71,7 @@ impl T {
         self.m.write(P_KEY, &[0xEE; 0x30]).unwrap();
         let t = self.port_timeout(Some(0));
         let s = self.call(RawCall::new(Sysno::NtRemoveIoCompletion, &[port.0, P_KEY, P_CTX, P_IOSB, t]));
-        let iosb = (NtStatus(self.m.read_u32(P_IOSB).unwrap()), self.m.read_u64(P_IOSB + 8).unwrap());
+        let iosb = (NtStatus(self.m.read_u32(P_IOSB).unwrap()), self.m.read_pod(information(P_IOSB)).unwrap());
         (s, self.m.read_u64(P_KEY).unwrap(), self.m.read_u64(P_CTX).unwrap(), iosb)
     }
 
@@ -428,7 +429,10 @@ fn a_cached_asynchronous_read_completes_before_its_call_returns() {
     // Cached: done now, with the packet a pended read would post.
     assert_eq!(read(&mut t, e, 2, 4), NtStatus::SUCCESS);
     assert_eq!(t.m.read_vec(BUF, 4).unwrap(), b"2345");
-    assert_eq!((NtStatus(t.m.read_u32(IOSB).unwrap()), t.m.read_u64(IOSB + 8).unwrap()), (NtStatus::SUCCESS, 4));
+    assert_eq!(
+        (NtStatus(t.m.read_u32(IOSB).unwrap()), t.m.read_pod(information(IOSB)).unwrap()),
+        (NtStatus::SUCCESS, 4)
+    );
     let poll = t.port_timeout(Some(0));
     assert_eq!(t.call(RawCall::new(Sysno::NtWaitForSingleObject, &[e.0, 0, poll])), NtStatus(0), "its event is set");
     assert_eq!(t.port_remove(p), (NtStatus::SUCCESS, KEY, OVL, (NtStatus::SUCCESS, 4)));

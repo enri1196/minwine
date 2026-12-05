@@ -6,6 +6,7 @@
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::FileExt;
 
+use nt_types::abi::ClientId;
 use nt_types::memory::PAGE_READWRITE;
 use nt_types::section::{self as s, sec};
 use nt_types::sync::{event, mutant};
@@ -29,8 +30,7 @@ impl T {
         match name {
             Some(n) => self.set_name(0, n),
             None => {
-                self.m.write(OA, &[0; oa::SIZE]).unwrap();
-                self.m.write_u32(OA + oa::LENGTH as u64, oa::SIZE as u32).unwrap();
+                self.m.write_pod(GuestPtr::new(OA), &ObjectAttributes::new(0, 0)).unwrap();
             }
         }
         OA
@@ -455,7 +455,7 @@ fn an_inherited_port_is_one_port() {
     assert_eq!(p.call(RawCall::new(Sysno::NtRemoveIoCompletion, &rm)), NtStatus::SUCCESS);
     assert_eq!(p.m.read_u64(BUF).unwrap(), 0x1122_3344_5566_7788, "the key");
     assert_eq!(p.m.read_u64(BUF + 8).unwrap(), 0x99, "the context");
-    assert_eq!(p.m.read_u64(IOSB + 8).unwrap(), 0x42);
+    assert_eq!(p.m.read_pod(information(IOSB)).unwrap(), 0x42);
     // The parent closes its handle; the child's keeps the port open.
     assert_eq!(p.close(port), NtStatus::SUCCESS);
     assert_eq!(c.call_as(&CHILD, RawCall::new(Sysno::NtSetIoCompletion, &set)), NtStatus::SUCCESS);
@@ -598,12 +598,11 @@ fn roots_that_join_the_prefix_region_share_names_sections_and_ids() {
     let st = b.call_as(&b_ctx, RawCall::new(Sysno::NtOpenSection, &[OUT, s::MAP_READ as u64, oa]));
     assert_eq!(st, NtStatus::SUCCESS, "a section of another root");
     // And the other root's process, by id (D534).
-    a.m.write_u32(OA + oa::LENGTH as u64, oa::SIZE as u32).unwrap();
-    a.m.write_u64(OA + oa::OBJECT_NAME as u64, 0).unwrap();
-    a.m.write_u32(OA + oa::ATTRIBUTES as u64, 0).unwrap();
-    a.m.write_u64(BUF + 0xC000, 16).unwrap();
-    a.m.write_u64(BUF + 0xC008, 0).unwrap();
-    let (st, _) = a.out_handle(RawCall::new(Sysno::NtOpenProcess, &[OUT, 0x0010_1000, OA, BUF + 0xC000]));
+    // No name (the root is already 0), and the CLIENT_ID.
+    a.m.write_pod(GuestPtr::new(OA), &ObjectAttributes::new(0, 0)).unwrap();
+    const CID: u64 = BUF + 0xC000;
+    a.m.write_pod(GuestPtr::new(CID), &ClientId { unique_process: 16, unique_thread: 0 }).unwrap();
+    let (st, _) = a.out_handle(RawCall::new(Sysno::NtOpenProcess, &[OUT, 0x0010_1000, OA, CID]));
     assert_eq!(st, NtStatus::SUCCESS, "OpenProcess on another root");
     drop((a, b));
     let _ = std::fs::remove_dir_all(&run);

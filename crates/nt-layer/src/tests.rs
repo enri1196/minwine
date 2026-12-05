@@ -9,14 +9,21 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr, VecMemory};
+use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr, VecMemory, field};
 use nt_abi::{Limits, NtReply, NtRequest};
-use nt_types::abi::{FileStandardInformation, ProcessBasicInformation, SystemBasicInformation};
+use nt_types::abi::{
+    BuffPtr, FileStandardInformation, IoStatusBlock, ObjectAttributes, Plain, ProcessBasicInformation,
+    SystemBasicInformation, UnicodeString,
+};
 use nt_types::file::{access as acc, created, disposition as disp, options as opt};
-use nt_types::layout::object_attributes as oa;
 use nt_types::{Handle, NtStatus, RawCall, Sysno};
 
 use super::*;
+
+/// `IO_STATUS_BLOCK.Information` of the block at `at`.
+fn information(at: u64) -> GuestPtr<u64> {
+    field!(GuestPtr::<IoStatusBlock>::new(at), IoStatusBlock.information)
+}
 
 /// A cloneable in-memory sink for captured output.
 #[derive(Clone, Default)]
@@ -128,14 +135,14 @@ impl T {
 
     fn set_name(&self, root: u64, name: &str) {
         let units: Vec<u8> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
-        self.m.write_u32(OA + oa::LENGTH as u64, oa::SIZE as u32).unwrap();
-        self.m.write_u64(OA + oa::ROOT_DIRECTORY as u64, root).unwrap();
-        self.m.write_u64(OA + oa::OBJECT_NAME as u64, NAME).unwrap();
-        self.m.write_u32(OA + oa::ATTRIBUTES as u64, nt_types::file::OBJ_CASE_INSENSITIVE).unwrap();
-        self.m.write(NAME, &(units.len() as u16).to_le_bytes()).unwrap();
-        self.m.write(NAME + 2, &(units.len() as u16).to_le_bytes()).unwrap();
-        self.m.write_u64(NAME + 8, NAME + 16).unwrap();
-        self.m.write(NAME + 16, &units).unwrap();
+        let oa = ObjectAttributes::new(NAME, nt_types::file::OBJ_CASE_INSENSITIVE);
+        self.m.write_pod(GuestPtr::new(OA), &ObjectAttributes { root_directory: root, ..oa }).unwrap();
+        // The text right after the string.
+        let text = NAME + UnicodeString::SIZE as u64;
+        let n = units.len() as u16;
+        let us = UnicodeString { length: n, maximum_length: n, buffer: BuffPtr::new(text) };
+        self.m.write_pod(GuestPtr::new(NAME), &us).unwrap();
+        self.m.write(text, &units).unwrap();
     }
 
     /// `NtCreateFile` of `name` (relative to `root` when it is not NULL).
@@ -171,7 +178,7 @@ impl T {
     }
 
     fn info(&self) -> u64 {
-        self.m.read_u64(IOSB + 8).unwrap()
+        self.m.read_pod(information(IOSB)).unwrap()
     }
 
     /// The `T` an answer left at `BUF`.
@@ -542,7 +549,7 @@ fn create_option_and_access_checks() {
     };
     assert_eq!(t.call(bad(8, 0x80)), NtStatus::INVALID_PARAMETER);
     assert_eq!(t.call(bad(7, 0x8000_0000)), NtStatus::INVALID_PARAMETER);
-    t.m.write_u32(OA + oa::ATTRIBUTES as u64, 0x8000).unwrap();
+    t.m.write_pod(field!(GuestPtr::<ObjectAttributes>::new(OA), ObjectAttributes.attributes), &0x8000).unwrap();
     assert_eq!(t.call(bad(7, 0x80)), NtStatus::INVALID_PARAMETER);
 }
 
@@ -559,10 +566,11 @@ fn create_malicious_arguments() {
     assert_eq!(t.call(c(OUT, OA, 0)), NtStatus::ACCESS_VIOLATION);
     assert_eq!(t.call(c(OUT + 1, OA, IOSB)), NtStatus::DATATYPE_MISALIGNMENT);
     // A name buffer running past its mapping.
-    t.m.write_u64(NAME + 8, NAME + 0x1000 - 4).unwrap();
+    let buffer = field!(GuestPtr::<UnicodeString>::new(NAME), UnicodeString.buffer);
+    t.m.write_pod(buffer, &BuffPtr::new(NAME + 0x1000 - 4)).unwrap();
     assert_eq!(t.call(c(OUT, OA, IOSB)), NtStatus::ACCESS_VIOLATION);
     // No name at all.
-    t.m.write_u64(OA + oa::OBJECT_NAME as u64, 0).unwrap();
+    t.m.write_pod(field!(GuestPtr::<ObjectAttributes>::new(OA), ObjectAttributes.object_name), &0).unwrap();
     assert_eq!(t.call(c(OUT, OA, IOSB)), NtStatus::OBJECT_PATH_SYNTAX_BAD);
     // An unwritable handle output: the file is created, and the handle the
     // guest never received is closed again.

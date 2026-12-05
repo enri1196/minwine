@@ -10,9 +10,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use guest_mem::{GuestMemory, GuestMemoryExt, VecMemory};
+use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr, VecMemory, field};
 use nt_abi::Limits;
 use nt_layer::{CallCtx, NtLayer, Roots, Streams, SystemInfo, Vfs};
+use nt_types::abi::{BuffPtr, IoStatusBlock, ObjectAttributes, UnicodeString};
 use nt_types::{Handle, NtStatus, RawCall, Sysno};
 
 const ROLE: &str = "MINWINE_LOCKS_ROLE";
@@ -26,6 +27,11 @@ const NAME: u64 = 0x1_0480;
 const BUF: u64 = 0x2_0000;
 const RW: u64 = 0xC010_0000; // GENERIC_READ | GENERIC_WRITE | SYNCHRONIZE
 const SYNC: u64 = 0x20; // FILE_SYNCHRONOUS_IO_NONALERT
+
+/// `IO_STATUS_BLOCK.Information` of the block at `at`.
+fn information(at: u64) -> GuestPtr<u64> {
+    field!(GuestPtr::<IoStatusBlock>::new(at), IoStatusBlock.information)
+}
 
 struct Layer {
     nt: NtLayer,
@@ -57,13 +63,10 @@ impl Layer {
 
     fn open(&mut self, name: &str) -> Handle {
         let units: Vec<u8> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
-        self.m.write(OA, &[0u8; 48]).unwrap();
-        self.m.write_u32(OA, 48).unwrap();
-        self.m.write_u64(OA + 16, US).unwrap();
-        self.m.write_u32(OA + 24, 0x40).unwrap();
-        self.m.write(US, &(units.len() as u16).to_le_bytes()).unwrap();
-        self.m.write(US + 2, &(units.len() as u16).to_le_bytes()).unwrap();
-        self.m.write_u64(US + 8, NAME).unwrap();
+        self.m.write_pod(GuestPtr::new(OA), &ObjectAttributes::new(US, 0x40)).unwrap();
+        let n = units.len() as u16;
+        let us = UnicodeString { length: n, maximum_length: n, buffer: BuffPtr::new(NAME) };
+        self.m.write_pod(GuestPtr::new(US), &us).unwrap();
         self.m.write(NAME, &units).unwrap();
         let s = self.call(Sysno::NtCreateFile, &[OUT, RW, OA, IOSB, 0, 0x80, 7, 1, SYNC | 0x40, 0, 0]);
         assert_eq!(s, NtStatus::SUCCESS, "open {name}");
@@ -98,7 +101,7 @@ impl Layer {
     fn read(&mut self, h: Handle, off: u64, len: u64) -> (NtStatus, Vec<u8>) {
         self.m.write_u64(OUT + 16, off).unwrap();
         let s = self.call(Sysno::NtReadFile, &[h.0, 0, 0, 0, IOSB, BUF, len, OUT + 16, 0]);
-        let n = if s.is_error() { 0 } else { self.m.read_u64(IOSB + 8).unwrap() as usize };
+        let n = if s.is_error() { 0 } else { self.m.read_pod(information(IOSB)).unwrap() as usize };
         (s, self.m.read_vec(BUF, n).unwrap())
     }
 

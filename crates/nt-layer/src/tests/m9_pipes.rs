@@ -141,11 +141,11 @@ impl T {
 
     pub(super) fn mark_iosb(&self) {
         self.m.write_u32(IOSB, 0x1234).unwrap();
-        self.m.write_u64(IOSB + 8, 0x5678).unwrap();
+        self.m.write_pod(information(IOSB), &0x5678).unwrap();
     }
 
     fn iosb_untouched(&self) -> bool {
-        self.m.read_u32(IOSB).unwrap() == 0x1234 && self.m.read_u64(IOSB + 8).unwrap() == 0x5678
+        self.m.read_u32(IOSB).unwrap() == 0x1234 && self.m.read_pod(information(IOSB)).unwrap() == 0x5678
     }
 }
 

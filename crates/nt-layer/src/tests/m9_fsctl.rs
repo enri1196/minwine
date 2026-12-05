@@ -29,7 +29,7 @@ impl T {
         self.m.write(IN, input).unwrap();
         let input_ptr = if input.is_empty() { 0 } else { IN };
         self.m.write_u64(IOSB, u64::MAX).unwrap();
-        self.m.write_u64(IOSB + 8, u64::MAX).unwrap();
+        self.m.write_pod(information(IOSB), &u64::MAX).unwrap();
         self.call(RawCall::new(
             Sysno::NtFsControlFile,
             &[

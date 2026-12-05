@@ -11,9 +11,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use guest_mem::{GuestMemory, GuestMemoryExt, VecMemory};
+use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr, VecMemory, field};
 use nt_abi::Limits;
 use nt_layer::{CallCtx, NtLayer, Roots, Streams, SystemInfo, Vfs};
+use nt_types::abi::{BuffPtr, IoStatusBlock, ObjectAttributes, UnicodeString};
 use nt_types::{Handle, NtStatus, RawCall, Sysno};
 
 const ROLE: &str = "MINWINE_NPIPE_ROLE";
@@ -31,6 +32,11 @@ const BIG: u64 = 0x1000_0000;
 const BIG_LEN: usize = 24 << 20;
 const RW: u64 = 0xC010_0000; // GENERIC_READ | GENERIC_WRITE | SYNCHRONIZE
 const SYNC: u64 = 0x20; // FILE_SYNCHRONOUS_IO_NONALERT
+
+/// `IO_STATUS_BLOCK.Information` of the block at `at`.
+fn information(at: u64) -> GuestPtr<u64> {
+    field!(GuestPtr::<IoStatusBlock>::new(at), IoStatusBlock.information)
+}
 
 struct Layer {
     nt: NtLayer,
@@ -63,13 +69,10 @@ impl Layer {
 
     fn name(&self, name: &str) {
         let units: Vec<u8> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
-        self.m.write(OA, &[0u8; 48]).unwrap();
-        self.m.write_u32(OA, 48).unwrap();
-        self.m.write_u64(OA + 16, US).unwrap();
-        self.m.write_u32(OA + 24, 0x40).unwrap();
-        self.m.write(US, &(units.len() as u16).to_le_bytes()).unwrap();
-        self.m.write(US + 2, &(units.len() as u16).to_le_bytes()).unwrap();
-        self.m.write_u64(US + 8, NAME).unwrap();
+        self.m.write_pod(GuestPtr::new(OA), &ObjectAttributes::new(US, 0x40)).unwrap();
+        let n = units.len() as u16;
+        let us = UnicodeString { length: n, maximum_length: n, buffer: BuffPtr::new(NAME) };
+        self.m.write_pod(GuestPtr::new(US), &us).unwrap();
         self.m.write(NAME, &units).unwrap();
     }
 
@@ -95,13 +98,13 @@ impl Layer {
     fn write_big(&mut self, h: Handle, data: &[u8]) -> (NtStatus, u64) {
         self.m.write(BIG, data).unwrap();
         let s = self.call(Sysno::NtWriteFile, &[h.0, 0, 0, 0, IOSB, BIG, data.len() as u64, 0, 0]);
-        (s, self.m.read_u64(IOSB + 8).unwrap())
+        (s, self.m.read_pod(information(IOSB)).unwrap())
     }
 
     /// A read of at most `len` bytes into the large region.
     fn read_big(&mut self, h: Handle, len: usize) -> (NtStatus, Vec<u8>) {
         let s = self.call(Sysno::NtReadFile, &[h.0, 0, 0, 0, IOSB, BIG, len as u64, 0, 0]);
-        let n = if s.is_error() { 0 } else { self.m.read_u64(IOSB + 8).unwrap() as usize };
+        let n = if s.is_error() { 0 } else { self.m.read_pod(information(IOSB)).unwrap() as usize };
         (s, self.m.read_vec(BIG, n).unwrap())
     }
 
@@ -118,7 +121,7 @@ impl Layer {
 
     fn read(&mut self, h: Handle) -> (NtStatus, Vec<u8>) {
         let s = self.call(Sysno::NtReadFile, &[h.0, 0, 0, 0, IOSB, BUF, 64, 0, 0]);
-        let n = if s == NtStatus::SUCCESS { self.m.read_u64(IOSB + 8).unwrap() as usize } else { 0 };
+        let n = if s == NtStatus::SUCCESS { self.m.read_pod(information(IOSB)).unwrap() as usize } else { 0 };
         (s, self.m.read_vec(BUF, n).unwrap())
     }
 }
@@ -227,7 +230,7 @@ fn a_crashed_server_leaves_no_instance_behind() {
     assert_eq!(s, NtStatus::OBJECT_NAME_NOT_FOUND, "a stale socket file is no instance");
     let (s, _) = l.server(r"\??\pipe\minwine-npipe-crash");
     assert_eq!(s, NtStatus::SUCCESS);
-    assert_eq!(l.m.read_u64(IOSB + 8).unwrap(), 2, "FILE_CREATED: the first instance again");
+    assert_eq!(l.m.read_pod(information(IOSB)).unwrap(), 2, "FILE_CREATED: the first instance again");
     let (s, _) = l.client(r"\??\pipe\minwine-npipe-crash");
     assert_eq!(s, NtStatus::SUCCESS);
     let _ = std::fs::remove_dir_all(&prefix);

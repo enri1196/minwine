@@ -51,7 +51,7 @@ impl T {
         fill: usize,
     ) -> NtStatus {
         self.m.write_u64(IOSB, u64::MAX).unwrap();
-        self.m.write_u64(IOSB + 8, 0x7777).unwrap();
+        self.m.write_pod(information(IOSB), &0x7777).unwrap();
         if output != 0 && fill > 0 {
             self.m.write(output, &vec![PAT; fill]).unwrap();
         }
@@ -67,11 +67,11 @@ impl T {
     }
 
     fn cng_iosb_untouched(&self) -> bool {
-        self.m.read_u64(IOSB).unwrap() == u64::MAX && self.m.read_u64(IOSB + 8).unwrap() == 0x7777
+        self.m.read_u64(IOSB).unwrap() == u64::MAX && self.m.read_pod(information(IOSB)).unwrap() == 0x7777
     }
 
     fn iosb_pair(&self) -> (NtStatus, u64) {
-        (NtStatus(self.m.read_u32(IOSB).unwrap()), self.m.read_u64(IOSB + 8).unwrap())
+        (NtStatus(self.m.read_u32(IOSB).unwrap()), self.m.read_pod(information(IOSB)).unwrap())
     }
 
     fn big(&self) {

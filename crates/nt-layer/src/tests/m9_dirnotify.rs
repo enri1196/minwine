@@ -70,7 +70,7 @@ impl T {
     }
 
     fn block(&self) -> (NtStatus, u64) {
-        (NtStatus(self.m.read_u32(IOSB).unwrap()), self.m.read_u64(IOSB + 8).unwrap())
+        (NtStatus(self.m.read_u32(IOSB).unwrap()), self.m.read_pod(information(IOSB)).unwrap())
     }
 
     /// Wait (at most 5 s) until the pending job has an outcome, the way the

@@ -202,7 +202,7 @@ fn raw_allocation(rel: &str, code: &str) -> Option<String> {
 
 /// D688 rule 13: the files where a computed-address access is an error. A
 /// file joins when its area's unit removes its last one.
-const COMPUTED_ADDRESS_DENIED: [&str; 223] = [
+const COMPUTED_ADDRESS_DENIED: [&str; 231] = [
     // Unit U1: the public `lconv` through `GuestPtr<Lconv>`.
     "guest-dlls/guest-common/src/locale.rs",
     // §D unit 1: ntdll strings and conversions through `GuestPtr`/`GuestSlice`.
@@ -529,6 +529,17 @@ const COMPUTED_ADDRESS_DENIED: [&str; 223] = [
     "crates/nt-layer/src/tokens.rs",
     "crates/nt-layer/src/waits.rs",
     "guest-dlls/kernelbase/src/mapping.rs",
+    // Part 2's §H unit 13: nt-layer's tests read and write
+    // `IO_STATUS_BLOCK`, `OBJECT_ATTRIBUTES`, `UNICODE_STRING`, `CLIENT_ID`
+    // and the information classes through `read_pod`/`write_pod`/`field!`.
+    "crates/nt-layer/src/tests/m9_cng.rs",
+    "crates/nt-layer/src/tests/m9_dirnotify.rs",
+    "crates/nt-layer/src/tests/m9_io.rs",
+    "crates/nt-layer/src/tests/m9_named_pipes.rs",
+    "crates/nt-layer/src/tests/m9_ports.rs",
+    "crates/nt-layer/src/tests/m9_registry.rs",
+    "crates/nt-layer/src/tests/sections.rs",
+    "crates/nt-layer/tests/named_prefix.rs",
 ];
 
 /// The accessors of D688 rule 13 (guest-common's `ptr.rs`, guest-mem's

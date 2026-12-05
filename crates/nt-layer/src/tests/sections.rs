@@ -24,7 +24,9 @@ impl T {
     /// OBJECT_ATTRIBUTES at OA naming `name`, with `attributes`.
     fn sec_name(&self, name: &str, attributes: u32) -> u64 {
         self.set_name(0, name);
-        self.m.write_u32(OA + oa::ATTRIBUTES as u64, attributes).unwrap();
+        self.m
+            .write_pod(field!(GuestPtr::<ObjectAttributes>::new(OA), ObjectAttributes.attributes), &attributes)
+            .unwrap();
         OA
     }
 
@@ -368,8 +370,7 @@ fn named_sections_share_the_namespace() {
     }
     let oa = t.sec_name(r"\BaseNamedObjects\none", 0);
     assert_eq!(t.open_section(s::MAP_READ, oa).0, NtStatus::OBJECT_NAME_NOT_FOUND);
-    t.m.write(OA, &[0; oa::SIZE]).unwrap();
-    t.m.write_u32(OA + oa::LENGTH as u64, oa::SIZE as u32).unwrap();
+    t.m.write_pod(GuestPtr::new(OA), &ObjectAttributes::new(0, 0)).unwrap();
     assert_eq!(t.open_section(s::MAP_READ, OA).0, NtStatus::OBJECT_PATH_SYNTAX_BAD, "open needs a name");
     // The name goes with the last handle, though a core is still held.
     let held = t.core_of(a);

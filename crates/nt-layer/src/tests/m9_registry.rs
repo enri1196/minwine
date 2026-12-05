@@ -4,12 +4,13 @@
 
 use std::path::PathBuf;
 
-use guest_mem::{GuestMemory, GuestMemoryExt, VecMemory};
+use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr, VecMemory, field};
 use nt_abi::Limits;
-use nt_types::layout::object_attributes as oa;
+use nt_types::abi::{BuffPtr, KeyValueEntry, ObjectAttributes, UnicodeString};
 use nt_types::registry::{access as ka, key_class as kc, notify as nf, options as ko, value_class as vc};
 use nt_types::{Handle, NtStatus, RawCall, Sysno};
 
+use super::information;
 use crate::pending::{CopyFault, CopyOut};
 use crate::{CallCtx, NtLayer, Roots, Streams, SystemInfo, Vfs};
 
@@ -94,19 +95,15 @@ impl R {
     /// A `UNICODE_STRING` at `at` (its text 16 bytes after).
     fn ustr(&self, at: u64, units: &[u16]) {
         let bytes: Vec<u8> = units.iter().flat_map(|c| c.to_le_bytes()).collect();
-        self.m.write(at, &(bytes.len() as u16).to_le_bytes()).unwrap();
-        self.m.write(at + 2, &(bytes.len() as u16).to_le_bytes()).unwrap();
-        self.m.write_u64(at + 8, at + 16).unwrap();
-        self.m.write(at + 16, &bytes).unwrap();
+        let text = GuestPtr::<UnicodeString>::new(at).add(1).addr();
+        let n = bytes.len() as u16;
+        let us = UnicodeString { length: n, maximum_length: n, buffer: BuffPtr::new(text) };
+        self.m.write_pod(GuestPtr::new(at), &us).unwrap();
+        self.m.write(text, &bytes).unwrap();
     }
 
     fn oa(&self, root: Handle, name: &str) {
-        self.m.write(OA, &[0u8; 48]).unwrap();
-        self.m.write_u32(OA + oa::LENGTH as u64, oa::SIZE as u32).unwrap();
-        self.m.write_u64(OA + oa::ROOT_DIRECTORY as u64, root.0).unwrap();
-        self.m.write_u64(OA + oa::OBJECT_NAME as u64, NAME).unwrap();
-        self.m.write_u32(OA + oa::ATTRIBUTES as u64, 0x40).unwrap();
-        self.ustr(NAME, &u(name));
+        self.oa_at(OA, NAME, root, name);
     }
 
     fn create(&mut self, root: Handle, name: &str, access: u32, options: u32) -> (NtStatus, Handle, u32) {
@@ -222,16 +219,16 @@ fn names_paths_and_argument_errors() {
     // OBJECT_ATTRIBUTES errors.
     assert_eq!(r.call(Sysno::NtCreateKey, &[OUT, ka::ALL as u64, 0, 0, 0, 0, 0]), NtStatus::ACCESS_VIOLATION);
     r.oa(Handle::NULL, "x");
-    r.m.write_u64(OA + oa::OBJECT_NAME as u64, 0).unwrap();
+    r.m.write_pod(field!(GuestPtr::<ObjectAttributes>::new(OA), ObjectAttributes.object_name), &0).unwrap();
     assert_eq!(r.call(Sysno::NtOpenKey, &[OUT, ka::READ as u64, OA]), NtStatus::ACCESS_VIOLATION);
     r.oa(k, "x");
     r.m.write(NAME, &3u16.to_le_bytes()).unwrap();
     assert_eq!(r.call(Sysno::NtOpenKey, &[OUT, ka::READ as u64, OA]), NtStatus::OBJECT_NAME_INVALID);
     r.oa(k, "x");
-    r.m.write_u32(OA + oa::LENGTH as u64, 0).unwrap();
+    r.m.write_pod(field!(GuestPtr::<ObjectAttributes>::new(OA), ObjectAttributes.length), &0).unwrap();
     assert_eq!(r.call(Sysno::NtOpenKey, &[OUT, ka::READ as u64, OA]), NtStatus::INVALID_PARAMETER);
     r.oa(k, "a");
-    r.m.write_u32(OA + oa::ATTRIBUTES as u64, 0x8000_0040).unwrap();
+    r.m.write_pod(field!(GuestPtr::<ObjectAttributes>::new(OA), ObjectAttributes.attributes), &0x8000_0040).unwrap();
     assert_eq!(r.call(Sysno::NtOpenKey, &[OUT, ka::READ as u64, OA]), NtStatus::INVALID_PARAMETER);
     r.oa(Handle(0x1234), "a");
     assert_eq!(r.call(Sysno::NtOpenKey, &[OUT, ka::READ as u64, OA]), NtStatus::INVALID_HANDLE);
@@ -317,18 +314,21 @@ fn values_and_information_classes() {
     // NtQueryMultipleValueKey: packed, the entries written (r3).
     r.set(k, "m1", 1, &sz("one"));
     r.set(k, "m2", 4, &2u32.to_le_bytes());
-    let entries = BUF + 0x1000;
+    let entries = GuestPtr::<KeyValueEntry>::new(BUF + 0x1000);
     r.ustr(VNAME, &u("m1"));
     r.ustr(VNAME + 0x100, &u("m2"));
-    r.m.write_u64(entries, VNAME).unwrap();
-    r.m.write_u64(entries + 24, VNAME + 0x100).unwrap();
+    r.m.write_pod(field!(entries, KeyValueEntry.value_name), &VNAME).unwrap();
+    r.m.write_pod(field!(entries.add(1), KeyValueEntry.value_name), &(VNAME + 0x100)).unwrap();
     r.m.write_u32(RLEN, 64).unwrap();
-    assert_eq!(r.call(Sysno::NtQueryMultipleValueKey, &[k.0, entries, 2, BUF, RLEN, DISP]), NtStatus::SUCCESS);
+    let c = [k.0, entries.addr(), 2, BUF, RLEN, DISP];
+    assert_eq!(r.call(Sysno::NtQueryMultipleValueKey, &c), NtStatus::SUCCESS);
     assert_eq!((r.m.read_u32(RLEN).unwrap(), r.m.read_u32(DISP).unwrap()), (12, 12));
-    assert_eq!(r.m.read_vec(entries + 8, 12).unwrap(), [8, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]);
-    assert_eq!(r.m.read_vec(entries + 32, 12).unwrap(), [4, 0, 0, 0, 8, 0, 0, 0, 4, 0, 0, 0]);
+    let e = r.m.read_pod(entries).unwrap();
+    assert_eq!((e.data_length, e.data_offset, e.type_), (8, 0, 1));
+    let e = r.m.read_pod(entries.add(1)).unwrap();
+    assert_eq!((e.data_length, e.data_offset, e.type_), (4, 8, 4));
     r.m.write_u32(RLEN, 4).unwrap();
-    assert_eq!(r.call(Sysno::NtQueryMultipleValueKey, &[k.0, entries, 2, BUF, RLEN, DISP]), NtStatus::BUFFER_OVERFLOW);
+    assert_eq!(r.call(Sysno::NtQueryMultipleValueKey, &c), NtStatus::BUFFER_OVERFLOW);
 }
 
 #[test]
@@ -464,7 +464,7 @@ fn notification_requests_complete_queue_and_clean_up() {
         r.m.write(IOSB, &[0xCC; 16]).unwrap();
         r.call(Sysno::NtNotifyChangeKey, &[h.0, 0, 0, 0, IOSB, filter as u64, tree as u64, 0, 0, 1])
     };
-    let iosb = |r: &R| (r.m.read_u32(IOSB).unwrap(), r.m.read_u64(IOSB + 8).unwrap());
+    let iosb = |r: &R| (r.m.read_u32(IOSB).unwrap(), r.m.read_pod(information(IOSB)).unwrap());
     // Pending: STATUS_PENDING in the IOSB, information 0 (r3).
     assert_eq!(arm(&mut r, k, nf::LAST_SET, false), NtStatus::PENDING);
     assert_eq!(iosb(&r), (NtStatus::PENDING.0, 0));
@@ -577,11 +577,8 @@ fn security_descriptors() {
 impl R {
     /// An `OBJECT_ATTRIBUTES` at `at`, its name at `name_at`.
     fn oa_at(&self, at: u64, name_at: u64, root: Handle, name: &str) {
-        self.m.write(at, &[0u8; 48]).unwrap();
-        self.m.write_u32(at + oa::LENGTH as u64, oa::SIZE as u32).unwrap();
-        self.m.write_u64(at + oa::ROOT_DIRECTORY as u64, root.0).unwrap();
-        self.m.write_u64(at + oa::OBJECT_NAME as u64, name_at).unwrap();
-        self.m.write_u32(at + oa::ATTRIBUTES as u64, 0x40).unwrap();
+        let oa = ObjectAttributes { root_directory: root.0, ..ObjectAttributes::new(name_at, 0x40) };
+        self.m.write_pod(GuestPtr::new(at), &oa).unwrap();
         self.ustr(name_at, &u(name));
     }
 

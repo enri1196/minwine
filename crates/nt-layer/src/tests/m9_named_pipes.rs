@@ -65,7 +65,7 @@ impl T {
 
     /// A read whose data comes back with a warning status too.
     pub(super) fn read_any(&mut self, h: Handle, len: u64) -> (NtStatus, Vec<u8>) {
-        self.m.write_u64(IOSB + 8, 0).unwrap();
+        self.m.write_pod(information(IOSB), &0).unwrap();
         let s = self.call(RawCall::new(Sysno::NtReadFile, &[h.0, 0, 0, 0, IOSB, BUF, len, 0, 0]));
         let n = if s.is_error() { 0 } else { self.info() as usize };
         (s, self.m.read_vec(BUF, n).unwrap())

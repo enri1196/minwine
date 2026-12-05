@@ -6,7 +6,9 @@
 use std::io::{Read, Write};
 use std::os::fd::AsFd;
 
-use nt_types::abi::{ConsoleScreenBufferInfoEx, Coord, FileFsDeviceInformation, Plain, SmallRect, UnicodeString};
+use nt_types::abi::{
+    ConsoleCursorInfo, ConsoleScreenBufferInfoEx, Coord, FileFsDeviceInformation, Plain, SmallRect, UnicodeString,
+};
 use nt_types::console::{self as con, op};
 use nt_types::file::{device, fs_class, info_class as ic};
 
@@ -480,13 +482,14 @@ fn the_screen_buffer_is_the_terminals_size_and_the_record_takes_changes() {
     assert_eq!(t.con_u32(STD_OUTPUT, op::GET_LARGEST_WINDOW, &[]), Ok(80 | 25 << 16));
     // `size-cursor-info`.
     assert_eq!(t.con(STD_OUTPUT, op::GET_CURSOR_INFO, &[], 8), NtStatus::SUCCESS);
-    assert_eq!((t.m.read_u32(OUTB).unwrap(), t.m.read_u32(OUTB + 4).unwrap()), (25, 1));
-    let info = |size: u32, visible: u32| [size.to_le_bytes(), visible.to_le_bytes()].concat();
+    let cursor = |t: &T| t.m.read_pod(GuestPtr::<ConsoleCursorInfo>::new(OUTB)).unwrap();
+    assert_eq!((cursor(&t).size, cursor(&t).visible), (25, 1));
+    let info = |size: u32, visible: u32| guest_mem::to_bytes(&ConsoleCursorInfo { size, visible });
     assert_eq!(t.con(STD_OUTPUT, op::SET_CURSOR_INFO, &info(50, 0), 0), NtStatus::SUCCESS);
     assert_eq!(t.con(STD_OUTPUT, op::SET_CURSOR_INFO, &info(0, 1), 0), NtStatus::INVALID_PARAMETER);
     assert_eq!(t.con(STD_OUTPUT, op::SET_CURSOR_INFO, &info(101, 1), 0), NtStatus::INVALID_PARAMETER);
     assert_eq!(t.con(STD_OUTPUT, op::GET_CURSOR_INFO, &[], 8), NtStatus::SUCCESS);
-    assert_eq!((t.m.read_u32(OUTB).unwrap(), t.m.read_u32(OUTB + 4).unwrap()), (50, 0));
+    assert_eq!((cursor(&t).size, cursor(&t).visible), (50, 0));
     // `size-set-cursor-*`: inside the buffer, or 87.
     for (x, y, ok) in [(5, 5, true), (79, 24, true), (80, 0, false), (0, 25, false), (-1, 0, false), (0, 1000, false)] {
         let want = if ok { NtStatus::SUCCESS } else { NtStatus::INVALID_PARAMETER };

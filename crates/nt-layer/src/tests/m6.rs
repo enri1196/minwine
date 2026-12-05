@@ -40,14 +40,15 @@ impl T {
     /// OBJECT_ATTRIBUTES at OA naming `name`, with `attributes`.
     fn named(&self, name: &str, attributes: u32) -> u64 {
         self.set_name(0, name);
-        self.m.write_u32(OA + oa::ATTRIBUTES as u64, attributes).unwrap();
+        self.m
+            .write_pod(field!(GuestPtr::<ObjectAttributes>::new(OA), ObjectAttributes.attributes), &attributes)
+            .unwrap();
         OA
     }
 
     /// OBJECT_ATTRIBUTES at OA without a name.
     fn unnamed(&self) -> u64 {
-        self.m.write(OA, &[0; oa::SIZE]).unwrap();
-        self.m.write_u32(OA + oa::LENGTH as u64, oa::SIZE as u32).unwrap();
+        self.m.write_pod(GuestPtr::new(OA), &ObjectAttributes::new(0, 0)).unwrap();
         OA
     }
 
