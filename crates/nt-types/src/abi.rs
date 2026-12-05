@@ -123,7 +123,7 @@ pub use uxtheme::{BpAnimationParams, BpPaintParams};
 pub use win32::{
     ByHandleFileInformation, ClientId, Copyfile2ChunkFinished, Copyfile2ChunkStarted, Copyfile2ExtendedParameters,
     Copyfile2Message, Copyfile2StreamFinished, Copyfile2StreamStarted, CpInfo, CpInfoExA, CpInfoExW,
-    Createfile2ExtendedParameters, DynamicTimeZoneInformation, ExceptionPointers, FileTime, Guid,
+    Createfile2ExtendedParameters, DynamicTimeZoneInformation, ExceptionPointers, FileMuiInfo, FileTime, Guid,
     MemoryBasicInformation, MemoryStatus, MemoryStatusEx, OsVersionInfoExA, Overlapped, ProcessInformation,
     ProcessorNumber, SecurityAttributes, StartupInfoExW, StartupInfoW, SystemBasicInformation, SystemInfo,
     SystemProcessorInformation, SystemTime, ThreadBasicInformation, TimeZoneInformation, Win32FileAttributeData,

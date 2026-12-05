@@ -814,6 +814,34 @@ crate::abi_struct! {
     }
 }
 
+crate::abi_struct! {
+    #[layout(size = 80, no_padding)]
+    /// `FILEMUIINFO` (`winnls.h`): the fixed part, then `abBuffer`, where
+    /// the variable data starts (the program's buffer goes on past 80).
+    /// Today: rtl `mui.rs`'s former `INFO_SIZE` 80, `INFO_BUFFER` 72 and
+    /// `info` offsets (`dwFileType` 8 to `dwTypeNameMUIOffset` 68).
+    /// `GetFileMUIInfo` writes only the fields its flags ask for, each on
+    /// its own (D688 rule 10's partial writes): never written whole.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FileMuiInfo {
+        pub size: u32 = 0,
+        pub version: u32 = 4,
+        pub file_type: u32 = 8,
+        pub checksum: [u8; 16] = 12,
+        pub service_checksum: [u8; 16] = 28,
+        pub language_name_offset: u32 = 44,
+        pub type_id_main_size: u32 = 48,
+        pub type_id_main_offset: u32 = 52,
+        pub type_name_main_offset: u32 = 56,
+        pub type_id_mui_size: u32 = 60,
+        pub type_id_mui_offset: u32 = 64,
+        pub type_name_mui_offset: u32 = 68,
+        /// `abBuffer[8]`.
+        pub buffer: [u8; 8] = 72,
+    }
+}
+
 // The layouts minwine already names in `nt_types`.
 const _: () = {
     use core::mem::{offset_of, size_of};

@@ -19,7 +19,8 @@ use crate::base::{self, err};
 use crate::file_version::{read_whole, resource_file};
 use crate::imports;
 use crate::imports::HeapBlock;
-use guest_common::ptr::{self, addr_of, read_u16, read_u32, write_u16, write_u32};
+use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, read_u32, write_u16, write_u32};
+use nt_types::abi::FileMuiInfo;
 
 const NO_MORE_FILES: u32 = 18;
 const INVALID_DATA: u32 = 13;
@@ -92,14 +93,13 @@ pub extern "system" fn GetFileMUIInfo(flags: u32, path: u64, info: u64, pcb: u64
     };
     let cap = if info == 0 { 0 } else { read_u32(pcb) };
     let r = mui::file_info(what, flags, info != 0, cap);
+    // Each write at its `FILEMUIINFO` field's offset, or in the buffer
+    // from `abBuffer` on (rtl computes both from `FileMuiInfo`).
+    let out = GuestPtr::<FileMuiInfo>::new(info).cast::<u8>();
     for w in r.writes() {
         match w {
-            Write::U32(at, v) => write_u32(info + u64::from(at), v),
-            Write::Bytes(at, d) => {
-                for (i, &b) in d.iter().enumerate() {
-                    ptr::write_u8(info + u64::from(at) + i as u64, b);
-                }
-            }
+            Write::U32(at, v) => out.add(at as usize).cast::<u32>().write(v),
+            Write::Bytes(at, d) => ptr::write_bytes(out.add(at as usize), d),
         }
     }
     write_u32(pcb, r.size);
