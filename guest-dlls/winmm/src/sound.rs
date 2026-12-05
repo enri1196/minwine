@@ -11,12 +11,14 @@
 
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
+use guest_common::field;
 use mm::mme::{MAPPER, WAVEHDR_SIZE};
 use mm::sound::{self as s, Admit, Bad, Plan, Slot, Source};
 use mm::wave::{self as w, Format, Refusal};
+use nt_types::abi::WaveHdr;
 
 use crate::imports::{self as k, HeapBlock};
-use crate::ptr::{self, read_u16, read_u32, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, read_u16};
 use crate::{base, f, wave};
 
 const HKEY_CURRENT_USER: u64 = 0xFFFF_FFFF_8000_0001;
@@ -153,16 +155,20 @@ fn play(data: u64, len: u32, fmt: &Format, looped: bool) -> bool {
         return false;
     };
     let hdr = header.addr();
-    write_u64(hdr + w::HDR_DATA, data);
-    write_u32(hdr + w::HDR_LENGTH, len);
-    if looped {
+    let p = GuestPtr::<WaveHdr>::new(hdr);
+    // The block is this call's own, zeroed, and no one reads it before the
+    // prepare.
+    p.write(WaveHdr {
+        data,
+        buffer_length: len,
         // Until stopped (D514 item 3: max(dwLoops, 1) passes).
-        write_u32(hdr + w::HDR_FLAGS, w::WHDR_BEGINLOOP | w::WHDR_ENDLOOP);
-        write_u32(hdr + w::HDR_LOOPS, u32::MAX);
-    }
+        flags: if looped { w::WHDR_BEGINLOOP | w::WHDR_ENDLOOP } else { 0 },
+        loops: if looped { u32::MAX } else { 0 },
+        ..WaveHdr::default()
+    });
     let queued = wave::prepare(h, hdr, WAVEHDR_SIZE) == 0 && wave::write(h, hdr, WAVEHDR_SIZE) == 0;
     let handles = [wave_event, stop_event];
-    while queued && read_u32(hdr + w::HDR_FLAGS) & w::WHDR_DONE == 0 {
+    while queued && field!(p, WaveHdr.flags).read() & w::WHDR_DONE == 0 {
         let r = k::WaitForMultipleObjects(2, handles.as_ptr() as u64, 0, INFINITE);
         if r != 0 {
             // The stop event (or a failed wait): every header back now.

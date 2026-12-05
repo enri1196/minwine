@@ -13,6 +13,7 @@
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use guest_common::field;
 use mm::code::{
     MMSYSERR_BADDEVICEID, MMSYSERR_INVALHANDLE, MMSYSERR_INVALPARAM, MMSYSERR_NODRIVER, MMSYSERR_NOERROR,
     MMSYSERR_NOMEM, MMSYSERR_NOTSUPPORTED, WAVERR_BADFORMAT, WAVERR_STILLPLAYING, WAVERR_UNPREPARED,
@@ -20,12 +21,13 @@ use mm::code::{
 use mm::mme::{self as m, Device, MAPPER, WAVEHDR_SIZE};
 use mm::text::Family;
 use mm::wave::{self as w, Callback, Delivery, Format, Headers, Message, Queue, Refusal, Sink, Target, Text};
+use nt_types::abi::{MmTime, WaveHdr};
 use wasapi::guid as g;
 use wasapi::hr;
 
 use crate::com::{self, Endpoint, ID_UNITS};
 use crate::imports::{self as k, HeapBlock};
-use crate::ptr::{self, call1, call2, call3, call4, call5, call9, read_u32, read_u64, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, call1, call2, call3, call4, call5, call9, write_u32, write_u64};
 use crate::{base, f, mme, worker};
 
 const MAX_DEVICES: usize = 32;
@@ -132,27 +134,34 @@ pub fn any_stream() -> bool {
 
 // ------------------------------------------------------------ headers in guest memory
 
-/// The program's `WAVEHDR`s.
+/// The program's `WAVEHDR`s, each field read and written on its own as
+/// the queue asks: `reserved` is winmm's queue link (D514 item 1), and
+/// nothing else of the header is written.
 struct Mem;
+
+/// The program's header at `h`.
+fn hdr(h: u64) -> GuestPtr<WaveHdr> {
+    GuestPtr::new(h)
+}
 
 impl Headers for Mem {
     fn flags(&self, h: u64) -> u32 {
-        read_u32(h + w::HDR_FLAGS)
+        field!(hdr(h), WaveHdr.flags).read()
     }
     fn set_flags(&mut self, h: u64, f: u32) {
-        write_u32(h + w::HDR_FLAGS, f);
+        field!(hdr(h), WaveHdr.flags).write(f);
     }
     fn length(&self, h: u64) -> u32 {
-        read_u32(h + w::HDR_LENGTH)
+        field!(hdr(h), WaveHdr.buffer_length).read()
     }
     fn loops(&self, h: u64) -> u32 {
-        read_u32(h + w::HDR_LOOPS)
+        field!(hdr(h), WaveHdr.loops).read()
     }
     fn link(&self, h: u64) -> u64 {
-        read_u64(h + w::HDR_RESERVED)
+        field!(hdr(h), WaveHdr.reserved).read()
     }
     fn set_link(&mut self, h: u64, next: u64) {
-        write_u64(h + w::HDR_RESERVED, next);
+        field!(hdr(h), WaveHdr.reserved).write(next);
     }
 }
 
@@ -163,7 +172,7 @@ struct Buffer {
 
 impl Sink for Buffer {
     fn copy(&mut self, at: u32, h: u64, from: u32, n: u32) {
-        let data = read_u64(h + w::HDR_DATA);
+        let data = field!(hdr(h), WaveHdr.data).read();
         let dst = self.base + u64::from(at);
         if data == 0 {
             ptr::fill(dst, u64::from(n), 0);
@@ -594,7 +603,8 @@ pub fn unprepare(h: u64, hdr: u64, size: u32) -> u32 {
 /// `waveOutWrite(hwo, pwh, cbwh)`: the header first (r1
 /// `wave-handle-*-write 34`), then the handle; the worker feeds it.
 pub fn write(h: u64, hdr: u64, size: u32) -> u32 {
-    if let Some(r) = m::send_check(mme::header(hdr, size, WAVEHDR_SIZE), WAVERR_UNPREPARED) {
+    let flags = field!(self::hdr(hdr), WaveHdr.flags);
+    if let Some(r) = m::send_check(mme::header(hdr, size, WAVEHDR_SIZE, flags), WAVERR_UNPREPARED) {
         return r;
     }
     let r = with(|st| {
@@ -825,9 +835,12 @@ pub fn position(h: u64, mmt: u64, size: u32) -> u32 {
     if a.result != MMSYSERR_NOERROR {
         return a.result;
     }
-    let (t, v) = w::position(read_u32(mmt), a.frames, a.block);
-    write_u32(mmt, t);
-    write_u32(mmt + 4, v);
+    // `wType` and the union's first DWORD, each on its own: the union's
+    // last 4 bytes stay as they were.
+    let p = GuestPtr::<MmTime>::new(mmt);
+    let (t, v) = w::position(field!(p, MmTime.kind).read(), a.frames, a.block);
+    field!(p, MmTime.kind).write(t);
+    field!(p, MmTime.value).write(v);
     MMSYSERR_NOERROR
 }
 

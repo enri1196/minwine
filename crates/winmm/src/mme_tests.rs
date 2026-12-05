@@ -1,6 +1,8 @@
 //! `mme` and `text`: the answers without a device, each against the native
 //! line it comes from (`m9_winmm_probe` r1, identical in r2 and r3; D510).
 
+use nt_types::abi::{MidiHdr, WaveHdr};
+
 use crate::code::*;
 use crate::mme::*;
 use crate::text::{ERROR_TEXT_OK, Family, MAXERRORLENGTH, Write, error_text, text};
@@ -57,7 +59,9 @@ fn headers_are_read_only_when_valid() {
     assert_eq!(header(false, WAVEHDR_SIZE, WAVEHDR_SIZE, || 0), Header::Unprepared);
     assert_eq!(header(false, MIDIHDR_SIZE, MIDIHDR_SIZE, || 0x1 | 0x4), Header::Unprepared, "DONE, INQUEUE");
     assert_eq!(header(false, 120, MIDIHDR_SIZE, || HDR_PREPARED), Header::Prepared, "a larger size");
-    assert_eq!((WAVEHDR_SIZE, MIDIHDR_SIZE, HDR_FLAGS_OFFSET), (48, 112, 24));
+    assert_eq!((WAVEHDR_SIZE, MIDIHDR_SIZE), (48, 112));
+    let flags = (core::mem::offset_of!(WaveHdr, flags), core::mem::offset_of!(MidiHdr, flags));
+    assert_eq!(flags, (24, 24), "the header classification reads dwFlags at 24 in both");
 }
 
 #[test]

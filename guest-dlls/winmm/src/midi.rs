@@ -2,12 +2,14 @@
 //! answering as Windows does with no MIDI device (D510 items 1 and 2): no
 //! device, so no open succeeds and no handle exists. Status `partial`.
 
+use guest_common::field;
 use mm::code::{MIDIERR_UNPREPARED, MMSYSERR_ERROR, MMSYSERR_INVALHANDLE};
 use mm::mme::{self as m, MIDI_DEVICES, MIDIHDR_SIZE};
 use mm::text::Family;
+use nt_types::abi::MidiHdr;
 
 use crate::mme;
-use crate::ptr::read_u32;
+use crate::ptr::{GuestPtr, read_u32};
 
 /// Every call on a handle: none exists (r1 `midi-handle-<null|bogus>-*
 /// 5`).
@@ -45,7 +47,8 @@ pub fn stream_open(out: u64, id_ptr: u64, c_midi: u32, callback: u64, flags: u32
 /// `midiOutLongMsg(hmo, pmh, cbmh)`: the header first (r1
 /// `midi-handle-*-long 64`), then the handle.
 pub fn long_msg(hdr: u64, size: u32) -> u32 {
-    m::send_check(mme::header(hdr, size, MIDIHDR_SIZE), MIDIERR_UNPREPARED).unwrap_or_else(no_handle)
+    let flags = field!(GuestPtr::<MidiHdr>::new(hdr), MidiHdr.flags);
+    m::send_check(mme::header(hdr, size, MIDIHDR_SIZE, flags), MIDIERR_UNPREPARED).unwrap_or_else(no_handle)
 }
 
 /// `midiOutSetVolume(hmo, dwVolume)`: not a handle, so a device ID (NULL is

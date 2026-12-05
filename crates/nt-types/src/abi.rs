@@ -40,6 +40,7 @@ mod imm;
 mod info;
 mod ldr;
 mod mmreg;
+mod mmsystem;
 mod ole;
 mod plain;
 mod pool;
@@ -110,6 +111,7 @@ pub use info::{
 };
 pub use ldr::{LdrDataTableEntry, LdrEnumResourceEntry, LdrResourceInfo, PebLdrData};
 pub use mmreg::{WaveFormatEx, WaveFormatExtensible};
+pub use mmsystem::{MidiHdr, MmTime, TimeCaps, WaveHdr, WaveOutCapsA, WaveOutCapsW};
 pub use ole::{
     ClipData, IClassFactoryVtbl, IClientSecurityVtbl, IDataObjectVtbl, IDropSourceVtbl, IDropTargetVtbl,
     IRunnableObjectVtbl, ISequentialStreamVtbl, IShellItemVtbl, IStreamVtbl, IUnknownVtbl, MultiQi, PropVariant,

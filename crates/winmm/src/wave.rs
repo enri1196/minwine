@@ -11,29 +11,26 @@
 
 use core::mem::{offset_of, size_of};
 
-use nt_types::abi::{Guid, Plain, WaveFormatEx, WaveFormatExtensible};
+use nt_types::abi::{Guid, Plain, WaveFormatEx, WaveFormatExtensible, WaveOutCapsA, WaveOutCapsW};
 
 use crate::code::{
     MMSYSERR_BADDEVICEID, MMSYSERR_ERROR, MMSYSERR_INVALFLAG, MMSYSERR_INVALPARAM, MMSYSERR_NOERROR,
     MMSYSERR_NOTSUPPORTED, WAVERR_BADFORMAT, WAVERR_STILLPLAYING, WAVERR_UNPREPARED,
 };
+/// `CALLBACK_TYPEMASK` and `CALLBACK_WINDOW`, `mme`'s (the midiOut opens
+/// test them too); `WHDR_PREPARED` is `mme`'s `HDR_PREPARED`.
+pub use crate::mme::{CALLBACK_TYPEMASK, CALLBACK_WINDOW, HDR_PREPARED as WHDR_PREPARED};
 use crate::mme::{MAPPER, WAVE_FORMAT_QUERY};
+/// `MMTIME`'s size and `TIME_MS`, `time`'s (`timeGetSystemTime` fills an
+/// `MMTIME` too).
+pub use crate::time::{MMTIME_SIZE, TIME_MS};
 
 // ------------------------------------------------------------ constants
 
 pub const WHDR_DONE: u32 = 0x1;
-pub const WHDR_PREPARED: u32 = 0x2;
 pub const WHDR_BEGINLOOP: u32 = 0x4;
 pub const WHDR_ENDLOOP: u32 = 0x8;
 pub const WHDR_INQUEUE: u32 = 0x10;
-
-/// `WAVEHDR`'s fields on x64.
-pub const HDR_DATA: u64 = 0;
-pub const HDR_LENGTH: u64 = 8;
-pub const HDR_FLAGS: u64 = 24;
-pub const HDR_LOOPS: u64 = 28;
-/// `reserved`: winmm's queue link while the header is queued (D514 item 1).
-pub const HDR_RESERVED: u64 = 40;
 
 /// `WOM_OPEN`, `WOM_CLOSE`, `WOM_DONE`, and the `MM_WOM_*` window messages
 /// of the same values.
@@ -41,9 +38,7 @@ pub const WOM_OPEN: u32 = 0x3BB;
 pub const WOM_CLOSE: u32 = 0x3BC;
 pub const WOM_DONE: u32 = 0x3BD;
 
-pub const CALLBACK_TYPEMASK: u32 = 0x7_0000;
 pub const CALLBACK_NULL: u32 = 0;
-pub const CALLBACK_WINDOW: u32 = 0x1_0000;
 pub const CALLBACK_THREAD: u32 = 0x2_0000;
 pub const CALLBACK_FUNCTION: u32 = 0x3_0000;
 pub const CALLBACK_EVENT: u32 = 0x5_0000;
@@ -627,11 +622,8 @@ pub fn give_back(m: &mut impl Headers, h: u64) -> u64 {
 
 // ------------------------------------------------------------ position
 
-pub const TIME_MS: u32 = 0x1;
 pub const TIME_SAMPLES: u32 = 0x2;
 pub const TIME_BYTES: u32 = 0x4;
-/// `sizeof(MMTIME)`.
-pub const MMTIME_SIZE: u32 = 12;
 
 /// `waveOutGetPosition`'s checks after the handle: NULL
 /// `MMSYSERR_INVALPARAM`, a short structure `MMSYSERR_ERROR` (D514 item 5).
@@ -693,8 +685,8 @@ pub const RATE_ONE: u32 = 0x1_0000;
 
 // ------------------------------------------------------------ capabilities
 
-pub const WAVEOUTCAPSW_SIZE: usize = 84;
-pub const WAVEOUTCAPSA_SIZE: usize = 52;
+pub const WAVEOUTCAPSW_SIZE: usize = size_of::<WaveOutCapsW>();
+pub const WAVEOUTCAPSA_SIZE: usize = size_of::<WaveOutCapsA>();
 /// `szPname`: 32 characters with the NUL.
 pub const PNAME: usize = 32;
 /// "Microsoft Sound Mapper".
@@ -704,12 +696,6 @@ pub const MAPPER_NAME: &str = "Microsoft Sound Mapper";
 /// item 3): the mapper's, or a device's with `name` (its first 31
 /// characters).
 pub fn caps(name: &[u16], mapper: bool, wide: bool) -> ([u8; WAVEOUTCAPSW_SIZE], usize) {
-    let mut b = [0u8; WAVEOUTCAPSW_SIZE];
-    let mut put = |o: usize, v: &[u8]| b[o..o + v.len()].copy_from_slice(v);
-    put(0, &1u16.to_le_bytes());
-    put(2, &(if mapper { 2u16 } else { 100 }).to_le_bytes());
-    put(4, &(if mapper { 0x500u32 } else { 0xA00 }).to_le_bytes());
-    let unit = if wide { 2 } else { 1 };
     let mapper_name: [u16; 22] = {
         let mut n = [0u16; 22];
         for (d, s) in n.iter_mut().zip(MAPPER_NAME.bytes()) {
@@ -718,18 +704,25 @@ pub fn caps(name: &[u16], mapper: bool, wide: bool) -> ([u8; WAVEOUTCAPSW_SIZE],
         n
     };
     let name = if mapper { &mapper_name[..] } else { name };
-    for (i, &c) in name.iter().take(PNAME - 1).enumerate() {
-        if wide {
-            put(8 + 2 * i, &c.to_le_bytes());
-        } else {
-            put(8 + i, &[if c < 0x80 { c as u8 } else { b'?' }]);
+    let name = &name[..name.len().min(PNAME - 1)];
+    let (pid, driver_version, support) = if mapper { (2, 0x500, 0xE) } else { (100, 0xA00, 0x2E) };
+    let (formats, channels) = (0xF_FFFF, 2);
+    let mut b = [0u8; WAVEOUTCAPSW_SIZE];
+    if wide {
+        let mut wname = [0u16; PNAME];
+        wname[..name.len()].copy_from_slice(name);
+        let c = WaveOutCapsW { mid: 1, pid, driver_version, name: wname, formats, channels, reserved1: 0, support };
+        c.write_to(&mut b);
+        (b, WAVEOUTCAPSW_SIZE)
+    } else {
+        let mut aname = [0u8; PNAME];
+        for (d, &c) in aname.iter_mut().zip(name) {
+            *d = if c < 0x80 { c as u8 } else { b'?' };
         }
+        let c = WaveOutCapsA { mid: 1, pid, driver_version, name: aname, formats, channels, reserved1: 0, support };
+        c.write_to(&mut b);
+        (b, WAVEOUTCAPSA_SIZE)
     }
-    let after = 8 + PNAME * unit;
-    put(after, &0xF_FFFFu32.to_le_bytes());
-    put(after + 4, &2u16.to_le_bytes());
-    put(after + 8, &(if mapper { 0xEu32 } else { 0x2E }).to_le_bytes());
-    (b, if wide { WAVEOUTCAPSW_SIZE } else { WAVEOUTCAPSA_SIZE })
 }
 
 // ------------------------------------------------------------ waveOutMessage

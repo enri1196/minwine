@@ -543,6 +543,12 @@ pod!(
     nt_types::abi::KuserSharedData,
     // The CreateProcess request (the step 7 audit's part 2 §I unit 11, D701).
     nt_types::create_process::CreateProcessRequest,
+    // winmm's multimedia structures, packed (the step 7 audit's part 2 §J
+    // unit 9).
+    nt_types::abi::WaveHdr,
+    nt_types::abi::MidiHdr,
+    nt_types::abi::MmTime,
+    nt_types::abi::TimeCaps,
 );
 
 // SAFETY: an array of `Pod` values is `Pod`.
