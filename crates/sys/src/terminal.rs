@@ -251,6 +251,23 @@ mod tests {
         }
     }
 
+    /// D94's validation, byte by byte: a child's parent reads the record
+    /// with `parse` (D278), which no host test reached (D688 rule 13).
+    #[test]
+    fn parse_takes_exactly_one_version_1_record() {
+        let mut r = *b"MWST\x01\x00\x10\x00\x02\x00\x00\x00\x05\x00\x00\xC0";
+        assert_eq!(parse(&r), Some((2, 0xC000_0005)));
+        assert_eq!(parse(&r[..15]), None, "short");
+        assert_eq!(parse(&[&r[..], &[0]].concat()), None, "long");
+        for (at, bad) in [(0, b'm'), (4, 2), (6, 17), (8, 0), (8, 5)] {
+            let mut b = r;
+            b[at] = bad;
+            assert_eq!(parse(&b), None, "byte {at} = {bad}");
+        }
+        r[8] = 4;
+        assert_eq!(parse(&r), Some((4, 0xC000_0005)));
+    }
+
     #[test]
     fn full_and_closed_channels_do_not_block_or_change_the_winner() {
         let (mut reader, mut writer) = pipe();
