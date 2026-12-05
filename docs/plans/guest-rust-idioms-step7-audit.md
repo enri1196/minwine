@@ -2582,8 +2582,12 @@ The units are ordered by risk: host-tested foundations first, audio last. Units 
     - **Coverage:** xaudio2 tests, runtime `dispatch/tests/xaudio2.rs`; `m9_xaudio2` (go-ahead).
     - **Split:** the effects and X3D can be two commits.
 
-**Done (2026-12-05): units 6 to 11** (1 to 5 in part 2's earlier
-batches, §I). 6 `e753bef1` (test), `dec6ac50`: `WaveFormatEx` and
+**Done (2026-12-05): units 6 to 11** (1 to 4 in part 2's earlier
+batches, as §H and §I units; unit 5, the fastsync arena, was not, though
+this note first said so: it went in last, D720 `5095b7a0`, `2ccc9202`
+(test), `3474ca90`, `b603091e`, with every offset printed identical before
+and after, ntdll's `.text` byte-identical, kernelbase's code the same
+instruction for instruction, and the sync benchmarks within noise). 6 `e753bef1` (test), `dec6ac50`: `WaveFormatEx` and
 `WaveFormatExtensible` once, packed, in `nt_types::abi::mmreg`; wasapi,
 winmm and xaudio2 depend on nt-types (the question above), and the ADPCM
 form stays in xaudio2. sys `faudio/platform.rs` `float_format` builds a

@@ -384,6 +384,21 @@ written first.
    other recorded control defects were settled by a native run instead
    (`docs/m9-evidence/ctl-defects-r1-windows`, D710–D714; the audit's §B
    and §A notes).
+   **Progress (2026-12-05): typed by check, not only by audit.** A second
+   `check-lints` rule, `byte-offset` (D716, D721), flags layouts spelled as
+   byte offsets into buffers (`h[8 + 8 * i..16 + 8 * i]`,
+   `from_le_bytes(b[12..16]…)`, `u32_at(b, 8)`), which `computed-address`
+   could not see. Measured in warn mode at 192 findings in 45 files, it
+   went to 0 in six batches (B1–B6, tests first, D717–D720): the guest SDK
+   structs in local buffers, the runtime's POINTs and shared records, the
+   NT information classes and both security-descriptor forms, PE resources,
+   TLS and relocations onto `pe_core::image`, the DIB, WAVE and cng key
+   blob readers, and the fastsync arena (part 2 §J unit 5, missed until
+   then). It denies since `07c38cdf`: tests, the typed-access machinery and
+   rule 12 format parsers are homes, and the 30 codec lines in otherwise
+   typed files carry a `// byte-offset: <reason>` marker. A native run
+   (`docs/m9-evidence/task28-mouse-controls-r3-windows`) corrected one new
+   FORMATETC check. What neither rule can see is listed in D721.
 
 Steps 2 to 4 are small and unblock everything else. Step 7 is most of the
 effort.
