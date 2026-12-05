@@ -9,7 +9,7 @@ use gateway::InProcessGateway;
 use guest_mem::{GuestMemoryExt, GuestPtr, field};
 use nt_abi::Limits;
 use nt_layer::{NtLayer, Roots, Streams, SystemInfo, Vfs};
-use nt_types::abi::{AnsiString, BuffPtr, ObjectAttributes, UnicodeString};
+use nt_types::abi::{AnsiString, BuffPtr, ObjectAttributes, Plain, PsAttribute, PsAttributeList, UnicodeString};
 use nt_types::layout::{GUEST_END, GUEST_START};
 
 use super::*;
@@ -442,12 +442,14 @@ fn create_thread_checks_its_arguments() {
     t.mem.write_pod(field!(oa, ObjectAttributes.length), &48).unwrap();
     t.mem.write_pod(field!(oa, ObjectAttributes.object_name), &name).unwrap();
     assert_eq!(t.status(create(me, 0, oa.addr(), 0)), NtStatus::OBJECT_NAME_INVALID);
-    let list = t.page + 0x600;
-    t.mem.write_u64(list, 8 + 32).unwrap();
-    t.mem.write_u64(list + 8, 0x2_0005).unwrap();
-    assert_eq!(t.status(create(me, 0, 0, list)), NtStatus::INVALID_PARAMETER);
-    t.mem.write_u64(list, 7).unwrap();
-    assert_eq!(t.status(create(me, 0, 0, list)), NtStatus::INVALID_PARAMETER, "a bad list size");
+    type List = PsAttributeList<1>;
+    let list = GuestPtr::<List>::new(t.page + 0x600);
+    let first = field!(list, List.attributes).cast::<PsAttribute>();
+    t.mem.write_pod(field!(list, List.total_length), &(List::SIZE as u64)).unwrap();
+    t.mem.write_pod(field!(first, PsAttribute.attribute), &0x2_0005).unwrap();
+    assert_eq!(t.status(create(me, 0, 0, list.addr())), NtStatus::INVALID_PARAMETER);
+    t.mem.write_pod(field!(list, List.total_length), &7).unwrap();
+    assert_eq!(t.status(create(me, 0, 0, list.addr())), NtStatus::INVALID_PARAMETER, "a bad list size");
 }
 
 mod sections;

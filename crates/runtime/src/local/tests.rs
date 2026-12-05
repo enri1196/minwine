@@ -1,7 +1,7 @@
 //! The virtual-memory calls, decoded from mock guest memory and run on a
 //! VA manager over the mock host. Includes malicious arguments.
 
-use guest_mem::{GuestMemoryExt, VecMemory};
+use guest_mem::{GuestMemoryExt, GuestPtr, VecMemory};
 use nt_types::{RawCall, Sysno};
 
 use super::*;
@@ -61,9 +61,8 @@ impl T {
     /// (BaseAddress, AllocationBase, AllocationProtect, RegionSize, State,
     /// Protect, Type) of the last query.
     fn mbi(&self) -> (u64, u64, u32, u64, u32, u32, u32) {
-        let r64 = |o| self.m.read_u64(MBI + o).unwrap();
-        let r32 = |o| self.m.read_u32(MBI + o).unwrap();
-        (r64(0), r64(8), r32(16), r64(24), r32(32), r32(36), r32(40))
+        let i = self.m.read_pod(GuestPtr::<MemoryBasicInformation>::new(MBI)).unwrap();
+        (i.base_address, i.allocation_base, i.allocation_protect, i.region_size, i.state, i.protect, i.type_)
     }
 }
 

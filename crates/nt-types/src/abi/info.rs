@@ -10,6 +10,10 @@
 //! the constants and literal offsets the writers and readers used (named at
 //! each struct). nt-layer builds each answer as the whole struct (holes
 //! zero, as its zeroed buffers left them).
+//!
+//! Part 2's §I unit 12 adds the timer classes nt-abi and the runtime
+//! handle (`NtQueryTimer`, `NtSetTimerEx`) and the security descriptor's
+//! and ACL's heads that nt-abi reads, beside `SID`.
 
 use super::{ClientId, IoStatusBlock};
 
@@ -333,5 +337,104 @@ crate::abi_struct! {
         /// `SID_IDENTIFIER_AUTHORITY`: six bytes, big-endian.
         pub identifier_authority: [u8; 6] = 2,
         pub sub_authority: [u32; 1] = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// `TIMER_BASIC_INFORMATION` (phnt `ntexapi.h`), `NtQueryTimer`'s class
+    /// 0. It replaces nt-abi `local::TIMER_BASIC_INFORMATION` (16). Runtime
+    /// `timers.rs` `query_timer` writes `RemainingTime`, then `TimerState`,
+    /// and leaves the 7 bytes after it as they are (timer probe run r1
+    /// query-*, D345): never written whole.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TimerBasicInformation {
+        /// `LARGE_INTEGER RemainingTime`.
+        pub remaining_time: i64 = 0,
+        /// `BOOLEAN TimerState`: 1 signalled.
+        pub timer_state: u8 = 8,
+        /// The tail padding, which `NtQueryTimer` does not write.
+        pub _pad: [u8; 7] = 9,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 48, no_padding, plain)]
+    /// `TIMER_SET_COALESCABLE_TIMER_INFO` (phnt `ntexapi.h`, x64),
+    /// `NtSetTimerEx`'s class 0. It replaces nt-abi
+    /// `local::TIMER_SET_COALESCABLE` (48) and the literals
+    /// `decode_set_timer_ex` read it at (0, 8, 16, 24, 32, 40). Copied in
+    /// whole by that decoder; `TolerableDelay` is not kept (D345).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TimerSetCoalescableTimerInfo {
+        /// `LARGE_INTEGER DueTime`.
+        pub due_time: i64 = 0,
+        /// `PTIMER_APC_ROUTINE TimerApcRoutine`.
+        pub timer_apc_routine: u64 = 8,
+        pub timer_context: u64 = 16,
+        /// `PCOUNTED_REASON_CONTEXT WakeContext`.
+        pub wake_context: u64 = 24,
+        /// `ULONG Period`, which a negative `LONG` refuses.
+        pub period: u32 = 32,
+        pub tolerable_delay: u32 = 36,
+        /// `PBOOLEAN PreviousState`.
+        pub previous_state: u64 = 40,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// The head of `COUNTED_REASON_CONTEXT` (phnt `ntpoapi.h`; 40 bytes on
+    /// x64 with its string union after these): `Version` and `Flags`, the
+    /// only bytes nt-abi `decode_set_timer_ex` reads of a `WakeContext`
+    /// (D345). The union is never read, so no struct covers it.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CountedReasonContextHead {
+        /// `POWER_REQUEST_CONTEXT_VERSION` (0).
+        pub version: u32 = 0,
+        /// `POWER_REQUEST_CONTEXT_SIMPLE_STRING` (1) or `_DETAILED_STRING`
+        /// (2).
+        pub flags: u32 = 4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 20, no_padding, plain)]
+    /// `SECURITY_DESCRIPTOR_RELATIVE` (`winnt.h`): the self-relative
+    /// descriptor's head, its parts at byte offsets from its start (0 for
+    /// none). nt-abi `registry.rs` `read_security_descriptor` reads it (one
+    /// 20-byte read, as before) and builds its answer on it; the literals
+    /// it used were 0, 2, 4 + 4 * i and the 20-byte size.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SecurityDescriptorRelative {
+        /// `SECURITY_DESCRIPTOR_REVISION` (1).
+        pub revision: u8 = 0,
+        pub sbz1: u8 = 1,
+        /// `SECURITY_DESCRIPTOR_CONTROL` (`SE_*`).
+        pub control: u16 = 2,
+        pub owner: u32 = 4,
+        pub group: u32 = 8,
+        pub sacl: u32 = 12,
+        pub dacl: u32 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// `ACL` (`winnt.h`): the header its `AceCount` ACEs follow, `AclSize`
+    /// bytes in all. nt-abi `registry.rs` reads its first 4 bytes, as
+    /// before, for `AclSize` (once the literal 2).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Acl {
+        pub acl_revision: u8 = 0,
+        pub sbz1: u8 = 1,
+        pub acl_size: u16 = 2,
+        pub ace_count: u16 = 4,
+        pub sbz2: u16 = 6,
     }
 }

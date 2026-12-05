@@ -1385,17 +1385,17 @@ fn timer_follow_up_calls_check_their_arguments() {
     assert_eq!(d(Sysno::NtSetTimerEx, &[0x40, 0, 0, 48]), Err(NtStatus::ACCESS_VIOLATION));
     assert_eq!(d(Sysno::NtSetTimerEx, &[0x40, 0, BASE + 1, 48]), Err(NtStatus::DATATYPE_MISALIGNMENT));
     assert_eq!(d(Sysno::NtSetTimerEx, &[0x40, 0, BASE + 0xFE0, 48]), Err(NtStatus::ACCESS_VIOLATION));
-    let mut info = [0u8; 48];
-    info[0..8].copy_from_slice(&(-10_000i64).to_le_bytes());
-    info[32..36].copy_from_slice(&0x8000_0000u32.to_le_bytes());
-    m.write(BASE, &info).unwrap();
+    use nt_types::abi::{CountedReasonContextHead, TimerSetCoalescableTimerInfo};
+    let mut info = TimerSetCoalescableTimerInfo { due_time: -10_000, period: 0x8000_0000, ..Default::default() };
+    m.write_pod(GuestPtr::new(BASE), &info).unwrap();
     assert_eq!(d(Sysno::NtSetTimerEx, &[0x40, 0, BASE, 48]), Err(NtStatus::INVALID_PARAMETER_3));
-    info[32..36].copy_from_slice(&50u32.to_le_bytes());
-    info[24..32].copy_from_slice(&(BASE + 0x100).to_le_bytes());
-    m.write(BASE, &info).unwrap();
-    m.write(BASE + 0x100, &[0; 8]).unwrap();
+    info.period = 50;
+    info.wake_context = BASE + 0x100;
+    m.write_pod(GuestPtr::new(BASE), &info).unwrap();
+    let wake = GuestPtr::<CountedReasonContextHead>::new(BASE + 0x100);
+    m.write_pod(wake, &CountedReasonContextHead::default()).unwrap();
     assert_eq!(d(Sysno::NtSetTimerEx, &[0x40, 0, BASE, 48]), Err(NtStatus::INVALID_PARAMETER));
-    m.write(BASE + 0x104, &1u32.to_le_bytes()).unwrap();
+    m.write_pod(field!(wake, CountedReasonContextHead.flags), &1).unwrap();
     assert!(matches!(
         d(Sysno::NtSetTimerEx, &[0x40, 0, BASE, 48]),
         Ok(LocalRequest::SetTimerEx { due: -10_000, wake: true, period: 50, previous: None, .. })

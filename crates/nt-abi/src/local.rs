@@ -5,7 +5,7 @@
 //! once and in one place, and the decoder fuzz target covers them.
 
 use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr};
-use nt_types::abi::ClientId;
+use nt_types::abi::{ClientId, CountedReasonContextHead, Plain, TimerBasicInformation, TimerSetCoalescableTimerInfo};
 use nt_types::{Class, Handle, NtStatus, RawCall, Sysno};
 
 use crate::platform::{Callback, Request};
@@ -190,7 +190,7 @@ pub enum LocalRequest {
     /// (`TimerBasicInformation`, 16 bytes) only, checked by the decoder.
     QueryTimer {
         timer: Handle,
-        buffer: GuestPtr<u8>,
+        buffer: GuestPtr<TimerBasicInformation>,
         return_length: Option<GuestPtr<u32>>,
     },
     /// `NtSetTimerEx(TimerHandle, TimerSetInformationClass,
@@ -470,11 +470,6 @@ fn state_out(mem: &dyn GuestMemory, addr: u64) -> Result<Option<GuestPtr<u8>>, N
     Ok(Some(GuestPtr::new(addr)))
 }
 
-/// `TimerBasicInformation`'s size: `RemainingTime`, `TimerState`, padding.
-pub const TIMER_BASIC_INFORMATION: u32 = 16;
-/// `TIMER_SET_COALESCABLE_TIMER_INFO`'s size on x64.
-pub const TIMER_SET_COALESCABLE: u32 = 48;
-
 /// `NtQueryTimer` (D345, timer probe run r1 query-*): the class, then the
 /// exact length, then the buffer's `ULONG` alignment and presence; the
 /// return length is optional.
@@ -483,7 +478,7 @@ fn decode_query_timer(mem: &dyn GuestMemory, a: &[u64]) -> Result<LocalRequest, 
     if a[1] as u32 != 0 {
         return Err(NtStatus::INVALID_INFO_CLASS);
     }
-    if a[3] as u32 != TIMER_BASIC_INFORMATION {
+    if a[3] as u32 != TimerBasicInformation::SIZE as u32 {
         return Err(NtStatus::INFO_LENGTH_MISMATCH);
     }
     let buffer = crate::out_ptr(a[2], 4)?;
@@ -499,22 +494,17 @@ fn decode_set_timer_ex(mem: &dyn GuestMemory, a: &[u64]) -> Result<LocalRequest,
     if a[1] as u32 != 0 {
         return Err(NtStatus::INVALID_INFO_CLASS);
     }
-    if a[3] as u32 != TIMER_SET_COALESCABLE {
+    if a[3] as u32 != TimerSetCoalescableTimerInfo::SIZE as u32 {
         return Err(NtStatus::INFO_LENGTH_MISMATCH);
     }
-    let info = crate::out_ptr::<u8>(a[2], 4)?.addr();
-    let b = mem.read_vec(info, TIMER_SET_COALESCABLE as usize)?;
-    let q = |o: usize| u64::from_le_bytes(b[o..o + 8].try_into().expect("8 bytes"));
-    let period = u32::try_from(i32::from_le_bytes(b[32..36].try_into().expect("4 bytes")))
-        .map_err(|_| NtStatus::INVALID_PARAMETER_3)?;
-    let wake = match q(24) {
+    let info = mem.read_pod(crate::out_ptr::<TimerSetCoalescableTimerInfo>(a[2], 4)?)?;
+    let period = u32::try_from(info.period as i32).map_err(|_| NtStatus::INVALID_PARAMETER_3)?;
+    let wake = match info.wake_context {
         0 => false,
         p => {
-            let w = mem.read_vec(p, 8)?;
-            let version = u32::from_le_bytes(w[0..4].try_into().expect("4 bytes"));
-            let flags = u32::from_le_bytes(w[4..8].try_into().expect("4 bytes"));
+            let w = mem.read_pod(GuestPtr::<CountedReasonContextHead>::new(p))?;
             // POWER_REQUEST_CONTEXT_VERSION, _SIMPLE_STRING or _DETAILED_STRING.
-            if version != 0 || !matches!(flags, 1 | 2) {
+            if w.version != 0 || !matches!(w.flags, 1 | 2) {
                 return Err(NtStatus::INVALID_PARAMETER);
             }
             true
@@ -522,12 +512,12 @@ fn decode_set_timer_ex(mem: &dyn GuestMemory, a: &[u64]) -> Result<LocalRequest,
     };
     Ok(LocalRequest::SetTimerEx {
         timer: Handle(a[0]),
-        due: q(0) as i64,
-        routine: q(8),
-        context: q(16),
+        due: info.due_time,
+        routine: info.timer_apc_routine,
+        context: info.timer_context,
         wake,
         period,
-        previous: state_out(mem, q(40))?,
+        previous: state_out(mem, info.previous_state)?,
     })
 }
 

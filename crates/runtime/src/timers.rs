@@ -29,9 +29,10 @@ use std::sync::{Arc, Mutex, Weak};
 use std::thread::JoinHandle;
 
 use gateway::{Completion, InProcessGateway};
-use guest_mem::{GuestMemoryExt, GuestPtr};
+use guest_mem::{GuestMemoryExt, GuestPtr, field};
 use nt_abi::{NtReply, Output};
 use nt_layer::timers::{SetTimer, Sink, SinkKey};
+use nt_types::abi::{Plain, TimerBasicInformation};
 use nt_types::sync::UNIX_EPOCH_AS_NT;
 use nt_types::{Handle, NtStatus};
 use sys::gate::GateResult;
@@ -282,9 +283,14 @@ impl<H: Host> Runtime<H> {
     /// `NtQueryTimer(TimerHandle, TimerBasicInformation, ...)` (D345): the
     /// remaining time and the signal state; the 7 padding bytes are left as
     /// they are (timer probe run r1 query-*), the return length is 16.
-    pub(crate) fn query_timer(&self, timer: Handle, buffer: GuestPtr<u8>, ret: Option<GuestPtr<u32>>) -> GateResult {
+    pub(crate) fn query_timer(
+        &self,
+        timer: Handle,
+        buffer: GuestPtr<TimerBasicInformation>,
+        ret: Option<GuestPtr<u32>>,
+    ) -> GateResult {
         let Some(gateway) = &self.in_process else { return status(NtStatus::NOT_SUPPORTED) };
-        if let Err(s) = self.probe_out(buffer.addr(), 16) {
+        if let Err(s) = self.probe_out(buffer.addr(), TimerBasicInformation::SIZE) {
             return status(s);
         }
         if let Some(r) = ret
@@ -299,11 +305,13 @@ impl<H: Host> Runtime<H> {
             None => completion(Completion::Park),
             Some(Err(s)) => status(s),
             Some(Ok(info)) => {
-                let mut b = info.remaining.to_le_bytes().to_vec();
-                b.push(u8::from(info.signalled));
-                let mut outputs = vec![Output::new(buffer.addr(), b)];
+                // The two fields only, in this order: the padding is left.
+                let mut outputs = vec![
+                    Output::of(field!(buffer, TimerBasicInformation.remaining_time), &info.remaining),
+                    Output::of(field!(buffer, TimerBasicInformation.timer_state), &u8::from(info.signalled)),
+                ];
                 if let Some(r) = ret {
-                    outputs.push(Output::u32(r, 16));
+                    outputs.push(Output::u32(r, TimerBasicInformation::SIZE as u32));
                 }
                 reply(NtReply::Out { status: NtStatus::SUCCESS, outputs }, &*self.mem)
             }

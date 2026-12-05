@@ -96,10 +96,11 @@ pub use gdi::{
 };
 pub use imm::{CandidateForm, CompositionForm, InputContext};
 pub use info::{
-    EventBasicInformation, FileIoCompletionInformation, IoCompletionBasicInformation, KernelUserTimes,
-    MutantBasicInformation, MutantOwnerInformation, ObjectBasicInformation, ObjectHandleFlagInformation,
-    ObjectTypeInformation, ProcessBasicInformation, SectionBasicInformation, SectionImageInformation,
-    SemaphoreBasicInformation, Sid, SidAndAttributes, TokenMandatoryLabel,
+    Acl, CountedReasonContextHead, EventBasicInformation, FileIoCompletionInformation, IoCompletionBasicInformation,
+    KernelUserTimes, MutantBasicInformation, MutantOwnerInformation, ObjectBasicInformation,
+    ObjectHandleFlagInformation, ObjectTypeInformation, ProcessBasicInformation, SectionBasicInformation,
+    SectionImageInformation, SecurityDescriptorRelative, SemaphoreBasicInformation, Sid, SidAndAttributes,
+    TimerBasicInformation, TimerSetCoalescableTimerInfo, TokenMandatoryLabel,
 };
 pub use ldr::{LdrDataTableEntry, LdrEnumResourceEntry, LdrResourceInfo, PebLdrData};
 pub use ole::{

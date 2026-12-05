@@ -6,7 +6,7 @@
 //! copy-on-write on real mappings are proven by `sys::mm`'s native tests
 //! and the guest conformance cases, never here.
 
-use nt_types::abi::{BuffPtr, ObjectAttributes, UnicodeString};
+use nt_types::abi::{BuffPtr, MemoryBasicInformation, ObjectAttributes, UnicodeString};
 use nt_types::file::{access as acc, disposition, options};
 use nt_types::memory::*;
 use nt_types::section::{self as s, sec};
@@ -195,9 +195,8 @@ impl S {
     fn query(&self, addr: u64) -> (u64, u32, u64, u32, u32, u32) {
         let c = RawCall::new(Sysno::NtQueryVirtualMemory, &[u64::MAX, addr, 0, self.at(MBI), 48, 0]);
         assert_eq!(self.status(c), NtStatus::SUCCESS);
-        let r64 = |o| self.mem.read_u64(self.at(MBI) + o).unwrap();
-        let r32 = |o| self.mem.read_u32(self.at(MBI) + o).unwrap();
-        (r64(8), r32(16), r64(24), r32(32), r32(36), r32(40))
+        let i = self.mem.read_pod(GuestPtr::<MemoryBasicInformation>::new(self.at(MBI))).unwrap();
+        (i.allocation_base, i.allocation_protect, i.region_size, i.state, i.protect, i.type_)
     }
 
     fn views(&self) -> usize {

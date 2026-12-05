@@ -4,8 +4,10 @@
 //! `ResultLength` too, a misaligned value buffer
 //! `STATUS_DATATYPE_MISALIGNMENT`.
 
+use core::mem::offset_of;
 use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr, field};
-use nt_types::abi::{KeyValueEntry, Plain};
+
+use nt_types::abi::{Acl, KeyValueEntry, Plain, SecurityDescriptorRelative, Sid};
 use nt_types::{Handle, NtStatus, Sysno};
 
 use crate::IoStatusBlock;
@@ -212,44 +214,57 @@ fn out_buffer(addr: u64, length: u32) -> Result<GuestPtr<u8>, NtStatus> {
     Ok(GuestPtr::new(addr))
 }
 
+/// The bytes of a SID read first: its revision and sub-authority count.
+const SID_HEAD: usize = offset_of!(Sid, identifier_authority);
+/// The bytes of an ACL read first: through `AclSize`.
+const ACL_HEAD: usize = offset_of!(Acl, ace_count);
+
 /// Read a security descriptor, absolute or self-relative, and return it
 /// self-relative (owner, group, SACL, DACL, in that order).
 pub fn read_security_descriptor(mem: &dyn GuestMemory, addr: u64) -> Result<Vec<u8>, NtStatus> {
     if addr == 0 {
         return Err(NtStatus::ACCESS_VIOLATION);
     }
-    let mut h = [0u8; 40];
-    mem.read(addr, &mut h[..20])?;
-    if h[0] != 1 {
+    // Both forms start with the revision and the control; the
+    // self-relative head is the first 20 bytes of either.
+    let head = mem.read_pod(GuestPtr::<SecurityDescriptorRelative>::new(addr))?;
+    if head.revision != 1 {
         return Err(NtStatus::INVALID_SECURITY_DESCR);
     }
-    let control = u16::from_le_bytes([h[2], h[3]]);
+    let control = head.control;
     const SELF_RELATIVE: u16 = 0x8000;
     const DACL_PRESENT: u16 = 0x0004;
     const SACL_PRESENT: u16 = 0x0010;
     // (owner, group, sacl, dacl) addresses.
     let parts: [u64; 4] = if control & SELF_RELATIVE != 0 {
-        let off = |i: usize| u32::from_le_bytes(h[4 + 4 * i..8 + 4 * i].try_into().expect("4")) as u64;
-        let at = |o: u64| if o == 0 { 0 } else { addr + o };
-        [at(off(0)), at(off(1)), at(off(2)), at(off(3))]
+        let at = |o: u32| if o == 0 { 0 } else { addr + u64::from(o) };
+        [at(head.owner), at(head.group), at(head.sacl), at(head.dacl)]
     } else {
+        // The absolute `SECURITY_DESCRIPTOR` (40 bytes, its parts as
+        // pointers at 8, 16, 24 and 32): no case or test reaches this form
+        // yet, so it keeps its bytes (D688 rule 13).
+        let mut h = [0u8; 40];
         mem.read(addr, &mut h)?;
         let p = |i: usize| u64::from_le_bytes(h[8 + 8 * i..16 + 8 * i].try_into().expect("8"));
         [p(0), p(1), p(2), p(3)]
     };
+    // A SID's revision and count, then its 8-byte head and count
+    // sub-authorities; an ACL's first 4 bytes for its size, then all of it:
+    // the bytes read before, at the structs' offsets.
     let sid = |a: u64| -> Result<Vec<u8>, NtStatus> {
-        let mut head = [0u8; 2];
+        let mut head = [0u8; SID_HEAD];
         mem.read(a, &mut head)?;
-        if head[0] != 1 || head[1] > 15 {
+        let (revision, count) = (head[offset_of!(Sid, revision)], head[offset_of!(Sid, sub_authority_count)]);
+        if revision != 1 || count > 15 {
             return Err(NtStatus::INVALID_SID);
         }
-        mem.read_vec(a, 8 + 4 * head[1] as usize).map_err(Into::into)
+        mem.read_vec(a, offset_of!(Sid, sub_authority) + u32::SIZE * usize::from(count)).map_err(Into::into)
     };
     let acl = |a: u64| -> Result<Vec<u8>, NtStatus> {
-        let mut head = [0u8; 4];
+        let mut head = [0u8; ACL_HEAD];
         mem.read(a, &mut head)?;
-        let size = u16::from_le_bytes([head[2], head[3]]) as usize;
-        if size < 8 {
+        let size = u16::read_from(&head[offset_of!(Acl, acl_size)..]).expect("in the head") as usize;
+        if size < Acl::SIZE {
             return Err(NtStatus::INVALID_ACL);
         }
         mem.read_vec(a, size).map_err(Into::into)
@@ -258,21 +273,26 @@ pub fn read_security_descriptor(mem: &dyn GuestMemory, addr: u64) -> Result<Vec<
     let group = if parts[1] != 0 { Some(sid(parts[1])?) } else { None };
     let sacl = if control & SACL_PRESENT != 0 && parts[2] != 0 { Some(acl(parts[2])?) } else { None };
     let dacl = if control & DACL_PRESENT != 0 && parts[3] != 0 { Some(acl(parts[3])?) } else { None };
-    let mut out = vec![0u8; 20];
-    out[0] = 1;
-    out[2..4].copy_from_slice(&(control | SELF_RELATIVE).to_le_bytes());
-    let put = |out: &mut Vec<u8>, slot: usize, part: Option<Vec<u8>>| {
-        if let Some(p) = part {
-            let off = out.len() as u32;
-            out[4 + 4 * slot..8 + 4 * slot].copy_from_slice(&off.to_le_bytes());
-            out.extend(p);
+    // The answer: a self-relative head (revision 1, `Sbz1` 0), then the
+    // parts in this order, each offset its place.
+    let mut out = SecurityDescriptorRelative { revision: 1, control: control | SELF_RELATIVE, ..Default::default() };
+    let mut tail = Vec::new();
+    let mut put = |part: Option<Vec<u8>>| match part {
+        Some(p) => {
+            let off = (SecurityDescriptorRelative::SIZE + tail.len()) as u32;
+            tail.extend(p);
+            off
         }
+        None => 0,
     };
-    put(&mut out, 0, owner);
-    put(&mut out, 1, group);
-    put(&mut out, 2, sacl);
-    put(&mut out, 3, dacl);
-    Ok(out)
+    out.owner = put(owner);
+    out.group = put(group);
+    out.sacl = put(sacl);
+    out.dacl = put(dacl);
+    let mut bytes = vec![0u8; SecurityDescriptorRelative::SIZE];
+    out.write_to(&mut bytes);
+    bytes.extend(tail);
+    Ok(bytes)
 }
 
 /// Decode one of the registry calls.
