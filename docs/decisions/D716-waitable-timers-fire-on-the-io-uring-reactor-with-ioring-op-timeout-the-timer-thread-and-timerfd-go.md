@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-05
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D717
 - **Superseded by:** —
 
 **Decision.** The process's io_uring reactor (D257, thread `minwine-io`) fires the
