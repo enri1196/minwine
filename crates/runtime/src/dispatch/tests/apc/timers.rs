@@ -215,3 +215,27 @@ fn a_disabled_ring_refuses_timer_sets_and_changes_nothing() {
     assert!(!a.gw.with_nt_layer(|nt| nt.has_family_timers()));
     assert_eq!(a.rt.start_family_timers(), Ok(()), "no family timer: nothing to start");
 }
+
+/// D717 item 3 through `NtSetTimer`: a second timer due after the armed one
+/// asks for no pass, and fires.
+#[test]
+fn nt_set_timer_with_a_later_deadline_makes_no_wake() {
+    use std::sync::atomic::Ordering;
+
+    let a = A::new("timer-later-quiet");
+    let first = a.timer(1);
+    let later = a.timer(1);
+    assert_eq!(a.set_timer(first, 50, 0, 0, 0, 0), NtStatus::SUCCESS);
+    let stats = a.rt.io.as_ref().expect("the reactor").stats();
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while stats.timer_arms[0].load(Ordering::SeqCst) == 0 && std::time::Instant::now() < end {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    let wakes = stats.timer_wakes.load(Ordering::SeqCst);
+    assert_eq!(a.set_timer(later, 100, 0, 0, 0, 0), NtStatus::SUCCESS);
+    assert_eq!(stats.timer_wakes.load(Ordering::SeqCst), wakes, "no wake");
+    assert_eq!(stats.timer_wakes_skipped.load(Ordering::SeqCst), 1);
+    let five = a.time(-50_000_000);
+    assert_eq!(a.status(RawCall::new(Sysno::NtWaitForSingleObject, &[later, 0, five])), NtStatus(0));
+    assert_eq!(a.status(RawCall::new(Sysno::NtWaitForSingleObject, &[first, 0, five])), NtStatus(0));
+}

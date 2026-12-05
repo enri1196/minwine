@@ -240,6 +240,9 @@ pub(crate) struct Stats {
     pub(crate) most_timeouts: AtomicUsize,
     /// Timeout completions of an older generation, or cancelled.
     pub(crate) timer_stale: AtomicU64,
+    /// Sets that asked for no pass: their deadline was at or after the armed
+    /// one (D717).
+    pub(crate) timer_wakes_skipped: AtomicU64,
     /// Loop passes, and `io_uring_enter` calls made by them (D717).
     pub(crate) loops: AtomicU64,
     pub(crate) enters: AtomicU64,
@@ -268,8 +271,16 @@ struct Shared {
     /// A timer was set: the reactor runs a pass (D716). Set by
     /// [`Reactor::wake_timers`], cleared by the reactor before the pass.
     timer_pending: AtomicBool,
+    /// Each clock's armed deadline in nanoseconds, [`NO_DEADLINE`] when
+    /// none is armed (D717): stored "none" when the reactor takes an expiry,
+    /// before its pass takes the NT-layer lock, and the new deadline after
+    /// arming.
+    published: [AtomicU64; 2],
     stats: Stats,
 }
+
+/// A published deadline that says nothing is armed.
+const NO_DEADLINE: u64 = 0;
 
 impl std::fmt::Debug for Shared {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -305,6 +316,7 @@ impl Reactor {
             next_poll: AtomicU64::new(1),
             watches: Mutex::new(HashMap::new()),
             timer_pending: AtomicBool::new(false),
+            published: [AtomicU64::new(NO_DEADLINE), AtomicU64::new(NO_DEADLINE)],
             stats: Stats::default(),
         });
         Ok(Reactor { shared })
@@ -368,6 +380,25 @@ impl Reactor {
             let _ = sys::notify::signal(&self.shared.wake);
         }
         Ok(())
+    }
+
+    /// Does a set whose NT layer now has `deadlines` need a pass (D717)? Yes
+    /// when a clock's earliest deadline is earlier than its published armed
+    /// one, or nothing is armed for it; otherwise the armed timeout fires
+    /// first and its pass sees the new deadline. Called after the set
+    /// changed the NT layer, with the deadlines read under that lock.
+    pub fn wants_pass(&self, deadlines: Deadlines) -> bool {
+        deadlines.iter().zip(&self.shared.published).any(|(d, p)| {
+            d.is_some_and(|d| {
+                let armed = p.load(Ordering::SeqCst);
+                armed == NO_DEADLINE || d < armed
+            })
+        })
+    }
+
+    /// A set asked for no pass (D717): counted.
+    pub(crate) fn skipped_wake(&self) {
+        self.shared.stats.timer_wakes_skipped.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Make the ring unavailable before it starts, as a disabled one is
@@ -809,6 +840,9 @@ impl Loop {
             if let Some(at) = at {
                 self.arm_timer(clock, at)?;
             }
+            // After arming: a set at or after this deadline needs no wake.
+            let armed = self.armed[clock].map_or(NO_DEADLINE, |(_, at)| at);
+            self.shared.published[clock].store(armed, Ordering::SeqCst);
         }
         Ok(())
     }
@@ -824,6 +858,8 @@ impl Loop {
         }
         self.timer_generation[clock] += 1;
         let generation = self.timer_generation[clock];
+        // Never the "none" of a published deadline.
+        let at = at.max(1);
         let op = Op::Timeout { at, realtime: clock == REALTIME };
         self.push_timer(user_data(KIND_TIMER, timer_id(clock, generation)), op)?;
         self.armed[clock] = Some((generation, at));
@@ -860,6 +896,8 @@ impl Loop {
             return;
         }
         self.armed[clock] = None;
+        // Before the pass takes the NT-layer lock: a set after it wakes.
+        self.shared.published[clock].store(NO_DEADLINE, Ordering::SeqCst);
         if !self.winding {
             self.timer_due = true;
         }

@@ -13,7 +13,8 @@
 //!
 //! A set changes the NT layer, then asks for a pass
 //! ([`crate::io::Reactor::wake_timers`]), which costs one wake per burst of
-//! sets. A cancel does not wake the reactor: it only removes a deadline, and
+//! sets; a set whose deadline is at or after the armed one asks for none,
+//! since the armed timeout's pass sees it (D717). A cancel does not wake the reactor: it only removes a deadline, and
 //! the armed timeout covers what remains. There is no fallback: with the
 //! ring unavailable (`MINWINE_IO_URING=off`, a refused `io_uring_setup`, a
 //! missing opcode), a set fails with `STATUS_NOT_SUPPORTED` before it
@@ -61,11 +62,28 @@ fn realtime_ns(t: u64) -> u64 {
 /// then the earliest deadline per clock, in the reactor's nanoseconds.
 pub(crate) fn pass(gw: &InProcessGateway) -> Deadlines {
     let (mono, real) = (monotonic_now(), realtime_now());
-    let (next_mono, next_real) = gw.with_nt_layer(|nt| {
+    deadlines_ns(gw.with_nt_layer(|nt| {
         nt.fire_due(mono, real);
         nt.timer_deadlines()
-    });
-    [next_mono.map(|t| t.saturating_mul(100)), next_real.map(realtime_ns)]
+    }))
+}
+
+/// The NT layer's earliest deadlines (100 ns units) in the reactor's
+/// nanoseconds.
+pub(crate) fn deadlines_ns((mono, real): (Option<u64>, Option<u64>)) -> Deadlines {
+    [mono.map(|t| t.saturating_mul(100)), real.map(realtime_ns)]
+}
+
+/// After an `NtSetTimer` changed the NT layer (D717): ask `reactor` for a
+/// pass unless every new deadline is at or after the armed one. `family`
+/// (the process holds family timers, D277) always asks. Whether it asked.
+pub(crate) fn after_set(reactor: &Reactor, family: bool, deadlines: Deadlines) -> Result<bool, NtStatus> {
+    if family || reactor.wants_pass(deadlines) {
+        reactor.wake_timers().map(|()| true)
+    } else {
+        reactor.skipped_wake();
+        Ok(false)
+    }
 }
 
 /// Ask `reactor` for a pass if the NT layer holds family timers (D277): a
@@ -156,13 +174,19 @@ impl<H: Host> Runtime<H> {
         let (_, ctx) = self.gateway();
         let req = SetTimer { due, routine, context, resume, period };
         let now = monotonic_now();
-        let r = gateway.with_nt_layer(|nt| nt.serves(ctx.tid).then(|| nt.set_timer(&ctx, timer, req, now)));
+        // The new deadlines are read under the same lock as the set (D717).
+        let r = gateway.with_nt_layer(|nt| {
+            nt.serves(ctx.tid).then(|| {
+                let r = nt.set_timer(&ctx, timer, req, now)?;
+                Ok((r, nt.has_family_timers(), deadlines_ns(nt.timer_deadlines())))
+            })
+        });
         match r {
             None => completion(Completion::Park),
             Some(Err(s)) => status(s),
-            Some(Ok((was_signalled, s))) => {
+            Some(Ok(((was_signalled, s), family, deadlines))) => {
                 // The timer is set but nothing would fire it: visibly.
-                if let Err(e) = self.wake_timers(reactor) {
+                if let Err(e) = after_set(reactor, family, deadlines).inspect_err(|_| self.report_timer_failure()) {
                     return status(e);
                 }
                 self.state_reply(s, previous, was_signalled)

@@ -473,3 +473,96 @@ fn the_timer_resolution_picks_the_timer_slack() {
     assert_eq!(slack_for(PRECISE_RESOLUTION + 1), 0);
     assert_eq!(slack_for(nt_layer::timers::RESOLUTION_COARSEST), 0);
 }
+
+impl P {
+    /// A set through `after_set`, as `NtSetTimer` does (D717): the new
+    /// deadlines are read under the same lock. Whether it asked for a pass.
+    fn set_and_ask(&self, h: Handle, due: i64) -> bool {
+        let req = SetTimer { due, routine: 0, context: 0, resume: false, period: 0 };
+        let (family, deadlines) = self.gw().with_nt_layer(|nt| {
+            assert!(nt.set_timer(&self.ctx, h, req, monotonic_now()).is_ok());
+            (nt.has_family_timers(), deadlines_ns(nt.timer_deadlines()))
+        });
+        after_set(self.reactor(), family, deadlines).expect("the reactor fires timers")
+    }
+
+    fn wakes(&self) -> u64 {
+        self.stat(|s| s.timer_wakes.load(Ordering::SeqCst))
+    }
+}
+
+/// D717 item 3: a set whose deadline is at or after the armed one asks for
+/// no pass, and still fires on time; an earlier one, or one with nothing
+/// armed, asks.
+#[test]
+fn a_set_with_a_later_deadline_makes_no_wake_and_still_fires() {
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("later-no-wake");
+    let first = p.timer(true);
+    assert!(p.set_and_ask(first, -50 * MS), "nothing armed: it asks");
+    assert!(eventually(|| p.arms(MONO) == 1));
+    let wakes = p.wakes();
+    let later = p.timer(true);
+    let set = Instant::now();
+    assert!(!p.set_and_ask(later, -100 * MS), "after the armed deadline: no wake");
+    assert_eq!(p.wakes(), wakes);
+    assert_eq!(p.stat(|s| s.timer_wakes_skipped.load(Ordering::SeqCst)), 1);
+    assert_eq!(p.wait(first, LIMIT_MS, false), NtStatus(0));
+    assert_eq!(p.wait(later, LIMIT_MS, false), NtStatus(0), "fired by the pass of the armed timeout's expiry");
+    assert!(set.elapsed() >= Duration::from_millis(100), "not before its time");
+    // An earlier deadline than the armed one asks.
+    let far = p.timer(true);
+    assert!(p.set_and_ask(far, -(60_000 * MS)), "nothing armed after the expiries: it asks");
+    assert!(eventually(|| p.stat(|s| s.timer_passes.load(Ordering::SeqCst)) >= 3 && p.arms(MONO) == 2));
+    let near = p.timer(true);
+    assert!(p.set_and_ask(near, -10 * MS), "earlier than the armed 60 s: it asks");
+    assert_eq!(p.wait(near, LIMIT_MS, false), NtStatus(0));
+    // The realtime clock is compared on its own.
+    let abs = p.timer(true);
+    assert!(p.set_and_ask(abs, (realtime_now() + 60_000 * MS as u64) as i64), "nothing armed on the realtime clock");
+}
+
+/// D717 item 3, the race of its argument: an expiry the reactor has taken
+/// publishes "none" before its pass takes the NT-layer lock, so a set that
+/// takes the lock first and has a later deadline still asks.
+#[test]
+fn a_set_racing_an_expiry_still_asks_for_a_pass() {
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("race");
+    let first = p.timer(true);
+    assert!(p.set_and_ask(first, -20 * MS));
+    assert!(eventually(|| p.arms(MONO) == 1));
+    let later = p.timer(true);
+    let req = SetTimer { due: -2_000 * MS, routine: 0, context: 0, resume: false, period: 0 };
+    let passes = p.passes();
+    let (family, deadlines) = p.gw().with_nt_layer(|nt| {
+        // The timeout expires meanwhile: the reactor takes it, publishes
+        // "none" and waits for this lock to run its pass.
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(nt.set_timer(&p.ctx, later, req, monotonic_now()).is_ok());
+        (nt.has_family_timers(), deadlines_ns(nt.timer_deadlines()))
+    });
+    assert_eq!(p.passes(), passes + 1, "the expiry's pass waited for the lock");
+    assert!(after_set(p.reactor(), family, deadlines).unwrap(), "\"none\" published: it asks");
+    assert_eq!(p.wait(first, LIMIT_MS, false), NtStatus(0));
+    assert_eq!(p.wait(later, LIMIT_MS, false), NtStatus(0));
+}
+
+/// D717 item 3: a process with family timers (D277) always asks.
+#[test]
+fn family_timers_always_ask_for_a_pass() {
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("family-asks");
+    let first = p.timer(true);
+    assert!(p.set_and_ask(first, -(60_000 * MS)));
+    assert!(eventually(|| p.arms(MONO) == 1));
+    let later = [Some(u64::MAX - 1), None];
+    assert!(!after_set(p.reactor(), false, later).unwrap(), "later, not family: no wake");
+    assert!(after_set(p.reactor(), true, later).unwrap(), "family: it asks");
+}
