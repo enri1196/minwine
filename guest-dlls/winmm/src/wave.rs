@@ -21,13 +21,15 @@ use mm::code::{
 use mm::mme::{self as m, Device, MAPPER, WAVEHDR_SIZE};
 use mm::text::Family;
 use mm::wave::{self as w, Callback, Delivery, Format, Headers, Message, Queue, Refusal, Sink, Target, Text};
-use nt_types::abi::{MmTime, WaveHdr};
+use nt_types::abi::{
+    IAudioClientVtbl, IAudioRenderClientVtbl, IChannelAudioVolumeVtbl, ISimpleAudioVolumeVtbl, MmTime, WaveHdr,
+};
 use wasapi::guid as g;
 use wasapi::hr;
 
 use crate::com::{self, Endpoint, ID_UNITS};
 use crate::imports::{self as k, HeapBlock};
-use crate::ptr::{self, GuestPtr, call1, call2, call3, call4, call5, call9, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, call1, call2, call3, call4, call5, call9, vtbl, write_u32, write_u64};
 use crate::{base, f, mme, worker};
 
 const MAX_DEVICES: usize = 32;
@@ -39,23 +41,24 @@ const BUFFER_HNS: u64 = 1_000_000;
 /// (D501 item 1).
 const STREAM_FLAGS: u64 = 0x0004_0000 | 0x8000_0000 | 0x0800_0000;
 
-// IAudioClient's, IAudioRenderClient's and the volumes' slots.
-const AC_INITIALIZE: usize = 3;
-const AC_GET_BUFFER_SIZE: usize = 4;
-const AC_GET_CURRENT_PADDING: usize = 6;
-const AC_START: usize = 10;
-const AC_STOP: usize = 11;
-const AC_RESET: usize = 12;
-const AC_SET_EVENT_HANDLE: usize = 13;
-const AC_GET_SERVICE: usize = 14;
-const RC_GET_BUFFER: usize = 3;
-const RC_RELEASE_BUFFER: usize = 4;
-const SV_SET_MASTER: usize = 3;
-const SV_GET_MASTER: usize = 4;
-const CV_GET_COUNT: usize = 3;
-const CV_SET_ALL: usize = 6;
-const CV_GET_ALL: usize = 7;
 const MAX_CHANNELS: usize = 32;
+
+/// The `IAudioClient` vtable of `client`, and its services'.
+fn ac(client: u64) -> GuestPtr<IAudioClientVtbl> {
+    vtbl(client)
+}
+
+fn rc(render: u64) -> GuestPtr<IAudioRenderClientVtbl> {
+    vtbl(render)
+}
+
+fn sv(simple: u64) -> GuestPtr<ISimpleAudioVolumeVtbl> {
+    vtbl(simple)
+}
+
+fn cv(channel: u64) -> GuestPtr<IChannelAudioVolumeVtbl> {
+    vtbl(channel)
+}
 
 /// The devices and the open streams.
 struct State {
@@ -418,7 +421,7 @@ fn open_code(h: u32) -> u32 {
 
 fn service_of(client: u64, iid: &g::Guid) -> u64 {
     let mut o = 0u64;
-    call3(com::method(client, AC_GET_SERVICE), client, iid.as_ptr() as u64, ptr::addr_of(&mut o));
+    call3(field!(ac(client), IAudioClientVtbl.get_service).read(), client, iid.as_ptr() as u64, ptr::addr_of(&mut o));
     o
 }
 
@@ -438,17 +441,17 @@ extern "system" fn cmd_open(s: u64) -> u64 {
     };
     let (fmt, _) = o.format.bytes();
     let h = call9(
-        com::method(client, AC_INITIALIZE),
+        field!(ac(client), IAudioClientVtbl.initialize).read(),
         [client, 0, STREAM_FLAGS, BUFFER_HNS, 0, fmt.as_ptr() as u64, 0, 0, 0],
     ) as u32;
     let mut capacity = 0u32;
     let h = if h == hr::S_OK {
-        call2(com::method(client, AC_GET_BUFFER_SIZE), client, ptr::addr_of(&mut capacity)) as u32
+        call2(field!(ac(client), IAudioClientVtbl.get_buffer_size).read(), client, ptr::addr_of(&mut capacity)) as u32
     } else {
         h
     };
     let h = if h == hr::S_OK {
-        call2(com::method(client, AC_SET_EVENT_HANDLE), client, worker::wake_event()) as u32
+        call2(field!(ac(client), IAudioClientVtbl.set_event_handle).read(), client, worker::wake_event()) as u32
     } else {
         h
     };
@@ -462,7 +465,7 @@ extern "system" fn cmd_open(s: u64) -> u64 {
     o.simple = service_of(client, &g::IID_ISIMPLEAUDIOVOLUME);
     o.channel = service_of(client, &g::IID_ICHANNELAUDIOVOLUME);
     o.capacity = capacity;
-    call1(com::method(client, AC_START), client);
+    call1(field!(ac(client), IAudioClientVtbl.start).read(), client);
     let stored = with(|st| {
         let slot = st.streams.iter().position(|&x| x == 0)?;
         st.streams[slot] = s;
@@ -488,7 +491,7 @@ extern "system" fn cmd_open(s: u64) -> u64 {
 
 fn release_client(o: &mut Stream) {
     if o.client != 0 {
-        call1(com::method(o.client, AC_STOP), o.client);
+        call1(field!(ac(o.client), IAudioClientVtbl.stop).read(), o.client);
     }
     for p in [o.render, o.simple, o.channel, o.client] {
         com::release(p);
@@ -635,7 +638,8 @@ pub fn write(h: u64, hdr: u64, size: u32) -> u32 {
 /// The client's padding; `Err` with the HRESULT.
 fn padding(o: &Stream) -> Result<u32, u32> {
     let mut p = 0u32;
-    let h = call2(com::method(o.client, AC_GET_CURRENT_PADDING), o.client, ptr::addr_of(&mut p)) as u32;
+    let h =
+        call2(field!(ac(o.client), IAudioClientVtbl.get_current_padding).read(), o.client, ptr::addr_of(&mut p)) as u32;
     if h == hr::S_OK { Ok(p) } else { Err(h) }
 }
 
@@ -673,12 +677,11 @@ fn feed(s: u64) -> u64 {
         let room = o.capacity.saturating_sub(pad);
         if room > 0 && o.queue.has_data() {
             let mut p = 0u64;
-            let rc = o.render;
-            if call3(com::method(rc, RC_GET_BUFFER), rc, u64::from(room), ptr::addr_of(&mut p)) as u32 == hr::S_OK
-                && p != 0
-            {
+            let render = o.render;
+            let get = field!(rc(render), IAudioRenderClientVtbl.get_buffer).read();
+            if call3(get, render, u64::from(room), ptr::addr_of(&mut p)) as u32 == hr::S_OK && p != 0 {
                 let frames = o.queue.fill(&mut Mem, &mut Buffer { base: p }, room, o.format.block_align());
-                call3(com::method(rc, RC_RELEASE_BUFFER), rc, u64::from(frames), 0);
+                call3(field!(rc(render), IAudioRenderClientVtbl.release_buffer).read(), render, u64::from(frames), 0);
             }
         }
         0
@@ -736,7 +739,7 @@ fn checked(s: u64, f: impl FnOnce(&mut Stream) -> u32) -> u32 {
 extern "system" fn cmd_pause(s: u64) -> u64 {
     u64::from(checked(s, |o| {
         if !o.paused {
-            call1(com::method(o.client, AC_STOP), o.client);
+            call1(field!(ac(o.client), IAudioClientVtbl.stop).read(), o.client);
             o.paused = true;
         }
         MMSYSERR_NOERROR
@@ -746,7 +749,7 @@ extern "system" fn cmd_pause(s: u64) -> u64 {
 extern "system" fn cmd_restart(s: u64) -> u64 {
     u64::from(checked(s, |o| {
         if o.paused {
-            call1(com::method(o.client, AC_START), o.client);
+            call1(field!(ac(o.client), IAudioClientVtbl.start).read(), o.client);
             o.paused = false;
         }
         MMSYSERR_NOERROR
@@ -758,12 +761,12 @@ extern "system" fn cmd_restart(s: u64) -> u64 {
 extern "system" fn cmd_reset(s: u64) -> u64 {
     let mut chain = 0u64;
     let r = checked(s, |o| {
-        call1(com::method(o.client, AC_STOP), o.client);
-        call1(com::method(o.client, AC_RESET), o.client);
+        call1(field!(ac(o.client), IAudioClientVtbl.stop).read(), o.client);
+        call1(field!(ac(o.client), IAudioClientVtbl.reset).read(), o.client);
         chain = o.queue.detach();
         o.returning = chain != 0;
         o.paused = false;
-        call1(com::method(o.client, AC_START), o.client);
+        call1(field!(ac(o.client), IAudioClientVtbl.start).read(), o.client);
         MMSYSERR_NOERROR
     });
     if chain != 0 {
@@ -852,13 +855,18 @@ fn session_volume(o: &Stream) -> u32 {
         return w::FULL_VOLUME;
     }
     let mut master = 1.0f32;
-    call2(com::method(o.simple, SV_GET_MASTER), o.simple, ptr::addr_of(&mut master));
+    call2(field!(sv(o.simple), ISimpleAudioVolumeVtbl.get_master_volume).read(), o.simple, ptr::addr_of(&mut master));
     let mut n = 0u32;
-    call2(com::method(o.channel, CV_GET_COUNT), o.channel, ptr::addr_of(&mut n));
+    call2(field!(cv(o.channel), IChannelAudioVolumeVtbl.get_channel_count).read(), o.channel, ptr::addr_of(&mut n));
     let n = (n as usize).min(MAX_CHANNELS);
     let mut levels = [1.0f32; MAX_CHANNELS];
     if n > 0 {
-        call3(com::method(o.channel, CV_GET_ALL), o.channel, n as u64, levels.as_mut_ptr() as u64);
+        call3(
+            field!(cv(o.channel), IChannelAudioVolumeVtbl.get_all_volumes).read(),
+            o.channel,
+            n as u64,
+            levels.as_mut_ptr() as u64,
+        );
     }
     w::volume_word(master, levels[0], (n > 1).then_some(levels[1]))
 }
@@ -869,18 +877,30 @@ fn set_session_volume(o: &Stream, word: u32) {
         return;
     }
     let mut n = 0u32;
-    call2(com::method(o.channel, CV_GET_COUNT), o.channel, ptr::addr_of(&mut n));
+    call2(field!(cv(o.channel), IChannelAudioVolumeVtbl.get_channel_count).read(), o.channel, ptr::addr_of(&mut n));
     let n = (n as usize).min(MAX_CHANNELS);
     let (master, l, r) = w::session_levels(word, n as u32);
-    ptr::GuestFn::<ptr::SetMasterVolume>::new(com::method(o.simple, SV_SET_MASTER)).call((o.simple, master, 0));
+    ptr::GuestFn::<ptr::SetMasterVolume>::new(field!(sv(o.simple), ISimpleAudioVolumeVtbl.set_master_volume).read())
+        .call((o.simple, master, 0));
     if n > 0 {
         let mut levels = [1.0f32; MAX_CHANNELS];
-        call3(com::method(o.channel, CV_GET_ALL), o.channel, n as u64, levels.as_mut_ptr() as u64);
+        call3(
+            field!(cv(o.channel), IChannelAudioVolumeVtbl.get_all_volumes).read(),
+            o.channel,
+            n as u64,
+            levels.as_mut_ptr() as u64,
+        );
         levels[0] = l;
         if n > 1 {
             levels[1] = r;
         }
-        call4(com::method(o.channel, CV_SET_ALL), o.channel, n as u64, levels.as_ptr() as u64, 0);
+        call4(
+            field!(cv(o.channel), IChannelAudioVolumeVtbl.set_all_volumes).read(),
+            o.channel,
+            n as u64,
+            levels.as_ptr() as u64,
+            0,
+        );
     }
 }
 

@@ -3,7 +3,8 @@
 //! `MULTI_QI`, `STATSTG`, the `IDataObject`, `IRunnableObject`,
 //! `ISequentialStream`, `IStream` and `IClientSecurity` vtables),
 //! `propidlbase.h` (`PROPVARIANT`, `CLIPDATA`,
-//! `VERSIONEDSTREAM`), `wtypes.h` (`PROPERTYKEY`), `oleidl.h` (the `IDropSource` and `IDropTarget`
+//! `VERSIONEDSTREAM`), `wtypes.h` (`PROPERTYKEY`), `propsys.h` (the
+//! `IPropertyStore` vtable), `oleidl.h` (the `IDropSource` and `IDropTarget`
 //! vtables) and `unknwn.h` (the `IUnknown` and `IClassFactory` vtables),
 //! on x64, and the 16 bytes oleaut32 keeps before a
 //! SAFEARRAY descriptor, which no header declares (D693).
@@ -369,6 +370,22 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 64, no_padding, plain)]
+    /// `IPropertyStoreVtbl` (`propsys.h`). Before: winmm `com.rs`
+    /// `friendly_name`'s `method(store, 5)` (`GetValue`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IPropertyStoreVtbl {
+        pub unknown: IUnknownVtbl = 0,
+        pub get_count: u64 = 24,
+        pub get_at: u64 = 32,
+        pub get_value: u64 = 40,
+        pub set_value: u64 = 48,
+        pub commit: u64 = 56,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 24, no_padding, plain)]
     /// `STGMEDIUM` (`objidl.h`): the medium's type, the union of its
     /// handles, and the object to release in its place. Before: ole32
@@ -514,6 +531,8 @@ mod tests {
         assert_eq!(slot(core::mem::offset_of!(IStreamVtbl, stat)), 12);
         assert_eq!(slot(core::mem::offset_of!(IStreamVtbl, clone)), 13);
         assert_eq!(slot(core::mem::offset_of!(IClientSecurityVtbl, query_blanket)), 3);
+        // winmm: IPropertyStore 5.
+        assert_eq!(slot(core::mem::offset_of!(IPropertyStoreVtbl, get_value)), 5);
     }
 
     #[test]

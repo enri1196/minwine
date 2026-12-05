@@ -9,13 +9,18 @@
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use guest_common::field;
 use guest_common::heap::{Block, Family};
+use nt_types::abi::{
+    IActivateAudioInterfaceAsyncOperationVtbl, IActivateAudioInterfaceCompletionHandlerVtbl, IMMDeviceCollectionVtbl,
+    IMMDeviceEnumeratorVtbl, IMMDeviceVtbl, IPropertyStoreVtbl, IUnknownVtbl, PropVariant,
+};
 use wasapi::guid::{self as g, Guid};
 use wasapi::hr;
-use wasapi::props::PKEY_DEVICE_FRIENDLYNAME;
+use wasapi::props::DEVICE_FRIENDLYNAME;
 
 use crate::imports::{self as k, HeapBlock};
-use crate::ptr::{self, call1, call2, call3, call4, call5, read_u16, read_u64, write_u64};
+use crate::ptr::{self, GuestPtr, call1, call2, call3, call4, call5, vtbl, write_u64};
 use crate::{base, f};
 
 /// The longest endpoint ID kept (minwine's are 55 units, D480).
@@ -54,15 +59,10 @@ pub fn proc(dll: &str, name: &core::ffi::CStr) -> u64 {
     if module == 0 { 0 } else { k::GetProcAddress(module, name.as_ptr() as u64) }
 }
 
-/// Method `slot` of the COM object `o`.
-pub fn method(o: u64, slot: usize) -> u64 {
-    read_u64(read_u64(o) + 8 * slot as u64)
-}
-
 /// `IUnknown::Release` on `o` (0: nothing).
 pub fn release(o: u64) {
     if o != 0 {
-        call1(method(o, 2), o);
+        call1(field!(vtbl::<IUnknownVtbl>(o), IUnknownVtbl.release).read(), o);
     }
 }
 
@@ -152,11 +152,13 @@ impl Endpoint {
     }
 }
 
-/// Copy the NUL-terminated string at `p` into `d`, cut to `d.len() - 1`.
+/// Copy the NUL-terminated string at `p` into `d`, cut to `d.len() - 1`:
+/// one unit at a time, none read past the NUL.
 fn copy_str(p: u64, d: &mut [u16]) {
+    let p = GuestPtr::<u16>::new(p);
     let mut i = 0;
     while i + 1 < d.len() {
-        let c = read_u16(p + 2 * i as u64);
+        let c = p.add(i).read();
         if c == 0 {
             break;
         }
@@ -169,7 +171,7 @@ fn copy_str(p: u64, d: &mut [u16]) {
 /// IMMDevice::GetId into `d`.
 fn device_id(dev: u64, d: &mut [u16]) -> bool {
     let mut s = 0u64;
-    let h = call2(method(dev, 5), dev, ptr::addr_of(&mut s)) as u32;
+    let h = call2(field!(vtbl::<IMMDeviceVtbl>(dev), IMMDeviceVtbl.get_id).read(), dev, ptr::addr_of(&mut s)) as u32;
     if h != hr::S_OK {
         return false;
     }
@@ -182,16 +184,22 @@ fn device_id(dev: u64, d: &mut [u16]) -> bool {
 fn friendly_name(dev: u64, d: &mut [u16]) {
     d[0] = 0;
     let mut store = 0u64;
-    if call3(method(dev, 4), dev, 0, ptr::addr_of(&mut store)) as u32 != hr::S_OK || store == 0 {
+    let open = field!(vtbl::<IMMDeviceVtbl>(dev), IMMDeviceVtbl.open_property_store).read();
+    if call3(open, dev, 0, ptr::addr_of(&mut store)) as u32 != hr::S_OK || store == 0 {
         return;
     }
-    let mut pv = [0u64; 3];
-    let key = PKEY_DEVICE_FRIENDLYNAME;
-    if call3(method(store, 5), store, key.as_ptr() as u64, pv.as_mut_ptr() as u64) as u32 == hr::S_OK {
-        let pvp = pv.as_mut_ptr() as u64;
-        if read_u16(pvp) == VT_LPWSTR && pv[1] != 0 {
-            copy_str(pv[1], d);
+    let mut pv = PropVariant::default();
+    let mut key = DEVICE_FRIENDLYNAME;
+    let get = field!(vtbl::<IPropertyStoreVtbl>(store), IPropertyStoreVtbl.get_value).read();
+    let pvp = GuestPtr::of(&mut pv);
+    if call3(get, store, GuestPtr::of(&mut key).addr(), pvp.addr()) as u32 == hr::S_OK {
+        // The store wrote `pv` through its address: read it back the same
+        // way.
+        let v = pvp.read();
+        if v.vt == VT_LPWSTR && v.value != 0 {
+            copy_str(v.value, d);
         }
+        let pvp = pvp.addr();
         let clear = PROP_VARIANT_CLEAR.load(Ordering::Acquire);
         if clear != 0 {
             call1(clear, pvp);
@@ -208,11 +216,16 @@ pub fn endpoints(out: &mut [Endpoint]) -> usize {
         return 0;
     }
     let mut coll = 0u64;
-    if call4(method(e, 3), e, E_RENDER, DEVICE_STATE_ACTIVE, ptr::addr_of(&mut coll)) as u32 != hr::S_OK || coll == 0 {
+    let enumerate = field!(vtbl::<IMMDeviceEnumeratorVtbl>(e), IMMDeviceEnumeratorVtbl.enum_audio_endpoints).read();
+    if call4(enumerate, e, E_RENDER, DEVICE_STATE_ACTIVE, ptr::addr_of(&mut coll)) as u32 != hr::S_OK || coll == 0 {
         return 0;
     }
     let mut count = 0u32;
-    call2(method(coll, 3), coll, ptr::addr_of(&mut count));
+    call2(
+        field!(vtbl::<IMMDeviceCollectionVtbl>(coll), IMMDeviceCollectionVtbl.get_count).read(),
+        coll,
+        ptr::addr_of(&mut count),
+    );
     let mut n = 0;
     for i in 0..count {
         if n == out.len() {
@@ -220,7 +233,8 @@ pub fn endpoints(out: &mut [Endpoint]) -> usize {
             break;
         }
         let mut dev = 0u64;
-        if call3(method(coll, 4), coll, u64::from(i), ptr::addr_of(&mut dev)) as u32 != hr::S_OK || dev == 0 {
+        let item = field!(vtbl::<IMMDeviceCollectionVtbl>(coll), IMMDeviceCollectionVtbl.item).read();
+        if call3(item, coll, u64::from(i), ptr::addr_of(&mut dev)) as u32 != hr::S_OK || dev == 0 {
             continue;
         }
         let mut ep = Endpoint::empty();
@@ -243,7 +257,8 @@ pub fn default_id(d: &mut [u16; ID_UNITS]) -> bool {
         return false;
     }
     let mut dev = 0u64;
-    if call4(method(e, 4), e, E_RENDER, E_CONSOLE, ptr::addr_of(&mut dev)) as u32 != hr::S_OK || dev == 0 {
+    let default = field!(vtbl::<IMMDeviceEnumeratorVtbl>(e), IMMDeviceEnumeratorVtbl.get_default_audio_endpoint).read();
+    if call4(default, e, E_RENDER, E_CONSOLE, ptr::addr_of(&mut dev)) as u32 != hr::S_OK || dev == 0 {
         return false;
     }
     let ok = device_id(dev, d);
@@ -259,12 +274,14 @@ pub fn activate_fixed(id: &[u16; ID_UNITS]) -> Result<u64, u32> {
         return Err(hr::E_FAIL);
     }
     let mut dev = 0u64;
-    let h = call3(method(e, 5), e, id.as_ptr() as u64, ptr::addr_of(&mut dev)) as u32;
+    let get = field!(vtbl::<IMMDeviceEnumeratorVtbl>(e), IMMDeviceEnumeratorVtbl.get_device).read();
+    let h = call3(get, e, id.as_ptr() as u64, ptr::addr_of(&mut dev)) as u32;
     if h != hr::S_OK || dev == 0 {
         return Err(h);
     }
     let mut c = 0u64;
-    let h = call5(method(dev, 3), dev, guid_at(&g::IID_IAUDIOCLIENT), CLSCTX_ALL, 0, ptr::addr_of(&mut c)) as u32;
+    let activate = field!(vtbl::<IMMDeviceVtbl>(dev), IMMDeviceVtbl.activate).read();
+    let h = call5(activate, dev, guid_at(&g::IID_IAUDIOCLIENT), CLSCTX_ALL, 0, ptr::addr_of(&mut c)) as u32;
     release(dev);
     if h == hr::S_OK && c != 0 { Ok(c) } else { Err(h) }
 }
@@ -289,7 +306,12 @@ pub fn activate_following() -> Result<u64, u32> {
     k::WaitForSingleObject(ev, u32::MAX);
     let mut result = 0u32;
     let mut c = 0u64;
-    call3(method(op, 3), op, ptr::addr_of(&mut result), ptr::addr_of(&mut c));
+    let get = field!(
+        vtbl::<IActivateAudioInterfaceAsyncOperationVtbl>(op),
+        IActivateAudioInterfaceAsyncOperationVtbl.get_activate_result
+    )
+    .read();
+    call3(get, op, ptr::addr_of(&mut result), ptr::addr_of(&mut c));
     release(op);
     if result == hr::S_OK && c != 0 {
         Ok(c)
@@ -304,16 +326,16 @@ pub fn activate_following() -> Result<u64, u32> {
 /// `IActivateAudioInterfaceCompletionHandler`, agile (D493 item 5): one
 /// static object; the worker makes one activation at a time.
 fn make_handler() {
+    type Vtbl = IActivateAudioInterfaceCompletionHandlerVtbl;
     let ev = k::CreateEventW(0, 0, 0, 0);
-    let (Some(vt), Some(o)) = (HeapBlock::new_zeroed(4 * 8), HeapBlock::new_zeroed(8)) else {
+    let (Some(vt), Some(o)) = (HeapBlock::new_zeroed(size_of::<Vtbl>() as u64), HeapBlock::new_zeroed(8)) else {
         return;
     };
     if ev == 0 {
         return;
     }
-    for (i, f) in [f!(qi), f!(add_ref), f!(release_m), f!(activate_completed)].into_iter().enumerate() {
-        write_u64(vt.addr() + 8 * i as u64, f);
-    }
+    let unknown = IUnknownVtbl { query_interface: f!(qi), add_ref: f!(add_ref), release: f!(release_m) };
+    GuestPtr::<Vtbl>::new(vt.addr()).write(Vtbl { unknown, activate_completed: f!(activate_completed) });
     write_u64(o.addr(), vt.addr());
     ACTIVATED.store(ev, Ordering::Release);
     // The static object and its vtable live as long as the process.
@@ -325,8 +347,7 @@ extern "system" fn qi(this: u64, iid: u64, out: u64) -> u32 {
     if out == 0 {
         return hr::E_POINTER;
     }
-    let mut want: Guid = [0; 16];
-    want.copy_from_slice(ptr::bytes(iid, 16));
+    let want = GuestPtr::<Guid>::new(iid).read();
     let known = [g::IID_IUNKNOWN, g::IID_IACTIVATEAUDIOINTERFACECOMPLETIONHANDLER, g::IID_IAGILEOBJECT];
     if known.contains(&want) {
         write_u64(out, this);

@@ -549,6 +549,9 @@ pod!(
     nt_types::abi::MidiHdr,
     nt_types::abi::MmTime,
     nt_types::abi::TimeCaps,
+    // The completion handler's vtable winmm builds (the step 7 audit's §F
+    // unit 4).
+    nt_types::abi::IActivateAudioInterfaceCompletionHandlerVtbl,
 );
 
 // SAFETY: an array of `Pod` values is `Pod`.

@@ -19,8 +19,11 @@ const fn key(fmtid: guid::Guid, pid: u32) -> Key {
 const DEVICE: guid::Guid = guid::of(0xA45C_254E, 0xDF1C, 0x4EFD, [0x80, 0x20, 0x67, 0xD1, 0x46, 0xA8, 0x50, 0xE0]);
 
 /// `PKEY_Device_FriendlyName` (`<functiondiscoverykeys_devpkey.h>`):
-/// `VT_LPWSTR`, the endpoint's friendly name.
-pub const PKEY_DEVICE_FRIENDLYNAME: Key = key(DEVICE, 14);
+/// `VT_LPWSTR`, the endpoint's friendly name. The struct winmm passes
+/// `IPropertyStore::GetValue`; [`PKEY_DEVICE_FRIENDLYNAME`] is its bytes.
+pub const DEVICE_FRIENDLYNAME: PropertyKey = PropertyKey { fmtid: Guid::from_bytes(DEVICE), pid: 14 };
+/// [`DEVICE_FRIENDLYNAME`]'s 20 bytes, as the store compares them.
+pub const PKEY_DEVICE_FRIENDLYNAME: Key = DEVICE_FRIENDLYNAME.to_bytes();
 /// `PKEY_Device_DeviceDesc`: documented for every endpoint but left out
 /// (D480 item 7: SDL gives one name, and splitting it would invent a
 /// value).

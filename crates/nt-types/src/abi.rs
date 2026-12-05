@@ -39,6 +39,7 @@ mod gdi;
 mod imm;
 mod info;
 mod ldr;
+mod mmdeviceapi;
 mod mmreg;
 mod mmsystem;
 mod ole;
@@ -62,7 +63,10 @@ pub use actctx::{
     ActivationContextRunLevelInformation, ActivationContextStack, CompatibilityContextElement, PsAttribute,
     PsAttributeList, RtlActivationContextStackFrame, frame_flags,
 };
-pub use audioclient::{AudioClientActivationParams, AudioClientProperties};
+pub use audioclient::{
+    AudioClientActivationParams, AudioClientProperties, IAudioClientVtbl, IAudioRenderClientVtbl,
+    IChannelAudioVolumeVtbl, ISimpleAudioVolumeVtbl,
+};
 pub use commctrl::{
     DllVersionInfo, DllVersionInfo2, ImageInfo, InitCommonControlsEx, NmCustomDraw, NmMouse, NmRebar, NmRebarChevron,
     NmTbCustomDraw, NmTbDispInfoW, NmTbGetInfoTipW, NmTbHotItem, NmTcKeyDown, NmToolTipsCreated, NmToolbarW,
@@ -110,12 +114,16 @@ pub use info::{
     TimerBasicInformation, TimerSetCoalescableTimerInfo, TokenMandatoryLabel,
 };
 pub use ldr::{LdrDataTableEntry, LdrEnumResourceEntry, LdrResourceInfo, PebLdrData};
+pub use mmdeviceapi::{
+    IActivateAudioInterfaceAsyncOperationVtbl, IActivateAudioInterfaceCompletionHandlerVtbl, IMMDeviceCollectionVtbl,
+    IMMDeviceEnumeratorVtbl, IMMDeviceVtbl,
+};
 pub use mmreg::{WaveFormatEx, WaveFormatExtensible};
 pub use mmsystem::{MidiHdr, MmTime, TimeCaps, WaveHdr, WaveOutCapsA, WaveOutCapsW};
 pub use ole::{
     ClipData, IClassFactoryVtbl, IClientSecurityVtbl, IDataObjectVtbl, IDropSourceVtbl, IDropTargetVtbl,
-    IRunnableObjectVtbl, ISequentialStreamVtbl, IShellItemVtbl, IStreamVtbl, IUnknownVtbl, MultiQi, PropVariant,
-    PropertyKey, SafeArray, SafeArrayBound, SafeArrayPrefix, StatStg, StgMedium, Variant, VersionedStream,
+    IPropertyStoreVtbl, IRunnableObjectVtbl, ISequentialStreamVtbl, IShellItemVtbl, IStreamVtbl, IUnknownVtbl, MultiQi,
+    PropVariant, PropertyKey, SafeArray, SafeArrayBound, SafeArrayPrefix, StatStg, StgMedium, Variant, VersionedStream,
 };
 pub use plain::Plain;
 #[doc(hidden)]
