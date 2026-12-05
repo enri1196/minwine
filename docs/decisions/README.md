@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-687 entries: 676 active, 11 superseded.
+688 entries: 677 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -712,5 +712,6 @@ is in `claude.md`, section "Decisions".
 | D697 | Typed guest memory for the KUSER_SHARED_DATA counter mapping: its writer and readers | active | M9 | — | — | [D697-typed-guest-memory-for-the-kuser-shared-data-counter-mapping-its-writer-and-readers.md](D697-typed-guest-memory-for-the-kuser-shared-data-counter-mapping-its-writer-and-readers.md) |
 | D698 | Typed guest memory for the exception frame: its writer and readers | active | M9 | — | — | [D698-typed-guest-memory-for-the-exception-frame-its-writer-and-readers.md](D698-typed-guest-memory-for-the-exception-frame-its-writer-and-readers.md) |
 | D699 | Typed guest memory for the inverted function table: its writer and readers | active | M9 | — | — | [D699-typed-guest-memory-for-the-inverted-function-table-its-writer-and-readers.md](D699-typed-guest-memory-for-the-inverted-function-table-its-writer-and-readers.md) |
+| D700 | Typed guest memory for the fail-closed thunk stub's RawCall: its writer and readers | active | M9 | — | — | [D700-typed-guest-memory-for-the-fail-closed-thunk-stubs-rawcall-its-writer-and-readers.md](D700-typed-guest-memory-for-the-fail-closed-thunk-stubs-rawcall-its-writer-and-readers.md) |
 
 <!-- index:end -->
