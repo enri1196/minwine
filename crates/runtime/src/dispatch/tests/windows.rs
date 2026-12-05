@@ -1240,6 +1240,53 @@ fn menu_item_info_keeps_its_sdk_bytes_in_both_forms() {
     assert_eq!(get(76, miim::ID, 0, 0, 0).0, (0, 87));
 }
 
+/// ICONINFO keeps its SDK bytes (D688 rule 13: written before it became a
+/// struct, at `winuser.h`'s literal offsets): CreateIconIndirect reads
+/// `fIcon` 0, the hot spot at 4 and 8, `hbmMask` 16 and `hbmColor` 24;
+/// GetIconInfo writes all 32 bytes (the hole at 12 zero, new bitmaps) and
+/// nothing past them. A NULL mask is 0 with no error, a mask that is not
+/// monochrome ERROR_NOT_SUPPORTED.
+#[test]
+fn icon_info_keeps_its_sdk_bytes() {
+    use nt_types::window::cursor as cu;
+    let t = T::new("window-icon-info-bytes");
+    let (info, out) = (t.page + 0x3000, t.page + 0x3100);
+    let u32_at = |b: &[u8], i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap());
+    let u64_at = |b: &[u8], i: usize| u64::from_le_bytes(b[i..i + 8].try_into().unwrap());
+    let (mask, e) = win(&t, op::GDI_CREATE_BITMAP, &[16, 16, 1, 1, 0]);
+    assert!(mask != 0 && e == 0);
+    let (color, e) = win(&t, op::GDI_CREATE_BITMAP, &[16, 16, 1, 32, 0]);
+    assert!(color != 0 && e == 0);
+    let write = |icon: u32, hx: u32, hy: u32, mask: u64, color: u64| {
+        let mut b = [0x77u8; 40];
+        b[0..4].copy_from_slice(&icon.to_le_bytes());
+        b[4..8].copy_from_slice(&hx.to_le_bytes());
+        b[8..12].copy_from_slice(&hy.to_le_bytes());
+        b[16..24].copy_from_slice(&mask.to_le_bytes());
+        b[24..32].copy_from_slice(&color.to_le_bytes());
+        t.mem.write(info, &b).unwrap();
+    };
+    // A cursor (fIcon FALSE) with its hot spot, then an icon.
+    for (icon, hx, hy) in [(0u32, 3u32, 5u32), (1, 8, 8)] {
+        write(icon, hx, hy, mask, color);
+        let (h, e) = win(&t, op::CURSOR, &[cu::INDIRECT, info]);
+        assert!(h != 0 && e == 0, "{icon}");
+        t.mem.write(out, &[0xAA; 40]).unwrap();
+        assert_eq!(win(&t, op::CURSOR, &[cu::INFO, h, out]), (1, 0));
+        let b = t.mem.read_vec(out, 40).unwrap();
+        assert_eq!((u32_at(&b, 0), u32_at(&b, 4), u32_at(&b, 8)), (icon, hx, hy));
+        assert_eq!(u32_at(&b, 12), 0, "the hole");
+        assert!(u64_at(&b, 16) != 0 && u64_at(&b, 16) != mask, "a new mask bitmap");
+        assert!(u64_at(&b, 24) != 0 && u64_at(&b, 24) != color, "a new colour bitmap");
+        assert!(b[32..].iter().all(|&x| x == 0xAA), "nothing past the structure");
+    }
+    write(1, 0, 0, 0, color);
+    assert_eq!(win(&t, op::CURSOR, &[cu::INDIRECT, info]), (0, 0), "no mask");
+    write(1, 0, 0, color, 0);
+    assert_eq!(win(&t, op::CURSOR, &[cu::INDIRECT, info]), (0, 50), "a colour mask");
+    assert_eq!(win(&t, op::CURSOR, &[cu::INDIRECT, 0x7000_0000]), (0, 998));
+}
+
 /// D446's operations: MOUSE REPLAY, and MENU's hit tests POPUP_ITEM_AT,
 /// BAR_ITEM_AT and ITEM_RECT, with bad windows, menus, items and buffers.
 #[test]
