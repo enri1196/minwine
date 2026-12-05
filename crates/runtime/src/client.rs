@@ -9,9 +9,10 @@
 //! ordinary broker file requests").
 
 use gateway::{CallCtx, Completion, NtGateway};
-use guest_mem::{GuestMemory, GuestMemoryExt};
+use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr, field};
+use nt_types::abi::{FileStandardInformation, Plain};
 use nt_types::file::{access, options, share};
-use nt_types::layout::{file_standard_information as fsi, object_attributes as oa};
+use nt_types::layout::object_attributes as oa;
 use nt_types::{Handle, NtStatus, RawCall, Sysno};
 
 /// Size of the scratch region the caller provides.
@@ -101,8 +102,10 @@ impl Client<'_> {
     /// The `EndOfFile` of an open file.
     pub fn size(&self, h: Handle) -> Result<u64, NtStatus> {
         let s = self.scratch;
-        Self::ok(self.call(Sysno::NtQueryInformationFile, &[h.0, s + IOSB, s + INFO, fsi::SIZE as u64, 5]))?;
-        Ok(self.mem.read_u64(s + INFO + fsi::END_OF_FILE as u64)?)
+        let info = GuestPtr::<FileStandardInformation>::new(s + INFO);
+        let size = FileStandardInformation::SIZE as u64;
+        Self::ok(self.call(Sysno::NtQueryInformationFile, &[h.0, s + IOSB, info.addr(), size, 5]))?;
+        Ok(self.mem.read_pod(field!(info, FileStandardInformation.end_of_file))? as u64)
     }
 
     /// Read a whole regular file, at most [`MAX_FILE`] bytes.

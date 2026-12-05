@@ -196,7 +196,7 @@ fn connect_disconnect_and_close_follow_the_observed_states() {
     assert_eq!(t.set_pipe(s, 0, 0, 8), NtStatus::SUCCESS);
     let (_, c) = t.client("p", RW, SYNC);
     assert_eq!(t.peek(s, 32), NtStatus::SUCCESS);
-    assert_eq!(t.m.read_u32(PEEK + 4).unwrap(), 0, "nothing queued");
+    assert_eq!(t.peeked().read_data_available, 0, "nothing queued");
     // The client writes and closes before the server connects (observed):
     // the bytes stay readable, the connect is 232, then 109.
     assert_eq!(t.write(c, b"abc", None), NtStatus::SUCCESS);
@@ -284,12 +284,13 @@ fn message_mode_keeps_boundaries_and_the_rest_of_a_long_message() {
     assert_eq!(t.write(c, b"hello", None), NtStatus::SUCCESS);
     assert_eq!(t.write(c, b"world!!", None), NtStatus::SUCCESS);
     assert_eq!(t.peek(s, 16 + 3), NtStatus::BUFFER_OVERFLOW);
-    let w: Vec<u32> = (0..4).map(|i| t.m.read_u32(PEEK + 4 * i).unwrap()).collect();
-    assert_eq!((w[1], w[2], w[3]), (12, 1, 5), "all queued bytes, one message of 5 first (observed avail 12)");
+    let p = t.peeked();
+    let w = (p.read_data_available, p.number_of_messages, p.message_length);
+    assert_eq!(w, (12, 1, 5), "all queued bytes, one message of 5 first (observed avail 12)");
     assert_eq!(t.read_any(s, 100), (NtStatus::SUCCESS, b"hello".to_vec()));
     assert_eq!(t.read_any(s, 3), (NtStatus::BUFFER_OVERFLOW, b"wor".to_vec()), "observed 234 with 3");
     assert_eq!(t.peek(s, 32), NtStatus::SUCCESS);
-    assert_eq!((t.m.read_u32(PEEK + 4).unwrap(), t.m.read_u32(PEEK + 12).unwrap()), (4, 4), "the rest");
+    assert_eq!((t.peeked().read_data_available, t.peeked().message_length), (4, 4), "the rest");
     assert_eq!(t.read_any(s, 100), (NtStatus::SUCCESS, b"ld!!".to_vec()));
     // A zero-length message is a message (observed).
     assert_eq!(t.write(c, b"", None), NtStatus::SUCCESS);

@@ -4,8 +4,15 @@
 //! goes through the real decoder and copy-out over mock memory, and every
 //! handler has malicious-argument cases.
 
+use guest_mem::field;
+use nt_types::abi::{
+    FileAllInformation, FileBasicInformation, FileBothDirInformation, FileDirectoryInformation,
+    FileFsAttributeInformation, FileFsDeviceInformation, FileFsFullSizeInformation, FileFsSizeInformation,
+    FileFsVolumeInformation, FileFullDirInformation, FileIdBothDirInformation, FileIdFullDirInformation,
+    FileIdInformation, FileNameInformation, FileNamesInformation, FileNetworkOpenInformation, FileRenameInformation,
+    FileStandardInformation, FileStreamInformation, Plain,
+};
 use nt_types::file::{attribute, device as dev, duplicate as dupo, info_class as ic};
-use nt_types::layout::file_directory_information as fdi;
 
 use super::*;
 
@@ -54,24 +61,24 @@ impl T {
 
     /// The names in BUF after a directory query of `class`.
     fn names(&self, class: u32) -> Vec<String> {
-        let (len_at, name_at) = if class == ic::FILE_NAMES_INFORMATION {
-            (fdi::NAMES_FILE_NAME_LENGTH, fdi::NAME_NAMES)
-        } else {
-            (
-                fdi::FILE_NAME_LENGTH,
-                match class {
-                    ic::FILE_DIRECTORY_INFORMATION => fdi::NAME_DIRECTORY,
-                    ic::FILE_FULL_DIRECTORY_INFORMATION => fdi::NAME_FULL,
-                    ic::FILE_BOTH_DIRECTORY_INFORMATION => fdi::NAME_BOTH,
-                    ic::FILE_ID_BOTH_DIRECTORY_INFORMATION => fdi::NAME_ID_BOTH,
-                    _ => fdi::NAME_ID_FULL,
-                },
-            )
+        let name_at = match class {
+            ic::FILE_NAMES_INFORMATION => FileNamesInformation::SIZE,
+            ic::FILE_DIRECTORY_INFORMATION => FileDirectoryInformation::SIZE,
+            ic::FILE_FULL_DIRECTORY_INFORMATION => FileFullDirInformation::SIZE,
+            ic::FILE_BOTH_DIRECTORY_INFORMATION => FileBothDirInformation::SIZE,
+            ic::FILE_ID_BOTH_DIRECTORY_INFORMATION => FileIdBothDirInformation::SIZE,
+            _ => FileIdFullDirInformation::SIZE,
         };
         let mut out = Vec::new();
         let mut at = BUF;
         loop {
-            let n = self.m.read_u32(at + len_at as u64).unwrap() as usize;
+            let n = if class == ic::FILE_NAMES_INFORMATION {
+                let e = GuestPtr::<FileNamesInformation>::new(at);
+                self.m.read_pod(field!(e, FileNamesInformation.file_name_length)).unwrap()
+            } else {
+                let e = GuestPtr::<FileDirectoryInformation>::new(at);
+                self.m.read_pod(field!(e, FileDirectoryInformation.file_name_length)).unwrap()
+            } as usize;
             let b = self.m.read_vec(at + name_at as u64, n).unwrap();
             out.push(
                 String::from_utf16(&b.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()).unwrap(),
@@ -95,10 +102,13 @@ impl T {
 
     fn rename(&mut self, h: Handle, root: Handle, name: &str, replace: bool) -> NtStatus {
         let units: Vec<u8> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
-        let mut d = vec![0u8; 20];
-        d[0] = replace as u8;
-        d[8..16].copy_from_slice(&root.0.to_le_bytes());
-        d[16..20].copy_from_slice(&(units.len() as u32).to_le_bytes());
+        // `ReplaceIfExists` is the low byte of `Flags`.
+        let mut d = guest_mem::to_bytes(&FileRenameInformation {
+            flags: replace as u32,
+            root_directory: root.0,
+            file_name_length: units.len() as u32,
+            ..Default::default()
+        });
         d.extend(units);
         self.set_file(h, ic::FILE_RENAME_INFORMATION, &d)
     }
@@ -125,49 +135,57 @@ fn file_information_classes() {
     t.put("work/data.bin", &[7u8; 5000]);
     let h = t.open(r"\??\C:\work\data.bin", acc::GENERIC_READ);
     assert_eq!(t.query_file(h, ic::FILE_BASIC_INFORMATION, 40), NtStatus::SUCCESS);
-    let write_time = t.u64_at(16);
+    let write_time = t.buf::<FileBasicInformation>().last_write_time as u64;
     assert!(write_time > 133_000_000_000_000_000, "a FILETIME of this decade: {write_time}");
-    assert_eq!(t.u32_at(32), attribute::ARCHIVE);
+    assert_eq!(t.buf::<FileBasicInformation>().file_attributes, attribute::ARCHIVE);
     assert_eq!(t.query_file(h, ic::FILE_STANDARD_INFORMATION, 24), NtStatus::SUCCESS);
-    assert_eq!((t.u64_at(0), t.u64_at(8)), (8192, 5000), "allocation in 4 KiB clusters");
+    let std = t.buf::<FileStandardInformation>();
+    assert_eq!((std.allocation_size, std.end_of_file), (8192, 5000), "allocation in 4 KiB clusters");
     assert_eq!(t.query_file(h, ic::FILE_INTERNAL_INFORMATION, 8), NtStatus::SUCCESS);
-    let id = t.u64_at(0);
+    let id = t.buf::<u64>();
     assert!((0x1_0000..0x2_0000).contains(&id), "synthetic, not an inode: {id:#x}");
     let h2 = t.open(r"\??\C:\work\DATA.BIN", acc::GENERIC_READ);
     assert_eq!(t.query_file(h2, ic::FILE_INTERNAL_INFORMATION, 8), NtStatus::SUCCESS);
-    assert_eq!(t.u64_at(0), id, "the same file has the same id");
+    assert_eq!(t.buf::<u64>(), id, "the same file has the same id");
     assert_eq!(t.query_file(h, ic::FILE_ACCESS_INFORMATION, 4), NtStatus::SUCCESS);
-    assert_eq!(t.u32_at(0), acc::FILE_GENERIC_READ);
+    assert_eq!(t.buf::<u32>(), acc::FILE_GENERIC_READ);
     assert_eq!(t.query_file(h, ic::FILE_MODE_INFORMATION, 4), NtStatus::SUCCESS);
-    assert_eq!(t.u32_at(0), SYNC);
+    assert_eq!(t.buf::<u32>(), SYNC);
     assert_eq!(t.query_file(h, ic::FILE_NETWORK_OPEN_INFORMATION, 56), NtStatus::SUCCESS);
-    assert_eq!((t.u64_at(16), t.u64_at(40), t.u32_at(48)), (write_time, 5000, attribute::ARCHIVE));
+    let no = t.buf::<FileNetworkOpenInformation>();
+    assert_eq!((no.last_write_time as u64, no.end_of_file, no.file_attributes), (write_time, 5000, attribute::ARCHIVE));
     assert_eq!(t.query_file(h, ic::FILE_ATTRIBUTE_TAG_INFORMATION, 8), NtStatus::SUCCESS);
     assert_eq!(t.query_file(h, ic::FILE_ID_INFORMATION, 24), NtStatus::SUCCESS);
-    assert_eq!((t.u64_at(0), t.u64_at(8)), (crate::files::VOLUME_SERIAL as u64, id));
+    let fid = t.buf::<FileIdInformation>();
+    // The id's low 64 bits.
+    assert_eq!(
+        (fid.volume_serial_number, u128::from_le_bytes(fid.file_id) as u64),
+        (crate::files::VOLUME_SERIAL as u64, id)
+    );
     // Names: below the volume, cut with BUFFER_OVERFLOW.
     assert_eq!(t.query_file(h, ic::FILE_NAME_INFORMATION, 200), NtStatus::SUCCESS);
     let want = r"\work\data.bin";
-    assert_eq!(t.u32_at(0) as usize, 2 * want.len());
+    assert_eq!(t.buf::<FileNameInformation>().file_name_length as usize, 2 * want.len());
     assert_eq!(
-        t.m.read_vec(BUF + 4, 2 * want.len()).unwrap(),
+        t.m.read_vec(BUF + FileNameInformation::SIZE as u64, 2 * want.len()).unwrap(),
         want.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>()
     );
     assert_eq!(t.query_file(h, ic::FILE_NAME_INFORMATION, 10), NtStatus::BUFFER_OVERFLOW);
     assert_eq!(t.info(), 10, "IoStatus.Information: what was written");
-    assert_eq!(t.u32_at(0) as usize, 2 * want.len(), "the full length");
+    assert_eq!(t.buf::<FileNameInformation>().file_name_length as usize, 2 * want.len(), "the full length");
     assert_eq!(t.query_file(h, ic::FILE_NAME_INFORMATION, 3), NtStatus::INFO_LENGTH_MISMATCH);
     assert_eq!(t.query_file(h, ic::FILE_ALL_INFORMATION, 104), NtStatus::BUFFER_OVERFLOW);
     assert_eq!(t.query_file(h, ic::FILE_ALL_INFORMATION, 400), NtStatus::SUCCESS);
-    assert_eq!(t.u64_at(40 + 8), 5000, "StandardInformation.EndOfFile");
-    assert_eq!(t.u64_at(64), id, "InternalInformation");
+    let all = t.buf::<FileAllInformation>();
+    assert_eq!({ all.standard_information }.end_of_file, 5000, "StandardInformation.EndOfFile");
+    assert_eq!({ all.internal_information }, id, "InternalInformation");
     assert_eq!(t.query_file(h, ic::FILE_ALL_INFORMATION, 99), NtStatus::INFO_LENGTH_MISMATCH);
     // Directories.
     let d = t.dir(r"\??\C:\work", acc::FILE_LIST_DIRECTORY);
     assert_eq!(t.query_file(d, ic::FILE_BASIC_INFORMATION, 40), NtStatus::SUCCESS);
-    assert_eq!(t.u32_at(32), attribute::DIRECTORY);
+    assert_eq!(t.buf::<FileBasicInformation>().file_attributes, attribute::DIRECTORY);
     assert_eq!(t.query_file(d, ic::FILE_NAME_INFORMATION, 100), NtStatus::SUCCESS);
-    assert_eq!(t.u32_at(0), 10, r"\work");
+    assert_eq!(t.buf::<FileNameInformation>().file_name_length, 10, r"\work");
     // Malicious: misaligned, unmapped, wrong objects.
     let q = |h: Handle, buf, len, class: u32| {
         RawCall::new(Sysno::NtQueryInformationFile, &[h.0, IOSB, buf, len, class as u64])
@@ -185,26 +203,26 @@ fn std_streams_and_devices_answer_their_classes() {
     let mut t = t("stdinfo");
     // Without host fds the std streams answer as pipes.
     assert_eq!(t.query_file(STD_OUTPUT, ic::FILE_STANDARD_INFORMATION, 24), NtStatus::SUCCESS);
-    assert_eq!(t.u32_at(16), 1, "one link");
+    assert_eq!(t.buf::<FileStandardInformation>().number_of_links, 1, "one link");
     assert_eq!(t.query_file(STD_OUTPUT, ic::FILE_MODE_INFORMATION, 4), NtStatus::SUCCESS);
-    assert_eq!(t.u32_at(0), SYNC);
+    assert_eq!(t.buf::<u32>(), SYNC);
     assert_eq!(t.query_file(STD_INPUT, ic::FILE_ACCESS_INFORMATION, 4), NtStatus::SUCCESS);
-    assert_eq!(t.u32_at(0), acc::FILE_GENERIC_READ);
+    assert_eq!(t.buf::<u32>(), acc::FILE_GENERIC_READ);
     assert_eq!(t.query_file(STD_ERROR, ic::FILE_NAME_INFORMATION, 100), NtStatus::INVALID_DEVICE_REQUEST);
     // A std stream on a regular host file reports it.
     t.put("work/redirected", b"0123456789");
     let f = std::fs::File::open(t._dirs.path("work/redirected")).unwrap();
     t.b.streams.files[1] = Some(f);
     assert_eq!(t.query_file(STD_OUTPUT, ic::FILE_STANDARD_INFORMATION, 24), NtStatus::SUCCESS);
-    assert_eq!(t.u64_at(8), 10, "its end of file");
+    assert_eq!(t.buf::<FileStandardInformation>().end_of_file, 10, "its end of file");
     assert_eq!(t.query_volume(STD_OUTPUT, 4, 8), NtStatus::SUCCESS);
-    assert_eq!(t.u32_at(0), dev::DISK);
+    assert_eq!(t.buf::<FileFsDeviceInformation>().device_type, dev::DISK);
     assert_eq!(t.query_volume(STD_ERROR, 4, 8), NtStatus::SUCCESS);
-    assert_eq!(t.u32_at(0), dev::NAMED_PIPE);
+    assert_eq!(t.buf::<FileFsDeviceInformation>().device_type, dev::NAMED_PIPE);
     let f = std::fs::File::open("/dev/null").unwrap();
     t.b.streams.files[0] = Some(f);
     assert_eq!(t.query_volume(STD_INPUT, 4, 8), NtStatus::SUCCESS);
-    assert_eq!(t.u32_at(0), dev::NULL);
+    assert_eq!(t.buf::<FileFsDeviceInformation>().device_type, dev::NULL);
 }
 
 #[test]
@@ -223,22 +241,22 @@ fn setting_times_size_and_read_only() {
     assert_eq!(t.set_file(h, ic::FILE_END_OF_FILE_INFORMATION, &(-1i64).to_le_bytes()), NtStatus::INVALID_PARAMETER);
     assert_eq!(t.set_file(h, ic::FILE_END_OF_FILE_INFORMATION, &[0; 7]), NtStatus::INFO_LENGTH_MISMATCH);
     // Times: 2001-09-09 01:46:40 UTC as last write; 0 leaves a time alone.
-    let mut basic = [0u8; 40];
     let ft = crate::files::filetime(1_000_000_000, 0);
-    basic[16..24].copy_from_slice(&ft.to_le_bytes());
-    assert_eq!(t.set_file(h, ic::FILE_BASIC_INFORMATION, &basic), NtStatus::SUCCESS);
+    let mut basic = FileBasicInformation { last_write_time: ft as i64, ..Default::default() };
+    assert_eq!(t.set_file(h, ic::FILE_BASIC_INFORMATION, &guest_mem::to_bytes(&basic)), NtStatus::SUCCESS);
     use std::os::unix::fs::MetadataExt;
     assert_eq!(std::fs::metadata(t._dirs.path("work/f.txt")).unwrap().mtime(), 1_000_000_000);
     // Read-only maps to the owner's write bit, and back.
-    basic[16..24].fill(0);
-    basic[32..36].copy_from_slice(&attribute::READONLY.to_le_bytes());
+    basic.last_write_time = 0;
+    basic.file_attributes = attribute::READONLY;
+    assert_eq!(t.set_file(h, ic::FILE_BASIC_INFORMATION, &guest_mem::to_bytes(&basic)), NtStatus::SUCCESS);
+    assert_eq!(t.query_file(h, ic::FILE_BASIC_INFORMATION, 40), NtStatus::SUCCESS);
+    assert_eq!(t.buf::<FileBasicInformation>().file_attributes, attribute::ARCHIVE | attribute::READONLY);
+    basic.file_attributes = attribute::NORMAL;
+    let basic = guest_mem::to_bytes(&basic);
     assert_eq!(t.set_file(h, ic::FILE_BASIC_INFORMATION, &basic), NtStatus::SUCCESS);
     assert_eq!(t.query_file(h, ic::FILE_BASIC_INFORMATION, 40), NtStatus::SUCCESS);
-    assert_eq!(t.u32_at(32), attribute::ARCHIVE | attribute::READONLY);
-    basic[32..36].copy_from_slice(&attribute::NORMAL.to_le_bytes());
-    assert_eq!(t.set_file(h, ic::FILE_BASIC_INFORMATION, &basic), NtStatus::SUCCESS);
-    assert_eq!(t.query_file(h, ic::FILE_BASIC_INFORMATION, 40), NtStatus::SUCCESS);
-    assert_eq!(t.u32_at(32), attribute::ARCHIVE);
+    assert_eq!(t.buf::<FileBasicInformation>().file_attributes, attribute::ARCHIVE);
     // Access is checked.
     let ro = t.open(r"\??\C:\work\f.txt", acc::GENERIC_READ);
     assert_eq!(t.set_file(ro, ic::FILE_END_OF_FILE_INFORMATION, &0u64.to_le_bytes()), NtStatus::ACCESS_DENIED);
@@ -256,7 +274,7 @@ fn a_new_file_can_be_created_read_only() {
     // The handle keeps its write access; the file is read-only from now on.
     assert_eq!(t.write(h, b"ro", None), NtStatus::SUCCESS);
     assert_eq!(t.query_file(h, ic::FILE_BASIC_INFORMATION, 40), NtStatus::SUCCESS);
-    assert_eq!(t.u32_at(32), attribute::ARCHIVE | attribute::READONLY);
+    assert_eq!(t.buf::<FileBasicInformation>().file_attributes, attribute::ARCHIVE | attribute::READONLY);
     let (s, _) = t.create(0, r"\??\C:\work\ro.txt", RW, disp::FILE_OPEN, SYNC);
     assert_eq!(s, NtStatus::ACCESS_DENIED);
     // Opening an existing file leaves its attributes alone.
@@ -264,7 +282,7 @@ fn a_new_file_can_be_created_read_only() {
     let (s, h) = t.create_with(0, r"\??\C:\work\rw.txt", RW, disp::FILE_OPEN_IF, SYNC, attribute::READONLY);
     assert_eq!(s, NtStatus::SUCCESS);
     assert_eq!(t.query_file(h, ic::FILE_BASIC_INFORMATION, 40), NtStatus::SUCCESS);
-    assert_eq!(t.u32_at(32), attribute::ARCHIVE);
+    assert_eq!(t.buf::<FileBasicInformation>().file_attributes, attribute::ARCHIVE);
 }
 
 // ------------------------------------------------------------ delete and rename
@@ -375,7 +393,11 @@ fn renaming() {
     assert_eq!(t.rename(h, Handle::NULL, "c.txt", false), NtStatus::SUCCESS);
     assert!(!t.exists("work/a.txt") && t.exists("work/c.txt"));
     assert_eq!(t.query_file(h, ic::FILE_NAME_INFORMATION, 100), NtStatus::SUCCESS);
-    assert_eq!(t.u32_at(0), 2 * r"\work\c.txt".len() as u32, "the handle follows the rename");
+    assert_eq!(
+        t.buf::<FileNameInformation>().file_name_length,
+        2 * r"\work\c.txt".len() as u32,
+        "the handle follows the rename"
+    );
     assert_eq!(t.rename(h, Handle::NULL, "b.txt", true), NtStatus::SUCCESS);
     assert_eq!(std::fs::read(t._dirs.path("work/b.txt")).unwrap(), b"A");
     // Relative to a directory handle, and absolute.
@@ -431,16 +453,17 @@ fn directory_scans() {
     assert_eq!(t.list(d, class, 0x8000, false, Some("nothing*"), true), NtStatus::NO_SUCH_FILE);
     // Entry contents: sizes, attributes, ids.
     assert_eq!(t.list(d, ic::FILE_ID_BOTH_DIRECTORY_INFORMATION, 0x8000, true, Some("c.dat"), true), NtStatus::SUCCESS);
-    assert_eq!(t.u64_at(fdi::END_OF_FILE as u64), 5);
-    assert_eq!(t.u32_at(fdi::FILE_ATTRIBUTES as u64), attribute::ARCHIVE);
-    assert_eq!(t.m.read_vec(BUF + fdi::SHORT_NAME_LENGTH as u64, 1).unwrap(), [0], "no 8.3 names");
-    assert!(t.u64_at(fdi::FILE_ID_BOTH as u64) >= 0x1_0000);
+    let e = t.buf::<FileIdBothDirInformation>();
+    assert_eq!(e.dir.end_of_file, 5);
+    assert_eq!(e.dir.file_attributes, attribute::ARCHIVE);
+    assert_eq!(e.short_name_length, 0, "no 8.3 names");
+    assert!(e.file_id >= 0x1_0000);
     assert_eq!(t.list(d, ic::FILE_BOTH_DIRECTORY_INFORMATION, 0x8000, true, Some("Dir"), true), NtStatus::SUCCESS);
-    assert_eq!(t.u32_at(fdi::FILE_ATTRIBUTES as u64), attribute::DIRECTORY);
+    assert_eq!({ t.buf::<FileBothDirInformation>().dir }.file_attributes, attribute::DIRECTORY);
     // A buffer that holds only part of the first name: BUFFER_OVERFLOW,
     // and the scan moves on. Smaller than the fixed part: a length error.
     assert_eq!(t.list(d, ic::FILE_DIRECTORY_INFORMATION, 66, false, Some("alpha"), true), NtStatus::BUFFER_OVERFLOW);
-    assert_eq!(t.u32_at(fdi::FILE_NAME_LENGTH as u64), 10, "the full length");
+    assert_eq!(t.buf::<FileDirectoryInformation>().file_name_length, 10, "the full length");
     assert_eq!(t.list(d, ic::FILE_DIRECTORY_INFORMATION, 63, false, None, true), NtStatus::INFO_LENGTH_MISMATCH);
     // A buffer for two entries returns two, then the rest.
     assert_eq!(t.list(d, ic::FILE_NAMES_INFORMATION, 40, false, None, true), NtStatus::SUCCESS);
@@ -482,11 +505,12 @@ fn path_attribute_queries() {
         t.call(RawCall::new(nr, &[OA, out]))
     };
     assert_eq!(q(&mut t, Sysno::NtQueryAttributesFile, 0, r"\??\C:\work\F", BUF), NtStatus::SUCCESS);
-    assert_eq!(t.u32_at(32), attribute::ARCHIVE);
+    assert_eq!(t.buf::<FileBasicInformation>().file_attributes, attribute::ARCHIVE);
     assert_eq!(q(&mut t, Sysno::NtQueryFullAttributesFile, 0, r"\??\C:\work\f", BUF), NtStatus::SUCCESS);
-    assert_eq!((t.u64_at(40), t.u32_at(48)), (5, attribute::ARCHIVE));
+    let no = t.buf::<FileNetworkOpenInformation>();
+    assert_eq!((no.end_of_file, no.file_attributes), (5, attribute::ARCHIVE));
     assert_eq!(q(&mut t, Sysno::NtQueryAttributesFile, 0, r"\??\C:\work", BUF), NtStatus::SUCCESS);
-    assert_eq!(t.u32_at(32), attribute::DIRECTORY);
+    assert_eq!(t.buf::<FileBasicInformation>().file_attributes, attribute::DIRECTORY);
     let d = t.dir(r"\??\C:\work", acc::FILE_LIST_DIRECTORY);
     assert_eq!(q(&mut t, Sysno::NtQueryAttributesFile, d.0, "f", BUF), NtStatus::SUCCESS, "relative to a handle");
     assert_eq!(q(&mut t, Sysno::NtQueryAttributesFile, 0, r"\??\C:\work\nope", BUF), NtStatus::OBJECT_NAME_NOT_FOUND);
@@ -532,7 +556,6 @@ fn flush_buffers() {
 
 #[test]
 fn stream_information() {
-    use nt_types::layout::file_stream_information as fst;
     let mut t = t("streams");
     t.put("work/s.txt", b"hello");
     let f = t.open(r"\??\C:\work\s.txt", acc::GENERIC_READ);
@@ -540,11 +563,12 @@ fn stream_information() {
     t.m.write(BUF, &[0xAA; 64]).unwrap();
     assert_eq!(t.query_file(f, ic::FILE_STREAM_INFORMATION, 64), NtStatus::SUCCESS);
     assert_eq!(t.info(), 38, "24 bytes, then \"::$DATA\"");
-    assert_eq!(t.u32_at(fst::NEXT_ENTRY_OFFSET as u64), 0, "the last entry");
-    assert_eq!(t.u32_at(fst::STREAM_NAME_LENGTH as u64), 14);
-    assert_eq!(t.u64_at(fst::STREAM_SIZE as u64), 5);
-    assert_eq!(t.u64_at(fst::STREAM_ALLOCATION_SIZE as u64), 4096, "whole clusters");
-    let name = t.m.read_vec(BUF + fst::STREAM_NAME as u64, 14).unwrap();
+    let st = t.buf::<FileStreamInformation>();
+    assert_eq!(st.next_entry_offset, 0, "the last entry");
+    assert_eq!(st.stream_name_length, 14);
+    assert_eq!(st.stream_size, 5);
+    assert_eq!(st.stream_allocation_size, 4096, "whole clusters");
+    let name = t.m.read_vec(BUF + FileStreamInformation::SIZE as u64, 14).unwrap();
     assert_eq!(name, "::$DATA".encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>());
     // An entry that does not fit is not written.
     assert_eq!(t.query_file(f, ic::FILE_STREAM_INFORMATION, 37), NtStatus::BUFFER_OVERFLOW);
@@ -555,7 +579,7 @@ fn stream_information() {
     t.put("work/empty", b"");
     let e = t.open(r"\??\C:\work\empty", acc::GENERIC_READ);
     assert_eq!(t.query_file(e, ic::FILE_STREAM_INFORMATION, 64), NtStatus::SUCCESS);
-    assert_eq!((t.info(), t.u64_at(fst::STREAM_SIZE as u64)), (38, 0));
+    assert_eq!((t.info(), t.buf::<FileStreamInformation>().stream_size), (38, 0));
     let d = t.dir(r"\??\C:\work", acc::FILE_LIST_DIRECTORY);
     assert_eq!(t.query_file(d, ic::FILE_STREAM_INFORMATION, 64), NtStatus::SUCCESS);
     assert_eq!(t.info(), 0, "no stream");
@@ -607,24 +631,26 @@ fn volume_information() {
     let mut t = t("volume");
     let f = t.open(r"\??\C:\app\Prog.exe", acc::GENERIC_READ);
     assert_eq!(t.query_volume(f, 4, 8), NtStatus::SUCCESS);
-    assert_eq!(t.u32_at(0), dev::DISK);
+    assert_eq!(t.buf::<FileFsDeviceInformation>().device_type, dev::DISK);
     assert_eq!(t.query_volume(f, 1, 64), NtStatus::SUCCESS);
-    assert_eq!(t.u32_at(8), crate::files::VOLUME_SERIAL);
+    assert_eq!({ t.buf::<FileFsVolumeInformation>().volume_serial_number }, crate::files::VOLUME_SERIAL);
     assert_eq!(t.query_volume(f, 3, 24), NtStatus::SUCCESS);
-    assert_eq!(t.u64_at(0) * 4096, crate::files::VOLUME_BYTES);
+    assert_eq!(t.buf::<FileFsSizeInformation>().total_allocation_units as u64 * 4096, crate::files::VOLUME_BYTES);
     assert_eq!(t.query_volume(f, 7, 32), NtStatus::SUCCESS);
-    assert_eq!(t.u64_at(8) * 4096, crate::files::VOLUME_FREE_BYTES);
+    let full = t.buf::<FileFsFullSizeInformation>();
+    assert_eq!(full.caller_available_allocation_units as u64 * 4096, crate::files::VOLUME_FREE_BYTES);
     assert_eq!(t.query_volume(f, 5, 64), NtStatus::SUCCESS);
-    assert_eq!(t.u32_at(4), 255);
-    assert_eq!(t.u32_at(8), 8, "NTFS");
+    let a = t.buf::<FileFsAttributeInformation>();
+    assert_eq!(a.maximum_component_name_length, 255);
+    assert_eq!(a.file_system_name_length, 8, "NTFS");
     assert_eq!(t.query_volume(f, 5, 14), NtStatus::BUFFER_OVERFLOW, "the name cut");
     assert_eq!(t.query_volume(f, 5, 11), NtStatus::INFO_LENGTH_MISMATCH);
     let (_, nul) = t.create(0, r"\??\NUL", RW, disp::FILE_OPEN, SYNC);
     assert_eq!(t.query_volume(nul, 4, 8), NtStatus::SUCCESS);
-    assert_eq!(t.u32_at(0), dev::NULL);
+    assert_eq!(t.buf::<FileFsDeviceInformation>().device_type, dev::NULL);
     assert_eq!(t.query_volume(nul, 1, 64), NtStatus::INVALID_DEVICE_REQUEST);
     assert_eq!(t.query_volume(STD_OUTPUT, 4, 8), NtStatus::SUCCESS);
-    assert_eq!(t.u32_at(0), dev::NAMED_PIPE);
+    assert_eq!(t.buf::<FileFsDeviceInformation>().device_type, dev::NAMED_PIPE);
     assert_eq!(t.query_volume(f, 2, 64), NtStatus::NOT_IMPLEMENTED, "FileFsLabelInformation");
     assert_eq!(t.query_volume(f, 0, 64), NtStatus::INVALID_INFO_CLASS);
     assert_eq!(t.query_volume(f, 99, 64), NtStatus::INVALID_INFO_CLASS);
@@ -957,7 +983,7 @@ fn process_cookie_and_processor_information() {
     t.b.set_cookie(0x1234_5678);
     let q = RawCall::new(Sysno::NtQueryInformationProcess, &[u64::MAX, 36, BUF, 4, 0]);
     assert_eq!(t.call(q), NtStatus::SUCCESS);
-    assert_eq!(t.u32_at(0), 0x1234_5678);
+    assert_eq!(t.buf::<u32>(), 0x1234_5678);
     let q = RawCall::new(Sysno::NtQueryInformationProcess, &[u64::MAX, 36, BUF, 8, 0]);
     assert_eq!(t.call(q), NtStatus::INFO_LENGTH_MISMATCH);
     let q = RawCall::new(Sysno::NtQueryInformationProcess, &[u64::MAX, 36, BUF + 1, 4, 0]);

@@ -141,8 +141,6 @@ pub mod io_completion {
     }
     /// The most packets one `NtRemoveIoCompletionEx` takes (D267 item 7).
     pub const MAX_REMOVE: usize = 1024;
-    /// `FILE_COMPLETION_INFORMATION` {Port, Key}.
-    pub const FILE_COMPLETION_INFORMATION_SIZE: usize = 16;
 }
 
 /// Process access rights (D278): `PROCESS_*`, and the process type's

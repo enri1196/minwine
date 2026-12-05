@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr, VecMemory};
 use nt_abi::{Limits, NtReply, NtRequest};
-use nt_types::abi::SystemBasicInformation;
+use nt_types::abi::{FileStandardInformation, SystemBasicInformation};
 use nt_types::file::{access as acc, created, disposition as disp, options as opt};
 use nt_types::layout::object_attributes as oa;
 use nt_types::{Handle, NtStatus, RawCall, Sysno};
@@ -174,6 +174,11 @@ impl T {
         self.m.read_u64(IOSB + 8).unwrap()
     }
 
+    /// The `T` an answer left at `BUF`.
+    fn buf<P: nt_types::abi::Plain>(&self) -> P {
+        self.m.read_pod(GuestPtr::<P>::new(BUF)).unwrap()
+    }
+
     fn write(&mut self, h: Handle, data: &[u8], offset: Option<i64>) -> NtStatus {
         self.m.write(BUF, data).unwrap();
         let off_ptr = match offset {
@@ -329,9 +334,10 @@ fn create_write_read_round_trip() {
     // Write at an offset past the end extends the file with zeros.
     assert_eq!(t.write(h, b"!", Some(13)), NtStatus::SUCCESS);
     assert_eq!(t.query_file(h, 5, 24), NtStatus::SUCCESS);
-    assert_eq!(t.m.read_u64(BUF + 8).unwrap(), 14, "EndOfFile");
-    assert_eq!(t.m.read_u32(BUF + 16).unwrap(), 1, "NumberOfLinks");
-    assert_eq!(t.m.read_vec(BUF + 20, 2).unwrap(), [0, 0], "not delete-pending, not a directory");
+    let std = t.buf::<FileStandardInformation>();
+    assert_eq!(std.end_of_file, 14, "EndOfFile");
+    assert_eq!(std.number_of_links, 1, "NumberOfLinks");
+    assert_eq!([std.delete_pending, std.directory], [0, 0], "not delete-pending, not a directory");
     assert_eq!(t.info(), 24);
     // FILE_WRITE_TO_END_OF_FILE.
     assert_eq!(t.write(h, b"?", Some(-1)), NtStatus::SUCCESS);
@@ -595,7 +601,7 @@ fn null_device() {
         assert_eq!(t.info(), 9);
         assert_eq!(t.read(h, 4, None).0, NtStatus::END_OF_FILE);
         assert_eq!(t.query_file(h, 5, 24), NtStatus::SUCCESS, "standard information of a device (M4)");
-        assert_eq!(t.m.read_u64(BUF + 8).unwrap(), 0, "no end of file");
+        assert_eq!(t.buf::<FileStandardInformation>().end_of_file, 0, "no end of file");
         assert_eq!(t.query_file(h, 4, 40), NtStatus::INVALID_DEVICE_REQUEST, "no times");
         assert_eq!(t.create(h.0, "x", RW, disp::FILE_OPEN, SYNC).0, NtStatus::OBJECT_TYPE_MISMATCH);
     }

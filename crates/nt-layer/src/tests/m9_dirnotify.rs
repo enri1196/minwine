@@ -6,6 +6,7 @@
 use std::sync::Weak;
 use std::time::{Duration, Instant};
 
+use nt_types::abi::{FileNotifyExtendedInformation, FileNotifyInformation, Plain};
 use nt_types::file::notify as n;
 use nt_types::sync::event;
 
@@ -103,17 +104,17 @@ fn records(m: &VecMemory, at: u64, len: usize) -> Vec<(u32, String)> {
     }
     loop {
         assert_eq!(off % 4, 0, "records are 4-byte aligned");
-        let next = m.read_u32(at + off as u64).unwrap() as usize;
-        let action = m.read_u32(at + (off + n::ACTION) as u64).unwrap();
-        let name_len = m.read_u32(at + (off + n::FILE_NAME_LENGTH) as u64).unwrap() as usize;
-        let raw = m.read_vec(at + (off + n::FILE_NAME) as u64, name_len).unwrap();
+        let r = m.read_pod(GuestPtr::<FileNotifyInformation>::new(at + off as u64)).unwrap();
+        let (next, name_len) = (r.next_entry_offset as usize, r.file_name_length as usize);
+        const NAME: usize = FileNotifyInformation::SIZE;
+        let raw = m.read_vec(at + (off + NAME) as u64, name_len).unwrap();
         let units: Vec<u16> = raw.as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).collect();
-        out.push((action, String::from_utf16(&units).unwrap()));
+        out.push((r.action, String::from_utf16(&units).unwrap()));
         if next == 0 {
-            assert_eq!(off + n::FILE_NAME + name_len, len, "the last record ends the data");
+            assert_eq!(off + NAME + name_len, len, "the last record ends the data");
             return out;
         }
-        assert!(next >= n::FILE_NAME + name_len);
+        assert!(next >= NAME + name_len);
         off += next;
     }
 }
@@ -548,7 +549,7 @@ struct Ext {
 /// The extended records at `at` (`len` bytes): each 8-byte aligned, the last
 /// with `NextEntryOffset` 0 and ending at `len`.
 fn ext_records(m: &VecMemory, at: u64, len: usize) -> Vec<Ext> {
-    use nt_types::file::notify::ext as x;
+    const NAME: usize = FileNotifyExtendedInformation::SIZE;
     let mut out = Vec::new();
     let mut off = 0usize;
     if len == 0 {
@@ -557,32 +558,31 @@ fn ext_records(m: &VecMemory, at: u64, len: usize) -> Vec<Ext> {
     loop {
         assert_eq!(off % 8, 0, "extended records are 8-byte aligned");
         let a = at + off as u64;
-        let u32_at = |o: usize| m.read_u32(a + o as u64).unwrap();
-        let u64_at = |o: usize| m.read_u64(a + o as u64).unwrap();
-        let name_len = u32_at(x::FILE_NAME_LENGTH) as usize;
-        let raw = m.read_vec(a + x::FILE_NAME as u64, name_len).unwrap();
+        let r = m.read_pod(GuestPtr::<FileNotifyExtendedInformation>::new(a)).unwrap();
+        let name_len = r.file_name_length as usize;
+        let raw = m.read_vec(a + NAME as u64, name_len).unwrap();
         let units: Vec<u16> = raw.as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).collect();
         out.push(Ext {
-            action: u32_at(x::ACTION),
+            action: r.action,
             name: String::from_utf16(&units).unwrap(),
             times: [
-                u64_at(x::CREATION_TIME),
-                u64_at(x::LAST_MODIFICATION_TIME),
-                u64_at(x::LAST_CHANGE_TIME),
-                u64_at(x::LAST_ACCESS_TIME),
+                r.creation_time as u64,
+                r.last_modification_time as u64,
+                r.last_change_time as u64,
+                r.last_access_time as u64,
             ],
-            allocated: u64_at(x::ALLOCATED_LENGTH),
-            size: u64_at(x::FILE_SIZE),
-            attributes: u32_at(x::FILE_ATTRIBUTES),
-            file_id: u64_at(x::FILE_ID),
-            parent_id: u64_at(x::PARENT_FILE_ID),
+            allocated: r.allocated_length as u64,
+            size: r.file_size as u64,
+            attributes: r.file_attributes,
+            file_id: r.file_id as u64,
+            parent_id: r.parent_file_id as u64,
         });
-        let next = u32_at(x::NEXT_ENTRY_OFFSET) as usize;
+        let next = r.next_entry_offset as usize;
         if next == 0 {
-            assert_eq!(off + x::FILE_NAME + name_len, len, "the last record ends the data");
+            assert_eq!(off + NAME + name_len, len, "the last record ends the data");
             return out;
         }
-        assert!(next >= x::FILE_NAME + name_len);
+        assert!(next >= NAME + name_len);
         off += next;
     }
 }

@@ -6,7 +6,7 @@
 use std::io::{Read, Write};
 use std::os::fd::AsFd;
 
-use nt_types::abi::{ConsoleScreenBufferInfoEx, Coord, Plain, SmallRect};
+use nt_types::abi::{ConsoleScreenBufferInfoEx, Coord, FileFsDeviceInformation, Plain, SmallRect};
 use nt_types::console::{self as con, op};
 use nt_types::file::{device, fs_class, info_class as ic};
 
@@ -270,7 +270,8 @@ fn a_console_handle_answers_the_file_queries_as_r1() {
         let s =
             t.call(RawCall::new(Sysno::NtQueryVolumeInformationFile, &[h.0, IOSB, BUF, 8, fs_class::DEVICE as u64]));
         assert_eq!(s, NtStatus::SUCCESS);
-        assert_eq!((t.m.read_u32(BUF).unwrap(), t.m.read_u32(BUF + 4).unwrap()), (device::CONSOLE, 0x2_0000));
+        let fs = t.buf::<FileFsDeviceInformation>();
+        assert_eq!((fs.device_type, fs.characteristics), (device::CONSOLE, 0x2_0000));
         let s =
             t.call(RawCall::new(Sysno::NtQueryVolumeInformationFile, &[h.0, IOSB, BUF, 64, fs_class::VOLUME as u64]));
         assert_eq!(s, NtStatus::INVALID_DEVICE_REQUEST);

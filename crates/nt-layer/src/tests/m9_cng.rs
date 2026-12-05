@@ -6,6 +6,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use nt_types::abi::FileFsDeviceInformation;
 use nt_types::file::{device, fs_class, info_class as ic, ioctl};
 use nt_types::sync::event;
 
@@ -154,7 +155,8 @@ fn the_object_answers_its_queries_reads_writes_and_file_system_codes() {
         t.call(RawCall::new(Sysno::NtQueryVolumeInformationFile, &[h.0, IOSB, BUF, len, class as u64]))
     };
     assert_eq!(q(&mut t, fs_class::DEVICE, 8), NtStatus::SUCCESS);
-    assert_eq!((t.m.read_u32(BUF).unwrap(), t.m.read_u32(BUF + 4).unwrap()), (0x3F, 0x100));
+    let fs = t.buf::<FileFsDeviceInformation>();
+    assert_eq!((fs.device_type, fs.characteristics), (0x3F, 0x100));
     assert_eq!(device::CRYPT_PROVIDER, 0x3F);
     assert_eq!(q(&mut t, fs_class::VOLUME, 64), NtStatus::INVALID_INFO_CLASS);
     assert_eq!(q(&mut t, fs_class::SIZE, 64), NtStatus::INVALID_INFO_CLASS);

@@ -5,6 +5,7 @@
 
 use guest_common::ptr::{addr_of, write_u32, write_u64};
 use nt_types::NtStatus;
+use nt_types::abi::FileCompletionInformation;
 use nt_types::file::info_class as ic;
 use nt_types::sync::io_completion as ioc;
 
@@ -48,12 +49,12 @@ pub extern "system" fn CreateIoCompletionPort(file: u64, existing: u64, key: u64
     } else {
         (existing, false)
     };
-    let mut info = [port, key];
+    let mut info = FileCompletionInformation { port, key };
     let s = crate::file::set_info(
         file,
         ic::FILE_COMPLETION_INFORMATION,
         addr_of(&mut info),
-        ioc::FILE_COMPLETION_INFORMATION_SIZE as u32,
+        size_of::<FileCompletionInformation>() as u32,
     );
     if !NtStatus(s).is_success() {
         if created {

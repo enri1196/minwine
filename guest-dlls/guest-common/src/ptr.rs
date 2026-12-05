@@ -343,6 +343,9 @@ pod!(
     nt_types::abi::FilePipeWaitForBuffer,
     // File information and CopyFile2 (the step 7 audit's §C unit 4).
     nt_types::abi::FileRenameInformation,
+    // The directory and stream entries `find.rs` reads (part 2's §H unit 7).
+    nt_types::abi::FileDirectoryInformation,
+    nt_types::abi::FileStreamInformation,
     nt_types::abi::Createfile2ExtendedParameters,
     nt_types::abi::Copyfile2ExtendedParameters,
     nt_types::abi::Copyfile2Message,

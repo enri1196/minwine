@@ -12,6 +12,7 @@ use guest_common::ptr::{self, GuestPtr, Pod, addr_of, read_u32};
 use nt_types::NtStatus;
 use nt_types::abi::{
     Copyfile2ChunkFinished, Copyfile2ChunkStarted, Copyfile2Message, Copyfile2StreamFinished, Copyfile2StreamStarted,
+    DuplicateExtentsData,
 };
 use nt_types::file::{access as acc, attribute, fsctl, info_class as ic};
 
@@ -169,7 +170,12 @@ impl Copy {
 /// Copy `[off, off + n)`: on the host, or through a read and a write.
 /// Returns the bytes copied (fewer at the source's end) or the status.
 fn chunk(src: u64, dst: u64, off: u64, n: u64, buf: &mut Option<HeapBlock>) -> Result<u64, u32> {
-    let mut input = [src, off, off, n];
+    let mut input = DuplicateExtentsData {
+        file_handle: src,
+        source_file_offset: off as i64,
+        target_file_offset: off as i64,
+        byte_count: n as i64,
+    };
     let mut iosb = IoStatusBlock::default();
     let s = imports::NtFsControlFile(
         dst,
@@ -179,7 +185,7 @@ fn chunk(src: u64, dst: u64, off: u64, n: u64, buf: &mut Option<HeapBlock>) -> R
         addr_of(&mut iosb),
         fsctl::MINWINE_COPY_RANGE,
         addr_of(&mut input),
-        fsctl::COPY_RANGE_INPUT as u32,
+        size_of::<DuplicateExtentsData>() as u32,
         0,
         0,
     );

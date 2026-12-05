@@ -19,10 +19,13 @@ use std::io::{ErrorKind, Read, Write};
 use std::os::fd::AsFd;
 use std::sync::{Arc, Mutex};
 
+use guest_mem::to_bytes;
 use nt_abi::{CreateFile, CreateNamedPipe, IoStatusBlock, NtReply};
-use nt_types::abi::{FilePipePeekBuffer, Plain};
+use nt_types::abi::{
+    FileBasicInformation, FileNameInformation, FilePipeInformation, FilePipeLocalInformation, FilePipePeekBuffer,
+    FileStandardInformation, Plain,
+};
 use nt_types::file::{access as acc, info_class as ic, options as opt, pipe, share};
-use nt_types::layout::file_standard_information as fsi;
 use nt_types::{Handle, NtStatus};
 
 use crate::files::ReadResult;
@@ -463,19 +466,18 @@ fn local_information(f: &FileObject, p: &PipeState) -> Result<Vec<u8>, NtStatus>
         Some(ne) => (ne.message as u32, ne.config, ne.instances()),
         None => (pipe::BYTE_STREAM_TYPE, pipe::FULL_DUPLEX, 1),
     };
-    let words = [
-        kind,
-        config,
-        p.max_instances,
-        instances,
-        p.inbound_quota,
-        read_available(f, p),
-        p.outbound_quota,
-        write_quota,
-        state,
-        if p.server { pipe::SERVER_END } else { pipe::CLIENT_END },
-    ];
-    Ok(words.iter().flat_map(|w| w.to_le_bytes()).collect())
+    Ok(to_bytes(&FilePipeLocalInformation {
+        named_pipe_type: kind,
+        named_pipe_configuration: config,
+        maximum_instances: p.max_instances,
+        current_instances: instances,
+        inbound_quota: p.inbound_quota,
+        read_data_available: read_available(f, p),
+        outbound_quota: p.outbound_quota,
+        write_quota_available: write_quota,
+        named_pipe_state: state,
+        named_pipe_end: if p.server { pipe::SERVER_END } else { pipe::CLIENT_END },
+    }))
 }
 
 /// `FilePipeInformation`, `FilePipeLocalInformation` and
@@ -516,17 +518,17 @@ pub(crate) fn query_class(
     }
     match class {
         ic::FILE_PIPE_INFORMATION => {
-            if length < 8 {
+            if (length as usize) < FilePipeInformation::SIZE {
                 return Err(NtStatus::INFO_LENGTH_MISMATCH);
             }
             let nowait = sys::pipe::is_nonblocking(&f.file).unwrap_or(false)
                 || p.named.as_ref().is_some_and(|n| n.nowait.load(std::sync::atomic::Ordering::Relaxed));
             let completion = if nowait { pipe::COMPLETE_OPERATION } else { pipe::QUEUE_OPERATION };
             let mode = p.named.as_ref().map_or(pipe::BYTE_STREAM_MODE, crate::named::read_mode);
-            Ok([mode, completion].iter().flat_map(|w| w.to_le_bytes()).collect())
+            Ok(to_bytes(&FilePipeInformation { read_mode: mode, completion_mode: completion }))
         }
         ic::FILE_PIPE_LOCAL_INFORMATION => {
-            if (length as usize) < pipe::LOCAL_INFORMATION_SIZE {
+            if (length as usize) < FilePipeLocalInformation::SIZE {
                 return Err(NtStatus::INFO_LENGTH_MISMATCH);
             }
             local_information(&f, p)
@@ -545,29 +547,23 @@ pub(crate) fn query_end(
 ) -> Result<(NtStatus, Vec<u8>), NtStatus> {
     let p = f.pipe.as_ref().expect("a pipe end");
     let v = match class {
-        ic::FILE_STANDARD_INFORMATION => {
-            let mut v = vec![0u8; fsi::SIZE];
-            let alloc = p.inbound_quota as u64 + p.outbound_quota as u64;
-            v[fsi::ALLOCATION_SIZE..fsi::ALLOCATION_SIZE + 8].copy_from_slice(&alloc.to_le_bytes());
-            let eof = read_available(f, p) as u64;
-            v[fsi::END_OF_FILE..fsi::END_OF_FILE + 8].copy_from_slice(&eof.to_le_bytes());
-            v[fsi::NUMBER_OF_LINKS..fsi::NUMBER_OF_LINKS + 4].copy_from_slice(&1u32.to_le_bytes());
-            v[fsi::DELETE_PENDING] = 1;
-            v
-        }
+        ic::FILE_STANDARD_INFORMATION => to_bytes(&FileStandardInformation {
+            allocation_size: (p.inbound_quota as u64 + p.outbound_quota as u64) as i64,
+            end_of_file: read_available(f, p) as i64,
+            number_of_links: 1,
+            delete_pending: 1,
+            ..Default::default()
+        }),
         ic::FILE_NAME_INFORMATION | ic::FILE_NORMALIZED_NAME_INFORMATION => {
             // An anonymous pipe has no name: success, length 0.
             let _ = length;
-            vec![0; 4]
+            to_bytes(&FileNameInformation { file_name_length: 0 })
         }
         ic::FILE_POSITION_INFORMATION => vec![0; 8],
         ic::FILE_MODE_INFORMATION => f.mode.to_le_bytes().to_vec(),
         ic::FILE_ACCESS_INFORMATION => granted.to_le_bytes().to_vec(),
         ic::FILE_BASIC_INFORMATION => {
-            let mut v = vec![0u8; nt_types::layout::file_basic_information::SIZE];
-            let at = nt_types::layout::file_basic_information::FILE_ATTRIBUTES;
-            v[at..at + 4].copy_from_slice(&nt_types::file::attribute::NORMAL.to_le_bytes());
-            v
+            to_bytes(&FileBasicInformation { file_attributes: nt_types::file::attribute::NORMAL, ..Default::default() })
         }
         // One id per instance (observed, D283).
         ic::FILE_INTERNAL_INFORMATION => p.instance.to_le_bytes().to_vec(),
@@ -584,14 +580,13 @@ pub(crate) fn query_end(
 /// message pipe; completion mode 1 is `PIPE_NOWAIT`, the end's open file
 /// description's `O_NONBLOCK`.
 pub(crate) fn set_information(f: &FileObject, granted: u32, data: &[u8]) -> Result<(), NtStatus> {
-    if data.len() < 8 {
+    let Some(info) = FilePipeInformation::read_from(data) else {
         return Err(NtStatus::INFO_LENGTH_MISMATCH);
-    }
+    };
     if granted & acc::FILE_WRITE_ATTRIBUTES == 0 {
         return Err(NtStatus::ACCESS_DENIED);
     }
-    let read_mode = u32::from_le_bytes(data[0..4].try_into().expect("4 bytes"));
-    let completion = u32::from_le_bytes(data[4..8].try_into().expect("4 bytes"));
+    let (read_mode, completion) = (info.read_mode, info.completion_mode);
     if let Some(ne) = f.pipe.as_ref().and_then(|p| p.named.as_ref()) {
         return crate::named::set_modes(f, ne, read_mode, completion);
     }

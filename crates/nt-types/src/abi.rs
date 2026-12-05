@@ -81,7 +81,16 @@ pub use except::{
     MachineFrame, RuntimeFunction, ScopeTable, ScopeTableEntry, SetjmpFloat128, TebActiveFrame, TebActiveFrameContext,
     UnwindInfoHeader, XmmSaveArea32, disposition,
 };
-pub use file::{FilePipePeekBuffer, FilePipeWaitForBuffer, FileRenameInformation};
+pub use file::{
+    DuplicateExtentsData, FileAllInformation, FileAllocatedRangeBuffer, FileAttributeTagInformation,
+    FileBasicInformation, FileBothDirInformation, FileCompletionInformation, FileDirectoryInformation,
+    FileFsAttributeInformation, FileFsDeviceInformation, FileFsFullSizeInformation, FileFsSizeInformation,
+    FileFsVolumeInformation, FileFullDirInformation, FileIdBothDirInformation, FileIdFullDirInformation,
+    FileIdInformation, FileNameInformation, FileNamesInformation, FileNetworkOpenInformation,
+    FileNotifyExtendedInformation, FileNotifyInformation, FilePipeInformation, FilePipeLocalInformation,
+    FilePipePeekBuffer, FilePipeWaitForBuffer, FileRenameInformation, FileStandardInformation, FileStreamInformation,
+    FileZeroDataInformation,
+};
 pub use gdi::{
     EnumLogFontExA, EnumLogFontExW, Fixed, FontSignature, LogBrush, LogFontA, LogFontW, Mat2, NewTextMetricA,
     NewTextMetricExA, NewTextMetricExW, NewTextMetricW, TextMetricA, TextMetricW,

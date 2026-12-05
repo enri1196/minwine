@@ -13,12 +13,15 @@
 //! synchronous one.
 
 use std::collections::{HashMap, HashSet};
+use std::mem::offset_of;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use guest_mem::to_bytes;
+use nt_types::abi::{FileNotifyExtendedInformation, FileNotifyInformation};
 use nt_types::file::{access as acc, notify as n, options as opt};
 use nt_types::{Handle, NtStatus};
 use sys::notify::{InotifyEvent, mask as m};
@@ -491,9 +494,8 @@ impl Watch {
         let record = if self.extended() {
             self.extended_record(action, rel, &name, meta.as_ref(), key)
         } else {
-            let mut r = vec![0u8; n::FILE_NAME];
-            r[n::ACTION..n::ACTION + 4].copy_from_slice(&action.to_le_bytes());
-            r[n::FILE_NAME_LENGTH..n::FILE_NAME_LENGTH + 4].copy_from_slice(&(name.len() as u32).to_le_bytes());
+            let mut r =
+                to_bytes(&FileNotifyInformation { next_entry_offset: 0, action, file_name_length: name.len() as u32 });
             r.extend_from_slice(&name);
             r
         };
@@ -508,8 +510,11 @@ impl Watch {
         }
         st.buffer.resize(start, 0);
         if let Some(last) = st.last {
-            let next = ((start - last) as u32).to_le_bytes();
-            st.buffer[last..last + 4].copy_from_slice(&next);
+            // `NextEntryOffset`, where both record classes start.
+            const NEXT: usize = offset_of!(FileNotifyInformation, next_entry_offset);
+            const _: () = assert!(offset_of!(FileNotifyExtendedInformation, next_entry_offset) == NEXT);
+            let at = last + NEXT;
+            st.buffer[at..at + 4].copy_from_slice(&((start - last) as u32).to_le_bytes());
         }
         st.buffer.extend_from_slice(&record);
         st.last = Some(start);
@@ -528,31 +533,29 @@ impl Watch {
         meta: Option<&Snapshot>,
         key: Option<(u64, u64)>,
     ) -> Vec<u8> {
-        use nt_types::file::notify::ext as x;
         use std::os::unix::fs::MetadataExt;
-        let mut r = vec![0u8; x::FILE_NAME];
-        let mut put = |at: usize, v: &[u8]| r[at..at + v.len()].copy_from_slice(v);
-        put(x::ACTION, &action.to_le_bytes());
+        let mut x = FileNotifyExtendedInformation { action, ..Default::default() };
         if let Some((m, sparse)) = meta {
             let m = &sys::fs::Stat::from(m);
             let [created, access, write, change] = crate::files::times(m);
             let (size, allocated) = crate::files::sizes(m, *sparse);
-            put(x::CREATION_TIME, &created.to_le_bytes());
-            put(x::LAST_MODIFICATION_TIME, &write.to_le_bytes());
-            put(x::LAST_CHANGE_TIME, &change.to_le_bytes());
-            put(x::LAST_ACCESS_TIME, &access.to_le_bytes());
-            put(x::ALLOCATED_LENGTH, &allocated.to_le_bytes());
-            put(x::FILE_SIZE, &size.to_le_bytes());
-            put(x::FILE_ATTRIBUTES, &crate::files::attributes(m, *sparse).to_le_bytes());
+            x.creation_time = created as i64;
+            x.last_modification_time = write as i64;
+            x.last_change_time = change as i64;
+            x.last_access_time = access as i64;
+            x.allocated_length = allocated as i64;
+            x.file_size = size as i64;
+            x.file_attributes = crate::files::attributes(m, *sparse);
         }
         if let Some(k) = key {
-            put(x::FILE_ID, &self.file_id(k).to_le_bytes());
+            x.file_id = self.file_id(k) as i64;
         }
         let parent = rel.iter().rposition(|&c| c == b'/').map_or(&rel[..0], |i| &rel[..i]);
         if let Ok(p) = std::fs::metadata(self.host_path(parent)) {
-            put(x::PARENT_FILE_ID, &self.file_id((p.dev(), p.ino())).to_le_bytes());
+            x.parent_file_id = self.file_id((p.dev(), p.ino())) as i64;
         }
-        put(x::FILE_NAME_LENGTH, &(name.len() as u32).to_le_bytes());
+        x.file_name_length = name.len() as u32;
+        let mut r = to_bytes(&x);
         r.extend_from_slice(name);
         r
     }
@@ -940,6 +943,7 @@ pub(crate) fn prepare(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nt_types::abi::Plain;
 
     /// A private directory, removed at the end.
     struct Scratch(PathBuf);
@@ -964,10 +968,11 @@ mod tests {
         let mut out = Vec::new();
         let mut off = 0;
         while off < data.len() {
-            let word = |at: usize| u32::from_le_bytes(data[at..at + 4].try_into().unwrap());
-            let (next, action, len) = (word(off) as usize, word(off + 4), word(off + 8) as usize);
+            let r = FileNotifyInformation::read_from(&data[off..]).unwrap();
+            let (next, action, len) = (r.next_entry_offset as usize, r.action, r.file_name_length as usize);
+            let name = off + FileNotifyInformation::SIZE;
             let units: Vec<u16> =
-                data[off + 12..off + 12 + len].as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).collect();
+                data[name..name + len].as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).collect();
             out.push((action, String::from_utf16(&units).unwrap()));
             if next == 0 {
                 break;
