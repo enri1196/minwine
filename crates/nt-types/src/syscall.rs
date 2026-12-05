@@ -31,6 +31,11 @@ pub struct RawCall {
     pub args: [u64; MAX_ARGS],
 }
 
+// The record's layout, as D3 and `docs/abi.md` give it: the runtime's
+// `dispatch` reads `argc` at 4 before the arguments, and loader `thunks.rs`
+// builds it in machine code at these offsets (D700).
+crate::assert_layout!(RawCall, size = 136, no_padding, { nr: 0, argc: 4, args: 8 });
+
 impl RawCall {
     /// Size of the record in guest memory.
     pub const SIZE: usize = 8 + 8 * MAX_ARGS;

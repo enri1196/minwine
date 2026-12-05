@@ -27,7 +27,7 @@ use gateway::{CallCtx, Completion, InProcessGateway, NtGateway};
 use guest_mem::GuestMemory;
 use nt_abi::local::{LOCK_TRY_ONLY, LocalRequest, MapView};
 use nt_abi::{NtReply, Output};
-use nt_types::abi::Peb;
+use nt_types::abi::{Peb, Plain};
 use nt_types::file::access;
 use nt_types::layout::PAGE_SIZE;
 use nt_types::{Class, Handle, NtStatus, RawCall, Sysno};
@@ -816,8 +816,9 @@ impl<H: Host> Runtime<H> {
         if self.mem.read(call, &mut raw[..HEAD]).is_err() {
             return status(NtStatus::ACCESS_VIOLATION);
         }
-        let argc = u32::from_le_bytes([raw[4], raw[5], raw[6], raw[7]]) as usize;
-        if 8 + 8 * argc.min(nt_types::MAX_ARGS) > HEAD && self.mem.read(call + HEAD as u64, &mut raw[HEAD..]).is_err() {
+        let argc = u32::read_from(&raw[offset_of!(RawCall, argc)..]).expect("in the header") as usize;
+        let end = offset_of!(RawCall, args) + u64::SIZE * argc.min(nt_types::MAX_ARGS);
+        if end > HEAD && self.mem.read(call + HEAD as u64, &mut raw[HEAD..]).is_err() {
             return status(NtStatus::ACCESS_VIOLATION);
         }
         // Copied once; nothing below reads the guest's record again.

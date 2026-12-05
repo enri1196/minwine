@@ -13,7 +13,10 @@
 //! and no exports, so every import from it becomes a thunk. `LoadLibrary`
 //! never synthesizes, and `GetProcAddress` never returns a thunk.
 
+use core::mem::offset_of;
+
 use nt_types::layout::GATE_PAGE;
+use nt_types::{MAX_ARGS, RawCall};
 
 /// Bytes per thunk: `mov ecx, id; jmp stub`, padded with `int3`.
 pub const THUNK_SIZE: usize = 16;
@@ -30,24 +33,75 @@ pub fn is_known_dll(name: &str) -> bool {
     KNOWN_DLLS.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).any(|l| l == name)
 }
 
+/// Where the stub builds its `RawCall`: above the gate entry's 32-byte
+/// shadow space.
+const CALL_AT: usize = 0x20;
+/// The stub's frame: the shadow space and the `RawCall`, rounded so `rsp`
+/// is 16-byte aligned again (it is 8 off on entry, after the call).
+const FRAME: usize = 0xB8;
+/// `[rsp+disp8]` displacements of the `RawCall`'s fields (D700): `nr`,
+/// `argc`, `args[0]` and `args[1]`, from the struct, so the machine code
+/// cannot drift from it.
+const NR_AT: usize = CALL_AT + offset_of!(RawCall, nr);
+const ARGC_AT: usize = CALL_AT + offset_of!(RawCall, argc);
+const ARG0_AT: usize = CALL_AT + offset_of!(RawCall, args);
+const ARG1_AT: usize = ARG0_AT + size_of::<u64>();
+/// The arguments after the first, zeroed by `rep stosq`.
+const ZEROED: usize = MAX_ARGS - 1;
+
+// Today's bytes (`rsp+0x20/0x24/0x28/0x30`, 15 qwords, a 0xB8 frame); a
+// change to `RawCall` fails here, not in the guest.
+const _: () = {
+    assert!(NR_AT == 0x20 && ARGC_AT == 0x24 && ARG0_AT == 0x28 && ARG1_AT == 0x30);
+    assert!(ZEROED == 15);
+    assert!(ARG1_AT + 8 * ZEROED == CALL_AT + RawCall::SIZE, "the zeroed qwords end the record");
+    assert!(CALL_AT + RawCall::SIZE <= FRAME && FRAME % 16 == 8);
+    assert!(ARG1_AT < 0x80, "every displacement fits a disp8");
+};
+
 /// The common stub: builds `RawCall { nr: sysno, argc: 1, args: [ecx,
 /// 0...] }` on the stack, calls the gate entry from [`GATE_PAGE`], and
 /// traps if that ever returns.
 pub fn stub(sysno: u32) -> Vec<u8> {
-    let mut c = vec![
-        0x48, 0x81, 0xEC, 0xB8, 0x00, 0x00, 0x00, // sub rsp, 0xB8 (16-byte aligned again)
-        0xC7, 0x44, 0x24, 0x20, // mov dword [rsp+0x20], sysno
-    ];
+    let mut c = vec![0x48, 0x81, 0xEC]; // sub rsp, FRAME (16-byte aligned again)
+    c.extend((FRAME as u32).to_le_bytes());
+    c.extend([0xC7, 0x44, 0x24, NR_AT as u8]); // mov dword [rsp+NR_AT], sysno
     c.extend(sysno.to_le_bytes());
     c.extend([
-        0xC7, 0x44, 0x24, 0x24, 0x01, 0x00, 0x00, 0x00, // mov dword [rsp+0x24], 1 (argc)
-        0x48, 0x89, 0x4C, 0x24, 0x28, // mov [rsp+0x28], rcx (args[0], ECX zero-extended)
-        0x31, 0xC0, // xor eax, eax
-        0x48, 0x8D, 0x7C, 0x24, 0x30, // lea rdi, [rsp+0x30]
-        0xB9, 0x0F, 0x00, 0x00, 0x00, // mov ecx, 15
-        0xF3, 0x48, 0xAB, // rep stosq (args[1..16] = 0)
-        0x48, 0x8D, 0x4C, 0x24, 0x20, // lea rcx, [rsp+0x20] (the RawCall)
-        0x48, 0xA1, // movabs rax, [GATE_PAGE]
+        0xC7,
+        0x44,
+        0x24,
+        ARGC_AT as u8,
+        0x01,
+        0x00,
+        0x00,
+        0x00, // mov dword [rsp+ARGC_AT], 1 (argc)
+        0x48,
+        0x89,
+        0x4C,
+        0x24,
+        ARG0_AT as u8, // mov [rsp+ARG0_AT], rcx (args[0], ECX zero-extended)
+        0x31,
+        0xC0, // xor eax, eax
+        0x48,
+        0x8D,
+        0x7C,
+        0x24,
+        ARG1_AT as u8, // lea rdi, [rsp+ARG1_AT]
+        0xB9,          // mov ecx, ZEROED
+    ]);
+    c.extend((ZEROED as u32).to_le_bytes());
+    c.extend([
+        0xF3,
+        0x48,
+        0xAB, // rep stosq (args[1..16] = 0)
+        0x48,
+        0x8D,
+        0x4C,
+        0x24,
+        CALL_AT as u8, // lea rcx, [rsp+CALL_AT] (the RawCall)
+        0x48,
+        0xA1, // movabs rax, [GATE_PAGE]
     ]);
     c.extend(GATE_PAGE.to_le_bytes());
     c.extend([
@@ -132,6 +186,20 @@ mod tests {
         let rel = i32::from_le_bytes(t[6..10].try_into().unwrap()) as i64;
         assert_eq!((at as i64 + 10 + rel) as u64, region, "lands on the stub");
         assert!(t[10..].iter().all(|&b| b == 0xCC));
+    }
+
+    #[test]
+    fn the_stub_keeps_its_bytes() {
+        // The machine code as written by hand before D700 took its
+        // displacements from `RawCall`.
+        let mut want = vec![0x48, 0x81, 0xEC, 0xB8, 0x00, 0x00, 0x00, 0xC7, 0x44, 0x24, 0x20, 22, 0, 0, 0];
+        want.extend([0xC7, 0x44, 0x24, 0x24, 0x01, 0x00, 0x00, 0x00, 0x48, 0x89, 0x4C, 0x24, 0x28, 0x31, 0xC0]);
+        want.extend([0x48, 0x8D, 0x7C, 0x24, 0x30, 0xB9, 0x0F, 0x00, 0x00, 0x00, 0xF3, 0x48, 0xAB]);
+        want.extend([0x48, 0x8D, 0x4C, 0x24, 0x20, 0x48, 0xA1]);
+        want.extend(GATE_PAGE.to_le_bytes());
+        want.extend([0xFF, 0xD0, 0x0F, 0x0B]);
+        want.resize(STUB_SIZE, 0xCC);
+        assert_eq!(stub(22), want);
     }
 
     #[test]
