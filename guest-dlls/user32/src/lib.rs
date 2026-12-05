@@ -36,7 +36,7 @@ use imports::{self as k, HeapBlock};
 use nt_types::{
     RawCall, Sysno,
     abi::{CbtCreateWnd, CreateStructW, MinMaxInfo, Msg, PaintStruct, Rect, WndClassExW, WndClassW},
-    window::{self as op, record as rec, send as sf},
+    window::{self as op, MessageRecord, PaintRecord, record as rec, send as sf},
 };
 use proc::{Guard, call_proc, convert_char};
 use ptr::{GuestPtr, GuestSlice};
@@ -65,24 +65,31 @@ fn call(operation: u32, args: &[u64]) -> u64 {
     v
 }
 
-type Record = [u64; 8];
+/// The record's message arm (D694), a zeroed local whose address an
+/// operation takes.
+type Record = MessageRecord;
+
+/// The record's geometry answers that write fewer slots (D694's "shorter
+/// answers": ADJUST, POS_DEFAULT, SHOW_PLAN, DPI_CHANGE, CREATE_GEOMETRY's
+/// step 2), still read by slot.
+type Slots = [u64; 8];
 
 /// A served sent message's id and result (D600); id 0 is none.
 type Receipt = (u64, u64);
 const NO_RECEIPT: Receipt = (0, 0);
 
 fn unicode_of(r: &Record) -> bool {
-    r[rec::FLAGS / 8] & rec::FLAG_UNICODE != 0
+    r.flags & rec::FLAG_UNICODE != 0
 }
 
 fn ansi_source(r: &Record) -> bool {
-    r[rec::FLAGS / 8] & rec::FLAG_ANSI_SOURCE != 0
+    r.flags & rec::FLAG_ANSI_SOURCE != 0
 }
 
 /// The record says the thread is in the window's DPI context already
 /// (D600): entering it would change nothing.
 fn same_dpi(r: &Record) -> bool {
-    r[rec::FLAGS / 8] & rec::FLAG_SAME_DPI != 0
+    r.flags & rec::FLAG_SAME_DPI != 0
 }
 
 /// Run sent work (`rec::SENT`) or a callback result (`rec::CALLBACK`) the
@@ -90,39 +97,41 @@ fn same_dpi(r: &Record) -> bool {
 /// back from the kernel (`Guard::Fatal`). Sent work's id and result are
 /// returned, for the caller's next retrieval or wait to hand in (D600).
 fn serve(r: &Record) -> Receipt {
-    match r[0] {
+    match r.kind {
         rec::SENT => {
             // The host's own geometry work (M9 Task 25, D341) is user32's,
             // done as the system does, in the window's context (its
             // coordinates are in the window's view).
-            let message = r[2] as u32;
-            let res = if r[1] == 0 {
+            let message = r.message as u32;
+            let res = if r.hwnd == 0 {
                 // A hook call addressed to this thread (M9 Task 46, D442).
-                hooks::serve(message, r[3])
+                hooks::serve(message, r.wparam)
             } else if message >= nt_types::window::private::FIRST {
-                in_window_context_unless(same_dpi(r), r[1], || geometry::serve_private(r[1], message, r[3], r[4]))
+                in_window_context_unless(same_dpi(r), r.hwnd, || {
+                    geometry::serve_private(r.hwnd, message, r.wparam, r.lparam)
+                })
             } else {
                 // Sent by another thread: WH_CALLWNDPROC's wParam is 0.
-                hooks::around_sent(r[1], message, r[3], r[4], false, |hooked| {
+                hooks::around_sent(r.hwnd, message, r.wparam, r.lparam, false, |hooked| {
                     let entered = same_dpi(r) && !hooked;
                     call_window_in(
                         entered,
                         Guard::Fatal,
-                        r[5],
+                        r.proc,
                         unicode_of(r),
-                        r[1],
+                        r.hwnd,
                         message,
-                        r[3],
-                        r[4],
+                        r.wparam,
+                        r.lparam,
                         ansi_source(r),
                     )
                 })
             };
-            (r[7], res)
+            (r.extra, res)
         }
         rec::CALLBACK => {
             // SENDASYNCPROC(hwnd, msg, data, result)
-            ptr::call4(r[5], r[1], r[2], r[7], r[4]);
+            ptr::call4(r.proc, r.hwnd, r.message, r.extra, r.lparam);
             NO_RECEIPT
         }
         _ => NO_RECEIPT,
@@ -222,9 +231,9 @@ pub extern "system" fn UnregisterClassA(class: u64, instance: u64) -> u32 {
 
 /// The procedure of window `hwnd`: (procedure, Unicode).
 fn proc_of(hwnd: u64) -> Option<(u64, bool)> {
-    let mut r: Record = [0; 8];
+    let mut r = Record::default();
     let (v, _) = call_e(op::PROC, &[hwnd, ptr::addr_of(&mut r)]);
-    (v != 0).then(|| (r[5], unicode_of(&r)))
+    (v != 0).then(|| (r.proc, unicode_of(&r)))
 }
 
 /// [`call_proc`] for a call the system makes: the thread runs the procedure
@@ -354,7 +363,7 @@ fn create(cs: u64) -> u64 {
     }
     // WM_SIZE and WM_MOVE now, unless the window waits for its first
     // WM_WINDOWPOSCHANGED (an overlapped window, run r2).
-    let mut r: Record = [0; 8];
+    let mut r: Slots = [0; 8];
     let bits = call(op::CREATE_GEOMETRY, &[h, 2, ptr::addr_of(&mut r)]);
     if bits & nt_types::window::pos::SIZE != 0 {
         SendMessageW(h, 0x05, r[2], r[3]);
@@ -766,13 +775,13 @@ fn call_window_proc(prev: u64, hwnd: u64, message: u32, wparam: u64, lparam: u64
     if prev == 0 {
         return 0;
     }
-    let mut r: Record = [0; 8];
+    let mut r = Record::default();
     let (v, _) = call_e(op::CALL_PROC, &[prev, ptr::addr_of(&mut r)]);
     // In the window's DPI context, a procedure handle or not (M9 Task 25,
     // run r5 proc-ctx-*-callwindowproc).
     in_window_context(hwnd, || {
         if v != 0 {
-            call_proc(Guard::None, r[5], unicode_of(&r), hwnd, message, wparam, lparam, ansi)
+            call_proc(Guard::None, r.proc, unicode_of(&r), hwnd, message, wparam, lparam, ansi)
         } else {
             // A procedure, not a handle: called as it is (run r1,
             // aw-callproc-w-direct-a).
@@ -914,7 +923,7 @@ fn retrieve(msg: u64, hwnd: u64, min: u32, max: u32, flags: u32, get: bool, ansi
     let mut idle = idle_hook();
     let mut receipt = NO_RECEIPT;
     loop {
-        let mut r: Record = [0; 8];
+        let mut r = Record::default();
         let (v, e) = call_e(
             operation,
             &[
@@ -934,7 +943,7 @@ fn retrieve(msg: u64, hwnd: u64, min: u32, max: u32, flags: u32, get: bool, ansi
             ptr::set_last_error(e);
             return v;
         }
-        match r[0] {
+        match r.kind {
             rec::SENT | rec::CALLBACK => {
                 receipt = serve(&r);
                 idle = idle_hook();
@@ -1020,16 +1029,16 @@ fn dispatch(msg: u64, ansi: bool) -> u64 {
         field!(p, Msg.l_param).read(),
         field!(p, Msg.time).read(),
     );
-    let mut r: Record = [0; 8];
+    let mut r = Record::default();
     let (_, e) = call_e(op::DISPATCH, &[hwnd, u64::from(message), wp, lp, ptr::addr_of(&mut r)]);
     if e != 0 {
         ptr::set_last_error(e);
         return 0;
     }
-    match r[0] {
+    match r.kind {
         // TIMERPROC(hwnd, WM_TIMER, id, time); an exception is swallowed.
-        rec::TIMER => proc::call4(Guard::Swallow, r[5], hwnd, u64::from(message), wp, u64::from(time)),
-        rec::LOCAL => call_window_in(same_dpi(&r), Guard::None, r[5], unicode_of(&r), hwnd, message, wp, lp, ansi),
+        rec::TIMER => proc::call4(Guard::Swallow, r.proc, hwnd, u64::from(message), wp, u64::from(time)),
+        rec::LOCAL => call_window_in(same_dpi(&r), Guard::None, r.proc, unicode_of(&r), hwnd, message, wp, lp, ansi),
         _ => 0,
     }
 }
@@ -1062,7 +1071,7 @@ fn send(
     ansi: bool,
 ) -> Option<u64> {
     let flags = u64::from(ansi) | (kind << sf::KIND_SHIFT) | (u64::from(smto) << sf::SMTO_SHIFT);
-    let mut r: Record = [0; 8];
+    let mut r = Record::default();
     let (v, e) = call_e(
         op::SEND,
         &[hwnd, u64::from(message), wp, lp, flags, u64::from(timeout), cb, data, ptr::addr_of(&mut r)],
@@ -1071,11 +1080,11 @@ fn send(
         ptr::set_last_error(e);
         return None;
     }
-    match r[0] {
+    match r.kind {
         rec::LOCAL => {
             let result = hooks::around_sent(hwnd, message, wp, lp, true, |hooked| {
                 let entered = same_dpi(&r) && !hooked;
-                call_window_in(entered, Guard::None, r[5], unicode_of(&r), hwnd, message, wp, lp, ansi)
+                call_window_in(entered, Guard::None, r.proc, unicode_of(&r), hwnd, message, wp, lp, ansi)
             });
             // A callback send to this thread calls back at once (run r1,
             // send-callback-same-order).
@@ -1085,7 +1094,7 @@ fn send(
             Some(result)
         }
         rec::QUEUED => Some(0),
-        rec::PENDING => wait_reply(r[7], r[4], r[6]),
+        rec::PENDING => wait_reply(r.extra, r.lparam, r.flags),
         _ => (v != 0).then_some(0),
     }
 }
@@ -1095,14 +1104,14 @@ fn send(
 fn wait_reply(id: u64, deadline: u64, block: u64) -> Option<u64> {
     let mut receipt = NO_RECEIPT;
     loop {
-        let mut r: Record = [0; 8];
+        let mut r = Record::default();
         let (_, e) = call_e(op::SEND_WAIT, &[id, deadline, block, ptr::addr_of(&mut r), receipt.0, receipt.1]);
         if e != 0 {
             ptr::set_last_error(e);
             return None;
         }
-        match r[0] {
-            rec::DONE => return Some(r[7]),
+        match r.kind {
+            rec::DONE => return Some(r.extra),
             rec::SENT | rec::CALLBACK => receipt = serve(&r),
             _ => return None,
         }
@@ -1321,17 +1330,17 @@ const RDW_ERASENOW: u32 = 0x200;
 /// A pending WM_NCPAINT and background erase, sent now to a window of this
 /// thread (Windows sends them from the kernel: `notify`'s guard).
 fn erase_now(hwnd: u64) {
-    let mut r: Record = [0; 8];
+    let mut r = PaintRecord::default();
     let (ok, _) = call_e(op::ERASE_NOW, &[hwnd, ptr::addr_of(&mut r)]);
     if ok == 0 {
         return;
     }
-    if r[1] != 0 {
+    if r.ncpaint != 0 {
         let _ = notify(hwnd, WM_NCPAINT, 1, 0);
     }
-    if r[5] != 0 {
-        let erased = notify(hwnd, WM_ERASEBKGND, r[5], 0).is_some_and(|v| v != 0);
-        call_e(op::ERASE_DONE, &[hwnd, r[5], u64::from(erased)]);
+    if r.hdc != 0 {
+        let erased = notify(hwnd, WM_ERASEBKGND, r.hdc, 0).is_some_and(|v| v != 0);
+        call_e(op::ERASE_DONE, &[hwnd, r.hdc, u64::from(erased)]);
     }
 }
 
@@ -1375,15 +1384,15 @@ pub extern "system" fn ReleaseDC(hwnd: u64, hdc: u64) -> i32 {
 pub extern "system" fn BeginPaint(hwnd: u64, ps: u64) -> u64 {
     // The caret is erased before its window paints (D369).
     cursor::caret_before_paint(hwnd);
-    let mut r: Record = [0; 8];
+    let mut r = PaintRecord::default();
     let hdc = call(op::BEGIN_PAINT, &[hwnd, ps, ptr::addr_of(&mut r)]);
     if hdc == 0 {
         return 0;
     }
-    if r[1] != 0 {
+    if r.ncpaint != 0 {
         let _ = notify(hwnd, WM_NCPAINT, 1, 0);
     }
-    if (r[2] != 0 && notify(hwnd, WM_ERASEBKGND, hdc, 0) == Some(0)) || r[7] != 0 {
+    if (r.erase != 0 && notify(hwnd, WM_ERASEBKGND, hdc, 0) == Some(0)) || r.unerased != 0 {
         field!(GuestPtr::<PaintStruct>::new(ps), PaintStruct.erase).write(1);
     }
     hdc

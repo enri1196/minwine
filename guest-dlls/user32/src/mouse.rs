@@ -7,7 +7,7 @@ use crate::ptr::GuestPtr;
 use crate::{SendMessageW, call, ptr};
 use guest_common::field;
 use nt_types::abi::TrackMouseEvent;
-use nt_types::window::{self as op, mouse as sel, record as rec};
+use nt_types::window::{self as op, MessageRecord, mouse as sel, record as rec};
 
 const WM_SETCURSOR: u32 = 0x20;
 const WM_MOUSEACTIVATE: u32 = 0x21;
@@ -172,8 +172,8 @@ fn parent_notify(target: u64, base: u32, wparam: u64, x: i32, y: i32) {
 }
 
 /// Complete pointer record `r` (D430) and tell the host.
-pub(crate) fn complete(r: &[u64; 8]) {
-    let (root, base, wparam, lparam, flags) = (r[1], r[2] as u32, r[3], r[4], r[6]);
+pub(crate) fn complete(r: &MessageRecord) {
+    let (root, base, wparam, lparam, flags) = (r.hwnd, r.message as u32, r.wparam, r.lparam, r.flags);
     // The capture window takes it as it is: no hit test, no WM_SETCURSOR.
     if flags & rec::FLAG_CAPTURED != 0 {
         done(root, HTCLIENT, false);

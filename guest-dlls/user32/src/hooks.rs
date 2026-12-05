@@ -13,7 +13,7 @@ use crate::{Record, call_e, ptr};
 use core::sync::atomic::{AtomicU32, Ordering};
 use guest_common::field;
 use nt_types::abi::{CwpRetStruct, CwpStruct, MouseHookStruct, Msg};
-use nt_types::window::{self as op, hook as hk, private, record as rec};
+use nt_types::window::{self as op, HookStep, hook as hk, private, record as rec};
 
 pub const WH_MSGFILTER: i32 = -1;
 pub const WH_KEYBOARD: i32 = 2;
@@ -63,13 +63,13 @@ fn forget(id: i32) {
     }
 }
 
-/// Call hook procedure `r` (a chain record), or forward it to the thread
+/// Call hook procedure `r` (a chain step), or forward it to the thread
 /// that installed it.
-fn run(r: &Record, code: i32, wp: u64, lp: u64) -> u64 {
-    if r[6] == 0 {
+fn run(r: &HookStep, code: i32, wp: u64, lp: u64) -> u64 {
+    if r.pushed == 0 {
         return forward(r, code, wp, lp);
     }
-    let v = proc::call4(Guard::Fatal, r[0], code as i64 as u64, wp, lp, 0);
+    let v = proc::call4(Guard::Fatal, r.proc, code as i64 as u64, wp, lp, 0);
     call_e(op::HOOK, &[hk::END]);
     v
 }
@@ -98,18 +98,19 @@ nt_types::abi_struct! {
 /// A low-level hook of another thread: a sync send to it, served while
 /// this thread waits; a hook that does not answer within the timeout is
 /// removed and the call answers 0 (Learn, LowLevelKeyboardProc).
-fn forward(r: &Record, code: i32, wp: u64, lp: u64) -> u64 {
-    let mut block = HookForward { id: r[5], seq: r[3], global: r[4], code: i64::from(code), w_param: wp, l_param: lp };
-    let mut s: Record = [0; 8];
+fn forward(r: &HookStep, code: i32, wp: u64, lp: u64) -> u64 {
+    let mut block =
+        HookForward { id: r.id, seq: r.sequence, global: r.global, code: i64::from(code), w_param: wp, l_param: lp };
+    let mut s = Record::default();
     let block = GuestPtr::of(&mut block).addr();
-    let (ok, _) = call_e(op::HOOK, &[hk::FORWARD, r[2], block, ptr::addr_of(&mut s)]);
+    let (ok, _) = call_e(op::HOOK, &[hk::FORWARD, r.thread, block, ptr::addr_of(&mut s)]);
     if ok == 0 {
         return 0;
     }
-    match crate::wait_reply(s[7], s[4], 0) {
+    match crate::wait_reply(s.extra, s.lparam, 0) {
         Some(v) => v,
         None => {
-            let gone = call_e(op::HOOK, &[hk::REMOVE, r[1]]).0;
+            let gone = call_e(op::HOOK, &[hk::REMOVE, r.hook]).0;
             if gone != 0 {
                 forget((gone >> 32) as u32 as i32);
             }
@@ -124,7 +125,7 @@ pub(crate) fn call(id: i32, code: i32, wp: u64, lp: u64) -> u64 {
     if !installed(id) {
         return 0;
     }
-    let mut r: Record = [0; 8];
+    let mut r = HookStep::default();
     if call_e(op::HOOK, &[hk::BEGIN, id as i64 as u64, ptr::addr_of(&mut r)]).0 == 0 {
         return 0;
     }
@@ -155,7 +156,7 @@ pub(crate) fn serve(message: u32, wp: u64) -> u64 {
                 return 0;
             }
             let (id, msg) = ((v >> 32) as u32 as i32, v as u32);
-            let mut r: Record = [0; 8];
+            let mut r = HookStep::default();
             if call_e(op::HOOK, &[hk::BEGIN, id as i64 as u64, ptr::addr_of(&mut r)]).0 == 0 {
                 return 0;
             }
@@ -163,7 +164,7 @@ pub(crate) fn serve(message: u32, wp: u64) -> u64 {
         }
         private::HOOK_FORWARD => {
             let f = GuestPtr::<HookForward>::new(wp).read();
-            let mut r: Record = [0; 8];
+            let mut r = HookStep::default();
             if call_e(op::HOOK, &[hk::BEGIN_AT, f.id, f.seq, f.global, ptr::addr_of(&mut r)]).0 == 0 {
                 return 0;
             }
@@ -206,7 +207,7 @@ pub(crate) fn around_sent(
 /// is then gone from the queue (removed already, or skipped here) and told
 /// to WH_CBT as HCBT_KEYSKIPPED or HCBT_CLICKSKIPPED.
 pub(crate) fn input_blocked(msg: u64, r: &Record, remove: bool) -> bool {
-    if r[6] & rec::FLAG_INPUT == 0 {
+    if r.flags & rec::FLAG_INPUT == 0 {
         return false;
     }
     let code = if remove { HC_ACTION } else { HC_NOREMOVE };
@@ -233,7 +234,7 @@ pub(crate) fn input_blocked(msg: u64, r: &Record, remove: bool) -> bool {
             let hit = if m < 0x200 { (wp & 0xFFFF) as u32 } else { 1 };
             let pt = field!(p, Msg.pt).read();
             let mut mhs =
-                MouseHookStruct { pt, hwnd, hit_test_code: hit, extra_info: r[7], ..MouseHookStruct::default() };
+                MouseHookStruct { pt, hwnd, hit_test_code: hit, extra_info: r.extra, ..MouseHookStruct::default() };
             let b = call(WH_MOUSE, code, u64::from(m), ptr::addr_of(&mut mhs)) != 0;
             if b {
                 call(WH_CBT, HCBT_CLICKSKIPPED, u64::from(m), ptr::addr_of(&mut mhs));
@@ -284,7 +285,7 @@ pub extern "system" fn UnhookWindowsHookEx(hhook: u64) -> u32 {
 /// called).
 #[unsafe(no_mangle)]
 pub extern "system" fn CallNextHookEx(_hhk: u64, code: i32, wp: u64, lp: u64) -> u64 {
-    let mut r: Record = [0; 8];
+    let mut r = HookStep::default();
     if call_e(op::HOOK, &[hk::NEXT, ptr::addr_of(&mut r)]).0 == 0 {
         return 0;
     }

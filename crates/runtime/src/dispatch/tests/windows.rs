@@ -2,7 +2,7 @@
 use super::*;
 use guest_mem::GuestPtr;
 use nt_types::abi::Msg;
-use nt_types::window::{self as op, WindowCall, WindowResult};
+use nt_types::window::{self as op, HookStep, MessageRecord, WindowCall, WindowResult};
 use platform::{
     service::{Backend, Owner},
     video::Command as Video,
@@ -51,12 +51,13 @@ fn win(t: &T, operation: u32, args: &[u64]) -> (u64, u32) {
     let r = t.mem.read_pod(GuestPtr::<WindowResult>::new(out)).unwrap();
     (r.value, r.error)
 }
+/// The record's slots, for the geometry answers that stay slots (D694).
 fn record(t: &T, at: u64) -> [u64; 8] {
-    let mut r = [0; 8];
-    for (i, slot) in r.iter_mut().enumerate() {
-        *slot = t.mem.read_u64(at + 8 * i as u64).unwrap();
-    }
-    r
+    t.mem.read_pod(GuestPtr::<[u64; 8]>::new(at)).unwrap()
+}
+/// The record's message arm (D694).
+fn message_record(t: &T, at: u64) -> MessageRecord {
+    t.mem.read_pod(GuestPtr::new(at)).unwrap()
 }
 #[test]
 fn creation_steps_roll_back_and_no_window_callback_runs_on_the_host() {
@@ -110,7 +111,7 @@ fn creation_steps_roll_back_and_no_window_callback_runs_on_the_host() {
     assert_eq!(e, 0);
     let rec = t.page + 0x3000;
     assert_eq!(win(&t, op::PROC, &[hwnd, rec]), (1, 0));
-    assert_eq!(record(&t, rec)[5], base + 0x1000, "the class procedure, for user32 to call");
+    assert_eq!(message_record(&t, rec).proc, base + 0x1000, "the class procedure, for user32 to call");
     assert_eq!(win(&t, op::CREATE_DONE, &[hwnd, 0]), (0, 0));
     assert!(lock(&t.rt.windows).windows.get(hwnd).is_err());
     assert_eq!(lock(&t.rt.windows).windows.class(atom as u16).unwrap().live, 0);
@@ -129,7 +130,7 @@ fn creation_steps_roll_back_and_no_window_callback_runs_on_the_host() {
     assert_eq!(win(&t, op::PEEK, &[msg, hwnd, 0x10, 0x10, 1, rec]), (1, 0));
     // DispatchMessage names the procedure; user32 calls it.
     assert_eq!(win(&t, op::DISPATCH, &[hwnd, 0x10, 0, 0, rec]), (1, 0));
-    assert_eq!(record(&t, rec)[0], nt_types::window::record::LOCAL);
+    assert_eq!(message_record(&t, rec).kind, nt_types::window::record::LOCAL);
     assert!(lock(&t.rt.windows).windows.get(hwnd).is_ok(), "native close is application policy");
     assert_eq!(win(&t, op::UNREGISTER, &[atom, base]), (0, 1412));
     assert_eq!(win(&t, op::DESTROY, &[hwnd]), (1, 0));
@@ -1161,11 +1162,11 @@ fn hook_operations_keep_chains_and_frames() {
     assert_eq!(e, 0);
     // The thread's hook first, with a frame; then the global one.
     assert_eq!(win(&t, op::HOOK, &[sel::BEGIN, 3, rec]), (1, 0));
-    let r = record(&t, rec);
-    assert_eq!((r[0], r[1], r[4], r[5], r[6]), (0x3000, local, 0, 3, 1));
+    let r: HookStep = t.mem.read_pod(GuestPtr::new(rec)).unwrap();
+    assert_eq!((r.proc, r.hook, r.global, r.id, r.pushed), (0x3000, local, 0, 3, 1));
     assert_eq!(win(&t, op::HOOK, &[sel::NEXT, rec]), (1, 0));
-    let r = record(&t, rec);
-    assert_eq!((r[0], r[1], r[4]), (0x2000, global, 1));
+    let r: HookStep = t.mem.read_pod(GuestPtr::new(rec)).unwrap();
+    assert_eq!((r.proc, r.hook, r.global), (0x2000, global, 1));
     assert_eq!(win(&t, op::HOOK, &[sel::NEXT, rec]), (0, 0));
     assert_eq!(win(&t, op::HOOK, &[sel::END]), (0, 0));
     assert_eq!(win(&t, op::HOOK, &[sel::END]), (0, 0));
@@ -1179,8 +1180,11 @@ fn hook_operations_keep_chains_and_frames() {
     let block = t.page + 0x3100;
     assert_eq!(win(&t, op::QUEUE, &[]).1, 0);
     assert_eq!(win(&t, op::HOOK, &[sel::FORWARD, u64::from(tid), block, rec]), (1, 0));
-    let r = record(&t, rec);
-    assert_eq!((r[0], r[2]), (nt_types::window::record::PENDING, u64::from(nt_types::window::private::HOOK_FORWARD)));
+    let r = message_record(&t, rec);
+    assert_eq!(
+        (r.kind, r.message),
+        (nt_types::window::record::PENDING, u64::from(nt_types::window::private::HOOK_FORWARD))
+    );
     assert_eq!(win(&t, op::HOOK, &[sel::FORWARD, 0x7fff_fff0, block, rec]), (0, 1444));
     assert_eq!(win(&t, op::HOOK, &[99]), (0, 87));
 }

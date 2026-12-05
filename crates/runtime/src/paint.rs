@@ -15,9 +15,9 @@ use gdi::format::{Fault, Layout, Pixel};
 use gdi::objects::{Frames, err};
 use gdi::rect::Rect;
 use gdi::region::Region;
-use guest_mem::GuestMemoryExt;
+use guest_mem::{GuestMemoryExt, GuestPtr};
 use nt_layer::windows::Clip;
-use nt_types::window as op;
+use nt_types::window::{self as op, PaintRecord};
 use platform::video::{Frame, SharedFrame};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -370,11 +370,13 @@ impl<H: Host> Runtime<H> {
                 ps[..8].copy_from_slice(&hdc.to_le_bytes());
                 ps[12..28].copy_from_slice(&update.bounds().to_bytes());
                 self.mem.write(a[1], &ps).map_err(|_| BAD_POINTER)?;
-                let mut rec = [0u8; 64];
-                rec[8..16].copy_from_slice(&u64::from(frame).to_le_bytes());
-                rec[16..24].copy_from_slice(&u64::from(erase).to_le_bytes());
-                rec[56..64].copy_from_slice(&u64::from(unerased).to_le_bytes());
-                self.mem.write(a[2], &rec).map_err(|_| BAD_POINTER)?;
+                let r = PaintRecord {
+                    ncpaint: u64::from(frame),
+                    erase: u64::from(erase),
+                    unerased: u64::from(unerased),
+                    ..PaintRecord::default()
+                };
+                self.mem.write_pod(GuestPtr::new(a[2]), &r).map_err(|_| BAD_POINTER)?;
                 Ok(hdc)
             })(),
             op::END_PAINT => (|| {
@@ -452,10 +454,8 @@ impl<H: Host> Runtime<H> {
                 } else {
                     0
                 };
-                let mut rec = [0u8; 64];
-                rec[8..16].copy_from_slice(&u64::from(frame).to_le_bytes());
-                rec[40..48].copy_from_slice(&hdc.to_le_bytes());
-                self.mem.write(a[1], &rec).map_err(|_| BAD_POINTER)?;
+                let r = PaintRecord { ncpaint: u64::from(frame), hdc, ..PaintRecord::default() };
+                self.mem.write_pod(GuestPtr::new(a[1]), &r).map_err(|_| BAD_POINTER)?;
                 Ok(1)
             })(),
             op::ERASE_DONE => {

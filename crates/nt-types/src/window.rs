@@ -1670,20 +1670,12 @@ crate::abi_struct! {
 }
 
 /// The record user32 passes for answers with more than one value: eight
-/// little-endian u64 slots.
+/// little-endian u64 slots in a zeroed local of user32 (D694). Each arm
+/// gives the slots its own meaning and has its own struct, all 64 bytes:
+/// [`MessageRecord`] (the message arm, [`record`]'s kinds), [`HookStep`],
+/// [`FocusStep`] and [`PaintRecord`]. The geometry answers that write fewer
+/// slots (D694's "shorter answers") stay slots.
 pub mod record {
-    pub const SIZE: usize = 64;
-    pub const KIND: usize = 0;
-    pub const HWND: usize = 8;
-    pub const MESSAGE: usize = 16;
-    pub const WPARAM: usize = 24;
-    pub const LPARAM: usize = 32;
-    pub const PROC: usize = 40;
-    /// [`FLAG_UNICODE`], [`FLAG_ANSI_SOURCE`].
-    pub const FLAGS: usize = 48;
-    /// A send's id, a callback's data, a reply's result.
-    pub const EXTRA: usize = 56;
-
     pub const EMPTY: u64 = 0;
     pub const MESSAGE_KIND: u64 = 1;
     /// Sent work: call PROC(HWND, MESSAGE, WPARAM, LPARAM), then RECEIVED.
@@ -1728,6 +1720,115 @@ pub mod record {
     /// so entering it would change nothing (D339, D600). user32 enters it
     /// itself when a hook ran in between.
     pub const FLAG_SAME_DPI: u64 = 16;
+}
+
+crate::abi_struct! {
+    #[layout(size = 64, no_padding, plain)]
+    /// The record's message arm (D694): [`record`]'s kinds. Written whole by
+    /// runtime `windows.rs` `write_record` (PEEK and GET, SEND, SEND_WAIT,
+    /// DISPATCH, PROC, CALL_PROC) and runtime `hooks.rs` (`hook::FORWARD`'s
+    /// pending send); read by user32 `lib.rs`, `hooks.rs` and `mouse.rs`.
+    /// Before: `record::{KIND 0, HWND 8, MESSAGE 16, WPARAM 24, LPARAM 32,
+    /// PROC 40, FLAGS 48, EXTRA 56}` and a `[u64; 8]` on each side.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MessageRecord {
+        /// One of [`record`]'s kinds.
+        pub kind: u64 = 0,
+        pub hwnd: u64 = 8,
+        pub message: u64 = 16,
+        pub wparam: u64 = 24,
+        /// A pending send's deadline.
+        pub lparam: u64 = 32,
+        pub proc: u64 = 40,
+        /// [`record::FLAG_UNICODE`] and the other flags; a pending send's
+        /// SMTO_BLOCK.
+        pub flags: u64 = 48,
+        /// A send's id, a callback's data, a reply's result, the input's
+        /// extra information.
+        pub extra: u64 = 56,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 64, no_padding, plain)]
+    /// The record's hook arm (D694): a chain step of [`hook::BEGIN`],
+    /// [`hook::BEGIN_AT`] and [`hook::NEXT`]. Written whole by runtime
+    /// `hooks.rs` `write_step`; read by user32 `hooks.rs` (`run`,
+    /// `forward`). Before: a `[u64; 8]` on each side, slot 0 the procedure
+    /// to slot 6 the frame flag, slot 7 zero.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct HookStep {
+        pub proc: u64 = 0,
+        /// The HHOOK.
+        pub hook: u64 = 8,
+        /// The installing thread.
+        pub thread: u64 = 16,
+        /// The install sequence.
+        pub sequence: u64 = 24,
+        /// 1 for a global hook.
+        pub global: u64 = 32,
+        /// The `WH_*` type, sign-extended.
+        pub id: u64 = 40,
+        /// 1 when a call frame was pushed (the hook runs on this thread);
+        /// 0 for another thread's low-level hook, to forward.
+        pub pushed: u64 = 48,
+        /// Zero.
+        pub _reserved: u64 = 56,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 64, no_padding, plain)]
+    /// The record's focus plan arm (D694): one step of [`focus::NEXT`].
+    /// Written whole by runtime `focus.rs`; read by user32 `focus.rs`
+    /// `send_steps`. Before: a `[u64; 8]` on each side.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FocusStep {
+        /// [`focus::STEP_SEND`] or [`focus::STEP_ZTOP`].
+        pub kind: u64 = 0,
+        pub hwnd: u64 = 8,
+        /// A send's message, wParam and lParam.
+        pub message: u64 = 16,
+        pub wparam: u64 = 24,
+        pub lparam: u64 = 32,
+        /// A z-order step's nested flag.
+        pub nested: u64 = 40,
+        /// Zero.
+        pub _reserved: [u64; 2] = 48,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 64, no_padding, plain)]
+    /// The record's paint arm (D694): [`BEGIN_PAINT`]'s and [`ERASE_NOW`]'s
+    /// answers, in the message arm's HWND, MESSAGE, PROC and EXTRA slots.
+    /// Written whole by runtime `paint.rs` (the slots an answer does not
+    /// set zero); read by user32 `lib.rs` (`BeginPaint`, `erase_now`).
+    /// Before: `[u8; 64]` filled at 8, 16, 40 and 56 by the host, a
+    /// `[u64; 8]` read by index in user32.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PaintRecord {
+        /// Zero.
+        pub _reserved0: u64 = 0,
+        /// 1 when WM_NCPAINT is due.
+        pub ncpaint: u64 = 8,
+        /// BEGIN_PAINT: 1 when the background needs WM_ERASEBKGND.
+        pub erase: u64 = 16,
+        /// Zero.
+        pub _reserved1: [u64; 2] = 24,
+        /// ERASE_NOW: a DC on the update region for WM_ERASEBKGND (0 for
+        /// none), which user32 releases.
+        pub hdc: u64 = 40,
+        /// Zero.
+        pub _reserved2: u64 = 48,
+        /// BEGIN_PAINT: 1 when an earlier WM_ERASEBKGND was not handled
+        /// (fErase without a message).
+        pub unerased: u64 = 56,
+    }
 }
 
 /// SEND's flags.

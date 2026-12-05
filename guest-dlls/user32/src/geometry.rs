@@ -8,7 +8,7 @@
 use crate::imports::HeapBlock;
 use crate::ptr::{GuestPtr, GuestSlice};
 use crate::rect::Rc;
-use crate::{Record, call, call_e, notify, proc, ptr};
+use crate::{Slots, call, call_e, notify, proc, ptr};
 use guest_common::field;
 use nt_types::abi::{MinMaxInfo, Msg, NcCalcSizeParams, Rect, Size, WindowPlacement, WindowPos};
 use nt_types::window::{self as op, dpi as sel, pos, private, show};
@@ -128,7 +128,7 @@ pub extern "system" fn GetSystemMetricsForDpi(index: i32, dpi: u32) -> i32 {
 /// The frame's thickness from the host, then the RECT grown here (a NULL
 /// RECT faults, run r2).
 fn adjust(rect: u64, style: u32, menu: u32, ex: u32, dpi: u32, for_dpi: bool) -> u32 {
-    let mut f: Record = [0; 8];
+    let mut f: Slots = [0; 8];
     let (_, e) = call_e(
         op::ADJUST,
         &[
@@ -516,7 +516,7 @@ pub extern "system" fn MoveWindow(hwnd: u64, x: i32, y: i32, cx: i32, cy: i32, r
 
 /// DefWindowProc's WM_WINDOWPOSCHANGED: WM_MOVE and WM_SIZE as due.
 pub(crate) fn default_poschanged(hwnd: u64, wp: u64) {
-    let mut r: Record = [0; 8];
+    let mut r: Slots = [0; 8];
     let (bits, e) = call_e(op::POS_DEFAULT, &[hwnd, wp, ptr::addr_of(&mut r)]);
     if e != 0 {
         return;
@@ -545,7 +545,7 @@ pub(crate) fn default_nccalc(hwnd: u64, rect: u64) {
 /// ShowWindow: the host's plan, then WM_GETMINMAXINFO, WM_QUERYOPEN,
 /// WM_SHOWWINDOW and the SetWindowPos it calls for (run r2, sw-*).
 pub(crate) fn show_window(hwnd: u64, cmd: u32, source: u64) -> u32 {
-    let mut r: Record = [0; 8];
+    let mut r: Slots = [0; 8];
     let rec = ptr::addr_of(&mut r);
     let (old, e) = call_e(op::SHOW_PLAN, &[hwnd, u64::from(cmd), rec, source]);
     if e != 0 {
@@ -870,7 +870,7 @@ pub(crate) fn serve_private(hwnd: u64, message: u32, wp: u64, lp: u64) -> u64 {
         private::DPI_CHANGED => {
             let mut rect = Rect::default();
             let at = GuestPtr::of(&mut rect);
-            let mut r: Record = [0; 8];
+            let mut r: Slots = [0; 8];
             let (ok, _) = call_e(op::DPI_CHANGE, &[hwnd, at.addr(), ptr::addr_of(&mut r)]);
             if ok == 0 {
                 return 0;

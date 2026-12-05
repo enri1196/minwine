@@ -9,10 +9,10 @@
 //! attention (D367).
 
 use crate::{Runtime, dispatch::lock, geometry::DESKTOP_HWND, vm::Host};
-use guest_mem::GuestMemoryExt;
+use guest_mem::{GuestMemoryExt, GuestPtr};
 use nt_layer::focus::{Foreground, Step};
 use nt_layer::windows::Desktop;
-use nt_types::window::{self as op, PropEntry, focus as sel, private, prop, record as rec, relation as rel};
+use nt_types::window::{self as op, FocusStep, PropEntry, focus as sel, private, prop, relation as rel};
 use platform::video::Command as Video;
 
 type R = std::result::Result<u64, u32>;
@@ -199,19 +199,16 @@ impl<H: Host> Runtime<H> {
                 let (plan, record, wpos) = (a[1], a[2], a[3]);
                 let step = lock(&self.windows).input.next(plan);
                 let Some(step) = step else { return Ok(0) };
-                let mut v = [0u64; 8];
-                match step {
-                    Step::Send { hwnd, msg, wp, lp } => {
-                        v[0] = sel::STEP_SEND;
-                        v[1] = hwnd;
-                        v[2] = u64::from(msg);
-                        v[3] = wp;
-                        v[4] = lp;
-                    }
+                let r = match step {
+                    Step::Send { hwnd, msg, wp, lp } => FocusStep {
+                        kind: sel::STEP_SEND,
+                        hwnd,
+                        message: u64::from(msg),
+                        wparam: wp,
+                        lparam: lp,
+                        ..FocusStep::default()
+                    },
                     Step::ZTop { hwnd, nested } => {
-                        v[0] = sel::STEP_ZTOP;
-                        v[1] = hwnd;
-                        v[5] = u64::from(nested);
                         // WM_WINDOWPOSCHANGING(SWP_NOSIZE | SWP_NOMOVE),
                         // HWND_TOP, with a zero rectangle (Task 25 run r2,
                         // show-trace-overlapped: poschanging:0,0,0,0 swp:3).
@@ -219,13 +216,10 @@ impl<H: Host> Runtime<H> {
                         b[..8].copy_from_slice(&hwnd.to_le_bytes());
                         b[32..36].copy_from_slice(&3u32.to_le_bytes());
                         self.mem.write(wpos, &b).map_err(|_| BAD_POINTER)?;
+                        FocusStep { kind: sel::STEP_ZTOP, hwnd, nested: u64::from(nested), ..FocusStep::default() }
                     }
-                }
-                let mut b = [0u8; rec::SIZE];
-                for (slot, x) in b.as_chunks_mut::<8>().0.iter_mut().zip(v) {
-                    slot.copy_from_slice(&x.to_le_bytes());
-                }
-                self.mem.write(record, &b).map_err(|_| BAD_POINTER)?;
+                };
+                self.mem.write_pod(GuestPtr::<FocusStep>::new(record), &r).map_err(|_| BAD_POINTER)?;
                 Ok(1)
             }
             sel::ZORDER => {

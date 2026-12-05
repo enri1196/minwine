@@ -14,7 +14,7 @@ use crate::{
     vm::Host,
 };
 use gateway::Completion;
-use guest_mem::{GuestMemoryExt, Plain};
+use guest_mem::{GuestMemoryExt, GuestPtr, Plain};
 use keyboard::translate::{WM_CHAR, WM_KEYDOWN, WM_SYSCHAR};
 use nt_layer::{
     CallCtx,
@@ -24,7 +24,7 @@ use nt_layer::{
 };
 use nt_types::{
     Handle, NtStatus,
-    window::{self as op, WindowResult, private, record as rec, send as sf},
+    window::{self as op, MessageRecord, WindowResult, private, record as rec, send as sf},
 };
 use platform::{
     service::Command,
@@ -487,12 +487,9 @@ impl<H: Host> Runtime<H> {
         }
         QUEUE_KNOWN.with(|k| k.set((self.id, tid)));
     }
-    fn write_record(&self, at: u64, v: [u64; 8]) -> Result<()> {
-        let mut b = [0u8; rec::SIZE];
-        for (slot, x) in b.as_chunks_mut::<8>().0.iter_mut().zip(v) {
-            slot.copy_from_slice(&x.to_le_bytes());
-        }
-        self.mem.write(at, &b).map_err(|_| Error::Win(998))
+    /// The record's message arm, all 64 bytes (D694).
+    fn write_record(&self, at: u64, r: &MessageRecord) -> Result<()> {
+        self.mem.write_pod(GuestPtr::new(at), r).map_err(|_| Error::Win(998))
     }
     fn native_window(&self, command: Video) -> Result<()> {
         if self.message_only_target(&command) {
@@ -1405,7 +1402,16 @@ impl<H: Host> Runtime<H> {
                     let flags = flags | if e.ansi { rec::FLAG_ANSI_SOURCE } else { 0 };
                     self.write_record(
                         a[5],
-                        [rec::SENT, e.hwnd, e.message.into(), e.wparam, e.lparam, proc, flags, id],
+                        &MessageRecord {
+                            kind: rec::SENT,
+                            hwnd: e.hwnd,
+                            message: e.message.into(),
+                            wparam: e.wparam,
+                            lparam: e.lparam,
+                            proc,
+                            flags,
+                            extra: id,
+                        },
                     )?;
                     return Ok(2);
                 }
@@ -1415,7 +1421,18 @@ impl<H: Host> Runtime<H> {
                     continue;
                 }
                 (Next::Callback(c), _) => {
-                    self.write_record(a[5], [rec::CALLBACK, c.hwnd, c.message.into(), 0, c.result, c.proc, 0, c.data])?;
+                    self.write_record(
+                        a[5],
+                        &MessageRecord {
+                            kind: rec::CALLBACK,
+                            hwnd: c.hwnd,
+                            message: c.message.into(),
+                            lparam: c.result,
+                            proc: c.proc,
+                            extra: c.data,
+                            ..MessageRecord::default()
+                        },
+                    )?;
                     return Ok(2);
                 }
                 // The caret's blink timer is user32's own (D369): consumed
@@ -1440,14 +1457,24 @@ impl<H: Host> Runtime<H> {
                         let only = Filter { hwnd: m.hwnd, min: WM_TIMER, max: WM_TIMER };
                         let _ = queues.next(ctx.tid, only, true, types, now, windows, &|h| windows.get(h).is_ok());
                     }
-                    self.write_record(a[5], [rec::CARET, m.hwnd, 0, 0, 0, 0, 0, 0])?;
+                    self.write_record(
+                        a[5],
+                        &MessageRecord { kind: rec::CARET, hwnd: m.hwnd, ..MessageRecord::default() },
+                    )?;
                     return Ok(2);
                 }
                 (Next::Message(m), _) => {
                     self.mem.write(a[0], &m.bytes()).map_err(|_| 998u32)?;
                     self.write_record(
                         a[5],
-                        [rec::MESSAGE_KIND, m.hwnd, m.message.into(), m.wparam, m.lparam, 0, 0, 0],
+                        &MessageRecord {
+                            kind: rec::MESSAGE_KIND,
+                            hwnd: m.hwnd,
+                            message: m.message.into(),
+                            wparam: m.wparam,
+                            lparam: m.lparam,
+                            ..MessageRecord::default()
+                        },
                     )?;
                     return Ok(if get && m.message == nt_layer::messages::WM_QUIT { 0 } else { 1 });
                 }
@@ -1457,7 +1484,16 @@ impl<H: Host> Runtime<H> {
                     self.mem.write(a[0], &m.bytes()).map_err(|_| 998u32)?;
                     self.write_record(
                         a[5],
-                        [rec::MESSAGE_KIND, m.hwnd, m.message.into(), m.wparam, m.lparam, 0, rec::FLAG_INPUT, m.extra],
+                        &MessageRecord {
+                            kind: rec::MESSAGE_KIND,
+                            hwnd: m.hwnd,
+                            message: m.message.into(),
+                            wparam: m.wparam,
+                            lparam: m.lparam,
+                            flags: rec::FLAG_INPUT,
+                            extra: m.extra,
+                            ..MessageRecord::default()
+                        },
                     )?;
                     return Ok(1);
                 }
@@ -1469,18 +1505,30 @@ impl<H: Host> Runtime<H> {
                     let flags = if p.captured { rec::FLAG_CAPTURED } else { 0 };
                     let base = u64::from(p.base());
                     let lparam = crate::mouse::pack(sx, sy);
-                    self.write_record(a[5], [rec::POINTER, p.root, base, p.wparam(), lparam, 0, flags, m.extra])?;
+                    self.write_record(
+                        a[5],
+                        &MessageRecord {
+                            kind: rec::POINTER,
+                            hwnd: p.root,
+                            message: base,
+                            wparam: p.wparam(),
+                            lparam,
+                            flags,
+                            extra: m.extra,
+                            ..MessageRecord::default()
+                        },
+                    )?;
                     return Ok(2);
                 }
                 (Next::Empty, _) if !get => {
-                    self.write_record(a[5], [rec::EMPTY, 0, 0, 0, 0, 0, 0, 0])?;
+                    self.write_record(a[5], &MessageRecord { kind: rec::EMPTY, ..MessageRecord::default() })?;
                     return Ok(0);
                 }
                 // GetMessage asked to be told before it waits: user32 calls
                 // WH_FOREGROUNDIDLE (D442).
                 (Next::Empty, _) if a[6] != 0 => {
                     lock(&self.windows).queues.disarm(ctx.tid);
-                    self.write_record(a[5], [rec::IDLE, 0, 0, 0, 0, 0, 0, 0])?;
+                    self.write_record(a[5], &MessageRecord { kind: rec::IDLE, ..MessageRecord::default() })?;
                     return Ok(2);
                 }
                 (Next::Empty, _) => {}
@@ -1513,7 +1561,7 @@ impl<H: Host> Runtime<H> {
         let ansi = flags & sf::ANSI != 0;
         let out = a[8];
         if kind == sf::TIMEOUT && smto & !SMTO_VALID != 0 {
-            self.write_record(out, [rec::DONE, 0, 0, 0, 0, 0, 0, 0])?;
+            self.write_record(out, &MessageRecord { kind: rec::DONE, ..MessageRecord::default() })?;
             return Ok(0);
         }
         if matches!(kind, sf::NOTIFY | sf::CALLBACK) && sync_only(message) {
@@ -1529,7 +1577,7 @@ impl<H: Host> Runtime<H> {
                 let e = Envelope::new(h, message, wp, lp, ansi, SendKind::Notify);
                 let _ = ui.queues.send(ctx.tid, owner.tid, e, now);
             }
-            self.write_record(out, [rec::DONE, 0, 0, 0, 0, 0, 0, 0])?;
+            self.write_record(out, &MessageRecord { kind: rec::DONE, ..MessageRecord::default() })?;
             return Ok(1);
         }
         // Another process's window (D538, D540).
@@ -1546,7 +1594,19 @@ impl<H: Host> Runtime<H> {
             (w.owner, w.proc, proc_flags(w.unicode) | crate::geometry::same_dpi_flag(&ui.display, w, ctx.tid))
         };
         if owner == ctx {
-            self.write_record(out, [rec::LOCAL, hwnd, message.into(), wp, lp, proc, flags, 0])?;
+            self.write_record(
+                out,
+                &MessageRecord {
+                    kind: rec::LOCAL,
+                    hwnd,
+                    message: message.into(),
+                    wparam: wp,
+                    lparam: lp,
+                    proc,
+                    flags,
+                    ..MessageRecord::default()
+                },
+            )?;
             return Ok(1);
         }
         let sk = match kind {
@@ -1557,7 +1617,7 @@ impl<H: Host> Runtime<H> {
         let id =
             lock(&self.windows).queues.send(ctx.tid, owner.tid, Envelope::new(hwnd, message, wp, lp, ansi, sk), now)?;
         if !matches!(sk, SendKind::Sync) {
-            self.write_record(out, [rec::QUEUED, 0, 0, 0, 0, 0, 0, id])?;
+            self.write_record(out, &MessageRecord { kind: rec::QUEUED, extra: id, ..MessageRecord::default() })?;
             return Ok(1);
         }
         let deadline = if kind == sf::TIMEOUT && smto & SMTO_NOTIMEOUTIFNOTHUNG == 0 {
@@ -1566,7 +1626,18 @@ impl<H: Host> Runtime<H> {
             u64::MAX
         };
         let block = kind == sf::TIMEOUT && smto & SMTO_BLOCK != 0;
-        self.write_record(out, [rec::PENDING, hwnd, message.into(), 0, deadline, 0, u64::from(block), id])?;
+        self.write_record(
+            out,
+            &MessageRecord {
+                kind: rec::PENDING,
+                hwnd,
+                message: message.into(),
+                lparam: deadline,
+                flags: u64::from(block),
+                extra: id,
+                ..MessageRecord::default()
+            },
+        )?;
         Ok(1)
     }
 
@@ -1612,7 +1683,7 @@ impl<H: Host> Runtime<H> {
         self.start_inbox();
         if kind == sf::NOTIFY {
             region.send_to_window(i as u32, g, message, wp, lparam, 0, ctx.tid, true, bytes)?;
-            self.write_record(out, [rec::QUEUED, 0, 0, 0, 0, 0, 0, 0])?;
+            self.write_record(out, &MessageRecord { kind: rec::QUEUED, ..MessageRecord::default() })?;
             return Ok(1);
         }
         let sk = if kind == sf::CALLBACK { SendKind::Callback { proc: a[6], data: a[7] } } else { SendKind::Sync };
@@ -1626,7 +1697,7 @@ impl<H: Host> Runtime<H> {
             }
         }
         if kind == sf::CALLBACK {
-            self.write_record(out, [rec::QUEUED, 0, 0, 0, 0, 0, 0, id])?;
+            self.write_record(out, &MessageRecord { kind: rec::QUEUED, extra: id, ..MessageRecord::default() })?;
             return Ok(1);
         }
         let deadline = if kind == sf::TIMEOUT && smto & SMTO_NOTIMEOUTIFNOTHUNG == 0 {
@@ -1635,7 +1706,18 @@ impl<H: Host> Runtime<H> {
             u64::MAX
         };
         let block = kind == sf::TIMEOUT && smto & SMTO_BLOCK != 0;
-        self.write_record(out, [rec::PENDING, hwnd, message.into(), 0, deadline, 0, u64::from(block), id])?;
+        self.write_record(
+            out,
+            &MessageRecord {
+                kind: rec::PENDING,
+                hwnd,
+                message: message.into(),
+                lparam: deadline,
+                flags: u64::from(block),
+                extra: id,
+                ..MessageRecord::default()
+            },
+        )?;
         Ok(1)
     }
 
@@ -1660,7 +1742,7 @@ impl<H: Host> Runtime<H> {
                     queues.disarm(ctx.tid);
                 }
                 if let Some(r) = queues.take_reply(id) {
-                    Some((rec::DONE, [0u64; 7], r))
+                    Some(MessageRecord { kind: rec::DONE, extra: r, ..MessageRecord::default() })
                 } else {
                     let next = if block {
                         Next::Empty
@@ -1673,34 +1755,62 @@ impl<H: Host> Runtime<H> {
                         // A hook call (D442): user32 serves it itself.
                         Next::Sent(sid, e) if e.hwnd == 0 => {
                             let f = if e.ansi { rec::FLAG_ANSI_SOURCE } else { 0 } | rec::FLAG_UNICODE;
-                            Some((rec::SENT, [0, e.message.into(), e.wparam, e.lparam, 0, f, 0], sid))
+                            Some(MessageRecord {
+                                kind: rec::SENT,
+                                message: e.message.into(),
+                                wparam: e.wparam,
+                                lparam: e.lparam,
+                                flags: f,
+                                extra: sid,
+                                ..MessageRecord::default()
+                            })
                         }
                         Next::Sent(sid, e) => match windows.get(e.hwnd) {
                             Ok(w) => {
                                 let f = proc_flags(w.unicode)
                                     | crate::geometry::same_dpi_flag(display, w, ctx.tid)
                                     | if e.ansi { rec::FLAG_ANSI_SOURCE } else { 0 };
-                                Some((rec::SENT, [e.hwnd, e.message.into(), e.wparam, e.lparam, w.proc, f, 0], sid))
+                                Some(MessageRecord {
+                                    kind: rec::SENT,
+                                    hwnd: e.hwnd,
+                                    message: e.message.into(),
+                                    wparam: e.wparam,
+                                    lparam: e.lparam,
+                                    proc: w.proc,
+                                    flags: f,
+                                    extra: sid,
+                                })
                             }
                             Err(_) => {
                                 queues.received(ctx.tid, sid, 0, now);
                                 continue;
                             }
                         },
-                        Next::Callback(c) => {
-                            Some((rec::CALLBACK, [c.hwnd, c.message.into(), 0, c.result, c.proc, 0, 0], c.data))
-                        }
+                        Next::Callback(c) => Some(MessageRecord {
+                            kind: rec::CALLBACK,
+                            hwnd: c.hwnd,
+                            message: c.message.into(),
+                            lparam: c.result,
+                            proc: c.proc,
+                            extra: c.data,
+                            ..MessageRecord::default()
+                        }),
                         _ if now >= deadline => {
                             let remote = queues.is_outgoing(id).then(|| queues.remote(id)).flatten();
                             match queues.abandon(id) {
-                                Some(r) => Some((rec::DONE, [0; 7], r)),
+                                Some(r) => {
+                                    Some(MessageRecord { kind: rec::DONE, extra: r, ..MessageRecord::default() })
+                                }
                                 None => {
                                     // Another process's window: its record
                                     // is withdrawn too (D540, D548).
                                     if let (Some((r, seq)), Some(region)) = (remote, &windows.region) {
                                         region.withdraw(r, seq, id);
                                     }
-                                    self.write_record(out, [rec::DONE, 0, 0, 0, 0, 0, 0, 0])?;
+                                    self.write_record(
+                                        out,
+                                        &MessageRecord { kind: rec::DONE, ..MessageRecord::default() },
+                                    )?;
                                     return Err(Error::Win(TIMEOUT));
                                 }
                             }
@@ -1713,8 +1823,8 @@ impl<H: Host> Runtime<H> {
                     }
                 }
             };
-            if let Some((kind, v, extra)) = step {
-                self.write_record(out, [kind, v[0], v[1], v[2], v[3], v[4], v[5], extra])?;
+            if let Some(r) = step {
+                self.write_record(out, &r)?;
                 return Ok(1);
             }
             let left = (deadline != u64::MAX).then(|| deadline.saturating_sub(now));
@@ -2015,12 +2125,23 @@ impl<H: Host> Runtime<H> {
                     let ok = ui.queues.timer_proc(tid, hwnd, wp, lp);
                     drop(ui);
                     let kind = if ok { rec::TIMER } else { rec::EMPTY };
-                    self.write_record(a[4], [kind, hwnd, message.into(), wp, lp, lp, 0, 0])?;
+                    self.write_record(
+                        a[4],
+                        &MessageRecord {
+                            kind,
+                            hwnd,
+                            message: message.into(),
+                            wparam: wp,
+                            lparam: lp,
+                            proc: lp,
+                            ..MessageRecord::default()
+                        },
+                    )?;
                     return Ok(0);
                 }
                 if hwnd == 0 {
                     drop(ui);
-                    self.write_record(a[4], [rec::EMPTY, 0, 0, 0, 0, 0, 0, 0])?;
+                    self.write_record(a[4], &MessageRecord { kind: rec::EMPTY, ..MessageRecord::default() })?;
                     return Ok(0);
                 }
                 let w = ui.windows.get(hwnd)?;
@@ -2030,7 +2151,19 @@ impl<H: Host> Runtime<H> {
                 let flags = proc_flags(w.unicode) | crate::geometry::same_dpi_flag(&ui.display, w, ctx.tid);
                 let proc = w.proc;
                 drop(ui);
-                self.write_record(a[4], [rec::LOCAL, hwnd, message.into(), wp, lp, proc, flags, 0])?;
+                self.write_record(
+                    a[4],
+                    &MessageRecord {
+                        kind: rec::LOCAL,
+                        hwnd,
+                        message: message.into(),
+                        wparam: wp,
+                        lparam: lp,
+                        proc,
+                        flags,
+                        ..MessageRecord::default()
+                    },
+                )?;
                 Ok(1)
             }
             op::PROC => {
@@ -2038,7 +2171,16 @@ impl<H: Host> Runtime<H> {
                 let w = ui.windows.get(a[0])?;
                 let (proc, unicode) = (w.proc, w.unicode);
                 drop(ui);
-                self.write_record(a[1], [rec::LOCAL, a[0], 0, 0, 0, proc, proc_flags(unicode), 0])?;
+                self.write_record(
+                    a[1],
+                    &MessageRecord {
+                        kind: rec::LOCAL,
+                        hwnd: a[0],
+                        proc,
+                        flags: proc_flags(unicode),
+                        ..MessageRecord::default()
+                    },
+                )?;
                 Ok(1)
             }
             op::DEFAULT => {
@@ -2117,11 +2259,22 @@ impl<H: Host> Runtime<H> {
             op::IS_UNICODE => Ok(lock(&self.windows).windows.get(a[0]).map_or(0, |w| u64::from(w.unicode))),
             op::CALL_PROC => match lock(&self.windows).windows.resolve_proc(a[0]) {
                 Some((proc, unicode)) => {
-                    self.write_record(a[1], [rec::LOCAL, 0, 0, 0, 0, proc, proc_flags(unicode), 0])?;
+                    self.write_record(
+                        a[1],
+                        &MessageRecord {
+                            kind: rec::LOCAL,
+                            proc,
+                            flags: proc_flags(unicode),
+                            ..MessageRecord::default()
+                        },
+                    )?;
                     Ok(1)
                 }
                 None => {
-                    self.write_record(a[1], [rec::EMPTY, 0, 0, 0, 0, a[0], 0, 0])?;
+                    self.write_record(
+                        a[1],
+                        &MessageRecord { kind: rec::EMPTY, proc: a[0], ..MessageRecord::default() },
+                    )?;
                     Ok(0)
                 }
             },
