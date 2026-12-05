@@ -502,6 +502,120 @@ fn geometry_operations_check_their_arguments() {
     assert_eq!(win(&t, op::PLACEMENT, &[0x1_0010, info, 0]), (1, 0));
     assert_eq!(t.mem.read_u32(info).unwrap(), 44);
 }
+/// The geometry answers that write fewer slots than the record (D694's
+/// shorter answers) and the monitor list (D706) write their bytes and
+/// nothing else (D688 rules 10 and 13: written before they became
+/// structs): ADJUST four slots, MONITORS 24 bytes an entry, SHOW_PLAN six
+/// slots (slot 6, user32's MINMAXINFO address, only read), POS_DEFAULT,
+/// CREATE_GEOMETRY step 2 and DPI_CHANGE their slots after a zero one, and
+/// CREATE_GEOMETRY step 0 reads its two addresses.
+#[test]
+fn geometry_answers_write_their_slots_and_nothing_else() {
+    use nt_layer::windows::ShowState;
+    let t = T::new("window-geometry-answers");
+    let rec = t.page + 0x3000;
+    let mm = t.page + 0x3100;
+    let rect = t.page + 0x3200;
+    let wpos = t.page + 0x3300;
+    let fill = || t.mem.write(rec, &[0xAA; 64]).unwrap();
+    let slots = || record(&t, rec);
+    let untouched = |from: usize| {
+        let b = t.mem.read_vec(rec, 64).unwrap();
+        assert!(b[from..].iter().all(|&x| x == 0xAA), "nothing written from byte {from}");
+    };
+    let lo_hi = |lo: i32, hi: i32| u64::from((lo as u32 & 0xFFFF) | ((hi as u32 & 0xFFFF) << 16));
+    // ADJUST: the four frame thicknesses, sign-extended.
+    fill();
+    assert_eq!(win(&t, op::ADJUST, &[rec, 0x00CF_0000, 0, 0, 96, 1]), (1, 0));
+    assert_eq!(slots()[..4], [8, 31, 8, 8]);
+    untouched(32);
+    // MONITORS: the handle, then the RECT; none with no capacity.
+    fill();
+    assert_eq!(win(&t, op::MONITORS, &[rec, 0, 0]), (1, 0));
+    untouched(0);
+    assert_eq!(win(&t, op::MONITORS, &[rec, 1, 0]), (1, 0));
+    let monitor = slots()[0];
+    assert_eq!(monitor & !0xFFFF, 0x1_0000);
+    assert_eq!(t.mem.read_vec(rec + 8, 16).unwrap(), display::Rect::new(0, 0, 1920, 1080).to_bytes());
+    untouched(24);
+    // A window of this thread, 100 x 200 at (10, 20), its client at
+    // (4, 30) to (96, 190).
+    let h = live_window(&t, "geometry-answers");
+    {
+        let mut ui = lock(&t.rt.windows);
+        let w = ui.windows.get_mut(h).unwrap();
+        w.geo.rect = display::Rect::new(10, 20, 110, 220);
+        w.geo.normal = w.geo.rect;
+        w.geo.client = display::Rect::new(4, 30, 96, 190);
+        w.geo.need_size = false;
+    }
+    let (mv, sz) = (lo_hi(14, 50), lo_hi(92, 160));
+    // POS_DEFAULT: a zero slot, WM_MOVE's lParam, WM_SIZE's wParam and
+    // lParam.
+    t.mem.write(wpos, &[0; 40]).unwrap();
+    fill();
+    assert_eq!(win(&t, op::POS_DEFAULT, &[h, wpos, rec]), (64 | 128, 0));
+    assert_eq!(slots()[..4], [0, mv, 0, sz]);
+    untouched(32);
+    // CREATE_GEOMETRY step 0 reads the RECT and MINMAXINFO addresses and
+    // writes the window rectangle into the RECT; step 2 writes four slots,
+    // all zero while the window still needs WM_SIZE.
+    t.mem.write(rec, &[0xAA; 64]).unwrap();
+    t.mem.write(rec, &rect.to_le_bytes()).unwrap();
+    t.mem.write(rec + 8, &0u64.to_le_bytes()).unwrap();
+    assert_eq!(win(&t, op::CREATE_GEOMETRY, &[h, 0, rec]), (1, 0));
+    assert_eq!(slots()[..2], [rect, 0]);
+    untouched(16);
+    assert_eq!(t.mem.read_vec(rect, 16).unwrap(), display::Rect::new(10, 20, 110, 220).to_bytes());
+    fill();
+    assert_eq!(win(&t, op::CREATE_GEOMETRY, &[h, 2, rec]), (64 | 128 | 512, 0));
+    assert_eq!(slots()[..4], [0, mv, 0, sz]);
+    untouched(32);
+    lock(&t.rt.windows).windows.get_mut(h).unwrap().geo.need_size = true;
+    fill();
+    assert_eq!(win(&t, op::CREATE_GEOMETRY, &[h, 2, rec]), (0, 0));
+    assert_eq!(slots()[..4], [0, 0, 0, 0]);
+    untouched(32);
+    // SHOW_PLAN: six slots; slot 6 is read, never written. SW_SHOW of a
+    // hidden window: WM_SHOWWINDOW(TRUE), then SetWindowPos(SWP_SHOWWINDOW
+    // | SWP_NOMOVE | SWP_NOSIZE).
+    let show_with = |minmax: u64| {
+        fill();
+        t.mem.write(rec + 48, &minmax.to_le_bytes()).unwrap();
+    };
+    show_with(0);
+    assert_eq!(win(&t, op::SHOW_PLAN, &[h, 5, rec, 0]), (0, 0));
+    assert_eq!(slots()[..7], [16 | 2 | 1, 0, 0, 0, 0, 0x43, 0]);
+    untouched(56);
+    // SW_MAXIMIZE asks for WM_GETMINMAXINFO first, then takes its answer
+    // from slot 6.
+    show_with(0);
+    assert_eq!(win(&t, op::SHOW_PLAN, &[h, 3, rec, 0]), (0, 0));
+    assert_eq!(slots()[..7], [8, 0, 0, 0, 0, 0, 0]);
+    untouched(56);
+    assert_eq!(win(&t, op::POS_MINMAX, &[h, mm]), (1, 0));
+    show_with(mm);
+    assert_eq!(win(&t, op::SHOW_PLAN, &[h, 3, rec, 0]), (0, 0));
+    let s = slots();
+    assert_eq!((s[0], s[5], s[6]), (16 | 2 | 1, 0x8060, mm));
+    assert!(s[3] as i64 > 0 && s[4] as i64 > 0, "the maximized size: {s:?}");
+    untouched(56);
+    assert_eq!(lock(&t.rt.windows).windows.get(h).unwrap().geo.state, ShowState::Normal);
+    // DPI_CHANGE: the window's monitor went from 192 to 96 DPI: the
+    // suggested rectangle keeps its top-left and halves its size; a zero
+    // slot, the new DPI, not per-monitor v2.
+    {
+        let mut ui = lock(&t.rt.windows);
+        let w = ui.windows.get_mut(h).unwrap();
+        w.geo.monitor = monitor;
+        w.geo.monitor_dpi = 192;
+    }
+    fill();
+    assert_eq!(win(&t, op::DPI_CHANGE, &[h, rect, rec]), (1, 0));
+    assert_eq!(slots()[..3], [0, 96, 0]);
+    untouched(24);
+    assert_eq!(t.mem.read_vec(rect, 16).unwrap(), display::Rect::new(10, 20, 60, 120).to_bytes());
+}
 /// M9 Task 04 follow-up's operations (D344) on bad windows, the desktop
 /// window and bad pointers: Windows' errors, IsWindow's untouched error.
 #[test]
