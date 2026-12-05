@@ -218,4 +218,32 @@ mod tests {
         assert_eq!(opt.standard_fields.address_of_entry_point, 0);
         assert!(opt.data_directories.get_export_table().is_none());
     }
+
+    /// Every byte of the header page at `winnt.h`'s literal offsets: no
+    /// case reads more of it than `RtlImageNtHeader` does (D688 rule 13).
+    #[test]
+    fn synthetic_header_keeps_its_bytes() {
+        let img = synthetic_header(0x7_1234_0000, 0x5000);
+        let mut want = vec![0u8; 0x1000];
+        let mut put = |at: usize, v: &[u8]| want[at..at + v.len()].copy_from_slice(v);
+        put(0, b"MZ");
+        put(0x3C, &0x40u32.to_le_bytes()); // e_lfanew
+        put(0x40, b"PE\0\0");
+        put(0x44, &0x8664u16.to_le_bytes()); // Machine
+        put(0x44 + 16, &240u16.to_le_bytes()); // SizeOfOptionalHeader
+        put(0x44 + 18, &0x2022u16.to_le_bytes()); // Characteristics
+        let opt = 0x44 + 20;
+        put(opt, &0x20Bu16.to_le_bytes()); // Magic
+        put(opt + 24, &0x7_1234_0000u64.to_le_bytes()); // ImageBase
+        put(opt + 32, &0x1000u32.to_le_bytes()); // SectionAlignment
+        put(opt + 36, &0x200u32.to_le_bytes()); // FileAlignment
+        put(opt + 40, &6u16.to_le_bytes()); // MajorOperatingSystemVersion
+        put(opt + 48, &6u16.to_le_bytes()); // MajorSubsystemVersion
+        put(opt + 56, &0x5000u32.to_le_bytes()); // SizeOfImage
+        put(opt + 60, &0x1000u32.to_le_bytes()); // SizeOfHeaders
+        put(opt + 68, &3u16.to_le_bytes()); // Subsystem
+        put(opt + 70, &0x0160u16.to_le_bytes()); // DllCharacteristics
+        put(opt + 108, &16u32.to_le_bytes()); // NumberOfRvaAndSizes
+        assert_eq!(img, want);
+    }
 }
