@@ -584,6 +584,43 @@ fn layouts_match_r2() {
     }
 }
 
+/// `f` as a PE32 image: magic 0x10B, `NumberOfRvaAndSizes` at 92 and the
+/// data directories at 96 (`IMAGE_OPTIONAL_HEADER32`), the 16 bytes after
+/// them zero; `SizeOfOptionalHeader` stays 240, so the sections do not move.
+fn to_pe32(f: &[u8]) -> Vec<u8> {
+    let mut g = f.to_vec();
+    w16(&mut g, OPT, 0x10b);
+    let count = r32(f, OPT + 108);
+    g.copy_within(OPT + 112..OPT + 240, OPT + 96);
+    w32(&mut g, OPT + 92, count);
+    g[OPT + 224..OPT + 240].fill(0);
+    g
+}
+
+#[test]
+fn pe32_images_keep_their_directories_at_96() {
+    for flags in [0, NO_RSRC, DATA_AFTER, CERT | CHECKSUM] {
+        let f = pw_build(flags);
+        let g = to_pe32(&f);
+        let mut want = vec![];
+        existing(&f, |t, n, l, d| want.push((t, n, l, d))).unwrap();
+        let mut got = vec![];
+        existing(&g, |t, n, l, d| got.push((t, n, l, d))).unwrap();
+        assert_eq!(got, want, "flags {flags}: the resources read through the PE32 directories");
+        let end = |file: &[u8]| {
+            let mut u = Update::begin(file, false);
+            u.update(K::Id(10), K::Id(9), 0x409, Some(b"added"));
+            u.end().unwrap()
+        };
+        let out = end(&g);
+        assert_eq!(out, to_pe32(&end(&f)), "flags {flags}: the same update, the PE32 directories written");
+        // DataDirectory[2] at 96 + 16 is .rsrc's (the second section's) RVA
+        // and VirtualSize.
+        let rsrc = OPT + 240 + 40;
+        assert_eq!((r32(&out, OPT + 112), r32(&out, OPT + 116)), (r32(&out, rsrc + 12), r32(&out, rsrc + 8)));
+    }
+}
+
 #[test]
 fn begin_refuses_what_r2_refuses() {
     assert_eq!(check_image(b"this is not a PE file\r\n"), Err(ImageError::NotPe));
