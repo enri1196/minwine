@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-703 entries: 692 active, 11 superseded.
+704 entries: 693 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -700,7 +700,7 @@ is in `claude.md`, section "Decisions".
 | D685 | A new thread's inherited activation frame owns its reference, and a thread's activation stack is freed at exit | active | M9 | D686 | — | [D685-a-new-thread-s-inherited-activation-frame-owns-its-reference-and-a-thread-s-activation-stack-is-freed-at-exit.md](D685-a-new-thread-s-inherited-activation-frame-owns-its-reference-and-a-thread-s-activation-stack-is-freed-at-exit.md) |
 | D686 | A new thread's inherited frame and stack, as Windows shows them (native run r5) | active | M9 | D687 | — | [D686-a-new-thread-s-inherited-frame-and-stack-as-windows-shows-them-native-run-r5.md](D686-a-new-thread-s-inherited-frame-and-stack-as-windows-shows-them-native-run-r5.md) |
 | D687 | DLL_THREAD_ATTACH runs under a NULL activation frame (native run r6) | active | M9 | — | — | [D687-dll-thread-attach-runs-under-a-null-activation-frame-native-run-r6.md](D687-dll-thread-attach-runs-under-a-null-activation-frame-native-run-r6.md) |
-| D688 | Typed guest memory: the rules of step 7, in guest-dlls and crates (amends D682) | active | M9 | D696 | — | [D688-typed-guest-memory-the-rules-of-step-7-in-guest-dlls-and-crates.md](D688-typed-guest-memory-the-rules-of-step-7-in-guest-dlls-and-crates.md) |
+| D688 | Typed guest memory: the rules of step 7, in guest-dlls and crates (amends D682) | active | M9 | D696, D716 | — | [D688-typed-guest-memory-the-rules-of-step-7-in-guest-dlls-and-crates.md](D688-typed-guest-memory-the-rules-of-step-7-in-guest-dlls-and-crates.md) |
 | D689 | Typed guest memory for activation contexts and thread start: layouts, readers, guards and unsafe sites | active | M9 | — | — | [D689-typed-guest-memory-for-activation-contexts-and-thread-start-layouts-readers-guards-and-unsafe-sites.md](D689-typed-guest-memory-for-activation-contexts-and-thread-start-layouts-readers-guards-and-unsafe-sites.md) |
 | D690 | Typed guest memory for C++ EH: the vcruntime thread block, consolidation parameters and catch records (amends D168) | active | M9 | — | — | [D690-typed-guest-memory-for-c-eh-the-vcruntime-thread-block-consolidation-parameters-and-catch-records.md](D690-typed-guest-memory-for-c-eh-the-vcruntime-thread-block-consolidation-parameters-and-catch-records.md) |
 | D691 | Typed guest memory for the thread pool: the pool object and its kernelbase word (amends D268) | active | M9 | — | — | [D691-typed-guest-memory-for-the-thread-pool-the-pool-object-and-its-kernelbase-word.md](D691-typed-guest-memory-for-the-thread-pool-the-pool-object-and-its-kernelbase-word.md) |
@@ -728,5 +728,6 @@ is in `claude.md`, section "Decisions".
 | D713 | Ctrl+Left, Ctrl+Right and the double click ask the word-break procedure as Windows does (native run ctl-defects r1) | active | M9 | — | — | [D713-ctrl-left-ctrl-right-and-the-double-click-ask-the-word-break-procedure-as-windows-does-native-run-ctl-defects-r1.md](D713-ctrl-left-ctrl-right-and-the-double-click-ask-the-word-break-procedure-as-windows-does-native-run-ctl-defects-r1.md) |
 | D714 | EM_SETHANDLE answers 1 and leaves the old handle to the program (native run ctl-defects r1) | active | M9 | — | — | [D714-em-sethandle-answers-1-and-leaves-the-old-handle-to-the-program-native-run-ctl-defects-r1.md](D714-em-sethandle-answers-1-and-leaves-the-old-handle-to-the-program-native-run-ctl-defects-r1.md) |
 | D715 | Typed guest memory for operation 115's bridge records: the send list, the effect chain and the mastering voice's answer | active | M9 | — | — | [D715-typed-guest-memory-for-operation-115-s-bridge-records-the-send-list-the-effect-chain-and-the-mastering-voice-s-answer.md](D715-typed-guest-memory-for-operation-115-s-bridge-records-the-send-list-the-effect-chain-and-the-mastering-voice-s-answer.md) |
+| D716 | check-lints' byte-offset rule: layouts spelled as byte offsets in byte buffers (amends D688) | active | M9 | — | — | [D716-check-lints-byte-offset-rule-layouts-spelled-as-byte-offsets-in-byte-buffers-amends-d688.md](D716-check-lints-byte-offset-rule-layouts-spelled-as-byte-offsets-in-byte-buffers-amends-d688.md) |
 
 <!-- index:end -->
