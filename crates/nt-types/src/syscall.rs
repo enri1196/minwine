@@ -17,24 +17,29 @@
 //! - `argc` is the exact Win64 argument count of the Nt function. The decoder
 //!   rejects a `RawCall` whose `argc` differs.
 
+use crate::abi::Plain;
+
 /// Maximum number of arguments a call can carry.
 pub const MAX_ARGS: usize = 16;
 
-/// The fixed-size record an ntdll stub builds on the guest stack and passes
-/// through the gate page. This is the only thing that crosses the gateway;
-/// decoding happens on the broker side (plan §4.1).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(C)]
-pub struct RawCall {
-    pub nr: u32,
-    pub argc: u32,
-    pub args: [u64; MAX_ARGS],
+crate::abi_struct! {
+    #[layout(size = 136, no_padding, plain)]
+    /// The fixed-size record an ntdll stub builds on the guest stack and
+    /// passes through the gate page. This is the only thing that crosses the
+    /// gateway; decoding happens on the broker side (plan §4.1).
+    ///
+    /// Its layout, as D3 and `docs/abi.md` give it: the runtime's `dispatch`
+    /// reads `argc` at 4 before the arguments, and loader `thunks.rs` builds
+    /// it in machine code at these offsets (D700). Its bytes are written and
+    /// read through [`Plain`], little-endian at these offsets.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    #[repr(C)]
+    pub struct RawCall {
+        pub nr: u32 = 0,
+        pub argc: u32 = 4,
+        pub args: [u64; MAX_ARGS] = 8,
+    }
 }
-
-// The record's layout, as D3 and `docs/abi.md` give it: the runtime's
-// `dispatch` reads `argc` at 4 before the arguments, and loader `thunks.rs`
-// builds it in machine code at these offsets (D700).
-crate::assert_layout!(RawCall, size = 136, no_padding, { nr: 0, argc: 4, args: 8 });
 
 impl RawCall {
     /// Size of the record in guest memory.
@@ -53,26 +58,14 @@ impl RawCall {
     /// Serialize for the guest stack (little-endian, no padding).
     pub fn to_bytes(&self) -> [u8; Self::SIZE] {
         let mut out = [0u8; Self::SIZE];
-        out[0..4].copy_from_slice(&self.nr.to_le_bytes());
-        out[4..8].copy_from_slice(&self.argc.to_le_bytes());
-        for (i, a) in self.args.iter().enumerate() {
-            out[8 + i * 8..16 + i * 8].copy_from_slice(&a.to_le_bytes());
-        }
+        self.write_to(&mut out);
         out
     }
 
     /// Deserialize a record that was copied out of guest-writable memory.
     /// Callers must copy the bytes first, then call this (plan §4.3).
     pub fn from_bytes(b: &[u8; Self::SIZE]) -> Self {
-        let u32_at = |o: usize| u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
-        let mut args = [0u64; MAX_ARGS];
-        for (i, a) in args.iter_mut().enumerate() {
-            let o = 8 + i * 8;
-            let mut w = [0u8; 8];
-            w.copy_from_slice(&b[o..o + 8]);
-            *a = u64::from_le_bytes(w);
-        }
-        Self { nr: u32_at(0), argc: u32_at(4), args }
+        Self::read_from(b).expect("a whole record")
     }
 }
 
