@@ -567,6 +567,14 @@ pod!(
     nt_types::abi::IActivateAudioInterfaceAsyncOperationVtbl,
     nt_types::abi::ISimpleAudioVolumeVtbl,
     nt_types::abi::IChannelAudioVolumeVtbl,
+    // XAudio2's voice structures, packed, which xaudio2_9 reads and writes
+    // in the program's memory (the step 7 audit's part 2 §J unit 10).
+    nt_types::abi::VoiceSends,
+    nt_types::abi::SendDescriptor,
+    nt_types::abi::EffectChain,
+    nt_types::abi::EffectDescriptor,
+    nt_types::abi::VoiceDetails,
+    nt_types::abi::PerformanceData,
 );
 
 // SAFETY: an array of `Pod` values is `Pod`.

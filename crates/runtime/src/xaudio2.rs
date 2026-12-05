@@ -48,6 +48,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use guest_mem::{GuestMemoryExt, GuestPtr};
+use nt_types::abi::{FilterParameters, PerformanceData, Plain, VoiceDetails, VoiceState, Xaudio2Buffer};
 use nt_types::window::xaudio2 as sel;
 use sys::entry::{GuestReturn, Win64CallFrame};
 use sys::faudio::ffi::FAudioFilterParameters;
@@ -61,7 +63,6 @@ use xaudio2::flags::{
     XAUDIO2_VOICE_USEFILTER,
 };
 use xaudio2::hr::{E_FAIL, E_INVALIDARG, E_NOTIMPL, E_OUTOFMEMORY, S_OK, XAUDIO2_E_INVALID_CALL};
-use xaudio2::layout::{self, Buffer};
 use xaudio2::slots::callback as cb;
 use xaudio2::voice::{Filter, Kind as GraphKind, Node, Sender};
 
@@ -996,12 +997,15 @@ impl XAudio2State {
 
     /// `[voice, out*]`.
     fn voice_details(&self, a: &[u64; 12], env: &Env) -> Answer {
-        let Some(b) =
-            lock(&self.voices).get(id(a[1])).map(|v| layout::details_bytes(v.flags, v.flags, v.channels, v.rate))
-        else {
+        let Some(d) = lock(&self.voices).get(id(a[1])).map(|v| VoiceDetails {
+            creation_flags: v.flags,
+            active_flags: v.flags,
+            input_channels: v.channels,
+            input_sample_rate: v.rate,
+        }) else {
             return fail(XAUDIO2_E_INVALID_CALL);
         };
-        fail(if env.mem.write(a[2], &b).is_ok() { S_OK } else { E_INVALIDARG })
+        fail(if env.mem.write_pod(GuestPtr::new(a[2]), &d).is_ok() { S_OK } else { E_INVALIDARG })
     }
 
     /// `[voice, flags, operation set]`.
@@ -1022,11 +1026,9 @@ impl XAudio2State {
 
     /// `[voice, buffer*, wma*]` (D551, D554 item 8, D556).
     fn submit(&self, a: &[u64; 12], env: &Env) -> Answer {
-        let mut raw = [0u8; layout::buffer::SIZE];
-        if env.mem.read(a[2], &mut raw).is_err() {
+        let Ok(b) = env.mem.read_pod(GuestPtr::<Xaudio2Buffer>::new(a[2])) else {
             return fail(XAUDIO2_E_INVALID_CALL);
-        }
-        let b = Buffer::read(&raw);
+        };
         let wma = a[3] != 0;
         self.with_source(a[1], |s, info| {
             let queued = s.state(XAUDIO2_VOICE_NOSAMPLESPLAYED).buffers_queued;
@@ -1063,8 +1065,20 @@ impl XAudio2State {
         let Some(s) = s else { return fail(XAUDIO2_E_INVALID_CALL) };
         let flags = a[3] as u32;
         let st = s.state(flags & XAUDIO2_VOICE_NOSAMPLESPLAYED);
-        let b = layout::state_bytes(st.current_context, st.buffers_queued, st.samples_played);
-        let n = if flags & XAUDIO2_VOICE_NOSAMPLESPLAYED != 0 { layout::state::SAMPLES_PLAYED } else { b.len() };
+        let state = VoiceState {
+            current_buffer_context: st.current_context,
+            buffers_queued: st.buffers_queued,
+            samples_played: st.samples_played,
+        };
+        let mut b = [0u8; size_of::<VoiceState>()];
+        state.write_to(&mut b);
+        // With NOSAMPLESPLAYED only the bytes before SamplesPlayed (D554
+        // item 8).
+        let n = if flags & XAUDIO2_VOICE_NOSAMPLESPLAYED != 0 {
+            std::mem::offset_of!(VoiceState, samples_played)
+        } else {
+            b.len()
+        };
         fail(if env.mem.write(a[2], &b[..n]).is_ok() { S_OK } else { E_INVALIDARG })
     }
 
@@ -1188,11 +1202,8 @@ impl XAudio2State {
 
     /// The program's XAUDIO2_FILTER_PARAMETERS at `at`, checked.
     fn read_filter(env: &Env, at: u64) -> Result<Filter, u32> {
-        let mut raw = [0u8; layout::filter::SIZE];
-        if env.mem.read(at, &mut raw).is_err() {
-            return Err(XAUDIO2_E_INVALID_CALL);
-        }
-        layout::filter_read(&raw).check()
+        let p = env.mem.read_pod(GuestPtr::<FilterParameters>::new(at)).map_err(|_| XAUDIO2_E_INVALID_CALL)?;
+        Filter::from(p).check()
     }
 
     /// `[voice, parameters*, operation set]` (D558 item 6).
@@ -1231,7 +1242,11 @@ impl XAudio2State {
         if matches!(obj, Obj::Master(_)) || flags & XAUDIO2_VOICE_USEFILTER == 0 {
             return fail(XAUDIO2_E_INVALID_CALL);
         }
-        fail(if env.mem.write(a[2], &layout::filter_bytes(f)).is_ok() { S_OK } else { E_INVALIDARG })
+        fail(if env.mem.write_pod(GuestPtr::new(a[2]), &FilterParameters::from(f)).is_ok() {
+            S_OK
+        } else {
+            E_INVALIDARG
+        })
     }
 
     /// `[voice, destination, parameters*, operation set]` (D558 item 6).
@@ -1270,7 +1285,7 @@ impl XAudio2State {
                 .get(id(a[1]))
                 .and_then(|v| v.output_filters_effect.iter().find(|m| m.0 == send.id).map(|m| m.1))
                 .unwrap_or(xaudio2::voice::IN_EFFECT_DEFAULT);
-            env.mem.write(a[3], &layout::filter_bytes(f)).map_err(|_| E_INVALIDARG)
+            env.mem.write_pod(GuestPtr::new(a[3]), &FilterParameters::from(f)).map_err(|_| E_INVALIDARG)
         })();
         done(r)
     }
@@ -1344,21 +1359,25 @@ impl XAudio2State {
             }
         }
         let clock = std::mem::replace(&mut *lock(&e.perf), PerfClock::new());
-        let p = layout::Perf {
-            audio_cycles: clock.busy,
-            total_cycles: u64::try_from(clock.since.elapsed().as_nanos()).unwrap_or(u64::MAX),
-            min_cycles: u32::try_from(clock.min).unwrap_or(u32::MAX),
-            max_cycles: u32::try_from(clock.max).unwrap_or(u32::MAX),
-            memory: u32::try_from(memory).unwrap_or(u32::MAX),
-            latency: 0,
-            glitches: 0,
-            active_sources: { fa.ActiveSourceVoiceCount },
-            total_sources: { fa.TotalSourceVoiceCount },
-            active_submixes: { fa.ActiveSubmixVoiceCount },
-            resamplers,
-            matrix_mixes,
+        // The latency and the glitches are the DLL's (it writes them after
+        // this); no XMA voice exists.
+        let p = PerformanceData {
+            audio_cycles_since_last_query: clock.busy,
+            total_cycles_since_last_query: u64::try_from(clock.since.elapsed().as_nanos()).unwrap_or(u64::MAX),
+            minimum_cycles_per_quantum: u32::try_from(clock.min).unwrap_or(u32::MAX),
+            maximum_cycles_per_quantum: u32::try_from(clock.max).unwrap_or(u32::MAX),
+            memory_usage_in_bytes: u32::try_from(memory).unwrap_or(u32::MAX),
+            current_latency_in_samples: 0,
+            glitches_since_engine_started: 0,
+            active_source_voice_count: { fa.ActiveSourceVoiceCount },
+            total_source_voice_count: { fa.TotalSourceVoiceCount },
+            active_submix_voice_count: { fa.ActiveSubmixVoiceCount },
+            active_resampler_count: resamplers,
+            active_matrix_mix_count: matrix_mixes,
+            active_xma_source_voices: 0,
+            active_xma_streams: 0,
         };
-        fail(if env.mem.write(a[2], &p.write()).is_ok() { S_OK } else { E_INVALIDARG })
+        fail(if env.mem.write_pod(GuestPtr::new(a[2]), &p).is_ok() { S_OK } else { E_INVALIDARG })
     }
 
     /// `[engine, out*, quanta]`, on the engine's thread (D550 item 6).

@@ -21,17 +21,18 @@
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use guest_common::field;
+use nt_types::abi::{EffectChain, EffectDescriptor, SendDescriptor, VoiceDetails, VoiceSends};
 use nt_types::window::xaudio2 as sel;
 use xaudio2::flags::XAUDIO2_VOICE_NOPITCH;
 use xaudio2::hr::*;
-use xaudio2::layout;
 
 use alloc::vec::Vec;
 
 use crate::base::{self, x, xh};
 use crate::f;
 use crate::imports::{HeapBlock, ProcessHeap};
-use crate::ptr::{self, load_u64, read_u32, read_u64, store_u64, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, load_u64, read_u64, store_u64, write_u32, write_u64};
 use crate::{effect, engine};
 
 const VT: u64 = 0;
@@ -189,23 +190,25 @@ fn send_ids(e: u64, sends: u64) -> Result<SendIds, u32> {
     if sends == 0 {
         return Ok(SendIds::empty(sel::SENDS_DEFAULT));
     }
-    let count = u64::from(read_u32(sends + layout::sends::COUNT as u64));
-    let list = read_u64(sends + layout::sends::SENDS as u64);
+    let sends = GuestPtr::<VoiceSends>::new(sends);
+    let count = u64::from(field!(sends, VoiceSends.send_count).read());
+    let list = GuestPtr::<SendDescriptor>::new(field!(sends, VoiceSends.sends).read());
     if count == 0 {
         return Ok(SendIds::empty(0));
     }
-    if list == 0 {
+    if list.is_null() {
         return Err(XAUDIO2_E_INVALID_CALL);
     }
     let mut out = SendIds::empty(count);
     out.ids.try_reserve_exact(count as usize).map_err(|_| E_OUTOFMEMORY)?;
-    for i in 0..count {
-        let d = list + i * layout::send::SIZE as u64;
-        let target = read_u64(d + layout::send::OUTPUT_VOICE as u64);
+    for i in 0..count as usize {
+        // `pOutputVoice` first, then the flags, as before.
+        let d = list.add(i);
+        let target = field!(d, SendDescriptor.output_voice).read();
         if target == 0 {
             return Err(XAUDIO2_E_INVALID_CALL);
         }
-        out.ids.push([voice_id(e, target)?, u64::from(read_u32(d + layout::send::FLAGS as u64))]);
+        out.ids.push([voice_id(e, target)?, u64::from(field!(d, SendDescriptor.flags).read())]);
     }
     Ok(out)
 }
@@ -238,19 +241,20 @@ const BIT_CUSTOM_XAPO: u32 = 41;
 
 /// The program's `XAUDIO2_EFFECT_CHAIN *` (D560 item 4).
 pub fn chain_ids(chain: u64) -> Result<ChainIds, u32> {
-    let count = if chain == 0 { 0 } else { u64::from(read_u32(chain + layout::chain::COUNT as u64)) };
+    let chain = GuestPtr::<EffectChain>::new(chain);
+    let count = if chain.is_null() { 0 } else { u64::from(field!(chain, EffectChain.effect_count).read()) };
     if count == 0 {
         return Ok(ChainIds::empty());
     }
-    let list = read_u64(chain + layout::chain::DESCRIPTORS as u64);
-    if list == 0 || count > MAX_CHAIN {
+    let list = GuestPtr::<EffectDescriptor>::new(field!(chain, EffectChain.effect_descriptors).read());
+    if list.is_null() || count > MAX_CHAIN {
         return Err(XAUDIO2_E_INVALID_CALL);
     }
     let mut out = ChainIds::empty();
     out.ids.try_reserve_exact(count as usize).map_err(|_| E_OUTOFMEMORY)?;
-    for i in 0..count {
-        let d = list + i * layout::effect::SIZE as u64;
-        let p = read_u64(d + layout::effect::EFFECT as u64);
+    for i in 0..count as usize {
+        let d = list.add(i);
+        let p = field!(d, EffectDescriptor.effect).read();
         if p == 0 {
             return Err(XAUDIO2_E_INVALID_CALL);
         }
@@ -264,8 +268,8 @@ pub fn chain_ids(chain: u64) -> Result<ChainIds, u32> {
         };
         out.ids.push([
             eid,
-            u64::from(read_u32(d + layout::effect::INITIAL_STATE as u64)),
-            u64::from(read_u32(d + layout::effect::OUTPUT_CHANNELS as u64)),
+            u64::from(field!(d, EffectDescriptor.initial_state).read()),
+            u64::from(field!(d, EffectDescriptor.output_channels).read()),
         ]);
     }
     Ok(out)
@@ -274,18 +278,9 @@ pub fn chain_ids(chain: u64) -> Result<ChainIds, u32> {
 /// The voice object of the new voice `vid`, from its details; `out` gets
 /// it.
 fn finish(e: u64, out: u64, vt: u64, kind: u64, vid: u32) -> u32 {
-    let mut d = [0u8; layout::details::SIZE];
-    xh(sel::VOICE_DETAILS, &[u64::from(vid), d.as_mut_ptr() as u64]);
-    let word = |o: usize| u32::from_le_bytes([d[o], d[o + 1], d[o + 2], d[o + 3]]);
-    let v = make(
-        e,
-        vt,
-        kind,
-        vid,
-        word(layout::details::INPUT_CHANNELS),
-        word(layout::details::INPUT_SAMPLE_RATE),
-        word(layout::details::CREATION_FLAGS),
-    );
+    let mut d = VoiceDetails::default();
+    xh(sel::VOICE_DETAILS, &[u64::from(vid), GuestPtr::of(&mut d).addr()]);
+    let v = make(e, vt, kind, vid, d.input_channels, d.input_sample_rate, d.creation_flags);
     if v == 0 {
         xh(sel::VOICE_DESTROY, &[u64::from(vid)]);
         return E_OUTOFMEMORY;

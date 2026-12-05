@@ -40,15 +40,16 @@ use xaudio2::flags::{VIRTUAL_CLIENT_DETAIL, XAUDIO2_1024_QUANTUM, XAUDIO2_NO_VIR
 use xaudio2::guid::{self, Guid};
 use xaudio2::hr::*;
 
-use nt_types::abi::{Plain, WaveFormatEx, WaveFormatExtensible};
+use guest_common::field;
+use nt_types::abi::{PerformanceData, Plain, WaveFormatEx, WaveFormatExtensible};
 use nt_types::window::xaudio2 as sel;
 
 use crate::base::{self, method, release, x, xh};
 use crate::com::CoTaskBlock;
 use crate::imports::{self as k, HeapBlock};
 use crate::ptr::{
-    self, call1, call2, call3, call9, fetch_add_u32, load_u32, load_u64, read_u16, read_u32, read_u64, store_u32,
-    store_u64, write_u32, write_u64,
+    self, GuestPtr, call1, call2, call3, call9, fetch_add_u32, load_u32, load_u64, read_u16, read_u32, read_u64,
+    store_u32, store_u64, write_u32, write_u64,
 };
 use crate::{com, f, voice};
 
@@ -900,8 +901,9 @@ extern "system" fn get_performance_data(this: u64, out: u64) {
         return;
     }
     let latency = if load_u64(e + MASTER) != 0 { load_u64(e + CAPACITY) as u32 } else { 0 };
-    write_u32(out + xaudio2::layout::perf::LATENCY as u64, latency);
-    write_u32(out + xaudio2::layout::perf::GLITCHES as u64, load_u32(e + GLITCHES));
+    let perf = GuestPtr::<PerformanceData>::new(out);
+    field!(perf, PerformanceData.current_latency_in_samples).write(latency);
+    field!(perf, PerformanceData.glitches_since_engine_started).write(load_u32(e + GLITCHES));
 }
 
 /// `void SetDebugConfiguration(...)`: accepted and ignored, NULL included

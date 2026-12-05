@@ -53,6 +53,7 @@ mod shell;
 mod user;
 mod uxtheme;
 mod win32;
+mod xaudio2;
 mod xinput;
 
 pub use actctx::{
@@ -164,6 +165,10 @@ pub use win32::{
     ProcessorNumber, SecurityAttributes, StartupInfoExW, StartupInfoW, SystemBasicInformation, SystemInfo,
     SystemPowerStatus, SystemProcessorInformation, SystemTime, ThreadBasicInformation, TimeZoneInformation,
     Win32FileAttributeData, Win32FindDataW, Win32FindStreamData,
+};
+pub use xaudio2::{
+    EffectChain, EffectDescriptor, FilterParameters, PerformanceData, SendDescriptor, VoiceDetails, VoiceSends,
+    VoiceState, Xaudio2Buffer, Xaudio2BufferWma,
 };
 pub use xinput::{
     XInputBatteryInformation, XInputCapabilities, XInputCapabilitiesEx, XInputGamepad, XInputKeystroke, XInputState,

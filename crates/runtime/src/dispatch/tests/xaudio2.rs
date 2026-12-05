@@ -6,6 +6,7 @@
 use super::*;
 use ::xaudio2::hr::{E_INVALIDARG, E_NOTIMPL, S_OK, XAUDIO2_E_INVALID_CALL};
 use guest_mem::GuestPtr;
+use nt_types::abi::PerformanceData;
 use nt_types::window::{self as op, WindowCall, WindowResult, xaudio2 as sel};
 
 /// The bridge's HRESULT and high half.
@@ -49,7 +50,8 @@ fn task_34_xaudio2_operation_checks_ids_and_threads() {
     assert_eq!(x(&t, &[sel::SUBMIX_CREATE, e, 2, 48000, 0, 0, 0, sel::SENDS_DEFAULT]).0, XAUDIO2_E_INVALID_CALL);
     let perf = t.page + 0x800;
     assert_eq!(x(&t, &[sel::PERF, e, perf]).0, S_OK);
-    assert_eq!(t.mem.read_u32(perf + 40).unwrap(), 0, "no source voice");
+    let p = t.mem.read_pod(GuestPtr::<PerformanceData>::new(perf)).unwrap();
+    assert_eq!({ p.total_source_voice_count }, 0, "no source voice");
     assert_eq!(x(&t, &[sel::OUTPUT_VOICES, 0x1_0001, 0, 0]).0, XAUDIO2_E_INVALID_CALL, "no such voice");
     assert_eq!(x(&t, &[sel::ENGINE_STOP, e]).0, S_OK);
     assert_eq!(x(&t, &[sel::ENGINE_START, e]).0, S_OK);
@@ -311,7 +313,8 @@ fn task_34_xaudio2_churn_and_r3_answers() {
         }
         let perf = t.page + 0x800;
         assert_eq!(x(&t, &[sel::PERF, e, perf]).0, S_OK);
-        assert_eq!(t.mem.read_u32(perf + 44).unwrap(), 0, "no source voice left");
+        let p = t.mem.read_pod(GuestPtr::<PerformanceData>::new(perf)).unwrap();
+        assert_eq!({ p.active_submix_voice_count }, 0, "no source voice left");
         assert_eq!(x(&t, &[sel::ENGINE_RELEASE, e]).0, S_OK);
         assert!(first.is_some());
     }

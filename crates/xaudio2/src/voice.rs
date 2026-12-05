@@ -4,6 +4,8 @@
 //! limits (D558 items 4 to 6). Every refusal is `XAUDIO2_E_INVALID_CALL`
 //! except a bad stream category (`E_INVALIDARG`).
 
+use nt_types::abi::FilterParameters;
+
 use crate::flags::*;
 use crate::hr::{E_INVALIDARG, XAUDIO2_E_INVALID_CALL};
 use crate::limits::*;
@@ -197,12 +199,27 @@ pub const HIGH_PASS_ONE_POLE: u32 = 5;
 const LOW_PASS: u32 = 0;
 const HIGH_PASS: u32 = 2;
 
-/// `XAUDIO2_FILTER_PARAMETERS`.
+/// `XAUDIO2_FILTER_PARAMETERS`' values, which the limits and FAudio's
+/// mapping below work on; the layout is `nt_types::abi::FilterParameters`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Filter {
     pub kind: u32,
     pub frequency: f32,
     pub one_over_q: f32,
+}
+
+/// The program's `XAUDIO2_FILTER_PARAMETERS` as copied in.
+impl From<FilterParameters> for Filter {
+    fn from(p: FilterParameters) -> Filter {
+        Filter { kind: p.kind, frequency: p.frequency, one_over_q: p.one_over_q }
+    }
+}
+
+/// `XAUDIO2_FILTER_PARAMETERS` as written out.
+impl From<Filter> for FilterParameters {
+    fn from(f: Filter) -> FilterParameters {
+        FilterParameters { kind: f.kind, frequency: f.frequency, one_over_q: f.one_over_q }
+    }
 }
 
 /// `XAUDIO2_DEFAULT_FILTER_*`: a low-pass at the highest frequency, 1/Q 1.
