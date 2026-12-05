@@ -357,7 +357,7 @@ fn computed(arg: &str) -> bool {
 /// byte formats no SDK header declares as a struct. Each entry is one
 /// file. A file that also reads an SDK struct by offsets is not here until
 /// that read is typed.
-const BYTE_OFFSET_HOMES: [&str; 10] = [
+const BYTE_OFFSET_HOMES: [&str; 11] = [
     // `Plain`: the one place a struct's fields meet their byte offsets.
     "crates/nt-types/src/abi/plain.rs",
     // `read_pod`/`write_pod`: guest memory as `Plain` values (D688 rule 9).
@@ -382,6 +382,10 @@ const BYTE_OFFSET_HOMES: [&str; 10] = [
     // The desktop entry's icon as a PNG (IHDR) and the version resource's
     // strings (D375, D400).
     "crates/runtime/src/identity.rs",
+    // The root `VS_VERSIONINFO` block's header (D181): `wLength`,
+    // `wValueLength`, `wType`, the key. The resource tree and
+    // `VS_FIXEDFILEINFO` are read through `pe_core::image`.
+    "crates/pe-core/src/resource_file.rs",
 ];
 
 /// The calls that encode or decode a value in bytes. A slice at a literal

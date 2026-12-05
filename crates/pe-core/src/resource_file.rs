@@ -3,13 +3,19 @@
 //! No allocation, std, guest pointers or unsafe; offsets are checked slices.
 //! The public version subset is RT_VERSION/ID 1 without MUI merging (D181);
 //! `named_resource` finds the `RT_MUI` configuration (M9 Task 41, D667 item 6).
-//! The headers are read through [`crate::image`]'s view; a field past the
-//! end of the file is [`PeError::Truncated`], as any other short read.
+//! The headers are read through [`crate::image`]'s view, and the resource
+//! tree and `VS_FIXEDFILEINFO` at the offsets of its structs; a field past
+//! the end of the file is [`PeError::Truncated`], as any other short read.
+//! The `VS_VERSIONINFO` block's header has no struct (a variable key), so
+//! it is read by its offsets (D688 rule 12).
+
+use core::mem::offset_of;
 
 use crate::image::{
     Format, IMAGE_DIRECTORY_ENTRY_RESOURCE, IMAGE_DOS_SIGNATURE, IMAGE_FILE_MACHINE_AMD64,
-    IMAGE_NT_OPTIONAL_HDR64_MAGIC, IMAGE_NT_SIGNATURE, ImageDataDirectory, ImageHeaders, ImageSectionHeader,
-    OutOfBounds,
+    IMAGE_NT_OPTIONAL_HDR64_MAGIC, IMAGE_NT_SIGNATURE, ImageDataDirectory, ImageHeaders, ImageResourceDataEntry,
+    ImageResourceDirStringU, ImageResourceDirectory, ImageResourceDirectoryEntry, ImageSectionHeader, OutOfBounds,
+    VS_FFI_SIGNATURE, VsFixedFileInfo,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,20 +45,34 @@ fn u32at(b: &[u8], p: usize) -> Result<u32, PeError> {
     let a = span(b, p, 4)?;
     Ok(u32::from_le_bytes([a[0], a[1], a[2], a[3]]))
 }
+
+// The resource tree's offsets, from `winnt.h`'s structs in [`crate::image`].
+const DIRECTORY: usize = size_of::<ImageResourceDirectory>();
+const NAMED_ENTRIES: usize = offset_of!(ImageResourceDirectory, number_of_named_entries);
+const ID_ENTRIES: usize = offset_of!(ImageResourceDirectory, number_of_id_entries);
+const ENTRY: usize = size_of::<ImageResourceDirectoryEntry>();
+const ENTRY_NAME: usize = offset_of!(ImageResourceDirectoryEntry, name);
+const ENTRY_OFFSET_TO_DATA: usize = offset_of!(ImageResourceDirectoryEntry, offset_to_data);
+const DATA_ENTRY: usize = size_of::<ImageResourceDataEntry>();
+const DATA_OFFSET_TO_DATA: usize = offset_of!(ImageResourceDataEntry, offset_to_data);
+const DATA_SIZE: usize = offset_of!(ImageResourceDataEntry, size);
+const STRING_LENGTH: usize = offset_of!(ImageResourceDirStringU, length);
+const STRING_UNITS: usize = offset_of!(ImageResourceDirStringU, name_string);
+
 fn child(b: &[u8], dir: usize, id: Option<u32>, directory: bool) -> Result<usize, PeError> {
-    let count = u16at(b, dir + 12)? as usize + u16at(b, dir + 14)? as usize;
-    span(b, dir + 16, count * 8)?;
+    let count = u16at(b, dir + NAMED_ENTRIES)? as usize + u16at(b, dir + ID_ENTRIES)? as usize;
+    span(b, dir + DIRECTORY, count * ENTRY)?;
     for i in 0..count {
-        let p = dir + 16 + 8 * i;
-        if id.is_some_and(|id| u32at(b, p) != Ok(id)) {
+        let p = dir + DIRECTORY + ENTRY * i;
+        if id.is_some_and(|id| u32at(b, p + ENTRY_NAME) != Ok(id)) {
             continue;
         }
-        let v = u32at(b, p + 4)?;
+        let v = u32at(b, p + ENTRY_OFFSET_TO_DATA)?;
         if (v >> 31 != 0) != directory {
             return Err(PeError::InvalidResource);
         }
         let p = (v & 0x7fff_ffff) as usize;
-        span(b, p, 16)?;
+        span(b, p, if directory { DIRECTORY } else { DATA_ENTRY })?;
         return Ok(p);
     }
     Err(PeError::MissingVersion)
@@ -143,7 +163,7 @@ fn lookup(file: &[u8], kind: u32, id: Option<u32>) -> Result<Option<&[u8]>, PeEr
     let Some(names) = found(child(res, 0, Some(kind), true))? else { return Ok(None) };
     let Some(langs) = found(child(res, names, id, true))? else { return Ok(None) };
     let Some(entry) = found(child(res, langs, None, false))? else { return Ok(None) };
-    Ok(Some(img.raw(u32at(res, entry)?, u32at(res, entry + 4)?)?))
+    Ok(Some(img.raw(u32at(res, entry + DATA_OFFSET_TO_DATA)?, u32at(res, entry + DATA_SIZE)?)?))
 }
 
 /// Does the raw file have a resource directory?
@@ -155,31 +175,31 @@ pub fn has_resources(file: &[u8]) -> Result<bool, PeError> {
 /// The entry of directory `dir` whose key is the name `name` (ASCII,
 /// compared without regard to case, as resource names are).
 fn named_child(b: &[u8], dir: usize, name: &str) -> Result<Option<usize>, PeError> {
-    let named = u16at(b, dir + 12)? as usize;
-    span(b, dir + 16, named * 8)?;
+    let named = u16at(b, dir + NAMED_ENTRIES)? as usize;
+    span(b, dir + DIRECTORY, named * ENTRY)?;
     'entries: for i in 0..named {
-        let p = dir + 16 + 8 * i;
-        let key = u32at(b, p)?;
+        let p = dir + DIRECTORY + ENTRY * i;
+        let key = u32at(b, p + ENTRY_NAME)?;
         if key >> 31 == 0 {
             continue;
         }
         let at = (key & 0x7fff_ffff) as usize;
-        let n = u16at(b, at)? as usize;
+        let n = u16at(b, at + STRING_LENGTH)? as usize;
         if n != name.len() {
             continue;
         }
         for (j, c) in name.bytes().enumerate() {
-            let u = u16at(b, at + 2 + 2 * j)?;
+            let u = u16at(b, at + STRING_UNITS + 2 * j)?;
             if u >= 0x80 || !(u as u8).eq_ignore_ascii_case(&c) {
                 continue 'entries;
             }
         }
-        let v = u32at(b, p + 4)?;
+        let v = u32at(b, p + ENTRY_OFFSET_TO_DATA)?;
         if v >> 31 == 0 {
             return Err(PeError::InvalidResource);
         }
         let q = (v & 0x7fff_ffff) as usize;
-        span(b, q, 16)?;
+        span(b, q, DIRECTORY)?;
         return Ok(Some(q));
     }
     Ok(None)
@@ -206,8 +226,14 @@ pub fn named_resource<'a>(file: &'a [u8], kind: &str, id: u32) -> Result<Option<
         Err(PeError::MissingVersion) => return Ok(None),
         Err(e) => return Err(e),
     };
-    Ok(Some(img.raw(u32at(res, entry)?, u32at(res, entry + 4)?)?))
+    Ok(Some(img.raw(u32at(res, entry + DATA_OFFSET_TO_DATA)?, u32at(res, entry + DATA_SIZE)?)?))
 }
+
+/// `VS_VERSIONINFO`'s `Value`, the [`VsFixedFileInfo`]: after the block's
+/// header (`wLength`, `wValueLength`, `wType`: 6 bytes) and its key
+/// "VS_VERSION_INFO" with its NUL (32 bytes), aligned to 4.
+const FIXED_FILE_INFO: usize = 40;
+const FIXED_FILE_INFO_SIZE: usize = size_of::<VsFixedFileInfo>();
 
 /// Return the root VS_VERSION_INFO block directly from a raw file. Headers,
 /// section raw ranges, directory offsets, payload and root value are bounded.
@@ -224,10 +250,10 @@ pub fn version(file: &[u8]) -> Result<&[u8], PeError> {
     let entry = child(res, langs, Some(0), false)
         .or_else(|e| if e == PeError::MissingVersion { child(res, langs, Some(0x409), false) } else { Err(e) })
         .or_else(|e| if e == PeError::MissingVersion { child(res, langs, None, false) } else { Err(e) })?;
-    let value = raw(u32at(res, entry)?, u32at(res, entry + 4)?)?;
+    let value = raw(u32at(res, entry + DATA_OFFSET_TO_DATA)?, u32at(res, entry + DATA_SIZE)?)?;
     let len = u16at(value, 0)? as usize;
     let value = span(value, 0, len)?;
-    if u16at(value, 2)? != 52 || u16at(value, 4)? != 0 {
+    if u16at(value, 2)? != FIXED_FILE_INFO_SIZE as u16 || u16at(value, 4)? != 0 {
         return Err(PeError::InvalidResource);
     }
     for (i, c) in "VS_VERSION_INFO".encode_utf16().chain(core::iter::once(0)).enumerate() {
@@ -235,10 +261,10 @@ pub fn version(file: &[u8]) -> Result<&[u8], PeError> {
             return Err(PeError::InvalidResource);
         }
     }
-    if u32at(value, 40)? != 0xfeef04bd {
+    if u32at(value, FIXED_FILE_INFO + offset_of!(VsFixedFileInfo, signature))? != VS_FFI_SIGNATURE {
         return Err(PeError::InvalidResource);
     }
-    span(value, 40, 52)?;
+    span(value, FIXED_FILE_INFO, FIXED_FILE_INFO_SIZE)?;
     Ok(value)
 }
 

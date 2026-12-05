@@ -17,7 +17,9 @@
 //! parsers, checked against the offsets its `tls.rs` and `reloc.rs` read: a
 //! 40-byte `IMAGE_TLS_DIRECTORY64` (its four addresses at 0, 8, 16 and 24,
 //! `SizeOfZeroFill` 32, `Characteristics` 36) and an 8-byte
-//! `IMAGE_BASE_RELOCATION` (page 0, block size 4).
+//! `IMAGE_BASE_RELOCATION` (page 0, block size 4). So is a version
+//! resource's `VS_FIXEDFILEINFO` (`winver.h`), for [`crate::resource_file`]:
+//! 52 bytes, `dwSignature` first.
 //!
 //! The resource tree's structures and the message table's (`winnt.h`) are
 //! here too, for ntdll's walks over a loaded image (D688 rule 5), checked
@@ -460,6 +462,35 @@ pub struct MessageResourceData {
 }
 
 assert_layout!(MessageResourceData, size = 16, { number_of_blocks: 0, blocks: 4 });
+
+/// `VS_FFI_SIGNATURE`: [`VsFixedFileInfo::signature`].
+pub const VS_FFI_SIGNATURE: u32 = 0xFEEF_04BD;
+
+/// `VS_FIXEDFILEINFO` (`winver.h`): the `Value` of an `RT_VERSION`
+/// resource's root `VS_VERSIONINFO` block, its `wValueLength` this size.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct VsFixedFileInfo {
+    pub signature: u32,
+    pub struc_version: u32,
+    pub file_version_ms: u32,
+    pub file_version_ls: u32,
+    pub product_version_ms: u32,
+    pub product_version_ls: u32,
+    pub file_flags_mask: u32,
+    pub file_flags: u32,
+    pub file_os: u32,
+    pub file_type: u32,
+    pub file_subtype: u32,
+    pub file_date_ms: u32,
+    pub file_date_ls: u32,
+}
+
+assert_layout!(VsFixedFileInfo, size = 52, {
+    signature: 0, struc_version: 4, file_version_ms: 8, file_version_ls: 12, product_version_ms: 16,
+    product_version_ls: 20, file_flags_mask: 24, file_flags: 28, file_os: 32, file_type: 36, file_subtype: 40,
+    file_date_ms: 44, file_date_ls: 48,
+});
 
 // The view reads the fields both optional-header formats share at one
 // offset: Magic and SizeOfImage.
