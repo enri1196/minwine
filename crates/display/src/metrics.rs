@@ -10,6 +10,8 @@
 //! describe the display are computed from the caller's view of it
 //! ([`Screen`]); the rest are run r3's values at 96 dpi.
 
+use nt_types::abi::{LogFontA, LogFontW, Plain};
+
 use crate::Rect;
 use crate::dpi::{self, BASE, mul_div};
 
@@ -236,25 +238,55 @@ pub struct Font {
 impl Font {
     pub const FACE: &'static str = "Segoe UI";
 
+    /// The LOGFONTW.
+    pub fn log_font_w(&self) -> LogFontW {
+        let mut lf = LogFontW {
+            height: self.height,
+            weight: 400,
+            char_set: 1, // DEFAULT_CHARSET
+            quality: 5,  // CLEARTYPE_QUALITY
+            ..LogFontW::default()
+        };
+        for (d, u) in lf.face_name.iter_mut().zip(Self::FACE.encode_utf16()) {
+            *d = u;
+        }
+        lf
+    }
+
+    /// The LOGFONTA: the same fields, the face as bytes.
+    pub fn log_font_a(&self) -> LogFontA {
+        let w = self.log_font_w();
+        let mut face_name = [0u8; 32];
+        face_name[..Self::FACE.len()].copy_from_slice(Self::FACE.as_bytes());
+        LogFontA {
+            height: w.height,
+            width: w.width,
+            escapement: w.escapement,
+            orientation: w.orientation,
+            weight: w.weight,
+            italic: w.italic,
+            underline: w.underline,
+            strike_out: w.strike_out,
+            char_set: w.char_set,
+            out_precision: w.out_precision,
+            clip_precision: w.clip_precision,
+            quality: w.quality,
+            pitch_and_family: w.pitch_and_family,
+            face_name,
+        }
+    }
+
     /// LOGFONTW's 92 bytes.
     pub fn logfont_w(&self) -> [u8; 92] {
         let mut b = [0u8; 92];
-        b[..4].copy_from_slice(&self.height.to_le_bytes());
-        b[16..20].copy_from_slice(&400i32.to_le_bytes());
-        b[23] = 1; // DEFAULT_CHARSET
-        b[26] = 5; // CLEARTYPE_QUALITY
-        for (i, u) in Self::FACE.encode_utf16().enumerate() {
-            b[28 + 2 * i..30 + 2 * i].copy_from_slice(&u.to_le_bytes());
-        }
+        self.log_font_w().write_to(&mut b);
         b
     }
 
     /// LOGFONTA's 60 bytes.
     pub fn logfont_a(&self) -> [u8; 60] {
-        let w = self.logfont_w();
         let mut b = [0u8; 60];
-        b[..28].copy_from_slice(&w[..28]);
-        b[28..28 + Self::FACE.len()].copy_from_slice(Self::FACE.as_bytes());
+        self.log_font_a().write_to(&mut b);
         b
     }
 }

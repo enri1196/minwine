@@ -24,6 +24,8 @@ use cosmic_text::{
 };
 use std::collections::{HashMap, HashSet};
 
+use nt_types::abi::{LogFontW, Plain};
+
 /// A LOGFONTW's fields.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct LogFont {
@@ -50,50 +52,64 @@ impl LogFont {
         let mut v = [0u8; 92];
         let n = b.len().min(92);
         v[..n].copy_from_slice(&b[..n]);
-        let d = |i: usize| i32::from_le_bytes(v[i..i + 4].try_into().expect("4"));
-        let face =
-            (0..32).map(|i| u16::from_le_bytes([v[28 + 2 * i], v[29 + 2 * i]])).take_while(|&c| c != 0).collect();
-        LogFont {
-            height: d(0),
-            width: d(4),
-            escapement: d(8),
-            orientation: d(12),
-            weight: d(16),
-            italic: v[20] != 0,
-            underline: v[21] != 0,
-            strikeout: v[22] != 0,
-            charset: v[23],
-            out_precision: v[24],
-            clip_precision: v[25],
-            quality: v[26],
-            pitch_family: v[27],
-            face,
+        LogFont::from(&LogFontW::read_from(&v).expect("92 bytes"))
+    }
+
+    /// The LOGFONTW: the face up to 31 units, NUL-terminated.
+    pub fn to_log_font_w(&self) -> LogFontW {
+        let mut lf = LogFontW {
+            height: self.height,
+            width: self.width,
+            escapement: self.escapement,
+            orientation: self.orientation,
+            weight: self.weight,
+            italic: u8::from(self.italic),
+            underline: u8::from(self.underline),
+            strike_out: u8::from(self.strikeout),
+            char_set: self.charset,
+            out_precision: self.out_precision,
+            clip_precision: self.clip_precision,
+            quality: self.quality,
+            pitch_and_family: self.pitch_family,
+            face_name: [0; 32],
+        };
+        for (d, &c) in lf.face_name.iter_mut().zip(self.face.iter().take(31)) {
+            *d = c;
         }
+        lf
     }
 
     /// LOGFONTW's 92 bytes.
     pub fn to_w(&self) -> [u8; 92] {
         let mut b = [0u8; 92];
-        for (i, v) in [self.height, self.width, self.escapement, self.orientation, self.weight].into_iter().enumerate()
-        {
-            b[4 * i..4 * i + 4].copy_from_slice(&v.to_le_bytes());
-        }
-        b[20] = u8::from(self.italic);
-        b[21] = u8::from(self.underline);
-        b[22] = u8::from(self.strikeout);
-        b[23] = self.charset;
-        b[24] = self.out_precision;
-        b[25] = self.clip_precision;
-        b[26] = self.quality;
-        b[27] = self.pitch_family;
-        for (i, c) in self.face.iter().take(31).enumerate() {
-            b[28 + 2 * i..30 + 2 * i].copy_from_slice(&c.to_le_bytes());
-        }
+        self.to_log_font_w().write_to(&mut b);
         b
     }
 
     fn face_name(&self) -> String {
         String::from_utf16_lossy(&self.face)
+    }
+}
+
+impl From<&LogFontW> for LogFont {
+    /// The fields, the face up to its NUL.
+    fn from(lf: &LogFontW) -> LogFont {
+        LogFont {
+            height: lf.height,
+            width: lf.width,
+            escapement: lf.escapement,
+            orientation: lf.orientation,
+            weight: lf.weight,
+            italic: lf.italic != 0,
+            underline: lf.underline != 0,
+            strikeout: lf.strike_out != 0,
+            charset: lf.char_set,
+            out_precision: lf.out_precision,
+            clip_precision: lf.clip_precision,
+            quality: lf.quality,
+            pitch_family: lf.pitch_and_family,
+            face: lf.face_name.iter().copied().take_while(|&c| c != 0).collect(),
+        }
     }
 }
 

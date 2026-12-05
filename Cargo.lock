@@ -516,6 +516,9 @@ dependencies = [
 [[package]]
 name = "display"
 version = "0.0.0"
+dependencies = [
+ "nt-types",
+]
 
 [[package]]
 name = "dsa"
@@ -1601,6 +1604,7 @@ name = "text"
 version = "0.0.0"
 dependencies = [
  "cosmic-text",
+ "nt-types",
  "zeno",
 ]
 

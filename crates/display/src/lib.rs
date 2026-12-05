@@ -11,6 +11,8 @@
 //! Every rule is a native observation (`m9_dpi_probe` runs r1 to r3) or a
 //! decision; nothing here talks to SDL or guest memory.
 
+use nt_types::abi::{self, Plain};
+
 pub mod dpi;
 pub mod metrics;
 pub mod topology;
@@ -61,16 +63,18 @@ impl Rect {
         let i = self.intersect(o);
         i64::from(i.width().max(0)) * i64::from(i.height().max(0))
     }
-    /// Little-endian RECT bytes.
+    /// RECT's bytes (`nt_types::abi::Rect`).
     pub fn to_bytes(&self) -> [u8; 16] {
         let mut b = [0u8; 16];
-        for (i, v) in [self.left, self.top, self.right, self.bottom].into_iter().enumerate() {
-            b[4 * i..4 * i + 4].copy_from_slice(&v.to_le_bytes());
-        }
+        self.to_abi().write_to(&mut b);
         b
     }
     pub fn from_bytes(b: &[u8; 16]) -> Rect {
-        let v = |i: usize| i32::from_le_bytes(b[4 * i..4 * i + 4].try_into().expect("4 bytes"));
-        Rect::new(v(0), v(1), v(2), v(3))
+        let r = abi::Rect::read_from(b).expect("16 bytes");
+        Rect::new(r.left, r.top, r.right, r.bottom)
+    }
+    /// The `RECT`.
+    pub fn to_abi(&self) -> abi::Rect {
+        abi::Rect { left: self.left, top: self.top, right: self.right, bottom: self.bottom }
     }
 }

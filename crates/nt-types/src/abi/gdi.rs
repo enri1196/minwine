@@ -15,7 +15,9 @@ crate::abi_struct! {
     /// `LOGFONTW` (`wingdi.h`). Before: nt-layer `imm.rs` `LOGFONT_SIZE`
     /// (92), which imm32's `LOGFONTW` repeated (D696); user32
     /// `dialog.rs` `create_font`, a `[u8; 92]` (height 0, weight 16, italic
-    /// 20, charset 23, the face from 28).
+    /// 20, charset 23, the face from 28); and on the host (§G 20) `text`'s
+    /// `LogFont::{from_w, to_w}`, `display::metrics::Font::logfont_w` and
+    /// gdi's `create_font` (the face from 28).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct LogFontW {
@@ -82,7 +84,8 @@ crate::abi_struct! {
     /// `LOGFONTA` (`wingdi.h`): [`LogFontW`]'s first 28 bytes, then a
     /// 32-byte `lfFaceName`. Before: gdi32 `text.rs` `EnumFontFamiliesA`,
     /// the first 60 bytes of a zeroed `[u8; 188]` (the 28 bytes copied from
-    /// the W record, the face narrowed at 28 within 32 bytes).
+    /// the W record, the face narrowed at 28 within 32 bytes); on the host,
+    /// `display::metrics::Font::logfont_a` and gdi's `create_font`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct LogFontA {
