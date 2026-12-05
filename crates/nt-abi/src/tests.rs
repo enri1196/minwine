@@ -1472,3 +1472,56 @@ fn apc_follow_up_calls_decode() {
     assert_eq!(b(&[0x40, BASE + 2]), Err(NtStatus::DATATYPE_MISALIGNMENT));
     assert!(matches!(b(&[0x40, BASE]), Ok(NtRequest::AlertResumeThread { previous: Some(_), .. })));
 }
+
+/// `MinwineSetKeySecurity`'s descriptor (D307), read in either form and
+/// answered self-relative. The absolute `SECURITY_DESCRIPTOR` (x64,
+/// `winnt.h`): Revision 0, Sbz1 1, Control 2, a hole at 4, then the Owner,
+/// Group, Sacl and Dacl pointers at 8, 16, 24 and 32 (40 bytes).
+#[test]
+fn security_descriptors_are_read_absolute_or_self_relative() {
+    const BASE: u64 = 0x10_0000;
+    let m = VecMemory::new();
+    m.map(BASE, 0x1000);
+    // S-1-5-18, and an ACL with one entry (Everyone, KEY_READ).
+    let sid = [1u8, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0];
+    let ace = [0u8, 2, 20, 0, 0x19, 0, 2, 0, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0];
+    let mut acl = vec![2u8, 0, 28, 0, 1, 0, 0, 0];
+    acl.extend(ace);
+    m.write(BASE + 0x100, &sid).unwrap();
+    m.write(BASE + 0x200, &acl).unwrap();
+    // Absolute: owner and DACL; a SACL pointer without SE_SACL_PRESENT is
+    // ignored, and so is the hole.
+    let mut abs = vec![1u8, 0, 0x04, 0x00, 0xEE, 0xEE, 0xEE, 0xEE];
+    for p in [BASE + 0x100, 0, BASE + 0x200, BASE + 0x200] {
+        abs.extend(p.to_le_bytes());
+    }
+    m.write(BASE, &abs).unwrap();
+    let mut want = vec![1u8, 0, 0x04, 0x80, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 32, 0, 0, 0];
+    want.extend(sid);
+    want.extend(&acl);
+    let read = |a: u64| registry::read_security_descriptor(&m, a);
+    assert_eq!(read(BASE), Ok(want.clone()));
+    // The same descriptor self-relative reads back as itself.
+    m.write(BASE + 0x400, &want).unwrap();
+    assert_eq!(read(BASE + 0x400), Ok(want.clone()));
+    // Absolute with a SACL present and no owner: the SACL comes first.
+    m.write(BASE, &[1, 0, 0x10, 0x00]).unwrap();
+    m.write(BASE + 8, &0u64.to_le_bytes()).unwrap();
+    m.write(BASE + 32, &0u64.to_le_bytes()).unwrap();
+    let mut want = vec![1u8, 0, 0x10, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 20, 0, 0, 0, 0, 0, 0, 0];
+    want.extend(&acl);
+    assert_eq!(read(BASE), Ok(want));
+    // A bad revision, a bad SID behind a pointer, a short ACL, an unmapped
+    // part and NULL.
+    m.write(BASE, &[2]).unwrap();
+    assert_eq!(read(BASE), Err(NtStatus::INVALID_SECURITY_DESCR));
+    m.write(BASE, &[1, 0, 0x04, 0x00]).unwrap();
+    m.write(BASE + 8, &(BASE + 0x200).to_le_bytes()).unwrap();
+    assert_eq!(read(BASE), Err(NtStatus::INVALID_SID), "an ACL's revision 2 as a SID's");
+    m.write(BASE + 8, &0u64.to_le_bytes()).unwrap();
+    m.write(BASE + 32, &(BASE + 0x100).to_le_bytes()).unwrap();
+    assert_eq!(read(BASE), Err(NtStatus::INVALID_ACL), "a SID's bytes as an ACL of size 0");
+    m.write(BASE + 32, &0x9000_0000u64.to_le_bytes()).unwrap();
+    assert_eq!(read(BASE), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(read(0), Err(NtStatus::ACCESS_VIOLATION));
+}

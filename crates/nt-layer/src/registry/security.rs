@@ -240,4 +240,46 @@ mod tests {
         assert_eq!(entries(&dacl.unwrap()).len(), 1, "only the CI entry is inherited");
         assert!(merge(&sd, OWNER, &build(0, None, None, None, Some(&d))).is_none());
     }
+
+    #[test]
+    fn descriptors_and_acls_are_their_winnt_layouts() {
+        // SECURITY_DESCRIPTOR_RELATIVE: revision 1 at 0, Sbz1 0, Control at 2
+        // (self-relative and DACL present added), the four part offsets at 4,
+        // 8, 12 and 16 (0 for none), then the parts in that order.
+        let owner = sid("S-1-5-18").unwrap();
+        assert_eq!(owner, [1, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0]);
+        let d = acl(&[(CONTAINER_INHERIT, KEY_READ, sid("S-1-1-0").unwrap())]);
+        // ACL: AclRevision 2, Sbz1 0, AclSize at 2, AceCount at 4, Sbz2 0;
+        // each ACCESS_ALLOWED_ACE: AceType 0, AceFlags at 1, AceSize at 2,
+        // Mask at 4, the SID from 8.
+        let ace = [0, CONTAINER_INHERIT, 20, 0, 0x19, 0, 2, 0, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0];
+        let mut want_acl = vec![2, 0, 28, 0, 1, 0, 0, 0];
+        want_acl.extend(ace);
+        assert_eq!(d, want_acl);
+        let sd = build(0x0100, Some(&owner), None, None, Some(&d));
+        let mut want = vec![1, 0, 0x04, 0x81, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 32, 0, 0, 0];
+        want.extend(&owner);
+        want.extend(&want_acl);
+        assert_eq!(sd, want);
+        // Read back: the parts, the entries, and a descriptor's SACL.
+        let (control, o, g, s, a) = parts(&sd).unwrap();
+        assert_eq!((control, o.as_deref(), g, s, a.as_deref()), (0x8104, Some(&owner[..]), None, None, Some(&d[..])));
+        assert_eq!(entries(&d), [(0, CONTAINER_INHERIT, KEY_READ, sid("S-1-1-0").unwrap())]);
+        let audit = build(0, None, None, Some(&d), None);
+        assert_eq!(audit[2..4], [0x10, 0x80]);
+        assert_eq!(audit[12..16], [20, 0, 0, 0]);
+        assert_eq!(parts(&audit).unwrap().3.as_deref(), Some(&d[..]));
+        // An entry of another type keeps its type; a short or bad one ends the
+        // list; a revision other than 1 is not a descriptor.
+        let mut deny = d.clone();
+        deny[8] = 1;
+        assert_eq!(entries(&deny)[0].0, 1);
+        deny[10] = 4;
+        assert!(entries(&deny).is_empty(), "AceSize below 8");
+        assert!(entries(&d[..7]).is_empty());
+        let mut bad = sd.clone();
+        bad[0] = 2;
+        assert!(parts(&bad).is_none());
+        assert!(parts(&sd[..19]).is_none());
+    }
 }

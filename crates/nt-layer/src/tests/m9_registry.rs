@@ -401,6 +401,20 @@ fn access_deleted_keys_rename_and_volatility() {
     assert_eq!(r.call(Sysno::NtSetInformationKey, &[o.0, 5, DATA, 4]), NtStatus::SUCCESS);
     let (_, b, _) = r.query_key(o, kc::HANDLE_TAGS, 4);
     assert_eq!(b, [2, 0, 0, 0]);
+    // The single values (KEY_WRITE_TIME_INFORMATION's LARGE_INTEGER, the
+    // ULONG flags), each read from the start of the buffer and answered by
+    // NtQueryKey: the time in KEY_BASIC_INFORMATION at 0, the user and
+    // control flags in KEY_FLAGS_INFORMATION at 0 and 8.
+    r.m.write(DATA, &0x01D9_0A0B_0C0D_0E0Fu64.to_le_bytes()).unwrap();
+    assert_eq!(r.call(Sysno::NtSetInformationKey, &[o.0, 0, DATA, 8]), NtStatus::SUCCESS);
+    let (_, b, _) = r.query_key(o, kc::BASIC, 16);
+    assert_eq!(b[..8], [0x0F, 0x0E, 0x0D, 0x0C, 0x0B, 0x0A, 0xD9, 0x01]);
+    r.m.write(DATA, &[0x05, 0x01, 0x00, 0x00]).unwrap();
+    assert_eq!(r.call(Sysno::NtSetInformationKey, &[o.0, 1, DATA, 4]), NtStatus::SUCCESS);
+    r.m.write(DATA, &[0x03, 0x00, 0x00, 0x00]).unwrap();
+    assert_eq!(r.call(Sysno::NtSetInformationKey, &[o.0, 2, DATA, 4]), NtStatus::SUCCESS);
+    let (_, b, _) = r.query_key(o, kc::FLAGS, 12);
+    assert_eq!(b, [0x05, 0x01, 0, 0, 0, 0, 0, 0, 0x03, 0, 0, 0]);
     assert_eq!(r.call(Sysno::NtSetInformationKey, &[q.0, 1, DATA, 4]), NtStatus::ACCESS_DENIED);
 }
 
@@ -644,6 +658,39 @@ fn hive_files_save_load_unload_and_restore() {
     r.oa(Handle::NULL, r"\Registry\Machine\Loaded");
     assert_eq!(r.call(Sysno::NtQueryOpenSubKeys, &[OA, DISP]), NtStatus::SUCCESS);
     assert_eq!(r.m.read_u32(DISP).unwrap(), 3);
+    // NtQueryOpenSubKeysEx: KEY_OPEN_SUBKEYS_INFORMATION, `Count` at 0 (the
+    // handles, without the root's own reference), then a KEY_PID_ARRAY of
+    // 24 bytes per key from 8 (`ProcessId` at 0, `KeyName` at 8: lengths at
+    // 8 and 10, `Buffer` at 16) and the names after the array. The holes at
+    // 4 and at 12 in each entry are written as zero.
+    let ex = |r: &mut R, len: u64| {
+        r.m.write(BUF, &[0xCC; 256]).unwrap();
+        r.m.write_u32(RLEN, 0xDEAD).unwrap();
+        r.call(Sysno::NtQueryOpenSubKeysEx, &[OA, len, BUF, RLEN])
+    };
+    let names = [r"\REGISTRY\MACHINE\Loaded", r"\REGISTRY\MACHINE\Loaded\sub"];
+    let total = 8 + 2 * 24 + 2 * (names[0].len() + names[1].len()) as u32;
+    assert_eq!(ex(&mut r, 8), NtStatus::BUFFER_TOO_SMALL);
+    assert_eq!(r.m.read_u32(RLEN).unwrap(), total);
+    assert_eq!(ex(&mut r, 256), NtStatus::SUCCESS);
+    assert_eq!(r.m.read_u32(RLEN).unwrap(), total);
+    let d = r.m.read_vec(BUF, total as usize).unwrap();
+    assert_eq!(d[..8], [2, 0, 0, 0, 0, 0, 0, 0]);
+    let mut seen = Vec::new();
+    for e in [8, 32] {
+        assert_eq!(d[e..e + 8], u64::from(CTX.pid).to_le_bytes());
+        let n = u16::from_le_bytes([d[e + 8], d[e + 9]]);
+        assert_eq!(u16::from_le_bytes([d[e + 10], d[e + 11]]), n, "MaximumLength is Length");
+        assert_eq!(d[e + 12..e + 16], [0, 0, 0, 0]);
+        let at = u64::from_le_bytes(d[e + 16..e + 24].try_into().unwrap()) - BUF;
+        let text = &d[at as usize..at as usize + n as usize];
+        seen.push(String::from_utf16_lossy(
+            &text.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>(),
+        ));
+    }
+    seen.sort();
+    assert_eq!(seen, names);
+    assert_eq!(r.m.read_vec(BUF + u64::from(total), 2).unwrap(), [0xCC, 0xCC], "nothing past the names");
     // Unload: refused while a handle is open (r6), then written back.
     r.set(l, "after", 1, &sz("load"));
     assert_eq!(r.unload(r"\Registry\Machine\Loaded"), NtStatus::CANNOT_DELETE, "r7");
