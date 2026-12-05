@@ -237,13 +237,12 @@ pub extern "system" fn SHLoadIndirectString(src: u64, out: u64, cch: u32, _reser
     if out == 0 || cch == 0 || src == 0 {
         return E_FAIL;
     }
-    let Some(text) = HeapBlock::new(2 * 4096) else { return 0x8007_000E };
-    let t = ptr::u16_slice_mut(text.addr(), 4096);
-    let Some(n) = units(src, t) else {
+    let Some(mut text) = base::zeros::<u16>(4096) else { return 0x8007_000E };
+    let Some(n) = units(src, &mut text) else {
         write_u16(out, 0);
         return E_FAIL;
     };
-    let t = &t[..n];
+    let t = &text[..n];
     let fail = || {
         write_u16(out, 0);
         E_FAIL
@@ -325,13 +324,13 @@ pub extern "system" fn RegLoadMUIStringW(
     let end = GuestPtr::<u8>::new(data.addr()).add(size as usize);
     end.write(0);
     end.add(1).write(0);
-    let Some(text) = HeapBlock::new(2 * 4096) else { return err::NOT_ENOUGH_MEMORY };
-    let k = crate::env::ExpandEnvironmentStringsW(data.addr(), text.addr(), 4096);
+    let Some(mut text) = base::zeros::<u16>(4096) else { return err::NOT_ENOUGH_MEMORY };
+    let k = crate::env::ExpandEnvironmentStringsW(data.addr(), text.as_mut_ptr() as u64, 4096);
     if k == 0 || k > 4096 {
         return INVALID_DATA;
     }
-    let t = ptr::u16_slice_mut(text.addr(), k as usize - 1);
-    let (file, id) = match indirect::parse(&*t) {
+    let t = &text[..k as usize - 1];
+    let (file, id) = match indirect::parse(t) {
         Indirect::Resource { file, id, .. } if id < 0 => (file, id.unsigned_abs()),
         Indirect::Package => return NOT_FOUND,
         // "@,-1": a reference whose file is empty, not found.

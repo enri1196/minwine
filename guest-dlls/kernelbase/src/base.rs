@@ -7,7 +7,8 @@ use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, write_u16};
 use nt_types::abi::{RtlUserProcessParameters, SecurityAttributes};
 use nt_types::{Handle, NtStatus};
 
-use crate::imports::{self, HeapBlock};
+use crate::imports::{self, HeapBlock, ProcessHeap};
+use alloc::vec::Vec;
 
 /// Win32 error codes (`winerror.h`).
 pub mod err {
@@ -44,6 +45,15 @@ pub const TRUE: u32 = 1;
 pub const FALSE: u32 = 0;
 /// `INVALID_HANDLE_VALUE`.
 pub const INVALID_HANDLE_VALUE: u64 = u64::MAX;
+
+/// `n` zeros in a `Vec` on the process heap: kernelbase's own scratch
+/// (D688 rule 7), `None` when the heap is out of memory.
+pub fn zeros<T: Copy + Default>(n: usize) -> Option<Vec<T, ProcessHeap>> {
+    let mut v = Vec::new_in(ProcessHeap::new());
+    v.try_reserve_exact(n).ok()?;
+    v.resize(n, T::default());
+    Some(v)
+}
 
 pub fn set_error(e: u32) {
     ptr::set_last_error(e)
