@@ -354,10 +354,12 @@ fn valid_data_length_needs_write_data_then_a_privilege_no_handle_holds() {
     let mut t = T::new("fsctl-vdl");
     let h = t.data_file(1);
     let set = |t: &mut T, h: Handle, len: u64| {
-        t.m.write_u64(BUF + 0x9000, 4096).unwrap();
+        // FILE_VALID_DATA_LENGTH_INFORMATION: one LARGE_INTEGER.
+        let info = field!(buf(), Buf.info).cast::<i64>();
+        t.m.write_pod(info, &4096).unwrap();
         t.call(RawCall::new(
             Sysno::NtSetInformationFile,
-            &[h.0, IOSB, BUF + 0x9000, len, ic::FILE_VALID_DATA_LENGTH_INFORMATION as u64],
+            &[h.0, IOSB, info.addr(), len, ic::FILE_VALID_DATA_LENGTH_INFORMATION as u64],
         ))
     };
     assert_eq!(set(&mut t, h, 8), NtStatus::PRIVILEGE_NOT_HELD);

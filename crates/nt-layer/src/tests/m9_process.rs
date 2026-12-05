@@ -78,8 +78,9 @@ impl T {
     }
 
     fn wait0(&mut self, h: Handle) -> NtStatus {
-        self.m.write_u64(INFO + 0x80, 0).unwrap();
-        self.call(RawCall::new(Sysno::NtWaitForSingleObject, &[h.0, 0, INFO + 0x80]))
+        let timeout = field!(buf(), Buf.slot_a).cast::<i64>();
+        self.m.write_pod(timeout, &0).unwrap();
+        self.call(RawCall::new(Sysno::NtWaitForSingleObject, &[h.0, 0, timeout.addr()]))
     }
 
     fn dup_with(&mut self, h: Handle, access: u32) -> Handle {

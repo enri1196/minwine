@@ -791,27 +791,31 @@ fn object_information_and_handle_flags() {
 // ------------------------------------------------------------ locks
 
 impl T {
+    /// The range `off`, `len` written at `OUT`: the addresses of its
+    /// `ByteOffset` and `Length`.
+    fn range(&self, off: u64, len: u64) -> (u64, u64) {
+        let r = GuestPtr::<LockRange>::new(OUT);
+        self.m.write_pod(r, &LockRange { offset: off as i64, length: len as i64 }).unwrap();
+        (field!(r, LockRange.offset).addr(), field!(r, LockRange.length).addr())
+    }
+
     fn lock(&mut self, h: Handle, off: u64, len: u64, fail_now: bool, exclusive: bool) -> NtStatus {
-        self.m.write_u64(OUT, off).unwrap();
-        self.m.write_u64(OUT + 8, len).unwrap();
-        let c =
-            RawCall::new(Sysno::NtLockFile, &[h.0, 0, 0, 0, IOSB, OUT, OUT + 8, 0, fail_now as u64, exclusive as u64]);
+        let (o, l) = self.range(off, len);
+        let c = RawCall::new(Sysno::NtLockFile, &[h.0, 0, 0, 0, IOSB, o, l, 0, fail_now as u64, exclusive as u64]);
         self.call(c)
     }
 
     /// A waiting exclusive `NtLockFile`, dispatched without blocking.
     fn lock_dispatch(&mut self, h: Handle, off: u64, len: u64) -> Handled {
-        self.m.write_u64(OUT, off).unwrap();
-        self.m.write_u64(OUT + 8, len).unwrap();
-        let c = RawCall::new(Sysno::NtLockFile, &[h.0, 0, 0, 0, IOSB, OUT, OUT + 8, 0, 0, 1]);
+        let (o, l) = self.range(off, len);
+        let c = RawCall::new(Sysno::NtLockFile, &[h.0, 0, 0, 0, IOSB, o, l, 0, 0, 1]);
         let req = nt_abi::decode(&c, &self.m, &Limits { max_io_len: 0x1_0000, max_info_len: 64 }).unwrap();
         self.b.dispatch(&CTX, req)
     }
 
     fn unlock(&mut self, h: Handle, off: u64, len: u64) -> NtStatus {
-        self.m.write_u64(OUT, off).unwrap();
-        self.m.write_u64(OUT + 8, len).unwrap();
-        self.call(RawCall::new(Sysno::NtUnlockFile, &[h.0, IOSB, OUT, OUT + 8, 0]))
+        let (o, l) = self.range(off, len);
+        self.call(RawCall::new(Sysno::NtUnlockFile, &[h.0, IOSB, o, l, 0]))
     }
 }
 

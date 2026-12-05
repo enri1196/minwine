@@ -552,11 +552,26 @@ mod local_calls {
 
     const BASE: u64 = 0x70_000;
 
+    nt_types::abi_struct! {
+        #[layout(size = 24, no_padding)]
+        /// The slots at `BASE` (the tests' own layout): a `BaseAddress` and
+        /// a `RegionSize`, in and out, then one more argument (an old
+        /// protection, `DllCharacteristics`, a due time).
+        #[repr(C)]
+        struct Slots {
+            base: u64 = 0,
+            size: u64 = 8,
+            arg: u64 = 16,
+        }
+    }
+
+    const SLOTS: GuestPtr<Slots> = GuestPtr::new(BASE);
+
     fn lmem() -> VecMemory {
         let m = mem();
         m.map(BASE, 0x100);
-        m.write_u64(BASE, 0x1234_0000).unwrap();
-        m.write_u64(BASE + 8, 0x2000).unwrap();
+        m.write_pod(field!(SLOTS, Slots.base), &0x1234_0000).unwrap();
+        m.write_pod(field!(SLOTS, Slots.size), &0x2000).unwrap();
         m
     }
 
@@ -625,8 +640,9 @@ mod local_calls {
         );
         // DllPath with bit 0 carries LOAD_LIBRARY_SEARCH_* flags; a search
         // path pointer is ignored. DllCharacteristics is read when given.
-        m.write_u32(BASE + 16, 2).unwrap();
-        let c = RawCall::new(Sysno::LdrLoadDll, &[0x801, BASE + 16, NAME, OUT]);
+        let characteristics = field!(SLOTS, Slots.arg).cast::<u32>();
+        m.write_pod(characteristics, &2).unwrap();
+        let c = RawCall::new(Sysno::LdrLoadDll, &[0x801, characteristics.addr(), NAME, OUT]);
         assert!(matches!(
             local::decode(&c, &m),
             Ok(LocalRequest::LoadDll { search_flags: Some(0x800), characteristics: 2, .. })
@@ -764,9 +780,10 @@ mod local_calls {
             }),
             "BOOLEAN and LONG take the low bits"
         );
-        m.write_u64(BASE + 16, (-10_000i64) as u64).unwrap();
+        let due = field!(SLOTS, Slots.arg).cast::<i64>();
+        m.write_pod(due, &-10_000).unwrap();
         assert!(matches!(
-            d(Sysno::NtSetTimer, &[0x40, BASE + 16, 0, 0, 0, 0, 0]),
+            d(Sysno::NtSetTimer, &[0x40, due.addr(), 0, 0, 0, 0, 0]),
             Ok(LocalRequest::SetTimer { due: -10_000, resume: false, period: 0, previous: None, .. })
         ));
         // The PreviousState BOOLEAN has no alignment.
@@ -851,10 +868,22 @@ fn alert_thread_carries_the_handle() {
 
 #[test]
 fn waits_carry_the_alertable_boolean() {
+    nt_types::abi_struct! {
+        #[layout(size = 16, no_padding, plain)]
+        /// A one-handle list and a timeout, side by side at `OUT` (the
+        /// test's own layout).
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct WaitArgs {
+            handle: u64 = 0,
+            timeout: i64 = 8,
+        }
+    }
     let m = mem();
-    m.write_u64(OUT, 7).unwrap();
-    m.write_u64(OUT + 8, (-10i64) as u64).unwrap();
-    let one = |alertable| d(RawCall::new(Sysno::NtWaitForSingleObject, &[4, alertable, OUT + 8]), &m);
+    let args = GuestPtr::<WaitArgs>::new(OUT);
+    m.write_pod(args, &WaitArgs { handle: 7, timeout: -10 }).unwrap();
+    let timeout = field!(args, WaitArgs.timeout).addr();
+    let one = |alertable| d(RawCall::new(Sysno::NtWaitForSingleObject, &[4, alertable, timeout]), &m);
     assert_eq!(
         one(1),
         Ok(NtRequest::Wait { handles: vec![Handle(4)], all: false, alertable: true, timeout: Some(-10) })

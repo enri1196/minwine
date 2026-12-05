@@ -202,7 +202,7 @@ fn raw_allocation(rel: &str, code: &str) -> Option<String> {
 
 /// D688 rule 13: the files where a computed-address access is an error. A
 /// file joins when its area's unit removes its last one.
-const COMPUTED_ADDRESS_DENIED: [&str; 368] = [
+const COMPUTED_ADDRESS_DENIED: [&str; 384] = [
     // Unit U1: the public `lconv` through `GuestPtr<Lconv>`.
     "guest-dlls/guest-common/src/locale.rs",
     // §D unit 1: ntdll strings and conversions through `GuestPtr`/`GuestSlice`.
@@ -740,6 +740,24 @@ const COMPUTED_ADDRESS_DENIED: [&str; 368] = [
     "guest-dlls/ucrtbase/src/math/polynomial_exports.rs",
     "guest-dlls/ucrtbase/src/ptr.rs",
     "guest-dlls/ucrtbase/src/signal.rs",
+    // Step 7's test scratch: each scratch region a private `#[repr(C)]` layout
+    // (`field!`, `GuestPtr::add`) in nt-layer's, gateway's and nt-abi's tests.
+    "crates/gateway/src/tests/apc.rs",
+    "crates/gateway/src/tests/transfer.rs",
+    "crates/gateway/src/tests/waits.rs",
+    "crates/nt-abi/src/tests.rs",
+    "crates/nt-layer/src/tests.rs",
+    "crates/nt-layer/src/tests/inherit.rs",
+    "crates/nt-layer/src/tests/m4.rs",
+    "crates/nt-layer/src/tests/m6.rs",
+    "crates/nt-layer/src/tests/m9_async.rs",
+    "crates/nt-layer/src/tests/m9_console.rs",
+    "crates/nt-layer/src/tests/m9_console_alloc.rs",
+    "crates/nt-layer/src/tests/m9_fsctl.rs",
+    "crates/nt-layer/src/tests/m9_pipes.rs",
+    "crates/nt-layer/src/tests/m9_process.rs",
+    "crates/nt-layer/tests/locks_prefix.rs",
+    "crates/nt-layer/tests/share_prefix.rs",
 ];
 
 /// The accessors of D688 rule 13 (guest-common's `ptr.rs`, guest-mem's

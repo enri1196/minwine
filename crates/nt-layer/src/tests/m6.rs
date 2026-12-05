@@ -149,7 +149,7 @@ impl T {
 
     fn wait_many_raw(&mut self, hs: &[Handle], all: bool, t: Option<i64>) -> RawCall {
         for (i, h) in hs.iter().enumerate() {
-            self.m.write_u64(LIST + 8 * i as u64, h.0).unwrap();
+            self.m.write_pod(GuestPtr::<u64>::new(LIST).add(i), &h.0).unwrap();
         }
         let t = self.timeout(t);
         RawCall::new(Sysno::NtWaitForMultipleObjects, &[hs.len() as u64, LIST, !all as u64, 0, t])

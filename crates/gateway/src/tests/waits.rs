@@ -4,6 +4,26 @@
 use super::*;
 use std::time::Duration;
 
+nt_types::abi_struct! {
+    #[layout(size = 0x28, no_padding)]
+    /// What these tests keep at `OA` (their own layout): up to three
+    /// handle outputs, then a timeout.
+    #[repr(C)]
+    struct Slots {
+        first: u64 = 0,
+        second: u64 = 8,
+        third: u64 = 0x10,
+        _hole: u64 = 0x18,
+        timeout: i64 = 0x20,
+    }
+}
+
+const SLOTS: GuestPtr<Slots> = GuestPtr::new(OA);
+const FIRST: u64 = field!(SLOTS, Slots.first).addr();
+const SECOND: GuestPtr<u64> = field!(SLOTS, Slots.second);
+const THIRD: GuestPtr<u64> = field!(SLOTS, Slots.third);
+const TIMEOUT: GuestPtr<i64> = field!(SLOTS, Slots.timeout);
+
 const EVENT_ALL: u64 = 0x1F_0003;
 const NOTIFICATION: u64 = 0;
 const SYNCHRONIZATION: u64 = 1;
@@ -38,10 +58,11 @@ fn wait_until_queued(gw: &InProcessGateway, n: usize) {
 fn a_closed_handle_does_not_end_a_wait_in_progress() {
     let (gw, mem, _, dir) = setup("forced-close");
     let gw = Arc::new(gw);
-    let e = create_event(&gw, &mem, OA, NOTIFICATION);
-    let dup = RawCall::new(Sysno::NtDuplicateObject, &[u64::MAX, e, u64::MAX, OA + 8, 0, 0, DUPLICATE_SAME_ACCESS]);
+    let e = create_event(&gw, &mem, FIRST, NOTIFICATION);
+    let dup =
+        RawCall::new(Sysno::NtDuplicateObject, &[u64::MAX, e, u64::MAX, SECOND.addr(), 0, 0, DUPLICATE_SAME_ACCESS]);
     assert_eq!(gw.call(CTX, &dup), Completion::Return(NtStatus::SUCCESS));
-    let d = mem.read_u64(OA + 8).unwrap();
+    let d = mem.read_pod(SECOND).unwrap();
     let other = other_thread(&gw);
     let g = gw.clone();
     let waiter = std::thread::spawn(move || g.call(other, &RawCall::new(Sysno::NtWaitForSingleObject, &[e, 0, 0])));
@@ -67,11 +88,11 @@ fn signal_and_wait_cannot_miss_a_pulse_it_causes() {
     const ROUNDS: usize = 300;
     let (gw, mem, _, dir) = setup("signal-and-wait");
     let gw = Arc::new(gw);
-    let ping = create_event(&gw, &mem, OA, SYNCHRONIZATION);
-    let pong = create_event(&gw, &mem, OA + 8, NOTIFICATION);
+    let ping = create_event(&gw, &mem, FIRST, SYNCHRONIZATION);
+    let pong = create_event(&gw, &mem, SECOND.addr(), NOTIFICATION);
     // A 5 s relative timeout, so that a lost pulse fails instead of hanging.
-    let limit = OA + 0x10;
-    mem.write_u64(limit, (-50_000_000i64) as u64).unwrap();
+    mem.write_pod(TIMEOUT, &-50_000_000).unwrap();
+    let limit = TIMEOUT.addr();
     let other = other_thread(&gw);
     let g = gw.clone();
     let partner = std::thread::spawn(move || {
@@ -93,15 +114,15 @@ fn signal_and_wait_cannot_miss_a_pulse_it_causes() {
 #[test]
 fn signal_and_wait_reports_signal_errors_without_waiting() {
     let (gw, mem, _, dir) = setup("signal-errors");
-    let e = create_event(&gw, &mem, OA, NOTIFICATION);
-    let create = RawCall::new(Sysno::NtCreateMutant, &[OA + 8, 0x1F_0001, 0, 0]);
+    let e = create_event(&gw, &mem, FIRST, NOTIFICATION);
+    let create = RawCall::new(Sysno::NtCreateMutant, &[SECOND.addr(), 0x1F_0001, 0, 0]);
     assert_eq!(gw.call(CTX, &create), Completion::Return(NtStatus::SUCCESS));
-    let m = mem.read_u64(OA + 8).unwrap();
+    let m = mem.read_pod(SECOND).unwrap();
     let sw = RawCall::new(Sysno::NtSignalAndWaitForSingleObject, &[m, e, 0, 0]);
     assert_eq!(gw.call(CTX, &sw), Completion::Return(NtStatus::MUTANT_NOT_OWNED));
-    let create = RawCall::new(Sysno::NtCreateSemaphore, &[OA + 0x10, 0x1F_0003, 0, 1, 1]);
+    let create = RawCall::new(Sysno::NtCreateSemaphore, &[THIRD.addr(), 0x1F_0003, 0, 1, 1]);
     assert_eq!(gw.call(CTX, &create), Completion::Return(NtStatus::SUCCESS));
-    let s = mem.read_u64(OA + 0x10).unwrap();
+    let s = mem.read_pod(THIRD).unwrap();
     let sw = RawCall::new(Sysno::NtSignalAndWaitForSingleObject, &[s, e, 0, 0]);
     assert_eq!(gw.call(CTX, &sw), Completion::Return(NtStatus::SEMAPHORE_LIMIT_EXCEEDED));
     assert_eq!(gw.with_nt_layer(|nt| nt.engine().waiters()), 0);
@@ -127,8 +148,8 @@ fn shutdown_dequeues_waiters_before_the_exiting_thread_releases() {
     assert_eq!(gw.call(CTX, &release), Completion::Return(NtStatus::SUCCESS));
     assert_eq!(waiter.join().unwrap(), Completion::Park);
     // The exiting thread can take the mutex again: nobody else owns it.
-    mem.write_u64(OA + 0x20, (-50_000_000i64) as u64).unwrap();
-    let w = RawCall::new(Sysno::NtWaitForSingleObject, &[m, 0, OA + 0x20]);
+    mem.write_pod(TIMEOUT, &-50_000_000).unwrap();
+    let w = RawCall::new(Sysno::NtWaitForSingleObject, &[m, 0, TIMEOUT.addr()]);
     assert_eq!(gw.call(CTX, &w), Completion::Return(NtStatus(0)));
     std::fs::remove_dir_all(dir).unwrap();
 }

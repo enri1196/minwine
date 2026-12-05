@@ -298,9 +298,10 @@ fn a_console_handle_answers_the_file_queries_as_r1() {
         assert_eq!(t.set_position(h, 0), NtStatus::SUCCESS);
         // Waits: an output handle is signalled; an input handle only while
         // input is there (D652 item 4, r1 `read-wait-before 258`).
-        t.m.write_u64(BUF + 0xB000, 0).unwrap();
+        let timeout = field!(buf(), Buf.slot_b).cast::<i64>();
+        t.m.write_pod(timeout, &0).unwrap();
         let want = if h == STD_INPUT { NtStatus::TIMEOUT } else { NtStatus::SUCCESS };
-        assert_eq!(t.call(RawCall::new(Sysno::NtWaitForSingleObject, &[h.0, 0, BUF + 0xB000])), want);
+        assert_eq!(t.call(RawCall::new(Sysno::NtWaitForSingleObject, &[h.0, 0, timeout.addr()])), want);
     }
     // `handles-flush-in 1 0`, `-flush-out 0 6`.
     let flush = |t: &mut T, h: Handle| t.call(RawCall::new(Sysno::NtFlushBuffersFile, &[h.0, IOSB]));

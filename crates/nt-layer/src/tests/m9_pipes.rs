@@ -224,9 +224,10 @@ fn the_wrong_direction_and_the_wrong_object_are_refused() {
     // A pipe end is no section backing, and has no byte ranges.
     let c = RawCall::new(Sysno::NtCreateSection, &[OUT, 0xF001F, 0, 0, 4, 0x0800_0000, r.0]);
     assert_eq!(t.call(c), NtStatus::INVALID_FILE_FOR_SECTION);
-    t.m.write_u64(BUF + 0x9100, 0).unwrap();
-    t.m.write_u64(BUF + 0x9108, 1).unwrap();
-    let c = RawCall::new(Sysno::NtLockFile, &[r.0, 0, 0, 0, IOSB, BUF + 0x9100, BUF + 0x9108, 0, 1, 1]);
+    let range = field!(buf(), Buf.info).cast::<LockRange>();
+    t.m.write_pod(range, &LockRange { offset: 0, length: 1 }).unwrap();
+    let (o, l) = (field!(range, LockRange.offset).addr(), field!(range, LockRange.length).addr());
+    let c = RawCall::new(Sysno::NtLockFile, &[r.0, 0, 0, 0, IOSB, o, l, 0, 1, 1]);
     assert_eq!(t.call(c), NtStatus::INVALID_DEVICE_REQUEST);
 }
 

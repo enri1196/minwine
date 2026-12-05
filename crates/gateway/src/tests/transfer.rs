@@ -4,9 +4,24 @@
 //! decode and dispatch. The guest sees the same either way.
 use super::*;
 
-const HANDLE_OUT: u64 = OA + 0x1F0;
-const OFFSET: u64 = OA + 0x1E0;
-const KEY: u64 = OA + 0x1D8;
+nt_types::abi_struct! {
+    #[layout(size = 0x28, no_padding)]
+    /// The end of the `OA` page (these tests' own layout): a `Key`, a
+    /// `ByteOffset` and the lock `Length` after it, then a handle output.
+    #[repr(C)]
+    struct Tail {
+        key: u64 = 0,
+        offset: i64 = 8,
+        length: i64 = 0x10,
+        handle_out: u64 = 0x18,
+        _end: u64 = 0x20,
+    }
+}
+
+const TAIL: GuestPtr<Tail> = GuestPtr::new(OA + 0x1D8);
+const HANDLE_OUT: u64 = field!(TAIL, Tail.handle_out).addr();
+const OFFSET: u64 = field!(TAIL, Tail.offset).addr();
+const KEY: u64 = field!(TAIL, Tail.key).addr();
 const UNMAPPED: u64 = 0x7000_0000;
 const SYNC_NON_DIRECTORY: u64 = 0x20 | 0x40;
 
@@ -92,9 +107,10 @@ fn scenario(key: bool) -> Vec<Outcome> {
     assert_eq!(go(true, ro, BUF, 4, Some(0)).0, Completion::Return(NtStatus::ACCESS_DENIED));
     // Another handle's exclusive byte-range lock stops both directions (D288).
     let other = create(&gw, &mem, "f", rw, 1);
+    let length = field!(TAIL, Tail.length);
     mem.write_u64(OFFSET, 0).unwrap();
-    mem.write_u64(OFFSET + 8, 4).unwrap();
-    let lock = RawCall::new(Sysno::NtLockFile, &[other, 0, 0, 0, IOSB, OFFSET, OFFSET + 8, 0, 1, 1]);
+    mem.write_pod(length, &4).unwrap();
+    let lock = RawCall::new(Sysno::NtLockFile, &[other, 0, 0, 0, IOSB, OFFSET, length.addr(), 0, 1, 1]);
     assert_eq!(gw.call(CTX, &lock), Completion::Return(NtStatus::SUCCESS));
     assert_eq!(go(true, h, BUF, 4, Some(2)).0, Completion::Return(NtStatus::FILE_LOCK_CONFLICT));
     assert_eq!(go(false, h, BUF, 4, Some(0)).0, Completion::Return(NtStatus::FILE_LOCK_CONFLICT));

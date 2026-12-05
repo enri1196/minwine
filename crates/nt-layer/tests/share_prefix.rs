@@ -39,6 +39,21 @@ const SH_R: u64 = 1;
 const SH_RW: u64 = 3;
 const SH_ALL: u64 = 7;
 
+nt_types::abi_struct! {
+    #[layout(size = 24, no_padding)]
+    /// The `OUT` slot (the tests' own layout): `NtCreateFile`'s handle, then
+    /// a read's or write's `ByteOffset`.
+    #[repr(C)]
+    struct Out {
+        handle: u64 = 0,
+        _hole: u64 = 8,
+        io_offset: i64 = 16,
+    }
+}
+
+/// A read's or write's `ByteOffset`.
+const IO_OFFSET: GuestPtr<i64> = field!(GuestPtr::<Out>::new(OUT), Out.io_offset);
+
 /// `IO_STATUS_BLOCK.Information` of the block at `at`.
 fn information(at: u64) -> GuestPtr<u64> {
     field!(GuestPtr::<IoStatusBlock>::new(at), IoStatusBlock.information)
@@ -89,7 +104,7 @@ impl Layer {
             Sysno::NtCreateFile,
             &[OUT, access, OA, IOSB, 0, 0x80, share, disposition, SYNC | NON_DIR | options, 0, 0],
         );
-        (s, Handle(self.m.read_u64(OUT).unwrap()))
+        (s, Handle(self.m.read_pod(field!(GuestPtr::<Out>::new(OUT), Out.handle)).unwrap()))
     }
 
     fn open(&mut self, name: &str, access: u64, share: u64) -> Handle {
@@ -113,16 +128,16 @@ impl Layer {
     }
 
     fn read(&mut self, h: Handle, off: u64, len: u64) -> (NtStatus, Vec<u8>) {
-        self.m.write_u64(OUT + 16, off).unwrap();
-        let s = self.call(Sysno::NtReadFile, &[h.0, 0, 0, 0, IOSB, BUF, len, OUT + 16, 0]);
+        self.m.write_pod(IO_OFFSET, &(off as i64)).unwrap();
+        let s = self.call(Sysno::NtReadFile, &[h.0, 0, 0, 0, IOSB, BUF, len, IO_OFFSET.addr(), 0]);
         let n = if s.is_error() { 0 } else { self.m.read_pod(information(IOSB)).unwrap() as usize };
         (s, self.m.read_vec(BUF, n).unwrap())
     }
 
     fn write(&mut self, h: Handle, off: u64, data: &[u8]) -> NtStatus {
         self.m.write(BUF, data).unwrap();
-        self.m.write_u64(OUT + 16, off).unwrap();
-        self.call(Sysno::NtWriteFile, &[h.0, 0, 0, 0, IOSB, BUF, data.len() as u64, OUT + 16, 0])
+        self.m.write_pod(IO_OFFSET, &(off as i64)).unwrap();
+        self.call(Sysno::NtWriteFile, &[h.0, 0, 0, 0, IOSB, BUF, data.len() as u64, IO_OFFSET.addr(), 0])
     }
 }
 

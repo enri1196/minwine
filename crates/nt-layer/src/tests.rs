@@ -90,6 +90,43 @@ const OA: u64 = 0x22_0000;
 const NAME: u64 = 0x23_0000;
 const RO: u64 = 0x24_0000; // a read-only region: VecMemory has none, so this is unmapped
 
+nt_types::abi_struct! {
+    #[layout(size = 0x1_0000, no_padding)]
+    /// The `BUF` page, the tests' own layout: data in the lower half, then
+    /// 4 KiB argument slots. `T`'s helpers use `offset` (a read's or
+    /// write's `ByteOffset`) and `info` (`NtSetInformationFile`'s input);
+    /// the test files name the slots for their own arguments (`IN`, `OUTB`,
+    /// a timeout, a section size).
+    #[repr(C)]
+    struct Buf {
+        data: [u8; 0x8000] = 0,
+        offset: i64 = 0x8000,
+        _offset_rest: [u8; 0xFF8] = 0x8008,
+        info: [u8; 0x1000] = 0x9000,
+        slot_a: [u8; 0x1000] = 0xA000,
+        slot_b: [u8; 0x1000] = 0xB000,
+        slot_c: [u8; 0x1000] = 0xC000,
+        _rest: [u8; 0x3000] = 0xD000,
+    }
+}
+
+/// The `BUF` page.
+const fn buf() -> GuestPtr<Buf> {
+    GuestPtr::new(BUF)
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// `NtLockFile`'s and `NtUnlockFile`'s `ByteOffset` and `Length`, side
+    /// by side (the tests' own layout; the calls take two pointers).
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct LockRange {
+        offset: i64 = 0,
+        length: i64 = 8,
+    }
+}
+
 struct T {
     b: NtLayer,
     m: VecMemory,
@@ -190,8 +227,8 @@ impl T {
         self.m.write(BUF, data).unwrap();
         let off_ptr = match offset {
             Some(o) => {
-                self.m.write_u64(BUF + 0x8000, o as u64).unwrap();
-                BUF + 0x8000
+                self.m.write_pod(field!(buf(), Buf.offset), &o).unwrap();
+                field!(buf(), Buf.offset).addr()
             }
             None => 0,
         };
@@ -201,8 +238,8 @@ impl T {
     fn read(&mut self, h: Handle, len: u64, offset: Option<i64>) -> (NtStatus, Vec<u8>) {
         let off_ptr = match offset {
             Some(o) => {
-                self.m.write_u64(BUF + 0x8000, o as u64).unwrap();
-                BUF + 0x8000
+                self.m.write_pod(field!(buf(), Buf.offset), &o).unwrap();
+                field!(buf(), Buf.offset).addr()
             }
             None => 0,
         };
@@ -216,8 +253,10 @@ impl T {
     }
 
     fn set_position(&mut self, h: Handle, pos: i64) -> NtStatus {
-        self.m.write_u64(BUF + 0x9000, pos as u64).unwrap();
-        self.call(RawCall::new(Sysno::NtSetInformationFile, &[h.0, IOSB, BUF + 0x9000, 8, 14]))
+        // FILE_POSITION_INFORMATION: one LARGE_INTEGER.
+        let info = field!(buf(), Buf.info).cast::<i64>();
+        self.m.write_pod(info, &pos).unwrap();
+        self.call(RawCall::new(Sysno::NtSetInformationFile, &[h.0, IOSB, info.addr(), 8, 14]))
     }
 
     fn close(&mut self, h: Handle) -> NtStatus {
