@@ -302,6 +302,46 @@ fn an_epilog_is_emulated() {
 }
 
 #[test]
+fn the_wide_epilog_forms_are_emulated() {
+    // `add rsp, imm32`, the pops, then `ret imm16`.
+    let mut img = Img::new();
+    img.mem.put(BASE + 0x1000, &[0x55, 0x53, 0x48, 0x83, 0xEC, 0x28, 0x90]);
+    img.mem.put(BASE + 0x1007, &[0x48, 0x81, 0xC4, 0x28, 0, 0, 0, 0x5B, 0x5D, 0xC2, 0x10, 0x00]);
+    let codes =
+        [code(6, UWOP_ALLOC_SMALL, 4), code(2, UWOP_PUSH_NONVOL, RBX as u8), code(1, UWOP_PUSH_NONVOL, RBP as u8)];
+    let rva = img.info(0, 6, 0, &codes, &[]);
+    let f = func(0x1000, 0x1013, rva);
+    let sp = STACK + 0x1000;
+    push_push_stack(&mut img, sp);
+    let mut c = ctx_at(BASE + 0x1007, sp);
+    virtual_unwind(&img.mem, UNW_FLAG_NHANDLER, BASE, c.rip, f, &mut c, None).unwrap();
+    assert_eq!((c.rip, c.rsp, c.reg(RBX), c.reg(RBP)), (0x4242_4242, sp + 0x40 + 0x10, 0xB0B0, 0xBEBE));
+    // `lea rsp, [rbp + disp32]` (RBP the frame register), `pop rbp`, then a
+    // tail call: `jmp rel32` out of the function.
+    let mut img = Img::new();
+    img.mem.put(BASE + 0x1000, &[0x55, 0x48, 0x8B, 0xEC, 0x90]);
+    img.mem.put(BASE + 0x1005, &[0x48, 0x8D, 0xA5, 0x00, 0x01, 0, 0, 0x5D, 0xE9, 0x00, 0x10, 0, 0]);
+    let codes = [code(4, UWOP_SET_FPREG, 0), code(1, UWOP_PUSH_NONVOL, RBP as u8)];
+    let rva = img.info(0, 4, RBP as u8, &codes, &[]);
+    let f = func(0x1000, 0x1012, rva);
+    let frame = STACK + 0x2000;
+    img.mem.put_u64(frame, 0xBEBE);
+    img.mem.put_u64(frame + 8, 0x5151_0000);
+    let mut c = ctx_at(BASE + 0x1005, frame - 0x200);
+    c.set_reg(RBP, frame - 0x100);
+    virtual_unwind(&img.mem, UNW_FLAG_NHANDLER, BASE, c.rip, f, &mut c, None).unwrap();
+    assert_eq!((c.rip, c.rsp, c.reg(RBP)), (0x5151_0000, frame + 0x10, 0xBEBE));
+    // The same `lea` with an 8-bit displacement, and a `jmp rel32` back
+    // into the function: not an epilog, so the codes apply.
+    img.mem.put(BASE + 0x1005, &[0x48, 0x8D, 0x65, 0x10, 0x5D, 0xE9, 0xF8, 0xFF, 0xFF, 0xFF]);
+    let mut c = ctx_at(BASE + 0x1005, frame - 0x200);
+    c.set_reg(RBP, frame - 0x8);
+    virtual_unwind(&img.mem, UNW_FLAG_NHANDLER, BASE, c.rip, f, &mut c, None).unwrap();
+    // The codes: RSP from the frame register, then the push of RBP.
+    assert_eq!((c.rip, c.rsp, c.reg(RBP)), (0xBEBE, frame + 0x8, 0));
+}
+
+#[test]
 fn a_jump_inside_the_function_is_not_an_epilog() {
     let mut img = Img::new();
     // pop rbx; jmp short back into the function.
