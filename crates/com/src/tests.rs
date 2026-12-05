@@ -127,6 +127,10 @@ fn objref_has_windows_shape_and_refuses_other_data() {
     // Run r3: signature, flags, IID, STDOBJREF flags and references.
     assert_eq!(hex(&b[..32]), "4d454f57010000000000000000000000c0000000000000460000000005000000");
     assert_eq!(b.len(), 68);
+    // The rest of STDOBJREF (OXID at 32, OID at 40, IPID at 48), then an
+    // empty DUALSTRINGARRAY at 64 (MS-DCOM 2.2.18.4).
+    assert_eq!(hex(&b[32..48]), "07000000000000000900000000000000");
+    assert_eq!(hex(&b[48..68]), "0303030303030303030303030303030300000000");
     assert_eq!(ObjRef::decode(&b), Some(r));
     assert_eq!(ObjRef::for_flags(objref::MSHLFLAGS_TABLESTRONG), (0, 0));
     assert_eq!(ObjRef::for_flags(objref::MSHLFLAGS_TABLEWEAK), (objref::SORF_TABLEWEAK, 0));
