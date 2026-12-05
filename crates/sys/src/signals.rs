@@ -65,9 +65,6 @@ pub const STATUS_INTEGER_DIVIDE_BY_ZERO: u32 = 0xC000_0094;
 /// Size of the alternate signal stack.
 pub const ALT_STACK_SIZE: u64 = 64 * 1024;
 
-/// `siginfo_t` (x86-64): `si_code` and, for the fault signals, `si_addr`.
-const SIGINFO_CODE: usize = 8;
-const SIGINFO_ADDR: usize = 16;
 /// `SI_KERNEL`: a general-protection fault, or `int3`.
 const SI_KERNEL: i32 = 0x80;
 /// `FPE_INTDIV`: `#DE`, raised by `div` and `idiv`.
@@ -75,33 +72,41 @@ const FPE_INTDIV: i32 = 1;
 const TRAP_TRACE: i32 = 2;
 const TRAP_HWBKPT: i32 = 4;
 
-/// `ucontext_t` (x86-64, the kernel's and glibc's layout): `uc_mcontext`
-/// starts with the general registers, in `REG_*` order, then the pointer
-/// to the FXSAVE image.
-const UC_GREGS: usize = 40;
-const UC_FPSTATE: usize = UC_GREGS + 23 * 8;
-/// `REG_*` indices.
+/// `ucontext_t` (x86-64): the kernel's `struct ucontext` and glibc's (the
+/// `libc` crate's) agree up to `uc_sigmask`. `uc_mcontext` starts with the
+/// general registers, in `REG_*` order, then the pointer to the FXSAVE
+/// image. Before: the registers at 40 and the pointer at 40 + 23 * 8.
+const _: () = {
+    assert!(offset_of!(libc::ucontext_t, uc_mcontext.gregs) == 40);
+    assert!(offset_of!(libc::ucontext_t, uc_mcontext.fpregs) == 40 + reg::COUNT * 8);
+    // `siginfo_t`: `si_code` at 8 and `si_addr` at 16, in 128 bytes.
+    assert!(offset_of!(libc::siginfo_t, si_code) == 8);
+    assert!(size_of::<libc::siginfo_t>() == 128);
+};
+/// `REG_*` indices (the `libc` crate's).
 mod reg {
-    pub const R8: usize = 0;
-    pub const R9: usize = 1;
-    pub const R10: usize = 2;
-    pub const R11: usize = 3;
-    pub const R12: usize = 4;
-    pub const R13: usize = 5;
-    pub const R14: usize = 6;
-    pub const R15: usize = 7;
-    pub const RDI: usize = 8;
-    pub const RSI: usize = 9;
-    pub const RBP: usize = 10;
-    pub const RBX: usize = 11;
-    pub const RDX: usize = 12;
-    pub const RAX: usize = 13;
-    pub const RCX: usize = 14;
-    pub const RSP: usize = 15;
-    pub const RIP: usize = 16;
-    pub const EFL: usize = 17;
-    pub const ERR: usize = 19;
-    pub const TRAPNO: usize = 20;
+    pub const R8: usize = libc::REG_R8 as usize;
+    pub const R9: usize = libc::REG_R9 as usize;
+    pub const R10: usize = libc::REG_R10 as usize;
+    pub const R11: usize = libc::REG_R11 as usize;
+    pub const R12: usize = libc::REG_R12 as usize;
+    pub const R13: usize = libc::REG_R13 as usize;
+    pub const R14: usize = libc::REG_R14 as usize;
+    pub const R15: usize = libc::REG_R15 as usize;
+    pub const RDI: usize = libc::REG_RDI as usize;
+    pub const RSI: usize = libc::REG_RSI as usize;
+    pub const RBP: usize = libc::REG_RBP as usize;
+    pub const RBX: usize = libc::REG_RBX as usize;
+    pub const RDX: usize = libc::REG_RDX as usize;
+    pub const RAX: usize = libc::REG_RAX as usize;
+    pub const RCX: usize = libc::REG_RCX as usize;
+    pub const RSP: usize = libc::REG_RSP as usize;
+    pub const RIP: usize = libc::REG_RIP as usize;
+    pub const EFL: usize = libc::REG_EFL as usize;
+    pub const ERR: usize = libc::REG_ERR as usize;
+    pub const TRAPNO: usize = libc::REG_TRAPNO as usize;
+    /// `NGREG`: `uc_mcontext.gregs`' length (`on_fault` reads the array as
+    /// `[greg_t; COUNT]`, so a different length fails the build).
     pub const COUNT: usize = 23;
 }
 /// The general registers in encoding order (ModRM, SIB, REX; also the
@@ -131,12 +136,46 @@ const PF_WRITE: u64 = 0x2;
 const PF_INSTR: u64 = 0x10;
 /// The FXSAVE image's software area (`struct _fpx_sw_bytes`): its magic
 /// says an XSAVE header follows the 512 bytes, whose first field is
-/// `xstate_bv`.
-const FP_SW_MAGIC: usize = 464;
+/// `xfeatures` (XSTATE_BV).
 const FP_XSTATE_MAGIC1: u32 = 0x4650_5853;
-const XSAVE_XSTATE_BV: usize = 512;
-/// The FXSAVE image (`XMM_SAVE_AREA32`'s layout).
+/// The FXSAVE image (`XMM_SAVE_AREA32`'s layout, glibc's `_libc_fpstate`).
 const FXSAVE_SIZE: usize = size_of::<XmmSaveArea32>();
+const _: () = assert!(size_of::<libc::_libc_fpstate>() == FXSAVE_SIZE);
+
+nt_types::abi_struct! {
+    #[layout(size = 48, no_padding)]
+    /// The kernel's `struct _fpx_sw_bytes` (`asm/sigcontext.h`): the FXSAVE
+    /// image's last 48 bytes in a signal frame, which the CPU leaves to
+    /// software and glibc's `_libc_fpstate` keeps private. Read by address
+    /// only, at the offsets this struct supplies.
+    #[allow(dead_code)]
+    #[repr(C)]
+    struct FpxSwBytes {
+        magic1: u32 = 0,
+        extended_size: u32 = 4,
+        xfeatures: u64 = 8,
+        xstate_size: u32 = 16,
+        padding: [u32; 7] = 20,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 520)]
+    /// The kernel's `struct _xstate` (`asm/sigcontext.h`) when the software
+    /// area's magic says it is one, up to the XSAVE header's first field:
+    /// the FXSAVE image, then `xstate_hdr.xfeatures`. Before: the magic at
+    /// 464 and the header at 512. Reached by address only.
+    #[allow(dead_code)]
+    #[repr(C)]
+    struct XStateHead {
+        fpstate: libc::_libc_fpstate = 0,
+        xfeatures: u64 = 512,
+    }
+}
+
+/// Where the software area starts: the FXSAVE image's last bytes.
+const FP_SW_BYTES: usize = size_of::<libc::_libc_fpstate>() - size_of::<FpxSwBytes>();
+const _: () = assert!(FP_SW_BYTES == 464);
 
 /// glibc's `struct sigaction` on x86-64.
 #[repr(C)]
@@ -530,14 +569,6 @@ fn classify(
     Some(e)
 }
 
-fn put16(b: &mut [u8], at: usize, v: u16) {
-    b[at..at + 2].copy_from_slice(&v.to_le_bytes());
-}
-
-fn put32(b: &mut [u8], at: usize, v: u32) {
-    b[at..at + 4].copy_from_slice(&v.to_le_bytes());
-}
-
 /// The exception frame (D76, D698, `docs/abi.md`) for `e`, given the
 /// faulting registers and the FXSAVE image, if any. Every byte no field
 /// below sets is zero: the frame is written whole.
@@ -613,13 +644,6 @@ fn frame_address(rsp: u64) -> Option<u64> {
     (at >= GUEST_START && rsp <= GUEST_END).then_some(at)
 }
 
-/// Read a `u64` at `p + off`.
-fn read64(p: *const u8, off: usize) -> u64 {
-    // SAFETY: callers pass the kernel's `siginfo_t` or `ucontext_t`, or the
-    // FXSAVE image it points to, with an offset inside it.
-    unsafe { p.wrapping_add(off).cast::<u64>().read_unaligned() }
-}
-
 /// Linux has no distinct si_code for an SSE denormal-operand exception.
 /// Decode unmasked pending exceptions from the saved MXCSR, in architectural
 /// priority order. Masked sticky flags must not change the delivered status.
@@ -637,15 +661,34 @@ fn simd_exception(mxcsr: u32) -> Option<NtStatus> {
     .find_map(|(bit, status)| (pending & (1 << bit) != 0).then_some(status))
 }
 
+/// The fault handler. The kernel hands it its signal frame's `siginfo_t`
+/// and `ucontext_t`, and the FXSAVE image `uc_mcontext.fpregs` points to,
+/// all written before the handler runs. It relies on that frame being this
+/// thread's alone until `sigreturn` (a signal is delivered to one thread,
+/// and nothing else knows the frame's address), so plain reads and writes
+/// through the pointers race with nothing; it still forms no reference into
+/// the frame: `siginfo_t` and the FXSAVE image are copied out, and the
+/// registers and the image are read and written through raw pointers.
 extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::ffi::c_void) {
-    let info = info.cast::<u8>().cast_const();
-    let uc = uc.cast::<u8>();
-    let si_code = read64(info, SIGINFO_CODE) as i32;
-    let addr = read64(info, SIGINFO_ADDR);
-    let mut g = [0u64; reg::COUNT];
-    for (i, r) in g.iter_mut().enumerate() {
-        *r = read64(uc, UC_GREGS + 8 * i);
-    }
+    // SAFETY: `info` is the kernel's 128-byte `siginfo_t` for this signal
+    // (SA_SIGINFO), readable and written before the handler ran; copied out.
+    let info = unsafe { info.cast::<libc::siginfo_t>().read_unaligned() };
+    let si_code = info.si_code;
+    // SAFETY: a union read of the local copy: `si_addr` is the fault
+    // signals' field, and any bits are a pointer value (for a signal sent
+    // with kill(2), refused below, it is the sender's pid and uid).
+    let addr = unsafe { info.si_addr() } as u64;
+    let uc = uc.cast::<libc::ucontext_t>();
+    // SAFETY: `uc` is the kernel's `ucontext_t` for this signal; the
+    // projection stays inside its `uc_mcontext` and forms no reference.
+    let gregs: *mut [libc::greg_t; reg::COUNT] = unsafe { &raw mut (*uc).uc_mcontext.gregs };
+    // SAFETY: the kernel wrote the general registers before the handler ran.
+    let g = unsafe { gregs.read_unaligned() }.map(|r| r as u64);
+    let set = |r: usize, v: u64| {
+        // SAFETY: `gregs` is the kernel's register array in the
+        // `ucontext_t`, which `sigreturn` restores; `r < COUNT`.
+        unsafe { gregs.cast::<u64>().wrapping_add(r).write_unaligned(v) }
+    };
     let rip = g[reg::RIP];
 
     if let Some(first) = DELIVERING.with(Cell::get) {
@@ -653,10 +696,10 @@ extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::ff
     }
     if let Some(recovery) = crate::guest_copy::recovery(sig, si_code, addr, rip, g[reg::RDI], g[reg::RSI], g[reg::RCX])
     {
-        // SAFETY: the kernel supplied the writable register array; only RIP
-        // changes. Sigreturn resumes the assembly recovery/return, so the
-        // caller can clear active TLS and release locks before parking.
-        unsafe { uc.wrapping_add(UC_GREGS + 8 * reg::RIP).cast::<u64>().write_unaligned(recovery) };
+        // Only RIP changes. Sigreturn resumes the assembly recovery/return,
+        // so the caller can clear active TLS and release locks before
+        // parking.
+        set(reg::RIP, recovery);
         return;
     }
     if crate::park::park_requested() {
@@ -693,17 +736,20 @@ extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::ff
     let Some(mut e) = classify(sig, si_code, addr, &g, gs, fetch) else {
         fatal(sig, NtStatus::STACK_BUFFER_OVERRUN.to_raw(), rip, addr, b"fast fail");
     };
-    let fpstate = read64(uc, UC_FPSTATE) as *mut u8;
+    // SAFETY: as for `gregs`.
+    let fpregs = unsafe { &raw const (*uc).uc_mcontext.fpregs };
+    // SAFETY: the kernel wrote the pointer before the handler ran.
+    let fpstate = unsafe { fpregs.read_unaligned() }.cast::<u8>();
     let fx = if fpstate.is_null() {
         None
     } else {
         // SAFETY: a non-null fpstate is the kernel's 512-byte FXSAVE image
-        // in this live signal frame, as also used to build the guest CONTEXT.
-        Some(unsafe { &*fpstate.cast::<[u8; FXSAVE_SIZE]>() })
+        // in this live signal frame; copied out to build the guest CONTEXT.
+        Some(unsafe { fpstate.cast::<[u8; FXSAVE_SIZE]>().read_unaligned() })
     };
     if sig == SIGFPE
         && g[reg::TRAPNO] == 19
-        && let Some(fx) = fx
+        && let Some(fx) = &fx
     {
         let at = offset_of!(XmmSaveArea32, mx_csr);
         let mxcsr = u32::from_le_bytes(fx[at..at + 4].try_into().expect("FXSAVE MXCSR field"));
@@ -720,35 +766,34 @@ extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::ff
         fatal(sig, overflow, rip, addr, b"stack overflow");
     }
     let mut frame = [0u8; size_of::<ExceptionFrame>()];
-    build_frame(&e, &g, fx).write_to(&mut frame);
+    build_frame(&e, &g, fx.as_ref()).write_to(&mut frame);
     // SAFETY: `at..at + SIZE` lies in the guest range, below the guest RSP
     // and above the guard page; if it is not writable, the fault is a nested
     // one and fatal. No host data lives there.
     unsafe { core::ptr::copy_nonoverlapping(frame.as_ptr(), at as *mut u8, frame.len()) };
 
     // Resume in the dispatcher, with a clean floating-point environment.
-    let gregs = uc.wrapping_add(UC_GREGS).cast::<u64>();
-    let set = |r: usize, v: u64| {
-        // SAFETY: `gregs` is the kernel's register array in the
-        // `ucontext_t`, which `sigreturn` restores; `r < COUNT`.
-        unsafe { gregs.wrapping_add(r).write_unaligned(v) }
-    };
     set(reg::RIP, dispatcher);
     set(reg::RSP, at);
     set(reg::EFL, g[reg::EFL] & !u64::from(Context::EFLAGS_TF | Context::EFLAGS_DF));
     if !fpstate.is_null() {
+        let cw = fpstate.wrapping_add(offset_of!(libc::_libc_fpstate, cwd)).cast::<u16>();
         // SAFETY: the FXSAVE image is writable kernel signal-frame memory
         // that `sigreturn` restores from.
-        let fx = unsafe { &mut *fpstate.cast::<[u8; FXSAVE_SIZE]>() };
-        put16(fx, offset_of!(XmmSaveArea32, control_word), Context::DEFAULT_FPU_CW);
-        put32(fx, offset_of!(XmmSaveArea32, mx_csr), Context::DEFAULT_MXCSR);
-        if read64(fpstate, FP_SW_MAGIC) as u32 == FP_XSTATE_MAGIC1 {
+        unsafe { cw.write_unaligned(Context::DEFAULT_FPU_CW) };
+        let mxcsr = fpstate.wrapping_add(offset_of!(libc::_libc_fpstate, mxcsr)).cast::<u32>();
+        // SAFETY: as for `cw`.
+        unsafe { mxcsr.write_unaligned(Context::DEFAULT_MXCSR) };
+        let magic = fpstate.wrapping_add(FP_SW_BYTES + offset_of!(FpxSwBytes, magic1)).cast::<u32>();
+        // SAFETY: the software area is the image's last 48 bytes.
+        if unsafe { magic.read_unaligned() } == FP_XSTATE_MAGIC1 {
             // An XSAVE header follows: make XRSTOR load the x87 and SSE
             // state just written rather than their init state.
-            let bv = fpstate.wrapping_add(XSAVE_XSTATE_BV).cast::<u64>();
-            let v = read64(fpstate, XSAVE_XSTATE_BV) | 3;
+            let bv = fpstate.wrapping_add(offset_of!(XStateHead, xfeatures)).cast::<u64>();
             // SAFETY: the magic says the XSAVE header follows the 512
             // bytes, in the same signal frame.
+            let v = unsafe { bv.read_unaligned() } | 3;
+            // SAFETY: as for the read.
             unsafe { bv.write_unaligned(v) };
         }
     }
