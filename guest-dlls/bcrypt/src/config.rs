@@ -32,8 +32,8 @@ use cng::status::*;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use guest_common::field;
 use nt_types::abi::{
-    AnsiString, BuffPtr, IoStatusBlock, KeyBasicInformation, KeyValuePartialInformation, KuserSharedData,
-    ObjectAttributes, Plain, UnicodeString,
+    AnsiString, BuffPtr, IoStatusBlock, KeyBasicInformation, KeyValueFullInformation, KeyValuePartialInformation,
+    KuserSharedData, ObjectAttributes, Plain, UnicodeString,
 };
 
 const KEY_QUERY_VALUE: u32 = 0x1;
@@ -282,12 +282,16 @@ impl Registry for NtRegistry {
             );
             match st {
                 SUCCESS => {
-                    // KEY_VALUE_FULL_INFORMATION: TitleIndex, Type,
-                    // DataOffset, DataLength, NameLength, Name.
-                    let u = |o: usize| u32::from_le_bytes([buf[o], buf[o + 1], buf[o + 2], buf[o + 3]]) as usize;
-                    let (ty, off, len, nlen) = (u(4) as u32, u(8), u(12), u(16));
-                    let name = buf[20..20 + nlen].as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
-                    out.push((name, ty, buf[off..off + len].to_vec()));
+                    let v = KeyValueFullInformation::read_from(&buf).expect("the buffer holds the fixed part");
+                    let (off, len) = (v.data_offset as usize, v.data_length as usize);
+                    let at = KeyValueFullInformation::SIZE;
+                    let name = buf[at..at + v.name_length as usize]
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|c| u16::from_le_bytes(*c))
+                        .collect();
+                    out.push((name, v.type_, buf[off..off + len].to_vec()));
                     i += 1;
                 }
                 NO_MORE_ENTRIES => return Ok(out),
@@ -311,7 +315,10 @@ impl Registry for NtRegistry {
             ptr::addr_of(&mut got),
         );
         match st {
-            SUCCESS | BUFFER_OVERFLOW => Ok(u64::from_le_bytes(buf[..8].try_into().unwrap_or([0; 8]))),
+            SUCCESS | BUFFER_OVERFLOW => {
+                let k = KeyBasicInformation::read_from(&buf).expect("the buffer holds the fixed part");
+                Ok(k.last_write_time as u64)
+            }
             e => Err(e),
         }
     }
