@@ -173,6 +173,24 @@ pub extern "C" fn _mktime64(tm: u64) -> i64 {
     }
 }
 
+/// The program's buffer as `strftime`'s output: each piece copied into it
+/// when it is formatted, where it lands (D688 rule 7's streaming sink: the
+/// size can be up to `i32::MAX`, so no copy of it is allocated).
+struct ProgramBuffer {
+    at: GuestPtr<u8>,
+    len: usize,
+}
+
+impl calendar::Output for ProgramBuffer {
+    fn capacity(&self) -> usize {
+        self.len
+    }
+
+    fn store(&mut self, at: usize, s: &[u8]) {
+        ptr::write_bytes(self.at.add(at), s);
+    }
+}
+
 /// `size_t strftime(char *dest, size_t maxsize, const char *format, const
 /// struct tm *timeptr)`: 0 when the result and its terminator do not fit
 /// (`ERANGE`) or an argument is bad (`EINVAL`).
@@ -188,8 +206,8 @@ pub extern "C" fn strftime(buf: u64, size: u64, format: u64, tm: u64) -> u64 {
         if crate::locale::state().get(5) == crt::locale::Locale::C { TimeLocale::C } else { TimeLocale::EnglishUs };
     let cx = Context { locale, zone: &z, std_name: cstr(name_addr(0)), dst_name: cstr(name_addr(1)) };
     let size = size.min(i32::MAX as u64) as usize;
-    let out = ptr::bytes_mut(buf, size);
-    match calendar::strftime(&mut out[..size - 1], cstr(format), &t, &cx) {
+    let mut out = ProgramBuffer { at: GuestPtr::new(buf), len: size - 1 };
+    match calendar::strftime(&mut out, cstr(format), &t, &cx) {
         Ok(n) => {
             GuestPtr::<u8>::new(buf).add(n).write(0);
             n as u64

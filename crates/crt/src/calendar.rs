@@ -345,17 +345,39 @@ pub enum FtimeError {
     Full,
 }
 
-struct Writer<'a> {
-    out: &'a mut [u8],
+/// Where `strftime`'s output goes: a buffer of [`capacity`](Self::capacity) bytes,
+/// written piece by piece, in order, each piece whole and only when it
+/// fits (D688 rule 7: the CRTs stream it into the program's buffer, whose
+/// size can be up to `i32::MAX`, rather than allocate one as large).
+pub trait Output {
+    /// The bytes the output holds.
+    fn capacity(&self) -> usize;
+    /// Store `s` at byte `at`; `at + s.len()` is at most
+    /// [`capacity`](Self::capacity).
+    fn store(&mut self, at: usize, s: &[u8]);
+}
+
+impl Output for [u8] {
+    fn capacity(&self) -> usize {
+        self.len()
+    }
+
+    fn store(&mut self, at: usize, s: &[u8]) {
+        self[at..at + s.len()].copy_from_slice(s);
+    }
+}
+
+struct Writer<'a, O: Output + ?Sized> {
+    out: &'a mut O,
     n: usize,
 }
 
-impl Writer<'_> {
+impl<O: Output + ?Sized> Writer<'_, O> {
     fn put(&mut self, s: &[u8]) -> Result<(), FtimeError> {
-        if self.n + s.len() > self.out.len() {
+        if self.n + s.len() > self.out.capacity() {
             return Err(FtimeError::Full);
         }
-        self.out[self.n..self.n + s.len()].copy_from_slice(s);
+        self.out.store(self.n, s);
         self.n += s.len();
         Ok(())
     }
@@ -420,8 +442,9 @@ fn iso_week(tm: &Tm) -> (i64, i64) {
 }
 
 /// Format `tm` with the bytes of `format` (without its terminator) into
-/// `out`. Returns the length, without a terminator.
-pub fn strftime(out: &mut [u8], format: &[u8], tm: &Tm, cx: &Context) -> Result<usize, FtimeError> {
+/// `out`. Returns the length, without a terminator. On an error the pieces
+/// that fitted before it are in `out`.
+pub fn strftime<O: Output + ?Sized>(out: &mut O, format: &[u8], tm: &Tm, cx: &Context) -> Result<usize, FtimeError> {
     let mut w = Writer { out, n: 0 };
     let mut i = 0;
     while i < format.len() {
@@ -442,7 +465,13 @@ pub fn strftime(out: &mut [u8], format: &[u8], tm: &Tm, cx: &Context) -> Result<
     Ok(w.n)
 }
 
-fn conversion(w: &mut Writer, spec: u8, alt: bool, tm: &Tm, cx: &Context) -> Result<(), FtimeError> {
+fn conversion<O: Output + ?Sized>(
+    w: &mut Writer<'_, O>,
+    spec: u8,
+    alt: bool,
+    tm: &Tm,
+    cx: &Context,
+) -> Result<(), FtimeError> {
     let needs_fields = !matches!(spec, b'%' | b'n' | b't' | b'z' | b'Z');
     if needs_fields && !valid(tm) {
         return Err(FtimeError::Invalid);
@@ -668,8 +697,39 @@ mod tests {
     fn fmt(f: &[u8], tm: &Tm, locale: TimeLocale) -> Result<([u8; 128], usize), FtimeError> {
         let mut out = [0u8; 128];
         let cx = Context { locale, zone: &Zone::UTC, std_name: b"UTC", dst_name: b"" };
-        let n = strftime(&mut out, f, tm, &cx)?;
+        let n = strftime(&mut out[..], f, tm, &cx)?;
         Ok((out, n))
+    }
+
+    /// An output that records each piece stored and where.
+    struct Pieces {
+        len: usize,
+        got: [(usize, usize); 8],
+        n: usize,
+    }
+
+    impl Output for Pieces {
+        fn capacity(&self) -> usize {
+            self.len
+        }
+
+        fn store(&mut self, at: usize, s: &[u8]) {
+            self.got[self.n] = (at, s.len());
+            self.n += 1;
+        }
+    }
+
+    #[test]
+    fn strftime_stores_whole_pieces_in_order_until_one_does_not_fit() {
+        let t = gmtime(795_184_889).unwrap(); // 1995-03-14 12:41:29
+        let cx = Context { locale: TimeLocale::C, zone: &Zone::UTC, std_name: b"", dst_name: b"" };
+        let mut o = Pieces { len: 6, got: [(0, 0); 8], n: 0 };
+        // "1995", "-", "03": the month does not fit after 5 bytes.
+        assert_eq!(strftime(&mut o, b"%Y-%m", &t, &cx), Err(FtimeError::Full));
+        assert_eq!(&o.got[..o.n], &[(0, 4), (4, 1)]);
+        let mut o = Pieces { len: 7, got: [(0, 0); 8], n: 0 };
+        assert_eq!(strftime(&mut o, b"%y-%m", &t, &cx), Ok(5));
+        assert_eq!(&o.got[..o.n], &[(0, 2), (2, 1), (3, 2)]);
     }
 
     #[test]
@@ -710,7 +770,7 @@ mod tests {
         assert_eq!(fmt(b"%%", &bad, TimeLocale::C).unwrap().1, 1);
         let mut small = [0u8; 4];
         let cx = Context { locale: TimeLocale::C, zone: &Zone::UTC, std_name: b"", dst_name: b"" };
-        assert_eq!(strftime(&mut small, b"%Y-", &t, &cx), Err(FtimeError::Full));
+        assert_eq!(strftime(&mut small[..], b"%Y-", &t, &cx), Err(FtimeError::Full));
     }
 }
 

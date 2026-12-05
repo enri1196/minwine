@@ -348,6 +348,24 @@ pub extern "C" fn _difftime64(end: i64, start: i64) -> f64 {
 
 // ------------------------------------------------------------- strftime
 
+/// The program's buffer as `strftime`'s output: each piece copied into it
+/// when it is formatted, where it lands (D688 rule 7's streaming sink: the
+/// size can be up to `i32::MAX`, so no copy of it is allocated).
+struct ProgramBuffer {
+    at: GuestPtr<u8>,
+    len: usize,
+}
+
+impl calendar::Output for ProgramBuffer {
+    fn capacity(&self) -> usize {
+        self.len
+    }
+
+    fn store(&mut self, at: usize, s: &[u8]) {
+        ptr::write_bytes(self.at.add(at), s);
+    }
+}
+
 /// `strftime` into `buf` of `size` bytes; 0 when the result and its
 /// terminator do not fit.
 fn ftime(buf: u64, size: u64, format: u64, tm: u64) -> u64 {
@@ -371,8 +389,8 @@ fn ftime(buf: u64, size: u64, format: u64, tm: u64) -> u64 {
         dst_name: crate::ptr::cstr(name_addr(1)),
     };
     let size = size.min(i32::MAX as u64) as usize;
-    let out = ptr::bytes_mut(buf, size);
-    match calendar::strftime(&mut out[..size - 1], crate::ptr::cstr(format), &t, &cx) {
+    let mut out = ProgramBuffer { at: GuestPtr::new(buf), len: size - 1 };
+    match calendar::strftime(&mut out, crate::ptr::cstr(format), &t, &cx) {
         Ok(n) => {
             GuestPtr::<u8>::new(buf).add(n).write(0);
             n as u64
