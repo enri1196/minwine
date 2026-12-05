@@ -247,7 +247,7 @@ fn spawn_child_in(nt: &mut Nt, dir: &Path, role: &str, test: &str, new_group: bo
     (child, pid)
 }
 
-const CREATE_NEW_PROCESS_GROUP: u32 = nt_types::layout::create_process::CREATE_NEW_PROCESS_GROUP;
+const CREATE_NEW_PROCESS_GROUP: u32 = nt_types::create_process::CREATE_NEW_PROCESS_GROUP;
 
 /// The child side: its NT layer from the bootstrap on the inherited socket.
 fn receive() -> Nt {
@@ -835,9 +835,9 @@ fn role_ctrl_child() {
 
 // ------------------------------------------------------------ slice 6 (D655)
 
-const NEW_CONSOLE: u32 = nt_types::layout::create_process::CREATE_NEW_CONSOLE;
-const NO_WINDOW: u32 = nt_types::layout::create_process::CREATE_NO_WINDOW;
-const DETACHED: u32 = nt_types::layout::create_process::DETACHED_PROCESS;
+const NEW_CONSOLE: u32 = nt_types::create_process::CREATE_NEW_CONSOLE;
+const NO_WINDOW: u32 = nt_types::create_process::CREATE_NO_WINDOW;
+const DETACHED: u32 = nt_types::create_process::DETACHED_PROCESS;
 
 /// Where a test child's console comes from.
 enum Cons {

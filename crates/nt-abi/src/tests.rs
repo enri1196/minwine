@@ -993,10 +993,14 @@ fn section_calls_decode() {
 mod create_process {
     use super::*;
     use crate::local::LocalRequest;
-    use nt_types::layout::create_process as cp;
+    use nt_types::create_process::{self as cp, CreateProcessRequest as R};
 
     const BLOCK: u64 = 0x80_000;
     const STR: u64 = 0x90_000;
+
+    fn blk() -> GuestPtr<R> {
+        GuestPtr::new(BLOCK)
+    }
 
     fn cmem() -> VecMemory {
         let m = mem();
@@ -1011,26 +1015,25 @@ mod create_process {
         put(STR + 0x100, &wide("a b"));
         put(STR + 0x200, &[b'A' as u16, b'=' as u16, b'1' as u16, 0, 0]);
         put(STR + 0x300, &wide(r"C:\"));
-        m.write_u64(STR + 0x400, 0x10).unwrap();
-        m.write_u64(STR + 0x408, 0x14).unwrap();
-        let w64 = |o: usize, v: u64| m.write_u64(BLOCK + o as u64, v).unwrap();
-        let w32 = |o: usize, v: u32| m.write_u32(BLOCK + o as u64, v).unwrap();
-        w64(cp::IMAGE, STR);
-        w32(cp::IMAGE_LEN, 8);
-        w32(cp::CREATION_FLAGS, cp::CREATE_SUSPENDED);
-        w64(cp::COMMAND_LINE, STR + 0x100);
-        w32(cp::COMMAND_LINE_LEN, 3);
-        w32(cp::STARTUP_FLAGS, cp::STARTF_USESTDHANDLES);
-        w64(cp::ENVIRONMENT, STR + 0x200);
-        w32(cp::ENVIRONMENT_LEN, 5);
-        w32(cp::FLAGS, cp::FLAG_INHERIT_HANDLES | cp::FLAG_HANDLE_LIST);
-        w64(cp::CURRENT_DIRECTORY, STR + 0x300);
-        w32(cp::CURRENT_DIRECTORY_LEN, 3);
-        w32(cp::HANDLE_COUNT, 2);
-        w64(cp::HANDLE_LIST, STR + 0x400);
-        for i in 0..3 {
-            w64(cp::STD_HANDLES + 8 * i, 0x20 + 4 * i as u64);
-        }
+        m.write_pod(GuestPtr::new(STR + 0x400), &[0x10u64, 0x14]).unwrap();
+        let r = R {
+            image: STR,
+            image_len: 8,
+            creation_flags: cp::CREATE_SUSPENDED,
+            command_line: STR + 0x100,
+            command_line_len: 3,
+            startup_flags: cp::STARTF_USESTDHANDLES,
+            environment: STR + 0x200,
+            environment_len: 5,
+            flags: cp::FLAG_INHERIT_HANDLES | cp::FLAG_HANDLE_LIST,
+            current_directory: STR + 0x300,
+            current_directory_len: 3,
+            handle_count: 2,
+            handle_list: STR + 0x400,
+            std_handles: [0x20, 0x24, 0x28],
+            ..R::default()
+        };
+        m.write_pod(blk(), &r).unwrap();
         m
     }
 
@@ -1052,29 +1055,29 @@ mod create_process {
         assert_eq!(r.handle_list, Some(vec![Handle(0x10), Handle(0x14)]));
         assert_eq!(r.std_handles, [Handle(0x20), Handle(0x24), Handle(0x28)]);
         // Without the list flag the list is not read, whatever its pointer.
-        m.write_u32(BLOCK + cp::FLAGS as u64, cp::FLAG_INHERIT_HANDLES).unwrap();
-        m.write_u64(BLOCK + cp::HANDLE_LIST as u64, 0xdead_0000).unwrap();
+        m.write_pod(field!(blk(), R.flags), &cp::FLAG_INHERIT_HANDLES).unwrap();
+        m.write_pod(field!(blk(), R.handle_list), &0xdead_0000).unwrap();
         let Ok(LocalRequest::CreateProcess(r)) = local::decode(&call(BLOCK), &m) else { panic!() };
         assert_eq!(r.handle_list, None);
         assert_eq!(r.pseudoconsole, None, "no attribute, whatever the field holds");
         // The pseudoconsole attribute's HPCON (D655 item 4).
-        m.write_u32(BLOCK + cp::FLAGS as u64, cp::FLAG_PSEUDOCONSOLE).unwrap();
-        m.write_u64(BLOCK + cp::PSEUDOCONSOLE as u64, 0x5C0_0010).unwrap();
+        m.write_pod(field!(blk(), R.flags), &cp::FLAG_PSEUDOCONSOLE).unwrap();
+        m.write_pod(field!(blk(), R.pseudoconsole), &0x5C0_0010).unwrap();
         let Ok(LocalRequest::CreateProcess(r)) = local::decode(&call(BLOCK), &m) else { panic!() };
         assert_eq!(r.pseudoconsole, Some(0x5C0_0010));
         assert_eq!(r.runtime_data, None, "no runtime data, whatever its fields hold");
         // The runtime data, copied in once (D674 item 7): its bytes as given,
         // unaligned and of any length up to 65,535.
-        m.write_u32(BLOCK + cp::FLAGS as u64, cp::FLAG_RUNTIME_DATA).unwrap();
+        m.write_pod(field!(blk(), R.flags), &cp::FLAG_RUNTIME_DATA).unwrap();
         m.write(STR + 0x501, &[1, 2, 3, 4, 5]).unwrap();
-        m.write_u64(BLOCK + cp::RUNTIME_DATA as u64, STR + 0x501).unwrap();
-        m.write_u32(BLOCK + cp::RUNTIME_DATA_LEN as u64, 5).unwrap();
+        m.write_pod(field!(blk(), R.runtime_data), &(STR + 0x501)).unwrap();
+        m.write_pod(field!(blk(), R.runtime_data_len), &5).unwrap();
         let Ok(LocalRequest::CreateProcess(r)) = local::decode(&call(BLOCK), &m) else { panic!() };
         m.write(STR + 0x501, &[9]).unwrap();
         assert_eq!(r.runtime_data, Some(vec![1, 2, 3, 4, 5]));
         assert_eq!(r.pseudoconsole, None);
         // An empty command line is allowed (the runtime gets none).
-        m.write_u32(BLOCK + cp::COMMAND_LINE_LEN as u64, 0).unwrap();
+        m.write_pod(field!(blk(), R.command_line_len), &0).unwrap();
         assert!(local::decode(&call(BLOCK), &m).is_ok());
     }
 
@@ -1085,8 +1088,8 @@ mod create_process {
             edit(&m);
             assert_eq!(local::decode(&call(BLOCK), &m).err(), Some(want));
         };
-        let w32 = |o: usize, v: u32| move |m: &VecMemory| m.write_u32(BLOCK + o as u64, v).unwrap();
-        let w64 = |o: usize, v: u64| move |m: &VecMemory| m.write_u64(BLOCK + o as u64, v).unwrap();
+        let w32 = |f: GuestPtr<u32>, v: u32| move |m: &VecMemory| m.write_pod(f, &v).unwrap();
+        let w64 = |f: GuestPtr<u64>, v: u64| move |m: &VecMemory| m.write_pod(f, &v).unwrap();
         // The block itself.
         assert_eq!(local::decode(&call(0), &cmem()).err(), Some(NtStatus::ACCESS_VIOLATION));
         assert_eq!(local::decode(&call(BLOCK + 4), &cmem()).err(), Some(NtStatus::DATATYPE_MISALIGNMENT));
@@ -1094,22 +1097,22 @@ mod create_process {
         // Past the mapping: the block's last bytes are not readable.
         assert_eq!(local::decode(&call(BLOCK + 0x200 - 64), &cmem()).err(), Some(NtStatus::ACCESS_VIOLATION));
         // Unknown flags, huge lengths, NULL and unmapped strings.
-        bad(&w32(cp::FLAGS, 0x40), NtStatus::INVALID_PARAMETER);
-        bad(&w32(cp::FLAGS, u32::MAX), NtStatus::INVALID_PARAMETER);
+        bad(&w32(field!(blk(), R.flags), 0x40), NtStatus::INVALID_PARAMETER);
+        bad(&w32(field!(blk(), R.flags), u32::MAX), NtStatus::INVALID_PARAMETER);
         // The reserved word after the runtime data's length, with and without
         // the flag.
-        bad(&w32(cp::RESERVED, 1), NtStatus::INVALID_PARAMETER);
+        bad(&w32(field!(blk(), R.reserved), 1), NtStatus::INVALID_PARAMETER);
         let runtime = |len: u32, data: u64| {
             move |m: &VecMemory| {
-                m.write_u32(BLOCK + cp::FLAGS as u64, cp::FLAG_RUNTIME_DATA).unwrap();
-                m.write_u32(BLOCK + cp::RUNTIME_DATA_LEN as u64, len).unwrap();
-                m.write_u64(BLOCK + cp::RUNTIME_DATA as u64, data).unwrap();
+                m.write_pod(field!(blk(), R.flags), &cp::FLAG_RUNTIME_DATA).unwrap();
+                m.write_pod(field!(blk(), R.runtime_data_len), &len).unwrap();
+                m.write_pod(field!(blk(), R.runtime_data), &data).unwrap();
             }
         };
         bad(
             &|m: &VecMemory| {
                 runtime(4, STR)(m);
-                m.write_u32(BLOCK + cp::RESERVED as u64, 0x8000_0000).unwrap();
+                m.write_pod(field!(blk(), R.reserved), &0x8000_0000).unwrap();
             },
             NtStatus::INVALID_PARAMETER,
         );
@@ -1122,22 +1125,22 @@ mod create_process {
         bad(&runtime(4, 0xdead_0000), NtStatus::ACCESS_VIOLATION);
         bad(&runtime(4, u64::MAX - 1), NtStatus::ACCESS_VIOLATION);
         bad(&runtime(cp::MAX_RUNTIME_DATA, STR), NtStatus::ACCESS_VIOLATION);
-        bad(&w32(cp::IMAGE_LEN, cp::MAX_STRING + 1), NtStatus::INVALID_PARAMETER);
-        bad(&w32(cp::COMMAND_LINE_LEN, u32::MAX), NtStatus::INVALID_PARAMETER);
-        bad(&w32(cp::ENVIRONMENT_LEN, cp::MAX_ENVIRONMENT + 1), NtStatus::INVALID_PARAMETER);
-        bad(&w32(cp::CURRENT_DIRECTORY_LEN, cp::MAX_STRING + 1), NtStatus::INVALID_PARAMETER);
-        bad(&w64(cp::IMAGE, 0), NtStatus::ACCESS_VIOLATION);
-        bad(&w64(cp::COMMAND_LINE, 0xdead_0000), NtStatus::ACCESS_VIOLATION);
-        bad(&w32(cp::IMAGE_LEN, 0x900), NtStatus::ACCESS_VIOLATION);
+        bad(&w32(field!(blk(), R.image_len), cp::MAX_STRING + 1), NtStatus::INVALID_PARAMETER);
+        bad(&w32(field!(blk(), R.command_line_len), u32::MAX), NtStatus::INVALID_PARAMETER);
+        bad(&w32(field!(blk(), R.environment_len), cp::MAX_ENVIRONMENT + 1), NtStatus::INVALID_PARAMETER);
+        bad(&w32(field!(blk(), R.current_directory_len), cp::MAX_STRING + 1), NtStatus::INVALID_PARAMETER);
+        bad(&w64(field!(blk(), R.image), 0), NtStatus::ACCESS_VIOLATION);
+        bad(&w64(field!(blk(), R.command_line), 0xdead_0000), NtStatus::ACCESS_VIOLATION);
+        bad(&w32(field!(blk(), R.image_len), 0x900), NtStatus::ACCESS_VIOLATION);
         // A path is never empty; the environment ends with its double NUL.
-        bad(&w32(cp::IMAGE_LEN, 0), NtStatus::INVALID_PARAMETER);
-        bad(&w32(cp::CURRENT_DIRECTORY_LEN, 0), NtStatus::INVALID_PARAMETER);
-        bad(&w32(cp::ENVIRONMENT_LEN, 4), NtStatus::INVALID_PARAMETER);
-        bad(&w32(cp::ENVIRONMENT_LEN, 1), NtStatus::INVALID_PARAMETER);
+        bad(&w32(field!(blk(), R.image_len), 0), NtStatus::INVALID_PARAMETER);
+        bad(&w32(field!(blk(), R.current_directory_len), 0), NtStatus::INVALID_PARAMETER);
+        bad(&w32(field!(blk(), R.environment_len), 4), NtStatus::INVALID_PARAMETER);
+        bad(&w32(field!(blk(), R.environment_len), 1), NtStatus::INVALID_PARAMETER);
         // The handle list.
-        bad(&w32(cp::HANDLE_COUNT, cp::MAX_HANDLES + 1), NtStatus::INVALID_PARAMETER);
-        bad(&w64(cp::HANDLE_LIST, 0), NtStatus::ACCESS_VIOLATION);
-        bad(&w32(cp::HANDLE_COUNT, 0x300), NtStatus::ACCESS_VIOLATION);
+        bad(&w32(field!(blk(), R.handle_count), cp::MAX_HANDLES + 1), NtStatus::INVALID_PARAMETER);
+        bad(&w64(field!(blk(), R.handle_list), 0), NtStatus::ACCESS_VIOLATION);
+        bad(&w32(field!(blk(), R.handle_count), 0x300), NtStatus::ACCESS_VIOLATION);
         // A Local number is not a Broker call, and back.
         assert_eq!(decode(&call(BLOCK), &cmem(), &Limits::default()).err(), Some(NtStatus::NOT_IMPLEMENTED));
     }

@@ -1090,13 +1090,15 @@ impl<H: Host> Runtime<H> {
                 // parked so a process exit can go on (D72).
                 match blocked(|| self.launch(&req)) {
                     Ok(c) => {
-                        use nt_types::layout::create_process as cp;
-                        let at = |o: usize| req.block.addr() + o as u64;
+                        use guest_mem::field;
+                        use nt_types::create_process::CreateProcessRequest as R;
+                        // In this order, and nothing else of the block (D701).
+                        let b = req.block;
                         let outputs = vec![
-                            Output::u64(guest_mem::GuestPtr::new(at(cp::PROCESS_HANDLE)), c.process.0),
-                            Output::u64(guest_mem::GuestPtr::new(at(cp::THREAD_HANDLE)), c.thread.0),
-                            Output::u32(guest_mem::GuestPtr::new(at(cp::PROCESS_ID)), c.pid),
-                            Output::u32(guest_mem::GuestPtr::new(at(cp::THREAD_ID)), c.tid),
+                            Output::u64(field!(b, R.process_handle), c.process.0),
+                            Output::u64(field!(b, R.thread_handle), c.thread.0),
+                            Output::u32(field!(b, R.process_id), c.pid),
+                            Output::u32(field!(b, R.thread_id), c.tid),
                         ];
                         reply(NtReply::Out { status: NtStatus::SUCCESS, outputs }, mem)
                     }

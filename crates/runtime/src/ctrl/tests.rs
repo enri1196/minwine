@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use guest_mem::GuestMemory;
 use nt_layer::{NtLayer, Roots, Streams, SystemInfo, Vfs};
-use nt_types::layout::create_process as cp;
+use nt_types::create_process as cp;
 
 use super::*;
 use crate::testing::{MockHost, VmMemory};

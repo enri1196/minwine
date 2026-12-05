@@ -1809,7 +1809,8 @@ guests.
 
 - **`MinwineCreateProcess(Request)`, 101, `Local`, argc 1.** A private call
   (not exported by ntdll); kernelbase's `CreateProcessW` makes it with one
-  8-byte-aligned 144-byte request block (`nt_types::layout::create_process`;
+  8-byte-aligned 144-byte request block
+  (`nt_types::create_process::CreateProcessRequest`, D701;
   128 bytes before D674),
   little-endian: image `u64` pointer + `u32` units (a full DOS path), creation
   flags `u32` (0x0C); command line pointer + units, `STARTUPINFO.dwFlags` `u32`

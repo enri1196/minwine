@@ -276,11 +276,11 @@ pub enum LocalRequest {
 }
 
 /// `MinwineCreateProcess`'s request block (D278,
-/// `nt_types::layout::create_process`), decoded: every string copied once.
+/// `nt_types::create_process`), decoded: every string copied once.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CreateProcess {
     /// The block, where the outputs go.
-    pub block: GuestPtr<u8>,
+    pub block: GuestPtr<nt_types::create_process::CreateProcessRequest>,
     pub image: Vec<u16>,
     pub command_line: Vec<u16>,
     /// The whole block, its double NUL included.
@@ -315,31 +315,29 @@ fn read_units(mem: &dyn GuestMemory, addr: u64, len: u32, max: u32) -> Result<Ve
 }
 
 fn decode_create_process(mem: &dyn GuestMemory, block: u64) -> Result<CreateProcess, NtStatus> {
-    use nt_types::layout::create_process as cp;
-    let ptr = out_ptr::<u8>(block, 8)?;
-    let raw = mem.read_vec(block, cp::SIZE)?;
-    let u32_at = |o: usize| u32::from_le_bytes(raw[o..o + 4].try_into().unwrap_or([0; 4]));
-    let u64_at = |o: usize| u64::from_le_bytes(raw[o..o + 8].try_into().unwrap_or([0; 8]));
-    let flags = u32_at(cp::FLAGS);
+    use nt_types::create_process::{self as cp, CreateProcessRequest};
+    let ptr = out_ptr::<CreateProcessRequest>(block, 8)?;
+    // Copied in once: everything below checks and follows this copy only.
+    let r = mem.read_pod(ptr)?;
+    let flags = r.flags;
     if flags & !cp::FLAGS_VALID != 0 {
         return Err(NtStatus::INVALID_PARAMETER);
     }
-    let image = read_units(mem, u64_at(cp::IMAGE), u32_at(cp::IMAGE_LEN), cp::MAX_STRING)?;
-    let command_line = read_units(mem, u64_at(cp::COMMAND_LINE), u32_at(cp::COMMAND_LINE_LEN), cp::MAX_STRING)?;
-    let environment = read_units(mem, u64_at(cp::ENVIRONMENT), u32_at(cp::ENVIRONMENT_LEN), cp::MAX_ENVIRONMENT)?;
-    let current_directory =
-        read_units(mem, u64_at(cp::CURRENT_DIRECTORY), u32_at(cp::CURRENT_DIRECTORY_LEN), cp::MAX_STRING)?;
+    let image = read_units(mem, r.image, r.image_len, cp::MAX_STRING)?;
+    let command_line = read_units(mem, r.command_line, r.command_line_len, cp::MAX_STRING)?;
+    let environment = read_units(mem, r.environment, r.environment_len, cp::MAX_ENVIRONMENT)?;
+    let current_directory = read_units(mem, r.current_directory, r.current_directory_len, cp::MAX_STRING)?;
     // The environment block ends with its double NUL (an empty one is two
     // NULs); a path is never empty.
     if image.is_empty() || current_directory.is_empty() || !environment.ends_with(&[0, 0]) {
         return Err(NtStatus::INVALID_PARAMETER);
     }
-    let count = u32_at(cp::HANDLE_COUNT);
+    let count = r.handle_count;
     let handle_list = if flags & cp::FLAG_HANDLE_LIST != 0 {
         if count > cp::MAX_HANDLES {
             return Err(NtStatus::INVALID_PARAMETER);
         }
-        let list = u64_at(cp::HANDLE_LIST);
+        let list = r.handle_list;
         if count != 0 && list == 0 {
             return Err(NtStatus::ACCESS_VIOLATION);
         }
@@ -350,35 +348,33 @@ fn decode_create_process(mem: &dyn GuestMemory, block: u64) -> Result<CreateProc
     };
     // The runtime data (D674 item 7): 1 to 65,535 bytes; the reserved word
     // is always 0.
-    if u32_at(cp::RESERVED) != 0 {
+    if r.reserved != 0 {
         return Err(NtStatus::INVALID_PARAMETER);
     }
     let runtime_data = if flags & cp::FLAG_RUNTIME_DATA != 0 {
-        let len = u32_at(cp::RUNTIME_DATA_LEN);
+        let len = r.runtime_data_len;
         if len == 0 || len > cp::MAX_RUNTIME_DATA {
             return Err(NtStatus::INVALID_PARAMETER);
         }
-        let data = u64_at(cp::RUNTIME_DATA);
-        if data == 0 {
+        if r.runtime_data == 0 {
             return Err(NtStatus::ACCESS_VIOLATION);
         }
-        Some(mem.read_vec(data, len as usize)?)
+        Some(mem.read_vec(r.runtime_data, len as usize)?)
     } else {
         None
     };
-    let std = |i: usize| Handle(u64_at(cp::STD_HANDLES + 8 * i));
     Ok(CreateProcess {
         block: ptr,
         image,
         command_line,
         environment,
         current_directory,
-        creation_flags: u32_at(cp::CREATION_FLAGS),
-        startup_flags: u32_at(cp::STARTUP_FLAGS),
+        creation_flags: r.creation_flags,
+        startup_flags: r.startup_flags,
         flags,
         handle_list,
-        std_handles: [std(0), std(1), std(2)],
-        pseudoconsole: (flags & cp::FLAG_PSEUDOCONSOLE != 0).then(|| u64_at(cp::PSEUDOCONSOLE)),
+        std_handles: r.std_handles.map(Handle),
+        pseudoconsole: (flags & cp::FLAG_PSEUDOCONSOLE != 0).then_some(r.pseudoconsole),
         runtime_data,
     })
 }

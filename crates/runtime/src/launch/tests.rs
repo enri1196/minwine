@@ -1,7 +1,7 @@
 //! D278's creation-flag table and the exec error mapping.
 
 use nt_types::NtStatus;
-use nt_types::layout::create_process as cp;
+use nt_types::create_process as cp;
 
 use super::{attaches, check_flags, exec_status, has_pe_signature};
 

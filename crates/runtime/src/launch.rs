@@ -18,7 +18,7 @@ use std::sync::Arc;
 use nt_abi::local::CreateProcess;
 use nt_layer::inherit::StdSource;
 use nt_layer::process::{ChildProcess, ChildSpec};
-use nt_types::layout::create_process as cp;
+use nt_types::create_process as cp;
 use nt_types::{Handle, NtStatus};
 
 use crate::children::{self, Bootstrap, Prefix};

@@ -297,8 +297,8 @@ pub unsafe trait Pod: Copy {}
 macro_rules! pod {
     ($($t:ty),* $(,)?) => { $(
         // SAFETY: a primitive integer or float, or an `nt_types::abi`,
-        // `nt_types::console`, `nt_types::window` or `crt::abi`
-        // `#[repr(C)]` struct whose fields are integers, `BuffPtr`s (a
+        // `nt_types::console`, `nt_types::create_process`,
+        // `nt_types::window` or `crt::abi` `#[repr(C)]` struct whose fields are integers, `BuffPtr`s (a
         // `u64`), structs of this list, or arrays of these:
         // every bit pattern of each field is valid, and its padding is part
         // of no field.
@@ -537,6 +537,8 @@ pod!(
     nt_types::abi::RtlUserProcessParameters,
     nt_types::abi::KSystemTime,
     nt_types::abi::KuserSharedData,
+    // The CreateProcess request (the step 7 audit's part 2 §I unit 11, D701).
+    nt_types::create_process::CreateProcessRequest,
 );
 
 // SAFETY: an array of `Pod` values is `Pod`.
