@@ -702,22 +702,54 @@ impl Loop {
                 return self.fail(e);
             }
             self.ring.reap(&mut self.cqes);
-            for c in std::mem::take(&mut self.cqes) {
-                match split(c.user_data) {
-                    (KIND_WAKE, _) => {
-                        let _ = sys::notify::drain(&self.shared.wake);
-                        if self.ring.push(c.user_data, Op::Poll { fd: wake.clone(), events: codes::POLLIN }).is_err() {
-                            return self.fail("the wake poll could not be re-armed".into());
-                        }
-                    }
-                    _ => {
-                        if let Err(e) = self.completion(c) {
-                            return self.fail(e);
-                        }
-                    }
-                }
+            let mut batch: VecDeque<Cqe> = std::mem::take(&mut self.cqes).into();
+            if let Err(e) = self.publish(&mut batch, &wake) {
+                return self.fail(e);
             }
         }
+    }
+
+    /// Handle a batch of completions, timers first (D717): an expiry's pass
+    /// runs before the batch's other completions, and between completions
+    /// the completion queue is read again (shared memory, no system call),
+    /// so a later expiry waits behind at most one publication.
+    fn publish(&mut self, batch: &mut VecDeque<Cqe>, wake: &Holder) -> Result<(), String> {
+        self.timers_first(batch)?;
+        while let Some(c) = batch.pop_front() {
+            match split(c.user_data) {
+                (KIND_WAKE, _) => {
+                    let _ = sys::notify::drain(&self.shared.wake);
+                    if self.ring.push(c.user_data, Op::Poll { fd: wake.clone(), events: codes::POLLIN }).is_err() {
+                        return Err("the wake poll could not be re-armed".into());
+                    }
+                }
+                _ => self.completion(c)?,
+            }
+            self.ring.reap(&mut self.cqes);
+            if !self.cqes.is_empty() {
+                batch.extend(self.cqes.drain(..));
+                self.timers_first(batch)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Take the batch's timer completions now; run the pass an expiry asks
+    /// for.
+    fn timers_first(&mut self, batch: &mut VecDeque<Cqe>) -> Result<(), String> {
+        if !batch.iter().any(|c| split(c.user_data).0 == KIND_TIMER) {
+            return Ok(());
+        }
+        let (timers, rest): (VecDeque<Cqe>, VecDeque<Cqe>) =
+            std::mem::take(batch).into_iter().partition(|c| split(c.user_data).0 == KIND_TIMER);
+        *batch = rest;
+        for c in timers {
+            self.timer_completion(split(c.user_data).1, c.result);
+        }
+        if std::mem::take(&mut self.timer_due) {
+            self.timer_pass()?;
+        }
+        Ok(())
     }
 
     /// Issue the held requests whose time has come; how long until the

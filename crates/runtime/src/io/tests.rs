@@ -75,6 +75,15 @@ impl P {
     }
 
     fn configured(name: &str, disabled: Option<&str>, hold: Option<Duration>) -> P {
+        Self::built(name, disabled, hold, |gw| Arc::new(Arc::downgrade(gw)))
+    }
+
+    fn built(
+        name: &str,
+        disabled: Option<&str>,
+        hold: Option<Duration>,
+        sink: impl FnOnce(&Arc<InProcessGateway>) -> Arc<dyn Sink>,
+    ) -> P {
         let dir = std::env::temp_dir().join(format!("minwine-io-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -98,7 +107,7 @@ impl P {
             faults: Some(faults.clone()),
             hold,
         };
-        let reactor = Reactor::new(Arc::new(Arc::downgrade(&gw)), config).unwrap();
+        let reactor = Reactor::new(sink(&gw), config).unwrap();
         let executor = reactor.executor();
         gw.with_nt_layer(|nt| nt.set_executor(executor));
         P { gw, mem, ctx, dir, reactor: Some(reactor), faults }
@@ -1671,4 +1680,82 @@ fn each_loop_pass_makes_one_io_uring_enter() {
     assert!(loops >= 20, "{loops} passes");
     // The pass in progress may have counted its pass and not yet its enter.
     assert!(enters == loops || enters + 1 == loops, "{enters} enters for {loops} passes");
+}
+
+/// The gateway's sink, logging the order of publications ('c') and timer
+/// passes ('t'); the first publication after `slow` is set sleeps.
+struct Logging {
+    inner: Weak<InProcessGateway>,
+    log: Mutex<Vec<char>>,
+    slow: AtomicBool,
+}
+
+impl Sink for Logging {
+    fn complete(&self, c: Completion) {
+        lock(&self.log).push('c');
+        if self.slow.swap(false, Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        self.inner.complete(c);
+    }
+    fn cancel_done(&self, ticket: CancelTicket, found: bool) {
+        self.inner.cancel_done(ticket, found);
+    }
+    fn timer_pass(&self) -> Option<Deadlines> {
+        lock(&self.log).push('t');
+        self.inner.timer_pass()
+    }
+}
+
+/// D717 item 2: an expiry that arrives while the reactor publishes a batch
+/// of pipe completions runs its pass before the rest of the batch.
+#[test]
+fn a_timer_expiry_runs_its_pass_before_the_rest_of_a_batch() {
+    if !ring_available() {
+        return;
+    }
+    let mut logging = None;
+    let p = P::built("timers-first", None, None, |gw| {
+        let l =
+            Arc::new(Logging { inner: Arc::downgrade(gw), log: Mutex::new(Vec::new()), slow: AtomicBool::new(false) });
+        logging = Some(l.clone());
+        l
+    });
+    let logging = logging.unwrap();
+    const N: u64 = 40;
+    let mut writers = Vec::new();
+    for i in 0..N {
+        let (h, w) = p.pipe_reader();
+        assert_eq!(p.io(Sysno::NtReadFile, h, Handle::NULL, i, 4, 0), NtStatus::PENDING);
+        writers.push(w);
+    }
+    p.until("the reads in the ring", || p.reactor().stats().most_in_flight.load(Ordering::Relaxed) as u64 > N);
+    let req = nt_abi::NtRequest::CreateSync {
+        kind: nt_abi::SyncKind::Timer,
+        handle_out: guest_mem::GuestPtr::new(OUT),
+        access: nt_types::sync::timer::ALL_ACCESS,
+        object: None,
+        params: nt_abi::SyncParams::Timer { notification: true },
+    };
+    let t = match p.gw.with_nt_layer(|nt| nt.handle(&p.ctx, req)) {
+        nt_abi::NtReply::Handle { status, handle, .. } if status == NtStatus::SUCCESS => handle,
+        r => panic!("{r:?}"),
+    };
+    // Due in 100 ms: the first publication below sleeps 300 ms, so the
+    // expiry arrives while the rest of the batch waits.
+    let due = nt_layer::timers::SetTimer { due: -100 * 10_000, routine: 0, context: 0, resume: false, period: 0 };
+    let now = crate::timers::monotonic_now();
+    assert!(p.gw.with_nt_layer(|nt| nt.set_timer(&p.ctx, t, due, now)).is_ok());
+    p.reactor().wake_timers().unwrap();
+    p.until("the timeout armed", || p.reactor().stats().timer_arms[0].load(Ordering::SeqCst) == 1);
+    lock(&logging.log).clear();
+    logging.slow.store(true, Ordering::SeqCst);
+    for w in &mut writers {
+        w.write_all(b"data").unwrap();
+    }
+    p.until("the reads", || p.idle());
+    let log: String = lock(&logging.log).iter().collect();
+    let first_pass = log.find('t').expect("the expiry's pass");
+    let after = log[first_pass..].matches('c').count();
+    assert!(after as u64 >= N / 2, "the pass ran behind the batch: {log}");
 }
