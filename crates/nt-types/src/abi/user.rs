@@ -629,10 +629,9 @@ crate::abi_struct! {
     /// `NONCLIENTMETRICSW` (`winuser.h`, `WINVER >= 0x0600`):
     /// SPI_GETNONCLIENTMETRICS' buffer. Before: user32 `msgbox.rs` and
     /// comctl32 `taskdialog.rs` `message_font`, a `[u8; 504]` (cbSize 0,
-    /// lfMessageFont's height 408 and face 436). Today: the host's writer,
-    /// `display::NonClient::bytes_w` (504, or 500 without
-    /// iPaddedBorderWidth), which part 2's §G unit 22 moves onto this
-    /// struct.
+    /// lfMessageFont's height 408 and face 436). The host's writer,
+    /// `display::NonClient::bytes_w`, writes this struct (504 bytes, or
+    /// the first 500 without iPaddedBorderWidth; §G 22).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct NonClientMetricsW {
@@ -652,6 +651,33 @@ crate::abi_struct! {
         pub status_font: LogFontW = 316,
         pub message_font: LogFontW = 408,
         pub padded_border_width: i32 = 500,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 344, no_padding, plain)]
+    /// `NONCLIENTMETRICSA` (`winuser.h`, `WINVER >= 0x0600`): [`NonClientMetricsW`]
+    /// with `LOGFONTA`s. Before: `display::NonClient::bytes_a` (344, or 340
+    /// without iPaddedBorderWidth; the fonts at 24, 92, 160, 220 and 280).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NonClientMetricsA {
+        pub cb_size: u32 = 0,
+        pub border_width: i32 = 4,
+        pub scroll_width: i32 = 8,
+        pub scroll_height: i32 = 12,
+        pub caption_width: i32 = 16,
+        pub caption_height: i32 = 20,
+        pub caption_font: LogFontA = 24,
+        pub sm_caption_width: i32 = 84,
+        pub sm_caption_height: i32 = 88,
+        pub sm_caption_font: LogFontA = 92,
+        pub menu_width: i32 = 152,
+        pub menu_height: i32 = 156,
+        pub menu_font: LogFontA = 160,
+        pub status_font: LogFontA = 220,
+        pub message_font: LogFontA = 280,
+        pub padded_border_width: i32 = 340,
     }
 }
 

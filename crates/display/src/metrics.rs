@@ -10,7 +10,9 @@
 //! describe the display are computed from the caller's view of it
 //! ([`Screen`]); the rest are run r3's values at 96 dpi.
 
-use nt_types::abi::{LogFontA, LogFontW, Plain};
+use std::mem::offset_of;
+
+use nt_types::abi::{LogFontA, LogFontW, NonClientMetricsA, NonClientMetricsW, Plain};
 
 use crate::Rect;
 use crate::dpi::{self, BASE, mul_div};
@@ -328,49 +330,53 @@ pub fn nonclient(dpi: u32) -> NonClient {
 impl NonClient {
     /// NONCLIENTMETRICSW: 504 bytes, or 500 without iPaddedBorderWidth.
     pub fn bytes_w(&self, cb: u32) -> Vec<u8> {
-        let mut b = Vec::with_capacity(504);
-        b.extend_from_slice(&cb.to_le_bytes());
-        for v in [self.border, self.scroll.0, self.scroll.1, self.caption.0, self.caption.1] {
-            b.extend_from_slice(&v.to_le_bytes());
-        }
-        b.extend_from_slice(&self.caption_font.logfont_w());
-        for v in [self.small_caption.0, self.small_caption.1] {
-            b.extend_from_slice(&v.to_le_bytes());
-        }
-        b.extend_from_slice(&self.font.logfont_w());
-        for v in [self.menu.0, self.menu.1] {
-            b.extend_from_slice(&v.to_le_bytes());
-        }
-        for _ in 0..3 {
-            b.extend_from_slice(&self.font.logfont_w());
-        }
-        if cb >= 504 {
-            b.extend_from_slice(&self.padded.to_le_bytes());
-        }
+        let m = NonClientMetricsW {
+            cb_size: cb,
+            border_width: self.border,
+            scroll_width: self.scroll.0,
+            scroll_height: self.scroll.1,
+            caption_width: self.caption.0,
+            caption_height: self.caption.1,
+            caption_font: self.caption_font.log_font_w(),
+            sm_caption_width: self.small_caption.0,
+            sm_caption_height: self.small_caption.1,
+            sm_caption_font: self.font.log_font_w(),
+            menu_width: self.menu.0,
+            menu_height: self.menu.1,
+            menu_font: self.font.log_font_w(),
+            status_font: self.font.log_font_w(),
+            message_font: self.font.log_font_w(),
+            padded_border_width: self.padded,
+        };
+        let mut b = vec![0u8; NonClientMetricsW::SIZE];
+        m.write_to(&mut b);
+        b.truncate(if cb >= 504 { 504 } else { offset_of!(NonClientMetricsW, padded_border_width) });
         b
     }
 
     /// NONCLIENTMETRICSA: 344 bytes, or 340 without iPaddedBorderWidth.
     pub fn bytes_a(&self, cb: u32) -> Vec<u8> {
-        let mut b = Vec::with_capacity(344);
-        b.extend_from_slice(&cb.to_le_bytes());
-        for v in [self.border, self.scroll.0, self.scroll.1, self.caption.0, self.caption.1] {
-            b.extend_from_slice(&v.to_le_bytes());
-        }
-        b.extend_from_slice(&self.caption_font.logfont_a());
-        for v in [self.small_caption.0, self.small_caption.1] {
-            b.extend_from_slice(&v.to_le_bytes());
-        }
-        b.extend_from_slice(&self.font.logfont_a());
-        for v in [self.menu.0, self.menu.1] {
-            b.extend_from_slice(&v.to_le_bytes());
-        }
-        for _ in 0..3 {
-            b.extend_from_slice(&self.font.logfont_a());
-        }
-        if cb >= 344 {
-            b.extend_from_slice(&self.padded.to_le_bytes());
-        }
+        let m = NonClientMetricsA {
+            cb_size: cb,
+            border_width: self.border,
+            scroll_width: self.scroll.0,
+            scroll_height: self.scroll.1,
+            caption_width: self.caption.0,
+            caption_height: self.caption.1,
+            caption_font: self.caption_font.log_font_a(),
+            sm_caption_width: self.small_caption.0,
+            sm_caption_height: self.small_caption.1,
+            sm_caption_font: self.font.log_font_a(),
+            menu_width: self.menu.0,
+            menu_height: self.menu.1,
+            menu_font: self.font.log_font_a(),
+            status_font: self.font.log_font_a(),
+            message_font: self.font.log_font_a(),
+            padded_border_width: self.padded,
+        };
+        let mut b = vec![0u8; NonClientMetricsA::SIZE];
+        m.write_to(&mut b);
+        b.truncate(if cb >= 344 { 344 } else { offset_of!(NonClientMetricsA, padded_border_width) });
         b
     }
 }

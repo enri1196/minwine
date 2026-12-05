@@ -286,10 +286,10 @@ const _: () = {
 };
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding)]
-    /// `LOGBRUSH` (`wingdi.h`): ExtCreatePen's brush. Before: gdi32
-    /// `dc.rs` `ExtCreatePen`, `lbStyle` at 0, `lbColor` at 4 and
-    /// `lbHatch` at 8.
+    #[layout(size = 16, no_padding, plain)]
+    /// `LOGBRUSH` (`wingdi.h`): ExtCreatePen's brush, and GetObject's answer
+    /// for a brush. Before: gdi32 `dc.rs` `ExtCreatePen`, `lbStyle` at 0,
+    /// `lbColor` at 4 and `lbHatch` at 8; gdi's `object_bytes` (§G 22).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct LogBrush {
@@ -298,6 +298,43 @@ crate::abi_struct! {
         pub color: u32 = 4,
         /// `ULONG_PTR lbHatch`: a hatch style, or a packed DIB's handle.
         pub hatch: u64 = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// `LOGPEN` (`wingdi.h`): GetObject's answer for a pen. Before: gdi's
+    /// `object_bytes`, `lopnStyle` at 0, `lopnWidth.x` at 4 (`.y` zero) and
+    /// `lopnColor` at 12.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LogPen {
+        pub style: u32 = 0,
+        pub width: Point = 4,
+        /// `COLORREF`.
+        pub color: u32 = 12,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding, plain)]
+    /// `EXTLOGPEN` (`wingdi.h`): GetObject's answer for an ExtCreatePen pen,
+    /// its first style entry included; the others follow it (D438).
+    /// Before: gdi's `object_bytes`, the style at 0, width 4, brush style
+    /// 8, colour 12, hatch 16, entry count 24 and the entries from 28.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ExtLogPen {
+        pub pen_style: u32 = 0,
+        pub width: u32 = 4,
+        pub brush_style: u32 = 8,
+        /// `COLORREF`.
+        pub color: u32 = 12,
+        /// `ULONG_PTR elpHatch`.
+        pub hatch: u64 = 16,
+        pub num_entries: u32 = 24,
+        /// `elpStyleEntry[1]`.
+        pub style_entry: [u32; 1] = 28,
     }
 }
 

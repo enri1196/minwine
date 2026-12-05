@@ -92,10 +92,10 @@ pub use file::{
     FileZeroDataInformation,
 };
 pub use gdi::{
-    DevModeA, DevModeW, DisplayDeviceA, DisplayDeviceW, EnumLogFontExA, EnumLogFontExW, Fixed, FontSignature,
-    GlyphMetrics, LogBrush, LogFontA, LogFontW, LogPalette, Mat2, NewTextMetricA, NewTextMetricExA, NewTextMetricExW,
-    NewTextMetricW, OutlineTextMetricW, PaletteEntry, Panose, PointFx, TextMetricA, TextMetricW, TtPolyCurveHead,
-    TtPolygonHeader, XForm,
+    DevModeA, DevModeW, DisplayDeviceA, DisplayDeviceW, EnumLogFontExA, EnumLogFontExW, ExtLogPen, Fixed,
+    FontSignature, GlyphMetrics, LogBrush, LogFontA, LogFontW, LogPalette, LogPen, Mat2, NewTextMetricA,
+    NewTextMetricExA, NewTextMetricExW, NewTextMetricW, OutlineTextMetricW, PaletteEntry, Panose, PointFx, TextMetricA,
+    TextMetricW, TtPolyCurveHead, TtPolygonHeader, XForm,
 };
 pub use imm::{CandidateForm, CompositionForm, InputContext};
 pub use info::{
@@ -137,9 +137,9 @@ pub use user::{
     CreateStructW, CwpRetStruct, CwpStruct, DeleteItemStruct, DlgItemTemplate, DlgItemTemplateEx, DlgTemplate,
     DlgTemplateEx, DrawItemStruct, DrawTextParams, FlashWInfo, HelpInfo, IconInfo, IconMetricsA, IconMetricsW,
     KbdLlHookStruct, MeasureItemStruct, MenuBarInfo, MenuInfo, MenuItemInfoW, MinMaxInfo, MonitorInfo, MonitorInfoExA,
-    MonitorInfoExW, MouseHookStruct, MsLlHookStruct, Msg, MsgBoxParamsW, NcCalcSizeParams, NmHdr, NonClientMetricsW,
-    PaintStruct, Point, Rect, ScrollBarInfo, ScrollInfo, Size, TrackMouseEvent, WindowInfo, WindowPlacement, WindowPos,
-    WndClassExW, WndClassW,
+    MonitorInfoExW, MouseHookStruct, MsLlHookStruct, Msg, MsgBoxParamsW, NcCalcSizeParams, NmHdr, NonClientMetricsA,
+    NonClientMetricsW, PaintStruct, Point, Rect, ScrollBarInfo, ScrollInfo, Size, TrackMouseEvent, WindowInfo,
+    WindowPlacement, WindowPos, WndClassExW, WndClassW,
 };
 pub use uxtheme::{BpAnimationParams, BpPaintParams};
 pub use win32::{

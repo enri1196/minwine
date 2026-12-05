@@ -18,6 +18,8 @@ use crate::rop;
 use crate::stock;
 use crate::xform::{self, Mapping};
 use guest_mem::GuestMemory;
+use nt_types::abi::{ExtLogPen, LogBrush, LogPen, Plain, Point as NtPoint};
+use std::mem::offset_of;
 use std::sync::Arc;
 
 pub type Handle = u64;
@@ -946,22 +948,26 @@ impl Gdi {
         let cb = if buffer { cb } else { 0 };
         let full: Vec<u8> = match o {
             Object::Brush(br) => {
-                let mut b = vec![0u8; 16];
-                b[..4].copy_from_slice(&br.style.to_le_bytes());
-                b[4..8].copy_from_slice(&br.color.to_le_bytes());
-                b[8..16].copy_from_slice(&br.hatch.to_le_bytes());
+                let mut b = vec![0u8; LogBrush::SIZE];
+                LogBrush { style: br.style, color: br.color, hatch: br.hatch }.write_to(&mut b);
                 b
             }
             Object::Pen(p) if p.ext => {
                 // EXTLOGPEN up to its style entries (D438): too small a
                 // buffer gets nothing.
-                let mut b = vec![0u8; 28];
-                b[..4].copy_from_slice(&p.style.to_le_bytes());
-                b[4..8].copy_from_slice(&p.width.to_le_bytes());
-                b[8..12].copy_from_slice(&p.brush_style.to_le_bytes());
-                b[12..16].copy_from_slice(&p.color.to_le_bytes());
-                b[16..24].copy_from_slice(&p.hatch.to_le_bytes());
-                b[24..28].copy_from_slice(&(p.user.len() as u32).to_le_bytes());
+                let e = ExtLogPen {
+                    pen_style: p.style,
+                    width: p.width,
+                    brush_style: p.brush_style,
+                    color: p.color,
+                    hatch: p.hatch,
+                    num_entries: p.user.len() as u32,
+                    style_entry: [0],
+                };
+                // The head, then every entry from `elpStyleEntry` on.
+                let mut b = vec![0u8; ExtLogPen::SIZE];
+                e.write_to(&mut b);
+                b.truncate(offset_of!(ExtLogPen, style_entry));
                 for e in &p.user {
                     b.extend_from_slice(&e.to_le_bytes());
                 }
@@ -971,10 +977,9 @@ impl Gdi {
                 b
             }
             Object::Pen(p) => {
-                let mut b = vec![0u8; 16];
-                b[..4].copy_from_slice(&p.style.to_le_bytes());
-                b[4..8].copy_from_slice(&p.width.to_le_bytes());
-                b[12..16].copy_from_slice(&p.color.to_le_bytes());
+                let mut b = vec![0u8; LogPen::SIZE];
+                let width = NtPoint { x: p.width as i32, y: 0 };
+                LogPen { style: p.style, width, color: p.color }.write_to(&mut b);
                 b
             }
             Object::Font { w, a } => {
