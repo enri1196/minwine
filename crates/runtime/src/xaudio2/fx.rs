@@ -9,9 +9,11 @@
 //! effect's exact size; the volume meter's levels and X3DAudio's outputs
 //! reach the program through the guarded copy only.
 
+use guest_mem::{GuestMemoryExt, GuestPtr};
+use nt_types::abi::{Plain, ReverbParameters, VolumeMeterLevels};
 use sys::faudio::ffi;
 use sys::faudio::{ChainEntry, Fapo, FxClass, X3dInput};
-use xaudio2::effect::{self, Kind, MeterLevels};
+use xaudio2::effect::{self, Kind};
 use xaudio2::hr::{E_INVALIDARG, E_OUTOFMEMORY, S_OK, XAUDIO2_E_INVALID_CALL};
 use xaudio2::x3d;
 
@@ -155,24 +157,24 @@ impl XAudio2State {
             // nothing written (Windows answers S_OK from 1 byte, r4's probe
             // `fx-meter-param-sizes`; what it writes then is not observed,
             // D561).
-            if bytes < effect::meter::SIZE {
+            if bytes < size_of::<VolumeMeterLevels>() {
                 return Ok(());
             }
-            let raw = read(env, out, effect::meter::SIZE).ok_or(E_INVALIDARG)?;
-            let mut levels = [0u8; effect::meter::SIZE];
-            levels.copy_from_slice(&raw);
-            let l = MeterLevels::read(&levels);
+            let l = (out != 0)
+                .then(|| env.mem.read_pod(GuestPtr::<VolumeMeterLevels>::new(out)).ok())
+                .flatten()
+                .ok_or(E_INVALIDARG)?;
             // A ChannelCount other than the meter's is answered S_OK as on
             // Windows (r4 probe `fx-meter-levels-wrong-ch 0x0`, D561), and
             // that many levels are written, those past the meter's channels
             // 0 (r5 `followup-meter-2ch`, D563); at most
             // XAUDIO2_MAX_AUDIO_CHANNELS (minwine's bound, to check).
-            if channels == 0 || l.channels == 0 {
+            if channels == 0 || l.channel_count == 0 {
                 return Err(XAUDIO2_E_INVALID_CALL);
             }
             let (peak, rms) = fapo.meter_levels(channels).ok_or(XAUDIO2_E_INVALID_CALL)?;
-            let n = l.channels.min(MAX_METER_LEVELS) as usize;
-            for (at, mut v) in [(l.peak, peak), (l.rms, rms)] {
+            let n = l.channel_count.min(MAX_METER_LEVELS) as usize;
+            for (at, mut v) in [(l.peak_levels, peak), (l.rms_levels, rms)] {
                 v.resize(n, 0.0);
                 if at != 0 && env.mem.write(at, &float_bytes(&v)).is_err() {
                     return Err(E_INVALIDARG);
@@ -203,7 +205,8 @@ impl XAudio2State {
         b[..keep].copy_from_slice(&current[..keep]);
         b[..n].copy_from_slice(&given);
         effect::set_params(kind, &mut b)?;
-        let late = if kind == Kind::Reverb { le_u32(&b, effect::DISABLE_LATE_FIELD) } else { 0 };
+        let late =
+            if kind == Kind::Reverb { ReverbParameters::read_from(&b).map_or(0, |p| p.disable_late_field) } else { 0 };
         b.truncate(kind.faudio_param_size());
         Ok((b, late))
     }

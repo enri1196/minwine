@@ -452,15 +452,14 @@ fn performance_data_layout() {
 
 #[test]
 fn r1_effect_objects() {
-    use crate::effect::{self, FormatAnswer, Kind, registration as r};
+    use crate::effect::{self, FormatAnswer, Kind};
     for k in effect::KINDS {
         assert_eq!(Kind::from_code(k.code()), Some(k));
-        let b = effect::registration_bytes(k);
-        let name: [u8; 2] = [b[r::FRIENDLY_NAME], b[r::FRIENDLY_NAME + 1]];
-        assert_eq!(name[0], k.name().as_bytes()[0]);
-        assert_eq!(&b[r::MAJOR_VERSION..r::MAJOR_VERSION + 4], &1u32.to_le_bytes(), "1.0 (r1)");
-        assert_eq!(&b[r::MAX_OUTPUT..r::MAX_OUTPUT + 4], &1u32.to_le_bytes());
-        assert_eq!(&b[r::CLSID..r::CLSID + 16], &k.clsid());
+        let r = effect::registration(k);
+        assert_eq!({ r.friendly_name }[0], u16::from(k.name().as_bytes()[0]));
+        assert_eq!({ r.major_version }, 1, "1.0 (r1)");
+        assert_eq!({ r.max_output_buffer_count }, 1);
+        assert_eq!({ r.clsid }.to_bytes(), k.clsid());
     }
     assert_eq!(Kind::Reverb.flags(), 0x1E, "r1 fx-reverb-reg");
     assert_eq!(Kind::VolumeMeter.flags(), 0x3F, "r1 fx-meter-reg");

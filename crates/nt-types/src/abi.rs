@@ -167,8 +167,9 @@ pub use win32::{
     Win32FileAttributeData, Win32FindDataW, Win32FindStreamData,
 };
 pub use xaudio2::{
-    EffectChain, EffectDescriptor, FilterParameters, PerformanceData, SendDescriptor, VoiceDetails, VoiceSends,
-    VoiceState, Xaudio2Buffer, Xaudio2BufferWma,
+    EchoInitData, EchoParameters, EffectChain, EffectDescriptor, FilterParameters, PerformanceData, ReverbParameters,
+    ReverbParameters28, SendDescriptor, VoiceDetails, VoiceSends, VoiceState, VolumeMeterLevels,
+    XapoRegistrationProperties, Xaudio2Buffer, Xaudio2BufferWma,
 };
 pub use xinput::{
     XInputBatteryInformation, XInputCapabilities, XInputCapabilitiesEx, XInputGamepad, XInputKeystroke, XInputState,

@@ -6,7 +6,7 @@
 use super::*;
 use ::xaudio2::hr::{E_INVALIDARG, E_NOTIMPL, S_OK, XAUDIO2_E_INVALID_CALL};
 use guest_mem::GuestPtr;
-use nt_types::abi::PerformanceData;
+use nt_types::abi::{PerformanceData, ReverbParameters};
 use nt_types::window::{self as op, WindowCall, WindowResult, xaudio2 as sel};
 
 /// The bridge's HRESULT and high half.
@@ -97,13 +97,14 @@ fn task_34_xaudio2_effects_and_x3daudio() {
     assert_eq!(x(&t, &[sel::EFFECT_PARAMS_SET, r, p, 57]).0, S_OK);
     t.mem.write(p, &[0u8; 57]).unwrap();
     assert_eq!(x(&t, &[sel::EFFECT_PARAMS_GET, r, p, 57]).0, S_OK);
-    assert_eq!(t.mem.read_u32(p + 53).unwrap(), 1, "DisableLateField as set");
+    let reverb_params = |at: u64| t.mem.read_pod(GuestPtr::<ReverbParameters>::new(at)).unwrap();
+    assert_eq!({ reverb_params(p).disable_late_field }, 1, "DisableLateField as set");
     assert_eq!(x(&t, &[sel::EFFECT_PARAMS_GET, r, p, 0]).0, XAUDIO2_E_INVALID_CALL);
     // D561: out of range is taken and clamped (r4 `reverb-set-range`).
     t.mem.write(p + 4, &301u32.to_le_bytes()).unwrap();
     assert_eq!(x(&t, &[sel::EFFECT_PARAMS_SET, r, p, 57]).0, S_OK);
     assert_eq!(x(&t, &[sel::EFFECT_PARAMS_GET, r, p, 57]).0, S_OK);
-    assert_eq!(t.mem.read_u32(p + 4).unwrap(), 300, "ReflectionsDelay clamped");
+    assert_eq!({ reverb_params(p).reflections_delay }, 300, "ReflectionsDelay clamped");
     // D563: a longer block is taken, its first 57 bytes (r5
     // `followup-echo-set-13`); last, since without a pass FAudio's
     // GetParameters answers one of its three blocks by the count of sets.
@@ -150,15 +151,16 @@ fn task_34_xaudio2_effects_and_x3daudio() {
     // are written as asked.
     t.mem.write(t.page + 0xC40, &[0xFF; 8]).unwrap();
     assert_eq!(x(&t, &[sel::EFFECT_GET, s, 1, levels, 20]).0, S_OK, "one channel of two");
-    assert_eq!(t.mem.read_u32(t.page + 0xC40).unwrap(), 0, "one level written");
-    assert_eq!(t.mem.read_u32(t.page + 0xC44).unwrap(), u32::MAX, "and only one");
+    let peaks = || t.mem.read_pod(GuestPtr::<[u32; 4]>::new(t.page + 0xC40)).unwrap();
+    assert_eq!(peaks()[0], 0, "one level written");
+    assert_eq!(peaks()[1], u32::MAX, "and only one");
     // D563: more than the meter's two: that many, the third 0 (r5
     // `followup-meter-2ch`).
     t.mem.write(levels + 16, &3u32.to_le_bytes()).unwrap();
     t.mem.write(t.page + 0xC40, &[0xFF; 16]).unwrap();
     assert_eq!(x(&t, &[sel::EFFECT_GET, s, 1, levels, 20]).0, S_OK, "three channels of two");
-    assert_eq!(t.mem.read_u32(t.page + 0xC48).unwrap(), 0, "the third level 0");
-    assert_eq!(t.mem.read_u32(t.page + 0xC4C).unwrap(), u32::MAX, "and no fourth");
+    assert_eq!(peaks()[2], 0, "the third level 0");
+    assert_eq!(peaks()[3], u32::MAX, "and no fourth");
     t.mem.write(levels + 16, &0u32.to_le_bytes()).unwrap();
     assert_eq!(x(&t, &[sel::EFFECT_GET, s, 1, levels, 20]).0, XAUDIO2_E_INVALID_CALL, "none");
     t.mem.write(levels + 16, &2u32.to_le_bytes()).unwrap();
