@@ -131,12 +131,12 @@ pub use rtl::{
 };
 pub use shell::{DropFiles, ShItemId};
 pub use user::{
-    Accel, CbtActivateStruct, CbtCreateWnd, ComboBoxInfo, CompareItemStruct, CopyDataStruct, CreateStructW,
-    CwpRetStruct, CwpStruct, DeleteItemStruct, DrawItemStruct, DrawTextParams, FlashWInfo, HelpInfo, IconMetricsA,
-    IconMetricsW, MeasureItemStruct, MenuBarInfo, MenuInfo, MenuItemInfoW, MinMaxInfo, MonitorInfo, MonitorInfoExA,
-    MonitorInfoExW, MouseHookStruct, Msg, MsgBoxParamsW, NcCalcSizeParams, NmHdr, NonClientMetricsW, PaintStruct,
-    Point, Rect, ScrollBarInfo, ScrollInfo, Size, TrackMouseEvent, WindowInfo, WindowPlacement, WindowPos, WndClassExW,
-    WndClassW,
+    Accel, CbtActivateStruct, CbtCreateWnd, ChangeFilterStruct, ComboBoxInfo, CompareItemStruct, CopyDataStruct,
+    CreateStructW, CwpRetStruct, CwpStruct, DeleteItemStruct, DrawItemStruct, DrawTextParams, FlashWInfo, HelpInfo,
+    IconInfo, IconMetricsA, IconMetricsW, KbdLlHookStruct, MeasureItemStruct, MenuBarInfo, MenuInfo, MenuItemInfoW,
+    MinMaxInfo, MonitorInfo, MonitorInfoExA, MonitorInfoExW, MouseHookStruct, MsLlHookStruct, Msg, MsgBoxParamsW,
+    NcCalcSizeParams, NmHdr, NonClientMetricsW, PaintStruct, Point, Rect, ScrollBarInfo, ScrollInfo, Size,
+    TrackMouseEvent, WindowInfo, WindowPlacement, WindowPos, WndClassExW, WndClassW,
 };
 pub use uxtheme::{BpAnimationParams, BpPaintParams};
 pub use win32::{

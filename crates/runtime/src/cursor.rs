@@ -4,8 +4,9 @@
 //! draws through GDI's blits.
 
 use crate::{Runtime, dispatch::lock, vm::Host};
-use guest_mem::GuestMemoryExt;
+use guest_mem::{GuestMemoryExt, GuestPtr};
 use nt_layer::cursors::{Image, from_planes, mono_stride};
+use nt_types::abi::IconInfo;
 use nt_types::window::cursor as sel;
 use platform::video::Command as Video;
 
@@ -71,13 +72,15 @@ impl<H: Host> Runtime<H> {
                     None => 0,
                 };
                 drop(g);
-                let mut b = [0u8; 32];
-                b[..4].copy_from_slice(&u32::from(img.icon).to_le_bytes());
-                b[4..8].copy_from_slice(&(img.hot.0 as u32).to_le_bytes());
-                b[8..12].copy_from_slice(&(img.hot.1 as u32).to_le_bytes());
-                b[16..24].copy_from_slice(&mask.to_le_bytes());
-                b[24..32].copy_from_slice(&color.to_le_bytes());
-                if self.mem.write(a[2], &b).is_err() {
+                let info = IconInfo {
+                    icon: u32::from(img.icon),
+                    x_hotspot: img.hot.0 as u32,
+                    y_hotspot: img.hot.1 as u32,
+                    _pad0: 0,
+                    mask,
+                    color,
+                };
+                if self.mem.write_pod(GuestPtr::new(a[2]), &info).is_err() {
                     let mut g = lock(&self.gdi);
                     let _ = g.delete_object(mask);
                     if color != 0 {
@@ -234,10 +237,8 @@ impl<H: Host> Runtime<H> {
     /// icon-info-indirect-after-delete-bitmaps); a monochrome mask is
     /// required (icon-indirect-no-mask: 0, no error).
     fn icon_indirect(&self, at: u64) -> R {
-        let b = self.mem.read_vec(at, 32).map_err(|_| BAD_POINTER)?;
-        let q = |i: usize| u64::from_le_bytes(b[i..i + 8].try_into().expect("8"));
-        let d = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().expect("4"));
-        let (icon, hx, hy, mask, color) = (d(0) != 0, d(4) as i32, d(8) as i32, q(16), q(24));
+        let i = self.mem.read_pod(GuestPtr::<IconInfo>::new(at)).map_err(|_| BAD_POINTER)?;
+        let (icon, hx, hy, mask, color) = (i.icon != 0, i.x_hotspot as i32, i.y_hotspot as i32, i.mask, i.color);
         if mask == 0 {
             return Ok(0);
         }

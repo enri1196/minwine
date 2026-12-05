@@ -9,6 +9,7 @@ use nt_layer::hooks::{self as model, LOW_LEVEL_TIMEOUT, LowLevel, Step, wh};
 use nt_layer::keys::Press;
 use nt_layer::messages::{Envelope, Message, SendKind};
 use nt_layer::windows::Desktop;
+use nt_types::abi::{KbdLlHookStruct, MsLlHookStruct, Plain, Point};
 use nt_types::window::{self as op, HookStep, MessageRecord, hook as sel, private, record as rec};
 use platform::video::WindowEvent;
 
@@ -39,22 +40,19 @@ pub(crate) fn hold_for(ui: &Desktop, e: &WindowEvent, now: u64) -> Option<Vec<Lo
     if !low.is_empty() || ui.hooks.holding() { Some(low) } else { None }
 }
 
+/// A KBDLLHOOKSTRUCT (its 24 bytes, `dwExtraInfo` 0) in a low-level
+/// event's 32-byte buffer.
 fn kbd(vk: u8, scan: u32, flags: u32, time: u32) -> [u8; 32] {
     let mut b = [0u8; 32];
-    b[0..4].copy_from_slice(&u32::from(vk).to_le_bytes());
-    b[4..8].copy_from_slice(&scan.to_le_bytes());
-    b[8..12].copy_from_slice(&flags.to_le_bytes());
-    b[12..16].copy_from_slice(&time.to_le_bytes());
+    KbdLlHookStruct { vk_code: u32::from(vk), scan_code: scan, flags, time, extra_info: 0 }.write_to(&mut b);
     b
 }
 
+/// An MSLLHOOKSTRUCT (flags 0: real input, never injected).
 fn msll(x: i32, y: i32, data: u32, time: u32, extra: u64) -> [u8; 32] {
     let mut b = [0u8; 32];
-    b[0..4].copy_from_slice(&x.to_le_bytes());
-    b[4..8].copy_from_slice(&y.to_le_bytes());
-    b[8..12].copy_from_slice(&data.to_le_bytes());
-    b[16..20].copy_from_slice(&time.to_le_bytes());
-    b[24..32].copy_from_slice(&extra.to_le_bytes());
+    MsLlHookStruct { pt: Point { x, y }, mouse_data: data, time, extra_info: extra, ..MsLlHookStruct::default() }
+        .write_to(&mut b);
     b
 }
 

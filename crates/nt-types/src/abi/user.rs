@@ -812,6 +812,70 @@ crate::abi_struct! {
     }
 }
 
+crate::abi_struct! {
+    #[layout(size = 24, no_padding, plain)]
+    /// `KBDLLHOOKSTRUCT` (`winuser.h`). Before: crates/runtime `hooks.rs`
+    /// `kbd` (vkCode 0, scanCode 4, flags 8, time 12; `dwExtraInfo` at 16
+    /// zero), of which `hook::LL_EVENT` copies these 24 bytes.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct KbdLlHookStruct {
+        pub vk_code: u32 = 0,
+        pub scan_code: u32 = 4,
+        pub flags: u32 = 8,
+        pub time: u32 = 12,
+        pub extra_info: u64 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding, plain)]
+    /// `MSLLHOOKSTRUCT` (`winuser.h`). Before: crates/runtime `hooks.rs`
+    /// `msll` (the point at 0, mouseData 8, flags 12 zero, time 16,
+    /// `dwExtraInfo` 24).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MsLlHookStruct {
+        pub pt: Point = 0,
+        pub mouse_data: u32 = 8,
+        pub flags: u32 = 12,
+        pub time: u32 = 16,
+        /// The hole before `dwExtraInfo`; zero.
+        pub _pad0: u32 = 20,
+        pub extra_info: u64 = 24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding, plain)]
+    /// `ICONINFO` (`winuser.h`). Before: crates/runtime `cursor.rs`
+    /// GetIconInfo's `[u8; 32]` and `icon_indirect` (`fIcon` 0, the hot
+    /// spot 4 and 8, `hbmMask` 16, `hbmColor` 24).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IconInfo {
+        pub icon: u32 = 0,
+        pub x_hotspot: u32 = 4,
+        pub y_hotspot: u32 = 8,
+        /// The hole before `hbmMask`; zero.
+        pub _pad0: u32 = 12,
+        pub mask: u64 = 16,
+        pub color: u64 = 24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// `CHANGEFILTERSTRUCT` (`winuser.h`). Before: crates/runtime
+    /// `shape.rs` `message_filter` (`cbSize` 0, `ExtStatus` 4).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ChangeFilterStruct {
+        pub cb_size: u32 = 0,
+        pub ext_status: u32 = 4,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

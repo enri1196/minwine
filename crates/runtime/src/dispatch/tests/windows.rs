@@ -1,7 +1,10 @@
 //! End-to-end private bridge with deterministic SDL and guest callback doubles.
 use super::*;
-use guest_mem::GuestPtr;
-use nt_types::abi::Msg;
+use guest_mem::{GuestPtr, field};
+use nt_types::abi::{
+    Msg, Plain, RawInputDevice, RawInputDeviceList, RawInputHeader, RawKeyboard, RawMouse, Rect, RidDeviceInfo,
+    RidDeviceInfoKeyboard,
+};
 use nt_types::window::{self as op, HookStep, MessageRecord, WindowCall, WindowResult};
 use platform::{
     service::{Backend, Owner},
@@ -1320,9 +1323,9 @@ fn task_28_menu_hit_tests_and_replay_check_their_arguments() {
     assert_eq!(win(&t, op::MENU, &[mn::ITEM_RECT, w, menu, 0, 0x7000_0000]), (0, 998));
     // The item's rectangle, and the item at its centre.
     assert_eq!(win(&t, op::MENU, &[mn::ITEM_RECT, w, menu, 0, out]), (1, 0));
-    let r = |i: u64| t.mem.read_u32(out + 4 * i).unwrap() as i32;
-    let (cx, cy) = ((r(0) + r(2)) / 2, (r(1) + r(3)) / 2);
-    assert!(r(2) > r(0) && r(3) > r(1));
+    let r = t.mem.read_pod(GuestPtr::<Rect>::new(out)).unwrap();
+    let (cx, cy) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+    assert!(r.right > r.left && r.bottom > r.top);
     assert_eq!(win(&t, op::MENU, &[mn::POPUP_ITEM_AT, w, menu, cx as i64 as u64, cy as i64 as u64]), (0, 0));
     // BAR_ITEM_AT: a bad window; a window with no menu bar.
     assert_eq!(win(&t, op::MENU, &[mn::BAR_ITEM_AT, 0x1234_5678, 0, 0]).1, 1400);
@@ -1352,10 +1355,9 @@ fn task_28_raw_input_operations_follow_run_r1() {
     set(&t, 32);
     assert_eq!(win(&t, op::MOUSE, &[ms::RAW_DEVICES, buf, cnt, 16]), (2, 0));
     assert_eq!(n(&t), 32);
-    assert_eq!(t.mem.read_u64(buf).unwrap(), MOUSE_DEVICE);
-    assert_eq!(t.mem.read_u32(buf + 8).unwrap(), 0);
-    assert_eq!(t.mem.read_u64(buf + 16).unwrap(), KEYBOARD_DEVICE);
-    assert_eq!(t.mem.read_u32(buf + 24).unwrap(), 1);
+    let list = |i: usize| t.mem.read_pod(GuestPtr::<RawInputDeviceList>::new(buf).add(i)).unwrap();
+    assert_eq!((list(0).device, list(0).ty), (MOUSE_DEVICE, 0));
+    assert_eq!((list(1).device, list(1).ty), (KEYBOARD_DEVICE, 1));
     // GetRawInputDeviceInfo: the name in characters (twice that for A).
     let info = |t: &T, dev: u64, cmd: u32, data: u64, ansi: u64| {
         win(t, op::MOUSE, &[ms::RAW_DEVICE_INFO, dev, u64::from(cmd), data, cnt, ansi])
@@ -1374,7 +1376,8 @@ fn task_28_raw_input_operations_follow_run_r1() {
     assert_eq!(t.mem.read_vec(buf, 8).unwrap(), [b'\\', 0, b'\\', 0, b'?', 0, b'\\', 0]);
     set(&t, 32);
     assert_eq!(info(&t, KEYBOARD_DEVICE, RIDI_DEVICEINFO, buf, 0), (32, 0));
-    assert_eq!(t.mem.read_u32(buf + 8).unwrap(), 81);
+    let device = t.mem.read_pod(field!(GuestPtr::<RidDeviceInfo>::new(buf), RidDeviceInfo.device)).unwrap();
+    assert_eq!(RidDeviceInfoKeyboard::read_from(&device).unwrap().ty, 81);
     set(&t, 4);
     assert_eq!(info(&t, KEYBOARD_DEVICE, RIDI_DEVICEINFO, buf, 0), (0, 122));
     assert_eq!(n(&t), 32);
@@ -1384,22 +1387,18 @@ fn task_28_raw_input_operations_follow_run_r1() {
     assert_eq!(info(&t, 0x1234, RIDI_DEVICENAME, 0, 0), (0, 6));
     assert_eq!(info(&t, 0, RIDI_DEVICENAME, 0, 0), (0, 6));
     // RegisterRawInputDevices and GetRegisteredRawInputDevices.
-    let entry = |t: &T, at: u64, page: u16, usage: u16, flags: u32, hwnd: u64| {
-        let mut b = [0u8; 16];
-        b[0..2].copy_from_slice(&page.to_le_bytes());
-        b[2..4].copy_from_slice(&usage.to_le_bytes());
-        b[4..8].copy_from_slice(&flags.to_le_bytes());
-        b[8..16].copy_from_slice(&hwnd.to_le_bytes());
-        t.mem.write(at, &b).unwrap();
+    let entry = |t: &T, i: usize, usage_page: u16, usage: u16, flags: u32, hwnd_target: u64| {
+        let d = RawInputDevice { usage_page, usage, flags, hwnd_target };
+        t.mem.write_pod(GuestPtr::<RawInputDevice>::new(buf).add(i), &d).unwrap();
     };
-    entry(&t, buf, 1, 2, 0, a);
+    entry(&t, 0, 1, 2, 0, a);
     assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTER, buf, 1, 15]), (0, 87));
     assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTER, 0, 1, 16]), (0, 87));
     assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTER, buf, 0, 16]), (0, 87));
     assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTER, buf, 1, 16]), (1, 0));
-    entry(&t, buf + 16, 1, 6, 1, a);
+    entry(&t, 1, 1, 6, 1, a);
     assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTER, buf, 2, 16]), (0, 87), "reg-two-one-bad");
-    entry(&t, buf, 1, 2, 2, 0);
+    entry(&t, 0, 1, 2, 2, 0);
     assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTER, buf, 1, 16]), (0, 1004));
     set(&t, 0);
     assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTERED, 0, cnt, 16]), (0, 0));
@@ -1409,8 +1408,8 @@ fn task_28_raw_input_operations_follow_run_r1() {
     assert_eq!(n(&t), 1);
     set(&t, 16);
     assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTERED, buf, cnt, 16]), (1, 0));
-    assert_eq!(t.mem.read_u32(buf).unwrap(), 0x0002_0001);
-    assert_eq!(t.mem.read_u64(buf + 8).unwrap(), a);
+    let d = t.mem.read_pod(GuestPtr::<RawInputDevice>::new(buf)).unwrap();
+    assert_eq!((d.usage_page, d.usage, d.hwnd_target), (1, 2, a));
     assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTERED, buf, cnt, 8]), (0, 87));
     // GetRawInputData and GetRawInputBuffer without input.
     let data = |t: &T, h: u64, header: u64| win(t, op::MOUSE, &[ms::RAW_DATA, h, 0x1000_0003, 0, cnt, header]);
@@ -1443,6 +1442,12 @@ fn task_28_raw_input_operations_follow_run_r1() {
         let r = Record { device: KEYBOARD_DEVICE, wparam: 0, data };
         lock(&t.rt.windows).queues.raw_input(tid, Message { hwnd: a, ..Message::default() }, r, 0).unwrap();
     }
+    // A record in the buffer: its RAWINPUTHEADER, its data after it; the
+    // next block at the next 8-byte boundary (NEXTRAWINPUTBLOCK).
+    let header = |at: u64| t.mem.read_pod(GuestPtr::<RawInputHeader>::new(at)).unwrap();
+    let data_at = |at: u64| GuestPtr::<RawInputHeader>::new(at).add(1);
+    let mouse = |at: u64| t.mem.read_pod(data_at(at).cast::<RawMouse>()).unwrap();
+    let next = |at: u64| (at + u64::from(header(at).size)).next_multiple_of(8);
     // rib-query, rib-small: the first record's size.
     set(&t, 0);
     assert_eq!(win(&t, op::MOUSE, &[ms::RAW_BUFFER, 0, cnt, 24]), (0, 0));
@@ -1454,14 +1459,16 @@ fn task_28_raw_input_operations_follow_run_r1() {
     set(&t, 100);
     assert_eq!(win(&t, op::MOUSE, &[ms::RAW_BUFFER, buf, cnt, 24]), (2, 0));
     assert_eq!(n(&t), 100, "rib-read-size: the size stays");
-    assert_eq!((t.mem.read_u32(buf + 4).unwrap(), t.mem.read_u32(buf + 36).unwrap()), (48, 1));
-    assert_eq!((t.mem.read_u32(buf + 48 + 4).unwrap(), t.mem.read_u32(buf + 48 + 36).unwrap()), (48, 2));
+    assert_eq!((header(buf).size, mouse(buf).last_x), (48, 1));
+    assert_eq!(next(buf), buf + 48);
+    assert_eq!((header(next(buf)).size, mouse(next(buf)).last_x), (48, 2));
     // rib-entry-*: each block at the next 8-byte boundary, the key's 40.
     set(&t, 1024);
     assert_eq!(win(&t, op::MOUSE, &[ms::RAW_BUFFER, buf, cnt, 24]), (2, 0));
-    assert_eq!(t.mem.read_u32(buf + 36).unwrap(), 3);
-    assert_eq!((t.mem.read_u32(buf + 48).unwrap(), t.mem.read_u32(buf + 52).unwrap()), (1, 40));
-    assert_eq!(t.mem.read_u32(buf + 48 + 24).unwrap() & 0xFFFF, 0x1E);
+    assert_eq!(mouse(buf).last_x, 3);
+    let key = next(buf);
+    assert_eq!((header(key).ty, header(key).size), (1, 40));
+    assert_eq!(t.mem.read_pod(data_at(key).cast::<RawKeyboard>()).unwrap().make_code, 0x1E);
     // rib-left-wm-input 0: their WM_INPUT messages went.
     let mut ui = lock(&t.rt.windows);
     let any = Filter::default();
@@ -1478,7 +1485,7 @@ fn task_28_raw_input_operations_follow_run_r1() {
     };
     assert_eq!((m.message, m.lparam), (0xFF, h));
     assert_eq!(read(&t, 0x1000_0003, buf), (48, 0));
-    assert_eq!(t.mem.read_u32(buf + 36).unwrap(), 7);
+    assert_eq!(mouse(buf).last_x, 7);
     assert_eq!(read(&t, 0x1000_0005, buf), (24, 0));
     assert_eq!(read(&t, 0x12345, buf), (0, 87));
     set(&t, 0);
