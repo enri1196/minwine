@@ -1649,3 +1649,26 @@ fn a_timer_arms_and_fires_while_pending_pipe_reads_fill_the_ring() {
     drop(writers);
     p.until("the reads", || p.idle());
 }
+
+/// D717 item 1: each loop pass makes one `io_uring_enter`, which submits
+/// what is queued and waits: no separate submit.
+#[test]
+fn each_loop_pass_makes_one_io_uring_enter() {
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("one-enter");
+    let (h, mut w) = p.pipe_reader();
+    for i in 0..20 {
+        let e = p.event();
+        assert_eq!(p.io(Sysno::NtReadFile, h, e, i, 4, 0), NtStatus::PENDING);
+        w.write_all(b"data").unwrap();
+        assert_eq!(p.wait(e), NtStatus::SUCCESS);
+        assert_eq!(p.iosb(i), (NtStatus::SUCCESS, 4));
+    }
+    let s = p.reactor().stats();
+    let (loops, enters) = (s.loops.load(Ordering::SeqCst), s.enters.load(Ordering::SeqCst));
+    assert!(loops >= 20, "{loops} passes");
+    // The pass in progress may have counted its pass and not yet its enter.
+    assert!(enters == loops || enters + 1 == loops, "{enters} enters for {loops} passes");
+}

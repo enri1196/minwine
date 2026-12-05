@@ -240,6 +240,9 @@ pub(crate) struct Stats {
     pub(crate) most_timeouts: AtomicUsize,
     /// Timeout completions of an older generation, or cancelled.
     pub(crate) timer_stale: AtomicU64,
+    /// Loop passes, and `io_uring_enter` calls made by them (D717).
+    pub(crate) loops: AtomicU64,
+    pub(crate) enters: AtomicU64,
 }
 
 struct Queue {
@@ -673,6 +676,7 @@ impl Loop {
             if self.shared.stop.load(Ordering::Acquire) {
                 return self.wind_down(Run::Stopped, "stopped".into());
             }
+            self.shared.stats.loops.fetch_add(1, Ordering::Relaxed);
             let commands = std::mem::take(&mut lock(&self.shared.queue).commands);
             for c in commands {
                 self.command(c);
@@ -693,12 +697,9 @@ impl Loop {
                 (a, b) => a.or(b),
             };
             self.refill();
-            if let Err(e) = self.submit() {
+            // One io_uring_enter submits what is queued and waits (D717).
+            if let Err(e) = self.enter(next_release) {
                 return self.fail(e);
-            }
-            match self.ring.wait(next_release) {
-                Ok(_) => {}
-                Err(e) => return self.fail(format!("io_uring_enter (wait): {e}")),
             }
             self.ring.reap(&mut self.cqes);
             for c in std::mem::take(&mut self.cqes) {
@@ -855,28 +856,35 @@ impl Loop {
         self.note_sizes();
     }
 
-    /// Hand the queued entries to the kernel; a partial submission leaves
-    /// the rest for the next call.
-    fn submit(&mut self) -> Result<(), String> {
+    /// One `io_uring_enter` (D717): hand the queued entries to the kernel
+    /// and wait for a completion, at most `timeout`. Entries the kernel did
+    /// not take stay queued for the next pass. A refused submission (the
+    /// kernel wants completions reaped first) reaps, then retries, bounded.
+    fn enter(&mut self, timeout: Option<Duration>) -> Result<(), String> {
         let mut busy = 0;
-        while self.ring.unsubmitted() > 0 {
-            let injected = self.shared.config.faults.as_ref().and_then(|f| lock(&f.submit).pop_front());
+        loop {
+            let injected = if self.ring.unsubmitted() > 0 {
+                self.shared.config.faults.as_ref().and_then(|f| lock(&f.submit).pop_front())
+            } else {
+                None
+            };
+            self.shared.stats.enters.fetch_add(1, Ordering::Relaxed);
             let r = match injected {
                 Some(errno) => Err(std::io::Error::from_raw_os_error(errno)),
-                None => self.ring.submit(),
+                None => self.ring.wait(if busy == 0 { timeout } else { Some(Duration::from_millis(10)) }),
             };
             match r {
-                Ok(_) => {}
-                Err(e) if e.raw_os_error() == Some(codes::EINTR) => {}
+                Ok(_) => break,
                 Err(e) if matches!(e.raw_os_error(), Some(codes::EAGAIN | codes::EBUSY)) && busy < 100 => {
-                    // The kernel wants completions reaped first.
                     busy += 1;
                     self.ring.reap(&mut self.cqes);
-                    if self.cqes.is_empty() {
-                        let _ = self.ring.wait(Some(Duration::from_millis(10)));
+                    if !self.cqes.is_empty() {
+                        // Completions to handle first; the rest goes in
+                        // with the next pass.
+                        break;
                     }
                 }
-                Err(e) => return Err(format!("io_uring_enter (submit): {e}")),
+                Err(e) => return Err(format!("io_uring_enter: {e}")),
             }
         }
         if self.ring.overflowed() {
