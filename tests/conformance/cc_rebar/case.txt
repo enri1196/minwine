@@ -5,8 +5,10 @@
 # colour (D440), self-checking (tests/guest-progs/cc_controls.c in its rebar
 # mode). The control is a child window of a visible window, which the
 # oracle's Wine (run without a display) cannot make, so the case has no
-# goldens. No native run yet: the expected values are Windows' documentation
-# (Learn), never undocumented metrics.
+# goldens. The expected values are Windows' documentation (Learn), never
+# undocumented metrics, except NMREBAR's fields in RBN_DELETINGBAND and
+# RBN_DELETEDBAND, which native run ctl-defects r1 shows on comctl32 6.16
+# (docs/m9-evidence/ctl-defects-r1-windows, run 47535653112; D711).
 exe = cc_controls.exe
 arg = rebar
 since = M9

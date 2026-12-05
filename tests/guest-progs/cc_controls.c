@@ -141,10 +141,11 @@ static LRESULT CALLBACK parent_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
             item = c->uBand;
             data = c->wID;
         }
-        if (code == RBN_DELETINGBAND) {
+        if (code == RBN_DELETINGBAND || code == RBN_DELETEDBAND) {
             NMREBAR *r = (NMREBAR *)lp;
             item = r->uBand;
             data = r->wID;
+            state = r->dwMask;
         }
         if (code == TTN_SHOW || code == TTN_POP)
             item = n->idFrom;
@@ -998,6 +999,15 @@ static int mode_rebar(void) {
     expect_true("rb-deletingband", a >= 0);
     expect_true("rb-deletedband-after", b > a);
     expect("rb-deletingband-id", a >= 0 ? (long long)ev[a].data : -1, 8);
+    // NMREBAR as comctl32 6.16 fills it (native run ctl-defects r1,
+    // docs/m9-evidence/ctl-defects-r1-windows; D711): RBN_DELETINGBAND
+    // names the band's index, id, style and lParam; RBN_DELETEDBAND only
+    // its id, with uBand 0 for index 1.
+    expect("rb-deletingband-mask", a >= 0 ? (long long)ev[a].state : -1, RBNM_ID | RBNM_STYLE | RBNM_LPARAM);
+    expect("rb-deletingband-band", a >= 0 ? (long long)ev[a].item : -1, 1);
+    expect("rb-deletedband-mask", b >= 0 ? (long long)ev[b].state : -1, RBNM_ID);
+    expect("rb-deletedband-band", b >= 0 ? (long long)ev[b].item : -1, 0);
+    expect("rb-deletedband-id", b >= 0 ? (long long)ev[b].data : -1, 8);
     expect("rb-count-after-delete", SendMessageW(rb, RB_GETBANDCOUNT, 0, 0), 1);
     expect("rb-deleteband-bad", SendMessageW(rb, RB_DELETEBAND, 5, 0), 0);
     DestroyWindow(rb);

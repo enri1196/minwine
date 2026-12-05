@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-698 entries: 687 active, 11 superseded.
+699 entries: 688 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -453,7 +453,7 @@ is in `claude.md`, section "Decisions".
 | D437 | M9 Task 46: uxtheme with visual styles off and dwmapi with composition on (amends D224, D376) | active | M9 | D438, D599, D606 | — | [D437-m9-task-46-uxtheme-with-visual-styles-off-and-dwmapi-with-composition-on-amends-d224-d376.md](D437-m9-task-46-uxtheme-with-visual-styles-off-and-dwmapi-with-composition-on-amends-d224-d376.md) |
 | D438 | M9 Task 46: gdi32's DC state, mapping, clipping, pens, shapes, palettes and the display DC (amends D335, D376, D437) | active | M9 | D439 | — | [D438-m9-task-46-gdi32-dc-state-mapping-clipping-pens-shapes-palettes-and-the-display-dc-amends-d335-d376-d437.md](D438-m9-task-46-gdi32-dc-state-mapping-clipping-pens-shapes-palettes-and-the-display-dc-amends-d335-d376-d437.md) |
 | D439 | M9 Task 46: gdi32's private fonts and glyph data (amends D385, D433, D438) | active | M9 | — | — | [D439-m9-task-46-gdi32-private-fonts-and-glyph-data-amends-d385-d433-d438.md](D439-m9-task-46-gdi32-private-fonts-and-glyph-data-amends-d385-d433-d438.md) |
-| D440 | M9 Task 46: comctl32's tab control, toolbar, tooltip, status bar and rebar classes (amends D372, D434) | active | M9 | D710 | — | [D440-m9-task-46-comctl32-tab-control-toolbar-tooltip-status-bar-and-rebar-classes-amends-d372-d434.md](D440-m9-task-46-comctl32-tab-control-toolbar-tooltip-status-bar-and-rebar-classes-amends-d372-d434.md) |
+| D440 | M9 Task 46: comctl32's tab control, toolbar, tooltip, status bar and rebar classes (amends D372, D434) | active | M9 | D710, D711 | — | [D440-m9-task-46-comctl32-tab-control-toolbar-tooltip-status-bar-and-rebar-classes-amends-d372-d434.md](D440-m9-task-46-comctl32-tab-control-toolbar-tooltip-status-bar-and-rebar-classes-amends-d372-d434.md) |
 | D441 | M9 Task 46: PNG images in icon and cursor resources (amends D369, D434) | active | M9 | — | — | [D441-m9-task-46-png-images-in-icon-and-cursor-resources-amends-d369-d434.md](D441-m9-task-46-png-images-in-icon-and-cursor-resources-amends-d369-d434.md) |
 | D442 | M9 Task 46: window hooks (amends D329, D330, D367, D376, D395, D397, D406, D412, D429, D430) | active | M9 | — | — | [D442-m9-task-46-window-hooks-amends-d329-d330-d367-d376-d395-d397-d406-d412-d429-d430.md](D442-m9-task-46-window-hooks-amends-d329-d330-d367-d376-d395-d397-d406-d412-d429-d430.md) |
 | D443 | M9 Task 46: layered windows, window regions, GetDCEx, InvalidateRgn and message filters (amends D336, D337, D366, D376, D401, D430) | active | M9 | — | — | [D443-m9-task-46-layered-windows-window-regions-getdcex-invalidatergn-and-message-filters-amends-d336-d337-d366-d376-d401-d430.md](D443-m9-task-46-layered-windows-window-regions-getdcex-invalidatergn-and-message-filters-amends-d336-d337-d366-d376-d401-d430.md) |
@@ -723,5 +723,6 @@ is in `claude.md`, section "Decisions".
 | D708 | Typed memory for the compiled activation context's records: their writers and readers | active | M9 | — | — | [D708-typed-memory-for-the-compiled-activation-contexts-records-their-writers-and-readers.md](D708-typed-memory-for-the-compiled-activation-contexts-records-their-writers-and-readers.md) |
 | D709 | Typed guest memory for operation 114's audio records: their writer and readers | active | M9 | — | — | [D709-typed-guest-memory-for-operation-114-s-audio-records-their-writer-and-readers.md](D709-typed-guest-memory-for-operation-114-s-audio-records-their-writer-and-readers.md) |
 | D710 | TCN_KEYDOWN's NMTCKEYDOWN flags at offset 26 (native run ctl-defects r1) | active | M9 | — | — | [D710-tcn-keydown-s-nmtckeydown-flags-at-offset-26-native-run-ctl-defects-r1.md](D710-tcn-keydown-s-nmtckeydown-flags-at-offset-26-native-run-ctl-defects-r1.md) |
+| D711 | The rebar's NMREBAR in RBN_DELETINGBAND and RBN_DELETEDBAND, as comctl32 6 fills it (native run ctl-defects r1) | active | M9 | — | — | [D711-rebar-s-nmrebar-in-rbn-deletingband-and-rbn-deletedband-as-comctl32-6-fills-it-native-run-ctl-defects-r1.md](D711-rebar-s-nmrebar-in-rbn-deletingband-and-rbn-deletedband-as-comctl32-6-fills-it-native-run-ctl-defects-r1.md) |
 
 <!-- index:end -->
