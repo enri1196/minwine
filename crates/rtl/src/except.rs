@@ -9,15 +9,15 @@
 //! stacks are guest-controlled: every bad frame ends the walk with an
 //! error (see [`crate::unwind`]).
 
-use core::mem::offset_of;
+use core::mem::{offset_of, size_of};
 
 use nt_types::NtStatus;
-use nt_types::abi::{ExceptionRecord, disposition as disp};
+use nt_types::abi::{ExceptionRecord, ScopeTable, ScopeTableEntry, disposition as disp};
 use nt_types::layout::GUEST_END;
 
 use crate::unwind::{
     Context, Error, Memory, RuntimeFunction, UNW_FLAG_EHANDLER, UNW_FLAG_NHANDLER, UNW_FLAG_UHANDLER, read_u32,
-    read_u64, virtual_unwind, write_u32,
+    read_u64, read_value, virtual_unwind, write_u32,
 };
 
 /// `DISPATCHER_CONTEXT` (x64, [`nt_types::abi::DispatcherContext`]): its
@@ -245,7 +245,7 @@ pub fn unwind<E: Env + ?Sized>(
                         // copied its dispatcher context into `dc`).
                         crate::unwind::read_context(env, dc.context_record, ctx).map_err(bad)?;
                         next = *ctx;
-                        let entry = RuntimeFunction::read(env, dc.function_entry).map_err(bad)?;
+                        let entry: RuntimeFunction = read_value(env, dc.function_entry).map_err(bad)?;
                         virtual_unwind(env, UNW_FLAG_NHANDLER, dc.image_base, dc.control_pc, entry, &mut next, None)
                             .map_err(bad)?;
                         frame = dc.establisher_frame;
@@ -305,16 +305,17 @@ fn scope_walk<E: ScopeEnv + ?Sized>(env: &mut E, record: u64, frame: u64, contex
     let base = read_u64(env, dc + offset_of!(DispatcherContext, image_base) as u64)?;
     let pc = read_u64(env, dc + offset_of!(DispatcherContext, control_pc) as u64)?.wrapping_sub(base);
     let table = read_u64(env, dc + offset_of!(DispatcherContext, handler_data) as u64)?;
-    let count = read_u32(env, table)?;
+    let count = read_u32(env, table + offset_of!(ScopeTable, count) as u64)?;
     if count > MAX_SCOPES {
         return Err(Error::TooManyScopes);
     }
     let flags = flags_of(env, record)?;
     let scope_index = dc + offset_of!(DispatcherContext, scope_index) as u64;
     let first = read_u32(env, scope_index)?;
+    let records = table + offset_of!(ScopeTable, scope_record) as u64;
     let scope = |env: &E, i: u32| -> Result<[u32; 4], Error> {
-        let at = table + 4 + 16 * i as u64;
-        Ok([read_u32(env, at)?, read_u32(env, at + 4)?, read_u32(env, at + 8)?, read_u32(env, at + 12)?])
+        let s: ScopeTableEntry = read_value(env, records + i as u64 * size_of::<ScopeTableEntry>() as u64)?;
+        Ok([s.begin_address, s.end_address, s.handler_address, s.jump_target])
     };
     if flags & ExceptionRecord::UNWIND == 0 {
         for i in first..count {

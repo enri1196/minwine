@@ -6,7 +6,12 @@
 //! `RtlVirtualUnwind` fills, the TEB's active frames, the `MACHINE_FRAME`
 //! an interrupt pushes, and minwine's exception frame (D76, D698), which
 //! the signal handler writes on the guest stack for
-//! `KiUserExceptionDispatcher`.
+//! `KiUserExceptionDispatcher`. Also the unwind data of an image that
+//! rtl's unwinder decodes (`RUNTIME_FUNCTION`, `UNWIND_INFO`'s head,
+//! `SCOPE_TABLE_AMD64`; the step 7 audit's part 2 §G unit 3): image
+//! formats, read through rtl's bounded `Memory` reads and decoded from
+//! those bytes with [`Plain::read_from`](crate::abi::Plain), never
+//! projected over the image.
 //!
 //! Each size and offset is a literal from the SDK or phnt, cross-checked
 //! against the offsets minwine's code read and wrote before it used these
@@ -481,6 +486,101 @@ crate::abi_struct! {
         pub machine_frame: MachineFrame = 0x590,
         /// Zero: the frame is a multiple of 16 bytes.
         pub _pad1: u64 = 0x5B8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 12, no_padding, plain)]
+    /// `RUNTIME_FUNCTION` (`IMAGE_RUNTIME_FUNCTION_ENTRY`, `winnt.h`, x64;
+    /// llvm-mingw's header: 0, 4, 8, size 12): a function's start, end and
+    /// unwind data, as RVAs. An entry of an image's `.pdata`, of a table
+    /// `RtlAddFunctionTable` registers, or the chained entry after an
+    /// `UNWIND_INFO`'s codes. Before: rtl `unwind.rs`'s `RuntimeFunction`
+    /// (`begin` 0, `end` 4, `unwind_data` 8, read field by field, `SIZE`
+    /// 12) and ntdll `functable.rs`'s `[u32; 3]`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RuntimeFunction {
+        pub begin_address: u32 = 0,
+        pub end_address: u32 = 4,
+        /// `UnwindData` (`UnwindInfoAddress`): the `UNWIND_INFO`'s RVA; with
+        /// bit 0 set, the RVA of the entry to use instead.
+        pub unwind_data: u32 = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 4, no_padding, plain)]
+    /// The fixed head of an `UNWIND_INFO` (Microsoft's "x64 exception
+    /// handling"; no SDK header declares it): `Version:3, Flags:5`,
+    /// `SizeOfProlog`, `CountOfCodes`, `FrameRegister:4, FrameOffset:4`,
+    /// one byte each, then `CountOfCodes` 2-byte `UNWIND_CODE`s. Before:
+    /// rtl `unwind.rs` `virtual_unwind`, which read these four bytes as
+    /// `head[0]` to `head[3]`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct UnwindInfoHeader {
+        /// `Version` (bits 0 to 2) and `Flags` (bits 3 to 7).
+        pub version_and_flags: u8 = 0,
+        pub size_of_prolog: u8 = 1,
+        pub count_of_codes: u8 = 2,
+        /// `FrameRegister` (bits 0 to 3) and `FrameOffset` (bits 4 to 7,
+        /// in units of 16 bytes).
+        pub frame_register_and_offset: u8 = 3,
+    }
+}
+
+impl UnwindInfoHeader {
+    pub const fn version(self) -> u8 {
+        self.version_and_flags & 7
+    }
+
+    /// The `UNW_FLAG_*` bits.
+    pub const fn flags(self) -> u8 {
+        self.version_and_flags >> 3
+    }
+
+    /// The frame register's number (0: none).
+    pub const fn frame_register(self) -> u8 {
+        self.frame_register_and_offset & 15
+    }
+
+    /// `FrameOffset`, in units of 16 bytes.
+    pub const fn frame_offset(self) -> u8 {
+        self.frame_register_and_offset >> 4
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// A `ScopeRecord` of `SCOPE_TABLE_AMD64` (`winnt.h`; llvm-mingw's
+    /// header: 0, 4, 8, 12, size 16): one `__try` scope, RVAs.
+    /// Before: rtl `except.rs` `scope_walk`, which read the four `u32`s at
+    /// `table + 4 + 16 * i`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ScopeTableEntry {
+        pub begin_address: u32 = 0,
+        pub end_address: u32 = 4,
+        /// The `__except` filter, `EXCEPTION_EXECUTE_HANDLER` (1), or the
+        /// `__finally` block when `JumpTarget` is 0.
+        pub handler_address: u32 = 8,
+        /// The `__except` block; 0 for a `__finally`.
+        pub jump_target: u32 = 12,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 20, no_padding)]
+    /// `SCOPE_TABLE_AMD64` (`winnt.h`; llvm-mingw's header: `Count` 0,
+    /// `ScopeRecord` 4, size 20 with its one declared record): the
+    /// language-specific data of `__C_specific_handler`, `Count` records
+    /// long. Read field by field (`Count`, then each record), never whole.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ScopeTable {
+        pub count: u32 = 0,
+        pub scope_record: [ScopeTableEntry; 1] = 4,
     }
 }
 

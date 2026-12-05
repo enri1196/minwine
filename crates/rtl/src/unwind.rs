@@ -18,7 +18,7 @@
 use core::mem::{offset_of, size_of};
 use core::sync::atomic::{Ordering, fence};
 
-use nt_types::abi::{InvertedFunctionTable, MachineFrame, Plain};
+use nt_types::abi::{InvertedFunctionTable, MachineFrame, Plain, UnwindInfoHeader};
 
 /// Guest memory as the unwinder sees it: reads and writes that may fail.
 pub trait Memory {
@@ -128,25 +128,12 @@ pub fn read_context<M: Memory + ?Sized>(m: &M, addr: u64, out: &mut Context) -> 
 
 // ------------------------------------------------------------ function tables
 
-/// `RUNTIME_FUNCTION`: RVAs of the function's start, end and unwind data.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct RuntimeFunction {
-    pub begin: u32,
-    pub end: u32,
-    pub unwind_data: u32,
-}
+/// `RUNTIME_FUNCTION`: RVAs of the function's start, end and unwind data
+/// ([`nt_types::abi::RuntimeFunction`]), read with [`read_value`].
+pub use nt_types::abi::RuntimeFunction;
 
-impl RuntimeFunction {
-    pub const SIZE: u64 = 12;
-
-    pub fn read<M: Memory + ?Sized>(m: &M, addr: u64) -> Result<RuntimeFunction, Error> {
-        Ok(RuntimeFunction {
-            begin: read_u32(m, addr)?,
-            end: read_u32(m, addr + 4)?,
-            unwind_data: read_u32(m, addr + 8)?,
-        })
-    }
-}
+/// A `RUNTIME_FUNCTION`'s size: the stride of a function table.
+const ENTRY: u64 = size_of::<RuntimeFunction>() as u64;
 
 /// Search a sorted function table of `count` entries at `table` for the
 /// entry covering `pc`: the entry's address and value. An entry whose
@@ -163,11 +150,11 @@ pub fn search_table<M: Memory + ?Sized>(
     let (mut lo, mut hi) = (0u64, count as u64);
     while lo < hi {
         let mid = lo + (hi - lo) / 2;
-        let at = table + mid * RuntimeFunction::SIZE;
-        let f = RuntimeFunction::read(m, at)?;
-        if rva < f.begin {
+        let at = table + mid * ENTRY;
+        let f: RuntimeFunction = read_value(m, at)?;
+        if rva < f.begin_address {
             hi = mid;
-        } else if rva >= f.end {
+        } else if rva >= f.end_address {
             lo = mid + 1;
         } else {
             return indirect(m, image_base, at, f).map(Some);
@@ -187,9 +174,9 @@ pub fn scan_table<M: Memory + ?Sized>(
 ) -> Result<Option<(u64, RuntimeFunction)>, Error> {
     let Some(rva) = pc.checked_sub(image_base).filter(|r| *r <= u32::MAX as u64) else { return Ok(None) };
     for i in 0..count as u64 {
-        let at = table + i * RuntimeFunction::SIZE;
-        let f = RuntimeFunction::read(m, at)?;
-        if (f.begin as u64..f.end as u64).contains(&rva) {
+        let at = table + i * ENTRY;
+        let f: RuntimeFunction = read_value(m, at)?;
+        if (f.begin_address as u64..f.end_address as u64).contains(&rva) {
             return indirect(m, image_base, at, f).map(Some);
         }
     }
@@ -206,7 +193,7 @@ fn indirect<M: Memory + ?Sized>(
         return Ok((at, f));
     }
     let real = image_base + (f.unwind_data & !1) as u64;
-    Ok((real, RuntimeFunction::read(m, real)?))
+    Ok((real, read_value(m, real)?))
 }
 
 /// One image in `KiUserInvertedFunctionTable`.
@@ -367,24 +354,23 @@ pub fn virtual_unwind<M: Memory + ?Sized>(
             return Err(Error::ChainTooDeep);
         }
         let info = image_base + f.unwind_data as u64;
-        let mut head = [0u8; 4];
-        if !m.read(info, &mut head) {
-            return Err(Error::Fault(info));
-        }
-        let version = head[0] & 7;
+        let head: UnwindInfoHeader = read_value(m, info)?;
+        let version = head.version();
         if version != 1 && version != 2 {
             return Err(Error::Version(version));
         }
-        flags = (head[0] >> 3) as u32;
-        let (prolog, count) = (head[1] as u64, head[2] as usize);
-        let (frame_reg, frame_off) = ((head[3] & 15) as usize, (head[3] >> 4) as u64);
+        flags = head.flags() as u32;
+        let (prolog, count) = (head.size_of_prolog as u64, head.count_of_codes as usize);
+        let (frame_reg, frame_off) = (head.frame_register() as usize, head.frame_offset() as u64);
+        // The codes follow the head.
+        let codes_at = info + size_of::<UnwindInfoHeader>() as u64;
         let mut codes = [0u8; 512];
         let codes = &mut codes[..2 * count];
-        if !m.read(info + 4, codes) {
-            return Err(Error::Fault(info + 4));
+        if !m.read(codes_at, codes) {
+            return Err(Error::Fault(codes_at));
         }
         let frame = if frame_reg != 0 { r.int[frame_reg].wrapping_sub(frame_off * 16) } else { r.int[RSP] };
-        let start = image_base + f.begin as u64;
+        let start = image_base + f.begin_address as u64;
         // Only the function the PC is in can be inside its prologue or an
         // epilog; chained entries are always complete.
         if depth == 0 {
@@ -459,11 +445,11 @@ pub fn virtual_unwind<M: Memory + ?Sized>(
         }
         // After the codes (padded to an even count): the chained entry, or
         // the handler's RVA and its data.
-        info_end = info + 4 + 2 * (count as u64).next_multiple_of(2);
+        info_end = codes_at + 2 * (count as u64).next_multiple_of(2);
         if flags & UNW_FLAG_CHAININFO == 0 {
             break;
         }
-        f = RuntimeFunction::read(m, info_end)?;
+        f = read_value(m, info_end)?;
     }
     if !out.machine_frame {
         r.pop_rip(m)?;
@@ -548,8 +534,8 @@ fn in_epilog<M: Memory + ?Sized>(
         }
         p += len;
     }
-    let start = image_base + f.begin as u64;
-    let end = image_base + f.end as u64;
+    let start = image_base + f.begin_address as u64;
+    let end = image_base + f.end_address as u64;
     let outside = |t: u64| t < start || t >= end;
     let extra = match b(p)? {
         0xC3 => 0,

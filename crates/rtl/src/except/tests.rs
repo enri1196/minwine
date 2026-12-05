@@ -97,8 +97,8 @@ fn env() -> TestEnv {
     let mut mem = img.mem;
     for (i, f) in entries.iter().enumerate() {
         let a = TABLE + 12 * i as u64;
-        mem.put_u32(a, f.begin);
-        mem.put_u32(a + 4, f.end);
+        mem.put_u32(a, f.begin_address);
+        mem.put_u32(a + 4, f.end_address);
         mem.put_u32(a + 8, f.unwind_data);
     }
     mem.put_u64(SP0 + 0x28, BASE + 0x1108);

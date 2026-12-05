@@ -110,7 +110,7 @@ pub(crate) fn code(offset: u8, op: u8, info: u8) -> u16 {
 }
 
 pub(crate) fn func(begin: u32, end: u32, unwind_data: u32) -> RuntimeFunction {
-    RuntimeFunction { begin, end, unwind_data }
+    RuntimeFunction { begin_address: begin, end_address: end, unwind_data }
 }
 
 const RBX: usize = 3;
@@ -321,7 +321,7 @@ fn a_jump_inside_the_function_is_not_an_epilog() {
 
 fn unwind_err(img: &Img, f: RuntimeFunction) -> Error {
     let sp = STACK + 0x1000;
-    let mut c = ctx_at(BASE + f.begin as u64 + 0x10, sp);
+    let mut c = ctx_at(BASE + f.begin_address as u64 + 0x10, sp);
     let before = c;
     let e = virtual_unwind(&img.mem, UNW_FLAG_EHANDLER, BASE, c.rip, f, &mut c, None).unwrap_err();
     assert_eq!(c, before, "an error leaves the context alone");
@@ -396,8 +396,8 @@ fn failed_reads_are_errors() {
 fn table(img: &mut Img, at: u64, entries: &[RuntimeFunction]) {
     for (i, f) in entries.iter().enumerate() {
         let a = at + 12 * i as u64;
-        img.mem.put_u32(a, f.begin);
-        img.mem.put_u32(a + 4, f.end);
+        img.mem.put_u32(a, f.begin_address);
+        img.mem.put_u32(a + 4, f.end_address);
         img.mem.put_u32(a + 8, f.unwind_data);
     }
 }

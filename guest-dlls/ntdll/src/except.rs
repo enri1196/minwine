@@ -528,7 +528,7 @@ pub(crate) fn lookup(pc: u64) -> Lookup {
     }
     if let Ok(Some(img)) = unwind::lookup_image(&Raw, inverted_table(), pc) {
         let mem = ImageMem(img.image_base, img.size_of_image as u64);
-        let count = img.size_of_table / RuntimeFunction::SIZE as u32;
+        let count = img.size_of_table / size_of::<RuntimeFunction>() as u32;
         if img.size_of_table != 0
             && let Ok(Some((entry_addr, entry))) =
                 unwind::search_table(&mem, img.function_table, count, img.image_base, pc)
@@ -990,7 +990,7 @@ fn virtual_unwind(
     pointers: u64,
 ) -> Result<unwind::Unwound, Error> {
     let walk = Walk::new(0, context);
-    let f = RuntimeFunction::read(&walk, entry).or_else(|_| RuntimeFunction::read(&Raw, entry))?;
+    let f: RuntimeFunction = unwind::read_value(&walk, entry).or_else(|_| unwind::read_value(&Raw, entry))?;
     let mut c = ptr::read_context(context);
     let mut p = unwind::Pointers::default();
     let u = unwind::virtual_unwind(&walk, handler_type, image_base, pc, f, &mut c, Some(&mut p))?;
