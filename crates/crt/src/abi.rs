@@ -12,12 +12,12 @@
 //! and each struct asserts that its fields add up to its size, so a
 //! whole-struct write stores no unspecified bytes.
 //!
-//! This crate does not depend on `nt-types`, so the asserts are this
-//! module's own [`assert_layout!`] rather than `nt_types::assert_layout!`,
-//! and the types have no `Plain` codec: the guest DLLs reach them through
-//! guest-common's `GuestPtr`, which needs only their `#[repr(C)]` layout.
-//! The C++ EH tables, which `cxxeh` reads from images as a format, have
-//! this module's [`Decode`] instead.
+//! The asserts are this module's own [`assert_layout!`] and the types
+//! have no `Plain` codec: the guest DLLs reach them through guest-common's
+//! `GuestPtr`, which needs only their `#[repr(C)]` layout. The C++ EH
+//! tables, which `cxxeh` reads from images as a format, have this module's
+//! [`Decode`] instead. (This crate depends on `nt-types` only for the
+//! Windows structures it reads, such as `TIME_ZONE_INFORMATION`, §G 8.)
 
 pub use crate::calendar::Tm;
 
@@ -334,6 +334,64 @@ pub struct CatchRecord {
 assert_layout!(CatchRecord, size = 64, {
     next: 0, target: 8, state: 16, record: 24, previous: 32, previous_context: 40, status: 48, object: 56,
 });
+
+/// `_FPIEEE_VALUE` (`fpieee.h`, x64): a 16-byte value union, then the
+/// `OperandValid:1` and `Format:4` bit-fields in one word, 16-aligned (the
+/// union's `_FP128` member), so 32 bytes. Checked against
+/// `math::fpieee`'s former `VALUE_FLAGS` 16 and the 32-byte stride of
+/// `OPERAND1` 16, `OPERAND2` 48 and `RESULT` 80.
+#[repr(C, align(16))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FpieeeValue {
+    /// The union: `Fp32Value` in the low 4 bytes, `Fp64Value` in the low 8.
+    pub value: [u64; 2],
+    /// `OperandValid` (bit 0) and `Format` (bits 1 to 4).
+    pub flags: u32,
+    /// The tail up to the 16-byte alignment; zero.
+    pub _pad0: [u32; 3],
+}
+
+assert_layout!(FpieeeValue, size = 32, { value: 0, flags: 16, _pad0: 20 });
+
+impl FpieeeValue {
+    /// The `OperandValid` and `Format` word.
+    pub const fn flags_of(valid: bool, format: u32) -> u32 {
+        valid as u32 | (format << 1)
+    }
+}
+
+/// `_FPIEEE_RECORD` (`fpieee.h`, x64): the `RoundingMode:2`,
+/// `Precision:3` and `Operation:12` bit-fields in one word, the Cause,
+/// Enable and Status `_FPIEEE_EXCEPTION_FLAGS` words, then Operand1,
+/// Operand2 and Result. Checked against `math::fpieee`'s former
+/// `RECORD_SIZE` 112, `OPERAND1` 16, `OPERAND2` 48, `RESULT` 80 and the
+/// words at 0, 4, 8 and 12, which `record` and `except_record` built as
+/// bytes; ucrtbase's `_fpieee_flt` and `_except1` hand it to the program
+/// (the former `Record([u8; 112])` with `align(16)`).
+#[repr(C, align(16))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FpieeeRecord {
+    /// `RoundingMode` (bits 0 and 1), `Precision` (bits 2 to 4) and
+    /// `Operation` (bits 5 to 16).
+    pub mode: u32,
+    pub cause: u32,
+    pub enable: u32,
+    pub status: u32,
+    pub operand1: FpieeeValue,
+    pub operand2: FpieeeValue,
+    pub result: FpieeeValue,
+}
+
+assert_layout!(FpieeeRecord, size = 112, {
+    mode: 0, cause: 4, enable: 8, status: 12, operand1: 16, operand2: 48, result: 80,
+});
+
+impl FpieeeRecord {
+    /// The `RoundingMode`, `Precision` and `Operation` word.
+    pub const fn mode_of(rounding: u32, precision: u32, operation: u32) -> u32 {
+        rounding | (precision << 2) | (operation << 5)
+    }
+}
 
 // The MSVC C++ EH tables (`ehdata.h`, x64): image data the compiler emits
 // and `cxxeh` reads through its `Mem` as a format (D688 rule 12): each

@@ -101,6 +101,29 @@ fn native_stable_orders() {
     }
 }
 
+/// The record's 112 bytes as the program reads them: each field
+/// little-endian at its offset, the padding zero.
+fn record_bytes(r: &crt::abi::FpieeeRecord) -> [u8; 112] {
+    use core::mem::offset_of;
+    use crt::abi::{FpieeeRecord, FpieeeValue};
+    let mut b = [0u8; 112];
+    let mut put = |at: usize, v: &[u8]| b[at..at + v.len()].copy_from_slice(v);
+    put(offset_of!(FpieeeRecord, mode), &r.mode.to_le_bytes());
+    put(offset_of!(FpieeeRecord, cause), &r.cause.to_le_bytes());
+    put(offset_of!(FpieeeRecord, enable), &r.enable.to_le_bytes());
+    put(offset_of!(FpieeeRecord, status), &r.status.to_le_bytes());
+    for (at, v) in [
+        (offset_of!(FpieeeRecord, operand1), r.operand1),
+        (offset_of!(FpieeeRecord, operand2), r.operand2),
+        (offset_of!(FpieeeRecord, result), r.result),
+    ] {
+        put(at + offset_of!(FpieeeValue, value), &v.value[0].to_le_bytes());
+        put(at + offset_of!(FpieeeValue, value) + 8, &v.value[1].to_le_bytes());
+        put(at + offset_of!(FpieeeValue, flags), &v.flags.to_le_bytes());
+    }
+    b
+}
+
 #[test]
 fn native_except1_records() {
     for line in include_str!("../../../tests/fixtures/task21/windows/except-records.tsv").lines() {
@@ -116,7 +139,7 @@ fn native_except1_records() {
         );
         let want: Vec<u8> =
             f[6].as_bytes().as_chunks::<2>().0.iter().map(|p| hex(core::str::from_utf8(p).unwrap()) as u8).collect();
-        assert_eq!(got.as_slice(), want, "probe_math-stdout.txt:{}", f[0]);
+        assert_eq!(record_bytes(&got).as_slice(), want, "probe_math-stdout.txt:{}", f[0]);
     }
 }
 

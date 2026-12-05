@@ -13,6 +13,7 @@ use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 use crt::calendar::{self, Context, FtimeError, Rule, Rules, TimeLocale, Tm, Zone};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
+use nt_types::abi::TimeZoneInformation;
 
 use crate::errno::{self, EINVAL, ERANGE, Ptd};
 use crate::imports::{GetTimeZoneInformation, WideCharToMultiByte};
@@ -109,12 +110,13 @@ fn store(z: &Zone) {
 /// The operating system's zone, its names converted with the ANSI code
 /// page.
 fn from_os() {
-    let mut tzi = [0u8; calendar::TZI_LEN];
-    GetTimeZoneInformation(ptr::addr_of(&mut tzi));
-    store(&calendar::zone_from_tzi(&tzi));
-    for (i, o) in calendar::TZI_NAMES.into_iter().enumerate() {
-        let src = ptr::addr_of(&mut tzi) + o as u64;
-        let n = WideCharToMultiByte(0, 0, src, -1, name_addr(i), NAME_LEN as i32 - 1, 0, 0);
+    let mut tzi = TimeZoneInformation::default();
+    let at = GuestPtr::<TimeZoneInformation>::new(ptr::addr_of(&mut tzi));
+    GetTimeZoneInformation(at.addr());
+    store(&calendar::zone_from_tzi(&at.read()));
+    let names = [field!(at, TimeZoneInformation.standard_name), field!(at, TimeZoneInformation.daylight_name)];
+    for (i, src) in names.into_iter().enumerate() {
+        let n = WideCharToMultiByte(0, 0, src.addr(), -1, name_addr(i), NAME_LEN as i32 - 1, 0, 0);
         GuestPtr::<u8>::new(name_addr(i)).add(if n > 0 { n as usize - 1 } else { 0 }).write(0);
     }
 }

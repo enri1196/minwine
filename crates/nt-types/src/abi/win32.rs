@@ -740,9 +740,9 @@ crate::abi_struct! {
     /// `TIME_ZONE_INFORMATION` (`timezoneapi.h`). Today: kernelbase
     /// `time.rs` `fill_tz` (172 bytes zeroed, the names at 4 and 88) and
     /// `bias` (`Bias` at 0, `StandardBias` at 84); crt `calendar.rs`
-    /// `zone_from_tzi` reads the same offsets from bytes (`TZI_LEN` 172,
-    /// `TZI_NAMES` 4 and 88, the biases at 0, 84 and 168, `DaylightDate`
-    /// at 152).
+    /// `zone_from_tzi`, for ucrtbase's and msvcrt's `_tzset` (before: from
+    /// bytes, `TZI_LEN` 172, `TZI_NAMES` 4 and 88, the biases at 0, 84 and
+    /// 168, `DaylightDate` at 152).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TimeZoneInformation {

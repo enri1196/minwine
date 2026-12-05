@@ -3,14 +3,7 @@
 //! the layout of Microsoft's fpieee.h. The guest adapter reads and writes
 //! the `CONTEXT` and calls the handler.
 
-/// The x64 `_FPIEEE_RECORD` size: four bit-field words, then three
-/// 16-byte-aligned 32-byte `_FPIEEE_VALUE`s.
-pub const RECORD_SIZE: usize = 112;
-pub const OPERAND1: usize = 16;
-pub const OPERAND2: usize = 48;
-pub const RESULT: usize = 80;
-/// The bit-field word after each `_FPIEEE_VALUE`'s 16-byte union.
-const VALUE_FLAGS: usize = 16;
+use crate::abi::{FpieeeRecord, FpieeeValue};
 
 /// `_FPIEEE_FORMAT`.
 pub const FORMAT_FP32: u32 = 0;
@@ -196,52 +189,46 @@ pub fn decode(fetch: &mut dyn FnMut(u64) -> Option<u8>, rip: u64, gpr: &[u64; 16
     })
 }
 
-fn put32(record: &mut [u8; RECORD_SIZE], at: usize, value: u32) {
-    record[at..at + 4].copy_from_slice(&value.to_le_bytes());
-}
-
-fn put_value(record: &mut [u8; RECORD_SIZE], at: usize, format: u32, value: Option<u64>) {
-    let width = if format == FORMAT_FP32 { 4 } else { 8 };
-    if let Some(bits) = value {
-        record[at..at + width].copy_from_slice(&bits.to_le_bytes()[..width]);
-    }
-    put32(record, at + VALUE_FLAGS, u32::from(value.is_some()) | (format << 1));
+/// An `_FPIEEE_VALUE` of `format` holding `value` (its low 4 bytes for
+/// FP32), or not valid and zero.
+fn value(format: u32, value: Option<u64>) -> FpieeeValue {
+    let bits = match value {
+        Some(bits) if format == FORMAT_FP32 => bits & 0xffff_ffff,
+        Some(bits) => bits,
+        None => 0,
+    };
+    FpieeeValue { value: [bits, 0], flags: FpieeeValue::flags_of(value.is_some(), format), ..FpieeeValue::default() }
 }
 
 /// The `_FPIEEE_RECORD` for `instruction` under `mxcsr` with the given
 /// Cause and operand bits (`destination` is the destination register's
 /// old low lane, `source` the source operand). Result's value is left 0
 /// and its OperandValid clear: a fault leaves no result.
-pub fn record(instruction: &Instruction, mxcsr: u32, cause: u32, destination: u64, source: u64) -> [u8; RECORD_SIZE] {
-    let mut out = [0u8; RECORD_SIZE];
+pub fn record(instruction: &Instruction, mxcsr: u32, cause: u32, destination: u64, source: u64) -> FpieeeRecord {
     let rounding = (mxcsr >> 13) & 3;
     let precision = if instruction.result_format == FORMAT_FP32 { 2 } else { 1 };
-    put32(&mut out, 0, rounding | (precision << 2) | (instruction.operation << 5));
-    put32(&mut out, 4, cause);
-    put32(&mut out, 8, from_mxcsr(!(mxcsr >> 7) & 0x3f));
-    put32(&mut out, 12, from_mxcsr(mxcsr & 0x3f));
     let format = instruction.source_format;
-    match instruction.shape {
-        Shape::Binary => {
-            put_value(&mut out, OPERAND1, format, Some(destination));
-            put_value(&mut out, OPERAND2, format, Some(source));
-        }
-        Shape::Unary | Shape::Convert => {
-            put_value(&mut out, OPERAND1, format, Some(source));
-            put_value(&mut out, OPERAND2, format, None);
-        }
+    let (operand1, operand2) = match instruction.shape {
+        Shape::Binary => (value(format, Some(destination)), value(format, Some(source))),
+        Shape::Unary | Shape::Convert => (value(format, Some(source)), value(format, None)),
+    };
+    FpieeeRecord {
+        mode: FpieeeRecord::mode_of(rounding, precision, instruction.operation),
+        cause,
+        enable: from_mxcsr(!(mxcsr >> 7) & 0x3f),
+        status: from_mxcsr(mxcsr & 0x3f),
+        operand1,
+        operand2,
+        result: value(instruction.result_format, None),
     }
-    put_value(&mut out, RESULT, instruction.result_format, None);
-    out
 }
 
-/// Native `_except1` record bytes for the captured inputs (D188).
+/// Native `_except1` record for the captured inputs (D188).
 /// Precision is zero, Operand2 is entirely zero and status records the
 /// already handled category, rather than every requested exception.
 /// The combined cases below are bounded by probe_math-stdout.txt:921-942;
 /// unobserved combinations remain candidates pending the next Windows run.
-pub fn except_record(op: u32, cw: u32, _cause: u32, flags: u32, arg: u64, result: u64) -> [u8; RECORD_SIZE] {
-    let mut out = [0u8; RECORD_SIZE];
+pub fn except_record(op: u32, cw: u32, _cause: u32, flags: u32, arg: u64, result: u64) -> FpieeeRecord {
     let cause = from_mxcsr(flags);
     let status = match (cause, cw) {
         (31, 0x1f80 | 0x1d80) => 17,
@@ -251,15 +238,17 @@ pub fn except_record(op: u32, cw: u32, _cause: u32, flags: u32, arg: u64, result
         (7, 0x0b80) => 2,
         _ => 0,
     };
-    put32(&mut out, 0, ((cw >> 13) & 3) | ((op & 0xfff) << 5));
-    put32(&mut out, 4, cause);
-    put32(&mut out, 8, from_mxcsr(!(cw >> 7) & 0x3f));
-    put32(&mut out, 12, status);
-    put_value(&mut out, OPERAND1, FORMAT_FP64, Some(arg));
     // Native case116 exposes signed zero in Result.Value (artifact line942).
     let result = if cause == 7 && cw == 0x0b80 { result & (1 << 63) } else { result };
-    put_value(&mut out, RESULT, FORMAT_FP64, Some(result));
-    out
+    FpieeeRecord {
+        mode: FpieeeRecord::mode_of((cw >> 13) & 3, 0, op & 0xfff),
+        cause,
+        enable: from_mxcsr(!(cw >> 7) & 0x3f),
+        status,
+        operand1: value(FORMAT_FP64, Some(arg)),
+        operand2: FpieeeValue::default(),
+        result: value(FORMAT_FP64, Some(result)),
+    }
 }
 
 /// The record's exception bit for one MXCSR flag bit.
@@ -268,11 +257,9 @@ pub fn flag_from_mxcsr(bits: u32) -> u32 {
 }
 
 /// Result.Value's bits in the result format, as the handler left them.
-pub fn result(instruction: &Instruction, record: &[u8; RECORD_SIZE]) -> u64 {
-    let mut bytes = [0u8; 8];
-    let width = if instruction.result_format == FORMAT_FP32 { 4 } else { 8 };
-    bytes[..width].copy_from_slice(&record[RESULT..RESULT + width]);
-    u64::from_le_bytes(bytes)
+pub fn result(instruction: &Instruction, record: &FpieeeRecord) -> u64 {
+    let bits = record.result.value[0];
+    if instruction.result_format == FORMAT_FP32 { bits & 0xffff_ffff } else { bits }
 }
 
 #[cfg(test)]
@@ -358,25 +345,28 @@ mod tests {
     fn record_layout() {
         let i = decode_bytes(&[0xf2, 0x0f, 0x5e, 0xc1], &[0; 16]).unwrap();
         let r = record(&i, 0x1d84 | 0x6000, ZERO_DIVIDE, 0x4018_0000_0000_0000, 0);
-        assert_eq!(u32::from_le_bytes(r[0..4].try_into().unwrap()), 3 | (1 << 2) | (80 << 5));
-        assert_eq!(u32::from_le_bytes(r[4..8].try_into().unwrap()), ZERO_DIVIDE);
-        assert_eq!(u32::from_le_bytes(r[8..12].try_into().unwrap()), ZERO_DIVIDE);
-        assert_eq!(u32::from_le_bytes(r[12..16].try_into().unwrap()), ZERO_DIVIDE);
-        assert_eq!(u64::from_le_bytes(r[16..24].try_into().unwrap()), 0x4018_0000_0000_0000);
-        assert_eq!(u32::from_le_bytes(r[32..36].try_into().unwrap()), 1 | (FORMAT_FP64 << 1));
-        assert_eq!(u32::from_le_bytes(r[64..68].try_into().unwrap()), 1 | (FORMAT_FP64 << 1));
-        assert_eq!(u32::from_le_bytes(r[96..100].try_into().unwrap()), FORMAT_FP64 << 1);
+        assert_eq!(r.mode, 3 | (1 << 2) | (80 << 5));
+        assert_eq!((r.cause, r.enable, r.status), (ZERO_DIVIDE, ZERO_DIVIDE, ZERO_DIVIDE));
+        assert_eq!(r.operand1.value, [0x4018_0000_0000_0000, 0]);
+        assert_eq!(r.operand1.flags, 1 | (FORMAT_FP64 << 1));
+        assert_eq!(r.operand2.flags, 1 | (FORMAT_FP64 << 1));
+        assert_eq!(r.result, FpieeeValue { flags: FORMAT_FP64 << 1, ..FpieeeValue::default() });
         let mut r = r;
-        r[80..88].copy_from_slice(&0x405e_e000_0000_0000u64.to_le_bytes());
+        r.result.value[0] = 0x405e_e000_0000_0000;
         assert_eq!(result(&i, &r), 0x405e_e000_0000_0000);
         // sqrtss: Operand1 is the source, Operand2 is not valid.
         let i = decode_bytes(&[0xf3, 0x0f, 0x51, 0xc1], &[0; 16]).unwrap();
         let r = record(&i, 0x1f01, INVALID, 0x1111, 0xbf80_0000);
-        assert_eq!(u32::from_le_bytes(r[0..4].try_into().unwrap()), 2 << 2 | (52 << 5));
-        assert_eq!(u32::from_le_bytes(r[16..20].try_into().unwrap()), 0xbf80_0000);
-        assert_eq!(u32::from_le_bytes(r[32..36].try_into().unwrap()), 1);
-        assert_eq!(u32::from_le_bytes(r[64..68].try_into().unwrap()), 0);
-        assert_eq!(u32::from_le_bytes(r[8..12].try_into().unwrap()), INVALID);
-        assert_eq!(u32::from_le_bytes(r[12..16].try_into().unwrap()), INVALID);
+        assert_eq!(r.mode, 2 << 2 | (52 << 5));
+        assert_eq!(r.operand1.value, [0xbf80_0000, 0]);
+        assert_eq!(r.operand1.flags, 1);
+        assert_eq!(r.operand2, FpieeeValue::default());
+        assert_eq!((r.enable, r.status), (INVALID, INVALID));
+        // An FP32 lane keeps only its low 4 bytes, and reads back as them.
+        let r = record(&i, 0x1f01, INVALID, 0, 0x1234_5678_bf80_0000);
+        assert_eq!(r.operand1.value, [0xbf80_0000, 0]);
+        let mut r = r;
+        r.result.value[0] = 0xffff_ffff_3f80_0000;
+        assert_eq!(result(&decode_bytes(&[0xf2, 0x0f, 0x5a, 0xc1], &[0; 16]).unwrap(), &r), 0x3f80_0000);
     }
 }

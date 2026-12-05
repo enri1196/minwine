@@ -10,6 +10,7 @@
 //! dates. Names come from the DLL; this module only formats.
 
 use crate::time::MAX_TIME64;
+use nt_types::abi::{SystemTime, TimeZoneInformation};
 
 /// `struct tm`: nine `int`s, in the header's order (its layout asserts are
 /// in [`crate::abi`]).
@@ -176,43 +177,32 @@ impl Zone {
     }
 }
 
-/// The size of `TIME_ZONE_INFORMATION`: `Bias`, `StandardName[32]`,
-/// `StandardDate`, `StandardBias`, `DaylightName[32]`, `DaylightDate`,
-/// `DaylightBias`.
-pub const TZI_LEN: usize = 172;
-/// Where the two names start in a `TIME_ZONE_INFORMATION`.
-pub const TZI_NAMES: [usize; 2] = [4, 88];
-
-fn tzi_i32(b: &[u8; TZI_LEN], o: usize) -> i64 {
-    i64::from(i32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]))
-}
-
-fn tzi_u16(b: &[u8; TZI_LEN], o: usize) -> i64 {
-    i64::from(u16::from_le_bytes([b[o], b[o + 1]]))
-}
-
 /// A `SYSTEMTIME` transition (`wMonth`, `wDayOfWeek`, `wDay` as the week,
 /// `wHour`, `wMinute`, `wSecond`) as a rule.
-fn tzi_rule(b: &[u8; TZI_LEN], o: usize) -> Rule {
+fn os_rule(t: &SystemTime) -> Rule {
     Rule {
-        month: tzi_u16(b, o + 2),
-        week: tzi_u16(b, o + 6),
-        wday: tzi_u16(b, o + 4),
-        time: tzi_u16(b, o + 8) * 3600 + tzi_u16(b, o + 10) * 60 + tzi_u16(b, o + 12),
+        month: i64::from(t.month),
+        week: i64::from(t.day),
+        wday: i64::from(t.day_of_week),
+        time: i64::from(t.hour) * 3600 + i64::from(t.minute) * 60 + i64::from(t.second),
     }
 }
 
 /// The zone a `TIME_ZONE_INFORMATION` describes: `_timezone` is the bias
 /// plus the standard bias, in seconds; daylight time exists when the
 /// daylight date has a month, and its bias is relative to standard time.
-pub fn zone_from_tzi(b: &[u8; TZI_LEN]) -> Zone {
-    let (bias, std_bias, dst_bias) = (tzi_i32(b, 0), tzi_i32(b, 84), tzi_i32(b, 168));
-    let daylight = tzi_u16(b, 152 + 2) != 0;
+pub fn zone_from_tzi(tzi: &TimeZoneInformation) -> Zone {
+    let (bias, std_bias, dst_bias) = (i64::from(tzi.bias), i64::from(tzi.standard_bias), i64::from(tzi.daylight_bias));
+    let daylight = tzi.daylight_date.month != 0;
     Zone {
         timezone: (bias + std_bias) * 60,
         dstbias: if daylight { (dst_bias - std_bias) * 60 } else { 0 },
         daylight,
-        rules: if daylight { Rules::Os { start: tzi_rule(b, 152), end: tzi_rule(b, 68) } } else { Rules::None },
+        rules: if daylight {
+            Rules::Os { start: os_rule(&tzi.daylight_date), end: os_rule(&tzi.standard_date) }
+        } else {
+            Rules::None
+        },
     }
 }
 
@@ -639,18 +629,16 @@ mod tests {
 
     #[test]
     fn zone_from_time_zone_information() {
-        let mut b = [0u8; TZI_LEN];
-        assert_eq!(zone_from_tzi(&b), Zone::UTC);
+        let mut tzi = TimeZoneInformation::default();
+        assert_eq!(zone_from_tzi(&tzi), Zone::UTC);
         // Central European: bias -60, DST from the last Sunday of March at
         // 02:00 to the last Sunday of October at 03:00, bias -60.
-        b[0..4].copy_from_slice(&(-60i32).to_le_bytes());
-        for (o, month, hour) in [(68usize, 10u16, 3u16), (152, 3, 2)] {
-            b[o + 2..o + 4].copy_from_slice(&month.to_le_bytes());
-            b[o + 6..o + 8].copy_from_slice(&5u16.to_le_bytes());
-            b[o + 8..o + 10].copy_from_slice(&hour.to_le_bytes());
-        }
-        b[168..172].copy_from_slice(&(-60i32).to_le_bytes());
-        let z = zone_from_tzi(&b);
+        tzi.bias = -60;
+        let date = |month, hour| SystemTime { month, day: 5, hour, ..SystemTime::default() };
+        tzi.standard_date = date(10, 3);
+        tzi.daylight_date = date(3, 2);
+        tzi.daylight_bias = -60;
+        let z = zone_from_tzi(&tzi);
         assert_eq!((z.timezone, z.dstbias, z.daylight), (-3600, -3600, true));
         // 2024-03-31 01:00 UTC is 03:00 CEST; 00:59:59 UTC is 01:59:59 CET.
         assert_eq!(localtime(1_711_846_800, &z).unwrap().hour, 3);

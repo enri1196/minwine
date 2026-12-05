@@ -1,12 +1,13 @@
 [package]
 name = "crt"
-description = "Pure logic behind our C runtime DLLs (printf and scanf engines, number parsing, argv, time, math). no_std; shared with the guest DLLs and tested on the host (D103). Its one dependency is pe-core (no dependencies of its own), for the C++ EH engine's image headers (D688 rule 5)."
+description = "Pure logic behind our C runtime DLLs (printf and scanf engines, number parsing, argv, time, math). no_std; shared with the guest DLLs and tested on the host (D103). Its dependencies are pe-core, for the C++ EH engine's image headers, and nt-types, for the Windows structures it reads (TIME_ZONE_INFORMATION); neither has dependencies of its own (D688 rule 5)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+nt-types.workspace = true
 pe-core.workspace = true
 
 [lints]
