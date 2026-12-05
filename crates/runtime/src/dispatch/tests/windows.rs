@@ -1047,6 +1047,80 @@ fn task_28_mouse_operation_checks_its_arguments() {
     assert_eq!(win(&t, op::MOUSE, &[ms::GET_CLIP, 0]), (0, 998));
     assert_eq!(win(&t, op::MOUSE, &[ms::GET_CLIP, out]), (1, 0));
 }
+/// MENUINFO and MENUBARINFO keep their SDK bytes and ranges (D688 rule
+/// 13: written before they became structs, at `winuser.h`'s literal
+/// offsets): SetMenuInfo reads the fields its mask names, GetMenuInfo
+/// writes only those and leaves the rest of the caller's 40 bytes as they
+/// were; GetMenuBarInfo writes all 48 bytes (cbSize, rcBar, hMenu, a NULL
+/// hwndMenu and no focus) and nothing past them.
+#[test]
+fn menu_info_and_bar_info_keep_their_sdk_bytes() {
+    use nt_layer::menus::mim;
+    use nt_types::window::menu as mn;
+    let t = T::new("window-menu-bytes");
+    let (info, out) = (t.page + 0x3000, t.page + 0x3100);
+    let u32_at = |b: &[u8], i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap());
+    let u64_at = |b: &[u8], i: usize| u64::from_le_bytes(b[i..i + 8].try_into().unwrap());
+    let (menu, _) = win(&t, op::MENU, &[mn::CREATE, 0]);
+    assert_ne!(menu, 0);
+    // SetMenuInfo: cbSize 40, every field.
+    let mut b = [0u8; 40];
+    b[..4].copy_from_slice(&40u32.to_le_bytes());
+    let all = mim::STYLE | mim::MAXHEIGHT | mim::BACKGROUND | mim::HELPID | mim::MENUDATA;
+    b[4..8].copy_from_slice(&all.to_le_bytes());
+    b[8..12].copy_from_slice(&0x0400_0000u32.to_le_bytes());
+    b[12..16].copy_from_slice(&77u32.to_le_bytes());
+    b[16..24].copy_from_slice(&0x1234u64.to_le_bytes());
+    b[24..28].copy_from_slice(&9u32.to_le_bytes());
+    b[32..40].copy_from_slice(&0xDEAD_BEEFu64.to_le_bytes());
+    t.mem.write(info, &b).unwrap();
+    assert_eq!(win(&t, op::MENU, &[mn::INFO_SET, menu, info]), (1, 0));
+    // GetMenuInfo with two fields asked: those two, the rest untouched.
+    let mut g = [0xAAu8; 48];
+    g[..4].copy_from_slice(&40u32.to_le_bytes());
+    g[4..8].copy_from_slice(&(mim::MAXHEIGHT | mim::MENUDATA).to_le_bytes());
+    t.mem.write(out, &g).unwrap();
+    assert_eq!(win(&t, op::MENU, &[mn::INFO_GET, menu, out]), (1, 0));
+    let r = t.mem.read_vec(out, 48).unwrap();
+    assert_eq!(u32_at(&r, 12), 77, "cyMax");
+    assert_eq!(u64_at(&r, 32), 0xDEAD_BEEF, "dwMenuData");
+    assert!(r[8..12].iter().chain(&r[16..32]).chain(&r[40..]).all(|&x| x == 0xAA), "only the asked fields");
+    // Every field.
+    g[4..8].copy_from_slice(&all.to_le_bytes());
+    t.mem.write(out, &g).unwrap();
+    assert_eq!(win(&t, op::MENU, &[mn::INFO_GET, menu, out]), (1, 0));
+    let r = t.mem.read_vec(out, 48).unwrap();
+    assert_eq!((u32_at(&r, 8), u32_at(&r, 12), u64_at(&r, 16)), (0x0400_0000, 77, 0x1234));
+    assert_eq!((u32_at(&r, 24), u64_at(&r, 32)), (9, 0xDEAD_BEEF));
+    assert!(r[28..32].iter().chain(&r[40..]).all(|&x| x == 0xAA), "the hole and past cbSize untouched");
+    // A cbSize other than 40.
+    t.mem.write(out, &39u32.to_le_bytes()).unwrap();
+    assert_eq!(win(&t, op::MENU, &[mn::INFO_GET, menu, out]), (0, 87));
+    assert_eq!(win(&t, op::MENU, &[mn::INFO_SET, menu, out]), (0, 87));
+    // GetMenuBarInfo of a window with a menu bar 20 pixels high.
+    let w = live_window(&t, "menu-bytes-w");
+    assert_eq!(win(&t, op::MENU, &[mn::SET_MENU, w, menu]), (1, 0));
+    {
+        let mut ui = lock(&t.rt.windows);
+        let g = &mut ui.windows.get_mut(w).unwrap().geo;
+        g.bar = 20;
+        g.client = display::Rect::new(0, 20, 100, 80);
+    }
+    let mut g = [0xAAu8; 56];
+    g[..4].copy_from_slice(&48u32.to_le_bytes());
+    t.mem.write(out, &g).unwrap();
+    assert_eq!(win(&t, op::MENU, &[mn::BAR_INFO, w, 0xFFFF_FFFD, 0, out]), (1, 0));
+    let r = t.mem.read_vec(out, 56).unwrap();
+    assert_eq!(u32_at(&r, 0), 48);
+    let bar: Vec<i32> = (0..4).map(|i| u32_at(&r, 4 + 4 * i) as i32).collect();
+    assert_eq!(bar[3] - bar[1], 19, "the band less its line");
+    assert_eq!(u64_at(&r, 24), menu, "hMenu");
+    assert!(r[20..24].iter().chain(&r[32..48]).all(|&x| x == 0), "the hole, hwndMenu and the focus bits");
+    assert!(r[48..].iter().all(|&x| x == 0xAA), "nothing past cbSize");
+    t.mem.write(out, &47u32.to_le_bytes()).unwrap();
+    assert_eq!(win(&t, op::MENU, &[mn::BAR_INFO, w, 0xFFFF_FFFD, 0, out]), (0, 87));
+}
+
 /// D446's operations: MOUSE REPLAY, and MENU's hit tests POPUP_ITEM_AT,
 /// BAR_ITEM_AT and ITEM_RECT, with bad windows, menus, items and buffers.
 #[test]
