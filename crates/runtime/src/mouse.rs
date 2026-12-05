@@ -9,6 +9,7 @@ use nt_layer::messages::Message;
 use nt_layer::mouse::{Kind, Pointer};
 use nt_layer::rawinput::Kind as RawKind;
 use nt_layer::windows::Desktop;
+use nt_types::abi::Point;
 use nt_types::window::{TrackState, mouse as sel};
 use platform::video::{Command as Video, WindowEvent};
 
@@ -506,10 +507,7 @@ impl<H: Host> Runtime<H> {
     }
 
     fn write_point(&self, at: u64, x: i32, y: i32) -> R {
-        let mut b = [0u8; 8];
-        b[..4].copy_from_slice(&x.to_le_bytes());
-        b[4..].copy_from_slice(&y.to_le_bytes());
-        self.mem.write(at, &b).map_err(|_| 998u32)?;
+        self.mem.write_pod(GuestPtr::new(at), &Point { x, y }).map_err(|_| 998u32)?;
         Ok(1)
     }
 

@@ -2622,11 +2622,10 @@ impl<H: Host> Runtime<H> {
             }
         }
         if out != 0 {
+            // D719: the window's top-left, a POINT in user32's local.
             let r = lock(&self.windows).windows.get(hwnd)?.geo.rect;
-            let mut b = [0u8; 8];
-            b[..4].copy_from_slice(&r.left.to_le_bytes());
-            b[4..].copy_from_slice(&r.top.to_le_bytes());
-            self.mem.write(out, &b).map_err(|_| Error::Win(998))?;
+            let at = nt_types::abi::Point { x: r.left, y: r.top };
+            self.mem.write_pod(GuestPtr::new(out), &at).map_err(|_| Error::Win(998))?;
         }
         Ok(old)
     }

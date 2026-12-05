@@ -9,7 +9,7 @@ use crate::proc;
 use crate::ptr::GuestPtr;
 use crate::{SendMessageA, SendMessageW, call, call_e, ptr};
 use guest_common::field;
-use nt_types::abi::{CreateStructW, WndClassExW};
+use nt_types::abi::{CreateStructW, Point, WndClassExW};
 use nt_types::window::{self as op, query as q, text as t};
 
 const WM_ENABLE: u32 = 0x0A;
@@ -98,7 +98,8 @@ pub extern "system" fn GetParent(hwnd: u64) -> u64 {
 /// with SWP_NOSIZE | SWP_NOZORDER (run r3 own-setparent-child-trace).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetParent(hwnd: u64, parent: u64) -> u64 {
-    let mut at = [0u32; 2];
+    // D719: the window's position in its new parent's client.
+    let mut at = Point::default();
     let (old, e) = call_e(op::SET_PARENT, &[hwnd, parent, ptr::addr_of(&mut at)]);
     if e != 0 {
         ptr::set_last_error(e);
@@ -107,7 +108,7 @@ pub extern "system" fn SetParent(hwnd: u64, parent: u64) -> u64 {
     let desktop = crate::geometry::GetDesktopWindow();
     let child = call_e(op::LONG, &[hwnd, (-16i64) as u64, 0, 0, 4, 0]).0 & 0x4000_0000 != 0;
     if parent != 0 && parent != desktop && child {
-        crate::geometry::set_window_pos(hwnd, 0, at[0] as i32, at[1] as i32, 0, 0, 0x5, 0);
+        crate::geometry::set_window_pos(hwnd, 0, at.x, at.y, 0, 0, 0x5, 0);
     }
     old
 }

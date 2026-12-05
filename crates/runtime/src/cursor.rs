@@ -6,7 +6,7 @@
 use crate::{Runtime, dispatch::lock, vm::Host};
 use guest_mem::{GuestMemoryExt, GuestPtr};
 use nt_layer::cursors::{Image, from_planes, mono_stride};
-use nt_types::abi::IconInfo;
+use nt_types::abi::{IconInfo, Point};
 use nt_types::window::{CaretRecord, cursor as sel};
 use platform::video::Command as Video;
 
@@ -200,10 +200,7 @@ impl<H: Host> Runtime<H> {
             }
             sel::CARET_GET_POS => {
                 let (x, y) = lock(&self.windows).input.caret_pos(tid);
-                let mut b = [0u8; 8];
-                b[..4].copy_from_slice(&x.to_le_bytes());
-                b[4..].copy_from_slice(&y.to_le_bytes());
-                self.mem.write(a[1], &b).map_err(|_| BAD_POINTER)?;
+                self.mem.write_pod(GuestPtr::new(a[1]), &Point { x, y }).map_err(|_| BAD_POINTER)?;
                 Ok(1)
             }
             _ => Err(INVALID_PARAMETER),

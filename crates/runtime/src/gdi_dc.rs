@@ -9,7 +9,7 @@ use gdi::objects::shapes::Shape;
 use gdi::rect::Rect;
 use gdi::xform::Matrix;
 use guest_mem::{GuestMemoryExt, GuestPtr, Plain, field};
-use nt_types::abi::{LogPalette, PaletteEntry, XForm};
+use nt_types::abi::{LogPalette, PaletteEntry, Point, XForm};
 use nt_types::window::{FreeBits, gdi_dc as sel};
 
 type R = std::result::Result<u64, u32>;
@@ -38,12 +38,13 @@ impl<H: Host> Runtime<H> {
         if count == 0 {
             return Ok(Vec::new());
         }
-        let b = self.mem.read_vec(at, 8 * count as usize).map_err(|_| BAD_POINTER)?;
-        Ok(b.as_chunks::<8>()
+        let b = self.mem.read_vec(at, Point::SIZE * count as usize).map_err(|_| BAD_POINTER)?;
+        Ok(b.as_chunks::<{ Point::SIZE }>()
             .0
             .iter()
             .map(|c| {
-                (i32::from_le_bytes(c[..4].try_into().expect("4")), i32::from_le_bytes(c[4..].try_into().expect("4")))
+                let p = Point::read_from(c).expect("a POINT's bytes");
+                (p.x, p.y)
             })
             .collect())
     }
@@ -52,10 +53,7 @@ impl<H: Host> Runtime<H> {
         if at == 0 {
             return Ok(());
         }
-        let mut b = [0u8; 8];
-        b[..4].copy_from_slice(&p.0.to_le_bytes());
-        b[4..].copy_from_slice(&p.1.to_le_bytes());
-        self.mem.write(at, &b).map_err(|_| BAD_POINTER)
+        self.mem.write_pod(GuestPtr::new(at), &Point { x: p.0, y: p.1 }).map_err(|_| BAD_POINTER)
     }
 
     /// The primary monitor's rectangle in the caller's view: the screen
@@ -185,8 +183,10 @@ impl<H: Host> Runtime<H> {
             sel::DP_TO_LP => {
                 let pts = self.read_points(a[2], a[3])?;
                 let out = lock(&self.gdi).dp_to_lp(hdc, &pts)?;
-                let b: Vec<u8> =
-                    out.iter().flat_map(|&(x, y)| x.to_le_bytes().into_iter().chain(y.to_le_bytes())).collect();
+                let mut b = vec![0u8; Point::SIZE * out.len()];
+                for (c, &(x, y)) in b.as_chunks_mut::<{ Point::SIZE }>().0.iter_mut().zip(&out) {
+                    Point { x, y }.write_to(c);
+                }
                 if !b.is_empty() {
                     self.mem.write(a[2], &b).map_err(|_| BAD_POINTER)?;
                 }
