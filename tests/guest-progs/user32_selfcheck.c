@@ -9,9 +9,11 @@
 // names and handles, DrawTextExW's DRAWTEXTPARAMS, BeginDeferWindowPos,
 // DeferWindowPos and EndDeferWindowPos, Get/SetWindowPlacement's
 // WINDOWPLACEMENT, the edit control's EM_SETTABSTOPS, EM_REPLACESEL,
-// EM_GETHANDLE and EM_SETHANDLE, MessageBoxIndirectW's MSGBOXPARAMSW and
-// its HELPINFO, imm32's Imm{Get,Set}CompositionFont{A,W} (LOGFONTA/W) and
-// ImmLockIMC's INPUTCONTEXT.
+// EM_GETHANDLE and EM_SETHANDLE, the calls an EM_SETWORDBREAKPROC
+// procedure gets (Ctrl+Left, Ctrl+Right, the double click),
+// MessageBoxIndirectW's MSGBOXPARAMSW and its HELPINFO, imm32's
+// Imm{Get,Set}CompositionFont{A,W} (LOGFONTA/W) and ImmLockIMC's
+// INPUTCONTEXT.
 //
 // Each check's comment says where its expected value comes from:
 // "documented relation (Learn)" is a relation Learn or the SDK headers
@@ -537,6 +539,221 @@ static void edit(void) {
     DestroyWindow(e);
 }
 
+// ------------------------------------------------------------ EM_SETWORDBREAKPROC
+
+// Natively observed (native run ctl-defects r1,
+// docs/m9-evidence/ctl-defects-r1-windows, m9_ctl_defects_probe's
+// `user32.wb-*` lines; D712, D713): the calls an EM_SETWORDBREAKPROC
+// procedure gets from Ctrl+Left, Ctrl+Right and a double click, and the
+// selections after them, with the probe's texts, carets and procedure
+// (spaces are the only delimiters), so every expected value below is one
+// the run printed.
+
+#define WB_MAX 8
+static struct {
+    int code, ich, cch, at_text;
+} wb_calls[WB_MAX];
+static int wb_ncalls;
+static const WCHAR *wb_text = L"";
+
+/// Whether `n` bytes at `p` are committed, readable memory.
+static int wb_readable(const void *p, SIZE_T n) {
+    const char *a = p;
+    while (n) {
+        MEMORY_BASIC_INFORMATION mi;
+        fill(&mi, sizeof mi, 0);
+        if (!VirtualQuery(a, &mi, sizeof mi) || mi.State != MEM_COMMIT)
+            return 0;
+        DWORD pr = mi.Protect & 0xFF;
+        if (mi.Protect & PAGE_GUARD || pr == PAGE_NOACCESS || pr == PAGE_EXECUTE || pr == 0)
+            return 0;
+        SIZE_T left = (SIZE_T)((const char *)mi.BaseAddress + mi.RegionSize - a);
+        if (left >= n)
+            return 1;
+        a += left;
+        n -= left;
+    }
+    return 1;
+}
+
+/// The probe's procedure: it records each call (and whether `lpch` holds
+/// the window's text from its first unit) and answers as the probe's did.
+static int CALLBACK wb_proc(LPWSTR lpch, int ich, int cch, int code) {
+    int ok = lpch && (ULONG_PTR)lpch >= 0x10000 && cch > 0 && wb_readable(lpch, (SIZE_T)cch * sizeof(WCHAR));
+    if (wb_ncalls < WB_MAX) {
+        int at = ok;
+        for (int i = 0; at && i < cch; i++)
+            if (lpch[i] != wb_text[i] || !wb_text[i])
+                at = 0;
+        wb_calls[wb_ncalls].code = code;
+        wb_calls[wb_ncalls].ich = ich;
+        wb_calls[wb_ncalls].cch = cch;
+        wb_calls[wb_ncalls].at_text = at;
+    }
+    wb_ncalls++;
+    int i = ich;
+    switch (code) {
+    case WB_ISDELIMITER:
+        return ok && ich >= 0 && ich < cch && lpch[ich] == L' ';
+    case WB_LEFT:
+        if (!ok)
+            return 0;
+        if (i > cch)
+            i = cch;
+        while (i > 0 && lpch[i - 1] == L' ')
+            i--;
+        while (i > 0 && lpch[i - 1] != L' ')
+            i--;
+        return i;
+    case WB_RIGHT:
+        if (!ok)
+            return 0;
+        if (i < 0)
+            i = 0;
+        while (i < cch && lpch[i] != L' ')
+            i++;
+        while (i < cch && lpch[i] == L' ')
+            i++;
+        return i;
+    default:
+        return 0;
+    }
+}
+
+/// The check name `a-b-c-d` (parts may be NULL) in a static buffer.
+static char wb_name_buf[96];
+
+static const char *wb_name(const char *a, const char *b, const char *c, const char *d) {
+    const char *parts[4] = {a, b, c, d};
+    int n = 0;
+    for (int i = 0; i < 4; i++) {
+        if (!parts[i])
+            continue;
+        if (n)
+            wb_name_buf[n++] = '-';
+        for (const char *p = parts[i]; *p && n < (int)sizeof wb_name_buf - 2; p++)
+            wb_name_buf[n++] = *p;
+    }
+    wb_name_buf[n] = 0;
+    return wb_name_buf;
+}
+
+/// The calls since the last reset are `n` (code, ich) pairs over the
+/// whole text (`cch` its length, `lpch` its first unit).
+static void wb_expect_calls(const char *ctl, const char *what, int n, const int *codes, const int *ichs, int cch) {
+    static const char *const idx[WB_MAX] = {"call0", "call1", "call2", "call3", "call4", "call5", "call6", "call7"};
+    expect(wb_name("wb", ctl, what, "calls"), wb_ncalls, n);
+    for (int i = 0; i < n && i < wb_ncalls && i < WB_MAX; i++) {
+        expect(wb_name("wb", ctl, what, idx[i]), wb_calls[i].code, codes[i]);
+        expect(wb_name("wb", ctl, what, idx[i]), wb_calls[i].ich, ichs[i]);
+        expect(wb_name("wb", ctl, what, idx[i]), wb_calls[i].cch, cch);
+        expect(wb_name("wb", ctl, what, idx[i]), wb_calls[i].at_text, 1);
+    }
+}
+
+static void wb_expect_sel(const char *ctl, const char *what, HWND e, int a, int b) {
+    DWORD s = 0, en = 0;
+    SendMessageW(e, EM_GETSEL, (WPARAM)&s, (LPARAM)&en);
+    expect(wb_name("wb", ctl, what, "sel-start"), s, a);
+    expect(wb_name("wb", ctl, what, "sel-end"), en, b);
+}
+
+/// A key down with Ctrl held (the keyboard state set as the probe sets it).
+static void wb_ctrl_key(HWND e, WPARAM vk, LPARAM lp) {
+    BYTE ks[256];
+    GetKeyboardState(ks);
+    BYTE c = ks[VK_CONTROL], lc = ks[VK_LCONTROL];
+    ks[VK_CONTROL] = 0x80;
+    ks[VK_LCONTROL] = 0x80;
+    SetKeyboardState(ks);
+    SendMessageW(e, WM_KEYDOWN, vk, lp);
+    ks[VK_CONTROL] = c;
+    ks[VK_LCONTROL] = lc;
+    SetKeyboardState(ks);
+}
+
+/// A double click on character `pos`, as the probe makes it.
+static void wb_dblclk(HWND e, int pos) {
+    LRESULT p = SendMessageW(e, EM_POSFROMCHAR, pos, 0);
+    int x = 2, y = 2;
+    if (p != -1) {
+        x = (short)LOWORD(p) + 1;
+        y = (short)HIWORD(p) + 2;
+    }
+    LPARAM xy = MAKELPARAM(x, y);
+    SendMessageW(e, WM_LBUTTONDOWN, MK_LBUTTON, xy);
+    SendMessageW(e, WM_LBUTTONUP, 0, xy);
+    SendMessageW(e, WM_LBUTTONDBLCLK, MK_LBUTTON, xy);
+    SendMessageW(e, WM_LBUTTONUP, 0, xy);
+    if (GetCapture() == e)
+        ReleaseCapture();
+}
+
+/// One control: an empty text, then `text` with the caret at `pos`. With
+/// text, WB_LEFT at the caret answers 6 and WB_RIGHT at 7 answers `end`.
+static void wb_control(const char *ctl, DWORD style, const WCHAR *text, int pos, int end) {
+    HWND e = CreateWindowExW(WS_EX_CLIENTEDGE, L"Edit", L"", WS_CHILD | WS_VISIBLE | style, 10, 10, 220, 80, top_a, 0,
+                             self, 0);
+    expect(wb_name("wb", ctl, "made", 0), e != 0, 1);
+    if (!e)
+        return;
+    SetFocus(e);
+    pump();
+    wb_text = L"";
+    SendMessageW(e, EM_SETWORDBREAKPROC, 0, (LPARAM)wb_proc);
+    // An empty text: no call, the selection stays at 0 (D712; the run's
+    // `empty.*.calls=0` and `sel=0,0`).
+    SendMessageW(e, EM_SETSEL, 0, 0);
+    wb_ncalls = 0;
+    wb_ctrl_key(e, VK_LEFT, 0x014B0001);
+    expect(wb_name("wb", ctl, "empty-ctrl-left", "calls"), wb_ncalls, 0);
+    wb_expect_sel(ctl, "empty-ctrl-left", e, 0, 0);
+    wb_ncalls = 0;
+    wb_ctrl_key(e, VK_RIGHT, 0x014D0001);
+    expect(wb_name("wb", ctl, "empty-ctrl-right", "calls"), wb_ncalls, 0);
+    wb_expect_sel(ctl, "empty-ctrl-right", e, 0, 0);
+    wb_ncalls = 0;
+    wb_dblclk(e, 0);
+    expect(wb_name("wb", ctl, "empty-dblclk", "calls"), wb_ncalls, 0);
+    wb_expect_sel(ctl, "empty-dblclk", e, 0, 0);
+    // With text (D713): Ctrl+Left asks WB_LEFT at the caret then WB_RIGHT
+    // at 7 and goes to 6; Ctrl+Right asks WB_ISDELIMITER, WB_LEFT and
+    // WB_RIGHT at 7 and goes to the end; a double click asks WB_LEFT then
+    // WB_RIGHT at 7 and selects 6 to the end.
+    wb_text = text;
+    SetWindowTextW(e, text);
+    int cch = 0;
+    while (text[cch])
+        cch++;
+    const int lr[2] = {WB_LEFT, WB_RIGHT}, dlr[3] = {WB_ISDELIMITER, WB_LEFT, WB_RIGHT};
+    const int at2[2] = {pos, 7}, at3[3] = {pos, pos, 7};
+    SendMessageW(e, EM_SETSEL, pos, pos);
+    wb_ncalls = 0;
+    wb_ctrl_key(e, VK_LEFT, 0x014B0001);
+    wb_expect_calls(ctl, "ctrl-left", 2, lr, at2, cch);
+    wb_expect_sel(ctl, "ctrl-left", e, 6, 6);
+    SendMessageW(e, EM_SETSEL, pos, pos);
+    wb_ncalls = 0;
+    wb_ctrl_key(e, VK_RIGHT, 0x014D0001);
+    wb_expect_calls(ctl, "ctrl-right", 3, dlr, at3, cch);
+    wb_expect_sel(ctl, "ctrl-right", e, end, end);
+    SendMessageW(e, EM_SETSEL, pos, pos);
+    wb_ncalls = 0;
+    wb_dblclk(e, pos);
+    wb_expect_calls(ctl, "dblclk", 2, lr, at2, cch);
+    wb_expect_sel(ctl, "dblclk", e, 6, end);
+    wb_text = L"";
+    DestroyWindow(e);
+    pump();
+}
+
+static void word_break(void) {
+    // Run ctl-defects r1: `user32.wb-single.*` (caret 8, WB_RIGHT(7) 11)
+    // and `user32.wb-multi.*` (caret 14, WB_RIGHT(7) 18).
+    wb_control("single", ES_AUTOHSCROLL, L"alpha beta gamma", 8, 11);
+    wb_control("multi", ES_MULTILINE | ES_AUTOVSCROLL, L"alpha beta\r\ngamma delta", 14, 18);
+}
+
 // ------------------------------------------------------------ MessageBoxIndirectW
 
 static const WCHAR box_caption[] = L"U32 Selfcheck Box";
@@ -806,6 +1023,7 @@ void entry(void) {
     defer();
     placement();
     edit();
+    word_break();
     imm();
     message_box_indirect();
     DestroyWindow(top_b);
