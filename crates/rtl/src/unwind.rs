@@ -476,6 +476,48 @@ impl Regs {
 
 type Apply<'a, 'b> = (&'a mut Regs, &'a mut Option<&'b mut Pointers>);
 
+/// Machine code from `at`, decoded as [`in_epilog`] reads it (D688 rule
+/// 12: an instruction stream is a format). Each read takes exactly the
+/// bytes of one field, as the decoder asks for them, so an epilog that ends
+/// at the last readable byte still decodes; a failed read is the
+/// [`Error::Fault`] of that field's address.
+struct Code<'m, M: ?Sized> {
+    m: &'m M,
+    at: u64,
+}
+
+impl<M: Memory + ?Sized> Code<'_, M> {
+    /// The `N` bytes `i` bytes in.
+    fn bytes<const N: usize>(&self, i: u64) -> Result<[u8; N], Error> {
+        let addr = self.at.wrapping_add(i);
+        let mut b = [0; N];
+        if self.m.read(addr, &mut b) { Ok(b) } else { Err(Error::Fault(addr)) }
+    }
+
+    fn u8(&self, i: u64) -> Result<u8, Error> {
+        self.bytes::<1>(i).map(|b| b[0])
+    }
+
+    /// An 8-bit displacement or immediate, sign-extended.
+    fn i8(&self, i: u64) -> Result<u64, Error> {
+        self.u8(i).map(|b| b as i8 as i64 as u64)
+    }
+
+    fn u16(&self, i: u64) -> Result<u16, Error> {
+        self.bytes(i).map(u16::from_le_bytes)
+    }
+
+    /// A 32-bit displacement or immediate, sign-extended.
+    fn i32(&self, i: u64) -> Result<u64, Error> {
+        self.bytes(i).map(|b| i32::from_le_bytes(b) as i64 as u64)
+    }
+
+    /// Past the `n` bytes of an instruction.
+    fn skip(&mut self, n: u64) {
+        self.at = self.at.wrapping_add(n);
+    }
+}
+
 /// Is `pc` in an epilog of `f` (`add rsp, n` or `lea rsp, [frame + n]`,
 /// then pops of non-volatile registers, then `ret` or a jump out of the
 /// function)? With `apply`, also run the rest of the epilog on the
@@ -488,29 +530,28 @@ fn in_epilog<M: Memory + ?Sized>(
     frame_reg: usize,
     mut apply: Option<Apply<'_, '_>>,
 ) -> Result<bool, Error> {
-    let b = |at: u64| read_u8(m, at);
-    let mut p = pc;
-    let rex = b(p)?;
+    let mut c = Code { m, at: pc };
+    let rex = c.u8(0)?;
     if rex & 0xF8 == 0x48 {
-        let (op, modrm) = (b(p + 1)?, b(p + 2)?);
+        let (op, modrm) = (c.u8(1)?, c.u8(2)?);
         if rex == 0x48 && op == 0x83 && modrm == 0xC4 {
-            let n = b(p + 3)? as i8 as i64 as u64;
+            let n = c.i8(3)?;
             if let Some((r, _)) = &mut apply {
                 r.int[RSP] = r.int[RSP].wrapping_add(n);
             }
-            p += 4;
+            c.skip(4);
         } else if rex == 0x48 && op == 0x81 && modrm == 0xC4 {
-            let n = read_u32(m, p + 3)? as i32 as i64 as u64;
+            let n = c.i32(3)?;
             if let Some((r, _)) = &mut apply {
                 r.int[RSP] = r.int[RSP].wrapping_add(n);
             }
-            p += 7;
+            c.skip(7);
         } else if op == 0x8D && rex & 4 == 0 && (modrm >> 3) & 7 == 4 && modrm & 7 != 4 {
             // lea rsp, [base + disp]: base must be the frame register.
             let base = (modrm & 7) as usize | ((rex & 1) as usize) << 3;
             let (disp, len) = match modrm >> 6 {
-                1 => (b(p + 3)? as i8 as i64 as u64, 4),
-                2 => (read_u32(m, p + 3)? as i32 as i64 as u64, 7),
+                1 => (c.i8(3)?, 4),
+                2 => (c.i32(3)?, 7),
                 _ => return Ok(false),
             };
             if frame_reg == 0 || base != frame_reg {
@@ -519,32 +560,34 @@ fn in_epilog<M: Memory + ?Sized>(
             if let Some((r, _)) = &mut apply {
                 r.int[RSP] = r.int[base].wrapping_add(disp);
             }
-            p += len;
+            c.skip(len);
         }
     }
     for _ in 0..MAX_EPILOG_POPS {
-        let op = b(p)?;
+        let op = c.u8(0)?;
         let (reg, len) = match op {
             0x58..=0x5F => ((op - 0x58) as usize, 1),
-            0x41 if (0x58..=0x5F).contains(&b(p + 1)?) => ((b(p + 1)? - 0x58) as usize + 8, 2),
+            0x41 if (0x58..=0x5F).contains(&c.u8(1)?) => ((c.u8(1)? - 0x58) as usize + 8, 2),
             _ => break,
         };
         if let Some((r, ptrs)) = &mut apply {
             r.pop(m, reg, ptrs)?;
         }
-        p += len;
+        c.skip(len);
     }
     let start = image_base + f.begin_address as u64;
     let end = image_base + f.end_address as u64;
     let outside = |t: u64| t < start || t >= end;
-    let extra = match b(p)? {
+    // A jump's target is relative to the end of the jump.
+    let p = c.at;
+    let extra = match c.u8(0)? {
         0xC3 => 0,
-        0xF3 if b(p + 1)? == 0xC3 => 0,
-        0xC2 => read_u16(m, p + 1)? as u64,
-        0xE9 if outside((p + 5).wrapping_add(read_u32(m, p + 1)? as i32 as i64 as u64)) => 0,
-        0xEB if outside((p + 2).wrapping_add(b(p + 1)? as i8 as i64 as u64)) => 0,
-        0xFF if b(p + 1)? == 0x25 => 0,
-        0x48 if b(p + 1)? == 0xFF && b(p + 2)? == 0x25 => 0,
+        0xF3 if c.u8(1)? == 0xC3 => 0,
+        0xC2 => c.u16(1)? as u64,
+        0xE9 if outside((p + 5).wrapping_add(c.i32(1)?)) => 0,
+        0xEB if outside((p + 2).wrapping_add(c.i8(1)?)) => 0,
+        0xFF if c.u8(1)? == 0x25 => 0,
+        0x48 if c.u8(1)? == 0xFF && c.u8(2)? == 0x25 => 0,
         _ => return Ok(false),
     };
     if let Some((r, _)) = &mut apply {
