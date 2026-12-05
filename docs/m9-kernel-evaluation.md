@@ -242,6 +242,27 @@ minwine does no `O_DIRECT` I/O (row 7). **Proposed:** reject, no call site.
     is found, with `perf` on the guest process. That unexplained gain is the
     only number that would justify the move's costs. If it is lock
     contention, a fix to the lock may get it without the move.
+- **Second run (2026-12-05).** `docs/m9-evidence/task44-item3-timers-on-reactor-r2/`,
+  on current code with a lock-contention counter. It ran on a noisy 4-vCPU
+  cloud VM (Linux 6.18, below D216's 7.3), so it does not compare directly
+  with the first run.
+  - *Set + cancel.* The reactor median is again 17 to 20% lower (1,474 /
+    1,300 against 1,832 / 1,561 ns), with half the passes (6,505 / 7,273
+    against 12,384 / 11,575). The ranges overlap, so the time is
+    inconclusive here. The pass counts confirm merged wakes as the cause.
+  - *Lateness.* No difference, idle or under I/O, on a host with about
+    80 µs of p50 lateness.
+  - *Reads under timer load.* No gain: 545,630 / 540,751 (thread) against
+    543,311 / 475,121 (reactor), ranges overlapping. But the workload's
+    reads no longer reach the reactor. Since D392 (2026-11-20), a cached
+    read completes on the calling thread, and the `minwine-io` thread took
+    the NT-layer lock 0 times in every mode. The lock hypothesis for the
+    first run's read gain is therefore **not tested**. A test needs reads
+    that miss the page cache, or a temporary switch for D392.
+  - The `iocp-read` control stayed within noise across the four modes.
+  - This does not contradict (a) or (b). It adds that the read gain
+    behind (b) was measured before D392 and is not seen on current code
+    with cached reads.
 
 ### 12. `IORING_OP_TIMEOUT` in place of the timerfds: goes with row 11
 
