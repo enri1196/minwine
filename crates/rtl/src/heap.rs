@@ -21,14 +21,15 @@
 //! room for a lock (two words, [`Heap::lock_word`]); ntdll takes it around
 //! every operation unless `HEAP_NO_SERIALIZE` says not to (M6, D73).
 
+use core::mem::{offset_of, size_of};
 use core::sync::atomic::AtomicU64;
 
 nt_types::abi_struct! {
     #[layout(size = 16, no_padding)]
     /// A recursive lock in two words (ntdll's `sync::lock_recursive`): the
     /// owner's thread id, with bit 0 set while threads wait, then the
-    /// recursion count. The heap header holds one at `H_LOCK`
-    /// ([`Heap::lock_word`]); ntdll's FLS and resource-satellite locks are
+    /// recursion count. The heap header holds one (its `lock` field,
+    /// [`Heap::lock_word`]); ntdll's FLS and resource-satellite locks are
     /// statics of it. ntdll reaches its words only through their addresses,
     /// with atomics (the step 7 audit's §D unit 11).
     #[repr(C)]
@@ -76,7 +77,6 @@ pub const LARGE: u64 = 512 << 10;
 /// about the address space; this bounds the guest's single requests).
 pub const MAX_REQUEST: u64 = 1 << 40;
 const COMMIT_STEP: u64 = 0x1_0000;
-const HEADER: u64 = 16;
 const MAGIC: u64 = 0x4D57_4842; // "MWHB"
 const HEAP_MAGIC: u64 = 0x0130_5041_4548_574D; // "MWHEAP0\x01"
 
@@ -93,35 +93,116 @@ const SMALL_MAX: u64 = 1024;
 /// Then 4 classes per power of two from 2^10 to 2^19.
 const CLASSES: usize = 65 + 9 * 4;
 
-// The heap header, at the heap's base.
-const H_MAGIC: u64 = 0;
-const H_FLAGS: u64 = 8;
-/// Segments after the first: a list through each segment's first word.
-const H_SEGMENTS: u64 = 16;
-const H_BUMP: u64 = 24;
-const H_COMMITTED: u64 = 32;
-const H_SEGMENT_END: u64 = 40;
-const H_LARGE: u64 = 48;
-/// How far blocks were carved in the first segment, once a later one is
-/// current (the current segment's is `H_BUMP`).
-const H_FIRST_USED: u64 = 56;
-/// The heap lock: a [`RecursiveLock`] (ntdll's).
-const H_LOCK: u64 = 64;
-const H_FREE: u64 = 80;
-const _: () = assert!(H_LOCK + size_of::<RecursiveLock>() as u64 == H_FREE, "the heap lock fills 64 to 80");
-/// The layout sequence (D393): odd while the segment list or the current
-/// segment changes, so [`Heap::cacheable`] can check ownership without the
-/// lock.
-const H_LAYOUT: u64 = H_FREE + 8 * CLASSES as u64;
-const H_SIZE: u64 = H_LAYOUT + 8;
+nt_types::abi_struct! {
+    // The offsets heap.rs had as `H_*` consts (`H_MAGIC` 0 to `H_FIRST_USED`
+    // 56, `H_LOCK` 64, `H_FREE` 80, `H_LAYOUT` 888, `H_SIZE` 896).
+    #[layout(size = 896, no_padding)]
+    /// The heap header, at the heap's base: the heap handle is its address
+    /// (D688 rule 4), and it lies in memory the program can reach and other
+    /// threads touch. Reached by address only, word by word through
+    /// [`Memory`], at offsets this struct supplies (D688 rule 1): never built
+    /// in Rust.
+    #[allow(dead_code)]
+    #[repr(C)]
+    struct HeapHeader {
+        magic: u64 = 0,
+        flags: u64 = 8,
+        /// Segments after the first: a list through each segment's first
+        /// word ([`SegmentHeader::next`]).
+        segments: u64 = 16,
+        bump: u64 = 24,
+        committed: u64 = 32,
+        segment_end: u64 = 40,
+        large: u64 = 48,
+        /// How far blocks were carved in the first segment, once a later one
+        /// is current (the current segment's is `bump`).
+        first_used: u64 = 56,
+        /// The heap lock: a [`RecursiveLock`] (ntdll's).
+        lock: RecursiveLock = 64,
+        /// One free list per size class.
+        free: [u64; CLASSES] = 80,
+        /// The layout sequence (D393): odd while the segment list or the
+        /// current segment changes, so [`Heap::cacheable`] can check ownership
+        /// without the lock.
+        layout: u64 = 888,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 16, no_padding)]
+    /// Every block's header, before the user pointer: the requested size
+    /// (what `HeapSize` returns), then the tag (`MAGIC`, state, size class),
+    /// which a thread cache swaps atomically (D393). Its 16 bytes are part of
+    /// every block a program can walk (D688 rule 3). Reached by address only
+    /// (D688 rule 1): never built in Rust.
+    #[allow(dead_code)]
+    #[repr(C)]
+    struct BlockHeader {
+        size: u64 = 0,
+        tag: u64 = 8,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 32, no_padding)]
+    /// A later segment's header, at its base, before its blocks. Reached by
+    /// address only (D688 rule 1): never built in Rust.
+    #[allow(dead_code)]
+    #[repr(C)]
+    struct SegmentHeader {
+        /// The next older segment, or 0.
+        next: u64 = 0,
+        /// The reservation's size.
+        size: u64 = 8,
+        /// How far blocks were carved, once it is not current.
+        carved: u64 = 16,
+        _unused: u64 = 24,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 32, no_padding)]
+    /// A large block's own header, at its reservation's base, before its
+    /// [`BlockHeader`]: the heap's doubly linked list of large blocks.
+    /// Reached by address only (D688 rule 1): never built in Rust.
+    #[allow(dead_code)]
+    #[repr(C)]
+    struct LargeHeader {
+        next: u64 = 0,
+        prev: u64 = 8,
+        /// The reservation's size.
+        reservation: u64 = 16,
+        _unused: u64 = 24,
+    }
+}
+
+const HEADER: u64 = size_of::<BlockHeader>() as u64;
+const H_SIZE: u64 = size_of::<HeapHeader>() as u64;
 /// Where blocks start in the first segment.
 const FIRST_BLOCK: u64 = H_SIZE.next_multiple_of(HEADER);
-/// A later segment: [next, size, how far blocks were carved (once it is
-/// not current), unused], then blocks.
-const SEGMENT_HEADER: u64 = 32;
-/// A large block's own header before its block header: [next, prev,
-/// reservation size, unused].
-const LARGE_HEADER: u64 = 32;
+const _: () = assert!(FIRST_BLOCK == 896, "blocks start where they did");
+const SEGMENT_HEADER: u64 = size_of::<SegmentHeader>() as u64;
+const LARGE_HEADER: u64 = size_of::<LargeHeader>() as u64;
+
+/// A field of [`HeapHeader`], for [`Heap::get`] and [`Heap::set`]: its
+/// offset, which only the struct supplies.
+#[derive(Clone, Copy)]
+struct HeapField(usize);
+
+const H_MAGIC: HeapField = HeapField(offset_of!(HeapHeader, magic));
+const H_FLAGS: HeapField = HeapField(offset_of!(HeapHeader, flags));
+const H_SEGMENTS: HeapField = HeapField(offset_of!(HeapHeader, segments));
+const H_BUMP: HeapField = HeapField(offset_of!(HeapHeader, bump));
+const H_COMMITTED: HeapField = HeapField(offset_of!(HeapHeader, committed));
+const H_SEGMENT_END: HeapField = HeapField(offset_of!(HeapHeader, segment_end));
+const H_LARGE: HeapField = HeapField(offset_of!(HeapHeader, large));
+const H_FIRST_USED: HeapField = HeapField(offset_of!(HeapHeader, first_used));
+const H_LAYOUT: HeapField = HeapField(offset_of!(HeapHeader, layout));
+
+/// The free list of `class`: an element of [`HeapHeader`]'s `free`.
+fn free_list(class: usize) -> HeapField {
+    HeapField(offset_of!(HeapHeader, free) + class * size_of::<u64>())
+}
 
 /// The class of a block of `total` bytes (header included, a multiple of
 /// 16): its index and size.
@@ -171,13 +252,14 @@ pub fn create<M: Memory>(m: &mut M, flags: u32, reserve: u64) -> Option<Heap> {
         m.release(base);
         return None;
     }
+    let heap = Heap(base);
     m.zero(base, H_SIZE);
-    m.write_u64(base + H_MAGIC, HEAP_MAGIC);
-    m.write_u64(base + H_FLAGS, flags as u64 | if fixed { FIXED } else { 0 });
-    m.write_u64(base + H_BUMP, base + FIRST_BLOCK);
-    m.write_u64(base + H_COMMITTED, base + COMMIT_STEP);
-    m.write_u64(base + H_SEGMENT_END, base + size);
-    Some(Heap(base))
+    heap.set(m, H_MAGIC, HEAP_MAGIC);
+    heap.set(m, H_FLAGS, flags as u64 | if fixed { FIXED } else { 0 });
+    heap.set(m, H_BUMP, base + FIRST_BLOCK);
+    heap.set(m, H_COMMITTED, base + COMMIT_STEP);
+    heap.set(m, H_SEGMENT_END, base + size);
+    Some(heap)
 }
 
 impl Heap {
@@ -185,21 +267,27 @@ impl Heap {
     /// bad heap handle fails instead of corrupting memory.
     /// The address of the heap's [`RecursiveLock`].
     pub fn lock_word(self) -> u64 {
-        self.0 + H_LOCK
+        self.0 + offset_of!(HeapHeader, lock) as u64
     }
 
     /// The address of the tag of the block whose header is at `block`: the
     /// header's second word, after the requested size. A thread cache swaps
     /// it atomically (D393).
     pub fn tag_word(block: u64) -> u64 {
-        block + 8
+        block + offset_of!(BlockHeader, tag) as u64
+    }
+
+    /// The address of the requested size of the block whose header is at
+    /// `block`: the header's first word.
+    fn size_word(block: u64) -> u64 {
+        block + offset_of!(BlockHeader, size) as u64
     }
 
     /// The address of the link of the cached block whose header is at
     /// `block`: its first user word, after the header, which links a
     /// thread cache's list (D393).
     pub fn link_word(block: u64) -> u64 {
-        block + HEADER
+        block + size_of::<BlockHeader>() as u64
     }
 
     /// Must an operation with `flags` take the heap's lock? Not if the heap
@@ -209,15 +297,20 @@ impl Heap {
     }
 
     pub fn valid<M: Memory>(self, m: &M) -> bool {
-        self.0 != 0 && self.0.is_multiple_of(COMMIT_STEP) && m.read_u64(self.0 + H_MAGIC) == HEAP_MAGIC
+        self.0 != 0 && self.0.is_multiple_of(COMMIT_STEP) && self.get(m, H_MAGIC) == HEAP_MAGIC
     }
 
-    fn get<M: Memory>(self, m: &M, field: u64) -> u64 {
-        m.read_u64(self.0 + field)
+    /// The address of `field` of the heap's header.
+    fn field(self, field: HeapField) -> u64 {
+        self.0 + field.0 as u64
     }
 
-    fn set<M: Memory>(self, m: &mut M, field: u64, v: u64) {
-        m.write_u64(self.0 + field, v)
+    fn get<M: Memory>(self, m: &M, field: HeapField) -> u64 {
+        m.read_u64(self.field(field))
+    }
+
+    fn set<M: Memory>(self, m: &mut M, field: HeapField, v: u64) {
+        m.write_u64(self.field(field), v)
     }
 
     fn fixed<M: Memory>(self, m: &M) -> bool {
@@ -250,11 +343,11 @@ impl Heap {
             core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::Release);
             match self.get(m, H_SEGMENTS) {
                 0 => self.set(m, H_FIRST_USED, at),
-                old => m.write_u64(old + 16, at),
+                old => m.write_u64(old + offset_of!(SegmentHeader, carved) as u64, at),
             }
-            m.write_u64(seg, self.get(m, H_SEGMENTS));
-            m.write_u64(seg + 8, seg_size);
-            m.write_u64(seg + 16, 0);
+            m.write_u64(seg + offset_of!(SegmentHeader, next) as u64, self.get(m, H_SEGMENTS));
+            m.write_u64(seg + offset_of!(SegmentHeader, size) as u64, seg_size);
+            m.write_u64(seg + offset_of!(SegmentHeader, carved) as u64, 0);
             self.set(m, H_SEGMENTS, seg);
             (at, committed, end) = (seg + SEGMENT_HEADER, seg + COMMIT_STEP, seg + seg_size);
             self.set(m, H_SEGMENT_END, end);
@@ -294,29 +387,29 @@ impl Heap {
                 return None;
             }
             let head = self.get(m, H_LARGE);
-            m.write_u64(base, head);
-            m.write_u64(base + 8, 0);
-            m.write_u64(base + 16, reservation);
+            m.write_u64(base + offset_of!(LargeHeader, next) as u64, head);
+            m.write_u64(base + offset_of!(LargeHeader, prev) as u64, 0);
+            m.write_u64(base + offset_of!(LargeHeader, reservation) as u64, reservation);
             if head != 0 {
-                m.write_u64(head + 8, base);
+                m.write_u64(head + offset_of!(LargeHeader, prev) as u64, base);
             }
             self.set(m, H_LARGE, base);
             let block = base + LARGE_HEADER;
-            m.write_u64(block, size);
-            m.write_u64(block + 8, tag(LARGE_BUSY, 0));
+            m.write_u64(Heap::size_word(block), size);
+            m.write_u64(Heap::tag_word(block), tag(LARGE_BUSY, 0));
             return Some(block + HEADER);
         }
         let (class, csize) = class_of(total);
-        let list = H_FREE + 8 * class as u64;
+        let list = free_list(class);
         let block = match self.get(m, list) {
             0 => self.bump(m, csize)?,
             b => {
-                self.set(m, list, m.read_u64(b + HEADER));
+                self.set(m, list, m.read_u64(Heap::link_word(b)));
                 b
             }
         };
-        m.write_u64(block, size);
-        m.write_u64(block + 8, tag(BUSY, class));
+        m.write_u64(Heap::size_word(block), size);
+        m.write_u64(Heap::tag_word(block), tag(BUSY, class));
         if flags & HEAP_ZERO_MEMORY != 0 {
             m.zero(block + HEADER, size);
         }
@@ -336,7 +429,7 @@ impl Heap {
             if block == large + LARGE_HEADER {
                 return true;
             }
-            large = m.read_u64(large);
+            large = m.read_u64(large + offset_of!(LargeHeader, next) as u64);
         }
         false
     }
@@ -350,11 +443,15 @@ impl Heap {
         }
         let mut seg = head;
         while seg != 0 {
-            let end = if seg == head { self.get(m, H_BUMP) } else { m.read_u64(seg + 16) };
+            let end = if seg == head {
+                self.get(m, H_BUMP)
+            } else {
+                m.read_u64(seg + offset_of!(SegmentHeader, carved) as u64)
+            };
             if (seg + SEGMENT_HEADER..end).contains(&block) {
                 return true;
             }
-            seg = m.read_u64(seg);
+            seg = m.read_u64(seg + offset_of!(SegmentHeader, next) as u64);
         }
         false
     }
@@ -365,9 +462,10 @@ impl Heap {
             return None;
         }
         let block = ptr - HEADER;
-        let t = m.read_u64(block + 8);
+        let t = m.read_u64(Heap::tag_word(block));
         let state = t >> 16 & 0xFFFF;
-        (t >> 32 == MAGIC && (state == BUSY || state == LARGE_BUSY)).then(|| (block, m.read_u64(block), t))
+        (t >> 32 == MAGIC && (state == BUSY || state == LARGE_BUSY))
+            .then(|| (block, m.read_u64(Heap::size_word(block)), t))
     }
 
     /// `RtlFreeHeap`. NULL is fine; anything that is not a busy block of a
@@ -379,16 +477,19 @@ impl Heap {
         let Some((block, _, t)) = self.busy(m, ptr) else { return false };
         if t >> 16 & 0xFFFF == LARGE_BUSY {
             let base = block - LARGE_HEADER;
-            let (next, prev) = (m.read_u64(base), m.read_u64(base + 8));
+            let (next, prev) = (
+                m.read_u64(base + offset_of!(LargeHeader, next) as u64),
+                m.read_u64(base + offset_of!(LargeHeader, prev) as u64),
+            );
             if prev == 0 {
                 self.set(m, H_LARGE, next);
             } else {
-                m.write_u64(prev, next);
+                m.write_u64(prev + offset_of!(LargeHeader, next) as u64, next);
             }
             if next != 0 {
-                m.write_u64(next + 8, prev);
+                m.write_u64(next + offset_of!(LargeHeader, prev) as u64, prev);
             }
-            m.write_u64(block + 8, 0);
+            m.write_u64(Heap::tag_word(block), 0);
             m.release(base);
             return true;
         }
@@ -396,9 +497,9 @@ impl Heap {
         if class >= CLASSES {
             return false;
         }
-        let list = H_FREE + 8 * class as u64;
-        m.write_u64(block + 8, tag(FREE, class));
-        m.write_u64(block + HEADER, self.get(m, list));
+        let list = free_list(class);
+        m.write_u64(Heap::tag_word(block), tag(FREE, class));
+        m.write_u64(Heap::link_word(block), self.get(m, list));
         self.set(m, list, block);
         true
     }
@@ -411,7 +512,7 @@ impl Heap {
     /// The bytes a block can hold without moving.
     fn capacity<M: Memory>(self, m: &M, block: u64, t: u64) -> u64 {
         if t >> 16 & 0xFFFF == LARGE_BUSY {
-            m.read_u64(block - LARGE_HEADER + 16) - LARGE_HEADER - HEADER
+            m.read_u64(block - LARGE_HEADER + offset_of!(LargeHeader, reservation) as u64) - LARGE_HEADER - HEADER
         } else {
             class_size((t & 0xFFFF) as usize) - HEADER
         }
@@ -427,7 +528,7 @@ impl Heap {
             if flags & HEAP_ZERO_MEMORY != 0 && size > old {
                 m.zero(ptr + old, size - old);
             }
-            m.write_u64(block, size);
+            m.write_u64(Heap::size_word(block), size);
             return Some(ptr);
         }
         if flags & HEAP_REALLOC_IN_PLACE_ONLY != 0 {
@@ -456,7 +557,7 @@ impl Heap {
         if !self.valid(m) || !(2..=64).contains(&class) {
             return (0, 0);
         }
-        let list = H_FREE + 8 * class as u64;
+        let list = free_list(class);
         let (mut head, mut got) = (0u64, 0u64);
         while got < n {
             let block = match self.get(m, list) {
@@ -465,13 +566,13 @@ impl Heap {
                     None => break,
                 },
                 b => {
-                    self.set(m, list, m.read_u64(b + HEADER));
+                    self.set(m, list, m.read_u64(Heap::link_word(b)));
                     b
                 }
             };
-            m.write_u64(block, 0);
-            m.write_u64(block + 8, tag(CACHED, class));
-            m.write_u64(block + HEADER, head);
+            m.write_u64(Heap::size_word(block), 0);
+            m.write_u64(Heap::tag_word(block), tag(CACHED, class));
+            m.write_u64(Heap::link_word(block), head);
             head = block;
             got += 1;
         }
@@ -486,11 +587,11 @@ impl Heap {
             if head == 0 {
                 break;
             }
-            let next = m.read_u64(head + HEADER);
-            let class = (m.read_u64(head + 8) & 0xFFFF) as usize;
-            let list = H_FREE + 8 * class as u64;
-            m.write_u64(head + 8, tag(FREE, class));
-            m.write_u64(head + HEADER, self.get(m, list));
+            let next = m.read_u64(Heap::link_word(head));
+            let class = (m.read_u64(Heap::tag_word(head)) & 0xFFFF) as usize;
+            let list = free_list(class);
+            m.write_u64(Heap::tag_word(head), tag(FREE, class));
+            m.write_u64(Heap::link_word(head), self.get(m, list));
             self.set(m, list, head);
             head = next;
         }
@@ -500,9 +601,9 @@ impl Heap {
     /// Without the lock, on the thread that owns the cache: a cached block
     /// handed out as a busy block of `size` bytes. The user pointer.
     pub fn cached_to_busy<M: Memory>(self, m: &mut M, block: u64, flags: u32, size: u64) -> u64 {
-        let class = (m.read_u64(block + 8) & 0xFFFF) as usize;
-        m.write_u64(block, size);
-        m.write_u64(block + 8, tag(BUSY, class));
+        let class = (m.read_u64(Heap::tag_word(block)) & 0xFFFF) as usize;
+        m.write_u64(Heap::size_word(block), size);
+        m.write_u64(Heap::tag_word(block), tag(BUSY, class));
         if flags & HEAP_ZERO_MEMORY != 0 {
             m.zero(block + HEADER, size);
         }
@@ -529,7 +630,7 @@ impl Heap {
         if !inside || self.get(m, H_LAYOUT) != before {
             return None;
         }
-        let t = m.read_u64(block + 8);
+        let t = m.read_u64(Heap::tag_word(block));
         let class = (t & 0xFFFF) as usize;
         (t == tag(BUSY, class) && (2..=64).contains(&class)).then_some((block, t))
     }
@@ -558,16 +659,16 @@ impl Heap {
             return false;
         }
         (0..CLASSES).all(|class| {
-            let mut b = self.get(m, H_FREE + 8 * class as u64);
+            let mut b = self.get(m, free_list(class));
             // A free list longer than this is a cycle.
             for _ in 0..1u64 << 26 {
                 if b == 0 {
                     return true;
                 }
-                if m.read_u64(b + 8) != tag(FREE, class) {
+                if m.read_u64(Heap::tag_word(b)) != tag(FREE, class) {
                     return false;
                 }
-                b = m.read_u64(b + HEADER);
+                b = m.read_u64(Heap::link_word(b));
             }
             false
         })
@@ -580,13 +681,13 @@ impl Heap {
         }
         let mut large = self.get(m, H_LARGE);
         while large != 0 {
-            let next = m.read_u64(large);
+            let next = m.read_u64(large + offset_of!(LargeHeader, next) as u64);
             m.release(large);
             large = next;
         }
         let mut seg = self.get(m, H_SEGMENTS);
         while seg != 0 {
-            let next = m.read_u64(seg);
+            let next = m.read_u64(seg + offset_of!(SegmentHeader, next) as u64);
             m.release(seg);
             seg = next;
         }
