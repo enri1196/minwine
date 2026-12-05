@@ -46,9 +46,9 @@ States:
 | 8 | Provided-buffer rings | reads of unknown length | open | reject for M9 (no call site) |
 | 9 | SQPOLL | the reactor's ring | open | reject without a prototype |
 | 10 | IOPOLL | the reactor's ring | open | reject (no call site) |
-| 11 | The timer scheduler on the reactor | `crates/runtime/src/timers.rs` | decided (D697) | move, no fallback (being implemented) |
-| 12 | `IORING_OP_TIMEOUT` in place of the timerfds | the reactor | decided (D697) | retain (being implemented) |
-| 13 | timerfd | the timer scheduler | decided (D697, replacing D253's choice) | drop (being implemented) |
+| 11 | The timer scheduler on the reactor | `crates/runtime/src/timers.rs` | decided (D697) | move, no fallback (done) |
+| 12 | `IORING_OP_TIMEOUT` in place of the timerfds | the reactor | decided (D697) | retain (done) |
+| 13 | timerfd | the timer scheduler | decided (D697, replacing D253's choice) | drop (done) |
 | 14 | `pidfd_getfd` against `SCM_RIGHTS` | child bootstrap and handle transfer | reasoned (D273) | reject |
 | 15 | fanotify against inotify | directory change notifications | reasoned (D297) | reject |
 | 16 | `copy_file_range`, `FICLONE`, sparse calls | `CopyFileEx`, the sparse FSCTLs | decided (D302, D303) | retain (done) |
@@ -277,6 +277,13 @@ minwine does no `O_DIRECT` I/O (row 7). **Proposed:** reject, no call site.
     A timer-only process runs `minwine-io` in place of `minwine-timers`.
   - The cause of the first run's read gain stays unexplained. D697 asks for
     a benchmark where the reactor carries I/O (pipe reads).
+  - **Implemented and measured** in
+    `docs/m9-evidence/d697-timers-on-the-reactor/`, old code against new,
+    on the same noisy VM. Every range overlaps, so the host can't resolve a
+    difference of a few µs.
+    - Pipe reads, all pending on the reactor: lateness p50 80.5 / 73 →
+      84 / 77 µs, and reads completed 7,428 / 7,957 → 7,591 / 8,260.
+    - Set + cancel: inconclusive (2,282 / 1,216 → 1,309 / 1,230 ns).
 
 ### 12. `IORING_OP_TIMEOUT` in place of the timerfds: decided with row 11 (D697)
 
