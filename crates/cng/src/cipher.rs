@@ -834,15 +834,77 @@ nt_types::abi_struct! {
 /// RC2 adds its effective key length.
 pub const OPAQUE_HEADER: usize = OpaqueHeader::SIZE;
 
+nt_types::abi_struct! {
+    #[layout(size = 560, no_padding)]
+    /// AES's opaque blob, as r2 prints it for each key length and mode
+    /// (`kopaque-AES-*`, D614 item 6): the key's bytes, Windows' expanded
+    /// key (the key again at 60, then its round keys; zero in minwine's),
+    /// two words, and the IV. r2 shows the words as 16 and 32 times the
+    /// round count (160 and 320 for AES-128); what Windows keeps in them is
+    /// not observed.
+    #[repr(C)]
+    pub struct OpaqueAes {
+        pub header: OpaqueHeader = 0,
+        /// The key's bytes; zero after its length.
+        pub key: [u8; 32] = 28,
+        pub schedule: [u8; 468] = 60,
+        pub rounds_x16: u32 = 528,
+        pub rounds_x32: u32 = 532,
+        /// Zero in r2's blobs.
+        pub _zero: [u8; 8] = 536,
+        /// The key's current IV (r3 `kopiv-AES-*`).
+        pub iv: [u8; 16] = 544,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 204, no_padding)]
+    /// DESX's opaque blob (r2 `kopaque-DESX`, D614 item 6): the key's 24
+    /// bytes (the DES key, then the input and output whitening), the
+    /// whitening bytes again, Windows' DES key schedule (zero in
+    /// minwine's) and the IV.
+    #[repr(C)]
+    pub struct OpaqueDesx {
+        pub header: OpaqueHeader = 0,
+        pub key: [u8; 24] = 28,
+        /// The key's last 16 bytes.
+        pub whitening: [u8; 16] = 52,
+        pub schedule: [u8; 128] = 68,
+        /// The key's current IV, as in the other block ciphers' blobs
+        /// (D615 item 2).
+        pub iv: [u8; 8] = 196,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 360, no_padding)]
+    /// RC4's opaque blob (r2 `kopaque-RC4`, `kopaque-RC4-5`, D614 item 6):
+    /// the key's bytes, Windows' stream state (zero in minwine's) and a
+    /// byte r2 shows as 1 for both key lengths; what Windows keeps in it is
+    /// not observed.
+    #[repr(C)]
+    pub struct OpaqueRc4 {
+        pub header: OpaqueHeader = 0,
+        /// The key's bytes ([`MAX_KEY`] at most); zero after its length.
+        pub key: [u8; MAX_KEY] = 28,
+        /// Zero in r2's blobs.
+        pub _zero: [u8; 4] = 92,
+        pub state: [u8; 256] = 96,
+        pub one: u8 = 352,
+        /// Zero in r2's blobs.
+        pub _tail: [u8; 7] = 353,
+    }
+}
+
 /// Each algorithm's opaque blob as r2 prints it (`kopaque-*`, D614 item 6):
 /// its algorithm number, total size and where its key bytes start. The
 /// blob is the same for two keys of the same bytes (`second-key-differs=none`).
 fn opaque_layout(c: Cipher) -> (u32, usize, usize) {
     match c {
-        Cipher::Rc4 => (1, 360, 28),
-        Cipher::Aes => (2, 560, 28),
+        Cipher::Rc4 => (1, size_of::<OpaqueRc4>(), offset_of!(OpaqueRc4, key)),
+        Cipher::Aes => (2, size_of::<OpaqueAes>(), offset_of!(OpaqueAes, key)),
         Cipher::Des => (3, 172, 28),
-        Cipher::Desx => (4, 204, 28),
+        Cipher::Desx => (4, size_of::<OpaqueDesx>(), offset_of!(OpaqueDesx, key)),
         Cipher::Tdes => (5, 444, 28),
         Cipher::Tdes112 => (6, 436, 28),
         Cipher::Rc2 => (7, 312, 32),
@@ -867,8 +929,9 @@ fn opaque_has_iv(c: Cipher) -> bool {
 
 /// Write the opaque blob of key `k` with bytes `key` and IV `iv` into `out`
 /// (its [`opaque_size`]): Windows' header and key bytes, DESX's whitening
-/// bytes again after the key, AES's two words at 528 (16 and 32 times its
-/// round count), RC4's 1 at 352, and a block cipher's current IV in its
+/// bytes again after the key ([`OpaqueDesx`]), AES's two words (16 and 32
+/// times its round count, [`OpaqueAes`]), RC4's 1 ([`OpaqueRc4`]), and a
+/// block cipher's current IV in its
 /// last block (r3 `kopiv-*`), as r2 and r3 show them. The rest, where
 /// Windows keeps its expanded key schedule (and RC4 its stream state), is
 /// zero: minwine never reads it back (D614 item 6's recorded difference).
@@ -897,14 +960,17 @@ pub fn opaque_write(k: &Key, key: &[u8], iv: &[u8; 16], out: &mut [u8]) {
     }
     out[at..at + key.len()].copy_from_slice(key);
     match c {
-        Cipher::Desx => out[52..68].copy_from_slice(&key[8..24]),
-        Cipher::Aes => {
-            // Two words of Windows' AES key schedule (r2 `kopaque-AES-*`).
-            let rounds = n / 4 + 6;
-            (16 * rounds).write_to(&mut out[528..]);
-            (32 * rounds).write_to(&mut out[532..]);
+        Cipher::Desx => {
+            let at = offset_of!(OpaqueDesx, whitening);
+            out[at..at + 16].copy_from_slice(&key[8..24]);
         }
-        Cipher::Rc4 => out[352] = 1,
+        Cipher::Aes => {
+            // Two words after Windows' AES key schedule (r2 `kopaque-AES-*`).
+            let rounds = n / 4 + 6;
+            (16 * rounds).write_to(&mut out[offset_of!(OpaqueAes, rounds_x16)..]);
+            (32 * rounds).write_to(&mut out[offset_of!(OpaqueAes, rounds_x32)..]);
+        }
+        Cipher::Rc4 => out[offset_of!(OpaqueRc4, one)] = 1,
         _ => {}
     }
     if opaque_has_iv(c) {
