@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-693 entries: 682 active, 11 superseded.
+694 entries: 683 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -718,5 +718,6 @@ is in `claude.md`, section "Decisions".
 | D703 | Typed memory for the family arena: the processes that map it, and its readers and writers | active | M9 | — | — | [D703-typed-memory-for-the-family-arena-the-processes-that-map-it-and-its-readers-and-writers.md](D703-typed-memory-for-the-family-arena-the-processes-that-map-it-and-its-readers-and-writers.md) |
 | D704 | Typed memory for the share catalog, the pipe lock files and the lock hints: who maps them, and their readers and writers | active | M9 | — | — | [D704-typed-memory-for-the-share-catalog-the-pipe-lock-files-and-the-lock-hints-who-maps-them-and-their-readers-and-writers.md](D704-typed-memory-for-the-share-catalog-the-pipe-lock-files-and-the-lock-hints-who-maps-them-and-their-readers-and-writers.md) |
 | D705 | Typed guest memory for the user APC record: its writer and reader | active | M9 | — | — | [D705-typed-guest-memory-for-the-user-apc-record-its-writer-and-reader.md](D705-typed-guest-memory-for-the-user-apc-record-its-writer-and-reader.md) |
+| D706 | Typed guest memory for the window bridge's small records: their writers and readers | active | M9 | — | — | [D706-typed-guest-memory-for-the-window-bridges-small-records-their-writers-and-readers.md](D706-typed-guest-memory-for-the-window-bridges-small-records-their-writers-and-readers.md) |
 
 <!-- index:end -->
