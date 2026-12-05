@@ -19,7 +19,7 @@ use core::mem::size_of;
 
 use nt_types::NtStatus;
 use nt_types::abi::{AnsiString, BuffPtr, MemoryBasicInformation, UnicodeString};
-use rtl::delayload::{self, Env, INFO_SIZE, Import, Info};
+use rtl::delayload::{self, Env, Import, Info};
 
 use crate::heap::ProcessHeap;
 use crate::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u8, read_u32, read_u64};
@@ -134,11 +134,8 @@ impl Env for Guest {
     }
 
     fn dll_hook(&mut self, hook: u64, reason: u32, info: &Info) -> u64 {
-        let mut block = [0u64; INFO_SIZE / 8];
-        let bytes = info.to_bytes();
-        for (q, c) in block.iter_mut().zip(bytes.as_chunks::<8>().0) {
-            *q = u64::from_le_bytes(*c);
-        }
+        // The `DELAYLOAD_INFO` on this stack, every byte of it written.
+        let mut block = info.delayload_info();
         ptr::call2(hook, u64::from(reason), addr_of(&mut block))
     }
 

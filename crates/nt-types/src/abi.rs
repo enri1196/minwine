@@ -32,6 +32,7 @@ use crate::layout::{ansi_string, io_status_block, object_attributes, unicode_str
 mod actctx;
 mod commctrl;
 mod console;
+mod delayload;
 mod dinput;
 mod except;
 mod file;
@@ -69,6 +70,7 @@ pub use console::{
     CharInfo, ConsoleCursorInfo, ConsoleReadConsoleControl, ConsoleScreenBufferInfo, ConsoleScreenBufferInfoEx, Coord,
     InputRecord, KeyEventRecord, SmallRect,
 };
+pub use delayload::{DelayloadInfo, DelayloadProcDescriptor, ImageDelayloadDescriptor};
 pub use dinput::{
     DiDataFormat, DiDevCaps, DiDeviceInstanceA, DiDeviceInstanceW, DiDeviceObjectData, DiDeviceObjectInstanceA,
     DiDeviceObjectInstanceW, DiObjectDataFormat, DiPropDword, DiPropGuidAndPath, DiPropHeader, DiPropPointer,
