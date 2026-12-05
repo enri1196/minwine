@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-702 entries: 691 active, 11 superseded.
+703 entries: 692 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -727,5 +727,6 @@ is in `claude.md`, section "Decisions".
 | D712 | An edit control with no text calls no word-break procedure (native run ctl-defects r1) | active | M9 | — | — | [D712-an-edit-control-with-no-text-calls-no-word-break-procedure-native-run-ctl-defects-r1.md](D712-an-edit-control-with-no-text-calls-no-word-break-procedure-native-run-ctl-defects-r1.md) |
 | D713 | Ctrl+Left, Ctrl+Right and the double click ask the word-break procedure as Windows does (native run ctl-defects r1) | active | M9 | — | — | [D713-ctrl-left-ctrl-right-and-the-double-click-ask-the-word-break-procedure-as-windows-does-native-run-ctl-defects-r1.md](D713-ctrl-left-ctrl-right-and-the-double-click-ask-the-word-break-procedure-as-windows-does-native-run-ctl-defects-r1.md) |
 | D714 | EM_SETHANDLE answers 1 and leaves the old handle to the program (native run ctl-defects r1) | active | M9 | — | — | [D714-em-sethandle-answers-1-and-leaves-the-old-handle-to-the-program-native-run-ctl-defects-r1.md](D714-em-sethandle-answers-1-and-leaves-the-old-handle-to-the-program-native-run-ctl-defects-r1.md) |
+| D715 | Typed guest memory for operation 115's bridge records: the send list, the effect chain and the mastering voice's answer | active | M9 | — | — | [D715-typed-guest-memory-for-operation-115-s-bridge-records-the-send-list-the-effect-chain-and-the-mastering-voice-s-answer.md](D715-typed-guest-memory-for-operation-115-s-bridge-records-the-send-list-the-effect-chain-and-the-mastering-voice-s-answer.md) |
 
 <!-- index:end -->
