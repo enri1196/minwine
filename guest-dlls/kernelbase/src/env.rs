@@ -4,7 +4,7 @@
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::field;
-use guest_common::ptr::{self, addr_of, read_u16};
+use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u16};
 use nt_types::NtStatus;
 use nt_types::abi::RtlUserProcessParameters;
 
@@ -30,7 +30,7 @@ pub extern "system" fn GetEnvironmentVariableW(name: u64, buffer: u64, size: u32
     if len >= size {
         return len + 1;
     }
-    ptr::write_u16(buffer + 2 * len as u64, 0);
+    GuestPtr::<u16>::new(buffer).add(len as usize).write(0);
     base::set_error(err::SUCCESS);
     len
 }
@@ -71,7 +71,8 @@ pub extern "system" fn SetEnvironmentVariableA(name: u64, value: u64) -> u32 {
 pub(crate) fn block() -> (u64, usize) {
     let b = field!(base::params(), RtlUserProcessParameters.environment).read();
     let mut i = 0usize;
-    while read_u16(b + 2 * i as u64) != 0 || read_u16(b + 2 * i as u64 + 2) != 0 {
+    let units = GuestPtr::<u16>::new(b);
+    while units.add(i).read() != 0 || units.add(i + 1).read() != 0 {
         i += 1;
     }
     (b, i + 2)
@@ -102,7 +103,7 @@ pub extern "system" fn GetEnvironmentStringsA() -> u64 {
     imports::RtlAcquirePebLock();
     let (b, n) = block();
     // In the ANSI code page (D314).
-    let units = || (0..n as u64).map(|i| read_u16(b + 2 * i));
+    let units = || GuestSlice::new(GuestPtr::<u16>::new(b), n).iter();
     let copy = HeapBlock::new(crate::ansi::encode_len(units()) as u64);
     if let Some(c) = &copy {
         let mut at = c.addr();
@@ -135,11 +136,11 @@ pub extern "system" fn SetEnvironmentStringsW(new: u64) -> u32 {
         let mut len = 0usize;
         if first != 0 {
             while len < 65535 {
-                let c = read_u16(b + 2 * len as u64);
+                let c = GuestPtr::<u16>::new(b).add(len).read();
                 if c == 0 || (c == b'=' as u16 && len > 0) {
                     break;
                 }
-                ptr::write_u16(names.addr() + 2 * len as u64, c);
+                GuestPtr::<u16>::new(names.addr()).add(len).write(c);
                 len += 1;
             }
         }
@@ -147,7 +148,7 @@ pub extern "system" fn SetEnvironmentStringsW(new: u64) -> u32 {
         if first == 0 {
             break;
         }
-        ptr::write_u16(names.addr() + 2 * len as u64, 0);
+        GuestPtr::<u16>::new(names.addr()).add(len).write(0);
         if SetEnvironmentVariableW(names.addr(), 0) == FALSE {
             return FALSE;
         }
@@ -155,10 +156,10 @@ pub extern "system" fn SetEnvironmentStringsW(new: u64) -> u32 {
     let mut at = new;
     while read_u16(at) != 0 {
         let n = ptr::wcslen(at);
-        let eq = (1..n).find(|&i| read_u16(at + 2 * i as u64) == b'=' as u16);
+        let eq = (1..n).find(|&i| GuestPtr::<u16>::new(at).add(i).read() == b'=' as u16);
         let Some(eq) = eq else { return fail(err::INVALID_PARAMETER) };
         ptr::copy(names.addr(), at, 2 * eq as u64);
-        ptr::write_u16(names.addr() + 2 * eq as u64, 0);
+        GuestPtr::<u16>::new(names.addr()).add(eq).write(0);
         if SetEnvironmentVariableW(names.addr(), at + 2 * (eq as u64 + 1)) == FALSE {
             return FALSE;
         }

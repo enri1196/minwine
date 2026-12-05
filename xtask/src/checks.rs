@@ -202,7 +202,7 @@ fn raw_allocation(rel: &str, code: &str) -> Option<String> {
 
 /// D688 rule 13: the files where a computed-address access is an error. A
 /// file joins when its area's unit removes its last one.
-const COMPUTED_ADDRESS_DENIED: [&str; 292] = [
+const COMPUTED_ADDRESS_DENIED: [&str; 307] = [
     // Unit U1: the public `lconv` through `GuestPtr<Lconv>`.
     "guest-dlls/guest-common/src/locale.rs",
     // §D unit 1: ntdll strings and conversions through `GuestPtr`/`GuestSlice`.
@@ -649,6 +649,23 @@ const COMPUTED_ADDRESS_DENIED: [&str; 292] = [
     // synthesized module's header page at pe-core's header structs.
     "crates/pe/src/headers.rs",
     "crates/runtime/src/launch.rs",
+    // §C U13(a, c): kernelbase's string, NLS, message, environment,
+    // registry and console element strides through `GuestPtr`/`GuestSlice`.
+    "guest-dlls/kernelbase/src/base.rs",
+    "guest-dlls/kernelbase/src/console.rs",
+    "guest-dlls/kernelbase/src/env.rs",
+    "guest-dlls/kernelbase/src/error.rs",
+    "guest-dlls/kernelbase/src/except.rs",
+    "guest-dlls/kernelbase/src/mui.rs",
+    "guest-dlls/kernelbase/src/nls.rs",
+    "guest-dlls/kernelbase/src/registry.rs",
+    "guest-dlls/kernelbase/src/registry_a.rs",
+    "guest-dlls/kernelbase/src/resource.rs",
+    "guest-dlls/kernelbase/src/security.rs",
+    "guest-dlls/kernelbase/src/string.rs",
+    "guest-dlls/kernelbase/src/sync.rs",
+    "guest-dlls/kernelbase/src/uilang.rs",
+    "guest-dlls/kernelbase/src/version.rs",
 ];
 
 /// The accessors of D688 rule 13 (guest-common's `ptr.rs`, guest-mem's

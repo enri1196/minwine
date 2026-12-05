@@ -10,7 +10,7 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use guest_common::field;
 use guest_common::ptr::{
-    self, GuestPtr, GuestSlice, addr_of, copy, fill, gate_call, read_u16, read_u32, write_u16, write_u32, write_u64,
+    self, GuestPtr, GuestSlice, addr_of, copy, fill, gate_call, read_u16, read_u32, write_u32, write_u64,
 };
 use nt_types::abi::{
     KeyBasicInformation, KeyFullInformation, KeyNameInformation, KeyNodeInformation, KeyValueBasicInformation,
@@ -939,7 +939,7 @@ pub extern "system" fn RegQueryValueExW(hkey: u64, name: u64, reserved: u64, t: 
 /// `REG_SZ` and `REG_EXPAND_SZ`, two for `REG_MULTI_SZ` (D307).
 fn terminated(t: u32, p: u64, n: usize) -> usize {
     let n = n & !1;
-    let unit = |i: usize| read_u16(p + 2 * i as u64);
+    let unit = |i: usize| GuestPtr::<u16>::new(p).add(i).read();
     let u = n / 2;
     match t {
         ty::SZ | ty::EXPAND_SZ => {
@@ -1186,7 +1186,10 @@ impl Merged {
 
 fn cmp_fold(a: (u64, usize), b: (u64, usize)) -> core::cmp::Ordering {
     for i in 0..a.1.min(b.1) {
-        let (x, y) = (rtl::case::upcase(read_u16(a.0 + 2 * i as u64)), rtl::case::upcase(read_u16(b.0 + 2 * i as u64)));
+        let (x, y) = (
+            rtl::case::upcase(GuestPtr::<u16>::new(a.0).add(i).read()),
+            rtl::case::upcase(GuestPtr::<u16>::new(b.0).add(i).read()),
+        );
         if x != y {
             return x.cmp(&y);
         }
@@ -1272,7 +1275,7 @@ fn put_name(src: u64, n: usize, dst: u64, cch: u64) -> bool {
         return false;
     }
     copy(dst, src, 2 * n as u64);
-    write_u16(dst + 2 * n as u64, 0);
+    GuestPtr::<u16>::new(dst).add(n).write(0);
     write_u32(cch, n as u32);
     true
 }

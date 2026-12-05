@@ -9,7 +9,7 @@
 //! `%n` is CR LF, and `%%`, `%.`, `%!`, `%\ ` and `%t` stand for
 //! themselves.
 
-use guest_common::ptr::{self, read_u16, read_u64, write_u16, write_u64};
+use guest_common::ptr::{self, GuestPtr, read_u64, write_u64};
 
 use crate::base::{self, err};
 use crate::imports::HeapBlock;
@@ -34,7 +34,7 @@ struct Out {
 impl Out {
     fn push(&mut self, c: u16) {
         if self.len < MAX_MESSAGE {
-            write_u16(self.buf.addr() + 2 * self.len as u64, c);
+            GuestPtr::<u16>::new(self.buf.addr()).add(self.len).write(c);
             self.len += 1;
         }
     }
@@ -62,15 +62,15 @@ fn format_wide(src: u64, flags: u32, slots: u64, out: &mut Out) -> bool {
         has_args: slots != 0,
     };
     rtl::message::format(
-        |i| read_u16(src + 2 * i as u64),
+        |i| GuestPtr::<u16>::new(src).add(i).read(),
         opts,
         out,
         |ins, put| {
             let Some(buf) = HeapBlock::new(2 * MAX_MESSAGE as u64) else { return Err(rtl::message::Error::Invalid) };
             let mut text = Out { buf, len: 0 };
-            insert(&mut text, &ins.spec[..ins.len], read_u64(slots + 8 * ins.slot as u64), true);
+            insert(&mut text, &ins.spec[..ins.len], GuestPtr::<u64>::new(slots).add(ins.slot).read(), true);
             for i in 0..text.len {
-                put(read_u16(text.buf.addr() + 2 * i as u64));
+                put(GuestPtr::<u16>::new(text.buf.addr()).add(i).read());
             }
             Ok(())
         },
@@ -245,8 +245,12 @@ fn string(out: &mut Out, p: u64, wide: bool, l: &Layout) {
     if !l.left {
         l.pad(out, n);
     }
-    for i in 0..n as u64 {
-        out.push(if wide { read_u16(p + 2 * i) } else { rtl::cp1252::to_unicode(ptr::read_u8(p + i)) });
+    for i in 0..n {
+        out.push(if wide {
+            GuestPtr::<u16>::new(p).add(i).read()
+        } else {
+            rtl::cp1252::to_unicode(GuestPtr::<u8>::new(p).add(i).read())
+        });
     }
     if l.left {
         l.pad(out, n);
@@ -257,7 +261,13 @@ fn string(out: &mut Out, p: u64, wide: bool, l: &Layout) {
 /// Arguments are 8-byte slots from `args` (the `va_list` contents, or the
 /// argument array). Returns false for a bad insert.
 fn format(src: u64, wide: bool, flags: u32, args: u64, out: &mut Out) -> bool {
-    let get = |i: u64| if wide { read_u16(src + 2 * i) } else { rtl::cp1252::to_unicode(ptr::read_u8(src + i)) };
+    let get = |i: u64| {
+        if wide {
+            GuestPtr::<u16>::new(src).add(i as usize).read()
+        } else {
+            rtl::cp1252::to_unicode(GuestPtr::<u8>::new(src).add(i as usize).read())
+        }
+    };
     let n = if wide { ptr::wcslen(src) } else { ptr::strlen(src) } as u64;
     let mut i = 0u64;
     let ignore_breaks = flags & MAX_WIDTH_MASK == MAX_WIDTH_MASK;
@@ -321,7 +331,7 @@ fn format(src: u64, wide: bool, flags: u32, args: u64, out: &mut Out) -> bool {
                 if args == 0 {
                     return false;
                 }
-                let arg = read_u64(args + 8 * (index - 1));
+                let arg = GuestPtr::<u64>::new(args).add(index as usize - 1).read();
                 let f: &[u16] = if flen == 0 { &[b's' as u16] } else { &fmt[..flen] };
                 insert(out, f, arg, wide);
             }
@@ -382,7 +392,7 @@ fn format_message(flags: u32, source: u64, _id: u32, _lang: u32, buffer: u64, si
     }
     if wide {
         ptr::copy(dst, out.buf.addr(), 2 * n as u64);
-        write_u16(dst + 2 * n as u64, 0);
+        GuestPtr::<u16>::new(dst).add(n).write(0);
     } else {
         base::to_ansi(out.buf.addr(), n, dst, room);
     }

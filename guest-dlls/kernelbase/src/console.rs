@@ -27,7 +27,7 @@
 use core::mem::size_of;
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, addr_of, read_u32, write_u8, write_u16, write_u32, write_u64};
+use guest_common::ptr::{self, GuestPtr, addr_of, read_u32, write_u8, write_u32, write_u64};
 use guest_common::sync::SpinLock;
 use nt_types::abi::{
     CharInfo, ConsoleCursorInfo, ConsoleReadConsoleControl, ConsoleScreenBufferInfo, ConsoleScreenBufferInfoEx, Coord,
@@ -185,7 +185,7 @@ fn title_w(which: u32, buf: u64, n: u32) -> u32 {
         base::nt_error(s);
         return 0;
     }
-    write_u16(buf + 2 * (len as usize).min(cap) as u64, 0);
+    GuestPtr::<u16>::new(buf).add((len as usize).min(cap)).write(0);
     len
 }
 
@@ -219,7 +219,7 @@ fn title_a(which: u32, buf: u64, n: u32) -> u32 {
         return 0;
     }
     crate::string::WideCharToMultiByte(cp, 0, units.addr(), len as i32, buf, need, 0, 0);
-    write_u8(buf + need as u64, 0);
+    GuestPtr::<u8>::new(buf).add(need as usize).write(0);
     need as u32
 }
 
@@ -371,7 +371,7 @@ fn write_console(h: u64, buf: u64, n: u32, written: u64, ansi: bool) -> u32 {
         let mut take = (n as usize - at).min(per);
         // A surrogate pair stays in one call.
         if !ansi && take > 1 && at + take < n as usize {
-            let last = ptr::read_u16(buf + 2 * (at + take - 1) as u64);
+            let last = GuestPtr::<u16>::new(buf).add(at + take - 1).read();
             if (0xD800..0xDC00).contains(&last) {
                 take -= 1;
             }

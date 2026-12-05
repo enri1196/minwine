@@ -19,7 +19,7 @@ use crate::base::{self, err};
 use crate::file_version::{read_whole, resource_file};
 use crate::imports;
 use crate::imports::HeapBlock;
-use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, read_u32, write_u16, write_u32};
+use guest_common::ptr::{self, GuestPtr, addr_of, read_u32, write_u16, write_u32};
 use nt_types::abi::FileMuiInfo;
 
 const NO_MORE_FILES: u32 = 18;
@@ -30,7 +30,7 @@ const NOT_FOUND: u32 = 1168;
 /// longer).
 fn units(s: u64, buf: &mut [u16]) -> Option<usize> {
     for (i, slot) in buf.iter_mut().enumerate() {
-        let u = read_u16(s + 2 * i as u64);
+        let u = GuestPtr::<u16>::new(s).add(i).read();
         if u == 0 {
             return Some(i);
         }
@@ -252,9 +252,9 @@ pub extern "system" fn SHLoadIndirectString(src: u64, out: u64, cch: u32, _reser
         Indirect::Literal => {
             let k = n.min(cch as usize - 1);
             for (i, &u) in t[..k].iter().enumerate() {
-                write_u16(out + 2 * i as u64, u);
+                GuestPtr::<u16>::new(out).add(i).write(u);
             }
-            write_u16(out + 2 * k as u64, 0);
+            GuestPtr::<u16>::new(out).add(k).write(0);
             S_OK
         }
         Indirect::Package => E_NOT_FOUND,
@@ -266,7 +266,7 @@ pub extern "system" fn SHLoadIndirectString(src: u64, out: u64, cch: u32, _reser
                     return false;
                 }
                 ptr::copy(out, s, 2 * u64::from(len));
-                write_u16(out + 2 * u64::from(len), 0);
+                GuestPtr::<u16>::new(out).add(len as usize).write(0);
                 true
             });
             if r == Ok(true) { S_OK } else { fail() }
@@ -322,8 +322,9 @@ pub extern "system" fn RegLoadMUIStringW(
         return e;
     }
     // Terminate what the value holds.
-    ptr::write_u8(data.addr() + u64::from(size), 0);
-    ptr::write_u8(data.addr() + u64::from(size) + 1, 0);
+    let end = GuestPtr::<u8>::new(data.addr()).add(size as usize);
+    end.write(0);
+    end.add(1).write(0);
     let Some(text) = HeapBlock::new(2 * 4096) else { return err::NOT_ENOUGH_MEMORY };
     let k = crate::env::ExpandEnvironmentStringsW(data.addr(), text.addr(), 4096);
     if k == 0 || k > 4096 {
@@ -351,7 +352,7 @@ pub extern "system" fn RegLoadMUIStringW(
         }
         let k = if fits { len } else { cb / 2 - 1 };
         ptr::copy(out, s, 2 * u64::from(k));
-        write_u16(out + 2 * u64::from(k), 0);
+        GuestPtr::<u16>::new(out).add(k as usize).write(0);
         if pcb != 0 {
             write_u32(pcb, need);
         }

@@ -4,7 +4,7 @@
 use crate::base::{self, Wide, err};
 use crate::imports::{self, HeapBlock};
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u16, write_u8, write_u16, write_u64};
+use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u16, write_u8, write_u64};
 use nt_types::abi::{LdrEnumResourceEntry, LdrResourceInfo};
 use pe_core::image::ImageResourceDirStringU;
 
@@ -18,7 +18,7 @@ fn id(p: u64) -> Option<u64> {
     let mut n = 0u64;
     let mut i = 1;
     loop {
-        let c = read_u16(p + 2 * i);
+        let c = GuestPtr::<u16>::new(p).add(i as usize).read();
         if c == 0 {
             return (i > 1).then_some(n);
         }
@@ -355,7 +355,7 @@ pub(crate) fn load_string_w(h: u64, id: u32, buf: u64, max: i32, lang: u16) -> i
     }
     let k = (n as i32).min(max - 1);
     ptr::copy(buf, s, 2 * k as u64);
-    write_u16(buf + 2 * k as u64, 0);
+    GuestPtr::<u16>::new(buf).add(k as usize).write(0);
     k
 }
 
@@ -387,6 +387,6 @@ pub extern "system" fn LoadStringA(h: u64, id: u32, buf: u64, max: i32) -> i32 {
     let all = crate::string::WideCharToMultiByte(0, 0, s, n as i32, t.addr(), 2 * n as i32, 0, 0).max(0);
     let bytes = all.min(max - 1);
     ptr::copy(buf, t.addr(), bytes as u64);
-    write_u8(buf + bytes as u64, 0);
+    GuestPtr::<u8>::new(buf).add(bytes as usize).write(0);
     bytes
 }

@@ -3,7 +3,7 @@
 //! the ANSI <-> UTF-16 conversions of the `*A` functions.
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, write_u16};
+use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, write_u16};
 use nt_types::abi::{RtlUserProcessParameters, SecurityAttributes};
 use nt_types::{Handle, NtStatus};
 
@@ -196,7 +196,7 @@ impl Wide {
 /// with a NUL, if it fits in `size` bytes. Returns the bytes written
 /// without the NUL, or the size needed with it.
 pub fn to_ansi(src: u64, n: usize, dst: u64, size: usize) -> usize {
-    let units = || (0..n as u64).map(|i| read_u16(src + 2 * i));
+    let units = || GuestSlice::new(GuestPtr::<u16>::new(src), n).iter();
     let len = crate::ansi::encode_len(units());
     if len + 1 > size {
         return len + 1;
@@ -206,7 +206,7 @@ pub fn to_ansi(src: u64, n: usize, dst: u64, size: usize) -> usize {
         ptr::write_u8(at, b);
         at += 1;
     });
-    ptr::write_u8(dst + len as u64, 0);
+    GuestPtr::<u8>::new(dst).add(len).write(0);
     len
 }
 
@@ -228,6 +228,6 @@ pub fn copy_wide(src: u64, n: usize, dst: u64, size: usize) -> usize {
         return n + 1;
     }
     ptr::copy(dst, src, 2 * n as u64);
-    write_u16(dst + 2 * n as u64, 0);
+    GuestPtr::<u16>::new(dst).add(n).write(0);
     n
 }

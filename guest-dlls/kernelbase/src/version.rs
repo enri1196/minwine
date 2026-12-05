@@ -8,7 +8,7 @@
 use core::mem::{offset_of, size_of};
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, write_u16, write_u32};
+use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, write_u32};
 use nt_types::abi::{
     OsVersionInfoExA, OsVersionInfoExW, SystemBasicInformation, SystemInfo, SystemProcessorInformation,
 };
@@ -228,9 +228,9 @@ fn name_w(name: &str, out: u64, size: u64) -> u32 {
         return fail(err::BUFFER_OVERFLOW);
     }
     for (i, c) in name.encode_utf16().enumerate() {
-        write_u16(out + 2 * i as u64, c);
+        GuestPtr::<u16>::new(out).add(i).write(c);
     }
-    write_u16(out + 2 * n as u64, 0);
+    GuestPtr::<u16>::new(out).add(n as usize).write(0);
     write_u32(size, n);
     TRUE
 }
@@ -243,9 +243,9 @@ fn name_a(name: &str, out: u64, size: u64) -> u32 {
         return fail(err::BUFFER_OVERFLOW);
     }
     for (i, c) in name.bytes().enumerate() {
-        ptr::write_u8(out + i as u64, c);
+        GuestPtr::<u8>::new(out).add(i).write(c);
     }
-    ptr::write_u8(out + n as u64, 0);
+    GuestPtr::<u8>::new(out).add(n as usize).write(0);
     write_u32(size, n);
     TRUE
 }

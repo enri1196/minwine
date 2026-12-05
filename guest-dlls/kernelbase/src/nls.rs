@@ -22,10 +22,10 @@ pub extern "system" fn GetStringTypeW(kind: u32, src: u64, count: i32, out: u64)
         2 | 4 if count != 0 => {
             let n = if count < 0 { ptr::wcslen(src) + 1 } else { count as usize };
             for i in 0..n {
-                let unit = ptr::read_u16(src + 2 * i as u64);
+                let unit = GuestPtr::<u16>::new(src).add(i).read();
                 let mask =
                     if kind == 2 { crt::classification::ctype2(unit) } else { crt::classification::ctype3(unit) };
-                ptr::write_u16(out + 2 * i as u64, mask);
+                GuestPtr::<u16>::new(out).add(i).write(mask);
             }
             return TRUE;
         }
@@ -39,13 +39,13 @@ pub extern "system" fn GetStringTypeW(kind: u32, src: u64, count: i32, out: u64)
     let n = if count < 0 { ptr::wcslen(src) + 1 } else { count as usize };
     // Validate the declared table coverage before mutating the output.
     for i in 0..n {
-        if crt::classification::ctype1(ptr::read_u16(src + 2 * i as u64)).is_none() {
+        if crt::classification::ctype1(GuestPtr::<u16>::new(src).add(i).read()).is_none() {
             return fail(err::CALL_NOT_IMPLEMENTED);
         }
     }
     for i in 0..n {
-        let mask = crt::classification::ctype1(ptr::read_u16(src + 2 * i as u64)).unwrap_or(0);
-        ptr::write_u16(out + 2 * i as u64, mask);
+        let mask = crt::classification::ctype1(GuestPtr::<u16>::new(src).add(i).read()).unwrap_or(0);
+        GuestPtr::<u16>::new(out).add(i).write(mask);
     }
     TRUE
 }
@@ -82,7 +82,7 @@ fn known_name(name: u64) -> bool {
     }
     let n = ptr::wcslen(name);
     let eq = |s: &str| {
-        n == s.len() && s.bytes().enumerate().all(|(i, b)| ptr::read_u16(name + 2 * i as u64) == u16::from(b))
+        n == s.len() && s.bytes().enumerate().all(|(i, b)| GuestPtr::<u16>::new(name).add(i).read() == u16::from(b))
     };
     n == 0 || eq("en-US") || eq("!x-sys-default-locale")
 }
@@ -140,7 +140,7 @@ fn map_string(flags: u32, src: u64, count: i32, dst: u64, cap: i32) -> i32 {
     let n = if count < 0 { ptr::wcslen(src) + 1 } else { count as usize };
     let upper = flags & LCMAP_UPPERCASE != 0;
     for i in 0..n {
-        if crt::classification::map_case(ptr::read_u16(src + 2 * i as u64), upper).is_none() {
+        if crt::classification::map_case(GuestPtr::<u16>::new(src).add(i).read(), upper).is_none() {
             fail(err::CALL_NOT_IMPLEMENTED);
             return 0;
         }
@@ -153,8 +153,8 @@ fn map_string(flags: u32, src: u64, count: i32, dst: u64, cap: i32) -> i32 {
         return 0;
     }
     for i in 0..n {
-        let u = ptr::read_u16(src + 2 * i as u64);
-        ptr::write_u16(dst + 2 * i as u64, crt::classification::map_case(u, upper).unwrap_or(u));
+        let u = GuestPtr::<u16>::new(src).add(i).read();
+        GuestPtr::<u16>::new(dst).add(i).write(crt::classification::map_case(u, upper).unwrap_or(u));
     }
     n as i32
 }
@@ -213,7 +213,7 @@ pub extern "system" fn CompareStringOrdinal(s1: u64, n1: i32, s2: u64, n2: i32, 
     let len = |s: u64, n: i32| if n < 0 { ptr::wcslen(s) } else { n as usize };
     let (l1, l2) = (len(s1, n1), len(s2, n2));
     let unit = |s: u64, i: usize| -> Option<u16> {
-        let u = ptr::read_u16(s + 2 * i as u64);
+        let u = GuestPtr::<u16>::new(s).add(i).read();
         if ignore_case != 0 { crt::classification::map_case(u, true) } else { Some(u) }
     };
     for i in 0..l1.min(l2) {
@@ -287,7 +287,7 @@ fn which_name(name: u64) -> Which {
     let eq = |s: &str| {
         n == s.len()
             && s.bytes().enumerate().all(|(i, b)| {
-                let u = ptr::read_u16(name + 2 * i as u64);
+                let u = GuestPtr::<u16>::new(name).add(i).read();
                 u < 128 && (u as u8).eq_ignore_ascii_case(&b)
             })
     };
@@ -365,9 +365,9 @@ fn locale_info(which: Which, lctype: u32, buf: u64, cch: i32, unit: u64) -> i32 
     // The retained data is ASCII: the same in every code page.
     for (i, b) in text.bytes().chain(core::iter::once(0)).enumerate() {
         if unit == 2 {
-            ptr::write_u16(buf + 2 * i as u64, u16::from(b));
+            GuestPtr::<u16>::new(buf).add(i).write(u16::from(b));
         } else {
-            ptr::write_u8(buf + i as u64, b);
+            GuestPtr::<u8>::new(buf).add(i).write(b);
         }
     }
     need
@@ -405,12 +405,13 @@ fn emit_into(buf: u64, cch: i32, emit: impl Fn(&mut dyn FnMut(u16))) -> i32 {
         fail(err::INSUFFICIENT_BUFFER);
         return 0;
     }
-    let mut k = 0u64;
+    let out = GuestPtr::<u16>::new(buf);
+    let mut k = 0;
     emit(&mut |c| {
-        ptr::write_u16(buf + 2 * k, c);
+        out.add(k).write(c);
         k += 1;
     });
-    ptr::write_u16(buf + 2 * k, 0);
+    out.add(k).write(0);
     need
 }
 
@@ -429,7 +430,7 @@ fn system_time(st: u64) -> SystemTime {
 fn picture(fmt: u64, default: &'static str) -> impl Fn(usize) -> u16 {
     move |i| {
         if fmt != 0 {
-            ptr::read_u16(fmt + 2 * i as u64)
+            GuestPtr::<u16>::new(fmt).add(i).read()
         } else {
             default.as_bytes().get(i).map_or(0, |&b| u16::from(b))
         }
@@ -564,7 +565,7 @@ pub extern "system" fn CompareStringW(lcid: u32, flags: u32, s1: u64, n1: i32, s
         return 0;
     }
     let len = |s: u64, n: i32| if n < 0 { ptr::wcslen(s) } else { n as usize };
-    let at = |s: u64| move |i: usize| ptr::read_u16(s + 2 * i as u64);
+    let at = |s: u64| move |i: usize| GuestPtr::<u16>::new(s).add(i).read();
     let order = if flags == 0 && matches!(which_lcid(lcid), Which::EnUs) {
         crt::windows_collation::compare(&at(s1), len(s1, n1), &at(s2), len(s2, n2))
     } else {

@@ -9,7 +9,7 @@ use core::mem::offset_of;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, addr_of, read_u32, read_u64, write_u32, write_u64};
+use guest_common::ptr::{self, GuestPtr, addr_of, read_u32, write_u32, write_u64};
 use nt_types::abi::{Context, ExceptionRecord, XmmSaveArea32, disposition as disp};
 use nt_types::{Handle, NtStatus};
 
@@ -40,7 +40,7 @@ pub extern "system" fn RaiseException(code: u32, flags: u32, count: u32, args: u
         let n = (count as usize).min(ExceptionRecord::MAXIMUM_PARAMETERS);
         r.number_parameters = n as u32;
         for (i, v) in r.exception_information[..n].iter_mut().enumerate() {
-            *v = read_u64(args + 8 * i as u64);
+            *v = GuestPtr::<u64>::new(args).add(i).read();
         }
     }
     imports::RtlRaiseException(addr_of(&mut r));

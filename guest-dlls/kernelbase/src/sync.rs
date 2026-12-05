@@ -5,7 +5,7 @@
 //! ntdll (`exports.def`), as on Windows.
 
 use guest_common::fastsync;
-use guest_common::ptr::{self, addr_of};
+use guest_common::ptr::{self, GuestPtr, addr_of};
 use nt_types::NtStatus;
 use nt_types::sync::{event, mutant, semaphore, timer};
 
@@ -73,7 +73,7 @@ struct ObjectName {
 /// Does the UTF-16 string at `s` start with the ASCII `prefix`, in exactly
 /// that case? `LOCAL\x` is not `Local\x` on Windows (D536).
 fn has_prefix(s: u64, n: usize, prefix: &str) -> bool {
-    prefix.len() <= n && prefix.bytes().enumerate().all(|(i, b)| ptr::read_u16(s + 2 * i as u64) == b as u16)
+    prefix.len() <= n && prefix.bytes().enumerate().all(|(i, b)| GuestPtr::<u16>::new(s).add(i).read() == b as u16)
 }
 
 impl ObjectName {
@@ -100,7 +100,7 @@ impl ObjectName {
         }
         let block = HeapBlock::new(2 * units as u64).ok_or(err::NOT_ENOUGH_MEMORY)?;
         for (i, b) in dir.bytes().enumerate() {
-            ptr::write_u16(block.addr() + 2 * i as u64, b as u16);
+            GuestPtr::<u16>::new(block.addr()).add(i).write(b as u16);
         }
         ptr::copy(block.addr() + 2 * dir.len() as u64, name + 2 * skip as u64, 2 * (n - skip) as u64);
         let us = UnicodeString::counted(BuffPtr::new(block.addr()), units);
@@ -546,7 +546,7 @@ pub extern "system" fn WaitForMultipleObjectsEx(count: u32, handles: u64, all: u
     }
     let mut list = [0u64; nt_types::sync::MAXIMUM_WAIT_OBJECTS];
     for (i, slot) in list.iter_mut().take(count as usize).enumerate() {
-        *slot = real_handle(ptr::read_u64(handles + 8 * i as u64));
+        *slot = real_handle(GuestPtr::<u64>::new(handles).add(i).read());
     }
     // Wait-any over fast objects only (D421); wait-all and alertable waits
     // take the gateway.
