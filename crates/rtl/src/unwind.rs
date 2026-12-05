@@ -18,8 +18,7 @@
 use core::mem::{offset_of, size_of};
 use core::sync::atomic::{Ordering, fence};
 
-use nt_types::abi::{MachineFrame, Plain};
-use nt_types::layout::inverted_function_table as ift;
+use nt_types::abi::{InvertedFunctionTable, MachineFrame, Plain};
 
 /// Guest memory as the unwinder sees it: reads and writes that may fail.
 pub trait Memory {
@@ -89,6 +88,17 @@ pub fn read_u64<M: Memory + ?Sized>(m: &M, addr: u64) -> Result<u64, Error> {
 pub fn read_u128<M: Memory + ?Sized>(m: &M, addr: u64) -> Result<u128, Error> {
     let mut b = [0u8; 16];
     if m.read(addr, &mut b) { Ok(u128::from_le_bytes(b)) } else { Err(Error::Fault(addr)) }
+}
+
+/// Read a value with a fixed layout (at most 32 bytes) from memory.
+pub fn read_value<T: Plain, M: Memory + ?Sized>(m: &M, addr: u64) -> Result<T, Error> {
+    const { assert!(T::SIZE <= 32) };
+    let mut b = [0u8; 32];
+    let b = &mut b[..T::SIZE];
+    if !m.read(addr, b) {
+        return Err(Error::Fault(addr));
+    }
+    T::read_from(b).ok_or(Error::Fault(addr))
 }
 
 pub fn write_u32<M: Memory + ?Sized>(m: &mut M, addr: u64, v: u32) -> Result<(), Error> {
@@ -200,29 +210,7 @@ fn indirect<M: Memory + ?Sized>(
 }
 
 /// One image in `KiUserInvertedFunctionTable`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ImageEntry {
-    pub function_table: u64,
-    pub image_base: u64,
-    pub size_of_image: u32,
-    /// In bytes.
-    pub size_of_table: u32,
-}
-
-impl ImageEntry {
-    fn read<M: Memory + ?Sized>(m: &M, at: u64) -> Result<ImageEntry, Error> {
-        Ok(ImageEntry {
-            function_table: read_u64(m, at + ift::entry::FUNCTION_TABLE as u64)?,
-            image_base: read_u64(m, at + ift::entry::IMAGE_BASE as u64)?,
-            size_of_image: read_u32(m, at + ift::entry::SIZE_OF_IMAGE as u64)?,
-            size_of_table: read_u32(m, at + ift::entry::SIZE_OF_TABLE as u64)?,
-        })
-    }
-
-    pub fn contains(&self, pc: u64) -> bool {
-        pc >= self.image_base && pc - self.image_base < self.size_of_image as u64
-    }
-}
+pub use nt_types::abi::InvertedFunctionTableEntry;
 
 /// How often a reader retries a table that changed under it.
 const EPOCH_RETRIES: usize = 1000;
@@ -231,25 +219,34 @@ const EPOCH_RETRIES: usize = 1000;
 /// (D77). The runtime keeps the epoch odd while it writes; a reader that
 /// sees it odd, or changed by the end of its search, retries. A table that
 /// stays busy reads as a miss.
-pub fn lookup_image<M: Memory + ?Sized>(m: &M, table: u64, pc: u64) -> Result<Option<ImageEntry>, Error> {
+pub fn lookup_image<M: Memory + ?Sized>(
+    m: &M,
+    table: u64,
+    pc: u64,
+) -> Result<Option<InvertedFunctionTableEntry>, Error> {
+    let epoch_at = table + offset_of!(InvertedFunctionTable, epoch) as u64;
     for _ in 0..EPOCH_RETRIES {
-        let epoch = m.load_acquire_u32(table + ift::EPOCH as u64)?;
+        let epoch = m.load_acquire_u32(epoch_at)?;
         if epoch & 1 != 0 {
             core::hint::spin_loop();
             continue;
         }
         let found = search_images(m, table, pc);
         fence(Ordering::Acquire);
-        if m.load_acquire_u32(table + ift::EPOCH as u64)? == epoch {
+        if m.load_acquire_u32(epoch_at)? == epoch {
             return found;
         }
     }
     Ok(None)
 }
 
-fn search_images<M: Memory + ?Sized>(m: &M, table: u64, pc: u64) -> Result<Option<ImageEntry>, Error> {
-    let count = (read_u32(m, table + ift::CURRENT_SIZE as u64)? as usize).min(ift::MAX_ENTRIES) as u64;
-    let entry = |i: u64| ImageEntry::read(m, table + ift::ENTRIES as u64 + i * ift::entry::SIZE as u64);
+fn search_images<M: Memory + ?Sized>(m: &M, table: u64, pc: u64) -> Result<Option<InvertedFunctionTableEntry>, Error> {
+    let current_size = read_u32(m, table + offset_of!(InvertedFunctionTable, current_size) as u64)?;
+    let count = (current_size as usize).min(InvertedFunctionTable::MAX_ENTRIES) as u64;
+    let entries = table + offset_of!(InvertedFunctionTable, table_entry) as u64;
+    let entry = |i: u64| {
+        read_value::<InvertedFunctionTableEntry, M>(m, entries + i * size_of::<InvertedFunctionTableEntry>() as u64)
+    };
     let (mut lo, mut hi) = (0u64, count);
     while lo < hi {
         let mid = lo + (hi - lo) / 2;

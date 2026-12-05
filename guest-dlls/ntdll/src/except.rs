@@ -38,7 +38,7 @@ use nt_types::abi::{
     ClientId, ExceptionFrame, ExceptionRecord, JumpBuffer, KnonvolatileContextPointers, MachineFrame, Teb,
     TebActiveFrame, XmmSaveArea32, disposition as disp,
 };
-use nt_types::layout::{GUEST_END, GUEST_START, inverted_function_table as ift};
+use nt_types::layout::{GUEST_END, GUEST_START};
 use nt_types::sync::thread as th;
 use nt_types::{Handle, NtStatus};
 use rtl::except::{Dispatched, DispatcherContext, Env, HandlerCall, Lookup, ScopeEnv};
@@ -451,15 +451,24 @@ fn dispatcher_at(dc: u64) -> GuestPtr<DispatcherContext> {
 
 // ------------------------------------------------------------ the inverted table
 
-/// `KiUserInvertedFunctionTable` (D77): the runtime writes it, the lookup
-/// reads it without a lock, retrying while the epoch is odd or changes.
+/// `KiUserInvertedFunctionTable` (D77, D699): the storage of an
+/// `nt_types::abi::InvertedFunctionTable`, which the runtime writes and
+/// the lookup reads (`rtl::unwind::lookup_image`) without a lock,
+/// retrying while the epoch is odd or changes. Atomics, so no Rust
+/// reference covers memory another thread writes; nothing here reads it
+/// as the struct.
 #[repr(C, align(8))]
-pub struct InvertedFunctionTable([AtomicU32; ift::SIZE / 4]);
+pub struct InvertedFunctionTable([AtomicU32; TABLE_WORDS]);
+
+/// The table's size in `u32`s (0x3010 bytes).
+const TABLE_WORDS: usize = size_of::<nt_types::abi::InvertedFunctionTable>() / 4;
+const _: () = assert!(TABLE_WORDS * 4 == 0x3010);
+const _: () = assert!(core::mem::align_of::<nt_types::abi::InvertedFunctionTable>() == 8);
 
 #[allow(non_upper_case_globals)]
 #[unsafe(no_mangle)]
 pub static KiUserInvertedFunctionTable: InvertedFunctionTable =
-    InvertedFunctionTable([const { AtomicU32::new(0) }; ift::SIZE / 4]);
+    InvertedFunctionTable([const { AtomicU32::new(0) }; TABLE_WORDS]);
 
 fn inverted_table() -> u64 {
     &KiUserInvertedFunctionTable as *const InvertedFunctionTable as u64

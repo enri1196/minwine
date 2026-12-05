@@ -374,27 +374,3 @@ pub mod create_process {
     /// itself.
     pub const ATTRIBUTE_PSEUDOCONSOLE: u64 = 0x2_0016;
 }
-
-/// `KiUserInvertedFunctionTable`, Windows 10's `INVERTED_FUNCTION_TABLE`
-/// (D77): a header, then entries sorted by image base.
-pub mod inverted_function_table {
-    pub const CURRENT_SIZE: usize = 0x00;
-    pub const MAXIMUM_SIZE: usize = 0x04;
-    /// Odd while the runtime writes the table.
-    pub const EPOCH: usize = 0x08;
-    pub const OVERFLOW: usize = 0x0C;
-    pub const ENTRIES: usize = 0x10;
-    /// Entries (covers the 256-module limit, D46).
-    pub const MAX_ENTRIES: usize = 512;
-    pub const SIZE: usize = ENTRIES + MAX_ENTRIES * entry::SIZE;
-
-    /// `INVERTED_FUNCTION_TABLE_ENTRY`.
-    pub mod entry {
-        pub const SIZE: usize = 0x18;
-        pub const FUNCTION_TABLE: usize = 0x00;
-        pub const IMAGE_BASE: usize = 0x08;
-        pub const SIZE_OF_IMAGE: usize = 0x10;
-        /// In bytes.
-        pub const SIZE_OF_TABLE: usize = 0x14;
-    }
-}

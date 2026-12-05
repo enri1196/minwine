@@ -430,12 +430,13 @@ fn an_indirect_entry_is_followed_once() {
     assert_eq!(got, Some((BASE + 0x6100, func(0x1000, 0x1100, 0x8000))));
 }
 
-fn inverted(img: &mut Img, at: u64, entries: &[ImageEntry], epoch: u32) {
-    img.mem.put_u32(at + ift::CURRENT_SIZE as u64, entries.len() as u32);
-    img.mem.put_u32(at + ift::MAXIMUM_SIZE as u64, ift::MAX_ENTRIES as u32);
-    img.mem.put_u32(at + ift::EPOCH as u64, epoch);
+fn inverted(img: &mut Img, at: u64, entries: &[InvertedFunctionTableEntry], epoch: u32) {
+    img.mem.put_u32(at, entries.len() as u32);
+    img.mem.put_u32(at + 4, 512);
+    img.mem.put_u32(at + EPOCH, epoch);
     for (i, e) in entries.iter().enumerate() {
-        let a = at + ift::ENTRIES as u64 + (i * ift::entry::SIZE) as u64;
+        // Entries of 0x18 bytes from 0x10, at their Windows 10 offsets.
+        let a = at + 0x10 + 0x18 * i as u64;
         img.mem.put_u64(a, e.function_table);
         img.mem.put_u64(a + 8, e.image_base);
         img.mem.put_u32(a + 16, e.size_of_image);
@@ -443,12 +444,19 @@ fn inverted(img: &mut Img, at: u64, entries: &[ImageEntry], epoch: u32) {
     }
 }
 
+/// `Epoch`'s offset in the table.
+const EPOCH: u64 = 8;
+
 #[test]
 fn the_inverted_table_finds_images_and_skips_a_busy_epoch() {
     let mut img = Img::new();
     let at = STACK + 0x8_0000;
-    let e =
-        |b: u64| ImageEntry { function_table: b + 0x6000, image_base: b, size_of_image: 0x1_0000, size_of_table: 36 };
+    let e = |b: u64| InvertedFunctionTableEntry {
+        function_table: b + 0x6000,
+        image_base: b,
+        size_of_image: 0x1_0000,
+        size_of_table: 36,
+    };
     let images = [e(0x10_0000), e(BASE), e(0x3000_0000)];
     inverted(&mut img, at, &images, 4);
     assert_eq!(lookup_image(&img.mem, at, BASE + 0x1234).unwrap(), Some(images[1]));
@@ -456,11 +464,11 @@ fn the_inverted_table_finds_images_and_skips_a_busy_epoch() {
     assert_eq!(lookup_image(&img.mem, at, 0x3001_0000).unwrap(), None);
     assert_eq!(lookup_image(&img.mem, at, 0x5).unwrap(), None);
     // An odd epoch never settles: the lookup gives up instead of spinning.
-    img.mem.put_u32(at + ift::EPOCH as u64, 5);
+    img.mem.put_u32(at + EPOCH, 5);
     assert_eq!(lookup_image(&img.mem, at, BASE + 0x1234).unwrap(), None);
     // A size past the maximum is clamped, not trusted.
-    img.mem.put_u32(at + ift::EPOCH as u64, 6);
-    img.mem.put_u32(at + ift::CURRENT_SIZE as u64, u32::MAX);
+    img.mem.put_u32(at + EPOCH, 6);
+    img.mem.put_u32(at, u32::MAX);
     assert!(lookup_image(&img.mem, at, BASE + 0x1234).is_ok());
 }
 

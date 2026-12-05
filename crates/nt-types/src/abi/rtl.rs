@@ -2,8 +2,8 @@
 //! (`winnt.h` and phnt's `ntrtl.h`, x64): the TLS bitmaps of the PEB, the
 //! version information, the extended context's header and the interlocked
 //! list header (the step 7 audit's §D unit 5), the critical section
-//! (unit 6), and the dynamic function table with its list links and tree
-//! node (unit 8).
+//! (unit 6), the dynamic function table with its list links and tree
+//! node (unit 8), and the inverted function table (part 2's §I unit 10).
 //!
 //! Each size and offset is a literal from the SDK or phnt, cross-checked
 //! against the offsets minwine's code read and wrote before it used these
@@ -224,4 +224,67 @@ pub mod function_table_type {
     pub const UNSORTED: u32 = 1;
     /// `RF_CALLBACK`: the callback finds the entry.
     pub const CALLBACK: u32 = 2;
+}
+
+crate::abi_struct! {
+    #[layout(size = 0x18, no_padding, plain)]
+    /// `INVERTED_FUNCTION_TABLE_ENTRY` (x64; D77, D699): one image in
+    /// [`InvertedFunctionTable`]. Before: `layout::inverted_function_table::entry`
+    /// (`FUNCTION_TABLE` 0, `IMAGE_BASE` 8, `SIZE_OF_IMAGE` 0x10,
+    /// `SIZE_OF_TABLE` 0x14, size 0x18), which runtime `modules.rs` wrote
+    /// entries at and rtl `unwind.rs` read them at (its `ImageEntry`,
+    /// these fields read one by one).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct InvertedFunctionTableEntry {
+        /// `PIMAGE_RUNTIME_FUNCTION_ENTRY FunctionTable`: the image's
+        /// `.pdata`, or 0 if it has none.
+        pub function_table: u64 = 0x00,
+        pub image_base: u64 = 0x08,
+        pub size_of_image: u32 = 0x10,
+        /// `SizeOfTable`, in bytes.
+        pub size_of_table: u32 = 0x14,
+    }
+}
+
+impl InvertedFunctionTableEntry {
+    /// Does the image cover `pc`?
+    pub fn contains(&self, pc: u64) -> bool {
+        pc >= self.image_base && pc - self.image_base < self.size_of_image as u64
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 0x3010, no_padding)]
+    /// `KiUserInvertedFunctionTable`, ntdll's data export (D77, D699): the
+    /// layout of Windows 10's user-mode `INVERTED_FUNCTION_TABLE`, a
+    /// header, then [`MAX_ENTRIES`](Self::MAX_ENTRIES) entries sorted by
+    /// image base, of which `CurrentSize` are in use. Before:
+    /// `layout::inverted_function_table` (`CURRENT_SIZE` 0, `MAXIMUM_SIZE`
+    /// 4, `EPOCH` 8, `OVERFLOW` 0xC, `ENTRIES` 0x10, 512 entries, size
+    /// 0x3010). The runtime writes it, under the loader lock, as separate
+    /// stores in a fixed order around `Epoch` (odd while it writes), and
+    /// readers on other threads retry on a change: it is never read or
+    /// written whole (D688 rule 10).
+    ///
+    /// `Overflow` is minwine's `u32` 0 (`docs/abi.md`). phnt, as recalled
+    /// and not checked against a header here, declares it `BOOLEAN` with a
+    /// 3-byte hole after it: the same four zero bytes either way, and
+    /// nothing reads them.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct InvertedFunctionTable {
+        pub current_size: u32 = 0x00,
+        /// [`MAX_ENTRIES`](Self::MAX_ENTRIES).
+        pub maximum_size: u32 = 0x04,
+        /// `ULONG volatile Epoch`: odd while the runtime writes the table.
+        pub epoch: u32 = 0x08,
+        pub overflow: u32 = 0x0C,
+        pub table_entry: [InvertedFunctionTableEntry; 512] = 0x10,
+    }
+}
+
+impl InvertedFunctionTable {
+    /// The entries the table holds (covers the 256-module limit, D46).
+    pub const MAX_ENTRIES: usize = 512;
 }

@@ -106,8 +106,8 @@ pub use registry::{
     KeyValueEntry, KeyValueFullInformation, KeyValuePartialInformation, ValentA, ValentW,
 };
 pub use rtl::{
-    ContextChunk, ContextEx, DynamicFunctionTable, ListEntry, OsVersionInfoExW, RtlBalancedNode, RtlBitmap,
-    RtlCriticalSection, SlistHeader, function_table_type,
+    ContextChunk, ContextEx, DynamicFunctionTable, InvertedFunctionTable, InvertedFunctionTableEntry, ListEntry,
+    OsVersionInfoExW, RtlBalancedNode, RtlBitmap, RtlCriticalSection, SlistHeader, function_table_type,
 };
 pub use shell::{DropFiles, ShItemId};
 pub use user::{

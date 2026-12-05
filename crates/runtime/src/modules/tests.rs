@@ -504,7 +504,7 @@ fn references_unload_dynamic_modules_and_their_dependencies() {
 
 #[test]
 fn the_inverted_function_table_follows_loads_and_unloads() {
-    use nt_types::layout::inverted_function_table as ift;
+    use nt_types::abi::{InvertedFunctionTable as T, InvertedFunctionTableEntry};
     let (mut e, mut m) = (env(), modules());
     e.sys("kernel32.dll", plain_dll());
     e.sys("kernelbase.dll", plain_dll());
@@ -518,16 +518,17 @@ fn the_inverted_function_table_follows_loads_and_unloads() {
     m.table.remove("ntdll.dll");
     m.table.insert(Module::mock("ntdll.dll", ntdll, exports)).unwrap();
     let entry = |e: &Env, i: u64| {
-        let at = table + ift::ENTRIES as u64 + i * ift::entry::SIZE as u64;
-        (e.u64(at), e.u64(at + 8), e.u32(at + 16), e.u32(at + 20))
+        let at = table + offset_of!(T, table_entry) as u64 + i * size_of::<InvertedFunctionTableEntry>() as u64;
+        let t: InvertedFunctionTableEntry = e.read(at);
+        (t.function_table, t.image_base, t.size_of_image, t.size_of_table)
     };
 
-    let size = |e: &Env| e.u32(table + ift::CURRENT_SIZE as u64);
-    let epoch = |e: &Env| e.u32(table + ift::EPOCH as u64);
+    let size = |e: &Env| e.u32(table + offset_of!(T, current_size) as u64);
+    let epoch = |e: &Env| e.u32(table + offset_of!(T, epoch) as u64);
     m.load_exe(&mut e, r"C:\app\fixexe.exe", &fixture("fixexe.exe")).unwrap();
     m.end_process_start();
     assert_eq!((size(&e), epoch(&e)), (5, 2), "ntdll, the exe and its three DLLs; even once written");
-    assert_eq!(e.u32(table + ift::MAXIMUM_SIZE as u64), ift::MAX_ENTRIES as u32);
+    assert_eq!(e.u32(table + offset_of!(T, maximum_size) as u64), T::MAX_ENTRIES as u32);
     let exe = m.get("fixexe.exe").unwrap().clone();
     assert_ne!(exe.exception.1, 0, "fixexe has .pdata");
     let want = (exe.base + exe.exception.0 as u64, exe.base, exe.size as u32, exe.exception.1);

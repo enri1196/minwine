@@ -35,7 +35,9 @@ use std::mem::{offset_of, size_of};
 use loader::ldr::{self, EntryInfo, LdrSlot, List};
 use loader::{LoadError, MAX_FORWARDER_DEPTH, MAX_MODULES, Module, ModuleTable, apiset, module_key, thunks};
 use nt_types::NtStatus;
-use nt_types::abi::{LdrDataTableEntry as Le, ListEntry, PebLdrData, Plain, Teb};
+use nt_types::abi::{
+    InvertedFunctionTable, InvertedFunctionTableEntry, LdrDataTableEntry as Le, ListEntry, PebLdrData, Plain, Teb,
+};
 use nt_types::layout::PAGE_SIZE;
 use pe::{Image, Symbol};
 
@@ -971,32 +973,43 @@ impl Modules {
     /// memory; nothing happens until ntdll, which holds the table, is
     /// loaded.
     fn write_function_table<E: ModuleEnv>(&mut self, env: &mut E) {
-        use nt_types::layout::inverted_function_table as ift;
+        type Table = InvertedFunctionTable;
+        /// The header's bytes, before the entries.
+        const TABLE_HEADER: usize = offset_of!(Table, table_entry);
+        const ENTRY: usize = size_of::<InvertedFunctionTableEntry>();
         let symbol = Symbol::Name("KiUserInvertedFunctionTable".into());
         let Ok((_, at)) = self.table.resolve("ntdll.dll", "ntdll.dll", &symbol) else { return };
         let mut images: Vec<&LoadedModule> = self.loaded.iter().collect();
         images.sort_by_key(|m| m.base);
-        images.truncate(ift::MAX_ENTRIES);
-        let mut entries = vec![0u8; images.len() * ift::entry::SIZE];
-        for (m, e) in images.iter().zip(entries.as_chunks_mut::<{ ift::entry::SIZE }>().0) {
+        images.truncate(Table::MAX_ENTRIES);
+        let mut entries = vec![0u8; images.len() * ENTRY];
+        for (m, e) in images.iter().zip(entries.as_chunks_mut::<ENTRY>().0) {
             let (rva, size) = m.exception;
-            let table = if size != 0 { m.base + rva as u64 } else { 0 };
-            e[ift::entry::FUNCTION_TABLE..][..8].copy_from_slice(&table.to_le_bytes());
-            e[ift::entry::IMAGE_BASE..][..8].copy_from_slice(&m.base.to_le_bytes());
-            e[ift::entry::SIZE_OF_IMAGE..][..4].copy_from_slice(&(m.size as u32).to_le_bytes());
-            e[ift::entry::SIZE_OF_TABLE..][..4].copy_from_slice(&size.to_le_bytes());
+            let function_table = if size != 0 { m.base + rva as u64 } else { 0 };
+            InvertedFunctionTableEntry {
+                function_table,
+                image_base: m.base,
+                size_of_image: m.size as u32,
+                size_of_table: size,
+            }
+            .write_to(e);
         }
-        let mut header = [0u8; ift::ENTRIES];
-        header[ift::CURRENT_SIZE..][..4].copy_from_slice(&(images.len() as u32).to_le_bytes());
-        header[ift::MAXIMUM_SIZE..][..4].copy_from_slice(&(ift::MAX_ENTRIES as u32).to_le_bytes());
+        // The header, written in one store after the entries: `CurrentSize`,
+        // `MaximumSize`, `Epoch` (still odd) and `Overflow` (0).
+        let mut header = [0u8; TABLE_HEADER];
+        (images.len() as u32).write_to(&mut header[offset_of!(Table, current_size)..]);
+        (Table::MAX_ENTRIES as u32).write_to(&mut header[offset_of!(Table, maximum_size)..]);
         let busy = self.table_epoch.wrapping_add(1) | 1;
         let done = busy.wrapping_add(1);
-        header[ift::EPOCH..][..4].copy_from_slice(&busy.to_le_bytes());
+        busy.write_to(&mut header[offset_of!(Table, epoch)..]);
+        // Four separate stores in this order, which readers rely on (D688
+        // rule 10): the epoch odd, the entries, the header, the epoch even.
+        let epoch = at + offset_of!(Table, epoch) as u64;
         let r = env.vm(|vm| -> Result<(), VmError> {
-            vm.write(at + ift::EPOCH as u64, &busy.to_le_bytes())?;
-            vm.write(at + ift::ENTRIES as u64, &entries)?;
+            vm.write(epoch, &busy.to_le_bytes())?;
+            vm.write(at + offset_of!(Table, table_entry) as u64, &entries)?;
             vm.write(at, &header)?;
-            vm.write(at + ift::EPOCH as u64, &done.to_le_bytes())
+            vm.write(epoch, &done.to_le_bytes())
         });
         match r {
             Ok(()) => self.table_epoch = done,
