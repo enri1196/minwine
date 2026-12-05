@@ -35,57 +35,6 @@ pub const OS_BUILD: u32 = 26100;
 // 2026-03-25) by compiling their structure definitions with llvm-mingw and
 // printing `offsetof` (D31).
 
-/// `PEB_LDR_DATA` (checked under the oracle, M4).
-pub mod peb_ldr_data {
-    pub const SIZE: usize = 0x58;
-    pub const LENGTH: usize = 0x00;
-    pub const INITIALIZED: usize = 0x04;
-    pub const IN_LOAD_ORDER_MODULE_LIST: usize = 0x10;
-    pub const IN_MEMORY_ORDER_MODULE_LIST: usize = 0x20;
-    pub const IN_INITIALIZATION_ORDER_MODULE_LIST: usize = 0x30;
-    pub const ENTRY_IN_PROGRESS: usize = 0x40;
-    pub const SHUTDOWN_IN_PROGRESS: usize = 0x48;
-    pub const SHUTDOWN_THREAD_ID: usize = 0x50;
-}
-
-/// `LDR_DATA_TABLE_ENTRY` as 10.0.19045 lays it out (phnt; the fields
-/// used were checked under the oracle, M4). Each `*_LINKS` is a
-/// `LIST_ENTRY { Flink, Blink }` pointing at the same field of the
-/// neighbours.
-pub mod ldr_data_table_entry {
-    pub const SIZE: usize = 0x120;
-    pub const IN_LOAD_ORDER_LINKS: usize = 0x00;
-    pub const IN_MEMORY_ORDER_LINKS: usize = 0x10;
-    pub const IN_INITIALIZATION_ORDER_LINKS: usize = 0x20;
-    pub const DLL_BASE: usize = 0x30;
-    pub const ENTRY_POINT: usize = 0x38;
-    pub const SIZE_OF_IMAGE: usize = 0x40;
-    pub const FULL_DLL_NAME: usize = 0x48;
-    pub const BASE_DLL_NAME: usize = 0x58;
-    pub const FLAGS: usize = 0x68;
-    pub const OBSOLETE_LOAD_COUNT: usize = 0x6C;
-    pub const TLS_INDEX: usize = 0x6E;
-    pub const HASH_LINKS: usize = 0x70;
-    pub const TIME_DATE_STAMP: usize = 0x80;
-    pub const ORIGINAL_BASE: usize = 0xF8;
-    pub const BASE_NAME_HASH_VALUE: usize = 0x108;
-    pub const LOAD_REASON: usize = 0x10C;
-    pub const REFERENCE_COUNT: usize = 0x114;
-    /// `Flags` bits.
-    pub const IMAGE_DLL: u32 = 0x0000_0004;
-    pub const LOAD_NOTIFICATIONS_SENT: u32 = 0x0000_0008;
-    pub const PROCESS_STATIC_IMPORT: u32 = 0x0000_0020;
-    pub const IN_LEGACY_LISTS: u32 = 0x0000_0040;
-    pub const ENTRY_PROCESSED: u32 = 0x0000_4000;
-    pub const DONT_CALL_FOR_THREADS: u32 = 0x0004_0000;
-    pub const PROCESS_ATTACH_CALLED: u32 = 0x0008_0000;
-    /// `ObsoleteLoadCount` of a module that is never unloaded.
-    pub const PINNED_LOAD_COUNT: u16 = 0xFFFF;
-    /// `LDR_DLL_LOAD_REASON` values.
-    pub const LOAD_REASON_STATIC_DEPENDENCY: u32 = 0;
-    pub const LOAD_REASON_DYNAMIC_LOAD: u32 = 4;
-}
-
 /// `KUSER_SHARED_DATA` field offsets (phnt's static asserts).
 pub mod kuser_shared_data {
     pub const TICK_COUNT_LOW_DEPRECATED: usize = 0x000;

@@ -9,36 +9,51 @@
 //! `FullDllName` as a NUL-terminated UTF-16 string. `BaseDllName` points at
 //! the file name inside it, as on Windows.
 
-use nt_types::layout::{ldr_data_table_entry as e, peb_ldr_data as l};
+use std::mem::{offset_of, size_of};
+
+use nt_types::abi::{BuffPtr, LdrDataTableEntry, ListEntry, PebLdrData, Plain, UnicodeString};
 
 /// Bytes per module slot: the entry and its names.
 pub const SLOT_SIZE: usize = 0x400;
 
-/// Where `FullDllName`'s buffer starts in a slot.
-const NAME_OFFSET: usize = e::SIZE;
+/// UTF-16 units of a slot's name buffer.
+const NAME_UNITS: usize = (SLOT_SIZE - size_of::<LdrDataTableEntry>()) / 2;
+
+nt_types::abi_struct! {
+    #[layout(size = 0x400, no_padding, plain)]
+    /// One module's slot, minwine's own: its entry, then `FullDllName` as
+    /// a NUL-terminated UTF-16 string, which `BaseDllName` points into. The
+    /// guest reaches the name only through the entry's pointers.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct LdrSlot {
+        pub entry: LdrDataTableEntry = 0,
+        pub name: [u16; NAME_UNITS] = 0x120,
+    }
+}
 
 /// Longest `FullDllName`, in UTF-16 units, without the NUL.
-pub const MAX_FULL_NAME: usize = (SLOT_SIZE - NAME_OFFSET) / 2 - 1;
+pub const MAX_FULL_NAME: usize = NAME_UNITS - 1;
 
-fn put16(b: &mut [u8], o: usize, v: u16) {
-    b[o..o + 2].copy_from_slice(&v.to_le_bytes());
-}
-fn put32(b: &mut [u8], o: usize, v: u32) {
-    b[o..o + 4].copy_from_slice(&v.to_le_bytes());
-}
-fn put64(b: &mut [u8], o: usize, v: u64) {
-    b[o..o + 8].copy_from_slice(&v.to_le_bytes());
+/// A `LIST_ENTRY` at `addr` that links to itself (an empty list, or an
+/// entry in no list).
+fn self_linked(addr: u64) -> ListEntry {
+    ListEntry { flink: addr, blink: addr }
 }
 
 /// `PEB_LDR_DATA` at `addr`, with its three lists empty.
 pub fn ldr_data(addr: u64) -> Vec<u8> {
-    let mut b = vec![0u8; l::SIZE];
-    put32(&mut b, l::LENGTH, l::SIZE as u32);
-    b[l::INITIALIZED] = 1;
-    for head in [l::IN_LOAD_ORDER_MODULE_LIST, l::IN_MEMORY_ORDER_MODULE_LIST, l::IN_INITIALIZATION_ORDER_MODULE_LIST] {
-        put64(&mut b, head, addr + head as u64);
-        put64(&mut b, head + 8, addr + head as u64);
+    let head = |off: usize| self_linked(addr + off as u64);
+    let mut b = vec![0u8; PebLdrData::SIZE];
+    PebLdrData {
+        length: PebLdrData::SIZE as u32,
+        initialized: 1,
+        in_load_order_module_list: head(offset_of!(PebLdrData, in_load_order_module_list)),
+        in_memory_order_module_list: head(offset_of!(PebLdrData, in_memory_order_module_list)),
+        in_initialization_order_module_list: head(offset_of!(PebLdrData, in_initialization_order_module_list)),
+        ..PebLdrData::default()
     }
+    .write_to(&mut b);
     b
 }
 
@@ -63,37 +78,38 @@ pub struct EntryInfo<'a> {
 /// The slot for one module at `addr` ([`SLOT_SIZE`] bytes). Its list links
 /// point at themselves until [`link`] chains them.
 pub fn entry(info: &EntryInfo<'_>, addr: u64) -> Vec<u8> {
-    let mut b = vec![0u8; SLOT_SIZE];
-    for links in [e::IN_LOAD_ORDER_LINKS, e::IN_MEMORY_ORDER_LINKS, e::IN_INITIALIZATION_ORDER_LINKS, e::HASH_LINKS] {
-        put64(&mut b, links, addr + links as u64);
-        put64(&mut b, links + 8, addr + links as u64);
-    }
-    put64(&mut b, e::DLL_BASE, info.base);
-    put64(&mut b, e::ENTRY_POINT, info.entry_point);
-    put32(&mut b, e::SIZE_OF_IMAGE, info.size_of_image);
+    type E = LdrDataTableEntry;
+    let links = |off: usize| self_linked(addr + off as u64);
     let units: Vec<u16> = info.full_name.encode_utf16().take(MAX_FULL_NAME).collect();
-    for (i, u) in units.iter().enumerate() {
-        put16(&mut b, NAME_OFFSET + 2 * i, *u);
-    }
+    let mut name = [0u16; NAME_UNITS];
+    name[..units.len()].copy_from_slice(&units);
     let len = (2 * units.len()) as u16;
-    let buffer = addr + NAME_OFFSET as u64;
-    put16(&mut b, e::FULL_DLL_NAME, len);
-    put16(&mut b, e::FULL_DLL_NAME + 2, len + 2);
-    put64(&mut b, e::FULL_DLL_NAME + 8, buffer);
+    let buffer = BuffPtr::<u16>::new(addr + offset_of!(LdrSlot, name) as u64);
     // The file name is what follows the last separator.
     let file = units.iter().rposition(|&u| u == b'\\' as u16 || u == b'/' as u16).map_or(0, |i| i + 1);
     let base_len = (2 * (units.len() - file)) as u16;
-    put16(&mut b, e::BASE_DLL_NAME, base_len);
-    put16(&mut b, e::BASE_DLL_NAME + 2, base_len + 2);
-    put64(&mut b, e::BASE_DLL_NAME + 8, buffer + 2 * file as u64);
-    put32(&mut b, e::FLAGS, info.flags);
-    put16(&mut b, e::OBSOLETE_LOAD_COUNT, info.load_count);
-    put16(&mut b, e::TLS_INDEX, info.tls_index);
-    put32(&mut b, e::TIME_DATE_STAMP, info.time_date_stamp);
-    put64(&mut b, e::ORIGINAL_BASE, info.original_base);
-    put32(&mut b, e::BASE_NAME_HASH_VALUE, base_name_hash(&units[file..]));
-    put32(&mut b, e::LOAD_REASON, info.load_reason);
-    put32(&mut b, e::REFERENCE_COUNT, 1);
+    let entry = E {
+        in_load_order_links: links(offset_of!(E, in_load_order_links)),
+        in_memory_order_links: links(offset_of!(E, in_memory_order_links)),
+        in_initialization_order_links: links(offset_of!(E, in_initialization_order_links)),
+        hash_links: links(offset_of!(E, hash_links)),
+        dll_base: info.base,
+        entry_point: info.entry_point,
+        size_of_image: info.size_of_image,
+        full_dll_name: UnicodeString { length: len, maximum_length: len + 2, buffer },
+        base_dll_name: UnicodeString { length: base_len, maximum_length: base_len + 2, buffer: buffer.add(file) },
+        flags: info.flags,
+        obsolete_load_count: info.load_count,
+        tls_index: info.tls_index,
+        time_date_stamp: info.time_date_stamp,
+        original_base: info.original_base,
+        base_name_hash_value: base_name_hash(&units[file..]),
+        load_reason: info.load_reason,
+        reference_count: 1,
+        ..E::default()
+    };
+    let mut b = vec![0u8; SLOT_SIZE];
+    LdrSlot { entry, name }.write_to(&mut b);
     b
 }
 
@@ -115,10 +131,14 @@ impl List {
     /// The offsets of the list head in `PEB_LDR_DATA` and of the links in
     /// an entry.
     fn offsets(self) -> (usize, usize) {
+        type L = PebLdrData;
+        type E = LdrDataTableEntry;
         match self {
-            List::Load => (l::IN_LOAD_ORDER_MODULE_LIST, e::IN_LOAD_ORDER_LINKS),
-            List::Memory => (l::IN_MEMORY_ORDER_MODULE_LIST, e::IN_MEMORY_ORDER_LINKS),
-            List::Initialization => (l::IN_INITIALIZATION_ORDER_MODULE_LIST, e::IN_INITIALIZATION_ORDER_LINKS),
+            List::Load => (offset_of!(L, in_load_order_module_list), offset_of!(E, in_load_order_links)),
+            List::Memory => (offset_of!(L, in_memory_order_module_list), offset_of!(E, in_memory_order_links)),
+            List::Initialization => {
+                (offset_of!(L, in_initialization_order_module_list), offset_of!(E, in_initialization_order_links))
+            }
         }
     }
 }
@@ -155,12 +175,7 @@ pub fn unlink(addr: u64, list: List) -> (u64, u64, u64) {
 mod tests {
     use super::*;
 
-    fn u16_at(b: &[u8], o: usize) -> u16 {
-        u16::from_le_bytes([b[o], b[o + 1]])
-    }
-    fn u64_at(b: &[u8], o: usize) -> u64 {
-        u64::from_le_bytes(b[o..o + 8].try_into().unwrap())
-    }
+    type E = LdrDataTableEntry;
 
     #[test]
     fn entry_names_point_into_the_slot() {
@@ -169,31 +184,32 @@ mod tests {
             entry_point: 0x1_8000_1234,
             size_of_image: 0x5000,
             full_name: r"C:\app\Test.dll",
-            flags: e::IMAGE_DLL,
+            flags: E::IMAGE_DLL,
             load_count: 1,
             tls_index: 0xFFFF,
             time_date_stamp: 7,
             original_base: 0x1_8000_0000,
-            load_reason: e::LOAD_REASON_DYNAMIC_LOAD,
+            load_reason: E::LOAD_REASON_DYNAMIC_LOAD,
         };
         let at = 0x5_0000;
         let b = entry(&info, at);
         assert_eq!(b.len(), SLOT_SIZE);
-        assert_eq!(u64_at(&b, e::DLL_BASE), 0x1_8000_0000);
-        assert_eq!(u16_at(&b, e::FULL_DLL_NAME), 30);
-        assert_eq!(u16_at(&b, e::FULL_DLL_NAME + 2), 32, "MaximumLength counts the NUL");
-        let full = u64_at(&b, e::FULL_DLL_NAME + 8);
-        assert_eq!(full, at + NAME_OFFSET as u64);
-        assert_eq!(u16_at(&b, e::BASE_DLL_NAME), 16, "Test.dll");
-        assert_eq!(u64_at(&b, e::BASE_DLL_NAME + 8), full + 14, "after C:\\app\\");
-        let units: Vec<u16> = (0..15).map(|i| u16_at(&b, NAME_OFFSET + 2 * i)).collect();
-        assert_eq!(String::from_utf16(&units).unwrap(), r"C:\app\Test.dll");
-        assert_eq!(u16_at(&b, NAME_OFFSET + 30), 0, "NUL-terminated");
-        assert_eq!(u64_at(&b, e::IN_LOAD_ORDER_LINKS), at, "unlinked entries point at themselves");
-        assert_eq!(u64_at(&b, e::HASH_LINKS + 8), at + e::HASH_LINKS as u64);
+        let slot = LdrSlot::read_from(&b).unwrap();
+        let e = slot.entry;
+        assert_eq!(e.dll_base, 0x1_8000_0000);
+        assert_eq!(e.full_dll_name.length, 30);
+        assert_eq!(e.full_dll_name.maximum_length, 32, "MaximumLength counts the NUL");
+        let full = e.full_dll_name.buffer.addr();
+        assert_eq!(full, at + offset_of!(LdrSlot, name) as u64);
+        assert_eq!(e.base_dll_name.length, 16, "Test.dll");
+        assert_eq!(e.base_dll_name.buffer.addr(), full + 14, "after C:\\app\\");
+        assert_eq!(String::from_utf16(&slot.name[..15]).unwrap(), r"C:\app\Test.dll");
+        assert_eq!(slot.name[15], 0, "NUL-terminated");
+        assert_eq!(e.in_load_order_links.flink, at, "unlinked entries point at themselves");
+        assert_eq!(e.hash_links.blink, at + offset_of!(E, hash_links) as u64);
         // RtlHashUnicodeString(L"TEST.DLL", x65599), computed by rtl.
         let h = rtl::hash::hash("Test.dll".encode_utf16(), true, rtl::hash::X65599).unwrap();
-        assert_eq!(u32::from_le_bytes(b[e::BASE_NAME_HASH_VALUE..e::BASE_NAME_HASH_VALUE + 4].try_into().unwrap()), h);
+        assert_eq!(e.base_name_hash_value, h);
     }
 
     #[test]
@@ -211,16 +227,17 @@ mod tests {
             original_base: 0,
             load_reason: 0,
         };
-        let b = entry(&info, 0x1000);
-        assert_eq!(u16_at(&b, e::FULL_DLL_NAME) as usize, 2 * MAX_FULL_NAME);
-        assert_eq!(u16_at(&b, SLOT_SIZE - 2), 0);
+        let slot = LdrSlot::read_from(&entry(&info, 0x1000)).unwrap();
+        assert_eq!(slot.entry.full_dll_name.length as usize, 2 * MAX_FULL_NAME);
+        assert_eq!(slot.name[NAME_UNITS - 1], 0);
     }
 
     #[test]
     fn lists_chain_through_the_head() {
         let ldr = 0x1_0000;
-        let d = ldr_data(ldr);
-        assert_eq!(u64_at(&d, l::IN_MEMORY_ORDER_MODULE_LIST), ldr + l::IN_MEMORY_ORDER_MODULE_LIST as u64);
+        let d = PebLdrData::read_from(&ldr_data(ldr)).unwrap();
+        assert_eq!((d.length, d.initialized), (0x58, 1));
+        assert_eq!(d.in_memory_order_module_list.flink, ldr + 0x20);
         assert_eq!(link(ldr, List::Load, &[]), vec![(ldr + 0x10, ldr + 0x10, ldr + 0x10)]);
         let (a, b) = (0x2_0000, 0x3_0000);
         let w = link(ldr, List::Memory, &[a, b]);

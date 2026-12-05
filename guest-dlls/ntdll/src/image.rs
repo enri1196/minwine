@@ -6,9 +6,10 @@
 //! The runtime keeps the LDR lists (D55); here they are only read, as
 //! Windows code reads them.
 
+use core::mem::offset_of;
+
 use nt_types::NtStatus;
-use nt_types::abi::{Peb, UnicodeString};
-use nt_types::layout::{ldr_data_table_entry as le, peb_ldr_data as pl};
+use nt_types::abi::{LdrDataTableEntry, ListEntry, Peb, PebLdrData, UnicodeString};
 
 use guest_common::field;
 use pe_core::image::{
@@ -16,35 +17,39 @@ use pe_core::image::{
     Infallibly, OPTIONAL_HEADER, Section,
 };
 
-use crate::ptr::{self, GuestImage, GuestPtr, GuestSlice, addr_of, read_u32, read_u64, write_u64};
+use crate::ptr::{self, GuestImage, GuestPtr, GuestSlice, addr_of, write_u64};
 use crate::strings::set;
 use crate::stubs;
 
 /// Longest list followed (bounds a corrupt list).
 const MAX_ENTRIES: usize = 1024;
 
+type Entry = GuestPtr<LdrDataTableEntry>;
+
 /// The entries of the load-order list.
-fn entries() -> impl Iterator<Item = u64> {
-    let ldr = field!(ptr::peb(), Peb.ldr).read();
-    let head = ldr + pl::IN_LOAD_ORDER_MODULE_LIST as u64;
-    let mut link = if ldr == 0 { head } else { read_u64(head) };
+fn entries() -> impl Iterator<Item = Entry> {
+    let ldr = GuestPtr::<PebLdrData>::new(field!(ptr::peb(), Peb.ldr).read());
+    let head = field!(ldr, PebLdrData.in_load_order_module_list).addr();
+    let flink = |at: u64| field!(GuestPtr::<ListEntry>::new(at), ListEntry.flink).read();
+    let mut link = if ldr.is_null() { head } else { flink(head) };
     let mut n = 0;
     core::iter::from_fn(move || {
-        if ldr == 0 || link == head || link == 0 || n >= MAX_ENTRIES {
+        if ldr.is_null() || link == head || link == 0 || n >= MAX_ENTRIES {
             return None;
         }
         n += 1;
-        let entry = link - le::IN_LOAD_ORDER_LINKS as u64;
-        link = read_u64(link);
+        // The entry whose `InLoadOrderLinks` this is.
+        let entry = Entry::new(link - offset_of!(LdrDataTableEntry, in_load_order_links) as u64);
+        link = flink(link);
         Some(entry)
     })
 }
 
 /// The LDR entry of the module containing `addr`.
-fn entry_for(addr: u64) -> Option<u64> {
+fn entry_for(addr: u64) -> Option<Entry> {
     entries().find(|&e| {
-        let base = read_u64(e + le::DLL_BASE as u64);
-        let size = read_u32(e + le::SIZE_OF_IMAGE as u64) as u64;
+        let base = field!(e, LdrDataTableEntry.dll_base).read();
+        let size = field!(e, LdrDataTableEntry.size_of_image).read() as u64;
         addr >= base && addr - base < size
     })
 }
@@ -54,7 +59,7 @@ fn entry_for(addr: u64) -> Option<u64> {
 pub extern "system" fn LdrFindEntryForAddress(addr: u64, entry: u64) -> u32 {
     match entry_for(addr) {
         Some(e) => {
-            write_u64(entry, e);
+            write_u64(entry, e.addr());
             NtStatus::SUCCESS.to_raw()
         }
         None => NtStatus::NO_MORE_ENTRIES.to_raw(),
@@ -66,10 +71,10 @@ pub extern "system" fn LdrFindEntryForAddress(addr: u64, entry: u64) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn LdrGetDllFullName(module: u64, full: GuestPtr<UnicodeString>) -> u32 {
     let base = if module == 0 { field!(ptr::peb(), Peb.image_base_address).read() } else { module };
-    let Some(e) = entries().find(|&e| read_u64(e + le::DLL_BASE as u64) == base) else {
+    let Some(e) = entries().find(|&e| field!(e, LdrDataTableEntry.dll_base).read() == base) else {
         return NtStatus::DLL_NOT_FOUND.to_raw();
     };
-    let name = GuestPtr::<UnicodeString>::new(e + le::FULL_DLL_NAME as u64).read();
+    let name = field!(e, LdrDataTableEntry.full_dll_name).read();
     let mut out = full.read();
     let n = name.length.min(out.maximum_length.saturating_sub(2));
     ptr::copy(out.buffer.addr(), name.buffer.addr(), n as u64);

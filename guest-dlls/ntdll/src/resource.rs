@@ -30,9 +30,8 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::field;
 use nt_types::NtStatus;
-use nt_types::abi::{IoStatusBlock, LdrEnumResourceEntry, LdrResourceInfo, UnicodeString};
+use nt_types::abi::{IoStatusBlock, LdrDataTableEntry, LdrEnumResourceEntry, LdrResourceInfo};
 use nt_types::file::{access, options, share};
-use nt_types::layout::ldr_data_table_entry as le;
 use rtl::heap::RecursiveLock;
 use rtl::mui::{self, Config, Key, Step};
 use rtl::uilang;
@@ -418,20 +417,25 @@ fn map_file(path: u64) -> Result<(u64, u64), u32> {
     Ok((view, size))
 }
 
+/// `DllBase` of the LDR entry at `e`.
+fn dll_base(e: u64) -> u64 {
+    field!(GuestPtr::<LdrDataTableEntry>::new(e), LdrDataTableEntry.dll_base).read()
+}
+
 /// Is `module` a loaded module's base?
 fn loaded(module: u64) -> bool {
     let mut e = 0u64;
-    LdrFindEntryForAddress(module, addr_of(&mut e)) == 0 && read_u64(e + le::DLL_BASE as u64) == module
+    LdrFindEntryForAddress(module, addr_of(&mut e)) == 0 && dll_base(e) == module
 }
 
 /// Map `module`'s satellite for `lang` (not yet tried).
 fn map_satellite(module: u64, lang: u16) -> Result<(u64, u64), u32> {
     let Some(l) = uilang::by_id(lang) else { return Err(MUI_FILE_NOT_FOUND) };
     let mut e = 0u64;
-    if LdrFindEntryForAddress(module, addr_of(&mut e)) != 0 || read_u64(e + le::DLL_BASE as u64) != module {
+    if LdrFindEntryForAddress(module, addr_of(&mut e)) != 0 || dll_base(e) != module {
         return Err(MUI_FILE_NOT_FOUND);
     }
-    let name = GuestPtr::<UnicodeString>::new(e + le::FULL_DLL_NAME as u64).read();
+    let name = field!(GuestPtr::<LdrDataTableEntry>::new(e), LdrDataTableEntry.full_dll_name).read();
     let len = usize::from(name.length / 2);
     let mut path = [0u16; 520];
     if len > path.len() {

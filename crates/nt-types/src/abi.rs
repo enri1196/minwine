@@ -84,7 +84,7 @@ pub use gdi::{
     NewTextMetricExA, NewTextMetricExW, NewTextMetricW, TextMetricA, TextMetricW,
 };
 pub use imm::{CandidateForm, CompositionForm, InputContext};
-pub use ldr::{LdrEnumResourceEntry, LdrResourceInfo};
+pub use ldr::{LdrDataTableEntry, LdrEnumResourceEntry, LdrResourceInfo, PebLdrData};
 pub use ole::{
     ClipData, IClassFactoryVtbl, IClientSecurityVtbl, IDataObjectVtbl, IDropSourceVtbl, IDropTargetVtbl,
     IRunnableObjectVtbl, ISequentialStreamVtbl, IShellItemVtbl, IStreamVtbl, IUnknownVtbl, MultiQi, PropVariant,

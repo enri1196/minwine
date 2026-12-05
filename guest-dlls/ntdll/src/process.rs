@@ -5,14 +5,15 @@ use core::mem::{offset_of, size_of};
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::field;
+use nt_types::abi::PebLdrData;
 use nt_types::abi::{KuserSharedData, OsVersionInfoExW, Peb, RtlBitmap, RtlCriticalSection, Teb};
-use nt_types::layout::{KUSER_SHARED_DATA, peb_ldr_data};
+use nt_types::layout::KUSER_SHARED_DATA;
 use nt_types::{Handle, NtStatus};
 use rtl::version::{self, Version};
 
 use crate::critsec;
 use crate::heap::HeapBlock;
-use crate::ptr::{self, GuestPtr, GuestSlice, addr_of, peb, read_u8, write_u32};
+use crate::ptr::{self, GuestPtr, GuestSlice, addr_of, peb, write_u32};
 use crate::stubs;
 
 /// Set up what the process-wide functions need, once the heap exists:
@@ -91,8 +92,8 @@ pub extern "system" fn RtlExitUserProcess(status: u32) -> ! {
 /// `BOOLEAN RtlDllShutdownInProgress(VOID)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlDllShutdownInProgress() -> u8 {
-    let ldr = field!(peb(), Peb.ldr).read();
-    if ldr == 0 { 0 } else { (read_u8(ldr + peb_ldr_data::SHUTDOWN_IN_PROGRESS as u64) != 0) as u8 }
+    let ldr = GuestPtr::<PebLdrData>::new(field!(peb(), Peb.ldr).read());
+    if ldr.is_null() { 0 } else { (field!(ldr, PebLdrData.shutdown_in_progress).read() != 0) as u8 }
 }
 
 // ------------------------------------------------------------ pointers

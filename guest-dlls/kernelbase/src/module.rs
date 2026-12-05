@@ -7,12 +7,11 @@
 
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, read_u64, write_u16, write_u64};
+use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, write_u16, write_u64};
 use guest_common::sync::SpinLock;
-use nt_types::abi::{AnsiString, BuffPtr, Peb};
-use nt_types::layout::ldr_data_table_entry as le;
+use nt_types::abi::{AnsiString, BuffPtr, LdrDataTableEntry, Peb};
 
-use crate::base::{self, FALSE, TRUE, UnicodeString, Wide, bool_of, err, fail};
+use crate::base::{self, FALSE, TRUE, Wide, bool_of, err, fail};
 use crate::imports::{self, HeapBlock};
 
 fn exe_base() -> u64 {
@@ -320,13 +319,14 @@ pub extern "system" fn GetProcAddress(module: u64, name: u64) -> u64 {
 }
 
 /// The LDR entry of the module at `base` (NULL: the exe).
-fn entry_of(module: u64) -> Option<u64> {
+fn entry_of(module: u64) -> Option<GuestPtr<LdrDataTableEntry>> {
     let base = if module == 0 { exe_base() } else { module };
     let mut e = 0u64;
-    if imports::LdrFindEntryForAddress(base, addr_of(&mut e)) != 0 || read_u64(e + le::DLL_BASE as u64) != base {
+    if imports::LdrFindEntryForAddress(base, addr_of(&mut e)) != 0 {
         return None;
     }
-    Some(e)
+    let e = GuestPtr::<LdrDataTableEntry>::new(e);
+    (guest_common::field!(e, LdrDataTableEntry.dll_base).read() == base).then_some(e)
 }
 
 /// `DWORD GetModuleFileNameW(HMODULE hModule, LPWSTR lpFilename, DWORD nSize)`: a cut
@@ -337,7 +337,7 @@ pub extern "system" fn GetModuleFileNameW(module: u64, out: u64, size: u32) -> u
         base::set_error(err::MOD_NOT_FOUND);
         return 0;
     };
-    let name = GuestPtr::<UnicodeString>::new(e + le::FULL_DLL_NAME as u64).read();
+    let name = guest_common::field!(e, LdrDataTableEntry.full_dll_name).read();
     let (len, buf) = (u32::from(name.length) / 2, name.buffer.addr());
     if size == 0 {
         base::set_error(err::INSUFFICIENT_BUFFER);

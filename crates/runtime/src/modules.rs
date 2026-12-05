@@ -30,13 +30,13 @@
 //! Image bytes come from the broker ([`ModuleEnv::read_file`]), never from
 //! host files.
 
-use std::mem::offset_of;
+use std::mem::{offset_of, size_of};
 
-use loader::ldr::{self, EntryInfo, List};
+use loader::ldr::{self, EntryInfo, LdrSlot, List};
 use loader::{LoadError, MAX_FORWARDER_DEPTH, MAX_MODULES, Module, ModuleTable, apiset, module_key, thunks};
 use nt_types::NtStatus;
-use nt_types::abi::Teb;
-use nt_types::layout::{PAGE_SIZE, ldr_data_table_entry as le, peb_ldr_data as pl};
+use nt_types::abi::{LdrDataTableEntry as Le, ListEntry, PebLdrData, Plain, Teb};
+use nt_types::layout::PAGE_SIZE;
 use pe::{Image, Symbol};
 
 use crate::RunError;
@@ -238,13 +238,29 @@ struct LdrRegion {
     slots: Vec<bool>,
 }
 
-impl LdrRegion {
-    /// `PEB_LDR_DATA` gets the first page, the entries the rest.
-    const HEADER: u64 = PAGE_SIZE;
-    const SIZE: u64 = Self::HEADER + (MAX_MODULES * ldr::SLOT_SIZE) as u64;
+/// The region's memory, minwine's own: `PEB_LDR_DATA` gets the first page,
+/// the slots (each an entry and its name) the rest.
+#[repr(C)]
+struct LdrRegionLayout {
+    ldr: PebLdrData,
+    _pad: [u8; PAGE_SIZE as usize - size_of::<PebLdrData>()],
+    slots: [LdrSlot; MAX_MODULES],
+}
 
+const _: () = assert!(offset_of!(LdrRegionLayout, slots) == PAGE_SIZE as usize);
+const _: () = assert!(size_of::<LdrSlot>() == ldr::SLOT_SIZE);
+
+impl LdrRegion {
+    const SIZE: u64 = size_of::<LdrRegionLayout>() as u64;
+
+    /// The `PEB_LDR_DATA`'s address.
+    fn ldr_addr(&self) -> u64 {
+        self.base + offset_of!(LdrRegionLayout, ldr) as u64
+    }
+
+    /// Slot `i`'s address: its entry's.
     fn slot_addr(&self, i: usize) -> u64 {
-        self.base + Self::HEADER + (i * ldr::SLOT_SIZE) as u64
+        self.base + (offset_of!(LdrRegionLayout, slots) + i * size_of::<LdrSlot>()) as u64
     }
 }
 
@@ -358,7 +374,7 @@ impl Modules {
 
     /// `PEB.Ldr`: the `PEB_LDR_DATA` address, once a module is loaded.
     pub fn ldr_data(&self) -> Option<u64> {
-        self.ldr.as_ref().map(|l| l.base)
+        self.ldr.as_ref().map(LdrRegion::ldr_addr)
     }
 
     /// The name of fail-closed thunk `id` (`dll!Function`).
@@ -631,12 +647,12 @@ impl Modules {
         let slot = region.slots.iter().position(|u| !u).ok_or(LoadError::TooManyModules)?;
         region.slots[slot] = true;
         let at = region.slot_addr(slot);
-        let mut flags = le::IN_LEGACY_LISTS;
+        let mut flags = Le::IN_LEGACY_LISTS;
         if !is_exe {
-            flags |= le::IMAGE_DLL;
+            flags |= Le::IMAGE_DLL;
         }
         if self.pin_new {
-            flags |= le::PROCESS_STATIC_IMPORT;
+            flags |= Le::PROCESS_STATIC_IMPORT;
         }
         let info = EntryInfo {
             base,
@@ -644,11 +660,11 @@ impl Modules {
             size_of_image: size as u32,
             full_name: path,
             flags,
-            load_count: if self.pin_new { le::PINNED_LOAD_COUNT } else { 1 },
+            load_count: if self.pin_new { Le::PINNED_LOAD_COUNT } else { 1 },
             tls_index: tls.as_ref().map_or(0xFFFF, |t| t.index as u16),
             time_date_stamp: 0,
             original_base: base,
-            load_reason: if self.pin_new { le::LOAD_REASON_STATIC_DEPENDENCY } else { le::LOAD_REASON_DYNAMIC_LOAD },
+            load_reason: if self.pin_new { Le::LOAD_REASON_STATIC_DEPENDENCY } else { Le::LOAD_REASON_DYNAMIC_LOAD },
         };
         env.vm(|vm| vm.write(at, &ldr::entry(&info, at))).map_err(ldr_err)?;
         self.loaded.push(LoadedModule {
@@ -680,17 +696,17 @@ impl Modules {
         let addr = |m: &LoadedModule| region.slot_addr(m.slot);
         let order: Vec<u64> = self.loaded.iter().map(addr).collect();
         let init: Vec<u64> = self.init_order.iter().filter_map(|n| self.get(n)).map(addr).collect();
-        let mut writes = ldr::link(region.base, List::Load, &order);
-        writes.extend(ldr::link(region.base, List::Memory, &order));
-        writes.extend(ldr::link(region.base, List::Initialization, &init));
+        let mut writes = ldr::link(region.ldr_addr(), List::Load, &order);
+        writes.extend(ldr::link(region.ldr_addr(), List::Memory, &order));
+        writes.extend(ldr::link(region.ldr_addr(), List::Initialization, &init));
         for m in self.loaded.iter().filter(|m| !self.init_order.contains(&m.name)) {
             writes.push(ldr::unlink(addr(m), List::Initialization));
         }
         env.vm(|vm| -> Result<(), VmError> {
+            // One 16-byte `LIST_ENTRY` store each, in this order.
             for (at, flink, blink) in writes {
-                let mut b = [0u8; 16];
-                b[..8].copy_from_slice(&flink.to_le_bytes());
-                b[8..].copy_from_slice(&blink.to_le_bytes());
+                let mut b = [0u8; ListEntry::SIZE];
+                ListEntry { flink, blink }.write_to(&mut b);
                 vm.write(at, &b)?;
             }
             Ok(())
@@ -701,7 +717,7 @@ impl Modules {
     /// Set bits in a module's LDR `Flags`.
     fn set_ldr_flags<E: ModuleEnv>(&self, env: &mut E, key: &str, set: u32) {
         let (Some(region), Some(m)) = (&self.ldr, self.get(key)) else { return };
-        let at = region.slot_addr(m.slot) + le::FLAGS as u64;
+        let at = region.slot_addr(m.slot) + (offset_of!(LdrSlot, entry) + offset_of!(Le, flags)) as u64;
         env.vm(|vm| {
             let mut b = [0u8; 4];
             if vm.read(at, &mut b).is_ok() {
@@ -1023,7 +1039,7 @@ impl Modules {
             m.attached = true;
             m.initializing = false;
         }
-        self.set_ldr_flags(env, key, le::ENTRY_PROCESSED | le::PROCESS_ATTACH_CALLED);
+        self.set_ldr_flags(env, key, Le::ENTRY_PROCESSED | Le::PROCESS_ATTACH_CALLED);
     }
 
     /// Process shutdown (`LdrShutdownProcess`, or the exe's entry point
@@ -1038,7 +1054,7 @@ impl Modules {
             return Vec::new();
         }
         if let Some(region) = &self.ldr {
-            let at = region.base + pl::SHUTDOWN_IN_PROGRESS as u64;
+            let at = region.ldr_addr() + offset_of!(PebLdrData, shutdown_in_progress) as u64;
             env.vm(|vm| {
                 let _ = vm.write(at, &[1]);
             });
@@ -1200,7 +1216,7 @@ impl Modules {
         if let Some(m) = self.get_mut(&key) {
             m.thread_calls = false;
         }
-        self.set_ldr_flags(env, &key, le::DONT_CALL_FOR_THREADS);
+        self.set_ldr_flags(env, &key, Le::DONT_CALL_FOR_THREADS);
         Ok(())
     }
 
