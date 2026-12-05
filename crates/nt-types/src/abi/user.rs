@@ -655,6 +655,23 @@ crate::abi_struct! {
     }
 }
 
+crate::abi_struct! {
+    #[layout(size = 24, no_padding, plain)]
+    /// `COPYDATASTRUCT` (`winuser.h`), WM_COPYDATA's lParam. Before:
+    /// crates/runtime `windows.rs` `send_foreign` (`dwData` 0, `cbData` 8,
+    /// `lpData` 16) and `copy_in` (the same, the data after it).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CopyDataStruct {
+        /// `ULONG_PTR dwData`.
+        pub data: u64 = 0,
+        pub cb_data: u32 = 8,
+        /// The hole before `lpData`; zero.
+        pub _pad0: u32 = 12,
+        pub lp_data: u64 = 16,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

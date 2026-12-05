@@ -53,12 +53,6 @@ pub fn wide_units(mem: &dyn GuestMemory, p: u64) -> Result<Vec<u16>> {
     }
     Ok(words)
 }
-pub fn quad(b: &[u8], i: usize) -> u64 {
-    u64::from_le_bytes(b[i..i + 8].try_into().expect("validated structure"))
-}
-pub fn word(b: &[u8], i: usize) -> u32 {
-    u32::from_le_bytes(b[i..i + 4].try_into().expect("validated structure"))
-}
 #[derive(Clone, Debug)]
 pub struct Class {
     pub pid: u32,

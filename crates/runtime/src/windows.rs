@@ -24,6 +24,7 @@ use nt_layer::{
 };
 use nt_types::{
     Handle, NtStatus,
+    abi::{CopyDataStruct, CreateStructW},
     window::{self as op, MessageRecord, WindowResult, private, record as rec, send as sf},
 };
 use platform::{
@@ -48,7 +49,7 @@ type Result<T> = std::result::Result<T, Error>;
 
 /// A WM_COPYDATA copy from another process (D540, D548): its
 /// COPYDATASTRUCT and room for the largest data.
-const COPY_SIZE: u64 = 24 + nt_layer::family::DATA_SLOT_SIZE as u64;
+const COPY_SIZE: u64 = (CopyDataStruct::SIZE + nt_layer::family::DATA_SLOT_SIZE) as u64;
 /// Freed copies the inbox thread keeps for reuse (D548).
 const SPARE_COPIES: usize = 4;
 const WM_CLOSE: u32 = 0x10;
@@ -922,11 +923,9 @@ impl<H: Host> Runtime<H> {
                 }
             },
         };
-        let mut cds = [0u8; 24];
-        cds[..8].copy_from_slice(&dw_data.to_le_bytes());
-        cds[8..12].copy_from_slice(&(data.len() as u32).to_le_bytes());
-        cds[16..24].copy_from_slice(&(base + 24).to_le_bytes());
-        if let Err(e) = self.mem.write(base, &cds).and_then(|()| self.mem.write(base + 24, data)) {
+        let at = base + CopyDataStruct::SIZE as u64;
+        let cds = CopyDataStruct { data: dw_data, cb_data: data.len() as u32, _pad0: 0, lp_data: at };
+        if let Err(e) = self.mem.write_pod(GuestPtr::new(base), &cds).and_then(|()| self.mem.write(at, data)) {
             self.log(&format!("WM_COPYDATA from another process: its copy could not be written: {e:?}"));
             let _ = lock(&self.vm).release(base);
             return None;
@@ -949,22 +948,22 @@ impl<H: Host> Runtime<H> {
         // Other processes can post to this process's windows from now on.
         self.start_inbox();
         // CREATESTRUCTW is guest stack storage belonging to user32 for this call.
-        let b = model::bytes(&*self.mem, a[0], 80)?;
+        let cs = CreateStructW::read_from(&model::bytes(&*self.mem, a[0], CreateStructW::SIZE)?)
+            .expect("the structure's bytes");
         let ctx = self.window_ctx();
-        let title =
-            if model::quad(&b, 56) == 0 { String::new() } else { model::wide(&*self.mem, model::quad(&b, 56))? };
-        let instance = model::quad(&b, 8);
+        let title = if cs.name == 0 { String::new() } else { model::wide(&*self.mem, cs.name)? };
+        let instance = cs.instance;
         let atom = {
             let ui = lock(&self.windows);
-            ui.windows.find(&*self.mem, model::quad(&b, 64), instance, ctx.pid)?
+            ui.windows.find(&*self.mem, cs.class, instance, ctx.pid)?
         };
-        let style = model::word(&b, 48);
-        let ex_style = model::word(&b, 72);
+        let style = cs.style as u32;
+        let ex_style = cs.ex_style;
         // The parent of a child, the owner of a top-level window (D366, run
         // r3 own-*): WS_CHILD needs a parent (ERROR_TLW_WITH_WSCHILD), a
         // window named as parent or owner must exist. Child windows come
         // with Task 26's child-window model: refused until then.
-        let parent = model::quad(&b, 24);
+        let parent = cs.hwnd_parent;
         if is_hwnd_message(parent) {
             return self.create_message_only(atom, style, ex_style, ctx);
         }
@@ -977,7 +976,7 @@ impl<H: Host> Runtime<H> {
             lock(&self.windows).windows.get(owner)?;
         }
         if child {
-            return self.create_child(atom, style, ex_style, model::quad(&b, 16), parent, &b);
+            return self.create_child(atom, style, ex_style, cs.menu, parent, &cs);
         }
         // A top-level window always clips its siblings (run r3
         // act-windowinfo-a-style 0x14cf0000 for WS_OVERLAPPEDWINDOW, Task 25
@@ -985,17 +984,13 @@ impl<H: Host> Runtime<H> {
         let style = style | nt_layer::windows::WS_CLIPSIBLINGS;
         // The window rectangle (M9 Task 25, D341, run r2 cs-*): x, y, cx, cy
         // with CW_USEDEFAULT, in the calling thread's view.
-        let (x, y) = (model::word(&b, 44) as i32, model::word(&b, 40) as i32);
-        let (cx, cy) = (model::word(&b, 36) as i32, model::word(&b, 32) as i32);
+        let (x, y, cx, cy) = (cs.x, cs.y, cs.cx, cs.cy);
         self.display_ready();
         let rect = self.initial_rect(style, x, y, cx, cy);
         self.ensure_queue(ctx.tid);
         // Shown only after WM_CREATE, by user32's ShowWindow.
         // A top-level window's hMenu is its menu bar (D370).
-        if style & 0x4000_0000 == 0
-            && model::quad(&b, 16) != 0
-            && !lock(&self.windows).menus.is_menu(model::quad(&b, 16))
-        {
+        if style & 0x4000_0000 == 0 && cs.menu != 0 && !lock(&self.windows).menus.is_menu(cs.menu) {
             return Err(Error::Win(nt_layer::menus::INVALID_MENU));
         }
         let hwnd = lock(&self.windows).windows.reserve(
@@ -1003,7 +998,7 @@ impl<H: Host> Runtime<H> {
             ctx,
             style & !0x1000_0000,
             ex_style,
-            model::quad(&b, 16),
+            cs.menu,
             rect.width(),
             rect.height(),
         )?;
@@ -1015,7 +1010,7 @@ impl<H: Host> Runtime<H> {
         // toplevel made when it shows (D396). A tooltip window (comctl32's
         // tooltips_class32 with an owner) is the same, an SDL tooltip of
         // its owner's toplevel (D440).
-        if let Some(combo) = self.combo_of(hwnd, model::quad(&b, 0)).or_else(|| self.tooltip_of(hwnd, owner)) {
+        if let Some(combo) = self.combo_of(hwnd, cs.create_params).or_else(|| self.tooltip_of(hwnd, owner)) {
             {
                 let mut ui = lock(&self.windows);
                 let w = ui.windows.get_mut(hwnd)?;
@@ -1170,10 +1165,17 @@ impl<H: Host> Runtime<H> {
     /// no SDL window and no frame of its own; its rectangle is in its
     /// parent's client coordinates (CW_USEDEFAULT is 0); it goes to the
     /// bottom of its siblings.
-    fn create_child(&self, atom: u16, style: u32, ex_style: u32, id: u64, parent: u64, b: &[u8]) -> Result<u64> {
+    fn create_child(
+        &self,
+        atom: u16,
+        style: u32,
+        ex_style: u32,
+        id: u64,
+        parent: u64,
+        cs: &CreateStructW,
+    ) -> Result<u64> {
         let ctx = self.window_ctx();
-        let (x, y) = (model::word(b, 44) as i32, model::word(b, 40) as i32);
-        let (cx, cy) = (model::word(b, 36) as i32, model::word(b, 32) as i32);
+        let (x, y, cx, cy) = (cs.x, cs.y, cs.cx, cs.cy);
         self.display_ready();
         let rect = self.initial_rect(style, x, y, cx, cy);
         self.ensure_queue(ctx.tid);
@@ -1667,8 +1669,9 @@ impl<H: Host> Runtime<H> {
         // WM_COPYDATA: dwData goes as the record's lParam, the bytes through
         // the region's data pool.
         let data = if message == WM_COPYDATA && lp != 0 {
-            let b = model::bytes(&*self.mem, lp, 24)?;
-            let (dw, cb, at) = (model::quad(&b, 0), model::word(&b, 8) as usize, model::quad(&b, 16));
+            let c = CopyDataStruct::read_from(&model::bytes(&*self.mem, lp, CopyDataStruct::SIZE)?)
+                .expect("the structure's bytes");
+            let (dw, cb, at) = (c.data, c.cb_data as usize, c.lp_data);
             if cb > nt_layer::family::DATA_SLOT_SIZE {
                 return Err(Error::Win(87));
             }

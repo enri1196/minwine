@@ -9,11 +9,13 @@
 //! attention (D367).
 
 use crate::{Runtime, dispatch::lock, geometry::DESKTOP_HWND, vm::Host};
-use guest_mem::{GuestMemoryExt, GuestPtr};
+use guest_mem::{GuestMemoryExt, GuestPtr, field, to_bytes};
 use nt_layer::focus::{Foreground, Step};
 use nt_layer::windows::Desktop;
+use nt_types::abi::{WindowPos, WndClassExW};
 use nt_types::window::{self as op, FocusStep, PropEntry, focus as sel, private, prop, relation as rel};
 use platform::video::Command as Video;
+use std::mem::offset_of;
 
 type R = std::result::Result<u64, u32>;
 
@@ -212,10 +214,8 @@ impl<H: Host> Runtime<H> {
                         // WM_WINDOWPOSCHANGING(SWP_NOSIZE | SWP_NOMOVE),
                         // HWND_TOP, with a zero rectangle (Task 25 run r2,
                         // show-trace-overlapped: poschanging:0,0,0,0 swp:3).
-                        let mut b = [0u8; 40];
-                        b[..8].copy_from_slice(&hwnd.to_le_bytes());
-                        b[32..36].copy_from_slice(&3u32.to_le_bytes());
-                        self.mem.write(wpos, &b).map_err(|_| BAD_POINTER)?;
+                        let p = WindowPos { hwnd, flags: 3, ..WindowPos::default() };
+                        self.mem.write_pod(GuestPtr::new(wpos), &p).map_err(|_| BAD_POINTER)?;
                         FocusStep { kind: sel::STEP_ZTOP, hwnd, nested: u64::from(nested), ..FocusStep::default() }
                     }
                 };
@@ -486,21 +486,28 @@ impl<H: Host> Runtime<H> {
                 let ui = lock(&self.windows);
                 let atom = ui.windows.find(&*self.mem, name, instance, pid).map_err(|_| 1411u32)?;
                 let c = ui.windows.class(atom)?;
-                let mut b = [0u8; 80];
-                b[4..8].copy_from_slice(&c.style.to_le_bytes());
-                b[8..16].copy_from_slice(&c.proc.to_le_bytes());
-                b[16..20].copy_from_slice(&(c.class_extra.len() as u32).to_le_bytes());
-                b[20..24].copy_from_slice(&(c.window_extra as u32).to_le_bytes());
-                b[24..32].copy_from_slice(&c.instance.to_le_bytes());
-                b[32..40].copy_from_slice(&c.icon.to_le_bytes());
-                b[40..48].copy_from_slice(&c.cursor.to_le_bytes());
-                b[48..56].copy_from_slice(&c.brush.to_le_bytes());
-                b[56..64].copy_from_slice(&c.menu.to_le_bytes());
-                b[72..80].copy_from_slice(&c.small_icon.to_le_bytes());
+                let b = to_bytes(&WndClassExW {
+                    style: c.style,
+                    wnd_proc: c.proc,
+                    cls_extra: c.class_extra.len() as i32,
+                    wnd_extra: c.window_extra as i32,
+                    instance: c.instance,
+                    icon: c.icon,
+                    cursor: c.cursor,
+                    background: c.brush,
+                    menu_name: c.menu,
+                    icon_sm: c.small_icon,
+                    ..WndClassExW::default()
+                });
                 drop(ui);
-                // cbSize and lpszClassName stay the caller's.
-                self.mem.write(out + 4, &b[4..64]).map_err(|_| BAD_POINTER)?;
-                self.mem.write(out + 72, &b[72..80]).map_err(|_| BAD_POINTER)?;
+                // cbSize and lpszClassName stay the caller's: two writes,
+                // around them (D688 rule 10).
+                let out = GuestPtr::<WndClassExW>::new(out);
+                let (from, to) = (offset_of!(WndClassExW, style), offset_of!(WndClassExW, class_name));
+                let at = field!(out, WndClassExW.style).addr();
+                self.mem.write(at, &b[from..to]).map_err(|_| BAD_POINTER)?;
+                let at = field!(out, WndClassExW.icon_sm).addr();
+                self.mem.write(at, &b[offset_of!(WndClassExW, icon_sm)..]).map_err(|_| BAD_POINTER)?;
                 Ok(u64::from(atom))
             }
             sel::FIND => {

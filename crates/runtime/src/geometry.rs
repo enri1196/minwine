@@ -25,9 +25,10 @@ use display::{
     metrics::{self, Screen},
     topology::{self, Mode, Output, View},
 };
-use guest_mem::GuestMemoryExt;
+use guest_mem::{GuestMemoryExt, GuestPtr, Plain, field};
 use nt_layer::messages::{Envelope, SendKind};
 use nt_layer::windows::{Desktop, DisplayState, PendingPos, ShowState, Window};
+use nt_types::abi::{self, CreateStructW, MinMaxInfo, NcCalcSizeParams, Point, WindowPlacement, WindowPos};
 use nt_types::window::{self as op, dpi as sel, pos, private, show};
 use platform::video::{Command as Video, DisplayInfo};
 use std::time::Duration;
@@ -349,6 +350,25 @@ fn client_from_compositor(ds: &DisplayState, w: &Window, lw: i32, lh: i32, pw: i
 
 /// Is slot 6 (the MINMAXINFO of a second ShowWindow plan) of the record
 /// at `out` empty?
+/// A guest `RECT` from the display model's rectangle (the same four
+/// `LONG`s).
+fn abi_rect(r: Rect) -> abi::Rect {
+    abi::Rect { left: r.left, top: r.top, right: r.right, bottom: r.bottom }
+}
+
+/// `MINMAXINFO` from the model's ten `i32`s (`ptReserved` to
+/// `ptMaxTrackSize`, x then y).
+fn minmax_struct(v: &[i32; 10]) -> MinMaxInfo {
+    let p = |i: usize| Point { x: v[2 * i], y: v[2 * i + 1] };
+    MinMaxInfo { reserved: p(0), max_size: p(1), max_position: p(2), min_track_size: p(3), max_track_size: p(4) }
+}
+
+/// The model's ten `i32`s from a `MINMAXINFO`.
+fn minmax_array(m: &MinMaxInfo) -> [i32; 10] {
+    let [a, b, c, d, e] = [m.reserved, m.max_size, m.max_position, m.min_track_size, m.max_track_size];
+    [a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y, e.x, e.y]
+}
+
 fn mm_unset(mem: &std::sync::Arc<dyn guest_mem::GuestMemory>, out: u64) -> bool {
     mem.read_u64(out + 48).is_ok_and(|v| v == 0)
 }
@@ -1303,12 +1323,13 @@ impl<H: Host> Runtime<H> {
             (fx, fy, tx, ty)
         };
         let (dx, dy) = (fx - tx, fy - ty);
-        for i in 0..u64::from(count.min(0x1_0000)) {
-            let at = pts + 8 * i;
-            let x = self.mem.read_u32(at).map_err(|_| BAD_POINTER)? as i32;
-            let y = self.mem.read_u32(at + 4).map_err(|_| BAD_POINTER)? as i32;
-            self.write(at, &(x.wrapping_add(dx)).to_le_bytes())?;
-            self.write(at + 4, &(y.wrapping_add(dy)).to_le_bytes())?;
+        for i in 0..count.min(0x1_0000) as usize {
+            let at = GuestPtr::<Point>::new(pts).add(i);
+            let (x, y) = (field!(at, Point.x), field!(at, Point.y));
+            let vx = self.mem.read_pod(x).map_err(|_| BAD_POINTER)?;
+            let vy = self.mem.read_pod(y).map_err(|_| BAD_POINTER)?;
+            self.mem.write_pod(x, &vx.wrapping_add(dx)).map_err(|_| BAD_POINTER)?;
+            self.mem.write_pod(y, &vy.wrapping_add(dy)).map_err(|_| BAD_POINTER)?;
         }
         Ok(u64::from((dx as u32 & 0xFFFF) | ((dy as u32 & 0xFFFF) << 16)))
     }
@@ -1328,20 +1349,22 @@ impl<H: Host> Runtime<H> {
     // ------------------------------------------------------------ SetWindowPos
 
     fn read_windowpos(&self, at: u64) -> std::result::Result<(u64, u64, Rect, u32), u32> {
-        let b = self.mem.read_vec(at, 40).map_err(|_| BAD_POINTER)?;
-        let q = |i: usize| u64::from_le_bytes(b[i..i + 8].try_into().expect("8"));
-        let d = |i: usize| i32::from_le_bytes(b[i..i + 4].try_into().expect("4"));
-        Ok((q(0), q(8), Rect::sized(d(16), d(20), d(24), d(28)), d(32) as u32))
+        let p = self.mem.read_pod(GuestPtr::<WindowPos>::new(at)).map_err(|_| BAD_POINTER)?;
+        Ok((p.hwnd, p.hwnd_insert_after, Rect::sized(p.x, p.y, p.cx, p.cy), p.flags))
     }
 
     fn write_windowpos(&self, at: u64, hwnd: u64, after: u64, r: Rect, flags: u32) -> std::result::Result<(), u32> {
-        let mut b = [0u8; 40];
-        b[..8].copy_from_slice(&hwnd.to_le_bytes());
-        b[8..16].copy_from_slice(&after.to_le_bytes());
-        for (i, v) in [r.left, r.top, r.width(), r.height(), flags as i32].into_iter().enumerate() {
-            b[16 + 4 * i..20 + 4 * i].copy_from_slice(&v.to_le_bytes());
-        }
-        self.write(at, &b)
+        let p = WindowPos {
+            hwnd,
+            hwnd_insert_after: after,
+            x: r.left,
+            y: r.top,
+            cx: r.width(),
+            cy: r.height(),
+            flags,
+            _pad0: 0,
+        };
+        self.mem.write_pod(GuestPtr::new(at), &p).map_err(|_| BAD_POINTER)
     }
 
     /// `[hwnd, after, x, y, cx, cy, flags, WINDOWPOS*, source]`.
@@ -1418,18 +1441,13 @@ impl<H: Host> Runtime<H> {
             let w = ui.windows.get(a[0])?;
             (default_minmax(&ui.display, w), gets_minmax(w.style))
         };
-        let b: Vec<u8> = mm.iter().flat_map(|v| v.to_le_bytes()).collect();
-        self.write(a[1], &b)?;
+        self.mem.write_pod(GuestPtr::new(a[1]), &minmax_struct(&mm)).map_err(|_| BAD_POINTER)?;
         Ok(u64::from(sends))
     }
 
     fn read_minmax(&self, at: u64) -> std::result::Result<[i32; 10], u32> {
-        let b = self.mem.read_vec(at, 40).map_err(|_| BAD_POINTER)?;
-        let mut v = [0i32; 10];
-        for (i, x) in v.iter_mut().enumerate() {
-            *x = i32::from_le_bytes(b[4 * i..4 * i + 4].try_into().expect("4"));
-        }
-        Ok(v)
+        let m = self.mem.read_pod(GuestPtr::<MinMaxInfo>::new(at)).map_err(|_| BAD_POINTER)?;
+        Ok(minmax_array(&m))
     }
 
     /// `[WINDOWPOS*, MINMAXINFO* or 0, NCCALCSIZE_PARAMS*]`.
@@ -1506,12 +1524,8 @@ impl<H: Host> Runtime<H> {
             let old = w.geo.rect;
             let oc = w.geo.client_screen();
             drop(ui);
-            let mut b = Vec::with_capacity(56);
-            b.extend_from_slice(&nr.to_bytes());
-            b.extend_from_slice(&old.to_bytes());
-            b.extend_from_slice(&oc.to_bytes());
-            b.extend_from_slice(&a[0].to_le_bytes());
-            self.write(a[2], &b)?;
+            let p = NcCalcSizeParams { rgrc: [abi_rect(nr), abi_rect(old), abi_rect(oc)], lppos: a[0] };
+            self.mem.write_pod(GuestPtr::new(a[2]), &p).map_err(|_| BAD_POINTER)?;
             return Ok(pos::NCCALC);
         }
         Ok(0)
@@ -2092,19 +2106,19 @@ impl<H: Host> Runtime<H> {
         let (hwnd, at, set) = (a[0], a[1], a[2] != 0);
         let tid = self.caller_tid();
         if set {
-            let b = self.mem.read_vec(at, 44).map_err(|_| BAD_POINTER)?;
-            let d = |i: usize| i32::from_le_bytes(b[i..i + 4].try_into().expect("4"));
-            if d(0) != 44 {
+            let p = self.mem.read_pod(GuestPtr::<WindowPlacement>::new(at)).map_err(|_| BAD_POINTER)?;
+            if p.length != WindowPlacement::SIZE as u32 {
                 return Err(INVALID_PARAMETER);
             }
             let mut ui = lock(&self.windows);
             let w = ui.windows.get_mut(hwnd)?;
-            let flags = d(4) as u32;
-            w.geo.normal = Rect::new(d(28), d(32), d(36), d(40));
+            let flags = p.flags;
+            let n = p.normal_position;
+            w.geo.normal = Rect::new(n.left, n.top, n.right, n.bottom);
             // Without WPF_SETMINPOSITION a minimized window keeps its
             // minimized position, another forgets it (run r2, swp-place-*).
             if flags & 1 != 0 {
-                w.geo.min_pos = (d(12), d(16));
+                w.geo.min_pos = (p.min_position.x, p.min_position.y);
             } else if w.geo.state != ShowState::Minimized {
                 w.geo.min_pos = (-1, -1);
             }
@@ -2131,12 +2145,15 @@ impl<H: Host> Runtime<H> {
                 (if restore_max { 2 } else { 0 }, cmd, w.geo.min_pos, w.geo.max_pos, normal)
             }
         };
-        let mut b = Vec::with_capacity(44);
-        for v in [44, flags, cmd, min.0, min.1, max.0, max.1] {
-            b.extend_from_slice(&v.to_le_bytes());
-        }
-        b.extend_from_slice(&normal.to_bytes());
-        self.write(at, &b)?;
+        let p = WindowPlacement {
+            length: WindowPlacement::SIZE as u32,
+            flags,
+            show_cmd: cmd,
+            min_position: Point { x: min.0, y: min.1 },
+            max_position: Point { x: max.0, y: max.1 },
+            normal_position: abi_rect(normal),
+        };
+        self.mem.write_pod(GuestPtr::new(at), &p).map_err(|_| BAD_POINTER)?;
         Ok(1)
     }
 
@@ -2286,10 +2303,8 @@ impl<H: Host> Runtime<H> {
             // at creation), and a top-level window placed in the z-order.
             3 => {
                 if a[4] != 0 {
-                    let b = self.mem.read_vec(at, 80).map_err(|_| BAD_POINTER)?;
-                    let word = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().expect("4 bytes"));
-                    let (cy, cx, y, x, style) =
-                        (word(32) as i32, word(36) as i32, word(40) as i32, word(44) as i32, word(48));
+                    let cs = self.mem.read_pod(GuestPtr::<CreateStructW>::new(at)).map_err(|_| BAD_POINTER)?;
+                    let (cy, cx, y, x, style) = (cs.cy, cs.cx, cs.y, cs.x, cs.style as u32);
                     let rect = self.initial_rect(style, x, y, cx, cy);
                     let (lw, lh, cw, ch, _) = self.begin_geometry(hwnd, rect);
                     crate::paint::resize_frame(&self.frames, hwnd, cw.min(16384), ch.min(16384));
