@@ -18,13 +18,21 @@
 // monitor and finds the whole tone, unbroken: the stream never left the
 // test sink.
 //
-// Families: setup, fixed. Each prints "<family>: ok" or "FAIL <family>
-// <detail>" (the first failure's detail), then "m9 wasapi fixed:
-// pass|fail"; the exit code is the failures (at most 255). Names, pointers,
-// times and counts are compared, never printed. ole32 is loaded at run
-// time. Natively (combase's `minwine_com_set_pump` absent) there is no
-// harness to move the default: the program prints "observe native yes"
-// and skips both families.
+// Since step 7 (D688 rule 13), the `properties` family checks, before the
+// tone, minwine's answers that pin what mmdevapi reads from and writes to
+// the program's memory where no other case looks: IAudioClient2's
+// SetClientProperties (D483 item 6: `cbSize`, `bIsOffload` and `Options`
+// of AudioClientProperties) and the endpoint store's
+// PKEY_AudioEngine_DeviceFormat (D490 item 3: GetAt's second key, and a
+// VT_BLOB PROPVARIANT holding a 40-byte WAVEFORMATEXTENSIBLE).
+//
+// Families: setup, properties, fixed. Each prints "<family>: ok" or
+// "FAIL <family> <detail>" (the first failure's detail), then "m9 wasapi
+// fixed: pass|fail"; the exit code is the failures (at most 255). Names,
+// pointers, times and counts are compared, never printed. ole32 is loaded
+// at run time. Natively (combase's `minwine_com_set_pump` absent) there is
+// no harness to move the default: the program prints "observe native yes"
+// and skips every family.
 
 #include "k32.h"
 #include <mmdeviceapi.h>
@@ -50,13 +58,17 @@ void *memcpy(void *dst, const void *src, size_t n) {
 G(g_clsid_enum, 0xBCDE0395, 0xE52F, 0x467C, 0x8E, 0x3D, 0xC4, 0x57, 0x92, 0x91, 0x69, 0x2E);
 G(g_iid_enum, 0xA95664D2, 0x9614, 0x4F35, 0xA7, 0x46, 0xDE, 0x8D, 0xB6, 0x36, 0x17, 0xE6);
 G(g_iid_client, 0x1CB9AD4C, 0xDBFA, 0x4c32, 0xB1, 0x78, 0xC2, 0xF5, 0x68, 0xA7, 0x03, 0xB2);
+G(g_iid_client2, 0x726778CD, 0xF60A, 0x4EDA, 0x82, 0xDE, 0xE4, 0x76, 0x10, 0xCD, 0x78, 0xAA);
 G(g_iid_render, 0xF294ACFC, 0x3146, 0x4483, 0xA7, 0xBF, 0xAD, 0xDC, 0xA7, 0xC2, 0x60, 0xE2);
 G(g_sub_float, 0x00000003, 0x0000, 0x0010, 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71);
 static const PROPERTYKEY k_friendly = {{0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}}, 14};
+/// PKEY_AudioEngine_DeviceFormat.
+static const PROPERTYKEY k_devfmt = {{0xf19f064d, 0x082c, 0x4e27, {0xbc, 0x73, 0x68, 0x82, 0xa1, 0xbb, 0x8e, 0x4c}}, 0};
 
 #define M(p, f, ...) ((p)->lpVtbl->f((p), ##__VA_ARGS__))
 #define PAT ((void *)(ULONG_PTR)0xccccccccccccccccull)
 #define SF_EVENT 0x00040000u
+#define E_OFFLOAD_NOT_CAPABLE_ ((HRESULT)0x88890022)
 
 typedef HRESULT(WINAPI *co_init_fn)(void *, DWORD);
 typedef void(WINAPI *co_uninit_fn)(void);
@@ -77,8 +89,8 @@ typedef struct {
     char detail[160];
 } Family;
 
-static Family setup_ = {"setup"}, fixed_ = {"fixed"};
-static Family *const families[] = {&setup_, &fixed_};
+static Family setup_ = {"setup"}, properties_ = {"properties"}, fixed_ = {"fixed"};
+static Family *const families[] = {&setup_, &properties_, &fixed_};
 
 static unsigned append(char *b, unsigned n, unsigned cap, const char *s) {
     while (*s && n + 1 < cap)
@@ -249,6 +261,75 @@ static void osc_fill(float *p, UINT32 frames) {
     }
 }
 
+// ------------------------------------------------------------ properties
+
+/// SetClientProperties on a fresh client (D483 item 6): each refusal pins
+/// the field mmdevapi reads for it; Windows 8's 12-byte form ignores
+/// `Options`. `eCategory` is kept and never read back.
+static void client_properties(Family *f, IMMDevice *sink) {
+    IAudioClient *c = PAT;
+    is(f, "IMMDevice::Activate(IAudioClient)", (unsigned)M(sink, Activate, &g_iid_client, CLSCTX_ALL, 0, (void **)&c),
+       S_OK);
+    if (!live(c))
+        return;
+    IAudioClient2 *c2 = PAT;
+    is(f, "QI IAudioClient2", (unsigned)M(c, QueryInterface, &g_iid_client2, (void **)&c2), S_OK);
+    if (live(c2)) {
+        AudioClientProperties p;
+        is(f, "SetClientProperties(NULL)", (unsigned)M(c2, SetClientProperties, 0), E_POINTER);
+        memset(&p, 0, sizeof p);
+        p.cbSize = sizeof p;
+        p.eCategory = AudioCategory_GameMedia;
+        is(f, "SetClientProperties", (unsigned)M(c2, SetClientProperties, &p), S_OK);
+        p.Options = (AUDCLNT_STREAMOPTIONS)3;
+        is(f, "SetClientProperties RAW and MATCH_FORMAT", (unsigned)M(c2, SetClientProperties, &p), S_OK);
+        p.Options = (AUDCLNT_STREAMOPTIONS)4;
+        is(f, "SetClientProperties with another option", (unsigned)M(c2, SetClientProperties, &p), E_INVALIDARG);
+        p.cbSize = 12;
+        is(f, "Windows 8's 12 bytes ignore Options", (unsigned)M(c2, SetClientProperties, &p), S_OK);
+        p.cbSize = 20;
+        p.Options = (AUDCLNT_STREAMOPTIONS)0;
+        is(f, "SetClientProperties of 20 bytes", (unsigned)M(c2, SetClientProperties, &p), E_INVALIDARG);
+        p.cbSize = sizeof p;
+        p.bIsOffload = TRUE;
+        is(f, "SetClientProperties with offload", (unsigned)M(c2, SetClientProperties, &p), E_OFFLOAD_NOT_CAPABLE_);
+        p.cbSize = 12;
+        is(f, "SetClientProperties of 12 bytes with offload", (unsigned)M(c2, SetClientProperties, &p),
+           E_OFFLOAD_NOT_CAPABLE_);
+        M(c2, Release);
+    }
+    is(f, "the client's last Release", M(c, Release), 0);
+}
+
+/// PKEY_AudioEngine_DeviceFormat in the endpoint's store (D490 item 3).
+static void device_format(Family *f, IMMDevice *sink) {
+    IPropertyStore *s = PAT;
+    is(f, "OpenPropertyStore", (unsigned)M(sink, OpenPropertyStore, STGM_READ, &s), S_OK);
+    if (!live(s))
+        return;
+    PROPERTYKEY key;
+    memset(&key, 0xcc, sizeof key);
+    is(f, "GetAt(1)", (unsigned)M(s, GetAt, 1, &key), S_OK);
+    yes(f, "GetAt(1) is PKEY_AudioEngine_DeviceFormat",
+        geq(&key.fmtid, &k_devfmt.fmtid) && key.pid == k_devfmt.pid);
+    PROPVARIANT v;
+    memset(&v, 0xcc, sizeof v);
+    is(f, "GetValue DeviceFormat", (unsigned)M(s, GetValue, &k_devfmt, &v), S_OK);
+    is(f, "VT_BLOB", v.vt, VT_BLOB);
+    is(f, "the blob's 40 bytes", v.blob.cbSize, 40);
+    const unsigned char *b = v.blob.pBlobData;
+    yes(f, "a WAVEFORMATEXTENSIBLE (tag 0xFFFE, cbSize 22)",
+        live(b) && (b[0] | b[1] << 8) == 0xFFFE && (b[16] | b[17] << 8) == 22);
+    is(f, "PropVariantClear frees the blob", (unsigned)pv_clear(&v), S_OK);
+    is(f, "cleared to VT_EMPTY", v.vt, VT_EMPTY);
+    M(s, Release);
+}
+
+static void family_properties(IMMDevice *sink) {
+    client_properties(&properties_, sink);
+    device_format(&properties_, sink);
+}
+
 // ------------------------------------------------------------ fixed
 
 static void family_fixed(IMMDevice *sink) {
@@ -345,10 +426,13 @@ static DWORD WINAPI run_families(void *arg) {
     IMMDevice *sink = find_sink();
     yes(&setup_, "minwine test sink", sink != 0);
     yes(&setup_, "the sink is the render default", default_is("minwine test sink"));
-    if (sink)
+    if (sink) {
+        family_properties(sink);
         family_fixed(sink);
-    else
+    } else {
+        fail(&properties_, "a sink", 0, 1);
         fail(&fixed_, "a sink to play on", 0, 1);
+    }
     rel(sink);
     M(enum_, Release);
     co_uninit();
@@ -359,6 +443,7 @@ void entry(void) {
     HMODULE cb = LoadLibraryA("combase.dll");
     if (!(cb && GetProcAddress(cb, "minwine_com_set_pump"))) {
         out("observe native yes\nsetup: skipped native (needs the audio-loopback harness)\n"
+            "properties: skipped native (needs the audio-loopback harness)\n"
             "fixed: skipped native (needs the audio-loopback harness)\nm9 wasapi fixed: pass\n");
         ExitProcess(0);
     }
