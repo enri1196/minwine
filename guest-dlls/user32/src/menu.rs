@@ -11,7 +11,7 @@ use crate::ptr::GuestPtr;
 use crate::{call, call_e, ptr};
 use core::sync::atomic::{AtomicU64, Ordering};
 use guest_common::field;
-use nt_types::abi::{MenuItemInfoW, MonitorInfo, Msg, WndClassExW};
+use nt_types::abi::{MenuBarInfo, MenuInfo, MenuItemInfoW, MonitorInfo, Msg, Rect, WndClassExW};
 use nt_types::window::{self as op, menu as m};
 
 const MF_BITMAP: u32 = 0x4;
@@ -656,12 +656,11 @@ pub extern "system" fn GetMenuItemRect(hwnd: u64, menu: u64, item: u32, rect: u6
         return 0;
     }
     if hwnd != 0 && GetMenu(hwnd) == menu {
-        let mut info = [0u8; 48];
-        info[..4].copy_from_slice(&48u32.to_le_bytes());
+        let mut info = MenuBarInfo { cb_size: size_of::<MenuBarInfo>() as u32, ..MenuBarInfo::default() };
         if GetMenuBarInfo(hwnd, OBJID_MENU, item as i32 + 1, ptr::addr_of(&mut info)) == 0 {
             return 0;
         }
-        ptr::copy(rect, ptr::addr_of(&mut info) + 4, 16);
+        GuestPtr::<Rect>::new(rect).write(info.bar);
         return 1;
     }
     let window = window_showing(menu);
@@ -1181,11 +1180,10 @@ fn track(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
         return id;
     }
     if let Some((level, i)) = chosen {
-        let mut info = [0u8; 40];
-        info[..4].copy_from_slice(&40u32.to_le_bytes());
-        info[4..8].copy_from_slice(&0x10u32.to_le_bytes());
+        // MIM_STYLE.
+        let mut info = MenuInfo { cb_size: size_of::<MenuInfo>() as u32, mask: 0x10, ..MenuInfo::default() };
         GetMenuInfo(level, ptr::addr_of(&mut info));
-        let style = u32::from_le_bytes(info[8..12].try_into().expect("4"));
+        let style = info.style;
         // WM_COMMAND after the loop (run r3 menu-track-trace-command-down-enter
         // `cmd:201,0,0`), or WM_MENUCOMMAND under MNS_NOTIFYBYPOS.
         if style & MNS_NOTIFYBYPOS != 0 {
@@ -1331,17 +1329,15 @@ impl Bar {
 
     /// Below the bar item, or at the window's corner for the system menu.
     fn popup_origin(&self, pos: i32, system: bool) -> (i32, i32) {
-        let rd = |b: &[u8], i: usize| i32::from_le_bytes(b[i..i + 4].try_into().expect("4"));
         if !system {
-            let mut info = [0u8; 48];
-            info[..4].copy_from_slice(&48u32.to_le_bytes());
+            let mut info = MenuBarInfo { cb_size: size_of::<MenuBarInfo>() as u32, ..MenuBarInfo::default() };
             if GetMenuBarInfo(self.owner, OBJID_MENU, pos + 1, ptr::addr_of(&mut info)) != 0 {
-                return (rd(&info, 4), rd(&info, 16));
+                return (info.bar.left, info.bar.bottom);
             }
         }
-        let mut r = [0u8; 16];
+        let mut r = Rect::default();
         crate::geometry::GetWindowRect(self.owner, ptr::addr_of(&mut r));
-        (rd(&r, 0), rd(&r, 4))
+        (r.left, r.top)
     }
 
     /// Close the open popups, deepest first (WM_UNINITMENUPOPUP); with
@@ -1498,13 +1494,12 @@ impl Bar {
         if self.bar == 0 {
             return None;
         }
-        let mut info = [0u8; 48];
-        info[..4].copy_from_slice(&48u32.to_le_bytes());
+        let mut info = MenuBarInfo { cb_size: size_of::<MenuBarInfo>() as u32, ..MenuBarInfo::default() };
         if GetMenuBarInfo(self.owner, OBJID_MENU, 0, ptr::addr_of(&mut info)) == 0 {
             return None;
         }
-        let rd = |i: usize| i32::from_le_bytes(info[i..i + 4].try_into().expect("4"));
-        if !inside([rd(4), rd(8), rd(12), rd(16)], x, y) {
+        let b = info.bar;
+        if !inside([b.left, b.top, b.right, b.bottom], x, y) {
             return None;
         }
         Some(item_at(&[m::BAR_ITEM_AT, self.owner, x as i64 as u64, y as i64 as u64]))
