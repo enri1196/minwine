@@ -5,10 +5,14 @@
 //! the image's pointers currently refer to: the preferred base before
 //! [`crate::relocate`], the load base after it.
 
+use core::mem::{offset_of, size_of};
+
+use pe_core::image::ImageTlsDirectory64;
+
 use crate::{Image, PeError, u32_at, u64_at};
 
-/// `IMAGE_TLS_DIRECTORY64`.
-const DIR_SIZE: u32 = 40;
+/// `IMAGE_TLS_DIRECTORY64`'s size.
+const DIR_SIZE: u32 = size_of::<ImageTlsDirectory64>() as u32;
 /// Bound on the callback array (real images have a handful).
 pub const MAX_TLS_CALLBACKS: u32 = 1024;
 
@@ -36,10 +40,10 @@ pub fn tls(mapped: &[u8], image: &Image, base: u64) -> Result<Option<Tls>, PeErr
     if dir.size < DIR_SIZE {
         return Err(bad("smaller than IMAGE_TLS_DIRECTORY64"));
     }
-    let q = |off: u32| u64_at(mapped, dir.rva + off).ok_or(bad("truncated"));
-    let (start, end, index, callbacks_va) = (q(0)?, q(8)?, q(16)?, q(24)?);
-    let zero_fill = u32_at(mapped, dir.rva + 32).ok_or(bad("truncated"))?;
-    let characteristics = u32_at(mapped, dir.rva + 36).ok_or(bad("truncated"))?;
+    let d = directory(mapped, dir.rva).ok_or(bad("truncated"))?;
+    let (start, end, index, callbacks_va) =
+        (d.start_address_of_raw_data, d.end_address_of_raw_data, d.address_of_index, d.address_of_call_backs);
+    let (zero_fill, characteristics) = (d.size_of_zero_fill, d.characteristics);
 
     // VA -> RVA, requiring `len` bytes from there to be inside the image.
     let rva = |va: u64, len: u64| -> Option<u32> {
@@ -82,4 +86,20 @@ pub fn tls(mapped: &[u8], image: &Image, base: u64) -> Result<Option<Tls>, PeErr
         }
     }
     Ok(Some(Tls { template_rva, template_size, zero_fill, index_rva, callbacks, characteristics }))
+}
+
+/// The `IMAGE_TLS_DIRECTORY64` at `rva` of the mapped image, read field by
+/// field in order; `None` if a field is cut short.
+fn directory(mapped: &[u8], rva: u32) -> Option<ImageTlsDirectory64> {
+    // `parse` checked that the directory lies inside the image, so
+    // `rva + offset` cannot overflow.
+    let at = |offset: usize| rva + offset as u32;
+    Some(ImageTlsDirectory64 {
+        start_address_of_raw_data: u64_at(mapped, at(offset_of!(ImageTlsDirectory64, start_address_of_raw_data)))?,
+        end_address_of_raw_data: u64_at(mapped, at(offset_of!(ImageTlsDirectory64, end_address_of_raw_data)))?,
+        address_of_index: u64_at(mapped, at(offset_of!(ImageTlsDirectory64, address_of_index)))?,
+        address_of_call_backs: u64_at(mapped, at(offset_of!(ImageTlsDirectory64, address_of_call_backs)))?,
+        size_of_zero_fill: u32_at(mapped, at(offset_of!(ImageTlsDirectory64, size_of_zero_fill)))?,
+        characteristics: u32_at(mapped, at(offset_of!(ImageTlsDirectory64, characteristics)))?,
+    })
 }

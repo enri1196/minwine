@@ -13,6 +13,12 @@
 //! `PointerToRawData` 20 and `Characteristics` 36, and the export directory's
 //! `NumberOfNames` 24 to `AddressOfNameOrdinals` 36). None has padding.
 //!
+//! The TLS directory and a base relocation block are here for `pe`'s
+//! parsers, checked against the offsets its `tls.rs` and `reloc.rs` read: a
+//! 40-byte `IMAGE_TLS_DIRECTORY64` (its four addresses at 0, 8, 16 and 24,
+//! `SizeOfZeroFill` 32, `Characteristics` 36) and an 8-byte
+//! `IMAGE_BASE_RELOCATION` (page 0, block size 4).
+//!
 //! The resource tree's structures and the message table's (`winnt.h`) are
 //! here too, for ntdll's walks over a loaded image (D688 rule 5), checked
 //! against the offsets ntdll and [`crate::resource_file`] and
@@ -317,6 +323,38 @@ assert_layout!(ImageExportDirectory, size = 40, {
     number_of_functions: 20, number_of_names: 24, address_of_functions: 28, address_of_names: 32,
     address_of_name_ordinals: 36,
 });
+
+/// `IMAGE_TLS_DIRECTORY64`: its addresses are virtual addresses
+/// (base-relocated like any pointer), not RVAs. `Characteristics` is read
+/// whole, a `DWORD` as llvm-mingw's `winnt.h` declares it.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ImageTlsDirectory64 {
+    pub start_address_of_raw_data: u64,
+    pub end_address_of_raw_data: u64,
+    pub address_of_index: u64,
+    pub address_of_call_backs: u64,
+    pub size_of_zero_fill: u32,
+    pub characteristics: u32,
+}
+
+assert_layout!(ImageTlsDirectory64, size = 40, {
+    start_address_of_raw_data: 0, end_address_of_raw_data: 8, address_of_index: 16, address_of_call_backs: 24,
+    size_of_zero_fill: 32, characteristics: 36,
+});
+
+/// `IMAGE_BASE_RELOCATION`: one block's page RVA and its size, this header
+/// included; `u16` entries (type in the top 4 bits, page offset in the
+/// rest) fill the rest of the block (`TypeOffset[1]` in `winnt.h` is
+/// commented out, so the header is 8 bytes).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ImageBaseRelocation {
+    pub virtual_address: u32,
+    pub size_of_block: u32,
+}
+
+assert_layout!(ImageBaseRelocation, size = 8, { virtual_address: 0, size_of_block: 4 });
 
 // ------------------------------------------------------------ the resource tree
 

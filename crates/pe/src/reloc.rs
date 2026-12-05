@@ -4,13 +4,18 @@
 //! delta to 8 bytes) and ABSOLUTE (padding, skipped). Any other type is
 //! rejected, as is any site whose 8 bytes leave the image.
 
+use core::mem::{offset_of, size_of};
+
+use pe_core::image::ImageBaseRelocation;
+
 use crate::{ALLOCATION_GRANULARITY, Image, PeError, u16_at, u32_at, u64_at};
 
 pub const REL_ABSOLUTE: u8 = 0;
 pub const REL_DIR64: u8 = 10;
 
-/// Size of a block header (`VirtualAddress`, `SizeOfBlock`).
-const BLOCK_HEADER: u32 = 8;
+/// Size of a block header (`IMAGE_BASE_RELOCATION`: `VirtualAddress`,
+/// `SizeOfBlock`).
+const BLOCK_HEADER: u32 = size_of::<ImageBaseRelocation>() as u32;
 
 /// Every DIR64 site of the image's relocation directory, in directory order.
 /// The whole directory is validated before anything is returned.
@@ -27,7 +32,10 @@ pub fn reloc_sites(mapped: &[u8], image: &Image) -> Result<Vec<u32>, PeError> {
         if remaining < BLOCK_HEADER {
             return Err(bad);
         }
-        let (Some(page), Some(size)) = (u32_at(mapped, block), u32_at(mapped, block + 4)) else { return Err(bad) };
+        let Some(ImageBaseRelocation { virtual_address: page, size_of_block: size }) = block_header(mapped, block)
+        else {
+            return Err(bad);
+        };
         if size < BLOCK_HEADER || size > remaining || !size.is_multiple_of(2) {
             return Err(bad);
         }
@@ -51,6 +59,18 @@ pub fn reloc_sites(mapped: &[u8], image: &Image) -> Result<Vec<u32>, PeError> {
         off += size;
     }
     Ok(sites)
+}
+
+/// The `IMAGE_BASE_RELOCATION` at `block` of the mapped image, read field
+/// by field in order; `None` if a field is cut short. The caller checked
+/// that the directory holds the whole header, so `block + offset` cannot
+/// overflow.
+fn block_header(mapped: &[u8], block: u32) -> Option<ImageBaseRelocation> {
+    let at = |offset: usize| block + offset as u32;
+    Some(ImageBaseRelocation {
+        virtual_address: u32_at(mapped, at(offset_of!(ImageBaseRelocation, virtual_address)))?,
+        size_of_block: u32_at(mapped, at(offset_of!(ImageBaseRelocation, size_of_block)))?,
+    })
 }
 
 /// Relocate a mapped image so it runs at `new_base`: every DIR64 site gets
