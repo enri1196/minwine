@@ -1054,7 +1054,7 @@ impl<H: Host> Runtime<H> {
             LocalRequest::QueryPerformanceCounter { counter_out, frequency_out } => {
                 let mut outputs = vec![Output::u64(counter_out, self.time.interrupt_time())];
                 if let Some(f) = frequency_out {
-                    outputs.push(Output::u64(f, nt_types::layout::kuser_shared_data::QPC_FREQUENCY_VALUE));
+                    outputs.push(Output::u64(f, nt_types::abi::KuserSharedData::QPC_FREQUENCY));
                 }
                 reply(NtReply::Out { status: NtStatus::SUCCESS, outputs }, mem)
             }

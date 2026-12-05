@@ -15,8 +15,8 @@ use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 
 use core::mem::offset_of;
 
-use nt_types::abi::{Peb, RtlUserProcessParameters, Teb};
-use nt_types::layout::GATE_PAGE;
+use nt_types::abi::{KuserSharedData, KuserSharedDataPage, MinwineQpc, Peb, RtlUserProcessParameters, Teb};
+use nt_types::layout::{GATE_PAGE, KUSER_SHARED_DATA};
 use nt_types::{NtStatus, RawCall};
 
 /// The runtime's gate entry (`extern "win64"`, which `"system"` is on the
@@ -193,6 +193,17 @@ pub fn peb() -> GuestPtr<Peb> {
 /// The process's `RTL_USER_PROCESS_PARAMETERS` (`PEB.ProcessParameters`).
 pub fn process_parameters() -> GuestPtr<RtlUserProcessParameters> {
     GuestPtr::new(crate::field!(peb(), Peb.process_parameters).read())
+}
+
+/// `KUSER_SHARED_DATA` (read-only; the host keeps its clocks live).
+pub fn kuser_shared_data() -> GuestPtr<KuserSharedData> {
+    crate::field!(GuestPtr::<KuserSharedDataPage>::new(KUSER_SHARED_DATA), KuserSharedDataPage.data)
+}
+
+/// minwine's performance counter mapping in the `KUSER_SHARED_DATA` page
+/// (D109, D697).
+pub fn minwine_qpc() -> GuestPtr<MinwineQpc> {
+    crate::field!(GuestPtr::<KuserSharedDataPage>::new(KUSER_SHARED_DATA), KuserSharedDataPage.minwine_qpc)
 }
 
 /// The guest address of a function of the DLL (see [`fn_addr!`](crate::fn_addr!)).

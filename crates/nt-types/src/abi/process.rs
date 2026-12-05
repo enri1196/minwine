@@ -473,7 +473,7 @@ crate::abi_struct! {
         pub nt_major_version: u32 = 0x26C,
         pub nt_minor_version: u32 = 0x270,
         /// `BOOLEAN ProcessorFeatures[64]`, indexed by `PF_*`.
-        pub processor_features: [u8; 64] = 0x274,
+        pub processor_features: [u8; KuserSharedData::PROCESSOR_FEATURES_COUNT] = 0x274,
         /// `Reserved1` to `EnclaveFeatureMask`.
         pub _r3: [u8; 0x1C] = 0x2B4,
         /// `ULONG SuiteMask`.
@@ -511,6 +511,43 @@ crate::abi_struct! {
         /// `Reserved9` to the end.
         pub _r10: [u8; 0x35B] = 0x3C5,
     }
+}
+
+impl KuserSharedData {
+    /// `TickCountMultiplier`: 15.625 ms in 2^-24 ms units, so that
+    /// `GetTickCount` is `TickCountQuad * TickCountMultiplier >> 24`.
+    pub const TICK_COUNT_MULTIPLIER: u32 = 0x0FA0_0000;
+    /// The clock tick, in 100 ns units (`KeQueryTimeIncrement`).
+    pub const TIME_INCREMENT: u64 = 156_250;
+    /// `QpcFrequency`, what `QueryPerformanceFrequency` answers: 10 MHz,
+    /// as Windows 10 reports and 10.0.26100 still does (r1
+    /// `kusd-qpc-frequency 0x989680`).
+    pub const QPC_FREQUENCY: u64 = 10_000_000;
+    /// `NtProductType`: `NtProductWinNt` (a workstation).
+    pub const PRODUCT_WIN_NT: u32 = 1;
+    /// `SuiteMask`: the client's 0x110, VER_SUITE_TERMINAL |
+    /// VER_SUITE_SINGLEUSERTS (client run `kusd-suite-mask 0x110`, which
+    /// `RtlGetSuiteMask` also answers; D604). `RtlGetVersion`'s
+    /// `wSuiteMask` is 0x100 on the same machine (`rtl-get-version-exw ...
+    /// suite=0x100`).
+    pub const SUITE_MASK: u32 = 0x110;
+    /// `MitigationPolicies`: the client's 0x0A, NX opt-in and SEH
+    /// validation policy 2 (client run `kusd-mitigation-policies 0xa`;
+    /// Server 2025's is 3, NX opt-out). Both policies govern 32-bit
+    /// processes; a 64-bit process always has DEP (D604).
+    pub const MITIGATION_POLICIES: u8 = 0x0A;
+    /// `SharedDataFlags`: bit 8 `DbgMultiSessionSku`, the edition's (client
+    /// run `kusd-shared-data-flags 0x10c`/`0x10d`). Bit 0
+    /// `DbgErrorPortPresent` (the error port is up: the state of a service,
+    /// which changed between the client's runs) and the UAC bits 1 to 3
+    /// (elevation, file and registry virtualization, installer detection),
+    /// which minwine does not implement, stay clear (D604).
+    pub const SHARED_DATA_FLAGS: u32 = 0x100;
+    /// `TestRetInstruction`: a `ret` (0xC3), r1 `kusd-test-ret-instruction
+    /// 0xc3` (D595).
+    pub const TEST_RET_INSTRUCTION: u64 = 0xC3;
+    /// The entries of `ProcessorFeatures`.
+    pub const PROCESSOR_FEATURES_COUNT: usize = 64;
 }
 
 impl Default for KuserSharedData {
@@ -560,46 +597,49 @@ impl Default for KuserSharedData {
     }
 }
 
-// `KUSER_SHARED_DATA` against `layout::kuser_shared_data`, until its
-// last users move (§I unit 8).
-const _: () = {
-    use core::mem::{offset_of, size_of};
+crate::abi_struct! {
+    #[layout(size = 24, no_padding, plain)]
+    /// minwine's performance counter mapping (D109, D697), at 0xF00 of the
+    /// `KUSER_SHARED_DATA` page, past the end of Windows' structure (0x720
+    /// bytes in 10.0.19041; 10.0.26100 has a nonzero byte at 0x720, r1
+    /// `kusd-page-last-nonzero`). Laid out and read like Hyper-V's
+    /// reference TSC page: `sequence` 0 means no mapping (use
+    /// `NtQueryPerformanceCounter`); otherwise the counter is
+    /// [`MinwineQpc::counter`]`(rdtsc, scale, offset)`, read again if
+    /// `sequence` changed meanwhile. The runtime (`clock.rs`
+    /// `publish_tsc_map`) stores `scale`, `offset`, then `sequence`, one
+    /// field at a time; ntdll `time.rs` and guest-common `fastsync.rs` read
+    /// it field by field.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MinwineQpc {
+        pub sequence: u32 = 0,
+        pub _reserved: u32 = 4,
+        pub scale: u64 = 8,
+        pub offset: i64 = 16,
+    }
+}
 
-    use crate::layout::kuser_shared_data as k;
+impl MinwineQpc {
+    /// The performance counter at TSC value `tsc`: `(tsc * scale >> 64) +
+    /// offset`, the one formula of the runtime and the guest (D109).
+    pub const fn counter(tsc: u64, scale: u64, offset: i64) -> u64 {
+        (((tsc as u128 * scale as u128) >> 64) as u64).wrapping_add(offset as u64)
+    }
+}
 
-    type K = KuserSharedData;
-    assert!(offset_of!(K, tick_count_low_deprecated) == k::TICK_COUNT_LOW_DEPRECATED);
-    assert!(offset_of!(K, tick_count_multiplier) == k::TICK_COUNT_MULTIPLIER);
-    assert!(offset_of!(K, interrupt_time) == k::INTERRUPT_TIME);
-    assert!(offset_of!(K, system_time) == k::SYSTEM_TIME);
-    assert!(offset_of!(K, time_zone_bias) == k::TIME_ZONE_BIAS);
-    assert!(offset_of!(KSystemTime, low_part) == k::KSYSTEM_TIME_LOW);
-    assert!(offset_of!(KSystemTime, high1_time) == k::KSYSTEM_TIME_HIGH1);
-    assert!(offset_of!(KSystemTime, high2_time) == k::KSYSTEM_TIME_HIGH2);
-    assert!(offset_of!(K, image_number_low) == k::IMAGE_NUMBER_LOW);
-    assert!(offset_of!(K, image_number_high) == k::IMAGE_NUMBER_HIGH);
-    assert!(offset_of!(K, nt_system_root) == k::NT_SYSTEM_ROOT);
-    assert!(size_of::<[u16; 260]>() == 2 * k::NT_SYSTEM_ROOT_CHARS);
-    assert!(offset_of!(K, time_zone_id) == k::TIME_ZONE_ID);
-    assert!(offset_of!(K, large_page_minimum) == k::LARGE_PAGE_MINIMUM);
-    assert!(offset_of!(K, nt_build_number) == k::NT_BUILD_NUMBER);
-    assert!(offset_of!(K, nt_product_type) == k::NT_PRODUCT_TYPE);
-    assert!(offset_of!(K, product_type_is_valid) == k::PRODUCT_TYPE_IS_VALID);
-    assert!(offset_of!(K, native_processor_architecture) == k::NATIVE_PROCESSOR_ARCHITECTURE);
-    assert!(offset_of!(K, nt_major_version) == k::NT_MAJOR_VERSION);
-    assert!(offset_of!(K, nt_minor_version) == k::NT_MINOR_VERSION);
-    assert!(offset_of!(K, processor_features) == k::PROCESSOR_FEATURES);
-    assert!(size_of::<[u8; 64]>() == k::PROCESSOR_FEATURES_COUNT);
-    assert!(offset_of!(K, suite_mask) == k::SUITE_MASK);
-    assert!(offset_of!(K, kd_debugger_enabled) == k::KD_DEBUGGER_ENABLED);
-    assert!(offset_of!(K, mitigation_policies) == k::MITIGATION_POLICIES);
-    assert!(offset_of!(K, number_of_physical_pages) == k::NUMBER_OF_PHYSICAL_PAGES);
-    assert!(offset_of!(K, shared_data_flags) == k::SHARED_DATA_FLAGS);
-    assert!(offset_of!(K, test_ret_instruction) == k::TEST_RET_INSTRUCTION);
-    assert!(offset_of!(K, qpc_frequency) == k::QPC_FREQUENCY);
-    assert!(offset_of!(K, tick_count) == k::TICK_COUNT);
-    assert!(offset_of!(K, cookie) == k::COOKIE);
-    assert!(offset_of!(K, active_processor_count) == k::ACTIVE_PROCESSOR_COUNT);
-    assert!(offset_of!(K, active_group_count) == k::ACTIVE_GROUP_COUNT);
-    assert!(size_of::<K>() <= k::MINWINE_QPC);
-};
+crate::abi_struct! {
+    #[layout(size = 0x1000, no_padding)]
+    /// The read-only page at `layout::KUSER_SHARED_DATA`: Windows'
+    /// [`KuserSharedData`], then minwine's [`MinwineQpc`] at 0xF00. The
+    /// host writes it through its own mapping, field by field at these
+    /// offsets (`offset_of!`); the guest reads it through projections.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct KuserSharedDataPage {
+        pub data: KuserSharedData = 0,
+        pub _r0: [u8; 0x7E0] = 0x720,
+        pub minwine_qpc: MinwineQpc = 0xF00,
+        pub _r1: [u8; 0xE8] = 0xF18,
+    }
+}

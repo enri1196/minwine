@@ -13,7 +13,8 @@ use nt_types::Handle;
 use nt_types::abi::{
     BuffPtr, ClientId, Curdir, KuserSharedData, Peb, Plain, RtlUserProcessParameters, Teb, UnicodeString,
 };
-use nt_types::layout::{self, kuser_shared_data as kusd};
+use nt_types::layout;
+use nt_types::memory::PROCESSOR_ARCHITECTURE_AMD64;
 use pe::Image;
 
 use crate::LoadError;
@@ -426,20 +427,20 @@ pub fn kuser_shared_data() -> Vec<u8> {
         *d = s;
     }
     KuserSharedData {
-        image_number_low: kusd::MACHINE_AMD64,
-        image_number_high: kusd::MACHINE_AMD64,
+        image_number_low: pe::MACHINE_AMD64,
+        image_number_high: pe::MACHINE_AMD64,
         nt_system_root,
         nt_build_number: layout::OS_BUILD,
-        nt_product_type: kusd::PRODUCT_WIN_NT,
+        nt_product_type: KuserSharedData::PRODUCT_WIN_NT,
         product_type_is_valid: 1,
-        native_processor_architecture: kusd::PROCESSOR_ARCHITECTURE_AMD64,
+        native_processor_architecture: PROCESSOR_ARCHITECTURE_AMD64,
         nt_major_version: layout::OS_MAJOR,
         nt_minor_version: layout::OS_MINOR,
-        test_ret_instruction: kusd::TEST_RET_INSTRUCTION_VALUE,
+        test_ret_instruction: KuserSharedData::TEST_RET_INSTRUCTION,
         active_group_count: 1,
-        suite_mask: kusd::SUITE_MASK_VALUE,
-        mitigation_policies: kusd::MITIGATION_POLICIES_VALUE,
-        shared_data_flags: kusd::SHARED_DATA_FLAGS_VALUE,
+        suite_mask: KuserSharedData::SUITE_MASK,
+        mitigation_policies: KuserSharedData::MITIGATION_POLICIES,
+        shared_data_flags: KuserSharedData::SHARED_DATA_FLAGS,
         ..KuserSharedData::default()
     }
     .write_to(&mut b);
