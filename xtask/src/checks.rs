@@ -202,7 +202,7 @@ fn raw_allocation(rel: &str, code: &str) -> Option<String> {
 
 /// D688 rule 13: the files where a computed-address access is an error. A
 /// file joins when its area's unit removes its last one.
-const COMPUTED_ADDRESS_DENIED: [&str; 320] = [
+const COMPUTED_ADDRESS_DENIED: [&str; 347] = [
     // Unit U1: the public `lconv` through `GuestPtr<Lconv>`.
     "guest-dlls/guest-common/src/locale.rs",
     // §D unit 1: ntdll strings and conversions through `GuestPtr`/`GuestSlice`.
@@ -682,6 +682,37 @@ const COMPUTED_ADDRESS_DENIED: [&str; 320] = [
     "guest-dlls/kernelbase/src/pipe.rs",
     "guest-dlls/kernelbase/src/shlwapi.rs",
     "guest-dlls/kernelbase/src/volume.rs",
+    // §C U13 and §A/§B strides: advapi32, combase, comctl32's task dialog,
+    // dwmapi, guest-common, kernel32, user32's dialog templates and uxtheme
+    // through `GuestPtr`/`GuestSlice` (the imports.rs and ptr.rs files,
+    // combase's memory.rs and guest-common's others had none).
+    "guest-dlls/advapi32/src/imports.rs",
+    "guest-dlls/advapi32/src/lib.rs",
+    "guest-dlls/combase/src/base.rs",
+    "guest-dlls/combase/src/call.rs",
+    "guest-dlls/combase/src/guid.rs",
+    "guest-dlls/combase/src/imports.rs",
+    "guest-dlls/combase/src/lib.rs",
+    "guest-dlls/combase/src/memory.rs",
+    "guest-dlls/combase/src/ptr.rs",
+    "guest-dlls/comctl32/src/taskdialog.rs",
+    "guest-dlls/dwmapi/src/imports.rs",
+    "guest-dlls/dwmapi/src/lib.rs",
+    "guest-dlls/guest-common/src/handles.rs",
+    "guest-dlls/guest-common/src/heap.rs",
+    "guest-dlls/guest-common/src/imports.rs",
+    "guest-dlls/guest-common/src/intrinsics.rs",
+    "guest-dlls/guest-common/src/lib.rs",
+    "guest-dlls/guest-common/src/log.rs",
+    "guest-dlls/guest-common/src/math.rs",
+    "guest-dlls/guest-common/src/platform.rs",
+    "guest-dlls/guest-common/src/rt.rs",
+    "guest-dlls/guest-common/src/sync.rs",
+    "guest-dlls/kernel32/src/imports.rs",
+    "guest-dlls/kernel32/src/lib.rs",
+    "guest-dlls/kernel32/src/uilang.rs",
+    "guest-dlls/user32/src/dialog.rs",
+    "guest-dlls/uxtheme/src/imports.rs",
 ];
 
 /// The accessors of D688 rule 13 (guest-common's `ptr.rs`, guest-mem's

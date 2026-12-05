@@ -8,7 +8,7 @@ use crate::activate::{self, HKCR};
 use crate::base::{self, Wide, read_guid, write_guid};
 use crate::imports as k;
 use crate::memory::CoTaskBlock;
-use crate::ptr::{self, addr_of, read_u16, write_u16, write_u64};
+use crate::ptr::{self, GuestPtr, addr_of, write_u64};
 
 /// `int StringFromGUID2(REFGUID rguid, LPOLESTR lpsz, int cchMax)`: 39, or 0
 /// when the buffer is smaller (nothing written).
@@ -18,8 +18,9 @@ pub extern "system" fn StringFromGUID2(guid: u64, out: u64, cch: i32) -> i32 {
         return 0;
     }
     let t = g::format(&read_guid(guid));
+    let out = GuestPtr::<u16>::new(out);
     for (i, &u) in t.iter().enumerate() {
-        write_u16(out + 2 * i as u64, u);
+        out.add(i).write(u);
     }
     g::TEXT_UNITS as i32
 }
@@ -45,7 +46,7 @@ pub extern "system" fn StringFromIID(guid: u64, out: u64) -> u32 {
 
 fn at(s: u64) -> impl Fn(usize) -> u16 {
     let n = ptr::wcslen(s);
-    move |i| if i < n { read_u16(s + 2 * i as u64) } else { 0 }
+    move |i| if i < n { GuestPtr::<u16>::new(s).add(i).read() } else { 0 }
 }
 
 /// The CLSID of ProgID `name` in the registry (following `CurVer` once).

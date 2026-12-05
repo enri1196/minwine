@@ -265,7 +265,7 @@ struct Writer {
 impl Writer {
     fn w(&mut self, v: u16) {
         if self.n < self.cap {
-            ptr::write_u16(self.b + 2 * self.n as u64, v);
+            GuestPtr::<u16>::new(self.b).add(self.n).write(v);
             self.n += 1;
         }
     }
@@ -276,7 +276,7 @@ impl Writer {
     /// `len` units of `p`, then NUL; hyperlink markup (`<a ...>`, `</a>`)
     /// left out when `strip`.
     fn text(&mut self, (p, len): (u64, usize), strip: bool) {
-        let at = |i: usize| if i < len { ptr::read_u16(p + 2 * i as u64) } else { 0 };
+        let at = |i: usize| if i < len { GuestPtr::<u16>::new(p).add(i).read() } else { 0 };
         let lower = |c: u16| c | 0x20;
         let mut i = 0;
         while i < len {
@@ -432,7 +432,7 @@ pub extern "system" fn TaskDialogIndirect(cfg: u64, button_out: u64, radio_out: 
         let (p, mut len) = text(inst, field!(b, TaskDialogButton.button_text).read());
         if links {
             // A command link's first line is its label here.
-            len = (0..len).find(|&j| ptr::read_u16(p + 2 * j as u64) == 0x0A).unwrap_or(len);
+            len = (0..len).find(|&j| GuestPtr::<u16>::new(p).add(j).read() == 0x0A).unwrap_or(len);
         }
         put(field!(b, TaskDialogButton.button_id).read() as u32, (p, len));
     }

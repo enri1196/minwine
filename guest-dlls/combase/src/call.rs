@@ -406,8 +406,9 @@ fn sta_wait(a: usize, flags: u32, ms: u32, count: u32, handles: u64, index: u64)
     let alertable = u32::from(flags & cw::COWAIT_ALERTABLE != 0);
     let start = k::GetTickCount64();
     let mut list = [0u64; 64];
+    let handles = GuestPtr::<u64>::new(handles);
     for (i, slot) in list.iter_mut().take(count as usize).enumerate() {
-        *slot = ptr::read_u64(handles + 8 * i as u64);
+        *slot = handles.add(i).read();
     }
     let queue = EVENT[a].load(Ordering::Acquire);
     let pump = if PUMP_CB.load(Ordering::Acquire) != 0 { PUMP_EVENT.load(Ordering::Acquire) } else { 0 };
@@ -509,8 +510,9 @@ fn wait_common(flags: u32, ms: u32, count: u32, handles: u64, index: u64) -> u32
     }
     let mut list = [0u64; 64];
     let n = (count as usize).min(64);
+    let handles = GuestPtr::<u64>::new(handles);
     for (i, slot) in list.iter_mut().take(n).enumerate() {
-        *slot = ptr::read_u64(handles + 8 * i as u64);
+        *slot = handles.add(i).read();
     }
     let r = if count > 64 {
         k::SetLastError(87);

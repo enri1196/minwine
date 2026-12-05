@@ -14,7 +14,7 @@ mod imports;
 
 use controls::dwm::{self, Effect, Refusal};
 use core::sync::atomic::{AtomicU32, Ordering};
-use guest_common::ptr;
+use guest_common::ptr::{self, GuestPtr};
 use imports as im;
 
 guest_common::dll_entry!();
@@ -114,7 +114,9 @@ pub extern "system" fn DwmExtendFrameIntoClientArea(hwnd: u64, margins: u64) -> 
     if margins == 0 {
         return E_INVALIDARG;
     }
-    let m = [0u64, 4, 8, 12].map(|o| ptr::read_u32(margins + o) as i32);
+    // MARGINS: four ints, left, right, top and bottom.
+    let m = GuestPtr::<i32>::new(margins);
+    let m = [0, 1, 2, 3].map(|i| m.add(i).read());
     if dwm::extends_frame(m) {
         restriction("dwm-frame-extend", "DwmExtendFrameIntoClientArea");
     }

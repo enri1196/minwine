@@ -705,7 +705,7 @@ struct Tpl(u64);
 
 impl Words for Tpl {
     fn word(&self, at: usize) -> u16 {
-        ptr::read_u16(self.0 + at as u64)
+        GuestPtr::<u8>::new(self.0).add(at).cast::<u16>().read()
     }
 }
 
@@ -790,8 +790,9 @@ fn create_font(tpl: u64, f: &dl::Font) -> u64 {
     };
     if let Name::Text { at, len } = f.face {
         // The template's face, a unit stream (D688 rule 12's parse).
+        let face = GuestPtr::<u8>::new(tpl).add(at).cast::<u16>();
         for (i, c) in lf.face_name[..len.min(31)].iter_mut().enumerate() {
-            *c = ptr::read_u16(tpl + (at + 2 * i) as u64);
+            *c = face.add(i).read();
         }
     }
     call_e(op::GDI_TEXT, &[t::CREATE_FONT, GuestPtr::of(&mut lf).addr()]).0

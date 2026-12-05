@@ -7,7 +7,7 @@ use guest_common::field;
 use nt_types::abi::IUnknownVtbl;
 
 use crate::imports::{self as k, HeapBlock};
-use crate::ptr::{self, GuestPtr, Pod, addr_of, vtbl, write_u64};
+use crate::ptr::{self, GuestPtr, Pod, addr_of, vtbl};
 
 // ------------------------------------------------------------ the lock
 
@@ -33,8 +33,9 @@ impl Drop for Guard {
 /// rest of the process; 0 without memory.
 pub fn vtable(fns: &[u64]) -> u64 {
     HeapBlock::new_zeroed(8 * fns.len() as u64).map_or(0, |v| {
+        let slots = GuestPtr::<u64>::new(v.addr());
         for (i, &f) in fns.iter().enumerate() {
-            write_u64(v.addr() + 8 * i as u64, f);
+            slots.add(i).write(f);
         }
         v.into_raw()
     })
@@ -78,15 +79,17 @@ pub fn identity(obj: u64) -> Result<u64, u32> {
 
 pub fn read_guid(addr: u64) -> [u8; 16] {
     let mut g = [0u8; 16];
+    let bytes = GuestPtr::<u8>::new(addr);
     for (i, b) in g.iter_mut().enumerate() {
-        *b = ptr::read_u8(addr + i as u64);
+        *b = bytes.add(i).read();
     }
     g
 }
 
 pub fn write_guid(addr: u64, g: &[u8; 16]) {
+    let bytes = GuestPtr::<u8>::new(addr);
     for (i, &b) in g.iter().enumerate() {
-        ptr::write_u8(addr + i as u64, b);
+        bytes.add(i).write(b);
     }
 }
 
@@ -238,8 +241,9 @@ impl Wide {
             n += 1;
         }
         let b = HeapBlock::new_zeroed(2 * (n as u64 + 1))?;
+        let units = GuestPtr::<u16>::new(b.addr());
         for (i, &u) in buf[..n].iter().enumerate() {
-            ptr::write_u16(b.addr() + 2 * i as u64, u);
+            units.add(i).write(u);
         }
         Some(Wide(b))
     }
@@ -253,7 +257,7 @@ impl Wide {
 /// The units of the NUL-terminated string at `p`.
 pub fn units(p: u64) -> impl Iterator<Item = u16> + Clone {
     let n = if p == 0 { 0 } else { ptr::wcslen(p) };
-    (0..n as u64).map(move |i| ptr::read_u16(p + 2 * i))
+    ptr::GuestSlice::new(GuestPtr::<u16>::new(p), n).iter()
 }
 
 /// A static counter's next value (never 0).

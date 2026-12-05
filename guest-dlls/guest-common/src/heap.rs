@@ -389,8 +389,9 @@ impl<F: Family> Block<F> {
     /// A block holding a copy of `bytes`; `None` without memory.
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
         let b = Self::new(bytes.len() as u64)?;
+        let at = ptr::GuestPtr::<u8>::new(b.addr());
         for (i, &v) in bytes.iter().enumerate() {
-            ptr::write_u8(b.addr() + i as u64, v);
+            at.add(i).write(v);
         }
         Some(b)
     }
