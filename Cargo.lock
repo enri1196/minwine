@@ -1224,6 +1224,7 @@ dependencies = [
 name = "registry"
 version = "0.0.0"
 dependencies = [
+ "nt-types",
  "rtl",
  "sys",
 ]
