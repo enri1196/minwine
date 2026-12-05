@@ -133,9 +133,9 @@ pub use shell::{DropFiles, ShItemId};
 pub use user::{
     Accel, CbtActivateStruct, CbtCreateWnd, ComboBoxInfo, CompareItemStruct, CopyDataStruct, CreateStructW,
     CwpRetStruct, CwpStruct, DeleteItemStruct, DrawItemStruct, DrawTextParams, FlashWInfo, HelpInfo, IconMetricsA,
-    IconMetricsW, MeasureItemStruct, MinMaxInfo, MonitorInfo, MonitorInfoExA, MonitorInfoExW, MouseHookStruct, Msg,
-    MsgBoxParamsW, NcCalcSizeParams, NmHdr, NonClientMetricsW, PaintStruct, Point, Rect, ScrollBarInfo, ScrollInfo,
-    Size, TrackMouseEvent, WindowInfo, WindowPlacement, WindowPos, WndClassExW, WndClassW,
+    IconMetricsW, MeasureItemStruct, MenuBarInfo, MenuInfo, MinMaxInfo, MonitorInfo, MonitorInfoExA, MonitorInfoExW,
+    MouseHookStruct, Msg, MsgBoxParamsW, NcCalcSizeParams, NmHdr, NonClientMetricsW, PaintStruct, Point, Rect,
+    ScrollBarInfo, ScrollInfo, Size, TrackMouseEvent, WindowInfo, WindowPlacement, WindowPos, WndClassExW, WndClassW,
 };
 pub use uxtheme::{BpAnimationParams, BpPaintParams};
 pub use win32::{

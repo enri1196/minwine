@@ -741,6 +741,46 @@ crate::abi_struct! {
     }
 }
 
+crate::abi_struct! {
+    #[layout(size = 40, no_padding, plain)]
+    /// `MENUINFO` (`winuser.h`). Before: crates/runtime `menu.rs`
+    /// `read_menu_info` and INFO_GET (`cbSize` 0, `fMask` 4, `dwStyle` 8,
+    /// `cyMax` 12, `hbrBack` 16, `dwContextHelpID` 24, `dwMenuData` 32).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MenuInfo {
+        pub cb_size: u32 = 0,
+        pub mask: u32 = 4,
+        pub style: u32 = 8,
+        pub cy_max: u32 = 12,
+        pub hbr_back: u64 = 16,
+        pub context_help_id: u32 = 24,
+        /// The hole before `dwMenuData`.
+        pub _pad0: u32 = 28,
+        pub menu_data: u64 = 32,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 48, no_padding, plain)]
+    /// `MENUBARINFO` (`winuser.h`). Before: crates/runtime `menu.rs`
+    /// `bar_info`, a `[u8; 48]` (`cbSize` 0, `rcBar` 4, `hMenu` 24).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MenuBarInfo {
+        pub cb_size: u32 = 0,
+        pub bar: Rect = 4,
+        /// The hole before `hMenu`; zero.
+        pub _pad0: u32 = 20,
+        pub menu: u64 = 24,
+        pub hwnd_menu: u64 = 32,
+        /// `fBarFocused` (bit 0) and `fFocused` (bit 1).
+        pub focus: u32 = 40,
+        /// The tail padding; zero.
+        pub _pad1: u32 = 44,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

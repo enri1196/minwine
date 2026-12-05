@@ -4,8 +4,9 @@
 
 use crate::{Runtime, dispatch::lock, vm::Host};
 use gdi::rect::Rect;
-use guest_mem::GuestMemoryExt;
+use guest_mem::{GuestMemoryExt, GuestPtr, Plain, field};
 use nt_layer::menus::{INVALID_MENU, Info, MenuInfo, PopupLayout, mf, miim};
+use nt_types::abi::{self, MenuBarInfo};
 use nt_types::window::menu as sel;
 
 type R = std::result::Result<u64, u32>;
@@ -129,13 +130,18 @@ impl<H: Host> Runtime<H> {
     }
 
     fn read_menu_info(&self, at: u64) -> std::result::Result<(u32, MenuInfo), u32> {
-        let b = self.mem.read_vec(at, 40).map_err(|_| BAD_POINTER)?;
-        let d = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().expect("4"));
-        let q = |i: usize| u64::from_le_bytes(b[i..i + 8].try_into().expect("8"));
-        if d(0) != 40 {
+        let m = self.mem.read_pod(GuestPtr::<abi::MenuInfo>::new(at)).map_err(|_| BAD_POINTER)?;
+        if m.cb_size != abi::MenuInfo::SIZE as u32 {
             return Err(INVALID_PARAMETER);
         }
-        Ok((d(4), MenuInfo { style: d(8), max_height: d(12), background: q(16), help: d(24), data: q(32) }))
+        let info = MenuInfo {
+            style: m.style,
+            max_height: m.cy_max,
+            background: m.hbr_back,
+            help: m.context_help_id,
+            data: m.menu_data,
+        };
+        Ok((m.mask, info))
     }
 
     /// A top-level window's menu bar and its rectangle in window
@@ -389,24 +395,27 @@ impl<H: Host> Runtime<H> {
             sel::INFO_GET => {
                 let (mask, _) = self.read_menu_info(a[2])?;
                 let i = lock(&self.windows).menus.info(h)?;
-                let mut b = self.mem.read_vec(a[2], 40).map_err(|_| BAD_POINTER)?;
+                // The caller's 40 bytes again, the fields the mask names
+                // replaced, all written back.
+                let at = GuestPtr::<abi::MenuInfo>::new(a[2]);
+                let mut m = self.mem.read_pod(at).map_err(|_| BAD_POINTER)?;
                 use nt_layer::menus::mim;
                 if mask & mim::STYLE != 0 {
-                    b[8..12].copy_from_slice(&i.style.to_le_bytes());
+                    m.style = i.style;
                 }
                 if mask & mim::MAXHEIGHT != 0 {
-                    b[12..16].copy_from_slice(&i.max_height.to_le_bytes());
+                    m.cy_max = i.max_height;
                 }
                 if mask & mim::BACKGROUND != 0 {
-                    b[16..24].copy_from_slice(&i.background.to_le_bytes());
+                    m.hbr_back = i.background;
                 }
                 if mask & mim::HELPID != 0 {
-                    b[24..28].copy_from_slice(&i.help.to_le_bytes());
+                    m.context_help_id = i.help;
                 }
                 if mask & mim::MENUDATA != 0 {
-                    b[32..40].copy_from_slice(&i.data.to_le_bytes());
+                    m.menu_data = i.data;
                 }
-                self.mem.write(a[2], &b).map_err(|_| BAD_POINTER)?;
+                self.mem.write_pod(at, &m).map_err(|_| BAD_POINTER)?;
                 Ok(1)
             }
             sel::INFO_SET => {
@@ -521,8 +530,9 @@ impl<H: Host> Runtime<H> {
     /// window that is not a menu window answers OBJID_CLIENT with
     /// ERROR_INVALID_MENU_HANDLE (menu-barinfo-client).
     fn bar_info(&self, hwnd: u64, object: u32, item: u32, out: u64) -> R {
-        let size = self.mem.read_u32(out).map_err(|_| BAD_POINTER)?;
-        if size != 48 {
+        let out = GuestPtr::<MenuBarInfo>::new(out);
+        let size = self.mem.read_pod(field!(out, MenuBarInfo.cb_size)).map_err(|_| BAD_POINTER)?;
+        if size != MenuBarInfo::SIZE as u32 {
             return Err(INVALID_PARAMETER);
         }
         match object {
@@ -541,11 +551,9 @@ impl<H: Host> Runtime<H> {
             let Some(&(l, rr)) = spans.get(item as usize - 1) else { return Ok(0) };
             r = Rect::new(r.left + l, r.top, (r.left + rr).min(r.right), r.bottom);
         }
-        let mut b = [0u8; 48];
-        b[..4].copy_from_slice(&48u32.to_le_bytes());
-        b[4..20].copy_from_slice(&r.to_bytes());
-        b[24..32].copy_from_slice(&menu.to_le_bytes());
-        self.mem.write(out, &b).map_err(|_| BAD_POINTER)?;
+        let bar = abi::Rect { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+        let info = MenuBarInfo { cb_size: MenuBarInfo::SIZE as u32, bar, menu, ..MenuBarInfo::default() };
+        self.mem.write_pod(out, &info).map_err(|_| BAD_POINTER)?;
         Ok(1)
     }
 }
