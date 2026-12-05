@@ -505,6 +505,8 @@ pod!(
     nt_types::abi::NewTextMetricExW,
     // The message box's font (the step 7 audit's §A unit 6).
     nt_types::abi::NonClientMetricsW,
+    // An icon resource's DIB header (comctl32 `image_of`).
+    nt_types::abi::BitmapInfoHeader,
     // uxtheme's buffered painting (the step 7 audit's §A units 1 and 13).
     nt_types::abi::BpPaintParams,
     nt_types::abi::BpAnimationParams,

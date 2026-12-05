@@ -1240,3 +1240,44 @@ mod tooltip_timing {
         assert_eq!((t.width(), t.height()), (100, 13));
     }
 }
+
+mod icon_directories {
+    use crate::icons::*;
+
+    #[test]
+    fn a_header_is_three_words() {
+        let h = DirHeader::parse(&[0, 0, 1, 0, 3, 0]).unwrap();
+        assert_eq!((h.reserved, h.ty, h.count), (0, DirHeader::ICON, 3));
+        assert_eq!(DirHeader::parse(&[0, 0, 2, 0, 1]), None);
+    }
+
+    #[test]
+    fn a_group_entry_is_an_icon_or_a_cursor() {
+        // 48 by 0 (256), 16 colours, 1 plane, 32 bits, 0x2E8 bytes, id 7.
+        let b = [48, 0, 16, 0, 1, 0, 32, 0, 0xE8, 2, 0, 0, 7, 0];
+        let e = GroupEntry::parse(&b).unwrap();
+        assert_eq!(e.icon_size(), (48, 256));
+        assert_eq!({ e.bit_count }, 32);
+        assert_eq!({ e.bytes_in_res }, 0x2E8);
+        assert_eq!({ e.id }, 7);
+        // A cursor's words: 32 by 64 (both masks), so 32 by 32.
+        let c = GroupEntry::parse(&[32, 0, 64, 0, 1, 0, 1, 0, 0, 1, 0, 0, 2, 0]).unwrap();
+        assert_eq!(c.cursor_size(), (32, 32));
+        assert_eq!(GroupEntry::parse(&b[..13]), None);
+    }
+
+    #[test]
+    fn a_file_entry_spans_its_image_inside_the_file() {
+        // 16 by 16, 0x28 bytes at 22.
+        let b = [16, 16, 0, 0, 1, 0, 32, 0, 0x28, 0, 0, 0, 22, 0, 0, 0];
+        let e = FileEntry::parse(&b).unwrap();
+        assert_eq!(e.size(), (16, 16));
+        assert_eq!(e.span(62), Some((22, 0x28)));
+        assert_eq!(e.span(61), None);
+        let short = FileEntry { bytes_in_res: 7, ..e };
+        assert_eq!(short.span(1000), None);
+        let far = FileEntry { image_offset: u32::MAX, bytes_in_res: u32::MAX, ..e };
+        assert_eq!(far.span(u64::from(u32::MAX)), None);
+        assert_eq!(FileEntry::parse(&b[..15]), None);
+    }
+}

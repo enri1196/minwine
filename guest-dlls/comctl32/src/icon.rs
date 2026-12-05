@@ -9,8 +9,10 @@
 //! (D441).
 
 use crate::imports::{self as im, HeapBlock};
-use controls::icons::{self, Image};
-use guest_common::ptr;
+use controls::icons::{self, DirHeader, FileEntry, GroupEntry, Image};
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr};
+use nt_types::abi::BitmapInfoHeader;
 
 const E_INVALIDARG: u32 = 0x8007_0057;
 const IMAGE_ICON: u32 = 1;
@@ -36,7 +38,8 @@ fn hresult_from_last_error() -> u32 {
 /// for a PNG image (always decoded to 32 bpp with alpha, D441).
 fn image_of(bits: u64, size: u64, w: u32, h: u32) -> Image {
     let png = size >= 8 && ptr::read_u32(bits) == 0x474E_5089;
-    let depth = if !png && size >= 16 { ptr::read_u16(bits + 14) } else { 32 };
+    let header = GuestPtr::<BitmapInfoHeader>::new(bits);
+    let depth = if !png && size >= 16 { field!(header, BitmapInfoHeader.bit_count).read() } else { 32 };
     Image { w, h, bits: depth, missing: false }
 }
 
@@ -55,18 +58,24 @@ fn from_module(module: u64, name: u64, cx: i32, cy: i32) -> u64 {
     }
     let dir = im::LockResource(im::LoadResource(module, res));
     let len = u64::from(im::SizeofResource(module, res));
-    if dir == 0 || len < 6 || ptr::read_u16(dir + 2) != 1 {
+    // The group directory, parsed from copies of its header and entries
+    // (D688 rule 12), each within the resource's `len` bytes.
+    let header = GuestPtr::<[u8; size_of::<DirHeader>()]>::new(dir);
+    let head = (dir != 0 && len >= size_of::<DirHeader>() as u64)
+        .then(|| DirHeader::parse(&header.read()))
+        .flatten()
+        .filter(|h| h.ty == DirHeader::ICON);
+    let Some(head) = head else {
         ptr::set_last_error(ERROR_INVALID_DATA);
         return 0;
-    }
-    let n = u64::from(ptr::read_u16(dir + 4)).min((len - 6) / 14) as usize;
-    // GRPICONDIRENTRY: width, height, colours, reserved, planes, bit
-    // count, bytes, id (14 bytes).
-    let image_res =
-        |i: usize| im::FindResourceW(module, u64::from(ptr::read_u16(dir + 6 + 14 * i as u64 + 12)), RT_ICON);
+    };
+    let room = (len - size_of::<DirHeader>() as u64) / size_of::<GroupEntry>() as u64;
+    let n = u64::from(head.count).min(room) as usize;
+    let entries = header.add(1).cast::<[u8; size_of::<GroupEntry>()]>();
+    let entry = |i: usize| GroupEntry::parse(&entries.add(i).read()).unwrap_or_default();
+    let image_res = |i: usize| im::FindResourceW(module, u64::from(entry(i).id), RT_ICON);
     let image = |i: usize| {
-        let e = dir + 6 + 14 * i as u64;
-        let (w, h) = (icons::dir_size(ptr::read_u8(e)), icons::dir_size(ptr::read_u8(e + 1)));
+        let (w, h) = entry(i).icon_size();
         let r = image_res(i);
         if r == 0 {
             return MISSING;
@@ -121,19 +130,21 @@ fn from_file(name: u64, cx: i32, cy: i32) -> u64 {
 /// An ICONDIR in memory: ICONDIRENTRY is width, height, colours,
 /// reserved, planes, bit count, bytes, offset (16 bytes).
 fn from_ico(buf: u64, size: u64, cx: i32, cy: i32) -> u64 {
-    if ptr::read_u16(buf) != 0 || ptr::read_u16(buf + 2) != 1 {
+    // The file's directory, parsed from copies of its header and entries
+    // (D688 rule 12); the caller read at least the header's 6 bytes.
+    let header = GuestPtr::<[u8; size_of::<DirHeader>()]>::new(buf);
+    let head = DirHeader::parse(&header.read()).filter(|h| h.reserved == 0 && h.ty == DirHeader::ICON);
+    let Some(head) = head else {
         ptr::set_last_error(ERROR_INVALID_DATA);
         return 0;
-    }
-    let n = u64::from(ptr::read_u16(buf + 4)).min((size - 6) / 16) as usize;
-    let span = |i: usize| {
-        let e = buf + 6 + 16 * i as u64;
-        let (len, off) = (u64::from(ptr::read_u32(e + 8)), u64::from(ptr::read_u32(e + 12)));
-        (off.checked_add(len).is_some_and(|end| end <= size) && len >= 8).then_some((off, len))
     };
+    let room = (size - size_of::<DirHeader>() as u64) / size_of::<FileEntry>() as u64;
+    let n = u64::from(head.count).min(room) as usize;
+    let entries = header.add(1).cast::<[u8; size_of::<FileEntry>()]>();
+    let entry = |i: usize| FileEntry::parse(&entries.add(i).read()).unwrap_or_default();
+    let span = |i: usize| entry(i).span(size);
     let image = |i: usize| {
-        let e = buf + 6 + 16 * i as u64;
-        let (w, h) = (icons::dir_size(ptr::read_u8(e)), icons::dir_size(ptr::read_u8(e + 1)));
+        let (w, h) = entry(i).size();
         match span(i) {
             Some((off, len)) => image_of(buf + off, len, w, h),
             None => MISSING,
