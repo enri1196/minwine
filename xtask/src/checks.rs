@@ -55,6 +55,11 @@ fn source_findings(root: &Path, rules: &[SourceRule], list_warnings: bool) -> Ve
                 warnings.push((rel, finding));
             }
         }
+        for rel in rule.warn_in {
+            if !warnings.iter().any(|(w, _)| w == rel) {
+                errs.push(format!("{rel}: no `{}` finding left; remove it from the rule's warn list", rule.name));
+            }
+        }
         if list_warnings {
             warnings.iter().for_each(|(_, w)| eprintln!("warning: {w}"));
         } else if !warnings.is_empty() {
@@ -82,6 +87,10 @@ struct SourceRule {
     /// Files where a finding is an error although the rule warns elsewhere
     /// (D688 rule 13: a rule becomes an error file by file).
     deny_in: &'static [&'static str],
+    /// Files where a finding only warns although the rule denies elsewhere:
+    /// the files a later unit still has to migrate. Each must still have a
+    /// finding, so the list only shrinks.
+    warn_in: &'static [&'static str],
     /// The finding on a line of code (comments stripped), if any.
     check: fn(rel: &str, code: &str) -> Option<String>,
 }
@@ -89,7 +98,7 @@ struct SourceRule {
 impl SourceRule {
     /// Whether a finding in `rel` is an error.
     fn denies(&self, rel: &str) -> bool {
-        self.deny || self.deny_in.contains(&rel)
+        (self.deny && !self.warn_in.contains(&rel)) || self.deny_in.contains(&rel)
     }
 
     /// Each finding, with the file it is in.
@@ -116,9 +125,15 @@ impl SourceRule {
 
 /// D682's source rules, in the order of the plan's steps, then D688's.
 const SOURCE_RULES: [SourceRule; 3] = [
-    SourceRule { name: "path-outside-crate", deny: true, deny_in: &[], check: path_outside_crate },
-    SourceRule { name: "raw-allocation", deny: true, deny_in: &[], check: raw_allocation },
-    SourceRule { name: "computed-address", deny: false, deny_in: &COMPUTED_ADDRESS_DENIED, check: computed_address },
+    SourceRule { name: "path-outside-crate", deny: true, deny_in: &[], warn_in: &[], check: path_outside_crate },
+    SourceRule { name: "raw-allocation", deny: true, deny_in: &[], warn_in: &[], check: raw_allocation },
+    SourceRule {
+        name: "computed-address",
+        deny: true,
+        deny_in: &[],
+        warn_in: &COMPUTED_ADDRESS_WARNED,
+        check: computed_address,
+    },
 ];
 
 /// D682 item 5: a `#[path]` that leaves its own crate shares source by
@@ -200,593 +215,42 @@ fn raw_allocation(rel: &str, code: &str) -> Option<String> {
     None
 }
 
-/// D688 rule 13: the files where a computed-address access is an error. A
-/// file joins when its area's unit removes its last one.
-const COMPUTED_ADDRESS_DENIED: [&str; 402] = [
-    // Unit U1: the public `lconv` through `GuestPtr<Lconv>`.
-    "guest-dlls/guest-common/src/locale.rs",
-    // §D unit 1: ntdll strings and conversions through `GuestPtr`/`GuestSlice`.
-    "guest-dlls/ntdll/src/convert.rs",
-    "guest-dlls/ntdll/src/message.rs",
-    "guest-dlls/ntdll/src/misc.rs",
-    "guest-dlls/ntdll/src/path.rs",
-    "guest-dlls/ntdll/src/strings.rs",
-    // §D unit 2 with §G unit 1: the PE headers through `pe_core::image`'s view.
-    "crates/crt/src/cxxeh/mod.rs",
-    "crates/pe-core/src/image.rs",
-    "crates/pe-core/src/resource_file.rs",
-    // §D unit 4 (D689): the activation-context and thread-creation structs.
-    "crates/nt-types/src/abi/actctx.rs",
-    "crates/nt-types/src/abi/actctx/tests.rs",
-    // §D unit 5: ntdll's small ABI (TLS bitmaps, version, CONTEXT_EX,
-    // SLIST_HEADER, the UI-language blocks, the delay-load name and MBI).
-    "crates/nt-types/src/abi/registry.rs",
-    "crates/nt-types/src/abi/rtl.rs",
-    "guest-dlls/ntdll/src/delayload.rs",
-    "guest-dlls/ntdll/src/slist.rs",
-    "guest-dlls/ntdll/src/uilang.rs",
-    // §D unit 6: the CRTs' lock tables of `CriticalSectionStorage`.
-    "guest-dlls/msvcp140/src/lock.rs",
-    "guest-dlls/msvcrt/src/lock.rs",
-    // §D unit 7: the exception records, dispatcher context, extended
-    // context and the `CONTEXT` on `nt_types::abi`'s structs.
-    "crates/nt-types/src/abi/except.rs",
-    "guest-dlls/ntdll/src/stubs.rs",
-    "guest-dlls/ntdll/src/xstate.rs",
-    // §D unit 8: the dynamic function tables on `DynamicFunctionTable`.
-    "guest-dlls/ntdll/src/functable.rs",
-    // §D unit 9 (D690): C++ EH on `ExceptionRecord`, `DispatcherContext`
-    // and `crt::abi`'s thread block, consolidation parameters, catch
-    // record and `StdExceptionData`.
-    "crates/crt/src/abi.rs",
-    "crates/crt/src/cxxeh/chain.rs",
-    "guest-dlls/vcruntime140/src/state.rs",
-    "guest-dlls/vcruntime140/src/std.rs",
-    "guest-dlls/vcruntime140/src/throw.rs",
-    "guest-dlls/vcruntime140_1/src/lib.rs",
-    // §D unit 10 (D691): the thread pool and timer queues on `TpObject`
-    // and their private structs, kernelbase's wrappers included.
-    "guest-dlls/guest-common/src/pool.rs",
-    "guest-dlls/kernelbase/src/pool.rs",
-    "guest-dlls/ntdll/src/pool.rs",
-    "guest-dlls/ntdll/src/tqueue.rs",
-    // §D unit 11: the FLS arrays on `FlsArray`.
-    "guest-dlls/ntdll/src/fls.rs",
-    // §C unit 2: the named-pipe control buffers, and `OVERLAPPED` in
-    // kernelbase's directory notifications.
-    "crates/nt-types/src/abi/file.rs",
-    "guest-dlls/kernelbase/src/notify.rs",
-    // §C unit 4: the `COPYFILE2_MESSAGE` arms.
-    "guest-dlls/kernelbase/src/copy.rs",
-    // §C unit 8 with §H unit 9: the registry information classes and
-    // `KEY_VALUE_ENTRY`, written by nt-layer through their structs.
-    "crates/nt-layer/src/registry/calls.rs",
-    "crates/nt-layer/src/registry/info.rs",
-    // §C unit 11: kernel32's resource-update key names and data copied in
-    // through `GuestSlice`.
-    "guest-dlls/kernel32/src/resupdate.rs",
-    // §E unit E4: ucrtbase's per-thread block through `GuestPtr<Ptd>`.
-    "guest-dlls/ucrtbase/src/errno.rs",
-    "guest-dlls/ucrtbase/src/invalid.rs",
-    "guest-dlls/ucrtbase/src/utility.rs",
-    // §E unit E5: msvcrt's per-thread block through `GuestPtr<Ptd>`, and
-    // `_beginthreadex`'s `ThreadStart`.
-    "guest-dlls/msvcrt/src/errno.rs",
-    "guest-dlls/msvcrt/src/locale.rs",
-    "guest-dlls/msvcrt/src/utility.rs",
-    // §E unit E6: msvcrt's descriptor table through `GuestPtr<FdEntry>`.
-    "guest-dlls/msvcrt/src/lowio.rs",
-    // §E unit E7: ucrtbase's `_beginthread` block (`ThreadStart`), `fenv_t`
-    // (`FEnv`) and the inherited `STARTUPINFOW` (`StartupInfoW`).
-    "guest-dlls/ucrtbase/src/fp_control.rs",
-    "guest-dlls/ucrtbase/src/lowio.rs",
-    "guest-dlls/ucrtbase/src/thread.rs",
-    // §E unit E8: msvcp140's STL classes (`layout.rs`'s structs, the
-    // vftable slot enums read through `vfn`).
-    "guest-dlls/msvcp140/src/except.rs",
-    "guest-dlls/msvcp140/src/fiopen.rs",
-    "guest-dlls/msvcp140/src/ios.rs",
-    "guest-dlls/msvcp140/src/istream.rs",
-    "guest-dlls/msvcp140/src/layout.rs",
-    "guest-dlls/msvcp140/src/locale.rs",
-    "guest-dlls/msvcp140/src/ostream.rs",
-    "guest-dlls/msvcp140/src/ptr.rs",
-    "guest-dlls/msvcp140/src/stdstream.rs",
-    "guest-dlls/msvcp140/src/streambuf.rs",
-    "guest-dlls/msvcp140/src/thread.rs",
-    // §E unit E9: ucrtbase's element strides through `GuestPtr::add`/`GuestSlice`.
-    "guest-dlls/ucrtbase/src/conio.rs",
-    "guest-dlls/ucrtbase/src/convert.rs",
-    "guest-dlls/ucrtbase/src/files.rs",
-    "guest-dlls/ucrtbase/src/fsops.rs",
-    "guest-dlls/ucrtbase/src/locale.rs",
-    "guest-dlls/ucrtbase/src/math/primitive_exports.rs",
-    "guest-dlls/ucrtbase/src/printf.rs",
-    "guest-dlls/ucrtbase/src/process.rs",
-    "guest-dlls/ucrtbase/src/scanf.rs",
-    "guest-dlls/ucrtbase/src/secure.rs",
-    "guest-dlls/ucrtbase/src/startup.rs",
-    "guest-dlls/ucrtbase/src/stdio.rs",
-    "guest-dlls/ucrtbase/src/string.rs",
-    "guest-dlls/ucrtbase/src/time.rs",
-    // §E unit E9: msvcrt's element strides through `GuestPtr::add`/`GuestSlice`.
-    "guest-dlls/msvcrt/src/exit.rs",
-    "guest-dlls/msvcrt/src/files.rs",
-    "guest-dlls/msvcrt/src/printf.rs",
-    "guest-dlls/msvcrt/src/startup.rs",
-    "guest-dlls/msvcrt/src/stdio.rs",
-    "guest-dlls/msvcrt/src/string.rs",
-    "guest-dlls/msvcrt/src/time.rs",
-    // §B unit 1: oleaut32's SAFEARRAY, VARIANT and BSTR typed (D693).
-    "guest-dlls/oleaut32/src/bstr.rs",
-    "guest-dlls/oleaut32/src/safearray.rs",
-    "guest-dlls/oleaut32/src/variant.rs",
-    // §B unit 2: ole32's STGMEDIUM, MSG and COM methods by name (D693).
-    "guest-dlls/ole32/src/dragdrop.rs",
-    "guest-dlls/ole32/src/lib.rs",
-    // §B unit 3: combase's PROPVARIANT, CLIPDATA and VERSIONEDSTREAM typed.
-    "guest-dlls/combase/src/propvariant.rs",
-    // §B unit 4: combase's thread state and call records typed.
-    "guest-dlls/combase/src/activate.rs",
-    "guest-dlls/combase/src/apt.rs",
-    // §B unit 5: combase's error objects, streams, proxy managers and free-threaded
-    // marshaler typed; COM methods by name (D693).
-    "guest-dlls/combase/src/errorinfo.rs",
-    "guest-dlls/combase/src/marshal.rs",
-    "guest-dlls/combase/src/stream.rs",
-    // §B unit 6: comctl32's control block head, CREATESTRUCTW, RECT, NMHDR,
-    // NMMOUSE, NMCUSTOMDRAW, TTTOOLINFOW and MSG typed.
-    "guest-dlls/comctl32/src/ctl.rs",
-    // §B unit 7: comctl32's subclass header, entries and frames typed.
-    "guest-dlls/comctl32/src/subclass.rs",
-    // §B unit 8: comctl32's tooltip block, tools, NMTTDISPINFOA/W,
-    // TTHITTESTINFOW and TTGETTITLE typed.
-    "guest-dlls/comctl32/src/tooltip.rs",
-    // §B unit 9: comctl32's status bar block, parts and DRAWITEMSTRUCT
-    // typed.
-    "guest-dlls/comctl32/src/status.rs",
-    // §B unit 11: comctl32's toolbar block, buttons, TBBUTTON(INFO), the
-    // NMTB* notifications, TBINSERTMARK and TBMETRICS typed.
-    "guest-dlls/comctl32/src/toolbar.rs",
-    // §B unit 12: comctl32's rebar block, bands, REBARBANDINFOW,
-    // REBARINFO, NMREBAR(CHEVRON) and RBHITTESTINFO typed.
-    "guest-dlls/comctl32/src/rebar.rs",
-    // §B unit 14: comctl32's image list block and IMAGEINFO typed.
-    "guest-dlls/comctl32/src/imagelist.rs",
-    // §A unit 1: user32's RECT helpers and uxtheme's RECT and BP_* structs
-    // typed.
-    "guest-dlls/user32/src/rect.rs",
-    "guest-dlls/uxtheme/src/lib.rs",
-    // §A unit 2: user32's window structures typed (WNDCLASSEXW, WINDOWPOS,
-    // TRACKMOUSEEVENT, MSG, ...).
-    "guest-dlls/user32/src/controls.rs",
-    "guest-dlls/user32/src/menu.rs",
-    "guest-dlls/user32/src/mouse.rs",
-    // §A unit 3: user32's control structures typed (SCROLLINFO,
-    // SCROLLBARINFO, ACCEL, ...).
-    "guest-dlls/user32/src/scroll.rs",
-    "guest-dlls/user32/src/accel.rs",
-    // §A unit 5: user32's edit state block, text, undo store and tab stops
-    // typed.
-    "guest-dlls/user32/src/edit.rs",
-    // §A unit 6: user32's DrawText scratch, clipboard conversions and IME
-    // path typed.
-    "guest-dlls/user32/src/draw.rs",
-    "guest-dlls/user32/src/clipboard.rs",
-    "guest-dlls/user32/src/keyboard.rs",
-    // §A unit 7: user32's hook forward block typed (`HookForward`).
-    "guest-dlls/user32/src/hooks.rs",
-    // §A unit 8 with §I unit 5 (D694): the window bridge's envelope,
-    // property entries and window lists typed on both sides; user32's
-    // HDWP and SetWindowPos arguments (unit 7) in geometry.rs.
-    "crates/nt-abi/src/window.rs",
-    "guest-dlls/user32/src/focus.rs",
-    "guest-dlls/user32/src/geometry.rs",
-    "guest-dlls/user32/src/lib.rs",
-    "guest-dlls/user32/src/props.rs",
-    // §A unit 9: user32's WCHAR and INT program buffers through
-    // `GuestPtr::add`/`GuestSlice` (rawinput.rs and shape.rs had none).
-    "guest-dlls/user32/src/combo.rs",
-    "guest-dlls/user32/src/listbox.rs",
-    "guest-dlls/user32/src/msgbox.rs",
-    "guest-dlls/user32/src/proc.rs",
-    "guest-dlls/user32/src/rawinput.rs",
-    "guest-dlls/user32/src/shape.rs",
-    "guest-dlls/user32/src/state.rs",
-    "guest-dlls/user32/src/text.rs",
-    // §A unit 10 (D695): gdi32's LOGBRUSH, MAT2, LOGFONTW and the font
-    // enumeration records typed (lib.rs had none).
-    "guest-dlls/gdi32/src/dc.rs",
-    "guest-dlls/gdi32/src/font.rs",
-    "guest-dlls/gdi32/src/lib.rs",
-    "guest-dlls/gdi32/src/text.rs",
-    // §A unit 11 with §H unit 3 (D696): the IMM block, its forms and
-    // fonts typed on both sides.
-    "crates/nt-layer/src/imm.rs",
-    "crates/runtime/src/imm.rs",
-    "guest-dlls/imm32/src/lib.rs",
-    // §A unit 12: shell32's DROPFILES, ID list items, shell items and
-    // buffers and shcore's argv block typed (shcore's lib.rs had none).
-    "guest-dlls/shcore/src/argv.rs",
-    "guest-dlls/shcore/src/lib.rs",
-    "guest-dlls/shell32/src/drop.rs",
-    "guest-dlls/shell32/src/idl.rs",
-    "guest-dlls/shell32/src/lib.rs",
-    // §F unit 2 with §H unit 6: DirectInput's structures typed on both
-    // sides, dinput-core's object and factory heads typed (guid.rs, lib.rs
-    // and the two DLLs' lib.rs had none).
-    "crates/nt-layer/src/dinput.rs",
-    "crates/nt-layer/src/dinput/controller_tests.rs",
-    "crates/nt-layer/src/dinput/objects.rs",
-    "crates/nt-layer/src/dinput/props.rs",
-    "crates/nt-layer/src/dinput/tests.rs",
-    "crates/runtime/src/dinput.rs",
-    "crates/runtime/src/dinput_tests.rs",
-    "crates/runtime/src/dispatch/tests/dinput.rs",
-    "guest-dlls/dinput-core/src/base.rs",
-    "guest-dlls/dinput-core/src/device.rs",
-    "guest-dlls/dinput-core/src/di.rs",
-    "guest-dlls/dinput-core/src/factory.rs",
-    "guest-dlls/dinput-core/src/guid.rs",
-    "guest-dlls/dinput-core/src/lib.rs",
-    "guest-dlls/dinput-core/src/obj.rs",
-    "guest-dlls/dinput/src/lib.rs",
-    "guest-dlls/dinput8/src/lib.rs",
-    // §F unit 3 with §H unit 5: XInput's and raw input's structures typed
-    // on both sides (user32's rawinput.rs had none).
-    "crates/nt-layer/src/gamepad.rs",
-    "crates/nt-layer/src/gamepad/tests.rs",
-    "crates/nt-layer/src/rawinput.rs",
-    "crates/nt-layer/src/rawinput_tests.rs",
-    "crates/runtime/src/dispatch/tests/gamepad.rs",
-    "crates/runtime/src/rawinput.rs",
-    "guest-dlls/user32/src/rawinput.rs",
-    "guest-dlls/xinput1_4/src/lib.rs",
-    // §G unit 13: cng's object header typed (bcrypt's hash objects).
-    "guest-dlls/bcrypt/src/hash.rs",
-    // §G unit 14: cng's key objects typed (bcrypt's cipher keys).
-    "guest-dlls/bcrypt/src/key.rs",
-    // §G unit 15: the router's wrapper and forwarder typed in cng.
-    "guest-dlls/bcrypt/src/router.rs",
-    // §C U13(d): bcrypt's element strides through `GuestPtr`/`GuestSlice`
-    // (imports.rs and ptr.rs had none).
-    "guest-dlls/bcrypt/src/asym.rs",
-    "guest-dlls/bcrypt/src/config.rs",
-    "guest-dlls/bcrypt/src/imports.rs",
-    "guest-dlls/bcrypt/src/kdf.rs",
-    "guest-dlls/bcrypt/src/lib.rs",
-    "guest-dlls/bcrypt/src/ptr.rs",
-    // Part 2's §I unit 6: the TEB, PEB, process parameters and
-    // `KUSER_SHARED_DATA`'s static part typed on both sides.
-    "crates/loader/src/process.rs",
-    "crates/loader/src/process/tests.rs",
-    "crates/nt-types/src/abi/process.rs",
-    "crates/runtime/src/ctrl.rs",
-    "crates/runtime/src/ctrl/tests.rs",
-    "crates/runtime/src/process.rs",
-    "crates/runtime/src/process/tests.rs",
-    "guest-dlls/comctl32/src/lib.rs",
-    "guest-dlls/kernelbase/src/actctx.rs",
-    "guest-dlls/kernelbase/src/process.rs",
-    "guest-dlls/kernelbase/src/thread.rs",
-    "guest-dlls/kernelbase/src/tls.rs",
-    "guest-dlls/ntdll/src/actctx.rs",
-    "guest-dlls/ntdll/src/critsec.rs",
-    "guest-dlls/ntdll/src/env.rs",
-    "guest-dlls/ntdll/src/except.rs",
-    "guest-dlls/ntdll/src/heap.rs",
-    "guest-dlls/ntdll/src/lib.rs",
-    "guest-dlls/ntdll/src/sync.rs",
-    "guest-dlls/ntdll/src/thread.rs",
-    "guest-dlls/vcruntime-eh/src/eh.rs",
-    // Part 2's §I unit 7: `PEB_LDR_DATA` and `LDR_DATA_TABLE_ENTRY` typed
-    // on both sides, the loader's slot and the runtime's region with them.
-    "crates/loader/src/ldr.rs",
-    "crates/nt-types/src/abi/ldr.rs",
-    "crates/runtime/src/modules.rs",
-    "crates/runtime/src/modules/tests.rs",
-    "guest-dlls/ntdll/src/image.rs",
-    "guest-dlls/ntdll/src/process.rs",
-    "guest-dlls/ntdll/src/resource.rs",
-    // Part 2's §I unit 8 (D697): the KUSD clock fields as `KSystemTime`
-    // and the counter mapping as `MinwineQpc` (runtime `clock.rs` keeps one,
-    // a test's split `u64` read).
-    "guest-dlls/guest-common/src/fastsync.rs",
-    "guest-dlls/kernelbase/src/time.rs",
-    "guest-dlls/ntdll/src/time.rs",
-    // Part 2's §H unit 8 (in part): `SYSTEM_BASIC_INFORMATION` typed on
-    // both sides.
-    "guest-dlls/kernelbase/src/memory.rs",
-    // Part 2's §G unit 3: `RUNTIME_FUNCTION`, `UNWIND_INFO`'s head and the
-    // scope table read as `nt_types::abi` values (unwind.rs keeps its
-    // epilog's instruction bytes).
-    "crates/rtl/src/except.rs",
-    "crates/rtl/src/except/tests.rs",
-    "crates/rtl/src/unwind/tests.rs",
-    // Part 2's §G unit 5: the FH3 tables read whole as `crt::abi` structs
-    // (throw.rs keeps the name's bytes and the PMD's program reads).
-    "crates/crt/src/cxxeh/fh3.rs",
-    // ucrtbase's aligned-block header through `GuestPtr<Header>`.
-    "guest-dlls/ucrtbase/src/aligned.rs",
-    // Part 2's §H unit 7: the file, directory, volume, pipe, FSCTL and
-    // change-notification classes as `nt_types::abi` structs.
-    "crates/nt-layer/src/dirnotify.rs",
-    "crates/nt-layer/src/files.rs",
-    "crates/nt-layer/src/fsctl.rs",
-    "crates/nt-layer/src/pending.rs",
-    "crates/nt-layer/src/pipes.rs",
-    "crates/nt-layer/src/tests/m9_pipe_quota.rs",
-    "guest-dlls/kernelbase/src/iocp.rs",
-    // Part 2's §H unit 8: the process, thread, object, sync, section and
-    // token classes as `nt_types::abi` structs, one self-relative
-    // `UNICODE_STRING` writer.
-    "crates/nt-layer/src/info.rs",
-    "crates/nt-layer/src/objects.rs",
-    "crates/nt-layer/src/ports.rs",
-    "crates/nt-layer/src/process.rs",
-    "crates/nt-layer/src/sections.rs",
-    "crates/nt-layer/src/threads.rs",
-    "crates/nt-layer/src/tokens.rs",
-    "crates/nt-layer/src/waits.rs",
-    "guest-dlls/kernelbase/src/mapping.rs",
-    // Part 2's §H unit 13: nt-layer's tests read and write
-    // `IO_STATUS_BLOCK`, `OBJECT_ATTRIBUTES`, `UNICODE_STRING`, `CLIENT_ID`
-    // and the information classes through `read_pod`/`write_pod`/`field!`.
-    "crates/nt-layer/src/tests/m9_cng.rs",
-    "crates/nt-layer/src/tests/m9_dirnotify.rs",
-    "crates/nt-layer/src/tests/m9_io.rs",
-    "crates/nt-layer/src/tests/m9_named_pipes.rs",
-    "crates/nt-layer/src/tests/m9_ports.rs",
-    "crates/nt-layer/src/tests/m9_registry.rs",
-    "crates/nt-layer/src/tests/sections.rs",
-    "crates/nt-layer/tests/named_prefix.rs",
-    // Part 2's §I unit 2: nt-abi's string, object-attribute and client-id
-    // reads, the runtime client's scratch and the gateway tests on
-    // `nt_types::abi`.
-    "crates/gateway/src/lib.rs",
-    "crates/gateway/src/tests/requests.rs",
-    "crates/nt-abi/src/lib.rs",
-    "crates/runtime/src/client.rs",
-    "crates/runtime/src/spawn.rs",
-    // Part 2's §I unit 3 (D700): `RawCall`'s `argc` and the fail-closed
-    // stub's displacements from the struct.
-    "crates/loader/src/thunks.rs",
-    "crates/runtime/src/dispatch.rs",
-    // Part 2's §I unit 12: the timer classes, the security descriptor's
-    // and ACL's heads and `MEMORY_BASIC_INFORMATION` in the tests.
-    "crates/nt-abi/src/local.rs",
-    "crates/nt-abi/src/registry.rs",
-    "crates/runtime/src/dispatch/tests/sections.rs",
-    "crates/runtime/src/timers.rs",
-    // Part 2's §H unit 10 (D702): the console record's offsets from
-    // `RecordLayout`, `RecordHeader` and `Slot`.
-    "crates/nt-layer/src/console.rs",
-    "crates/nt-layer/src/console/input.rs",
-    "crates/nt-layer/src/console/output.rs",
-    // Part 2's §H unit 11 (D703): the family arena's offsets from `Arena`
-    // and its entry structs.
-    "crates/nt-layer/src/family.rs",
-    // Part 2's §H unit 12 (D704): the share catalog's, the pipe lock
-    // file's and the hint file's offsets from their structs.
-    "crates/nt-layer/src/locks.rs",
-    "crates/nt-layer/src/named.rs",
-    "crates/nt-layer/src/share.rs",
-    // Part 2's §H unit 4: `WNDCLASSEXW`, `MSG`, `ACCEL` and
-    // `SYSTEM_POWER_STATUS` as `nt_types::abi` structs, kernelbase's
-    // power status too.
-    "crates/nt-layer/src/accels.rs",
-    "crates/nt-layer/src/messages.rs",
-    "crates/nt-layer/src/power.rs",
-    "crates/nt-layer/src/windows.rs",
-    "guest-dlls/kernelbase/src/power.rs",
-    // Part 2's §I unit 4 (D705): the user APC record as `UserApcRecord`.
-    "crates/runtime/src/apc.rs",
-    // Part 2's §I unit 5 (D694): the window bridge record's arms as
-    // `MessageRecord`, `HookStep`, `FocusStep` and `PaintRecord`.
-    "crates/runtime/src/focus.rs",
-    "crates/runtime/src/hooks.rs",
-    "crates/runtime/src/paint.rs",
-    // Part 2's §I unit 15(c): `XFORM` and `LOGPALETTE` as `nt_types::abi`
-    // structs (with `PAINTSTRUCT` in paint.rs).
-    "crates/runtime/src/gdi_dc.rs",
-    // Part 2's §I unit 15(b): `MENUITEMINFOW` (both forms), `MENUINFO` and
-    // `MENUBARINFO` as `nt_types::abi` structs.
-    "crates/runtime/src/menu.rs",
-    // Part 2's §I unit 15(d): `ICONINFO` and `CHANGEFILTERSTRUCT` as
-    // `nt_types::abi` structs (with `KBDLLHOOKSTRUCT` and `MSLLHOOKSTRUCT`
-    // in hooks.rs).
-    "crates/runtime/src/cursor.rs",
-    "crates/runtime/src/shape.rs",
-    // Part 2's §I unit 16 (D694, D706): the geometry answers, the monitor
-    // entry and the scroll state as `nt_types::window` structs.
-    "crates/runtime/src/geometry.rs",
-    "crates/runtime/src/scroll.rs",
-    // Part 2's §I unit 16 (D706): the clipboard's and mouse tracking's
-    // records as `nt_types::window` structs (the caret's, IME event's, GDI
-    // and layered records are in files listed above).
-    "crates/runtime/src/clipboard.rs",
-    "crates/runtime/src/mouse.rs",
-    // Part 2's §I unit 13 (D707): the platform request, its completion and
-    // the callback frame as `nt_types::platform` structs.
-    "crates/nt-abi/src/platform.rs",
-    "crates/runtime/src/platform.rs",
-    // Part 2's §G unit 8: `_FPIEEE_RECORD` as `crt::abi::FpieeeRecord`, and
-    // `TIME_ZONE_INFORMATION` read as `nt_types::abi::TimeZoneInformation`.
-    "crates/crt/src/calendar.rs",
-    "crates/crt/src/math/fpieee.rs",
-    // Part 2's §G unit 10 (D708): the compiled context's records as structs.
-    "crates/manifest/src/blob.rs",
-    "crates/manifest/src/compile.rs",
-    "crates/manifest/src/policy.rs",
-    // Part 2's §G unit 18 (part): PROPVARIANT's size is `nt_types::abi`'s.
-    "crates/com/src/propvariant.rs",
-    // Part 2's §G unit 18: the OBJREF marshal data as parser structs.
-    "crates/com/src/objref.rs",
-    // Part 2's §G unit 19 (part): the theme parameter sizes are `nt_types::abi`'s.
-    "crates/controls/src/theme.rs",
-    // Part 2's §G unit 19: the dialog templates' fixed heads as parser structs.
-    "crates/controls/src/dialog.rs",
-    // Part 2's §G unit 24: `registry/shared` as `SharedHead` and `Slot`.
-    "crates/registry/src/store.rs",
-    // Part 2's §G unit 25: one GUID byte codec, `nt_types::abi::Guid`'s.
-    "crates/com/src/guid.rs",
-    "crates/manifest/src/schema.rs",
-    "crates/platform/src/audio.rs",
-    "crates/shell/src/known.rs",
-    // Part 2's §G unit 20: RECT and LOGFONT on the host through `nt_types::abi`.
-    "crates/display/src/lib.rs",
-    "crates/gdi/src/objects/text.rs",
-    "crates/gdi/src/rect.rs",
-    "crates/text/src/lib.rs",
-    // Part 2's §G unit 21: the host's text metrics, enumeration and glyph records.
-    "crates/text/src/glyph.rs",
-    // Part 2's §G unit 22 (part): NONCLIENTMETRICSW/A on the host.
-    "crates/display/src/metrics.rs",
-    // Part 2's §G unit 22: BITMAPINFOHEADER, BITMAP and DIBSECTION on the host.
-    "crates/gdi/src/dib.rs",
-    "crates/gdi/src/objects.rs",
-    // Part 2's §I unit 17 (part): the PE signature check and the
-    // synthesized module's header page at pe-core's header structs.
-    "crates/pe/src/headers.rs",
-    "crates/runtime/src/launch.rs",
-    // §C U13(a, c): kernelbase's string, NLS, message, environment,
-    // registry and console element strides through `GuestPtr`/`GuestSlice`.
-    "guest-dlls/kernelbase/src/base.rs",
-    "guest-dlls/kernelbase/src/console.rs",
-    "guest-dlls/kernelbase/src/env.rs",
-    "guest-dlls/kernelbase/src/error.rs",
-    "guest-dlls/kernelbase/src/except.rs",
-    "guest-dlls/kernelbase/src/mui.rs",
-    "guest-dlls/kernelbase/src/nls.rs",
-    "guest-dlls/kernelbase/src/registry.rs",
-    "guest-dlls/kernelbase/src/registry_a.rs",
-    "guest-dlls/kernelbase/src/resource.rs",
-    "guest-dlls/kernelbase/src/security.rs",
-    "guest-dlls/kernelbase/src/string.rs",
-    "guest-dlls/kernelbase/src/sync.rs",
-    "guest-dlls/kernelbase/src/uilang.rs",
-    "guest-dlls/kernelbase/src/version.rs",
-    // §C U13(b, c): kernelbase's path, file, module, volume, pipe and
-    // process-creation element strides (ansi.rs, imports.rs, lib.rs and
-    // shlwapi.rs had none).
-    "guest-dlls/kernelbase/src/ansi.rs",
-    "guest-dlls/kernelbase/src/create.rs",
-    "guest-dlls/kernelbase/src/file.rs",
-    "guest-dlls/kernelbase/src/file_version.rs",
-    "guest-dlls/kernelbase/src/fileops.rs",
-    "guest-dlls/kernelbase/src/find.rs",
-    "guest-dlls/kernelbase/src/imports.rs",
-    "guest-dlls/kernelbase/src/lib.rs",
-    "guest-dlls/kernelbase/src/module.rs",
-    "guest-dlls/kernelbase/src/pathcch.rs",
-    "guest-dlls/kernelbase/src/pipe.rs",
-    "guest-dlls/kernelbase/src/shlwapi.rs",
-    "guest-dlls/kernelbase/src/volume.rs",
-    // §C U13 and §A/§B strides: advapi32, combase, comctl32's task dialog,
-    // dwmapi, guest-common, kernel32, user32's dialog templates and uxtheme
-    // through `GuestPtr`/`GuestSlice` (the imports.rs and ptr.rs files,
-    // combase's memory.rs and guest-common's others had none).
-    "guest-dlls/advapi32/src/imports.rs",
-    "guest-dlls/advapi32/src/lib.rs",
-    "guest-dlls/combase/src/base.rs",
-    "guest-dlls/combase/src/call.rs",
-    "guest-dlls/combase/src/guid.rs",
-    "guest-dlls/combase/src/imports.rs",
-    "guest-dlls/combase/src/lib.rs",
-    "guest-dlls/combase/src/memory.rs",
-    "guest-dlls/combase/src/ptr.rs",
-    "guest-dlls/comctl32/src/taskdialog.rs",
-    "guest-dlls/dwmapi/src/imports.rs",
-    "guest-dlls/dwmapi/src/lib.rs",
-    "guest-dlls/guest-common/src/handles.rs",
-    "guest-dlls/guest-common/src/heap.rs",
-    "guest-dlls/guest-common/src/imports.rs",
-    "guest-dlls/guest-common/src/intrinsics.rs",
-    "guest-dlls/guest-common/src/lib.rs",
-    "guest-dlls/guest-common/src/log.rs",
-    "guest-dlls/guest-common/src/math.rs",
-    "guest-dlls/guest-common/src/platform.rs",
-    "guest-dlls/guest-common/src/rt.rs",
-    "guest-dlls/guest-common/src/sync.rs",
-    "guest-dlls/kernel32/src/imports.rs",
-    "guest-dlls/kernel32/src/lib.rs",
-    "guest-dlls/kernel32/src/uilang.rs",
-    "guest-dlls/user32/src/dialog.rs",
-    "guest-dlls/uxtheme/src/imports.rs",
-    // D688 rule 12: icon and cursor directories as `controls::icons` parser
-    // structs over copies (comctl32's and user32's imports.rs and ptr.rs
-    // had none).
-    "crates/controls/src/icons.rs",
-    "guest-dlls/comctl32/src/icon.rs",
-    "guest-dlls/comctl32/src/imports.rs",
-    "guest-dlls/comctl32/src/ptr.rs",
-    "guest-dlls/user32/src/cursor.rs",
-    "guest-dlls/user32/src/imports.rs",
-    "guest-dlls/user32/src/ptr.rs",
-    // §E E9 (rest): ucrtbase's polynomial tables and workspace through
-    // `GuestPtr`, after math_polynomial; ucrtbase has no finding left (the
-    // other files here had none).
-    "guest-dlls/ucrtbase/src/exit.rs",
-    "guest-dlls/ucrtbase/src/heap.rs",
-    "guest-dlls/ucrtbase/src/imports.rs",
-    "guest-dlls/ucrtbase/src/lib.rs",
-    "guest-dlls/ucrtbase/src/math.rs",
-    "guest-dlls/ucrtbase/src/math/abi_exports.rs",
-    "guest-dlls/ucrtbase/src/math/analytic_exports.rs",
-    "guest-dlls/ucrtbase/src/math/bessel_exports.rs",
-    "guest-dlls/ucrtbase/src/math/bessel_order_exports.rs",
-    "guest-dlls/ucrtbase/src/math/os_descriptors.rs",
-    "guest-dlls/ucrtbase/src/math/os_exports.rs",
-    "guest-dlls/ucrtbase/src/math/polynomial_exports.rs",
-    "guest-dlls/ucrtbase/src/ptr.rs",
-    "guest-dlls/ucrtbase/src/signal.rs",
-    // Step 7's test scratch: each scratch region a private `#[repr(C)]` layout
-    // (`field!`, `GuestPtr::add`) in nt-layer's, gateway's and nt-abi's tests.
-    "crates/gateway/src/tests/apc.rs",
-    "crates/gateway/src/tests/transfer.rs",
-    "crates/gateway/src/tests/waits.rs",
-    "crates/nt-abi/src/tests.rs",
-    "crates/nt-layer/src/tests.rs",
-    "crates/nt-layer/src/tests/inherit.rs",
-    "crates/nt-layer/src/tests/m4.rs",
-    "crates/nt-layer/src/tests/m6.rs",
-    "crates/nt-layer/src/tests/m9_async.rs",
-    "crates/nt-layer/src/tests/m9_console.rs",
-    "crates/nt-layer/src/tests/m9_console_alloc.rs",
-    "crates/nt-layer/src/tests/m9_fsctl.rs",
-    "crates/nt-layer/src/tests/m9_pipes.rs",
-    "crates/nt-layer/src/tests/m9_process.rs",
-    "crates/nt-layer/tests/locks_prefix.rs",
-    "crates/nt-layer/tests/share_prefix.rs",
-    // Step 7's test scratch: runtime's tests (dispatch, io, local, bootstrap and
-    // clock's QPC read through `SharedPage::load_u64`).
-    "crates/runtime/src/clock.rs",
-    "crates/runtime/src/dispatch/tests.rs",
-    "crates/runtime/src/dispatch/tests/apc.rs",
-    "crates/runtime/src/dispatch/tests/windows.rs",
-    "crates/runtime/src/io/tests.rs",
-    "crates/runtime/src/local/tests.rs",
-    "crates/runtime/tests/bootstrap.rs",
-    // Step 7: element strides through `GuestPtr::add`/`BuffPtr::add` (runtime's
-    // handle list and KLID, rtl's import tables and names, crt's names and PMD
-    // displacements, the dispFrame slot) and heap-core's over-aligned header.
-    "crates/crt/src/cxxeh/frame.rs",
-    "crates/crt/src/cxxeh/throw.rs",
-    "crates/heap-core/src/lib.rs",
-    "crates/rtl/src/delayload.rs",
-    "crates/rtl/src/heap.rs",
-    "crates/runtime/src/keyboard.rs",
-    "crates/runtime/src/windows.rs",
-    // Step 7, D688 rule 12: rtl's epilog decoder over the `Code` parser and crt's
-    // FH4 `Reader` reading its compressed integers byte by byte through itself.
-    "crates/crt/src/cxxeh/fh4.rs",
-    "crates/rtl/src/unwind.rs",
-    // Part 2's §I 17, D688 rule 12: children's hand-off records (hello, batch,
-    // ack, metadata and section headers, the fixed sections) as parser structs.
-    "crates/runtime/src/children.rs",
-    // Part 2's §I 17, D688 rule 12: identity's version blocks, icon directory
-    // (`controls::icons`) and PNG writer as bounded codecs.
-    "crates/runtime/src/identity.rs",
+/// D688 rule 13: the files where a computed-address access still only warns.
+/// Everywhere else it is an error (step 7's last rule). A file leaves the
+/// list with the unit that removes its last finding; `check-lints` fails on
+/// an entry with none left.
+const COMPUTED_ADDRESS_WARNED: [&str; 25] = [
+    // The audio units (audit §F 1 and 4–9, part 2 §I 14, §J), which wait for
+    // the user's go-ahead to run their cases.
+    "crates/runtime/src/audio_tests.rs",
+    "crates/runtime/src/dispatch/tests/xaudio2.rs",
+    "guest-dlls/mmdevapi/src/activate.rs",
+    "guest-dlls/mmdevapi/src/base.rs",
+    "guest-dlls/mmdevapi/src/client.rs",
+    "guest-dlls/mmdevapi/src/collection.rs",
+    "guest-dlls/mmdevapi/src/dev.rs",
+    "guest-dlls/mmdevapi/src/enumerator.rs",
+    "guest-dlls/mmdevapi/src/factory.rs",
+    "guest-dlls/mmdevapi/src/service.rs",
+    "guest-dlls/mmdevapi/src/sessobj.rs",
+    "guest-dlls/mmdevapi/src/store.rs",
+    "guest-dlls/mmdevapi/src/table.rs",
+    "guest-dlls/winmm/src/com.rs",
+    "guest-dlls/winmm/src/mme.rs",
+    "guest-dlls/winmm/src/sound.rs",
+    "guest-dlls/winmm/src/wave.rs",
+    "guest-dlls/xaudio2_9/src/base.rs",
+    "guest-dlls/xaudio2_9/src/com.rs",
+    "guest-dlls/xaudio2_9/src/effect.rs",
+    "guest-dlls/xaudio2_9/src/engine.rs",
+    "guest-dlls/xaudio2_9/src/lib.rs",
+    "guest-dlls/xaudio2_9/src/voice.rs",
+    // winmm's MMTIME and TIMECAPS: timer functions in an audio DLL, typed with
+    // the winmm unit.
+    "guest-dlls/winmm/src/time.rs",
+    // NMTCKEYDOWN: the SDK packs `flags` at 26 where minwine writes 28 (part 1
+    // §B); typing it is a behaviour fix of its own.
+    "guest-dlls/comctl32/src/tab.rs",
 ];
 
 /// The accessors of D688 rule 13 (guest-common's `ptr.rs`, guest-mem's
@@ -1337,14 +801,35 @@ mod tests {
         put("guest-dlls/user32/src/b.rs", "// read_u32(p + 8)\nread_u32(p);\nwrite_u64(q + 16, 0);\n");
         put("crates/runtime/src/c.rs", "mem.read_u32(p + 8)?;\n");
         let rule = |deny_in: &'static [&'static str]| {
-            [SourceRule { name: "computed-address", deny: false, deny_in, check: computed_address }]
+            [SourceRule { name: "computed-address", deny: false, deny_in, warn_in: &[], check: computed_address }]
         };
         assert!(source_findings(&f.0, &rule(&[]), false).is_empty());
         let errs = source_findings(&f.0, &rule(&["guest-dlls/user32/src/b.rs"]), false);
         assert_eq!(errs.len(), 1, "{errs:?}");
         assert!(errs[0].starts_with("guest-dlls/user32/src/b.rs:3: `write_u64`"), "{errs:?}");
-        assert_eq!(SOURCE_RULES[2].deny_in, &COMPUTED_ADDRESS_DENIED);
-        assert!(SOURCE_RULES[..2].iter().all(|r| r.deny && r.deny_in.is_empty()));
+        assert!(SOURCE_RULES.iter().all(|r| r.deny && r.deny_in.is_empty()));
+        assert_eq!(SOURCE_RULES[2].warn_in, &COMPUTED_ADDRESS_WARNED);
+        assert!(SOURCE_RULES[..2].iter().all(|r| r.warn_in.is_empty()));
+    }
+
+    /// A denying rule only warns in the files of its warn list, and an entry
+    /// with no finding left is an error.
+    #[test]
+    fn denying_rule_warns_in_its_warn_list_only() {
+        let f = Fixture::new("warn-in");
+        let put = |rel: &str, text: &str| util::write(&f.0.join(rel), text).unwrap();
+        put("guest-dlls/winmm/src/a.rs", "read_u32(p + 8);\n");
+        put("guest-dlls/user32/src/b.rs", "write_u64(q + 16, 0);\n");
+        put("guest-dlls/user32/src/c.rs", "read_u32(p);\n");
+        let rule = |warn_in: &'static [&'static str]| {
+            [SourceRule { name: "computed-address", deny: true, deny_in: &[], warn_in, check: computed_address }]
+        };
+        let errs = source_findings(&f.0, &rule(&["guest-dlls/winmm/src/a.rs"]), false);
+        assert_eq!(errs.len(), 1, "{errs:?}");
+        assert!(errs[0].starts_with("guest-dlls/user32/src/b.rs:1: `write_u64`"), "{errs:?}");
+        let errs = source_findings(&f.0, &rule(&["guest-dlls/winmm/src/a.rs", "guest-dlls/user32/src/c.rs"]), false);
+        assert_eq!(errs.len(), 2, "{errs:?}");
+        assert!(errs[1].contains("guest-dlls/user32/src/c.rs: no `computed-address` finding left"), "{errs:?}");
     }
 
     #[test]
