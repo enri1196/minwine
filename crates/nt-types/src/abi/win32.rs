@@ -625,6 +625,44 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 64, no_padding, plain)]
+    /// `SYSTEM_BASIC_INFORMATION` (phnt `ntexapi.h`), the answer to
+    /// `NtQuerySystemInformation(SystemBasicInformation)`. It replaces
+    /// `layout::system_basic_information` (`TIMER_RESOLUTION` 4,
+    /// `PAGE_SIZE` 8, `NUMBER_OF_PHYSICAL_PAGES` 12,
+    /// `LOWEST_PHYSICAL_PAGE_NUMBER` 16, `HIGHEST_PHYSICAL_PAGE_NUMBER` 20,
+    /// `ALLOCATION_GRANULARITY` 24, `MINIMUM_USER_MODE_ADDRESS` 32,
+    /// `MAXIMUM_USER_MODE_ADDRESS` 40, `ACTIVE_PROCESSORS_AFFINITY_MASK` 48,
+    /// `NUMBER_OF_PROCESSORS` 56, size 64); this struct was asserted
+    /// against it before it went. Written whole by nt-layer `info.rs`
+    /// `query_system` (the holes zero); read by kernelbase `memory.rs`
+    /// `memory` and `version.rs` `GetSystemInfo` and
+    /// `GetActiveProcessorCount` (from a 64-byte local).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SystemBasicInformation {
+        /// `ULONG Reserved`.
+        pub reserved: u32 = 0,
+        /// `ULONG TimerResolution`, in 100 ns units.
+        pub timer_resolution: u32 = 4,
+        pub page_size: u32 = 8,
+        pub number_of_physical_pages: u32 = 12,
+        pub lowest_physical_page_number: u32 = 16,
+        pub highest_physical_page_number: u32 = 20,
+        pub allocation_granularity: u32 = 24,
+        /// The hole before `MinimumUserModeAddress`; zero.
+        pub _pad0: u32 = 28,
+        pub minimum_user_mode_address: u64 = 32,
+        pub maximum_user_mode_address: u64 = 40,
+        pub active_processors_affinity_mask: u64 = 48,
+        /// `CCHAR NumberOfProcessors`.
+        pub number_of_processors: u8 = 56,
+        /// The tail padding; zero.
+        pub _pad1: [u8; 7] = 57,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 16, no_padding, plain)]
     /// `SYSTEMTIME` (`minwinbase.h`): eight `WORD`s, the day of the week
     /// third. Today: kernelbase `time.rs` `read_systemtime` and

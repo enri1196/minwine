@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr, VecMemory};
 use nt_abi::{Limits, NtReply, NtRequest};
+use nt_types::abi::SystemBasicInformation;
 use nt_types::file::{access as acc, created, disposition as disp, options as opt};
 use nt_types::layout::object_attributes as oa;
 use nt_types::{Handle, NtStatus, RawCall, Sysno};
@@ -705,11 +706,13 @@ fn system_information() {
     let q = |class, buf, len, rl| RawCall::new(Sysno::NtQuerySystemInformation, &[class, buf, len, rl]);
     assert_eq!(t.call(q(0, BUF, 64, OUT)), NtStatus::SUCCESS);
     assert_eq!(t.m.read_u32(OUT).unwrap(), 64);
-    assert_eq!(t.m.read_u32(BUF + 8).unwrap(), 0x1000, "PageSize");
-    assert_eq!(t.m.read_u32(BUF + 24).unwrap(), 0x1_0000, "AllocationGranularity");
-    assert_eq!(t.m.read_u64(BUF + 32).unwrap(), 0x1_0000, "MinimumUserModeAddress");
-    assert_eq!(t.m.read_u64(BUF + 40).unwrap(), 0x3FFF_FFFF_FFFF, "MaximumUserModeAddress");
-    assert_eq!(t.m.read_vec(BUF + 56, 1).unwrap(), [4], "NumberOfProcessors");
+    let sbi = t.m.read_pod(GuestPtr::<SystemBasicInformation>::new(BUF)).unwrap();
+    assert_eq!(sbi.page_size, 0x1000, "PageSize");
+    assert_eq!(sbi.allocation_granularity, 0x1_0000, "AllocationGranularity");
+    assert_eq!(sbi.minimum_user_mode_address, 0x1_0000, "MinimumUserModeAddress");
+    assert_eq!(sbi.maximum_user_mode_address, 0x3FFF_FFFF_FFFF, "MaximumUserModeAddress");
+    assert_eq!(sbi.number_of_processors, 4, "NumberOfProcessors");
+    assert_eq!((sbi._pad0, sbi._pad1), (0, [0; 7]), "the holes are zero");
     assert_eq!(t.call(q(0, BUF, 63, 0)), NtStatus::INFO_LENGTH_MISMATCH);
     assert_eq!(t.call(q(0, BUF, 0xFFFF_FFFF, 0)), NtStatus::INFO_LENGTH_MISMATCH);
     assert_eq!(t.call(q(0, 0, 64, 0)), NtStatus::ACCESS_VIOLATION);

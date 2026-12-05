@@ -8,9 +8,10 @@
 use core::mem::{offset_of, size_of};
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u32, read_u64, write_u16, write_u32};
-use nt_types::abi::{OsVersionInfoExA, OsVersionInfoExW, SystemInfo, SystemProcessorInformation};
-use nt_types::layout::system_basic_information as sbi;
+use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, write_u16, write_u32};
+use nt_types::abi::{
+    OsVersionInfoExA, OsVersionInfoExW, SystemBasicInformation, SystemInfo, SystemProcessorInformation,
+};
 use rtl::version::Version;
 
 use crate::base::{FALSE, TRUE, err, fail, set_error};
@@ -169,21 +170,20 @@ const PROCESSOR_AMD_X8664: u32 = 8664;
 /// 48 is written (`wReserved` zero), as one store.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetSystemInfo(si: u64) {
-    let mut b = [0u64; 8];
+    let mut b = SystemBasicInformation::default();
     let mut p = SystemProcessorInformation::default();
-    imports::NtQuerySystemInformation(0, addr_of(&mut b), sbi::SIZE as u32, 0);
+    imports::NtQuerySystemInformation(0, addr_of(&mut b), size_of::<SystemBasicInformation>() as u32, 0);
     imports::NtQuerySystemInformation(1, addr_of(&mut p), size_of::<SystemProcessorInformation>() as u32, 0);
-    let a = addr_of(&mut b);
     GuestPtr::<SystemInfo>::new(si).write(SystemInfo {
         processor_architecture: p.processor_architecture,
         reserved: 0,
-        page_size: read_u32(a + sbi::PAGE_SIZE as u64),
-        minimum_application_address: read_u64(a + sbi::MINIMUM_USER_MODE_ADDRESS as u64),
-        maximum_application_address: read_u64(a + sbi::MAXIMUM_USER_MODE_ADDRESS as u64),
-        active_processor_mask: read_u64(a + sbi::ACTIVE_PROCESSORS_AFFINITY_MASK as u64),
-        number_of_processors: ptr::read_u8(a + sbi::NUMBER_OF_PROCESSORS as u64) as u32,
+        page_size: b.page_size,
+        minimum_application_address: b.minimum_user_mode_address,
+        maximum_application_address: b.maximum_user_mode_address,
+        active_processor_mask: b.active_processors_affinity_mask,
+        number_of_processors: b.number_of_processors as u32,
         processor_type: PROCESSOR_AMD_X8664,
-        allocation_granularity: read_u32(a + sbi::ALLOCATION_GRANULARITY as u64),
+        allocation_granularity: b.allocation_granularity,
         processor_level: p.processor_level,
         processor_revision: p.processor_revision,
     });
@@ -301,7 +301,7 @@ pub extern "system" fn GetActiveProcessorCount(group: u32) -> u32 {
         set_error(err::INVALID_PARAMETER);
         return 0;
     }
-    let mut b = [0u64; 8];
-    imports::NtQuerySystemInformation(0, addr_of(&mut b), sbi::SIZE as u32, 0);
-    ptr::read_u8(addr_of(&mut b) + sbi::NUMBER_OF_PROCESSORS as u64) as u32
+    let mut b = SystemBasicInformation::default();
+    imports::NtQuerySystemInformation(0, addr_of(&mut b), size_of::<SystemBasicInformation>() as u32, 0);
+    b.number_of_processors as u32
 }

@@ -375,21 +375,6 @@ pub mod create_process {
     pub const ATTRIBUTE_PSEUDOCONSOLE: u64 = 0x2_0016;
 }
 
-/// `SYSTEM_BASIC_INFORMATION`.
-pub mod system_basic_information {
-    pub const SIZE: usize = 64;
-    pub const TIMER_RESOLUTION: usize = 4;
-    pub const PAGE_SIZE: usize = 8;
-    pub const NUMBER_OF_PHYSICAL_PAGES: usize = 12;
-    pub const LOWEST_PHYSICAL_PAGE_NUMBER: usize = 16;
-    pub const HIGHEST_PHYSICAL_PAGE_NUMBER: usize = 20;
-    pub const ALLOCATION_GRANULARITY: usize = 24;
-    pub const MINIMUM_USER_MODE_ADDRESS: usize = 32;
-    pub const MAXIMUM_USER_MODE_ADDRESS: usize = 40;
-    pub const ACTIVE_PROCESSORS_AFFINITY_MASK: usize = 48;
-    pub const NUMBER_OF_PROCESSORS: usize = 56;
-}
-
 // ------------------------------------------------------------ M7: exceptions
 //
 // The x64 structures of structured exception handling, as `winnt.h` lays

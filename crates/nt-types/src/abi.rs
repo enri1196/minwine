@@ -122,9 +122,9 @@ pub use win32::{
     Copyfile2Message, Copyfile2StreamFinished, Copyfile2StreamStarted, CpInfo, CpInfoExA, CpInfoExW,
     Createfile2ExtendedParameters, DynamicTimeZoneInformation, ExceptionPointers, FileTime, Guid,
     MemoryBasicInformation, MemoryStatus, MemoryStatusEx, OsVersionInfoExA, Overlapped, ProcessInformation,
-    ProcessorNumber, SecurityAttributes, StartupInfoExW, StartupInfoW, SystemInfo, SystemProcessorInformation,
-    SystemTime, ThreadBasicInformation, TimeZoneInformation, Win32FileAttributeData, Win32FindDataW,
-    Win32FindStreamData,
+    ProcessorNumber, SecurityAttributes, StartupInfoExW, StartupInfoW, SystemBasicInformation, SystemInfo,
+    SystemProcessorInformation, SystemTime, ThreadBasicInformation, TimeZoneInformation, Win32FileAttributeData,
+    Win32FindDataW, Win32FindStreamData,
 };
 pub use xinput::{
     XInputBatteryInformation, XInputCapabilities, XInputCapabilitiesEx, XInputGamepad, XInputKeystroke, XInputState,

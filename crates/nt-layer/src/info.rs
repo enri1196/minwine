@@ -2,11 +2,8 @@
 //! classes (plan M3: "minimal"), and from M4 `ProcessCookie` and
 //! `SystemProcessorInformation`.
 
-use nt_types::abi::{Plain, SystemProcessorInformation};
-use nt_types::layout::{
-    ALLOCATION_GRANULARITY, GUEST_END, GUEST_START, PAGE_SIZE, process_basic_information as pbi,
-    system_basic_information as sbi,
-};
+use nt_types::abi::{Plain, SystemBasicInformation, SystemProcessorInformation};
+use nt_types::layout::{ALLOCATION_GRANULARITY, GUEST_END, GUEST_START, PAGE_SIZE, process_basic_information as pbi};
 use nt_types::memory::{
     PROCESS_BASIC_INFORMATION, PROCESS_COOKIE, PROCESSOR_ARCHITECTURE_AMD64, SYSTEM_BASIC_INFORMATION,
     SYSTEM_PROCESSOR_INFORMATION,
@@ -105,23 +102,27 @@ pub(crate) fn query_system(b: &NtLayer, class: u32, length: u32, buffer: u64) ->
         c if c < MAX_SYSTEM_CLASS => return Err(NtStatus::NOT_IMPLEMENTED),
         _ => return Err(NtStatus::INVALID_INFO_CLASS),
     }
-    if length as usize != sbi::SIZE {
+    if length as usize != SystemBasicInformation::SIZE {
         return Err(NtStatus::INFO_LENGTH_MISMATCH);
     }
     if !buffer.is_multiple_of(4) {
         return Err(NtStatus::DATATYPE_MISALIGNMENT);
     }
     let s = &b.system;
-    let mut out = vec![0u8; sbi::SIZE];
-    put(&mut out, sbi::TIMER_RESOLUTION, &TIMER_RESOLUTION.to_le_bytes());
-    put(&mut out, sbi::PAGE_SIZE, &(PAGE_SIZE as u32).to_le_bytes());
-    put(&mut out, sbi::NUMBER_OF_PHYSICAL_PAGES, &s.physical_pages.to_le_bytes());
-    put(&mut out, sbi::LOWEST_PHYSICAL_PAGE_NUMBER, &1u32.to_le_bytes());
-    put(&mut out, sbi::HIGHEST_PHYSICAL_PAGE_NUMBER, &s.physical_pages.to_le_bytes());
-    put(&mut out, sbi::ALLOCATION_GRANULARITY, &(ALLOCATION_GRANULARITY as u32).to_le_bytes());
-    put(&mut out, sbi::MINIMUM_USER_MODE_ADDRESS, &GUEST_START.to_le_bytes());
-    put(&mut out, sbi::MAXIMUM_USER_MODE_ADDRESS, &(GUEST_END - 1).to_le_bytes());
-    put(&mut out, sbi::ACTIVE_PROCESSORS_AFFINITY_MASK, &affinity_mask(s.number_of_processors).to_le_bytes());
-    out[sbi::NUMBER_OF_PROCESSORS] = s.number_of_processors.min(64) as u8;
+    let mut out = vec![0u8; SystemBasicInformation::SIZE];
+    SystemBasicInformation {
+        timer_resolution: TIMER_RESOLUTION,
+        page_size: PAGE_SIZE as u32,
+        number_of_physical_pages: s.physical_pages,
+        lowest_physical_page_number: 1,
+        highest_physical_page_number: s.physical_pages,
+        allocation_granularity: ALLOCATION_GRANULARITY as u32,
+        minimum_user_mode_address: GUEST_START,
+        maximum_user_mode_address: GUEST_END - 1,
+        active_processors_affinity_mask: affinity_mask(s.number_of_processors),
+        number_of_processors: s.number_of_processors.min(64) as u8,
+        ..Default::default()
+    }
+    .write_to(&mut out);
     Ok(out)
 }
