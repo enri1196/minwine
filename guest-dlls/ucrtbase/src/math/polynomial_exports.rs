@@ -7,11 +7,11 @@ impl crt::math::polynomial::Storage for PolynomialWords {
     fn len(&self) -> usize { self.words }
     fn read(&self, index: usize) -> u64 {
         assert!(index < self.words);
-        ptr::read_u64(self.address + 8 * index as u64)
+        ptr::GuestPtr::<u64>::new(self.address).add(index).read()
     }
     fn write(&mut self, index: usize, value: u64) {
         assert!(index < self.words);
-        ptr::write_u64(self.address + 8 * index as u64, value);
+        ptr::GuestPtr::<u64>::new(self.address).add(index).write(value);
     }
 }
 
@@ -22,8 +22,8 @@ fn polynomial(format: Format, bits: u64, table: u64, degree: i32, name: &[u8], s
         return 0;
     }
     let coefficient = |index: usize| {
-        if format == Format::Binary32 { u64::from(ptr::read_u32(table + 4 * index as u64)) }
-        else { ptr::read_u64(table + 8 * index as u64) }
+        if format == Format::Binary32 { u64::from(ptr::GuestPtr::<u32>::new(table).add(index).read()) }
+        else { ptr::GuestPtr::<u64>::new(table).add(index).read() }
     };
     let words = crt::math::polynomial::required_words(format, bits, degree).expect("native polynomial extent");
     let environment = crt::math::Environment::from_mxcsr(intrinsics::mxcsr());

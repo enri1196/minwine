@@ -202,7 +202,7 @@ fn raw_allocation(rel: &str, code: &str) -> Option<String> {
 
 /// D688 rule 13: the files where a computed-address access is an error. A
 /// file joins when its area's unit removes its last one.
-const COMPUTED_ADDRESS_DENIED: [&str; 354] = [
+const COMPUTED_ADDRESS_DENIED: [&str; 368] = [
     // Unit U1: the public `lconv` through `GuestPtr<Lconv>`.
     "guest-dlls/guest-common/src/locale.rs",
     // §D unit 1: ntdll strings and conversions through `GuestPtr`/`GuestSlice`.
@@ -723,6 +723,23 @@ const COMPUTED_ADDRESS_DENIED: [&str; 354] = [
     "guest-dlls/user32/src/cursor.rs",
     "guest-dlls/user32/src/imports.rs",
     "guest-dlls/user32/src/ptr.rs",
+    // §E E9 (rest): ucrtbase's polynomial tables and workspace through
+    // `GuestPtr`, after math_polynomial; ucrtbase has no finding left (the
+    // other files here had none).
+    "guest-dlls/ucrtbase/src/exit.rs",
+    "guest-dlls/ucrtbase/src/heap.rs",
+    "guest-dlls/ucrtbase/src/imports.rs",
+    "guest-dlls/ucrtbase/src/lib.rs",
+    "guest-dlls/ucrtbase/src/math.rs",
+    "guest-dlls/ucrtbase/src/math/abi_exports.rs",
+    "guest-dlls/ucrtbase/src/math/analytic_exports.rs",
+    "guest-dlls/ucrtbase/src/math/bessel_exports.rs",
+    "guest-dlls/ucrtbase/src/math/bessel_order_exports.rs",
+    "guest-dlls/ucrtbase/src/math/os_descriptors.rs",
+    "guest-dlls/ucrtbase/src/math/os_exports.rs",
+    "guest-dlls/ucrtbase/src/math/polynomial_exports.rs",
+    "guest-dlls/ucrtbase/src/ptr.rs",
+    "guest-dlls/ucrtbase/src/signal.rs",
 ];
 
 /// The accessors of D688 rule 13 (guest-common's `ptr.rs`, guest-mem's
