@@ -1121,6 +1121,125 @@ fn menu_info_and_bar_info_keep_their_sdk_bytes() {
     assert_eq!(win(&t, op::MENU, &[mn::BAR_INFO, w, 0xFFFF_FFFD, 0, out]), (0, 87));
 }
 
+/// MENUITEMINFOW keeps its SDK bytes and ranges in both its forms (D688
+/// rule 13: written before it became a struct, at `winuser.h`'s literal
+/// offsets): cbSize 80, and 72 without hbmpItem (whose MIIM_BITMAP is
+/// ignored); any other size is ERROR_INVALID_PARAMETER. InsertMenuItemW
+/// and SetMenuItemInfoW read the fields the mask names; GetMenuItemInfoW
+/// writes only those, a string into dwTypeData (cch - 1 units and a NUL)
+/// with its length in cch, and leaves the rest of the caller's cbSize
+/// bytes, and everything past them, as they were.
+#[test]
+fn menu_item_info_keeps_its_sdk_bytes_in_both_forms() {
+    use nt_layer::menus::miim;
+    use nt_types::window::menu as mn;
+    let t = T::new("window-menu-item-bytes");
+    let (mii, text, out, got) = (t.page + 0x3000, t.page + 0x3100, t.page + 0x3200, t.page + 0x3300);
+    let u32_at = |b: &[u8], i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap());
+    let u64_at = |b: &[u8], i: usize| u64::from_le_bytes(b[i..i + 8].try_into().unwrap());
+    let (menu, _) = win(&t, op::MENU, &[mn::CREATE, 1]);
+    let (sub, _) = win(&t, op::MENU, &[mn::CREATE, 1]);
+    assert!(menu != 0 && sub != 0);
+    t.mem.write(text, &[b'A', 0, b'b', 0, 0, 0]).unwrap();
+    // The caller's record: cbSize, fMask, then (offset, bytes) pairs; the
+    // rest zero, and 16 bytes of 0x77 past cbSize.
+    let put = |size: u32, mask: u32, fields: &[(usize, &[u8])]| {
+        let mut b = vec![0u8; size as usize];
+        b[..4].copy_from_slice(&size.to_le_bytes());
+        b[4..8].copy_from_slice(&mask.to_le_bytes());
+        for (at, v) in fields {
+            b[*at..*at + v.len()].copy_from_slice(v);
+        }
+        b.extend_from_slice(&[0x77; 16]);
+        t.mem.write(mii, &b).unwrap();
+    };
+    // A GetMenuItemInfoW record of 0xAA but cbSize, fMask, dwTypeData and
+    // cch; the bytes after it.
+    let get = |size: u32, mask: u32, item: u64, buffer: u64, cch: u32| {
+        let mut b = vec![0xAAu8; 96];
+        b[..4].copy_from_slice(&size.to_le_bytes());
+        b[4..8].copy_from_slice(&mask.to_le_bytes());
+        b[56..64].copy_from_slice(&buffer.to_le_bytes());
+        b[64..68].copy_from_slice(&cch.to_le_bytes());
+        t.mem.write(out, &b).unwrap();
+        let r = win(&t, op::MENU, &[mn::GET_ITEM, menu, item, 1, out]);
+        (r, t.mem.read_vec(out, 96).unwrap())
+    };
+    // InsertMenuItemW, 80 bytes, every field: a checked string item with a
+    // submenu, checkmark bitmaps, data and hbmpItem.
+    let all80 = miim::FTYPE
+        | miim::STATE
+        | miim::ID
+        | miim::SUBMENU
+        | miim::CHECKMARKS
+        | miim::DATA
+        | miim::STRING
+        | miim::BITMAP;
+    put(
+        80,
+        all80,
+        &[
+            (12, &8u32.to_le_bytes()),
+            (16, &7u32.to_le_bytes()),
+            (24, &sub.to_le_bytes()),
+            (32, &0x11u64.to_le_bytes()),
+            (40, &0x22u64.to_le_bytes()),
+            (48, &0x33u64.to_le_bytes()),
+            (56, &text.to_le_bytes()),
+            (72, &0x44u64.to_le_bytes()),
+        ],
+    );
+    assert_eq!(win(&t, op::MENU, &[mn::INSERT, menu, 0, 1, mii]), (1, 0));
+    let (r, b) = get(80, all80, 0, got, 8);
+    assert_eq!(r, (1, 0));
+    assert_eq!((u32_at(&b, 0), u32_at(&b, 4)), (80, all80), "cbSize and fMask stay");
+    assert_eq!((u32_at(&b, 8), u32_at(&b, 12), u32_at(&b, 16)), (0, 8, 7), "fType, fState, wID");
+    assert_eq!(u64_at(&b, 24), sub, "hSubMenu");
+    assert_eq!((u64_at(&b, 32), u64_at(&b, 40), u64_at(&b, 48)), (0x11, 0x22, 0x33));
+    assert_eq!((u64_at(&b, 56), u32_at(&b, 64)), (got, 2), "dwTypeData stays, cch the length");
+    assert_eq!(u64_at(&b, 72), 0x44, "hbmpItem");
+    assert!(b[20..24].iter().chain(&b[68..72]).chain(&b[80..]).all(|&x| x == 0xAA), "holes and past cbSize");
+    assert_eq!(t.mem.read_vec(got, 6).unwrap(), [b'A', 0, b'b', 0, 0, 0]);
+    // A short buffer: cch - 1 units and a NUL, cch what was copied.
+    t.mem.write(got, &[0xAA; 6]).unwrap();
+    let (_, b) = get(80, miim::STRING, 0, got, 2);
+    assert_eq!(u32_at(&b, 64), 1);
+    assert_eq!(t.mem.read_vec(got, 6).unwrap(), [b'A', 0, 0, 0, 0xAA, 0xAA]);
+    // No buffer: cch the length, nothing else.
+    let (_, b) = get(80, miim::STRING, 0, 0, 0);
+    assert_eq!((u64_at(&b, 56), u32_at(&b, 64)), (0, 2));
+    assert!(b[8..56].iter().chain(&b[68..]).all(|&x| x == 0xAA), "only cch");
+    // Only the fields asked.
+    let (_, b) = get(80, miim::ID | miim::DATA, 0, got, 8);
+    assert_eq!((u32_at(&b, 16), u64_at(&b, 48)), (7, 0x33));
+    assert!(b[8..16].iter().chain(&b[20..48]).chain(&b[68..]).all(|&x| x == 0xAA), "only wID and dwItemData");
+    assert_eq!((u64_at(&b, 56), u32_at(&b, 64)), (got, 8), "dwTypeData and cch as they were");
+    // InsertMenuItemW, 72 bytes: MIIM_BITMAP ignored, the 0x77 past it not
+    // read as hbmpItem.
+    let some72 = miim::ID | miim::DATA | miim::STRING | miim::BITMAP;
+    put(72, some72, &[(16, &9u32.to_le_bytes()), (48, &0x99u64.to_le_bytes()), (56, &text.to_le_bytes())]);
+    assert_eq!(win(&t, op::MENU, &[mn::INSERT, menu, 1, 1, mii]), (1, 0));
+    let (_, b) = get(80, miim::BITMAP | miim::ID, 1, 0, 0);
+    assert_eq!((u32_at(&b, 16), u64_at(&b, 72)), (9, 0), "no hbmpItem from a 72-byte record");
+    // GetMenuItemInfoW, 72 bytes: hbmpItem's bytes and past them untouched.
+    let (r, b) = get(72, some72, 1, got, 8);
+    assert_eq!(r, (1, 0));
+    assert_eq!((u32_at(&b, 16), u64_at(&b, 48), u32_at(&b, 64)), (9, 0x99, 2));
+    assert!(b[72..].iter().all(|&x| x == 0xAA), "nothing past a 72-byte cbSize");
+    // SetMenuItemInfoW in both forms.
+    put(72, miim::ID, &[(16, &10u32.to_le_bytes())]);
+    assert_eq!(win(&t, op::MENU, &[mn::SET_ITEM, menu, 1, 1, mii, 0]), (1, 0));
+    put(80, miim::BITMAP, &[(72, &0x55u64.to_le_bytes())]);
+    assert_eq!(win(&t, op::MENU, &[mn::SET_ITEM, menu, 0, 1, mii, 0]), (1, 0));
+    assert_eq!(u32_at(&get(80, miim::ID, 1, 0, 0).1, 16), 10);
+    assert_eq!(u64_at(&get(80, miim::BITMAP, 0, 0, 0).1, 72), 0x55);
+    // Any other cbSize.
+    put(76, miim::ID, &[]);
+    assert_eq!(win(&t, op::MENU, &[mn::INSERT, menu, 0, 1, mii]), (0, 87));
+    assert_eq!(win(&t, op::MENU, &[mn::SET_ITEM, menu, 0, 1, mii, 0]), (0, 87));
+    assert_eq!(get(76, miim::ID, 0, 0, 0).0, (0, 87));
+}
+
 /// D446's operations: MOUSE REPLAY, and MENU's hit tests POPUP_ITEM_AT,
 /// BAR_ITEM_AT and ITEM_RECT, with bad windows, menus, items and buffers.
 #[test]
