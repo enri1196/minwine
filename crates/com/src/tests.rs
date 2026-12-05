@@ -139,6 +139,19 @@ fn objref_has_windows_shape_and_refuses_other_data() {
     bad[0] = b'X';
     assert_eq!(ObjRef::decode(&bad), None);
     assert_eq!(ObjRef::decode(&[0x67; 68]), None);
+    assert_eq!(objref::form(&b), objref::OBJREF_STANDARD);
+    // The free-threaded marshaler's custom form, as combase wrote it before
+    // the struct: signature, OBJREF_CUSTOM, IID, the class at 24,
+    // cbExtension 0, 8 at 44, the address at 48, then zeros.
+    let c = objref::encode_custom(&guid::IID_IUNKNOWN, &guid::CLSID_FREEMARSHALER, 0x1122_3344_5566_7788);
+    assert_eq!(hex(&c[..24]), "4d454f57040000000000000000000000c000000000000046");
+    assert_eq!(hex(&c[24..40]), "3a03000000000000c000000000000046");
+    assert_eq!(hex(&c[40..56]), "00000000080000008877665544332211");
+    assert_eq!(c[56..], [0; 12]);
+    assert_eq!(objref::form(&c), objref::OBJREF_CUSTOM);
+    assert_eq!(objref::decode_custom(&c), Some((guid::CLSID_FREEMARSHALER, 0x1122_3344_5566_7788)));
+    assert_eq!(objref::decode_custom(&b), None);
+    assert_eq!(ObjRef::decode(&c), None);
     assert!(objref::context_known(3) && !objref::context_known(0x77));
     assert!(objref::flags_known(0) && !objref::flags_known(0x100) && !objref::flags_known(3));
 }
