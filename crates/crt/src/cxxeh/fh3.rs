@@ -1,8 +1,11 @@
 //! FH3 tables (D165): FuncInfo (40 bytes), UnwindMapEntry (8),
-//! TryBlockMapEntry (20), HandlerType (20), IPtoStateMapEntry (8). Every
-//! `p…` field is an RVA of the function's image.
+//! TryBlockMapEntry (20), HandlerType (20), IPtoStateMapEntry (8), as
+//! `crate::abi`'s structs, each read whole once its bytes are checked to lie
+//! in the image (D688 rule 12). Every `p…` field is an RVA of the function's
+//! image.
 
-use super::{Action, Error, Handler, Image, Kind, MAX_ENTRIES, Mem, Result, Tables, TryBlock, read_i32, read_u32};
+use super::{Action, Error, Handler, Image, Kind, MAX_ENTRIES, Mem, Result, Tables, TryBlock, len, read_value};
+use crate::abi::{self, HandlerType, IpToStateMapEntry, TryBlockMapEntry, TypeDescriptor, UnwindMapEntry};
 
 /// EHFlags bits.
 pub const EH_FLAG_EHS: u32 = 1;
@@ -25,29 +28,24 @@ pub struct FuncInfo {
 impl FuncInfo {
     /// The FuncInfo at `rva` of `image`.
     pub fn read<M: Mem + ?Sized>(m: &M, image: Image, rva: u32) -> Result<FuncInfo> {
-        let at = image.at(rva, 40)?;
-        let raw = read_u32(m, at)?;
-        if raw >> 29 != 0 {
+        let at = image.at(rva, len::<abi::FuncInfo>())?;
+        let raw: abi::FuncInfo = read_value(m, at)?;
+        if raw.magic_number >> 29 != 0 {
             return Err(Error::Table("FH3 BBT bits"));
         }
-        let magic = raw & 0x1FFF_FFFF;
+        let magic = raw.magic_number & 0x1FFF_FFFF;
         if !(0x1993_0520..=0x1993_0522).contains(&magic) {
             return Err(Error::Table("FH3 magic"));
         }
-        let max_state = read_i32(m, at + 4)?;
-        let try_count = read_u32(m, at + 12)?;
-        let ip_count = read_u32(m, at + 20)?;
+        let (max_state, try_count, ip_count) = (raw.max_state, raw.n_try_blocks, raw.n_ip_map_entries);
         if !(0..MAX_ENTRIES as i32).contains(&max_state) || try_count > MAX_ENTRIES || ip_count > MAX_ENTRIES {
             return Err(Error::Table("FH3 count"));
         }
-        let map = |off: u64, n: u64, size: u64| -> Result<u64> {
-            let r = read_u32(m, at + off)?;
-            if n == 0 { Ok(0) } else { image.at(r, n * size) }
-        };
-        let unwind_map = map(8, max_state as u64, 8)?;
-        let try_map = map(16, try_count as u64, 20)?;
-        let ip_map = map(24, ip_count as u64, 8)?;
-        let eh_flags = if magic >= 0x1993_0522 { read_u32(m, at + 36)? } else { 0 };
+        let map = |r: u32, n: u64, size: u64| -> Result<u64> { if n == 0 { Ok(0) } else { image.at(r, n * size) } };
+        let unwind_map = map(raw.p_unwind_map, max_state as u64, len::<UnwindMapEntry>())?;
+        let try_map = map(raw.p_try_block_map, try_count as u64, len::<TryBlockMapEntry>())?;
+        let ip_map = map(raw.p_ip_to_state_map, ip_count as u64, len::<IpToStateMapEntry>())?;
+        let eh_flags = if magic >= 0x1993_0522 { raw.eh_flags } else { 0 };
         Ok(FuncInfo { image, magic, max_state, unwind_map, try_count, try_map, ip_count, ip_map, eh_flags })
     }
 
@@ -70,7 +68,8 @@ impl Tables for FuncInfo {
         let mut state = -1;
         let mut last = None;
         for i in 0..self.ip_count as u64 {
-            let ip = read_u32(m, self.ip_map + 8 * i)? as u64;
+            let entry: IpToStateMapEntry = read_value(m, self.ip_map + i * len::<IpToStateMapEntry>())?;
+            let ip = entry.ip as u64;
             if last.is_some_and(|l| ip <= l) {
                 return Err(Error::Table("FH3 IP map not ascending"));
             }
@@ -78,7 +77,7 @@ impl Tables for FuncInfo {
             if ip > rva {
                 break;
             }
-            state = read_i32(m, self.ip_map + 8 * i + 4)?;
+            state = entry.state;
         }
         self.check_state(state)?;
         Ok(state)
@@ -88,12 +87,12 @@ impl Tables for FuncInfo {
         if !(0..self.max_state).contains(&state) {
             return Err(Error::Table("FH3 unwind state out of range"));
         }
-        let at = self.unwind_map + 8 * state as u64;
-        let to = read_i32(m, at)?;
+        let entry: UnwindMapEntry = read_value(m, self.unwind_map + state as u64 * len::<UnwindMapEntry>())?;
+        let to = entry.to_state;
         if !(-1..state).contains(&to) {
             return Err(Error::Table("FH3 toState"));
         }
-        let action = match read_u32(m, at + 4)? {
+        let action = match entry.action {
             0 => Action::None,
             r => Action::Funclet(self.image.code(m, r)?),
         };
@@ -108,13 +107,17 @@ impl Tables for FuncInfo {
         if i >= self.try_count {
             return Err(Error::Table("FH3 try index"));
         }
-        let at = self.try_map + 20 * i as u64;
-        let (low, high, catch_high) = (read_i32(m, at)?, read_i32(m, at + 4)?, read_i32(m, at + 8)?);
-        let handlers = read_u32(m, at + 12)?;
+        let entry: TryBlockMapEntry = read_value(m, self.try_map + i as u64 * len::<TryBlockMapEntry>())?;
+        let (low, high, catch_high) = (entry.try_low, entry.try_high, entry.catch_high);
+        let handlers = entry.n_catches;
         if !(0 <= low && low <= high && high < catch_high && catch_high < self.max_state) || handlers > MAX_ENTRIES {
             return Err(Error::Table("FH3 try block states"));
         }
-        let map = if handlers == 0 { 0 } else { self.image.at(read_u32(m, at + 16)?, 20 * handlers as u64)? };
+        let map = if handlers == 0 {
+            0
+        } else {
+            self.image.at(entry.p_handler_array, handlers as u64 * len::<HandlerType>())?
+        };
         Ok(TryBlock { low, high, catch_high, handlers, map })
     }
 
@@ -122,13 +125,10 @@ impl Tables for FuncInfo {
         if j >= t.handlers {
             return Err(Error::Table("FH3 handler index"));
         }
-        let at = t.map + 20 * j as u64;
-        let adjectives = read_u32(m, at)?;
-        let p_type = read_u32(m, at + 4)?;
-        let disp = read_i32(m, at + 8)?;
-        let funclet = self.image.code(m, read_u32(m, at + 12)?)?;
-        let disp_frame = read_u32(m, at + 16)?;
-        let type_descriptor = if p_type == 0 { 0 } else { self.image.at(p_type, 16)? };
+        let h: HandlerType = read_value(m, t.map + j as u64 * len::<HandlerType>())?;
+        let (adjectives, p_type, disp, disp_frame) = (h.adjectives, h.p_type, h.disp_catch_obj, h.disp_frame);
+        let funclet = self.image.code(m, h.address_of_handler)?;
+        let type_descriptor = if p_type == 0 { 0 } else { self.image.at(p_type, len::<TypeDescriptor>())? };
         let catch_object = if disp != 0 && type_descriptor != 0 { Some(disp) } else { None };
         Ok(Handler { adjectives, type_descriptor, catch_object, funclet, disp_frame, continuation: None })
     }

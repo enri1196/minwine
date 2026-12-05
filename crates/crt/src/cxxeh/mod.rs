@@ -21,6 +21,7 @@ pub mod fh4;
 pub mod frame;
 pub mod throw;
 
+use crate::abi::Decode;
 use pe_core::image::{
     IMAGE_DOS_SIGNATURE, IMAGE_NT_OPTIONAL_HDR64_MAGIC, IMAGE_NT_SIGNATURE, IMAGE_SCN_MEM_EXECUTE, ImageHeaders, Reader,
 };
@@ -88,6 +89,21 @@ pub fn read_u64<M: Mem + ?Sized>(m: &M, addr: u64) -> Result<u64> {
     let mut b = [0u8; 8];
     read_bytes(m, addr, &mut b)?;
     Ok(u64::from_le_bytes(b))
+}
+
+/// The size of `T` as a length in the image: a table's, or a stride.
+pub(crate) const fn len<T>() -> u64 {
+    core::mem::size_of::<T>() as u64
+}
+
+/// Read a table of a fixed layout (`crate::abi`'s EH tables, at most 40
+/// bytes) with one bounded read, and decode it (D688 rule 12).
+pub fn read_value<T: Decode, M: Mem + ?Sized>(m: &M, addr: u64) -> Result<T> {
+    const { assert!(T::SIZE <= 40) };
+    let mut b = [0u8; 40];
+    let b = &mut b[..T::SIZE];
+    read_bytes(m, addr, b)?;
+    T::read_from(b).ok_or(Error::Fault(addr))
 }
 
 /// A loaded PE image: every RVA is checked against `SizeOfImage`, and code

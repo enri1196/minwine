@@ -1,7 +1,12 @@
 //! The ThrowInfo graph (D165), catch matching and the PMD adjustment. The
 //! graph's RVAs are relative to the throwing image (exception parameter 3).
+//! Its tables are `crate::abi`'s structs, each read whole once its bytes are
+//! checked to lie in the image (D688 rule 12).
 
-use super::{Error, Handler, Image, MAX_NAME, Mem, Result, adjective, read_i32, read_u8, read_u32, read_u64};
+use core::mem::{offset_of, size_of};
+
+use super::{Error, Handler, Image, MAX_NAME, Mem, Result, adjective, len, read_i32, read_u8, read_u64, read_value};
+use crate::abi::{self, CatchableTypeArray, ThrowInfo, TypeDescriptor};
 
 /// `ThrowInfo.attributes`.
 pub mod attribute {
@@ -37,13 +42,8 @@ pub struct Thrown {
     pub count: u32,
 }
 
-/// A `PMD`: `{mdisp, pdisp, vdisp}`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Pmd {
-    pub mdisp: i32,
-    pub pdisp: i32,
-    pub vdisp: i32,
-}
+/// A `PMD`: `{mdisp, pdisp, vdisp}` ([`crate::abi::Pmd`]).
+pub use crate::abi::Pmd;
 
 /// One CatchableType.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,21 +65,23 @@ impl Thrown {
         if info < image.base || info - image.base > u32::MAX as u64 {
             return Err(Error::Table("ThrowInfo outside its image"));
         }
-        let at = image.at((info - image.base) as u32, 16)?;
-        let attributes = read_u32(m, at)?;
+        let at = image.at((info - image.base) as u32, len::<ThrowInfo>())?;
+        let ti: ThrowInfo = read_value(m, at)?;
+        let attributes = ti.attributes;
         if attributes & (attribute::PURE | attribute::WINRT) != 0 || attributes & !0x1F != 0 {
             return Err(Error::Table("ThrowInfo attributes (pure, WinRT or unknown)"));
         }
-        let destructor = match read_u32(m, at + 4)? {
+        let destructor = match ti.p_mfn_unwind {
             0 => 0,
             r => image.code(m, r)?,
         };
-        let array = image.at(read_u32(m, at + 12)?, 4)?;
-        let count = read_i32(m, array)?;
+        let array = image.at(ti.p_catchable_type_array, len::<i32>())?;
+        let count = read_i32(m, array + offset_of!(CatchableTypeArray, n_catchable_types) as u64)?;
         if count < 1 || count as u32 > MAX_TYPES {
             return Err(Error::Table("CatchableTypeArray count"));
         }
-        image.at((array - image.base) as u32, 4 + 4 * count as u64)?;
+        let types = offset_of!(CatchableTypeArray, array_of_catchable_types) as u64;
+        image.at((array - image.base) as u32, types + count as u64 * len::<u32>())?;
         Ok(Thrown { object, info, image, attributes, destructor, array, count: count as u32 })
     }
 
@@ -87,15 +89,18 @@ impl Thrown {
         if i >= self.count {
             return Err(Error::Table("catchable type index"));
         }
-        let at = self.image.at(read_u32(m, self.array + 4 + 4 * i as u64)?, 28)?;
-        let properties = read_u32(m, at)?;
+        let types = self.array + offset_of!(CatchableTypeArray, array_of_catchable_types) as u64;
+        let rva: u32 = read_value(m, types + i as u64 * len::<u32>())?;
+        let at = self.image.at(rva, len::<abi::CatchableType>())?;
+        let ct: abi::CatchableType = read_value(m, at)?;
+        let properties = ct.properties;
         if properties & property::WINRT != 0 || properties & !0x1F != 0 {
             return Err(Error::Table("CatchableType properties"));
         }
-        let type_descriptor = self.image.at(read_u32(m, at + 4)?, 16)?;
-        let pmd = Pmd { mdisp: read_i32(m, at + 8)?, pdisp: read_i32(m, at + 12)?, vdisp: read_i32(m, at + 16)? };
-        let size = read_u32(m, at + 20)?;
-        let copy = match read_u32(m, at + 24)? {
+        let type_descriptor = self.image.at(ct.p_type, len::<TypeDescriptor>())?;
+        let pmd = ct.this_displacement;
+        let size = ct.size_or_offset;
+        let copy = match ct.copy_function {
             0 => 0,
             r => self.image.code(m, r)?,
         };
@@ -128,13 +133,15 @@ impl Thrown {
 }
 
 /// Two TypeDescriptors are the same type if they are the same address or
-/// their decorated names (at +16) are equal.
+/// their decorated names (after the [`TypeDescriptor`] head) are equal.
 pub fn same_type<M: Mem + ?Sized>(m: &M, a: u64, b: u64) -> Result<bool> {
     if a == b {
         return Ok(true);
     }
+    let name = size_of::<TypeDescriptor>() as u64;
+    let (a, b) = (a + name, b + name);
     for i in 0..MAX_NAME {
-        let (x, y) = (read_u8(m, a + 16 + i)?, read_u8(m, b + 16 + i)?);
+        let (x, y) = (read_u8(m, a + i)?, read_u8(m, b + i)?);
         if x != y {
             return Ok(false);
         }
