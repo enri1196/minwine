@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-11
 - **Milestone:** M9
-- **Amended by:** D254
+- **Amended by:** D254, D722
 - **Superseded by:** —
 
 **Scope of this decision.** Task 08's first slice: NT timer objects

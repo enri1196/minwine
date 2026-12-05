@@ -19,9 +19,23 @@
 //!   failure (so no guest waiter is left waiting), answers every cancel
 //!   ticket and every poll, and leaks the buffers the kernel may still use.
 //!
-//! The ring starts at the first asynchronous request; `MINWINE_IO_URING=off`
-//! disables it (D257: such requests then fail with `STATUS_NOT_SUPPORTED`,
-//! and the reason is logged once). `MINWINE_IO_URING_HOLD_MS=<n>` keeps each
+//! - **Waitable timers (D722).** The reactor fires the waitable timers and
+//!   the host timer sinks (D253, D254). It keeps one absolute
+//!   `IORING_OP_TIMEOUT` armed per clock (monotonic, realtime), each with a
+//!   generation in its `user_data`. A pass (`fire_due`, then
+//!   `timer_deadlines`, under the NT-layer lock, [`Sink::timer_pass`]) runs
+//!   when the current timeout expires or when a set asked for one
+//!   ([`Reactor::wake_timers`]); after it, a clock whose earliest deadline is
+//!   earlier than its armed timeout is re-armed (cancel, then a new timeout of
+//!   the next generation). A later deadline keeps the armed timeout, whose
+//!   expiry runs a pass that fires nothing and re-arms. Stale and cancelled
+//!   timeout completions are ignored. Timer operations never wait in the
+//!   backlog: the data path's room check keeps their slots.
+//!
+//! The ring starts at the first asynchronous request or timer set;
+//! `MINWINE_IO_URING=off` disables it (D257, D722: such requests and timer
+//! sets then fail with `STATUS_NOT_SUPPORTED`, and the reason is logged
+//! once). `MINWINE_IO_URING_HOLD_MS=<n>` keeps each
 //! data request in the reactor's backlog for `n` ms before the kernel sees
 //! it, a diagnostic that makes a guest's requests stay pending (D262); it
 //! also turns off D392's cached-read try, which would bypass the reactor.
@@ -65,6 +79,29 @@ const KIND_WAKE: u64 = 4;
 const KIND_POLL_REMOVE: u64 = 5;
 /// A readiness wait before an `EAGAIN` operation is resubmitted.
 const KIND_RETRY: u64 = 6;
+/// A waitable-timer timeout (D722): the clock in bit 55, the generation
+/// below.
+const KIND_TIMER: u64 = 7;
+/// The cancel of a [`KIND_TIMER`] timeout, with the same id as its target.
+const KIND_TIMER_CANCEL: u64 = 8;
+
+/// The ring slots the timers keep: per clock, the armed timeout, its cancel
+/// and the new timeout (D722).
+const TIMER_SLOTS: usize = 6;
+/// The realtime clock's index in [`Deadlines`] (the monotonic one is 0).
+const REALTIME: usize = 1;
+const GEN_BITS: u64 = (1 << 55) - 1;
+
+/// The reactor's wait on its eventfd (D723): an 8-byte read, which empties
+/// the counter and completes once per burst of writes.
+fn wake_read(wake: &Holder, buf: Vec<u8>) -> Op {
+    Op::Read { fd: wake.clone(), offset: 0, buf, start: 0 }
+}
+
+/// The id of clock `clock`'s timeout of generation `generation`.
+fn timer_id(clock: usize, generation: u64) -> u64 {
+    ((clock as u64) << 55) | (generation & GEN_BITS)
+}
 
 const ID_BITS: u64 = (1 << 56) - 1;
 
@@ -94,10 +131,17 @@ pub(crate) fn errno_status(errno: i32) -> NtStatus {
     }
 }
 
+/// The earliest timer deadline per clock, in nanoseconds: `CLOCK_MONOTONIC`,
+/// then `CLOCK_REALTIME` since 1970 (D722).
+pub(crate) type Deadlines = [Option<u64>; 2];
+
 /// Where completions go: the gateway in production, a recorder in tests.
 pub(crate) trait Sink: Send + Sync {
     fn complete(&self, c: Completion);
     fn cancel_done(&self, ticket: CancelTicket, found: bool);
+    /// A timer pass (D253, D722): fire what is due and read the next
+    /// deadlines, under the NT-layer lock. `None` when the NT layer is gone.
+    fn timer_pass(&self) -> Option<Deadlines>;
 }
 
 impl Sink for Weak<InProcessGateway> {
@@ -111,6 +155,11 @@ impl Sink for Weak<InProcessGateway> {
         if let Some(gw) = self.upgrade() {
             let _ = gw.cancel_completed(ticket, found);
         }
+    }
+    fn timer_pass(&self) -> Option<Deadlines> {
+        // The process's last reference is dropped at once, never held
+        // across the wait.
+        self.upgrade().map(|gw| crate::timers::pass(&gw))
     }
 }
 
@@ -186,6 +235,26 @@ pub(crate) struct Stats {
     pub(crate) most_backlog: AtomicUsize,
     pub(crate) resubmitted: AtomicU64,
     pub(crate) completed: AtomicU64,
+    /// Timer passes run (D722).
+    pub(crate) timer_passes: AtomicU64,
+    /// Eventfd writes made by [`Reactor::wake_timers`].
+    pub(crate) timer_wakes: AtomicU64,
+    /// Timeouts submitted, per clock.
+    pub(crate) timer_arms: [AtomicU64; 2],
+    /// The most timeouts of one clock in the ring at once (an armed one and
+    /// one being cancelled at most).
+    pub(crate) most_timeouts: AtomicUsize,
+    /// Timeout completions of an older generation, or cancelled.
+    pub(crate) timer_stale: AtomicU64,
+    /// Sets that asked for no pass: their deadline was at or after the armed
+    /// one (D723).
+    pub(crate) timer_wakes_skipped: AtomicU64,
+    /// Completions of the wake read, and the counts they read (D723).
+    pub(crate) wake_reads: AtomicU64,
+    pub(crate) wake_count: AtomicU64,
+    /// Loop passes, and `io_uring_enter` calls made by them (D723).
+    pub(crate) loops: AtomicU64,
+    pub(crate) enters: AtomicU64,
 }
 
 struct Queue {
@@ -208,8 +277,19 @@ struct Shared {
     next_poll: AtomicU64,
     /// The NT layer's background watches (D298), each with its stop flag.
     watches: Mutex<HashMap<u64, Arc<Mutex<bool>>>>,
+    /// A timer was set: the reactor runs a pass (D722). Set by
+    /// [`Reactor::wake_timers`], cleared by the reactor before the pass.
+    timer_pending: AtomicBool,
+    /// Each clock's armed deadline in nanoseconds, [`NO_DEADLINE`] when
+    /// none is armed (D723): stored "none" when the reactor takes an expiry,
+    /// before its pass takes the NT-layer lock, and the new deadline after
+    /// arming.
+    published: [AtomicU64; 2],
     stats: Stats,
 }
+
+/// A published deadline that says nothing is armed.
+const NO_DEADLINE: u64 = 0;
 
 impl std::fmt::Debug for Shared {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -233,7 +313,10 @@ impl Reactor {
     pub(crate) fn new(sink: Arc<dyn Sink>, config: Config) -> std::io::Result<Reactor> {
         let shared = Arc::new(Shared {
             queue: Mutex::new(Queue { commands: VecDeque::new(), run: Run::Running }),
-            wake: sys::notify::wake_eventfd()?,
+            // Blocking (D723): the reactor waits on it with a ring read,
+            // which a nonblocking eventfd would answer -EAGAIN. Its writers
+            // add 1, so they never fill the counter and never block.
+            wake: sys::notify::eventfd()?,
             failure: Mutex::new(None),
             unreported: AtomicBool::new(false),
             stop: AtomicBool::new(false),
@@ -244,6 +327,8 @@ impl Reactor {
             polls: AtomicUsize::new(0),
             next_poll: AtomicU64::new(1),
             watches: Mutex::new(HashMap::new()),
+            timer_pending: AtomicBool::new(false),
+            published: [AtomicU64::new(NO_DEADLINE), AtomicU64::new(NO_DEADLINE)],
             stats: Stats::default(),
         });
         Ok(Reactor { shared })
@@ -284,6 +369,60 @@ impl Reactor {
         &self.shared.stats
     }
 
+    /// Can the reactor fire timers (D722)? It starts the ring and its thread
+    /// if they do not run yet. `STATUS_NOT_SUPPORTED` when the ring is
+    /// unavailable (its reason is then taken once with
+    /// [`Reactor::take_unreported_failure`]), `STATUS_INSUFFICIENT_RESOURCES`
+    /// when the reactor has failed or stopped since.
+    pub fn timers_ready(&self) -> Result<(), NtStatus> {
+        start(&self.shared).map_err(|_| NtStatus::NOT_SUPPORTED)?;
+        match lock(&self.shared.queue).run {
+            Run::Running => Ok(()),
+            Run::Failed | Run::Stopped => Err(NtStatus::INSUFFICIENT_RESOURCES),
+        }
+    }
+
+    /// A timer was set: ask for a pass (D722). The eventfd is written only
+    /// when no pass was pending, so a burst of sets costs one wake. Starts
+    /// the reactor as [`Reactor::timers_ready`] does, and fails as it does.
+    pub fn wake_timers(&self) -> Result<(), NtStatus> {
+        self.timers_ready()?;
+        if !self.shared.timer_pending.swap(true, Ordering::AcqRel) {
+            self.shared.stats.timer_wakes.fetch_add(1, Ordering::Relaxed);
+            let _ = sys::notify::signal(&self.shared.wake);
+        }
+        Ok(())
+    }
+
+    /// Does a set whose NT layer now has `deadlines` need a pass (D723)? Yes
+    /// when a clock's earliest deadline is earlier than its published armed
+    /// one, or nothing is armed for it; otherwise the armed timeout fires
+    /// first and its pass sees the new deadline. Called after the set
+    /// changed the NT layer, with the deadlines read under that lock.
+    pub fn wants_pass(&self, deadlines: Deadlines) -> bool {
+        deadlines.iter().zip(&self.shared.published).any(|(d, p)| {
+            d.is_some_and(|d| {
+                let armed = p.load(Ordering::SeqCst);
+                armed == NO_DEADLINE || d < armed
+            })
+        })
+    }
+
+    /// A set asked for no pass (D723): counted.
+    pub(crate) fn skipped_wake(&self) {
+        self.shared.stats.timer_wakes_skipped.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Make the ring unavailable before it starts, as a disabled one is
+    /// (tests of D722's disabled ring).
+    #[cfg(test)]
+    pub(crate) fn refuse_start(&self, why: &str) {
+        let _ = self.shared.started.set(Err(why.to_string()));
+        *lock(&self.shared.failure) = Some(why.to_string());
+        self.shared.unreported.store(true, Ordering::Release);
+        lock(&self.shared.queue).run = Run::Failed;
+    }
+
     /// Has the thread ended?
     #[cfg(test)]
     pub(crate) fn finished(&self) -> bool {
@@ -293,7 +432,7 @@ impl Reactor {
     /// Arm a one-shot readiness poll of `fd` for `events` (`POLLIN`,
     /// `POLLOUT`); `sink` runs once on the reactor thread, without the
     /// NT-layer lock, with `revents` or `-errno`. For descriptors the runtime
-    /// owns (timerfd, eventfd, inotify, pidfd): never SDL's Wayland
+    /// owns (eventfd, inotify, pidfd): never SDL's Wayland
     /// descriptor (D257).
     pub fn poll(&self, fd: Holder, events: u32, sink: PollSink) -> Result<PollKey, NtStatus> {
         start(&self.shared).map_err(|_| NtStatus::NOT_SUPPORTED)?;
@@ -363,11 +502,15 @@ fn make(shared: &Arc<Shared>) -> Result<(), String> {
         return Err("the io_uring reactor has stopped".into());
     }
     if let Some(why) = &shared.config.disabled {
-        return Err(format!("io_uring is disabled ({why}): asynchronous file I/O fails with STATUS_NOT_SUPPORTED"));
+        return Err(format!(
+            "io_uring is disabled ({why}): asynchronous file I/O and waitable timers fail with STATUS_NOT_SUPPORTED"
+        ));
     }
     let ring = Ring::new(shared.config.entries).map_err(|e| {
         let sysctl = sys::uring::disabled_sysctl().map_or(String::new(), |v| format!(", kernel.io_uring_disabled={v}"));
-        format!("io_uring is unavailable ({e}{sysctl}): asynchronous file I/O fails with STATUS_NOT_SUPPORTED")
+        format!(
+            "io_uring is unavailable ({e}{sysctl}): asynchronous file I/O and waitable timers fail with STATUS_NOT_SUPPORTED"
+        )
     })?;
     let s = shared.clone();
     let thread = std::thread::Builder::new()
@@ -530,6 +673,12 @@ struct Loop {
     /// Rechecks of named pipe writes: (when, request, timer).
     timers: Vec<(Instant, u64, u64)>,
     next_timer: u64,
+    /// Per clock (D722): the generation of the newest timeout, and the
+    /// armed one's generation and deadline.
+    timer_generation: [u64; 2],
+    armed: [Option<(u64, u64)>; 2],
+    /// A current timeout expired: run a pass after this round's completions.
+    timer_due: bool,
 }
 
 impl Loop {
@@ -547,6 +696,9 @@ impl Loop {
             order: HashMap::new(),
             timers: Vec::new(),
             next_timer: 0,
+            timer_generation: [0; 2],
+            armed: [None; 2],
+            timer_due: false,
         }
     }
 
@@ -560,16 +712,26 @@ impl Loop {
             Err(e) => return self.fail(format!("the reactor thread could not guard guest copies: {e}")),
         };
         let wake: Holder = Arc::new(self.shared.wake.try_clone().expect("dup of the reactor's eventfd"));
-        if let Err(e) = self.ring.push(user_data(KIND_WAKE, 0), Op::Poll { fd: wake.clone(), events: codes::POLLIN }) {
-            return self.fail(format!("the wake poll could not be queued: {e:?}"));
+        if let Err(e) = self.ring.push(user_data(KIND_WAKE, 0), wake_read(&wake, vec![0; 8])) {
+            return self.fail(format!("the wake read could not be queued: {e:?}"));
         }
         loop {
             if self.shared.stop.load(Ordering::Acquire) {
                 return self.wind_down(Run::Stopped, "stopped".into());
             }
+            self.shared.stats.loops.fetch_add(1, Ordering::Relaxed);
             let commands = std::mem::take(&mut lock(&self.shared.queue).commands);
             for c in commands {
                 self.command(c);
+            }
+            // Cleared before the pass takes the NT-layer lock: a set that
+            // lands during the pass asks for another (D722).
+            let asked = self.shared.timer_pending.swap(false, Ordering::AcqRel);
+            let due = std::mem::take(&mut self.timer_due);
+            if (asked || due)
+                && let Err(e) = self.timer_pass()
+            {
+                return self.fail(e);
             }
             let next_release = self.release_held();
             let next_timer = self.fire_timers();
@@ -578,30 +740,70 @@ impl Loop {
                 (a, b) => a.or(b),
             };
             self.refill();
-            if let Err(e) = self.submit() {
+            // One io_uring_enter submits what is queued and waits (D723).
+            if let Err(e) = self.enter(next_release) {
                 return self.fail(e);
             }
-            match self.ring.wait(next_release) {
-                Ok(_) => {}
-                Err(e) => return self.fail(format!("io_uring_enter (wait): {e}")),
-            }
             self.ring.reap(&mut self.cqes);
-            for c in std::mem::take(&mut self.cqes) {
-                match split(c.user_data) {
-                    (KIND_WAKE, _) => {
-                        let _ = sys::notify::drain(&self.shared.wake);
-                        if self.ring.push(c.user_data, Op::Poll { fd: wake.clone(), events: codes::POLLIN }).is_err() {
-                            return self.fail("the wake poll could not be re-armed".into());
-                        }
-                    }
-                    _ => {
-                        if let Err(e) = self.completion(c) {
-                            return self.fail(e);
-                        }
-                    }
-                }
+            let mut batch: VecDeque<Cqe> = std::mem::take(&mut self.cqes).into();
+            if let Err(e) = self.publish(&mut batch, &wake) {
+                return self.fail(e);
             }
         }
+    }
+
+    /// Handle a batch of completions, timers first (D723): an expiry's pass
+    /// runs before the batch's other completions, and between completions
+    /// the completion queue is read again (shared memory, no system call),
+    /// so a later expiry waits behind at most one publication.
+    fn publish(&mut self, batch: &mut VecDeque<Cqe>, wake: &Holder) -> Result<(), String> {
+        self.timers_first(batch)?;
+        while let Some(c) = batch.pop_front() {
+            match split(c.user_data) {
+                (KIND_WAKE, _) => {
+                    // The read emptied the counter in the kernel (D723): one
+                    // completion per burst of writes, and no read call.
+                    let buf = c.buf.unwrap_or_else(|| vec![0; 8]);
+                    match c.result {
+                        8 => {
+                            let n = u64::from_ne_bytes(buf[..8].try_into().unwrap_or([0; 8])); // byte-offset: an eventfd read is one native-endian u64, not a layout
+                            self.shared.stats.wake_reads.fetch_add(1, Ordering::Relaxed);
+                            self.shared.stats.wake_count.fetch_add(n, Ordering::Relaxed);
+                        }
+                        r if r == -codes::EINTR => {}
+                        r => return Err(format!("the wake read failed: {r}")),
+                    }
+                    if self.ring.push(c.user_data, wake_read(wake, buf)).is_err() {
+                        return Err("the wake read could not be queued again".into());
+                    }
+                }
+                _ => self.completion(c)?,
+            }
+            self.ring.reap(&mut self.cqes);
+            if !self.cqes.is_empty() {
+                batch.extend(self.cqes.drain(..));
+                self.timers_first(batch)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Take the batch's timer completions now; run the pass an expiry asks
+    /// for.
+    fn timers_first(&mut self, batch: &mut VecDeque<Cqe>) -> Result<(), String> {
+        if !batch.iter().any(|c| split(c.user_data).0 == KIND_TIMER) {
+            return Ok(());
+        }
+        let (timers, rest): (VecDeque<Cqe>, VecDeque<Cqe>) =
+            std::mem::take(batch).into_iter().partition(|c| split(c.user_data).0 == KIND_TIMER);
+        *batch = rest;
+        for c in timers {
+            self.timer_completion(split(c.user_data).1, c.result);
+        }
+        if std::mem::take(&mut self.timer_due) {
+            self.timer_pass()?;
+        }
+        Ok(())
     }
 
     /// Issue the held requests whose time has come; how long until the
@@ -645,9 +847,83 @@ impl Loop {
         self.note_sizes();
     }
 
-    /// Room for one more operation, keeping a slot for the wake poll.
+    /// Room for one more operation, keeping a slot for the wake read and
+    /// the timers' slots (D722).
     fn room(&self) -> bool {
-        self.ring.in_flight() + 1 < self.ring.capacity()
+        self.ring.in_flight() + 1 + TIMER_SLOTS < self.ring.capacity()
+    }
+
+    /// A timer pass (D722), then each clock re-armed if its earliest
+    /// deadline is earlier than its armed timeout.
+    fn timer_pass(&mut self) -> Result<(), String> {
+        self.shared.stats.timer_passes.fetch_add(1, Ordering::Relaxed);
+        // The NT layer is gone: the process is ending, nothing to fire.
+        let Some(deadlines) = self.shared.sink.timer_pass() else { return Ok(()) };
+        for (clock, at) in deadlines.into_iter().enumerate() {
+            if let Some(at) = at {
+                self.arm_timer(clock, at)?;
+            }
+            // After arming: a set at or after this deadline needs no wake.
+            let armed = self.armed[clock].map_or(NO_DEADLINE, |(_, at)| at);
+            self.shared.published[clock].store(armed, Ordering::SeqCst);
+        }
+        Ok(())
+    }
+
+    /// Arm clock `clock`'s timeout to `at`, unless the armed one is as early.
+    fn arm_timer(&mut self, clock: usize, at: u64) -> Result<(), String> {
+        if let Some((generation, armed_at)) = self.armed[clock] {
+            if armed_at <= at {
+                return Ok(());
+            }
+            let id = timer_id(clock, generation);
+            self.push_timer(user_data(KIND_TIMER_CANCEL, id), Op::Cancel { target: user_data(KIND_TIMER, id) })?;
+        }
+        self.timer_generation[clock] += 1;
+        let generation = self.timer_generation[clock];
+        // Never the "none" of a published deadline.
+        let at = at.max(1);
+        let op = Op::Timeout { at, realtime: clock == REALTIME };
+        self.push_timer(user_data(KIND_TIMER, timer_id(clock, generation)), op)?;
+        self.armed[clock] = Some((generation, at));
+        let s = &self.shared.stats;
+        s.timer_arms[clock].fetch_add(1, Ordering::Relaxed);
+        s.most_timeouts.fetch_max(self.timeouts_in_ring(clock), Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// Push a timer operation now: never into the backlog (D722). The data
+    /// path keeps [`TIMER_SLOTS`] free, so a full ring here is a fault.
+    fn push_timer(&mut self, ud: u64, op: Op) -> Result<(), String> {
+        match self.ring.push(ud, op) {
+            Ok(()) => Ok(()),
+            Err(e) => Err(format!("a timer operation found no room in the ring: {e:?}")),
+        }
+    }
+
+    /// Clock `clock`'s timeouts in the ring (the tests' bound).
+    fn timeouts_in_ring(&self, clock: usize) -> usize {
+        let newest = self.timer_generation[clock];
+        (newest.saturating_sub(2)..=newest)
+            .filter(|&g| g > 0 && self.ring.holds(user_data(KIND_TIMER, timer_id(clock, g))))
+            .count()
+    }
+
+    /// A timeout completed: an expiry of the armed one asks for a pass.
+    fn timer_completion(&mut self, raw: u64, result: i32) {
+        let clock = (raw >> 55) as usize & 1;
+        let generation = raw & GEN_BITS;
+        let current = self.armed[clock].is_some_and(|(g, _)| g == generation);
+        if !current || result == -codes::ECANCELED {
+            self.shared.stats.timer_stale.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
+        self.armed[clock] = None;
+        // Before the pass takes the NT-layer lock: a set after it wakes.
+        self.shared.published[clock].store(NO_DEADLINE, Ordering::SeqCst);
+        if !self.winding {
+            self.timer_due = true;
+        }
     }
 
     /// Move the backlog into the ring while it has room.
@@ -673,28 +949,35 @@ impl Loop {
         self.note_sizes();
     }
 
-    /// Hand the queued entries to the kernel; a partial submission leaves
-    /// the rest for the next call.
-    fn submit(&mut self) -> Result<(), String> {
+    /// One `io_uring_enter` (D723): hand the queued entries to the kernel
+    /// and wait for a completion, at most `timeout`. Entries the kernel did
+    /// not take stay queued for the next pass. A refused submission (the
+    /// kernel wants completions reaped first) reaps, then retries, bounded.
+    fn enter(&mut self, timeout: Option<Duration>) -> Result<(), String> {
         let mut busy = 0;
-        while self.ring.unsubmitted() > 0 {
-            let injected = self.shared.config.faults.as_ref().and_then(|f| lock(&f.submit).pop_front());
+        loop {
+            let injected = if self.ring.unsubmitted() > 0 {
+                self.shared.config.faults.as_ref().and_then(|f| lock(&f.submit).pop_front())
+            } else {
+                None
+            };
+            self.shared.stats.enters.fetch_add(1, Ordering::Relaxed);
             let r = match injected {
                 Some(errno) => Err(std::io::Error::from_raw_os_error(errno)),
-                None => self.ring.submit(),
+                None => self.ring.wait(if busy == 0 { timeout } else { Some(Duration::from_millis(10)) }),
             };
             match r {
-                Ok(_) => {}
-                Err(e) if e.raw_os_error() == Some(codes::EINTR) => {}
+                Ok(_) => break,
                 Err(e) if matches!(e.raw_os_error(), Some(codes::EAGAIN | codes::EBUSY)) && busy < 100 => {
-                    // The kernel wants completions reaped first.
                     busy += 1;
                     self.ring.reap(&mut self.cqes);
-                    if self.cqes.is_empty() {
-                        let _ = self.ring.wait(Some(Duration::from_millis(10)));
+                    if !self.cqes.is_empty() {
+                        // Completions to handle first; the rest goes in
+                        // with the next pass.
+                        break;
                     }
                 }
-                Err(e) => return Err(format!("io_uring_enter (submit): {e}")),
+                Err(e) => return Err(format!("io_uring_enter: {e}")),
             }
         }
         if self.ring.overflowed() {
@@ -1122,7 +1405,8 @@ impl Loop {
                 }
             }
             KIND_POLL => self.end_poll(raw, c.result),
-            KIND_POLL_REMOVE => {}
+            KIND_POLL_REMOVE | KIND_TIMER_CANCEL => {}
+            KIND_TIMER => self.timer_completion(raw, c.result),
             _ => return Err(format!("a completion of unknown kind: user_data {:#x}", c.user_data)),
         }
         Ok(())
@@ -1272,6 +1556,13 @@ impl Loop {
             .iter()
             .map(|(raw, e)| user_data(if e.at == At::Retry { KIND_RETRY } else { KIND_DATA }, *raw))
             .chain(self.polls.keys().map(|k| user_data(KIND_POLL, *k)))
+            // The armed timeouts too: a far deadline is not waited out (D722).
+            .chain(
+                self.armed
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(c, a)| a.map(|(g, _)| user_data(KIND_TIMER, timer_id(c, g)))),
+            )
             .chain(std::iter::once(user_data(KIND_WAKE, 0)))
             .collect();
         let mut cancels: VecDeque<(u64, u64)> = targets
@@ -1280,7 +1571,7 @@ impl Loop {
             .map(|(i, target)| (user_data(KIND_POLL_REMOVE, (1 << 55) | i as u64), target))
             .collect();
         let deadline = Instant::now() + WIND_DOWN;
-        // Until everything in the ring has completed (the wake poll too), so
+        // Until everything in the ring has completed (the wake read too), so
         // nothing is left for the ring to leak, or the bound passes. The
         // cancels go in as completions make room.
         while self.ring.in_flight() > 0 && Instant::now() < deadline {

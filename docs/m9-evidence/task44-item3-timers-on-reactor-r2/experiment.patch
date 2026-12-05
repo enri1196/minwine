@@ -1,0 +1,318 @@
+diff --git a/crates/gateway/src/lib.rs b/crates/gateway/src/lib.rs
+index 85915ca..1106249 100644
+--- a/crates/gateway/src/lib.rs
++++ b/crates/gateway/src/lib.rs
+@@ -13,6 +13,86 @@ use nt_types::{NtStatus, RawCall};
+ 
+ pub use nt_layer::CallCtx;
+ 
++/// EXPERIMENT (Task 44 row 11, not for the tree): NT-layer lock contention per
++/// thread role, with `MINWINE_LOCK_STATS` set; printed at process exit.
++pub mod lockstats {
++    use std::cell::Cell;
++    use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
++    use std::sync::{Mutex, MutexGuard, OnceLock, TryLockError};
++
++    const ROLES: [&str; 3] = ["reactor", "timers", "other"];
++    static ON: OnceLock<bool> = OnceLock::new();
++    static ACQUIRED: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
++    static CONTENDED: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
++    static WAIT_NS: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
++    static PASSES: AtomicU64 = AtomicU64::new(0);
++
++    thread_local! {
++        static ROLE: Cell<usize> = const { Cell::new(usize::MAX) };
++    }
++
++    pub fn enabled() -> bool {
++        *ON.get_or_init(|| std::env::var_os("MINWINE_LOCK_STATS").is_some())
++    }
++
++    fn role() -> usize {
++        ROLE.with(|r| {
++            if r.get() == usize::MAX {
++                r.set(match std::thread::current().name() {
++                    Some("minwine-io") => 0,
++                    Some("minwine-timers") => 1,
++                    _ => 2,
++                });
++            }
++            r.get()
++        })
++    }
++
++    /// Run `f` counted as the timer role (a timer pass on the reactor thread).
++    pub fn as_timers<R>(f: impl FnOnce() -> R) -> R {
++        let old = role();
++        ROLE.with(|r| r.set(1));
++        let out = f();
++        ROLE.with(|r| r.set(old));
++        out
++    }
++
++    pub fn count_pass() {
++        PASSES.fetch_add(1, Relaxed);
++    }
++
++    pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
++        let r = role();
++        ACQUIRED[r].fetch_add(1, Relaxed);
++        match m.try_lock() {
++            Ok(g) => g,
++            Err(TryLockError::Poisoned(p)) => p.into_inner(),
++            Err(TryLockError::WouldBlock) => {
++                CONTENDED[r].fetch_add(1, Relaxed);
++                let t = std::time::Instant::now();
++                let g = m.lock().unwrap_or_else(|p| p.into_inner());
++                WAIT_NS[r].fetch_add(t.elapsed().as_nanos() as u64, Relaxed);
++                g
++            }
++        }
++    }
++
++    pub fn dump() {
++        if !enabled() {
++            return;
++        }
++        for (i, name) in ROLES.iter().enumerate() {
++            eprintln!(
++                "MWLOCK {name} acquired={} contended={} wait_ns={}",
++                ACQUIRED[i].load(Relaxed),
++                CONTENDED[i].load(Relaxed),
++                WAIT_NS[i].load(Relaxed)
++            );
++        }
++        eprintln!("MWPASSES {}", PASSES.load(Relaxed));
++    }
++}
++
+ /// What the guest runtime must do after a call.
+ ///
+ /// Refines plan §4.1 (`-> NtStatus`): process exit has to be carried out by
+@@ -121,6 +201,9 @@ impl InProcessGateway {
+     /// earlier; the gate has already terminated the
+     /// guest then (plan §4.2), and the state is only read on the way out.
+     fn lock(&self) -> MutexGuard<'_, NtLayer> {
++        if lockstats::enabled() {
++            return lockstats::lock(&self.nt_layer);
++        }
+         self.nt_layer.lock().unwrap_or_else(|p| p.into_inner())
+     }
+ 
+diff --git a/crates/runtime/src/dispatch.rs b/crates/runtime/src/dispatch.rs
+index 80a258d..3e6db37 100644
+--- a/crates/runtime/src/dispatch.rs
++++ b/crates/runtime/src/dispatch.rs
+@@ -443,6 +443,7 @@ impl<H: Host> Runtime<H> {
+     /// The process ends with `code`, from the calling thread: the broker
+     /// records it (unless it has) and `run` returns.
+     pub(crate) fn process_exit(&self, code: u32) {
++        gateway::lockstats::dump();
+         let c = self.finish(code);
+         self.leave_console();
+         self.end.set(Ok(c));
+diff --git a/crates/runtime/src/io.rs b/crates/runtime/src/io.rs
+index 698c8a0..5a72199 100644
+--- a/crates/runtime/src/io.rs
++++ b/crates/runtime/src/io.rs
+@@ -296,17 +296,13 @@ impl Reactor {
+     /// owns (timerfd, eventfd, inotify, pidfd): never SDL's Wayland
+     /// descriptor (D257).
+     pub fn poll(&self, fd: Holder, events: u32, sink: PollSink) -> Result<PollKey, NtStatus> {
+-        start(&self.shared).map_err(|_| NtStatus::NOT_SUPPORTED)?;
+-        if self.shared.polls.fetch_add(1, Ordering::AcqRel) >= MAX_POLLS {
+-            self.shared.polls.fetch_sub(1, Ordering::AcqRel);
+-            return Err(NtStatus::INSUFFICIENT_RESOURCES);
+-        }
+-        let key = PollKey(self.shared.next_poll.fetch_add(1, Ordering::Relaxed) & ((1 << 56) - 1));
+-        if let Err(Command::Poll { .. }) = push(&self.shared, Command::Poll { key, fd, events, sink }) {
+-            self.shared.polls.fetch_sub(1, Ordering::AcqRel);
+-            return Err(NtStatus::IO_DEVICE_ERROR);
+-        }
+-        Ok(key)
++        poll_on(&self.shared, fd, events, sink)
++    }
++
++    /// A handle that arms polls from any thread, a poll's sink included
++    /// (PROTOTYPE item 3).
++    pub(crate) fn poller(&self) -> Poller {
++        Poller(self.shared.clone())
+     }
+ 
+     /// Cancel a poll; its sink runs with `-ECANCELED` unless it already ran.
+@@ -315,6 +311,31 @@ impl Reactor {
+     }
+ }
+ 
++/// PROTOTYPE item 3: [`Reactor::poll`] from a handle that does not stop
++/// the thread when dropped.
++#[derive(Debug, Clone)]
++pub(crate) struct Poller(Arc<Shared>);
++
++impl Poller {
++    pub(crate) fn poll(&self, fd: Holder, events: u32, sink: PollSink) -> Result<PollKey, NtStatus> {
++        poll_on(&self.0, fd, events, sink)
++    }
++}
++
++fn poll_on(shared: &Arc<Shared>, fd: Holder, events: u32, sink: PollSink) -> Result<PollKey, NtStatus> {
++    start(shared).map_err(|_| NtStatus::NOT_SUPPORTED)?;
++    if shared.polls.fetch_add(1, Ordering::AcqRel) >= MAX_POLLS {
++        shared.polls.fetch_sub(1, Ordering::AcqRel);
++        return Err(NtStatus::INSUFFICIENT_RESOURCES);
++    }
++    let key = PollKey(shared.next_poll.fetch_add(1, Ordering::Relaxed) & ((1 << 56) - 1));
++    if let Err(Command::Poll { .. }) = push(shared, Command::Poll { key, fd, events, sink }) {
++        shared.polls.fetch_sub(1, Ordering::AcqRel);
++        return Err(NtStatus::IO_DEVICE_ERROR);
++    }
++    Ok(key)
++}
++
+ impl Drop for Reactor {
+     fn drop(&mut self) {
+         self.shared.stop.store(true, Ordering::Release);
+diff --git a/crates/runtime/src/timers.rs b/crates/runtime/src/timers.rs
+index e796ddc..a9a8311 100644
+--- a/crates/runtime/src/timers.rs
++++ b/crates/runtime/src/timers.rs
+@@ -92,6 +92,21 @@ impl Scheduler {
+         Ok(Scheduler { shared, thread: Some(thread) })
+     }
+ 
++    /// PROTOTYPE item 3: no thread; the reactor polls the two timerfds and
++    /// the wake eventfd, and each poll's sink runs a pass and polls again.
++    pub(crate) fn start_on_reactor(gateway: Weak<InProcessGateway>, poller: crate::io::Poller) -> Scheduler {
++        let shared = Arc::new(Shared {
++            set: TimerSet::new().expect("timerfds"),
++            stop: AtomicBool::new(false),
++            failed: Mutex::new(None),
++            passes: AtomicU64::new(0),
++        });
++        for i in 0..3 {
++            reactor_poll(&poller, &gateway, &shared, i);
++        }
++        Scheduler { shared, thread: None }
++    }
++
+     /// Re-read the deadlines: a timer was set or cancelled. `Err` with the
+     /// reason if the thread has failed.
+     pub(crate) fn wake(&self) -> Result<(), String> {
+@@ -135,6 +150,7 @@ impl Drop for Scheduler {
+ fn run(gateway: &Weak<InProcessGateway>, shared: &Shared) -> std::io::Result<()> {
+     while !shared.stop.load(Ordering::Acquire) {
+         shared.passes.fetch_add(1, Ordering::Relaxed);
++        gateway::lockstats::count_pass();
+         let Some(gw) = gateway.upgrade() else { return Ok(()) };
+         let (mono, real) = (monotonic_now(), realtime_now());
+         let (next_mono, next_real) = gw.with_nt_layer(|nt| {
+@@ -150,6 +166,60 @@ fn run(gateway: &Weak<InProcessGateway>, shared: &Shared) -> std::io::Result<()>
+     Ok(())
+ }
+ 
++/// PROTOTYPE item 3: descriptor `i` of the timer set, kept open by a poll.
++struct SetFd(Arc<Shared>, usize);
++
++impl std::os::fd::AsFd for SetFd {
++    fn as_fd(&self) -> std::os::fd::BorrowedFd<'_> {
++        self.0.set.fd(self.1)
++    }
++}
++
++/// PROTOTYPE item 3: one pass of [`run`]'s loop, without the wait.
++fn pass(gateway: &Weak<InProcessGateway>, shared: &Shared) -> std::io::Result<bool> {
++    shared.passes.fetch_add(1, Ordering::Relaxed);
++    gateway::lockstats::count_pass();
++    let Some(gw) = gateway.upgrade() else { return Ok(false) };
++    let (mono, real) = (monotonic_now(), realtime_now());
++    let (next_mono, next_real) = gateway::lockstats::as_timers(|| {
++        gw.with_nt_layer(|nt| {
++            nt.fire_due(mono, real);
++            nt.timer_deadlines()
++        })
++    });
++    drop(gw);
++    shared.set.arm(Clock::Monotonic, next_mono.map(|t| t.saturating_mul(100)))?;
++    shared.set.arm(Clock::Realtime, next_real.map(realtime_ns))?;
++    Ok(true)
++}
++
++/// PROTOTYPE item 3: poll descriptor `i` on the reactor; when ready, drain
++/// it, run a pass and poll it again.
++fn reactor_poll(poller: &crate::io::Poller, gateway: &Weak<InProcessGateway>, shared: &Arc<Shared>, i: usize) {
++    let fd: sys::uring::Holder = Arc::new(SetFd(shared.clone(), i));
++    let (p, g, s) = (poller.clone(), gateway.clone(), shared.clone());
++    let sink = Box::new(move |revents: i32| {
++        if revents < 0 || s.stop.load(Ordering::Acquire) {
++            return;
++        }
++        let r = s.set.drain_fd(i).and_then(|()| pass(&g, &s));
++        match r {
++            Ok(true) => reactor_poll(&p, &g, &s, i),
++            Ok(false) => {}
++            Err(e) => *lock(&s.failed) = Some(e.to_string()),
++        }
++    });
++    if let Err(st) = poller.poll(fd, 0x1 /* POLLIN */, sink) {
++        *lock(&shared.failed) = Some(format!("reactor poll: {st:?}"));
++    }
++}
++
++/// PROTOTYPE item 3: `MINWINE_TIMERS_ON_REACTOR=1` runs the scheduler on
++/// the reactor's thread.
++fn on_reactor() -> bool {
++    std::env::var_os("MINWINE_TIMERS_ON_REACTOR").is_some_and(|v| v == "1")
++}
++
+ impl<H: Host> Runtime<H> {
+     /// The scheduler, started on first use.
+     /// Start the scheduler now if the NT layer holds family timers (D277):
+@@ -170,10 +240,13 @@ impl<H: Host> Runtime<H> {
+         if let Some(s) = self.timers.get() {
+             return Ok(s);
+         }
+-        let s = Scheduler::start(Arc::downgrade(gateway)).map_err(|e| {
+-            self.log(&format!("the timer scheduler did not start: {e}"));
+-            NtStatus::INSUFFICIENT_RESOURCES
+-        })?;
++        let s = match &self.io {
++            Some(io) if on_reactor() => Scheduler::start_on_reactor(Arc::downgrade(gateway), io.poller()),
++            _ => Scheduler::start(Arc::downgrade(gateway)).map_err(|e| {
++                self.log(&format!("the timer scheduler did not start: {e}"));
++                NtStatus::INSUFFICIENT_RESOURCES
++            })?,
++        };
+         // Another thread may have started one meanwhile: this one stops.
+         let _ = self.timers.set(s);
+         self.timers.get().ok_or(NtStatus::INTERNAL_ERROR)
+diff --git a/crates/sys/src/timer.rs b/crates/sys/src/timer.rs
+index de4653d..154a744 100644
+--- a/crates/sys/src/timer.rs
++++ b/crates/sys/src/timer.rs
+@@ -12,7 +12,7 @@
+ //! timerfds use.
+ 
+ use std::io;
+-use std::os::fd::OwnedFd;
++use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+ 
+ use rustix::event::{EventfdFlags, PollFd, PollFlags};
+ use rustix::time::{ClockId, Itimerspec, TimerfdClockId, TimerfdFlags, TimerfdTimerFlags, Timespec};
+@@ -148,6 +148,17 @@ impl TimerSet {
+         }
+     }
+ 
++    /// Descriptor `i`: 0 the monotonic timerfd, 1 the realtime one, 2 the
++    /// wake eventfd (for a poll elsewhere, PROTOTYPE item 3).
++    pub fn fd(&self, i: usize) -> BorrowedFd<'_> {
++        [&self.monotonic, &self.realtime, &self.wake][i].as_fd()
++    }
++
++    /// Drain descriptor `i` without waiting (PROTOTYPE item 3).
++    pub fn drain_fd(&self, i: usize) -> io::Result<()> {
++        drain([&self.monotonic, &self.realtime, &self.wake][i])
++    }
++
+     /// Block until a timerfd expires or a wake comes, with no timeout, and
+     /// drain what was ready.
+     pub fn wait(&self) -> io::Result<Ready> {

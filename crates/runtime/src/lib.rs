@@ -449,7 +449,7 @@ pub fn run_child(
         let new_console_terminal = new_console_terminal.map(|t| t.command);
         let _ = rt.launch.set(launch::Launch { child_entry, prefix: boot.prefix.clone(), new_console_terminal });
     }
-    rt.start_family_timers().map_err(|s| refuse(&sock, "the timer scheduler".into(), s))?;
+    rt.start_family_timers().map_err(|s| refuse(&sock, "the timers' io_uring reactor".into(), s))?;
     let suspended = boot.thread_flags & 1 != 0;
     children::ack(sock.as_fd(), 0).map_err(host_err("acknowledging the bootstrap"))?;
     let startup = Startup {

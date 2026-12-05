@@ -1,29 +1,48 @@
-//! The scheduler with real host timers (D253): small due times and generous
-//! limits, so a slow host fails nothing; every check is "fired within 5 s"
-//! or "not fired after it was cancelled", never a latency.
+//! The timers on a real reactor and ring (D253, D722): small due times and
+//! generous limits, so a slow host fails nothing; every check is "fired
+//! within 5 s" or "not fired after it was cancelled", never a latency. The
+//! arming rules are checked on the reactor's counters.
 
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use guest_mem::{GuestMemory, VecMemory};
-use nt_abi::{Limits, NtRequest, SyncKind, SyncParams};
+use nt_abi::{Limits, NtRequest, ObjectAttributes, SyncKind, SyncParams};
 use nt_layer::{CallCtx, Handled, NtLayer, Roots, Streams, SystemInfo, Unblocked, Vfs};
 use nt_types::sync::timer;
 
 use super::*;
+use crate::io::{Config, RING_ENTRIES, WIND_DOWN};
 
 const MS: i64 = 10_000;
 const LIMIT_MS: i64 = 5_000;
+const MONO: usize = 0;
+const REAL: usize = 1;
 
 struct P {
     gw: Option<Arc<InProcessGateway>>,
+    reactor: Option<Reactor>,
     ctx: CallCtx,
     dir: PathBuf,
 }
 
 impl Drop for P {
     fn drop(&mut self) {
+        drop(self.reactor.take());
         let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn ring_available() -> bool {
+    match sys::uring::Ring::new(8) {
+        Ok(_) => true,
+        // A host without io_uring is classified elsewhere (Task 02).
+        Err(e) => {
+            assert!(matches!(e.raw_os_error(), Some(38 | 1 | 13)), "{e}");
+            false
+        }
     }
 }
 
@@ -37,29 +56,52 @@ impl P {
         let ctx = nt.startup_info().main_thread;
         let mem: Arc<dyn GuestMemory> = Arc::new(VecMemory::new());
         let gw = Arc::new(InProcessGateway::new(nt, mem, Limits::default()));
-        P { gw: Some(gw), ctx, dir }
+        let config = Config { disabled: None, entries: RING_ENTRIES, faults: None, hold: None };
+        let reactor = Reactor::new(Arc::new(Arc::downgrade(&gw)), config).unwrap();
+        P { gw: Some(gw), reactor: Some(reactor), ctx, dir }
     }
 
     fn gw(&self) -> &Arc<InProcessGateway> {
         self.gw.as_ref().expect("the gateway")
     }
 
-    fn scheduler(&self) -> Scheduler {
-        Scheduler::start(Arc::downgrade(self.gw())).expect("the scheduler thread")
+    fn reactor(&self) -> &Reactor {
+        self.reactor.as_ref().expect("the reactor")
     }
 
-    fn timer(&self, notification: bool) -> Handle {
+    /// Ask for a pass, as a set does.
+    fn wake(&self) {
+        self.reactor().wake_timers().expect("the reactor fires timers");
+    }
+
+    fn stat(&self, f: impl Fn(&crate::io::Stats) -> u64) -> u64 {
+        f(self.reactor().stats())
+    }
+
+    fn passes(&self) -> u64 {
+        self.stat(|s| s.timer_passes.load(Ordering::SeqCst))
+    }
+
+    fn arms(&self, clock: usize) -> u64 {
+        self.stat(|s| s.timer_arms[clock].load(Ordering::SeqCst))
+    }
+
+    fn timer_with(&self, notification: bool, object: Option<ObjectAttributes>) -> Handle {
         let req = NtRequest::CreateSync {
             kind: SyncKind::Timer,
             handle_out: GuestPtr::new(0x1000),
             access: timer::ALL_ACCESS,
-            object: None,
+            object,
             params: SyncParams::Timer { notification },
         };
         match self.gw().with_nt_layer(|nt| nt.handle(&self.ctx, req)) {
             NtReply::Handle { status, handle, .. } if status == NtStatus::SUCCESS => handle,
             r => panic!("{r:?}"),
         }
+    }
+
+    fn timer(&self, notification: bool) -> Handle {
+        self.timer_with(notification, None)
     }
 
     fn set(&self, h: Handle, due: i64, period: u32) {
@@ -102,82 +144,71 @@ fn eventually(f: impl Fn() -> bool) -> bool {
 }
 
 #[test]
-fn a_one_shot_timer_fires_and_an_idle_scheduler_sleeps() {
+fn a_relative_due_time_fires_and_an_idle_reactor_sleeps() {
+    if !ring_available() {
+        return;
+    }
     let p = P::new("one-shot");
-    let s = p.scheduler();
-    // Idle: one pass, then blocked in poll with no timeout.
-    assert!(eventually(|| s.passes() >= 1));
-    std::thread::sleep(Duration::from_millis(200));
-    assert_eq!(s.passes(), 1, "no tick and no spin while no timer is set");
     let h = p.timer(true);
     p.set(h, -20 * MS, 0);
-    s.wake().unwrap();
+    p.wake();
     assert_eq!(p.wait(h, LIMIT_MS, false), NtStatus(0), "fired within 5 s");
     assert_eq!(p.wait(h, 0, false), NtStatus(0), "a notification timer stays signalled");
-    // Fired once, nothing left: idle again.
-    let after = s.passes();
+    assert_eq!((p.arms(MONO), p.arms(REAL)), (1, 0), "one monotonic timeout");
+    // Fired once, nothing left: no tick and no spin.
+    assert!(eventually(|| p.passes() >= 2), "the set's pass and the expiry's");
+    let after = p.passes();
     std::thread::sleep(Duration::from_millis(200));
-    assert!(s.passes() <= after + 1, "{} passes after the expiry", s.passes() - after);
+    assert_eq!(p.passes(), after, "no pass while no timer is set");
 }
 
 #[test]
 fn a_periodic_timer_keeps_firing_until_cancelled() {
+    if !ring_available() {
+        return;
+    }
     let p = P::new("periodic");
-    let s = p.scheduler();
     let h = p.timer(false);
     p.set(h, -10 * MS, 10);
-    s.wake().unwrap();
+    p.wake();
     for n in 0..3 {
         assert_eq!(p.wait(h, LIMIT_MS, false), NtStatus(0), "expiry {n}");
     }
+    // A cancel asks for no pass: the armed timeout expires once more and
+    // finds nothing to fire or arm.
     p.cancel(h);
-    s.wake().unwrap();
     // An expiry may have signalled it just before the cancel, which keeps
     // the signal state: take it, then nothing more comes.
     let _ = p.wait(h, 0, false);
     assert_eq!(p.wait(h, 300, false), NtStatus::TIMEOUT);
+    let (arms, passes) = (p.arms(MONO), p.passes());
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!((p.arms(MONO), p.passes()), (arms, passes), "idle after the last expiry");
 }
 
 #[test]
-fn a_timer_cancelled_or_reset_before_its_due_time_does_not_fire_then() {
-    let p = P::new("cancelled");
-    let s = p.scheduler();
-    let h = p.timer(true);
-    p.set(h, -50 * MS, 0);
-    s.wake().unwrap();
-    p.cancel(h);
-    s.wake().unwrap();
-    assert_eq!(p.wait(h, 400, false), NtStatus::TIMEOUT, "the cancelled due time passed unfired");
-    // A set moved later: the earlier due time does not fire.
-    p.set(h, -20 * MS, 0);
-    s.wake().unwrap();
-    p.set(h, -(60_000 * MS), 0);
-    s.wake().unwrap();
-    assert_eq!(p.wait(h, 300, false), NtStatus::TIMEOUT);
-    // And sooner again: it fires.
-    p.set(h, -10 * MS, 0);
-    s.wake().unwrap();
-    assert_eq!(p.wait(h, LIMIT_MS, false), NtStatus(0));
-}
-
-#[test]
-fn an_absolute_due_time_fires_on_the_realtime_timerfd() {
+fn an_absolute_due_time_fires_on_the_realtime_timeout() {
+    if !ring_available() {
+        return;
+    }
     let p = P::new("absolute");
-    let s = p.scheduler();
     let h = p.timer(true);
     p.set(h, (realtime_now() + 30 * MS as u64) as i64, 0);
-    s.wake().unwrap();
+    p.wake();
     assert_eq!(p.wait(h, LIMIT_MS, false), NtStatus(0));
+    assert_eq!((p.arms(MONO), p.arms(REAL)), (0, 1), "the realtime timeout, alone");
     // A time in the past fires at once.
     p.set(h, 1, 0);
-    s.wake().unwrap();
+    p.wake();
     assert_eq!(p.wait(h, LIMIT_MS, false), NtStatus(0));
 }
 
 #[test]
-fn many_timers_share_the_two_timerfds() {
+fn many_timers_share_the_two_timeouts() {
+    if !ring_available() {
+        return;
+    }
     let p = P::new("many");
-    let s = p.scheduler();
     let timers: Vec<Handle> = (0..200)
         .map(|i| (i, p.timer(true)))
         .map(|(i, h)| {
@@ -191,20 +222,97 @@ fn many_timers_share_the_two_timerfds() {
             h
         })
         .collect();
-    s.wake().unwrap();
+    p.wake();
     for (i, h) in timers.iter().enumerate() {
         assert_eq!(p.wait(*h, LIMIT_MS, false), NtStatus(0), "timer {i}");
     }
+    // One armed timeout per clock; a re-arm holds the old one in the ring
+    // only until its cancel completes.
+    let most = p.stat(|s| s.most_timeouts.load(Ordering::SeqCst) as u64);
+    assert!(most <= 2, "{most} timeouts of one clock in the ring");
+    let arms = p.arms(MONO) + p.arms(REAL);
+    assert!(arms <= p.passes() * 2, "{arms} timeouts for {} passes", p.passes());
+}
+
+#[test]
+fn an_earlier_deadline_rearms_with_the_next_generation() {
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("earlier");
+    let far = p.timer(true);
+    p.set(far, -(60_000 * MS), 0);
+    p.wake();
+    assert!(eventually(|| p.arms(MONO) == 1), "armed 60 s ahead");
+    let stale = p.stat(|s| s.timer_stale.load(Ordering::SeqCst));
+    let near = p.timer(true);
+    p.set(near, -20 * MS, 0);
+    p.wake();
+    assert_eq!(p.wait(near, LIMIT_MS, false), NtStatus(0), "the earlier deadline fired");
+    assert_eq!(p.wait(far, 0, false), NtStatus::TIMEOUT, "the far one did not");
+    // Generation 2 replaced generation 1, whose cancelled completion is
+    // stale; after the expiry the far deadline is armed again (generation 3).
+    assert!(eventually(|| p.arms(MONO) == 3), "{} monotonic timeouts", p.arms(MONO));
+    assert!(eventually(|| p.stat(|s| s.timer_stale.load(Ordering::SeqCst)) > stale), "the cancelled one ignored");
+}
+
+#[test]
+fn a_later_deadline_keeps_the_armed_timeout_and_its_early_expiry_rearms() {
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("later");
+    let h = p.timer(true);
+    p.set(h, -30 * MS, 0);
+    p.wake();
+    assert!(eventually(|| p.arms(MONO) == 1));
+    let before = p.passes();
+    // Moved later: the set's pass keeps the 30 ms timeout.
+    p.set(h, -(60_000 * MS), 0);
+    p.wake();
+    assert!(eventually(|| p.passes() > before));
+    assert_eq!(p.arms(MONO), 1, "no re-arm for a later deadline");
+    // Its expiry fires nothing and arms the 60 s deadline.
+    assert!(eventually(|| p.arms(MONO) == 2), "re-armed after the early expiry");
+    assert_eq!(p.wait(h, 0, false), NtStatus::TIMEOUT, "nothing fired at 30 ms");
+}
+
+#[test]
+fn a_burst_of_sets_asks_for_one_wake() {
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("burst");
+    let timers: Vec<Handle> = (0..100).map(|_| p.timer(true)).collect();
+    p.wake();
+    assert!(eventually(|| p.passes() >= 1));
+    let (wakes, passes) = (p.stat(|s| s.timer_wakes.load(Ordering::SeqCst)), p.passes());
+    // A hundred sets while the reactor cannot take the lock: the first asks
+    // for a pass, and at most one more lands after the reactor cleared it.
+    p.gw().with_nt_layer(|nt| {
+        for h in &timers {
+            let req = SetTimer { due: -(60_000 * MS), routine: 0, context: 0, resume: false, period: 0 };
+            assert!(nt.set_timer(&p.ctx, *h, req, monotonic_now()).is_ok());
+            p.reactor().wake_timers().unwrap();
+        }
+    });
+    assert!(eventually(|| p.passes() > passes));
+    std::thread::sleep(Duration::from_millis(50));
+    let woke = p.stat(|s| s.timer_wakes.load(Ordering::SeqCst)) - wakes;
+    assert!((1..=2).contains(&woke), "{woke} wakes for 100 sets");
+    assert!(p.passes() - passes <= 2, "{} passes for 100 sets", p.passes() - passes);
 }
 
 #[test]
 fn a_timer_apc_reaches_the_setting_thread() {
+    if !ring_available() {
+        return;
+    }
     let p = P::new("apc");
-    let s = p.scheduler();
     let h = p.timer(true);
     let before = realtime_now();
     p.set_with(h, SetTimer { due: -10 * MS, routine: 0x1400_1000, context: 5, resume: false, period: 0 });
-    s.wake().unwrap();
+    p.wake();
     // An alertable wait ends for the queued APC (D247), within 5 s.
     assert_eq!(p.wait(h, LIMIT_MS, true), NtStatus::ALERTED);
     let a = p.gw().with_nt_layer(|nt| nt.next_user_apc(&p.ctx)).expect("the timer's APC");
@@ -215,31 +323,87 @@ fn a_timer_apc_reaches_the_setting_thread() {
 }
 
 #[test]
-fn the_thread_ends_with_the_gateway_and_closes_its_descriptors() {
+fn wind_down_cancels_a_timeout_armed_an_hour_ahead() {
+    if !ring_available() {
+        return;
+    }
+    let mut p = P::new("wind-down");
+    let mono = p.timer(true);
+    let real = p.timer(true);
+    p.set(mono, -(3_600_000 * MS), 0);
+    p.set(real, (realtime_now() + 3_600_000 * MS as u64) as i64, 0);
+    p.wake();
+    assert!(eventually(|| p.arms(MONO) == 1 && p.arms(REAL) == 1));
+    let leaked = sys::uring::leaked();
+    let t = Instant::now();
+    drop(p.reactor.take());
+    assert!(t.elapsed() < WIND_DOWN, "stopped in {:?}: the timeouts were cancelled", t.elapsed());
+    assert_eq!(sys::uring::leaked(), leaked, "nothing left in the ring");
+}
+
+#[test]
+fn the_reactor_outlives_the_gateway_without_keeping_it() {
+    if !ring_available() {
+        return;
+    }
     let mut p = P::new("orphan");
-    let s = p.scheduler();
-    let descriptors = s.descriptors();
     let h = p.timer(true);
-    p.set(h, -(60_000 * MS), 0);
-    s.wake().unwrap();
-    // The gateway goes (the process ends): the thread holds it weakly and
-    // ends at its next pass, even with a timer armed.
+    p.set(h, -20 * MS, 0);
+    p.wake();
+    assert!(eventually(|| p.arms(MONO) == 1));
+    // The gateway goes (the process ends): the reactor holds it weakly; the
+    // expiry's pass finds it gone and arms nothing.
     let weak = Arc::downgrade(p.gw());
     p.gw = None;
-    assert!(eventually(|| weak.upgrade().is_none()), "no keep-alive from the scheduler");
-    s.wake().unwrap();
-    assert!(eventually(|| s.finished()), "the thread ended");
-    drop(s);
-    assert!(descriptors.upgrade().is_none(), "timerfds and eventfd closed");
-    // Dropping the handle stops an idle thread that still has its gateway.
-    let p = P::new("drop");
-    let s = p.scheduler();
-    let descriptors = s.descriptors();
-    assert!(eventually(|| s.passes() >= 1));
+    assert!(eventually(|| weak.upgrade().is_none()), "no keep-alive from the reactor");
+    assert!(eventually(|| p.passes() >= 2), "the expiry ran its pass");
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(p.arms(MONO), 1, "nothing re-armed without the NT layer");
     let t = Instant::now();
-    drop(s);
-    assert!(t.elapsed() < Duration::from_secs(5), "woken and joined");
-    assert!(descriptors.upgrade().is_none());
+    drop(p.reactor.take());
+    assert!(t.elapsed() < Duration::from_secs(5), "stopped and joined");
+}
+
+#[test]
+fn family_timers_start_the_reactor() {
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("family");
+    // No family timer: nothing starts.
+    assert_eq!(start_family(p.gw(), p.reactor.as_ref()), Ok(()));
+    std::thread::sleep(Duration::from_millis(20));
+    assert_eq!(p.passes(), 0);
+    let inherit = ObjectAttributes { root: Handle::NULL, name: None, attributes: 0x2 };
+    let h = p.timer_with(true, Some(inherit));
+    let export = p.gw().with_nt_layer(|nt| nt.export_inheritable(None, 40, &[])).expect("the export");
+    export.commit();
+    assert!(p.gw().with_nt_layer(|nt| nt.has_family_timers()), "promoted to a family timer (D277)");
+    p.set(h, -20 * MS, 0);
+    // A child that inherited it never sets it: the reactor starts anyway.
+    assert_eq!(start_family(p.gw(), p.reactor.as_ref()), Ok(()));
+    assert_eq!(p.wait(h, LIMIT_MS, false), NtStatus(0));
+    assert!(p.passes() >= 1);
+    assert_eq!(start_family(p.gw(), None), Err(NtStatus::NOT_SUPPORTED), "no reactor: refused (D278)");
+}
+
+#[test]
+fn no_minwine_timers_thread_exists() {
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("threads");
+    let h = p.timer(true);
+    p.set(h, -10 * MS, 0);
+    p.wake();
+    assert_eq!(p.wait(h, LIMIT_MS, false), NtStatus(0));
+    let names: Vec<String> = std::fs::read_dir("/proc/self/task")
+        .unwrap()
+        .filter_map(|t| std::fs::read_to_string(t.ok()?.path().join("comm")).ok())
+        .map(|n| n.trim().to_string())
+        .collect();
+    assert!(names.iter().any(|n| n == "minwine-io"), "{names:?}");
+    assert!(!names.iter().any(|n| n == "minwine-timers"), "{names:?}");
 }
 
 /// D345 (Task 08 follow-up timer probe run r1): NtQueryTimer's state and
@@ -247,8 +411,10 @@ fn the_thread_ends_with_the_gateway_and_closes_its_descriptors() {
 /// NtCreateTimer2 and the resolution request.
 #[test]
 fn query_timer2_and_resolution_follow_run_r1() {
+    if !ring_available() {
+        return;
+    }
     let p = P::new("query");
-    let s = p.scheduler();
     let h = p.timer(true);
     let (mono, real) = (monotonic_now(), realtime_now());
     // Never set: minus the monotonic reading, not signalled.
@@ -258,7 +424,7 @@ fn query_timer2_and_resolution_follow_run_r1() {
     let q = p.gw().with_nt_layer(|nt| nt.query_timer(h, monotonic_now(), realtime_now())).unwrap();
     assert!(q.remaining > 4_000 * MS && q.remaining <= 5_000 * MS, "{}", q.remaining);
     p.set(h, -MS, 0);
-    s.wake().unwrap();
+    p.wake();
     assert_eq!(p.wait(h, LIMIT_MS, false), NtStatus(0));
     let q = p.gw().with_nt_layer(|nt| nt.query_timer(h, monotonic_now(), realtime_now())).unwrap();
     assert!(q.signalled && q.remaining < 0, "an expired one-shot is unarmed");
@@ -285,7 +451,7 @@ fn query_timer2_and_resolution_follow_run_r1() {
     // NtSetTimer takes an IRTimer too (run r1 t2-ntsettimer-on-timer2); it
     // stays one after the set.
     p.set(t2, -MS, 0);
-    s.wake().unwrap();
+    p.wake();
     assert_eq!(p.wait(t2, LIMIT_MS, false), NtStatus(0));
     assert_eq!(p.gw().with_nt_layer(|nt| nt.check_timer2(t2)), Ok(()));
     // The resolution: one request, released once; clamped to 0.5 ms..15.625 ms.
@@ -306,4 +472,97 @@ fn the_timer_resolution_picks_the_timer_slack() {
     assert_eq!(slack_for(PRECISE_RESOLUTION), 1);
     assert_eq!(slack_for(PRECISE_RESOLUTION + 1), 0);
     assert_eq!(slack_for(nt_layer::timers::RESOLUTION_COARSEST), 0);
+}
+
+impl P {
+    /// A set through `after_set`, as `NtSetTimer` does (D723): the new
+    /// deadlines are read under the same lock. Whether it asked for a pass.
+    fn set_and_ask(&self, h: Handle, due: i64) -> bool {
+        let req = SetTimer { due, routine: 0, context: 0, resume: false, period: 0 };
+        let (family, deadlines) = self.gw().with_nt_layer(|nt| {
+            assert!(nt.set_timer(&self.ctx, h, req, monotonic_now()).is_ok());
+            (nt.has_family_timers(), deadlines_ns(nt.timer_deadlines()))
+        });
+        after_set(self.reactor(), family, deadlines).expect("the reactor fires timers")
+    }
+
+    fn wakes(&self) -> u64 {
+        self.stat(|s| s.timer_wakes.load(Ordering::SeqCst))
+    }
+}
+
+/// D723 item 3: a set whose deadline is at or after the armed one asks for
+/// no pass, and still fires on time; an earlier one, or one with nothing
+/// armed, asks.
+#[test]
+fn a_set_with_a_later_deadline_makes_no_wake_and_still_fires() {
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("later-no-wake");
+    let first = p.timer(true);
+    assert!(p.set_and_ask(first, -50 * MS), "nothing armed: it asks");
+    assert!(eventually(|| p.arms(MONO) == 1));
+    let wakes = p.wakes();
+    let later = p.timer(true);
+    let set = Instant::now();
+    assert!(!p.set_and_ask(later, -100 * MS), "after the armed deadline: no wake");
+    assert_eq!(p.wakes(), wakes);
+    assert_eq!(p.stat(|s| s.timer_wakes_skipped.load(Ordering::SeqCst)), 1);
+    assert_eq!(p.wait(first, LIMIT_MS, false), NtStatus(0));
+    assert_eq!(p.wait(later, LIMIT_MS, false), NtStatus(0), "fired by the pass of the armed timeout's expiry");
+    assert!(set.elapsed() >= Duration::from_millis(100), "not before its time");
+    // An earlier deadline than the armed one asks.
+    let far = p.timer(true);
+    assert!(p.set_and_ask(far, -(60_000 * MS)), "nothing armed after the expiries: it asks");
+    assert!(eventually(|| p.stat(|s| s.timer_passes.load(Ordering::SeqCst)) >= 3 && p.arms(MONO) == 2));
+    let near = p.timer(true);
+    assert!(p.set_and_ask(near, -10 * MS), "earlier than the armed 60 s: it asks");
+    assert_eq!(p.wait(near, LIMIT_MS, false), NtStatus(0));
+    // The realtime clock is compared on its own.
+    let abs = p.timer(true);
+    assert!(p.set_and_ask(abs, (realtime_now() + 60_000 * MS as u64) as i64), "nothing armed on the realtime clock");
+}
+
+/// D723 item 3, the race of its argument: an expiry the reactor has taken
+/// publishes "none" before its pass takes the NT-layer lock, so a set that
+/// takes the lock first and has a later deadline still asks.
+#[test]
+fn a_set_racing_an_expiry_still_asks_for_a_pass() {
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("race");
+    let first = p.timer(true);
+    assert!(p.set_and_ask(first, -20 * MS));
+    assert!(eventually(|| p.arms(MONO) == 1));
+    let later = p.timer(true);
+    let req = SetTimer { due: -2_000 * MS, routine: 0, context: 0, resume: false, period: 0 };
+    let passes = p.passes();
+    let (family, deadlines) = p.gw().with_nt_layer(|nt| {
+        // The timeout expires meanwhile: the reactor takes it, publishes
+        // "none" and waits for this lock to run its pass.
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(nt.set_timer(&p.ctx, later, req, monotonic_now()).is_ok());
+        (nt.has_family_timers(), deadlines_ns(nt.timer_deadlines()))
+    });
+    assert_eq!(p.passes(), passes + 1, "the expiry's pass waited for the lock");
+    assert!(after_set(p.reactor(), family, deadlines).unwrap(), "\"none\" published: it asks");
+    assert_eq!(p.wait(first, LIMIT_MS, false), NtStatus(0));
+    assert_eq!(p.wait(later, LIMIT_MS, false), NtStatus(0));
+}
+
+/// D723 item 3: a process with family timers (D277) always asks.
+#[test]
+fn family_timers_always_ask_for_a_pass() {
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("family-asks");
+    let first = p.timer(true);
+    assert!(p.set_and_ask(first, -(60_000 * MS)));
+    assert!(eventually(|| p.arms(MONO) == 1));
+    let later = [Some(u64::MAX - 1), None];
+    assert!(!after_set(p.reactor(), false, later).unwrap(), "later, not family: no wake");
+    assert!(after_set(p.reactor(), true, later).unwrap(), "family: it asks");
 }

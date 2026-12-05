@@ -75,6 +75,15 @@ impl P {
     }
 
     fn configured(name: &str, disabled: Option<&str>, hold: Option<Duration>) -> P {
+        Self::built(name, disabled, hold, |gw| Arc::new(Arc::downgrade(gw)))
+    }
+
+    fn built(
+        name: &str,
+        disabled: Option<&str>,
+        hold: Option<Duration>,
+        sink: impl FnOnce(&Arc<InProcessGateway>) -> Arc<dyn Sink>,
+    ) -> P {
         let dir = std::env::temp_dir().join(format!("minwine-io-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -98,7 +107,7 @@ impl P {
             faults: Some(faults.clone()),
             hold,
         };
-        let reactor = Reactor::new(Arc::new(Arc::downgrade(&gw)), config).unwrap();
+        let reactor = Reactor::new(sink(&gw), config).unwrap();
         let executor = reactor.executor();
         gw.with_nt_layer(|nt| nt.set_executor(executor));
         P { gw, mem, ctx, dir, reactor: Some(reactor), faults }
@@ -778,7 +787,7 @@ fn a_disabled_ring_refuses_asynchronous_requests_visibly() {
 }
 
 #[test]
-fn polls_report_timerfd_eventfd_inotify_and_pidfd_readiness() {
+fn polls_report_eventfd_inotify_and_pidfd_readiness() {
     if !ring_available() {
         return;
     }
@@ -789,7 +798,6 @@ fn polls_report_timerfd_eventfd_inotify_and_pidfd_readiness() {
         Box::new(move |r: i32| send.send((name, r)).unwrap()) as PollSink
     };
     let r = p.reactor();
-    let timer = Arc::new(sys::timer::create_monotonic().unwrap());
     let efd = Arc::new(sys::notify::eventfd().unwrap());
     let ino = Arc::new(sys::notify::inotify().unwrap());
     let watched = p.dir.join("watched");
@@ -797,23 +805,21 @@ fn polls_report_timerfd_eventfd_inotify_and_pidfd_readiness() {
     sys::notify::add_watch(&ino, watched.to_str().unwrap()).unwrap();
     let mut child = std::process::Command::new("true").spawn().unwrap();
     let pidfd: Holder = Arc::new(sys::process::pidfd_open(child.id() as i32).unwrap());
-    r.poll(timer.clone(), codes::POLLIN, sink("timerfd")).unwrap();
     r.poll(efd.clone(), codes::POLLIN, sink("eventfd")).unwrap();
     r.poll(ino.clone(), codes::POLLIN, sink("inotify")).unwrap();
     r.poll(pidfd, codes::POLLIN, sink("pidfd")).unwrap();
     // Nothing is ready yet but the child, which may already have exited.
-    sys::timer::arm_once(&timer, Duration::from_millis(5)).unwrap();
     sys::notify::signal(&efd).unwrap();
     std::fs::write(p.dir.join("file"), b"x").unwrap();
     std::fs::rename(p.dir.join("file"), watched.join("file")).unwrap();
     let mut seen = Vec::new();
-    while seen.len() < 4 {
+    while seen.len() < 3 {
         let (name, r) = recv.recv_timeout(LIMIT).expect("a readiness report");
         assert!(r > 0 && r as u32 & codes::POLLIN != 0, "{name}: {r}");
         seen.push(name);
     }
     seen.sort();
-    assert_eq!(seen, ["eventfd", "inotify", "pidfd", "timerfd"]);
+    assert_eq!(seen, ["eventfd", "inotify", "pidfd"]);
     let _ = child.wait();
     // A removed poll reports -ECANCELED, once.
     let quiet = Arc::new(sys::notify::eventfd().unwrap());
@@ -1603,4 +1609,188 @@ fn a_cached_read_completes_at_once_and_one_at_the_end_still_pends() {
     assert_eq!(p.wait(e2), NtStatus::SUCCESS);
     assert_eq!(p.iosb(1), (NtStatus::END_OF_FILE, 0));
     p.until("retirement", || p.idle());
+}
+
+/// D722: timer operations never wait in the backlog. With more pending pipe
+/// reads than the ring holds, a timer set afterwards still arms at once and
+/// fires on time.
+#[test]
+fn a_timer_arms_and_fires_while_pending_pipe_reads_fill_the_ring() {
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("timer-full");
+    let mut writers = Vec::new();
+    let reads = RING_ENTRIES as u64 + 64;
+    for i in 0..reads {
+        let (h, w) = p.pipe_reader();
+        assert_eq!(p.io(Sysno::NtReadFile, h, Handle::NULL, i, 16, 0), NtStatus::PENDING, "read {i}");
+        writers.push(w);
+    }
+    p.until("the backlog", || p.reactor().stats().most_backlog.load(Ordering::Relaxed) >= 1);
+    let req = nt_abi::NtRequest::CreateSync {
+        kind: nt_abi::SyncKind::Timer,
+        handle_out: guest_mem::GuestPtr::new(OUT),
+        access: nt_types::sync::timer::ALL_ACCESS,
+        object: None,
+        params: nt_abi::SyncParams::Timer { notification: true },
+    };
+    let h = match p.gw.with_nt_layer(|nt| nt.handle(&p.ctx, req)) {
+        nt_abi::NtReply::Handle { status, handle, .. } if status == NtStatus::SUCCESS => handle,
+        r => panic!("{r:?}"),
+    };
+    let set = Instant::now();
+    let due = nt_layer::timers::SetTimer { due: -20 * 10_000, routine: 0, context: 0, resume: false, period: 0 };
+    let now = crate::timers::monotonic_now();
+    assert!(p.gw.with_nt_layer(|nt| nt.set_timer(&p.ctx, h, due, now)).is_ok());
+    p.reactor().wake_timers().unwrap();
+    let signalled = || {
+        let (mono, real) = (crate::timers::monotonic_now(), crate::timers::realtime_now());
+        p.gw.with_nt_layer(|nt| nt.query_timer(h, mono, real)).unwrap().signalled
+    };
+    p.until("the timer", signalled);
+    let late = set.elapsed();
+    assert!(late >= Duration::from_millis(20), "not before its time: {late:?}");
+    assert!(late < Duration::from_secs(1), "fired {late:?} after its set, behind {reads} reads");
+    assert_eq!(p.reactor().stats().timer_arms[0].load(Ordering::Relaxed), 1);
+    assert!(p.reactor().stats().most_backlog.load(Ordering::Relaxed) >= 1, "the reads still waited");
+    // The reads end with their pipes.
+    drop(writers);
+    p.until("the reads", || p.idle());
+}
+
+/// D723 item 1: each loop pass makes one `io_uring_enter`, which submits
+/// what is queued and waits: no separate submit.
+#[test]
+fn each_loop_pass_makes_one_io_uring_enter() {
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("one-enter");
+    let (h, mut w) = p.pipe_reader();
+    for i in 0..20 {
+        let e = p.event();
+        assert_eq!(p.io(Sysno::NtReadFile, h, e, i, 4, 0), NtStatus::PENDING);
+        w.write_all(b"data").unwrap();
+        assert_eq!(p.wait(e), NtStatus::SUCCESS);
+        assert_eq!(p.iosb(i), (NtStatus::SUCCESS, 4));
+    }
+    let s = p.reactor().stats();
+    let (loops, enters) = (s.loops.load(Ordering::SeqCst), s.enters.load(Ordering::SeqCst));
+    assert!(loops >= 20, "{loops} passes");
+    // The pass in progress may have counted its pass and not yet its enter.
+    assert!(enters == loops || enters + 1 == loops, "{enters} enters for {loops} passes");
+}
+
+/// The gateway's sink, logging the order of publications ('c') and timer
+/// passes ('t'); the first publication after `slow` is set sleeps.
+struct Logging {
+    inner: Weak<InProcessGateway>,
+    log: Mutex<Vec<char>>,
+    slow: AtomicBool,
+}
+
+impl Sink for Logging {
+    fn complete(&self, c: Completion) {
+        lock(&self.log).push('c');
+        if self.slow.swap(false, Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        self.inner.complete(c);
+    }
+    fn cancel_done(&self, ticket: CancelTicket, found: bool) {
+        self.inner.cancel_done(ticket, found);
+    }
+    fn timer_pass(&self) -> Option<Deadlines> {
+        lock(&self.log).push('t');
+        self.inner.timer_pass()
+    }
+}
+
+/// D723 item 2: an expiry that arrives while the reactor publishes a batch
+/// of pipe completions runs its pass before the rest of the batch.
+#[test]
+fn a_timer_expiry_runs_its_pass_before_the_rest_of_a_batch() {
+    if !ring_available() {
+        return;
+    }
+    let mut logging = None;
+    let p = P::built("timers-first", None, None, |gw| {
+        let l =
+            Arc::new(Logging { inner: Arc::downgrade(gw), log: Mutex::new(Vec::new()), slow: AtomicBool::new(false) });
+        logging = Some(l.clone());
+        l
+    });
+    let logging = logging.unwrap();
+    const N: u64 = 40;
+    let mut writers = Vec::new();
+    for i in 0..N {
+        let (h, w) = p.pipe_reader();
+        assert_eq!(p.io(Sysno::NtReadFile, h, Handle::NULL, i, 4, 0), NtStatus::PENDING);
+        writers.push(w);
+    }
+    p.until("the reads in the ring", || p.reactor().stats().most_in_flight.load(Ordering::Relaxed) as u64 > N);
+    let req = nt_abi::NtRequest::CreateSync {
+        kind: nt_abi::SyncKind::Timer,
+        handle_out: guest_mem::GuestPtr::new(OUT),
+        access: nt_types::sync::timer::ALL_ACCESS,
+        object: None,
+        params: nt_abi::SyncParams::Timer { notification: true },
+    };
+    let t = match p.gw.with_nt_layer(|nt| nt.handle(&p.ctx, req)) {
+        nt_abi::NtReply::Handle { status, handle, .. } if status == NtStatus::SUCCESS => handle,
+        r => panic!("{r:?}"),
+    };
+    // Due in 100 ms: the first publication below sleeps 300 ms, so the
+    // expiry arrives while the rest of the batch waits.
+    let due = nt_layer::timers::SetTimer { due: -100 * 10_000, routine: 0, context: 0, resume: false, period: 0 };
+    let now = crate::timers::monotonic_now();
+    assert!(p.gw.with_nt_layer(|nt| nt.set_timer(&p.ctx, t, due, now)).is_ok());
+    p.reactor().wake_timers().unwrap();
+    p.until("the timeout armed", || p.reactor().stats().timer_arms[0].load(Ordering::SeqCst) == 1);
+    lock(&logging.log).clear();
+    logging.slow.store(true, Ordering::SeqCst);
+    for w in &mut writers {
+        w.write_all(b"data").unwrap();
+    }
+    p.until("the reads", || p.idle());
+    let log: String = lock(&logging.log).iter().collect();
+    let first_pass = log.find('t').expect("the expiry's pass");
+    let after = log[first_pass..].matches('c').count();
+    assert!(after as u64 >= N / 2, "the pass ran behind the batch: {log}");
+}
+
+/// D723 item 4: the reactor waits on its eventfd with a ring read. A burst
+/// of writes while the reactor is held gives one more completion, which
+/// reads the whole count, and an idle reactor does not loop.
+#[test]
+fn a_burst_of_wake_writes_gives_one_read_completion_and_no_busy_loop() {
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("wake-read");
+    p.reactor().timers_ready().unwrap();
+    let s = p.reactor().stats();
+    let shared = &p.reactor().shared;
+    // Started and idle in its first wait.
+    p.until("the first pass", || s.enters.load(Ordering::SeqCst) >= 1);
+    std::thread::sleep(Duration::from_millis(50));
+    let (reads, count) = (s.wake_reads.load(Ordering::SeqCst), s.wake_count.load(Ordering::SeqCst));
+    {
+        // The reactor's first completion stops at the queue lock; the other
+        // 99 writes land meanwhile.
+        let _q = lock(&shared.queue);
+        for _ in 0..100 {
+            sys::notify::signal(&shared.wake).unwrap();
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    p.until("the count", || s.wake_count.load(Ordering::SeqCst) == count + 100);
+    let completions = s.wake_reads.load(Ordering::SeqCst) - reads;
+    assert!((1..=2).contains(&completions), "{completions} read completions for 100 writes");
+    // Idle: no pass while nothing happens.
+    std::thread::sleep(Duration::from_millis(50));
+    let loops = s.loops.load(Ordering::SeqCst);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(s.loops.load(Ordering::SeqCst), loops, "no busy loop");
 }

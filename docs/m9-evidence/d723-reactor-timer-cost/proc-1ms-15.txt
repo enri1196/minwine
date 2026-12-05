@@ -1,0 +1,25 @@
+workload                 build  thread            vol cs/op invol cs/op  cpu us/op  n
+waitable-timer-1ms       n      guest-main            1.000       0.000      45.51  15
+waitable-timer-1ms       n      main                  0.004       0.000       6.16  15
+waitable-timer-1ms       n      minwine-clock         0.072       0.000       1.90  15
+waitable-timer-1ms       n      minwine-io            1.998       0.000      41.85  15
+waitable-timer-1ms       old    guest-main            1.000       0.000      42.67  15
+waitable-timer-1ms       old    main                  0.004       0.000       5.69  15
+waitable-timer-1ms       old    minwine-clock         0.072       0.000       1.97  15
+waitable-timer-1ms       old    minwine-timers        1.998       0.000      38.40  15
+waitable-timer-1ms       p1     guest-main            1.002       0.000      45.50  15
+waitable-timer-1ms       p1     main                  0.006       0.000       6.02  15
+waitable-timer-1ms       p1     minwine-clock         0.072       0.000       2.01  15
+waitable-timer-1ms       p1     minwine-io            1.998       0.000      37.73  15
+waitable-timer-1ms       p12    guest-main            1.000       0.000      45.74  15
+waitable-timer-1ms       p12    main                  0.006       0.000       6.45  15
+waitable-timer-1ms       p12    minwine-clock         0.074       0.000       2.06  15
+waitable-timer-1ms       p12    minwine-io            2.000       0.000      37.82  15
+waitable-timer-1ms       p123   guest-main            1.002       0.000      42.54  15
+waitable-timer-1ms       p123   main                  0.006       0.000       5.68  15
+waitable-timer-1ms       p123   minwine-clock         0.074       0.000       2.06  15
+waitable-timer-1ms       p123   minwine-io            1.998       0.000      39.20  15
+waitable-timer-1ms       p1234  guest-main            1.002       0.000      45.27  15
+waitable-timer-1ms       p1234  main                  0.004       0.000       6.16  15
+waitable-timer-1ms       p1234  minwine-clock         0.074       0.000       1.59  15
+waitable-timer-1ms       p1234  minwine-io            1.998       0.000      42.90  15

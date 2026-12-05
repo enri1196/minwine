@@ -10,7 +10,7 @@ use std::os::unix::fs::FileTypeExt;
 use std::path::Path;
 
 use crate::capability::{HostFacts, Outcome, ProbeRequest, REQUIRED_OPCODES, SdlFacts};
-use sys::{fd, kernel, notify, process, timer, uring};
+use sys::{fd, kernel, notify, process, uring};
 
 const ENOENT: i32 = 2;
 const EPERM: i32 = 1;
@@ -88,7 +88,6 @@ fn wayland_socket() -> Outcome {
 /// asked for; SDL display and audio are not started by this function.
 pub fn gather(requested: ProbeRequest) -> HostFacts {
     let (io_uring_setup, io_uring_opcodes) = io_uring();
-    let timerfd = timer::probe_clocks().and_then(|()| timer::arm_probe());
     HostFacts {
         kernel_release: kernel::release().ok(),
         io_uring_setup,
@@ -97,7 +96,7 @@ pub fn gather(requested: ProbeRequest) -> HostFacts {
         pidfd_open: probe("pidfd_open", process::pidfd_open(std::process::id() as i32)),
         clone3: probe("clone3", process::clone3_present()),
         pidfd_child: probe("clone3(CLONE_PIDFD) and waitid(P_PIDFD)", process::clone3_pidfd_child()),
-        timerfd: probe("timerfd arm and read", timerfd),
+        io_uring_timeout: probe("io_uring absolute timeout on each clock", uring::timeout_probe()),
         eventfd: probe("eventfd signal and read", notify::eventfd_probe()),
         inotify: probe("inotify", notify::inotify_probe()),
         memfd_seal: probe("memfd_create", fd::memfd_sealable()),
