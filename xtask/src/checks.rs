@@ -82,6 +82,10 @@ struct SourceRule {
     /// Files where a finding is an error although the rule warns elsewhere
     /// (D688 rule 13: a rule becomes an error file by file).
     deny_in: &'static [&'static str],
+    /// Whether test code is checked too. A rule that skips it skips test
+    /// files and the lines of an inline `#[cfg(test)]` module
+    /// ([`test_code_from`]).
+    tests: bool,
     /// The finding on a line of code (comments stripped), if any.
     check: fn(rel: &str, code: &str) -> Option<String>,
 }
@@ -102,7 +106,8 @@ impl SourceRule {
             for p in files {
                 let Ok(text) = util::read(&p) else { continue };
                 let rel = p.strip_prefix(root).unwrap_or(&p).to_string_lossy().replace('\\', "/");
-                for (i, line) in text.lines().enumerate() {
+                let checked = if self.tests { usize::MAX } else { test_code_from(&rel, &text) };
+                for (i, line) in text.lines().enumerate().take(checked) {
                     let code = line.split("//").next().unwrap_or("");
                     if let Some(f) = (self.check)(&rel, code) {
                         out.push((rel.clone(), format!("{rel}:{}: {f}", i + 1)));
@@ -115,11 +120,43 @@ impl SourceRule {
 }
 
 /// D682's source rules, in the order of the plan's steps, then D688's.
-const SOURCE_RULES: [SourceRule; 3] = [
-    SourceRule { name: "path-outside-crate", deny: true, deny_in: &[], check: path_outside_crate },
-    SourceRule { name: "raw-allocation", deny: true, deny_in: &[], check: raw_allocation },
-    SourceRule { name: "computed-address", deny: true, deny_in: &[], check: computed_address },
+const SOURCE_RULES: [SourceRule; 4] = [
+    SourceRule { name: "path-outside-crate", deny: true, deny_in: &[], tests: true, check: path_outside_crate },
+    SourceRule { name: "raw-allocation", deny: true, deny_in: &[], tests: true, check: raw_allocation },
+    SourceRule { name: "computed-address", deny: true, deny_in: &[], tests: true, check: computed_address },
+    SourceRule { name: "byte-offset", deny: false, deny_in: &[], tests: false, check: byte_offset },
 ];
+
+/// The first line of `text` that is test code: 0 for a test file (one named
+/// `tests.rs` or `*_tests.rs`, or under a `tests/` directory), the line of
+/// the first inline `#[cfg(test)]` module (`mod name {`, attributes
+/// between allowed), or past the end. Rust keeps that module last in a
+/// file, so every line from it on is test code; `#[cfg(test)] mod x;`
+/// names a file of its own and is not a start.
+fn test_code_from(rel: &str, text: &str) -> usize {
+    let name = rel.rsplit('/').next().unwrap_or(rel);
+    if name == "tests.rs" || name.ends_with("_tests.rs") || rel.split('/').any(|c| c == "tests") {
+        return 0;
+    }
+    let mut cfg_test = None;
+    for (i, line) in text.lines().enumerate() {
+        let mut code = line.split("//").next().unwrap_or("").trim();
+        if let Some(rest) = code.strip_prefix("#[cfg(test)]") {
+            cfg_test = cfg_test.or(Some(i));
+            code = rest.trim();
+        }
+        if code.is_empty() || code.starts_with("#[") {
+            continue;
+        }
+        if let Some(at) = cfg_test.take() {
+            let item = code.trim_start_matches("pub(crate) ").trim_start_matches("pub ");
+            if item.starts_with("mod ") && item.ends_with('{') {
+                return at;
+            }
+        }
+    }
+    usize::MAX
+}
 
 /// D682 item 5: a `#[path]` that leaves its own crate shares source by
 /// copying it; shared code is a crate. A sibling file of the same crate
@@ -313,6 +350,196 @@ fn computed(arg: &str) -> bool {
         }
     }
     false
+}
+
+/// Where `byte-offset` does not look (D716): the typed-access machinery,
+/// which turns structs into bytes and back, and D688 rule 12's parsers of
+/// byte formats no SDK header declares as a struct. Each entry is one
+/// file. A file that also reads an SDK struct by offsets is not here until
+/// that read is typed.
+const BYTE_OFFSET_HOMES: [&str; 10] = [
+    // `Plain`: the one place a struct's fields meet their byte offsets.
+    "crates/nt-types/src/abi/plain.rs",
+    // `read_pod`/`write_pod`: guest memory as `Plain` values (D688 rule 9).
+    "crates/guest-mem/src/lib.rs",
+    // `GuestPtr`/`GuestSlice`: the guest's typed access over raw addresses.
+    "guest-dlls/guest-common/src/ptr.rs",
+    // `#[cfg(test)] mod builder;` in `pe/src/lib.rs`: a PE writer that only
+    // tests use, spelling the headers by hand as their cross-check.
+    "crates/pe/src/builder.rs",
+    // PNG (big-endian chunks, IHDR), in icon and cursor resources (D441).
+    "crates/nt-layer/src/cursors/png.rs",
+    // regf, Windows' hive file format (D308): base block, bins, cells.
+    "crates/registry/src/regf.rs",
+    // minwine's registry files (D304): checkpoint and journal records.
+    "crates/registry/src/format.rs",
+    // The RT_MUI resource's configuration (D667 item 6): an undocumented
+    // header of offsets and sizes.
+    "crates/rtl/src/mui.rs",
+    // The CRT's inherited descriptors in `STARTUPINFO.lpReserved2`: a
+    // count, `count` flag bytes, then `count` handles, packed.
+    "crates/crt/src/fdinherit.rs",
+    // The desktop entry's icon as a PNG (IHDR) and the version resource's
+    // strings (D375, D400).
+    "crates/runtime/src/identity.rs",
+];
+
+/// The calls that encode or decode a value in bytes. A slice at a literal
+/// offset on a line with one of them is a layout. `copy_from_slice` is not
+/// one: on its own it copies any array.
+const BYTE_CODECS: [&str; 9] = [
+    "from_le_bytes",
+    "from_be_bytes",
+    "from_ne_bytes",
+    "to_le_bytes",
+    "to_be_bytes",
+    "to_ne_bytes",
+    "try_into",
+    "read_from",
+    "write_to",
+];
+
+/// Whether `name` is one of the repository's byte-buffer helpers, which
+/// take a buffer and an offset (`u32_at(b, 8)`, `put32(buf, 12, v)`,
+/// `rd16(t, p)`, `le32(b, o)`), or as a method or a closure over the
+/// buffer, the offset alone (`self.w64(off)`, `u64_at(8)`). Each has a
+/// width of 8, 16, 32 or 64: `{u,i}W_at`, `{u,i}Wat`, `le_{u,i}W`,
+/// `be_{u,i}W`, `put_{u,i}W`, or `put`, `get`, `set`, `rd`, `wr`, `le`,
+/// `be`, `r`, `w`, `p` then the width. Not here: `get_u32`/`set_u32`
+/// (kernelbase's console and thread classes take a class), `ld32`/`st32`
+/// (a typed pointer) and `u32le` (an appender, no offset).
+fn byte_helper(name: &str) -> bool {
+    let width = |s: &str| ["8", "16", "32", "64"].contains(&s);
+    let signed = |s: &str| s.strip_prefix(['u', 'i']).is_some_and(width);
+    if let Some(w) = name.strip_suffix("_at").or_else(|| name.strip_suffix("at"))
+        && signed(w)
+    {
+        return true;
+    }
+    ["le_", "be_", "put_"].iter().any(|p| name.strip_prefix(p).is_some_and(signed))
+        || ["put", "get", "set", "rd", "wr", "le", "be", "r", "w", "p"]
+            .iter()
+            .any(|p| name.strip_prefix(p).is_some_and(width))
+}
+
+/// Whether an expression adds an integer literal to an offset: `8`,
+/// `8 + 8 * i`, `o + 4`, `len - 4`, `0x10`. A literal that scales or
+/// divides (`2 * i`, `r + 4 * x`, `i / 64`) is a stride, and a digit in a
+/// name (`u32`, `x1`) is not a literal.
+fn literal_based(expr: &str) -> bool {
+    let ident = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let scales = |c: Option<char>| matches!(c, Some('*' | '/' | '%' | '<' | '>'));
+    expr.char_indices().any(|(i, c)| {
+        if !c.is_ascii_digit() || expr[..i].ends_with(ident) {
+            return false;
+        }
+        let end = expr[i..].find(|c: char| !ident(c)).map_or(expr.len(), |n| i + n);
+        !scales(expr[..i].trim_end().chars().last()) && !scales(expr[end..].trim_start().chars().next())
+    })
+}
+
+/// `code` with the text of its string literals blanked, so a `[` or a
+/// digit in a message does not count.
+fn without_strings(code: &str) -> String {
+    let (mut out, mut in_str, mut escaped) = (String::with_capacity(code.len()), false, false);
+    for c in code.chars() {
+        out.push(if in_str && !(c == '"' && !escaped) { ' ' } else { c });
+        if c == '"' && !escaped {
+            in_str = !in_str;
+        }
+        escaped = in_str && c == '\\' && !escaped;
+    }
+    out
+}
+
+/// Whether a slice `[a..b]` (`b` without its `=`) starts at a literal
+/// offset: `b[8..16]`, `h[8 + 8 * i..]`, `b[o + 4..o + 8]`, or with no
+/// start, ends at one, `b[..4]`. Not a cursor and a width, `b[p..p + 4]`,
+/// nor one head slot then a payload, `v[1..1 + args.len()]` (the call
+/// vectors' selector, a count, a flags byte).
+fn literal_slice(a: &str, b: &str) -> bool {
+    let (a, b) = (a.trim(), b.trim().trim_start_matches('='));
+    if a.is_empty() {
+        return literal_based(b);
+    }
+    let payload = !literal_based(b.strip_prefix("1 +").unwrap_or(b));
+    literal_based(a) && !(a == "1" && payload)
+}
+
+/// D716 (D688 rule 13, for byte buffers): a layout spelled as byte
+/// offsets. Line by line, it flags:
+/// - a [`byte_helper`] call at a literal offset: `u32_at(b, 8)`,
+///   `put32(buf, o + 12, v)`, `self.w64(4)`;
+/// - on a line that encodes or decodes a value ([`BYTE_CODECS`] or a
+///   helper call), a [`literal_slice`]: `b[8..16]`, `h[8 + 8 * i..]`,
+///   `b[..4]`;
+/// - with `from_*_bytes` on the line, an array whose first element is at
+///   a literal index, `[b[2], b[3]]` (`[c[0], c[1]]` decodes a chunk).
+///
+/// Ordinary indexing passes: a line with no codec (`v[0]`, `args[2]`,
+/// `s[1..]`, and `copy_from_slice` alone, which copies arrays of
+/// pointers, colours or UTF-16 as often as bytes), elements after an
+/// array's first (`[b[i], b[i + 1]]`), the bytes of a value
+/// (`x.to_be_bytes()[2..]`), array literals and types (`[0u8; 4]`,
+/// `&[1, 2]`), and digits in strings.
+fn byte_offset(rel: &str, code: &str) -> Option<String> {
+    if BYTE_OFFSET_HOMES.contains(&rel) {
+        return None;
+    }
+    let code = without_strings(code);
+    let ident = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let mut helper_called = false;
+    let mut rest = code.as_str();
+    while let Some(i) = rest.find(|c: char| c.is_ascii_alphabetic() || c == '_') {
+        let before = &code[..code.len() - rest.len() + i];
+        let tail = &rest[i..];
+        let len = tail.find(|c: char| !ident(c)).unwrap_or(tail.len());
+        let (name, after) = tail.split_at(len);
+        rest = after;
+        let Some(args) = after.strip_prefix('(') else { continue };
+        if before.ends_with(ident) || before.trim_end().ends_with("fn") || !byte_helper(name) {
+            continue;
+        }
+        helper_called = true;
+        let args = arguments(args);
+        let offset = match (before.ends_with('.'), args.len()) {
+            (true, _) => args.first(),
+            (false, 1) => args.first().filter(|a| !a.trim_start().starts_with('&')),
+            (false, _) => args.get(1),
+        };
+        if let Some(a) = offset.filter(|a| literal_based(a)) {
+            return Some(format!("`{name}` at the byte offset `{}`; use a typed struct (D688 rule 13)", a.trim()));
+        }
+    }
+    if !helper_called && !BYTE_CODECS.iter().any(|c| code.contains(c)) {
+        return None;
+    }
+    let from_bytes = ["from_le_bytes", "from_be_bytes", "from_ne_bytes"].iter().any(|c| code.contains(c));
+    // Index expressions: a `[` right after a name, `)` or `]`.
+    for (i, c) in code.char_indices() {
+        let head = &code[..i];
+        if c != '[' || !head.ends_with(|p: char| ident(p) || p == ')' || p == ']') || head.ends_with("_bytes()") {
+            continue;
+        }
+        let inner = arguments(&code[i + 1..]);
+        let [inner] = inner.as_slice() else { continue };
+        let hit = match inner.split_once("..") {
+            Some((a, b)) => literal_slice(a, b),
+            None => {
+                let operand = |p: char| ident(p) || matches!(p, '.' | ':' | '&' | '*' | ' ');
+                let opens = head.trim_end_matches(operand).ends_with('[');
+                from_bytes && opens && inner.trim() != "0" && literal_based(inner)
+            }
+        };
+        if hit {
+            let name = &head[head.trim_end_matches(ident).len()..];
+            return Some(format!(
+                "`{name}[{}]` spells a layout as byte offsets; use a typed struct (D688 rule 13)",
+                inner.trim()
+            ));
+        }
+    }
+    None
 }
 
 /// Keep PE parsing/module loading out of NT object and file semantics.
@@ -748,13 +975,141 @@ mod tests {
         put("guest-dlls/user32/src/b.rs", "// read_u32(p + 8)\nread_u32(p);\nwrite_u64(q + 16, 0);\n");
         put("crates/runtime/src/c.rs", "mem.read_u32(p + 8)?;\n");
         let rule = |deny_in: &'static [&'static str]| {
-            [SourceRule { name: "computed-address", deny: false, deny_in, check: computed_address }]
+            [SourceRule { name: "computed-address", deny: false, deny_in, tests: true, check: computed_address }]
         };
         assert!(source_findings(&f.0, &rule(&[]), false).is_empty());
         let errs = source_findings(&f.0, &rule(&["guest-dlls/user32/src/b.rs"]), false);
         assert_eq!(errs.len(), 1, "{errs:?}");
         assert!(errs[0].starts_with("guest-dlls/user32/src/b.rs:3: `write_u64`"), "{errs:?}");
-        assert!(SOURCE_RULES.iter().all(|r| r.deny && r.deny_in.is_empty()));
+        // byte-offset warns everywhere until its last layout goes (D716).
+        assert!(SOURCE_RULES.iter().all(|r| r.deny_in.is_empty() && r.deny == (r.name != "byte-offset")));
+    }
+
+    #[test]
+    fn byte_offset_rule_finds_layouts_spelled_as_byte_offsets() {
+        let f = "crates/nt-abi/src/registry.rs";
+        let hit = |code: &str| assert!(byte_offset(f, code).is_some(), "{code}");
+        // Slices at a literal or literal-based offset, with a codec.
+        hit("let p = |i: usize| u64::from_le_bytes(h[8 + 8 * i..16 + 8 * i].try_into().expect(\"8\"));");
+        hit("    wc[4..8].copy_from_slice(&(style | 0x4000).to_le_bytes());");
+        hit("let v = u32::from_le_bytes(data[..4].try_into().expect(\"4\"));");
+        hit("let mask = u32::from_le_bytes(acl[at + 4..at + 8].try_into().expect(\"4\"));");
+        hit("out[4 + 4 * slot..8 + 4 * slot].copy_from_slice(&at.to_le_bytes());");
+        hit("let lo = u64::from_le_bytes(buf[0x10..0x18].try_into()?);");
+        hit("(16 * rounds).write_to(&mut out[528..]);");
+        hit("let h = Header::read_from(&b[16..])?;");
+        hit("let len = u32::from_le_bytes(rest[0..4].try_into().expect(\"4\")) as usize;");
+        // An array whose first element is at a literal index.
+        hit("let control = u16::from_le_bytes([sd[2], sd[3]]);");
+        hit("let size = u16::from_le_bytes([acl[at + 2], acl[at + 3]]) as usize;");
+        hit("let raw = u32::from_le_bytes([state.0[28], state.0[29], state.0[30], state.0[31]]);");
+        // The byte helpers at a literal offset, free, method or closure.
+        hit("let n = u16at(b, dir + 12)? as usize + u16at(b, dir + 14)? as usize;");
+        hit("put32(&mut file, 0x3C, PE_AT);");
+        hit("    wr16(out, cur_type + 12, n);");
+        hit("let (mask, count) = (le_u32(&handle, 0), le_u32(&handle, 4));");
+        hit("self.region.u32_at(fs::ALERTS + fs::ALERT_STRIDE * i as u64 + 4)");
+        hit("Self { nr: u32_at(0), argc: u32_at(4), args }");
+        hit("if be32(body, 0)? > MAX_SIDE {");
+    }
+
+    #[test]
+    fn byte_offset_rule_passes_ordinary_indexing() {
+        let f = "crates/nt-abi/src/registry.rs";
+        let pass = |code: &str| assert_eq!(byte_offset(f, code), None, "{code}");
+        // No codec on the line: lists, strings, paths, arguments, copies.
+        pass("let first = v[0];");
+        pass("let name = &s[1..];");
+        pass("let p = Path::new(&arg[2..]);");
+        pass("call(op::MENU, &v[..1 + args.len()])");
+        pass("fns[3..3 + rest.len()].copy_from_slice(rest);");
+        pass("d[..32].copy_from_slice(&st[..32]);");
+        // An integer conversion of an element is not a byte decoding.
+        pass("let n: u32 = args[2].try_into()?;");
+        // A cursor and a width, a stride, one head slot then a payload.
+        pass("let v = u32::from_le_bytes(b[p..p + 4].try_into().ok()?);");
+        pass("let v = f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().expect(\"4\"));");
+        pass("d[e..e + 8].copy_from_slice(&pid.to_le_bytes());");
+        pass("out[1..=n.len()].copy_from_slice(&x.to_le_bytes());");
+        pass("let w = self.w64(base + 8 * (i as usize / 64));");
+        // Elements after an array's first, a chunk, the bytes of a value.
+        pass("*u = u16::from_le_bytes([b[2 * i], b[2 * i + 1]]);");
+        pass(".map(|c| u16::from_le_bytes([c[0], c[1]]))");
+        pass("b.extend_from_slice(&authority.to_be_bytes()[2..]);");
+        // Array literals and types, strings.
+        pass("let mut b = [0u8; 16]; b.copy_from_slice(&x.to_le_bytes());");
+        pass("let a: [u8; 4] = v.try_into()?;");
+        pass("f(&[1, 2, 3]).try_into()");
+        pass("assert_eq!(x.try_into(), Ok(\"b[8..12]\"));");
+        // Helpers: definitions, other offsets, other shapes.
+        pass("fn u32_at(b: &[u8], o: usize) -> u32 {");
+        pass("let v = u32_at(b, at)?;");
+        pass("put32(buf, o, 12);");
+        pass("let x = le_u32(&b[o..]);");
+        pass("let mode = get_u32(h, 5, 0)?;");
+        pass("st32(p, 5);");
+        pass("u32le(&mut o, 4);");
+        // The homes.
+        assert_eq!(byte_offset("crates/registry/src/regf.rs", "u16at(b, dir + 12)?"), None);
+        assert_eq!(byte_offset("crates/nt-types/src/abi/plain.rs", "v.write_to(&mut out[8..])"), None);
+    }
+
+    #[test]
+    fn byte_helper_names_have_a_width_and_a_shape() {
+        for name in
+            ["u32_at", "i64_at", "u16at", "le_u32", "be_i16", "put_u64", "put32", "get64", "rd16", "wr32", "le32"]
+        {
+            assert!(byte_helper(name), "{name}");
+        }
+        for name in ["u32_atx", "get_u32", "set_u32", "ld32", "st32", "u32le", "put", "utf16", "read_u32", "w128"] {
+            assert!(!byte_helper(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn literal_offsets_add_a_literal() {
+        for e in ["8", "0x3C", "8 + 8 * i", "o + 4", "len - 4", "a + 2 * i + 1"] {
+            assert!(literal_based(e), "{e}");
+        }
+        for e in ["o", "2 * i", "r + 4 * x", "i / 64", "x << 3", "u32::MAX", "size_of::<u64>()", "OFF + n"] {
+            assert!(!literal_based(e), "{e}");
+        }
+    }
+
+    /// Test files and inline `#[cfg(test)]` modules are test code; a
+    /// `#[cfg(test)] mod x;` names another file and is not.
+    #[test]
+    fn test_code_starts_at_a_test_file_or_an_inline_test_module() {
+        let text = "fn a() {}\n#[cfg(test)]\nfn helper() {}\n#[cfg(test)]\n#[allow(x)]\nmod tests {\n}\n";
+        assert_eq!(test_code_from("crates/x/src/a.rs", text), 3);
+        assert_eq!(test_code_from("crates/x/src/a.rs", "fn a() {}\n#[cfg(test)] mod tests {\n}\n"), 1);
+        assert_eq!(
+            test_code_from("crates/x/src/a.rs", "#[cfg(test)]\n#[path = \"a_tests.rs\"]\nmod tests;\n"),
+            usize::MAX
+        );
+        assert_eq!(test_code_from("crates/x/src/a.rs", "#[cfg(test)]\npub(crate) mod tests {"), 0);
+        for rel in
+            ["crates/x/src/tests.rs", "crates/x/src/a_tests.rs", "crates/x/tests/t.rs", "crates/x/src/tests/m.rs"]
+        {
+            assert_eq!(test_code_from(rel, "fn a() {}"), 0, "{rel}");
+        }
+        assert_eq!(test_code_from("crates/x/src/contests.rs", "fn a() {}"), usize::MAX);
+    }
+
+    /// A rule that skips test code reports only the lines before it.
+    #[test]
+    fn a_rule_without_tests_skips_test_files_and_modules() {
+        let f = Fixture::new("tests-skipped");
+        let put = |rel: &str, text: &str| util::write(&f.0.join(rel), text).unwrap();
+        let line = "let v = u32_at(b, 8);\n";
+        put("crates/x/src/a.rs", &format!("{line}#[cfg(test)]\nmod tests {{\n{line}}}\n"));
+        put("crates/x/src/a_tests.rs", line);
+        put("crates/x/tests/t.rs", line);
+        let rule = |tests| SourceRule { name: "byte-offset", deny: true, deny_in: &[], tests, check: byte_offset };
+        let errs = source_findings(&f.0, &[rule(false)], false);
+        assert_eq!(errs.len(), 1, "{errs:?}");
+        assert!(errs[0].starts_with("crates/x/src/a.rs:1: `u32_at`"), "{errs:?}");
+        assert_eq!(source_findings(&f.0, &[rule(true)], false).len(), 4);
     }
 
     #[test]
