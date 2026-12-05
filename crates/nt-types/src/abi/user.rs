@@ -876,6 +876,91 @@ crate::abi_struct! {
     }
 }
 
+crate::abi_struct! {
+    #[layout(size = 18, no_padding, plain)]
+    /// `DLGTEMPLATE` (`winuser.h`, `pshpack2`): a dialog template's fixed
+    /// head, which the menu, class and title fields follow. A format
+    /// (D688 rule 12): `controls::dialog::header` decodes it from the
+    /// template's units. Before: `header` read `style` at 0,
+    /// `dwExtendedStyle` at 4, then `cdit`, `x`, `y`, `cx`, `cy` from 8.
+    #[repr(C, packed(2))]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DlgTemplate {
+        pub style: u32 = 0,
+        pub extended_style: u32 = 4,
+        pub cdit: u16 = 8,
+        pub x: i16 = 10,
+        pub y: i16 = 12,
+        pub cx: i16 = 14,
+        pub cy: i16 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 26, no_padding, plain)]
+    /// `DLGTEMPLATEEX`'s fixed head ("DLGTEMPLATEEX structure", Learn; no
+    /// SDK header declares it): `dlgVer` 1 and `signature` 0xFFFF mark it.
+    /// The menu, class, title and font fields follow. A format, as
+    /// [`DlgTemplate`]. Before: `controls::dialog::header` read the words
+    /// at 0 and 2, `helpID` at 4, `exStyle` at 8, `style` at 12, then
+    /// `cDlgItems`, `x`, `y`, `cx`, `cy` from 16.
+    #[repr(C, packed(2))]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DlgTemplateEx {
+        pub dlg_ver: u16 = 0,
+        pub signature: u16 = 2,
+        pub help_id: u32 = 4,
+        pub ex_style: u32 = 8,
+        pub style: u32 = 12,
+        pub c_dlg_items: u16 = 16,
+        pub x: i16 = 18,
+        pub y: i16 = 20,
+        pub cx: i16 = 22,
+        pub cy: i16 = 24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 18, no_padding, plain)]
+    /// `DLGITEMTEMPLATE` (`winuser.h`, `pshpack2`): an item's fixed head,
+    /// which the class, title and creation data follow. A format, as
+    /// [`DlgTemplate`]. Before: `controls::dialog::item` read `style` at
+    /// 0, `dwExtendedStyle` at 4, `x`, `y`, `cx`, `cy` from 8 and `id` at
+    /// 16.
+    #[repr(C, packed(2))]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DlgItemTemplate {
+        pub style: u32 = 0,
+        pub extended_style: u32 = 4,
+        pub x: i16 = 8,
+        pub y: i16 = 10,
+        pub cx: i16 = 12,
+        pub cy: i16 = 14,
+        pub id: u16 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding, plain)]
+    /// `DLGITEMTEMPLATEEX`'s fixed head ("DLGITEMTEMPLATEEX structure",
+    /// Learn; no SDK header declares it), with a 32-bit `id`. A format, as
+    /// [`DlgTemplate`]. Before: `controls::dialog::item` read `helpID` at
+    /// 0, `exStyle` at 4, `style` at 8, `x`, `y`, `cx`, `cy` from 12 and
+    /// `id` at 20.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DlgItemTemplateEx {
+        pub help_id: u32 = 0,
+        pub ex_style: u32 = 4,
+        pub style: u32 = 8,
+        pub x: i16 = 12,
+        pub y: i16 = 14,
+        pub cx: i16 = 16,
+        pub cy: i16 = 18,
+        pub id: u32 = 20,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
