@@ -2,18 +2,28 @@
 //! descriptor is a TTY, its termios (saved and restored), its window size,
 //! and a pseudoterminal pair the caller owns.
 //!
-//! Through `libc` (D651 item 1): the workspace's `rustix` is built without
-//! its `termios` and `pty` features. Nothing here opens `/dev/tty` or
-//! changes a descriptor's state unless asked to; tests use an owned PTY
-//! ([`open_pty`]) and never the user's terminal.
+//! The PTY, window-size, flush, poll, read, write and descriptor calls go
+//! through `rustix` (D724). `tcgetattr` and `tcsetattr` stay glibc's,
+//! through `libc`, and [`Termios`] holds glibc's `struct termios`: the
+//! console record stores that structure, and `rustix`'s `Termios` (the
+//! kernel's `termios2`) has no public way to read or write `c_cc[17]`,
+//! `c_cc[18]` or its speeds, so a conversion would drop fields (D724).
+//! Nothing here opens `/dev/tty` or changes a descriptor's state unless
+//! asked to; tests use an owned PTY ([`open_pty`]) and never the user's
+//! terminal.
 
 use std::io;
-use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, IntoRawFd, OwnedFd};
 
-/// Is `fd` a terminal?
+use rustix::event::{PollFd, PollFlags};
+use rustix::fs::{Mode, OFlags};
+use rustix::io::Errno;
+use rustix::time::Timespec;
+
+/// Is `fd` a terminal? (`TIOCGWINSZ` succeeds; glibc's `isatty` asks
+/// `TCGETS2`, which every terminal answers too.)
 pub fn isatty(fd: BorrowedFd<'_>) -> bool {
-    // SAFETY: isatty only inspects the descriptor.
-    unsafe { libc::isatty(fd.as_raw_fd()) == 1 }
+    rustix::termios::isatty(fd)
 }
 
 /// The terminal device `fd` refers to (`st_rdev`), if it is a character
@@ -164,12 +174,10 @@ impl Termios {
 
 /// How many bytes `fd` (a terminal) has for a read now (`FIONREAD`).
 pub fn pending_bytes(fd: BorrowedFd<'_>) -> io::Result<usize> {
-    let mut n: libc::c_int = 0;
-    // SAFETY: FIONREAD writes one int to the live `n`.
-    if unsafe { libc::ioctl(fd.as_raw_fd(), libc::FIONREAD, &mut n) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(n.max(0) as usize)
+    // rustix widens the kernel's `int` with its sign: a negative count
+    // (never seen) still reads as 0.
+    let n = rustix::io::ioctl_fionread(fd)?;
+    Ok(usize::try_from(n as i64).unwrap_or(0))
 }
 
 /// `read(fd, buf)`, retried on `EINTR`. The caller reads at most what
@@ -177,14 +185,10 @@ pub fn pending_bytes(fd: BorrowedFd<'_>) -> io::Result<usize> {
 /// once.
 pub fn read(fd: BorrowedFd<'_>, buf: &mut [u8]) -> io::Result<usize> {
     loop {
-        // SAFETY: `buf` is a live, writable buffer of the length given.
-        let r = unsafe { libc::read(fd.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) };
-        if r >= 0 {
-            return Ok(r as usize);
-        }
-        let e = io::Error::last_os_error();
-        if e.kind() != io::ErrorKind::Interrupted {
-            return Err(e);
+        match rustix::io::read(fd, &mut *buf) {
+            Ok(n) => return Ok(n),
+            Err(Errno::INTR) => continue,
+            Err(e) => return Err(e.into()),
         }
     }
 }
@@ -192,62 +196,59 @@ pub fn read(fd: BorrowedFd<'_>, buf: &mut [u8]) -> io::Result<usize> {
 /// `tcflush(fd, TCIFLUSH)`: discard what the terminal received and nobody
 /// read.
 pub fn flush_input(fd: BorrowedFd<'_>) -> io::Result<()> {
-    // SAFETY: tcflush only acts on the descriptor.
-    if unsafe { libc::tcflush(fd.as_raw_fd(), libc::TCIFLUSH) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
+    Ok(rustix::termios::tcflush(fd, rustix::termios::QueueSelector::IFlush)?)
 }
+
+/// `timeout` as `poll`'s milliseconds (truncated, at most `i32::MAX`),
+/// given as the `Timespec` that `rustix::event::poll` hands to `ppoll`: the
+/// same wait.
+fn poll_timeout(timeout: std::time::Duration) -> Timespec {
+    let ms = timeout.as_millis().min(i32::MAX as u128) as i64;
+    Timespec { tv_sec: ms / 1000, tv_nsec: ms % 1000 * 1_000_000 }
+}
+
+/// Readable, hung up or failed: what the input waits count as ready.
+const INPUT_READY: PollFlags = PollFlags::IN.union(PollFlags::HUP).union(PollFlags::ERR);
 
 /// Wait until `tty` is readable or `wake` (an eventfd) is signalled, at
 /// most `timeout`: (the terminal is readable, the eventfd is). `EINTR` is
 /// an early return with neither.
 pub fn poll_input(tty: BorrowedFd<'_>, wake: BorrowedFd<'_>, timeout: std::time::Duration) -> io::Result<(bool, bool)> {
-    let mut fds = [
-        libc::pollfd { fd: tty.as_raw_fd(), events: libc::POLLIN, revents: 0 },
-        libc::pollfd { fd: wake.as_raw_fd(), events: libc::POLLIN, revents: 0 },
-    ];
-    let ms = timeout.as_millis().min(i32::MAX as u128) as libc::c_int;
-    // SAFETY: `fds` is a live array of two pollfd structures.
-    let r = unsafe { libc::poll(fds.as_mut_ptr(), 2, ms) };
-    if r < 0 {
-        let e = io::Error::last_os_error();
-        return if e.kind() == io::ErrorKind::Interrupted { Ok((false, false)) } else { Err(e) };
+    let mut fds = [PollFd::from_borrowed_fd(tty, PollFlags::IN), PollFd::from_borrowed_fd(wake, PollFlags::IN)];
+    match rustix::event::poll(&mut fds, Some(&poll_timeout(timeout))) {
+        Ok(_) => {}
+        Err(Errno::INTR) => return Ok((false, false)),
+        Err(e) => return Err(e.into()),
     }
-    let ready = |f: &libc::pollfd| f.revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0;
+    let ready = |f: &PollFd<'_>| f.revents().intersects(INPUT_READY);
     Ok((ready(&fds[0]), ready(&fds[1])))
 }
 
 /// Wait until `fd` is readable, at most `timeout`: whether it is. `EINTR`
 /// is an early return with `false`.
 pub fn wait_readable(fd: BorrowedFd<'_>, timeout: std::time::Duration) -> io::Result<bool> {
-    let mut p = libc::pollfd { fd: fd.as_raw_fd(), events: libc::POLLIN, revents: 0 };
-    let ms = timeout.as_millis().min(i32::MAX as u128) as libc::c_int;
-    // SAFETY: `p` is one live pollfd structure.
-    let r = unsafe { libc::poll(&mut p, 1, ms) };
-    if r < 0 {
-        let e = io::Error::last_os_error();
-        return if e.kind() == io::ErrorKind::Interrupted { Ok(false) } else { Err(e) };
+    let mut p = [PollFd::from_borrowed_fd(fd, PollFlags::IN)];
+    match rustix::event::poll(&mut p, Some(&poll_timeout(timeout))) {
+        Ok(_) => Ok(p[0].revents().intersects(INPUT_READY)),
+        Err(Errno::INTR) => Ok(false),
+        Err(e) => Err(e.into()),
     }
-    Ok(p.revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0)
 }
 
-/// Wait until `fd` is ready for `events` (`POLLIN` or `POLLOUT`) or `stop`
-/// is readable, at most `timeout`: (fd ready or hung up, stop readable).
-fn poll_two(fd: BorrowedFd<'_>, events: i16, stop: Option<BorrowedFd<'_>>, timeout: i32) -> io::Result<(bool, bool)> {
-    let mut fds = [
-        libc::pollfd { fd: fd.as_raw_fd(), events, revents: 0 },
-        libc::pollfd { fd: stop.map_or(-1, |s| s.as_raw_fd()), events: libc::POLLIN, revents: 0 },
-    ];
-    // SAFETY: `fds` is a live array of two pollfd structures (a negative
-    // descriptor is ignored by poll).
-    let r = unsafe { libc::poll(fds.as_mut_ptr(), 2, timeout) };
-    if r < 0 {
-        let e = io::Error::last_os_error();
-        return if e.kind() == io::ErrorKind::Interrupted { Ok((false, false)) } else { Err(e) };
+/// Wait until `fd` is ready for `events` (`IN` or `OUT`) or `stop` is
+/// readable, with no time limit: (fd ready or hung up, stop readable).
+/// Without `stop`, `fd` is polled alone (the `libc` form passed a second
+/// entry of -1, which poll ignores).
+fn poll_two(fd: BorrowedFd<'_>, events: PollFlags, stop: Option<BorrowedFd<'_>>) -> io::Result<(bool, bool)> {
+    let mut fds = [PollFd::from_borrowed_fd(fd, events), PollFd::from_borrowed_fd(stop.unwrap_or(fd), PollFlags::IN)];
+    let n = if stop.is_some() { 2 } else { 1 };
+    match rustix::event::poll(&mut fds[..n], None) {
+        Ok(_) => {}
+        Err(Errno::INTR) => return Ok((false, false)),
+        Err(e) => return Err(e.into()),
     }
-    let ready = fds[0].revents & (events | libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0;
-    Ok((ready, fds[1].revents & libc::POLLIN != 0))
+    let ready = fds[0].revents().intersects(events | PollFlags::HUP | PollFlags::ERR | PollFlags::NVAL);
+    Ok((ready, n == 2 && fds[1].revents().contains(PollFlags::IN)))
 }
 
 /// Why [`relay`] ended.
@@ -270,44 +271,32 @@ pub enum RelayEnd {
 pub fn relay(from: BorrowedFd<'_>, to: BorrowedFd<'_>, stop: Option<BorrowedFd<'_>>) -> io::Result<RelayEnd> {
     let mut buf = vec![0u8; 16 << 10];
     loop {
-        let (ready, stopped) = poll_two(from, libc::POLLIN, stop, -1)?;
+        let (ready, stopped) = poll_two(from, PollFlags::IN, stop)?;
         if stopped {
             return Ok(RelayEnd::Stopped);
         }
         if !ready {
             continue;
         }
-        // SAFETY: `buf` is a live, writable buffer of the length given.
-        let n = unsafe { libc::read(from.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) };
-        if n == 0 {
-            return Ok(RelayEnd::Source);
-        }
-        if n < 0 {
-            let e = io::Error::last_os_error();
-            match e.raw_os_error() {
-                Some(libc::EINTR) | Some(libc::EAGAIN) => continue,
-                Some(libc::EIO) => return Ok(RelayEnd::Source),
-                _ => return Err(e),
-            }
-        }
+        let n = match rustix::io::read(from, &mut buf[..]) {
+            Ok(0) => return Ok(RelayEnd::Source),
+            Ok(n) => n,
+            Err(Errno::INTR | Errno::AGAIN) => continue,
+            Err(Errno::IO) => return Ok(RelayEnd::Source),
+            Err(e) => return Err(e.into()),
+        };
         let mut done = 0usize;
-        while done < n as usize {
-            // SAFETY: the bytes `done..n` of `buf` are live and initialised.
-            let w = unsafe { libc::write(to.as_raw_fd(), buf[done..].as_ptr().cast(), n as usize - done) };
-            if w >= 0 {
-                done += w as usize;
-                continue;
-            }
-            let e = io::Error::last_os_error();
-            match e.raw_os_error() {
-                Some(libc::EINTR) => {}
-                Some(libc::EAGAIN) => {
-                    let (_, stopped) = poll_two(to, libc::POLLOUT, stop, -1)?;
+        while done < n {
+            match rustix::io::write(to, &buf[done..n]) {
+                Ok(w) => done += w,
+                Err(Errno::INTR) => {}
+                Err(Errno::AGAIN) => {
+                    let (_, stopped) = poll_two(to, PollFlags::OUT, stop)?;
                     if stopped {
                         return Ok(RelayEnd::Stopped);
                     }
                 }
-                _ => return Ok(RelayEnd::Sink),
+                Err(_) => return Ok(RelayEnd::Sink),
             }
         }
     }
@@ -322,7 +311,7 @@ pub fn open_proc_fd(pid: u32, fd: u32) -> io::Result<OwnedFd> {
     let f = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
-        .custom_flags(libc::O_CLOEXEC | libc::O_NOCTTY)
+        .custom_flags((OFlags::CLOEXEC | OFlags::NOCTTY).bits() as i32)
         .open(format!("/proc/{pid}/fd/{fd}"))?;
     Ok(OwnedFd::from(f))
 }
@@ -362,19 +351,17 @@ static ARMING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// the panic hook call. A later call replaces the earlier one.
 pub fn arm_restore(fd: BorrowedFd<'_>, saved: &Termios) -> io::Result<()> {
     let _g = ARMING.lock().unwrap_or_else(|p| p.into_inner());
-    // SAFETY: F_DUPFD_CLOEXEC makes a new descriptor or fails.
-    let dup = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 3) };
-    if dup < 0 {
-        return Err(io::Error::last_os_error());
-    }
+    // Owned from here by ARMED, until disarmed or replaced.
+    let dup = rustix::io::fcntl_dupfd_cloexec(fd, 3)?.into_raw_fd();
     let old = ARMED.fd.swap(-1, std::sync::atomic::Ordering::AcqRel);
     // SAFETY: `fd` is -1, so no reader uses `state`; ARMING keeps writers
     // apart.
     unsafe { *ARMED.state.get() = saved.0 };
     ARMED.fd.store(dup, std::sync::atomic::Ordering::Release);
     if old >= 0 {
-        // SAFETY: `old` was this module's own duplicate.
-        unsafe { libc::close(old) };
+        // SAFETY: `old` was this module's own duplicate, which nothing else
+        // owns or uses once swapped out of ARMED.
+        unsafe { rustix::io::close(old) };
     }
     Ok(())
 }
@@ -385,8 +372,9 @@ pub fn disarm_restore() {
     let _g = ARMING.lock().unwrap_or_else(|p| p.into_inner());
     let old = ARMED.fd.swap(-1, std::sync::atomic::Ordering::AcqRel);
     if old >= 0 {
-        // SAFETY: `old` was this module's own duplicate.
-        unsafe { libc::close(old) };
+        // SAFETY: `old` was this module's own duplicate, which nothing else
+        // owns or uses once swapped out of ARMED.
+        unsafe { rustix::io::close(old) };
     }
 }
 
@@ -396,7 +384,9 @@ pub fn restore_is_armed() -> bool {
 }
 
 /// Put the armed state back: one `tcsetattr`, async-signal-safe (POSIX
-/// lists `tcsetattr`), no lock and no allocation. Nothing if none is armed.
+/// lists `tcsetattr`; glibc's copies the structure and makes one `TCSETS2`
+/// ioctl), no lock and no allocation. Nothing if none is armed. Through
+/// `libc`, as [`tcsetattr`] is.
 pub fn restore_armed() {
     let fd = ARMED.fd.load(std::sync::atomic::Ordering::Acquire);
     if fd >= 0 {
@@ -406,7 +396,8 @@ pub fn restore_armed() {
     }
 }
 
-/// `tcgetattr(fd)`.
+/// `tcgetattr(fd)`: glibc's, through `libc`, for its `struct termios`
+/// (see the module's documentation).
 pub fn tcgetattr(fd: BorrowedFd<'_>) -> io::Result<Termios> {
     // SAFETY: an all-zero `termios` is a valid value, overwritten below.
     let mut t: libc::termios = unsafe { std::mem::zeroed() };
@@ -417,7 +408,8 @@ pub fn tcgetattr(fd: BorrowedFd<'_>) -> io::Result<Termios> {
     Ok(Termios(t))
 }
 
-/// `tcsetattr(fd, TCSANOW, t)`.
+/// `tcsetattr(fd, TCSANOW, t)`: glibc's, through `libc`, like
+/// [`tcgetattr`].
 pub fn tcsetattr(fd: BorrowedFd<'_>, t: &Termios) -> io::Result<()> {
     // SAFETY: `t.0` is a valid termios the kernel only reads.
     if unsafe { libc::tcsetattr(fd.as_raw_fd(), libc::TCSANOW, &t.0) } != 0 {
@@ -468,23 +460,15 @@ pub struct WinSize {
 
 /// `ioctl(fd, TIOCGWINSZ)`.
 pub fn window_size(fd: BorrowedFd<'_>) -> io::Result<WinSize> {
-    let mut w = libc::winsize { ws_row: 0, ws_col: 0, ws_xpixel: 0, ws_ypixel: 0 };
-    // SAFETY: TIOCGWINSZ writes one `struct winsize` to the live `w`.
-    if unsafe { libc::ioctl(fd.as_raw_fd(), libc::TIOCGWINSZ, &mut w) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
+    let w = rustix::termios::tcgetwinsize(fd)?;
     Ok(WinSize { cols: w.ws_col, rows: w.ws_row })
 }
 
 /// `ioctl(fd, TIOCSWINSZ)`: on a PTY's master, the size its slave reports
 /// (and a `SIGWINCH` to the slave's foreground process group, if any).
 pub fn set_window_size(fd: BorrowedFd<'_>, size: WinSize) -> io::Result<()> {
-    let w = libc::winsize { ws_row: size.rows, ws_col: size.cols, ws_xpixel: 0, ws_ypixel: 0 };
-    // SAFETY: TIOCSWINSZ reads one `struct winsize` from the live `w`.
-    if unsafe { libc::ioctl(fd.as_raw_fd(), libc::TIOCSWINSZ, &w) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
+    let w = rustix::termios::Winsize { ws_row: size.rows, ws_col: size.cols, ws_xpixel: 0, ws_ypixel: 0 };
+    Ok(rustix::termios::tcsetwinsize(fd, w)?)
 }
 
 /// A pseudoterminal pair this process owns: the master and its slave, both
@@ -495,39 +479,19 @@ pub struct Pty {
     pub slave: OwnedFd,
 }
 
-/// Open a new PTY pair (`posix_openpt`, `grantpt`, `unlockpt`, `ptsname_r`).
+/// Open a new PTY pair (`posix_openpt`, `grantpt`, `unlockpt`, `ptsname`).
 pub fn open_pty() -> io::Result<Pty> {
-    // SAFETY: posix_openpt takes flags only and returns a new descriptor.
-    let raw = unsafe { libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC) };
-    if raw < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: `raw` is a fresh descriptor nothing else owns.
-    let master = unsafe { OwnedFd::from_raw_fd(raw) };
-    // SAFETY: grantpt on the master this process owns.
-    if unsafe { libc::grantpt(master.as_raw_fd()) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: unlockpt on the master this process owns.
-    if unsafe { libc::unlockpt(master.as_raw_fd()) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let mut name = [0 as libc::c_char; 128];
-    // SAFETY: `name` is a live buffer of the length given.
-    let r = unsafe { libc::ptsname_r(master.as_raw_fd(), name.as_mut_ptr(), name.len()) };
-    if r != 0 {
-        return Err(io::Error::from_raw_os_error(r));
-    }
-    // SAFETY: ptsname_r NUL-terminated the name inside `name`.
-    let path = unsafe { std::ffi::CStr::from_ptr(name.as_ptr()) };
-    // SAFETY: `path` is a NUL-terminated string; open returns a new
-    // descriptor or -1.
-    let raw = unsafe { libc::open(path.as_ptr(), libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC) };
-    if raw < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: `raw` is a fresh descriptor nothing else owns.
-    let slave = unsafe { OwnedFd::from_raw_fd(raw) };
+    let flags = OFlags::RDWR | OFlags::NOCTTY | OFlags::CLOEXEC;
+    // glibc's posix_openpt is this open. rustix's `pty::openpt` is too, but
+    // turns ENOSPC (no PTY left) into EAGAIN, which glibc does not.
+    let master = rustix::fs::open(c"/dev/ptmx", flags, Mode::empty())?;
+    // Nothing on Linux (devpts sets the slave's permissions); glibc's
+    // only checks with TIOCGPTN that `master` is a PTY master, which a
+    // fresh /dev/ptmx descriptor is, and ptsname asks TIOCGPTN below.
+    rustix::pty::grantpt(&master)?;
+    rustix::pty::unlockpt(&master)?;
+    let path = rustix::pty::ptsname(&master, Vec::new())?;
+    let slave = rustix::fs::open(path.as_c_str(), flags, Mode::empty())?;
     Ok(Pty { master, slave })
 }
 
@@ -540,7 +504,7 @@ pub fn reopen(fd: BorrowedFd<'_>) -> io::Result<OwnedFd> {
     let f = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
-        .custom_flags(libc::O_CLOEXEC | libc::O_NOCTTY)
+        .custom_flags((OFlags::CLOEXEC | OFlags::NOCTTY).bits() as i32)
         .open(format!("/proc/self/fd/{}", fd.as_raw_fd()))?;
     Ok(OwnedFd::from(f))
 }
@@ -725,6 +689,8 @@ mod tests {
     fn sigwinch_signals_the_watched_eventfd() {
         let e = crate::notify::eventfd().unwrap();
         crate::signals::watch_window_size(e.as_fd()).unwrap();
+        // glibc's raise (tgkill to this thread; rustix has no wrapper, and
+        // its kill_process may wake another of the harness's threads).
         // SAFETY: raise only delivers SIGWINCH to this thread, whose handler
         // writes the eventfd.
         unsafe { libc::raise(libc::SIGWINCH) };
@@ -740,6 +706,7 @@ mod tests {
         let e = crate::notify::eventfd().unwrap();
         assert_eq!(crate::signals::take_control_signals(), Default::default());
         crate::signals::watch_control(e.as_fd()).unwrap();
+        // glibc's raise, as in sigwinch_signals_the_watched_eventfd.
         // SAFETY: raise only delivers the signal to this thread, whose
         // handler notes it and writes the eventfd.
         unsafe { libc::raise(libc::SIGINT) };
