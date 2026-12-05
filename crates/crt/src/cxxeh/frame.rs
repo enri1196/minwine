@@ -13,6 +13,7 @@
 
 use super::throw::{CatchableType, Thrown};
 use super::{Action, Kind, Mem, Result, Tables, TryBlock, read_u64};
+use nt_types::abi::BuffPtr;
 
 /// The frame being handled.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,7 +114,9 @@ fn root<T: Tables, E: Env + ?Sized>(env: &E, t: &T, f: &Frame) -> Result<Option<
     let root = match kind {
         Kind::Parent => f.establisher,
         Kind::Catch { disp_frame, .. } | Kind::OwnCatch { disp_frame } => {
-            read_u64(env, f.establisher.wrapping_add(disp_frame as u64))?
+            // The parent's frame pointer, `dispFrame` bytes into this
+            // funclet's establisher frame.
+            read_u64(env, BuffPtr::<u8>::new(f.establisher).add(disp_frame as usize).addr())?
         }
         Kind::Cleanup => return Ok(None),
     };

@@ -5,7 +5,7 @@
 //! the `keyboard` crate's.
 
 use crate::{Runtime, dispatch::lock, vm::Host};
-use guest_mem::{GuestMemoryExt, Plain};
+use guest_mem::{GuestMemoryExt, GuestPtr, Plain};
 use nt_layer::accels::{self, Accel};
 use nt_layer::focus::KeyState;
 use nt_layer::keys::Loaded;
@@ -219,8 +219,9 @@ impl<H: Host> Runtime<H> {
     /// LoadKeyboardLayoutW's string: up to 32 UTF-16 units before a NUL.
     fn klid_string(&self, at: u64) -> std::result::Result<String, u32> {
         let mut units = Vec::new();
+        let text = GuestPtr::<u16>::new(at);
         for i in 0..32 {
-            let u = self.mem.read_u16(at + 2 * i).map_err(|_| BAD_POINTER)?;
+            let u = self.mem.read_pod(text.add(i)).map_err(|_| BAD_POINTER)?;
             if u == 0 {
                 break;
             }

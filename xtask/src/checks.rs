@@ -202,7 +202,7 @@ fn raw_allocation(rel: &str, code: &str) -> Option<String> {
 
 /// D688 rule 13: the files where a computed-address access is an error. A
 /// file joins when its area's unit removes its last one.
-const COMPUTED_ADDRESS_DENIED: [&str; 391] = [
+const COMPUTED_ADDRESS_DENIED: [&str; 398] = [
     // Unit U1: the public `lconv` through `GuestPtr<Lconv>`.
     "guest-dlls/guest-common/src/locale.rs",
     // §D unit 1: ntdll strings and conversions through `GuestPtr`/`GuestSlice`.
@@ -767,6 +767,16 @@ const COMPUTED_ADDRESS_DENIED: [&str; 391] = [
     "crates/runtime/src/io/tests.rs",
     "crates/runtime/src/local/tests.rs",
     "crates/runtime/tests/bootstrap.rs",
+    // Step 7: element strides through `GuestPtr::add`/`BuffPtr::add` (runtime's
+    // handle list and KLID, rtl's import tables and names, crt's names and PMD
+    // displacements, the dispFrame slot) and heap-core's over-aligned header.
+    "crates/crt/src/cxxeh/frame.rs",
+    "crates/crt/src/cxxeh/throw.rs",
+    "crates/heap-core/src/lib.rs",
+    "crates/rtl/src/delayload.rs",
+    "crates/rtl/src/heap.rs",
+    "crates/runtime/src/keyboard.rs",
+    "crates/runtime/src/windows.rs",
 ];
 
 /// The accessors of D688 rule 13 (guest-common's `ptr.rs`, guest-mem's

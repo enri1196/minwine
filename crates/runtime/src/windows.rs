@@ -1854,8 +1854,9 @@ impl<H: Host> Runtime<H> {
             return Err(Error::Win(87));
         }
         let mut handles = Vec::with_capacity(count as usize);
-        for i in 0..u64::from(count) {
-            let h = self.mem.read_u64(at + 8 * i).map_err(|_| 998u32)?;
+        let list = GuestPtr::<u64>::new(at);
+        for i in 0..count as usize {
+            let h = self.mem.read_pod(list.add(i)).map_err(|_| 998u32)?;
             // The pseudo-handles are refused (run r1, msgwait-current-process).
             if h == u64::MAX || h == u64::MAX - 1 {
                 return Err(Error::Win(6));

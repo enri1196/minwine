@@ -700,6 +700,7 @@ impl Heap {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nt_types::abi::BuffPtr;
 
     /// Memory as a list of reservations, each a byte vector. Uncommitted
     /// pages are tracked, so touching one panics.
@@ -863,7 +864,8 @@ mod tests {
         assert_eq!(a % 16, 0);
         assert_eq!(h.size(&m, a), Some(24));
         assert_eq!(h.size(&m, b), Some(100));
-        assert_eq!(m.read_u64(b + 96), 0);
+        // The block's words, the last of them zeroed too.
+        assert_eq!(m.read_u64(BuffPtr::<u64>::new(b).add(12).addr()), 0);
         assert!(h.free(&mut m, a));
         assert!(!h.free(&mut m, a), "double free");
         assert_eq!(h.alloc(&mut m, 0, 20), Some(a), "same class, reused");
@@ -899,7 +901,7 @@ mod tests {
         m.write_u64(a, 0x1122_3344);
         assert_eq!(h.realloc(&mut m, 0, a, 8), Some(a), "shrinks in place");
         assert_eq!(h.realloc(&mut m, HEAP_ZERO_MEMORY, a, 16), Some(a), "fits the class");
-        assert_eq!(m.read_u64(a + 8), 0, "grown part zeroed");
+        assert_eq!(m.read_u64(BuffPtr::<u64>::new(a).add(1).addr()), 0, "grown part zeroed");
         assert_eq!(h.realloc(&mut m, HEAP_REALLOC_IN_PLACE_ONLY, a, 4000), None);
         let b = h.realloc(&mut m, 0, a, 4000).unwrap();
         assert_ne!(b, a);

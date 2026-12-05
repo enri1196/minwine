@@ -41,7 +41,7 @@ use core::convert::Infallible;
 use core::mem::{offset_of, size_of};
 
 use nt_types::NtStatus;
-use nt_types::abi::{DelayloadInfo, DelayloadProcDescriptor, ImageDelayloadDescriptor};
+use nt_types::abi::{BuffPtr, DelayloadInfo, DelayloadProcDescriptor, ImageDelayloadDescriptor};
 use pe_core::image::{
     Format, IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT, IMAGE_DOS_SIGNATURE, IMAGE_NT_OPTIONAL_HDR64_MAGIC, IMAGE_NT_SIGNATURE,
     ImageHeaders, Infallibly, Reader,
@@ -157,10 +157,18 @@ pub trait Env {
     fn system_hook(&mut self, hook: u64, dll_name: u64, proc: u64) -> u64;
 }
 
+/// The address of entry `i` of the import address or name table at
+/// `table`, an array of `IMAGE_THUNK_DATA64` (one `u64`): `table + i` in
+/// C, wrapping as C's pointer arithmetic does (an IAT slot below the table
+/// gives a huge index).
+fn thunk_at(table: u64, i: u64) -> u64 {
+    table.wrapping_add(i.wrapping_mul(size_of::<u64>() as u64))
+}
+
 /// The import the IAT slot `thunk` of descriptor `d` binds.
 pub fn import_of<E: Env + ?Sized>(env: &E, base: u64, d: &ImageDelayloadDescriptor, thunk: u64) -> Import {
-    let index = thunk.wrapping_sub(base + u64::from(d.import_address_table_rva)) / 8;
-    let entry = env.read_u64((base + u64::from(d.import_name_table_rva)).wrapping_add(index.wrapping_mul(8)));
+    let index = thunk.wrapping_sub(base + u64::from(d.import_address_table_rva)) / size_of::<u64>() as u64;
+    let entry = env.read_u64(thunk_at(base + u64::from(d.import_name_table_rva), index));
     Import::of_entry(base, entry)
 }
 
@@ -259,13 +267,14 @@ pub fn descriptors<E: Env + ?Sized>(env: &E, base: u64) -> impl Iterator<Item = 
 /// Do the NUL-terminated ANSI string at `addr` and `name` match without
 /// regard to ASCII case?
 fn same_name<E: Env + ?Sized>(env: &E, addr: u64, name: &[u8]) -> bool {
+    let text = BuffPtr::<u8>::new(addr);
     for (i, &c) in name.iter().enumerate() {
-        let b = env.read_u8(addr + i as u64);
+        let b = env.read_u8(text.add(i).addr());
         if b == 0 || !b.eq_ignore_ascii_case(&c) {
             return false;
         }
     }
-    env.read_u8(addr + name.len() as u64) == 0
+    env.read_u8(text.add(name.len()).addr()) == 0
 }
 
 /// `LdrResolveDelayLoadsFromDll(ParentModuleBase, TargetDllName, Flags)`:
@@ -286,13 +295,13 @@ pub fn resolve_from_dll<E: Env + ?Sized>(env: &mut E, base: u64, name: &[u8], fl
     }
     let (iat, int) = (base + u64::from(d.import_address_table_rva), base + u64::from(d.import_name_table_rva));
     for i in 0..MAX_IMPORTS {
-        let entry = env.read_u64(int + 8 * i);
+        let entry = env.read_u64(thunk_at(int, i));
         if entry == 0 {
             break;
         }
         let r = module_of(env, base, &d).and_then(|m| env.procedure(m, Import::of_entry(base, entry)));
         match r {
-            Ok(addr) => env.write_slot(iat + 8 * i, addr),
+            Ok(addr) => env.write_slot(thunk_at(iat, i), addr),
             Err(_) => return NtStatus::DELAY_LOAD_FAILED,
         }
     }

@@ -7,6 +7,7 @@ use core::mem::{offset_of, size_of};
 
 use super::{Error, Handler, Image, MAX_NAME, Mem, Result, adjective, len, read_i32, read_u8, read_u64, read_value};
 use crate::abi::{self, CatchableTypeArray, ThrowInfo, TypeDescriptor};
+use nt_types::abi::BuffPtr;
 
 /// `ThrowInfo.attributes`.
 pub mod attribute {
@@ -139,9 +140,9 @@ pub fn same_type<M: Mem + ?Sized>(m: &M, a: u64, b: u64) -> Result<bool> {
         return Ok(true);
     }
     let name = size_of::<TypeDescriptor>() as u64;
-    let (a, b) = (a + name, b + name);
-    for i in 0..MAX_NAME {
-        let (x, y) = (read_u8(m, a + i)?, read_u8(m, b + i)?);
+    let (a, b) = (BuffPtr::<u8>::new(a + name), BuffPtr::<u8>::new(b + name));
+    for i in 0..MAX_NAME as usize {
+        let (x, y) = (read_u8(m, a.add(i).addr())?, read_u8(m, b.add(i).addr())?);
         if x != y {
             return Ok(false);
         }
@@ -157,8 +158,10 @@ pub fn same_type<M: Mem + ?Sized>(m: &M, a: u64, b: u64) -> Result<bool> {
 pub fn adjust<M: Mem + ?Sized>(m: &M, object: u64, pmd: Pmd) -> Result<u64> {
     let mut p = object.wrapping_add(pmd.mdisp as i64 as u64);
     if pmd.pdisp >= 0 {
-        let vbtable = read_u64(m, object.wrapping_add(pmd.pdisp as u64))?;
-        let off = read_i32(m, vbtable.wrapping_add(pmd.vdisp as i64 as u64))?;
+        // The program's object and its vbtable, at byte displacements.
+        let vbptr = BuffPtr::<u8>::new(object).add(pmd.pdisp as usize);
+        let vbtable = read_u64(m, vbptr.addr())?;
+        let off = read_i32(m, BuffPtr::<u8>::new(vbtable).add(pmd.vdisp as i64 as usize).addr())?;
         p = p.wrapping_add(pmd.pdisp as u64).wrapping_add(off as i64 as u64);
     }
     Ok(p)
