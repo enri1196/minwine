@@ -1,0 +1,8 @@
+controls buttons: ok
+controls edits: ok
+controls lists: ok
+controls combo: ok
+controls scrollbars: ok
+FAIL controls dd-querygetdata-registered-format 0 | want 1
+controls dragdrop: fail
+m9 mouse raw controls: fail

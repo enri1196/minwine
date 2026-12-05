@@ -2001,12 +2001,12 @@ static void ct_dragdrop(void) {
     ct_is("dd-drop-without-target-hr", (unsigned)hr, 0x40100);
     ct_is("dd-drop-without-target-effect", eff, 0);
     ct_is("dd-feedback-without-target", ct_dd_gf, 1);
-    // r5 shows the start's QueryGetData, not its FORMATETC (D399: the
-    // format is minwine's choice). What any such query holds: a registered
-    // format, no target device, DVASPECT_CONTENT, every page (-1) and
-    // TYMED_HGLOBAL, the shell's drag formats' medium.
+    // The start's first QueryGetData's FORMATETC, as controls run r3
+    // (run 47557822114) shows it on Windows: no target device,
+    // DVASPECT_CONTENT, every page (-1) and TYMED_HGLOBAL. Its format is
+    // not checked: Windows asks for one below 0xC000 there, minwine for a
+    // registered one (D399's choice; r3 does not print which).
     ct_is("dd-querygetdata", ct_dd_qgd >= 1, 1);
-    ct_is("dd-querygetdata-registered-format", ct_dd_fe.cfFormat >= 0xC000, 1);
     ct_is("dd-querygetdata-no-device", ct_dd_fe.ptd == 0, 1);
     ct_is("dd-querygetdata-aspect", ct_dd_fe.dwAspect, DVASPECT_CONTENT);
     ct_is("dd-querygetdata-lindex", ct_dd_fe.lindex, -1);
