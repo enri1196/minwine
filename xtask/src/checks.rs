@@ -86,6 +86,9 @@ struct SourceRule {
     /// files and the lines of an inline `#[cfg(test)]` module
     /// ([`test_code_from`]).
     tests: bool,
+    /// Whether a line may carry an allow marker, a trailing `// <name>:
+    /// <reason>` comment that silences that line's finding ([`marker`]).
+    marker: bool,
     /// The finding on a line of code (comments stripped), if any.
     check: fn(rel: &str, code: &str) -> Option<String>,
 }
@@ -108,8 +111,16 @@ impl SourceRule {
                 let rel = p.strip_prefix(root).unwrap_or(&p).to_string_lossy().replace('\\', "/");
                 let checked = if self.tests { usize::MAX } else { test_code_from(&rel, &text) };
                 for (i, line) in text.lines().enumerate().take(checked) {
-                    let code = line.split("//").next().unwrap_or("");
-                    if let Some(f) = (self.check)(&rel, code) {
+                    let (code, comment) = line.split_once("//").unwrap_or((line, ""));
+                    let finding = (self.check)(&rel, code);
+                    let f = match (self.marker.then(|| marker(self.name, comment)).flatten(), finding) {
+                        (None | Some(false), f) => f,
+                        (Some(true), Some(_)) => None,
+                        (Some(true), None) => {
+                            Some(format!("a `// {}:` marker on a line with no finding; remove it (D721)", self.name))
+                        }
+                    };
+                    if let Some(f) = f {
                         out.push((rel.clone(), format!("{rel}:{}: {f}", i + 1)));
                     }
                 }
@@ -121,11 +132,34 @@ impl SourceRule {
 
 /// D682's source rules, in the order of the plan's steps, then D688's.
 const SOURCE_RULES: [SourceRule; 4] = [
-    SourceRule { name: "path-outside-crate", deny: true, deny_in: &[], tests: true, check: path_outside_crate },
-    SourceRule { name: "raw-allocation", deny: true, deny_in: &[], tests: true, check: raw_allocation },
-    SourceRule { name: "computed-address", deny: true, deny_in: &[], tests: true, check: computed_address },
-    SourceRule { name: "byte-offset", deny: false, deny_in: &[], tests: false, check: byte_offset },
+    SourceRule {
+        name: "path-outside-crate",
+        deny: true,
+        deny_in: &[],
+        tests: true,
+        marker: false,
+        check: path_outside_crate,
+    },
+    SourceRule { name: "raw-allocation", deny: true, deny_in: &[], tests: true, marker: false, check: raw_allocation },
+    SourceRule {
+        name: "computed-address",
+        deny: true,
+        deny_in: &[],
+        tests: true,
+        marker: false,
+        check: computed_address,
+    },
+    SourceRule { name: "byte-offset", deny: false, deny_in: &[], tests: false, marker: true, check: byte_offset },
 ];
+
+/// Whether `comment`, the text after a line's first `//`, is `rule`'s allow
+/// marker (D721): `Some(true)` for `<rule>: <reason>`, `Some(false)` for a
+/// marker with no reason, which silences nothing, and `None` for any other
+/// comment.
+fn marker(rule: &str, comment: &str) -> Option<bool> {
+    let reason = comment.trim_start().strip_prefix(rule)?.strip_prefix(':')?;
+    Some(!reason.trim().is_empty())
+}
 
 /// The first line of `text` that is test code: 0 for a test file (one named
 /// `tests.rs` or `*_tests.rs`, or under a `tests/` directory), the line of
@@ -986,7 +1020,14 @@ mod tests {
         put("guest-dlls/user32/src/b.rs", "// read_u32(p + 8)\nread_u32(p);\nwrite_u64(q + 16, 0);\n");
         put("crates/runtime/src/c.rs", "mem.read_u32(p + 8)?;\n");
         let rule = |deny_in: &'static [&'static str]| {
-            [SourceRule { name: "computed-address", deny: false, deny_in, tests: true, check: computed_address }]
+            [SourceRule {
+                name: "computed-address",
+                deny: false,
+                deny_in,
+                tests: true,
+                marker: false,
+                check: computed_address,
+            }]
         };
         assert!(source_findings(&f.0, &rule(&[]), false).is_empty());
         let errs = source_findings(&f.0, &rule(&["guest-dlls/user32/src/b.rs"]), false);
@@ -1116,11 +1157,57 @@ mod tests {
         put("crates/x/src/a.rs", &format!("{line}#[cfg(test)]\nmod tests {{\n{line}}}\n"));
         put("crates/x/src/a_tests.rs", line);
         put("crates/x/tests/t.rs", line);
-        let rule = |tests| SourceRule { name: "byte-offset", deny: true, deny_in: &[], tests, check: byte_offset };
+        let rule = |tests| SourceRule {
+            name: "byte-offset",
+            deny: true,
+            deny_in: &[],
+            tests,
+            marker: true,
+            check: byte_offset,
+        };
         let errs = source_findings(&f.0, &[rule(false)], false);
         assert_eq!(errs.len(), 1, "{errs:?}");
         assert!(errs[0].starts_with("crates/x/src/a.rs:1: `u32_at`"), "{errs:?}");
         assert_eq!(source_findings(&f.0, &[rule(true)], false).len(), 4);
+    }
+
+    /// A line marker silences its own line's finding and no other; one
+    /// with no reason silences nothing; one on a line with no finding is
+    /// itself a finding; a rule without markers ignores them (D721).
+    #[test]
+    fn a_line_marker_with_a_reason_silences_exactly_its_own_line() {
+        let f = Fixture::new("line-marker");
+        let put = |rel: &str, text: &str| util::write(&f.0.join(rel), text).unwrap();
+        let line = "let v = u32_at(b, 8);";
+        put(
+            "crates/x/src/a.rs",
+            &format!(
+                "{line} // byte-offset: a codec\n{line}\n{line} // byte-offset:\n{line} // byte-offset:  \n\
+                 {line} // byte-offsets: a codec\n{line} // a codec, byte-offset: no\n\
+                 let v = 8; // byte-offset: nothing here\n{line} /// byte-offset: a doc comment\n"
+            ),
+        );
+        let rule = |marker| SourceRule {
+            name: "byte-offset",
+            deny: true,
+            deny_in: &[],
+            tests: false,
+            marker,
+            check: byte_offset,
+        };
+        let errs = source_findings(&f.0, &[rule(true)], false);
+        let lines: Vec<_> = errs.iter().map(|e| e.split(':').nth(1).unwrap()).collect();
+        assert_eq!(lines, ["2", "3", "4", "5", "6", "7", "8"], "{errs:?}");
+        assert!(errs[5].contains("no finding"), "{errs:?}");
+        assert!(errs.iter().enumerate().all(|(i, e)| (i == 5) != e.contains("`u32_at`")), "{errs:?}");
+        let lines: Vec<_> = source_findings(&f.0, &[rule(false)], false)
+            .iter()
+            .map(|e| e.split(':').nth(1).unwrap().to_string())
+            .collect();
+        assert_eq!(lines, ["1", "2", "3", "4", "5", "6", "8"]);
+        assert_eq!(marker("byte-offset", " byte-offset: a codec"), Some(true));
+        assert_eq!(marker("byte-offset", " byte-offset:"), Some(false));
+        assert_eq!(marker("byte-offset", " Data3's version nibble"), None);
     }
 
     #[test]
