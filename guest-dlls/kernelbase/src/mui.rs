@@ -81,12 +81,12 @@ pub extern "system" fn GetFileMUIInfo(flags: u32, path: u64, info: u64, pcb: u64
     if pcb == 0 || path == 0 {
         return base::fail(err::INVALID_PARAMETER);
     }
-    let Some((file, len)) = read_whole(path, 0) else {
+    let Some(file) = read_whole(path, 0) else {
         let e = ptr::last_error();
         write_u32(pcb, 0);
         return base::fail(e);
     };
-    let bytes = ptr::bytes(file.addr(), len as usize);
+    let bytes = &file[..];
     let what = match config_of(bytes) {
         Some(c) => InfoFile::Mui(c),
         None => InfoFile::Plain { resources: resource_file::has_resources(bytes).unwrap_or(false) },

@@ -67,7 +67,7 @@ fn as_str(b: &[u8]) -> &str {
 }
 
 /// Read a whole file named by a UTF-8 DOS path; `None` sets the last error.
-fn read(path: &str) -> Option<(HeapBlock, u32)> {
+fn read(path: &str) -> Option<Vec<u8, ProcessHeap>> {
     let mut w = [0u16; PATH];
     let mut n = 0;
     for u in path.encode_utf16() {
@@ -129,9 +129,8 @@ impl GuestSource {
     }
 
     fn private(&mut self, path: &str, id: &Ident) -> Result<Option<usize>, Error> {
-        let Some((b, n)) = read(path) else { return Ok(None) };
-        let bytes = ptr::bytes(b.addr(), n as usize);
-        let idx = self.add(bytes, path.rsplit_once('\\').map_or("", |(d, _)| d), path, ASM_PRIVATE)?;
+        let Some(b) = read(path) else { return Ok(None) };
+        let idx = self.add(&b, path.rsplit_once('\\').map_or("", |(d, _)| d), path, ASM_PRIVATE)?;
         struct Own(Option<Ident>);
         impl<'a> schema::Visitor<'a> for Own {
             fn identity(&mut self, id: &schema::Identity<'a>) -> Result<(), Error> {
@@ -182,8 +181,8 @@ impl Source for GuestSource {
             path[n..n + k].copy_from_slice(&name.as_bytes()[..k]);
             n += k;
             let p = as_str(&path[..n]);
-            if let Some((b, len)) = read(p) {
-                return self.add(ptr::bytes(b.addr(), len as usize), store::FILES_DIR, p, ASM_STORE).map(Some);
+            if let Some(b) = read(p) {
+                return self.add(&b, store::FILES_DIR, p, ASM_STORE).map(Some);
             }
             if let Some((_, t)) = store::FILES.iter().find(|(f, _)| *f == name) {
                 return self.add(t.as_bytes(), store::FILES_DIR, p, ASM_STORE).map(Some);
@@ -265,8 +264,8 @@ fn create(actctx: u64) -> Result<u64, u32> {
     }
     let mut src_path = [0u8; PATH];
     let src_n = utf8_of(full.addr(), &mut src_path);
-    let (file, len) = crate::file_version::read_whole(full.addr(), 0).ok_or_else(ptr::last_error)?;
-    let bytes = ptr::bytes(file.addr(), len as usize);
+    let file = crate::file_version::read_whole(full.addr(), 0).ok_or_else(ptr::last_error)?;
+    let bytes = &file[..];
     let is_image = bytes.starts_with(b"MZ");
     let manifest: &[u8] = if flags & FLAG_RESOURCE_NAME_VALID != 0 {
         let name = field!(actctx, ActCtxW.resource_name).read();

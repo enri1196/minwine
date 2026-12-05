@@ -1,18 +1,21 @@
 //! Version-file APIs (D181): raw PE reads, never load/execute the target.
 use crate::base::{self, Wide, err};
-use crate::imports::HeapBlock;
+use crate::imports::{HeapBlock, ProcessHeap};
 use crate::{file, process};
+use alloc::vec::Vec;
 use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, read_u32, write_u32};
 // Shared with the host through `pe_core` (D682 item 5): kernelbase uses
 // `version` and `resource`; the host also uses `first_resource`.
 pub(crate) use pe_core::resource_file;
 
 /// The whole file `name` names, for `CreateActCtx` too (D315).
-pub(crate) fn read_whole(name: u64, flags: u32) -> Option<(HeapBlock, u32)> {
+pub(crate) fn read_whole(name: u64, flags: u32) -> Option<Vec<u8, ProcessHeap>> {
     bytes(name, flags)
 }
 
-fn bytes(name: u64, flags: u32) -> Option<(HeapBlock, u32)> {
+/// The file's bytes in a `Vec` of kernelbase's, which `ReadFile` fills in
+/// place and the parsers then borrow (D688 rule 7: no view of guest memory).
+fn bytes(name: u64, flags: u32) -> Option<Vec<u8, ProcessHeap>> {
     if name == 0 || read_u16(name) == 0 || flags & !7 != 0 {
         base::set_error(err::INVALID_PARAMETER);
         return None;
@@ -31,19 +34,22 @@ fn bytes(name: u64, flags: u32) -> Option<(HeapBlock, u32)> {
             base::set_error(err::NOT_ENOUGH_MEMORY);
             return None;
         }
-        let Some(b) = HeapBlock::new(len) else {
+        // At least one byte, so an empty file's `ReadFile` still gets a heap
+        // address.
+        let Some(mut b) = base::zeros::<u8>(len.max(1) as usize) else {
             base::set_error(err::NOT_ENOUGH_MEMORY);
             return None;
         };
+        b.truncate(len as usize);
         let mut read = 0u32;
-        if file::ReadFile(h, b.addr(), len as u32, addr_of(&mut read), 0) == 0 {
+        if file::ReadFile(h, b.as_mut_ptr() as u64, len as u32, addr_of(&mut read), 0) == 0 {
             return None;
         }
         if read as u64 != len {
             base::set_error(38);
             return None;
         }
-        Some((b, read))
+        Some(b)
     })();
     let e = ptr::last_error();
     process::CloseHandle(h);
@@ -51,8 +57,8 @@ fn bytes(name: u64, flags: u32) -> Option<(HeapBlock, u32)> {
     result
 }
 fn version(name: u64, flags: u32) -> Option<(HeapBlock, u32)> {
-    let (file, len) = bytes(name, flags)?;
-    let v = match resource_file::version(ptr::bytes(file.addr(), len as usize)) {
+    let file = bytes(name, flags)?;
+    let v = match resource_file::version(&file) {
         Ok(v) => v,
         Err(e) => {
             base::set_error(match e {
