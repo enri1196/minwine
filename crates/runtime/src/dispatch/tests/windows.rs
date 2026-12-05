@@ -933,6 +933,61 @@ fn task_27_input_context_operations() {
     assert_eq!(win(&t, op::IMM, &[99]), (0, 87));
 }
 
+/// The caret's drawing record and CreateDIBSection's prepare answer write
+/// their bytes and nothing else (D706; D688 rules 10 and 13, written before
+/// they became structs): CARET_INVERT five slots, the window then the
+/// rectangle sign-extended (a zero width as 1), whether or not the caret
+/// flips; GDI_DIB_PREPARE two slots on success and only the flags slot on a
+/// refusal.
+#[test]
+fn caret_and_dib_prepare_records_write_their_bytes() {
+    use nt_types::window::cursor as cu;
+    let t = T::new("window-small-records");
+    let rec = t.page + 0x3000;
+    let info = t.page + 0x3100;
+    let fill = || t.mem.write(rec, &[0xAA; 64]).unwrap();
+    let untouched = |from: usize| {
+        let b = t.mem.read_vec(rec, 64).unwrap();
+        assert!(b[from..].iter().all(|&x| x == 0xAA), "nothing written from byte {from}");
+    };
+    let h = live_window(&t, "caret-records");
+    assert_eq!(win(&t, op::CURSOR, &[cu::CARET_CREATE, h, 0, 0, 10]), (1, 0));
+    assert_eq!(win(&t, op::CURSOR, &[cu::CARET_SET_POS, (-3i64) as u64, 7]), (1, 0));
+    assert_eq!(win(&t, op::CURSOR, &[cu::CARET_SHOW, h, 1]), (1, 0));
+    let caret = [h, (-3i64) as u64, 7, 1, 10];
+    // Drawn: it flips.
+    fill();
+    assert_eq!(win(&t, op::CURSOR, &[cu::CARET_INVERT, 2, 0, rec]), (1, 0));
+    assert_eq!(record(&t, rec)[..5], caret);
+    untouched(40);
+    // Drawn already: no flip, the same record.
+    fill();
+    assert_eq!(win(&t, op::CURSOR, &[cu::CARET_INVERT, 2, 0, rec]), (0, 0));
+    assert_eq!(record(&t, rec)[..5], caret);
+    untouched(40);
+    // A 4 x 2 32-bpp BITMAPINFOHEADER: 32 bytes of bits, no flags.
+    let mut header = [0u8; 40];
+    header[0..4].copy_from_slice(&40u32.to_le_bytes());
+    header[4..8].copy_from_slice(&4i32.to_le_bytes());
+    header[8..12].copy_from_slice(&2i32.to_le_bytes());
+    header[12..14].copy_from_slice(&1u16.to_le_bytes());
+    header[14..16].copy_from_slice(&32u16.to_le_bytes());
+    t.mem.write(info, &header).unwrap();
+    fill();
+    assert_eq!(win(&t, op::GDI_DIB_PREPARE, &[0, info, 0, rec]), (1, 0));
+    assert_eq!(record(&t, rec)[..2], [32, 0]);
+    untouched(16);
+    // BI_JPEG: refused, *ppvBits left alone (flags bit 0), written alone.
+    header[14..16].copy_from_slice(&0u16.to_le_bytes());
+    header[16..20].copy_from_slice(&4u32.to_le_bytes());
+    t.mem.write(info, &header).unwrap();
+    fill();
+    assert_eq!(win(&t, op::GDI_DIB_PREPARE, &[0, info, 0, rec]), (0, 87));
+    assert_eq!(t.mem.read_vec(rec, 8).unwrap(), [0xAA; 8]);
+    assert_eq!(record(&t, rec)[1], 1);
+    untouched(16);
+}
+
 /// Operation 106's TAKE and END (D418): a composition SDL gave, taken in
 /// order with its strings, and ImmNotifyIME's end of a running one.
 #[test]
