@@ -1,6 +1,7 @@
 //! End-to-end private bridge with deterministic SDL and guest callback doubles.
 use super::*;
 use guest_mem::GuestPtr;
+use nt_types::abi::Msg;
 use nt_types::window::{self as op, WindowCall, WindowResult};
 use platform::{
     service::{Backend, Owner},
@@ -295,7 +296,7 @@ fn output_faults_precede_side_effects_and_quit_is_not_a_dispatch() {
     assert_eq!(win(&t, op::QUIT, &[99]), (0, 0));
     assert_eq!(win(&t, op::PEEK, &[msg, 0, 0xffff, 0xffff, 0, rec]), (1, 0));
     assert_eq!(win(&t, op::GET, &[msg, 0, 0xffff, 0xffff, 0, rec]), (0, 0));
-    assert_eq!(t.mem.read_u64(msg + 16).unwrap(), 99);
+    assert_eq!(t.mem.read_pod(GuestPtr::<Msg>::new(msg)).unwrap().w_param, 99);
     assert_eq!(win(&t, op::DISPATCH, &[0, 0x12, 99, 0, rec]), (0, 0));
     // A message whose parameters are pointers is never posted (run r1).
     assert_eq!(win(&t, op::POST, &[0, 0x0C, 0, 0x1000]), (0, 1159));
@@ -804,12 +805,11 @@ fn task_27_layout_and_character_operations() {
     // TranslateMessage: FALSE for a non-key message; a key message for no
     // window is ERROR_INVALID_WINDOW_HANDLE (r2 tm-non-key-*, tm-nowindow).
     let msg = t.page + 0x2000;
-    let mut m = [0u8; 48];
-    m[8..12].copy_from_slice(&0x400u32.to_le_bytes());
-    t.mem.write(msg, &m).unwrap();
+    let mut m = Msg { message: 0x400, ..Msg::default() };
+    t.mem.write_pod(GuestPtr::new(msg), &m).unwrap();
     assert_eq!(win(&t, op::TRANSLATE, &[msg]), (0, 0));
-    m[8..12].copy_from_slice(&0x100u32.to_le_bytes());
-    t.mem.write(msg, &m).unwrap();
+    m.message = 0x100;
+    t.mem.write_pod(GuestPtr::new(msg), &m).unwrap();
     assert_eq!(win(&t, op::TRANSLATE, &[msg]), (0, 1400));
     // With a window of this thread: Italian's dead-key-free è, then
     // US-International's dead quote and e (r2 tm-it-oem1, tm-usx-*).
@@ -837,21 +837,16 @@ fn task_27_layout_and_character_operations() {
         ui.windows.get_mut(h).unwrap().phase = nt_layer::windows::Phase::Live;
         h
     };
-    m[..8].copy_from_slice(&hwnd.to_le_bytes());
+    m.hwnd = hwnd;
     let translate = |vk: u64, lp: u64| {
-        let mut m = m;
-        m[16..24].copy_from_slice(&vk.to_le_bytes());
-        m[24..32].copy_from_slice(&lp.to_le_bytes());
-        t.mem.write(msg, &m).unwrap();
+        let m = Msg { w_param: vk, l_param: lp, ..m };
+        t.mem.write_pod(GuestPtr::new(msg), &m).unwrap();
         assert_eq!(win(&t, op::TRANSLATE, &[msg]), (1, 0));
         let mut got = Vec::new();
         let rec = t.page + 0x2400;
         while win(&t, op::PEEK, &[msg, 0, 0x102, 0x107, 1, rec]).0 == 1 {
-            got.push((
-                t.mem.read_u32(msg + 8).unwrap(),
-                t.mem.read_u64(msg + 16).unwrap(),
-                t.mem.read_u64(msg + 24).unwrap(),
-            ));
+            let m = t.mem.read_pod(GuestPtr::<Msg>::new(msg)).unwrap();
+            got.push((m.message, m.w_param, m.l_param));
         }
         got
     };
@@ -885,22 +880,15 @@ fn task_27_unknown_layout_characters() {
     }
     let msg = t.page + 0x2000;
     let translate = |message: u32, vk: u64, lp: u64| {
-        let mut m = [0u8; 48];
-        m[..8].copy_from_slice(&hwnd.to_le_bytes());
-        m[8..12].copy_from_slice(&message.to_le_bytes());
-        m[16..24].copy_from_slice(&vk.to_le_bytes());
-        m[24..32].copy_from_slice(&lp.to_le_bytes());
-        t.mem.write(msg, &m).unwrap();
+        let m = Msg { hwnd, message, w_param: vk, l_param: lp, ..Msg::default() };
+        t.mem.write_pod(GuestPtr::new(msg), &m).unwrap();
         assert_eq!(win(&t, op::TRANSLATE, &[msg]), (1, 0));
         let mut got = Vec::new();
         let rec = t.page + 0x2400;
         let out = t.page + 0x2800;
         while win(&t, op::PEEK, &[out, 0, 0x102, 0x107, 1, rec]).0 == 1 {
-            got.push((
-                t.mem.read_u32(out + 8).unwrap(),
-                t.mem.read_u64(out + 16).unwrap(),
-                t.mem.read_u64(out + 24).unwrap(),
-            ));
+            let m = t.mem.read_pod(GuestPtr::<Msg>::new(out)).unwrap();
+            got.push((m.message, m.w_param, m.l_param));
         }
         got
     };

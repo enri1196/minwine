@@ -4,6 +4,7 @@
 use crate::CallCtx;
 use gdi::{rect::Rect, region::Region};
 use guest_mem::{GuestMemory, GuestMemoryExt};
+use nt_types::abi::{Plain, WndClassExW};
 pub type Result<T> = std::result::Result<T, u32>;
 pub const INVALID_WINDOW: u32 = 1400;
 pub const INVALID_INDEX: u32 = 1413;
@@ -81,27 +82,30 @@ pub struct Class {
 }
 impl Class {
     pub fn read(mem: &dyn GuestMemory, address: u64, pid: u32) -> Result<Self> {
-        let b = bytes(mem, address, 80)?;
-        if word(&b, 0) != 80 || word(&b, 16) > 4096 || word(&b, 20) > 4096 || quad(&b, 8) == 0 {
+        let b = bytes(mem, address, WndClassExW::SIZE)?;
+        let c = WndClassExW::read_from(&b).expect("the structure's bytes");
+        // The extra sizes are compared unsigned: a negative one is too big.
+        let (class_extra, window_extra) = (c.cls_extra as u32, c.wnd_extra as u32);
+        if c.cb_size != WndClassExW::SIZE as u32 || class_extra > 4096 || window_extra > 4096 || c.wnd_proc == 0 {
             return Err(87);
         }
-        let name = wide(mem, quad(&b, 64))?;
+        let name = wide(mem, c.class_name)?;
         if name.is_empty() || name.encode_utf16().count() > 255 {
             return Err(87);
         }
         Ok(Self {
             pid,
-            instance: quad(&b, 24),
+            instance: c.instance,
             name,
-            proc: quad(&b, 8),
-            style: word(&b, 4),
-            class_extra: vec![0; word(&b, 16) as usize],
-            window_extra: word(&b, 20) as usize,
-            icon: quad(&b, 32),
-            cursor: quad(&b, 40),
-            brush: quad(&b, 48),
-            menu: quad(&b, 56),
-            small_icon: quad(&b, 72),
+            proc: c.wnd_proc,
+            style: c.style,
+            class_extra: vec![0; class_extra as usize],
+            window_extra: window_extra as usize,
+            icon: c.icon,
+            cursor: c.cursor,
+            brush: c.background,
+            menu: c.menu_name,
+            small_icon: c.icon_sm,
             live: 0,
             unicode: true,
             system: false,

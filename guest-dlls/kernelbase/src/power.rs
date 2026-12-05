@@ -3,7 +3,8 @@
 //! On Windows both are kernel32's; here kernelbase implements them and
 //! kernel32 forwards.
 
-use guest_common::ptr;
+use guest_common::ptr::{self, GuestPtr};
+use nt_types::abi::SystemPowerStatus;
 use nt_types::{NtStatus, RawCall, Sysno, window as op};
 
 /// One power operation: the value, or the Win32 error.
@@ -41,17 +42,16 @@ pub extern "system" fn SetThreadExecutionState(flags: u32) -> u32 {
 
 /// `BOOL GetSystemPowerStatus(LPSYSTEM_POWER_STATUS lpSystemPowerStatus)`:
 /// the AC line, the batteries and their times from the host's power
-/// supplies, 255 and 0xFFFFFFFF where unknown. The structure is written
-/// here, field by field, so a bad pointer faults in the caller's thread.
+/// supplies, 255 and 0xFFFFFFFF where unknown. The host answers into a
+/// local [`SystemPowerStatus`], which is written here, so a bad pointer
+/// faults in the caller's thread.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetSystemPowerStatus(out: u64) -> u32 {
-    let mut b = [0u8; 12];
-    if let Err(e) = call(op::power::STATUS, ptr::addr_of(&mut b)) {
+    let mut s = SystemPowerStatus::default();
+    if let Err(e) = call(op::power::STATUS, ptr::addr_of(&mut s)) {
         ptr::set_last_error(e);
         return 0;
     }
-    for (i, v) in b.iter().enumerate() {
-        ptr::write_u8(out + i as u64, *v);
-    }
+    GuestPtr::<SystemPowerStatus>::new(out).write(s);
     1
 }

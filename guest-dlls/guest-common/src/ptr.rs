@@ -356,6 +356,7 @@ pod!(
     // Version and system information (the step 7 audit's §C unit 6).
     nt_types::abi::OsVersionInfoExA,
     nt_types::abi::SystemInfo,
+    nt_types::abi::SystemPowerStatus,
     nt_types::abi::SystemProcessorInformation,
     // Code pages and time (the step 7 audit's §C unit 7).
     nt_types::abi::CpInfo,

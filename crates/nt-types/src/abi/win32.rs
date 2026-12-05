@@ -517,6 +517,25 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 12, no_padding, plain)]
+    /// `SYSTEM_POWER_STATUS` (`winbase.h`): four bytes, then the two
+    /// times. Before: nt-layer `power.rs` `Status::bytes` (the bytes at 0
+    /// to 3, the times at 4 and 8), which the runtime copies into
+    /// kernelbase's buffer, and kernelbase `power.rs`
+    /// `GetSystemPowerStatus`, which copied its 12 bytes to the program.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SystemPowerStatus {
+        pub ac_line_status: u8 = 0,
+        pub battery_flag: u8 = 1,
+        pub battery_life_percent: u8 = 2,
+        pub system_status_flag: u8 = 3,
+        pub battery_life_time: u32 = 4,
+        pub battery_full_life_time: u32 = 8,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 64, no_padding, plain)]
     /// `MEMORYSTATUSEX` (`sysinfoapi.h`). Today: kernelbase `memory.rs`
     /// `GlobalMemoryStatusEx`, which checks the caller's `dwLength` (64)

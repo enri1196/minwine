@@ -3,6 +3,8 @@
 
 use std::collections::HashMap;
 
+use nt_types::abi::{Plain, SystemPowerStatus};
+
 pub const ES_SYSTEM_REQUIRED: u32 = 0x0000_0001;
 pub const ES_DISPLAY_REQUIRED: u32 = 0x0000_0002;
 pub const ES_USER_PRESENT: u32 = 0x0000_0004;
@@ -97,12 +99,18 @@ impl Status {
         full_life_time: UNKNOWN_TIME,
     };
 
-    /// The structure's 12 bytes.
-    pub fn bytes(&self) -> [u8; 12] {
-        let mut b = [0u8; 12];
-        b[..4].copy_from_slice(&[self.ac_line, self.battery_flag, self.battery_percent, self.system_status]);
-        b[4..8].copy_from_slice(&self.life_time.to_le_bytes());
-        b[8..].copy_from_slice(&self.full_life_time.to_le_bytes());
+    /// The structure's 12 bytes ([`SystemPowerStatus`]).
+    pub fn bytes(&self) -> [u8; SystemPowerStatus::SIZE] {
+        let mut b = [0u8; SystemPowerStatus::SIZE];
+        SystemPowerStatus {
+            ac_line_status: self.ac_line,
+            battery_flag: self.battery_flag,
+            battery_life_percent: self.battery_percent,
+            system_status_flag: self.system_status,
+            battery_life_time: self.life_time,
+            battery_full_life_time: self.full_life_time,
+        }
+        .write_to(&mut b);
         b
     }
 }
