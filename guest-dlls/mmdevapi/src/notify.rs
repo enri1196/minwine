@@ -9,13 +9,14 @@
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
+use alloc::vec::Vec;
 use nt_types::window::audio as sel;
 use wasapi::id;
 use wasapi::notify::{self as list, Callback, Formats, MAX_CLIENTS};
 use wasapi::props;
 use wasapi::table::{self, Note};
 
-use crate::imports::{self as k, HeapBlock};
+use crate::imports::{self as k, ProcessHeap};
 use crate::ptr::{self, call2, call3, call4};
 use crate::table::Table;
 use crate::{base, session};
@@ -108,20 +109,19 @@ extern "system" fn worker(_param: u64) -> u32 {
     k::minwine_com_internal_thread();
     k::CoInitializeEx(0, COINIT_MULTITHREADED);
     let ev = k::CreateEventW(0, 0, 0, 0);
-    let block = HeapBlock::new_zeroed((table::MAX_RECORDS * table::NOTIFICATION) as u64);
+    let block = notifications_block();
     let set = ev != 0 && base::call(&[sel::NOTIFY, ev]).is_some_and(|v| v as u32 == 0);
-    let Some(block) = block.filter(|_| set) else {
+    let Some(mut buf) = block.filter(|_| set) else {
         base::once(8, &[b"mmdevapi: the notification worker could not start; no device notifications (D481)"]);
         return 0;
     };
-    let buf = block.addr();
     EVENT.store(ev, Ordering::Release);
     let mut formats = Formats::default();
-    drain(buf, false, &mut formats);
+    drain(&mut buf, false, &mut formats);
     if let Some(t) = Table::read() {
         for i in 0..t.count() {
             if let Some(e) = t.get(i) {
-                let dev = table::device_format(ptr::bytes(t.rec(i), table::NAME));
+                let dev = t.device_format(i);
                 formats.know(e.flow, &e.guid, dev.map_or(0, |d| d.channels));
             }
         }
@@ -129,14 +129,25 @@ extern "system" fn worker(_param: u64) -> u32 {
     loop {
         session::deliver_all();
         k::WaitForSingleObject(ev, INFINITE);
-        drain(buf, true, &mut formats);
+        drain(&mut buf, true, &mut formats);
     }
 }
 
-/// Take every queued record; deliver them when `deliver`.
-fn drain(buf: u64, deliver: bool, formats: &mut Formats) {
+/// The worker's NOTIFICATIONS block, zeroed: its owner for the life of the
+/// worker; operation 114 writes the records through its address (D481,
+/// D709). `None` without memory.
+fn notifications_block() -> Option<Vec<u8, ProcessHeap>> {
+    let mut b = Vec::new_in(ProcessHeap::new());
+    b.try_reserve_exact(table::MAX_RECORDS * table::NOTIFICATION).ok()?;
+    b.resize(table::MAX_RECORDS * table::NOTIFICATION, 0);
+    Some(b)
+}
+
+/// Take every queued record into `buf`; deliver them when `deliver`.
+fn drain(buf: &mut [u8], deliver: bool, formats: &mut Formats) {
     loop {
-        let Some(v) = base::call(&[sel::NOTIFICATIONS, buf, table::MAX_RECORDS as u64]) else { return };
+        let answer = base::call(&[sel::NOTIFICATIONS, buf.as_mut_ptr() as u64, table::MAX_RECORDS as u64]);
+        let Some(v) = answer else { return };
         if v as u32 != 0 {
             return;
         }
@@ -145,8 +156,7 @@ fn drain(buf: u64, deliver: bool, formats: &mut Formats) {
             base::once(4, &[b"mmdevapi: notifications lost; no callback can name them (D481)"]);
         }
         if deliver {
-            for i in 0..n.min(table::MAX_RECORDS) {
-                let rec = ptr::bytes(buf + (i * table::NOTIFICATION) as u64, table::NOTIFICATION);
+            for rec in buf.as_chunks::<{ table::NOTIFICATION }>().0.iter().take(n) {
                 if let Some(note) = table::note(rec) {
                     deliver_one(&note, formats);
                 }
@@ -163,7 +173,7 @@ fn channels_now(note: &Note) -> u32 {
     Table::read()
         .and_then(|t| {
             let i = t.find(note.flow, &note.guid)?;
-            table::device_format(ptr::bytes(t.rec(i), table::NAME))
+            t.device_format(i)
         })
         .map_or(0, |d| d.channels)
 }

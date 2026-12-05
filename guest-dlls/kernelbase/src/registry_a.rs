@@ -8,7 +8,7 @@
 //!   an odd trailing byte is dropped (r3 `ansi-query-w`).
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, addr_of, copy, read_u32, write_u8, write_u32, write_u64};
+use guest_common::ptr::{self, GuestPtr, addr_of, copy, read_u32, write_u32, write_u64};
 use nt_types::abi::ValentA;
 use nt_types::registry::value_type as ty;
 
@@ -38,7 +38,7 @@ fn data_to_wide(t: u32, data: u64, size: u32) -> Option<Buf> {
     crate::ansi::decode(data, n, |u| {
         b.push_u16(u);
     });
-    if (n == 0 || ptr::read_u8(data + n as u64 - 1) != 0) && is_string(t) {
+    if (n == 0 || GuestPtr::<u8>::new(data).add(n - 1).read() != 0) && is_string(t) {
         b.push_u16(0);
     }
     b.reserve(b.len + 2).then_some(b)
@@ -49,19 +49,19 @@ fn data_to_wide(t: u32, data: u64, size: u32) -> Option<Buf> {
 /// `ansi-query-w-nonul`, `ansi-query-w-odd`; r7).
 fn ansi_len(p: u64, n: usize) -> usize {
     let u = n / 2;
-    if n % 2 == 1 || (u > 0 && ptr::read_u16(p + 2 * (u as u64 - 1)) == 0) { u } else { u + 1 }
+    if n % 2 == 1 || (u > 0 && GuestPtr::<u16>::new(p).add(u - 1).read() == 0) { u } else { u + 1 }
 }
 
 /// Convert UTF-16 string data to ANSI at `dst` (`dst` may be `src`).
 fn to_ansi(src: u64, n: usize, dst: u64) -> usize {
     let u = n / 2;
     for i in 0..u {
-        let c = ptr::read_u16(src + 2 * i as u64);
-        write_u8(dst + i as u64, rtl::cp1252::from_unicode(c).unwrap_or(rtl::cp1252::DEFAULT_CHAR));
+        let c = GuestPtr::<u16>::new(src).add(i).read();
+        GuestPtr::<u8>::new(dst).add(i).write(rtl::cp1252::from_unicode(c).unwrap_or(rtl::cp1252::DEFAULT_CHAR));
     }
     let len = ansi_len(src, n);
     if len > u {
-        write_u8(dst + u as u64, 0);
+        GuestPtr::<u8>::new(dst).add(u).write(0);
     }
     len
 }

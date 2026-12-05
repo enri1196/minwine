@@ -156,7 +156,7 @@ pub(crate) fn set_bk_mode(hdc: u64, mode: u64) -> u64 {
 }
 
 pub(crate) fn select(hdc: u64, object: u64) -> u64 {
-    let mut free = [0u64; 2];
+    let mut free = op::FreeBits::default();
     call_e(op::GDI_SELECT, &[hdc, object, ptr::addr_of(&mut free)]).0
 }
 

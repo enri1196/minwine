@@ -2,7 +2,12 @@
 //! layouts and limits, the registration properties and format answers the
 //! facade gives (native run r1's), and the effect chain's channel rules.
 
-use crate::format::{WAVE_FORMAT_EXTENSIBLE, WAVE_FORMAT_IEEE_FLOAT};
+use nt_types::abi::{
+    EchoInitData, EchoParameters, Guid as AbiGuid, Plain, ReverbParameters, ReverbParameters28, VolumeMeterLevels,
+    WaveFormatEx, WaveFormatExtensible, XapoRegistrationProperties,
+};
+
+use crate::format::{EXTENSIBLE_CB, WAVE_FORMAT_EXTENSIBLE, WAVE_FORMAT_IEEE_FLOAT, WAVEFORMATEX_SIZE};
 use crate::guid::{self, Guid};
 use crate::hr::XAUDIO2_E_INVALID_CALL;
 use crate::limits::{XAUDIO2_MAX_AUDIO_CHANNELS, XAUDIO2_MAX_SAMPLE_RATE, XAUDIO2_MIN_SAMPLE_RATE};
@@ -51,13 +56,13 @@ impl Kind {
     /// `FXECHO_PARAMETERS` 12.
     pub fn param_size(self) -> usize {
         match self {
-            Kind::Reverb => 57,
-            Kind::Reverb28 => 52,
-            Kind::VolumeMeter => meter::SIZE,
+            Kind::Reverb => size_of::<ReverbParameters>(),
+            Kind::Reverb28 => size_of::<ReverbParameters28>(),
+            Kind::VolumeMeter => size_of::<VolumeMeterLevels>(),
             Kind::Eq => 48,
             Kind::MasteringLimiter => 8,
             Kind::FxReverb => 8,
-            Kind::Echo => 12,
+            Kind::Echo => size_of::<EchoParameters>(),
         }
     }
 
@@ -65,7 +70,7 @@ impl Kind {
     /// `DisableLateField` (53 bytes), the others as [`Self::param_size`].
     pub fn faudio_param_size(self) -> usize {
         match self {
-            Kind::Reverb => 53,
+            Kind::Reverb => core::mem::offset_of!(ReverbParameters, disable_late_field),
             k => k.param_size(),
         }
     }
@@ -140,45 +145,37 @@ pub fn fx_kind(clsid: &Guid) -> Option<Kind> {
 /// (D560 item 3, a difference: Windows' is 35 characters).
 pub const COPYRIGHT: &str = "Copyright (c) Ethan Lee (FAudio)";
 
-/// `XAPO_REGISTRATION_PROPERTIES`: CLSID, FriendlyName[256],
-/// CopyrightInfo[256] (WCHAR), then seven UINT32.
-pub mod registration {
-    pub const SIZE: usize = 1068;
-    pub const CLSID: usize = 0;
-    pub const FRIENDLY_NAME: usize = 16;
-    pub const COPYRIGHT_INFO: usize = 528;
-    pub const MAJOR_VERSION: usize = 1040;
-    pub const MINOR_VERSION: usize = 1044;
-    pub const FLAGS: usize = 1048;
-    pub const MIN_INPUT: usize = 1052;
-    pub const MAX_INPUT: usize = 1056;
-    pub const MIN_OUTPUT: usize = 1060;
-    pub const MAX_OUTPUT: usize = 1064;
+/// A `XAPO_REGISTRATION_PROPERTIES` string: `s`'s characters as UTF-16
+/// units, at most 255, then NULs.
+fn wide(s: &str) -> [u16; 256] {
+    let mut w = [0u16; 256];
+    for (d, c) in w.iter_mut().zip(s.bytes().take(255)) {
+        *d = u16::from(c);
+    }
+    w
 }
 
-fn put_u32(b: &mut [u8], o: usize, v: u32) {
-    b[o..o + 4].copy_from_slice(&v.to_le_bytes());
-}
-
-fn put_wide(b: &mut [u8], o: usize, s: &str) {
-    for (i, c) in s.bytes().enumerate().take(255) {
-        b[o + 2 * i] = c;
+/// GetRegistrationProperties' properties for `kind` (D560 item 3).
+pub fn registration(kind: Kind) -> XapoRegistrationProperties {
+    XapoRegistrationProperties {
+        clsid: AbiGuid::from_bytes(kind.clsid()),
+        friendly_name: wide(kind.name()),
+        copyright_info: wide(COPYRIGHT),
+        major_version: 1,
+        minor_version: 0,
+        flags: kind.flags(),
+        min_input_buffer_count: 1,
+        max_input_buffer_count: 1,
+        min_output_buffer_count: 1,
+        max_output_buffer_count: 1,
     }
 }
 
-/// GetRegistrationProperties' block for `kind` (D560 item 3).
-pub fn registration_bytes(kind: Kind) -> [u8; registration::SIZE] {
-    use registration::*;
-    let mut b = [0u8; SIZE];
-    b[CLSID..CLSID + 16].copy_from_slice(&kind.clsid());
-    put_wide(&mut b, FRIENDLY_NAME, kind.name());
-    put_wide(&mut b, COPYRIGHT_INFO, COPYRIGHT);
-    put_u32(&mut b, MAJOR_VERSION, 1);
-    put_u32(&mut b, MINOR_VERSION, 0);
-    put_u32(&mut b, FLAGS, kind.flags());
-    for o in [MIN_INPUT, MAX_INPUT, MIN_OUTPUT, MAX_OUTPUT] {
-        put_u32(&mut b, o, 1);
-    }
+/// [`registration`]'s block, as the DLL copies it into the program's
+/// `XAPOAlloc` block.
+pub fn registration_bytes(kind: Kind) -> [u8; size_of::<XapoRegistrationProperties>()] {
+    let mut b = [0u8; size_of::<XapoRegistrationProperties>()];
+    registration(kind).write_to(&mut b);
     b
 }
 
@@ -191,7 +188,7 @@ pub enum FormatAnswer {
     Supported,
     /// `XAPO_E_FORMAT_UNSUPPORTED` with this 18-byte float WAVEFORMATEX
     /// written (when the program asked for one).
-    Unsupported([u8; 18]),
+    Unsupported([u8; WAVEFORMATEX_SIZE]),
 }
 
 /// The answer for the requested format's first bytes (a WAVEFORMATEX and,
@@ -201,16 +198,13 @@ pub fn format_answer(kind: Kind, requested: &[u8]) -> FormatAnswer {
     if kind.is_reverb() {
         return FormatAnswer::NotImplemented;
     }
-    let w = |o: usize| u16::from_le_bytes([requested[o], requested[o + 1]]);
-    let tag = w(0);
-    let channels = u32::from(w(2));
-    let rate = u32::from_le_bytes([requested[4], requested[5], requested[6], requested[7]]);
-    let bits = w(14);
+    let f = WaveFormatEx::read_from(requested).unwrap_or_default();
+    let (tag, channels, rate, bits) = (f.format_tag, u32::from(f.channels), f.samples_per_sec, f.bits_per_sample);
     let float = tag == WAVE_FORMAT_IEEE_FLOAT
         || (tag == WAVE_FORMAT_EXTENSIBLE
-            && requested.len() >= 40
-            && w(16) >= 22
-            && requested[24..40] == guid::subtype(WAVE_FORMAT_IEEE_FLOAT));
+            && WaveFormatExtensible::read_from(requested).is_some_and(|x| {
+                f.cb_size >= EXTENSIBLE_CB && x.sub_format.to_bytes() == guid::subtype(WAVE_FORMAT_IEEE_FLOAT)
+            }));
     let channels_ok = (1..=XAUDIO2_MAX_AUDIO_CHANNELS).contains(&channels);
     let rate_ok = (XAUDIO2_MIN_SAMPLE_RATE..=XAUDIO2_MAX_SAMPLE_RATE).contains(&rate);
     if float && bits == 32 && channels_ok && rate_ok {
@@ -218,13 +212,17 @@ pub fn format_answer(kind: Kind, requested: &[u8]) -> FormatAnswer {
     }
     let ch = channels.clamp(1, XAUDIO2_MAX_AUDIO_CHANNELS) as u16;
     let rate = rate.clamp(XAUDIO2_MIN_SAMPLE_RATE, XAUDIO2_MAX_SAMPLE_RATE);
-    let mut f = [0u8; 18];
-    f[0..2].copy_from_slice(&WAVE_FORMAT_IEEE_FLOAT.to_le_bytes());
-    f[2..4].copy_from_slice(&ch.to_le_bytes());
-    f[4..8].copy_from_slice(&rate.to_le_bytes());
-    f[8..12].copy_from_slice(&(rate * 4 * u32::from(ch)).to_le_bytes());
-    f[12..14].copy_from_slice(&(4 * ch).to_le_bytes());
-    f[14..16].copy_from_slice(&32u16.to_le_bytes());
+    let nearest = WaveFormatEx {
+        format_tag: WAVE_FORMAT_IEEE_FLOAT,
+        channels: ch,
+        samples_per_sec: rate,
+        avg_bytes_per_sec: rate * 4 * u32::from(ch),
+        block_align: 4 * ch,
+        bits_per_sample: 32,
+        cb_size: 0,
+    };
+    let mut f = [0u8; WAVEFORMATEX_SIZE];
+    nearest.write_to(&mut f);
     FormatAnswer::Unsupported(f)
 }
 
@@ -251,37 +249,6 @@ pub fn chain_channels(effects: &[(Kind, u32)], input: u32, rate: u32) -> Result<
 pub const REVERB_MIN_FRAMERATE: u32 = 20_000;
 pub const REVERB_MAX_FRAMERATE: u32 = 48_000;
 
-/// `XAUDIO2FX_VOLUMEMETER_LEVELS` (packed).
-pub mod meter {
-    pub const SIZE: usize = 20;
-    pub const PEAK_LEVELS: usize = 0;
-    pub const RMS_LEVELS: usize = 8;
-    pub const CHANNEL_COUNT: usize = 16;
-}
-
-/// `XAUDIO2FX_VOLUMEMETER_LEVELS` as copied in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MeterLevels {
-    pub peak: u64,
-    pub rms: u64,
-    pub channels: u32,
-}
-
-impl MeterLevels {
-    pub fn read(b: &[u8; meter::SIZE]) -> MeterLevels {
-        let q = |o: usize| {
-            let mut v = [0u8; 8];
-            v.copy_from_slice(&b[o..o + 8]);
-            u64::from_le_bytes(v)
-        };
-        MeterLevels {
-            peak: q(meter::PEAK_LEVELS),
-            rms: q(meter::RMS_LEVELS),
-            channels: u32::from_le_bytes([b[16], b[17], b[18], b[19]]),
-        }
-    }
-}
-
 /// The documented ranges of `XAUDIO2FX_REVERB_PARAMETERS` (Microsoft's
 /// page and `xaudio2fx.h`'s `XAUDIO2FX_REVERB_MIN_*`/`MAX_*`), for the 2.9
 /// layout (`v28` false: with SideDelay and DisableLateField) or 2.8's.
@@ -295,41 +262,52 @@ pub fn clamp_reverb(b: &mut [u8], v28: bool) -> Result<(), u32> {
     if b.len() != want {
         return Err(XAUDIO2_E_INVALID_CALL);
     }
-    // The byte fields from ReverbDelay on, with their maxima (minimum 0).
-    let bytes: &[u8] = if v28 {
-        &[85, 5, 30, 30, 30, 30, 15, 15, 12, 9, 8, 14]
-    } else {
-        // 2.9's RearDelay goes to XAUDIO2FX_REVERB_MAX_7POINT1_REAR_DELAY.
-        &[85, 20, 5, 30, 30, 30, 30, 15, 15, 12, 9, 8, 14]
-    };
-    let clamp_f = |b: &mut [u8], o: usize, lo: f32, hi: f32| {
-        let v = f32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
-        let v = if v.is_nan() { lo } else { v.clamp(lo, hi) };
-        b[o..o + 4].copy_from_slice(&v.to_le_bytes());
-    };
-    clamp_f(b, 0, 0.0, 100.0);
-    let reflections = u32::from_le_bytes([b[4], b[5], b[6], b[7]]).min(300);
-    b[4..8].copy_from_slice(&reflections.to_le_bytes());
-    for (i, &max) in bytes.iter().enumerate() {
-        b[8 + i] = b[8 + i].min(max);
+    // The fields both layouts have, by name: the byte fields' maxima
+    // (minimum 0) and the floats' ranges.
+    macro_rules! clamp_common {
+        ($p:ident) => {
+            $p.wet_dry_mix = clamp_f($p.wet_dry_mix, 0.0, 100.0);
+            $p.reflections_delay = $p.reflections_delay.min(300);
+            $p.reverb_delay = $p.reverb_delay.min(85);
+            $p.position_left = $p.position_left.min(30);
+            $p.position_right = $p.position_right.min(30);
+            $p.position_matrix_left = $p.position_matrix_left.min(30);
+            $p.position_matrix_right = $p.position_matrix_right.min(30);
+            $p.early_diffusion = $p.early_diffusion.min(15);
+            $p.late_diffusion = $p.late_diffusion.min(15);
+            $p.low_eq_gain = $p.low_eq_gain.min(12);
+            $p.low_eq_cutoff = $p.low_eq_cutoff.min(9);
+            $p.high_eq_gain = $p.high_eq_gain.min(8);
+            $p.high_eq_cutoff = $p.high_eq_cutoff.min(14);
+            $p.room_filter_freq = clamp_f($p.room_filter_freq, 20.0, 20_000.0);
+            $p.room_filter_main = clamp_f($p.room_filter_main, -100.0, 0.0);
+            $p.room_filter_hf = clamp_f($p.room_filter_hf, -100.0, 0.0);
+            $p.reflections_gain = clamp_f($p.reflections_gain, -100.0, 20.0);
+            $p.reverb_gain = clamp_f($p.reverb_gain, -100.0, 20.0);
+            $p.decay_time = clamp_f($p.decay_time, 0.1, f32::MAX);
+            $p.density = clamp_f($p.density, 0.0, 100.0);
+            $p.room_size = clamp_f($p.room_size, 1.0, 100.0);
+        };
     }
-    let floats = 8 + bytes.len();
-    for (k, (lo, hi)) in [
-        (20.0, 20_000.0),
-        (-100.0, 0.0),
-        (-100.0, 0.0),
-        (-100.0, 20.0),
-        (-100.0, 20.0),
-        (0.1, f32::MAX),
-        (0.0, 100.0),
-        (1.0, 100.0),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        clamp_f(b, floats + 4 * k, lo, hi);
+    if v28 {
+        let mut p = ReverbParameters28::read_from(b).ok_or(XAUDIO2_E_INVALID_CALL)?;
+        clamp_common!(p);
+        p.rear_delay = p.rear_delay.min(5);
+        p.write_to(b);
+    } else {
+        let mut p = ReverbParameters::read_from(b).ok_or(XAUDIO2_E_INVALID_CALL)?;
+        clamp_common!(p);
+        // 2.9's RearDelay goes to XAUDIO2FX_REVERB_MAX_7POINT1_REAR_DELAY.
+        p.rear_delay = p.rear_delay.min(20);
+        p.side_delay = p.side_delay.min(5);
+        p.write_to(b);
     }
     Ok(())
+}
+
+/// `v` within `[lo, hi]`, NaN to `lo`.
+fn clamp_f(v: f32, lo: f32, hi: f32) -> f32 {
+    if v.is_nan() { lo } else { v.clamp(lo, hi) }
 }
 
 /// SetEffectParameters' block for `kind` (D560 item 5, D561): the exact
@@ -353,20 +331,15 @@ pub fn set_params(kind: Kind, b: &mut [u8]) -> Result<(), u32> {
 /// limited to MaxDelay, WetDryMix and Feedback the defaults (0.5 each;
 /// both to check, as is a MaxDelay above 500). A block shorter than 4 bytes
 /// is ignored (r1 `fx-create-echo-short-init` accepted 3 bytes).
-pub fn echo_initial(init: Option<&[u8]>) -> [u8; 12] {
+pub fn echo_initial(init: Option<&[u8]>) -> [u8; size_of::<EchoParameters>()] {
     let mut delay = 500.0f32;
-    if let Some(b) = init.filter(|b| b.len() >= 4) {
-        let max = f32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+    if let Some(i) = init.and_then(EchoInitData::read_from) {
+        let max = i.max_delay;
         if !max.is_nan() {
             delay = delay.min(max);
         }
     }
-    let mut p = [0u8; 12];
-    p[0..4].copy_from_slice(&0.5f32.to_le_bytes());
-    p[4..8].copy_from_slice(&0.5f32.to_le_bytes());
-    p[8..12].copy_from_slice(&delay.to_le_bytes());
+    let mut p = [0u8; size_of::<EchoParameters>()];
+    EchoParameters { wet_dry_mix: 0.5, feedback: 0.5, delay }.write_to(&mut p);
     p
 }
-
-/// `XAUDIO2FX_REVERB_PARAMETERS`' DisableLateField (2.9), at its end.
-pub const DISABLE_LATE_FIELD: usize = 53;

@@ -3,7 +3,8 @@
 
 use std::collections::BTreeMap;
 
-use nt_types::layout::{GUEST_END, GUEST_START, ldr_data_table_entry as le, peb_ldr_data as pl};
+use nt_types::abi::UnicodeString;
+use nt_types::layout::{GUEST_END, GUEST_START};
 
 use super::*;
 use crate::testing::MockHost;
@@ -37,28 +38,29 @@ impl Env {
     fn u64(&self, at: u64) -> u64 {
         self.vm.host().peek_u64(at)
     }
-    fn u8(&self, at: u64) -> u8 {
-        self.vm.host().peek(at, 1)[0]
-    }
     fn u32(&self, at: u64) -> u32 {
         u32::from_le_bytes(self.vm.host().peek(at, 4).try_into().unwrap())
     }
-    /// The UNICODE_STRING at `at`, as a Rust string.
-    fn unicode(&self, at: u64) -> String {
-        let len = u16::from_le_bytes(self.vm.host().peek(at, 2).try_into().unwrap()) as usize;
-        let b = self.vm.host().peek(self.u64(at + 8), len);
+    /// The `T` at `at`.
+    fn read<T: Plain>(&self, at: u64) -> T {
+        T::read_from(&self.vm.host().peek(at, T::SIZE)).unwrap()
+    }
+    /// The text of `s`, as a Rust string.
+    fn unicode(&self, s: UnicodeString) -> String {
+        let b = self.vm.host().peek(s.buffer.addr(), s.length as usize);
         String::from_utf16(&b.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()).unwrap()
     }
-    /// Walk a PEB_LDR_DATA list: the base names, in order.
+    /// Walk a PEB_LDR_DATA list (its head at offset `head`, its links at
+    /// `links` of each entry): the base names, in order.
     fn walk(&self, ldr: u64, head: usize, links: usize) -> Vec<String> {
         let head = ldr + head as u64;
         let mut out = Vec::new();
-        let mut p = self.u64(head);
+        let mut p = self.read::<ListEntry>(head).flink;
         while p != head && out.len() < 300 {
-            let entry = p - links as u64;
-            out.push(self.unicode(entry + le::BASE_DLL_NAME as u64));
-            let next = self.u64(p);
-            assert_eq!(self.u64(next + 8), p, "Blink of the next entry");
+            let entry: Le = self.read(p - links as u64);
+            out.push(self.unicode(entry.base_dll_name));
+            let next = self.read::<ListEntry>(p).flink;
+            assert_eq!(self.read::<ListEntry>(next).blink, p, "Blink of the next entry");
             p = next;
         }
         out
@@ -261,7 +263,9 @@ fn a_failed_load_leaves_nothing_behind() {
     assert_eq!(regions.len(), 1, "every image released: {regions:x?}");
     assert_eq!(m.dll_handle("fixdll.dll"), Err(NtStatus::DLL_NOT_FOUND));
     let ldr = m.ldr_data().unwrap();
-    assert!(e.walk(ldr, pl::IN_LOAD_ORDER_MODULE_LIST, le::IN_LOAD_ORDER_LINKS).is_empty());
+    assert!(
+        e.walk(ldr, offset_of!(PebLdrData, in_load_order_module_list), offset_of!(Le, in_load_order_links)).is_empty()
+    );
 }
 
 #[test]
@@ -289,11 +293,22 @@ fn the_ldr_lists_follow_load_and_initialization_order() {
     m.load_dll(&mut e, "ntdll.dll", "").unwrap();
     m.load_exe(&mut e, r"C:\app\fixexe.exe", &fixture("fixexe.exe")).unwrap();
     let ldr = m.ldr_data().unwrap();
-    assert_eq!(e.u32(ldr + pl::LENGTH as u64), pl::SIZE as u32);
-    let load = e.walk(ldr, pl::IN_LOAD_ORDER_MODULE_LIST, le::IN_LOAD_ORDER_LINKS);
+    let data: PebLdrData = e.read(ldr);
+    assert_eq!(data.length, PebLdrData::SIZE as u32);
+    let load = e.walk(ldr, offset_of!(PebLdrData, in_load_order_module_list), offset_of!(Le, in_load_order_links));
     assert_eq!(load, ["ntdll.dll", "fixexe.exe", "fixdll.dll", "kernel32.dll", "kernelbase.dll"]);
-    assert_eq!(e.walk(ldr, pl::IN_MEMORY_ORDER_MODULE_LIST, le::IN_MEMORY_ORDER_LINKS), load);
-    assert!(e.walk(ldr, pl::IN_INITIALIZATION_ORDER_MODULE_LIST, le::IN_INITIALIZATION_ORDER_LINKS).is_empty());
+    assert_eq!(
+        e.walk(ldr, offset_of!(PebLdrData, in_memory_order_module_list), offset_of!(Le, in_memory_order_links)),
+        load
+    );
+    assert!(
+        e.walk(
+            ldr,
+            offset_of!(PebLdrData, in_initialization_order_module_list),
+            offset_of!(Le, in_initialization_order_links)
+        )
+        .is_empty()
+    );
 
     // Dependencies first; the exe last, with no DllMain.
     let steps = m.init_steps("fixexe.exe");
@@ -306,24 +321,29 @@ fn the_ldr_lists_follow_load_and_initialization_order() {
         m.begin_init(&mut e, s);
         m.end_init(&mut e, s);
     }
-    let init = e.walk(ldr, pl::IN_INITIALIZATION_ORDER_MODULE_LIST, le::IN_INITIALIZATION_ORDER_LINKS);
+    let init = e.walk(
+        ldr,
+        offset_of!(PebLdrData, in_initialization_order_module_list),
+        offset_of!(Le, in_initialization_order_links),
+    );
     assert_eq!(init, ["ntdll.dll", "fixdll.dll", "kernel32.dll", "kernelbase.dll"], "the exe is not in it");
     assert!(m.init_steps("fixexe.exe").is_empty(), "all initialized");
 
     // Entries: DllBase, FullDllName, flags.
-    let entry = e.u64(ldr + pl::IN_LOAD_ORDER_MODULE_LIST as u64) - le::IN_LOAD_ORDER_LINKS as u64;
-    assert_eq!(e.u64(entry + le::DLL_BASE as u64), m.get("ntdll.dll").unwrap().base);
-    assert_eq!(e.unicode(entry + le::FULL_DLL_NAME as u64), r"C:\Windows\System32\ntdll.dll");
-    let flags = e.u32(entry + le::FLAGS as u64);
-    assert_eq!(flags & (le::IMAGE_DLL | le::PROCESS_ATTACH_CALLED), le::IMAGE_DLL | le::PROCESS_ATTACH_CALLED);
+    let first = e.read::<PebLdrData>(ldr).in_load_order_module_list.flink;
+    let entry: Le = e.read(first - offset_of!(Le, in_load_order_links) as u64);
+    assert_eq!(entry.dll_base, m.get("ntdll.dll").unwrap().base);
+    assert_eq!(e.unicode(entry.full_dll_name), r"C:\Windows\System32\ntdll.dll");
+    let flags = entry.flags;
+    assert_eq!(flags & (Le::IMAGE_DLL | Le::PROCESS_ATTACH_CALLED), Le::IMAGE_DLL | Le::PROCESS_ATTACH_CALLED);
 
     // Shutdown: the DLLs in reverse, never ntdll, then the exe's TLS
     // callbacks (none here); only once.
-    assert_eq!(e.u8(ldr + pl::SHUTDOWN_IN_PROGRESS as u64), 0);
+    assert_eq!(e.read::<PebLdrData>(ldr).shutdown_in_progress, 0);
     let names: Vec<_> = m.shutdown_steps(&mut e).into_iter().map(|s| s.name).collect();
     assert_eq!(names, ["kernelbase.dll", "kernel32.dll", "fixdll.dll"]);
     assert!(m.shutdown_steps(&mut e).is_empty());
-    assert_eq!(e.u8(ldr + pl::SHUTDOWN_IN_PROGRESS as u64), 1);
+    assert_eq!(e.read::<PebLdrData>(ldr).shutdown_in_progress, 1);
     assert!(m.shutting_down());
     assert!(m.load_dynamic(&mut e, &Request::Name("x.dll".into()), Search::DEFAULT).is_err());
 }
@@ -345,7 +365,7 @@ fn static_tls_gets_an_index_a_block_and_callbacks() {
     assert_eq!(m.tls_block(teb_addr, "fixdll.dll"), None, "no TEB yet");
 
     m.set_main_teb(&mut e, teb_addr).unwrap();
-    let array = e.u64(teb_addr + teb::THREAD_LOCAL_STORAGE_POINTER as u64);
+    let array = e.u64(teb_addr + offset_of!(Teb, thread_local_storage_pointer) as u64);
     assert_ne!(array, 0);
     let block = e.u64(array);
     assert_eq!(Some(block), m.tls_block(teb_addr, "fixdll.dll"));
@@ -374,7 +394,7 @@ fn static_tls_gets_an_index_a_block_and_callbacks() {
     // and a module loaded later gets a block in both threads.
     let teb2 = teb(&mut e);
     m.add_thread(&mut e, teb2).unwrap();
-    let array2 = e.u64(teb2 + teb::THREAD_LOCAL_STORAGE_POINTER as u64);
+    let array2 = e.u64(teb2 + offset_of!(Teb, thread_local_storage_pointer) as u64);
     assert!(array2 != 0 && array2 != array);
     let (b0, b1) = (e.u64(array2), e.u64(array2 + 8));
     assert!(b0 != 0 && b1 != 0 && b0 != block, "its own copies");
@@ -384,7 +404,7 @@ fn static_tls_gets_an_index_a_block_and_callbacks() {
     assert!(e.u64(array + 16) != 0 && e.u64(array2 + 16) != 0, "a later module gets a block in every thread");
     // Ending the thread frees what it had.
     m.remove_thread(&mut e, teb2);
-    assert_eq!(e.u64(teb2 + teb::THREAD_LOCAL_STORAGE_POINTER as u64), 0);
+    assert_eq!(e.u64(teb2 + offset_of!(Teb, thread_local_storage_pointer) as u64), 0);
     assert_eq!(e.vm.query(b0).unwrap().state, State::Free);
     assert_eq!(e.vm.query(array2).unwrap().state, State::Free);
     assert_ne!(e.u64(array), 0, "the main thread keeps its blocks");
@@ -484,7 +504,7 @@ fn references_unload_dynamic_modules_and_their_dependencies() {
 
 #[test]
 fn the_inverted_function_table_follows_loads_and_unloads() {
-    use nt_types::layout::inverted_function_table as ift;
+    use nt_types::abi::{InvertedFunctionTable as T, InvertedFunctionTableEntry};
     let (mut e, mut m) = (env(), modules());
     e.sys("kernel32.dll", plain_dll());
     e.sys("kernelbase.dll", plain_dll());
@@ -498,16 +518,17 @@ fn the_inverted_function_table_follows_loads_and_unloads() {
     m.table.remove("ntdll.dll");
     m.table.insert(Module::mock("ntdll.dll", ntdll, exports)).unwrap();
     let entry = |e: &Env, i: u64| {
-        let at = table + ift::ENTRIES as u64 + i * ift::entry::SIZE as u64;
-        (e.u64(at), e.u64(at + 8), e.u32(at + 16), e.u32(at + 20))
+        let at = table + offset_of!(T, table_entry) as u64 + i * size_of::<InvertedFunctionTableEntry>() as u64;
+        let t: InvertedFunctionTableEntry = e.read(at);
+        (t.function_table, t.image_base, t.size_of_image, t.size_of_table)
     };
 
-    let size = |e: &Env| e.u32(table + ift::CURRENT_SIZE as u64);
-    let epoch = |e: &Env| e.u32(table + ift::EPOCH as u64);
+    let size = |e: &Env| e.u32(table + offset_of!(T, current_size) as u64);
+    let epoch = |e: &Env| e.u32(table + offset_of!(T, epoch) as u64);
     m.load_exe(&mut e, r"C:\app\fixexe.exe", &fixture("fixexe.exe")).unwrap();
     m.end_process_start();
     assert_eq!((size(&e), epoch(&e)), (5, 2), "ntdll, the exe and its three DLLs; even once written");
-    assert_eq!(e.u32(table + ift::MAXIMUM_SIZE as u64), ift::MAX_ENTRIES as u32);
+    assert_eq!(e.u32(table + offset_of!(T, maximum_size) as u64), T::MAX_ENTRIES as u32);
     let exe = m.get("fixexe.exe").unwrap().clone();
     assert_ne!(exe.exception.1, 0, "fixexe has .pdata");
     let want = (exe.base + exe.exception.0 as u64, exe.base, exe.size as u32, exe.exception.1);

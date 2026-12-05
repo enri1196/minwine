@@ -12,10 +12,12 @@
 //! and each struct asserts that its fields add up to its size, so a
 //! whole-struct write stores no unspecified bytes.
 //!
-//! This crate does not depend on `nt-types`, so the asserts are this
-//! module's own [`assert_layout!`] rather than `nt_types::assert_layout!`,
-//! and the types have no `Plain` codec: the guest DLLs reach them through
-//! guest-common's `GuestPtr`, which needs only their `#[repr(C)]` layout.
+//! The asserts are this module's own [`assert_layout!`] and the types
+//! have no `Plain` codec: the guest DLLs reach them through guest-common's
+//! `GuestPtr`, which needs only their `#[repr(C)]` layout. The C++ EH
+//! tables, which `cxxeh` reads from images as a format, have this module's
+//! [`Decode`] instead. (This crate depends on `nt-types` only for the
+//! Windows structures it reads, such as `TIME_ZONE_INFORMATION`, §G 8.)
 
 pub use crate::calendar::Tm;
 
@@ -332,6 +334,300 @@ pub struct CatchRecord {
 assert_layout!(CatchRecord, size = 64, {
     next: 0, target: 8, state: 16, record: 24, previous: 32, previous_context: 40, status: 48, object: 56,
 });
+
+/// `_FPIEEE_VALUE` (`fpieee.h`, x64): a 16-byte value union, then the
+/// `OperandValid:1` and `Format:4` bit-fields in one word, 16-aligned (the
+/// union's `_FP128` member), so 32 bytes. Checked against
+/// `math::fpieee`'s former `VALUE_FLAGS` 16 and the 32-byte stride of
+/// `OPERAND1` 16, `OPERAND2` 48 and `RESULT` 80.
+#[repr(C, align(16))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FpieeeValue {
+    /// The union: `Fp32Value` in the low 4 bytes, `Fp64Value` in the low 8.
+    pub value: [u64; 2],
+    /// `OperandValid` (bit 0) and `Format` (bits 1 to 4).
+    pub flags: u32,
+    /// The tail up to the 16-byte alignment; zero.
+    pub _pad0: [u32; 3],
+}
+
+assert_layout!(FpieeeValue, size = 32, { value: 0, flags: 16, _pad0: 20 });
+
+impl FpieeeValue {
+    /// The `OperandValid` and `Format` word.
+    pub const fn flags_of(valid: bool, format: u32) -> u32 {
+        valid as u32 | (format << 1)
+    }
+}
+
+/// `_FPIEEE_RECORD` (`fpieee.h`, x64): the `RoundingMode:2`,
+/// `Precision:3` and `Operation:12` bit-fields in one word, the Cause,
+/// Enable and Status `_FPIEEE_EXCEPTION_FLAGS` words, then Operand1,
+/// Operand2 and Result. Checked against `math::fpieee`'s former
+/// `RECORD_SIZE` 112, `OPERAND1` 16, `OPERAND2` 48, `RESULT` 80 and the
+/// words at 0, 4, 8 and 12, which `record` and `except_record` built as
+/// bytes; ucrtbase's `_fpieee_flt` and `_except1` hand it to the program
+/// (the former `Record([u8; 112])` with `align(16)`).
+#[repr(C, align(16))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FpieeeRecord {
+    /// `RoundingMode` (bits 0 and 1), `Precision` (bits 2 to 4) and
+    /// `Operation` (bits 5 to 16).
+    pub mode: u32,
+    pub cause: u32,
+    pub enable: u32,
+    pub status: u32,
+    pub operand1: FpieeeValue,
+    pub operand2: FpieeeValue,
+    pub result: FpieeeValue,
+}
+
+assert_layout!(FpieeeRecord, size = 112, {
+    mode: 0, cause: 4, enable: 8, status: 12, operand1: 16, operand2: 48, result: 80,
+});
+
+impl FpieeeRecord {
+    /// The `RoundingMode`, `Precision` and `Operation` word.
+    pub const fn mode_of(rounding: u32, precision: u32, operation: u32) -> u32 {
+        rounding | (precision << 2) | (operation << 5)
+    }
+}
+
+// The MSVC C++ EH tables (`ehdata.h`, x64): image data the compiler emits
+// and `cxxeh` reads through its `Mem` as a format (D688 rule 12): each
+// table is read whole with a bounded read, then decoded with
+// [`Decode::read_from`], after the engine has checked that its bytes lie in
+// the image. Every `p*`/`disp*` field is an RVA of that image (`int` in
+// `ehdata.h`, read as `u32` as the engine checks it); the counts and states
+// keep the signedness the engine reads them with. None has padding.
+
+/// A table decoded from little-endian bytes: the read half of `nt_types`'
+/// `Plain`, which this crate cannot use (it does not depend on
+/// `nt-types`). Each field is decoded at its `offset_of!`.
+pub trait Decode: Copy {
+    /// The bytes the table occupies (`size_of::<Self>()`).
+    const SIZE: usize;
+
+    /// The table in the first [`SIZE`](Self::SIZE) bytes of `bytes`;
+    /// `None` if there are fewer.
+    fn read_from(bytes: &[u8]) -> Option<Self>;
+}
+
+macro_rules! decode_primitive {
+    ($($t:ty),*) => { $(
+        impl Decode for $t {
+            const SIZE: usize = core::mem::size_of::<$t>();
+
+            fn read_from(bytes: &[u8]) -> Option<Self> {
+                Some(<$t>::from_le_bytes(bytes.get(..Self::SIZE)?.try_into().ok()?))
+            }
+        }
+    )* };
+}
+
+decode_primitive!(u32, i32, u64);
+
+impl<T: Decode, const N: usize> Decode for [T; N] {
+    const SIZE: usize = N * T::SIZE;
+
+    fn read_from(bytes: &[u8]) -> Option<Self> {
+        let bytes = bytes.get(..Self::SIZE)?;
+        Some(core::array::from_fn(|i| T::read_from(&bytes[i * T::SIZE..]).expect("the length is checked above")))
+    }
+}
+
+/// `decode_impl!(Struct { field, ... })`: [`Decode`] for a `#[repr(C)]`
+/// struct of [`Decode`] fields, each at its `offset_of!`. Every field must
+/// be listed (a missing one fails to build).
+macro_rules! decode_impl {
+    ($s:ty { $($f:ident),+ $(,)? }) => {
+        impl Decode for $s {
+            const SIZE: usize = core::mem::size_of::<$s>();
+
+            fn read_from(bytes: &[u8]) -> Option<Self> {
+                let bytes = bytes.get(..<Self as Decode>::SIZE)?;
+                Some(Self { $( $f: Decode::read_from(&bytes[core::mem::offset_of!($s, $f)..])?, )+ })
+            }
+        }
+    };
+}
+
+/// FH3's `FuncInfo` (`ehdata.h`). Checked against `cxxeh::fh3`'s former
+/// reads (magic 0, `maxState` 4, `pUnwindMap` 8, `nTryBlocks` 12,
+/// `pTryBlockMap` 16, `nIPMapEntries` 20, `pIPtoStateMap` 24, `EHFlags` 36,
+/// 40 bytes checked in the image).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FuncInfo {
+    /// `magicNumber:29`, then `bbtFlags:3`.
+    pub magic_number: u32,
+    pub max_state: i32,
+    pub p_unwind_map: u32,
+    pub n_try_blocks: u32,
+    pub p_try_block_map: u32,
+    pub n_ip_map_entries: u32,
+    pub p_ip_to_state_map: u32,
+    pub disp_unwind_help: i32,
+    pub p_es_type_list: u32,
+    /// Only from magic 0x19930522.
+    pub eh_flags: u32,
+}
+
+assert_layout!(FuncInfo, size = 40, {
+    magic_number: 0, max_state: 4, p_unwind_map: 8, n_try_blocks: 12, p_try_block_map: 16,
+    n_ip_map_entries: 20, p_ip_to_state_map: 24, disp_unwind_help: 28, p_es_type_list: 32, eh_flags: 36,
+});
+decode_impl!(FuncInfo {
+    magic_number,
+    max_state,
+    p_unwind_map,
+    n_try_blocks,
+    p_try_block_map,
+    n_ip_map_entries,
+    p_ip_to_state_map,
+    disp_unwind_help,
+    p_es_type_list,
+    eh_flags,
+});
+
+/// FH3's `UnwindMapEntry` (`ehdata.h`). Checked against `cxxeh::fh3`'s
+/// former reads (`toState` 0, `action` 4, stride 8).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UnwindMapEntry {
+    pub to_state: i32,
+    /// The cleanup funclet's RVA, 0 for none.
+    pub action: u32,
+}
+
+assert_layout!(UnwindMapEntry, size = 8, { to_state: 0, action: 4 });
+decode_impl!(UnwindMapEntry { to_state, action });
+
+/// FH3's `TryBlockMapEntry` (`ehdata.h`). Checked against `cxxeh::fh3`'s
+/// former reads (`tryLow` 0, `tryHigh` 4, `catchHigh` 8, `nCatches` 12,
+/// `pHandlerArray` 16, stride 20).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TryBlockMapEntry {
+    pub try_low: i32,
+    pub try_high: i32,
+    pub catch_high: i32,
+    pub n_catches: u32,
+    pub p_handler_array: u32,
+}
+
+assert_layout!(TryBlockMapEntry, size = 20, {
+    try_low: 0, try_high: 4, catch_high: 8, n_catches: 12, p_handler_array: 16,
+});
+decode_impl!(TryBlockMapEntry { try_low, try_high, catch_high, n_catches, p_handler_array });
+
+/// FH3's `HandlerType` (`ehdata.h`). Checked against `cxxeh::fh3`'s
+/// former reads (`adjectives` 0, `pType` 4, `dispCatchObj` 8,
+/// `addressOfHandler` 12, `dispFrame` 16, stride 20).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HandlerType {
+    pub adjectives: u32,
+    /// The [`TypeDescriptor`]'s RVA, 0 for `catch (...)`.
+    pub p_type: u32,
+    pub disp_catch_obj: i32,
+    pub address_of_handler: u32,
+    pub disp_frame: u32,
+}
+
+assert_layout!(HandlerType, size = 20, {
+    adjectives: 0, p_type: 4, disp_catch_obj: 8, address_of_handler: 12, disp_frame: 16,
+});
+decode_impl!(HandlerType { adjectives, p_type, disp_catch_obj, address_of_handler, disp_frame });
+
+/// FH3's `IptoStateMapEntry` (`ehdata.h`). Checked against `cxxeh::fh3`'s
+/// former reads (`Ip` 0, `State` 4, stride 8).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct IpToStateMapEntry {
+    pub ip: u32,
+    pub state: i32,
+}
+
+assert_layout!(IpToStateMapEntry, size = 8, { ip: 0, state: 4 });
+decode_impl!(IpToStateMapEntry { ip, state });
+
+/// `ThrowInfo` (`ehdata.h`, `_ThrowInfo`). Checked against
+/// `cxxeh::throw`'s former reads (`attributes` 0, `pmfnUnwind` 4,
+/// `pCatchableTypeArray` 12, 16 bytes checked in the image).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ThrowInfo {
+    pub attributes: u32,
+    /// The destructor's RVA, 0 if trivial.
+    pub p_mfn_unwind: u32,
+    pub p_forward_compat: u32,
+    pub p_catchable_type_array: u32,
+}
+
+assert_layout!(ThrowInfo, size = 16, {
+    attributes: 0, p_mfn_unwind: 4, p_forward_compat: 8, p_catchable_type_array: 12,
+});
+decode_impl!(ThrowInfo { attributes, p_mfn_unwind, p_forward_compat, p_catchable_type_array });
+
+/// `CatchableTypeArray` (`ehdata.h`): the count, then that many RVAs of
+/// [`CatchableType`]s (one shown). Checked against `cxxeh::throw`'s former
+/// reads (count 0, the RVAs from 4, stride 4). Read field by field: the
+/// count, then each RVA.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CatchableTypeArray {
+    pub n_catchable_types: i32,
+    pub array_of_catchable_types: [u32; 1],
+}
+
+assert_layout!(CatchableTypeArray, size = 8, { n_catchable_types: 0, array_of_catchable_types: 4 });
+
+/// `PMD` (`ehdata.h`): the `this` displacement of a [`CatchableType`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Pmd {
+    pub mdisp: i32,
+    pub pdisp: i32,
+    pub vdisp: i32,
+}
+
+assert_layout!(Pmd, size = 12, { mdisp: 0, pdisp: 4, vdisp: 8 });
+decode_impl!(Pmd { mdisp, pdisp, vdisp });
+
+/// `CatchableType` (`ehdata.h`). Checked against `cxxeh::throw`'s former
+/// reads (`properties` 0, `pType` 4, the PMD at 8, 12 and 16,
+/// `sizeOrOffset` 20, `copyFunction` 24, 28 bytes checked in the image).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CatchableType {
+    pub properties: u32,
+    /// The [`TypeDescriptor`]'s RVA.
+    pub p_type: u32,
+    pub this_displacement: Pmd,
+    pub size_or_offset: u32,
+    /// The copy constructor's RVA, 0 if none.
+    pub copy_function: u32,
+}
+
+assert_layout!(CatchableType, size = 28, {
+    properties: 0, p_type: 4, this_displacement: 8, size_or_offset: 20, copy_function: 24,
+});
+decode_impl!(CatchableType { properties, p_type, this_displacement, size_or_offset, copy_function });
+
+/// `TypeDescriptor` (`ehdata.h`, `type_info`'s data): two pointers, then
+/// the NUL-terminated decorated name, a flexible array at its end (16, as
+/// `sizeof` counts it without the name). Checked against `cxxeh::throw`'s
+/// former name at 16 (16 bytes checked in the image). The name is compared
+/// byte by byte.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TypeDescriptor {
+    pub p_vf_table: u64,
+    pub spare: u64,
+}
+
+assert_layout!(TypeDescriptor, size = 16, { p_vf_table: 0, spare: 8 });
 
 // `struct tm` (`corecrt_wtime.h`): nine `int`s. Checked against ucrtbase's
 // and msvcrt's former `time.rs` `read_tm`/`write_tm` (`4 * i`) and the

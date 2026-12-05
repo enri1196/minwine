@@ -3,8 +3,8 @@
 //! misalignment, wrong argc, unknown numbers).
 
 use super::*;
-use guest_mem::VecMemory;
-use nt_types::layout::object_attributes as oa;
+use guest_mem::{VecMemory, field};
+use nt_types::abi::{AnsiString, BuffPtr, IoStatusBlock as Iosb, ObjectAttributes as Oa};
 
 const BUF: u64 = 0x10_000;
 const IOSB: u64 = 0x20_000;
@@ -32,18 +32,29 @@ fn wide(s: &str) -> Vec<u16> {
 fn put_unicode(m: &VecMemory, at: u64, buf: u64, text: &str) {
     let bytes: Vec<u8> = wide(text).iter().flat_map(|u| u.to_le_bytes()).collect();
     m.write(buf, &bytes).unwrap();
-    m.write(at, &(bytes.len() as u16).to_le_bytes()).unwrap();
-    m.write(at + 2, &(bytes.len() as u16).to_le_bytes()).unwrap();
-    m.write_u64(at + 8, buf).unwrap();
+    let n = bytes.len() as u16;
+    m.write_pod(GuestPtr::new(at), &UnicodeString { length: n, maximum_length: n, buffer: BuffPtr::new(buf) }).unwrap();
+}
+
+/// The OBJECT_ATTRIBUTES at OA.
+fn oa() -> GuestPtr<Oa> {
+    GuestPtr::new(OA)
+}
+
+/// The `Buffer` of the UNICODE_STRING at `at`.
+fn us_buffer(at: u64) -> GuestPtr<BuffPtr<u16>> {
+    field!(GuestPtr::<UnicodeString>::new(at), UnicodeString.buffer)
+}
+
+/// `IO_STATUS_BLOCK.Information` at IOSB.
+fn information() -> GuestPtr<u64> {
+    field!(GuestPtr::<Iosb>::new(IOSB), Iosb.information)
 }
 
 /// An OBJECT_ATTRIBUTES at OA naming `text` (string header at NAME, text
 /// right after it).
 fn put_oa(m: &VecMemory, root: u64, text: &str) {
-    m.write_u32(OA + oa::LENGTH as u64, oa::SIZE as u32).unwrap();
-    m.write_u64(OA + oa::ROOT_DIRECTORY as u64, root).unwrap();
-    m.write_u64(OA + oa::OBJECT_NAME as u64, NAME).unwrap();
-    m.write_u32(OA + oa::ATTRIBUTES as u64, 0x40).unwrap();
+    m.write_pod(oa(), &Oa { root_directory: root, ..Oa::new(NAME, 0x40) }).unwrap();
     put_unicode(m, NAME, NAME + 16, text);
 }
 
@@ -266,9 +277,9 @@ fn object_attributes_and_unicode_string_validation() {
     assert_eq!(r(&m), Err(NtStatus::INVALID_PARAMETER));
     m.write_u32(OA, 48).unwrap();
     // No name at all.
-    m.write_u64(OA + oa::OBJECT_NAME as u64, 0).unwrap();
+    m.write_pod(field!(oa(), Oa.object_name), &0).unwrap();
     assert_eq!(r(&m).unwrap().name, None);
-    m.write_u64(OA + oa::OBJECT_NAME as u64, NAME).unwrap();
+    m.write_pod(field!(oa(), Oa.object_name), &NAME).unwrap();
     // Odd length, length above the maximum.
     m.write(NAME, &[3, 0, 4, 0]).unwrap();
     assert_eq!(r(&m), Err(NtStatus::OBJECT_NAME_INVALID));
@@ -276,18 +287,18 @@ fn object_attributes_and_unicode_string_validation() {
     assert_eq!(r(&m), Err(NtStatus::OBJECT_NAME_INVALID));
     // Misaligned buffer.
     m.write(NAME, &[2, 0, 2, 0]).unwrap();
-    m.write_u64(NAME + 8, NAME + 17).unwrap();
+    m.write_pod(us_buffer(NAME), &BuffPtr::new(NAME + 17)).unwrap();
     assert_eq!(r(&m), Err(NtStatus::DATATYPE_MISALIGNMENT));
     // Null buffer with a length; a buffer past the mapping; a wrapping one.
-    m.write_u64(NAME + 8, 0).unwrap();
+    m.write_pod(us_buffer(NAME), &BuffPtr::new(0)).unwrap();
     assert_eq!(r(&m), Err(NtStatus::ACCESS_VIOLATION));
     m.write(NAME, &[0xFE, 0xFF, 0xFE, 0xFF]).unwrap();
-    m.write_u64(NAME + 8, NAME + 0x1000 - 2).unwrap();
+    m.write_pod(us_buffer(NAME), &BuffPtr::new(NAME + 0x1000 - 2)).unwrap();
     assert_eq!(r(&m), Err(NtStatus::ACCESS_VIOLATION));
-    m.write_u64(NAME + 8, u64::MAX - 1).unwrap();
+    m.write_pod(us_buffer(NAME), &BuffPtr::new(u64::MAX - 1)).unwrap();
     assert_eq!(r(&m), Err(NtStatus::ACCESS_VIOLATION));
     // The largest legal name is copied whole.
-    m.write_u64(NAME + 8, NAME + 16).unwrap();
+    m.write_pod(us_buffer(NAME), &BuffPtr::new(NAME + 16)).unwrap();
     m.write(NAME, &[0xF0, 0x0F, 0xF0, 0x0F]).unwrap();
     assert_eq!(r(&m).unwrap().name.unwrap().len(), 0xFF0 / 2);
 }
@@ -484,7 +495,7 @@ fn complete_writes_outputs_in_order() {
     assert_eq!(complete(&r, &m), Completion { status: NtStatus::SUCCESS, orphan: None });
     assert_eq!(m.read_vec(BUF, 5).unwrap(), b"HELlo");
     assert_eq!(m.read_u32(IOSB).unwrap(), 0);
-    assert_eq!(m.read_u64(IOSB + 8).unwrap(), 3);
+    assert_eq!(m.read_pod(information()).unwrap(), 3);
     // A failure status is still returned after the outputs are written.
     let r = NtReply::io(NtStatus::END_OF_FILE, 0, GuestPtr::new(IOSB));
     assert_eq!(complete(&r, &m).status, NtStatus::END_OF_FILE);
@@ -497,7 +508,7 @@ fn io_status_bytes_are_the_status_a_zero_half_and_the_information() {
     assert_eq!(o.addr, IOSB);
     // The failure status's top bit is not sign-extended into bytes 4..8.
     assert_eq!(o.data, [0x05, 0, 0, 0xC0, 0, 0, 0, 0, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11]);
-    let v = nt_types::abi::IoStatusBlock { status: 0x103, information: 9 };
+    let v = Iosb { status: 0x103, information: 9 };
     assert_eq!(Output::of(GuestPtr::new(BUF), &v), Output::new(BUF, guest_mem::to_bytes(&v)));
     assert_eq!(Output::of(GuestPtr::<u16>::new(BUF), &0x0102).data, [2, 1]);
 }
@@ -509,8 +520,8 @@ fn complete_reports_unwritable_outputs() {
     assert_eq!(complete(&r, &m).status, NtStatus::ACCESS_VIOLATION);
     let r = NtReply::io_data(NtStatus::SUCCESS, GuestPtr::new(0x99_0000), b"x".to_vec(), GuestPtr::new(IOSB));
     assert_eq!(complete(&r, &m).status, NtStatus::ACCESS_VIOLATION);
-    m.write_u64(IOSB + 8, 77).unwrap();
-    assert_eq!(m.read_u64(IOSB + 8).unwrap(), 77, "IO_STATUS_BLOCK not written after the data failed");
+    m.write_pod(information(), &77).unwrap();
+    assert_eq!(m.read_pod(information()).unwrap(), 77, "IO_STATUS_BLOCK not written after the data failed");
 }
 
 #[test]
@@ -524,7 +535,7 @@ fn complete_created_handle() {
     };
     assert_eq!(complete(&r, &m), Completion { status: NtStatus::SUCCESS, orphan: None });
     assert_eq!(m.read_u64(OUT).unwrap(), 0x20);
-    assert_eq!(m.read_u64(IOSB + 8).unwrap(), 2);
+    assert_eq!(m.read_pod(information()).unwrap(), 2);
     // The handle cannot be delivered: it is returned for closing.
     let r = NtReply::Created {
         handle: Handle(0x24),
@@ -541,11 +552,26 @@ mod local_calls {
 
     const BASE: u64 = 0x70_000;
 
+    nt_types::abi_struct! {
+        #[layout(size = 24, no_padding)]
+        /// The slots at `BASE` (the tests' own layout): a `BaseAddress` and
+        /// a `RegionSize`, in and out, then one more argument (an old
+        /// protection, `DllCharacteristics`, a due time).
+        #[repr(C)]
+        struct Slots {
+            base: u64 = 0,
+            size: u64 = 8,
+            arg: u64 = 16,
+        }
+    }
+
+    const SLOTS: GuestPtr<Slots> = GuestPtr::new(BASE);
+
     fn lmem() -> VecMemory {
         let m = mem();
         m.map(BASE, 0x100);
-        m.write_u64(BASE, 0x1234_0000).unwrap();
-        m.write_u64(BASE + 8, 0x2000).unwrap();
+        m.write_pod(field!(SLOTS, Slots.base), &0x1234_0000).unwrap();
+        m.write_pod(field!(SLOTS, Slots.size), &0x2000).unwrap();
         m
     }
 
@@ -614,8 +640,9 @@ mod local_calls {
         );
         // DllPath with bit 0 carries LOAD_LIBRARY_SEARCH_* flags; a search
         // path pointer is ignored. DllCharacteristics is read when given.
-        m.write_u32(BASE + 16, 2).unwrap();
-        let c = RawCall::new(Sysno::LdrLoadDll, &[0x801, BASE + 16, NAME, OUT]);
+        let characteristics = field!(SLOTS, Slots.arg).cast::<u32>();
+        m.write_pod(characteristics, &2).unwrap();
+        let c = RawCall::new(Sysno::LdrLoadDll, &[0x801, characteristics.addr(), NAME, OUT]);
         assert!(matches!(
             local::decode(&c, &m),
             Ok(LocalRequest::LoadDll { search_flags: Some(0x800), characteristics: 2, .. })
@@ -635,9 +662,10 @@ mod local_calls {
         assert_eq!(local::decode(&c, &m), Err(NtStatus::DATATYPE_MISALIGNMENT));
 
         // ANSI procedure names, or ordinals.
+        let ansi_buffer = field!(GuestPtr::<AnsiString>::new(NAME + 0x80), AnsiString.buffer);
         m.write(NAME + 0x100, b"NtClose").unwrap();
         m.write(NAME + 0x80, &[7, 0, 8, 0]).unwrap();
-        m.write_u64(NAME + 0x88, NAME + 0x100).unwrap();
+        m.write_pod(ansi_buffer, &BuffPtr::new(NAME + 0x100)).unwrap();
         let c = RawCall::new(Sysno::LdrGetProcedureAddress, &[0x3FF8_0000_0000, NAME + 0x80, 0, OUT]);
         assert_eq!(
             local::decode(&c, &m),
@@ -656,7 +684,7 @@ mod local_calls {
         let c = RawCall::new(Sysno::LdrGetProcedureAddress, &[0, NAME + 0x80, 0, OUT]);
         assert_eq!(local::decode(&c, &m), Err(NtStatus::INVALID_PARAMETER));
         m.write(NAME + 0x80, &[7, 0, 8, 0]).unwrap();
-        m.write_u64(NAME + 0x88, 0xdead_0000).unwrap();
+        m.write_pod(ansi_buffer, &BuffPtr::new(0xdead_0000)).unwrap();
         assert_eq!(local::decode(&c, &m), Err(NtStatus::ACCESS_VIOLATION));
     }
 
@@ -752,9 +780,10 @@ mod local_calls {
             }),
             "BOOLEAN and LONG take the low bits"
         );
-        m.write_u64(BASE + 16, (-10_000i64) as u64).unwrap();
+        let due = field!(SLOTS, Slots.arg).cast::<i64>();
+        m.write_pod(due, &-10_000).unwrap();
         assert!(matches!(
-            d(Sysno::NtSetTimer, &[0x40, BASE + 16, 0, 0, 0, 0, 0]),
+            d(Sysno::NtSetTimer, &[0x40, due.addr(), 0, 0, 0, 0, 0]),
             Ok(LocalRequest::SetTimer { due: -10_000, resume: false, period: 0, previous: None, .. })
         ));
         // The PreviousState BOOLEAN has no alignment.
@@ -839,10 +868,22 @@ fn alert_thread_carries_the_handle() {
 
 #[test]
 fn waits_carry_the_alertable_boolean() {
+    nt_types::abi_struct! {
+        #[layout(size = 16, no_padding, plain)]
+        /// A one-handle list and a timeout, side by side at `OUT` (the
+        /// test's own layout).
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct WaitArgs {
+            handle: u64 = 0,
+            timeout: i64 = 8,
+        }
+    }
     let m = mem();
-    m.write_u64(OUT, 7).unwrap();
-    m.write_u64(OUT + 8, (-10i64) as u64).unwrap();
-    let one = |alertable| d(RawCall::new(Sysno::NtWaitForSingleObject, &[4, alertable, OUT + 8]), &m);
+    let args = GuestPtr::<WaitArgs>::new(OUT);
+    m.write_pod(args, &WaitArgs { handle: 7, timeout: -10 }).unwrap();
+    let timeout = field!(args, WaitArgs.timeout).addr();
+    let one = |alertable| d(RawCall::new(Sysno::NtWaitForSingleObject, &[4, alertable, timeout]), &m);
     assert_eq!(
         one(1),
         Ok(NtRequest::Wait { handles: vec![Handle(4)], all: false, alertable: true, timeout: Some(-10) })
@@ -981,10 +1022,14 @@ fn section_calls_decode() {
 mod create_process {
     use super::*;
     use crate::local::LocalRequest;
-    use nt_types::layout::create_process as cp;
+    use nt_types::create_process::{self as cp, CreateProcessRequest as R};
 
     const BLOCK: u64 = 0x80_000;
     const STR: u64 = 0x90_000;
+
+    fn blk() -> GuestPtr<R> {
+        GuestPtr::new(BLOCK)
+    }
 
     fn cmem() -> VecMemory {
         let m = mem();
@@ -999,26 +1044,25 @@ mod create_process {
         put(STR + 0x100, &wide("a b"));
         put(STR + 0x200, &[b'A' as u16, b'=' as u16, b'1' as u16, 0, 0]);
         put(STR + 0x300, &wide(r"C:\"));
-        m.write_u64(STR + 0x400, 0x10).unwrap();
-        m.write_u64(STR + 0x408, 0x14).unwrap();
-        let w64 = |o: usize, v: u64| m.write_u64(BLOCK + o as u64, v).unwrap();
-        let w32 = |o: usize, v: u32| m.write_u32(BLOCK + o as u64, v).unwrap();
-        w64(cp::IMAGE, STR);
-        w32(cp::IMAGE_LEN, 8);
-        w32(cp::CREATION_FLAGS, cp::CREATE_SUSPENDED);
-        w64(cp::COMMAND_LINE, STR + 0x100);
-        w32(cp::COMMAND_LINE_LEN, 3);
-        w32(cp::STARTUP_FLAGS, cp::STARTF_USESTDHANDLES);
-        w64(cp::ENVIRONMENT, STR + 0x200);
-        w32(cp::ENVIRONMENT_LEN, 5);
-        w32(cp::FLAGS, cp::FLAG_INHERIT_HANDLES | cp::FLAG_HANDLE_LIST);
-        w64(cp::CURRENT_DIRECTORY, STR + 0x300);
-        w32(cp::CURRENT_DIRECTORY_LEN, 3);
-        w32(cp::HANDLE_COUNT, 2);
-        w64(cp::HANDLE_LIST, STR + 0x400);
-        for i in 0..3 {
-            w64(cp::STD_HANDLES + 8 * i, 0x20 + 4 * i as u64);
-        }
+        m.write_pod(GuestPtr::new(STR + 0x400), &[0x10u64, 0x14]).unwrap();
+        let r = R {
+            image: STR,
+            image_len: 8,
+            creation_flags: cp::CREATE_SUSPENDED,
+            command_line: STR + 0x100,
+            command_line_len: 3,
+            startup_flags: cp::STARTF_USESTDHANDLES,
+            environment: STR + 0x200,
+            environment_len: 5,
+            flags: cp::FLAG_INHERIT_HANDLES | cp::FLAG_HANDLE_LIST,
+            current_directory: STR + 0x300,
+            current_directory_len: 3,
+            handle_count: 2,
+            handle_list: STR + 0x400,
+            std_handles: [0x20, 0x24, 0x28],
+            ..R::default()
+        };
+        m.write_pod(blk(), &r).unwrap();
         m
     }
 
@@ -1040,29 +1084,29 @@ mod create_process {
         assert_eq!(r.handle_list, Some(vec![Handle(0x10), Handle(0x14)]));
         assert_eq!(r.std_handles, [Handle(0x20), Handle(0x24), Handle(0x28)]);
         // Without the list flag the list is not read, whatever its pointer.
-        m.write_u32(BLOCK + cp::FLAGS as u64, cp::FLAG_INHERIT_HANDLES).unwrap();
-        m.write_u64(BLOCK + cp::HANDLE_LIST as u64, 0xdead_0000).unwrap();
+        m.write_pod(field!(blk(), R.flags), &cp::FLAG_INHERIT_HANDLES).unwrap();
+        m.write_pod(field!(blk(), R.handle_list), &0xdead_0000).unwrap();
         let Ok(LocalRequest::CreateProcess(r)) = local::decode(&call(BLOCK), &m) else { panic!() };
         assert_eq!(r.handle_list, None);
         assert_eq!(r.pseudoconsole, None, "no attribute, whatever the field holds");
         // The pseudoconsole attribute's HPCON (D655 item 4).
-        m.write_u32(BLOCK + cp::FLAGS as u64, cp::FLAG_PSEUDOCONSOLE).unwrap();
-        m.write_u64(BLOCK + cp::PSEUDOCONSOLE as u64, 0x5C0_0010).unwrap();
+        m.write_pod(field!(blk(), R.flags), &cp::FLAG_PSEUDOCONSOLE).unwrap();
+        m.write_pod(field!(blk(), R.pseudoconsole), &0x5C0_0010).unwrap();
         let Ok(LocalRequest::CreateProcess(r)) = local::decode(&call(BLOCK), &m) else { panic!() };
         assert_eq!(r.pseudoconsole, Some(0x5C0_0010));
         assert_eq!(r.runtime_data, None, "no runtime data, whatever its fields hold");
         // The runtime data, copied in once (D674 item 7): its bytes as given,
         // unaligned and of any length up to 65,535.
-        m.write_u32(BLOCK + cp::FLAGS as u64, cp::FLAG_RUNTIME_DATA).unwrap();
+        m.write_pod(field!(blk(), R.flags), &cp::FLAG_RUNTIME_DATA).unwrap();
         m.write(STR + 0x501, &[1, 2, 3, 4, 5]).unwrap();
-        m.write_u64(BLOCK + cp::RUNTIME_DATA as u64, STR + 0x501).unwrap();
-        m.write_u32(BLOCK + cp::RUNTIME_DATA_LEN as u64, 5).unwrap();
+        m.write_pod(field!(blk(), R.runtime_data), &(STR + 0x501)).unwrap();
+        m.write_pod(field!(blk(), R.runtime_data_len), &5).unwrap();
         let Ok(LocalRequest::CreateProcess(r)) = local::decode(&call(BLOCK), &m) else { panic!() };
         m.write(STR + 0x501, &[9]).unwrap();
         assert_eq!(r.runtime_data, Some(vec![1, 2, 3, 4, 5]));
         assert_eq!(r.pseudoconsole, None);
         // An empty command line is allowed (the runtime gets none).
-        m.write_u32(BLOCK + cp::COMMAND_LINE_LEN as u64, 0).unwrap();
+        m.write_pod(field!(blk(), R.command_line_len), &0).unwrap();
         assert!(local::decode(&call(BLOCK), &m).is_ok());
     }
 
@@ -1073,8 +1117,8 @@ mod create_process {
             edit(&m);
             assert_eq!(local::decode(&call(BLOCK), &m).err(), Some(want));
         };
-        let w32 = |o: usize, v: u32| move |m: &VecMemory| m.write_u32(BLOCK + o as u64, v).unwrap();
-        let w64 = |o: usize, v: u64| move |m: &VecMemory| m.write_u64(BLOCK + o as u64, v).unwrap();
+        let w32 = |f: GuestPtr<u32>, v: u32| move |m: &VecMemory| m.write_pod(f, &v).unwrap();
+        let w64 = |f: GuestPtr<u64>, v: u64| move |m: &VecMemory| m.write_pod(f, &v).unwrap();
         // The block itself.
         assert_eq!(local::decode(&call(0), &cmem()).err(), Some(NtStatus::ACCESS_VIOLATION));
         assert_eq!(local::decode(&call(BLOCK + 4), &cmem()).err(), Some(NtStatus::DATATYPE_MISALIGNMENT));
@@ -1082,22 +1126,22 @@ mod create_process {
         // Past the mapping: the block's last bytes are not readable.
         assert_eq!(local::decode(&call(BLOCK + 0x200 - 64), &cmem()).err(), Some(NtStatus::ACCESS_VIOLATION));
         // Unknown flags, huge lengths, NULL and unmapped strings.
-        bad(&w32(cp::FLAGS, 0x40), NtStatus::INVALID_PARAMETER);
-        bad(&w32(cp::FLAGS, u32::MAX), NtStatus::INVALID_PARAMETER);
+        bad(&w32(field!(blk(), R.flags), 0x40), NtStatus::INVALID_PARAMETER);
+        bad(&w32(field!(blk(), R.flags), u32::MAX), NtStatus::INVALID_PARAMETER);
         // The reserved word after the runtime data's length, with and without
         // the flag.
-        bad(&w32(cp::RESERVED, 1), NtStatus::INVALID_PARAMETER);
+        bad(&w32(field!(blk(), R.reserved), 1), NtStatus::INVALID_PARAMETER);
         let runtime = |len: u32, data: u64| {
             move |m: &VecMemory| {
-                m.write_u32(BLOCK + cp::FLAGS as u64, cp::FLAG_RUNTIME_DATA).unwrap();
-                m.write_u32(BLOCK + cp::RUNTIME_DATA_LEN as u64, len).unwrap();
-                m.write_u64(BLOCK + cp::RUNTIME_DATA as u64, data).unwrap();
+                m.write_pod(field!(blk(), R.flags), &cp::FLAG_RUNTIME_DATA).unwrap();
+                m.write_pod(field!(blk(), R.runtime_data_len), &len).unwrap();
+                m.write_pod(field!(blk(), R.runtime_data), &data).unwrap();
             }
         };
         bad(
             &|m: &VecMemory| {
                 runtime(4, STR)(m);
-                m.write_u32(BLOCK + cp::RESERVED as u64, 0x8000_0000).unwrap();
+                m.write_pod(field!(blk(), R.reserved), &0x8000_0000).unwrap();
             },
             NtStatus::INVALID_PARAMETER,
         );
@@ -1110,22 +1154,22 @@ mod create_process {
         bad(&runtime(4, 0xdead_0000), NtStatus::ACCESS_VIOLATION);
         bad(&runtime(4, u64::MAX - 1), NtStatus::ACCESS_VIOLATION);
         bad(&runtime(cp::MAX_RUNTIME_DATA, STR), NtStatus::ACCESS_VIOLATION);
-        bad(&w32(cp::IMAGE_LEN, cp::MAX_STRING + 1), NtStatus::INVALID_PARAMETER);
-        bad(&w32(cp::COMMAND_LINE_LEN, u32::MAX), NtStatus::INVALID_PARAMETER);
-        bad(&w32(cp::ENVIRONMENT_LEN, cp::MAX_ENVIRONMENT + 1), NtStatus::INVALID_PARAMETER);
-        bad(&w32(cp::CURRENT_DIRECTORY_LEN, cp::MAX_STRING + 1), NtStatus::INVALID_PARAMETER);
-        bad(&w64(cp::IMAGE, 0), NtStatus::ACCESS_VIOLATION);
-        bad(&w64(cp::COMMAND_LINE, 0xdead_0000), NtStatus::ACCESS_VIOLATION);
-        bad(&w32(cp::IMAGE_LEN, 0x900), NtStatus::ACCESS_VIOLATION);
+        bad(&w32(field!(blk(), R.image_len), cp::MAX_STRING + 1), NtStatus::INVALID_PARAMETER);
+        bad(&w32(field!(blk(), R.command_line_len), u32::MAX), NtStatus::INVALID_PARAMETER);
+        bad(&w32(field!(blk(), R.environment_len), cp::MAX_ENVIRONMENT + 1), NtStatus::INVALID_PARAMETER);
+        bad(&w32(field!(blk(), R.current_directory_len), cp::MAX_STRING + 1), NtStatus::INVALID_PARAMETER);
+        bad(&w64(field!(blk(), R.image), 0), NtStatus::ACCESS_VIOLATION);
+        bad(&w64(field!(blk(), R.command_line), 0xdead_0000), NtStatus::ACCESS_VIOLATION);
+        bad(&w32(field!(blk(), R.image_len), 0x900), NtStatus::ACCESS_VIOLATION);
         // A path is never empty; the environment ends with its double NUL.
-        bad(&w32(cp::IMAGE_LEN, 0), NtStatus::INVALID_PARAMETER);
-        bad(&w32(cp::CURRENT_DIRECTORY_LEN, 0), NtStatus::INVALID_PARAMETER);
-        bad(&w32(cp::ENVIRONMENT_LEN, 4), NtStatus::INVALID_PARAMETER);
-        bad(&w32(cp::ENVIRONMENT_LEN, 1), NtStatus::INVALID_PARAMETER);
+        bad(&w32(field!(blk(), R.image_len), 0), NtStatus::INVALID_PARAMETER);
+        bad(&w32(field!(blk(), R.current_directory_len), 0), NtStatus::INVALID_PARAMETER);
+        bad(&w32(field!(blk(), R.environment_len), 4), NtStatus::INVALID_PARAMETER);
+        bad(&w32(field!(blk(), R.environment_len), 1), NtStatus::INVALID_PARAMETER);
         // The handle list.
-        bad(&w32(cp::HANDLE_COUNT, cp::MAX_HANDLES + 1), NtStatus::INVALID_PARAMETER);
-        bad(&w64(cp::HANDLE_LIST, 0), NtStatus::ACCESS_VIOLATION);
-        bad(&w32(cp::HANDLE_COUNT, 0x300), NtStatus::ACCESS_VIOLATION);
+        bad(&w32(field!(blk(), R.handle_count), cp::MAX_HANDLES + 1), NtStatus::INVALID_PARAMETER);
+        bad(&w64(field!(blk(), R.handle_list), 0), NtStatus::ACCESS_VIOLATION);
+        bad(&w32(field!(blk(), R.handle_count), 0x300), NtStatus::ACCESS_VIOLATION);
         // A Local number is not a Broker call, and back.
         assert_eq!(decode(&call(BLOCK), &cmem(), &Limits::default()).err(), Some(NtStatus::NOT_IMPLEMENTED));
     }
@@ -1133,9 +1177,8 @@ mod create_process {
     #[test]
     fn open_process_and_get_next_process_decode() {
         let m = mem();
-        m.write_u32(OA + oa::LENGTH as u64, oa::SIZE as u32).unwrap();
-        m.write_u64(OUT + 0x40, 0x88).unwrap();
-        m.write_u64(OUT + 0x48, 0).unwrap();
+        m.write_pod(field!(oa(), Oa.length), &(Oa::SIZE as u32)).unwrap();
+        m.write_pod(GuestPtr::new(OUT + 0x40), &ClientId { unique_process: 0x88, unique_thread: 0 }).unwrap();
         let d = |c: RawCall| decode(&c, &m, &Limits::default());
         let open = |out, oa_ptr, cid| RawCall::new(Sysno::NtOpenProcess, &[out, 0x1000, oa_ptr, cid]);
         assert!(matches!(
@@ -1371,17 +1414,17 @@ fn timer_follow_up_calls_check_their_arguments() {
     assert_eq!(d(Sysno::NtSetTimerEx, &[0x40, 0, 0, 48]), Err(NtStatus::ACCESS_VIOLATION));
     assert_eq!(d(Sysno::NtSetTimerEx, &[0x40, 0, BASE + 1, 48]), Err(NtStatus::DATATYPE_MISALIGNMENT));
     assert_eq!(d(Sysno::NtSetTimerEx, &[0x40, 0, BASE + 0xFE0, 48]), Err(NtStatus::ACCESS_VIOLATION));
-    let mut info = [0u8; 48];
-    info[0..8].copy_from_slice(&(-10_000i64).to_le_bytes());
-    info[32..36].copy_from_slice(&0x8000_0000u32.to_le_bytes());
-    m.write(BASE, &info).unwrap();
+    use nt_types::abi::{CountedReasonContextHead, TimerSetCoalescableTimerInfo};
+    let mut info = TimerSetCoalescableTimerInfo { due_time: -10_000, period: 0x8000_0000, ..Default::default() };
+    m.write_pod(GuestPtr::new(BASE), &info).unwrap();
     assert_eq!(d(Sysno::NtSetTimerEx, &[0x40, 0, BASE, 48]), Err(NtStatus::INVALID_PARAMETER_3));
-    info[32..36].copy_from_slice(&50u32.to_le_bytes());
-    info[24..32].copy_from_slice(&(BASE + 0x100).to_le_bytes());
-    m.write(BASE, &info).unwrap();
-    m.write(BASE + 0x100, &[0; 8]).unwrap();
+    info.period = 50;
+    info.wake_context = BASE + 0x100;
+    m.write_pod(GuestPtr::new(BASE), &info).unwrap();
+    let wake = GuestPtr::<CountedReasonContextHead>::new(BASE + 0x100);
+    m.write_pod(wake, &CountedReasonContextHead::default()).unwrap();
     assert_eq!(d(Sysno::NtSetTimerEx, &[0x40, 0, BASE, 48]), Err(NtStatus::INVALID_PARAMETER));
-    m.write(BASE + 0x104, &1u32.to_le_bytes()).unwrap();
+    m.write_pod(field!(wake, CountedReasonContextHead.flags), &1).unwrap();
     assert!(matches!(
         d(Sysno::NtSetTimerEx, &[0x40, 0, BASE, 48]),
         Ok(LocalRequest::SetTimerEx { due: -10_000, wake: true, period: 50, previous: None, .. })

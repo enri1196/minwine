@@ -3,14 +3,18 @@
 # tests/guest-progs/user32_selfcheck.c): GetWindowInfo's WINDOWINFO,
 # FlashWindowEx's FLASHWINFO, EnumProps(Ex), DrawTextExW's DRAWTEXTPARAMS,
 # DeferWindowPos, Get/SetWindowPlacement, the edit control's
-# EM_SETTABSTOPS, EM_REPLACESEL, EM_GETHANDLE and EM_SETHANDLE,
-# MessageBoxIndirectW's MSGBOXPARAMSW and HELPINFO, imm32's composition
-# fonts (A and W) and ImmLockIMC's INPUTCONTEXT. The windows need a display
-# under minwine (D420), so there are no goldens. No native run of this
-# program yet: the expected values are Learn's relations, and where a
-# check says so, values native probe runs printed (task26 focus probe r3,
-# docs/m9-evidence/task26-focus-probe-r3-windows; task27 keyboard probe
-# r4, docs/m9-evidence/task27-keyboard-probe-r4-windows).
+# EM_SETTABSTOPS, EM_REPLACESEL, EM_GETHANDLE and EM_SETHANDLE, the calls
+# an EM_SETWORDBREAKPROC procedure gets from Ctrl+Left, Ctrl+Right and a
+# double click, MessageBoxIndirectW's MSGBOXPARAMSW and HELPINFO, imm32's
+# composition fonts (A and W) and ImmLockIMC's INPUTCONTEXT. The windows
+# need a display under minwine (D420), so there are no goldens. No native
+# run of this program yet: the expected values are Learn's relations, and
+# where a check says so, values native probe runs printed (task26 focus
+# probe r3, docs/m9-evidence/task26-focus-probe-r3-windows; task27
+# keyboard probe r4, docs/m9-evidence/task27-keyboard-probe-r4-windows;
+# the control defects probe r1, docs/m9-evidence/ctl-defects-r1-windows,
+# run 47535653112, for EM_SETHANDLE's answer and the old handle, D714,
+# and for the word-break procedure's calls and selections, D712 and D713).
 exe = user32_selfcheck.exe
 since = M9
 oracle = no

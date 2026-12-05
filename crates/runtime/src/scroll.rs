@@ -5,9 +5,9 @@
 
 use crate::{Runtime, dispatch::lock, vm::Host};
 use controls::scroll::{self as sb, Bar, Bars, Shown};
-use guest_mem::GuestMemoryExt;
+use guest_mem::{GuestMemoryExt, GuestPtr};
 use nt_layer::windows::Window;
-use nt_types::window::scroll as sel;
+use nt_types::window::{ScrollState, scroll as sel};
 
 type R = std::result::Result<u64, u32>;
 
@@ -75,9 +75,16 @@ impl<H: Host> Runtime<H> {
                     let shown = if i == SB_CTL { w.visible } else { w.style & bit(i) != 0 };
                     (bars[i], shown)
                 };
-                let v = [bar.min, bar.max, bar.page as i32, bar.pos, bar.track, bar.disabled as i32, i32::from(shown)];
-                let bytes: Vec<u8> = v.iter().flat_map(|x| x.to_le_bytes()).collect();
-                self.mem.write(a[3], &bytes).map_err(|_| BAD_POINTER)?;
+                let state = ScrollState {
+                    min: bar.min,
+                    max: bar.max,
+                    page: bar.page,
+                    pos: bar.pos,
+                    track: bar.track,
+                    disabled: bar.disabled,
+                    shown: u32::from(shown),
+                };
+                self.mem.write_pod(GuestPtr::new(a[3]), &state).map_err(|_| BAD_POINTER)?;
                 Ok(1)
             }
             sel::SET => {

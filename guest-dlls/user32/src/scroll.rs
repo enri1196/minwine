@@ -10,7 +10,7 @@ use crate::{call_e, ptr};
 use controls::scroll::{self as sb, Bar};
 use guest_common::field;
 use nt_types::abi::{Msg, ScrollBarInfo, ScrollInfo};
-use nt_types::window::{self as op, scroll as sel};
+use nt_types::window::{self as op, ScrollState, scroll as sel};
 
 const SB_HORZ: u32 = 0;
 const SB_VERT: u32 = 1;
@@ -97,14 +97,14 @@ struct State {
 }
 
 fn state(h: u64, bar: u32) -> Result<State, u32> {
-    let mut v = [0i32; 7];
+    let mut v = ScrollState::default();
     let (ok, e) = call_e(op::SCROLL, &[sel::INFO, h, u64::from(bar), ptr::addr_of(&mut v)]);
     if ok == 0 {
         return Err(if e != 0 { e } else { INVALID_PARAMETER });
     }
     Ok(State {
-        bar: Bar { min: v[0], max: v[1], page: v[2] as u32, pos: v[3], track: v[4], disabled: v[5] as u32 },
-        shown: v[6] != 0,
+        bar: Bar { min: v.min, max: v.max, page: v.page, pos: v.pos, track: v.track, disabled: v.disabled },
+        shown: v.shown != 0,
     })
 }
 

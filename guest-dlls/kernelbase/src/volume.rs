@@ -92,7 +92,11 @@ pub extern "system" fn GetDriveTypeW(root: u64) -> u32 {
         return DRIVE_FIXED;
     }
     let c = read_u16(root) | 0x20;
-    if matches!(c, 0x63 | 0x7a) && read_u16(root + 2) == b':' as u16 { DRIVE_FIXED } else { DRIVE_NO_ROOT_DIR }
+    if matches!(c, 0x63 | 0x7a) && GuestPtr::<u16>::new(root).add(1).read() == b':' as u16 {
+        DRIVE_FIXED
+    } else {
+        DRIVE_NO_ROOT_DIR
+    }
 }
 
 /// `UINT GetDriveTypeA(LPCSTR lpRootPathName)`
@@ -117,7 +121,7 @@ pub extern "system" fn GetLogicalDriveStringsW(size: u32, buffer: u64) -> u32 {
         return 9;
     }
     for (i, c) in [b'C', b':', b'\\', 0, b'Z', b':', b'\\', 0, 0].iter().enumerate() {
-        ptr::write_u16(buffer + 2 * i as u64, *c as u16);
+        GuestPtr::<u16>::new(buffer).add(i).write(*c as u16);
     }
     8
 }
@@ -129,7 +133,7 @@ pub extern "system" fn GetLogicalDriveStringsA(size: u32, buffer: u64) -> u32 {
         return 9;
     }
     for (i, c) in [b'C', b':', b'\\', 0, b'Z', b':', b'\\', 0, 0].iter().enumerate() {
-        ptr::write_u8(buffer + i as u64, *c);
+        GuestPtr::<u8>::new(buffer).add(i).write(*c);
     }
     8
 }
@@ -169,7 +173,7 @@ fn info_of(
             return Err(nt_types::NtStatus::BUFFER_TOO_SMALL.to_raw());
         }
         ptr::copy(fs, addr_of(&mut a) + 12, 2 * len as u64);
-        ptr::write_u16(fs + 2 * len as u64, 0);
+        GuestPtr::<u16>::new(fs).add(len).write(0);
     }
     Ok(())
 }
@@ -254,7 +258,7 @@ pub extern "system" fn GetVolumePathNameW(name: u64, out: u64, size: u32) -> u32
         }
     };
     for (i, c) in [drive, b':' as u16, b'\\' as u16, 0].iter().enumerate() {
-        ptr::write_u16(out + 2 * i as u64, *c);
+        GuestPtr::<u16>::new(out).add(i).write(*c);
     }
     TRUE
 }
@@ -276,7 +280,7 @@ pub extern "system" fn GetVolumePathNameA(name: u64, out: u64, size: u32) -> u32
         }
     };
     for (i, c) in [drive as u8, b':', b'\\', 0].iter().enumerate() {
-        ptr::write_u8(out + i as u64, *c);
+        GuestPtr::<u8>::new(out).add(i).write(*c);
     }
     TRUE
 }
@@ -290,8 +294,9 @@ fn path_drive(name: u64) -> Result<u16, u32> {
     if read_u16(name) == 0 {
         return Err(0);
     } // empty path: FALSE, ERROR_SUCCESS
-    let qualified = read_u16(name + 2) == b':' as u16
-        || (read_u16(name) == b'\\' as u16 && matches!(read_u16(name + 2), 0x5c | 0x3f));
+    let second = GuestPtr::<u16>::new(name).add(1);
+    let qualified =
+        second.read() == b':' as u16 || (read_u16(name) == b'\\' as u16 && matches!(second.read(), 0x5c | 0x3f));
     if !qualified {
         return Ok(b'C' as u16);
     }

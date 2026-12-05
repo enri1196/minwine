@@ -10,12 +10,12 @@
 
 use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 
-use guest_common::ptr;
+use guest_common::ptr::{self, GuestPtr, GuestSlice};
 use nt_types::abi::StartupInfoW;
 
 use crate::errno::{self, EBADF, EINVAL, EMFILE, ENOSPC};
 use crate::imports::{
-    CloseHandle, FlushFileBuffers, GetFileType, GetLastError, GetStartupInfoW, GetStdHandle, ReadFile,
+    CloseHandle, FlushFileBuffers, GetFileType, GetLastError, GetStartupInfoW, GetStdHandle, ProcessHeap, ReadFile,
     SetFilePointerEx, WriteFile,
 };
 use crate::invalid;
@@ -47,6 +47,8 @@ const INVALID_HANDLE: u64 = u64::MAX;
 const FILE_TYPE_CHAR: u32 = 2;
 const FILE_TYPE_PIPE: u32 = 3;
 const CTRL_Z: u8 = 0x1a;
+/// The bytes `read_raw` translates at a time in text mode, on the stack.
+const TEXT_WINDOW: usize = 4096;
 
 struct Fd {
     handle: AtomicU64,
@@ -99,7 +101,11 @@ fn inherit() {
     if cb == 0 || lp == 0 {
         return;
     }
-    let Some(table) = Table::parse(ptr::bytes(lp, usize::from(cb))) else { return };
+    // A copy of the program's bytes, at most 64 KiB once at attach (D688
+    // rule 7); without memory nothing is inherited.
+    let bytes = GuestSlice::new(GuestPtr::<u8>::new(lp), usize::from(cb));
+    let Some(copy) = guest_common::to_vec_in!(bytes, ProcessHeap::new()) else { return };
+    let Some(table) = Table::parse(&copy) else { return };
     for fd in 0..table.count().min(MAX_FDS) {
         if let Some(e) = table.get(fd) {
             install(fd as i32, e.handle, u32::from(e.flags));
@@ -338,54 +344,76 @@ pub fn read_raw(fd: i32, buf: u64, n: u32) -> i32 {
     if f & FTEXT == 0 || have == 0 {
         return have as i32;
     }
-    // Text mode: CR LF becomes LF, Ctrl+Z ends the data.
-    let data = ptr::bytes_mut(buf, have as usize);
-    let mut w = 0usize;
-    let mut r = 0usize;
-    while r < data.len() {
-        let c = data[r];
-        if c == CTRL_Z {
-            if f & FDEV == 0 {
-                set_flags(fd, flags(fd) | FEOFLAG);
-            } else {
-                data[w] = c;
-                w += 1;
+    // Text mode: CR LF becomes LF, Ctrl+Z ends the data. The bytes are
+    // translated a window at a time (D688 rule 7): copied in, compacted in
+    // the copy, and copied back to where the output has reached, which is
+    // never past the next byte to read; a CR LF across two windows is
+    // seen by reading the next window's first byte.
+    let data = GuestPtr::<u8>::new(buf);
+    let have = have as usize;
+    let mut window = [0u8; TEXT_WINDOW];
+    let (mut r, mut w) = (0usize, 0usize);
+    while r < have {
+        let len = (have - r).min(TEXT_WINDOW);
+        let win = &mut window[..len];
+        ptr::read_bytes_into(data.add(r), win);
+        // `i` reads and `k` writes in the window (`k <= i`); `i` passes its
+        // end when a CR LF takes the next window's first byte.
+        let (mut i, mut k) = (0usize, 0usize);
+        let mut end = false;
+        while i < len {
+            let c = win[i];
+            if c == CTRL_Z {
+                if f & FDEV == 0 {
+                    set_flags(fd, flags(fd) | FEOFLAG);
+                } else {
+                    win[k] = c;
+                    k += 1;
+                }
+                end = true;
+                break;
             }
+            if c != b'\r' {
+                win[k] = c;
+                k += 1;
+                i += 1;
+                continue;
+            }
+            if r + i + 1 < have {
+                let next = if i + 1 < len { win[i + 1] } else { data.add(r + i + 1).read() };
+                if next == b'\n' {
+                    win[k] = b'\n';
+                    i += 2;
+                } else {
+                    win[k] = b'\r';
+                    i += 1;
+                }
+                k += 1;
+                continue;
+            }
+            // A CR at the end of the data: look at the next byte.
+            i += 1;
+            let mut next: u8 = 0;
+            match read_some(fd, ptr::addr_of(&mut next), 1) {
+                Some(1) if next == b'\n' => win[k] = b'\n',
+                Some(1) => {
+                    win[k] = b'\r';
+                    if f & (FDEV | FPIPE) != 0 {
+                        slot.lookahead.store(0x100 | u32::from(next), Ordering::Release);
+                    } else {
+                        SetFilePointerEx(handle(fd), -1, 0, 1);
+                    }
+                }
+                _ => win[k] = b'\r',
+            }
+            k += 1;
+        }
+        ptr::write_bytes(data.add(w), &win[..k]);
+        w += k;
+        r += i;
+        if end {
             break;
         }
-        if c != b'\r' {
-            data[w] = c;
-            w += 1;
-            r += 1;
-            continue;
-        }
-        if r + 1 < data.len() {
-            if data[r + 1] == b'\n' {
-                data[w] = b'\n';
-                r += 2;
-            } else {
-                data[w] = b'\r';
-                r += 1;
-            }
-            w += 1;
-            continue;
-        }
-        // A CR at the end of the data: look at the next byte.
-        r += 1;
-        let mut next: u8 = 0;
-        match read_some(fd, ptr::addr_of(&mut next), 1) {
-            Some(1) if next == b'\n' => data[w] = b'\n',
-            Some(1) => {
-                data[w] = b'\r';
-                if f & (FDEV | FPIPE) != 0 {
-                    slot.lookahead.store(0x100 | u32::from(next), Ordering::Release);
-                } else {
-                    SetFilePointerEx(handle(fd), -1, 0, 1);
-                }
-            }
-            _ => data[w] = b'\r',
-        }
-        w += 1;
     }
     w as i32
 }

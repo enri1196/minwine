@@ -6,6 +6,7 @@
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::FileExt;
 
+use nt_types::abi::ClientId;
 use nt_types::memory::PAGE_READWRITE;
 use nt_types::section::{self as s, sec};
 use nt_types::sync::{event, mutant};
@@ -13,7 +14,20 @@ use nt_types::sync::{event, mutant};
 use super::*;
 use crate::inherit::{HandleRecord, Inherited};
 
-const SIZE: u64 = BUF + 0xA000;
+/// A section's `MaximumSize`.
+const SIZE: GuestPtr<i64> = field!(buf(), Buf.slot_a).cast::<i64>();
+
+nt_types::abi_struct! {
+    #[layout(size = 16, no_padding)]
+    /// `NtRemoveIoCompletion`'s `KeyContext` and `ApcContext` outputs, side
+    /// by side at `BUF` (the tests' own layout; the call takes two
+    /// pointers).
+    #[repr(C)]
+    struct CompletionOut {
+        key: u64 = 0,
+        context: u64 = 8,
+    }
+}
 
 /// The child's main thread (its ids are (40, 44) in these tests).
 const CHILD: CallCtx = CallCtx { pid: 40, tid: 44 };
@@ -29,8 +43,7 @@ impl T {
         match name {
             Some(n) => self.set_name(0, n),
             None => {
-                self.m.write(OA, &[0; oa::SIZE]).unwrap();
-                self.m.write_u32(OA + oa::LENGTH as u64, oa::SIZE as u32).unwrap();
+                self.m.write_pod(GuestPtr::new(OA), &ObjectAttributes::new(0, 0)).unwrap();
             }
         }
         OA
@@ -56,8 +69,9 @@ impl T {
     }
 
     fn inh_poll_as(&mut self, ctx: &CallCtx, h: Handle) -> NtStatus {
-        self.m.write_u64(BUF + 0xB000, 0).unwrap();
-        self.call_as(ctx, RawCall::new(Sysno::NtWaitForSingleObject, &[h.0, 0, BUF + 0xB000]))
+        let timeout = field!(buf(), Buf.slot_b).cast::<i64>();
+        self.m.write_pod(timeout, &0).unwrap();
+        self.call_as(ctx, RawCall::new(Sysno::NtWaitForSingleObject, &[h.0, 0, timeout.addr()]))
     }
 
     fn inheritable(&mut self, h: Handle) {
@@ -135,10 +149,10 @@ fn inherited_handles_keep_their_values_access_flags_and_objects() {
     let oa = p.oa_named(Some(r"\BaseNamedObjects\inherit-m"));
     let (st, m) = p.out_handle(RawCall::new(Sysno::NtCreateMutant, &[OUT, mutant::ALL_ACCESS as u64, oa, 0]));
     assert_eq!(st, NtStatus::SUCCESS);
-    p.m.write_u64(SIZE, 0x2000).unwrap();
+    p.m.write_pod(SIZE, &0x2000).unwrap();
     let (st, section) = p.out_handle(RawCall::new(
         Sysno::NtCreateSection,
-        &[OUT, s::ALL_ACCESS as u64, 0, SIZE, PAGE_READWRITE as u64, sec::COMMIT as u64, 0],
+        &[OUT, s::ALL_ACCESS as u64, 0, SIZE.addr(), PAGE_READWRITE as u64, sec::COMMIT as u64, 0],
     ));
     assert_eq!(st, NtStatus::SUCCESS);
     for h in [f, ev, m, section] {
@@ -450,12 +464,15 @@ fn an_inherited_port_is_one_port() {
     // NtSetIoCompletion in the child, NtRemoveIoCompletion in the parent.
     let set = [port.0, 0x1122_3344_5566_7788, 0x99, 0xC000_0005, 0x42];
     assert_eq!(c.call_as(&CHILD, RawCall::new(Sysno::NtSetIoCompletion, &set)), NtStatus::SUCCESS);
-    p.m.write_u64(BUF + 0xC000, 0).unwrap();
-    let rm = [port.0, BUF, BUF + 8, IOSB, BUF + 0xC000];
+    let timeout = field!(buf(), Buf.slot_c).cast::<i64>();
+    p.m.write_pod(timeout, &0).unwrap();
+    let out = GuestPtr::<CompletionOut>::new(BUF);
+    let (key, context) = (field!(out, CompletionOut.key), field!(out, CompletionOut.context));
+    let rm = [port.0, key.addr(), context.addr(), IOSB, timeout.addr()];
     assert_eq!(p.call(RawCall::new(Sysno::NtRemoveIoCompletion, &rm)), NtStatus::SUCCESS);
-    assert_eq!(p.m.read_u64(BUF).unwrap(), 0x1122_3344_5566_7788, "the key");
-    assert_eq!(p.m.read_u64(BUF + 8).unwrap(), 0x99, "the context");
-    assert_eq!(p.m.read_u64(IOSB + 8).unwrap(), 0x42);
+    assert_eq!(p.m.read_pod(key).unwrap(), 0x1122_3344_5566_7788, "the key");
+    assert_eq!(p.m.read_pod(context).unwrap(), 0x99, "the context");
+    assert_eq!(p.m.read_pod(information(IOSB)).unwrap(), 0x42);
     // The parent closes its handle; the child's keeps the port open.
     assert_eq!(p.close(port), NtStatus::SUCCESS);
     assert_eq!(c.call_as(&CHILD, RawCall::new(Sysno::NtSetIoCompletion, &set)), NtStatus::SUCCESS);
@@ -586,11 +603,11 @@ fn roots_that_join_the_prefix_region_share_names_sections_and_ids() {
     assert_eq!(b.call_as(&b_ctx, RawCall::new(Sysno::NtSetEvent, &[be.0, 0])), NtStatus::SUCCESS);
     assert_eq!(a.inh_poll(e), NtStatus::SUCCESS, "the other root's set is seen");
     // A named section too.
-    a.m.write_u64(BUF + 0xA000, 0x2000).unwrap();
+    a.m.write_pod(SIZE, &0x2000).unwrap();
     let oa = a.oa_named(Some(r"\BaseNamedObjects\prefix-section"));
     let (st, _sec) = a.out_handle(RawCall::new(
         Sysno::NtCreateSection,
-        &[OUT, s::ALL_ACCESS as u64, oa, BUF + 0xA000, PAGE_READWRITE as u64, sec::COMMIT as u64, 0],
+        &[OUT, s::ALL_ACCESS as u64, oa, SIZE.addr(), PAGE_READWRITE as u64, sec::COMMIT as u64, 0],
     ));
     assert_eq!(st, NtStatus::SUCCESS);
     let oa = b.oa_named(Some(r"\BaseNamedObjects\prefix-section"));
@@ -598,12 +615,11 @@ fn roots_that_join_the_prefix_region_share_names_sections_and_ids() {
     let st = b.call_as(&b_ctx, RawCall::new(Sysno::NtOpenSection, &[OUT, s::MAP_READ as u64, oa]));
     assert_eq!(st, NtStatus::SUCCESS, "a section of another root");
     // And the other root's process, by id (D534).
-    a.m.write_u32(OA + oa::LENGTH as u64, oa::SIZE as u32).unwrap();
-    a.m.write_u64(OA + oa::OBJECT_NAME as u64, 0).unwrap();
-    a.m.write_u32(OA + oa::ATTRIBUTES as u64, 0).unwrap();
-    a.m.write_u64(BUF + 0xC000, 16).unwrap();
-    a.m.write_u64(BUF + 0xC008, 0).unwrap();
-    let (st, _) = a.out_handle(RawCall::new(Sysno::NtOpenProcess, &[OUT, 0x0010_1000, OA, BUF + 0xC000]));
+    // No name (the root is already 0), and the CLIENT_ID.
+    a.m.write_pod(GuestPtr::new(OA), &ObjectAttributes::new(0, 0)).unwrap();
+    const CID: u64 = BUF + 0xC000;
+    a.m.write_pod(GuestPtr::new(CID), &ClientId { unique_process: 16, unique_thread: 0 }).unwrap();
+    let (st, _) = a.out_handle(RawCall::new(Sysno::NtOpenProcess, &[OUT, 0x0010_1000, OA, CID]));
     assert_eq!(st, NtStatus::SUCCESS, "OpenProcess on another root");
     drop((a, b));
     let _ = std::fs::remove_dir_all(&run);

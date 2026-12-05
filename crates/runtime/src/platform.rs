@@ -5,7 +5,11 @@ use crate::{
     dispatch::{blocked, reply, status},
     vm::Host,
 };
-use nt_types::{NtStatus, platform as wire};
+use nt_types::abi::Plain;
+use nt_types::{
+    NtStatus,
+    platform::{self as wire, PlatformCompletion},
+};
 use platform::service::{Command, Error};
 use sys::gate::GateResult;
 
@@ -37,21 +41,27 @@ impl<H: Host> Runtime<H> {
             Ok(c) => c,
             Err(e) => return self.platform_error(e),
         };
-        let length = wire::COMPLETION_SIZE + c.payload.len();
+        let length = PlatformCompletion::SIZE + c.payload.len();
         if length > r.capacity {
             return status(NtStatus::BUFFER_TOO_SMALL);
         }
+        let header = PlatformCompletion {
+            version: wire::VERSION,
+            status: 0,
+            length: c.payload.len() as u32,
+            _reserved0: 0,
+            generation: c.id.generation,
+            sequence: c.id.sequence,
+            request_id: r.request_id,
+            owner_tid: c.owner_tid,
+            guest_tid: self.tid(),
+            pumps: c.pumps,
+            worker_tid: sys::thread::gettid(),
+            _reserved1: 0,
+        };
         let mut b = vec![0; length];
-        b[0..4].copy_from_slice(&wire::VERSION.to_le_bytes());
-        b[8..12].copy_from_slice(&(c.payload.len() as u32).to_le_bytes());
-        b[16..24].copy_from_slice(&c.id.generation.to_le_bytes());
-        b[24..32].copy_from_slice(&c.id.sequence.to_le_bytes());
-        b[32..40].copy_from_slice(&r.request_id.to_le_bytes());
-        b[40..44].copy_from_slice(&c.owner_tid.to_le_bytes());
-        b[44..48].copy_from_slice(&self.tid().to_le_bytes());
-        b[48..56].copy_from_slice(&c.pumps.to_le_bytes());
-        b[56..60].copy_from_slice(&sys::thread::gettid().to_le_bytes());
-        b[wire::COMPLETION_SIZE..].copy_from_slice(&c.payload);
+        header.write_to(&mut b);
+        b[PlatformCompletion::SIZE..].copy_from_slice(&c.payload);
         reply(
             nt_abi::NtReply::Out { status: NtStatus::SUCCESS, outputs: vec![nt_abi::Output::new(r.output.addr(), b)] },
             &*self.mem,

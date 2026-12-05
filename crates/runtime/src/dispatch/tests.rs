@@ -6,9 +6,10 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use gateway::InProcessGateway;
-use guest_mem::GuestMemoryExt;
+use guest_mem::{GuestMemoryExt, GuestPtr, field};
 use nt_abi::Limits;
 use nt_layer::{NtLayer, Roots, Streams, SystemInfo, Vfs};
+use nt_types::abi::{AnsiString, BuffPtr, ObjectAttributes, Plain, PsAttribute, PsAttributeList, UnicodeString};
 use nt_types::layout::{GUEST_END, GUEST_START};
 
 use super::*;
@@ -91,19 +92,19 @@ impl T {
     fn unicode(&self, s: &str) -> u64 {
         let units: Vec<u8> = s.encode_utf16().flat_map(u16::to_le_bytes).collect();
         let at = self.page + 0x200;
-        self.mem.write(at, &(units.len() as u16).to_le_bytes()).unwrap();
-        self.mem.write(at + 2, &(units.len() as u16).to_le_bytes()).unwrap();
-        self.mem.write_u64(at + 8, at + 16).unwrap();
-        self.mem.write(at + 16, &units).unwrap();
+        let (n, text) = (units.len() as u16, at + 16);
+        let us = UnicodeString { length: n, maximum_length: n, buffer: BuffPtr::new(text) };
+        self.mem.write_pod(GuestPtr::new(at), &us).unwrap();
+        self.mem.write(text, &units).unwrap();
         at
     }
 
     fn ansi(&self, s: &str) -> u64 {
         let at = self.page + 0x300;
-        self.mem.write(at, &(s.len() as u16).to_le_bytes()).unwrap();
-        self.mem.write(at + 2, &(s.len() as u16).to_le_bytes()).unwrap();
-        self.mem.write_u64(at + 8, at + 16).unwrap();
-        self.mem.write(at + 16, s.as_bytes()).unwrap();
+        let (n, text) = (s.len() as u16, at + 16);
+        let ansi = AnsiString { length: n, maximum_length: n, buffer: BuffPtr::new(text) };
+        self.mem.write_pod(GuestPtr::new(at), &ansi).unwrap();
+        self.mem.write(text, s.as_bytes()).unwrap();
         at
     }
 }
@@ -303,8 +304,9 @@ fn loader_bookkeeping_calls() {
     assert_eq!(t.status(RawCall::new(Sysno::LdrDisableThreadCalloutsForDll, &[base])), NtStatus::SUCCESS);
     assert_eq!(t.status(RawCall::new(Sysno::LdrDisableThreadCalloutsForDll, &[0])), NtStatus::DLL_NOT_FOUND);
     // DONT_RESOLVE_DLL_REFERENCES is refused.
-    t.mem.write_u32(t.page + 0x480, 2).unwrap();
-    let c = RawCall::new(Sysno::LdrLoadDll, &[0, t.page + 0x480, t.unicode("appdll.dll"), out]);
+    let characteristics = GuestPtr::<u32>::new(t.page + 0x480);
+    t.mem.write_pod(characteristics, &2).unwrap();
+    let c = RawCall::new(Sysno::LdrLoadDll, &[0, characteristics.addr(), t.unicode("appdll.dll"), out]);
     assert_eq!(t.status(c), NtStatus::NOT_SUPPORTED);
     // System32-only search does not see C:\app.
     let c = RawCall::new(Sysno::LdrLoadDll, &[0x801, 0, t.unicode("appdll.dll"), out]);
@@ -315,11 +317,22 @@ fn loader_bookkeeping_calls() {
 fn thunks_terminate_and_time_calls_answer() {
     let t = T::new("thunk");
     assert_eq!(t.call(RawCall::new(Sysno::MinwineFailClosedThunk, &[99])), GateResult::Exit(0xC000_0002));
+    nt_types::abi_struct! {
+        #[layout(size = 16, no_padding)]
+        /// `NtQueryPerformanceCounter`'s two outputs, side by side at
+        /// `page + 0x400` (the test's own layout).
+        #[repr(C)]
+        struct Counter {
+            counter: i64 = 0,
+            frequency: i64 = 8,
+        }
+    }
     let out = t.page + 0x400;
     assert_eq!(t.status(RawCall::new(Sysno::NtQuerySystemTime, &[out])), NtStatus::SUCCESS);
     assert!(t.mem.read_u64(out).unwrap() > crate::clock::UNIX_EPOCH_AS_FILETIME);
-    assert_eq!(t.status(RawCall::new(Sysno::NtQueryPerformanceCounter, &[out, out + 8])), NtStatus::SUCCESS);
-    assert_eq!(t.mem.read_u64(out + 8).unwrap(), 10_000_000);
+    let frequency = field!(GuestPtr::<Counter>::new(out), Counter.frequency);
+    assert_eq!(t.status(RawCall::new(Sysno::NtQueryPerformanceCounter, &[out, frequency.addr()])), NtStatus::SUCCESS);
+    assert_eq!(t.mem.read_pod(frequency).unwrap(), 10_000_000);
     let first = t.mem.read_u64(out).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(1));
     assert_eq!(t.status(RawCall::new(Sysno::NtQueryPerformanceCounter, &[out, 0])), NtStatus::SUCCESS);
@@ -436,17 +449,19 @@ fn create_thread_checks_its_arguments() {
     let c = RawCall::new(Sysno::NtCreateThreadEx, &[out, 0, 0, me, 0, 0, 0, 25, 0, 0, 0]);
     assert_eq!(t.status(c), NtStatus(0xC000_00F1), "a bad ZeroBits");
     // A name, and attributes it does not know.
-    let oa = t.page + 0x500;
+    let oa = GuestPtr::<ObjectAttributes>::new(t.page + 0x500);
     let name = t.unicode("x");
-    t.mem.write_u32(oa, 48).unwrap();
-    t.mem.write_u64(oa + 16, name).unwrap();
-    assert_eq!(t.status(create(me, 0, oa, 0)), NtStatus::OBJECT_NAME_INVALID);
-    let list = t.page + 0x600;
-    t.mem.write_u64(list, 8 + 32).unwrap();
-    t.mem.write_u64(list + 8, 0x2_0005).unwrap();
-    assert_eq!(t.status(create(me, 0, 0, list)), NtStatus::INVALID_PARAMETER);
-    t.mem.write_u64(list, 7).unwrap();
-    assert_eq!(t.status(create(me, 0, 0, list)), NtStatus::INVALID_PARAMETER, "a bad list size");
+    t.mem.write_pod(field!(oa, ObjectAttributes.length), &48).unwrap();
+    t.mem.write_pod(field!(oa, ObjectAttributes.object_name), &name).unwrap();
+    assert_eq!(t.status(create(me, 0, oa.addr(), 0)), NtStatus::OBJECT_NAME_INVALID);
+    type List = PsAttributeList<1>;
+    let list = GuestPtr::<List>::new(t.page + 0x600);
+    let first = field!(list, List.attributes).cast::<PsAttribute>();
+    t.mem.write_pod(field!(list, List.total_length), &(List::SIZE as u64)).unwrap();
+    t.mem.write_pod(field!(first, PsAttribute.attribute), &0x2_0005).unwrap();
+    assert_eq!(t.status(create(me, 0, 0, list.addr())), NtStatus::INVALID_PARAMETER);
+    t.mem.write_pod(field!(list, List.total_length), &7).unwrap();
+    assert_eq!(t.status(create(me, 0, 0, list.addr())), NtStatus::INVALID_PARAMETER, "a bad list size");
 }
 
 mod sections;

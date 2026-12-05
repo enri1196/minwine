@@ -5,6 +5,14 @@
 //! The app id is declared (`minwine run --app-id`) or derived from the
 //! executable's file stem; the display name and version come from the
 //! version resource. Nothing here talks to SDL or writes a file.
+//!
+//! The formats (D688 rule 12) are parsed and written by bounded codecs: a
+//! version resource's blocks (`Block`), the icon group's directory
+//! (`controls::icons`' `DirHeader` and `GroupEntry`) and the PNG file
+//! written for the desktop entry (`Ihdr`, `StoredBlock`, `chunk`).
+
+use controls::icons::{DirHeader, GroupEntry};
+use nt_types::abi::Plain;
 
 /// What the compositor is told about the process.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,12 +67,24 @@ pub fn of(declared: Option<&str>, file_name: &str, exe: &[u8]) -> Identity {
 
 // ------------------------------------------------------------ version resource
 
-fn u16at(b: &[u8], p: usize) -> Option<u16> {
-    Some(u16::from_le_bytes(b.get(p..p + 2)?.try_into().ok()?))
-}
-
 fn align4(p: usize) -> usize {
     (p + 3) & !3
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 6, no_padding, plain)]
+    /// A version block's header (`VS_VERSIONINFO`, `StringFileInfo`,
+    /// `StringTable`, `String`): `wLength`, `wValueLength` (in UTF-16
+    /// units when `wType` is 1, else in bytes) and `wType`. The key, a
+    /// NUL-terminated UTF-16 string, follows; then padding to 4, the value,
+    /// padding to 4 and the children.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct BlockHeader {
+        length: u16 = 0,
+        value_length: u16 = 2,
+        kind: u16 = 4,
+    }
 }
 
 /// One version block at `p`: its key, its value's range, where its
@@ -76,44 +96,47 @@ struct Block {
     end: usize,
 }
 
-fn block(b: &[u8], p: usize) -> Option<Block> {
-    let len = u16at(b, p)? as usize;
-    let value_len = u16at(b, p + 2)? as usize;
-    let text = u16at(b, p + 4)? == 1;
-    let end = p.checked_add(len).filter(|&e| e <= b.len() && len >= 6)?;
-    let mut k = p + 6;
-    let mut key = Vec::new();
-    loop {
-        let c = u16at(b, k)?;
-        k += 2;
-        if c == 0 {
-            break;
+impl Block {
+    /// The block at `p` of `b`; `None` when its header or key runs past
+    /// `b` or its length (which must be at least the header's).
+    fn parse(b: &[u8], p: usize) -> Option<Block> {
+        let h = BlockHeader::read_from(b.get(p..)?)?;
+        let (len, value_len, text) = (h.length as usize, h.value_length as usize, h.kind == 1);
+        let end = p.checked_add(len).filter(|&e| e <= b.len() && len >= BlockHeader::SIZE)?;
+        let mut k = p + BlockHeader::SIZE;
+        let mut key = Vec::new();
+        loop {
+            let c = u16::read_from(b.get(k..)?)?;
+            k += 2;
+            if c == 0 {
+                break;
+            }
+            key.push(c);
+            if k >= end {
+                return None;
+            }
         }
-        key.push(c);
-        if k >= end {
-            return None;
-        }
+        let v = align4(k);
+        let bytes = if text { 2 * value_len } else { value_len };
+        let children = align4(v + bytes).min(end);
+        Some(Block { key: String::from_utf16_lossy(&key), value: (v, (v + bytes).min(end)), children, end })
     }
-    let v = align4(k);
-    let bytes = if text { 2 * value_len } else { value_len };
-    let children = align4(v + bytes).min(end);
-    Some(Block { key: String::from_utf16_lossy(&key), value: (v, (v + bytes).min(end)), children, end })
 }
 
 /// The StringFileInfo strings of the first string table, as (name, value).
 pub fn version_strings(exe: &[u8]) -> Vec<(String, String)> {
     let Ok(root) = pe::resource_file::version(exe) else { return Vec::new() };
-    let Some(r) = block(root, 0) else { return Vec::new() };
+    let Some(r) = Block::parse(root, 0) else { return Vec::new() };
     let mut p = r.children;
     while p + 6 <= r.end {
-        let Some(info) = block(root, p) else { break };
+        let Some(info) = Block::parse(root, p) else { break };
         if info.key == "StringFileInfo"
-            && let Some(table) = block(root, info.children).filter(|t| t.end <= info.end)
+            && let Some(table) = Block::parse(root, info.children).filter(|t| t.end <= info.end)
         {
             let mut out = Vec::new();
             let mut q = table.children;
             while q + 6 <= table.end {
-                let Some(s) = block(root, q) else { break };
+                let Some(s) = Block::parse(root, q) else { break };
                 let units: Vec<u16> = root[s.value.0..s.value.1]
                     .as_chunks::<2>()
                     .0
@@ -137,15 +160,13 @@ pub fn version_strings(exe: &[u8]) -> Vec<(String, String)> {
 /// RT_GROUP_ICON, as a PNG file's bytes (an image stored as PNG as it is).
 pub fn icon_png(exe: &[u8]) -> Option<Vec<u8>> {
     let group = pe::resource_file::first_resource(exe, 14).ok()??;
-    let count = u16at(group, 4)? as usize;
+    let count = usize::from(DirHeader::parse(group)?.count);
     let mut best: Option<(u32, u16)> = None;
     for i in 0..count {
-        let e = 6 + 14 * i;
-        let w = u32::from(*group.get(e)?);
-        let size = if w == 0 { 256 } else { w };
-        let id = u16at(group, e + 12)?;
+        let e = GroupEntry::parse(group.get(DirHeader::SIZE + GroupEntry::SIZE * i..)?)?;
+        let (size, _) = e.icon_size();
         if best.is_none_or(|(s, _)| size > s) {
-            best = Some((size, id));
+            best = Some((size, e.id));
         }
     }
     let (_, id) = best?;
@@ -180,6 +201,8 @@ fn adler32(data: &[u8]) -> u32 {
     (b << 16) | a
 }
 
+/// A PNG chunk: the data's length (big-endian), the kind, the data and
+/// the CRC of the kind and the data.
 fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
     out.extend_from_slice(&(data.len() as u32).to_be_bytes());
     let start = out.len();
@@ -189,6 +212,52 @@ fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
     out.extend_from_slice(&crc.to_be_bytes());
 }
 
+/// The `IHDR` chunk's data: 13 bytes, its integers big-endian.
+struct Ihdr {
+    width: u32,
+    height: u32,
+    bit_depth: u8,
+    color_type: u8,
+    compression: u8,
+    filter: u8,
+    interlace: u8,
+}
+
+impl Ihdr {
+    /// Colour type 6: RGBA.
+    const RGBA: u8 = 6;
+
+    fn encode(&self) -> [u8; 13] {
+        let mut b = [0; 13];
+        b[0..4].copy_from_slice(&self.width.to_be_bytes());
+        b[4..8].copy_from_slice(&self.height.to_be_bytes());
+        b[8..].copy_from_slice(&[self.bit_depth, self.color_type, self.compression, self.filter, self.interlace]);
+        b
+    }
+}
+
+/// A deflate stored block's header (RFC 1951 3.2.4, byte-aligned): the
+/// final-block bit, then `LEN` and its complement `NLEN`, little-endian.
+struct StoredBlock {
+    last: bool,
+    len: u16,
+}
+
+impl StoredBlock {
+    /// The most bytes one stored block holds.
+    const MAX: usize = 65535;
+
+    fn encode(&self) -> [u8; 5] {
+        let [l0, l1] = self.len.to_le_bytes();
+        let [n0, n1] = (!self.len).to_le_bytes();
+        [u8::from(self.last), l0, l1, n0, n1]
+    }
+}
+
+/// The zlib stream header (RFC 1950): deflate with a 32 KiB window, no
+/// dictionary, the fastest level.
+const ZLIB_HEADER: [u8; 2] = [0x78, 0x01];
+
 /// An RGBA image as a PNG (8 bits per channel, deflate's stored blocks).
 pub fn png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
     let mut raw = Vec::with_capacity((4 * width as usize + 1) * height as usize);
@@ -196,21 +265,16 @@ pub fn png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
         raw.push(0);
         raw.extend_from_slice(row);
     }
-    let mut z = vec![0x78, 0x01];
-    let blocks: Vec<&[u8]> = if raw.is_empty() { vec![&[][..]] } else { raw.chunks(65535).collect() };
+    let mut z = ZLIB_HEADER.to_vec();
+    let blocks: Vec<&[u8]> = if raw.is_empty() { vec![&[][..]] } else { raw.chunks(StoredBlock::MAX).collect() };
     for (i, b) in blocks.iter().enumerate() {
-        z.push(u8::from(i + 1 == blocks.len()));
-        z.extend_from_slice(&(b.len() as u16).to_le_bytes());
-        z.extend_from_slice(&(!(b.len() as u16)).to_le_bytes());
+        z.extend_from_slice(&StoredBlock { last: i + 1 == blocks.len(), len: b.len() as u16 }.encode());
         z.extend_from_slice(b);
     }
     z.extend_from_slice(&adler32(&raw).to_be_bytes());
-    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
-    let mut ihdr = Vec::new();
-    ihdr.extend_from_slice(&width.to_be_bytes());
-    ihdr.extend_from_slice(&height.to_be_bytes());
-    ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
-    chunk(&mut out, b"IHDR", &ihdr);
+    let mut out = nt_layer::cursors::png::SIGNATURE.to_vec();
+    let ihdr = Ihdr { width, height, bit_depth: 8, color_type: Ihdr::RGBA, compression: 0, filter: 0, interlace: 0 };
+    chunk(&mut out, b"IHDR", &ihdr.encode());
     chunk(&mut out, b"IDAT", &z);
     chunk(&mut out, b"IEND", &[]);
     out
@@ -337,14 +401,14 @@ mod tests {
     #[test]
     fn version_blocks_give_the_strings() {
         let v = version_info(&[("CompanyName", "Acme"), ("FileDescription", "Acme Editor"), ("ProductVersion", "2.1")]);
-        let r = block(&v, 0).unwrap();
+        let r = Block::parse(&v, 0).unwrap();
         assert_eq!(r.key, "VS_VERSION_INFO");
         assert_eq!(r.value.1 - r.value.0, 52);
-        let info = block(&v, r.children).unwrap();
+        let info = Block::parse(&v, r.children).unwrap();
         assert_eq!(info.key, "StringFileInfo");
         // Truncations never panic.
         for n in 0..v.len() {
-            let _ = block(&v[..n], 0);
+            let _ = Block::parse(&v[..n], 0);
         }
         assert_eq!(of(Some("my.app"), "ed.exe", b"not a PE").name, "ed");
         assert!(of(Some("my.app"), "ed.exe", b"").declared);
@@ -362,6 +426,107 @@ mod tests {
         assert_eq!(adler32(b"Wikipedia"), 0x11E6_0398);
         assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
         assert!(p.ends_with(&[0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82]));
+    }
+
+    /// A PE32+ file whose one section is the resource tree of `res` (type,
+    /// ID, data; language 0x409), built with `pe::resource_write`.
+    fn pe_with(res: &[(u16, u16, &[u8])]) -> Vec<u8> {
+        use pe::resource_write::{Key, put_record, record_len, sort, tree_len, write_tree};
+        let mut t = Vec::new();
+        for &(ty, id, data) in res {
+            let at = t.len();
+            t.resize(at + record_len(&Key::Id(ty), &Key::Id(id), data.len()).unwrap(), 0);
+            put_record(&mut t[at..], &Key::Id(ty), &Key::Id(id), 0x409, data);
+        }
+        let mut order = vec![0u32; res.len()];
+        sort(&t, &mut order);
+        let (rva, raw, len) = (0x1000u32, 0x200usize, tree_len(&t, &order).unwrap());
+        let mut f = vec![0u8; raw + len];
+        write_tree(&t, &order, rva, &mut f[raw..]).unwrap();
+        let mut put = |at: usize, b: &[u8]| f[at..at + b.len()].copy_from_slice(b);
+        // The DOS header's e_lfanew; the signature and file header (AMD64,
+        // one section, a full optional header).
+        put(0, b"MZ");
+        put(0x3C, &0x40u32.to_le_bytes());
+        put(0x40, b"PE\0\0");
+        put(0x44, &0x8664u16.to_le_bytes());
+        put(0x46, &1u16.to_le_bytes());
+        put(0x54, &0xF0u16.to_le_bytes());
+        // The PE32+ optional header: 16 directories, the resources' third.
+        let opt = 0x58;
+        put(opt, &0x20Bu16.to_le_bytes());
+        put(opt + 108, &16u32.to_le_bytes());
+        put(opt + 128, &rva.to_le_bytes());
+        put(opt + 132, &(len as u32).to_le_bytes());
+        // `.rsrc`: VirtualSize, VirtualAddress, SizeOfRawData,
+        // PointerToRawData.
+        let sec = opt + 0xF0;
+        put(sec, b".rsrc");
+        for (i, v) in [len as u32, rva, len as u32, raw as u32].into_iter().enumerate() {
+            put(sec + 8 + 4 * i, &v.to_le_bytes());
+        }
+        f
+    }
+
+    /// An RT_GROUP_ICON directory of (width byte, ID) entries.
+    fn group(entries: &[(u8, u16)]) -> Vec<u8> {
+        let mut g = [0u16, 1, entries.len() as u16].iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();
+        for &(w, id) in entries {
+            let mut e = [0u8; 14];
+            e[0] = w;
+            e[1] = w;
+            e[4..6].copy_from_slice(&1u16.to_le_bytes());
+            e[6..8].copy_from_slice(&32u16.to_le_bytes());
+            e[12..14].copy_from_slice(&id.to_le_bytes());
+            g.extend_from_slice(&e);
+        }
+        g
+    }
+
+    #[test]
+    fn the_largest_icon_and_the_version_strings_come_from_the_file() {
+        // The largest image (0: 256) wins over 16 and 48; a PNG is kept.
+        let png_image = b"\x89PNG\r\n\x1a\nnot decoded".to_vec();
+        let g = group(&[(16, 1), (0, 2), (48, 3)]);
+        let exe = pe_with(&[(3, 1, b"one"), (3, 2, &png_image), (3, 3, b"three"), (14, 1, &g)]);
+        assert_eq!(icon_png(&exe), Some(png_image.clone()));
+        // A directory whose count runs past its entries, or no group: none.
+        let mut short = g.clone();
+        short[4] = 4;
+        assert_eq!(icon_png(&pe_with(&[(3, 2, &png_image), (14, 1, &short)])), None);
+        assert_eq!(icon_png(&pe_with(&[(3, 2, &png_image)])), None);
+        // The strings of the version resource name and version the program.
+        let v = version_info(&[("FileDescription", "Acme Editor"), ("ProductVersion", " 2.1 ")]);
+        let exe = pe_with(&[(16, 1, &v)]);
+        let strings = version_strings(&exe);
+        assert_eq!(
+            strings,
+            [("FileDescription".into(), "Acme Editor".into()), ("ProductVersion".into(), " 2.1 ".into())]
+        );
+        let id = of(None, "acme.exe", &exe);
+        assert_eq!((id.name.as_str(), id.version.as_str()), ("Acme Editor", "2.1"));
+    }
+
+    #[test]
+    fn png_stores_the_rows_in_deflate_blocks() {
+        // One row of two pixels: filter 0 and the 8 bytes, one final stored
+        // block of 9 bytes, then the Adler-32 of the raw bytes.
+        let rgba = [255, 0, 0, 255, 0, 255, 0, 128];
+        let p = png(2, 1, &rgba);
+        let raw = [0, 255, 0, 0, 255, 0, 255, 0, 128];
+        let mut idat = vec![0x78, 0x01, 0x01, 0x09, 0x00, 0xF6, 0xFF];
+        idat.extend_from_slice(&raw);
+        idat.extend_from_slice(&adler32(&raw).to_be_bytes());
+        // Signature 8, IHDR 25, then IDAT's length, kind and data.
+        assert_eq!(&p[33..37], &(idat.len() as u32).to_be_bytes());
+        assert_eq!(&p[37..41], b"IDAT");
+        assert_eq!(&p[41..41 + idat.len()], &idat[..]);
+        assert_eq!(&p[16..29], &[0, 0, 0, 2, 0, 0, 0, 1, 8, 6, 0, 0, 0], "IHDR: 2 x 1, RGBA 8");
+        // 128 x 128 pixels: 65,664 raw bytes, a full block then a final one.
+        let p = png(128, 128, &vec![7; 4 * 128 * 128]);
+        let z = &p[41..];
+        assert_eq!(&z[..7], &[0x78, 0x01, 0x00, 0xFF, 0xFF, 0x00, 0x00]);
+        assert_eq!(&z[2 + 5 + 65535..][..5], &[0x01, 0x81, 0x00, 0x7E, 0xFF]);
     }
 
     #[test]

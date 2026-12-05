@@ -12,9 +12,10 @@
 use crate::paint::{RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME, RDW_INVALIDATE};
 use crate::{Runtime, dispatch::lock, vm::Host};
 use gdi::region::Region;
-use guest_mem::GuestMemoryExt;
+use guest_mem::{GuestMemoryExt, GuestPtr, field};
 use nt_layer::windows::{LWA_ALPHA, LWA_COLORKEY, Layered, WS_EX_LAYERED};
-use nt_types::window::{self as op, shape as sel};
+use nt_types::abi::ChangeFilterStruct;
+use nt_types::window::{self as op, LayeredAttributes, shape as sel};
 use platform::video::{Command as Video, Shape};
 
 type R = std::result::Result<u64, u32>;
@@ -57,11 +58,8 @@ impl<H: Host> Runtime<H> {
                         _ => return Err(INVALID_PARAMETER),
                     }
                 };
-                let mut b = [0u8; 12];
-                b[..4].copy_from_slice(&l.key.to_le_bytes());
-                b[4..8].copy_from_slice(&u32::from(l.alpha).to_le_bytes());
-                b[8..].copy_from_slice(&l.flags.to_le_bytes());
-                self.mem.write(a[2], &b).map_err(|_| BAD_POINTER)?;
+                let attributes = LayeredAttributes { key: l.key, alpha: u32::from(l.alpha), flags: l.flags };
+                self.mem.write_pod(GuestPtr::new(a[2]), &attributes).map_err(|_| BAD_POINTER)?;
                 Ok(1)
             })(),
             sel::RGN_SET => self.set_region(hwnd, a[2], a[3] != 0),
@@ -351,8 +349,9 @@ impl<H: Host> Runtime<H> {
         if cfs != 0 {
             // CHANGEFILTERSTRUCT's cbSize must be its size, 8 (Learn; the
             // error code is memory).
-            let size = self.mem.read_u32(cfs).map_err(|_| BAD_POINTER)?;
-            if size != 8 {
+            let p = GuestPtr::<ChangeFilterStruct>::new(cfs);
+            let size = self.mem.read_pod(field!(p, ChangeFilterStruct.cb_size)).map_err(|_| BAD_POINTER)?;
+            if size != size_of::<ChangeFilterStruct>() as u32 {
                 return Err(INVALID_PARAMETER);
             }
         }
@@ -393,7 +392,9 @@ impl<H: Host> Runtime<H> {
             }
         };
         if cfs != 0 {
-            self.mem.write(cfs + 4, &status.to_le_bytes()).map_err(|_| BAD_POINTER)?;
+            // ExtStatus alone; cbSize stays the caller's.
+            let p = GuestPtr::<ChangeFilterStruct>::new(cfs);
+            self.mem.write_pod(field!(p, ChangeFilterStruct.ext_status), &status).map_err(|_| BAD_POINTER)?;
         }
         Ok(1)
     }

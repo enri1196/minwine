@@ -28,6 +28,8 @@
 #![no_std]
 #![allow(non_snake_case)]
 
+extern crate alloc;
+
 pub mod actctx;
 pub mod ansi;
 mod base;
@@ -71,6 +73,9 @@ pub mod volume;
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
 
 guest_common::dll_entry!(dll_main);
+
+// Every allocation names its allocator (D682 item 3).
+guest_common::explicit_allocators_only!();
 
 /// `DLL_PROCESS_DETACH`, `_ATTACH`, `DLL_THREAD_ATTACH`, `_DETACH`.
 const DLL_PROCESS_DETACH: u32 = 0;

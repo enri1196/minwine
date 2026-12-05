@@ -6,6 +6,21 @@ use super::*;
 use nt_layer::threads::UserApc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+nt_types::abi_struct! {
+    #[layout(size = 0x20, no_padding)]
+    /// What the race keeps at `OA` (its own layout): the event's handle,
+    /// then B's two timeouts.
+    #[repr(C)]
+    struct Slots {
+        event: u64 = 0,
+        _hole: u64 = 8,
+        /// 5 s, for B's first wait.
+        limit: i64 = 0x10,
+        /// Zero, for B's later waits.
+        poll: i64 = 0x18,
+    }
+}
+
 /// Repeats; `APC_RACE_SEED=<n>` replays repeat `n` alone.
 const REPEATS: u64 = 1000;
 /// The most APCs thread B takes after one alerted wait.
@@ -26,12 +41,14 @@ fn next(state: &mut u64) -> u64 {
 fn enqueue_wait_and_exit_race() {
     let (gw, mem, _, dir) = setup("apc-race");
     let gw = Arc::new(gw);
-    let (event, limit) = (OA, OA + 0x10);
-    let c = RawCall::new(Sysno::NtCreateEvent, &[event, 0x1F_0003, 0, 0, 0]);
+    let slots = GuestPtr::<Slots>::new(OA);
+    let (event, limit, poll) = (field!(slots, Slots.event), field!(slots, Slots.limit), field!(slots, Slots.poll));
+    let c = RawCall::new(Sysno::NtCreateEvent, &[event.addr(), 0x1F_0003, 0, 0, 0]);
     assert_eq!(gw.call(CTX, &c), Completion::Return(NtStatus::SUCCESS));
-    let e = mem.read_u64(event).unwrap();
-    mem.write_u64(limit, (-50_000_000i64) as u64).unwrap();
-    mem.write_u64(limit + 8, 0).unwrap();
+    let e = mem.read_pod(event).unwrap();
+    mem.write_pod(limit, &-50_000_000).unwrap();
+    mem.write_pod(poll, &0).unwrap();
+    let (limit, poll) = (limit.addr(), poll.addr());
     let seeds: Vec<u64> = match std::env::var("APC_RACE_SEED") {
         Ok(s) => vec![s.parse().unwrap()],
         Err(_) => (1..=REPEATS).collect(),
@@ -49,7 +66,7 @@ fn enqueue_wait_and_exit_race() {
             let mut taken = Vec::new();
             for round in 0..rounds {
                 // The first wait must end with an APC; later ones may time out.
-                let t = if round == 0 { limit } else { limit + 8 };
+                let t = if round == 0 { limit } else { poll };
                 let w = g.call(b, &RawCall::new(Sysno::NtWaitForSingleObject, &[e, 1, t]));
                 if round == 0 {
                     assert_eq!(w, Completion::Return(NtStatus::ALERTED), "seed {seed}: a lost wake");

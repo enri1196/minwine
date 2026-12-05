@@ -25,11 +25,20 @@ use display::{
     metrics::{self, Screen},
     topology::{self, Mode, Output, View},
 };
-use guest_mem::GuestMemoryExt;
+use guest_mem::{GuestMemoryExt, GuestPtr, Plain, field, to_bytes};
 use nt_layer::messages::{Envelope, SendKind};
 use nt_layer::windows::{Desktop, DisplayState, PendingPos, ShowState, Window};
-use nt_types::window::{self as op, dpi as sel, pos, private, show};
+use nt_types::abi::{
+    self, CreateStructW, DevModeA, DevModeW, DisplayDeviceA, DisplayDeviceW, IconMetricsA, IconMetricsW, LogFontA,
+    LogFontW, MinMaxInfo, MonitorInfo, MonitorInfoExA, MonitorInfoExW, NcCalcSizeParams, Point, WindowPlacement,
+    WindowPos,
+};
+use nt_types::window::{
+    self as op, CreateGeometry, DpiChange, FrameSides, MonitorEntry, MoveSize, ShowPlan, ShowStep, dpi as sel, pos,
+    private, show,
+};
 use platform::video::{Command as Video, DisplayInfo};
+use std::mem::offset_of;
 use std::time::Duration;
 
 type R = std::result::Result<u64, u32>;
@@ -349,8 +358,27 @@ fn client_from_compositor(ds: &DisplayState, w: &Window, lw: i32, lh: i32, pw: i
 
 /// Is slot 6 (the MINMAXINFO of a second ShowWindow plan) of the record
 /// at `out` empty?
-fn mm_unset(mem: &std::sync::Arc<dyn guest_mem::GuestMemory>, out: u64) -> bool {
-    mem.read_u64(out + 48).is_ok_and(|v| v == 0)
+/// A guest `RECT` from the display model's rectangle (the same four
+/// `LONG`s).
+fn abi_rect(r: Rect) -> abi::Rect {
+    abi::Rect { left: r.left, top: r.top, right: r.right, bottom: r.bottom }
+}
+
+/// `MINMAXINFO` from the model's ten `i32`s (`ptReserved` to
+/// `ptMaxTrackSize`, x then y).
+fn minmax_struct(v: &[i32; 10]) -> MinMaxInfo {
+    let p = |i: usize| Point { x: v[2 * i], y: v[2 * i + 1] };
+    MinMaxInfo { reserved: p(0), max_size: p(1), max_position: p(2), min_track_size: p(3), max_track_size: p(4) }
+}
+
+/// The model's ten `i32`s from a `MINMAXINFO`.
+fn minmax_array(m: &MinMaxInfo) -> [i32; 10] {
+    let [a, b, c, d, e] = [m.reserved, m.max_size, m.max_position, m.min_track_size, m.max_track_size];
+    [a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y, e.x, e.y]
+}
+
+fn mm_unset(mem: &std::sync::Arc<dyn guest_mem::GuestMemory>, out: GuestPtr<ShowPlan>) -> bool {
+    mem.read_pod(field!(out, ShowPlan.minmax)).is_ok_and(|v| v == 0)
 }
 
 /// Queue private geometry work for window `hwnd`'s thread.
@@ -668,9 +696,8 @@ impl<H: Host> Runtime<H> {
         self.write(at, &r.to_bytes())
     }
 
-    fn write_slots(&self, at: u64, v: &[u64]) -> std::result::Result<(), u32> {
-        let b: Vec<u8> = v.iter().flat_map(|x| x.to_le_bytes()).collect();
-        self.write(at, &b)
+    fn write_answer<T: Plain>(&self, at: GuestPtr<T>, v: &T) -> std::result::Result<(), u32> {
+        self.mem.write_pod(at, v).map_err(|_| BAD_POINTER)
     }
 
     // ------------------------------------------------------------ DPI
@@ -785,8 +812,9 @@ impl<H: Host> Runtime<H> {
             return Err(INVALID_PARAMETER);
         }
         let (d, _) = self.metrics_at(a[4], a[5] != 0);
-        let f = metrics::frame(a[1] as u32, a[3] as u32, a[2] != 0, d);
-        self.write_slots(a[0], &f.map(|v| v as i64 as u64))?;
+        let [left, top, right, bottom] =
+            metrics::frame(a[1] as u32, a[3] as u32, a[2] != 0, d).map(|v| v as i64 as u64);
+        self.write_answer(GuestPtr::new(a[0]), &FrameSides { left, top, right, bottom })?;
         Ok(1)
     }
 
@@ -852,16 +880,15 @@ impl<H: Host> Runtime<H> {
                 }
                 let sp = metrics::icon_spacing(d);
                 let f = metrics::icon_title_font(d);
-                let mut b = Vec::new();
-                for v in [cb as i32, sp, sp, 1] {
-                    b.extend_from_slice(&v.to_le_bytes());
-                }
                 if ansi {
-                    b.extend_from_slice(&f.logfont_a());
+                    let font = LogFontA::read_from(&f.logfont_a()).expect("the structure's bytes");
+                    let m = IconMetricsA { cb_size: cb, horz_spacing: sp, vert_spacing: sp, title_wrap: 1, font };
+                    self.mem.write_pod(GuestPtr::new(pv), &m).map_err(|_| BAD_POINTER)?;
                 } else {
-                    b.extend_from_slice(&f.logfont_w());
+                    let font = LogFontW::read_from(&f.logfont_w()).expect("the structure's bytes");
+                    let m = IconMetricsW { cb_size: cb, horz_spacing: sp, vert_spacing: sp, title_wrap: 1, font };
+                    self.mem.write_pod(GuestPtr::new(pv), &m).map_err(|_| BAD_POINTER)?;
                 }
-                self.write(pv, &b)?;
                 Ok(1)
             }
             _ => {
@@ -892,19 +919,17 @@ impl<H: Host> Runtime<H> {
             list.push((m.handle, r));
         }
         drop(ui);
-        for (i, (h, r)) in list.iter().enumerate().take(cap as usize) {
-            let mut b = [0u8; 24];
-            b[..8].copy_from_slice(&h.to_le_bytes());
-            b[8..].copy_from_slice(&r.to_bytes());
-            self.write(out + 24 * i as u64, &b)?;
+        let out = GuestPtr::<MonitorEntry>::new(out);
+        for (i, &(monitor, r)) in list.iter().enumerate().take(cap as usize) {
+            self.write_answer(out.add(i), &MonitorEntry { monitor, rect: abi_rect(r) })?;
         }
         Ok(list.len() as u64)
     }
 
     fn monitor_info(&self, a: [u64; 12]) -> R {
         let (h, info, ansi, cb) = (a[0], a[1], a[2] != 0, a[3] as u32);
-        let ex = if ansi { 72 } else { 104 };
-        if cb != 40 && cb != ex {
+        let ex = if ansi { MonitorInfoExA::SIZE } else { MonitorInfoExW::SIZE } as u32;
+        if cb != MonitorInfo::SIZE as u32 && cb != ex {
             return Err(INVALID_PARAMETER);
         }
         let tid = self.caller_tid();
@@ -916,25 +941,20 @@ impl<H: Host> Runtime<H> {
         let primary = ds.topology.primary().is_some_and(|p| p.handle == h);
         let device = format!(r"\\.\DISPLAY{}", m.device);
         drop(ui);
-        let mut b = Vec::with_capacity(cb as usize);
-        b.extend_from_slice(&cb.to_le_bytes());
-        b.extend_from_slice(&r.to_bytes());
-        b.extend_from_slice(&w.to_bytes());
-        b.extend_from_slice(&u32::from(primary).to_le_bytes());
-        if cb == ex {
-            if ansi {
-                let mut n = [0u8; 32];
-                n[..device.len()].copy_from_slice(device.as_bytes());
-                b.extend_from_slice(&n);
-            } else {
-                let mut n = [0u8; 64];
-                for (i, u) in device.encode_utf16().enumerate() {
-                    n[2 * i..2 * i + 2].copy_from_slice(&u.to_le_bytes());
-                }
-                b.extend_from_slice(&n);
+        let head = MonitorInfo { cb_size: cb, monitor: abi_rect(r), work: abi_rect(w), flags: u32::from(primary) };
+        // `cbSize` bytes: the head alone, or with the device name.
+        let b = if ansi {
+            let mut m = MonitorInfoExA { info: head, ..MonitorInfoExA::default() };
+            m.device[..device.len()].copy_from_slice(device.as_bytes());
+            to_bytes(&m)
+        } else {
+            let mut m = MonitorInfoExW { info: head, ..MonitorInfoExW::default() };
+            for (d, u) in m.device.iter_mut().zip(device.encode_utf16()) {
+                *d = u;
             }
-        }
-        self.write(info, &b)?;
+            to_bytes(&m)
+        };
+        self.write(info, &b[..cb as usize])?;
         Ok(1)
     }
 
@@ -1056,68 +1076,78 @@ impl<H: Host> Runtime<H> {
             }
         };
         drop(ui);
-        let cb = self.mem.read_u32(out).map_err(|_| BAD_POINTER)?;
-        let mut b = Vec::new();
-        b.extend_from_slice(&cb.to_le_bytes());
-        let text = |s: &str, chars: usize, b: &mut Vec<u8>| {
-            let mut v: Vec<u8> = if ansi {
-                s.bytes().take(chars - 1).collect()
-            } else {
-                s.encode_utf16().take(chars - 1).flat_map(|u| u.to_le_bytes()).collect()
-            };
-            v.resize(chars * if ansi { 1 } else { 2 }, 0);
-            b.extend_from_slice(&v);
+        let cb = self
+            .mem
+            .read_pod(field!(GuestPtr::<DisplayDeviceW>::new(out), DisplayDeviceW.cb))
+            .map_err(|_| BAD_POINTER)?;
+        // Each string at most one unit short of its field, NUL-padded.
+        fn text<T: Copy>(to: &mut [T], from: impl Iterator<Item = T>) {
+            let n = to.len() - 1;
+            for (d, u) in to[..n].iter_mut().zip(from) {
+                *d = u;
+            }
+        }
+        let b = if ansi {
+            let mut d = DisplayDeviceA { cb, state_flags: flags as u32, ..DisplayDeviceA::default() };
+            text(&mut d.device_name, dname.bytes());
+            text(&mut d.device_string, string.bytes());
+            to_bytes(&d)
+        } else {
+            let mut d = DisplayDeviceW { cb, state_flags: flags as u32, ..DisplayDeviceW::default() };
+            text(&mut d.device_name, dname.encode_utf16());
+            text(&mut d.device_string, string.encode_utf16());
+            to_bytes(&d)
         };
-        text(&dname, 32, &mut b);
-        text(&string, 128, &mut b);
-        b.extend_from_slice(&(flags as u32).to_le_bytes());
-        text("", 128, &mut b);
-        text("", 128, &mut b);
         // A small cb is taken (run r3, device-small-cb): write what fits.
         let n = (cb as usize).clamp(4, b.len());
         self.write(out, &b[..n])?;
         Ok(1)
     }
 
-    /// The DEVMODEW (or DEVMODEA) bytes of a mode (run r2, enum-*).
+    /// The DEVMODEW (or DEVMODEA) bytes of a mode (run r2, enum-*): up to
+    /// `dmDisplayFrequency`, and the W form's last 32 bytes for the Ex call.
     fn devmode(m: Mode, pos: (i32, i32), current: bool, ex: bool, ansi: bool) -> Vec<u8> {
         let name = if current { "CDD" } else { "cdd" };
-        let mut b = Vec::new();
-        if ansi {
-            let mut n = [0u8; 32];
-            n[..name.len()].copy_from_slice(name.as_bytes());
-            b.extend_from_slice(&n);
-        } else {
-            let mut n = [0u8; 64];
-            for (i, u) in name.encode_utf16().enumerate() {
-                n[2 * i..2 * i + 2].copy_from_slice(&u.to_le_bytes());
-            }
-            b.extend_from_slice(&n);
-        }
         let size: u16 = match (ansi, ex) {
             (true, _) => 124,
             (false, false) => 188,
-            (false, true) => 220,
+            (false, true) => DevModeW::SIZE as u16,
         };
         let fields: u32 = if current { 0x207C_00A0 } else { 0x007C_0080 };
-        b.extend_from_slice(&0x0401u16.to_le_bytes()); // dmSpecVersion
-        b.extend_from_slice(&0u16.to_le_bytes()); // dmDriverVersion
-        b.extend_from_slice(&size.to_le_bytes());
-        b.extend_from_slice(&0u16.to_le_bytes()); // dmDriverExtra
-        b.extend_from_slice(&fields.to_le_bytes());
         let (px, py) = if current { pos } else { (0, 0) };
-        for v in [px, py, 0, 0] {
-            b.extend_from_slice(&v.to_le_bytes());
-        }
-        b.extend_from_slice(&[0u8; 10]); // dmColor .. dmCollate
-        b.extend_from_slice(&vec![0u8; if ansi { 32 } else { 64 }]); // dmFormName
-        b.extend_from_slice(&0u16.to_le_bytes()); // dmLogPixels
-        for v in [m.bpp, m.width as u32, m.height as u32, 0, m.hz] {
-            b.extend_from_slice(&v.to_le_bytes());
-        }
-        if !ansi && ex {
-            b.extend_from_slice(&[0u8; 32]);
-        }
+        let position = Point { x: px, y: py };
+        let mut b = if ansi {
+            let mut d = DevModeA {
+                spec_version: 0x0401,
+                size,
+                fields,
+                position,
+                bits_per_pel: m.bpp,
+                pels_width: m.width as u32,
+                pels_height: m.height as u32,
+                display_frequency: m.hz,
+                ..DevModeA::default()
+            };
+            d.device_name[..name.len()].copy_from_slice(name.as_bytes());
+            to_bytes(&d)
+        } else {
+            let mut d = DevModeW {
+                spec_version: 0x0401,
+                size,
+                fields,
+                position,
+                bits_per_pel: m.bpp,
+                pels_width: m.width as u32,
+                pels_height: m.height as u32,
+                display_frequency: m.hz,
+                ..DevModeW::default()
+            };
+            for (c, u) in d.device_name.iter_mut().zip(name.encode_utf16()) {
+                *c = u;
+            }
+            to_bytes(&d)
+        };
+        b.truncate(usize::from(size));
         b
     }
 
@@ -1181,31 +1211,37 @@ impl<H: Host> Runtime<H> {
             None
         } else {
             drop(ui);
-            // DEVMODEW/A: the device name (64 or 32 bytes), then dmSize at +4,
-            // dmFields at +8, the form name (as long as the device name) at
-            // +38, and dmBitsPerPel to dmDisplayFrequency after it.
-            let off = if ansi { 32 } else { 64 };
-            let at = 2 * off + 40;
-            let b = self.mem.read_vec(dm, at + 20).map_err(|_| BAD_POINTER)?;
-            let u16_at = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
-            let u32_at = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().expect("4"));
-            let size = u16_at(off + 4) as usize;
-            if size < at + 20 {
+            // DEVMODEW/A up to dmDisplayFrequency, read alone (a shorter
+            // structure is a bad mode; the ICM fields after it are not
+            // read).
+            let (size, fields, bpp, width, height, freq, need) = if ansi {
+                let need = offset_of!(DevModeA, display_frequency) + 4;
+                let mut b = self.mem.read_vec(dm, need).map_err(|_| BAD_POINTER)?;
+                b.resize(DevModeA::SIZE, 0);
+                let d = DevModeA::read_from(&b).expect("the structure's bytes");
+                (d.size, d.fields, d.bits_per_pel, d.pels_width, d.pels_height, d.display_frequency, need)
+            } else {
+                let need = offset_of!(DevModeW, display_frequency) + 4;
+                let mut b = self.mem.read_vec(dm, need).map_err(|_| BAD_POINTER)?;
+                b.resize(DevModeW::SIZE, 0);
+                let d = DevModeW::read_from(&b).expect("the structure's bytes");
+                (d.size, d.fields, d.bits_per_pel, d.pels_width, d.pels_height, d.display_frequency, need)
+            };
+            if usize::from(size) < need {
                 return r(DISP_CHANGE_BADMODE);
             }
-            let fields = u32_at(off + 8);
             let cur = m.mode();
             let mut want = cur;
             if fields & 0x40000 != 0 {
-                want.bpp = u32_at(at);
+                want.bpp = bpp;
             }
             if fields & 0x80000 != 0 {
-                want.width = u32_at(at + 4) as i32;
+                want.width = width as i32;
             }
             if fields & 0x100000 != 0 {
-                want.height = u32_at(at + 8) as i32;
+                want.height = height as i32;
             }
-            let freq = if fields & 0x400000 != 0 { u32_at(at + 16) } else { 0 };
+            let freq = if fields & 0x400000 != 0 { freq } else { 0 };
             let found = m.modes().into_iter().find(|x| {
                 x.bpp == want.bpp && x.width == want.width && x.height == want.height && (freq <= 1 || x.hz == freq)
             });
@@ -1303,12 +1339,13 @@ impl<H: Host> Runtime<H> {
             (fx, fy, tx, ty)
         };
         let (dx, dy) = (fx - tx, fy - ty);
-        for i in 0..u64::from(count.min(0x1_0000)) {
-            let at = pts + 8 * i;
-            let x = self.mem.read_u32(at).map_err(|_| BAD_POINTER)? as i32;
-            let y = self.mem.read_u32(at + 4).map_err(|_| BAD_POINTER)? as i32;
-            self.write(at, &(x.wrapping_add(dx)).to_le_bytes())?;
-            self.write(at + 4, &(y.wrapping_add(dy)).to_le_bytes())?;
+        for i in 0..count.min(0x1_0000) as usize {
+            let at = GuestPtr::<Point>::new(pts).add(i);
+            let (x, y) = (field!(at, Point.x), field!(at, Point.y));
+            let vx = self.mem.read_pod(x).map_err(|_| BAD_POINTER)?;
+            let vy = self.mem.read_pod(y).map_err(|_| BAD_POINTER)?;
+            self.mem.write_pod(x, &vx.wrapping_add(dx)).map_err(|_| BAD_POINTER)?;
+            self.mem.write_pod(y, &vy.wrapping_add(dy)).map_err(|_| BAD_POINTER)?;
         }
         Ok(u64::from((dx as u32 & 0xFFFF) | ((dy as u32 & 0xFFFF) << 16)))
     }
@@ -1328,20 +1365,22 @@ impl<H: Host> Runtime<H> {
     // ------------------------------------------------------------ SetWindowPos
 
     fn read_windowpos(&self, at: u64) -> std::result::Result<(u64, u64, Rect, u32), u32> {
-        let b = self.mem.read_vec(at, 40).map_err(|_| BAD_POINTER)?;
-        let q = |i: usize| u64::from_le_bytes(b[i..i + 8].try_into().expect("8"));
-        let d = |i: usize| i32::from_le_bytes(b[i..i + 4].try_into().expect("4"));
-        Ok((q(0), q(8), Rect::sized(d(16), d(20), d(24), d(28)), d(32) as u32))
+        let p = self.mem.read_pod(GuestPtr::<WindowPos>::new(at)).map_err(|_| BAD_POINTER)?;
+        Ok((p.hwnd, p.hwnd_insert_after, Rect::sized(p.x, p.y, p.cx, p.cy), p.flags))
     }
 
     fn write_windowpos(&self, at: u64, hwnd: u64, after: u64, r: Rect, flags: u32) -> std::result::Result<(), u32> {
-        let mut b = [0u8; 40];
-        b[..8].copy_from_slice(&hwnd.to_le_bytes());
-        b[8..16].copy_from_slice(&after.to_le_bytes());
-        for (i, v) in [r.left, r.top, r.width(), r.height(), flags as i32].into_iter().enumerate() {
-            b[16 + 4 * i..20 + 4 * i].copy_from_slice(&v.to_le_bytes());
-        }
-        self.write(at, &b)
+        let p = WindowPos {
+            hwnd,
+            hwnd_insert_after: after,
+            x: r.left,
+            y: r.top,
+            cx: r.width(),
+            cy: r.height(),
+            flags,
+            _pad0: 0,
+        };
+        self.mem.write_pod(GuestPtr::new(at), &p).map_err(|_| BAD_POINTER)
     }
 
     /// `[hwnd, after, x, y, cx, cy, flags, WINDOWPOS*, source]`.
@@ -1418,18 +1457,13 @@ impl<H: Host> Runtime<H> {
             let w = ui.windows.get(a[0])?;
             (default_minmax(&ui.display, w), gets_minmax(w.style))
         };
-        let b: Vec<u8> = mm.iter().flat_map(|v| v.to_le_bytes()).collect();
-        self.write(a[1], &b)?;
+        self.mem.write_pod(GuestPtr::new(a[1]), &minmax_struct(&mm)).map_err(|_| BAD_POINTER)?;
         Ok(u64::from(sends))
     }
 
     fn read_minmax(&self, at: u64) -> std::result::Result<[i32; 10], u32> {
-        let b = self.mem.read_vec(at, 40).map_err(|_| BAD_POINTER)?;
-        let mut v = [0i32; 10];
-        for (i, x) in v.iter_mut().enumerate() {
-            *x = i32::from_le_bytes(b[4 * i..4 * i + 4].try_into().expect("4"));
-        }
-        Ok(v)
+        let m = self.mem.read_pod(GuestPtr::<MinMaxInfo>::new(at)).map_err(|_| BAD_POINTER)?;
+        Ok(minmax_array(&m))
     }
 
     /// `[WINDOWPOS*, MINMAXINFO* or 0, NCCALCSIZE_PARAMS*]`.
@@ -1506,12 +1540,8 @@ impl<H: Host> Runtime<H> {
             let old = w.geo.rect;
             let oc = w.geo.client_screen();
             drop(ui);
-            let mut b = Vec::with_capacity(56);
-            b.extend_from_slice(&nr.to_bytes());
-            b.extend_from_slice(&old.to_bytes());
-            b.extend_from_slice(&oc.to_bytes());
-            b.extend_from_slice(&a[0].to_le_bytes());
-            self.write(a[2], &b)?;
+            let p = NcCalcSizeParams { rgrc: [abi_rect(nr), abi_rect(old), abi_rect(oc)], lppos: a[0] };
+            self.mem.write_pod(GuestPtr::new(a[2]), &p).map_err(|_| BAD_POINTER)?;
             return Ok(pos::NCCALC);
         }
         Ok(0)
@@ -1875,7 +1905,8 @@ impl<H: Host> Runtime<H> {
             let sz = u64::from((cw as u32 & 0xFFFF) | ((ch as u32 & 0xFFFF) << 16));
             (bits, mv, wp, sz)
         };
-        self.write_slots(a[2], &[0, mv, wp, sz])?;
+        let answer = MoveSize { _reserved: 0, move_lparam: mv, size_wparam: wp, size_lparam: sz };
+        self.write_answer(GuestPtr::new(a[2]), &answer)?;
         Ok(bits)
     }
 
@@ -1910,7 +1941,8 @@ impl<H: Host> Runtime<H> {
     /// `[hwnd, command, record*, source]`: ShowWindow's plan (run r2,
     /// sw-*): what to send and the SetWindowPos that follows.
     fn show_plan(&self, a: [u64; 12]) -> R {
-        let (hwnd, cmd, out) = (a[0], a[1] as u32, a[2]);
+        let (hwnd, cmd, out) = (a[0], a[1] as u32, GuestPtr::<ShowPlan>::new(a[2]));
+        let step_at = field!(out, ShowPlan.step);
         if hwnd == DESKTOP_HWND {
             return Ok(0);
         }
@@ -1920,7 +1952,7 @@ impl<H: Host> Runtime<H> {
             let maximized = st & 2 != 0;
             let want = cmd == SW_MAXIMIZE;
             if maximized != want {
-                self.write_slots(out, &[show::NOTHING, 0, 0, 0, 0, 0])?;
+                self.write_answer(step_at, &ShowStep { bits: show::NOTHING, ..ShowStep::default() })?;
                 return Ok(0);
             }
         }
@@ -1929,7 +1961,7 @@ impl<H: Host> Runtime<H> {
         }
         let tid = self.caller_tid();
         // The second call of a maximize brings WM_GETMINMAXINFO's answer.
-        let mm_in = self.mem.read_u64(out + 48).map_err(|_| BAD_POINTER)?;
+        let mm_in = self.mem.read_pod(field!(out, ShowPlan.minmax)).map_err(|_| BAD_POINTER)?;
         let mm = if mm_in != 0 { Some(self.read_minmax(mm_in)?) } else { None };
         let mut ui = lock(&self.windows);
         let w = ui.windows.get(hwnd)?;
@@ -1939,15 +1971,15 @@ impl<H: Host> Runtime<H> {
         let visible = w.visible;
         let old = if visible { 24 } else { 0 };
         let state = w.geo.state;
-        let mut rec = [0u64; 6];
-        let none = |rec: &mut [u64; 6]| rec[0] = show::NOTHING;
-        let setpos = |rec: &mut [u64; 6], r: Rect, flags: u32| {
-            rec[0] |= show::SETPOS;
-            rec[1] = r.left as i64 as u64;
-            rec[2] = r.top as i64 as u64;
-            rec[3] = r.width() as i64 as u64;
-            rec[4] = r.height() as i64 as u64;
-            rec[5] = u64::from(flags);
+        let mut rec = ShowStep::default();
+        let none = |rec: &mut ShowStep| rec.bits = show::NOTHING;
+        let setpos = |rec: &mut ShowStep, r: Rect, flags: u32| {
+            rec.bits |= show::SETPOS;
+            rec.x = r.left as i64 as u64;
+            rec.y = r.top as i64 as u64;
+            rec.cx = r.width() as i64 as u64;
+            rec.cy = r.height() as i64 as u64;
+            rec.flags = u64::from(flags);
         };
         // WM_WINDOWPOSCHANGING sees a WPF_SETMINPOSITION position; the window
         // goes to -32000 all the same (run r2, swp-place-trace-min).
@@ -1958,7 +1990,7 @@ impl<H: Host> Runtime<H> {
         match cmd {
             SW_HIDE => {
                 if visible {
-                    rec[0] = show::SHOWWINDOW;
+                    rec.bits = show::SHOWWINDOW;
                     setpos(&mut rec, Rect::default(), SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE);
                 } else {
                     none(&mut rec);
@@ -1993,20 +2025,20 @@ impl<H: Host> Runtime<H> {
                     };
                     setpos(&mut rec, r, flags);
                 } else {
-                    rec[0] = show::MINMAX;
+                    rec.bits = show::MINMAX;
                 }
             }
             SW_SHOWNORMAL | SW_RESTORE | SW_SHOWDEFAULT | SW_SHOWNOACTIVATE => {
                 let noact = if cmd == SW_SHOWNOACTIVATE { SWP_NOACTIVATE } else { 0 };
                 match state {
                     ShowState::Minimized => {
-                        rec[0] = show::QUERYOPEN;
+                        rec.bits = show::QUERYOPEN;
                         if w.geo.restore_max {
                             if let Some(m) = mm {
                                 next_state = Some(ShowState::Maximized);
                                 setpos(&mut rec, maximized_rect(&ui.display, w, &m), 0x8120 | noact);
                             } else {
-                                rec[0] = show::MINMAX;
+                                rec.bits = show::MINMAX;
                             }
                         } else {
                             next_state = Some(ShowState::Normal);
@@ -2018,7 +2050,7 @@ impl<H: Host> Runtime<H> {
                         setpos(&mut rec, w.geo.normal, 0x8020 | noact);
                     }
                     _ if !visible => {
-                        rec[0] = show::SHOWWINDOW | show::VISIBLE;
+                        rec.bits = show::SHOWWINDOW | show::VISIBLE;
                         // SW_SHOWNOACTIVATE keeps the z-order too (M9 Task
                         // 26, run r3 act-show-b-noactivate-trace: 0x57).
                         let keep = if noact != 0 { SWP_NOZORDER } else { 0 };
@@ -2031,12 +2063,12 @@ impl<H: Host> Runtime<H> {
                 if visible {
                     none(&mut rec);
                 } else {
-                    rec[0] = show::SHOWWINDOW | show::VISIBLE;
+                    rec.bits = show::SHOWWINDOW | show::VISIBLE;
                     setpos(&mut rec, Rect::default(), SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE);
                 }
             }
             SW_SHOWNA => {
-                rec[0] = show::SHOWWINDOW | show::VISIBLE;
+                rec.bits = show::SHOWWINDOW | show::VISIBLE;
                 setpos(&mut rec, Rect::default(), SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             }
             SW_FORCEMINIMIZE => {
@@ -2050,8 +2082,8 @@ impl<H: Host> Runtime<H> {
         }
         // A window shown in a new state is shown by that SetWindowPos.
         if next_state.is_some() && !visible && cmd != SW_CREATE_MAXIMIZE && cmd != SW_CREATE_MINIMIZE {
-            rec[5] |= u64::from(SWP_SHOWWINDOW);
-            rec[0] |= show::SHOWWINDOW | show::VISIBLE;
+            rec.flags |= u64::from(SWP_SHOWWINDOW);
+            rec.bits |= show::SHOWWINDOW | show::VISIBLE;
         }
         if let Some(s) = next_state {
             let w = ui.windows.get_mut(hwnd)?;
@@ -2076,11 +2108,11 @@ impl<H: Host> Runtime<H> {
         // A child is shown and hidden without activation or a z-order move
         // (M9 Task 26, run r3 own-create-child-visible-trace 0x57,
         // act-hide-focus-child-trace 0x97).
-        if rec[0] & show::SETPOS != 0 && ui.windows.get(hwnd).is_ok_and(|w| w.parent != 0) {
-            rec[5] |= u64::from(SWP_NOACTIVATE | SWP_NOZORDER);
+        if rec.bits & show::SETPOS != 0 && ui.windows.get(hwnd).is_ok_and(|w| w.parent != 0) {
+            rec.flags |= u64::from(SWP_NOACTIVATE | SWP_NOZORDER);
         }
         drop(ui);
-        self.write_slots(out, &rec)?;
+        self.write_answer(step_at, &rec)?;
         Ok(old)
     }
 
@@ -2092,19 +2124,19 @@ impl<H: Host> Runtime<H> {
         let (hwnd, at, set) = (a[0], a[1], a[2] != 0);
         let tid = self.caller_tid();
         if set {
-            let b = self.mem.read_vec(at, 44).map_err(|_| BAD_POINTER)?;
-            let d = |i: usize| i32::from_le_bytes(b[i..i + 4].try_into().expect("4"));
-            if d(0) != 44 {
+            let p = self.mem.read_pod(GuestPtr::<WindowPlacement>::new(at)).map_err(|_| BAD_POINTER)?;
+            if p.length != WindowPlacement::SIZE as u32 {
                 return Err(INVALID_PARAMETER);
             }
             let mut ui = lock(&self.windows);
             let w = ui.windows.get_mut(hwnd)?;
-            let flags = d(4) as u32;
-            w.geo.normal = Rect::new(d(28), d(32), d(36), d(40));
+            let flags = p.flags;
+            let n = p.normal_position;
+            w.geo.normal = Rect::new(n.left, n.top, n.right, n.bottom);
             // Without WPF_SETMINPOSITION a minimized window keeps its
             // minimized position, another forgets it (run r2, swp-place-*).
             if flags & 1 != 0 {
-                w.geo.min_pos = (d(12), d(16));
+                w.geo.min_pos = (p.min_position.x, p.min_position.y);
             } else if w.geo.state != ShowState::Minimized {
                 w.geo.min_pos = (-1, -1);
             }
@@ -2131,12 +2163,15 @@ impl<H: Host> Runtime<H> {
                 (if restore_max { 2 } else { 0 }, cmd, w.geo.min_pos, w.geo.max_pos, normal)
             }
         };
-        let mut b = Vec::with_capacity(44);
-        for v in [44, flags, cmd, min.0, min.1, max.0, max.1] {
-            b.extend_from_slice(&v.to_le_bytes());
-        }
-        b.extend_from_slice(&normal.to_bytes());
-        self.write(at, &b)?;
+        let p = WindowPlacement {
+            length: WindowPlacement::SIZE as u32,
+            flags,
+            show_cmd: cmd,
+            min_position: Point { x: min.0, y: min.1 },
+            max_position: Point { x: max.0, y: max.1 },
+            normal_position: abi_rect(normal),
+        };
+        self.mem.write_pod(GuestPtr::new(at), &p).map_err(|_| BAD_POINTER)?;
         Ok(1)
     }
 
@@ -2233,8 +2268,8 @@ impl<H: Host> Runtime<H> {
             // The window rectangle after WM_GETMINMAXINFO (a MINMAXINFO in
             // record slot 1 or 0) into the RECT in slot 0.
             0 => {
-                let rect_at = self.mem.read_u64(at).map_err(|_| BAD_POINTER)?;
-                let mm_at = self.mem.read_u64(at + 8).map_err(|_| BAD_POINTER)?;
+                let CreateGeometry { rect: rect_at, minmax: mm_at } =
+                    self.mem.read_pod(GuestPtr::new(at)).map_err(|_| BAD_POINTER)?;
                 let mm = if mm_at != 0 { Some(self.read_minmax(mm_at)?) } else { None };
                 let r = {
                     let mut ui = lock(&self.windows);
@@ -2286,10 +2321,8 @@ impl<H: Host> Runtime<H> {
             // at creation), and a top-level window placed in the z-order.
             3 => {
                 if a[4] != 0 {
-                    let b = self.mem.read_vec(at, 80).map_err(|_| BAD_POINTER)?;
-                    let word = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().expect("4 bytes"));
-                    let (cy, cx, y, x, style) =
-                        (word(32) as i32, word(36) as i32, word(40) as i32, word(44) as i32, word(48));
+                    let cs = self.mem.read_pod(GuestPtr::<CreateStructW>::new(at)).map_err(|_| BAD_POINTER)?;
+                    let (cy, cx, y, x, style) = (cs.cy, cs.cx, cs.y, cs.x, cs.style as u32);
                     let rect = self.initial_rect(style, x, y, cx, cy);
                     let (lw, lh, cw, ch, _) = self.begin_geometry(hwnd, rect);
                     crate::paint::resize_frame(&self.frames, hwnd, cw.min(16384), ch.min(16384));
@@ -2315,11 +2348,12 @@ impl<H: Host> Runtime<H> {
                     (w.geo.need_size, mv, u64::from((cw & 0xFFFF) | ((ch & 0xFFFF) << 16)))
                 };
                 if need {
-                    self.write_slots(at, &[0, 0, 0, 0])?;
+                    self.write_answer(GuestPtr::new(at), &MoveSize::default())?;
                     return Ok(0);
                 }
                 // WM_SIZE, then WM_MOVE (run r2, create-trace-popup).
-                self.write_slots(at, &[0, mv, 0, sz])?;
+                let answer = MoveSize { _reserved: 0, move_lparam: mv, size_wparam: 0, size_lparam: sz };
+                self.write_answer(GuestPtr::new(at), &answer)?;
                 Ok(pos::MOVE | pos::SIZE | 512)
             }
         }
@@ -2354,7 +2388,8 @@ impl<H: Host> Runtime<H> {
             (s, new_dpi, v2)
         };
         self.write_rect_at(a[1], r)?;
-        self.write_slots(a[2], &[0, u64::from(new_dpi), u64::from(v2)])?;
+        let answer = DpiChange { _reserved: 0, dpi: u64::from(new_dpi), per_monitor_v2: u64::from(v2) };
+        self.write_answer(GuestPtr::new(a[2]), &answer)?;
         Ok(1)
     }
 }

@@ -1,7 +1,11 @@
 //! End-to-end private bridge with deterministic SDL and guest callback doubles.
 use super::*;
-use guest_mem::GuestPtr;
-use nt_types::window::{self as op, WindowCall, WindowResult};
+use guest_mem::{GuestPtr, field};
+use nt_types::abi::{
+    CompositionForm, InputContext, Msg, Plain, RawInputDevice, RawInputDeviceList, RawInputHeader, RawKeyboard,
+    RawMouse, Rect, RidDeviceInfo, RidDeviceInfoKeyboard,
+};
+use nt_types::window::{self as op, HookStep, ImeEvent, MessageRecord, WindowCall, WindowResult};
 use platform::{
     service::{Backend, Owner},
     video::Command as Video,
@@ -50,12 +54,14 @@ fn win(t: &T, operation: u32, args: &[u64]) -> (u64, u32) {
     let r = t.mem.read_pod(GuestPtr::<WindowResult>::new(out)).unwrap();
     (r.value, r.error)
 }
+/// Eight `u64` slots at `at`, read by hand: the geometry answers' bytes,
+/// as an independent check of their structs (D706).
 fn record(t: &T, at: u64) -> [u64; 8] {
-    let mut r = [0; 8];
-    for (i, slot) in r.iter_mut().enumerate() {
-        *slot = t.mem.read_u64(at + 8 * i as u64).unwrap();
-    }
-    r
+    t.mem.read_pod(GuestPtr::<[u64; 8]>::new(at)).unwrap()
+}
+/// The record's message arm (D694).
+fn message_record(t: &T, at: u64) -> MessageRecord {
+    t.mem.read_pod(GuestPtr::new(at)).unwrap()
 }
 #[test]
 fn creation_steps_roll_back_and_no_window_callback_runs_on_the_host() {
@@ -109,7 +115,7 @@ fn creation_steps_roll_back_and_no_window_callback_runs_on_the_host() {
     assert_eq!(e, 0);
     let rec = t.page + 0x3000;
     assert_eq!(win(&t, op::PROC, &[hwnd, rec]), (1, 0));
-    assert_eq!(record(&t, rec)[5], base + 0x1000, "the class procedure, for user32 to call");
+    assert_eq!(message_record(&t, rec).proc, base + 0x1000, "the class procedure, for user32 to call");
     assert_eq!(win(&t, op::CREATE_DONE, &[hwnd, 0]), (0, 0));
     assert!(lock(&t.rt.windows).windows.get(hwnd).is_err());
     assert_eq!(lock(&t.rt.windows).windows.class(atom as u16).unwrap().live, 0);
@@ -128,7 +134,7 @@ fn creation_steps_roll_back_and_no_window_callback_runs_on_the_host() {
     assert_eq!(win(&t, op::PEEK, &[msg, hwnd, 0x10, 0x10, 1, rec]), (1, 0));
     // DispatchMessage names the procedure; user32 calls it.
     assert_eq!(win(&t, op::DISPATCH, &[hwnd, 0x10, 0, 0, rec]), (1, 0));
-    assert_eq!(record(&t, rec)[0], nt_types::window::record::LOCAL);
+    assert_eq!(message_record(&t, rec).kind, nt_types::window::record::LOCAL);
     assert!(lock(&t.rt.windows).windows.get(hwnd).is_ok(), "native close is application policy");
     assert_eq!(win(&t, op::UNREGISTER, &[atom, base]), (0, 1412));
     assert_eq!(win(&t, op::DESTROY, &[hwnd]), (1, 0));
@@ -277,6 +283,115 @@ fn layered_windows_wait_for_their_attributes_and_reach_the_compositor() {
     join.join().unwrap();
 }
 
+/// The display structures the host writes and reads keep their SDK bytes
+/// and ranges (D688 rule 13: written before they became structs, at the
+/// literal offsets of `wingdi.h` and `winuser.h`): DISPLAY_DEVICEW/A
+/// (up to `cb`), DEVMODEA (124 bytes) and DEVMODEW (188, or 220 for the Ex
+/// call), ICONMETRICSW/A, MONITORINFO(EX)A, and ChangeDisplaySettingsA's
+/// DEVMODEA. The stand-in monitor is 1920 x 1080 at 96 DPI.
+#[test]
+fn display_structures_keep_their_sdk_bytes() {
+    let t = T::new("window-display-bytes");
+    let out = t.page + 0x3000;
+    let fill = |n: usize| t.mem.write(out, &vec![0xAA; n]).unwrap();
+    let bytes = |n: usize| t.mem.read_vec(out, n).unwrap();
+    let u16_at = |b: &[u8], i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
+    let u32_at = |b: &[u8], i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap());
+    let wide = |b: &[u8], i: usize, n: usize| -> String {
+        let u: Vec<u16> = (0..n).map(|k| u16_at(b, i + 2 * k)).take_while(|&c| c != 0).collect();
+        String::from_utf16(&u).unwrap()
+    };
+    let narrow = |b: &[u8], i: usize, n: usize| -> String {
+        String::from_utf8(b[i..i + n].iter().copied().take_while(|&c| c != 0).collect()).unwrap()
+    };
+    // EnumDisplayDevicesW/A, adapter 0: cb, DeviceName 4, DeviceString,
+    // StateFlags, the empty id and key; nothing past cb.
+    for (ansi, cb, string_at, flags_at) in [(0u64, 840usize, 68, 324), (1, 424, 36, 164)] {
+        fill(900);
+        t.mem.write_u32(out, cb as u32).unwrap();
+        assert_eq!(win(&t, op::DISPLAY_DEVICE, &[0, 0, out, 0, ansi]), (1, 0));
+        let b = bytes(900);
+        assert_eq!(u32_at(&b, 0), cb as u32);
+        let (name, string) = if ansi == 0 {
+            (wide(&b, 4, 32), wide(&b, string_at, 128))
+        } else {
+            (narrow(&b, 4, 32), narrow(&b, string_at, 128))
+        };
+        assert!(name.starts_with(r"\\.\DISPLAY"), "{name}");
+        assert_eq!(string, "minwine Wayland display");
+        assert_eq!(u32_at(&b, flags_at), 5, "attached and primary");
+        assert!(b[flags_at + 4..cb].iter().all(|&x| x == 0), "the id and key are empty");
+        assert!(b[cb..].iter().all(|&x| x == 0xAA), "nothing past cb");
+        // A small cb: only that much (run r3, device-small-cb).
+        fill(900);
+        t.mem.write_u32(out, 10).unwrap();
+        assert_eq!(win(&t, op::DISPLAY_DEVICE, &[0, 0, out, 0, ansi]), (1, 0));
+        let b = bytes(900);
+        assert_eq!(u32_at(&b, 0), 10);
+        assert!(b[10..].iter().all(|&x| x == 0xAA), "nothing past a small cb");
+    }
+    // EnumDisplaySettings(Ex)W/A, the current mode: dmSize, dmFields, the
+    // bits, width, height and frequency; nothing past dmSize.
+    const ENUM_CURRENT: u64 = 0xFFFF_FFFF;
+    for (ansi, ex, size, name_units, off) in
+        [(1u64, 0u64, 124usize, 32usize, 32usize), (0, 0, 188, 32, 64), (0, 1, 220, 32, 64)]
+    {
+        fill(256);
+        assert_eq!(win(&t, op::DISPLAY_SETTINGS, &[0, ENUM_CURRENT, out, 0, ex, ansi]), (1, 0));
+        let b = bytes(256);
+        let name = if ansi == 0 { wide(&b, 0, name_units) } else { narrow(&b, 0, name_units) };
+        assert_eq!(name, "CDD");
+        assert_eq!(u16_at(&b, off), 0x0401, "dmSpecVersion");
+        assert_eq!(u16_at(&b, off + 4) as usize, size, "dmSize");
+        assert_eq!(u32_at(&b, off + 8), 0x207C_00A0, "dmFields");
+        let at = 2 * off + 40;
+        assert_eq!(u32_at(&b, at + 4), 1920, "dmPelsWidth");
+        assert_eq!(u32_at(&b, at + 8), 1080, "dmPelsHeight");
+        assert_eq!(u32_at(&b, at + 12), 0, "dmDisplayFlags");
+        assert!(b[size..].iter().all(|&x| x == 0xAA), "nothing past dmSize");
+        // ChangeDisplaySettings(CDS_TEST) with what was read: the mode
+        // exists; a dmSize one short of dmDisplayFrequency's end is a bad
+        // mode.
+        let dm = out;
+        assert_eq!(win(&t, op::CHANGE_DISPLAY, &[0, dm, 0, 2, 0, ansi]), (0, 0));
+        t.mem.write(dm + off as u64 + 4, &((at + 19) as u16).to_le_bytes()).unwrap();
+        assert_eq!(win(&t, op::CHANGE_DISPLAY, &[0, dm, 0, 2, 0, ansi]), ((-2i64) as u64, 0));
+    }
+    // SPI_GETICONMETRICS W/A: cbSize, the spacings, iTitleWrap 1, then the
+    // LOGFONT at 16 (its face at 44).
+    for (ansi, cb) in [(0u64, 108usize), (1, 76)] {
+        fill(128);
+        t.mem.write_u32(out, cb as u32).unwrap();
+        assert_eq!(win(&t, op::SPI, &[0x2D, 0, out, 0, 0, 0, ansi]), (1, 0));
+        let b = bytes(128);
+        assert_eq!(u32_at(&b, 0), cb as u32);
+        assert_eq!(u32_at(&b, 4), u32_at(&b, 8), "the two spacings");
+        assert_ne!(u32_at(&b, 4), 0);
+        assert_eq!(u32_at(&b, 12), 1, "iTitleWrap");
+        assert_eq!(u32_at(&b, 16 + 16), 400, "lfWeight");
+        let face = if ansi == 0 { wide(&b, 44, 32) } else { narrow(&b, 44, 32) };
+        assert!(!face.is_empty());
+        assert!(b[cb..].iter().all(|&x| x == 0xAA), "nothing past cbSize");
+    }
+    // GetMonitorInfoA, MONITORINFO and MONITORINFOEXA: cbSize, the
+    // rectangles at 4 and 20, MONITORINFOF_PRIMARY at 36, the device at
+    // 40; nothing past cbSize.
+    assert_eq!(win(&t, op::MONITORS, &[out, 4, 0]), (1, 0));
+    let h = t.mem.read_u64(out).unwrap();
+    for cb in [40usize, 72] {
+        fill(128);
+        assert_eq!(win(&t, op::MONITOR_INFO, &[h, out, 1, cb as u64]), (1, 0));
+        let b = bytes(128);
+        assert_eq!(u32_at(&b, 0), cb as u32);
+        assert_eq!((u32_at(&b, 12), u32_at(&b, 16)), (1920, 1080), "rcMonitor's right and bottom");
+        assert_eq!(u32_at(&b, 36), 1, "primary");
+        if cb == 72 {
+            assert!(narrow(&b, 40, 32).starts_with(r"\\.\DISPLAY"));
+        }
+        assert!(b[cb..].iter().all(|&x| x == 0xAA), "nothing past cbSize");
+    }
+}
+
 #[test]
 fn output_faults_precede_side_effects_and_quit_is_not_a_dispatch() {
     let t = T::new("window-bad-pointers");
@@ -295,7 +410,7 @@ fn output_faults_precede_side_effects_and_quit_is_not_a_dispatch() {
     assert_eq!(win(&t, op::QUIT, &[99]), (0, 0));
     assert_eq!(win(&t, op::PEEK, &[msg, 0, 0xffff, 0xffff, 0, rec]), (1, 0));
     assert_eq!(win(&t, op::GET, &[msg, 0, 0xffff, 0xffff, 0, rec]), (0, 0));
-    assert_eq!(t.mem.read_u64(msg + 16).unwrap(), 99);
+    assert_eq!(t.mem.read_pod(GuestPtr::<Msg>::new(msg)).unwrap().w_param, 99);
     assert_eq!(win(&t, op::DISPATCH, &[0, 0x12, 99, 0, rec]), (0, 0));
     // A message whose parameters are pointers is never posted (run r1).
     assert_eq!(win(&t, op::POST, &[0, 0x0C, 0, 0x1000]), (0, 1159));
@@ -387,6 +502,120 @@ fn geometry_operations_check_their_arguments() {
     assert_eq!(win(&t, op::PLACEMENT, &[no_window, info, 1]), (0, 87));
     assert_eq!(win(&t, op::PLACEMENT, &[0x1_0010, info, 0]), (1, 0));
     assert_eq!(t.mem.read_u32(info).unwrap(), 44);
+}
+/// The geometry answers that write fewer slots than the record (D694's
+/// shorter answers) and the monitor list (D706) write their bytes and
+/// nothing else (D688 rules 10 and 13: written before they became
+/// structs): ADJUST four slots, MONITORS 24 bytes an entry, SHOW_PLAN six
+/// slots (slot 6, user32's MINMAXINFO address, only read), POS_DEFAULT,
+/// CREATE_GEOMETRY step 2 and DPI_CHANGE their slots after a zero one, and
+/// CREATE_GEOMETRY step 0 reads its two addresses.
+#[test]
+fn geometry_answers_write_their_slots_and_nothing_else() {
+    use nt_layer::windows::ShowState;
+    let t = T::new("window-geometry-answers");
+    let rec = t.page + 0x3000;
+    let mm = t.page + 0x3100;
+    let rect = t.page + 0x3200;
+    let wpos = t.page + 0x3300;
+    let fill = || t.mem.write(rec, &[0xAA; 64]).unwrap();
+    let slots = || record(&t, rec);
+    let untouched = |from: usize| {
+        let b = t.mem.read_vec(rec, 64).unwrap();
+        assert!(b[from..].iter().all(|&x| x == 0xAA), "nothing written from byte {from}");
+    };
+    let lo_hi = |lo: i32, hi: i32| u64::from((lo as u32 & 0xFFFF) | ((hi as u32 & 0xFFFF) << 16));
+    // ADJUST: the four frame thicknesses, sign-extended.
+    fill();
+    assert_eq!(win(&t, op::ADJUST, &[rec, 0x00CF_0000, 0, 0, 96, 1]), (1, 0));
+    assert_eq!(slots()[..4], [8, 31, 8, 8]);
+    untouched(32);
+    // MONITORS: the handle, then the RECT; none with no capacity.
+    fill();
+    assert_eq!(win(&t, op::MONITORS, &[rec, 0, 0]), (1, 0));
+    untouched(0);
+    assert_eq!(win(&t, op::MONITORS, &[rec, 1, 0]), (1, 0));
+    let monitor = slots()[0];
+    assert_eq!(monitor & !0xFFFF, 0x1_0000);
+    assert_eq!(t.mem.read_vec(rec + 8, 16).unwrap(), display::Rect::new(0, 0, 1920, 1080).to_bytes());
+    untouched(24);
+    // A window of this thread, 100 x 200 at (10, 20), its client at
+    // (4, 30) to (96, 190).
+    let h = live_window(&t, "geometry-answers");
+    {
+        let mut ui = lock(&t.rt.windows);
+        let w = ui.windows.get_mut(h).unwrap();
+        w.geo.rect = display::Rect::new(10, 20, 110, 220);
+        w.geo.normal = w.geo.rect;
+        w.geo.client = display::Rect::new(4, 30, 96, 190);
+        w.geo.need_size = false;
+    }
+    let (mv, sz) = (lo_hi(14, 50), lo_hi(92, 160));
+    // POS_DEFAULT: a zero slot, WM_MOVE's lParam, WM_SIZE's wParam and
+    // lParam.
+    t.mem.write(wpos, &[0; 40]).unwrap();
+    fill();
+    assert_eq!(win(&t, op::POS_DEFAULT, &[h, wpos, rec]), (64 | 128, 0));
+    assert_eq!(slots()[..4], [0, mv, 0, sz]);
+    untouched(32);
+    // CREATE_GEOMETRY step 0 reads the RECT and MINMAXINFO addresses and
+    // writes the window rectangle into the RECT; step 2 writes four slots,
+    // all zero while the window still needs WM_SIZE.
+    t.mem.write(rec, &[0xAA; 64]).unwrap();
+    t.mem.write(rec, &rect.to_le_bytes()).unwrap();
+    t.mem.write(rec + 8, &0u64.to_le_bytes()).unwrap();
+    assert_eq!(win(&t, op::CREATE_GEOMETRY, &[h, 0, rec]), (1, 0));
+    assert_eq!(slots()[..2], [rect, 0]);
+    untouched(16);
+    assert_eq!(t.mem.read_vec(rect, 16).unwrap(), display::Rect::new(10, 20, 110, 220).to_bytes());
+    fill();
+    assert_eq!(win(&t, op::CREATE_GEOMETRY, &[h, 2, rec]), (64 | 128 | 512, 0));
+    assert_eq!(slots()[..4], [0, mv, 0, sz]);
+    untouched(32);
+    lock(&t.rt.windows).windows.get_mut(h).unwrap().geo.need_size = true;
+    fill();
+    assert_eq!(win(&t, op::CREATE_GEOMETRY, &[h, 2, rec]), (0, 0));
+    assert_eq!(slots()[..4], [0, 0, 0, 0]);
+    untouched(32);
+    // SHOW_PLAN: six slots; slot 6 is read, never written. SW_SHOW of a
+    // hidden window: WM_SHOWWINDOW(TRUE), then SetWindowPos(SWP_SHOWWINDOW
+    // | SWP_NOMOVE | SWP_NOSIZE).
+    let show_with = |minmax: u64| {
+        fill();
+        t.mem.write(rec + 48, &minmax.to_le_bytes()).unwrap();
+    };
+    show_with(0);
+    assert_eq!(win(&t, op::SHOW_PLAN, &[h, 5, rec, 0]), (0, 0));
+    assert_eq!(slots()[..7], [16 | 2 | 1, 0, 0, 0, 0, 0x43, 0]);
+    untouched(56);
+    // SW_MAXIMIZE asks for WM_GETMINMAXINFO first, then takes its answer
+    // from slot 6.
+    show_with(0);
+    assert_eq!(win(&t, op::SHOW_PLAN, &[h, 3, rec, 0]), (0, 0));
+    assert_eq!(slots()[..7], [8, 0, 0, 0, 0, 0, 0]);
+    untouched(56);
+    assert_eq!(win(&t, op::POS_MINMAX, &[h, mm]), (1, 0));
+    show_with(mm);
+    assert_eq!(win(&t, op::SHOW_PLAN, &[h, 3, rec, 0]), (0, 0));
+    let s = slots();
+    assert_eq!((s[0], s[5], s[6]), (16 | 2 | 1, 0x8060, mm));
+    assert!(s[3] as i64 > 0 && s[4] as i64 > 0, "the maximized size: {s:?}");
+    untouched(56);
+    assert_eq!(lock(&t.rt.windows).windows.get(h).unwrap().geo.state, ShowState::Normal);
+    // DPI_CHANGE: the window's monitor went from 192 to 96 DPI: the
+    // suggested rectangle keeps its top-left and halves its size; a zero
+    // slot, the new DPI, not per-monitor v2.
+    {
+        let mut ui = lock(&t.rt.windows);
+        let w = ui.windows.get_mut(h).unwrap();
+        w.geo.monitor = monitor;
+        w.geo.monitor_dpi = 192;
+    }
+    fill();
+    assert_eq!(win(&t, op::DPI_CHANGE, &[h, rect, rec]), (1, 0));
+    assert_eq!(slots()[..3], [0, 96, 0]);
+    untouched(24);
+    assert_eq!(t.mem.read_vec(rect, 16).unwrap(), display::Rect::new(10, 20, 60, 120).to_bytes());
 }
 /// M9 Task 04 follow-up's operations (D344) on bad windows, the desktop
 /// window and bad pointers: Windows' errors, IsWindow's untouched error.
@@ -649,11 +878,13 @@ fn task_27_input_context_operations() {
     assert_eq!(win(&t, op::IMM, &[im::LOCK, c, block]), (block, 0));
     assert_eq!(win(&t, op::IMM, &[im::LOCK, c, buf]), (block, 0), "the first lock's block");
     assert_eq!(win(&t, op::IMM, &[im::LOCK_COUNT, c]), (2, 0));
-    let d = |at: u64| t.mem.read_u32(block + at).unwrap();
-    assert_eq!((d(8), d(28), d(32), d(36), d(156), d(336)), (0, 1, 8, 16, u32::MAX, 0xA));
+    let d = || t.mem.read_pod(GuestPtr::<InputContext>::new(block)).unwrap();
+    let ic = d();
+    let words = (ic.open, ic.conversion, ic.sentence, ic.font.height, ic.cand_form[0].index, ic.init);
+    assert_eq!(words, (0, 1, 8, 16, u32::MAX, 0xA));
     // A change while locked is written into the block (D417).
     assert_eq!(win(&t, op::IMM, &[im::SET_CONVERSION, c, 9, 8]), (1 | 1 << 6, 0), "r2 imm-conv-set-trace");
-    assert_eq!(d(28), 9);
+    assert_eq!(d().conversion, 9);
     assert_eq!(win(&t, op::IMM, &[im::UNLOCK, c]), (1, 0));
     assert_eq!(win(&t, op::IMM, &[im::UNLOCK, c]), (block, 0), "the block to free");
     assert_eq!(win(&t, op::IMM, &[im::UNLOCK, c]), (0, 0), "not locked");
@@ -661,8 +892,9 @@ fn task_27_input_context_operations() {
     assert_eq!(win(&t, op::IMM, &[im::GET_COMP_FORM, c, buf]), (0, 0), "r2 imm-compwin-get-initial");
     t.mem.write(buf, &[0x34, 0x12, 0, 0, 10, 0, 0, 0, 20, 0, 0, 0]).unwrap();
     assert_eq!(win(&t, op::IMM, &[im::SET_COMP_FORM, c, buf]), (1 | 1 << 0xB, 0));
-    assert_eq!(win(&t, op::IMM, &[im::GET_COMP_FORM, c, buf + 0x100]), (1, 0));
-    assert_eq!(t.mem.read_u32(buf + 0x100).unwrap(), 0x1234, "r2 imm-compwin-after-bad-style");
+    let got = GuestPtr::<CompositionForm>::new(buf + 0x100);
+    assert_eq!(win(&t, op::IMM, &[im::GET_COMP_FORM, c, got.addr()]), (1, 0));
+    assert_eq!(t.mem.read_pod(field!(got, CompositionForm.style)).unwrap(), 0x1234, "r2 imm-compwin-after-bad-style");
     t.mem.write(buf, &[4, 0, 0, 0]).unwrap();
     assert_eq!(win(&t, op::IMM, &[im::SET_CAND_FORM, c, buf]), (0, 0), "r2 imm-candwin-set-4");
     assert_eq!(win(&t, op::IMM, &[im::GET_CAND_FORM, c, 4, buf]), (1, 0), "r2 imm-candwin-get-4");
@@ -704,6 +936,61 @@ fn task_27_input_context_operations() {
     assert_eq!(win(&t, op::IMM, &[99]), (0, 87));
 }
 
+/// The caret's drawing record and CreateDIBSection's prepare answer write
+/// their bytes and nothing else (D706; D688 rules 10 and 13, written before
+/// they became structs): CARET_INVERT five slots, the window then the
+/// rectangle sign-extended (a zero width as 1), whether or not the caret
+/// flips; GDI_DIB_PREPARE two slots on success and only the flags slot on a
+/// refusal.
+#[test]
+fn caret_and_dib_prepare_records_write_their_bytes() {
+    use nt_types::window::cursor as cu;
+    let t = T::new("window-small-records");
+    let rec = t.page + 0x3000;
+    let info = t.page + 0x3100;
+    let fill = || t.mem.write(rec, &[0xAA; 64]).unwrap();
+    let untouched = |from: usize| {
+        let b = t.mem.read_vec(rec, 64).unwrap();
+        assert!(b[from..].iter().all(|&x| x == 0xAA), "nothing written from byte {from}");
+    };
+    let h = live_window(&t, "caret-records");
+    assert_eq!(win(&t, op::CURSOR, &[cu::CARET_CREATE, h, 0, 0, 10]), (1, 0));
+    assert_eq!(win(&t, op::CURSOR, &[cu::CARET_SET_POS, (-3i64) as u64, 7]), (1, 0));
+    assert_eq!(win(&t, op::CURSOR, &[cu::CARET_SHOW, h, 1]), (1, 0));
+    let caret = [h, (-3i64) as u64, 7, 1, 10];
+    // Drawn: it flips.
+    fill();
+    assert_eq!(win(&t, op::CURSOR, &[cu::CARET_INVERT, 2, 0, rec]), (1, 0));
+    assert_eq!(record(&t, rec)[..5], caret);
+    untouched(40);
+    // Drawn already: no flip, the same record.
+    fill();
+    assert_eq!(win(&t, op::CURSOR, &[cu::CARET_INVERT, 2, 0, rec]), (0, 0));
+    assert_eq!(record(&t, rec)[..5], caret);
+    untouched(40);
+    // A 4 x 2 32-bpp BITMAPINFOHEADER: 32 bytes of bits, no flags.
+    let mut header = [0u8; 40];
+    header[0..4].copy_from_slice(&40u32.to_le_bytes());
+    header[4..8].copy_from_slice(&4i32.to_le_bytes());
+    header[8..12].copy_from_slice(&2i32.to_le_bytes());
+    header[12..14].copy_from_slice(&1u16.to_le_bytes());
+    header[14..16].copy_from_slice(&32u16.to_le_bytes());
+    t.mem.write(info, &header).unwrap();
+    fill();
+    assert_eq!(win(&t, op::GDI_DIB_PREPARE, &[0, info, 0, rec]), (1, 0));
+    assert_eq!(record(&t, rec)[..2], [32, 0]);
+    untouched(16);
+    // BI_JPEG: refused, *ppvBits left alone (flags bit 0), written alone.
+    header[14..16].copy_from_slice(&0u16.to_le_bytes());
+    header[16..20].copy_from_slice(&4u32.to_le_bytes());
+    t.mem.write(info, &header).unwrap();
+    fill();
+    assert_eq!(win(&t, op::GDI_DIB_PREPARE, &[0, info, 0, rec]), (0, 87));
+    assert_eq!(t.mem.read_vec(rec, 8).unwrap(), [0xAA; 8]);
+    assert_eq!(record(&t, rec)[1], 1);
+    untouched(16);
+}
+
 /// Operation 106's TAKE and END (D418): a composition SDL gave, taken in
 /// order with its strings, and ImmNotifyIME's end of a running one.
 #[test]
@@ -721,9 +1008,9 @@ fn task_27_composition_operations() {
     let (c, _) = win(&t, op::IMM, &[im::GET_CONTEXT, a]);
     let mut got = Vec::new();
     while win(&t, op::IMM, &[im::TAKE, rec]) == (1, 0) {
-        let r = |k: u64| t.mem.read_u64(rec + 8 * k).unwrap();
-        got.push((r(1), r(2), r(3), r(4)));
-        if r(2) == 0x10F {
+        let e = t.mem.read_pod(GuestPtr::<ImeEvent>::new(rec)).unwrap();
+        got.push((e.hwnd, e.message, e.wparam, e.lparam));
+        if e.message == 0x10F {
             // The strings are the context's once taken.
             assert_eq!(win(&t, op::IMM, &[im::GET_STRING, c, 0x8, 0, 0]), (4, 0));
             assert_eq!(win(&t, op::IMM, &[im::GET_STRING, c, 0x80, 0, 0]), (2, 0), "GCS_CURSORPOS");
@@ -766,8 +1053,7 @@ fn task_27_layout_and_character_operations() {
     }
     assert_eq!(win(&t, op::KEYBOARD, &[kb::LOAD, name, 0xFFFF_0000]), (0, 1004));
     assert_eq!(win(&t, op::KEYBOARD, &[kb::LAYOUT_LIST, 8, buf]), (3, 0));
-    let list: Vec<u64> = (0..3).map(|i| t.mem.read_u64(buf + 8 * i).unwrap()).collect();
-    assert_eq!(list, [us, usx, it]);
+    assert_eq!(t.mem.read_pod(GuestPtr::<[u64; 3]>::new(buf)).unwrap(), [us, usx, it]);
     // Activating Italian: the previous layout, the new name.
     assert_eq!(win(&t, op::KEYBOARD, &[kb::ACTIVATE, it, 0]), (us, 0));
     assert_eq!(win(&t, op::KEYBOARD, &[kb::ACTIVATE, 0x1234_5678, 0]), (0, 0));
@@ -804,12 +1090,11 @@ fn task_27_layout_and_character_operations() {
     // TranslateMessage: FALSE for a non-key message; a key message for no
     // window is ERROR_INVALID_WINDOW_HANDLE (r2 tm-non-key-*, tm-nowindow).
     let msg = t.page + 0x2000;
-    let mut m = [0u8; 48];
-    m[8..12].copy_from_slice(&0x400u32.to_le_bytes());
-    t.mem.write(msg, &m).unwrap();
+    let mut m = Msg { message: 0x400, ..Msg::default() };
+    t.mem.write_pod(GuestPtr::new(msg), &m).unwrap();
     assert_eq!(win(&t, op::TRANSLATE, &[msg]), (0, 0));
-    m[8..12].copy_from_slice(&0x100u32.to_le_bytes());
-    t.mem.write(msg, &m).unwrap();
+    m.message = 0x100;
+    t.mem.write_pod(GuestPtr::new(msg), &m).unwrap();
     assert_eq!(win(&t, op::TRANSLATE, &[msg]), (0, 1400));
     // With a window of this thread: Italian's dead-key-free è, then
     // US-International's dead quote and e (r2 tm-it-oem1, tm-usx-*).
@@ -837,21 +1122,16 @@ fn task_27_layout_and_character_operations() {
         ui.windows.get_mut(h).unwrap().phase = nt_layer::windows::Phase::Live;
         h
     };
-    m[..8].copy_from_slice(&hwnd.to_le_bytes());
+    m.hwnd = hwnd;
     let translate = |vk: u64, lp: u64| {
-        let mut m = m;
-        m[16..24].copy_from_slice(&vk.to_le_bytes());
-        m[24..32].copy_from_slice(&lp.to_le_bytes());
-        t.mem.write(msg, &m).unwrap();
+        let m = Msg { w_param: vk, l_param: lp, ..m };
+        t.mem.write_pod(GuestPtr::new(msg), &m).unwrap();
         assert_eq!(win(&t, op::TRANSLATE, &[msg]), (1, 0));
         let mut got = Vec::new();
         let rec = t.page + 0x2400;
         while win(&t, op::PEEK, &[msg, 0, 0x102, 0x107, 1, rec]).0 == 1 {
-            got.push((
-                t.mem.read_u32(msg + 8).unwrap(),
-                t.mem.read_u64(msg + 16).unwrap(),
-                t.mem.read_u64(msg + 24).unwrap(),
-            ));
+            let m = t.mem.read_pod(GuestPtr::<Msg>::new(msg)).unwrap();
+            got.push((m.message, m.w_param, m.l_param));
         }
         got
     };
@@ -885,22 +1165,15 @@ fn task_27_unknown_layout_characters() {
     }
     let msg = t.page + 0x2000;
     let translate = |message: u32, vk: u64, lp: u64| {
-        let mut m = [0u8; 48];
-        m[..8].copy_from_slice(&hwnd.to_le_bytes());
-        m[8..12].copy_from_slice(&message.to_le_bytes());
-        m[16..24].copy_from_slice(&vk.to_le_bytes());
-        m[24..32].copy_from_slice(&lp.to_le_bytes());
-        t.mem.write(msg, &m).unwrap();
+        let m = Msg { hwnd, message, w_param: vk, l_param: lp, ..Msg::default() };
+        t.mem.write_pod(GuestPtr::new(msg), &m).unwrap();
         assert_eq!(win(&t, op::TRANSLATE, &[msg]), (1, 0));
         let mut got = Vec::new();
         let rec = t.page + 0x2400;
         let out = t.page + 0x2800;
         while win(&t, op::PEEK, &[out, 0, 0x102, 0x107, 1, rec]).0 == 1 {
-            got.push((
-                t.mem.read_u32(out + 8).unwrap(),
-                t.mem.read_u64(out + 16).unwrap(),
-                t.mem.read_u64(out + 24).unwrap(),
-            ));
+            let m = t.mem.read_pod(GuestPtr::<Msg>::new(out)).unwrap();
+            got.push((m.message, m.w_param, m.l_param));
         }
         got
     };
@@ -949,6 +1222,246 @@ fn task_28_mouse_operation_checks_its_arguments() {
     assert_eq!(win(&t, op::MOUSE, &[ms::GET_CLIP, 0]), (0, 998));
     assert_eq!(win(&t, op::MOUSE, &[ms::GET_CLIP, out]), (1, 0));
 }
+/// MENUINFO and MENUBARINFO keep their SDK bytes and ranges (D688 rule
+/// 13: written before they became structs, at `winuser.h`'s literal
+/// offsets): SetMenuInfo reads the fields its mask names, GetMenuInfo
+/// writes only those and leaves the rest of the caller's 40 bytes as they
+/// were; GetMenuBarInfo writes all 48 bytes (cbSize, rcBar, hMenu, a NULL
+/// hwndMenu and no focus) and nothing past them.
+#[test]
+fn menu_info_and_bar_info_keep_their_sdk_bytes() {
+    use nt_layer::menus::mim;
+    use nt_types::window::menu as mn;
+    let t = T::new("window-menu-bytes");
+    let (info, out) = (t.page + 0x3000, t.page + 0x3100);
+    let u32_at = |b: &[u8], i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap());
+    let u64_at = |b: &[u8], i: usize| u64::from_le_bytes(b[i..i + 8].try_into().unwrap());
+    let (menu, _) = win(&t, op::MENU, &[mn::CREATE, 0]);
+    assert_ne!(menu, 0);
+    // SetMenuInfo: cbSize 40, every field.
+    let mut b = [0u8; 40];
+    b[..4].copy_from_slice(&40u32.to_le_bytes());
+    let all = mim::STYLE | mim::MAXHEIGHT | mim::BACKGROUND | mim::HELPID | mim::MENUDATA;
+    b[4..8].copy_from_slice(&all.to_le_bytes());
+    b[8..12].copy_from_slice(&0x0400_0000u32.to_le_bytes());
+    b[12..16].copy_from_slice(&77u32.to_le_bytes());
+    b[16..24].copy_from_slice(&0x1234u64.to_le_bytes());
+    b[24..28].copy_from_slice(&9u32.to_le_bytes());
+    b[32..40].copy_from_slice(&0xDEAD_BEEFu64.to_le_bytes());
+    t.mem.write(info, &b).unwrap();
+    assert_eq!(win(&t, op::MENU, &[mn::INFO_SET, menu, info]), (1, 0));
+    // GetMenuInfo with two fields asked: those two, the rest untouched.
+    let mut g = [0xAAu8; 48];
+    g[..4].copy_from_slice(&40u32.to_le_bytes());
+    g[4..8].copy_from_slice(&(mim::MAXHEIGHT | mim::MENUDATA).to_le_bytes());
+    t.mem.write(out, &g).unwrap();
+    assert_eq!(win(&t, op::MENU, &[mn::INFO_GET, menu, out]), (1, 0));
+    let r = t.mem.read_vec(out, 48).unwrap();
+    assert_eq!(u32_at(&r, 12), 77, "cyMax");
+    assert_eq!(u64_at(&r, 32), 0xDEAD_BEEF, "dwMenuData");
+    assert!(r[8..12].iter().chain(&r[16..32]).chain(&r[40..]).all(|&x| x == 0xAA), "only the asked fields");
+    // Every field.
+    g[4..8].copy_from_slice(&all.to_le_bytes());
+    t.mem.write(out, &g).unwrap();
+    assert_eq!(win(&t, op::MENU, &[mn::INFO_GET, menu, out]), (1, 0));
+    let r = t.mem.read_vec(out, 48).unwrap();
+    assert_eq!((u32_at(&r, 8), u32_at(&r, 12), u64_at(&r, 16)), (0x0400_0000, 77, 0x1234));
+    assert_eq!((u32_at(&r, 24), u64_at(&r, 32)), (9, 0xDEAD_BEEF));
+    assert!(r[28..32].iter().chain(&r[40..]).all(|&x| x == 0xAA), "the hole and past cbSize untouched");
+    // A cbSize other than 40.
+    t.mem.write(out, &39u32.to_le_bytes()).unwrap();
+    assert_eq!(win(&t, op::MENU, &[mn::INFO_GET, menu, out]), (0, 87));
+    assert_eq!(win(&t, op::MENU, &[mn::INFO_SET, menu, out]), (0, 87));
+    // GetMenuBarInfo of a window with a menu bar 20 pixels high.
+    let w = live_window(&t, "menu-bytes-w");
+    assert_eq!(win(&t, op::MENU, &[mn::SET_MENU, w, menu]), (1, 0));
+    {
+        let mut ui = lock(&t.rt.windows);
+        let g = &mut ui.windows.get_mut(w).unwrap().geo;
+        g.bar = 20;
+        g.client = display::Rect::new(0, 20, 100, 80);
+    }
+    let mut g = [0xAAu8; 56];
+    g[..4].copy_from_slice(&48u32.to_le_bytes());
+    t.mem.write(out, &g).unwrap();
+    assert_eq!(win(&t, op::MENU, &[mn::BAR_INFO, w, 0xFFFF_FFFD, 0, out]), (1, 0));
+    let r = t.mem.read_vec(out, 56).unwrap();
+    assert_eq!(u32_at(&r, 0), 48);
+    let bar: Vec<i32> = (0..4).map(|i| u32_at(&r, 4 + 4 * i) as i32).collect();
+    assert_eq!(bar[3] - bar[1], 19, "the band less its line");
+    assert_eq!(u64_at(&r, 24), menu, "hMenu");
+    assert!(r[20..24].iter().chain(&r[32..48]).all(|&x| x == 0), "the hole, hwndMenu and the focus bits");
+    assert!(r[48..].iter().all(|&x| x == 0xAA), "nothing past cbSize");
+    t.mem.write(out, &47u32.to_le_bytes()).unwrap();
+    assert_eq!(win(&t, op::MENU, &[mn::BAR_INFO, w, 0xFFFF_FFFD, 0, out]), (0, 87));
+}
+
+/// MENUITEMINFOW keeps its SDK bytes and ranges in both its forms (D688
+/// rule 13: written before it became a struct, at `winuser.h`'s literal
+/// offsets): cbSize 80, and 72 without hbmpItem (whose MIIM_BITMAP is
+/// ignored); any other size is ERROR_INVALID_PARAMETER. InsertMenuItemW
+/// and SetMenuItemInfoW read the fields the mask names; GetMenuItemInfoW
+/// writes only those, a string into dwTypeData (cch - 1 units and a NUL)
+/// with its length in cch, and leaves the rest of the caller's cbSize
+/// bytes, and everything past them, as they were.
+#[test]
+fn menu_item_info_keeps_its_sdk_bytes_in_both_forms() {
+    use nt_layer::menus::miim;
+    use nt_types::window::menu as mn;
+    let t = T::new("window-menu-item-bytes");
+    let (mii, text, out, got) = (t.page + 0x3000, t.page + 0x3100, t.page + 0x3200, t.page + 0x3300);
+    let u32_at = |b: &[u8], i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap());
+    let u64_at = |b: &[u8], i: usize| u64::from_le_bytes(b[i..i + 8].try_into().unwrap());
+    let (menu, _) = win(&t, op::MENU, &[mn::CREATE, 1]);
+    let (sub, _) = win(&t, op::MENU, &[mn::CREATE, 1]);
+    assert!(menu != 0 && sub != 0);
+    t.mem.write(text, &[b'A', 0, b'b', 0, 0, 0]).unwrap();
+    // The caller's record: cbSize, fMask, then (offset, bytes) pairs; the
+    // rest zero, and 16 bytes of 0x77 past cbSize.
+    let put = |size: u32, mask: u32, fields: &[(usize, &[u8])]| {
+        let mut b = vec![0u8; size as usize];
+        b[..4].copy_from_slice(&size.to_le_bytes());
+        b[4..8].copy_from_slice(&mask.to_le_bytes());
+        for (at, v) in fields {
+            b[*at..*at + v.len()].copy_from_slice(v);
+        }
+        b.extend_from_slice(&[0x77; 16]);
+        t.mem.write(mii, &b).unwrap();
+    };
+    // A GetMenuItemInfoW record of 0xAA but cbSize, fMask, dwTypeData and
+    // cch; the bytes after it.
+    let get = |size: u32, mask: u32, item: u64, buffer: u64, cch: u32| {
+        let mut b = vec![0xAAu8; 96];
+        b[..4].copy_from_slice(&size.to_le_bytes());
+        b[4..8].copy_from_slice(&mask.to_le_bytes());
+        b[56..64].copy_from_slice(&buffer.to_le_bytes());
+        b[64..68].copy_from_slice(&cch.to_le_bytes());
+        t.mem.write(out, &b).unwrap();
+        let r = win(&t, op::MENU, &[mn::GET_ITEM, menu, item, 1, out]);
+        (r, t.mem.read_vec(out, 96).unwrap())
+    };
+    // InsertMenuItemW, 80 bytes, every field: a checked string item with a
+    // submenu, checkmark bitmaps, data and hbmpItem.
+    let all80 = miim::FTYPE
+        | miim::STATE
+        | miim::ID
+        | miim::SUBMENU
+        | miim::CHECKMARKS
+        | miim::DATA
+        | miim::STRING
+        | miim::BITMAP;
+    put(
+        80,
+        all80,
+        &[
+            (12, &8u32.to_le_bytes()),
+            (16, &7u32.to_le_bytes()),
+            (24, &sub.to_le_bytes()),
+            (32, &0x11u64.to_le_bytes()),
+            (40, &0x22u64.to_le_bytes()),
+            (48, &0x33u64.to_le_bytes()),
+            (56, &text.to_le_bytes()),
+            (72, &0x44u64.to_le_bytes()),
+        ],
+    );
+    assert_eq!(win(&t, op::MENU, &[mn::INSERT, menu, 0, 1, mii]), (1, 0));
+    let (r, b) = get(80, all80, 0, got, 8);
+    assert_eq!(r, (1, 0));
+    assert_eq!((u32_at(&b, 0), u32_at(&b, 4)), (80, all80), "cbSize and fMask stay");
+    assert_eq!((u32_at(&b, 8), u32_at(&b, 12), u32_at(&b, 16)), (0, 8, 7), "fType, fState, wID");
+    assert_eq!(u64_at(&b, 24), sub, "hSubMenu");
+    assert_eq!((u64_at(&b, 32), u64_at(&b, 40), u64_at(&b, 48)), (0x11, 0x22, 0x33));
+    assert_eq!((u64_at(&b, 56), u32_at(&b, 64)), (got, 2), "dwTypeData stays, cch the length");
+    assert_eq!(u64_at(&b, 72), 0x44, "hbmpItem");
+    assert!(b[20..24].iter().chain(&b[68..72]).chain(&b[80..]).all(|&x| x == 0xAA), "holes and past cbSize");
+    assert_eq!(t.mem.read_vec(got, 6).unwrap(), [b'A', 0, b'b', 0, 0, 0]);
+    // A short buffer: cch - 1 units and a NUL, cch what was copied.
+    t.mem.write(got, &[0xAA; 6]).unwrap();
+    let (_, b) = get(80, miim::STRING, 0, got, 2);
+    assert_eq!(u32_at(&b, 64), 1);
+    assert_eq!(t.mem.read_vec(got, 6).unwrap(), [b'A', 0, 0, 0, 0xAA, 0xAA]);
+    // No buffer: cch the length, nothing else.
+    let (_, b) = get(80, miim::STRING, 0, 0, 0);
+    assert_eq!((u64_at(&b, 56), u32_at(&b, 64)), (0, 2));
+    assert!(b[8..56].iter().chain(&b[68..]).all(|&x| x == 0xAA), "only cch");
+    // Only the fields asked.
+    let (_, b) = get(80, miim::ID | miim::DATA, 0, got, 8);
+    assert_eq!((u32_at(&b, 16), u64_at(&b, 48)), (7, 0x33));
+    assert!(b[8..16].iter().chain(&b[20..48]).chain(&b[68..]).all(|&x| x == 0xAA), "only wID and dwItemData");
+    assert_eq!((u64_at(&b, 56), u32_at(&b, 64)), (got, 8), "dwTypeData and cch as they were");
+    // InsertMenuItemW, 72 bytes: MIIM_BITMAP ignored, the 0x77 past it not
+    // read as hbmpItem.
+    let some72 = miim::ID | miim::DATA | miim::STRING | miim::BITMAP;
+    put(72, some72, &[(16, &9u32.to_le_bytes()), (48, &0x99u64.to_le_bytes()), (56, &text.to_le_bytes())]);
+    assert_eq!(win(&t, op::MENU, &[mn::INSERT, menu, 1, 1, mii]), (1, 0));
+    let (_, b) = get(80, miim::BITMAP | miim::ID, 1, 0, 0);
+    assert_eq!((u32_at(&b, 16), u64_at(&b, 72)), (9, 0), "no hbmpItem from a 72-byte record");
+    // GetMenuItemInfoW, 72 bytes: hbmpItem's bytes and past them untouched.
+    let (r, b) = get(72, some72, 1, got, 8);
+    assert_eq!(r, (1, 0));
+    assert_eq!((u32_at(&b, 16), u64_at(&b, 48), u32_at(&b, 64)), (9, 0x99, 2));
+    assert!(b[72..].iter().all(|&x| x == 0xAA), "nothing past a 72-byte cbSize");
+    // SetMenuItemInfoW in both forms.
+    put(72, miim::ID, &[(16, &10u32.to_le_bytes())]);
+    assert_eq!(win(&t, op::MENU, &[mn::SET_ITEM, menu, 1, 1, mii, 0]), (1, 0));
+    put(80, miim::BITMAP, &[(72, &0x55u64.to_le_bytes())]);
+    assert_eq!(win(&t, op::MENU, &[mn::SET_ITEM, menu, 0, 1, mii, 0]), (1, 0));
+    assert_eq!(u32_at(&get(80, miim::ID, 1, 0, 0).1, 16), 10);
+    assert_eq!(u64_at(&get(80, miim::BITMAP, 0, 0, 0).1, 72), 0x55);
+    // Any other cbSize.
+    put(76, miim::ID, &[]);
+    assert_eq!(win(&t, op::MENU, &[mn::INSERT, menu, 0, 1, mii]), (0, 87));
+    assert_eq!(win(&t, op::MENU, &[mn::SET_ITEM, menu, 0, 1, mii, 0]), (0, 87));
+    assert_eq!(get(76, miim::ID, 0, 0, 0).0, (0, 87));
+}
+
+/// ICONINFO keeps its SDK bytes (D688 rule 13: written before it became a
+/// struct, at `winuser.h`'s literal offsets): CreateIconIndirect reads
+/// `fIcon` 0, the hot spot at 4 and 8, `hbmMask` 16 and `hbmColor` 24;
+/// GetIconInfo writes all 32 bytes (the hole at 12 zero, new bitmaps) and
+/// nothing past them. A NULL mask is 0 with no error, a mask that is not
+/// monochrome ERROR_NOT_SUPPORTED.
+#[test]
+fn icon_info_keeps_its_sdk_bytes() {
+    use nt_types::window::cursor as cu;
+    let t = T::new("window-icon-info-bytes");
+    let (info, out) = (t.page + 0x3000, t.page + 0x3100);
+    let u32_at = |b: &[u8], i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap());
+    let u64_at = |b: &[u8], i: usize| u64::from_le_bytes(b[i..i + 8].try_into().unwrap());
+    let (mask, e) = win(&t, op::GDI_CREATE_BITMAP, &[16, 16, 1, 1, 0]);
+    assert!(mask != 0 && e == 0);
+    let (color, e) = win(&t, op::GDI_CREATE_BITMAP, &[16, 16, 1, 32, 0]);
+    assert!(color != 0 && e == 0);
+    let write = |icon: u32, hx: u32, hy: u32, mask: u64, color: u64| {
+        let mut b = [0x77u8; 40];
+        b[0..4].copy_from_slice(&icon.to_le_bytes());
+        b[4..8].copy_from_slice(&hx.to_le_bytes());
+        b[8..12].copy_from_slice(&hy.to_le_bytes());
+        b[16..24].copy_from_slice(&mask.to_le_bytes());
+        b[24..32].copy_from_slice(&color.to_le_bytes());
+        t.mem.write(info, &b).unwrap();
+    };
+    // A cursor (fIcon FALSE) with its hot spot, then an icon.
+    for (icon, hx, hy) in [(0u32, 3u32, 5u32), (1, 8, 8)] {
+        write(icon, hx, hy, mask, color);
+        let (h, e) = win(&t, op::CURSOR, &[cu::INDIRECT, info]);
+        assert!(h != 0 && e == 0, "{icon}");
+        t.mem.write(out, &[0xAA; 40]).unwrap();
+        assert_eq!(win(&t, op::CURSOR, &[cu::INFO, h, out]), (1, 0));
+        let b = t.mem.read_vec(out, 40).unwrap();
+        assert_eq!((u32_at(&b, 0), u32_at(&b, 4), u32_at(&b, 8)), (icon, hx, hy));
+        assert_eq!(u32_at(&b, 12), 0, "the hole");
+        assert!(u64_at(&b, 16) != 0 && u64_at(&b, 16) != mask, "a new mask bitmap");
+        assert!(u64_at(&b, 24) != 0 && u64_at(&b, 24) != color, "a new colour bitmap");
+        assert!(b[32..].iter().all(|&x| x == 0xAA), "nothing past the structure");
+    }
+    write(1, 0, 0, 0, color);
+    assert_eq!(win(&t, op::CURSOR, &[cu::INDIRECT, info]), (0, 0), "no mask");
+    write(1, 0, 0, color, 0);
+    assert_eq!(win(&t, op::CURSOR, &[cu::INDIRECT, info]), (0, 50), "a colour mask");
+    assert_eq!(win(&t, op::CURSOR, &[cu::INDIRECT, 0x7000_0000]), (0, 998));
+}
+
 /// D446's operations: MOUSE REPLAY, and MENU's hit tests POPUP_ITEM_AT,
 /// BAR_ITEM_AT and ITEM_RECT, with bad windows, menus, items and buffers.
 #[test]
@@ -982,9 +1495,9 @@ fn task_28_menu_hit_tests_and_replay_check_their_arguments() {
     assert_eq!(win(&t, op::MENU, &[mn::ITEM_RECT, w, menu, 0, 0x7000_0000]), (0, 998));
     // The item's rectangle, and the item at its centre.
     assert_eq!(win(&t, op::MENU, &[mn::ITEM_RECT, w, menu, 0, out]), (1, 0));
-    let r = |i: u64| t.mem.read_u32(out + 4 * i).unwrap() as i32;
-    let (cx, cy) = ((r(0) + r(2)) / 2, (r(1) + r(3)) / 2);
-    assert!(r(2) > r(0) && r(3) > r(1));
+    let r = t.mem.read_pod(GuestPtr::<Rect>::new(out)).unwrap();
+    let (cx, cy) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+    assert!(r.right > r.left && r.bottom > r.top);
     assert_eq!(win(&t, op::MENU, &[mn::POPUP_ITEM_AT, w, menu, cx as i64 as u64, cy as i64 as u64]), (0, 0));
     // BAR_ITEM_AT: a bad window; a window with no menu bar.
     assert_eq!(win(&t, op::MENU, &[mn::BAR_ITEM_AT, 0x1234_5678, 0, 0]).1, 1400);
@@ -1014,10 +1527,9 @@ fn task_28_raw_input_operations_follow_run_r1() {
     set(&t, 32);
     assert_eq!(win(&t, op::MOUSE, &[ms::RAW_DEVICES, buf, cnt, 16]), (2, 0));
     assert_eq!(n(&t), 32);
-    assert_eq!(t.mem.read_u64(buf).unwrap(), MOUSE_DEVICE);
-    assert_eq!(t.mem.read_u32(buf + 8).unwrap(), 0);
-    assert_eq!(t.mem.read_u64(buf + 16).unwrap(), KEYBOARD_DEVICE);
-    assert_eq!(t.mem.read_u32(buf + 24).unwrap(), 1);
+    let list = |i: usize| t.mem.read_pod(GuestPtr::<RawInputDeviceList>::new(buf).add(i)).unwrap();
+    assert_eq!((list(0).device, list(0).ty), (MOUSE_DEVICE, 0));
+    assert_eq!((list(1).device, list(1).ty), (KEYBOARD_DEVICE, 1));
     // GetRawInputDeviceInfo: the name in characters (twice that for A).
     let info = |t: &T, dev: u64, cmd: u32, data: u64, ansi: u64| {
         win(t, op::MOUSE, &[ms::RAW_DEVICE_INFO, dev, u64::from(cmd), data, cnt, ansi])
@@ -1036,7 +1548,8 @@ fn task_28_raw_input_operations_follow_run_r1() {
     assert_eq!(t.mem.read_vec(buf, 8).unwrap(), [b'\\', 0, b'\\', 0, b'?', 0, b'\\', 0]);
     set(&t, 32);
     assert_eq!(info(&t, KEYBOARD_DEVICE, RIDI_DEVICEINFO, buf, 0), (32, 0));
-    assert_eq!(t.mem.read_u32(buf + 8).unwrap(), 81);
+    let device = t.mem.read_pod(field!(GuestPtr::<RidDeviceInfo>::new(buf), RidDeviceInfo.device)).unwrap();
+    assert_eq!(RidDeviceInfoKeyboard::read_from(&device).unwrap().ty, 81);
     set(&t, 4);
     assert_eq!(info(&t, KEYBOARD_DEVICE, RIDI_DEVICEINFO, buf, 0), (0, 122));
     assert_eq!(n(&t), 32);
@@ -1046,22 +1559,18 @@ fn task_28_raw_input_operations_follow_run_r1() {
     assert_eq!(info(&t, 0x1234, RIDI_DEVICENAME, 0, 0), (0, 6));
     assert_eq!(info(&t, 0, RIDI_DEVICENAME, 0, 0), (0, 6));
     // RegisterRawInputDevices and GetRegisteredRawInputDevices.
-    let entry = |t: &T, at: u64, page: u16, usage: u16, flags: u32, hwnd: u64| {
-        let mut b = [0u8; 16];
-        b[0..2].copy_from_slice(&page.to_le_bytes());
-        b[2..4].copy_from_slice(&usage.to_le_bytes());
-        b[4..8].copy_from_slice(&flags.to_le_bytes());
-        b[8..16].copy_from_slice(&hwnd.to_le_bytes());
-        t.mem.write(at, &b).unwrap();
+    let entry = |t: &T, i: usize, usage_page: u16, usage: u16, flags: u32, hwnd_target: u64| {
+        let d = RawInputDevice { usage_page, usage, flags, hwnd_target };
+        t.mem.write_pod(GuestPtr::<RawInputDevice>::new(buf).add(i), &d).unwrap();
     };
-    entry(&t, buf, 1, 2, 0, a);
+    entry(&t, 0, 1, 2, 0, a);
     assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTER, buf, 1, 15]), (0, 87));
     assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTER, 0, 1, 16]), (0, 87));
     assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTER, buf, 0, 16]), (0, 87));
     assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTER, buf, 1, 16]), (1, 0));
-    entry(&t, buf + 16, 1, 6, 1, a);
+    entry(&t, 1, 1, 6, 1, a);
     assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTER, buf, 2, 16]), (0, 87), "reg-two-one-bad");
-    entry(&t, buf, 1, 2, 2, 0);
+    entry(&t, 0, 1, 2, 2, 0);
     assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTER, buf, 1, 16]), (0, 1004));
     set(&t, 0);
     assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTERED, 0, cnt, 16]), (0, 0));
@@ -1071,8 +1580,8 @@ fn task_28_raw_input_operations_follow_run_r1() {
     assert_eq!(n(&t), 1);
     set(&t, 16);
     assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTERED, buf, cnt, 16]), (1, 0));
-    assert_eq!(t.mem.read_u32(buf).unwrap(), 0x0002_0001);
-    assert_eq!(t.mem.read_u64(buf + 8).unwrap(), a);
+    let d = t.mem.read_pod(GuestPtr::<RawInputDevice>::new(buf)).unwrap();
+    assert_eq!((d.usage_page, d.usage, d.hwnd_target), (1, 2, a));
     assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTERED, buf, cnt, 8]), (0, 87));
     // GetRawInputData and GetRawInputBuffer without input.
     let data = |t: &T, h: u64, header: u64| win(t, op::MOUSE, &[ms::RAW_DATA, h, 0x1000_0003, 0, cnt, header]);
@@ -1105,6 +1614,12 @@ fn task_28_raw_input_operations_follow_run_r1() {
         let r = Record { device: KEYBOARD_DEVICE, wparam: 0, data };
         lock(&t.rt.windows).queues.raw_input(tid, Message { hwnd: a, ..Message::default() }, r, 0).unwrap();
     }
+    // A record in the buffer: its RAWINPUTHEADER, its data after it; the
+    // next block at the next 8-byte boundary (NEXTRAWINPUTBLOCK).
+    let header = |at: u64| t.mem.read_pod(GuestPtr::<RawInputHeader>::new(at)).unwrap();
+    let data_at = |at: u64| GuestPtr::<RawInputHeader>::new(at).add(1);
+    let mouse = |at: u64| t.mem.read_pod(data_at(at).cast::<RawMouse>()).unwrap();
+    let next = |at: u64| (at + u64::from(header(at).size)).next_multiple_of(8);
     // rib-query, rib-small: the first record's size.
     set(&t, 0);
     assert_eq!(win(&t, op::MOUSE, &[ms::RAW_BUFFER, 0, cnt, 24]), (0, 0));
@@ -1116,14 +1631,16 @@ fn task_28_raw_input_operations_follow_run_r1() {
     set(&t, 100);
     assert_eq!(win(&t, op::MOUSE, &[ms::RAW_BUFFER, buf, cnt, 24]), (2, 0));
     assert_eq!(n(&t), 100, "rib-read-size: the size stays");
-    assert_eq!((t.mem.read_u32(buf + 4).unwrap(), t.mem.read_u32(buf + 36).unwrap()), (48, 1));
-    assert_eq!((t.mem.read_u32(buf + 48 + 4).unwrap(), t.mem.read_u32(buf + 48 + 36).unwrap()), (48, 2));
+    assert_eq!((header(buf).size, mouse(buf).last_x), (48, 1));
+    assert_eq!(next(buf), buf + 48);
+    assert_eq!((header(next(buf)).size, mouse(next(buf)).last_x), (48, 2));
     // rib-entry-*: each block at the next 8-byte boundary, the key's 40.
     set(&t, 1024);
     assert_eq!(win(&t, op::MOUSE, &[ms::RAW_BUFFER, buf, cnt, 24]), (2, 0));
-    assert_eq!(t.mem.read_u32(buf + 36).unwrap(), 3);
-    assert_eq!((t.mem.read_u32(buf + 48).unwrap(), t.mem.read_u32(buf + 52).unwrap()), (1, 40));
-    assert_eq!(t.mem.read_u32(buf + 48 + 24).unwrap() & 0xFFFF, 0x1E);
+    assert_eq!(mouse(buf).last_x, 3);
+    let key = next(buf);
+    assert_eq!((header(key).ty, header(key).size), (1, 40));
+    assert_eq!(t.mem.read_pod(data_at(key).cast::<RawKeyboard>()).unwrap().make_code, 0x1E);
     // rib-left-wm-input 0: their WM_INPUT messages went.
     let mut ui = lock(&t.rt.windows);
     let any = Filter::default();
@@ -1140,7 +1657,7 @@ fn task_28_raw_input_operations_follow_run_r1() {
     };
     assert_eq!((m.message, m.lparam), (0xFF, h));
     assert_eq!(read(&t, 0x1000_0003, buf), (48, 0));
-    assert_eq!(t.mem.read_u32(buf + 36).unwrap(), 7);
+    assert_eq!(mouse(buf).last_x, 7);
     assert_eq!(read(&t, 0x1000_0005, buf), (24, 0));
     assert_eq!(read(&t, 0x12345, buf), (0, 87));
     set(&t, 0);
@@ -1173,11 +1690,11 @@ fn hook_operations_keep_chains_and_frames() {
     assert_eq!(e, 0);
     // The thread's hook first, with a frame; then the global one.
     assert_eq!(win(&t, op::HOOK, &[sel::BEGIN, 3, rec]), (1, 0));
-    let r = record(&t, rec);
-    assert_eq!((r[0], r[1], r[4], r[5], r[6]), (0x3000, local, 0, 3, 1));
+    let r: HookStep = t.mem.read_pod(GuestPtr::new(rec)).unwrap();
+    assert_eq!((r.proc, r.hook, r.global, r.id, r.pushed), (0x3000, local, 0, 3, 1));
     assert_eq!(win(&t, op::HOOK, &[sel::NEXT, rec]), (1, 0));
-    let r = record(&t, rec);
-    assert_eq!((r[0], r[1], r[4]), (0x2000, global, 1));
+    let r: HookStep = t.mem.read_pod(GuestPtr::new(rec)).unwrap();
+    assert_eq!((r.proc, r.hook, r.global), (0x2000, global, 1));
     assert_eq!(win(&t, op::HOOK, &[sel::NEXT, rec]), (0, 0));
     assert_eq!(win(&t, op::HOOK, &[sel::END]), (0, 0));
     assert_eq!(win(&t, op::HOOK, &[sel::END]), (0, 0));
@@ -1191,8 +1708,11 @@ fn hook_operations_keep_chains_and_frames() {
     let block = t.page + 0x3100;
     assert_eq!(win(&t, op::QUEUE, &[]).1, 0);
     assert_eq!(win(&t, op::HOOK, &[sel::FORWARD, u64::from(tid), block, rec]), (1, 0));
-    let r = record(&t, rec);
-    assert_eq!((r[0], r[2]), (nt_types::window::record::PENDING, u64::from(nt_types::window::private::HOOK_FORWARD)));
+    let r = message_record(&t, rec);
+    assert_eq!(
+        (r.kind, r.message),
+        (nt_types::window::record::PENDING, u64::from(nt_types::window::private::HOOK_FORWARD))
+    );
     assert_eq!(win(&t, op::HOOK, &[sel::FORWARD, 0x7fff_fff0, block, rec]), (0, 1444));
     assert_eq!(win(&t, op::HOOK, &[99]), (0, 87));
 }

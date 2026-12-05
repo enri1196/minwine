@@ -1,0 +1,9 @@
+# D157 (self-checking): ucrtbase's _dpoly, _ldpoly and _fdpoly and their
+# _o_ twins take the coefficients in ascending order (Microsoft's
+# floating-point primitives page and its example). Only exact answers are
+# checked; the large degrees evaluate in the heap workspace, past the 1920
+# words the stack one holds. No native run: the order is the documented
+# contract.
+exe = math_polynomial.exe
+since = M8
+oracle = no

@@ -1,6 +1,6 @@
 // level: kernel32-only
 // cflags: -ffreestanding -fno-builtin
-// D697 measurement: frame pacing with a waitable timer while the io_uring
+// D716 measurement: frame pacing with a waitable timer while the io_uring
 // reactor carries I/O. One synchronization timer set 1 ms out and waited
 // for, 500 times, as bench_timer_1ms.c does. Meanwhile a reader thread keeps
 // one overlapped 512-byte read in flight on the server end of a byte-type

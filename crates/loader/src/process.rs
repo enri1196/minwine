@@ -3,14 +3,18 @@
 //! `KUSER_SHARED_DATA`.
 //!
 //! Everything here is a pure function from values to bytes, laid out with
-//! `nt_types::layout`. The runtime allocates guest memory through the VA
+//! `nt_types::abi`'s structs. The runtime allocates guest memory through the VA
 //! manager, asks for the bytes for that address and writes them (D28).
 //!
 //! Also here: the process environment of plan §4.4 (command line, image
 //! path, environment variables) and the image checks.
 
 use nt_types::Handle;
-use nt_types::layout::{self, kuser_shared_data as kusd, peb, process_parameters as pp, teb, unicode_string};
+use nt_types::abi::{
+    BuffPtr, ClientId, Curdir, KuserSharedData, Peb, Plain, RtlUserProcessParameters, Teb, UnicodeString,
+};
+use nt_types::layout;
+use nt_types::memory::PROCESSOR_ARCHITECTURE_AMD64;
 use pe::Image;
 
 use crate::LoadError;
@@ -232,11 +236,33 @@ impl ProcessParams {
     }
 }
 
-/// A `UNICODE_STRING` to lay out after the structure: its field offset, its
-/// text and the capacity of its buffer in bytes (at least the text plus a
-/// NUL for a string; exactly the bytes for `RuntimeData`).
+/// The `UNICODE_STRING`s of the parameters laid out after the structure.
+#[derive(Clone, Copy)]
+enum Field {
+    CurrentDirectory,
+    ImagePathName,
+    CommandLine,
+    WindowTitle,
+    RuntimeData,
+}
+
+impl Field {
+    fn of(self, p: &mut RtlUserProcessParameters) -> &mut UnicodeString {
+        match self {
+            Field::CurrentDirectory => &mut p.current_directory.dos_path,
+            Field::ImagePathName => &mut p.image_path_name,
+            Field::CommandLine => &mut p.command_line,
+            Field::WindowTitle => &mut p.window_title,
+            Field::RuntimeData => &mut p.runtime_data,
+        }
+    }
+}
+
+/// A `UNICODE_STRING` to lay out after the structure: its field, its text
+/// and the capacity of its buffer in bytes (at least the text plus a NUL
+/// for a string; exactly the bytes for `RuntimeData`).
 struct Str {
-    field: usize,
+    field: Field,
     text: Vec<u8>,
     capacity: usize,
 }
@@ -253,16 +279,17 @@ fn strings(p: &ProcessParams) -> Result<Vec<Str>, LoadError> {
         }
         Ok(Str { field, text, capacity: 2 * (units + 1).max(min_capacity) })
     };
-    if p.current_directory.encode_utf16().count() >= pp::CURRENT_DIRECTORY_CHARS {
+    let dir_chars = RtlUserProcessParameters::CURRENT_DIRECTORY_CHARS;
+    if p.current_directory.encode_utf16().count() >= dir_chars {
         return Err(LoadError::BadFileName(p.current_directory.clone()));
     }
     let mut out = vec![
-        s(pp::CURRENT_DIRECTORY_DOS_PATH, &p.current_directory, pp::CURRENT_DIRECTORY_CHARS)?,
-        s(pp::IMAGE_PATH_NAME, &p.image_path, 0)?,
-        s(pp::COMMAND_LINE, &p.command_line, 0)?,
+        s(Field::CurrentDirectory, &p.current_directory, dir_chars)?,
+        s(Field::ImagePathName, &p.image_path, 0)?,
+        s(Field::CommandLine, &p.command_line, 0)?,
         // A console program started from a console sees its image path as
         // the window title.
-        s(pp::WINDOW_TITLE, &p.image_path, 0)?,
+        s(Field::WindowTitle, &p.image_path, 0)?,
     ];
     // The C runtime's bytes, as Windows places `cbReserved2` and
     // `lpReserved2` (D674 item 7): Length and MaximumLength the byte count.
@@ -270,21 +297,9 @@ fn strings(p: &ProcessParams) -> Result<Vec<Str>, LoadError> {
         if d.len() > MAX_RUNTIME_DATA {
             return Err(LoadError::RuntimeDataTooLarge);
         }
-        out.push(Str { field: pp::RUNTIME_DATA, text: d.clone(), capacity: d.len() });
+        out.push(Str { field: Field::RuntimeData, text: d.clone(), capacity: d.len() });
     }
     Ok(out)
-}
-
-fn put16(b: &mut [u8], off: usize, v: u16) {
-    b[off..off + 2].copy_from_slice(&v.to_le_bytes());
-}
-
-fn put32(b: &mut [u8], off: usize, v: u32) {
-    b[off..off + 4].copy_from_slice(&v.to_le_bytes());
-}
-
-fn put64(b: &mut [u8], off: usize, v: u64) {
-    b[off..off + 8].copy_from_slice(&v.to_le_bytes());
 }
 
 fn align8(n: usize) -> usize {
@@ -294,7 +309,7 @@ fn align8(n: usize) -> usize {
 /// Size in bytes of [`process_parameters`]' output, so the runtime can
 /// allocate before it knows the address.
 pub fn process_parameters_len(p: &ProcessParams) -> Result<usize, LoadError> {
-    Ok(strings(p)?.iter().fold(pp::SIZE, |off, s| align8(off) + s.capacity))
+    Ok(strings(p)?.iter().fold(RtlUserProcessParameters::SIZE, |off, s| align8(off) + s.capacity))
 }
 
 /// A normalized `RTL_USER_PROCESS_PARAMETERS` for address `base`: the
@@ -307,26 +322,32 @@ pub fn process_parameters(p: &ProcessParams, base: u64) -> Result<Vec<u8>, LoadE
     let strs = strings(p)?;
     let len = process_parameters_len(p)?;
     let mut b = vec![0u8; len];
-    put32(&mut b, pp::MAXIMUM_LENGTH, len as u32);
-    put32(&mut b, pp::LENGTH, len as u32);
-    put32(&mut b, pp::FLAGS, pp::FLAG_NORMALIZED);
-    put64(&mut b, pp::STANDARD_INPUT, p.std_handles[0].0);
-    put64(&mut b, pp::STANDARD_OUTPUT, p.std_handles[1].0);
-    put64(&mut b, pp::STANDARD_ERROR, p.std_handles[2].0);
-    put64(&mut b, pp::CURRENT_DIRECTORY_HANDLE, p.current_directory_handle.0);
-    put64(&mut b, pp::CONSOLE_HANDLE, p.console_handle);
-    put32(&mut b, pp::CONSOLE_FLAGS, p.console_flags);
-    put64(&mut b, pp::ENVIRONMENT, p.environment);
-    put64(&mut b, pp::ENVIRONMENT_SIZE, p.environment_size);
-    let mut off = pp::SIZE;
+    let mut params = RtlUserProcessParameters {
+        maximum_length: len as u32,
+        length: len as u32,
+        flags: RtlUserProcessParameters::FLAG_NORMALIZED,
+        standard_input: p.std_handles[0].0,
+        standard_output: p.std_handles[1].0,
+        standard_error: p.std_handles[2].0,
+        current_directory: Curdir { handle: p.current_directory_handle.0, ..Curdir::default() },
+        console_handle: p.console_handle,
+        console_flags: p.console_flags,
+        environment: p.environment,
+        environment_size: p.environment_size,
+        ..RtlUserProcessParameters::default()
+    };
+    let mut off = RtlUserProcessParameters::SIZE;
     for s in &strs {
         off = align8(off);
-        put16(&mut b, s.field + unicode_string::LENGTH, s.text.len() as u16);
-        put16(&mut b, s.field + unicode_string::MAXIMUM_LENGTH, s.capacity as u16);
-        put64(&mut b, s.field + unicode_string::BUFFER, base + off as u64);
+        *s.field.of(&mut params) = UnicodeString {
+            length: s.text.len() as u16,
+            maximum_length: s.capacity as u16,
+            buffer: BuffPtr::new(base + off as u64),
+        };
         b[off..off + s.text.len()].copy_from_slice(&s.text);
         off += s.capacity;
     }
+    params.write_to(&mut b);
     Ok(b)
 }
 
@@ -340,18 +361,22 @@ pub struct PebInfo {
     pub subsystem: u16,
 }
 
-/// The PEB ([`peb::ALLOC_SIZE`] bytes). `Ldr` (M4) and `ProcessHeap` (M3)
+/// The PEB ([`Peb::ALLOC_SIZE`] bytes). `Ldr` (M4) and `ProcessHeap` (M3)
 /// are NULL in M2.
 pub fn peb(info: &PebInfo) -> Vec<u8> {
-    let mut b = vec![0u8; peb::ALLOC_SIZE];
-    put64(&mut b, peb::IMAGE_BASE_ADDRESS, info.image_base);
-    put64(&mut b, peb::PROCESS_PARAMETERS, info.process_parameters);
-    put32(&mut b, peb::NUMBER_OF_PROCESSORS, info.number_of_processors);
-    put32(&mut b, peb::OS_MAJOR_VERSION, layout::OS_MAJOR);
-    put32(&mut b, peb::OS_MINOR_VERSION, layout::OS_MINOR);
-    put16(&mut b, peb::OS_BUILD_NUMBER, layout::OS_BUILD as u16);
-    put32(&mut b, peb::OS_PLATFORM_ID, peb::PLATFORM_WIN32_NT);
-    put32(&mut b, peb::IMAGE_SUBSYSTEM, info.subsystem as u32);
+    let mut b = vec![0u8; Peb::ALLOC_SIZE];
+    Peb {
+        image_base_address: info.image_base,
+        process_parameters: info.process_parameters,
+        number_of_processors: info.number_of_processors,
+        os_major_version: layout::OS_MAJOR,
+        os_minor_version: layout::OS_MINOR,
+        os_build_number: layout::OS_BUILD as u16,
+        os_platform_id: Peb::PLATFORM_WIN32_NT,
+        image_subsystem: info.subsystem as u32,
+        ..Peb::default()
+    }
+    .write_to(&mut b);
     b
 }
 
@@ -371,18 +396,21 @@ pub struct TebInfo {
     pub thread_id: u64,
 }
 
-/// The TEB ([`teb::ALLOC_SIZE`] bytes). `ThreadLocalStoragePointer` is NULL
+/// The TEB ([`Teb::ALLOC_SIZE`] bytes). `ThreadLocalStoragePointer` is NULL
 /// here; the runtime sets it when it lays out static TLS (M4).
 pub fn teb(info: &TebInfo) -> Vec<u8> {
-    let mut b = vec![0u8; teb::ALLOC_SIZE];
-    put64(&mut b, teb::STACK_BASE, info.stack_base);
-    put64(&mut b, teb::STACK_LIMIT, info.stack_limit);
-    put64(&mut b, teb::SELF, info.teb);
-    put64(&mut b, teb::CLIENT_ID_PROCESS, info.process_id);
-    put64(&mut b, teb::CLIENT_ID_THREAD, info.thread_id);
-    put64(&mut b, teb::THREAD_LOCAL_STORAGE_POINTER, 0);
-    put64(&mut b, teb::PEB, info.peb);
-    put64(&mut b, teb::DEALLOCATION_STACK, info.deallocation_stack);
+    let mut b = vec![0u8; Teb::ALLOC_SIZE];
+    Teb {
+        stack_base: info.stack_base,
+        stack_limit: info.stack_limit,
+        nt_tib_self: info.teb,
+        client_id: ClientId { unique_process: info.process_id, unique_thread: info.thread_id },
+        thread_local_storage_pointer: 0,
+        process_environment_block: info.peb,
+        deallocation_stack: info.deallocation_stack,
+        ..Teb::default()
+    }
+    .write_to(&mut b);
     b
 }
 
@@ -394,21 +422,28 @@ pub fn teb(info: &TebInfo) -> Vec<u8> {
 /// them live (`runtime::clock`, D53).
 pub fn kuser_shared_data() -> Vec<u8> {
     let mut b = vec![0u8; layout::PAGE_SIZE as usize];
-    put16(&mut b, kusd::IMAGE_NUMBER_LOW, kusd::MACHINE_AMD64);
-    put16(&mut b, kusd::IMAGE_NUMBER_HIGH, kusd::MACHINE_AMD64);
-    let root = utf16(SYSTEM_ROOT);
-    b[kusd::NT_SYSTEM_ROOT..kusd::NT_SYSTEM_ROOT + root.len()].copy_from_slice(&root);
-    put32(&mut b, kusd::NT_BUILD_NUMBER, layout::OS_BUILD);
-    put32(&mut b, kusd::NT_PRODUCT_TYPE, kusd::PRODUCT_WIN_NT);
-    b[kusd::PRODUCT_TYPE_IS_VALID] = 1;
-    put16(&mut b, kusd::NATIVE_PROCESSOR_ARCHITECTURE, kusd::PROCESSOR_ARCHITECTURE_AMD64);
-    put32(&mut b, kusd::NT_MAJOR_VERSION, layout::OS_MAJOR);
-    put32(&mut b, kusd::NT_MINOR_VERSION, layout::OS_MINOR);
-    put64(&mut b, kusd::TEST_RET_INSTRUCTION, kusd::TEST_RET_INSTRUCTION_VALUE);
-    b[kusd::ACTIVE_GROUP_COUNT] = 1;
-    put32(&mut b, kusd::SUITE_MASK, kusd::SUITE_MASK_VALUE);
-    b[kusd::MITIGATION_POLICIES] = kusd::MITIGATION_POLICIES_VALUE;
-    put32(&mut b, kusd::SHARED_DATA_FLAGS, kusd::SHARED_DATA_FLAGS_VALUE);
+    let mut nt_system_root = [0u16; 260];
+    for (d, s) in nt_system_root.iter_mut().zip(SYSTEM_ROOT.encode_utf16()) {
+        *d = s;
+    }
+    KuserSharedData {
+        image_number_low: pe::MACHINE_AMD64,
+        image_number_high: pe::MACHINE_AMD64,
+        nt_system_root,
+        nt_build_number: layout::OS_BUILD,
+        nt_product_type: KuserSharedData::PRODUCT_WIN_NT,
+        product_type_is_valid: 1,
+        native_processor_architecture: PROCESSOR_ARCHITECTURE_AMD64,
+        nt_major_version: layout::OS_MAJOR,
+        nt_minor_version: layout::OS_MINOR,
+        test_ret_instruction: KuserSharedData::TEST_RET_INSTRUCTION,
+        active_group_count: 1,
+        suite_mask: KuserSharedData::SUITE_MASK,
+        mitigation_policies: KuserSharedData::MITIGATION_POLICIES,
+        shared_data_flags: KuserSharedData::SHARED_DATA_FLAGS,
+        ..KuserSharedData::default()
+    }
+    .write_to(&mut b);
     b
 }
 

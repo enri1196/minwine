@@ -1,5 +1,7 @@
 use super::*;
 
+type P = RtlUserProcessParameters;
+
 fn fixture(name: &str) -> (Image, Vec<u8>) {
     let path = format!("{}/../../tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
     let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
@@ -8,27 +10,22 @@ fn fixture(name: &str) -> (Image, Vec<u8>) {
     (image, mapped)
 }
 
-fn u16_at(b: &[u8], o: usize) -> u16 {
-    u16::from_le_bytes(b[o..o + 2].try_into().unwrap())
-}
-fn u32_at(b: &[u8], o: usize) -> u32 {
-    u32::from_le_bytes(b[o..o + 4].try_into().unwrap())
-}
-fn u64_at(b: &[u8], o: usize) -> u64 {
-    u64::from_le_bytes(b[o..o + 8].try_into().unwrap())
-}
-
 fn wide(b: &[u8]) -> String {
     String::from_utf16(&b.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()).unwrap()
 }
 
-/// The `UNICODE_STRING` at `field` of a block built for `base`: its text,
-/// and its `MaximumLength`.
-fn unicode_at(b: &[u8], base: u64, field: usize) -> (String, u16) {
-    let len = u16_at(b, field) as usize;
-    let max = u16_at(b, field + 2);
-    let buf = (u64_at(b, field + 8) - base) as usize;
-    assert!(buf >= pp::SIZE && buf + max as usize <= b.len(), "buffer inside the block");
+/// The structure at the start of a parameters block.
+fn params_of(b: &[u8]) -> P {
+    P::read_from(b).unwrap()
+}
+
+/// A `UNICODE_STRING` of a block `b` built for `base`: its text, and its
+/// `MaximumLength`.
+fn unicode_at(b: &[u8], base: u64, s: UnicodeString) -> (String, u16) {
+    let len = s.length as usize;
+    let max = s.maximum_length;
+    let buf = (s.buffer.addr() - base) as usize;
+    assert!(buf >= P::SIZE && buf + max as usize <= b.len(), "buffer inside the block");
     assert_eq!(&b[buf + len..buf + len + 2], &[0, 0], "NUL-terminated");
     (wide(&b[buf..buf + len]), max)
 }
@@ -171,32 +168,34 @@ fn process_parameters_layout() {
     let p = ProcessParams::new(r"C:\app\t.exe".into(), r"C:\app\t.exe a".into(), 0x6_0000, 0x40);
     let b = process_parameters(&p, base).unwrap();
     assert_eq!(b.len(), process_parameters_len(&p).unwrap());
-    assert_eq!(u32_at(&b, pp::MAXIMUM_LENGTH) as usize, b.len());
-    assert_eq!(u32_at(&b, pp::LENGTH) as usize, b.len());
-    assert_eq!(u32_at(&b, pp::FLAGS), pp::FLAG_NORMALIZED);
-    assert_eq!(u64_at(&b, pp::CONSOLE_HANDLE), 0);
-    assert_eq!(u64_at(&b, pp::STANDARD_INPUT), 4);
-    assert_eq!(u64_at(&b, pp::STANDARD_OUTPUT), 8);
-    assert_eq!(u64_at(&b, pp::STANDARD_ERROR), 12);
-    assert_eq!(u64_at(&b, pp::ENVIRONMENT), 0x6_0000);
-    assert_eq!(u64_at(&b, pp::ENVIRONMENT_SIZE), 0x40);
-    assert_eq!(u64_at(&b, pp::CURRENT_DIRECTORY_HANDLE), 0);
+    let s = params_of(&b);
+    assert_eq!(s.maximum_length as usize, b.len());
+    assert_eq!(s.length as usize, b.len());
+    assert_eq!(s.flags, P::FLAG_NORMALIZED);
+    assert_eq!(s.console_handle, 0);
+    assert_eq!(s.standard_input, 4);
+    assert_eq!(s.standard_output, 8);
+    assert_eq!(s.standard_error, 12);
+    assert_eq!(s.environment, 0x6_0000);
+    assert_eq!(s.environment_size, 0x40);
+    assert_eq!(s.current_directory.handle, 0);
     let mut p = p;
     p.current_directory_handle = Handle(0x10);
     p.console_handle = nt_types::console::CONNECTION_MARKER;
+    let s = params_of(&process_parameters(&p, base).unwrap());
+    assert_eq!(s.current_directory.handle, 0x10);
+    assert_eq!(s.console_handle, nt_types::console::CONNECTION_MARKER, "D651 item 1");
+    assert_eq!((s.console_flags, s._pad0), (0, 0));
+    p.console_flags = P::CONSOLE_IGNORE_CTRL_C;
     let b = process_parameters(&p, base).unwrap();
-    assert_eq!(u64_at(&b, pp::CURRENT_DIRECTORY_HANDLE), 0x10);
-    assert_eq!(u64_at(&b, pp::CONSOLE_HANDLE), nt_types::console::CONNECTION_MARKER, "D651 item 1");
-    assert_eq!(u64_at(&b, pp::CONSOLE_FLAGS), 0);
-    p.console_flags = pp::CONSOLE_IGNORE_CTRL_C;
-    let b = process_parameters(&p, base).unwrap();
-    assert_eq!(u64_at(&b, pp::CONSOLE_FLAGS), 1, "D654 item 2: CREATE_NEW_PROCESS_GROUP");
-    assert_eq!(unicode_at(&b, base, pp::CURRENT_DIRECTORY_DOS_PATH), (r"C:\work\".into(), 520));
-    assert_eq!(unicode_at(&b, base, pp::IMAGE_PATH_NAME).0, r"C:\app\t.exe");
-    assert_eq!(unicode_at(&b, base, pp::COMMAND_LINE).0, r"C:\app\t.exe a");
-    assert_eq!(unicode_at(&b, base, pp::WINDOW_TITLE).0, r"C:\app\t.exe");
-    for empty in [pp::DLL_PATH, pp::DESKTOP_INFO, pp::SHELL_INFO, pp::RUNTIME_DATA] {
-        assert_eq!(&b[empty..empty + 16], &[0; 16]);
+    let s = params_of(&b);
+    assert_eq!((s.console_flags, s._pad0), (1, 0), "D654 item 2: CREATE_NEW_PROCESS_GROUP");
+    assert_eq!(unicode_at(&b, base, s.current_directory.dos_path), (r"C:\work\".into(), 520));
+    assert_eq!(unicode_at(&b, base, s.image_path_name).0, r"C:\app\t.exe");
+    assert_eq!(unicode_at(&b, base, s.command_line).0, r"C:\app\t.exe a");
+    assert_eq!(unicode_at(&b, base, s.window_title).0, r"C:\app\t.exe");
+    for empty in [s.dll_path, s.desktop_info, s.shell_info, s.runtime_data] {
+        assert_eq!(empty, UnicodeString::default());
     }
 }
 
@@ -212,16 +211,17 @@ fn process_parameters_carry_the_runtime_data() {
         let b = process_parameters(&p, base).unwrap();
         assert_eq!(b.len(), process_parameters_len(&p).unwrap());
         assert_eq!(b.len(), without.len().next_multiple_of(8) + data.len());
-        assert_eq!(u32_at(&b, pp::LENGTH) as usize, b.len());
-        let f = pp::RUNTIME_DATA;
-        assert_eq!(u16_at(&b, f + unicode_string::LENGTH) as usize, data.len());
-        assert_eq!(u16_at(&b, f + unicode_string::MAXIMUM_LENGTH) as usize, data.len());
-        let at = (u64_at(&b, f + unicode_string::BUFFER) - base) as usize;
+        let s = params_of(&b);
+        assert_eq!(s.length as usize, b.len());
+        let f = s.runtime_data;
+        assert_eq!(f.length as usize, data.len());
+        assert_eq!(f.maximum_length as usize, data.len());
+        let at = (f.buffer.addr() - base) as usize;
         assert!(at >= without.len(), "after the strings");
         assert_eq!(&b[at..at + data.len()], data.as_slice());
         // The strings are where they were.
-        assert_eq!(&b[pp::SIZE..without.len()], &without[pp::SIZE..]);
-        assert_eq!(unicode_at(&b, base, pp::COMMAND_LINE).0, r"C:\app\t.exe a");
+        assert_eq!(&b[P::SIZE..without.len()], &without[P::SIZE..]);
+        assert_eq!(unicode_at(&b, base, s.command_line).0, r"C:\app\t.exe a");
     }
     // Empty is no runtime data; more than a WORD's worth is refused.
     p.runtime_data = Some(Vec::new());
@@ -234,7 +234,7 @@ fn process_parameters_carry_the_runtime_data() {
 #[test]
 fn process_parameters_refuses_a_long_current_directory() {
     let mut p = ProcessParams::new("a".into(), "a".into(), 0, 0);
-    p.current_directory = "x".repeat(pp::CURRENT_DIRECTORY_CHARS);
+    p.current_directory = "x".repeat(P::CURRENT_DIRECTORY_CHARS);
     assert!(process_parameters(&p, 0).is_err());
 }
 
@@ -246,18 +246,20 @@ fn peb_fields() {
         number_of_processors: 8,
         subsystem: 3,
     });
-    assert_eq!(b.len(), peb::ALLOC_SIZE);
-    assert_eq!(b[peb::BEING_DEBUGGED], 0);
-    assert_eq!(u64_at(&b, peb::IMAGE_BASE_ADDRESS), 0x1_4000_0000);
-    assert_eq!(u64_at(&b, peb::LDR), 0);
-    assert_eq!(u64_at(&b, peb::PROCESS_PARAMETERS), 0x5_0000);
-    assert_eq!(u64_at(&b, peb::PROCESS_HEAP), 0);
-    assert_eq!(u32_at(&b, peb::NUMBER_OF_PROCESSORS), 8);
-    assert_eq!(u32_at(&b, peb::OS_MAJOR_VERSION), 10);
-    assert_eq!(u32_at(&b, peb::OS_MINOR_VERSION), 0);
-    assert_eq!(u16_at(&b, peb::OS_BUILD_NUMBER), 26100);
-    assert_eq!(u32_at(&b, peb::OS_PLATFORM_ID), 2);
-    assert_eq!(u32_at(&b, peb::IMAGE_SUBSYSTEM), 3);
+    assert_eq!(b.len(), Peb::ALLOC_SIZE);
+    let p = Peb::read_from(&b).unwrap();
+    assert_eq!(p.being_debugged, 0);
+    assert_eq!(p.image_base_address, 0x1_4000_0000);
+    assert_eq!(p.ldr, 0);
+    assert_eq!(p.process_parameters, 0x5_0000);
+    assert_eq!(p.process_heap, 0);
+    assert_eq!(p.number_of_processors, 8);
+    assert_eq!(p.os_major_version, 10);
+    assert_eq!(p.os_minor_version, 0);
+    assert_eq!(p.os_build_number, 26100);
+    assert_eq!(p.os_platform_id, 2);
+    assert_eq!(p.image_subsystem, 3);
+    assert!(b[Peb::SIZE..].iter().all(|&x| x == 0), "nothing past the structure");
 }
 
 #[test]
@@ -272,40 +274,42 @@ fn teb_fields_and_null_tls_pointer() {
         thread_id: 43,
     };
     let b = teb(&info);
-    assert_eq!(b.len(), teb::ALLOC_SIZE);
-    assert_eq!(u64_at(&b, 0), 0, "ExceptionList is unused on x64");
-    assert_eq!(u64_at(&b, teb::STACK_BASE), 0x20_0000);
-    assert_eq!(u64_at(&b, teb::STACK_LIMIT), 0x10_1000);
-    assert_eq!(u64_at(&b, teb::SELF), 0x7_0000);
-    assert_eq!(u64_at(&b, teb::CLIENT_ID_PROCESS), 42);
-    assert_eq!(u64_at(&b, teb::CLIENT_ID_THREAD), 43);
-    assert_eq!(u64_at(&b, teb::THREAD_LOCAL_STORAGE_POINTER), 0, "the runtime lays out static TLS (D55)");
-    assert_eq!(u64_at(&b, teb::PEB), 0x6_0000);
-    assert_eq!(u32_at(&b, teb::LAST_ERROR_VALUE), 0);
-    assert_eq!(u64_at(&b, teb::DEALLOCATION_STACK), 0x10_0000);
-    assert!(b[teb::TLS_SLOTS..teb::TLS_SLOTS + 64 * 8].iter().all(|&x| x == 0));
+    assert_eq!(b.len(), Teb::ALLOC_SIZE);
+    let t = Teb::read_from(&b).unwrap();
+    assert_eq!(t.exception_list, 0, "ExceptionList is unused on x64");
+    assert_eq!(t.stack_base, 0x20_0000);
+    assert_eq!(t.stack_limit, 0x10_1000);
+    assert_eq!(t.nt_tib_self, 0x7_0000);
+    assert_eq!(t.client_id, ClientId { unique_process: 42, unique_thread: 43 });
+    assert_eq!(t.thread_local_storage_pointer, 0, "the runtime lays out static TLS (D55)");
+    assert_eq!(t.process_environment_block, 0x6_0000);
+    assert_eq!(t.last_error_value, 0);
+    assert_eq!(t.deallocation_stack, 0x10_0000);
+    assert_eq!(t.tls_slots, [0; 64]);
+    assert!(b[Teb::SIZE..].iter().all(|&x| x == 0), "minwine's slots past the structure start NULL");
 }
 
 #[test]
 fn kuser_shared_data_version_fields() {
     let b = kuser_shared_data();
     assert_eq!(b.len(), 0x1000);
-    assert_eq!(u32_at(&b, kusd::NT_MAJOR_VERSION), 10);
-    assert_eq!(u32_at(&b, kusd::NT_MINOR_VERSION), 0);
-    assert_eq!(u32_at(&b, kusd::NT_BUILD_NUMBER), 26100);
-    assert_eq!(u32_at(&b, kusd::NT_PRODUCT_TYPE), 1);
-    assert_eq!(b[kusd::PRODUCT_TYPE_IS_VALID], 1);
-    assert_eq!(u16_at(&b, kusd::NATIVE_PROCESSOR_ARCHITECTURE), 9);
-    assert_eq!(u16_at(&b, kusd::IMAGE_NUMBER_LOW), 0x8664);
-    assert_eq!(u16_at(&b, kusd::IMAGE_NUMBER_HIGH), 0x8664);
-    assert_eq!(wide(&b[kusd::NT_SYSTEM_ROOT..kusd::NT_SYSTEM_ROOT + 22]), "C:\\Windows\0");
+    let k = KuserSharedData::read_from(&b).unwrap();
+    assert_eq!(k.nt_major_version, 10);
+    assert_eq!(k.nt_minor_version, 0);
+    assert_eq!(k.nt_build_number, 26100);
+    assert_eq!(k.nt_product_type, 1);
+    assert_eq!(k.product_type_is_valid, 1);
+    assert_eq!(k.native_processor_architecture, 9);
+    assert_eq!(k.image_number_low, 0x8664);
+    assert_eq!(k.image_number_high, 0x8664);
+    assert_eq!(String::from_utf16(&k.nt_system_root[..11]).unwrap(), "C:\\Windows\0");
     // Native run r1 of m9_version_probe (D595).
-    assert_eq!(u64_at(&b, kusd::TEST_RET_INSTRUCTION), 0xC3);
-    assert_eq!(b[kusd::ACTIVE_GROUP_COUNT], 1);
+    assert_eq!(k.test_ret_instruction, 0xC3);
+    assert_eq!(k.active_group_count, 1);
     // The client run (D604).
-    assert_eq!(u32_at(&b, kusd::SUITE_MASK), 0x110);
-    assert_eq!(b[kusd::MITIGATION_POLICIES], 0x0A);
-    assert_eq!(u32_at(&b, kusd::SHARED_DATA_FLAGS), 0x100);
+    assert_eq!(k.suite_mask, 0x110);
+    assert_eq!(k.mitigation_policies, 0x0A);
+    assert_eq!(k.shared_data_flags, 0x100);
     assert_eq!(b[0x2ED], 0, "VirtualizationFlags: the machine's (D604)");
 }
 

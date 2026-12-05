@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::os::fd::OwnedFd;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
-use guest_mem::{GuestMemoryExt, VecMemory};
+use guest_mem::{GuestMemoryExt, VecMemory, field, to_bytes};
 use nt_layer::pending::{AsyncJob, CancelTicket};
 use platform::audio::{AudioDevice, AudioEvent, Command as A, SampleFormat};
 use platform::service::{Backend, Owner};
@@ -17,6 +17,8 @@ use super::*;
 const BASE: u64 = 0x10_000;
 const BAD: u64 = 0x10;
 const OUT: u64 = BASE + 0x1000;
+/// STATUS's record, when STATUS writes it at [`OUT`].
+const STATUS_AT: GuestPtr<StatusRecord> = GuestPtr::new(OUT);
 const DATA: u64 = BASE + 0x8000;
 const GUID_AT: u64 = BASE + 0x100;
 const EVENT: u64 = 0x44;
@@ -522,7 +524,7 @@ fn a_playback_stream_through_the_bridge() {
     assert_eq!(call(&[sel::STOP_STREAM, id]), 0);
     assert_eq!(call(&[sel::RESET, id]), 0);
     assert_eq!(call(&[sel::STATUS, id, OUT]), 0);
-    assert_eq!(h.mem.read_u64(OUT + 8).unwrap(), 1, "a new epoch");
+    assert_eq!(h.mem.read_pod(field!(STATUS_AT, StatusRecord.epoch)).unwrap(), 1, "a new epoch");
     // GAIN: the scalar and one factor per channel.
     h.mem.write(DATA, &[0.5f32.to_le_bytes(), 1.0f32.to_le_bytes()].concat()).unwrap();
     assert_eq!(call(&[sel::GAIN, id, u64::from(0.25f32.to_bits()), DATA, 2]), 0);
@@ -599,6 +601,88 @@ fn opens_are_bounded_and_undone_on_failure() {
     s.close_all();
     assert!(s.table.is_empty());
     assert_eq!(lock(&fake.unwatched).len(), 65);
+}
+
+/// The OPEN, STATUS and NOTIFICATIONS records with every field distinct,
+/// against `docs/abi.md`'s offsets laid out by hand: the fields wasapi
+/// never reads (OPEN's minimum and maximum, STATUS's device buffer, format,
+/// callback time and five counts) included (D709).
+#[test]
+fn the_records_carry_every_field_at_the_abi_offsets() {
+    let mut want = [0u8; 24];
+    want[..8].copy_from_slice(&0x0102_0304_0506_0708u64.to_le_bytes());
+    want[8..12].copy_from_slice(&11u32.to_le_bytes());
+    want[12..16].copy_from_slice(&12u32.to_le_bytes());
+    want[16..20].copy_from_slice(&13u32.to_le_bytes());
+    assert_eq!(to_bytes(&open_record(0x0102_0304_0506_0708, 11, 12, 13)), want, "u32 0 at 20");
+
+    let format = DeviceFormat { sdl_format: 0x8120, format: None, channels: 6, freq: 44_100, sample_frames: 512 };
+    let status = StreamStatus {
+        direction: Direction::Recording,
+        state: StreamState::Invalidated,
+        epoch: 3,
+        capacity: 4,
+        padding: 5,
+        written: 6,
+        consumed: 7,
+        delivered: 8,
+        captured: 9,
+        device_format: Some(format),
+        device_buffer_frames: 10,
+        last_callback_ns: 11,
+        query_ns: 12,
+        underflows: 13,
+        silent_frames: 14,
+        overflows: 15,
+        discontinuities: 16,
+        reroutes: 17,
+    };
+    let qpc = |ns: u64| ns + 1000;
+    let mut want = [0u8; 136];
+    let mut put = |at: usize, v: &[u8]| want[at..at + v.len()].copy_from_slice(v);
+    put(0, &1u32.to_le_bytes());
+    put(4, &2u32.to_le_bytes());
+    put(8, &3u64.to_le_bytes());
+    put(16, &4u32.to_le_bytes());
+    put(20, &5u32.to_le_bytes());
+    for (i, v) in [6u64, 7, 8, 9].iter().enumerate() {
+        put(24 + 8 * i, &v.to_le_bytes());
+    }
+    put(56, &10u32.to_le_bytes());
+    put(60, &1u32.to_le_bytes());
+    for (i, v) in [0x8120u32, 6, 44_100, 512].iter().enumerate() {
+        put(64 + 4 * i, &v.to_le_bytes());
+    }
+    put(80, &1011u64.to_le_bytes());
+    put(88, &1012u64.to_le_bytes());
+    for (i, v) in [13u64, 14, 15, 16, 17].iter().enumerate() {
+        put(96 + 8 * i, &v.to_le_bytes());
+    }
+    assert_eq!(to_bytes(&status_record(&status, &qpc)), want);
+    // No device format and no callback yet: the flag, the format and the
+    // callback time stay 0.
+    let bare = StreamStatus { device_format: None, last_callback_ns: 0, ..status };
+    want[60..80].fill(0);
+    want[80..88].fill(0);
+    assert_eq!(to_bytes(&status_record(&bare, &qpc)), want);
+
+    let g = Guid { data1: 0x1122_3344, data2: 0x5566, data3: 0x7788, data4: [1, 2, 3, 4, 5, 6, 7, 8] };
+    let note =
+        Notification { generation: 99, direction: Direction::Recording, change: Change::FormatChanged(g, format) };
+    let mut want = [0u8; 48];
+    want[..8].copy_from_slice(&99u64.to_le_bytes());
+    want[8..12].copy_from_slice(&1u32.to_le_bytes());
+    want[12..16].copy_from_slice(&sel::KIND_FORMAT_CHANGED.to_le_bytes());
+    want[16..32].copy_from_slice(&[0x44, 0x33, 0x22, 0x11, 0x66, 0x55, 0x88, 0x77, 1, 2, 3, 4, 5, 6, 7, 8]);
+    for (i, v) in [0x8120u32, 6, 44_100, 512].iter().enumerate() {
+        want[32 + 4 * i..36 + 4 * i].copy_from_slice(&v.to_le_bytes());
+    }
+    assert_eq!(to_bytes(&notification_record(&note)), want);
+    let none = Notification { generation: 99, direction: Direction::Playback, change: Change::DefaultChanged(None) };
+    let mut want = [0u8; 48];
+    want[..8].copy_from_slice(&99u64.to_le_bytes());
+    want[12..16].copy_from_slice(&sel::KIND_DEFAULT_CHANGED.to_le_bytes());
+    assert_eq!(to_bytes(&notification_record(&none)), want, "no GUID, no format");
 }
 
 /// EVENT (D478): set after OPEN, replaced, refused without a change,
@@ -758,9 +842,10 @@ fn endpoints_notifications_and_device_loss_through_the_waker() {
 
     // ENDPOINTS: the header, then the records in arrival order.
     assert_eq!(call(&[sel::ENDPOINTS, OUT, 0, 100]), 3 << 32);
-    let generation = h.mem.read_u64(OUT).unwrap();
+    let header = h.mem.read_pod(GuestPtr::<EndpointsHeader>::new(OUT)).unwrap();
+    let generation = header.generation;
     assert!(generation > 0);
-    assert_eq!((h.mem.read_u32(OUT + 8).unwrap(), h.mem.read_u32(OUT + 12).unwrap()), (3, 3));
+    assert_eq!((header.total, header.written), (3, 3));
     let rec = |i: u64| h.mem.read_vec(OUT + 16 + i * sel::ENDPOINT_SIZE as u64, sel::ENDPOINT_SIZE).unwrap();
     let u32_of = |b: &[u8], o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
     let sink = rec(0);
@@ -781,7 +866,8 @@ fn endpoints_notifications_and_device_loss_through_the_waker() {
     h.mem.write(OUT, &[0xcc; 1200]).unwrap();
     assert_eq!(call(&[sel::ENDPOINTS, OUT, 1, 1]), 1 << 32);
     assert_eq!(h.mem.read_vec(OUT + 16, 16).unwrap(), long[..16]);
-    assert_eq!(h.mem.read_u32(OUT + 16 + sel::ENDPOINT_SIZE as u64).unwrap(), 0xcccc_cccc);
+    let second = GuestPtr::<EndpointsHeader>::new(OUT).add(1).cast::<EndpointRecord>().add(1);
+    assert_eq!(h.mem.read_pod(field!(second, EndpointRecord.guid).cast::<u32>()).unwrap(), 0xcccc_cccc);
     assert_eq!(call(&[sel::ENDPOINTS, OUT, 5, 10]), 0, "past the end");
 
     // FORMAT: fixed and default endpoints, direction checked.
@@ -815,7 +901,7 @@ fn endpoints_notifications_and_device_loss_through_the_waker() {
     until("the waker's signals", || h.hits() >= before + 2);
     assert_eq!(call(&[sel::WRITE, id, DATA, 1, 0]), st(NtStatus::DEVICE_REMOVED));
     assert_eq!(call(&[sel::STATUS, id, OUT]), 0);
-    assert_eq!(h.mem.read_u32(OUT + 4).unwrap(), 2, "invalidated");
+    assert_eq!(h.mem.read_pod(field!(STATUS_AT, StatusRecord.state)).unwrap(), 2, "invalidated");
     // NOTIFICATIONS: a buffer that fails loses nothing; then one by one.
     assert_eq!(call(&[sel::NOTIFICATIONS, BAD, 64]), st(NtStatus::ACCESS_VIOLATION));
     assert_eq!(call(&[sel::NOTIFICATIONS, OUT, 1]), 1 << 32);
@@ -882,7 +968,7 @@ fn an_event_set_after_open_is_signalled_by_the_waker_and_after_invalidation() {
     until("the waker's signal", || h.hits2() >= 1);
     assert_eq!(h.hits(), 0);
     assert_eq!(call(&[sel::STATUS, id, OUT]), 0);
-    assert_eq!(h.mem.read_u32(OUT + 4).unwrap(), 2, "invalidated");
+    assert_eq!(h.mem.read_pod(field!(STATUS_AT, StatusRecord.state)).unwrap(), 2, "invalidated");
     // Invalidated: EVENT is still accepted, and a wake signals the event
     // it set, so the client sees AUDCLNT_E_DEVICE_INVALIDATED.
     assert_eq!(call(&[sel::EVENT, id, EVENT]), 0);

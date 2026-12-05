@@ -14,8 +14,8 @@
 
 use core::mem::size_of;
 
-use nt_types::abi::{PsAttribute, PsAttributeList};
-use nt_types::layout::teb;
+use guest_common::field;
+use nt_types::abi::{PsAttribute, PsAttributeList, Teb};
 use nt_types::sync::thread as th;
 use nt_types::{Handle, NtStatus};
 
@@ -64,7 +64,7 @@ pub extern "system" fn RtlExitUserThread(status: u32) -> ! {
     if s == 0 && last != 0 {
         crate::process::RtlExitUserProcess(status);
     }
-    let fls = ptr::read_u64(ptr::teb() + teb::FLS_DATA as u64);
+    let fls = field!(ptr::this_teb(), Teb.fls_data).read();
     crate::fls::RtlProcessFlsData(fls, crate::fls::FLS_RUN_CALLBACKS | crate::fls::FLS_FREE);
     stubs::LdrShutdownThread();
     // The thread's activation stack and the frames left on it, after

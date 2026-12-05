@@ -3,6 +3,7 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Read};
+use std::mem::{offset_of, size_of};
 use std::os::fd::AsFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
@@ -19,19 +20,61 @@ use crate::tree::{BootId, Tree};
 use crate::{Error, HiveKind, seed};
 
 const SHARED_MAGIC: u64 = u64::from_le_bytes(*b"MWREGSHM");
+/// [`SharedHead`]'s layout; a different offset needs a new version (D688
+/// rule 11).
 const SHARED_VERSION: u32 = 1;
-const SHARED_LEN: usize = 4096;
-const S_MAGIC: usize = 0;
-const S_VERSION: usize = 8;
-const S_BOOT: usize = 16;
-/// The store's change counter: raised by every commit of any hive (D306).
-const S_STORE: usize = 48;
-/// Hive `i`'s slot: the published sequence (u64), the change counter (u32),
-/// then the files generation (u32).
-const S_SLOTS: usize = 64;
-/// The files generation's offset in a slot.
-const SLOT_GENERATION: usize = 12;
-const SLOT_SIZE: usize = 64;
+const SHARED_LEN: usize = size_of::<SharedHead>();
+
+nt_types::abi_struct! {
+    #[layout(size = 64, no_padding)]
+    /// Hive `i`'s slot in `registry/shared` (D304, D311).
+    #[repr(C)]
+    struct Slot {
+        /// The highest sequence any process published for the hive.
+        seq: AtomicU64 = 0,
+        /// The hive's change counter, a futex word (D304).
+        counter: AtomicU32 = 8,
+        /// The files generation (D311).
+        generation: AtomicU32 = 12,
+        _r: [u8; 48] = 16,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 4096, no_padding)]
+    /// `registry/shared` (D304, D306, D311): one page every minwine process
+    /// of the prefix maps shared. Never a Rust value or reference: each
+    /// field is one of `SharedMap`'s atomic words at its `offset_of!`, with
+    /// the orderings below. Before: `S_MAGIC` 0, `S_VERSION` 8, `S_BOOT`
+    /// 16, `S_STORE` 48, `S_SLOTS` 64, `SLOT_SIZE` 64 (the counter at 8,
+    /// `SLOT_GENERATION` 12), `SHARED_LEN` 4096.
+    #[repr(C)]
+    struct SharedHead {
+        /// [`SHARED_MAGIC`], stored last (release) when the page is set up,
+        /// loaded first (acquire).
+        magic: AtomicU64 = 0,
+        /// [`SHARED_VERSION`].
+        version: AtomicU32 = 8,
+        _r0: u32 = 12,
+        /// The boot id the page was last reset in, as two words.
+        boot: [AtomicU64; 2] = 16,
+        _r1: [u8; 16] = 32,
+        /// The store's change counter: raised by every commit of any hive
+        /// (D306).
+        store: AtomicU32 = 48,
+        _r2: [u8; 12] = 52,
+        /// One per [`HiveKind`].
+        slots: [Slot; 3] = 64,
+        _r3: [u8; 3840] = 256,
+    }
+}
+
+const _: () = assert!(HiveKind::ALL.len() == 3, "one slot per hive");
+
+/// Hive `kind`'s slot field at `field` (an `offset_of!` in [`Slot`]).
+const fn slot(kind: HiveKind, field: usize) -> usize {
+    offset_of!(SharedHead, slots) + kind as usize * size_of::<Slot>() + field
+}
 /// The store's lock byte (creation); hive `i` locks byte `1 + i`.
 const STORE_BYTE: u64 = 0;
 
@@ -94,18 +137,18 @@ impl Shared {
     }
 
     fn seq_word(&self, kind: HiveKind) -> &AtomicU64 {
-        self.map.u64_at(S_SLOTS + kind as usize * SLOT_SIZE)
+        self.map.u64_at(slot(kind, offset_of!(Slot, seq)))
     }
 
     fn counter_word(&self, kind: Option<HiveKind>) -> &AtomicU32 {
         match kind {
-            Some(kind) => self.map.u32_at(S_SLOTS + kind as usize * SLOT_SIZE + 8),
-            None => self.map.u32_at(S_STORE),
+            Some(kind) => self.map.u32_at(slot(kind, offset_of!(Slot, counter))),
+            None => self.map.u32_at(offset_of!(SharedHead, store)),
         }
     }
 
     fn generation_word(&self, kind: HiveKind) -> &AtomicU32 {
-        self.map.u32_at(S_SLOTS + kind as usize * SLOT_SIZE + SLOT_GENERATION)
+        self.map.u32_at(slot(kind, offset_of!(Slot, generation)))
     }
 
     /// The hive's files generation: raised whenever a process replaces the
@@ -172,9 +215,9 @@ impl Shared {
                 file.set_len(SHARED_LEN as u64)?;
             }
             let map = SharedMap::map(file.as_fd(), SHARED_LEN)?;
-            let magic = map.u64_at(S_MAGIC).load(Ordering::Acquire);
+            let magic = map.u64_at(offset_of!(SharedHead, magic)).load(Ordering::Acquire);
             if magic == SHARED_MAGIC {
-                if map.u32_at(S_VERSION).load(Ordering::Relaxed) != SHARED_VERSION {
+                if map.u32_at(offset_of!(SharedHead, version)).load(Ordering::Relaxed) != SHARED_VERSION {
                     return Err(Error::Corrupt("registry/shared has another layout".into()));
                 }
             } else if magic != 0 {
@@ -184,17 +227,18 @@ impl Shared {
                 u64::from_le_bytes(boot[..8].try_into().expect("8")),
                 u64::from_le_bytes(boot[8..].try_into().expect("8")),
             ];
-            let stored = [map.u64_at(S_BOOT).load(Ordering::Relaxed), map.u64_at(S_BOOT + 8).load(Ordering::Relaxed)];
+            let boot_word = |i: usize| map.u64_at(offset_of!(SharedHead, boot) + i * size_of::<AtomicU64>());
+            let stored = [boot_word(0).load(Ordering::Relaxed), boot_word(1).load(Ordering::Relaxed)];
             if magic == 0 || stored != halves {
                 // A new page, or the first process since the host booted:
                 // the published sequences are unknown (zero) until caught up.
                 for k in HiveKind::ALL {
-                    map.u64_at(S_SLOTS + k as usize * SLOT_SIZE).store(0, Ordering::Relaxed);
+                    map.u64_at(slot(k, offset_of!(Slot, seq))).store(0, Ordering::Relaxed);
                 }
-                map.u64_at(S_BOOT).store(halves[0], Ordering::Relaxed);
-                map.u64_at(S_BOOT + 8).store(halves[1], Ordering::Relaxed);
-                map.u32_at(S_VERSION).store(SHARED_VERSION, Ordering::Relaxed);
-                map.u64_at(S_MAGIC).store(SHARED_MAGIC, Ordering::Release);
+                boot_word(0).store(halves[0], Ordering::Relaxed);
+                boot_word(1).store(halves[1], Ordering::Relaxed);
+                map.u32_at(offset_of!(SharedHead, version)).store(SHARED_VERSION, Ordering::Relaxed);
+                map.u64_at(offset_of!(SharedHead, magic)).store(SHARED_MAGIC, Ordering::Release);
             }
             Ok(map)
         })();

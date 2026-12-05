@@ -6,7 +6,9 @@
 use std::io::{Read, Write};
 use std::os::fd::AsFd;
 
-use nt_types::abi::{ConsoleScreenBufferInfoEx, Coord, Plain, SmallRect};
+use nt_types::abi::{
+    ConsoleCursorInfo, ConsoleScreenBufferInfoEx, Coord, FileFsDeviceInformation, Plain, SmallRect, UnicodeString,
+};
 use nt_types::console::{self as con, op};
 use nt_types::file::{device, fs_class, info_class as ic};
 
@@ -270,15 +272,16 @@ fn a_console_handle_answers_the_file_queries_as_r1() {
         let s =
             t.call(RawCall::new(Sysno::NtQueryVolumeInformationFile, &[h.0, IOSB, BUF, 8, fs_class::DEVICE as u64]));
         assert_eq!(s, NtStatus::SUCCESS);
-        assert_eq!((t.m.read_u32(BUF).unwrap(), t.m.read_u32(BUF + 4).unwrap()), (device::CONSOLE, 0x2_0000));
+        let fs = t.buf::<FileFsDeviceInformation>();
+        assert_eq!((fs.device_type, fs.characteristics), (device::CONSOLE, 0x2_0000));
         let s =
             t.call(RawCall::new(Sysno::NtQueryVolumeInformationFile, &[h.0, IOSB, BUF, 64, fs_class::VOLUME as u64]));
         assert_eq!(s, NtStatus::INVALID_DEVICE_REQUEST);
         // `handles-object-type-*`, `-object-name-*`.
         let mut obj = |class: u64| {
             assert_eq!(t.call(RawCall::new(Sysno::NtQueryObject, &[h.0, class, BUF, 0x200, OUT])), NtStatus::SUCCESS);
-            let len = t.m.read_u32(BUF).unwrap() as usize & 0xFFFF;
-            let at = t.m.read_u64(BUF + 8).unwrap();
+            let us = t.buf::<UnicodeString>();
+            let (len, at) = (us.length as usize, us.buffer.addr());
             let units: Vec<u16> =
                 t.m.read_vec(at, len).unwrap().chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
             String::from_utf16(&units).unwrap()
@@ -295,9 +298,10 @@ fn a_console_handle_answers_the_file_queries_as_r1() {
         assert_eq!(t.set_position(h, 0), NtStatus::SUCCESS);
         // Waits: an output handle is signalled; an input handle only while
         // input is there (D652 item 4, r1 `read-wait-before 258`).
-        t.m.write_u64(BUF + 0xB000, 0).unwrap();
+        let timeout = field!(buf(), Buf.slot_b).cast::<i64>();
+        t.m.write_pod(timeout, &0).unwrap();
         let want = if h == STD_INPUT { NtStatus::TIMEOUT } else { NtStatus::SUCCESS };
-        assert_eq!(t.call(RawCall::new(Sysno::NtWaitForSingleObject, &[h.0, 0, BUF + 0xB000])), want);
+        assert_eq!(t.call(RawCall::new(Sysno::NtWaitForSingleObject, &[h.0, 0, timeout.addr()])), want);
     }
     // `handles-flush-in 1 0`, `-flush-out 0 6`.
     let flush = |t: &mut T, h: Handle| t.call(RawCall::new(Sysno::NtFlushBuffersFile, &[h.0, IOSB]));
@@ -479,13 +483,14 @@ fn the_screen_buffer_is_the_terminals_size_and_the_record_takes_changes() {
     assert_eq!(t.con_u32(STD_OUTPUT, op::GET_LARGEST_WINDOW, &[]), Ok(80 | 25 << 16));
     // `size-cursor-info`.
     assert_eq!(t.con(STD_OUTPUT, op::GET_CURSOR_INFO, &[], 8), NtStatus::SUCCESS);
-    assert_eq!((t.m.read_u32(OUTB).unwrap(), t.m.read_u32(OUTB + 4).unwrap()), (25, 1));
-    let info = |size: u32, visible: u32| [size.to_le_bytes(), visible.to_le_bytes()].concat();
+    let cursor = |t: &T| t.m.read_pod(GuestPtr::<ConsoleCursorInfo>::new(OUTB)).unwrap();
+    assert_eq!((cursor(&t).size, cursor(&t).visible), (25, 1));
+    let info = |size: u32, visible: u32| guest_mem::to_bytes(&ConsoleCursorInfo { size, visible });
     assert_eq!(t.con(STD_OUTPUT, op::SET_CURSOR_INFO, &info(50, 0), 0), NtStatus::SUCCESS);
     assert_eq!(t.con(STD_OUTPUT, op::SET_CURSOR_INFO, &info(0, 1), 0), NtStatus::INVALID_PARAMETER);
     assert_eq!(t.con(STD_OUTPUT, op::SET_CURSOR_INFO, &info(101, 1), 0), NtStatus::INVALID_PARAMETER);
     assert_eq!(t.con(STD_OUTPUT, op::GET_CURSOR_INFO, &[], 8), NtStatus::SUCCESS);
-    assert_eq!((t.m.read_u32(OUTB).unwrap(), t.m.read_u32(OUTB + 4).unwrap()), (50, 0));
+    assert_eq!((cursor(&t).size, cursor(&t).visible), (50, 0));
     // `size-set-cursor-*`: inside the buffer, or 87.
     for (x, y, ok) in [(5, 5, true), (79, 24, true), (80, 0, false), (0, 25, false), (-1, 0, false), (0, 1000, false)] {
         let want = if ok { NtStatus::SUCCESS } else { NtStatus::INVALID_PARAMETER };

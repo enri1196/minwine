@@ -5,8 +5,10 @@
 use crate::imports as k;
 use crate::imports::HeapBlock;
 use crate::proc;
+use crate::ptr::GuestPtr;
 use crate::{call, call_e, ptr};
-use nt_types::window::{self as op, cursor as c};
+use controls::icons::{DirHeader, GroupEntry};
+use nt_types::window::{self as op, CaretRecord, cursor as c};
 
 const IMAGE_BITMAP: u32 = 0;
 const IMAGE_ICON: u32 = 1;
@@ -45,24 +47,22 @@ pub extern "system" fn LookupIconIdFromDirectoryEx(dir: u64, icon: u32, cx: i32,
     if dir == 0 {
         return 0;
     }
-    let ty = ptr::read_u16(dir + 2);
-    let n = ptr::read_u16(dir + 4);
-    if ty != if icon != 0 { 1 } else { 2 } || n == 0 {
+    // The program's group directory, parsed from copies of its header and
+    // of each entry (D688 rule 12).
+    let header = GuestPtr::<[u8; size_of::<DirHeader>()]>::new(dir);
+    let Some(head) = DirHeader::parse(&header.read()) else { return 0 };
+    let n = head.count;
+    if head.ty != if icon != 0 { DirHeader::ICON } else { DirHeader::CURSOR } || n == 0 {
         return 0;
     }
     let (cx, cy) = (if cx > 0 { cx } else { DEFAULT_SIZE }, if cy > 0 { cy } else { DEFAULT_SIZE });
+    let entries = header.add(1).cast::<[u8; size_of::<GroupEntry>()]>();
     let mut best: Option<(i64, u16, u16)> = None;
-    for i in 0..u64::from(n) {
-        let e = dir + 6 + 14 * i;
-        let (w, h) = if icon != 0 {
-            let w = i32::from(ptr::read_u8(e));
-            let h = i32::from(ptr::read_u8(e + 1));
-            (if w == 0 { 256 } else { w }, if h == 0 { 256 } else { h })
-        } else {
-            (i32::from(ptr::read_u16(e)), i32::from(ptr::read_u16(e + 2)) / 2)
-        };
-        let bits = ptr::read_u16(e + 6);
-        let id = ptr::read_u16(e + 12);
+    for i in 0..usize::from(n) {
+        let Some(e) = GroupEntry::parse(&entries.add(i).read()) else { return 0 };
+        let (w, h) = if icon != 0 { e.icon_size() } else { e.cursor_size() };
+        let (w, h) = (w as i32, h as i32);
+        let (bits, id) = (e.bit_count, e.id);
         let d = i64::from((w - cx).abs() + (h - cy).abs());
         let better = match best {
             None => true,
@@ -414,16 +414,16 @@ const CARET_ERASE_IN: u64 = 3;
 /// The caret's drawing (D369): the host says whether to invert and where;
 /// the rectangle is inverted in the caret window's DC. The caret's window.
 pub(crate) fn caret_paint(mode: u64, hwnd: u64) -> u64 {
-    let mut r = [0u64; 8];
+    let mut r = CaretRecord::default();
     let (flip, _) = call_e(op::CURSOR, &[c::CARET_INVERT, mode, hwnd, ptr::addr_of(&mut r)]);
     if flip != 0 {
-        let dc = call_e(op::GET_DC, &[r[0], 0]).0;
+        let dc = call_e(op::GET_DC, &[r.hwnd, 0]).0;
         if dc != 0 {
-            call_e(op::GDI_PATBLT, &[dc, r[1], r[2], r[3], r[4], DSTINVERT]);
-            call_e(op::RELEASE_DC, &[r[0], dc]);
+            call_e(op::GDI_PATBLT, &[dc, r.x, r.y, r.width, r.height, DSTINVERT]);
+            call_e(op::RELEASE_DC, &[r.hwnd, dc]);
         }
     }
-    r[0]
+    r.hwnd
 }
 
 /// The caret's blink, due on its internal timer.

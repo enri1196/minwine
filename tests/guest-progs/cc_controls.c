@@ -130,15 +130,22 @@ static LRESULT CALLBACK parent_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         }
         if (code == TBN_DROPDOWN)
             item = (DWORD_PTR)((NMTOOLBARW *)lp)->iItem;
+        if (code == TCN_KEYDOWN) {
+            // Packed (commctrl.h's pshpack1.h): wVKey at 24, flags at 26.
+            NMTCKEYDOWN *k = (NMTCKEYDOWN *)lp;
+            item = k->wVKey;
+            data = k->flags;
+        }
         if (code == RBN_CHEVRONPUSHED) {
             NMREBARCHEVRON *c = (NMREBARCHEVRON *)lp;
             item = c->uBand;
             data = c->wID;
         }
-        if (code == RBN_DELETINGBAND) {
+        if (code == RBN_DELETINGBAND || code == RBN_DELETEDBAND) {
             NMREBAR *r = (NMREBAR *)lp;
             item = r->uBand;
             data = r->wID;
+            state = r->dwMask;
         }
         if (code == TTN_SHOW || code == TTN_POP)
             item = n->idFrom;
@@ -342,11 +349,15 @@ static int mode_tab(void) {
     expect_true("tab-veto-selchanging", find_ev(0, WM_NOTIFY, TCN_SELCHANGING, t) >= 0);
     expect("tab-veto-no-selchange", count_ev(WM_NOTIFY, TCN_SELCHANGE), 0);
     expect("tab-veto-cursel", SendMessageW(t, TCM_GETCURSEL, 0, 0), 3);
-    // The keyboard: TCN_KEYDOWN, then the change.
+    // The keyboard: TCN_KEYDOWN, then the change. NMTCKEYDOWN's flags are
+    // the lParam's high word, at its SDK place (native run ctl-defects r1,
+    // docs/m9-evidence/ctl-defects-r1-windows: 0x14d for 0x014D0001; D710).
     nev = 0;
-    SendMessageW(t, WM_KEYDOWN, VK_LEFT, 0);
+    SendMessageW(t, WM_KEYDOWN, VK_LEFT, 0x014B0001);
     a = find_ev(0, WM_NOTIFY, TCN_KEYDOWN, t);
     expect_true("tab-key-keydown", a >= 0);
+    expect("tab-key-keydown-vkey", a >= 0 ? (long long)ev[a].item : -1, VK_LEFT);
+    expect("tab-key-keydown-flags", a >= 0 ? (long long)ev[a].data : -1, 0x14B);
     expect_true("tab-key-selchange", find_ev(a < 0 ? 0 : a, WM_NOTIFY, TCN_SELCHANGE, t) > a);
     expect("tab-key-cursel", SendMessageW(t, TCM_GETCURSEL, 0, 0), 2);
 
@@ -988,6 +999,15 @@ static int mode_rebar(void) {
     expect_true("rb-deletingband", a >= 0);
     expect_true("rb-deletedband-after", b > a);
     expect("rb-deletingband-id", a >= 0 ? (long long)ev[a].data : -1, 8);
+    // NMREBAR as comctl32 6.16 fills it (native run ctl-defects r1,
+    // docs/m9-evidence/ctl-defects-r1-windows; D711): RBN_DELETINGBAND
+    // names the band's index, id, style and lParam; RBN_DELETEDBAND only
+    // its id, with uBand 0 for index 1.
+    expect("rb-deletingband-mask", a >= 0 ? (long long)ev[a].state : -1, RBNM_ID | RBNM_STYLE | RBNM_LPARAM);
+    expect("rb-deletingband-band", a >= 0 ? (long long)ev[a].item : -1, 1);
+    expect("rb-deletedband-mask", b >= 0 ? (long long)ev[b].state : -1, RBNM_ID);
+    expect("rb-deletedband-band", b >= 0 ? (long long)ev[b].item : -1, 0);
+    expect("rb-deletedband-id", b >= 0 ? (long long)ev[b].data : -1, 8);
     expect("rb-count-after-delete", SendMessageW(rb, RB_GETBANDCOUNT, 0, 0), 1);
     expect("rb-deleteband-bad", SendMessageW(rb, RB_DELETEBAND, 5, 0), 0);
     DestroyWindow(rb);

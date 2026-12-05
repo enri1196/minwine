@@ -2360,7 +2360,7 @@ kernelbase.dll QueueUserAPC                             partial  tests=conforman
 
 # M9 Task 08 (D253): waitable timers. A timer is an event of the NT layer;
 # NtSetTimer and NtCancelTimer are Local calls the runtime handles, and the
-# io_uring reactor (one absolute IORING_OP_TIMEOUT per clock, D697) fires
+# io_uring reactor (one absolute IORING_OP_TIMEOUT per clock, D716) fires
 # them; without a ring, a set fails with STATUS_NOT_SUPPORTED. The completion routine is a user APC of the setting thread (D245).
 # m9_timer passed on a native Windows Server 2025 run (docs/m9-evidence/task08-windows,
 # m9-check native-windows). The choices it does not assert are listed in D253.

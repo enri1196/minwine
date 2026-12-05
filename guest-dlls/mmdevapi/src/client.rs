@@ -4,24 +4,13 @@
 //! `wasapi::client`'s, `wasapi::format`'s and `wasapi::session`'s; this
 //! module reads the guest's arguments, makes the operation 114 calls and
 //! keeps the state.
-//!
-//! Layout (heap): the vtable at 0, the reference count at 8, the flow at
-//! 12, the endpoint's GUID at 16, the aggregated free-threaded marshaler's
-//! inner IUnknown at 32, the SRW lock at 40, the stream id at 48 (0 before
-//! Initialize), the capacity at 56, the buffer at 64, the stream's format
-//! at 72 (see [`store_wave`]), the stream latency at 96, the session GUID
-//! at 104, the client properties at 120, the session's handle at 128 (0
-//! before Initialize), the engine period in the stream's frames at 136, the
-//! [`Client`] state at 144, and after it 1 for a following client (D494),
-//! whose GUID is all zero: it is bound to the default of its flow; then the
-//! live render or capture client service (0: none, D517) and the device
-//! position of the epochs before the last Reset, in frames of SDL's device
-//! rate (D517).
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use guest_common::field;
+use nt_types::abi::{AudioClientProperties, Guid as AbiGuid, Plain};
 use nt_types::window::audio as sel;
-use wasapi::client::{self, CaptureGet, CapturePacket, Client, Engine, Release, ResetAction, Service};
+use wasapi::client::{self, CaptureGet, CapturePacket, Client, ClientState, Engine, Release, ResetAction, Service};
 use wasapi::device::{self, Flow};
 use wasapi::format::{self, Encoding, Malformed, Support, Wave};
 use wasapi::guid::{
@@ -29,41 +18,133 @@ use wasapi::guid::{
 };
 use wasapi::session::{self as ws, Handle, Key};
 use wasapi::stream::{self, Status};
-use wasapi::{hr, status, table};
+use wasapi::{hr, status};
 
 use crate::base::{self, read_guid};
 use crate::imports::{self as k, CoTaskBlock, HeapBlock};
-use crate::ptr::{self, read_u16, read_u32, read_u64, write_u8, write_u16, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, GuestSlice, read_bytes_into, write_u32, write_u64};
 use crate::table::Table;
 use crate::{f, service, session, sessobj};
 
-const _: () = assert!(stream::OPEN_SIZE == sel::OPEN_SIZE);
-const _: () = assert!(stream::STATUS_SIZE == sel::STATUS_SIZE);
 const _: () = assert!(client::MAX_CHANNELS == sel::MAX_FACTORS);
 
-const REFS: u64 = 8;
-const FLOW: u64 = 12;
-const GUID: u64 = 16;
-const FTM: u64 = 32;
-const LOCK: u64 = 40;
-const ID: u64 = 48;
-const CAPACITY: u64 = 56;
-const BUFFER: u64 = 64;
-const WAVE: u64 = 72;
-const LATENCY: u64 = 96;
-const SESSION: u64 = 104;
-const PROPERTIES: u64 = 120;
-const SESSIONH: u64 = 128;
-const PERIOD: u64 = 136;
-const STATE: u64 = 144;
-const FOLLOW: u64 = (STATE + client::STATE_SIZE as u64 + 7) & !7;
-const BUFFER_SERVICE: u64 = FOLLOW + 8;
-const DEVICE_BASE: u64 = BUFFER_SERVICE + 8;
-/// The live IAudioClock (D519), as [`BUFFER_SERVICE`] for the buffer.
-const CLOCK_SERVICE: u64 = DEVICE_BASE + 8;
-const SIZE: u64 = CLOCK_SERVICE + 8;
+nt_types::abi_struct! {
+    // minwine's own 16-byte form of the stream's format (before:
+    // `store_wave`'s offsets from `WAVE`), not a WAVEFORMATEX.
+    #[layout(size = 16, no_padding)]
+    #[repr(C)]
+    pub struct WaveSlot {
+        /// 1 float, 0 PCM.
+        pub float: u8 = 0,
+        /// 1 when [`mask`](Self::mask) holds the channel mask.
+        pub has_mask: u8 = 1,
+        pub channels: u16 = 2,
+        pub rate: u32 = 4,
+        pub bits: u16 = 8,
+        pub valid: u16 = 10,
+        pub mask: u32 = 12,
+    }
+}
+
+nt_types::abi_struct! {
+    // Before: `REFS` 8, `FLOW` 12, `GUID` 16, `FTM` 32, `LOCK` 40, `ID` 48,
+    // `CAPACITY` 56, `BUFFER` 64, `WAVE` 72, `LATENCY` 96, `SESSION` 104,
+    // `PROPERTIES` 120, `SESSIONH` 128, `PERIOD` 136, `STATE` 144,
+    // `FOLLOW` 232 (`STATE` + `STATE_SIZE`, rounded up to 8),
+    // `BUFFER_SERVICE` 240, `DEVICE_BASE` 248, `CLOCK_SERVICE` 256 and
+    // `SIZE` 264.
+    #[layout(size = 264, no_padding)]
+    /// A client: a zeroed 264-byte process-heap block whose address the
+    /// program holds as its IAudioClient (2, 3) pointer. The program and
+    /// other threads may reach it, so it is reached only through
+    /// `GuestPtr` projections (D688 rule 1): the count changes only
+    /// atomically through its field's address, the SRW lock is used at its
+    /// field's address, and [`ClientState`] is copied in and out under that
+    /// lock. The holes are never written (zero).
+    #[repr(C)]
+    pub struct AudioClient {
+        pub vtbl: u64 = 0,
+        pub refs: u32 = 8,
+        /// The endpoint's `EDataFlow`.
+        pub flow: u32 = 12,
+        /// The endpoint's GUID; all zero for a following client.
+        pub guid: AbiGuid = 16,
+        /// The aggregated free-threaded marshaler's inner IUnknown.
+        pub ftm: u64 = 32,
+        /// The SRW lock over the client's state (SRWLOCK_INIT is 0).
+        pub lock: u64 = 40,
+        /// The operation 114 stream (0 before Initialize).
+        pub id: u64 = 48,
+        /// The stream's capacity in frames.
+        pub capacity: u32 = 56,
+        pub _reserved1: u32 = 60,
+        /// The buffer, a block of the process heap the client owns until
+        /// its last Release; the program writes or reads it through the
+        /// address GetBuffer gives.
+        pub buffer: u64 = 64,
+        /// The stream's format ([`store_wave`]).
+        pub wave: WaveSlot = 72,
+        pub _reserved2: u64 = 88,
+        /// The stream latency (100 ns).
+        pub latency: u64 = 96,
+        /// The session GUID Initialize was given.
+        pub session: AbiGuid = 104,
+        /// SetClientProperties' `eCategory` and `Options`, kept (D483
+        /// item 6).
+        pub category: u32 = 120,
+        pub options: u32 = 124,
+        /// The session's handle (0 before Initialize).
+        pub session_handle: u64 = 128,
+        /// The engine period in the stream's frames.
+        pub period: u32 = 136,
+        pub _reserved3: u32 = 140,
+        /// The [`Client`] state.
+        pub state: ClientState = 144,
+        /// 1 for a following client (D494): it is bound to the default of
+        /// its flow.
+        pub follow: u32 = 232,
+        pub _reserved4: u32 = 236,
+        /// The live render or capture client service (0: none, D517).
+        pub buffer_service: u64 = 240,
+        /// The device position of the epochs before the last Reset, in
+        /// frames of SDL's device rate (D517).
+        pub device_base: u64 = 248,
+        /// The live IAudioClock (D519), as `buffer_service` for the buffer.
+        pub clock_service: u64 = 256,
+    }
+}
 
 static VTABLE: AtomicU64 = AtomicU64::new(0);
+
+/// Client `o`'s fields.
+fn at(o: u64) -> GuestPtr<AudioClient> {
+    GuestPtr::new(o)
+}
+
+/// The reference count's address, for its atomic updates.
+fn refs(o: u64) -> u64 {
+    field!(at(o), AudioClient.refs).addr()
+}
+
+/// The SRW lock's address.
+fn lock(o: u64) -> u64 {
+    field!(at(o), AudioClient.lock).addr()
+}
+
+/// The stream id.
+fn id_of(o: u64) -> u64 {
+    field!(at(o), AudioClient.id).read()
+}
+
+/// The buffer's address.
+fn buffer_of(o: u64) -> u64 {
+    field!(at(o), AudioClient.buffer).read()
+}
+
+/// The engine period in the stream's frames.
+fn period_of(o: u64) -> u32 {
+    field!(at(o), AudioClient.period).read()
+}
 
 /// A new client for endpoint `guid` of `flow`, into `out` (D483 item 1).
 pub fn create(flow: Flow, guid: &wasapi::guid::Guid, out: u64) -> u32 {
@@ -77,26 +158,22 @@ pub fn create_following(flow: Flow, out: u64) -> u32 {
 
 /// A new client bound to endpoint `guid`, or following (`None`).
 fn make(flow: Flow, guid: Option<&Guid>, out: u64) -> u32 {
-    let Some(object) = HeapBlock::new_zeroed(SIZE) else {
+    let Some(object) = HeapBlock::new_zeroed(size_of::<AudioClient>() as u64) else {
         return hr::E_OUTOFMEMORY;
     };
-    let o = object.addr();
-    write_u64(o, VTABLE.load(Ordering::Acquire));
-    write_u32(o + REFS, 1);
-    write_u32(o + FLOW, flow.edataflow());
+    let o = at(object.addr());
+    field!(o, AudioClient.vtbl).write(VTABLE.load(Ordering::Acquire));
+    field!(o, AudioClient.refs).write(1);
+    field!(o, AudioClient.flow).write(flow.edataflow());
     match guid {
-        Some(g) => {
-            for (j, &b) in g.iter().enumerate() {
-                write_u8(o + GUID + j as u64, b);
-            }
-        }
-        None => write_u32(o + FOLLOW, 1),
+        Some(g) => field!(o, AudioClient.guid).write(AbiGuid::from_bytes(*g)),
+        None => field!(o, AudioClient.follow).write(1),
     }
-    let inner = base::ftm(o);
+    let inner = base::ftm(o.addr());
     if inner == 0 {
         return hr::E_OUTOFMEMORY;
     }
-    write_u64(o + FTM, inner);
+    field!(o, AudioClient.ftm).write(inner);
     write_u64(out, base::counted(object));
     hr::S_OK
 }
@@ -105,57 +182,78 @@ fn make(flow: Flow, guid: Option<&Guid>, out: u64) -> u32 {
 
 /// A following client: bound to the default of its flow (D494).
 fn following(o: u64) -> bool {
-    read_u32(o + FOLLOW) != 0
+    field!(at(o), AudioClient.follow).read() != 0
 }
 
 /// The endpoint operation 114's OPEN and FORMAT name: the client's GUID, or
 /// 0 for the default of the flow (a following stream, D468).
 fn endpoint_arg(o: u64) -> u64 {
-    if following(o) { 0 } else { o + GUID }
+    if following(o) { 0 } else { field!(at(o), AudioClient.guid).addr() }
 }
 
 fn flow_of(o: u64) -> Flow {
-    Flow::from_direction(read_u32(o + FLOW)).unwrap_or(Flow::Render)
+    Flow::from_direction(field!(at(o), AudioClient.flow).read()).unwrap_or(Flow::Render)
 }
 
-/// Run `f` on the client's state under its lock.
+/// The client's state as its 88 bytes, a `wasapi` layout guest-common's
+/// `Pod` list cannot name.
+fn state_bytes(o: u64) -> GuestPtr<[u8; client::STATE_SIZE]> {
+    field!(at(o), AudioClient.state).cast()
+}
+
+/// The client's state, copied in.
+fn state_of(o: u64) -> ClientState {
+    ClientState::read_from(&state_bytes(o).read()).unwrap_or_default()
+}
+
+/// Run `f` on the client's state under its lock: copied in, then out.
 fn locked<T>(o: u64, f: impl FnOnce(&mut Client) -> T) -> T {
-    k::RtlAcquireSRWLockExclusive(o + LOCK);
-    let mut s = Client::decode(ptr::bytes(o + STATE, client::STATE_SIZE));
+    k::RtlAcquireSRWLockExclusive(lock(o));
+    let mut s = Client::from(state_of(o));
     let r = f(&mut s);
-    ptr::bytes_mut(o + STATE, client::STATE_SIZE).copy_from_slice(&s.encode());
-    k::RtlReleaseSRWLockExclusive(o + LOCK);
+    let mut bytes = [0u8; client::STATE_SIZE];
+    ClientState::from(&s).write_to(&mut bytes);
+    state_bytes(o).write(bytes);
+    k::RtlReleaseSRWLockExclusive(lock(o));
     r
 }
 
-/// The stream's format, kept at [`WAVE`]: encoding (0 PCM, 1 float), a
-/// mask flag, channels, rate, bits, valid bits, mask.
+/// The stream's format, kept in [`WaveSlot`]: encoding (0 PCM, 1 float),
+/// a mask flag, channels, rate, bits, valid bits, mask; one field at a
+/// time, in this order.
 fn store_wave(o: u64, w: &Wave) {
-    write_u8(o + WAVE, u8::from(w.encoding == Encoding::Float));
-    write_u8(o + WAVE + 1, u8::from(w.mask.is_some()));
-    write_u16(o + WAVE + 2, w.channels);
-    write_u32(o + WAVE + 4, w.rate);
-    write_u16(o + WAVE + 8, w.bits);
-    write_u16(o + WAVE + 10, w.valid);
-    write_u32(o + WAVE + 12, w.mask.unwrap_or(0));
+    let slot = field!(at(o), AudioClient.wave);
+    field!(slot, WaveSlot.float).write(u8::from(w.encoding == Encoding::Float));
+    field!(slot, WaveSlot.has_mask).write(u8::from(w.mask.is_some()));
+    field!(slot, WaveSlot.channels).write(w.channels);
+    field!(slot, WaveSlot.rate).write(w.rate);
+    field!(slot, WaveSlot.bits).write(w.bits);
+    field!(slot, WaveSlot.valid).write(w.valid);
+    field!(slot, WaveSlot.mask).write(w.mask.unwrap_or(0));
 }
 
 fn wave_of(o: u64) -> Wave {
+    let slot = field!(at(o), AudioClient.wave);
     Wave {
-        encoding: if ptr::read_u8(o + WAVE) == 1 { Encoding::Float } else { Encoding::Pcm },
-        mask: (ptr::read_u8(o + WAVE + 1) != 0).then(|| read_u32(o + WAVE + 12)),
-        channels: read_u16(o + WAVE + 2),
-        rate: read_u32(o + WAVE + 4),
-        bits: read_u16(o + WAVE + 8),
-        valid: read_u16(o + WAVE + 10),
+        encoding: if field!(slot, WaveSlot.float).read() == 1 { Encoding::Float } else { Encoding::Pcm },
+        mask: (field!(slot, WaveSlot.has_mask).read() != 0).then(|| field!(slot, WaveSlot.mask).read()),
+        channels: field!(slot, WaveSlot.channels).read(),
+        rate: field!(slot, WaveSlot.rate).read(),
+        bits: field!(slot, WaveSlot.bits).read(),
+        valid: field!(slot, WaveSlot.valid).read(),
     }
 }
 
 /// The guest's format at `p` (D484 item 2); a bad pointer faults, as on
-/// Windows.
+/// Windows. Copied in as before: the WAVEFORMATEX's 18 bytes, then, from
+/// the start again, all of it (18 or a WAVEFORMATEXTENSIBLE's 40).
 pub fn read_format(p: u64) -> Result<Wave, Malformed> {
-    let n = format::size_to_read(ptr::bytes(p, format::WAVEFORMATEX_SIZE));
-    format::parse(ptr::bytes(p, n))
+    let mut head = [0u8; format::WAVEFORMATEX_SIZE];
+    read_bytes_into(GuestPtr::new(p), &mut head);
+    let n = format::size_to_read(&head);
+    let mut whole = [0u8; format::EXTENSIBLE_SIZE];
+    read_bytes_into(GuestPtr::new(p), &mut whole[..n]);
+    format::parse(&whole[..n])
 }
 
 /// The endpoint now: its mix format and engine (D483 item 5, D484
@@ -168,7 +266,7 @@ fn endpoint(o: u64) -> Result<(Wave, Engine), u32> {
 /// [`endpoint`] with the endpoint's GUID (a following client's default).
 fn current(o: u64) -> Result<(Guid, Wave, Engine), u32> {
     if !following(o) {
-        let guid = read_guid(o + GUID);
+        let guid = field!(at(o), AudioClient.guid).read().to_bytes();
         return endpoint_of(flow_of(o), &guid).map(|(mix, engine)| (guid, mix, engine));
     }
     let flow = flow_of(o);
@@ -185,7 +283,7 @@ pub fn endpoint_of(flow: Flow, guid: &Guid) -> Result<(Wave, Engine), u32> {
     if e.state != device::DEVICE_STATE_ACTIVE {
         return Err(hr::AUDCLNT_E_DEVICE_INVALIDATED);
     }
-    let dev = table::device_format(ptr::bytes(t.rec(i), table::NAME));
+    let dev = t.device_format(i);
     Ok((format::mix(dev.map_or(0, |d| d.channels)), Engine::of(dev)))
 }
 
@@ -202,7 +300,7 @@ fn stream_code(s: &mut Client, answer: Option<u64>) -> u32 {
 /// and answers `AUDCLNT_E_DEVICE_INVALIDATED`.
 fn stream_status(o: u64, s: &mut Client) -> Result<Status, u32> {
     let mut rec = [0u8; stream::STATUS_SIZE];
-    let answer = base::call(&[sel::STATUS, read_u64(o + ID), ptr::addr_of(&mut rec)]);
+    let answer = base::call(&[sel::STATUS, id_of(o), ptr::addr_of(&mut rec)]);
     let h = stream_code(s, answer);
     if h != hr::S_OK {
         return Err(h);
@@ -235,7 +333,7 @@ extern "system" fn query_interface(this: u64, iid: u64, out: u64) -> u32 {
     }
     let g = read_guid(iid);
     if g == IID_IMARSHAL {
-        return base::ftm_marshal(read_u64(this + FTM), iid, out);
+        return base::ftm_marshal(field!(at(this), AudioClient.ftm).read(), iid, out);
     }
     // IAgileObject, another pointer than the client (D517: native run r4
     // `client-qi-agile 0x0 set other`): the marshaler's IMarshal, whose
@@ -244,7 +342,7 @@ extern "system" fn query_interface(this: u64, iid: u64, out: u64) -> u32 {
     if g == IID_IAGILEOBJECT {
         let mut marshal_iid = [0u8; 16];
         marshal_iid.copy_from_slice(&IID_IMARSHAL);
-        return base::ftm_marshal(read_u64(this + FTM), ptr::addr_of(&mut marshal_iid), out);
+        return base::ftm_marshal(field!(at(this), AudioClient.ftm).read(), ptr::addr_of(&mut marshal_iid), out);
     }
     if ![IID_IUNKNOWN, IID_IAUDIOCLIENT, IID_IAUDIOCLIENT2, IID_IAUDIOCLIENT3].contains(&g) {
         write_u64(out, 0);
@@ -256,18 +354,18 @@ extern "system" fn query_interface(this: u64, iid: u64, out: u64) -> u32 {
 }
 
 pub extern "system" fn add_ref(this: u64) -> u32 {
-    ptr::fetch_add_u32(this + REFS, 1).wrapping_add(1)
+    ptr::fetch_add_u32(refs(this), 1).wrapping_add(1)
 }
 
 /// A reference for the session's GAIN push (D489 item 5), unless the client
 /// is already on its way out (count 0): never revives a dying object.
 pub fn try_add_ref(o: u64) -> bool {
     loop {
-        let n = ptr::load_u32(o + REFS);
+        let n = ptr::load_u32(refs(o));
         if n == 0 {
             return false;
         }
-        if ptr::cas_u32(o + REFS, n, n + 1) {
+        if ptr::cas_u32(refs(o), n, n + 1) {
             return true;
         }
     }
@@ -275,25 +373,25 @@ pub fn try_add_ref(o: u64) -> bool {
 
 /// The client's session, once initialised.
 fn session_of(o: u64) -> Option<Handle> {
-    Handle::from_raw(read_u64(o + SESSIONH))
+    Handle::from_raw(field!(at(o), AudioClient.session_handle).read())
 }
 
 /// The last reference closes the stream (CLOSE) and frees the buffer;
 /// services hold references, so this runs after the last of them (D486
 /// item 2). The client leaves its session (D489 item 2).
 pub extern "system" fn release(this: u64) -> u32 {
-    let n = ptr::fetch_add_u32(this + REFS, u32::MAX).wrapping_sub(1);
+    let n = ptr::fetch_add_u32(refs(this), u32::MAX).wrapping_sub(1);
     if n == 0 {
-        let id = read_u64(this + ID);
+        let id = id_of(this);
         if id != 0 {
             let _ = base::call(&[sel::CLOSE, id]);
         }
         if let Some(h) = session_of(this) {
-            let running = Client::decode(ptr::bytes(this + STATE, client::STATE_SIZE)).phase == client::Phase::Running;
+            let running = Client::from(state_of(this)).phase == client::Phase::Running;
             session::free_texts(session::with(|t| t.leave(h, this, running)));
         }
-        drop(HeapBlock::from_raw(read_u64(this + BUFFER)));
-        base::release(read_u64(this + FTM));
+        drop(HeapBlock::from_raw(buffer_of(this)));
+        base::release(field!(at(this), AudioClient.ftm).read());
         base::free_object(this);
     }
     n
@@ -323,13 +421,12 @@ fn initialize(o: u64, mode: u32, flags: u32, hns: i64, fmt: u64, session: u64) -
             Err(h) => return h,
         };
         let Some(slots) = w.op114(sel::NO_MASK) else { return hr::AUDCLNT_E_UNSUPPORTED_FORMAT };
+        // The program's session GUID: copied into the client, then read
+        // again for the key, as before.
         if session != 0 {
-            ptr::copy(o + SESSION, session, 16);
+            field!(at(o), AudioClient.session).write(GuestPtr::<AbiGuid>::new(session).read());
         }
-        let mut sguid: Guid = [0; 16];
-        if session != 0 {
-            sguid.copy_from_slice(ptr::bytes(session, 16));
-        }
+        let sguid: Guid = if session != 0 { read_guid(session) } else { [0; 16] };
         // A following client's session is on the default at Initialize
         // (D494 item 3).
         let key = Key {
@@ -370,13 +467,14 @@ fn initialize(o: u64, mode: u32, flags: u32, hns: i64, fmt: u64, session: u64) -
                 return e;
             }
         };
-        write_u64(o + SESSIONH, h.to_raw());
-        write_u32(o + PERIOD, engine.period_frames(w.rate));
-        write_u64(o + ID, opened.id);
-        write_u32(o + CAPACITY, opened.capacity);
+        let c = at(o);
+        field!(c, AudioClient.session_handle).write(h.to_raw());
+        field!(c, AudioClient.period).write(engine.period_frames(w.rate));
+        field!(c, AudioClient.id).write(opened.id);
+        field!(c, AudioClient.capacity).write(opened.capacity);
         // The client's until its last `Release`.
-        write_u64(o + BUFFER, buffer.into_raw());
-        write_u64(o + LATENCY, engine.period_hns() as u64);
+        field!(c, AudioClient.buffer).write(buffer.into_raw());
+        field!(c, AudioClient.latency).write(engine.period_hns() as u64);
         store_wave(o, &w);
         s.initialized_with(flags, w.channels);
         // A session whose volume was changed already applies to the new
@@ -407,7 +505,7 @@ extern "system" fn get_buffer_size(this: u64, out: u64) -> u32 {
     }
     locked(this, |s| match s.query() {
         Ok(()) => {
-            write_u32(out, read_u32(this + CAPACITY));
+            write_u32(out, field!(at(this), AudioClient.capacity).read());
             hr::S_OK
         }
         Err(h) => h,
@@ -422,7 +520,7 @@ extern "system" fn get_stream_latency(this: u64, out: u64) -> u32 {
     }
     locked(this, |s| match s.latency() {
         Ok(()) => {
-            write_u64(out, read_u64(this + LATENCY));
+            write_u64(out, field!(at(this), AudioClient.latency).read());
             hr::S_OK
         }
         Err(h) => h,
@@ -440,7 +538,7 @@ extern "system" fn get_current_padding(this: u64, out: u64) -> u32 {
         match stream_status(this, s) {
             // A capture client's padding is its next packet (D488 item 3).
             Ok(st) if flow_of(this) == Flow::Capture => {
-                write_u32(out, s.next_packet(st.padding, read_u32(this + PERIOD)));
+                write_u32(out, s.next_packet(st.padding, period_of(this)));
                 hr::S_OK
             }
             Ok(st) => {
@@ -536,7 +634,7 @@ extern "system" fn start(this: u64) -> u32 {
         if let Err(h) = s.start() {
             return h;
         }
-        let h = stream_code(s, base::call(&[sel::START_STREAM, read_u64(this + ID)]));
+        let h = stream_code(s, base::call(&[sel::START_STREAM, id_of(this)]));
         if h == hr::S_OK {
             s.started();
             if let Some(sh) = session_of(this) {
@@ -554,7 +652,7 @@ extern "system" fn stop(this: u64) -> u32 {
         Ok(true) => {
             // An invalidated stream plays nothing: the client is stopped
             // either way (D483 item 3).
-            let h = stream_code(s, base::call(&[sel::STOP_STREAM, read_u64(this + ID)]));
+            let h = stream_code(s, base::call(&[sel::STOP_STREAM, id_of(this)]));
             if h == hr::S_OK || s.invalidated {
                 s.stopped();
                 if let Some(sh) = session_of(this) {
@@ -579,10 +677,11 @@ extern "system" fn reset(this: u64) -> u32 {
             // The device position goes on across a Reset (D517): keep the
             // epoch's frames, read before the RESET zeroes them.
             let kept = stream_status(this, s).map(|st| epoch_device_frames(this, &st));
-            let h = stream_code(s, base::call(&[sel::RESET, read_u64(this + ID)]));
+            let h = stream_code(s, base::call(&[sel::RESET, id_of(this)]));
             if h == hr::S_OK {
                 if let Ok(n) = kept {
-                    write_u64(this + DEVICE_BASE, read_u64(this + DEVICE_BASE).saturating_add(n));
+                    let base = field!(at(this), AudioClient.device_base);
+                    base.write(base.read().saturating_add(n));
                 }
                 s.reset_done();
             }
@@ -607,7 +706,7 @@ extern "system" fn set_event_handle(this: u64, handle: u64) -> u32 {
         if let Err(h) = s.set_event(handle) {
             return h;
         }
-        let h = base::code_with(base::call(&[sel::EVENT, read_u64(this + ID), handle]), status::event_hresult);
+        let h = base::code_with(base::call(&[sel::EVENT, id_of(this), handle]), status::event_hresult);
         if h == hr::S_OK {
             s.event_set = true;
         }
@@ -638,9 +737,14 @@ extern "system" fn get_service(this: u64, iid: u64, out: u64) -> u32 {
     }
 }
 
-/// The slot of a service kept while it lives: the buffer's or the clock's.
-fn slot_of(svc: Service) -> u64 {
-    if svc == Service::Clock { CLOCK_SERVICE } else { BUFFER_SERVICE }
+/// Client `o`'s slot of a service kept while it lives: the buffer's or the
+/// clock's.
+fn slot_of(o: u64, svc: Service) -> GuestPtr<u64> {
+    if svc == Service::Clock {
+        field!(at(o), AudioClient.clock_service)
+    } else {
+        field!(at(o), AudioClient.buffer_service)
+    }
 }
 
 /// The render or capture client, or the clock: the one alive, else a new
@@ -650,33 +754,33 @@ fn slot_of(svc: Service) -> u64 {
 /// service's last Release takes to clear the slot, so a service on its way
 /// out (count 0) is never handed out again.
 fn kept_service(o: u64, svc: Service, out: u64) -> u32 {
-    let slot = o + slot_of(svc);
-    k::RtlAcquireSRWLockExclusive(o + LOCK);
-    let live = read_u64(slot);
+    let slot = slot_of(o, svc);
+    k::RtlAcquireSRWLockExclusive(lock(o));
+    let live = slot.read();
     let h = if live != 0 && service::try_add_ref(live) {
         write_u64(out, live);
         hr::S_OK
     } else {
         let h = service::create(svc, o, out);
         if h == hr::S_OK {
-            write_u64(slot, read_u64(out));
+            slot.write(GuestPtr::<u64>::new(out).read());
         }
         h
     };
-    k::RtlReleaseSRWLockExclusive(o + LOCK);
+    k::RtlReleaseSRWLockExclusive(lock(o));
     h
 }
 
 /// The kept service `svc` of client `o` is going: forget it unless a newer
 /// one took its place.
 pub fn kept_service_gone(o: u64, svc: u64) {
-    k::RtlAcquireSRWLockExclusive(o + LOCK);
-    for slot in [BUFFER_SERVICE, CLOCK_SERVICE] {
-        if read_u64(o + slot) == svc {
-            write_u64(o + slot, 0);
+    k::RtlAcquireSRWLockExclusive(lock(o));
+    for slot in [slot_of(o, Service::Render), slot_of(o, Service::Clock)] {
+        if slot.read() == svc {
+            slot.write(0);
         }
     }
-    k::RtlReleaseSRWLockExclusive(o + LOCK);
+    k::RtlReleaseSRWLockExclusive(lock(o));
 }
 
 // ------------------------------------------------------------ IAudioClient2
@@ -696,15 +800,21 @@ extern "system" fn set_client_properties(this: u64, p: u64) -> u32 {
     if p == 0 {
         return hr::E_POINTER;
     }
-    let size = read_u32(p);
-    let options = if size >= client::PROPERTIES_SIZE { read_u32(p + 12) } else { 0 };
-    locked(this, |s| match client::client_properties(s.initialized(), size, read_u32(p + 4), options) {
-        Ok(()) => {
-            write_u32(this + PROPERTIES, read_u32(p + 8));
-            write_u32(this + PROPERTIES + 4, options);
-            hr::S_OK
+    // The program's fields one at a time, in this order, as before:
+    // cbSize, Options (16-byte form only), bIsOffload, then eCategory.
+    let props = GuestPtr::<AudioClientProperties>::new(p);
+    let size = field!(props, AudioClientProperties.cb_size).read();
+    let options = if size >= client::PROPERTIES_SIZE { field!(props, AudioClientProperties.options).read() } else { 0 };
+    locked(this, |s| {
+        let offload = field!(props, AudioClientProperties.is_offload).read() as u32;
+        match client::client_properties(s.initialized(), size, offload, options) {
+            Ok(()) => {
+                field!(at(this), AudioClient.category).write(field!(props, AudioClientProperties.category).read());
+                field!(at(this), AudioClient.options).write(options);
+                hr::S_OK
+            }
+            Err(h) => h,
         }
-        Err(h) => h,
     })
 }
 
@@ -810,9 +920,9 @@ pub fn get_buffer(o: u64, frames: u32, out: u64) -> u32 {
                 return hr::S_OK;
             }
             Ok(true) => match stream_status(o, s) {
-                Ok(st) => match s.check_out(frames, read_u32(o + CAPACITY), st.padding) {
+                Ok(st) => match s.check_out(frames, field!(at(o), AudioClient.capacity).read(), st.padding) {
                     Ok(()) => {
-                        write_u64(out, read_u64(o + BUFFER));
+                        write_u64(out, buffer_of(o));
                         return hr::S_OK;
                     }
                     Err(h) => h,
@@ -833,7 +943,7 @@ pub fn release_buffer(o: u64, frames: u32, flags: u32) -> u32 {
         Ok(Release::Nothing) => hr::S_OK,
         Ok(Release::Write { frames, silent }) => {
             let wflags = if silent { sel::SILENT } else { 0 };
-            let answer = base::call(&[sel::WRITE, read_u64(o + ID), read_u64(o + BUFFER), u64::from(frames), wflags]);
+            let answer = base::call(&[sel::WRITE, id_of(o), buffer_of(o), u64::from(frames), wflags]);
             stream_code(s, answer)
         }
     })
@@ -892,7 +1002,7 @@ pub fn device_position(o: u64, out: u64, qpc: u64) -> u32 {
         Ok((frames, st)) => {
             let rate = wave_of(o).rate;
             let now = client::convert_down(frames, rate, st.device_rate.unwrap_or(rate));
-            write_u64(out, read_u64(o + DEVICE_BASE).saturating_add(now));
+            write_u64(out, field!(at(o), AudioClient.device_base).read().saturating_add(now));
             if qpc != 0 {
                 write_u64(qpc, st.query_time);
             }
@@ -941,13 +1051,8 @@ fn apply_volumes(o: u64, s: &mut Client) -> u32 {
     let g = ws::render_gain(&s.volumes[..n], &session_volume(o, s.channels));
     note_unmapped(g.unmapped);
     let mut factors = g.factors;
-    let answer = base::call(&[
-        sel::GAIN,
-        read_u64(o + ID),
-        u64::from(g.scalar.to_bits()),
-        ptr::addr_of(&mut factors),
-        g.count as u64,
-    ]);
+    let answer =
+        base::call(&[sel::GAIN, id_of(o), u64::from(g.scalar.to_bits()), ptr::addr_of(&mut factors), g.count as u64]);
     stream_code(s, answer)
 }
 
@@ -998,8 +1103,10 @@ pub fn set_all_volumes(o: u64, count: u32, levels: u64) -> u32 {
     }
     let mut v = [0f32; client::MAX_CHANNELS];
     let n = (count as usize).min(client::MAX_CHANNELS);
-    for (i, l) in v[..n].iter_mut().enumerate() {
-        *l = f32::from_bits(read_u32(levels + 4 * i as u64));
+    // The program's `float[]`, one level at a time, as their bits.
+    let given = GuestSlice::new(GuestPtr::<u32>::new(levels), n);
+    for (l, bits) in v[..n].iter_mut().zip(given.iter()) {
+        *l = f32::from_bits(bits);
     }
     locked(o, |s| {
         // A count past 8 is past the channels: refused whole.
@@ -1025,8 +1132,9 @@ pub fn all_volumes(o: u64, count: u32, out: u64) -> u32 {
     }
     locked(o, |s| match s.all_volumes(count) {
         Ok(v) => {
+            let levels = GuestSlice::new(GuestPtr::<u32>::new(out), v.len());
             for (i, l) in v.iter().enumerate() {
-                write_u32(out + 4 * i as u64, l.to_bits());
+                levels.set(i, l.to_bits());
             }
             hr::S_OK
         }
@@ -1053,7 +1161,7 @@ pub fn next_packet_size(o: u64, out: u64) -> u32 {
                 Err(h) => return h,
             }
         };
-        write_u32(out, s.next_packet(ready, read_u32(o + PERIOD)));
+        write_u32(out, s.next_packet(ready, period_of(o)));
         hr::S_OK
     })
 }
@@ -1087,7 +1195,7 @@ pub fn capture_get_buffer(o: u64, data: u64, frames: u64, flags: u64, position: 
             write_u64(data, 0);
         } else {
             write_u32(flags, p.flags);
-            write_u64(data, read_u64(o + BUFFER));
+            write_u64(data, buffer_of(o));
             if position != 0 {
                 write_u64(position, p.position);
             }
@@ -1103,12 +1211,12 @@ pub fn capture_get_buffer(o: u64, data: u64, frames: u64, flags: u64, position: 
 /// and flags, and the volumes applied to the copy (D488 items 4 and 9).
 fn read_packet(o: u64, s: &mut Client) -> Result<CapturePacket, u32> {
     let st = stream_status(o, s)?;
-    let n = s.next_packet(st.padding, read_u32(o + PERIOD));
+    let n = s.next_packet(st.padding, period_of(o));
     let empty = CapturePacket { frames: 0, flags: 0, position: 0, qpc: 0 };
     if n == 0 {
         return Ok(empty);
     }
-    let answer = base::call(&[sel::READ, read_u64(o + ID), read_u64(o + BUFFER), u64::from(n)]);
+    let answer = base::call(&[sel::READ, id_of(o), buffer_of(o), u64::from(n)]);
     let h = stream_code(s, answer);
     if h != hr::S_OK {
         return Err(h);
@@ -1127,7 +1235,9 @@ fn read_packet(o: u64, s: &mut Client) -> Result<CapturePacket, u32> {
     let (factors, unmapped) = ws::capture_factors(&s.volumes[..n], &session_volume(o, s.channels));
     note_unmapped(unmapped);
     let len = got as usize * w.block_align() as usize;
-    client::scale(ptr::bytes_mut(read_u64(o + BUFFER), len), &w, &factors[..n]);
+    // D688 rule 7's named hot path: the packet scaled in place, under the
+    // client's lock, with no packet checked out (`CaptureGet::Read`).
+    ptr::capture_packet(buffer_of(o), len, |packet| client::scale(packet, &w, &factors[..n]));
     Ok(CapturePacket { frames: got, flags, position, qpc: st.query_time })
 }
 

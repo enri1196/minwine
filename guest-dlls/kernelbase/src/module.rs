@@ -7,16 +7,15 @@
 
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, read_u64, write_u16, write_u64};
+use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, write_u16, write_u64};
 use guest_common::sync::SpinLock;
-use nt_types::abi::{AnsiString, BuffPtr};
-use nt_types::layout::{ldr_data_table_entry as le, peb};
+use nt_types::abi::{AnsiString, BuffPtr, LdrDataTableEntry, Peb};
 
-use crate::base::{self, FALSE, TRUE, UnicodeString, Wide, bool_of, err, fail};
+use crate::base::{self, FALSE, TRUE, Wide, bool_of, err, fail};
 use crate::imports::{self, HeapBlock};
 
 fn exe_base() -> u64 {
-    read_u64(base::peb_addr() + peb::IMAGE_BASE_ADDRESS as u64)
+    guest_common::field!(ptr::peb(), Peb.image_base_address).read()
 }
 
 /// `HMODULE GetModuleHandleW(LPCWSTR lpModuleName)`: NULL is the exe.
@@ -133,7 +132,7 @@ fn load_from_user_dirs(name: u64, search: u32, dont_resolve: bool) -> Result<Opt
         return Ok(None);
     }
     let n = ptr::wcslen(name);
-    let at = |i: usize| read_u16(name + 2 * i as u64);
+    let at = |i: usize| GuestPtr::<u16>::new(name).add(i).read();
     if (0..n).any(|i| matches!(at(i), 0x5C | 0x2F | 0x3A)) {
         return Ok(None);
     }
@@ -149,19 +148,20 @@ fn load_from_user_dirs(name: u64, search: u32, dont_resolve: bool) -> Result<Opt
         // called under it.
         let dir_len = USER_DIRS.with(|dirs| {
             let dir = dirs[slot].as_ref()?.addr();
-            let dn = ptr::wcslen(dir) as u64;
+            let (dir, out) = (GuestPtr::<u16>::new(dir), GuestPtr::<u16>::new(buf.addr()));
+            let dn = ptr::wcslen(dir.addr());
             for i in 0..dn {
-                write_u16(buf.addr() + 2 * i, read_u16(dir + 2 * i));
+                out.add(i).write(dir.add(i).read());
             }
-            if dn == 0 || read_u16(dir + 2 * (dn - 1)) != b'\\' as u16 {
-                write_u16(buf.addr() + 2 * dn, b'\\' as u16);
+            if dn == 0 || dir.add(dn - 1).read() != b'\\' as u16 {
+                out.add(dn).write(b'\\' as u16);
                 return Some(dn + 1);
             }
             Some(dn)
         });
         let Some(mut len) = dir_len else { continue };
         let mut put = |c: u16| {
-            write_u16(buf.addr() + 2 * len, c);
+            GuestPtr::<u16>::new(buf.addr()).add(len).write(c);
             len += 1;
         };
         for i in 0..n {
@@ -209,7 +209,7 @@ pub extern "system" fn LoadLibraryExW(name: u64, file: u64, flags: u32) -> u64 {
         return 0;
     }
     let n = ptr::wcslen(name);
-    let has_sep = (0..n).any(|i| matches!(read_u16(name + 2 * i as u64), 0x5C | 0x2F));
+    let has_sep = (0..n).any(|i| matches!(GuestPtr::<u16>::new(name).add(i).read(), 0x5C | 0x2F));
     // A relative path with a directory part is made absolute here, as
     // Windows does; the loader only takes names and absolute paths.
     let full = if has_sep && imports::RtlDetermineDosPathNameType_U(name) == 5 {
@@ -320,13 +320,14 @@ pub extern "system" fn GetProcAddress(module: u64, name: u64) -> u64 {
 }
 
 /// The LDR entry of the module at `base` (NULL: the exe).
-fn entry_of(module: u64) -> Option<u64> {
+fn entry_of(module: u64) -> Option<GuestPtr<LdrDataTableEntry>> {
     let base = if module == 0 { exe_base() } else { module };
     let mut e = 0u64;
-    if imports::LdrFindEntryForAddress(base, addr_of(&mut e)) != 0 || read_u64(e + le::DLL_BASE as u64) != base {
+    if imports::LdrFindEntryForAddress(base, addr_of(&mut e)) != 0 {
         return None;
     }
-    Some(e)
+    let e = GuestPtr::<LdrDataTableEntry>::new(e);
+    (guest_common::field!(e, LdrDataTableEntry.dll_base).read() == base).then_some(e)
 }
 
 /// `DWORD GetModuleFileNameW(HMODULE hModule, LPWSTR lpFilename, DWORD nSize)`: a cut
@@ -337,7 +338,7 @@ pub extern "system" fn GetModuleFileNameW(module: u64, out: u64, size: u32) -> u
         base::set_error(err::MOD_NOT_FOUND);
         return 0;
     };
-    let name = GuestPtr::<UnicodeString>::new(e + le::FULL_DLL_NAME as u64).read();
+    let name = guest_common::field!(e, LdrDataTableEntry.full_dll_name).read();
     let (len, buf) = (u32::from(name.length) / 2, name.buffer.addr());
     if size == 0 {
         base::set_error(err::INSUFFICIENT_BUFFER);
@@ -345,12 +346,12 @@ pub extern "system" fn GetModuleFileNameW(module: u64, out: u64, size: u32) -> u
     }
     if len < size {
         ptr::copy(out, buf, 2 * len as u64);
-        write_u16(out + 2 * len as u64, 0);
+        GuestPtr::<u16>::new(out).add(len as usize).write(0);
         base::set_error(err::SUCCESS);
         return len;
     }
     ptr::copy(out, buf, 2 * (size as u64 - 1));
-    write_u16(out + 2 * (size as u64 - 1), 0);
+    GuestPtr::<u16>::new(out).add(size as usize - 1).write(0);
     base::set_error(err::INSUFFICIENT_BUFFER);
     size
 }
@@ -410,7 +411,7 @@ pub extern "system" fn AddDllDirectory(dir: u64) -> u64 {
         return 0;
     };
     for i in 0..=n {
-        write_u16(copy.addr() + 2 * i as u64, read_u16(dir + 2 * i as u64));
+        GuestPtr::<u16>::new(copy.addr()).add(i).write(GuestPtr::<u16>::new(dir).add(i).read());
     }
     // The slot's until RemoveDllDirectory; dropped when every slot is
     // taken.

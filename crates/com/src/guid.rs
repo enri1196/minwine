@@ -3,6 +3,8 @@
 //! A GUID is kept in Windows' memory layout: Data1 (u32), Data2 and Data3
 //! (u16), all little-endian, then the eight Data4 bytes.
 
+use nt_types::abi::Guid;
+
 use crate::hr;
 
 /// `{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}` with its NUL: 39 units.
@@ -10,25 +12,34 @@ pub const TEXT_UNITS: usize = 39;
 
 const HEX: &[u8; 16] = b"0123456789ABCDEF";
 
-/// The order in which the 16 bytes appear in the text.
-const ORDER: [usize; 16] = [3, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15];
-
 /// `StringFromGUID2`'s text, upper case, with the NUL.
 pub fn format(g: &[u8; 16]) -> [u16; TEXT_UNITS] {
+    let g = Guid::from_bytes(*g);
     let mut d = [0u16; TEXT_UNITS];
     let mut n = 0;
-    d[n] = u16::from(b'{');
-    n += 1;
-    for (i, &b) in ORDER.iter().enumerate() {
-        if matches!(i, 4 | 6 | 8 | 10) {
-            d[n] = u16::from(b'-');
-            n += 1;
+    let mut put = |c: u8| {
+        d[n] = u16::from(c);
+        n += 1;
+    };
+    let hex = |v: u64, digits: u32, put: &mut dyn FnMut(u8)| {
+        for k in (0..digits).rev() {
+            put(HEX[((v >> (4 * k)) & 15) as usize]);
         }
-        d[n] = u16::from(HEX[usize::from(g[b] >> 4)]);
-        d[n + 1] = u16::from(HEX[usize::from(g[b] & 15)]);
-        n += 2;
+    };
+    put(b'{');
+    hex(u64::from(g.data1), 8, &mut put);
+    put(b'-');
+    hex(u64::from(g.data2), 4, &mut put);
+    put(b'-');
+    hex(u64::from(g.data3), 4, &mut put);
+    put(b'-');
+    for (i, &b) in g.data4.iter().enumerate() {
+        if i == 2 {
+            put(b'-');
+        }
+        hex(u64::from(b), 2, &mut put);
     }
-    d[n] = u16::from(b'}');
+    put(b'}');
     d
 }
 
@@ -51,33 +62,39 @@ pub fn parse_braced(at: impl Fn(usize) -> u16, g: &mut [u8; 16]) -> bool {
     if at(0) != u16::from(b'{') {
         return false;
     }
+    let mut v = Guid::from_bytes(*g);
+    let ok = parse_fields(at, &mut v);
+    *g = v.to_bytes();
+    ok
+}
+
+/// [`parse_braced`]'s fields, each stored in `g` as the text completes it.
+fn parse_fields(at: impl Fn(usize) -> u16, g: &mut Guid) -> bool {
     // Data1, in place.
-    g[0..4].copy_from_slice(&[0; 4]);
-    let mut d1: u32 = 0;
+    g.data1 = 0;
     for i in 1..9 {
         let Some(v) = hex(at(i)) else { return false };
-        d1 = d1 << 4 | u32::from(v);
-        g[0..4].copy_from_slice(&d1.to_le_bytes());
+        g.data1 = g.data1 << 4 | u32::from(v);
     }
     let dash = |i: usize| at(i) == u16::from(b'-');
     if !dash(9) {
         return false;
     }
     // Data2 and Data3: four digits each, stored whole.
-    for (start, off) in [(10usize, 4usize), (15, 6)] {
+    for (start, field) in [(10usize, &mut g.data2), (15, &mut g.data3)] {
         let mut v: u16 = 0;
         for i in start..start + 4 {
             let Some(h) = hex(at(i)) else { return false };
             v = v << 4 | u16::from(h);
         }
-        g[off..off + 2].copy_from_slice(&v.to_le_bytes());
+        *field = v;
         if !dash(start + 4) {
             return false;
         }
     }
     // Data4: two bytes, a dash, six bytes.
     let mut pos = 20;
-    for k in 0..8 {
+    for (k, byte) in g.data4.iter_mut().enumerate() {
         if k == 2 {
             if !dash(pos) {
                 return false;
@@ -85,7 +102,7 @@ pub fn parse_braced(at: impl Fn(usize) -> u16, g: &mut [u8; 16]) -> bool {
             pos += 1;
         }
         let (Some(a), Some(b)) = (hex(at(pos)), hex(at(pos + 1))) else { return false };
-        g[8 + k] = a << 4 | b;
+        *byte = a << 4 | b;
         pos += 2;
     }
     at(37) == u16::from(b'}') && at(38) == 0
@@ -134,10 +151,7 @@ pub fn iid_from_string(at: impl Fn(usize) -> u16, len: usize, g: &mut [u8; 16]) 
 
 /// Bytes of a GUID given as fields.
 pub const fn of(d1: u32, d2: u16, d3: u16, d4: [u8; 8]) -> [u8; 16] {
-    let a = d1.to_le_bytes();
-    let b = d2.to_le_bytes();
-    let c = d3.to_le_bytes();
-    [a[0], a[1], a[2], a[3], b[0], b[1], c[0], c[1], d4[0], d4[1], d4[2], d4[3], d4[4], d4[5], d4[6], d4[7]]
+    Guid { data1: d1, data2: d2, data3: d3, data4: d4 }.to_bytes()
 }
 
 /// `{xxxxxxxx-0000-0000-C000-000000000046}`: the OLE base GUIDs.

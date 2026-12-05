@@ -29,9 +29,11 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
+use guest_mem::to_bytes;
 use nt_abi::{NtReply, ObjectAttributes, Output};
+use nt_types::abi::{ClientId, Plain, ThreadBasicInformation, UnicodeString};
 use nt_types::file::{OBJ_INHERIT, OBJ_VALID_ATTRIBUTES};
-use nt_types::sync::thread::{self as th, basic_information as tbi};
+use nt_types::sync::thread as th;
 use nt_types::{Handle, NtStatus};
 
 use crate::handles::Entry;
@@ -681,7 +683,7 @@ pub(crate) fn query(
     buffer: u64,
 ) -> Result<(NtStatus, Vec<u8>, u32), NtStatus> {
     let (size, needed) = match class {
-        th::BASIC_INFORMATION => (tbi::SIZE, th::QUERY_LIMITED_INFORMATION),
+        th::BASIC_INFORMATION => (ThreadBasicInformation::SIZE, th::QUERY_LIMITED_INFORMATION),
         th::QUERY_SET_WIN32_START_ADDRESS => (8, th::QUERY_INFORMATION),
         th::AM_I_LAST_THREAD | th::PRIORITY_BOOST | th::IS_IO_PENDING | th::IS_TERMINATED | th::SUSPEND_COUNT => {
             (4, th::QUERY_LIMITED_INFORMATION)
@@ -702,18 +704,15 @@ pub(crate) fn query(
     let st = t.state();
     let u32_data = |v: u32| v.to_le_bytes().to_vec();
     let data = match class {
-        th::BASIC_INFORMATION => {
-            let mut v = vec![0u8; tbi::SIZE];
-            let exit = st.exit_code.unwrap_or(NtStatus::PENDING.to_raw());
-            v[tbi::EXIT_STATUS..tbi::EXIT_STATUS + 4].copy_from_slice(&exit.to_le_bytes());
-            v[tbi::TEB_BASE_ADDRESS..tbi::TEB_BASE_ADDRESS + 8].copy_from_slice(&st.teb.to_le_bytes());
-            v[tbi::CLIENT_ID..tbi::CLIENT_ID + 8].copy_from_slice(&b.process_id.to_le_bytes());
-            v[tbi::CLIENT_ID + 8..tbi::CLIENT_ID + 16].copy_from_slice(&(t.tid as u64).to_le_bytes());
-            v[tbi::AFFINITY_MASK..tbi::AFFINITY_MASK + 8].copy_from_slice(&st.affinity.to_le_bytes());
-            v[tbi::PRIORITY..tbi::PRIORITY + 4].copy_from_slice(&priority_of(st.priority).to_le_bytes());
-            v[tbi::BASE_PRIORITY..tbi::BASE_PRIORITY + 4].copy_from_slice(&st.priority.to_le_bytes());
-            v
-        }
+        th::BASIC_INFORMATION => to_bytes(&ThreadBasicInformation {
+            exit_status: st.exit_code.unwrap_or(NtStatus::PENDING.to_raw()),
+            teb_base_address: st.teb,
+            client_id: ClientId { unique_process: b.process_id, unique_thread: t.tid as u64 },
+            affinity_mask: st.affinity,
+            priority: priority_of(st.priority),
+            base_priority: st.priority,
+            ..Default::default()
+        }),
         th::QUERY_SET_WIN32_START_ADDRESS => st.start_address.to_le_bytes().to_vec(),
         th::AM_I_LAST_THREAD => u32_data(last as u32),
         th::PRIORITY_BOOST => u32_data(st.boost_disabled as u32),
@@ -722,18 +721,15 @@ pub(crate) fn query(
         th::SUSPEND_COUNT => u32_data(st.suspend),
         th::HIDE_FROM_DEBUGGER_CLASS => vec![st.hidden as u8],
         _ => {
-            // THREAD_NAME_INFORMATION: a UNICODE_STRING, then the text.
-            let units: Vec<u8> = st.name.iter().flat_map(|u| u.to_le_bytes()).collect();
-            let needed_len = (16 + units.len()) as u32;
+            // THREAD_NAME_INFORMATION: a UNICODE_STRING, then the text (no
+            // NUL).
+            let units = crate::objects::utf16_le(&st.name);
+            let needed_len = (UnicodeString::SIZE + units.len()) as u32;
             if length < needed_len {
                 return Ok((NtStatus::BUFFER_TOO_SMALL, Vec::new(), needed_len));
             }
-            let mut v = vec![0u8; 16];
-            v[0..2].copy_from_slice(&(units.len() as u16).to_le_bytes());
-            v[2..4].copy_from_slice(&(units.len() as u16).to_le_bytes());
-            if !units.is_empty() {
-                v[8..16].copy_from_slice(&(buffer + 16).to_le_bytes());
-            }
+            let at = buffer + UnicodeString::SIZE as u64;
+            let mut v = to_bytes(&crate::objects::self_relative(st.name.len(), at, 0, true));
             v.extend(units);
             v
         }

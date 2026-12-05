@@ -2,12 +2,12 @@
 //! the Win32 side. Name resolution, the command line, the environment block,
 //! the current directory, `STARTUPINFO` and attribute lists are done here;
 //! the runtime launches the child through the private `MinwineCreateProcess`
-//! call (`nt_types::layout::create_process`).
+//! call (`nt_types::create_process::CreateProcessRequest`, D701).
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, read_u32, read_u64, write_u32, write_u64};
-use nt_types::abi::{ProcessInformation, StartupInfoExW, StartupInfoW};
-use nt_types::layout::create_process as cp;
+use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, read_u64, write_u32, write_u64};
+use nt_types::abi::{KernelUserTimes, ProcessBasicInformation, ProcessInformation, StartupInfoExW, StartupInfoW};
+use nt_types::create_process::{self as cp, CreateProcessRequest};
 use nt_types::{Handle, NtStatus, RawCall, Sysno};
 
 use crate::base::{self, ObjectAttributes, TRUE, Wide, err, fail};
@@ -79,13 +79,13 @@ impl Units {
             self.block = Some(b);
             self.cap = cap;
         }
-        ptr::write_u16(self.ptr() + 2 * self.len as u64, u);
+        GuestPtr::<u16>::new(self.ptr()).add(self.len).write(u);
         self.len += 1;
         true
     }
 
     fn extend_from(&mut self, src: u64, n: usize) -> bool {
-        (0..n).all(|i| self.push(read_u16(src + 2 * i as u64)))
+        (0..n).all(|i| self.push(GuestPtr::<u16>::new(src).add(i).read()))
     }
 
     fn ptr(&self) -> u64 {
@@ -114,11 +114,11 @@ fn module_of_command_line(cmd: u64, out: u64) -> Result<u32, u32> {
     let Some(name) = HeapBlock::new(2 * (n as u64 + 1)) else { return Err(err::NOT_ENOUGH_MEMORY) };
     let try_prefix = |from: usize, to: usize| -> u32 {
         ptr::copy(name.addr(), cmd + 2 * from as u64, 2 * (to - from) as u64);
-        ptr::write_u16(name.addr() + 2 * (to - from) as u64, 0);
+        GuestPtr::<u16>::new(name.addr()).add(to - from).write(0);
         if to == from { 0 } else { search(name.addr(), out) }
     };
     if n > 0 && read_u16(cmd) == b'"' as u16 {
-        let end = (1..n).find(|&i| read_u16(cmd + 2 * i as u64) == b'"' as u16).unwrap_or(n);
+        let end = (1..n).find(|&i| GuestPtr::<u16>::new(cmd).add(i).read() == b'"' as u16).unwrap_or(n);
         return match try_prefix(1, end) {
             0 => Err(err::FILE_NOT_FOUND),
             len => Ok(len),
@@ -127,7 +127,7 @@ fn module_of_command_line(cmd: u64, out: u64) -> Result<u32, u32> {
     // Each white space ends a candidate; the whole line is the last.
     let mut at = 0;
     while at < n {
-        let c = read_u16(cmd + 2 * at as u64);
+        let c = GuestPtr::<u16>::new(cmd).add(at).read();
         if is_space(c) && at > 0 {
             let len = try_prefix(0, at);
             if len != 0 {
@@ -155,13 +155,15 @@ fn environment(env: u64, unicode: bool) -> Option<Units> {
     }
     if unicode {
         let mut i = 0usize;
-        while read_u16(env + 2 * i as u64) != 0 || read_u16(env + 2 * i as u64 + 2) != 0 {
+        let units = GuestPtr::<u16>::new(env);
+        while units.add(i).read() != 0 || units.add(i + 1).read() != 0 {
             i += 1;
         }
         return u.extend_from(env, i + 2).then_some(u);
     }
     let mut i = 0usize;
-    while ptr::read_u8(env + i as u64) != 0 || ptr::read_u8(env + i as u64 + 1) != 0 {
+    let bytes = GuestPtr::<u8>::new(env);
+    while bytes.add(i).read() != 0 || bytes.add(i + 1).read() != 0 {
         i += 1;
     }
     let mut ok = true;
@@ -253,8 +255,8 @@ fn create(
     if dir_len == 0 || dir_len >= 32768 {
         return Err(267);
     }
-    if read_u16(dir.addr() + 2 * (dir_len as u64 - 1)) != b'\\' as u16 {
-        ptr::write_u16(dir.addr() + 2 * dir_len as u64, b'\\' as u16);
+    if GuestPtr::<u16>::new(dir.addr()).add(dir_len - 1).read() != b'\\' as u16 {
+        GuestPtr::<u16>::new(dir.addr()).add(dir_len).write(b'\\' as u16);
         dir_len += 1;
     }
     // STARTUPINFO(EX): only the members below are read, each as needed.
@@ -269,8 +271,9 @@ fn create(
         GuestPtr::null()
     };
     let (list, pseudoconsole) = attributes(attribute_list)?;
-    let mut req = [0u64; cp::SIZE / 8];
-    let r = addr_of(&mut req);
+    // The request (D701): built whole on this stack, every field not set
+    // here zero.
+    let mut req = CreateProcessRequest::default();
     let mut fl = 0;
     if inherit != 0 {
         fl |= cp::FLAG_INHERIT_HANDLES;
@@ -283,12 +286,12 @@ fn create(
     }
     if let Some((handles, count)) = list {
         fl |= cp::FLAG_HANDLE_LIST;
-        write_u64(r + cp::HANDLE_LIST as u64, handles);
-        write_u32(r + cp::HANDLE_COUNT as u64, count);
+        req.handle_list = handles;
+        req.handle_count = count;
     }
     if let Some(hpc) = pseudoconsole {
         fl |= cp::FLAG_PSEUDOCONSOLE;
-        write_u64(r + cp::PSEUDOCONSOLE as u64, hpc);
+        req.pseudoconsole = hpc;
     }
     // The C runtime's data (D674 item 7): cbReserved2 bytes at lpReserved2,
     // which the child finds in its RuntimeData. Microsoft documents both as
@@ -298,43 +301,47 @@ fn create(
         (field!(si, StartupInfoW.cb_reserved2).read(), field!(si, StartupInfoW.reserved2).read());
     if cb_reserved2 != 0 && lp_reserved2 != 0 {
         fl |= cp::FLAG_RUNTIME_DATA;
-        write_u64(r + cp::RUNTIME_DATA as u64, lp_reserved2);
-        write_u32(r + cp::RUNTIME_DATA_LEN as u64, u32::from(cb_reserved2));
+        req.runtime_data = lp_reserved2;
+        req.runtime_data_len = u32::from(cb_reserved2);
     }
-    write_u64(r + cp::IMAGE as u64, image.addr());
-    write_u32(r + cp::IMAGE_LEN as u64, image_len);
-    write_u32(r + cp::CREATION_FLAGS as u64, flags);
-    write_u64(r + cp::COMMAND_LINE as u64, line.ptr());
-    write_u32(r + cp::COMMAND_LINE_LEN as u64, line.len as u32);
-    write_u32(r + cp::STARTUP_FLAGS as u64, si_flags);
-    write_u64(r + cp::ENVIRONMENT as u64, block.ptr());
-    write_u32(r + cp::ENVIRONMENT_LEN as u64, block.len as u32);
-    write_u32(r + cp::FLAGS as u64, fl);
-    write_u64(r + cp::CURRENT_DIRECTORY as u64, dir.addr());
-    write_u32(r + cp::CURRENT_DIRECTORY_LEN as u64, dir_len as u32);
+    req.image = image.addr();
+    req.image_len = image_len;
+    req.creation_flags = flags;
+    req.command_line = line.ptr();
+    req.command_line_len = line.len as u32;
+    req.startup_flags = si_flags;
+    req.environment = block.ptr();
+    req.environment_len = block.len as u32;
+    req.flags = fl;
+    req.current_directory = dir.addr();
+    req.current_directory_len = dir_len as u32;
     // The standard handles: STARTUPINFO's with STARTF_USESTDHANDLES, else
     // the creator's current ones (what GetStdHandle returns, after any
     // SetStdHandle). The runtime decides what the child gets (D328).
     let given =
         [field!(si, StartupInfoW.std_input), field!(si, StartupInfoW.std_output), field!(si, StartupInfoW.std_error)];
-    for (i, (which, given)) in [0xFFFF_FFF6u32, 0xFFFF_FFF5, 0xFFFF_FFF4].into_iter().zip(given).enumerate() {
-        let h = if si_flags & cp::STARTF_USESTDHANDLES != 0 {
+    for (slot, (which, given)) in
+        req.std_handles.iter_mut().zip([0xFFFF_FFF6u32, 0xFFFF_FFF5, 0xFFFF_FFF4].into_iter().zip(given))
+    {
+        *slot = if si_flags & cp::STARTF_USESTDHANDLES != 0 {
             given.read()
         } else {
-            base::std_handle_slot(which).map_or(0, read_u64)
+            base::std_handle_slot(which).map_or(0, |slot| slot.read())
         };
-        write_u64(r + cp::STD_HANDLES as u64 + 8 * i as u64, h);
     }
-    let status = ptr::gate_call(&RawCall::new(Sysno::MinwineCreateProcess, &[r]));
+    // The runtime writes the outputs into the block: read them back through
+    // its address only.
+    let r = GuestPtr::<CreateProcessRequest>::new(addr_of(&mut req));
+    let status = ptr::gate_call(&RawCall::new(Sysno::MinwineCreateProcess, &[r.addr()]));
     if !status.is_success() {
         return Err(imports::RtlNtStatusToDosError(status.to_raw()));
     }
     // PROCESS_INFORMATION: all 24 bytes, as before.
     GuestPtr::<ProcessInformation>::new(pi).write(ProcessInformation {
-        process: read_u64(r + cp::PROCESS_HANDLE as u64),
-        thread: read_u64(r + cp::THREAD_HANDLE as u64),
-        process_id: read_u32(r + cp::PROCESS_ID as u64),
-        thread_id: read_u32(r + cp::THREAD_ID as u64),
+        process: field!(r, CreateProcessRequest.process_handle).read(),
+        thread: field!(r, CreateProcessRequest.thread_handle).read(),
+        process_id: field!(r, CreateProcessRequest.process_id).read(),
+        thread_id: field!(r, CreateProcessRequest.thread_id).read(),
     });
     Ok(())
 }
@@ -413,9 +420,10 @@ pub extern "system" fn CreateProcessInternalW(
 }
 
 /// `PROCESS_BASIC_INFORMATION` of `h`, or the error.
-fn basic(h: u64) -> Result<[u64; 6], u32> {
-    let mut pbi = [0u64; 6];
-    let s = imports::NtQueryInformationProcess(h, 0, addr_of(&mut pbi), 48, 0);
+fn basic(h: u64) -> Result<ProcessBasicInformation, u32> {
+    let mut pbi = ProcessBasicInformation::default();
+    let size = size_of::<ProcessBasicInformation>() as u32;
+    let s = imports::NtQueryInformationProcess(h, 0, addr_of(&mut pbi), size, 0);
     if NtStatus(s).is_success() { Ok(pbi) } else { Err(imports::RtlNtStatusToDosError(s)) }
 }
 
@@ -425,7 +433,7 @@ fn basic(h: u64) -> Result<[u64; 6], u32> {
 pub extern "system" fn GetExitCodeProcess(h: u64, code: u64) -> u32 {
     match basic(h) {
         Ok(pbi) => {
-            write_u32(code, pbi[0] as u32);
+            write_u32(code, pbi.exit_status);
             TRUE
         }
         Err(e) => fail(e),
@@ -436,7 +444,7 @@ pub extern "system" fn GetExitCodeProcess(h: u64, code: u64) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn GetProcessId(h: u64) -> u32 {
     match basic(h) {
-        Ok(pbi) => pbi[4] as u32,
+        Ok(pbi) => pbi.unique_process_id as u32,
         Err(e) => {
             base::set_error(e);
             0
@@ -448,13 +456,16 @@ pub extern "system" fn GetProcessId(h: u64) -> u32 {
 /// LPFILETIME lpExitTime, LPFILETIME lpKernelTime, LPFILETIME lpUserTime)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetProcessTimes(h: u64, create: u64, exit: u64, kernel: u64, user: u64) -> u32 {
-    let mut t = [0u64; 4];
-    let s = imports::NtQueryInformationProcess(h, nt_types::memory::PROCESS_TIMES, addr_of(&mut t), 32, 0);
+    let mut t = KernelUserTimes::default();
+    let size = size_of::<KernelUserTimes>() as u32;
+    let s = imports::NtQueryInformationProcess(h, nt_types::memory::PROCESS_TIMES, addr_of(&mut t), size, 0);
     if !NtStatus(s).is_success() {
         return fail(imports::RtlNtStatusToDosError(s));
     }
-    for (out, v) in [create, exit, kernel, user].into_iter().zip(t) {
-        write_u64(out, v);
+    for (out, v) in
+        [create, exit, kernel, user].into_iter().zip([t.create_time, t.exit_time, t.kernel_time, t.user_time])
+    {
+        write_u64(out, v as u64);
     }
     TRUE
 }

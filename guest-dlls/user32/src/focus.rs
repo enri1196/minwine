@@ -5,10 +5,10 @@
 
 use crate::imports::HeapBlock;
 use crate::ptr::{GuestPtr, GuestSlice};
-use crate::{Record, SendMessageW, call, call_e, ptr};
+use crate::{SendMessageW, call, call_e, ptr};
 use guest_common::field;
 use nt_types::abi::{CbtActivateStruct, FlashWInfo, Point, Rect, WindowInfo, WindowPos};
-use nt_types::window::{self as op, focus as f, relation as rel};
+use nt_types::window::{self as op, FocusStep, focus as f, relation as rel};
 
 const WM_WINDOWPOSCHANGING: u32 = 0x46;
 const WM_WINDOWPOSCHANGED: u32 = 0x47;
@@ -29,21 +29,21 @@ pub(crate) fn run_plan(id: u64) {
 
 pub(crate) fn send_steps(id: u64) {
     loop {
-        let mut r: Record = [0; 8];
+        let mut r = FocusStep::default();
         let mut wpos = WindowPos::default();
         let wpos = GuestPtr::of(&mut wpos);
         let (more, _) = call_e(op::FOCUS, &[f::NEXT, id, ptr::addr_of(&mut r), wpos.addr()]);
         if more == 0 {
             return;
         }
-        match r[0] {
+        match r.kind {
             f::STEP_SEND => {
-                SendMessageW(r[1], r[2] as u32, r[3], r[4]);
+                SendMessageW(r.hwnd, r.message as u32, r.wparam, r.lparam);
             }
             f::STEP_ZTOP => {
-                let hwnd = r[1];
+                let hwnd = r.hwnd;
                 SendMessageW(hwnd, WM_WINDOWPOSCHANGING, 0, wpos.addr());
-                if call_e(op::FOCUS, &[f::ZORDER, hwnd, r[5]]).0 != 0 {
+                if call_e(op::FOCUS, &[f::ZORDER, hwnd, r.nested]).0 != 0 {
                     field!(wpos, WindowPos.flags).write(ZTOP_CHANGED);
                     SendMessageW(hwnd, WM_WINDOWPOSCHANGED, 0, wpos.addr());
                 }

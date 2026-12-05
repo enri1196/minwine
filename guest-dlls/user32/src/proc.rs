@@ -14,8 +14,7 @@
 use crate::imports::{self as k, HeapBlock};
 use crate::ptr::{self, GuestPtr};
 use guest_common::field;
-use nt_types::abi::{CreateStructW, ExceptionRecord};
-use nt_types::layout::{disposition as disp, exception_record as er};
+use nt_types::abi::{CreateStructW, ExceptionRecord, disposition as disp};
 
 pub const WM_CREATE: u32 = 0x01;
 pub const WM_SETTEXT: u32 = 0x0C;
@@ -46,7 +45,10 @@ pub enum Guard {
 /// receiver's own handler around its GetMessage loop never runs).
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) extern "system" fn fatal_handler(record: u64, _frame: u64, _context: u64, _dc: u64) -> u32 {
-    if field!(GuestPtr::<ExceptionRecord>::new(record), ExceptionRecord.exception_flags).read() & er::UNWIND != 0 {
+    if field!(GuestPtr::<ExceptionRecord>::new(record), ExceptionRecord.exception_flags).read()
+        & ExceptionRecord::UNWIND
+        != 0
+    {
         return disp::CONTINUE_SEARCH;
     }
     k::NtTerminateProcess(u64::MAX, FATAL_CALLBACK);
@@ -56,7 +58,10 @@ pub(crate) extern "system" fn fatal_handler(record: u64, _frame: u64, _context: 
 /// An exception leaves a timer procedure: unwound and dropped.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) extern "system" fn swallow_handler(record: u64, frame: u64, context: u64, _dc: u64) -> u32 {
-    if field!(GuestPtr::<ExceptionRecord>::new(record), ExceptionRecord.exception_flags).read() & er::UNWIND != 0 {
+    if field!(GuestPtr::<ExceptionRecord>::new(record), ExceptionRecord.exception_flags).read()
+        & ExceptionRecord::UNWIND
+        != 0
+    {
         return disp::CONTINUE_SEARCH;
     }
     let code = field!(GuestPtr::<ExceptionRecord>::new(record), ExceptionRecord.exception_code).read();

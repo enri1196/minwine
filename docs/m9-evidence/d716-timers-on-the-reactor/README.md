@@ -1,6 +1,6 @@
-# D697 evidence: the waitable timers on the io_uring reactor
+# D716 evidence: the waitable timers on the io_uring reactor
 
-Measured 2026-12-05, for the PR that implements D697. The old code is
+Measured 2026-12-05, for the PR that implements D716. The old code is
 `b14cd81` (the `minwine-timers` thread with its timerfds). The new code is
 `3ce5d46` (one absolute `IORING_OP_TIMEOUT` per clock on the reactor). Each
 was built as its own release binary, and both ran in interleaved rounds.
@@ -67,12 +67,12 @@ builds were not committed. The run is `lockstats.txt` (5 interleaved rounds,
 - The `waitable-timer-1ms-io` workload's cached file reads never reach the
   reactor (D392). Its reactor count in the new build is the timer passes
   alone. So that workload measures timers beside I/O, not on the I/O thread.
-  The pipe workload is the one that measures D697's case.
+  The pipe workload is the one that measures D716's case.
 
 ## Commands
 
 ```
-python3 -I docs/m9-evidence/d697-timers-on-the-reactor/interleave_bin.py 10 target/guest/system32 \
+python3 -I docs/m9-evidence/d716-timers-on-the-reactor/interleave_bin.py 10 target/guest/system32 \
   old=/home/user/minwine-old/target/release/minwine new=target/release/minwine \
   -- target/guest-progs/bench_timer_set.exe target/guest-progs/bench_timer_1ms.exe \
      target/guest-progs/bench_timer_1ms_io.exe target/guest-progs/bench_timer_1ms_pipe.exe \

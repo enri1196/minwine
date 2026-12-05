@@ -22,7 +22,7 @@
 
 use core::mem::offset_of;
 
-use crate::abi::Plain;
+use crate::abi::{Guid, Plain};
 
 /// `RTL_ACTIVATION_CONTEXT_STACK_FRAME_FLAG_*` (phnt `ntsxs.h`), and the
 /// `Flags` values native runs showed in frames Windows pushes, under names
@@ -191,6 +191,86 @@ crate::abi_struct! {
         pub element_count: u32 = 0,
         /// The hole before `Elements`; zero.
         pub _pad: u32 = 4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding, plain)]
+    /// `COMPATIBILITY_CONTEXT_ELEMENT` (`winnt.h`): one of
+    /// [`ActivationContextCompatibilityInformation`]'s elements, and the
+    /// record of the compiled context's compatibility section (D708),
+    /// which ntdll copies after the header. `type` is
+    /// `ACTCTX_COMPATIBILITY_ELEMENT_TYPE` (1 `supportedOS`, 3
+    /// `maxversiontested`, run r1). Before: `manifest::compile` wrote the
+    /// GUID at 0, the type at 16, zero at 20 and `MaxVersionTested` at 24;
+    /// `manifest::policy` read the GUID and the type byte at 16.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CompatibilityContextElement {
+        pub id: Guid = 0,
+        pub kind: u32 = 16,
+        /// The hole before `MaxVersionTested`; zero.
+        pub _pad0: u32 = 20,
+        pub max_version_tested: u64 = 24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 20, no_padding, plain)]
+    /// The DLL redirection section's `lpData` header
+    /// (`ACTIVATION_CONTEXT_DATA_DLL_REDIRECTION` in ReactOS's and phnt's
+    /// headers; not in the SDK), then its path segments
+    /// ([`ActCtxDataDllRedirectionPathSegment`]) at `path_segment_offset`
+    /// (D313, D708). Run r1 shows `ulLength` 20 for an entry: `size`. The
+    /// other fields' meanings come from those headers. Before:
+    /// `manifest::compile` `file` (size 0, flags 4, total path length 8,
+    /// segment count 12, segment offset 16) and `manifest::blob`
+    /// `dll_path`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ActCtxDataDllRedirection {
+        pub size: u32 = 0,
+        pub flags: u32 = 4,
+        pub total_path_length: u32 = 8,
+        pub path_segment_count: u32 = 12,
+        /// From the start of this header.
+        pub path_segment_offset: u32 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// One path segment of [`ActCtxDataDllRedirection`]
+    /// (`ACTIVATION_CONTEXT_DATA_DLL_REDIRECTION_PATH_SEGMENT`, ReactOS and
+    /// phnt): its length in bytes and its offset from the header. Before:
+    /// `manifest::compile` `file` (20 and 24 from the header) and
+    /// `manifest::blob` `dll_path`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ActCtxDataDllRedirectionPathSegment {
+        pub length: u32 = 0,
+        pub offset: u32 = 4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding, plain)]
+    /// The window class section's `lpData`
+    /// (`ACTIVATION_CONTEXT_DATA_WINDOW_CLASS_REDIRECTION` in ReactOS's and
+    /// phnt's headers; not in the SDK), each offset from its start (D313,
+    /// D708). Run r1 read a versioned class name through it; the other
+    /// fields' meanings come from those headers. Before: `manifest::compile`
+    /// `window_class` (size 0, flags 4, the versioned name's length 8 and
+    /// offset 12, the DLL name's length 16 and offset 20).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ActCtxDataWindowClassRedirection {
+        pub size: u32 = 0,
+        pub flags: u32 = 4,
+        pub version_specific_class_name_length: u32 = 8,
+        pub version_specific_class_name_offset: u32 = 12,
+        pub dll_name_length: u32 = 16,
+        pub dll_name_offset: u32 = 20,
     }
 }
 

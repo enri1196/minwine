@@ -514,3 +514,114 @@ fn d438_pens_palettes_tables_and_blending() {
         Err(err::INVALID_PARAMETER)
     );
 }
+
+/// RECT, the font object's LOGFONTW and LOGFONTA copies, LOGBRUSH, LOGPEN
+/// and EXTLOGPEN at `windef.h`'s and `wingdi.h`'s literal offsets: no case
+/// checks GetObject's bytes field by field (D688 rule 13).
+#[test]
+fn object_answers_keep_their_sdk_bytes() {
+    let r = Rect::new(-1, 2, 300, -4);
+    assert_eq!(r.to_bytes(), [0xFF, 0xFF, 0xFF, 0xFF, 2, 0, 0, 0, 0x2C, 1, 0, 0, 0xFC, 0xFF, 0xFF, 0xFF]);
+    assert_eq!(Rect::from_bytes(&r.to_bytes()), r);
+    let mut g = Gdi::new();
+    // LOGFONTW in, LOGFONTW and LOGFONTA (the face narrowed, `?` past
+    // ASCII) out, each in a 128-byte answer.
+    let mut lf = [0u8; 92];
+    for (i, v) in (1..=28u8).enumerate() {
+        lf[i] = v;
+    }
+    for (i, c) in [b'A' as u16, 0xE9, b'z' as u16].into_iter().enumerate() {
+        lf[28 + 2 * i..30 + 2 * i].copy_from_slice(&c.to_le_bytes());
+    }
+    let f = g.create_font(&lf).unwrap();
+    let (n, w) = g.object_bytes(f, 200, true, false).unwrap();
+    assert_eq!((n, &w[..92], &w[92..]), (128, &lf[..], &[0u8; 36][..]));
+    let (n, a) = g.object_bytes(f, 200, true, true).unwrap();
+    assert_eq!(n, 128);
+    assert_eq!(&a[..28], &lf[..28]);
+    assert_eq!(&a[28..32], &[b'A', b'?', b'z', 0]);
+    assert!(a[32..].iter().all(|&b| b == 0));
+    // LOGBRUSH: style 0, color 4, hatch 8.
+    let br = g.create_brush(0x0012_3456).unwrap();
+    let (_, b) = g.object_bytes(br, 16, true, false).unwrap();
+    assert_eq!(b, [0, 0, 0, 0, 0x56, 0x34, 0x12, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    // LOGPEN: style 0, width (a POINT) 4, color 12.
+    let p = g.create_pen(2, 7, 0x00AB_CDEF).unwrap();
+    let (_, b) = g.object_bytes(p, 16, true, false).unwrap();
+    assert_eq!(b, [2, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0xEF, 0xCD, 0xAB, 0]);
+    // EXTLOGPEN: style 0, width 4, brush style 8, color 12, hatch 16,
+    // entry count 24, the entries from 28.
+    let e = g.ext_create_pen(0x10007, 5, (0, 0x0001_0203, 0), Some(&[3, 1])).unwrap();
+    let (n, b) = g.object_bytes(e, 64, true, false).unwrap();
+    let d = |at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+    assert_eq!(n, 36);
+    assert_eq!([d(0), d(4), d(8), d(12), d(24), d(28), d(32)], [0x10007, 5, 0, 0x0001_0203, 2, 3, 1]);
+    assert_eq!(u64::from_le_bytes(b[16..24].try_into().unwrap()), 0);
+}
+
+/// BITMAP and DIBSECTION, GetObject's answers for a bitmap, at `wingdi.h`'s
+/// literal offsets, and the BITMAPINFOHEADER and masks a section reports:
+/// m9_gdi compares them with a native run, but no host test checks the
+/// bytes field by field (D688 rule 13).
+#[test]
+fn bitmap_answers_keep_their_sdk_bytes() {
+    let mut g = Gdi::new();
+    let m = VecMemory::new();
+    m.map(0x10000, 0x1000);
+    m.map(0x20000, 0x1000);
+    let le32 = |b: &mut Vec<u8>, at: usize, v: u32| b[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    let le16 = |b: &mut Vec<u8>, at: usize, v: u16| b[at..at + 2].copy_from_slice(&v.to_le_bytes());
+    // A 3 x -2, 16 bpp BI_RGB header, 11 and 13 pixels per metre.
+    let mut hdr = vec![0u8; 40];
+    le32(&mut hdr, 0, 40);
+    le32(&mut hdr, 4, 3);
+    le32(&mut hdr, 8, (-2i32) as u32);
+    le16(&mut hdr, 12, 1);
+    le16(&mut hdr, 14, 16);
+    le32(&mut hdr, 24, 11);
+    le32(&mut hdr, 28, 13);
+    m.write(0x10000, &hdr).unwrap();
+    let info = Info::read(&m, 0x10000).unwrap();
+    let h = g.add_section(dib::section(&info, 0, None).unwrap(), 0x20000).unwrap();
+    // BITMAP: type 0, width 4, height 8, width bytes 12, planes 16, bits
+    // per pixel 18, the bits 24.
+    let mut bm = vec![0u8; 32];
+    le32(&mut bm, 4, 3);
+    le32(&mut bm, 8, 2);
+    le32(&mut bm, 12, 8);
+    le16(&mut bm, 16, 1);
+    le16(&mut bm, 18, 16);
+    bm[24..32].copy_from_slice(&0x20000u64.to_le_bytes());
+    // DIBSECTION: the BITMAP, the BITMAPINFOHEADER at 32 (size 0, width 4,
+    // height 8 made positive, planes 12, bit count 14, compression 16 as
+    // BI_BITFIELDS 5-5-5, image size 20, pixels per metre 24 and 28, the
+    // colour counts 32 and 36), the masks at 72; section 88 and offset 96
+    // zero.
+    let mut ds = bm.clone();
+    ds.resize(104, 0);
+    le32(&mut ds, 32, 40);
+    le32(&mut ds, 36, 3);
+    le32(&mut ds, 40, 2);
+    le16(&mut ds, 44, 1);
+    le16(&mut ds, 46, 16);
+    le32(&mut ds, 48, 3);
+    le32(&mut ds, 52, 16);
+    le32(&mut ds, 56, 11);
+    le32(&mut ds, 60, 13);
+    le32(&mut ds, 72, 0x7C00);
+    le32(&mut ds, 76, 0x03E0);
+    le32(&mut ds, 80, 0x001F);
+    assert_eq!(g.object_bytes(h, 200, true, false), Ok((104, ds)));
+    assert_eq!(g.object_bytes(h, 103, true, false), Ok((32, bm)));
+    assert_eq!(g.object_bytes(h, 31, true, false), Ok((0, Vec::new())));
+    assert_eq!(g.object_bytes(h, 0, false, false), Ok((32, Vec::new())));
+    // A DDB: word-aligned rows and no bits pointer.
+    let ddb = g.create_bitmap(3, 4, 1, 24, None).unwrap();
+    let mut bm = vec![0u8; 32];
+    le32(&mut bm, 4, 3);
+    le32(&mut bm, 8, 4);
+    le32(&mut bm, 12, 10);
+    le16(&mut bm, 16, 1);
+    le16(&mut bm, 18, 24);
+    assert_eq!(g.object_bytes(ddb, 200, true, false), Ok((32, bm)));
+}

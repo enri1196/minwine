@@ -24,6 +24,10 @@ use cosmic_text::{
 };
 use std::collections::{HashMap, HashSet};
 
+use nt_types::abi::{
+    EnumLogFontExW, FontSignature, LogFontW, NewTextMetricExW, NewTextMetricW, Plain, TextMetricA, TextMetricW,
+};
+
 /// A LOGFONTW's fields.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct LogFont {
@@ -50,50 +54,64 @@ impl LogFont {
         let mut v = [0u8; 92];
         let n = b.len().min(92);
         v[..n].copy_from_slice(&b[..n]);
-        let d = |i: usize| i32::from_le_bytes(v[i..i + 4].try_into().expect("4"));
-        let face =
-            (0..32).map(|i| u16::from_le_bytes([v[28 + 2 * i], v[29 + 2 * i]])).take_while(|&c| c != 0).collect();
-        LogFont {
-            height: d(0),
-            width: d(4),
-            escapement: d(8),
-            orientation: d(12),
-            weight: d(16),
-            italic: v[20] != 0,
-            underline: v[21] != 0,
-            strikeout: v[22] != 0,
-            charset: v[23],
-            out_precision: v[24],
-            clip_precision: v[25],
-            quality: v[26],
-            pitch_family: v[27],
-            face,
+        LogFont::from(&LogFontW::read_from(&v).expect("92 bytes"))
+    }
+
+    /// The LOGFONTW: the face up to 31 units, NUL-terminated.
+    pub fn to_log_font_w(&self) -> LogFontW {
+        let mut lf = LogFontW {
+            height: self.height,
+            width: self.width,
+            escapement: self.escapement,
+            orientation: self.orientation,
+            weight: self.weight,
+            italic: u8::from(self.italic),
+            underline: u8::from(self.underline),
+            strike_out: u8::from(self.strikeout),
+            char_set: self.charset,
+            out_precision: self.out_precision,
+            clip_precision: self.clip_precision,
+            quality: self.quality,
+            pitch_and_family: self.pitch_family,
+            face_name: [0; 32],
+        };
+        for (d, &c) in lf.face_name.iter_mut().zip(self.face.iter().take(31)) {
+            *d = c;
         }
+        lf
     }
 
     /// LOGFONTW's 92 bytes.
     pub fn to_w(&self) -> [u8; 92] {
         let mut b = [0u8; 92];
-        for (i, v) in [self.height, self.width, self.escapement, self.orientation, self.weight].into_iter().enumerate()
-        {
-            b[4 * i..4 * i + 4].copy_from_slice(&v.to_le_bytes());
-        }
-        b[20] = u8::from(self.italic);
-        b[21] = u8::from(self.underline);
-        b[22] = u8::from(self.strikeout);
-        b[23] = self.charset;
-        b[24] = self.out_precision;
-        b[25] = self.clip_precision;
-        b[26] = self.quality;
-        b[27] = self.pitch_family;
-        for (i, c) in self.face.iter().take(31).enumerate() {
-            b[28 + 2 * i..30 + 2 * i].copy_from_slice(&c.to_le_bytes());
-        }
+        self.to_log_font_w().write_to(&mut b);
         b
     }
 
     fn face_name(&self) -> String {
         String::from_utf16_lossy(&self.face)
+    }
+}
+
+impl From<&LogFontW> for LogFont {
+    /// The fields, the face up to its NUL.
+    fn from(lf: &LogFontW) -> LogFont {
+        LogFont {
+            height: lf.height,
+            width: lf.width,
+            escapement: lf.escapement,
+            orientation: lf.orientation,
+            weight: lf.weight,
+            italic: lf.italic != 0,
+            underline: lf.underline != 0,
+            strikeout: lf.strike_out != 0,
+            charset: lf.char_set,
+            out_precision: lf.out_precision,
+            clip_precision: lf.clip_precision,
+            quality: lf.quality,
+            pitch_family: lf.pitch_and_family,
+            face: lf.face_name.iter().copied().take_while(|&c| c != 0).collect(),
+        }
     }
 }
 
@@ -123,56 +141,69 @@ pub struct TextMetrics {
 }
 
 impl TextMetrics {
-    fn longs(&self) -> [i32; 11] {
-        [
-            self.height,
-            self.ascent,
-            self.descent,
-            self.internal_leading,
-            self.external_leading,
-            self.ave_char_width,
-            self.max_char_width,
-            self.weight,
-            self.overhang,
-            self.digitized_x,
-            self.digitized_y,
-        ]
-    }
-
-    fn tail(&self) -> [u8; 5] {
-        [
-            u8::from(self.italic),
-            u8::from(self.underlined),
-            u8::from(self.struck_out),
-            self.pitch_and_family,
-            self.charset,
-        ]
+    /// The TEXTMETRICW.
+    pub fn to_text_metric_w(&self) -> TextMetricW {
+        TextMetricW {
+            height: self.height,
+            ascent: self.ascent,
+            descent: self.descent,
+            internal_leading: self.internal_leading,
+            external_leading: self.external_leading,
+            ave_char_width: self.ave_char_width,
+            max_char_width: self.max_char_width,
+            weight: self.weight,
+            overhang: self.overhang,
+            digitized_aspect_x: self.digitized_x,
+            digitized_aspect_y: self.digitized_y,
+            first_char: self.first_char,
+            last_char: self.last_char,
+            default_char: self.default_char,
+            break_char: self.break_char,
+            italic: u8::from(self.italic),
+            underlined: u8::from(self.underlined),
+            struck_out: u8::from(self.struck_out),
+            pitch_and_family: self.pitch_and_family,
+            char_set: self.charset,
+            _pad0: [0; 3],
+        }
     }
 
     /// TEXTMETRICW's 60 bytes.
     pub fn to_w(&self) -> [u8; 60] {
         let mut b = [0u8; 60];
-        for (i, v) in self.longs().into_iter().enumerate() {
-            b[4 * i..4 * i + 4].copy_from_slice(&v.to_le_bytes());
-        }
-        for (i, c) in [self.first_char, self.last_char, self.default_char, self.break_char].into_iter().enumerate() {
-            b[44 + 2 * i..46 + 2 * i].copy_from_slice(&c.to_le_bytes());
-        }
-        b[52..57].copy_from_slice(&self.tail());
+        self.to_text_metric_w().write_to(&mut b);
         b
     }
 
-    /// TEXTMETRICA's 56 bytes (the characters as bytes).
+    /// TEXTMETRICA's 56 bytes (the characters as bytes, clamped to 0xFF).
     pub fn to_a(&self) -> [u8; 56] {
+        let w = self.to_text_metric_w();
+        let byte = |c: u16| c.min(0xFF) as u8;
+        let a = TextMetricA {
+            height: w.height,
+            ascent: w.ascent,
+            descent: w.descent,
+            internal_leading: w.internal_leading,
+            external_leading: w.external_leading,
+            ave_char_width: w.ave_char_width,
+            max_char_width: w.max_char_width,
+            weight: w.weight,
+            overhang: w.overhang,
+            digitized_aspect_x: w.digitized_aspect_x,
+            digitized_aspect_y: w.digitized_aspect_y,
+            first_char: byte(w.first_char),
+            last_char: byte(w.last_char),
+            default_char: byte(w.default_char),
+            break_char: byte(w.break_char),
+            italic: w.italic,
+            underlined: w.underlined,
+            struck_out: w.struck_out,
+            pitch_and_family: w.pitch_and_family,
+            char_set: w.char_set,
+            _pad0: [0; 3],
+        };
         let mut b = [0u8; 56];
-        for (i, v) in self.longs().into_iter().enumerate() {
-            b[4 * i..4 * i + 4].copy_from_slice(&v.to_le_bytes());
-        }
-        b[44] = self.first_char.min(0xFF) as u8;
-        b[45] = self.last_char.min(0xFF) as u8;
-        b[46] = self.default_char.min(0xFF) as u8;
-        b[47] = self.break_char.min(0xFF) as u8;
-        b[48..53].copy_from_slice(&self.tail());
+        a.write_to(&mut b);
         b
     }
 }
@@ -220,13 +251,19 @@ impl Enumerated {
     /// ENUMLOGFONTEXW's 348 bytes: LOGFONTW, elfFullName[64], elfStyle[32],
     /// elfScript[32]; its first 284 are ENUMLOGFONTW.
     pub fn logfont_w(&self) -> [u8; 348] {
-        let mut b = [0u8; 348];
-        b[..92].copy_from_slice(&self.log.to_w());
-        for (at, len, s) in [(92, 64, &self.full_name), (220, 32, &self.style), (284, 32, &self.script)] {
-            for (i, c) in s.encode_utf16().take(len - 1).enumerate() {
-                b[at + 2 * i..at + 2 * i + 2].copy_from_slice(&c.to_le_bytes());
+        let mut e = EnumLogFontExW { elf_log_font: self.log.to_log_font_w(), ..EnumLogFontExW::default() };
+        for (to, from) in [
+            (&mut e.elf_full_name[..], &self.full_name),
+            (&mut e.elf_style[..], &self.style),
+            (&mut e.elf_script[..], &self.script),
+        ] {
+            let n = to.len() - 1;
+            for (d, c) in to[..n].iter_mut().zip(from.encode_utf16()) {
+                *d = c;
             }
         }
+        let mut b = [0u8; 348];
+        e.write_to(&mut b);
         b
     }
 
@@ -234,12 +271,19 @@ impl Enumerated {
     /// ntmFlags, ntmSizeEM, ntmCellHeight and ntmAvgWidth (the 76 bytes of
     /// NEWTEXTMETRICW), then FONTSIGNATURE.
     pub fn metrics_w(&self) -> [u8; 100] {
+        let [u0, u1, u2, u3, c0, c1] = self.signature;
+        let m = NewTextMetricExW {
+            ntm_tm: NewTextMetricW {
+                tm: self.metrics.to_text_metric_w(),
+                ntm_flags: self.ntm_flags,
+                ntm_size_em: self.size_em,
+                ntm_cell_height: self.cell_height,
+                ntm_avg_width: self.avg_width,
+            },
+            ntm_font_sig: FontSignature { usb: [u0, u1, u2, u3], csb: [c0, c1] },
+        };
         let mut b = [0u8; 100];
-        b[..60].copy_from_slice(&self.metrics.to_w());
-        let tail = [self.ntm_flags, self.size_em, self.cell_height, self.avg_width].into_iter().chain(self.signature);
-        for (i, v) in tail.enumerate() {
-            b[60 + 4 * i..64 + 4 * i].copy_from_slice(&v.to_le_bytes());
-        }
+        m.write_to(&mut b);
         b
     }
 }
@@ -1033,6 +1077,67 @@ mod tests {
         let b = f.to_w();
         assert_eq!(LogFont::from_w(&b), f);
         assert_eq!(&b[28..32], &[b'S', 0, b'e', 0]);
+    }
+
+    /// LOGFONTW, TEXTMETRICW/A and GLYPHMETRICS at `wingdi.h`'s literal
+    /// offsets, every field distinct: the to_w/to_a round trips and the
+    /// OTM test compare these codecs with themselves (D688 rule 13).
+    #[test]
+    fn structures_keep_their_sdk_bytes() {
+        let f = LogFont {
+            height: -1,
+            width: 2,
+            escapement: 3,
+            orientation: 4,
+            weight: 5,
+            italic: true,
+            underline: false,
+            strikeout: true,
+            charset: 6,
+            out_precision: 7,
+            clip_precision: 8,
+            quality: 9,
+            pitch_family: 10,
+            face: w("Ab"),
+        };
+        let b = f.to_w();
+        let d = |b: &[u8], at: usize| i32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+        assert_eq!([d(&b, 0), d(&b, 4), d(&b, 8), d(&b, 12), d(&b, 16)], [-1, 2, 3, 4, 5]);
+        assert_eq!(&b[20..28], &[1, 0, 1, 6, 7, 8, 9, 10]);
+        assert_eq!(&b[28..34], &[b'A', 0, b'b', 0, 0, 0]);
+        let m = TextMetrics {
+            height: 11,
+            ascent: 12,
+            descent: 13,
+            internal_leading: 14,
+            external_leading: 15,
+            ave_char_width: 16,
+            max_char_width: 17,
+            weight: 18,
+            overhang: 19,
+            digitized_x: 20,
+            digitized_y: 21,
+            first_char: 0x20,
+            last_char: 0x2122,
+            default_char: 0x1F,
+            break_char: 0x41,
+            italic: true,
+            underlined: false,
+            struck_out: true,
+            pitch_and_family: 0x36,
+            charset: 0xEE,
+        };
+        let tw = m.to_w();
+        for (i, v) in (11..=21).enumerate() {
+            assert_eq!(d(&tw, 4 * i), v);
+        }
+        assert_eq!(&tw[44..52], &[0x20, 0, 0x22, 0x21, 0x1F, 0, 0x41, 0]);
+        assert_eq!(&tw[52..60], &[1, 0, 1, 0x36, 0xEE, 0, 0, 0]);
+        let ta = m.to_a();
+        assert_eq!(&ta[..44], &tw[..44]);
+        assert_eq!(&ta[44..56], &[0x20, 0xFF, 0x1F, 0x41, 1, 0, 1, 0x36, 0xEE, 0, 0, 0]);
+        let g = GlyphMetrics { black_box: (1, 0x0102_0304), origin: (-2, 3), cell_inc: (-4, 5) };
+        assert_eq!(g.to_bytes(), [1, 0, 0, 0, 4, 3, 2, 1, 0xFE, 0xFF, 0xFF, 0xFF, 3, 0, 0, 0, 0xFC, 0xFF, 5, 0],);
     }
 
     #[test]

@@ -2,8 +2,8 @@
 //! 3), the engine's processing thread (D550 items 2 and 6) and the engine
 //! callbacks' list.
 //!
-//! **The object** is a heap block of [`SIZE`] bytes; its words are read and
-//! written atomically at the offsets below (several threads use it).
+//! **The object** is a heap block, an [`Engine`]; its words are read and
+//! written atomically through their fields (several threads use it).
 //!
 //! **The thread.** XAudio2Create makes one thread per engine, XAudio2's
 //! "audio processing thread". It initializes its own MTA, registers the
@@ -37,76 +37,180 @@
 //! engine's last Release are done by the thread after the pass.
 
 use xaudio2::flags::{VIRTUAL_CLIENT_DETAIL, XAUDIO2_1024_QUANTUM, XAUDIO2_NO_VIRTUAL_AUDIO_CLIENT};
-use xaudio2::guid::{self, Guid};
+use xaudio2::guid;
 use xaudio2::hr::*;
 
-use nt_types::window::xaudio2 as sel;
+use guest_common::field;
+use nt_types::abi::{
+    IAudioClientVtbl, IAudioRenderClientVtbl, PerformanceData, Plain, WaveFormatEx, WaveFormatExtensible,
+};
+use nt_types::window::xaudio2::{self as sel, MasterAnswer};
 
 use crate::base::{self, method, release, x, xh};
 use crate::com::CoTaskBlock;
 use crate::imports::{self as k, HeapBlock};
 use crate::ptr::{
-    self, call1, call2, call3, call9, fetch_add_u32, load_u32, load_u64, read_u16, read_u32, read_u64, store_u32,
-    store_u64, write_u32, write_u64,
+    self, GuestPtr, call1, call2, call3, call9, fetch_add_u32, load_u32, load_u64, store_u32, store_u64, vtbl,
+    write_u32, write_u64,
 };
 use crate::{com, f, voice};
 
-pub const SIZE: u64 = 528;
-const VT_XA: u64 = 0;
-const VT_UNK: u64 = 8;
-const VT_EXT: u64 = 16;
-const REFS: u64 = 24;
-pub const ID: u64 = 32;
-const PROCESSOR: u64 = 40;
-const FLAGS: u64 = 48;
-const TID: u64 = 56;
-const THREAD: u64 = 64;
-const CMD_EVENT: u64 = 72;
-const CMD_FN: u64 = 80;
-const CMD_ARG: u64 = 88;
-const CMD_RESULT: u64 = 96;
-const CMD_SEQ: u64 = 104;
-const CMD_DONE: u64 = 112;
-const CMD_LOCK: u64 = 120;
-const READY: u64 = 128;
-const CLIENT: u64 = 136;
-const RENDER: u64 = 144;
-const BUF_EVENT: u64 = 152;
-const CAPACITY: u64 = 160;
-const QUANTUM: u64 = 168;
-pub const MASTER: u64 = 176;
-const RUNNING: u64 = 184;
-const STARTED: u64 = 192;
-const IN_PASS: u64 = 200;
-const QUIT: u64 = 208;
-const MASTER_PENDING: u64 = 216;
-const CB_LOCK: u64 = 224;
-const CB_COUNT: u64 = 232;
-const ENUMERATOR: u64 = 240;
-/// The passes that found the endpoint buffer empty while running, and
-/// whether the buffer was filled since the client started (D558 item 8).
-const GLITCHES: u64 = 248;
-const PRIMED: u64 = 252;
-const CBS: u64 = 256;
+nt_types::abi_struct! {
+    // Before: `VT_XA` 0, `VT_UNK` 8, `VT_EXT` 16, `REFS` 24, `ID` 32,
+    // `PROCESSOR` 40, `FLAGS` 48, `TID` 56, `THREAD` 64, `CMD_EVENT` 72,
+    // `CMD_FN` 80, `CMD_ARG` 88, `CMD_RESULT` 96, `CMD_SEQ` 104, `CMD_DONE`
+    // 112, `CMD_LOCK` 120, `READY` 128, `CLIENT` 136, `RENDER` 144,
+    // `BUF_EVENT` 152, `CAPACITY` 160, `QUANTUM` 168, `MASTER` 176,
+    // `RUNNING` 184, `STARTED` 192, `IN_PASS` 200, `QUIT` 208,
+    // `MASTER_PENDING` 216, `CB_LOCK` 224, `CB_COUNT` 232, `ENUMERATOR` 240,
+    // `GLITCHES` 248, `PRIMED` 252, `CBS` 256, `LOST` 512 and `SIZE` 528.
+    #[layout(size = 528, no_padding)]
+    /// An engine: a zeroed 528-byte process-heap block whose address the
+    /// program holds as its IXAudio2 pointer, with its IUnknown pointer 8
+    /// bytes on and its IXAudio2Extension pointer 16 bytes on (D554 item
+    /// 3; the pointer differences stay, D688 rule 2). The runtime holds the
+    /// address as an opaque value it never dereferences (ENGINE_CREATE).
+    /// The program's threads and the engine thread use it at once, so it
+    /// is reached only through `GuestPtr` projections (D688 rule 1): every
+    /// word but the vtables is loaded, stored or updated atomically through
+    /// its field's address, as before; `ready` and `cmd_done` are the words
+    /// `RtlWaitOnAddress` waits on, and the two SRW locks are used at their
+    /// fields' addresses. The `_reserved` words are never written (zero).
+    #[repr(C)]
+    pub struct Engine {
+        /// The IXAudio2 vtable.
+        pub vtbl_xaudio2: u64 = 0,
+        /// The IUnknown vtable.
+        pub vtbl_unknown: u64 = 8,
+        /// The IXAudio2Extension vtable.
+        pub vtbl_extension: u64 = 16,
+        pub refs: u32 = 24,
+        pub _reserved1: u32 = 28,
+        /// The operation 115 engine id.
+        pub id: u64 = 32,
+        /// XAudio2Create's `XAUDIO2_PROCESSOR`.
+        pub processor: u64 = 40,
+        /// XAudio2Create's flags.
+        pub flags: u64 = 48,
+        /// The engine thread's id.
+        pub tid: u64 = 56,
+        /// The engine thread's handle.
+        pub thread: u64 = 64,
+        /// The command event, and the command [`run`] gives the thread.
+        pub cmd_event: u64 = 72,
+        pub cmd_fn: u64 = 80,
+        pub cmd_arg: u64 = 88,
+        pub cmd_result: u64 = 96,
+        /// The last command's number, and the last one done (waited on).
+        pub cmd_seq: u32 = 104,
+        pub _reserved2: u32 = 108,
+        pub cmd_done: u32 = 112,
+        pub _reserved3: u32 = 116,
+        /// The SRW lock one command at a time holds (SRWLOCK_INIT is 0).
+        pub cmd_lock: u64 = 120,
+        /// 0 while the thread starts, 1 ready, 2 failed (waited on).
+        pub ready: u32 = 128,
+        pub _reserved4: u32 = 132,
+        /// The mastering voice's audio client and render client.
+        pub client: u64 = 136,
+        pub render: u64 = 144,
+        /// The client's buffer event.
+        pub buf_event: u64 = 152,
+        /// The client's buffer, in frames.
+        pub capacity: u64 = 160,
+        /// The engine's quantum, in frames.
+        pub quantum: u64 = 168,
+        /// The mastering voice's object (0: none).
+        pub master: u64 = 176,
+        pub running: u32 = 184,
+        pub _reserved5: u32 = 188,
+        /// The client is started.
+        pub started: u32 = 192,
+        pub _reserved6: u32 = 196,
+        /// A pass is in progress on the engine thread.
+        pub in_pass: u32 = 200,
+        pub _reserved7: u32 = 204,
+        /// `QUIT_ASKED` or `QUIT_IN_CALLBACK`.
+        pub quit: u32 = 208,
+        pub _reserved8: u32 = 212,
+        /// The mastering voice's DestroyVoice, deferred from a callback.
+        pub master_pending: u32 = 216,
+        pub _reserved9: u32 = 220,
+        /// The SRW lock over [`cbs`](Self::cbs).
+        pub cb_lock: u64 = 224,
+        pub cb_count: u32 = 232,
+        pub _reserved10: u32 = 236,
+        /// The engine thread's device enumerator.
+        pub enumerator: u64 = 240,
+        /// The passes that found the endpoint buffer empty while running,
+        /// and whether the buffer was filled since the client started
+        /// (D558 item 8).
+        pub glitches: u32 = 248,
+        pub primed: u32 = 252,
+        /// The registered engine callbacks, 0 for a free slot; each slot
+        /// is loaded and stored atomically.
+        pub cbs: [u64; MAX_CALLBACKS] = 256,
+        /// The mastering voice's endpoint went (D561): OnCriticalError was
+        /// made and no pass runs until the voice is destroyed.
+        pub lost: u32 = 512,
+        pub _reserved11: [u32; 3] = 516,
+    }
+}
+
+/// The interface pointers' offsets in [`Engine`].
+const VT_XA: u64 = core::mem::offset_of!(Engine, vtbl_xaudio2) as u64;
+const VT_UNK: u64 = core::mem::offset_of!(Engine, vtbl_unknown) as u64;
+const VT_EXT: u64 = core::mem::offset_of!(Engine, vtbl_extension) as u64;
 /// The most engine callbacks registered at once.
-const MAX_CALLBACKS: u64 = 32;
-/// The mastering voice's endpoint went (D561): OnCriticalError was made
-/// and no pass runs until the voice is destroyed.
-const LOST: u64 = 512;
+const MAX_CALLBACKS: usize = 32;
+
+/// Engine `e`'s fields.
+fn at(e: u64) -> GuestPtr<Engine> {
+    GuestPtr::new(e)
+}
+
+/// `w!(e, field)`: the `GuestPtr` to engine `e`'s `field`.
+macro_rules! w {
+    ($e:expr, $f:ident) => {
+        field!(at($e), Engine.$f)
+    };
+}
+
+/// The atomic load and store of an engine's 64-bit word.
+fn ld(p: GuestPtr<u64>) -> u64 {
+    load_u64(p.addr())
+}
+
+fn st(p: GuestPtr<u64>, v: u64) {
+    store_u64(p.addr(), v);
+}
+
+/// The atomic load and store of an engine's 32-bit word.
+fn ld32(p: GuestPtr<u32>) -> u32 {
+    load_u32(p.addr())
+}
+
+fn st32(p: GuestPtr<u32>, v: u32) {
+    store_u32(p.addr(), v);
+}
+
+/// Callback slot `i` of engine `e`.
+fn cb_slot(e: u64, i: usize) -> GuestPtr<u64> {
+    w!(e, cbs).cast::<u64>().add(i)
+}
+
+/// The `IAudioClient` vtable of `client`, and its render client's.
+fn ac(client: u64) -> GuestPtr<IAudioClientVtbl> {
+    vtbl(client)
+}
+
+fn rc(render: u64) -> GuestPtr<IAudioRenderClientVtbl> {
+    vtbl(render)
+}
 
 const QUIT_ASKED: u32 = 1;
 const QUIT_IN_CALLBACK: u32 = 2;
 
-const AC_INITIALIZE: usize = 3;
-const AC_GET_BUFFER_SIZE: usize = 4;
-const AC_GET_CURRENT_PADDING: usize = 6;
-const AC_GET_MIX_FORMAT: usize = 8;
-const AC_START: usize = 10;
-const AC_STOP: usize = 11;
-const AC_SET_EVENT_HANDLE: usize = 13;
-const AC_GET_SERVICE: usize = 14;
-const RC_GET_BUFFER: usize = 3;
-const RC_RELEASE_BUFFER: usize = 4;
 /// `AUTOCONVERTPCM | SRC_DEFAULT_QUALITY | EVENTCALLBACK` (D550 item 2).
 const STREAM_FLAGS: u64 = 0x8000_0000 | 0x0800_0000 | 0x0004_0000;
 /// The client's buffer: four quanta (D554 item 10, `perf-latency-samples`).
@@ -136,8 +240,8 @@ pub fn any_master() -> bool {
 /// Only one thread at a time sets an engine's (its own thread, or the
 /// releasing thread once that one ended).
 fn set_master(e: u64, obj: u64) {
-    let old = load_u64(e + MASTER);
-    store_u64(e + MASTER, obj);
+    let old = ld(w!(e, master));
+    st(w!(e, master), obj);
     if old == 0 && obj != 0 {
         MASTERS.fetch_add(1, Ordering::AcqRel);
     } else if old != 0 && obj == 0 {
@@ -172,16 +276,16 @@ pub fn init() -> bool {
 }
 
 pub fn id(e: u64) -> u64 {
-    load_u64(e + ID)
+    ld(w!(e, id))
 }
 
 /// Is the caller the engine's thread, inside a pass (so inside a callback)?
 pub fn in_callback(e: u64) -> bool {
-    load_u32(e + IN_PASS) != 0 && load_u64(e + TID) == u64::from(k::GetCurrentThreadId())
+    ld32(w!(e, in_pass)) != 0 && ld(w!(e, tid)) == u64::from(k::GetCurrentThreadId())
 }
 
 fn on_thread(e: u64) -> bool {
-    load_u64(e + TID) == u64::from(k::GetCurrentThreadId())
+    ld(w!(e, tid)) == u64::from(k::GetCurrentThreadId())
 }
 
 // ------------------------------------------------------------ creation
@@ -191,26 +295,26 @@ pub fn create(out: u64, flags: u32, processor: u32) -> u32 {
     if out == 0 || xaudio2::voice::create_flags(flags).is_err() {
         return XAUDIO2_E_INVALID_CALL;
     }
-    let Some(engine) = HeapBlock::new_zeroed(SIZE) else {
+    let Some(engine) = HeapBlock::new_zeroed(size_of::<Engine>() as u64) else {
         return E_OUTOFMEMORY;
     };
     let e = engine.addr();
-    store_u64(e + VT_XA, VT_XAUDIO2.load(Ordering::Acquire));
-    store_u64(e + VT_UNK, VT_UNKNOWN.load(Ordering::Acquire));
-    store_u64(e + VT_EXT, VT_EXTENSION.load(Ordering::Acquire));
-    store_u32(e + REFS, 1);
-    store_u64(e + PROCESSOR, u64::from(processor));
-    store_u64(e + FLAGS, u64::from(flags));
-    store_u32(e + RUNNING, 1);
+    st(w!(e, vtbl_xaudio2), VT_XAUDIO2.load(Ordering::Acquire));
+    st(w!(e, vtbl_unknown), VT_UNKNOWN.load(Ordering::Acquire));
+    st(w!(e, vtbl_extension), VT_EXTENSION.load(Ordering::Acquire));
+    st32(w!(e, refs), 1);
+    st(w!(e, processor), u64::from(processor));
+    st(w!(e, flags), u64::from(flags));
+    st32(w!(e, running), 1);
     let (h, eid) = x(sel::ENGINE_CREATE, &[u64::from(flags), u64::from(processor), e]);
     if h != S_OK {
         return h;
     }
-    store_u64(e + ID, u64::from(eid));
+    st(w!(e, id), u64::from(eid));
     let cmd = k::CreateEventW(0, 0, 0, 0);
     let buf = k::CreateEventW(0, 0, 0, 0);
-    store_u64(e + CMD_EVENT, cmd);
-    store_u64(e + BUF_EVENT, buf);
+    st(w!(e, cmd_event), cmd);
+    st(w!(e, buf_event), buf);
     let thread = if cmd != 0 && buf != 0 { k::CreateThread(0, 0, f!(engine_thread), e, 0, 0) } else { 0 };
     if thread == 0 {
         base::log(&[b"xaudio2: the engine thread could not start; XAudio2Create failed"]);
@@ -220,16 +324,16 @@ pub fn create(out: u64, flags: u32, processor: u32) -> u32 {
         return E_FAIL;
     }
     k::SetThreadPriority(thread, THREAD_PRIORITY_HIGHEST);
-    store_u64(e + THREAD, thread);
+    st(w!(e, thread), thread);
     loop {
-        let r = load_u32(e + READY);
+        let r = ld32(w!(e, ready));
         if r != 0 {
             break;
         }
         let mut v = 0u32;
-        k::RtlWaitOnAddress(e + READY, ptr::addr_of(&mut v), 4, 0);
+        k::RtlWaitOnAddress(w!(e, ready).addr(), ptr::addr_of(&mut v), 4, 0);
     }
-    if load_u32(e + READY) != 1 {
+    if ld32(w!(e, ready)) != 1 {
         // The thread released the engine and ended.
         k::WaitForSingleObject(thread, QUIT_WAIT_MS);
         close(thread);
@@ -250,13 +354,13 @@ fn close(h: u64) {
 }
 
 fn ready(e: u64, v: u32) {
-    store_u32(e + READY, v);
-    k::RtlWakeAddressAll(e + READY);
+    st32(w!(e, ready), v);
+    k::RtlWakeAddressAll(w!(e, ready).addr());
 }
 
 /// The engine's processing thread (see the module docs).
 extern "system" fn engine_thread(e: u64) -> u32 {
-    store_u64(e + TID, u64::from(k::GetCurrentThreadId()));
+    st(w!(e, tid), u64::from(k::GetCurrentThreadId()));
     let enumerator = match com::init() {
         Ok(en) => en,
         Err(_) => {
@@ -266,7 +370,7 @@ extern "system" fn engine_thread(e: u64) -> u32 {
             return 0;
         }
     };
-    store_u64(e + ENUMERATOR, enumerator);
+    st(w!(e, enumerator), enumerator);
     let thunk = f!(crate::thunk::thunk);
     let mut module = 0u64;
     // GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | UNCHANGED_REFCOUNT: the
@@ -281,38 +385,38 @@ extern "system" fn engine_thread(e: u64) -> u32 {
     }
     ready(e, 1);
     loop {
-        let handles = [load_u64(e + CMD_EVENT), load_u64(e + BUF_EVENT)];
+        let handles = [ld(w!(e, cmd_event)), ld(w!(e, buf_event))];
         // A lost client's event is not waited on (it may never or always
         // be set).
-        let n = if load_u64(e + CLIENT) != 0 && load_u32(e + LOST) == 0 { 2 } else { 1 };
+        let n = if ld(w!(e, client)) != 0 && ld32(w!(e, lost)) == 0 { 2 } else { 1 };
         k::WaitForMultipleObjects(n, handles.as_ptr() as u64, 0, u32::MAX);
-        let seq = load_u32(e + CMD_SEQ);
-        if seq != load_u32(e + CMD_DONE) {
-            let r = call2(load_u64(e + CMD_FN), e, load_u64(e + CMD_ARG));
-            store_u64(e + CMD_RESULT, r);
-            store_u32(e + CMD_DONE, seq);
-            k::RtlWakeAddressAll(e + CMD_DONE);
+        let seq = ld32(w!(e, cmd_seq));
+        if seq != ld32(w!(e, cmd_done)) {
+            let r = call2(ld(w!(e, cmd_fn)), e, ld(w!(e, cmd_arg)));
+            st(w!(e, cmd_result), r);
+            st32(w!(e, cmd_done), seq);
+            k::RtlWakeAddressAll(w!(e, cmd_done).addr());
         }
-        if load_u32(e + QUIT) == 0 && load_u32(e + STARTED) != 0 && load_u32(e + LOST) == 0 {
+        if ld32(w!(e, quit)) == 0 && ld32(w!(e, started)) != 0 && ld32(w!(e, lost)) == 0 {
             fill(e);
         }
         after_pass(e);
-        if load_u32(e + QUIT) != 0 {
+        if ld32(w!(e, quit)) != 0 {
             break;
         }
     }
     // The engine ends: the client (its stream drains, D531), the mastering
     // voice's object, then FAudio, outside any pass (D550 item 9).
     release_client(e);
-    voice::free(load_u64(e + MASTER));
+    voice::free(ld(w!(e, master)));
     set_master(e, 0);
     xh(sel::ENGINE_RELEASE, &[id(e)]);
     com::uninit(enumerator);
-    if load_u32(e + QUIT) == QUIT_IN_CALLBACK {
+    if ld32(w!(e, quit)) == QUIT_IN_CALLBACK {
         // Released from inside a callback: nobody waits for the thread.
-        close(load_u64(e + THREAD));
-        close(load_u64(e + CMD_EVENT));
-        close(load_u64(e + BUF_EVENT));
+        close(ld(w!(e, thread)));
+        close(ld(w!(e, cmd_event)));
+        close(ld(w!(e, buf_event)));
         free(e);
     }
     0
@@ -324,72 +428,78 @@ fn run(e: u64, f: u64, arg: u64) -> u64 {
     if on_thread(e) {
         return call2(f, e, arg);
     }
-    k::RtlAcquireSRWLockExclusive(e + CMD_LOCK);
-    store_u64(e + CMD_FN, f);
-    store_u64(e + CMD_ARG, arg);
-    let seq = load_u32(e + CMD_SEQ).wrapping_add(1);
-    store_u32(e + CMD_SEQ, seq);
-    k::SetEvent(load_u64(e + CMD_EVENT));
+    k::RtlAcquireSRWLockExclusive(w!(e, cmd_lock).addr());
+    st(w!(e, cmd_fn), f);
+    st(w!(e, cmd_arg), arg);
+    let seq = ld32(w!(e, cmd_seq)).wrapping_add(1);
+    st32(w!(e, cmd_seq), seq);
+    k::SetEvent(ld(w!(e, cmd_event)));
     // A thread a callback ended (ExitThread inside a callback) runs no
     // command: wait in slices and give up when it is gone.
     let slice: i64 = -500_000;
     let mut r = u64::from(E_FAIL);
     loop {
-        let mut d = load_u32(e + CMD_DONE);
+        let mut d = ld32(w!(e, cmd_done));
         if d == seq {
-            r = load_u64(e + CMD_RESULT);
+            r = ld(w!(e, cmd_result));
             break;
         }
         if thread_ended(e) {
             break;
         }
-        k::RtlWaitOnAddress(e + CMD_DONE, ptr::addr_of(&mut d), 4, core::ptr::from_ref(&slice) as u64);
+        k::RtlWaitOnAddress(w!(e, cmd_done).addr(), ptr::addr_of(&mut d), 4, core::ptr::from_ref(&slice) as u64);
     }
-    k::RtlReleaseSRWLockExclusive(e + CMD_LOCK);
+    k::RtlReleaseSRWLockExclusive(w!(e, cmd_lock).addr());
     r
 }
 
 /// Has the engine thread ended?
 fn thread_ended(e: u64) -> bool {
-    let t = load_u64(e + THREAD);
+    let t = ld(w!(e, thread));
     t != 0 && k::WaitForSingleObject(t, 0) == 0
 }
 
 /// Passes for as many whole quanta as the client's buffer has room for.
 fn fill(e: u64) {
-    let (client, render) = (load_u64(e + CLIENT), load_u64(e + RENDER));
-    let (capacity, quantum) = (load_u64(e + CAPACITY), load_u64(e + QUANTUM));
+    let (client, render) = (ld(w!(e, client)), ld(w!(e, render)));
+    let (capacity, quantum) = (ld(w!(e, capacity)), ld(w!(e, quantum)));
     if client == 0 || render == 0 || quantum == 0 {
         return;
     }
     let mut padding = 0u32;
-    let h = call2(method(client, AC_GET_CURRENT_PADDING), client, ptr::addr_of(&mut padding)) as u32;
+    let h = call2(field!(ac(client), IAudioClientVtbl.get_current_padding).read(), client, ptr::addr_of(&mut padding))
+        as u32;
     if h != S_OK {
         lost_if_invalidated(e, h);
         return;
     }
-    if padding == 0 && load_u32(e + PRIMED) != 0 {
-        fetch_add_u32(e + GLITCHES, 1);
+    if padding == 0 && ld32(w!(e, primed)) != 0 {
+        fetch_add_u32(w!(e, glitches).addr(), 1);
     }
-    store_u32(e + PRIMED, 1);
+    st32(w!(e, primed), 1);
     // One quantum per buffer and per PASS: a callback that stops or
     // releases the engine ends the passes at once (r1
     // `lifetime-cb-passes-after-release 0`).
     for _ in 0..capacity.saturating_sub(u64::from(padding)) / quantum {
-        if load_u32(e + QUIT) != 0 || load_u32(e + RUNNING) == 0 || load_u32(e + MASTER_PENDING) != 0 {
+        if ld32(w!(e, quit)) != 0 || ld32(w!(e, running)) == 0 || ld32(w!(e, master_pending)) != 0 {
             return;
         }
         let mut data = 0u64;
-        let h = call3(method(render, RC_GET_BUFFER), render, quantum, ptr::addr_of(&mut data)) as u32;
+        let h = call3(
+            field!(rc(render), IAudioRenderClientVtbl.get_buffer).read(),
+            render,
+            quantum,
+            ptr::addr_of(&mut data),
+        ) as u32;
         if h != S_OK || data == 0 {
             lost_if_invalidated(e, h);
             return;
         }
-        store_u32(e + IN_PASS, 1);
+        st32(w!(e, in_pass), 1);
         let h = xh(sel::PASS, &[id(e), data, 1]);
-        store_u32(e + IN_PASS, 0);
+        st32(w!(e, in_pass), 0);
         let flags = if failed(h) { AUDCLNT_BUFFERFLAGS_SILENT } else { 0 };
-        call3(method(render, RC_RELEASE_BUFFER), render, quantum, flags);
+        call3(field!(rc(render), IAudioRenderClientVtbl.release_buffer).read(), render, quantum, flags);
     }
 }
 
@@ -398,71 +508,76 @@ fn fill(e: u64) {
 /// registered engine callback, made as from inside a pass (so a Release or
 /// DestroyVoice there is deferred, D550 item 7), then no more passes.
 fn lost_if_invalidated(e: u64, h: u32) {
-    if h != wasapi::hr::AUDCLNT_E_DEVICE_INVALIDATED || load_u32(e + LOST) != 0 {
+    if h != wasapi::hr::AUDCLNT_E_DEVICE_INVALIDATED || ld32(w!(e, lost)) != 0 {
         return;
     }
-    store_u32(e + LOST, 1);
-    store_u32(e + IN_PASS, 1);
+    st32(w!(e, lost), 1);
+    st32(w!(e, in_pass), 1);
     engine_callbacks(e, xaudio2::slots::callback::CRITICAL_ERROR, u64::from(XAUDIO2_E_DEVICE_INVALIDATED));
-    store_u32(e + IN_PASS, 0);
+    st32(w!(e, in_pass), 0);
 }
 
 /// After a pass or a command: what a callback deferred, and the client
 /// started exactly while the engine runs (D554 item 6).
 fn after_pass(e: u64) {
-    if load_u32(e + MASTER_PENDING) != 0 {
-        store_u32(e + MASTER_PENDING, 0);
+    if ld32(w!(e, master_pending)) != 0 {
+        st32(w!(e, master_pending), 0);
         cmd_master_destroy(e, 0);
     }
-    let client = load_u64(e + CLIENT);
-    let want = client != 0 && load_u32(e + RUNNING) != 0 && load_u32(e + QUIT) == 0 && load_u32(e + LOST) == 0;
-    let started = load_u32(e + STARTED) != 0;
+    let client = ld(w!(e, client));
+    let want = client != 0 && ld32(w!(e, running)) != 0 && ld32(w!(e, quit)) == 0 && ld32(w!(e, lost)) == 0;
+    let started = ld32(w!(e, started)) != 0;
     if want && !started {
-        store_u32(e + STARTED, 1);
+        st32(w!(e, started), 1);
         fill(e);
-        call1(method(client, AC_START), client);
+        call1(field!(ac(client), IAudioClientVtbl.start).read(), client);
     } else if !want && started {
-        store_u32(e + STARTED, 0);
-        store_u32(e + PRIMED, 0);
+        st32(w!(e, started), 0);
+        st32(w!(e, primed), 0);
         if client != 0 {
-            call1(method(client, AC_STOP), client);
+            call1(field!(ac(client), IAudioClientVtbl.stop).read(), client);
         }
     }
 }
 
 fn release_client(e: u64) {
-    let client = load_u64(e + CLIENT);
-    if client != 0 && load_u32(e + STARTED) != 0 {
-        call1(method(client, AC_STOP), client);
+    let client = ld(w!(e, client));
+    if client != 0 && ld32(w!(e, started)) != 0 {
+        call1(field!(ac(client), IAudioClientVtbl.stop).read(), client);
     }
-    store_u32(e + STARTED, 0);
-    release(load_u64(e + RENDER));
+    st32(w!(e, started), 0);
+    release(ld(w!(e, render)));
     release(client);
-    store_u64(e + RENDER, 0);
-    store_u64(e + CLIENT, 0);
+    st(w!(e, render), 0);
+    st(w!(e, client), 0);
 }
 
 // ------------------------------------------------------------ the mastering voice
 
-/// CreateMasteringVoice's request, on the caller's stack.
-#[repr(C)]
-struct MasterRequest {
-    device: u64,
-    flags: u64,
-    channels: u64,
-    rate: u64,
-    out: u64,
+nt_types::abi_struct! {
+    // Before: read back at `req`, `req + 8`, `+ 16`, `+ 24` and `+ 32`.
+    #[layout(size = 40, no_padding)]
+    /// CreateMasteringVoice's request, on the calling thread's stack while
+    /// the engine thread runs [`cmd_master_create`] (the caller waits).
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub struct MasterRequest {
+        pub device: u64 = 0,
+        pub flags: u64 = 8,
+        pub channels: u64 = 16,
+        pub rate: u64 = 24,
+        pub out: u64 = 32,
+    }
 }
 
 /// On the engine thread: the client, the FAudio voice, the client's
 /// format and buffer, the voice's object.
 extern "system" fn cmd_master_create(e: u64, req: u64) -> u64 {
-    let (device, flags, channels, rate, out) =
-        (read_u64(req), read_u64(req + 8), read_u64(req + 16), read_u64(req + 24), read_u64(req + 32));
-    if load_u64(e + MASTER) != 0 {
+    let MasterRequest { device, flags, channels, rate, out } = GuestPtr::<MasterRequest>::new(req).read();
+    if ld(w!(e, master)) != 0 {
         return u64::from(XAUDIO2_E_INVALID_CALL);
     }
-    let enumerator = load_u64(e + ENUMERATOR);
+    let enumerator = ld(w!(e, enumerator));
     let virtual_client = device == 0 && flags & u64::from(XAUDIO2_NO_VIRTUAL_AUDIO_CLIENT) == 0;
     let client = if device != 0 {
         com::activate_fixed(enumerator, device)
@@ -476,39 +591,46 @@ extern "system" fn cmd_master_create(e: u64, req: u64) -> u64 {
         Err(h) => return u64::from(h),
     };
     let mut raw = 0u64;
-    let h = call2(method(client, AC_GET_MIX_FORMAT), client, ptr::addr_of(&mut raw)) as u32;
+    let h = call2(field!(ac(client), IAudioClientVtbl.get_mix_format).read(), client, ptr::addr_of(&mut raw)) as u32;
     // The format is this call's to free.
     let Some(mix) = CoTaskBlock::from_raw(raw).filter(|_| h == S_OK) else {
         release(client);
         return u64::from(E_FAIL);
     };
-    let (mix_channels, mix_rate) = (u64::from(read_u16(mix.addr() + 2)), u64::from(read_u32(mix.addr() + 4)));
+    let format = GuestPtr::<WaveFormatEx>::new(mix.addr());
+    let (mix_channels, mix_rate) = (
+        u64::from(field!(format, WaveFormatEx.channels).read()),
+        u64::from(field!(format, WaveFormatEx.samples_per_sec).read()),
+    );
     drop(mix);
     let channels = if channels == 0 { mix_channels } else { channels };
     let rate = if rate == 0 { mix_rate } else { rate };
     let details = if virtual_client { u64::from(VIRTUAL_CLIENT_DETAIL) } else { 0 };
-    let mut created = [0u32; 2];
-    let (h, vid) = x(sel::MASTER_CREATE, &[id(e), channels, rate, details, ptr::addr_of(&mut created)]);
+    let mut created = MasterAnswer::default();
+    let (h, vid) = x(sel::MASTER_CREATE, &[id(e), channels, rate, details, GuestPtr::of(&mut created).addr()]);
     if h != S_OK {
         release(client);
         return u64::from(h);
     }
-    let quantum = u64::from(created[1]);
+    let quantum = u64::from(created.quantum);
     let fmt = float_format(channels as u16, rate as u32);
     let hns = (BUFFER_QUANTA * quantum * 10_000_000).div_ceil(rate.max(1));
-    let mut h =
-        call9(method(client, AC_INITIALIZE), [client, 0, STREAM_FLAGS, hns, 0, fmt.as_ptr() as u64, 0, 0, 0]) as u32;
+    let mut h = call9(
+        field!(ac(client), IAudioClientVtbl.initialize).read(),
+        [client, 0, STREAM_FLAGS, hns, 0, fmt.as_ptr() as u64, 0, 0, 0],
+    ) as u32;
     let mut capacity = 0u32;
     if h == S_OK {
-        h = call2(method(client, AC_GET_BUFFER_SIZE), client, ptr::addr_of(&mut capacity)) as u32;
+        h = call2(field!(ac(client), IAudioClientVtbl.get_buffer_size).read(), client, ptr::addr_of(&mut capacity))
+            as u32;
     }
     if h == S_OK {
-        h = call2(method(client, AC_SET_EVENT_HANDLE), client, load_u64(e + BUF_EVENT)) as u32;
+        h = call2(field!(ac(client), IAudioClientVtbl.set_event_handle).read(), client, ld(w!(e, buf_event))) as u32;
     }
     let mut render = 0u64;
     if h == S_OK {
         h = call3(
-            method(client, AC_GET_SERVICE),
+            field!(ac(client), IAudioClientVtbl.get_service).read(),
             client,
             wasapi::guid::IID_IAUDIORENDERCLIENT.as_ptr() as u64,
             ptr::addr_of(&mut render),
@@ -521,10 +643,10 @@ extern "system" fn cmd_master_create(e: u64, req: u64) -> u64 {
         xh(sel::VOICE_DESTROY, &[u64::from(vid)]);
         return u64::from(if h == S_OK { E_OUTOFMEMORY } else { h });
     }
-    store_u64(e + CLIENT, client);
-    store_u64(e + RENDER, render);
-    store_u64(e + CAPACITY, u64::from(capacity));
-    store_u64(e + QUANTUM, quantum);
+    st(w!(e, client), client);
+    st(w!(e, render), render);
+    st(w!(e, capacity), u64::from(capacity));
+    st(w!(e, quantum), quantum);
     set_master(e, obj);
     write_u64(out, obj);
     after_pass(e);
@@ -532,19 +654,24 @@ extern "system" fn cmd_master_create(e: u64, req: u64) -> u64 {
 }
 
 /// `WAVEFORMATEXTENSIBLE`, 32-bit float, FAudio's mix format (D550 item 2).
-fn float_format(channels: u16, rate: u32) -> [u8; 40] {
-    let mut b = [0u8; 40];
+fn float_format(channels: u16, rate: u32) -> [u8; xaudio2::format::EXTENSIBLE_SIZE] {
     let align = channels * 4;
-    b[0..2].copy_from_slice(&0xFFFEu16.to_le_bytes());
-    b[2..4].copy_from_slice(&channels.to_le_bytes());
-    b[4..8].copy_from_slice(&rate.to_le_bytes());
-    b[8..12].copy_from_slice(&(rate * u32::from(align)).to_le_bytes());
-    b[12..14].copy_from_slice(&align.to_le_bytes());
-    b[14..16].copy_from_slice(&32u16.to_le_bytes());
-    b[16..18].copy_from_slice(&22u16.to_le_bytes());
-    b[18..20].copy_from_slice(&32u16.to_le_bytes());
-    b[20..24].copy_from_slice(&wasapi::format::speaker_mask(channels).to_le_bytes());
-    b[24..40].copy_from_slice(&guid::subtype(3));
+    let f = WaveFormatExtensible {
+        format: WaveFormatEx {
+            format_tag: xaudio2::format::WAVE_FORMAT_EXTENSIBLE,
+            channels,
+            samples_per_sec: rate,
+            avg_bytes_per_sec: rate * u32::from(align),
+            block_align: align,
+            bits_per_sample: 32,
+            cb_size: xaudio2::format::EXTENSIBLE_CB,
+        },
+        valid_bits_per_sample: 32,
+        channel_mask: wasapi::format::speaker_mask(channels),
+        sub_format: nt_types::abi::Guid::from_bytes(guid::subtype(xaudio2::format::WAVE_FORMAT_IEEE_FLOAT)),
+    };
+    let mut b = [0u8; xaudio2::format::EXTENSIBLE_SIZE];
+    f.write_to(&mut b);
     b
 }
 
@@ -552,7 +679,7 @@ fn float_format(channels: u16, rate: u32) -> [u8; 40] {
 /// voice sends to it (Windows' DestroyVoice otherwise does nothing, D554
 /// item 10), with its client.
 extern "system" fn cmd_master_destroy(e: u64, _arg: u64) -> u64 {
-    let m = load_u64(e + MASTER);
+    let m = ld(w!(e, master));
     if m == 0 {
         return 0;
     }
@@ -561,7 +688,7 @@ extern "system" fn cmd_master_destroy(e: u64, _arg: u64) -> u64 {
     }
     release_client(e);
     set_master(e, 0);
-    store_u32(e + LOST, 0);
+    st32(w!(e, lost), 0);
     voice::free(m);
     0
 }
@@ -569,21 +696,21 @@ extern "system" fn cmd_master_destroy(e: u64, _arg: u64) -> u64 {
 /// The mastering voice's DestroyVoice (from `voice`).
 pub fn destroy_master(e: u64) {
     if in_callback(e) {
-        store_u32(e + MASTER_PENDING, 1);
+        st32(w!(e, master_pending), 1);
     } else {
         run(e, f!(cmd_master_destroy), 0);
     }
 }
 
 extern "system" fn cmd_start(e: u64, _arg: u64) -> u64 {
-    if load_u32(e + LOST) != 0 {
+    if ld32(w!(e, lost)) != 0 {
         // D561: the lost endpoint's engine does not start (to check).
         return u64::from(XAUDIO2_E_DEVICE_INVALIDATED);
     }
     let h = xh(sel::ENGINE_START, &[id(e)]);
     if h == S_OK {
-        store_u32(e + RUNNING, 1);
-        if load_u32(e + IN_PASS) == 0 {
+        st32(w!(e, running), 1);
+        if ld32(w!(e, in_pass)) == 0 {
             after_pass(e);
         }
     }
@@ -592,8 +719,8 @@ extern "system" fn cmd_start(e: u64, _arg: u64) -> u64 {
 
 extern "system" fn cmd_stop(e: u64, _arg: u64) -> u64 {
     xh(sel::ENGINE_STOP, &[id(e)]);
-    store_u32(e + RUNNING, 0);
-    if load_u32(e + IN_PASS) == 0 {
+    st32(w!(e, running), 0);
+    if ld32(w!(e, in_pass)) == 0 {
         after_pass(e);
     }
     0
@@ -605,44 +732,43 @@ fn engine_qi(e: u64, iid: u64, out: u64) -> u32 {
     if out == 0 {
         return XAUDIO2_E_INVALID_CALL;
     }
-    let mut want: Guid = [0; 16];
-    want.copy_from_slice(ptr::bytes(iid, 16));
+    let want = base::read_guid(iid);
     let at = if want == guid::IID_IXAUDIO2 {
-        e + VT_XA
+        w!(e, vtbl_xaudio2).addr()
     } else if want == guid::IID_IUNKNOWN {
-        e + VT_UNK
+        w!(e, vtbl_unknown).addr()
     } else if want == guid::IID_IXAUDIO2_EXTENSION {
-        e + VT_EXT
+        w!(e, vtbl_extension).addr()
     } else {
         write_u64(out, 0);
         return E_NOINTERFACE;
     };
-    fetch_add_u32(e + REFS, 1);
+    fetch_add_u32(w!(e, refs).addr(), 1);
     write_u64(out, at);
     S_OK
 }
 
 fn engine_add_ref(e: u64) -> u32 {
-    fetch_add_u32(e + REFS, 1) + 1
+    fetch_add_u32(w!(e, refs).addr(), 1) + 1
 }
 
 fn engine_release(e: u64) -> u32 {
-    let n = fetch_add_u32(e + REFS, u32::MAX).wrapping_sub(1);
+    let n = fetch_add_u32(w!(e, refs).addr(), u32::MAX).wrapping_sub(1);
     if n != 0 {
         return n;
     }
     if on_thread(e) {
         // From a callback (D550 item 7): the thread ends the engine after
         // its pass.
-        store_u32(e + QUIT, QUIT_IN_CALLBACK);
+        st32(w!(e, quit), QUIT_IN_CALLBACK);
         return 0;
     }
-    let thread = load_u64(e + THREAD);
+    let thread = ld(w!(e, thread));
     if thread_ended(e) {
         // A callback ended the thread (ExitThread): nothing ended the
         // engine, so this thread does.
         release_client(e);
-        voice::free(load_u64(e + MASTER));
+        voice::free(ld(w!(e, master)));
         set_master(e, 0);
         xh(sel::ENGINE_RELEASE, &[id(e)]);
     } else {
@@ -653,8 +779,8 @@ fn engine_release(e: u64) -> u32 {
         return 0;
     }
     close(thread);
-    close(load_u64(e + CMD_EVENT));
-    close(load_u64(e + BUF_EVENT));
+    close(ld(w!(e, cmd_event)));
+    close(ld(w!(e, buf_event)));
     free(e);
     0
 }
@@ -665,7 +791,7 @@ fn free(e: u64) {
 }
 
 extern "system" fn cmd_quit(e: u64, _arg: u64) -> u64 {
-    store_u32(e + QUIT, QUIT_ASKED);
+    st32(w!(e, quit), QUIT_ASKED);
     0
 }
 
@@ -702,14 +828,14 @@ extern "system" fn ext_release(this: u64) -> u32 {
 /// check, D554 item 2).
 extern "system" fn get_processing_quantum(this: u64, num: u64, den: u64) {
     let e = this - VT_EXT;
-    let (n, d) = if load_u64(e + FLAGS) & u64::from(XAUDIO2_1024_QUANTUM) != 0 { (1024, 48_000) } else { (1, 100) };
+    let (n, d) = if ld(w!(e, flags)) & u64::from(XAUDIO2_1024_QUANTUM) != 0 { (1024, 48_000) } else { (1, 100) };
     write_u32(num, n);
     write_u32(den, d);
 }
 
 /// `void GetProcessor(XAUDIO2_PROCESSOR *)`: the creation's.
 extern "system" fn get_processor(this: u64, out: u64) {
-    write_u32(out, load_u64(this - VT_EXT + PROCESSOR) as u32);
+    write_u32(out, ld(w!(this - VT_EXT, processor)) as u32);
 }
 
 // ------------------------------------------------------------ IXAudio2
@@ -719,20 +845,20 @@ extern "system" fn register(this: u64, cb: u64) -> u32 {
     if cb == 0 || in_callback(e) {
         return XAUDIO2_E_INVALID_CALL;
     }
-    k::RtlAcquireSRWLockExclusive(e + CB_LOCK);
-    let slots = (0..MAX_CALLBACKS).map(|i| e + CBS + 8 * i);
+    k::RtlAcquireSRWLockExclusive(w!(e, cb_lock).addr());
+    let slots = (0..MAX_CALLBACKS).map(|i| cb_slot(e, i).addr());
     let mut h = S_OK;
     if !slots.clone().any(|s| load_u64(s) == cb) {
         match slots.clone().find(|&s| load_u64(s) == 0) {
             Some(s) => {
                 store_u64(s, cb);
-                fetch_add_u32(e + CB_COUNT, 1);
+                fetch_add_u32(w!(e, cb_count).addr(), 1);
             }
             None => h = E_OUTOFMEMORY,
         }
     }
-    k::RtlReleaseSRWLockExclusive(e + CB_LOCK);
-    xh(sel::ENGINE_EVENTS, &[id(e), u64::from(load_u32(e + CB_COUNT) != 0)]);
+    k::RtlReleaseSRWLockExclusive(w!(e, cb_lock).addr());
+    xh(sel::ENGINE_EVENTS, &[id(e), u64::from(ld32(w!(e, cb_count)) != 0)]);
     h
 }
 
@@ -745,27 +871,27 @@ extern "system" fn unregister(this: u64, cb: u64) {
     // other writers wait for it: the entry goes at once, without the lock.
     let inside = in_callback(e);
     if !inside {
-        k::RtlAcquireSRWLockExclusive(e + CB_LOCK);
+        k::RtlAcquireSRWLockExclusive(w!(e, cb_lock).addr());
     }
     for i in 0..MAX_CALLBACKS {
-        let s = e + CBS + 8 * i;
+        let s = cb_slot(e, i).addr();
         if load_u64(s) == cb {
             store_u64(s, 0);
-            fetch_add_u32(e + CB_COUNT, u32::MAX);
+            fetch_add_u32(w!(e, cb_count).addr(), u32::MAX);
         }
     }
     if !inside {
-        k::RtlReleaseSRWLockExclusive(e + CB_LOCK);
+        k::RtlReleaseSRWLockExclusive(w!(e, cb_lock).addr());
     }
-    xh(sel::ENGINE_EVENTS, &[id(e), u64::from(load_u32(e + CB_COUNT) != 0)]);
+    xh(sel::ENGINE_EVENTS, &[id(e), u64::from(ld32(w!(e, cb_count)) != 0)]);
 }
 
 /// The engine callbacks' walk, on the engine thread inside its pass
 /// (from [`crate::thunk`]): `slot` of IXAudio2EngineCallback.
 pub fn engine_callbacks(e: u64, slot: usize, error: u64) {
-    k::RtlAcquireSRWLockShared(e + CB_LOCK);
+    k::RtlAcquireSRWLockShared(w!(e, cb_lock).addr());
     for i in 0..MAX_CALLBACKS {
-        let cb = load_u64(e + CBS + 8 * i);
+        let cb = ld(cb_slot(e, i));
         if cb == 0 {
             continue;
         }
@@ -775,7 +901,7 @@ pub fn engine_callbacks(e: u64, slot: usize, error: u64) {
             call1(method(cb, slot), cb);
         }
     }
-    k::RtlReleaseSRWLockShared(e + CB_LOCK);
+    k::RtlReleaseSRWLockShared(w!(e, cb_lock).addr());
 }
 
 /// `HRESULT CreateSourceVoice(IXAudio2SourceVoice **, const WAVEFORMATEX *,
@@ -837,7 +963,7 @@ extern "system" fn create_mastering_voice(
         Ok(v) => v,
         Err(h) => return h,
     };
-    if load_u64(e + MASTER) != 0 {
+    if ld(w!(e, master)) != 0 {
         return XAUDIO2_E_INVALID_CALL;
     }
     if !com::caller_in_apartment() {
@@ -853,7 +979,7 @@ extern "system" fn create_mastering_voice(
         Err(h) => return h,
     };
     if device != 0 {
-        match wasapi::id::parse(|i| ptr::read_u16(device + 2 * i as u64)) {
+        match wasapi::id::parse(|i| GuestPtr::<u16>::new(device).add(i).read()) {
             Some((wasapi::device::Flow::Render, _)) => {}
             _ => return E_INVALIDARG,
         }
@@ -864,7 +990,7 @@ extern "system" fn create_mastering_voice(
     if h != S_OK || fx.count() == 0 {
         return h;
     }
-    let m = load_u64(e + MASTER);
+    let m = ld(w!(e, master));
     let hc = xh(sel::CHAIN, &[voice::id(m), fx.at(), fx.count()]);
     if hc != S_OK {
         run(e, f!(cmd_master_destroy), 0);
@@ -893,9 +1019,10 @@ extern "system" fn get_performance_data(this: u64, out: u64) {
     if out == 0 || xh(sel::PERF, &[id(e), out]) != S_OK {
         return;
     }
-    let latency = if load_u64(e + MASTER) != 0 { load_u64(e + CAPACITY) as u32 } else { 0 };
-    write_u32(out + xaudio2::layout::perf::LATENCY as u64, latency);
-    write_u32(out + xaudio2::layout::perf::GLITCHES as u64, load_u32(e + GLITCHES));
+    let latency = if ld(w!(e, master)) != 0 { ld(w!(e, capacity)) as u32 } else { 0 };
+    let perf = GuestPtr::<PerformanceData>::new(out);
+    field!(perf, PerformanceData.current_latency_in_samples).write(latency);
+    field!(perf, PerformanceData.glitches_since_engine_started).write(ld32(w!(e, glitches)));
 }
 
 /// `void SetDebugConfiguration(...)`: accepted and ignored, NULL included

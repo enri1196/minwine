@@ -1,12 +1,13 @@
 [package]
 name = "controls"
-description = "The built-in controls' pure logic (M9 Task 26, D394): the Edit control's text, lines, word wrapping, selection, undo and scrolling over an abstract measure and store. no_std without alloc; shared with user32 and tested on the host against native evidence."
+description = "The built-in controls' pure logic (M9 Task 26, D394): the Edit control's text, lines, word wrapping, selection, undo and scrolling over an abstract measure and store. no_std without alloc; shared with user32 and tested on the host against native evidence. Its one dependency is nt-types, for the Windows structures it checks and parses (D688 rule 5)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+nt-types.workspace = true
 
 [lints]
 workspace = true

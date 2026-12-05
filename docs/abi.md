@@ -1277,7 +1277,7 @@ other number or layout changes.
   the timer, takes back its completion routine not yet run, leaves the
   signal state and writes it to `CurrentState` (optional, probed as
   `PreviousState`). Closing the last handle cancels the timer.
-- The process's io_uring reactor fires the timers (D697,
+- The process's io_uring reactor fires the timers (D716,
   `crates/runtime/src/timers.rs`, `crates/runtime/src/io.rs`): one absolute
   `IORING_OP_TIMEOUT` armed per clock, monotonic and realtime, on the
   `minwine-io` thread, which holds the gateway weakly. Without a ring
@@ -1813,7 +1813,8 @@ guests.
 
 - **`MinwineCreateProcess(Request)`, 101, `Local`, argc 1.** A private call
   (not exported by ntdll); kernelbase's `CreateProcessW` makes it with one
-  8-byte-aligned 144-byte request block (`nt_types::layout::create_process`;
+  8-byte-aligned 144-byte request block
+  (`nt_types::create_process::CreateProcessRequest`, D701;
   128 bytes before D674),
   little-endian: image `u64` pointer + `u32` units (a full DOS path), creation
   flags `u32` (0x0C); command line pointer + units, `STARTUPINFO.dwFlags` `u32`
@@ -3757,7 +3758,10 @@ FORMAT's and OPEN's reasons (`audio::REASON_*`): 1 the encoding, 2 the
 channels, 3 the rate, 4 a mask with fewer speakers than channels, 5 a
 speaker SDL's layout lacks, 6 two speakers in one place.
 
-**Records** (little-endian; offsets in bytes).
+**Records** (little-endian; offsets in bytes). Each is one `#[repr(C)]`
+struct in `nt_types::window::audio` that the runtime writes and wasapi
+parses (D709): `EndpointsHeader`, `EndpointRecord`, `NotificationRecord`,
+`OpenRecord` and `StatusRecord`, with SDL's format as `DeviceFormat`.
 
 ENDPOINTS' header (16 bytes): u64 generation at 0, u32 total endpoints at
 8, u32 records written at 12. An endpoint record (560 bytes):
@@ -4245,6 +4249,18 @@ a callback during `PASS` ends the gate call with that exit (D550 item 6).
 | 43 `EFFECT_GET` | voice, index, out\*, bytes | GetEffectParameters: from 1 byte, the smaller of `bytes` and the effect's size written; the meter takes the 20-byte `XAUDIO2FX_VOLUMEMETER_LEVELS` (ChannelCount above 0) and gets the last pass's peak and RMS levels in the program's arrays, ChannelCount of each (at most 64), those past the meter's channels 0 (D560 item 5, D561, D563) |
 | 44 `X3D_INIT` | mask, speed (f32 bits), out\* | X3DAudioInitialize's 20-byte handle (F3DAudio's layout, Windows'; mask 0 as one channel, D560 item 6) into `out` |
 | 45 `X3D_CALC` | handle\*, listener\*, emitter\*, flags, dsp\* | X3DAudioCalculate on guarded host copies with D560 item 6's bounds: the matrix, delays and the eight outputs written back (S_OK), or nothing (S_FALSE) |
+
+**Records** (little-endian; offsets in bytes). Each is one `#[repr(C)]`
+struct in `nt_types::window::xaudio2` that xaudio2_9 and the runtime both
+use (D715): a send list's entry `SendEntry` (16 bytes: u64 voice id at 0,
+u64 send flags at 8), an effect chain's entry `ChainEntry` (24 bytes: u64
+effect id at 0, initial state at 8, output channels at 16) and
+MASTER_CREATE's answer `MasterAnswer` (8 bytes: u32 voice id at 0, u32
+quantum in frames at 4). The SDK structures the selectors carry are
+`nt_types::abi`'s packed ones (`Xaudio2Buffer`, `VoiceDetails`,
+`VoiceState`, `FilterParameters`, `PerformanceData`,
+`VolumeMeterLevels`, the reverb and echo parameters, the X3DAudio
+structures).
 
 **Callbacks** (D550 item 6). Inside `PASS`, each FAudio callback becomes a
 nested guest call on the engine's thread: `thunk(kind, object, a, b)`. A

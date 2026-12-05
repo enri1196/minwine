@@ -1,12 +1,13 @@
 [package]
 name = "com"
-description = "COM's pure logic (D318 to D321): GUID text, OBJREF marshal data, VARIANT conversions, the threading-model and CoWait rules. no_std without alloc; shared with combase/ole32/oleaut32 and tested on the host."
+description = "COM's pure logic (D318 to D321): GUID text, OBJREF marshal data, VARIANT conversions, the threading-model and CoWait rules. no_std without alloc; shared with combase/ole32/oleaut32 and tested on the host. Its one dependency is nt-types, for the shared Windows structures (D688 rule 5)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+nt-types.workspace = true
 
 [lints]
 workspace = true

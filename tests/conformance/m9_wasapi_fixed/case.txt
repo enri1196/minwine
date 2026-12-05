@@ -11,6 +11,11 @@
 # 3 s, mid-tone, and puts the test sink back and removes the hotplug sink
 # after the tone. xtask records the test sink's monitor: the whole tone,
 # with no gap and nothing on the right channel, so the stream never moved.
+# Since step 7 (D688 rule 13): before the tone, the `properties` family
+# checks minwine's answers for what no other case reads, so typing
+# mmdevapi's accesses cannot move them unseen: SetClientProperties's
+# refusals (D483 item 6), and PKEY_AudioEngine_DeviceFormat as GetAt's
+# second key and a VT_BLOB of 40 bytes (D490 item 3).
 exe = m9_wasapi_fixed.exe
 since = M9
 oracle = no

@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use guest_mem::GuestMemory;
 use nt_layer::{NtLayer, Roots, Streams, SystemInfo, Vfs};
-use nt_types::layout::create_process as cp;
+use nt_types::create_process as cp;
 
 use super::*;
 use crate::testing::{MockHost, VmMemory};
@@ -52,9 +52,9 @@ fn peb_with_flags(rt: &Runtime<MockHost>, flags: u32) {
         vm.commit(b, 0x10000, Protect::ReadWrite).unwrap();
         b
     });
-    let params = base + 0x1000;
-    rt.mem.write(base + peb::PROCESS_PARAMETERS as u64, &params.to_le_bytes()).unwrap();
-    rt.mem.write(params + pp::CONSOLE_FLAGS as u64, &flags.to_le_bytes()).unwrap();
+    let params = GuestPtr::<RtlUserProcessParameters>::new(base + 0x1000);
+    rt.mem.write_pod(field!(GuestPtr::<Peb>::new(base), Peb.process_parameters), &params.addr()).unwrap();
+    rt.mem.write_pod(field!(params, RtlUserProcessParameters.console_flags), &flags).unwrap();
     *lock(&rt.peb) = base;
 }
 
@@ -64,7 +64,7 @@ fn the_ignore_bit_is_read_from_the_process_parameters() {
     assert!(!f.rt.ignores_ctrl_c(), "no PEB yet");
     peb_with_flags(&f.rt, 0x6);
     assert!(!f.rt.ignores_ctrl_c(), "bit 0 only (r1's pseudoconsole child shows 0x6)");
-    peb_with_flags(&f.rt, pp::CONSOLE_IGNORE_CTRL_C);
+    peb_with_flags(&f.rt, RtlUserProcessParameters::CONSOLE_IGNORE_CTRL_C);
     assert!(f.rt.ignores_ctrl_c());
 }
 
@@ -102,7 +102,7 @@ fn without_a_routine_the_default_handler_ends_the_process() {
     let console = Console::create(pty.slave, &[], 8).unwrap();
     assert_eq!(console.routine(), 0);
     // `CTRL_C_EVENT` while ignored: nothing (`gen-c-ignored-calls n=0`).
-    peb_with_flags(&f.rt, pp::CONSOLE_IGNORE_CTRL_C);
+    peb_with_flags(&f.rt, RtlUserProcessParameters::CONSOLE_IGNORE_CTRL_C);
     f.rt.deliver_ctrl(&console, ctrl_event::C);
     // `CTRL_BREAK_EVENT` still ends it, with STATUS_CONTROL_C_EXIT (r1
     // `grand-group-exit 0xc000013a`).
@@ -113,7 +113,7 @@ fn without_a_routine_the_default_handler_ends_the_process() {
 #[test]
 fn a_child_gets_its_group_and_initial_console_flags() {
     use crate::launch::{console_group, initial_console_flags};
-    const IGN: u32 = pp::CONSOLE_IGNORE_CTRL_C;
+    const IGN: u32 = RtlUserProcessParameters::CONSOLE_IGNORE_CTRL_C;
     // r1 `grand-group-params consoleflags=0x1`; `grand-nohandler-params 0x0`.
     assert_eq!(initial_console_flags(cp::CREATE_NEW_PROCESS_GROUP, false, true), IGN);
     assert_eq!(initial_console_flags(cp::CREATE_SUSPENDED, false, true), 0);

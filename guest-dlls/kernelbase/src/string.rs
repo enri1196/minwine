@@ -6,7 +6,7 @@
 //! come with NLS, so other code pages are invalid. `lstrcmp`/`lstrcmpi` compare by upcased units, not
 //! by the linguistic sort Windows uses (M8).
 
-use guest_common::ptr::{self, GuestPtr, read_u8, read_u16, write_u8, write_u16, write_u32};
+use guest_common::ptr::{self, GuestPtr, GuestSlice, read_u8, read_u16, write_u32};
 use nt_types::abi::{CpInfo, CpInfoExA, CpInfoExW};
 use rtl::{cp437, cp1252, utf8};
 
@@ -85,13 +85,13 @@ pub extern "system" fn MultiByteToWideChar(cp: u32, flags: u32, src: u64, len: i
     let n = if len < 0 { ptr::strlen(src) + 1 } else { len as usize };
     // The program's bytes, read one at a time: no Rust reference covers
     // them while `dst`, which may overlap them, is written (D683).
-    let bytes = (0..n).map(|i| read_u8(src + i as u64));
+    let bytes = (0..n).map(|i| GuestPtr::<u8>::new(src).add(i).read());
     let capacity = (cap > 0).then_some(cap as usize);
     let units = match cp {
         CP_UTF8 => {
             let r = utf8::to_utf16(bytes, capacity, |i, u| {
                 if capacity.is_some() {
-                    write_u16(dst + 2 * i as u64, u);
+                    GuestPtr::<u16>::new(dst).add(i).write(u);
                 }
             });
             if flags & MB_ERR_INVALID_CHARS != 0 && r.status == nt_types::NtStatus::SOME_NOT_MAPPED {
@@ -117,7 +117,7 @@ pub extern "system" fn MultiByteToWideChar(cp: u32, flags: u32, src: u64, len: i
                         OEM => cp437::to_unicode(b),
                         _ => cp1252::to_unicode(b),
                     };
-                    write_u16(dst + 2 * i as u64, u);
+                    GuestPtr::<u16>::new(dst).add(i).write(u);
                 }
             }
             n
@@ -149,7 +149,7 @@ pub extern "system" fn WideCharToMultiByte(
         return 0;
     }
     let n = if len < 0 { ptr::wcslen(src) + 1 } else { len as usize };
-    let units = (0..n as u64).map(|i| read_u16(src + 2 * i));
+    let units = GuestSlice::new(GuestPtr::<u16>::new(src), n).iter();
     let capacity = (cap > 0).then_some(cap as usize);
     if cp == CP_UTF8 {
         if default != 0 || used_default != 0 {
@@ -162,7 +162,7 @@ pub extern "system" fn WideCharToMultiByte(
         }
         let r = utf8::to_utf8(units, capacity, |i, b| {
             if capacity.is_some() {
-                write_u8(dst + i as u64, b);
+                GuestPtr::<u8>::new(dst).add(i).write(b);
             }
         });
         if flags & WC_ERR_INVALID_CHARS != 0 && r.status == nt_types::NtStatus::SOME_NOT_MAPPED {
@@ -193,7 +193,7 @@ pub extern "system" fn WideCharToMultiByte(
             def
         });
         if capacity.is_some() {
-            write_u8(dst + i as u64, b);
+            GuestPtr::<u8>::new(dst).add(i).write(b);
         }
     }
     if used_default != 0 {
@@ -313,16 +313,17 @@ pub extern "system" fn lstrcpynW(dst: u64, src: u64, max: i32) -> u64 {
     if dst == 0 || src == 0 || max <= 0 {
         return 0;
     }
-    let mut i = 0u64;
-    while i + 1 < max as u64 {
-        let c = read_u16(src + 2 * i);
+    let (from, to) = (GuestPtr::<u16>::new(src), GuestPtr::<u16>::new(dst));
+    let mut i = 0;
+    while i + 1 < max as usize {
+        let c = from.add(i).read();
         if c == 0 {
             break;
         }
-        write_u16(dst + 2 * i, c);
+        to.add(i).write(c);
         i += 1;
     }
-    write_u16(dst + 2 * i, 0);
+    to.add(i).write(0);
     dst
 }
 
@@ -332,16 +333,17 @@ pub extern "system" fn lstrcpynA(dst: u64, src: u64, max: i32) -> u64 {
     if dst == 0 || src == 0 || max <= 0 {
         return 0;
     }
-    let mut i = 0u64;
-    while i + 1 < max as u64 {
-        let c = read_u8(src + i);
+    let (from, to) = (GuestPtr::<u8>::new(src), GuestPtr::<u8>::new(dst));
+    let mut i = 0;
+    while i + 1 < max as usize {
+        let c = from.add(i).read();
         if c == 0 {
             break;
         }
-        write_u8(dst + i, c);
+        to.add(i).write(c);
         i += 1;
     }
-    write_u8(dst + i, 0);
+    to.add(i).write(0);
     dst
 }
 
@@ -377,7 +379,8 @@ fn cmp_w(a: u64, b: u64, fold: fn(u16) -> u16) -> i32 {
         _ => {}
     }
     let (na, nb) = (ptr::wcslen(a), ptr::wcslen(b));
-    sign(rtl::compare((0..na as u64).map(|i| read_u16(a + 2 * i)), (0..nb as u64).map(|i| read_u16(b + 2 * i)), fold))
+    let (a, b) = (GuestSlice::new(GuestPtr::<u16>::new(a), na), GuestSlice::new(GuestPtr::<u16>::new(b), nb));
+    sign(rtl::compare(a.iter(), b.iter(), fold))
 }
 
 fn cmp_a(a: u64, b: u64, fold: fn(u16) -> u16) -> i32 {

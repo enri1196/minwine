@@ -5,9 +5,23 @@
 //! lets the rest run while the exception unwinds (D251); and the thread
 //! alert of `NtAlertThread` and `NtTestAlert` (D246).
 use super::*;
+use nt_types::abi::{IoStatusBlock, UserApcRecord};
 use std::sync::Weak;
 
 const EVENT_ALL: u64 = 0x1F_0003;
+
+nt_types::abi_struct! {
+    #[layout(size = 0x100, no_padding)]
+    /// A nested call's scratch (the tests' own layout): the `RawCall`, then
+    /// `NtDelayExecution`'s interval. One per nesting level, from
+    /// `page + 0x800`.
+    #[repr(C)]
+    struct Nested {
+        call: [u8; 0xE0] = 0,
+        interval: i64 = 0xE0,
+        _rest: [u8; 0x18] = 0xE8,
+    }
+}
 
 /// The guest double: records each APC's arguments and acts on its context.
 /// It runs a routine either from ntdll's delivery loop after an alertable
@@ -50,15 +64,17 @@ impl Apcs {
         self.log.lock().unwrap().push((entry, a));
         let Some(rt) = self.rt.get().and_then(Weak::upgrade) else { return Ended::Returned };
         // Nested calls use their own scratch, below the outer RawCall.
-        let at = self.page + 0x800 + 0x100 * self.nested.lock().unwrap().len() as u64;
+        let nested = GuestPtr::<Nested>::new(self.page + 0x800).add(self.nested.lock().unwrap().len());
+        let at = field!(nested, Nested.call).addr();
         let gate = |call: RawCall| {
             rt.mem.write(at, &call.to_bytes()).unwrap();
             rt.dispatch(at)
         };
         let end = match a[0] {
             NEST => {
-                rt.mem.write_u64(at + 0xE0, 0).unwrap();
-                self.ntdll(&rt, at, RawCall::new(Sysno::NtDelayExecution, &[1, at + 0xE0]))
+                let interval = field!(nested, Nested.interval);
+                rt.mem.write_pod(interval, &0).unwrap();
+                self.ntdll(&rt, at, RawCall::new(Sysno::NtDelayExecution, &[1, interval.addr()]))
             }
             REQUEUE => {
                 Ended::Gate(gate(RawCall::new(Sysno::NtQueueApcThread, &[u64::MAX - 1, entry, REQUEUE + 1, 0, 0])))
@@ -116,8 +132,8 @@ impl Apcs {
                 GateResult::Return(s) if s == NtStatus::NO_MORE_ENTRIES.to_raw() => return None,
                 other => return Some(Ended::Gate(other)),
             }
-            let v: Vec<u64> = (0..4).map(|i| rt.mem.read_u64(record + 8 * i).unwrap()).collect();
-            match self.routine(v[0], [v[1], v[2], v[3]]) {
+            let v = rt.mem.read_pod(GuestPtr::<UserApcRecord>::new(record)).unwrap();
+            match self.routine(v.routine, [v.context, v.argument1, v.argument2]) {
                 Ended::Returned => {}
                 Ended::Raised => {
                     return Some(match self.deliver(rt, at) {
@@ -199,8 +215,10 @@ impl A {
         let mut a = A { rt, gw, page, apcs, routine: 0, base: 0, _current: current, dir };
         // DllMain answers TRUE through the double.
         let name = a.unicode("fixdll.dll");
-        assert_eq!(a.status(RawCall::new(Sysno::LdrLoadDll, &[0, 0, name, page + 0x400])), NtStatus::SUCCESS);
-        a.base = a.rt.mem.read_u64(page + 0x400).unwrap();
+        // The module handle's output.
+        let handle = GuestPtr::<u64>::new(page + 0x400);
+        assert_eq!(a.status(RawCall::new(Sysno::LdrLoadDll, &[0, 0, name, handle.addr()])), NtStatus::SUCCESS);
+        a.base = a.rt.mem.read_pod(handle).unwrap();
         a.routine = lock(&a.rt.modules).get("fixdll.dll").unwrap().entry.unwrap();
         a.apcs.log.lock().unwrap().clear();
         let _ = a.apcs.rt.set(Arc::downgrade(&a.rt));
@@ -232,10 +250,10 @@ impl A {
     fn unicode(&self, s: &str) -> u64 {
         let units: Vec<u8> = s.encode_utf16().flat_map(u16::to_le_bytes).collect();
         let at = self.page + 0x200;
-        self.rt.mem.write(at, &(units.len() as u16).to_le_bytes()).unwrap();
-        self.rt.mem.write(at + 2, &(units.len() as u16).to_le_bytes()).unwrap();
-        self.rt.mem.write_u64(at + 8, at + 16).unwrap();
-        self.rt.mem.write(at + 16, &units).unwrap();
+        let (n, text) = (units.len() as u16, at + 16);
+        let us = UnicodeString { length: n, maximum_length: n, buffer: BuffPtr::new(text) };
+        self.rt.mem.write_pod(GuestPtr::new(at), &us).unwrap();
+        self.rt.mem.write(text, &units).unwrap();
         at
     }
 
@@ -480,7 +498,8 @@ impl A {
     }
 
     fn record(&self, record: u64) -> [u64; 4] {
-        [0, 1, 2, 3].map(|i| self.rt.mem.read_u64(record + 8 * i).unwrap())
+        let r = self.rt.mem.read_pod(GuestPtr::<UserApcRecord>::new(record)).unwrap();
+        [r.routine, r.context, r.argument1, r.argument2]
     }
 }
 
@@ -874,7 +893,8 @@ fn a_write_apc_routine_is_checked_pinned_and_run_by_its_thread() {
     assert!(!lock(&a.rt.modules).get("fixdll.dll").unwrap().pinned);
     assert_eq!(a.status(write(a.routine, 7)), NtStatus::SUCCESS);
     assert!(lock(&a.rt.modules).get("fixdll.dll").unwrap().pinned, "pinned for the queued routine");
-    assert_eq!(a.rt.mem.read_u64(iosb + 8).unwrap(), 1, "the IOSB before the APC can run");
+    let information = field!(GuestPtr::<IoStatusBlock>::new(iosb), IoStatusBlock.information);
+    assert_eq!(a.rt.mem.read_pod(information).unwrap(), 1, "the IOSB before the APC can run");
     assert!(a.contexts().is_empty(), "the synchronous call does not run it");
     assert_eq!(a.status(RawCall::new(Sysno::NtDelayExecution, &[1, a.time(0)])), NtStatus::USER_APC);
     let log = a.apcs.log.lock().unwrap().clone();

@@ -44,9 +44,10 @@ use crate::errno::{self, EBADF, ECHILD, EMFILE, ENOMEM, State};
 use crate::imports::{
     CloseHandle, CreatePipe, CreateProcessW, DuplicateHandle, FreeEnvironmentStringsW, FreeLibrary, GetCurrentProcess,
     GetEnvironmentStringsW, GetExitCodeProcess, GetFileAttributesW, GetLastError, GetProcAddress, GetStdHandle,
-    HeapBlock, LoadLibraryA, MultiByteToWideChar, SetLastError, WaitForSingleObject,
+    HeapBlock, LoadLibraryA, MultiByteToWideChar, ProcessHeap, SetLastError, WaitForSingleObject,
 };
 use crate::{exit, invalid, locale, lowio, startup, stdio};
+use ::alloc::vec::Vec;
 use crt::spawn::{self, Kind, Text};
 
 pub const P_WAIT: i32 = 0;
@@ -95,6 +96,18 @@ fn alloc(state: State, size: u64) -> Option<HeapBlock> {
         errno::set_in(state, ENOMEM);
     }
     b
+}
+
+/// `n` zeros in a `Vec` on the process heap, ucrtbase's own scratch (D688
+/// rule 7), or `None` with `ENOMEM` in `state`.
+fn zeros<T: Copy + Default>(state: State, n: usize) -> Option<Vec<T, ProcessHeap>> {
+    let mut v = Vec::new_in(ProcessHeap::new());
+    if v.try_reserve_exact(n).is_err() {
+        errno::set_in(state, ENOMEM);
+        return None;
+    }
+    v.resize(n, T::default());
+    Some(v)
 }
 
 /// Record the Win32 error `dos` in `state` (`_doserrno` and `errno`) and
@@ -236,19 +249,15 @@ fn environment_block(state: State, envp: u64, narrow: bool) -> Result<HeapBlock,
 /// (r3 `modes-detach`: the detached child's stdout reached nothing). A
 /// `_popen` child, whose standard handles are explicit, gets none (D679).
 /// `(bytes, length)`.
-fn descriptor_table(state: State, mode: i32, std: Option<&[u64; 3]>) -> Option<(Option<HeapBlock>, u16)> {
+fn descriptor_table(state: State, mode: i32, std: Option<&[u64; 3]>) -> Option<(Option<Vec<u8, ProcessHeap>>, u16)> {
     if std.is_some() {
         return Some((None, 0));
     }
     let count = lowio::top().clamp(crt::fdinherit::NATIVE_COUNT, crt::fdinherit::MAX_COUNT);
     let len = crt::fdinherit::encoded_len(count)?;
-    let buf = alloc(state, len as u64)?;
+    let mut buf = zeros(state, len)?;
     let first = if mode == P_DETACH { 3 } else { 0 };
-    crt::fdinherit::encode(
-        count,
-        |fd| if fd < first { None } else { lowio::inherited(fd) },
-        ptr::bytes_mut(buf.addr(), len),
-    )?;
+    crt::fdinherit::encode(count, |fd| if fd < first { None } else { lowio::inherited(fd) }, &mut buf)?;
     Some((Some(buf), len as u16))
 }
 
@@ -355,16 +364,11 @@ fn launch(
     let path = if use_path { env_value(state, narrow, b"PATH") } else { None };
     let path_text = path.as_ref().map(|p| W::at(p.addr()));
     let table = descriptor_table(state, mode, std);
-    let candidates = alloc(state, 2 * CANDIDATE_UNITS as u64);
-    let result = match (&table, &candidates) {
-        (Some((t, len)), Some(c)) => spawn::search(
-            &W::at(name),
-            path_text.as_ref(),
-            use_path,
-            ptr::u16_slice_mut(c.addr(), CANDIDATE_UNITS),
-            kind,
-            |app| create(app, line.addr(), block_addr, (t.as_ref().map_or(0, HeapBlock::addr), *len), mode, std),
-        ),
+    let mut candidates = zeros::<u16>(state, CANDIDATE_UNITS);
+    let result = match (&table, &mut candidates) {
+        (Some((t, len)), Some(c)) => spawn::search(&W::at(name), path_text.as_ref(), use_path, c, kind, |app| {
+            create(app, line.addr(), block_addr, (t.as_ref().map_or(0, |t| t.as_ptr() as u64), *len), mode, std)
+        }),
         _ => Err(8),
     };
     // Freed before the child is waited for or the process ends (exec).

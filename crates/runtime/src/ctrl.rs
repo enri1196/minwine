@@ -26,11 +26,12 @@ use std::sync::mpsc;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
+use guest_mem::{GuestMemoryExt, GuestPtr, field};
 use nt_layer::console::{Console, events};
 use nt_types::NtStatus;
 use nt_types::RawCall;
+use nt_types::abi::{Peb, RtlUserProcessParameters};
 use nt_types::console::{ctrl_event, ctrl_op};
-use nt_types::layout::{peb, process_parameters as pp};
 
 use crate::dispatch::{Runtime, lock};
 use crate::vm::Host;
@@ -130,15 +131,15 @@ impl<H: Host> Runtime<H> {
         if p == 0 {
             return false;
         }
-        let mut b = [0u8; 8];
-        if self.mem.read(p + peb::PROCESS_PARAMETERS as u64, &mut b).is_err() {
+        let Ok(params) = self.mem.read_pod(field!(GuestPtr::<Peb>::new(p), Peb.process_parameters)) else {
             return false;
-        }
-        let params = u64::from_le_bytes(b);
-        let mut f = [0u8; 4];
-        params != 0
-            && self.mem.read(params + pp::CONSOLE_FLAGS as u64, &mut f).is_ok()
-            && u32::from_le_bytes(f) & pp::CONSOLE_IGNORE_CTRL_C != 0
+        };
+        let params = GuestPtr::<RtlUserProcessParameters>::new(params);
+        !params.is_null()
+            && self
+                .mem
+                .read_pod(field!(params, RtlUserProcessParameters.console_flags))
+                .is_ok_and(|f| f & RtlUserProcessParameters::CONSOLE_IGNORE_CTRL_C != 0)
     }
 }
 

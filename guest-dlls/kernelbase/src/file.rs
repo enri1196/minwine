@@ -2,7 +2,7 @@
 //! types, information classes, times, locks and final paths.
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, read_u32, read_u64, write_u32, write_u64};
+use guest_common::ptr::{self, GuestPtr, addr_of, read_u32, read_u64, write_u32, write_u64};
 use nt_types::NtStatus;
 use nt_types::abi::{
     ByHandleFileInformation, Createfile2ExtendedParameters, FileRenameInformation, FileTime, Overlapped,
@@ -661,14 +661,14 @@ pub extern "system" fn SetFileInformationByHandle(h: u64, class: u32, info: u64,
     let fri = GuestPtr::<FileRenameInformation>::new(info);
     let len = field!(fri, FileRenameInformation.file_name_length).read() as usize / 2;
     let name = info + NAME;
-    let has_sep = (0..len).any(|i| ptr::read_u16(name + 2 * i as u64) == b'\\' as u16);
+    let has_sep = (0..len).any(|i| GuestPtr::<u16>::new(name).add(i).read() == b'\\' as u16);
     if !has_sep || field!(fri, FileRenameInformation.root_directory).read() != 0 {
         return bool_of(set_info(h, nt, info, size));
     }
     // A full DOS path: convert it, then build the information again.
     let Some(z) = HeapBlock::new(2 * (len as u64 + 1)) else { return fail(err::NOT_ENOUGH_MEMORY) };
     ptr::copy(z.addr(), name, 2 * len as u64);
-    ptr::write_u16(z.addr() + 2 * len as u64, 0);
+    GuestPtr::<u16>::new(z.addr()).add(len).write(0);
     let p = match NtPath::new(z.addr()) {
         Ok(p) => p,
         Err(s) => return bool_of(s),
@@ -819,12 +819,16 @@ pub extern "system" fn GetFinalPathNameByHandleW(h: u64, out: u64, size: u32, fl
     let device = r"\Device\HarddiskVolume1";
     let prefix_len = device.len();
     if full_len < prefix_len
-        || !device.bytes().take(prefix_len - 1).enumerate().all(|(i, c)| read_u16(full + 2 * i as u64) == c as u16)
+        || !device
+            .bytes()
+            .take(prefix_len - 1)
+            .enumerate()
+            .all(|(i, c)| GuestPtr::<u16>::new(full).add(i).read() == c as u16)
     {
         base::nt_error(NtStatus::INVALID_DEVICE_REQUEST.to_raw());
         return 0;
     }
-    let drive = match read_u16(full + 2 * (prefix_len - 1) as u64) {
+    let drive = match GuestPtr::<u16>::new(full).add(prefix_len - 1).read() {
         0x31 => b'C' as u16,
         0x32 => b'Z' as u16,
         _ => {
@@ -848,7 +852,7 @@ pub extern "system" fn GetFinalPathNameByHandleW(h: u64, out: u64, size: u32, fl
         at += 2;
     }
     ptr::copy(at, name, 2 * name_len as u64);
-    ptr::write_u16(at + 2 * name_len as u64, 0);
+    GuestPtr::<u16>::new(at).add(name_len).write(0);
     total as u32
 }
 

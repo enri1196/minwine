@@ -10,9 +10,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use guest_mem::{GuestMemory, GuestMemoryExt, VecMemory};
+use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr, VecMemory, field};
 use nt_abi::Limits;
 use nt_layer::{CallCtx, NtLayer, Roots, Streams, SystemInfo, Vfs};
+use nt_types::abi::{BuffPtr, IoStatusBlock, ObjectAttributes, UnicodeString};
 use nt_types::{Handle, NtStatus, RawCall, Sysno};
 
 const ROLE: &str = "MINWINE_LOCKS_ROLE";
@@ -26,6 +27,26 @@ const NAME: u64 = 0x1_0480;
 const BUF: u64 = 0x2_0000;
 const RW: u64 = 0xC010_0000; // GENERIC_READ | GENERIC_WRITE | SYNCHRONIZE
 const SYNC: u64 = 0x20; // FILE_SYNCHRONOUS_IO_NONALERT
+
+nt_types::abi_struct! {
+    #[layout(size = 24, no_padding)]
+    /// The `OUT` slot (the tests' own layout): `NtCreateFile`'s handle or
+    /// `NtLockFile`'s and `NtUnlockFile`'s `ByteOffset` and `Length` (the
+    /// calls take two pointers), then a read's or write's `ByteOffset`.
+    #[repr(C)]
+    struct Out {
+        lock_offset: i64 = 0,
+        lock_length: i64 = 8,
+        io_offset: i64 = 16,
+    }
+}
+
+const OUT_SLOT: GuestPtr<Out> = GuestPtr::new(OUT);
+
+/// `IO_STATUS_BLOCK.Information` of the block at `at`.
+fn information(at: u64) -> GuestPtr<u64> {
+    field!(GuestPtr::<IoStatusBlock>::new(at), IoStatusBlock.information)
+}
 
 struct Layer {
     nt: NtLayer,
@@ -57,13 +78,10 @@ impl Layer {
 
     fn open(&mut self, name: &str) -> Handle {
         let units: Vec<u8> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
-        self.m.write(OA, &[0u8; 48]).unwrap();
-        self.m.write_u32(OA, 48).unwrap();
-        self.m.write_u64(OA + 16, US).unwrap();
-        self.m.write_u32(OA + 24, 0x40).unwrap();
-        self.m.write(US, &(units.len() as u16).to_le_bytes()).unwrap();
-        self.m.write(US + 2, &(units.len() as u16).to_le_bytes()).unwrap();
-        self.m.write_u64(US + 8, NAME).unwrap();
+        self.m.write_pod(GuestPtr::new(OA), &ObjectAttributes::new(US, 0x40)).unwrap();
+        let n = units.len() as u16;
+        let us = UnicodeString { length: n, maximum_length: n, buffer: BuffPtr::new(NAME) };
+        self.m.write_pod(GuestPtr::new(US), &us).unwrap();
         self.m.write(NAME, &units).unwrap();
         let s = self.call(Sysno::NtCreateFile, &[OUT, RW, OA, IOSB, 0, 0x80, 7, 1, SYNC | 0x40, 0, 0]);
         assert_eq!(s, NtStatus::SUCCESS, "open {name}");
@@ -76,9 +94,8 @@ impl Layer {
 
     /// `NtLockFile`; without `fail_now` it waits until granted.
     fn lock(&mut self, h: Handle, off: u64, len: u64, fail_now: bool, exclusive: bool) -> NtStatus {
-        self.m.write_u64(OUT, off).unwrap();
-        self.m.write_u64(OUT + 8, len).unwrap();
-        self.call(Sysno::NtLockFile, &[h.0, 0, 0, 0, IOSB, OUT, OUT + 8, 0, fail_now as u64, exclusive as u64])
+        let (o, l) = self.range(off, len);
+        self.call(Sysno::NtLockFile, &[h.0, 0, 0, 0, IOSB, o, l, 0, fail_now as u64, exclusive as u64])
     }
 
     fn ex(&mut self, h: Handle, off: u64, len: u64) -> NtStatus {
@@ -90,22 +107,38 @@ impl Layer {
     }
 
     fn unlock(&mut self, h: Handle, off: u64, len: u64) -> NtStatus {
-        self.m.write_u64(OUT, off).unwrap();
-        self.m.write_u64(OUT + 8, len).unwrap();
-        self.call(Sysno::NtUnlockFile, &[h.0, IOSB, OUT, OUT + 8, 0])
+        let (o, l) = self.range(off, len);
+        self.call(Sysno::NtUnlockFile, &[h.0, IOSB, o, l, 0])
+    }
+
+    /// The range `off`, `len` written at `OUT`: the addresses of its
+    /// `ByteOffset` and `Length`.
+    fn range(&self, off: u64, len: u64) -> (u64, u64) {
+        let (o, l) = (field!(OUT_SLOT, Out.lock_offset), field!(OUT_SLOT, Out.lock_length));
+        self.m.write_pod(o, &(off as i64)).unwrap();
+        self.m.write_pod(l, &(len as i64)).unwrap();
+        (o.addr(), l.addr())
+    }
+
+    /// A read's or write's `ByteOffset` `off`, written at `OUT`: its
+    /// address.
+    fn io_offset(&self, off: u64) -> u64 {
+        let o = field!(OUT_SLOT, Out.io_offset);
+        self.m.write_pod(o, &(off as i64)).unwrap();
+        o.addr()
     }
 
     fn read(&mut self, h: Handle, off: u64, len: u64) -> (NtStatus, Vec<u8>) {
-        self.m.write_u64(OUT + 16, off).unwrap();
-        let s = self.call(Sysno::NtReadFile, &[h.0, 0, 0, 0, IOSB, BUF, len, OUT + 16, 0]);
-        let n = if s.is_error() { 0 } else { self.m.read_u64(IOSB + 8).unwrap() as usize };
+        let o = self.io_offset(off);
+        let s = self.call(Sysno::NtReadFile, &[h.0, 0, 0, 0, IOSB, BUF, len, o, 0]);
+        let n = if s.is_error() { 0 } else { self.m.read_pod(information(IOSB)).unwrap() as usize };
         (s, self.m.read_vec(BUF, n).unwrap())
     }
 
     fn write(&mut self, h: Handle, off: u64, data: &[u8]) -> NtStatus {
         self.m.write(BUF, data).unwrap();
-        self.m.write_u64(OUT + 16, off).unwrap();
-        self.call(Sysno::NtWriteFile, &[h.0, 0, 0, 0, IOSB, BUF, data.len() as u64, OUT + 16, 0])
+        let o = self.io_offset(off);
+        self.call(Sysno::NtWriteFile, &[h.0, 0, 0, 0, IOSB, BUF, data.len() as u64, o, 0])
     }
 }
 

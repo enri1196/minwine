@@ -21,6 +21,10 @@
 //!   ([`PathSource`], [`enumerator`]) follow r2's `muiinfo`, `muipath` and
 //!   `satellite` lines.
 
+use core::mem::{offset_of, size_of};
+
+use nt_types::abi::FileMuiInfo;
+
 use crate::uilang::{self, Ids};
 
 /// `RT_MUI`'s signature.
@@ -266,22 +270,16 @@ pub fn satellite_languages(want: u16, list: &[u16]) -> Ids {
 
 // ------------------------------------------------------------ GetFileMUIInfo
 
-/// `FILEMUIINFO`: its fixed size and where its buffer starts.
-pub const INFO_SIZE: u32 = 80;
-pub const INFO_BUFFER: u32 = 72;
+/// `FILEMUIINFO` ([`FileMuiInfo`]): its fixed size and where its buffer
+/// starts.
+pub const INFO_SIZE: u32 = size_of::<FileMuiInfo>() as u32;
+pub const INFO_BUFFER: u32 = offset_of!(FileMuiInfo, buffer) as u32;
 
-/// Offsets of `FILEMUIINFO`'s fields.
-pub mod info {
-    pub const FILE_TYPE: u32 = 8;
-    pub const CHECKSUM: u32 = 12;
-    pub const SERVICE_CHECKSUM: u32 = 28;
-    pub const LANGUAGE_NAME_OFFSET: u32 = 44;
-    pub const TYPE_ID_MAIN_SIZE: u32 = 48;
-    pub const TYPE_ID_MAIN_OFFSET: u32 = 52;
-    pub const TYPE_NAME_MAIN_OFFSET: u32 = 56;
-    pub const TYPE_ID_MUI_SIZE: u32 = 60;
-    pub const TYPE_ID_MUI_OFFSET: u32 = 64;
-    pub const TYPE_NAME_MUI_OFFSET: u32 = 68;
+/// The offset of `FILEMUIINFO`'s field `$f`, where a [`Write`] goes.
+macro_rules! info {
+    ($f:ident) => {
+        offset_of!(FileMuiInfo, $f) as u32
+    };
 }
 
 /// `MUI_QUERY_*` flags.
@@ -365,7 +363,7 @@ pub fn file_info<'a>(file: InfoFile<'a>, flags: u32, buffer: bool, cap: u32) -> 
         InfoFile::Plain { resources } => {
             if flags & QUERY_TYPE != 0 {
                 if buffer {
-                    out.put(Write::U32(info::FILE_TYPE, 1));
+                    out.put(Write::U32(info!(file_type), 1));
                 }
                 out.size = if buffer { 0 } else { INFO_SIZE };
             } else {
@@ -381,11 +379,11 @@ pub fn file_info<'a>(file: InfoFile<'a>, flags: u32, buffer: bool, cap: u32) -> 
         return out;
     }
     if buffer && flags & QUERY_TYPE != 0 {
-        out.put(Write::U32(info::FILE_TYPE, cfg.info_type()));
+        out.put(Write::U32(info!(file_type), cfg.info_type()));
     }
     if buffer && flags & QUERY_CHECKSUM != 0 {
-        out.put(Write::Bytes(info::CHECKSUM, cfg.checksum()));
-        out.put(Write::Bytes(info::SERVICE_CHECKSUM, cfg.service_checksum()));
+        out.put(Write::Bytes(info!(checksum), cfg.checksum()));
+        out.put(Write::Bytes(info!(service_checksum), cfg.service_checksum()));
     }
     let mut pos = INFO_BUFFER;
     let fail = |out: &mut Info<'a>, end: u32| {
@@ -402,7 +400,7 @@ pub fn file_info<'a>(file: InfoFile<'a>, flags: u32, buffer: bool, cap: u32) -> 
                     return out;
                 }
                 out.put(Write::Bytes(pos, name));
-                out.put(Write::U32(info::LANGUAGE_NAME_OFFSET, pos));
+                out.put(Write::U32(info!(language_name_offset), pos));
             }
             pos = end;
         }
@@ -410,9 +408,9 @@ pub fn file_info<'a>(file: InfoFile<'a>, flags: u32, buffer: bool, cap: u32) -> 
     if flags & QUERY_RESOURCE_TYPES != 0 {
         let (ids, names) = (cfg.pair(PAIR_MAIN_IDS), cfg.pair(PAIR_MAIN_NAMES));
         let (id_size, id_off, name_off) = if cfg.file_type() == FILE_SATELLITE {
-            (info::TYPE_ID_MUI_SIZE, info::TYPE_ID_MUI_OFFSET, info::TYPE_NAME_MUI_OFFSET)
+            (info!(type_id_mui_size), info!(type_id_mui_offset), info!(type_name_mui_offset))
         } else {
-            (info::TYPE_ID_MAIN_SIZE, info::TYPE_ID_MAIN_OFFSET, info::TYPE_NAME_MAIN_OFFSET)
+            (info!(type_id_main_size), info!(type_id_main_offset), info!(type_name_main_offset))
         };
         for (list, is_ids) in [(ids, true), (names, false)] {
             if list.is_empty() {

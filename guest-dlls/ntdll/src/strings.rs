@@ -579,5 +579,5 @@ pub extern "system" fn RtlValidateUnicodeString(flags: u32, s: GuestPtr<UnicodeS
 /// `PPEB RtlGetCurrentPeb(void)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlGetCurrentPeb() -> u64 {
-    crate::peb()
+    crate::ptr::peb().addr()
 }

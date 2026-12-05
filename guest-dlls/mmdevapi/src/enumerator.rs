@@ -8,12 +8,11 @@
 //! freed, and does not count for DllCanUnloadNow (run r2's `m9_mmdevice`:
 //! `S_OK` while the program holds it); the DLL is pinned when it is made,
 //! so CoFreeUnusedLibraries never unloads the code under it.
-//!
-//! Layout (heap): the vtable at 0, the reference count at 8, the aggregated
-//! free-threaded marshaler's inner IUnknown at 16.
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use guest_common::field;
+use nt_types::abi::IMMDeviceEnumeratorVtbl;
 use wasapi::device;
 use wasapi::guid::{Guid, IID_IMARSHAL, IID_IMMDEVICEENUMERATOR, IID_IUNKNOWN};
 use wasapi::hr;
@@ -21,13 +20,37 @@ use wasapi::id;
 
 use crate::base::{self, read_guid};
 use crate::imports::{self as k, HeapBlock};
-use crate::ptr::{self, read_u16, read_u64, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, write_u64};
 use crate::table::Table;
 use crate::{collection, dev, f, notify};
 
-const REFS: u64 = 8;
-const FTM: u64 = 16;
-const SIZE: u64 = 24;
+nt_types::abi_struct! {
+    // Before: `REFS` 8, `FTM` 16 and `SIZE` 24.
+    #[layout(size = 24, no_padding)]
+    /// The enumerator: a zeroed 24-byte process-heap block whose address
+    /// the program holds as its IMMDeviceEnumerator pointer. The program
+    /// may hold it, so it is reached only through `GuestPtr` projections;
+    /// `refs` changes only atomically, through its field's address.
+    #[repr(C)]
+    pub struct Enumerator {
+        pub vtbl: u64 = 0,
+        pub refs: u32 = 8,
+        /// Never written (zero).
+        pub _reserved: u32 = 12,
+        /// The aggregated free-threaded marshaler's inner IUnknown.
+        pub ftm: u64 = 16,
+    }
+}
+
+/// Enumerator `o`'s fields.
+fn at(o: u64) -> GuestPtr<Enumerator> {
+    GuestPtr::new(o)
+}
+
+/// The reference count's address, for its atomic updates.
+fn refs(o: u64) -> u64 {
+    field!(at(o), Enumerator.refs).addr()
+}
 
 static VTABLE: AtomicU64 = AtomicU64::new(0);
 /// The process's enumerator, 0 until the first CreateInstance (D507).
@@ -38,15 +61,15 @@ const PIN_FROM_ADDRESS: u32 = 0x1 | 0x4;
 
 /// A new enumerator object holding the DLL's reference.
 fn make() -> Option<HeapBlock> {
-    let object = HeapBlock::new_zeroed(SIZE)?;
-    let o = object.addr();
-    write_u64(o, VTABLE.load(Ordering::Acquire));
-    write_u32(o + REFS, 1);
-    let inner = base::ftm(o);
+    let object = HeapBlock::new_zeroed(size_of::<Enumerator>() as u64)?;
+    let o = at(object.addr());
+    field!(o, Enumerator.vtbl).write(VTABLE.load(Ordering::Acquire));
+    field!(o, Enumerator.refs).write(1);
+    let inner = base::ftm(o.addr());
     if inner == 0 {
         return None;
     }
-    write_u64(o + FTM, inner);
+    field!(o, Enumerator.ftm).write(inner);
     Some(object)
 }
 
@@ -73,7 +96,7 @@ pub fn create(iid: &Guid, out: u64) -> u32 {
             }
             Err(won) => {
                 // Another thread made it first.
-                base::release(read_u64(n + FTM));
+                base::release(field!(at(n), Enumerator.ftm).read());
                 drop(made);
                 o = won;
             }
@@ -94,7 +117,7 @@ extern "system" fn query_interface(this: u64, iid: u64, out: u64) -> u32 {
     }
     let g = read_guid(iid);
     if g == IID_IMARSHAL {
-        return base::ftm_marshal(read_u64(this + FTM), iid, out);
+        return base::ftm_marshal(field!(at(this), Enumerator.ftm).read(), iid, out);
     }
     if g != IID_IUNKNOWN && g != IID_IMMDEVICEENUMERATOR {
         write_u64(out, 0);
@@ -106,19 +129,19 @@ extern "system" fn query_interface(this: u64, iid: u64, out: u64) -> u32 {
 }
 
 extern "system" fn add_ref(this: u64) -> u32 {
-    ptr::fetch_add_u32(this + REFS, 1).wrapping_add(1)
+    ptr::fetch_add_u32(refs(this), 1).wrapping_add(1)
 }
 
 /// Does the program hold the process's enumerator: a reference beyond the
 /// DLL's own (DllCanUnloadNow, D516)?
 pub fn held() -> bool {
     let o = THE.load(Ordering::Acquire);
-    o != 0 && ptr::load_u32(o + REFS) > 1
+    o != 0 && ptr::load_u32(refs(o)) > 1
 }
 
 /// The DLL keeps its own reference: the object is never freed (D507).
 extern "system" fn release(this: u64) -> u32 {
-    ptr::fetch_add_u32(this + REFS, u32::MAX).wrapping_sub(1)
+    ptr::fetch_add_u32(refs(this), u32::MAX).wrapping_sub(1)
 }
 
 /// `HRESULT EnumAudioEndpoints(EDataFlow, DWORD dwStateMask,
@@ -167,7 +190,8 @@ extern "system" fn get_device(_this: u64, id_text: u64, out: u64) -> u32 {
         return hr::E_POINTER;
     }
     // A malformed ID is E_INVALIDARG, an unknown one E_NOTFOUND (D507).
-    let (flow, guid) = match id::parse_for_get_device(|i| read_u16(id_text + 2 * i as u64)) {
+    let text = GuestPtr::<u16>::new(id_text);
+    let (flow, guid) = match id::parse_for_get_device(|i| text.add(i).read()) {
         Ok(p) => p,
         Err(h) => return h,
     };
@@ -189,16 +213,14 @@ extern "system" fn unregister(_this: u64, client: u64) -> u32 {
 }
 
 pub fn init() -> bool {
-    let v = base::vtable(&[
-        f!(query_interface),
-        f!(add_ref),
-        f!(release),
-        f!(enum_audio_endpoints),
-        f!(get_default_audio_endpoint),
-        f!(get_device),
-        f!(register),
-        f!(unregister),
-    ]);
+    let v = base::vtable_of(IMMDeviceEnumeratorVtbl {
+        unknown: base::unknown(f!(query_interface), f!(add_ref), f!(release)),
+        enum_audio_endpoints: f!(enum_audio_endpoints),
+        get_default_audio_endpoint: f!(get_default_audio_endpoint),
+        get_device: f!(get_device),
+        register_endpoint_notification_callback: f!(register),
+        unregister_endpoint_notification_callback: f!(unregister),
+    });
     VTABLE.store(v, Ordering::Release);
     v != 0
 }

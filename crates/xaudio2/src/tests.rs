@@ -1,11 +1,14 @@
 //! Host tests: r1's answers (D554) as this crate gives them.
 
+use nt_types::abi::{
+    FilterParameters, PerformanceData, Plain, SendDescriptor, VoiceDetails, VoiceSends, VoiceState, Xaudio2Buffer,
+};
+
 use crate::buffer;
 use crate::flags::*;
 use crate::format::{self, Encoding, RESTRICTION_XWMA};
 use crate::guid;
 use crate::hr::*;
-use crate::layout::{self, Buffer, List, Send};
 use crate::slots;
 use crate::voice;
 
@@ -104,8 +107,32 @@ fn formats_give_faudio_normalised_bytes() {
     assert_eq!(format::size_to_read(&head), 18);
 }
 
-fn buf(bytes: u32, pb: u32, pl: u32, lb: u32, ll: u32, lc: u32) -> Buffer {
-    Buffer {
+/// Every byte FAudio is given for a plain and an extensible format, and
+/// every byte of an effect's nearest float format, against the bytes
+/// `pcm` and `ext` lay out by hand.
+#[test]
+fn format_bytes_are_mmregs_layout() {
+    let mut p = pcm(format::WAVE_FORMAT_PCM, 2, 44100, 16);
+    p[16..18].copy_from_slice(&0x1234u16.to_le_bytes());
+    let mut want = [0u8; 18];
+    want[..16].copy_from_slice(&p[..16]);
+    assert_eq!(format::source(&p[..18]).unwrap().bytes(), &want[..], "cbSize made 0");
+    let mut e = ext(format::WAVE_FORMAT_PCM, 6, 48000, 24, 24, 0x3F);
+    e[16..18].copy_from_slice(&30u16.to_le_bytes());
+    let want = ext(format::WAVE_FORMAT_PCM, 6, 48000, 24, 24, 0x3F);
+    assert_eq!(format::source(&e).unwrap().bytes(), &want[..], "cbSize made 22");
+
+    use crate::effect::{self, FormatAnswer, Kind};
+    let i16 = pcm(format::WAVE_FORMAT_PCM, 6, 44100, 16);
+    let want = pcm(format::WAVE_FORMAT_IEEE_FLOAT, 6, 44100, 32);
+    assert_eq!(
+        effect::format_answer(Kind::VolumeMeter, &i16[..18]),
+        FormatAnswer::Unsupported(want[..18].try_into().unwrap())
+    );
+}
+
+fn buf(bytes: u32, pb: u32, pl: u32, lb: u32, ll: u32, lc: u32) -> Xaudio2Buffer {
+    Xaudio2Buffer {
         audio_bytes: bytes,
         audio_data: 0x1000,
         play_begin: pb,
@@ -113,13 +140,13 @@ fn buf(bytes: u32, pb: u32, pl: u32, lb: u32, ll: u32, lc: u32) -> Buffer {
         loop_begin: lb,
         loop_length: ll,
         loop_count: lc,
-        ..Buffer::default()
+        ..Xaudio2Buffer::default()
     }
 }
 
 #[test]
 fn r1_buffer_regions() {
-    let ok = |b: Buffer| buffer::check(&b, 2, 1, 0, false).is_ok();
+    let ok = |b: Xaudio2Buffer| buffer::check(&b, 2, 1, 0, false).is_ok();
     // r1 `buf-*` on a 960-byte buffer of 480 frames (D554 item 8).
     let cases = [
         ((0, 0, 0, 0, 0), true),
@@ -148,9 +175,9 @@ fn r1_buffer_regions() {
     assert!(!ok(buf(0, 0, 0, 0, 0, 0)), "bytes 0");
     assert!(!ok(buf(3, 0, 0, 0, 0, 0)), "odd");
     assert!(!ok(buf(0x8000_0002, 0, 0, 0, 0, 0)), "over max");
-    assert!(!ok(Buffer { audio_data: 0, ..buf(960, 0, 0, 0, 0, 0) }), "null data");
-    assert!(!ok(Buffer { flags: 1, ..buf(960, 0, 0, 0, 0, 0) }), "flag 1");
-    assert!(ok(Buffer { flags: XAUDIO2_END_OF_STREAM, ..buf(960, 0, 0, 0, 0, 0) }));
+    assert!(!ok(Xaudio2Buffer { audio_data: 0, ..buf(960, 0, 0, 0, 0, 0) }), "null data");
+    assert!(!ok(Xaudio2Buffer { flags: 1, ..buf(960, 0, 0, 0, 0, 0) }), "flag 1");
+    assert!(ok(Xaudio2Buffer { flags: XAUDIO2_END_OF_STREAM, ..buf(960, 0, 0, 0, 0, 0) }));
     assert_eq!(buffer::check(&buf(960, 0, 0, 0, 0, 0), 2, 1, 0, true), Err(XAUDIO2_E_INVALID_CALL), "wma");
     assert!(buffer::check(&buf(960, 0, 0, 0, 0, 0), 2, 1, 63, false).is_ok());
     assert_eq!(buffer::check(&buf(960, 0, 0, 0, 0, 0), 2, 1, 64, false), Err(XAUDIO2_E_INVALID_CALL), "65th");
@@ -193,7 +220,7 @@ fn r1_creation_checks() {
 
 #[test]
 fn packed_layouts_round_trip() {
-    let b = Buffer {
+    let b = Xaudio2Buffer {
         flags: XAUDIO2_END_OF_STREAM,
         audio_bytes: 960,
         audio_data: 0x1122_3344_5566,
@@ -204,19 +231,21 @@ fn packed_layouts_round_trip() {
         loop_count: 5,
         context: 0xDEAD_BEEF_0000_0001,
     };
-    let w = b.write();
-    assert_eq!(w.len(), 44);
+    let mut w = [0u8; 44];
+    b.write_to(&mut w);
     assert_eq!(&w[36..44], &0xDEAD_BEEF_0000_0001u64.to_le_bytes(), "pContext at 36 (packed)");
-    assert_eq!(Buffer::read(&w), b);
+    assert_eq!(Xaudio2Buffer::read_from(&w), Some(b));
     let mut s = [0u8; 12];
     s[0..4].copy_from_slice(&0x80u32.to_le_bytes());
     s[4..12].copy_from_slice(&0x7000u64.to_le_bytes());
-    assert_eq!(Send::read(&s), Send { flags: 0x80, voice: 0x7000 });
-    assert_eq!(List::read(&s), List { count: 0x80, items: 0x7000 });
-    let d = layout::details_bytes(0x20000, 0x20000, 2, 48000);
+    assert_eq!(SendDescriptor::read_from(&s), Some(SendDescriptor { flags: 0x80, output_voice: 0x7000 }));
+    assert_eq!(VoiceSends::read_from(&s), Some(VoiceSends { send_count: 0x80, sends: 0x7000 }));
+    let mut d = [0u8; 16];
+    VoiceDetails { creation_flags: 0x20000, active_flags: 0x20000, input_channels: 2, input_sample_rate: 48000 }
+        .write_to(&mut d);
     assert_eq!(&d[8..16], &[2, 0, 0, 0, 0x80, 0xBB, 0, 0]);
-    let st = layout::state_bytes(7, 2, 4800);
-    assert_eq!(st.len(), 20);
+    let mut st = [0u8; 20];
+    VoiceState { current_buffer_context: 7, buffers_queued: 2, samples_played: 4800 }.write_to(&mut st);
     assert_eq!(&st[12..20], &4800u64.to_le_bytes());
 }
 
@@ -304,7 +333,7 @@ fn adpcm_by_microsofts_rule() {
 
 #[test]
 fn adpcm_buffers_are_whole_blocks() {
-    let ok = |b: Buffer| buffer::check(&b, 262, 512, 0, false).is_ok();
+    let ok = |b: Xaudio2Buffer| buffer::check(&b, 262, 512, 0, false).is_ok();
     assert!(ok(buf(524, 0, 0, 0, 0, 0)), "two blocks");
     assert!(!ok(buf(500, 0, 0, 0, 0, 0)), "a partial block");
     assert!(ok(buf(524, 0, 512, 0, 0, 0)), "one block played");
@@ -375,8 +404,9 @@ fn r1_filter_limits() {
     assert_eq!(Filter { kind: 5, ..one }.for_faudio().kind, 2);
     assert_eq!(Filter::reported(one.for_faudio(), Some(one)), one, "the one-pole type comes back");
     assert_eq!(Filter::reported(voice::DEFAULT_FILTER, Some(one)), voice::DEFAULT_FILTER, "not yet in effect");
-    let b = layout::filter_bytes(one);
-    assert_eq!(layout::filter_read(&b), one);
+    let mut b = [0u8; 12];
+    FilterParameters::from(one).write_to(&mut b);
+    assert_eq!(FilterParameters::read_from(&b).map(Filter::from), Some(one));
 }
 
 #[test]
@@ -406,9 +436,15 @@ fn r1_send_graph() {
 
 #[test]
 fn performance_data_layout() {
-    let p = layout::Perf { audio_cycles: 1, total_cycles: 2, latency: 1920, matrix_mixes: 1, ..Default::default() };
-    let b = p.write();
-    assert_eq!(b.len(), 64);
+    let p = PerformanceData {
+        audio_cycles_since_last_query: 1,
+        total_cycles_since_last_query: 2,
+        current_latency_in_samples: 1920,
+        active_matrix_mix_count: 1,
+        ..Default::default()
+    };
+    let mut b = [0u8; 64];
+    p.write_to(&mut b);
     assert_eq!(&b[8..16], &2u64.to_le_bytes());
     assert_eq!(&b[28..32], &1920u32.to_le_bytes());
     assert_eq!(&b[52..56], &1u32.to_le_bytes());
@@ -416,15 +452,14 @@ fn performance_data_layout() {
 
 #[test]
 fn r1_effect_objects() {
-    use crate::effect::{self, FormatAnswer, Kind, registration as r};
+    use crate::effect::{self, FormatAnswer, Kind};
     for k in effect::KINDS {
         assert_eq!(Kind::from_code(k.code()), Some(k));
-        let b = effect::registration_bytes(k);
-        let name: [u8; 2] = [b[r::FRIENDLY_NAME], b[r::FRIENDLY_NAME + 1]];
-        assert_eq!(name[0], k.name().as_bytes()[0]);
-        assert_eq!(&b[r::MAJOR_VERSION..r::MAJOR_VERSION + 4], &1u32.to_le_bytes(), "1.0 (r1)");
-        assert_eq!(&b[r::MAX_OUTPUT..r::MAX_OUTPUT + 4], &1u32.to_le_bytes());
-        assert_eq!(&b[r::CLSID..r::CLSID + 16], &k.clsid());
+        let r = effect::registration(k);
+        assert_eq!({ r.friendly_name }[0], u16::from(k.name().as_bytes()[0]));
+        assert_eq!({ r.major_version }, 1, "1.0 (r1)");
+        assert_eq!({ r.max_output_buffer_count }, 1);
+        assert_eq!({ r.clsid }.to_bytes(), k.clsid());
     }
     assert_eq!(Kind::Reverb.flags(), 0x1E, "r1 fx-reverb-reg");
     assert_eq!(Kind::VolumeMeter.flags(), 0x3F, "r1 fx-meter-reg");
@@ -444,6 +479,30 @@ fn r1_effect_objects() {
     }
     let xf = ext(format::WAVE_FORMAT_IEEE_FLOAT, 2, 48000, 32, 32, 3);
     assert_eq!(effect::format_answer(Kind::Echo, &xf), FormatAnswer::Supported);
+}
+
+/// Step 7 (D688 rule 13): every byte of `XAPO_REGISTRATION_PROPERTIES`
+/// (`xapo.h`, packed: the CLSID, two 256-unit names, seven UINT32 from
+/// 1040), spelled by hand.
+#[test]
+fn registration_properties_bytes() {
+    use crate::effect;
+    for k in effect::KINDS {
+        let mut want = [0u8; 1068];
+        want[0..16].copy_from_slice(&k.clsid());
+        for (i, c) in k.name().bytes().enumerate() {
+            want[16 + 2 * i] = c;
+        }
+        for (i, c) in effect::COPYRIGHT.bytes().enumerate() {
+            want[528 + 2 * i] = c;
+        }
+        want[1040] = 1;
+        want[1048..1052].copy_from_slice(&k.flags().to_le_bytes());
+        for o in [1052, 1056, 1060, 1064] {
+            want[o] = 1;
+        }
+        assert_eq!(effect::registration_bytes(k), want, "{k:?}");
+    }
 }
 
 #[test]
@@ -511,7 +570,6 @@ fn x3daudio_handles() {
     assert!(x3d::handle_ok(0x3F, 6));
     assert!(!x3d::handle_ok(0, 1));
     assert!(!x3d::handle_ok(0x3, 6));
-    assert_eq!(x3d::emitter::CURVES[4] + 8 + 8, x3d::emitter::SIZE);
 }
 
 #[test]

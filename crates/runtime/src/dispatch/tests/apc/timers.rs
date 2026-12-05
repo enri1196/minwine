@@ -1,6 +1,6 @@
 //! Waitable timers end to end through the dispatcher (M9 Task 08, D253):
 //! `NtCreateTimer` through the gateway, `NtSetTimer` and `NtCancelTimer` as
-//! the runtime's Local calls, fired by the real reactor (D697); the timer's APC
+//! the runtime's Local calls, fired by the real reactor (D716); the timer's APC
 //! runs on the setting thread at its alertable wait. Limits are generous
 //! (5 s); nothing checks a latency.
 
@@ -106,7 +106,7 @@ fn timer_calls_check_their_arguments_and_the_routine() {
 }
 
 /// Host timers (D254) through the runtime, on the real reactor and its
-/// io_uring timeouts (D697): a one-shot sink runs once, a due time in the past at once, a
+/// io_uring timeouts (D716): a one-shot sink runs once, a due time in the past at once, a
 /// periodic one until it is cancelled, and a cancelled one never.
 #[test]
 fn host_timer_sinks_run_on_the_reactor_until_cancelled() {
@@ -152,7 +152,7 @@ fn host_timer_sinks_run_on_the_reactor_until_cancelled() {
     assert_eq!((one.load(Ordering::SeqCst), past.load(Ordering::SeqCst)), (1, 1), "single expiries ran once");
 }
 
-/// D697: `NtCancelTimer` asks the reactor for no pass; the armed timeout
+/// D716: `NtCancelTimer` asks the reactor for no pass; the armed timeout
 /// covers what remains.
 #[test]
 fn a_cancel_does_not_wake_the_reactor() {
@@ -182,7 +182,7 @@ fn a_cancel_does_not_wake_the_reactor() {
     assert_eq!(stats.timer_passes.load(Ordering::SeqCst), passes, "no pass");
 }
 
-/// D697: without a ring, `NtSetTimer`, `NtSetTimer2`'s path and the host
+/// D716: without a ring, `NtSetTimer`, `NtSetTimer2`'s path and the host
 /// timers fail with `STATUS_NOT_SUPPORTED` before changing anything; the
 /// reason is logged once.
 #[test]

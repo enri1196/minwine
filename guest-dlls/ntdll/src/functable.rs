@@ -13,13 +13,13 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::field;
 use nt_types::NtStatus;
-use nt_types::abi::{DynamicFunctionTable, ListEntry, function_table_type};
+use nt_types::abi::{DynamicFunctionTable, ListEntry, UnwindInfoHeader, function_table_type};
 use rtl::except::Lookup;
 use rtl::unwind::{self, RuntimeFunction};
 
 use crate::except::Raw;
 use crate::heap::HeapBlock;
-use crate::ptr::{self, GuestPtr, GuestSlice};
+use crate::ptr::{self, GuestPtr};
 use crate::sync;
 
 nt_types::abi_struct! {
@@ -66,19 +66,10 @@ fn links(at: u64) -> GuestPtr<ListEntry> {
     GuestPtr::new(at)
 }
 
-/// `RUNTIME_FUNCTION` in a program's table: `BeginAddress`, `EndAddress`,
-/// `UnwindData`. `rtl::unwind::RuntimeFunction` is its value, read field
-/// by field; it is not `#[repr(C)]` yet (the step 7 audit's §G unit 3), so
-/// an entry is reached here as its three `u32`s.
-type Entry = [u32; 3];
-const BEGIN: usize = 0;
-const END: usize = 1;
-const UNWIND_DATA: usize = 2;
-const _: () = assert!(size_of::<Entry>() as u64 == RuntimeFunction::SIZE);
-
-/// Entry `i` of the table at `at`.
-fn entry(at: u64, i: u64) -> GuestSlice<u32> {
-    GuestSlice::from(GuestPtr::<Entry>::new(at).add(i as usize))
+/// Entry `i` (a `RUNTIME_FUNCTION`) of the program's table at `at`,
+/// reached by field.
+fn entry(at: u64, i: u64) -> GuestPtr<RuntimeFunction> {
+    GuestPtr::<RuntimeFunction>::new(at).add(i as usize)
 }
 
 /// The list head (`LIST_ENTRY`), self-linked once used; and its lock.
@@ -162,7 +153,8 @@ fn remove(pick: impl Fn(u64) -> bool) -> bool {
 
 /// The most an `UNWIND_INFO` takes: the header, 255 codes (padded to an
 /// even count), and a chained `RUNTIME_FUNCTION` after them.
-const MAX_UNWIND_INFO: u64 = 4 + 2 * 256 + RuntimeFunction::SIZE;
+const MAX_UNWIND_INFO: u64 = (size_of::<UnwindInfoHeader>() + 2 * 256 + size_of::<RuntimeFunction>()) as u64;
+const _: () = assert!(MAX_UNWIND_INFO == 4 + 2 * 256 + 12);
 
 /// Note where the first `count` entries' unwind information lies.
 fn set_unwind_span(e: u64, count: u32) {
@@ -171,7 +163,7 @@ fn set_unwind_span(e: u64, count: u32) {
         (field!(w, DynamicFunctionTable.function_table).read(), field!(w, DynamicFunctionTable.base_address).read());
     let (mut lo, mut hi) = (u32::MAX, 0u32);
     for i in 0..count as u64 {
-        let at = entry(table, i).get(UNWIND_DATA) & !1;
+        let at = field!(entry(table, i), RuntimeFunction.unwind_data).read() & !1;
         lo = lo.min(at);
         hi = hi.max(at);
     }
@@ -204,7 +196,8 @@ pub extern "system" fn RtlAddFunctionTable(table: u64, count: u32, base: u64) ->
     let (mut min, mut max, mut sorted, mut last) = (u32::MAX, 0u32, true, 0u32);
     for i in 0..count as u64 {
         let e = entry(table, i);
-        let (begin, end) = (e.get(BEGIN), e.get(END));
+        let (begin, end) =
+            (field!(e, RuntimeFunction.begin_address).read(), field!(e, RuntimeFunction.end_address).read());
         min = min.min(begin);
         max = max.max(end);
         sorted &= begin >= last;
@@ -348,7 +341,7 @@ pub(crate) fn lookup(pc: u64) -> Option<Lookup> {
     let hit = match f.kind {
         function_table_type::CALLBACK => {
             let entry = ptr::call2(f.callback, pc, f.context);
-            if entry == 0 { None } else { RuntimeFunction::read(&Raw, entry).ok().map(|r| (entry, r)) }
+            if entry == 0 { None } else { unwind::read_value(&Raw, entry).ok().map(|r| (entry, r)) }
         }
         function_table_type::SORTED => unwind::search_table(&Raw, f.table, f.count, f.base, pc).ok().flatten(),
         _ => unwind::scan_table(&Raw, f.table, f.count, f.base, pc).ok().flatten(),
@@ -374,8 +367,7 @@ pub(crate) fn covers(addr: u64, end: u64) -> bool {
             field!(w, DynamicFunctionTable.maximum_address).read(),
         );
         let table = field!(w, DynamicFunctionTable.function_table).read();
-        let table_end =
-            GuestPtr::<Entry>::new(table).add(field!(w, DynamicFunctionTable.entry_count).read() as usize).addr();
+        let table_end = entry(table, field!(w, DynamicFunctionTable.entry_count).read() as u64).addr();
         let base = field!(w, DynamicFunctionTable.base_address).read();
         let t = block(e);
         let (unwind_lo, unwind_hi) =

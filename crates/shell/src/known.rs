@@ -24,55 +24,35 @@ use crate::text::{BACKSLASH, Text};
 #[path = "known_table.rs"]
 mod table;
 
-/// A GUID by its fields.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Guid {
-    pub d1: u32,
-    pub d2: u16,
-    pub d3: u16,
-    pub d4: [u8; 8],
-}
+/// A GUID: `nt_types::abi::Guid`, whose byte form is the one GUID codec
+/// (D688 rule 5).
+pub use nt_types::abi::Guid;
 
 pub const fn guid(d1: u32, d2: u16, d3: u16, d4: [u8; 8]) -> Guid {
-    Guid { d1, d2, d3, d4 }
+    Guid { data1: d1, data2: d2, data3: d3, data4: d4 }
 }
 
-impl Guid {
-    /// From the 16 bytes of a `GUID` in memory.
-    pub fn from_bytes(b: &[u8; 16]) -> Guid {
-        let mut d4 = [0u8; 8];
-        d4.copy_from_slice(&b[8..]);
-        Guid {
-            d1: u32::from_le_bytes([b[0], b[1], b[2], b[3]]),
-            d2: u16::from_le_bytes([b[4], b[5]]),
-            d3: u16::from_le_bytes([b[6], b[7]]),
-            d4,
+/// `{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}`, uppercase, one unit at a time.
+pub fn guid_text(g: &Guid, mut f: impl FnMut(u16)) {
+    const H: &[u8; 16] = b"0123456789ABCDEF";
+    let hex = |v: u64, n: u32, f: &mut dyn FnMut(u16)| {
+        for k in (0..n).rev() {
+            f(H[((v >> (4 * k)) & 15) as usize] as u16);
         }
+    };
+    f(b'{' as u16);
+    hex(g.data1 as u64, 8, &mut f);
+    f(b'-' as u16);
+    hex(g.data2 as u64, 4, &mut f);
+    f(b'-' as u16);
+    hex(g.data3 as u64, 4, &mut f);
+    f(b'-' as u16);
+    hex(((g.data4[0] as u64) << 8) | g.data4[1] as u64, 4, &mut f);
+    f(b'-' as u16);
+    for b in &g.data4[2..] {
+        hex(*b as u64, 2, &mut f);
     }
-
-    /// `{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}`, uppercase, one unit at a
-    /// time.
-    pub fn text(&self, mut f: impl FnMut(u16)) {
-        const H: &[u8; 16] = b"0123456789ABCDEF";
-        let hex = |v: u64, n: u32, f: &mut dyn FnMut(u16)| {
-            for k in (0..n).rev() {
-                f(H[((v >> (4 * k)) & 15) as usize] as u16);
-            }
-        };
-        f(b'{' as u16);
-        hex(self.d1 as u64, 8, &mut f);
-        f(b'-' as u16);
-        hex(self.d2 as u64, 4, &mut f);
-        f(b'-' as u16);
-        hex(self.d3 as u64, 4, &mut f);
-        f(b'-' as u16);
-        hex(((self.d4[0] as u64) << 8) | self.d4[1] as u64, 4, &mut f);
-        f(b'-' as u16);
-        for b in &self.d4[2..] {
-            hex(*b as u64, 2, &mut f);
-        }
-        f(b'}' as u16);
-    }
+    f(b'}' as u16);
 }
 
 /// A FolderDescriptions `Category`.

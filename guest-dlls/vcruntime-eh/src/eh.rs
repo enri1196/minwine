@@ -22,8 +22,7 @@ use crt::cxxeh::{self, Action, Image, Mem, Tables};
 use guest_common::field;
 use guest_common::ptr::{GuestImage, GuestPtr, GuestSlice, addr_of, copy, read_u32, read_u64, write_u64};
 use nt_types::NtStatus;
-use nt_types::abi::{Context, DispatcherContext, ExceptionRecord};
-use nt_types::layout::{disposition as disp, exception_record as er, teb};
+use nt_types::abi::{Context, DispatcherContext, ExceptionRecord, Teb, disposition as disp};
 use pe_core::image::{ImageHeaders, Infallibly};
 
 use crate::Runtime;
@@ -65,7 +64,7 @@ fn params_of(record: u64) -> GuestPtr<ConsolidationParams> {
 pub const ROOT_PARAM: usize =
     offset_of!(ExceptionRecord, exception_information) + offset_of!(ConsolidationParams, root);
 
-const _: () = assert!(PARAMS as usize <= er::MAXIMUM_PARAMETERS && ROOT_PARAM == 0x20 + 8 * 4);
+const _: () = assert!(PARAMS as usize <= ExceptionRecord::MAXIMUM_PARAMETERS && ROOT_PARAM == 0x20 + 8 * 4);
 
 pub fn is_cxx(record: u64) -> bool {
     let r = record_at(record);
@@ -110,8 +109,8 @@ fn image_of<R: Runtime>(addr: u64) -> Option<(u64, u64)> {
 
 impl<R: Runtime> Guest<R> {
     pub fn new(record: u64, context: u64) -> Guest<R> {
-        let t = guest_common::ptr::teb();
-        let stack = (read_u64(t + teb::STACK_LIMIT as u64), read_u64(t + teb::STACK_BASE as u64));
+        let t = guest_common::ptr::this_teb();
+        let stack = (field!(t, Teb.stack_limit).read(), field!(t, Teb.stack_base).read());
         Guest {
             stack,
             trusted: [(record, size_of::<ExceptionRecord>() as u64), (context, size_of::<Context>() as u64)],
@@ -304,7 +303,8 @@ pub fn handle<R: Runtime, T: Tables>(
     format: u64,
 ) -> u32 {
     let flags = field!(record_at(record), ExceptionRecord.exception_flags).read();
-    let mut env = FrameEnv { mem: Guest::<R>::new(record, context), dc, collided: flags & er::COLLIDED_UNWIND != 0 };
+    let mut env =
+        FrameEnv { mem: Guest::<R>::new(record, context), dc, collided: flags & ExceptionRecord::COLLIDED_UNWIND != 0 };
     let d = dispatcher_at(dc);
     let entry = field!(d, DispatcherContext.function_entry).read();
     let f = Frame {
@@ -312,8 +312,8 @@ pub fn handle<R: Runtime, T: Tables>(
         establisher: frame,
         function_start: image.base + read_u32(entry) as u64,
     };
-    if flags & er::UNWIND != 0 {
-        let target = if flags & er::TARGET_UNWIND == 0 {
+    if flags & ExceptionRecord::UNWIND != 0 {
+        let target = if flags & ExceptionRecord::TARGET_UNWIND == 0 {
             Target::PassThrough
         } else if is_ours(record) && field!(params_of(record), ConsolidationParams.target).read() == frame {
             Target::State(field!(params_of(record), ConsolidationParams.state).read() as i64 as i32)
@@ -339,7 +339,7 @@ pub fn handle<R: Runtime, T: Tables>(
 fn catch<R: Runtime>(c: &Catch, image: Image, exc_record: u64, context: u64, dc: u64, format: u64) {
     let mut r = ExceptionRecord {
         exception_code: NtStatus::UNWIND_CONSOLIDATE.to_raw(),
-        exception_flags: er::NONCONTINUABLE,
+        exception_flags: ExceptionRecord::NONCONTINUABLE,
         number_parameters: PARAMS,
         ..ExceptionRecord::default()
     };
@@ -375,7 +375,7 @@ fn catch<R: Runtime>(c: &Catch, image: Image, exc_record: u64, context: u64, dc:
 #[doc(hidden)]
 pub extern "system" fn guard_handler<R: Runtime>(record: u64, _frame: u64, _context: u64, _dc: u64) -> u32 {
     let r = record_at(record);
-    if field!(r, ExceptionRecord.exception_flags).read() & er::UNWIND == 0
+    if field!(r, ExceptionRecord.exception_flags).read() & ExceptionRecord::UNWIND == 0
         && field!(r, ExceptionRecord.exception_code).read() == cxxeh::CXX_CODE
     {
         R::terminate();
@@ -465,7 +465,7 @@ pub extern "system" fn catch_leave<R: Runtime>(ret: u64, slot: u64, crec: u64) -
 /// and destroy this one unless the same object is rethrown.
 #[doc(hidden)]
 pub extern "system" fn catch_unwind_handler<R: Runtime>(record: u64, frame: u64, _context: u64, _dc: u64) -> u32 {
-    if field!(record_at(record), ExceptionRecord.exception_flags).read() & er::UNWIND == 0 {
+    if field!(record_at(record), ExceptionRecord.exception_flags).read() & ExceptionRecord::UNWIND == 0 {
         return disp::CONTINUE_SEARCH;
     }
     let rec = catch_record_at(frame);

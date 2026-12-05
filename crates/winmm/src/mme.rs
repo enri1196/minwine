@@ -5,6 +5,10 @@
 //! handles and asks this module what to answer; a device ID or a handle that
 //! names nothing ends in the answers here.
 
+use core::mem::size_of;
+
+use nt_types::abi::{MidiHdr, WaveHdr};
+
 use crate::code::{MMSYSERR_BADDEVICEID, MMSYSERR_INVALPARAM, MMSYSERR_NOERROR};
 
 /// `WAVE_MAPPER` and `MIDI_MAPPER`: `(UINT)-1`.
@@ -17,13 +21,11 @@ pub const CALLBACK_TYPEMASK: u32 = 0x7_0000;
 pub const CALLBACK_WINDOW: u32 = 0x1_0000;
 /// `WHDR_PREPARED` and `MHDR_PREPARED`.
 pub const HDR_PREPARED: u32 = 0x2;
-/// `WAVEHDR.dwFlags` and `MIDIHDR.dwFlags`: both at 24 on x64.
-pub const HDR_FLAGS_OFFSET: u64 = 24;
-/// `sizeof(WAVEHDR)` on x64.
-pub const WAVEHDR_SIZE: u32 = 48;
-/// `sizeof(MIDIHDR)` on x64, as the SDK packs `mmsystem.h` (to 1): 112.
-/// Windows accepted 112 (r1 `midi-handle-*-long 64`).
-pub const MIDIHDR_SIZE: u32 = 112;
+/// `sizeof(WAVEHDR)` on x64: [`WaveHdr`]'s 48.
+pub const WAVEHDR_SIZE: u32 = size_of::<WaveHdr>() as u32;
+/// `sizeof(MIDIHDR)` on x64, as the SDK packs `mmsystem.h` (to 1):
+/// [`MidiHdr`]'s 112. Windows accepted 112 (r1 `midi-handle-*-long 64`).
+pub const MIDIHDR_SIZE: u32 = size_of::<MidiHdr>() as u32;
 
 /// MIDI output devices: none, ever (D499 item 3, D510 item 2).
 pub const MIDI_DEVICES: u32 = 0;

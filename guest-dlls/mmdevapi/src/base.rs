@@ -3,47 +3,80 @@
 
 use core::sync::atomic::{AtomicU32, Ordering};
 
+use guest_common::field;
+use nt_types::abi::{Guid as AbiGuid, IUnknownVtbl};
 use nt_types::window::{self as op};
 use nt_types::{NtStatus, RawCall, Sysno};
 use wasapi::guid::Guid;
 use wasapi::{hr, status};
 
 use crate::imports::{self as k, HeapBlock};
-use crate::ptr::{self, write_u64};
+use crate::ptr::{self, GuestPtr, GuestSlice, Pod, vtbl};
 
 // ------------------------------------------------------------ vtables
 
 /// A vtable on the heap holding `fns`, built once, at attach, for the
-/// rest of the process; 0 without memory.
+/// rest of the process; 0 without memory. For the interfaces whose vtable
+/// `nt_types::abi` does not define; the others are [`vtable_of`]'s.
 pub fn vtable(fns: &[u64]) -> u64 {
     HeapBlock::new_zeroed(8 * fns.len() as u64).map_or(0, |v| {
-        for (i, &f) in fns.iter().enumerate() {
-            write_u64(v.addr() + 8 * i as u64, f);
-        }
+        GuestSlice::new(GuestPtr::<u64>::new(v.addr()), fns.len()).copy_from(fns);
         v.into_raw()
     })
 }
 
-/// Method `slot` of the COM object `o`.
+/// The vtable `v`, one of `nt_types::abi`'s SDK vtable structs (its slots
+/// by name), on the heap as [`vtable`] makes one: the same block of 8
+/// bytes a method, written whole before anyone has its address.
+pub fn vtable_of<V: Pod>(v: V) -> u64 {
+    HeapBlock::new_zeroed(size_of::<V>() as u64).map_or(0, |b| {
+        GuestPtr::<V>::new(b.addr()).write(v);
+        b.into_raw()
+    })
+}
+
+/// The IUnknown part of a vtable of this DLL's.
+pub fn unknown(query_interface: u64, add_ref: u64, release: u64) -> IUnknownVtbl {
+    IUnknownVtbl { query_interface, add_ref, release }
+}
+
+/// Method `slot` of the COM object `o`: element `slot` of its vtable's
+/// function addresses. Only for the program's callbacks whose slots
+/// `wasapi` numbers (the notification client's and the session events');
+/// IUnknown's methods are [`release`]'s, [`add_ref`]'s and
+/// [`query_interface`]'s.
 pub fn method(o: u64, slot: usize) -> u64 {
-    ptr::read_u64(ptr::read_u64(o) + 8 * slot as u64)
+    GuestPtr::<u64>::new(GuestPtr::<u64>::new(o).read()).add(slot).read()
+}
+
+/// `IUnknown::QueryInterface` on `o`.
+pub fn query_interface(o: u64, iid: u64, out: u64) -> u32 {
+    ptr::call3(field!(vtbl::<IUnknownVtbl>(o), IUnknownVtbl.query_interface).read(), o, iid, out) as u32
 }
 
 /// `IUnknown::Release` on `o`.
 pub fn release(o: u64) {
-    ptr::call1(method(o, 2), o);
+    ptr::call1(field!(vtbl::<IUnknownVtbl>(o), IUnknownVtbl.release).read(), o);
 }
 
 /// `IUnknown::AddRef` on `o`.
 pub fn add_ref(o: u64) {
-    ptr::call1(method(o, 1), o);
+    ptr::call1(field!(vtbl::<IUnknownVtbl>(o), IUnknownVtbl.add_ref).read(), o);
 }
 
 /// The GUID at `addr` (a bad pointer faults in the caller).
 pub fn read_guid(addr: u64) -> Guid {
-    let mut g = [0u8; 16];
-    g.copy_from_slice(ptr::bytes(addr, 16));
-    g
+    GuestPtr::<AbiGuid>::new(addr).read().to_bytes()
+}
+
+/// Read the IID at `iid` from its last `DWORD` (`Data4[4..8]`), the first
+/// access to it: a NULL IID faults at address 12 in the caller, an access
+/// violation as on Windows, and never reaches a debug build's NULL check
+/// (D507 for ActivateAudioInterfaceAsync, D516 for IMMDevice::Activate).
+/// `black_box` keeps the read.
+pub fn touch_iid(iid: u64) {
+    let tail = field!(GuestPtr::<AbiGuid>::new(iid), AbiGuid.data4).cast::<[u32; 2]>();
+    core::hint::black_box(GuestSlice::from(tail).get(1));
 }
 
 // ------------------------------------------------------------ the free-threaded marshaler
@@ -61,7 +94,7 @@ pub fn ftm(outer: u64) -> u64 {
 /// QueryInterface(IID_IMarshal) through the marshaler `inner`; it counts
 /// the reference on the outer object.
 pub fn ftm_marshal(inner: u64, iid: u64, out: u64) -> u32 {
-    ptr::call3(method(inner, 0), inner, iid, out) as u32
+    query_interface(inner, iid, out)
 }
 
 // ------------------------------------------------------------ unloading

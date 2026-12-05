@@ -6,6 +6,7 @@
 use std::thread::sleep;
 use std::time::Duration;
 
+use nt_types::abi::{FileCompletionInformation, FileIoCompletionInformation, IoCompletionBasicInformation};
 use nt_types::file::{OBJ_CASE_INSENSITIVE, completion_modes as modes, info_class as ic};
 use nt_types::sync::{OBJ_OPENIF, event, io_completion as ioc};
 
@@ -33,7 +34,8 @@ impl T {
         let oa = match name {
             Some((n, attributes)) => {
                 self.set_name(0, n);
-                self.m.write_u32(OA + oa::ATTRIBUTES as u64, attributes).unwrap();
+                let oa = GuestPtr::<ObjectAttributes>::new(OA);
+                self.m.write_pod(field!(oa, ObjectAttributes.attributes), &attributes).unwrap();
                 OA
             }
             None => 0,
@@ -69,7 +71,7 @@ impl T {
         self.m.write(P_KEY, &[0xEE; 0x30]).unwrap();
         let t = self.port_timeout(Some(0));
         let s = self.call(RawCall::new(Sysno::NtRemoveIoCompletion, &[port.0, P_KEY, P_CTX, P_IOSB, t]));
-        let iosb = (NtStatus(self.m.read_u32(P_IOSB).unwrap()), self.m.read_u64(P_IOSB + 8).unwrap());
+        let iosb = (NtStatus(self.m.read_u32(P_IOSB).unwrap()), self.m.read_pod(information(P_IOSB)).unwrap());
         (s, self.m.read_u64(P_KEY).unwrap(), self.m.read_u64(P_CTX).unwrap(), iosb)
     }
 
@@ -81,11 +83,10 @@ impl T {
         let s =
             self.call(RawCall::new(Sysno::NtRemoveIoCompletionEx, &[port.0, P_ENTRIES, count as u64, P_REMOVED, t, 0]));
         let n = self.m.read_u32(P_REMOVED).unwrap() as u64;
-        let entries = (0..n.min(64))
+        let entries = (0..n.min(64) as usize)
             .map(|i| {
-                let at = P_ENTRIES + 32 * i;
-                let r = |o| self.m.read_u64(at + o).unwrap();
-                (r(0), r(8), r(16), r(24))
+                let e = self.m.read_pod(GuestPtr::<FileIoCompletionInformation>::new(P_ENTRIES).add(i)).unwrap();
+                (e.key_context, e.apc_context, e.io_status_block.status, e.io_status_block.information)
             })
             .collect();
         (s, entries)
@@ -94,12 +95,11 @@ impl T {
     fn port_depth(&mut self, port: Handle) -> (NtStatus, u32) {
         self.m.write_u32(P_INFO, 0xEEEE).unwrap();
         let s = self.call(RawCall::new(Sysno::NtQueryIoCompletion, &[port.0, 0, P_INFO, 4, 0]));
-        (s, self.m.read_u32(P_INFO).unwrap())
+        (s, self.m.read_pod(GuestPtr::<IoCompletionBasicInformation>::new(P_INFO)).unwrap().depth as u32)
     }
 
     fn port_associate(&mut self, file: Handle, port: Handle, key: u64, len: u64) -> NtStatus {
-        self.m.write_u64(P_INFO, port.0).unwrap();
-        self.m.write_u64(P_INFO + 8, key).unwrap();
+        self.m.write_pod(GuestPtr::new(P_INFO), &FileCompletionInformation { port: port.0, key }).unwrap();
         self.call(RawCall::new(
             Sysno::NtSetInformationFile,
             &[file.0, IOSB, P_INFO, len, ic::FILE_COMPLETION_INFORMATION as u64],
@@ -429,7 +429,10 @@ fn a_cached_asynchronous_read_completes_before_its_call_returns() {
     // Cached: done now, with the packet a pended read would post.
     assert_eq!(read(&mut t, e, 2, 4), NtStatus::SUCCESS);
     assert_eq!(t.m.read_vec(BUF, 4).unwrap(), b"2345");
-    assert_eq!((NtStatus(t.m.read_u32(IOSB).unwrap()), t.m.read_u64(IOSB + 8).unwrap()), (NtStatus::SUCCESS, 4));
+    assert_eq!(
+        (NtStatus(t.m.read_u32(IOSB).unwrap()), t.m.read_pod(information(IOSB)).unwrap()),
+        (NtStatus::SUCCESS, 4)
+    );
     let poll = t.port_timeout(Some(0));
     assert_eq!(t.call(RawCall::new(Sysno::NtWaitForSingleObject, &[e.0, 0, poll])), NtStatus(0), "its event is set");
     assert_eq!(t.port_remove(p), (NtStatus::SUCCESS, KEY, OVL, (NtStatus::SUCCESS, 4)));

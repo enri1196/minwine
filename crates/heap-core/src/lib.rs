@@ -57,8 +57,24 @@ pub enum Free {
     Wiped,
 }
 
-/// The size of the bytes after an over-aligned allocation's saved address.
-const SAVED: u64 = 8;
+/// The header just before an over-aligned allocation (the 8 bytes the
+/// module docs describe): the address of the heap block it lies in.
+#[repr(C)]
+struct Header {
+    raw: u64,
+}
+
+const _: () = assert!(size_of::<Header>() == 8 && core::mem::offset_of!(Header, raw) == 0);
+
+/// The header's size: an over-aligned allocation starts at least this far
+/// into its block.
+const SAVED: u64 = size_of::<Header>() as u64;
+
+/// The address of the header's `raw` for the over-aligned allocation at
+/// `user`.
+fn saved_raw(user: u64) -> u64 {
+    user - SAVED + core::mem::offset_of!(Header, raw) as u64
+}
 
 /// The heap block a layout of `size` bytes aligned to `align` (a power of
 /// two) takes, or `None` if it overflows.
@@ -89,7 +105,7 @@ pub fn allocate<H: RawHeap>(heap: &H, size: u64, align: u64, zeroed: bool) -> u6
         return raw;
     }
     let user = place(raw, align);
-    heap.write_u64(user - SAVED, raw);
+    heap.write_u64(saved_raw(user), raw);
     user
 }
 
@@ -100,7 +116,7 @@ pub fn deallocate<H: RawHeap>(heap: &H, addr: u64, size: u64, align: u64, free: 
         (addr, size)
     } else {
         // `allocate` computed this sum without overflow.
-        (heap.read_u64(addr - SAVED), size + align)
+        (heap.read_u64(saved_raw(addr)), size + align)
     };
     if free == Free::Wiped {
         heap.wipe(raw, len);
@@ -223,7 +239,7 @@ mod tests {
                 assert!(p >= raw && p + size <= raw + len, "size {size} align {align}");
                 if align > HEAP_ALIGN {
                     assert!(p - raw >= SAVED && p - raw <= align);
-                    assert_eq!(h.read_u64(p - SAVED), raw);
+                    assert_eq!(h.read_u64(saved_raw(p)), raw);
                 }
                 h.fill(p, size, 0x5A);
                 deallocate(&h, p, size, align, Free::Wiped);

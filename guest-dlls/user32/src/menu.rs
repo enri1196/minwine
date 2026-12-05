@@ -11,7 +11,7 @@ use crate::ptr::GuestPtr;
 use crate::{call, call_e, ptr};
 use core::sync::atomic::{AtomicU64, Ordering};
 use guest_common::field;
-use nt_types::abi::{Msg, WndClassExW};
+use nt_types::abi::{MenuItemInfoW, MonitorInfo, Msg, WndClassExW};
 use nt_types::window::{self as op, menu as m};
 
 const MF_BITMAP: u32 = 0x4;
@@ -55,7 +55,7 @@ fn menu_or_minus(selector: u64, args: &[u64]) -> u64 {
 /// A MENUITEMINFOW for an MF_* item: a submenu for MF_POPUP, a bitmap for
 /// MF_BITMAP, item data for MF_OWNERDRAW, else a string; MF_STRING with a
 /// NULL string is a separator (run r3 menu-items-popup `105/0x803`).
-fn from_flags(flags: u32, id: u64, item: u64, ansi: bool) -> Option<([u8; 80], Option<HeapBlock>)> {
+fn from_flags(flags: u32, id: u64, item: u64, ansi: bool) -> Option<(MenuItemInfoW, Option<HeapBlock>)> {
     let mut kind = flags & TYPES;
     let mut text = None;
     let mut data = 0;
@@ -76,16 +76,17 @@ fn from_flags(flags: u32, id: u64, item: u64, ansi: bool) -> Option<([u8; 80], O
         }
     }
     let popup = flags & MF_POPUP != 0;
-    let mut b = [0u8; 80];
-    let mut put4 = |i: usize, v: u32| b[i..i + 4].copy_from_slice(&v.to_le_bytes());
-    put4(0, 80);
-    put4(4, MIIM_TYPE | MIIM_STATE | MIIM_ID | MIIM_SUBMENU | MIIM_DATA);
-    put4(8, kind);
-    put4(12, flags & STATES);
-    put4(16, id as u32);
-    b[24..32].copy_from_slice(&(if popup { id } else { 0 }).to_le_bytes());
-    b[48..56].copy_from_slice(&data.to_le_bytes());
-    b[56..64].copy_from_slice(&type_data.to_le_bytes());
+    let b = MenuItemInfoW {
+        cb_size: size_of::<MenuItemInfoW>() as u32,
+        mask: MIIM_TYPE | MIIM_STATE | MIIM_ID | MIIM_SUBMENU | MIIM_DATA,
+        kind,
+        state: flags & STATES,
+        id: id as u32,
+        sub_menu: if popup { id } else { 0 },
+        item_data: data,
+        type_data,
+        ..MenuItemInfoW::default()
+    };
     Some((b, text))
 }
 
@@ -492,13 +493,12 @@ fn next_item(menu: u64, from: i32, step: i32) -> i32 {
 fn work_area(x: i32, y: i32) -> Option<(i32, i32, i32, i32)> {
     let pt = u64::from(x as u32) | (u64::from(y as u32) << 32);
     let mon = crate::geometry::MonitorFromPoint(pt, 2);
-    let mut mi = [0u8; 40];
-    mi[..4].copy_from_slice(&40u32.to_le_bytes());
+    let mut mi = MonitorInfo { cb_size: size_of::<MonitorInfo>() as u32, ..MonitorInfo::default() };
     if mon == 0 || crate::geometry::GetMonitorInfoW(mon, ptr::addr_of(&mut mi)) == 0 {
         return None;
     }
-    let v = |i: usize| i32::from_le_bytes(mi[i..i + 4].try_into().expect("4"));
-    Some((v(20), v(24), v(28), v(32)))
+    let w = mi.work;
+    Some((w.left, w.top, w.right, w.bottom))
 }
 
 /// The menu window's position (D370): the point by the TPM_* alignment,

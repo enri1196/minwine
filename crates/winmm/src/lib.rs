@@ -1,6 +1,7 @@
 //! winmm's pure logic (M9 Task 33, D502, D505, D509, D510, D513, D514, D518).
 //!
-//! `no_std`, no allocator, no dependency, no `unsafe`: `guest-dlls/winmm`
+//! `no_std`, no allocator, no `unsafe`, and no dependency but `nt-types`
+//! (the Windows structures, D688 rule 5): `guest-dlls/winmm`
 //! reads the clock, copies values in and out of guest memory and runs the
 //! callbacks, and asks this crate what to answer. The pieces:
 //!

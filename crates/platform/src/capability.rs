@@ -165,7 +165,7 @@ pub struct HostFacts {
     /// `clone3` with `CLONE_PIDFD` and `waitid(P_PIDFD)` on a child (R4).
     pub pidfd_child: Outcome,
     /// An absolute io_uring timeout on each clock completes with `-ETIME`
-    /// (R5, D697).
+    /// (R5, D716).
     pub io_uring_timeout: Outcome,
     pub eventfd: Outcome,
     pub inotify: Outcome,
@@ -189,7 +189,7 @@ pub mod id {
     pub const CLONE3: &str = "clone3.abi";
     pub const PIDFD_CHILD: &str = "pidfd.clone3_child";
     /// An absolute io_uring timeout on each clock expires with `-ETIME`:
-    /// the waitable timers' host side (R5, D697).
+    /// the waitable timers' host side (R5, D716).
     pub const IO_URING_TIMEOUT: &str = "io_uring.timeout";
     pub const EVENTFD: &str = "eventfd.create";
     pub const INOTIFY: &str = "inotify.create";

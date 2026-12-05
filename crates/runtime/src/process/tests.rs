@@ -1,4 +1,5 @@
-use nt_types::layout::{GUEST_END, GUEST_START, kuser_shared_data as kusd, peb, process_parameters as pp, teb};
+use nt_types::abi::{ClientId, KuserSharedData, Plain, RtlUserProcessParameters, UnicodeString};
+use nt_types::layout::{GUEST_END, GUEST_START};
 
 use nt_types::Handle;
 
@@ -59,10 +60,14 @@ fn wide(b: &[u8]) -> String {
     String::from_utf16(&b.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()).unwrap()
 }
 
-/// The text of the `UNICODE_STRING` at `addr`.
-fn unicode(h: &MockHost, addr: u64) -> String {
-    let len = u16::from_le_bytes(h.peek(addr, 2).try_into().unwrap()) as usize;
-    wide(&h.peek(h.peek_u64(addr + 8), len))
+/// The text of `s`.
+fn unicode(h: &MockHost, s: UnicodeString) -> String {
+    wide(&h.peek(s.buffer.addr(), s.length as usize))
+}
+
+/// The `T` at `addr`.
+fn read<T: Plain>(h: &MockHost, addr: u64) -> T {
+    T::read_from(&h.peek(addr, T::SIZE)).unwrap()
 }
 
 #[test]
@@ -73,8 +78,8 @@ fn builds_a_freestanding_exe() {
 
     // KUSER_SHARED_DATA and the gate page: read-only, at their addresses.
     assert_eq!(h.prot(KUSER_SHARED_DATA), Some(Some(Protect::ReadOnly)));
-    assert_eq!(h.peek(KUSER_SHARED_DATA + kusd::NT_MAJOR_VERSION as u64, 4), 10u32.to_le_bytes());
-    assert_eq!(h.peek(KUSER_SHARED_DATA + kusd::NT_BUILD_NUMBER as u64, 4), 26100u32.to_le_bytes());
+    let kusd: KuserSharedData = read(h, KUSER_SHARED_DATA);
+    assert_eq!((kusd.nt_major_version, kusd.nt_build_number), (10, 26100));
     assert_eq!(h.prot(GATE_PAGE), Some(Some(Protect::ReadOnly)));
     assert_eq!(h.peek_u64(GATE_PAGE), GATE_ENTRY, "the gate entry (D32)");
 
@@ -99,31 +104,32 @@ fn builds_a_freestanding_exe() {
     assert_eq!((q.state, q.region_size), (State::Committed(Protect::ReadWrite), p.stack_base - p.stack_limit));
 
     // The TEB, consistent with the stack and the PEB.
-    let t = |off: usize| h.peek_u64(p.teb + off as u64);
-    assert_eq!(t(teb::SELF), p.teb);
-    assert_eq!(t(teb::PEB), p.peb);
-    assert_eq!(t(teb::STACK_BASE), p.stack_base);
-    assert_eq!(t(teb::STACK_LIMIT), p.stack_limit);
-    assert_eq!(t(teb::DEALLOCATION_STACK), p.deallocation_stack);
-    assert_eq!(t(teb::THREAD_LOCAL_STORAGE_POINTER), 0);
-    assert_eq!((t(teb::CLIENT_ID_PROCESS), t(teb::CLIENT_ID_THREAD)), (100, 104));
+    let t: Teb = read(h, p.teb);
+    assert_eq!(t.nt_tib_self, p.teb);
+    assert_eq!(t.process_environment_block, p.peb);
+    assert_eq!(t.stack_base, p.stack_base);
+    assert_eq!(t.stack_limit, p.stack_limit);
+    assert_eq!(t.deallocation_stack, p.deallocation_stack);
+    assert_eq!(t.thread_local_storage_pointer, 0);
+    assert_eq!(t.client_id, ClientId { unique_process: 100, unique_thread: 104 });
     assert_eq!(vm.query(p.teb).unwrap().state, State::Committed(Protect::ReadWrite));
 
     // The PEB and the process parameters.
-    assert_eq!(h.peek_u64(p.peb + peb::IMAGE_BASE_ADDRESS as u64), p.image_base);
-    let params = h.peek_u64(p.peb + peb::PROCESS_PARAMETERS as u64);
-    assert_eq!(unicode(h, params + pp::IMAGE_PATH_NAME as u64), r"C:\app\min.exe");
-    assert_eq!(unicode(h, params + pp::COMMAND_LINE as u64), r#"C:\app\min.exe one "two words""#);
-    assert_eq!(unicode(h, params + pp::CURRENT_DIRECTORY_DOS_PATH as u64), r"C:\work\");
-    assert_eq!(h.peek_u64(params + pp::STANDARD_OUTPUT as u64), 8);
-    assert_eq!(h.peek_u64(params + pp::CURRENT_DIRECTORY_HANDLE as u64), 0x10);
-    let env = h.peek_u64(params + pp::ENVIRONMENT as u64);
-    let env_size = h.peek_u64(params + pp::ENVIRONMENT_SIZE as u64) as usize;
+    let peb: Peb = read(h, p.peb);
+    assert_eq!(peb.image_base_address, p.image_base);
+    let params: RtlUserProcessParameters = read(h, peb.process_parameters);
+    assert_eq!(unicode(h, params.image_path_name), r"C:\app\min.exe");
+    assert_eq!(unicode(h, params.command_line), r#"C:\app\min.exe one "two words""#);
+    assert_eq!(unicode(h, params.current_directory.dos_path), r"C:\work\");
+    assert_eq!(params.standard_output, 8);
+    assert_eq!(params.current_directory.handle, 0x10);
+    let env = params.environment;
+    let env_size = params.environment_size as usize;
     let env = wide(&h.peek(env, env_size));
     assert!(env.starts_with("ALLUSERSPROFILE=C:\\ProgramData\0"), "sorted by name: {env:?}");
     assert!(env.contains("\0COMPUTERNAME=MINWINE\0EXTRA=1\0HOMEDRIVE=C:\0"), "{env:?}");
     assert!(env.contains("\0NUMBER_OF_PROCESSORS=4\0"), "{env:?}");
-    assert_eq!(h.peek(p.peb + peb::NUMBER_OF_PROCESSORS as u64, 4), 4u32.to_le_bytes(), "same count as the env");
+    assert_eq!(peb.number_of_processors, 4, "same count as the env");
     assert!(env.ends_with("\0\0"));
 
     assert!(h.protects.iter().all(|(_, _, p)| !(p.writable() && p.executable())), "never W+X");
@@ -144,10 +150,9 @@ fn a_child_gets_its_runtime_data() {
         s.runtime_data = runtime_data.clone();
         let p = build(&mut vm, &s, &ExeInfo::new(&image, base)).unwrap();
         let h = vm.host();
-        let params = h.peek_u64(p.peb + peb::PROCESS_PARAMETERS as u64);
-        let f = params + pp::RUNTIME_DATA as u64;
-        let len = u16::from_le_bytes(h.peek(f, 2).try_into().unwrap()) as usize;
-        let buffer = h.peek_u64(f + 8);
+        let peb: Peb = read(h, p.peb);
+        let f = read::<RtlUserProcessParameters>(h, peb.process_parameters).runtime_data;
+        let (len, buffer) = (f.length as usize, f.buffer.addr());
         match &runtime_data {
             Some(d) => {
                 assert_eq!(len, d.len());

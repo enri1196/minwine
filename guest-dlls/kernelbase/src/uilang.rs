@@ -15,7 +15,7 @@
 //!   `EnumLanguageGroupLocales` gives minwine's one locale (D107) in its
 //!   group; `VerLanguageName` and `GetAcceptLanguages` as r1 shows.
 
-use guest_common::ptr::{self, read_u32, write_u8, write_u16, write_u32};
+use guest_common::ptr::{self, GuestPtr, read_u32, write_u32};
 use rtl::uilang::{self, Form};
 
 use crate::base::{FALSE, TRUE, err, fail, nt_error, set_error};
@@ -115,7 +115,7 @@ pub extern "system" fn GetThreadPreferredUILanguages(flags: u32, num: u64, buf: 
         return TRUE;
     }
     for i in 0..cap.min(2) {
-        write_u16(buf + 2 * u64::from(i), 0);
+        GuestPtr::<u16>::new(buf).add(i as usize).write(0);
     }
     nt_error(s);
     FALSE
@@ -289,9 +289,9 @@ pub extern "system" fn VerLanguageNameW(lang: u32, buf: u64, cch: u32) -> u32 {
     }
     let n = name.len().min(cch as usize - 1);
     for (i, b) in name.bytes().take(n).enumerate() {
-        write_u16(buf + 2 * i as u64, u16::from(b));
+        GuestPtr::<u16>::new(buf).add(i).write(u16::from(b));
     }
-    write_u16(buf + 2 * n as u64, 0);
+    GuestPtr::<u16>::new(buf).add(n).write(0);
     n as u32
 }
 
@@ -306,9 +306,9 @@ pub extern "system" fn VerLanguageNameA(lang: u32, buf: u64, cch: u32) -> u32 {
     }
     let n = name.len().min(cch as usize - 1);
     for (i, b) in name.bytes().take(n).enumerate() {
-        write_u8(buf + i as u64, b);
+        GuestPtr::<u8>::new(buf).add(i).write(b);
     }
-    write_u8(buf + n as u64, 0);
+    GuestPtr::<u8>::new(buf).add(n).write(0);
     n as u32
 }
 
@@ -346,16 +346,16 @@ pub extern "system" fn GetAcceptLanguagesW(buf: u64, cch: u64) -> u32 {
     if n + 1 > cap {
         if cap > 0 {
             for (i, &u) in s.iter().take(cap - 1).enumerate() {
-                write_u16(buf + 2 * i as u64, u);
+                GuestPtr::<u16>::new(buf).add(i).write(u);
             }
-            write_u16(buf + 2 * (cap as u64 - 1), 0);
+            GuestPtr::<u16>::new(buf).add(cap - 1).write(0);
         }
         write_u32(cch, 0);
         set_error(ERROR_CANNOT_COPY);
         return HR_CANNOT_COPY;
     }
     for (i, &u) in s.iter().take(n + 1).enumerate() {
-        write_u16(buf + 2 * i as u64, u);
+        GuestPtr::<u16>::new(buf).add(i).write(u);
     }
     write_u32(cch, n as u32);
     0
@@ -381,9 +381,9 @@ pub extern "system" fn GetAcceptLanguagesA(buf: u64, cch: u64) -> u32 {
         return HR_CANNOT_COPY;
     }
     for (i, &u) in s.iter().take(n + 1).enumerate() {
-        write_u8(buf + i as u64, u as u8);
+        GuestPtr::<u8>::new(buf).add(i).write(u as u8);
     }
-    write_u8(buf + cap as u64 - 1, 0);
+    GuestPtr::<u8>::new(buf).add(cap as usize - 1).write(0);
     write_u32(cch, n as u32);
     0
 }

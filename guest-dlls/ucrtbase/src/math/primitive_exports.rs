@@ -119,21 +119,21 @@ fn except1_in(flags: u32, op: i32, arg: f64, result: f64, cw: u32, state: State)
             except1_report(flags, op, arg, f64::from_bits(bits), state)
         }
         Action::Raise { code, bit, flagged } => {
-            let record = Record(crt::math::fpieee::except_record(
+            let record = crt::math::fpieee::except_record(
                 op as u32,
                 cw,
                 crt::math::fpieee::flag_from_mxcsr(bit),
                 flagged,
                 arg.to_bits(),
                 result.to_bits(),
-            ));
+            );
             // A native software-origin record has flag0x80 (artifact857).
             // The public RaiseException adapter masks caller flags; build the
             // bounded EXCEPTION_RECORD and use ntdll to preserve this flag.
             let mut exception = [0u64; 20];
             exception[0] = u64::from(code) | (0x80 << 32);
             exception[3] = 1;
-            exception[4] = &record as *const Record as u64;
+            exception[4] = &record as *const crt::abi::FpieeeRecord as u64;
             crate::imports::RtlRaiseException(exception.as_mut_ptr() as u64);
             // Continued: return the result under cw's controls (the oracle's behaviour).
             load_mxcsr_image((cw & 0xffc0) | (intrinsics::mxcsr() & 0x3f));
@@ -146,10 +146,6 @@ fn except1_in(flags: u32, op: i32, arg: f64, result: f64, cw: u32, state: State)
 pub extern "C" fn _o__except1(flags: u32, op: i32, arg: f64, result: f64, cw: u32, _unknown: u64) -> f64 {
     except1_in(flags, op, arg, result, cw, State::Os)
 }
-
-/// An `_FPIEEE_RECORD`, aligned as fpieee.h's `_CRT_ALIGN(16)` members require.
-#[repr(C, align(16))]
-struct Record([u8; crt::math::fpieee::RECORD_SIZE]);
 
 const EXCEPTION_CONTINUE_SEARCH: i32 = 0;
 const EXCEPTION_CONTINUE_EXECUTION: i32 = -1;
@@ -195,10 +191,10 @@ pub extern "C" fn _fpieee_flt(code: u32, info: u64, handler: u64) -> i32 {
         Source::Memory(address) if instruction.source_format == FORMAT_FP32 => u64::from(ptr::read_u32(address)),
         Source::Memory(address) => ptr::read_u64(address),
     };
-    let mut record = Record(fpieee::record(&instruction, mxcsr, cause, destination, source));
-    let answer = ptr::call1(handler, &mut record as *mut Record as u64) as i32;
+    let mut record = fpieee::record(&instruction, mxcsr, cause, destination, source);
+    let answer = ptr::call1(handler, &mut record as *mut crt::abi::FpieeeRecord as u64) as i32;
     if answer == EXCEPTION_CONTINUE_EXECUTION {
-        let value = fpieee::result(&instruction, &record.0);
+        let value = fpieee::result(&instruction, &record);
         let at = xmm(instruction.dest);
         if instruction.result_format == FORMAT_FP32 {
             at.cast::<u32>().write(value as u32)

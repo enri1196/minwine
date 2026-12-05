@@ -10,6 +10,10 @@
 //! describe the display are computed from the caller's view of it
 //! ([`Screen`]); the rest are run r3's values at 96 dpi.
 
+use std::mem::offset_of;
+
+use nt_types::abi::{LogFontA, LogFontW, NonClientMetricsA, NonClientMetricsW, Plain};
+
 use crate::Rect;
 use crate::dpi::{self, BASE, mul_div};
 
@@ -236,25 +240,55 @@ pub struct Font {
 impl Font {
     pub const FACE: &'static str = "Segoe UI";
 
+    /// The LOGFONTW.
+    pub fn log_font_w(&self) -> LogFontW {
+        let mut lf = LogFontW {
+            height: self.height,
+            weight: 400,
+            char_set: 1, // DEFAULT_CHARSET
+            quality: 5,  // CLEARTYPE_QUALITY
+            ..LogFontW::default()
+        };
+        for (d, u) in lf.face_name.iter_mut().zip(Self::FACE.encode_utf16()) {
+            *d = u;
+        }
+        lf
+    }
+
+    /// The LOGFONTA: the same fields, the face as bytes.
+    pub fn log_font_a(&self) -> LogFontA {
+        let w = self.log_font_w();
+        let mut face_name = [0u8; 32];
+        face_name[..Self::FACE.len()].copy_from_slice(Self::FACE.as_bytes());
+        LogFontA {
+            height: w.height,
+            width: w.width,
+            escapement: w.escapement,
+            orientation: w.orientation,
+            weight: w.weight,
+            italic: w.italic,
+            underline: w.underline,
+            strike_out: w.strike_out,
+            char_set: w.char_set,
+            out_precision: w.out_precision,
+            clip_precision: w.clip_precision,
+            quality: w.quality,
+            pitch_and_family: w.pitch_and_family,
+            face_name,
+        }
+    }
+
     /// LOGFONTW's 92 bytes.
     pub fn logfont_w(&self) -> [u8; 92] {
         let mut b = [0u8; 92];
-        b[..4].copy_from_slice(&self.height.to_le_bytes());
-        b[16..20].copy_from_slice(&400i32.to_le_bytes());
-        b[23] = 1; // DEFAULT_CHARSET
-        b[26] = 5; // CLEARTYPE_QUALITY
-        for (i, u) in Self::FACE.encode_utf16().enumerate() {
-            b[28 + 2 * i..30 + 2 * i].copy_from_slice(&u.to_le_bytes());
-        }
+        self.log_font_w().write_to(&mut b);
         b
     }
 
     /// LOGFONTA's 60 bytes.
     pub fn logfont_a(&self) -> [u8; 60] {
-        let w = self.logfont_w();
         let mut b = [0u8; 60];
-        b[..28].copy_from_slice(&w[..28]);
-        b[28..28 + Self::FACE.len()].copy_from_slice(Self::FACE.as_bytes());
+        self.log_font_a().write_to(&mut b);
         b
     }
 }
@@ -296,49 +330,53 @@ pub fn nonclient(dpi: u32) -> NonClient {
 impl NonClient {
     /// NONCLIENTMETRICSW: 504 bytes, or 500 without iPaddedBorderWidth.
     pub fn bytes_w(&self, cb: u32) -> Vec<u8> {
-        let mut b = Vec::with_capacity(504);
-        b.extend_from_slice(&cb.to_le_bytes());
-        for v in [self.border, self.scroll.0, self.scroll.1, self.caption.0, self.caption.1] {
-            b.extend_from_slice(&v.to_le_bytes());
-        }
-        b.extend_from_slice(&self.caption_font.logfont_w());
-        for v in [self.small_caption.0, self.small_caption.1] {
-            b.extend_from_slice(&v.to_le_bytes());
-        }
-        b.extend_from_slice(&self.font.logfont_w());
-        for v in [self.menu.0, self.menu.1] {
-            b.extend_from_slice(&v.to_le_bytes());
-        }
-        for _ in 0..3 {
-            b.extend_from_slice(&self.font.logfont_w());
-        }
-        if cb >= 504 {
-            b.extend_from_slice(&self.padded.to_le_bytes());
-        }
+        let m = NonClientMetricsW {
+            cb_size: cb,
+            border_width: self.border,
+            scroll_width: self.scroll.0,
+            scroll_height: self.scroll.1,
+            caption_width: self.caption.0,
+            caption_height: self.caption.1,
+            caption_font: self.caption_font.log_font_w(),
+            sm_caption_width: self.small_caption.0,
+            sm_caption_height: self.small_caption.1,
+            sm_caption_font: self.font.log_font_w(),
+            menu_width: self.menu.0,
+            menu_height: self.menu.1,
+            menu_font: self.font.log_font_w(),
+            status_font: self.font.log_font_w(),
+            message_font: self.font.log_font_w(),
+            padded_border_width: self.padded,
+        };
+        let mut b = vec![0u8; NonClientMetricsW::SIZE];
+        m.write_to(&mut b);
+        b.truncate(if cb >= 504 { 504 } else { offset_of!(NonClientMetricsW, padded_border_width) });
         b
     }
 
     /// NONCLIENTMETRICSA: 344 bytes, or 340 without iPaddedBorderWidth.
     pub fn bytes_a(&self, cb: u32) -> Vec<u8> {
-        let mut b = Vec::with_capacity(344);
-        b.extend_from_slice(&cb.to_le_bytes());
-        for v in [self.border, self.scroll.0, self.scroll.1, self.caption.0, self.caption.1] {
-            b.extend_from_slice(&v.to_le_bytes());
-        }
-        b.extend_from_slice(&self.caption_font.logfont_a());
-        for v in [self.small_caption.0, self.small_caption.1] {
-            b.extend_from_slice(&v.to_le_bytes());
-        }
-        b.extend_from_slice(&self.font.logfont_a());
-        for v in [self.menu.0, self.menu.1] {
-            b.extend_from_slice(&v.to_le_bytes());
-        }
-        for _ in 0..3 {
-            b.extend_from_slice(&self.font.logfont_a());
-        }
-        if cb >= 344 {
-            b.extend_from_slice(&self.padded.to_le_bytes());
-        }
+        let m = NonClientMetricsA {
+            cb_size: cb,
+            border_width: self.border,
+            scroll_width: self.scroll.0,
+            scroll_height: self.scroll.1,
+            caption_width: self.caption.0,
+            caption_height: self.caption.1,
+            caption_font: self.caption_font.log_font_a(),
+            sm_caption_width: self.small_caption.0,
+            sm_caption_height: self.small_caption.1,
+            sm_caption_font: self.font.log_font_a(),
+            menu_width: self.menu.0,
+            menu_height: self.menu.1,
+            menu_font: self.font.log_font_a(),
+            status_font: self.font.log_font_a(),
+            message_font: self.font.log_font_a(),
+            padded_border_width: self.padded,
+        };
+        let mut b = vec![0u8; NonClientMetricsA::SIZE];
+        m.write_to(&mut b);
+        b.truncate(if cb >= 344 { 344 } else { offset_of!(NonClientMetricsA, padded_border_width) });
         b
     }
 }
@@ -425,5 +463,57 @@ mod tests {
         assert_eq!(adjust(r, 0x00CF_0000, false, WS_EX_CLIENTEDGE, 96), Rect::new(-10, -33, 110, 110));
         assert_eq!(nonclient(144).bytes_w(504).len(), 504);
         assert_eq!(nonclient(144).bytes_a(344).len(), 344);
+    }
+
+    /// NONCLIENTMETRICSW/A, LOGFONTW/A and RECT at `winuser.h`'s and
+    /// `wingdi.h`'s literal offsets, with and without iPaddedBorderWidth:
+    /// SPI_GETNONCLIENTMETRICS answers these bytes and no case checks them
+    /// (D688 rule 13).
+    #[test]
+    fn nonclient_metrics_keep_their_sdk_bytes() {
+        let n = nonclient(144);
+        let rd = |b: &[u8], at: usize| i32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+        // LOGFONTW: height 0, weight 16, charset 23, quality 26, face 28.
+        let lf = n.font.logfont_w();
+        assert_eq!((rd(&lf, 0), rd(&lf, 4), rd(&lf, 16), lf[20], lf[23], lf[26]), (-18, 0, 400, 0, 1, 5));
+        assert_eq!(&lf[28..32], &[b'S', 0, b'e', 0]);
+        assert_eq!(&lf[44..48], &[0, 0, 0, 0], "the face's NUL at 44");
+        // LOGFONTA: the same 28 bytes, the face as bytes.
+        let la = n.font.logfont_a();
+        assert_eq!(&la[..28], &lf[..28]);
+        assert_eq!(&la[28..37], b"Segoe UI\0");
+        let w = n.bytes_w(504);
+        assert_eq!(w.len(), 504);
+        assert_eq!(rd(&w, 0), 504);
+        assert_eq!([rd(&w, 4), rd(&w, 8), rd(&w, 12), rd(&w, 16), rd(&w, 20)], [2, 26, 26, 54, 33]);
+        assert_eq!(&w[24..116], &n.caption_font.logfont_w());
+        assert_eq!([rd(&w, 116), rd(&w, 120)], [33, 33]);
+        for at in [124, 316, 408] {
+            assert_eq!(&w[at..at + 92], &lf, "a font at {at}");
+        }
+        assert_eq!([rd(&w, 216), rd(&w, 220)], [29, 29]);
+        assert_eq!(&w[224..316], &lf);
+        assert_eq!(rd(&w, 500), 6, "iPaddedBorderWidth");
+        let w500 = n.bytes_w(500);
+        assert_eq!((w500.len(), rd(&w500, 0)), (500, 500));
+        assert_eq!(&w500[4..], &w[4..500]);
+        let a = n.bytes_a(344);
+        assert_eq!(a.len(), 344);
+        assert_eq!(rd(&a, 0), 344);
+        assert_eq!([rd(&a, 4), rd(&a, 8), rd(&a, 12), rd(&a, 16), rd(&a, 20)], [2, 26, 26, 54, 33]);
+        assert_eq!(&a[24..84], &n.caption_font.logfont_a());
+        assert_eq!([rd(&a, 84), rd(&a, 88)], [33, 33]);
+        for at in [92, 160, 220, 280] {
+            assert_eq!(&a[at..at + 60], &la, "a font at {at}");
+        }
+        assert_eq!([rd(&a, 152), rd(&a, 156)], [29, 29]);
+        assert_eq!(rd(&a, 340), 6);
+        let a340 = n.bytes_a(340);
+        assert_eq!((a340.len(), rd(&a340, 0)), (340, 340));
+        assert_eq!(&a340[4..], &a[4..340]);
+        // RECT: left, top, right, bottom.
+        let r = Rect::new(-1, 2, 300, -4);
+        assert_eq!(r.to_bytes(), [0xFF, 0xFF, 0xFF, 0xFF, 2, 0, 0, 0, 0x2C, 1, 0, 0, 0xFC, 0xFF, 0xFF, 0xFF]);
+        assert_eq!(Rect::from_bytes(&r.to_bytes()), r);
     }
 }

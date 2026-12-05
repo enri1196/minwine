@@ -1,5 +1,7 @@
 //! `RECT`: left and top inclusive, right and bottom exclusive.
 
+use nt_types::abi::{self, Plain};
+
 /// A rectangle in device or logical units.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Rect {
@@ -73,17 +75,26 @@ impl Rect {
         Rect::new(self.left.min(o.left), self.top.min(o.top), self.right.max(o.right), self.bottom.max(o.bottom))
     }
 
-    /// A guest `RECT` (four little-endian `LONG`s).
+    /// A guest `RECT` (`nt_types::abi::Rect`'s bytes).
     pub fn from_bytes(b: &[u8; 16]) -> Self {
-        let at = |i: usize| i32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
-        Self::new(at(0), at(4), at(8), at(12))
+        Self::from(abi::Rect::read_from(b).expect("16 bytes"))
     }
 
     pub fn to_bytes(&self) -> [u8; 16] {
         let mut b = [0; 16];
-        for (i, v) in [self.left, self.top, self.right, self.bottom].into_iter().enumerate() {
-            b[i * 4..i * 4 + 4].copy_from_slice(&v.to_le_bytes());
-        }
+        abi::Rect::from(*self).write_to(&mut b);
         b
+    }
+}
+
+impl From<abi::Rect> for Rect {
+    fn from(r: abi::Rect) -> Self {
+        Self::new(r.left, r.top, r.right, r.bottom)
+    }
+}
+
+impl From<Rect> for abi::Rect {
+    fn from(r: Rect) -> Self {
+        abi::Rect { left: r.left, top: r.top, right: r.right, bottom: r.bottom }
     }
 }

@@ -13,6 +13,7 @@ use core::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use crt::calendar::{self, Context, FtimeError, TimeLocale, Tm, Zone};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
+use nt_types::abi::TimeZoneInformation;
 
 use crate::errno::{self, EINVAL, ERANGE, Ptd};
 use crate::imports::{GetTimeZoneInformation, WideCharToMultiByte};
@@ -109,12 +110,13 @@ pub extern "C" fn _tzset() {
             set_name(1, &cstr(tz)[dst]);
         }
         None => {
-            let mut tzi = [0u8; calendar::TZI_LEN];
-            GetTimeZoneInformation(ptr::addr_of(&mut tzi));
-            save(&calendar::zone_from_tzi(&tzi));
-            for (i, o) in calendar::TZI_NAMES.into_iter().enumerate() {
-                let src = ptr::addr_of(&mut tzi) + o as u64;
-                let n = WideCharToMultiByte(0, 0, src, -1, name_addr(i), 63, 0, 0);
+            let mut tzi = TimeZoneInformation::default();
+            let at = GuestPtr::<TimeZoneInformation>::new(ptr::addr_of(&mut tzi));
+            GetTimeZoneInformation(at.addr());
+            save(&calendar::zone_from_tzi(&at.read()));
+            let names = [field!(at, TimeZoneInformation.standard_name), field!(at, TimeZoneInformation.daylight_name)];
+            for (i, src) in names.into_iter().enumerate() {
+                let n = WideCharToMultiByte(0, 0, src.addr(), -1, name_addr(i), 63, 0, 0);
                 GuestPtr::<u8>::new(name_addr(i)).add(if n > 0 { n as usize - 1 } else { 0 }).write(0);
             }
         }
@@ -171,6 +173,24 @@ pub extern "C" fn _mktime64(tm: u64) -> i64 {
     }
 }
 
+/// The program's buffer as `strftime`'s output: each piece copied into it
+/// when it is formatted, where it lands (D688 rule 7's streaming sink: the
+/// size can be up to `i32::MAX`, so no copy of it is allocated).
+struct ProgramBuffer {
+    at: GuestPtr<u8>,
+    len: usize,
+}
+
+impl calendar::Output for ProgramBuffer {
+    fn capacity(&self) -> usize {
+        self.len
+    }
+
+    fn store(&mut self, at: usize, s: &[u8]) {
+        ptr::write_bytes(self.at.add(at), s);
+    }
+}
+
 /// `size_t strftime(char *dest, size_t maxsize, const char *format, const
 /// struct tm *timeptr)`: 0 when the result and its terminator do not fit
 /// (`ERANGE`) or an argument is bad (`EINVAL`).
@@ -186,8 +206,8 @@ pub extern "C" fn strftime(buf: u64, size: u64, format: u64, tm: u64) -> u64 {
         if crate::locale::state().get(5) == crt::locale::Locale::C { TimeLocale::C } else { TimeLocale::EnglishUs };
     let cx = Context { locale, zone: &z, std_name: cstr(name_addr(0)), dst_name: cstr(name_addr(1)) };
     let size = size.min(i32::MAX as u64) as usize;
-    let out = ptr::bytes_mut(buf, size);
-    match calendar::strftime(&mut out[..size - 1], cstr(format), &t, &cx) {
+    let mut out = ProgramBuffer { at: GuestPtr::new(buf), len: size - 1 };
+    match calendar::strftime(&mut out, cstr(format), &t, &cx) {
         Ok(n) => {
             GuestPtr::<u8>::new(buf).add(n).write(0);
             n as u64

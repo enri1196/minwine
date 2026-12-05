@@ -12,7 +12,7 @@
 //! in what minwine writes today (its buffers start zeroed), so naming it
 //! changes no byte.
 
-use super::gdi::LogFontW;
+use super::gdi::{LogFontA, LogFontW};
 
 crate::abi_struct! {
     #[layout(size = 8, no_padding, plain)]
@@ -629,10 +629,9 @@ crate::abi_struct! {
     /// `NONCLIENTMETRICSW` (`winuser.h`, `WINVER >= 0x0600`):
     /// SPI_GETNONCLIENTMETRICS' buffer. Before: user32 `msgbox.rs` and
     /// comctl32 `taskdialog.rs` `message_font`, a `[u8; 504]` (cbSize 0,
-    /// lfMessageFont's height 408 and face 436). Today: the host's writer,
-    /// `display::NonClient::bytes_w` (504, or 500 without
-    /// iPaddedBorderWidth), which part 2's §G unit 22 moves onto this
-    /// struct.
+    /// lfMessageFont's height 408 and face 436). The host's writer,
+    /// `display::NonClient::bytes_w`, writes this struct (504 bytes, or
+    /// the first 500 without iPaddedBorderWidth; §G 22).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct NonClientMetricsW {
@@ -652,6 +651,339 @@ crate::abi_struct! {
         pub status_font: LogFontW = 316,
         pub message_font: LogFontW = 408,
         pub padded_border_width: i32 = 500,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 344, no_padding, plain)]
+    /// `NONCLIENTMETRICSA` (`winuser.h`, `WINVER >= 0x0600`): [`NonClientMetricsW`]
+    /// with `LOGFONTA`s. Before: `display::NonClient::bytes_a` (344, or 340
+    /// without iPaddedBorderWidth; the fonts at 24, 92, 160, 220 and 280).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NonClientMetricsA {
+        pub cb_size: u32 = 0,
+        pub border_width: i32 = 4,
+        pub scroll_width: i32 = 8,
+        pub scroll_height: i32 = 12,
+        pub caption_width: i32 = 16,
+        pub caption_height: i32 = 20,
+        pub caption_font: LogFontA = 24,
+        pub sm_caption_width: i32 = 84,
+        pub sm_caption_height: i32 = 88,
+        pub sm_caption_font: LogFontA = 92,
+        pub menu_width: i32 = 152,
+        pub menu_height: i32 = 156,
+        pub menu_font: LogFontA = 160,
+        pub status_font: LogFontA = 220,
+        pub message_font: LogFontA = 280,
+        pub padded_border_width: i32 = 340,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 108, no_padding, plain)]
+    /// `ICONMETRICSW` (`winuser.h`), SPI_GETICONMETRICS' buffer. Before:
+    /// crates/runtime `geometry.rs` `spi_call` (`cbSize`, the two spacings
+    /// and `iTitleWrap` as four `i32`s, then the `LOGFONTW` at 16).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IconMetricsW {
+        pub cb_size: u32 = 0,
+        pub horz_spacing: i32 = 4,
+        pub vert_spacing: i32 = 8,
+        pub title_wrap: i32 = 12,
+        pub font: LogFontW = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 76, no_padding, plain)]
+    /// `ICONMETRICSA` (`winuser.h`): [`IconMetricsW`] with a `LOGFONTA`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IconMetricsA {
+        pub cb_size: u32 = 0,
+        pub horz_spacing: i32 = 4,
+        pub vert_spacing: i32 = 8,
+        pub title_wrap: i32 = 12,
+        pub font: LogFontA = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 40, no_padding, plain)]
+    /// `MONITORINFO` (`winuser.h`), the head of [`MonitorInfoExW`] and
+    /// [`MonitorInfoExA`]. Before: crates/runtime `geometry.rs`
+    /// `monitor_info` (`cbSize`, the two rectangles at 4 and 20, `dwFlags`
+    /// at 36).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MonitorInfo {
+        pub cb_size: u32 = 0,
+        pub monitor: Rect = 4,
+        pub work: Rect = 20,
+        pub flags: u32 = 36,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 104, no_padding, plain)]
+    /// `MONITORINFOEXW` (`winuser.h`): the device name after the head.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MonitorInfoExW {
+        pub info: MonitorInfo = 0,
+        /// `CCHDEVICENAME` units, NUL-padded.
+        pub device: [u16; 32] = 40,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 72, no_padding, plain)]
+    /// `MONITORINFOEXA` (`winuser.h`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MonitorInfoExA {
+        pub info: MonitorInfo = 0,
+        pub device: [u8; 32] = 40,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding, plain)]
+    /// `COPYDATASTRUCT` (`winuser.h`), WM_COPYDATA's lParam. Before:
+    /// crates/runtime `windows.rs` `send_foreign` (`dwData` 0, `cbData` 8,
+    /// `lpData` 16) and `copy_in` (the same, the data after it).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CopyDataStruct {
+        /// `ULONG_PTR dwData`.
+        pub data: u64 = 0,
+        pub cb_data: u32 = 8,
+        /// The hole before `lpData`; zero.
+        pub _pad0: u32 = 12,
+        pub lp_data: u64 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 80, no_padding, plain)]
+    /// `MENUITEMINFOW` (`winuser.h`, `_WIN32_WINNT >= 0x0500`); its
+    /// 72-byte form, without `hbmpItem`, is the same up to 72. Before:
+    /// crates/runtime `menu.rs` `read_item_info`, `write_item_info` and
+    /// GET_ITEM (`fMask` 4, `fType` 8, `fState` 12, `wID` 16, `hSubMenu`
+    /// 24, the checkmarks 32 and 40, `dwItemData` 48, `dwTypeData` 56,
+    /// `cch` 64, `hbmpItem` 72), read and written up to `cbSize` (D688 rule
+    /// 10); user32 `menu.rs` `from_flags`, a `[u8; 80]`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MenuItemInfoW {
+        pub cb_size: u32 = 0,
+        pub mask: u32 = 4,
+        pub kind: u32 = 8,
+        pub state: u32 = 12,
+        pub id: u32 = 16,
+        /// The hole before `hSubMenu`.
+        pub _pad0: u32 = 20,
+        pub sub_menu: u64 = 24,
+        pub bmp_checked: u64 = 32,
+        pub bmp_unchecked: u64 = 40,
+        pub item_data: u64 = 48,
+        pub type_data: u64 = 56,
+        pub cch: u32 = 64,
+        /// The hole before `hbmpItem`.
+        pub _pad1: u32 = 68,
+        pub bmp_item: u64 = 72,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 40, no_padding, plain)]
+    /// `MENUINFO` (`winuser.h`). Before: crates/runtime `menu.rs`
+    /// `read_menu_info` and INFO_GET (`cbSize` 0, `fMask` 4, `dwStyle` 8,
+    /// `cyMax` 12, `hbrBack` 16, `dwContextHelpID` 24, `dwMenuData` 32).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MenuInfo {
+        pub cb_size: u32 = 0,
+        pub mask: u32 = 4,
+        pub style: u32 = 8,
+        pub cy_max: u32 = 12,
+        pub hbr_back: u64 = 16,
+        pub context_help_id: u32 = 24,
+        /// The hole before `dwMenuData`.
+        pub _pad0: u32 = 28,
+        pub menu_data: u64 = 32,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 48, no_padding, plain)]
+    /// `MENUBARINFO` (`winuser.h`). Before: crates/runtime `menu.rs`
+    /// `bar_info`, a `[u8; 48]` (`cbSize` 0, `rcBar` 4, `hMenu` 24).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MenuBarInfo {
+        pub cb_size: u32 = 0,
+        pub bar: Rect = 4,
+        /// The hole before `hMenu`; zero.
+        pub _pad0: u32 = 20,
+        pub menu: u64 = 24,
+        pub hwnd_menu: u64 = 32,
+        /// `fBarFocused` (bit 0) and `fFocused` (bit 1).
+        pub focus: u32 = 40,
+        /// The tail padding; zero.
+        pub _pad1: u32 = 44,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding, plain)]
+    /// `KBDLLHOOKSTRUCT` (`winuser.h`). Before: crates/runtime `hooks.rs`
+    /// `kbd` (vkCode 0, scanCode 4, flags 8, time 12; `dwExtraInfo` at 16
+    /// zero), of which `hook::LL_EVENT` copies these 24 bytes.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct KbdLlHookStruct {
+        pub vk_code: u32 = 0,
+        pub scan_code: u32 = 4,
+        pub flags: u32 = 8,
+        pub time: u32 = 12,
+        pub extra_info: u64 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding, plain)]
+    /// `MSLLHOOKSTRUCT` (`winuser.h`). Before: crates/runtime `hooks.rs`
+    /// `msll` (the point at 0, mouseData 8, flags 12 zero, time 16,
+    /// `dwExtraInfo` 24).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MsLlHookStruct {
+        pub pt: Point = 0,
+        pub mouse_data: u32 = 8,
+        pub flags: u32 = 12,
+        pub time: u32 = 16,
+        /// The hole before `dwExtraInfo`; zero.
+        pub _pad0: u32 = 20,
+        pub extra_info: u64 = 24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding, plain)]
+    /// `ICONINFO` (`winuser.h`). Before: crates/runtime `cursor.rs`
+    /// GetIconInfo's `[u8; 32]` and `icon_indirect` (`fIcon` 0, the hot
+    /// spot 4 and 8, `hbmMask` 16, `hbmColor` 24).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IconInfo {
+        pub icon: u32 = 0,
+        pub x_hotspot: u32 = 4,
+        pub y_hotspot: u32 = 8,
+        /// The hole before `hbmMask`; zero.
+        pub _pad0: u32 = 12,
+        pub mask: u64 = 16,
+        pub color: u64 = 24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// `CHANGEFILTERSTRUCT` (`winuser.h`). Before: crates/runtime
+    /// `shape.rs` `message_filter` (`cbSize` 0, `ExtStatus` 4).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ChangeFilterStruct {
+        pub cb_size: u32 = 0,
+        pub ext_status: u32 = 4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 18, no_padding, plain)]
+    /// `DLGTEMPLATE` (`winuser.h`, `pshpack2`): a dialog template's fixed
+    /// head, which the menu, class and title fields follow. A format
+    /// (D688 rule 12): `controls::dialog::header` decodes it from the
+    /// template's units. Before: `header` read `style` at 0,
+    /// `dwExtendedStyle` at 4, then `cdit`, `x`, `y`, `cx`, `cy` from 8.
+    #[repr(C, packed(2))]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DlgTemplate {
+        pub style: u32 = 0,
+        pub extended_style: u32 = 4,
+        pub cdit: u16 = 8,
+        pub x: i16 = 10,
+        pub y: i16 = 12,
+        pub cx: i16 = 14,
+        pub cy: i16 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 26, no_padding, plain)]
+    /// `DLGTEMPLATEEX`'s fixed head ("DLGTEMPLATEEX structure", Learn; no
+    /// SDK header declares it): `dlgVer` 1 and `signature` 0xFFFF mark it.
+    /// The menu, class, title and font fields follow. A format, as
+    /// [`DlgTemplate`]. Before: `controls::dialog::header` read the words
+    /// at 0 and 2, `helpID` at 4, `exStyle` at 8, `style` at 12, then
+    /// `cDlgItems`, `x`, `y`, `cx`, `cy` from 16.
+    #[repr(C, packed(2))]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DlgTemplateEx {
+        pub dlg_ver: u16 = 0,
+        pub signature: u16 = 2,
+        pub help_id: u32 = 4,
+        pub ex_style: u32 = 8,
+        pub style: u32 = 12,
+        pub c_dlg_items: u16 = 16,
+        pub x: i16 = 18,
+        pub y: i16 = 20,
+        pub cx: i16 = 22,
+        pub cy: i16 = 24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 18, no_padding, plain)]
+    /// `DLGITEMTEMPLATE` (`winuser.h`, `pshpack2`): an item's fixed head,
+    /// which the class, title and creation data follow. A format, as
+    /// [`DlgTemplate`]. Before: `controls::dialog::item` read `style` at
+    /// 0, `dwExtendedStyle` at 4, `x`, `y`, `cx`, `cy` from 8 and `id` at
+    /// 16.
+    #[repr(C, packed(2))]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DlgItemTemplate {
+        pub style: u32 = 0,
+        pub extended_style: u32 = 4,
+        pub x: i16 = 8,
+        pub y: i16 = 10,
+        pub cx: i16 = 12,
+        pub cy: i16 = 14,
+        pub id: u16 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding, plain)]
+    /// `DLGITEMTEMPLATEEX`'s fixed head ("DLGITEMTEMPLATEEX structure",
+    /// Learn; no SDK header declares it), with a 32-bit `id`. A format, as
+    /// [`DlgTemplate`]. Before: `controls::dialog::item` read `helpID` at
+    /// 0, `exStyle` at 4, `style` at 8, `x`, `y`, `cx`, `cy` from 12 and
+    /// `id` at 20.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DlgItemTemplateEx {
+        pub help_id: u32 = 0,
+        pub ex_style: u32 = 4,
+        pub style: u32 = 8,
+        pub x: i16 = 12,
+        pub y: i16 = 14,
+        pub cx: i16 = 16,
+        pub cy: i16 = 18,
+        pub id: u32 = 20,
     }
 }
 

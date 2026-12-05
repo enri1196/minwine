@@ -25,7 +25,11 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 
+use guest_mem::to_bytes;
 use nt_abi::{EventOp, NtReply, ObjectAttributes, Output, SyncKind, SyncParams};
+use nt_types::abi::{
+    ClientId, EventBasicInformation, MutantBasicInformation, MutantOwnerInformation, Plain, SemaphoreBasicInformation,
+};
 use nt_types::file::{OBJ_CASE_INSENSITIVE, OBJ_INHERIT, OBJ_VALID_ATTRIBUTES, access::SYNCHRONIZE};
 use nt_types::sync::{self, Mapping, event, mutant, semaphore, timer};
 use nt_types::{Handle, NtStatus};
@@ -478,10 +482,10 @@ pub(crate) fn query(
     buffer: u64,
 ) -> Result<Vec<u8>, NtStatus> {
     let size = match (kind, class) {
-        (SyncKind::Event, event::BASIC_INFORMATION) => event::BASIC_INFORMATION_SIZE,
-        (SyncKind::Mutant, mutant::BASIC_INFORMATION) => mutant::BASIC_INFORMATION_SIZE,
-        (SyncKind::Mutant, mutant::OWNER_INFORMATION) => mutant::OWNER_INFORMATION_SIZE,
-        (SyncKind::Semaphore, semaphore::BASIC_INFORMATION) => semaphore::BASIC_INFORMATION_SIZE,
+        (SyncKind::Event, event::BASIC_INFORMATION) => EventBasicInformation::SIZE,
+        (SyncKind::Mutant, mutant::BASIC_INFORMATION) => MutantBasicInformation::SIZE,
+        (SyncKind::Mutant, mutant::OWNER_INFORMATION) => MutantOwnerInformation::SIZE,
+        (SyncKind::Semaphore, semaphore::BASIC_INFORMATION) => SemaphoreBasicInformation::SIZE,
         _ => return Err(NtStatus::INVALID_INFO_CLASS),
     };
     if length as usize != size {
@@ -492,35 +496,35 @@ pub(crate) fn query(
     }
     let s = sync_of(b, h, kind, 1)?;
     let e = &b.engine;
-    let mut v = Vec::with_capacity(size);
-    match (kind, class) {
+    let v = match (kind, class) {
         (SyncKind::Event, _) => {
             let (manual, signaled) = e.read_event(&s.obj).map_err(|_| NtStatus::OBJECT_TYPE_MISMATCH)?;
             let event_type = if manual { event::NOTIFICATION } else { event::SYNCHRONIZATION };
-            v.extend(event_type.to_le_bytes());
-            v.extend((signaled as u32).to_le_bytes());
+            to_bytes(&EventBasicInformation { event_type, event_state: signaled as i32 })
         }
         (SyncKind::Mutant, mutant::BASIC_INFORMATION) => {
             let m = e.read_mutex(&s.obj).map_err(|_| NtStatus::OBJECT_TYPE_MISMATCH)?;
-            v.extend(mutant_count(m.count).to_le_bytes());
-            v.push((m.owner != 0 && m.owner == ctx.tid) as u8);
-            v.push(m.abandoned as u8);
-            v.extend([0, 0]);
+            to_bytes(&MutantBasicInformation {
+                current_count: mutant_count(m.count),
+                owned_by_caller: (m.owner != 0 && m.owner == ctx.tid) as u8,
+                abandoned_state: m.abandoned as u8,
+                ..Default::default()
+            })
         }
         (SyncKind::Mutant, _) => {
             let m = e.read_mutex(&s.obj).map_err(|_| NtStatus::OBJECT_TYPE_MISMATCH)?;
             let pid = if m.owner != 0 { b.process_id } else { 0 };
-            v.extend(pid.to_le_bytes());
-            v.extend((m.owner as u64).to_le_bytes());
+            to_bytes(&MutantOwnerInformation {
+                client_id: ClientId { unique_process: pid, unique_thread: m.owner as u64 },
+            })
         }
         (SyncKind::Semaphore, _) => {
             let (count, max) = e.read_semaphore(&s.obj).map_err(|_| NtStatus::OBJECT_TYPE_MISMATCH)?;
-            v.extend(count.to_le_bytes());
-            v.extend(max.to_le_bytes());
+            to_bytes(&SemaphoreBasicInformation { current_count: count as i32, maximum_count: max as i32 })
         }
         // No query call takes a timer (`NtQueryTimer` is not implemented).
         (SyncKind::Timer, _) => return Err(NtStatus::INVALID_INFO_CLASS),
-    }
+    };
     Ok(v)
 }
 

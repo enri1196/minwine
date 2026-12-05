@@ -4,21 +4,21 @@
 //! `RtlCreateActivationContext`.
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, addr_of, read_u64};
+use guest_common::ptr::{self, GuestPtr, addr_of};
 use manifest::blob::{ASM_PRIVATE, ASM_STORE, Blob};
 use manifest::compile::{self, Ident, Source};
 use manifest::{Error, schema, store, text};
-use nt_types::abi::{ActCtxA, ActCtxW};
+use nt_types::abi::{ActCtxA, ActCtxW, Peb};
 
 use crate::base::{self, BuffPtr, TRUE, UnicodeString, Wide, err};
-use crate::imports::{self, HeapBlock};
+use crate::imports::{self, HeapBlock, ProcessHeap};
+use alloc::vec::Vec;
 
 /// The compiled context `PEB.ActivationContextData` names (D314), viewed
 /// for the process's life as ntdll views it (`ptr::peb_activation_context`,
 /// D689): the PEB's contexts are never freed or changed.
 pub fn process_blob() -> Option<Blob<'static>> {
-    let peb = read_u64(ptr::teb() + nt_types::layout::teb::PEB as u64);
-    let a = read_u64(peb + nt_types::layout::peb::ACTIVATION_CONTEXT_DATA as u64);
+    let a = field!(ptr::peb(), Peb.activation_context_data).read();
     if a == 0 {
         return None;
     }
@@ -42,9 +42,10 @@ const ERROR_SXS_PROCESS_DEFAULT_ALREADY_SET: u32 = 14011;
 const MAX_ITEMS: usize = 16;
 const PATH: usize = 1040;
 
-/// A manifest's text in a heap block, with the DOS paths it came with.
+/// A manifest's text in a `Vec` of kernelbase's, with the DOS paths it
+/// came with.
 struct Item {
-    block: HeapBlock,
+    block: Vec<u8, ProcessHeap>,
     start: usize,
     len: usize,
     dir: [u8; PATH],
@@ -66,7 +67,7 @@ fn as_str(b: &[u8]) -> &str {
 }
 
 /// Read a whole file named by a UTF-8 DOS path; `None` sets the last error.
-fn read(path: &str) -> Option<(HeapBlock, u32)> {
+fn read(path: &str) -> Option<Vec<u8, ProcessHeap>> {
     let mut w = [0u16; PATH];
     let mut n = 0;
     for u in path.encode_utf16() {
@@ -81,21 +82,18 @@ fn read(path: &str) -> Option<(HeapBlock, u32)> {
     crate::file_version::read_whole(addr_of(&mut w), 0)
 }
 
-/// Decode a manifest's bytes into a heap block.
-fn decoded(bytes: &[u8]) -> Result<(HeapBlock, usize, usize), Error> {
+/// Decode a manifest's bytes into a `Vec` of kernelbase's.
+fn decoded(bytes: &[u8]) -> Result<(Vec<u8, ProcessHeap>, usize, usize), Error> {
     text::check_size(bytes.len())?;
     let scratch_n = text::scratch_len(bytes);
-    let own = HeapBlock::new(scratch_n.max(bytes.len()) as u64).ok_or(Error::TooMany)?;
-    let dst = ptr::bytes_mut(own.addr(), scratch_n.max(bytes.len()));
+    let mut own = base::zeros(scratch_n.max(bytes.len())).ok_or(Error::TooMany)?;
     if scratch_n == 0 {
-        dst[..bytes.len()].copy_from_slice(bytes);
-        let s = text::decode(&dst[..bytes.len()], &mut [])?;
-        let start = s.as_ptr() as usize - own.addr() as usize;
-        let len = s.len();
+        own[..bytes.len()].copy_from_slice(bytes);
+        let s = text::decode(&own[..bytes.len()], &mut [])?;
+        let (start, len) = (s.as_ptr() as usize - own.as_ptr() as usize, s.len());
         return Ok((own, start, len));
     }
-    let s = text::decode(bytes, dst)?;
-    let len = s.len();
+    let len = text::decode(bytes, &mut own)?.len();
     Ok((own, 0, len))
 }
 
@@ -131,9 +129,8 @@ impl GuestSource {
     }
 
     fn private(&mut self, path: &str, id: &Ident) -> Result<Option<usize>, Error> {
-        let Some((b, n)) = read(path) else { return Ok(None) };
-        let bytes = ptr::bytes(b.addr(), n as usize);
-        let idx = self.add(bytes, path.rsplit_once('\\').map_or("", |(d, _)| d), path, ASM_PRIVATE)?;
+        let Some(b) = read(path) else { return Ok(None) };
+        let idx = self.add(&b, path.rsplit_once('\\').map_or("", |(d, _)| d), path, ASM_PRIVATE)?;
         struct Own(Option<Ident>);
         impl<'a> schema::Visitor<'a> for Own {
             fn identity(&mut self, id: &schema::Identity<'a>) -> Result<(), Error> {
@@ -159,7 +156,7 @@ impl GuestSource {
 impl Source for GuestSource {
     fn text(&self, i: usize) -> &str {
         let it = self.item(i);
-        as_str(&ptr::bytes(it.block.addr(), it.start + it.len)[it.start..])
+        as_str(&it.block[it.start..it.start + it.len])
     }
     fn dir(&self, i: usize) -> &str {
         let it = self.item(i);
@@ -184,8 +181,8 @@ impl Source for GuestSource {
             path[n..n + k].copy_from_slice(&name.as_bytes()[..k]);
             n += k;
             let p = as_str(&path[..n]);
-            if let Some((b, len)) = read(p) {
-                return self.add(ptr::bytes(b.addr(), len as usize), store::FILES_DIR, p, ASM_STORE).map(Some);
+            if let Some(b) = read(p) {
+                return self.add(&b, store::FILES_DIR, p, ASM_STORE).map(Some);
             }
             if let Some((_, t)) = store::FILES.iter().find(|(f, _)| *f == name) {
                 return self.add(t.as_bytes(), store::FILES_DIR, p, ASM_STORE).map(Some);
@@ -267,8 +264,8 @@ fn create(actctx: u64) -> Result<u64, u32> {
     }
     let mut src_path = [0u8; PATH];
     let src_n = utf8_of(full.addr(), &mut src_path);
-    let (file, len) = crate::file_version::read_whole(full.addr(), 0).ok_or_else(ptr::last_error)?;
-    let bytes = ptr::bytes(file.addr(), len as usize);
+    let file = crate::file_version::read_whole(full.addr(), 0).ok_or_else(ptr::last_error)?;
+    let bytes = &file[..];
     let is_image = bytes.starts_with(b"MZ");
     let manifest: &[u8] = if flags & FLAG_RESOURCE_NAME_VALID != 0 {
         let name = field!(actctx, ActCtxW.resource_name).read();
@@ -299,12 +296,12 @@ fn create(actctx: u64) -> Result<u64, u32> {
     };
     let mut dir_copy = [0u8; PATH];
     let dir_n = put(&mut dir_copy, dir);
-    let built = (|| -> Result<HeapBlock, Error> {
+    let built = (|| -> Result<Vec<u8, ProcessHeap>, Error> {
         src.add(manifest, as_str(&dir_copy[..dir_n]), src_str, 0)?;
         let r = compile::roster(&mut src)?;
         let size = compile::compile(&src, &r, &mut [])?;
-        let out = HeapBlock::new(size as u64).ok_or(Error::TooMany)?;
-        compile::compile(&src, &r, ptr::bytes_mut(out.addr(), size))?;
+        let mut out = base::zeros(size).ok_or(Error::TooMany)?;
+        compile::compile(&src, &r, &mut out)?;
         Ok(out)
     })();
     let blob = built.map_err(|e| if e == Error::TooMany { err::NOT_ENOUGH_MEMORY } else { e.win32() })?;
@@ -312,15 +309,14 @@ fn create(actctx: u64) -> Result<u64, u32> {
         // The process default, when the process has none: NULL, error 0
         // (runs r2 and fixture r1). The compiled context stays for the
         // process's life. One already set is 14011 (not measured).
-        let field = read_u64(ptr::teb() + nt_types::layout::teb::PEB as u64)
-            + nt_types::layout::peb::ACTIVATION_CONTEXT_DATA as u64;
-        if read_u64(field) != 0 {
+        let field = field!(ptr::peb(), Peb.activation_context_data);
+        if field.read() != 0 {
             return Err(ERROR_SXS_PROCESS_DEFAULT_ALREADY_SET);
         }
-        let len = ptr::activation_context_total(blob.addr());
+        let len = ptr::activation_context_total(blob.as_ptr() as u64);
         let keep = HeapBlock::new(len).ok_or(err::NOT_ENOUGH_MEMORY)?;
-        ptr::copy(keep.addr(), blob.addr(), len);
-        if !ptr::cas_u64(field, 0, keep.addr()) {
+        ptr::copy(keep.addr(), blob.as_ptr() as u64, len);
+        if !ptr::cas_u64(field.addr(), 0, keep.addr()) {
             return Err(ERROR_SXS_PROCESS_DEFAULT_ALREADY_SET);
         }
         // The PEB's for the rest of the process.
@@ -328,7 +324,7 @@ fn create(actctx: u64) -> Result<u64, u32> {
         return Ok(0);
     }
     let mut h = 0u64;
-    let s = imports::RtlCreateActivationContext(0, blob.addr(), 0, 0, 0, addr_of(&mut h));
+    let s = imports::RtlCreateActivationContext(0, blob.as_ptr() as u64, 0, 0, 0, addr_of(&mut h));
     if s != 0 {
         return Err(rtl::error::dos_error(s));
     }

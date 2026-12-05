@@ -4,22 +4,20 @@
 //! names it; the host's zone is never exposed).
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, read_u32, read_u64, write_u16, write_u32, write_u64};
-use nt_types::abi::{DynamicTimeZoneInformation, SystemTime, TimeZoneInformation};
-use nt_types::layout::{KUSER_SHARED_DATA, kuser_shared_data as kusd};
+use guest_common::ptr::{self, GuestPtr, read_u64, write_u16, write_u32, write_u64};
+use nt_types::abi::{DynamicTimeZoneInformation, KSystemTime, KuserSharedData, SystemTime, TimeZoneInformation};
 use rtl::time::{self as rt, TimeFields};
 
 use crate::base::{FALSE, TRUE, err, fail};
 use crate::imports;
 
-/// A `KSYSTEM_TIME` of `KUSER_SHARED_DATA`: until `High1Time` and
-/// `High2Time` agree.
-fn ksystem_time(off: usize) -> u64 {
-    let at = KUSER_SHARED_DATA + off as u64;
+/// A `KSYSTEM_TIME` of `KUSER_SHARED_DATA`: `High1Time`, `LowPart`,
+/// `High2Time`, until the two highs agree.
+fn ksystem_time(t: GuestPtr<KSystemTime>) -> u64 {
     loop {
-        let h1 = ptr::read_u32_volatile(at + kusd::KSYSTEM_TIME_HIGH1 as u64);
-        let lo = ptr::read_u32_volatile(at + kusd::KSYSTEM_TIME_LOW as u64);
-        let h2 = ptr::read_u32_volatile(at + kusd::KSYSTEM_TIME_HIGH2 as u64);
+        let h1 = ptr::read_u32_volatile(field!(t, KSystemTime.high1_time).addr());
+        let lo = ptr::read_u32_volatile(field!(t, KSystemTime.low_part).addr());
+        let h2 = ptr::read_u32_volatile(field!(t, KSystemTime.high2_time).addr());
         if h1 == h2 {
             return (h1 as u64) << 32 | lo as u64;
         }
@@ -29,7 +27,7 @@ fn ksystem_time(off: usize) -> u64 {
 /// `void GetSystemTimeAsFileTime(LPFILETIME lpSystemTimeAsFileTime)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetSystemTimeAsFileTime(ft: u64) {
-    write_u64(ft, ksystem_time(kusd::SYSTEM_TIME));
+    write_u64(ft, ksystem_time(field!(ptr::kuser_shared_data(), KuserSharedData.system_time)));
 }
 
 /// `void GetSystemTimePreciseAsFileTime(LPFILETIME lpSystemTimeAsFileTime)`
@@ -50,7 +48,7 @@ fn read_systemtime(st: u64) -> TimeFields {
 /// `void GetSystemTime(LPSYSTEMTIME lpSystemTime)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetSystemTime(st: u64) {
-    let t = ksystem_time(kusd::SYSTEM_TIME) as i64;
+    let t = ksystem_time(field!(ptr::kuser_shared_data(), KuserSharedData.system_time)) as i64;
     write_systemtime(st, &rt::to_fields(t).unwrap_or_default());
 }
 
@@ -81,8 +79,8 @@ pub extern "system" fn GetTickCount() -> u32 {
 /// `ULONGLONG GetTickCount64(void)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetTickCount64() -> u64 {
-    let ticks = ksystem_time(kusd::TICK_COUNT) as u128;
-    let mul = read_u32(KUSER_SHARED_DATA + kusd::TICK_COUNT_MULTIPLIER as u64) as u128;
+    let ticks = ksystem_time(field!(ptr::kuser_shared_data(), KuserSharedData.tick_count)) as u128;
+    let mul = field!(ptr::kuser_shared_data(), KuserSharedData.tick_count_multiplier).read() as u128;
     ((ticks * mul) >> 24) as u64
 }
 
@@ -101,7 +99,7 @@ pub extern "system" fn QueryPerformanceCounter(counter: u64) -> u32 {
 /// `BOOL QueryPerformanceFrequency(LARGE_INTEGER *lpFrequency)`
 #[unsafe(no_mangle)]
 pub extern "system" fn QueryPerformanceFrequency(frequency: u64) -> u32 {
-    write_u64(frequency, read_u64(KUSER_SHARED_DATA + kusd::QPC_FREQUENCY as u64));
+    write_u64(frequency, field!(ptr::kuser_shared_data(), KuserSharedData.qpc_frequency).read());
     TRUE
 }
 
@@ -111,7 +109,7 @@ pub extern "system" fn QueryUnbiasedInterruptTime(t: u64) -> u32 {
     if t == 0 {
         return fail(err::INVALID_PARAMETER);
     }
-    write_u64(t, ksystem_time(kusd::INTERRUPT_TIME));
+    write_u64(t, ksystem_time(field!(ptr::kuser_shared_data(), KuserSharedData.interrupt_time)));
     TRUE
 }
 
@@ -119,8 +117,8 @@ pub extern "system" fn QueryUnbiasedInterruptTime(t: u64) -> u32 {
 /// PBOOL lpTimeAdjustmentDisabled)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetSystemTimeAdjustment(adj: u64, incr: u64, disabled: u64) -> u32 {
-    write_u32(adj, kusd::TIME_INCREMENT as u32);
-    write_u32(incr, kusd::TIME_INCREMENT as u32);
+    write_u32(adj, KuserSharedData::TIME_INCREMENT as u32);
+    write_u32(incr, KuserSharedData::TIME_INCREMENT as u32);
     write_u32(disabled, TRUE);
     TRUE
 }

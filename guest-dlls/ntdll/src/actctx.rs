@@ -21,13 +21,12 @@ use nt_types::NtStatus;
 use nt_types::abi::{
     ActCtxSectionKeyedData, ActivationContextAssemblyDetailedInformation, ActivationContextBasicInformation,
     ActivationContextCompatibilityInformation, ActivationContextDetailedInformation,
-    ActivationContextRunLevelInformation, ActivationContextStack, RtlActivationContextStackFrame, UnicodeString,
-    frame_flags,
+    ActivationContextRunLevelInformation, ActivationContextStack, Peb, Plain, RtlActivationContextStackFrame, Teb,
+    UnicodeString, frame_flags,
 };
-use nt_types::layout::{peb as p, teb as t};
 
 use crate::heap::{HeapBlock, HeapCopy, ProcessHeap};
-use crate::ptr::{self, GuestPtr, GuestSlice, read_u32, read_u64, write_u64};
+use crate::ptr::{self, GuestPtr, GuestSlice, read_u32, write_u64};
 
 nt_types::abi_struct! {
     #[layout(size = 40, no_padding)]
@@ -184,11 +183,11 @@ fn blob_at(addr: u64) -> Option<(u64, u64)> {
 fn copy_blob(data: u64) -> Result<(HeapCopy, u64), u32> {
     let mut head = [0u8; blob::HEADER];
     ptr::read_bytes_into(GuestPtr::new(data), &mut head);
-    let word = |at: usize| u32::from_le_bytes([head[at], head[at + 1], head[at + 2], head[at + 3]]);
-    if word(0) != blob::MAGIC || word(4) != blob::VERSION || word(12) as usize != blob::SECTIONS {
+    let head = blob::Header::read_from(&head).ok_or(STATUS_SXS_INVALID_ACTCTXDATA_FORMAT)?;
+    if head.magic != blob::MAGIC || head.version != blob::VERSION || head.sections as usize != blob::SECTIONS {
         return Err(STATUS_SXS_INVALID_ACTCTXDATA_FORMAT);
     }
-    let len = u64::from(word(8));
+    let len = u64::from(head.total);
     if len < blob::HEADER as u64 {
         return Err(STATUS_SXS_INVALID_ACTCTXDATA_FORMAT);
     }
@@ -206,8 +205,8 @@ fn process_obj() -> u64 {
     if o != 0 {
         return o;
     }
-    let field = crate::peb() + p::ACTIVATION_CONTEXT_DATA as u64;
-    let Some((addr, len)) = blob_at(read_u64(field)) else { return 0 };
+    let field = field!(ptr::peb(), Peb.activation_context_data);
+    let Some((addr, len)) = blob_at(field.read()) else { return 0 };
     let Some(n) = new_object(addr, len, false, STATIC) else { return 0 };
     match PROCESS.compare_exchange(0, core::ptr::addr_of!(*n) as u64, Ordering::AcqRel, Ordering::Acquire) {
         // The process default's for the rest of the process.
@@ -218,10 +217,13 @@ fn process_obj() -> u64 {
 
 /// Process initialization (ntdll's attach): the defaults from the PEB.
 pub(crate) fn init() {
-    let peb = crate::peb();
-    for (field, slot) in [(p::ACTIVATION_CONTEXT_DATA, &PROCESS), (p::SYSTEM_DEFAULT_ACTIVATION_CONTEXT_DATA, &SYSTEM)]
-    {
-        if let Some((addr, len)) = blob_at(read_u64(peb + field as u64)) {
+    let peb = ptr::peb();
+    let fields = [
+        (field!(peb, Peb.activation_context_data), &PROCESS),
+        (field!(peb, Peb.system_default_activation_context_data), &SYSTEM),
+    ];
+    for (field, slot) in fields {
+        if let Some((addr, len)) = blob_at(field.read()) {
             // The defaults are kept for the rest of the process.
             slot.store(new_object(addr, len, false, STATIC).map_or(0, into_handle), Ordering::Release);
         }
@@ -339,7 +341,7 @@ struct Stack(GuestPtr<ActivationContextStack>);
 impl Stack {
     /// `TEB.ActivationContextStackPointer` of the thread whose TEB is `teb`.
     fn slot(teb: u64) -> GuestPtr<u64> {
-        GuestPtr::new(teb + t::ACTIVATION_CONTEXT_STACK_POINTER as u64)
+        field!(GuestPtr::<Teb>::new(teb), Teb.activation_context_stack_pointer)
     }
 
     /// The stack of the thread whose TEB is `teb`, if it has one.

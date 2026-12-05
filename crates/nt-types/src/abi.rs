@@ -25,22 +25,27 @@
 
 use core::fmt;
 use core::marker::PhantomData;
-use core::mem::{offset_of, size_of};
-
-use crate::layout::{ansi_string, io_status_block, object_attributes, unicode_string};
+use core::mem::size_of;
 
 mod actctx;
+mod audioclient;
 mod commctrl;
 mod console;
+mod delayload;
 mod dinput;
 mod except;
 mod file;
 mod gdi;
 mod imm;
+mod info;
 mod ldr;
+mod mmdeviceapi;
+mod mmreg;
+mod mmsystem;
 mod ole;
 mod plain;
 mod pool;
+mod process;
 mod rawinput;
 mod registry;
 mod rtl;
@@ -48,51 +53,88 @@ mod shell;
 mod user;
 mod uxtheme;
 mod win32;
+mod x3daudio;
+mod xaudio2;
 mod xinput;
 
 pub use actctx::{
-    ActCtxA, ActCtxSectionKeyedData, ActCtxSectionKeyedDataAssemblyMetadata, ActCtxW,
+    ActCtxA, ActCtxDataDllRedirection, ActCtxDataDllRedirectionPathSegment, ActCtxDataWindowClassRedirection,
+    ActCtxSectionKeyedData, ActCtxSectionKeyedDataAssemblyMetadata, ActCtxW,
     ActivationContextAssemblyDetailedInformation, ActivationContextBasicInformation,
     ActivationContextCompatibilityInformation, ActivationContextDetailedInformation,
-    ActivationContextRunLevelInformation, ActivationContextStack, PsAttribute, PsAttributeList,
-    RtlActivationContextStackFrame, frame_flags,
+    ActivationContextRunLevelInformation, ActivationContextStack, CompatibilityContextElement, PsAttribute,
+    PsAttributeList, RtlActivationContextStackFrame, frame_flags,
+};
+pub use audioclient::{
+    AudioClientActivationParams, AudioClientProperties, IAudioClientVtbl, IAudioRenderClientVtbl,
+    IChannelAudioVolumeVtbl, ISimpleAudioVolumeVtbl,
 };
 pub use commctrl::{
     DllVersionInfo, DllVersionInfo2, ImageInfo, InitCommonControlsEx, NmCustomDraw, NmMouse, NmRebar, NmRebarChevron,
-    NmTbCustomDraw, NmTbDispInfoW, NmTbGetInfoTipW, NmTbHotItem, NmToolTipsCreated, NmToolbarW, NmTtDispInfoA,
-    NmTtDispInfoW, PropSheetPageW, RbHitTestInfo, RebarBandInfoW, RebarInfo, TaskDialogButton, TaskDialogConfig,
-    TbAddBitmap, TbButton, TbButtonInfoW, TbInsertMark, TbMetrics, TcHitTestInfo, TcItemW, TtGetTitle, TtHitTestInfoW,
-    TtToolInfoW,
+    NmTbCustomDraw, NmTbDispInfoW, NmTbGetInfoTipW, NmTbHotItem, NmTcKeyDown, NmToolTipsCreated, NmToolbarW,
+    NmTtDispInfoA, NmTtDispInfoW, PropSheetPageW, RbHitTestInfo, RebarBandInfoW, RebarInfo, TaskDialogButton,
+    TaskDialogConfig, TbAddBitmap, TbButton, TbButtonInfoW, TbInsertMark, TbMetrics, TcHitTestInfo, TcItemW,
+    TtGetTitle, TtHitTestInfoW, TtToolInfoW,
 };
 pub use console::{
     CharInfo, ConsoleCursorInfo, ConsoleReadConsoleControl, ConsoleScreenBufferInfo, ConsoleScreenBufferInfoEx, Coord,
     InputRecord, KeyEventRecord, SmallRect,
 };
+pub use delayload::{DelayloadInfo, DelayloadProcDescriptor, ImageDelayloadDescriptor};
 pub use dinput::{
     DiDataFormat, DiDevCaps, DiDeviceInstanceA, DiDeviceInstanceW, DiDeviceObjectData, DiDeviceObjectInstanceA,
     DiDeviceObjectInstanceW, DiObjectDataFormat, DiPropDword, DiPropGuidAndPath, DiPropHeader, DiPropPointer,
     DiPropRange, DiPropString,
 };
 pub use except::{
-    Context, DispatcherContext, ExceptionRecord, JumpBuffer, KnonvolatileContextPointers, M128A, SetjmpFloat128,
-    TebActiveFrame, TebActiveFrameContext, XmmSaveArea32,
+    Context, DispatcherContext, ExceptionFrame, ExceptionRecord, JumpBuffer, KnonvolatileContextPointers, M128A,
+    MachineFrame, RuntimeFunction, ScopeTable, ScopeTableEntry, SetjmpFloat128, TebActiveFrame, TebActiveFrameContext,
+    UnwindInfoHeader, XmmSaveArea32, disposition,
 };
-pub use file::{FilePipePeekBuffer, FilePipeWaitForBuffer, FileRenameInformation};
+pub use file::{
+    DuplicateExtentsData, FileAllInformation, FileAllocatedRangeBuffer, FileAttributeTagInformation,
+    FileBasicInformation, FileBothDirInformation, FileCompletionInformation, FileDirectoryInformation,
+    FileFsAttributeInformation, FileFsDeviceInformation, FileFsFullSizeInformation, FileFsSizeInformation,
+    FileFsVolumeInformation, FileFullDirInformation, FileIdBothDirInformation, FileIdFullDirInformation,
+    FileIdInformation, FileNameInformation, FileNamesInformation, FileNetworkOpenInformation,
+    FileNotifyExtendedInformation, FileNotifyInformation, FilePipeInformation, FilePipeLocalInformation,
+    FilePipePeekBuffer, FilePipeWaitForBuffer, FileRenameInformation, FileStandardInformation, FileStreamInformation,
+    FileZeroDataInformation,
+};
 pub use gdi::{
-    EnumLogFontExA, EnumLogFontExW, Fixed, FontSignature, LogBrush, LogFontA, LogFontW, Mat2, NewTextMetricA,
-    NewTextMetricExA, NewTextMetricExW, NewTextMetricW, TextMetricA, TextMetricW,
+    Bitmap, BitmapInfoHeader, DevModeA, DevModeW, DibSection, DisplayDeviceA, DisplayDeviceW, EnumLogFontExA,
+    EnumLogFontExW, ExtLogPen, Fixed, FontSignature, GlyphMetrics, LogBrush, LogFontA, LogFontW, LogPalette, LogPen,
+    Mat2, NewTextMetricA, NewTextMetricExA, NewTextMetricExW, NewTextMetricW, OutlineTextMetricW, PaletteEntry, Panose,
+    PointFx, TextMetricA, TextMetricW, TtPolyCurveHead, TtPolygonHeader, XForm,
 };
 pub use imm::{CandidateForm, CompositionForm, InputContext};
-pub use ldr::{LdrEnumResourceEntry, LdrResourceInfo};
+pub use info::{
+    Acl, CountedReasonContextHead, EventBasicInformation, FileIoCompletionInformation, IoCompletionBasicInformation,
+    KernelUserTimes, MutantBasicInformation, MutantOwnerInformation, ObjectBasicInformation,
+    ObjectHandleFlagInformation, ObjectTypeInformation, ProcessBasicInformation, SectionBasicInformation,
+    SectionImageInformation, SecurityDescriptorRelative, SemaphoreBasicInformation, Sid, SidAndAttributes,
+    TimerBasicInformation, TimerSetCoalescableTimerInfo, TokenMandatoryLabel,
+};
+pub use ldr::{LdrDataTableEntry, LdrEnumResourceEntry, LdrResourceInfo, PebLdrData};
+pub use mmdeviceapi::{
+    IActivateAudioInterfaceAsyncOperationVtbl, IActivateAudioInterfaceCompletionHandlerVtbl, IMMDeviceCollectionVtbl,
+    IMMDeviceEnumeratorVtbl, IMMDeviceVtbl,
+};
+pub use mmreg::{WaveFormatEx, WaveFormatExtensible};
+pub use mmsystem::{MidiHdr, MmTime, TimeCaps, WaveHdr, WaveOutCapsA, WaveOutCapsW};
 pub use ole::{
     ClipData, IClassFactoryVtbl, IClientSecurityVtbl, IDataObjectVtbl, IDropSourceVtbl, IDropTargetVtbl,
-    IRunnableObjectVtbl, ISequentialStreamVtbl, IShellItemVtbl, IStreamVtbl, IUnknownVtbl, MultiQi, PropVariant,
-    SafeArray, SafeArrayBound, SafeArrayPrefix, StatStg, StgMedium, Variant, VersionedStream,
+    IPropertyStoreVtbl, IRunnableObjectVtbl, ISequentialStreamVtbl, IShellItemVtbl, IStreamVtbl, IUnknownVtbl, MultiQi,
+    PropVariant, PropertyKey, SafeArray, SafeArrayBound, SafeArrayPrefix, StatStg, StgMedium, Variant, VersionedStream,
 };
 pub use plain::Plain;
 #[doc(hidden)]
 pub use plain::field_size;
 pub use pool::{TpCallbackEnvironV3, TpPoolStackInformation};
+pub use process::{
+    Curdir, KSystemTime, KuserSharedData, KuserSharedDataPage, MinwineQpc, Peb, RtlUserProcessParameters, Teb,
+    TebBlock, UserApcRecord,
+};
 pub use rawinput::{
     RawInputDevice, RawInputDeviceList, RawInputHeader, RawKeyboard, RawMouse, RidDeviceInfo, RidDeviceInfoKeyboard,
     RidDeviceInfoMouse,
@@ -102,25 +144,37 @@ pub use registry::{
     KeyValueEntry, KeyValueFullInformation, KeyValuePartialInformation, ValentA, ValentW,
 };
 pub use rtl::{
-    ContextChunk, ContextEx, DynamicFunctionTable, ListEntry, OsVersionInfoExW, RtlBalancedNode, RtlBitmap,
-    RtlCriticalSection, SlistHeader, function_table_type,
+    ContextChunk, ContextEx, DynamicFunctionTable, InvertedFunctionTable, InvertedFunctionTableEntry, ListEntry,
+    OsVersionInfoExW, RtlBalancedNode, RtlBitmap, RtlCriticalSection, SlistHeader, function_table_type,
 };
 pub use shell::{DropFiles, ShItemId};
 pub use user::{
-    Accel, CbtActivateStruct, CbtCreateWnd, ComboBoxInfo, CompareItemStruct, CreateStructW, CwpRetStruct, CwpStruct,
-    DeleteItemStruct, DrawItemStruct, DrawTextParams, FlashWInfo, HelpInfo, MeasureItemStruct, MinMaxInfo,
-    MouseHookStruct, Msg, MsgBoxParamsW, NcCalcSizeParams, NmHdr, NonClientMetricsW, PaintStruct, Point, Rect,
-    ScrollBarInfo, ScrollInfo, Size, TrackMouseEvent, WindowInfo, WindowPlacement, WindowPos, WndClassExW, WndClassW,
+    Accel, CbtActivateStruct, CbtCreateWnd, ChangeFilterStruct, ComboBoxInfo, CompareItemStruct, CopyDataStruct,
+    CreateStructW, CwpRetStruct, CwpStruct, DeleteItemStruct, DlgItemTemplate, DlgItemTemplateEx, DlgTemplate,
+    DlgTemplateEx, DrawItemStruct, DrawTextParams, FlashWInfo, HelpInfo, IconInfo, IconMetricsA, IconMetricsW,
+    KbdLlHookStruct, MeasureItemStruct, MenuBarInfo, MenuInfo, MenuItemInfoW, MinMaxInfo, MonitorInfo, MonitorInfoExA,
+    MonitorInfoExW, MouseHookStruct, MsLlHookStruct, Msg, MsgBoxParamsW, NcCalcSizeParams, NmHdr, NonClientMetricsA,
+    NonClientMetricsW, PaintStruct, Point, Rect, ScrollBarInfo, ScrollInfo, Size, TrackMouseEvent, WindowInfo,
+    WindowPlacement, WindowPos, WndClassExW, WndClassW,
 };
 pub use uxtheme::{BpAnimationParams, BpPaintParams};
 pub use win32::{
     ByHandleFileInformation, ClientId, Copyfile2ChunkFinished, Copyfile2ChunkStarted, Copyfile2ExtendedParameters,
     Copyfile2Message, Copyfile2StreamFinished, Copyfile2StreamStarted, CpInfo, CpInfoExA, CpInfoExW,
-    Createfile2ExtendedParameters, DynamicTimeZoneInformation, ExceptionPointers, FileTime, Guid,
+    Createfile2ExtendedParameters, DynamicTimeZoneInformation, ExceptionPointers, FileMuiInfo, FileTime, Guid,
     MemoryBasicInformation, MemoryStatus, MemoryStatusEx, OsVersionInfoExA, Overlapped, ProcessInformation,
-    ProcessorNumber, SecurityAttributes, StartupInfoExW, StartupInfoW, SystemInfo, SystemProcessorInformation,
-    SystemTime, ThreadBasicInformation, TimeZoneInformation, Win32FileAttributeData, Win32FindDataW,
-    Win32FindStreamData,
+    ProcessorNumber, SecurityAttributes, StartupInfoExW, StartupInfoW, SystemBasicInformation, SystemInfo,
+    SystemPowerStatus, SystemProcessorInformation, SystemTime, ThreadBasicInformation, TimeZoneInformation,
+    Win32FileAttributeData, Win32FindDataW, Win32FindStreamData,
+};
+pub use x3daudio::{
+    X3dAudioCone, X3dAudioDistanceCurve, X3dAudioDistanceCurvePoint, X3dAudioDspSettings, X3dAudioEmitter,
+    X3dAudioListener, X3dAudioVector,
+};
+pub use xaudio2::{
+    EchoInitData, EchoParameters, EffectChain, EffectDescriptor, FilterParameters, PerformanceData, ReverbParameters,
+    ReverbParameters28, SendDescriptor, VoiceDetails, VoiceSends, VoiceState, VolumeMeterLevels,
+    XapoRegistrationProperties, Xaudio2Buffer, Xaudio2BufferWma,
 };
 pub use xinput::{
     XInputBatteryInformation, XInputCapabilities, XInputCapabilitiesEx, XInputGamepad, XInputKeystroke, XInputState,
@@ -313,34 +367,21 @@ crate::plain_impl!(ObjectAttributes {
 });
 crate::plain_impl!(IoStatusBlock { status, information });
 
-// The layouts, against the offsets the rest of minwine uses.
-const _: () = {
-    assert!(size_of::<BuffPtr<u16>>() == 8);
-
-    assert!(size_of::<UnicodeString>() == unicode_string::SIZE);
-    assert!(offset_of!(UnicodeString, length) == unicode_string::LENGTH);
-    assert!(offset_of!(UnicodeString, maximum_length) == unicode_string::MAXIMUM_LENGTH);
-    assert!(offset_of!(UnicodeString, buffer) == unicode_string::BUFFER);
-
-    assert!(size_of::<AnsiString>() == ansi_string::SIZE);
-    assert!(offset_of!(AnsiString, length) == ansi_string::LENGTH);
-    assert!(offset_of!(AnsiString, maximum_length) == ansi_string::MAXIMUM_LENGTH);
-    assert!(offset_of!(AnsiString, buffer) == ansi_string::BUFFER);
-
-    assert!(size_of::<ObjectAttributes>() == object_attributes::SIZE);
-    assert!(offset_of!(ObjectAttributes, length) == object_attributes::LENGTH);
-    assert!(offset_of!(ObjectAttributes, root_directory) == object_attributes::ROOT_DIRECTORY);
-    assert!(offset_of!(ObjectAttributes, object_name) == object_attributes::OBJECT_NAME);
-    assert!(offset_of!(ObjectAttributes, attributes) == object_attributes::ATTRIBUTES);
-    assert!(offset_of!(ObjectAttributes, security_descriptor) == object_attributes::SECURITY_DESCRIPTOR);
-    assert!(
-        offset_of!(ObjectAttributes, security_quality_of_service) == object_attributes::SECURITY_QUALITY_OF_SERVICE
-    );
-
-    assert!(size_of::<IoStatusBlock>() == io_status_block::SIZE);
-    assert!(offset_of!(IoStatusBlock, status) == io_status_block::STATUS);
-    assert!(offset_of!(IoStatusBlock, information) == io_status_block::INFORMATION);
-};
+// The layouts, as literals from phnt (`ntdef.h`, `ntioapi.h`; x64), the
+// values `layout::unicode_string`, `ansi_string`, `object_attributes` and
+// `io_status_block` held until §I unit 2 retired them (D688 rule 6).
+const _: () = assert!(size_of::<BuffPtr<u16>>() == 8);
+crate::assert_layout!(UnicodeString, size = 16, { length: 0, maximum_length: 2, buffer: 8 });
+crate::assert_layout!(AnsiString, size = 16, { length: 0, maximum_length: 2, buffer: 8 });
+crate::assert_layout!(ObjectAttributes, size = 48, {
+    length: 0,
+    root_directory: 8,
+    object_name: 16,
+    attributes: 24,
+    security_descriptor: 32,
+    security_quality_of_service: 40,
+});
+crate::assert_layout!(IoStatusBlock, size = 16, no_padding, { status: 0, information: 8 });
 
 #[cfg(test)]
 mod tests {

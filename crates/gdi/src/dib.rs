@@ -2,7 +2,8 @@
 //! sections and DIB transfers (runs r1 and r2, dib-* and setdibits-*).
 
 use crate::format::{DEFAULT_PALETTE, Layout, MASKS_555, Pixel, dib_stride};
-use guest_mem::{GuestMemory, GuestMemoryExt};
+use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr};
+use nt_types::abi::{BitmapInfoHeader, Plain};
 
 pub const BI_RGB: u32 = 0;
 pub const BI_RLE8: u32 = 1;
@@ -61,34 +62,39 @@ impl Info {
             return Err(Refused::Silent);
         }
         let size = mem.read_u32(addr).map_err(|_| Refused::Fault)?;
-        if size < 40 {
+        if size < BitmapInfoHeader::SIZE as u32 {
             return Err(Refused::Silent);
         }
+        // The whole header, up to a BITMAPV5HEADER's 124 bytes, is read at
+        // once: an unreadable tail is a fault too.
         let n = size.min(124) as usize;
         let h = mem.read_vec(addr, n).map_err(|_| Refused::Fault)?;
-        let u32_at = |o: usize| u32::from_le_bytes(h[o..o + 4].try_into().expect("in header"));
+        let head = BitmapInfoHeader::read_from(&h).expect("40 bytes or more were read");
         let mut info = Info {
             size,
-            width: u32_at(4) as i32,
-            height: u32_at(8) as i32,
-            planes: u16::from_le_bytes([h[12], h[13]]),
-            bpp: u16::from_le_bytes([h[14], h[15]]),
-            compression: u32_at(16),
-            size_image: u32_at(20),
-            xppm: u32_at(24) as i32,
-            yppm: u32_at(28) as i32,
-            clr_used: u32_at(32),
-            clr_important: u32_at(36),
+            width: head.width,
+            height: head.height,
+            planes: head.planes,
+            bpp: head.bit_count,
+            compression: head.compression,
+            size_image: head.size_image,
+            xppm: head.x_pels_per_meter,
+            yppm: head.y_pels_per_meter,
+            clr_used: head.clr_used,
+            clr_important: head.clr_important,
             ..Info::default()
         };
         let mut after = addr.checked_add(u64::from(size)).ok_or(Refused::Fault)?;
         if info.compression == BI_BITFIELDS {
-            if n >= 52 {
-                info.masks = [u32_at(40), u32_at(44), u32_at(48)];
+            // A V4 or V5 header's masks (`bV4RedMask` on) follow the
+            // BITMAPINFOHEADER's fields.
+            let in_header = h.get(BitmapInfoHeader::SIZE..).and_then(<[u32; 3]>::read_from);
+            if let Some(masks) = in_header {
+                info.masks = masks;
             } else {
-                let m = mem.read_vec(after, 12).map_err(|_| Refused::Fault)?;
-                info.masks = [0, 4, 8].map(|o| u32::from_le_bytes(m[o..o + 4].try_into().expect("12 bytes")));
-                after += 12;
+                let masks = GuestPtr::<[u32; 3]>::new(after);
+                info.masks = mem.read_pod(masks).map_err(|_| Refused::Fault)?;
+                after += <[u32; 3]>::SIZE as u64;
             }
         }
         if info.bpp <= 8 && info.bpp > 0 {
@@ -178,7 +184,7 @@ pub struct Section {
     /// The BITMAPINFOHEADER GetObject returns: 40 bytes, positive height
     /// (run r1, dib-object-rgb-1td hh=3), 16 bpp BI_RGB as BI_BITFIELDS
     /// 5-5-5 (dib-object-rgb-16), the full table size in biClrUsed.
-    pub header: [u8; 40],
+    pub header: BitmapInfoHeader,
     pub masks: [u32; 3],
     /// V4 and V5 headers succeed but leave ERROR_INVALID_PARAMETER as the
     /// last error (run r1, dib-v4-565, dib-v5-32).
@@ -203,18 +209,19 @@ pub fn section(info: &Info, usage: u32, palette: Option<&[u32]>) -> Result<Secti
         _ => (BI_RGB, [0; 3]),
     };
     let used = if info.bpp <= 8 { 1u32 << info.bpp } else { 0 };
-    let mut header = [0u8; 40];
-    let mut put = |o: usize, v: u32| header[o..o + 4].copy_from_slice(&v.to_le_bytes());
-    put(0, 40);
-    put(4, layout.width);
-    put(8, layout.height);
-    put(12, 1 | (u32::from(info.bpp) << 16));
-    put(16, compression);
-    put(20, layout.size() as u32);
-    put(24, info.xppm as u32);
-    put(28, info.yppm as u32);
-    put(32, used);
-    put(36, used);
+    let header = BitmapInfoHeader {
+        size: BitmapInfoHeader::SIZE as u32,
+        width: layout.width as i32,
+        height: layout.height as i32,
+        planes: 1,
+        bit_count: info.bpp,
+        compression,
+        size_image: layout.size() as u32,
+        x_pels_per_meter: info.xppm,
+        y_pels_per_meter: info.yppm,
+        clr_used: used,
+        clr_important: used,
+    };
     Ok(Section { layout, pixel, header, masks, sets_param_error: info.size >= 108 })
 }
 

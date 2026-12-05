@@ -1,5 +1,5 @@
 //! The waitable timers (M9 Task 08, D253) and `NtSetTimer`/`NtCancelTimer`,
-//! fired on the io_uring reactor (D697).
+//! fired on the io_uring reactor (D716).
 //!
 //! The process's reactor ([`crate::io::Reactor`], thread `minwine-io`) keeps
 //! one absolute `IORING_OP_TIMEOUT` armed per clock: monotonic for relative
@@ -17,7 +17,7 @@
 //! the armed timeout covers what remains. There is no fallback: with the
 //! ring unavailable (`MINWINE_IO_URING=off`, a refused `io_uring_setup`, a
 //! missing opcode), a set fails with `STATUS_NOT_SUPPORTED` before it
-//! changes anything, and the reason is logged once (D697).
+//! changes anything, and the reason is logged once (D716).
 //!
 //! Host timers (D254): [`Runtime::set_sink_timer`] arms a sink in the same
 //! heaps, for runtime users with no NT timer object. The sinks run on the
@@ -29,9 +29,10 @@
 //! [`NtLayer::timer_deadlines`]: nt_layer::NtLayer::timer_deadlines
 
 use gateway::{Completion, InProcessGateway};
-use guest_mem::{GuestMemoryExt, GuestPtr};
+use guest_mem::{GuestMemoryExt, GuestPtr, field};
 use nt_abi::{NtReply, Output};
 use nt_layer::timers::{SetTimer, Sink, SinkKey};
+use nt_types::abi::{Plain, TimerBasicInformation};
 use nt_types::sync::UNIX_EPOCH_AS_NT;
 use nt_types::{Handle, NtStatus};
 use sys::gate::GateResult;
@@ -56,7 +57,7 @@ fn realtime_ns(t: u64) -> u64 {
     t.saturating_sub(UNIX_EPOCH_AS_NT as u64).saturating_mul(100)
 }
 
-/// One timer pass on the reactor's thread (D253, D697): fire what is due,
+/// One timer pass on the reactor's thread (D253, D716): fire what is due,
 /// then the earliest deadline per clock, in the reactor's nanoseconds.
 pub(crate) fn pass(gw: &InProcessGateway) -> Deadlines {
     let (mono, real) = (monotonic_now(), realtime_now());
@@ -85,7 +86,7 @@ impl<H: Host> Runtime<H> {
     }
 
     /// The reactor that fires the timers, started if it does not run yet;
-    /// `STATUS_NOT_SUPPORTED` without a ring (D697). Checked before a set
+    /// `STATUS_NOT_SUPPORTED` without a ring (D716). Checked before a set
     /// changes the NT layer.
     fn timer_reactor(&self) -> Result<&Reactor, NtStatus> {
         let Some(reactor) = self.io.as_ref() else {
@@ -102,7 +103,7 @@ impl<H: Host> Runtime<H> {
     }
 
     /// Log why the reactor cannot fire timers: the ring's reason once (D257,
-    /// D697), or that it has stopped.
+    /// D716), or that it has stopped.
     fn report_timer_failure(&self) {
         let Some(reactor) = self.io.as_ref() else { return };
         if let Some(why) = reactor.take_unreported_failure() {
@@ -169,14 +170,14 @@ impl<H: Host> Runtime<H> {
         }
     }
 
-    /// Arm a host timer on the process's reactor (D254, D697), for a runtime
+    /// Arm a host timer on the process's reactor (D254, D716), for a runtime
     /// user with no NT timer object: user32's window timers and winmm's
     /// timer events when they come (neither exists yet). `due` follows
     /// `NtSetTimer` (negative is relative, on the monotonic clock; else an
     /// absolute NT system time), `period` is in milliseconds (0 for one
     /// expiry). `sink` runs once per expiry on the reactor's thread, under
     /// the NT-layer lock: it posts, it does not run guest code. Without a
-    /// ring, `STATUS_NOT_SUPPORTED` and nothing armed (D697).
+    /// ring, `STATUS_NOT_SUPPORTED` and nothing armed (D716).
     pub fn set_sink_timer(&self, due: i64, period: u32, sink: Sink) -> Result<SinkKey, NtStatus> {
         let Some(gateway) = &self.in_process else { return Err(NtStatus::NOT_SUPPORTED) };
         let reactor = self.timer_reactor()?;
@@ -194,7 +195,7 @@ impl<H: Host> Runtime<H> {
     /// expiry already running finishes). Whether it was armed.
     pub fn cancel_sink_timer(&self, key: SinkKey) -> bool {
         let Some(gateway) = &self.in_process else { return false };
-        // No wake (D697): the armed timeout covers what remains, and a
+        // No wake (D716): the armed timeout covers what remains, and a
         // stale deadline is skipped.
         gateway.with_nt_layer(|nt| nt.cancel_sink_timer(key))
     }
@@ -209,9 +210,14 @@ impl<H: Host> Runtime<H> {
     /// `NtQueryTimer(TimerHandle, TimerBasicInformation, ...)` (D345): the
     /// remaining time and the signal state; the 7 padding bytes are left as
     /// they are (timer probe run r1 query-*), the return length is 16.
-    pub(crate) fn query_timer(&self, timer: Handle, buffer: GuestPtr<u8>, ret: Option<GuestPtr<u32>>) -> GateResult {
+    pub(crate) fn query_timer(
+        &self,
+        timer: Handle,
+        buffer: GuestPtr<TimerBasicInformation>,
+        ret: Option<GuestPtr<u32>>,
+    ) -> GateResult {
         let Some(gateway) = &self.in_process else { return status(NtStatus::NOT_SUPPORTED) };
-        if let Err(s) = self.probe_out(buffer.addr(), 16) {
+        if let Err(s) = self.probe_out(buffer.addr(), TimerBasicInformation::SIZE) {
             return status(s);
         }
         if let Some(r) = ret
@@ -226,11 +232,13 @@ impl<H: Host> Runtime<H> {
             None => completion(Completion::Park),
             Some(Err(s)) => status(s),
             Some(Ok(info)) => {
-                let mut b = info.remaining.to_le_bytes().to_vec();
-                b.push(u8::from(info.signalled));
-                let mut outputs = vec![Output::new(buffer.addr(), b)];
+                // The two fields only, in this order: the padding is left.
+                let mut outputs = vec![
+                    Output::of(field!(buffer, TimerBasicInformation.remaining_time), &info.remaining),
+                    Output::of(field!(buffer, TimerBasicInformation.timer_state), &u8::from(info.signalled)),
+                ];
                 if let Some(r) = ret {
-                    outputs.push(Output::u32(r, 16));
+                    outputs.push(Output::u32(r, TimerBasicInformation::SIZE as u32));
                 }
                 reply(NtReply::Out { status: NtStatus::SUCCESS, outputs }, &*self.mem)
             }
@@ -286,7 +294,7 @@ impl<H: Host> Runtime<H> {
         match r {
             None => completion(Completion::Park),
             Some(Err(s)) => status(s),
-            // No wake (D697): the armed timeout covers what remains, and a
+            // No wake (D716): the armed timeout covers what remains, and a
             // stale deadline is skipped.
             Some(Ok(signalled)) => self.state_reply(NtStatus::SUCCESS, current, signalled),
         }

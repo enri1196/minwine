@@ -476,3 +476,33 @@ fn alias_with_filename_is_a_search() {
     assert_eq!(source(false, SND_FILENAME), Source::File);
     assert_eq!(source(false, SND_ALIAS | SND_FILENAME | SND_MEMORY), Source::Memory);
 }
+
+/// An image that records the byte ranges the parser reads.
+struct Watched<'a> {
+    bytes: &'a [u8],
+    reads: core::cell::RefCell<Vec<(u64, usize)>>,
+}
+
+impl Image for Watched<'_> {
+    fn size(&self) -> u64 {
+        self.bytes.len() as u64
+    }
+    fn read(&self, at: u64, out: &mut [u8]) {
+        self.reads.borrow_mut().push((at, out.len()));
+        self.bytes.read(at, out);
+    }
+}
+
+#[test]
+fn an_image_in_place_is_read_only_at_its_headers_and_fmt_body() {
+    // A SND_MEMORY or resource image is walked in place (no copy of
+    // megabytes): the RIFF header, each chunk header up to the data's, then
+    // the fmt body's 16 bytes; the 4,000 data bytes and the skipped LIST's
+    // body never.
+    let fmt = chunk(b"fmt ", &fmt_body(WAVE_FORMAT_PCM, 2, 44100, 16));
+    let list = chunk(b"LIST", &[7u8; 30]);
+    let b = riff(&[list, fmt, chunk(b"data", &[0u8; 4000])]);
+    let img = Watched { bytes: &b, reads: core::cell::RefCell::new(Vec::new()) };
+    assert_eq!(parse_memory_in(&img), parse_memory(&b));
+    assert_eq!(img.reads.into_inner(), vec![(0, 12), (12, 8), (50, 8), (74, 8), (58, 16)]);
+}

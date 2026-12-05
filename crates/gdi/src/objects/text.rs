@@ -2,6 +2,8 @@
 //! here; the runtime realizes them on the system's fonts (`crates/text`)
 //! and hands back coverage to draw.
 
+use nt_types::abi::{LogFontA, LogFontW, Plain};
+
 use super::*;
 use crate::blit::{self, Coverage};
 
@@ -25,17 +27,31 @@ impl Gdi {
     /// CreateFontIndirectW: the LOGFONTW as given; GetObjectA's copy has
     /// the face as ASCII (other characters as `?`).
     pub fn create_font(&mut self, lf: &[u8; 92]) -> Result<Handle, Failed> {
-        let mut w = [0u8; 128];
-        w[..92].copy_from_slice(lf);
-        let mut a = [0u8; 128];
-        a[..28].copy_from_slice(&lf[..28]);
-        for i in 0..31 {
-            let c = u16::from_le_bytes([lf[28 + 2 * i], lf[29 + 2 * i]]);
-            if c == 0 {
-                break;
-            }
-            a[28 + i] = if c < 0x80 { c as u8 } else { b'?' };
+        let lw = LogFontW::read_from(lf).expect("92 bytes");
+        let mut la = LogFontA {
+            height: lw.height,
+            width: lw.width,
+            escapement: lw.escapement,
+            orientation: lw.orientation,
+            weight: lw.weight,
+            italic: lw.italic,
+            underline: lw.underline,
+            strike_out: lw.strike_out,
+            char_set: lw.char_set,
+            out_precision: lw.out_precision,
+            clip_precision: lw.clip_precision,
+            quality: lw.quality,
+            pitch_and_family: lw.pitch_and_family,
+            face_name: [0; 32],
+        };
+        for (d, &c) in la.face_name.iter_mut().zip(&lw.face_name[..31]).take_while(|(_, c)| **c != 0) {
+            *d = if c < 0x80 { c as u8 } else { b'?' };
         }
+        // Each answer is the structure, then zeros to 128 bytes.
+        let mut w = [0u8; 128];
+        lw.write_to(&mut w);
+        let mut a = [0u8; 128];
+        la.write_to(&mut a);
         self.add(Object::Font { w: Box::new(w), a: Box::new(a) })
     }
 

@@ -1,11 +1,11 @@
 //! Memory helpers, integer conversions, and error and status values.
 
+use guest_common::field;
 use nt_types::NtStatus;
-use nt_types::abi::UnicodeString;
-use nt_types::layout::teb;
+use nt_types::abi::{Teb, UnicodeString};
 use rtl::number;
 
-use crate::ptr::{self, GuestPtr, GuestSlice, read_u32, write_bytes, write_u32};
+use crate::ptr::{self, GuestPtr, GuestSlice, write_bytes, write_u32};
 use crate::strings::{set, us_units};
 
 // ------------------------------------------------------------ memory
@@ -159,15 +159,21 @@ pub extern "system" fn RtlInt64ToUnicodeString(value: u64, base: u32, s: GuestPt
 
 // ------------------------------------------------------------ errors
 
-fn teb_field(offset: usize) -> u64 {
-    ptr::teb() + offset as u64
+/// `TEB.LastErrorValue`.
+fn last_error() -> GuestPtr<u32> {
+    field!(ptr::this_teb(), Teb.last_error_value)
+}
+
+/// `TEB.LastStatusValue`.
+fn last_status() -> GuestPtr<u32> {
+    field!(ptr::this_teb(), Teb.last_status_value)
 }
 
 /// `ULONG RtlNtStatusToDosError(NTSTATUS Status)`: also records the status
 /// as the thread's last status.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlNtStatusToDosError(status: u32) -> u32 {
-    write_u32(teb_field(teb::LAST_STATUS_VALUE), status);
+    last_status().write(status);
     rtl::error::dos_error(status)
 }
 
@@ -180,13 +186,13 @@ pub extern "system" fn RtlNtStatusToDosErrorNoTeb(status: u32) -> u32 {
 /// `DWORD RtlGetLastWin32Error(void)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlGetLastWin32Error() -> u32 {
-    read_u32(teb_field(teb::LAST_ERROR_VALUE))
+    last_error().read()
 }
 
 /// `VOID RtlSetLastWin32Error(DWORD Error)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlSetLastWin32Error(error: u32) {
-    write_u32(teb_field(teb::LAST_ERROR_VALUE), error)
+    last_error().write(error)
 }
 
 /// `VOID RtlRestoreLastWin32Error(DWORD Error)`
@@ -198,7 +204,7 @@ pub extern "system" fn RtlRestoreLastWin32Error(error: u32) {
 /// `NTSTATUS RtlGetLastNtStatus(void)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlGetLastNtStatus() -> u32 {
-    read_u32(teb_field(teb::LAST_STATUS_VALUE))
+    last_status().read()
 }
 
 /// `VOID RtlSetLastWin32ErrorAndNtStatusFromNtStatus(NTSTATUS Status)`

@@ -10,6 +10,7 @@
 //! dates. Names come from the DLL; this module only formats.
 
 use crate::time::MAX_TIME64;
+use nt_types::abi::{SystemTime, TimeZoneInformation};
 
 /// `struct tm`: nine `int`s, in the header's order (its layout asserts are
 /// in [`crate::abi`]).
@@ -176,43 +177,32 @@ impl Zone {
     }
 }
 
-/// The size of `TIME_ZONE_INFORMATION`: `Bias`, `StandardName[32]`,
-/// `StandardDate`, `StandardBias`, `DaylightName[32]`, `DaylightDate`,
-/// `DaylightBias`.
-pub const TZI_LEN: usize = 172;
-/// Where the two names start in a `TIME_ZONE_INFORMATION`.
-pub const TZI_NAMES: [usize; 2] = [4, 88];
-
-fn tzi_i32(b: &[u8; TZI_LEN], o: usize) -> i64 {
-    i64::from(i32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]))
-}
-
-fn tzi_u16(b: &[u8; TZI_LEN], o: usize) -> i64 {
-    i64::from(u16::from_le_bytes([b[o], b[o + 1]]))
-}
-
 /// A `SYSTEMTIME` transition (`wMonth`, `wDayOfWeek`, `wDay` as the week,
 /// `wHour`, `wMinute`, `wSecond`) as a rule.
-fn tzi_rule(b: &[u8; TZI_LEN], o: usize) -> Rule {
+fn os_rule(t: &SystemTime) -> Rule {
     Rule {
-        month: tzi_u16(b, o + 2),
-        week: tzi_u16(b, o + 6),
-        wday: tzi_u16(b, o + 4),
-        time: tzi_u16(b, o + 8) * 3600 + tzi_u16(b, o + 10) * 60 + tzi_u16(b, o + 12),
+        month: i64::from(t.month),
+        week: i64::from(t.day),
+        wday: i64::from(t.day_of_week),
+        time: i64::from(t.hour) * 3600 + i64::from(t.minute) * 60 + i64::from(t.second),
     }
 }
 
 /// The zone a `TIME_ZONE_INFORMATION` describes: `_timezone` is the bias
 /// plus the standard bias, in seconds; daylight time exists when the
 /// daylight date has a month, and its bias is relative to standard time.
-pub fn zone_from_tzi(b: &[u8; TZI_LEN]) -> Zone {
-    let (bias, std_bias, dst_bias) = (tzi_i32(b, 0), tzi_i32(b, 84), tzi_i32(b, 168));
-    let daylight = tzi_u16(b, 152 + 2) != 0;
+pub fn zone_from_tzi(tzi: &TimeZoneInformation) -> Zone {
+    let (bias, std_bias, dst_bias) = (i64::from(tzi.bias), i64::from(tzi.standard_bias), i64::from(tzi.daylight_bias));
+    let daylight = tzi.daylight_date.month != 0;
     Zone {
         timezone: (bias + std_bias) * 60,
         dstbias: if daylight { (dst_bias - std_bias) * 60 } else { 0 },
         daylight,
-        rules: if daylight { Rules::Os { start: tzi_rule(b, 152), end: tzi_rule(b, 68) } } else { Rules::None },
+        rules: if daylight {
+            Rules::Os { start: os_rule(&tzi.daylight_date), end: os_rule(&tzi.standard_date) }
+        } else {
+            Rules::None
+        },
     }
 }
 
@@ -355,17 +345,39 @@ pub enum FtimeError {
     Full,
 }
 
-struct Writer<'a> {
-    out: &'a mut [u8],
+/// Where `strftime`'s output goes: a buffer of [`capacity`](Self::capacity) bytes,
+/// written piece by piece, in order, each piece whole and only when it
+/// fits (D688 rule 7: the CRTs stream it into the program's buffer, whose
+/// size can be up to `i32::MAX`, rather than allocate one as large).
+pub trait Output {
+    /// The bytes the output holds.
+    fn capacity(&self) -> usize;
+    /// Store `s` at byte `at`; `at + s.len()` is at most
+    /// [`capacity`](Self::capacity).
+    fn store(&mut self, at: usize, s: &[u8]);
+}
+
+impl Output for [u8] {
+    fn capacity(&self) -> usize {
+        self.len()
+    }
+
+    fn store(&mut self, at: usize, s: &[u8]) {
+        self[at..at + s.len()].copy_from_slice(s);
+    }
+}
+
+struct Writer<'a, O: Output + ?Sized> {
+    out: &'a mut O,
     n: usize,
 }
 
-impl Writer<'_> {
+impl<O: Output + ?Sized> Writer<'_, O> {
     fn put(&mut self, s: &[u8]) -> Result<(), FtimeError> {
-        if self.n + s.len() > self.out.len() {
+        if self.n + s.len() > self.out.capacity() {
             return Err(FtimeError::Full);
         }
-        self.out[self.n..self.n + s.len()].copy_from_slice(s);
+        self.out.store(self.n, s);
         self.n += s.len();
         Ok(())
     }
@@ -430,8 +442,9 @@ fn iso_week(tm: &Tm) -> (i64, i64) {
 }
 
 /// Format `tm` with the bytes of `format` (without its terminator) into
-/// `out`. Returns the length, without a terminator.
-pub fn strftime(out: &mut [u8], format: &[u8], tm: &Tm, cx: &Context) -> Result<usize, FtimeError> {
+/// `out`. Returns the length, without a terminator. On an error the pieces
+/// that fitted before it are in `out`.
+pub fn strftime<O: Output + ?Sized>(out: &mut O, format: &[u8], tm: &Tm, cx: &Context) -> Result<usize, FtimeError> {
     let mut w = Writer { out, n: 0 };
     let mut i = 0;
     while i < format.len() {
@@ -452,7 +465,13 @@ pub fn strftime(out: &mut [u8], format: &[u8], tm: &Tm, cx: &Context) -> Result<
     Ok(w.n)
 }
 
-fn conversion(w: &mut Writer, spec: u8, alt: bool, tm: &Tm, cx: &Context) -> Result<(), FtimeError> {
+fn conversion<O: Output + ?Sized>(
+    w: &mut Writer<'_, O>,
+    spec: u8,
+    alt: bool,
+    tm: &Tm,
+    cx: &Context,
+) -> Result<(), FtimeError> {
     let needs_fields = !matches!(spec, b'%' | b'n' | b't' | b'z' | b'Z');
     if needs_fields && !valid(tm) {
         return Err(FtimeError::Invalid);
@@ -639,18 +658,16 @@ mod tests {
 
     #[test]
     fn zone_from_time_zone_information() {
-        let mut b = [0u8; TZI_LEN];
-        assert_eq!(zone_from_tzi(&b), Zone::UTC);
+        let mut tzi = TimeZoneInformation::default();
+        assert_eq!(zone_from_tzi(&tzi), Zone::UTC);
         // Central European: bias -60, DST from the last Sunday of March at
         // 02:00 to the last Sunday of October at 03:00, bias -60.
-        b[0..4].copy_from_slice(&(-60i32).to_le_bytes());
-        for (o, month, hour) in [(68usize, 10u16, 3u16), (152, 3, 2)] {
-            b[o + 2..o + 4].copy_from_slice(&month.to_le_bytes());
-            b[o + 6..o + 8].copy_from_slice(&5u16.to_le_bytes());
-            b[o + 8..o + 10].copy_from_slice(&hour.to_le_bytes());
-        }
-        b[168..172].copy_from_slice(&(-60i32).to_le_bytes());
-        let z = zone_from_tzi(&b);
+        tzi.bias = -60;
+        let date = |month, hour| SystemTime { month, day: 5, hour, ..SystemTime::default() };
+        tzi.standard_date = date(10, 3);
+        tzi.daylight_date = date(3, 2);
+        tzi.daylight_bias = -60;
+        let z = zone_from_tzi(&tzi);
         assert_eq!((z.timezone, z.dstbias, z.daylight), (-3600, -3600, true));
         // 2024-03-31 01:00 UTC is 03:00 CEST; 00:59:59 UTC is 01:59:59 CET.
         assert_eq!(localtime(1_711_846_800, &z).unwrap().hour, 3);
@@ -680,8 +697,39 @@ mod tests {
     fn fmt(f: &[u8], tm: &Tm, locale: TimeLocale) -> Result<([u8; 128], usize), FtimeError> {
         let mut out = [0u8; 128];
         let cx = Context { locale, zone: &Zone::UTC, std_name: b"UTC", dst_name: b"" };
-        let n = strftime(&mut out, f, tm, &cx)?;
+        let n = strftime(&mut out[..], f, tm, &cx)?;
         Ok((out, n))
+    }
+
+    /// An output that records each piece stored and where.
+    struct Pieces {
+        len: usize,
+        got: [(usize, usize); 8],
+        n: usize,
+    }
+
+    impl Output for Pieces {
+        fn capacity(&self) -> usize {
+            self.len
+        }
+
+        fn store(&mut self, at: usize, s: &[u8]) {
+            self.got[self.n] = (at, s.len());
+            self.n += 1;
+        }
+    }
+
+    #[test]
+    fn strftime_stores_whole_pieces_in_order_until_one_does_not_fit() {
+        let t = gmtime(795_184_889).unwrap(); // 1995-03-14 12:41:29
+        let cx = Context { locale: TimeLocale::C, zone: &Zone::UTC, std_name: b"", dst_name: b"" };
+        let mut o = Pieces { len: 6, got: [(0, 0); 8], n: 0 };
+        // "1995", "-", "03": the month does not fit after 5 bytes.
+        assert_eq!(strftime(&mut o, b"%Y-%m", &t, &cx), Err(FtimeError::Full));
+        assert_eq!(&o.got[..o.n], &[(0, 4), (4, 1)]);
+        let mut o = Pieces { len: 7, got: [(0, 0); 8], n: 0 };
+        assert_eq!(strftime(&mut o, b"%y-%m", &t, &cx), Ok(5));
+        assert_eq!(&o.got[..o.n], &[(0, 2), (2, 1), (3, 2)]);
     }
 
     #[test]
@@ -722,7 +770,7 @@ mod tests {
         assert_eq!(fmt(b"%%", &bad, TimeLocale::C).unwrap().1, 1);
         let mut small = [0u8; 4];
         let cx = Context { locale: TimeLocale::C, zone: &Zone::UTC, std_name: b"", dst_name: b"" };
-        assert_eq!(strftime(&mut small, b"%Y-", &t, &cx), Err(FtimeError::Full));
+        assert_eq!(strftime(&mut small[..], b"%Y-", &t, &cx), Err(FtimeError::Full));
     }
 }
 

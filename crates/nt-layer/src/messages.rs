@@ -6,6 +6,7 @@
 //! `now`, milliseconds), no window procedure. Windows' order and rules are
 //! native run r1 of `m9_msg_probe` (`docs/m9-evidence/task23-msg-probe-r1-windows`).
 use crate::sync::ReadySource;
+use nt_types::abi::{Msg, Plain, Point};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
 /// `QS_*`: queue status bits (`GetQueueStatus`, `MsgWaitForMultipleObjects`).
@@ -72,28 +73,33 @@ pub struct Message {
     pub pointer: Option<crate::mouse::Pointer>,
 }
 impl Message {
-    pub fn bytes(&self) -> [u8; 48] {
-        let mut b = [0; 48];
-        b[..8].copy_from_slice(&self.hwnd.to_le_bytes());
-        b[8..12].copy_from_slice(&self.message.to_le_bytes());
-        b[16..24].copy_from_slice(&self.wparam.to_le_bytes());
-        b[24..32].copy_from_slice(&self.lparam.to_le_bytes());
-        b[32..36].copy_from_slice(&self.time.to_le_bytes());
-        b[36..40].copy_from_slice(&self.x.to_le_bytes());
-        b[40..44].copy_from_slice(&self.y.to_le_bytes());
+    /// The program's `MSG`: the hole at 12 and `lPrivate` zero.
+    pub fn bytes(&self) -> [u8; Msg::SIZE] {
+        let mut b = [0; Msg::SIZE];
+        Msg {
+            hwnd: self.hwnd,
+            message: self.message,
+            _pad0: 0,
+            w_param: self.wparam,
+            l_param: self.lparam,
+            time: self.time,
+            pt: Point { x: self.x, y: self.y },
+            l_private: 0,
+        }
+        .write_to(&mut b);
         b
     }
     pub fn read(mem: &dyn guest_mem::GuestMemory, p: u64) -> super::windows::Result<Self> {
-        use super::windows::{bytes, quad, word};
-        let b = bytes(mem, p, 48)?;
+        let b = super::windows::bytes(mem, p, Msg::SIZE)?;
+        let m = Msg::read_from(&b).expect("the structure's bytes");
         Ok(Self {
-            hwnd: quad(&b, 0),
-            message: word(&b, 8),
-            wparam: quad(&b, 16),
-            lparam: quad(&b, 24),
-            time: word(&b, 32),
-            x: word(&b, 36) as i32,
-            y: word(&b, 40) as i32,
+            hwnd: m.hwnd,
+            message: m.message,
+            wparam: m.w_param,
+            lparam: m.l_param,
+            time: m.time,
+            x: m.pt.x,
+            y: m.pt.y,
             ..Self::default()
         })
     }

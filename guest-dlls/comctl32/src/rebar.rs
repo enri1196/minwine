@@ -80,6 +80,11 @@ const RBBIM_HEADERSIZE: u32 = 0x800;
 const RBBIM_CHEVRONLOCATION: u32 = 0x1000;
 const RBBIM_CHEVRONSTATE: u32 = 0x2000;
 
+/// NMREBAR's `dwMask` bits (`commctrl.h`).
+const RBNM_ID: u32 = 0x1;
+const RBNM_STYLE: u32 = 0x2;
+const RBNM_LPARAM: u32 = 0x4;
+
 const RBHT_NOWHERE: u32 = 1;
 const RBHT_CAPTION: u32 = 2;
 const RBHT_CLIENT: u32 = 3;
@@ -519,15 +524,18 @@ fn insert(h: u64, b: Block, i: i64, p: u64, ansi: bool) -> u64 {
 }
 
 /// RB_DELETEBAND: RBN_DELETINGBAND, the band out (its child hidden, not
-/// destroyed), RBN_DELETEDBAND.
+/// destroyed), RBN_DELETEDBAND. NMREBAR's fields as comctl32 6.16 fills
+/// them (D711, run ctl-defects r1): RBN_DELETINGBAND with RBNM_ID |
+/// RBNM_STYLE | RBNM_LPARAM, the index, the style, the id and the lParam;
+/// RBN_DELETEDBAND with RBNM_ID, uBand 0 (the run deleted index 1) and
+/// the id, the style and the lParam zero.
 fn delete(h: u64, b: Block, i: usize) -> u64 {
     if i >= count(b) {
         return 0;
     }
     let at = bands(b).at(i);
-    // The mask is RBBIM_STYLE | RBBIM_ID | RBBIM_LPARAM, as before.
     let mut nm = NmRebar {
-        mask: RBBIM_STYLE | RBBIM_ID | RBBIM_LPARAM,
+        mask: RBNM_ID | RBNM_STYLE | RBNM_LPARAM,
         band: i as u32,
         style: style(at),
         id: field!(at, Band.id).read(),
@@ -547,8 +555,12 @@ fn delete(h: u64, b: Block, i: usize) -> u64 {
     if i < count(b) {
         ctl::free_text(field!(bands(b).at(i), Band.text).read());
     }
+    // The id of the band that goes out (minwine's choice when the parent
+    // changed the bands: the run's parent did not).
+    let id = if i < count(b) { field!(bands(b).at(i), Band.id).read() } else { 0 };
     bands(b).remove(i);
-    let mut nm = NmRebar { band: i as u32, ..NmRebar::default() };
+    // uBand 0, as the run shows for index 1 (D711 records it, not why).
+    let mut nm = NmRebar { mask: RBNM_ID, band: 0, id, ..NmRebar::default() };
     ctl::notify(h, GuestPtr::of(&mut nm).addr(), RBN_DELETEDBAND);
     set!(b, hot, 0);
     relayout(h, b);

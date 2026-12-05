@@ -261,6 +261,16 @@ static SERIAL: AtomicU64 = AtomicU64::new(1);
 const NOTE_ANIMATION: u32 = 1;
 const NOTE_FULL: u32 = 8;
 
+/// `BITMAPINFO` with two palette entries, black and white, for 1 bit (the
+/// 32-bit formats have none to read). 48 bytes, none of them padding.
+#[repr(C)]
+struct BitmapInfo2 {
+    header: abi::BitmapInfoHeader,
+    /// `RGBQUAD bmiColors[2]` as `0x00RRGGBB`.
+    colors: [u32; 2],
+}
+const _: () = assert!(size_of::<BitmapInfo2>() == 48);
+
 /// The buffer's bitmap in `format`, `w` by `h`.
 fn buffer_bitmap(target: u64, format: Format, w: i32, h: i32) -> u64 {
     let (top_down, bits) = match format {
@@ -269,13 +279,17 @@ fn buffer_bitmap(target: u64, format: Format, w: i32, h: i32) -> u64 {
         Format::TopDownDib => (true, 32),
         Format::TopDownMonoDib => (true, 1),
     };
-    // BITMAPINFOHEADER and two palette entries (black, white) for 1 bit.
-    let mut info = [0u32; 12];
-    info[0] = 40;
-    info[1] = w as u32;
-    info[2] = if top_down { (-h) as u32 } else { h as u32 };
-    info[3] = 1 | (u32::from(bits) << 16);
-    info[11] = 0x00FF_FFFF;
+    let mut info = BitmapInfo2 {
+        header: abi::BitmapInfoHeader {
+            size: size_of::<abi::BitmapInfoHeader>() as u32,
+            width: w,
+            height: if top_down { -h } else { h },
+            planes: 1,
+            bit_count: bits,
+            ..Default::default()
+        },
+        colors: [0, 0x00FF_FFFF],
+    };
     let mut out = 0u64;
     im::CreateDIBSection(target, ptr::addr_of(&mut info), 0, ptr::addr_of(&mut out), 0, 0)
 }

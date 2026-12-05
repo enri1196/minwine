@@ -1,7 +1,9 @@
 //! What a process's compiled context selects (D314): the version answer
 //! and the ANSI code page.
 
-use crate::blob::{Blob, COMPAT_SIZE};
+use nt_types::abi::Guid;
+
+use crate::blob::Blob;
 use crate::schema;
 
 /// `supportedOS` for Windows 10 and 11.
@@ -22,7 +24,9 @@ pub enum Os {
 
 fn has(blob: &Blob<'_>, guid: &str) -> bool {
     let Some(g) = schema::parse_guid(guid) else { return false };
-    blob.compat().as_chunks::<COMPAT_SIZE>().0.iter().any(|e| e[..16] == g && e[16] == 1)
+    // `supportedOS` elements (type 1); the process's blob is ours, whose
+    // types are only 1 and 3.
+    blob.compat_elements().any(|e| e.id == Guid::from_bytes(g) && e.kind == 1)
 }
 
 pub fn os(blob: Option<&Blob<'_>>) -> Os {

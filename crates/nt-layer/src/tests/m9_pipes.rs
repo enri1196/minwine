@@ -6,6 +6,7 @@
 
 use std::sync::Mutex as StdMutex;
 
+use nt_types::abi::{FilePipeInformation, FilePipePeekBuffer, Plain};
 use nt_types::file::{info_class as ic, pipe};
 
 use super::*;
@@ -102,13 +103,19 @@ impl T {
         (r, w)
     }
 
+    /// The first `n` `ULONG`s at `BUF`.
     pub(super) fn words(&self, n: usize) -> Vec<u32> {
-        (0..n).map(|i| self.m.read_u32(BUF + 4 * i as u64).unwrap()).collect()
+        (0..n).map(|i| self.m.read_pod(GuestPtr::<u32>::new(BUF).add(i)).unwrap()).collect()
+    }
+
+    /// The `FILE_PIPE_PEEK_BUFFER` at `PEEK`.
+    pub(super) fn peeked(&self) -> FilePipePeekBuffer {
+        self.m.read_pod(GuestPtr::new(PEEK)).unwrap()
     }
 
     pub(super) fn set_pipe(&mut self, h: Handle, read_mode: u32, completion: u32, len: u64) -> NtStatus {
-        self.m.write_u32(BUF + 0x9000, read_mode).unwrap();
-        self.m.write_u32(BUF + 0x9004, completion).unwrap();
+        let info = FilePipeInformation { read_mode, completion_mode: completion };
+        self.m.write_pod(GuestPtr::new(BUF + 0x9000), &info).unwrap();
         self.call(RawCall::new(
             Sysno::NtSetInformationFile,
             &[h.0, IOSB, BUF + 0x9000, len, ic::FILE_PIPE_INFORMATION as u64],
@@ -134,11 +141,11 @@ impl T {
 
     pub(super) fn mark_iosb(&self) {
         self.m.write_u32(IOSB, 0x1234).unwrap();
-        self.m.write_u64(IOSB + 8, 0x5678).unwrap();
+        self.m.write_pod(information(IOSB), &0x5678).unwrap();
     }
 
     fn iosb_untouched(&self) -> bool {
-        self.m.read_u32(IOSB).unwrap() == 0x1234 && self.m.read_u64(IOSB + 8).unwrap() == 0x5678
+        self.m.read_u32(IOSB).unwrap() == 0x1234 && self.m.read_pod(information(IOSB)).unwrap() == 0x5678
     }
 }
 
@@ -217,9 +224,10 @@ fn the_wrong_direction_and_the_wrong_object_are_refused() {
     // A pipe end is no section backing, and has no byte ranges.
     let c = RawCall::new(Sysno::NtCreateSection, &[OUT, 0xF001F, 0, 0, 4, 0x0800_0000, r.0]);
     assert_eq!(t.call(c), NtStatus::INVALID_FILE_FOR_SECTION);
-    t.m.write_u64(BUF + 0x9100, 0).unwrap();
-    t.m.write_u64(BUF + 0x9108, 1).unwrap();
-    let c = RawCall::new(Sysno::NtLockFile, &[r.0, 0, 0, 0, IOSB, BUF + 0x9100, BUF + 0x9108, 0, 1, 1]);
+    let range = field!(buf(), Buf.info).cast::<LockRange>();
+    t.m.write_pod(range, &LockRange { offset: 0, length: 1 }).unwrap();
+    let (o, l) = (field!(range, LockRange.offset).addr(), field!(range, LockRange.length).addr());
+    let c = RawCall::new(Sysno::NtLockFile, &[r.0, 0, 0, 0, IOSB, o, l, 0, 1, 1]);
     assert_eq!(t.call(c), NtStatus::INVALID_DEVICE_REQUEST);
 }
 
@@ -474,20 +482,21 @@ fn peek_copies_without_consuming() {
     let (r, w) = t.anon(Create::default());
     assert_eq!(t.peek(r, 15), NtStatus::INVALID_PARAMETER, "observed, D283");
     assert_eq!(t.peek(r, 32), NtStatus::SUCCESS);
-    assert_eq!((t.info(), t.m.read_u32(PEEK + 4).unwrap()), (16, 0), "empty");
+    assert_eq!((t.info(), t.peeked().read_data_available), (16, 0), "empty");
     assert_eq!(t.write(w, b"hello", None), NtStatus::SUCCESS);
     assert_eq!(t.peek(r, 32), NtStatus::SUCCESS);
     assert_eq!(t.info(), 21);
-    let header: Vec<u32> = (0..4).map(|i| t.m.read_u32(PEEK + 4 * i).unwrap()).collect();
+    let p = t.peeked();
+    let header = [p.named_pipe_state, p.read_data_available, p.number_of_messages, p.message_length];
     assert_eq!(header, [pipe::CONNECTED_STATE, 5, 0, 0]);
-    assert_eq!(t.m.read_vec(PEEK + 16, 5).unwrap(), b"hello");
+    assert_eq!(t.m.read_vec(PEEK + FilePipePeekBuffer::SIZE as u64, 5).unwrap(), b"hello");
     // The header alone with data queued (observed): overflow, 16 bytes.
     assert_eq!(t.peek(r, 16), NtStatus::BUFFER_OVERFLOW);
     assert_eq!(t.info(), 16);
     // Less room than data: the room filled, STATUS_BUFFER_OVERFLOW.
     assert_eq!(t.peek(r, 19), NtStatus::BUFFER_OVERFLOW);
     assert_eq!(t.info(), 19);
-    assert_eq!(t.m.read_vec(PEEK + 16, 3).unwrap(), b"hel");
+    assert_eq!(t.m.read_vec(PEEK + FilePipePeekBuffer::SIZE as u64, 3).unwrap(), b"hel");
     // Nothing was consumed.
     assert_eq!(t.read(r, 100, None), (NtStatus::SUCCESS, b"hello".to_vec()));
     // An event, an APC, another control code.

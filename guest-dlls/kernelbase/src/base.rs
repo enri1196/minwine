@@ -3,12 +3,12 @@
 //! the ANSI <-> UTF-16 conversions of the `*A` functions.
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, read_u64, write_u16};
-use nt_types::abi::SecurityAttributes;
-use nt_types::layout::{peb, process_parameters as pp};
+use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, write_u16};
+use nt_types::abi::{RtlUserProcessParameters, SecurityAttributes};
 use nt_types::{Handle, NtStatus};
 
-use crate::imports::{self, HeapBlock};
+use crate::imports::{self, HeapBlock, ProcessHeap};
+use alloc::vec::Vec;
 
 /// Win32 error codes (`winerror.h`).
 pub mod err {
@@ -46,6 +46,15 @@ pub const FALSE: u32 = 0;
 /// `INVALID_HANDLE_VALUE`.
 pub const INVALID_HANDLE_VALUE: u64 = u64::MAX;
 
+/// `n` zeros in a `Vec` on the process heap: kernelbase's own scratch
+/// (D688 rule 7), `None` when the heap is out of memory.
+pub fn zeros<T: Copy + Default>(n: usize) -> Option<Vec<T, ProcessHeap>> {
+    let mut v = Vec::new_in(ProcessHeap::new());
+    v.try_reserve_exact(n).ok()?;
+    v.resize(n, T::default());
+    Some(v)
+}
+
 pub fn set_error(e: u32) {
     ptr::set_last_error(e)
 }
@@ -74,24 +83,9 @@ pub fn fail(e: u32) -> u32 {
     FALSE
 }
 
-pub fn peb_addr() -> u64 {
-    read_u64(ptr::teb() + nt_types::layout::teb::PEB as u64)
-}
-
-pub fn params() -> u64 {
-    read_u64(peb_addr() + peb::PROCESS_PARAMETERS as u64)
-}
-
-/// The process parameters' `UNICODE_STRING` at `offset` (a
-/// `process_parameters` constant).
-pub fn param_string(offset: usize) -> GuestPtr<UnicodeString> {
-    GuestPtr::new(params() + offset as u64)
-}
-
-/// The process parameters' member at `offset` (a `process_parameters`
-/// constant), a `T`.
-pub fn param<T>(offset: usize) -> GuestPtr<T> {
-    GuestPtr::new(params() + offset as u64)
+/// The process's `RTL_USER_PROCESS_PARAMETERS`.
+pub fn params() -> GuestPtr<RtlUserProcessParameters> {
+    ptr::process_parameters()
 }
 
 pub use guest_common::heap::process_heap;
@@ -212,7 +206,7 @@ impl Wide {
 /// with a NUL, if it fits in `size` bytes. Returns the bytes written
 /// without the NUL, or the size needed with it.
 pub fn to_ansi(src: u64, n: usize, dst: u64, size: usize) -> usize {
-    let units = || (0..n as u64).map(|i| read_u16(src + 2 * i));
+    let units = || GuestSlice::new(GuestPtr::<u16>::new(src), n).iter();
     let len = crate::ansi::encode_len(units());
     if len + 1 > size {
         return len + 1;
@@ -222,19 +216,19 @@ pub fn to_ansi(src: u64, n: usize, dst: u64, size: usize) -> usize {
         ptr::write_u8(at, b);
         at += 1;
     });
-    ptr::write_u8(dst + len as u64, 0);
+    GuestPtr::<u8>::new(dst).add(len).write(0);
     len
 }
 
 /// The `std` and `dir` fields of the process parameters.
-pub fn std_handle_slot(which: u32) -> Option<u64> {
-    let off = match which {
-        0xFFFF_FFF6 => pp::STANDARD_INPUT,
-        0xFFFF_FFF5 => pp::STANDARD_OUTPUT,
-        0xFFFF_FFF4 => pp::STANDARD_ERROR,
-        _ => return None,
-    };
-    Some(params() + off as u64)
+pub fn std_handle_slot(which: u32) -> Option<GuestPtr<u64>> {
+    let p = params();
+    match which {
+        0xFFFF_FFF6 => Some(field!(p, RtlUserProcessParameters.standard_input)),
+        0xFFFF_FFF5 => Some(field!(p, RtlUserProcessParameters.standard_output)),
+        0xFFFF_FFF4 => Some(field!(p, RtlUserProcessParameters.standard_error)),
+        _ => None,
+    }
 }
 
 /// The Win32 "string length" result convention: the units copied without
@@ -244,6 +238,6 @@ pub fn copy_wide(src: u64, n: usize, dst: u64, size: usize) -> usize {
         return n + 1;
     }
     ptr::copy(dst, src, 2 * n as u64);
-    write_u16(dst + 2 * n as u64, 0);
+    GuestPtr::<u16>::new(dst).add(n).write(0);
     n
 }

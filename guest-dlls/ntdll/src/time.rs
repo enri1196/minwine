@@ -2,11 +2,11 @@
 //! counter and the tick count. Local time is UTC: the time zone is never
 //! the host's.
 
-use nt_types::abi::TimeFields;
-use nt_types::layout::{KUSER_SHARED_DATA, kuser_shared_data as kusd};
+use guest_common::field;
+use nt_types::abi::{KSystemTime, KuserSharedData, MinwineQpc, TimeFields};
 use rtl::time;
 
-use crate::ptr::{GuestPtr, addr_of, read_u32, read_u64, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, addr_of, read_u64, write_u32, write_u64};
 use crate::stubs;
 
 /// `VOID RtlTimeToTimeFields(PLARGE_INTEGER Time, PTIME_FIELDS TimeFields)`:
@@ -84,17 +84,18 @@ pub extern "system" fn RtlSecondsSince1980ToTime(secs: u32, t: u64) {
 /// sequence changed during the read.
 #[inline]
 fn tsc_counter() -> Option<u64> {
-    let at = KUSER_SHARED_DATA + kusd::MINWINE_QPC as u64;
+    let q = ptr::minwine_qpc();
+    let sequence_at = field!(q, MinwineQpc.sequence).addr();
     loop {
-        let sequence = crate::ptr::read_u32_volatile(at + kusd::MINWINE_QPC_SEQUENCE as u64);
+        let sequence = ptr::read_u32_volatile(sequence_at);
         if sequence == 0 {
             return None;
         }
-        let scale = crate::ptr::read_u64_atomic(at + kusd::MINWINE_QPC_SCALE as u64);
-        let offset = crate::ptr::read_u64_atomic(at + kusd::MINWINE_QPC_OFFSET as u64) as i64;
-        let tsc = crate::ptr::rdtsc_ordered();
-        if crate::ptr::read_u32_volatile(at + kusd::MINWINE_QPC_SEQUENCE as u64) == sequence {
-            return Some(kusd::qpc_from_tsc(tsc, scale, offset));
+        let scale = ptr::read_u64_atomic(field!(q, MinwineQpc.scale).addr());
+        let offset = ptr::read_u64_atomic(field!(q, MinwineQpc.offset).addr()) as i64;
+        let tsc = ptr::rdtsc_ordered();
+        if ptr::read_u32_volatile(sequence_at) == sequence {
+            return Some(MinwineQpc::counter(tsc, scale, offset));
         }
     }
 }
@@ -126,18 +127,17 @@ pub extern "system" fn RtlQueryPerformanceCounter(counter: u64) -> u8 {
 /// `BOOLEAN RtlQueryPerformanceFrequency(PLARGE_INTEGER PerformanceFrequency)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlQueryPerformanceFrequency(frequency: u64) -> u8 {
-    write_u64(frequency, read_u64(KUSER_SHARED_DATA + kusd::QPC_FREQUENCY as u64));
+    write_u64(frequency, field!(ptr::kuser_shared_data(), KuserSharedData.qpc_frequency).read());
     1
 }
 
-/// A `KSYSTEM_TIME` of `KUSER_SHARED_DATA`, read as Windows does: until
-/// `High1Time` and `High2Time` agree.
-pub(crate) fn ksystem_time(off: usize) -> u64 {
-    let at = KUSER_SHARED_DATA + off as u64;
+/// A `KSYSTEM_TIME` of `KUSER_SHARED_DATA`, read as Windows does:
+/// `High1Time`, `LowPart`, `High2Time`, until the two highs agree.
+pub(crate) fn ksystem_time(t: GuestPtr<KSystemTime>) -> u64 {
     loop {
-        let high1 = crate::ptr::read_u32_volatile(at + kusd::KSYSTEM_TIME_HIGH1 as u64);
-        let low = crate::ptr::read_u32_volatile(at + kusd::KSYSTEM_TIME_LOW as u64);
-        let high2 = crate::ptr::read_u32_volatile(at + kusd::KSYSTEM_TIME_HIGH2 as u64);
+        let high1 = ptr::read_u32_volatile(field!(t, KSystemTime.high1_time).addr());
+        let low = ptr::read_u32_volatile(field!(t, KSystemTime.low_part).addr());
+        let high2 = ptr::read_u32_volatile(field!(t, KSystemTime.high2_time).addr());
         if high1 == high2 {
             return (high1 as u64) << 32 | low as u64;
         }
@@ -148,8 +148,9 @@ pub(crate) fn ksystem_time(off: usize) -> u64 {
 /// `TickCount * TickCountMultiplier >> 24`.
 #[unsafe(no_mangle)]
 pub extern "system" fn NtGetTickCount() -> u32 {
-    let ticks = ksystem_time(kusd::TICK_COUNT);
-    let mul = read_u32(KUSER_SHARED_DATA + kusd::TICK_COUNT_MULTIPLIER as u64) as u128;
+    let kusd = ptr::kuser_shared_data();
+    let ticks = ksystem_time(field!(kusd, KuserSharedData.tick_count));
+    let mul = field!(kusd, KuserSharedData.tick_count_multiplier).read() as u128;
     ((ticks as u128 * mul) >> 24) as u32
 }
 

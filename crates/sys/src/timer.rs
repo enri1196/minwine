@@ -1,7 +1,7 @@
 //! The host clocks of the waitable timers (M9 Task 08, D253).
 //!
 //! [`monotonic_ns`] and [`realtime_ns`] are the clocks the reactor's absolute
-//! io_uring timeouts use (D697): `CLOCK_MONOTONIC` for relative due times and
+//! io_uring timeouts use (D716): `CLOCK_MONOTONIC` for relative due times and
 //! periods, `CLOCK_REALTIME` for absolute due times.
 
 use rustix::time::{ClockId, Timespec};

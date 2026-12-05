@@ -1,53 +1,12 @@
-//! X3DAudio's structures (Microsoft's `x3daudio.h`, packed to one byte as
-//! F3DAudio's `F3DAudio.h` is) and the bounds the runtime checks before
-//! F3DAudio computes (D560 item 6).
+//! X3DAudio's handle and the bounds the runtime checks before F3DAudio
+//! computes (D560 item 6). The structures (Microsoft's `x3daudio.h`, packed
+//! to one byte as F3DAudio's `F3DAudio.h` is) are `nt_types::abi`'s
+//! `X3dAudioListener`, `X3dAudioEmitter`, `X3dAudioDspSettings` and their
+//! parts (D688 rule 5).
 
 /// `X3DAUDIO_HANDLE_BYTESIZE`: speaker mask, channel count, LFE index,
 /// speed of sound, the speed's bits minus one (r1 `x3d-init-*`).
 pub const HANDLE_SIZE: usize = 20;
-
-/// `X3DAUDIO_VECTOR`.
-pub const VECTOR_SIZE: usize = 12;
-
-/// `X3DAUDIO_CONE`: eight floats.
-pub const CONE_SIZE: usize = 32;
-
-/// `X3DAUDIO_DISTANCE_CURVE`: points pointer, PointCount.
-pub mod curve {
-    pub const SIZE: usize = 12;
-    pub const POINTS: usize = 0;
-    pub const COUNT: usize = 8;
-    /// `X3DAUDIO_DISTANCE_CURVE_POINT`: Distance, DSPSetting.
-    pub const POINT_SIZE: usize = 8;
-}
-
-/// `X3DAUDIO_LISTENER`.
-pub mod listener {
-    pub const SIZE: usize = 56;
-    pub const CONE: usize = 48;
-}
-
-/// `X3DAUDIO_EMITTER`.
-pub mod emitter {
-    pub const SIZE: usize = 128;
-    pub const CONE: usize = 0;
-    pub const CHANNEL_COUNT: usize = 64;
-    pub const AZIMUTHS: usize = 72;
-    /// pVolumeCurve, pLFECurve, pLPFDirectCurve, pLPFReverbCurve,
-    /// pReverbCurve.
-    pub const CURVES: [usize; 5] = [80, 88, 96, 104, 112];
-}
-
-/// `X3DAUDIO_DSP_SETTINGS`.
-pub mod dsp {
-    pub const SIZE: usize = 56;
-    pub const MATRIX: usize = 0;
-    pub const DELAYS: usize = 8;
-    pub const SRC_CHANNELS: usize = 16;
-    pub const DST_CHANNELS: usize = 20;
-    /// LPFDirectCoefficient to ListenerVelocityComponent: eight floats.
-    pub const OUTPUTS: usize = 24;
-}
 
 pub const X3DAUDIO_CALCULATE_MATRIX: u32 = 0x1;
 pub const X3DAUDIO_CALCULATE_DELAY: u32 = 0x2;

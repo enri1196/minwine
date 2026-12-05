@@ -362,54 +362,66 @@ fn get64(b: &[u8], at: usize) -> u64 {
     u64::from_le_bytes(b[at..at + 8].try_into().unwrap())
 }
 
+fn frame_bytes(f: &ExceptionFrame) -> [u8; 0x5C0] {
+    let mut b = [0xAAu8; 0x5C0];
+    f.write_to(&mut b);
+    b
+}
+
 #[test]
 fn the_frame_has_windows_layout() {
     let mut g = regs();
-    g[reg::EFL] = 0x246 | cx::EFLAGS_TF as u64;
+    g[reg::EFL] = 0x246 | Context::EFLAGS_TF as u64;
     let e = Exception { code: 0x8000_0004, address: RIP, params: [7, 9, 0], nparams: 2, clear_tf: true };
-    let mut fx = [0u8; xsa::SIZE];
+    let mut fx = [0u8; FXSAVE_SIZE];
     for (i, b) in fx.iter_mut().enumerate() {
         *b = i as u8;
     }
-    let f = build_frame(&e, &g, Some(&fx));
-    assert_eq!(f.len(), 0x5C0);
+    let f = frame_bytes(&build_frame(&e, &g, Some(&fx)));
 
-    let c = &f[..cx::SIZE];
-    assert_eq!(get32(c, cx::CONTEXT_FLAGS), 0x10_001F);
-    assert_eq!(get16(c, cx::SEG_CS), 0x33);
-    assert_eq!(get16(c, cx::SEG_SS), 0x2B);
-    assert_eq!(get32(c, cx::EFLAGS), 0x246);
-    assert_eq!(get64(c, cx::RAX), 0x1000 + reg::RAX as u64);
-    assert_eq!(get64(c, cx::RCX), 0x1000 + reg::RCX as u64);
-    assert_eq!(get64(c, cx::RSP), 0x20_0000);
-    assert_eq!(get64(c, cx::RDI), 0x1000 + reg::RDI as u64);
-    assert_eq!(get64(c, cx::R8), 0x1000 + reg::R8 as u64);
-    assert_eq!(get64(c, cx::R15), 0x1000 + reg::R15 as u64);
-    assert_eq!(get64(c, cx::RIP), RIP);
-    assert_eq!(get32(c, cx::MX_CSR), get32(&fx, xsa::MX_CSR));
-    assert_eq!(&c[cx::FLT_SAVE..cx::FLT_SAVE + FLT_SAVE_USED], &fx[..FLT_SAVE_USED]);
-    // The FXSAVE image's software area stays out of the guest's view.
-    assert!(c[cx::FLT_SAVE + FLT_SAVE_USED..cx::FLT_SAVE + xsa::SIZE].iter().all(|&b| b == 0));
-    assert!(c[cx::DR0..cx::RAX].iter().all(|&b| b == 0));
+    // The CONTEXT at 0, at winnt.h's offsets.
+    assert_eq!(get32(&f, 0x30), 0x10_001F);
+    assert_eq!(get16(&f, 0x38), 0x33);
+    assert_eq!(get16(&f, 0x42), 0x2B);
+    assert_eq!(get32(&f, 0x44), 0x246);
+    assert_eq!(get64(&f, 0x78), 0x1000 + reg::RAX as u64);
+    assert_eq!(get64(&f, 0x80), 0x1000 + reg::RCX as u64);
+    assert_eq!(get64(&f, 0x98), 0x20_0000);
+    assert_eq!(get64(&f, 0xB0), 0x1000 + reg::RDI as u64);
+    assert_eq!(get64(&f, 0xB8), 0x1000 + reg::R8 as u64);
+    assert_eq!(get64(&f, 0xF0), 0x1000 + reg::R15 as u64);
+    assert_eq!(get64(&f, 0xF8), RIP);
+    assert_eq!(get32(&f, 0x34), get32(&fx, 0x18));
+    // FltSave at 0x100: the FXSAVE image up to the XMM registers' end
+    // (0x1A0); its software area stays out of the guest's view.
+    assert_eq!(&f[0x100..0x100 + 0x1A0], &fx[..0x1A0]);
+    assert!(f[0x100 + 0x1A0..0x300].iter().all(|&b| b == 0));
+    assert!(f[0x48..0x78].iter().all(|&b| b == 0), "no debug registers");
+    assert!(f[0x4D0..0x4F0].iter().all(|&b| b == 0), "room for a CONTEXT_EX");
 
-    let r = &f[0x4F0..0x4F0 + er::SIZE];
-    assert_eq!(get32(r, er::CODE), 0x8000_0004);
-    assert_eq!(get32(r, er::FLAGS), 0);
-    assert_eq!(get64(r, er::RECORD), 0);
-    assert_eq!(get64(r, er::ADDRESS), RIP);
-    assert_eq!(get32(r, er::NUMBER_PARAMETERS), 2);
-    assert_eq!((get64(r, er::INFORMATION), get64(r, er::INFORMATION + 8)), (7, 9));
+    // The EXCEPTION_RECORD at 0x4F0.
+    let r = &f[0x4F0..0x4F0 + 0x98];
+    assert_eq!(get32(r, 0), 0x8000_0004);
+    assert_eq!(get32(r, 4), 0);
+    assert_eq!(get64(r, 8), 0);
+    assert_eq!(get64(r, 0x10), RIP);
+    assert_eq!(get64(r, 0x18), 2, "NumberParameters and the hole after it");
+    assert_eq!((get64(r, 0x20), get64(r, 0x28), get64(r, 0x30)), (7, 9, 0));
+    assert!(f[0x588..0x590].iter().all(|&b| b == 0));
 
-    let m = &f[0x590..0x590 + mf::SIZE];
+    // The machine frame at 0x590, then 8 bytes of padding.
+    let m = &f[0x590..0x590 + 0x28];
     assert_eq!(
         [get64(m, 0), get64(m, 8), get64(m, 16), get64(m, 24), get64(m, 32)],
         [RIP, 0x33, 0x246, 0x20_0000, 0x2B]
     );
+    assert_eq!(get64(&f, 0x5B8), 0);
 
     // Without an FXSAVE image, the defaults.
-    let f = build_frame(&e, &g, None);
-    assert_eq!(get32(&f, cx::MX_CSR), 0x1F80);
-    assert_eq!(get16(&f, cx::FLT_SAVE + xsa::CONTROL_WORD), 0x27F);
+    let f = frame_bytes(&build_frame(&e, &g, None));
+    assert_eq!(get32(&f, 0x34), 0x1F80);
+    assert_eq!(get16(&f, 0x100), 0x27F);
+    assert_eq!(get32(&f, 0x100 + 0x18), 0x1F80);
 }
 
 #[test]

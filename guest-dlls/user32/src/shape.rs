@@ -3,7 +3,7 @@
 //! SetWindowRgn's WM_WINDOWPOSCHANGING and WM_WINDOWPOSCHANGED.
 
 use crate::{call, call_e, ptr};
-use nt_types::window::{self as op, shape as sel};
+use nt_types::window::{self as op, LayeredAttributes, shape as sel};
 
 const SWP_NOSIZE: u32 = 0x1;
 const SWP_NOMOVE: u32 = 0x2;
@@ -31,18 +31,18 @@ pub extern "system" fn SetLayeredWindowAttributes(hwnd: u64, key: u32, alpha: u8
 /// out pointer may be NULL.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetLayeredWindowAttributes(hwnd: u64, key: u64, alpha: u64, flags: u64) -> u32 {
-    let mut out = [0u32; 3];
+    let mut out = LayeredAttributes::default();
     if shape(sel::LAYERED_GET, &[hwnd, ptr::addr_of(&mut out)]) == 0 {
         return 0;
     }
     if key != 0 {
-        ptr::write_u32(key, out[0]);
+        ptr::write_u32(key, out.key);
     }
     if alpha != 0 {
-        ptr::write_u8(alpha, out[1] as u8);
+        ptr::write_u8(alpha, out.alpha as u8);
     }
     if flags != 0 {
-        ptr::write_u32(flags, out[2]);
+        ptr::write_u32(flags, out.flags);
     }
     1
 }

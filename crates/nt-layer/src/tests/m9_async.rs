@@ -105,7 +105,7 @@ impl T {
     }
 
     fn iosb_at(&self, at: u64) -> (NtStatus, u64) {
-        (NtStatus(self.m.read_u32(at).unwrap()), self.m.read_u64(at + 8).unwrap())
+        (NtStatus(self.m.read_u32(at).unwrap()), self.m.read_pod(information(at)).unwrap())
     }
 
     fn take_job(fake: &Fake) -> AsyncJob {
@@ -403,8 +403,9 @@ fn a_request_survives_its_thread_and_shutdown_suppresses_publication() {
 impl T {
     /// A wait on `h` that must not block: `STATUS_SUCCESS` or `STATUS_TIMEOUT`.
     fn poll_handle(&mut self, h: Handle) -> NtStatus {
-        self.m.write_u64(BUF + 0xA000, 0).unwrap();
-        self.call(RawCall::new(Sysno::NtWaitForSingleObject, &[h.0, 0, BUF + 0xA000]))
+        let timeout = field!(buf(), Buf.slot_a).cast::<i64>();
+        self.m.write_pod(timeout, &0).unwrap();
+        self.call(RawCall::new(Sysno::NtWaitForSingleObject, &[h.0, 0, timeout.addr()]))
     }
 
     fn cancel_mine(&mut self, ctx: &CallCtx, h: Handle) -> NtStatus {

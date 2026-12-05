@@ -2,6 +2,10 @@
 //! `timeGetSystemTime` and `mmsystemGetVersion` (D502 items 3 and 4,
 //! D505 item 6).
 
+use core::mem::size_of;
+
+use nt_types::abi::{MmTime, TimeCaps};
+
 use crate::code::{MMSYSERR_NOERROR, TIMERR_NOCANDO, TIMERR_NOERROR, TIMERR_STRUCT};
 
 /// Interrupt time counts 100 ns units (D53).
@@ -12,11 +16,11 @@ pub const PERIOD_MIN: u32 = 1;
 /// `TIMECAPS.wPeriodMax`: the largest period and delay, in ms.
 pub const PERIOD_MAX: u32 = 1_000_000;
 
-/// `sizeof(TIMECAPS)`: two `UINT`s.
-pub const TIMECAPS_SIZE: u32 = 8;
-/// `sizeof(MMTIME)`: a `UINT` and an 8-byte union (`mmsyscom.h` packs it
-/// to 1).
-pub const MMTIME_SIZE: u32 = 12;
+/// `sizeof(TIMECAPS)`: two `UINT`s ([`TimeCaps`]).
+pub const TIMECAPS_SIZE: u32 = size_of::<TimeCaps>() as u32;
+/// `sizeof(MMTIME)`: a `UINT` and an 8-byte union, packed to 1
+/// ([`MmTime`], 12); `timeGetSystemTime` and `waveOutGetPosition` check it.
+pub const MMTIME_SIZE: u32 = size_of::<MmTime>() as u32;
 /// `MMTIME.wType` for milliseconds.
 pub const TIME_MS: u32 = 1;
 

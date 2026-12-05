@@ -10,11 +10,13 @@
 use core::mem::{offset_of, size_of};
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u16, read_u32, read_u64, write_u16};
+use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, write_u16};
 use nt_types::NtStatus;
-use nt_types::abi::{FileTime, Win32FindDataW, Win32FindStreamData};
+use nt_types::abi::{
+    FileBothDirInformation, FileDirectoryInformation, FileFullDirInformation, FileStreamInformation, FileTime,
+    Win32FindDataW, Win32FindStreamData,
+};
 use nt_types::file::{access as acc, info_class as ic, options as opt, share};
-use nt_types::layout::{file_directory_information as fdi, file_stream_information as fst};
 
 use crate::base::{
     self, BuffPtr, FALSE, INVALID_HANDLE_VALUE, IoStatusBlock, NtPath, TRUE, UnicodeString, Wide, err, fail,
@@ -73,19 +75,26 @@ fn translate(p: &[u16], out: &mut [u16]) -> usize {
 /// field, as the bytes after the name's NUL are left as they are.
 fn fill(data: u64, entry: u64, class: u32) {
     let d = GuestPtr::<Win32FindDataW>::new(data);
-    let name_at = if class == ic::FILE_BOTH_DIRECTORY_INFORMATION { fdi::NAME_BOTH } else { fdi::NAME_FULL };
-    field!(d, Win32FindDataW.file_attributes).write(read_u32(entry + fdi::FILE_ATTRIBUTES as u64));
-    let time = |at: usize| FileTime::from_ticks(read_u64(entry + at as u64));
-    field!(d, Win32FindDataW.creation_time).write(time(fdi::CREATION_TIME));
-    field!(d, Win32FindDataW.last_access_time).write(time(fdi::LAST_ACCESS_TIME));
-    field!(d, Win32FindDataW.last_write_time).write(time(fdi::LAST_WRITE_TIME));
-    let eof = read_u64(entry + fdi::END_OF_FILE as u64);
+    // Both classes start with `FILE_DIRECTORY_INFORMATION`'s fields; the
+    // name follows the class's fixed part.
+    let e = GuestPtr::<FileDirectoryInformation>::new(entry);
+    let name_at = if class == ic::FILE_BOTH_DIRECTORY_INFORMATION {
+        size_of::<FileBothDirInformation>()
+    } else {
+        size_of::<FileFullDirInformation>()
+    };
+    field!(d, Win32FindDataW.file_attributes).write(field!(e, FileDirectoryInformation.file_attributes).read());
+    let time = |t: GuestPtr<i64>| FileTime::from_ticks(t.read() as u64);
+    field!(d, Win32FindDataW.creation_time).write(time(field!(e, FileDirectoryInformation.creation_time)));
+    field!(d, Win32FindDataW.last_access_time).write(time(field!(e, FileDirectoryInformation.last_access_time)));
+    field!(d, Win32FindDataW.last_write_time).write(time(field!(e, FileDirectoryInformation.last_write_time)));
+    let eof = field!(e, FileDirectoryInformation.end_of_file).read() as u64;
     field!(d, Win32FindDataW.file_size_high).write((eof >> 32) as u32);
     field!(d, Win32FindDataW.file_size_low).write(eof as u32);
     field!(d, Win32FindDataW.reserved0).write(0);
     field!(d, Win32FindDataW.reserved1).write(0);
     let name = GuestSlice::from(field!(d, Win32FindDataW.file_name));
-    let n = (read_u32(entry + fdi::FILE_NAME_LENGTH as u64) as usize / 2).min(name.len() - 1);
+    let n = (field!(e, FileDirectoryInformation.file_name_length).read() as usize / 2).min(name.len() - 1);
     ptr::copy(name.ptr().addr(), entry + name_at as u64, 2 * n as u64);
     name.set(n, 0);
     // No 8.3 names (cAlternateFileName is empty).
@@ -125,7 +134,8 @@ fn next(state: GuestPtr<FindState>, data: u64) -> Result<(), u32> {
     let buf = field!(state, FindState.buffer).read();
     let at = buf + next.read();
     fill(data, at, field!(state, FindState.class).read() as u32);
-    let step = read_u32(at + fdi::NEXT_ENTRY_OFFSET as u64) as u64;
+    let step = field!(GuestPtr::<FileDirectoryInformation>::new(at), FileDirectoryInformation.next_entry_offset).read();
+    let step = u64::from(step);
     next.write(if step == 0 { valid.read() } else { next.read() + step });
     Ok(())
 }
@@ -154,7 +164,7 @@ pub extern "system" fn FindFirstFileExW(name: u64, level: u32, data: u64, op: u3
     let class = if level == 1 { ic::FILE_FULL_DIRECTORY_INFORMATION } else { ic::FILE_BOTH_DIRECTORY_INFORMATION };
     let n = ptr::wcslen(name);
     // Split at the last separator: the directory, then the expression.
-    let split = (0..n).rev().find(|&i| matches!(read_u16(name + 2 * i as u64), 0x5C | 0x2F | 0x3A));
+    let split = (0..n).rev().find(|&i| matches!(GuestPtr::<u16>::new(name).add(i).read(), 0x5C | 0x2F | 0x3A));
     let (dir_len, pat_start) = match split {
         Some(i) => (i + 1, i + 1),
         None => (0, 0),
@@ -165,10 +175,10 @@ pub extern "system" fn FindFirstFileExW(name: u64, level: u32, data: u64, op: u3
     let Some(dir) = HeapBlock::new(2 * (dir_len as u64 + 2)) else { return invalid(err::NOT_ENOUGH_MEMORY) };
     if dir_len == 0 {
         write_u16(dir.addr(), b'.' as u16);
-        write_u16(dir.addr() + 2, 0);
+        GuestPtr::<u16>::new(dir.addr()).add(1).write(0);
     } else {
         ptr::copy(dir.addr(), name, 2 * dir_len as u64);
-        write_u16(dir.addr() + 2 * dir_len as u64, 0);
+        GuestPtr::<u16>::new(dir.addr()).add(dir_len).write(0);
     }
     let mut path = match NtPath::new(dir.addr()) {
         Ok(p) => p,
@@ -200,11 +210,11 @@ pub extern "system" fn FindFirstFileExW(name: u64, level: u32, data: u64, op: u3
         return invalid(err::NOT_ENOUGH_MEMORY);
     };
     let src: [u16; 260] =
-        core::array::from_fn(|i| if i < plen { read_u16(name + 2 * (pat_start + i) as u64) } else { 0 });
+        core::array::from_fn(|i| if i < plen { GuestPtr::<u16>::new(name).add(pat_start + i).read() } else { 0 });
     let mut out = [0u16; 260];
     let tlen = if plen <= 260 { translate(&src[..plen], &mut out) } else { 0 };
     for (i, &c) in out[..tlen].iter().enumerate() {
-        write_u16(pat.addr() + 2 * i as u64, c);
+        GuestPtr::<u16>::new(pat.addr()).add(i).write(c);
     }
     let mut expr = UnicodeString::counted(BuffPtr::new(pat.addr()), tlen);
     // The state outlives this call (it is the handle, its buffer with it):
@@ -309,14 +319,15 @@ fn next_stream(state: GuestPtr<StreamFind>, data: u64) -> bool {
         return false;
     }
     // The entries follow the header.
-    let entry = state.add(1).addr() + at;
+    let entry = GuestPtr::<FileStreamInformation>::new(state.add(1).addr() + at);
     let d = GuestPtr::<Win32FindStreamData>::new(data);
-    field!(d, Win32FindStreamData.stream_size).write(read_u64(entry + fst::STREAM_SIZE as u64) as i64);
+    field!(d, Win32FindStreamData.stream_size).write(field!(entry, FileStreamInformation.stream_size).read());
     let name = GuestSlice::from(field!(d, Win32FindStreamData.stream_name));
-    let n = (read_u32(entry + fst::STREAM_NAME_LENGTH as u64) as usize / 2).min(name.len() - 1);
-    ptr::copy(name.ptr().addr(), entry + fst::STREAM_NAME as u64, 2 * n as u64);
+    let n = (field!(entry, FileStreamInformation.stream_name_length).read() as usize / 2).min(name.len() - 1);
+    // The name follows the fixed part.
+    ptr::copy(name.ptr().addr(), entry.add(1).addr(), 2 * n as u64);
     name.set(n, 0);
-    let step = read_u32(entry + fst::NEXT_ENTRY_OFFSET as u64) as u64;
+    let step = u64::from(field!(entry, FileStreamInformation.next_entry_offset).read());
     field!(state, StreamFind.next).write(if step == 0 { end } else { at + step });
     true
 }

@@ -23,12 +23,13 @@
 //!   `KSYSTEM_TIME` protocol: `High2Time`, then `LowPart`, then
 //!   `High1Time`.
 
+use std::mem::offset_of;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use nt_types::layout::kuser_shared_data as kusd;
+use nt_types::abi::{KSystemTime, KuserSharedData as Kusd, KuserSharedDataPage, MinwineQpc};
 use sys::mm::SharedPage;
 
 /// 100 ns intervals between 1601-01-01 and 1970-01-01.
@@ -144,7 +145,7 @@ impl TimeBase {
     }
 
     /// 100 ns intervals since process start: interrupt time, and the
-    /// performance counter at [`kusd::QPC_FREQUENCY_VALUE`].
+    /// performance counter at [`Kusd::QPC_FREQUENCY`].
     pub fn interrupt_time(&self) -> u64 {
         let Some(tsc) = &self.tsc else {
             return self.monotonic(Instant::now());
@@ -172,27 +173,32 @@ impl TimeBase {
     /// The counter by the TSC mapping, or by `CLOCK_MONOTONIC` without one.
     fn mapped(&self, map: Option<(u64, i64)>) -> u64 {
         match map {
-            Some((scale, offset)) => kusd::qpc_from_tsc(sys::tsc::read_ordered(), scale, offset),
+            Some((scale, offset)) => MinwineQpc::counter(sys::tsc::read_ordered(), scale, offset),
             None => self.monotonic(Instant::now()),
         }
     }
 }
 
-/// Publish the TSC mapping to the guest: scale and offset, then a non-zero
-/// sequence (D109).
-fn publish_tsc_map(page: &SharedPage, (scale, offset): (u64, i64)) {
-    let at = kusd::MINWINE_QPC;
-    let _ = page.store_u64(at + kusd::MINWINE_QPC_SCALE, scale);
-    let _ = page.store_u64(at + kusd::MINWINE_QPC_OFFSET, offset as u64);
-    let _ = page.store_u32(at + kusd::MINWINE_QPC_SEQUENCE, 1);
+/// The page offset of `MinwineQpc`'s field at `field` (its `offset_of!`).
+const fn qpc(field: usize) -> usize {
+    offset_of!(KuserSharedDataPage, minwine_qpc) + field
 }
 
-/// Write a `KSYSTEM_TIME` at `off` in the writer's order.
+/// Publish the TSC mapping to the guest: scale and offset, then a non-zero
+/// sequence (D109, D697), each a separate store in this order.
+fn publish_tsc_map(page: &SharedPage, (scale, offset): (u64, i64)) {
+    let _ = page.store_u64(qpc(offset_of!(MinwineQpc, scale)), scale);
+    let _ = page.store_u64(qpc(offset_of!(MinwineQpc, offset)), offset as u64);
+    let _ = page.store_u32(qpc(offset_of!(MinwineQpc, sequence)), 1);
+}
+
+/// Write the `KSYSTEM_TIME` at page offset `off` in the writer's order:
+/// `High2Time`, `LowPart`, `High1Time`, each a separate store.
 fn store_ksystem_time(page: &SharedPage, off: usize, v: u64) {
     let (low, high) = (v as u32, (v >> 32) as u32);
-    let _ = page.store_u32(off + kusd::KSYSTEM_TIME_HIGH2, high);
-    let _ = page.store_u32(off + kusd::KSYSTEM_TIME_LOW, low);
-    let _ = page.store_u32(off + kusd::KSYSTEM_TIME_HIGH1, high);
+    let _ = page.store_u32(off + offset_of!(KSystemTime, high2_time), high);
+    let _ = page.store_u32(off + offset_of!(KSystemTime, low_part), low);
+    let _ = page.store_u32(off + offset_of!(KSystemTime, high1_time), high);
 }
 
 /// Update the clock fields once.
@@ -201,11 +207,11 @@ pub fn tick(page: &SharedPage, time: &TimeBase) {
         publish_tsc_map(page, map);
     }
     let interrupt = time.interrupt_time();
-    store_ksystem_time(page, kusd::INTERRUPT_TIME, interrupt);
-    store_ksystem_time(page, kusd::SYSTEM_TIME, time.system_time());
-    let ticks = interrupt / kusd::TIME_INCREMENT;
-    store_ksystem_time(page, kusd::TICK_COUNT, ticks);
-    let _ = page.store_u32(kusd::TICK_COUNT_LOW_DEPRECATED, ticks as u32);
+    store_ksystem_time(page, offset_of!(Kusd, interrupt_time), interrupt);
+    store_ksystem_time(page, offset_of!(Kusd, system_time), time.system_time());
+    let ticks = interrupt / Kusd::TIME_INCREMENT;
+    store_ksystem_time(page, offset_of!(Kusd, tick_count), ticks);
+    let _ = page.store_u32(offset_of!(Kusd, tick_count_low_deprecated), ticks as u32);
 }
 
 /// The fields that do not change: on top of
@@ -213,22 +219,22 @@ pub fn tick(page: &SharedPage, time: &TimeBase) {
 /// multiplier, the performance counter frequency, the processor count and
 /// features, the physical memory and the pointer-encoding cookie.
 pub fn static_fields(page: &SharedPage, processors: u32, physical_pages: u32, cookie: u32) -> std::io::Result<()> {
-    page.store_u32(kusd::TICK_COUNT_MULTIPLIER, kusd::TICK_COUNT_MULTIPLIER_VALUE)?;
-    page.store_u64(kusd::QPC_FREQUENCY, kusd::QPC_FREQUENCY_VALUE)?;
-    page.store_u32(kusd::ACTIVE_PROCESSOR_COUNT, processors)?;
-    page.store_u32(kusd::NUMBER_OF_PHYSICAL_PAGES, physical_pages)?;
-    page.store_u32(kusd::COOKIE, cookie)?;
+    page.store_u32(offset_of!(Kusd, tick_count_multiplier), Kusd::TICK_COUNT_MULTIPLIER)?;
+    page.store_u64(offset_of!(Kusd, qpc_frequency), Kusd::QPC_FREQUENCY)?;
+    page.store_u32(offset_of!(Kusd, active_processor_count), processors)?;
+    page.store_u32(offset_of!(Kusd, number_of_physical_pages), physical_pages)?;
+    page.store_u32(offset_of!(Kusd, cookie), cookie)?;
     // The time zone is UTC: bias 0, TIME_ZONE_ID_UNKNOWN (0); both are zero
     // already.
-    page.write(kusd::PROCESSOR_FEATURES, &processor_features())
+    page.write(offset_of!(Kusd, processor_features), &processor_features())
 }
 
 /// `PF_*` processor features (`IsProcessorFeaturePresent`), from the
 /// host's CPU. Reporting a feature the host lacks would make programs
 /// pick code that faults.
-pub fn processor_features() -> [u8; kusd::PROCESSOR_FEATURES_COUNT] {
+pub fn processor_features() -> [u8; Kusd::PROCESSOR_FEATURES_COUNT] {
     use std::arch::is_x86_feature_detected as has;
-    let mut f = [0u8; kusd::PROCESSOR_FEATURES_COUNT];
+    let mut f = [0u8; Kusd::PROCESSOR_FEATURES_COUNT];
     let mut set = |i: usize, v: bool| f[i] = v as u8;
     set(2, true); // PF_COMPARE_EXCHANGE_DOUBLE
     set(3, has!("mmx")); // PF_MMX_INSTRUCTIONS_AVAILABLE
@@ -266,15 +272,16 @@ pub struct Clock {
 /// GetTickCount's milliseconds (D53, D427): the page's `TickCount` times its
 /// multiplier, as ntdll's NtGetTickCount computes them.
 pub fn page_tick_ms(page: &SharedPage) -> u64 {
+    let at = offset_of!(Kusd, tick_count);
     let ticks = loop {
-        let h1 = page.load_u32(kusd::TICK_COUNT + kusd::KSYSTEM_TIME_HIGH1).unwrap_or(0);
-        let low = page.load_u32(kusd::TICK_COUNT + kusd::KSYSTEM_TIME_LOW).unwrap_or(0);
-        let h2 = page.load_u32(kusd::TICK_COUNT + kusd::KSYSTEM_TIME_HIGH2).unwrap_or(0);
+        let h1 = page.load_u32(at + offset_of!(KSystemTime, high1_time)).unwrap_or(0);
+        let low = page.load_u32(at + offset_of!(KSystemTime, low_part)).unwrap_or(0);
+        let h2 = page.load_u32(at + offset_of!(KSystemTime, high2_time)).unwrap_or(0);
         if h1 == h2 {
             break (h1 as u64) << 32 | low as u64;
         }
     };
-    let mul = page.load_u32(kusd::TICK_COUNT_MULTIPLIER).unwrap_or(kusd::TICK_COUNT_MULTIPLIER_VALUE);
+    let mul = page.load_u32(offset_of!(Kusd, tick_count_multiplier)).unwrap_or(Kusd::TICK_COUNT_MULTIPLIER);
     ((u128::from(ticks) * u128::from(mul)) >> 24) as u64
 }
 
@@ -297,7 +304,7 @@ impl TickMs {
 
 impl Clock {
     /// The clock tick.
-    pub const TICK: Duration = Duration::from_nanos(kusd::TIME_INCREMENT * 100);
+    pub const TICK: Duration = Duration::from_nanos(Kusd::TIME_INCREMENT * 100);
 
     /// Fill the clock fields once, then keep them current.
     pub fn start(page: Arc<SharedPage>, time: TimeBase) -> std::io::Result<Clock> {
@@ -337,9 +344,9 @@ mod tests {
 
     fn read_ksystem_time(page: &SharedPage, off: usize) -> u64 {
         loop {
-            let h1 = page.load_u32(off + kusd::KSYSTEM_TIME_HIGH1).unwrap();
-            let low = page.load_u32(off + kusd::KSYSTEM_TIME_LOW).unwrap();
-            let h2 = page.load_u32(off + kusd::KSYSTEM_TIME_HIGH2).unwrap();
+            let h1 = page.load_u32(off + offset_of!(KSystemTime, high1_time)).unwrap();
+            let low = page.load_u32(off + offset_of!(KSystemTime, low_part)).unwrap();
+            let h2 = page.load_u32(off + offset_of!(KSystemTime, high2_time)).unwrap();
             if h1 == h2 {
                 return (h1 as u64) << 32 | low as u64;
             }
@@ -380,10 +387,10 @@ mod tests {
     fn the_tsc_formula() {
         // Scale 1/470 (a 4.7 GHz TSC to 10 MHz), offset back to zero.
         let scale = ((1u128 << 64) / 470) as u64;
-        assert_eq!(kusd::qpc_from_tsc(4_700_000_000, scale, 0), 9_999_999);
-        assert_eq!(kusd::qpc_from_tsc(4_700_000_000, scale, -9_999_000), 999);
-        assert_eq!(kusd::qpc_from_tsc(0, scale, 5), 5);
-        assert_eq!(kusd::qpc_from_tsc(u64::MAX, u64::MAX, 0), u64::MAX - 1);
+        assert_eq!(MinwineQpc::counter(4_700_000_000, scale, 0), 9_999_999);
+        assert_eq!(MinwineQpc::counter(4_700_000_000, scale, -9_999_000), 999);
+        assert_eq!(MinwineQpc::counter(0, scale, 5), 5);
+        assert_eq!(MinwineQpc::counter(u64::MAX, u64::MAX, 0), u64::MAX - 1);
     }
 
     #[test]
@@ -461,7 +468,7 @@ mod tests {
         let page = Arc::new(SharedPage::new().unwrap());
         let t = TimeBase::new();
         let clock = Clock::start(page.clone(), t.clone()).unwrap();
-        let seq = || page.load_u32(kusd::MINWINE_QPC + kusd::MINWINE_QPC_SEQUENCE).unwrap();
+        let seq = || page.load_u32(qpc(offset_of!(MinwineQpc, sequence))).unwrap();
         assert_eq!(seq(), 0, "not before calibration");
         std::thread::sleep(CALIBRATION + Clock::TICK);
         if t.tsc.is_none() {
@@ -469,19 +476,17 @@ mod tests {
             return;
         }
         assert_eq!(seq(), 1);
-        let read_u64 = |off: usize| {
-            let at = kusd::MINWINE_QPC + off;
-            (page.load_u32(at + 4).unwrap() as u64) << 32 | page.load_u32(at).unwrap() as u64
-        };
-        let (scale, offset) = (read_u64(kusd::MINWINE_QPC_SCALE), read_u64(kusd::MINWINE_QPC_OFFSET) as i64);
+        let load_u64 = |off: usize| page.load_u64(qpc(off)).unwrap();
+        let (scale, offset) =
+            (load_u64(offset_of!(MinwineQpc, scale)), load_u64(offset_of!(MinwineQpc, offset)) as i64);
         for _ in 0..1000 {
             let before = t.interrupt_time();
-            let guest = kusd::qpc_from_tsc(sys::tsc::read_ordered(), scale, offset);
+            let guest = MinwineQpc::counter(sys::tsc::read_ordered(), scale, offset);
             let after = t.interrupt_time();
             assert!(before <= guest && guest <= after, "{before} {guest} {after}");
         }
         // The page's interrupt time comes from the same counter.
-        let ticked = read_ksystem_time(&page, kusd::INTERRUPT_TIME);
+        let ticked = read_ksystem_time(&page, offset_of!(Kusd, interrupt_time));
         assert!(ticked <= t.interrupt_time());
         drop(clock);
     }
@@ -490,20 +495,20 @@ mod tests {
     fn the_clock_keeps_the_page_current() {
         let page = Arc::new(SharedPage::new().unwrap());
         static_fields(&page, 4, 1000, 0x1234).unwrap();
-        assert_eq!(page.load_u32(kusd::TICK_COUNT_MULTIPLIER).unwrap(), kusd::TICK_COUNT_MULTIPLIER_VALUE);
-        assert_eq!(page.load_u32(kusd::ACTIVE_PROCESSOR_COUNT).unwrap(), 4);
+        assert_eq!(page.load_u32(offset_of!(Kusd, tick_count_multiplier)).unwrap(), Kusd::TICK_COUNT_MULTIPLIER);
+        assert_eq!(page.load_u32(offset_of!(Kusd, active_processor_count)).unwrap(), 4);
         let t = TimeBase::new();
         let clock = Clock::start(page.clone(), t).unwrap();
-        let first = read_ksystem_time(&page, kusd::SYSTEM_TIME);
+        let first = read_ksystem_time(&page, offset_of!(Kusd, system_time));
         assert!(first > 134_102_592_000_000_000);
         std::thread::sleep(Clock::TICK * 3);
-        let later = read_ksystem_time(&page, kusd::INTERRUPT_TIME);
-        assert!(later >= 2 * kusd::TIME_INCREMENT, "interrupt time moved: {later}");
-        let ticks = read_ksystem_time(&page, kusd::TICK_COUNT);
+        let later = read_ksystem_time(&page, offset_of!(Kusd, interrupt_time));
+        assert!(later >= 2 * Kusd::TIME_INCREMENT, "interrupt time moved: {later}");
+        let ticks = read_ksystem_time(&page, offset_of!(Kusd, tick_count));
         assert!(ticks >= 2, "{ticks}");
         drop(clock);
-        let stopped = read_ksystem_time(&page, kusd::INTERRUPT_TIME);
+        let stopped = read_ksystem_time(&page, offset_of!(Kusd, interrupt_time));
         std::thread::sleep(Clock::TICK * 2);
-        assert_eq!(read_ksystem_time(&page, kusd::INTERRUPT_TIME), stopped, "stopped on drop");
+        assert_eq!(read_ksystem_time(&page, offset_of!(Kusd, interrupt_time)), stopped, "stopped on drop");
     }
 }

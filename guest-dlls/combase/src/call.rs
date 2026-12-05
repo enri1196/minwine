@@ -8,13 +8,13 @@ use core::mem::size_of;
 use com::hr;
 use com::wait::{self as cw, Check};
 use guest_common::field;
-use nt_types::layout::{disposition as disp, exception_record as er};
+use nt_types::abi::{ExceptionRecord, disposition as disp};
 
 use crate::apt::{self, EVENT, MTA, QHEAD, QTAIL};
 use crate::base::{self, lock, ts};
 use crate::f;
 use crate::imports::{self as k, HeapBlock};
-use crate::ptr::{self, GuestPtr, GuestSlice, read_u32, write_u32};
+use crate::ptr::{self, GuestPtr, GuestSlice, write_u32};
 
 nt_types::abi_struct! {
     // Before: `rec::NEXT` 0, `METHOD` 8, `STUB` 16, `ARGS` 24 (8 words),
@@ -275,10 +275,11 @@ pub fn call(a: usize, record: &HeapBlock) -> u32 {
 /// returns the exception code (D320: `RPC_E_SERVERFAULT` to the caller).
 #[cfg_attr(not(windows), allow(dead_code))] // named by ptr.rs's assembly, Windows-only
 pub(crate) extern "system" fn guard_handler(record: u64, frame: u64, context: u64, _dc: u64) -> u32 {
-    if read_u32(record + er::FLAGS as u64) & er::UNWIND != 0 {
+    let r = GuestPtr::<ExceptionRecord>::new(record);
+    if field!(r, ExceptionRecord.exception_flags).read() & ExceptionRecord::UNWIND != 0 {
         return disp::CONTINUE_SEARCH;
     }
-    let code = read_u32(record + er::CODE as u64);
+    let code = field!(r, ExceptionRecord.exception_code).read();
     k::RtlUnwindEx(frame, ptr::caught_landing(), record, u64::from(code), context, 0);
     disp::CONTINUE_SEARCH
 }
@@ -405,8 +406,9 @@ fn sta_wait(a: usize, flags: u32, ms: u32, count: u32, handles: u64, index: u64)
     let alertable = u32::from(flags & cw::COWAIT_ALERTABLE != 0);
     let start = k::GetTickCount64();
     let mut list = [0u64; 64];
+    let handles = GuestPtr::<u64>::new(handles);
     for (i, slot) in list.iter_mut().take(count as usize).enumerate() {
-        *slot = ptr::read_u64(handles + 8 * i as u64);
+        *slot = handles.add(i).read();
     }
     let queue = EVENT[a].load(Ordering::Acquire);
     let pump = if PUMP_CB.load(Ordering::Acquire) != 0 { PUMP_EVENT.load(Ordering::Acquire) } else { 0 };
@@ -508,8 +510,9 @@ fn wait_common(flags: u32, ms: u32, count: u32, handles: u64, index: u64) -> u32
     }
     let mut list = [0u64; 64];
     let n = (count as usize).min(64);
+    let handles = GuestPtr::<u64>::new(handles);
     for (i, slot) in list.iter_mut().take(n).enumerate() {
-        *slot = ptr::read_u64(handles + 8 * i as u64);
+        *slot = handles.add(i).read();
     }
     let r = if count > 64 {
         k::SetLastError(87);

@@ -110,7 +110,7 @@ pub(crate) fn code(offset: u8, op: u8, info: u8) -> u16 {
 }
 
 pub(crate) fn func(begin: u32, end: u32, unwind_data: u32) -> RuntimeFunction {
-    RuntimeFunction { begin, end, unwind_data }
+    RuntimeFunction { begin_address: begin, end_address: end, unwind_data }
 }
 
 const RBX: usize = 3;
@@ -302,6 +302,46 @@ fn an_epilog_is_emulated() {
 }
 
 #[test]
+fn the_wide_epilog_forms_are_emulated() {
+    // `add rsp, imm32`, the pops, then `ret imm16`.
+    let mut img = Img::new();
+    img.mem.put(BASE + 0x1000, &[0x55, 0x53, 0x48, 0x83, 0xEC, 0x28, 0x90]);
+    img.mem.put(BASE + 0x1007, &[0x48, 0x81, 0xC4, 0x28, 0, 0, 0, 0x5B, 0x5D, 0xC2, 0x10, 0x00]);
+    let codes =
+        [code(6, UWOP_ALLOC_SMALL, 4), code(2, UWOP_PUSH_NONVOL, RBX as u8), code(1, UWOP_PUSH_NONVOL, RBP as u8)];
+    let rva = img.info(0, 6, 0, &codes, &[]);
+    let f = func(0x1000, 0x1013, rva);
+    let sp = STACK + 0x1000;
+    push_push_stack(&mut img, sp);
+    let mut c = ctx_at(BASE + 0x1007, sp);
+    virtual_unwind(&img.mem, UNW_FLAG_NHANDLER, BASE, c.rip, f, &mut c, None).unwrap();
+    assert_eq!((c.rip, c.rsp, c.reg(RBX), c.reg(RBP)), (0x4242_4242, sp + 0x40 + 0x10, 0xB0B0, 0xBEBE));
+    // `lea rsp, [rbp + disp32]` (RBP the frame register), `pop rbp`, then a
+    // tail call: `jmp rel32` out of the function.
+    let mut img = Img::new();
+    img.mem.put(BASE + 0x1000, &[0x55, 0x48, 0x8B, 0xEC, 0x90]);
+    img.mem.put(BASE + 0x1005, &[0x48, 0x8D, 0xA5, 0x00, 0x01, 0, 0, 0x5D, 0xE9, 0x00, 0x10, 0, 0]);
+    let codes = [code(4, UWOP_SET_FPREG, 0), code(1, UWOP_PUSH_NONVOL, RBP as u8)];
+    let rva = img.info(0, 4, RBP as u8, &codes, &[]);
+    let f = func(0x1000, 0x1012, rva);
+    let frame = STACK + 0x2000;
+    img.mem.put_u64(frame, 0xBEBE);
+    img.mem.put_u64(frame + 8, 0x5151_0000);
+    let mut c = ctx_at(BASE + 0x1005, frame - 0x200);
+    c.set_reg(RBP, frame - 0x100);
+    virtual_unwind(&img.mem, UNW_FLAG_NHANDLER, BASE, c.rip, f, &mut c, None).unwrap();
+    assert_eq!((c.rip, c.rsp, c.reg(RBP)), (0x5151_0000, frame + 0x10, 0xBEBE));
+    // The same `lea` with an 8-bit displacement, and a `jmp rel32` back
+    // into the function: not an epilog, so the codes apply.
+    img.mem.put(BASE + 0x1005, &[0x48, 0x8D, 0x65, 0x10, 0x5D, 0xE9, 0xF8, 0xFF, 0xFF, 0xFF]);
+    let mut c = ctx_at(BASE + 0x1005, frame - 0x200);
+    c.set_reg(RBP, frame - 0x8);
+    virtual_unwind(&img.mem, UNW_FLAG_NHANDLER, BASE, c.rip, f, &mut c, None).unwrap();
+    // The codes: RSP from the frame register, then the push of RBP.
+    assert_eq!((c.rip, c.rsp, c.reg(RBP)), (0xBEBE, frame + 0x8, 0));
+}
+
+#[test]
 fn a_jump_inside_the_function_is_not_an_epilog() {
     let mut img = Img::new();
     // pop rbx; jmp short back into the function.
@@ -321,7 +361,7 @@ fn a_jump_inside_the_function_is_not_an_epilog() {
 
 fn unwind_err(img: &Img, f: RuntimeFunction) -> Error {
     let sp = STACK + 0x1000;
-    let mut c = ctx_at(BASE + f.begin as u64 + 0x10, sp);
+    let mut c = ctx_at(BASE + f.begin_address as u64 + 0x10, sp);
     let before = c;
     let e = virtual_unwind(&img.mem, UNW_FLAG_EHANDLER, BASE, c.rip, f, &mut c, None).unwrap_err();
     assert_eq!(c, before, "an error leaves the context alone");
@@ -396,8 +436,8 @@ fn failed_reads_are_errors() {
 fn table(img: &mut Img, at: u64, entries: &[RuntimeFunction]) {
     for (i, f) in entries.iter().enumerate() {
         let a = at + 12 * i as u64;
-        img.mem.put_u32(a, f.begin);
-        img.mem.put_u32(a + 4, f.end);
+        img.mem.put_u32(a, f.begin_address);
+        img.mem.put_u32(a + 4, f.end_address);
         img.mem.put_u32(a + 8, f.unwind_data);
     }
 }
@@ -430,12 +470,13 @@ fn an_indirect_entry_is_followed_once() {
     assert_eq!(got, Some((BASE + 0x6100, func(0x1000, 0x1100, 0x8000))));
 }
 
-fn inverted(img: &mut Img, at: u64, entries: &[ImageEntry], epoch: u32) {
-    img.mem.put_u32(at + ift::CURRENT_SIZE as u64, entries.len() as u32);
-    img.mem.put_u32(at + ift::MAXIMUM_SIZE as u64, ift::MAX_ENTRIES as u32);
-    img.mem.put_u32(at + ift::EPOCH as u64, epoch);
+fn inverted(img: &mut Img, at: u64, entries: &[InvertedFunctionTableEntry], epoch: u32) {
+    img.mem.put_u32(at, entries.len() as u32);
+    img.mem.put_u32(at + 4, 512);
+    img.mem.put_u32(at + EPOCH, epoch);
     for (i, e) in entries.iter().enumerate() {
-        let a = at + ift::ENTRIES as u64 + (i * ift::entry::SIZE) as u64;
+        // Entries of 0x18 bytes from 0x10, at their Windows 10 offsets.
+        let a = at + 0x10 + 0x18 * i as u64;
         img.mem.put_u64(a, e.function_table);
         img.mem.put_u64(a + 8, e.image_base);
         img.mem.put_u32(a + 16, e.size_of_image);
@@ -443,12 +484,19 @@ fn inverted(img: &mut Img, at: u64, entries: &[ImageEntry], epoch: u32) {
     }
 }
 
+/// `Epoch`'s offset in the table.
+const EPOCH: u64 = 8;
+
 #[test]
 fn the_inverted_table_finds_images_and_skips_a_busy_epoch() {
     let mut img = Img::new();
     let at = STACK + 0x8_0000;
-    let e =
-        |b: u64| ImageEntry { function_table: b + 0x6000, image_base: b, size_of_image: 0x1_0000, size_of_table: 36 };
+    let e = |b: u64| InvertedFunctionTableEntry {
+        function_table: b + 0x6000,
+        image_base: b,
+        size_of_image: 0x1_0000,
+        size_of_table: 36,
+    };
     let images = [e(0x10_0000), e(BASE), e(0x3000_0000)];
     inverted(&mut img, at, &images, 4);
     assert_eq!(lookup_image(&img.mem, at, BASE + 0x1234).unwrap(), Some(images[1]));
@@ -456,11 +504,11 @@ fn the_inverted_table_finds_images_and_skips_a_busy_epoch() {
     assert_eq!(lookup_image(&img.mem, at, 0x3001_0000).unwrap(), None);
     assert_eq!(lookup_image(&img.mem, at, 0x5).unwrap(), None);
     // An odd epoch never settles: the lookup gives up instead of spinning.
-    img.mem.put_u32(at + ift::EPOCH as u64, 5);
+    img.mem.put_u32(at + EPOCH, 5);
     assert_eq!(lookup_image(&img.mem, at, BASE + 0x1234).unwrap(), None);
     // A size past the maximum is clamped, not trusted.
-    img.mem.put_u32(at + ift::EPOCH as u64, 6);
-    img.mem.put_u32(at + ift::CURRENT_SIZE as u64, u32::MAX);
+    img.mem.put_u32(at + EPOCH, 6);
+    img.mem.put_u32(at, u32::MAX);
     assert!(lookup_image(&img.mem, at, BASE + 0x1234).is_ok());
 }
 

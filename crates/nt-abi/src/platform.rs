@@ -1,7 +1,10 @@
 //! Copy-once validation of the private M9 bridge. No SDL/guest addresses
 //! survive as references: validated payloads and scalar slots are owned.
+use core::mem::offset_of;
 use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr};
-use nt_types::{NtStatus, platform as wire};
+use nt_types::NtStatus;
+use nt_types::abi::Plain;
+use nt_types::platform::{self as wire, CallbackFrame, PlatformCompletion, PlatformRequest};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
@@ -21,12 +24,6 @@ pub struct Callback {
     pub float_mask: u32,
     pub output: GuestPtr<u64>,
 }
-fn word(b: &[u8], offset: usize) -> u32 {
-    u32::from_le_bytes(b[offset..offset + 4].try_into().expect("validated size"))
-}
-fn quad(b: &[u8], offset: usize) -> u64 {
-    u64::from_le_bytes(b[offset..offset + 8].try_into().expect("validated size"))
-}
 fn copy(mem: &dyn GuestMemory, address: u64, size: u64, min: usize, max: usize) -> Result<Vec<u8>, NtStatus> {
     if size < min as u64 || size > max as u64 {
         return Err(NtStatus::INFO_LENGTH_MISMATCH);
@@ -35,13 +32,14 @@ fn copy(mem: &dyn GuestMemory, address: u64, size: u64, min: usize, max: usize) 
     Ok(mem.read_vec(address, size as usize)?)
 }
 pub fn decode(mem: &dyn GuestMemory, args: &[u64; 16]) -> Result<Request, NtStatus> {
-    let b = copy(mem, args[0], args[1], wire::HEADER_SIZE, wire::HEADER_SIZE + wire::MAX_PAYLOAD)?;
-    if word(&b, 0) != wire::VERSION {
+    let b = copy(mem, args[0], args[1], PlatformRequest::SIZE, PlatformRequest::SIZE + wire::MAX_PAYLOAD)?;
+    let header = PlatformRequest::read_from(&b).expect("validated size");
+    if header.version != wire::VERSION {
         return Err(NtStatus::NOT_SUPPORTED);
     }
-    let operation = word(&b, 4);
-    let payload = word(&b, 8) as usize;
-    if wire::HEADER_SIZE.checked_add(payload) != Some(b.len()) {
+    let operation = header.operation;
+    let payload = header.length as usize;
+    if PlatformRequest::SIZE.checked_add(payload) != Some(b.len()) {
         return Err(NtStatus::INFO_LENGTH_MISMATCH);
     }
     if !matches!(operation, wire::IDENTITY | wire::INITIALIZE_VIDEO) {
@@ -50,13 +48,13 @@ pub fn decode(mem: &dyn GuestMemory, args: &[u64; 16]) -> Result<Request, NtStat
     if operation == wire::INITIALIZE_VIDEO && payload != 0 {
         return Err(NtStatus::INVALID_PARAMETER);
     }
-    let timeout_ms = word(&b, 12);
+    let timeout_ms = header.timeout_ms;
     if timeout_ms == 0 || timeout_ms > 30_000 {
         return Err(NtStatus::INVALID_PARAMETER);
     }
     let capacity = usize::try_from(args[3]).map_err(|_| NtStatus::INFO_LENGTH_MISMATCH)?;
-    if !(wire::COMPLETION_SIZE..=wire::MAX_COMPLETION).contains(&capacity)
-        || capacity < wire::COMPLETION_SIZE + payload.max(if operation == wire::INITIALIZE_VIDEO { 7 } else { 0 })
+    if !(PlatformCompletion::SIZE..=wire::MAX_COMPLETION).contains(&capacity)
+        || capacity < PlatformCompletion::SIZE + payload.max(if operation == wire::INITIALIZE_VIDEO { 7 } else { 0 })
     {
         return Err(NtStatus::INFO_LENGTH_MISMATCH);
     }
@@ -65,30 +63,35 @@ pub fn decode(mem: &dyn GuestMemory, args: &[u64; 16]) -> Result<Request, NtStat
     Ok(Request {
         operation,
         timeout_ms,
-        generation: quad(&b, 16),
-        request_id: quad(&b, 24),
-        payload: b[wire::HEADER_SIZE..].to_vec(),
+        generation: header.generation,
+        request_id: header.request_id,
+        payload: b[PlatformRequest::SIZE..].to_vec(),
         output,
         capacity,
     })
 }
 pub fn decode_callback(mem: &dyn GuestMemory, args: &[u64; 16]) -> Result<Callback, NtStatus> {
-    let b = copy(mem, args[2], args[3], wire::CALLBACK_HEADER, wire::CALLBACK_HEADER + wire::MAX_CALLBACK_ARGS * 8)?;
-    if word(&b, 0) != wire::VERSION {
+    const HEADER: usize = offset_of!(CallbackFrame, args);
+    let b = copy(mem, args[2], args[3], HEADER, CallbackFrame::SIZE)?;
+    // The slots past the length the call gave are not sent: zero here.
+    let mut whole = [0; CallbackFrame::SIZE];
+    whole[..b.len()].copy_from_slice(&b);
+    let frame = CallbackFrame::read_from(&whole).expect("a whole frame");
+    if frame.version != wire::VERSION {
         return Err(NtStatus::NOT_SUPPORTED);
     }
-    let count = word(&b, 4) as usize;
-    let float_mask = word(&b, 8);
-    if count > 16 || wire::CALLBACK_HEADER.checked_add(count * 8) != Some(b.len()) {
+    let count = frame.count as usize;
+    let float_mask = frame.float_mask;
+    if count > wire::MAX_CALLBACK_ARGS || HEADER.checked_add(count * 8) != Some(b.len()) {
         return Err(NtStatus::INFO_LENGTH_MISMATCH);
     }
-    if word(&b, 12) != 0 || float_mask & !((1u32 << count) - 1) != 0 {
+    if frame.reserved != 0 || float_mask & !((1u32 << count) - 1) != 0 {
         return Err(NtStatus::INVALID_PARAMETER);
     }
     Ok(Callback {
         entry: args[0],
         module: args[1],
-        arguments: b[16..].as_chunks::<8>().0.iter().map(|&v| u64::from_le_bytes(v)).collect(),
+        arguments: frame.args[..count].to_vec(),
         float_mask,
         output: crate::out_ptr(args[4], 8)?,
     })

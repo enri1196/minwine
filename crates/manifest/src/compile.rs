@@ -5,6 +5,13 @@
 //! recursively and orders the assemblies; [`compile`] writes the blob
 //! ([`crate::blob`]) into a caller's buffer, or only measures it.
 
+use core::mem::size_of;
+
+use nt_types::abi::{
+    ActCtxDataDllRedirection, ActCtxDataDllRedirectionPathSegment, ActCtxDataWindowClassRedirection,
+    CompatibilityContextElement, Guid, Plain,
+};
+
 use crate::Error;
 use crate::blob::*;
 use crate::schema::{self, Identity, Visitor};
@@ -160,13 +167,11 @@ impl Out<'_> {
         }
     }
 
-    fn u32(&mut self, at: usize, v: u32) {
-        self.put(at, &v.to_le_bytes());
-    }
-
-    fn str_at(&mut self, at: usize, s: Str) {
-        self.u32(at, s.off);
-        self.u32(at + 4, s.len);
+    /// A record at `at`, whole, where the buffer has room for it.
+    fn record<T: Plain>(&mut self, at: usize, v: &T) {
+        if let Some(d) = self.buf.get_mut(at..at + T::SIZE) {
+            v.write_to(d);
+        }
     }
 
     fn align(&mut self) {
@@ -239,23 +244,27 @@ impl<'a, 'p, 'o> Visitor<'a> for Pass<'a, 'p, 'o> {
             let e = cur[S_DLL] + i * KEYED_SIZE;
             let key = out.raw(name);
             // The data: header, one path segment, the path.
+            const HEAD: usize = size_of::<ActCtxDataDllRedirection>();
             out.align();
             let data = out.heap;
-            out.heap += 28;
+            out.heap += HEAD + size_of::<ActCtxDataDllRedirectionPathSegment>();
             let path = out.units(self.dir.encode_utf16().chain([b'\\' as u16]).chain(xml::units(name)));
             // `ulLength` is the entry's header, as Windows reports it (run
             // r1: 20); the segment and path follow it.
-            let data_len = 20;
-            out.u32(data, 20);
-            out.u32(data + 4, 2); // the path includes the base name
-            out.u32(data + 8, path.len);
-            out.u32(data + 12, 1);
-            out.u32(data + 16, 20);
-            out.u32(data + 20, path.len);
-            out.u32(data + 24, path.off - data as u32);
-            out.str_at(e, key);
-            out.u32(e + 8, self.roster);
-            out.str_at(e + 12, Str { off: data as u32, len: data_len });
+            let header = ActCtxDataDllRedirection {
+                size: HEAD as u32,
+                flags: 2, // the path includes the base name
+                total_path_length: path.len,
+                path_segment_count: 1,
+                path_segment_offset: HEAD as u32,
+            };
+            out.record(data, &header);
+            out.record(
+                data + HEAD,
+                &ActCtxDataDllRedirectionPathSegment { length: path.len, offset: path.off - data as u32 },
+            );
+            let data = Str { off: data as u32, len: HEAD as u32 };
+            out.record(e, &KeyedRecord { key, roster: self.roster, data });
         }
         Ok(())
     }
@@ -268,7 +277,7 @@ impl<'a, 'p, 'o> Visitor<'a> for Pass<'a, 'p, 'o> {
             let key = out.raw(class);
             out.align();
             let data = out.heap;
-            out.heap += 24;
+            out.heap += size_of::<ActCtxDataWindowClassRedirection>();
             let mut vbuf = [0u16; 32];
             let mut vn = 0;
             if versioned {
@@ -296,15 +305,17 @@ impl<'a, 'p, 'o> Visitor<'a> for Pass<'a, 'p, 'o> {
             let name = out.units(vbuf[..vn].iter().copied().chain(xml::units(class)));
             let dll = out.raw(file);
             let data_len = (out.heap - data) as u32;
-            out.u32(data, 24);
-            out.u32(data + 4, 0);
-            out.u32(data + 8, name.len);
-            out.u32(data + 12, name.off - data as u32);
-            out.u32(data + 16, dll.len);
-            out.u32(data + 20, dll.off - data as u32);
-            out.str_at(e, key);
-            out.u32(e + 8, self.roster);
-            out.str_at(e + 12, Str { off: data as u32, len: data_len });
+            let header = ActCtxDataWindowClassRedirection {
+                size: size_of::<ActCtxDataWindowClassRedirection>() as u32,
+                flags: 0,
+                version_specific_class_name_length: name.len,
+                version_specific_class_name_offset: name.off - data as u32,
+                dll_name_length: dll.len,
+                dll_name_offset: dll.off - data as u32,
+            };
+            out.record(data, &header);
+            let data = Str { off: data as u32, len: data_len };
+            out.record(e, &KeyedRecord { key, roster: self.roster, data });
         }
         Ok(())
     }
@@ -325,13 +336,9 @@ impl<'a, 'p, 'o> Visitor<'a> for Pass<'a, 'p, 'o> {
         };
         if let Some((out, cur)) = &mut self.out {
             let e = cur[S_COM] + i * COM_SIZE;
-            out.put(e, &clsid);
-            out.u32(e + 16, self.roster);
-            out.u32(e + 20, model);
-            let p = out.raw(progid);
-            out.str_at(e + 24, p);
-            let d = out.raw(file);
-            out.str_at(e + 32, d);
+            let progid = out.raw(progid);
+            let dll = out.raw(file);
+            out.record(e, &ComRecord { clsid, roster: self.roster, threading_model: model, progid, dll });
         }
         if !progid.is_empty() {
             self.progid(clsid, progid)?;
@@ -346,9 +353,7 @@ impl<'a, 'p, 'o> Visitor<'a> for Pass<'a, 'p, 'o> {
             let e = cur[S_PROGID] + i * KEYED_SIZE;
             let key = out.raw(progid);
             let data = out.bytes(&clsid);
-            out.str_at(e, key);
-            out.u32(e + 8, self.roster);
-            out.str_at(e + 12, data);
+            out.record(e, &KeyedRecord { key, roster: self.roster, data });
         }
         Ok(())
     }
@@ -371,12 +376,10 @@ impl<'a, 'p, 'o> Visitor<'a> for Pass<'a, 'p, 'o> {
         self.counts.n[S_SETTING] += 1;
         if let Some((out, cur)) = &mut self.out {
             let e = cur[S_SETTING] + i * SETTING_SIZE;
-            let a = out.raw(ns);
-            let b = out.raw(name);
-            let c = out.raw(value);
-            out.str_at(e, a);
-            out.str_at(e + 8, b);
-            out.str_at(e + 16, c);
+            let namespace = out.raw(ns);
+            let name = out.raw(name);
+            let value = out.raw(value);
+            out.record(e, &SettingRecord { namespace, name, value });
         }
         Ok(())
     }
@@ -387,8 +390,7 @@ impl<'a, 'p, 'o> Visitor<'a> for Pass<'a, 'p, 'o> {
         }
         self.counts.n[S_RUNLEVEL] = 1;
         if let Some((out, cur)) = &mut self.out {
-            out.u32(cur[S_RUNLEVEL], level);
-            out.u32(cur[S_RUNLEVEL] + 4, ui_access as u32);
+            out.record(cur[S_RUNLEVEL], &RunLevelRecord { level, ui_access: ui_access as u32 });
         }
         Ok(())
     }
@@ -403,10 +405,13 @@ impl Pass<'_, '_, '_> {
         self.counts.n[S_COMPAT] += 1;
         if let Some((out, cur)) = &mut self.out {
             let e = cur[S_COMPAT] + i * COMPAT_SIZE;
-            out.put(e, &guid);
-            out.u32(e + 16, kind);
-            out.u32(e + 20, 0);
-            out.put(e + 24, &mvt.to_le_bytes());
+            let element = CompatibilityContextElement {
+                id: Guid::from_bytes(guid),
+                kind,
+                max_version_tested: mvt,
+                ..CompatibilityContextElement::default()
+            };
+            out.record(e, &element);
         }
     }
 }
@@ -454,22 +459,14 @@ pub fn compile(src: &impl Source, r: &Roster, buf: &mut [u8]) -> Result<usize, E
         schema::parse(src.text(at), &mut p)?;
     }
     counts.n[S_ASSEMBLY] = r.n;
-    let sizes = [ASSEMBLY_SIZE, COMPAT_SIZE, SETTING_SIZE, RUNLEVEL_SIZE, KEYED_SIZE, KEYED_SIZE, COM_SIZE, KEYED_SIZE];
     let mut tables = [0usize; SECTIONS];
     let mut at = HEADER;
-    for ((t, n), size) in tables.iter_mut().zip(counts.n).zip(sizes) {
+    for ((t, n), size) in tables.iter_mut().zip(counts.n).zip(RECORD_SIZES) {
         *t = at;
         at += n * size;
     }
     let measuring = buf.is_empty();
     let mut out = Out { buf, heap: at };
-    out.u32(0, MAGIC);
-    out.u32(4, VERSION);
-    out.u32(12, SECTIONS as u32);
-    for (s, (&t, n)) in tables.iter().zip(counts.n).enumerate() {
-        out.u32(16 + 8 * s, t as u32);
-        out.u32(20 + 8 * s, n as u32);
-    }
     // Pass 2: write, counting again to place each entry.
     let mut again = Counts::default();
     for (k, &src_at) in r.src.iter().enumerate().take(r.n) {
@@ -487,22 +484,31 @@ pub fn compile(src: &impl Source, r: &Roster, buf: &mut [u8]) -> Result<usize, E
         schema::parse(text, &mut p)?;
         let (id, version) = (p.identity.unwrap_or_default(), p.version);
         let e = tables[S_ASSEMBLY] + k * ASSEMBLY_SIZE;
-        let ident = encode_identity(&mut out, &id);
-        let dir = out.plain(src.dir(at));
-        let man = out.plain(src.manifest_path(at));
+        let identity = encode_identity(&mut out, &id);
+        let directory = out.plain(src.dir(at));
+        let manifest = out.plain(src.manifest_path(at));
         let name = out.raw(id.name);
-        out.u32(e, src.flags(at) | if k == 0 { ASM_ROOT } else { 0 });
-        out.str_at(e + 4, ident);
-        out.str_at(e + 12, dir);
-        out.str_at(e + 20, man);
-        out.str_at(e + 28, name);
-        out.u32(e + 36, (version[0] as u32) << 16 | version[1] as u32);
-        out.u32(e + 40, (version[2] as u32) << 16 | version[3] as u32);
-        out.u32(e + 44, 0);
+        let record = AssemblyRecord {
+            flags: src.flags(at) | if k == 0 { ASM_ROOT } else { 0 },
+            identity,
+            directory,
+            manifest,
+            name,
+            version: [(version[0] as u32) << 16 | version[1] as u32, (version[2] as u32) << 16 | version[3] as u32],
+            _reserved: 0,
+        };
+        out.record(e, &record);
     }
     out.align();
     let total = out.heap;
-    out.u32(8, total as u32);
+    let header = Header {
+        magic: MAGIC,
+        version: VERSION,
+        total: total as u32,
+        sections: SECTIONS as u32,
+        tables: core::array::from_fn(|s| SectionTable { off: tables[s] as u32, count: counts.n[s] as u32 }),
+    };
+    out.record(0, &header);
     if !measuring && total > out.buf.len() {
         return Err(Error::Buffer);
     }

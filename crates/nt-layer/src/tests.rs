@@ -9,13 +9,21 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr, VecMemory};
+use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr, VecMemory, field};
 use nt_abi::{Limits, NtReply, NtRequest};
+use nt_types::abi::{
+    BuffPtr, FileStandardInformation, IoStatusBlock, ObjectAttributes, Plain, ProcessBasicInformation,
+    SystemBasicInformation, UnicodeString,
+};
 use nt_types::file::{access as acc, created, disposition as disp, options as opt};
-use nt_types::layout::object_attributes as oa;
 use nt_types::{Handle, NtStatus, RawCall, Sysno};
 
 use super::*;
+
+/// `IO_STATUS_BLOCK.Information` of the block at `at`.
+fn information(at: u64) -> GuestPtr<u64> {
+    field!(GuestPtr::<IoStatusBlock>::new(at), IoStatusBlock.information)
+}
 
 /// A cloneable in-memory sink for captured output.
 #[derive(Clone, Default)]
@@ -82,6 +90,43 @@ const OA: u64 = 0x22_0000;
 const NAME: u64 = 0x23_0000;
 const RO: u64 = 0x24_0000; // a read-only region: VecMemory has none, so this is unmapped
 
+nt_types::abi_struct! {
+    #[layout(size = 0x1_0000, no_padding)]
+    /// The `BUF` page, the tests' own layout: data in the lower half, then
+    /// 4 KiB argument slots. `T`'s helpers use `offset` (a read's or
+    /// write's `ByteOffset`) and `info` (`NtSetInformationFile`'s input);
+    /// the test files name the slots for their own arguments (`IN`, `OUTB`,
+    /// a timeout, a section size).
+    #[repr(C)]
+    struct Buf {
+        data: [u8; 0x8000] = 0,
+        offset: i64 = 0x8000,
+        _offset_rest: [u8; 0xFF8] = 0x8008,
+        info: [u8; 0x1000] = 0x9000,
+        slot_a: [u8; 0x1000] = 0xA000,
+        slot_b: [u8; 0x1000] = 0xB000,
+        slot_c: [u8; 0x1000] = 0xC000,
+        _rest: [u8; 0x3000] = 0xD000,
+    }
+}
+
+/// The `BUF` page.
+const fn buf() -> GuestPtr<Buf> {
+    GuestPtr::new(BUF)
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// `NtLockFile`'s and `NtUnlockFile`'s `ByteOffset` and `Length`, side
+    /// by side (the tests' own layout; the calls take two pointers).
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct LockRange {
+        offset: i64 = 0,
+        length: i64 = 8,
+    }
+}
+
 struct T {
     b: NtLayer,
     m: VecMemory,
@@ -127,14 +172,14 @@ impl T {
 
     fn set_name(&self, root: u64, name: &str) {
         let units: Vec<u8> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
-        self.m.write_u32(OA + oa::LENGTH as u64, oa::SIZE as u32).unwrap();
-        self.m.write_u64(OA + oa::ROOT_DIRECTORY as u64, root).unwrap();
-        self.m.write_u64(OA + oa::OBJECT_NAME as u64, NAME).unwrap();
-        self.m.write_u32(OA + oa::ATTRIBUTES as u64, nt_types::file::OBJ_CASE_INSENSITIVE).unwrap();
-        self.m.write(NAME, &(units.len() as u16).to_le_bytes()).unwrap();
-        self.m.write(NAME + 2, &(units.len() as u16).to_le_bytes()).unwrap();
-        self.m.write_u64(NAME + 8, NAME + 16).unwrap();
-        self.m.write(NAME + 16, &units).unwrap();
+        let oa = ObjectAttributes::new(NAME, nt_types::file::OBJ_CASE_INSENSITIVE);
+        self.m.write_pod(GuestPtr::new(OA), &ObjectAttributes { root_directory: root, ..oa }).unwrap();
+        // The text right after the string.
+        let text = NAME + UnicodeString::SIZE as u64;
+        let n = units.len() as u16;
+        let us = UnicodeString { length: n, maximum_length: n, buffer: BuffPtr::new(text) };
+        self.m.write_pod(GuestPtr::new(NAME), &us).unwrap();
+        self.m.write(text, &units).unwrap();
     }
 
     /// `NtCreateFile` of `name` (relative to `root` when it is not NULL).
@@ -170,15 +215,20 @@ impl T {
     }
 
     fn info(&self) -> u64 {
-        self.m.read_u64(IOSB + 8).unwrap()
+        self.m.read_pod(information(IOSB)).unwrap()
+    }
+
+    /// The `T` an answer left at `BUF`.
+    fn buf<P: nt_types::abi::Plain>(&self) -> P {
+        self.m.read_pod(GuestPtr::<P>::new(BUF)).unwrap()
     }
 
     fn write(&mut self, h: Handle, data: &[u8], offset: Option<i64>) -> NtStatus {
         self.m.write(BUF, data).unwrap();
         let off_ptr = match offset {
             Some(o) => {
-                self.m.write_u64(BUF + 0x8000, o as u64).unwrap();
-                BUF + 0x8000
+                self.m.write_pod(field!(buf(), Buf.offset), &o).unwrap();
+                field!(buf(), Buf.offset).addr()
             }
             None => 0,
         };
@@ -188,8 +238,8 @@ impl T {
     fn read(&mut self, h: Handle, len: u64, offset: Option<i64>) -> (NtStatus, Vec<u8>) {
         let off_ptr = match offset {
             Some(o) => {
-                self.m.write_u64(BUF + 0x8000, o as u64).unwrap();
-                BUF + 0x8000
+                self.m.write_pod(field!(buf(), Buf.offset), &o).unwrap();
+                field!(buf(), Buf.offset).addr()
             }
             None => 0,
         };
@@ -203,8 +253,10 @@ impl T {
     }
 
     fn set_position(&mut self, h: Handle, pos: i64) -> NtStatus {
-        self.m.write_u64(BUF + 0x9000, pos as u64).unwrap();
-        self.call(RawCall::new(Sysno::NtSetInformationFile, &[h.0, IOSB, BUF + 0x9000, 8, 14]))
+        // FILE_POSITION_INFORMATION: one LARGE_INTEGER.
+        let info = field!(buf(), Buf.info).cast::<i64>();
+        self.m.write_pod(info, &pos).unwrap();
+        self.call(RawCall::new(Sysno::NtSetInformationFile, &[h.0, IOSB, info.addr(), 8, 14]))
     }
 
     fn close(&mut self, h: Handle) -> NtStatus {
@@ -328,9 +380,10 @@ fn create_write_read_round_trip() {
     // Write at an offset past the end extends the file with zeros.
     assert_eq!(t.write(h, b"!", Some(13)), NtStatus::SUCCESS);
     assert_eq!(t.query_file(h, 5, 24), NtStatus::SUCCESS);
-    assert_eq!(t.m.read_u64(BUF + 8).unwrap(), 14, "EndOfFile");
-    assert_eq!(t.m.read_u32(BUF + 16).unwrap(), 1, "NumberOfLinks");
-    assert_eq!(t.m.read_vec(BUF + 20, 2).unwrap(), [0, 0], "not delete-pending, not a directory");
+    let std = t.buf::<FileStandardInformation>();
+    assert_eq!(std.end_of_file, 14, "EndOfFile");
+    assert_eq!(std.number_of_links, 1, "NumberOfLinks");
+    assert_eq!([std.delete_pending, std.directory], [0, 0], "not delete-pending, not a directory");
     assert_eq!(t.info(), 24);
     // FILE_WRITE_TO_END_OF_FILE.
     assert_eq!(t.write(h, b"?", Some(-1)), NtStatus::SUCCESS);
@@ -535,7 +588,7 @@ fn create_option_and_access_checks() {
     };
     assert_eq!(t.call(bad(8, 0x80)), NtStatus::INVALID_PARAMETER);
     assert_eq!(t.call(bad(7, 0x8000_0000)), NtStatus::INVALID_PARAMETER);
-    t.m.write_u32(OA + oa::ATTRIBUTES as u64, 0x8000).unwrap();
+    t.m.write_pod(field!(GuestPtr::<ObjectAttributes>::new(OA), ObjectAttributes.attributes), &0x8000).unwrap();
     assert_eq!(t.call(bad(7, 0x80)), NtStatus::INVALID_PARAMETER);
 }
 
@@ -552,10 +605,11 @@ fn create_malicious_arguments() {
     assert_eq!(t.call(c(OUT, OA, 0)), NtStatus::ACCESS_VIOLATION);
     assert_eq!(t.call(c(OUT + 1, OA, IOSB)), NtStatus::DATATYPE_MISALIGNMENT);
     // A name buffer running past its mapping.
-    t.m.write_u64(NAME + 8, NAME + 0x1000 - 4).unwrap();
+    let buffer = field!(GuestPtr::<UnicodeString>::new(NAME), UnicodeString.buffer);
+    t.m.write_pod(buffer, &BuffPtr::new(NAME + 0x1000 - 4)).unwrap();
     assert_eq!(t.call(c(OUT, OA, IOSB)), NtStatus::ACCESS_VIOLATION);
     // No name at all.
-    t.m.write_u64(OA + oa::OBJECT_NAME as u64, 0).unwrap();
+    t.m.write_pod(field!(GuestPtr::<ObjectAttributes>::new(OA), ObjectAttributes.object_name), &0).unwrap();
     assert_eq!(t.call(c(OUT, OA, IOSB)), NtStatus::OBJECT_PATH_SYNTAX_BAD);
     // An unwritable handle output: the file is created, and the handle the
     // guest never received is closed again.
@@ -594,7 +648,7 @@ fn null_device() {
         assert_eq!(t.info(), 9);
         assert_eq!(t.read(h, 4, None).0, NtStatus::END_OF_FILE);
         assert_eq!(t.query_file(h, 5, 24), NtStatus::SUCCESS, "standard information of a device (M4)");
-        assert_eq!(t.m.read_u64(BUF + 8).unwrap(), 0, "no end of file");
+        assert_eq!(t.buf::<FileStandardInformation>().end_of_file, 0, "no end of file");
         assert_eq!(t.query_file(h, 4, 40), NtStatus::INVALID_DEVICE_REQUEST, "no times");
         assert_eq!(t.create(h.0, "x", RW, disp::FILE_OPEN, SYNC).0, NtStatus::OBJECT_TYPE_MISMATCH);
     }
@@ -676,10 +730,11 @@ fn process_information() {
     let q = |h: u64, class, buf, len, rl| RawCall::new(Sysno::NtQueryInformationProcess, &[h, class, buf, len, rl]);
     assert_eq!(t.call(q(u64::MAX, 0, BUF, 48, OUT)), NtStatus::SUCCESS);
     assert_eq!(t.m.read_u32(OUT).unwrap(), 48);
-    assert_eq!(t.m.read_u32(BUF).unwrap(), NtStatus::PENDING.to_raw(), "ExitStatus while running");
-    assert_eq!(t.m.read_u64(BUF + 8).unwrap(), 0x7_0000, "PebBaseAddress");
-    assert_eq!(t.m.read_u64(BUF + 16).unwrap(), 0xF, "AffinityMask");
-    assert_eq!(t.m.read_u64(BUF + 32).unwrap(), 8, "UniqueProcessId, as in the TEB");
+    let pbi = t.buf::<ProcessBasicInformation>();
+    assert_eq!(pbi.exit_status, NtStatus::PENDING.to_raw(), "ExitStatus while running");
+    assert_eq!(pbi.peb_base_address, 0x7_0000, "PebBaseAddress");
+    assert_eq!(pbi.affinity_mask, 0xF, "AffinityMask");
+    assert_eq!(pbi.unique_process_id, 8, "UniqueProcessId, as in the TEB");
     // Malicious: wrong length, null and misaligned buffers, unknown classes,
     // wrong handles.
     assert_eq!(t.call(q(u64::MAX, 0, BUF, 47, 0)), NtStatus::INFO_LENGTH_MISMATCH);
@@ -705,11 +760,13 @@ fn system_information() {
     let q = |class, buf, len, rl| RawCall::new(Sysno::NtQuerySystemInformation, &[class, buf, len, rl]);
     assert_eq!(t.call(q(0, BUF, 64, OUT)), NtStatus::SUCCESS);
     assert_eq!(t.m.read_u32(OUT).unwrap(), 64);
-    assert_eq!(t.m.read_u32(BUF + 8).unwrap(), 0x1000, "PageSize");
-    assert_eq!(t.m.read_u32(BUF + 24).unwrap(), 0x1_0000, "AllocationGranularity");
-    assert_eq!(t.m.read_u64(BUF + 32).unwrap(), 0x1_0000, "MinimumUserModeAddress");
-    assert_eq!(t.m.read_u64(BUF + 40).unwrap(), 0x3FFF_FFFF_FFFF, "MaximumUserModeAddress");
-    assert_eq!(t.m.read_vec(BUF + 56, 1).unwrap(), [4], "NumberOfProcessors");
+    let sbi = t.m.read_pod(GuestPtr::<SystemBasicInformation>::new(BUF)).unwrap();
+    assert_eq!(sbi.page_size, 0x1000, "PageSize");
+    assert_eq!(sbi.allocation_granularity, 0x1_0000, "AllocationGranularity");
+    assert_eq!(sbi.minimum_user_mode_address, 0x1_0000, "MinimumUserModeAddress");
+    assert_eq!(sbi.maximum_user_mode_address, 0x3FFF_FFFF_FFFF, "MaximumUserModeAddress");
+    assert_eq!(sbi.number_of_processors, 4, "NumberOfProcessors");
+    assert_eq!((sbi._pad0, sbi._pad1), (0, [0; 7]), "the holes are zero");
     assert_eq!(t.call(q(0, BUF, 63, 0)), NtStatus::INFO_LENGTH_MISMATCH);
     assert_eq!(t.call(q(0, BUF, 0xFFFF_FFFF, 0)), NtStatus::INFO_LENGTH_MISMATCH);
     assert_eq!(t.call(q(0, 0, 64, 0)), NtStatus::ACCESS_VIOLATION);

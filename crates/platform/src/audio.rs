@@ -105,7 +105,8 @@ impl Guid {
     }
 
     /// The 16 bytes of the `GUID` structure in Windows' memory (x86-64:
-    /// Data1 to Data3 little-endian).
+    /// Data1 to Data3 little-endian). Its own codec: platform may not
+    /// depend on nt-types (`check-platform-deps`).
     pub fn to_bytes(&self) -> [u8; 16] {
         let mut b = [0; 16];
         b[0..4].copy_from_slice(&self.data1.to_le_bytes());

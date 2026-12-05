@@ -3,6 +3,8 @@
 //! `manifestVersion="1.0"`; an asm.v1 element outside [`KNOWN`] is refused,
 //! elements of other namespaces are skipped (run r1).
 
+use nt_types::abi::Guid;
+
 use crate::Error;
 use crate::xml::{self, Attrs, Handler};
 
@@ -105,18 +107,12 @@ pub fn parse_guid(s: &str) -> Option<[u8; 16]> {
         return None;
     }
     let hex = |r: core::ops::Range<usize>| u64::from_str_radix(&s[r], 16).ok();
-    let d1 = hex(0..8)? as u32;
-    let d2 = hex(9..13)? as u16;
-    let d3 = hex(14..18)? as u16;
-    let mut g = [0u8; 16];
-    g[0..4].copy_from_slice(&d1.to_le_bytes());
-    g[4..6].copy_from_slice(&d2.to_le_bytes());
-    g[6..8].copy_from_slice(&d3.to_le_bytes());
+    let mut g = Guid { data1: hex(0..8)? as u32, data2: hex(9..13)? as u16, data3: hex(14..18)? as u16, data4: [0; 8] };
     let tail = [19, 21, 24, 26, 28, 30, 32, 34];
-    for (i, &p) in tail.iter().enumerate() {
-        g[8 + i] = hex(p..p + 2)? as u8;
+    for (b, &p) in g.data4.iter_mut().zip(&tail) {
+        *b = hex(p..p + 2)? as u8;
     }
-    Some(g)
+    Some(g.to_bytes())
 }
 
 /// What a manifest says, element by element. Every callback defaults to

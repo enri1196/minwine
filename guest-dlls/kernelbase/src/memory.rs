@@ -9,9 +9,8 @@
 use core::mem::size_of;
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, addr_of, read_u32, read_u64};
-use nt_types::abi::{MemoryBasicInformation, MemoryStatus, MemoryStatusEx};
-use nt_types::layout::system_basic_information as sbi;
+use guest_common::ptr::{self, GuestPtr, addr_of};
+use nt_types::abi::{MemoryBasicInformation, MemoryStatus, MemoryStatusEx, SystemBasicInformation};
 use nt_types::memory::{
     MEM_COMMIT, MEM_RELEASE, PAGE_EXECUTE, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY,
     PAGE_READONLY, PAGE_READWRITE, PAGE_WRITECOPY,
@@ -483,21 +482,19 @@ pub extern "system" fn GlobalUnWire(h: u64) -> u32 {
 }
 
 /// `SYSTEM_BASIC_INFORMATION`.
-fn basic_info() -> Option<[u64; 8]> {
-    let mut b = [0u64; 8];
-    let s = imports::NtQuerySystemInformation(0, addr_of(&mut b), sbi::SIZE as u32, 0);
+fn basic_info() -> Option<SystemBasicInformation> {
+    let mut b = SystemBasicInformation::default();
+    let s = imports::NtQuerySystemInformation(0, addr_of(&mut b), size_of::<SystemBasicInformation>() as u32, 0);
     (s == 0).then_some(b)
 }
 
 /// The sandbox's memory, in bytes: (physical, user address space). The
 /// guest is the machine's only user (D58), so all of it is available.
 fn memory() -> Option<(u64, u64)> {
-    let mut b = basic_info()?;
-    let a = addr_of(&mut b);
-    let page = read_u32(a + sbi::PAGE_SIZE as u64) as u64;
-    let pages = read_u32(a + sbi::NUMBER_OF_PHYSICAL_PAGES as u64) as u64;
-    let lo = read_u64(a + sbi::MINIMUM_USER_MODE_ADDRESS as u64);
-    let hi = read_u64(a + sbi::MAXIMUM_USER_MODE_ADDRESS as u64);
+    let b = basic_info()?;
+    let page = b.page_size as u64;
+    let pages = b.number_of_physical_pages as u64;
+    let (lo, hi) = (b.minimum_user_mode_address, b.maximum_user_mode_address);
     Some((page * pages, hi - lo + 1))
 }
 

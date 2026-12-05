@@ -4,7 +4,7 @@
 for (`docs/m9-implementation-tasks.md`, Task 44, item 1). It was drafted
 from the decisions and evidence already in the tree. It records no decision
 of its own. Rows 11 to 13 were settled by the user on 2026-12-05, ahead of
-the task, in D697.
+the task, in D716.
 
 - Task 44 is still `[TODO]`. Under the plan's §3 rule 1, it cannot be claimed
   until its dependency Task 43 is `[DONE]`.
@@ -46,9 +46,9 @@ States:
 | 8 | Provided-buffer rings | reads of unknown length | open | reject for M9 (no call site) |
 | 9 | SQPOLL | the reactor's ring | open | reject without a prototype |
 | 10 | IOPOLL | the reactor's ring | open | reject (no call site) |
-| 11 | The timer scheduler on the reactor | `crates/runtime/src/timers.rs` | decided (D697) | move, no fallback (being implemented) |
-| 12 | `IORING_OP_TIMEOUT` in place of the timerfds | the reactor | decided (D697) | retain (being implemented) |
-| 13 | timerfd | the timer scheduler | decided (D697, replacing D253's choice) | drop (being implemented) |
+| 11 | The timer scheduler on the reactor | `crates/runtime/src/timers.rs` | decided (D716) | move, no fallback (being implemented) |
+| 12 | `IORING_OP_TIMEOUT` in place of the timerfds | the reactor | decided (D716) | retain (being implemented) |
+| 13 | timerfd | the timer scheduler | decided (D716, replacing D253's choice) | drop (being implemented) |
 | 14 | `pidfd_getfd` against `SCM_RIGHTS` | child bootstrap and handle transfer | reasoned (D273) | reject |
 | 15 | fanotify against inotify | directory change notifications | reasoned (D297) | reject |
 | 16 | `copy_file_range`, `FICLONE`, sparse calls | `CopyFileEx`, the sparse FSCTLs | decided (D302, D303) | retain (done) |
@@ -206,7 +206,7 @@ for this on 2026-11-20.
 IOPOLL completes by polling, for `O_DIRECT` I/O on devices that support it.
 minwine does no `O_DIRECT` I/O (row 7). **Proposed:** reject, no call site.
 
-### 11. The timer scheduler on the reactor: moved (D697)
+### 11. The timer scheduler on the reactor: moved (D716)
 
 - **Evidence.** `docs/m9-evidence/task44-item3-timers-on-reactor/`. The
   prototype (`prototype.patch`) is not in the tree. It ran 10 alternating
@@ -265,7 +265,7 @@ minwine does no `O_DIRECT` I/O (row 7). **Proposed:** reject, no call site.
   - This does not contradict (a) or (b). It adds that the read gain
     behind (b) was measured before D392 and is not seen on current code
     with cached reads.
-- **Decided (2026-12-05, the user, D697).** Move the scheduler to the
+- **Decided (2026-12-05, the user, D716).** Move the scheduler to the
   reactor, with no fallback thread. The user's reasons: no regression was
   measured, set + cancel gains, and concentrating the host waiting in
   io_uring removes the timerfds from the runtime. This replaces (a) and (b)
@@ -275,17 +275,17 @@ minwine does no `O_DIRECT` I/O (row 7). **Proposed:** reject, no call site.
     `NtSetTimer` with `STATUS_NOT_SUPPORTED`, logged once, as D257 does for
     asynchronous I/O. The reactor cancels its armed timeouts at wind-down.
     A timer-only process runs `minwine-io` in place of `minwine-timers`.
-  - The cause of the first run's read gain stays unexplained. D697 asks for
+  - The cause of the first run's read gain stays unexplained. D716 asks for
     a benchmark where the reactor carries I/O (pipe reads).
 
-### 12. `IORING_OP_TIMEOUT` in place of the timerfds: decided with row 11 (D697)
+### 12. `IORING_OP_TIMEOUT` in place of the timerfds: decided with row 11 (D716)
 
 - **Availability.** `IORING_TIMEOUT_REALTIME` is in the 6.8 UAPI headers.
 - **Change.** It would save two `timerfd_settime` calls per pass and two
   descriptors.
 - **Constraint.** It only applies if the scheduler moves to the reactor.
 - **Proposed.** Decide together with row 11(b). Not measured.
-- **Decided (D697).** One absolute timeout per clock (`IORING_TIMEOUT_ABS`,
+- **Decided (D716).** One absolute timeout per clock (`IORING_TIMEOUT_ABS`,
   plus `IORING_TIMEOUT_REALTIME` for absolute due times). The reactor
   re-arms only for an earlier deadline, with `ASYNC_CANCEL` and a new
   timeout; both opcodes are already required. `TIMEOUT_REMOVE` with
@@ -294,11 +294,11 @@ minwine does no `O_DIRECT` I/O (row 7). **Proposed:** reject, no call site.
 
 ## Item 3: descriptors, timers, notifications, copies and futexes
 
-### 13. timerfd: dropped (D697)
+### 13. timerfd: dropped (D716)
 
-Until D697, two timerfds (monotonic and realtime) and an eventfd drove the
+Until D716, two timerfds (monotonic and realtime) and an eventfd drove the
 waitable timers (D253), and timerfd was a required building block (D218),
-probed as R5. D697 replaces them with row 12's timeouts.
+probed as R5. D716 replaces them with row 12's timeouts.
 - timerfd leaves the required building blocks.
 - R5's check `timerfd.create` becomes `io_uring.timeout`: an absolute
   timeout on each clock completes.

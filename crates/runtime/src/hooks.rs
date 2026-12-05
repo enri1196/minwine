@@ -4,21 +4,32 @@
 //! procedure; this side keeps the chains, each thread's call frames, and
 //! delivers low-level calls as sync sends to the installing thread.
 use crate::{Runtime, dispatch::lock, vm::Host};
+use guest_mem::{GuestMemoryExt, GuestPtr};
 use nt_layer::hooks::{self as model, LOW_LEVEL_TIMEOUT, LowLevel, Step, wh};
 use nt_layer::keys::Press;
 use nt_layer::messages::{Envelope, Message, SendKind};
 use nt_layer::windows::Desktop;
-use nt_types::window::{self as op, hook as sel, private, record as rec};
+use nt_types::abi::{KbdLlHookStruct, MsLlHookStruct, Plain, Point};
+use nt_types::window::{self as op, HookStep, MessageRecord, hook as sel, private, record as rec};
 use platform::video::WindowEvent;
 
 type R = std::result::Result<u64, u32>;
 
 const BAD_POINTER: u32 = 998;
 
-/// The record of a chain step (`nt_types::window::hook`'s layout).
-fn step_record(s: Step) -> [u64; 8] {
+/// The record of a chain step (D694's hook arm).
+fn step_record(s: Step) -> HookStep {
     let h = s.hook;
-    [h.proc, h.handle, u64::from(h.owner), h.seq, u64::from(h.global()), h.id as i64 as u64, u64::from(s.pushed), 0]
+    HookStep {
+        proc: h.proc,
+        hook: h.handle,
+        thread: u64::from(h.owner),
+        sequence: h.seq,
+        global: u64::from(h.global()),
+        id: h.id as i64 as u64,
+        pushed: u64::from(s.pushed),
+        _reserved: 0,
+    }
 }
 
 /// The low-level events platform event `e` makes, when low-level hooks
@@ -29,22 +40,19 @@ pub(crate) fn hold_for(ui: &Desktop, e: &WindowEvent, now: u64) -> Option<Vec<Lo
     if !low.is_empty() || ui.hooks.holding() { Some(low) } else { None }
 }
 
+/// A KBDLLHOOKSTRUCT (its 24 bytes, `dwExtraInfo` 0) in a low-level
+/// event's 32-byte buffer.
 fn kbd(vk: u8, scan: u32, flags: u32, time: u32) -> [u8; 32] {
     let mut b = [0u8; 32];
-    b[0..4].copy_from_slice(&u32::from(vk).to_le_bytes());
-    b[4..8].copy_from_slice(&scan.to_le_bytes());
-    b[8..12].copy_from_slice(&flags.to_le_bytes());
-    b[12..16].copy_from_slice(&time.to_le_bytes());
+    KbdLlHookStruct { vk_code: u32::from(vk), scan_code: scan, flags, time, extra_info: 0 }.write_to(&mut b);
     b
 }
 
+/// An MSLLHOOKSTRUCT (flags 0: real input, never injected).
 fn msll(x: i32, y: i32, data: u32, time: u32, extra: u64) -> [u8; 32] {
     let mut b = [0u8; 32];
-    b[0..4].copy_from_slice(&x.to_le_bytes());
-    b[4..8].copy_from_slice(&y.to_le_bytes());
-    b[8..12].copy_from_slice(&data.to_le_bytes());
-    b[16..20].copy_from_slice(&time.to_le_bytes());
-    b[24..32].copy_from_slice(&extra.to_le_bytes());
+    MsLlHookStruct { pt: Point { x, y }, mouse_data: data, time, extra_info: extra, ..MsLlHookStruct::default() }
+        .write_to(&mut b);
     b
 }
 
@@ -133,8 +141,7 @@ impl<H: Host> Runtime<H> {
 
     fn write_step(&self, at: u64, s: Option<Step>) -> R {
         let Some(s) = s else { return Ok(0) };
-        let b: Vec<u8> = step_record(s).iter().flat_map(|v| v.to_le_bytes()).collect();
-        self.mem.write(at, &b).map_err(|_| BAD_POINTER)?;
+        self.mem.write_pod(GuestPtr::new(at), &step_record(s)).map_err(|_| BAD_POINTER)?;
         Ok(1)
     }
 
@@ -193,9 +200,14 @@ impl<H: Host> Runtime<H> {
                 let e = Envelope::new(0, private::HOOK_FORWARD, block, 0, false, SendKind::Sync);
                 let id = lock(&self.windows).queues.send(tid, to, e, now).map_err(|_| 1444u32)?;
                 let deadline = now.saturating_add(LOW_LEVEL_TIMEOUT);
-                let r = [rec::PENDING, 0, u64::from(private::HOOK_FORWARD), 0, deadline, 0, 0, id];
-                let b: Vec<u8> = r.iter().flat_map(|v| v.to_le_bytes()).collect();
-                self.mem.write(out, &b).map_err(|_| BAD_POINTER)?;
+                let r = MessageRecord {
+                    kind: rec::PENDING,
+                    message: u64::from(private::HOOK_FORWARD),
+                    lparam: deadline,
+                    extra: id,
+                    ..MessageRecord::default()
+                };
+                self.mem.write_pod(GuestPtr::new(out), &r).map_err(|_| BAD_POINTER)?;
                 Ok(1)
             }
             _ => Err(87),

@@ -229,6 +229,25 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 30, no_padding)]
+    /// `NMTCKEYDOWN`: TCN_KEYDOWN, declared under `#include <pshpack1.h>`,
+    /// so packed to 1 (D688 rule 6): `wVKey` at 24 and `flags` at 26, 30
+    /// bytes in all. Windows writes `flags` there (D710, run ctl-defects
+    /// r1: bytes 24 to 32 `27 00 4d 01 00 00 00 00` for VK_RIGHT with
+    /// lParam 0x014D0001). Before: comctl32 `tab.rs` `key`, a zeroed
+    /// `[u8; 32]` with the key at 24 and the flags at 28.
+    #[repr(C, packed)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NmTcKeyDown {
+        pub hdr: NmHdr = 0,
+        /// `wVKey`.
+        pub vkey: u16 = 24,
+        /// `flags`: the key message's lParam's high word.
+        pub flags: u32 = 26,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 32, no_padding, plain)]
     /// `TBBUTTON`: TB_ADDBUTTONS, TB_INSERTBUTTON, TB_GETBUTTON and
     /// NMTOOLBAR's button. Before: comctl32 `toolbar.rs` `read_tbbutton`

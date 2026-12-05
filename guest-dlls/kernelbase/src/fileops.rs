@@ -10,9 +10,11 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, write_u32, write_u64};
 use nt_types::NtStatus;
-use nt_types::abi::{Copyfile2ExtendedParameters, FileRenameInformation, FileTime, Win32FileAttributeData};
+use nt_types::abi::{
+    Copyfile2ExtendedParameters, Curdir, FileRenameInformation, FileTime, KuserSharedData, RtlUserProcessParameters,
+    Win32FileAttributeData,
+};
 use nt_types::file::{access as acc, attribute, disposition as d, disposition_ex, info_class as ic, options as opt};
-use nt_types::layout::process_parameters as pp;
 
 use crate::base::{
     self, IoStatusBlock, NtPath, OBJ_CASE_INSENSITIVE, ObjectAttributes, TRUE, UnicodeString, Wide, bool_of, err, fail,
@@ -467,8 +469,8 @@ pub extern "system" fn GetTempPathW(size: u32, buffer: u64) -> u32 {
         return 0;
     }
     let mut n = n;
-    if read_u16(full.addr() + 2 * (n as u64 - 1)) != b'\\' as u16 {
-        ptr::write_u16(full.addr() + 2 * n as u64, b'\\' as u16);
+    if GuestPtr::<u16>::new(full.addr()).add(n - 1).read() != b'\\' as u16 {
+        GuestPtr::<u16>::new(full.addr()).add(n).write(b'\\' as u16);
         n += 1;
     }
     base::copy_wide(full.addr(), n, buffer, size as usize) as u32
@@ -516,7 +518,7 @@ pub extern "system" fn GetTempFileNameW(path: u64, prefix: u64, unique: u32, out
         let mut at = out;
         ptr::copy(at, path, 2 * plen as u64);
         at += 2 * plen as u64;
-        if plen > 0 && read_u16(path + 2 * (plen as u64 - 1)) != b'\\' as u16 {
+        if plen > 0 && GuestPtr::<u16>::new(path).add(plen - 1).read() != b'\\' as u16 {
             ptr::write_u16(at, b'\\' as u16);
             at += 2;
         }
@@ -604,7 +606,8 @@ pub extern "system" fn SetCurrentDirectoryA(name: u64) -> u32 {
 
 /// The Windows directory from `KUSER_SHARED_DATA.NtSystemRoot`.
 fn system_root() -> (u64, usize) {
-    let at = nt_types::layout::KUSER_SHARED_DATA + nt_types::layout::kuser_shared_data::NT_SYSTEM_ROOT as u64;
+    let kusd = GuestPtr::<KuserSharedData>::new(nt_types::layout::KUSER_SHARED_DATA);
+    let at = field!(kusd, KuserSharedData.nt_system_root).addr();
     (at, ptr::wcslen(at))
 }
 
@@ -632,9 +635,9 @@ pub extern "system" fn GetSystemDirectoryW(buffer: u64, size: u32) -> u32 {
     }
     ptr::copy(buffer, at, 2 * n as u64);
     for (i, &c) in tail.iter().enumerate() {
-        ptr::write_u16(buffer + 2 * (n + i) as u64, c);
+        GuestPtr::<u16>::new(buffer).add(n + i).write(c);
     }
-    ptr::write_u16(buffer + 2 * total as u64, 0);
+    GuestPtr::<u16>::new(buffer).add(total).write(0);
     total as u32
 }
 
@@ -678,7 +681,7 @@ pub extern "system" fn SearchPathW(path: u64, name: u64, ext: u64, size: u32, bu
     let nlen = ptr::wcslen(name);
     let has_ext = (0..nlen)
         .rev()
-        .map(|i| read_u16(name + 2 * i as u64))
+        .map(|i| GuestPtr::<u16>::new(name).add(i).read())
         .take_while(|&c| c != b'\\' as u16 && c != b'/' as u16)
         .any(|c| c == b'.' as u16);
     let elen = if ext == 0 || has_ext { 0 } else { ptr::wcslen(ext) };
@@ -691,7 +694,7 @@ pub extern "system" fn SearchPathW(path: u64, name: u64, ext: u64, size: u32, bu
         let mut at = cand.addr();
         ptr::copy(at, dir, 2 * dlen as u64);
         at += 2 * dlen as u64;
-        if dlen > 0 && read_u16(dir + 2 * (dlen as u64 - 1)) != b'\\' as u16 {
+        if dlen > 0 && GuestPtr::<u16>::new(dir).add(dlen - 1).read() != b'\\' as u16 {
             ptr::write_u16(at, b'\\' as u16);
             at += 2;
         }
@@ -707,7 +710,7 @@ pub extern "system" fn SearchPathW(path: u64, name: u64, ext: u64, size: u32, bu
         Some(GetFullPathNameW(cand.addr(), size, buffer, file_part))
     };
     // A name with a path part is looked up as it is.
-    let has_path = (0..nlen).any(|i| matches!(read_u16(name + 2 * i as u64), 0x5C | 0x2F | 0x3A));
+    let has_path = (0..nlen).any(|i| matches!(GuestPtr::<u16>::new(name).add(i).read(), 0x5C | 0x2F | 0x3A));
     let r = if has_path {
         try_dir(name, 0)
     } else if path != 0 {
@@ -720,9 +723,11 @@ pub extern "system" fn SearchPathW(path: u64, name: u64, ext: u64, size: u32, bu
         for which in 0..4 {
             let n = match which {
                 0 => {
-                    let img = field!(base::param_string(pp::IMAGE_PATH_NAME), UnicodeString.buffer).read().addr();
+                    let path = field!(base::params(), RtlUserProcessParameters.image_path_name);
+                    let img = field!(path, UnicodeString.buffer).read().addr();
                     let l = ptr::wcslen(img);
-                    let cut = (0..l).rev().find(|&i| read_u16(img + 2 * i as u64) == b'\\' as u16).unwrap_or(0);
+                    let cut =
+                        (0..l).rev().find(|&i| GuestPtr::<u16>::new(img).add(i).read() == b'\\' as u16).unwrap_or(0);
                     ptr::copy(dirs.addr(), img, 2 * cut as u64);
                     cut as u32
                 }
@@ -753,7 +758,7 @@ fn search_list(list: u64, try_dir: &dyn Fn(u64, usize) -> Option<u32>) -> Option
     let n = ptr::wcslen(list);
     let mut start = 0;
     for i in 0..=n {
-        if i == n || read_u16(list + 2 * i as u64) == b';' as u16 {
+        if i == n || GuestPtr::<u16>::new(list).add(i).read() == b';' as u16 {
             if i > start
                 && let Some(r) = try_dir(list + 2 * start as u64, i - start)
             {
@@ -823,7 +828,7 @@ pub extern "system" fn GetCompressedFileSizeA(name: u64, high: u64) -> u32 {
 /// name has a path or `NoDefaultCurrentDirectoryInExePath` is set.
 #[unsafe(no_mangle)]
 pub extern "system" fn NeedCurrentDirectoryForExePathW(name: u64) -> u32 {
-    if (0..ptr::wcslen(name)).any(|i| read_u16(name + 2 * i as u64) == b'\\' as u16) {
+    if (0..ptr::wcslen(name)).any(|i| GuestPtr::<u16>::new(name).add(i).read() == b'\\' as u16) {
         return TRUE;
     }
     (env_var("NoDefaultCurrentDirectoryInExePath").is_none()) as u32
@@ -863,6 +868,7 @@ pub(crate) fn volume_handle(root: u64) -> Result<u64, u32> {
     if root != 0 && read_u16(root) != 0 {
         return base::open_dos(root, acc::FILE_READ_ATTRIBUTES, opts);
     }
-    let cwd = field!(base::param_string(pp::CURRENT_DIRECTORY_DOS_PATH), UnicodeString.buffer).read().addr();
+    let dir = field!(base::params(), RtlUserProcessParameters.current_directory);
+    let cwd = field!(field!(dir, Curdir.dos_path), UnicodeString.buffer).read().addr();
     base::open_dos(cwd, acc::FILE_READ_ATTRIBUTES, opts)
 }

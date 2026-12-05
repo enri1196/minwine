@@ -10,7 +10,9 @@
 
 use std::os::fd::AsFd;
 
+use guest_mem::to_bytes;
 use nt_abi::NtRequest;
+use nt_types::abi::{DuplicateExtentsData, FileAllocatedRangeBuffer, FileZeroDataInformation, Plain};
 use nt_types::file::{access as acc, fsctl};
 use nt_types::{Handle, NtStatus};
 
@@ -24,10 +26,6 @@ const UNIT: u64 = fsctl::SPARSE_UNIT;
 /// end?
 pub(crate) fn serves(b: &NtLayer, h: Handle) -> bool {
     !h.is_pseudo() && b.handles.get(h).is_ok_and(|e| matches!(&e.object, Object::File(f) if f.pipe.is_none()))
-}
-
-fn i64_at(b: &[u8], o: usize) -> i64 {
-    i64::from_le_bytes(b[o..o + 8].try_into().expect("8 bytes"))
 }
 
 /// Check the request under the lock and hand it to the blocking executor.
@@ -87,10 +85,10 @@ fn check(
             if !has(acc::FILE_WRITE_DATA) {
                 return Err(NtStatus::ACCESS_DENIED);
             }
-            if input.len() < fsctl::RANGE_SIZE {
+            let Some(z) = FileZeroDataInformation::read_from(input) else {
                 return Err(NtStatus::INVALID_PARAMETER);
-            }
-            let (from, beyond) = (i64_at(input, 0), i64_at(input, 8));
+            };
+            let (from, beyond) = (z.file_offset, z.beyond_final_zero);
             if from < 0 || beyond < from {
                 return Err(NtStatus::INVALID_PARAMETER);
             }
@@ -102,14 +100,14 @@ fn check(
             if !has(acc::FILE_READ_DATA) {
                 return Err(NtStatus::ACCESS_DENIED);
             }
-            if input.len() < fsctl::RANGE_SIZE {
+            let Some(r) = FileAllocatedRangeBuffer::read_from(input) else {
                 return Err(NtStatus::INVALID_PARAMETER);
-            }
-            let (off, len) = (i64_at(input, 0), i64_at(input, 8));
+            };
+            let (off, len) = (r.file_offset, r.length);
             if off < 0 || len < 0 || off.checked_add(len).is_none() {
                 return Err(NtStatus::INVALID_PARAMETER);
             }
-            if (output_length as usize) < fsctl::RANGE_SIZE {
+            if (output_length as usize) < FileAllocatedRangeBuffer::SIZE {
                 return Err(NtStatus::BUFFER_TOO_SMALL);
             }
         }
@@ -124,17 +122,17 @@ fn check(
             if f.is_dir {
                 return Err(NtStatus::INVALID_DEVICE_REQUEST);
             }
-            if input.len() < fsctl::COPY_RANGE_INPUT {
+            let Some(d) = DuplicateExtentsData::read_from(input) else {
                 return Err(NtStatus::INVALID_PARAMETER);
-            }
-            let (h, from, to, len) = (i64_at(input, 0), i64_at(input, 8), i64_at(input, 16), i64_at(input, 24));
+            };
+            let (h, from, to, len) = (d.file_handle, d.source_file_offset, d.target_file_offset, d.byte_count);
             if from < 0 || to < 0 || len < 0 || len as u64 > fsctl::MAX_COPY_RANGE {
                 return Err(NtStatus::INVALID_PARAMETER);
             }
             if !has(acc::FILE_WRITE_DATA) {
                 return Err(NtStatus::ACCESS_DENIED);
             }
-            let (src, granted) = crate::files::file_of(b, Handle(h as u64))?;
+            let (src, granted) = crate::files::file_of(b, Handle(h))?;
             if src.is_dir || src.pipe.is_some() {
                 return Err(NtStatus::INVALID_DEVICE_REQUEST);
             }
@@ -162,15 +160,21 @@ pub(crate) fn execute(
         fsctl::SET_SPARSE => {
             set_sparse(f, input.first().is_none_or(|&b| b != 0)).map(|()| (NtStatus::SUCCESS, 0, vec![]))
         }
+        // `check` admitted the input: at least the struct's bytes.
         fsctl::SET_ZERO_DATA => {
-            zero_data(f, i64_at(input, 0) as u64, i64_at(input, 8) as u64).map(|()| (NtStatus::SUCCESS, 0, vec![]))
+            let z = FileZeroDataInformation::read_from(input).expect("checked");
+            zero_data(f, z.file_offset as u64, z.beyond_final_zero as u64).map(|()| (NtStatus::SUCCESS, 0, vec![]))
         }
-        fsctl::QUERY_ALLOCATED_RANGES => allocated_ranges(f, i64_at(input, 0) as u64, i64_at(input, 8) as u64, length),
+        fsctl::QUERY_ALLOCATED_RANGES => {
+            let r = FileAllocatedRangeBuffer::read_from(input).expect("checked");
+            allocated_ranges(f, r.file_offset as u64, r.length as u64, length)
+        }
         // COMPRESSION_FORMAT_NONE.
         fsctl::GET_COMPRESSION => Ok((NtStatus::SUCCESS, 2, vec![0, 0])),
         fsctl::MINWINE_COPY_RANGE => match source {
             Some(src) => {
-                let (from, to, len) = (i64_at(input, 8) as u64, i64_at(input, 16) as u64, i64_at(input, 24) as usize);
+                let d = DuplicateExtentsData::read_from(input).expect("checked");
+                let (from, to, len) = (d.source_file_offset as u64, d.target_file_offset as u64, d.byte_count as usize);
                 sys::fs::copy_range(&src.0.file, from, &f.file, to, len)
                     .map(|n| (NtStatus::SUCCESS, n as u64, vec![]))
                     .map_err(|e| io_status(&e))
@@ -253,11 +257,10 @@ fn allocated_ranges(f: &FileObject, off: u64, len: u64, length: usize) -> Result
     } else {
         vec![(off, end)]
     };
-    let fit = length / fsctl::RANGE_SIZE;
-    let mut data = Vec::with_capacity(ranges.len().min(fit) * fsctl::RANGE_SIZE);
+    let fit = length / FileAllocatedRangeBuffer::SIZE;
+    let mut data = Vec::with_capacity(ranges.len().min(fit) * FileAllocatedRangeBuffer::SIZE);
     for &(s, e) in ranges.iter().take(fit) {
-        data.extend_from_slice(&(s as i64).to_le_bytes());
-        data.extend_from_slice(&((e - s) as i64).to_le_bytes());
+        data.extend_from_slice(&to_bytes(&FileAllocatedRangeBuffer { file_offset: s as i64, length: (e - s) as i64 }));
     }
     let status = if ranges.len() > fit { NtStatus::BUFFER_OVERFLOW } else { NtStatus::SUCCESS };
     Ok((status, data.len() as u64, data))

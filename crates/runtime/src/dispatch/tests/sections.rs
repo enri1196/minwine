@@ -6,8 +6,8 @@
 //! copy-on-write on real mappings are proven by `sys::mm`'s native tests
 //! and the guest conformance cases, never here.
 
+use nt_types::abi::{BuffPtr, MemoryBasicInformation, ObjectAttributes, UnicodeString};
 use nt_types::file::{access as acc, disposition, options};
-use nt_types::layout::object_attributes as oa;
 use nt_types::memory::*;
 use nt_types::section::{self as s, sec};
 
@@ -87,14 +87,11 @@ impl S {
     fn name(&self, path: &str) -> u64 {
         let units: Vec<u8> = path.encode_utf16().flat_map(u16::to_le_bytes).collect();
         let (o, n) = (self.at(OA), self.at(NAME));
-        self.mem.write(o, &[0; oa::SIZE]).unwrap();
-        self.mem.write_u32(o + oa::LENGTH as u64, oa::SIZE as u32).unwrap();
-        self.mem.write_u64(o + oa::OBJECT_NAME as u64, n).unwrap();
-        self.mem.write_u32(o + oa::ATTRIBUTES as u64, 0x40).unwrap();
-        self.mem.write(n, &(units.len() as u16).to_le_bytes()).unwrap();
-        self.mem.write(n + 2, &(units.len() as u16).to_le_bytes()).unwrap();
-        self.mem.write_u64(n + 8, n + 16).unwrap();
-        self.mem.write(n + 16, &units).unwrap();
+        self.mem.write_pod(GuestPtr::new(o), &ObjectAttributes::new(n, 0x40)).unwrap();
+        let (len, text) = (units.len() as u16, n + 16);
+        let us = UnicodeString { length: len, maximum_length: len, buffer: BuffPtr::new(text) };
+        self.mem.write_pod(GuestPtr::new(n), &us).unwrap();
+        self.mem.write(text, &units).unwrap();
         o
     }
 
@@ -198,9 +195,8 @@ impl S {
     fn query(&self, addr: u64) -> (u64, u32, u64, u32, u32, u32) {
         let c = RawCall::new(Sysno::NtQueryVirtualMemory, &[u64::MAX, addr, 0, self.at(MBI), 48, 0]);
         assert_eq!(self.status(c), NtStatus::SUCCESS);
-        let r64 = |o| self.mem.read_u64(self.at(MBI) + o).unwrap();
-        let r32 = |o| self.mem.read_u32(self.at(MBI) + o).unwrap();
-        (r64(8), r32(16), r64(24), r32(32), r32(36), r32(40))
+        let i = self.mem.read_pod(GuestPtr::<MemoryBasicInformation>::new(self.at(MBI))).unwrap();
+        (i.allocation_base, i.allocation_protect, i.region_size, i.state, i.protect, i.type_)
     }
 
     fn views(&self) -> usize {

@@ -9,14 +9,19 @@
 //! block under one SRW lock; a sound asked to stop sees the stop event, a
 //! sound that ends bumps [`ENDED`] and wakes its waiters.
 
-use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
+use alloc::boxed::Box;
+use alloc::vec::Vec;
+
+use guest_common::field;
 use mm::mme::{MAPPER, WAVEHDR_SIZE};
 use mm::sound::{self as s, Admit, Bad, Plan, Slot, Source};
 use mm::wave::{self as w, Format, Refusal};
+use nt_types::abi::WaveHdr;
 
-use crate::imports::{self as k, HeapBlock};
-use crate::ptr::{self, read_u16, read_u32, write_u32, write_u64};
+use crate::imports::{self as k, HeapBlock, ProcessHeap};
+use crate::ptr::{self, GuestPtr, GuestSlice, Locked};
 use crate::{base, f, wave};
 
 const HKEY_CURRENT_USER: u64 = 0xFFFF_FFFF_8000_0001;
@@ -49,19 +54,18 @@ struct State {
     wave_event: u64,
 }
 
-static STATE: AtomicU64 = AtomicU64::new(0);
-static LOCK: AtomicU64 = AtomicU64::new(0);
+static STATE: Locked<State> = Locked::new();
 /// Bumped each time a sound ends (the waiters' address).
 static ENDED: AtomicU32 = AtomicU32::new(0);
 static PINNED: AtomicBool = AtomicBool::new(false);
 
 /// Make the slot (at attach); false without memory.
 pub fn init() -> bool {
-    base::make(&STATE, State { slot: Slot::new(), stop_event: 0, wave_event: 0 })
+    STATE.init(State { slot: Slot::new(), stop_event: 0, wave_event: 0 })
 }
 
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
-    base::with(&LOCK, &STATE, f)
+    STATE.with(f)
 }
 
 /// The two events, made at the first sound; false when they cannot be.
@@ -153,16 +157,20 @@ fn play(data: u64, len: u32, fmt: &Format, looped: bool) -> bool {
         return false;
     };
     let hdr = header.addr();
-    write_u64(hdr + w::HDR_DATA, data);
-    write_u32(hdr + w::HDR_LENGTH, len);
-    if looped {
+    let p = GuestPtr::<WaveHdr>::new(hdr);
+    // The block is this call's own, zeroed, and no one reads it before the
+    // prepare.
+    p.write(WaveHdr {
+        data,
+        buffer_length: len,
         // Until stopped (D514 item 3: max(dwLoops, 1) passes).
-        write_u32(hdr + w::HDR_FLAGS, w::WHDR_BEGINLOOP | w::WHDR_ENDLOOP);
-        write_u32(hdr + w::HDR_LOOPS, u32::MAX);
-    }
+        flags: if looped { w::WHDR_BEGINLOOP | w::WHDR_ENDLOOP } else { 0 },
+        loops: if looped { u32::MAX } else { 0 },
+        ..WaveHdr::default()
+    });
     let queued = wave::prepare(h, hdr, WAVEHDR_SIZE) == 0 && wave::write(h, hdr, WAVEHDR_SIZE) == 0;
     let handles = [wave_event, stop_event];
-    while queued && read_u32(hdr + w::HDR_FLAGS) & w::WHDR_DONE == 0 {
+    while queued && field!(p, WaveHdr.flags).read() & w::WHDR_DONE == 0 {
         let r = k::WaitForMultipleObjects(2, handles.as_ptr() as u64, 0, INFINITE);
         if r != 0 {
             // The stop event (or a failed wait): every header back now.
@@ -181,21 +189,20 @@ fn play(data: u64, len: u32, fmt: &Format, looped: bool) -> bool {
 /// the access violation here, in the call, as on Windows (D523: native run
 /// r6 `family-exception-playsound 0xc0000005`), not in waveOut's worker.
 fn touch(data: u64, len: u32) {
-    let len = u64::from(len);
-    let mut off = 0u64;
-    while off < len {
-        let _ = ptr::read_u8(data + off);
-        off += 4096;
+    let bytes = GuestSlice::new(GuestPtr::<u8>::new(data), len as usize);
+    for off in (0..bytes.len()).step_by(4096) {
+        let _ = bytes.get(off);
     }
-    if len > 0 {
-        let _ = ptr::read_u8(data + len - 1);
+    if !bytes.is_empty() {
+        let _ = bytes.get(bytes.len() - 1);
     }
 }
 
 /// An asynchronous sound: its copy, its format, its generation; or, queued
 /// behind a synchronous sound on another thread (D523), no generation yet
-/// and the stop count it was queued at.
-struct Job {
+/// and the stop count it was queued at. Boxed on the process heap and
+/// handed to the sound's thread (`ptr::job_from_raw`).
+pub(crate) struct Job {
     block: Option<HeapBlock>,
     len: u32,
     format: Format,
@@ -206,12 +213,9 @@ struct Job {
 }
 
 extern "system" fn async_thread(job: u64) -> u32 {
-    // The thread owns the job from here (`play_sound` handed it over).
-    let owner = HeapBlock::from_raw(job);
-    let j = ptr::obj::<Job>(job);
-    let (block, len, format, looped, queued, memory, stops) =
-        (j.block.take(), j.len, j.format, j.looped, j.generation, j.memory, j.stops);
-    drop(owner);
+    // The thread owns the job from here (`play_sound` handed it over); its
+    // box is freed now, the sound's copy kept.
+    let Job { block, len, format, looped, generation: queued, memory, stops } = *ptr::job_from_raw(job);
     let Some(block) = block else { return 0 };
     // Queued: wait for the synchronous sound to end, unless a stop came
     // since the call returned (D523).
@@ -235,13 +239,13 @@ extern "system" fn async_thread(job: u64) -> u32 {
 
 // ------------------------------------------------------------ finding the sound
 
-/// A sound found: the image's address, its parse, and the heap block that
+/// A sound found: the image's address, its parse, and the buffer that
 /// holds it (none for the caller's or a resource's memory), freed with the
 /// `Found`.
 struct Found {
     image: u64,
     wave: s::Wave,
-    _owned: Option<HeapBlock>,
+    _owned: Option<Vec<u8, ProcessHeap>>,
 }
 
 /// Why no sound: an error code for the last error (not found), or an
@@ -258,8 +262,9 @@ fn read_name(name: u64, ansi: bool, buf: &mut [u16; s::MAX_NAME]) -> Option<usiz
         let n = k::MultiByteToWideChar(CP_ACP, 0, name, -1, buf.as_mut_ptr() as u64, s::MAX_NAME as i32);
         return (n > 1).then(|| n as usize - 1);
     }
+    let name = GuestSlice::new(GuestPtr::<u16>::new(name), s::MAX_NAME);
     (0..s::MAX_NAME).find(|&i| {
-        let c = read_u16(name + 2 * i as u64);
+        let c = name.get(i);
         buf[i] = c;
         c == 0
     })
@@ -279,11 +284,25 @@ fn note(bad: Bad) {
     }
 }
 
-/// Parse the image of `n` bytes at `image`: a file's (`memory` false) or
-/// one in memory, whose `data` chunk may run past its end (D520).
-fn parsed(image: u64, n: u64, owned: Option<HeapBlock>, memory: bool) -> Result<Found, Miss> {
-    let b = ptr::bytes(image, n as usize);
-    match if memory { s::parse_memory(b) } else { s::parse(b) } {
+/// A RIFF image in the program's memory (`SND_MEMORY`) or a module's (a
+/// resource), which the parser reads in place, header by header: a copy
+/// of the whole image would double megabytes (the step 7 audit's §F unit
+/// 4).
+struct InPlace(GuestSlice<u8>);
+
+impl s::Image for InPlace {
+    fn size(&self) -> u64 {
+        self.0.len() as u64
+    }
+
+    fn read(&self, at: u64, out: &mut [u8]) {
+        ptr::read_bytes_into(self.0.ptr().add(at as usize), out);
+    }
+}
+
+/// The sound at `image`, or the refusal noted.
+fn found(image: u64, parse: Result<s::Wave, Bad>, owned: Option<Vec<u8, ProcessHeap>>) -> Result<Found, Miss> {
+    match parse {
         Ok(wave) => Ok(Found { image, wave, _owned: owned }),
         Err(bad) => {
             note(bad);
@@ -292,10 +311,25 @@ fn parsed(image: u64, n: u64, owned: Option<HeapBlock>, memory: bool) -> Result<
     }
 }
 
-/// A `SND_MEMORY` image: its RIFF header says how long it is.
+/// Parse a file's `done` bytes, read into `owned` (D520).
+fn parsed_file(owned: Vec<u8, ProcessHeap>, done: usize) -> Result<Found, Miss> {
+    let parse = s::parse(&owned[..done]);
+    found(owned.as_ptr() as u64, parse, Some(owned))
+}
+
+/// Parse the image of `n` bytes at `image` in memory, whose `data` chunk
+/// may run past its end (D520, D523), in place.
+fn parsed_in_place(image: u64, n: u64) -> Result<Found, Miss> {
+    let parse = s::parse_memory_in(&InPlace(GuestSlice::new(GuestPtr::new(image), n as usize)));
+    found(image, parse, None)
+}
+
+/// A `SND_MEMORY` image: its RIFF header (copied in) says how long it is.
 fn from_memory(p: u64) -> Result<Found, Miss> {
-    match s::image_len(ptr::bytes(p, 12)) {
-        Some(n) => parsed(p, n, None, true),
+    let mut head = [0u8; 12];
+    ptr::read_bytes_into(GuestPtr::new(p), &mut head);
+    match s::image_len(&head) {
+        Some(n) => parsed_in_place(p, n),
         None => Err(Miss::Bad),
     }
 }
@@ -326,11 +360,15 @@ fn from_file(path: &[u16]) -> Result<Found, Miss> {
         k::CloseHandle(h);
         return Err(Miss::Bad);
     }
-    let Some(owned) = HeapBlock::new_zeroed(size.max(1)) else {
+    // The file's bytes, zeroed past what is read.
+    let len = size.max(1) as usize;
+    let mut owned = Vec::new_in(ProcessHeap::new());
+    if owned.try_reserve_exact(len).is_err() {
         k::CloseHandle(h);
         return Err(Miss::Code(ERROR_NOT_ENOUGH_MEMORY));
-    };
-    let block = owned.addr();
+    }
+    owned.resize(len, 0u8);
+    let block = owned.as_mut_ptr() as u64;
     let mut done = 0u64;
     while done < size {
         let want = (size - done).min(1 << 30) as u32;
@@ -341,7 +379,7 @@ fn from_file(path: &[u16]) -> Result<Found, Miss> {
         done += u64::from(got);
     }
     k::CloseHandle(h);
-    parsed(block, done, Some(owned), false)
+    parsed_file(owned, done as usize)
 }
 
 /// The file the alias names (D518 item 2): the expanded default value of
@@ -417,7 +455,7 @@ fn from_resource(module: u64, name: u64) -> Result<Found, Miss> {
     if p == 0 {
         return Err(Miss::Code(ptr::last_error()));
     }
-    parsed(p, u64::from(n), None, true)
+    parsed_in_place(p, u64::from(n))
 }
 
 /// Find the sound (D518 item 2). A name too long, or one the A form cannot
@@ -553,8 +591,9 @@ pub fn play_sound(name: u64, module: u64, flags: u32, ansi: bool) -> u32 {
     }
     // Asynchronous: a copy of the data (made on the caller's thread, before
     // the claim, D523), played on a thread of its own.
-    let (Some(block), Some(job)) =
-        (HeapBlock::new_zeroed(u64::from(len).max(1)), HeapBlock::new_zeroed(core::mem::size_of::<Job>() as u64))
+    let job = Job { block: None, len, format, looped: plan.looped, generation: None, memory, stops: 0 };
+    let (Some(block), Ok(mut job)) =
+        (HeapBlock::new_zeroed(u64::from(len).max(1)), guest_common::try_box!(job, ProcessHeap::new()))
     else {
         return fail(Some(ERROR_NOT_ENOUGH_MEMORY));
     };
@@ -572,20 +611,20 @@ pub fn play_sound(name: u64, module: u64, flags: u32, ansi: bool) -> u32 {
         };
         Some(g)
     };
-    ptr::init(job.addr(), Job { block: Some(block), len, format, looped: plan.looped, generation, memory, stops });
+    job.block = Some(block);
+    job.generation = generation;
+    job.stops = stops;
     if !PINNED.swap(true, Ordering::AcqRel) {
         let mut module = 0u64;
         k::GetModuleHandleExW(PIN_FROM_ADDRESS, f!(async_thread), ptr::addr_of(&mut module));
     }
     // The thread owns the job and its block (`async_thread` takes them).
-    let job = job.into_raw();
+    let job = Box::into_raw_with_allocator(job).0 as u64;
     let thread = k::CreateThread(0, 0, f!(async_thread), job, 0, 0);
     if thread == 0 {
         base::once(8192, &[b"winmm: PlaySound could not start its thread; the sound was not played (D518)"]);
-        // No thread: both are this call's again.
-        let owner = HeapBlock::from_raw(job);
-        drop(ptr::obj::<Job>(job).block.take());
-        drop(owner);
+        // No thread: the job and its copy are this call's again.
+        drop(ptr::job_from_raw(job));
         if let Some(g) = generation {
             finish(g);
         }

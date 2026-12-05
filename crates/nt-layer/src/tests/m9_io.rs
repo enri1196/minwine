@@ -42,7 +42,7 @@ impl T {
     }
 
     fn iosb(&self) -> (NtStatus, u64) {
-        (NtStatus(self.m.read_u32(IOSB).unwrap()), self.m.read_u64(IOSB + 8).unwrap())
+        (NtStatus(self.m.read_u32(IOSB).unwrap()), self.m.read_pod(information(IOSB)).unwrap())
     }
 
     fn new_file(&mut self, rel: &str, data: &[u8], options: u32) -> Handle {

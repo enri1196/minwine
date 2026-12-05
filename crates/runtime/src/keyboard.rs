@@ -5,11 +5,12 @@
 //! the `keyboard` crate's.
 
 use crate::{Runtime, dispatch::lock, vm::Host};
-use guest_mem::GuestMemoryExt;
+use guest_mem::{GuestMemoryExt, GuestPtr, Plain};
 use nt_layer::accels::{self, Accel};
 use nt_layer::focus::KeyState;
 use nt_layer::keys::Loaded;
 use nt_layer::messages::Message;
+use nt_types::abi;
 use nt_types::window::{self as op, accel as acc, keyboard as sel};
 
 type R = std::result::Result<u64, u32>;
@@ -191,8 +192,8 @@ impl<H: Host> Runtime<H> {
                 if n > accels::MAX_ENTRIES {
                     return Err(accels::NOT_ENOUGH_MEMORY);
                 }
-                let b = self.mem.read_vec(a[1], 6 * n).map_err(|_| BAD_POINTER)?;
-                let entries = b.as_chunks::<6>().0.iter().map(Accel::read).collect();
+                let b = self.mem.read_vec(a[1], abi::Accel::SIZE * n).map_err(|_| BAD_POINTER)?;
+                let entries = b.as_chunks::<{ abi::Accel::SIZE }>().0.iter().map(Accel::read).collect();
                 lock(&self.windows).accels.create(entries)
             }
             acc::COPY => {
@@ -218,8 +219,9 @@ impl<H: Host> Runtime<H> {
     /// LoadKeyboardLayoutW's string: up to 32 UTF-16 units before a NUL.
     fn klid_string(&self, at: u64) -> std::result::Result<String, u32> {
         let mut units = Vec::new();
+        let text = GuestPtr::<u16>::new(at);
         for i in 0..32 {
-            let u = self.mem.read_u16(at + 2 * i).map_err(|_| BAD_POINTER)?;
+            let u = self.mem.read_pod(text.add(i)).map_err(|_| BAD_POINTER)?;
             if u == 0 {
                 break;
             }

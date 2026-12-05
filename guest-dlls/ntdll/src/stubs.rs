@@ -9,8 +9,7 @@
 
 use guest_common::field;
 use guest_common::ptr::{addr_of, gate_call};
-use nt_types::abi::ExceptionRecord;
-use nt_types::layout::{disposition as disp, exception_record as er};
+use nt_types::abi::{ExceptionRecord, UserApcRecord, disposition as disp};
 use nt_types::{NtStatus, RawCall, Sysno};
 
 use crate::ptr::{GuestPtr, call_user_apc, read_u32};
@@ -76,10 +75,10 @@ const APC_FRAME_QUERY: u64 = 2;
 /// Take each queued user APC, oldest first, and call it in its own dispatch
 /// frame, until none is left (D249, D251, D252).
 pub(crate) fn run_user_apcs() {
-    let mut apc = [0u64; 4];
+    let mut apc = UserApcRecord::default();
     while call(Sysno::MinwineNextUserApc, &[addr_of(&mut apc)]) == NtStatus::SUCCESS.to_raw() {
         // A call into user code (D81): nothing here is held across it.
-        call_user_apc(apc[0], apc[1], apc[2], apc[3]);
+        call_user_apc(apc.routine, apc.context, apc.argument1, apc.argument2);
     }
 }
 
@@ -102,7 +101,7 @@ pub(crate) fn user_apc_frame_active() -> bool {
 #[cfg_attr(not(windows), allow(dead_code))] // called from the assembly, which is Windows-only
 extern "system" fn user_apc_unwind_handler(record: u64, _frame: u64, _context: u64, _dc: u64) -> u32 {
     let flags = field!(GuestPtr::<ExceptionRecord>::new(record), ExceptionRecord.exception_flags).read();
-    if flags & er::UNWIND != 0 {
+    if flags & ExceptionRecord::UNWIND != 0 {
         run_user_apcs();
         call(Sysno::MinwineUserApcFrame, &[APC_FRAME_LEAVE]);
     }

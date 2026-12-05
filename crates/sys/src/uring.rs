@@ -1,6 +1,6 @@
 //! io_uring: capability probes (M9 Task 02, D218, D227) and the reactor's
 //! ring (Task 10, D257), whose absolute timeouts fire the waitable timers
-//! (D697).
+//! (D716).
 //!
 //! Built on the `io-uring` crate. A probe creates a ring, asks the kernel which
 //! opcodes it implements, and drops the ring, which closes it. The probe
@@ -80,7 +80,7 @@ pub fn disabled_sysctl() -> Option<u32> {
     fs::read_to_string("/proc/sys/kernel/io_uring_disabled").ok()?.trim().parse().ok()
 }
 
-/// The `io_uring.timeout` capability check (D697, R5): on a fresh ring, an
+/// The `io_uring.timeout` capability check (D716, R5): on a fresh ring, an
 /// absolute timeout on each clock, 1 ms ahead, must complete with `-ETIME`
 /// within a second.
 pub fn timeout_probe() -> io::Result<()> {
@@ -150,7 +150,7 @@ pub enum Op {
     /// (D285): completes 0 when woken, `-EAGAIN` if the word already
     /// differs. Only on a ring that [has the opcode](Ring::has_futex_wait).
     FutexWait { map: Arc<crate::shm::SharedMap>, offset: usize, val: u32 },
-    /// A pure timer (D697): completes `-ETIME` when its clock reaches `at`
+    /// A pure timer (D716): completes `-ETIME` when its clock reaches `at`
     /// (nanoseconds on `CLOCK_MONOTONIC`, or since 1970 on `CLOCK_REALTIME`,
     /// where a clock step moves it), or `-ECANCELED` when cancelled. A time
     /// at or before now expires at once.

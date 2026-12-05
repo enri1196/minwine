@@ -6,6 +6,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use nt_types::abi::{FileFsDeviceInformation, UnicodeString};
 use nt_types::file::{device, fs_class, info_class as ic, ioctl};
 use nt_types::sync::event;
 
@@ -50,7 +51,7 @@ impl T {
         fill: usize,
     ) -> NtStatus {
         self.m.write_u64(IOSB, u64::MAX).unwrap();
-        self.m.write_u64(IOSB + 8, 0x7777).unwrap();
+        self.m.write_pod(information(IOSB), &0x7777).unwrap();
         if output != 0 && fill > 0 {
             self.m.write(output, &vec![PAT; fill]).unwrap();
         }
@@ -66,11 +67,11 @@ impl T {
     }
 
     fn cng_iosb_untouched(&self) -> bool {
-        self.m.read_u64(IOSB).unwrap() == u64::MAX && self.m.read_u64(IOSB + 8).unwrap() == 0x7777
+        self.m.read_u64(IOSB).unwrap() == u64::MAX && self.m.read_pod(information(IOSB)).unwrap() == 0x7777
     }
 
     fn iosb_pair(&self) -> (NtStatus, u64) {
-        (NtStatus(self.m.read_u32(IOSB).unwrap()), self.m.read_u64(IOSB + 8).unwrap())
+        (NtStatus(self.m.read_u32(IOSB).unwrap()), self.m.read_pod(information(IOSB)).unwrap())
     }
 
     fn big(&self) {
@@ -154,7 +155,8 @@ fn the_object_answers_its_queries_reads_writes_and_file_system_codes() {
         t.call(RawCall::new(Sysno::NtQueryVolumeInformationFile, &[h.0, IOSB, BUF, len, class as u64]))
     };
     assert_eq!(q(&mut t, fs_class::DEVICE, 8), NtStatus::SUCCESS);
-    assert_eq!((t.m.read_u32(BUF).unwrap(), t.m.read_u32(BUF + 4).unwrap()), (0x3F, 0x100));
+    let fs = t.buf::<FileFsDeviceInformation>();
+    assert_eq!((fs.device_type, fs.characteristics), (0x3F, 0x100));
     assert_eq!(device::CRYPT_PROVIDER, 0x3F);
     assert_eq!(q(&mut t, fs_class::VOLUME, 64), NtStatus::INVALID_INFO_CLASS);
     assert_eq!(q(&mut t, fs_class::SIZE, 64), NtStatus::INVALID_INFO_CLASS);
@@ -187,8 +189,8 @@ fn the_object_answers_its_queries_reads_writes_and_file_system_codes() {
     let mut obj = |class: u64| {
         let s = t.call(RawCall::new(Sysno::NtQueryObject, &[h.0, class, BUF, 0x200, OUT]));
         assert_eq!(s, NtStatus::SUCCESS);
-        let len = t.m.read_u32(BUF).unwrap() as usize & 0xFFFF;
-        let at = t.m.read_u64(BUF + 8).unwrap();
+        let us = t.buf::<UnicodeString>();
+        let (len, at) = (us.length as usize, us.buffer.addr());
         let units: Vec<u16> =
             t.m.read_vec(at, len).unwrap().chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         String::from_utf16(&units).unwrap()

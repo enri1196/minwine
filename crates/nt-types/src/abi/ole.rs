@@ -3,7 +3,8 @@
 //! `MULTI_QI`, `STATSTG`, the `IDataObject`, `IRunnableObject`,
 //! `ISequentialStream`, `IStream` and `IClientSecurity` vtables),
 //! `propidlbase.h` (`PROPVARIANT`, `CLIPDATA`,
-//! `VERSIONEDSTREAM`), `oleidl.h` (the `IDropSource` and `IDropTarget`
+//! `VERSIONEDSTREAM`), `wtypes.h` (`PROPERTYKEY`), `propsys.h` (the
+//! `IPropertyStore` vtable), `oleidl.h` (the `IDropSource` and `IDropTarget`
 //! vtables) and `unknwn.h` (the `IUnknown` and `IClassFactory` vtables),
 //! on x64, and the 16 bytes oleaut32 keeps before a
 //! SAFEARRAY descriptor, which no header declares (D693).
@@ -163,8 +164,8 @@ crate::abi_struct! {
     /// counted arms (`blob.cbSize`, `ca*.cElems`), whose pointer
     /// (`blob.pBlobData`, `ca*.pElems`) is `data`. Before: combase
     /// `propvariant.rs`'s `VALUE` (8) and `POINTER2` (16), and
-    /// `com::propvariant::SIZE` (24), which the vector plan keeps as the
-    /// element stride.
+    /// `com::propvariant::SIZE` (24), the vector plan's element stride,
+    /// now this struct's size.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct PropVariant {
@@ -175,6 +176,37 @@ crate::abi_struct! {
         pub value: u64 = 8,
         /// The union's last 8 bytes: a counted arm's pointer.
         pub data: u64 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 20, no_padding, plain)]
+    /// `PROPERTYKEY` (`wtypes.h`): a property's format id and id. Before:
+    /// wasapi `props.rs` `key` (the GUID's 16 bytes, then `pid` at 16).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PropertyKey {
+        pub fmtid: Guid = 0,
+        pub pid: u32 = 16,
+    }
+}
+
+impl PropertyKey {
+    /// The 20 bytes of the key in memory ([`Plain`](crate::abi::Plain)'s
+    /// bytes, as a `const fn` for the keys programs pass and get).
+    pub const fn to_bytes(self) -> [u8; 20] {
+        let (g, p) = (self.fmtid.to_bytes(), self.pid.to_le_bytes());
+        let mut b = [0u8; 20];
+        let mut i = 0;
+        while i < 16 {
+            b[i] = g[i];
+            i += 1;
+        }
+        b[16] = p[0];
+        b[17] = p[1];
+        b[18] = p[2];
+        b[19] = p[3];
+        b
     }
 }
 
@@ -338,6 +370,22 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 64, no_padding, plain)]
+    /// `IPropertyStoreVtbl` (`propsys.h`). Before: winmm `com.rs`
+    /// `friendly_name`'s `method(store, 5)` (`GetValue`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IPropertyStoreVtbl {
+        pub unknown: IUnknownVtbl = 0,
+        pub get_count: u64 = 24,
+        pub get_at: u64 = 32,
+        pub get_value: u64 = 40,
+        pub set_value: u64 = 48,
+        pub commit: u64 = 56,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 24, no_padding, plain)]
     /// `STGMEDIUM` (`objidl.h`): the medium's type, the union of its
     /// handles, and the object to release in its place. Before: ole32
@@ -483,6 +531,27 @@ mod tests {
         assert_eq!(slot(core::mem::offset_of!(IStreamVtbl, stat)), 12);
         assert_eq!(slot(core::mem::offset_of!(IStreamVtbl, clone)), 13);
         assert_eq!(slot(core::mem::offset_of!(IClientSecurityVtbl, query_blanket)), 3);
+        // winmm: IPropertyStore 5.
+        assert_eq!(slot(core::mem::offset_of!(IPropertyStoreVtbl, get_value)), 5);
+    }
+
+    #[test]
+    fn a_property_key_has_one_byte_form() {
+        let k = PropertyKey {
+            fmtid: Guid {
+                data1: 0xA45C_254E,
+                data2: 0xDF1C,
+                data3: 0x4EFD,
+                data4: [0x80, 0x20, 0x67, 0xD1, 0x46, 0xA8, 0x50, 0xE0],
+            },
+            pid: 14,
+        };
+        let mut b = [0u8; 20];
+        k.write_to(&mut b);
+        assert_eq!(k.to_bytes(), b, "the same bytes as Plain");
+        assert_eq!(&b[..4], &[0x4E, 0x25, 0x5C, 0xA4]);
+        assert_eq!(&b[16..], &[14, 0, 0, 0]);
+        assert_eq!(PropertyKey::read_from(&b), Some(k));
     }
 
     #[test]

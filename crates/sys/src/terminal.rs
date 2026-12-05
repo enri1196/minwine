@@ -10,9 +10,47 @@ use std::os::fd::{FromRawFd, IntoRawFd};
 use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 
-/// Version 1: `MWST`, u16 version, u16 size, u32 kind, u32 NTSTATUS;
-/// all integers little-endian. A record describes the first terminal winner.
-pub const RECORD_SIZE: usize = 16;
+use nt_types::abi::Plain;
+
+nt_types::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// Version 1 of the record: `MWST`, u16 version, u16 size, u32 kind,
+    /// u32 NTSTATUS; all integers little-endian. A record describes the
+    /// first terminal winner. Written and parsed as bytes, never viewed in
+    /// place.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    struct Record {
+        magic: [u8; 4] = 0,
+        version: u16 = 4,
+        size: u16 = 6,
+        kind: u32 = 8,
+        status: u32 = 12,
+    }
+}
+
+/// The record's size, which it also states.
+pub const RECORD_SIZE: usize = Record::SIZE;
+
+impl Record {
+    const MAGIC: [u8; 4] = *b"MWST";
+    const VERSION: u16 = 1;
+
+    const fn new(kind: u32, status: u32) -> Record {
+        Record { magic: Record::MAGIC, version: Record::VERSION, size: RECORD_SIZE as u16, kind, status }
+    }
+
+    /// Exactly one valid record (D94's validation: length, magic, version,
+    /// size, kind 1 to 4).
+    fn parse(bytes: &[u8]) -> Option<Record> {
+        let r = Record::read_from(bytes).filter(|_| bytes.len() == RECORD_SIZE)?;
+        let valid = r.magic == Record::MAGIC
+            && r.version == Record::VERSION
+            && usize::from(r.size) == RECORD_SIZE
+            && (1..=4).contains(&r.kind);
+        valid.then_some(r)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
@@ -56,11 +94,7 @@ impl Terminal {
         let fd = self.fd.load(Ordering::Relaxed);
         if fd >= 0 && !self.published.swap(true, Ordering::AcqRel) {
             let mut record = [0u8; RECORD_SIZE];
-            record[..4].copy_from_slice(b"MWST");
-            record[4..6].copy_from_slice(&1u16.to_le_bytes());
-            record[6..8].copy_from_slice(&(RECORD_SIZE as u16).to_le_bytes());
-            record[8..12].copy_from_slice(&((winner >> 32) as u32).to_le_bytes());
-            record[12..].copy_from_slice(&(winner as u32).to_le_bytes());
+            Record::new((winner >> 32) as u32, winner as u32).write_to(&mut record);
             // SAFETY: the retained fd is a nonblocking pipe, and `record`
             // is a live buffer. write is async-signal-safe. No retry on
             // EINTR/EAGAIN/EPIPE, and no allocation, lock or formatting.
@@ -172,15 +206,7 @@ pub fn outcome(kind: Kind, status: u32) -> (Kind, u32) {
 /// bytes are exactly one valid version-1 record (D94's validation: length,
 /// magic, version, kind). A child's parent reads it (D278).
 pub fn parse(bytes: &[u8]) -> Option<(u32, u32)> {
-    if bytes.len() != RECORD_SIZE || &bytes[..4] != b"MWST" {
-        return None;
-    }
-    let u16_at = |o: usize| u16::from_le_bytes([bytes[o], bytes[o + 1]]);
-    let u32_at = |o: usize| u32::from_le_bytes([bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]]);
-    if u16_at(4) != 1 || u16_at(6) as usize != RECORD_SIZE || !(1..=4).contains(&u32_at(8)) {
-        return None;
-    }
-    Some((u32_at(8), u32_at(12)))
+    Record::parse(bytes).map(|r| (r.kind, r.status))
 }
 
 /// Best-effort fatal diagnostic. Returns false when CLI reporting is inactive
@@ -249,6 +275,23 @@ mod tests {
             let kind = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
             assert_eq!(kind, if values[0] % 2 == 0 { Kind::Guest as u32 } else { Kind::Fault as u32 });
         }
+    }
+
+    /// D94's validation, byte by byte: a child's parent reads the record
+    /// with `parse` (D278), which no host test reached (D688 rule 13).
+    #[test]
+    fn parse_takes_exactly_one_version_1_record() {
+        let mut r = *b"MWST\x01\x00\x10\x00\x02\x00\x00\x00\x05\x00\x00\xC0";
+        assert_eq!(parse(&r), Some((2, 0xC000_0005)));
+        assert_eq!(parse(&r[..15]), None, "short");
+        assert_eq!(parse(&[&r[..], &[0]].concat()), None, "long");
+        for (at, bad) in [(0, b'm'), (4, 2), (6, 17), (8, 0), (8, 5)] {
+            let mut b = r;
+            b[at] = bad;
+            assert_eq!(parse(&b), None, "byte {at} = {bad}");
+        }
+        r[8] = 4;
+        assert_eq!(parse(&r), Some((4, 0xC000_0005)));
     }
 
     #[test]

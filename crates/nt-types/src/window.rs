@@ -145,13 +145,13 @@ pub const DPI: u32 = 64;
 /// GetSystemMetricsForDpi; the value is the metric as an i32.
 pub const METRICS: u32 = 65;
 /// `[record*, style, menu, ex_style, dpi, for_dpi]`: AdjustWindowRect(Ex)(ForDpi):
-/// the frame's thickness (left, top, right, bottom) into the record; user32
-/// grows the RECT itself.
+/// the frame's thickness into a [`FrameSides`]; user32 grows the RECT
+/// itself.
 pub const ADJUST: u32 = 66;
 /// `[action, uiparam, pv, winini, dpi, for_dpi, ansi]`: SystemParametersInfo's subset.
 pub const SPI: u32 = 67;
-/// `[out*, capacity, clip RECT* or 0]`: the monitors, 24 bytes each
-/// (HMONITOR, RECT); the value is how many there are.
+/// `[out*, capacity, clip RECT* or 0]`: the monitors, a [`MonitorEntry`]
+/// each; the value is how many there are.
 pub const MONITORS: u32 = 68;
 /// `[hmonitor, MONITORINFO(EX)*, ansi, cbSize]`: GetMonitorInfoW/A (user32
 /// reads cbSize, so a NULL pointer faults in the guest, run r2).
@@ -188,22 +188,22 @@ pub const POS_CALC: u32 = 79;
 /// WM_WINDOWPOSCHANGED's; the value is [`pos`] bits.
 pub const POS_COMMIT: u32 = 80;
 /// `[hwnd, WINDOWPOS*, record*]`: DefWindowProc's WM_WINDOWPOSCHANGED:
-/// record slot 1 WM_MOVE's lParam, 2 WM_SIZE's wParam, 3 its lParam; the
-/// value is [`pos`] bits (MOVE, SIZE).
+/// WM_MOVE's and WM_SIZE's parameters into a [`MoveSize`]; the value is
+/// [`pos`] bits (MOVE, SIZE).
 pub const POS_DEFAULT: u32 = 81;
 /// `[hwnd, RECT*]`: DefWindowProc's WM_NCCALCSIZE: the window rectangle
 /// becomes the client rectangle.
 pub const NCCALC_DEFAULT: u32 = 82;
 /// `[hwnd, command, record*, source]`: ShowWindow's plan: the value is the
-/// previous visibility (24 or 0, run r2); record: 0 [`show`] bits,
-/// 1 x, 2 y, 3 cx, 4 cy, 5 SetWindowPos flags.
+/// previous visibility (24 or 0, run r2); the record is a [`ShowPlan`].
 pub const SHOW_PLAN: u32 = 83;
 /// `[hwnd, WINDOWPLACEMENT*, set]`: Get/SetWindowPlacement's host part.
 pub const PLACEMENT: u32 = 84;
 /// `[hwnd, step, ptr]`: creation geometry: step 0 the window rectangle
-/// into RECT* after WM_GETMINMAXINFO (ptr a MINMAXINFO or 0) then RECT*;
-/// step 1 the client from WM_NCCALCSIZE (RECT*); step 2 WM_SIZE/WM_MOVE
-/// due now (record*, as [`POS_DEFAULT`]).
+/// after WM_GETMINMAXINFO, into the RECT the [`CreateGeometry`] at ptr
+/// names; step 1 the client
+/// from WM_NCCALCSIZE (RECT*); step 2 WM_SIZE/WM_MOVE due now (a
+/// [`MoveSize`], as [`POS_DEFAULT`]).
 pub const CREATE_GEOMETRY: u32 = 85;
 /// `[hwnd, command]`: ShowWindowAsync.
 pub const SHOW_ASYNC: u32 = 86;
@@ -211,9 +211,9 @@ pub const SHOW_ASYNC: u32 = 86;
 pub const DESKTOP: u32 = 87;
 /// `[hwnd, which]`: IsIconic (0), IsZoomed (1).
 pub const WINDOW_STATE: u32 = 88;
-/// `[hwnd, RECT*, record*]`: the DPI change sent to a window: record slot
-/// 1 the new DPI, 2 1 for per-monitor v2 (WM_GETDPISCALEDSIZE first); RECT
-/// the suggested window rectangle.
+/// `[hwnd, RECT*, record*]`: the DPI change sent to a window: a
+/// [`DpiChange`] (WM_GETDPISCALEDSIZE first for per-monitor v2); RECT the
+/// suggested window rectangle.
 pub const DPI_CHANGE: u32 = 89;
 
 // M9 Task 04 follow-up (D344): window state, window text and parents.
@@ -330,6 +330,23 @@ pub mod shape {
     /// `[hwnd, message, action, CHANGEFILTERSTRUCT* or 0]`:
     /// ChangeWindowMessageFilterEx.
     pub const MSG_FILTER: u64 = 6;
+}
+
+crate::abi_struct! {
+    #[layout(size = 12, no_padding, plain)]
+    /// [`shape::LAYERED_GET`]'s answer (D706). Written whole by runtime
+    /// `shape.rs`; read by user32 `shape.rs` `GetLayeredWindowAttributes`.
+    /// Before: 12 bytes at 0, 4, 8, a `[u32; 3]` in user32.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LayeredAttributes {
+        /// The colour key.
+        pub key: u32 = 0,
+        /// The alpha byte, zero-extended.
+        pub alpha: u32 = 4,
+        /// `LWA_*`.
+        pub flags: u32 = 8,
+    }
 }
 
 /// [`HOOK`] selectors (D442). A chain record is eight slots: the hook
@@ -453,6 +470,63 @@ pub mod gdi_dc {
     pub const GAMMA: u64 = 28;
     /// `[hdc, size*, name*]`: GetICMProfileW.
     pub const ICM: u64 = 29;
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// DIB bits the host no longer needs (D706): what gdi32 committed for a
+    /// DIB section, `(0, 0)` for none. Written whole by runtime `paint.rs`
+    /// `write_free` ([`GDI_DELETE_DC`], [`GDI_SELECT`], [`GDI_DELETE`]) and
+    /// `gdi_dc.rs` `write_free_bits` ([`gdi_dc::RESTORE`]), nothing for a
+    /// NULL address; read by gdi32 `lib.rs` `free_bits` and `dc.rs`
+    /// `RestoreDC`. Before: a `[u64; 2]` on each side.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FreeBits {
+        pub base: u64 = 0,
+        pub len: u64 = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// [`GDI_DIB_PREPARE`]'s answer (D706). A success writes it whole; a
+    /// refusal writes `flags` alone. Read by gdi32 `lib.rs`
+    /// `CreateDIBSection`. Before: a `[u64; 2]` on each side, `+ 8` on a
+    /// refusal.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DibPrepare {
+        /// The bits' size in bytes.
+        pub size: u64 = 0,
+        /// Bit 0: leave `*ppvBits` alone (a refusal); bit 1: a success sets
+        /// ERROR_INVALID_PARAMETER (a V4 or V5 header).
+        pub flags: u64 = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 104, no_padding, plain)]
+    /// [`GDI_STRETCH_DIBITS`]'s arguments (D706), the signed ones
+    /// sign-extended. Written by gdi32 `lib.rs` `StretchDIBits`; read once
+    /// by runtime `paint.rs`. Before: a `[u64; 13]` on each side.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct StretchDibits {
+        pub hdc: u64 = 0,
+        pub x: u64 = 8,
+        pub y: u64 = 16,
+        pub width: u64 = 24,
+        pub height: u64 = 32,
+        pub src_x: u64 = 40,
+        pub src_y: u64 = 48,
+        pub src_width: u64 = 56,
+        pub src_height: u64 = 64,
+        pub bits: u64 = 72,
+        pub info: u64 = 80,
+        pub usage: u64 = 88,
+        pub rop: u64 = 96,
+    }
 }
 
 /// [`GAMEPAD`] selectors (M9 Task 29, D453, D454). `index` is the XInput
@@ -716,6 +790,60 @@ pub mod xaudio2 {
     /// IXAudio2EngineCallback slot. A voice callback's is its
     /// IXAudio2VoiceCallback slot.
     pub const ENGINE_KIND: u64 = 0x100;
+
+    // The bridge records (D715): one definition, written and read by
+    // xaudio2_9 (`voice.rs`, `engine.rs`) and the runtime (`xaudio2.rs`,
+    // `xaudio2/fx.rs`). Each size and offset is a literal from `docs/abi.md`
+    // ("M9 XAudio2"), the offsets both sides wrote and read by hand before.
+    // None has a hole: each is written whole.
+
+    crate::abi_struct! {
+        #[layout(size = 16, no_padding, plain)]
+        /// One entry of a send list ([`SOURCE_CREATE`], [`SUBMIX_CREATE`],
+        /// [`OUTPUT_VOICES`]). Before: xaudio2_9 `send_ids`' `[u64; 2]`;
+        /// the runtime's `read_sends` (`w(0)`, `w(8)` of each 16 bytes).
+        #[repr(C)]
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        pub struct SendEntry {
+            /// The target's voice id.
+            pub voice: u64 = 0,
+            /// The send's `XAUDIO2_SEND_*` flags.
+            pub flags: u64 = 8,
+        }
+    }
+
+    crate::abi_struct! {
+        #[layout(size = 24, no_padding, plain)]
+        /// One effect of an effect chain ([`CHAIN`], and the chains of
+        /// [`SOURCE_CREATE`] and [`SUBMIX_CREATE`]). Before: xaudio2_9
+        /// `chain_ids`' `[u64; 3]`; the runtime's `read_chain` (`24 * i`,
+        /// `+ 8`, `+ 16`).
+        #[repr(C)]
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        pub struct ChainEntry {
+            /// The effect id.
+            pub effect: u64 = 0,
+            /// The descriptor's `InitialState` (a BOOL).
+            pub initial_state: u64 = 8,
+            /// The descriptor's `OutputChannels`.
+            pub output_channels: u64 = 16,
+        }
+    }
+
+    crate::abi_struct! {
+        #[layout(size = 8, no_padding, plain)]
+        /// What [`MASTER_CREATE`] writes to its `out*`. Before: the runtime's
+        /// `master_create` (`out[..4]`, `out[4..]`); xaudio2_9
+        /// `cmd_master_create`'s `[u32; 2]`.
+        #[repr(C)]
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        pub struct MasterAnswer {
+            /// The mastering voice's id (the answer's high half too).
+            pub voice: u32 = 0,
+            /// The engine's quantum, in frames.
+            pub quantum: u32 = 4,
+        }
+    }
 }
 
 /// [`AUDIO`] selectors (M9 Task 31, D469, D475; `docs/abi.md` "M9 audio
@@ -806,31 +934,192 @@ pub mod audio {
     /// The most factors GAIN takes (SDL's layouts end at 7.1).
     pub const MAX_FACTORS: usize = 8;
 
-    /// ENDPOINTS' header: u64 generation, u32 total, u32 written.
-    pub const ENDPOINTS_HEADER: usize = 16;
-    /// An endpoint record: GUID (16), u32 direction, u32 state (0 active,
-    /// 1 absent), u32 default, u32 name length in UTF-16 units, SDL's
-    /// device format (u32 SDL_AudioFormat, channels, rate, buffer frames),
-    /// then the name: [`NAME_UNITS`] UTF-16 units, NUL-terminated.
-    pub const ENDPOINT_SIZE: usize = 560;
-    pub const ENDPOINT_NAME: usize = 48;
+    /// [`EndpointsHeader`]'s size.
+    pub const ENDPOINTS_HEADER: usize = size_of::<EndpointsHeader>();
+    /// [`EndpointRecord`]'s size and its name's offset.
+    pub const ENDPOINT_SIZE: usize = size_of::<EndpointRecord>();
+    pub const ENDPOINT_NAME: usize = offset_of!(EndpointRecord, name);
     /// The name's units in a record, its NUL included.
     pub const NAME_UNITS: usize = 256;
-    /// A notification record: u64 generation, u32 direction, u32 kind
-    /// (`KIND_*`), GUID (16; zero for no default), then for a format
-    /// change SDL's device format (u32 SDL_AudioFormat, channels, rate,
-    /// buffer frames).
-    pub const NOTIFICATION_SIZE: usize = 48;
+    /// [`NotificationRecord`]'s size.
+    pub const NOTIFICATION_SIZE: usize = size_of::<NotificationRecord>();
+    /// [`NotificationRecord::kind`].
     pub const KIND_ADDED: u32 = 1;
     pub const KIND_REMOVED: u32 = 2;
     pub const KIND_DEFAULT_CHANGED: u32 = 3;
     pub const KIND_FORMAT_CHANGED: u32 = 4;
-    /// OPEN's record: u64 stream id, u32 capacity granted (or asked, when
-    /// refused), u32 minimum, u32 maximum (written when the capacity is
-    /// refused), u32 0.
-    pub const OPEN_SIZE: usize = 24;
-    /// STATUS's record (see `docs/abi.md` for the offsets).
-    pub const STATUS_SIZE: usize = 136;
+    /// [`OpenRecord`]'s size.
+    pub const OPEN_SIZE: usize = size_of::<OpenRecord>();
+    /// [`StatusRecord`]'s size.
+    pub const STATUS_SIZE: usize = size_of::<StatusRecord>();
+    /// [`StatusRecord::flags`]: [`StatusRecord::format`] is known.
+    pub const STATUS_FORMAT_KNOWN: u32 = 1;
+
+    use core::mem::offset_of;
+
+    use crate::abi::Guid;
+
+    // The records (D709): one definition, written by the runtime's
+    // `audio.rs` and parsed by wasapi's `table.rs` and `stream.rs` for
+    // mmdevapi. Each size and offset is a literal from `docs/abi.md` ("M9
+    // audio service", Records), the offsets both sides wrote and read by
+    // hand before. None has a hole: each is written whole.
+
+    crate::abi_struct! {
+        #[layout(size = 16, no_padding, plain)]
+        /// ENDPOINTS' header (D475 item 5). Before: runtime `endpoints`'
+        /// `put64(0)`, `put32(8)`, `put32(12)`; wasapi `table::header`.
+        #[repr(C)]
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        pub struct EndpointsHeader {
+            /// The table's generation.
+            pub generation: u64 = 0,
+            /// The endpoints in the table.
+            pub total: u32 = 8,
+            /// The records after this header.
+            pub written: u32 = 12,
+        }
+    }
+
+    crate::abi_struct! {
+        #[layout(size = 16, no_padding, plain)]
+        /// SDL's choice of format for a device (D467), inside
+        /// [`EndpointRecord`], [`NotificationRecord`] and [`StatusRecord`].
+        /// Before: runtime `put_format`; wasapi `table::device_format`
+        /// (channels 4, rate 8, buffer frames 12 from the record's 32).
+        #[repr(C)]
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        pub struct DeviceFormat {
+            /// `SDL_AudioFormat`.
+            pub sdl_format: u32 = 0,
+            pub channels: u32 = 4,
+            pub rate: u32 = 8,
+            /// SDL's device buffer, in the device's frames.
+            pub buffer_frames: u32 = 12,
+        }
+    }
+
+    crate::abi_struct! {
+        #[layout(size = 560, no_padding, plain)]
+        /// An endpoint record (D475 item 5). Before: runtime
+        /// `endpoint_record`; wasapi `table::endpoint` (16 to 28) and
+        /// `table::device_format`; mmdevapi `Table::name` (48).
+        #[repr(C)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub struct EndpointRecord {
+            /// The endpoint's stable GUID (D467).
+            pub guid: Guid = 0,
+            /// 0 playback, 1 capture.
+            pub direction: u32 = 16,
+            /// 0 active, 1 absent (kept so a GUID keeps resolving).
+            pub state: u32 = 20,
+            /// 1 for the direction's default.
+            pub default: u32 = 24,
+            /// The name's full length in UTF-16 units.
+            pub name_len: u32 = 28,
+            pub format: DeviceFormat = 32,
+            /// [`NAME_UNITS`] UTF-16 units, NUL-terminated; a longer name is
+            /// cut at 255 units, never inside a surrogate pair.
+            pub name: [u16; NAME_UNITS] = 48,
+        }
+    }
+
+    crate::abi_struct! {
+        #[layout(size = 48, no_padding, plain)]
+        /// A notification record (D475 item 6). Before: runtime
+        /// `notification_record`; wasapi `table::note` (`channels` at 36
+        /// for a format change).
+        #[repr(C)]
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        pub struct NotificationRecord {
+            /// The table's generation the change made.
+            pub generation: u64 = 0,
+            pub direction: u32 = 8,
+            /// `KIND_*`.
+            pub kind: u32 = 12,
+            /// The endpoint, or all zero for "no default".
+            pub guid: Guid = 16,
+            /// SDL's new format for a [`KIND_FORMAT_CHANGED`]; else zero.
+            pub format: DeviceFormat = 32,
+        }
+    }
+
+    crate::abi_struct! {
+        #[layout(size = 24, no_padding, plain)]
+        /// OPEN's record. Before: runtime `open_record`; wasapi
+        /// `stream::opened` (id 0, capacity 8).
+        #[repr(C)]
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        pub struct OpenRecord {
+            /// The stream id; 0 when the capacity was refused.
+            pub id: u64 = 0,
+            /// The capacity granted, or asked for when refused.
+            pub capacity: u32 = 8,
+            /// The minimum and maximum capacity, written only with
+            /// `STATUS_INVALID_BUFFER_SIZE` (else 0).
+            pub min: u32 = 12,
+            pub max: u32 = 16,
+            /// Always 0.
+            pub _reserved: u32 = 20,
+        }
+    }
+
+    crate::abi_struct! {
+        #[layout(size = 136, no_padding, plain)]
+        /// STATUS's record, in the stream's own frames. Before: runtime
+        /// `status_record`; wasapi `stream::status` (4 to 48, 60, 72, 88).
+        #[repr(C)]
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        pub struct StatusRecord {
+            pub direction: u32 = 0,
+            /// 0 stopped, 1 running, 2 invalidated.
+            pub state: u32 = 4,
+            /// 0, then one more per RESET.
+            pub epoch: u64 = 8,
+            pub capacity: u32 = 16,
+            /// Playback: written and not yet taken by SDL; capture: ready
+            /// to read.
+            pub padding: u32 = 20,
+            /// Playback: frames written.
+            pub written: u64 = 24,
+            /// Playback: frames SDL took (the position).
+            pub consumed: u64 = 32,
+            /// Capture: frames handed to the guest.
+            pub delivered: u64 = 40,
+            /// Capture: frames SDL captured, discarded ones included.
+            pub captured: u64 = 48,
+            /// SDL's device buffer frames (no latency).
+            pub device_buffer_frames: u32 = 56,
+            /// [`STATUS_FORMAT_KNOWN`].
+            pub flags: u32 = 60,
+            pub format: DeviceFormat = 64,
+            /// The latest callback's time, performance-counter units (0
+            /// before the first).
+            pub last_callback: u64 = 80,
+            /// This query's time, performance-counter units.
+            pub query_time: u64 = 88,
+            /// Exact.
+            pub underflows: u64 = 96,
+            /// An upper bound.
+            pub silent_frames: u64 = 104,
+            pub overflows: u64 = 112,
+            pub discontinuities: u64 = 120,
+            pub reroutes: u64 = 128,
+        }
+    }
+
+    impl EndpointRecord {
+        /// A record of zeros.
+        pub const ZERO: EndpointRecord = EndpointRecord {
+            guid: Guid { data1: 0, data2: 0, data3: 0, data4: [0; 8] },
+            direction: 0,
+            state: 0,
+            default: 0,
+            name_len: 0,
+            format: DeviceFormat { sdl_format: 0, channels: 0, rate: 0, buffer_frames: 0 },
+            name: [0; NAME_UNITS],
+        };
+    }
 }
 
 /// [`POWER`] selectors (D436).
@@ -898,6 +1187,22 @@ pub mod mouse {
     /// The hover timer's id on the tracked window (consumed by retrieval
     /// like the caret's, D430).
     pub const HOVER_TIMER: u64 = 0xFFFF_0B0E;
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding, plain)]
+    /// [`mouse::TRACK_QUERY`]'s answer (D706), all zero when the thread
+    /// tracks nothing. Written whole by runtime `mouse.rs`; read by user32
+    /// `mouse.rs` `TrackMouseEvent`. Before: a `[u64; 3]` on each side.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TrackState {
+        /// The `TME_*` flags.
+        pub flags: u64 = 0,
+        pub hwnd: u64 = 8,
+        /// The hover time; 0 for none.
+        pub hover: u64 = 16,
+    }
 }
 
 /// [`IMM`] selectors (D410, D417). A context that is not live is
@@ -1005,6 +1310,24 @@ pub mod imm {
             pub input_context: InputContext = 0,
             pub sub_blocks: [ImcSubBlock; 4] = 352,
         }
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 40, no_padding, plain)]
+    /// [`imm::TAKE`]'s composition event (D418, D706). Written whole by
+    /// runtime `imm.rs` when an event is taken; read by user32 `keyboard.rs`
+    /// `send_compositions`. Before: five `u64` slots, a `[u64; 8]` in
+    /// user32.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ImeEvent {
+        /// Zero.
+        pub _reserved: u64 = 0,
+        pub hwnd: u64 = 8,
+        pub message: u64 = 16,
+        pub wparam: u64 = 24,
+        pub lparam: u64 = 32,
     }
 }
 
@@ -1394,6 +1717,37 @@ pub mod clipboard {
     pub const RENDER_BEGIN: u64 = 30;
 }
 
+crate::abi_struct! {
+    #[layout(size = 24, no_padding, plain)]
+    /// [`clipboard::GET`]'s next step (D706): `kind` 1 a handle (`first`),
+    /// 2 a render (`first` the owner window, `second` the format), 3 a
+    /// conversion (`first` the source format, `second` its handle), 4 a
+    /// fetch from another client (`first` the format); unused slots 0.
+    /// Written whole by runtime `clipboard.rs`; read by user32
+    /// `clipboard.rs` `GetClipboardData`. Before: a `[u64; 3]` on each side.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ClipboardStep {
+        pub kind: u64 = 0,
+        pub first: u64 = 8,
+        pub second: u64 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// [`clipboard::PEEK`]'s answer (D706): `kind` 0 none, 1 a handle, 2
+    /// delayed. Written whole by runtime `clipboard.rs`; read by user32
+    /// `clipboard.rs` (CloseClipboard's snapshot, `native_render`). Before:
+    /// a `[u64; 2]` on each side.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ClipboardPeek {
+        pub kind: u64 = 0,
+        pub handle: u64 = 8,
+    }
+}
+
 /// [`CURSOR`] selectors (D369).
 pub mod cursor {
     /// `[icon, id]`: LoadCursor(NULL, id) or LoadIcon(NULL, id): the
@@ -1449,6 +1803,24 @@ pub mod cursor {
     /// `[0, id]` a system bitmap (OBM_*), `[1, bits*, size]` a packed DIB
     /// (an RT_BITMAP resource): a new 32-bpp device bitmap.
     pub const BITMAP: u64 = 19;
+}
+
+crate::abi_struct! {
+    #[layout(size = 40, no_padding, plain)]
+    /// [`cursor::CARET_INVERT`]'s record (D706): the caret's window and the
+    /// rectangle to invert in it, sign-extended (the width at least 1).
+    /// Written whole by runtime `cursor.rs`, whether or not the caret flips;
+    /// read by user32 `cursor.rs` `caret_paint`. Before: five `u64` slots, a
+    /// `[u64; 8]` in user32.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CaretRecord {
+        pub hwnd: u64 = 0,
+        pub x: u64 = 8,
+        pub y: u64 = 16,
+        pub width: u64 = 24,
+        pub height: u64 = 32,
+    }
 }
 
 /// [`CLASS`] selectors (D366).
@@ -1589,6 +1961,128 @@ pub mod show {
     pub const NOTHING: u64 = 32;
 }
 
+crate::abi_struct! {
+    #[layout(size = 24, no_padding, plain)]
+    /// One monitor of [`MONITORS`]' list (D706). Written by runtime
+    /// `geometry.rs` `monitors_call`, the first `min(count, capacity)`
+    /// entries; read by user32 `geometry.rs` `EnumDisplayMonitors`. Before:
+    /// 24 bytes at `24 * i` (handle, then the RECT's bytes), a
+    /// `[u64; 3 * 16]` in user32.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MonitorEntry {
+        /// The `HMONITOR`.
+        pub monitor: u64 = 0,
+        /// Its rectangle in the caller's view, clipped.
+        pub rect: crate::abi::Rect = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding, plain)]
+    /// [`ADJUST`]'s answer (D694's shorter answers, D706): the frame's
+    /// thickness on each side, sign-extended. Written whole by runtime
+    /// `geometry.rs` `adjust_call`; read by user32 `geometry.rs` `adjust`.
+    /// Before: record slots 0 to 3.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FrameSides {
+        pub left: u64 = 0,
+        pub top: u64 = 8,
+        pub right: u64 = 16,
+        pub bottom: u64 = 24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 48, no_padding, plain)]
+    /// [`SHOW_PLAN`]'s plan ([`ShowPlan::step`]): the [`show`] bits and the
+    /// SetWindowPos that follows, its coordinates sign-extended. Written
+    /// whole by runtime `geometry.rs` `show_plan`. Before: record slots 0
+    /// to 5.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ShowStep {
+        /// [`show`] bits.
+        pub bits: u64 = 0,
+        pub x: u64 = 8,
+        pub y: u64 = 16,
+        pub cx: u64 = 24,
+        pub cy: u64 = 32,
+        /// The `SWP_*` flags.
+        pub flags: u64 = 40,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 56, no_padding, plain)]
+    /// [`SHOW_PLAN`]'s record (D694's shorter answers, D706), a zeroed
+    /// local of user32 `geometry.rs` `show_window`. The host writes `step`
+    /// alone and only reads `minmax`. Before: record slots 0 to 6.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ShowPlan {
+        pub step: ShowStep = 0,
+        /// For the second call of a maximize ([`show::MINMAX`]): the
+        /// MINMAXINFO user32 had WM_GETMINMAXINFO fill; 0 otherwise.
+        pub minmax: u64 = 48,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding, plain)]
+    /// WM_MOVE's and WM_SIZE's parameters, the answer of [`POS_DEFAULT`]
+    /// and [`CREATE_GEOMETRY`]'s step 2 (D694's shorter answers, D706).
+    /// Written whole by runtime `geometry.rs` (`pos_default`,
+    /// `create_geometry`); read by user32 `geometry.rs`
+    /// `default_poschanged` and `lib.rs`'s window creation. Before: record
+    /// slots 0 to 3.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MoveSize {
+        /// Zero.
+        pub _reserved: u64 = 0,
+        /// WM_MOVE's lParam: the client's screen position.
+        pub move_lparam: u64 = 8,
+        /// WM_SIZE's wParam (SIZE_RESTORED, SIZE_MINIMIZED, SIZE_MAXIMIZED).
+        pub size_wparam: u64 = 16,
+        /// WM_SIZE's lParam: the client's size.
+        pub size_lparam: u64 = 24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding, plain)]
+    /// [`DPI_CHANGE`]'s answer (D694's shorter answers, D706). Written
+    /// whole by runtime `geometry.rs` `dpi_change`; read by user32
+    /// `geometry.rs` `serve_private`. Before: record slots 0 to 2.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DpiChange {
+        /// Zero.
+        pub _reserved: u64 = 0,
+        /// The new DPI.
+        pub dpi: u64 = 8,
+        /// 1 for a per-monitor v2 window (WM_GETDPISCALEDSIZE first).
+        pub per_monitor_v2: u64 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// [`CREATE_GEOMETRY`] step 0's addresses (D694, D706): a local of
+    /// user32 `lib.rs`'s window creation, read by runtime `geometry.rs`
+    /// `create_geometry`. Before: a `[u64; 2]` and `at`, `at + 8`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CreateGeometry {
+        /// The RECT the window rectangle goes into.
+        pub rect: u64 = 0,
+        /// The MINMAXINFO WM_GETMINMAXINFO filled, or 0.
+        pub minmax: u64 = 8,
+    }
+}
+
 /// Private sent work the host queues on a window's thread (notify sends of
 /// these message numbers; user32 handles them instead of the procedure).
 pub mod private {
@@ -1670,20 +2164,12 @@ crate::abi_struct! {
 }
 
 /// The record user32 passes for answers with more than one value: eight
-/// little-endian u64 slots.
+/// little-endian u64 slots in a zeroed local of user32 (D694). Each arm
+/// gives the slots its own meaning and has its own struct, all 64 bytes:
+/// [`MessageRecord`] (the message arm, [`record`]'s kinds), [`HookStep`],
+/// [`FocusStep`] and [`PaintRecord`]. The geometry answers that write fewer
+/// slots (D694's "shorter answers") stay slots.
 pub mod record {
-    pub const SIZE: usize = 64;
-    pub const KIND: usize = 0;
-    pub const HWND: usize = 8;
-    pub const MESSAGE: usize = 16;
-    pub const WPARAM: usize = 24;
-    pub const LPARAM: usize = 32;
-    pub const PROC: usize = 40;
-    /// [`FLAG_UNICODE`], [`FLAG_ANSI_SOURCE`].
-    pub const FLAGS: usize = 48;
-    /// A send's id, a callback's data, a reply's result.
-    pub const EXTRA: usize = 56;
-
     pub const EMPTY: u64 = 0;
     pub const MESSAGE_KIND: u64 = 1;
     /// Sent work: call PROC(HWND, MESSAGE, WPARAM, LPARAM), then RECEIVED.
@@ -1730,6 +2216,115 @@ pub mod record {
     pub const FLAG_SAME_DPI: u64 = 16;
 }
 
+crate::abi_struct! {
+    #[layout(size = 64, no_padding, plain)]
+    /// The record's message arm (D694): [`record`]'s kinds. Written whole by
+    /// runtime `windows.rs` `write_record` (PEEK and GET, SEND, SEND_WAIT,
+    /// DISPATCH, PROC, CALL_PROC) and runtime `hooks.rs` (`hook::FORWARD`'s
+    /// pending send); read by user32 `lib.rs`, `hooks.rs` and `mouse.rs`.
+    /// Before: `record::{KIND 0, HWND 8, MESSAGE 16, WPARAM 24, LPARAM 32,
+    /// PROC 40, FLAGS 48, EXTRA 56}` and a `[u64; 8]` on each side.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MessageRecord {
+        /// One of [`record`]'s kinds.
+        pub kind: u64 = 0,
+        pub hwnd: u64 = 8,
+        pub message: u64 = 16,
+        pub wparam: u64 = 24,
+        /// A pending send's deadline.
+        pub lparam: u64 = 32,
+        pub proc: u64 = 40,
+        /// [`record::FLAG_UNICODE`] and the other flags; a pending send's
+        /// SMTO_BLOCK.
+        pub flags: u64 = 48,
+        /// A send's id, a callback's data, a reply's result, the input's
+        /// extra information.
+        pub extra: u64 = 56,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 64, no_padding, plain)]
+    /// The record's hook arm (D694): a chain step of [`hook::BEGIN`],
+    /// [`hook::BEGIN_AT`] and [`hook::NEXT`]. Written whole by runtime
+    /// `hooks.rs` `write_step`; read by user32 `hooks.rs` (`run`,
+    /// `forward`). Before: a `[u64; 8]` on each side, slot 0 the procedure
+    /// to slot 6 the frame flag, slot 7 zero.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct HookStep {
+        pub proc: u64 = 0,
+        /// The HHOOK.
+        pub hook: u64 = 8,
+        /// The installing thread.
+        pub thread: u64 = 16,
+        /// The install sequence.
+        pub sequence: u64 = 24,
+        /// 1 for a global hook.
+        pub global: u64 = 32,
+        /// The `WH_*` type, sign-extended.
+        pub id: u64 = 40,
+        /// 1 when a call frame was pushed (the hook runs on this thread);
+        /// 0 for another thread's low-level hook, to forward.
+        pub pushed: u64 = 48,
+        /// Zero.
+        pub _reserved: u64 = 56,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 64, no_padding, plain)]
+    /// The record's focus plan arm (D694): one step of [`focus::NEXT`].
+    /// Written whole by runtime `focus.rs`; read by user32 `focus.rs`
+    /// `send_steps`. Before: a `[u64; 8]` on each side.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FocusStep {
+        /// [`focus::STEP_SEND`] or [`focus::STEP_ZTOP`].
+        pub kind: u64 = 0,
+        pub hwnd: u64 = 8,
+        /// A send's message, wParam and lParam.
+        pub message: u64 = 16,
+        pub wparam: u64 = 24,
+        pub lparam: u64 = 32,
+        /// A z-order step's nested flag.
+        pub nested: u64 = 40,
+        /// Zero.
+        pub _reserved: [u64; 2] = 48,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 64, no_padding, plain)]
+    /// The record's paint arm (D694): [`BEGIN_PAINT`]'s and [`ERASE_NOW`]'s
+    /// answers, in the message arm's HWND, MESSAGE, PROC and EXTRA slots.
+    /// Written whole by runtime `paint.rs` (the slots an answer does not
+    /// set zero); read by user32 `lib.rs` (`BeginPaint`, `erase_now`).
+    /// Before: `[u8; 64]` filled at 8, 16, 40 and 56 by the host, a
+    /// `[u64; 8]` read by index in user32.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PaintRecord {
+        /// Zero.
+        pub _reserved0: u64 = 0,
+        /// 1 when WM_NCPAINT is due.
+        pub ncpaint: u64 = 8,
+        /// BEGIN_PAINT: 1 when the background needs WM_ERASEBKGND.
+        pub erase: u64 = 16,
+        /// Zero.
+        pub _reserved1: [u64; 2] = 24,
+        /// ERASE_NOW: a DC on the update region for WM_ERASEBKGND (0 for
+        /// none), which user32 releases.
+        pub hdc: u64 = 40,
+        /// Zero.
+        pub _reserved2: u64 = 48,
+        /// BEGIN_PAINT: 1 when an earlier WM_ERASEBKGND was not handled
+        /// (fErase without a message).
+        pub unerased: u64 = 56,
+    }
+}
+
 /// SEND's flags.
 pub mod send {
     pub const ANSI: u64 = 1;
@@ -1756,9 +2351,8 @@ pub const SYS_COLORS: [u32; 32] = [
 /// [`SCROLL`] selectors (D395). `bar` is SB_HORZ 0, SB_VERT 1 or SB_CTL 2
 /// (a scroll bar control's own); SB_BOTH 3 for SHOW and ENABLE.
 pub mod scroll {
-    /// `[hwnd, bar, out]`: `out` gets min, max, page, pos, track, the
-    /// disabled arrows and whether the bar shows (seven i32); a window with
-    /// no scroll bars is ERROR_NO_SCROLLBARS.
+    /// `[hwnd, bar, out]`: `out` gets the bar's [`super::ScrollState`]; a
+    /// window with no scroll bars is ERROR_NO_SCROLLBARS.
     pub const INFO: u64 = 0;
     /// `[hwnd, bar, mask, min, max, page, pos]`: SetScrollInfo's change; the
     /// new position. `out` (slot 7) gets 1 when a window's bar was shown or
@@ -1774,4 +2368,24 @@ pub mod scroll {
     /// `[HRGN, RECT*, count]`: a region set to the rectangles' union
     /// (ScrollWindowEx's update region); its kind.
     pub const REGION: u64 = 5;
+}
+
+crate::abi_struct! {
+    #[layout(size = 28, no_padding, plain)]
+    /// A scroll bar's state, [`scroll::INFO`]'s answer (D706). Written whole
+    /// by runtime `scroll.rs` `scroll_op`; read by user32 `scroll.rs`
+    /// `state`. Before: seven `i32`s, an `[i32; 7]` in user32.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ScrollState {
+        pub min: i32 = 0,
+        pub max: i32 = 4,
+        pub page: u32 = 8,
+        pub pos: i32 = 12,
+        pub track: i32 = 16,
+        /// The disabled arrows (ESB_DISABLE_LTUP, ESB_DISABLE_RTDN).
+        pub disabled: u32 = 20,
+        /// 1 when the bar shows.
+        pub shown: u32 = 24,
+    }
 }

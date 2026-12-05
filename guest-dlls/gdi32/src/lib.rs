@@ -58,8 +58,8 @@ fn touch(info: u64) {
 
 /// Free DIB bits the host handed back: `free` is (base, size), the
 /// region `CreateDIBSection` gave the bitmap.
-fn free_bits(free: &[u64; 2]) {
-    drop(VirtualRegion::from_raw(free[0]));
+fn free_bits(free: &op::FreeBits) {
+    drop(VirtualRegion::from_raw(free.base));
 }
 
 // ------------------------------------------------------------ objects
@@ -115,11 +115,11 @@ pub extern "system" fn CreateDIBSection(
         return 0;
     }
     touch(info);
-    let mut out = [0u64; 2];
+    let mut out = op::DibPrepare::default();
     let (ok, e) = call_e(op::GDI_DIB_PREPARE, &[hdc, info, u64::from(usage), ptr::addr_of(&mut out)]);
     if ok == 0 {
         // JPEG and PNG leave *ppvBits alone (run r1, dib-jpeg).
-        if out[1] & 1 == 0 && bits_out != 0 {
+        if out.flags & 1 == 0 && bits_out != 0 {
             ptr::write_u64(bits_out, 0);
         }
         if e != 0 {
@@ -127,7 +127,7 @@ pub extern "system" fn CreateDIBSection(
         }
         return 0;
     }
-    let Ok(bits) = VirtualRegion::commit(out[0]) else {
+    let Ok(bits) = VirtualRegion::commit(out.size) else {
         if bits_out != 0 {
             ptr::write_u64(bits_out, 0);
         }
@@ -151,7 +151,7 @@ pub extern "system" fn CreateDIBSection(
         ptr::write_u64(bits_out, base);
     }
     // A V4 or V5 header succeeds with ERROR_INVALID_PARAMETER set (run r1).
-    if out[1] & 2 != 0 {
+    if out.flags & 2 != 0 {
         ptr::set_last_error(87);
     }
     h
@@ -159,7 +159,7 @@ pub extern "system" fn CreateDIBSection(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn SelectObject(hdc: u64, object: u64) -> u64 {
-    let mut free = [0u64; 2];
+    let mut free = op::FreeBits::default();
     let v = call(op::GDI_SELECT, &[hdc, object, ptr::addr_of(&mut free)]);
     free_bits(&free);
     v
@@ -167,7 +167,7 @@ pub extern "system" fn SelectObject(hdc: u64, object: u64) -> u64 {
 
 #[unsafe(no_mangle)]
 pub extern "system" fn DeleteObject(object: u64) -> u32 {
-    let mut free = [0u64; 2];
+    let mut free = op::FreeBits::default();
     let v = call(op::GDI_DELETE, &[object, ptr::addr_of(&mut free)]);
     free_bits(&free);
     v as u32
@@ -175,7 +175,7 @@ pub extern "system" fn DeleteObject(object: u64) -> u32 {
 
 #[unsafe(no_mangle)]
 pub extern "system" fn DeleteDC(hdc: u64) -> u32 {
-    let mut free = [0u64; 2];
+    let mut free = op::FreeBits::default();
     let v = call(op::GDI_DELETE_DC, &[hdc, ptr::addr_of(&mut free)]);
     free_bits(&free);
     v as u32
@@ -278,8 +278,21 @@ pub extern "system" fn StretchDIBits(
     rop: u32,
 ) -> i32 {
     touch(info);
-    let mut args =
-        [hdc, s(x), s(y), s(w), s(h), s(xs), s(ys), s(ws), s(hs), bits, info, u64::from(usage), u64::from(rop)];
+    let mut args = op::StretchDibits {
+        hdc,
+        x: s(x),
+        y: s(y),
+        width: s(w),
+        height: s(h),
+        src_x: s(xs),
+        src_y: s(ys),
+        src_width: s(ws),
+        src_height: s(hs),
+        bits,
+        info,
+        usage: u64::from(usage),
+        rop: u64::from(rop),
+    };
     call(op::GDI_STRETCH_DIBITS, &[ptr::addr_of(&mut args)]) as i32
 }
 

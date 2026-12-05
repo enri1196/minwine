@@ -4,6 +4,10 @@
 //! and opens, and `FileValidDataLengthInformation`. Calls go through the
 //! real decoder over mock memory.
 
+use nt_types::abi::{
+    DuplicateExtentsData, FileAllocatedRangeBuffer, FileAttributeTagInformation, FileBasicInformation,
+    FileDirectoryInformation, FileNetworkOpenInformation, FileZeroDataInformation, Plain,
+};
 use nt_types::file::{attribute as attr, fsctl, info_class as ic};
 use nt_types::sync::event;
 
@@ -25,7 +29,7 @@ impl T {
         self.m.write(IN, input).unwrap();
         let input_ptr = if input.is_empty() { 0 } else { IN };
         self.m.write_u64(IOSB, u64::MAX).unwrap();
-        self.m.write_u64(IOSB + 8, u64::MAX).unwrap();
+        self.m.write_pod(information(IOSB), &u64::MAX).unwrap();
         self.call(RawCall::new(
             Sysno::NtFsControlFile,
             &[
@@ -65,26 +69,24 @@ impl T {
 
     fn attributes_of(&mut self, h: Handle) -> u32 {
         assert_eq!(self.query_file(h, ic::FILE_BASIC_INFORMATION, 40), NtStatus::SUCCESS);
-        self.m.read_u32(BUF + 32).unwrap()
+        self.buf::<FileBasicInformation>().file_attributes
     }
 
     fn ranges(&mut self, h: Handle, off: i64, len: i64, out_len: u64) -> (NtStatus, Vec<(i64, i64)>) {
-        let mut input = off.to_le_bytes().to_vec();
-        input.extend(len.to_le_bytes());
+        let input = guest_mem::to_bytes(&FileAllocatedRangeBuffer { file_offset: off, length: len });
         let s = self.control(h, fsctl::QUERY_ALLOCATED_RANGES, &input, out_len);
-        let n = if s.is_error() { 0 } else { self.info() as usize / 16 };
+        let n = if s.is_error() { 0 } else { self.info() as usize / FileAllocatedRangeBuffer::SIZE };
         let v = (0..n)
             .map(|i| {
-                let at = OUTB + 16 * i as u64;
-                (self.m.read_u64(at).unwrap() as i64, self.m.read_u64(at + 8).unwrap() as i64)
+                let r = self.m.read_pod(GuestPtr::<FileAllocatedRangeBuffer>::new(OUTB).add(i)).unwrap();
+                (r.file_offset, r.length)
             })
             .collect();
         (s, v)
     }
 
     fn zero(&mut self, h: Handle, from: i64, beyond: i64) -> NtStatus {
-        let mut input = from.to_le_bytes().to_vec();
-        input.extend(beyond.to_le_bytes());
+        let input = guest_mem::to_bytes(&FileZeroDataInformation { file_offset: from, beyond_final_zero: beyond });
         self.control(h, fsctl::SET_ZERO_DATA, &input, 0)
     }
 }
@@ -110,10 +112,10 @@ fn the_sparse_flag_needs_write_access_and_shows_in_every_attribute_query() {
     assert_eq!(t.control(h, fsctl::SET_SPARSE, &[1], 0), NtStatus::SUCCESS, "again");
     // FileAttributeTagInformation, network-open, the path query.
     assert_eq!(t.query_file(h, ic::FILE_ATTRIBUTE_TAG_INFORMATION, 8), NtStatus::SUCCESS);
-    assert_eq!(t.m.read_u32(BUF).unwrap(), attr::ARCHIVE | attr::SPARSE_FILE);
+    assert_eq!(t.buf::<FileAttributeTagInformation>().file_attributes, attr::ARCHIVE | attr::SPARSE_FILE);
     t.set_name(0, FILE);
     assert_eq!(t.call(RawCall::new(Sysno::NtQueryFullAttributesFile, &[OA, BUF])), NtStatus::SUCCESS);
-    assert_eq!(t.m.read_u32(BUF + 48).unwrap(), attr::ARCHIVE | attr::SPARSE_FILE);
+    assert_eq!(t.buf::<FileNetworkOpenInformation>().file_attributes, attr::ARCHIVE | attr::SPARSE_FILE);
     // A listing.
     let d = t.open(r"\??\C:\work", acc::FILE_LIST_DIRECTORY);
     t.set_name(0, "sp.bin");
@@ -122,11 +124,10 @@ fn the_sparse_flag_needs_write_access_and_shows_in_every_attribute_query() {
         &[d.0, 0, 0, 0, IOSB, BUF, 0x1000, ic::FILE_DIRECTORY_INFORMATION as u64, 1, NAME, 1],
     ));
     assert_eq!(s, NtStatus::SUCCESS);
-    assert_eq!(t.m.read_u32(BUF + 56).unwrap(), attr::ARCHIVE | attr::SPARSE_FILE, "listed");
+    assert_eq!(t.buf::<FileDirectoryInformation>().file_attributes, attr::ARCHIVE | attr::SPARSE_FILE, "listed");
     // FileBasicInformation's attributes neither set nor clear it.
-    let mut basic = [0u8; 40];
-    basic[32..36].copy_from_slice(&attr::NORMAL.to_le_bytes());
-    t.m.write(BUF + 0x9000, &basic).unwrap();
+    let basic = FileBasicInformation { file_attributes: attr::NORMAL, ..Default::default() };
+    t.m.write_pod(GuestPtr::new(BUF + 0x9000), &basic).unwrap();
     let call =
         RawCall::new(Sysno::NtSetInformationFile, &[h.0, IOSB, BUF + 0x9000, 40, ic::FILE_BASIC_INFORMATION as u64]);
     assert_eq!(t.call(call), NtStatus::SUCCESS);
@@ -245,7 +246,8 @@ fn zeroing_frees_whole_units_of_a_sparse_file_only_and_ranges_report_them() {
 fn control_codes_refuse_bad_arguments_with_the_statuses_windows_gives() {
     let mut t = T::new("fsctl-args");
     let h = t.data_file(1);
-    let range = |a: i64, b: i64| [a.to_le_bytes(), b.to_le_bytes()].concat();
+    // Both inputs: FILE_ALLOCATED_RANGE_BUFFER has the same two `i64`s.
+    let range = |a: i64, b: i64| guest_mem::to_bytes(&FileZeroDataInformation { file_offset: a, beyond_final_zero: b });
     // FSCTL_SET_ZERO_DATA.
     assert_eq!(t.zero(h, 5000, 100), NtStatus::INVALID_PARAMETER, "reversed");
     assert_eq!(t.zero(h, -5, 100), NtStatus::INVALID_PARAMETER, "negative");
@@ -311,7 +313,12 @@ fn the_private_range_copy_checks_both_files_and_copies_exactly() {
     let (s, dst) = t.create(0, r"\??\C:\work\dst.bin", RW, disp::FILE_CREATE, SYNC | opt::FILE_NON_DIRECTORY_FILE);
     assert_eq!(s, NtStatus::SUCCESS);
     let input = |h: Handle, from: u64, to: u64, len: u64| {
-        [h.0.to_le_bytes(), from.to_le_bytes(), to.to_le_bytes(), len.to_le_bytes()].concat()
+        guest_mem::to_bytes(&DuplicateExtentsData {
+            file_handle: h.0,
+            source_file_offset: from as i64,
+            target_file_offset: to as i64,
+            byte_count: len as i64,
+        })
     };
     assert_eq!(t.control(dst, fsctl::MINWINE_COPY_RANGE, &input(src, 0, 0, 2 * U), 0), NtStatus::SUCCESS);
     assert_eq!(t.info(), 2 * U);
@@ -347,10 +354,12 @@ fn valid_data_length_needs_write_data_then_a_privilege_no_handle_holds() {
     let mut t = T::new("fsctl-vdl");
     let h = t.data_file(1);
     let set = |t: &mut T, h: Handle, len: u64| {
-        t.m.write_u64(BUF + 0x9000, 4096).unwrap();
+        // FILE_VALID_DATA_LENGTH_INFORMATION: one LARGE_INTEGER.
+        let info = field!(buf(), Buf.info).cast::<i64>();
+        t.m.write_pod(info, &4096).unwrap();
         t.call(RawCall::new(
             Sysno::NtSetInformationFile,
-            &[h.0, IOSB, BUF + 0x9000, len, ic::FILE_VALID_DATA_LENGTH_INFORMATION as u64],
+            &[h.0, IOSB, info.addr(), len, ic::FILE_VALID_DATA_LENGTH_INFORMATION as u64],
         ))
     };
     assert_eq!(set(&mut t, h, 8), NtStatus::PRIVILEGE_NOT_HELD);

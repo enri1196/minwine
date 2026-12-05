@@ -2,7 +2,11 @@
 //! the mix format, the formats shared mode supports exactly, the closest
 //! match and the formats `Initialize` accepts (D484).
 
-use crate::guid::{self, Guid};
+use core::mem::size_of;
+
+use nt_types::abi::{Guid, Plain, WaveFormatEx, WaveFormatExtensible};
+
+use crate::guid;
 use crate::hr;
 
 pub const WAVE_FORMAT_PCM: u16 = 1;
@@ -10,10 +14,10 @@ pub const WAVE_FORMAT_IEEE_FLOAT: u16 = 3;
 pub const WAVE_FORMAT_EXTENSIBLE: u16 = 0xFFFE;
 
 /// A `WAVEFORMATEX`'s fixed part, and a whole `WAVEFORMATEXTENSIBLE`.
-pub const WAVEFORMATEX_SIZE: usize = 18;
-pub const EXTENSIBLE_SIZE: usize = 40;
+pub const WAVEFORMATEX_SIZE: usize = size_of::<WaveFormatEx>();
+pub const EXTENSIBLE_SIZE: usize = size_of::<WaveFormatExtensible>();
 /// `cbSize` of a `WAVEFORMATEXTENSIBLE`: the bytes after the fixed part.
-pub const EXTENSIBLE_CB: u16 = 22;
+pub const EXTENSIBLE_CB: u16 = (EXTENSIBLE_SIZE - WAVEFORMATEX_SIZE) as u16;
 
 /// The mix format's rate (D484 item 1).
 pub const MIX_RATE: u32 = 48_000;
@@ -77,22 +81,12 @@ pub enum Malformed {
     Inconsistent(Wave),
 }
 
-fn u16_at(b: &[u8], o: usize) -> u16 {
-    u16::from_le_bytes([b[o], b[o + 1]])
-}
-
-fn u32_at(b: &[u8], o: usize) -> u32 {
-    u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
-}
-
 /// The bytes to read for the format whose fixed part is `head`: 40 for a
 /// `WAVEFORMATEXTENSIBLE` with `cbSize` at least 22, else 18.
 pub fn size_to_read(head: &[u8]) -> usize {
-    if head.len() >= WAVEFORMATEX_SIZE && u16_at(head, 0) == WAVE_FORMAT_EXTENSIBLE && u16_at(head, 16) >= EXTENSIBLE_CB
-    {
-        EXTENSIBLE_SIZE
-    } else {
-        WAVEFORMATEX_SIZE
+    match WaveFormatEx::read_from(head) {
+        Some(f) if f.format_tag == WAVE_FORMAT_EXTENSIBLE && f.cb_size >= EXTENSIBLE_CB => EXTENSIBLE_SIZE,
+        _ => WAVEFORMATEX_SIZE,
     }
 }
 
@@ -118,16 +112,11 @@ fn lowest_speakers(mask: u32, channels: u16) -> u32 {
 /// FL alone, `fs-shared-f32-48k-2-maskfl 0x0 null`); `nBlockAlign` is not
 /// read.
 pub fn parse(b: &[u8]) -> Result<Wave, Malformed> {
-    if b.len() < WAVEFORMATEX_SIZE {
-        return Err(Malformed::Invalid);
-    }
-    let tag = u16_at(b, 0);
-    let channels = u16_at(b, 2);
-    let rate = u32_at(b, 4);
-    let avg = u32_at(b, 8);
-    let bits = u16_at(b, 14);
-    let cb = u16_at(b, 16);
-    if tag == WAVE_FORMAT_EXTENSIBLE && (cb < EXTENSIBLE_CB || b.len() < EXTENSIBLE_SIZE) {
+    let Some(f) = WaveFormatEx::read_from(b) else { return Err(Malformed::Invalid) };
+    let (tag, channels, rate, avg, bits, cb) =
+        (f.format_tag, f.channels, f.samples_per_sec, f.avg_bytes_per_sec, f.bits_per_sample, f.cb_size);
+    let ext = WaveFormatExtensible::read_from(b);
+    if tag == WAVE_FORMAT_EXTENSIBLE && (cb < EXTENSIBLE_CB || ext.is_none()) {
         return Err(Malformed::Extensible);
     }
     if channels == 0 || rate == 0 {
@@ -137,10 +126,8 @@ pub fn parse(b: &[u8]) -> Result<Wave, Malformed> {
         WAVE_FORMAT_PCM => (Encoding::Pcm, bits, None),
         WAVE_FORMAT_IEEE_FLOAT => (Encoding::Float, bits, None),
         WAVE_FORMAT_EXTENSIBLE => {
-            let valid = u16_at(b, 18);
-            let mask = u32_at(b, 20);
-            let mut sub: Guid = [0; 16];
-            sub.copy_from_slice(&b[24..40]);
+            let Some(x) = ext else { return Err(Malformed::Extensible) };
+            let (valid, mask, sub) = (x.valid_bits_per_sample, x.channel_mask, x.sub_format.to_bytes());
             let encoding = if sub == guid::SUBTYPE_PCM {
                 Encoding::Pcm
             } else if sub == guid::SUBTYPE_IEEE_FLOAT {
@@ -212,18 +199,23 @@ impl Wave {
     /// The format as a `WAVEFORMATEXTENSIBLE` (40 bytes), as GetMixFormat
     /// and IsFormatSupported's closest match give it.
     pub fn extensible(&self) -> [u8; EXTENSIBLE_SIZE] {
+        let sub = if self.encoding == Encoding::Pcm { guid::SUBTYPE_PCM } else { guid::SUBTYPE_IEEE_FLOAT };
+        let x = WaveFormatExtensible {
+            format: WaveFormatEx {
+                format_tag: WAVE_FORMAT_EXTENSIBLE,
+                channels: self.channels,
+                samples_per_sec: self.rate,
+                avg_bytes_per_sec: self.avg_bytes(),
+                block_align: self.block_align() as u16,
+                bits_per_sample: self.bits,
+                cb_size: EXTENSIBLE_CB,
+            },
+            valid_bits_per_sample: self.valid,
+            channel_mask: self.mask.unwrap_or_else(|| speaker_mask(self.channels)),
+            sub_format: Guid::from_bytes(sub),
+        };
         let mut b = [0u8; EXTENSIBLE_SIZE];
-        let mut put = |o: usize, v: &[u8]| b[o..o + v.len()].copy_from_slice(v);
-        put(0, &WAVE_FORMAT_EXTENSIBLE.to_le_bytes());
-        put(2, &self.channels.to_le_bytes());
-        put(4, &self.rate.to_le_bytes());
-        put(8, &self.avg_bytes().to_le_bytes());
-        put(12, &(self.block_align() as u16).to_le_bytes());
-        put(14, &self.bits.to_le_bytes());
-        put(16, &EXTENSIBLE_CB.to_le_bytes());
-        put(18, &self.valid.to_le_bytes());
-        put(20, &self.mask.unwrap_or_else(|| speaker_mask(self.channels)).to_le_bytes());
-        put(24, if self.encoding == Encoding::Pcm { &guid::SUBTYPE_PCM } else { &guid::SUBTYPE_IEEE_FLOAT });
+        x.write_to(&mut b);
         b
     }
 }

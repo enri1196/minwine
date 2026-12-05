@@ -9,6 +9,7 @@
 
 pub mod abi;
 pub mod console;
+pub mod create_process;
 pub mod fastsync;
 pub mod file;
 pub mod layout;

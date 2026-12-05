@@ -13,7 +13,7 @@
 
 mod imports;
 
-use guest_common::ptr::{self, addr_of, read_u16, read_u32, write_u32, write_u64};
+use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u16, read_u32, write_u32, write_u64};
 use nt_types::abi::{ObjectAttributes, UnicodeString};
 
 #[cfg(windows)]
@@ -58,8 +58,8 @@ impl Wide {
         if s == 0 {
             return Some(Wide(None));
         }
-        let n = ptr::strlen(s) as u64;
-        let units = (0..n).map(|i| rtl::cp1252::to_unicode(ptr::read_u8(s + i)));
+        let n = ptr::strlen(s);
+        let units = GuestSlice::new(GuestPtr::<u8>::new(s), n).iter().map(rtl::cp1252::to_unicode);
         Some(Wide(Some(HeapBlock::from_units(units)?)))
     }
 
@@ -352,17 +352,17 @@ fn local(machine: u64) -> bool {
     if empty(machine) {
         return true;
     }
-    let mut at = machine;
-    if read_u16(at) == b'\\' as u16 && read_u16(at + 2) == b'\\' as u16 {
-        at += 4;
+    let mut at = GuestPtr::<u16>::new(machine);
+    if at.read() == b'\\' as u16 && at.add(1).read() == b'\\' as u16 {
+        at = at.add(2);
     }
     let mut own = [0u16; 64];
     let mut n = own.len() as u32;
     if k::GetComputerNameW(own.as_mut_ptr() as u64, addr_of(&mut n)) == 0 {
         return false;
     }
-    let len = ptr::wcslen(at);
-    len == n as usize && (0..len).all(|i| rtl::case::upcase(read_u16(at + 2 * i as u64)) == rtl::case::upcase(own[i]))
+    let len = ptr::wcslen(at.addr());
+    len == n as usize && (0..len).all(|i| rtl::case::upcase(at.add(i).read()) == rtl::case::upcase(own[i]))
 }
 
 /// `LSTATUS RegConnectRegistryW(LPCWSTR lpMachineName, HKEY hKey, PHKEY phkResult)`:

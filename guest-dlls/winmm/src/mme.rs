@@ -8,7 +8,7 @@ use mm::mme::{self as m, Header};
 use mm::text::{self, ERROR_TEXT_OK, Family, Write};
 
 use crate::imports as k;
-use crate::ptr::{call1, read_u32, write_u8, write_u16, write_u64};
+use crate::ptr::{GuestPtr, GuestSlice, call1, write_u64};
 
 /// `*GetErrorText*(code, buffer, size)`: `wide` for the W forms (`size` in
 /// characters), else the ANSI form (`size` in bytes; the texts are ASCII,
@@ -18,11 +18,16 @@ pub fn error_text(family: Family, code: u32, buffer: u64, size: u32, wide: bool)
         Ok(Write::Nothing) => ERROR_TEXT_OK,
         Ok(Write::Text { text, units }) => {
             let bytes = &text.as_bytes()[..units];
+            // One character at a time, with the NUL.
+            let (wbuf, abuf) = (
+                GuestSlice::new(GuestPtr::<u16>::new(buffer), units + 1),
+                GuestSlice::new(GuestPtr::<u8>::new(buffer), units + 1),
+            );
             for (i, &b) in bytes.iter().chain(core::iter::once(&0)).enumerate() {
                 if wide {
-                    write_u16(buffer + 2 * i as u64, u16::from(b));
+                    wbuf.set(i, u16::from(b));
                 } else {
-                    write_u8(buffer + i as u64, b);
+                    abuf.set(i, b);
                 }
             }
             ERROR_TEXT_OK
@@ -31,10 +36,10 @@ pub fn error_text(family: Family, code: u32, buffer: u64, size: u32, wide: bool)
     }
 }
 
-/// The caller's `WAVEHDR` or `MIDIHDR` (`min` its size), read only when it
-/// can be.
-pub fn header(hdr: u64, size: u32, min: u32) -> Header {
-    m::header(hdr == 0, size, min, || read_u32(hdr + m::HDR_FLAGS_OFFSET))
+/// The caller's `WAVEHDR` or `MIDIHDR` at `hdr` (`min` its size, `flags`
+/// its `dwFlags`), read only when it can be.
+pub fn header(hdr: u64, size: u32, min: u32, flags: GuestPtr<u32>) -> Header {
+    m::header(hdr == 0, size, min, || flags.read())
 }
 
 /// A failed open writes NULL to a non-NULL out-handle (r1 `midi-open-numdevs

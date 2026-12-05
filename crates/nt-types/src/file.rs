@@ -339,8 +339,6 @@ pub mod pipe {
     /// The default timeout a pipe created with `nDefaultTimeOut` 0 gives
     /// `WaitNamedPipe` (documented: 50 ms), in 100 ns units.
     pub const DEFAULT_WAIT_100NS: i64 = 500_000;
-    /// `FILE_PIPE_LOCAL_INFORMATION`'s size.
-    pub const LOCAL_INFORMATION_SIZE: usize = 40;
 }
 
 /// The notification modes of a file object (`FILE_SKIP_*`, D267).
@@ -369,16 +367,11 @@ pub mod fsctl {
     pub const GET_COMPRESSION: u32 = 0x0009_003C;
     /// minwine's private range copy (function 0xD00, METHOD_BUFFERED,
     /// FILE_ANY_ACCESS; D302, `docs/abi.md`): on the destination handle,
-    /// input [`COPY_RANGE_INPUT`] bytes {source handle, source offset,
+    /// input an `abi::DuplicateExtentsData` {source handle, source offset,
     /// destination offset, length}, `Information` = bytes copied.
     pub const MINWINE_COPY_RANGE: u32 = 0x0009_3400;
-    /// The input of [`MINWINE_COPY_RANGE`]: four `u64`.
-    pub const COPY_RANGE_INPUT: usize = 32;
     /// The most one [`MINWINE_COPY_RANGE`] copies (the copy's chunk).
     pub const MAX_COPY_RANGE: u64 = 1 << 20;
-    /// `FILE_ZERO_DATA_INFORMATION` and `FILE_ALLOCATED_RANGE_BUFFER`: two
-    /// `i64`.
-    pub const RANGE_SIZE: usize = 16;
     /// NTFS's sparse allocation unit with 4 KiB clusters (D302).
     pub const SPARSE_UNIT: u64 = 64 * 1024;
 }
@@ -427,32 +420,9 @@ pub mod notify {
     pub const ACTION_RENAMED_OLD_NAME: u32 = 4;
     pub const ACTION_RENAMED_NEW_NAME: u32 = 5;
 
-    /// `DIRECTORY_NOTIFY_INFORMATION_CLASS`.
+    /// `DIRECTORY_NOTIFY_INFORMATION_CLASS`: records are
+    /// `abi::FileNotifyInformation` and `abi::FileNotifyExtendedInformation`
+    /// (D300), each followed by its name.
     pub const CLASS_INFORMATION: u32 = 1;
     pub const CLASS_EXTENDED_INFORMATION: u32 = 2;
-
-    /// `FILE_NOTIFY_INFORMATION`: `NextEntryOffset`, `Action`,
-    /// `FileNameLength`, then the name.
-    pub const NEXT_ENTRY_OFFSET: usize = 0;
-    pub const ACTION: usize = 4;
-    pub const FILE_NAME_LENGTH: usize = 8;
-    pub const FILE_NAME: usize = 12;
-
-    /// `FILE_NOTIFY_EXTENDED_INFORMATION` (D300).
-    pub mod ext {
-        pub const NEXT_ENTRY_OFFSET: usize = 0;
-        pub const ACTION: usize = 4;
-        pub const CREATION_TIME: usize = 8;
-        pub const LAST_MODIFICATION_TIME: usize = 16;
-        pub const LAST_CHANGE_TIME: usize = 24;
-        pub const LAST_ACCESS_TIME: usize = 32;
-        pub const ALLOCATED_LENGTH: usize = 40;
-        pub const FILE_SIZE: usize = 48;
-        pub const FILE_ATTRIBUTES: usize = 56;
-        pub const REPARSE_POINT_TAG: usize = 60;
-        pub const FILE_ID: usize = 64;
-        pub const PARENT_FILE_ID: usize = 72;
-        pub const FILE_NAME_LENGTH: usize = 80;
-        pub const FILE_NAME: usize = 84;
-    }
 }

@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 
 use nt_types::file::pipe;
 
+use nt_types::abi::{FilePipePeekBuffer, Plain};
+
 use super::m9_pipes::{Create, Fake, Mem, PEEK};
 use super::*;
 use crate::pipes::{PipeWrite, WriteStep};
@@ -104,7 +106,7 @@ fn a_write_that_fits_completes_at_once_and_a_larger_one_waits_for_the_reader() {
     let w = write_on_thread(t.fo(c), second.clone());
     assert!(!finished_within(&w, Duration::from_millis(150)), "it waits for the reader");
     assert_eq!(t.peek(s, 16), NtStatus::BUFFER_OVERFLOW);
-    assert_eq!(t.m.read_u32(PEEK + 4).unwrap(), 9096, "all of it is available (observed 4,097 of 4,097)");
+    assert_eq!(t.peeked().read_data_available, 9096, "all of it is available (observed 4,097 of 4,097)");
     assert_eq!(t.lwords(s)[5], 9096, "ReadDataAvailable");
     let fs = t.fo(s);
     assert_eq!(read_all(&fs, 4096), first);
@@ -141,9 +143,10 @@ fn a_large_message_pends_and_reads_as_one_message() {
     let w = write_on_thread(t.fo(c), msg.clone());
     assert!(!finished_within(&w, Duration::from_millis(150)), "observed pending at 300 ms");
     assert_eq!(t.peek(s, 16 + 3), NtStatus::BUFFER_OVERFLOW);
-    let words: Vec<u32> = (0..4).map(|i| t.m.read_u32(PEEK + 4 * i).unwrap()).collect();
-    assert_eq!((words[1], words[2], words[3]), (10_000, 1, 10_000), "observed: 10,000 available, one message");
-    assert_eq!(t.m.read_vec(PEEK + 16, 3).unwrap(), msg[..3]);
+    let p = t.peeked();
+    let words = (p.read_data_available, p.number_of_messages, p.message_length);
+    assert_eq!(words, (10_000, 1, 10_000), "observed: 10,000 available, one message");
+    assert_eq!(t.m.read_vec(PEEK + FilePipePeekBuffer::SIZE as u64, 3).unwrap(), msg[..3]);
     // A short read: ERROR_MORE_DATA with the buffer filled, still pending.
     let (st, head) = t.read_any(s, 3);
     assert_eq!((st, head.as_slice()), (NtStatus::BUFFER_OVERFLOW, &msg[..3]));
@@ -186,7 +189,7 @@ fn a_message_above_the_socket_buffer_and_the_old_cap_reads_whole() {
     };
     assert_eq!(head, msg[..70_000]);
     assert_eq!(t.peek(s, 16), NtStatus::BUFFER_OVERFLOW);
-    assert_eq!(t.m.read_u32(PEEK + 12).unwrap() as usize, n - 70_000, "the rest of the message");
+    assert_eq!(t.peeked().message_length as usize, n - 70_000, "the rest of the message");
     let rest = match crate::pipes::read(&fs, n).unwrap() {
         crate::files::ReadResult::Data(d) => d,
         other => panic!("{other:?}"),

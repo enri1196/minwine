@@ -6,6 +6,7 @@
 
 use guest_mem::GuestPtr;
 use nt_abi::{NtReply, Output};
+use nt_types::abi::{Plain, Sid, SidAndAttributes, TokenMandatoryLabel};
 use nt_types::sync::process as pr;
 use nt_types::{Handle, NtStatus};
 
@@ -37,7 +38,7 @@ pub const MEDIUM_RID: u32 = 0x2000;
 /// `SE_GROUP_INTEGRITY | SE_GROUP_INTEGRITY_ENABLED`.
 const INTEGRITY_ATTRIBUTES: u32 = 0x60;
 /// `TOKEN_MANDATORY_LABEL` (16 bytes) and the label SID after it (12).
-pub const INTEGRITY_LEVEL_SIZE: usize = 28;
+pub const INTEGRITY_LEVEL_SIZE: usize = TokenMandatoryLabel::SIZE + Sid::SIZE;
 
 /// Token rights with GENERIC_READ and GENERIC_EXECUTE mapped (and
 /// MAXIMUM_ALLOWED as every query right), for a duplicate's check.
@@ -90,13 +91,18 @@ pub(crate) fn open(
 /// the label's SID pointer is to the SID right after it.
 pub fn integrity_level(buffer: u64) -> [u8; INTEGRITY_LEVEL_SIZE] {
     let mut out = [0u8; INTEGRITY_LEVEL_SIZE];
-    out[0..8].copy_from_slice(&(buffer + 16).to_le_bytes());
-    out[8..12].copy_from_slice(&INTEGRITY_ATTRIBUTES.to_le_bytes());
+    // The SID right after the label.
+    let sid_at = buffer + TokenMandatoryLabel::SIZE as u64;
+    let label = SidAndAttributes { sid: sid_at, attributes: INTEGRITY_ATTRIBUTES, ..Default::default() };
+    TokenMandatoryLabel { label }.write_to(&mut out);
     // S-1-16-8192: revision 1, one sub-authority, authority 16.
-    out[16] = 1;
-    out[17] = 1;
-    out[23] = 16;
-    out[24..28].copy_from_slice(&MEDIUM_RID.to_le_bytes());
+    let sid = Sid {
+        revision: 1,
+        sub_authority_count: 1,
+        identifier_authority: [0, 0, 0, 0, 0, 16],
+        sub_authority: [MEDIUM_RID],
+    };
+    sid.write_to(&mut out[TokenMandatoryLabel::SIZE..]);
     out
 }
 

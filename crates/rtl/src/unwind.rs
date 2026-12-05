@@ -15,11 +15,10 @@
 //! The frame checks (stack limits, alignment, progress, [`MAX_FRAMES`])
 //! are the dispatcher's, in [`crate::except`].
 
-use core::mem::size_of;
+use core::mem::{offset_of, size_of};
 use core::sync::atomic::{Ordering, fence};
 
-use nt_types::abi::Plain;
-use nt_types::layout::inverted_function_table as ift;
+use nt_types::abi::{InvertedFunctionTable, MachineFrame, Plain, UnwindInfoHeader};
 
 /// Guest memory as the unwinder sees it: reads and writes that may fail.
 pub trait Memory {
@@ -91,6 +90,17 @@ pub fn read_u128<M: Memory + ?Sized>(m: &M, addr: u64) -> Result<u128, Error> {
     if m.read(addr, &mut b) { Ok(u128::from_le_bytes(b)) } else { Err(Error::Fault(addr)) }
 }
 
+/// Read a value with a fixed layout (at most 32 bytes) from memory.
+pub fn read_value<T: Plain, M: Memory + ?Sized>(m: &M, addr: u64) -> Result<T, Error> {
+    const { assert!(T::SIZE <= 32) };
+    let mut b = [0u8; 32];
+    let b = &mut b[..T::SIZE];
+    if !m.read(addr, b) {
+        return Err(Error::Fault(addr));
+    }
+    T::read_from(b).ok_or(Error::Fault(addr))
+}
+
 pub fn write_u32<M: Memory + ?Sized>(m: &mut M, addr: u64, v: u32) -> Result<(), Error> {
     if m.write(addr, &v.to_le_bytes()) { Ok(()) } else { Err(Error::Fault(addr)) }
 }
@@ -118,25 +128,12 @@ pub fn read_context<M: Memory + ?Sized>(m: &M, addr: u64, out: &mut Context) -> 
 
 // ------------------------------------------------------------ function tables
 
-/// `RUNTIME_FUNCTION`: RVAs of the function's start, end and unwind data.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct RuntimeFunction {
-    pub begin: u32,
-    pub end: u32,
-    pub unwind_data: u32,
-}
+/// `RUNTIME_FUNCTION`: RVAs of the function's start, end and unwind data
+/// ([`nt_types::abi::RuntimeFunction`]), read with [`read_value`].
+pub use nt_types::abi::RuntimeFunction;
 
-impl RuntimeFunction {
-    pub const SIZE: u64 = 12;
-
-    pub fn read<M: Memory + ?Sized>(m: &M, addr: u64) -> Result<RuntimeFunction, Error> {
-        Ok(RuntimeFunction {
-            begin: read_u32(m, addr)?,
-            end: read_u32(m, addr + 4)?,
-            unwind_data: read_u32(m, addr + 8)?,
-        })
-    }
-}
+/// A `RUNTIME_FUNCTION`'s size: the stride of a function table.
+const ENTRY: u64 = size_of::<RuntimeFunction>() as u64;
 
 /// Search a sorted function table of `count` entries at `table` for the
 /// entry covering `pc`: the entry's address and value. An entry whose
@@ -153,11 +150,11 @@ pub fn search_table<M: Memory + ?Sized>(
     let (mut lo, mut hi) = (0u64, count as u64);
     while lo < hi {
         let mid = lo + (hi - lo) / 2;
-        let at = table + mid * RuntimeFunction::SIZE;
-        let f = RuntimeFunction::read(m, at)?;
-        if rva < f.begin {
+        let at = table + mid * ENTRY;
+        let f: RuntimeFunction = read_value(m, at)?;
+        if rva < f.begin_address {
             hi = mid;
-        } else if rva >= f.end {
+        } else if rva >= f.end_address {
             lo = mid + 1;
         } else {
             return indirect(m, image_base, at, f).map(Some);
@@ -177,9 +174,9 @@ pub fn scan_table<M: Memory + ?Sized>(
 ) -> Result<Option<(u64, RuntimeFunction)>, Error> {
     let Some(rva) = pc.checked_sub(image_base).filter(|r| *r <= u32::MAX as u64) else { return Ok(None) };
     for i in 0..count as u64 {
-        let at = table + i * RuntimeFunction::SIZE;
-        let f = RuntimeFunction::read(m, at)?;
-        if (f.begin as u64..f.end as u64).contains(&rva) {
+        let at = table + i * ENTRY;
+        let f: RuntimeFunction = read_value(m, at)?;
+        if (f.begin_address as u64..f.end_address as u64).contains(&rva) {
             return indirect(m, image_base, at, f).map(Some);
         }
     }
@@ -196,33 +193,11 @@ fn indirect<M: Memory + ?Sized>(
         return Ok((at, f));
     }
     let real = image_base + (f.unwind_data & !1) as u64;
-    Ok((real, RuntimeFunction::read(m, real)?))
+    Ok((real, read_value(m, real)?))
 }
 
 /// One image in `KiUserInvertedFunctionTable`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ImageEntry {
-    pub function_table: u64,
-    pub image_base: u64,
-    pub size_of_image: u32,
-    /// In bytes.
-    pub size_of_table: u32,
-}
-
-impl ImageEntry {
-    fn read<M: Memory + ?Sized>(m: &M, at: u64) -> Result<ImageEntry, Error> {
-        Ok(ImageEntry {
-            function_table: read_u64(m, at + ift::entry::FUNCTION_TABLE as u64)?,
-            image_base: read_u64(m, at + ift::entry::IMAGE_BASE as u64)?,
-            size_of_image: read_u32(m, at + ift::entry::SIZE_OF_IMAGE as u64)?,
-            size_of_table: read_u32(m, at + ift::entry::SIZE_OF_TABLE as u64)?,
-        })
-    }
-
-    pub fn contains(&self, pc: u64) -> bool {
-        pc >= self.image_base && pc - self.image_base < self.size_of_image as u64
-    }
-}
+pub use nt_types::abi::InvertedFunctionTableEntry;
 
 /// How often a reader retries a table that changed under it.
 const EPOCH_RETRIES: usize = 1000;
@@ -231,25 +206,34 @@ const EPOCH_RETRIES: usize = 1000;
 /// (D77). The runtime keeps the epoch odd while it writes; a reader that
 /// sees it odd, or changed by the end of its search, retries. A table that
 /// stays busy reads as a miss.
-pub fn lookup_image<M: Memory + ?Sized>(m: &M, table: u64, pc: u64) -> Result<Option<ImageEntry>, Error> {
+pub fn lookup_image<M: Memory + ?Sized>(
+    m: &M,
+    table: u64,
+    pc: u64,
+) -> Result<Option<InvertedFunctionTableEntry>, Error> {
+    let epoch_at = table + offset_of!(InvertedFunctionTable, epoch) as u64;
     for _ in 0..EPOCH_RETRIES {
-        let epoch = m.load_acquire_u32(table + ift::EPOCH as u64)?;
+        let epoch = m.load_acquire_u32(epoch_at)?;
         if epoch & 1 != 0 {
             core::hint::spin_loop();
             continue;
         }
         let found = search_images(m, table, pc);
         fence(Ordering::Acquire);
-        if m.load_acquire_u32(table + ift::EPOCH as u64)? == epoch {
+        if m.load_acquire_u32(epoch_at)? == epoch {
             return found;
         }
     }
     Ok(None)
 }
 
-fn search_images<M: Memory + ?Sized>(m: &M, table: u64, pc: u64) -> Result<Option<ImageEntry>, Error> {
-    let count = (read_u32(m, table + ift::CURRENT_SIZE as u64)? as usize).min(ift::MAX_ENTRIES) as u64;
-    let entry = |i: u64| ImageEntry::read(m, table + ift::ENTRIES as u64 + i * ift::entry::SIZE as u64);
+fn search_images<M: Memory + ?Sized>(m: &M, table: u64, pc: u64) -> Result<Option<InvertedFunctionTableEntry>, Error> {
+    let current_size = read_u32(m, table + offset_of!(InvertedFunctionTable, current_size) as u64)?;
+    let count = (current_size as usize).min(InvertedFunctionTable::MAX_ENTRIES) as u64;
+    let entries = table + offset_of!(InvertedFunctionTable, table_entry) as u64;
+    let entry = |i: u64| {
+        read_value::<InvertedFunctionTableEntry, M>(m, entries + i * size_of::<InvertedFunctionTableEntry>() as u64)
+    };
     let (mut lo, mut hi) = (0u64, count);
     while lo < hi {
         let mid = lo + (hi - lo) / 2;
@@ -370,24 +354,23 @@ pub fn virtual_unwind<M: Memory + ?Sized>(
             return Err(Error::ChainTooDeep);
         }
         let info = image_base + f.unwind_data as u64;
-        let mut head = [0u8; 4];
-        if !m.read(info, &mut head) {
-            return Err(Error::Fault(info));
-        }
-        let version = head[0] & 7;
+        let head: UnwindInfoHeader = read_value(m, info)?;
+        let version = head.version();
         if version != 1 && version != 2 {
             return Err(Error::Version(version));
         }
-        flags = (head[0] >> 3) as u32;
-        let (prolog, count) = (head[1] as u64, head[2] as usize);
-        let (frame_reg, frame_off) = ((head[3] & 15) as usize, (head[3] >> 4) as u64);
+        flags = head.flags() as u32;
+        let (prolog, count) = (head.size_of_prolog as u64, head.count_of_codes as usize);
+        let (frame_reg, frame_off) = (head.frame_register() as usize, head.frame_offset() as u64);
+        // The codes follow the head.
+        let codes_at = info + size_of::<UnwindInfoHeader>() as u64;
         let mut codes = [0u8; 512];
         let codes = &mut codes[..2 * count];
-        if !m.read(info + 4, codes) {
-            return Err(Error::Fault(info + 4));
+        if !m.read(codes_at, codes) {
+            return Err(Error::Fault(codes_at));
         }
         let frame = if frame_reg != 0 { r.int[frame_reg].wrapping_sub(frame_off * 16) } else { r.int[RSP] };
-        let start = image_base + f.begin as u64;
+        let start = image_base + f.begin_address as u64;
         // Only the function the PC is in can be inside its prologue or an
         // epilog; chained entries are always complete.
         if depth == 0 {
@@ -450,9 +433,10 @@ pub fn virtual_unwind<M: Memory + ?Sized>(
                     if i + size != count || flags & UNW_FLAG_CHAININFO != 0 || op_info > 1 {
                         return Err(Error::Opcode(op));
                     }
+                    // The MACHINE_FRAME, past an error code if `op_info`.
                     let at = r.int[RSP].wrapping_add(op_info as u64 * 8);
-                    r.rip = read_u64(m, at)?;
-                    r.int[RSP] = read_u64(m, at.wrapping_add(0x18))?;
+                    r.rip = read_u64(m, at.wrapping_add(offset_of!(MachineFrame, rip) as u64))?;
+                    r.int[RSP] = read_u64(m, at.wrapping_add(offset_of!(MachineFrame, rsp) as u64))?;
                     out.machine_frame = true;
                 }
                 _ => {} // UWOP_EPILOG: describes epilogs, nothing to undo
@@ -461,11 +445,11 @@ pub fn virtual_unwind<M: Memory + ?Sized>(
         }
         // After the codes (padded to an even count): the chained entry, or
         // the handler's RVA and its data.
-        info_end = info + 4 + 2 * (count as u64).next_multiple_of(2);
+        info_end = codes_at + 2 * (count as u64).next_multiple_of(2);
         if flags & UNW_FLAG_CHAININFO == 0 {
             break;
         }
-        f = RuntimeFunction::read(m, info_end)?;
+        f = read_value(m, info_end)?;
     }
     if !out.machine_frame {
         r.pop_rip(m)?;
@@ -492,6 +476,48 @@ impl Regs {
 
 type Apply<'a, 'b> = (&'a mut Regs, &'a mut Option<&'b mut Pointers>);
 
+/// Machine code from `at`, decoded as [`in_epilog`] reads it (D688 rule
+/// 12: an instruction stream is a format). Each read takes exactly the
+/// bytes of one field, as the decoder asks for them, so an epilog that ends
+/// at the last readable byte still decodes; a failed read is the
+/// [`Error::Fault`] of that field's address.
+struct Code<'m, M: ?Sized> {
+    m: &'m M,
+    at: u64,
+}
+
+impl<M: Memory + ?Sized> Code<'_, M> {
+    /// The `N` bytes `i` bytes in.
+    fn bytes<const N: usize>(&self, i: u64) -> Result<[u8; N], Error> {
+        let addr = self.at.wrapping_add(i);
+        let mut b = [0; N];
+        if self.m.read(addr, &mut b) { Ok(b) } else { Err(Error::Fault(addr)) }
+    }
+
+    fn u8(&self, i: u64) -> Result<u8, Error> {
+        self.bytes::<1>(i).map(|b| b[0])
+    }
+
+    /// An 8-bit displacement or immediate, sign-extended.
+    fn i8(&self, i: u64) -> Result<u64, Error> {
+        self.u8(i).map(|b| b as i8 as i64 as u64)
+    }
+
+    fn u16(&self, i: u64) -> Result<u16, Error> {
+        self.bytes(i).map(u16::from_le_bytes)
+    }
+
+    /// A 32-bit displacement or immediate, sign-extended.
+    fn i32(&self, i: u64) -> Result<u64, Error> {
+        self.bytes(i).map(|b| i32::from_le_bytes(b) as i64 as u64)
+    }
+
+    /// Past the `n` bytes of an instruction.
+    fn skip(&mut self, n: u64) {
+        self.at = self.at.wrapping_add(n);
+    }
+}
+
 /// Is `pc` in an epilog of `f` (`add rsp, n` or `lea rsp, [frame + n]`,
 /// then pops of non-volatile registers, then `ret` or a jump out of the
 /// function)? With `apply`, also run the rest of the epilog on the
@@ -504,29 +530,28 @@ fn in_epilog<M: Memory + ?Sized>(
     frame_reg: usize,
     mut apply: Option<Apply<'_, '_>>,
 ) -> Result<bool, Error> {
-    let b = |at: u64| read_u8(m, at);
-    let mut p = pc;
-    let rex = b(p)?;
+    let mut c = Code { m, at: pc };
+    let rex = c.u8(0)?;
     if rex & 0xF8 == 0x48 {
-        let (op, modrm) = (b(p + 1)?, b(p + 2)?);
+        let (op, modrm) = (c.u8(1)?, c.u8(2)?);
         if rex == 0x48 && op == 0x83 && modrm == 0xC4 {
-            let n = b(p + 3)? as i8 as i64 as u64;
+            let n = c.i8(3)?;
             if let Some((r, _)) = &mut apply {
                 r.int[RSP] = r.int[RSP].wrapping_add(n);
             }
-            p += 4;
+            c.skip(4);
         } else if rex == 0x48 && op == 0x81 && modrm == 0xC4 {
-            let n = read_u32(m, p + 3)? as i32 as i64 as u64;
+            let n = c.i32(3)?;
             if let Some((r, _)) = &mut apply {
                 r.int[RSP] = r.int[RSP].wrapping_add(n);
             }
-            p += 7;
+            c.skip(7);
         } else if op == 0x8D && rex & 4 == 0 && (modrm >> 3) & 7 == 4 && modrm & 7 != 4 {
             // lea rsp, [base + disp]: base must be the frame register.
             let base = (modrm & 7) as usize | ((rex & 1) as usize) << 3;
             let (disp, len) = match modrm >> 6 {
-                1 => (b(p + 3)? as i8 as i64 as u64, 4),
-                2 => (read_u32(m, p + 3)? as i32 as i64 as u64, 7),
+                1 => (c.i8(3)?, 4),
+                2 => (c.i32(3)?, 7),
                 _ => return Ok(false),
             };
             if frame_reg == 0 || base != frame_reg {
@@ -535,32 +560,34 @@ fn in_epilog<M: Memory + ?Sized>(
             if let Some((r, _)) = &mut apply {
                 r.int[RSP] = r.int[base].wrapping_add(disp);
             }
-            p += len;
+            c.skip(len);
         }
     }
     for _ in 0..MAX_EPILOG_POPS {
-        let op = b(p)?;
+        let op = c.u8(0)?;
         let (reg, len) = match op {
             0x58..=0x5F => ((op - 0x58) as usize, 1),
-            0x41 if (0x58..=0x5F).contains(&b(p + 1)?) => ((b(p + 1)? - 0x58) as usize + 8, 2),
+            0x41 if (0x58..=0x5F).contains(&c.u8(1)?) => ((c.u8(1)? - 0x58) as usize + 8, 2),
             _ => break,
         };
         if let Some((r, ptrs)) = &mut apply {
             r.pop(m, reg, ptrs)?;
         }
-        p += len;
+        c.skip(len);
     }
-    let start = image_base + f.begin as u64;
-    let end = image_base + f.end as u64;
+    let start = image_base + f.begin_address as u64;
+    let end = image_base + f.end_address as u64;
     let outside = |t: u64| t < start || t >= end;
-    let extra = match b(p)? {
+    // A jump's target is relative to the end of the jump.
+    let p = c.at;
+    let extra = match c.u8(0)? {
         0xC3 => 0,
-        0xF3 if b(p + 1)? == 0xC3 => 0,
-        0xC2 => read_u16(m, p + 1)? as u64,
-        0xE9 if outside((p + 5).wrapping_add(read_u32(m, p + 1)? as i32 as i64 as u64)) => 0,
-        0xEB if outside((p + 2).wrapping_add(b(p + 1)? as i8 as i64 as u64)) => 0,
-        0xFF if b(p + 1)? == 0x25 => 0,
-        0x48 if b(p + 1)? == 0xFF && b(p + 2)? == 0x25 => 0,
+        0xF3 if c.u8(1)? == 0xC3 => 0,
+        0xC2 => c.u16(1)? as u64,
+        0xE9 if outside((p + 5).wrapping_add(c.i32(1)?)) => 0,
+        0xEB if outside((p + 2).wrapping_add(c.i8(1)?)) => 0,
+        0xFF if c.u8(1)? == 0x25 => 0,
+        0x48 if c.u8(1)? == 0xFF && c.u8(2)? == 0x25 => 0,
         _ => return Ok(false),
     };
     if let Some((r, _)) = &mut apply {

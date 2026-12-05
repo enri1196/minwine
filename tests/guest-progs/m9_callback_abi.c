@@ -3,6 +3,7 @@
 // D230-D232: independent compiler-generated PE callbacks. Private bridge
 // self-check, oracle=no: the call numbers have no Windows counterpart.
 #include "k32.h"
+#include <stddef.h>
 #include <stdint.h>
 
 typedef struct { uint32_t nr,argc; uint64_t args[16]; } Raw;
@@ -16,6 +17,18 @@ typedef struct {
     uint32_t worker_host_tid,reserved2;
     unsigned char payload[64];
 } Answer;
+/* D707: nt_types::platform's CallbackFrame, PlatformRequest and
+   PlatformCompletion assert the same offsets. */
+_Static_assert(sizeof(Frame)==144 && offsetof(Frame,count)==4 && offsetof(Frame,fp)==8
+               && offsetof(Frame,reserved)==12 && offsetof(Frame,args)==16,"CallbackFrame");
+_Static_assert(sizeof(Request)==32 && offsetof(Request,op)==4 && offsetof(Request,length)==8
+               && offsetof(Request,timeout)==12 && offsetof(Request,generation)==16
+               && offsetof(Request,id)==24,"PlatformRequest");
+_Static_assert(offsetof(Answer,status)==4 && offsetof(Answer,length)==8 && offsetof(Answer,reserved)==12
+               && offsetof(Answer,generation)==16 && offsetof(Answer,sequence)==24 && offsetof(Answer,id)==32
+               && offsetof(Answer,host_tid)==40 && offsetof(Answer,guest_tid)==44 && offsetof(Answer,pumps)==48
+               && offsetof(Answer,worker_host_tid)==56 && offsetof(Answer,reserved2)==60
+               && offsetof(Answer,payload)==64,"PlatformCompletion");
 void *memcpy(void *dst,const void *src,size_t n) {
     volatile unsigned char *d=dst; const volatile unsigned char *s=src;
     for(size_t i=0;i<n;i++) d[i]=s[i]; return dst;

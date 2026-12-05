@@ -521,6 +521,86 @@ mod dialogs {
         assert_eq!(ids, [200, 201, 202, 203, 204, 205, 206, 207, 208, 1, 2]);
     }
 
+    /// A DLGTEMPLATEEX (dlgVer 1, signature 0xFFFF, help ID, extended
+    /// style, style, item count, x, y, cx, cy; menu, class and title; with
+    /// DS_SETFONT the point size, weight, italic and charset bytes and the
+    /// face) and two DLGITEMTEMPLATEEX items (help ID, extended style,
+    /// style, x, y, cx, cy, a 32-bit ID, class, title, creation data), as
+    /// "DLGTEMPLATEEX structure" and "DLGITEMTEMPLATEEX structure"
+    /// (Microsoft Learn) lay them out, built here word by word.
+    #[test]
+    fn an_extended_template_reads_field_by_field() {
+        let mut t: Vec<u16> = Vec::new();
+        let dw = |t: &mut Vec<u16>, v: u32| {
+            t.push(v as u16);
+            t.push((v >> 16) as u16);
+        };
+        let s = |t: &mut Vec<u16>, x: &str| {
+            t.extend(x.encode_utf16());
+            t.push(0);
+        };
+        t.extend([1, 0xFFFF]);
+        dw(&mut t, 0x1234_5678); // helpID
+        dw(&mut t, 0x0000_0100); // exStyle
+        dw(&mut t, 0x80C8_00C0 | DS_SETFONT); // style
+        t.extend([2, (-5i16) as u16, 6, 300, 200]);
+        t.extend([0xFFFF, 77]); // menu ordinal
+        s(&mut t, "MyClass");
+        s(&mut t, "Title");
+        t.extend([9, 700, 0x0201]); // points, weight, italic 1 and charset 2
+        s(&mut t, "Tahoma");
+        let h = header(t.as_slice());
+        assert!(h.ex);
+        assert_eq!((h.help_id, h.ex_style, h.style), (0x1234_5678, 0x100, 0x80C8_00C0 | DS_SETFONT));
+        assert_eq!((h.count, h.x, h.y, h.cx, h.cy), (2, -5, 6, 300, 200));
+        assert_eq!(h.menu, Name::Ordinal(77));
+        assert_eq!(h.class, Name::Text { at: 30, len: 7 });
+        assert_eq!(h.title, Name::Text { at: 46, len: 5 });
+        let f = h.font.unwrap();
+        assert_eq!((f.points, f.weight, f.italic, f.charset), (9, 700, true, 2));
+        assert_eq!(f.face, Name::Text { at: 64, len: 6 });
+        assert_eq!(h.items, 80, "aligned to 4 after the face's NUL at 76");
+        while t.len() * 2 < h.items {
+            t.push(0);
+        }
+        // Item 1: a class ordinal, a text title, 3 bytes of creation data.
+        dw(&mut t, 0xAAAA_0001); // helpID
+        dw(&mut t, 0x0000_0200); // exStyle
+        dw(&mut t, 0x5001_0000); // style
+        t.extend([1, 2, (-3i16) as u16, 4]);
+        dw(&mut t, 0x0001_0005); // a 32-bit ID
+        t.extend([0xFFFF, 0x80]);
+        s(&mut t, "OK");
+        t.extend([3, 0x2211, 0x0033]);
+        let it = item(t.as_slice(), true, h.items);
+        assert_eq!((it.help_id, it.ex_style, it.style), (0xAAAA_0001, 0x200, 0x5001_0000));
+        assert_eq!((it.x, it.y, it.cx, it.cy, it.id), (1, 2, -3, 4, 0x0001_0005));
+        assert_eq!(it.class, Name::Ordinal(0x80));
+        assert_eq!(it.title, Name::Text { at: h.items + 28, len: 2 });
+        assert_eq!((it.data_len, it.data_at), (3, h.items + 36));
+        assert_eq!(it.next, h.items + 40, "the data's 3 bytes, aligned to 4");
+        while t.len() * 2 < it.next {
+            t.push(0);
+        }
+        // Item 2: a text class, an ordinal title, no creation data.
+        dw(&mut t, 0);
+        dw(&mut t, 0);
+        dw(&mut t, 0x5000_0000);
+        t.extend([7, 8, 9, 10]);
+        dw(&mut t, 42);
+        s(&mut t, "Edit");
+        t.extend([0xFFFF, 0x55, 0]);
+        let it2 = item(t.as_slice(), true, it.next);
+        assert_eq!((it2.x, it2.y, it2.cx, it2.cy, it2.id), (7, 8, 9, 10, 42));
+        assert_eq!(it2.class, Name::Text { at: it.next + 24, len: 4 });
+        assert_eq!(it2.title, Name::Ordinal(0x55));
+        assert_eq!((it2.data_len, it2.next), (0, it.next + 40));
+        // A DLGTEMPLATE item keeps a 16-bit ID right after cy.
+        let plain: [u16; 12] = [0x0001, 0x5000, 0, 0, 1, 2, 3, 4, 0xBEEF, 0, 0, 0];
+        let p = item(plain.as_slice(), false, 0);
+        assert_eq!((p.style, p.id, p.class, p.title, p.next), (0x5000_0001, 0xBEEF, Name::None, Name::None, 24));
+    }
+
     #[test]
     fn dialog_units_follow_r3() {
         // Base units 6 by 13 (dlg-mapdialogrect-4-8 6,13).
@@ -1158,5 +1238,46 @@ mod tooltip_timing {
         let s = size((100, 13), m);
         let t = text_rect(s, m);
         assert_eq!((t.width(), t.height()), (100, 13));
+    }
+}
+
+mod icon_directories {
+    use crate::icons::*;
+
+    #[test]
+    fn a_header_is_three_words() {
+        let h = DirHeader::parse(&[0, 0, 1, 0, 3, 0]).unwrap();
+        assert_eq!((h.reserved, h.ty, h.count), (0, DirHeader::ICON, 3));
+        assert_eq!(DirHeader::parse(&[0, 0, 2, 0, 1]), None);
+    }
+
+    #[test]
+    fn a_group_entry_is_an_icon_or_a_cursor() {
+        // 48 by 0 (256), 16 colours, 1 plane, 32 bits, 0x2E8 bytes, id 7.
+        let b = [48, 0, 16, 0, 1, 0, 32, 0, 0xE8, 2, 0, 0, 7, 0];
+        let e = GroupEntry::parse(&b).unwrap();
+        assert_eq!(e.icon_size(), (48, 256));
+        assert_eq!({ e.bit_count }, 32);
+        assert_eq!({ e.bytes_in_res }, 0x2E8);
+        assert_eq!({ e.id }, 7);
+        // A cursor's words: 32 by 64 (both masks), so 32 by 32.
+        let c = GroupEntry::parse(&[32, 0, 64, 0, 1, 0, 1, 0, 0, 1, 0, 0, 2, 0]).unwrap();
+        assert_eq!(c.cursor_size(), (32, 32));
+        assert_eq!(GroupEntry::parse(&b[..13]), None);
+    }
+
+    #[test]
+    fn a_file_entry_spans_its_image_inside_the_file() {
+        // 16 by 16, 0x28 bytes at 22.
+        let b = [16, 16, 0, 0, 1, 0, 32, 0, 0x28, 0, 0, 0, 22, 0, 0, 0];
+        let e = FileEntry::parse(&b).unwrap();
+        assert_eq!(e.size(), (16, 16));
+        assert_eq!(e.span(62), Some((22, 0x28)));
+        assert_eq!(e.span(61), None);
+        let short = FileEntry { bytes_in_res: 7, ..e };
+        assert_eq!(short.span(1000), None);
+        let far = FileEntry { image_offset: u32::MAX, bytes_in_res: u32::MAX, ..e };
+        assert_eq!(far.span(u64::from(u32::MAX)), None);
+        assert_eq!(FileEntry::parse(&b[..15]), None);
     }
 }

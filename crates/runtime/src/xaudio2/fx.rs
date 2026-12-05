@@ -9,9 +9,15 @@
 //! effect's exact size; the volume meter's levels and X3DAudio's outputs
 //! reach the program through the guarded copy only.
 
+use guest_mem::{GuestMemoryExt, GuestPtr};
+use nt_types::abi::{
+    Plain, ReverbParameters, VolumeMeterLevels, X3dAudioCone, X3dAudioDistanceCurve, X3dAudioDistanceCurvePoint,
+    X3dAudioDspSettings, X3dAudioEmitter, X3dAudioListener,
+};
+use nt_types::window::xaudio2::ChainEntry as ChainRecord;
 use sys::faudio::ffi;
 use sys::faudio::{ChainEntry, Fapo, FxClass, X3dInput};
-use xaudio2::effect::{self, Kind, MeterLevels};
+use xaudio2::effect::{self, Kind};
 use xaudio2::hr::{E_INVALIDARG, E_OUTOFMEMORY, S_OK, XAUDIO2_E_INVALID_CALL};
 use xaudio2::x3d;
 
@@ -53,12 +59,6 @@ pub(super) struct Chain {
     pub(super) slots: Vec<ChainSlot>,
     pub(super) entries: Vec<ChainEntry>,
     pub(super) output: u32,
-}
-
-fn le_u64(b: &[u8], o: usize) -> u64 {
-    let mut v = [0u8; 8];
-    v.copy_from_slice(&b[o..o + 8]);
-    u64::from_le_bytes(v)
 }
 
 fn le_u32(b: &[u8], o: usize) -> u32 {
@@ -155,24 +155,24 @@ impl XAudio2State {
             // nothing written (Windows answers S_OK from 1 byte, r4's probe
             // `fx-meter-param-sizes`; what it writes then is not observed,
             // D561).
-            if bytes < effect::meter::SIZE {
+            if bytes < size_of::<VolumeMeterLevels>() {
                 return Ok(());
             }
-            let raw = read(env, out, effect::meter::SIZE).ok_or(E_INVALIDARG)?;
-            let mut levels = [0u8; effect::meter::SIZE];
-            levels.copy_from_slice(&raw);
-            let l = MeterLevels::read(&levels);
+            let l = (out != 0)
+                .then(|| env.mem.read_pod(GuestPtr::<VolumeMeterLevels>::new(out)).ok())
+                .flatten()
+                .ok_or(E_INVALIDARG)?;
             // A ChannelCount other than the meter's is answered S_OK as on
             // Windows (r4 probe `fx-meter-levels-wrong-ch 0x0`, D561), and
             // that many levels are written, those past the meter's channels
             // 0 (r5 `followup-meter-2ch`, D563); at most
             // XAUDIO2_MAX_AUDIO_CHANNELS (minwine's bound, to check).
-            if channels == 0 || l.channels == 0 {
+            if channels == 0 || l.channel_count == 0 {
                 return Err(XAUDIO2_E_INVALID_CALL);
             }
             let (peak, rms) = fapo.meter_levels(channels).ok_or(XAUDIO2_E_INVALID_CALL)?;
-            let n = l.channels.min(MAX_METER_LEVELS) as usize;
-            for (at, mut v) in [(l.peak, peak), (l.rms, rms)] {
+            let n = l.channel_count.min(MAX_METER_LEVELS) as usize;
+            for (at, mut v) in [(l.peak_levels, peak), (l.rms_levels, rms)] {
                 v.resize(n, 0.0);
                 if at != 0 && env.mem.write(at, &float_bytes(&v)).is_err() {
                     return Err(E_INVALIDARG);
@@ -203,7 +203,8 @@ impl XAudio2State {
         b[..keep].copy_from_slice(&current[..keep]);
         b[..n].copy_from_slice(&given);
         effect::set_params(kind, &mut b)?;
-        let late = if kind == Kind::Reverb { le_u32(&b, effect::DISABLE_LATE_FIELD) } else { 0 };
+        let late =
+            if kind == Kind::Reverb { ReverbParameters::read_from(&b).map_or(0, |p| p.disable_late_field) } else { 0 };
         b.truncate(kind.faudio_param_size());
         Ok((b, late))
     }
@@ -240,21 +241,22 @@ impl XAudio2State {
         done(r)
     }
 
-    /// The chain at `at` (`count` triples of u64 `[effect, initial state,
-    /// output channels]`) for a voice of `channels` input channels at
-    /// `rate` (D560 item 4).
+    /// The chain at `at`, `count` [`ChainRecord`]s (D715) read in one
+    /// guarded copy, for a voice of `channels` input channels at `rate`
+    /// (D560 item 4).
     pub(super) fn read_chain(&self, env: &Env, at: u64, count: u64, channels: u32, rate: u32) -> Result<Chain, u32> {
         let n = usize::try_from(count).ok().filter(|&n| n <= MAX_CHAIN).ok_or(XAUDIO2_E_INVALID_CALL)?;
         if n == 0 {
             return Ok(Chain { slots: Vec::new(), entries: Vec::new(), output: channels });
         }
-        let raw = read(env, at, 24 * n).ok_or(XAUDIO2_E_INVALID_CALL)?;
+        let raw = read(env, at, size_of::<ChainRecord>() * n).ok_or(XAUDIO2_E_INVALID_CALL)?;
         let effects = lock(&self.effects);
         let mut slots = Vec::with_capacity(n);
         let mut entries = Vec::with_capacity(n);
         let mut input = channels;
-        for i in 0..n {
-            let (eid, on, out) = (id(le_u64(&raw, 24 * i)), le_u64(&raw, 24 * i + 8), le_u64(&raw, 24 * i + 16));
+        for c in raw.as_chunks::<{ size_of::<ChainRecord>() }>().0 {
+            let Some(entry) = ChainRecord::read_from(c) else { return Err(XAUDIO2_E_INVALID_CALL) };
+            let (eid, on, out) = (id(entry.effect), entry.initial_state, entry.output_channels);
             let e = effects.get(eid).filter(|e| !e.released).ok_or(XAUDIO2_E_INVALID_CALL)?;
             // One chain at a time, a voice's own current one included
             // (FAudio would lock the effect twice and unlock it after).
@@ -411,7 +413,12 @@ impl XAudio2State {
                 {
                     ok &= env.mem.write(delays_at, &float_bytes(d)).is_ok();
                 }
-                ok &= env.mem.write(a[5] + x3d::dsp::OUTPUTS as u64, &float_bytes(&out.values)).is_ok();
+                // The eight outputs, from LPFDirectCoefficient on.
+                let outputs = guest_mem::field!(
+                    GuestPtr::<X3dAudioDspSettings>::new(a[5]),
+                    X3dAudioDspSettings.lpf_direct_coefficient
+                );
+                ok &= env.mem.write(outputs.addr(), &float_bytes(&out.values)).is_ok();
                 fail(if ok { S_OK } else { E_INVALIDARG })
             }
             None => fail(S_FALSE),
@@ -426,33 +433,38 @@ impl XAudio2State {
         if !x3d::handle_ok(mask, count) {
             return None;
         }
-        let listener = read(env, a[2], x3d::listener::SIZE)?;
-        let emitter = read(env, a[3], x3d::emitter::SIZE)?;
-        let dsp = read(env, a[5], x3d::dsp::SIZE)?;
+        let listener = read(env, a[2], size_of::<X3dAudioListener>())?;
+        let emitter = read(env, a[3], size_of::<X3dAudioEmitter>())?;
+        let dsp = read(env, a[5], size_of::<X3dAudioDspSettings>())?;
+        let (l, em, d) = (
+            X3dAudioListener::read_from(&listener)?,
+            X3dAudioEmitter::read_from(&emitter)?,
+            X3dAudioDspSettings::read_from(&dsp)?,
+        );
         let flags = a[4] as u32;
         let cone = |at: u64| -> Option<Option<ffi::F3DAUDIO_CONE>> {
             if at == 0 {
                 return Some(None);
             }
-            let f = floats(&read(env, at, x3d::CONE_SIZE)?);
+            let c = X3dAudioCone::read_from(&read(env, at, size_of::<X3dAudioCone>())?)?;
             Some(Some(ffi::F3DAUDIO_CONE {
-                InnerAngle: f[0],
-                OuterAngle: f[1],
-                InnerVolume: f[2],
-                OuterVolume: f[3],
-                InnerLPF: f[4],
-                OuterLPF: f[5],
-                InnerReverb: f[6],
-                OuterReverb: f[7],
+                InnerAngle: c.inner_angle,
+                OuterAngle: c.outer_angle,
+                InnerVolume: c.inner_volume,
+                OuterVolume: c.outer_volume,
+                InnerLPF: c.inner_lpf,
+                OuterLPF: c.outer_lpf,
+                InnerReverb: c.inner_reverb,
+                OuterReverb: c.outer_reverb,
             }))
         };
-        let listener_cone = cone(le_u64(&listener, x3d::listener::CONE))?;
-        let emitter_cone = cone(le_u64(&emitter, x3d::emitter::CONE))?;
-        let channels = le_u32(&emitter, x3d::emitter::CHANNEL_COUNT);
+        let listener_cone = cone(l.cone)?;
+        let emitter_cone = cone(em.cone)?;
+        let channels = em.channel_count;
         if !(1..=x3d::MAX_CHANNELS).contains(&channels) {
             return None;
         }
-        let az_at = le_u64(&emitter, x3d::emitter::AZIMUTHS);
+        let az_at = em.channel_azimuths;
         let azimuths = if az_at == 0 {
             if channels > 1 {
                 return None;
@@ -462,45 +474,42 @@ impl XAudio2State {
             Some(floats(&read(env, az_at, 4 * channels as usize)?))
         };
         let mut curves: [Option<Vec<ffi::F3DAUDIO_DISTANCE_CURVE_POINT>>; 5] = Default::default();
-        for (slot, &o) in curves.iter_mut().zip(x3d::emitter::CURVES.iter()) {
-            let at = le_u64(&emitter, o);
+        for (slot, at) in curves.iter_mut().zip(em.curves()) {
             if at == 0 {
                 continue;
             }
-            let c = read(env, at, x3d::curve::SIZE)?;
-            let n = le_u32(&c, x3d::curve::COUNT);
-            let points = le_u64(&c, x3d::curve::POINTS);
+            let c = X3dAudioDistanceCurve::read_from(&read(env, at, size_of::<X3dAudioDistanceCurve>())?)?;
+            let n = c.point_count;
             if !(2..=x3d::MAX_CURVE_POINTS).contains(&n) {
                 return None;
             }
-            let p = floats(&read(env, points, x3d::curve::POINT_SIZE * n as usize)?);
+            let p = read(env, c.points, size_of::<X3dAudioDistanceCurvePoint>() * n as usize)?;
             *slot = Some(
-                p.as_chunks::<2>()
+                p.as_chunks::<{ size_of::<X3dAudioDistanceCurvePoint>() }>()
                     .0
                     .iter()
-                    .map(|q| ffi::F3DAUDIO_DISTANCE_CURVE_POINT { Distance: q[0], DSPSetting: q[1] })
+                    .filter_map(|q| X3dAudioDistanceCurvePoint::read_from(q))
+                    .map(|q| ffi::F3DAUDIO_DISTANCE_CURVE_POINT { Distance: q.distance, DSPSetting: q.dsp_setting })
                     .collect(),
             );
         }
-        let (src, dst) = (le_u32(&dsp, x3d::dsp::SRC_CHANNELS), le_u32(&dsp, x3d::dsp::DST_CHANNELS));
+        let (src, dst) = (d.src_channel_count, d.dst_channel_count);
         if dst != count || src != channels {
             return None;
         }
-        let matrix_at = le_u64(&dsp, x3d::dsp::MATRIX);
+        let matrix_at = d.matrix_coefficients;
         let n = (src * dst) as usize;
         let matrix = if flags & x3d::X3DAUDIO_CALCULATE_MATRIX != 0 {
             floats(&read(env, matrix_at, 4 * n)?)
         } else {
             vec![0.0; n]
         };
-        let delays_at = le_u64(&dsp, x3d::dsp::DELAYS);
+        let delays_at = d.delay_times;
         let delays = (flags & x3d::X3DAUDIO_CALCULATE_DELAY != 0).then(|| {
             if delays_at == 0 { None } else { read(env, delays_at, 4 * dst as usize).map(|b| floats(&b)) }
                 .unwrap_or_else(|| vec![0.0; dst as usize])
         });
-        let v = floats(&dsp[x3d::dsp::OUTPUTS..x3d::dsp::OUTPUTS + 32]);
-        let mut values = [0f32; 8];
-        values.copy_from_slice(&v);
+        let values = d.outputs();
         let mut handle20 = [0u8; x3d::HANDLE_SIZE];
         handle20.copy_from_slice(&handle);
         Some((

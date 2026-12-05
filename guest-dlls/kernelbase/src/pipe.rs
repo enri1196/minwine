@@ -8,7 +8,9 @@
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, addr_of, read_u32, write_u32, write_u64};
 use nt_types::NtStatus;
-use nt_types::abi::{FilePipePeekBuffer, FilePipeWaitForBuffer, Overlapped};
+use nt_types::abi::{
+    FilePipeInformation, FilePipeLocalInformation, FilePipePeekBuffer, FilePipeWaitForBuffer, Overlapped,
+};
 use nt_types::file::{access as acc, disposition as d, info_class as ic, options as opt, pipe};
 
 use crate::base::{
@@ -154,35 +156,26 @@ pub extern "system" fn PeekNamedPipe(h: u64, buffer: u64, size: u32, read: u64, 
 /// lpOutBufferSize, LPDWORD lpInBufferSize, LPDWORD lpMaxInstances)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetNamedPipeInfo(h: u64, flags: u64, out_size: u64, in_size: u64, max: u64) -> u32 {
-    let mut info = [0u32; 10];
-    let mut iosb = IoStatusBlock::default();
-    let s = imports::NtQueryInformationFile(
-        h,
-        addr_of(&mut iosb),
-        addr_of(&mut info),
-        pipe::LOCAL_INFORMATION_SIZE as u32,
-        ic::FILE_PIPE_LOCAL_INFORMATION,
-    );
-    if s != 0 {
-        return fail_nt(s);
-    }
-    // FILE_PIPE_LOCAL_INFORMATION: type, configuration, maximum, current,
-    // inbound quota, read available, outbound quota, write quota, state, end.
+    let info = match local_info(h) {
+        Ok(i) => i,
+        Err(s) => return fail_nt(s),
+    };
     if flags != 0 {
-        let server = if info[9] == pipe::SERVER_END { 1 } else { 0 };
-        let message = if info[0] == pipe::MESSAGE_TYPE { 4 } else { 0 };
+        let server = if info.named_pipe_end == pipe::SERVER_END { 1 } else { 0 };
+        let message = if info.named_pipe_type == pipe::MESSAGE_TYPE { 4 } else { 0 };
         write_u32(flags, server | message);
     }
     // The outbound and inbound quotas (observed equal for CreatePipe's
     // pair at either end).
     if out_size != 0 {
-        write_u32(out_size, info[6]);
+        write_u32(out_size, info.outbound_quota);
     }
     if in_size != 0 {
-        write_u32(in_size, info[4]);
+        write_u32(in_size, info.inbound_quota);
     }
     if max != 0 {
-        write_u32(max, if info[2] == pipe::UNLIMITED_INSTANCES { 255 } else { info[2] });
+        let m = info.maximum_instances;
+        write_u32(max, if m == pipe::UNLIMITED_INSTANCES { 255 } else { m });
     }
     TRUE
 }
@@ -198,11 +191,12 @@ pub extern "system" fn SetNamedPipeHandleState(h: u64, mode: u64, count: u64, ti
         if m & !(PIPE_READMODE_MESSAGE | PIPE_NOWAIT) != 0 {
             return base::fail(err::INVALID_PARAMETER);
         }
-        let mut info = [
-            if m & PIPE_READMODE_MESSAGE != 0 { pipe::MESSAGE_MODE } else { pipe::BYTE_STREAM_MODE },
-            if m & PIPE_NOWAIT != 0 { pipe::COMPLETE_OPERATION } else { pipe::QUEUE_OPERATION },
-        ];
-        let s = crate::file::set_info(h, ic::FILE_PIPE_INFORMATION, addr_of(&mut info), 8);
+        let mut info = FilePipeInformation {
+            read_mode: if m & PIPE_READMODE_MESSAGE != 0 { pipe::MESSAGE_MODE } else { pipe::BYTE_STREAM_MODE },
+            completion_mode: if m & PIPE_NOWAIT != 0 { pipe::COMPLETE_OPERATION } else { pipe::QUEUE_OPERATION },
+        };
+        let size = size_of::<FilePipeInformation>() as u32;
+        let s = crate::file::set_info(h, ic::FILE_PIPE_INFORMATION, addr_of(&mut info), size);
         if s != 0 {
             return fail_nt(s);
         }
@@ -379,7 +373,7 @@ fn remote(name: u64) -> Option<u32> {
     if name == 0 || ptr::wcslen(name) < 3 {
         return None;
     }
-    let c = |i: u64| ptr::read_u16(name + 2 * i);
+    let c = |i: u64| GuestPtr::<u16>::new(name).add(i as usize).read();
     let sep = |u: u16| u == b'\\' as u16 || u == b'/' as u16;
     if sep(c(0)) && sep(c(1)) && !(c(2) == b'.' as u16 || c(2) == b'?' as u16) {
         return Some(ERROR_BAD_NETPATH);
@@ -436,7 +430,7 @@ fn pipe_name(name: u64) -> Result<(u64, usize), u32> {
         return Err(ERROR_BAD_PATHNAME);
     }
     for (i, &b) in prefix.iter().enumerate() {
-        let u = ptr::read_u16(name + 2 * i as u64);
+        let u = GuestPtr::<u16>::new(name).add(i).read();
         let u = if (b'a' as u16..=b'z' as u16).contains(&u) { u - 32 } else { u };
         let want = if b.is_ascii_lowercase() { (b - 32) as u16 } else { b as u16 };
         if u != want {
@@ -498,17 +492,27 @@ pub extern "system" fn WaitNamedPipeA(name: u64, timeout_ms: u32) -> u32 {
 }
 
 /// The local information of a pipe handle, or the failure's status.
-fn local_info(h: u64) -> Result<[u32; 10], u32> {
-    let mut info = [0u32; 10];
+fn local_info(h: u64) -> Result<FilePipeLocalInformation, u32> {
+    let mut info = FilePipeLocalInformation::default();
     let mut iosb = IoStatusBlock::default();
     let s = imports::NtQueryInformationFile(
         h,
         addr_of(&mut iosb),
         addr_of(&mut info),
-        pipe::LOCAL_INFORMATION_SIZE as u32,
+        size_of::<FilePipeLocalInformation>() as u32,
         ic::FILE_PIPE_LOCAL_INFORMATION,
     );
     if s != 0 { Err(s) } else { Ok(info) }
+}
+
+/// The read and completion modes of a pipe handle, or the failure's status.
+fn pipe_modes(h: u64) -> Result<FilePipeInformation, u32> {
+    let mut modes = FilePipeInformation::default();
+    let mut iosb = IoStatusBlock::default();
+    let size = size_of::<FilePipeInformation>() as u32;
+    let s =
+        imports::NtQueryInformationFile(h, addr_of(&mut iosb), addr_of(&mut modes), size, ic::FILE_PIPE_INFORMATION);
+    if s != 0 { Err(s) } else { Ok(modes) }
 }
 
 /// `BOOL TransactNamedPipe(HANDLE hNamedPipe, LPVOID lpInBuffer, DWORD
@@ -530,16 +534,14 @@ pub extern "system" fn TransactNamedPipe(
         Ok(i) => i,
         Err(s) => return fail_nt(s),
     };
-    let mut modes = [0u32; 2];
-    let mut iosb = IoStatusBlock::default();
-    let s = imports::NtQueryInformationFile(h, addr_of(&mut iosb), addr_of(&mut modes), 8, ic::FILE_PIPE_INFORMATION);
-    if s != 0 {
-        return fail_nt(s);
-    }
-    if info[0] != pipe::MESSAGE_TYPE || modes[0] != pipe::MESSAGE_MODE {
+    let modes = match pipe_modes(h) {
+        Ok(m) => m,
+        Err(s) => return fail_nt(s),
+    };
+    if info.named_pipe_type != pipe::MESSAGE_TYPE || modes.read_mode != pipe::MESSAGE_MODE {
         return fail_nt(NtStatus::INVALID_PIPE_STATE.to_raw());
     }
-    if info[5] != 0 {
+    if info.read_data_available != 0 {
         return fail_nt(NtStatus::PIPE_BUSY.to_raw());
     }
     // The write, whole, before the read begins.
@@ -648,14 +650,12 @@ pub extern "system" fn GetNamedPipeHandleStateW(
     if max_count != 0 || collect_timeout != 0 {
         return base::fail(err::INVALID_PARAMETER);
     }
-    let mut modes = [0u32; 2];
-    let mut iosb = IoStatusBlock::default();
+    let mut modes = FilePipeInformation::default();
     if state != 0 {
-        let s =
-            imports::NtQueryInformationFile(h, addr_of(&mut iosb), addr_of(&mut modes), 8, ic::FILE_PIPE_INFORMATION);
-        if s != 0 {
-            return fail_nt(s);
-        }
+        modes = match pipe_modes(h) {
+            Ok(m) => m,
+            Err(s) => return fail_nt(s),
+        };
     }
     let info = if cur != 0 || user != 0 {
         match local_info(h) {
@@ -666,7 +666,7 @@ pub extern "system" fn GetNamedPipeHandleStateW(
         None
     };
     if user != 0 {
-        if info.is_some_and(|i| i[9] != pipe::SERVER_END) {
+        if info.is_some_and(|i| i.named_pipe_end != pipe::SERVER_END) {
             return fail_nt(NtStatus::ILLEGAL_FUNCTION.to_raw());
         }
         if user_size == 0 {
@@ -676,10 +676,10 @@ pub extern "system" fn GetNamedPipeHandleStateW(
     }
     if state != 0 {
         let mut st = 0;
-        if modes[1] == pipe::COMPLETE_OPERATION {
+        if modes.completion_mode == pipe::COMPLETE_OPERATION {
             st |= PIPE_NOWAIT;
         }
-        if modes[0] == pipe::MESSAGE_MODE {
+        if modes.read_mode == pipe::MESSAGE_MODE {
             st |= PIPE_READMODE_MESSAGE;
         }
         write_u32(state, st);
@@ -687,7 +687,7 @@ pub extern "system" fn GetNamedPipeHandleStateW(
     if cur != 0
         && let Some(i) = info
     {
-        write_u32(cur, i[3].min(PIPE_UNLIMITED_INSTANCES));
+        write_u32(cur, i.current_instances.min(PIPE_UNLIMITED_INSTANCES));
     }
     TRUE
 }

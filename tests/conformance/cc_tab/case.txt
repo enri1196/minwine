@@ -5,9 +5,10 @@
 # with ODT_TAB) and the display area's colour (D440), self-checking
 # (tests/guest-progs/cc_controls.c in its tab mode). The control is a child
 # window of a visible window, which the oracle's Wine (run without a
-# display) cannot make, so the case has no goldens. No native run yet: the
-# expected values are Windows' documentation (Learn), never undocumented
-# metrics.
+# display) cannot make, so the case has no goldens. The expected values are
+# Windows' documentation (Learn), never undocumented metrics, except
+# NMTCKEYDOWN's flags at offset 26, which native run ctl-defects r1 shows
+# (docs/m9-evidence/ctl-defects-r1-windows, run 47535653112; D710).
 exe = cc_controls.exe
 arg = tab
 since = M9

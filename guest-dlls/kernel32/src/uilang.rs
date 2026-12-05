@@ -169,7 +169,7 @@ fn load_string(h: u64, id: u32, buf: u64, max: i32, lang: u16) -> i32 {
     }
     let k = n.min(max - 1);
     ptr::copy(buf, p + 2, 2 * k as u64);
-    ptr::write_u16(buf + 2 * k as u64, 0);
+    GuestPtr::<u16>::new(buf).add(k as usize).write(0);
     k
 }
 

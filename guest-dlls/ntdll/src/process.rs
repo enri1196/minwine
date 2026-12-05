@@ -5,21 +5,16 @@ use core::mem::{offset_of, size_of};
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::field;
-use nt_types::abi::{OsVersionInfoExW, RtlBitmap, RtlCriticalSection};
-use nt_types::layout::{KUSER_SHARED_DATA, kuser_shared_data as kusd, peb as p, peb_ldr_data, teb as t};
+use nt_types::abi::PebLdrData;
+use nt_types::abi::{KuserSharedData, OsVersionInfoExW, Peb, RtlBitmap, RtlCriticalSection, Teb};
+use nt_types::layout::KUSER_SHARED_DATA;
 use nt_types::{Handle, NtStatus};
 use rtl::version::{self, Version};
 
 use crate::critsec;
 use crate::heap::HeapBlock;
-use crate::peb;
-use crate::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u8, read_u32, read_u64, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, GuestSlice, addr_of, peb, write_u32};
 use crate::stubs;
-
-/// `RTL_USER_PROCESS_PARAMETERS` of the process.
-pub(crate) fn params() -> u64 {
-    read_u64(peb() + p::PROCESS_PARAMETERS as u64)
-}
 
 /// Set up what the process-wide functions need, once the heap exists:
 /// `PEB.FastPebLock` and the TLS bitmaps `PEB.TlsBitmap` and
@@ -32,12 +27,13 @@ pub(crate) fn init() -> bool {
     // The PEB's for the rest of the process.
     let (lock, bitmaps) = (lock.into_raw(), GuestPtr::<RtlBitmap>::new(bitmaps.into_raw()));
     critsec::RtlInitializeCriticalSection(lock);
-    write_u64(peb + p::FAST_PEB_LOCK as u64, lock);
+    field!(peb, Peb.fast_peb_lock).write(lock);
     let (tls, expansion) = (bitmaps, bitmaps.add(1));
-    tls.write(RtlBitmap { size_of_bitmap: 64, _pad0: 0, buffer: peb + p::TLS_BITMAP_BITS as u64 });
-    expansion.write(RtlBitmap { size_of_bitmap: 1024, _pad0: 0, buffer: peb + p::TLS_EXPANSION_BITMAP_BITS as u64 });
-    write_u64(peb + p::TLS_BITMAP as u64, tls.addr());
-    write_u64(peb + p::TLS_EXPANSION_BITMAP as u64, expansion.addr());
+    let (tls_bits, expansion_bits) = (field!(peb, Peb.tls_bitmap_bits), field!(peb, Peb.tls_expansion_bitmap_bits));
+    tls.write(RtlBitmap { size_of_bitmap: 64, _pad0: 0, buffer: tls_bits.addr() });
+    expansion.write(RtlBitmap { size_of_bitmap: 1024, _pad0: 0, buffer: expansion_bits.addr() });
+    field!(peb, Peb.tls_bitmap).write(tls.addr());
+    field!(peb, Peb.tls_expansion_bitmap).write(expansion.addr());
     true
 }
 
@@ -50,7 +46,7 @@ const _: () = assert!(size_of::<TlsBitmaps>() == 32);
 /// `VOID RtlAcquirePebLock(VOID)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlAcquirePebLock() {
-    let lock = read_u64(peb() + p::FAST_PEB_LOCK as u64);
+    let lock = field!(peb(), Peb.fast_peb_lock).read();
     if lock != 0 {
         critsec::RtlEnterCriticalSection(lock);
     }
@@ -59,7 +55,7 @@ pub extern "system" fn RtlAcquirePebLock() {
 /// `VOID RtlReleasePebLock(VOID)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlReleasePebLock() {
-    let lock = read_u64(peb() + p::FAST_PEB_LOCK as u64);
+    let lock = field!(peb(), Peb.fast_peb_lock).read();
     if lock != 0 {
         critsec::RtlLeaveCriticalSection(lock);
     }
@@ -68,7 +64,7 @@ pub extern "system" fn RtlReleasePebLock() {
 /// `LOGICAL RtlTryAcquirePebLock(VOID)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlTryAcquirePebLock() -> u32 {
-    let lock = read_u64(peb() + p::FAST_PEB_LOCK as u64);
+    let lock = field!(peb(), Peb.fast_peb_lock).read();
     if lock == 0 { 1 } else { critsec::RtlTryEnterCriticalSection(lock) }
 }
 
@@ -96,11 +92,16 @@ pub extern "system" fn RtlExitUserProcess(status: u32) -> ! {
 /// `BOOLEAN RtlDllShutdownInProgress(VOID)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlDllShutdownInProgress() -> u8 {
-    let ldr = read_u64(peb() + p::LDR as u64);
-    if ldr == 0 { 0 } else { (read_u8(ldr + peb_ldr_data::SHUTDOWN_IN_PROGRESS as u64) != 0) as u8 }
+    let ldr = GuestPtr::<PebLdrData>::new(field!(peb(), Peb.ldr).read());
+    if ldr.is_null() { 0 } else { (field!(ldr, PebLdrData.shutdown_in_progress).read() != 0) as u8 }
 }
 
 // ------------------------------------------------------------ pointers
+
+/// `KUSER_SHARED_DATA`.
+fn kusd() -> GuestPtr<KuserSharedData> {
+    GuestPtr::new(KUSER_SHARED_DATA)
+}
 
 static COOKIE: AtomicU64 = AtomicU64::new(0);
 
@@ -145,7 +146,7 @@ pub extern "system" fn RtlDecodePointer(ptr: u64) -> u64 {
 /// `KUSER_SHARED_DATA.Cookie`.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlEncodeSystemPointer(ptr: u64) -> u64 {
-    ptr ^ read_u32(KUSER_SHARED_DATA + kusd::COOKIE as u64) as u64
+    ptr ^ field!(kusd(), KuserSharedData.cookie).read() as u64
 }
 
 /// `PVOID RtlDecodeSystemPointer(PVOID Ptr)`
@@ -269,10 +270,11 @@ pub extern "system" fn RtlGetNtProductType(product: u64) -> u8 {
 /// `BOOLEAN RtlIsProcessorFeaturePresent(ULONG ProcessorFeature)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlIsProcessorFeaturePresent(feature: u32) -> u8 {
-    if feature as usize >= kusd::PROCESSOR_FEATURES_COUNT {
+    let features = GuestSlice::from(field!(kusd(), KuserSharedData.processor_features));
+    if feature as usize >= features.len() {
         return 0;
     }
-    (read_u8(KUSER_SHARED_DATA + kusd::PROCESSOR_FEATURES as u64 + feature as u64) != 0) as u8
+    (features.get(feature as usize) != 0) as u8
 }
 
 /// `ULONG RtlGetCurrentProcessorNumber(VOID)`: the guest is not told where
@@ -293,13 +295,13 @@ pub extern "system" fn RtlGetCurrentProcessorNumberEx(number: u64) {
 /// `ULONG RtlGetNtGlobalFlags(VOID)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlGetNtGlobalFlags() -> u32 {
-    read_u32(peb() + p::NT_GLOBAL_FLAG as u64)
+    field!(peb(), Peb.nt_global_flag).read()
 }
 
 /// `ULONG RtlGetThreadErrorMode(VOID)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlGetThreadErrorMode() -> u32 {
-    read_u32(ptr::teb() + t::HARD_ERROR_MODE as u64)
+    field!(ptr::this_teb(), Teb.hard_error_mode).read()
 }
 
 /// `NTSTATUS RtlSetThreadErrorMode(ULONG NewMode, PULONG OldMode)`: the
@@ -310,11 +312,11 @@ pub extern "system" fn RtlSetThreadErrorMode(mode: u32, old: u64) -> u32 {
     if mode & !0x70 != 0 {
         return NtStatus::INVALID_PARAMETER_1.to_raw();
     }
-    let at = ptr::teb() + t::HARD_ERROR_MODE as u64;
+    let at = field!(ptr::this_teb(), Teb.hard_error_mode);
     if old != 0 {
-        write_u32(old, read_u32(at));
+        write_u32(old, at.read());
     }
-    write_u32(at, mode);
+    at.write(mode);
     NtStatus::SUCCESS.to_raw()
 }
 

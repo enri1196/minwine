@@ -21,16 +21,20 @@ use std::sync::{Arc, Mutex};
 use nt_abi::{NtReply, NtRequest};
 use std::sync::atomic::Ordering;
 
-use nt_types::abi::{FileRenameInformation, Plain};
+use core::mem::offset_of;
+
+use guest_mem::to_bytes;
+use nt_types::abi::{
+    FileAllInformation, FileAttributeTagInformation, FileBasicInformation, FileBothDirInformation,
+    FileCompletionInformation, FileDirectoryInformation, FileFsAttributeInformation, FileFsDeviceInformation,
+    FileFsFullSizeInformation, FileFsSizeInformation, FileFsVolumeInformation, FileFullDirInformation,
+    FileIdBothDirInformation, FileIdFullDirInformation, FileIdInformation, FileNameInformation, FileNamesInformation,
+    FileNetworkOpenInformation, FileRenameInformation, FileStandardInformation, FileStreamInformation, IoStatusBlock,
+    Plain,
+};
 use nt_types::file::{
     FILE_USE_FILE_POINTER_POSITION, FILE_WRITE_TO_END_OF_FILE, access as acc, attribute as attr, device,
     disposition_ex, fs_class, info_class as ic, options as opt, rename_ex,
-};
-use nt_types::layout::{
-    file_all_information as fai, file_basic_information as fbi, file_directory_information as fdi,
-    file_fs_attribute_information as ffa, file_fs_device_information as ffd, file_fs_full_size_information as fff,
-    file_fs_size_information as ffs, file_fs_volume_information as ffv, file_network_open_information as fno,
-    file_standard_information as fsi, file_stream_information as fst,
 };
 use nt_types::{Handle, NtStatus};
 use sys::fs::Stat;
@@ -544,11 +548,8 @@ impl Transfer {
         let n = (information as usize).min(self.data.len());
         // The data, then the IO_STATUS_BLOCK's Information, then its Status
         // (D263), in one batch that stops at the first fault (D45).
-        use nt_types::layout::io_status_block as isb;
-        let mut iosb = [0u8; isb::SIZE];
-        iosb[isb::STATUS..isb::STATUS + 4].copy_from_slice(&status.to_raw().to_le_bytes());
-        iosb[isb::INFORMATION..].copy_from_slice(&information.to_le_bytes());
-        let info = isb::INFORMATION;
+        let iosb = to_bytes(&IoStatusBlock { status: u64::from(status.to_raw()), information });
+        let info = offset_of!(IoStatusBlock, information);
         let parts = [
             (self.buffer, &self.data[..n]),
             (self.io_status + info as u64, &iosb[info..]),
@@ -1527,37 +1528,43 @@ pub(crate) fn sizes(m: &Stat, sparse: bool) -> (u64, u64) {
     }
 }
 
-fn basic(m: &Stat, sparse: bool) -> Vec<u8> {
-    let mut b = vec![0u8; fbi::SIZE];
-    let t = times(m);
-    for (i, off) in
-        [fbi::CREATION_TIME, fbi::LAST_ACCESS_TIME, fbi::LAST_WRITE_TIME, fbi::CHANGE_TIME].iter().enumerate()
-    {
-        put(&mut b, *off, &t[i].to_le_bytes());
+fn basic(m: &Stat, sparse: bool) -> FileBasicInformation {
+    let [creation, access, write, change] = times(m);
+    FileBasicInformation {
+        creation_time: creation as i64,
+        last_access_time: access as i64,
+        last_write_time: write as i64,
+        change_time: change as i64,
+        file_attributes: attributes(m, sparse),
+        ..Default::default()
     }
-    put(&mut b, fbi::FILE_ATTRIBUTES, &attributes(m, sparse).to_le_bytes());
-    b
 }
 
-fn network_open(m: &Stat, sparse: bool) -> Vec<u8> {
-    let mut b = vec![0u8; fno::SIZE];
-    b[..32].copy_from_slice(&basic(m, sparse)[..32]);
+fn network_open(m: &Stat, sparse: bool) -> FileNetworkOpenInformation {
+    let b = basic(m, sparse);
     let (eof, alloc) = sizes(m, sparse);
-    put(&mut b, fno::ALLOCATION_SIZE, &alloc.to_le_bytes());
-    put(&mut b, fno::END_OF_FILE, &eof.to_le_bytes());
-    put(&mut b, fno::FILE_ATTRIBUTES, &attributes(m, sparse).to_le_bytes());
-    b
+    FileNetworkOpenInformation {
+        creation_time: b.creation_time,
+        last_access_time: b.last_access_time,
+        last_write_time: b.last_write_time,
+        change_time: b.change_time,
+        allocation_size: alloc as i64,
+        end_of_file: eof as i64,
+        file_attributes: attributes(m, sparse),
+        ..Default::default()
+    }
 }
 
-fn standard(m: &Stat, delete_pending: bool, sparse: bool) -> Vec<u8> {
-    let mut b = vec![0u8; fsi::SIZE];
+fn standard(m: &Stat, delete_pending: bool, sparse: bool) -> FileStandardInformation {
     let (eof, alloc) = sizes(m, sparse);
-    put(&mut b, fsi::ALLOCATION_SIZE, &alloc.to_le_bytes());
-    put(&mut b, fsi::END_OF_FILE, &eof.to_le_bytes());
-    put(&mut b, fsi::NUMBER_OF_LINKS, &(m.nlink().min(u32::MAX as u64) as u32).to_le_bytes());
-    b[fsi::DELETE_PENDING] = delete_pending as u8;
-    b[fsi::DIRECTORY] = m.is_dir() as u8;
-    b
+    FileStandardInformation {
+        allocation_size: alloc as i64,
+        end_of_file: eof as i64,
+        number_of_links: m.nlink().min(u32::MAX as u64) as u32,
+        delete_pending: delete_pending as u8,
+        directory: m.is_dir() as u8,
+        ..Default::default()
+    }
 }
 
 /// The name `FileNameInformation` reports: the path below the volume
@@ -1571,34 +1578,38 @@ fn utf16_bytes(s: &str) -> Vec<u8> {
     s.encode_utf16().flat_map(u16::to_le_bytes).collect()
 }
 
-/// A `ULONG Length` + name structure into `length` bytes, with the name
-/// at `name_off`: `STATUS_BUFFER_OVERFLOW` and a cut name if it does not
-/// fit.
-fn with_name(mut fixed: Vec<u8>, len_off: usize, name_off: usize, name: &[u8], length: u32) -> (NtStatus, Vec<u8>) {
-    put(&mut fixed, len_off, &(name.len() as u32).to_le_bytes());
-    let room = (length as usize).saturating_sub(name_off);
+/// A class's fixed part `fixed` (its name length already the whole name's)
+/// and the name after it, into `length` bytes: `STATUS_BUFFER_OVERFLOW` and
+/// a cut name if it does not fit.
+fn with_name<T: Plain>(fixed: &T, name: &[u8], length: u32) -> (NtStatus, Vec<u8>) {
+    let mut v = to_bytes(fixed);
+    let room = (length as usize).saturating_sub(T::SIZE);
     let n = name.len().min(room) & !1;
-    fixed.truncate(name_off);
-    fixed.extend_from_slice(&name[..n]);
-    (if n < name.len() { NtStatus::BUFFER_OVERFLOW } else { NtStatus::SUCCESS }, fixed)
+    v.extend_from_slice(&name[..n]);
+    (if n < name.len() { NtStatus::BUFFER_OVERFLOW } else { NtStatus::SUCCESS }, v)
 }
+
+/// The smallest buffer `FileStreamInformation` takes: the SDK's
+/// `sizeof(FILE_STREAM_INFORMATION)`, with `StreamName[1]` and the padding
+/// to 8 (32).
+const STREAM_INFORMATION_MIN: usize = (FileStreamInformation::SIZE + 2).next_multiple_of(8);
 
 /// The fixed size a query class needs, or the class is not answered.
 fn query_size(class: u32) -> Result<usize, NtStatus> {
     Ok(match class {
-        ic::FILE_BASIC_INFORMATION => fbi::SIZE,
-        ic::FILE_STANDARD_INFORMATION => fsi::SIZE,
+        ic::FILE_BASIC_INFORMATION => FileBasicInformation::SIZE,
+        ic::FILE_STANDARD_INFORMATION => FileStandardInformation::SIZE,
         ic::FILE_INTERNAL_INFORMATION | ic::FILE_POSITION_INFORMATION => 8,
         ic::FILE_EA_INFORMATION
         | ic::FILE_ACCESS_INFORMATION
         | ic::FILE_MODE_INFORMATION
         | ic::FILE_ALIGNMENT_INFORMATION => 4,
-        ic::FILE_NAME_INFORMATION | ic::FILE_NORMALIZED_NAME_INFORMATION => 4,
-        ic::FILE_ALL_INFORMATION => fai::FIXED_SIZE,
-        ic::FILE_NETWORK_OPEN_INFORMATION => fno::SIZE,
-        ic::FILE_ATTRIBUTE_TAG_INFORMATION => 8,
-        ic::FILE_ID_INFORMATION => 24,
-        ic::FILE_STREAM_INFORMATION => fst::SIZE,
+        ic::FILE_NAME_INFORMATION | ic::FILE_NORMALIZED_NAME_INFORMATION => FileNameInformation::SIZE,
+        ic::FILE_ALL_INFORMATION => FileAllInformation::SIZE,
+        ic::FILE_NETWORK_OPEN_INFORMATION => FileNetworkOpenInformation::SIZE,
+        ic::FILE_ATTRIBUTE_TAG_INFORMATION => FileAttributeTagInformation::SIZE,
+        ic::FILE_ID_INFORMATION => FileIdInformation::SIZE,
+        ic::FILE_STREAM_INFORMATION => STREAM_INFORMATION_MIN,
         ic::FILE_IO_COMPLETION_NOTIFICATION_INFORMATION => 4,
         c if known_file_class(c) => return Err(NtStatus::NOT_IMPLEMENTED),
         _ => return Err(NtStatus::INVALID_INFO_CLASS),
@@ -1660,8 +1671,8 @@ pub(crate) fn query_information(
     let name = utf16_bytes(&volume_path(&f.nt_path()));
     let mode = f.mode;
     let fixed: Vec<u8> = match class {
-        ic::FILE_BASIC_INFORMATION => basic(&m, sparse),
-        ic::FILE_STANDARD_INFORMATION => standard(&m, pending, sparse),
+        ic::FILE_BASIC_INFORMATION => to_bytes(&basic(&m, sparse)),
+        ic::FILE_STANDARD_INFORMATION => to_bytes(&standard(&m, pending, sparse)),
         ic::FILE_INTERNAL_INFORMATION => id.to_le_bytes().to_vec(),
         ic::FILE_EA_INFORMATION | ic::FILE_ALIGNMENT_INFORMATION => vec![0; 4],
         ic::FILE_ACCESS_INFORMATION => granted.to_le_bytes().to_vec(),
@@ -1670,31 +1681,30 @@ pub(crate) fn query_information(
         ic::FILE_IO_COMPLETION_NOTIFICATION_INFORMATION => {
             f.completion_modes.load(Ordering::Relaxed).to_le_bytes().to_vec()
         }
-        ic::FILE_NETWORK_OPEN_INFORMATION => network_open(&m, sparse),
+        ic::FILE_NETWORK_OPEN_INFORMATION => to_bytes(&network_open(&m, sparse)),
         ic::FILE_ATTRIBUTE_TAG_INFORMATION => {
-            let mut v = attributes(&m, sparse).to_le_bytes().to_vec();
-            v.extend([0; 4]);
-            v
+            to_bytes(&FileAttributeTagInformation { file_attributes: attributes(&m, sparse), reparse_tag: 0 })
         }
-        ic::FILE_ID_INFORMATION => {
-            let mut v = vec![0u8; 24];
-            put(&mut v, 0, &(VOLUME_SERIAL as u64).to_le_bytes());
-            put(&mut v, 8, &id.to_le_bytes());
-            v
-        }
+        ic::FILE_ID_INFORMATION => to_bytes(&FileIdInformation {
+            volume_serial_number: VOLUME_SERIAL as u64,
+            file_id: u128::from(id).to_le_bytes(),
+        }),
         ic::FILE_NAME_INFORMATION | ic::FILE_NORMALIZED_NAME_INFORMATION => {
-            return Ok(with_name(vec![0; 4], 0, 4, &name, length));
+            return Ok(with_name(&FileNameInformation { file_name_length: name.len() as u32 }, &name, length));
         }
         ic::FILE_STREAM_INFORMATION => return Ok(streams(&m, length, sparse)),
         ic::FILE_ALL_INFORMATION => {
-            let mut v = vec![0u8; fai::FIXED_SIZE];
-            put(&mut v, fai::BASIC, &basic(&m, sparse));
-            put(&mut v, fai::STANDARD, &standard(&m, pending, sparse));
-            put(&mut v, fai::INTERNAL, &id.to_le_bytes());
-            put(&mut v, fai::ACCESS, &granted.to_le_bytes());
-            put(&mut v, fai::POSITION, &f.position().to_le_bytes());
-            put(&mut v, fai::MODE, &mode.to_le_bytes());
-            return Ok(with_name(v, fai::NAME, fai::NAME + 4, &name, length));
+            let all = FileAllInformation {
+                basic_information: basic(&m, sparse),
+                standard_information: standard(&m, pending, sparse),
+                internal_information: id,
+                access_information: granted,
+                position_information: f.position() as i64,
+                mode_information: mode,
+                name_information: FileNameInformation { file_name_length: name.len() as u32 },
+                ..Default::default()
+            };
+            return Ok(with_name(&all, &name, length));
         }
         _ => unreachable!("query_size admitted it"),
     };
@@ -1712,11 +1722,12 @@ fn streams(m: &Stat, length: u32, sparse: bool) -> (NtStatus, Vec<u8>) {
     }
     let name = utf16_bytes("::$DATA");
     let (eof, alloc) = sizes(m, sparse);
-    let mut v = vec![0u8; fst::STREAM_NAME];
-    put(&mut v, fst::NEXT_ENTRY_OFFSET, &0u32.to_le_bytes());
-    put(&mut v, fst::STREAM_NAME_LENGTH, &(name.len() as u32).to_le_bytes());
-    put(&mut v, fst::STREAM_SIZE, &eof.to_le_bytes());
-    put(&mut v, fst::STREAM_ALLOCATION_SIZE, &alloc.to_le_bytes());
+    let mut v = to_bytes(&FileStreamInformation {
+        next_entry_offset: 0,
+        stream_name_length: name.len() as u32,
+        stream_size: eof as i64,
+        stream_allocation_size: alloc as i64,
+    });
     v.extend_from_slice(&name);
     if v.len() > length as usize { (NtStatus::BUFFER_OVERFLOW, Vec::new()) } else { (NtStatus::SUCCESS, v) }
 }
@@ -1872,14 +1883,12 @@ fn std_query(b: &NtLayer, s: StdStream, class: u32, granted: u32) -> Result<(NtS
         f.stream_position().unwrap_or(0)
     };
     let v = match class {
-        ic::FILE_BASIC_INFORMATION => basic(&m, false),
-        ic::FILE_STANDARD_INFORMATION => standard(&m, false, false),
+        ic::FILE_BASIC_INFORMATION => to_bytes(&basic(&m, false)),
+        ic::FILE_STANDARD_INFORMATION => to_bytes(&standard(&m, false, false)),
         ic::FILE_POSITION_INFORMATION => pos().to_le_bytes().to_vec(),
-        ic::FILE_NETWORK_OPEN_INFORMATION => network_open(&m, false),
+        ic::FILE_NETWORK_OPEN_INFORMATION => to_bytes(&network_open(&m, false)),
         ic::FILE_ATTRIBUTE_TAG_INFORMATION => {
-            let mut v = attributes(&m, false).to_le_bytes().to_vec();
-            v.extend([0; 4]);
-            v
+            to_bytes(&FileAttributeTagInformation { file_attributes: attributes(&m, false), reparse_tag: 0 })
         }
         ic::FILE_ACCESS_INFORMATION => granted.to_le_bytes().to_vec(),
         ic::FILE_MODE_INFORMATION => opt::FILE_SYNCHRONOUS_IO_NONALERT.to_le_bytes().to_vec(),
@@ -1896,9 +1905,7 @@ fn std_query(b: &NtLayer, s: StdStream, class: u32, granted: u32) -> Result<(NtS
 fn device_query(class: u32, granted: u32) -> Result<(NtStatus, Vec<u8>), NtStatus> {
     let v = match class {
         ic::FILE_STANDARD_INFORMATION => {
-            let mut v = vec![0u8; fsi::SIZE];
-            put(&mut v, fsi::NUMBER_OF_LINKS, &1u32.to_le_bytes());
-            v
+            to_bytes(&FileStandardInformation { number_of_links: 1, ..Default::default() })
         }
         ic::FILE_POSITION_INFORMATION => vec![0; 8],
         ic::FILE_ACCESS_INFORMATION => granted.to_le_bytes().to_vec(),
@@ -1963,12 +1970,12 @@ pub(crate) fn set_information(
         };
     }
     let min = match class {
-        ic::FILE_BASIC_INFORMATION => fbi::SIZE,
+        ic::FILE_BASIC_INFORMATION => FileBasicInformation::SIZE,
         ic::FILE_RENAME_INFORMATION | ic::FILE_RENAME_INFORMATION_EX => FileRenameInformation::SIZE,
         ic::FILE_DISPOSITION_INFORMATION => 1,
         ic::FILE_DISPOSITION_INFORMATION_EX => 4,
         ic::FILE_POSITION_INFORMATION | ic::FILE_ALLOCATION_INFORMATION | ic::FILE_END_OF_FILE_INFORMATION => 8,
-        ic::FILE_COMPLETION_INFORMATION => nt_types::sync::io_completion::FILE_COMPLETION_INFORMATION_SIZE,
+        ic::FILE_COMPLETION_INFORMATION => FileCompletionInformation::SIZE,
         ic::FILE_IO_COMPLETION_NOTIFICATION_INFORMATION => 4,
         ic::FILE_VALID_DATA_LENGTH_INFORMATION => 8,
         c if known_file_class(c) => return Err(NtStatus::NOT_IMPLEMENTED),
@@ -1978,7 +1985,6 @@ pub(crate) fn set_information(
         return Err(NtStatus::INFO_LENGTH_MISMATCH);
     }
     let i64_at = |o: usize| i64::from_le_bytes(data[o..o + 8].try_into().expect("8 bytes"));
-    let u64_at = |o: usize| i64_at(o) as u64;
     let u32_at = |o: usize| u32::from_le_bytes(data[o..o + 4].try_into().expect("4 bytes"));
     let e = entry(b, h)?;
     let granted = e.access.0;
@@ -2016,7 +2022,10 @@ pub(crate) fn set_information(
         }
         // D267 item 3: the port and the full-width key, once per file
         // object; no access right on the file is needed.
-        ic::FILE_COMPLETION_INFORMATION => crate::ports::associate(b, &f, Handle(u64_at(0)), u64_at(8)),
+        ic::FILE_COMPLETION_INFORMATION => {
+            let info = FileCompletionInformation::read_from(data).ok_or(NtStatus::INFO_LENGTH_MISMATCH)?;
+            crate::ports::associate(b, &f, Handle(info.port), info.key)
+        }
         // D267 item 4: or-ed in, never cleared.
         ic::FILE_IO_COMPLETION_NOTIFICATION_INFORMATION => {
             use nt_types::file::completion_modes::VALID;
@@ -2036,7 +2045,8 @@ pub(crate) fn set_information(
         ic::FILE_BASIC_INFORMATION => {
             need(acc::FILE_WRITE_ATTRIBUTES)?;
             let mut t = std::fs::FileTimes::new();
-            let (access_time, write_time) = (i64_at(fbi::LAST_ACCESS_TIME), i64_at(fbi::LAST_WRITE_TIME));
+            let info = FileBasicInformation::read_from(data).ok_or(NtStatus::INFO_LENGTH_MISMATCH)?;
+            let (access_time, write_time) = (info.last_access_time, info.last_write_time);
             // 0 leaves a time alone, and so do -1 and -2 (stop and resume
             // updating it), which a host file cannot honour.
             if access_time > 0 {
@@ -2046,7 +2056,7 @@ pub(crate) fn set_information(
                 t = t.set_modified(unix_time(write_time as u64));
             }
             f.file.set_times(t).map_err(|e| io_status(&e))?;
-            let a = u32_at(fbi::FILE_ATTRIBUTES);
+            let a = info.file_attributes;
             if a != 0 && !f.is_dir {
                 let mut p = f.file.metadata().map_err(|e| io_status(&e))?.permissions();
                 let mode = if a & attr::READONLY != 0 { p.mode() & !0o222 } else { p.mode() | 0o200 };
@@ -2204,11 +2214,11 @@ pub(crate) fn query_volume(
     buffer: u64,
 ) -> Result<(NtStatus, Vec<u8>), NtStatus> {
     let size = match class {
-        fs_class::VOLUME => ffv::VOLUME_LABEL,
-        fs_class::SIZE => ffs::SIZE,
-        fs_class::DEVICE => ffd::SIZE,
-        fs_class::ATTRIBUTE => ffa::FILE_SYSTEM_NAME,
-        fs_class::FULL_SIZE => fff::SIZE,
+        fs_class::VOLUME => FileFsVolumeInformation::SIZE,
+        fs_class::SIZE => FileFsSizeInformation::SIZE,
+        fs_class::DEVICE => FileFsDeviceInformation::SIZE,
+        fs_class::ATTRIBUTE => FileFsAttributeInformation::SIZE,
+        fs_class::FULL_SIZE => FileFsFullSizeInformation::SIZE,
         c if (1..fs_class::MAXIMUM).contains(&c) => return Err(NtStatus::NOT_IMPLEMENTED),
         _ => return Err(NtStatus::INVALID_INFO_CLASS),
     };
@@ -2241,8 +2251,6 @@ pub(crate) fn query_volume(
         }
     };
     if class == fs_class::DEVICE {
-        let mut v = vec![0u8; ffd::SIZE];
-        put(&mut v, ffd::DEVICE_TYPE, &device_type.to_le_bytes());
         let chars = match device_type {
             device::DISK => device::IS_MOUNTED,
             device::CRYPT_PROVIDER => device::SECURE_OPEN,
@@ -2252,7 +2260,7 @@ pub(crate) fn query_volume(
             _ if matches!(object, Object::Console(_)) => device::ALLOW_APPCONTAINER_TRAVERSAL,
             _ => 0,
         };
-        put(&mut v, ffd::CHARACTERISTICS, &chars.to_le_bytes());
+        let v = to_bytes(&FileFsDeviceInformation { device_type, characteristics: chars });
         return Ok((NtStatus::SUCCESS, v));
     }
     // `cng-fs-volume` (D575 item 3): every other class of the device.
@@ -2265,75 +2273,86 @@ pub(crate) fn query_volume(
     let (total, free) = (VOLUME_BYTES / CLUSTER, VOLUME_FREE_BYTES / CLUSTER);
     let v = match class {
         fs_class::VOLUME => {
-            let mut v = vec![0u8; ffv::VOLUME_LABEL];
-            put(&mut v, ffv::VOLUME_SERIAL_NUMBER, &VOLUME_SERIAL.to_le_bytes());
-            v
+            to_bytes(&FileFsVolumeInformation { volume_serial_number: VOLUME_SERIAL, ..Default::default() })
         }
-        fs_class::SIZE => {
-            let mut v = vec![0u8; ffs::SIZE];
-            put(&mut v, ffs::TOTAL_ALLOCATION_UNITS, &total.to_le_bytes());
-            put(&mut v, ffs::AVAILABLE_ALLOCATION_UNITS, &free.to_le_bytes());
-            put(&mut v, ffs::SECTORS_PER_ALLOCATION_UNIT, &SECTORS_PER_CLUSTER.to_le_bytes());
-            put(&mut v, ffs::BYTES_PER_SECTOR, &SECTOR.to_le_bytes());
-            v
-        }
-        fs_class::FULL_SIZE => {
-            let mut v = vec![0u8; fff::SIZE];
-            put(&mut v, fff::TOTAL_ALLOCATION_UNITS, &total.to_le_bytes());
-            put(&mut v, fff::CALLER_AVAILABLE_ALLOCATION_UNITS, &free.to_le_bytes());
-            put(&mut v, fff::ACTUAL_AVAILABLE_ALLOCATION_UNITS, &free.to_le_bytes());
-            put(&mut v, fff::SECTORS_PER_ALLOCATION_UNIT, &SECTORS_PER_CLUSTER.to_le_bytes());
-            put(&mut v, fff::BYTES_PER_SECTOR, &SECTOR.to_le_bytes());
-            v
-        }
+        fs_class::SIZE => to_bytes(&FileFsSizeInformation {
+            total_allocation_units: total as i64,
+            available_allocation_units: free as i64,
+            sectors_per_allocation_unit: SECTORS_PER_CLUSTER,
+            bytes_per_sector: SECTOR,
+        }),
+        fs_class::FULL_SIZE => to_bytes(&FileFsFullSizeInformation {
+            total_allocation_units: total as i64,
+            caller_available_allocation_units: free as i64,
+            actual_available_allocation_units: free as i64,
+            sectors_per_allocation_unit: SECTORS_PER_CLUSTER,
+            bytes_per_sector: SECTOR,
+        }),
         fs_class::ATTRIBUTE => {
-            let mut v = vec![0u8; ffa::FILE_SYSTEM_NAME];
-            put(&mut v, ffa::FILE_SYSTEM_ATTRIBUTES, &FS_ATTRIBUTES.to_le_bytes());
-            put(&mut v, ffa::MAXIMUM_COMPONENT_NAME_LENGTH, &(vfs::MAX_COMPONENT as u32).to_le_bytes());
-            return Ok(with_name(v, ffa::FILE_SYSTEM_NAME_LENGTH, ffa::FILE_SYSTEM_NAME, &utf16_bytes("NTFS"), length));
+            let name = utf16_bytes("NTFS");
+            let fixed = FileFsAttributeInformation {
+                file_system_attributes: FS_ATTRIBUTES,
+                maximum_component_name_length: vfs::MAX_COMPONENT as i32,
+                file_system_name_length: name.len() as u32,
+            };
+            return Ok(with_name(&fixed, &name, length));
         }
         _ => unreachable!("sized above"),
     };
     Ok((NtStatus::SUCCESS, v))
 }
 
-/// Where each directory class puts the name.
+/// Where each directory class puts the name: the size of its fixed part.
 fn dir_name_offset(class: u32) -> Result<usize, NtStatus> {
     Ok(match class {
-        ic::FILE_DIRECTORY_INFORMATION => fdi::NAME_DIRECTORY,
-        ic::FILE_FULL_DIRECTORY_INFORMATION => fdi::NAME_FULL,
-        ic::FILE_ID_FULL_DIRECTORY_INFORMATION => fdi::NAME_ID_FULL,
-        ic::FILE_BOTH_DIRECTORY_INFORMATION => fdi::NAME_BOTH,
-        ic::FILE_ID_BOTH_DIRECTORY_INFORMATION => fdi::NAME_ID_BOTH,
-        ic::FILE_NAMES_INFORMATION => fdi::NAME_NAMES,
+        ic::FILE_DIRECTORY_INFORMATION => FileDirectoryInformation::SIZE,
+        ic::FILE_FULL_DIRECTORY_INFORMATION => FileFullDirInformation::SIZE,
+        ic::FILE_ID_FULL_DIRECTORY_INFORMATION => FileIdFullDirInformation::SIZE,
+        ic::FILE_BOTH_DIRECTORY_INFORMATION => FileBothDirInformation::SIZE,
+        ic::FILE_ID_BOTH_DIRECTORY_INFORMATION => FileIdBothDirInformation::SIZE,
+        ic::FILE_NAMES_INFORMATION => FileNamesInformation::SIZE,
         _ => return Err(NtStatus::INVALID_INFO_CLASS),
     })
 }
 
-/// One directory entry of `class`, with its name cut to `room` bytes.
-fn dir_entry(class: u32, e: &DirEntry, id: u64, name: &[u8]) -> Vec<u8> {
-    let off = dir_name_offset(class).expect("checked");
-    let mut v = vec![0u8; off];
+/// `NextEntryOffset`, where every directory class starts.
+const NEXT_ENTRY_OFFSET: usize = offset_of!(FileDirectoryInformation, next_entry_offset);
+const _: () = assert!(offset_of!(FileNamesInformation, next_entry_offset) == NEXT_ENTRY_OFFSET);
+
+/// One directory entry of `class`: its fixed part, with `full` as the
+/// name's length, then `name` (the name, maybe cut to the room left).
+fn dir_entry(class: u32, e: &DirEntry, id: u64, name: &[u8], full: u32) -> Vec<u8> {
+    let mut v = if class == ic::FILE_NAMES_INFORMATION {
+        to_bytes(&FileNamesInformation { file_name_length: full, ..Default::default() })
+    } else {
+        let [creation, access, write, change] = times(&e.meta);
+        let (eof, alloc) = sizes(&e.meta, e.sparse);
+        let dir = FileDirectoryInformation {
+            creation_time: creation as i64,
+            last_access_time: access as i64,
+            last_write_time: write as i64,
+            change_time: change as i64,
+            end_of_file: eof as i64,
+            allocation_size: alloc as i64,
+            file_attributes: attributes(&e.meta, e.sparse),
+            file_name_length: full,
+            ..Default::default()
+        };
+        let id = id as i64;
+        match class {
+            ic::FILE_DIRECTORY_INFORMATION => to_bytes(&dir),
+            ic::FILE_FULL_DIRECTORY_INFORMATION => to_bytes(&FileFullDirInformation { dir, ..Default::default() }),
+            ic::FILE_ID_FULL_DIRECTORY_INFORMATION => {
+                to_bytes(&FileIdFullDirInformation { dir, file_id: id, ..Default::default() })
+            }
+            ic::FILE_BOTH_DIRECTORY_INFORMATION => to_bytes(&FileBothDirInformation { dir, ..Default::default() }),
+            ic::FILE_ID_BOTH_DIRECTORY_INFORMATION => {
+                to_bytes(&FileIdBothDirInformation { dir, file_id: id, ..Default::default() })
+            }
+            _ => unreachable!("dir_name_offset admitted it"),
+        }
+    };
     v.extend_from_slice(name);
-    if class == ic::FILE_NAMES_INFORMATION {
-        put(&mut v, fdi::NAMES_FILE_NAME_LENGTH, &(name.len() as u32).to_le_bytes());
-        return v;
-    }
-    let t = times(&e.meta);
-    put(&mut v, fdi::CREATION_TIME, &t[0].to_le_bytes());
-    put(&mut v, fdi::LAST_ACCESS_TIME, &t[1].to_le_bytes());
-    put(&mut v, fdi::LAST_WRITE_TIME, &t[2].to_le_bytes());
-    put(&mut v, fdi::CHANGE_TIME, &t[3].to_le_bytes());
-    let (eof, alloc) = sizes(&e.meta, e.sparse);
-    put(&mut v, fdi::END_OF_FILE, &eof.to_le_bytes());
-    put(&mut v, fdi::ALLOCATION_SIZE, &alloc.to_le_bytes());
-    put(&mut v, fdi::FILE_ATTRIBUTES, &attributes(&e.meta, e.sparse).to_le_bytes());
-    put(&mut v, fdi::FILE_NAME_LENGTH, &(name.len() as u32).to_le_bytes());
-    match class {
-        ic::FILE_ID_FULL_DIRECTORY_INFORMATION => put(&mut v, fdi::FILE_ID_FULL, &id.to_le_bytes()),
-        ic::FILE_ID_BOTH_DIRECTORY_INFORMATION => put(&mut v, fdi::FILE_ID_BOTH, &id.to_le_bytes()),
-        _ => {}
-    }
     v
 }
 
@@ -2397,20 +2416,16 @@ pub(crate) fn query_directory(
             // Not even one whole entry fits: as much as does, and the scan
             // moves on.
             let id = file_id(&b.ids, &e.meta);
-            out = dir_entry(class, e, id, &name[..room & !1]);
-            let full = name.len() as u32;
-            let len_at =
-                if class == ic::FILE_NAMES_INFORMATION { fdi::NAMES_FILE_NAME_LENGTH } else { fdi::FILE_NAME_LENGTH };
-            put(&mut out, len_at, &full.to_le_bytes());
+            out = dir_entry(class, e, id, &name[..room & !1], name.len() as u32);
             s.next += 1;
             status = NtStatus::BUFFER_OVERFLOW;
             break;
         }
         let id = file_id(&b.ids, &e.meta);
-        let bytes = dir_entry(class, e, id, &name);
+        let bytes = dir_entry(class, e, id, &name, name.len() as u32);
         out.resize(start, 0);
         if let Some(p) = prev {
-            put(&mut out, p + fdi::NEXT_ENTRY_OFFSET, &((start - p) as u32).to_le_bytes());
+            put(&mut out, p + NEXT_ENTRY_OFFSET, &((start - p) as u32).to_le_bytes());
         }
         out.extend_from_slice(&bytes);
         prev = Some(start);
@@ -2439,7 +2454,7 @@ pub(crate) fn path_attributes(b: &mut NtLayer, path: &NtPath, full: bool) -> Res
             Err(crate::share::Refused::Status(s)) => return Err(s),
         }
     }
-    Ok(if full { network_open(&m, sparse) } else { basic(&m, sparse) })
+    Ok(if full { to_bytes(&network_open(&m, sparse)) } else { to_bytes(&basic(&m, sparse)) })
 }
 
 #[cfg(test)]
@@ -2458,10 +2473,10 @@ mod tests {
 
     #[test]
     fn names_are_cut_with_buffer_overflow() {
-        let (s, v) = with_name(vec![0; 4], 0, 4, b"a\0b\0c\0", 8);
+        let (s, v) = with_name(&FileNameInformation { file_name_length: 6 }, b"a\0b\0c\0", 8);
         assert_eq!(s, NtStatus::BUFFER_OVERFLOW);
         assert_eq!(v, [6, 0, 0, 0, b'a', 0, b'b', 0]);
-        let (s, v) = with_name(vec![0; 4], 0, 4, b"a\0", 100);
+        let (s, v) = with_name(&FileNameInformation { file_name_length: 2 }, b"a\0", 100);
         assert_eq!((s, v.len()), (NtStatus::SUCCESS, 6));
     }
 }

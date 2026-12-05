@@ -58,7 +58,8 @@ impl T {
     fn a_list(&mut self, n: u64) -> (NtStatus, u32, Vec<u32>) {
         let s = self.ac(Handle::NULL, ao::PROCESS_LIST, &[], 4 * n);
         let count = self.m.read_u32(RET).unwrap();
-        let ids = (0..n.min(count as u64)).map(|i| self.m.read_u32(OUTB + 4 * i).unwrap()).collect();
+        let ids = GuestPtr::<u32>::new(OUTB);
+        let ids = (0..n.min(count as u64) as usize).map(|i| self.m.read_pod(ids.add(i)).unwrap()).collect();
         (s, count, ids)
     }
 

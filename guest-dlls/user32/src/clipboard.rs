@@ -6,7 +6,7 @@ use crate::imports::{self as k, GlobalBlock, HeapBlock};
 use crate::proc;
 use crate::ptr::GuestPtr;
 use crate::{SendMessageW, call, call_e, ptr};
-use nt_types::window::{self as op, clipboard as cb};
+use nt_types::window::{self as op, ClipboardPeek, ClipboardStep, clipboard as cb};
 
 const WM_RENDERFORMAT: u32 = 0x305;
 const WM_RENDERALLFORMATS: u32 = 0x306;
@@ -78,20 +78,20 @@ fn publish() {
         if gdi_format(f) {
             continue;
         }
-        let mut r = [0u64; 2];
+        let mut r = ClipboardPeek::default();
         call_e(op::CLIPBOARD, &[cb::PEEK, u64::from(f), ptr::addr_of(&mut r)]);
-        match r[0] {
+        match r.kind {
             1 if f == CF_UNICODETEXT => {
-                snapshot_add(f, r[1], false);
+                snapshot_add(f, r.handle, false);
                 text = true;
             }
             1 if (f == CF_OEMTEXT || f == 1) && !text => {
-                if let Some(u) = convert(CF_UNICODETEXT, f, r[1]) {
+                if let Some(u) = convert(CF_UNICODETEXT, f, r.handle) {
                     snapshot_add(CF_UNICODETEXT, u.addr(), false);
                     text = true;
                 }
             }
-            1 => snapshot_add(f, r[1], false),
+            1 => snapshot_add(f, r.handle, false),
             2 => snapshot_add(f, 0, true),
             _ => {}
         }
@@ -250,31 +250,31 @@ fn convert(to: u32, from: u32, source: u64) -> Option<GlobalBlock> {
 pub extern "system" fn GetClipboardData(format: u32) -> u64 {
     let mut rendered = false;
     for _ in 0..4 {
-        let mut r = [0u64; 3];
+        let mut r = ClipboardStep::default();
         let (_, e) = call_e(op::CLIPBOARD, &[cb::GET, u64::from(format), u64::from(rendered), ptr::addr_of(&mut r)]);
         if e != 0 {
             ptr::set_last_error(e);
             return 0;
         }
-        match r[0] {
+        match r.kind {
             // A handle (or NULL after a render that stored nothing) leaves
             // the last error 0 (r3 cb-get-unicode-open same 0,
             // cb-self-get-unrendered zero 0).
             1 => {
-                if r[1] != 0 || rendered {
+                if r.first != 0 || rendered {
                     ptr::set_last_error(0);
                 }
-                return r[1];
+                return r.first;
             }
             2 => {
-                SendMessageW(r[1], WM_RENDERFORMAT, r[2], 0);
+                SendMessageW(r.first, WM_RENDERFORMAT, r.second, 0);
                 call_e(op::CLIPBOARD, &[cb::RENDER_DONE]);
                 rendered = true;
             }
             // Another client's selection: read, kept in a global the
             // clipboard owns, then answered (D368).
             4 => {
-                let f = r[1] as u32;
+                let f = r.first as u32;
                 let (n, e) = call_e(op::CLIPBOARD, &[cb::FETCH, u64::from(f)]);
                 if e != 0 {
                     ptr::set_last_error(e);
@@ -298,7 +298,7 @@ pub extern "system" fn GetClipboardData(format: u32) -> u64 {
                 let _ = g.into_raw();
             }
             _ => {
-                let Some(h) = convert(format, r[1] as u32, r[2]) else { return 0 };
+                let Some(h) = convert(format, r.first as u32, r.second) else { return 0 };
                 call_e(op::CLIPBOARD, &[cb::STORE_SYNTH, u64::from(format), h.addr()]);
                 ptr::set_last_error(0);
                 // The clipboard's: freed when emptied or replaced.
@@ -456,11 +456,11 @@ pub(crate) fn native_render(hwnd: u64, format: u32) {
     call_e(op::CLIPBOARD, &[cb::RENDER_BEGIN, u64::from(format)]);
     crate::kernel_send(hwnd, WM_RENDERFORMAT, u64::from(format), 0);
     call_e(op::CLIPBOARD, &[cb::RENDER_DONE]);
-    let mut r = [0u64; 2];
+    let mut r = ClipboardPeek::default();
     call_e(op::CLIPBOARD, &[cb::PEEK, u64::from(format), ptr::addr_of(&mut r)]);
-    let ok = r[0] == 1;
+    let ok = r.kind == 1;
     if ok {
-        snapshot_add(format, r[1], false);
+        snapshot_add(format, r.handle, false);
     }
     call_e(op::CLIPBOARD, &[cb::NATIVE_RENDERED, u64::from(format), u64::from(ok)]);
 }

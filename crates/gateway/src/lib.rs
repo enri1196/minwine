@@ -291,9 +291,9 @@ impl NtGateway for InProcessGateway {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use guest_mem::{GuestMemoryExt, VecMemory};
+    use guest_mem::{GuestMemoryExt, GuestPtr, VecMemory, field};
     use nt_layer::{Roots, STD_OUTPUT, Streams, SystemInfo, Vfs};
-    use nt_types::layout::object_attributes as oa;
+    use nt_types::abi::{BuffPtr, IoStatusBlock, ObjectAttributes, UnicodeString};
     use nt_types::{Handle, Sysno};
     use std::io::Write;
     use std::path::PathBuf;
@@ -336,13 +336,29 @@ mod tests {
     /// The main thread of the broker `setup` makes.
     const CTX: CallCtx = CallCtx { pid: 8, tid: 12 };
 
+    /// An `OBJECT_ATTRIBUTES` at `OA` naming `name` (UTF-16LE bytes): its
+    /// `UNICODE_STRING` at `OA + 0x80`, the text at `OA + 0x100`.
+    fn put_oa(mem: &VecMemory, name: &[u8]) {
+        let (us, text) = (OA + 0x80, OA + 0x100);
+        mem.write_pod(GuestPtr::new(OA), &ObjectAttributes::new(us, 0)).unwrap();
+        let n = name.len() as u16;
+        mem.write_pod(GuestPtr::new(us), &UnicodeString { length: n, maximum_length: n, buffer: BuffPtr::new(text) })
+            .unwrap();
+        mem.write(text, name).unwrap();
+    }
+
+    /// `IO_STATUS_BLOCK.Information` at `IOSB`.
+    fn information(mem: &VecMemory) -> u64 {
+        mem.read_pod(field!(GuestPtr::<IoStatusBlock>::new(IOSB), IoStatusBlock.information)).unwrap()
+    }
+
     #[test]
     fn write_then_exit_end_to_end() {
         let (gw, mem, out, dir) = setup("write");
         let w = RawCall::new(Sysno::NtWriteFile, &[STD_OUTPUT.0, 0, 0, 0, IOSB, BUF, 21, 0, 0]);
         assert_eq!(gw.call(CTX, &w), Completion::Return(NtStatus::SUCCESS));
         assert_eq!(&*out.0.lock().unwrap(), b"hello from the guest\n");
-        assert_eq!(mem.read_u64(IOSB + 8).unwrap(), 21, "IO_STATUS_BLOCK.Information");
+        assert_eq!(information(&mem), 21, "IO_STATUS_BLOCK.Information");
 
         let t = RawCall::new(Sysno::NtTerminateProcess, &[Handle::CURRENT_PROCESS.0, 42]);
         assert_eq!(gw.call(CTX, &t), Completion::ExitProcess(42));
@@ -363,12 +379,7 @@ mod tests {
     fn an_undeliverable_handle_is_closed() {
         let (gw, mem, _, dir) = setup("orphan");
         let name: Vec<u8> = "\\??\\C:\\work\\f".encode_utf16().flat_map(u16::to_le_bytes).collect();
-        mem.write_u32(OA, oa::SIZE as u32).unwrap();
-        mem.write_u64(OA + oa::OBJECT_NAME as u64, OA + 0x80).unwrap();
-        mem.write(OA + 0x80, &(name.len() as u16).to_le_bytes()).unwrap();
-        mem.write(OA + 0x82, &(name.len() as u16).to_le_bytes()).unwrap();
-        mem.write_u64(OA + 0x88, OA + 0x100).unwrap();
-        mem.write(OA + 0x100, &name).unwrap();
+        put_oa(&mem, &name);
         // The handle output lies in a page the guest cannot write.
         let c = RawCall::new(Sysno::NtCreateFile, &[0x7000_0000, 0xC010_0000, OA, IOSB, 0, 0, 0, 3, 0x20, 0, 0]);
         assert_eq!(gw.call(CTX, &c), Completion::Return(NtStatus::ACCESS_VIOLATION));

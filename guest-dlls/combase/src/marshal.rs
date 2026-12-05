@@ -225,18 +225,9 @@ fn pend_of(ipid: &[u8; 16]) -> Option<usize> {
 
 // ------------------------------------------------------------ marshaling
 
-/// OBJREF_CUSTOM, for the free-threaded marshaler's data.
-const OBJREF_CUSTOM: u32 = 4;
-
+/// The free-threaded marshaler's data: OBJREF_CUSTOM with the object.
 fn custom_objref(iid: &[u8; 16], obj: u64) -> [u8; objref::SIZE] {
-    let mut b = [0u8; objref::SIZE];
-    b[0..4].copy_from_slice(&objref::SIGNATURE.to_le_bytes());
-    b[4..8].copy_from_slice(&OBJREF_CUSTOM.to_le_bytes());
-    b[8..24].copy_from_slice(iid);
-    b[24..40].copy_from_slice(&CLSID_FREEMARSHALER);
-    b[44..48].copy_from_slice(&8u32.to_le_bytes());
-    b[48..56].copy_from_slice(&obj.to_le_bytes());
-    b
+    objref::encode_custom(iid, &CLSID_FREEMARSHALER, obj)
 }
 
 /// The proxy manager an interface pointer belongs to, if it is ours: its
@@ -339,8 +330,9 @@ fn read_objref(stream: u64) -> Result<[u8; objref::SIZE], u32> {
 
 /// Unmarshal 68 bytes of data as `iid` in the calling apartment.
 pub fn unmarshal_bytes(b: &[u8; objref::SIZE], iid: &[u8; 16]) -> Result<u64, u32> {
-    if u32::from_le_bytes([b[4], b[5], b[6], b[7]]) == OBJREF_CUSTOM && b[24..40] == CLSID_FREEMARSHALER {
-        let p = u64::from_le_bytes(b[48..56].try_into().unwrap_or([0; 8]));
+    if let Some((clsid, p)) = objref::decode_custom(b)
+        && clsid == CLSID_FREEMARSHALER
+    {
         if p == 0 {
             return Err(hr::RPC_E_INVALID_OBJREF);
         }
@@ -475,7 +467,7 @@ pub extern "system" fn CoReleaseMarshalData(stream: u64) -> u32 {
         Ok(b) => b,
         Err(e) => return e,
     };
-    if u32::from_le_bytes([b[4], b[5], b[6], b[7]]) == OBJREF_CUSTOM {
+    if objref::form(&b) == objref::OBJREF_CUSTOM {
         return hr::S_OK;
     }
     let Some(o) = ObjRef::decode(&b) else { return hr::RPC_E_INVALID_OBJREF };

@@ -25,8 +25,10 @@ use std::fmt;
 use goblin::pe::header::{COFF_MACHINE_X86_64, Header};
 use goblin::pe::optional_header::{MAGIC_32, MAGIC_64};
 use goblin::pe::section_table::{IMAGE_SCN_MEM_EXECUTE, IMAGE_SCN_MEM_READ, IMAGE_SCN_MEM_WRITE};
+use nt_types::abi::SectionImageInformation;
 
 mod exports;
+mod headers;
 mod imports;
 mod reloc;
 mod tls;
@@ -36,6 +38,7 @@ mod tls;
 pub use pe_core::{resource_file, resource_write};
 
 pub use exports::{ExportTarget, Exports, Forwarder, exports};
+pub use headers::{has_pe_signature, synthetic_header};
 pub use imports::{Import, ImportDll, imports};
 pub use reloc::{REL_ABSOLUTE, REL_DIR64, reloc_sites, relocate};
 pub use tls::{MAX_TLS_CALLBACKS, Tls, tls};
@@ -327,8 +330,7 @@ pub fn parse_image_file(bytes: &[u8]) -> Result<Image, ImageFileError> {
     if bytes.len() < 0x40 || &bytes[..2] != b"MZ" {
         return Err(ImageFileError::NotPe);
     }
-    let lfanew = u32::from_le_bytes([bytes[0x3C], bytes[0x3D], bytes[0x3E], bytes[0x3F]]) as usize;
-    if lfanew.checked_add(4).is_none_or(|e| e > bytes.len()) || &bytes[lfanew..lfanew + 4] != b"PE\0\0" {
+    if !has_pe_signature(bytes) {
         return Err(ImageFileError::NotPe);
     }
     parse_with(bytes, Mode::Section).map_err(ImageFileError::Bad)
@@ -591,7 +593,7 @@ pub struct SectionImage {
     pub relocs_stripped: bool,
     pub machine: u16,
     /// `SECTION_IMAGE_INFORMATION` (x64), as `NtQuerySection` gives it.
-    pub info: [u8; nt_types::section::image_information::SIZE],
+    pub info: SectionImageInformation,
 }
 
 /// Validate an image file ([`parse_image_file`]) and give its section
@@ -620,25 +622,11 @@ fn drop_execute(p: u32) -> u32 {
 }
 
 /// `SECTION_IMAGE_INFORMATION` from the headers (D445).
-fn image_information(image: &Image, bytes: &[u8]) -> [u8; nt_types::section::image_information::SIZE] {
-    use nt_types::section::image_information as ii;
-    let mut out = [0u8; ii::SIZE];
-    let mut put = |off: usize, v: &[u8]| out[off..off + v.len()].copy_from_slice(v);
-    put(ii::TRANSFER_ADDRESS, &image.preferred_base.wrapping_add(image.entry_rva as u64).to_le_bytes());
-    put(ii::MAXIMUM_STACK_SIZE, &image.stack_reserve.to_le_bytes());
-    put(ii::COMMITTED_STACK_SIZE, &image.stack_commit.to_le_bytes());
-    put(ii::SUBSYSTEM_TYPE, &(image.subsystem as u32).to_le_bytes());
-    put(ii::SUBSYSTEM_VERSION, &image.subsystem_version.1.to_le_bytes());
-    put(ii::SUBSYSTEM_VERSION + 2, &image.subsystem_version.0.to_le_bytes());
-    put(ii::OPERATING_SYSTEM_VERSION, &image.os_version.0.to_le_bytes());
-    put(ii::OPERATING_SYSTEM_VERSION + 2, &image.os_version.1.to_le_bytes());
-    put(ii::IMAGE_CHARACTERISTICS, &image.characteristics.to_le_bytes());
-    put(ii::DLL_CHARACTERISTICS, &image.dll_characteristics.to_le_bytes());
-    put(ii::MACHINE, &image.machine.to_le_bytes());
+fn image_information(image: &Image, bytes: &[u8]) -> SectionImageInformation {
+    use nt_types::section::image_flags as ii;
     const SCN_CNT_CODE: u32 = 0x20;
     let code = image.size_of_code != 0
         || image.sections.iter().any(|s| s.prot.execute || s.characteristics & SCN_CNT_CODE != 0);
-    put(ii::IMAGE_CONTAINS_CODE, &[code as u8]);
     let mut flags = 0u8;
     if let Some(clr) = clr_flags(bytes, image) {
         const COMIMAGE_FLAGS_ILONLY: u32 = 0x1;
@@ -653,11 +641,25 @@ fn image_information(image: &Image, bytes: &[u8]) -> [u8; nt_types::section::ima
     if image.mapped_flat() {
         flags |= ii::IMAGE_MAPPED_FLAT;
     }
-    put(ii::IMAGE_FLAGS, &[flags]);
-    put(ii::LOADER_FLAGS, &image.loader_flags.to_le_bytes());
-    put(ii::IMAGE_FILE_SIZE, &(bytes.len().min(u32::MAX as usize) as u32).to_le_bytes());
-    put(ii::CHECKSUM, &image.checksum.to_le_bytes());
-    out
+    SectionImageInformation {
+        transfer_address: image.preferred_base.wrapping_add(image.entry_rva as u64),
+        maximum_stack_size: image.stack_reserve,
+        committed_stack_size: image.stack_commit,
+        sub_system_type: image.subsystem as u32,
+        sub_system_minor_version: image.subsystem_version.1,
+        sub_system_major_version: image.subsystem_version.0,
+        major_operating_system_version: image.os_version.0,
+        minor_operating_system_version: image.os_version.1,
+        image_characteristics: image.characteristics,
+        dll_characteristics: image.dll_characteristics,
+        machine: image.machine,
+        image_contains_code: code as u8,
+        image_flags: flags,
+        loader_flags: image.loader_flags,
+        image_file_size: bytes.len().min(u32::MAX as usize) as u32,
+        check_sum: image.checksum,
+        ..Default::default()
+    }
 }
 
 /// The `Flags` of the image's CLR (COR20) header, read from the file, if it

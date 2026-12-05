@@ -13,7 +13,9 @@
 
 use std::sync::Arc;
 
+use guest_mem::to_bytes;
 use nt_abi::{NtReply, ObjectAttributes, Output, RemoveOutputs};
+use nt_types::abi::{FileIoCompletionInformation, IoCompletionBasicInformation, IoStatusBlock, Plain};
 use nt_types::file::OBJ_CASE_INSENSITIVE;
 use nt_types::sync::{OBJ_OPENIF, io_completion as ioc};
 use nt_types::{Handle, NtStatus};
@@ -130,7 +132,7 @@ pub(crate) fn query(
     if class != ioc::BASIC_INFORMATION {
         return Err(NtStatus::INVALID_INFO_CLASS);
     }
-    if length as usize != ioc::BASIC_INFORMATION_SIZE {
+    if length as usize != IoCompletionBasicInformation::SIZE {
         return Err(NtStatus::INFO_LENGTH_MISMATCH);
     }
     if buffer == 0 {
@@ -142,9 +144,9 @@ pub(crate) fn query(
     let p = port_of(b, port, ioc::QUERY_STATE)?;
     let depth = b.engine.port_depth(&p.obj).map_err(|_| NtStatus::INVALID_HANDLE)?;
     let depth = i32::try_from(depth).unwrap_or(i32::MAX);
-    let mut outputs = vec![Output::new(buffer, depth.to_le_bytes().to_vec())];
+    let mut outputs = vec![Output::new(buffer, to_bytes(&IoCompletionBasicInformation { depth }))];
     if let Some(rl) = return_length {
-        outputs.push(Output::u32(rl, ioc::BASIC_INFORMATION_SIZE as u32));
+        outputs.push(Output::u32(rl, IoCompletionBasicInformation::SIZE as u32));
     }
     Ok(NtReply::Out { status: NtStatus::SUCCESS, outputs })
 }
@@ -223,12 +225,14 @@ impl RemoveOp {
                 }
             }
             RemoveOutputs::Many { entries, removed } => {
-                let mut data = Vec::with_capacity(packets.len() * ioc::entry::SIZE);
+                let mut data = Vec::with_capacity(packets.len() * FileIoCompletionInformation::SIZE);
                 for p in packets {
-                    data.extend(p.key.to_le_bytes());
-                    data.extend(p.context.to_le_bytes());
-                    data.extend(u64::from(p.status).to_le_bytes());
-                    data.extend(p.information.to_le_bytes());
+                    data.extend(to_bytes(&FileIoCompletionInformation {
+                        key_context: p.key,
+                        apc_context: p.context,
+                        // The status zero-extended, as `Output::io_status`.
+                        io_status_block: IoStatusBlock { status: u64::from(p.status), information: p.information },
+                    }));
                 }
                 NtReply::Out {
                     status: NtStatus::SUCCESS,

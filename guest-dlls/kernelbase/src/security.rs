@@ -85,10 +85,11 @@ pub extern "system" fn QueryFullProcessImageNameW(process: u64, flags: u32, out:
     if units + 1 > ptr::read_u32(size) {
         return fail(INSUFFICIENT_BUFFER);
     }
-    for i in 0..u64::from(units) {
-        ptr::write_u16(out + 2 * i, ptr::read_u16(text + 2 * i));
+    let (text, dst) = (GuestPtr::<u16>::new(text), GuestPtr::<u16>::new(out));
+    for i in 0..units as usize {
+        dst.add(i).write(text.add(i).read());
     }
-    ptr::write_u16(out + 2 * u64::from(units), 0);
+    dst.add(units as usize).write(0);
     ptr::write_u32(size, units);
     1
 }

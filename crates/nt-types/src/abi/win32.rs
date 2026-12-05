@@ -19,8 +19,6 @@
 //! fills the struct with zeros first), so naming it changes no byte.
 
 use super::TimeFields;
-use crate::layout::teb;
-use crate::sync::thread::basic_information as tbi;
 
 crate::abi_struct! {
     #[layout(size = 16, no_padding, plain)]
@@ -37,6 +35,15 @@ crate::abi_struct! {
 }
 
 impl Guid {
+    /// The 16 bytes of the GUID in memory: Data1, Data2 and Data3
+    /// little-endian, then Data4 ([`Plain`](crate::abi::Plain)'s bytes, as
+    /// a `const fn`). The one GUID byte codec (D688 rule 5, the step 7
+    /// audit's §G unit 25): com, manifest, shell and platform use it.
+    pub const fn to_bytes(self) -> [u8; 16] {
+        let (a, b, c, d) = (self.data1.to_le_bytes(), self.data2.to_le_bytes(), self.data3.to_le_bytes(), self.data4);
+        [a[0], a[1], a[2], a[3], b[0], b[1], c[0], c[1], d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7]]
+    }
+
     /// The GUID whose 16 bytes in memory are `b` (the `com` crate's form):
     /// Data1, Data2 and Data3 little-endian, then Data4.
     pub const fn from_bytes(b: [u8; 16]) -> Guid {
@@ -442,11 +449,14 @@ crate::abi_struct! {
 
 crate::abi_struct! {
     #[layout(size = 48, no_padding, plain)]
-    /// `THREAD_BASIC_INFORMATION` (phnt `ntpsapi.h`). Today:
-    /// [`crate::sync::thread::basic_information`] (asserted below), which
-    /// nt-layer `threads.rs` writes into a zeroed 48-byte buffer and
-    /// kernelbase `thread.rs` reads; msvcp140 `_Thrd_join` reads it as
-    /// `[u64; 6]`.
+    /// `THREAD_BASIC_INFORMATION` (phnt `ntpsapi.h`). It replaced
+    /// `sync::thread::basic_information` (`EXIT_STATUS` 0,
+    /// `TEB_BASE_ADDRESS` 8, `CLIENT_ID` 16, `AFFINITY_MASK` 32, `PRIORITY`
+    /// 40, `BASE_PRIORITY` 44, size 48), asserted against it until part 2's
+    /// §H unit 8 moved its last users. Written whole by nt-layer
+    /// `threads.rs` `query` and `process.rs` `query_thread`; read by
+    /// kernelbase `thread.rs` `basic`, ntdll `except.rs` `is_current_thread`
+    /// and msvcp140 `_Thrd_join`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ThreadBasicInformation {
@@ -512,6 +522,25 @@ crate::abi_struct! {
         pub avail_page_file: u64 = 32,
         pub total_virtual: u64 = 40,
         pub avail_virtual: u64 = 48,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 12, no_padding, plain)]
+    /// `SYSTEM_POWER_STATUS` (`winbase.h`): four bytes, then the two
+    /// times. Before: nt-layer `power.rs` `Status::bytes` (the bytes at 0
+    /// to 3, the times at 4 and 8), which the runtime copies into
+    /// kernelbase's buffer, and kernelbase `power.rs`
+    /// `GetSystemPowerStatus`, which copied its 12 bytes to the program.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SystemPowerStatus {
+        pub ac_line_status: u8 = 0,
+        pub battery_flag: u8 = 1,
+        pub battery_life_percent: u8 = 2,
+        pub system_status_flag: u8 = 3,
+        pub battery_life_time: u32 = 4,
+        pub battery_full_life_time: u32 = 8,
     }
 }
 
@@ -626,6 +655,44 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 64, no_padding, plain)]
+    /// `SYSTEM_BASIC_INFORMATION` (phnt `ntexapi.h`), the answer to
+    /// `NtQuerySystemInformation(SystemBasicInformation)`. It replaces
+    /// `layout::system_basic_information` (`TIMER_RESOLUTION` 4,
+    /// `PAGE_SIZE` 8, `NUMBER_OF_PHYSICAL_PAGES` 12,
+    /// `LOWEST_PHYSICAL_PAGE_NUMBER` 16, `HIGHEST_PHYSICAL_PAGE_NUMBER` 20,
+    /// `ALLOCATION_GRANULARITY` 24, `MINIMUM_USER_MODE_ADDRESS` 32,
+    /// `MAXIMUM_USER_MODE_ADDRESS` 40, `ACTIVE_PROCESSORS_AFFINITY_MASK` 48,
+    /// `NUMBER_OF_PROCESSORS` 56, size 64); this struct was asserted
+    /// against it before it went. Written whole by nt-layer `info.rs`
+    /// `query_system` (the holes zero); read by kernelbase `memory.rs`
+    /// `memory` and `version.rs` `GetSystemInfo` and
+    /// `GetActiveProcessorCount` (from a 64-byte local).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SystemBasicInformation {
+        /// `ULONG Reserved`.
+        pub reserved: u32 = 0,
+        /// `ULONG TimerResolution`, in 100 ns units.
+        pub timer_resolution: u32 = 4,
+        pub page_size: u32 = 8,
+        pub number_of_physical_pages: u32 = 12,
+        pub lowest_physical_page_number: u32 = 16,
+        pub highest_physical_page_number: u32 = 20,
+        pub allocation_granularity: u32 = 24,
+        /// The hole before `MinimumUserModeAddress`; zero.
+        pub _pad0: u32 = 28,
+        pub minimum_user_mode_address: u64 = 32,
+        pub maximum_user_mode_address: u64 = 40,
+        pub active_processors_affinity_mask: u64 = 48,
+        /// `CCHAR NumberOfProcessors`.
+        pub number_of_processors: u8 = 56,
+        /// The tail padding; zero.
+        pub _pad1: [u8; 7] = 57,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 16, no_padding, plain)]
     /// `SYSTEMTIME` (`minwinbase.h`): eight `WORD`s, the day of the week
     /// third. Today: kernelbase `time.rs` `read_systemtime` and
@@ -682,9 +749,9 @@ crate::abi_struct! {
     /// `TIME_ZONE_INFORMATION` (`timezoneapi.h`). Today: kernelbase
     /// `time.rs` `fill_tz` (172 bytes zeroed, the names at 4 and 88) and
     /// `bias` (`Bias` at 0, `StandardBias` at 84); crt `calendar.rs`
-    /// `zone_from_tzi` reads the same offsets from bytes (`TZI_LEN` 172,
-    /// `TZI_NAMES` 4 and 88, the biases at 0, 84 and 168, `DaylightDate`
-    /// at 152).
+    /// `zone_from_tzi`, for ucrtbase's and msvcrt's `_tzset` (before: from
+    /// bytes, `TZI_LEN` 172, `TZI_NAMES` 4 and 88, the biases at 0, 84 and
+    /// 168, `DaylightDate` at 152).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TimeZoneInformation {
@@ -777,20 +844,36 @@ crate::abi_struct! {
     }
 }
 
-// The layouts minwine already names in `nt_types`.
+crate::abi_struct! {
+    #[layout(size = 80, no_padding)]
+    /// `FILEMUIINFO` (`winnls.h`): the fixed part, then `abBuffer`, where
+    /// the variable data starts (the program's buffer goes on past 80).
+    /// Today: rtl `mui.rs`'s former `INFO_SIZE` 80, `INFO_BUFFER` 72 and
+    /// `info` offsets (`dwFileType` 8 to `dwTypeNameMUIOffset` 68).
+    /// `GetFileMUIInfo` writes only the fields its flags ask for, each on
+    /// its own (D688 rule 10's partial writes): never written whole.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FileMuiInfo {
+        pub size: u32 = 0,
+        pub version: u32 = 4,
+        pub file_type: u32 = 8,
+        pub checksum: [u8; 16] = 12,
+        pub service_checksum: [u8; 16] = 28,
+        pub language_name_offset: u32 = 44,
+        pub type_id_main_size: u32 = 48,
+        pub type_id_main_offset: u32 = 52,
+        pub type_name_main_offset: u32 = 56,
+        pub type_id_mui_size: u32 = 60,
+        pub type_id_mui_offset: u32 = 64,
+        pub type_name_mui_offset: u32 = 68,
+        /// `abBuffer[8]`.
+        pub buffer: [u8; 8] = 72,
+    }
+}
+
 const _: () = {
-    use core::mem::{offset_of, size_of};
-
-    assert!(size_of::<ThreadBasicInformation>() == tbi::SIZE);
-    assert!(offset_of!(ThreadBasicInformation, exit_status) == tbi::EXIT_STATUS);
-    assert!(offset_of!(ThreadBasicInformation, teb_base_address) == tbi::TEB_BASE_ADDRESS);
-    assert!(offset_of!(ThreadBasicInformation, client_id) == tbi::CLIENT_ID);
-    assert!(offset_of!(ThreadBasicInformation, affinity_mask) == tbi::AFFINITY_MASK);
-    assert!(offset_of!(ThreadBasicInformation, priority) == tbi::PRIORITY);
-    assert!(offset_of!(ThreadBasicInformation, base_priority) == tbi::BASE_PRIORITY);
-
-    // `TEB.ClientId`.
-    assert!(offset_of!(ClientId, unique_thread) == teb::CLIENT_ID_THREAD - teb::CLIENT_ID_PROCESS);
+    use core::mem::size_of;
 
     // `COPYFILE2_MESSAGE.Info`: every arm fits, `ChunkFinished` exactly.
     assert!(size_of::<Copyfile2ChunkFinished>() == size_of::<[u64; 9]>());
@@ -803,6 +886,19 @@ const _: () = {
 mod tests {
     use super::*;
     use crate::abi::Plain;
+
+    #[test]
+    fn a_guid_has_one_byte_form() {
+        // Every field distinct, so a field out of place shows.
+        let g = Guid { data1: 0x1122_3344, data2: 0x5566, data3: 0x7788, data4: [0x99, 0xAA, 0xBB, 0xCC, 1, 2, 3, 4] };
+        let b = g.to_bytes();
+        assert_eq!(b, [0x44, 0x33, 0x22, 0x11, 0x66, 0x55, 0x88, 0x77, 0x99, 0xAA, 0xBB, 0xCC, 1, 2, 3, 4]);
+        let mut p = [0u8; 16];
+        g.write_to(&mut p);
+        assert_eq!(p, b, "the same bytes as Plain");
+        assert_eq!(Guid::from_bytes(b), g);
+        assert_eq!(Guid::read_from(&b), Some(g));
+    }
 
     #[test]
     fn startup_info_puts_the_runtime_data_where_ucrtbase_reads_it() {

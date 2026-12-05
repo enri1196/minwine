@@ -135,7 +135,7 @@ program asserts. `docs/m9-evidence/task04-windows/` is the first one.
 | R2 | io_uring: setup, `IORING_OP_READ`, `WRITE`, `POLL_ADD`, `TIMEOUT`, `ASYNC_CANCEL` | setup plus `IORING_REGISTER_PROBE` | Task 02, 10 |
 | R3 | `kernel.io_uring_disabled` is 0 for the user, and no seccomp rule blocks the calls | probe result and sysctl readback | Task 02 |
 | R4 | pidfd: `pidfd_open`, `clone3` with `CLONE_PIDFD`, `waitid(P_PIDFD)` | probe a child | Task 02, 14 |
-| R5 | io_uring absolute timeouts (`IORING_OP_TIMEOUT`) on `CLOCK_MONOTONIC` and `CLOCK_REALTIME`; no privileged wake alarm (timerfd until D697) | arm one on each clock, wait for `-ETIME` | Task 02, 08 |
+| R5 | io_uring absolute timeouts (`IORING_OP_TIMEOUT`) on `CLOCK_MONOTONIC` and `CLOCK_REALTIME`; no privileged wake alarm (timerfd until D716) | arm one on each clock, wait for `-ETIME` | Task 02, 08 |
 | R6 | eventfd (`EFD_CLOEXEC`) | create, signal, read | Task 02 |
 | R7 | inotify: init and watch | watch a temporary directory | Task 02, 16 |
 | R8 | memfd with `MFD_ALLOW_SEALING` and `F_ADD_SEALS` (bootstrap metadata) | create and seal | Task 02, 13 |
@@ -161,7 +161,7 @@ Each R row now has a probe, a check id in `minwine doctor` (`crates/platform/src
 | R2 | `uring::setup`, `uring::opcodes` | `io_uring.setup`, `io_uring.op.*` | `IORING_REGISTER_PROBE` for all five opcodes |
 | R3 | `uring::disabled_sysctl` plus setup result | `io_uring.setup` detail | sysctl readback; a seccomp denial surfaces as `denied`, not `available` |
 | R4 | `process::pidfd_open`, `process::clone3_present`, `process::clone3_pidfd_child` | `pidfd.open`, `clone3.abi`, `pidfd.clone3_child` | a child started by `clone3(CLONE_PIDFD)` exits 0 and `waitid(P_PIDFD)` reports it |
-| R5 | `uring::timeout_probe` | `io_uring.timeout` | an absolute timeout 1 ms ahead on each clock completes with `-ETIME` within 1 s; no wake alarm (D697) |
+| R5 | `uring::timeout_probe` | `io_uring.timeout` | an absolute timeout 1 ms ahead on each clock completes with `-ETIME` within 1 s; no wake alarm (D716) |
 | R6 | `notify::eventfd_probe` | `eventfd.create` | write 1, read 1 |
 | R7 | `notify::inotify_probe` | `inotify.create` | `MOVED_TO` event for a rename in a private temporary directory, then removed |
 | R8 | `fd::memfd_sealable` | `memfd.seal` | `F_ADD_SEALS(SHRINK)` then `F_GET_SEALS` |

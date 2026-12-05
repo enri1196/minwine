@@ -8,10 +8,12 @@
 use crate::imports::HeapBlock;
 use crate::ptr::{GuestPtr, GuestSlice};
 use crate::rect::Rc;
-use crate::{Record, call, call_e, notify, proc, ptr};
+use crate::{call, call_e, notify, proc, ptr};
 use guest_common::field;
 use nt_types::abi::{MinMaxInfo, Msg, NcCalcSizeParams, Rect, Size, WindowPlacement, WindowPos};
-use nt_types::window::{self as op, dpi as sel, pos, private, show};
+use nt_types::window::{
+    self as op, DpiChange, FrameSides, MonitorEntry, MoveSize, ShowPlan, ShowStep, dpi as sel, pos, private, show,
+};
 
 const WM_MOVE: u32 = 0x03;
 const WM_SIZE: u32 = 0x05;
@@ -128,7 +130,7 @@ pub extern "system" fn GetSystemMetricsForDpi(index: i32, dpi: u32) -> i32 {
 /// The frame's thickness from the host, then the RECT grown here (a NULL
 /// RECT faults, run r2).
 fn adjust(rect: u64, style: u32, menu: u32, ex: u32, dpi: u32, for_dpi: bool) -> u32 {
-    let mut f: Record = [0; 8];
+    let mut f = FrameSides::default();
     let (_, e) = call_e(
         op::ADJUST,
         &[
@@ -144,9 +146,8 @@ fn adjust(rect: u64, style: u32, menu: u32, ex: u32, dpi: u32, for_dpi: bool) ->
         ptr::set_last_error(e);
         return 0;
     }
-    let side = |i: usize| f[i] as i32;
     let r = Rc::read(rect);
-    Rc { l: r.l - side(0), t: r.t - side(1), r: r.r + side(2), b: r.b + side(3) }.write(rect);
+    Rc { l: r.l - f.left as i32, t: r.t - f.top as i32, r: r.r + f.right as i32, b: r.b + f.bottom as i32 }.write(rect);
     1
 }
 
@@ -204,16 +205,16 @@ pub extern "system" fn SystemParametersInfoForDpi(action: u32, uiparam: u32, pv:
 /// with 0xC000041D, run r1): `Guard::Fatal`.
 #[unsafe(no_mangle)]
 pub extern "system" fn EnumDisplayMonitors(hdc: u64, clip: u64, f: u64, data: u64) -> u32 {
-    let mut list = [0u64; 3 * 16];
-    let (n, e) = call_e(op::MONITORS, &[ptr::addr_of(&mut list), 16, clip]);
+    let mut list = [MonitorEntry::default(); 16];
+    let (n, e) = call_e(op::MONITORS, &[ptr::addr_of(&mut list), list.len() as u64, clip]);
     if e != 0 {
         ptr::set_last_error(e);
         return 0;
     }
-    for i in 0..(n as usize).min(16) {
-        let mut rect = [list[3 * i + 1], list[3 * i + 2]];
-        let h = list[3 * i];
-        if proc::call4(proc::Guard::Fatal, f, h, hdc, ptr::addr_of(&mut rect), data) == 0 {
+    for entry in &list[..(n as usize).min(list.len())] {
+        // The procedure gets its own copy of the RECT.
+        let mut rect = entry.rect;
+        if proc::call4(proc::Guard::Fatal, f, entry.monitor, hdc, ptr::addr_of(&mut rect), data) == 0 {
             return 0;
         }
     }
@@ -516,20 +517,20 @@ pub extern "system" fn MoveWindow(hwnd: u64, x: i32, y: i32, cx: i32, cy: i32, r
 
 /// DefWindowProc's WM_WINDOWPOSCHANGED: WM_MOVE and WM_SIZE as due.
 pub(crate) fn default_poschanged(hwnd: u64, wp: u64) {
-    let mut r: Record = [0; 8];
+    let mut r = MoveSize::default();
     let (bits, e) = call_e(op::POS_DEFAULT, &[hwnd, wp, ptr::addr_of(&mut r)]);
     if e != 0 {
         return;
     }
     let size_first = bits & 512 != 0;
     if size_first && bits & pos::SIZE != 0 {
-        crate::SendMessageW(hwnd, WM_SIZE, r[2], r[3]);
+        crate::SendMessageW(hwnd, WM_SIZE, r.size_wparam, r.size_lparam);
     }
     if bits & pos::MOVE != 0 {
-        crate::SendMessageW(hwnd, WM_MOVE, 0, r[1]);
+        crate::SendMessageW(hwnd, WM_MOVE, 0, r.move_lparam);
     }
     if !size_first && bits & pos::SIZE != 0 {
-        crate::SendMessageW(hwnd, WM_SIZE, r[2], r[3]);
+        crate::SendMessageW(hwnd, WM_SIZE, r.size_wparam, r.size_lparam);
     }
 }
 
@@ -545,28 +546,28 @@ pub(crate) fn default_nccalc(hwnd: u64, rect: u64) {
 /// ShowWindow: the host's plan, then WM_GETMINMAXINFO, WM_QUERYOPEN,
 /// WM_SHOWWINDOW and the SetWindowPos it calls for (run r2, sw-*).
 pub(crate) fn show_window(hwnd: u64, cmd: u32, source: u64) -> u32 {
-    let mut r: Record = [0; 8];
+    let mut r = ShowPlan::default();
     let rec = ptr::addr_of(&mut r);
     let (old, e) = call_e(op::SHOW_PLAN, &[hwnd, u64::from(cmd), rec, source]);
     if e != 0 {
         ptr::set_last_error(e);
         return 0;
     }
-    let first = r[0];
+    let first = r.step.bits;
     let mut mm = MinMaxInfo::default();
     if first & show::MINMAX != 0 {
         let at = ptr::addr_of(&mut mm);
         call(op::POS_MINMAX, &[hwnd, at]);
         notify(hwnd, WM_GETMINMAXINFO, 0, at);
-        r = [0; 8];
-        r[6] = at;
+        r = ShowPlan { step: ShowStep::default(), minmax: at };
         let (_, e) = call_e(op::SHOW_PLAN, &[hwnd, u64::from(cmd), rec, source]);
         if e != 0 {
             ptr::set_last_error(e);
             return 0;
         }
     }
-    let bits = r[0] | (first & show::QUERYOPEN);
+    let s = r.step;
+    let bits = s.bits | (first & show::QUERYOPEN);
     if bits & show::QUERYOPEN != 0 && notify(hwnd, WM_QUERYOPEN, 0, 0) == Some(0) {
         return old as u32;
     }
@@ -585,7 +586,7 @@ pub(crate) fn show_window(hwnd: u64, cmd: u32, source: u64) -> u32 {
     }
     if bits & show::SETPOS != 0 {
         let src = source | pos::FROM_SHOW;
-        set_window_pos(hwnd, 0, r[1] as i32, r[2] as i32, r[3] as i32, r[4] as i32, r[5] as u32, src);
+        set_window_pos(hwnd, 0, s.x as i32, s.y as i32, s.cx as i32, s.cy as i32, s.flags as u32, src);
     }
     // Restored from minimized: the owned windows it hid show again
     // (SW_PARENTOPENING), then the focus and WM_ACTIVATE (run r3
@@ -870,13 +871,13 @@ pub(crate) fn serve_private(hwnd: u64, message: u32, wp: u64, lp: u64) -> u64 {
         private::DPI_CHANGED => {
             let mut rect = Rect::default();
             let at = GuestPtr::of(&mut rect);
-            let mut r: Record = [0; 8];
+            let mut r = DpiChange::default();
             let (ok, _) = call_e(op::DPI_CHANGE, &[hwnd, at.addr(), ptr::addr_of(&mut r)]);
             if ok == 0 {
                 return 0;
             }
-            let d = r[1];
-            if r[2] != 0 {
+            let d = r.dpi;
+            if r.per_monitor_v2 != 0 {
                 // Per monitor v2: the program may choose the new size.
                 let now = at.read();
                 let (l, t) = (now.left, now.top);

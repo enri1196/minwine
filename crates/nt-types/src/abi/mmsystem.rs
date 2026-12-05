@@ -1,0 +1,202 @@
+//! The multimedia structures of `mmsystem.h` (D688 rules 5 and 6; the step
+//! 7 audit's part 2 §J unit 9): `WAVEHDR` and `MIDIHDR` and
+//! `WAVEOUTCAPSW`/`WAVEOUTCAPSA` (`mmeapi.h`), `MMTIME` (`mmsyscom.h`) and
+//! `TIMECAPS` (`timeapi.h`), on x64, which winmm's answers build
+//! (`crates/winmm`) and our winmm.dll reads and writes in the program's
+//! memory. `mmsystem.h` includes them under `#pragma pack(1)`, so they are
+//! packed: a plain `#[repr(C)]` would put `MIDIHDR` at 120 bytes, its
+//! `lpNext` at 32 instead of 28. The others have no hole either way.
+//! Fields are copied out by value, never borrowed.
+//!
+//! Each size and offset is a literal from the SDK header (checked with
+//! `offsetof` against mingw-w64's), cross-checked against the constants and
+//! offsets `crates/winmm` used before (named at each struct). None has a
+//! hole.
+
+crate::abi_struct! {
+    #[layout(size = 48, no_padding, plain)]
+    /// `WAVEHDR` (`mmeapi.h`, packed 1). Before: `crates/winmm` `wave.rs`'s
+    /// `HDR_DATA` 0, `HDR_LENGTH` 8, `HDR_FLAGS` 24, `HDR_LOOPS` 28 and
+    /// `HDR_RESERVED` 40, `mme.rs`'s `HDR_FLAGS_OFFSET` 24 and
+    /// `WAVEHDR_SIZE` 48.
+    #[repr(C, packed)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct WaveHdr {
+        /// `lpData`.
+        pub data: u64 = 0,
+        /// `dwBufferLength`.
+        pub buffer_length: u32 = 8,
+        /// `dwBytesRecorded`.
+        pub bytes_recorded: u32 = 12,
+        /// `dwUser`, the program's.
+        pub user: u64 = 16,
+        /// `dwFlags` (`WHDR_*`).
+        pub flags: u32 = 24,
+        /// `dwLoops`.
+        pub loops: u32 = 28,
+        /// `lpNext`, reserved: winmm leaves it as the program wrote it.
+        pub next: u64 = 32,
+        /// `reserved`: winmm's queue link while the header is queued (D514
+        /// item 1).
+        pub reserved: u64 = 40,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 112, no_padding, plain)]
+    /// `MIDIHDR` (`mmeapi.h`, packed 1: `lpNext` at 28, not 32). Before:
+    /// `crates/winmm` `mme.rs`'s `MIDIHDR_SIZE` 112 (Windows accepted 112,
+    /// r1 `midi-handle-*-long 64`) and `HDR_FLAGS_OFFSET` 24.
+    #[repr(C, packed)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MidiHdr {
+        /// `lpData`.
+        pub data: u64 = 0,
+        /// `dwBufferLength`.
+        pub buffer_length: u32 = 8,
+        /// `dwBytesRecorded`.
+        pub bytes_recorded: u32 = 12,
+        /// `dwUser`.
+        pub user: u64 = 16,
+        /// `dwFlags` (`MHDR_*`), at 24 as `WAVEHDR`'s.
+        pub flags: u32 = 24,
+        /// `lpNext`.
+        pub next: u64 = 28,
+        /// `reserved`.
+        pub reserved: u64 = 36,
+        /// `dwOffset`.
+        pub offset: u32 = 44,
+        /// `dwReserved[8]`.
+        pub reserved_tail: [u64; 8] = 48,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 12, no_padding, plain)]
+    /// `MMTIME` (`mmsyscom.h`, packed 1): `wType`, then the 8-byte union.
+    /// Before: `crates/winmm` `time.rs`'s and `wave.rs`'s `MMTIME_SIZE` 12,
+    /// and our winmm.dll's writes at `mmt` and `mmt + 4`
+    /// (`timeGetSystemTime`, `waveOutGetPosition`).
+    #[repr(C, packed)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MmTime {
+        /// `wType` (`TIME_*`).
+        pub kind: u32 = 0,
+        /// The union's first `DWORD`: `u.ms`, `u.sample`, `u.cb`,
+        /// `u.ticks` and `u.midi.songptrpos`.
+        pub value: u32 = 4,
+        /// The union's last 4 bytes, which only `u.smpte` reaches (`fps`,
+        /// `dummy`, `pad`); winmm never writes them.
+        pub smpte_tail: [u8; 4] = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// `TIMECAPS` (`timeapi.h`, packed 1 within `mmsystem.h`). Before:
+    /// `crates/winmm` `time.rs`'s `TIMECAPS_SIZE` 8, and our winmm.dll's
+    /// writes at `caps` and `caps + 4` (`timeGetDevCaps`).
+    #[repr(C, packed)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TimeCaps {
+        /// `wPeriodMin`.
+        pub period_min: u32 = 0,
+        /// `wPeriodMax`.
+        pub period_max: u32 = 4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 84, no_padding, plain)]
+    /// `WAVEOUTCAPSW` (`mmeapi.h`, packed 1). Before: `crates/winmm`
+    /// `wave.rs`'s `WAVEOUTCAPSW_SIZE` 84 and `caps`' puts (`wPid` 2,
+    /// `vDriverVersion` 4, the name at 8, then 72, 76 and 80).
+    #[repr(C, packed)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct WaveOutCapsW {
+        /// `wMid`.
+        pub mid: u16 = 0,
+        /// `wPid`.
+        pub pid: u16 = 2,
+        /// `vDriverVersion`.
+        pub driver_version: u32 = 4,
+        /// `szPname`: 31 characters and the NUL.
+        pub name: [u16; 32] = 8,
+        /// `dwFormats` (`WAVE_FORMAT_*` bits).
+        pub formats: u32 = 72,
+        /// `wChannels`.
+        pub channels: u16 = 76,
+        /// `wReserved1`.
+        pub reserved1: u16 = 78,
+        /// `dwSupport` (`WAVECAPS_*`).
+        pub support: u32 = 80,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 52, no_padding, plain)]
+    /// `WAVEOUTCAPSA` (`mmeapi.h`, packed 1): [`WaveOutCapsW`] with a
+    /// 32-byte name. Before: `crates/winmm` `wave.rs`'s
+    /// `WAVEOUTCAPSA_SIZE` 52 and `caps`' puts (the name at 8, then 40, 44
+    /// and 48).
+    #[repr(C, packed)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct WaveOutCapsA {
+        /// `wMid`.
+        pub mid: u16 = 0,
+        /// `wPid`.
+        pub pid: u16 = 2,
+        /// `vDriverVersion`.
+        pub driver_version: u32 = 4,
+        /// `szPname`: 31 characters and the NUL.
+        pub name: [u8; 32] = 8,
+        /// `dwFormats`.
+        pub formats: u32 = 40,
+        /// `wChannels`.
+        pub channels: u16 = 44,
+        /// `wReserved1`.
+        pub reserved1: u16 = 46,
+        /// `dwSupport`.
+        pub support: u32 = 48,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::abi::Plain;
+
+    #[test]
+    fn a_wave_header_has_mmeapis_bytes() {
+        let h = WaveHdr {
+            data: 0x1122_3344_5566_7788,
+            buffer_length: 0x100,
+            bytes_recorded: 0x200,
+            user: 0x99AA,
+            flags: 0x13,
+            loops: 7,
+            next: 0xBBCC,
+            reserved: 0xDDEE,
+        };
+        let mut b = [0u8; 48];
+        h.write_to(&mut b);
+        assert_eq!(&b[0..8], &0x1122_3344_5566_7788u64.to_le_bytes());
+        assert_eq!(&b[8..12], &[0, 1, 0, 0]);
+        assert_eq!(&b[24..28], &[0x13, 0, 0, 0]);
+        assert_eq!(&b[28..32], &[7, 0, 0, 0]);
+        assert_eq!(&b[32..34], &[0xCC, 0xBB]);
+        assert_eq!(&b[40..42], &[0xEE, 0xDD]);
+        assert_eq!(WaveHdr::read_from(&b), Some(h));
+    }
+
+    #[test]
+    fn a_midi_header_is_packed() {
+        let h = MidiHdr { flags: 2, next: 0x55, reserved: 0x66, offset: 9, ..Default::default() };
+        let mut b = [0u8; 112];
+        h.write_to(&mut b);
+        assert_eq!(&b[24..28], &[2, 0, 0, 0]);
+        assert_eq!(b[28], 0x55, "lpNext right after dwFlags");
+        assert_eq!(b[36], 0x66);
+        assert_eq!(b[44], 9);
+    }
+}

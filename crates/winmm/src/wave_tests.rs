@@ -650,6 +650,46 @@ fn capabilities_records() {
     assert_eq!(&a[8..12], b"A??\0");
 }
 
+/// A capabilities record laid out by hand as `mmeapi.h` (packed 1) places
+/// it: `wMid` 0, `wPid` 2, `vDriverVersion` 4, `szPname` 8 (32 units of
+/// `unit` bytes), then `dwFormats`, `wChannels`, `wReserved1` and
+/// `dwSupport`.
+fn caps_by_hand(pid: u16, version: u32, name: &[u16], unit: usize, support: u32) -> Vec<u8> {
+    let mut b = vec![0u8; 8 + 32 * unit + 12];
+    b[0..2].copy_from_slice(&1u16.to_le_bytes());
+    b[2..4].copy_from_slice(&pid.to_le_bytes());
+    b[4..8].copy_from_slice(&version.to_le_bytes());
+    for (i, &c) in name.iter().enumerate() {
+        if unit == 2 {
+            b[8 + 2 * i..10 + 2 * i].copy_from_slice(&c.to_le_bytes());
+        } else {
+            b[8 + i] = c as u8;
+        }
+    }
+    let after = 8 + 32 * unit;
+    b[after..after + 4].copy_from_slice(&0xF_FFFFu32.to_le_bytes());
+    b[after + 4..after + 6].copy_from_slice(&2u16.to_le_bytes());
+    b[after + 8..after + 12].copy_from_slice(&support.to_le_bytes());
+    b
+}
+
+#[test]
+fn capabilities_records_are_whole() {
+    // Every byte of both forms, the zeros after the name and `wReserved1`
+    // included, for the mapper and a device (the step 7 audit's §J unit 9
+    // types them; r4 `caps-w-*`, `caps-a-* same-as-w`).
+    let mapper: Vec<u16> = MAPPER_NAME.encode_utf16().collect();
+    let long: Vec<u16> = "Speakers (VB-Audio Virtual Cable 16 Ch)".encode_utf16().collect();
+    for (wide, unit, size) in [(true, 2, 84), (false, 1, 52)] {
+        let (b, n) = caps(&[], true, wide);
+        assert_eq!(n, size);
+        assert_eq!(b[..n], caps_by_hand(2, 0x500, &mapper, unit, 0xE)[..], "mapper, wide {wide}");
+        let (b, n) = caps(&long, false, wide);
+        assert_eq!(n, size);
+        assert_eq!(b[..n], caps_by_hand(100, 0xA00, &long[..31], unit, 0x2E)[..], "device, wide {wide}");
+    }
+}
+
 #[test]
 fn messages() {
     // r4 `msg-*`.

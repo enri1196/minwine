@@ -1,4 +1,4 @@
-//! The timers on a real reactor and ring (D253, D697): small due times and
+//! The timers on a real reactor and ring (D253, D716): small due times and
 //! generous limits, so a slow host fails nothing; every check is "fired
 //! within 5 s" or "not fired after it was cancelled", never a latency. The
 //! arming rules are checked on the reactor's counters.

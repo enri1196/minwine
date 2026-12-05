@@ -1,4 +1,4 @@
-# D697. Waitable timers fire on the io_uring reactor with IORING_OP_TIMEOUT; the timer thread and timerfd go (amends D218, D253, D254, D257)
+# D716. Waitable timers fire on the io_uring reactor with IORING_OP_TIMEOUT; the timer thread and timerfd go (amends D218, D253, D254, D257)
 
 - **Status:** active
 - **Recorded:** 2026-12-05
@@ -134,7 +134,7 @@ deadlines changes.
 - A host thread per timer.
 
 **Evidence required before the PR merges.** Put it in
-`docs/m9-evidence/d697-timers-on-the-reactor/`:
+`docs/m9-evidence/d716-timers-on-the-reactor/`:
 - unit tests for the arming rules above;
 - the timer and io_uring conformance cases: `m9_timer`, `m9_timer_probe`,
   `m9_timerqueue`, `m9_winmm`, `m9_winmm_nodevice`, `m9_uring*` and

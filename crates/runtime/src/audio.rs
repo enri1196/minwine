@@ -37,11 +37,14 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
-use guest_mem::GuestMemory;
+use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr};
 use nt_layer::pending::{Executor, Readable};
 use nt_layer::sync::SyncBackend;
 use nt_types::NtStatus;
-use nt_types::window::audio as sel;
+use nt_types::abi::Plain;
+use nt_types::window::audio::{
+    self as sel, EndpointRecord, EndpointsHeader, NotificationRecord, OpenRecord, StatusRecord,
+};
 use platform::audio::format::{FormatError, FormatTag, WaveFormat};
 use platform::audio::stream::{
     DataError, Endpoint, OpenRequest, Opened, StreamBackend, StreamError, StreamId, StreamState, StreamStatus,
@@ -238,108 +241,87 @@ fn stream_id(v: u64) -> Result<StreamId, u64> {
     StreamId::from_raw(v).ok_or(fail(NtStatus::INVALID_HANDLE))
 }
 
-fn put32(b: &mut [u8], at: usize, v: u32) {
-    b[at..at + 4].copy_from_slice(&v.to_le_bytes());
+/// A platform GUID as the records hold it (Windows' layout).
+fn record_guid(g: &Guid) -> nt_types::abi::Guid {
+    nt_types::abi::Guid::from_bytes(g.to_bytes())
 }
 
-fn put64(b: &mut [u8], at: usize, v: u64) {
-    b[at..at + 8].copy_from_slice(&v.to_le_bytes());
+/// SDL's device format as the records hold it.
+fn record_format(f: &DeviceFormat) -> sel::DeviceFormat {
+    sel::DeviceFormat { sdl_format: f.sdl_format, channels: f.channels, rate: f.freq, buffer_frames: f.sample_frames }
 }
 
-fn put_format(b: &mut [u8], at: usize, f: &DeviceFormat) {
-    put32(b, at, f.sdl_format);
-    put32(b, at + 4, f.channels);
-    put32(b, at + 8, f.freq);
-    put32(b, at + 12, f.sample_frames);
-}
-
-/// One endpoint record ([`sel::ENDPOINT_SIZE`] bytes, D475 item 5).
-fn endpoint_record(e: &platform::audio::Endpoint) -> [u8; sel::ENDPOINT_SIZE] {
-    let mut b = [0u8; sel::ENDPOINT_SIZE];
-    b[..16].copy_from_slice(&e.guid.to_bytes());
-    put32(&mut b, 16, direction_code(e.direction));
-    put32(&mut b, 20, u32::from(e.state == State::Absent));
-    put32(&mut b, 24, u32::from(e.default));
+/// One endpoint record (D475 item 5, D709).
+fn endpoint_record(e: &platform::audio::Endpoint) -> EndpointRecord {
     let units: Vec<u16> = e.name.encode_utf16().collect();
-    put32(&mut b, 28, units.len() as u32);
-    put_format(&mut b, 32, &e.sdl_format);
+    let mut r = EndpointRecord {
+        guid: record_guid(&e.guid),
+        direction: direction_code(e.direction),
+        state: u32::from(e.state == State::Absent),
+        default: u32::from(e.default),
+        name_len: units.len() as u32,
+        format: record_format(&e.sdl_format),
+        ..EndpointRecord::ZERO
+    };
     // At most 255 units and the NUL, never half a surrogate pair.
     let mut n = units.len().min(sel::NAME_UNITS - 1);
     if n < units.len() && (0xDC00..0xE000).contains(&units[n]) {
         n -= 1;
     }
-    for (i, u) in units[..n].iter().enumerate() {
-        let at = sel::ENDPOINT_NAME + 2 * i;
-        b[at..at + 2].copy_from_slice(&u.to_le_bytes());
-    }
-    b
+    r.name[..n].copy_from_slice(&units[..n]);
+    r
 }
 
-/// One notification record ([`sel::NOTIFICATION_SIZE`] bytes).
-fn notification_record(n: &Notification) -> [u8; sel::NOTIFICATION_SIZE] {
-    let mut b = [0u8; sel::NOTIFICATION_SIZE];
-    put64(&mut b, 0, n.generation);
-    put32(&mut b, 8, direction_code(n.direction));
+/// One notification record (D475 item 6, D709).
+fn notification_record(n: &Notification) -> NotificationRecord {
     let (kind, guid, format) = match &n.change {
         Change::Added(g) => (sel::KIND_ADDED, Some(*g), None),
         Change::Removed(g) => (sel::KIND_REMOVED, Some(*g), None),
         Change::DefaultChanged(g) => (sel::KIND_DEFAULT_CHANGED, *g, None),
         Change::FormatChanged(g, f) => (sel::KIND_FORMAT_CHANGED, Some(*g), Some(*f)),
     };
-    put32(&mut b, 12, kind);
-    if let Some(g) = guid {
-        b[16..32].copy_from_slice(&g.to_bytes());
+    NotificationRecord {
+        generation: n.generation,
+        direction: direction_code(n.direction),
+        kind,
+        guid: guid.as_ref().map(record_guid).unwrap_or_default(),
+        format: format.as_ref().map(record_format).unwrap_or_default(),
     }
-    if let Some(f) = format {
-        put_format(&mut b, 32, &f);
-    }
-    b
 }
 
-/// OPEN's record ([`sel::OPEN_SIZE`] bytes).
-fn open_record(id: u64, capacity: u32, min: u32, max: u32) -> [u8; sel::OPEN_SIZE] {
-    let mut b = [0u8; sel::OPEN_SIZE];
-    put64(&mut b, 0, id);
-    put32(&mut b, 8, capacity);
-    put32(&mut b, 12, min);
-    put32(&mut b, 16, max);
-    b
+/// OPEN's record (D709).
+fn open_record(id: u64, capacity: u32, min: u32, max: u32) -> OpenRecord {
+    OpenRecord { id, capacity, min, max, _reserved: 0 }
 }
 
-/// STATUS's record ([`sel::STATUS_SIZE`] bytes; offsets in `docs/abi.md`).
-fn status_record(s: &StreamStatus, qpc: &dyn Fn(u64) -> u64) -> [u8; sel::STATUS_SIZE] {
-    let mut b = [0u8; sel::STATUS_SIZE];
-    put32(&mut b, 0, direction_code(s.direction));
-    put32(
-        &mut b,
-        4,
-        match s.state {
+/// STATUS's record (D709).
+fn status_record(s: &StreamStatus, qpc: &dyn Fn(u64) -> u64) -> StatusRecord {
+    StatusRecord {
+        direction: direction_code(s.direction),
+        state: match s.state {
             StreamState::Stopped => 0,
             StreamState::Running => 1,
             StreamState::Invalidated => 2,
         },
-    );
-    put64(&mut b, 8, s.epoch);
-    put32(&mut b, 16, s.capacity);
-    put32(&mut b, 20, s.padding);
-    put64(&mut b, 24, s.written);
-    put64(&mut b, 32, s.consumed);
-    put64(&mut b, 40, s.delivered);
-    put64(&mut b, 48, s.captured);
-    put32(&mut b, 56, s.device_buffer_frames);
-    if let Some(f) = &s.device_format {
-        put32(&mut b, 60, 1);
-        put_format(&mut b, 64, f);
+        epoch: s.epoch,
+        capacity: s.capacity,
+        padding: s.padding,
+        written: s.written,
+        consumed: s.consumed,
+        delivered: s.delivered,
+        captured: s.captured,
+        device_buffer_frames: s.device_buffer_frames,
+        flags: if s.device_format.is_some() { sel::STATUS_FORMAT_KNOWN } else { 0 },
+        format: s.device_format.as_ref().map(record_format).unwrap_or_default(),
+        // No callback yet: 0 stays 0 (D475 item 9).
+        last_callback: if s.last_callback_ns == 0 { 0 } else { qpc(s.last_callback_ns) },
+        query_time: qpc(s.query_ns),
+        underflows: s.underflows,
+        silent_frames: s.silent_frames,
+        overflows: s.overflows,
+        discontinuities: s.discontinuities,
+        reroutes: s.reroutes,
     }
-    // No callback yet: 0 stays 0 (D475 item 9).
-    put64(&mut b, 80, if s.last_callback_ns == 0 { 0 } else { qpc(s.last_callback_ns) });
-    put64(&mut b, 88, qpc(s.query_ns));
-    put64(&mut b, 96, s.underflows);
-    put64(&mut b, 104, s.silent_frames);
-    put64(&mut b, 112, s.overflows);
-    put64(&mut b, 120, s.discontinuities);
-    put64(&mut b, 128, s.reroutes);
-    b
 }
 
 impl<B: Streams> AudioState<B> {
@@ -441,13 +423,15 @@ impl<B: Streams> AudioState<B> {
         let first = usize::try_from(a[2]).unwrap_or(usize::MAX);
         let count = usize::try_from(a[3]).unwrap_or(usize::MAX).min(sel::MAX_RECORDS);
         let page: Vec<_> = snapshot.endpoints.iter().skip(first).take(count).collect();
+        let header = EndpointsHeader {
+            generation: snapshot.generation,
+            total: snapshot.endpoints.len() as u32,
+            written: page.len() as u32,
+        };
         let mut b = vec![0u8; sel::ENDPOINTS_HEADER + page.len() * sel::ENDPOINT_SIZE];
-        put64(&mut b, 0, snapshot.generation);
-        put32(&mut b, 8, snapshot.endpoints.len() as u32);
-        put32(&mut b, 12, page.len() as u32);
+        header.write_to(&mut b);
         for (i, e) in page.iter().enumerate() {
-            let at = sel::ENDPOINTS_HEADER + i * sel::ENDPOINT_SIZE;
-            b[at..at + sel::ENDPOINT_SIZE].copy_from_slice(&endpoint_record(e));
+            endpoint_record(e).write_to(&mut b[sel::ENDPOINTS_HEADER + i * sel::ENDPOINT_SIZE..]);
         }
         env.mem.write(a[1], &b).map_err(|_| fail(NtStatus::ACCESS_VIOLATION))?;
         Ok((page.len() as u64) << 32)
@@ -472,8 +456,7 @@ impl<B: Streams> AudioState<B> {
         if n > 0 {
             let mut b = vec![0u8; n * sel::NOTIFICATION_SIZE];
             for (i, r) in notes.queue.iter().take(n).enumerate() {
-                let at = i * sel::NOTIFICATION_SIZE;
-                b[at..at + sel::NOTIFICATION_SIZE].copy_from_slice(&notification_record(r));
+                notification_record(r).write_to(&mut b[i * sel::NOTIFICATION_SIZE..]);
             }
             env.mem.write(a[1], &b).map_err(|_| fail(NtStatus::ACCESS_VIOLATION))?;
             notes.queue.drain(..n);
@@ -560,7 +543,7 @@ impl<B: Streams> AudioState<B> {
             Ok(o) => o,
             Err(StreamError::Capacity { requested, min, max }) => {
                 let r = open_record(0, requested, min, max);
-                env.mem.write(out, &r).map_err(|_| fail(NtStatus::ACCESS_VIOLATION))?;
+                env.mem.write_pod(GuestPtr::new(out), &r).map_err(|_| fail(NtStatus::ACCESS_VIOLATION))?;
                 return Err(fail(NtStatus::INVALID_BUFFER_SIZE));
             }
             Err(e) => return Err(self.status(&e, env)),
@@ -570,7 +553,7 @@ impl<B: Streams> AudioState<B> {
             return Err(fail(s));
         }
         let r = open_record(opened.id.to_raw(), opened.capacity, 0, 0);
-        if env.mem.write(out, &r).is_err() {
+        if env.mem.write_pod(GuestPtr::new(out), &r).is_err() {
             let _ = self.close(opened.id);
             return Err(fail(NtStatus::ACCESS_VIOLATION));
         }
@@ -656,7 +639,9 @@ impl<B: Streams> AudioState<B> {
             return Err(fail(NtStatus::ACCESS_VIOLATION));
         }
         let s = self.table.status(id).map_err(|e| self.status(&e, env))?;
-        env.mem.write(a[2], &status_record(&s, env.qpc)).map_err(|_| fail(NtStatus::ACCESS_VIOLATION))?;
+        env.mem
+            .write_pod(GuestPtr::new(a[2]), &status_record(&s, env.qpc))
+            .map_err(|_| fail(NtStatus::ACCESS_VIOLATION))?;
         Ok(0)
     }
 

@@ -13,7 +13,10 @@ use core::fmt;
 use core::marker::PhantomData;
 use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 
-use nt_types::layout::{GATE_PAGE, teb};
+use core::mem::offset_of;
+
+use nt_types::abi::{KuserSharedData, KuserSharedDataPage, MinwineQpc, Peb, RtlUserProcessParameters, Teb};
+use nt_types::layout::{GATE_PAGE, KUSER_SHARED_DATA};
 use nt_types::{NtStatus, RawCall};
 
 /// The runtime's gate entry (`extern "win64"`, which `"system"` is on the
@@ -54,11 +57,11 @@ pub fn teb_write_u32(offset: usize, value: u32) {
 
 /// `TEB.LastErrorValue`.
 pub fn last_error() -> u32 {
-    teb_read_u32(teb::LAST_ERROR_VALUE)
+    teb_read_u32(offset_of!(Teb, last_error_value))
 }
 
 pub fn set_last_error(e: u32) {
-    teb_write_u32(teb::LAST_ERROR_VALUE, e)
+    teb_write_u32(offset_of!(Teb, last_error_value), e)
 }
 
 // ------------------------------------------------------------ memory
@@ -177,6 +180,32 @@ pub fn teb() -> u64 {
     v
 }
 
+/// This thread's TEB ([`teb`]), typed.
+pub fn this_teb() -> GuestPtr<Teb> {
+    GuestPtr::new(teb())
+}
+
+/// The process's PEB (`TEB.ProcessEnvironmentBlock`).
+pub fn peb() -> GuestPtr<Peb> {
+    GuestPtr::new(crate::field!(this_teb(), Teb.process_environment_block).read())
+}
+
+/// The process's `RTL_USER_PROCESS_PARAMETERS` (`PEB.ProcessParameters`).
+pub fn process_parameters() -> GuestPtr<RtlUserProcessParameters> {
+    GuestPtr::new(crate::field!(peb(), Peb.process_parameters).read())
+}
+
+/// `KUSER_SHARED_DATA` (read-only; the host keeps its clocks live).
+pub fn kuser_shared_data() -> GuestPtr<KuserSharedData> {
+    crate::field!(GuestPtr::<KuserSharedDataPage>::new(KUSER_SHARED_DATA), KuserSharedDataPage.data)
+}
+
+/// minwine's performance counter mapping in the `KUSER_SHARED_DATA` page
+/// (D109, D697).
+pub fn minwine_qpc() -> GuestPtr<MinwineQpc> {
+    crate::field!(GuestPtr::<KuserSharedDataPage>::new(KUSER_SHARED_DATA), KuserSharedDataPage.minwine_qpc)
+}
+
 /// The guest address of a function of the DLL (see [`fn_addr!`](crate::fn_addr!)).
 pub fn fn_addr(f: *const ()) -> u64 {
     f as u64
@@ -227,29 +256,6 @@ pub fn rdtsc_ordered() -> u64 {
     (hi as u64) << 32 | lo as u64
 }
 
-/// `n` UTF-16 units at `addr` as a slice, for scratch buffers the caller
-/// allocated (a heap block): `addr` must be 2-byte aligned and nothing else
-/// may touch the units while the slice lives.
-pub fn u16_slice_mut<'a>(addr: u64, n: usize) -> &'a mut [u16] {
-    if n == 0 {
-        return &mut [];
-    }
-    debug_assert!(addr.is_multiple_of(2));
-    // SAFETY: guest-pointer contract above, plus the documented alignment
-    // and exclusivity requirements of this function.
-    unsafe { core::slice::from_raw_parts_mut(addr as *mut u16, n) }
-}
-
-/// `n` bytes at `addr` as a mutable slice, for scratch buffers the caller
-/// owns exclusively while the slice lives.
-pub fn bytes_mut<'a>(addr: u64, n: usize) -> &'a mut [u8] {
-    if n == 0 {
-        return &mut [];
-    }
-    // SAFETY: guest-pointer contract above; the caller owns the bytes.
-    unsafe { core::slice::from_raw_parts_mut(addr as *mut u8, n) }
-}
-
 // ------------------------------------------------------------ typed pointers (D682 item 5)
 
 /// A type any bit pattern of its size is a value of: what [`GuestPtr`]
@@ -268,8 +274,8 @@ pub unsafe trait Pod: Copy {}
 macro_rules! pod {
     ($($t:ty),* $(,)?) => { $(
         // SAFETY: a primitive integer or float, or an `nt_types::abi`,
-        // `nt_types::console`, `nt_types::window` or `crt::abi`
-        // `#[repr(C)]` struct whose fields are integers, `BuffPtr`s (a
+        // `nt_types::console`, `nt_types::create_process`,
+        // `nt_types::window` or `crt::abi` `#[repr(C)]` struct whose fields are integers, `BuffPtr`s (a
         // `u64`), structs of this list, or arrays of these:
         // every bit pattern of each field is valid, and its padding is part
         // of no field.
@@ -314,6 +320,9 @@ pod!(
     nt_types::abi::FilePipeWaitForBuffer,
     // File information and CopyFile2 (the step 7 audit's §C unit 4).
     nt_types::abi::FileRenameInformation,
+    // The directory and stream entries `find.rs` reads (part 2's §H unit 7).
+    nt_types::abi::FileDirectoryInformation,
+    nt_types::abi::FileStreamInformation,
     nt_types::abi::Createfile2ExtendedParameters,
     nt_types::abi::Copyfile2ExtendedParameters,
     nt_types::abi::Copyfile2Message,
@@ -324,6 +333,7 @@ pod!(
     // Version and system information (the step 7 audit's §C unit 6).
     nt_types::abi::OsVersionInfoExA,
     nt_types::abi::SystemInfo,
+    nt_types::abi::SystemPowerStatus,
     nt_types::abi::SystemProcessorInformation,
     // Code pages and time (the step 7 audit's §C unit 7).
     nt_types::abi::CpInfo,
@@ -410,6 +420,7 @@ pod!(
     // The tab control's (the step 7 audit's §B unit 10).
     nt_types::abi::TcItemW,
     nt_types::abi::TcHitTestInfo,
+    nt_types::abi::NmTcKeyDown,
     // The toolbar's (the step 7 audit's §B unit 11).
     nt_types::abi::TbButton,
     nt_types::abi::TbButtonInfoW,
@@ -472,6 +483,8 @@ pod!(
     nt_types::abi::NewTextMetricExW,
     // The message box's font (the step 7 audit's §A unit 6).
     nt_types::abi::NonClientMetricsW,
+    // An icon resource's DIB header (comctl32 `image_of`).
+    nt_types::abi::BitmapInfoHeader,
     // uxtheme's buffered painting (the step 7 audit's §A units 1 and 13).
     nt_types::abi::BpPaintParams,
     nt_types::abi::BpAnimationParams,
@@ -497,6 +510,48 @@ pod!(
     crt::abi::CatchRecord,
     // The window bridge's shared layouts (D694).
     nt_types::window::PropEntry,
+    // The process start structures (the step 7 audit's part 2 §I unit 6).
+    nt_types::abi::Teb,
+    nt_types::abi::TebBlock,
+    nt_types::abi::Peb,
+    nt_types::abi::Curdir,
+    nt_types::abi::RtlUserProcessParameters,
+    nt_types::abi::KSystemTime,
+    nt_types::abi::KuserSharedData,
+    // The CreateProcess request (the step 7 audit's part 2 §I unit 11, D701).
+    nt_types::create_process::CreateProcessRequest,
+    // winmm's multimedia structures, packed (the step 7 audit's part 2 §J
+    // unit 9).
+    nt_types::abi::WaveHdr,
+    nt_types::abi::MidiHdr,
+    nt_types::abi::MmTime,
+    nt_types::abi::TimeCaps,
+    // The completion handler's vtable winmm builds (the step 7 audit's §F
+    // unit 4).
+    nt_types::abi::IActivateAudioInterfaceCompletionHandlerVtbl,
+    // mmdevapi's own vtables and the property key its store reads and
+    // writes (the step 7 audit's §F unit 5).
+    nt_types::abi::IMMDeviceEnumeratorVtbl,
+    nt_types::abi::IMMDeviceCollectionVtbl,
+    nt_types::abi::IMMDeviceVtbl,
+    nt_types::abi::IPropertyStoreVtbl,
+    nt_types::abi::PropertyKey,
+    // The render client's vtable mmdevapi builds (the step 7 audit's §F
+    // unit 6).
+    nt_types::abi::IAudioRenderClientVtbl,
+    // The operation's and the session volumes' vtables mmdevapi builds
+    // (the step 7 audit's §F unit 7).
+    nt_types::abi::IActivateAudioInterfaceAsyncOperationVtbl,
+    nt_types::abi::ISimpleAudioVolumeVtbl,
+    nt_types::abi::IChannelAudioVolumeVtbl,
+    // XAudio2's voice structures, packed, which xaudio2_9 reads and writes
+    // in the program's memory (the step 7 audit's part 2 §J unit 10).
+    nt_types::abi::VoiceSends,
+    nt_types::abi::SendDescriptor,
+    nt_types::abi::EffectChain,
+    nt_types::abi::EffectDescriptor,
+    nt_types::abi::VoiceDetails,
+    nt_types::abi::PerformanceData,
 );
 
 // SAFETY: an array of `Pod` values is `Pod`.

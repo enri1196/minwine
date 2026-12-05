@@ -251,6 +251,9 @@ dependencies = [
 [[package]]
 name = "com"
 version = "0.0.0"
+dependencies = [
+ "nt-types",
+]
 
 [[package]]
 name = "combase"
@@ -284,6 +287,9 @@ checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
 [[package]]
 name = "controls"
 version = "0.0.0"
+dependencies = [
+ "nt-types",
+]
 
 [[package]]
 name = "cpubits"
@@ -304,6 +310,7 @@ dependencies = [
 name = "crt"
 version = "0.0.0"
 dependencies = [
+ "nt-types",
  "pe-core",
 ]
 
@@ -726,6 +733,7 @@ checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 name = "manifest"
 version = "0.0.0"
 dependencies = [
+ "nt-types",
  "rtl",
  "xmlparser",
 ]
@@ -1217,6 +1225,9 @@ dependencies = [
 [[package]]
 name = "shell"
 version = "0.0.0"
+dependencies = [
+ "nt-types",
+]
 
 [[package]]
 name = "shell32"
@@ -1391,10 +1402,16 @@ dependencies = [
 [[package]]
 name = "wasapi"
 version = "0.0.0"
+dependencies = [
+ "nt-types",
+]
 
 [[package]]
 name = "winmm"
 version = "0.0.0"
+dependencies = [
+ "nt-types",
+]
 
 [[package]]
 name = "winmm-dll"
@@ -1433,6 +1450,9 @@ dependencies = [
 [[package]]
 name = "xaudio2"
 version = "0.0.0"
+dependencies = [
+ "nt-types",
+]
 
 [[package]]
 name = "xaudio2_9"

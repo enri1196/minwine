@@ -52,10 +52,9 @@ pub mod event {
     /// `EVENT_TYPE`.
     pub const NOTIFICATION: u32 = 0;
     pub const SYNCHRONIZATION: u32 = 1;
-    /// `EVENT_INFORMATION_CLASS`: `EventBasicInformation` {EventType,
-    /// EventState}, 8 bytes.
+    /// `EVENT_INFORMATION_CLASS`: `EventBasicInformation`
+    /// (`abi::EventBasicInformation`).
     pub const BASIC_INFORMATION: u32 = 0;
-    pub const BASIC_INFORMATION_SIZE: usize = 8;
 }
 
 pub mod mutant {
@@ -68,13 +67,11 @@ pub mod mutant {
         execute: STANDARD_RIGHTS | SYNCHRONIZE,
         all: ALL_ACCESS,
     };
-    /// `MUTANT_INFORMATION_CLASS`: `MutantBasicInformation` {CurrentCount,
-    /// OwnedByCaller, AbandonedState}, 8 bytes; `MutantOwnerInformation`
-    /// (a `CLIENT_ID`), 16 bytes.
+    /// `MUTANT_INFORMATION_CLASS`: `MutantBasicInformation` and
+    /// `MutantOwnerInformation` (`abi::MutantBasicInformation`,
+    /// `abi::MutantOwnerInformation`).
     pub const BASIC_INFORMATION: u32 = 0;
-    pub const BASIC_INFORMATION_SIZE: usize = 8;
     pub const OWNER_INFORMATION: u32 = 1;
-    pub const OWNER_INFORMATION_SIZE: usize = 16;
     /// The most a mutex can be acquired recursively (`MINLONG` as a count).
     pub const MAX_RECURSION: u32 = 0x7FFF_FFFF;
 }
@@ -91,9 +88,8 @@ pub mod semaphore {
         all: ALL_ACCESS,
     };
     /// `SEMAPHORE_INFORMATION_CLASS`: `SemaphoreBasicInformation`
-    /// {CurrentCount, MaximumCount}, 8 bytes.
+    /// (`abi::SemaphoreBasicInformation`).
     pub const BASIC_INFORMATION: u32 = 0;
-    pub const BASIC_INFORMATION_SIZE: usize = 8;
 }
 
 /// Timers (M9 Task 08, D253): the rights and generic mapping of an event.
@@ -127,22 +123,11 @@ pub mod io_completion {
         all: ALL_ACCESS,
     };
     /// `IO_COMPLETION_INFORMATION_CLASS`: `IoCompletionBasicInformation`
-    /// {Depth: LONG}, 4 bytes.
+    /// (`abi::IoCompletionBasicInformation`). `NtRemoveIoCompletionEx`'s
+    /// entries are `abi::FileIoCompletionInformation`.
     pub const BASIC_INFORMATION: u32 = 0;
-    pub const BASIC_INFORMATION_SIZE: usize = 4;
-    /// `FILE_IO_COMPLETION_INFORMATION` {KeyContext, ApcContext,
-    /// IoStatusBlock}: the layout of `OVERLAPPED_ENTRY` too.
-    pub mod entry {
-        pub const SIZE: usize = 32;
-        pub const KEY: usize = 0;
-        pub const CONTEXT: usize = 8;
-        pub const STATUS: usize = 16;
-        pub const INFORMATION: usize = 24;
-    }
     /// The most packets one `NtRemoveIoCompletionEx` takes (D267 item 7).
     pub const MAX_REMOVE: usize = 1024;
-    /// `FILE_COMPLETION_INFORMATION` {Port, Key}.
-    pub const FILE_COMPLETION_INFORMATION_SIZE: usize = 16;
 }
 
 /// Process access rights (D278): `PROCESS_*`, and the process type's
@@ -258,19 +243,6 @@ pub mod thread {
     /// `STATUS_INVALID_INFO_CLASS` (D597).
     pub const MAX_CLASS: u32 = 60;
 
-    /// `THREAD_BASIC_INFORMATION`: ExitStatus (NTSTATUS), TebBaseAddress,
-    /// ClientId {UniqueProcess, UniqueThread}, AffinityMask, Priority,
-    /// BasePriority.
-    pub mod basic_information {
-        pub const SIZE: usize = 48;
-        pub const EXIT_STATUS: usize = 0;
-        pub const TEB_BASE_ADDRESS: usize = 8;
-        pub const CLIENT_ID: usize = 16;
-        pub const AFFINITY_MASK: usize = 32;
-        pub const PRIORITY: usize = 40;
-        pub const BASE_PRIORITY: usize = 44;
-    }
-
     /// The process's base priority (`NORMAL_PRIORITY_CLASS`).
     pub const PROCESS_BASE_PRIORITY: i32 = 8;
     /// The base-priority increments a thread can have: -2..=2, and the two
@@ -337,6 +309,5 @@ mod tests {
         assert_eq!((c::QUERY_STATE, c::MODIFY_STATE, c::ALL_ACCESS), (0x1, 0x2, 0x1F_0003));
         assert_eq!(c::MAPPING.map(0x4000_0000), READ_CONTROL | c::MODIFY_STATE, "GENERIC_WRITE");
         assert_eq!(c::MAPPING.map(0x1000_0000), c::ALL_ACCESS, "GENERIC_ALL");
-        assert_eq!(c::entry::SIZE, 32);
     }
 }

@@ -11,7 +11,6 @@ use core::mem::{align_of, size_of};
 use guest_common::field;
 use nt_types::NtStatus;
 use nt_types::abi::{ContextChunk, ContextEx};
-use nt_types::layout::context as cx;
 use rtl::unwind::Context;
 
 use crate::ptr::{self, GuestPtr, write_u32, write_u64};
@@ -28,14 +27,14 @@ const ALIGNMENT_SLACK: u32 = 7;
 /// `CONTEXT_EX.XState.Offset` without `CONTEXT_XSTATE`, as Windows sets it.
 const NO_XSTATE_OFFSET: i32 = 25;
 /// The `ContextFlags` bits an x64 context may have.
-const VALID_FLAGS: u32 = 0xD800_0000 | cx::ALL | cx::XSTATE;
+const VALID_FLAGS: u32 = 0xD800_0000 | Context::ALL | Context::XSTATE;
 
 /// Check `flags` for an x64 context without AVX state.
 fn check(flags: u32) -> Result<(), NtStatus> {
-    if flags & cx::AMD64 == 0 || flags & !VALID_FLAGS != 0 {
+    if flags & Context::AMD64 == 0 || flags & !VALID_FLAGS != 0 {
         return Err(NtStatus::INVALID_PARAMETER);
     }
-    if flags & cx::XSTATE == cx::XSTATE {
+    if flags & Context::XSTATE == Context::XSTATE {
         return Err(NtStatus::NOT_SUPPORTED);
     }
     Ok(())
@@ -133,13 +132,13 @@ pub extern "system" fn RtlSetExtendedFeaturesMask(_context_ex: u64, _mask: u64) 
 /// destination's flags gain them.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlCopyContext(dst: u64, flags: u32, src: u64) -> u32 {
-    if flags & cx::AMD64 == 0 || flags & !VALID_FLAGS != 0 {
+    if flags & Context::AMD64 == 0 || flags & !VALID_FLAGS != 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
     let s = ptr::read_context(src);
     let mut d: Context = ptr::read_context(dst);
     // `CONTEXT_XSTATE` includes `CONTEXT_AMD64`, which must stay.
-    let take = flags & s.context_flags & !(cx::XSTATE & !cx::AMD64);
+    let take = flags & s.context_flags & !(Context::XSTATE & !Context::AMD64);
     crate::except::copy_parts(&mut d, &s, take);
     d.context_flags |= take;
     ptr::write_context(dst, &d);
@@ -149,7 +148,7 @@ pub extern "system" fn RtlCopyContext(dst: u64, flags: u32, src: u64) -> u32 {
 /// `NTSTATUS RtlCopyExtendedContext(PCONTEXT_EX Destination, ULONG ContextFlags, PCONTEXT_EX Source)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlCopyExtendedContext(dst: u64, flags: u32, src: u64) -> u32 {
-    if flags & cx::XSTATE == cx::XSTATE {
+    if flags & Context::XSTATE == Context::XSTATE {
         return NtStatus::NOT_SUPPORTED.to_raw();
     }
     RtlCopyContext(RtlLocateLegacyContext(dst, 0), flags, RtlLocateLegacyContext(src, 0))

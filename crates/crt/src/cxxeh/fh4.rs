@@ -74,9 +74,8 @@ impl<'a, M: Mem + ?Sized> Reader<'a, M> {
         self.check(n)?;
         let mut v = 0u32;
         for i in 0..n {
-            v |= (read_u8(self.m, self.at + i)? as u32) << (8 * i);
+            v |= (self.byte()? as u32) << (8 * i);
         }
-        self.at += n;
         Ok(v >> n)
     }
 

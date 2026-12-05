@@ -8,12 +8,16 @@
 //! struct). Holes and tail padding are named fields (`_pad*`), zero, as in
 //! `user.rs`.
 
+use super::user::{Point, Rect};
+
 crate::abi_struct! {
     #[layout(size = 92, no_padding, plain)]
     /// `LOGFONTW` (`wingdi.h`). Before: nt-layer `imm.rs` `LOGFONT_SIZE`
     /// (92), which imm32's `LOGFONTW` repeated (D696); user32
     /// `dialog.rs` `create_font`, a `[u8; 92]` (height 0, weight 16, italic
-    /// 20, charset 23, the face from 28).
+    /// 20, charset 23, the face from 28); and on the host (§G 20) `text`'s
+    /// `LogFont::{from_w, to_w}`, `display::metrics::Font::logfont_w` and
+    /// gdi's `create_font` (the face from 28).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct LogFontW {
@@ -43,10 +47,9 @@ crate::abi_struct! {
     /// 16, average width 20; `combo.rs`, `controls.rs`, `dialog.rs`,
     /// `edit.rs`, `listbox.rs`, `msgbox.rs`: the height) and comctl32
     /// (`ctl.rs` `extent`, `taskdialog.rs`: the height), which
-    /// `nt_types::window::gdi_text::METRICS` fills. Today: the host's
-    /// writer, `text::TextMetrics::to_w` (the longs from 0, the characters
-    /// from 44, the bytes from 52), which part 2's §G unit 21 moves onto
-    /// this struct.
+    /// `nt_types::window::gdi_text::METRICS` fills. The host's writer,
+    /// `text::TextMetrics::to_w`, writes this struct (§G 21; before: the
+    /// longs from 0, the characters from 44, the bytes from 52).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TextMetricW {
@@ -76,11 +79,12 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 60, no_padding)]
+    #[layout(size = 60, no_padding, plain)]
     /// `LOGFONTA` (`wingdi.h`): [`LogFontW`]'s first 28 bytes, then a
     /// 32-byte `lfFaceName`. Before: gdi32 `text.rs` `EnumFontFamiliesA`,
     /// the first 60 bytes of a zeroed `[u8; 188]` (the 28 bytes copied from
-    /// the W record, the face narrowed at 28 within 32 bytes).
+    /// the W record, the face narrowed at 28 within 32 bytes); on the host,
+    /// `display::metrics::Font::logfont_a` and gdi's `create_font`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct LogFontA {
@@ -103,13 +107,13 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 56, no_padding)]
+    #[layout(size = 56, no_padding, plain)]
     /// `TEXTMETRICA` (`wingdi.h`, `pshpack4`): [`TextMetricW`]'s eleven
     /// `LONG`s, the four characters as bytes, the five bytes and 3 bytes
     /// of tail padding. Before: gdi32 `text.rs` `EnumFontFamiliesA`, the
     /// longs copied to 0, the characters at 44, the bytes copied to 48. The
-    /// host's `text::TextMetrics::to_a` writes the same layout for
-    /// GetTextMetricsA.
+    /// host's `text::TextMetrics::to_a` writes this struct for
+    /// GetTextMetricsA (§G 21).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TextMetricA {
@@ -139,7 +143,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 76, no_padding)]
+    #[layout(size = 76, no_padding, plain)]
     /// `NEWTEXTMETRICW` (`wingdi.h`, `pshpack4`). The header repeats
     /// TEXTMETRICW's fields inline; `tm` holds them, with the same offsets
     /// (`tmCharSet` 56, its 3 bytes of padding, `ntmFlags` 60). Before:
@@ -174,7 +178,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding)]
+    #[layout(size = 24, no_padding, plain)]
     /// `FONTSIGNATURE` (`wingdi.h`): `fsUsb[4]`, then `fsCsb[2]`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -185,7 +189,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 100, no_padding)]
+    #[layout(size = 100, no_padding, plain)]
     /// `NEWTEXTMETRICEXW` (`wingdi.h`): what EnumFontFamiliesExW's
     /// procedure gets. Today: the second part of a
     /// `nt_types::window::gdi_text::ENUM` record, from
@@ -214,7 +218,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 348, no_padding)]
+    #[layout(size = 348, no_padding, plain)]
     /// `ENUMLOGFONTEXW` (`wingdi.h`): what EnumFontFamiliesExW's procedure
     /// gets; ENUMLOGFONTW is its first 284 bytes. Today: the first part of
     /// a `nt_types::window::gdi_text::ENUM` record, written by the host's
@@ -282,10 +286,10 @@ const _: () = {
 };
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding)]
-    /// `LOGBRUSH` (`wingdi.h`): ExtCreatePen's brush. Before: gdi32
-    /// `dc.rs` `ExtCreatePen`, `lbStyle` at 0, `lbColor` at 4 and
-    /// `lbHatch` at 8.
+    #[layout(size = 16, no_padding, plain)]
+    /// `LOGBRUSH` (`wingdi.h`): ExtCreatePen's brush, and GetObject's answer
+    /// for a brush. Before: gdi32 `dc.rs` `ExtCreatePen`, `lbStyle` at 0,
+    /// `lbColor` at 4 and `lbHatch` at 8; gdi's `object_bytes` (§G 22).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct LogBrush {
@@ -298,7 +302,112 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 4, no_padding)]
+    #[layout(size = 16, no_padding, plain)]
+    /// `LOGPEN` (`wingdi.h`): GetObject's answer for a pen. Before: gdi's
+    /// `object_bytes`, `lopnStyle` at 0, `lopnWidth.x` at 4 (`.y` zero) and
+    /// `lopnColor` at 12.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LogPen {
+        pub style: u32 = 0,
+        pub width: Point = 4,
+        /// `COLORREF`.
+        pub color: u32 = 12,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding, plain)]
+    /// `EXTLOGPEN` (`wingdi.h`): GetObject's answer for an ExtCreatePen pen,
+    /// its first style entry included; the others follow it (D438).
+    /// Before: gdi's `object_bytes`, the style at 0, width 4, brush style
+    /// 8, colour 12, hatch 16, entry count 24 and the entries from 28.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ExtLogPen {
+        pub pen_style: u32 = 0,
+        pub width: u32 = 4,
+        pub brush_style: u32 = 8,
+        /// `COLORREF`.
+        pub color: u32 = 12,
+        /// `ULONG_PTR elpHatch`.
+        pub hatch: u64 = 16,
+        pub num_entries: u32 = 24,
+        /// `elpStyleEntry[1]`.
+        pub style_entry: [u32; 1] = 28,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 40, no_padding, plain)]
+    /// `BITMAPINFOHEADER` (`wingdi.h`): a DIB's header, as CreateDIBSection,
+    /// the DIB transfers and GetDIBits read it and as GetDIBits and
+    /// GetObject's `DIBSECTION` write it. Before (§G 22): gdi's `dib.rs`
+    /// `Info::read` and `section`, and `get_dibits`, the size at 0, width
+    /// 4, height 8, planes 12, bit count 14, compression 16, image size 20,
+    /// pixels per metre 24 and 28, colours used 32 and important 36.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BitmapInfoHeader {
+        pub size: u32 = 0,
+        pub width: i32 = 4,
+        pub height: i32 = 8,
+        pub planes: u16 = 12,
+        pub bit_count: u16 = 14,
+        pub compression: u32 = 16,
+        pub size_image: u32 = 20,
+        pub x_pels_per_meter: i32 = 24,
+        pub y_pels_per_meter: i32 = 28,
+        pub clr_used: u32 = 32,
+        pub clr_important: u32 = 36,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding, plain)]
+    /// `BITMAP` (`wingdi.h`): GetObject's answer for a bitmap. Before: gdi's
+    /// `bitmap_object`, the width at 4, height 8, width bytes 12, planes 16,
+    /// bits per pixel 18 and the bits 24 (§G 22).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Bitmap {
+        pub ty: i32 = 0,
+        pub width: i32 = 4,
+        pub height: i32 = 8,
+        pub width_bytes: i32 = 12,
+        pub planes: u16 = 16,
+        pub bits_pixel: u16 = 18,
+        /// The hole before `bmBits`; zero.
+        pub _pad0: [u8; 4] = 20,
+        /// `LPVOID bmBits`.
+        pub bits: u64 = 24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 104, no_padding, plain)]
+    /// `DIBSECTION` (`wingdi.h`): GetObject's answer for a DIB section and
+    /// a buffer that holds it. Before: gdi's `bitmap_object`, the `BITMAP`,
+    /// the header from 32 and the masks from 72, zero from 84 to 104
+    /// (§G 22).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DibSection {
+        pub bm: Bitmap = 0,
+        pub bmih: BitmapInfoHeader = 32,
+        pub bitfields: [u32; 3] = 72,
+        /// The hole before `dshSection`; zero.
+        pub _pad0: [u8; 4] = 84,
+        /// `HANDLE dshSection`.
+        pub section: u64 = 88,
+        pub offset: u32 = 96,
+        /// The tail padding; zero.
+        pub _pad1: [u8; 4] = 100,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 4, no_padding, plain)]
     /// `FIXED` (`wingdi.h`): a 16.16 number, the fraction first.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -312,6 +421,124 @@ impl Fixed {
     /// The 32 bits as one 16.16 value (`value` high, `fract` low).
     pub const fn bits(self) -> u32 {
         ((self.value as u16 as u32) << 16) | self.fract as u32
+    }
+
+    /// The `FIXED` of a 16.16 value.
+    pub const fn from_bits(v: i32) -> Fixed {
+        Fixed { fract: v as u16, value: (v >> 16) as i16 }
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// `POINTFX` (`wingdi.h`): a point of 16.16 values.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PointFx {
+        pub x: Fixed = 0,
+        pub y: Fixed = 4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// `TTPOLYGONHEADER` (`wingdi.h`): a contour of GetGlyphOutline's
+    /// GGO_NATIVE and GGO_BEZIER buffers, `cb` bytes with its curves.
+    /// Before: `text::glyph` wrote `cb` at 0, `TT_POLYGON_TYPE` at 4 and the
+    /// start point's x and y at 8 and 12.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TtPolygonHeader {
+        pub cb: u32 = 0,
+        pub dw_type: u32 = 4,
+        pub pfx_start: PointFx = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 4, no_padding, plain)]
+    /// `TTPOLYCURVE`'s head (`wingdi.h`): its type and point count, which
+    /// `cpfx` `POINTFX`s follow (`apfx`, at 4). Before: `text::glyph`
+    /// wrote the two `WORD`s, then the points.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TtPolyCurveHead {
+        pub w_type: u16 = 0,
+        pub cpfx: u16 = 2,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 20, no_padding, plain)]
+    /// `GLYPHMETRICS` (`wingdi.h`). Before: `text::GlyphMetrics::to_bytes`
+    /// (the black box at 0 and 4, the origin at 8, the cell increments at
+    /// 16 and 18).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct GlyphMetrics {
+        pub black_box_x: u32 = 0,
+        pub black_box_y: u32 = 4,
+        pub glyph_origin: Point = 8,
+        pub cell_inc_x: i16 = 16,
+        pub cell_inc_y: i16 = 18,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 10, no_padding, plain)]
+    /// `PANOSE` (`wingdi.h`): ten classification bytes.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Panose {
+        pub bytes: [u8; 10] = 0,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 232, no_padding, plain)]
+    /// `OUTLINETEXTMETRICW` (`wingdi.h`) on x64, without the strings its
+    /// four name members point to (as offsets from its start). Before:
+    /// `text::glyph::outline_metrics` (`OTM_SIZE` 232; `otmSize` 0,
+    /// TEXTMETRICW at 4, PANOSE at 65, `otmfsSelection` 76 to
+    /// `otmsUnderscorePosition` 196, the names at 200, 208, 216 and 224),
+    /// checked by native-shaped values in its host test.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct OutlineTextMetricW {
+        pub size: u32 = 0,
+        pub text_metrics: TextMetricW = 4,
+        pub filler: u8 = 64,
+        pub panose_number: Panose = 65,
+        /// The hole before `otmfsSelection`; zero.
+        pub _pad0: u8 = 75,
+        pub fs_selection: u32 = 76,
+        pub fs_type: u32 = 80,
+        pub char_slope_rise: i32 = 84,
+        pub char_slope_run: i32 = 88,
+        pub italic_angle: i32 = 92,
+        pub em_square: u32 = 96,
+        pub ascent: i32 = 100,
+        pub descent: i32 = 104,
+        pub line_gap: u32 = 108,
+        pub cap_em_height: u32 = 112,
+        pub x_height: u32 = 116,
+        pub font_box: Rect = 120,
+        pub mac_ascent: i32 = 136,
+        pub mac_descent: i32 = 140,
+        pub mac_line_gap: u32 = 144,
+        pub minimum_ppem: u32 = 148,
+        pub subscript_size: Point = 152,
+        pub subscript_offset: Point = 160,
+        pub superscript_size: Point = 168,
+        pub superscript_offset: Point = 176,
+        pub strikeout_size: u32 = 184,
+        pub strikeout_position: i32 = 188,
+        pub underscore_size: i32 = 192,
+        pub underscore_position: i32 = 196,
+        pub family_name: u64 = 200,
+        pub face_name: u64 = 208,
+        pub style_name: u64 = 216,
+        pub full_name: u64 = 224,
     }
 }
 
@@ -328,6 +555,181 @@ crate::abi_struct! {
         pub m22: Fixed = 12,
     }
 }
+
+crate::abi_struct! {
+    #[layout(size = 840, no_padding, plain)]
+    /// `DISPLAY_DEVICEW` (`wingdi.h`). Before: crates/runtime
+    /// `geometry.rs` `display_device` (`cb`, the name's 32 units at 4, the
+    /// string's 128 at 68, `StateFlags` at 324, the id and key, 128 units
+    /// each, at 328 and 584), written up to `cb` bytes (D688 rule 10).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct DisplayDeviceW {
+        pub cb: u32 = 0,
+        pub device_name: [u16; 32] = 4,
+        pub device_string: [u16; 128] = 68,
+        pub state_flags: u32 = 324,
+        pub device_id: [u16; 128] = 328,
+        pub device_key: [u16; 128] = 584,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 424, no_padding, plain)]
+    /// `DISPLAY_DEVICEA` (`wingdi.h`): [`DisplayDeviceW`] in bytes.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct DisplayDeviceA {
+        pub cb: u32 = 0,
+        pub device_name: [u8; 32] = 4,
+        pub device_string: [u8; 128] = 36,
+        pub state_flags: u32 = 164,
+        pub device_id: [u8; 128] = 168,
+        pub device_key: [u8; 128] = 296,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 220, no_padding, plain)]
+    /// `DEVMODEW` (`wingdi.h`), with the display arm of its unions
+    /// (`dmPosition`, `dmDisplayOrientation`, `dmDisplayFixedOutput`;
+    /// `dmDisplayFlags`). Before: crates/runtime `geometry.rs` `devmode`
+    /// (written up to `dmDisplayFrequency`, 188 bytes, or whole for the Ex
+    /// form) and `change_display` (`dmSize` at 68, `dmFields` at 72,
+    /// `dmBitsPerPel` to `dmDisplayFrequency` at 168 to 184).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct DevModeW {
+        pub device_name: [u16; 32] = 0,
+        pub spec_version: u16 = 64,
+        pub driver_version: u16 = 66,
+        pub size: u16 = 68,
+        pub driver_extra: u16 = 70,
+        pub fields: u32 = 72,
+        pub position: Point = 76,
+        pub display_orientation: u32 = 84,
+        pub display_fixed_output: u32 = 88,
+        pub color: i16 = 92,
+        pub duplex: i16 = 94,
+        pub y_resolution: i16 = 96,
+        pub tt_option: i16 = 98,
+        pub collate: i16 = 100,
+        pub form_name: [u16; 32] = 102,
+        pub log_pixels: u16 = 166,
+        pub bits_per_pel: u32 = 168,
+        pub pels_width: u32 = 172,
+        pub pels_height: u32 = 176,
+        pub display_flags: u32 = 180,
+        pub display_frequency: u32 = 184,
+        pub icm_method: u32 = 188,
+        pub icm_intent: u32 = 192,
+        pub media_type: u32 = 196,
+        pub dither_type: u32 = 200,
+        pub reserved1: u32 = 204,
+        pub reserved2: u32 = 208,
+        pub panning_width: u32 = 212,
+        pub panning_height: u32 = 216,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 156, no_padding, plain)]
+    /// `DEVMODEA` (`wingdi.h`): [`DevModeW`] with byte names. Before:
+    /// crates/runtime `geometry.rs` `devmode` (written up to
+    /// `dmDisplayFrequency`, 124 bytes) and `change_display` (`dmSize` at
+    /// 36, `dmFields` at 40, `dmBitsPerPel` at 104).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct DevModeA {
+        pub device_name: [u8; 32] = 0,
+        pub spec_version: u16 = 32,
+        pub driver_version: u16 = 34,
+        pub size: u16 = 36,
+        pub driver_extra: u16 = 38,
+        pub fields: u32 = 40,
+        pub position: Point = 44,
+        pub display_orientation: u32 = 52,
+        pub display_fixed_output: u32 = 56,
+        pub color: i16 = 60,
+        pub duplex: i16 = 62,
+        pub y_resolution: i16 = 64,
+        pub tt_option: i16 = 66,
+        pub collate: i16 = 68,
+        pub form_name: [u8; 32] = 70,
+        pub log_pixels: u16 = 102,
+        pub bits_per_pel: u32 = 104,
+        pub pels_width: u32 = 108,
+        pub pels_height: u32 = 112,
+        pub display_flags: u32 = 116,
+        pub display_frequency: u32 = 120,
+        pub icm_method: u32 = 124,
+        pub icm_intent: u32 = 128,
+        pub media_type: u32 = 132,
+        pub dither_type: u32 = 136,
+        pub reserved1: u32 = 140,
+        pub reserved2: u32 = 144,
+        pub panning_width: u32 = 148,
+        pub panning_height: u32 = 152,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding, plain)]
+    /// `XFORM` (`wingdi.h`): six `FLOAT`s. Before: crates/runtime
+    /// `gdi_dc.rs` SetWorldTransform (`[f32; 6]` at `4 * k`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    pub struct XForm {
+        pub m11: f32 = 0,
+        pub m12: f32 = 4,
+        pub m21: f32 = 8,
+        pub m22: f32 = 12,
+        pub dx: f32 = 16,
+        pub dy: f32 = 20,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 4, no_padding, plain)]
+    /// `PALETTEENTRY` (`wingdi.h`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PaletteEntry {
+        pub red: u8 = 0,
+        pub green: u8 = 1,
+        pub blue: u8 = 2,
+        pub flags: u8 = 3,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// `LOGPALETTE` (`wingdi.h`): the header, then `palNumEntries`
+    /// entries from `palPalEntry` on (declared with one). Before:
+    /// crates/runtime `gdi_dc.rs` CreatePalette (`palNumEntries` at 2, the
+    /// entries from 4).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LogPalette {
+        pub version: u16 = 0,
+        pub num_entries: u16 = 2,
+        pub pal_entry: [PaletteEntry; 1] = 4,
+    }
+}
+
+/// All zero (`Default` is not derived for arrays past 32): the start of
+/// each structure the host fills.
+macro_rules! zeroed_default {
+    ($($t:ty),+) => { $(
+        impl Default for $t {
+            fn default() -> Self {
+                <$t as crate::abi::Plain>::read_from(&[0; <$t as crate::abi::Plain>::SIZE]).expect("SIZE bytes")
+            }
+        }
+    )+ };
+}
+
+zeroed_default!(DisplayDeviceW, DisplayDeviceA, DevModeW, DevModeA);
 
 #[cfg(test)]
 mod tests {

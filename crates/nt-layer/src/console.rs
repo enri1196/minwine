@@ -18,8 +18,8 @@
 //! every attached process maps `MAP_SHARED`, under one process-shared
 //! robust mutex, as the family arena does (D272). It outlives any one
 //! process: each holds the memfd and a descriptor of the console's TTY,
-//! and a child gets both through its bootstrap. Layout (little-endian
-//! words, offsets in bytes):
+//! and a child gets both through its bootstrap. Layout ([`RecordLayout`],
+//! D702; little-endian words, offsets in bytes):
 //!
 //! | offset | field |
 //! |---|---|
@@ -128,84 +128,199 @@ pub const MAX_LISTED: usize = 256;
 /// The most records the input queue holds (D652 item 2).
 pub const QUEUE_CAP: usize = 4096;
 
+nt_types::abi_struct! {
+    #[layout(size = 512, no_padding)]
+    /// The record's head (D651 item 1, D702): its identity, its lock and
+    /// the console's words. Every field is reached through `SharedMap`'s
+    /// atomic word accessors at its `offset_of!` ([`at`]), never as a Rust
+    /// value or reference over the mapping.
+    #[repr(C)]
+    struct RecordHeader {
+        /// [`MAGIC`], stored last by the creator (release), loaded first by
+        /// an attaching process (acquire).
+        magic: u64 = 0,
+        /// [`VERSION`].
+        version: u32 = 8,
+        /// [`RECORD_SIZE`].
+        size: u32 = 12,
+        _r0: [u8; 48] = 16,
+        /// `sys::shm`'s process-shared robust mutex (a `pthread_mutex_t`).
+        lock: [u8; 64] = 64,
+        input_mode: u32 = 128,
+        /// The active screen buffer's slot (D653 item 4).
+        active: u32 = 132,
+        input_cp: u32 = 136,
+        output_cp: u32 = 140,
+        /// minwine owns the terminal's output side (`OPOST` cleared, D653
+        /// item 2).
+        output_owned: u32 = 144,
+        /// The terminal's SGR state as an attribute, and the main screen's
+        /// while the alternate screen is shown (D653 items 3 and 4).
+        term_attr: u32 = 148,
+        term_attr_main: u32 = 152,
+        /// The active buffer's cursor matches the terminal's: a console on a
+        /// user's terminal starts without it (D653 item 3).
+        cursor_known: u32 = 156,
+        /// minwine owns the terminal's input side (`ISIG` off, D652 item 1):
+        /// a Ctrl-C reaches it as a byte only, so the console watchers read
+        /// the terminal for it while nothing else does (D654 item 3).
+        input_owned: u32 = 160,
+        /// The next attach sequence number (D655 item 3: the process list is
+        /// newest first).
+        seq_next: u32 = 164,
+        /// A new console's flags ([`new_flag`], D655).
+        new_flags: u32 = 168,
+        /// The terminal's last known size, packed (columns low, rows high).
+        terminal: u32 = 172,
+        title_len: u32 = 176,
+        original_len: u32 = 180,
+        termios_saved: u32 = 184,
+        termios_owner: u32 = 188,
+        attached_count: u32 = 192,
+        /// The input queue's first record and length (D652 item 2).
+        queue_head: u32 = 196,
+        queue_len: u32 = 200,
+        /// Ctrl-C presses with processed input (a line read they end).
+        ctrl_c: u32 = 204,
+        /// Cursor position reports parked for D653: how many came, the last
+        /// (row low, column high).
+        cpr_count: u32 = 208,
+        cpr_last: u32 = 212,
+        /// The parser's pending bytes: count, when the first came, the
+        /// bytes ([`vt::MAX_PENDING`] of them used).
+        parser_len: u32 = 216,
+        /// The records queued ahead of the last Ctrl-C: they were typed before
+        /// it, into the line it ends.
+        ctrl_c_ahead: u32 = 220,
+        parser_since: u64 = 224,
+        parser_buf: [u8; 88] = 232,
+        /// The saved termios (`sys::tty::TERMIOS_SIZE` bytes used).
+        termios: [u8; 64] = 320,
+        _r1: [u8; 128] = 384,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 8, no_padding)]
+    /// A listed process's ids: Windows id, host id (0: a free entry).
+    #[repr(C)]
+    struct ListedIds {
+        windows_id: u32 = 0,
+        host_id: u32 = 4,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 67_334_144, no_padding)]
+    /// The whole record (D651 item 1, D702), as every attached process maps
+    /// it: the head, the attached processes' lists, the titles, the input
+    /// queue, the screen buffers' slots and their cells. Never a Rust value
+    /// or reference: its offsets ([`at`]) address `SharedMap`'s atomic words.
+    /// A different offset needs a new [`VERSION`] (D688 rule 11).
+    #[repr(C)]
+    struct RecordLayout {
+        header: RecordHeader = 0,
+        /// [`MAX_LISTED`] processes' ids.
+        attached: [ListedIds; MAX_LISTED] = 512,
+        /// Each listed process's start time in clock ticks: with the host
+        /// id, an identity a reused pid does not match.
+        starts: [u64; MAX_LISTED] = 2560,
+        /// Each listed process's console process group (D654 item 3): the
+        /// Windows id of the group's leader, a process created with
+        /// `CREATE_NEW_PROCESS_GROUP`, or 0 for the console's first process
+        /// and those that inherit its group.
+        groups: [u32; MAX_LISTED] = 4608,
+        /// Each listed process's pending control events, bit `1 << event`
+        /// ([`events`]); a futex word its control watcher waits on (D654
+        /// item 4).
+        events: [u32; MAX_LISTED] = 5632,
+        /// Each listed process's attach sequence number (D655 item 3).
+        seqs: [u32; MAX_LISTED] = 6656,
+        _r0: [u8; 512] = 7680,
+        /// The title, [`MAX_TITLE`] UTF-16 units and room for one more.
+        title: [u16; MAX_TITLE + 1] = 8192,
+        original: [u16; MAX_TITLE + 1] = 73728,
+        /// The input queue, a ring of [`QUEUE_CAP`] records.
+        queue: [InputRecord; QUEUE_CAP] = 139_264,
+        screens: [Slot; MAX_SCREENS] = 221_184,
+        _r1: [u8; 2048] = 223_232,
+        /// Each slot's cells, page-aligned so that the memfd stays sparse.
+        cells: [[u32; MAX_CELLS]; MAX_SCREENS] = 225_280,
+    }
+}
+
+/// The record's offsets, from [`RecordLayout`]'s fields.
 mod at {
-    pub const MAGIC: usize = 0;
-    pub const VERSION: usize = 8;
-    pub const SIZE: usize = 12;
-    pub const LOCK: usize = 64;
-    pub const INPUT_MODE: usize = 128;
-    /// The active screen buffer's slot (D653 item 4).
-    pub const ACTIVE: usize = 132;
-    pub const INPUT_CP: usize = 136;
-    pub const OUTPUT_CP: usize = 140;
-    /// minwine owns the terminal's output side (`OPOST` cleared, D653
-    /// item 2).
-    pub const OUTPUT_OWNED: usize = 144;
-    /// The terminal's SGR state as an attribute, and the main screen's
-    /// while the alternate screen is shown (D653 items 3 and 4).
-    pub const TERM_ATTR: usize = 148;
-    pub const TERM_ATTR_MAIN: usize = 152;
-    /// The active buffer's cursor matches the terminal's: a console on a
-    /// user's terminal starts without it (D653 item 3).
-    pub const CURSOR_KNOWN: usize = 156;
-    /// minwine owns the terminal's input side (`ISIG` off, D652 item 1):
-    /// a Ctrl-C reaches it as a byte only, so the console watchers read
-    /// the terminal for it while nothing else does (D654 item 3).
-    pub const INPUT_OWNED: usize = 160;
-    /// The next attach sequence number (D655 item 3: the process list is
-    /// newest first).
-    pub const SEQ_NEXT: usize = 164;
-    /// A new console's flags ([`super::new_flag`], D655).
-    pub const NEW_FLAGS: usize = 168;
-    pub const TERMINAL: usize = 172;
-    pub const TITLE_LEN: usize = 176;
-    pub const ORIGINAL_LEN: usize = 180;
-    pub const TERMIOS_SAVED: usize = 184;
-    pub const TERMIOS_OWNER: usize = 188;
-    pub const ATTACHED_COUNT: usize = 192;
-    /// The input queue's first record and length (D652 item 2).
-    pub const QUEUE_HEAD: usize = 196;
-    pub const QUEUE_LEN: usize = 200;
-    /// Ctrl-C presses with processed input (a line read they end).
-    pub const CTRL_C: usize = 204;
-    /// Cursor position reports parked for D653: how many came, the last
-    /// (row low, column high).
-    pub const CPR_COUNT: usize = 208;
-    pub const CPR_LAST: usize = 212;
-    /// The parser's pending bytes: count, when the first came (`u64`), the
-    /// bytes.
-    pub const PARSER_LEN: usize = 216;
-    /// The records queued ahead of the last Ctrl-C: they were typed before
-    /// it, into the line it ends.
-    pub const CTRL_C_AHEAD: usize = 220;
-    pub const PARSER_SINCE: usize = 224;
-    pub const PARSER_BUF: usize = 232;
-    pub const TERMIOS: usize = 320;
-    /// [`super::MAX_LISTED`] pairs (Windows id, host id).
-    pub const ATTACHED: usize = 512;
-    /// Each listed process's start time in clock ticks (`u64`): with the
-    /// host id, an identity a reused pid does not match.
-    pub const STARTS: usize = ATTACHED + 8 * super::MAX_LISTED;
-    /// Each listed process's console process group (D654 item 3): the
-    /// Windows id of the group's leader, a process created with
-    /// `CREATE_NEW_PROCESS_GROUP`, or 0 for the console's first process
-    /// and those that inherit its group.
-    pub const GROUPS: usize = STARTS + 8 * super::MAX_LISTED;
-    /// Each listed process's pending control events, bit `1 << event`
-    /// ([`super::events`]); a futex word its control watcher waits on
-    /// (D654 item 4).
-    pub const EVENTS: usize = GROUPS + 4 * super::MAX_LISTED;
-    /// Each listed process's attach sequence number (D655 item 3).
-    pub const SEQS: usize = EVENTS + 4 * super::MAX_LISTED;
-    pub const TITLE: usize = 8192;
-    pub const ORIGINAL: usize = TITLE + 2 * super::MAX_TITLE + 2;
-    pub const QUEUE: usize = ORIGINAL + 2 * super::MAX_TITLE + 2;
-    /// The screen buffers' slots ([`super::slot`]), [`super::MAX_SCREENS`]
-    /// of [`super::slot::SIZE`] bytes.
-    pub const SCREENS: usize =
-        (QUEUE + <nt_types::abi::InputRecord as nt_types::abi::Plain>::SIZE * super::QUEUE_CAP).next_multiple_of(64);
-    /// Their cells: [`super::MAX_CELLS`] words per slot.
-    pub const CELLS: usize = (SCREENS + super::slot::SIZE * super::MAX_SCREENS).next_multiple_of(4096);
+    use core::mem::{offset_of, size_of};
+
+    use super::{ListedIds, RecordLayout as R};
+
+    pub const MAGIC: usize = offset_of!(R, header.magic);
+    pub const VERSION: usize = offset_of!(R, header.version);
+    pub const SIZE: usize = offset_of!(R, header.size);
+    pub const LOCK: usize = offset_of!(R, header.lock);
+    pub const INPUT_MODE: usize = offset_of!(R, header.input_mode);
+    pub const ACTIVE: usize = offset_of!(R, header.active);
+    pub const INPUT_CP: usize = offset_of!(R, header.input_cp);
+    pub const OUTPUT_CP: usize = offset_of!(R, header.output_cp);
+    pub const OUTPUT_OWNED: usize = offset_of!(R, header.output_owned);
+    pub const TERM_ATTR: usize = offset_of!(R, header.term_attr);
+    pub const TERM_ATTR_MAIN: usize = offset_of!(R, header.term_attr_main);
+    pub const CURSOR_KNOWN: usize = offset_of!(R, header.cursor_known);
+    pub const INPUT_OWNED: usize = offset_of!(R, header.input_owned);
+    pub const SEQ_NEXT: usize = offset_of!(R, header.seq_next);
+    pub const NEW_FLAGS: usize = offset_of!(R, header.new_flags);
+    pub const TERMINAL: usize = offset_of!(R, header.terminal);
+    pub const TITLE_LEN: usize = offset_of!(R, header.title_len);
+    pub const ORIGINAL_LEN: usize = offset_of!(R, header.original_len);
+    pub const TERMIOS_SAVED: usize = offset_of!(R, header.termios_saved);
+    pub const TERMIOS_OWNER: usize = offset_of!(R, header.termios_owner);
+    pub const ATTACHED_COUNT: usize = offset_of!(R, header.attached_count);
+    pub const QUEUE_HEAD: usize = offset_of!(R, header.queue_head);
+    pub const QUEUE_LEN: usize = offset_of!(R, header.queue_len);
+    pub const CTRL_C: usize = offset_of!(R, header.ctrl_c);
+    pub const CPR_COUNT: usize = offset_of!(R, header.cpr_count);
+    pub const CPR_LAST: usize = offset_of!(R, header.cpr_last);
+    pub const PARSER_LEN: usize = offset_of!(R, header.parser_len);
+    pub const CTRL_C_AHEAD: usize = offset_of!(R, header.ctrl_c_ahead);
+    pub const PARSER_SINCE: usize = offset_of!(R, header.parser_since);
+    pub const PARSER_BUF: usize = offset_of!(R, header.parser_buf);
+    pub const TERMIOS: usize = offset_of!(R, header.termios);
+    pub const TITLE: usize = offset_of!(R, title);
+    pub const ORIGINAL: usize = offset_of!(R, original);
+    pub const QUEUE: usize = offset_of!(R, queue);
+    pub const SCREENS: usize = offset_of!(R, screens);
+    pub const CELLS: usize = offset_of!(R, cells);
+
+    /// Listed process `i`'s Windows id.
+    pub const fn windows_id(i: usize) -> usize {
+        offset_of!(R, attached) + size_of::<ListedIds>() * i + offset_of!(ListedIds, windows_id)
+    }
+
+    /// Listed process `i`'s host id (0: the entry is free).
+    pub const fn host_id(i: usize) -> usize {
+        offset_of!(R, attached) + size_of::<ListedIds>() * i + offset_of!(ListedIds, host_id)
+    }
+
+    /// Listed process `i`'s start time (`u64`).
+    pub const fn start(i: usize) -> usize {
+        offset_of!(R, starts) + size_of::<u64>() * i
+    }
+
+    /// Listed process `i`'s console process group.
+    pub const fn group(i: usize) -> usize {
+        offset_of!(R, groups) + size_of::<u32>() * i
+    }
+
+    /// Listed process `i`'s pending-events word.
+    pub const fn events(i: usize) -> usize {
+        offset_of!(R, events) + size_of::<u32>() * i
+    }
+
+    /// Listed process `i`'s attach sequence number.
+    pub const fn seq(i: usize) -> usize {
+        offset_of!(R, seqs) + size_of::<u32>() * i
+    }
 }
 
 /// [`at::NEW_FLAGS`] (D655).
@@ -219,36 +334,68 @@ mod new_flag {
     pub const OWNED_TTY: u32 = 0x2;
 }
 
-/// A screen buffer's slot (D653 item 3): its state beside its cells. Slot 0
-/// is the console's first buffer, which never goes.
+nt_types::abi_struct! {
+    #[layout(size = 256, no_padding)]
+    /// A screen buffer's slot (D653 item 3, D702): its state beside its
+    /// cells. Slot 0 is the console's first buffer, which never goes. Its
+    /// fields are words of the record ([`slot`]).
+    #[repr(C)]
+    struct Slot {
+        /// [`flag`] bits.
+        flags: u32 = 0,
+        /// Handle objects naming it, in every attached process.
+        refs: u32 = 4,
+        mode: u32 = 8,
+        /// `COORD`s packed: X low, Y high.
+        buffer: u32 = 12,
+        window_lt: u32 = 16,
+        window_rb: u32 = 20,
+        cursor: u32 = 24,
+        cursor_size: u32 = 28,
+        cursor_visible: u32 = 32,
+        attributes: u32 = 36,
+        /// `DECSC`'s cursor and attribute.
+        saved_cursor: u32 = 40,
+        saved_attr: u32 = 44,
+        /// An A write's unfinished character (D653 item 1): count, bytes.
+        carry_len: u32 = 48,
+        carry: [u8; 4] = 52,
+        /// The VT parser: state, units kept, the units.
+        vt_state: u32 = 56,
+        vt_len: u32 = 60,
+        /// The row the grid's row 0 is stored in (a whole-buffer scroll turns
+        /// the rows instead of moving them).
+        top: u32 = 64,
+        vt_buf: [u16; screen::VT_MAX] = 68,
+        _r0: [u8; 60] = 196,
+    }
+}
+
+/// A slot's field offsets, from [`Slot`].
 mod slot {
-    pub const SIZE: usize = 256;
-    /// [`super::flag`] bits.
-    pub const FLAGS: usize = 0;
-    /// Handle objects naming it, in every attached process.
-    pub const REFS: usize = 4;
-    pub const MODE: usize = 8;
-    /// `COORD`s packed: X low, Y high.
-    pub const BUFFER: usize = 12;
-    pub const WINDOW_LT: usize = 16;
-    pub const WINDOW_RB: usize = 20;
-    pub const CURSOR: usize = 24;
-    pub const CURSOR_SIZE: usize = 28;
-    pub const CURSOR_VISIBLE: usize = 32;
-    pub const ATTRIBUTES: usize = 36;
-    /// `DECSC`'s cursor and attribute.
-    pub const SAVED_CURSOR: usize = 40;
-    pub const SAVED_ATTR: usize = 44;
-    /// An A write's unfinished character (D653 item 1): count, bytes.
-    pub const CARRY_LEN: usize = 48;
-    pub const CARRY: usize = 52;
-    /// The VT parser: state, units kept, the units (`screen::VT_MAX`).
-    pub const VT_STATE: usize = 56;
-    pub const VT_LEN: usize = 60;
-    /// The row the grid's row 0 is stored in (a whole-buffer scroll turns
-    /// the rows instead of moving them).
-    pub const TOP: usize = 64;
-    pub const VT_BUF: usize = 68;
+    use core::mem::{offset_of, size_of};
+
+    use super::Slot as S;
+
+    pub const SIZE: usize = size_of::<S>();
+    pub const FLAGS: usize = offset_of!(S, flags);
+    pub const REFS: usize = offset_of!(S, refs);
+    pub const MODE: usize = offset_of!(S, mode);
+    pub const BUFFER: usize = offset_of!(S, buffer);
+    pub const WINDOW_LT: usize = offset_of!(S, window_lt);
+    pub const WINDOW_RB: usize = offset_of!(S, window_rb);
+    pub const CURSOR: usize = offset_of!(S, cursor);
+    pub const CURSOR_SIZE: usize = offset_of!(S, cursor_size);
+    pub const CURSOR_VISIBLE: usize = offset_of!(S, cursor_visible);
+    pub const ATTRIBUTES: usize = offset_of!(S, attributes);
+    pub const SAVED_CURSOR: usize = offset_of!(S, saved_cursor);
+    pub const SAVED_ATTR: usize = offset_of!(S, saved_attr);
+    pub const CARRY_LEN: usize = offset_of!(S, carry_len);
+    pub const CARRY: usize = offset_of!(S, carry);
+    pub const VT_STATE: usize = offset_of!(S, vt_state);
+    pub const VT_LEN: usize = offset_of!(S, vt_len);
+    pub const TOP: usize = offset_of!(S, top);
+    pub const VT_BUF: usize = offset_of!(S, vt_buf);
 }
 
 /// [`slot::FLAGS`].
@@ -285,15 +432,14 @@ pub mod events {
 }
 
 /// The record's size in bytes.
-pub const RECORD_SIZE: usize = at::CELLS + 4 * MAX_CELLS * MAX_SCREENS;
+pub const RECORD_SIZE: usize = core::mem::size_of::<RecordLayout>();
 
-const _: () = assert!(at::SEQS + 4 * MAX_LISTED <= at::TITLE);
-const _: () = assert!(at::PARSER_BUF + vt::MAX_PENDING <= at::TERMIOS);
-const _: () = assert!(at::TERMIOS + 64 <= at::ATTACHED);
-const _: () = assert!(sys::tty::TERMIOS_SIZE <= 64);
+// What the head embeds fits its field (D688 rule 11): sys's mutex, the
+// parser's bytes and the termios.
 const _: () = assert!(at::LOCK + sys::shm::MUTEX_SIZE <= at::INPUT_MODE);
-const _: () = assert!(at::PARSER_SINCE.is_multiple_of(8) && at::STARTS.is_multiple_of(8));
-const _: () = assert!(slot::VT_BUF + 2 * screen::VT_MAX <= slot::SIZE);
+const _: () = assert!(at::PARSER_BUF + vt::MAX_PENDING <= at::TERMIOS);
+const _: () = assert!(at::TERMIOS + sys::tty::TERMIOS_SIZE <= core::mem::offset_of!(RecordHeader, _r1));
+const _: () = assert!(at::CELLS.is_multiple_of(4096));
 const _: () = assert!(RECORD_SIZE <= u32::MAX as usize);
 
 /// The defaults of a new console (D651 items 4, 5, 7).
@@ -336,7 +482,7 @@ const fn slot_off(i: usize) -> usize {
 
 /// Slot `i`'s cells' offset.
 const fn cells_off(i: usize) -> usize {
-    at::CELLS + 4 * MAX_CELLS * i
+    at::CELLS + core::mem::size_of::<[u32; MAX_CELLS]>() * i
 }
 
 fn pack(x: i16, y: i16) -> u32 {
@@ -566,7 +712,7 @@ impl Record {
     /// watcher (D654 item 4). The word is atomic: the watcher takes it
     /// without the lock.
     fn signal_events(&self, i: usize, bits: u32) {
-        let w = self.map.u32_at(at::EVENTS + 4 * i);
+        let w = self.map.u32_at(at::events(i));
         w.fetch_or(bits, Ordering::AcqRel);
         sys::shm::futex_wake(w, u32::MAX);
     }
@@ -574,12 +720,12 @@ impl Record {
     /// Free attached slot `i`: its process, start time, group and pending
     /// events go (D654 item 4: a dead slot's events are dropped).
     fn free_slot(&self, g: &Guard<'_>, i: usize) {
-        self.set(g, at::ATTACHED + 8 * i, 0);
-        self.set(g, at::ATTACHED + 8 * i + 4, 0);
-        self.set64(g, at::STARTS + 8 * i, 0);
-        self.set(g, at::GROUPS + 4 * i, 0);
-        self.set(g, at::EVENTS + 4 * i, 0);
-        self.set(g, at::SEQS + 4 * i, 0);
+        self.set(g, at::windows_id(i), 0);
+        self.set(g, at::host_id(i), 0);
+        self.set64(g, at::start(i), 0);
+        self.set(g, at::group(i), 0);
+        self.set(g, at::events(i), 0);
+        self.set(g, at::seq(i), 0);
     }
 
     /// The saved termios, if one is saved.
@@ -775,18 +921,18 @@ impl Console {
                 c.record.set(&g, at::ATTACHED_COUNT, n.saturating_add(1));
             }
             // A free slot has host id 0 (no process has it).
-            let slot = (0..MAX_LISTED).filter(|_| listed).find(|&i| c.record.get(&g, at::ATTACHED + 8 * i + 4) == 0);
+            let slot = (0..MAX_LISTED).filter(|_| listed).find(|&i| c.record.get(&g, at::host_id(i)) == 0);
             if let Some(i) = slot {
-                c.record.set(&g, at::ATTACHED + 8 * i, c.ids.0);
-                c.record.set(&g, at::ATTACHED + 8 * i + 4, c.ids.1);
-                c.record.set64(&g, at::STARTS + 8 * i, start);
-                c.record.set(&g, at::GROUPS + 4 * i, group);
+                c.record.set(&g, at::windows_id(i), c.ids.0);
+                c.record.set(&g, at::host_id(i), c.ids.1);
+                c.record.set64(&g, at::start(i), start);
+                c.record.set(&g, at::group(i), group);
                 // Events raised for the slot's last holder are not this
                 // process's.
-                c.record.set(&g, at::EVENTS + 4 * i, 0);
+                c.record.set(&g, at::events(i), 0);
                 let seq = c.record.get(&g, at::SEQ_NEXT).wrapping_add(1);
                 c.record.set(&g, at::SEQ_NEXT, seq);
-                c.record.set(&g, at::SEQS + 4 * i, seq);
+                c.record.set(&g, at::seq(i), seq);
             }
             slot
         };
@@ -799,11 +945,11 @@ impl Console {
     fn prune(&self, g: &Guard<'_>) {
         let r = &self.record;
         for i in 0..MAX_LISTED {
-            let host = r.get(g, at::ATTACHED + 8 * i + 4);
+            let host = r.get(g, at::host_id(i));
             if host == 0 {
                 continue;
             }
-            let start = r.get64(g, at::STARTS + 8 * i);
+            let start = r.get64(g, at::start(i));
             if sys::process::live_start_ticks(host as i32) == Some(start) {
                 continue;
             }
@@ -873,8 +1019,8 @@ impl Console {
         let g = self.record.lock();
         self.prune(&g);
         let mut listed: Vec<(u32, u32)> = (0..MAX_LISTED)
-            .filter(|&i| self.record.get(&g, at::ATTACHED + 8 * i + 4) != 0)
-            .map(|i| (self.record.get(&g, at::SEQS + 4 * i), self.record.get(&g, at::ATTACHED + 8 * i)))
+            .filter(|&i| self.record.get(&g, at::host_id(i)) != 0)
+            .map(|i| (self.record.get(&g, at::seq(i)), self.record.get(&g, at::windows_id(i))))
             .collect();
         listed.sort_by_key(|&(seq, _)| std::cmp::Reverse(seq));
         (self.record.get(&g, at::ATTACHED_COUNT), listed.into_iter().map(|(_, id)| id).collect())
@@ -1003,7 +1149,7 @@ impl Console {
         drop(g);
         // This process's control watcher ends (it sees the detach).
         if let Some(i) = self.slot {
-            let w = self.record.map.u32_at(at::EVENTS + 4 * i);
+            let w = self.record.map.u32_at(at::events(i));
             w.fetch_or(events::WAKE, Ordering::AcqRel);
             sys::shm::futex_wake(w, u32::MAX);
         }
@@ -1125,7 +1271,7 @@ impl Console {
         self.group.store(group, Ordering::Release);
         if let Some(i) = self.slot {
             let g = self.record.lock();
-            self.record.set(&g, at::GROUPS + 4 * i, group);
+            self.record.set(&g, at::group(i), group);
         }
     }
 
@@ -1148,8 +1294,8 @@ impl Console {
         self.prune(g);
         let r = &self.record;
         let targets: Vec<usize> = (0..MAX_LISTED)
-            .filter(|&i| r.get(g, at::ATTACHED + 8 * i + 4) != 0)
-            .filter(|&i| group == 0 || r.get(g, at::GROUPS + 4 * i) == group)
+            .filter(|&i| r.get(g, at::host_id(i)) != 0)
+            .filter(|&i| group == 0 || r.get(g, at::group(i)) == group)
             .collect();
         if targets.is_empty() {
             return Err(NtStatus::INVALID_PARAMETER);
@@ -1178,7 +1324,7 @@ impl Console {
             std::thread::sleep(timeout);
             return 0;
         };
-        let w = self.record.map.u32_at(at::EVENTS + 4 * i);
+        let w = self.record.map.u32_at(at::events(i));
         let v = w.swap(0, Ordering::AcqRel);
         if v != 0 || self.is_detached() {
             return v;
@@ -1223,11 +1369,11 @@ impl Console {
     pub(crate) fn list_for_test(&self, pid: u32, host: u32, start: u64, group: u32) {
         let r = &self.record;
         let g = r.lock();
-        let i = (0..MAX_LISTED).find(|&i| r.get(&g, at::ATTACHED + 8 * i + 4) == 0).expect("a free slot");
-        r.set(&g, at::ATTACHED + 8 * i, pid);
-        r.set(&g, at::ATTACHED + 8 * i + 4, host);
-        r.set64(&g, at::STARTS + 8 * i, start);
-        r.set(&g, at::GROUPS + 4 * i, group);
+        let i = (0..MAX_LISTED).find(|&i| r.get(&g, at::host_id(i)) == 0).expect("a free slot");
+        r.set(&g, at::windows_id(i), pid);
+        r.set(&g, at::host_id(i), host);
+        r.set64(&g, at::start(i), start);
+        r.set(&g, at::group(i), group);
         r.set(&g, at::ATTACHED_COUNT, r.get(&g, at::ATTACHED_COUNT) + 1);
     }
 }

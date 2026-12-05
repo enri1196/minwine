@@ -5,6 +5,9 @@
 //! once and in one place, and the decoder fuzz target covers them.
 
 use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr};
+use nt_types::abi::{
+    ClientId, CountedReasonContextHead, Plain, TimerBasicInformation, TimerSetCoalescableTimerInfo, UserApcRecord,
+};
 use nt_types::{Class, Handle, NtStatus, RawCall, Sysno};
 
 use crate::platform::{Callback, Request};
@@ -159,9 +162,9 @@ pub enum LocalRequest {
     TestAlert,
     /// `MinwineNextUserApc(Apc)` (D249): take the calling thread's oldest
     /// user APC into the 32-byte record at `apc` (routine, then its three
-    /// arguments), for ntdll to call.
+    /// arguments; [`UserApcRecord`], D705), for ntdll to call.
     NextUserApc {
-        apc: GuestPtr<[u64; 4]>,
+        apc: GuestPtr<UserApcRecord>,
     },
     /// `MinwineUserApcFrame(Action)` (D252): enter or leave an APC dispatch
     /// frame of the calling thread, or ask whether one is on its stack.
@@ -189,7 +192,7 @@ pub enum LocalRequest {
     /// (`TimerBasicInformation`, 16 bytes) only, checked by the decoder.
     QueryTimer {
         timer: Handle,
-        buffer: GuestPtr<u8>,
+        buffer: GuestPtr<TimerBasicInformation>,
         return_length: Option<GuestPtr<u32>>,
     },
     /// `NtSetTimerEx(TimerHandle, TimerSetInformationClass,
@@ -275,11 +278,11 @@ pub enum LocalRequest {
 }
 
 /// `MinwineCreateProcess`'s request block (D278,
-/// `nt_types::layout::create_process`), decoded: every string copied once.
+/// `nt_types::create_process`), decoded: every string copied once.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CreateProcess {
     /// The block, where the outputs go.
-    pub block: GuestPtr<u8>,
+    pub block: GuestPtr<nt_types::create_process::CreateProcessRequest>,
     pub image: Vec<u16>,
     pub command_line: Vec<u16>,
     /// The whole block, its double NUL included.
@@ -314,31 +317,29 @@ fn read_units(mem: &dyn GuestMemory, addr: u64, len: u32, max: u32) -> Result<Ve
 }
 
 fn decode_create_process(mem: &dyn GuestMemory, block: u64) -> Result<CreateProcess, NtStatus> {
-    use nt_types::layout::create_process as cp;
-    let ptr = out_ptr::<u8>(block, 8)?;
-    let raw = mem.read_vec(block, cp::SIZE)?;
-    let u32_at = |o: usize| u32::from_le_bytes(raw[o..o + 4].try_into().unwrap_or([0; 4]));
-    let u64_at = |o: usize| u64::from_le_bytes(raw[o..o + 8].try_into().unwrap_or([0; 8]));
-    let flags = u32_at(cp::FLAGS);
+    use nt_types::create_process::{self as cp, CreateProcessRequest};
+    let ptr = out_ptr::<CreateProcessRequest>(block, 8)?;
+    // Copied in once: everything below checks and follows this copy only.
+    let r = mem.read_pod(ptr)?;
+    let flags = r.flags;
     if flags & !cp::FLAGS_VALID != 0 {
         return Err(NtStatus::INVALID_PARAMETER);
     }
-    let image = read_units(mem, u64_at(cp::IMAGE), u32_at(cp::IMAGE_LEN), cp::MAX_STRING)?;
-    let command_line = read_units(mem, u64_at(cp::COMMAND_LINE), u32_at(cp::COMMAND_LINE_LEN), cp::MAX_STRING)?;
-    let environment = read_units(mem, u64_at(cp::ENVIRONMENT), u32_at(cp::ENVIRONMENT_LEN), cp::MAX_ENVIRONMENT)?;
-    let current_directory =
-        read_units(mem, u64_at(cp::CURRENT_DIRECTORY), u32_at(cp::CURRENT_DIRECTORY_LEN), cp::MAX_STRING)?;
+    let image = read_units(mem, r.image, r.image_len, cp::MAX_STRING)?;
+    let command_line = read_units(mem, r.command_line, r.command_line_len, cp::MAX_STRING)?;
+    let environment = read_units(mem, r.environment, r.environment_len, cp::MAX_ENVIRONMENT)?;
+    let current_directory = read_units(mem, r.current_directory, r.current_directory_len, cp::MAX_STRING)?;
     // The environment block ends with its double NUL (an empty one is two
     // NULs); a path is never empty.
     if image.is_empty() || current_directory.is_empty() || !environment.ends_with(&[0, 0]) {
         return Err(NtStatus::INVALID_PARAMETER);
     }
-    let count = u32_at(cp::HANDLE_COUNT);
+    let count = r.handle_count;
     let handle_list = if flags & cp::FLAG_HANDLE_LIST != 0 {
         if count > cp::MAX_HANDLES {
             return Err(NtStatus::INVALID_PARAMETER);
         }
-        let list = u64_at(cp::HANDLE_LIST);
+        let list = r.handle_list;
         if count != 0 && list == 0 {
             return Err(NtStatus::ACCESS_VIOLATION);
         }
@@ -349,35 +350,33 @@ fn decode_create_process(mem: &dyn GuestMemory, block: u64) -> Result<CreateProc
     };
     // The runtime data (D674 item 7): 1 to 65,535 bytes; the reserved word
     // is always 0.
-    if u32_at(cp::RESERVED) != 0 {
+    if r.reserved != 0 {
         return Err(NtStatus::INVALID_PARAMETER);
     }
     let runtime_data = if flags & cp::FLAG_RUNTIME_DATA != 0 {
-        let len = u32_at(cp::RUNTIME_DATA_LEN);
+        let len = r.runtime_data_len;
         if len == 0 || len > cp::MAX_RUNTIME_DATA {
             return Err(NtStatus::INVALID_PARAMETER);
         }
-        let data = u64_at(cp::RUNTIME_DATA);
-        if data == 0 {
+        if r.runtime_data == 0 {
             return Err(NtStatus::ACCESS_VIOLATION);
         }
-        Some(mem.read_vec(data, len as usize)?)
+        Some(mem.read_vec(r.runtime_data, len as usize)?)
     } else {
         None
     };
-    let std = |i: usize| Handle(u64_at(cp::STD_HANDLES + 8 * i));
     Ok(CreateProcess {
         block: ptr,
         image,
         command_line,
         environment,
         current_directory,
-        creation_flags: u32_at(cp::CREATION_FLAGS),
-        startup_flags: u32_at(cp::STARTUP_FLAGS),
+        creation_flags: r.creation_flags,
+        startup_flags: r.startup_flags,
         flags,
         handle_list,
-        std_handles: [std(0), std(1), std(2)],
-        pseudoconsole: (flags & cp::FLAG_PSEUDOCONSOLE != 0).then(|| u64_at(cp::PSEUDOCONSOLE)),
+        std_handles: r.std_handles.map(Handle),
+        pseudoconsole: (flags & cp::FLAG_PSEUDOCONSOLE != 0).then_some(r.pseudoconsole),
         runtime_data,
     })
 }
@@ -414,7 +413,7 @@ pub struct CreateThread {
     pub stack_size: u64,
     pub max_stack_size: u64,
     /// Where the new thread's `CLIENT_ID` goes (`PsAttributeClientId`).
-    pub client_id_out: Option<GuestPtr<u8>>,
+    pub client_id_out: Option<GuestPtr<ClientId>>,
     /// Where its TEB address goes (`PsAttributeTebAddress`).
     pub teb_out: Option<GuestPtr<u64>>,
 }
@@ -424,7 +423,7 @@ pub const LOCK_RAISE_ON_ERRORS: u32 = 1;
 pub const LOCK_TRY_ONLY: u32 = 2;
 
 /// The outputs a `PS_ATTRIBUTE_LIST` asks for: the client id and the TEB.
-type ThreadAttributes = (Option<GuestPtr<u8>>, Option<GuestPtr<u64>>);
+type ThreadAttributes = (Option<GuestPtr<ClientId>>, Option<GuestPtr<u64>>);
 
 /// Read a `PS_ATTRIBUTE_LIST`: its client-id and TEB outputs. Any other
 /// attribute is refused (fail closed).
@@ -473,11 +472,6 @@ fn state_out(mem: &dyn GuestMemory, addr: u64) -> Result<Option<GuestPtr<u8>>, N
     Ok(Some(GuestPtr::new(addr)))
 }
 
-/// `TimerBasicInformation`'s size: `RemainingTime`, `TimerState`, padding.
-pub const TIMER_BASIC_INFORMATION: u32 = 16;
-/// `TIMER_SET_COALESCABLE_TIMER_INFO`'s size on x64.
-pub const TIMER_SET_COALESCABLE: u32 = 48;
-
 /// `NtQueryTimer` (D345, timer probe run r1 query-*): the class, then the
 /// exact length, then the buffer's `ULONG` alignment and presence; the
 /// return length is optional.
@@ -486,7 +480,7 @@ fn decode_query_timer(mem: &dyn GuestMemory, a: &[u64]) -> Result<LocalRequest, 
     if a[1] as u32 != 0 {
         return Err(NtStatus::INVALID_INFO_CLASS);
     }
-    if a[3] as u32 != TIMER_BASIC_INFORMATION {
+    if a[3] as u32 != TimerBasicInformation::SIZE as u32 {
         return Err(NtStatus::INFO_LENGTH_MISMATCH);
     }
     let buffer = crate::out_ptr(a[2], 4)?;
@@ -502,22 +496,17 @@ fn decode_set_timer_ex(mem: &dyn GuestMemory, a: &[u64]) -> Result<LocalRequest,
     if a[1] as u32 != 0 {
         return Err(NtStatus::INVALID_INFO_CLASS);
     }
-    if a[3] as u32 != TIMER_SET_COALESCABLE {
+    if a[3] as u32 != TimerSetCoalescableTimerInfo::SIZE as u32 {
         return Err(NtStatus::INFO_LENGTH_MISMATCH);
     }
-    let info = crate::out_ptr::<u8>(a[2], 4)?.addr();
-    let b = mem.read_vec(info, TIMER_SET_COALESCABLE as usize)?;
-    let q = |o: usize| u64::from_le_bytes(b[o..o + 8].try_into().expect("8 bytes"));
-    let period = u32::try_from(i32::from_le_bytes(b[32..36].try_into().expect("4 bytes")))
-        .map_err(|_| NtStatus::INVALID_PARAMETER_3)?;
-    let wake = match q(24) {
+    let info = mem.read_pod(crate::out_ptr::<TimerSetCoalescableTimerInfo>(a[2], 4)?)?;
+    let period = u32::try_from(info.period as i32).map_err(|_| NtStatus::INVALID_PARAMETER_3)?;
+    let wake = match info.wake_context {
         0 => false,
         p => {
-            let w = mem.read_vec(p, 8)?;
-            let version = u32::from_le_bytes(w[0..4].try_into().expect("4 bytes"));
-            let flags = u32::from_le_bytes(w[4..8].try_into().expect("4 bytes"));
+            let w = mem.read_pod(GuestPtr::<CountedReasonContextHead>::new(p))?;
             // POWER_REQUEST_CONTEXT_VERSION, _SIMPLE_STRING or _DETAILED_STRING.
-            if version != 0 || !matches!(flags, 1 | 2) {
+            if w.version != 0 || !matches!(w.flags, 1 | 2) {
                 return Err(NtStatus::INVALID_PARAMETER);
             }
             true
@@ -525,12 +514,12 @@ fn decode_set_timer_ex(mem: &dyn GuestMemory, a: &[u64]) -> Result<LocalRequest,
     };
     Ok(LocalRequest::SetTimerEx {
         timer: Handle(a[0]),
-        due: q(0) as i64,
-        routine: q(8),
-        context: q(16),
+        due: info.due_time,
+        routine: info.timer_apc_routine,
+        context: info.timer_context,
         wake,
         period,
-        previous: state_out(mem, q(40))?,
+        previous: state_out(mem, info.previous_state)?,
     })
 }
 

@@ -9,7 +9,9 @@
 crate::abi_struct! {
     #[layout(size = 24, no_padding, plain)]
     /// `BP_PAINTPARAMS`. Before: uxtheme `BeginBufferedAnimation` read
-    /// `cbSize` at 0, `prcExclude` at 8 and `pBlendFunction` at 16.
+    /// `cbSize` at 0, `prcExclude` at 8 and `pBlendFunction` at 16;
+    /// `controls::theme::PAINT_PARAMS_SIZE` (24), the `cbSize` it checks,
+    /// is this struct's size.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct BpPaintParams {
@@ -25,7 +27,9 @@ crate::abi_struct! {
 crate::abi_struct! {
     #[layout(size = 16, no_padding, plain)]
     /// `BP_ANIMATIONPARAMS`. Before: uxtheme `BeginBufferedAnimation` read
-    /// `cbSize` at 0 and `dwDuration` at 12.
+    /// `cbSize` at 0 and `dwDuration` at 12;
+    /// `controls::theme::ANIMATION_PARAMS_SIZE` (16), the `cbSize` it
+    /// checks, is this struct's size.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct BpAnimationParams {

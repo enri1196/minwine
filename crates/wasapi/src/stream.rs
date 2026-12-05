@@ -1,24 +1,20 @@
-//! Operation 114's stream records, as `docs/abi.md` ("M9 audio service")
-//! lays them out: OPEN's answer record and STATUS's record. The guest DLL
-//! checks the sizes against `nt_types::window::audio`'s at compile time.
+//! Operation 114's stream records, parsed from the bytes the guest DLL
+//! gave: OPEN's answer record and STATUS's record,
+//! `nt_types::window::audio`'s structs (D709), the one definition the
+//! runtime writes them with.
 
-/// OPEN's record.
-pub const OPEN_SIZE: usize = 24;
-/// STATUS's record.
-pub const STATUS_SIZE: usize = 136;
+use nt_types::abi::Plain;
+use nt_types::window::audio::{self as sel, OpenRecord, StatusRecord};
+
+/// OPEN's record: [`OpenRecord`]'s size.
+pub const OPEN_SIZE: usize = sel::OPEN_SIZE;
+/// STATUS's record: [`StatusRecord`]'s size.
+pub const STATUS_SIZE: usize = sel::STATUS_SIZE;
 
 /// STATUS's stream states.
 pub const STATE_STOPPED: u32 = 0;
 pub const STATE_RUNNING: u32 = 1;
 pub const STATE_INVALIDATED: u32 = 2;
-
-fn u32_at(b: &[u8], o: usize) -> u32 {
-    u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
-}
-
-fn u64_at(b: &[u8], o: usize) -> u64 {
-    u64::from(u32_at(b, o)) | u64::from(u32_at(b, o + 4)) << 32
-}
 
 /// OPEN's record: the stream id and the capacity granted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,10 +25,8 @@ pub struct Opened {
 
 /// OPEN's record in `b`; `None` when it is short or names no stream.
 pub fn opened(b: &[u8]) -> Option<Opened> {
-    if b.len() < OPEN_SIZE {
-        return None;
-    }
-    let o = Opened { id: u64_at(b, 0), capacity: u32_at(b, 8) };
+    let r = OpenRecord::read_from(b)?;
+    let o = Opened { id: r.id, capacity: r.capacity };
     (o.id != 0 && o.capacity != 0).then_some(o)
 }
 
@@ -65,21 +59,19 @@ impl Status {
 
 /// The STATUS record in `b`; `None` when it is short.
 pub fn status(b: &[u8]) -> Option<Status> {
-    if b.len() < STATUS_SIZE {
-        return None;
-    }
-    let known = u32_at(b, 60) & 1 != 0;
-    let rate = u32_at(b, 72);
+    let r = StatusRecord::read_from(b)?;
+    let known = r.flags & sel::STATUS_FORMAT_KNOWN != 0;
+    let rate = r.format.rate;
     Some(Status {
-        state: u32_at(b, 4),
-        epoch: u64_at(b, 8),
-        capacity: u32_at(b, 16),
-        padding: u32_at(b, 20),
-        written: u64_at(b, 24),
-        consumed: u64_at(b, 32),
-        delivered: u64_at(b, 40),
-        captured: u64_at(b, 48),
+        state: r.state,
+        epoch: r.epoch,
+        capacity: r.capacity,
+        padding: r.padding,
+        written: r.written,
+        consumed: r.consumed,
+        delivered: r.delivered,
+        captured: r.captured,
         device_rate: (known && rate != 0).then_some(rate),
-        query_time: u64_at(b, 88),
+        query_time: r.query_time,
     })
 }

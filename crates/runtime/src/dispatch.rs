@@ -18,6 +18,7 @@
 //! notifications, guest callbacks included. Thread creation and the thread
 //! calls are in [`crate::spawn`].
 
+use std::mem::offset_of;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant};
@@ -26,8 +27,9 @@ use gateway::{CallCtx, Completion, InProcessGateway, NtGateway};
 use guest_mem::GuestMemory;
 use nt_abi::local::{LOCK_TRY_ONLY, LocalRequest, MapView};
 use nt_abi::{NtReply, Output};
+use nt_types::abi::{Peb, Plain};
 use nt_types::file::access;
-use nt_types::layout::{PAGE_SIZE, peb};
+use nt_types::layout::PAGE_SIZE;
 use nt_types::{Class, Handle, NtStatus, RawCall, Sysno};
 use pe::{Image, Symbol};
 use sys::entry::{GuestReturn, IntegerReturn, Win64CallFrame};
@@ -144,7 +146,7 @@ pub struct Runtime<H: Host> {
     /// process's queues (D539), started with its first window.
     pub(crate) inbox: OnceLock<()>,
     /// The io_uring reactor (D257), the NT layer's executor of
-    /// asynchronous requests and the waitable timers' (D697); its ring
+    /// asynchronous requests and the waitable timers' (D716); its ring
     /// starts at the first request or timer set.
     pub(crate) io: Option<crate::io::Reactor>,
     /// The child entry and prefix for `CreateProcess` (D278).
@@ -665,7 +667,7 @@ impl<H: Host> Runtime<H> {
     pub fn set_peb(&self, peb_addr: u64) -> Result<(), RunError> {
         *lock(&self.peb) = peb_addr;
         let ldr = lock(&self.modules).ldr_data().unwrap_or(0);
-        self.with_vm(|vm| vm.write(peb_addr + peb::LDR as u64, &ldr.to_le_bytes()))
+        self.with_vm(|vm| vm.write(peb_addr + offset_of!(Peb, ldr) as u64, &ldr.to_le_bytes()))
             .map_err(|err| RunError::Vm { what: "PEB", err })
     }
 
@@ -811,8 +813,9 @@ impl<H: Host> Runtime<H> {
         if self.mem.read(call, &mut raw[..HEAD]).is_err() {
             return status(NtStatus::ACCESS_VIOLATION);
         }
-        let argc = u32::from_le_bytes([raw[4], raw[5], raw[6], raw[7]]) as usize;
-        if 8 + 8 * argc.min(nt_types::MAX_ARGS) > HEAD && self.mem.read(call + HEAD as u64, &mut raw[HEAD..]).is_err() {
+        let argc = u32::read_from(&raw[offset_of!(RawCall, argc)..]).expect("in the header") as usize;
+        let end = offset_of!(RawCall, args) + u64::SIZE * argc.min(nt_types::MAX_ARGS);
+        if end > HEAD && self.mem.read(call + HEAD as u64, &mut raw[HEAD..]).is_err() {
             return status(NtStatus::ACCESS_VIOLATION);
         }
         // Copied once; nothing below reads the guest's record again.
@@ -1049,7 +1052,7 @@ impl<H: Host> Runtime<H> {
             LocalRequest::QueryPerformanceCounter { counter_out, frequency_out } => {
                 let mut outputs = vec![Output::u64(counter_out, self.time.interrupt_time())];
                 if let Some(f) = frequency_out {
-                    outputs.push(Output::u64(f, nt_types::layout::kuser_shared_data::QPC_FREQUENCY_VALUE));
+                    outputs.push(Output::u64(f, nt_types::abi::KuserSharedData::QPC_FREQUENCY));
                 }
                 reply(NtReply::Out { status: NtStatus::SUCCESS, outputs }, mem)
             }
@@ -1084,13 +1087,15 @@ impl<H: Host> Runtime<H> {
                 // parked so a process exit can go on (D72).
                 match blocked(|| self.launch(&req)) {
                     Ok(c) => {
-                        use nt_types::layout::create_process as cp;
-                        let at = |o: usize| req.block.addr() + o as u64;
+                        use guest_mem::field;
+                        use nt_types::create_process::CreateProcessRequest as R;
+                        // In this order, and nothing else of the block (D701).
+                        let b = req.block;
                         let outputs = vec![
-                            Output::u64(guest_mem::GuestPtr::new(at(cp::PROCESS_HANDLE)), c.process.0),
-                            Output::u64(guest_mem::GuestPtr::new(at(cp::THREAD_HANDLE)), c.thread.0),
-                            Output::u32(guest_mem::GuestPtr::new(at(cp::PROCESS_ID)), c.pid),
-                            Output::u32(guest_mem::GuestPtr::new(at(cp::THREAD_ID)), c.tid),
+                            Output::u64(field!(b, R.process_handle), c.process.0),
+                            Output::u64(field!(b, R.thread_handle), c.thread.0),
+                            Output::u32(field!(b, R.process_id), c.pid),
+                            Output::u32(field!(b, R.thread_id), c.tid),
                         ];
                         reply(NtReply::Out { status: NtStatus::SUCCESS, outputs }, mem)
                     }

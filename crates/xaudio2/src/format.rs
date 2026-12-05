@@ -6,7 +6,11 @@
 //! `XAUDIO2_E_INVALID_CALL`; xWMA, which Windows accepts, also writes
 //! `restriction xaudio2-xwma` (a recorded difference).
 
-use crate::guid::{self, Guid};
+use core::mem::size_of;
+
+use nt_types::abi::{Plain, WaveFormatEx, WaveFormatExtensible};
+
+use crate::guid;
 use crate::limits::{XAUDIO2_MAX_AUDIO_CHANNELS, XAUDIO2_MAX_SAMPLE_RATE, XAUDIO2_MIN_SAMPLE_RATE};
 
 pub const WAVE_FORMAT_PCM: u16 = 1;
@@ -18,12 +22,45 @@ pub const WAVE_FORMAT_XMA2: u16 = 0x166;
 pub const WAVE_FORMAT_EXTENSIBLE: u16 = 0xFFFE;
 
 /// `WAVEFORMATEX`'s fixed part and a whole `WAVEFORMATEXTENSIBLE`.
-pub const WAVEFORMATEX_SIZE: usize = 18;
-pub const EXTENSIBLE_SIZE: usize = 40;
-pub const EXTENSIBLE_CB: u16 = 22;
+pub const WAVEFORMATEX_SIZE: usize = size_of::<WaveFormatEx>();
+pub const EXTENSIBLE_SIZE: usize = size_of::<WaveFormatExtensible>();
+pub const EXTENSIBLE_CB: u16 = (EXTENSIBLE_SIZE - WAVEFORMATEX_SIZE) as u16;
 /// `ADPCMWAVEFORMAT` with its seven coefficient pairs, and its `cbSize`.
-pub const ADPCM_SIZE: usize = 50;
-pub const ADPCM_CB: u16 = 32;
+pub const ADPCM_SIZE: usize = size_of::<AdpcmWaveFormat>();
+pub const ADPCM_CB: u16 = (ADPCM_SIZE - WAVEFORMATEX_SIZE) as u16;
+
+nt_types::abi_struct! {
+    #[layout(size = 4, no_padding, plain)]
+    /// `ADPCMCOEFSET` (`mmreg.h`, packed 1): one coefficient pair.
+    #[repr(C, packed)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AdpcmCoefSet {
+        /// `iCoef1`.
+        pub coef1: i16 = 0,
+        /// `iCoef2`.
+        pub coef2: i16 = 2,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 50, no_padding, plain)]
+    /// `ADPCMWAVEFORMAT` (`mmreg.h`, packed 1) with the seven coefficient
+    /// pairs MS-ADPCM has (its `aCoef[]` is variable in the header): the
+    /// one form only XAudio2 takes, so it stays here (D688 rule 5). Before:
+    /// `adpcm`'s `wSamplesPerBlock` 18, `wNumCoef` 20 and pairs from 22.
+    #[repr(C, packed)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AdpcmWaveFormat {
+        /// `wfx`, its `cbSize` 32.
+        pub format: WaveFormatEx = 0,
+        /// `wSamplesPerBlock`.
+        pub samples_per_block: u16 = 18,
+        /// `wNumCoef`.
+        pub num_coef: u16 = 20,
+        /// `aCoef`.
+        pub coef: [AdpcmCoefSet; 7] = 22,
+    }
+}
 /// MS-ADPCM's block sizes in samples: the powers of two from 32 to 512
 /// (D556's documented range as native run r3 narrows it, D561: 100 and
 /// 500 refused).
@@ -79,19 +116,12 @@ pub struct Refused {
 const REFUSED: Refused = Refused { restriction: None };
 const XWMA: Refused = Refused { restriction: Some(RESTRICTION_XWMA) };
 
-fn u16_at(b: &[u8], o: usize) -> u16 {
-    u16::from_le_bytes([b[o], b[o + 1]])
-}
-
-fn u32_at(b: &[u8], o: usize) -> u32 {
-    u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
-}
-
 /// The bytes to copy for the format whose fixed part is `head`: 40 for an
 /// extensible tag with `cbSize` at least 22, 50 for MS-ADPCM with `cbSize`
 /// 32, else 18.
 pub fn size_to_read(head: &[u8; WAVEFORMATEX_SIZE]) -> usize {
-    match (u16_at(head, 0), u16_at(head, 16)) {
+    let f = WaveFormatEx::read_from(head).unwrap_or_default();
+    match (f.format_tag, f.cb_size) {
         (WAVE_FORMAT_EXTENSIBLE, cb) if cb >= EXTENSIBLE_CB => EXTENSIBLE_SIZE,
         (WAVE_FORMAT_ADPCM, ADPCM_CB) => ADPCM_SIZE,
         _ => WAVEFORMATEX_SIZE,
@@ -103,32 +133,32 @@ pub fn size_to_read(head: &[u8; WAVEFORMATEX_SIZE]) -> usize {
 /// channels`, the seven standard coefficients. `nAvgBytesPerSec` is not
 /// checked.
 fn adpcm(b: &[u8]) -> Result<Source, Refused> {
-    if b.len() < ADPCM_SIZE || u16_at(b, 16) != ADPCM_CB {
-        return Err(REFUSED);
-    }
-    let channels = u32::from(u16_at(b, 2));
-    let rate = u32_at(b, 4);
-    let align = u32::from(u16_at(b, 12));
-    let bits = u16_at(b, 14);
-    let spb = u32::from(u16_at(b, 18));
+    let a = match AdpcmWaveFormat::read_from(b) {
+        Some(a) if a.format.cb_size == ADPCM_CB => a,
+        _ => return Err(REFUSED),
+    };
+    let f = a.format;
+    let channels = u32::from(f.channels);
+    let rate = f.samples_per_sec;
+    let align = u32::from(f.block_align);
+    let bits = f.bits_per_sample;
+    let spb = u32::from(a.samples_per_block);
     if !(1..=2).contains(&channels)
         || !(XAUDIO2_MIN_SAMPLE_RATE..=XAUDIO2_MAX_SAMPLE_RATE).contains(&rate)
         || bits != 4
         || !(ADPCM_MIN_SAMPLES_PER_BLOCK..=ADPCM_MAX_SAMPLES_PER_BLOCK).contains(&spb)
         || !spb.is_power_of_two()
         || align * 2 != (spb + 12) * channels
-        || u16_at(b, 20) != 7
+        || a.num_coef != 7
     {
         return Err(REFUSED);
     }
-    for (i, &(c1, c2)) in ADPCM_COEFFICIENTS.iter().enumerate() {
-        let o = 22 + 4 * i;
-        if u16_at(b, o) as i16 != c1 || u16_at(b, o + 2) as i16 != c2 {
-            return Err(REFUSED);
-        }
+    let coef = a.coef;
+    if coef.iter().zip(ADPCM_COEFFICIENTS).any(|(c, (c1, c2))| c.coef1 != c1 || c.coef2 != c2) {
+        return Err(REFUSED);
     }
     let mut bytes = [0u8; MAX_SIZE];
-    bytes[..ADPCM_SIZE].copy_from_slice(&b[..ADPCM_SIZE]);
+    a.write_to(&mut bytes);
     Ok(Source {
         encoding: Encoding::Adpcm,
         channels,
@@ -147,29 +177,27 @@ fn pcm_bits(bits: u16) -> bool {
 
 /// Read and check the format in `b` (as [`size_to_read`] said to copy).
 pub fn source(b: &[u8]) -> Result<Source, Refused> {
-    if b.len() < WAVEFORMATEX_SIZE {
-        return Err(REFUSED);
-    }
-    let tag = u16_at(b, 0);
-    let channels = u32::from(u16_at(b, 2));
-    let rate = u32_at(b, 4);
-    let avg = u32_at(b, 8);
-    let align = u32::from(u16_at(b, 12));
-    let bits = u16_at(b, 14);
-    let cb = u16_at(b, 16);
+    let Some(f) = WaveFormatEx::read_from(b) else { return Err(REFUSED) };
+    let tag = f.format_tag;
+    let channels = u32::from(f.channels);
+    let rate = f.samples_per_sec;
+    let avg = f.avg_bytes_per_sec;
+    let align = u32::from(f.block_align);
+    let bits = f.bits_per_sample;
+    let cb = f.cb_size;
+    let mut ext = None;
     let encoding = match tag {
         WAVE_FORMAT_PCM if pcm_bits(bits) => Encoding::Pcm,
         WAVE_FORMAT_IEEE_FLOAT if bits == 32 => Encoding::Float,
         WAVE_FORMAT_WMAUDIO2 | WAVE_FORMAT_WMAUDIO3 => return Err(XWMA),
         WAVE_FORMAT_ADPCM => return adpcm(b),
         WAVE_FORMAT_EXTENSIBLE => {
-            if cb < EXTENSIBLE_CB || b.len() < EXTENSIBLE_SIZE {
-                return Err(REFUSED);
-            }
-            let valid = u16_at(b, 18);
-            let mask = u32_at(b, 20);
-            let mut sub: Guid = [0; 16];
-            sub.copy_from_slice(&b[24..40]);
+            let x = match WaveFormatExtensible::read_from(b) {
+                Some(x) if cb >= EXTENSIBLE_CB => x,
+                _ => return Err(REFUSED),
+            };
+            ext = Some(x);
+            let (valid, mask, sub) = (x.valid_bits_per_sample, x.channel_mask, x.sub_format.to_bytes());
             let e = if sub == guid::subtype(WAVE_FORMAT_PCM) && pcm_bits(bits) && valid > 0 && valid <= bits {
                 Encoding::Pcm
             } else if sub == guid::subtype(WAVE_FORMAT_IEEE_FLOAT) && bits == 32 && valid > 0 && valid <= bits {
@@ -198,13 +226,16 @@ pub fn source(b: &[u8]) -> Result<Source, Refused> {
         return Err(REFUSED);
     }
     let mut bytes = [0u8; MAX_SIZE];
-    let len = if tag == WAVE_FORMAT_EXTENSIBLE {
-        bytes[..EXTENSIBLE_SIZE].copy_from_slice(&b[..EXTENSIBLE_SIZE]);
-        bytes[16..18].copy_from_slice(&EXTENSIBLE_CB.to_le_bytes());
-        EXTENSIBLE_SIZE
-    } else {
-        bytes[..16].copy_from_slice(&b[..16]);
-        WAVEFORMATEX_SIZE
+    let len = match ext {
+        Some(x) => {
+            WaveFormatExtensible { format: WaveFormatEx { cb_size: EXTENSIBLE_CB, ..x.format }, ..x }
+                .write_to(&mut bytes);
+            EXTENSIBLE_SIZE
+        }
+        None => {
+            WaveFormatEx { cb_size: 0, ..f }.write_to(&mut bytes);
+            WAVEFORMATEX_SIZE
+        }
     };
     Ok(Source { encoding, channels, rate, bits: u32::from(bits), block_align: block, samples_per_block: 1, bytes, len })
 }

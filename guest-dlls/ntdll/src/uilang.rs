@@ -29,14 +29,13 @@ use core::mem::size_of;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use guest_common::field;
-use nt_types::abi::{BuffPtr, KeyBasicInformation, KeyValuePartialInformation, ObjectAttributes, UnicodeString};
-use nt_types::layout::teb;
+use nt_types::abi::{BuffPtr, KeyBasicInformation, KeyValuePartialInformation, ObjectAttributes, Teb, UnicodeString};
 use nt_types::registry::{key_class, value_class};
 use rtl::uilang::{self, Form, Ids};
 
 use crate::heap::HeapBlock;
 use crate::process::{RtlAcquirePebLock, RtlReleasePebLock};
-use crate::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u16, read_u32, read_u64, write_u16, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u16, read_u32, write_u16, write_u32, write_u64};
 use crate::stubs;
 
 const SUCCESS: u32 = 0;
@@ -85,8 +84,9 @@ const INSTALLED_ATTRIBUTES: u32 = 0x171;
 
 // ------------------------------------------------------------ list blocks
 
-fn teb_slot(offset: usize) -> u64 {
-    ptr::teb() + offset as u64
+/// The calling thread's TEB.
+fn teb() -> GuestPtr<Teb> {
+    ptr::this_teb()
 }
 
 // A thread block holds a whole list.
@@ -123,13 +123,12 @@ fn free_block(p: u64) {
 }
 
 /// Put a new block of `N` LANGIDs holding `ids` (none when empty) in TEB
-/// slot `offset`, then free the old one unless `keep_old`; the old block.
-fn replace<const N: usize>(offset: usize, ids: &[u16], keep_old: bool) -> Result<u64, u32> {
-    let slot = teb_slot(offset);
+/// slot `slot`, then free the old one unless `keep_old`; the old block.
+fn replace<const N: usize>(slot: GuestPtr<u64>, ids: &[u16], keep_old: bool) -> Result<u64, u32> {
     let new = if ids.is_empty() { None } else { Some(new_block::<N>(ids).ok_or(NO_MEMORY)?) };
-    let old = read_u64(slot);
+    let old = slot.read();
     // The thread's (its TEB's) until replaced or cleaned up.
-    write_u64(slot, new.map_or(0, HeapBlock::into_raw));
+    slot.write(new.map_or(0, HeapBlock::into_raw));
     if !keep_old {
         free_block(old);
     }
@@ -137,7 +136,7 @@ fn replace<const N: usize>(offset: usize, ids: &[u16], keep_old: bool) -> Result
 }
 
 fn thread_list() -> Ids {
-    read_block(read_u64(teb_slot(teb::PREFERRED_LANGUAGES)))
+    read_block(field!(teb(), Teb.preferred_languages).read())
 }
 
 // ------------------------------------------------------------ the registry
@@ -396,11 +395,12 @@ fn resolved(merged: bool) -> Result<Ids, u32> {
     let user = [user_language()];
     let ids = uilang::resolve(thread.as_slice(), process.as_slice(), &user, &installed(), merged);
     if merged {
-        if read_u64(teb_slot(teb::USER_PREF_LANGUAGES)) == 0 {
-            replace::<USER_IDS>(teb::USER_PREF_LANGUAGES, &user, false)?;
+        let user_slot = field!(teb(), Teb.user_pref_languages);
+        if user_slot.read() == 0 {
+            replace::<USER_IDS>(user_slot, &user, false)?;
         }
-        replace::<MERGED_IDS>(teb::MERGED_PREF_LANGUAGES, ids.as_slice(), false)?;
-        write_u32(teb_slot(teb::MUI_IMPERSONATION), 1);
+        replace::<MERGED_IDS>(field!(teb(), Teb.merged_pref_languages), ids.as_slice(), false)?;
+        field!(teb(), Teb.mui_impersonation).write(1);
     }
     Ok(ids)
 }
@@ -560,15 +560,17 @@ pub extern "system" fn RtlGetUILanguageInfo(flags: u32, langs: u64, fallback: u6
 /// their fields (r1 `teb-cleanup`).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlCleanUpTEBLangLists() {
-    for off in [teb::PREFERRED_LANGUAGES, teb::USER_PREF_LANGUAGES, teb::MERGED_PREF_LANGUAGES] {
-        let slot = teb_slot(off);
-        let p = read_u64(slot);
+    let t = teb();
+    for slot in
+        [field!(t, Teb.preferred_languages), field!(t, Teb.user_pref_languages), field!(t, Teb.merged_pref_languages)]
+    {
+        let p = slot.read();
         if p != 0 {
-            write_u64(slot, 0);
+            slot.write(0);
             free_block(p);
         }
     }
-    write_u32(teb_slot(teb::MUI_IMPERSONATION), 0);
+    field!(t, Teb.mui_impersonation).write(0);
 }
 
 // ------------------------------------------------------------ the set routines
@@ -611,7 +613,7 @@ fn set_thread(flags: u32, list: u64, num: u64, snapshot: u64) -> u32 {
             Err(s) => return s,
         }
     };
-    let old = match replace::<THREAD_IDS>(teb::PREFERRED_LANGUAGES, ids.as_slice(), snapshot != 0) {
+    let old = match replace::<THREAD_IDS>(field!(teb(), Teb.preferred_languages), ids.as_slice(), snapshot != 0) {
         Ok(old) => old,
         Err(s) => return s,
     };
@@ -652,10 +654,10 @@ pub extern "system" fn RtlRestoreThreadPreferredUILanguages(snapshot: u64) -> u8
     if snapshot == 0 {
         return 0;
     }
-    let slot = teb_slot(teb::PREFERRED_LANGUAGES);
-    let old = read_u64(slot);
+    let slot = field!(teb(), Teb.preferred_languages);
+    let old = slot.read();
     let keep = !read_block(snapshot).is_empty();
-    write_u64(slot, if keep { snapshot } else { 0 });
+    slot.write(if keep { snapshot } else { 0 });
     if !keep {
         free_block(snapshot);
     }

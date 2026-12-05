@@ -38,8 +38,10 @@
 //! the hooks' value; `Flags` is not read.
 
 use core::convert::Infallible;
+use core::mem::{offset_of, size_of};
 
 use nt_types::NtStatus;
+use nt_types::abi::{BuffPtr, DelayloadInfo, DelayloadProcDescriptor, ImageDelayloadDescriptor};
 use pe_core::image::{
     Format, IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT, IMAGE_DOS_SIGNATURE, IMAGE_NT_OPTIONAL_HDR64_MAGIC, IMAGE_NT_SIGNATURE,
     ImageHeaders, Infallibly, Reader,
@@ -47,14 +49,8 @@ use pe_core::image::{
 
 use crate::error::dos_error;
 
-/// `sizeof(IMAGE_DELAYLOAD_DESCRIPTOR)`.
-pub const DESCRIPTOR_SIZE: u64 = 32;
-/// `Attributes.RvaBased`.
-pub const ATTR_RVA_BASED: u32 = 1;
 /// `IMAGE_ORDINAL_FLAG64`.
 pub const ORDINAL_FLAG: u64 = 1 << 63;
-/// `sizeof(DELAYLOAD_INFO)` on x64 (r1: `size=72`).
-pub const INFO_SIZE: usize = 72;
 /// The hook's `NotificationReason` for a failed bind (r1: `reason=4`).
 pub const REASON_FAILURE: u32 = 4;
 /// Descriptors read at most (bounds a directory without a terminator).
@@ -62,34 +58,19 @@ const MAX_DESCRIPTORS: u64 = 4096;
 /// Imports of one descriptor bound at most by [`resolve_from_dll`].
 const MAX_IMPORTS: u64 = 65536;
 
-/// `IMAGE_DELAYLOAD_DESCRIPTOR` (`winnt.h`): every field after the
-/// attributes is an RVA, except the time stamp.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Descriptor {
-    pub attributes: u32,
-    pub dll_name_rva: u32,
-    pub module_handle_rva: u32,
-    pub iat_rva: u32,
-    pub int_rva: u32,
-    pub bound_iat_rva: u32,
-    pub unload_iat_rva: u32,
-    pub timestamp: u32,
-}
-
-impl Descriptor {
-    /// The descriptor at `addr`.
-    pub fn read<E: Env + ?Sized>(env: &E, addr: u64) -> Descriptor {
-        let f = |i: u64| env.read_u32(addr + 4 * i);
-        Descriptor {
-            attributes: f(0),
-            dll_name_rva: f(1),
-            module_handle_rva: f(2),
-            iat_rva: f(3),
-            int_rva: f(4),
-            bound_iat_rva: f(5),
-            unload_iat_rva: f(6),
-            timestamp: f(7),
-        }
+/// The descriptor at `addr` in the image, read field by field through
+/// [`Env`] (which reads `u32`s, not bytes), in field order.
+pub fn read_descriptor<E: Env + ?Sized>(env: &E, addr: u64) -> ImageDelayloadDescriptor {
+    type D = ImageDelayloadDescriptor;
+    D {
+        attributes: env.read_u32(addr + offset_of!(D, attributes) as u64),
+        dll_name_rva: env.read_u32(addr + offset_of!(D, dll_name_rva) as u64),
+        module_handle_rva: env.read_u32(addr + offset_of!(D, module_handle_rva) as u64),
+        import_address_table_rva: env.read_u32(addr + offset_of!(D, import_address_table_rva) as u64),
+        import_name_table_rva: env.read_u32(addr + offset_of!(D, import_name_table_rva) as u64),
+        bound_import_address_table_rva: env.read_u32(addr + offset_of!(D, bound_import_address_table_rva) as u64),
+        unload_information_table_rva: env.read_u32(addr + offset_of!(D, unload_information_table_rva) as u64),
+        time_date_stamp: env.read_u32(addr + offset_of!(D, time_date_stamp) as u64),
     }
 }
 
@@ -133,22 +114,24 @@ pub struct Info {
 }
 
 impl Info {
-    /// The 72 bytes: Size, DelayloadDescriptor, ThunkAddress, TargetDllName,
-    /// TargetApiDescriptor (ImportDescribedByName, then the name or the
-    /// ordinal), TargetModuleBase, Unused (0) and LastError, at x64's
-    /// natural alignment.
-    pub fn to_bytes(&self) -> [u8; INFO_SIZE] {
-        let mut b = [0u8; INFO_SIZE];
-        b[0..4].copy_from_slice(&(INFO_SIZE as u32).to_le_bytes());
-        b[8..16].copy_from_slice(&self.descriptor.to_le_bytes());
-        b[16..24].copy_from_slice(&self.thunk.to_le_bytes());
-        b[24..32].copy_from_slice(&self.dll_name.to_le_bytes());
-        let by_name = matches!(self.import, Import::Name(_));
-        b[32..36].copy_from_slice(&u32::from(by_name).to_le_bytes());
-        b[40..48].copy_from_slice(&self.import.proc_arg().to_le_bytes());
-        b[48..56].copy_from_slice(&self.module.to_le_bytes());
-        b[64..68].copy_from_slice(&self.last_error.to_le_bytes());
-        b
+    /// The `DELAYLOAD_INFO` the hook gets: `Size` 72, the procedure as
+    /// `ImportDescribedByName` and the name's address or the ordinal,
+    /// `Unused` and every hole 0.
+    pub fn delayload_info(&self) -> DelayloadInfo {
+        DelayloadInfo {
+            size: size_of::<DelayloadInfo>() as u32,
+            delayload_descriptor: self.descriptor,
+            thunk_address: self.thunk,
+            target_dll_name: self.dll_name,
+            target_api_descriptor: DelayloadProcDescriptor {
+                import_described_by_name: u32::from(matches!(self.import, Import::Name(_))),
+                description: self.import.proc_arg(),
+                ..DelayloadProcDescriptor::default()
+            },
+            target_module_base: self.module,
+            last_error: self.last_error,
+            ..DelayloadInfo::default()
+        }
     }
 }
 
@@ -174,16 +157,24 @@ pub trait Env {
     fn system_hook(&mut self, hook: u64, dll_name: u64, proc: u64) -> u64;
 }
 
+/// The address of entry `i` of the import address or name table at
+/// `table`, an array of `IMAGE_THUNK_DATA64` (one `u64`): `table + i` in
+/// C, wrapping as C's pointer arithmetic does (an IAT slot below the table
+/// gives a huge index).
+fn thunk_at(table: u64, i: u64) -> u64 {
+    table.wrapping_add(i.wrapping_mul(size_of::<u64>() as u64))
+}
+
 /// The import the IAT slot `thunk` of descriptor `d` binds.
-pub fn import_of<E: Env + ?Sized>(env: &E, base: u64, d: &Descriptor, thunk: u64) -> Import {
-    let index = thunk.wrapping_sub(base + u64::from(d.iat_rva)) / 8;
-    let entry = env.read_u64((base + u64::from(d.int_rva)).wrapping_add(index.wrapping_mul(8)));
+pub fn import_of<E: Env + ?Sized>(env: &E, base: u64, d: &ImageDelayloadDescriptor, thunk: u64) -> Import {
+    let index = thunk.wrapping_sub(base + u64::from(d.import_address_table_rva)) / size_of::<u64>() as u64;
+    let entry = env.read_u64(thunk_at(base + u64::from(d.import_name_table_rva), index));
     Import::of_entry(base, entry)
 }
 
 /// The module of descriptor `d`: the slot's, or the DLL loaded (pinned)
 /// and stored in the slot.
-fn module_of<E: Env + ?Sized>(env: &mut E, base: u64, d: &Descriptor) -> Result<u64, NtStatus> {
+fn module_of<E: Env + ?Sized>(env: &mut E, base: u64, d: &ImageDelayloadDescriptor) -> Result<u64, NtStatus> {
     let slot = base + u64::from(d.module_handle_rva);
     match env.read_u64(slot) {
         0 => {
@@ -205,8 +196,8 @@ pub fn resolve<E: Env + ?Sized>(
     sys_hook: u64,
     thunk: u64,
 ) -> u64 {
-    let d = Descriptor::read(env, descriptor);
-    if d.attributes & ATTR_RVA_BASED == 0 {
+    let d = read_descriptor(env, descriptor);
+    if d.attributes & ImageDelayloadDescriptor::ATTRIBUTE_RVA_BASED == 0 {
         return 0;
     }
     let import = import_of(env, base, &d, thunk);
@@ -268,21 +259,22 @@ pub fn descriptors<E: Env + ?Sized>(env: &E, base: u64) -> impl Iterator<Item = 
         }
     }
     let first = base + u64::from(dir);
-    (0..MAX_DESCRIPTORS)
-        .map(move |i| first + i * DESCRIPTOR_SIZE)
-        .take_while(move |&a| dir != 0 && env.read_u32(a + 4) != 0)
+    (0..MAX_DESCRIPTORS).map(move |i| first + i * size_of::<ImageDelayloadDescriptor>() as u64).take_while(move |&a| {
+        dir != 0 && env.read_u32(a + offset_of!(ImageDelayloadDescriptor, dll_name_rva) as u64) != 0
+    })
 }
 
 /// Do the NUL-terminated ANSI string at `addr` and `name` match without
 /// regard to ASCII case?
 fn same_name<E: Env + ?Sized>(env: &E, addr: u64, name: &[u8]) -> bool {
+    let text = BuffPtr::<u8>::new(addr);
     for (i, &c) in name.iter().enumerate() {
-        let b = env.read_u8(addr + i as u64);
+        let b = env.read_u8(text.add(i).addr());
         if b == 0 || !b.eq_ignore_ascii_case(&c) {
             return false;
         }
     }
-    env.read_u8(addr + name.len() as u64) == 0
+    env.read_u8(text.add(name.len()).addr()) == 0
 }
 
 /// `LdrResolveDelayLoadsFromDll(ParentModuleBase, TargetDllName, Flags)`:
@@ -292,22 +284,24 @@ pub fn resolve_from_dll<E: Env + ?Sized>(env: &mut E, base: u64, name: &[u8], fl
     if flags != 0 {
         return NtStatus::INVALID_PARAMETER;
     }
-    let Some(at) = descriptors(env, base).find(|&a| same_name(env, base + u64::from(env.read_u32(a + 4)), name)) else {
+    let dll_name =
+        |a: u64| base + u64::from(env.read_u32(a + offset_of!(ImageDelayloadDescriptor, dll_name_rva) as u64));
+    let Some(at) = descriptors(env, base).find(|&a| same_name(env, dll_name(a), name)) else {
         return NtStatus::DLL_NOT_FOUND;
     };
-    let d = Descriptor::read(env, at);
-    if d.attributes & ATTR_RVA_BASED == 0 {
+    let d = read_descriptor(env, at);
+    if d.attributes & ImageDelayloadDescriptor::ATTRIBUTE_RVA_BASED == 0 {
         return NtStatus::DELAY_LOAD_FAILED;
     }
-    let (iat, int) = (base + u64::from(d.iat_rva), base + u64::from(d.int_rva));
+    let (iat, int) = (base + u64::from(d.import_address_table_rva), base + u64::from(d.import_name_table_rva));
     for i in 0..MAX_IMPORTS {
-        let entry = env.read_u64(int + 8 * i);
+        let entry = env.read_u64(thunk_at(int, i));
         if entry == 0 {
             break;
         }
         let r = module_of(env, base, &d).and_then(|m| env.procedure(m, Import::of_entry(base, entry)));
         match r {
-            Ok(addr) => env.write_slot(iat + 8 * i, addr),
+            Ok(addr) => env.write_slot(thunk_at(iat, i), addr),
             Err(_) => return NtStatus::DELAY_LOAD_FAILED,
         }
     }
@@ -317,6 +311,7 @@ pub fn resolve_from_dll<E: Env + ?Sized>(env: &mut E, base: u64, name: &[u8], fl
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nt_types::abi::Plain;
     extern crate std;
     use std::vec;
     use std::vec::Vec;
@@ -388,7 +383,10 @@ mod tests {
             f.put(u64::from(NAMES) + 0x50, b"\0\0fn\0");
             f.put(u64::from(NAMES) + 0x60, b"\0\0nosuch\0");
             let d = |f: &mut Fake, at: u64, name: u32, slot: u32, iat: u32, int: u32| {
-                for (i, v) in [ATTR_RVA_BASED, name, slot, iat, int, 0, 0, 0].into_iter().enumerate() {
+                for (i, v) in [ImageDelayloadDescriptor::ATTRIBUTE_RVA_BASED, name, slot, iat, int, 0, 0, 0]
+                    .into_iter()
+                    .enumerate()
+                {
                     f.put_u32(at + 4 * i as u64, v);
                 }
             };
@@ -474,7 +472,7 @@ mod tests {
         let f = Fake::new(true);
         let all: Vec<u64> = descriptors(&f, BASE).collect();
         assert_eq!(all, [BASE + DESC, BASE + DESC + 32]);
-        let d = Descriptor::read(&f, all[1]);
+        let d = read_descriptor(&f, all[1]);
         assert_eq!(f.name_at(BASE + u64::from(d.dll_name_rva)), b"absent.dll");
         assert_eq!(d.attributes, 1);
         let one = Fake::new(false);
@@ -495,7 +493,7 @@ mod tests {
     #[test]
     fn the_thunk_index_picks_a_name_or_an_ordinal() {
         let f = Fake::new(false);
-        let d = Descriptor::read(&f, BASE + DESC);
+        let d = read_descriptor(&f, BASE + DESC);
         assert_eq!(import_of(&f, BASE, &d, BASE + u64::from(IAT)), Import::Name(BASE + u64::from(NAMES) + 0x22));
         assert_eq!(import_of(&f, BASE, &d, BASE + u64::from(IAT) + 8), Import::Ordinal(7));
     }
@@ -598,14 +596,15 @@ mod tests {
             module: 0x4444,
             last_error: 182,
         };
-        let b = i.to_bytes();
+        let mut b = [0xAAu8; 72];
+        i.delayload_info().write_to(&mut b);
         let q = |o: usize| u64::from_le_bytes(b[o..o + 8].try_into().unwrap());
         assert_eq!(u32::from_le_bytes(b[0..4].try_into().unwrap()), 72);
         assert_eq!(
             (q(8), q(16), q(24), q(32), q(40), q(48), q(56), q(64)),
             (0x1111, 0x2222, 0x3333, 0, 999, 0x4444, 0, 182)
         );
-        let b = Info { import: Import::Name(0x5555), ..i }.to_bytes();
+        Info { import: Import::Name(0x5555), ..i }.delayload_info().write_to(&mut b);
         assert_eq!((b[32], u64::from_le_bytes(b[40..48].try_into().unwrap())), (1, 0x5555));
     }
 

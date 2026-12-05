@@ -2,7 +2,30 @@
 //! offset. Never interpret the public pointer as an ordinary heap block.
 use crate::{errno, heap, invalid};
 use errno::{EINVAL, ENOMEM};
-use guest_common::ptr;
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr};
+nt_types::abi_struct! {
+    // Today's offsets before the public pointer (the former `p - 32` to
+    // `p - 8`), `crt::aligned::HEADER` bytes (D181).
+    #[layout(size = 32, no_padding)]
+    /// The header just before an aligned block's public pointer, inside
+    /// the heap block the program's block lies in (reached by address only,
+    /// D688 rule 1).
+    #[repr(C)]
+    struct Header {
+        /// The heap block, which `_aligned_free` releases.
+        block: u64 = 0,
+        /// The requested size, which `_aligned_msize` returns.
+        size: u64 = 8,
+        align: u64 = 16,
+        offset: u64 = 24,
+    }
+}
+const _: () = assert!(size_of::<Header>() as u64 == crt::aligned::HEADER);
+/// The header of the aligned block at `p`.
+fn header(p: u64) -> GuestPtr<Header> {
+    GuestPtr::new(p - crt::aligned::HEADER)
+}
 fn bad() -> u64 {
     invalid::parameter();
     errno::set(EINVAL);
@@ -26,10 +49,11 @@ fn allocate(size: u64, align: u64, offset: u64) -> u64 {
         errno::set(ENOMEM);
         return 0;
     };
-    ptr::write_u64(p - 32, b);
-    ptr::write_u64(p - 24, size);
-    ptr::write_u64(p - 16, align);
-    ptr::write_u64(p - 8, offset);
+    let h = header(p);
+    field!(h, Header.block).write(b);
+    field!(h, Header.size).write(size);
+    field!(h, Header.align).write(align);
+    field!(h, Header.offset).write(offset);
     p
 }
 #[unsafe(no_mangle)]
@@ -43,7 +67,7 @@ pub extern "C" fn _aligned_offset_malloc(size: u64, align: u64, offset: u64) -> 
 #[unsafe(no_mangle)]
 pub extern "C" fn _aligned_free(p: u64) {
     if p != 0 {
-        heap::release(ptr::read_u64(p - 32));
+        heap::release(field!(header(p), Header.block).read());
     }
 }
 #[unsafe(no_mangle)]
@@ -52,11 +76,12 @@ pub extern "C" fn _aligned_msize(p: u64, align: u64, offset: u64) -> u64 {
         bad();
         return u64::MAX;
     }
-    if ptr::read_u64(p - 16) != align || ptr::read_u64(p - 8) != offset {
+    let h = header(p);
+    if field!(h, Header.align).read() != align || field!(h, Header.offset).read() != offset {
         bad();
         return u64::MAX;
     }
-    ptr::read_u64(p - 24)
+    field!(h, Header.size).read()
 }
 fn resize(p: u64, size: u64, align: u64, offset: u64, zero: bool) -> u64 {
     if !align.is_power_of_two() || (offset != 0 && offset >= size) {
@@ -66,10 +91,15 @@ fn resize(p: u64, size: u64, align: u64, offset: u64, zero: bool) -> u64 {
         _aligned_free(p);
         return 0;
     }
-    if p != 0 && (ptr::read_u64(p - 16) != align || ptr::read_u64(p - 8) != offset) {
-        return bad();
-    }
-    let old = if p == 0 { 0 } else { ptr::read_u64(p - 24) };
+    let old = if p == 0 {
+        0
+    } else {
+        let h = header(p);
+        if field!(h, Header.align).read() != align || field!(h, Header.offset).read() != offset {
+            return bad();
+        }
+        field!(h, Header.size).read()
+    };
     let q = allocate(size, align, offset);
     if q == 0 {
         return 0;

@@ -52,7 +52,7 @@ fn probes_open_exactly_what_they_return_and_nothing_else() {
     }
     assert_eq!(open_fd_count(), before, "a dropped ring closes all its descriptors");
 
-    // The `io_uring.timeout` check (D697) makes and drops its own ring.
+    // The `io_uring.timeout` check (D716) makes and drops its own ring.
     if let Err(e) = uring::timeout_probe() {
         assert!(matches!(e.raw_os_error(), Some(38 | 1 | 13)), "unexpected timeout probe error: {e}");
     }

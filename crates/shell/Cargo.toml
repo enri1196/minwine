@@ -1,12 +1,13 @@
 [package]
 name = "shell"
-description = "Known folders and the shell path helpers' pure logic (M9 Task 22): the shlwapi Path* rules, PathCch canonicalization and buffers, the known-folder table and resolution, indirect-string parsing. no_std without alloc; shared with kernelbase/shlwapi/shell32 and tested on the host against native evidence."
+description = "Known folders and the shell path helpers' pure logic (M9 Task 22): the shlwapi Path* rules, PathCch canonicalization and buffers, the known-folder table and resolution, indirect-string parsing. no_std without alloc; shared with kernelbase/shlwapi/shell32 and tested on the host against native evidence. Its one dependency is nt-types, for the shared Windows structures (D688 rule 5)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+nt-types.workspace = true
 
 [lints]
 workspace = true

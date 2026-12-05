@@ -1,14 +1,32 @@
 //! The virtual-memory calls, decoded from mock guest memory and run on a
 //! VA manager over the mock host. Includes malicious arguments.
 
-use guest_mem::{GuestMemoryExt, VecMemory};
+use guest_mem::{GuestMemoryExt, GuestPtr, VecMemory, field};
 use nt_types::{RawCall, Sysno};
 
 use super::*;
 use crate::testing::MockHost;
 
-const ARGS: u64 = 0x1000_0000; // base, size, old protect, return length
+const ARGS: u64 = 0x1000_0000;
 const MBI: u64 = 0x1001_0000;
+
+nt_types::abi_struct! {
+    #[layout(size = 32, no_padding)]
+    /// The calls' in-out arguments at `ARGS` (the tests' own layout).
+    #[repr(C)]
+    struct Args {
+        base: u64 = 0,
+        size: u64 = 8,
+        old_protect: u32 = 16,
+        _pad: u32 = 20,
+        return_length: u64 = 24,
+    }
+}
+
+const BASE: GuestPtr<u64> = field!(GuestPtr::<Args>::new(ARGS), Args.base);
+const SIZE: GuestPtr<u64> = field!(GuestPtr::<Args>::new(ARGS), Args.size);
+const OLD_PROTECT: GuestPtr<u32> = field!(GuestPtr::<Args>::new(ARGS), Args.old_protect);
+const RETURN_LENGTH: GuestPtr<u64> = field!(GuestPtr::<Args>::new(ARGS), Args.return_length);
 
 struct T {
     vm: Vm<MockHost>,
@@ -31,39 +49,49 @@ impl T {
     }
 
     fn set(&self, base: u64, size: u64) {
-        self.m.write_u64(ARGS, base).unwrap();
-        self.m.write_u64(ARGS + 8, size).unwrap();
+        self.m.write_pod(BASE, &base).unwrap();
+        self.m.write_pod(SIZE, &size).unwrap();
     }
 
     fn out(&self) -> (u64, u64) {
-        (self.m.read_u64(ARGS).unwrap(), self.m.read_u64(ARGS + 8).unwrap())
+        (self.m.read_pod(BASE).unwrap(), self.m.read_pod(SIZE).unwrap())
+    }
+
+    /// The `OldProtect` of the last `NtProtectVirtualMemory`.
+    fn old_protect(&self) -> u32 {
+        self.m.read_pod(OLD_PROTECT).unwrap()
     }
 
     fn alloc(&mut self, base: u64, size: u64, ty: u32, prot: u32) -> NtStatus {
         self.set(base, size);
-        self.call(RawCall::new(Sysno::NtAllocateVirtualMemory, &[u64::MAX, ARGS, 0, ARGS + 8, ty as u64, prot as u64]))
+        self.call(RawCall::new(
+            Sysno::NtAllocateVirtualMemory,
+            &[u64::MAX, ARGS, 0, SIZE.addr(), ty as u64, prot as u64],
+        ))
     }
 
     fn free(&mut self, base: u64, size: u64, ty: u32) -> NtStatus {
         self.set(base, size);
-        self.call(RawCall::new(Sysno::NtFreeVirtualMemory, &[u64::MAX, ARGS, ARGS + 8, ty as u64]))
+        self.call(RawCall::new(Sysno::NtFreeVirtualMemory, &[u64::MAX, ARGS, SIZE.addr(), ty as u64]))
     }
 
     fn protect(&mut self, base: u64, size: u64, prot: u32) -> NtStatus {
         self.set(base, size);
-        self.call(RawCall::new(Sysno::NtProtectVirtualMemory, &[u64::MAX, ARGS, ARGS + 8, prot as u64, ARGS + 16]))
+        self.call(RawCall::new(
+            Sysno::NtProtectVirtualMemory,
+            &[u64::MAX, ARGS, SIZE.addr(), prot as u64, OLD_PROTECT.addr()],
+        ))
     }
 
     fn query(&mut self, addr: u64) -> NtStatus {
-        self.call(RawCall::new(Sysno::NtQueryVirtualMemory, &[u64::MAX, addr, 0, MBI, 48, ARGS + 24]))
+        self.call(RawCall::new(Sysno::NtQueryVirtualMemory, &[u64::MAX, addr, 0, MBI, 48, RETURN_LENGTH.addr()]))
     }
 
     /// (BaseAddress, AllocationBase, AllocationProtect, RegionSize, State,
     /// Protect, Type) of the last query.
     fn mbi(&self) -> (u64, u64, u32, u64, u32, u32, u32) {
-        let r64 = |o| self.m.read_u64(MBI + o).unwrap();
-        let r32 = |o| self.m.read_u32(MBI + o).unwrap();
-        (r64(0), r64(8), r32(16), r64(24), r32(32), r32(36), r32(40))
+        let i = self.m.read_pod(GuestPtr::<MemoryBasicInformation>::new(MBI)).unwrap();
+        (i.base_address, i.allocation_base, i.allocation_protect, i.region_size, i.state, i.protect, i.type_)
     }
 }
 
@@ -77,14 +105,14 @@ fn reserve_commit_protect_query_free() {
     assert_eq!(t.out(), (base + 0x1000, 0x2000), "page-rounded outwards");
     assert_eq!(t.query(base + 0x1800), NtStatus::SUCCESS);
     assert_eq!(t.mbi(), (base + 0x1000, base, PAGE_READWRITE, 0x2000, MEM_COMMIT, PAGE_READWRITE, MEM_PRIVATE));
-    assert_eq!(t.m.read_u64(ARGS + 24).unwrap(), 48, "ReturnLength");
+    assert_eq!(t.m.read_pod(RETURN_LENGTH).unwrap(), 48, "ReturnLength");
     // Re-committing applies the new protection (D36, checked under the
     // oracle).
     assert_eq!(t.alloc(base + 0x1000, 0x1000, MEM_COMMIT, PAGE_READONLY), NtStatus::SUCCESS);
     assert_eq!(t.query(base + 0x1000), NtStatus::SUCCESS);
     assert_eq!(t.mbi().5, PAGE_READONLY);
     assert_eq!(t.protect(base + 0x1000, 0x2000, PAGE_EXECUTE_READ), NtStatus::SUCCESS);
-    assert_eq!(t.m.read_u32(ARGS + 16).unwrap(), PAGE_READONLY, "old protection of the first page");
+    assert_eq!(t.old_protect(), PAGE_READONLY, "old protection of the first page");
     assert_eq!(t.out(), (base + 0x1000, 0x2000));
     assert_eq!(t.query(base), NtStatus::SUCCESS);
     assert_eq!((t.mbi().4, t.mbi().5), (MEM_RESERVE, 0));
@@ -163,17 +191,17 @@ fn execute_read_write_allocation_protection_and_query() {
     assert_eq!(t.vm.host().prot(base), Some(Some(Protect::ExecuteReadWrite)), "host-mapped RWX");
     // RWX -> RX -> RWX on the middle page, each returning the old protection.
     assert_eq!(t.protect(base + 0x1000, 0x1000, PAGE_EXECUTE_READ), NtStatus::SUCCESS);
-    assert_eq!(t.m.read_u32(ARGS + 16).unwrap(), PAGE_EXECUTE_READWRITE);
+    assert_eq!(t.old_protect(), PAGE_EXECUTE_READWRITE);
     assert_eq!(t.query(base), NtStatus::SUCCESS);
     assert_eq!(t.mbi().3, 0x1000, "the protection change splits the run");
     assert_eq!(t.protect(base + 0x1000, 1, PAGE_EXECUTE_READWRITE), NtStatus::SUCCESS);
-    assert_eq!(t.m.read_u32(ARGS + 16).unwrap(), PAGE_EXECUTE_READ);
+    assert_eq!(t.old_protect(), PAGE_EXECUTE_READ);
     // RW -> RWX inside a reservation committed later.
     assert_eq!(t.alloc(0, 0x1000, MEM_RESERVE, PAGE_READWRITE), NtStatus::SUCCESS);
     let (rw, _) = t.out();
     assert_eq!(t.alloc(rw, 0x1000, MEM_COMMIT, PAGE_READWRITE), NtStatus::SUCCESS);
     assert_eq!(t.protect(rw, 0x1000, PAGE_EXECUTE_READWRITE), NtStatus::SUCCESS);
-    assert_eq!(t.m.read_u32(ARGS + 16).unwrap(), PAGE_READWRITE);
+    assert_eq!(t.old_protect(), PAGE_READWRITE);
     assert_eq!(t.query(rw), NtStatus::SUCCESS);
     assert_eq!((t.mbi().2, t.mbi().5), (PAGE_READWRITE, PAGE_EXECUTE_READWRITE), "allocation protection is kept");
     // The old failures are unchanged for RWX requests.
@@ -190,7 +218,7 @@ fn image_writecopy_is_allowed_and_image_views_cannot_be_freed() {
     t.vm.commit(base, 0x2000, Protect::ReadOnly).unwrap();
     assert_eq!(t.protect(base + 0x1000, 0x1000, PAGE_WRITECOPY), NtStatus::SUCCESS);
     assert_eq!(t.protect(base + 0x1000, 0x1000, PAGE_EXECUTE_WRITECOPY), NtStatus::SUCCESS);
-    assert_eq!(t.m.read_u32(ARGS + 16).unwrap(), PAGE_WRITECOPY);
+    assert_eq!(t.old_protect(), PAGE_WRITECOPY);
     assert_eq!(t.query(base + 0x1000), NtStatus::SUCCESS);
     assert_eq!((t.mbi().2, t.mbi().5, t.mbi().6), (PAGE_EXECUTE_WRITECOPY, PAGE_EXECUTE_WRITECOPY, MEM_IMAGE));
     assert_eq!(t.vm.host().prot(base + 0x1000), Some(Some(Protect::ExecuteWriteCopy)));
@@ -208,14 +236,14 @@ fn zero_bits() {
     assert_eq!(zero_bits_limit(0x0000_7FFF_0000_0000), Ok(Some(0x0000_7FFF_FFFF_FFFF)));
     let mut t = T::new();
     t.set(0, 0x1000);
-    let c = RawCall::new(Sysno::NtAllocateVirtualMemory, &[u64::MAX, ARGS, 25, ARGS + 8, 0x3000, 4]);
+    let c = RawCall::new(Sysno::NtAllocateVirtualMemory, &[u64::MAX, ARGS, 25, SIZE.addr(), 0x3000, 4]);
     assert_eq!(t.call(c), STATUS_INVALID_PARAMETER_3);
-    let c = RawCall::new(Sysno::NtAllocateVirtualMemory, &[u64::MAX, ARGS, 1, ARGS + 8, 0x3000, 4]);
+    let c = RawCall::new(Sysno::NtAllocateVirtualMemory, &[u64::MAX, ARGS, 1, SIZE.addr(), 0x3000, 4]);
     assert_eq!(t.call(c), NtStatus::SUCCESS);
     assert!(t.out().0 + t.out().1 - 1 <= 0x7FFF_FFFF);
     // A limit nothing fits below.
     t.set(0, 0x1_0000);
-    let c = RawCall::new(Sysno::NtAllocateVirtualMemory, &[u64::MAX, ARGS, 21, ARGS + 8, 0x3000, 4]);
+    let c = RawCall::new(Sysno::NtAllocateVirtualMemory, &[u64::MAX, ARGS, 21, SIZE.addr(), 0x3000, 4]);
     assert_eq!(t.call(c), NtStatus::NO_MEMORY);
 }
 
@@ -247,7 +275,7 @@ fn malicious_arguments() {
     // Other processes, forged handles.
     for h in [0, 4, 0x1234, u64::MAX - 1, u64::MAX - 2] {
         t.set(0, 0x1000);
-        let c = RawCall::new(Sysno::NtAllocateVirtualMemory, &[h, ARGS, 0, ARGS + 8, 0x3000, 4]);
+        let c = RawCall::new(Sysno::NtAllocateVirtualMemory, &[h, ARGS, 0, SIZE.addr(), 0x3000, 4]);
         assert_eq!(t.call(c), NtStatus::INVALID_HANDLE, "{h:#x}");
         let c = RawCall::new(Sysno::NtQueryVirtualMemory, &[h, 0x1_0000, 0, MBI, 48, 0]);
         assert_eq!(t.call(c), NtStatus::INVALID_HANDLE, "{h:#x}");
@@ -287,11 +315,11 @@ fn malicious_arguments() {
     assert_eq!(t.call(q(0x7000_0000, 48, 0)), NtStatus::ACCESS_VIOLATION);
     assert_eq!(t.call(q(u64::MAX - 7, 48, 0)), NtStatus::ACCESS_VIOLATION);
     // In/out pointers: null, misaligned, unmapped, unwritable result.
-    let c = RawCall::new(Sysno::NtAllocateVirtualMemory, &[u64::MAX, 0, 0, ARGS + 8, 0x3000, 4]);
+    let c = RawCall::new(Sysno::NtAllocateVirtualMemory, &[u64::MAX, 0, 0, SIZE.addr(), 0x3000, 4]);
     assert_eq!(t.call(c), NtStatus::ACCESS_VIOLATION);
-    let c = RawCall::new(Sysno::NtFreeVirtualMemory, &[u64::MAX, ARGS + 1, ARGS + 8, 0x8000]);
+    let c = RawCall::new(Sysno::NtFreeVirtualMemory, &[u64::MAX, ARGS + 1, SIZE.addr(), 0x8000]);
     assert_eq!(t.call(c), NtStatus::DATATYPE_MISALIGNMENT);
-    let c = RawCall::new(Sysno::NtProtectVirtualMemory, &[u64::MAX, ARGS, ARGS + 8, 2, 0]);
+    let c = RawCall::new(Sysno::NtProtectVirtualMemory, &[u64::MAX, ARGS, SIZE.addr(), 2, 0]);
     assert_eq!(t.call(c), NtStatus::ACCESS_VIOLATION);
     // Wrong argc.
     let mut c = RawCall::new(Sysno::NtQueryVirtualMemory, &[u64::MAX, base, 0, MBI, 48, 0]);

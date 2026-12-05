@@ -1,6 +1,15 @@
 //! The dialog manager's logic (D397): dialog templates (DLGTEMPLATE and
 //! DLGTEMPLATEEX), dialog units, the tab and group order, and
 //! GetDlgItemInt's number.
+//!
+//! A template is a format (D688 rule 12): each fixed head is an
+//! `nt_types::abi` struct decoded from the template's units with
+//! [`Plain`], and the variable fields after it (names, ordinals, the font,
+//! creation data) are parsed unit by unit.
+
+use core::mem::size_of;
+
+use nt_types::abi::{DlgItemTemplate, DlgItemTemplateEx, DlgTemplate, DlgTemplateEx, Plain};
 
 /// A template read by 16-bit unit from its start (user32 reads guest
 /// memory; the host tests a slice).
@@ -101,27 +110,32 @@ fn align4(at: usize) -> usize {
     (at + 3) & !3
 }
 
+/// The fixed head `T` at byte offset `at`: its units, read one by one
+/// (only those `T` covers), decoded.
+fn head<T: Plain + Default>(t: &(impl Words + ?Sized), at: usize) -> T {
+    let mut b = [0u8; 32];
+    for i in 0..T::SIZE / 2 {
+        b[2 * i..2 * i + 2].copy_from_slice(&t.word(at + 2 * i).to_le_bytes());
+    }
+    T::read_from(&b[..T::SIZE]).unwrap_or_default()
+}
+
 /// The header of the template (DLGTEMPLATEEX when it starts with version 1
 /// and signature 0xFFFF).
 pub fn header(t: &(impl Words + ?Sized)) -> Header {
     let ex = t.word(0) == 1 && t.word(2) == 0xFFFF;
     let mut h = Header { ex, ..Header::default() };
     let mut at = if ex {
-        h.help_id = t.dword(4);
-        h.ex_style = t.dword(8);
-        h.style = t.dword(12);
-        16
+        let d: DlgTemplateEx = head(t, 0);
+        (h.help_id, h.ex_style, h.style) = (d.help_id, d.ex_style, d.style);
+        (h.count, h.x, h.y, h.cx, h.cy) = (d.c_dlg_items, d.x, d.y, d.cx, d.cy);
+        size_of::<DlgTemplateEx>()
     } else {
-        h.style = t.dword(0);
-        h.ex_style = t.dword(4);
-        8
+        let d: DlgTemplate = head(t, 0);
+        (h.style, h.ex_style) = (d.style, d.extended_style);
+        (h.count, h.x, h.y, h.cx, h.cy) = (d.cdit, d.x, d.y, d.cx, d.cy);
+        size_of::<DlgTemplate>()
     };
-    h.count = t.word(at);
-    h.x = t.word(at + 2) as i16;
-    h.y = t.word(at + 4) as i16;
-    h.cx = t.word(at + 6) as i16;
-    h.cy = t.word(at + 8) as i16;
-    at += 10;
     (h.menu, at) = name(t, at);
     (h.class, at) = name(t, at);
     (h.title, at) = name(t, at);
@@ -147,26 +161,15 @@ pub fn item(t: &(impl Words + ?Sized), ex: bool, at: usize) -> Item {
     let mut it = Item::default();
     let mut p = at;
     if ex {
-        it.help_id = t.dword(p);
-        it.ex_style = t.dword(p + 4);
-        it.style = t.dword(p + 8);
-        p += 12;
+        let d: DlgItemTemplateEx = head(t, p);
+        (it.help_id, it.ex_style, it.style) = (d.help_id, d.ex_style, d.style);
+        (it.x, it.y, it.cx, it.cy, it.id) = (d.x, d.y, d.cx, d.cy, d.id);
+        p += size_of::<DlgItemTemplateEx>();
     } else {
-        it.style = t.dword(p);
-        it.ex_style = t.dword(p + 4);
-        p += 8;
-    }
-    it.x = t.word(p) as i16;
-    it.y = t.word(p + 2) as i16;
-    it.cx = t.word(p + 4) as i16;
-    it.cy = t.word(p + 6) as i16;
-    p += 8;
-    if ex {
-        it.id = t.dword(p);
-        p += 4;
-    } else {
-        it.id = u32::from(t.word(p));
-        p += 2;
+        let d: DlgItemTemplate = head(t, p);
+        (it.style, it.ex_style) = (d.style, d.extended_style);
+        (it.x, it.y, it.cx, it.cy, it.id) = (d.x, d.y, d.cx, d.cy, u32::from(d.id));
+        p += size_of::<DlgItemTemplate>();
     }
     (it.class, p) = name(t, p);
     (it.title, p) = name(t, p);

@@ -8,8 +8,9 @@ use gdi::objects::dc::state;
 use gdi::objects::shapes::Shape;
 use gdi::rect::Rect;
 use gdi::xform::Matrix;
-use guest_mem::GuestMemoryExt;
-use nt_types::window::gdi_dc as sel;
+use guest_mem::{GuestMemoryExt, GuestPtr, Plain, field};
+use nt_types::abi::{LogPalette, PaletteEntry, XForm};
+use nt_types::window::{FreeBits, gdi_dc as sel};
 
 type R = std::result::Result<u64, u32>;
 
@@ -192,9 +193,8 @@ impl<H: Host> Runtime<H> {
                 Ok(1)
             }
             sel::WORLD => {
-                let b = self.mem.read_vec(a[2], 24).map_err(|_| BAD_POINTER)?;
-                let f: [f32; 6] =
-                    std::array::from_fn(|k| f32::from_le_bytes(b[4 * k..4 * k + 4].try_into().expect("4")));
+                let x = self.mem.read_pod(GuestPtr::<XForm>::new(a[2])).map_err(|_| BAD_POINTER)?;
+                let f = [x.m11, x.m12, x.m21, x.m22, x.dx, x.dy];
                 lock(&self.gdi).set_world(hdc, Matrix::from_floats(f)).map(|()| 1)
             }
             sel::SAVE => lock(&self.gdi).save_dc(hdc).map(u64::from),
@@ -299,11 +299,17 @@ impl<H: Host> Runtime<H> {
                 lock(&self.gdi).alpha_blend(mem, &f, a[1], d, a[6], s, a[11] as u32).map(|()| 1)
             }
             sel::PALETTE => {
-                let head = self.mem.read_vec(a[1], 4).map_err(|_| BAD_POINTER)?;
-                let n = u16::from_le_bytes([head[2], head[3]]) as usize;
-                let b =
-                    if n == 0 { Vec::new() } else { self.mem.read_vec(a[1] + 4, 4 * n).map_err(|_| BAD_POINTER)? };
-                let entries = b.as_chunks::<4>().0.to_vec();
+                // The header's four bytes, then palNumEntries entries.
+                let p = GuestPtr::<LogPalette>::new(a[1]);
+                self.mem.read_pod(field!(p, LogPalette.version)).map_err(|_| BAD_POINTER)?;
+                let n = usize::from(self.mem.read_pod(field!(p, LogPalette.num_entries)).map_err(|_| BAD_POINTER)?);
+                let at = field!(p, LogPalette.pal_entry).addr();
+                let b = if n == 0 {
+                    Vec::new()
+                } else {
+                    self.mem.read_vec(at, PaletteEntry::SIZE * n).map_err(|_| BAD_POINTER)?
+                };
+                let entries = b.as_chunks::<{ PaletteEntry::SIZE }>().0.to_vec();
                 lock(&self.gdi).create_palette(entries)
             }
             sel::SELECT_PALETTE => lock(&self.gdi).select_palette(hdc, a[2]),
@@ -321,9 +327,6 @@ impl<H: Host> Runtime<H> {
             return Ok(());
         }
         let (base, len) = free.unwrap_or((0, 0));
-        let mut b = [0u8; 16];
-        b[..8].copy_from_slice(&base.to_le_bytes());
-        b[8..].copy_from_slice(&len.to_le_bytes());
-        self.mem.write(at, &b).map_err(|_| BAD_POINTER)
+        self.mem.write_pod(GuestPtr::new(at), &FreeBits { base, len }).map_err(|_| BAD_POINTER)
     }
 }

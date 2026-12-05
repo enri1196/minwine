@@ -4,6 +4,8 @@
 
 use std::collections::HashMap;
 
+use nt_types::abi::{self, Plain};
+
 pub type Result<T> = std::result::Result<T, u32>;
 
 pub const INVALID_ACCEL_HANDLE: u32 = 1403;
@@ -29,15 +31,18 @@ pub struct Accel {
 }
 
 impl Accel {
-    /// The guest's ACCEL: fVirt, a padding byte, key, cmd (6 bytes).
-    pub fn read(b: &[u8; 6]) -> Self {
-        Self { virt: b[0], key: u16::from_le_bytes([b[2], b[3]]), cmd: u16::from_le_bytes([b[4], b[5]]) }
+    /// The guest's ACCEL ([`abi::Accel`]): fVirt, a padding byte, key, cmd
+    /// (6 bytes).
+    pub fn read(b: &[u8; abi::Accel::SIZE]) -> Self {
+        let a = abi::Accel::read_from(b).expect("the structure's bytes");
+        Self { virt: a.virt, key: a.key, cmd: a.cmd }
     }
 
-    pub fn bytes(&self) -> [u8; 6] {
-        let [k0, k1] = self.key.to_le_bytes();
-        let [c0, c1] = self.cmd.to_le_bytes();
-        [self.virt, 0, k0, k1, c0, c1]
+    /// The guest's ACCEL, its padding byte zero.
+    pub fn bytes(&self) -> [u8; abi::Accel::SIZE] {
+        let mut b = [0; abi::Accel::SIZE];
+        abi::Accel { virt: self.virt, _pad0: 0, key: self.key, cmd: self.cmd }.write_to(&mut b);
+        b
     }
 }
 

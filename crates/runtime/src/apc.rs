@@ -24,9 +24,10 @@
 use std::cell::Cell;
 
 use gateway::Completion;
-use guest_mem::GuestPtr;
+use guest_mem::{GuestMemoryExt, GuestPtr};
 use nt_abi::local::ApcFrame;
 use nt_layer::threads::UserApc;
+use nt_types::abi::UserApcRecord;
 use nt_types::{Handle, NtStatus};
 use sys::entry::{GuestReturn, Win64CallFrame};
 use sys::gate::GateResult;
@@ -142,9 +143,9 @@ impl<H: Host> Runtime<H> {
     /// its three arguments) for ntdll to call; `STATUS_NO_MORE_ENTRIES` when
     /// none is queued. The record is checked writable before anything is
     /// taken, so a bad pointer loses no APC.
-    pub(crate) fn next_user_apc(&self, apc: GuestPtr<[u64; 4]>) -> GateResult {
+    pub(crate) fn next_user_apc(&self, apc: GuestPtr<UserApcRecord>) -> GateResult {
         let Some(gateway) = &self.in_process else { return status(NtStatus::NOT_SUPPORTED) };
-        if let Err(e) = self.mem.write(apc.addr(), &[0; 32]) {
+        if let Err(e) = self.mem.write_pod(apc, &UserApcRecord::default()) {
             return status(e.into());
         }
         let Some(cur) = threads::current() else { return status(NtStatus::NO_MORE_ENTRIES) };
@@ -154,12 +155,9 @@ impl<H: Host> Runtime<H> {
             Some(None) => return status(NtStatus::NO_MORE_ENTRIES),
             Some(Some(a)) => a,
         };
-        let mut record = [0u8; 32];
-        for (slot, v) in record.as_chunks_mut::<8>().0.iter_mut().zip([a.routine, a.context, a.argument1, a.argument2])
-        {
-            slot.copy_from_slice(&v.to_le_bytes());
-        }
-        match self.mem.write(apc.addr(), &record) {
+        let record =
+            UserApcRecord { routine: a.routine, context: a.context, argument1: a.argument1, argument2: a.argument2 };
+        match self.mem.write_pod(apc, &record) {
             Ok(()) => status(NtStatus::SUCCESS),
             // Unmapped by another thread since the check: the APC is lost,
             // visibly.

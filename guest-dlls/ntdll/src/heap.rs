@@ -10,6 +10,7 @@
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::field;
+use nt_types::abi::{Peb, TebBlock};
 use nt_types::memory::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_EXECUTE_READWRITE, PAGE_READWRITE};
 use nt_types::{Handle, NtStatus};
 use rtl::heap::{self, Heap, Memory, RecursiveLock};
@@ -69,7 +70,7 @@ impl Memory for Guest {
 }
 
 pub(crate) fn process_heap() -> u64 {
-    ptr::read_u64(crate::peb() + nt_types::layout::peb::PROCESS_HEAP as u64)
+    field!(ptr::peb(), Peb.process_heap).read()
 }
 
 /// The heap's lock, in its header.
@@ -239,8 +240,9 @@ fn class_in(c: CachePtr, class: usize) -> GuestPtr<CacheClass> {
     field!(c, HeapCache.classes).cast::<CacheClass>().add(class)
 }
 
-fn cache_slot() -> u64 {
-    ptr::teb() + nt_types::layout::teb::HEAP_CACHE as u64
+/// `TebBlock.heap_cache`: the calling thread's cache, or NULL.
+fn cache_slot() -> GuestPtr<u64> {
+    field!(GuestPtr::<TebBlock>::new(ptr::teb()), TebBlock.heap_cache)
 }
 
 /// The calling thread's cache of heap `h`, made at its first use; NULL when
@@ -249,7 +251,7 @@ fn cache_of(h: u64) -> CachePtr {
     if h == 0 || h != process_heap() {
         return CachePtr::null();
     }
-    let c = ptr::read_u64(cache_slot());
+    let c = cache_slot().read();
     if c != 0 {
         return CachePtr::new(c);
     }
@@ -257,7 +259,7 @@ fn cache_of(h: u64) -> CachePtr {
         .map_or(CachePtr::null(), CachePtr::new);
     if !c.is_null() {
         field!(c, HeapCache.heap).write(h);
-        ptr::write_u64(cache_slot(), c.addr());
+        cache_slot().write(c.addr());
     }
     c
 }
@@ -349,12 +351,12 @@ fn cache_free(h: u64, p: u64) -> bool {
 /// memory: when the thread exits (after its DLL detach notifications and
 /// FLS callbacks, which may still free).
 pub(crate) fn cache_flush() {
-    let c = CachePtr::new(ptr::read_u64(cache_slot()));
+    let c = CachePtr::new(cache_slot().read());
     if c.is_null() {
         return;
     }
     let h = field!(c, HeapCache.heap).read();
-    ptr::write_u64(cache_slot(), 0);
+    cache_slot().write(0);
     locked(h, 0, || {
         for class in 0..CACHE_CLASSES {
             let head = field!(class_in(c, class), CacheClass.head).read();
