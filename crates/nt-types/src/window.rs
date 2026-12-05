@@ -145,13 +145,13 @@ pub const DPI: u32 = 64;
 /// GetSystemMetricsForDpi; the value is the metric as an i32.
 pub const METRICS: u32 = 65;
 /// `[record*, style, menu, ex_style, dpi, for_dpi]`: AdjustWindowRect(Ex)(ForDpi):
-/// the frame's thickness (left, top, right, bottom) into the record; user32
-/// grows the RECT itself.
+/// the frame's thickness into a [`FrameSides`]; user32 grows the RECT
+/// itself.
 pub const ADJUST: u32 = 66;
 /// `[action, uiparam, pv, winini, dpi, for_dpi, ansi]`: SystemParametersInfo's subset.
 pub const SPI: u32 = 67;
-/// `[out*, capacity, clip RECT* or 0]`: the monitors, 24 bytes each
-/// (HMONITOR, RECT); the value is how many there are.
+/// `[out*, capacity, clip RECT* or 0]`: the monitors, a [`MonitorEntry`]
+/// each; the value is how many there are.
 pub const MONITORS: u32 = 68;
 /// `[hmonitor, MONITORINFO(EX)*, ansi, cbSize]`: GetMonitorInfoW/A (user32
 /// reads cbSize, so a NULL pointer faults in the guest, run r2).
@@ -188,22 +188,22 @@ pub const POS_CALC: u32 = 79;
 /// WM_WINDOWPOSCHANGED's; the value is [`pos`] bits.
 pub const POS_COMMIT: u32 = 80;
 /// `[hwnd, WINDOWPOS*, record*]`: DefWindowProc's WM_WINDOWPOSCHANGED:
-/// record slot 1 WM_MOVE's lParam, 2 WM_SIZE's wParam, 3 its lParam; the
-/// value is [`pos`] bits (MOVE, SIZE).
+/// WM_MOVE's and WM_SIZE's parameters into a [`MoveSize`]; the value is
+/// [`pos`] bits (MOVE, SIZE).
 pub const POS_DEFAULT: u32 = 81;
 /// `[hwnd, RECT*]`: DefWindowProc's WM_NCCALCSIZE: the window rectangle
 /// becomes the client rectangle.
 pub const NCCALC_DEFAULT: u32 = 82;
 /// `[hwnd, command, record*, source]`: ShowWindow's plan: the value is the
-/// previous visibility (24 or 0, run r2); record: 0 [`show`] bits,
-/// 1 x, 2 y, 3 cx, 4 cy, 5 SetWindowPos flags.
+/// previous visibility (24 or 0, run r2); the record is a [`ShowPlan`].
 pub const SHOW_PLAN: u32 = 83;
 /// `[hwnd, WINDOWPLACEMENT*, set]`: Get/SetWindowPlacement's host part.
 pub const PLACEMENT: u32 = 84;
 /// `[hwnd, step, ptr]`: creation geometry: step 0 the window rectangle
-/// into RECT* after WM_GETMINMAXINFO (ptr a MINMAXINFO or 0) then RECT*;
-/// step 1 the client from WM_NCCALCSIZE (RECT*); step 2 WM_SIZE/WM_MOVE
-/// due now (record*, as [`POS_DEFAULT`]).
+/// after WM_GETMINMAXINFO, into the RECT the [`CreateGeometry`] at ptr
+/// names; step 1 the client
+/// from WM_NCCALCSIZE (RECT*); step 2 WM_SIZE/WM_MOVE due now (a
+/// [`MoveSize`], as [`POS_DEFAULT`]).
 pub const CREATE_GEOMETRY: u32 = 85;
 /// `[hwnd, command]`: ShowWindowAsync.
 pub const SHOW_ASYNC: u32 = 86;
@@ -211,9 +211,9 @@ pub const SHOW_ASYNC: u32 = 86;
 pub const DESKTOP: u32 = 87;
 /// `[hwnd, which]`: IsIconic (0), IsZoomed (1).
 pub const WINDOW_STATE: u32 = 88;
-/// `[hwnd, RECT*, record*]`: the DPI change sent to a window: record slot
-/// 1 the new DPI, 2 1 for per-monitor v2 (WM_GETDPISCALEDSIZE first); RECT
-/// the suggested window rectangle.
+/// `[hwnd, RECT*, record*]`: the DPI change sent to a window: a
+/// [`DpiChange`] (WM_GETDPISCALEDSIZE first for per-monitor v2); RECT the
+/// suggested window rectangle.
 pub const DPI_CHANGE: u32 = 89;
 
 // M9 Task 04 follow-up (D344): window state, window text and parents.
@@ -1589,6 +1589,128 @@ pub mod show {
     pub const NOTHING: u64 = 32;
 }
 
+crate::abi_struct! {
+    #[layout(size = 24, no_padding, plain)]
+    /// One monitor of [`MONITORS`]' list (D706). Written by runtime
+    /// `geometry.rs` `monitors_call`, the first `min(count, capacity)`
+    /// entries; read by user32 `geometry.rs` `EnumDisplayMonitors`. Before:
+    /// 24 bytes at `24 * i` (handle, then the RECT's bytes), a
+    /// `[u64; 3 * 16]` in user32.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MonitorEntry {
+        /// The `HMONITOR`.
+        pub monitor: u64 = 0,
+        /// Its rectangle in the caller's view, clipped.
+        pub rect: crate::abi::Rect = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding, plain)]
+    /// [`ADJUST`]'s answer (D694's shorter answers, D706): the frame's
+    /// thickness on each side, sign-extended. Written whole by runtime
+    /// `geometry.rs` `adjust_call`; read by user32 `geometry.rs` `adjust`.
+    /// Before: record slots 0 to 3.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FrameSides {
+        pub left: u64 = 0,
+        pub top: u64 = 8,
+        pub right: u64 = 16,
+        pub bottom: u64 = 24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 48, no_padding, plain)]
+    /// [`SHOW_PLAN`]'s plan ([`ShowPlan::step`]): the [`show`] bits and the
+    /// SetWindowPos that follows, its coordinates sign-extended. Written
+    /// whole by runtime `geometry.rs` `show_plan`. Before: record slots 0
+    /// to 5.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ShowStep {
+        /// [`show`] bits.
+        pub bits: u64 = 0,
+        pub x: u64 = 8,
+        pub y: u64 = 16,
+        pub cx: u64 = 24,
+        pub cy: u64 = 32,
+        /// The `SWP_*` flags.
+        pub flags: u64 = 40,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 56, no_padding, plain)]
+    /// [`SHOW_PLAN`]'s record (D694's shorter answers, D706), a zeroed
+    /// local of user32 `geometry.rs` `show_window`. The host writes `step`
+    /// alone and only reads `minmax`. Before: record slots 0 to 6.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ShowPlan {
+        pub step: ShowStep = 0,
+        /// For the second call of a maximize ([`show::MINMAX`]): the
+        /// MINMAXINFO user32 had WM_GETMINMAXINFO fill; 0 otherwise.
+        pub minmax: u64 = 48,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding, plain)]
+    /// WM_MOVE's and WM_SIZE's parameters, the answer of [`POS_DEFAULT`]
+    /// and [`CREATE_GEOMETRY`]'s step 2 (D694's shorter answers, D706).
+    /// Written whole by runtime `geometry.rs` (`pos_default`,
+    /// `create_geometry`); read by user32 `geometry.rs`
+    /// `default_poschanged` and `lib.rs`'s window creation. Before: record
+    /// slots 0 to 3.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MoveSize {
+        /// Zero.
+        pub _reserved: u64 = 0,
+        /// WM_MOVE's lParam: the client's screen position.
+        pub move_lparam: u64 = 8,
+        /// WM_SIZE's wParam (SIZE_RESTORED, SIZE_MINIMIZED, SIZE_MAXIMIZED).
+        pub size_wparam: u64 = 16,
+        /// WM_SIZE's lParam: the client's size.
+        pub size_lparam: u64 = 24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding, plain)]
+    /// [`DPI_CHANGE`]'s answer (D694's shorter answers, D706). Written
+    /// whole by runtime `geometry.rs` `dpi_change`; read by user32
+    /// `geometry.rs` `serve_private`. Before: record slots 0 to 2.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DpiChange {
+        /// Zero.
+        pub _reserved: u64 = 0,
+        /// The new DPI.
+        pub dpi: u64 = 8,
+        /// 1 for a per-monitor v2 window (WM_GETDPISCALEDSIZE first).
+        pub per_monitor_v2: u64 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// [`CREATE_GEOMETRY`] step 0's addresses (D694, D706): a local of
+    /// user32 `lib.rs`'s window creation, read by runtime `geometry.rs`
+    /// `create_geometry`. Before: a `[u64; 2]` and `at`, `at + 8`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CreateGeometry {
+        /// The RECT the window rectangle goes into.
+        pub rect: u64 = 0,
+        /// The MINMAXINFO WM_GETMINMAXINFO filled, or 0.
+        pub minmax: u64 = 8,
+    }
+}
+
 /// Private sent work the host queues on a window's thread (notify sends of
 /// these message numbers; user32 handles them instead of the procedure).
 pub mod private {
@@ -1857,9 +1979,8 @@ pub const SYS_COLORS: [u32; 32] = [
 /// [`SCROLL`] selectors (D395). `bar` is SB_HORZ 0, SB_VERT 1 or SB_CTL 2
 /// (a scroll bar control's own); SB_BOTH 3 for SHOW and ENABLE.
 pub mod scroll {
-    /// `[hwnd, bar, out]`: `out` gets min, max, page, pos, track, the
-    /// disabled arrows and whether the bar shows (seven i32); a window with
-    /// no scroll bars is ERROR_NO_SCROLLBARS.
+    /// `[hwnd, bar, out]`: `out` gets the bar's [`super::ScrollState`]; a
+    /// window with no scroll bars is ERROR_NO_SCROLLBARS.
     pub const INFO: u64 = 0;
     /// `[hwnd, bar, mask, min, max, page, pos]`: SetScrollInfo's change; the
     /// new position. `out` (slot 7) gets 1 when a window's bar was shown or
@@ -1875,4 +1996,24 @@ pub mod scroll {
     /// `[HRGN, RECT*, count]`: a region set to the rectangles' union
     /// (ScrollWindowEx's update region); its kind.
     pub const REGION: u64 = 5;
+}
+
+crate::abi_struct! {
+    #[layout(size = 28, no_padding, plain)]
+    /// A scroll bar's state, [`scroll::INFO`]'s answer (D706). Written whole
+    /// by runtime `scroll.rs` `scroll_op`; read by user32 `scroll.rs`
+    /// `state`. Before: seven `i32`s, an `[i32; 7]` in user32.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ScrollState {
+        pub min: i32 = 0,
+        pub max: i32 = 4,
+        pub page: u32 = 8,
+        pub pos: i32 = 12,
+        pub track: i32 = 16,
+        /// The disabled arrows (ESB_DISABLE_LTUP, ESB_DISABLE_RTDN).
+        pub disabled: u32 = 20,
+        /// 1 when the bar shows.
+        pub shown: u32 = 24,
+    }
 }

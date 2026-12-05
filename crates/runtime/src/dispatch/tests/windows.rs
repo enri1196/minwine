@@ -54,7 +54,8 @@ fn win(t: &T, operation: u32, args: &[u64]) -> (u64, u32) {
     let r = t.mem.read_pod(GuestPtr::<WindowResult>::new(out)).unwrap();
     (r.value, r.error)
 }
-/// The record's slots, for the geometry answers that stay slots (D694).
+/// Eight `u64` slots at `at`, read by hand: the geometry answers' bytes,
+/// as an independent check of their structs (D706).
 fn record(t: &T, at: u64) -> [u64; 8] {
     t.mem.read_pod(GuestPtr::<[u64; 8]>::new(at)).unwrap()
 }

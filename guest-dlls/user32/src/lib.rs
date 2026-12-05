@@ -36,7 +36,7 @@ use imports::{self as k, HeapBlock};
 use nt_types::{
     RawCall, Sysno,
     abi::{CbtCreateWnd, CreateStructW, MinMaxInfo, Msg, PaintStruct, Rect, WndClassExW, WndClassW},
-    window::{self as op, MessageRecord, PaintRecord, record as rec, send as sf},
+    window::{self as op, CreateGeometry, MessageRecord, MoveSize, PaintRecord, record as rec, send as sf},
 };
 use proc::{Guard, call_proc, convert_char};
 use ptr::{GuestPtr, GuestSlice};
@@ -68,11 +68,6 @@ fn call(operation: u32, args: &[u64]) -> u64 {
 /// The record's message arm (D694), a zeroed local whose address an
 /// operation takes.
 type Record = MessageRecord;
-
-/// The record's geometry answers that write fewer slots (D694's "shorter
-/// answers": ADJUST, POS_DEFAULT, SHOW_PLAN, DPI_CHANGE, CREATE_GEOMETRY's
-/// step 2), still read by slot.
-type Slots = [u64; 8];
 
 /// A served sent message's id and result (D600); id 0 is none.
 type Receipt = (u64, u64);
@@ -327,7 +322,7 @@ fn create(cs: u64) -> u64 {
     } else {
         0
     };
-    let mut slots = [ptr::addr_of(&mut rect), mm_at];
+    let mut slots = CreateGeometry { rect: ptr::addr_of(&mut rect), minmax: mm_at };
     call(op::CREATE_GEOMETRY, &[hwnd, 0, ptr::addr_of(&mut slots)]);
     match notify(hwnd, proc::WM_NCCREATE, 0, cs) {
         None => {
@@ -363,13 +358,13 @@ fn create(cs: u64) -> u64 {
     }
     // WM_SIZE and WM_MOVE now, unless the window waits for its first
     // WM_WINDOWPOSCHANGED (an overlapped window, run r2).
-    let mut r: Slots = [0; 8];
+    let mut r = MoveSize::default();
     let bits = call(op::CREATE_GEOMETRY, &[h, 2, ptr::addr_of(&mut r)]);
     if bits & nt_types::window::pos::SIZE != 0 {
-        SendMessageW(h, 0x05, r[2], r[3]);
+        SendMessageW(h, 0x05, r.size_wparam, r.size_lparam);
     }
     if bits & nt_types::window::pos::MOVE != 0 {
-        SendMessageW(h, 0x03, 0, r[1]);
+        SendMessageW(h, 0x03, 0, r.move_lparam);
     }
     // A child tells its ancestors (M9 Task 26, run r3
     // own-create-child-visible-trace: A.pnotify:0x1,101 before the show).

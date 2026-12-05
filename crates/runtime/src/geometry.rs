@@ -33,7 +33,10 @@ use nt_types::abi::{
     LogFontW, MinMaxInfo, MonitorInfo, MonitorInfoExA, MonitorInfoExW, NcCalcSizeParams, Point, WindowPlacement,
     WindowPos,
 };
-use nt_types::window::{self as op, dpi as sel, pos, private, show};
+use nt_types::window::{
+    self as op, CreateGeometry, DpiChange, FrameSides, MonitorEntry, MoveSize, ShowPlan, ShowStep, dpi as sel, pos,
+    private, show,
+};
 use platform::video::{Command as Video, DisplayInfo};
 use std::mem::offset_of;
 use std::time::Duration;
@@ -374,8 +377,8 @@ fn minmax_array(m: &MinMaxInfo) -> [i32; 10] {
     [a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y, e.x, e.y]
 }
 
-fn mm_unset(mem: &std::sync::Arc<dyn guest_mem::GuestMemory>, out: u64) -> bool {
-    mem.read_u64(out + 48).is_ok_and(|v| v == 0)
+fn mm_unset(mem: &std::sync::Arc<dyn guest_mem::GuestMemory>, out: GuestPtr<ShowPlan>) -> bool {
+    mem.read_pod(field!(out, ShowPlan.minmax)).is_ok_and(|v| v == 0)
 }
 
 /// Queue private geometry work for window `hwnd`'s thread.
@@ -693,9 +696,8 @@ impl<H: Host> Runtime<H> {
         self.write(at, &r.to_bytes())
     }
 
-    fn write_slots(&self, at: u64, v: &[u64]) -> std::result::Result<(), u32> {
-        let b: Vec<u8> = v.iter().flat_map(|x| x.to_le_bytes()).collect();
-        self.write(at, &b)
+    fn write_answer<T: Plain>(&self, at: GuestPtr<T>, v: &T) -> std::result::Result<(), u32> {
+        self.mem.write_pod(at, v).map_err(|_| BAD_POINTER)
     }
 
     // ------------------------------------------------------------ DPI
@@ -810,8 +812,9 @@ impl<H: Host> Runtime<H> {
             return Err(INVALID_PARAMETER);
         }
         let (d, _) = self.metrics_at(a[4], a[5] != 0);
-        let f = metrics::frame(a[1] as u32, a[3] as u32, a[2] != 0, d);
-        self.write_slots(a[0], &f.map(|v| v as i64 as u64))?;
+        let [left, top, right, bottom] =
+            metrics::frame(a[1] as u32, a[3] as u32, a[2] != 0, d).map(|v| v as i64 as u64);
+        self.write_answer(GuestPtr::new(a[0]), &FrameSides { left, top, right, bottom })?;
         Ok(1)
     }
 
@@ -916,11 +919,9 @@ impl<H: Host> Runtime<H> {
             list.push((m.handle, r));
         }
         drop(ui);
-        for (i, (h, r)) in list.iter().enumerate().take(cap as usize) {
-            let mut b = [0u8; 24];
-            b[..8].copy_from_slice(&h.to_le_bytes());
-            b[8..].copy_from_slice(&r.to_bytes());
-            self.write(out + 24 * i as u64, &b)?;
+        let out = GuestPtr::<MonitorEntry>::new(out);
+        for (i, &(monitor, r)) in list.iter().enumerate().take(cap as usize) {
+            self.write_answer(out.add(i), &MonitorEntry { monitor, rect: abi_rect(r) })?;
         }
         Ok(list.len() as u64)
     }
@@ -1904,7 +1905,8 @@ impl<H: Host> Runtime<H> {
             let sz = u64::from((cw as u32 & 0xFFFF) | ((ch as u32 & 0xFFFF) << 16));
             (bits, mv, wp, sz)
         };
-        self.write_slots(a[2], &[0, mv, wp, sz])?;
+        let answer = MoveSize { _reserved: 0, move_lparam: mv, size_wparam: wp, size_lparam: sz };
+        self.write_answer(GuestPtr::new(a[2]), &answer)?;
         Ok(bits)
     }
 
@@ -1939,7 +1941,8 @@ impl<H: Host> Runtime<H> {
     /// `[hwnd, command, record*, source]`: ShowWindow's plan (run r2,
     /// sw-*): what to send and the SetWindowPos that follows.
     fn show_plan(&self, a: [u64; 12]) -> R {
-        let (hwnd, cmd, out) = (a[0], a[1] as u32, a[2]);
+        let (hwnd, cmd, out) = (a[0], a[1] as u32, GuestPtr::<ShowPlan>::new(a[2]));
+        let step_at = field!(out, ShowPlan.step);
         if hwnd == DESKTOP_HWND {
             return Ok(0);
         }
@@ -1949,7 +1952,7 @@ impl<H: Host> Runtime<H> {
             let maximized = st & 2 != 0;
             let want = cmd == SW_MAXIMIZE;
             if maximized != want {
-                self.write_slots(out, &[show::NOTHING, 0, 0, 0, 0, 0])?;
+                self.write_answer(step_at, &ShowStep { bits: show::NOTHING, ..ShowStep::default() })?;
                 return Ok(0);
             }
         }
@@ -1958,7 +1961,7 @@ impl<H: Host> Runtime<H> {
         }
         let tid = self.caller_tid();
         // The second call of a maximize brings WM_GETMINMAXINFO's answer.
-        let mm_in = self.mem.read_u64(out + 48).map_err(|_| BAD_POINTER)?;
+        let mm_in = self.mem.read_pod(field!(out, ShowPlan.minmax)).map_err(|_| BAD_POINTER)?;
         let mm = if mm_in != 0 { Some(self.read_minmax(mm_in)?) } else { None };
         let mut ui = lock(&self.windows);
         let w = ui.windows.get(hwnd)?;
@@ -1968,15 +1971,15 @@ impl<H: Host> Runtime<H> {
         let visible = w.visible;
         let old = if visible { 24 } else { 0 };
         let state = w.geo.state;
-        let mut rec = [0u64; 6];
-        let none = |rec: &mut [u64; 6]| rec[0] = show::NOTHING;
-        let setpos = |rec: &mut [u64; 6], r: Rect, flags: u32| {
-            rec[0] |= show::SETPOS;
-            rec[1] = r.left as i64 as u64;
-            rec[2] = r.top as i64 as u64;
-            rec[3] = r.width() as i64 as u64;
-            rec[4] = r.height() as i64 as u64;
-            rec[5] = u64::from(flags);
+        let mut rec = ShowStep::default();
+        let none = |rec: &mut ShowStep| rec.bits = show::NOTHING;
+        let setpos = |rec: &mut ShowStep, r: Rect, flags: u32| {
+            rec.bits |= show::SETPOS;
+            rec.x = r.left as i64 as u64;
+            rec.y = r.top as i64 as u64;
+            rec.cx = r.width() as i64 as u64;
+            rec.cy = r.height() as i64 as u64;
+            rec.flags = u64::from(flags);
         };
         // WM_WINDOWPOSCHANGING sees a WPF_SETMINPOSITION position; the window
         // goes to -32000 all the same (run r2, swp-place-trace-min).
@@ -1987,7 +1990,7 @@ impl<H: Host> Runtime<H> {
         match cmd {
             SW_HIDE => {
                 if visible {
-                    rec[0] = show::SHOWWINDOW;
+                    rec.bits = show::SHOWWINDOW;
                     setpos(&mut rec, Rect::default(), SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE);
                 } else {
                     none(&mut rec);
@@ -2022,20 +2025,20 @@ impl<H: Host> Runtime<H> {
                     };
                     setpos(&mut rec, r, flags);
                 } else {
-                    rec[0] = show::MINMAX;
+                    rec.bits = show::MINMAX;
                 }
             }
             SW_SHOWNORMAL | SW_RESTORE | SW_SHOWDEFAULT | SW_SHOWNOACTIVATE => {
                 let noact = if cmd == SW_SHOWNOACTIVATE { SWP_NOACTIVATE } else { 0 };
                 match state {
                     ShowState::Minimized => {
-                        rec[0] = show::QUERYOPEN;
+                        rec.bits = show::QUERYOPEN;
                         if w.geo.restore_max {
                             if let Some(m) = mm {
                                 next_state = Some(ShowState::Maximized);
                                 setpos(&mut rec, maximized_rect(&ui.display, w, &m), 0x8120 | noact);
                             } else {
-                                rec[0] = show::MINMAX;
+                                rec.bits = show::MINMAX;
                             }
                         } else {
                             next_state = Some(ShowState::Normal);
@@ -2047,7 +2050,7 @@ impl<H: Host> Runtime<H> {
                         setpos(&mut rec, w.geo.normal, 0x8020 | noact);
                     }
                     _ if !visible => {
-                        rec[0] = show::SHOWWINDOW | show::VISIBLE;
+                        rec.bits = show::SHOWWINDOW | show::VISIBLE;
                         // SW_SHOWNOACTIVATE keeps the z-order too (M9 Task
                         // 26, run r3 act-show-b-noactivate-trace: 0x57).
                         let keep = if noact != 0 { SWP_NOZORDER } else { 0 };
@@ -2060,12 +2063,12 @@ impl<H: Host> Runtime<H> {
                 if visible {
                     none(&mut rec);
                 } else {
-                    rec[0] = show::SHOWWINDOW | show::VISIBLE;
+                    rec.bits = show::SHOWWINDOW | show::VISIBLE;
                     setpos(&mut rec, Rect::default(), SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE);
                 }
             }
             SW_SHOWNA => {
-                rec[0] = show::SHOWWINDOW | show::VISIBLE;
+                rec.bits = show::SHOWWINDOW | show::VISIBLE;
                 setpos(&mut rec, Rect::default(), SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             }
             SW_FORCEMINIMIZE => {
@@ -2079,8 +2082,8 @@ impl<H: Host> Runtime<H> {
         }
         // A window shown in a new state is shown by that SetWindowPos.
         if next_state.is_some() && !visible && cmd != SW_CREATE_MAXIMIZE && cmd != SW_CREATE_MINIMIZE {
-            rec[5] |= u64::from(SWP_SHOWWINDOW);
-            rec[0] |= show::SHOWWINDOW | show::VISIBLE;
+            rec.flags |= u64::from(SWP_SHOWWINDOW);
+            rec.bits |= show::SHOWWINDOW | show::VISIBLE;
         }
         if let Some(s) = next_state {
             let w = ui.windows.get_mut(hwnd)?;
@@ -2105,11 +2108,11 @@ impl<H: Host> Runtime<H> {
         // A child is shown and hidden without activation or a z-order move
         // (M9 Task 26, run r3 own-create-child-visible-trace 0x57,
         // act-hide-focus-child-trace 0x97).
-        if rec[0] & show::SETPOS != 0 && ui.windows.get(hwnd).is_ok_and(|w| w.parent != 0) {
-            rec[5] |= u64::from(SWP_NOACTIVATE | SWP_NOZORDER);
+        if rec.bits & show::SETPOS != 0 && ui.windows.get(hwnd).is_ok_and(|w| w.parent != 0) {
+            rec.flags |= u64::from(SWP_NOACTIVATE | SWP_NOZORDER);
         }
         drop(ui);
-        self.write_slots(out, &rec)?;
+        self.write_answer(step_at, &rec)?;
         Ok(old)
     }
 
@@ -2265,8 +2268,8 @@ impl<H: Host> Runtime<H> {
             // The window rectangle after WM_GETMINMAXINFO (a MINMAXINFO in
             // record slot 1 or 0) into the RECT in slot 0.
             0 => {
-                let rect_at = self.mem.read_u64(at).map_err(|_| BAD_POINTER)?;
-                let mm_at = self.mem.read_u64(at + 8).map_err(|_| BAD_POINTER)?;
+                let CreateGeometry { rect: rect_at, minmax: mm_at } =
+                    self.mem.read_pod(GuestPtr::new(at)).map_err(|_| BAD_POINTER)?;
                 let mm = if mm_at != 0 { Some(self.read_minmax(mm_at)?) } else { None };
                 let r = {
                     let mut ui = lock(&self.windows);
@@ -2345,11 +2348,12 @@ impl<H: Host> Runtime<H> {
                     (w.geo.need_size, mv, u64::from((cw & 0xFFFF) | ((ch & 0xFFFF) << 16)))
                 };
                 if need {
-                    self.write_slots(at, &[0, 0, 0, 0])?;
+                    self.write_answer(GuestPtr::new(at), &MoveSize::default())?;
                     return Ok(0);
                 }
                 // WM_SIZE, then WM_MOVE (run r2, create-trace-popup).
-                self.write_slots(at, &[0, mv, 0, sz])?;
+                let answer = MoveSize { _reserved: 0, move_lparam: mv, size_wparam: 0, size_lparam: sz };
+                self.write_answer(GuestPtr::new(at), &answer)?;
                 Ok(pos::MOVE | pos::SIZE | 512)
             }
         }
@@ -2384,7 +2388,8 @@ impl<H: Host> Runtime<H> {
             (s, new_dpi, v2)
         };
         self.write_rect_at(a[1], r)?;
-        self.write_slots(a[2], &[0, u64::from(new_dpi), u64::from(v2)])?;
+        let answer = DpiChange { _reserved: 0, dpi: u64::from(new_dpi), per_monitor_v2: u64::from(v2) };
+        self.write_answer(GuestPtr::new(a[2]), &answer)?;
         Ok(1)
     }
 }
