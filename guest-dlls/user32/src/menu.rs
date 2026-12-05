@@ -11,7 +11,7 @@ use crate::ptr::GuestPtr;
 use crate::{call, call_e, ptr};
 use core::sync::atomic::{AtomicU64, Ordering};
 use guest_common::field;
-use nt_types::abi::{MonitorInfo, Msg, WndClassExW};
+use nt_types::abi::{MenuItemInfoW, MonitorInfo, Msg, WndClassExW};
 use nt_types::window::{self as op, menu as m};
 
 const MF_BITMAP: u32 = 0x4;
@@ -55,7 +55,7 @@ fn menu_or_minus(selector: u64, args: &[u64]) -> u64 {
 /// A MENUITEMINFOW for an MF_* item: a submenu for MF_POPUP, a bitmap for
 /// MF_BITMAP, item data for MF_OWNERDRAW, else a string; MF_STRING with a
 /// NULL string is a separator (run r3 menu-items-popup `105/0x803`).
-fn from_flags(flags: u32, id: u64, item: u64, ansi: bool) -> Option<([u8; 80], Option<HeapBlock>)> {
+fn from_flags(flags: u32, id: u64, item: u64, ansi: bool) -> Option<(MenuItemInfoW, Option<HeapBlock>)> {
     let mut kind = flags & TYPES;
     let mut text = None;
     let mut data = 0;
@@ -76,16 +76,17 @@ fn from_flags(flags: u32, id: u64, item: u64, ansi: bool) -> Option<([u8; 80], O
         }
     }
     let popup = flags & MF_POPUP != 0;
-    let mut b = [0u8; 80];
-    let mut put4 = |i: usize, v: u32| b[i..i + 4].copy_from_slice(&v.to_le_bytes());
-    put4(0, 80);
-    put4(4, MIIM_TYPE | MIIM_STATE | MIIM_ID | MIIM_SUBMENU | MIIM_DATA);
-    put4(8, kind);
-    put4(12, flags & STATES);
-    put4(16, id as u32);
-    b[24..32].copy_from_slice(&(if popup { id } else { 0 }).to_le_bytes());
-    b[48..56].copy_from_slice(&data.to_le_bytes());
-    b[56..64].copy_from_slice(&type_data.to_le_bytes());
+    let b = MenuItemInfoW {
+        cb_size: size_of::<MenuItemInfoW>() as u32,
+        mask: MIIM_TYPE | MIIM_STATE | MIIM_ID | MIIM_SUBMENU | MIIM_DATA,
+        kind,
+        state: flags & STATES,
+        id: id as u32,
+        sub_menu: if popup { id } else { 0 },
+        item_data: data,
+        type_data,
+        ..MenuItemInfoW::default()
+    };
     Some((b, text))
 }
 

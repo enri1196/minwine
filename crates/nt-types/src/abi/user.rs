@@ -742,6 +742,37 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 80, no_padding, plain)]
+    /// `MENUITEMINFOW` (`winuser.h`, `_WIN32_WINNT >= 0x0500`); its
+    /// 72-byte form, without `hbmpItem`, is the same up to 72. Before:
+    /// crates/runtime `menu.rs` `read_item_info`, `write_item_info` and
+    /// GET_ITEM (`fMask` 4, `fType` 8, `fState` 12, `wID` 16, `hSubMenu`
+    /// 24, the checkmarks 32 and 40, `dwItemData` 48, `dwTypeData` 56,
+    /// `cch` 64, `hbmpItem` 72), read and written up to `cbSize` (D688 rule
+    /// 10); user32 `menu.rs` `from_flags`, a `[u8; 80]`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MenuItemInfoW {
+        pub cb_size: u32 = 0,
+        pub mask: u32 = 4,
+        pub kind: u32 = 8,
+        pub state: u32 = 12,
+        pub id: u32 = 16,
+        /// The hole before `hSubMenu`.
+        pub _pad0: u32 = 20,
+        pub sub_menu: u64 = 24,
+        pub bmp_checked: u64 = 32,
+        pub bmp_unchecked: u64 = 40,
+        pub item_data: u64 = 48,
+        pub type_data: u64 = 56,
+        pub cch: u32 = 64,
+        /// The hole before `hbmpItem`.
+        pub _pad1: u32 = 68,
+        pub bmp_item: u64 = 72,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 40, no_padding, plain)]
     /// `MENUINFO` (`winuser.h`). Before: crates/runtime `menu.rs`
     /// `read_menu_info` and INFO_GET (`cbSize` 0, `fMask` 4, `dwStyle` 8,

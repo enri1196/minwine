@@ -4,9 +4,9 @@
 
 use crate::{Runtime, dispatch::lock, vm::Host};
 use gdi::rect::Rect;
-use guest_mem::{GuestMemoryExt, GuestPtr, Plain, field};
+use guest_mem::{GuestMemoryExt, GuestPtr, Plain, field, to_bytes};
 use nt_layer::menus::{INVALID_MENU, Info, MenuInfo, PopupLayout, mf, miim};
-use nt_types::abi::{self, MenuBarInfo};
+use nt_types::abi::{self, MenuBarInfo, MenuItemInfoW};
 use nt_types::window::menu as sel;
 
 type R = std::result::Result<u64, u32>;
@@ -38,32 +38,30 @@ const MENUBAR_BRUSH: u64 = 31;
 const WINDOW_BRUSH: u64 = 6;
 const OBJID_MENU: u32 = 0xFFFF_FFFD;
 const OBJID_SYSMENU: u32 = 0xFFFF_FFFF;
+/// MENUITEMINFOW's two sizes: whole, and without hbmpItem.
+const FULL_ITEM_INFO: u32 = MenuItemInfoW::SIZE as u32;
+const SHORT_ITEM_INFO: u32 = std::mem::offset_of!(MenuItemInfoW, bmp_item) as u32;
 
 impl<H: Host> Runtime<H> {
     /// A MENUITEMINFOW (cbSize 80, or 72 without hbmpItem; any other is
     /// ERROR_INVALID_PARAMETER, run r3 menu-iteminfo-bad-cbsize).
     fn read_item_info(&self, at: u64) -> std::result::Result<(Info, u32), u32> {
-        let size = self.mem.read_u32(at).map_err(|_| BAD_POINTER)?;
-        if size != 80 && size != 72 {
-            return Err(INVALID_PARAMETER);
-        }
-        let b = self.mem.read_vec(at, size as usize).map_err(|_| BAD_POINTER)?;
-        let d = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().expect("4"));
-        let q = |i: usize| u64::from_le_bytes(b[i..i + 8].try_into().expect("8"));
+        let size = self.item_info_size(at)?;
+        let m = self.read_item_record(at, size)?;
         let mut info = Info {
-            mask: d(4),
-            kind: d(8),
-            state: d(12),
-            id: d(16),
-            submenu: q(24),
-            checked: q(32),
-            unchecked: q(40),
-            data: q(48),
-            type_data: q(56),
-            bitmap: if size == 80 { q(72) } else { 0 },
+            mask: m.mask,
+            kind: m.kind,
+            state: m.state,
+            id: m.id,
+            submenu: m.sub_menu,
+            checked: m.bmp_checked,
+            unchecked: m.bmp_unchecked,
+            data: m.item_data,
+            type_data: m.type_data,
+            bitmap: if size == FULL_ITEM_INFO { m.bmp_item } else { 0 },
             text: None,
         };
-        if size == 72 {
+        if size == SHORT_ITEM_INFO {
             info.mask &= !miim::BITMAP;
         }
         let string = info.mask & miim::STRING != 0
@@ -78,44 +76,41 @@ impl<H: Host> Runtime<H> {
     /// mask names; a string goes to dwTypeData (at most cch - 1 units and a
     /// NUL), cch becomes its length (run r3 menu-iteminfo-*).
     fn write_item_info(&self, at: u64, size: u32, mask: u32, it: &nt_layer::menus::Item) -> R {
-        let mut b = self.mem.read_vec(at, size as usize).map_err(|_| BAD_POINTER)?;
-        let put4 = |b: &mut Vec<u8>, i: usize, v: u32| b[i..i + 4].copy_from_slice(&v.to_le_bytes());
-        let put8 = |b: &mut Vec<u8>, i: usize, v: u64| b[i..i + 8].copy_from_slice(&v.to_le_bytes());
+        let mut m = self.read_item_record(at, size)?;
         if mask & (miim::FTYPE | miim::TYPE) != 0 {
-            put4(&mut b, 8, it.kind);
+            m.kind = it.kind;
         }
         if mask & miim::STATE != 0 {
-            put4(&mut b, 12, it.state);
+            m.state = it.state;
         }
         if mask & miim::ID != 0 {
-            put4(&mut b, 16, it.id);
+            m.id = it.id;
         }
         if mask & miim::SUBMENU != 0 {
-            put8(&mut b, 24, it.submenu);
+            m.sub_menu = it.submenu;
         }
         if mask & miim::CHECKMARKS != 0 {
-            put8(&mut b, 32, it.checked);
-            put8(&mut b, 40, it.unchecked);
+            m.bmp_checked = it.checked;
+            m.bmp_unchecked = it.unchecked;
         }
         if mask & miim::DATA != 0 {
-            put8(&mut b, 48, it.data);
+            m.item_data = it.data;
         }
-        if mask & miim::BITMAP != 0 && size == 80 {
-            put8(&mut b, 72, it.bitmap);
+        if mask & miim::BITMAP != 0 && size == FULL_ITEM_INFO {
+            m.bmp_item = it.bitmap;
         }
         let mut text: Option<(u64, Vec<u16>)> = None;
         let string_item = it.kind & (mf::BITMAP | mf::SEPARATOR | mf::OWNERDRAW) == 0;
         if mask & miim::TYPE != 0 && it.kind & mf::BITMAP != 0 {
-            put8(&mut b, 56, it.bitmap);
+            m.type_data = it.bitmap;
         } else if mask & miim::STRING != 0 || (mask & miim::TYPE != 0 && string_item) {
             let s = if string_item { it.text.clone().unwrap_or_default() } else { Vec::new() };
-            let buffer = u64::from_le_bytes(b[56..64].try_into().expect("8"));
-            let cch = u32::from_le_bytes(b[64..68].try_into().expect("4")) as usize;
+            let (buffer, cch) = (m.type_data, m.cch as usize);
             if buffer == 0 {
-                put4(&mut b, 64, s.len() as u32);
+                m.cch = s.len() as u32;
             } else {
                 let n = s.len().min(cch.saturating_sub(1));
-                put4(&mut b, 64, n as u32);
+                m.cch = n as u32;
                 if cch > 0 {
                     text = Some((buffer, s[..n].iter().copied().chain([0]).collect()));
                 }
@@ -125,8 +120,29 @@ impl<H: Host> Runtime<H> {
             let bytes: Vec<u8> = t.iter().flat_map(|c| c.to_le_bytes()).collect();
             self.mem.write(p, &bytes).map_err(|_| BAD_POINTER)?;
         }
-        self.mem.write(at, &b).map_err(|_| BAD_POINTER)?;
+        // The caller's cbSize bytes back, with the fields set (D688 rule 10).
+        self.mem.write(at, &to_bytes(&m)[..size as usize]).map_err(|_| BAD_POINTER)?;
         Ok(1)
+    }
+
+    /// The caller's MENUITEMINFOW `cbSize`: 80, or 72 without hbmpItem;
+    /// any other is ERROR_INVALID_PARAMETER (run r3
+    /// menu-iteminfo-bad-cbsize).
+    fn item_info_size(&self, at: u64) -> std::result::Result<u32, u32> {
+        let p = GuestPtr::<MenuItemInfoW>::new(at);
+        let size = self.mem.read_pod(field!(p, MenuItemInfoW.cb_size)).map_err(|_| BAD_POINTER)?;
+        if size != FULL_ITEM_INFO && size != SHORT_ITEM_INFO {
+            return Err(INVALID_PARAMETER);
+        }
+        Ok(size)
+    }
+
+    /// The record's first `size` bytes (80 or 72), read alone; a 72-byte
+    /// record's hbmpItem is zero.
+    fn read_item_record(&self, at: u64, size: u32) -> std::result::Result<MenuItemInfoW, u32> {
+        let mut b = self.mem.read_vec(at, size as usize).map_err(|_| BAD_POINTER)?;
+        b.resize(MenuItemInfoW::SIZE, 0);
+        Ok(MenuItemInfoW::read_from(&b).expect("the structure's bytes"))
     }
 
     fn read_menu_info(&self, at: u64) -> std::result::Result<(u32, MenuInfo), u32> {
@@ -367,11 +383,9 @@ impl<H: Host> Runtime<H> {
                 lock(&self.windows).menus.set_item(h, item, by, &info, a[5] != 0).map(|()| 1)
             }
             sel::GET_ITEM => {
-                let size = self.mem.read_u32(a[4]).map_err(|_| BAD_POINTER)?;
-                if size != 80 && size != 72 {
-                    return Err(INVALID_PARAMETER);
-                }
-                let mask = self.mem.read_u32(a[4] + 4).map_err(|_| BAD_POINTER)?;
+                let size = self.item_info_size(a[4])?;
+                let p = GuestPtr::<MenuItemInfoW>::new(a[4]);
+                let mask = self.mem.read_pod(field!(p, MenuItemInfoW.mask)).map_err(|_| BAD_POINTER)?;
                 let it = lock(&self.windows).menus.item_info(h, item, by)?;
                 self.write_item_info(a[4], size, mask, &it)
             }
