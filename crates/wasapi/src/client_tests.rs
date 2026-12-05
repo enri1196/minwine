@@ -6,13 +6,27 @@ extern crate std;
 
 use std::vec::Vec;
 
-use crate::client::{self, Client, Engine, Phase, Release, ResetAction, Service};
+use nt_types::abi::Plain;
+
+use crate::client::{self, Client, ClientState, Engine, Phase, Release, ResetAction, Service};
 use crate::device::Flow;
 use crate::format::{self, Encoding, Malformed, Support, Wave};
 use crate::guid;
 use crate::hr;
 use crate::stream;
 use crate::table::{self, DeviceFormat};
+
+/// `c`'s bytes in the client object.
+fn state_bytes(c: &Client) -> [u8; client::STATE_SIZE] {
+    let mut b = [0u8; client::STATE_SIZE];
+    ClientState::from(c).write_to(&mut b);
+    b
+}
+
+/// The client the object's bytes `b` hold.
+fn from_bytes(b: &[u8]) -> Client {
+    Client::from(ClientState::read_from(b).unwrap())
+}
 
 /// A WAVEFORMATEX(TENSIBLE)'s bytes. `ext` adds the extensible part with
 /// `valid`, `mask` and the float or PCM subformat.
@@ -499,7 +513,7 @@ fn a_second_initialize_leaves_the_state_native_run_r8_showed() {
             Err(hr::AUDCLNT_E_ALREADY_INITIALIZED)
         );
         assert!(d.again, "{format_given}");
-        assert_eq!(Client::decode(&d.encode()), d, "the bit is kept");
+        assert_eq!(from_bytes(&state_bytes(&d)), d, "the bit is kept");
         // Changed: the latency and two services.
         assert_eq!(d.latency(), Err(hr::AUDCLNT_E_DEVICE_INVALIDATED));
         assert_eq!(d.service(&guid::IID_ISIMPLEAUDIOVOLUME, Flow::Render), Err(hr::AUDCLNT_E_NOT_INITIALIZED));
@@ -564,7 +578,7 @@ fn stream_volumes_check_indices_levels_and_counts() {
 
 #[test]
 fn the_state_round_trips_through_its_bytes() {
-    assert_eq!(Client::decode(&[0u8; client::STATE_SIZE]), Client::default());
+    assert_eq!(from_bytes(&[0u8; client::STATE_SIZE]), Client::default());
     let mut c = ready(client::STREAMFLAGS_EVENTCALLBACK);
     c.event_set = true;
     c.started();
@@ -574,10 +588,10 @@ fn the_state_round_trips_through_its_bytes() {
     c.last_epoch = 9;
     c.volumes[1] = 0.25;
     c.again = true;
-    assert_eq!(Client::decode(&c.encode()), c);
+    assert_eq!(from_bytes(&state_bytes(&c)), c);
     let mut s = ready(0);
     s.stopped();
-    assert_eq!(Client::decode(&s.encode()), s);
+    assert_eq!(from_bytes(&state_bytes(&s)), s);
 }
 
 /// The state's bytes in the client object, every field distinct, against
@@ -622,8 +636,8 @@ fn the_state_has_its_layout_in_the_object() {
     want[72..80].copy_from_slice(&24u64.to_le_bytes());
     want[80] = 0b101;
     assert_eq!(client::STATE_SIZE, 88);
-    assert_eq!(c.encode(), want);
-    assert_eq!(Client::decode(&want), c);
+    assert_eq!(state_bytes(&c), want);
+    assert_eq!(from_bytes(&want), c);
 }
 
 #[test]
@@ -709,7 +723,7 @@ fn capture_packets_are_at_most_a_period_and_a_kept_packet_comes_back() {
     // The state survives its bytes.
     c.capture_read(p);
     c.capture_release(0).unwrap();
-    assert_eq!(Client::decode(&c.encode()), c);
+    assert_eq!(from_bytes(&state_bytes(&c)), c);
     // Reset drops a kept packet.
     assert_eq!(c.reset(), Ok(ResetAction::Reset));
     c.reset_done();
@@ -727,7 +741,7 @@ fn the_first_capture_packet_since_initialize_is_a_discontinuity() {
     let p = client::CapturePacket { frames: 480, flags: 0, position: 0, qpc: 5 };
     assert_eq!(c.capture_read(p), hr::S_OK);
     assert_eq!(c.held_flags, DISC, "the first packet");
-    assert_eq!(Client::decode(&c.encode()), c, "the state survives its bytes");
+    assert_eq!(from_bytes(&state_bytes(&c)), c, "the state survives its bytes");
     c.capture_release(0).unwrap();
     assert_eq!(c.capture_kept().flags, DISC, "kept with its flag");
     c.capture_release(480).unwrap();

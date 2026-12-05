@@ -20,8 +20,9 @@
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use nt_types::abi::Plain;
 use nt_types::window::audio as sel;
-use wasapi::client::{self, CaptureGet, CapturePacket, Client, Engine, Release, ResetAction, Service};
+use wasapi::client::{self, CaptureGet, CapturePacket, Client, ClientState, Engine, Release, ResetAction, Service};
 use wasapi::device::{self, Flow};
 use wasapi::format::{self, Encoding, Malformed, Support, Wave};
 use wasapi::guid::{
@@ -119,9 +120,9 @@ fn flow_of(o: u64) -> Flow {
 /// Run `f` on the client's state under its lock.
 fn locked<T>(o: u64, f: impl FnOnce(&mut Client) -> T) -> T {
     k::RtlAcquireSRWLockExclusive(o + LOCK);
-    let mut s = Client::decode(ptr::bytes(o + STATE, client::STATE_SIZE));
+    let mut s = Client::from(ClientState::read_from(ptr::bytes(o + STATE, client::STATE_SIZE)).unwrap_or_default());
     let r = f(&mut s);
-    ptr::bytes_mut(o + STATE, client::STATE_SIZE).copy_from_slice(&s.encode());
+    ClientState::from(&s).write_to(ptr::bytes_mut(o + STATE, client::STATE_SIZE));
     k::RtlReleaseSRWLockExclusive(o + LOCK);
     r
 }
@@ -287,7 +288,8 @@ pub extern "system" fn release(this: u64) -> u32 {
             let _ = base::call(&[sel::CLOSE, id]);
         }
         if let Some(h) = session_of(this) {
-            let running = Client::decode(ptr::bytes(this + STATE, client::STATE_SIZE)).phase == client::Phase::Running;
+            let state = ClientState::read_from(ptr::bytes(this + STATE, client::STATE_SIZE)).unwrap_or_default();
+            let running = Client::from(state).phase == client::Phase::Running;
             session::free_texts(session::with(|t| t.leave(h, this, running)));
         }
         drop(HeapBlock::from_raw(read_u64(this + BUFFER)));

@@ -4,6 +4,10 @@
 //! answers. The DLL copies the path and the PROPVARIANT during the call
 //! and asks this module; the completion thread then looks the endpoint up.
 
+use core::mem::size_of;
+
+use nt_types::abi::AudioClientActivationParams;
+
 use crate::device::{self, Activation, Flow};
 use crate::guid::{self, Guid};
 use crate::hr;
@@ -125,7 +129,7 @@ pub const VT_EMPTY: u16 = 0;
 pub const VT_I4: u16 = 3;
 pub const VT_BLOB: u16 = 65;
 /// `sizeof(AUDIOCLIENT_ACTIVATION_PARAMS)`: the type and the 8-byte union.
-pub const ACTIVATION_PARAMS_SIZE: u32 = 12;
+pub const ACTIVATION_PARAMS_SIZE: u32 = size_of::<AudioClientActivationParams>() as u32;
 /// `AUDIOCLIENT_ACTIVATION_TYPE`.
 pub const ACTIVATION_TYPE_DEFAULT: u32 = 0;
 pub const ACTIVATION_TYPE_PROCESS_LOOPBACK: u32 = 1;

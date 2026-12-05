@@ -2,26 +2,18 @@
 //! item 3). The store is read-only and holds the properties whose values
 //! minwine can give.
 
+use nt_types::abi::{Guid, PropertyKey};
+
 use crate::guid;
 use crate::hr;
 
-/// A `PROPERTYKEY`: the format id (16 bytes, Windows' GUID layout), then
-/// the property id (u32, little-endian).
+/// A `PROPERTYKEY`'s 20 bytes as programs pass and get them:
+/// [`PropertyKey`]'s, the format id (Windows' GUID layout), then the
+/// property id.
 pub type Key = [u8; 20];
 
 const fn key(fmtid: guid::Guid, pid: u32) -> Key {
-    let p = pid.to_le_bytes();
-    let mut k = [0u8; 20];
-    let mut i = 0;
-    while i < 16 {
-        k[i] = fmtid[i];
-        i += 1;
-    }
-    k[16] = p[0];
-    k[17] = p[1];
-    k[18] = p[2];
-    k[19] = p[3];
-    k
+    PropertyKey { fmtid: Guid::from_bytes(fmtid), pid }.to_bytes()
 }
 
 const DEVICE: guid::Guid = guid::of(0xA45C_254E, 0xDF1C, 0x4EFD, [0x80, 0x20, 0x67, 0xD1, 0x46, 0xA8, 0x50, 0xE0]);

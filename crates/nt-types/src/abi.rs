@@ -28,6 +28,7 @@ use core::marker::PhantomData;
 use core::mem::size_of;
 
 mod actctx;
+mod audioclient;
 mod commctrl;
 mod console;
 mod delayload;
@@ -60,6 +61,7 @@ pub use actctx::{
     ActivationContextRunLevelInformation, ActivationContextStack, CompatibilityContextElement, PsAttribute,
     PsAttributeList, RtlActivationContextStackFrame, frame_flags,
 };
+pub use audioclient::{AudioClientActivationParams, AudioClientProperties};
 pub use commctrl::{
     DllVersionInfo, DllVersionInfo2, ImageInfo, InitCommonControlsEx, NmCustomDraw, NmMouse, NmRebar, NmRebarChevron,
     NmTbCustomDraw, NmTbDispInfoW, NmTbGetInfoTipW, NmTbHotItem, NmToolTipsCreated, NmToolbarW, NmTtDispInfoA,
@@ -111,7 +113,7 @@ pub use mmreg::{WaveFormatEx, WaveFormatExtensible};
 pub use ole::{
     ClipData, IClassFactoryVtbl, IClientSecurityVtbl, IDataObjectVtbl, IDropSourceVtbl, IDropTargetVtbl,
     IRunnableObjectVtbl, ISequentialStreamVtbl, IShellItemVtbl, IStreamVtbl, IUnknownVtbl, MultiQi, PropVariant,
-    SafeArray, SafeArrayBound, SafeArrayPrefix, StatStg, StgMedium, Variant, VersionedStream,
+    PropertyKey, SafeArray, SafeArrayBound, SafeArrayPrefix, StatStg, StgMedium, Variant, VersionedStream,
 };
 pub use plain::Plain;
 #[doc(hidden)]

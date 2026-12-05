@@ -4,6 +4,10 @@
 //! DLL makes the operation 114 calls these decisions ask for, then tells
 //! the state what happened.
 
+use core::mem::{offset_of, size_of};
+
+use nt_types::abi::AudioClientProperties;
+
 use crate::device::Flow;
 use crate::format::{self, Malformed, Wave};
 use crate::guid::{self, Guid};
@@ -220,8 +224,8 @@ pub fn shared_stream_checks(flags: u32, period: u32, engine_period: u32) -> Resu
 }
 
 /// `AudioClientProperties`' sizes: Windows 8's, and with `Options`.
-pub const PROPERTIES_SIZE_V1: u32 = 12;
-pub const PROPERTIES_SIZE: u32 = 16;
+pub const PROPERTIES_SIZE_V1: u32 = offset_of!(AudioClientProperties, options) as u32;
+pub const PROPERTIES_SIZE: u32 = size_of::<AudioClientProperties>() as u32;
 /// `AUDCLNT_STREAMOPTIONS_RAW | AUDCLNT_STREAMOPTIONS_MATCH_FORMAT`.
 pub const ACCEPTED_OPTIONS: u32 = 0x1 | 0x2;
 
@@ -306,7 +310,7 @@ pub enum ResetAction {
     Reset,
 }
 
-/// A client's state, kept in the guest object as [`STATE_SIZE`] bytes and
+/// A client's state, kept in the guest object as a [`ClientState`] and
 /// changed under the client's lock.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Client {
@@ -345,8 +349,39 @@ pub struct Client {
     pub again: bool,
 }
 
+nt_types::abi_struct! {
+    #[layout(size = 88, no_padding, plain)]
+    /// A [`Client`] as mmdevapi keeps it in its client object, at the
+    /// offsets `Client::encode` and `Client::decode` used before: a layout
+    /// private to wasapi and mmdevapi, which no other code reads. The
+    /// object is the program's to reach, so mmdevapi copies it in and out
+    /// under the client's lock (D688 rule 1).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    pub struct ClientState {
+        /// 0 uninitialised, 1 stopped, 2 running.
+        pub phase: u8 = 0,
+        /// Bit 0 `event_mode`, 1 `event_set`, 2 `invalidated`, 3 `dirty`,
+        /// 4 `started`.
+        pub flags: u8 = 1,
+        pub channels: u16 = 2,
+        pub checkout: u32 = 4,
+        pub last_position: u64 = 8,
+        pub last_epoch: u64 = 16,
+        /// Read only once initialised (all 1.0 before).
+        pub volumes: [f32; MAX_CHANNELS] = 24,
+        pub held: u32 = 56,
+        pub held_flags: u32 = 60,
+        pub held_position: u64 = 64,
+        pub held_qpc: u64 = 72,
+        /// Bit 0 `empty_get`, 1 `delivered`, 2 `again`.
+        pub capture: u8 = 80,
+        pub _pad: [u8; 7] = 81,
+    }
+}
+
 /// The bytes a [`Client`] takes in the guest object.
-pub const STATE_SIZE: usize = 88;
+pub const STATE_SIZE: usize = size_of::<ClientState>();
 
 impl Default for Client {
     fn default() -> Self {
@@ -373,35 +408,21 @@ impl Default for Client {
     }
 }
 
-fn get_u32(b: &[u8], o: usize) -> u32 {
-    u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
-}
-
-fn get_u64(b: &[u8], o: usize) -> u64 {
-    u64::from(get_u32(b, o)) | u64::from(get_u32(b, o + 4)) << 32
-}
-
 /// A valid volume level: 0.0 to 1.0 (NaN is not).
 pub fn good_level(level: f32) -> bool {
     (0.0..=1.0).contains(&level)
 }
 
-impl Client {
-    /// The state in `b` (at least [`STATE_SIZE`] bytes); all zero bytes are
-    /// a fresh, uninitialised client.
-    pub fn decode(b: &[u8]) -> Client {
-        let phase = match b[0] {
+/// The client a state holds; all zero (the default) is a fresh,
+/// uninitialised client.
+impl From<ClientState> for Client {
+    fn from(s: ClientState) -> Client {
+        let phase = match s.phase {
             1 => Phase::Stopped,
             2 => Phase::Running,
             _ => Phase::Uninitialized,
         };
-        let bits = b[1];
-        let mut volumes = [1.0f32; MAX_CHANNELS];
-        if phase != Phase::Uninitialized {
-            for (i, v) in volumes.iter_mut().enumerate() {
-                *v = f32::from_bits(get_u32(b, 24 + 4 * i));
-            }
-        }
+        let (bits, capture) = (s.flags, s.capture);
         Client {
             phase,
             event_mode: bits & 1 != 0,
@@ -409,48 +430,51 @@ impl Client {
             invalidated: bits & 4 != 0,
             dirty: bits & 8 != 0,
             started: bits & 16 != 0,
-            channels: u16::from_le_bytes([b[2], b[3]]),
-            checkout: get_u32(b, 4),
-            last_position: get_u64(b, 8),
-            last_epoch: get_u64(b, 16),
-            volumes,
-            held: get_u32(b, 56),
-            held_flags: get_u32(b, 60),
-            held_position: get_u64(b, 64),
-            held_qpc: get_u64(b, 72),
-            empty_get: b[80] & 1 != 0,
-            delivered: b[80] & 2 != 0,
-            again: b[80] & 4 != 0,
+            channels: s.channels,
+            checkout: s.checkout,
+            last_position: s.last_position,
+            last_epoch: s.last_epoch,
+            volumes: if phase == Phase::Uninitialized { [1.0; MAX_CHANNELS] } else { s.volumes },
+            held: s.held,
+            held_flags: s.held_flags,
+            held_position: s.held_position,
+            held_qpc: s.held_qpc,
+            empty_get: capture & 1 != 0,
+            delivered: capture & 2 != 0,
+            again: capture & 4 != 0,
         }
     }
+}
 
-    pub fn encode(&self) -> [u8; STATE_SIZE] {
-        let mut b = [0u8; STATE_SIZE];
-        b[0] = match self.phase {
-            Phase::Uninitialized => 0,
-            Phase::Stopped => 1,
-            Phase::Running => 2,
-        };
-        b[1] = u8::from(self.event_mode)
-            | u8::from(self.event_set) << 1
-            | u8::from(self.invalidated) << 2
-            | u8::from(self.dirty) << 3
-            | u8::from(self.started) << 4;
-        b[2..4].copy_from_slice(&self.channels.to_le_bytes());
-        b[4..8].copy_from_slice(&self.checkout.to_le_bytes());
-        b[8..16].copy_from_slice(&self.last_position.to_le_bytes());
-        b[16..24].copy_from_slice(&self.last_epoch.to_le_bytes());
-        for (i, v) in self.volumes.iter().enumerate() {
-            b[24 + 4 * i..28 + 4 * i].copy_from_slice(&v.to_bits().to_le_bytes());
+impl From<&Client> for ClientState {
+    fn from(c: &Client) -> ClientState {
+        ClientState {
+            phase: match c.phase {
+                Phase::Uninitialized => 0,
+                Phase::Stopped => 1,
+                Phase::Running => 2,
+            },
+            flags: u8::from(c.event_mode)
+                | u8::from(c.event_set) << 1
+                | u8::from(c.invalidated) << 2
+                | u8::from(c.dirty) << 3
+                | u8::from(c.started) << 4,
+            channels: c.channels,
+            checkout: c.checkout,
+            last_position: c.last_position,
+            last_epoch: c.last_epoch,
+            volumes: c.volumes,
+            held: c.held,
+            held_flags: c.held_flags,
+            held_position: c.held_position,
+            held_qpc: c.held_qpc,
+            capture: u8::from(c.empty_get) | u8::from(c.delivered) << 1 | u8::from(c.again) << 2,
+            _pad: [0; 7],
         }
-        b[56..60].copy_from_slice(&self.held.to_le_bytes());
-        b[60..64].copy_from_slice(&self.held_flags.to_le_bytes());
-        b[64..72].copy_from_slice(&self.held_position.to_le_bytes());
-        b[72..80].copy_from_slice(&self.held_qpc.to_le_bytes());
-        b[80] = u8::from(self.empty_get) | u8::from(self.delivered) << 1 | u8::from(self.again) << 2;
-        b
     }
+}
 
+impl Client {
     pub fn initialized(&self) -> bool {
         self.phase != Phase::Uninitialized
     }
