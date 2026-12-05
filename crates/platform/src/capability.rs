@@ -164,7 +164,9 @@ pub struct HostFacts {
     pub clone3: Outcome,
     /// `clone3` with `CLONE_PIDFD` and `waitid(P_PIDFD)` on a child (R4).
     pub pidfd_child: Outcome,
-    pub timerfd: Outcome,
+    /// An absolute io_uring timeout on each clock completes with `-ETIME`
+    /// (R5, D697).
+    pub io_uring_timeout: Outcome,
     pub eventfd: Outcome,
     pub inotify: Outcome,
     pub memfd_seal: Outcome,
@@ -186,8 +188,9 @@ pub mod id {
     pub const PIDFD_OPEN: &str = "pidfd.open";
     pub const CLONE3: &str = "clone3.abi";
     pub const PIDFD_CHILD: &str = "pidfd.clone3_child";
-    /// timerfd create, then arm, wait and read back (R5).
-    pub const TIMERFD: &str = "timerfd.create";
+    /// An absolute io_uring timeout on each clock expires with `-ETIME`:
+    /// the waitable timers' host side (R5, D697).
+    pub const IO_URING_TIMEOUT: &str = "io_uring.timeout";
     pub const EVENTFD: &str = "eventfd.create";
     pub const INOTIFY: &str = "inotify.create";
     pub const MEMFD_SEAL: &str = "memfd.seal";
@@ -225,7 +228,7 @@ pub const LINUX_CORE: &[&str] = &[
     id::PIDFD_OPEN,
     id::CLONE3,
     id::PIDFD_CHILD,
-    id::TIMERFD,
+    id::IO_URING_TIMEOUT,
     id::EVENTFD,
     id::INOTIFY,
     id::MEMFD_SEAL,
@@ -254,7 +257,7 @@ const GUI_CHECKS: &[&str] = &[
     id::PIDFD_OPEN,
     id::CLONE3,
     id::PIDFD_CHILD,
-    id::TIMERFD,
+    id::IO_URING_TIMEOUT,
     id::EVENTFD,
     id::INOTIFY,
     id::MEMFD_SEAL,
@@ -278,7 +281,7 @@ const AUDIO_CHECKS: &[&str] = &[
     id::PIDFD_OPEN,
     id::CLONE3,
     id::PIDFD_CHILD,
-    id::TIMERFD,
+    id::IO_URING_TIMEOUT,
     id::EVENTFD,
     id::INOTIFY,
     id::MEMFD_SEAL,
@@ -390,11 +393,16 @@ pub fn evaluate(facts: &HostFacts) -> Report {
         };
         checks.push(check(check_id, Layer::KernelAbi, Requirement::Required, outcome));
     }
+    let timeout = if setup.is_available() {
+        facts.io_uring_timeout.clone()
+    } else {
+        Outcome::NotRun("io_uring_setup did not succeed".into())
+    };
+    checks.push(check(id::IO_URING_TIMEOUT, Layer::KernelAbi, Requirement::Required, timeout));
 
     checks.push(from_probe(id::PIDFD_OPEN, Layer::KernelAbi, &facts.pidfd_open));
     checks.push(from_probe(id::CLONE3, Layer::KernelAbi, &facts.clone3));
     checks.push(from_probe(id::PIDFD_CHILD, Layer::KernelAbi, &facts.pidfd_child));
-    checks.push(from_probe(id::TIMERFD, Layer::KernelAbi, &facts.timerfd));
     checks.push(from_probe(id::EVENTFD, Layer::KernelAbi, &facts.eventfd));
     checks.push(from_probe(id::INOTIFY, Layer::KernelAbi, &facts.inotify));
     checks.push(from_probe(id::MEMFD_SEAL, Layer::KernelAbi, &facts.memfd_seal));
@@ -459,7 +467,7 @@ pub(crate) fn healthy_facts() -> HostFacts {
         io_uring_disabled_sysctl: Some(0),
         pidfd_open: Outcome::Available,
         clone3: Outcome::Available,
-        timerfd: Outcome::Available,
+        io_uring_timeout: Outcome::Available,
         eventfd: Outcome::Available,
         inotify: Outcome::Available,
         memfd_seal: Outcome::Available,
@@ -629,7 +637,9 @@ mod tests {
         type Breaker = fn(&mut HostFacts);
         let cases: [(&str, Breaker); 4] = [
             (id::PIDFD_CHILD, |f| f.pidfd_child = Outcome::Failed("waitid(P_PIDFD) reported 1".into())),
-            (id::TIMERFD, |f| f.timerfd = Outcome::Missing("timerfd arm: ENOSYS".into())),
+            (id::IO_URING_TIMEOUT, |f| {
+                f.io_uring_timeout = Outcome::Failed("an io_uring timeout completed with -22 instead of -ETIME".into())
+            }),
             (id::SCM_RIGHTS, |f| f.scm_rights = Outcome::Failed("received a different file".into())),
             (id::MMAP_FIXED_NOREPLACE, |f| {
                 f.mmap_fixed_noreplace = Outcome::Failed("kernel accepted MAP_FIXED_NOREPLACE".into())
