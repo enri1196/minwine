@@ -5,7 +5,9 @@
 //! once and in one place, and the decoder fuzz target covers them.
 
 use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr};
-use nt_types::abi::{ClientId, CountedReasonContextHead, Plain, TimerBasicInformation, TimerSetCoalescableTimerInfo};
+use nt_types::abi::{
+    ClientId, CountedReasonContextHead, Plain, TimerBasicInformation, TimerSetCoalescableTimerInfo, UserApcRecord,
+};
 use nt_types::{Class, Handle, NtStatus, RawCall, Sysno};
 
 use crate::platform::{Callback, Request};
@@ -160,9 +162,9 @@ pub enum LocalRequest {
     TestAlert,
     /// `MinwineNextUserApc(Apc)` (D249): take the calling thread's oldest
     /// user APC into the 32-byte record at `apc` (routine, then its three
-    /// arguments), for ntdll to call.
+    /// arguments; [`UserApcRecord`], D705), for ntdll to call.
     NextUserApc {
-        apc: GuestPtr<[u64; 4]>,
+        apc: GuestPtr<UserApcRecord>,
     },
     /// `MinwineUserApcFrame(Action)` (D252): enter or leave an APC dispatch
     /// frame of the calling thread, or ask whether one is on its stack.

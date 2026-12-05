@@ -9,7 +9,7 @@
 
 use guest_common::field;
 use guest_common::ptr::{addr_of, gate_call};
-use nt_types::abi::{ExceptionRecord, disposition as disp};
+use nt_types::abi::{ExceptionRecord, UserApcRecord, disposition as disp};
 use nt_types::{NtStatus, RawCall, Sysno};
 
 use crate::ptr::{GuestPtr, call_user_apc, read_u32};
@@ -75,10 +75,10 @@ const APC_FRAME_QUERY: u64 = 2;
 /// Take each queued user APC, oldest first, and call it in its own dispatch
 /// frame, until none is left (D249, D251, D252).
 pub(crate) fn run_user_apcs() {
-    let mut apc = [0u64; 4];
+    let mut apc = UserApcRecord::default();
     while call(Sysno::MinwineNextUserApc, &[addr_of(&mut apc)]) == NtStatus::SUCCESS.to_raw() {
         // A call into user code (D81): nothing here is held across it.
-        call_user_apc(apc[0], apc[1], apc[2], apc[3]);
+        call_user_apc(apc.routine, apc.context, apc.argument1, apc.argument2);
     }
 }
 

@@ -113,7 +113,8 @@ pub use plain::Plain;
 pub use plain::field_size;
 pub use pool::{TpCallbackEnvironV3, TpPoolStackInformation};
 pub use process::{
-    Curdir, KSystemTime, KuserSharedData, KuserSharedDataPage, MinwineQpc, Peb, RtlUserProcessParameters, Teb, TebBlock,
+    Curdir, KSystemTime, KuserSharedData, KuserSharedDataPage, MinwineQpc, Peb, RtlUserProcessParameters, Teb,
+    TebBlock, UserApcRecord,
 };
 pub use rawinput::{
     RawInputDevice, RawInputDeviceList, RawInputHeader, RawKeyboard, RawMouse, RidDeviceInfo, RidDeviceInfoKeyboard,

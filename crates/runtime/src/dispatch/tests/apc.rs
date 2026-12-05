@@ -5,7 +5,7 @@
 //! lets the rest run while the exception unwinds (D251); and the thread
 //! alert of `NtAlertThread` and `NtTestAlert` (D246).
 use super::*;
-use nt_types::abi::IoStatusBlock;
+use nt_types::abi::{IoStatusBlock, UserApcRecord};
 use std::sync::Weak;
 
 const EVENT_ALL: u64 = 0x1F_0003;
@@ -117,8 +117,8 @@ impl Apcs {
                 GateResult::Return(s) if s == NtStatus::NO_MORE_ENTRIES.to_raw() => return None,
                 other => return Some(Ended::Gate(other)),
             }
-            let v: Vec<u64> = (0..4).map(|i| rt.mem.read_u64(record + 8 * i).unwrap()).collect();
-            match self.routine(v[0], [v[1], v[2], v[3]]) {
+            let v = rt.mem.read_pod(GuestPtr::<UserApcRecord>::new(record)).unwrap();
+            match self.routine(v.routine, [v.context, v.argument1, v.argument2]) {
                 Ended::Returned => {}
                 Ended::Raised => {
                     return Some(match self.deliver(rt, at) {
@@ -481,7 +481,8 @@ impl A {
     }
 
     fn record(&self, record: u64) -> [u64; 4] {
-        [0, 1, 2, 3].map(|i| self.rt.mem.read_u64(record + 8 * i).unwrap())
+        let r = self.rt.mem.read_pod(GuestPtr::<UserApcRecord>::new(record)).unwrap();
+        [r.routine, r.context, r.argument1, r.argument2]
     }
 }
 

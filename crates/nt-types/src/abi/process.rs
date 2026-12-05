@@ -629,6 +629,26 @@ impl MinwineQpc {
 }
 
 crate::abi_struct! {
+    #[layout(size = 32, no_padding, plain)]
+    /// minwine's user APC record (D249, D705): one queued APC as
+    /// `MinwineNextUserApc(Apc)` hands it to ntdll, the routine and the
+    /// three arguments `NtQueueApcThread` took (`ApcRoutine`,
+    /// `ApcArgument1` to `ApcArgument3`). The runtime (`apc.rs`
+    /// `next_user_apc`) writes all 32 bytes, zero first as its probe, then
+    /// the record; ntdll `stubs.rs` `run_user_apcs` reads it from its own
+    /// stack after the call. Checked against the `[u64; 4]` both sides used
+    /// before, read positionally.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct UserApcRecord {
+        pub routine: u64 = 0,
+        pub context: u64 = 8,
+        pub argument1: u64 = 16,
+        pub argument2: u64 = 24,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 0x1000, no_padding)]
     /// The read-only page at `layout::KUSER_SHARED_DATA`: Windows'
     /// [`KuserSharedData`], then minwine's [`MinwineQpc`] at 0xF00. The
