@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-708 entries: 697 active, 11 superseded.
+709 entries: 698 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -728,10 +728,11 @@ is in `claude.md`, section "Decisions".
 | D713 | Ctrl+Left, Ctrl+Right and the double click ask the word-break procedure as Windows does (native run ctl-defects r1) | active | M9 | — | — | [D713-ctrl-left-ctrl-right-and-the-double-click-ask-the-word-break-procedure-as-windows-does-native-run-ctl-defects-r1.md](D713-ctrl-left-ctrl-right-and-the-double-click-ask-the-word-break-procedure-as-windows-does-native-run-ctl-defects-r1.md) |
 | D714 | EM_SETHANDLE answers 1 and leaves the old handle to the program (native run ctl-defects r1) | active | M9 | — | — | [D714-em-sethandle-answers-1-and-leaves-the-old-handle-to-the-program-native-run-ctl-defects-r1.md](D714-em-sethandle-answers-1-and-leaves-the-old-handle-to-the-program-native-run-ctl-defects-r1.md) |
 | D715 | Typed guest memory for operation 115's bridge records: the send list, the effect chain and the mastering voice's answer | active | M9 | — | — | [D715-typed-guest-memory-for-operation-115-s-bridge-records-the-send-list-the-effect-chain-and-the-mastering-voice-s-answer.md](D715-typed-guest-memory-for-operation-115-s-bridge-records-the-send-list-the-effect-chain-and-the-mastering-voice-s-answer.md) |
-| D716 | check-lints' byte-offset rule: layouts spelled as byte offsets in byte buffers (amends D688) | active | M9 | — | — | [D716-check-lints-byte-offset-rule-layouts-spelled-as-byte-offsets-in-byte-buffers-amends-d688.md](D716-check-lints-byte-offset-rule-layouts-spelled-as-byte-offsets-in-byte-buffers-amends-d688.md) |
+| D716 | check-lints' byte-offset rule: layouts spelled as byte offsets in byte buffers (amends D688) | active | M9 | D721 | — | [D716-check-lints-byte-offset-rule-layouts-spelled-as-byte-offsets-in-byte-buffers-amends-d688.md](D716-check-lints-byte-offset-rule-layouts-spelled-as-byte-offsets-in-byte-buffers-amends-d688.md) |
 | D717 | Typed memory for X3DAUDIO_HANDLE: its writers and readers | active | M9 | — | — | [D717-typed-memory-for-x3daudio-handle-its-writers-and-readers.md](D717-typed-memory-for-x3daudio-handle-its-writers-and-readers.md) |
 | D718 | Typed memory for a message pipe's first-record header: its writer and readers | active | M9 | — | — | [D718-typed-memory-for-a-message-pipe-s-first-record-header-its-writer-and-readers.md](D718-typed-memory-for-a-message-pipe-s-first-record-header-its-writer-and-readers.md) |
 | D719 | Typed guest memory for SetParent's position answer: its writer and reader | active | M9 | — | — | [D719-typed-guest-memory-for-setparent-s-position-answer-its-writer-and-reader.md](D719-typed-guest-memory-for-setparent-s-position-answer-its-writer-and-reader.md) |
 | D720 | Typed memory for the fast-sync arena: who maps it, and its readers and writers | active | M9 | — | — | [D720-typed-memory-for-the-fast-sync-arena-who-maps-it-and-its-readers-and-writers.md](D720-typed-memory-for-the-fast-sync-arena-who-maps-it-and-its-readers-and-writers.md) |
+| D721 | byte-offset denies: its final homes, and a line marker for codec lines (amends D716) | active | M9 | — | — | [D721-byte-offset-denies-its-final-homes-and-a-line-marker-for-codec-lines-amends-d716.md](D721-byte-offset-denies-its-final-homes-and-a-line-marker-for-codec-lines-amends-d716.md) |
 
 <!-- index:end -->

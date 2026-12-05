@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-05
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D721
 - **Superseded by:** —
 
 **Decision.** `cargo xtask check-lints` gains a second D688 rule 13 source
