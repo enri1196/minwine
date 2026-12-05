@@ -24,6 +24,7 @@
 
 use std::collections::HashSet;
 use std::io;
+use std::mem::{offset_of, size_of};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -66,87 +67,334 @@ const _: () = assert!(MEMBER_CAP == 64 * BITMAP_WORDS && WAITER_CAP == 64 * BITM
 /// units of the name after a directory of at most 29).
 pub const NAME_UNITS: usize = 300;
 
+nt_types::abi_struct! {
+    #[layout(size = 4096, no_padding)]
+    /// The arena's head, page 0 (D272, D703): its identity and
+    /// capacities, the id allocator, the sweep's state, the lock and its
+    /// holder, and the pools' free lists. Its fields are words of the
+    /// mapping, reached by `offset_of!` (the `H_*` constants) through
+    /// `SharedMap`'s atomic accessors, never as a Rust value or reference.
+    #[repr(C)]
+    struct Header {
+        magic: u64 = 0,
+        version: u32 = 8,
+        members: u32 = 12,
+        objects: u32 = 16,
+        waiters: u32 = 20,
+        names: u32 = 24,
+        windows: u32 = 28,
+        next_id: u64 = 32,
+        last_sweep: u64 = 40,
+        sweeps: u64 = 48,
+        _r0: [u8; 8] = 56,
+        lock: [u8; 48] = 64,
+        free_packet: u32 = 112,
+        seq: u32 = 116,
+        timer_gen: u64 = 120,
+        holder_pid: u32 = 128,
+        holder_tid: u32 = 132,
+        texts: u32 = 136,
+        posts: u32 = 140,
+        post_seq: u64 = 144,
+        images: u32 = 152,
+        free_post: u32 = 156,
+        _r1: [u8; 3936] = 160,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 40, no_padding)]
+    /// A member's entry (D272).
+    #[repr(C)]
+    struct Member {
+        state: u32 = 0,
+        generation: u32 = 4,
+        pid: u32 = 8,
+        host_pid: u32 = 12,
+        parent: u32 = 16,
+        exit_code: u32 = 20,
+        exit_set: u32 = 24,
+        console_record: u32 = 28,
+        console_tty: u32 = 32,
+        _r0: u32 = 36,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 512, no_padding)]
+    /// An object's slot (D272, D277, D532). `a` to `d` are the kind's state
+    /// words; `x0` and `x1` are a timer's set generation and due time, a
+    /// port's packet list (head, tail) and queued count, or a section's
+    /// file id and size.
+    #[repr(C)]
+    struct Object {
+        generation: u32 = 0,
+        kind: u32 = 4,
+        a: u32 = 8,
+        b: u32 = 12,
+        c: u32 = 16,
+        d: u32 = 20,
+        name: u32 = 24,
+        flags: u32 = 28,
+        x0: u64 = 32,
+        x1: u64 = 40,
+        period: u32 = 48,
+        driver: u32 = 52,
+        apc_tid: u32 = 56,
+        _r0: u32 = 60,
+        refs: [u64; BITMAP_WORDS] = 64,
+        waiters: [u64; BITMAP_WORDS] = 192,
+        handles: [u64; BITMAP_WORDS] = 320,
+        _r1: [u8; 64] = 448,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 32, no_padding)]
+    /// A waiter slot (D272, D600).
+    #[repr(C)]
+    struct Waiter {
+        state: u32 = 0,
+        member: u32 = 4,
+        word: u32 = 8,
+        tid: u32 = 12,
+        port: u32 = 16,
+        seq: u32 = 20,
+        _r0: [u8; 8] = 24,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 16, no_padding)]
+    /// A thread-to-port association (D277).
+    #[repr(C)]
+    struct Assoc {
+        state: u32 = 0,
+        port: u32 = 4,
+        member: u32 = 8,
+        count: u32 = 12,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 32, no_padding)]
+    /// A queued completion packet (D277).
+    #[repr(C)]
+    struct Packet {
+        key: u64 = 0,
+        context: u64 = 8,
+        info: u64 = 16,
+        status: u32 = 24,
+        next: u32 = 28,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 632, no_padding)]
+    /// A catalog name (D273).
+    #[repr(C)]
+    struct NameEntry {
+        state: u32 = 0,
+        object: u32 = 4,
+        generation: u32 = 8,
+        hash: u32 = 12,
+        len: u32 = 16,
+        _r0: [u8; 12] = 20,
+        units: [u16; NAME_UNITS] = 32,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 32, no_padding)]
+    /// A window's entry (D538): one per window of the prefix.
+    #[repr(C)]
+    struct WindowEntry {
+        state: u32 = 0,
+        generation: u32 = 4,
+        member: u32 = 8,
+        pid: u32 = 12,
+        tid: u32 = 16,
+        parent: u32 = 20,
+        style: u32 = 24,
+        text: u32 = 28,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 1056, no_padding)]
+    /// A top-level window's class name and title, as other processes see
+    /// them (D538).
+    #[repr(C)]
+    struct TextEntry {
+        state: u32 = 0,
+        class_len: u32 = 4,
+        title_len: u32 = 8,
+        _r0: [u8; 20] = 12,
+        class: [u16; TEXT_UNITS] = 32,
+        title: [u16; TEXT_UNITS] = 544,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 24, no_padding)]
+    /// A member's inbox (D539) and its doorbell (D600).
+    #[repr(C)]
+    struct Inbox {
+        state: u32 = 0,
+        _r0: [u8; 8] = 4,
+        head: u32 = 12,
+        tail: u32 = 16,
+        bell: u32 = 20,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 88, no_padding)]
+    /// A message posted or sent to another member's window, or a reply
+    /// (D539, D540).
+    #[repr(C)]
+    struct PostRecord {
+        state: u32 = 0,
+        member: u32 = 4,
+        tid: u32 = 8,
+        hwnd: u32 = 12,
+        msg: u32 = 16,
+        kind: u32 = 20,
+        seq: u64 = 24,
+        wparam: u64 = 32,
+        lparam: u64 = 40,
+        key: u64 = 48,
+        from: u32 = 56,
+        from_tid: u32 = 60,
+        data: u32 = 64,
+        data_len: u32 = 68,
+        result: u64 = 72,
+        next: u32 = 80,
+        _r0: u32 = 84,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 2056, no_padding)]
+    /// A member's image path (D543), written by the member itself as it
+    /// starts, for `QueryFullProcessImageNameW` from other processes.
+    #[repr(C)]
+    struct ImageEntry {
+        len: u32 = 0,
+        long: u32 = 4,
+        units: [u16; IMAGE_UNITS + 1] = 8,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 18_825_216, no_padding)]
+    /// The whole arena (D272, D703), as every member of every family of the
+    /// prefix maps it from `run/objects`. Never a Rust value or reference:
+    /// its offsets address `SharedMap`'s atomic words. A different offset or
+    /// capacity needs a new [`VERSION`] (D688 rule 11).
+    #[repr(C)]
+    struct Arena {
+        header: Header = 0,
+        members: [Member; MEMBER_CAP] = 0x1000,
+        objects: [Object; OBJECT_CAP] = 0xB000,
+        waiters: [Waiter; WAITER_CAP] = 0x20_B000,
+        assocs: [Assoc; ASSOC_CAP] = 0x21_3000,
+        packets: [Packet; PACKET_CAP] = 0x22_3000,
+        names: [NameEntry; NAME_CAP] = 0x42_3000,
+        windows: [WindowEntry; WINDOW_CAP] = 0x69_B000,
+        texts: [TextEntry; TEXT_CAP] = 0x71_B000,
+        inboxes: [Inbox; MEMBER_CAP] = 0xB3_B000,
+        posts: [PostRecord; POST_CAP] = 0xB4_1000,
+        data_map: [u32; DATA_SLOTS] = 0xBF_1000,
+        _r0: [u8; 3840] = 0xBF_1100,
+        data: [[u8; DATA_SLOT_SIZE]; DATA_SLOTS] = 0xBF_2000,
+        images: [ImageEntry; MEMBER_CAP] = 0xFF_2000,
+    }
+}
+
 // Header (page 0).
-const H_MAGIC: usize = 0;
-const H_VERSION: usize = 8;
-const H_MEMBERS: usize = 12;
-const H_OBJECTS: usize = 16;
-const H_WAITERS: usize = 20;
-const H_NAMES: usize = 24;
+const H_MAGIC: usize = offset_of!(Header, magic);
+const H_VERSION: usize = offset_of!(Header, version);
+const H_MEMBERS: usize = offset_of!(Header, members);
+const H_OBJECTS: usize = offset_of!(Header, objects);
+const H_WAITERS: usize = offset_of!(Header, waiters);
+const H_NAMES: usize = offset_of!(Header, names);
 /// The window table's capacity (D538).
-const H_WINDOWS: usize = 28;
+const H_WINDOWS: usize = offset_of!(Header, windows);
 /// The window text table's capacity (D538), after the timer generation.
-const H_TEXTS: usize = 136;
+const H_TEXTS: usize = offset_of!(Header, texts);
 /// The posted-record ring's capacity (D539) and its next sequence number.
-const H_POSTS: usize = 140;
-const H_POST_SEQ: usize = 144;
+const H_POSTS: usize = offset_of!(Header, posts);
+const H_POST_SEQ: usize = offset_of!(Header, post_seq);
 /// The image path array's units per member (D543).
-const H_IMAGES: usize = 152;
+const H_IMAGES: usize = offset_of!(Header, images);
 /// Free posted records (D548): the first one's index + 1 (0: none).
-const H_FREE_POST: usize = 156;
-const H_NEXT_ID: usize = 32;
-const H_LAST_SWEEP: usize = 40;
-const H_SWEEPS: usize = 48;
-const H_LOCK: usize = 64;
+const H_FREE_POST: usize = offset_of!(Header, free_post);
+const H_NEXT_ID: usize = offset_of!(Header, next_id);
+const H_LAST_SWEEP: usize = offset_of!(Header, last_sweep);
+const H_SWEEPS: usize = offset_of!(Header, sweeps);
+const H_LOCK: usize = offset_of!(Header, lock);
 /// Free packets: the first one's index + 1 (0: none).
-const H_FREE_PACKET: usize = 112;
+const H_FREE_PACKET: usize = offset_of!(Header, free_packet);
 /// The next remover registration sequence number.
-const H_SEQ: usize = 116;
+const H_SEQ: usize = offset_of!(Header, seq);
 /// The next family timer generation, above every local one (D277).
-const H_TIMER_GEN: usize = 120;
+const H_TIMER_GEN: usize = offset_of!(Header, timer_gen);
 /// The host pid and thread id of the lock's holder, 0 when free (D537): for
 /// the diagnostic of a waiter that waits too long.
-const H_HOLDER_PID: usize = 128;
-const H_HOLDER_TID: usize = 132;
+const H_HOLDER_PID: usize = offset_of!(Header, holder_pid);
+const H_HOLDER_TID: usize = offset_of!(Header, holder_tid);
+// sys's robust mutex fits its field (D688 rule 11).
+const _: () = assert!(H_LOCK + sys::shm::MUTEX_SIZE <= H_FREE_PACKET);
 /// How long a lock waits before it reports its holder (D537).
 const LOCK_REPORT_AFTER: Duration = Duration::from_secs(5);
 const FIRST_TIMER_GEN: u64 = 1 << 40;
 
 // Members.
-const MEMBERS: usize = 4096;
-const MEMBER_SIZE: usize = 40;
-const M_STATE: usize = 0;
-const M_GEN: usize = 4;
-const M_PID: usize = 8;
-const M_HOST_PID: usize = 12;
-const M_PARENT: usize = 16;
+const MEMBERS: usize = offset_of!(Arena, members);
+const MEMBER_SIZE: usize = size_of::<Member>();
+const M_STATE: usize = offset_of!(Member, state);
+const M_GEN: usize = offset_of!(Member, generation);
+const M_PID: usize = offset_of!(Member, pid);
+const M_HOST_PID: usize = offset_of!(Member, host_pid);
+const M_PARENT: usize = offset_of!(Member, parent);
 /// The member's exit code, written by the member itself as it ends (D534).
-const M_EXIT_CODE: usize = 20;
+const M_EXIT_CODE: usize = offset_of!(Member, exit_code);
 /// 1 once `M_EXIT_CODE` holds the code (D534); 0 in a slot version-1 code wrote.
-const M_EXIT_SET: usize = 24;
+const M_EXIT_SET: usize = offset_of!(Member, exit_set);
 /// The member's console (D655 item 3): its record's descriptor number + 1
 /// (0: no console), and its terminal's + 1 (0: headless). `AttachConsole`
 /// opens them again through `/proc/<host pid>/fd/<n>`.
-const M_CONSOLE_RECORD: usize = 28;
-const M_CONSOLE_TTY: usize = 32;
+const M_CONSOLE_RECORD: usize = offset_of!(Member, console_record);
+const M_CONSOLE_TTY: usize = offset_of!(Member, console_tty);
 
 // Objects.
-const OBJECTS: usize = MEMBERS + MEMBER_CAP * MEMBER_SIZE;
-const OBJECT_SIZE: usize = 512;
-const O_GEN: usize = 0;
-const O_KIND: usize = 4;
-const O_A: usize = 8;
-const O_B: usize = 12;
-const O_C: usize = 16;
-const O_D: usize = 20;
-const O_NAME: usize = 24;
+const OBJECTS: usize = offset_of!(Arena, objects);
+const OBJECT_SIZE: usize = size_of::<Object>();
+const O_GEN: usize = offset_of!(Object, generation);
+const O_KIND: usize = offset_of!(Object, kind);
+const O_A: usize = offset_of!(Object, a);
+const O_B: usize = offset_of!(Object, b);
+const O_C: usize = offset_of!(Object, c);
+const O_D: usize = offset_of!(Object, d);
+const O_NAME: usize = offset_of!(Object, name);
 /// Timer flags (`TF_*`).
-const O_FLAGS: usize = 28;
+const O_FLAGS: usize = offset_of!(Object, flags);
 /// Timer: the set generation (u64). Port: the packet list's head and tail
 /// (packet index + 1).
-const O_X0: usize = 32;
+const O_X0: usize = offset_of!(Object, x0);
 /// Timer: the due time (u64). Port: the queued packet count.
-const O_X1: usize = 40;
+const O_X1: usize = offset_of!(Object, x1);
 /// Timer: the period in milliseconds.
-const O_PERIOD: usize = 48;
+const O_PERIOD: usize = offset_of!(Object, period);
 /// Timer: the driver member.
-const O_DRIVER: usize = 52;
+const O_DRIVER: usize = offset_of!(Object, driver);
 /// Timer: the thread an APC goes to.
-const O_APC_TID: usize = 56;
-const O_REFS: usize = 64;
-const O_WAITERS: usize = O_REFS + 8 * BITMAP_WORDS;
+const O_APC_TID: usize = offset_of!(Object, apc_tid);
+const O_REFS: usize = offset_of!(Object, refs);
+const O_WAITERS: usize = offset_of!(Object, waiters);
 /// Ports: the members holding a handle.
-const O_HANDLES: usize = O_WAITERS + 8 * BITMAP_WORDS;
+const O_HANDLES: usize = offset_of!(Object, handles);
 const WAITER_WORDS: usize = BITMAP_WORDS;
 
 const TF_TIMER: u32 = 1;
@@ -155,60 +403,60 @@ const TF_REALTIME: u32 = 4;
 const TF_APC: u32 = 8;
 
 // Waiters.
-const WAITERS: usize = OBJECTS + OBJECT_CAP * OBJECT_SIZE;
-const WAITER_SIZE: usize = 32;
-const W_STATE: usize = 0;
-const W_MEMBER: usize = 4;
-const W_WORD: usize = 8;
-const W_TID: usize = 12;
+const WAITERS: usize = offset_of!(Arena, waiters);
+const WAITER_SIZE: usize = size_of::<Waiter>();
+const W_STATE: usize = offset_of!(Waiter, state);
+const W_MEMBER: usize = offset_of!(Waiter, member);
+const W_WORD: usize = offset_of!(Waiter, word);
+const W_TID: usize = offset_of!(Waiter, tid);
 /// A remover's port slot + 1 (0: not a remover).
-const W_PORT: usize = 16;
+const W_PORT: usize = offset_of!(Waiter, port);
 /// A remover's registration sequence (LIFO release: highest first).
-const W_SEQ: usize = 20;
+const W_SEQ: usize = offset_of!(Waiter, seq);
 /// Bit 31 of a waiter's word: the waiter sleeps, or is about to, in the
 /// futex, so a poke must wake it (D600). Bits 0 to 30 count the pokes.
 const W_SLEEPING: u32 = 1 << 31;
 
 // Thread-to-port associations (D277).
-const ASSOCS: usize = WAITERS + WAITER_CAP * WAITER_SIZE;
-const ASSOC_SIZE: usize = 16;
-const A_STATE: usize = 0;
-const A_PORT: usize = 4;
-const A_MEMBER: usize = 8;
-const A_COUNT: usize = 12;
+const ASSOCS: usize = offset_of!(Arena, assocs);
+const ASSOC_SIZE: usize = size_of::<Assoc>();
+const A_STATE: usize = offset_of!(Assoc, state);
+const A_PORT: usize = offset_of!(Assoc, port);
+const A_MEMBER: usize = offset_of!(Assoc, member);
+const A_COUNT: usize = offset_of!(Assoc, count);
 
 // The packet pool (D277).
-const PACKETS: usize = ASSOCS + ASSOC_CAP * ASSOC_SIZE;
-const PACKET_SIZE: usize = 32;
-const P_KEY: usize = 0;
-const P_CONTEXT: usize = 8;
-const P_INFO: usize = 16;
-const P_STATUS: usize = 24;
-const P_NEXT: usize = 28;
+const PACKETS: usize = offset_of!(Arena, packets);
+const PACKET_SIZE: usize = size_of::<Packet>();
+const P_KEY: usize = offset_of!(Packet, key);
+const P_CONTEXT: usize = offset_of!(Packet, context);
+const P_INFO: usize = offset_of!(Packet, info);
+const P_STATUS: usize = offset_of!(Packet, status);
+const P_NEXT: usize = offset_of!(Packet, next);
 
 // Names.
-const NAMES: usize = PACKETS + PACKET_CAP * PACKET_SIZE;
-const NAME_SIZE: usize = 32 + 2 * NAME_UNITS;
-const N_STATE: usize = 0;
-const N_OBJECT: usize = 4;
-const N_GEN: usize = 8;
-const N_HASH: usize = 12;
-const N_LEN: usize = 16;
-const N_UNITS: usize = 32;
+const NAMES: usize = offset_of!(Arena, names);
+const NAME_SIZE: usize = size_of::<NameEntry>();
+const N_STATE: usize = offset_of!(NameEntry, state);
+const N_OBJECT: usize = offset_of!(NameEntry, object);
+const N_GEN: usize = offset_of!(NameEntry, generation);
+const N_HASH: usize = offset_of!(NameEntry, hash);
+const N_LEN: usize = offset_of!(NameEntry, len);
+const N_UNITS: usize = offset_of!(NameEntry, units);
 
 /// The arena's size in bytes.
 // The window table (D538): one entry per window of the prefix.
-const WINDOWS: usize = NAMES + NAME_CAP * NAME_SIZE;
-const WINDOW_SIZE: usize = 32;
-const WN_STATE: usize = 0;
-const WN_GEN: usize = 4;
-const WN_MEMBER: usize = 8;
-const WN_PID: usize = 12;
-const WN_TID: usize = 16;
-const WN_PARENT: usize = 20;
-const WN_STYLE: usize = 24;
+const WINDOWS: usize = offset_of!(Arena, windows);
+const WINDOW_SIZE: usize = size_of::<WindowEntry>();
+const WN_STATE: usize = offset_of!(WindowEntry, state);
+const WN_GEN: usize = offset_of!(WindowEntry, generation);
+const WN_MEMBER: usize = offset_of!(WindowEntry, member);
+const WN_PID: usize = offset_of!(WindowEntry, pid);
+const WN_TID: usize = offset_of!(WindowEntry, tid);
+const WN_PARENT: usize = offset_of!(WindowEntry, parent);
+const WN_STYLE: usize = offset_of!(WindowEntry, style);
 /// The entry's text slot + 1, for a top-level window (0: none).
-const WN_TEXT: usize = 28;
+const WN_TEXT: usize = offset_of!(WindowEntry, text);
 /// `WN_STYLE` bits.
 const WS_PUB_VISIBLE: u32 = 1;
 const WS_PUB_TOP: u32 = 2;
@@ -221,53 +469,53 @@ const WS_PUB_MESSAGE: u32 = 4;
 pub const TEXT_CAP: usize = 4096;
 /// The most UTF-16 units of a class name or title other processes see.
 pub const TEXT_UNITS: usize = 256;
-const TEXTS: usize = WINDOWS + WINDOW_CAP * WINDOW_SIZE;
-const TEXT_SIZE: usize = 32 + 4 * TEXT_UNITS;
-const TX_STATE: usize = 0;
-const TX_CLASS_LEN: usize = 4;
-const TX_TITLE_LEN: usize = 8;
-const TX_CLASS: usize = 32;
-const TX_TITLE: usize = 32 + 2 * TEXT_UNITS;
+const TEXTS: usize = offset_of!(Arena, texts);
+const TEXT_SIZE: usize = size_of::<TextEntry>();
+const TX_STATE: usize = offset_of!(TextEntry, state);
+const TX_CLASS_LEN: usize = offset_of!(TextEntry, class_len);
+const TX_TITLE_LEN: usize = offset_of!(TextEntry, title_len);
+const TX_CLASS: usize = offset_of!(TextEntry, class);
+const TX_TITLE: usize = offset_of!(TextEntry, title);
 
 // The inboxes (D539): one per member, with its doorbell (D600). Bytes 4 to
 // 11 held the family event of layout 5 and are unused.
-const INBOXES: usize = TEXTS + TEXT_CAP * TEXT_SIZE;
-const INBOX_SIZE: usize = 24;
-const IB_STATE: usize = 0;
+const INBOXES: usize = offset_of!(Arena, inboxes);
+const INBOX_SIZE: usize = size_of::<Inbox>();
+const IB_STATE: usize = offset_of!(Inbox, state);
 /// The member's waiting records, a FIFO list (D548): the first and last
 /// record's index + 1 (0: none).
-const IB_HEAD: usize = 12;
-const IB_TAIL: usize = 16;
+const IB_HEAD: usize = offset_of!(Inbox, head);
+const IB_TAIL: usize = offset_of!(Inbox, tail);
 /// The doorbell (D600): rung whenever a record joins the member's list;
 /// its inbox thread polls it and sleeps on it. Bit 31 ([`W_SLEEPING`]) says
 /// the thread sleeps, so only then does a ring make the system call.
-const IB_BELL: usize = 20;
+const IB_BELL: usize = offset_of!(Inbox, bell);
 // Messages posted to another member's windows (D539).
 pub const POST_CAP: usize = 8192;
-const POSTS: usize = INBOXES + MEMBER_CAP * INBOX_SIZE;
-const POST_SIZE: usize = 88;
-const PR_STATE: usize = 0;
+const POSTS: usize = offset_of!(Arena, posts);
+const POST_SIZE: usize = size_of::<PostRecord>();
+const PR_STATE: usize = offset_of!(PostRecord, state);
 /// The member whose inbox the record is in.
-const PR_MEMBER: usize = 4;
-const PR_TID: usize = 8;
-const PR_HWND: usize = 12;
-const PR_MSG: usize = 16;
-const PR_KIND: usize = 20;
-const PR_SEQ: usize = 24;
-const PR_WPARAM: usize = 32;
-const PR_LPARAM: usize = 40;
+const PR_MEMBER: usize = offset_of!(PostRecord, member);
+const PR_TID: usize = offset_of!(PostRecord, tid);
+const PR_HWND: usize = offset_of!(PostRecord, hwnd);
+const PR_MSG: usize = offset_of!(PostRecord, msg);
+const PR_KIND: usize = offset_of!(PostRecord, kind);
+const PR_SEQ: usize = offset_of!(PostRecord, seq);
+const PR_WPARAM: usize = offset_of!(PostRecord, wparam);
+const PR_LPARAM: usize = offset_of!(PostRecord, lparam);
 /// A send's reply key, the sender's own id for it (D540).
-const PR_KEY: usize = 48;
+const PR_KEY: usize = offset_of!(PostRecord, key);
 /// The sending member and thread (D540).
-const PR_FROM: usize = 56;
-const PR_FROM_TID: usize = 60;
+const PR_FROM: usize = offset_of!(PostRecord, from);
+const PR_FROM_TID: usize = offset_of!(PostRecord, from_tid);
 /// A data slot + 1 and the data's length (WM_COPYDATA, D540).
-const PR_DATA: usize = 64;
-const PR_DATA_LEN: usize = 68;
+const PR_DATA: usize = offset_of!(PostRecord, data);
+const PR_DATA_LEN: usize = offset_of!(PostRecord, data_len);
 /// A reply's result (D540).
-const PR_RESULT: usize = 72;
+const PR_RESULT: usize = offset_of!(PostRecord, result);
 /// The next record's index + 1 in its inbox list or the free list (D548).
-const PR_NEXT: usize = 80;
+const PR_NEXT: usize = offset_of!(PostRecord, next);
 /// Record kinds (D539, D540).
 const K_POST: u32 = 0;
 const K_SEND: u32 = 1;
@@ -283,22 +531,22 @@ const WITHDRAWN: u32 = 4;
 // The data pool (D540): WM_COPYDATA data between members, one slot each.
 pub const DATA_SLOTS: usize = 64;
 pub const DATA_SLOT_SIZE: usize = 64 * 1024;
-const DATA_MAP: usize = POSTS + POST_CAP * POST_SIZE;
-const DATA: usize = (DATA_MAP + 4 * DATA_SLOTS).next_multiple_of(4096);
+const DATA_MAP: usize = offset_of!(Arena, data_map);
+const DATA: usize = offset_of!(Arena, data);
 
 // The members' image paths (D543): one entry per member slot, written by
 // the member itself as it starts, for QueryFullProcessImageNameW from
 // other processes.
 /// Most UTF-16 units of a stored path, its NUL not counted.
 pub const IMAGE_UNITS: usize = 1023;
-const IMAGES: usize = (DATA + DATA_SLOTS * DATA_SLOT_SIZE).next_multiple_of(4096);
-const IMAGE_SIZE: usize = 8 + 2 * (IMAGE_UNITS + 1);
-const IM_LEN: usize = 0;
+const IMAGES: usize = offset_of!(Arena, images);
+const IMAGE_SIZE: usize = size_of::<ImageEntry>();
+const IM_LEN: usize = offset_of!(ImageEntry, len);
 /// 1 when the member's path was longer than [`IMAGE_UNITS`] (not stored).
-const IM_LONG: usize = 4;
-const IM_UNITS: usize = 8;
+const IM_LONG: usize = offset_of!(ImageEntry, long);
+const IM_UNITS: usize = offset_of!(ImageEntry, units);
 
-pub const SIZE: usize = (IMAGES + MEMBER_CAP * IMAGE_SIZE).next_multiple_of(4096);
+pub const SIZE: usize = size_of::<Arena>();
 
 /// What a member's inbox holds (D539, D540).
 #[derive(Clone, Debug, PartialEq, Eq)]
