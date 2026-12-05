@@ -9,6 +9,7 @@
 //! 16, D297): a non-blocking instance, watches by path with an explicit
 //! mask, and a reader that parses `struct inotify_event` records.
 
+use core::mem::{offset_of, size_of};
 use std::io;
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::PathBuf;
@@ -135,20 +136,34 @@ pub fn read_events<Fd: AsFd>(fd: Fd, out: &mut Vec<InotifyEvent>) -> io::Result<
     Ok(n > 0)
 }
 
+/// The size of a `struct inotify_event`'s head (the `libc` crate's
+/// `inotify_event`); its `len` bytes of name follow.
+const EVENT_HEAD: usize = size_of::<libc::inotify_event>();
+const _: () = assert!(EVENT_HEAD == 16);
+
+/// The `struct inotify_event` head at the start of `b`, field by field at
+/// `libc::inotify_event`'s offsets; `None` if `b` is shorter.
+fn event_head(b: &[u8]) -> Option<libc::inotify_event> {
+    let word = |at: usize| Some(u32::from_ne_bytes(b.get(at..at + 4)?.try_into().ok()?));
+    Some(libc::inotify_event {
+        wd: word(offset_of!(libc::inotify_event, wd))? as i32,
+        mask: word(offset_of!(libc::inotify_event, mask))?,
+        cookie: word(offset_of!(libc::inotify_event, cookie))?,
+        len: word(offset_of!(libc::inotify_event, len))?,
+    })
+}
+
 /// Parse `struct inotify_event { int wd; uint32_t mask; uint32_t cookie;
 /// uint32_t len; char name[len]; }` records. A truncated tail is ignored
 /// (the kernel never returns one).
 pub fn parse_events(mut b: &[u8], out: &mut Vec<InotifyEvent>) {
-    let word = |b: &[u8], at: usize| u32::from_ne_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
-    while b.len() >= 16 {
-        let len = word(b, 12) as usize;
-        if b.len() < 16 + len {
+    while let Some(e) = event_head(b) {
+        let Some(raw) = b.get(EVENT_HEAD..EVENT_HEAD + e.len as usize) else {
             break;
-        }
-        let raw = &b[16..16 + len];
+        };
         let name = raw[..raw.iter().position(|&c| c == 0).unwrap_or(raw.len())].to_vec();
-        out.push(InotifyEvent { wd: word(b, 0) as i32, mask: word(b, 4), cookie: word(b, 8), name });
-        b = &b[16 + len..];
+        out.push(InotifyEvent { wd: e.wd, mask: e.mask, cookie: e.cookie, name });
+        b = &b[EVENT_HEAD + e.len as usize..];
     }
 }
 
@@ -199,12 +214,10 @@ fn watch_one_rename(dir: &std::path::Path) -> io::Result<()> {
     }
     let mut buf = [0u8; 4096];
     let n = rustix::io::read(&fd, &mut buf).map_err(io::Error::from)?;
-    // struct inotify_event { int wd; uint32_t mask; uint32_t cookie; uint32_t len; char name[]; }
-    if n < 16 {
+    let Some(event) = event_head(&buf[..n]) else {
         return Err(io::Error::other("inotify read returned no event header"));
-    }
-    let event_wd = i32::from_ne_bytes([buf[0], buf[1], buf[2], buf[3]]);
-    let mask = u32::from_ne_bytes([buf[4], buf[5], buf[6], buf[7]]);
+    };
+    let (event_wd, mask) = (event.wd, event.mask);
     if event_wd != wd || mask & IN_MOVED_TO == 0 {
         return Err(io::Error::other(format!("inotify event wd {event_wd} mask {mask:#x}, expected MOVED_TO on {wd}")));
     }
