@@ -7,7 +7,7 @@
 use core::mem::offset_of;
 use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr, field};
 
-use nt_types::abi::{Acl, KeyValueEntry, Plain, SecurityDescriptorRelative, Sid};
+use nt_types::abi::{Acl, KeyValueEntry, Plain, SecurityDescriptor, SecurityDescriptorRelative, Sid};
 use nt_types::{Handle, NtStatus, Sysno};
 
 use crate::IoStatusBlock;
@@ -240,13 +240,9 @@ pub fn read_security_descriptor(mem: &dyn GuestMemory, addr: u64) -> Result<Vec<
         let at = |o: u32| if o == 0 { 0 } else { addr + u64::from(o) };
         [at(head.owner), at(head.group), at(head.sacl), at(head.dacl)]
     } else {
-        // The absolute `SECURITY_DESCRIPTOR` (40 bytes, its parts as
-        // pointers at 8, 16, 24 and 32): no case or test reaches this form
-        // yet, so it keeps its bytes (D688 rule 13).
-        let mut h = [0u8; 40];
-        mem.read(addr, &mut h)?;
-        let p = |i: usize| u64::from_le_bytes(h[8 + 8 * i..16 + 8 * i].try_into().expect("8"));
-        [p(0), p(1), p(2), p(3)]
+        // The absolute `SECURITY_DESCRIPTOR`: its parts as pointers.
+        let abs = mem.read_pod(GuestPtr::<SecurityDescriptor>::new(addr))?;
+        [abs.owner, abs.group, abs.sacl, abs.dacl]
     };
     // A SID's revision and count, then its 8-byte head and count
     // sub-authorities; an ACL's first 4 bytes for its size, then all of it:

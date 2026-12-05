@@ -426,6 +426,35 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 40, no_padding, plain)]
+    /// `SECURITY_DESCRIPTOR` (`winnt.h`, x64): the absolute descriptor, its
+    /// parts as pointers (NULL for none). Revision and Control are where
+    /// [`SecurityDescriptorRelative`] has them. nt-abi `registry.rs`
+    /// `read_security_descriptor` reads the 20-byte relative head first,
+    /// then, without `SE_SELF_RELATIVE`, this whole (one 40-byte read, as
+    /// before; the pointers once at `8 + 8 * i`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SecurityDescriptor {
+        /// `SECURITY_DESCRIPTOR_REVISION` (1).
+        pub revision: u8 = 0,
+        pub sbz1: u8 = 1,
+        /// `SECURITY_DESCRIPTOR_CONTROL` (`SE_*`).
+        pub control: u16 = 2,
+        /// The hole before `Owner`; never read.
+        pub _pad0: u32 = 4,
+        /// `PSID Owner`.
+        pub owner: u64 = 8,
+        /// `PSID Group`.
+        pub group: u64 = 16,
+        /// `PACL Sacl`.
+        pub sacl: u64 = 24,
+        /// `PACL Dacl`.
+        pub dacl: u64 = 32,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 8, no_padding, plain)]
     /// `ACL` (`winnt.h`): the header its `AceCount` ACEs follow, `AclSize`
     /// bytes in all. nt-abi `registry.rs` reads its first 4 bytes, as

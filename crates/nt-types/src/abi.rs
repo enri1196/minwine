@@ -112,8 +112,9 @@ pub use info::{
     AccessAllowedAce, AceHeader, Acl, CountedReasonContextHead, EventBasicInformation, FileIoCompletionInformation,
     IoCompletionBasicInformation, KernelUserTimes, MutantBasicInformation, MutantOwnerInformation,
     ObjectBasicInformation, ObjectHandleFlagInformation, ObjectTypeInformation, ProcessBasicInformation,
-    SectionBasicInformation, SectionImageInformation, SecurityDescriptorRelative, SemaphoreBasicInformation, Sid,
-    SidAndAttributes, TimerBasicInformation, TimerSetCoalescableTimerInfo, TokenMandatoryLabel,
+    SectionBasicInformation, SectionImageInformation, SecurityDescriptor, SecurityDescriptorRelative,
+    SemaphoreBasicInformation, Sid, SidAndAttributes, TimerBasicInformation, TimerSetCoalescableTimerInfo,
+    TokenMandatoryLabel,
 };
 pub use ldr::{LdrDataTableEntry, LdrEnumResourceEntry, LdrResourceInfo, PebLdrData};
 pub use mmdeviceapi::{
