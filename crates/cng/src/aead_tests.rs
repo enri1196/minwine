@@ -440,6 +440,32 @@ fn opaque_blobs_against_r2() {
 }
 
 #[test]
+fn opaque_fixed_bytes_against_r2() {
+    // The bytes minwine writes past the header and key that are not zero in
+    // Windows' blob, exactly (opaque_blobs_against_r2 lets a minwine zero
+    // stand for any Windows byte): AES's two words at 528 and 532, DESX's
+    // whitening bytes again at 52, RC4's 1 at 352 (r2 kopaque-*).
+    for (tag, c, mode, len, at, n) in [
+        ("AES-128", Cipher::Aes, CBC, 16, 528, 8),
+        ("AES-192", Cipher::Aes, CBC, 24, 528, 8),
+        ("AES-256", Cipher::Aes, CBC, 32, 528, 8),
+        ("AES-ECB", Cipher::Aes, ECB, 16, 528, 8),
+        ("AES-GCM", Cipher::Aes, GCM, 16, 528, 8),
+        ("DESX", Cipher::Desx, CBC, 24, 52, 16),
+        ("RC4", Cipher::Rc4, NA, 16, 352, 8),
+        ("RC4-5", Cipher::Rc4, NA, 5, 352, 8),
+    ] {
+        let want = hex(field(r2(&std::format!("kopaque-{tag}")), "blob"));
+        let k = Key { cipher: c, mode, segment: 1, effective: 128, unit: 0, key_len: len };
+        let kb: Vec<u8> = (0..len as u8).collect();
+        let mut out = std::vec![0u8; want.len()];
+        cc::opaque_write(&k, &kb, &[0; 16], &mut out);
+        assert_eq!(&out[at..at + n], &want[at..at + n], "{tag} at {at}");
+        assert!(out[at..at + n].iter().any(|&b| b != 0), "{tag} at {at}");
+    }
+}
+
+#[test]
 fn cfb_kek_wrap_against_r2() {
     // r2 kmore-wrap-cfb-kek-*: RFC 3394 4.1's key data under its KEK in CFB.
     let kek = hex("000102030405060708090a0b0c0d0e0f");
