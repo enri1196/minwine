@@ -780,7 +780,7 @@ fn a_disabled_ring_refuses_asynchronous_requests_visibly() {
 }
 
 #[test]
-fn polls_report_timerfd_eventfd_inotify_and_pidfd_readiness() {
+fn polls_report_eventfd_inotify_and_pidfd_readiness() {
     if !ring_available() {
         return;
     }
@@ -791,7 +791,6 @@ fn polls_report_timerfd_eventfd_inotify_and_pidfd_readiness() {
         Box::new(move |r: i32| send.send((name, r)).unwrap()) as PollSink
     };
     let r = p.reactor();
-    let timer = Arc::new(sys::timer::create_monotonic().unwrap());
     let efd = Arc::new(sys::notify::eventfd().unwrap());
     let ino = Arc::new(sys::notify::inotify().unwrap());
     let watched = p.dir.join("watched");
@@ -799,23 +798,21 @@ fn polls_report_timerfd_eventfd_inotify_and_pidfd_readiness() {
     sys::notify::add_watch(&ino, watched.to_str().unwrap()).unwrap();
     let mut child = std::process::Command::new("true").spawn().unwrap();
     let pidfd: Holder = Arc::new(sys::process::pidfd_open(child.id() as i32).unwrap());
-    r.poll(timer.clone(), codes::POLLIN, sink("timerfd")).unwrap();
     r.poll(efd.clone(), codes::POLLIN, sink("eventfd")).unwrap();
     r.poll(ino.clone(), codes::POLLIN, sink("inotify")).unwrap();
     r.poll(pidfd, codes::POLLIN, sink("pidfd")).unwrap();
     // Nothing is ready yet but the child, which may already have exited.
-    sys::timer::arm_once(&timer, Duration::from_millis(5)).unwrap();
     sys::notify::signal(&efd).unwrap();
     std::fs::write(p.dir.join("file"), b"x").unwrap();
     std::fs::rename(p.dir.join("file"), watched.join("file")).unwrap();
     let mut seen = Vec::new();
-    while seen.len() < 4 {
+    while seen.len() < 3 {
         let (name, r) = recv.recv_timeout(LIMIT).expect("a readiness report");
         assert!(r > 0 && r as u32 & codes::POLLIN != 0, "{name}: {r}");
         seen.push(name);
     }
     seen.sort();
-    assert_eq!(seen, ["eventfd", "inotify", "pidfd", "timerfd"]);
+    assert_eq!(seen, ["eventfd", "inotify", "pidfd"]);
     let _ = child.wait();
     // A removed poll reports -ECANCELED, once.
     let quiet = Arc::new(sys::notify::eventfd().unwrap());
@@ -1602,4 +1599,52 @@ fn a_cached_read_completes_at_once_and_one_at_the_end_still_pends() {
     assert_eq!(p.wait(e2), NtStatus::SUCCESS);
     assert_eq!(p.iosb(1), (NtStatus::END_OF_FILE, 0));
     p.until("retirement", || p.idle());
+}
+
+/// D697: timer operations never wait in the backlog. With more pending pipe
+/// reads than the ring holds, a timer set afterwards still arms at once and
+/// fires on time.
+#[test]
+fn a_timer_arms_and_fires_while_pending_pipe_reads_fill_the_ring() {
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("timer-full");
+    let mut writers = Vec::new();
+    let reads = RING_ENTRIES as u64 + 64;
+    for i in 0..reads {
+        let (h, w) = p.pipe_reader();
+        assert_eq!(p.io(Sysno::NtReadFile, h, Handle::NULL, i, 16, 0), NtStatus::PENDING, "read {i}");
+        writers.push(w);
+    }
+    p.until("the backlog", || p.reactor().stats().most_backlog.load(Ordering::Relaxed) >= 1);
+    let req = nt_abi::NtRequest::CreateSync {
+        kind: nt_abi::SyncKind::Timer,
+        handle_out: guest_mem::GuestPtr::new(OUT),
+        access: nt_types::sync::timer::ALL_ACCESS,
+        object: None,
+        params: nt_abi::SyncParams::Timer { notification: true },
+    };
+    let h = match p.gw.with_nt_layer(|nt| nt.handle(&p.ctx, req)) {
+        nt_abi::NtReply::Handle { status, handle, .. } if status == NtStatus::SUCCESS => handle,
+        r => panic!("{r:?}"),
+    };
+    let set = Instant::now();
+    let due = nt_layer::timers::SetTimer { due: -20 * 10_000, routine: 0, context: 0, resume: false, period: 0 };
+    let now = crate::timers::monotonic_now();
+    assert!(p.gw.with_nt_layer(|nt| nt.set_timer(&p.ctx, h, due, now)).is_ok());
+    p.reactor().wake_timers().unwrap();
+    let signalled = || {
+        let (mono, real) = (crate::timers::monotonic_now(), crate::timers::realtime_now());
+        p.gw.with_nt_layer(|nt| nt.query_timer(h, mono, real)).unwrap().signalled
+    };
+    p.until("the timer", signalled);
+    let late = set.elapsed();
+    assert!(late >= Duration::from_millis(20), "not before its time: {late:?}");
+    assert!(late < Duration::from_secs(1), "fired {late:?} after its set, behind {reads} reads");
+    assert_eq!(p.reactor().stats().timer_arms[0].load(Ordering::Relaxed), 1);
+    assert!(p.reactor().stats().most_backlog.load(Ordering::Relaxed) >= 1, "the reads still waited");
+    // The reads end with their pipes.
+    drop(writers);
+    p.until("the reads", || p.idle());
 }

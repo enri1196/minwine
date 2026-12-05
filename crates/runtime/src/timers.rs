@@ -1,32 +1,32 @@
-//! The timer scheduler (M9 Task 08, D253) and `NtSetTimer`/`NtCancelTimer`.
+//! The waitable timers (M9 Task 08, D253) and `NtSetTimer`/`NtCancelTimer`,
+//! fired on the io_uring reactor (D697).
 //!
-//! One host thread per process, started at the first `NtSetTimer`, fires
-//! every waitable timer. It owns a monotonic timerfd, a realtime timerfd
-//! (absolute, so a clock step moves a realtime deadline) and an eventfd
-//! ([`sys::timer::TimerSet`]). Each pass, under the NT-layer lock, it fires
-//! what is due at the current readings ([`NtLayer::fire_due`]) and reads the
-//! earliest deadline per clock ([`NtLayer::timer_deadlines`]); then, without
-//! the lock, it arms each timerfd to its deadline (or disarms it) and blocks
-//! in `poll` with no timeout until one expires or a set or cancel wakes it.
-//! Idle, it sleeps in `poll`: no tick, no spin.
+//! The process's reactor ([`crate::io::Reactor`], thread `minwine-io`) keeps
+//! one absolute `IORING_OP_TIMEOUT` armed per clock: monotonic for relative
+//! due times and periods, realtime for absolute due times (a clock step moves
+//! it). When one expires, or when a set asked for it, the reactor runs a pass
+//! ([`pass`]) under the NT-layer lock: it fires what is due at the current
+//! readings ([`NtLayer::fire_due`]) and reads the earliest deadline per clock
+//! ([`NtLayer::timer_deadlines`]), then re-arms a clock whose deadline is
+//! earlier than its armed timeout. Idle, nothing runs: no tick, no spin.
+//! Nothing here is per timer: any number of timers share the two timeouts.
 //!
-//! The thread holds the gateway weakly and ends when the gateway is gone or
-//! the [`Scheduler`] is dropped (which wakes and joins it); its descriptors
-//! close with it. Nothing here is per timer: any number of timers share the
-//! two timerfds.
+//! A set changes the NT layer, then asks for a pass
+//! ([`crate::io::Reactor::wake_timers`]), which costs one wake per burst of
+//! sets. A cancel does not wake the reactor: it only removes a deadline, and
+//! the armed timeout covers what remains. There is no fallback: with the
+//! ring unavailable (`MINWINE_IO_URING=off`, a refused `io_uring_setup`, a
+//! missing opcode), a set fails with `STATUS_NOT_SUPPORTED` before it
+//! changes anything, and the reason is logged once (D697).
 //!
 //! Host timers (D254): [`Runtime::set_sink_timer`] arms a sink in the same
-//! heaps, for runtime users with no NT timer object (user32's window timers
-//! and winmm's timer events, not implemented yet). The threadpool's timers
-//! stay on ntdll's one guest timer thread: only guest code can queue a
-//! callback, and that thread already serves every pool timer (D254).
+//! heaps, for runtime users with no NT timer object. The sinks run on the
+//! reactor's thread. The threadpool's timers stay on ntdll's one guest timer
+//! thread: only guest code can queue a callback, and that thread already
+//! serves every pool timer (D254).
 //!
 //! [`NtLayer::fire_due`]: nt_layer::NtLayer::fire_due
 //! [`NtLayer::timer_deadlines`]: nt_layer::NtLayer::timer_deadlines
-
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, Weak};
-use std::thread::JoinHandle;
 
 use gateway::{Completion, InProcessGateway};
 use guest_mem::{GuestMemoryExt, GuestPtr};
@@ -35,10 +35,10 @@ use nt_layer::timers::{SetTimer, Sink, SinkKey};
 use nt_types::sync::UNIX_EPOCH_AS_NT;
 use nt_types::{Handle, NtStatus};
 use sys::gate::GateResult;
-use sys::timer::{Clock, TimerSet};
 
 use crate::Runtime;
-use crate::dispatch::{completion, lock, reply, status};
+use crate::dispatch::{completion, reply, status};
+use crate::io::{Deadlines, Reactor};
 use crate::vm::Host;
 
 /// The monotonic clock in the NT layer's 100 ns units.
@@ -56,127 +56,58 @@ fn realtime_ns(t: u64) -> u64 {
     t.saturating_sub(UNIX_EPOCH_AS_NT as u64).saturating_mul(100)
 }
 
-/// The shared state of the scheduler thread and its handle.
-#[derive(Debug)]
-struct Shared {
-    set: TimerSet,
-    stop: AtomicBool,
-    /// Why the thread ended, if it failed.
-    failed: Mutex<Option<String>>,
-    /// Passes of the thread's loop (tests: an idle scheduler makes none).
-    passes: AtomicU64,
+/// One timer pass on the reactor's thread (D253, D697): fire what is due,
+/// then the earliest deadline per clock, in the reactor's nanoseconds.
+pub(crate) fn pass(gw: &InProcessGateway) -> Deadlines {
+    let (mono, real) = (monotonic_now(), realtime_now());
+    let (next_mono, next_real) = gw.with_nt_layer(|nt| {
+        nt.fire_due(mono, real);
+        nt.timer_deadlines()
+    });
+    [next_mono.map(|t| t.saturating_mul(100)), next_real.map(realtime_ns)]
 }
 
-/// The process's timer scheduler: its thread, woken by sets and cancels.
-#[derive(Debug)]
-pub(crate) struct Scheduler {
-    shared: Arc<Shared>,
-    thread: Option<JoinHandle<()>>,
-}
-
-impl Scheduler {
-    /// Start the thread for the timers of `gateway`'s NT layer.
-    pub(crate) fn start(gateway: Weak<InProcessGateway>) -> std::io::Result<Scheduler> {
-        let shared = Arc::new(Shared {
-            set: TimerSet::new()?,
-            stop: AtomicBool::new(false),
-            failed: Mutex::new(None),
-            passes: AtomicU64::new(0),
-        });
-        let s = shared.clone();
-        let thread = std::thread::Builder::new().name("minwine-timers".into()).spawn(move || {
-            if let Err(e) = run(&gateway, &s) {
-                *lock(&s.failed) = Some(e.to_string());
-            }
-        })?;
-        Ok(Scheduler { shared, thread: Some(thread) })
+/// Ask `reactor` for a pass if the NT layer holds family timers (D277): a
+/// child that inherited an armed timer and never sets one needs it (D278).
+pub(crate) fn start_family(gateway: &InProcessGateway, reactor: Option<&Reactor>) -> Result<(), NtStatus> {
+    if !gateway.with_nt_layer(|nt| nt.has_family_timers()) {
+        return Ok(());
     }
-
-    /// Re-read the deadlines: a timer was set or cancelled. `Err` with the
-    /// reason if the thread has failed.
-    pub(crate) fn wake(&self) -> Result<(), String> {
-        if let Some(e) = lock(&self.shared.failed).clone() {
-            return Err(e);
-        }
-        self.shared.set.wake().map_err(|e| e.to_string())
-    }
-
-    /// Has the thread ended?
-    #[cfg(test)]
-    fn finished(&self) -> bool {
-        self.thread.as_ref().is_none_or(JoinHandle::is_finished)
-    }
-
-    /// The thread's loop passes so far.
-    #[cfg(test)]
-    fn passes(&self) -> u64 {
-        self.shared.passes.load(Ordering::Relaxed)
-    }
-
-    /// The shared state, weakly: gone once the thread and the handle are,
-    /// which closes the descriptors.
-    #[cfg(test)]
-    fn descriptors(&self) -> Weak<Shared> {
-        Arc::downgrade(&self.shared)
-    }
-}
-
-impl Drop for Scheduler {
-    fn drop(&mut self) {
-        self.shared.stop.store(true, Ordering::Release);
-        let _ = self.shared.set.wake();
-        if let Some(t) = self.thread.take() {
-            let _ = t.join();
-        }
-    }
-}
-
-/// The scheduler thread: fire, arm, wait, until stopped or orphaned.
-fn run(gateway: &Weak<InProcessGateway>, shared: &Shared) -> std::io::Result<()> {
-    while !shared.stop.load(Ordering::Acquire) {
-        shared.passes.fetch_add(1, Ordering::Relaxed);
-        let Some(gw) = gateway.upgrade() else { return Ok(()) };
-        let (mono, real) = (monotonic_now(), realtime_now());
-        let (next_mono, next_real) = gw.with_nt_layer(|nt| {
-            nt.fire_due(mono, real);
-            nt.timer_deadlines()
-        });
-        // The process's last reference may not be held across the wait.
-        drop(gw);
-        shared.set.arm(Clock::Monotonic, next_mono.map(|t| t.saturating_mul(100)))?;
-        shared.set.arm(Clock::Realtime, next_real.map(realtime_ns))?;
-        shared.set.wait()?;
-    }
-    Ok(())
+    reactor.ok_or(NtStatus::NOT_SUPPORTED)?.wake_timers()
 }
 
 impl<H: Host> Runtime<H> {
-    /// The scheduler, started on first use.
-    /// Start the scheduler now if the NT layer holds family timers (D277):
-    /// a child that inherited an armed timer and never sets one needs it
-    /// (D278).
+    /// Start the reactor's timers now if the NT layer holds family timers
+    /// (D277, D278).
     pub(crate) fn start_family_timers(&self) -> Result<(), NtStatus> {
         let Some(gateway) = &self.in_process else { return Ok(()) };
-        if !gateway.with_nt_layer(|nt| nt.has_family_timers()) {
-            return Ok(());
-        }
-        self.timer_scheduler(gateway)?.wake().map_err(|e| {
-            self.log(&format!("the timer scheduler has stopped: {e}"));
-            NtStatus::INSUFFICIENT_RESOURCES
-        })
+        start_family(gateway, self.io.as_ref()).inspect_err(|_| self.report_timer_failure())
     }
 
-    fn timer_scheduler(&self, gateway: &Arc<InProcessGateway>) -> Result<&Scheduler, NtStatus> {
-        if let Some(s) = self.timers.get() {
-            return Ok(s);
+    /// The reactor that fires the timers, started if it does not run yet;
+    /// `STATUS_NOT_SUPPORTED` without a ring (D697). Checked before a set
+    /// changes the NT layer.
+    fn timer_reactor(&self) -> Result<&Reactor, NtStatus> {
+        let Some(reactor) = self.io.as_ref() else {
+            self.log("no io_uring reactor: waitable timers fail with STATUS_NOT_SUPPORTED");
+            return Err(NtStatus::NOT_SUPPORTED);
+        };
+        reactor.timers_ready().inspect_err(|_| self.report_timer_failure())?;
+        Ok(reactor)
+    }
+
+    /// Ask the reactor for a pass after a set; logs a failure.
+    fn wake_timers(&self, reactor: &Reactor) -> Result<(), NtStatus> {
+        reactor.wake_timers().inspect_err(|_| self.report_timer_failure())
+    }
+
+    /// Log why the reactor cannot fire timers: the ring's reason once (D257,
+    /// D697), or that it has stopped.
+    fn report_timer_failure(&self) {
+        let Some(reactor) = self.io.as_ref() else { return };
+        if let Some(why) = reactor.take_unreported_failure() {
+            self.log(&why);
         }
-        let s = Scheduler::start(Arc::downgrade(gateway)).map_err(|e| {
-            self.log(&format!("the timer scheduler did not start: {e}"));
-            NtStatus::INSUFFICIENT_RESOURCES
-        })?;
-        // Another thread may have started one meanwhile: this one stops.
-        let _ = self.timers.set(s);
-        self.timers.get().ok_or(NtStatus::INTERNAL_ERROR)
     }
 
     /// Probe a `PBOOLEAN` output for writing, as Windows does before the call
@@ -217,8 +148,8 @@ impl<H: Host> Runtime<H> {
         if let Err(s) = self.probe_state(previous) {
             return status(s);
         }
-        let scheduler = match self.timer_scheduler(gateway) {
-            Ok(s) => s,
+        let reactor = match self.timer_reactor() {
+            Ok(r) => r,
             Err(s) => return status(s),
         };
         let (_, ctx) = self.gateway();
@@ -229,33 +160,32 @@ impl<H: Host> Runtime<H> {
             None => completion(Completion::Park),
             Some(Err(s)) => status(s),
             Some(Ok((was_signalled, s))) => {
-                if let Err(e) = scheduler.wake() {
-                    // The timer is set but nothing will fire it: visibly.
-                    self.log(&format!("the timer scheduler has stopped: {e}"));
-                    return status(NtStatus::INSUFFICIENT_RESOURCES);
+                // The timer is set but nothing would fire it: visibly.
+                if let Err(e) = self.wake_timers(reactor) {
+                    return status(e);
                 }
                 self.state_reply(s, previous, was_signalled)
             }
         }
     }
 
-    /// Arm a host timer on the process's scheduler (D254), for a runtime
+    /// Arm a host timer on the process's reactor (D254, D697), for a runtime
     /// user with no NT timer object: user32's window timers and winmm's
     /// timer events when they come (neither exists yet). `due` follows
     /// `NtSetTimer` (negative is relative, on the monotonic clock; else an
     /// absolute NT system time), `period` is in milliseconds (0 for one
-    /// expiry). `sink` runs once per expiry on the scheduler's thread, under
-    /// the NT-layer lock: it posts, it does not run guest code.
+    /// expiry). `sink` runs once per expiry on the reactor's thread, under
+    /// the NT-layer lock: it posts, it does not run guest code. Without a
+    /// ring, `STATUS_NOT_SUPPORTED` and nothing armed (D697).
     pub fn set_sink_timer(&self, due: i64, period: u32, sink: Sink) -> Result<SinkKey, NtStatus> {
         let Some(gateway) = &self.in_process else { return Err(NtStatus::NOT_SUPPORTED) };
-        let scheduler = self.timer_scheduler(gateway)?;
+        let reactor = self.timer_reactor()?;
         let now = monotonic_now();
         let key = gateway.with_nt_layer(|nt| nt.set_sink_timer(due, period, now, sink));
-        if let Err(e) = scheduler.wake() {
+        if let Err(e) = self.wake_timers(reactor) {
             // Armed but nothing would fire it: undone, visibly.
             gateway.with_nt_layer(|nt| nt.cancel_sink_timer(key));
-            self.log(&format!("the timer scheduler has stopped: {e}"));
-            return Err(NtStatus::INSUFFICIENT_RESOURCES);
+            return Err(e);
         }
         Ok(key)
     }
@@ -264,12 +194,9 @@ impl<H: Host> Runtime<H> {
     /// expiry already running finishes). Whether it was armed.
     pub fn cancel_sink_timer(&self, key: SinkKey) -> bool {
         let Some(gateway) = &self.in_process else { return false };
-        let was = gateway.with_nt_layer(|nt| nt.cancel_sink_timer(key));
-        // A stale deadline is skipped anyway; the wake only re-arms.
-        if let Some(s) = self.timers.get() {
-            let _ = s.wake();
-        }
-        was
+        // No wake (D697): the armed timeout covers what remains, and a
+        // stale deadline is skipped.
+        gateway.with_nt_layer(|nt| nt.cancel_sink_timer(key))
     }
 
     /// Probe `len` bytes at `at` for writing, as Windows probes an output
@@ -312,7 +239,7 @@ impl<H: Host> Runtime<H> {
 
     /// `NtSetTimer2(TimerHandle, DueTime, Period, Parameters)` (D345): an
     /// `IRTimer` set as `NtSetTimer` sets a timer, with no APC; the period
-    /// (100 ns) rounds up to whole milliseconds, the scheduler's unit.
+    /// (100 ns) rounds up to whole milliseconds, the timers' unit.
     pub(crate) fn set_timer2(&self, timer: Handle, due: i64, period: u64) -> GateResult {
         let Some(gateway) = &self.in_process else { return status(NtStatus::NOT_SUPPORTED) };
         if let Err(s) = gateway.with_nt_layer(|nt| nt.check_timer2(timer)) {
@@ -359,14 +286,9 @@ impl<H: Host> Runtime<H> {
         match r {
             None => completion(Completion::Park),
             Some(Err(s)) => status(s),
-            Some(Ok(signalled)) => {
-                // With no scheduler yet, no timer was ever set: nothing to
-                // re-arm. A stale deadline is skipped anyway.
-                if let Some(s) = self.timers.get() {
-                    let _ = s.wake();
-                }
-                self.state_reply(NtStatus::SUCCESS, current, signalled)
-            }
+            // No wake (D697): the armed timeout covers what remains, and a
+            // stale deadline is skipped.
+            Some(Ok(signalled)) => self.state_reply(NtStatus::SUCCESS, current, signalled),
         }
     }
 }

@@ -1,6 +1,6 @@
 //! Waitable timers end to end through the dispatcher (M9 Task 08, D253):
 //! `NtCreateTimer` through the gateway, `NtSetTimer` and `NtCancelTimer` as
-//! the runtime's Local calls, fired by the real scheduler; the timer's APC
+//! the runtime's Local calls, fired by the real reactor (D697); the timer's APC
 //! runs on the setting thread at its alertable wait. Limits are generous
 //! (5 s); nothing checks a latency.
 
@@ -105,11 +105,11 @@ fn timer_calls_check_their_arguments_and_the_routine() {
     assert_eq!(a.status(RawCall::new(Sysno::NtWaitForSingleObject, &[h, 0, five])), NtStatus(0));
 }
 
-/// Host timers (D254) through the runtime, on the real scheduler and its
-/// timerfds: a one-shot sink runs once, a due time in the past at once, a
+/// Host timers (D254) through the runtime, on the real reactor and its
+/// io_uring timeouts (D697): a one-shot sink runs once, a due time in the past at once, a
 /// periodic one until it is cancelled, and a cancelled one never.
 #[test]
-fn host_timer_sinks_run_on_the_scheduler_until_cancelled() {
+fn host_timer_sinks_run_on_the_reactor_until_cancelled() {
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::time::{Duration, Instant};
 
@@ -150,4 +150,68 @@ fn host_timer_sinks_run_on_the_scheduler_until_cancelled() {
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(never.load(Ordering::SeqCst), 0, "a cancelled due time passed unfired");
     assert_eq!((one.load(Ordering::SeqCst), past.load(Ordering::SeqCst)), (1, 1), "single expiries ran once");
+}
+
+/// D697: `NtCancelTimer` asks the reactor for no pass; the armed timeout
+/// covers what remains.
+#[test]
+fn a_cancel_does_not_wake_the_reactor() {
+    use std::sync::atomic::Ordering;
+
+    let a = A::new("timer-cancel-quiet");
+    let h = a.timer(1);
+    assert_eq!(a.set_timer(h, 60_000, 0, 0, 0, 0), NtStatus::SUCCESS);
+    let stats = a.rt.io.as_ref().expect("the reactor").stats();
+    let settled = |f: &dyn Fn() -> u64| {
+        let mut last = f();
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            let now = f();
+            if now == last {
+                return now;
+            }
+            last = now;
+        }
+    };
+    let passes = settled(&|| stats.timer_passes.load(Ordering::SeqCst));
+    let wakes = stats.timer_wakes.load(Ordering::SeqCst);
+    assert_eq!(wakes, 1, "the set asked for one pass");
+    assert_eq!(a.status(RawCall::new(Sysno::NtCancelTimer, &[h, 0])), NtStatus::SUCCESS);
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert_eq!(stats.timer_wakes.load(Ordering::SeqCst), wakes, "no wake");
+    assert_eq!(stats.timer_passes.load(Ordering::SeqCst), passes, "no pass");
+}
+
+/// D697: without a ring, `NtSetTimer`, `NtSetTimer2`'s path and the host
+/// timers fail with `STATUS_NOT_SUPPORTED` before changing anything; the
+/// reason is logged once.
+#[test]
+fn a_disabled_ring_refuses_timer_sets_and_changes_nothing() {
+    let a = A::new("timer-disabled");
+    let reactor = a.rt.io.as_ref().expect("the reactor");
+    reactor.refuse_start(
+        "io_uring is disabled (MINWINE_IO_URING=off): asynchronous file I/O and waitable timers fail with STATUS_NOT_SUPPORTED",
+    );
+    let h = a.timer(0);
+    let prev = a.page + 0x6F0;
+    a.rt.mem.write(prev, &[0xCC]).unwrap();
+    assert_eq!(a.set_timer(h, 10, 0, 0, 0, prev), NtStatus::NOT_SUPPORTED);
+    assert_eq!(a.rt.mem.read_vec(prev, 1).unwrap(), [0xCC], "no PreviousState written");
+    assert!(reactor.take_unreported_failure().is_none(), "the reason was taken for the log");
+    // Not armed: its due time passes unsignalled, and a query says so.
+    let wait = a.time(-500_000);
+    assert_eq!(a.status(RawCall::new(Sysno::NtWaitForSingleObject, &[h, 0, wait])), NtStatus::TIMEOUT);
+    let (mono, real) = (crate::timers::monotonic_now(), crate::timers::realtime_now());
+    let q = a.gw.with_nt_layer(|nt| nt.query_timer(Handle(h), mono, real)).unwrap();
+    assert!(q.remaining < 0 && !q.signalled, "never set: {q:?}");
+    // Again: the same status, and no second log line.
+    assert_eq!(a.set_timer(h, 10, 0, 0, 0, 0), NtStatus::NOT_SUPPORTED);
+    assert!(reactor.take_unreported_failure().is_none());
+    // A cancel still works: it needs no reactor.
+    assert_eq!(a.status(RawCall::new(Sysno::NtCancelTimer, &[h, 0])), NtStatus::SUCCESS);
+    // The host timers too.
+    let sink = Box::new(|_: &mut nt_layer::NtLayer, _: nt_layer::timers::Expiry| {});
+    assert_eq!(a.rt.set_sink_timer(-10_000, 0, sink).map(|_| ()), Err(NtStatus::NOT_SUPPORTED));
+    assert!(!a.gw.with_nt_layer(|nt| nt.has_family_timers()));
+    assert_eq!(a.rt.start_family_timers(), Ok(()), "no family timer: nothing to start");
 }

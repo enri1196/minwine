@@ -1277,9 +1277,13 @@ other number or layout changes.
   the timer, takes back its completion routine not yet run, leaves the
   signal state and writes it to `CurrentState` (optional, probed as
   `PreviousState`). Closing the last handle cancels the timer.
-- The runtime's scheduler (`crates/runtime/src/timers.rs`) is one host
-  thread per process, started at the first `NtSetTimer`, with a monotonic
-  and a realtime timerfd and an eventfd; it holds the gateway weakly.
+- The process's io_uring reactor fires the timers (D697,
+  `crates/runtime/src/timers.rs`, `crates/runtime/src/io.rs`): one absolute
+  `IORING_OP_TIMEOUT` armed per clock, monotonic and realtime, on the
+  `minwine-io` thread, which holds the gateway weakly. Without a ring
+  (`MINWINE_IO_URING=off`, a refused `io_uring_setup`, a missing opcode),
+  `NtSetTimer` and `NtSetTimer2` fail with `STATUS_NOT_SUPPORTED` before
+  changing anything.
 
 ## M9 read and write requests (D255)
 

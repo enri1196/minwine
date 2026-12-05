@@ -143,11 +143,9 @@ pub struct Runtime<H: Host> {
     /// The thread that moves messages other processes posted into this
     /// process's queues (D539), started with its first window.
     pub(crate) inbox: OnceLock<()>,
-    /// The waitable-timer scheduler, started at the first `NtSetTimer`
-    /// (D253).
-    pub(crate) timers: OnceLock<crate::timers::Scheduler>,
     /// The io_uring reactor (D257), the NT layer's executor of
-    /// asynchronous requests; its ring starts at the first one.
+    /// asynchronous requests and the waitable timers' (D697); its ring
+    /// starts at the first request or timer set.
     pub(crate) io: Option<crate::io::Reactor>,
     /// The child entry and prefix for `CreateProcess` (D278).
     pub(crate) launch: OnceLock<crate::launch::Launch>,
@@ -292,7 +290,6 @@ impl<H: Host> Runtime<H> {
             frames: Arc::default(),
             ui_engine: OnceLock::new(),
             inbox: OnceLock::new(),
-            timers: OnceLock::new(),
             io: None,
             launch: OnceLock::new(),
             app_declared: OnceLock::new(),

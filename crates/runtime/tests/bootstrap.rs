@@ -497,7 +497,7 @@ impl Nt {
         assert_eq!(self.b.set_timer(&ctx, TIMER, req, mono()).map(|r| r.1), Ok(NtStatus::SUCCESS));
     }
 
-    /// Run the timer scheduler's pass by hand until `done`, at most `ms`.
+    /// Run the timer pass by hand until `done`, at most `ms`.
     fn drive_until(&mut self, ms: u64, mut done: impl FnMut(&mut Nt) -> bool) -> bool {
         let start = Instant::now();
         while start.elapsed() < Duration::from_millis(ms) {
