@@ -562,6 +562,11 @@ pod!(
     // The render client's vtable mmdevapi builds (the step 7 audit's §F
     // unit 6).
     nt_types::abi::IAudioRenderClientVtbl,
+    // The operation's and the session volumes' vtables mmdevapi builds
+    // (the step 7 audit's §F unit 7).
+    nt_types::abi::IActivateAudioInterfaceAsyncOperationVtbl,
+    nt_types::abi::ISimpleAudioVolumeVtbl,
+    nt_types::abi::IChannelAudioVolumeVtbl,
 );
 
 // SAFETY: an array of `Pod` values is `Pod`.

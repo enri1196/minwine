@@ -2,14 +2,11 @@
 //! IAudioSessionControl2, ISimpleAudioVolume, IChannelAudioVolume, and the
 //! session manager (IAudioSessionManager with IAudioSessionManager2). The
 //! decisions are `wasapi::session`'s; the table is `session`'s.
-//!
-//! Layout of a session object (heap): the vtable at 0, the reference count
-//! at 8, what it is at 12, the session's handle at 16. A manager: the
-//! vtable at 0, the reference count at 8, the flow at 12, the endpoint's
-//! GUID at 16, the aggregated free-threaded marshaler's inner IUnknown at
-//! 32.
 
 use core::sync::atomic::{AtomicU64, Ordering};
+
+use guest_common::field;
+use nt_types::abi::{Guid as AbiGuid, IChannelAudioVolumeVtbl, ISimpleAudioVolumeVtbl};
 
 use wasapi::client::{MAX_CHANNELS, STREAMFLAGS_CROSSPROCESS, Service};
 use wasapi::device::Flow;
@@ -22,27 +19,78 @@ use wasapi::session::{self as ws, Handle, Key, Ref, Text};
 
 use crate::base::{self, read_guid};
 use crate::imports::{self as k, CoTaskBlock, HeapBlock};
-use crate::ptr::{self, read_u16, read_u32, read_u64, write_u32, write_u64};
+use crate::ptr::{self, GuestPtr, GuestSlice, write_u32, write_u64};
 use crate::{client, f, session};
 
-const REFS: u64 = 8;
-const KIND: u64 = 12;
-const SESSIONH: u64 = 16;
-const SIZE: u64 = 24;
+nt_types::abi_struct! {
+    // Before: `REFS` 8, `KIND` 12, `SESSIONH` 16 and `SIZE` 24.
+    #[layout(size = 24, no_padding)]
+    /// A session object: a zeroed 24-byte process-heap block whose address
+    /// the program holds as its interface pointer. The program may hold
+    /// it, so it is reached only through `GuestPtr` projections; `refs`
+    /// changes only atomically, through its field's address.
+    #[repr(C)]
+    pub struct SessionObject {
+        pub vtbl: u64 = 0,
+        /// At 8 in both kinds of object, as [`SessionManager`]'s.
+        pub refs: u32 = 8,
+        /// What it is: [`CONTROL`], [`SIMPLE`] or [`CHANNEL`].
+        pub kind: u32 = 12,
+        /// The session's handle.
+        pub session: u64 = 16,
+    }
+}
+
+nt_types::abi_struct! {
+    // Before: `REFS` 8, `M_FLOW` 12, `M_GUID` 16, `M_FTM` 32 and `M_SIZE`
+    // 40.
+    #[layout(size = 40, no_padding)]
+    /// A session manager: a zeroed 40-byte process-heap block whose address
+    /// the program holds as its IAudioSessionManager (2) pointer, reached
+    /// only through `GuestPtr` projections; `refs` changes only
+    /// atomically, through its field's address.
+    #[repr(C)]
+    pub struct SessionManager {
+        pub vtbl: u64 = 0,
+        pub refs: u32 = 8,
+        /// The endpoint's `EDataFlow` (where a session object has its kind).
+        pub flow: u32 = 12,
+        /// The endpoint's GUID.
+        pub guid: AbiGuid = 16,
+        /// The aggregated free-threaded marshaler's inner IUnknown.
+        pub ftm: u64 = 32,
+    }
+}
 
 const CONTROL: u32 = 1;
 const SIMPLE: u32 = 2;
 const CHANNEL: u32 = 3;
 
-const M_FLOW: u64 = 12;
-const M_GUID: u64 = 16;
-const M_FTM: u64 = 32;
-const M_SIZE: u64 = 40;
-
 static VT_CONTROL: AtomicU64 = AtomicU64::new(0);
 static VT_SIMPLE: AtomicU64 = AtomicU64::new(0);
 static VT_CHANNEL: AtomicU64 = AtomicU64::new(0);
 static VT_MANAGER: AtomicU64 = AtomicU64::new(0);
+
+/// Session object `o`'s fields.
+fn at(o: u64) -> GuestPtr<SessionObject> {
+    GuestPtr::new(o)
+}
+
+/// Session manager `o`'s fields.
+fn manager_at(o: u64) -> GuestPtr<SessionManager> {
+    GuestPtr::new(o)
+}
+
+/// The reference count's address, for its atomic updates (at 8 in both
+/// kinds of object).
+fn refs(o: u64) -> u64 {
+    field!(at(o), SessionObject.refs).addr()
+}
+
+/// A session manager's reference count's address.
+fn m_refs(o: u64) -> u64 {
+    field!(manager_at(o), SessionManager.refs).addr()
+}
 
 /// A new session object of `kind` for `h`, whose reference the caller
 /// already took, into `out`.
@@ -52,15 +100,15 @@ fn make(kind: u32, h: Handle, out: u64) -> u32 {
         SIMPLE => &VT_SIMPLE,
         _ => &VT_CHANNEL,
     };
-    let Some(object) = HeapBlock::new_zeroed(SIZE) else {
+    let Some(object) = HeapBlock::new_zeroed(size_of::<SessionObject>() as u64) else {
         session::free_texts(session::with(|t| t.drop_ref(h, ref_of(kind))));
         return hr::E_OUTOFMEMORY;
     };
-    let o = object.addr();
-    write_u64(o, vt.load(Ordering::Acquire));
-    write_u32(o + REFS, 1);
-    write_u32(o + KIND, kind);
-    write_u64(o + SESSIONH, h.to_raw());
+    let o = at(object.addr());
+    field!(o, SessionObject.vtbl).write(vt.load(Ordering::Acquire));
+    field!(o, SessionObject.refs).write(1);
+    field!(o, SessionObject.kind).write(kind);
+    field!(o, SessionObject.session).write(h.to_raw());
     write_u64(out, base::counted(object));
     hr::S_OK
 }
@@ -83,7 +131,8 @@ pub fn from_client(svc: Service, h: Handle, out: u64) -> u32 {
 }
 
 fn handle(this: u64) -> Handle {
-    Handle::from_raw(read_u64(this + SESSIONH)).unwrap_or(Handle::from_raw(u64::MAX).expect("non-zero"))
+    Handle::from_raw(field!(at(this), SessionObject.session).read())
+        .unwrap_or(Handle::from_raw(u64::MAX).expect("non-zero"))
 }
 
 /// The event context at `p` (NULL: none).
@@ -122,7 +171,7 @@ extern "system" fn query_interface(this: u64, iid: u64, out: u64) -> u32 {
         return hr::E_POINTER;
     }
     let g = read_guid(iid);
-    let ok = match read_u32(this + KIND) {
+    let ok = match field!(at(this), SessionObject.kind).read() {
         CONTROL => [IID_IUNKNOWN, IID_IAUDIOSESSIONCONTROL, IID_IAUDIOSESSIONCONTROL2].contains(&g),
         SIMPLE => g == IID_IUNKNOWN || g == IID_ISIMPLEAUDIOVOLUME,
         _ => g == IID_IUNKNOWN || g == IID_ICHANNELAUDIOVOLUME,
@@ -137,13 +186,13 @@ extern "system" fn query_interface(this: u64, iid: u64, out: u64) -> u32 {
 }
 
 extern "system" fn add_ref(this: u64) -> u32 {
-    ptr::fetch_add_u32(this + REFS, 1).wrapping_add(1)
+    ptr::fetch_add_u32(refs(this), 1).wrapping_add(1)
 }
 
 extern "system" fn release(this: u64) -> u32 {
-    let n = ptr::fetch_add_u32(this + REFS, u32::MAX).wrapping_sub(1);
+    let n = ptr::fetch_add_u32(refs(this), u32::MAX).wrapping_sub(1);
     if n == 0 {
-        let kind = read_u32(this + KIND);
+        let kind = field!(at(this), SessionObject.kind).read();
         let h = handle(this);
         base::free_object(this);
         session::free_texts(session::with(|t| t.drop_ref(h, ref_of(kind))));
@@ -180,10 +229,11 @@ extern "system" fn get_state(this: u64, out: u64) -> u32 {
     }
 }
 
-/// The units of the DLL's NUL-terminated string at `p` (0: empty).
+/// The units of the DLL's NUL-terminated string at `p` (0: empty), each
+/// read when it is reached.
 fn units(p: u64) -> impl Iterator<Item = u16> + Clone {
-    let n = if p == 0 { 0 } else { ptr::wcslen(p) as u64 };
-    (0..n).map(move |i| read_u16(p + 2 * i))
+    let s = if p == 0 { GuestSlice::new(GuestPtr::null(), 0) } else { ptr::wide_str(GuestPtr::new(p)) };
+    s.iter()
 }
 
 fn get_text(this: u64, which: Text, out: u64) -> u32 {
@@ -268,7 +318,7 @@ extern "system" fn get_grouping_param(this: u64, out: u64) -> u32 {
     }
     match session::with(|t| t.grouping(handle(this))) {
         Ok(g) => {
-            ptr::bytes_mut(out, 16).copy_from_slice(&g);
+            GuestPtr::<AbiGuid>::new(out).write(AbiGuid::from_bytes(g));
             hr::S_OK
         }
         Err(e) => e,
@@ -453,8 +503,10 @@ extern "system" fn set_all_volumes(this: u64, count: u32, levels: u64, ctx: u64)
     }
     let mut v = [0f32; MAX_CHANNELS];
     let n = (count as usize).min(MAX_CHANNELS);
-    for (i, l) in v[..n].iter_mut().enumerate() {
-        *l = f32::from_bits(read_u32(levels + 4 * i as u64));
+    // The program's `float[]`, one level at a time, as their bits.
+    let given = GuestSlice::new(GuestPtr::<u32>::new(levels), n);
+    for (l, bits) in v[..n].iter_mut().zip(given.iter()) {
+        *l = f32::from_bits(bits);
     }
     // A count past 8 is past the channels: refused whole.
     let given = if count as usize > MAX_CHANNELS { &v[..0] } else { &v[..n] };
@@ -474,8 +526,9 @@ extern "system" fn get_all_volumes(this: u64, count: u32, out: u64) -> u32 {
     }
     match session::with(|t| t.get_volume(handle(this))) {
         Ok(v) if count == u32::from(v.channels) => {
+            let levels = GuestSlice::new(GuestPtr::<u32>::new(out), usize::from(v.channels));
             for (i, l) in v.levels[..usize::from(v.channels)].iter().enumerate() {
-                write_u32(out + 4 * i as u64, l.to_bits());
+                levels.set(i, l.to_bits());
             }
             hr::S_OK
         }
@@ -491,28 +544,33 @@ pub fn manager(flow: Flow, guid: &Guid, out: u64) -> u32 {
     if let Err(e) = session::with(|t| t.manager_made(flow, guid)) {
         return e;
     }
-    let Some(object) = HeapBlock::new_zeroed(M_SIZE) else {
+    let Some(object) = HeapBlock::new_zeroed(size_of::<SessionManager>() as u64) else {
         session::with(|t| t.manager_freed(flow, guid));
         return hr::E_OUTOFMEMORY;
     };
-    let o = object.addr();
-    write_u64(o, VT_MANAGER.load(Ordering::Acquire));
-    write_u32(o + REFS, 1);
-    write_u32(o + M_FLOW, flow.edataflow());
-    ptr::bytes_mut(o + M_GUID, 16).copy_from_slice(guid);
-    let inner = base::ftm(o);
+    let o = manager_at(object.addr());
+    field!(o, SessionManager.vtbl).write(VT_MANAGER.load(Ordering::Acquire));
+    field!(o, SessionManager.refs).write(1);
+    field!(o, SessionManager.flow).write(flow.edataflow());
+    field!(o, SessionManager.guid).write(AbiGuid::from_bytes(*guid));
+    let inner = base::ftm(o.addr());
     if inner == 0 {
         drop(object);
         session::with(|t| t.manager_freed(flow, guid));
         return hr::E_OUTOFMEMORY;
     }
-    write_u64(o + M_FTM, inner);
+    field!(o, SessionManager.ftm).write(inner);
     write_u64(out, base::counted(object));
     hr::S_OK
 }
 
 fn m_flow(o: u64) -> Flow {
-    Flow::from_direction(read_u32(o + M_FLOW)).unwrap_or(Flow::Render)
+    Flow::from_direction(field!(manager_at(o), SessionManager.flow).read()).unwrap_or(Flow::Render)
+}
+
+/// A session manager's endpoint GUID.
+fn m_guid(o: u64) -> Guid {
+    field!(manager_at(o), SessionManager.guid).read().to_bytes()
 }
 
 extern "system" fn m_query_interface(this: u64, iid: u64, out: u64) -> u32 {
@@ -525,7 +583,7 @@ extern "system" fn m_query_interface(this: u64, iid: u64, out: u64) -> u32 {
     }
     let g = read_guid(iid);
     if g == IID_IMARSHAL {
-        return base::ftm_marshal(read_u64(this + M_FTM), iid, out);
+        return base::ftm_marshal(field!(manager_at(this), SessionManager.ftm).read(), iid, out);
     }
     if ![IID_IUNKNOWN, IID_IAUDIOSESSIONMANAGER, IID_IAUDIOSESSIONMANAGER2].contains(&g) {
         write_u64(out, 0);
@@ -537,14 +595,14 @@ extern "system" fn m_query_interface(this: u64, iid: u64, out: u64) -> u32 {
 }
 
 extern "system" fn m_add_ref(this: u64) -> u32 {
-    ptr::fetch_add_u32(this + REFS, 1).wrapping_add(1)
+    ptr::fetch_add_u32(m_refs(this), 1).wrapping_add(1)
 }
 
 extern "system" fn m_release(this: u64) -> u32 {
-    let n = ptr::fetch_add_u32(this + REFS, u32::MAX).wrapping_sub(1);
+    let n = ptr::fetch_add_u32(m_refs(this), u32::MAX).wrapping_sub(1);
     if n == 0 {
-        let (flow, guid) = (m_flow(this), read_guid(this + M_GUID));
-        base::release(read_u64(this + M_FTM));
+        let (flow, guid) = (m_flow(this), m_guid(this));
+        base::release(field!(manager_at(this), SessionManager.ftm).read());
         base::free_object(this);
         session::with(|t| t.manager_freed(flow, &guid));
     }
@@ -558,7 +616,7 @@ fn by_guid(this: u64, session_guid: u64, cross: bool, kind: u32, out: u64) -> u3
         return hr::E_POINTER;
     }
     write_u64(out, 0);
-    let (flow, endpoint) = (m_flow(this), read_guid(this + M_GUID));
+    let (flow, endpoint) = (m_flow(this), m_guid(this));
     let channels = match client::endpoint_of(flow, &endpoint) {
         Ok((mix, _)) => mix.channels,
         Err(e) => return e,
@@ -633,25 +691,21 @@ pub fn init() -> bool {
         f!(is_system_sounds_session),
         f!(set_ducking_preference),
     ]);
-    let s = base::vtable(&[
-        f!(query_interface),
-        f!(add_ref),
-        f!(release),
-        f!(set_master_volume),
-        f!(get_master_volume),
-        f!(set_mute),
-        f!(get_mute),
-    ]);
-    let ch = base::vtable(&[
-        f!(query_interface),
-        f!(add_ref),
-        f!(release),
-        f!(get_channel_count),
-        f!(set_channel_volume),
-        f!(get_channel_volume),
-        f!(set_all_volumes),
-        f!(get_all_volumes),
-    ]);
+    let s = base::vtable_of(ISimpleAudioVolumeVtbl {
+        unknown: base::unknown(f!(query_interface), f!(add_ref), f!(release)),
+        set_master_volume: f!(set_master_volume),
+        get_master_volume: f!(get_master_volume),
+        set_mute: f!(set_mute),
+        get_mute: f!(get_mute),
+    });
+    let ch = base::vtable_of(IChannelAudioVolumeVtbl {
+        unknown: base::unknown(f!(query_interface), f!(add_ref), f!(release)),
+        get_channel_count: f!(get_channel_count),
+        set_channel_volume: f!(set_channel_volume),
+        get_channel_volume: f!(get_channel_volume),
+        set_all_volumes: f!(set_all_volumes),
+        get_all_volumes: f!(get_all_volumes),
+    });
     let m = base::vtable(&[
         f!(m_query_interface),
         f!(m_add_ref),
