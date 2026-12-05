@@ -1201,6 +1201,15 @@ fn ctrl_down() -> bool {
 }
 
 fn on_keydown(h: u64, wp: u64, lp: u64) -> u64 {
+    // Ctrl+Left and Ctrl+Right ask the program's procedure, if any, before
+    // the text is opened here (D713).
+    if (wp == 0x25 || wp == 0x27)
+        && ctrl_down()
+        && let Some(to) = word_move(h, wp == 0x27)
+    {
+        move_to(h, to, None);
+        return 0;
+    }
     let Some(c) = Ctl::get(h) else { return 0 };
     let Some(text) = Text::open(&c.st) else { return 0 };
     let t = text.units();
@@ -1326,24 +1335,98 @@ fn select_pair(h: u64, anchor: usize, caret: usize) {
     moved(h, before);
 }
 
+/// The program's EM_SETWORDBREAKPROC procedure over the text, which stays
+/// locked while it runs. The procedure gets the whole text (`lpch` its
+/// first unit, `cch` its length) and a position in it, multi-line too
+/// (run ctl-defects r1 `lpch:text+0`); no view of the text is alive
+/// meanwhile (it may change the text, D688 rule 1).
+struct WordBreak {
+    proc: u64,
+    text: Text,
+}
+
+const WB_LEFT: u64 = 0;
+const WB_RIGHT: u64 = 1;
+const WB_ISDELIMITER: u64 = 2;
+
+impl WordBreak {
+    /// The procedure of window `h`; `None` without one, or with an empty
+    /// text, which calls none (D712, run ctl-defects r1 `empty.*.calls=0`).
+    fn of(h: u64) -> Option<WordBreak> {
+        let c = Ctl::get(h)?;
+        if c.st.word_break == 0 || c.st.len == 0 {
+            return None;
+        }
+        Some(WordBreak { proc: c.st.word_break, text: Text::open(&c.st)? })
+    }
+
+    fn len(&self) -> usize {
+        self.text.slice().len()
+    }
+
+    /// The procedure's answer for `code` at `ich`, as the int it returns.
+    fn call(&self, code: u64, ich: usize) -> u32 {
+        let t = self.text.slice();
+        crate::proc::call4(crate::proc::Guard::None, self.proc, t.ptr().addr(), ich as u64, t.len() as u64, code) as u32
+    }
+
+    /// WB_LEFT or WB_RIGHT at `ich`: a position, at most the text's end.
+    fn at(&self, code: u64, ich: usize) -> usize {
+        (self.call(code, ich) as usize).min(self.len())
+    }
+
+    /// The word at `ich`, as Windows asks for it (D713): WB_LEFT at `ich`,
+    /// then WB_RIGHT one past the start that answered (run ctl-defects r1:
+    /// WB_LEFT 8 then WB_RIGHT 7 in "alpha beta gamma", WB_LEFT 14 then
+    /// WB_RIGHT 7 in "alpha beta\r\ngamma delta", the procedure answering 6
+    /// both times). The start and the end.
+    fn word(&self, ich: usize) -> (usize, usize) {
+        let start = self.at(WB_LEFT, ich);
+        // One past the start, kept within the text (minwine's choice: a
+        // start at the end was not observed).
+        let end = self.at(WB_RIGHT, (start + 1).min(self.len()));
+        (start, end)
+    }
+
+    /// Ctrl+Left from `caret`: the word's start (run ctl-defects r1: 6,6,
+    /// with WB_RIGHT asked too).
+    fn left(&self, caret: usize) -> usize {
+        self.word(caret).0
+    }
+
+    /// Ctrl+Right from `caret`: WB_ISDELIMITER at the caret, then, as it
+    /// answered FALSE, the word's end (run ctl-defects r1: 11,11 and
+    /// 18,18). A caret on a delimiter, or a word that ends at or before
+    /// the caret, moves to WB_RIGHT at the caret: minwine's choice, which
+    /// the run does not show.
+    fn right(&self, caret: usize) -> usize {
+        if self.call(WB_ISDELIMITER, caret) != 0 {
+            return self.at(WB_RIGHT, caret);
+        }
+        let end = self.word(caret).1;
+        if end > caret { end } else { self.at(WB_RIGHT, caret) }
+    }
+}
+
 /// The word a double click at `p` selects: an EM_SETWORDBREAKPROC
-/// procedure's (WB_LEFT 0, WB_RIGHT 1), else the default rule's. An empty
-/// text calls no procedure (D712, run ctl-defects r1 `empty.dblclk.calls=0`).
+/// procedure's (D713), else the default rule's.
 fn word_of(h: u64, p: usize) -> Option<(usize, usize)> {
+    if let Some(w) = WordBreak::of(h) {
+        return Some(w.word(p));
+    }
     let c = Ctl::get(h)?;
     let text = Text::open(&c.st)?;
-    if c.st.word_break != 0 && c.st.len > 0 {
-        // The program's procedure gets the locked text's address, with no
-        // view of it alive (it may change the text, D688 rule 1).
-        let t = text.slice();
-        let lpch = t.ptr().addr();
-        let call = |code: u64| {
-            crate::proc::call4(crate::proc::Guard::None, c.st.word_break, lpch, p as u64, t.len() as u64, code) as u32
-                as usize
-        };
-        return Some((call(0).min(t.len()), call(1).min(t.len())));
-    }
     Some(e::word_at(text.units(), p))
+}
+
+/// Ctrl+Left (`right` false) or Ctrl+Right from the caret through an
+/// EM_SETWORDBREAKPROC procedure (D713): the new caret; `None` without
+/// one (the default rule then) or with an empty text.
+fn word_move(h: u64, right: bool) -> Option<usize> {
+    let caret = load(h)?.caret as usize;
+    let w = WordBreak::of(h)?;
+    let caret = caret.min(w.len());
+    Some(if right { w.right(caret) } else { w.left(caret) })
 }
 
 /// A combo box's edit (its creator marks it, D449).
