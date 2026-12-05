@@ -1237,7 +1237,7 @@ fn read_packet(o: u64, s: &mut Client) -> Result<CapturePacket, u32> {
     let len = got as usize * w.block_align() as usize;
     // D688 rule 7's named hot path: the packet scaled in place, under the
     // client's lock, with no packet checked out (`CaptureGet::Read`).
-    client::scale(ptr::capture_packet(buffer_of(o), len), &w, &factors[..n]);
+    ptr::capture_packet(buffer_of(o), len, |packet| client::scale(packet, &w, &factors[..n]));
     Ok(CapturePacket { frames: got, flags, position, qpc: st.query_time })
 }
 

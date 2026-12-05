@@ -8,20 +8,18 @@
 //! Unregister, so no callback reaches a client after its Unregister
 //! returned (D489 item 6, as D481).
 
-use alloc::boxed::Box;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use wasapi::session::{self as ws, Event, EventKind, Freed, Handle, MAX_REGISTRATIONS, Table};
 use wasapi::{guid, hr};
 
-use crate::imports::{self as k, HeapBlock, ProcessHeap};
+use crate::imports::{self as k, HeapBlock};
 use crate::ptr::{self, call2, call3};
 use crate::{base, notify};
 
-/// The table's heap block (made at attach).
-static TABLE: AtomicU64 = AtomicU64::new(0);
-/// SRW locks (SRWLOCK_INIT is 0).
-static TABLE_LOCK: AtomicU64 = AtomicU64::new(0);
+/// The table, on the process heap (made at attach), under its SRW lock.
+static TABLE: ptr::Locked<Table> = ptr::Locked::new();
+/// The registrations' SRW lock (SRWLOCK_INIT is 0).
 static REG_LOCK: AtomicU64 = AtomicU64::new(0);
 /// The next session's grouping parameter is in the table (D517, D519).
 static GROUPING_SET: AtomicBool = AtomicBool::new(false);
@@ -35,13 +33,7 @@ fn addr(a: &AtomicU64) -> u64 {
 /// Make the table (at attach), for the rest of the process; false without
 /// memory.
 pub fn init() -> bool {
-    match guest_common::try_box!(Table::new(), ProcessHeap::new()) {
-        Ok(t) => {
-            TABLE.store(core::ptr::from_mut(Box::leak(t)) as u64, Ordering::Release);
-            true
-        }
-        Err(_) => false,
-    }
+    TABLE.init(Table::new())
 }
 
 /// Run `f` on the table under its lock. Afterwards, without the lock: the
@@ -49,35 +41,35 @@ pub fn init() -> bool {
 /// events wake the worker, or are dropped when no worker runs (then
 /// nothing is registered to receive them).
 pub fn with<T>(f: impl FnOnce(&mut Table) -> T) -> T {
-    k::RtlAcquireSRWLockExclusive(addr(&TABLE_LOCK));
-    let t = ptr::obj::<Table>(TABLE.load(Ordering::Acquire));
-    if !GROUPING_SET.load(Ordering::Relaxed) {
-        // The first session's GUID, made at the first use rather than at
-        // attach (D517: Windows' default grouping parameter is not
-        // GUID_NULL).
-        next_grouping(t);
-        GROUPING_SET.store(true, Ordering::Relaxed);
-    }
-    let r = f(t);
-    if t.take_made() {
-        // One grouping parameter per session (D519: native run r5
-        // `sess2-grouping-two-sessions other`): a new one for the next.
-        next_grouping(t);
-    }
-    let lost = t.take_lost();
-    let (orphans, n) = t.take_orphans();
     let mut dropped = [0u64; ws::MAX_EVENTS];
     let mut nd = 0;
-    let pending = t.pending() != 0;
-    if pending && !notify::running() {
-        while let Some((e, _)) = t.pop() {
-            if let Some(text) = e.kind.text() {
-                dropped[nd] = text;
-                nd += 1;
+    let (r, lost, (orphans, n), pending) = TABLE.with(|t| {
+        if !GROUPING_SET.load(Ordering::Relaxed) {
+            // The first session's GUID, made at the first use rather than
+            // at attach (D517: Windows' default grouping parameter is not
+            // GUID_NULL).
+            next_grouping(t);
+            GROUPING_SET.store(true, Ordering::Relaxed);
+        }
+        let r = f(t);
+        if t.take_made() {
+            // One grouping parameter per session (D519: native run r5
+            // `sess2-grouping-two-sessions other`): a new one for the next.
+            next_grouping(t);
+        }
+        let lost = t.take_lost();
+        let orphans = t.take_orphans();
+        let pending = t.pending() != 0;
+        if pending && !notify::running() {
+            while let Some((e, _)) = t.pop() {
+                if let Some(text) = e.kind.text() {
+                    dropped[nd] = text;
+                    nd += 1;
+                }
             }
         }
-    }
-    k::RtlReleaseSRWLockExclusive(addr(&TABLE_LOCK));
+        (r, lost, orphans, pending)
+    });
     for &o in orphans[..n].iter().chain(dropped[..nd].iter()) {
         free_text(o);
     }
