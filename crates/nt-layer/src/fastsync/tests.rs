@@ -1035,3 +1035,21 @@ fn promotion_makes_the_word_slow_for_good() {
     let again = p.insert(SyncKind::Semaphore, o.clone());
     assert_eq!(a.entry(fs::handle_index(again.0).unwrap()), 0);
 }
+
+/// The futex half of an alert word is its high half (D423; D688 rule 13,
+/// written before the halves were typed): the 32 bits where `ALERTED` and
+/// `SLEEPING` are, 4 bytes into the little-endian word, and not the owner's
+/// thread id.
+#[test]
+fn an_alert_futex_is_the_word_s_high_half() {
+    let a = Arena::new().unwrap();
+    let tid = 8u32;
+    let i = a.claim_alert(tid).unwrap();
+    assert_eq!(a.alert_futex(i).load(SeqCst), 0, "the owner's id is in the low half");
+    a.alert_word(i).fetch_or(fs::ALERTED | fs::SLEEPING, SeqCst);
+    assert_eq!(a.alert_futex(i).load(SeqCst), 0b11);
+    a.alert_futex(i).store(0, SeqCst);
+    assert_eq!(a.alert_word(i).load(SeqCst), u64::from(tid), "the futex half covers the flags, not the id");
+    a.release_alert(i, tid);
+    assert_eq!(a.alert_word(i).load(SeqCst), 0);
+}

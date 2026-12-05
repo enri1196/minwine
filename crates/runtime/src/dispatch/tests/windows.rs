@@ -1186,6 +1186,44 @@ fn task_27_unknown_layout_characters() {
     assert_eq!(translate(0x104, 0x46, 0x2021_0001), [(0x106, u64::from(b'f'), 0x2021_0001)]);
 }
 
+/// The POINT answers keep their bytes (D688 rule 13, written before they
+/// became `Point`s; D719): GetCaretPos, GetPhysicalCursorPos and
+/// SetParent's position write `x` at 0 and `y` at 4 and nothing past them.
+#[test]
+fn point_answers_write_x_then_y_and_nothing_else() {
+    use nt_types::window::{cursor as cu, mouse as ms};
+    let t = T::new("window-point-answers");
+    let out = t.page + 0x3000;
+    let fill = || t.mem.write(out, &[0xAA; 16]).unwrap();
+    let point = || {
+        let b = t.mem.read_vec(out, 16).unwrap();
+        assert_eq!(b[8..], [0xAA; 8], "nothing past the POINT");
+        let i = |o: usize| i32::from_le_bytes(b[o..o + 4].try_into().unwrap());
+        (i(0), i(4))
+    };
+    // The caret's position.
+    let h = live_window(&t, "point-caret");
+    assert_eq!(win(&t, op::CURSOR, &[cu::CARET_CREATE, h, 0, 0, 10]), (1, 0));
+    assert_eq!(win(&t, op::CURSOR, &[cu::CARET_SET_POS, (-3i64) as u64, 7]), (1, 0));
+    fill();
+    assert_eq!(win(&t, op::CURSOR, &[cu::CARET_GET_POS, out]), (1, 0));
+    assert_eq!(point(), (-3, 7));
+    // The cursor's, in the physical view.
+    {
+        let mut ui = lock(&t.rt.windows);
+        (ui.mouse.x, ui.mouse.y) = (12, -5);
+    }
+    fill();
+    assert_eq!(win(&t, op::MOUSE, &[ms::GET_POS, out, 1]), (1, 0));
+    assert_eq!(point(), (12, -5));
+    // A top-level window made a child: its top-left as it is now.
+    let (parent, child) = (live_window(&t, "point-parent"), live_window(&t, "point-child"));
+    lock(&t.rt.windows).windows.get_mut(child).unwrap().geo.rect = display::Rect::new(11, -4, 61, 46);
+    fill();
+    assert_eq!(win(&t, op::SET_PARENT, &[child, parent, out]), (crate::geometry::DESKTOP_HWND, 0));
+    assert_eq!(point(), (11, -4));
+}
+
 /// M9 Task 28 (D429, D430): operation 107 checks its arguments.
 #[test]
 fn task_28_mouse_operation_checks_its_arguments() {
