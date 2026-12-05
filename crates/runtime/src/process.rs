@@ -9,7 +9,7 @@ use std::mem::offset_of;
 use loader::LoadError;
 use loader::process::{self as lp, PebInfo, ProcessParams, TebInfo};
 use nt_types::Handle;
-use nt_types::abi::{Peb, Teb};
+use nt_types::abi::{Peb, Plain, Teb};
 use nt_types::layout::{ALLOCATION_GRANULARITY, GATE_PAGE, KUSER_SHARED_DATA, PAGE_SIZE};
 use pe::{Image, PeError};
 
@@ -209,8 +209,10 @@ pub fn stack_reserve(size_of_stack_reserve: u64) -> Result<u64, RunError> {
 pub fn map_fixed_pages<H: Host>(vm: &mut Vm<H>, gate_entry: u64) -> Result<(), RunError> {
     let kusd = lp::kuser_shared_data();
     place(vm, "KUSER_SHARED_DATA", Some(KUSER_SHARED_DATA), kusd.len(), Protect::ReadOnly, |_| Ok(kusd))?;
+    // The entry slot is the page's first `u64` (`docs/abi.md`), which
+    // guest-common's `gate_call` and the loader's thunks read.
     let mut gate = vec![0u8; PAGE_SIZE as usize];
-    gate[..8].copy_from_slice(&gate_entry.to_le_bytes());
+    gate_entry.write_to(&mut gate);
     place(vm, "gate page", Some(GATE_PAGE), gate.len(), Protect::ReadOnly, |_| Ok(gate))?;
     // The fast-sync arena's range (D421): zero-filled here, so that guest
     // code finds no entries; the runtime maps the shared arena over it.

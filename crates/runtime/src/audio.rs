@@ -215,26 +215,14 @@ fn reason(e: &FormatError) -> u32 {
     }
 }
 
-/// A GUID in Windows' memory layout (x86-64: Data1 to Data3 little-endian).
-fn guid_from(b: &[u8; 16]) -> Guid {
-    let mut data4 = [0; 8];
-    data4.copy_from_slice(&b[8..]);
-    Guid {
-        data1: u32::from_le_bytes([b[0], b[1], b[2], b[3]]),
-        data2: u16::from_le_bytes([b[4], b[5]]),
-        data3: u16::from_le_bytes([b[6], b[7]]),
-        data4,
-    }
-}
-
-/// `guid*`: 0 for the default endpoint.
+/// `guid*`: 0 for the default endpoint. The program's `GUID`, read whole
+/// (`nt_types::abi::Guid`, Windows' layout), as platform's.
 fn endpoint(mem: &dyn GuestMemory, at: u64) -> Result<Endpoint, u64> {
     if at == 0 {
         return Ok(Endpoint::Default);
     }
-    let mut b = [0u8; 16];
-    mem.read(at, &mut b).map_err(|_| fail(NtStatus::ACCESS_VIOLATION))?;
-    Ok(Endpoint::Fixed(guid_from(&b)))
+    let g = mem.read_pod(GuestPtr::<nt_types::abi::Guid>::new(at)).map_err(|_| fail(NtStatus::ACCESS_VIOLATION))?;
+    Ok(Endpoint::Fixed(Guid { data1: g.data1, data2: g.data2, data3: g.data3, data4: g.data4 }))
 }
 
 fn stream_id(v: u64) -> Result<StreamId, u64> {
