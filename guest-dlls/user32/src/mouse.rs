@@ -7,7 +7,7 @@ use crate::ptr::GuestPtr;
 use crate::{SendMessageW, call, ptr};
 use guest_common::field;
 use nt_types::abi::TrackMouseEvent;
-use nt_types::window::{self as op, MessageRecord, mouse as sel, record as rec};
+use nt_types::window::{self as op, MessageRecord, TrackState, mouse as sel, record as rec};
 
 const WM_SETCURSOR: u32 = 0x20;
 const WM_MOUSEACTIVATE: u32 = 0x21;
@@ -314,12 +314,12 @@ pub extern "system" fn TrackMouseEvent(tme: u64) -> u32 {
         return 0;
     }
     if flags & TME_QUERY != 0 {
-        let mut v = [0u64; 3];
+        let mut v = TrackState::default();
         call(op::MOUSE, &[sel::TRACK_QUERY, ptr::addr_of(&mut v)]);
         // The fields after cbSize, one by one (D688 rule 10).
-        field!(tme, TrackMouseEvent.flags).write(v[0] as u32);
-        field!(tme, TrackMouseEvent.hwnd_track).write(v[1]);
-        field!(tme, TrackMouseEvent.hover_time).write(v[2] as u32);
+        field!(tme, TrackMouseEvent.flags).write(v.flags as u32);
+        field!(tme, TrackMouseEvent.hwnd_track).write(v.hwnd);
+        field!(tme, TrackMouseEvent.hover_time).write(v.hover as u32);
         return 1;
     }
     if hwnd == 0 || crate::state::IsWindow(hwnd) == 0 {

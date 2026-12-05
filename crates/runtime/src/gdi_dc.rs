@@ -10,7 +10,7 @@ use gdi::rect::Rect;
 use gdi::xform::Matrix;
 use guest_mem::{GuestMemoryExt, GuestPtr, Plain, field};
 use nt_types::abi::{LogPalette, PaletteEntry, XForm};
-use nt_types::window::gdi_dc as sel;
+use nt_types::window::{FreeBits, gdi_dc as sel};
 
 type R = std::result::Result<u64, u32>;
 
@@ -327,9 +327,6 @@ impl<H: Host> Runtime<H> {
             return Ok(());
         }
         let (base, len) = free.unwrap_or((0, 0));
-        let mut b = [0u8; 16];
-        b[..8].copy_from_slice(&base.to_le_bytes());
-        b[8..].copy_from_slice(&len.to_le_bytes());
-        self.mem.write(at, &b).map_err(|_| BAD_POINTER)
+        self.mem.write_pod(GuestPtr::new(at), &FreeBits { base, len }).map_err(|_| BAD_POINTER)
     }
 }

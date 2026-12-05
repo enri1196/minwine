@@ -7,6 +7,7 @@ use guest_mem::{GuestMemoryExt, GuestPtr, field};
 use nt_layer::imm::{self, Answer};
 use nt_layer::windows::Desktop;
 use nt_types::abi::{CandidateForm, CompositionForm, LogFontW, Plain, Point, Rect};
+use nt_types::window::ImeEvent;
 use nt_types::window::imm::{self as sel, ImcSubBlock, LockedImc};
 use platform::video::Command as Video;
 
@@ -168,11 +169,14 @@ impl<H: Host> Runtime<H> {
             sel::TAKE => {
                 let e = lock(&self.windows).imm.take(tid);
                 let Some(e) = e else { return Ok(0) };
-                let b: Vec<u8> = [0, e.hwnd, u64::from(e.message), e.wparam, e.lparam]
-                    .iter()
-                    .flat_map(|v| v.to_le_bytes())
-                    .collect();
-                self.mem.write(a[1], &b).map_err(|_| BAD_POINTER)?;
+                let event = ImeEvent {
+                    _reserved: 0,
+                    hwnd: e.hwnd,
+                    message: u64::from(e.message),
+                    wparam: e.wparam,
+                    lparam: e.lparam,
+                };
+                self.mem.write_pod(GuestPtr::new(a[1]), &event).map_err(|_| BAD_POINTER)?;
                 Ok(1)
             }
             sel::END => {

@@ -6,11 +6,11 @@
 //! the main thread, and another client's selection is read on request.
 
 use crate::{Runtime, dispatch::lock, vm::Host};
-use guest_mem::GuestMemoryExt;
+use guest_mem::{GuestMemoryExt, GuestPtr};
 use nt_layer::clipboard::{Data, Get};
 use nt_layer::messages::Message;
 use nt_layer::windows::Desktop;
-use nt_types::window::{clipboard as sel, private};
+use nt_types::window::{ClipboardPeek, ClipboardStep, clipboard as sel, private};
 use platform::video::Command as Video;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
@@ -249,13 +249,14 @@ impl<H: Host> Runtime<H> {
             sel::GET => {
                 let (format, rendered, record) = (a[1] as u32, a[2] != 0, a[3]);
                 let step = lock(&self.windows).clipboard.get(tid, format, rendered)?;
-                let v = match step {
-                    Get::Handle(h) => [1, h, 0],
-                    Get::Render { owner, format } => [2, owner, u64::from(format)],
-                    Get::Convert { from, source } => [3, u64::from(from), source],
-                    Get::Fetch { format } => [4, u64::from(format), 0],
+                let (kind, first, second) = match step {
+                    Get::Handle(h) => (1, h, 0),
+                    Get::Render { owner, format } => (2, owner, u64::from(format)),
+                    Get::Convert { from, source } => (3, u64::from(from), source),
+                    Get::Fetch { format } => (4, u64::from(format), 0),
                 };
-                self.write_u64s(record, &v)?;
+                let step = ClipboardStep { kind, first, second };
+                self.mem.write_pod(GuestPtr::new(record), &step).map_err(|_| BAD_POINTER)?;
                 Ok(1)
             }
             sel::RENDER_BEGIN => {
@@ -322,12 +323,12 @@ impl<H: Host> Runtime<H> {
             sel::CHANGED => Ok(u64::from(lock(&self.windows).clipboard.changed(tid))),
             sel::PEEK => {
                 let d = lock(&self.windows).clipboard.peek(a[1] as u32);
-                let v = match d {
-                    Some(Data::Handle(h)) => [1, h],
-                    Some(Data::Delayed) => [2, 0],
-                    _ => [0, 0],
+                let (kind, handle) = match d {
+                    Some(Data::Handle(h)) => (1, h),
+                    Some(Data::Delayed) => (2, 0),
+                    _ => (0, 0),
                 };
-                self.write_u64s(a[2], &v)?;
+                self.mem.write_pod(GuestPtr::new(a[2]), &ClipboardPeek { kind, handle }).map_err(|_| BAD_POINTER)?;
                 Ok(1)
             }
             sel::SNAPSHOT_RESET => {

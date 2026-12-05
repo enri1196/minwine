@@ -5,7 +5,7 @@ use nt_types::abi::{
     Msg, Plain, RawInputDevice, RawInputDeviceList, RawInputHeader, RawKeyboard, RawMouse, Rect, RidDeviceInfo,
     RidDeviceInfoKeyboard,
 };
-use nt_types::window::{self as op, HookStep, MessageRecord, WindowCall, WindowResult};
+use nt_types::window::{self as op, HookStep, ImeEvent, MessageRecord, WindowCall, WindowResult};
 use platform::{
     service::{Backend, Owner},
     video::Command as Video,
@@ -1005,9 +1005,9 @@ fn task_27_composition_operations() {
     let (c, _) = win(&t, op::IMM, &[im::GET_CONTEXT, a]);
     let mut got = Vec::new();
     while win(&t, op::IMM, &[im::TAKE, rec]) == (1, 0) {
-        let r = |k: u64| t.mem.read_u64(rec + 8 * k).unwrap();
-        got.push((r(1), r(2), r(3), r(4)));
-        if r(2) == 0x10F {
+        let e = t.mem.read_pod(GuestPtr::<ImeEvent>::new(rec)).unwrap();
+        got.push((e.hwnd, e.message, e.wparam, e.lparam));
+        if e.message == 0x10F {
             // The strings are the context's once taken.
             assert_eq!(win(&t, op::IMM, &[im::GET_STRING, c, 0x8, 0, 0]), (4, 0));
             assert_eq!(win(&t, op::IMM, &[im::GET_STRING, c, 0x80, 0, 0]), (2, 0), "GCS_CURSORPOS");

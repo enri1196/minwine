@@ -15,10 +15,10 @@ use gdi::format::{Fault, Layout, Pixel};
 use gdi::objects::{Frames, err};
 use gdi::rect::Rect;
 use gdi::region::Region;
-use guest_mem::{GuestMemoryExt, GuestPtr};
+use guest_mem::{GuestMemoryExt, GuestPtr, field};
 use nt_layer::windows::Clip;
 use nt_types::abi::{self, PaintStruct};
-use nt_types::window::{self as op, PaintRecord};
+use nt_types::window::{self as op, DibPrepare, FreeBits, PaintRecord, StretchDibits};
 use platform::video::{Frame, SharedFrame};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -117,10 +117,7 @@ impl<H: Host> Runtime<H> {
             return Ok(());
         }
         let (base, len) = free.unwrap_or((0, 0));
-        let mut b = [0u8; 16];
-        b[..8].copy_from_slice(&base.to_le_bytes());
-        b[8..].copy_from_slice(&len.to_le_bytes());
-        self.mem.write(at, &b).map_err(|_| BAD_POINTER)
+        self.mem.write_pod(GuestPtr::new(at), &FreeBits { base, len }).map_err(|_| BAD_POINTER)
     }
 
     /// A window's frame: made at creation, black, the client's size.
@@ -517,17 +514,17 @@ impl<H: Host> Runtime<H> {
                     Err(r) => {
                         let (e, flags) = refused(r);
                         if operation == op::GDI_DIB_PREPARE {
-                            let _ = self.mem.write(a[3] + 8, &flags.to_le_bytes());
+                            // `flags` alone (D706).
+                            let _ =
+                                self.mem.write_pod(field!(GuestPtr::<DibPrepare>::new(a[3]), DibPrepare.flags), &flags);
                         }
                         return Err(e);
                     }
                 };
                 if operation == op::GDI_DIB_PREPARE {
                     let flags = if section.sets_param_error { 2u64 } else { 0 };
-                    let mut out = [0u8; 16];
-                    out[..8].copy_from_slice(&section.layout.size().to_le_bytes());
-                    out[8..].copy_from_slice(&flags.to_le_bytes());
-                    self.mem.write(a[3], &out).map_err(|_| BAD_POINTER)?;
+                    let answer = DibPrepare { size: section.layout.size(), flags };
+                    self.mem.write_pod(GuestPtr::new(a[3]), &answer).map_err(|_| BAD_POINTER)?;
                     return Ok(1);
                 }
                 g.add_section(section, a[3])
@@ -580,12 +577,12 @@ impl<H: Host> Runtime<H> {
                     .map(u64::from)
             }
             op::GDI_STRETCH_DIBITS => (|| {
-                let b = self.mem.read_vec(a[0], 13 * 8).map_err(|_| BAD_POINTER)?;
-                let v: Vec<u64> = b.as_chunks::<8>().0.iter().map(|&c| u64::from_le_bytes(c)).collect();
+                let v = self.mem.read_pod(GuestPtr::<StretchDibits>::new(a[0])).map_err(|_| BAD_POINTER)?;
                 let f = self.rt_frames();
-                let (d, s) = ((i(v[1]), i(v[2]), i(v[3]), i(v[4])), (i(v[5]), i(v[6]), i(v[7]), i(v[8])));
+                let d = (i(v.x), i(v.y), i(v.width), i(v.height));
+                let s = (i(v.src_x), i(v.src_y), i(v.src_width), i(v.src_height));
                 lock(&self.gdi)
-                    .stretch_dibits(mem, &f, v[0], d, s, v[9], v[10], v[11] as u32, v[12] as u32)
+                    .stretch_dibits(mem, &f, v.hdc, d, s, v.bits, v.info, v.usage as u32, v.rop as u32)
                     .map(u64::from)
             })(),
             op::GDI_TEXT => self.text_op(a),

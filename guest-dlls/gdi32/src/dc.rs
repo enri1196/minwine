@@ -47,7 +47,7 @@ pub extern "system" fn SaveDC(hdc: u64) -> i32 {
 
 #[unsafe(no_mangle)]
 pub extern "system" fn RestoreDC(hdc: u64, level: i32) -> u32 {
-    let mut free = [0u64; 2];
+    let mut free = op::FreeBits::default();
     let v = dc(d::RESTORE, &[hdc, s(level), ptr::addr_of(&mut free)]);
     crate::free_bits(&free);
     v as u32

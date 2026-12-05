@@ -4,12 +4,12 @@
 //! operation 107 completes them and answers the mouse's settings.
 use crate::{Runtime, dispatch::lock, vm::Host};
 use display::topology::View;
-use guest_mem::GuestMemoryExt;
+use guest_mem::{GuestMemoryExt, GuestPtr};
 use nt_layer::messages::Message;
 use nt_layer::mouse::{Kind, Pointer};
 use nt_layer::rawinput::Kind as RawKind;
 use nt_layer::windows::Desktop;
-use nt_types::window::mouse as sel;
+use nt_types::window::{TrackState, mouse as sel};
 use platform::video::{Command as Video, WindowEvent};
 
 type R = std::result::Result<u64, u32>;
@@ -488,12 +488,12 @@ impl<H: Host> Runtime<H> {
             sel::TRACK_QUERY => {
                 let tid = self.tid();
                 let t = lock(&self.windows).mouse.tracks.get(&tid).copied();
-                let v = t.map_or([0u64; 3], |t| [u64::from(t.flags()), t.hwnd, u64::from(t.hover.unwrap_or(0))]);
-                let mut b = [0u8; 24];
-                for (i, x) in v.iter().enumerate() {
-                    b[8 * i..8 * i + 8].copy_from_slice(&x.to_le_bytes());
-                }
-                self.mem.write(a[1], &b).map_err(|_| 998u32)?;
+                let v = t.map_or(TrackState::default(), |t| TrackState {
+                    flags: u64::from(t.flags()),
+                    hwnd: t.hwnd,
+                    hover: u64::from(t.hover.unwrap_or(0)),
+                });
+                self.mem.write_pod(GuestPtr::new(a[1]), &v).map_err(|_| 998u32)?;
                 Ok(1)
             }
             _ => Err(87),

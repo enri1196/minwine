@@ -332,6 +332,23 @@ pub mod shape {
     pub const MSG_FILTER: u64 = 6;
 }
 
+crate::abi_struct! {
+    #[layout(size = 12, no_padding, plain)]
+    /// [`shape::LAYERED_GET`]'s answer (D706). Written whole by runtime
+    /// `shape.rs`; read by user32 `shape.rs` `GetLayeredWindowAttributes`.
+    /// Before: 12 bytes at 0, 4, 8, a `[u32; 3]` in user32.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LayeredAttributes {
+        /// The colour key.
+        pub key: u32 = 0,
+        /// The alpha byte, zero-extended.
+        pub alpha: u32 = 4,
+        /// `LWA_*`.
+        pub flags: u32 = 8,
+    }
+}
+
 /// [`HOOK`] selectors (D442). A chain record is eight slots: the hook
 /// procedure, its HHOOK, the installing thread, its install sequence, 1 for
 /// a global hook, its type, 1 when the host pushed a call frame for the
@@ -453,6 +470,63 @@ pub mod gdi_dc {
     pub const GAMMA: u64 = 28;
     /// `[hdc, size*, name*]`: GetICMProfileW.
     pub const ICM: u64 = 29;
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// DIB bits the host no longer needs (D706): what gdi32 committed for a
+    /// DIB section, `(0, 0)` for none. Written whole by runtime `paint.rs`
+    /// `write_free` ([`GDI_DELETE_DC`], [`GDI_SELECT`], [`GDI_DELETE`]) and
+    /// `gdi_dc.rs` `write_free_bits` ([`gdi_dc::RESTORE`]), nothing for a
+    /// NULL address; read by gdi32 `lib.rs` `free_bits` and `dc.rs`
+    /// `RestoreDC`. Before: a `[u64; 2]` on each side.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FreeBits {
+        pub base: u64 = 0,
+        pub len: u64 = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// [`GDI_DIB_PREPARE`]'s answer (D706). A success writes it whole; a
+    /// refusal writes `flags` alone. Read by gdi32 `lib.rs`
+    /// `CreateDIBSection`. Before: a `[u64; 2]` on each side, `+ 8` on a
+    /// refusal.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DibPrepare {
+        /// The bits' size in bytes.
+        pub size: u64 = 0,
+        /// Bit 0: leave `*ppvBits` alone (a refusal); bit 1: a success sets
+        /// ERROR_INVALID_PARAMETER (a V4 or V5 header).
+        pub flags: u64 = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 104, no_padding, plain)]
+    /// [`GDI_STRETCH_DIBITS`]'s arguments (D706), the signed ones
+    /// sign-extended. Written by gdi32 `lib.rs` `StretchDIBits`; read once
+    /// by runtime `paint.rs`. Before: a `[u64; 13]` on each side.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct StretchDibits {
+        pub hdc: u64 = 0,
+        pub x: u64 = 8,
+        pub y: u64 = 16,
+        pub width: u64 = 24,
+        pub height: u64 = 32,
+        pub src_x: u64 = 40,
+        pub src_y: u64 = 48,
+        pub src_width: u64 = 56,
+        pub src_height: u64 = 64,
+        pub bits: u64 = 72,
+        pub info: u64 = 80,
+        pub usage: u64 = 88,
+        pub rop: u64 = 96,
+    }
 }
 
 /// [`GAMEPAD`] selectors (M9 Task 29, D453, D454). `index` is the XInput
@@ -900,6 +974,22 @@ pub mod mouse {
     pub const HOVER_TIMER: u64 = 0xFFFF_0B0E;
 }
 
+crate::abi_struct! {
+    #[layout(size = 24, no_padding, plain)]
+    /// [`mouse::TRACK_QUERY`]'s answer (D706), all zero when the thread
+    /// tracks nothing. Written whole by runtime `mouse.rs`; read by user32
+    /// `mouse.rs` `TrackMouseEvent`. Before: a `[u64; 3]` on each side.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TrackState {
+        /// The `TME_*` flags.
+        pub flags: u64 = 0,
+        pub hwnd: u64 = 8,
+        /// The hover time; 0 for none.
+        pub hover: u64 = 16,
+    }
+}
+
 /// [`IMM`] selectors (D410, D417). A context that is not live is
 /// ERROR_INVALID_HANDLE (6) unless said otherwise.
 pub mod imm {
@@ -1005,6 +1095,24 @@ pub mod imm {
             pub input_context: InputContext = 0,
             pub sub_blocks: [ImcSubBlock; 4] = 352,
         }
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 40, no_padding, plain)]
+    /// [`imm::TAKE`]'s composition event (D418, D706). Written whole by
+    /// runtime `imm.rs` when an event is taken; read by user32 `keyboard.rs`
+    /// `send_compositions`. Before: five `u64` slots, a `[u64; 8]` in
+    /// user32.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ImeEvent {
+        /// Zero.
+        pub _reserved: u64 = 0,
+        pub hwnd: u64 = 8,
+        pub message: u64 = 16,
+        pub wparam: u64 = 24,
+        pub lparam: u64 = 32,
     }
 }
 
@@ -1394,6 +1502,37 @@ pub mod clipboard {
     pub const RENDER_BEGIN: u64 = 30;
 }
 
+crate::abi_struct! {
+    #[layout(size = 24, no_padding, plain)]
+    /// [`clipboard::GET`]'s next step (D706): `kind` 1 a handle (`first`),
+    /// 2 a render (`first` the owner window, `second` the format), 3 a
+    /// conversion (`first` the source format, `second` its handle), 4 a
+    /// fetch from another client (`first` the format); unused slots 0.
+    /// Written whole by runtime `clipboard.rs`; read by user32
+    /// `clipboard.rs` `GetClipboardData`. Before: a `[u64; 3]` on each side.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ClipboardStep {
+        pub kind: u64 = 0,
+        pub first: u64 = 8,
+        pub second: u64 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// [`clipboard::PEEK`]'s answer (D706): `kind` 0 none, 1 a handle, 2
+    /// delayed. Written whole by runtime `clipboard.rs`; read by user32
+    /// `clipboard.rs` (CloseClipboard's snapshot, `native_render`). Before:
+    /// a `[u64; 2]` on each side.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ClipboardPeek {
+        pub kind: u64 = 0,
+        pub handle: u64 = 8,
+    }
+}
+
 /// [`CURSOR`] selectors (D369).
 pub mod cursor {
     /// `[icon, id]`: LoadCursor(NULL, id) or LoadIcon(NULL, id): the
@@ -1449,6 +1588,24 @@ pub mod cursor {
     /// `[0, id]` a system bitmap (OBM_*), `[1, bits*, size]` a packed DIB
     /// (an RT_BITMAP resource): a new 32-bpp device bitmap.
     pub const BITMAP: u64 = 19;
+}
+
+crate::abi_struct! {
+    #[layout(size = 40, no_padding, plain)]
+    /// [`cursor::CARET_INVERT`]'s record (D706): the caret's window and the
+    /// rectangle to invert in it, sign-extended (the width at least 1).
+    /// Written whole by runtime `cursor.rs`, whether or not the caret flips;
+    /// read by user32 `cursor.rs` `caret_paint`. Before: five `u64` slots, a
+    /// `[u64; 8]` in user32.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CaretRecord {
+        pub hwnd: u64 = 0,
+        pub x: u64 = 8,
+        pub y: u64 = 16,
+        pub width: u64 = 24,
+        pub height: u64 = 32,
+    }
 }
 
 /// [`CLASS`] selectors (D366).

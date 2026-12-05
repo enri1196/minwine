@@ -7,7 +7,7 @@ use crate::{Runtime, dispatch::lock, vm::Host};
 use guest_mem::{GuestMemoryExt, GuestPtr};
 use nt_layer::cursors::{Image, from_planes, mono_stride};
 use nt_types::abi::IconInfo;
-use nt_types::window::cursor as sel;
+use nt_types::window::{CaretRecord, cursor as sel};
 use platform::video::Command as Video;
 
 /// The SDL system cursor of a system cursor id (D369); IDC_UPARROW and
@@ -179,9 +179,14 @@ impl<H: Host> Runtime<H> {
                 };
                 let c = flip.or(current).unwrap_or_default();
                 let w = if c.width > 0 { c.width } else { 1 };
-                let v = [c.hwnd, c.x as i64 as u64, c.y as i64 as u64, w as i64 as u64, c.height as i64 as u64];
-                let b: Vec<u8> = v.iter().flat_map(|x| x.to_le_bytes()).collect();
-                self.mem.write(record, &b).map_err(|_| BAD_POINTER)?;
+                let r = CaretRecord {
+                    hwnd: c.hwnd,
+                    x: c.x as i64 as u64,
+                    y: c.y as i64 as u64,
+                    width: w as i64 as u64,
+                    height: c.height as i64 as u64,
+                };
+                self.mem.write_pod(GuestPtr::new(record), &r).map_err(|_| BAD_POINTER)?;
                 Ok(u64::from(flip.is_some()))
             }
             sel::BITMAP => {

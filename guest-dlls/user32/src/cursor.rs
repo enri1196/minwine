@@ -6,7 +6,7 @@ use crate::imports as k;
 use crate::imports::HeapBlock;
 use crate::proc;
 use crate::{call, call_e, ptr};
-use nt_types::window::{self as op, cursor as c};
+use nt_types::window::{self as op, CaretRecord, cursor as c};
 
 const IMAGE_BITMAP: u32 = 0;
 const IMAGE_ICON: u32 = 1;
@@ -414,16 +414,16 @@ const CARET_ERASE_IN: u64 = 3;
 /// The caret's drawing (D369): the host says whether to invert and where;
 /// the rectangle is inverted in the caret window's DC. The caret's window.
 pub(crate) fn caret_paint(mode: u64, hwnd: u64) -> u64 {
-    let mut r = [0u64; 8];
+    let mut r = CaretRecord::default();
     let (flip, _) = call_e(op::CURSOR, &[c::CARET_INVERT, mode, hwnd, ptr::addr_of(&mut r)]);
     if flip != 0 {
-        let dc = call_e(op::GET_DC, &[r[0], 0]).0;
+        let dc = call_e(op::GET_DC, &[r.hwnd, 0]).0;
         if dc != 0 {
-            call_e(op::GDI_PATBLT, &[dc, r[1], r[2], r[3], r[4], DSTINVERT]);
-            call_e(op::RELEASE_DC, &[r[0], dc]);
+            call_e(op::GDI_PATBLT, &[dc, r.x, r.y, r.width, r.height, DSTINVERT]);
+            call_e(op::RELEASE_DC, &[r.hwnd, dc]);
         }
     }
-    r[0]
+    r.hwnd
 }
 
 /// The caret's blink, due on its internal timer.

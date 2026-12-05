@@ -390,12 +390,12 @@ fn send_result(hwnd: u64) {
 pub fn send_compositions() {
     use nt_types::window::imm as i;
     for _ in 0..4096 {
-        let mut r = [0u64; 8];
+        let mut r = op::ImeEvent::default();
         let (got, e) = crate::call_e(op::IMM, &[i::TAKE, crate::ptr::addr_of(&mut r)]);
         if e != 0 || got == 0 {
             return;
         }
-        SendMessageW(r[1], r[2] as u32, r[3], r[4]);
+        SendMessageW(r.hwnd, r.message as u32, r.wparam, r.lparam);
     }
 }
 
