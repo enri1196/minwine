@@ -2,7 +2,7 @@
 use crate::base::{self, Wide, err};
 use crate::imports::HeapBlock;
 use crate::{file, process};
-use guest_common::ptr::{self, addr_of, read_u16, read_u32, write_u16, write_u32};
+use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, read_u32, write_u32};
 // Shared with the host through `pe_core` (D682 item 5): kernelbase uses
 // `version` and `resource`; the host also uses `first_resource`.
 pub(crate) use pe_core::resource_file;
@@ -133,10 +133,10 @@ fn copy_path(source: u64, out: u64, cap: u32, ansi: bool) -> u32 {
         if ansi {
             base::to_ansi(source, n.min(cap - 1) as usize, out, cap as usize);
         } else {
-            for i in 0..n.min(cap - 1) {
-                write_u16(out + 2 * i as u64, read_u16(source + 2 * i as u64));
+            for i in 0..n.min(cap - 1) as usize {
+                GuestPtr::<u16>::new(out).add(i).write(GuestPtr::<u16>::new(source).add(i).read());
             }
-            write_u16(out + 2 * n.min(cap - 1) as u64, 0);
+            GuestPtr::<u16>::new(out).add(n.min(cap - 1) as usize).write(0);
         }
     }
     n + 1
@@ -154,7 +154,7 @@ fn find_file(flags: u32, name: u64, app: u64, cur: u64, cur_len: u64, dest: u64,
         return 4;
     };
     ptr::copy(path.addr(), app, 2 * n as u64);
-    write_u16(path.addr() + 2 * n as u64, 92);
+    GuestPtr::<u16>::new(path.addr()).add(n).write(92);
     ptr::copy(path.addr() + 2 * (n + 1) as u64, name, 2 * (m + 1) as u64);
     let exists = crate::fileops::GetFileAttributesW(path.addr()) != u32::MAX;
     let empty = [0u16];

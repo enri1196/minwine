@@ -202,7 +202,7 @@ fn raw_allocation(rel: &str, code: &str) -> Option<String> {
 
 /// D688 rule 13: the files where a computed-address access is an error. A
 /// file joins when its area's unit removes its last one.
-const COMPUTED_ADDRESS_DENIED: [&str; 307] = [
+const COMPUTED_ADDRESS_DENIED: [&str; 320] = [
     // Unit U1: the public `lconv` through `GuestPtr<Lconv>`.
     "guest-dlls/guest-common/src/locale.rs",
     // §D unit 1: ntdll strings and conversions through `GuestPtr`/`GuestSlice`.
@@ -666,6 +666,22 @@ const COMPUTED_ADDRESS_DENIED: [&str; 307] = [
     "guest-dlls/kernelbase/src/sync.rs",
     "guest-dlls/kernelbase/src/uilang.rs",
     "guest-dlls/kernelbase/src/version.rs",
+    // §C U13(b, c): kernelbase's path, file, module, volume, pipe and
+    // process-creation element strides (ansi.rs, imports.rs, lib.rs and
+    // shlwapi.rs had none).
+    "guest-dlls/kernelbase/src/ansi.rs",
+    "guest-dlls/kernelbase/src/create.rs",
+    "guest-dlls/kernelbase/src/file.rs",
+    "guest-dlls/kernelbase/src/file_version.rs",
+    "guest-dlls/kernelbase/src/fileops.rs",
+    "guest-dlls/kernelbase/src/find.rs",
+    "guest-dlls/kernelbase/src/imports.rs",
+    "guest-dlls/kernelbase/src/lib.rs",
+    "guest-dlls/kernelbase/src/module.rs",
+    "guest-dlls/kernelbase/src/pathcch.rs",
+    "guest-dlls/kernelbase/src/pipe.rs",
+    "guest-dlls/kernelbase/src/shlwapi.rs",
+    "guest-dlls/kernelbase/src/volume.rs",
 ];
 
 /// The accessors of D688 rule 13 (guest-common's `ptr.rs`, guest-mem's

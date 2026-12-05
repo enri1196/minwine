@@ -3,7 +3,7 @@
 //! reads and writes the guest's buffers in place, and copies a path to the
 //! heap where the output is the input.
 
-use guest_common::ptr::{read_u8, read_u16, write_u8, write_u16, write_u64};
+use guest_common::ptr::{GuestPtr, write_u16, write_u64};
 use shell::cch;
 use shell::hr;
 use shell::text::{Text, TextMut};
@@ -35,13 +35,21 @@ impl G {
 
 impl Text for G {
     fn at(&self, i: usize) -> u16 {
-        if self.wide { read_u16(self.p + 2 * i as u64) } else { read_u8(self.p + i as u64) as u16 }
+        if self.wide {
+            GuestPtr::<u16>::new(self.p).add(i).read()
+        } else {
+            GuestPtr::<u8>::new(self.p).add(i).read() as u16
+        }
     }
 }
 
 impl TextMut for G {
     fn put(&mut self, i: usize, c: u16) {
-        if self.wide { write_u16(self.p + 2 * i as u64, c) } else { write_u8(self.p + i as u64, c as u8) }
+        if self.wide {
+            GuestPtr::<u16>::new(self.p).add(i).write(c)
+        } else {
+            GuestPtr::<u8>::new(self.p).add(i).write(c as u8)
+        }
     }
 }
 

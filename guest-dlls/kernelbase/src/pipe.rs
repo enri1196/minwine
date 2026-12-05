@@ -373,7 +373,7 @@ fn remote(name: u64) -> Option<u32> {
     if name == 0 || ptr::wcslen(name) < 3 {
         return None;
     }
-    let c = |i: u64| ptr::read_u16(name + 2 * i);
+    let c = |i: u64| GuestPtr::<u16>::new(name).add(i as usize).read();
     let sep = |u: u16| u == b'\\' as u16 || u == b'/' as u16;
     if sep(c(0)) && sep(c(1)) && !(c(2) == b'.' as u16 || c(2) == b'?' as u16) {
         return Some(ERROR_BAD_NETPATH);
@@ -430,7 +430,7 @@ fn pipe_name(name: u64) -> Result<(u64, usize), u32> {
         return Err(ERROR_BAD_PATHNAME);
     }
     for (i, &b) in prefix.iter().enumerate() {
-        let u = ptr::read_u16(name + 2 * i as u64);
+        let u = GuestPtr::<u16>::new(name).add(i).read();
         let u = if (b'a' as u16..=b'z' as u16).contains(&u) { u - 32 } else { u };
         let want = if b.is_ascii_lowercase() { (b - 32) as u16 } else { b as u16 };
         if u != want {

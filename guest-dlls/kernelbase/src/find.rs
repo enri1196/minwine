@@ -10,7 +10,7 @@
 use core::mem::{offset_of, size_of};
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u16, write_u16};
+use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, write_u16};
 use nt_types::NtStatus;
 use nt_types::abi::{
     FileBothDirInformation, FileDirectoryInformation, FileFullDirInformation, FileStreamInformation, FileTime,
@@ -164,7 +164,7 @@ pub extern "system" fn FindFirstFileExW(name: u64, level: u32, data: u64, op: u3
     let class = if level == 1 { ic::FILE_FULL_DIRECTORY_INFORMATION } else { ic::FILE_BOTH_DIRECTORY_INFORMATION };
     let n = ptr::wcslen(name);
     // Split at the last separator: the directory, then the expression.
-    let split = (0..n).rev().find(|&i| matches!(read_u16(name + 2 * i as u64), 0x5C | 0x2F | 0x3A));
+    let split = (0..n).rev().find(|&i| matches!(GuestPtr::<u16>::new(name).add(i).read(), 0x5C | 0x2F | 0x3A));
     let (dir_len, pat_start) = match split {
         Some(i) => (i + 1, i + 1),
         None => (0, 0),
@@ -175,10 +175,10 @@ pub extern "system" fn FindFirstFileExW(name: u64, level: u32, data: u64, op: u3
     let Some(dir) = HeapBlock::new(2 * (dir_len as u64 + 2)) else { return invalid(err::NOT_ENOUGH_MEMORY) };
     if dir_len == 0 {
         write_u16(dir.addr(), b'.' as u16);
-        write_u16(dir.addr() + 2, 0);
+        GuestPtr::<u16>::new(dir.addr()).add(1).write(0);
     } else {
         ptr::copy(dir.addr(), name, 2 * dir_len as u64);
-        write_u16(dir.addr() + 2 * dir_len as u64, 0);
+        GuestPtr::<u16>::new(dir.addr()).add(dir_len).write(0);
     }
     let mut path = match NtPath::new(dir.addr()) {
         Ok(p) => p,
@@ -210,11 +210,11 @@ pub extern "system" fn FindFirstFileExW(name: u64, level: u32, data: u64, op: u3
         return invalid(err::NOT_ENOUGH_MEMORY);
     };
     let src: [u16; 260] =
-        core::array::from_fn(|i| if i < plen { read_u16(name + 2 * (pat_start + i) as u64) } else { 0 });
+        core::array::from_fn(|i| if i < plen { GuestPtr::<u16>::new(name).add(pat_start + i).read() } else { 0 });
     let mut out = [0u16; 260];
     let tlen = if plen <= 260 { translate(&src[..plen], &mut out) } else { 0 };
     for (i, &c) in out[..tlen].iter().enumerate() {
-        write_u16(pat.addr() + 2 * i as u64, c);
+        GuestPtr::<u16>::new(pat.addr()).add(i).write(c);
     }
     let mut expr = UnicodeString::counted(BuffPtr::new(pat.addr()), tlen);
     // The state outlives this call (it is the handle, its buffer with it):

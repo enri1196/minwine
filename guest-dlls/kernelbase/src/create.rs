@@ -79,13 +79,13 @@ impl Units {
             self.block = Some(b);
             self.cap = cap;
         }
-        ptr::write_u16(self.ptr() + 2 * self.len as u64, u);
+        GuestPtr::<u16>::new(self.ptr()).add(self.len).write(u);
         self.len += 1;
         true
     }
 
     fn extend_from(&mut self, src: u64, n: usize) -> bool {
-        (0..n).all(|i| self.push(read_u16(src + 2 * i as u64)))
+        (0..n).all(|i| self.push(GuestPtr::<u16>::new(src).add(i).read()))
     }
 
     fn ptr(&self) -> u64 {
@@ -114,11 +114,11 @@ fn module_of_command_line(cmd: u64, out: u64) -> Result<u32, u32> {
     let Some(name) = HeapBlock::new(2 * (n as u64 + 1)) else { return Err(err::NOT_ENOUGH_MEMORY) };
     let try_prefix = |from: usize, to: usize| -> u32 {
         ptr::copy(name.addr(), cmd + 2 * from as u64, 2 * (to - from) as u64);
-        ptr::write_u16(name.addr() + 2 * (to - from) as u64, 0);
+        GuestPtr::<u16>::new(name.addr()).add(to - from).write(0);
         if to == from { 0 } else { search(name.addr(), out) }
     };
     if n > 0 && read_u16(cmd) == b'"' as u16 {
-        let end = (1..n).find(|&i| read_u16(cmd + 2 * i as u64) == b'"' as u16).unwrap_or(n);
+        let end = (1..n).find(|&i| GuestPtr::<u16>::new(cmd).add(i).read() == b'"' as u16).unwrap_or(n);
         return match try_prefix(1, end) {
             0 => Err(err::FILE_NOT_FOUND),
             len => Ok(len),
@@ -127,7 +127,7 @@ fn module_of_command_line(cmd: u64, out: u64) -> Result<u32, u32> {
     // Each white space ends a candidate; the whole line is the last.
     let mut at = 0;
     while at < n {
-        let c = read_u16(cmd + 2 * at as u64);
+        let c = GuestPtr::<u16>::new(cmd).add(at).read();
         if is_space(c) && at > 0 {
             let len = try_prefix(0, at);
             if len != 0 {
@@ -155,13 +155,15 @@ fn environment(env: u64, unicode: bool) -> Option<Units> {
     }
     if unicode {
         let mut i = 0usize;
-        while read_u16(env + 2 * i as u64) != 0 || read_u16(env + 2 * i as u64 + 2) != 0 {
+        let units = GuestPtr::<u16>::new(env);
+        while units.add(i).read() != 0 || units.add(i + 1).read() != 0 {
             i += 1;
         }
         return u.extend_from(env, i + 2).then_some(u);
     }
     let mut i = 0usize;
-    while ptr::read_u8(env + i as u64) != 0 || ptr::read_u8(env + i as u64 + 1) != 0 {
+    let bytes = GuestPtr::<u8>::new(env);
+    while bytes.add(i).read() != 0 || bytes.add(i + 1).read() != 0 {
         i += 1;
     }
     let mut ok = true;
@@ -253,8 +255,8 @@ fn create(
     if dir_len == 0 || dir_len >= 32768 {
         return Err(267);
     }
-    if read_u16(dir.addr() + 2 * (dir_len as u64 - 1)) != b'\\' as u16 {
-        ptr::write_u16(dir.addr() + 2 * dir_len as u64, b'\\' as u16);
+    if GuestPtr::<u16>::new(dir.addr()).add(dir_len - 1).read() != b'\\' as u16 {
+        GuestPtr::<u16>::new(dir.addr()).add(dir_len).write(b'\\' as u16);
         dir_len += 1;
     }
     // STARTUPINFO(EX): only the members below are read, each as needed.
