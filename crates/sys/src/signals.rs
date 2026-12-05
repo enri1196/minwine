@@ -25,9 +25,12 @@
 //! A thread asked to park (D72) that faults outside a guarded copy parks instead.
 //!
 //! The handler is async-signal-safe: no allocation and no locks; it reads
-//! thread-locals, writes memory, and calls only `write(2)`, `_exit(2)`,
-//! `tcsetattr(3)` (a console's armed terminal state, D652) and, for a
-//! division fault, `arch_prctl(2)` (the GS base).
+//! thread-locals, writes memory, and calls only `write(2)` (through
+//! `rustix`), `_exit(2)`, `tcsetattr(3)` (a console's armed terminal state,
+//! D652) and, for a division fault, `arch_prctl(2)` (the GS base). Signal
+//! dispositions, the alternate stack and `_exit` are glibc's (`sigaction`,
+//! `sigaltstack`, `_exit` through `libc`): `rustix` leaves them to the C
+//! library (D724).
 //!
 //! `SIGWINCH` ([`watch_window_size`], D652 item 4) only signals an eventfd:
 //! the console's watcher thread does the rest. So do `SIGINT` and `SIGHUP`
@@ -46,17 +49,13 @@ use nt_types::layout::{GUEST_END, GUEST_START};
 
 use crate::mm::HostStack;
 
-const SIGILL: i32 = 4;
-const SIGTRAP: i32 = 5;
-const SIGBUS: i32 = 7;
+const SIGILL: i32 = libc::SIGILL;
+const SIGTRAP: i32 = libc::SIGTRAP;
+const SIGBUS: i32 = libc::SIGBUS;
 /// `si_code` of a `SIGBUS` for a page with no backing data.
 const BUS_ADRERR: i32 = 2;
-const SIGFPE: i32 = 8;
-const SIGSEGV: i32 = 11;
-const SA_SIGINFO: i32 = 0x4;
-const SA_ONSTACK: i32 = 0x0800_0000;
-const SA_NODEFER: i32 = 0x4000_0000;
-const SS_DISABLE: i32 = 2;
+const SIGFPE: i32 = libc::SIGFPE;
+const SIGSEGV: i32 = libc::SIGSEGV;
 
 pub const STATUS_ACCESS_VIOLATION: u32 = 0xC000_0005;
 pub const STATUS_ILLEGAL_INSTRUCTION: u32 = 0xC000_001D;
@@ -176,30 +175,6 @@ nt_types::abi_struct! {
 /// Where the software area starts: the FXSAVE image's last bytes.
 const FP_SW_BYTES: usize = size_of::<libc::_libc_fpstate>() - size_of::<FpxSwBytes>();
 const _: () = assert!(FP_SW_BYTES == 464);
-
-/// glibc's `struct sigaction` on x86-64.
-#[repr(C)]
-struct SigAction {
-    handler: usize,
-    mask: [u64; 16],
-    flags: i32,
-    restorer: usize,
-}
-
-/// `stack_t`.
-#[repr(C)]
-struct StackT {
-    sp: *mut core::ffi::c_void,
-    flags: i32,
-    size: usize,
-}
-
-unsafe extern "C" {
-    fn sigaction(sig: i32, act: *const SigAction, old: *mut SigAction) -> i32;
-    fn sigaltstack(ss: *const StackT, old: *mut StackT) -> i32;
-    fn write(fd: i32, buf: *const core::ffi::c_void, n: usize) -> isize;
-    fn _exit(code: i32) -> !;
-}
 
 /// The first fault of a delivery, reported if delivering it faults.
 #[derive(Clone, Copy, Debug)]
@@ -323,11 +298,11 @@ fn fatal(sig: i32, code: u32, rip: u64, addr: u64, reason: &[u8]) -> ! {
     let line = fault_line(sig, code, rip, addr, reason);
     let bytes = line.as_bytes();
     if !crate::terminal::diagnostic(bytes) {
-        // SAFETY: `bytes` remains live and write is async-signal-safe.
-        unsafe { write(2, bytes.as_ptr().cast(), bytes.len()) };
+        // One raw write(2): async-signal-safe, no lock or allocation.
+        let _ = rustix::io::write(rustix::stdio::stderr(), bytes);
     }
     // SAFETY: _exit(2) is async-signal-safe and does not return.
-    unsafe { _exit(selected as i32) }
+    unsafe { libc::_exit(selected as i32) }
 }
 
 /// What a fault becomes in the guest.
@@ -812,10 +787,10 @@ pub struct AltStack {
 impl Drop for AltStack {
     fn drop(&mut self) {
         COPY_READY.with(|s| s.set(false));
-        let ss = StackT { sp: core::ptr::null_mut(), flags: SS_DISABLE, size: 0 };
+        let ss = libc::stack_t { ss_sp: core::ptr::null_mut(), ss_flags: libc::SS_DISABLE, ss_size: 0 };
         // SAFETY: `ss` is a valid `stack_t`; disabling the alternate stack
         // has no other effect. The mapping is unmapped only afterwards.
-        unsafe { sigaltstack(&ss, core::ptr::null_mut()) };
+        unsafe { libc::sigaltstack(&ss, core::ptr::null_mut()) };
     }
 }
 
@@ -838,27 +813,27 @@ pub fn install_fault_handlers() -> io::Result<AltStack> {
         let _ = s.get();
     });
     let stack = HostStack::new(ALT_STACK_SIZE)?;
-    let ss = StackT { sp: stack.limit() as *mut _, flags: 0, size: (stack.top() - stack.limit()) as usize };
+    let ss =
+        libc::stack_t { ss_sp: stack.limit() as *mut _, ss_flags: 0, ss_size: (stack.top() - stack.limit()) as usize };
     // SAFETY: `ss` describes `stack`, a writable mapping owned by the
     // returned `AltStack`, which disables the alternate stack before the
     // mapping goes away.
-    let r = unsafe { sigaltstack(&ss, core::ptr::null_mut()) };
+    let r = unsafe { libc::sigaltstack(&ss, core::ptr::null_mut()) };
     if r != 0 {
         return Err(io::Error::last_os_error());
     }
     let alt = AltStack { _stack: stack, _not_send: PhantomData };
     let handler: extern "C" fn(i32, *mut core::ffi::c_void, *mut core::ffi::c_void) = on_fault;
-    let act = SigAction {
-        handler: handler as usize,
-        mask: [0; 16],
-        flags: SA_SIGINFO | SA_ONSTACK | SA_NODEFER,
-        restorer: 0,
-    };
+    // SAFETY: all-zero bytes are a valid `struct sigaction`: no handler, an
+    // empty mask, no flags, no restorer.
+    let mut act: libc::sigaction = unsafe { std::mem::zeroed() };
+    act.sa_sigaction = handler as libc::sighandler_t;
+    act.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK | libc::SA_NODEFER;
     for sig in [SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP] {
         // SAFETY: `act` is a valid `struct sigaction` whose handler is an
         // async-signal-safe `extern "C"` function with the SA_SIGINFO
         // signature.
-        let r = unsafe { sigaction(sig, &act, core::ptr::null_mut()) };
+        let r = unsafe { libc::sigaction(sig, &act, core::ptr::null_mut()) };
         if r != 0 {
             return Err(io::Error::last_os_error());
         }
@@ -869,11 +844,38 @@ pub fn install_fault_handlers() -> io::Result<AltStack> {
 
 /// The eventfd `SIGWINCH` signals (-1: none).
 static WINCH_FD: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(-1);
-const SIGWINCH: i32 = 28;
-const SA_RESTART: i32 = 0x1000_0000;
+const SIGWINCH: i32 = libc::SIGWINCH;
 
-unsafe extern "C" {
-    fn __errno_location() -> *mut i32;
+/// Signal the eventfd `fd` from a handler: one `write(2)` through `rustix`,
+/// async-signal-safe. `rustix` makes the system call itself and never
+/// touches `errno`, so the interrupted code's `errno` stays as it was.
+fn signal_eventfd(fd: i32) {
+    // SAFETY: `fd` is an eventfd this process duplicated and never closes
+    // (a replaced one stays open).
+    let fd = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) };
+    let _ = rustix::io::write(fd, &1u64.to_ne_bytes());
+}
+
+/// Install `handler` for `sigs`, on the alternate stack where the thread
+/// has one, restarting what it interrupts.
+fn install_restarting(
+    sigs: &[i32],
+    handler: extern "C" fn(i32, *mut core::ffi::c_void, *mut core::ffi::c_void),
+) -> io::Result<()> {
+    // SAFETY: all-zero bytes are a valid `struct sigaction`: no handler, an
+    // empty mask, no flags, no restorer.
+    let mut act: libc::sigaction = unsafe { std::mem::zeroed() };
+    act.sa_sigaction = handler as libc::sighandler_t;
+    act.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK | libc::SA_RESTART;
+    for &sig in sigs {
+        // SAFETY: `act` is a valid `struct sigaction` whose handler is an
+        // async-signal-safe `extern "C"` function with the SA_SIGINFO
+        // signature.
+        if unsafe { libc::sigaction(sig, &act, core::ptr::null_mut()) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(())
 }
 
 extern "C" fn on_winch(_sig: i32, _info: *mut core::ffi::c_void, _ctx: *mut core::ffi::c_void) {
@@ -881,16 +883,7 @@ extern "C" fn on_winch(_sig: i32, _info: *mut core::ffi::c_void, _ctx: *mut core
     if fd < 0 {
         return;
     }
-    // SAFETY: __errno_location returns this thread's errno, always valid.
-    let errno_at = unsafe { __errno_location() };
-    // SAFETY: errno is this thread's; it is put back after the write, so
-    // the interrupted code never sees the handler's.
-    let errno = unsafe { *errno_at };
-    let one = 1u64.to_ne_bytes();
-    // SAFETY: write(2) is async-signal-safe; `one` is live.
-    unsafe { write(fd, one.as_ptr().cast(), one.len()) };
-    // SAFETY: as above.
-    unsafe { *errno_at = errno };
+    signal_eventfd(fd);
 }
 
 /// A console attached to a terminal hears of its resizes (D651 item 7,
@@ -905,27 +898,15 @@ pub fn watch_window_size(fd: std::os::fd::BorrowedFd<'_>) -> io::Result<()> {
     // A replaced eventfd stays open: a handler running now may still write
     // to it (only tests replace it).
     WINCH_FD.store(raw, core::sync::atomic::Ordering::Release);
-    let handler: extern "C" fn(i32, *mut core::ffi::c_void, *mut core::ffi::c_void) = on_winch;
-    let act = SigAction {
-        handler: handler as usize,
-        mask: [0; 16],
-        flags: SA_SIGINFO | SA_ONSTACK | SA_RESTART,
-        restorer: 0,
-    };
-    // SAFETY: `act` is a valid `struct sigaction` whose handler is an
-    // async-signal-safe `extern "C"` function with the SA_SIGINFO signature.
-    if unsafe { sigaction(SIGWINCH, &act, core::ptr::null_mut()) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
+    install_restarting(&[SIGWINCH], on_winch)
 }
 
 /// The eventfd `SIGINT` and `SIGHUP` signal (-1: none), and which of them
 /// came since [`take_control_signals`] last looked (D654 item 3).
 static CONTROL_FD: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(-1);
 static CONTROL_PENDING: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-const SIGHUP: i32 = 1;
-const SIGINT: i32 = 2;
+const SIGHUP: i32 = libc::SIGHUP;
+const SIGINT: i32 = libc::SIGINT;
 
 extern "C" fn on_control(sig: i32, _info: *mut core::ffi::c_void, _ctx: *mut core::ffi::c_void) {
     let bit = if sig == SIGINT { 1 } else { 2 };
@@ -935,15 +916,7 @@ extern "C" fn on_control(sig: i32, _info: *mut core::ffi::c_void, _ctx: *mut cor
     if fd < 0 {
         return;
     }
-    // SAFETY: __errno_location returns this thread's errno, always valid.
-    let errno_at = unsafe { __errno_location() };
-    // SAFETY: errno is this thread's; it is put back after the write.
-    let errno = unsafe { *errno_at };
-    let one = 1u64.to_ne_bytes();
-    // SAFETY: write(2) is async-signal-safe; `one` is live.
-    unsafe { write(fd, one.as_ptr().cast(), one.len()) };
-    // SAFETY: as above.
-    unsafe { *errno_at = errno };
+    signal_eventfd(fd);
 }
 
 /// The control signals a process attached to a console caught (D654 item
@@ -971,22 +944,7 @@ pub fn watch_control(fd: std::os::fd::BorrowedFd<'_>) -> io::Result<()> {
     // A replaced eventfd stays open: a handler running now may still write
     // to it (only tests replace it).
     CONTROL_FD.store(raw, core::sync::atomic::Ordering::Release);
-    let handler: extern "C" fn(i32, *mut core::ffi::c_void, *mut core::ffi::c_void) = on_control;
-    let act = SigAction {
-        handler: handler as usize,
-        mask: [0; 16],
-        flags: SA_SIGINFO | SA_ONSTACK | SA_RESTART,
-        restorer: 0,
-    };
-    for sig in [SIGINT, SIGHUP] {
-        // SAFETY: `act` is a valid `struct sigaction` whose handler is an
-        // async-signal-safe `extern "C"` function with the SA_SIGINFO
-        // signature.
-        if unsafe { sigaction(sig, &act, core::ptr::null_mut()) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
-    }
-    Ok(())
+    install_restarting(&[SIGINT, SIGHUP], on_control)
 }
 
 /// Which control signals came since the last look (and forget them).

@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-711 entries: 700 active, 11 superseded.
+712 entries: 701 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -251,7 +251,7 @@ is in `claude.md`, section "Decisions".
 | D224 | M9 ownership ledger, bounded scope and tier additions | active | — | D437, D445 | — | [D224-m9-ownership-ledger-bounded-scope-and-tier-additions.md](D224-m9-ownership-ledger-bounded-scope-and-tier-additions.md) |
 | D225 | Pinned native dependencies and the SDL build path (M9 Task 02) | active | M9 | D497, D550 | — | [D225-pinned-native-dependencies-and-the-sdl-build-path-m9-task-02.md](D225-pinned-native-dependencies-and-the-sdl-build-path-m9-task-02.md) |
 | D226 | Host capability probes and the doctor report (M9 Task 02) | active | M9 | — | — | [D226-host-capability-probes-and-the-doctor-report-m9-task-02.md](D226-host-capability-probes-and-the-doctor-report-m9-task-02.md) |
-| D227 | Library bindings: use the maintained crates where they exist (M9 Task 02) | active | M9 | — | — | [D227-library-bindings-use-the-maintained-crates-where-they-exist-m9-task-02.md](D227-library-bindings-use-the-maintained-crates-where-they-exist-m9-task-02.md) |
+| D227 | Library bindings: use the maintained crates where they exist (M9 Task 02) | active | M9 | D724 | — | [D227-library-bindings-use-the-maintained-crates-where-they-exist-m9-task-02.md](D227-library-bindings-use-the-maintained-crates-where-they-exist-m9-task-02.md) |
 | D228 | SDL3 is always built and linked, not a cargo feature (M9 Task 02) | active | M9 | — | — | [D228-sdl3-is-always-built-and-linked-not-a-cargo-feature-m9-task-02.md](D228-sdl3-is-always-built-and-linked-not-a-cargo-feature-m9-task-02.md) |
 | D229 | Task 02 probe coverage and the R11 disposition (M9 Task 02) | active | M9 | D550 | — | [D229-task-02-probe-coverage-and-the-r11-disposition-m9-task-02.md](D229-task-02-probe-coverage-and-the-r11-disposition-m9-task-02.md) |
 | D230 | Explicit Win64 callback frames and untagged RAX (M9 Task 03) | active | M9 | — | — | [D230-explicit-win64-callback-frames-and-untagged-rax-m9-task-03.md](D230-explicit-win64-callback-frames-and-untagged-rax-m9-task-03.md) |
@@ -736,5 +736,6 @@ is in `claude.md`, section "Decisions".
 | D721 | byte-offset denies: its final homes, and a line marker for codec lines (amends D716) | active | M9 | — | — | [D721-byte-offset-denies-its-final-homes-and-a-line-marker-for-codec-lines-amends-d716.md](D721-byte-offset-denies-its-final-homes-and-a-line-marker-for-codec-lines-amends-d716.md) |
 | D722 | Waitable timers fire on the io_uring reactor with IORING_OP_TIMEOUT; the timer thread and timerfd go (amends D218, D253, D254, D257) | active | M9 | D723 | — | [D722-waitable-timers-fire-on-the-io-uring-reactor-with-ioring-op-timeout-the-timer-thread-and-timerfd-go.md](D722-waitable-timers-fire-on-the-io-uring-reactor-with-ioring-op-timeout-the-timer-thread-and-timerfd-go.md) |
 | D723 | The reactor's timer path costs less: one io_uring_enter per pass, timers first, no wake for a later deadline, a wake with no read (amends D257, D722) | active | M9 | — | — | [D723-the-reactors-timer-path-costs-less-one-io-uring-enter-per-pass-timers-first-no-wake-for-a-later-deadline-a-wake-with-no-read.md](D723-the-reactors-timer-path-costs-less-one-io-uring-enter-per-pass-timers-first-no-wake-for-a-later-deadline-a-wake-with-no-read.md) |
+| D724 | sys reaches the kernel through rustix; libc only where rustix has no wrapper (amends D227) | active | M9 | — | — | [D724-sys-reaches-the-kernel-through-rustix-libc-only-where-rustix-has-no-wrapper-amends-d227.md](D724-sys-reaches-the-kernel-through-rustix-libc-only-where-rustix-has-no-wrapper-amends-d227.md) |
 
 <!-- index:end -->

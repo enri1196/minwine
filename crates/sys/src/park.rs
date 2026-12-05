@@ -15,17 +15,16 @@
 //!
 //! The handler only reads thread-locals and stores atomics: it is
 //! async-signal-safe.
+//!
+//! `getpid` and `pause` come from `rustix`. Installing a handler
+//! (`sigaction`) is glibc's to do, and `rustix` 1.1.6 has no `tgkill`, so
+//! those two go through `libc` (D724).
 
 use std::cell::Cell;
 use std::io;
 use std::marker::PhantomData;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-
-const SA_SIGINFO: i32 = 0x4;
-const SA_ONSTACK: i32 = 0x0800_0000;
-const SA_RESTART: i32 = 0x1000_0000;
-const SYS_TGKILL: i64 = 234;
 
 /// The thread runs (guest code or the runtime).
 pub const RUNNING: u32 = 0;
@@ -34,23 +33,6 @@ pub const RUNNING: u32 = 0;
 pub const IN_BROKER: u32 = 1;
 /// The thread is parked for good.
 pub const PARKED: u32 = 2;
-
-/// glibc's `struct sigaction` on x86-64.
-#[repr(C)]
-struct SigAction {
-    handler: usize,
-    mask: [u64; 16],
-    flags: i32,
-    restorer: usize,
-}
-
-unsafe extern "C" {
-    fn sigaction(sig: i32, act: *const SigAction, old: *mut SigAction) -> i32;
-    fn pause() -> i32;
-    fn getpid() -> i32;
-    fn syscall(nr: i64, ...) -> i64;
-    fn __libc_current_sigrtmin() -> i32;
-}
 
 /// One thread's park state, shared with the thread that parks it.
 #[derive(Debug, Default)]
@@ -130,8 +112,7 @@ impl Drop for ParkGuard {
 
 /// The reserved real-time signal (glibc's `SIGRTMIN`).
 pub fn park_signal() -> i32 {
-    // SAFETY: a plain glibc query without arguments or side effects.
-    unsafe { __libc_current_sigrtmin() }
+    libc::SIGRTMIN()
 }
 
 /// Park the current thread for good.
@@ -143,8 +124,7 @@ pub fn park_now() -> ! {
         unsafe { &*p }.state.store(PARKED, Ordering::Release);
     }
     loop {
-        // SAFETY: pause(2) only sleeps until a signal arrives.
-        unsafe { pause() };
+        rustix::event::pause();
     }
 }
 
@@ -168,24 +148,22 @@ extern "C" fn on_park(_sig: i32, _info: *mut core::ffi::c_void, _ctx: *mut core:
 /// needs an alternate signal stack (`crate::signals::install_fault_handlers`).
 pub fn install_handler() -> io::Result<()> {
     let handler: extern "C" fn(i32, *mut core::ffi::c_void, *mut core::ffi::c_void) = on_park;
-    let act = SigAction {
-        handler: handler as usize,
-        mask: [0; 16],
-        flags: SA_SIGINFO | SA_ONSTACK | SA_RESTART,
-        restorer: 0,
-    };
+    // SAFETY: all-zero bytes are a valid `struct sigaction`: no handler, an
+    // empty mask, no flags, no restorer.
+    let mut act: libc::sigaction = unsafe { std::mem::zeroed() };
+    act.sa_sigaction = handler as libc::sighandler_t;
+    act.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK | libc::SA_RESTART;
     // SAFETY: `act` is a valid `struct sigaction` whose handler is an
     // async-signal-safe `extern "C"` function with the SA_SIGINFO signature.
-    let r = unsafe { sigaction(park_signal(), &act, core::ptr::null_mut()) };
+    let r = unsafe { libc::sigaction(park_signal(), &act, core::ptr::null_mut()) };
     if r != 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
 }
 
 /// Send the park signal to host thread `tid` of this process.
 pub fn signal_thread(tid: u32) -> io::Result<()> {
-    // SAFETY: getpid takes no arguments and cannot fail.
-    let pid = unsafe { getpid() };
+    let pid = rustix::process::getpid().as_raw_nonzero().get();
     // SAFETY: tgkill only sends a signal to a thread of this process.
-    let r = unsafe { syscall(SYS_TGKILL, pid as i64, tid as i64, park_signal() as i64) };
+    let r = unsafe { libc::syscall(libc::SYS_tgkill, pid, tid as libc::pid_t, park_signal()) };
     if r != 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
 }
 

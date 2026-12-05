@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-07
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D724
 - **Superseded by:** —
 
 Recorded 2026-11-07 on the user's direction ("use sdl3-sys, and similar bindings

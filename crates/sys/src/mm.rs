@@ -26,52 +26,21 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::io;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{OnceLock, RwLock, RwLockReadGuard};
 
+use rustix::fs::MemfdFlags;
+use rustix::io::Errno;
+use rustix::mm::{Advice, MapFlags, MprotectFlags, ProtFlags};
+
 const PAGE: u64 = 0x1000;
 
-const PROT_NONE: i32 = 0;
-const PROT_READ: i32 = 1;
-const PROT_WRITE: i32 = 2;
-const PROT_EXEC: i32 = 4;
-const MAP_SHARED: i32 = 0x01;
-const MAP_PRIVATE: i32 = 0x02;
-const MAP_FIXED: i32 = 0x10;
-const MAP_ANONYMOUS: i32 = 0x20;
-const MAP_STACK: i32 = 0x2_0000;
-const MAP_FIXED_NOREPLACE: i32 = 0x10_0000;
-const MADV_DONTNEED: i32 = 4;
-const MAP_FAILED: usize = usize::MAX;
-
-const EINVAL: i32 = 22;
-const EPERM: i32 = 1;
+const EINVAL: i32 = Errno::INVAL.raw_os_error();
+const EPERM: i32 = Errno::PERM.raw_os_error();
 /// The `errno` of a `MAP_FIXED_NOREPLACE` request that overlaps an existing
 /// mapping.
-pub const EEXIST: i32 = 17;
-
-unsafe extern "C" {
-    fn mmap(
-        addr: *mut core::ffi::c_void,
-        len: usize,
-        prot: i32,
-        flags: i32,
-        fd: i32,
-        off: i64,
-    ) -> *mut core::ffi::c_void;
-    fn munmap(addr: *mut core::ffi::c_void, len: usize) -> i32;
-    fn mprotect(addr: *mut core::ffi::c_void, len: usize, prot: i32) -> i32;
-    fn madvise(addr: *mut core::ffi::c_void, len: usize, advice: i32) -> i32;
-    fn memfd_create(name: *const core::ffi::c_char, flags: u32) -> i32;
-    fn ftruncate(fd: i32, len: i64) -> i32;
-    fn sync_file_range(fd: i32, offset: i64, nbytes: i64, flags: u32) -> i32;
-}
-
-const MFD_CLOEXEC: u32 = 1;
-const SYNC_FILE_RANGE_WAIT_BEFORE: u32 = 1;
-const SYNC_FILE_RANGE_WRITE: u32 = 2;
-const SYNC_FILE_RANGE_WAIT_AFTER: u32 = 4;
+pub const EEXIST: i32 = Errno::EXIST.raw_os_error();
 
 /// Host page protection. Writable and executable at once is allowed (D98).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,10 +58,22 @@ impl Prot {
     pub const X: Prot = Prot { read: false, write: false, exec: true };
     pub const RWX: Prot = Prot { read: true, write: true, exec: true };
 
-    fn bits(self) -> i32 {
-        (if self.read { PROT_READ } else { 0 })
-            | (if self.write { PROT_WRITE } else { 0 })
-            | (if self.exec { PROT_EXEC } else { 0 })
+    /// The protection as `mmap` takes it.
+    fn map_flags(self) -> ProtFlags {
+        let mut f = ProtFlags::empty();
+        f.set(ProtFlags::READ, self.read);
+        f.set(ProtFlags::WRITE, self.write);
+        f.set(ProtFlags::EXEC, self.exec);
+        f
+    }
+
+    /// The protection as `mprotect` takes it.
+    fn protect_flags(self) -> MprotectFlags {
+        let mut f = MprotectFlags::empty();
+        f.set(MprotectFlags::READ, self.read);
+        f.set(MprotectFlags::WRITE, self.write);
+        f.set(MprotectFlags::EXEC, self.exec);
+        f
     }
 }
 
@@ -278,21 +259,18 @@ fn check_guest(addr: u64, len: u64) -> io::Result<()> {
 /// Fails with `EEXIST` if anything is mapped there already.
 pub fn map_fixed_noreplace(addr: u64, len: u64, prot: Prot) -> io::Result<()> {
     check_guest(addr, len)?;
-    let bits = prot.bits();
+    let prot = prot.map_flags();
     let mut regions = owned_write()?;
-    let flags = MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE;
+    let flags = MapFlags::PRIVATE | MapFlags::FIXED_NOREPLACE;
     // SAFETY: MAP_FIXED_NOREPLACE never replaces an existing mapping, and the
     // range is inside the claimed guest range, where no Rust object lives.
-    let p = unsafe { mmap(addr as *mut _, len as usize, bits, flags, -1, 0) };
-    if p as usize == MAP_FAILED {
-        return Err(io::Error::last_os_error());
-    }
+    let p = unsafe { rustix::mm::mmap_anonymous(addr as *mut _, len as usize, prot, flags) }?;
     if p as u64 != addr {
         // A kernel that ignores the flag treats `addr` as a hint. Undo the
         // mapping we did not ask for.
         // SAFETY: `p` is the mapping just created by this call; nothing else
         // refers to it.
-        unsafe { munmap(p, len as usize) };
+        let _ = unsafe { rustix::mm::munmap(p, len as usize) };
         return Err(err(EEXIST));
     }
     regions.insert(addr, addr + len);
@@ -302,16 +280,14 @@ pub fn map_fixed_noreplace(addr: u64, len: u64, prot: Prot) -> io::Result<()> {
 /// Change the protection of guest pages.
 pub fn protect(addr: u64, len: u64, prot: Prot) -> io::Result<()> {
     check_guest(addr, len)?;
-    let bits = prot.bits();
     let _owned = owned(addr, len)?;
-    protect_owned(addr, len, bits)
+    protect_owned(addr, len, prot.protect_flags())
 }
 
-fn protect_owned(addr: u64, len: u64, bits: i32) -> io::Result<()> {
+fn protect_owned(addr: u64, len: u64, flags: MprotectFlags) -> io::Result<()> {
     // SAFETY: the caller holds an ownership lease over these mapped guest
     // bytes. Unmap/host reuse cannot invalidate it; no Rust object lives here.
-    let r = unsafe { mprotect(addr as *mut _, len as usize, bits) };
-    if r != 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+    Ok(unsafe { rustix::mm::mprotect(addr as *mut _, len as usize, flags) }?)
 }
 
 /// Decommit guest pages: make them inaccessible and drop their contents, so
@@ -319,11 +295,10 @@ fn protect_owned(addr: u64, len: u64, bits: i32) -> io::Result<()> {
 pub fn decommit(addr: u64, len: u64) -> io::Result<()> {
     check_guest(addr, len)?;
     let _owned = owned(addr, len)?;
-    protect_owned(addr, len, PROT_NONE)?;
+    protect_owned(addr, len, MprotectFlags::empty())?;
     // SAFETY: the ownership lease prevents unmap/host reuse until this returns;
     // dropping these guest pages' anonymous contents cannot affect Rust objects.
-    let r = unsafe { madvise(addr as *mut _, len as usize, MADV_DONTNEED) };
-    if r != 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+    Ok(unsafe { rustix::mm::madvise(addr as *mut _, len as usize, Advice::LinuxDontNeed) }?)
 }
 
 /// Unmap guest pages.
@@ -335,15 +310,11 @@ pub fn unmap(addr: u64, len: u64) -> io::Result<()> {
     }
     // SAFETY: these mappings are registered as guest-owned, and the write
     // lease excludes copies while they are unmapped and ownership removed.
-    let r = unsafe { munmap(addr as *mut _, len as usize) };
+    let r = unsafe { rustix::mm::munmap(addr as *mut _, len as usize) };
     // Fail conservatively too: never leave ownership of an uncertain mapping
     // available to safe copies. Other threads cannot copy until we unlock.
-    let error = (r != 0).then(io::Error::last_os_error);
     forget(&mut regions, addr, addr + len);
-    match error {
-        Some(e) => Err(e),
-        None => Ok(()),
-    }
+    Ok(r?)
 }
 
 /// One page of shared memory (a memfd): read-write at a host address,
@@ -360,25 +331,12 @@ impl SharedPage {
 
     /// A zero-filled page.
     pub fn new() -> io::Result<SharedPage> {
-        // SAFETY: the name is a NUL-terminated string literal; memfd_create
-        // returns a new descriptor or -1.
-        let fd = unsafe { memfd_create(c"minwine-shared".as_ptr(), MFD_CLOEXEC) };
-        if fd < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        // SAFETY: `fd` was just returned by the kernel and nothing else owns it.
-        let fd = unsafe { OwnedFd::from_raw_fd(fd) };
-        // SAFETY: plain syscall on our own descriptor.
-        if unsafe { ftruncate(fd.as_raw_fd(), PAGE as i64) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let flags = MAP_SHARED;
+        let fd = rustix::fs::memfd_create(c"minwine-shared", MemfdFlags::CLOEXEC)?;
+        rustix::fs::ftruncate(&fd, PAGE)?;
+        let rw = ProtFlags::READ | ProtFlags::WRITE;
         // SAFETY: a NULL address lets the kernel choose a free range, so no
         // existing mapping is affected; the fd is a page-sized memfd.
-        let p = unsafe { mmap(core::ptr::null_mut(), PAGE as usize, PROT_READ | PROT_WRITE, flags, fd.as_raw_fd(), 0) };
-        if p as usize == MAP_FAILED {
-            return Err(io::Error::last_os_error());
-        }
+        let p = unsafe { rustix::mm::mmap(core::ptr::null_mut(), PAGE as usize, rw, MapFlags::SHARED, &fd, 0) }?;
         let page = SharedPage { fd, host: p as u64 };
         if let Some((start, end)) = guest_range()
             && page.host < end
@@ -449,15 +407,14 @@ impl SharedPage {
         if !covers(&regions, addr, addr + PAGE) {
             return Err(err(EINVAL));
         }
-        let flags = MAP_SHARED | MAP_FIXED;
+        let flags = MapFlags::SHARED | MapFlags::FIXED;
         // SAFETY: the page lies inside the claimed guest range, where no
         // Rust object lives, and the caller reserved it; replacing it with
         // a read-only view of the memfd affects only guest memory.
-        let p = unsafe { mmap(addr as *mut _, PAGE as usize, PROT_READ, flags, self.fd.as_raw_fd(), 0) };
-        if p as usize == MAP_FAILED {
-            let error = io::Error::last_os_error();
+        let p = unsafe { rustix::mm::mmap(addr as *mut _, PAGE as usize, ProtFlags::READ, flags, &self.fd, 0) };
+        if let Err(e) = p {
             forget(&mut regions, addr, addr + PAGE);
-            return Err(error);
+            return Err(e.into());
         }
         Ok(())
     }
@@ -467,7 +424,7 @@ impl Drop for SharedPage {
     fn drop(&mut self) {
         // SAFETY: the host mapping was created by `SharedPage::new` and is
         // owned by this value; only atomics through `self` touched it.
-        unsafe { munmap(self.host as *mut _, PAGE as usize) };
+        let _ = unsafe { rustix::mm::munmap(self.host as *mut _, PAGE as usize) };
     }
 }
 
@@ -491,25 +448,12 @@ impl SharedRegion {
         if len == 0 || !len.is_multiple_of(PAGE) || len > isize::MAX as u64 {
             return Err(err(EINVAL));
         }
-        // SAFETY: the name is a NUL-terminated string literal; memfd_create
-        // returns a new descriptor or -1.
-        let fd = unsafe { memfd_create(c"minwine-fastsync".as_ptr(), MFD_CLOEXEC) };
-        if fd < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        // SAFETY: `fd` was just returned by the kernel and nothing else owns it.
-        let fd = unsafe { OwnedFd::from_raw_fd(fd) };
-        // SAFETY: plain syscall on our own descriptor.
-        if unsafe { ftruncate(fd.as_raw_fd(), len as i64) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
+        let fd = rustix::fs::memfd_create(c"minwine-fastsync", MemfdFlags::CLOEXEC)?;
+        rustix::fs::ftruncate(&fd, len)?;
+        let rw = ProtFlags::READ | ProtFlags::WRITE;
         // SAFETY: a NULL address lets the kernel choose a free range, so no
         // existing mapping is affected; the fd is a `len`-byte memfd.
-        let p =
-            unsafe { mmap(core::ptr::null_mut(), len as usize, PROT_READ | PROT_WRITE, MAP_SHARED, fd.as_raw_fd(), 0) };
-        if p as usize == MAP_FAILED {
-            return Err(io::Error::last_os_error());
-        }
+        let p = unsafe { rustix::mm::mmap(core::ptr::null_mut(), len as usize, rw, MapFlags::SHARED, &fd, 0) }?;
         let region = SharedRegion { fd, host: p as u64, len };
         if let Some((start, end)) = guest_range()
             && region.host < end
@@ -561,16 +505,14 @@ impl SharedRegion {
         if !covers(&regions, addr, addr + self.len) {
             return Err(err(EINVAL));
         }
-        let flags = MAP_SHARED | MAP_FIXED;
+        let (rw, flags) = (ProtFlags::READ | ProtFlags::WRITE, MapFlags::SHARED | MapFlags::FIXED);
         // SAFETY: the range lies inside the claimed guest range, where no
         // Rust object lives, and the caller reserved it; replacing it with
         // a view of the memfd affects only guest memory.
-        let p =
-            unsafe { mmap(addr as *mut _, self.len as usize, PROT_READ | PROT_WRITE, flags, self.fd.as_raw_fd(), 0) };
-        if p as usize == MAP_FAILED {
-            let error = io::Error::last_os_error();
+        let p = unsafe { rustix::mm::mmap(addr as *mut _, self.len as usize, rw, flags, &self.fd, 0) };
+        if let Err(e) = p {
             forget(&mut regions, addr, addr + self.len);
-            return Err(error);
+            return Err(e.into());
         }
         Ok(())
     }
@@ -581,7 +523,7 @@ impl Drop for SharedRegion {
         // SAFETY: the host mapping was created by `SharedRegion::new` and is
         // owned by this value; the references `u64_at`/`u32_at` handed out
         // borrow `self`, so none outlives it.
-        unsafe { munmap(self.host as *mut _, self.len as usize) };
+        let _ = unsafe { rustix::mm::munmap(self.host as *mut _, self.len as usize) };
     }
 }
 
@@ -619,19 +561,11 @@ impl Backing {
 
     /// A zero-filled memfd of `size` bytes (a pagefile section).
     pub fn anonymous(size: u64) -> io::Result<Backing> {
-        let len = i64::try_from(size).map_err(|_| err(EINVAL))?;
-        // SAFETY: the name is a NUL-terminated string literal; memfd_create
-        // returns a new descriptor or -1.
-        let fd = unsafe { memfd_create(c"minwine-section".as_ptr(), MFD_CLOEXEC) };
-        if fd < 0 {
-            return Err(io::Error::last_os_error());
+        if i64::try_from(size).is_err() {
+            return Err(err(EINVAL));
         }
-        // SAFETY: `fd` was just returned by the kernel and nothing else owns it.
-        let fd = unsafe { OwnedFd::from_raw_fd(fd) };
-        // SAFETY: plain syscall on our own descriptor.
-        if unsafe { ftruncate(fd.as_raw_fd(), len) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
+        let fd = rustix::fs::memfd_create(c"minwine-section", MemfdFlags::CLOEXEC)?;
+        rustix::fs::ftruncate(&fd, size)?;
         Ok(Backing { file: std::fs::File::from(fd), anonymous: true, keep: None })
     }
 
@@ -676,21 +610,20 @@ impl Backing {
     /// Fails with `EEXIST` if anything is mapped there.
     pub fn map_into_guest(&self, addr: u64, len: u64, prot: Prot, offset: u64, shared: bool) -> io::Result<()> {
         check_guest(addr, len)?;
-        let off = i64::try_from(offset).ok().filter(|_| offset.is_multiple_of(PAGE)).ok_or(err(EINVAL))?;
-        let bits = prot.bits();
+        if i64::try_from(offset).is_err() || !offset.is_multiple_of(PAGE) {
+            return Err(err(EINVAL));
+        }
+        let prot = prot.map_flags();
         let mut regions = owned_write()?;
-        let flags = (if shared { MAP_SHARED } else { MAP_PRIVATE }) | MAP_FIXED_NOREPLACE;
+        let flags = (if shared { MapFlags::SHARED } else { MapFlags::PRIVATE }) | MapFlags::FIXED_NOREPLACE;
         // SAFETY: MAP_FIXED_NOREPLACE never replaces an existing mapping, and
         // the range is inside the claimed guest range, where no Rust object
         // lives; the descriptor is our own.
-        let p = unsafe { mmap(addr as *mut _, len as usize, bits, flags, self.file.as_raw_fd(), off) };
-        if p as usize == MAP_FAILED {
-            return Err(io::Error::last_os_error());
-        }
+        let p = unsafe { rustix::mm::mmap(addr as *mut _, len as usize, prot, flags, &self.file, offset) }?;
         if p as u64 != addr {
             // SAFETY: `p` is the mapping just created by this call; nothing
             // else refers to it.
-            unsafe { munmap(p, len as usize) };
+            let _ = unsafe { rustix::mm::munmap(p, len as usize) };
             return Err(err(EEXIST));
         }
         regions.insert(addr, addr + len);
@@ -706,9 +639,11 @@ impl Backing {
         }
         let off = i64::try_from(offset).map_err(|_| err(EINVAL))?;
         let n = i64::try_from(len).map_err(|_| err(EINVAL))?;
-        let flags = SYNC_FILE_RANGE_WAIT_BEFORE | SYNC_FILE_RANGE_WRITE | SYNC_FILE_RANGE_WAIT_AFTER;
+        let flags = libc::SYNC_FILE_RANGE_WAIT_BEFORE | libc::SYNC_FILE_RANGE_WRITE | libc::SYNC_FILE_RANGE_WAIT_AFTER;
+        // `rustix` 1.1.6 has no `sync_file_range`, so this one stays on `libc`
+        // (D724).
         // SAFETY: plain syscall on our own descriptor; it touches no memory.
-        let r = unsafe { sync_file_range(self.file.as_raw_fd(), off, n, flags) };
+        let r = unsafe { libc::sync_file_range(self.file.as_raw_fd(), off, n, flags) };
         if r != 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
     }
 
@@ -736,13 +671,10 @@ impl HostStack {
     pub fn new(size: u64) -> io::Result<HostStack> {
         let usable = size.checked_next_multiple_of(PAGE).filter(|&s| s > 0).ok_or(err(EINVAL))?;
         let len = usable.checked_add(PAGE).ok_or(err(EINVAL))?;
-        let flags = MAP_PRIVATE | MAP_ANONYMOUS | MAP_STACK;
+        let (rw, flags) = (ProtFlags::READ | ProtFlags::WRITE, MapFlags::PRIVATE | MapFlags::STACK);
         // SAFETY: a NULL address lets the kernel choose a free range, so no
         // existing mapping is affected.
-        let p = unsafe { mmap(core::ptr::null_mut(), len as usize, PROT_READ | PROT_WRITE, flags, -1, 0) };
-        if p as usize == MAP_FAILED {
-            return Err(io::Error::last_os_error());
-        }
+        let p = unsafe { rustix::mm::mmap_anonymous(core::ptr::null_mut(), len as usize, rw, flags) }?;
         // Owned from here on, so every error path below unmaps it.
         let stack = HostStack { base: p as u64, len };
         if let Some((start, end)) = guest_range()
@@ -753,10 +685,7 @@ impl HostStack {
         }
         // SAFETY: the guard page is the first page of the mapping created
         // above, which nothing else refers to.
-        let r = unsafe { mprotect(p, PAGE as usize, PROT_NONE) };
-        if r != 0 {
-            return Err(io::Error::last_os_error());
-        }
+        unsafe { rustix::mm::mprotect(p, PAGE as usize, MprotectFlags::empty()) }?;
         Ok(stack)
     }
 
@@ -775,7 +704,7 @@ impl Drop for HostStack {
     fn drop(&mut self) {
         // SAFETY: the mapping was created by `HostStack::new` and is owned by
         // this value; only addresses of it were ever handed out.
-        unsafe { munmap(self.base as *mut _, self.len as usize) };
+        let _ = unsafe { rustix::mm::munmap(self.base as *mut _, self.len as usize) };
     }
 }
 

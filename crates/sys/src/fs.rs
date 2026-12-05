@@ -1,60 +1,51 @@
 //! Ordinary descriptor-relative host filesystem operations (D97).
 //! Host symlinks follow normal Linux semantics.
 
-use core::mem::offset_of;
 use std::ffi::CString;
 use std::io;
-use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd};
 
-const SYS_GETDENTS64: i64 = 217;
-const SYS_MKDIRAT: i64 = 258;
-const SYS_UNLINKAT: i64 = 263;
-const SYS_RENAMEAT2: i64 = 316;
-const SYS_OPENAT: i64 = 257;
+use rustix::fs::{AtFlags, Mode, OFlags, RenameFlags};
+use rustix::io::Errno;
 
-const AT_REMOVEDIR: i32 = 0x200;
-const RENAME_NOREPLACE: u32 = 1;
+const EINVAL: i32 = Errno::INVAL.raw_os_error();
+const E2BIG: i32 = Errno::TOOBIG.raw_os_error();
 
-const EINVAL: i32 = 22;
-const E2BIG: i32 = 7;
-
-/// `open(2)` flags (x86-64 values).
+/// `open(2)` flags, as `rustix` names them; [`open_at`] takes their union.
 pub mod flags {
-    pub const O_RDONLY: i32 = 0;
-    pub const O_WRONLY: i32 = 0o1;
-    pub const O_RDWR: i32 = 0o2;
-    pub const O_CREAT: i32 = 0o100;
-    pub const O_EXCL: i32 = 0o200;
-    pub const O_NOCTTY: i32 = 0o400;
-    pub const O_TRUNC: i32 = 0o1000;
-    pub const O_NONBLOCK: i32 = 0o4000;
-    pub const O_DIRECTORY: i32 = 0o200000;
-    pub const O_CLOEXEC: i32 = 0o2000000;
+    use rustix::fs::OFlags;
+
+    pub const O_RDONLY: i32 = OFlags::RDONLY.bits() as i32;
+    pub const O_WRONLY: i32 = OFlags::WRONLY.bits() as i32;
+    pub const O_RDWR: i32 = OFlags::RDWR.bits() as i32;
+    pub const O_CREAT: i32 = OFlags::CREATE.bits() as i32;
+    pub const O_EXCL: i32 = OFlags::EXCL.bits() as i32;
+    pub const O_NOCTTY: i32 = OFlags::NOCTTY.bits() as i32;
+    pub const O_TRUNC: i32 = OFlags::TRUNC.bits() as i32;
+    pub const O_NONBLOCK: i32 = OFlags::NONBLOCK.bits() as i32;
+    pub const O_DIRECTORY: i32 = OFlags::DIRECTORY.bits() as i32;
+    pub const O_CLOEXEC: i32 = OFlags::CLOEXEC.bits() as i32;
     /// A descriptor for metadata only: nothing is opened for I/O, so no
     /// device or FIFO side effect is possible.
-    pub const O_PATH: i32 = 0o10000000;
+    pub const O_PATH: i32 = OFlags::PATH.bits() as i32;
 }
 
 /// Too many symbolic links.
-pub const ELOOP: i32 = 40;
+pub const ELOOP: i32 = Errno::LOOP.raw_os_error();
 /// The `errno` of a missing path component.
-pub const ENOENT: i32 = 2;
-pub const ENOTDIR: i32 = 20;
-pub const EISDIR: i32 = 21;
-pub const EEXIST: i32 = 17;
-pub const EACCES: i32 = 13;
-pub const ENOSPC: i32 = 28;
-pub const EXDEV: i32 = 18;
-pub const ENOTEMPTY: i32 = 39;
-pub const EBUSY: i32 = 16;
+pub const ENOENT: i32 = Errno::NOENT.raw_os_error();
+pub const ENOTDIR: i32 = Errno::NOTDIR.raw_os_error();
+pub const EISDIR: i32 = Errno::ISDIR.raw_os_error();
+pub const EEXIST: i32 = Errno::EXIST.raw_os_error();
+pub const EACCES: i32 = Errno::ACCESS.raw_os_error();
+pub const ENOSPC: i32 = Errno::NOSPC.raw_os_error();
+pub const EXDEV: i32 = Errno::XDEV.raw_os_error();
+pub const ENOTEMPTY: i32 = Errno::NOTEMPTY.raw_os_error();
+pub const EBUSY: i32 = Errno::BUSY.raw_os_error();
 
 /// Most entries [`list_dir`] returns, so a huge host directory cannot
 /// exhaust the broker's memory (plan §8, invariant 5).
 pub const MAX_DIR_ENTRIES: usize = 1 << 20;
-
-unsafe extern "C" {
-    fn syscall(nr: i64, ...) -> i64;
-}
 
 fn cstring(path: &[u8]) -> io::Result<CString> {
     CString::new(path).map_err(|_| io::Error::from_raw_os_error(EINVAL))
@@ -65,24 +56,15 @@ fn cstring(path: &[u8]) -> io::Result<CString> {
 pub fn open_at(dir: BorrowedFd<'_>, path: &[u8], flags: i32, mode: u32) -> io::Result<OwnedFd> {
     let path = cstring(path)?;
     let extra = if flags & flags::O_PATH != 0 { flags::O_CLOEXEC } else { flags::O_CLOEXEC | flags::O_NOCTTY };
-    // SAFETY: path is NUL-terminated and outlives openat. The kernel returns
-    // a new descriptor or -1; dir is a live borrowed descriptor.
-    let fd = unsafe { syscall(SYS_OPENAT, dir.as_raw_fd(), path.as_ptr(), flags | extra, mode) };
-    if fd < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: `fd` is a descriptor the kernel just returned to us; nothing
-    // else owns it.
-    Ok(unsafe { OwnedFd::from_raw_fd(fd as i32) })
+    let flags = OFlags::from_bits_retain((flags | extra) as u32);
+    Ok(rustix::fs::openat(dir, path.as_c_str(), flags, Mode::from_bits_retain(mode))?)
 }
 
 /// Create the directory `name` (one path component, no `/`) in `dir`.
 pub fn mkdir_in(dir: BorrowedFd<'_>, name: &[u8], mode: u32) -> io::Result<()> {
     let name = single_component(name)?;
-    // SAFETY: `name` is a NUL-terminated single path component; mkdirat
-    // creates it relative to `dir` and does not follow a symlink there.
-    let r = unsafe { syscall(SYS_MKDIRAT, dir.as_raw_fd(), name.as_ptr(), mode) };
-    if r < 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+    // mkdirat creates it relative to `dir` and does not follow a symlink there.
+    Ok(rustix::fs::mkdirat(dir, name.as_c_str(), Mode::from_bits_retain(mode))?)
 }
 
 /// Read at `offset` without waiting (`preadv2` with `RWF_NOWAIT`, Linux
@@ -248,11 +230,8 @@ pub fn stat_in(dir: BorrowedFd<'_>, name: &[u8]) -> io::Result<Stat> {
 /// `directory` an empty directory. `unlinkat` never follows a symlink.
 pub fn unlink_in(dir: BorrowedFd<'_>, name: &[u8], directory: bool) -> io::Result<()> {
     let name = single_component(name)?;
-    let flags = if directory { AT_REMOVEDIR } else { 0 };
-    // SAFETY: `name` is a NUL-terminated single path component, removed
-    // relative to `dir`.
-    let r = unsafe { syscall(SYS_UNLINKAT, dir.as_raw_fd(), name.as_ptr(), flags) };
-    if r < 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+    let flags = if directory { AtFlags::REMOVEDIR } else { AtFlags::empty() };
+    Ok(rustix::fs::unlinkat(dir, name.as_c_str(), flags)?)
 }
 
 /// Rename `from` in `from_dir` to `to` in `to_dir` (single components).
@@ -266,12 +245,8 @@ pub fn rename_in(
     replace: bool,
 ) -> io::Result<()> {
     let (from, to) = (single_component(from)?, single_component(to)?);
-    let flags = if replace { 0 } else { RENAME_NOREPLACE };
-    // SAFETY: both names are NUL-terminated single path components,
-    // resolved relative to their directory descriptors.
-    let r =
-        unsafe { syscall(SYS_RENAMEAT2, from_dir.as_raw_fd(), from.as_ptr(), to_dir.as_raw_fd(), to.as_ptr(), flags) };
-    if r < 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+    let flags = if replace { RenameFlags::empty() } else { RenameFlags::NOREPLACE };
+    Ok(rustix::fs::renameat_with(from_dir, from.as_c_str(), to_dir, to.as_c_str(), flags)?)
 }
 
 /// The names in the directory `dir`, without `.` and `..`. Reads through a
@@ -280,48 +255,20 @@ pub fn rename_in(
 pub fn list_dir(dir: BorrowedFd<'_>) -> io::Result<Vec<Vec<u8>>> {
     let fd = open_at(dir, b".", flags::O_RDONLY | flags::O_DIRECTORY, 0)?;
     let mut names = Vec::new();
-    let mut buf = vec![0u8; 32 * 1024];
-    loop {
-        // SAFETY: `buf` is writable for `buf.len()` bytes; getdents64 writes
-        // at most that many and returns the count, 0 at the end, or -1.
-        let n = unsafe { syscall(SYS_GETDENTS64, fd.as_raw_fd(), buf.as_mut_ptr(), buf.len()) };
-        if n < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        if n == 0 {
-            return Ok(names);
-        }
-        let mut records = &buf[..n as usize];
-        while let Some((reclen, name)) = dirent64(records)? {
-            if name != b"." && name != b".." {
-                if names.len() >= MAX_DIR_ENTRIES {
-                    return Err(io::Error::from_raw_os_error(E2BIG));
-                }
-                names.push(name.to_vec());
+    let mut buf = vec![std::mem::MaybeUninit::<u8>::uninit(); 32 * 1024];
+    // getdents64 through `buf`, refilled as the entries are consumed.
+    let mut entries = rustix::fs::RawDir::new(&fd, &mut buf);
+    while let Some(entry) = entries.next() {
+        let entry = entry?;
+        let name = entry.file_name().to_bytes();
+        if name != b"." && name != b".." {
+            if names.len() >= MAX_DIR_ENTRIES {
+                return Err(io::Error::from_raw_os_error(E2BIG));
             }
-            records = &records[reclen..];
+            names.push(name.to_vec());
         }
     }
-}
-
-/// The `struct linux_dirent64` at the start of `b`, at the `libc` crate's
-/// `dirent64` offsets: its length (`d_reclen`) and its name (from `d_name`,
-/// up to its NUL). `None` when fewer bytes than a head are left (the end
-/// of getdents64's answer); `EINVAL` for a length shorter than the head or
-/// past `b`.
-fn dirent64(b: &[u8]) -> io::Result<Option<(usize, &[u8])>> {
-    const RECLEN: usize = offset_of!(libc::dirent64, d_reclen);
-    const NAME: usize = offset_of!(libc::dirent64, d_name);
-    const _: () = assert!(RECLEN == 16 && NAME == 19);
-    let Some(&[lo, hi]) = b.get(RECLEN..RECLEN + 2).filter(|_| b.len() >= NAME) else {
-        return Ok(None);
-    };
-    let reclen = usize::from(u16::from_ne_bytes([lo, hi]));
-    if reclen < NAME || reclen > b.len() {
-        return Err(io::Error::from_raw_os_error(EINVAL));
-    }
-    let raw = &b[NAME..reclen];
-    Ok(Some((reclen, &raw[..raw.iter().position(|&c| c == 0).unwrap_or(raw.len())])))
+    Ok(names)
 }
 
 // ---------------------------------------------------------- M9 Task 17 (D302)
@@ -344,8 +291,10 @@ pub fn is_sparse(fd: BorrowedFd<'_>) -> bool {
     rustix::fs::fgetxattr(fd, SPARSE_XATTR, &mut b[..]).is_ok()
 }
 
-const SYS_GETXATTRAT: i64 = 464;
-const ENOSYS: i32 = 38;
+/// `getxattrat` (Linux 6.13, `<asm/unistd_64.h>`). Neither `rustix` 1.1.6
+/// nor `libc` 0.2.191 has a wrapper or a number for it on x86-64, so this
+/// one call stays a raw `libc::syscall` (D724).
+const SYS_GETXATTRAT: libc::c_long = 464;
 const SPARSE_XATTR_C: &std::ffi::CStr = c"user.minwine.sparse";
 
 /// Set once `getxattrat` turned out to be missing (`ENOSYS`).
@@ -359,6 +308,7 @@ fn getxattrat(dir: BorrowedFd<'_>, name: &std::ffi::CStr, attr: &std::ffi::CStr)
         return None;
     }
     // struct xattr_args { __aligned_u64 value; __u32 size; __u32 flags; }
+    // (`<linux/xattr.h>`; no crate names it either).
     #[repr(C, align(8))]
     struct XattrArgs {
         value: u64,
@@ -371,11 +321,11 @@ fn getxattrat(dir: BorrowedFd<'_>, name: &std::ffi::CStr, attr: &std::ffi::CStr)
     // writable for `size` bytes, and is passed with its own size; flags 0
     // follow a symlink as `getxattr` does.
     let r = unsafe {
-        syscall(
+        libc::syscall(
             SYS_GETXATTRAT,
             dir.as_raw_fd(),
             name.as_ptr(),
-            0,
+            0u32,
             attr.as_ptr(),
             &raw mut args,
             std::mem::size_of::<XattrArgs>(),
@@ -384,7 +334,7 @@ fn getxattrat(dir: BorrowedFd<'_>, name: &std::ffi::CStr, attr: &std::ffi::CStr)
     if r >= 0 {
         return Some(true);
     }
-    if io::Error::last_os_error().raw_os_error() == Some(ENOSYS) {
+    if Errno::from_io_error(&io::Error::last_os_error()) == Some(Errno::NOSYS) {
         NO_GETXATTRAT.store(true, Ordering::Relaxed);
         return None;
     }
@@ -656,22 +606,6 @@ mod tests {
         names.sort();
         assert_eq!(names, vec![b"dir".to_vec(), b"new".to_vec()]);
         std::fs::remove_dir_all(&d).unwrap();
-    }
-
-    /// `linux_dirent64` records: `d_reclen` at 16, the name from 19 up to
-    /// its NUL; a short tail ends the answer, a bad length is EINVAL.
-    #[test]
-    fn dirent64_records_are_bounded() {
-        let mut b = vec![0u8; 24];
-        b[16..18].copy_from_slice(&24u16.to_le_bytes());
-        b[19..21].copy_from_slice(b"ab");
-        let (len, name) = dirent64(&b).unwrap().unwrap();
-        assert_eq!((len, name), (24, &b"ab"[..]));
-        assert!(dirent64(&b[..18]).unwrap().is_none());
-        for bad in [18u16, 25] {
-            b[16..18].copy_from_slice(&bad.to_le_bytes());
-            assert_eq!(dirent64(&b).unwrap_err().raw_os_error(), Some(EINVAL), "{bad}");
-        }
     }
 
     fn pattern(n: usize) -> Vec<u8> {

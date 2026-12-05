@@ -4,13 +4,17 @@
 //! numbered >= 3. We retain a CLOEXEC duplicate until process exit and never
 //! change the caller's open-file-description flags. One 16-byte write (below
 //! PIPE_BUF) either publishes the entire record or fails without waiting.
+//!
+//! Descriptor calls go through `rustix`; ignoring `SIGPIPE` and `_exit` are
+//! glibc's, through `libc` (D724).
 
 use std::io;
-use std::os::fd::{FromRawFd, IntoRawFd};
+use std::os::fd::{BorrowedFd, IntoRawFd};
 use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 
 use nt_types::abi::Plain;
+use rustix::fs::OFlags;
 
 nt_types::abi_struct! {
     #[layout(size = 16, no_padding, plain)]
@@ -95,10 +99,12 @@ impl Terminal {
         if fd >= 0 && !self.published.swap(true, Ordering::AcqRel) {
             let mut record = [0u8; RECORD_SIZE];
             Record::new((winner >> 32) as u32, winner as u32).write_to(&mut record);
-            // SAFETY: the retained fd is a nonblocking pipe, and `record`
-            // is a live buffer. write is async-signal-safe. No retry on
-            // EINTR/EAGAIN/EPIPE, and no allocation, lock or formatting.
-            unsafe { write(fd, record.as_ptr().cast(), record.len()) };
+            // SAFETY: the retained fd is a nonblocking pipe this process keeps
+            // open until it exits; nothing ever closes it.
+            let pipe = unsafe { BorrowedFd::borrow_raw(fd) };
+            // write is async-signal-safe. No retry on EINTR/EAGAIN/EPIPE,
+            // and no allocation, lock or formatting.
+            let _ = rustix::io::write(pipe, &record);
         }
         winner
     }
@@ -107,39 +113,25 @@ impl Terminal {
 static TERMINAL: Terminal = Terminal::new();
 static DIAGNOSTIC_FD: AtomicI32 = AtomicI32::new(-1);
 
-const F_GETFL: i32 = 3;
-const F_DUPFD_CLOEXEC: i32 = 1030;
-const O_NONBLOCK: i32 = 0x800;
-const O_ACCMODE: i32 = 3;
-
-unsafe extern "C" {
-    fn fcntl(fd: i32, cmd: i32, ...) -> i32;
-    fn write(fd: i32, bytes: *const core::ffi::c_void, len: usize) -> isize;
-    fn _exit(status: i32) -> !;
-    fn signal(sig: i32, handler: usize) -> usize;
-}
+/// `O_NONBLOCK`, for `OpenOptionsExt::custom_flags`.
+const O_NONBLOCK: i32 = OFlags::NONBLOCK.bits() as i32;
 
 fn duplicate_pipe(fd: i32) -> io::Result<std::fs::File> {
     if fd < 3 {
         return Err(io::Error::other("--status-fd must be >= 3"));
     }
-    // SAFETY: fcntl only inspects the supplied descriptor; an invalid fd
-    // returns EBADF. F_GETFL has no variadic argument.
-    let flags = unsafe { fcntl(fd, F_GETFL) };
-    if flags < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    if flags & O_ACCMODE == 0 || flags & O_NONBLOCK == 0 {
+    // SAFETY: `fd` is the status descriptor the parent hands down
+    // (`--status-fd`), open for the whole run; it is borrowed only for the
+    // two fcntl calls below, which neither close it nor change its flags. A
+    // number that is not open (a caller error) fails with EBADF.
+    let borrowed = unsafe { BorrowedFd::borrow_raw(fd) };
+    let flags = rustix::fs::fcntl_getfl(borrowed)?;
+    if (flags & OFlags::RWMODE).is_empty() || !flags.contains(OFlags::NONBLOCK) {
         return Err(io::Error::other("--status-fd requires a writable nonblocking pipe"));
     }
-    // SAFETY: duplication creates a fresh owned descriptor >= 3. It does
-    // not change the source descriptor or its shared status flags.
-    let dup = unsafe { fcntl(fd, F_DUPFD_CLOEXEC, 3) };
-    if dup < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: `dup` is newly allocated above and has no other Rust owner.
-    let pipe = unsafe { std::fs::File::from_raw_fd(dup) };
+    // Duplication creates a fresh owned descriptor >= 3. It does not change
+    // the source descriptor or its shared status flags.
+    let pipe = std::fs::File::from(rustix::io::fcntl_dupfd_cloexec(borrowed, 3)?);
     if !pipe.metadata()?.file_type().is_fifo() {
         return Err(io::Error::other("--status-fd requires a pipe/FIFO"));
     }
@@ -152,8 +144,8 @@ pub fn initialize(fd: Option<i32>) -> io::Result<()> {
     let pipe = fd.map(duplicate_pipe).transpose()?;
     // Rust normally ignores SIGPIPE already. Make this explicit before a
     // status write so EPIPE cannot turn a reported status into signal death.
-    // SAFETY: SIGPIPE=13 and SIG_IGN=1 are Linux constants; no pointer is used.
-    if unsafe { signal(13, 1) } == usize::MAX {
+    // SAFETY: SIG_IGN installs no handler; no pointer is used.
+    if unsafe { libc::signal(libc::SIGPIPE, libc::SIG_IGN) } == libc::SIG_ERR {
         return Err(io::Error::last_os_error());
     }
     if TERMINAL.active.load(Ordering::Acquire) {
@@ -176,7 +168,7 @@ pub fn initialize(fd: Option<i32>) -> io::Result<()> {
         diagnostic(b"minwine: internal error: host panic; terminating with STATUS_INTERNAL_ERROR\n");
         // SAFETY: a host panic is fatal in this one-run CLI. _exit ends
         // every host thread without unwinding across guest frames/locks.
-        unsafe { _exit(code as i32) }
+        unsafe { libc::_exit(code as i32) }
     }));
     Ok(())
 }
@@ -217,9 +209,12 @@ pub fn diagnostic(bytes: &[u8]) -> bool {
     }
     let fd = DIAGNOSTIC_FD.load(Ordering::Relaxed);
     if fd >= 0 {
-        // SAFETY: the process retains this fd, `bytes` is live, and write
-        // is async-signal-safe. Short/failed diagnostic writes are ignored.
-        unsafe { write(fd, bytes.as_ptr().cast(), bytes.len()) };
+        // SAFETY: the process retains this fd until it exits; nothing ever
+        // closes it.
+        let out = unsafe { BorrowedFd::borrow_raw(fd) };
+        // write is async-signal-safe. Short/failed diagnostic writes are
+        // ignored.
+        let _ = rustix::io::write(out, bytes);
     }
     true
 }
@@ -330,9 +325,7 @@ mod tests {
         assert!(duplicate_pipe(writer.as_raw_fd()).is_err(), "blocking write end");
         let (reader, writer) = pipe();
         let duplicate = duplicate_pipe(writer.as_raw_fd()).unwrap();
-        // SAFETY: F_GETFL only inspects a live descriptor.
-        let flags = unsafe { fcntl(writer.as_raw_fd(), F_GETFL) };
-        assert_ne!(flags & O_NONBLOCK, 0);
+        assert!(rustix::fs::fcntl_getfl(&writer).unwrap().contains(OFlags::NONBLOCK));
         assert_ne!(duplicate.as_raw_fd(), writer.as_raw_fd());
         drop((reader, writer, duplicate));
         let null = std::fs::OpenOptions::new().write(true).custom_flags(O_NONBLOCK).open("/dev/null").unwrap();

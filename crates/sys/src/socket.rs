@@ -15,7 +15,7 @@
 
 use std::io;
 use std::mem::MaybeUninit;
-use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 
 use rustix::event::{PollFd, PollFlags};
 use rustix::net::{
@@ -142,14 +142,12 @@ pub fn shutdown_read(fd: impl AsFd) {
 /// the object that does) and keeps owning the number.
 pub fn replace(target: BorrowedFd<'_>, with: OwnedFd) -> io::Result<()> {
     // SAFETY: `target` is an open descriptor its owner keeps open across
-    // this call (it is borrowed); dup3 only changes which open file
-    // description that number refers to, closing the old one, and no Rust
-    // memory is involved. `with` is a valid descriptor we own and drop
-    // after the call.
-    let r = unsafe { libc::dup3(with.as_raw_fd(), target.as_raw_fd(), libc::O_CLOEXEC) };
-    if r < 0 {
-        return Err(io::Error::last_os_error());
-    }
+    // this call (it is borrowed). This second owner of the number exists only
+    // to hand it to dup3, which changes which open file description it
+    // refers to; it is never dropped (`ManuallyDrop`), so the number stays
+    // its owner's.
+    let mut number = std::mem::ManuallyDrop::new(unsafe { OwnedFd::from_raw_fd(target.as_raw_fd()) });
+    rustix::io::dup3(&with, &mut number, rustix::io::DupFlags::CLOEXEC)?;
     drop(with);
     Ok(())
 }

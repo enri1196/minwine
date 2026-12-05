@@ -13,11 +13,14 @@ use std::ptr::NonNull;
 use std::sync::atomic::{AtomicU32, AtomicU64};
 use std::time::Duration;
 
-/// `PTHREAD_PROCESS_SHARED` and `PTHREAD_MUTEX_ROBUST` (`<pthread.h>`; the
-/// `libc` crate does not name them for this target).
-const PTHREAD_PROCESS_SHARED: i32 = 1;
-const PTHREAD_MUTEX_ROBUST: i32 = 1;
-const EOWNERDEAD: i32 = 130;
+use rustix::io::Errno;
+use rustix::mm::{MapFlags, ProtFlags};
+
+// The robust process-shared mutex is glibc's (`pthread_mutex_*`), and the
+// byte-range OFD locks need `fcntl(F_OFD_*)` with a `struct flock`, which
+// `rustix` 1.1.6 does not offer (its `fcntl_lock` is a whole-file,
+// process-associated lock): both stay on `libc` (D724). Everything else here
+// reaches the kernel through `rustix`.
 
 /// The size of a `pthread_mutex_t` on x86-64 glibc.
 pub const MUTEX_SIZE: usize = std::mem::size_of::<libc::pthread_mutex_t>();
@@ -49,28 +52,17 @@ impl SharedMap {
     /// Map `len` bytes of `fd` shared. The file must be at least that long.
     pub fn map(fd: BorrowedFd<'_>, len: usize) -> io::Result<SharedMap> {
         if len == 0 {
-            return Err(io::Error::from_raw_os_error(libc::EINVAL));
+            return Err(Errno::INVAL.into());
         }
         let st = rustix::fs::fstat(fd)?;
         if (st.st_size as u64) < len as u64 {
-            return Err(io::Error::from_raw_os_error(libc::EINVAL));
+            return Err(Errno::INVAL.into());
         }
+        let rw = ProtFlags::READ | ProtFlags::WRITE;
         // SAFETY: a fresh mapping chosen by the kernel (no MAP_FIXED), so no
-        // existing memory is replaced; the result is checked below.
-        let p = unsafe {
-            libc::mmap(
-                std::ptr::null_mut(),
-                len,
-                libc::PROT_READ | libc::PROT_WRITE,
-                libc::MAP_SHARED,
-                fd.as_raw_fd(),
-                0,
-            )
-        };
-        if p == libc::MAP_FAILED {
-            return Err(io::Error::last_os_error());
-        }
-        let ptr = NonNull::new(p.cast::<u8>()).ok_or_else(|| io::Error::from_raw_os_error(libc::ENOMEM))?;
+        // existing memory is replaced.
+        let p = unsafe { rustix::mm::mmap(std::ptr::null_mut(), len, rw, MapFlags::SHARED, fd, 0) }?;
+        let ptr = NonNull::new(p.cast::<u8>()).ok_or(Errno::NOMEM)?;
         Ok(SharedMap { ptr, len })
     }
 
@@ -120,10 +112,10 @@ impl SharedMap {
             return Err(io::Error::from_raw_os_error(r));
         }
         // SAFETY: `attr` was initialised just above.
-        let r = unsafe { libc::pthread_mutexattr_setpshared(attr.as_mut_ptr(), PTHREAD_PROCESS_SHARED) };
+        let r = unsafe { libc::pthread_mutexattr_setpshared(attr.as_mut_ptr(), libc::PTHREAD_PROCESS_SHARED) };
         let r = if r == 0 {
             // SAFETY: `attr` is initialised.
-            unsafe { libc::pthread_mutexattr_setrobust(attr.as_mut_ptr(), PTHREAD_MUTEX_ROBUST) }
+            unsafe { libc::pthread_mutexattr_setrobust(attr.as_mut_ptr(), libc::PTHREAD_MUTEX_ROBUST) }
         } else {
             r
         };
@@ -147,7 +139,7 @@ impl SharedMap {
         // (`mutex_init`) and lives as long as the mapping.
         match unsafe { libc::pthread_mutex_lock(self.mutex(off)) } {
             0 => Ok(false),
-            EOWNERDEAD => Ok(true),
+            libc::EOWNERDEAD => Ok(true),
             e => Err(io::Error::from_raw_os_error(e)),
         }
     }
@@ -162,7 +154,7 @@ impl SharedMap {
         // SAFETY: as in `mutex_lock`; `ts` is a live timespec.
         match unsafe { libc::pthread_mutex_timedlock(self.mutex(off), &ts) } {
             0 => Ok(Some(false)),
-            EOWNERDEAD => Ok(Some(true)),
+            libc::EOWNERDEAD => Ok(Some(true)),
             libc::ETIMEDOUT => Ok(None),
             e => Err(io::Error::from_raw_os_error(e)),
         }
@@ -190,7 +182,7 @@ impl Drop for SharedMap {
     fn drop(&mut self) {
         // SAFETY: the mapping was made by `map` with this length, and no
         // borrow of it outlives `self`.
-        unsafe { libc::munmap(self.ptr.as_ptr().cast(), self.len) };
+        let _ = unsafe { rustix::mm::munmap(self.ptr.as_ptr().cast(), self.len) };
     }
 }
 
@@ -241,7 +233,7 @@ pub fn reopen(fd: BorrowedFd<'_>) -> io::Result<OwnedFd> {
     let f = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
-        .custom_flags(libc::O_CLOEXEC)
+        .custom_flags(rustix::fs::OFlags::CLOEXEC.bits() as i32)
         .open(format!("/proc/self/fd/{}", fd.as_raw_fd()))?;
     Ok(OwnedFd::from(f))
 }
@@ -300,7 +292,7 @@ pub const RANGE_END: u64 = 1 << 63;
 /// end of the offsets" (`l_len` 0).
 fn range(kind: RangeKind, start: u64, end: u64) -> io::Result<libc::flock> {
     if start >= end || end > RANGE_END {
-        return Err(io::Error::from_raw_os_error(libc::EINVAL));
+        return Err(Errno::INVAL.into());
     }
     let mut l = flock(
         match kind {
@@ -357,7 +349,7 @@ pub fn ofd_wait(fd: BorrowedFd<'_>, kind: RangeKind, start: u64, end: u64) -> io
 /// lock for [`RangeKind::Write`])?
 pub fn ofd_conflict(fd: BorrowedFd<'_>, kind: RangeKind, start: u64, end: u64) -> io::Result<bool> {
     if kind == RangeKind::Unlock {
-        return Err(io::Error::from_raw_os_error(libc::EINVAL));
+        return Err(Errno::INVAL.into());
     }
     let mut l = range(kind, start, end)?;
     // SAFETY: `l` is a valid `struct flock` the kernel reads and overwrites.
@@ -381,9 +373,14 @@ pub struct Opened {
 pub fn reopen_any(fd: BorrowedFd<'_>) -> io::Result<(OwnedFd, Opened)> {
     use std::os::unix::fs::OpenOptionsExt;
     let path = format!("/proc/self/fd/{}", fd.as_raw_fd());
-    let mut last = io::Error::from_raw_os_error(libc::EACCES);
+    let mut last = io::Error::from(Errno::ACCESS);
     for (read, write) in [(true, true), (true, false), (false, true)] {
-        match std::fs::OpenOptions::new().read(read).write(write).custom_flags(libc::O_CLOEXEC).open(&path) {
+        match std::fs::OpenOptions::new()
+            .read(read)
+            .write(write)
+            .custom_flags(rustix::fs::OFlags::CLOEXEC.bits() as i32)
+            .open(&path)
+        {
             Ok(f) => return Ok((OwnedFd::from(f), Opened { read, write })),
             Err(e) => last = e,
         }
@@ -399,10 +396,11 @@ pub fn adopt_fd(raw: i32) -> Option<OwnedFd> {
     if raw < 0 {
         return None;
     }
-    // SAFETY: F_GETFD only reads the descriptor flags.
-    if unsafe { libc::fcntl(raw, libc::F_GETFD) } < 0 {
-        return None;
-    }
+    // SAFETY: the caller states `raw` is a descriptor this process owns, so
+    // it stays open while borrowed here; F_GETFD only reads its flags, and a
+    // number that is not open after all only fails with EBADF.
+    let borrowed = unsafe { BorrowedFd::borrow_raw(raw) };
+    rustix::io::fcntl_getfd(borrowed).ok()?;
     // SAFETY: the caller states `raw` is a descriptor it owns and nothing
     // else will close; it is open (checked).
     Some(unsafe { OwnedFd::from_raw_fd(raw) })
@@ -454,6 +452,85 @@ mod tests {
         a.mutex_unlock(64);
         assert!(!a.mutex_lock(64).unwrap(), "consistent again");
         a.mutex_unlock(64);
+    }
+
+    /// Two mutexes and a word of the map [`a_process_killed_holding_the_mutex_is_a_dead_owner`]
+    /// and its child share.
+    const LOCK_A: usize = 0;
+    const LOCK_B: usize = 64;
+    const WORD: usize = 128;
+
+    /// The child of the test below, in its own process (`MINWINE_SHM_TEST`
+    /// set): the map arrives as descriptor 3, a pipe to the parent as 4. It
+    /// takes both mutexes, writes the word, says so, and waits to be killed.
+    #[test]
+    fn locker_child() {
+        use std::io::Write;
+        if std::env::var_os("MINWINE_SHM_TEST").is_none() {
+            return;
+        }
+        let fd = adopt_fd(3).expect("the map on descriptor 3");
+        let map = SharedMap::map(fd.as_fd(), 4096).unwrap();
+        assert!(!map.mutex_lock(LOCK_A).unwrap());
+        assert!(!map.mutex_lock(LOCK_B).unwrap());
+        map.u64_at(WORD).store(0x5EED, Ordering::Release);
+        let mut parent = std::fs::File::from(adopt_fd(4).expect("the pipe on descriptor 4"));
+        parent.write_all(b"holding").unwrap();
+        loop {
+            std::thread::sleep(Duration::from_secs(1));
+        }
+    }
+
+    /// D272's owner-death case on the primitive itself: another process
+    /// holds both mutexes and is killed with `SIGKILL`. A timed lock gives up
+    /// while it lives; once it is dead the next locker gets each mutex with
+    /// `EOWNERDEAD`, sees what the dead owner wrote, and either makes the
+    /// mutex consistent (usable again) or unlocks it as it is (then no
+    /// process can take it: `ENOTRECOVERABLE`).
+    #[test]
+    fn a_process_killed_holding_the_mutex_is_a_dead_owner() {
+        use crate::process::{ExecPlan, Exit, pidfd_kill, spawn, wait_exit};
+        use std::ffi::OsStr;
+        use std::io::Read;
+        let (fd, a) = SharedMap::create("minwine-test", 4096).unwrap();
+        a.mutex_init(LOCK_A).unwrap();
+        a.mutex_init(LOCK_B).unwrap();
+        let (mut from_child, to_parent) = std::io::pipe().unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let argv: [&OsStr; 5] = [
+            exe.as_os_str(),
+            "--exact".as_ref(),
+            "shm::tests::locker_child".as_ref(),
+            "--quiet".as_ref(),
+            "--test-threads=1".as_ref(),
+        ];
+        let env = [(OsStr::new("MINWINE_SHM_TEST"), OsStr::new("1"))];
+        let plan = ExecPlan::new(exe.as_os_str(), &argv, env, fd.as_fd(), to_parent.as_fd()).unwrap();
+        let child = {
+            let _forks = crate::test_forks::spawning();
+            spawn(&plan).unwrap()
+        };
+        // Only the child holds the pipe's write end now: if it dies before
+        // saying "holding", the read below ends instead of waiting.
+        drop((plan, to_parent));
+        let mut said = [0u8; 7];
+        from_child.read_exact(&mut said).expect("the child took both mutexes");
+        assert_eq!(&said, b"holding");
+
+        assert_eq!(a.mutex_lock_for(LOCK_A, Duration::from_millis(50)).unwrap(), None, "held by a live process");
+        pidfd_kill(child.pidfd.as_fd()).unwrap();
+        assert_eq!(wait_exit(child.pidfd.as_fd(), false, false).unwrap(), Some(Exit::Signal(9)));
+
+        assert_eq!(a.mutex_lock_for(LOCK_A, Duration::from_secs(10)).unwrap(), Some(true), "EOWNERDEAD");
+        assert_eq!(a.u64_at(WORD).load(Ordering::Acquire), 0x5EED, "the dead owner's write is there to repair");
+        a.mutex_consistent(LOCK_A).unwrap();
+        a.mutex_unlock(LOCK_A);
+        assert!(!a.mutex_lock(LOCK_A).unwrap(), "consistent again");
+        a.mutex_unlock(LOCK_A);
+
+        assert!(a.mutex_lock(LOCK_B).unwrap(), "EOWNERDEAD");
+        a.mutex_unlock(LOCK_B);
+        assert_eq!(a.mutex_lock(LOCK_B).unwrap_err().raw_os_error(), Some(libc::ENOTRECOVERABLE));
     }
 
     #[test]

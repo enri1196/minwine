@@ -35,8 +35,8 @@ Where a maintained crate exists, the code uses it rather than hand-written FFI.
 |---|---|---|---|---|
 | SDL3 | `sdl3-sys` | 0.7.3+SDL-3.4.20 (`=0.7.3`) | Zlib | pre-generated bindings; `use-pkg-config`, `link-static` |
 | io_uring | `io-uring` | 0.7.15 | MIT OR Apache-2.0 | ring setup and opcode probe |
-| pidfd, eventfd, inotify, memfd, socketpair | `rustix` | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | linux_raw backend |
-| clone3, futex_waitv | `libc` | 0.2.191 | MIT OR Apache-2.0 | raw syscalls with no `rustix` wrapper |
+| every system call of `sys` that `rustix` wraps (files, descriptors, memory, futexes, pidfd, eventfd, inotify, memfd, sockets, `getrandom`, ...) | `rustix` | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | linux_raw backend; features `std`, `event`, `fs`, `mm`, `net`, `param`, `pipe`, `process`, `rand`, `stdio`, `thread`, `time` (D724) |
+| signal dispositions and `_exit`; `clone3`, `tgkill`, `close_range`, `rt_sigprocmask`, `execve`, `arch_prctl`, `getxattrat`, `sync_file_range`, `getrusage`; OFD range locks; robust pthread mutexes | `libc` | 0.2.191 | MIT OR Apache-2.0 | no stable `rustix` wrapper (D724) |
 | FAudio | none on crates.io | — | — | hand-declared in `sys::faudio::ffi` from the pinned headers, layouts checked against the host C compiler (`crates/sys/tests/faudio_layout.rs`; Task 34, D550 item 5) |
 
 ## 1b. Manifest parsing (D313)
