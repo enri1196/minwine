@@ -1,5 +1,6 @@
 //! io_uring: capability probes (M9 Task 02, D218, D227) and the reactor's
-//! ring (Task 10, D257).
+//! ring (Task 10, D257), whose absolute timeouts fire the waitable timers
+//! (D697).
 //!
 //! Built on the `io-uring` crate. A probe creates a ring, asks the kernel which
 //! opcodes it implements, and drops the ring, which closes it. The probe
@@ -24,7 +25,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use io_uring::types::{self, Fd, SubmitArgs, Timespec};
+use io_uring::types::{self, Fd, SubmitArgs, TimeoutFlags, Timespec};
 use io_uring::{IoUring, Probe, opcode, squeue};
 
 /// Opcode numbers the reactor needs (D218), from the crate's opcode table.
@@ -79,6 +80,34 @@ pub fn disabled_sysctl() -> Option<u32> {
     fs::read_to_string("/proc/sys/kernel/io_uring_disabled").ok()?.trim().parse().ok()
 }
 
+/// The `io_uring.timeout` capability check (D697, R5): on a fresh ring, an
+/// absolute timeout on each clock, 1 ms ahead, must complete with `-ETIME`
+/// within a second.
+pub fn timeout_probe() -> io::Result<()> {
+    let mut ring = Ring::new(4)?;
+    let soon = [crate::timer::monotonic_ns(), crate::timer::realtime_ns()].map(|now| now + 1_000_000);
+    for (i, at) in soon.into_iter().enumerate() {
+        let op = Op::Timeout { at, realtime: i == 1 };
+        if ring.push(i as u64, op).is_err() {
+            return Err(io::Error::other("a fresh ring refused a timeout"));
+        }
+    }
+    let deadline = std::time::Instant::now() + Duration::from_secs(1);
+    let mut done = Vec::new();
+    while done.len() < 2 {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "an armed io_uring timeout did not expire within 1 s"));
+        }
+        ring.wait(Some(left))?;
+        ring.reap(&mut done);
+    }
+    match done.iter().find(|c| c.result != -libc::ETIME) {
+        Some(c) => Err(io::Error::other(format!("an io_uring timeout completed with {} instead of -ETIME", c.result))),
+        None => Ok(()),
+    }
+}
+
 /// The `errno` values and poll bits a ring's results carry, for callers
 /// with no `libc` of their own.
 pub mod codes {
@@ -97,6 +126,7 @@ pub mod codes {
     pub const EBADF: i32 = libc::EBADF;
     pub const EIO: i32 = libc::EIO;
     pub const EBUSY: i32 = libc::EBUSY;
+    pub const ETIME: i32 = libc::ETIME;
     pub const POLLIN: u32 = libc::POLLIN as u32;
     pub const POLLOUT: u32 = libc::POLLOUT as u32;
 }
@@ -120,6 +150,11 @@ pub enum Op {
     /// (D285): completes 0 when woken, `-EAGAIN` if the word already
     /// differs. Only on a ring that [has the opcode](Ring::has_futex_wait).
     FutexWait { map: Arc<crate::shm::SharedMap>, offset: usize, val: u32 },
+    /// A pure timer (D697): completes `-ETIME` when its clock reaches `at`
+    /// (nanoseconds on `CLOCK_MONOTONIC`, or since 1970 on `CLOCK_REALTIME`,
+    /// where a clock step moves it), or `-ECANCELED` when cancelled. A time
+    /// at or before now expires at once.
+    Timeout { at: u64, realtime: bool },
 }
 
 impl std::fmt::Debug for Op {
@@ -135,6 +170,7 @@ impl std::fmt::Debug for Op {
             Op::Cancel { target } => write!(f, "Cancel {{ target: {target:#x} }}"),
             Op::Fsync { .. } => f.write_str("Fsync"),
             Op::FutexWait { offset, val, .. } => write!(f, "FutexWait {{ offset: {offset:#x}, val: {val} }}"),
+            Op::Timeout { at, realtime } => write!(f, "Timeout {{ at: {at}, realtime: {realtime} }}"),
         }
     }
 }
@@ -174,6 +210,8 @@ struct Held {
     buf: Option<Vec<u8>>,
     _fd: Option<Holder>,
     _map: Option<Arc<crate::shm::SharedMap>>,
+    /// A timeout's `timespec`, which the kernel reads at submission.
+    _ts: Option<Box<Timespec>>,
 }
 
 /// Buffers leaked by rings dropped with operations in flight.
@@ -252,25 +290,34 @@ impl Ring {
                 let rest = &mut buf[start..];
                 let len = u32::try_from(rest.len()).unwrap_or(u32::MAX);
                 let e = opcode::Read::new(Fd(fd.as_fd().as_raw_fd()), rest.as_mut_ptr(), len).offset(offset).build();
-                (e, Held { buf: Some(buf), _fd: Some(fd), _map: None })
+                (e, Held { buf: Some(buf), _fd: Some(fd), _map: None, _ts: None })
             }
             Op::Write { fd, offset, buf, start } => {
                 let start = start.min(buf.len());
                 let rest = &buf[start..];
                 let len = u32::try_from(rest.len()).unwrap_or(u32::MAX);
                 let e = opcode::Write::new(Fd(fd.as_fd().as_raw_fd()), rest.as_ptr(), len).offset(offset).build();
-                (e, Held { buf: Some(buf), _fd: Some(fd), _map: None })
+                (e, Held { buf: Some(buf), _fd: Some(fd), _map: None, _ts: None })
             }
             Op::Poll { fd, events } => {
                 let e = opcode::PollAdd::new(Fd(fd.as_fd().as_raw_fd()), events).build();
-                (e, Held { buf: None, _fd: Some(fd), _map: None })
+                (e, Held { buf: None, _fd: Some(fd), _map: None, _ts: None })
             }
             Op::Cancel { target } => {
-                (opcode::AsyncCancel::new(target).build(), Held { buf: None, _fd: None, _map: None })
+                (opcode::AsyncCancel::new(target).build(), Held { buf: None, _fd: None, _map: None, _ts: None })
+            }
+            Op::Timeout { at, realtime } => {
+                // An absolute zero is still the past; 1 ns keeps it nonzero.
+                let at = at.max(1);
+                let ts = Box::new(Timespec::new().sec(at / 1_000_000_000).nsec((at % 1_000_000_000) as u32));
+                let flags = if realtime { TimeoutFlags::ABS | TimeoutFlags::REALTIME } else { TimeoutFlags::ABS };
+                // Completion count 0: a pure timer, never ended by other completions.
+                let e = opcode::Timeout::new(&*ts as *const Timespec).count(0).flags(flags).build();
+                (e, Held { buf: None, _fd: None, _map: None, _ts: Some(ts) })
             }
             Op::Fsync { fd } => {
                 let e = opcode::Fsync::new(Fd(fd.as_fd().as_raw_fd())).flags(types::FsyncFlags::DATASYNC).build();
-                (e, Held { buf: None, _fd: Some(fd), _map: None })
+                (e, Held { buf: None, _fd: Some(fd), _map: None, _ts: None })
             }
             Op::FutexWait { map, offset, val } => {
                 if !self.futex_wait {
@@ -279,15 +326,15 @@ impl Ring {
                 // Checked in range and aligned; the mapping is held below.
                 let word = map.u32_at(offset) as *const std::sync::atomic::AtomicU32 as *const u32;
                 let e = opcode::FutexWait::new(word, val as u64, FUTEX_MATCH_ANY, FUTEX2_SIZE_U32).build();
-                (e, Held { buf: None, _fd: None, _map: Some(map) })
+                (e, Held { buf: None, _fd: None, _map: Some(map), _ts: None })
             }
         };
         let entry: squeue::Entry = entry.user_data(user_data);
         let mut sq = self.ring.submission();
         // Every entry still in the queue is held, and fewer than `limit` (at
         // most the queue's size) are held, so the queue has room.
-        // SAFETY: the buffer, the descriptor and the shared mapping the entry
-        // names are moved into `self.held` below and stay there, unmoved on
+        // SAFETY: the buffer, the descriptor, the shared mapping and the
+        // timespec the entry names are moved into `self.held` below and stay there, unmoved on
         // the heap, until `reap` sees this entry's completion; a ring dropped
         // before then leaks them (`Drop`), so the kernel never uses freed
         // memory, an unmapped word or a reused descriptor number.
@@ -546,6 +593,54 @@ mod tests {
             let mut c = all(&mut r, 2);
             c.sort_by_key(|c| c.user_data);
             assert_eq!((c[0].user_data, c[0].result), (32, -libc::ECANCELED));
+        }
+
+        #[test]
+        fn an_absolute_timeout_expires_with_etime_on_each_clock() {
+            let Some(mut r) = ring() else { return };
+            let mono = crate::timer::monotonic_ns();
+            let real = crate::timer::realtime_ns();
+            r.push(40, Op::Timeout { at: mono + 5_000_000, realtime: false }).unwrap();
+            r.push(41, Op::Timeout { at: real + 5_000_000, realtime: true }).unwrap();
+            // In the past: at once.
+            r.push(42, Op::Timeout { at: 1, realtime: true }).unwrap();
+            r.push(43, Op::Timeout { at: 0, realtime: false }).unwrap();
+            let mut c = all(&mut r, 4);
+            c.sort_by_key(|c| c.user_data);
+            for c in &c {
+                assert_eq!(c.result, -libc::ETIME, "{c:?}");
+                assert!(c.buf.is_none());
+            }
+            assert!(crate::timer::monotonic_ns() >= mono + 5_000_000, "not before its time");
+            assert_eq!(r.in_flight(), 0, "the timespecs were handed back");
+        }
+
+        #[test]
+        fn a_cancelled_timeout_completes_with_ecanceled_and_its_cancel_with_zero() {
+            let Some(mut r) = ring() else { return };
+            let hour = 3_600_000_000_000;
+            r.push(50, Op::Timeout { at: crate::timer::monotonic_ns() + hour, realtime: false }).unwrap();
+            r.push(51, Op::Timeout { at: crate::timer::realtime_ns() + hour, realtime: true }).unwrap();
+            r.submit().unwrap();
+            r.wait(Some(Duration::from_millis(20))).unwrap();
+            let mut early = Vec::new();
+            r.reap(&mut early);
+            assert!(early.is_empty(), "an hour ahead: still armed");
+            r.push(52, Op::Cancel { target: 50 }).unwrap();
+            r.push(53, Op::Cancel { target: 51 }).unwrap();
+            let mut c = all(&mut r, 4);
+            c.sort_by_key(|c| c.user_data);
+            let got: Vec<(u64, i32)> = c.iter().map(|c| (c.user_data, c.result)).collect();
+            assert_eq!(got, [(50, -libc::ECANCELED), (51, -libc::ECANCELED), (52, 0), (53, 0)]);
+            assert_eq!(r.in_flight(), 0);
+        }
+
+        #[test]
+        fn the_timeout_probe_passes_on_a_ring() {
+            if ring().is_none() {
+                return;
+            }
+            timeout_probe().expect("an absolute timeout on each clock completes with -ETIME");
         }
 
         fn tempfile() -> std::fs::File {
