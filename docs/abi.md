@@ -4246,6 +4246,18 @@ a callback during `PASS` ends the gate call with that exit (D550 item 6).
 | 44 `X3D_INIT` | mask, speed (f32 bits), out\* | X3DAudioInitialize's 20-byte handle (F3DAudio's layout, Windows'; mask 0 as one channel, D560 item 6) into `out` |
 | 45 `X3D_CALC` | handle\*, listener\*, emitter\*, flags, dsp\* | X3DAudioCalculate on guarded host copies with D560 item 6's bounds: the matrix, delays and the eight outputs written back (S_OK), or nothing (S_FALSE) |
 
+**Records** (little-endian; offsets in bytes). Each is one `#[repr(C)]`
+struct in `nt_types::window::xaudio2` that xaudio2_9 and the runtime both
+use (D715): a send list's entry `SendEntry` (16 bytes: u64 voice id at 0,
+u64 send flags at 8), an effect chain's entry `ChainEntry` (24 bytes: u64
+effect id at 0, initial state at 8, output channels at 16) and
+MASTER_CREATE's answer `MasterAnswer` (8 bytes: u32 voice id at 0, u32
+quantum in frames at 4). The SDK structures the selectors carry are
+`nt_types::abi`'s packed ones (`Xaudio2Buffer`, `VoiceDetails`,
+`VoiceState`, `FilterParameters`, `PerformanceData`,
+`VolumeMeterLevels`, the reverb and echo parameters, the X3DAudio
+structures).
+
 **Callbacks** (D550 item 6). Inside `PASS`, each FAudio callback becomes a
 nested guest call on the engine's thread: `thunk(kind, object, a, b)`. A
 voice callback's `kind` is its IXAudio2VoiceCallback slot (0 to 6),

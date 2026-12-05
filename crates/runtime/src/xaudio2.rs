@@ -50,7 +50,7 @@ use std::time::Instant;
 
 use guest_mem::{GuestMemoryExt, GuestPtr};
 use nt_types::abi::{FilterParameters, PerformanceData, Plain, VoiceDetails, VoiceState, Xaudio2Buffer};
-use nt_types::window::xaudio2 as sel;
+use nt_types::window::xaudio2::{self as sel, MasterAnswer, SendEntry};
 use sys::entry::{GuestReturn, Win64CallFrame};
 use sys::faudio::ffi::FAudioFilterParameters;
 use sys::faudio::{
@@ -683,10 +683,7 @@ impl XAudio2State {
         let control = voice.control();
         let mut voices = lock(&self.voices);
         let Some(vid) = voices.next_id() else { return fail(E_OUTOFMEMORY) };
-        let mut out = [0u8; 8];
-        out[..4].copy_from_slice(&vid.to_le_bytes());
-        out[4..].copy_from_slice(&quantum.to_le_bytes());
-        if env.mem.write(a[5], &out).is_err() {
+        if env.mem.write_pod(GuestPtr::new(a[5]), &MasterAnswer { voice: vid, quantum }).is_err() {
             return fail(E_INVALIDARG);
         }
         voices.insert_at(vid, VoiceEntry::new(id(a[1]), Obj::Master(control), flags, channels, rate));
@@ -697,25 +694,24 @@ impl XAudio2State {
         Ok(answer(S_OK, vid))
     }
 
-    /// The send list at `[at, at + 16 * count)` (pairs of u64 voice id and
-    /// send flags); `None` for [`sel::SENDS_DEFAULT`].
+    /// The send list at `at`, `count` [`SendEntry`]s (D715) read in one
+    /// guarded copy, as (voice id, send flags); `None` for
+    /// [`sel::SENDS_DEFAULT`].
     fn read_sends(env: &Env, at: u64, count: u64) -> Result<Option<Vec<(u32, u32)>>, u32> {
         if count == sel::SENDS_DEFAULT {
             return Ok(None);
         }
         let n = usize::try_from(count).ok().filter(|&n| n <= MAX_SENDS).ok_or(XAUDIO2_E_INVALID_CALL)?;
-        let mut raw = vec![0u8; 16 * n];
+        let mut raw = vec![0u8; size_of::<SendEntry>() * n];
         if n != 0 && env.mem.read(at, &mut raw).is_err() {
             return Err(XAUDIO2_E_INVALID_CALL);
         }
         Ok(Some(
-            raw.as_chunks::<16>()
+            raw.as_chunks::<{ size_of::<SendEntry>() }>()
                 .0
                 .iter()
-                .map(|c| {
-                    let w = |o: usize| u64::from_le_bytes(c[o..o + 8].try_into().unwrap_or([0; 8]));
-                    (id(w(0)), w(8) as u32)
-                })
+                .filter_map(|c| SendEntry::read_from(c))
+                .map(|e| (id(e.voice), e.flags as u32))
                 .collect(),
         ))
     }

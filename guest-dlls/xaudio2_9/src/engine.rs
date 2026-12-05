@@ -42,7 +42,7 @@ use xaudio2::hr::*;
 
 use guest_common::field;
 use nt_types::abi::{PerformanceData, Plain, WaveFormatEx, WaveFormatExtensible};
-use nt_types::window::xaudio2 as sel;
+use nt_types::window::xaudio2::{self as sel, MasterAnswer};
 
 use crate::base::{self, method, release, x, xh};
 use crate::com::CoTaskBlock;
@@ -489,13 +489,13 @@ extern "system" fn cmd_master_create(e: u64, req: u64) -> u64 {
     let channels = if channels == 0 { mix_channels } else { channels };
     let rate = if rate == 0 { mix_rate } else { rate };
     let details = if virtual_client { u64::from(VIRTUAL_CLIENT_DETAIL) } else { 0 };
-    let mut created = [0u32; 2];
-    let (h, vid) = x(sel::MASTER_CREATE, &[id(e), channels, rate, details, ptr::addr_of(&mut created)]);
+    let mut created = MasterAnswer::default();
+    let (h, vid) = x(sel::MASTER_CREATE, &[id(e), channels, rate, details, GuestPtr::of(&mut created).addr()]);
     if h != S_OK {
         release(client);
         return u64::from(h);
     }
-    let quantum = u64::from(created[1]);
+    let quantum = u64::from(created.quantum);
     let fmt = float_format(channels as u16, rate as u32);
     let hns = (BUFFER_QUANTA * quantum * 10_000_000).div_ceil(rate.max(1));
     let mut h =

@@ -790,6 +790,60 @@ pub mod xaudio2 {
     /// IXAudio2EngineCallback slot. A voice callback's is its
     /// IXAudio2VoiceCallback slot.
     pub const ENGINE_KIND: u64 = 0x100;
+
+    // The bridge records (D715): one definition, written and read by
+    // xaudio2_9 (`voice.rs`, `engine.rs`) and the runtime (`xaudio2.rs`,
+    // `xaudio2/fx.rs`). Each size and offset is a literal from `docs/abi.md`
+    // ("M9 XAudio2"), the offsets both sides wrote and read by hand before.
+    // None has a hole: each is written whole.
+
+    crate::abi_struct! {
+        #[layout(size = 16, no_padding, plain)]
+        /// One entry of a send list ([`SOURCE_CREATE`], [`SUBMIX_CREATE`],
+        /// [`OUTPUT_VOICES`]). Before: xaudio2_9 `send_ids`' `[u64; 2]`;
+        /// the runtime's `read_sends` (`w(0)`, `w(8)` of each 16 bytes).
+        #[repr(C)]
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        pub struct SendEntry {
+            /// The target's voice id.
+            pub voice: u64 = 0,
+            /// The send's `XAUDIO2_SEND_*` flags.
+            pub flags: u64 = 8,
+        }
+    }
+
+    crate::abi_struct! {
+        #[layout(size = 24, no_padding, plain)]
+        /// One effect of an effect chain ([`CHAIN`], and the chains of
+        /// [`SOURCE_CREATE`] and [`SUBMIX_CREATE`]). Before: xaudio2_9
+        /// `chain_ids`' `[u64; 3]`; the runtime's `read_chain` (`24 * i`,
+        /// `+ 8`, `+ 16`).
+        #[repr(C)]
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        pub struct ChainEntry {
+            /// The effect id.
+            pub effect: u64 = 0,
+            /// The descriptor's `InitialState` (a BOOL).
+            pub initial_state: u64 = 8,
+            /// The descriptor's `OutputChannels`.
+            pub output_channels: u64 = 16,
+        }
+    }
+
+    crate::abi_struct! {
+        #[layout(size = 8, no_padding, plain)]
+        /// What [`MASTER_CREATE`] writes to its `out*`. Before: the runtime's
+        /// `master_create` (`out[..4]`, `out[4..]`); xaudio2_9
+        /// `cmd_master_create`'s `[u32; 2]`.
+        #[repr(C)]
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        pub struct MasterAnswer {
+            /// The mastering voice's id (the answer's high half too).
+            pub voice: u32 = 0,
+            /// The engine's quantum, in frames.
+            pub quantum: u32 = 4,
+        }
+    }
 }
 
 /// [`AUDIO`] selectors (M9 Task 31, D469, D475; `docs/abi.md` "M9 audio

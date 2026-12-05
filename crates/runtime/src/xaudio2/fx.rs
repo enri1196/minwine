@@ -14,6 +14,7 @@ use nt_types::abi::{
     Plain, ReverbParameters, VolumeMeterLevels, X3dAudioCone, X3dAudioDistanceCurve, X3dAudioDistanceCurvePoint,
     X3dAudioDspSettings, X3dAudioEmitter, X3dAudioListener,
 };
+use nt_types::window::xaudio2::ChainEntry as ChainRecord;
 use sys::faudio::ffi;
 use sys::faudio::{ChainEntry, Fapo, FxClass, X3dInput};
 use xaudio2::effect::{self, Kind};
@@ -58,12 +59,6 @@ pub(super) struct Chain {
     pub(super) slots: Vec<ChainSlot>,
     pub(super) entries: Vec<ChainEntry>,
     pub(super) output: u32,
-}
-
-fn le_u64(b: &[u8], o: usize) -> u64 {
-    let mut v = [0u8; 8];
-    v.copy_from_slice(&b[o..o + 8]);
-    u64::from_le_bytes(v)
 }
 
 fn le_u32(b: &[u8], o: usize) -> u32 {
@@ -246,21 +241,22 @@ impl XAudio2State {
         done(r)
     }
 
-    /// The chain at `at` (`count` triples of u64 `[effect, initial state,
-    /// output channels]`) for a voice of `channels` input channels at
-    /// `rate` (D560 item 4).
+    /// The chain at `at`, `count` [`ChainRecord`]s (D715) read in one
+    /// guarded copy, for a voice of `channels` input channels at `rate`
+    /// (D560 item 4).
     pub(super) fn read_chain(&self, env: &Env, at: u64, count: u64, channels: u32, rate: u32) -> Result<Chain, u32> {
         let n = usize::try_from(count).ok().filter(|&n| n <= MAX_CHAIN).ok_or(XAUDIO2_E_INVALID_CALL)?;
         if n == 0 {
             return Ok(Chain { slots: Vec::new(), entries: Vec::new(), output: channels });
         }
-        let raw = read(env, at, 24 * n).ok_or(XAUDIO2_E_INVALID_CALL)?;
+        let raw = read(env, at, size_of::<ChainRecord>() * n).ok_or(XAUDIO2_E_INVALID_CALL)?;
         let effects = lock(&self.effects);
         let mut slots = Vec::with_capacity(n);
         let mut entries = Vec::with_capacity(n);
         let mut input = channels;
-        for i in 0..n {
-            let (eid, on, out) = (id(le_u64(&raw, 24 * i)), le_u64(&raw, 24 * i + 8), le_u64(&raw, 24 * i + 16));
+        for c in raw.as_chunks::<{ size_of::<ChainRecord>() }>().0 {
+            let Some(entry) = ChainRecord::read_from(c) else { return Err(XAUDIO2_E_INVALID_CALL) };
+            let (eid, on, out) = (id(entry.effect), entry.initial_state, entry.output_channels);
             let e = effects.get(eid).filter(|e| !e.released).ok_or(XAUDIO2_E_INVALID_CALL)?;
             // One chain at a time, a voice's own current one included
             // (FAudio would lock the effect twice and unlock it after).

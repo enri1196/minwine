@@ -23,7 +23,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::field;
 use nt_types::abi::{EffectChain, EffectDescriptor, SendDescriptor, VoiceDetails, VoiceSends};
-use nt_types::window::xaudio2 as sel;
+use nt_types::window::xaudio2::{self as sel, ChainEntry, SendEntry};
 use xaudio2::flags::XAUDIO2_VOICE_NOPITCH;
 use xaudio2::hr::*;
 
@@ -167,10 +167,10 @@ fn voice_id(e: u64, p: u64) -> Result<u64, u32> {
     Ok(id(p))
 }
 
-/// A send list as operation 115 takes it: pairs of u64 `[voice id, send
-/// flags]`, or the count `SENDS_DEFAULT` for a NULL list (D558 item 2).
+/// A send list as operation 115 takes it: [`SendEntry`]s (D715), or the
+/// count `SENDS_DEFAULT` for a NULL list (D558 item 2).
 struct SendIds {
-    ids: Vec<[u64; 2], ProcessHeap>,
+    ids: Vec<SendEntry, ProcessHeap>,
     count: u64,
 }
 
@@ -208,15 +208,16 @@ fn send_ids(e: u64, sends: u64) -> Result<SendIds, u32> {
         if target == 0 {
             return Err(XAUDIO2_E_INVALID_CALL);
         }
-        out.ids.push([voice_id(e, target)?, u64::from(field!(d, SendDescriptor.flags).read())]);
+        out.ids
+            .push(SendEntry { voice: voice_id(e, target)?, flags: u64::from(field!(d, SendDescriptor.flags).read()) });
     }
     Ok(out)
 }
 
-/// An effect chain as operation 115 takes it: triples of u64 `[effect id,
-/// initial state, output channels]`; a NULL chain or a count of 0 is none.
+/// An effect chain as operation 115 takes it: [`ChainEntry`]s (D715); a
+/// NULL chain or a count of 0 is none.
 pub struct ChainIds {
-    ids: Vec<[u64; 3], ProcessHeap>,
+    ids: Vec<ChainEntry, ProcessHeap>,
 }
 
 impl ChainIds {
@@ -266,11 +267,11 @@ pub fn chain_ids(chain: u64) -> Result<ChainIds, u32> {
             );
             return Err(E_NOTIMPL);
         };
-        out.ids.push([
-            eid,
-            u64::from(field!(d, EffectDescriptor.initial_state).read()),
-            u64::from(field!(d, EffectDescriptor.output_channels).read()),
-        ]);
+        out.ids.push(ChainEntry {
+            effect: eid,
+            initial_state: u64::from(field!(d, EffectDescriptor.initial_state).read()),
+            output_channels: u64::from(field!(d, EffectDescriptor.output_channels).read()),
+        });
     }
     Ok(out)
 }
