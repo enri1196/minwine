@@ -82,8 +82,8 @@ pub const VT_VECTOR: u16 = 0x1000;
 pub const VT_ARRAY: u16 = 0x2000;
 pub const VT_BYREF: u16 = 0x4000;
 
-/// The size of a PROPVARIANT on x64.
-pub const SIZE: u64 = 24;
+/// The size of a PROPVARIANT on x64 (`nt_types::abi::PropVariant`, 24).
+pub const SIZE: u64 = core::mem::size_of::<nt_types::abi::PropVariant>() as u64;
 
 /// The bytes of one value of a scalar type a vector may hold.
 fn scalar_size(t: u16) -> Option<u64> {

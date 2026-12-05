@@ -251,6 +251,9 @@ dependencies = [
 [[package]]
 name = "com"
 version = "0.0.0"
+dependencies = [
+ "nt-types",
+]
 
 [[package]]
 name = "combase"

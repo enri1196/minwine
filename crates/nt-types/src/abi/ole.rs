@@ -163,8 +163,8 @@ crate::abi_struct! {
     /// counted arms (`blob.cbSize`, `ca*.cElems`), whose pointer
     /// (`blob.pBlobData`, `ca*.pElems`) is `data`. Before: combase
     /// `propvariant.rs`'s `VALUE` (8) and `POINTER2` (16), and
-    /// `com::propvariant::SIZE` (24), which the vector plan keeps as the
-    /// element stride.
+    /// `com::propvariant::SIZE` (24), the vector plan's element stride,
+    /// now this struct's size.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct PropVariant {
