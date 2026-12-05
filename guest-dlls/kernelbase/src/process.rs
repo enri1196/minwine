@@ -4,13 +4,12 @@
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, addr_of, read_u64, write_u16, write_u32, write_u64};
+use guest_common::ptr::{self, GuestPtr, addr_of, write_u16, write_u32, write_u64};
 use nt_types::Handle;
-use nt_types::abi::StartupInfoW;
+use nt_types::abi::{ClientId, Peb, RtlUserProcessParameters, StartupInfoW, Teb};
 use nt_types::file::duplicate as dup;
-use nt_types::layout::{peb, process_parameters as pp, teb};
 
-use crate::base::{self, FALSE, INVALID_HANDLE_VALUE, TRUE, UnicodeString, bool_of, err, fail, param, param_string};
+use crate::base::{self, FALSE, INVALID_HANDLE_VALUE, TRUE, UnicodeString, bool_of, err, fail};
 use crate::imports::{self, HeapBlock};
 
 /// `HANDLE GetCurrentProcess(void)`
@@ -28,13 +27,13 @@ pub extern "system" fn GetCurrentThread() -> u64 {
 /// `DWORD GetCurrentProcessId(void)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetCurrentProcessId() -> u32 {
-    read_u64(ptr::teb() + teb::CLIENT_ID_PROCESS as u64) as u32
+    field!(field!(ptr::this_teb(), Teb.client_id), ClientId.unique_process).read() as u32
 }
 
 /// `DWORD GetCurrentThreadId(void)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetCurrentThreadId() -> u32 {
-    read_u64(ptr::teb() + teb::CLIENT_ID_THREAD as u64) as u32
+    field!(field!(ptr::this_teb(), Teb.client_id), ClientId.unique_thread).read() as u32
 }
 
 /// `void ExitProcess(UINT uExitCode)`: the DLLs are detached
@@ -81,10 +80,12 @@ const STARTF_USESTDHANDLES: u32 = 0x100;
 /// `void GetStartupInfoW(LPSTARTUPINFOW lpStartupInfo)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetStartupInfoW(si: u64) {
-    let buffer = |offset| field!(param_string(offset), UnicodeString.buffer).read().addr();
+    type P = RtlUserProcessParameters;
+    let p = base::params();
+    let buffer = |s: GuestPtr<UnicodeString>| field!(s, UnicodeString.buffer).read().addr();
     // cbReserved2 and lpReserved2: the creator's C runtime data, from
     // RuntimeData (D674 item 7); 0 and NULL without it.
-    let runtime_data = param_string(pp::RUNTIME_DATA);
+    let runtime_data = field!(p, P.runtime_data);
     let cb_reserved2 = field!(runtime_data, UnicodeString.length).read();
     let reserved2 = if cb_reserved2 != 0 { field!(runtime_data, UnicodeString.buffer).read().addr() } else { 0 };
     // All 104 bytes, `cb` included, the holes and unset members zero.
@@ -92,15 +93,15 @@ pub extern "system" fn GetStartupInfoW(si: u64) {
         cb: size_of::<StartupInfoW>() as u32,
         // lpDesktop "" (the parameters' empty DesktopInfo) and lpTitle, the
         // image path, as the oracle reports.
-        desktop: buffer(pp::DESKTOP_INFO),
-        title: buffer(pp::WINDOW_TITLE),
-        flags: param::<u32>(pp::WINDOW_FLAGS).read() | STARTF_USESTDHANDLES,
-        show_window: param::<u32>(pp::SHOW_WINDOW_FLAGS).read() as u16,
+        desktop: buffer(field!(p, P.desktop_info)),
+        title: buffer(field!(p, P.window_title)),
+        flags: field!(p, P.window_flags).read() | STARTF_USESTDHANDLES,
+        show_window: field!(p, P.show_window_flags).read() as u16,
         cb_reserved2,
         reserved2,
-        std_input: param::<u64>(pp::STANDARD_INPUT).read(),
-        std_output: param::<u64>(pp::STANDARD_OUTPUT).read(),
-        std_error: param::<u64>(pp::STANDARD_ERROR).read(),
+        std_input: field!(p, P.standard_input).read(),
+        std_output: field!(p, P.standard_output).read(),
+        std_error: field!(p, P.standard_error).read(),
         ..StartupInfoW::default()
     });
 }
@@ -134,7 +135,7 @@ pub extern "system" fn GetStartupInfoA(si: u64) {
 /// `BOOL IsDebuggerPresent(void)`
 #[unsafe(no_mangle)]
 pub extern "system" fn IsDebuggerPresent() -> u32 {
-    (ptr::read_u8(base::peb_addr() + peb::BEING_DEBUGGED as u64) != 0) as u32
+    (field!(ptr::peb(), Peb.being_debugged).read() != 0) as u32
 }
 
 /// `void OutputDebugStringW(LPCWSTR lpOutputString)`: no debugger is ever
@@ -275,7 +276,7 @@ pub extern "system" fn SetHandleInformation(h: u64, mask: u32, flags: u32) -> u3
 #[unsafe(no_mangle)]
 pub extern "system" fn GetStdHandle(which: u32) -> u64 {
     match base::std_handle_slot(which) {
-        Some(slot) => read_u64(slot),
+        Some(slot) => slot.read(),
         None => {
             base::set_error(err::INVALID_HANDLE);
             INVALID_HANDLE_VALUE
@@ -288,7 +289,7 @@ pub extern "system" fn GetStdHandle(which: u32) -> u64 {
 pub extern "system" fn SetStdHandle(which: u32, h: u64) -> u32 {
     match base::std_handle_slot(which) {
         Some(slot) => {
-            write_u64(slot, h);
+            slot.write(h);
             TRUE
         }
         None => fail(err::INVALID_HANDLE),
@@ -301,9 +302,9 @@ pub extern "system" fn SetStdHandleEx(which: u32, h: u64, prev: u64) -> u32 {
     match base::std_handle_slot(which) {
         Some(slot) => {
             if prev != 0 {
-                write_u64(prev, read_u64(slot));
+                write_u64(prev, slot.read());
             }
-            write_u64(slot, h);
+            slot.write(h);
             TRUE
         }
         None => fail(err::INVALID_HANDLE),

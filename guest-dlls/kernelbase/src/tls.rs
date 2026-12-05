@@ -2,8 +2,9 @@
 //! slots (`TlsSlots`, then `TlsExpansionSlots`), and fiber-local storage
 //! over ntdll's `RtlFls*` (M6).
 
-use guest_common::ptr::{self, read_u32, read_u64, write_u32, write_u64};
-use nt_types::layout::{peb, teb};
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr};
+use nt_types::abi::{Peb, Teb};
 
 use crate::base::{self, TRUE, err, fail};
 use crate::imports::{self, HeapBlock};
@@ -11,42 +12,47 @@ use crate::imports::{self, HeapBlock};
 /// `TLS_OUT_OF_INDEXES`, `FLS_OUT_OF_INDEXES`.
 const OUT_OF_INDEXES: u32 = u32::MAX;
 const ERROR_NO_MORE_ITEMS: u32 = 259;
-const SLOTS: u32 = teb::TLS_SLOT_COUNT as u32;
-const EXPANSION: u32 = teb::TLS_EXPANSION_SLOT_COUNT as u32;
+const SLOTS: u32 = Teb::TLS_SLOT_COUNT as u32;
+const EXPANSION: u32 = Teb::TLS_EXPANSION_SLOT_COUNT as u32;
 
 /// The bitmap word and bit of TLS index `i`.
-fn bit(i: u32) -> (u64, u32) {
-    let p = base::peb_addr();
+fn bit(i: u32) -> (GuestPtr<u32>, u32) {
+    let p = ptr::peb();
     if i < SLOTS {
-        (p + peb::TLS_BITMAP_BITS as u64 + 4 * (i / 32) as u64, i % 32)
+        (field!(p, Peb.tls_bitmap_bits).cast::<u32>().add((i / 32) as usize), i % 32)
     } else {
         let j = i - SLOTS;
-        (p + peb::TLS_EXPANSION_BITMAP_BITS as u64 + 4 * (j / 32) as u64, j % 32)
+        (field!(p, Peb.tls_expansion_bitmap_bits).cast::<u32>().add((j / 32) as usize), j % 32)
     }
 }
 
 fn allocated(i: u32) -> bool {
     let (w, b) = bit(i);
-    read_u32(w) & (1 << b) != 0
+    w.read() & (1 << b) != 0
 }
 
-/// The address of the current thread's slot `i`, allocating the
-/// expansion slots if `create`.
-fn slot(i: u32, create: bool) -> Option<u64> {
-    let t = ptr::teb();
+/// Slot `i` of the thread whose TEB is `t`, if it has it: one of
+/// `TlsSlots`, or of the `TlsExpansionSlots` block.
+fn slot_of(t: GuestPtr<Teb>, i: u32) -> Option<GuestPtr<u64>> {
     if i < SLOTS {
-        return Some(t + teb::TLS_SLOTS as u64 + 8 * i as u64);
+        return Some(field!(t, Teb.tls_slots).cast::<u64>().add(i as usize));
     }
-    let mut x = read_u64(t + teb::TLS_EXPANSION_SLOTS as u64);
-    if x == 0 {
-        if !create {
-            return None;
+    let x = field!(t, Teb.tls_expansion_slots).read();
+    (x != 0).then(|| GuestPtr::<u64>::new(x).add((i - SLOTS) as usize))
+}
+
+/// The current thread's slot `i`, allocating the expansion slots if
+/// `create`.
+fn slot(i: u32, create: bool) -> Option<GuestPtr<u64>> {
+    let t = ptr::this_teb();
+    if i >= SLOTS && create {
+        let x = field!(t, Teb.tls_expansion_slots);
+        if x.read() == 0 {
+            // The TEB's until the thread ends (`thread::remove_teb`).
+            x.write(HeapBlock::new_zeroed(8 * EXPANSION as u64)?.into_raw());
         }
-        // The TEB's until the thread ends (`thread::remove_teb`).
-        x = HeapBlock::new_zeroed(8 * EXPANSION as u64)?.into_raw();
-        write_u64(t + teb::TLS_EXPANSION_SLOTS as u64, x);
     }
-    Some(x + 8 * (i - SLOTS) as u64)
+    slot_of(t, i)
 }
 
 /// `DWORD TlsAlloc(void)`
@@ -56,13 +62,13 @@ pub extern "system" fn TlsAlloc() -> u32 {
     let found = (0..SLOTS + EXPANSION).find(|&i| !allocated(i));
     if let Some(i) = found {
         let (w, b) = bit(i);
-        write_u32(w, read_u32(w) | 1 << b);
+        w.write(w.read() | 1 << b);
     }
     imports::RtlReleasePebLock();
     match found {
         Some(i) => {
             match slot(i, true) {
-                Some(s) => write_u64(s, 0),
+                Some(s) => s.write(0),
                 None => {
                     TlsFree(i);
                     base::set_error(err::NOT_ENOUGH_MEMORY);
@@ -89,24 +95,19 @@ pub extern "system" fn TlsFree(i: u32) -> u32 {
     let was = allocated(i);
     if was {
         let (w, b) = bit(i);
-        write_u32(w, read_u32(w) & !(1 << b));
+        w.write(w.read() & !(1 << b));
     }
     imports::RtlReleasePebLock();
     if !was {
         return fail(err::INVALID_PARAMETER);
     }
     crate::thread::for_each_teb(|t| {
-        if i < SLOTS {
-            write_u64(t + teb::TLS_SLOTS as u64 + 8 * i as u64, 0);
-        } else {
-            let x = read_u64(t + teb::TLS_EXPANSION_SLOTS as u64);
-            if x != 0 {
-                write_u64(x + 8 * (i - SLOTS) as u64, 0);
-            }
+        if let Some(s) = slot_of(GuestPtr::new(t), i) {
+            s.write(0);
         }
     });
     if let Some(s) = slot(i, false) {
-        write_u64(s, 0);
+        s.write(0);
     }
     TRUE
 }
@@ -119,7 +120,7 @@ pub extern "system" fn TlsGetValue2(i: u32) -> u64 {
         base::set_error(err::INVALID_PARAMETER);
         return 0;
     }
-    slot(i, false).map_or(0, read_u64)
+    slot(i, false).map_or(0, |s| s.read())
 }
 
 /// `LPVOID TlsGetValue(DWORD dwTlsIndex)`: sets the last error to 0 on
@@ -131,7 +132,7 @@ pub extern "system" fn TlsGetValue(i: u32) -> u64 {
         return 0;
     }
     base::set_error(err::SUCCESS);
-    slot(i, false).map_or(0, read_u64)
+    slot(i, false).map_or(0, |s| s.read())
 }
 
 /// `BOOL TlsSetValue(DWORD dwTlsIndex, LPVOID lpTlsValue)`
@@ -142,7 +143,7 @@ pub extern "system" fn TlsSetValue(i: u32, v: u64) -> u32 {
     }
     match slot(i, true) {
         Some(s) => {
-            write_u64(s, v);
+            s.write(v);
             TRUE
         }
         None => fail(err::NOT_ENOUGH_MEMORY),
@@ -204,5 +205,5 @@ pub extern "system" fn FlsSetValue(i: u32, v: u64) -> u32 {
 /// The process is detaching: the main thread's FLS callbacks run, as they
 /// do when any other thread ends (`RtlExitUserThread`).
 pub(crate) fn run_fls_callbacks() {
-    imports::RtlProcessFlsData(read_u64(ptr::teb() + teb::FLS_DATA as u64), 1);
+    imports::RtlProcessFlsData(field!(ptr::this_teb(), Teb.fls_data).read(), 1);
 }

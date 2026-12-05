@@ -22,8 +22,8 @@ use crt::cxxeh::{self, Action, Image, Mem, Tables};
 use guest_common::field;
 use guest_common::ptr::{GuestImage, GuestPtr, GuestSlice, addr_of, copy, read_u32, read_u64, write_u64};
 use nt_types::NtStatus;
-use nt_types::abi::{Context, DispatcherContext, ExceptionRecord};
-use nt_types::layout::{disposition as disp, exception_record as er, teb};
+use nt_types::abi::{Context, DispatcherContext, ExceptionRecord, Teb};
+use nt_types::layout::{disposition as disp, exception_record as er};
 use pe_core::image::{ImageHeaders, Infallibly};
 
 use crate::Runtime;
@@ -110,8 +110,8 @@ fn image_of<R: Runtime>(addr: u64) -> Option<(u64, u64)> {
 
 impl<R: Runtime> Guest<R> {
     pub fn new(record: u64, context: u64) -> Guest<R> {
-        let t = guest_common::ptr::teb();
-        let stack = (read_u64(t + teb::STACK_LIMIT as u64), read_u64(t + teb::STACK_BASE as u64));
+        let t = guest_common::ptr::this_teb();
+        let stack = (field!(t, Teb.stack_limit).read(), field!(t, Teb.stack_base).read());
         Guest {
             stack,
             trusted: [(record, size_of::<ExceptionRecord>() as u64), (context, size_of::<Context>() as u64)],

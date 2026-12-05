@@ -12,11 +12,11 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::field;
 use nt_types::NtStatus;
-use nt_types::layout::teb;
+use nt_types::abi::Teb;
 use rtl::heap::RecursiveLock;
 
 use crate::heap::HeapBlock;
-use crate::ptr::{self, GuestPtr, GuestSlice, read_u64, write_u64};
+use crate::ptr::{self, GuestPtr, GuestSlice};
 use crate::sync;
 
 /// `FLS_MAXIMUM_AVAILABLE` (10.0.19045).
@@ -72,8 +72,8 @@ fn valid(i: u32) -> bool {
 
 /// The calling thread's array, allocated (and listed) if `create`.
 fn data(create: bool) -> Option<u64> {
-    let at = ptr::teb() + teb::FLS_DATA as u64;
-    let d = read_u64(at);
+    let at = field!(ptr::this_teb(), Teb.fls_data);
+    let d = at.read();
     if d != 0 || !create {
         return (d != 0).then_some(d);
     }
@@ -86,7 +86,7 @@ fn data(create: bool) -> Option<u64> {
         return None;
     }
     // The thread's (its TEB's) until FLS_FREE.
-    write_u64(at, array.into_raw());
+    at.write(array.into_raw());
     Some(d)
 }
 
@@ -179,9 +179,9 @@ pub extern "system" fn RtlProcessFlsData(d: u64, flags: u32) {
             a.store(0, Ordering::Release);
         }
         unlock();
-        let at = ptr::teb() + teb::FLS_DATA as u64;
-        if read_u64(at) == d {
-            write_u64(at, 0);
+        let at = field!(ptr::this_teb(), Teb.fls_data);
+        if at.read() == d {
+            at.write(0);
         }
         drop(HeapBlock::from_raw(d));
     }

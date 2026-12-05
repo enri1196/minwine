@@ -37,7 +37,7 @@ use guest_common::handles::Table;
 use guest_common::ptr::GuestPtr;
 use imports::{self as im, HeapBlock};
 use nt_types::abi::{
-    ActCtxSectionKeyedData, DllVersionInfo, DllVersionInfo2, InitCommonControlsEx as Icc, PropSheetPageW,
+    ActCtxSectionKeyedData, DllVersionInfo, DllVersionInfo2, InitCommonControlsEx as Icc, Peb, PropSheetPageW,
 };
 
 // The forwarders of exports.def: `_TrackMouseEvent` is user32's
@@ -112,8 +112,7 @@ pub(crate) fn v6() -> bool {
 
 fn manifest_v6() -> bool {
     use manifest::blob::{Blob, S_ASSEMBLY};
-    let peb = ptr::read_u64(ptr::teb() + nt_types::layout::teb::PEB as u64);
-    let a = ptr::read_u64(peb + nt_types::layout::peb::ACTIVATION_CONTEXT_DATA as u64);
+    let a = field!(ptr::peb(), Peb.activation_context_data).read();
     if a == 0 {
         return false;
     }

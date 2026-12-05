@@ -18,7 +18,7 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use guest_common::field;
 use nt_types::NtStatus;
-use nt_types::layout::teb;
+use nt_types::abi::{ClientId, Peb, Teb};
 use rtl::heap::RecursiveLock;
 
 use crate::ptr::{
@@ -29,7 +29,7 @@ use crate::stubs;
 
 /// The calling thread's id (`TEB.ClientId.UniqueThread`).
 pub(crate) fn thread_id() -> u64 {
-    ptr::read_u64(ptr::teb() + teb::CLIENT_ID_THREAD as u64)
+    field!(field!(ptr::this_teb(), Teb.client_id), ClientId.unique_thread).read()
 }
 
 /// Spin briefly, then give the processor away.
@@ -377,7 +377,7 @@ const SRW_SPINS: u32 = 256;
 /// rounds on a multiprocessor; reading only, so the holder keeps its line.
 /// True if it became free.
 fn srw_spin(l: u64, free: impl Fn(u64) -> bool) -> bool {
-    if ptr::read_u32(crate::peb() + nt_types::layout::peb::NUMBER_OF_PROCESSORS as u64) <= 1 {
+    if field!(ptr::peb(), Peb.number_of_processors).read() <= 1 {
         return false;
     }
     for _ in 0..SRW_SPINS {

@@ -10,9 +10,8 @@ use core::mem::size_of;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, addr_of, read_u64, write_u32, write_u64};
-use nt_types::abi::{ClientId, ProcessorNumber, PsAttribute, PsAttributeList};
-use nt_types::layout::teb;
+use guest_common::ptr::{self, GuestPtr, addr_of, write_u32, write_u64};
+use nt_types::abi::{ClientId, ProcessorNumber, PsAttribute, PsAttributeList, Teb};
 use nt_types::sync::thread::{self as th, basic_information as tbi};
 use nt_types::{Handle, NtStatus};
 
@@ -61,10 +60,10 @@ pub(crate) fn remove_teb() {
         s.store(0, Ordering::Release);
     }
     imports::RtlReleaseSRWLockExclusive(tebs_lock());
-    let x = t + teb::TLS_EXPANSION_SLOTS as u64;
+    let x = field!(GuestPtr::<Teb>::new(t), Teb.tls_expansion_slots);
     // The TEB's expansion slots (`tls::slot`).
-    if let Some(slots) = HeapBlock::from_raw(read_u64(x)) {
-        write_u64(x, 0);
+    if let Some(slots) = HeapBlock::from_raw(x.read()) {
+        x.write(0);
         drop(slots);
     }
 }
@@ -528,9 +527,9 @@ pub extern "system" fn GetThreadDescription(h: u64, out: u64) -> u32 {
 /// `VOID GetCurrentThreadStackLimits(PULONG_PTR LowLimit, PULONG_PTR HighLimit)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetCurrentThreadStackLimits(low: u64, high: u64) {
-    let t = ptr::teb();
-    write_u64(low, read_u64(t + teb::DEALLOCATION_STACK as u64));
-    write_u64(high, read_u64(t + teb::STACK_BASE as u64));
+    let t = ptr::this_teb();
+    write_u64(low, field!(t, Teb.deallocation_stack).read());
+    write_u64(high, field!(t, Teb.stack_base).read());
 }
 
 /// `BOOL SetThreadStackGuarantee(PULONG StackSizeInBytes)`: the stack is committed whole, so

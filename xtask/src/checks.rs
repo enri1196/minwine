@@ -202,7 +202,7 @@ fn raw_allocation(rel: &str, code: &str) -> Option<String> {
 
 /// D688 rule 13: the files where a computed-address access is an error. A
 /// file joins when its area's unit removes its last one.
-const COMPUTED_ADDRESS_DENIED: [&str; 170] = [
+const COMPUTED_ADDRESS_DENIED: [&str; 191] = [
     // Unit U1: the public `lconv` through `GuestPtr<Lconv>`.
     "guest-dlls/guest-common/src/locale.rs",
     // §D unit 1: ntdll strings and conversions through `GuestPtr`/`GuestSlice`.
@@ -456,6 +456,29 @@ const COMPUTED_ADDRESS_DENIED: [&str; 170] = [
     "guest-dlls/bcrypt/src/kdf.rs",
     "guest-dlls/bcrypt/src/lib.rs",
     "guest-dlls/bcrypt/src/ptr.rs",
+    // Part 2's §I unit 6: the TEB, PEB, process parameters and
+    // `KUSER_SHARED_DATA`'s static part typed on both sides.
+    "crates/loader/src/process.rs",
+    "crates/loader/src/process/tests.rs",
+    "crates/nt-types/src/abi/process.rs",
+    "crates/runtime/src/ctrl.rs",
+    "crates/runtime/src/ctrl/tests.rs",
+    "crates/runtime/src/process.rs",
+    "crates/runtime/src/process/tests.rs",
+    "guest-dlls/comctl32/src/lib.rs",
+    "guest-dlls/kernelbase/src/actctx.rs",
+    "guest-dlls/kernelbase/src/process.rs",
+    "guest-dlls/kernelbase/src/thread.rs",
+    "guest-dlls/kernelbase/src/tls.rs",
+    "guest-dlls/ntdll/src/actctx.rs",
+    "guest-dlls/ntdll/src/critsec.rs",
+    "guest-dlls/ntdll/src/env.rs",
+    "guest-dlls/ntdll/src/except.rs",
+    "guest-dlls/ntdll/src/heap.rs",
+    "guest-dlls/ntdll/src/lib.rs",
+    "guest-dlls/ntdll/src/sync.rs",
+    "guest-dlls/ntdll/src/thread.rs",
+    "guest-dlls/vcruntime-eh/src/eh.rs",
 ];
 
 /// The accessors of D688 rule 13 (guest-common's `ptr.rs`, guest-mem's

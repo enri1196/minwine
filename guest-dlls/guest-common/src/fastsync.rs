@@ -118,9 +118,9 @@ pub fn wait_any_or_spin(handles: &[u64]) -> Option<u32> {
 /// The TSC-to-counter scale of `KUSER_SHARED_DATA`'s mapping (D109), when
 /// there is one and more than one processor to spin on; `None` otherwise.
 fn spin_clock() -> Option<u64> {
-    use nt_types::layout::{KUSER_SHARED_DATA, kuser_shared_data as kusd, peb, teb};
-    let peb = ptr::read_u64(ptr::teb() + teb::PEB as u64);
-    if ptr::read_u32(peb + peb::NUMBER_OF_PROCESSORS as u64) < 2 {
+    use nt_types::abi::Peb;
+    use nt_types::layout::{KUSER_SHARED_DATA, kuser_shared_data as kusd};
+    if crate::field!(ptr::peb(), Peb.number_of_processors).read() < 2 {
         return None;
     }
     let at = KUSER_SHARED_DATA + kusd::MINWINE_QPC as u64;

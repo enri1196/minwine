@@ -4,9 +4,9 @@
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::field;
-use guest_common::ptr::{self, addr_of, read_u16, read_u64};
+use guest_common::ptr::{self, addr_of, read_u16};
 use nt_types::NtStatus;
-use nt_types::layout::process_parameters as pp;
+use nt_types::abi::RtlUserProcessParameters;
 
 use crate::base::{self, BuffPtr, FALSE, UnicodeString, Wide, bool_of, err, fail};
 use crate::imports::{self, HeapBlock};
@@ -69,7 +69,7 @@ pub extern "system" fn SetEnvironmentVariableA(name: u64, value: u64) -> u32 {
 /// The process's block and its size in units, with the PEB lock held by
 /// the caller.
 pub(crate) fn block() -> (u64, usize) {
-    let b = read_u64(base::params() + pp::ENVIRONMENT as u64);
+    let b = field!(base::params(), RtlUserProcessParameters.environment).read();
     let mut i = 0usize;
     while read_u16(b + 2 * i as u64) != 0 || read_u16(b + 2 * i as u64 + 2) != 0 {
         i += 1;
@@ -200,7 +200,7 @@ pub extern "system" fn ExpandEnvironmentStringsA(src: u64, dst: u64, size: u32) 
 /// `LPWSTR GetCommandLineW(void)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetCommandLineW() -> u64 {
-    field!(base::param_string(pp::COMMAND_LINE), UnicodeString.buffer).read().addr()
+    field!(field!(base::params(), RtlUserProcessParameters.command_line), UnicodeString.buffer).read().addr()
 }
 
 static COMMAND_LINE_A: AtomicU64 = AtomicU64::new(0);

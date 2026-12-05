@@ -124,7 +124,7 @@ pub(crate) fn console_group(flags: u32, pid: u32, creator: u32) -> u32 {
 /// (D662 item 2, r4 `newconsole-group-grand-with-group-params 0x0`).
 pub fn initial_console_flags(flags: u32, creator_ignores: bool, shares: bool) -> u32 {
     let group = flags & cp::CREATE_NEW_PROCESS_GROUP != 0 && shares;
-    if creator_ignores || group { nt_types::layout::process_parameters::CONSOLE_IGNORE_CTRL_C } else { 0 }
+    if creator_ignores || group { nt_types::abi::RtlUserProcessParameters::CONSOLE_IGNORE_CTRL_C } else { 0 }
 }
 
 /// The creation flags of D278's table: refused, invalid, or accepted.

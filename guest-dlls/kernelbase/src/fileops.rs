@@ -10,9 +10,11 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, write_u32, write_u64};
 use nt_types::NtStatus;
-use nt_types::abi::{Copyfile2ExtendedParameters, FileRenameInformation, FileTime, Win32FileAttributeData};
+use nt_types::abi::{
+    Copyfile2ExtendedParameters, Curdir, FileRenameInformation, FileTime, KuserSharedData, RtlUserProcessParameters,
+    Win32FileAttributeData,
+};
 use nt_types::file::{access as acc, attribute, disposition as d, disposition_ex, info_class as ic, options as opt};
-use nt_types::layout::process_parameters as pp;
 
 use crate::base::{
     self, IoStatusBlock, NtPath, OBJ_CASE_INSENSITIVE, ObjectAttributes, TRUE, UnicodeString, Wide, bool_of, err, fail,
@@ -604,7 +606,8 @@ pub extern "system" fn SetCurrentDirectoryA(name: u64) -> u32 {
 
 /// The Windows directory from `KUSER_SHARED_DATA.NtSystemRoot`.
 fn system_root() -> (u64, usize) {
-    let at = nt_types::layout::KUSER_SHARED_DATA + nt_types::layout::kuser_shared_data::NT_SYSTEM_ROOT as u64;
+    let kusd = GuestPtr::<KuserSharedData>::new(nt_types::layout::KUSER_SHARED_DATA);
+    let at = field!(kusd, KuserSharedData.nt_system_root).addr();
     (at, ptr::wcslen(at))
 }
 
@@ -720,7 +723,8 @@ pub extern "system" fn SearchPathW(path: u64, name: u64, ext: u64, size: u32, bu
         for which in 0..4 {
             let n = match which {
                 0 => {
-                    let img = field!(base::param_string(pp::IMAGE_PATH_NAME), UnicodeString.buffer).read().addr();
+                    let path = field!(base::params(), RtlUserProcessParameters.image_path_name);
+                    let img = field!(path, UnicodeString.buffer).read().addr();
                     let l = ptr::wcslen(img);
                     let cut = (0..l).rev().find(|&i| read_u16(img + 2 * i as u64) == b'\\' as u16).unwrap_or(0);
                     ptr::copy(dirs.addr(), img, 2 * cut as u64);
@@ -863,6 +867,7 @@ pub(crate) fn volume_handle(root: u64) -> Result<u64, u32> {
     if root != 0 && read_u16(root) != 0 {
         return base::open_dos(root, acc::FILE_READ_ATTRIBUTES, opts);
     }
-    let cwd = field!(base::param_string(pp::CURRENT_DIRECTORY_DOS_PATH), UnicodeString.buffer).read().addr();
+    let dir = field!(base::params(), RtlUserProcessParameters.current_directory);
+    let cwd = field!(field!(dir, Curdir.dos_path), UnicodeString.buffer).read().addr();
     base::open_dos(cwd, acc::FILE_READ_ATTRIBUTES, opts)
 }

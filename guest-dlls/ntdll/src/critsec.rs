@@ -17,8 +17,7 @@
 
 use guest_common::field;
 use nt_types::NtStatus;
-use nt_types::abi::RtlCriticalSection;
-use nt_types::layout::peb;
+use nt_types::abi::{Peb, RtlCriticalSection};
 
 use crate::ptr::{self, GuestPtr, read_u32, read_u64, write_u32, write_u64};
 use crate::sync;
@@ -40,7 +39,7 @@ fn thread_id() -> u64 {
 
 /// Does spinning make sense (more than one processor)?
 fn multiprocessor() -> bool {
-    ptr::read_u32(crate::peb() + peb::NUMBER_OF_PROCESSORS as u64) > 1
+    field!(ptr::peb(), Peb.number_of_processors).read() > 1
 }
 
 /// Take ownership of a section whose `LockCount` the caller moved.

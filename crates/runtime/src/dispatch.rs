@@ -18,6 +18,7 @@
 //! notifications, guest callbacks included. Thread creation and the thread
 //! calls are in [`crate::spawn`].
 
+use std::mem::offset_of;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant};
@@ -26,8 +27,9 @@ use gateway::{CallCtx, Completion, InProcessGateway, NtGateway};
 use guest_mem::GuestMemory;
 use nt_abi::local::{LOCK_TRY_ONLY, LocalRequest, MapView};
 use nt_abi::{NtReply, Output};
+use nt_types::abi::Peb;
 use nt_types::file::access;
-use nt_types::layout::{PAGE_SIZE, peb};
+use nt_types::layout::PAGE_SIZE;
 use nt_types::{Class, Handle, NtStatus, RawCall, Sysno};
 use pe::{Image, Symbol};
 use sys::entry::{GuestReturn, IntegerReturn, Win64CallFrame};
@@ -668,7 +670,7 @@ impl<H: Host> Runtime<H> {
     pub fn set_peb(&self, peb_addr: u64) -> Result<(), RunError> {
         *lock(&self.peb) = peb_addr;
         let ldr = lock(&self.modules).ldr_data().unwrap_or(0);
-        self.with_vm(|vm| vm.write(peb_addr + peb::LDR as u64, &ldr.to_le_bytes()))
+        self.with_vm(|vm| vm.write(peb_addr + offset_of!(Peb, ldr) as u64, &ldr.to_le_bytes()))
             .map_err(|err| RunError::Vm { what: "PEB", err })
     }
 

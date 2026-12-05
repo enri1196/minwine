@@ -7,8 +7,8 @@
 //! Windows code reads them.
 
 use nt_types::NtStatus;
-use nt_types::abi::UnicodeString;
-use nt_types::layout::{ldr_data_table_entry as le, peb as p, peb_ldr_data as pl};
+use nt_types::abi::{Peb, UnicodeString};
+use nt_types::layout::{ldr_data_table_entry as le, peb_ldr_data as pl};
 
 use guest_common::field;
 use pe_core::image::{
@@ -16,7 +16,6 @@ use pe_core::image::{
     Infallibly, OPTIONAL_HEADER, Section,
 };
 
-use crate::peb;
 use crate::ptr::{self, GuestImage, GuestPtr, GuestSlice, addr_of, read_u32, read_u64, write_u64};
 use crate::strings::set;
 use crate::stubs;
@@ -26,7 +25,7 @@ const MAX_ENTRIES: usize = 1024;
 
 /// The entries of the load-order list.
 fn entries() -> impl Iterator<Item = u64> {
-    let ldr = read_u64(peb() + p::LDR as u64);
+    let ldr = field!(ptr::peb(), Peb.ldr).read();
     let head = ldr + pl::IN_LOAD_ORDER_MODULE_LIST as u64;
     let mut link = if ldr == 0 { head } else { read_u64(head) };
     let mut n = 0;
@@ -66,7 +65,7 @@ pub extern "system" fn LdrFindEntryForAddress(addr: u64, entry: u64) -> u32 {
 /// NULL means the exe.
 #[unsafe(no_mangle)]
 pub extern "system" fn LdrGetDllFullName(module: u64, full: GuestPtr<UnicodeString>) -> u32 {
-    let base = if module == 0 { read_u64(peb() + p::IMAGE_BASE_ADDRESS as u64) } else { module };
+    let base = if module == 0 { field!(ptr::peb(), Peb.image_base_address).read() } else { module };
     let Some(e) = entries().find(|&e| read_u64(e + le::DLL_BASE as u64) == base) else {
         return NtStatus::DLL_NOT_FOUND.to_raw();
     };

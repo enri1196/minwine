@@ -5,8 +5,7 @@
 
 use guest_common::field;
 use guest_common::ptr::{GuestPtr, addr_of, teb_read_u32, write_u32};
-use nt_types::abi::ThreadBasicInformation;
-use nt_types::layout::teb;
+use nt_types::abi::{Teb, ThreadBasicInformation};
 
 use crate::imports;
 use crate::layout::{CsStorage, Mtx, Thrd};
@@ -24,7 +23,7 @@ const THREAD_BASIC_INFORMATION: u32 = 0;
 /// (`TEB.ClientId.UniqueThread`, its low 32 bits).
 #[unsafe(no_mangle)]
 pub extern "C" fn _Thrd_id() -> u32 {
-    teb_read_u32(teb::CLIENT_ID_THREAD)
+    teb_read_u32(core::mem::offset_of!(Teb, client_id) + core::mem::offset_of!(nt_types::abi::ClientId, unique_thread))
 }
 
 /// `_Thrd_result _Thrd_join(_Thrd_t thr, int *res)`: wait for the thread,

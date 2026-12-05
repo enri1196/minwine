@@ -356,7 +356,7 @@ crate::abi_struct! {
 crate::abi_struct! {
     #[layout(size = 24, no_padding, plain)]
     /// `TEB_ACTIVE_FRAME` (phnt `ntpebteb.h`, x64): an entry of the list
-    /// `TEB.ActiveFrame` (`layout::teb::ACTIVE_FRAME`) heads, which
+    /// `TEB.ActiveFrame` (`Teb::active_frame`) heads, which
     /// `RtlPushFrame` and `RtlPopFrame` keep. Today: ntdll `except.rs`,
     /// `Previous` at 8.
     #[repr(C)]

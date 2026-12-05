@@ -27,11 +27,11 @@
 use core::mem::size_of;
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, addr_of, read_u32, read_u64, write_u8, write_u16, write_u32, write_u64};
+use guest_common::ptr::{self, GuestPtr, addr_of, read_u32, write_u8, write_u16, write_u32, write_u64};
 use guest_common::sync::SpinLock;
 use nt_types::abi::{
     CharInfo, ConsoleCursorInfo, ConsoleReadConsoleControl, ConsoleScreenBufferInfo, ConsoleScreenBufferInfoEx, Coord,
-    InputRecord, SmallRect,
+    InputRecord, RtlUserProcessParameters, SmallRect,
 };
 use nt_types::console::{
     AllocReply, AllocRequest, AttachRequest, ClosePseudoRequest, CreatePseudoRequest, CreateScreenBufferRequest,
@@ -993,7 +993,7 @@ fn hresult_of(error: u32) -> u32 {
 fn null_std_slots() -> u32 {
     let mut mask = 0;
     for (i, which) in [0xFFFF_FFF6u32, 0xFFFF_FFF5, 0xFFFF_FFF4].into_iter().enumerate() {
-        if base::std_handle_slot(which).is_some_and(|slot| read_u64(slot) == 0) {
+        if base::std_handle_slot(which).is_some_and(|slot| slot.read() == 0) {
             mask |= 1 << i;
         }
     }
@@ -1008,15 +1008,12 @@ fn attached(handles: &[u64; 3]) {
     for (i, which) in [0xFFFF_FFF6u32, 0xFFFF_FFF5, 0xFFFF_FFF4].into_iter().enumerate() {
         if let Some(slot) = base::std_handle_slot(which)
             && handles[i] != 0
-            && read_u64(slot) == 0
+            && slot.read() == 0
         {
-            write_u64(slot, handles[i]);
+            slot.write(handles[i]);
         }
     }
-    write_u64(
-        base::params() + nt_types::layout::process_parameters::CONSOLE_HANDLE as u64,
-        nt_types::console::CONNECTION_MARKER,
-    );
+    field!(base::params(), RtlUserProcessParameters.console_handle).write(nt_types::console::CONNECTION_MARKER);
     register_ctrl_routine();
 }
 
@@ -1098,7 +1095,7 @@ pub extern "system" fn FreeConsole() -> u32 {
         base::nt_error(s);
         return FALSE;
     }
-    write_u64(base::params() + nt_types::layout::process_parameters::CONSOLE_HANDLE as u64, 0);
+    field!(base::params(), RtlUserProcessParameters.console_handle).write(0);
     TRUE
 }
 
@@ -1193,13 +1190,14 @@ struct Handlers {
 /// snapshot are a few words.
 static HANDLERS: SpinLock<Handlers> = SpinLock::new(Handlers { list: [0; MAX_HANDLERS], count: 0 });
 
-/// The process parameters' `ConsoleFlags` (D654 item 2).
+/// The address of the process parameters' `ConsoleFlags` (D654 item 2),
+/// which is changed with atomic operations.
 fn console_flags() -> u64 {
-    base::params() + nt_types::layout::process_parameters::CONSOLE_FLAGS as u64
+    field!(base::params(), RtlUserProcessParameters.console_flags).addr()
 }
 
 fn ignores_ctrl_c() -> bool {
-    ptr::load_u32(console_flags()) & nt_types::layout::process_parameters::CONSOLE_IGNORE_CTRL_C != 0
+    ptr::load_u32(console_flags()) & RtlUserProcessParameters::CONSOLE_IGNORE_CTRL_C != 0
 }
 
 /// `BOOL SetConsoleCtrlHandler(PHANDLER_ROUTINE HandlerRoutine, BOOL Add)`
@@ -1210,7 +1208,7 @@ fn ignores_ctrl_c() -> bool {
 /// that is not there is 87 (r1 `remove-again`).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetConsoleCtrlHandler(handler: u64, add: u32) -> u32 {
-    use nt_types::layout::process_parameters::CONSOLE_IGNORE_CTRL_C;
+    const CONSOLE_IGNORE_CTRL_C: u32 = RtlUserProcessParameters::CONSOLE_IGNORE_CTRL_C;
     if handler == 0 {
         let at = console_flags();
         loop {

@@ -728,7 +728,7 @@ pub fn decode(bytes: &[u8], fd_count: u32) -> R<Bootstrap> {
                 if b.thread_flags & !1 != 0 {
                     return Err(bad("unknown thread flags"));
                 }
-                if b.console_flags & !nt_types::layout::process_parameters::CONSOLE_IGNORE_CTRL_C != 0 {
+                if b.console_flags & !nt_types::abi::RtlUserProcessParameters::CONSOLE_IGNORE_CTRL_C != 0 {
                     return Err(bad("unknown console flags"));
                 }
             }

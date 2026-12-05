@@ -13,7 +13,10 @@ use core::fmt;
 use core::marker::PhantomData;
 use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 
-use nt_types::layout::{GATE_PAGE, teb};
+use core::mem::offset_of;
+
+use nt_types::abi::{Peb, RtlUserProcessParameters, Teb};
+use nt_types::layout::GATE_PAGE;
 use nt_types::{NtStatus, RawCall};
 
 /// The runtime's gate entry (`extern "win64"`, which `"system"` is on the
@@ -54,11 +57,11 @@ pub fn teb_write_u32(offset: usize, value: u32) {
 
 /// `TEB.LastErrorValue`.
 pub fn last_error() -> u32 {
-    teb_read_u32(teb::LAST_ERROR_VALUE)
+    teb_read_u32(offset_of!(Teb, last_error_value))
 }
 
 pub fn set_last_error(e: u32) {
-    teb_write_u32(teb::LAST_ERROR_VALUE, e)
+    teb_write_u32(offset_of!(Teb, last_error_value), e)
 }
 
 // ------------------------------------------------------------ memory
@@ -175,6 +178,21 @@ pub fn teb() -> u64 {
         core::arch::asm!("mov {v}, qword ptr gs:[0x30]", v = out(reg) v, options(nostack, readonly, preserves_flags))
     };
     v
+}
+
+/// This thread's TEB ([`teb`]), typed.
+pub fn this_teb() -> GuestPtr<Teb> {
+    GuestPtr::new(teb())
+}
+
+/// The process's PEB (`TEB.ProcessEnvironmentBlock`).
+pub fn peb() -> GuestPtr<Peb> {
+    GuestPtr::new(crate::field!(this_teb(), Teb.process_environment_block).read())
+}
+
+/// The process's `RTL_USER_PROCESS_PARAMETERS` (`PEB.ProcessParameters`).
+pub fn process_parameters() -> GuestPtr<RtlUserProcessParameters> {
+    GuestPtr::new(crate::field!(peb(), Peb.process_parameters).read())
 }
 
 /// The guest address of a function of the DLL (see [`fn_addr!`](crate::fn_addr!)).
@@ -497,6 +515,14 @@ pod!(
     crt::abi::CatchRecord,
     // The window bridge's shared layouts (D694).
     nt_types::window::PropEntry,
+    // The process start structures (the step 7 audit's part 2 §I unit 6).
+    nt_types::abi::Teb,
+    nt_types::abi::TebBlock,
+    nt_types::abi::Peb,
+    nt_types::abi::Curdir,
+    nt_types::abi::RtlUserProcessParameters,
+    nt_types::abi::KSystemTime,
+    nt_types::abi::KuserSharedData,
 );
 
 // SAFETY: an array of `Pod` values is `Pod`.

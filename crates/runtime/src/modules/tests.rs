@@ -345,7 +345,7 @@ fn static_tls_gets_an_index_a_block_and_callbacks() {
     assert_eq!(m.tls_block(teb_addr, "fixdll.dll"), None, "no TEB yet");
 
     m.set_main_teb(&mut e, teb_addr).unwrap();
-    let array = e.u64(teb_addr + teb::THREAD_LOCAL_STORAGE_POINTER as u64);
+    let array = e.u64(teb_addr + offset_of!(Teb, thread_local_storage_pointer) as u64);
     assert_ne!(array, 0);
     let block = e.u64(array);
     assert_eq!(Some(block), m.tls_block(teb_addr, "fixdll.dll"));
@@ -374,7 +374,7 @@ fn static_tls_gets_an_index_a_block_and_callbacks() {
     // and a module loaded later gets a block in both threads.
     let teb2 = teb(&mut e);
     m.add_thread(&mut e, teb2).unwrap();
-    let array2 = e.u64(teb2 + teb::THREAD_LOCAL_STORAGE_POINTER as u64);
+    let array2 = e.u64(teb2 + offset_of!(Teb, thread_local_storage_pointer) as u64);
     assert!(array2 != 0 && array2 != array);
     let (b0, b1) = (e.u64(array2), e.u64(array2 + 8));
     assert!(b0 != 0 && b1 != 0 && b0 != block, "its own copies");
@@ -384,7 +384,7 @@ fn static_tls_gets_an_index_a_block_and_callbacks() {
     assert!(e.u64(array + 16) != 0 && e.u64(array2 + 16) != 0, "a later module gets a block in every thread");
     // Ending the thread frees what it had.
     m.remove_thread(&mut e, teb2);
-    assert_eq!(e.u64(teb2 + teb::THREAD_LOCAL_STORAGE_POINTER as u64), 0);
+    assert_eq!(e.u64(teb2 + offset_of!(Teb, thread_local_storage_pointer) as u64), 0);
     assert_eq!(e.vm.query(b0).unwrap().state, State::Free);
     assert_eq!(e.vm.query(array2).unwrap().state, State::Free);
     assert_ne!(e.u64(array), 0, "the main thread keeps its blocks");

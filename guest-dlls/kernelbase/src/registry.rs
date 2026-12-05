@@ -1671,7 +1671,7 @@ pub extern "system" fn RegLoadAppKeyW(file: u64, out: u64, sam: u32, options: u3
         return e::INVALID_PARAMETER;
     }
     // A GUID of its own for each load.
-    let seed = ptr::rdtsc_ordered() ^ ((APP_HIVES.fetch_add(1, Ordering::Relaxed) as u64) << 40) ^ base::peb_addr();
+    let seed = ptr::rdtsc_ordered() ^ ((APP_HIVES.fetch_add(1, Ordering::Relaxed) as u64) << 40) ^ ptr::peb().addr();
     let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
     let mut target = ascii(r"\REGISTRY\A\{");
     let hex = b"0123456789ABCDEF";

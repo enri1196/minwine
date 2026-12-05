@@ -1,0 +1,605 @@
+//! The process start structures (phnt `ntpebteb.h`, `ntrtl.h` and
+//! `ntexapi.h`, x64): the TEB, the PEB, `RTL_USER_PROCESS_PARAMETERS` and
+//! `KUSER_SHARED_DATA`, which the host builds before the first guest
+//! instruction and ntdll, kernelbase and the other guest DLLs read (the
+//! step 7 audit's part 2 §I unit 6).
+//!
+//! Only the fields minwine reads or writes have names; the rest are
+//! reserved byte runs (`_r*`), each doc naming the phnt fields it covers.
+//! Each size and named offset is a literal from phnt, as D31 checked it
+//! (compiled with llvm-mingw, `offsetof` printed), and was asserted against
+//! the `nt_types::layout` constants these structs replace (`teb`, `peb`,
+//! `process_parameters`, `kuser_shared_data`) before those went. The
+//! reserved runs and the `_pad*` holes are zero in everything the host
+//! writes, so a whole-struct write stores the bytes the field-by-field
+//! writes stored (D688 rule 10).
+
+use super::{ClientId, UnicodeString};
+
+crate::abi_struct! {
+    #[layout(size = 0x1838, no_padding, plain)]
+    /// `TEB` as 10.0.19045 lays it out (phnt `ntpebteb.h`; 0x1838 bytes).
+    /// The host writes it (loader `process.rs` `teb`, for the main thread
+    /// and each new one, and runtime `modules.rs`'s
+    /// `ThreadLocalStoragePointer`); ntdll, kernelbase, guest-common,
+    /// vcruntime-eh and msvcp140 read and write their fields, through
+    /// `GuestPtr` projections or, for `gs:`-relative accesses,
+    /// `offset_of!`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Teb {
+        /// `NT_TIB.ExceptionList`: unused on x64.
+        pub exception_list: u64 = 0x00,
+        /// `NT_TIB.StackBase`: the top of the stack (exclusive).
+        pub stack_base: u64 = 0x08,
+        /// `NT_TIB.StackLimit`: the lowest committed address of the stack.
+        pub stack_limit: u64 = 0x10,
+        /// `NT_TIB.SubSystemTib`, `FiberData`, `ArbitraryUserPointer`.
+        pub _r0: [u8; 0x18] = 0x18,
+        /// `NT_TIB.Self`: the TEB's own address (`gs:[0x30]`).
+        pub nt_tib_self: u64 = 0x30,
+        /// `EnvironmentPointer`.
+        pub _r1: [u8; 8] = 0x38,
+        pub client_id: ClientId = 0x40,
+        /// `ActiveRpcHandle`.
+        pub _r2: [u8; 8] = 0x50,
+        pub thread_local_storage_pointer: u64 = 0x58,
+        pub process_environment_block: u64 = 0x60,
+        pub last_error_value: u32 = 0x68,
+        /// `CountOfOwnedCriticalSections` to `WorkingOnBehalfTicket`
+        /// (`ActivationStack` at 0x290 among them).
+        pub _r3: [u8; 0x254] = 0x6C,
+        /// `NTSTATUS ExceptionCode`: what `KiRaiseUserExceptionDispatcher`
+        /// raises (M7).
+        pub exception_code: u32 = 0x2C0,
+        /// The hole before `ActivationContextStackPointer`.
+        pub _pad0: u32 = 0x2C4,
+        /// `PACTIVATION_CONTEXT_STACK ActivationContextStackPointer` (D315).
+        pub activation_context_stack_pointer: u64 = 0x2C8,
+        /// `InstrumentationCallbackSp` to `RealClientId`, the GDI batch and
+        /// the rest before `LastStatusValue`.
+        pub _r4: [u8; 0xF80] = 0x2D0,
+        /// `LastStatusValue`, which
+        /// `RtlSetLastWin32ErrorAndNtStatusFromNtStatus` stores (checked
+        /// under the oracle).
+        pub last_status_value: u32 = 0x1250,
+        /// The hole before `StaticUnicodeString`.
+        pub _pad1: u32 = 0x1254,
+        /// `StaticUnicodeString`, `StaticUnicodeBuffer[261]`.
+        pub _r5: [u8; 0x220] = 0x1258,
+        /// `DeallocationStack`: the start of the stack's reservation.
+        pub deallocation_stack: u64 = 0x1478,
+        /// `TlsSlots[TLS_MINIMUM_AVAILABLE]`.
+        pub tls_slots: [u64; 64] = 0x1480,
+        /// `TlsLinks`, `Vdm`, `ReservedForNtRpc`, `DbgSsReserved[2]` (D683).
+        pub _r6: [u8; 0x30] = 0x1680,
+        /// `ULONG HardErrorMode`: the thread's error mode, which
+        /// `RtlGetThreadErrorMode` and `RtlSetThreadErrorMode` keep.
+        pub hard_error_mode: u32 = 0x16B0,
+        /// `Instrumentation[11]` to `ThreadPoolData`.
+        pub _r7: [u8; 0xCC] = 0x16B4,
+        /// `PVOID *TlsExpansionSlots`: the slots behind the 64.
+        pub tls_expansion_slots: u64 = 0x1780,
+        /// `ChpeV2CpuAreaInfo` to `CurrentTransactionHandle`.
+        pub _r8: [u8; 0x38] = 0x1788,
+        /// `ActiveFrame`: the `RtlPushFrame` list (M7).
+        pub active_frame: u64 = 0x17C0,
+        /// `FlsData`: kernelbase's per-thread fiber-local storage (M4).
+        pub fls_data: u64 = 0x17C8,
+        /// The thread's UI-language fields (M9 Task 41, D667 item 2; native
+        /// run r1 of `m9_uilang_probe`, `teb`): `PreferredLanguages` (the
+        /// thread preferred list, a block of the default process heap),
+        /// `UserPrefLanguages` and `MergedPrefLanguages` (the user and
+        /// merged lists, filled by the first merged query) and
+        /// `MuiImpersonation` (a ULONG flag the merged query sets). Checked
+        /// as D31 says: phnt's `ntpebteb.h` (master of 2026-12-02).
+        pub preferred_languages: u64 = 0x17D0,
+        pub user_pref_languages: u64 = 0x17D8,
+        pub merged_pref_languages: u64 = 0x17E0,
+        pub mui_impersonation: u32 = 0x17E8,
+        /// `CrossTebFlags` to `EffectiveContainerId`.
+        pub _r9: [u8; 0x4C] = 0x17EC,
+    }
+}
+
+impl Teb {
+    /// Bytes reserved for a TEB: two pages, [`TebBlock`].
+    pub const ALLOC_SIZE: usize = 0x2000;
+    /// `TLS_MINIMUM_AVAILABLE`: the slots in the TEB itself.
+    pub const TLS_SLOT_COUNT: usize = 64;
+    /// `TLS_EXPANSION_SLOTS`: the slots behind `TlsExpansionSlots`.
+    pub const TLS_EXPANSION_SLOT_COUNT: usize = 1024;
+}
+
+impl Default for Teb {
+    /// All zero (`Default` is not derived for the long reserved runs).
+    fn default() -> Self {
+        Teb {
+            exception_list: 0,
+            stack_base: 0,
+            stack_limit: 0,
+            _r0: [0; 0x18],
+            nt_tib_self: 0,
+            _r1: [0; 8],
+            client_id: ClientId::default(),
+            _r2: [0; 8],
+            thread_local_storage_pointer: 0,
+            process_environment_block: 0,
+            last_error_value: 0,
+            _r3: [0; 0x254],
+            exception_code: 0,
+            _pad0: 0,
+            activation_context_stack_pointer: 0,
+            _r4: [0; 0xF80],
+            last_status_value: 0,
+            _pad1: 0,
+            _r5: [0; 0x220],
+            deallocation_stack: 0,
+            tls_slots: [0; 64],
+            _r6: [0; 0x30],
+            hard_error_mode: 0,
+            _r7: [0; 0xCC],
+            tls_expansion_slots: 0,
+            _r8: [0; 0x38],
+            active_frame: 0,
+            fls_data: 0,
+            preferred_languages: 0,
+            user_pref_languages: 0,
+            merged_pref_languages: 0,
+            mui_impersonation: 0,
+            _r9: [0; 0x4C],
+        }
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 0x2000, no_padding)]
+    /// The two pages minwine reserves for each thread's TEB
+    /// ([`Teb::ALLOC_SIZE`]): Windows' TEB, then minwine's own slots past
+    /// its end (0x1838), where no program looks. ntdll `heap.rs` reaches
+    /// `heap_cache` through it; the host writes only the [`Teb`].
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct TebBlock {
+        pub teb: Teb = 0,
+        pub _r0: [u8; 0xC8] = 0x1838,
+        /// The thread's process-heap cache (D393): a block of the process
+        /// heap, or NULL.
+        pub heap_cache: u64 = 0x1900,
+        pub _r1: [u8; 0x6F8] = 0x1908,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 0x7C8, no_padding, plain)]
+    /// `PEB` as 10.0.19045 lays it out (phnt `ntpebteb.h`; 0x7C8 bytes).
+    /// The host writes it (loader `process.rs` `peb`; runtime
+    /// `process.rs` `place_activation_contexts` and `dispatch.rs`
+    /// `set_peb` store one field each); ntdll writes `ProcessHeap`,
+    /// `FastPebLock` and the TLS bitmaps at its start; ntdll, kernelbase,
+    /// guest-common and comctl32 read it, and runtime `ctrl.rs` reads
+    /// `ProcessParameters`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Peb {
+        /// `InheritedAddressSpace`, `ReadImageFileExecOptions`.
+        pub _r0: [u8; 2] = 0x00,
+        pub being_debugged: u8 = 0x02,
+        /// `BitField`, the hole after it and `Mutant`.
+        pub _r1: [u8; 0xD] = 0x03,
+        pub image_base_address: u64 = 0x10,
+        /// `PPEB_LDR_DATA Ldr`.
+        pub ldr: u64 = 0x18,
+        pub process_parameters: u64 = 0x20,
+        /// `SubSystemData`.
+        pub _r2: [u8; 8] = 0x28,
+        pub process_heap: u64 = 0x30,
+        /// `PRTL_CRITICAL_SECTION FastPebLock`.
+        pub fast_peb_lock: u64 = 0x38,
+        /// `AtlThunkSListPtr` to `SystemReserved`/`AtlThunkSListPtr32`.
+        pub _r3: [u8; 0x38] = 0x40,
+        /// `PRTL_BITMAP TlsBitmap` and its `ULONG TlsBitmapBits[2]`
+        /// (checked under the oracle, M4).
+        pub tls_bitmap: u64 = 0x78,
+        pub tls_bitmap_bits: [u32; 2] = 0x80,
+        /// `ReadOnlySharedMemoryBase` to `UnicodeCaseTableData`.
+        pub _r4: [u8; 0x30] = 0x88,
+        pub number_of_processors: u32 = 0xB8,
+        pub nt_global_flag: u32 = 0xBC,
+        /// `CriticalSectionTimeout` to `GdiDCAttributeList`.
+        pub _r5: [u8; 0x50] = 0xC0,
+        pub loader_lock: u64 = 0x110,
+        pub os_major_version: u32 = 0x118,
+        pub os_minor_version: u32 = 0x11C,
+        pub os_build_number: u16 = 0x120,
+        pub os_csd_version: u16 = 0x122,
+        /// `VER_PLATFORM_WIN32_NT` ([`Peb::PLATFORM_WIN32_NT`]).
+        pub os_platform_id: u32 = 0x124,
+        /// `IMAGE_OPTIONAL_HEADER.Subsystem`.
+        pub image_subsystem: u32 = 0x128,
+        pub image_subsystem_major_version: u32 = 0x12C,
+        pub image_subsystem_minor_version: u32 = 0x130,
+        /// The hole after it, `ActiveProcessAffinityMask`,
+        /// `GdiHandleBuffer[60]` and `PostProcessInitRoutine`.
+        pub _r6: [u8; 0x104] = 0x134,
+        /// `PRTL_BITMAP TlsExpansionBitmap` and `ULONG
+        /// TlsExpansionBitmapBits[32]`.
+        pub tls_expansion_bitmap: u64 = 0x238,
+        pub tls_expansion_bitmap_bits: [u32; 32] = 0x240,
+        pub session_id: u32 = 0x2C0,
+        /// The hole after it, `AppCompatFlags` to `CSDVersion`.
+        pub _r7: [u8; 0x34] = 0x2C4,
+        /// The process default compiled context (minwine's `mwAC` blob,
+        /// D313/D314), absent without a manifest.
+        pub activation_context_data: u64 = 0x2F8,
+        /// `ProcessAssemblyStorageMap`.
+        pub _r8: [u8; 8] = 0x300,
+        /// The system default compiled context (D314).
+        pub system_default_activation_context_data: u64 = 0x308,
+        /// `SystemAssemblyStorageMap` to the end.
+        pub _r9: [u8; 0x4B8] = 0x310,
+    }
+}
+
+impl Peb {
+    /// Bytes reserved for the PEB: one page (on 10.0.26100 the last nonzero
+    /// byte of its page is at 0x7BD, run r1 of `m9_version_probe`,
+    /// `peb-page-last-nonzero`).
+    pub const ALLOC_SIZE: usize = 0x1000;
+    /// `VER_PLATFORM_WIN32_NT`.
+    pub const PLATFORM_WIN32_NT: u32 = 2;
+}
+
+impl Default for Peb {
+    /// All zero (`Default` is not derived for the long reserved runs).
+    fn default() -> Self {
+        Peb {
+            _r0: [0; 2],
+            being_debugged: 0,
+            _r1: [0; 0xD],
+            image_base_address: 0,
+            ldr: 0,
+            process_parameters: 0,
+            _r2: [0; 8],
+            process_heap: 0,
+            fast_peb_lock: 0,
+            _r3: [0; 0x38],
+            tls_bitmap: 0,
+            tls_bitmap_bits: [0; 2],
+            _r4: [0; 0x30],
+            number_of_processors: 0,
+            nt_global_flag: 0,
+            _r5: [0; 0x50],
+            loader_lock: 0,
+            os_major_version: 0,
+            os_minor_version: 0,
+            os_build_number: 0,
+            os_csd_version: 0,
+            os_platform_id: 0,
+            image_subsystem: 0,
+            image_subsystem_major_version: 0,
+            image_subsystem_minor_version: 0,
+            _r6: [0; 0x104],
+            tls_expansion_bitmap: 0,
+            tls_expansion_bitmap_bits: [0; 32],
+            session_id: 0,
+            _r7: [0; 0x34],
+            activation_context_data: 0,
+            _r8: [0; 8],
+            system_default_activation_context_data: 0,
+            _r9: [0; 0x4B8],
+        }
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 0x18, no_padding, plain)]
+    /// `CURDIR` (phnt `ntrtl.h`): the current directory's DOS path and its
+    /// handle.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Curdir {
+        pub dos_path: UnicodeString = 0,
+        pub handle: u64 = 0x10,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 0x440, no_padding, plain)]
+    /// `RTL_USER_PROCESS_PARAMETERS` without the strings that follow it,
+    /// as 10.0.19045 lays it out, up to `DefaultThreadpoolThreadMaximum`
+    /// (phnt `ntrtl.h`). The loader writes it with its string buffers after
+    /// it (`process.rs` `process_parameters`, normalized: the buffers hold
+    /// absolute addresses); ntdll (`env.rs`, `path.rs`) and kernelbase
+    /// (`base.rs`, `env.rs`, `process.rs`, `console.rs`, `fileops.rs`)
+    /// read and write it, and runtime `ctrl.rs` reads `ConsoleFlags`. The
+    /// `STARTUPINFO` fields a creator passes on are ten ULONGs after
+    /// `Environment`, then a hole before `WindowTitle` (D683).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct RtlUserProcessParameters {
+        pub maximum_length: u32 = 0x00,
+        pub length: u32 = 0x04,
+        /// [`RtlUserProcessParameters::FLAG_NORMALIZED`] and others.
+        pub flags: u32 = 0x08,
+        pub debug_flags: u32 = 0x0C,
+        /// NULL without a console, else minwine's connection marker (D651
+        /// item 1).
+        pub console_handle: u64 = 0x10,
+        /// Bit 0 ([`RtlUserProcessParameters::CONSOLE_IGNORE_CTRL_C`]) is
+        /// `SetConsoleCtrlHandler(NULL, TRUE)`'s (D654 item 2).
+        pub console_flags: u32 = 0x18,
+        /// The hole before `StandardInput`.
+        pub _pad0: u32 = 0x1C,
+        pub standard_input: u64 = 0x20,
+        pub standard_output: u64 = 0x28,
+        pub standard_error: u64 = 0x30,
+        pub current_directory: Curdir = 0x38,
+        pub dll_path: UnicodeString = 0x50,
+        pub image_path_name: UnicodeString = 0x60,
+        pub command_line: UnicodeString = 0x70,
+        pub environment: u64 = 0x80,
+        pub starting_x: u32 = 0x88,
+        pub starting_y: u32 = 0x8C,
+        pub count_x: u32 = 0x90,
+        pub count_y: u32 = 0x94,
+        pub count_chars_x: u32 = 0x98,
+        pub count_chars_y: u32 = 0x9C,
+        pub fill_attribute: u32 = 0xA0,
+        /// `STARTUPINFO.dwFlags`.
+        pub window_flags: u32 = 0xA4,
+        /// `STARTUPINFO.wShowWindow`, held in a ULONG.
+        pub show_window_flags: u32 = 0xA8,
+        /// The hole before `WindowTitle`.
+        pub _pad1: u32 = 0xAC,
+        pub window_title: UnicodeString = 0xB0,
+        pub desktop_info: UnicodeString = 0xC0,
+        pub shell_info: UnicodeString = 0xD0,
+        /// The C runtime's `STARTUPINFO.lpReserved2` bytes (D674 item 7).
+        pub runtime_data: UnicodeString = 0xE0,
+        /// `RTL_DRIVE_LETTER_CURDIR CurrentDirectories[32]`.
+        pub _r0: [u8; 0x300] = 0xF0,
+        pub environment_size: u64 = 0x3F0,
+        pub environment_version: u64 = 0x3F8,
+        /// `PackageDependencyData` to `DefaultThreadpoolThreadMaximum`.
+        pub _r1: [u8; 0x40] = 0x400,
+    }
+}
+
+impl RtlUserProcessParameters {
+    /// `ConsoleFlags` bit 0: `CTRL_C_EVENT` ignored (D654 item 2).
+    pub const CONSOLE_IGNORE_CTRL_C: u32 = 0x1;
+    /// `RTL_USER_PROC_PARAMS_NORMALIZED`: the string buffers hold absolute
+    /// addresses, not offsets from the structure.
+    pub const FLAG_NORMALIZED: u32 = 0x01;
+    /// Characters in the current-directory buffer (`MAX_PATH`), so it can
+    /// be changed in place.
+    pub const CURRENT_DIRECTORY_CHARS: usize = 260;
+}
+
+impl Default for RtlUserProcessParameters {
+    /// All zero (`Default` is not derived for the long reserved runs).
+    fn default() -> Self {
+        RtlUserProcessParameters {
+            maximum_length: 0,
+            length: 0,
+            flags: 0,
+            debug_flags: 0,
+            console_handle: 0,
+            console_flags: 0,
+            _pad0: 0,
+            standard_input: 0,
+            standard_output: 0,
+            standard_error: 0,
+            current_directory: Curdir::default(),
+            dll_path: UnicodeString::default(),
+            image_path_name: UnicodeString::default(),
+            command_line: UnicodeString::default(),
+            environment: 0,
+            starting_x: 0,
+            starting_y: 0,
+            count_x: 0,
+            count_y: 0,
+            count_chars_x: 0,
+            count_chars_y: 0,
+            fill_attribute: 0,
+            window_flags: 0,
+            show_window_flags: 0,
+            _pad1: 0,
+            window_title: UnicodeString::default(),
+            desktop_info: UnicodeString::default(),
+            shell_info: UnicodeString::default(),
+            runtime_data: UnicodeString::default(),
+            _r0: [0; 0x300],
+            environment_size: 0,
+            environment_version: 0,
+            _r1: [0; 0x40],
+        }
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 12, no_padding, plain)]
+    /// `KSYSTEM_TIME` (phnt `ntexapi.h`): a 64-bit time another agent
+    /// updates while it is read. The writer stores `High2Time`, `LowPart`,
+    /// `High1Time` in that order, as separate stores; a reader reads
+    /// `High1Time`, `LowPart`, `High2Time` and retries until the two highs
+    /// agree. The highs are `LONG`s, read as the `ULONG` upper half here,
+    /// as minwine always has.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct KSystemTime {
+        pub low_part: u32 = 0,
+        pub high1_time: u32 = 4,
+        pub high2_time: u32 = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 0x720, no_padding, plain)]
+    /// `KUSER_SHARED_DATA` (phnt `ntexapi.h`'s static asserts), the 0x720
+    /// bytes 10.0.19041 defines, at the start of the read-only page at
+    /// `layout::KUSER_SHARED_DATA`. The loader writes its static fields
+    /// (`process.rs` `kuser_shared_data`); the runtime keeps the time
+    /// fields, the processor features and the counter frequency live
+    /// (`clock.rs`, D53); ntdll, kernelbase, guest-common and bcrypt read
+    /// it.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct KuserSharedData {
+        pub tick_count_low_deprecated: u32 = 0x000,
+        pub tick_count_multiplier: u32 = 0x004,
+        pub interrupt_time: KSystemTime = 0x008,
+        pub system_time: KSystemTime = 0x014,
+        pub time_zone_bias: KSystemTime = 0x020,
+        /// `IMAGE_FILE_MACHINE_*` of the native image range.
+        pub image_number_low: u16 = 0x02C,
+        pub image_number_high: u16 = 0x02E,
+        /// `WCHAR NtSystemRoot[260]`.
+        pub nt_system_root: [u16; 260] = 0x030,
+        /// `MaxStackTraceDepth`, `CryptoExponent`.
+        pub _r0: [u8; 8] = 0x238,
+        pub time_zone_id: u32 = 0x240,
+        pub large_page_minimum: u32 = 0x244,
+        /// `AitSamplingValue` to `TimeZoneBiasStamp`.
+        pub _r1: [u8; 0x18] = 0x248,
+        pub nt_build_number: u32 = 0x260,
+        /// `NT_PRODUCT_TYPE`.
+        pub nt_product_type: u32 = 0x264,
+        pub product_type_is_valid: u8 = 0x268,
+        /// `Reserved0[1]`.
+        pub _r2: u8 = 0x269,
+        pub native_processor_architecture: u16 = 0x26A,
+        pub nt_major_version: u32 = 0x26C,
+        pub nt_minor_version: u32 = 0x270,
+        /// `BOOLEAN ProcessorFeatures[64]`, indexed by `PF_*`.
+        pub processor_features: [u8; 64] = 0x274,
+        /// `Reserved1` to `EnclaveFeatureMask`.
+        pub _r3: [u8; 0x1C] = 0x2B4,
+        /// `ULONG SuiteMask`.
+        pub suite_mask: u32 = 0x2D0,
+        pub kd_debugger_enabled: u8 = 0x2D4,
+        /// `UCHAR MitigationPolicies`: `NXSupportPolicy:2`,
+        /// `SEHValidationPolicy:2`, `CurDirDevicesSkippedForDlls:2`.
+        pub mitigation_policies: u8 = 0x2D5,
+        /// `CyclesPerYield` to `LastSystemRITEventTickCount`.
+        pub _r4: [u8; 0x12] = 0x2D6,
+        pub number_of_physical_pages: u32 = 0x2E8,
+        /// `SafeBootMode`, `VirtualizationFlags` (0x2ED), `Reserved12[2]`.
+        pub _r5: [u8; 4] = 0x2EC,
+        /// `ULONG SharedDataFlags`.
+        pub shared_data_flags: u32 = 0x2F0,
+        /// `DataFlagsPad[1]`.
+        pub _r6: [u8; 4] = 0x2F4,
+        /// `ULONGLONG TestRetInstruction`.
+        pub test_ret_instruction: u64 = 0x2F8,
+        /// `LONGLONG QpcFrequency`.
+        pub qpc_frequency: u64 = 0x300,
+        /// `SystemCall` to `ReservedTickCountOverlay`.
+        pub _r7: [u8; 0x18] = 0x308,
+        /// `KSYSTEM_TIME TickCount`, in a union with `ULONG64
+        /// TickCountQuad`.
+        pub tick_count: KSystemTime = 0x320,
+        /// `TickCountPad[1]`.
+        pub _r8: [u8; 4] = 0x32C,
+        pub cookie: u32 = 0x330,
+        /// `CookiePad[1]` to `ActiveProcessorCount`.
+        pub _r9: [u8; 0x8C] = 0x334,
+        pub active_processor_count: u32 = 0x3C0,
+        /// `UCHAR ActiveGroupCount`.
+        pub active_group_count: u8 = 0x3C4,
+        /// `Reserved9` to the end.
+        pub _r10: [u8; 0x35B] = 0x3C5,
+    }
+}
+
+impl Default for KuserSharedData {
+    /// All zero (`Default` is not derived for the long arrays).
+    fn default() -> Self {
+        KuserSharedData {
+            tick_count_low_deprecated: 0,
+            tick_count_multiplier: 0,
+            interrupt_time: KSystemTime::default(),
+            system_time: KSystemTime::default(),
+            time_zone_bias: KSystemTime::default(),
+            image_number_low: 0,
+            image_number_high: 0,
+            nt_system_root: [0; 260],
+            _r0: [0; 8],
+            time_zone_id: 0,
+            large_page_minimum: 0,
+            _r1: [0; 0x18],
+            nt_build_number: 0,
+            nt_product_type: 0,
+            product_type_is_valid: 0,
+            _r2: 0,
+            native_processor_architecture: 0,
+            nt_major_version: 0,
+            nt_minor_version: 0,
+            processor_features: [0; 64],
+            _r3: [0; 0x1C],
+            suite_mask: 0,
+            kd_debugger_enabled: 0,
+            mitigation_policies: 0,
+            _r4: [0; 0x12],
+            number_of_physical_pages: 0,
+            _r5: [0; 4],
+            shared_data_flags: 0,
+            _r6: [0; 4],
+            test_ret_instruction: 0,
+            qpc_frequency: 0,
+            _r7: [0; 0x18],
+            tick_count: KSystemTime::default(),
+            _r8: [0; 4],
+            cookie: 0,
+            _r9: [0; 0x8C],
+            active_processor_count: 0,
+            active_group_count: 0,
+            _r10: [0; 0x35B],
+        }
+    }
+}
+
+// `KUSER_SHARED_DATA` against `layout::kuser_shared_data`, until its
+// last users move (§I unit 8).
+const _: () = {
+    use core::mem::{offset_of, size_of};
+
+    use crate::layout::kuser_shared_data as k;
+
+    type K = KuserSharedData;
+    assert!(offset_of!(K, tick_count_low_deprecated) == k::TICK_COUNT_LOW_DEPRECATED);
+    assert!(offset_of!(K, tick_count_multiplier) == k::TICK_COUNT_MULTIPLIER);
+    assert!(offset_of!(K, interrupt_time) == k::INTERRUPT_TIME);
+    assert!(offset_of!(K, system_time) == k::SYSTEM_TIME);
+    assert!(offset_of!(K, time_zone_bias) == k::TIME_ZONE_BIAS);
+    assert!(offset_of!(KSystemTime, low_part) == k::KSYSTEM_TIME_LOW);
+    assert!(offset_of!(KSystemTime, high1_time) == k::KSYSTEM_TIME_HIGH1);
+    assert!(offset_of!(KSystemTime, high2_time) == k::KSYSTEM_TIME_HIGH2);
+    assert!(offset_of!(K, image_number_low) == k::IMAGE_NUMBER_LOW);
+    assert!(offset_of!(K, image_number_high) == k::IMAGE_NUMBER_HIGH);
+    assert!(offset_of!(K, nt_system_root) == k::NT_SYSTEM_ROOT);
+    assert!(size_of::<[u16; 260]>() == 2 * k::NT_SYSTEM_ROOT_CHARS);
+    assert!(offset_of!(K, time_zone_id) == k::TIME_ZONE_ID);
+    assert!(offset_of!(K, large_page_minimum) == k::LARGE_PAGE_MINIMUM);
+    assert!(offset_of!(K, nt_build_number) == k::NT_BUILD_NUMBER);
+    assert!(offset_of!(K, nt_product_type) == k::NT_PRODUCT_TYPE);
+    assert!(offset_of!(K, product_type_is_valid) == k::PRODUCT_TYPE_IS_VALID);
+    assert!(offset_of!(K, native_processor_architecture) == k::NATIVE_PROCESSOR_ARCHITECTURE);
+    assert!(offset_of!(K, nt_major_version) == k::NT_MAJOR_VERSION);
+    assert!(offset_of!(K, nt_minor_version) == k::NT_MINOR_VERSION);
+    assert!(offset_of!(K, processor_features) == k::PROCESSOR_FEATURES);
+    assert!(size_of::<[u8; 64]>() == k::PROCESSOR_FEATURES_COUNT);
+    assert!(offset_of!(K, suite_mask) == k::SUITE_MASK);
+    assert!(offset_of!(K, kd_debugger_enabled) == k::KD_DEBUGGER_ENABLED);
+    assert!(offset_of!(K, mitigation_policies) == k::MITIGATION_POLICIES);
+    assert!(offset_of!(K, number_of_physical_pages) == k::NUMBER_OF_PHYSICAL_PAGES);
+    assert!(offset_of!(K, shared_data_flags) == k::SHARED_DATA_FLAGS);
+    assert!(offset_of!(K, test_ret_instruction) == k::TEST_RET_INSTRUCTION);
+    assert!(offset_of!(K, qpc_frequency) == k::QPC_FREQUENCY);
+    assert!(offset_of!(K, tick_count) == k::TICK_COUNT);
+    assert!(offset_of!(K, cookie) == k::COOKIE);
+    assert!(offset_of!(K, active_processor_count) == k::ACTIVE_PROCESSOR_COUNT);
+    assert!(offset_of!(K, active_group_count) == k::ACTIVE_GROUP_COUNT);
+    assert!(size_of::<K>() <= k::MINWINE_QPC);
+};

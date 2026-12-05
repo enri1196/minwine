@@ -9,14 +9,14 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, read_u64, write_u16, write_u64};
 use guest_common::sync::SpinLock;
-use nt_types::abi::{AnsiString, BuffPtr};
-use nt_types::layout::{ldr_data_table_entry as le, peb};
+use nt_types::abi::{AnsiString, BuffPtr, Peb};
+use nt_types::layout::ldr_data_table_entry as le;
 
 use crate::base::{self, FALSE, TRUE, UnicodeString, Wide, bool_of, err, fail};
 use crate::imports::{self, HeapBlock};
 
 fn exe_base() -> u64 {
-    read_u64(base::peb_addr() + peb::IMAGE_BASE_ADDRESS as u64)
+    guest_common::field!(ptr::peb(), Peb.image_base_address).read()
 }
 
 /// `HMODULE GetModuleHandleW(LPCWSTR lpModuleName)`: NULL is the exe.

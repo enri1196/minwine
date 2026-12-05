@@ -19,7 +19,6 @@
 //! fills the struct with zeros first), so naming it changes no byte.
 
 use super::TimeFields;
-use crate::layout::teb;
 use crate::sync::thread::basic_information as tbi;
 
 crate::abi_struct! {
@@ -788,9 +787,6 @@ const _: () = {
     assert!(offset_of!(ThreadBasicInformation, affinity_mask) == tbi::AFFINITY_MASK);
     assert!(offset_of!(ThreadBasicInformation, priority) == tbi::PRIORITY);
     assert!(offset_of!(ThreadBasicInformation, base_priority) == tbi::BASE_PRIORITY);
-
-    // `TEB.ClientId`.
-    assert!(offset_of!(ClientId, unique_thread) == teb::CLIENT_ID_THREAD - teb::CLIENT_ID_PROCESS);
 
     // `COPYFILE2_MESSAGE.Info`: every arm fits, `ChunkFinished` exactly.
     assert!(size_of::<Copyfile2ChunkFinished>() == size_of::<[u64; 9]>());

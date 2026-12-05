@@ -9,17 +9,16 @@
 
 use alloc::vec::Vec;
 
-use nt_types::abi::{BuffPtr, IoStatusBlock, ObjectAttributes, UnicodeString};
+use nt_types::abi::{BuffPtr, Curdir, IoStatusBlock, ObjectAttributes, RtlUserProcessParameters, UnicodeString};
 use nt_types::file::{OBJ_CASE_INSENSITIVE, access, options, share};
-use nt_types::layout::process_parameters as pp;
 use nt_types::{Handle, NtStatus};
 use rtl::path::{self, PathError};
 
 use crate::heap::{HeapBlock, ProcessHeap};
-use crate::process::{RtlAcquirePebLock, RtlReleasePebLock, params};
+use crate::process::{RtlAcquirePebLock, RtlReleasePebLock};
 use guest_common::field;
 
-use crate::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u64, write_u64};
+use crate::ptr::{self, GuestPtr, GuestSlice, addr_of, write_u64};
 use crate::stubs;
 
 /// A heap scratch buffer of UTF-16 units, freed on drop.
@@ -94,9 +93,14 @@ fn copy_in(addr: u64, n: usize) -> Option<Scratch> {
     Some(s)
 }
 
+/// The process parameters' `CurrentDirectory`.
+fn current_directory() -> GuestPtr<Curdir> {
+    field!(ptr::process_parameters(), RtlUserProcessParameters.current_directory)
+}
+
 /// The process parameters' `CurrentDirectory.DosPath`.
 fn cwd_string() -> GuestPtr<UnicodeString> {
-    GuestPtr::new(params() + pp::CURRENT_DIRECTORY_DOS_PATH as u64)
+    field!(current_directory(), Curdir.dos_path)
 }
 
 /// The units of a `UNICODE_STRING`, copied.
@@ -357,9 +361,9 @@ pub extern "system" fn RtlSetCurrentDirectory_U(name: GuestPtr<UnicodeString>) -
         GuestSlice::new(GuestPtr::from(c.buffer), len).copy_from(&out[..len]);
         GuestPtr::from(c.buffer.add(len)).write(0);
         field!(cd, UnicodeString.length).write(2 * len as u16);
-        let at = params() + pp::CURRENT_DIRECTORY_HANDLE as u64;
-        let old = read_u64(at);
-        write_u64(at, handle);
+        let at = field!(current_directory(), Curdir.handle);
+        let old = at.read();
+        at.write(handle);
         if old != 0 && old != Handle::NULL.0 {
             stubs::NtClose(old);
         }

@@ -3,9 +3,8 @@
 //! the ANSI <-> UTF-16 conversions of the `*A` functions.
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, read_u64, write_u16};
-use nt_types::abi::SecurityAttributes;
-use nt_types::layout::{peb, process_parameters as pp};
+use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, write_u16};
+use nt_types::abi::{RtlUserProcessParameters, SecurityAttributes};
 use nt_types::{Handle, NtStatus};
 
 use crate::imports::{self, HeapBlock};
@@ -74,24 +73,9 @@ pub fn fail(e: u32) -> u32 {
     FALSE
 }
 
-pub fn peb_addr() -> u64 {
-    read_u64(ptr::teb() + nt_types::layout::teb::PEB as u64)
-}
-
-pub fn params() -> u64 {
-    read_u64(peb_addr() + peb::PROCESS_PARAMETERS as u64)
-}
-
-/// The process parameters' `UNICODE_STRING` at `offset` (a
-/// `process_parameters` constant).
-pub fn param_string(offset: usize) -> GuestPtr<UnicodeString> {
-    GuestPtr::new(params() + offset as u64)
-}
-
-/// The process parameters' member at `offset` (a `process_parameters`
-/// constant), a `T`.
-pub fn param<T>(offset: usize) -> GuestPtr<T> {
-    GuestPtr::new(params() + offset as u64)
+/// The process's `RTL_USER_PROCESS_PARAMETERS`.
+pub fn params() -> GuestPtr<RtlUserProcessParameters> {
+    ptr::process_parameters()
 }
 
 pub use guest_common::heap::process_heap;
@@ -227,14 +211,14 @@ pub fn to_ansi(src: u64, n: usize, dst: u64, size: usize) -> usize {
 }
 
 /// The `std` and `dir` fields of the process parameters.
-pub fn std_handle_slot(which: u32) -> Option<u64> {
-    let off = match which {
-        0xFFFF_FFF6 => pp::STANDARD_INPUT,
-        0xFFFF_FFF5 => pp::STANDARD_OUTPUT,
-        0xFFFF_FFF4 => pp::STANDARD_ERROR,
-        _ => return None,
-    };
-    Some(params() + off as u64)
+pub fn std_handle_slot(which: u32) -> Option<GuestPtr<u64>> {
+    let p = params();
+    match which {
+        0xFFFF_FFF6 => Some(field!(p, RtlUserProcessParameters.standard_input)),
+        0xFFFF_FFF5 => Some(field!(p, RtlUserProcessParameters.standard_output)),
+        0xFFFF_FFF4 => Some(field!(p, RtlUserProcessParameters.standard_error)),
+        _ => None,
+    }
 }
 
 /// The Win32 "string length" result convention: the units copied without

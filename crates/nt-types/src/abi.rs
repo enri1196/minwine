@@ -41,6 +41,7 @@ mod ldr;
 mod ole;
 mod plain;
 mod pool;
+mod process;
 mod rawinput;
 mod registry;
 mod rtl;
@@ -93,6 +94,7 @@ pub use plain::Plain;
 #[doc(hidden)]
 pub use plain::field_size;
 pub use pool::{TpCallbackEnvironV3, TpPoolStackInformation};
+pub use process::{Curdir, KSystemTime, KuserSharedData, Peb, RtlUserProcessParameters, Teb, TebBlock};
 pub use rawinput::{
     RawInputDevice, RawInputDeviceList, RawInputHeader, RawKeyboard, RawMouse, RidDeviceInfo, RidDeviceInfoKeyboard,
     RidDeviceInfoMouse,

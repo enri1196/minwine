@@ -32,8 +32,8 @@ use cng::status::*;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use guest_common::field;
 use nt_types::abi::{
-    AnsiString, BuffPtr, IoStatusBlock, KeyBasicInformation, KeyValuePartialInformation, ObjectAttributes, Plain,
-    UnicodeString,
+    AnsiString, BuffPtr, IoStatusBlock, KeyBasicInformation, KeyValuePartialInformation, KuserSharedData,
+    ObjectAttributes, Plain, UnicodeString,
 };
 
 const KEY_QUERY_VALUE: u32 = 0x1;
@@ -144,8 +144,8 @@ impl cng::config::open::Loader for NtLoader {
     /// `<NtSystemRoot>\System32\<name>` by full path (D643): the system
     /// directory only, never the program's or the search path.
     fn load(&mut self, name: &[u16]) -> Result<u64, u32> {
-        let root = nt_types::layout::KUSER_SHARED_DATA + nt_types::layout::kuser_shared_data::NT_SYSTEM_ROOT as u64;
-        let root = GuestPtr::<u16>::new(root);
+        let kusd = GuestPtr::<KuserSharedData>::new(nt_types::layout::KUSER_SHARED_DATA);
+        let root = field!(kusd, KuserSharedData.nt_system_root).cast::<u16>();
         let mut path: Vec<u16> = (0..).map(|i| root.add(i).read()).take_while(|&c| c != 0).collect();
         path.extend(r"\System32\".encode_utf16());
         path.extend_from_slice(name);

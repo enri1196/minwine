@@ -71,13 +71,10 @@ guest_common::dll_entry!(dll_main);
 // frames' `Box<_, ProcessHeap>` (D689).
 guest_common::explicit_allocators_only!();
 
+use nt_types::abi::Peb;
+
 /// `DLL_PROCESS_ATTACH`.
 const DLL_PROCESS_ATTACH: u32 = 1;
-
-/// The PEB (`gs:[0x60]`, through the TEB).
-pub(crate) fn peb() -> u64 {
-    ptr::read_u64(ptr::teb() + nt_types::layout::teb::PEB as u64)
-}
 
 /// ntdll's entry point: process initialization on `DLL_PROCESS_ATTACH`.
 /// Creates the process heap unless the PEB already has one, then the PEB
@@ -85,13 +82,13 @@ pub(crate) fn peb() -> u64 {
 /// start the exe) if that fails.
 extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 {
     if reason == DLL_PROCESS_ATTACH {
-        let slot = peb() + nt_types::layout::peb::PROCESS_HEAP as u64;
-        if ptr::read_u64(slot) == 0 {
+        let slot = guest_common::field!(ptr::peb(), Peb.process_heap);
+        if slot.read() == 0 {
             let h = heap::create(rtl::heap::HEAP_GROWABLE, 0);
             if h == 0 {
                 return 0;
             }
-            ptr::write_u64(slot, h);
+            slot.write(h);
         }
         if !process::init() {
             return 0;

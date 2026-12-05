@@ -321,7 +321,7 @@ fn create(
         let h = if si_flags & cp::STARTF_USESTDHANDLES != 0 {
             given.read()
         } else {
-            base::std_handle_slot(which).map_or(0, read_u64)
+            base::std_handle_slot(which).map_or(0, |slot| slot.read())
         };
         write_u64(r + cp::STD_HANDLES as u64 + 8 * i as u64, h);
     }

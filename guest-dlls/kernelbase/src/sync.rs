@@ -51,7 +51,7 @@ fn wait_result(s: u32) -> u32 {
 fn real_handle(h: u64) -> u64 {
     match h as u32 {
         v @ 0xFFFF_FFF4..=0xFFFF_FFF6 if h >> 32 == 0 || h >> 32 == 0xFFFF_FFFF => {
-            base::std_handle_slot(v).map_or(h, ptr::read_u64)
+            base::std_handle_slot(v).map_or(h, |slot| slot.read())
         }
         _ => h,
     }

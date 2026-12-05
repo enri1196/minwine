@@ -30,10 +30,13 @@
 //! Image bytes come from the broker ([`ModuleEnv::read_file`]), never from
 //! host files.
 
+use std::mem::offset_of;
+
 use loader::ldr::{self, EntryInfo, List};
 use loader::{LoadError, MAX_FORWARDER_DEPTH, MAX_MODULES, Module, ModuleTable, apiset, module_key, thunks};
 use nt_types::NtStatus;
-use nt_types::layout::{PAGE_SIZE, ldr_data_table_entry as le, peb_ldr_data as pl, teb};
+use nt_types::abi::Teb;
+use nt_types::layout::{PAGE_SIZE, ldr_data_table_entry as le, peb_ldr_data as pl};
 use pe::{Image, Symbol};
 
 use crate::RunError;
@@ -851,7 +854,7 @@ impl Modules {
             .vm(|vm| -> Result<u64, VmError> {
                 let a = vm.reserve(None, TLS_ARRAY_SIZE, MemType::Private, Protect::ReadWrite)?;
                 vm.commit(a, TLS_ARRAY_SIZE, Protect::ReadWrite)?;
-                vm.write(teb_addr + teb::THREAD_LOCAL_STORAGE_POINTER as u64, &a.to_le_bytes())?;
+                vm.write(teb_addr + offset_of!(Teb, thread_local_storage_pointer) as u64, &a.to_le_bytes())?;
                 Ok(a)
             })
             .map_err(|err| RunError::Vm { what: "static TLS", err })?;
@@ -869,7 +872,7 @@ impl Modules {
             for &b in t.blocks.values() {
                 let _ = vm.release(b);
             }
-            let _ = vm.write(teb_addr + teb::THREAD_LOCAL_STORAGE_POINTER as u64, &0u64.to_le_bytes());
+            let _ = vm.write(teb_addr + offset_of!(Teb, thread_local_storage_pointer) as u64, &0u64.to_le_bytes());
             let _ = vm.release(t.array);
         });
     }

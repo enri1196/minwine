@@ -4,10 +4,13 @@
 //! loader ([`crate::modules`]) maps the images with [`reserve_image`] and
 //! [`write_image`].
 
+use std::mem::offset_of;
+
 use loader::LoadError;
 use loader::process::{self as lp, PebInfo, ProcessParams, TebInfo};
 use nt_types::Handle;
-use nt_types::layout::{self, ALLOCATION_GRANULARITY, GATE_PAGE, KUSER_SHARED_DATA, PAGE_SIZE};
+use nt_types::abi::{Peb, Teb};
+use nt_types::layout::{ALLOCATION_GRANULARITY, GATE_PAGE, KUSER_SHARED_DATA, PAGE_SIZE};
 use pe::{Image, PeError};
 
 use crate::RunError;
@@ -262,8 +265,8 @@ pub fn build<H: Host>(vm: &mut Vm<H>, spec: &ProcessSpec, exe: &ExeInfo) -> Resu
         number_of_processors: spec.number_of_processors,
         subsystem: exe.subsystem,
     };
-    let peb = place(vm, "PEB", None, layout::peb::ALLOC_SIZE, Protect::ReadWrite, |_| Ok(lp::peb(&peb_info)))?;
-    let teb = place(vm, "TEB", None, layout::teb::ALLOC_SIZE, Protect::ReadWrite, |base| {
+    let peb = place(vm, "PEB", None, Peb::ALLOC_SIZE, Protect::ReadWrite, |_| Ok(lp::peb(&peb_info)))?;
+    let teb = place(vm, "TEB", None, Teb::ALLOC_SIZE, Protect::ReadWrite, |base| {
         Ok(lp::teb(&TebInfo {
             teb: base,
             peb,
@@ -287,15 +290,17 @@ pub fn place_activation_contexts<H: Host>(
     process: Option<&[u8]>,
     system: &[u8],
 ) -> Result<(), RunError> {
+    // One field store each into the PEB, before the first guest
+    // instruction.
     let mut put = |field: usize, blob: &[u8]| -> Result<(), RunError> {
         let b = blob.to_vec();
         let at = place(vm, "activation context", None, b.len(), Protect::ReadOnly, |_| Ok(b))?;
         vm.write(peb + field as u64, &at.to_le_bytes()).map_err(vm_err("PEB"))
     };
     if let Some(p) = process {
-        put(layout::peb::ACTIVATION_CONTEXT_DATA, p)?;
+        put(offset_of!(Peb, activation_context_data), p)?;
     }
-    put(layout::peb::SYSTEM_DEFAULT_ACTIVATION_CONTEXT_DATA, system)
+    put(offset_of!(Peb, system_default_activation_context_data), system)
 }
 
 /// A new thread's stack and TEB (M6).
@@ -325,7 +330,7 @@ pub fn build_thread<H: Host>(
         return Err(vm_err("stack")(e));
     }
     let (stack_base, stack_limit) = (stack + stack_size, stack + PAGE_SIZE);
-    let teb = place(vm, "TEB", None, layout::teb::ALLOC_SIZE, Protect::ReadWrite, |base| {
+    let teb = place(vm, "TEB", None, Teb::ALLOC_SIZE, Protect::ReadWrite, |base| {
         Ok(lp::teb(&TebInfo {
             teb: base,
             peb,

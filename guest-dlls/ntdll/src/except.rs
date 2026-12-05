@@ -34,10 +34,11 @@ use core::mem::{offset_of, size_of};
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use guest_common::field;
-use nt_types::abi::{ExceptionRecord, JumpBuffer, KnonvolatileContextPointers, TebActiveFrame, XmmSaveArea32};
+use nt_types::abi::{
+    ClientId, ExceptionRecord, JumpBuffer, KnonvolatileContextPointers, Teb, TebActiveFrame, XmmSaveArea32,
+};
 use nt_types::layout::{
     GUEST_END, GUEST_START, context as cx, disposition as disp, exception_record as er, inverted_function_table as ift,
-    teb,
 };
 use nt_types::sync::thread as th;
 use nt_types::{Handle, NtStatus};
@@ -533,8 +534,8 @@ pub(crate) struct Walk {
 
 impl Walk {
     pub(crate) fn new(record: u64, context: u64) -> Walk {
-        let t = ptr::teb();
-        let stack = (read_u64(t + teb::STACK_LIMIT as u64), read_u64(t + teb::STACK_BASE as u64));
+        let t = ptr::this_teb();
+        let stack = (field!(t, Teb.stack_limit).read(), field!(t, Teb.stack_base).read());
         let sized = |a: u64, n: usize| if a == 0 { (0, 0) } else { (a, n as u64) };
         let trusted = [sized(record, size_of::<ExceptionRecord>()), sized(context, size_of::<Context>()), (0, 0)];
         Walk { stack, trusted, image: Cell::new((0, 0)) }
@@ -759,7 +760,7 @@ pub extern "system" fn RtlRaiseNoncontinuableException(record: u64, context: u64
 /// under a debugger.
 #[unsafe(no_mangle)]
 pub extern "system" fn KiRaiseUserExceptionDispatcher() -> u32 {
-    let code = ptr::teb_read_u32(teb::EXCEPTION_CODE);
+    let code = ptr::teb_read_u32(offset_of!(Teb, exception_code));
     let mut r = ExceptionRecord { exception_code: code, ..ExceptionRecord::default() };
     RtlRaiseException(addr_of(&mut r));
     code
@@ -1309,7 +1310,7 @@ fn is_current_thread(thread: u64) -> Result<bool, u32> {
     if s != 0 {
         return Err(s);
     }
-    let me = ptr::read_u64(ptr::teb() + teb::CLIENT_ID_THREAD as u64);
+    let me = field!(field!(ptr::this_teb(), Teb.client_id), ClientId.unique_thread).read();
     Ok(info[(th::basic_information::CLIENT_ID + 8) / 8] == me)
 }
 
@@ -1419,7 +1420,7 @@ pub extern "system" fn RtlInitializeContext(_process: u64, context: u64, paramet
 /// The return addresses above the caller of a walk function, skipping
 /// `skip`, into `out`; stops at host code, a bad frame or the stack's top.
 fn walk_frames(start: &mut Context, skip: u32, out: &mut dyn FnMut(u64) -> bool) {
-    let stack_base = read_u64(ptr::teb() + teb::STACK_BASE as u64);
+    let stack_base = field!(ptr::this_teb(), Teb.stack_base).read();
     let mut skip = skip;
     for _ in 0..unwind::MAX_FRAMES {
         let rsp = start.rsp;
@@ -1514,10 +1515,9 @@ pub extern "system" fn RtlGetCallersAddress(callers_address: u64, callers_caller
     write_u64(callers_caller, found[1]);
 }
 
-/// `TEB.ActiveFrame`, the head of the thread's `TEB_ACTIVE_FRAME` list
-/// (`layout::teb` until the TEB has its struct).
+/// `TEB.ActiveFrame`, the head of the thread's `TEB_ACTIVE_FRAME` list.
 fn active_frame() -> GuestPtr<u64> {
-    GuestPtr::new(ptr::teb() + teb::ACTIVE_FRAME as u64)
+    field!(ptr::this_teb(), Teb.active_frame)
 }
 
 /// `PTEB_ACTIVE_FRAME RtlGetFrame(VOID)`

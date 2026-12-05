@@ -3,15 +3,15 @@
 //! (`RTL_USER_PROCESS_PARAMETERS.Environment`), used under the PEB lock. A
 //! changed process block is a new allocation; the old one is freed.
 
+use guest_common::field;
 use nt_types::NtStatus;
-use nt_types::abi::UnicodeString;
-use nt_types::layout::process_parameters as pp;
+use nt_types::abi::{RtlUserProcessParameters, UnicodeString};
 use rtl::env;
 
 use crate::heap::VirtualRegion;
 use crate::path::{Scratch, scratch};
-use crate::process::{RtlAcquirePebLock, RtlReleasePebLock, params};
-use crate::ptr::{self, GuestPtr, GuestSlice, read_u64, write_u64};
+use crate::process::{RtlAcquirePebLock, RtlReleasePebLock};
+use crate::ptr::{self, GuestPtr, GuestSlice, write_u64};
 use crate::strings::set;
 
 /// Longest block followed, in units (bounds a corrupt block).
@@ -35,9 +35,14 @@ fn block<'a>(addr: u64) -> &'a [u8] {
     ptr::bytes(addr, 2 * block_units(addr))
 }
 
+/// `RTL_USER_PROCESS_PARAMETERS.Environment`: the process's block.
+fn process_environment() -> GuestPtr<u64> {
+    field!(ptr::process_parameters(), RtlUserProcessParameters.environment)
+}
+
 /// The process's block, or `env` if given.
 fn which(env: u64) -> u64 {
-    if env != 0 { env } else { read_u64(params() + pp::ENVIRONMENT as u64) }
+    if env != 0 { env } else { process_environment().read() }
 }
 
 /// The units of a `UNICODE_STRING` (an odd last byte left out), copied
@@ -180,8 +185,8 @@ pub extern "system" fn RtlSetEnvironmentVariable(
     if process {
         RtlAcquirePebLock();
     }
-    let slot = if process { params() + pp::ENVIRONMENT as u64 } else { environment };
-    let old = read_u64(slot);
+    let slot = if process { process_environment() } else { GuestPtr::new(environment) };
+    let old = slot.read();
     let r = (|| -> Result<(), NtStatus> {
         let b = block(old);
         let v = vu.as_deref();
@@ -190,9 +195,9 @@ pub extern "system" fn RtlSetEnvironmentVariable(
         // The new block, still only `new`'s: its `2 * units` bytes.
         let used = env::set(b, &nu, v, new.as_mut_bytes());
         // The slot's environment now (the PEB's or the caller's).
-        write_u64(slot, new.into_raw());
+        slot.write(new.into_raw());
         if process {
-            ptr::write_u64(params() + pp::ENVIRONMENT_SIZE as u64, 2 * used as u64);
+            field!(ptr::process_parameters(), RtlUserProcessParameters.environment_size).write(2 * used as u64);
         }
         release(old);
         Ok(())
@@ -251,7 +256,7 @@ pub extern "system" fn RtlExpandEnvironmentStrings_U(
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlCreateEnvironment(clone: u8, environment: u64) -> u32 {
     RtlAcquirePebLock();
-    let src = read_u64(params() + pp::ENVIRONMENT as u64);
+    let src = process_environment().read();
     let units = if clone != 0 { block_units(src) } else { 2 };
     let new = allocate(units);
     if let Some(new) = new.as_ref()
@@ -277,10 +282,11 @@ pub extern "system" fn RtlDestroyEnvironment(environment: u64) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlSetCurrentEnvironment(environment: u64, previous: u64) -> u32 {
     RtlAcquirePebLock();
-    let slot = params() + pp::ENVIRONMENT as u64;
-    let old = read_u64(slot);
-    write_u64(slot, environment);
-    ptr::write_u64(params() + pp::ENVIRONMENT_SIZE as u64, 2 * block_units(environment) as u64);
+    let slot = process_environment();
+    let old = slot.read();
+    slot.write(environment);
+    field!(ptr::process_parameters(), RtlUserProcessParameters.environment_size)
+        .write(2 * block_units(environment) as u64);
     RtlReleasePebLock();
     if previous != 0 {
         write_u64(previous, old);

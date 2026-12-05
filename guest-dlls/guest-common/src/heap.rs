@@ -36,7 +36,7 @@ use core::ptr::NonNull;
 
 use heap_core::{Free, RawHeap};
 use nt_types::NtStatus;
-use nt_types::layout::{peb, teb};
+use nt_types::abi::Peb;
 
 use crate::ptr;
 
@@ -53,7 +53,7 @@ pub trait Imports: 'static {
 
 /// The process heap's handle (`PEB.ProcessHeap`).
 pub fn process_heap() -> u64 {
-    ptr::read_u64(ptr::read_u64(ptr::teb() + teb::PEB as u64) + peb::PROCESS_HEAP as u64)
+    crate::field!(ptr::peb(), Peb.process_heap).read()
 }
 
 /// [`RawHeap`] over a DLL's imports and guest memory.

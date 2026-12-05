@@ -4,11 +4,11 @@
 //! `RtlCreateActivationContext`.
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, addr_of, read_u64};
+use guest_common::ptr::{self, GuestPtr, addr_of};
 use manifest::blob::{ASM_PRIVATE, ASM_STORE, Blob};
 use manifest::compile::{self, Ident, Source};
 use manifest::{Error, schema, store, text};
-use nt_types::abi::{ActCtxA, ActCtxW};
+use nt_types::abi::{ActCtxA, ActCtxW, Peb};
 
 use crate::base::{self, BuffPtr, TRUE, UnicodeString, Wide, err};
 use crate::imports::{self, HeapBlock};
@@ -17,8 +17,7 @@ use crate::imports::{self, HeapBlock};
 /// for the process's life as ntdll views it (`ptr::peb_activation_context`,
 /// D689): the PEB's contexts are never freed or changed.
 pub fn process_blob() -> Option<Blob<'static>> {
-    let peb = read_u64(ptr::teb() + nt_types::layout::teb::PEB as u64);
-    let a = read_u64(peb + nt_types::layout::peb::ACTIVATION_CONTEXT_DATA as u64);
+    let a = field!(ptr::peb(), Peb.activation_context_data).read();
     if a == 0 {
         return None;
     }
@@ -312,15 +311,14 @@ fn create(actctx: u64) -> Result<u64, u32> {
         // The process default, when the process has none: NULL, error 0
         // (runs r2 and fixture r1). The compiled context stays for the
         // process's life. One already set is 14011 (not measured).
-        let field = read_u64(ptr::teb() + nt_types::layout::teb::PEB as u64)
-            + nt_types::layout::peb::ACTIVATION_CONTEXT_DATA as u64;
-        if read_u64(field) != 0 {
+        let field = field!(ptr::peb(), Peb.activation_context_data);
+        if field.read() != 0 {
             return Err(ERROR_SXS_PROCESS_DEFAULT_ALREADY_SET);
         }
         let len = ptr::activation_context_total(blob.addr());
         let keep = HeapBlock::new(len).ok_or(err::NOT_ENOUGH_MEMORY)?;
         ptr::copy(keep.addr(), blob.addr(), len);
-        if !ptr::cas_u64(field, 0, keep.addr()) {
+        if !ptr::cas_u64(field.addr(), 0, keep.addr()) {
             return Err(ERROR_SXS_PROCESS_DEFAULT_ALREADY_SET);
         }
         // The PEB's for the rest of the process.
