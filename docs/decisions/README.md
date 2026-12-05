@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-686 entries: 675 active, 11 superseded.
+687 entries: 676 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -711,5 +711,6 @@ is in `claude.md`, section "Decisions".
 | D696 | Typed guest memory for the IMM block: its writers, its reader and its allocator (amends D688) | active | M9 | — | — | [D696-typed-guest-memory-for-the-imm-block-its-writers-its-reader-and-its-allocator-amends-d688.md](D696-typed-guest-memory-for-the-imm-block-its-writers-its-reader-and-its-allocator-amends-d688.md) |
 | D697 | Typed guest memory for the KUSER_SHARED_DATA counter mapping: its writer and readers | active | M9 | — | — | [D697-typed-guest-memory-for-the-kuser-shared-data-counter-mapping-its-writer-and-readers.md](D697-typed-guest-memory-for-the-kuser-shared-data-counter-mapping-its-writer-and-readers.md) |
 | D698 | Typed guest memory for the exception frame: its writer and readers | active | M9 | — | — | [D698-typed-guest-memory-for-the-exception-frame-its-writer-and-readers.md](D698-typed-guest-memory-for-the-exception-frame-its-writer-and-readers.md) |
+| D699 | Typed guest memory for the inverted function table: its writer and readers | active | M9 | — | — | [D699-typed-guest-memory-for-the-inverted-function-table-its-writer-and-readers.md](D699-typed-guest-memory-for-the-inverted-function-table-its-writer-and-readers.md) |
 
 <!-- index:end -->
