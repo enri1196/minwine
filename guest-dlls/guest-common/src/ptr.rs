@@ -559,6 +559,9 @@ pod!(
     nt_types::abi::IMMDeviceVtbl,
     nt_types::abi::IPropertyStoreVtbl,
     nt_types::abi::PropertyKey,
+    // The render client's vtable mmdevapi builds (the step 7 audit's §F
+    // unit 6).
+    nt_types::abi::IAudioRenderClientVtbl,
 );
 
 // SAFETY: an array of `Pod` values is `Pod`.
