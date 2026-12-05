@@ -10,6 +10,19 @@ use std::sync::Weak;
 
 const EVENT_ALL: u64 = 0x1F_0003;
 
+nt_types::abi_struct! {
+    #[layout(size = 0x100, no_padding)]
+    /// A nested call's scratch (the tests' own layout): the `RawCall`, then
+    /// `NtDelayExecution`'s interval. One per nesting level, from
+    /// `page + 0x800`.
+    #[repr(C)]
+    struct Nested {
+        call: [u8; 0xE0] = 0,
+        interval: i64 = 0xE0,
+        _rest: [u8; 0x18] = 0xE8,
+    }
+}
+
 /// The guest double: records each APC's arguments and acts on its context.
 /// It runs a routine either from ntdll's delivery loop after an alertable
 /// call ([`Apcs::ntdll`], D249) or through the callback bridge at the
@@ -51,15 +64,17 @@ impl Apcs {
         self.log.lock().unwrap().push((entry, a));
         let Some(rt) = self.rt.get().and_then(Weak::upgrade) else { return Ended::Returned };
         // Nested calls use their own scratch, below the outer RawCall.
-        let at = self.page + 0x800 + 0x100 * self.nested.lock().unwrap().len() as u64;
+        let nested = GuestPtr::<Nested>::new(self.page + 0x800).add(self.nested.lock().unwrap().len());
+        let at = field!(nested, Nested.call).addr();
         let gate = |call: RawCall| {
             rt.mem.write(at, &call.to_bytes()).unwrap();
             rt.dispatch(at)
         };
         let end = match a[0] {
             NEST => {
-                rt.mem.write_u64(at + 0xE0, 0).unwrap();
-                self.ntdll(&rt, at, RawCall::new(Sysno::NtDelayExecution, &[1, at + 0xE0]))
+                let interval = field!(nested, Nested.interval);
+                rt.mem.write_pod(interval, &0).unwrap();
+                self.ntdll(&rt, at, RawCall::new(Sysno::NtDelayExecution, &[1, interval.addr()]))
             }
             REQUEUE => {
                 Ended::Gate(gate(RawCall::new(Sysno::NtQueueApcThread, &[u64::MAX - 1, entry, REQUEUE + 1, 0, 0])))
@@ -200,8 +215,10 @@ impl A {
         let mut a = A { rt, gw, page, apcs, routine: 0, base: 0, _current: current, dir };
         // DllMain answers TRUE through the double.
         let name = a.unicode("fixdll.dll");
-        assert_eq!(a.status(RawCall::new(Sysno::LdrLoadDll, &[0, 0, name, page + 0x400])), NtStatus::SUCCESS);
-        a.base = a.rt.mem.read_u64(page + 0x400).unwrap();
+        // The module handle's output.
+        let handle = GuestPtr::<u64>::new(page + 0x400);
+        assert_eq!(a.status(RawCall::new(Sysno::LdrLoadDll, &[0, 0, name, handle.addr()])), NtStatus::SUCCESS);
+        a.base = a.rt.mem.read_pod(handle).unwrap();
         a.routine = lock(&a.rt.modules).get("fixdll.dll").unwrap().entry.unwrap();
         a.apcs.log.lock().unwrap().clear();
         let _ = a.apcs.rt.set(Arc::downgrade(&a.rt));

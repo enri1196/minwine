@@ -304,8 +304,9 @@ fn loader_bookkeeping_calls() {
     assert_eq!(t.status(RawCall::new(Sysno::LdrDisableThreadCalloutsForDll, &[base])), NtStatus::SUCCESS);
     assert_eq!(t.status(RawCall::new(Sysno::LdrDisableThreadCalloutsForDll, &[0])), NtStatus::DLL_NOT_FOUND);
     // DONT_RESOLVE_DLL_REFERENCES is refused.
-    t.mem.write_u32(t.page + 0x480, 2).unwrap();
-    let c = RawCall::new(Sysno::LdrLoadDll, &[0, t.page + 0x480, t.unicode("appdll.dll"), out]);
+    let characteristics = GuestPtr::<u32>::new(t.page + 0x480);
+    t.mem.write_pod(characteristics, &2).unwrap();
+    let c = RawCall::new(Sysno::LdrLoadDll, &[0, characteristics.addr(), t.unicode("appdll.dll"), out]);
     assert_eq!(t.status(c), NtStatus::NOT_SUPPORTED);
     // System32-only search does not see C:\app.
     let c = RawCall::new(Sysno::LdrLoadDll, &[0x801, 0, t.unicode("appdll.dll"), out]);
@@ -316,11 +317,22 @@ fn loader_bookkeeping_calls() {
 fn thunks_terminate_and_time_calls_answer() {
     let t = T::new("thunk");
     assert_eq!(t.call(RawCall::new(Sysno::MinwineFailClosedThunk, &[99])), GateResult::Exit(0xC000_0002));
+    nt_types::abi_struct! {
+        #[layout(size = 16, no_padding)]
+        /// `NtQueryPerformanceCounter`'s two outputs, side by side at
+        /// `page + 0x400` (the test's own layout).
+        #[repr(C)]
+        struct Counter {
+            counter: i64 = 0,
+            frequency: i64 = 8,
+        }
+    }
     let out = t.page + 0x400;
     assert_eq!(t.status(RawCall::new(Sysno::NtQuerySystemTime, &[out])), NtStatus::SUCCESS);
     assert!(t.mem.read_u64(out).unwrap() > crate::clock::UNIX_EPOCH_AS_FILETIME);
-    assert_eq!(t.status(RawCall::new(Sysno::NtQueryPerformanceCounter, &[out, out + 8])), NtStatus::SUCCESS);
-    assert_eq!(t.mem.read_u64(out + 8).unwrap(), 10_000_000);
+    let frequency = field!(GuestPtr::<Counter>::new(out), Counter.frequency);
+    assert_eq!(t.status(RawCall::new(Sysno::NtQueryPerformanceCounter, &[out, frequency.addr()])), NtStatus::SUCCESS);
+    assert_eq!(t.mem.read_pod(frequency).unwrap(), 10_000_000);
     let first = t.mem.read_u64(out).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(1));
     assert_eq!(t.status(RawCall::new(Sysno::NtQueryPerformanceCounter, &[out, 0])), NtStatus::SUCCESS);

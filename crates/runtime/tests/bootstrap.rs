@@ -18,7 +18,8 @@ use std::time::{Duration, Instant};
 use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr, VecMemory, field};
 use nt_abi::Limits;
 use nt_layer::{CallCtx, NtLayer, Object, Roots, Streams, SystemInfo, Vfs};
-use nt_types::abi::{BuffPtr, IoStatusBlock, ObjectAttributes, UnicodeString};
+use nt_types::abi::{BuffPtr, FilePipeInformation, IoStatusBlock, ObjectAttributes, UnicodeString};
+use nt_types::console::AllocReply;
 use nt_types::file::{OBJ_CASE_INSENSITIVE, OBJ_INHERIT, access as acc, disposition as disp, options as opt};
 use nt_types::memory::PAGE_READWRITE;
 use nt_types::section::{self as s, sec};
@@ -38,6 +39,29 @@ const OUT: u64 = 0x21_0000;
 const OA: u64 = 0x22_0000;
 const NAME: u64 = 0x23_0000;
 const TIME: u64 = 0x24_0000;
+
+nt_types::abi_struct! {
+    #[layout(size = 0x1_0000, no_padding)]
+    /// The `BUF` page (the tests' own layout): data or a call's input from
+    /// the start, a console call's output at 0x100, a read's `ByteOffset`,
+    /// a handle list or `NtSetInformationFile`'s input, and a section's
+    /// `MaximumSize`.
+    #[repr(C)]
+    struct Buf {
+        input: [u8; 0x100] = 0,
+        output: [u8; 0x7F00] = 0x100,
+        offset: i64 = 0x8000,
+        _offset_rest: [u8; 0xFF8] = 0x8008,
+        list: [u8; 0x1000] = 0x9000,
+        size: i64 = 0xA000,
+        _rest: [u8; 0x5FF8] = 0xA008,
+    }
+}
+
+/// The `BUF` page.
+const BUF_PAGE: GuestPtr<Buf> = GuestPtr::new(BUF);
+/// A console call's output.
+const CONSOLE_OUT: GuestPtr<[u8; 0x7F00]> = field!(BUF_PAGE, Buf.output);
 
 /// The OBJECT_ATTRIBUTES at OA.
 fn oa_ptr() -> GuestPtr<ObjectAttributes> {
@@ -126,8 +150,9 @@ impl Nt {
     }
 
     fn read_at(&mut self, h: Handle, offset: u64, len: u64) -> Vec<u8> {
-        self.m.write_u64(BUF + 0x8000, offset).unwrap();
-        let st = self.call(Sysno::NtReadFile, &[h.0, 0, 0, 0, IOSB, BUF, len, BUF + 0x8000, 0]);
+        let at = field!(BUF_PAGE, Buf.offset);
+        self.m.write_pod(at, &(offset as i64)).unwrap();
+        let st = self.call(Sysno::NtReadFile, &[h.0, 0, 0, 0, IOSB, BUF, len, at.addr(), 0]);
         assert_eq!(st, NtStatus::SUCCESS);
         let n = self.m.read_pod(information()).unwrap() as usize;
         self.m.read_vec(BUF, n).unwrap()
@@ -145,11 +170,12 @@ impl Nt {
     }
 
     fn wait(&mut self, hs: &[Handle], all: bool, ms: i64) -> NtStatus {
+        let list = field!(BUF_PAGE, Buf.list).cast::<u64>();
         for (i, h) in hs.iter().enumerate() {
-            self.m.write_u64(BUF + 0x9000 + 8 * i as u64, h.0).unwrap();
+            self.m.write_pod(list.add(i), &h.0).unwrap();
         }
         self.m.write_u64(TIME, (-ms * 10_000) as u64).unwrap();
-        self.call(Sysno::NtWaitForMultipleObjects, &[hs.len() as u64, BUF + 0x9000, !all as u64, 0, TIME])
+        self.call(Sysno::NtWaitForMultipleObjects, &[hs.len() as u64, list.addr(), !all as u64, 0, TIME])
     }
 
     fn section_backing(&self, h: Handle) -> std::fs::File {
@@ -305,9 +331,10 @@ fn make_objects(nt: &mut Nt, mutex_owned: bool) {
     let oa = nt.oa(Some(r"\BaseNamedObjects\boot-mutex"), OBJ_INHERIT);
     let m = nt.handle_out(Sysno::NtCreateMutant, &[OUT, mutant::ALL_ACCESS as u64, oa, mutex_owned as u64]);
     assert_eq!(m, MUTEX);
-    nt.m.write_u64(BUF + 0xA000, 0x2000).unwrap();
+    let size = field!(BUF_PAGE, Buf.size);
+    nt.m.write_pod(size, &0x2000).unwrap();
     let oa = nt.oa(None, OBJ_INHERIT);
-    let args = [OUT, s::ALL_ACCESS as u64, oa, BUF + 0xA000, PAGE_READWRITE as u64, sec::COMMIT as u64, 0];
+    let args = [OUT, s::ALL_ACCESS as u64, oa, size.addr(), PAGE_READWRITE as u64, sec::COMMIT as u64, 0];
     assert_eq!(nt.handle_out(Sysno::NtCreateSection, &args), SECTION);
 }
 
@@ -654,9 +681,9 @@ fn an_inherited_pipe_end_carries_bytes_and_the_parent_keeps_no_copy() {
     assert_eq!(pipe_fds(ino), 1, "only the read end is left in the parent");
     // Nonblocking, so a surviving copy shows as STATUS_PIPE_EMPTY forever
     // rather than a hang.
-    p.m.write_u32(BUF + 0x9000, 0).unwrap();
-    p.m.write_u32(BUF + 0x9004, 1).unwrap();
-    assert_eq!(p.call(Sysno::NtSetInformationFile, &[PIPE_READ.0, IOSB, BUF + 0x9000, 8, 23]), NtStatus::SUCCESS);
+    let info = field!(BUF_PAGE, Buf.list).cast::<FilePipeInformation>();
+    p.m.write_pod(info, &FilePipeInformation { read_mode: 0, completion_mode: 1 }).unwrap();
+    assert_eq!(p.call(Sysno::NtSetInformationFile, &[PIPE_READ.0, IOSB, info.addr(), 8, 23]), NtStatus::SUCCESS);
     let mut got = Vec::new();
     let start = Instant::now();
     loop {
@@ -699,10 +726,11 @@ fn role_pipe_child() {
 /// `MinwineConsole(handle, op, input, output 64 bytes at BUF + 0x100)`:
 /// the status and the output's first word.
 fn console_call(nt: &mut Nt, h: Handle, op: u32, input: &[u8]) -> (NtStatus, u32) {
+    let out = CONSOLE_OUT.addr();
     nt.m.write(BUF, input).unwrap();
-    nt.m.write(BUF + 0x100, &[0; 8]).unwrap();
-    let st = nt.call(Sysno::MinwineConsole, &[h.0, op as u64, BUF, input.len() as u64, BUF + 0x100, 64, 0]);
-    (st, nt.m.read_u32(BUF + 0x100).unwrap())
+    nt.m.write(out, &[0; 8]).unwrap();
+    let st = nt.call(Sysno::MinwineConsole, &[h.0, op as u64, BUF, input.len() as u64, out, 64, 0]);
+    (st, nt.m.read_pod(CONSOLE_OUT.cast::<u32>()).unwrap())
 }
 
 /// A child started without console flags attaches to its creator's console
@@ -1089,7 +1117,7 @@ fn a_pseudoconsole_child_reads_what_its_creator_types() {
     req.extend(out_w.0.to_le_bytes());
     let (st, _) = console_call(&mut p, Handle::NULL, ao::CREATE_PSEUDO, &req);
     assert_eq!(st, NtStatus::SUCCESS);
-    let hpc = p.m.read_u64(BUF + 0x100).unwrap();
+    let hpc = p.m.read_pod(CONSOLE_OUT.cast::<u64>()).unwrap();
     // As the probe: the pipe ends the pseudoconsole uses are closed.
     assert_eq!(p.call(Sysno::NtClose, &[in_r.0]), NtStatus::SUCCESS);
     assert_eq!(p.call(Sysno::NtClose, &[out_w.0]), NtStatus::SUCCESS);
@@ -1211,13 +1239,14 @@ fn role_attacher_child() {
     let attach = |c: &mut Nt, pid: u32, null: u32| {
         let v = [pid.to_le_bytes(), null.to_le_bytes()].concat();
         c.m.write(BUF, &v).unwrap();
-        c.call(Sysno::MinwineConsole, &[0, ao::ATTACH as u64, BUF, 8, BUF + 0x100, 32, 0])
+        c.call(Sysno::MinwineConsole, &[0, ao::ATTACH as u64, BUF, 8, CONSOLE_OUT.addr(), 32, 0])
     };
     // Its creator left its console: 6. No such id: 87.
     assert_eq!(attach(&mut c, ATTACH_PARENT_PROCESS, 0), NtStatus::INVALID_HANDLE);
     assert_eq!(attach(&mut c, 0x0FFF_FFFC, 0), NtStatus::INVALID_PARAMETER);
     assert_eq!(attach(&mut c, holder, 7), NtStatus::SUCCESS);
-    let out = c.m.read_u64(BUF + 0x110).unwrap();
+    // The stdout slot of the reply.
+    let out = c.m.read_pod(field!(CONSOLE_OUT.cast::<AllocReply>(), AllocReply.handles)).unwrap()[1];
     assert_ne!(out, 0);
     // The holder's console: its terminal, both listed, newest first.
     let console = c.b.console().unwrap().clone();

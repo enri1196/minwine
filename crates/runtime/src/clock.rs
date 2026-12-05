@@ -476,10 +476,7 @@ mod tests {
             return;
         }
         assert_eq!(seq(), 1);
-        let load_u64 = |off: usize| {
-            let at = qpc(off);
-            (page.load_u32(at + 4).unwrap() as u64) << 32 | page.load_u32(at).unwrap() as u64
-        };
+        let load_u64 = |off: usize| page.load_u64(qpc(off)).unwrap();
         let (scale, offset) =
             (load_u64(offset_of!(MinwineQpc, scale)), load_u64(offset_of!(MinwineQpc, offset)) as i64);
         for _ in 0..1000 {

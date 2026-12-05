@@ -2,8 +2,8 @@
 use super::*;
 use guest_mem::{GuestPtr, field};
 use nt_types::abi::{
-    Msg, Plain, RawInputDevice, RawInputDeviceList, RawInputHeader, RawKeyboard, RawMouse, Rect, RidDeviceInfo,
-    RidDeviceInfoKeyboard,
+    CompositionForm, InputContext, Msg, Plain, RawInputDevice, RawInputDeviceList, RawInputHeader, RawKeyboard,
+    RawMouse, Rect, RidDeviceInfo, RidDeviceInfoKeyboard,
 };
 use nt_types::window::{self as op, HookStep, ImeEvent, MessageRecord, WindowCall, WindowResult};
 use platform::{
@@ -878,11 +878,13 @@ fn task_27_input_context_operations() {
     assert_eq!(win(&t, op::IMM, &[im::LOCK, c, block]), (block, 0));
     assert_eq!(win(&t, op::IMM, &[im::LOCK, c, buf]), (block, 0), "the first lock's block");
     assert_eq!(win(&t, op::IMM, &[im::LOCK_COUNT, c]), (2, 0));
-    let d = |at: u64| t.mem.read_u32(block + at).unwrap();
-    assert_eq!((d(8), d(28), d(32), d(36), d(156), d(336)), (0, 1, 8, 16, u32::MAX, 0xA));
+    let d = || t.mem.read_pod(GuestPtr::<InputContext>::new(block)).unwrap();
+    let ic = d();
+    let words = (ic.open, ic.conversion, ic.sentence, ic.font.height, ic.cand_form[0].index, ic.init);
+    assert_eq!(words, (0, 1, 8, 16, u32::MAX, 0xA));
     // A change while locked is written into the block (D417).
     assert_eq!(win(&t, op::IMM, &[im::SET_CONVERSION, c, 9, 8]), (1 | 1 << 6, 0), "r2 imm-conv-set-trace");
-    assert_eq!(d(28), 9);
+    assert_eq!(d().conversion, 9);
     assert_eq!(win(&t, op::IMM, &[im::UNLOCK, c]), (1, 0));
     assert_eq!(win(&t, op::IMM, &[im::UNLOCK, c]), (block, 0), "the block to free");
     assert_eq!(win(&t, op::IMM, &[im::UNLOCK, c]), (0, 0), "not locked");
@@ -890,8 +892,9 @@ fn task_27_input_context_operations() {
     assert_eq!(win(&t, op::IMM, &[im::GET_COMP_FORM, c, buf]), (0, 0), "r2 imm-compwin-get-initial");
     t.mem.write(buf, &[0x34, 0x12, 0, 0, 10, 0, 0, 0, 20, 0, 0, 0]).unwrap();
     assert_eq!(win(&t, op::IMM, &[im::SET_COMP_FORM, c, buf]), (1 | 1 << 0xB, 0));
-    assert_eq!(win(&t, op::IMM, &[im::GET_COMP_FORM, c, buf + 0x100]), (1, 0));
-    assert_eq!(t.mem.read_u32(buf + 0x100).unwrap(), 0x1234, "r2 imm-compwin-after-bad-style");
+    let got = GuestPtr::<CompositionForm>::new(buf + 0x100);
+    assert_eq!(win(&t, op::IMM, &[im::GET_COMP_FORM, c, got.addr()]), (1, 0));
+    assert_eq!(t.mem.read_pod(field!(got, CompositionForm.style)).unwrap(), 0x1234, "r2 imm-compwin-after-bad-style");
     t.mem.write(buf, &[4, 0, 0, 0]).unwrap();
     assert_eq!(win(&t, op::IMM, &[im::SET_CAND_FORM, c, buf]), (0, 0), "r2 imm-candwin-set-4");
     assert_eq!(win(&t, op::IMM, &[im::GET_CAND_FORM, c, 4, buf]), (1, 0), "r2 imm-candwin-get-4");
@@ -1050,8 +1053,7 @@ fn task_27_layout_and_character_operations() {
     }
     assert_eq!(win(&t, op::KEYBOARD, &[kb::LOAD, name, 0xFFFF_0000]), (0, 1004));
     assert_eq!(win(&t, op::KEYBOARD, &[kb::LAYOUT_LIST, 8, buf]), (3, 0));
-    let list: Vec<u64> = (0..3).map(|i| t.mem.read_u64(buf + 8 * i).unwrap()).collect();
-    assert_eq!(list, [us, usx, it]);
+    assert_eq!(t.mem.read_pod(GuestPtr::<[u64; 3]>::new(buf)).unwrap(), [us, usx, it]);
     // Activating Italian: the previous layout, the new name.
     assert_eq!(win(&t, op::KEYBOARD, &[kb::ACTIVATE, it, 0]), (us, 0));
     assert_eq!(win(&t, op::KEYBOARD, &[kb::ACTIVATE, 0x1234_5678, 0]), (0, 0));

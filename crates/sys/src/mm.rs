@@ -432,6 +432,14 @@ impl SharedPage {
         Ok(a.load(Ordering::Acquire))
     }
 
+    /// An atomic load of a naturally aligned `u64` at `off`.
+    pub fn load_u64(&self, off: usize) -> io::Result<u64> {
+        let at = self.check(off, 8, 8)?;
+        // SAFETY: as for `store_u64`.
+        let a = unsafe { AtomicU64::from_ptr(at as *mut u64) };
+        Ok(a.load(Ordering::Acquire))
+    }
+
     /// Map the page read-only at the guest address `addr`, replacing the
     /// guest page there (`MAP_FIXED`). The caller owns `addr` in its VA
     /// manager: this is only for a page it reserved itself.

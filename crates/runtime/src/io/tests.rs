@@ -10,7 +10,7 @@ use gateway::NtGateway;
 use guest_mem::{DirectMemory, GuestMemory, GuestMemoryExt, GuestPtr, VecMemory};
 use nt_abi::Limits;
 use nt_layer::{CallCtx, NtLayer, Roots, Streams, SystemInfo, Vfs};
-use nt_types::abi::{BuffPtr, IoStatusBlock, ObjectAttributes, UnicodeString};
+use nt_types::abi::{BuffPtr, FileNotifyInformation, IoStatusBlock, ObjectAttributes, Plain, UnicodeString};
 use nt_types::file::access as acc;
 use nt_types::sync::event;
 use nt_types::{Handle, RawCall, Sysno};
@@ -1054,12 +1054,12 @@ impl P {
         let mut out = Vec::new();
         let mut off = 0u64;
         while off < info {
-            let next = self.mem.read_u32(NOTIFY_BUF + off).unwrap() as u64;
-            let action = self.mem.read_u32(NOTIFY_BUF + off + 4).unwrap();
-            let len = self.mem.read_u32(NOTIFY_BUF + off + 8).unwrap() as usize;
-            let raw = self.mem.read_vec(NOTIFY_BUF + off + 12, len).unwrap();
+            let r = self.mem.read_pod(GuestPtr::<FileNotifyInformation>::new(NOTIFY_BUF + off)).unwrap();
+            let (next, len) = (u64::from(r.next_entry_offset), r.file_name_length as usize);
+            // The name follows the fixed part.
+            let raw = self.mem.read_vec(NOTIFY_BUF + off + FileNotifyInformation::SIZE as u64, len).unwrap();
             let units: Vec<u16> = raw.as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).collect();
-            out.push((action, String::from_utf16(&units).unwrap()));
+            out.push((r.action, String::from_utf16(&units).unwrap()));
             if next == 0 {
                 break;
             }
