@@ -1419,10 +1419,9 @@ impl Target {
     }
 
     fn set_position_or_size(&self, class: u32, data: &[u8]) -> Result<(), NtStatus> {
-        if data.len() < 8 {
-            return Err(NtStatus::INFO_LENGTH_MISMATCH);
-        }
-        let value = i64::from_le_bytes(data[..8].try_into().expect("8 bytes"));
+        // FILE_POSITION_INFORMATION, FILE_END_OF_FILE_INFORMATION and
+        // FILE_ALLOCATION_INFORMATION: one LARGE_INTEGER at 0.
+        let value = i64::read_from(data).ok_or(NtStatus::INFO_LENGTH_MISMATCH)?;
         let f = match &self.object {
             // A pipe keeps no position (D282); its sizes are its quotas.
             Object::File(f) if f.pipe.is_some() => {
@@ -1984,8 +1983,12 @@ pub(crate) fn set_information(
     if data.len() < min {
         return Err(NtStatus::INFO_LENGTH_MISMATCH);
     }
-    let i64_at = |o: usize| i64::from_le_bytes(data[o..o + 8].try_into().expect("8 bytes"));
-    let u32_at = |o: usize| u32::from_le_bytes(data[o..o + 4].try_into().expect("4 bytes"));
+    // The single-value classes, each its value at 0 (at least `min` bytes):
+    // FILE_POSITION_INFORMATION's LARGE_INTEGER, the ULONG flags of
+    // FILE_IO_COMPLETION_NOTIFICATION_INFORMATION and
+    // FILE_DISPOSITION_INFORMATION_EX.
+    let i64_value = || i64::read_from(data).expect("at least `min` bytes");
+    let u32_value = || u32::read_from(data).expect("at least `min` bytes");
     let e = entry(b, h)?;
     let granted = e.access.0;
     let f = match &e.object {
@@ -2004,7 +2007,7 @@ pub(crate) fn set_information(
         // Positions of streams and devices are not kept; nothing else
         // applies to them.
         _ if class == ic::FILE_POSITION_INFORMATION => {
-            return if i64_at(0) < 0 { Err(NtStatus::INVALID_PARAMETER) } else { Ok(()) };
+            return if i64_value() < 0 { Err(NtStatus::INVALID_PARAMETER) } else { Ok(()) };
         }
         _ => return Err(NtStatus::INVALID_DEVICE_REQUEST),
     };
@@ -2029,7 +2032,7 @@ pub(crate) fn set_information(
         // D267 item 4: or-ed in, never cleared.
         ic::FILE_IO_COMPLETION_NOTIFICATION_INFORMATION => {
             use nt_types::file::completion_modes::VALID;
-            let modes = u32_at(0);
+            let modes = u32_value();
             if modes & !VALID != 0 {
                 return Err(NtStatus::INVALID_PARAMETER);
             }
@@ -2069,7 +2072,7 @@ pub(crate) fn set_information(
             let flags = if class == ic::FILE_DISPOSITION_INFORMATION {
                 if data[0] != 0 { disposition_ex::DELETE } else { 0 }
             } else {
-                u32_at(0)
+                u32_value()
             };
             need(acc::DELETE)?;
             dispose(&f, flags)

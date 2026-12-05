@@ -7,7 +7,7 @@ use std::sync::Arc;
 use guest_mem::{GuestPtr, field};
 use nt_abi::registry::KeyRequest;
 use nt_abi::{NtReply, ObjectAttributes, Output};
-use nt_types::abi::KeyValueEntry;
+use nt_types::abi::{KeyValueEntry, Plain};
 use nt_types::registry::{access as acc, disposition, options as opt, set_class};
 use nt_types::{Handle, NtStatus};
 use registry::{HiveKind, KeyId, ROOT};
@@ -488,7 +488,9 @@ pub(crate) fn dispatch(b: &mut NtLayer, ctx: &CallCtx, r: KeyRequest) -> Result<
                 return Err(NtStatus::INFO_LENGTH_MISMATCH);
             }
             let (k, _) = key_of(b, key, acc::SET_VALUE)?;
-            let v32 = u32::from_le_bytes(data[..4].try_into().expect("4"));
+            // Each class is one value at 0: KEY_WRITE_TIME_INFORMATION's
+            // LARGE_INTEGER, or a ULONG (`want` bytes, checked above).
+            let v32 = u32::read_from(&data).expect("4");
             match class {
                 set_class::SET_HANDLE_TAGS => {
                     k.tags.store(v32, std::sync::atomic::Ordering::Relaxed);
@@ -497,9 +499,7 @@ pub(crate) fn dispatch(b: &mut NtLayer, ctx: &CallCtx, r: KeyRequest) -> Result<
                 _ => {
                     let (h, id) = hive_key(&k)?;
                     b.registry.write(h, |t| match class {
-                        set_class::WRITE_TIME => {
-                            t.set_last_write(id, u64::from_le_bytes(data[..8].try_into().expect("8")))
-                        }
+                        set_class::WRITE_TIME => t.set_last_write(id, u64::read_from(&data).expect("8")),
                         set_class::WOW64_FLAGS => t.set_user_flags(id, v32),
                         _ => t.set_control_flags(id, v32),
                     })?;

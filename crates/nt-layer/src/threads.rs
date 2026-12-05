@@ -763,28 +763,30 @@ pub(crate) fn set(
     let t = thread_of(b, ctx, h, needed)?;
     let processors = b.system.number_of_processors;
     let mut st = t.state();
-    let u32_at = || u32::from_le_bytes(data[..4].try_into().unwrap_or([0; 4]));
-    let u64_at = || u64::from_le_bytes(data[..8].try_into().unwrap_or([0; 8]));
+    // Each class's value at 0: a ULONG or KPRIORITY, or a KAFFINITY or
+    // address (`size` bytes, checked above).
+    let u32_value = || u32::read_from(data).unwrap_or(0);
+    let u64_value = || u64::read_from(data).unwrap_or(0);
     match class {
-        th::PRIORITY => match u32_at() as i32 {
+        th::PRIORITY => match u32_value() as i32 {
             p @ 1..=15 => st.priority = p - th::PROCESS_BASE_PRIORITY,
             16..=31 => return Err(NtStatus::PRIVILEGE_NOT_HELD),
             _ => return Err(NtStatus::INVALID_PARAMETER),
         },
-        th::BASE_PRIORITY => match u32_at() as i32 {
+        th::BASE_PRIORITY => match u32_value() as i32 {
             p if (-2..=2).contains(&p) || p.abs() == th::SATURATION => st.priority = p,
             _ => return Err(NtStatus::INVALID_PARAMETER),
         },
         th::AFFINITY_MASK => {
-            let m = u64_at();
+            let m = u64_value();
             if m == 0 || m & !process_affinity(processors) != 0 {
                 return Err(NtStatus::INVALID_PARAMETER);
             }
             st.affinity = m;
         }
-        th::QUERY_SET_WIN32_START_ADDRESS => st.start_address = u64_at(),
+        th::QUERY_SET_WIN32_START_ADDRESS => st.start_address = u64_value(),
         th::IDEAL_PROCESSOR => {
-            let n = u32_at();
+            let n = u32_value();
             let prev = st.ideal;
             // MAXIMUM_PROCESSORS only asks for the current value.
             if n != 64 {
@@ -795,7 +797,7 @@ pub(crate) fn set(
             }
             return Ok(NtStatus(prev));
         }
-        th::PRIORITY_BOOST => st.boost_disabled = u32_at() != 0,
+        th::PRIORITY_BOOST => st.boost_disabled = u32_value() != 0,
         th::HIDE_FROM_DEBUGGER_CLASS => st.hidden = true,
         _ => st.name = name.ok_or(NtStatus::INVALID_PARAMETER)?.to_vec(),
     }
