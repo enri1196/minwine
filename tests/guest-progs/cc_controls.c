@@ -617,6 +617,21 @@ static int mode_toolbar(void) {
     GetClientRect(tb, &tc);
     expect("tb-pixel-face", printed_pixel(tb, tc.right - 3, tc.bottom / 2), GetSysColor(COLOR_BTNFACE));
 
+    // A move over a button makes it hot (TBSTYLE_FLAT) and asks
+    // TrackMouseEvent for TME_LEAVE; a pointer away from the bar has its
+    // leave at once (D430, r1 `tme-*`), which ends the hot item. Only
+    // checked with the pointer away from the bar.
+    POINT cur;
+    RECT hr;
+    GetCursorPos(&cur);
+    SendMessageW(tb, TB_GETITEMRECT, 0, (LPARAM)&hr);
+    if (WindowFromPoint(cur) != tb) {
+        SendMessageW(tb, WM_MOUSEMOVE, 0, MAKELPARAM((hr.left + hr.right) / 2, (hr.top + hr.bottom) / 2));
+        expect("tb-mousemove-hot", SendMessageW(tb, TB_GETHOTITEM, 0, 0), 0);
+        pump();
+        expect("tb-mouseleave-hot", (int)SendMessageW(tb, TB_GETHOTITEM, 0, 0), -1);
+    }
+
     // Moving and deleting.
     expect_true("tb-movebutton", SendMessageW(tb, TB_MOVEBUTTON, 0, 3) != 0);
     expect("tb-movebutton-index", SendMessageW(tb, TB_COMMANDTOINDEX, 101, 0), 3);

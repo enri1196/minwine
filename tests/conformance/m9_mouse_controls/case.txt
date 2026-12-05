@@ -13,7 +13,8 @@
 # LBN_DBLCLK, wheel, auto-scroll and extended selection; a dropped combo
 # list's click, cancel and drag; a window scroll bar's press, non-client
 # double click and thumb; DoDragDrop's keys, idle turns and drop with no
-# target. No goldens. It uses no SendInput, so a native run checks the
+# target, and its first QueryGetData's FORMATETC (not in r5; r2 predates
+# it). No goldens. It uses no SendInput, so a native run checks the
 # replay itself against Windows: controls run r2 (run 45820249861) passes,
 # with the cursor placed for the list's held drag (D451).
 exe = m9_mouse_controls.exe

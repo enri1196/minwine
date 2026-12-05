@@ -1937,9 +1937,13 @@ static HRESULT STDMETHODCALLTYPE ct_do_enum(IDataObject *t, DWORD d, IEnumFORMAT
     *e = 0;
     return E_NOTIMPL;
 }
+/// The FORMATETC of the start's first QueryGetData, and how many came.
+static FORMATETC ct_dd_fe;
+static int ct_dd_qgd;
 static HRESULT STDMETHODCALLTYPE ct_do_qgd(IDataObject *t, FORMATETC *f) {
     (void)t;
-    (void)f;
+    if (!ct_dd_qgd++ && f)
+        ct_dd_fe = *f;
     return DV_E_FORMATETC;
 }
 static IDataObjectVtbl ct_do_vt;
@@ -1997,6 +2001,16 @@ static void ct_dragdrop(void) {
     ct_is("dd-drop-without-target-hr", (unsigned)hr, 0x40100);
     ct_is("dd-drop-without-target-effect", eff, 0);
     ct_is("dd-feedback-without-target", ct_dd_gf, 1);
+    // r5 shows the start's QueryGetData, not its FORMATETC (D399: the
+    // format is minwine's choice). What any such query holds: a registered
+    // format, no target device, DVASPECT_CONTENT, every page (-1) and
+    // TYMED_HGLOBAL, the shell's drag formats' medium.
+    ct_is("dd-querygetdata", ct_dd_qgd >= 1, 1);
+    ct_is("dd-querygetdata-registered-format", ct_dd_fe.cfFormat >= 0xC000, 1);
+    ct_is("dd-querygetdata-no-device", ct_dd_fe.ptd == 0, 1);
+    ct_is("dd-querygetdata-aspect", ct_dd_fe.dwAspect, DVASPECT_CONTENT);
+    ct_is("dd-querygetdata-lindex", ct_dd_fe.lindex, -1);
+    ct_is("dd-querygetdata-tymed", ct_dd_fe.tymed, TYMED_HGLOBAL);
     uninit();
     ct_end("dragdrop");
 }

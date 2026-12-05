@@ -1,8 +1,8 @@
 # comctl32's ToolbarWindow32: NM_TOOLTIPSCREATED, Learn's default button
 # size, buttons, separators, states, rectangles, TB_AUTOSIZE, hit testing,
 # clicks (NM_CLICK and WM_COMMAND), check buttons, TBN_DROPDOWN,
-# TB_SETPARENT, strings, button information, image lists, the hot item,
-# custom draw, moving and deleting, and the bar's colour (D440), self-
+# TB_SETPARENT, strings, button information, image lists, the hot item
+# (also by a mouse move, gone at its leave: D430's native rule), custom draw, moving and deleting, and the bar's colour (D440), self-
 # checking (tests/guest-progs/cc_controls.c in its toolbar mode). The
 # control is a child window of a visible window, which the oracle's Wine
 # (run without a display) cannot make, so the case has no goldens. No native
