@@ -9,8 +9,9 @@
 //! block under one SRW lock; a sound asked to stop sees the stop event, a
 //! sound that ends bumps [`ENDED`] and wakes its waiters.
 
-use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 use guest_common::field;
@@ -20,7 +21,7 @@ use mm::wave::{self as w, Format, Refusal};
 use nt_types::abi::WaveHdr;
 
 use crate::imports::{self as k, HeapBlock, ProcessHeap};
-use crate::ptr::{self, GuestPtr, GuestSlice};
+use crate::ptr::{self, GuestPtr, GuestSlice, Locked};
 use crate::{base, f, wave};
 
 const HKEY_CURRENT_USER: u64 = 0xFFFF_FFFF_8000_0001;
@@ -53,19 +54,18 @@ struct State {
     wave_event: u64,
 }
 
-static STATE: AtomicU64 = AtomicU64::new(0);
-static LOCK: AtomicU64 = AtomicU64::new(0);
+static STATE: Locked<State> = Locked::new();
 /// Bumped each time a sound ends (the waiters' address).
 static ENDED: AtomicU32 = AtomicU32::new(0);
 static PINNED: AtomicBool = AtomicBool::new(false);
 
 /// Make the slot (at attach); false without memory.
 pub fn init() -> bool {
-    base::make(&STATE, State { slot: Slot::new(), stop_event: 0, wave_event: 0 })
+    STATE.init(State { slot: Slot::new(), stop_event: 0, wave_event: 0 })
 }
 
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
-    base::with(&LOCK, &STATE, f)
+    STATE.with(f)
 }
 
 /// The two events, made at the first sound; false when they cannot be.
@@ -200,8 +200,9 @@ fn touch(data: u64, len: u32) {
 
 /// An asynchronous sound: its copy, its format, its generation; or, queued
 /// behind a synchronous sound on another thread (D523), no generation yet
-/// and the stop count it was queued at.
-struct Job {
+/// and the stop count it was queued at. Boxed on the process heap and
+/// handed to the sound's thread (`ptr::job_from_raw`).
+pub(crate) struct Job {
     block: Option<HeapBlock>,
     len: u32,
     format: Format,
@@ -212,12 +213,9 @@ struct Job {
 }
 
 extern "system" fn async_thread(job: u64) -> u32 {
-    // The thread owns the job from here (`play_sound` handed it over).
-    let owner = HeapBlock::from_raw(job);
-    let j = ptr::obj::<Job>(job);
-    let (block, len, format, looped, queued, memory, stops) =
-        (j.block.take(), j.len, j.format, j.looped, j.generation, j.memory, j.stops);
-    drop(owner);
+    // The thread owns the job from here (`play_sound` handed it over); its
+    // box is freed now, the sound's copy kept.
+    let Job { block, len, format, looped, generation: queued, memory, stops } = *ptr::job_from_raw(job);
     let Some(block) = block else { return 0 };
     // Queued: wait for the synchronous sound to end, unless a stop came
     // since the call returned (D523).
@@ -593,8 +591,9 @@ pub fn play_sound(name: u64, module: u64, flags: u32, ansi: bool) -> u32 {
     }
     // Asynchronous: a copy of the data (made on the caller's thread, before
     // the claim, D523), played on a thread of its own.
-    let (Some(block), Some(job)) =
-        (HeapBlock::new_zeroed(u64::from(len).max(1)), HeapBlock::new_zeroed(core::mem::size_of::<Job>() as u64))
+    let job = Job { block: None, len, format, looped: plan.looped, generation: None, memory, stops: 0 };
+    let (Some(block), Ok(mut job)) =
+        (HeapBlock::new_zeroed(u64::from(len).max(1)), guest_common::try_box!(job, ProcessHeap::new()))
     else {
         return fail(Some(ERROR_NOT_ENOUGH_MEMORY));
     };
@@ -612,20 +611,20 @@ pub fn play_sound(name: u64, module: u64, flags: u32, ansi: bool) -> u32 {
         };
         Some(g)
     };
-    ptr::init(job.addr(), Job { block: Some(block), len, format, looped: plan.looped, generation, memory, stops });
+    job.block = Some(block);
+    job.generation = generation;
+    job.stops = stops;
     if !PINNED.swap(true, Ordering::AcqRel) {
         let mut module = 0u64;
         k::GetModuleHandleExW(PIN_FROM_ADDRESS, f!(async_thread), ptr::addr_of(&mut module));
     }
     // The thread owns the job and its block (`async_thread` takes them).
-    let job = job.into_raw();
+    let job = Box::into_raw_with_allocator(job).0 as u64;
     let thread = k::CreateThread(0, 0, f!(async_thread), job, 0, 0);
     if thread == 0 {
         base::once(8192, &[b"winmm: PlaySound could not start its thread; the sound was not played (D518)"]);
-        // No thread: both are this call's again.
-        let owner = HeapBlock::from_raw(job);
-        drop(ptr::obj::<Job>(job).block.take());
-        drop(owner);
+        // No thread: the job and its copy are this call's again.
+        drop(ptr::job_from_raw(job));
         if let Some(g) = generation {
             finish(g);
         }

@@ -13,11 +13,10 @@ use mm::timer::{self as tm, Action, Fire, Kill, Table};
 
 use crate::base;
 use crate::imports as k;
-use crate::ptr::{self, call5};
+use crate::ptr::{self, Locked, call5};
 
-/// The table's heap block (made at attach) and its SRW lock.
-static TABLE: AtomicU64 = AtomicU64::new(0);
-static TABLE_LOCK: AtomicU64 = AtomicU64::new(0);
+/// The table (made at attach), under its SRW lock.
+static TABLE: Locked<Table> = Locked::new();
 /// Runs finished: a synchronous kill waits for it to move.
 static DONE: AtomicU32 = AtomicU32::new(0);
 
@@ -38,11 +37,11 @@ const PIN_FROM_ADDRESS: u32 = 0x1 | 0x4;
 
 /// Make the table (at attach); false without memory.
 pub fn init() -> bool {
-    base::make(&TABLE, Table::new())
+    TABLE.init(Table::new())
 }
 
 fn with<R>(f: impl FnOnce(&mut Table) -> R) -> R {
-    base::with(&TABLE_LOCK, &TABLE, f)
+    TABLE.with(f)
 }
 
 /// Start the timer thread once: its event and timer made here, on the

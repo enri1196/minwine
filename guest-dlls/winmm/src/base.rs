@@ -1,36 +1,11 @@
-//! The shared helpers: the process-lifetime state, the locks, the clock
-//! and the log.
+//! The shared helpers: the locks' addresses, the clock and the log. The
+//! process-lifetime state is `ptr::Locked`.
 
-use core::sync::atomic::{AtomicU64, Ordering};
-
-use alloc::boxed::Box;
-
-use crate::imports::{self as k, ProcessHeap};
-use crate::ptr;
-
-/// Make a `T` on the heap for the rest of the process and publish its
-/// address in `at`; false without memory.
-pub fn make<T>(at: &AtomicU64, v: T) -> bool {
-    match guest_common::try_box!(v, ProcessHeap::new()) {
-        Ok(b) => {
-            at.store(core::ptr::from_mut(Box::leak(b)) as u64, Ordering::Release);
-            true
-        }
-        Err(_) => false,
-    }
-}
+use crate::imports as k;
 
 /// The address of a static word, for the SRW lock and address-wait calls.
 pub fn addr<T>(a: &T) -> u64 {
     core::ptr::from_ref(a) as u64
-}
-
-/// Run `f` on the `T` published in `at`, under the SRW lock `lock`.
-pub fn with<T, R>(lock: &AtomicU64, at: &AtomicU64, f: impl FnOnce(&mut T) -> R) -> R {
-    k::RtlAcquireSRWLockExclusive(addr(lock));
-    let r = f(ptr::obj::<T>(at.load(Ordering::Acquire)));
-    k::RtlReleaseSRWLockExclusive(addr(lock));
-    r
 }
 
 /// The interrupt time: 100 ns units from process start (D53, D109).

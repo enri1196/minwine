@@ -2,8 +2,6 @@
 //! requests and `mmsystemGetVersion` (D502 items 2 to 4, D505 items 5 and
 //! 6). The answers are `crates/winmm`'s.
 
-use core::sync::atomic::AtomicU64;
-
 use guest_common::field;
 use mm::code::TIMERR_NOERROR;
 use mm::period::{Periods, Refused, Request};
@@ -12,15 +10,14 @@ use nt_types::abi::{MmTime, TimeCaps};
 
 use crate::base;
 use crate::imports as k;
-use crate::ptr::{self, GuestPtr};
+use crate::ptr::{self, GuestPtr, Locked};
 
-/// The period counts' heap block (made at attach) and its SRW lock.
-static PERIODS: AtomicU64 = AtomicU64::new(0);
-static PERIOD_LOCK: AtomicU64 = AtomicU64::new(0);
+/// The period counts (made at attach), under their SRW lock.
+static PERIODS: Locked<Periods> = Locked::new();
 
 /// Make the period table (at attach); false without memory.
 pub fn init() -> bool {
-    base::make(&PERIODS, Periods::new())
+    PERIODS.init(Periods::new())
 }
 
 /// `timeGetTime`: interrupt time in ms, a DWORD (D502 item 3).
@@ -60,7 +57,7 @@ pub fn get_dev_caps(caps: u64, size: u32) -> u32 {
 /// the resolution request follows the smallest held value, both under the
 /// period lock, so concurrent calls reach `NtSetTimerResolution` in order.
 pub fn period(begin: bool, value: u32) -> u32 {
-    base::with(&PERIOD_LOCK, &PERIODS, |p: &mut Periods| {
+    PERIODS.with(|p| {
         let r = if begin { p.begin(value) } else { p.end(value) };
         match r {
             Ok(req) => {
