@@ -23,6 +23,7 @@ use cosmic_text::fontdb;
 use cosmic_text::skrifa::outline::{DrawSettings, HintingInstance, HintingOptions, OutlinePen};
 use cosmic_text::skrifa::raw::TableProvider;
 use cosmic_text::skrifa::{self, GlyphId, MetadataProvider, instance::LocationRef, instance::Size};
+use nt_types::abi::{self, Fixed, OutlineTextMetricW, Panose, Plain, PointFx, TtPolyCurveHead, TtPolygonHeader};
 use zeno::{Command, Mask, Point};
 
 /// GGO_GLYPH_INDEX: uChar is a glyph index.
@@ -114,13 +115,15 @@ pub struct GlyphMetrics {
 impl GlyphMetrics {
     /// GLYPHMETRICS's 20 bytes.
     pub fn to_bytes(&self) -> [u8; 20] {
+        let g = abi::GlyphMetrics {
+            black_box_x: self.black_box.0,
+            black_box_y: self.black_box.1,
+            glyph_origin: abi::Point { x: self.origin.0, y: self.origin.1 },
+            cell_inc_x: self.cell_inc.0,
+            cell_inc_y: self.cell_inc.1,
+        };
         let mut b = [0u8; 20];
-        b[0..4].copy_from_slice(&self.black_box.0.to_le_bytes());
-        b[4..8].copy_from_slice(&self.black_box.1.to_le_bytes());
-        b[8..12].copy_from_slice(&self.origin.0.to_le_bytes());
-        b[12..16].copy_from_slice(&self.origin.1.to_le_bytes());
-        b[16..18].copy_from_slice(&self.cell_inc.0.to_le_bytes());
-        b[18..20].copy_from_slice(&self.cell_inc.1.to_le_bytes());
+        g.write_to(&mut b);
         b
     }
 }
@@ -437,9 +440,15 @@ fn records(contours: &[Contour<F>], bezier: bool) -> Vec<u8> {
             cur = s.end();
         }
         let at = out.len();
-        out.extend_from_slice(&[0u8; 8]);
-        out.extend_from_slice(&c.start.0.to_le_bytes());
-        out.extend_from_slice(&c.start.1.to_le_bytes());
+        let pfx = |(x, y): F| PointFx { x: Fixed::from_bits(x), y: Fixed::from_bits(y) };
+        let put = |out: &mut Vec<u8>, v: &dyn Fn(&mut [u8]), size: usize| {
+            let n = out.len();
+            out.resize(n + size, 0);
+            v(&mut out[n..]);
+        };
+        // The header's `cb` is written once the contour's curves are.
+        let mut header = TtPolygonHeader { cb: 0, dw_type: TT_POLYGON_TYPE, pfx_start: pfx(c.start) };
+        put(&mut out, &|b| header.write_to(b), TtPolygonHeader::SIZE);
         let mut i = 0;
         while i < segs.len() {
             let mut pts: Vec<F> = Vec::new();
@@ -473,22 +482,20 @@ fn records(contours: &[Contour<F>], bezier: bool) -> Vec<u8> {
                     TT_PRIM_QSPLINE
                 }
             };
-            out.extend_from_slice(&kind.to_le_bytes());
-            out.extend_from_slice(&(pts.len() as u16).to_le_bytes());
-            for (x, y) in pts {
-                out.extend_from_slice(&x.to_le_bytes());
-                out.extend_from_slice(&y.to_le_bytes());
+            let head = TtPolyCurveHead { w_type: kind, cpfx: pts.len() as u16 };
+            put(&mut out, &|b| head.write_to(b), TtPolyCurveHead::SIZE);
+            for p in pts {
+                put(&mut out, &|b| pfx(p).write_to(b), PointFx::SIZE);
             }
         }
-        let cb = (out.len() - at) as u32;
-        out[at..at + 4].copy_from_slice(&cb.to_le_bytes());
-        out[at + 4..at + 8].copy_from_slice(&TT_POLYGON_TYPE.to_le_bytes());
+        header.cb = (out.len() - at) as u32;
+        header.write_to(&mut out[at..]);
     }
     out
 }
 
 /// OUTLINETEXTMETRICW's size on x64 without its strings.
-pub const OTM_SIZE: usize = 232;
+pub const OTM_SIZE: usize = core::mem::size_of::<OutlineTextMetricW>();
 
 impl Engine {
     /// GetOutlineTextMetricsW's buffer for `f`: OUTLINETEXTMETRICW (its
@@ -517,13 +524,6 @@ impl Engine {
             let face_name = name(skrifa::string::StringId::FULL_NAME).unwrap_or_else(|| family_name.clone());
             let full = name(skrifa::string::StringId::UNIQUE_ID).unwrap_or_else(|| face_name.clone());
 
-            let mut b = vec![0u8; OTM_SIZE];
-            let put = |b: &mut Vec<u8>, at: usize, v: i32| b[at..at + 4].copy_from_slice(&v.to_le_bytes());
-            b[4..64].copy_from_slice(&m.to_w());
-            if let Some(t) = &os2 {
-                let p = t.panose_10();
-                b[65..65 + p.len().min(10)].copy_from_slice(&p[..p.len().min(10)]);
-            }
             // fsSelection with the italic and bold bits of the font as
             // realized, simulated or not (Wine 11.22's answer).
             let mut sel = os2.as_ref().map_or(0, |t| u32::from(t.fs_selection().bits()));
@@ -533,55 +533,69 @@ impl Engine {
             if m.weight >= 700 {
                 sel |= 0x20;
             }
-            put(&mut b, 76, sel as i32);
-            put(&mut b, 80, os2.as_ref().map_or(0, |t| i32::from(t.fs_type())));
-            put(&mut b, 84, i32::from(hhea.caret_slope_rise()));
-            put(&mut b, 88, i32::from(hhea.caret_slope_run()));
-            let angle = post.as_ref().map_or(0.0, |p| p.italic_angle().to_f64());
-            put(&mut b, 92, (angle * 10.0).round() as i32);
-            put(&mut b, 96, i32::from(head.units_per_em()));
-            put(&mut b, 100, px(o(|t| t.s_typo_ascender())));
-            put(&mut b, 104, px(o(|t| t.s_typo_descender())));
-            put(&mut b, 108, px(o(|t| t.s_typo_line_gap())));
-            put(&mut b, 112, px(os2.as_ref().and_then(|t| t.s_cap_height()).map_or(0, i32::from)));
-            put(&mut b, 116, px(os2.as_ref().and_then(|t| t.sx_height()).map_or(0, i32::from)));
-            put(&mut b, 120, px(i32::from(head.x_min())));
-            put(&mut b, 124, px(i32::from(head.y_max())));
-            put(&mut b, 128, px(i32::from(head.x_max())));
-            put(&mut b, 132, px(i32::from(head.y_min())));
-            put(&mut b, 136, px(i32::from(hhea.ascender().to_i16())));
-            put(&mut b, 140, px(i32::from(hhea.descender().to_i16())));
-            put(&mut b, 144, px(i32::from(hhea.line_gap().to_i16())));
-            put(&mut b, 148, i32::from(head.lowest_rec_ppem()));
-            let sub_super = [
-                o(|t| t.y_subscript_x_size()),
-                o(|t| t.y_subscript_y_size()),
-                o(|t| t.y_subscript_x_offset()),
-                o(|t| t.y_subscript_y_offset()),
-                o(|t| t.y_superscript_x_size()),
-                o(|t| t.y_superscript_y_size()),
-                o(|t| t.y_superscript_x_offset()),
-                o(|t| t.y_superscript_y_offset()),
-            ];
-            for (i, v) in sub_super.into_iter().enumerate() {
-                put(&mut b, 152 + 4 * i, px(v));
+            let mut panose = Panose::default();
+            if let Some(t) = &os2 {
+                let p = t.panose_10();
+                let n = p.len().min(10);
+                panose.bytes[..n].copy_from_slice(&p[..n]);
             }
-            put(&mut b, 184, px(o(|t| t.y_strikeout_size())));
-            put(&mut b, 188, px(o(|t| t.y_strikeout_position())));
+            let angle = post.as_ref().map_or(0.0, |p| p.italic_angle().to_f64());
             let (under_pos, under_size) = post.as_ref().map_or((0, 0), |p| {
                 (i32::from(p.underline_position().to_i16()), i32::from(p.underline_thickness().to_i16()))
             });
-            put(&mut b, 192, px(under_size));
-            put(&mut b, 196, px(under_pos));
-            for (slot, text) in [(200, &family_name), (216, &style), (208, &face_name), (224, &full)] {
-                let at = b.len() as u64;
-                b[slot..slot + 8].copy_from_slice(&at.to_le_bytes());
+            let point = |x: i32, y: i32| abi::Point { x: px(x), y: px(y) };
+            let mut otm = OutlineTextMetricW {
+                text_metrics: m.to_text_metric_w(),
+                panose_number: panose,
+                fs_selection: sel,
+                fs_type: os2.as_ref().map_or(0, |t| i32::from(t.fs_type())) as u32,
+                char_slope_rise: i32::from(hhea.caret_slope_rise()),
+                char_slope_run: i32::from(hhea.caret_slope_run()),
+                italic_angle: (angle * 10.0).round() as i32,
+                em_square: u32::from(head.units_per_em()),
+                ascent: px(o(|t| t.s_typo_ascender())),
+                descent: px(o(|t| t.s_typo_descender())),
+                line_gap: px(o(|t| t.s_typo_line_gap())) as u32,
+                cap_em_height: px(os2.as_ref().and_then(|t| t.s_cap_height()).map_or(0, i32::from)) as u32,
+                x_height: px(os2.as_ref().and_then(|t| t.sx_height()).map_or(0, i32::from)) as u32,
+                font_box: abi::Rect {
+                    left: px(i32::from(head.x_min())),
+                    top: px(i32::from(head.y_max())),
+                    right: px(i32::from(head.x_max())),
+                    bottom: px(i32::from(head.y_min())),
+                },
+                mac_ascent: px(i32::from(hhea.ascender().to_i16())),
+                mac_descent: px(i32::from(hhea.descender().to_i16())),
+                mac_line_gap: px(i32::from(hhea.line_gap().to_i16())) as u32,
+                minimum_ppem: u32::from(head.lowest_rec_ppem()),
+                subscript_size: point(o(|t| t.y_subscript_x_size()), o(|t| t.y_subscript_y_size())),
+                subscript_offset: point(o(|t| t.y_subscript_x_offset()), o(|t| t.y_subscript_y_offset())),
+                superscript_size: point(o(|t| t.y_superscript_x_size()), o(|t| t.y_superscript_y_size())),
+                superscript_offset: point(o(|t| t.y_superscript_x_offset()), o(|t| t.y_superscript_y_offset())),
+                strikeout_size: px(o(|t| t.y_strikeout_size())) as u32,
+                strikeout_position: px(o(|t| t.y_strikeout_position())),
+                underscore_size: px(under_size),
+                underscore_position: px(under_pos),
+                ..OutlineTextMetricW::default()
+            };
+            // The names after the structure, in this order, each member
+            // the offset of its string.
+            let mut names = Vec::new();
+            for (slot, text) in [
+                (&mut otm.family_name, &family_name),
+                (&mut otm.style_name, &style),
+                (&mut otm.face_name, &face_name),
+                (&mut otm.full_name, &full),
+            ] {
+                *slot = (OTM_SIZE + names.len()) as u64;
                 for u in text.encode_utf16().chain([0]) {
-                    b.extend_from_slice(&u.to_le_bytes());
+                    names.extend_from_slice(&u.to_le_bytes());
                 }
             }
-            let size = b.len() as u32;
-            b[0..4].copy_from_slice(&size.to_le_bytes());
+            otm.size = (OTM_SIZE + names.len()) as u32;
+            let mut b = vec![0u8; OTM_SIZE];
+            otm.write_to(&mut b);
+            b.extend_from_slice(&names);
             Some(b)
         })
     }

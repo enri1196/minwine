@@ -8,7 +8,7 @@
 //! struct). Holes and tail padding are named fields (`_pad*`), zero, as in
 //! `user.rs`.
 
-use super::user::Point;
+use super::user::{Point, Rect};
 
 crate::abi_struct! {
     #[layout(size = 92, no_padding, plain)]
@@ -47,10 +47,9 @@ crate::abi_struct! {
     /// 16, average width 20; `combo.rs`, `controls.rs`, `dialog.rs`,
     /// `edit.rs`, `listbox.rs`, `msgbox.rs`: the height) and comctl32
     /// (`ctl.rs` `extent`, `taskdialog.rs`: the height), which
-    /// `nt_types::window::gdi_text::METRICS` fills. Today: the host's
-    /// writer, `text::TextMetrics::to_w` (the longs from 0, the characters
-    /// from 44, the bytes from 52), which part 2's §G unit 21 moves onto
-    /// this struct.
+    /// `nt_types::window::gdi_text::METRICS` fills. The host's writer,
+    /// `text::TextMetrics::to_w`, writes this struct (§G 21; before: the
+    /// longs from 0, the characters from 44, the bytes from 52).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TextMetricW {
@@ -108,13 +107,13 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 56, no_padding)]
+    #[layout(size = 56, no_padding, plain)]
     /// `TEXTMETRICA` (`wingdi.h`, `pshpack4`): [`TextMetricW`]'s eleven
     /// `LONG`s, the four characters as bytes, the five bytes and 3 bytes
     /// of tail padding. Before: gdi32 `text.rs` `EnumFontFamiliesA`, the
     /// longs copied to 0, the characters at 44, the bytes copied to 48. The
-    /// host's `text::TextMetrics::to_a` writes the same layout for
-    /// GetTextMetricsA.
+    /// host's `text::TextMetrics::to_a` writes this struct for
+    /// GetTextMetricsA (§G 21).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TextMetricA {
@@ -144,7 +143,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 76, no_padding)]
+    #[layout(size = 76, no_padding, plain)]
     /// `NEWTEXTMETRICW` (`wingdi.h`, `pshpack4`). The header repeats
     /// TEXTMETRICW's fields inline; `tm` holds them, with the same offsets
     /// (`tmCharSet` 56, its 3 bytes of padding, `ntmFlags` 60). Before:
@@ -179,7 +178,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding)]
+    #[layout(size = 24, no_padding, plain)]
     /// `FONTSIGNATURE` (`wingdi.h`): `fsUsb[4]`, then `fsCsb[2]`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -190,7 +189,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 100, no_padding)]
+    #[layout(size = 100, no_padding, plain)]
     /// `NEWTEXTMETRICEXW` (`wingdi.h`): what EnumFontFamiliesExW's
     /// procedure gets. Today: the second part of a
     /// `nt_types::window::gdi_text::ENUM` record, from
@@ -219,7 +218,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 348, no_padding)]
+    #[layout(size = 348, no_padding, plain)]
     /// `ENUMLOGFONTEXW` (`wingdi.h`): what EnumFontFamiliesExW's procedure
     /// gets; ENUMLOGFONTW is its first 284 bytes. Today: the first part of
     /// a `nt_types::window::gdi_text::ENUM` record, written by the host's
@@ -303,7 +302,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 4, no_padding)]
+    #[layout(size = 4, no_padding, plain)]
     /// `FIXED` (`wingdi.h`): a 16.16 number, the fraction first.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -317,6 +316,124 @@ impl Fixed {
     /// The 32 bits as one 16.16 value (`value` high, `fract` low).
     pub const fn bits(self) -> u32 {
         ((self.value as u16 as u32) << 16) | self.fract as u32
+    }
+
+    /// The `FIXED` of a 16.16 value.
+    pub const fn from_bits(v: i32) -> Fixed {
+        Fixed { fract: v as u16, value: (v >> 16) as i16 }
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// `POINTFX` (`wingdi.h`): a point of 16.16 values.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PointFx {
+        pub x: Fixed = 0,
+        pub y: Fixed = 4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// `TTPOLYGONHEADER` (`wingdi.h`): a contour of GetGlyphOutline's
+    /// GGO_NATIVE and GGO_BEZIER buffers, `cb` bytes with its curves.
+    /// Before: `text::glyph` wrote `cb` at 0, `TT_POLYGON_TYPE` at 4 and the
+    /// start point's x and y at 8 and 12.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TtPolygonHeader {
+        pub cb: u32 = 0,
+        pub dw_type: u32 = 4,
+        pub pfx_start: PointFx = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 4, no_padding, plain)]
+    /// `TTPOLYCURVE`'s head (`wingdi.h`): its type and point count, which
+    /// `cpfx` `POINTFX`s follow (`apfx`, at 4). Before: `text::glyph`
+    /// wrote the two `WORD`s, then the points.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TtPolyCurveHead {
+        pub w_type: u16 = 0,
+        pub cpfx: u16 = 2,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 20, no_padding, plain)]
+    /// `GLYPHMETRICS` (`wingdi.h`). Before: `text::GlyphMetrics::to_bytes`
+    /// (the black box at 0 and 4, the origin at 8, the cell increments at
+    /// 16 and 18).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct GlyphMetrics {
+        pub black_box_x: u32 = 0,
+        pub black_box_y: u32 = 4,
+        pub glyph_origin: Point = 8,
+        pub cell_inc_x: i16 = 16,
+        pub cell_inc_y: i16 = 18,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 10, no_padding, plain)]
+    /// `PANOSE` (`wingdi.h`): ten classification bytes.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Panose {
+        pub bytes: [u8; 10] = 0,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 232, no_padding, plain)]
+    /// `OUTLINETEXTMETRICW` (`wingdi.h`) on x64, without the strings its
+    /// four name members point to (as offsets from its start). Before:
+    /// `text::glyph::outline_metrics` (`OTM_SIZE` 232; `otmSize` 0,
+    /// TEXTMETRICW at 4, PANOSE at 65, `otmfsSelection` 76 to
+    /// `otmsUnderscorePosition` 196, the names at 200, 208, 216 and 224),
+    /// checked by native-shaped values in its host test.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct OutlineTextMetricW {
+        pub size: u32 = 0,
+        pub text_metrics: TextMetricW = 4,
+        pub filler: u8 = 64,
+        pub panose_number: Panose = 65,
+        /// The hole before `otmfsSelection`; zero.
+        pub _pad0: u8 = 75,
+        pub fs_selection: u32 = 76,
+        pub fs_type: u32 = 80,
+        pub char_slope_rise: i32 = 84,
+        pub char_slope_run: i32 = 88,
+        pub italic_angle: i32 = 92,
+        pub em_square: u32 = 96,
+        pub ascent: i32 = 100,
+        pub descent: i32 = 104,
+        pub line_gap: u32 = 108,
+        pub cap_em_height: u32 = 112,
+        pub x_height: u32 = 116,
+        pub font_box: Rect = 120,
+        pub mac_ascent: i32 = 136,
+        pub mac_descent: i32 = 140,
+        pub mac_line_gap: u32 = 144,
+        pub minimum_ppem: u32 = 148,
+        pub subscript_size: Point = 152,
+        pub subscript_offset: Point = 160,
+        pub superscript_size: Point = 168,
+        pub superscript_offset: Point = 176,
+        pub strikeout_size: u32 = 184,
+        pub strikeout_position: i32 = 188,
+        pub underscore_size: i32 = 192,
+        pub underscore_position: i32 = 196,
+        pub family_name: u64 = 200,
+        pub face_name: u64 = 208,
+        pub style_name: u64 = 216,
+        pub full_name: u64 = 224,
     }
 }
 
