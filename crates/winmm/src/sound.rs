@@ -9,6 +9,7 @@
 //! through its own waveOut functions and waits; this module decides.
 
 use crate::wave::{self, Format, Refusal};
+use nt_types::abi::{Plain, WaveFormatEx};
 
 // ------------------------------------------------------------ flags
 
@@ -333,8 +334,8 @@ fn walk<I: Image + ?Sized>(b: &I, data_past_end: bool) -> Result<Wave, Bad> {
     let mut f = [0u8; 40];
     let have = fs.min(40) as usize;
     b.read(fo, &mut f[..have]);
-    let tag = u16::from_le_bytes([f[0], f[1]]);
-    let cb = u16::from_le_bytes([f[16], f[17]]);
+    let head = WaveFormatEx::read_from(&f).expect("40 bytes");
+    let (tag, cb) = (head.format_tag, head.cb_size);
     let n = wave::format_len(tag, cb);
     if n > have && tag == wave::WAVE_FORMAT_EXTENSIBLE {
         return Err(Bad::Format(Refusal::Windows(crate::code::WAVERR_BADFORMAT)));
