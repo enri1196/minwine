@@ -407,7 +407,9 @@ crate::abi_struct! {
     /// descriptor's head, its parts at byte offsets from its start (0 for
     /// none). nt-abi `registry.rs` `read_security_descriptor` reads it (one
     /// 20-byte read, as before) and builds its answer on it; the literals
-    /// it used were 0, 2, 4 + 4 * i and the 20-byte size.
+    /// it used were 0, 2, 4 + 4 * i and the 20-byte size. nt-layer
+    /// `registry/security.rs` builds a key's descriptor on it (`build`) and
+    /// reads one (`parts`), once by the same literals.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SecurityDescriptorRelative {
@@ -427,7 +429,9 @@ crate::abi_struct! {
     #[layout(size = 8, no_padding, plain)]
     /// `ACL` (`winnt.h`): the header its `AceCount` ACEs follow, `AclSize`
     /// bytes in all. nt-abi `registry.rs` reads its first 4 bytes, as
-    /// before, for `AclSize` (once the literal 2).
+    /// before, for `AclSize` (once the literal 2). nt-layer
+    /// `registry/security.rs` writes it (`acl`) and reads it (`entries`,
+    /// `parts`), once by the literals 2 and 4.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Acl {
@@ -436,5 +440,38 @@ crate::abi_struct! {
         pub acl_size: u16 = 2,
         pub ace_count: u16 = 4,
         pub sbz2: u16 = 6,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 4, no_padding, plain)]
+    /// `ACE_HEADER` (`winnt.h`): the head of every ACE, `AceSize` bytes in
+    /// all. nt-layer `registry/security.rs` writes and reads it as part of
+    /// [`AccessAllowedAce`] (once the literals 0, 1, `at + 2`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AceHeader {
+        /// `ACCESS_ALLOWED_ACE_TYPE` (0), `ACCESS_DENIED_ACE_TYPE` (1), ...
+        pub ace_type: u8 = 0,
+        /// `OBJECT_INHERIT_ACE` (1), `CONTAINER_INHERIT_ACE` (2), ...
+        pub ace_flags: u8 = 1,
+        pub ace_size: u16 = 2,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// `ACCESS_ALLOWED_ACE` (`winnt.h`) up to `SidStart`, the first 4
+    /// bytes of the SID that follows at 8 (`AceSize - 8` bytes); the SDK's
+    /// `sizeof` is 12. The access-denied and audit ACEs share this layout.
+    /// nt-layer `registry/security.rs` builds a key's DACL of these (`acl`)
+    /// and reads any ACL's entries through it (`entries`: once `at + 4` for
+    /// the mask and `at + 8` for the SID).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AccessAllowedAce {
+        pub header: AceHeader = 0,
+        /// `ACCESS_MASK Mask`.
+        pub mask: u32 = 4,
     }
 }

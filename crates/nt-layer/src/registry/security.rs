@@ -3,6 +3,14 @@
 //! Administrators; the group is the user's primary group (a user hive) or
 //! SYSTEM (the machine hive); the DACL is the nearest ancestor's inheritable
 //! (`CI`) entries, flags kept, down from a hive root's own DACL.
+//!
+//! The descriptors are self-relative: a `SECURITY_DESCRIPTOR_RELATIVE`
+//! head, then its parts; each ACL an `ACL` head, then its ACEs (the
+//! `nt_types::abi` structs).
+
+use std::mem::offset_of;
+
+use nt_types::abi::{AccessAllowedAce, AceHeader, Acl, Plain, SecurityDescriptorRelative, Sid};
 
 /// `SE_SELF_RELATIVE | SE_DACL_PRESENT`, as r3 read a new key's.
 const CONTROL: u16 = 0x8004;
@@ -32,43 +40,46 @@ pub fn sid(s: &str) -> Option<Vec<u8>> {
     Some(b)
 }
 
+/// `value`'s bytes appended to `out`.
+fn push<T: Plain>(out: &mut Vec<u8>, value: &T) {
+    let at = out.len();
+    out.resize(at + T::SIZE, 0);
+    value.write_to(&mut out[at..]);
+}
+
 /// An ACL of access-allowed entries: (flags, mask, SID).
 pub fn acl(entries: &[(u8, u32, Vec<u8>)]) -> Vec<u8> {
     let mut body = Vec::new();
     for (flags, mask, s) in entries {
-        let size = (8 + s.len()) as u16;
-        body.push(0); // ACCESS_ALLOWED_ACE_TYPE
-        body.push(*flags);
-        body.extend(size.to_le_bytes());
-        body.extend(mask.to_le_bytes());
+        let size = (AccessAllowedAce::SIZE + s.len()) as u16;
+        // ACCESS_ALLOWED_ACE_TYPE (0), then the SID.
+        let header = AceHeader { ace_type: 0, ace_flags: *flags, ace_size: size };
+        push(&mut body, &AccessAllowedAce { header, mask: *mask });
         body.extend(s);
     }
-    let mut a = vec![2, 0];
-    a.extend(((8 + body.len()) as u16).to_le_bytes());
-    a.extend((entries.len() as u16).to_le_bytes());
-    a.extend([0, 0]);
+    let mut a = Vec::new();
+    // ACL_REVISION (2).
+    let size = (Acl::SIZE + body.len()) as u16;
+    push(&mut a, &Acl { acl_revision: 2, sbz1: 0, acl_size: size, ace_count: entries.len() as u16, sbz2: 0 });
     a.extend(body);
     a
 }
 
-/// The entries of an ACL: (type, flags, mask, SID).
+/// The entries of an ACL: (type, flags, mask, SID). Each is read as an
+/// [`AccessAllowedAce`] and its SID, the layout of the allowed, denied and
+/// audit types.
 fn entries(acl: &[u8]) -> Vec<(u8, u8, u32, Vec<u8>)> {
     let mut out = Vec::new();
-    if acl.len() < 8 {
-        return out;
-    }
-    let count = u16::from_le_bytes([acl[4], acl[5]]) as usize;
-    let mut at = 8;
-    for _ in 0..count {
-        if at + 8 > acl.len() {
+    let Some(head) = Acl::read_from(acl) else { return out };
+    let mut at = Acl::SIZE;
+    for _ in 0..head.ace_count {
+        let Some(ace) = acl.get(at..).and_then(AccessAllowedAce::read_from) else { break };
+        let size = usize::from(ace.header.ace_size);
+        if size < AccessAllowedAce::SIZE || at + size > acl.len() {
             break;
         }
-        let size = u16::from_le_bytes([acl[at + 2], acl[at + 3]]) as usize;
-        if size < 8 || at + size > acl.len() {
-            break;
-        }
-        let mask = u32::from_le_bytes(acl[at + 4..at + 8].try_into().expect("4"));
-        out.push((acl[at], acl[at + 1], mask, acl[at + 8..at + size].to_vec()));
+        let sid = acl[at + AccessAllowedAce::SIZE..at + size].to_vec();
+        out.push((ace.header.ace_type, ace.header.ace_flags, ace.mask, sid));
         at += size;
     }
     out
@@ -79,26 +90,30 @@ pub type Parts = (u16, Option<Vec<u8>>, Option<Vec<u8>>, Option<Vec<u8>>, Option
 
 /// The parts of a self-relative descriptor.
 pub fn parts(sd: &[u8]) -> Option<Parts> {
-    if sd.len() < 20 || sd[0] != 1 {
+    let head = SecurityDescriptorRelative::read_from(sd)?;
+    if head.revision != 1 {
         return None;
     }
-    let control = u16::from_le_bytes([sd[2], sd[3]]);
-    let off = |i: usize| u32::from_le_bytes(sd[4 + 4 * i..8 + 4 * i].try_into().expect("4")) as usize;
-    let sid_at = |o: usize| -> Option<Vec<u8>> {
-        if o == 0 || o + 8 > sd.len() {
+    // A SID: its 8-byte head, then `SubAuthorityCount` sub-authorities.
+    const SID_HEAD: usize = offset_of!(Sid, sub_authority);
+    let sid_at = |o: u32| -> Option<Vec<u8>> {
+        let o = o as usize;
+        if o == 0 || o + SID_HEAD > sd.len() {
             return None;
         }
-        let n = 8 + 4 * sd[o + 1] as usize;
+        let n = SID_HEAD + u32::SIZE * usize::from(sd[o + offset_of!(Sid, sub_authority_count)]);
         sd.get(o..o + n).map(<[u8]>::to_vec)
     };
-    let acl_at = |o: usize| -> Option<Vec<u8>> {
-        if o == 0 || o + 8 > sd.len() {
+    // An ACL: `AclSize` bytes from its head.
+    let acl_at = |o: u32| -> Option<Vec<u8>> {
+        let o = o as usize;
+        if o == 0 {
             return None;
         }
-        let n = u16::from_le_bytes([sd[o + 2], sd[o + 3]]) as usize;
+        let n = usize::from(Acl::read_from(sd.get(o..)?)?.acl_size);
         sd.get(o..o + n).map(<[u8]>::to_vec)
     };
-    Some((control, sid_at(off(0)), sid_at(off(1)), acl_at(off(2)), acl_at(off(3))))
+    Some((head.control, sid_at(head.owner), sid_at(head.group), acl_at(head.sacl), acl_at(head.dacl)))
 }
 
 /// A self-relative descriptor from its parts.
@@ -109,8 +124,6 @@ pub fn build(
     sacl: Option<&[u8]>,
     dacl: Option<&[u8]>,
 ) -> Vec<u8> {
-    let mut out = vec![0u8; 20];
-    out[0] = 1;
     let mut control = control | 0x8000;
     if dacl.is_some() {
         control |= 0x0004;
@@ -118,14 +131,25 @@ pub fn build(
     if sacl.is_some() {
         control |= 0x0010;
     }
-    out[2..4].copy_from_slice(&control.to_le_bytes());
-    for (slot, part) in [(0usize, owner), (1, group), (2, sacl), (3, dacl)] {
-        if let Some(p) = part {
-            let at = out.len() as u32;
-            out[4 + 4 * slot..8 + 4 * slot].copy_from_slice(&at.to_le_bytes());
-            out.extend(p);
+    // Revision 1, then each part's offset (0 for none), the parts after
+    // the head in this order.
+    let mut head = SecurityDescriptorRelative { revision: 1, control, ..Default::default() };
+    let mut tail = Vec::<u8>::new();
+    let mut put = |part: Option<&[u8]>| match part {
+        Some(p) => {
+            let at = (SecurityDescriptorRelative::SIZE + tail.len()) as u32;
+            tail.extend(p);
+            at
         }
-    }
+        None => 0,
+    };
+    head.owner = put(owner);
+    head.group = put(group);
+    head.sacl = put(sacl);
+    head.dacl = put(dacl);
+    let mut out = Vec::new();
+    push(&mut out, &head);
+    out.extend(tail);
     out
 }
 
