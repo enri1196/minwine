@@ -40,6 +40,7 @@ use xaudio2::flags::{VIRTUAL_CLIENT_DETAIL, XAUDIO2_1024_QUANTUM, XAUDIO2_NO_VIR
 use xaudio2::guid::{self, Guid};
 use xaudio2::hr::*;
 
+use nt_types::abi::{Plain, WaveFormatEx, WaveFormatExtensible};
 use nt_types::window::xaudio2 as sel;
 
 use crate::base::{self, method, release, x, xh};
@@ -532,19 +533,24 @@ extern "system" fn cmd_master_create(e: u64, req: u64) -> u64 {
 }
 
 /// `WAVEFORMATEXTENSIBLE`, 32-bit float, FAudio's mix format (D550 item 2).
-fn float_format(channels: u16, rate: u32) -> [u8; 40] {
-    let mut b = [0u8; 40];
+fn float_format(channels: u16, rate: u32) -> [u8; xaudio2::format::EXTENSIBLE_SIZE] {
     let align = channels * 4;
-    b[0..2].copy_from_slice(&0xFFFEu16.to_le_bytes());
-    b[2..4].copy_from_slice(&channels.to_le_bytes());
-    b[4..8].copy_from_slice(&rate.to_le_bytes());
-    b[8..12].copy_from_slice(&(rate * u32::from(align)).to_le_bytes());
-    b[12..14].copy_from_slice(&align.to_le_bytes());
-    b[14..16].copy_from_slice(&32u16.to_le_bytes());
-    b[16..18].copy_from_slice(&22u16.to_le_bytes());
-    b[18..20].copy_from_slice(&32u16.to_le_bytes());
-    b[20..24].copy_from_slice(&wasapi::format::speaker_mask(channels).to_le_bytes());
-    b[24..40].copy_from_slice(&guid::subtype(3));
+    let f = WaveFormatExtensible {
+        format: WaveFormatEx {
+            format_tag: xaudio2::format::WAVE_FORMAT_EXTENSIBLE,
+            channels,
+            samples_per_sec: rate,
+            avg_bytes_per_sec: rate * u32::from(align),
+            block_align: align,
+            bits_per_sample: 32,
+            cb_size: xaudio2::format::EXTENSIBLE_CB,
+        },
+        valid_bits_per_sample: 32,
+        channel_mask: wasapi::format::speaker_mask(channels),
+        sub_format: nt_types::abi::Guid::from_bytes(guid::subtype(xaudio2::format::WAVE_FORMAT_IEEE_FLOAT)),
+    };
+    let mut b = [0u8; xaudio2::format::EXTENSIBLE_SIZE];
+    f.write_to(&mut b);
     b
 }
 

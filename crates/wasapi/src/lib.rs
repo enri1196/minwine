@@ -1,6 +1,7 @@
 //! mmdevapi's and WASAPI's pure logic (M9 Task 32, D479 to D490).
 //!
-//! `no_std`, no allocator, no dependency, no `unsafe`: `guest-dlls/mmdevapi`
+//! `no_std`, no allocator, no `unsafe`, and no dependency but `nt-types`
+//! (the Windows structures, D688 rule 5): `guest-dlls/mmdevapi`
 //! copies values out of guest memory and out of window-bridge operation
 //! 114's records (`docs/abi.md`, "M9 audio service") and asks this crate
 //! what to answer. The pieces:

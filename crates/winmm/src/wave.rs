@@ -9,6 +9,10 @@
 //! [`Headers`] and [`Sink`] traits and makes the COM calls; this module
 //! decides.
 
+use core::mem::{offset_of, size_of};
+
+use nt_types::abi::{Guid, Plain, WaveFormatEx, WaveFormatExtensible};
+
 use crate::code::{
     MMSYSERR_BADDEVICEID, MMSYSERR_ERROR, MMSYSERR_INVALFLAG, MMSYSERR_INVALPARAM, MMSYSERR_NOERROR,
     MMSYSERR_NOTSUPPORTED, WAVERR_BADFORMAT, WAVERR_STILLPLAYING, WAVERR_UNPREPARED,
@@ -60,6 +64,29 @@ pub const WAVE_FORMAT_MPEGLAYER3: u16 = 0x55;
 /// `KSDATAFORMAT_SUBTYPE_PCM` and `_IEEE_FLOAT`: their first 4 bytes are the
 /// tag, the other 12 are common.
 const SUBTYPE_TAIL: [u8; 12] = [0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71];
+
+/// `KSDATAFORMAT_SUBTYPE_IEEE_FLOAT` (`float`) or `_PCM`.
+fn subtype(float: bool) -> Guid {
+    let t = SUBTYPE_TAIL;
+    Guid::from_bytes([
+        if float { 3 } else { 1 },
+        0,
+        0,
+        0,
+        t[0],
+        t[1],
+        t[2],
+        t[3],
+        t[4],
+        t[5],
+        t[6],
+        t[7],
+        t[8],
+        t[9],
+        t[10],
+        t[11],
+    ])
+}
 
 // ------------------------------------------------------------ callbacks
 
@@ -190,25 +217,32 @@ impl Format {
     /// `WAVEFORMATEXTENSIBLE` (40); the length used.
     pub fn bytes(&self) -> ([u8; 40], usize) {
         let mut b = [0u8; 40];
-        let mut put = |o: usize, v: &[u8]| b[o..o + v.len()].copy_from_slice(v);
         let tag = match (self.mask, self.float) {
             (Some(_), _) => WAVE_FORMAT_EXTENSIBLE,
             (None, true) => WAVE_FORMAT_IEEE_FLOAT,
             (None, false) => WAVE_FORMAT_PCM,
         };
-        put(0, &tag.to_le_bytes());
-        put(2, &self.channels.to_le_bytes());
-        put(4, &self.rate.to_le_bytes());
-        put(8, &self.rate.saturating_mul(self.block_align()).to_le_bytes());
-        put(12, &(self.block_align() as u16).to_le_bytes());
-        put(14, &self.bits.to_le_bytes());
-        let Some(mask) = self.mask else { return (b, 18) };
-        put(16, &22u16.to_le_bytes());
-        put(18, &self.valid.to_le_bytes());
-        put(20, &mask.to_le_bytes());
-        put(24, &[if self.float { 3 } else { 1 }, 0, 0, 0]);
-        put(28, &SUBTYPE_TAIL);
-        (b, 40)
+        let format = WaveFormatEx {
+            format_tag: tag,
+            channels: self.channels,
+            samples_per_sec: self.rate,
+            avg_bytes_per_sec: self.rate.saturating_mul(self.block_align()),
+            block_align: self.block_align() as u16,
+            bits_per_sample: self.bits,
+            cb_size: 0,
+        };
+        let Some(mask) = self.mask else {
+            format.write_to(&mut b);
+            return (b, size_of::<WaveFormatEx>());
+        };
+        let x = WaveFormatExtensible {
+            format: WaveFormatEx { cb_size: EXTENSIBLE_CB, ..format },
+            valid_bits_per_sample: self.valid,
+            channel_mask: mask,
+            sub_format: subtype(self.float),
+        };
+        x.write_to(&mut b);
+        (b, size_of::<WaveFormatExtensible>())
     }
 }
 
@@ -239,19 +273,14 @@ impl Refusal {
 /// extensible format whose `cbSize` is at least 22, else 18.
 pub fn format_len(tag: u16, cb: u16) -> usize {
     match tag {
-        WAVE_FORMAT_PCM => 16,
-        WAVE_FORMAT_EXTENSIBLE if cb >= 22 => 40,
-        _ => 18,
+        WAVE_FORMAT_PCM => offset_of!(WaveFormatEx, cb_size),
+        WAVE_FORMAT_EXTENSIBLE if cb >= EXTENSIBLE_CB => size_of::<WaveFormatExtensible>(),
+        _ => size_of::<WaveFormatEx>(),
     }
 }
 
-fn u16_at(b: &[u8], o: usize) -> u16 {
-    u16::from_le_bytes([b[o], b[o + 1]])
-}
-
-fn u32_at(b: &[u8], o: usize) -> u32 {
-    u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
-}
+/// `cbSize` of a `WAVEFORMATEXTENSIBLE`: the bytes after its `WAVEFORMATEX`.
+const EXTENSIBLE_CB: u16 = (size_of::<WaveFormatExtensible>() - size_of::<WaveFormatEx>()) as u16;
 
 /// The format matrix (D513 item 4) for the bytes `b` ([`format_len`] of
 /// them). `device` is a numbered device opened without `WAVE_MAPPED`;
@@ -259,14 +288,17 @@ fn u32_at(b: &[u8], o: usize) -> u32 {
 /// `WAVE_FORMAT_DIRECT` (no ACM conversion).
 pub fn check_format(b: &[u8], device: bool, open: bool, direct: bool) -> Result<Format, Refusal> {
     let bad = Err(Refusal::Windows(WAVERR_BADFORMAT));
-    if b.len() < 16 {
+    // A PCMWAVEFORMAT is a WAVEFORMATEX without `cbSize`: its 16 bytes,
+    // `cbSize` read as 0.
+    if b.len() < offset_of!(WaveFormatEx, cb_size) {
         return bad;
     }
-    let tag = u16_at(b, 0);
-    let channels = u16_at(b, 2);
-    let rate = u32_at(b, 4);
-    let align = u16_at(b, 12);
-    let bits = u16_at(b, 14);
+    let mut head = [0u8; size_of::<WaveFormatEx>()];
+    let n = b.len().min(head.len());
+    head[..n].copy_from_slice(&b[..n]);
+    let f = WaveFormatEx::read_from(&head).unwrap_or_default();
+    let (tag, channels, rate, align, bits) =
+        (f.format_tag, f.channels, f.samples_per_sec, f.block_align, f.bits_per_sample);
     let (float, valid, mask) = match tag {
         WAVE_FORMAT_PCM | WAVE_FORMAT_IEEE_FLOAT => {
             if channels > 2 && device && open {
@@ -279,16 +311,18 @@ pub fn check_format(b: &[u8], device: bool, open: bool, direct: bool) -> Result<
             (tag == WAVE_FORMAT_IEEE_FLOAT, bits, None)
         }
         WAVE_FORMAT_EXTENSIBLE => {
-            if b.len() < 40 || u16_at(b, 16) < 22 {
-                return Err(Refusal::Windows(if device { MMSYSERR_INVALPARAM } else { WAVERR_BADFORMAT }));
-            }
-            if b[25..28] != [0, 0, 0] || b[28..40] != SUBTYPE_TAIL || !matches!(b[24], 1 | 3) {
+            let x = match WaveFormatExtensible::read_from(b) {
+                Some(x) if f.cb_size >= EXTENSIBLE_CB => x,
+                _ => return Err(Refusal::Windows(if device { MMSYSERR_INVALPARAM } else { WAVERR_BADFORMAT })),
+            };
+            let sub = x.sub_format;
+            if !matches!(sub.data1, 1 | 3) || sub.to_bytes()[4..] != SUBTYPE_TAIL {
                 return bad;
             }
             if channels == 0 {
                 return bad;
             }
-            (b[24] == 3, u16_at(b, 18), Some(u32_at(b, 20)))
+            (sub.data1 == 3, x.valid_bits_per_sample, Some(x.channel_mask))
         }
         // The tags Windows' mapper opened through ACM (r4
         // `fmt-mapper-query-adpcm 0`, `-imaadpcm`, `-gsm610`, `-mp3`).

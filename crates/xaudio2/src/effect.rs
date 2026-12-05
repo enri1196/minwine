@@ -2,7 +2,9 @@
 //! layouts and limits, the registration properties and format answers the
 //! facade gives (native run r1's), and the effect chain's channel rules.
 
-use crate::format::{WAVE_FORMAT_EXTENSIBLE, WAVE_FORMAT_IEEE_FLOAT};
+use nt_types::abi::{Plain, WaveFormatEx, WaveFormatExtensible};
+
+use crate::format::{EXTENSIBLE_CB, WAVE_FORMAT_EXTENSIBLE, WAVE_FORMAT_IEEE_FLOAT, WAVEFORMATEX_SIZE};
 use crate::guid::{self, Guid};
 use crate::hr::XAUDIO2_E_INVALID_CALL;
 use crate::limits::{XAUDIO2_MAX_AUDIO_CHANNELS, XAUDIO2_MAX_SAMPLE_RATE, XAUDIO2_MIN_SAMPLE_RATE};
@@ -191,7 +193,7 @@ pub enum FormatAnswer {
     Supported,
     /// `XAPO_E_FORMAT_UNSUPPORTED` with this 18-byte float WAVEFORMATEX
     /// written (when the program asked for one).
-    Unsupported([u8; 18]),
+    Unsupported([u8; WAVEFORMATEX_SIZE]),
 }
 
 /// The answer for the requested format's first bytes (a WAVEFORMATEX and,
@@ -201,16 +203,13 @@ pub fn format_answer(kind: Kind, requested: &[u8]) -> FormatAnswer {
     if kind.is_reverb() {
         return FormatAnswer::NotImplemented;
     }
-    let w = |o: usize| u16::from_le_bytes([requested[o], requested[o + 1]]);
-    let tag = w(0);
-    let channels = u32::from(w(2));
-    let rate = u32::from_le_bytes([requested[4], requested[5], requested[6], requested[7]]);
-    let bits = w(14);
+    let f = WaveFormatEx::read_from(requested).unwrap_or_default();
+    let (tag, channels, rate, bits) = (f.format_tag, u32::from(f.channels), f.samples_per_sec, f.bits_per_sample);
     let float = tag == WAVE_FORMAT_IEEE_FLOAT
         || (tag == WAVE_FORMAT_EXTENSIBLE
-            && requested.len() >= 40
-            && w(16) >= 22
-            && requested[24..40] == guid::subtype(WAVE_FORMAT_IEEE_FLOAT));
+            && WaveFormatExtensible::read_from(requested).is_some_and(|x| {
+                f.cb_size >= EXTENSIBLE_CB && x.sub_format.to_bytes() == guid::subtype(WAVE_FORMAT_IEEE_FLOAT)
+            }));
     let channels_ok = (1..=XAUDIO2_MAX_AUDIO_CHANNELS).contains(&channels);
     let rate_ok = (XAUDIO2_MIN_SAMPLE_RATE..=XAUDIO2_MAX_SAMPLE_RATE).contains(&rate);
     if float && bits == 32 && channels_ok && rate_ok {
@@ -218,13 +217,17 @@ pub fn format_answer(kind: Kind, requested: &[u8]) -> FormatAnswer {
     }
     let ch = channels.clamp(1, XAUDIO2_MAX_AUDIO_CHANNELS) as u16;
     let rate = rate.clamp(XAUDIO2_MIN_SAMPLE_RATE, XAUDIO2_MAX_SAMPLE_RATE);
-    let mut f = [0u8; 18];
-    f[0..2].copy_from_slice(&WAVE_FORMAT_IEEE_FLOAT.to_le_bytes());
-    f[2..4].copy_from_slice(&ch.to_le_bytes());
-    f[4..8].copy_from_slice(&rate.to_le_bytes());
-    f[8..12].copy_from_slice(&(rate * 4 * u32::from(ch)).to_le_bytes());
-    f[12..14].copy_from_slice(&(4 * ch).to_le_bytes());
-    f[14..16].copy_from_slice(&32u16.to_le_bytes());
+    let nearest = WaveFormatEx {
+        format_tag: WAVE_FORMAT_IEEE_FLOAT,
+        channels: ch,
+        samples_per_sec: rate,
+        avg_bytes_per_sec: rate * 4 * u32::from(ch),
+        block_align: 4 * ch,
+        bits_per_sample: 32,
+        cb_size: 0,
+    };
+    let mut f = [0u8; WAVEFORMATEX_SIZE];
+    nearest.write_to(&mut f);
     FormatAnswer::Unsupported(f)
 }
 

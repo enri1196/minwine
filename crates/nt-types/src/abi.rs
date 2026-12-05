@@ -38,6 +38,7 @@ mod gdi;
 mod imm;
 mod info;
 mod ldr;
+mod mmreg;
 mod ole;
 mod plain;
 mod pool;
@@ -106,6 +107,7 @@ pub use info::{
     TimerBasicInformation, TimerSetCoalescableTimerInfo, TokenMandatoryLabel,
 };
 pub use ldr::{LdrDataTableEntry, LdrEnumResourceEntry, LdrResourceInfo, PebLdrData};
+pub use mmreg::{WaveFormatEx, WaveFormatExtensible};
 pub use ole::{
     ClipData, IClassFactoryVtbl, IClientSecurityVtbl, IDataObjectVtbl, IDropSourceVtbl, IDropTargetVtbl,
     IRunnableObjectVtbl, ISequentialStreamVtbl, IShellItemVtbl, IStreamVtbl, IUnknownVtbl, MultiQi, PropVariant,

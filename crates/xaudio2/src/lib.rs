@@ -1,6 +1,7 @@
 //! XAudio2 2.9's pure logic (M9 Task 34, D549 to D558).
 //!
-//! `no_std`, no allocator, no dependency, no `unsafe`: `guest-dlls/xaudio2_9`
+//! `no_std`, no allocator, no `unsafe`, and no dependency but `nt-types`
+//! (the Windows structures, D688 rule 5): `guest-dlls/xaudio2_9`
 //! copies the program's structures out of guest memory and the runtime
 //! (`crates/runtime/src/xaudio2.rs`, window-bridge operation 115) checks
 //! them here before FAudio sees them. The pieces:

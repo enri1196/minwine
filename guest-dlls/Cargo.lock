@@ -1402,10 +1402,16 @@ dependencies = [
 [[package]]
 name = "wasapi"
 version = "0.0.0"
+dependencies = [
+ "nt-types",
+]
 
 [[package]]
 name = "winmm"
 version = "0.0.0"
+dependencies = [
+ "nt-types",
+]
 
 [[package]]
 name = "winmm-dll"
@@ -1444,6 +1450,9 @@ dependencies = [
 [[package]]
 name = "xaudio2"
 version = "0.0.0"
+dependencies = [
+ "nt-types",
+]
 
 [[package]]
 name = "xaudio2_9"

@@ -1,12 +1,13 @@
 [package]
 name = "xaudio2"
-description = "XAudio2 2.9's pure logic (M9 Task 34, D549 to D554): the structures' layouts and parsers, the source formats, buffers and voices XAudio2 accepts with Windows' answers (native probe run r1), the constants, HRESULTs, interface identifiers and vtable slot tables. no_std, no dependency; used by crates/runtime and guest-dlls/xaudio2_9 and tested on the host."
+description = "XAudio2 2.9's pure logic (M9 Task 34, D549 to D554): the structures' layouts and parsers, the source formats, buffers and voices XAudio2 accepts with Windows' answers (native probe run r1), the constants, HRESULTs, interface identifiers and vtable slot tables. no_std; used by crates/runtime and guest-dlls/xaudio2_9 and tested on the host. Its one dependency is nt-types, for the Windows structures it reads and builds (D688 rule 5)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+nt-types.workspace = true
 
 [lints]
 workspace = true
