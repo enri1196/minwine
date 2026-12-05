@@ -41,8 +41,9 @@ use std::os::unix::fs::MetadataExt;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
-use guest_mem::GuestPtr;
+use guest_mem::{GuestPtr, to_bytes};
 use nt_abi::{NtReply, ObjectAttributes};
+use nt_types::abi::{Plain, SectionBasicInformation, SectionImageInformation};
 use nt_types::file::{OBJ_CASE_INSENSITIVE, access as acc};
 use nt_types::memory::{
     MEM_TOP_DOWN, PAGE_EXECUTE, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY, PAGE_NOACCESS,
@@ -89,7 +90,7 @@ pub struct ImageSection {
     /// `SEC_IMAGE_NO_EXECUTE`.
     pub no_execute: bool,
     /// `SECTION_IMAGE_INFORMATION`, as `NtQuerySection` gives it.
-    pub info: [u8; s::image_information::SIZE],
+    pub info: SectionImageInformation,
 }
 
 /// An image file as the memory manager keeps it (D445): its size, where
@@ -822,7 +823,7 @@ pub(crate) fn view_grant(
 /// `SectionImageInformation` and `SectionOriginalBaseInformation` for an
 /// image section. Returns the data to copy out.
 pub(crate) fn query(b: &NtLayer, section: Handle, class: u32, length: u64) -> Result<Vec<u8>, NtStatus> {
-    use s::{basic_information as bi, class as c};
+    use s::class as c;
     if section.is_pseudo() {
         return Err(NtStatus::OBJECT_TYPE_MISMATCH);
     }
@@ -833,8 +834,8 @@ pub(crate) fn query(b: &NtLayer, section: Handle, class: u32, length: u64) -> Re
     }
     let core = &sec.core;
     let need = match class {
-        c::BASIC => bi::SIZE,
-        c::IMAGE => s::image_information::SIZE,
+        c::BASIC => SectionBasicInformation::SIZE,
+        c::IMAGE => SectionImageInformation::SIZE,
         c::ORIGINAL_BASE => 8,
         // The relocation delta and the internal image information are not
         // provided (D445): fail visibly.
@@ -848,7 +849,7 @@ pub(crate) fn query(b: &NtLayer, section: Handle, class: u32, length: u64) -> Re
         return Err(NtStatus::INFO_LENGTH_MISMATCH);
     }
     Ok(match (class, &core.image) {
-        (c::IMAGE, Some(i)) => i.info.to_vec(),
+        (c::IMAGE, Some(i)) => to_bytes(&i.info),
         (c::ORIGINAL_BASE, Some(i)) => i.preferred_base.to_le_bytes().to_vec(),
         _ => {
             let attributes = match &core.image {
@@ -857,10 +858,12 @@ pub(crate) fn query(b: &NtLayer, section: Handle, class: u32, length: u64) -> Re
                 None if core.file => sec::FILE | sec::COMMIT,
                 None => sec::COMMIT,
             };
-            let mut out = vec![0u8; bi::SIZE];
-            out[bi::ATTRIBUTES..bi::ATTRIBUTES + 4].copy_from_slice(&attributes.to_le_bytes());
-            out[bi::MAXIMUM_SIZE..bi::MAXIMUM_SIZE + 8].copy_from_slice(&core.size.to_le_bytes());
-            out
+            // No base address: the section is not mapped.
+            to_bytes(&SectionBasicInformation {
+                allocation_attributes: attributes,
+                maximum_size: core.size as i64,
+                ..Default::default()
+            })
         }
     })
 }

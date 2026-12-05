@@ -7,8 +7,12 @@
 use std::thread::sleep;
 use std::time::Duration;
 
+use nt_types::abi::{
+    ClientId, EventBasicInformation, MutantBasicInformation, MutantOwnerInformation, Plain, SemaphoreBasicInformation,
+    ThreadBasicInformation, UnicodeString,
+};
 use nt_types::file::OBJ_CASE_INSENSITIVE;
-use nt_types::sync::thread::{self as th, basic_information as tbi};
+use nt_types::sync::thread as th;
 use nt_types::sync::{OBJ_OPENIF, event, mutant, semaphore};
 
 use super::*;
@@ -100,12 +104,25 @@ impl T {
         self.call(RawCall::new(nr, &[h.0, class as u64, QBUF, len, 0]))
     }
 
-    fn q32(&self, off: u64) -> u32 {
-        self.m.read_u32(QBUF + off).unwrap()
+    /// The `P` a query left at `QBUF`.
+    fn qbuf<P: Plain>(&self) -> P {
+        self.m.read_pod(GuestPtr::<P>::new(QBUF)).unwrap()
     }
 
-    fn q64(&self, off: u64) -> u64 {
-        self.m.read_u64(QBUF + off).unwrap()
+    /// `MutantBasicInformation` at `QBUF`: the count, and the two flags with
+    /// the two zero bytes after them as one word.
+    fn mutant_basic(&self) -> (i32, u32) {
+        let m = self.qbuf::<MutantBasicInformation>();
+        (m.current_count, u32::from_le_bytes([m.owned_by_caller, m.abandoned_state, m._pad[0], m._pad[1]]))
+    }
+
+    fn event_basic(&self) -> (u32, i32) {
+        let e = self.qbuf::<EventBasicInformation>();
+        (e.event_type, e.event_state)
+    }
+
+    fn tbi(&self) -> ThreadBasicInformation {
+        self.qbuf()
     }
 
     /// The timeout pointer for `t`: NULL for forever.
@@ -181,8 +198,7 @@ impl T {
     }
 
     fn open_thread(&mut self, access: u32, pid: u64, tid: u64) -> (NtStatus, Handle) {
-        self.m.write_u64(CID, pid).unwrap();
-        self.m.write_u64(CID + 8, tid).unwrap();
+        self.m.write_pod(GuestPtr::new(CID), &ClientId { unique_process: pid, unique_thread: tid }).unwrap();
         let oa = self.unnamed();
         self.handle_out(RawCall::new(Sysno::NtOpenThread, &[OUT, access as u64, oa, CID]))
     }
@@ -221,13 +237,13 @@ fn events_set_reset_pulse_and_query() {
     assert_eq!(t.poll(s), NtStatus::TIMEOUT);
     assert_eq!(t.call(RawCall::new(Sysno::NtSetEventBoostPriority, &[s.0])), NtStatus::SUCCESS);
     assert_eq!(t.query_sync(Sysno::NtQueryEvent, s, event::BASIC_INFORMATION, 8), NtStatus::SUCCESS);
-    assert_eq!((t.q32(0), t.q32(4)), (event::SYNCHRONIZATION, 1));
+    assert_eq!(t.event_basic(), (event::SYNCHRONIZATION, 1));
     assert_eq!(t.call(RawCall::new(Sysno::NtClearEvent, &[s.0])), NtStatus::SUCCESS);
     assert_eq!(t.query_sync(Sysno::NtQueryEvent, s, event::BASIC_INFORMATION, 8), NtStatus::SUCCESS);
-    assert_eq!(t.q32(4), 0);
+    assert_eq!(t.event_basic().1, 0);
     assert_eq!(t.call(RawCall::new(Sysno::NtSetEvent, &[n.0, 0])), NtStatus::SUCCESS, "no previous state wanted");
     assert_eq!(t.query_sync(Sysno::NtQueryEvent, n, event::BASIC_INFORMATION, 8), NtStatus::SUCCESS);
-    assert_eq!((t.q32(0), t.q32(4)), (event::NOTIFICATION, 1));
+    assert_eq!(t.event_basic(), (event::NOTIFICATION, 1));
 }
 
 #[test]
@@ -286,24 +302,26 @@ fn mutexes_count_recursion_and_check_the_owner() {
     let mut t = T::new("mutex");
     let m = ok(t.mutant(0, true));
     assert_eq!(t.query_sync(Sysno::NtQueryMutant, m, mutant::BASIC_INFORMATION, 8), NtStatus::SUCCESS);
-    assert_eq!((t.q32(0) as i32, t.q32(4)), (0, 1), "count 0, owned by the caller, not abandoned");
+    assert_eq!(t.mutant_basic(), (0, 1), "count 0, owned by the caller, not abandoned");
     assert_eq!(t.poll(m), NtStatus(0), "the owner acquires again");
     assert_eq!(t.query_sync(Sysno::NtQueryMutant, m, mutant::BASIC_INFORMATION, 8), NtStatus::SUCCESS);
-    assert_eq!(t.q32(0) as i32, -1);
+    assert_eq!(t.mutant_basic().0, -1);
     assert_eq!(t.wait_as(&ctx(99), m, Some(0)), NtStatus::TIMEOUT, "another thread cannot");
     assert_eq!(t.release_mutant_as(&ctx(99), m).0, NtStatus::MUTANT_NOT_OWNED);
     assert_eq!(t.query_sync(Sysno::NtQueryMutant, m, mutant::OWNER_INFORMATION, 16), NtStatus::SUCCESS);
-    assert_eq!((t.q64(0), t.q64(8)), (8, 12), "the owner's CLIENT_ID");
+    let owner = t.qbuf::<MutantOwnerInformation>().client_id;
+    assert_eq!((owner.unique_process, owner.unique_thread), (8, 12), "the owner's CLIENT_ID");
     assert_eq!(t.release_mutant_as(&CTX, m), (NtStatus::SUCCESS, -1));
     assert_eq!(t.release_mutant_as(&CTX, m), (NtStatus::SUCCESS, 0));
     assert_eq!(t.release_mutant_as(&CTX, m).0, NtStatus::MUTANT_NOT_OWNED, "released as often as acquired");
     assert_eq!(t.query_sync(Sysno::NtQueryMutant, m, mutant::BASIC_INFORMATION, 8), NtStatus::SUCCESS);
-    assert_eq!((t.q32(0) as i32, t.q32(4)), (1, 0));
+    assert_eq!(t.mutant_basic(), (1, 0));
     assert_eq!(t.query_sync(Sysno::NtQueryMutant, m, mutant::OWNER_INFORMATION, 16), NtStatus::SUCCESS);
-    assert_eq!((t.q64(0), t.q64(8)), (0, 0), "no owner");
+    let owner = t.qbuf::<MutantOwnerInformation>().client_id;
+    assert_eq!((owner.unique_process, owner.unique_thread), (0, 0), "no owner");
     assert_eq!(t.wait_as(&ctx(99), m, Some(0)), NtStatus(0));
     assert_eq!(t.query_sync(Sysno::NtQueryMutant, m, mutant::BASIC_INFORMATION, 8), NtStatus::SUCCESS);
-    assert_eq!((t.q32(0) as i32, t.q32(4)), (0, 0), "owned, but not by the caller");
+    assert_eq!(t.mutant_basic(), (0, 0), "owned, but not by the caller");
     // Malicious.
     let e = ok(t.event(0, true, false));
     assert_eq!(t.release_mutant_as(&CTX, e).0, NtStatus::OBJECT_TYPE_MISMATCH);
@@ -325,10 +343,10 @@ fn an_exiting_thread_abandons_its_mutexes() {
     assert_eq!(t.poll(m), NtStatus::TIMEOUT);
     assert_eq!(t.exit_thread(tid, 4), NtReply::ExitThread { exit_status: 4 });
     assert_eq!(t.query_sync(Sysno::NtQueryMutant, m, mutant::BASIC_INFORMATION, 8), NtStatus::SUCCESS);
-    assert_eq!((t.q32(0) as i32, t.q32(4)), (1, 0x0100), "free, and abandoned");
+    assert_eq!(t.mutant_basic(), (1, 0x0100), "free, and abandoned");
     assert_eq!(t.poll(m), NtStatus(0x80), "STATUS_ABANDONED_WAIT_0");
     assert_eq!(t.query_sync(Sysno::NtQueryMutant, m, mutant::BASIC_INFORMATION, 8), NtStatus::SUCCESS);
-    assert_eq!((t.q32(0) as i32, t.q32(4)), (0, 1), "the new owner clears it");
+    assert_eq!(t.mutant_basic(), (0, 1), "the new owner clears it");
     assert_eq!(t.poll(h), NtStatus(0), "the thread object is signaled");
     // In a wait-any the index rides on the abandoned status.
     let (_, tid2) = t.running_thread();
@@ -348,7 +366,8 @@ fn semaphores_count_up_to_their_maximum() {
     assert_eq!(t.release_semaphore(s, 1), (NtStatus::SUCCESS, 1));
     assert_eq!(t.release_semaphore(s, 1).0, NtStatus::SEMAPHORE_LIMIT_EXCEEDED);
     assert_eq!(t.query_sync(Sysno::NtQuerySemaphore, s, 0, 8), NtStatus::SUCCESS);
-    assert_eq!((t.q32(0), t.q32(4)), (2, 2), "a failed release changes nothing");
+    let sem = t.qbuf::<SemaphoreBasicInformation>();
+    assert_eq!((sem.current_count, sem.maximum_count), (2, 2), "a failed release changes nothing");
     assert_eq!(t.poll(s), NtStatus(0));
     assert_eq!(t.poll(s), NtStatus(0));
     assert_eq!(t.poll(s), NtStatus::TIMEOUT);
@@ -386,7 +405,7 @@ fn named_objects_live_in_two_flat_directories() {
     let (s, e2) = t.event(oa, false, true);
     assert_eq!(s, NtStatus::OBJECT_NAME_EXISTS, "opened, and the parameters ignored");
     assert_eq!(t.query_sync(Sysno::NtQueryEvent, e, 0, 8), NtStatus::SUCCESS);
-    assert_eq!((t.q32(0), t.q32(4)), (event::NOTIFICATION, 0));
+    assert_eq!(t.event_basic(), (event::NOTIFICATION, 0));
     assert_eq!(t.event_op(Sysno::NtSetEvent, e2).0, NtStatus::SUCCESS);
     assert_eq!(t.poll(e), NtStatus(0), "both handles reach one object");
     // Opening: case-sensitive unless asked, the directory always not.
@@ -525,11 +544,11 @@ fn a_blocked_wait_all_wakes_when_the_last_object_signals() {
     sleep(Duration::from_millis(20));
     assert!(!waiter.is_finished(), "half the objects are not enough");
     assert_eq!(t.query_sync(Sysno::NtQueryEvent, e, 0, 8), NtStatus::SUCCESS);
-    assert_eq!(t.q32(4), 1, "and the event is not taken yet");
+    assert_eq!(t.event_basic().1, 1, "and the event is not taken yet");
     assert_eq!(t.release_semaphore(s, 1).0, NtStatus::SUCCESS);
     assert!(matches!(waiter.join().unwrap(), Unblocked::Reply(NtReply::Status(NtStatus(0)))));
     assert_eq!(t.query_sync(Sysno::NtQueryEvent, e, 0, 8), NtStatus::SUCCESS);
-    assert_eq!(t.q32(4), 0, "now it is");
+    assert_eq!(t.event_basic().1, 0, "now it is");
     assert_eq!(t.poll(s), NtStatus::TIMEOUT);
 }
 
@@ -574,22 +593,23 @@ fn threads_start_exit_and_are_waited_for() {
     let (s, h, tid) = t.create_thread(0);
     assert_eq!(s, NtStatus::SUCCESS);
     assert_eq!(tid, 16, "the next synthetic client id");
-    assert_eq!(t.query_thread(h, th::BASIC_INFORMATION, tbi::SIZE as u64), NtStatus::SUCCESS);
-    assert_eq!(t.q32(tbi::EXIT_STATUS as u64), NtStatus::PENDING.to_raw(), "STILL_ACTIVE");
-    assert_eq!(t.q64(tbi::TEB_BASE_ADDRESS as u64), 0, "not started yet");
-    assert_eq!((t.q64(tbi::CLIENT_ID as u64), t.q64(tbi::CLIENT_ID as u64 + 8)), (8, 16));
-    assert_eq!(t.q64(tbi::AFFINITY_MASK as u64), 0xF);
-    assert_eq!((t.q32(tbi::PRIORITY as u64), t.q32(tbi::BASE_PRIORITY as u64)), (8, 0));
+    assert_eq!(t.query_thread(h, th::BASIC_INFORMATION, ThreadBasicInformation::SIZE as u64), NtStatus::SUCCESS);
+    let b = t.tbi();
+    assert_eq!(b.exit_status, NtStatus::PENDING.to_raw(), "STILL_ACTIVE");
+    assert_eq!(b.teb_base_address, 0, "not started yet");
+    assert_eq!((b.client_id.unique_process, b.client_id.unique_thread), (8, 16));
+    assert_eq!(b.affinity_mask, 0xF);
+    assert_eq!((b.priority, b.base_priority), (8, 0));
     assert_eq!(t.b.handle(&ctx(tid), NtRequest::ThreadStart { teb: 0x7000 }), NtReply::Status(NtStatus::SUCCESS));
     let again = t.b.handle(&ctx(tid), NtRequest::ThreadStart { teb: 0x8000 });
     assert_eq!(again, NtReply::Status(NtStatus::ACCESS_DENIED), "once per thread");
     assert_eq!(t.b.handle(&ctx(99), NtRequest::ThreadStart { teb: 0 }), NtReply::Status(NtStatus::ACCESS_DENIED));
-    assert_eq!(t.query_thread(h, th::BASIC_INFORMATION, tbi::SIZE as u64), NtStatus::SUCCESS);
-    assert_eq!(t.q64(tbi::TEB_BASE_ADDRESS as u64), 0x7000);
+    assert_eq!(t.query_thread(h, th::BASIC_INFORMATION, ThreadBasicInformation::SIZE as u64), NtStatus::SUCCESS);
+    assert_eq!(t.tbi().teb_base_address, 0x7000);
     assert_eq!(t.query_thread(h, th::QUERY_SET_WIN32_START_ADDRESS, 8), NtStatus::SUCCESS);
-    assert_eq!(t.q64(0), 0x1234);
+    assert_eq!(t.qbuf::<u64>(), 0x1234);
     assert_eq!(t.query_thread(Handle::CURRENT_THREAD, th::AM_I_LAST_THREAD, 4), NtStatus::SUCCESS);
-    assert_eq!(t.q32(0), 0);
+    assert_eq!(t.qbuf::<u32>(), 0);
     // A running thread cannot be suspended or terminated from outside.
     assert_eq!(t.call(RawCall::new(Sysno::NtSuspendThread, &[h.0, 0])), NtStatus::NOT_IMPLEMENTED);
     assert_eq!(t.call(RawCall::new(Sysno::NtTerminateThread, &[h.0, 1])), NtStatus::NOT_IMPLEMENTED);
@@ -601,13 +621,13 @@ fn threads_start_exit_and_are_waited_for() {
     let r = t.b.handle(&ctx(tid), NtRequest::TerminateThread { thread: Handle::NULL, exit_status: 3 });
     assert_eq!(r, NtReply::ExitThread { exit_status: 3 }, "NULL is the current thread while others run");
     assert!(matches!(waiter.join().unwrap(), Unblocked::Reply(NtReply::Status(NtStatus(0)))));
-    assert_eq!(t.query_thread(h, th::BASIC_INFORMATION, tbi::SIZE as u64), NtStatus::SUCCESS);
-    assert_eq!(t.q32(tbi::EXIT_STATUS as u64), 3);
+    assert_eq!(t.query_thread(h, th::BASIC_INFORMATION, ThreadBasicInformation::SIZE as u64), NtStatus::SUCCESS);
+    assert_eq!(t.tbi().exit_status, 3);
     assert_eq!(t.query_thread(h, th::IS_TERMINATED, 4), NtStatus::SUCCESS);
-    assert_eq!(t.q32(0), 1);
+    assert_eq!(t.qbuf::<u32>(), 1);
     assert_eq!(t.call(RawCall::new(Sysno::NtTerminateThread, &[h.0, 1])), NtStatus::THREAD_IS_TERMINATING);
     assert_eq!(t.query_thread(Handle::CURRENT_THREAD, th::AM_I_LAST_THREAD, 4), NtStatus::SUCCESS);
-    assert_eq!(t.q32(0), 1);
+    assert_eq!(t.qbuf::<u32>(), 1);
     // The exited thread's calls about itself fail.
     let r = t.b.handle(&ctx(tid), NtRequest::TerminateThread { thread: Handle::CURRENT_THREAD, exit_status: 0 });
     assert_eq!(r, NtReply::Status(NtStatus::THREAD_IS_TERMINATING));
@@ -635,7 +655,7 @@ fn suspended_threads_wait_at_their_start_gate() {
     let mut t = T::new("suspended");
     let (_, h, tid) = t.create_thread(th::CREATE_SUSPENDED);
     assert_eq!(t.query_thread(h, th::SUSPEND_COUNT, 4), NtStatus::SUCCESS);
-    assert_eq!(t.q32(0), 1);
+    assert_eq!(t.qbuf::<u32>(), 1);
     assert_eq!(t.call(RawCall::new(Sysno::NtSuspendThread, &[h.0, PREV])), NtStatus::SUCCESS);
     assert_eq!(t.m.read_u32(PREV).unwrap(), 1);
     let starter = spawn_blocked(t.b.dispatch(&ctx(tid), NtRequest::ThreadStart { teb: 0x7000 }));
@@ -678,8 +698,8 @@ fn a_thread_terminated_before_it_ran_exits_at_its_gate() {
     assert_eq!(t.call(RawCall::new(Sysno::NtTerminateThread, &[h.0, 9])), NtStatus::SUCCESS);
     assert_eq!(t.poll(h), NtStatus(0));
     assert_eq!(t.b.handle(&ctx(tid), NtRequest::ThreadStart { teb: 0x7000 }), NtReply::ExitThread { exit_status: 9 });
-    assert_eq!(t.query_thread(h, th::BASIC_INFORMATION, tbi::SIZE as u64), NtStatus::SUCCESS);
-    assert_eq!(t.q32(tbi::EXIT_STATUS as u64), 9);
+    assert_eq!(t.query_thread(h, th::BASIC_INFORMATION, ThreadBasicInformation::SIZE as u64), NtStatus::SUCCESS);
+    assert_eq!(t.tbi().exit_status, 9);
     assert_eq!(t.call(RawCall::new(Sysno::NtResumeThread, &[h.0, 0])), NtStatus::SUCCESS, "does nothing");
     assert_eq!(t.call(RawCall::new(Sysno::NtSuspendThread, &[h.0, 0])), NtStatus::THREAD_IS_TERMINATING);
     assert_eq!(t.call(RawCall::new(Sysno::NtTerminateThread, &[h.0, 1])), NtStatus::THREAD_IS_TERMINATING);
@@ -749,14 +769,22 @@ fn opening_threads_by_client_id() {
     let (h, tid) = t.running_thread();
     let s = ok(t.open_thread(acc::SYNCHRONIZE, 8, tid as u64));
     assert_eq!(t.poll(s), NtStatus::TIMEOUT);
-    assert_eq!(t.query_thread(s, th::BASIC_INFORMATION, tbi::SIZE as u64), NtStatus::ACCESS_DENIED);
+    assert_eq!(t.query_thread(s, th::BASIC_INFORMATION, ThreadBasicInformation::SIZE as u64), NtStatus::ACCESS_DENIED);
     let l = ok(t.open_thread(th::QUERY_LIMITED_INFORMATION, 0, tid as u64));
-    assert_eq!(t.query_thread(l, th::BASIC_INFORMATION, tbi::SIZE as u64), NtStatus::SUCCESS, "pid 0 is ours");
+    assert_eq!(
+        t.query_thread(l, th::BASIC_INFORMATION, ThreadBasicInformation::SIZE as u64),
+        NtStatus::SUCCESS,
+        "pid 0 is ours"
+    );
     assert_eq!(t.query_thread(l, th::QUERY_SET_WIN32_START_ADDRESS, 8), NtStatus::ACCESS_DENIED);
     assert_eq!(t.poll(l), NtStatus::ACCESS_DENIED);
     let q = ok(t.open_thread(th::QUERY_INFORMATION, 8, 12));
-    assert_eq!(t.query_thread(q, th::BASIC_INFORMATION, tbi::SIZE as u64), NtStatus::SUCCESS, "full implies limited");
-    assert_eq!(t.q64(tbi::CLIENT_ID as u64 + 8), 12);
+    assert_eq!(
+        t.query_thread(q, th::BASIC_INFORMATION, ThreadBasicInformation::SIZE as u64),
+        NtStatus::SUCCESS,
+        "full implies limited"
+    );
+    assert_eq!(t.tbi().client_id.unique_thread, 12);
     assert_eq!(t.call(RawCall::new(Sysno::NtTerminateThread, &[q.0, 0])), NtStatus::ACCESS_DENIED);
     // An exited thread can be opened while its object lives.
     t.exit_thread(tid, 6);
@@ -785,28 +813,28 @@ fn thread_information_is_recorded_not_applied() {
     let mut t = T::new("threadinfo");
     let me = Handle::CURRENT_THREAD;
     assert_eq!(t.set_thread(me, th::PRIORITY, &10u32.to_le_bytes()), NtStatus::SUCCESS);
-    assert_eq!(t.query_thread(me, th::BASIC_INFORMATION, tbi::SIZE as u64), NtStatus::SUCCESS);
-    assert_eq!((t.q32(tbi::PRIORITY as u64), t.q32(tbi::BASE_PRIORITY as u64)), (10, 2));
+    assert_eq!(t.query_thread(me, th::BASIC_INFORMATION, ThreadBasicInformation::SIZE as u64), NtStatus::SUCCESS);
+    assert_eq!((t.tbi().priority, t.tbi().base_priority), (10, 2));
     assert_eq!(t.set_thread(me, th::BASE_PRIORITY, &16u32.to_le_bytes()), NtStatus::SUCCESS);
-    assert_eq!(t.query_thread(me, th::BASIC_INFORMATION, tbi::SIZE as u64), NtStatus::SUCCESS);
-    assert_eq!((t.q32(tbi::PRIORITY as u64), t.q32(tbi::BASE_PRIORITY as u64)), (15, 16));
+    assert_eq!(t.query_thread(me, th::BASIC_INFORMATION, ThreadBasicInformation::SIZE as u64), NtStatus::SUCCESS);
+    assert_eq!((t.tbi().priority, t.tbi().base_priority), (15, 16));
     assert_eq!(t.set_thread(me, th::BASE_PRIORITY, &(-16i32).to_le_bytes()), NtStatus::SUCCESS);
-    assert_eq!(t.query_thread(me, th::BASIC_INFORMATION, tbi::SIZE as u64), NtStatus::SUCCESS);
-    assert_eq!(t.q32(tbi::PRIORITY as u64), 1);
+    assert_eq!(t.query_thread(me, th::BASIC_INFORMATION, ThreadBasicInformation::SIZE as u64), NtStatus::SUCCESS);
+    assert_eq!(t.tbi().priority, 1);
     assert_eq!(t.set_thread(me, th::AFFINITY_MASK, &3u64.to_le_bytes()), NtStatus::SUCCESS);
-    assert_eq!(t.query_thread(me, th::BASIC_INFORMATION, tbi::SIZE as u64), NtStatus::SUCCESS);
-    assert_eq!(t.q64(tbi::AFFINITY_MASK as u64), 3);
+    assert_eq!(t.query_thread(me, th::BASIC_INFORMATION, ThreadBasicInformation::SIZE as u64), NtStatus::SUCCESS);
+    assert_eq!(t.tbi().affinity_mask, 3);
     assert_eq!(t.set_thread(me, th::IDEAL_PROCESSOR, &2u32.to_le_bytes()), NtStatus(0), "was 0");
     assert_eq!(t.set_thread(me, th::IDEAL_PROCESSOR, &64u32.to_le_bytes()), NtStatus(2), "64 only asks");
     assert_eq!(t.set_thread(me, th::IDEAL_PROCESSOR, &1u32.to_le_bytes()), NtStatus(2));
     assert_eq!(t.set_thread(me, th::PRIORITY_BOOST, &1u32.to_le_bytes()), NtStatus::SUCCESS);
     assert_eq!(t.query_thread(me, th::PRIORITY_BOOST, 4), NtStatus::SUCCESS);
-    assert_eq!(t.q32(0), 1);
+    assert_eq!(t.qbuf::<u32>(), 1);
     assert_eq!(t.set_thread(me, th::HIDE_FROM_DEBUGGER_CLASS, &[]), NtStatus::SUCCESS);
     assert_eq!(t.query_thread(me, th::HIDE_FROM_DEBUGGER_CLASS, 1), NtStatus::SUCCESS);
     assert_eq!(t.m.read_u32(QBUF).unwrap() & 0xFF, 1);
     assert_eq!(t.query_thread(me, th::IS_IO_PENDING, 4), NtStatus::SUCCESS);
-    assert_eq!(t.q32(0), 0);
+    assert_eq!(t.qbuf::<u32>(), 0);
     // The description: a UNICODE_STRING in, the same back.
     t.set_name(0, "worker");
     let c = RawCall::new(Sysno::NtSetInformationThread, &[me.0, th::NAME_INFORMATION as u64, NAME, 16]);
@@ -814,7 +842,8 @@ fn thread_information_is_recorded_not_applied() {
     assert_eq!(t.query_thread(me, th::NAME_INFORMATION, 20), NtStatus::BUFFER_TOO_SMALL);
     assert_eq!(t.m.read_u32(PREV).unwrap(), 28, "the length needed");
     assert_eq!(t.query_thread(me, th::NAME_INFORMATION, 64), NtStatus::SUCCESS);
-    assert_eq!((t.m.read_u32(QBUF).unwrap() & 0xFFFF, t.q64(8)), (12, QBUF + 16));
+    let name = t.qbuf::<UnicodeString>();
+    assert_eq!((name.length, name.buffer.addr()), (12, QBUF + 16));
     assert_eq!(
         t.m.read_vec(QBUF + 16, 12).unwrap(),
         "worker".encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>()
@@ -839,8 +868,8 @@ fn thread_information_is_recorded_not_applied() {
     ] {
         assert_eq!(t.set_thread(me, class, &data), s, "class {class}, {data:?}");
     }
-    assert_eq!(t.query_thread(me, th::BASIC_INFORMATION, tbi::SIZE as u64), NtStatus::SUCCESS);
-    assert_eq!(t.q32(tbi::BASE_PRIORITY as u64) as i32, -16, "failed sets change nothing");
+    assert_eq!(t.query_thread(me, th::BASIC_INFORMATION, ThreadBasicInformation::SIZE as u64), NtStatus::SUCCESS);
+    assert_eq!(t.tbi().base_priority, -16, "failed sets change nothing");
     let c = RawCall::new(Sysno::NtSetInformationThread, &[me.0, th::PRIORITY as u64, 0, 4]);
     assert_eq!(t.call(c), NtStatus::ACCESS_VIOLATION);
     let c = RawCall::new(Sysno::NtSetInformationThread, &[me.0, th::PRIORITY as u64, QBUF, 65]);
@@ -856,13 +885,16 @@ fn thread_information_is_recorded_not_applied() {
     ] {
         assert_eq!(t.query_thread(me, class, len), s, "class {class}");
     }
-    let c = RawCall::new(Sysno::NtQueryInformationThread, &[me.0, 0, QBUF + 2, tbi::SIZE as u64, 0]);
+    let c = RawCall::new(Sysno::NtQueryInformationThread, &[me.0, 0, QBUF + 2, ThreadBasicInformation::SIZE as u64, 0]);
     assert_eq!(t.call(c), NtStatus::DATATYPE_MISALIGNMENT);
-    let c = RawCall::new(Sysno::NtQueryInformationThread, &[me.0, 0, RO, tbi::SIZE as u64, 0]);
+    let c = RawCall::new(Sysno::NtQueryInformationThread, &[me.0, 0, RO, ThreadBasicInformation::SIZE as u64, 0]);
     assert_eq!(t.call(c), NtStatus::ACCESS_VIOLATION);
-    assert_eq!(t.query_thread(Handle::CURRENT_PROCESS, 0, tbi::SIZE as u64), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(
+        t.query_thread(Handle::CURRENT_PROCESS, 0, ThreadBasicInformation::SIZE as u64),
+        NtStatus::OBJECT_TYPE_MISMATCH
+    );
     let e = ok(t.event(0, true, false));
-    assert_eq!(t.query_thread(e, 0, tbi::SIZE as u64), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(t.query_thread(e, 0, ThreadBasicInformation::SIZE as u64), NtStatus::OBJECT_TYPE_MISMATCH);
     // A thread's handle opened for limited queries cannot set.
     let l = ok(t.open_thread(th::QUERY_LIMITED_INFORMATION, 8, 12));
     assert_eq!(t.set_thread(l, th::PRIORITY, &10u32.to_le_bytes()), NtStatus::ACCESS_DENIED);
@@ -907,8 +939,8 @@ fn process_exit_cancels_the_other_threads_waits() {
     assert!(t.b.serves(12) && !t.b.serves(tid), "only the exiting thread is served");
     assert!(serving.serves(12) && !serving.serves(tid), "the lock-free answer agrees (D323)");
     assert_eq!(t.poll(h), NtStatus(0), "the other thread has ended");
-    assert_eq!(t.query_thread(h, th::BASIC_INFORMATION, tbi::SIZE as u64), NtStatus::SUCCESS);
-    assert_eq!(t.q32(tbi::EXIT_STATUS as u64), 0x55, "with the process's status");
+    assert_eq!(t.query_thread(h, th::BASIC_INFORMATION, ThreadBasicInformation::SIZE as u64), NtStatus::SUCCESS);
+    assert_eq!(t.tbi().exit_status, 0x55, "with the process's status");
     assert_eq!(t.poll(m), NtStatus(0x80), "abandoning its mutex");
     assert_eq!(t.create_thread(0).0, NtStatus::PROCESS_IS_TERMINATING);
     // A later wait of a cancelled thread ends at once; the exiting
@@ -917,7 +949,7 @@ fn process_exit_cancels_the_other_threads_waits() {
     assert!(matches!(w.run(), Unblocked::Cancelled));
     assert_eq!(t.poll(e), NtStatus::TIMEOUT);
     assert_eq!(t.query_thread(Handle::CURRENT_THREAD, th::AM_I_LAST_THREAD, 4), NtStatus::SUCCESS);
-    assert_eq!(t.q32(0), 1, "the exiting thread is the last one");
+    assert_eq!(t.qbuf::<u32>(), 1, "the exiting thread is the last one");
     let r = t.b.handle(&CTX, NtRequest::TerminateProcess { process: Handle::CURRENT_PROCESS, exit_status: 7 });
     assert_eq!(r, NtReply::ExitProcess { exit_status: 7 });
     assert!(!t.b.serves(12));

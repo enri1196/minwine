@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr, VecMemory};
 use nt_abi::{Limits, NtReply, NtRequest};
-use nt_types::abi::{FileStandardInformation, SystemBasicInformation};
+use nt_types::abi::{FileStandardInformation, ProcessBasicInformation, SystemBasicInformation};
 use nt_types::file::{access as acc, created, disposition as disp, options as opt};
 use nt_types::layout::object_attributes as oa;
 use nt_types::{Handle, NtStatus, RawCall, Sysno};
@@ -683,10 +683,11 @@ fn process_information() {
     let q = |h: u64, class, buf, len, rl| RawCall::new(Sysno::NtQueryInformationProcess, &[h, class, buf, len, rl]);
     assert_eq!(t.call(q(u64::MAX, 0, BUF, 48, OUT)), NtStatus::SUCCESS);
     assert_eq!(t.m.read_u32(OUT).unwrap(), 48);
-    assert_eq!(t.m.read_u32(BUF).unwrap(), NtStatus::PENDING.to_raw(), "ExitStatus while running");
-    assert_eq!(t.m.read_u64(BUF + 8).unwrap(), 0x7_0000, "PebBaseAddress");
-    assert_eq!(t.m.read_u64(BUF + 16).unwrap(), 0xF, "AffinityMask");
-    assert_eq!(t.m.read_u64(BUF + 32).unwrap(), 8, "UniqueProcessId, as in the TEB");
+    let pbi = t.buf::<ProcessBasicInformation>();
+    assert_eq!(pbi.exit_status, NtStatus::PENDING.to_raw(), "ExitStatus while running");
+    assert_eq!(pbi.peb_base_address, 0x7_0000, "PebBaseAddress");
+    assert_eq!(pbi.affinity_mask, 0xF, "AffinityMask");
+    assert_eq!(pbi.unique_process_id, 8, "UniqueProcessId, as in the TEB");
     // Malicious: wrong length, null and misaligned buffers, unknown classes,
     // wrong handles.
     assert_eq!(t.call(q(u64::MAX, 0, BUF, 47, 0)), NtStatus::INFO_LENGTH_MISMATCH);

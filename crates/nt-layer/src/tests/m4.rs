@@ -10,7 +10,7 @@ use nt_types::abi::{
     FileFsAttributeInformation, FileFsDeviceInformation, FileFsFullSizeInformation, FileFsSizeInformation,
     FileFsVolumeInformation, FileFullDirInformation, FileIdBothDirInformation, FileIdFullDirInformation,
     FileIdInformation, FileNameInformation, FileNamesInformation, FileNetworkOpenInformation, FileRenameInformation,
-    FileStandardInformation, FileStreamInformation, Plain,
+    FileStandardInformation, FileStreamInformation, ObjectBasicInformation, Plain, UnicodeString,
 };
 use nt_types::file::{attribute, device as dev, duplicate as dupo, info_class as ic};
 
@@ -111,14 +111,6 @@ impl T {
         });
         d.extend(units);
         self.set_file(h, ic::FILE_RENAME_INFORMATION, &d)
-    }
-
-    fn u32_at(&self, off: u64) -> u32 {
-        self.m.read_u32(BUF + off).unwrap()
-    }
-
-    fn u64_at(&self, off: u64) -> u64 {
-        self.m.read_u64(BUF + off).unwrap()
     }
 }
 
@@ -753,11 +745,13 @@ fn object_information_and_handle_flags() {
         RawCall::new(Sysno::NtQueryObject, &[h.0, class, buf, len, rl])
     };
     assert_eq!(t.call(q(h, 0, BUF, 56, OUT)), NtStatus::SUCCESS);
-    assert_eq!(t.u32_at(4), acc::FILE_LIST_DIRECTORY | acc::SYNCHRONIZE, "GrantedAccess");
+    let obi = t.buf::<ObjectBasicInformation>();
+    assert_eq!(obi.granted_access, acc::FILE_LIST_DIRECTORY | acc::SYNCHRONIZE, "GrantedAccess");
     assert_eq!(t.call(q(h, 0, BUF, 55, OUT)), NtStatus::INFO_LENGTH_MISMATCH);
     assert_eq!(t.call(q(h, 1, BUF, 0x200, OUT)), NtStatus::SUCCESS);
-    let len = u16::from_le_bytes(t.m.read_vec(BUF, 2).unwrap().try_into().unwrap()) as usize;
-    let name = t.m.read_vec(t.u64_at(8), len).unwrap();
+    let us = t.buf::<UnicodeString>();
+    let len = us.length as usize;
+    let name = t.m.read_vec(us.buffer.addr(), len).unwrap();
     let name =
         String::from_utf16(&name.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()).unwrap();
     assert_eq!(name, r"\Device\HarddiskVolume1\work");

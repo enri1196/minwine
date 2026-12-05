@@ -67,42 +67,6 @@ pub mod ansi_string {
     pub use super::unicode_string::{BUFFER, LENGTH, MAXIMUM_LENGTH, SIZE};
 }
 
-/// `OBJECT_BASIC_INFORMATION`.
-pub mod object_basic_information {
-    pub const SIZE: usize = 56;
-    pub const ATTRIBUTES: usize = 0;
-    pub const GRANTED_ACCESS: usize = 4;
-    pub const HANDLE_COUNT: usize = 8;
-    pub const POINTER_COUNT: usize = 12;
-}
-
-/// `OBJECT_HANDLE_FLAG_INFORMATION { BOOLEAN Inherit; BOOLEAN ProtectFromClose; }`.
-pub mod object_handle_flag_information {
-    pub const SIZE: usize = 2;
-    pub const INHERIT: usize = 0;
-    pub const PROTECT_FROM_CLOSE: usize = 1;
-}
-
-/// `PROCESS_BASIC_INFORMATION`.
-pub mod process_basic_information {
-    pub const SIZE: usize = 48;
-    pub const EXIT_STATUS: usize = 0;
-    pub const PEB_BASE_ADDRESS: usize = 8;
-    pub const AFFINITY_MASK: usize = 16;
-    pub const BASE_PRIORITY: usize = 24;
-    pub const UNIQUE_PROCESS_ID: usize = 32;
-    pub const INHERITED_FROM_UNIQUE_PROCESS_ID: usize = 40;
-}
-
-/// `KERNEL_USER_TIMES` (`ProcessTimes`, D278): four `LARGE_INTEGER`s.
-pub mod kernel_user_times {
-    pub const SIZE: usize = 32;
-    pub const CREATE_TIME: usize = 0;
-    pub const EXIT_TIME: usize = 8;
-    pub const KERNEL_TIME: usize = 16;
-    pub const USER_TIME: usize = 24;
-}
-
 /// The request block of the private `MinwineCreateProcess(Request)` (D278,
 /// `docs/abi.md` "M9 CreateProcess"). 8-byte aligned, little-endian; the
 /// strings are counted UTF-16 units (no terminator needed; the environment

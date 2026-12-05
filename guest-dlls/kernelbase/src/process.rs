@@ -6,7 +6,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, addr_of, write_u16, write_u32, write_u64};
 use nt_types::Handle;
-use nt_types::abi::{ClientId, Peb, RtlUserProcessParameters, StartupInfoW, Teb};
+use nt_types::abi::{ClientId, ObjectHandleFlagInformation, Peb, RtlUserProcessParameters, StartupInfoW, Teb};
 use nt_types::file::duplicate as dup;
 
 use crate::base::{self, FALSE, INVALID_HANDLE_VALUE, TRUE, UnicodeString, bool_of, err, fail};
@@ -245,12 +245,14 @@ const HANDLE_FLAG_PROTECT_FROM_CLOSE: u32 = 2;
 /// `BOOL GetHandleInformation(HANDLE hObject, LPDWORD lpdwFlags)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetHandleInformation(h: u64, flags: u64) -> u32 {
-    let mut f = [0u8; 2];
-    let s = imports::NtQueryObject(h, HANDLE_FLAG_CLASS, addr_of(&mut f), 2, 0);
+    let mut f = ObjectHandleFlagInformation::default();
+    let size = size_of::<ObjectHandleFlagInformation>() as u32;
+    let s = imports::NtQueryObject(h, HANDLE_FLAG_CLASS, addr_of(&mut f), size, 0);
     if s != 0 {
         return bool_of(s);
     }
-    let v = ((f[0] as u32) * HANDLE_FLAG_INHERIT) | ((f[1] as u32) * HANDLE_FLAG_PROTECT_FROM_CLOSE);
+    let v =
+        ((f.inherit as u32) * HANDLE_FLAG_INHERIT) | ((f.protect_from_close as u32) * HANDLE_FLAG_PROTECT_FROM_CLOSE);
     write_u32(flags, v);
     TRUE
 }
@@ -258,18 +260,19 @@ pub extern "system" fn GetHandleInformation(h: u64, flags: u64) -> u32 {
 /// `BOOL SetHandleInformation(HANDLE hObject, DWORD dwMask, DWORD dwFlags)`
 #[unsafe(no_mangle)]
 pub extern "system" fn SetHandleInformation(h: u64, mask: u32, flags: u32) -> u32 {
-    let mut f = [0u8; 2];
-    let s = imports::NtQueryObject(h, HANDLE_FLAG_CLASS, addr_of(&mut f), 2, 0);
+    let mut f = ObjectHandleFlagInformation::default();
+    let size = size_of::<ObjectHandleFlagInformation>() as u32;
+    let s = imports::NtQueryObject(h, HANDLE_FLAG_CLASS, addr_of(&mut f), size, 0);
     if s != 0 {
         return bool_of(s);
     }
     if mask & HANDLE_FLAG_INHERIT != 0 {
-        f[0] = (flags & HANDLE_FLAG_INHERIT != 0) as u8;
+        f.inherit = (flags & HANDLE_FLAG_INHERIT != 0) as u8;
     }
     if mask & HANDLE_FLAG_PROTECT_FROM_CLOSE != 0 {
-        f[1] = (flags & HANDLE_FLAG_PROTECT_FROM_CLOSE != 0) as u8;
+        f.protect_from_close = (flags & HANDLE_FLAG_PROTECT_FROM_CLOSE != 0) as u8;
     }
-    bool_of(imports::NtSetInformationObject(h, HANDLE_FLAG_CLASS, addr_of(&mut f), 2))
+    bool_of(imports::NtSetInformationObject(h, HANDLE_FLAG_CLASS, addr_of(&mut f), size))
 }
 
 /// `HANDLE GetStdHandle(DWORD nStdHandle)`

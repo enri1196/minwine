@@ -14,12 +14,12 @@
 use std::os::fd::{AsFd, OwnedFd};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
-use guest_mem::GuestPtr;
+use guest_mem::{GuestPtr, to_bytes};
 use nt_abi::{NtReply, ObjectAttributes, Output};
+use nt_types::abi::{ClientId, KernelUserTimes, Plain, ProcessBasicInformation, ThreadBasicInformation, UnicodeString};
 use nt_types::file::OBJ_INHERIT;
-use nt_types::layout::{kernel_user_times as kut, process_basic_information as pbi};
 use nt_types::sync::process as pr;
-use nt_types::sync::thread::{self as th, basic_information as tbi};
+use nt_types::sync::thread as th;
 use nt_types::{Handle, NtStatus};
 
 use crate::handles::{Entry, PROCESS_ALL_ACCESS};
@@ -372,16 +372,12 @@ pub(crate) fn query_thread(b: &NtLayer, h: Handle, class: u32) -> Option<Result<
     if class != th::BASIC_INFORMATION {
         return Some(Err(NtStatus::NOT_SUPPORTED));
     }
-    let mut v = vec![0u8; tbi::SIZE];
-    let exit = c.exit_code().unwrap_or(NtStatus::PENDING.to_raw());
-    v[tbi::EXIT_STATUS..tbi::EXIT_STATUS + 4].copy_from_slice(&exit.to_le_bytes());
-    v[tbi::CLIENT_ID..tbi::CLIENT_ID + 8].copy_from_slice(&(c.pid as u64).to_le_bytes());
-    v[tbi::CLIENT_ID + 8..tbi::CLIENT_ID + 16].copy_from_slice(&(c.tid as u64).to_le_bytes());
+    let v = to_bytes(&ThreadBasicInformation {
+        exit_status: c.exit_code().unwrap_or(NtStatus::PENDING.to_raw()),
+        client_id: ClientId { unique_process: c.pid as u64, unique_thread: c.tid as u64 },
+        ..Default::default()
+    });
     Some(Ok(v))
-}
-
-fn put(out: &mut [u8], at: usize, bytes: &[u8]) {
-    out[at..at + bytes.len()].copy_from_slice(bytes);
 }
 
 /// `NtQueryInformationProcess` of a child, or the current process's
@@ -390,8 +386,8 @@ fn put(out: &mut [u8], at: usize, bytes: &[u8]) {
 pub(crate) fn query(b: &NtLayer, h: Handle, class: u32, length: u32, buffer: u64) -> Option<Result<Vec<u8>, NtStatus>> {
     use nt_types::memory::{PROCESS_BASIC_INFORMATION, PROCESS_TIMES};
     let size = match class {
-        PROCESS_BASIC_INFORMATION => pbi::SIZE,
-        PROCESS_TIMES => kut::SIZE,
+        PROCESS_BASIC_INFORMATION => ProcessBasicInformation::SIZE,
+        PROCESS_TIMES => KernelUserTimes::SIZE,
         _ => {
             return match process_of(b, h, 0) {
                 Ok(Proc::Child(_)) => Some(Err(NtStatus::NOT_SUPPORTED)),
@@ -415,29 +411,31 @@ pub(crate) fn query(b: &NtLayer, h: Handle, class: u32, length: u32, buffer: u64
         if !h.is_pseudo() {
             process_of(b, h, pr::QUERY_LIMITED_INFORMATION)?;
         }
-        let mut out = vec![0u8; size];
         if class == PROCESS_TIMES {
-            let t = match &p {
+            let [create_time, exit_time, kernel_time, user_time] = match &p {
                 Proc::Current => {
                     let (user, kernel) = sys::process::self_times();
                     [b.create_time, 0, kernel, user]
                 }
                 Proc::Child(c) => c.times(),
             };
-            for (i, at) in [kut::CREATE_TIME, kut::EXIT_TIME, kut::KERNEL_TIME, kut::USER_TIME].into_iter().enumerate()
-            {
-                put(&mut out, at, &t[i].to_le_bytes());
-            }
-            return Ok(out);
+            return Ok(to_bytes(&KernelUserTimes {
+                create_time: create_time as i64,
+                exit_time: exit_time as i64,
+                kernel_time: kernel_time as i64,
+                user_time: user_time as i64,
+            }));
         }
         let Proc::Child(c) = p else { unreachable!("the current process's basic class is info's") };
-        let exit = c.exit_status()?;
-        put(&mut out, pbi::EXIT_STATUS, &exit.to_le_bytes());
-        put(&mut out, pbi::AFFINITY_MASK, &crate::info::affinity_mask(b.system.number_of_processors).to_le_bytes());
-        put(&mut out, pbi::BASE_PRIORITY, &crate::info::NORMAL_PRIORITY.to_le_bytes());
-        put(&mut out, pbi::UNIQUE_PROCESS_ID, &(c.pid as u64).to_le_bytes());
-        put(&mut out, pbi::INHERITED_FROM_UNIQUE_PROCESS_ID, &(c.parent_pid as u64).to_le_bytes());
-        Ok(out)
+        // No PEB address is given for another process.
+        Ok(to_bytes(&ProcessBasicInformation {
+            exit_status: c.exit_status()?,
+            affinity_mask: crate::info::affinity_mask(b.system.number_of_processors),
+            base_priority: crate::info::NORMAL_PRIORITY as i32,
+            unique_process_id: c.pid as u64,
+            inherited_from_unique_process_id: c.parent_pid as u64,
+            ..Default::default()
+        }))
     })())
 }
 
@@ -461,8 +459,7 @@ pub(crate) fn image_name(
             f.image_path_of_pid(c.pid)?.ok_or(NtStatus::UNSUCCESSFUL)?
         }
     };
-    let bytes = 2 * units.len();
-    let size = 16 + bytes + 2;
+    let size = UnicodeString::SIZE + 2 * units.len() + 2;
     let mut outputs = Vec::new();
     if let Some(rl) = return_length {
         outputs.push(Output::u32(rl, size as u32));
@@ -473,13 +470,11 @@ pub(crate) fn image_name(
     if !buffer.is_multiple_of(8) {
         return Err(NtStatus::DATATYPE_MISALIGNMENT);
     }
-    let mut out = vec![0u8; size];
-    out[0..2].copy_from_slice(&(bytes as u16).to_le_bytes());
-    out[2..4].copy_from_slice(&((bytes + 2) as u16).to_le_bytes());
-    out[8..16].copy_from_slice(&(buffer + 16).to_le_bytes());
-    for (i, u) in units.iter().enumerate() {
-        out[16 + 2 * i..18 + 2 * i].copy_from_slice(&u.to_le_bytes());
-    }
+    // The string, its text right after it, then a NUL.
+    let at = buffer + UnicodeString::SIZE as u64;
+    let mut out = to_bytes(&crate::objects::self_relative(units.len(), at, 2, false));
+    out.extend(crate::objects::utf16_le(&units));
+    out.extend([0, 0]);
     outputs.insert(0, Output::new(buffer, out));
     Ok(NtReply::Out { status: NtStatus::SUCCESS, outputs })
 }

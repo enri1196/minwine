@@ -6,7 +6,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use nt_types::abi::FileFsDeviceInformation;
+use nt_types::abi::{FileFsDeviceInformation, UnicodeString};
 use nt_types::file::{device, fs_class, info_class as ic, ioctl};
 use nt_types::sync::event;
 
@@ -189,8 +189,8 @@ fn the_object_answers_its_queries_reads_writes_and_file_system_codes() {
     let mut obj = |class: u64| {
         let s = t.call(RawCall::new(Sysno::NtQueryObject, &[h.0, class, BUF, 0x200, OUT]));
         assert_eq!(s, NtStatus::SUCCESS);
-        let len = t.m.read_u32(BUF).unwrap() as usize & 0xFFFF;
-        let at = t.m.read_u64(BUF + 8).unwrap();
+        let us = t.buf::<UnicodeString>();
+        let (len, at) = (us.length as usize, us.buffer.addr());
         let units: Vec<u16> =
             t.m.read_vec(at, len).unwrap().chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         String::from_utf16(&units).unwrap()

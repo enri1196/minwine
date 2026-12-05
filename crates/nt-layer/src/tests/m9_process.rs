@@ -10,8 +10,8 @@ use std::ffi::OsStr;
 use std::os::fd::AsFd;
 use std::time::{Duration, Instant};
 
+use nt_types::abi::{ClientId, KernelUserTimes, Plain, ProcessBasicInformation, ThreadBasicInformation, UnicodeString};
 use nt_types::file::object_class as oc;
-use nt_types::layout::{kernel_user_times as kut, process_basic_information as pbi};
 use nt_types::sync::process as pr;
 
 use super::*;
@@ -65,17 +65,16 @@ impl T {
         self.b.insert_child(spec, (all, 0), (crate::handles::THREAD_ALL_ACCESS, 0)).unwrap()
     }
 
-    fn basic(&mut self, h: Handle) -> (NtStatus, [u8; pbi::SIZE]) {
-        let st = self.call(RawCall::new(Sysno::NtQueryInformationProcess, &[h.0, 0, INFO, pbi::SIZE as u64, 0]));
-        let mut out = [0u8; pbi::SIZE];
-        self.m.read(INFO, &mut out).unwrap();
-        (st, out)
+    fn basic(&mut self, h: Handle) -> (NtStatus, ProcessBasicInformation) {
+        let size = ProcessBasicInformation::SIZE as u64;
+        let st = self.call(RawCall::new(Sysno::NtQueryInformationProcess, &[h.0, 0, INFO, size, 0]));
+        (st, self.m.read_pod(GuestPtr::new(INFO)).unwrap())
     }
 
     fn exit_status(&mut self, h: Handle) -> u32 {
         let (st, b) = self.basic(h);
         assert_eq!(st, NtStatus::SUCCESS);
-        u32::from_le_bytes(b[..4].try_into().unwrap())
+        b.exit_status
     }
 
     fn wait0(&mut self, h: Handle) -> NtStatus {
@@ -94,8 +93,7 @@ impl T {
         self.m.write_u32(OA + oa::LENGTH as u64, oa::SIZE as u32).unwrap();
         self.m.write_u64(OA + oa::OBJECT_NAME as u64, 0).unwrap();
         self.m.write_u32(OA + oa::ATTRIBUTES as u64, 0).unwrap();
-        self.m.write_u64(CID, pid).unwrap();
-        self.m.write_u64(CID + 8, 0).unwrap();
+        self.m.write_pod(GuestPtr::new(CID), &ClientId { unique_process: pid, unique_thread: 0 }).unwrap();
         self.m.write_u64(OUT, 0).unwrap();
         let st = self.call(RawCall::new(Sysno::NtOpenProcess, &[OUT, access as u64, OA, CID]));
         (st, Handle(self.m.read_u64(OUT).unwrap()))
@@ -111,7 +109,7 @@ impl T {
     fn process_id_of(&mut self, h: Handle) -> u64 {
         let (st, b) = self.basic(h);
         assert_eq!(st, NtStatus::SUCCESS);
-        u64::from_le_bytes(b[pbi::UNIQUE_PROCESS_ID..pbi::UNIQUE_PROCESS_ID + 8].try_into().unwrap())
+        b.unique_process_id
     }
 }
 
@@ -148,20 +146,20 @@ fn a_child_reports_still_active_then_its_full_recorded_code_and_signals_both_han
     // The record's 32 bits, not the host's 52.
     assert_eq!(t.exit_status(ph), 0x1234_5678);
     let (_, b) = t.basic(ph);
-    let at = |o: usize| u64::from_le_bytes(b[o..o + 8].try_into().unwrap());
-    assert_eq!(at(pbi::UNIQUE_PROCESS_ID), 100);
-    assert_eq!(at(pbi::INHERITED_FROM_UNIQUE_PROCESS_ID), t.b.process_id());
+    assert_eq!(b.unique_process_id, 100);
+    assert_eq!(b.inherited_from_unique_process_id, t.b.process_id());
     // ProcessTimes: the creation and exit times given.
-    let st = t.call(RawCall::new(Sysno::NtQueryInformationProcess, &[ph.0, 4, INFO, kut::SIZE as u64, 0]));
+    let size = KernelUserTimes::SIZE as u64;
+    let st = t.call(RawCall::new(Sysno::NtQueryInformationProcess, &[ph.0, 4, INFO, size, 0]));
     assert_eq!(st, NtStatus::SUCCESS);
-    assert_eq!(t.m.read_u64(INFO + kut::CREATE_TIME as u64).unwrap(), 1_000);
-    assert_eq!(t.m.read_u64(INFO + kut::EXIT_TIME as u64).unwrap(), 2_000);
+    let times = t.m.read_pod(GuestPtr::<KernelUserTimes>::new(INFO)).unwrap();
+    assert_eq!((times.create_time, times.exit_time), (1_000, 2_000));
     // The initial thread: its ids and the process's code.
     let st = t.call(RawCall::new(Sysno::NtQueryInformationThread, &[th.0, 0, INFO, 48, 0]));
     assert_eq!(st, NtStatus::SUCCESS);
-    assert_eq!(t.m.read_u32(INFO).unwrap(), 0x1234_5678);
-    assert_eq!(t.m.read_u64(INFO + 16).unwrap(), 100);
-    assert_eq!(t.m.read_u64(INFO + 24).unwrap(), 104);
+    let tb = t.m.read_pod(GuestPtr::<ThreadBasicInformation>::new(INFO)).unwrap();
+    assert_eq!(tb.exit_status, 0x1234_5678);
+    assert_eq!((tb.client_id.unique_process, tb.client_id.unique_thread), (100, 104));
     // Reaped: no zombie is left.
     assert!(sys::process::wait_exit(c.pidfd.as_fd(), true, false).is_err());
 }
@@ -339,13 +337,13 @@ fn queries_check_rights_lengths_alignment_and_classes() {
     // The current process's times.
     t.b.set_create_time(4_321);
     assert_eq!(t.call(q(Handle::CURRENT_PROCESS, 4, INFO, 32)), NtStatus::SUCCESS);
-    assert_eq!(t.m.read_u64(INFO).unwrap(), 4_321);
+    assert_eq!(t.m.read_pod(GuestPtr::<KernelUserTimes>::new(INFO)).unwrap().create_time, 4_321);
     // Object types.
     let ty = |t: &mut T, h: Handle| {
         let st = t.call(RawCall::new(Sysno::NtQueryObject, &[h.0, oc::TYPE as u64, INFO, 0x100, 0]));
         assert_eq!(st, NtStatus::SUCCESS);
-        let len = t.m.read_u16(INFO).unwrap() as usize;
-        let at = t.m.read_u64(INFO + 8).unwrap();
+        let name = t.m.read_pod(GuestPtr::<UnicodeString>::new(INFO)).unwrap();
+        let (len, at) = (name.length as usize, name.buffer.addr());
         let units: Vec<u16> =
             t.m.read_vec(at, len).unwrap().as_chunks::<2>().0.iter().map(|&b| u16::from_le_bytes(b)).collect();
         String::from_utf16(&units).unwrap()
@@ -387,7 +385,7 @@ fn nt_open_process_opens_another_family_member_and_reads_the_code_it_wrote() {
     assert_eq!(st, NtStatus::SUCCESS);
     assert_eq!(t.process_id_of(h), 0x1000);
     let (_, b) = t.basic(h);
-    let parent = u64::from_le_bytes(b[pbi::INHERITED_FROM_UNIQUE_PROCESS_ID..][..8].try_into().unwrap());
+    let parent = b.inherited_from_unique_process_id;
     assert_eq!(parent, t.b.process_id(), "member 0 is its parent");
     assert_eq!(t.exit_status(h), NtStatus::PENDING.to_raw(), "STILL_ACTIVE while it runs");
     assert_eq!(t.wait0(h), NtStatus::TIMEOUT);

@@ -11,8 +11,8 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, addr_of, write_u32, write_u64};
-use nt_types::abi::{ClientId, ProcessorNumber, PsAttribute, PsAttributeList, Teb};
-use nt_types::sync::thread::{self as th, basic_information as tbi};
+use nt_types::abi::{ClientId, ProcessorNumber, PsAttribute, PsAttributeList, Teb, ThreadBasicInformation};
+use nt_types::sync::thread as th;
 use nt_types::{Handle, NtStatus};
 
 use crate::base::{self, FALSE, OBJ_INHERIT, ObjectAttributes, TRUE, UnicodeString, err, fail};
@@ -306,21 +306,14 @@ pub extern "system" fn OpenThread(access: u32, inherit_handle: u32, tid: u32) ->
 // ------------------------------------------------------------ queries
 
 /// `THREAD_BASIC_INFORMATION` of `h`, or the Win32 error (already set).
-fn basic(h: u64) -> Result<[u8; tbi::SIZE], u32> {
-    let mut info = [0u8; tbi::SIZE];
-    let s = imports::NtQueryInformationThread(h, th::BASIC_INFORMATION, addr_of(&mut info), tbi::SIZE as u32, 0);
+fn basic(h: u64) -> Result<ThreadBasicInformation, u32> {
+    let mut info = ThreadBasicInformation::default();
+    let size = size_of::<ThreadBasicInformation>() as u32;
+    let s = imports::NtQueryInformationThread(h, th::BASIC_INFORMATION, addr_of(&mut info), size, 0);
     if s != 0 {
         return Err(base::nt_error(s));
     }
     Ok(info)
-}
-
-fn field_u64(info: &[u8], at: usize) -> u64 {
-    u64::from_le_bytes(info[at..at + 8].try_into().unwrap_or([0; 8]))
-}
-
-fn field_u32(info: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes(info[at..at + 4].try_into().unwrap_or([0; 4]))
 }
 
 /// `BOOL GetExitCodeThread(HANDLE hThread, LPDWORD lpExitCode)`: `STILL_ACTIVE` while it runs.
@@ -328,7 +321,7 @@ fn field_u32(info: &[u8], at: usize) -> u32 {
 pub extern "system" fn GetExitCodeThread(h: u64, code: u64) -> u32 {
     match basic(h) {
         Ok(info) => {
-            write_u32(code, field_u32(&info, tbi::EXIT_STATUS));
+            write_u32(code, info.exit_status);
             TRUE
         }
         Err(_) => FALSE,
@@ -338,20 +331,20 @@ pub extern "system" fn GetExitCodeThread(h: u64, code: u64) -> u32 {
 /// `DWORD GetThreadId(HANDLE Thread)`: 0 on failure.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetThreadId(h: u64) -> u32 {
-    basic(h).map_or(0, |info| field_u64(&info, tbi::CLIENT_ID + 8) as u32)
+    basic(h).map_or(0, |info| info.client_id.unique_thread as u32)
 }
 
 /// `DWORD GetProcessIdOfThread(HANDLE Thread)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetProcessIdOfThread(h: u64) -> u32 {
-    basic(h).map_or(0, |info| field_u64(&info, tbi::CLIENT_ID) as u32)
+    basic(h).map_or(0, |info| info.client_id.unique_process as u32)
 }
 
 /// `int GetThreadPriority(HANDLE hThread)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetThreadPriority(h: u64) -> i32 {
     match basic(h) {
-        Ok(info) => match field_u32(&info, tbi::BASE_PRIORITY) as i32 {
+        Ok(info) => match info.base_priority {
             p if p >= th::SATURATION => PRIORITY_TIME_CRITICAL,
             p if p <= -th::SATURATION => PRIORITY_IDLE,
             p => p,
@@ -405,7 +398,7 @@ pub extern "system" fn SetThreadPriorityBoost(h: u64, disable: u32) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn SetThreadAffinityMask(h: u64, mask: u64) -> u64 {
     let old = match basic(h) {
-        Ok(info) => field_u64(&info, tbi::AFFINITY_MASK),
+        Ok(info) => info.affinity_mask,
         Err(_) => return 0,
     };
     let mut m = mask;

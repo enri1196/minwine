@@ -3,6 +3,7 @@
 
 use guest_common::ptr::addr_of;
 use nt_types::NtStatus;
+use nt_types::abi::ObjectBasicInformation;
 use nt_types::file::access::STANDARD_RIGHTS_REQUIRED;
 use nt_types::memory::{
     MEM_LARGE_PAGES, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY, PAGE_NOACCESS, PAGE_READONLY,
@@ -36,8 +37,9 @@ pub extern "system" fn CreateFileMappingW(file: u64, sa: u64, protect: u32, hi: 
     // D173 27: even an existing name cannot bypass a bogus file handle.
     // Native named-create ordering remains D170's unobserved rule.
     if file != 0 && file != u64::MAX {
-        let mut info = [0u64; 7];
-        let s = imports::NtQueryObject(file, 0, addr_of(&mut info), 56, 0);
+        let mut info = ObjectBasicInformation::default();
+        let size = size_of::<ObjectBasicInformation>() as u32;
+        let s = imports::NtQueryObject(file, 0, addr_of(&mut info), size, 0);
         if s != 0 {
             base::nt_error(s);
             return 0;

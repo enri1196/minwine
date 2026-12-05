@@ -36,7 +36,7 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use guest_common::field;
 use nt_types::abi::{
     ClientId, ExceptionFrame, ExceptionRecord, JumpBuffer, KnonvolatileContextPointers, MachineFrame, Teb,
-    TebActiveFrame, XmmSaveArea32, disposition as disp,
+    TebActiveFrame, ThreadBasicInformation, XmmSaveArea32, disposition as disp,
 };
 use nt_types::layout::{GUEST_END, GUEST_START};
 use nt_types::sync::thread as th;
@@ -1322,19 +1322,14 @@ fn is_current_thread(thread: u64) -> Result<bool, u32> {
     if thread == Handle::CURRENT_THREAD.0 {
         return Ok(true);
     }
-    let mut info = [0u64; th::basic_information::SIZE / 8];
-    let s = stubs::NtQueryInformationThread(
-        thread,
-        th::BASIC_INFORMATION,
-        addr_of(&mut info),
-        th::basic_information::SIZE as u32,
-        0,
-    );
+    let mut info = ThreadBasicInformation::default();
+    let size = size_of::<ThreadBasicInformation>() as u32;
+    let s = stubs::NtQueryInformationThread(thread, th::BASIC_INFORMATION, addr_of(&mut info), size, 0);
     if s != 0 {
         return Err(s);
     }
     let me = field!(field!(ptr::this_teb(), Teb.client_id), ClientId.unique_thread).read();
-    Ok(info[(th::basic_information::CLIENT_ID + 8) / 8] == me)
+    Ok(info.client_id.unique_thread == me)
 }
 
 /// Copy the parts `flags` selects from `src` to `dst`: each `CONTEXT_*`

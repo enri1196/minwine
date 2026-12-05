@@ -19,7 +19,6 @@
 //! fills the struct with zeros first), so naming it changes no byte.
 
 use super::TimeFields;
-use crate::sync::thread::basic_information as tbi;
 
 crate::abi_struct! {
     #[layout(size = 16, no_padding, plain)]
@@ -441,11 +440,14 @@ crate::abi_struct! {
 
 crate::abi_struct! {
     #[layout(size = 48, no_padding, plain)]
-    /// `THREAD_BASIC_INFORMATION` (phnt `ntpsapi.h`). Today:
-    /// [`crate::sync::thread::basic_information`] (asserted below), which
-    /// nt-layer `threads.rs` writes into a zeroed 48-byte buffer and
-    /// kernelbase `thread.rs` reads; msvcp140 `_Thrd_join` reads it as
-    /// `[u64; 6]`.
+    /// `THREAD_BASIC_INFORMATION` (phnt `ntpsapi.h`). It replaced
+    /// `sync::thread::basic_information` (`EXIT_STATUS` 0,
+    /// `TEB_BASE_ADDRESS` 8, `CLIENT_ID` 16, `AFFINITY_MASK` 32, `PRIORITY`
+    /// 40, `BASE_PRIORITY` 44, size 48), asserted against it until part 2's
+    /// §H unit 8 moved its last users. Written whole by nt-layer
+    /// `threads.rs` `query` and `process.rs` `query_thread`; read by
+    /// kernelbase `thread.rs` `basic`, ntdll `except.rs` `is_current_thread`
+    /// and msvcp140 `_Thrd_join`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ThreadBasicInformation {
@@ -842,17 +844,8 @@ crate::abi_struct! {
     }
 }
 
-// The layouts minwine already names in `nt_types`.
 const _: () = {
-    use core::mem::{offset_of, size_of};
-
-    assert!(size_of::<ThreadBasicInformation>() == tbi::SIZE);
-    assert!(offset_of!(ThreadBasicInformation, exit_status) == tbi::EXIT_STATUS);
-    assert!(offset_of!(ThreadBasicInformation, teb_base_address) == tbi::TEB_BASE_ADDRESS);
-    assert!(offset_of!(ThreadBasicInformation, client_id) == tbi::CLIENT_ID);
-    assert!(offset_of!(ThreadBasicInformation, affinity_mask) == tbi::AFFINITY_MASK);
-    assert!(offset_of!(ThreadBasicInformation, priority) == tbi::PRIORITY);
-    assert!(offset_of!(ThreadBasicInformation, base_priority) == tbi::BASE_PRIORITY);
+    use core::mem::size_of;
 
     // `COPYFILE2_MESSAGE.Info`: every arm fits, `ChunkFinished` exactly.
     assert!(size_of::<Copyfile2ChunkFinished>() == size_of::<[u64; 9]>());

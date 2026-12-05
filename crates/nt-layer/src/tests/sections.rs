@@ -5,8 +5,10 @@
 //! `VecMemory`. View aliasing itself is proven by the native tests of
 //! `sys::mm` and the runtime, not here: a byte array cannot share pages.
 
+use nt_types::abi::{
+    ObjectBasicInformation, ObjectTypeInformation, Plain, SectionBasicInformation, SectionImageInformation,
+};
 use nt_types::file::{OBJ_CASE_INSENSITIVE, duplicate as dup, info_class as ic, object_class as oc};
-use nt_types::layout::object_basic_information as obi;
 use nt_types::memory::*;
 use nt_types::section::{self as s, sec};
 use nt_types::sync::OBJ_OPENIF;
@@ -434,15 +436,20 @@ fn section_handles_duplicate_query_and_close() {
     };
     assert_eq!(q(&mut t, h, oc::TYPE, 0x200), NtStatus::SUCCESS);
     let units: Vec<u16> =
-        t.m.read_vec(QBUF + 0x68, 14).unwrap().chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        t.m.read_vec(QBUF + ObjectTypeInformation::SIZE as u64, 14)
+            .unwrap()
+            .chunks(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
     assert_eq!(String::from_utf16(&units).unwrap(), "Section");
     assert_eq!(q(&mut t, h, oc::NAME, 0x200), NtStatus::SUCCESS);
     let n = NAME_1.encode_utf16().count();
     let units: Vec<u16> =
         t.m.read_vec(QBUF + 16, n * 2).unwrap().chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
     assert_eq!(String::from_utf16(&units).unwrap(), NAME_1);
-    assert_eq!(q(&mut t, h, oc::BASIC, obi::SIZE as u64), NtStatus::SUCCESS);
-    assert_eq!(t.m.read_u32(QBUF + obi::GRANTED_ACCESS as u64).unwrap(), t.granted(h));
+    assert_eq!(q(&mut t, h, oc::BASIC, ObjectBasicInformation::SIZE as u64), NtStatus::SUCCESS);
+    let obi = t.m.read_pod(GuestPtr::<ObjectBasicInformation>::new(QBUF)).unwrap();
+    assert_eq!(obi.granted_access, t.granted(h));
     let unnamed = ok(t.section(0, Some(1), PAGE_READONLY, Handle::NULL));
     assert_eq!(q(&mut t, unnamed, oc::NAME, 0x200), NtStatus::SUCCESS);
     assert_eq!(t.m.read_u32(QBUF).unwrap() & 0xFFFF, 0, "an empty name");
@@ -768,33 +775,32 @@ impl T {
 #[test]
 fn nt_query_section_reports_basic_and_image_information() {
     install_parser();
-    use s::{class as c, image_information as ii};
+    use s::class as c;
     let mut t = T::new("sec-query");
     let f = t.mapped_file("x86.dll", &tiny_image(0x14c, true, 0x1000_0000, 0x2102), RO_FILE);
     let h = ok(t.section_with(s::ALL_ACCESS, 0, None, PAGE_READONLY, sec::IMAGE, f));
     let (st, basic, n) = t.query_section(h, c::BASIC, 24);
     assert_eq!((st, n), (NtStatus::SUCCESS, 24));
-    assert_eq!(u64::from_le_bytes(basic[0..8].try_into().unwrap()), 0);
-    assert_eq!(u32::from_le_bytes(basic[8..12].try_into().unwrap()), sec::FILE | sec::IMAGE);
-    assert_eq!(u64::from_le_bytes(basic[16..24].try_into().unwrap()), 0x4000);
+    let basic = SectionBasicInformation::read_from(&basic).unwrap();
+    assert_eq!(basic.base_address, 0);
+    assert_eq!(basic.allocation_attributes, sec::FILE | sec::IMAGE);
+    assert_eq!(basic.maximum_size, 0x4000);
     let (st, info, n) = t.query_section(h, c::IMAGE, 0x40);
     assert_eq!((st, n), (NtStatus::SUCCESS, 0x40));
-    let u16_at = |o: usize| u16::from_le_bytes(info[o..o + 2].try_into().unwrap());
-    let u32_at = |o: usize| u32::from_le_bytes(info[o..o + 4].try_into().unwrap());
-    let u64_at = |o: usize| u64::from_le_bytes(info[o..o + 8].try_into().unwrap());
-    assert_eq!(u64_at(ii::TRANSFER_ADDRESS), 0x1000_1000);
-    assert_eq!(u64_at(ii::MAXIMUM_STACK_SIZE), 0x10_0000);
-    assert_eq!(u64_at(ii::COMMITTED_STACK_SIZE), 0x2000);
-    assert_eq!(u32_at(ii::SUBSYSTEM_TYPE), 2);
-    assert_eq!((u16_at(ii::SUBSYSTEM_VERSION), u16_at(ii::SUBSYSTEM_VERSION + 2)), (2, 6), "minor, then major");
-    assert_eq!((u16_at(ii::OPERATING_SYSTEM_VERSION), u16_at(ii::OPERATING_SYSTEM_VERSION + 2)), (6, 1));
-    assert_eq!(u16_at(ii::IMAGE_CHARACTERISTICS), 0x2102);
-    assert_eq!(u16_at(ii::DLL_CHARACTERISTICS), 0x0160);
-    assert_eq!(u16_at(ii::MACHINE), 0x14c);
-    assert_eq!(info[ii::IMAGE_CONTAINS_CODE], 1);
-    assert_eq!(info[ii::IMAGE_FLAGS], 0);
-    assert_eq!(u32_at(ii::IMAGE_FILE_SIZE), 0x600);
-    assert_eq!(u32_at(ii::CHECKSUM), 0x1234);
+    let info = SectionImageInformation::read_from(&info).unwrap();
+    assert_eq!(info.transfer_address, 0x1000_1000);
+    assert_eq!(info.maximum_stack_size, 0x10_0000);
+    assert_eq!(info.committed_stack_size, 0x2000);
+    assert_eq!(info.sub_system_type, 2);
+    assert_eq!((info.sub_system_minor_version, info.sub_system_major_version), (2, 6), "minor, then major");
+    assert_eq!((info.major_operating_system_version, info.minor_operating_system_version), (6, 1));
+    assert_eq!(info.image_characteristics, 0x2102);
+    assert_eq!(info.dll_characteristics, 0x0160);
+    assert_eq!(info.machine, 0x14c);
+    assert_eq!(info.image_contains_code, 1);
+    assert_eq!(info.image_flags, 0);
+    assert_eq!(info.image_file_size, 0x600);
+    assert_eq!(info.check_sum, 0x1234);
     let (st, base, _) = t.query_section(h, c::ORIGINAL_BASE, 8);
     assert_eq!((st, u64::from_le_bytes(base[..8].try_into().unwrap())), (NtStatus::SUCCESS, 0x1000_0000));
     // Lengths, classes, handles.

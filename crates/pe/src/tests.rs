@@ -688,10 +688,9 @@ fn section_images_carry_the_layout_pages_and_information() {
     assert_eq!((s.preferred_base, s.relocs_stripped, s.machine), (0x1_4000_0000, true, MACHINE_AMD64));
     let image = parse_image_file(&bytes).unwrap();
     assert_eq!(s.layout, layout(&image, bytes.len()));
-    use nt_types::section::image_information as ii;
-    assert_eq!(&s.info[ii::TRANSFER_ADDRESS..ii::TRANSFER_ADDRESS + 8], &0x1_4000_1000u64.to_le_bytes());
-    assert_eq!(&s.info[ii::MACHINE..ii::MACHINE + 2], &MACHINE_AMD64.to_le_bytes());
-    assert_eq!(s.info[ii::IMAGE_CONTAINS_CODE], 1);
+    assert_eq!(s.info.transfer_address, 0x1_4000_1000);
+    assert_eq!(s.info.machine, MACHINE_AMD64);
+    assert_eq!(s.info.image_contains_code, 1);
     // SEC_IMAGE_NO_EXECUTE drops execute.
     let ne = section_image(&bytes, true).unwrap();
     assert_eq!(ne.pages, vec![page::READONLY, page::READONLY, page::WRITECOPY, page::WRITECOPY]);

@@ -6,7 +6,7 @@
 use std::io::{Read, Write};
 use std::os::fd::AsFd;
 
-use nt_types::abi::{ConsoleScreenBufferInfoEx, Coord, FileFsDeviceInformation, Plain, SmallRect};
+use nt_types::abi::{ConsoleScreenBufferInfoEx, Coord, FileFsDeviceInformation, Plain, SmallRect, UnicodeString};
 use nt_types::console::{self as con, op};
 use nt_types::file::{device, fs_class, info_class as ic};
 
@@ -278,8 +278,8 @@ fn a_console_handle_answers_the_file_queries_as_r1() {
         // `handles-object-type-*`, `-object-name-*`.
         let mut obj = |class: u64| {
             assert_eq!(t.call(RawCall::new(Sysno::NtQueryObject, &[h.0, class, BUF, 0x200, OUT])), NtStatus::SUCCESS);
-            let len = t.m.read_u32(BUF).unwrap() as usize & 0xFFFF;
-            let at = t.m.read_u64(BUF + 8).unwrap();
+            let us = t.buf::<UnicodeString>();
+            let (len, at) = (us.length as usize, us.buffer.addr());
             let units: Vec<u16> =
                 t.m.read_vec(at, len).unwrap().chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
             String::from_utf16(&units).unwrap()

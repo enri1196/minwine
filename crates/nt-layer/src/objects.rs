@@ -9,10 +9,12 @@
 //! - Duplicating `-1` or `-2` gives a real handle to the process or the
 //!   main thread.
 
-use guest_mem::GuestPtr;
+use guest_mem::{GuestPtr, to_bytes};
 use nt_abi::NtReply;
+use nt_types::abi::{
+    BuffPtr, ObjectBasicInformation, ObjectHandleFlagInformation, ObjectTypeInformation, Plain, UnicodeString,
+};
 use nt_types::file::{OBJ_INHERIT, access as acc, duplicate as dup, object_class as oc};
-use nt_types::layout::{object_basic_information as obi, object_handle_flag_information as ohf};
 use nt_types::{Handle, NtStatus};
 
 use crate::handles::{Entry, PROCESS_ALL_ACCESS, THREAD_ALL_ACCESS};
@@ -143,9 +145,22 @@ fn type_name(o: &Object) -> &'static str {
     }
 }
 
-/// `OBJECT_TYPE_INFORMATION` (x64): `TypeName`, then counters; the name
-/// follows.
-const TYPE_INFO_SIZE: usize = 0x68;
+/// A self-relative `UNICODE_STRING` (part 2's §H unit 8): over `units`
+/// UTF-16 units that the answer places at `at`, with `MaximumLength`
+/// `extra` bytes more than `Length` (2 where a NUL follows the text, 0
+/// where none does), and a NULL `Buffer` for no text when
+/// `null_if_empty`. The lengths are cut to 16 bits, as each writer cut
+/// them; the text is the caller's to place.
+pub(crate) fn self_relative(units: usize, at: u64, extra: usize, null_if_empty: bool) -> UnicodeString {
+    let bytes = 2 * units;
+    let buffer = if units == 0 && null_if_empty { 0 } else { at };
+    UnicodeString { length: bytes as u16, maximum_length: (bytes + extra) as u16, buffer: BuffPtr::new(buffer) }
+}
+
+/// `text` as UTF-16LE bytes.
+pub(crate) fn utf16_le(text: &[u16]) -> Vec<u8> {
+    text.iter().flat_map(|u| u.to_le_bytes()).collect()
+}
 
 /// `NtQueryObject`: returns the status, the bytes for the buffer, and the
 /// `ReturnLength`.
@@ -158,31 +173,27 @@ pub(crate) fn query(
     buffer: u64,
 ) -> Result<(NtStatus, Vec<u8>, u32), NtStatus> {
     let (object, granted, inherit, protect) = lookup(b, ctx, h)?;
-    let unicode = |name: &str, at: usize| -> Vec<u8> {
-        // UNICODE_STRING { Length, MaximumLength, Buffer } then the units.
-        let units: Vec<u8> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
-        let mut v = vec![0u8; 16];
-        v[0..2].copy_from_slice(&(units.len() as u16).to_le_bytes());
-        v[2..4].copy_from_slice(&(units.len() as u16 + 2).to_le_bytes());
-        if !units.is_empty() {
-            v[8..16].copy_from_slice(&(buffer + at as u64).to_le_bytes());
-        }
-        v.extend(units);
-        v.extend([0, 0]);
-        v
+    // The name's text and its NUL, at `at` in the answer.
+    let text = |name: &str| -> (Vec<u16>, Vec<u8>) {
+        let units: Vec<u16> = name.encode_utf16().collect();
+        let mut bytes = utf16_le(&units);
+        bytes.extend([0, 0]);
+        (units, bytes)
     };
     let data = match class {
         oc::BASIC => {
-            if length as usize != obi::SIZE {
+            if length as usize != ObjectBasicInformation::SIZE {
                 return Err(NtStatus::INFO_LENGTH_MISMATCH);
             }
-            let mut v = vec![0u8; obi::SIZE];
             let attrs = ((inherit as u32) * OBJ_INHERIT) | ((protect as u32) * nt_types::file::OBJ_PROTECT_CLOSE);
-            v[obi::ATTRIBUTES..obi::ATTRIBUTES + 4].copy_from_slice(&attrs.to_le_bytes());
-            v[obi::GRANTED_ACCESS..obi::GRANTED_ACCESS + 4].copy_from_slice(&granted.to_le_bytes());
-            v[obi::HANDLE_COUNT..obi::HANDLE_COUNT + 4].copy_from_slice(&1u32.to_le_bytes());
-            v[obi::POINTER_COUNT..obi::POINTER_COUNT + 4].copy_from_slice(&1u32.to_le_bytes());
-            return Ok((NtStatus::SUCCESS, v, obi::SIZE as u32));
+            let v = to_bytes(&ObjectBasicInformation {
+                attributes: attrs,
+                granted_access: granted,
+                handle_count: 1,
+                pointer_count: 1,
+                ..Default::default()
+            });
+            return Ok((NtStatus::SUCCESS, v, ObjectBasicInformation::SIZE as u32));
         }
         oc::NAME => {
             let name = match &object {
@@ -207,21 +218,30 @@ pub(crate) fn query(
                 Object::Key(k) => b.registry.key_name(k).unwrap_or_default(),
                 Object::Token => String::new(),
             };
-            unicode(&name, 16)
+            // OBJECT_NAME_INFORMATION: the string, then its text.
+            let (units, bytes) = text(&name);
+            let at = buffer + UnicodeString::SIZE as u64;
+            let mut v = to_bytes(&self_relative(units.len(), at, 2, true));
+            v.extend(bytes);
+            v
         }
         oc::TYPE => {
-            let mut v = unicode(type_name(&object), TYPE_INFO_SIZE);
             // The name goes after the whole structure.
-            let name = v.split_off(16);
-            v.resize(TYPE_INFO_SIZE, 0);
-            v.extend(name);
+            let (units, bytes) = text(type_name(&object));
+            let at = buffer + ObjectTypeInformation::SIZE as u64;
+            let info =
+                ObjectTypeInformation { type_name: self_relative(units.len(), at, 2, true), ..Default::default() };
+            let mut v = to_bytes(&info);
+            v.extend(bytes);
             v
         }
         oc::HANDLE_FLAG => {
-            if (length as usize) < ohf::SIZE {
+            if (length as usize) < ObjectHandleFlagInformation::SIZE {
                 return Err(NtStatus::INFO_LENGTH_MISMATCH);
             }
-            return Ok((NtStatus::SUCCESS, vec![inherit as u8, protect as u8], ohf::SIZE as u32));
+            let v =
+                to_bytes(&ObjectHandleFlagInformation { inherit: inherit as u8, protect_from_close: protect as u8 });
+            return Ok((NtStatus::SUCCESS, v, ObjectHandleFlagInformation::SIZE as u32));
         }
         c if c < oc::MAXIMUM => return Err(NtStatus::NOT_IMPLEMENTED),
         _ => return Err(NtStatus::INVALID_INFO_CLASS),
@@ -244,14 +264,15 @@ pub(crate) fn set(b: &mut NtLayer, h: Handle, class: u32, data: &[u8]) -> Result
         c if c < oc::MAXIMUM => return Err(NtStatus::INVALID_INFO_CLASS),
         _ => return Err(NtStatus::INVALID_INFO_CLASS),
     }
-    if data.len() != ohf::SIZE {
+    if data.len() != ObjectHandleFlagInformation::SIZE {
         return Err(NtStatus::INFO_LENGTH_MISMATCH);
     }
     if h.is_pseudo() {
         return Err(NtStatus::INVALID_HANDLE);
     }
+    let flags = ObjectHandleFlagInformation::read_from(data).expect("the length is checked above");
     let e = b.handles.get_mut(h)?;
-    e.inherit = data[ohf::INHERIT] != 0;
-    e.protect = data[ohf::PROTECT_FROM_CLOSE] != 0;
+    e.inherit = flags.inherit != 0;
+    e.protect = flags.protect_from_close != 0;
     Ok(())
 }

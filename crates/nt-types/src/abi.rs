@@ -38,6 +38,7 @@ mod except;
 mod file;
 mod gdi;
 mod imm;
+mod info;
 mod ldr;
 mod ole;
 mod plain;
@@ -96,6 +97,12 @@ pub use gdi::{
     NewTextMetricExA, NewTextMetricExW, NewTextMetricW, TextMetricA, TextMetricW,
 };
 pub use imm::{CandidateForm, CompositionForm, InputContext};
+pub use info::{
+    EventBasicInformation, FileIoCompletionInformation, IoCompletionBasicInformation, KernelUserTimes,
+    MutantBasicInformation, MutantOwnerInformation, ObjectBasicInformation, ObjectHandleFlagInformation,
+    ObjectTypeInformation, ProcessBasicInformation, SectionBasicInformation, SectionImageInformation,
+    SemaphoreBasicInformation, Sid, SidAndAttributes, TokenMandatoryLabel,
+};
 pub use ldr::{LdrDataTableEntry, LdrEnumResourceEntry, LdrResourceInfo, PebLdrData};
 pub use ole::{
     ClipData, IClassFactoryVtbl, IClientSecurityVtbl, IDataObjectVtbl, IDropSourceVtbl, IDropTargetVtbl,

@@ -6,6 +6,7 @@
 use std::thread::sleep;
 use std::time::Duration;
 
+use nt_types::abi::{FileCompletionInformation, FileIoCompletionInformation, IoCompletionBasicInformation};
 use nt_types::file::{OBJ_CASE_INSENSITIVE, completion_modes as modes, info_class as ic};
 use nt_types::sync::{OBJ_OPENIF, event, io_completion as ioc};
 
@@ -81,11 +82,10 @@ impl T {
         let s =
             self.call(RawCall::new(Sysno::NtRemoveIoCompletionEx, &[port.0, P_ENTRIES, count as u64, P_REMOVED, t, 0]));
         let n = self.m.read_u32(P_REMOVED).unwrap() as u64;
-        let entries = (0..n.min(64))
+        let entries = (0..n.min(64) as usize)
             .map(|i| {
-                let at = P_ENTRIES + 32 * i;
-                let r = |o| self.m.read_u64(at + o).unwrap();
-                (r(0), r(8), r(16), r(24))
+                let e = self.m.read_pod(GuestPtr::<FileIoCompletionInformation>::new(P_ENTRIES).add(i)).unwrap();
+                (e.key_context, e.apc_context, e.io_status_block.status, e.io_status_block.information)
             })
             .collect();
         (s, entries)
@@ -94,12 +94,11 @@ impl T {
     fn port_depth(&mut self, port: Handle) -> (NtStatus, u32) {
         self.m.write_u32(P_INFO, 0xEEEE).unwrap();
         let s = self.call(RawCall::new(Sysno::NtQueryIoCompletion, &[port.0, 0, P_INFO, 4, 0]));
-        (s, self.m.read_u32(P_INFO).unwrap())
+        (s, self.m.read_pod(GuestPtr::<IoCompletionBasicInformation>::new(P_INFO)).unwrap().depth as u32)
     }
 
     fn port_associate(&mut self, file: Handle, port: Handle, key: u64, len: u64) -> NtStatus {
-        self.m.write_u64(P_INFO, port.0).unwrap();
-        self.m.write_u64(P_INFO + 8, key).unwrap();
+        self.m.write_pod(GuestPtr::new(P_INFO), &FileCompletionInformation { port: port.0, key }).unwrap();
         self.call(RawCall::new(
             Sysno::NtSetInformationFile,
             &[file.0, IOSB, P_INFO, len, ic::FILE_COMPLETION_INFORMATION as u64],

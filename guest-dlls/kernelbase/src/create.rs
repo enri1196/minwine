@@ -6,7 +6,7 @@
 
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, read_u32, read_u64, write_u32, write_u64};
-use nt_types::abi::{ProcessInformation, StartupInfoExW, StartupInfoW};
+use nt_types::abi::{KernelUserTimes, ProcessBasicInformation, ProcessInformation, StartupInfoExW, StartupInfoW};
 use nt_types::layout::create_process as cp;
 use nt_types::{Handle, NtStatus, RawCall, Sysno};
 
@@ -413,9 +413,10 @@ pub extern "system" fn CreateProcessInternalW(
 }
 
 /// `PROCESS_BASIC_INFORMATION` of `h`, or the error.
-fn basic(h: u64) -> Result<[u64; 6], u32> {
-    let mut pbi = [0u64; 6];
-    let s = imports::NtQueryInformationProcess(h, 0, addr_of(&mut pbi), 48, 0);
+fn basic(h: u64) -> Result<ProcessBasicInformation, u32> {
+    let mut pbi = ProcessBasicInformation::default();
+    let size = size_of::<ProcessBasicInformation>() as u32;
+    let s = imports::NtQueryInformationProcess(h, 0, addr_of(&mut pbi), size, 0);
     if NtStatus(s).is_success() { Ok(pbi) } else { Err(imports::RtlNtStatusToDosError(s)) }
 }
 
@@ -425,7 +426,7 @@ fn basic(h: u64) -> Result<[u64; 6], u32> {
 pub extern "system" fn GetExitCodeProcess(h: u64, code: u64) -> u32 {
     match basic(h) {
         Ok(pbi) => {
-            write_u32(code, pbi[0] as u32);
+            write_u32(code, pbi.exit_status);
             TRUE
         }
         Err(e) => fail(e),
@@ -436,7 +437,7 @@ pub extern "system" fn GetExitCodeProcess(h: u64, code: u64) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn GetProcessId(h: u64) -> u32 {
     match basic(h) {
-        Ok(pbi) => pbi[4] as u32,
+        Ok(pbi) => pbi.unique_process_id as u32,
         Err(e) => {
             base::set_error(e);
             0
@@ -448,13 +449,16 @@ pub extern "system" fn GetProcessId(h: u64) -> u32 {
 /// LPFILETIME lpExitTime, LPFILETIME lpKernelTime, LPFILETIME lpUserTime)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetProcessTimes(h: u64, create: u64, exit: u64, kernel: u64, user: u64) -> u32 {
-    let mut t = [0u64; 4];
-    let s = imports::NtQueryInformationProcess(h, nt_types::memory::PROCESS_TIMES, addr_of(&mut t), 32, 0);
+    let mut t = KernelUserTimes::default();
+    let size = size_of::<KernelUserTimes>() as u32;
+    let s = imports::NtQueryInformationProcess(h, nt_types::memory::PROCESS_TIMES, addr_of(&mut t), size, 0);
     if !NtStatus(s).is_success() {
         return fail(imports::RtlNtStatusToDosError(s));
     }
-    for (out, v) in [create, exit, kernel, user].into_iter().zip(t) {
-        write_u64(out, v);
+    for (out, v) in
+        [create, exit, kernel, user].into_iter().zip([t.create_time, t.exit_time, t.kernel_time, t.user_time])
+    {
+        write_u64(out, v as u64);
     }
     TRUE
 }
