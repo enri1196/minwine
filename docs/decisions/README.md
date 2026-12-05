@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-696 entries: 685 active, 11 superseded.
+697 entries: 686 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -721,5 +721,6 @@ is in `claude.md`, section "Decisions".
 | D706 | Typed guest memory for the window bridge's small records: their writers and readers | active | M9 | — | — | [D706-typed-guest-memory-for-the-window-bridges-small-records-their-writers-and-readers.md](D706-typed-guest-memory-for-the-window-bridges-small-records-their-writers-and-readers.md) |
 | D707 | Typed guest memory for the platform request, its completion and the callback frame: their writers and readers | active | M9 | — | — | [D707-typed-guest-memory-for-the-platform-request-its-completion-and-the-callback-frame-their-writers-and-readers.md](D707-typed-guest-memory-for-the-platform-request-its-completion-and-the-callback-frame-their-writers-and-readers.md) |
 | D708 | Typed memory for the compiled activation context's records: their writers and readers | active | M9 | — | — | [D708-typed-memory-for-the-compiled-activation-contexts-records-their-writers-and-readers.md](D708-typed-memory-for-the-compiled-activation-contexts-records-their-writers-and-readers.md) |
+| D709 | Typed guest memory for operation 114's audio records: their writer and readers | active | M9 | — | — | [D709-typed-guest-memory-for-operation-114-s-audio-records-their-writer-and-readers.md](D709-typed-guest-memory-for-operation-114-s-audio-records-their-writer-and-readers.md) |
 
 <!-- index:end -->
