@@ -1053,3 +1053,40 @@ fn an_alert_futex_is_the_word_s_high_half() {
     a.release_alert(i, tid);
     assert_eq!(a.alert_word(i).load(SeqCst), 0);
 }
+
+/// Every word the host and the guest share sits at its `docs/abi.md`
+/// offset in the arena (D421, D423; D688 rule 13, written before the arena
+/// was typed): entry `i` at `8 * i`, slot `s`'s word at `0x2_0000 + 64 * s`
+/// and its maximum 8 after it, alert word `i` at `0x6_0000 + 64 * i` and
+/// its futex half 4 after it, `0xA_0000` bytes in all. Literals, so a
+/// moved field fails here whatever the struct and its asserts say.
+#[test]
+fn the_arena_s_words_sit_at_their_abi_offsets() {
+    let a = Arena::new().unwrap();
+    let u64_at = |off: u64| a.region.u64_at(off).unwrap();
+    let u32_at = |off: u64| a.region.u32_at(off).unwrap();
+    // Entries: the handle table, 8 bytes each from 0.
+    for (i, off) in [(0, 0), (5, 0x28), (fs::MAX_HANDLES - 1, 0x1_FFF8)] {
+        a.publish(i, 0x1234_0000 + i as u64);
+        assert_eq!(u64_at(off).load(SeqCst), 0x1234_0000 + i as u64, "entry {i} at {off:#x}");
+        assert_eq!(Memory::entry(&*a, i), 0x1234_0000 + i as u64);
+    }
+    // Slots: a word and, 8 bytes in, the maximum, one cache line each.
+    for (s, off) in [(0u32, 0x2_0000), (1, 0x2_0040), (fs::MAX_SLOTS as u32 - 1, 0x5_FFC0)] {
+        assert!(std::ptr::eq(a.word(s), u64_at(off)), "slot {s}'s word at {off:#x}");
+        u32_at(off + 8).store(70 + s, SeqCst);
+        assert_eq!(Memory::max(&*a, s), 70 + s, "slot {s}'s maximum at {:#x}", off + 8);
+    }
+    let slot = a.alloc(fs::Kind::Semaphore, 2, 77).unwrap();
+    let off = 0x2_0000 + 64 * slot.index as u64;
+    assert_eq!(u32_at(off + 8).load(SeqCst), 77, "alloc stores the maximum at +8");
+    assert_eq!(u64_at(off).load(SeqCst), fs::word(slot.tag, 2), "and the word at +0");
+    // Alert words, one cache line each, the futex half 4 bytes in.
+    for (i, off) in [(0, 0x6_0000), (1, 0x6_0040), (fs::MAX_ALERTS - 1, 0x9_FFC0)] {
+        assert!(std::ptr::eq(a.alert_word(i), u64_at(off)), "alert word {i} at {off:#x}");
+        assert!(std::ptr::eq(a.alert_futex(i), u32_at(off + 4)), "its futex half at {:#x}", off + 4);
+    }
+    // The arena's size.
+    assert!(a.region.u64_at(0x9_FFF8).is_ok());
+    assert!(a.region.u64_at(0xA_0000).is_err(), "0xA_0000 bytes");
+}

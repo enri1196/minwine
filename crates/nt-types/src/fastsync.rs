@@ -578,6 +578,20 @@ mod tests {
         assert_eq!(word_addr(1) - word_addr(0), 64);
     }
 
+    /// The guest addresses of every word the guest reads (`docs/abi.md`;
+    /// D688 rule 13, written before the arena was typed), as literals.
+    #[test]
+    fn the_arena_s_guest_addresses_are_the_abi_s() {
+        assert_eq!(SIZE, 0xA_0000);
+        assert_eq!(
+            (entry_addr(0), entry_addr(5), entry_addr(MAX_HANDLES - 1)),
+            (0x7FF0_0000, 0x7FF0_0028, 0x7FF1_FFF8)
+        );
+        assert_eq!((word_addr(0), word_addr(1), word_addr(4095)), (0x7FF2_0000, 0x7FF2_0040, 0x7FF5_FFC0));
+        assert_eq!((max_addr(0), max_addr(1), max_addr(4095)), (0x7FF2_0008, 0x7FF2_0048, 0x7FF5_FFC8));
+        assert_eq!((alert_addr(0), alert_addr(1), alert_addr(4095)), (0x7FF6_0000, 0x7FF6_0040, 0x7FF9_FFC0));
+    }
+
     #[test]
     fn entries_round_trip() {
         let e = Entry { kind: Kind::Semaphore, modify: false, synchronize: true, slot: 4095, tag: 0x3FFF_FFFF };
