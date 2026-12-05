@@ -115,7 +115,8 @@ impl Arena {
     /// [`fs::SLEEPING`] are: what its owner's futex waits on. Only for the
     /// futex calls; the word itself changes through [`Arena::alert_word`].
     pub fn alert_futex(&self, i: usize) -> &std::sync::atomic::AtomicU32 {
-        self.region.u32_at(fs::ALERTS + fs::ALERT_STRIDE * i as u64 + 4).expect("an alert word in the arena")
+        let flags = std::mem::offset_of!(fs::AlertWord, flags) as u64;
+        self.region.u32_at(fs::ALERTS + fs::ALERT_STRIDE * i as u64 + flags).expect("an alert word in the arena")
     }
 
     /// Give thread `tid` its alert word (D423): its index, or `None` while a

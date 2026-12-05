@@ -103,6 +103,28 @@ pub const ALERTED: u64 = 1 << 32;
 pub const SLEEPING: u64 = 1 << 33;
 pub const ALERT_TID_MASK: u64 = 0xFFFF_FFFF;
 
+crate::abi_struct! {
+    #[layout(size = 8, no_padding)]
+    /// An alert word's two halves in memory (D423), little-endian: the
+    /// word itself is one `u64` at the same address, changed whole; the
+    /// host's futex waits on [`AlertWord::flags`].
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AlertWord {
+        /// Bits 0..31: the owning thread id ([`ALERT_TID_MASK`]; 0: none).
+        pub tid: u32 = 0,
+        /// Bits 32..63: [`ALERTED`] and [`SLEEPING`], the 32-bit word the
+        /// owner's host futex waits on.
+        pub flags: u32 = 4,
+    }
+}
+
+// The flags half holds the flags' bits, the low half the thread id.
+const _: () = {
+    let high = 8 * core::mem::offset_of!(AlertWord, flags) as u32;
+    assert!(ALERTED >> high == 1 && SLEEPING >> high == 2 && ALERT_TID_MASK >> high == 0);
+};
+
 /// The alert word index of thread `tid` (thread ids are multiples of 4).
 pub const fn alert_index(tid: u32) -> usize {
     (tid as usize >> 2) % MAX_ALERTS
