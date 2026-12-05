@@ -104,6 +104,30 @@ fn formats_give_faudio_normalised_bytes() {
     assert_eq!(format::size_to_read(&head), 18);
 }
 
+/// Every byte FAudio is given for a plain and an extensible format, and
+/// every byte of an effect's nearest float format, against the bytes
+/// `pcm` and `ext` lay out by hand.
+#[test]
+fn format_bytes_are_mmregs_layout() {
+    let mut p = pcm(format::WAVE_FORMAT_PCM, 2, 44100, 16);
+    p[16..18].copy_from_slice(&0x1234u16.to_le_bytes());
+    let mut want = [0u8; 18];
+    want[..16].copy_from_slice(&p[..16]);
+    assert_eq!(format::source(&p[..18]).unwrap().bytes(), &want[..], "cbSize made 0");
+    let mut e = ext(format::WAVE_FORMAT_PCM, 6, 48000, 24, 24, 0x3F);
+    e[16..18].copy_from_slice(&30u16.to_le_bytes());
+    let want = ext(format::WAVE_FORMAT_PCM, 6, 48000, 24, 24, 0x3F);
+    assert_eq!(format::source(&e).unwrap().bytes(), &want[..], "cbSize made 22");
+
+    use crate::effect::{self, FormatAnswer, Kind};
+    let i16 = pcm(format::WAVE_FORMAT_PCM, 6, 44100, 16);
+    let want = pcm(format::WAVE_FORMAT_IEEE_FLOAT, 6, 44100, 32);
+    assert_eq!(
+        effect::format_answer(Kind::VolumeMeter, &i16[..18]),
+        FormatAnswer::Unsupported(want[..18].try_into().unwrap())
+    );
+}
+
 fn buf(bytes: u32, pb: u32, pl: u32, lb: u32, ll: u32, lc: u32) -> Buffer {
     Buffer {
         audio_bytes: bytes,

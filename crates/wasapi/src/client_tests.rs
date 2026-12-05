@@ -120,6 +120,16 @@ fn the_mix_format_is_float_at_48000_with_sdls_channels() {
     assert_eq!(&pcm.extensible()[24..40], &guid::SUBTYPE_PCM);
 }
 
+/// Every byte of the WAVEFORMATEXTENSIBLE GetMixFormat and the closest
+/// match give, against the bytes `wfx` lays out by hand (`nBlockAlign` at
+/// 12 included, which `parse` never reads back).
+#[test]
+fn the_extensible_bytes_are_mmregs_layout() {
+    assert_eq!(STEREO.extensible().to_vec(), ext(2, 48_000, 32, 32, 3, true));
+    let pcm = Wave { encoding: Encoding::Pcm, channels: 6, rate: 44_100, bits: 24, valid: 24, mask: None };
+    assert_eq!(pcm.extensible().to_vec(), ext(6, 44_100, 24, 24, 0x3F, false), "no mask: the speaker mask");
+}
+
 #[test]
 fn shared_mode_supports_the_mix_rate_and_channels_in_any_engine_representation() {
     // D517, from native run r4's `fs-shared-*` lines.
