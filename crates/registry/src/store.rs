@@ -224,8 +224,8 @@ impl Shared {
                 return Err(Error::Corrupt("registry/shared has another layout".into()));
             }
             let halves = [
-                u64::from_le_bytes(boot[..8].try_into().expect("8")),
-                u64::from_le_bytes(boot[8..].try_into().expect("8")),
+                u64::from_le_bytes(boot[..8].try_into().expect("8")), // byte-offset: the boot id as two words
+                u64::from_le_bytes(boot[8..].try_into().expect("8")), // byte-offset: the boot id as two words
             ];
             let boot_word = |i: usize| map.u64_at(offset_of!(SharedHead, boot) + i * size_of::<AtomicU64>());
             let stored = [boot_word(0).load(Ordering::Relaxed), boot_word(1).load(Ordering::Relaxed)];

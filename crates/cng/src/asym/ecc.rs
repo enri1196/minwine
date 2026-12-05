@@ -671,7 +671,7 @@ fn agree_on<C: Weierstrass>(d: &[u8], peer: &[u8], width: usize) -> Result<Vec<u
 pub fn agree(id: Id, d: &[u8], peer: &[u8]) -> Result<Vec<u8>, u32> {
     weierstrass!(id, C => agree_on::<C>(d, peer, prime_len(id)), {
         let s: [u8; 32] = d.try_into().map_err(|_| INVALID_PARAMETER)?;
-        let u: [u8; 32] = peer[..32].try_into().map_err(|_| INVALID_PARAMETER)?;
+        let u: [u8; 32] = peer[..32].try_into().map_err(|_| INVALID_PARAMETER)?; // byte-offset: X25519's key, X
         let secret = x25519_dalek::StaticSecret::from(s);
         Ok(secret.diffie_hellman(&x25519_dalek::PublicKey::from(u)).as_bytes().to_vec())
     })

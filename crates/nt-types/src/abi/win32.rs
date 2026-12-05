@@ -49,8 +49,8 @@ impl Guid {
     pub const fn from_bytes(b: [u8; 16]) -> Guid {
         Guid {
             data1: u32::from_le_bytes([b[0], b[1], b[2], b[3]]),
-            data2: u16::from_le_bytes([b[4], b[5]]),
-            data3: u16::from_le_bytes([b[6], b[7]]),
+            data2: u16::from_le_bytes([b[4], b[5]]), // byte-offset: the GUID codec, a const fn
+            data3: u16::from_le_bytes([b[6], b[7]]), // byte-offset: the GUID codec, a const fn
             data4: [b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]],
         }
     }

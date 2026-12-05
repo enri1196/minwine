@@ -228,8 +228,8 @@ pub extern "system" fn CoCreateGuid(out: u64) -> u32 {
         return hr::E_UNEXPECTED;
     };
     let mut bytes = [0u8; 16];
-    bytes[..8].copy_from_slice(&a.to_le_bytes());
-    bytes[8..].copy_from_slice(&b.to_le_bytes());
+    bytes[..8].copy_from_slice(&a.to_le_bytes()); // byte-offset: random words into a new GUID's bytes
+    bytes[8..].copy_from_slice(&b.to_le_bytes()); // byte-offset: random words into a new GUID's bytes
     bytes[7] = bytes[7] & 0x0F | 0x40; // Data3's version nibble
     bytes[8] = bytes[8] & 0x3F | 0x80; // the variant
     write_guid(out, &bytes);

@@ -98,8 +98,8 @@ impl Guid {
         data4.copy_from_slice(&b[8..]);
         Self {
             data1: u32::from_be_bytes([b[0], b[1], b[2], b[3]]),
-            data2: u16::from_be_bytes([b[4], b[5]]),
-            data3: u16::from_be_bytes([b[6], b[7]]),
+            data2: u16::from_be_bytes([b[4], b[5]]), // byte-offset: RFC 9562's UUID fields
+            data3: u16::from_be_bytes([b[6], b[7]]), // byte-offset: RFC 9562's UUID fields
             data4,
         }
     }
@@ -109,9 +109,9 @@ impl Guid {
     /// depend on nt-types (`check-platform-deps`).
     pub fn to_bytes(&self) -> [u8; 16] {
         let mut b = [0; 16];
-        b[0..4].copy_from_slice(&self.data1.to_le_bytes());
-        b[4..6].copy_from_slice(&self.data2.to_le_bytes());
-        b[6..8].copy_from_slice(&self.data3.to_le_bytes());
+        b[0..4].copy_from_slice(&self.data1.to_le_bytes()); // byte-offset: GUID's bytes; platform has no nt-types
+        b[4..6].copy_from_slice(&self.data2.to_le_bytes()); // byte-offset: GUID's bytes; platform has no nt-types
+        b[6..8].copy_from_slice(&self.data3.to_le_bytes()); // byte-offset: GUID's bytes; platform has no nt-types
         b[8..].copy_from_slice(&self.data4);
         b
     }
@@ -151,7 +151,7 @@ pub fn sha1(data: &[u8]) -> [u8; 20] {
     tail[rest.len()] = 0x80;
     let end = if rest.len() < 56 { 64 } else { 128 };
     let bits = (data.len() as u64).wrapping_mul(8);
-    tail[end - 8..end].copy_from_slice(&bits.to_be_bytes());
+    tail[end - 8..end].copy_from_slice(&bits.to_be_bytes()); // byte-offset: SHA-1's length in the last block
     for b in tail[..end].as_chunks::<64>().0 {
         sha1_block(&mut h, b);
     }

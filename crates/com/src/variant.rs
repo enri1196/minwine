@@ -128,19 +128,19 @@ impl Val {
             }
             Val::R4(f) => {
                 let mut b = [0u8; 8];
-                b[..4].copy_from_slice(&f.to_le_bytes());
+                b[..4].copy_from_slice(&f.to_le_bytes()); // byte-offset: a VARIANT arm in its union's low bytes
                 b
             }
             Val::R8(f) | Val::Date(f) => f.to_le_bytes(),
             Val::Cy(c) => c.to_le_bytes(),
             Val::Bool(v) => {
                 let mut b = [0u8; 8];
-                b[..2].copy_from_slice(&v.to_le_bytes());
+                b[..2].copy_from_slice(&v.to_le_bytes()); // byte-offset: a VARIANT arm in its union's low bytes
                 b
             }
             Val::Error(e) => {
                 let mut b = [0u8; 8];
-                b[..4].copy_from_slice(&e.to_le_bytes());
+                b[..4].copy_from_slice(&e.to_le_bytes()); // byte-offset: a VARIANT arm in its union's low bytes
                 b
             }
         }

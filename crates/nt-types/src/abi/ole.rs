@@ -105,14 +105,15 @@ impl SafeArrayPrefix {
     pub fn of_iid(iid: [u8; 16]) -> SafeArrayPrefix {
         let mut iid_head = [0u8; 12];
         iid_head.copy_from_slice(&iid[..12]);
-        SafeArrayPrefix { iid_head, vartype: u32::from_le_bytes([iid[12], iid[13], iid[14], iid[15]]) }
+        let vartype = u32::from_le_bytes([iid[12], iid[13], iid[14], iid[15]]); // byte-offset: the IID's last 4 bytes
+        SafeArrayPrefix { iid_head, vartype }
     }
 
     /// The IID the `FADF_HAVEIID` arm holds.
     pub fn iid(&self) -> [u8; 16] {
         let mut iid = [0u8; 16];
         iid[..12].copy_from_slice(&self.iid_head);
-        iid[12..].copy_from_slice(&self.vartype.to_le_bytes());
+        iid[12..].copy_from_slice(&self.vartype.to_le_bytes()); // byte-offset: the IID's last 4 bytes
         iid
     }
 }

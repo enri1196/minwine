@@ -321,14 +321,14 @@ fn j0(h: &[u8; 16], nonce: &[u8]) -> [u8; 16] {
     let mut g = Gh::new(h, None);
     g.padded(nonce);
     let mut l = [0u8; 16];
-    l[8..].copy_from_slice(&(nonce.len() as u64 * 8).to_be_bytes());
+    l[8..].copy_from_slice(&(nonce.len() as u64 * 8).to_be_bytes()); // byte-offset: GCM's IV length block
     g.block(&l);
     g.value()
 }
 
 fn inc32(b: &mut [u8; 16], by: u32) {
-    let c = u32::from_be_bytes([b[12], b[13], b[14], b[15]]).wrapping_add(by);
-    b[12..].copy_from_slice(&c.to_be_bytes());
+    let c = u32::from_be_bytes([b[12], b[13], b[14], b[15]]).wrapping_add(by); // byte-offset: GCM's inc32 counter
+    b[12..].copy_from_slice(&c.to_be_bytes()); // byte-offset: GCM's inc32 counter
 }
 
 /// One GCM call over `data` (the input moved into the output): `run`'s
@@ -378,8 +378,8 @@ pub fn gcm(
         return Ok([0; 16]);
     }
     let mut l = [0u8; 16];
-    l[..8].copy_from_slice(&(aad_len * 8).to_be_bytes());
-    l[8..].copy_from_slice(&(total * 8).to_be_bytes());
+    l[..8].copy_from_slice(&(aad_len * 8).to_be_bytes()); // byte-offset: GCM's length block (SP 800-38D)
+    l[8..].copy_from_slice(&(total * 8).to_be_bytes()); // byte-offset: GCM's length block (SP 800-38D)
     g.block(&l);
     let mut tag = g.value();
     let mut ek = j;
@@ -451,11 +451,11 @@ pub fn ccm(
     if !aad.is_empty() {
         let mut head = [0u8; 6];
         let hn = if aad.len() < 0xFF00 {
-            head[..2].copy_from_slice(&(aad.len() as u16).to_be_bytes());
+            head[..2].copy_from_slice(&(aad.len() as u16).to_be_bytes()); // byte-offset: CCM's AAD length encoding
             2
         } else {
             head[..2].copy_from_slice(&[0xFF, 0xFE]);
-            head[2..].copy_from_slice(&(aad.len() as u32).to_be_bytes());
+            head[2..].copy_from_slice(&(aad.len() as u32).to_be_bytes()); // byte-offset: CCM's AAD length encoding
             6
         };
         mac.stream(&head[..hn]);

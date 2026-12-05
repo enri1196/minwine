@@ -213,13 +213,13 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 fn ipid(id: u64, o: u64) -> [u8; 16] {
     let mut b = [0u8; 16];
-    b[..8].copy_from_slice(&id.to_le_bytes());
-    b[8..].copy_from_slice(&o.to_le_bytes());
+    b[..8].copy_from_slice(&id.to_le_bytes()); // byte-offset: minwine's IPID: the id, then the object
+    b[8..].copy_from_slice(&o.to_le_bytes()); // byte-offset: minwine's IPID: the id, then the object
     b
 }
 
 fn pend_of(ipid: &[u8; 16]) -> Option<usize> {
-    let id = u64::from_le_bytes(ipid[..8].try_into().ok()?);
+    let id = u64::from_le_bytes(ipid[..8].try_into().ok()?); // byte-offset: minwine's IPID: the id
     (0..MAX_PEND).find(|&i| PEND_STATE[i].load(Ordering::Acquire) != P_FREE && PEND_ID[i].load(Ordering::Acquire) == id)
 }
 

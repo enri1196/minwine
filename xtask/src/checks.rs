@@ -149,7 +149,7 @@ const SOURCE_RULES: [SourceRule; 4] = [
         marker: false,
         check: computed_address,
     },
-    SourceRule { name: "byte-offset", deny: false, deny_in: &[], tests: false, marker: true, check: byte_offset },
+    SourceRule { name: "byte-offset", deny: true, deny_in: &[], tests: false, marker: true, check: byte_offset },
 ];
 
 /// Whether `comment`, the text after a line's first `//`, is `rule`'s allow
@@ -390,8 +390,9 @@ fn computed(arg: &str) -> bool {
 /// which turns structs into bytes and back, and D688 rule 12's parsers of
 /// byte formats no SDK header declares as a struct. Each entry is one
 /// file. A file that also reads an SDK struct by offsets is not here until
-/// that read is typed.
-const BYTE_OFFSET_HOMES: [&str; 13] = [
+/// that read is typed. A codec line in a file that holds anything else
+/// takes a line marker instead (`// byte-offset: <reason>`, D721).
+const BYTE_OFFSET_HOMES: [&str; 16] = [
     // `Plain`: the one place a struct's fields meet their byte offsets.
     "crates/nt-types/src/abi/plain.rs",
     // `read_pod`/`write_pod`: guest memory as `Plain` values (D688 rule 9).
@@ -427,6 +428,14 @@ const BYTE_OFFSET_HOMES: [&str; 13] = [
     // RIFF/WAVE (D520): chunk tags and sizes. The `fmt ` chunk's
     // `WAVEFORMATEX` is read as one.
     "crates/winmm/src/sound.rs",
+    // AES-GMAC (SP 800-38D): GHASH's length block, nothing but the algorithm.
+    "crates/cng/src/gmac.rs",
+    // SP 800-185's `left_encode`/`right_encode` for KMAC; the rest is the
+    // hash objects over the `shake`/`cshake` crates, no struct.
+    "crates/cng/src/xof.rs",
+    // The fail-closed thunks' x86-64 machine code (`mov ecx, imm32`, `jmp
+    // rel32`); the stub's `RawCall` displacements come from `offset_of!`.
+    "crates/loader/src/thunks.rs",
 ];
 
 /// The calls that encode or decode a value in bytes. A slice at a literal
@@ -1033,8 +1042,9 @@ mod tests {
         let errs = source_findings(&f.0, &rule(&["guest-dlls/user32/src/b.rs"]), false);
         assert_eq!(errs.len(), 1, "{errs:?}");
         assert!(errs[0].starts_with("guest-dlls/user32/src/b.rs:3: `write_u64`"), "{errs:?}");
-        // byte-offset warns everywhere until its last layout goes (D716).
-        assert!(SOURCE_RULES.iter().all(|r| r.deny_in.is_empty() && r.deny == (r.name != "byte-offset")));
+        // Every rule denies everywhere; byte-offset since its last layout
+        // went (D716, D721), and only byte-offset takes line markers.
+        assert!(SOURCE_RULES.iter().all(|r| r.deny_in.is_empty() && r.deny && r.marker == (r.name == "byte-offset")));
     }
 
     #[test]

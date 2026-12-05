@@ -102,7 +102,10 @@ static REG_SINGLE: [AtomicU32; MAX_REG] = [const { AtomicU32::new(0) }; MAX_REG]
 static NEXT_COOKIE: AtomicU32 = AtomicU32::new(0);
 
 fn halves(g: &[u8; 16]) -> (u64, u64) {
-    (u64::from_le_bytes(g[..8].try_into().unwrap_or([0; 8])), u64::from_le_bytes(g[8..].try_into().unwrap_or([0; 8])))
+    (
+        u64::from_le_bytes(g[..8].try_into().unwrap_or([0; 8])), // byte-offset: a CLSID as two words, a key
+        u64::from_le_bytes(g[8..].try_into().unwrap_or([0; 8])), // byte-offset: a CLSID as two words, a key
+    )
 }
 
 /// `HRESULT CoRegisterClassObject(REFCLSID rclsid, LPUNKNOWN pUnk, DWORD dwClsContext,
