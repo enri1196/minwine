@@ -55,11 +55,6 @@ fn source_findings(root: &Path, rules: &[SourceRule], list_warnings: bool) -> Ve
                 warnings.push((rel, finding));
             }
         }
-        for rel in rule.warn_in {
-            if !warnings.iter().any(|(w, _)| w == rel) {
-                errs.push(format!("{rel}: no `{}` finding left; remove it from the rule's warn list", rule.name));
-            }
-        }
         if list_warnings {
             warnings.iter().for_each(|(_, w)| eprintln!("warning: {w}"));
         } else if !warnings.is_empty() {
@@ -87,10 +82,6 @@ struct SourceRule {
     /// Files where a finding is an error although the rule warns elsewhere
     /// (D688 rule 13: a rule becomes an error file by file).
     deny_in: &'static [&'static str],
-    /// Files where a finding only warns although the rule denies elsewhere:
-    /// the files a later unit still has to migrate. Each must still have a
-    /// finding, so the list only shrinks.
-    warn_in: &'static [&'static str],
     /// The finding on a line of code (comments stripped), if any.
     check: fn(rel: &str, code: &str) -> Option<String>,
 }
@@ -98,7 +89,7 @@ struct SourceRule {
 impl SourceRule {
     /// Whether a finding in `rel` is an error.
     fn denies(&self, rel: &str) -> bool {
-        (self.deny && !self.warn_in.contains(&rel)) || self.deny_in.contains(&rel)
+        self.deny || self.deny_in.contains(&rel)
     }
 
     /// Each finding, with the file it is in.
@@ -125,15 +116,9 @@ impl SourceRule {
 
 /// D682's source rules, in the order of the plan's steps, then D688's.
 const SOURCE_RULES: [SourceRule; 3] = [
-    SourceRule { name: "path-outside-crate", deny: true, deny_in: &[], warn_in: &[], check: path_outside_crate },
-    SourceRule { name: "raw-allocation", deny: true, deny_in: &[], warn_in: &[], check: raw_allocation },
-    SourceRule {
-        name: "computed-address",
-        deny: true,
-        deny_in: &[],
-        warn_in: &COMPUTED_ADDRESS_WARNED,
-        check: computed_address,
-    },
+    SourceRule { name: "path-outside-crate", deny: true, deny_in: &[], check: path_outside_crate },
+    SourceRule { name: "raw-allocation", deny: true, deny_in: &[], check: raw_allocation },
+    SourceRule { name: "computed-address", deny: true, deny_in: &[], check: computed_address },
 ];
 
 /// D682 item 5: a `#[path]` that leaves its own crate shares source by
@@ -214,16 +199,6 @@ fn raw_allocation(rel: &str, code: &str) -> Option<String> {
     }
     None
 }
-
-/// D688 rule 13: the files where a computed-address access still only warns.
-/// Everywhere else it is an error (step 7's last rule). A file leaves the
-/// list with the unit that removes its last finding; `check-lints` fails on
-/// an entry with none left.
-const COMPUTED_ADDRESS_WARNED: [&str; 1] = [
-    // The audio units (audit §F 1 and 4–9, part 2 §I 14, §J), which wait for
-    // the user's go-ahead to run their cases.
-    "crates/runtime/src/audio_tests.rs",
-];
 
 /// The accessors of D688 rule 13 (guest-common's `ptr.rs`, guest-mem's
 /// `GuestMemoryExt`, and the host's own memory traits): a name with one of
@@ -773,35 +748,13 @@ mod tests {
         put("guest-dlls/user32/src/b.rs", "// read_u32(p + 8)\nread_u32(p);\nwrite_u64(q + 16, 0);\n");
         put("crates/runtime/src/c.rs", "mem.read_u32(p + 8)?;\n");
         let rule = |deny_in: &'static [&'static str]| {
-            [SourceRule { name: "computed-address", deny: false, deny_in, warn_in: &[], check: computed_address }]
+            [SourceRule { name: "computed-address", deny: false, deny_in, check: computed_address }]
         };
         assert!(source_findings(&f.0, &rule(&[]), false).is_empty());
         let errs = source_findings(&f.0, &rule(&["guest-dlls/user32/src/b.rs"]), false);
         assert_eq!(errs.len(), 1, "{errs:?}");
         assert!(errs[0].starts_with("guest-dlls/user32/src/b.rs:3: `write_u64`"), "{errs:?}");
         assert!(SOURCE_RULES.iter().all(|r| r.deny && r.deny_in.is_empty()));
-        assert_eq!(SOURCE_RULES[2].warn_in, &COMPUTED_ADDRESS_WARNED);
-        assert!(SOURCE_RULES[..2].iter().all(|r| r.warn_in.is_empty()));
-    }
-
-    /// A denying rule only warns in the files of its warn list, and an entry
-    /// with no finding left is an error.
-    #[test]
-    fn denying_rule_warns_in_its_warn_list_only() {
-        let f = Fixture::new("warn-in");
-        let put = |rel: &str, text: &str| util::write(&f.0.join(rel), text).unwrap();
-        put("guest-dlls/winmm/src/a.rs", "read_u32(p + 8);\n");
-        put("guest-dlls/user32/src/b.rs", "write_u64(q + 16, 0);\n");
-        put("guest-dlls/user32/src/c.rs", "read_u32(p);\n");
-        let rule = |warn_in: &'static [&'static str]| {
-            [SourceRule { name: "computed-address", deny: true, deny_in: &[], warn_in, check: computed_address }]
-        };
-        let errs = source_findings(&f.0, &rule(&["guest-dlls/winmm/src/a.rs"]), false);
-        assert_eq!(errs.len(), 1, "{errs:?}");
-        assert!(errs[0].starts_with("guest-dlls/user32/src/b.rs:1: `write_u64`"), "{errs:?}");
-        let errs = source_findings(&f.0, &rule(&["guest-dlls/winmm/src/a.rs", "guest-dlls/user32/src/c.rs"]), false);
-        assert_eq!(errs.len(), 2, "{errs:?}");
-        assert!(errs[1].contains("guest-dlls/user32/src/c.rs: no `computed-address` finding left"), "{errs:?}");
     }
 
     #[test]

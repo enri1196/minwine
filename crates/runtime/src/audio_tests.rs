@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::os::fd::OwnedFd;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
-use guest_mem::{GuestMemoryExt, VecMemory, to_bytes};
+use guest_mem::{GuestMemoryExt, VecMemory, field, to_bytes};
 use nt_layer::pending::{AsyncJob, CancelTicket};
 use platform::audio::{AudioDevice, AudioEvent, Command as A, SampleFormat};
 use platform::service::{Backend, Owner};
@@ -17,6 +17,8 @@ use super::*;
 const BASE: u64 = 0x10_000;
 const BAD: u64 = 0x10;
 const OUT: u64 = BASE + 0x1000;
+/// STATUS's record, when STATUS writes it at [`OUT`].
+const STATUS_AT: GuestPtr<StatusRecord> = GuestPtr::new(OUT);
 const DATA: u64 = BASE + 0x8000;
 const GUID_AT: u64 = BASE + 0x100;
 const EVENT: u64 = 0x44;
@@ -522,7 +524,7 @@ fn a_playback_stream_through_the_bridge() {
     assert_eq!(call(&[sel::STOP_STREAM, id]), 0);
     assert_eq!(call(&[sel::RESET, id]), 0);
     assert_eq!(call(&[sel::STATUS, id, OUT]), 0);
-    assert_eq!(h.mem.read_u64(OUT + 8).unwrap(), 1, "a new epoch");
+    assert_eq!(h.mem.read_pod(field!(STATUS_AT, StatusRecord.epoch)).unwrap(), 1, "a new epoch");
     // GAIN: the scalar and one factor per channel.
     h.mem.write(DATA, &[0.5f32.to_le_bytes(), 1.0f32.to_le_bytes()].concat()).unwrap();
     assert_eq!(call(&[sel::GAIN, id, u64::from(0.25f32.to_bits()), DATA, 2]), 0);
@@ -840,9 +842,10 @@ fn endpoints_notifications_and_device_loss_through_the_waker() {
 
     // ENDPOINTS: the header, then the records in arrival order.
     assert_eq!(call(&[sel::ENDPOINTS, OUT, 0, 100]), 3 << 32);
-    let generation = h.mem.read_u64(OUT).unwrap();
+    let header = h.mem.read_pod(GuestPtr::<EndpointsHeader>::new(OUT)).unwrap();
+    let generation = header.generation;
     assert!(generation > 0);
-    assert_eq!((h.mem.read_u32(OUT + 8).unwrap(), h.mem.read_u32(OUT + 12).unwrap()), (3, 3));
+    assert_eq!((header.total, header.written), (3, 3));
     let rec = |i: u64| h.mem.read_vec(OUT + 16 + i * sel::ENDPOINT_SIZE as u64, sel::ENDPOINT_SIZE).unwrap();
     let u32_of = |b: &[u8], o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
     let sink = rec(0);
@@ -863,7 +866,8 @@ fn endpoints_notifications_and_device_loss_through_the_waker() {
     h.mem.write(OUT, &[0xcc; 1200]).unwrap();
     assert_eq!(call(&[sel::ENDPOINTS, OUT, 1, 1]), 1 << 32);
     assert_eq!(h.mem.read_vec(OUT + 16, 16).unwrap(), long[..16]);
-    assert_eq!(h.mem.read_u32(OUT + 16 + sel::ENDPOINT_SIZE as u64).unwrap(), 0xcccc_cccc);
+    let second = GuestPtr::<EndpointsHeader>::new(OUT).add(1).cast::<EndpointRecord>().add(1);
+    assert_eq!(h.mem.read_pod(field!(second, EndpointRecord.guid).cast::<u32>()).unwrap(), 0xcccc_cccc);
     assert_eq!(call(&[sel::ENDPOINTS, OUT, 5, 10]), 0, "past the end");
 
     // FORMAT: fixed and default endpoints, direction checked.
@@ -897,7 +901,7 @@ fn endpoints_notifications_and_device_loss_through_the_waker() {
     until("the waker's signals", || h.hits() >= before + 2);
     assert_eq!(call(&[sel::WRITE, id, DATA, 1, 0]), st(NtStatus::DEVICE_REMOVED));
     assert_eq!(call(&[sel::STATUS, id, OUT]), 0);
-    assert_eq!(h.mem.read_u32(OUT + 4).unwrap(), 2, "invalidated");
+    assert_eq!(h.mem.read_pod(field!(STATUS_AT, StatusRecord.state)).unwrap(), 2, "invalidated");
     // NOTIFICATIONS: a buffer that fails loses nothing; then one by one.
     assert_eq!(call(&[sel::NOTIFICATIONS, BAD, 64]), st(NtStatus::ACCESS_VIOLATION));
     assert_eq!(call(&[sel::NOTIFICATIONS, OUT, 1]), 1 << 32);
@@ -964,7 +968,7 @@ fn an_event_set_after_open_is_signalled_by_the_waker_and_after_invalidation() {
     until("the waker's signal", || h.hits2() >= 1);
     assert_eq!(h.hits(), 0);
     assert_eq!(call(&[sel::STATUS, id, OUT]), 0);
-    assert_eq!(h.mem.read_u32(OUT + 4).unwrap(), 2, "invalidated");
+    assert_eq!(h.mem.read_pod(field!(STATUS_AT, StatusRecord.state)).unwrap(), 2, "invalidated");
     // Invalidated: EVENT is still accepted, and a wake signals the event
     // it set, so the client sees AUDCLNT_E_DEVICE_INVALIDATED.
     assert_eq!(call(&[sel::EVENT, id, EVENT]), 0);
