@@ -256,29 +256,6 @@ pub fn rdtsc_ordered() -> u64 {
     (hi as u64) << 32 | lo as u64
 }
 
-/// `n` UTF-16 units at `addr` as a slice, for scratch buffers the caller
-/// allocated (a heap block): `addr` must be 2-byte aligned and nothing else
-/// may touch the units while the slice lives.
-pub fn u16_slice_mut<'a>(addr: u64, n: usize) -> &'a mut [u16] {
-    if n == 0 {
-        return &mut [];
-    }
-    debug_assert!(addr.is_multiple_of(2));
-    // SAFETY: guest-pointer contract above, plus the documented alignment
-    // and exclusivity requirements of this function.
-    unsafe { core::slice::from_raw_parts_mut(addr as *mut u16, n) }
-}
-
-/// `n` bytes at `addr` as a mutable slice, for scratch buffers the caller
-/// owns exclusively while the slice lives.
-pub fn bytes_mut<'a>(addr: u64, n: usize) -> &'a mut [u8] {
-    if n == 0 {
-        return &mut [];
-    }
-    // SAFETY: guest-pointer contract above; the caller owns the bytes.
-    unsafe { core::slice::from_raw_parts_mut(addr as *mut u8, n) }
-}
-
 // ------------------------------------------------------------ typed pointers (D682 item 5)
 
 /// A type any bit pattern of its size is a value of: what [`GuestPtr`]
