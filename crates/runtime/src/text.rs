@@ -7,7 +7,8 @@ use crate::{Runtime, dispatch::lock, vm::Host};
 use gdi::blit::Coverage;
 use gdi::objects::text::state;
 use gdi::rect::Rect;
-use guest_mem::GuestMemoryExt;
+use guest_mem::{GuestMemoryExt, GuestPtr};
+use nt_types::abi::LogFontW;
 use nt_types::window::gdi_text as sel;
 use text::{LogFont, Mask};
 
@@ -40,10 +41,10 @@ pub(crate) struct Drawn {
 }
 
 impl<H: Host> Runtime<H> {
-    /// LOGFONTW bytes realized on the system's fonts; with no font
-    /// installed, the restriction `no-fonts` and ERROR_NOT_SUPPORTED.
-    pub(crate) fn realize(&self, lf: &[u8; 92]) -> std::result::Result<text::Font, u32> {
-        let f = lock(&self.fonts).realize(&LogFont::from_w(lf));
+    /// A LOGFONTW realized on the system's fonts; with no font installed,
+    /// the restriction `no-fonts` and ERROR_NOT_SUPPORTED.
+    pub(crate) fn realize(&self, lf: &LogFontW) -> std::result::Result<text::Font, u32> {
+        let f = lock(&self.fonts).realize(&LogFont::from(lf));
         f.ok_or_else(|| {
             self.restriction("no-fonts", "absent", "no font is installed: text is measured as empty and not drawn");
             NOT_SUPPORTED
@@ -180,8 +181,8 @@ impl<H: Host> Runtime<H> {
         let hdc = a[1];
         match a[0] {
             sel::CREATE_FONT => {
-                let b = self.mem.read_vec(a[1], 92).map_err(|_| BAD_POINTER)?;
-                lock(&self.gdi).create_font(b.as_slice().try_into().expect("92"))
+                let lf = self.mem.read_pod(GuestPtr::<LogFontW>::new(a[1])).map_err(|_| BAD_POINTER)?;
+                lock(&self.gdi).create_font(&lf)
             }
             sel::STATE => {
                 let set = (a[3] != 0).then_some(a[4] as u32);

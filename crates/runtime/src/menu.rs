@@ -185,7 +185,7 @@ impl<H: Host> Runtime<H> {
             let w = ui.windows.get(hwnd).map_err(|_| INVALID_WINDOW)?;
             crate::geometry::window_dpi(&ui.display, w)
         };
-        self.realize(&display::metrics::nonclient(dpi).font.logfont_w())
+        self.realize(&display::metrics::nonclient(dpi).font.log_font_w())
     }
 
     /// The menu bar's item spans, measured in the menu font (nothing
@@ -261,7 +261,7 @@ impl<H: Host> Runtime<H> {
     /// 96 DPI (r3's menu window: 72 = 3 rows of 22 and its 3-pixel frame),
     /// or the font's height and 6 when taller; separators of 9.
     fn popup_layout(&self, menu: u64, dpi: u32) -> std::result::Result<(text::Font, PopupLayout), u32> {
-        let font = self.realize(&display::metrics::nonclient(dpi).font.logfont_w())?;
+        let font = self.realize(&display::metrics::nonclient(dpi).font.log_font_w())?;
         let s = |v: i32| v * dpi as i32 / 96;
         let item = s(22).max(font.metrics.height + s(6));
         let mut measure = |t: &[u16]| lock(&self.fonts).layout(&font, t).width;

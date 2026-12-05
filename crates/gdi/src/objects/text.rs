@@ -26,8 +26,7 @@ const OPAQUE: u32 = 2;
 impl Gdi {
     /// CreateFontIndirectW: the LOGFONTW as given; GetObjectA's copy has
     /// the face as ASCII (other characters as `?`).
-    pub fn create_font(&mut self, lf: &[u8; 92]) -> Result<Handle, Failed> {
-        let lw = LogFontW::read_from(lf).expect("92 bytes");
+    pub fn create_font(&mut self, lw: &LogFontW) -> Result<Handle, Failed> {
         let mut la = LogFontA {
             height: lw.height,
             width: lw.width,
@@ -55,16 +54,17 @@ impl Gdi {
         self.add(Object::Font { w: Box::new(w), a: Box::new(a) })
     }
 
-    /// The LOGFONTW of a font object.
-    pub fn logfont(&self, h: Handle) -> Option<[u8; 92]> {
+    /// The LOGFONTW of a font object: the start of GetObjectW's answer
+    /// (the stock fonts' answers go on past it with r2's bytes).
+    pub fn logfont(&self, h: Handle) -> Option<LogFontW> {
         match self.obj(h) {
-            Some(Object::Font { w, .. }) => Some(w[..92].try_into().expect("92")),
+            Some(Object::Font { w, .. }) => Some(LogFontW::read_from(w.as_slice()).expect("128 bytes")),
             _ => None,
         }
     }
 
     /// The LOGFONTW of the font selected in `hdc`.
-    pub fn dc_logfont(&self, hdc: Handle) -> Result<[u8; 92], Failed> {
+    pub fn dc_logfont(&self, hdc: Handle) -> Result<LogFontW, Failed> {
         let dc = self.dc(hdc).ok_or(err::INVALID_HANDLE)?;
         self.logfont(dc.font).or_else(|| self.logfont(self.stock[13])).ok_or(err::INVALID_HANDLE)
     }

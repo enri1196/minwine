@@ -223,12 +223,13 @@ fn text_state_and_coverage() {
     let mut lf = [0u8; 92];
     lf[..4].copy_from_slice(&(-12i32).to_le_bytes());
     lf[28] = b'A';
-    let f = g.create_font(&lf).unwrap();
-    assert_eq!(g.logfont(f), Some(lf));
+    let typed = nt_types::abi::LogFontW::read_from(&lf).unwrap();
+    let f = g.create_font(&typed).unwrap();
+    assert_eq!(g.logfont(f), Some(typed));
     assert_eq!(g.object_bytes(f, 60, true, true).unwrap().1[28], b'A');
     assert_eq!(g.dc_logfont(dc), g.logfont(g.stock(13)).ok_or(0));
     g.select(dc, f).unwrap();
-    assert_eq!(g.dc_logfont(dc), Ok(lf));
+    assert_eq!(g.dc_logfont(dc), Ok(typed));
 }
 
 /// Text drawn on a DIB section (guest bits).
@@ -533,7 +534,7 @@ fn object_answers_keep_their_sdk_bytes() {
     for (i, c) in [b'A' as u16, 0xE9, b'z' as u16].into_iter().enumerate() {
         lf[28 + 2 * i..30 + 2 * i].copy_from_slice(&c.to_le_bytes());
     }
-    let f = g.create_font(&lf).unwrap();
+    let f = g.create_font(&nt_types::abi::LogFontW::read_from(&lf).unwrap()).unwrap();
     let (n, w) = g.object_bytes(f, 200, true, false).unwrap();
     assert_eq!((n, &w[..92], &w[92..]), (128, &lf[..], &[0u8; 36][..]));
     let (n, a) = g.object_bytes(f, 200, true, true).unwrap();
