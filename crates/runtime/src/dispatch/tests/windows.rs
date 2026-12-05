@@ -279,6 +279,115 @@ fn layered_windows_wait_for_their_attributes_and_reach_the_compositor() {
     join.join().unwrap();
 }
 
+/// The display structures the host writes and reads keep their SDK bytes
+/// and ranges (D688 rule 13: written before they became structs, at the
+/// literal offsets of `wingdi.h` and `winuser.h`): DISPLAY_DEVICEW/A
+/// (up to `cb`), DEVMODEA (124 bytes) and DEVMODEW (188, or 220 for the Ex
+/// call), ICONMETRICSW/A, MONITORINFO(EX)A, and ChangeDisplaySettingsA's
+/// DEVMODEA. The stand-in monitor is 1920 x 1080 at 96 DPI.
+#[test]
+fn display_structures_keep_their_sdk_bytes() {
+    let t = T::new("window-display-bytes");
+    let out = t.page + 0x3000;
+    let fill = |n: usize| t.mem.write(out, &vec![0xAA; n]).unwrap();
+    let bytes = |n: usize| t.mem.read_vec(out, n).unwrap();
+    let u16_at = |b: &[u8], i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
+    let u32_at = |b: &[u8], i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap());
+    let wide = |b: &[u8], i: usize, n: usize| -> String {
+        let u: Vec<u16> = (0..n).map(|k| u16_at(b, i + 2 * k)).take_while(|&c| c != 0).collect();
+        String::from_utf16(&u).unwrap()
+    };
+    let narrow = |b: &[u8], i: usize, n: usize| -> String {
+        String::from_utf8(b[i..i + n].iter().copied().take_while(|&c| c != 0).collect()).unwrap()
+    };
+    // EnumDisplayDevicesW/A, adapter 0: cb, DeviceName 4, DeviceString,
+    // StateFlags, the empty id and key; nothing past cb.
+    for (ansi, cb, string_at, flags_at) in [(0u64, 840usize, 68, 324), (1, 424, 36, 164)] {
+        fill(900);
+        t.mem.write_u32(out, cb as u32).unwrap();
+        assert_eq!(win(&t, op::DISPLAY_DEVICE, &[0, 0, out, 0, ansi]), (1, 0));
+        let b = bytes(900);
+        assert_eq!(u32_at(&b, 0), cb as u32);
+        let (name, string) = if ansi == 0 {
+            (wide(&b, 4, 32), wide(&b, string_at, 128))
+        } else {
+            (narrow(&b, 4, 32), narrow(&b, string_at, 128))
+        };
+        assert!(name.starts_with(r"\\.\DISPLAY"), "{name}");
+        assert_eq!(string, "minwine Wayland display");
+        assert_eq!(u32_at(&b, flags_at), 5, "attached and primary");
+        assert!(b[flags_at + 4..cb].iter().all(|&x| x == 0), "the id and key are empty");
+        assert!(b[cb..].iter().all(|&x| x == 0xAA), "nothing past cb");
+        // A small cb: only that much (run r3, device-small-cb).
+        fill(900);
+        t.mem.write_u32(out, 10).unwrap();
+        assert_eq!(win(&t, op::DISPLAY_DEVICE, &[0, 0, out, 0, ansi]), (1, 0));
+        let b = bytes(900);
+        assert_eq!(u32_at(&b, 0), 10);
+        assert!(b[10..].iter().all(|&x| x == 0xAA), "nothing past a small cb");
+    }
+    // EnumDisplaySettings(Ex)W/A, the current mode: dmSize, dmFields, the
+    // bits, width, height and frequency; nothing past dmSize.
+    const ENUM_CURRENT: u64 = 0xFFFF_FFFF;
+    for (ansi, ex, size, name_units, off) in
+        [(1u64, 0u64, 124usize, 32usize, 32usize), (0, 0, 188, 32, 64), (0, 1, 220, 32, 64)]
+    {
+        fill(256);
+        assert_eq!(win(&t, op::DISPLAY_SETTINGS, &[0, ENUM_CURRENT, out, 0, ex, ansi]), (1, 0));
+        let b = bytes(256);
+        let name = if ansi == 0 { wide(&b, 0, name_units) } else { narrow(&b, 0, name_units) };
+        assert_eq!(name, "CDD");
+        assert_eq!(u16_at(&b, off), 0x0401, "dmSpecVersion");
+        assert_eq!(u16_at(&b, off + 4) as usize, size, "dmSize");
+        assert_eq!(u32_at(&b, off + 8), 0x207C_00A0, "dmFields");
+        let at = 2 * off + 40;
+        assert_eq!(u32_at(&b, at + 4), 1920, "dmPelsWidth");
+        assert_eq!(u32_at(&b, at + 8), 1080, "dmPelsHeight");
+        assert_eq!(u32_at(&b, at + 12), 0, "dmDisplayFlags");
+        assert!(b[size..].iter().all(|&x| x == 0xAA), "nothing past dmSize");
+        // ChangeDisplaySettings(CDS_TEST) with what was read: the mode
+        // exists; a dmSize one short of dmDisplayFrequency's end is a bad
+        // mode.
+        let dm = out;
+        assert_eq!(win(&t, op::CHANGE_DISPLAY, &[0, dm, 0, 2, 0, ansi]), (0, 0));
+        t.mem.write(dm + off as u64 + 4, &((at + 19) as u16).to_le_bytes()).unwrap();
+        assert_eq!(win(&t, op::CHANGE_DISPLAY, &[0, dm, 0, 2, 0, ansi]), ((-2i64) as u64, 0));
+    }
+    // SPI_GETICONMETRICS W/A: cbSize, the spacings, iTitleWrap 1, then the
+    // LOGFONT at 16 (its face at 44).
+    for (ansi, cb) in [(0u64, 108usize), (1, 76)] {
+        fill(128);
+        t.mem.write_u32(out, cb as u32).unwrap();
+        assert_eq!(win(&t, op::SPI, &[0x2D, 0, out, 0, 0, 0, ansi]), (1, 0));
+        let b = bytes(128);
+        assert_eq!(u32_at(&b, 0), cb as u32);
+        assert_eq!(u32_at(&b, 4), u32_at(&b, 8), "the two spacings");
+        assert_ne!(u32_at(&b, 4), 0);
+        assert_eq!(u32_at(&b, 12), 1, "iTitleWrap");
+        assert_eq!(u32_at(&b, 16 + 16), 400, "lfWeight");
+        let face = if ansi == 0 { wide(&b, 44, 32) } else { narrow(&b, 44, 32) };
+        assert!(!face.is_empty());
+        assert!(b[cb..].iter().all(|&x| x == 0xAA), "nothing past cbSize");
+    }
+    // GetMonitorInfoA, MONITORINFO and MONITORINFOEXA: cbSize, the
+    // rectangles at 4 and 20, MONITORINFOF_PRIMARY at 36, the device at
+    // 40; nothing past cbSize.
+    assert_eq!(win(&t, op::MONITORS, &[out, 4, 0]), (1, 0));
+    let h = t.mem.read_u64(out).unwrap();
+    for cb in [40usize, 72] {
+        fill(128);
+        assert_eq!(win(&t, op::MONITOR_INFO, &[h, out, 1, cb as u64]), (1, 0));
+        let b = bytes(128);
+        assert_eq!(u32_at(&b, 0), cb as u32);
+        assert_eq!((u32_at(&b, 12), u32_at(&b, 16)), (1920, 1080), "rcMonitor's right and bottom");
+        assert_eq!(u32_at(&b, 36), 1, "primary");
+        if cb == 72 {
+            assert!(narrow(&b, 40, 32).starts_with(r"\\.\DISPLAY"));
+        }
+        assert!(b[cb..].iter().all(|&x| x == 0xAA), "nothing past cbSize");
+    }
+}
+
 #[test]
 fn output_faults_precede_side_effects_and_quit_is_not_a_dispatch() {
     let t = T::new("window-bad-pointers");
