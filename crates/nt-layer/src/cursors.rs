@@ -920,4 +920,80 @@ mod tests {
         // ShowCursor counts from 0 (run r3 cur-show-*).
         assert_eq!([c.show(false), c.show(false), c.show(true), c.show(true), c.show(true)], [-1, -2, -1, 0, 1]);
     }
+
+    /// The headers' fields each reader uses, by hand (`wingdi.h`): a
+    /// BITMAPINFOHEADER's `biClrUsed` at 32 sizes the palette, a nonzero
+    /// `biCompression` at 16 is refused, and a BITMAPCOREHEADER (12 bytes,
+    /// `bcWidth` 4, `bcHeight` 6, `bcBitCount` 10) has RGBTRIPLE entries.
+    #[test]
+    fn dib_headers_by_hand() {
+        let info = |w: i32, h: i32, bpp: u16, used: u32| {
+            let mut b = vec![0u8; 40];
+            b[0] = 40;
+            b[4..8].copy_from_slice(&w.to_le_bytes());
+            b[8..12].copy_from_slice(&h.to_le_bytes());
+            b[12] = 1;
+            b[14..16].copy_from_slice(&bpp.to_le_bytes());
+            b[32..36].copy_from_slice(&used.to_le_bytes());
+            b
+        };
+        // A 2 x 2 4-bpp icon with a two-entry palette (blue, red): the
+        // image rows start right after the two entries.
+        let mut res = info(2, 4, 4, 2);
+        res.extend_from_slice(&[0xFF, 0, 0, 0, 0, 0, 0xFF, 0]);
+        // Rows bottom-up: the last row 1 0, the first 0 1; the mask clear
+        // but for the first row's second pixel.
+        res.extend_from_slice(&[0x10, 0, 0, 0, 0x01, 0, 0, 0]);
+        res.extend_from_slice(&[0, 0, 0, 0, 0x40, 0, 0, 0]);
+        let img = from_resource(&res, true).unwrap();
+        let px = |x: usize, y: usize| {
+            let i = 4 * (2 * y + x);
+            u32::from_le_bytes(img.color.as_ref().unwrap()[i..i + 4].try_into().unwrap())
+        };
+        assert_eq!((img.width, img.height, img.alpha), (2, 2, false));
+        assert_eq!([px(0, 0), px(1, 0), px(0, 1), px(1, 1)], [0xFF, 0, 0xFF_0000, 0xFF]);
+        assert!(from_resource(&res[..res.len() - 1], true).is_none(), "the mask's last byte");
+        let mut used0 = res.clone();
+        used0[32] = 0;
+        assert!(from_resource(&used0, true).is_none(), "16 entries do not fit");
+        let mut packed = res.clone();
+        packed[16] = 2;
+        assert!(from_resource(&packed, true).is_none(), "BI_RLE4");
+
+        // The same pixels as an 8-bpp DIB with its two entries: bottom-up.
+        let mut dib = info(2, 2, 8, 2);
+        dib.extend_from_slice(&[0xFF, 0, 0, 0, 0, 0, 0xFF, 0]);
+        dib.extend_from_slice(&[1, 0, 0, 0, 0, 1, 0, 0]);
+        let (w, h, px) = decode_dib(&dib).unwrap();
+        assert_eq!((w, h), (2, 2));
+        assert_eq!(px, [0xFF, 0, 0, 0, 0, 0, 0xFF, 0, 0, 0, 0xFF, 0, 0xFF, 0, 0, 0]);
+        let mut used0 = dib.clone();
+        used0[32] = 0;
+        assert!(decode_dib(&used0).is_none(), "256 entries do not fit");
+        let mut packed = dib.clone();
+        packed[16] = 1;
+        assert!(decode_dib(&packed).is_none(), "BI_RLE8");
+        // Top-down when the height is negative.
+        let mut down = dib.clone();
+        down[8..12].copy_from_slice(&(-2i32).to_le_bytes());
+        assert_eq!(decode_dib(&down).unwrap().2[..4], [0, 0, 0xFF, 0]);
+
+        // A BITMAPCOREHEADER: 3 x 2, 1 bpp, RGBTRIPLE entries (black,
+        // green), rows bottom-up.
+        let mut core = vec![12, 0, 0, 0, 3, 0, 2, 0, 1, 0, 1, 0];
+        core.extend_from_slice(&[0, 0, 0, 0, 0xFF, 0]);
+        core.extend_from_slice(&[0xA0, 0, 0, 0, 0x40, 0, 0, 0]);
+        let (w, h, px) = decode_dib(&core).unwrap();
+        assert_eq!((w, h), (3, 2));
+        let green = [0u8, 0xFF, 0, 0];
+        assert_eq!(px[..12], [[0; 4], green, [0; 4]].concat()[..]);
+        assert_eq!(px[12..], [green, [0; 4], green].concat()[..]);
+        assert!(decode_dib(&core[..core.len() - 1]).is_none());
+        let mut c24 = vec![12, 0, 0, 0, 1, 0, 1, 0, 1, 0, 24, 0];
+        c24.extend_from_slice(&[1, 2, 3, 0]);
+        assert_eq!(decode_dib(&c24).unwrap(), (1, 1, vec![1, 2, 3, 0]));
+        assert!(decode_dib(&[12, 0, 0, 0, 1, 0, 1, 0, 1, 0, 24]).is_none(), "a short header");
+        assert!(decode_dib(&info(1, 1, 24, 0)[..39]).is_none(), "a short header");
+        assert!(decode_dib(&[20, 0, 0, 0, 1, 0, 1, 0, 1, 0, 24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]).is_none());
+    }
 }
