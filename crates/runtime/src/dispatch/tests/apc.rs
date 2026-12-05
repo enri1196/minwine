@@ -5,6 +5,7 @@
 //! lets the rest run while the exception unwinds (D251); and the thread
 //! alert of `NtAlertThread` and `NtTestAlert` (D246).
 use super::*;
+use nt_types::abi::IoStatusBlock;
 use std::sync::Weak;
 
 const EVENT_ALL: u64 = 0x1F_0003;
@@ -232,10 +233,10 @@ impl A {
     fn unicode(&self, s: &str) -> u64 {
         let units: Vec<u8> = s.encode_utf16().flat_map(u16::to_le_bytes).collect();
         let at = self.page + 0x200;
-        self.rt.mem.write(at, &(units.len() as u16).to_le_bytes()).unwrap();
-        self.rt.mem.write(at + 2, &(units.len() as u16).to_le_bytes()).unwrap();
-        self.rt.mem.write_u64(at + 8, at + 16).unwrap();
-        self.rt.mem.write(at + 16, &units).unwrap();
+        let (n, text) = (units.len() as u16, at + 16);
+        let us = UnicodeString { length: n, maximum_length: n, buffer: BuffPtr::new(text) };
+        self.rt.mem.write_pod(GuestPtr::new(at), &us).unwrap();
+        self.rt.mem.write(text, &units).unwrap();
         at
     }
 
@@ -874,7 +875,8 @@ fn a_write_apc_routine_is_checked_pinned_and_run_by_its_thread() {
     assert!(!lock(&a.rt.modules).get("fixdll.dll").unwrap().pinned);
     assert_eq!(a.status(write(a.routine, 7)), NtStatus::SUCCESS);
     assert!(lock(&a.rt.modules).get("fixdll.dll").unwrap().pinned, "pinned for the queued routine");
-    assert_eq!(a.rt.mem.read_u64(iosb + 8).unwrap(), 1, "the IOSB before the APC can run");
+    let information = field!(GuestPtr::<IoStatusBlock>::new(iosb), IoStatusBlock.information);
+    assert_eq!(a.rt.mem.read_pod(information).unwrap(), 1, "the IOSB before the APC can run");
     assert!(a.contexts().is_empty(), "the synchronous call does not run it");
     assert_eq!(a.status(RawCall::new(Sysno::NtDelayExecution, &[1, a.time(0)])), NtStatus::USER_APC);
     let log = a.apcs.log.lock().unwrap().clone();

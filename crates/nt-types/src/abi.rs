@@ -25,9 +25,7 @@
 
 use core::fmt;
 use core::marker::PhantomData;
-use core::mem::{offset_of, size_of};
-
-use crate::layout::{ansi_string, io_status_block, object_attributes, unicode_string};
+use core::mem::size_of;
 
 mod actctx;
 mod commctrl;
@@ -336,34 +334,21 @@ crate::plain_impl!(ObjectAttributes {
 });
 crate::plain_impl!(IoStatusBlock { status, information });
 
-// The layouts, against the offsets the rest of minwine uses.
-const _: () = {
-    assert!(size_of::<BuffPtr<u16>>() == 8);
-
-    assert!(size_of::<UnicodeString>() == unicode_string::SIZE);
-    assert!(offset_of!(UnicodeString, length) == unicode_string::LENGTH);
-    assert!(offset_of!(UnicodeString, maximum_length) == unicode_string::MAXIMUM_LENGTH);
-    assert!(offset_of!(UnicodeString, buffer) == unicode_string::BUFFER);
-
-    assert!(size_of::<AnsiString>() == ansi_string::SIZE);
-    assert!(offset_of!(AnsiString, length) == ansi_string::LENGTH);
-    assert!(offset_of!(AnsiString, maximum_length) == ansi_string::MAXIMUM_LENGTH);
-    assert!(offset_of!(AnsiString, buffer) == ansi_string::BUFFER);
-
-    assert!(size_of::<ObjectAttributes>() == object_attributes::SIZE);
-    assert!(offset_of!(ObjectAttributes, length) == object_attributes::LENGTH);
-    assert!(offset_of!(ObjectAttributes, root_directory) == object_attributes::ROOT_DIRECTORY);
-    assert!(offset_of!(ObjectAttributes, object_name) == object_attributes::OBJECT_NAME);
-    assert!(offset_of!(ObjectAttributes, attributes) == object_attributes::ATTRIBUTES);
-    assert!(offset_of!(ObjectAttributes, security_descriptor) == object_attributes::SECURITY_DESCRIPTOR);
-    assert!(
-        offset_of!(ObjectAttributes, security_quality_of_service) == object_attributes::SECURITY_QUALITY_OF_SERVICE
-    );
-
-    assert!(size_of::<IoStatusBlock>() == io_status_block::SIZE);
-    assert!(offset_of!(IoStatusBlock, status) == io_status_block::STATUS);
-    assert!(offset_of!(IoStatusBlock, information) == io_status_block::INFORMATION);
-};
+// The layouts, as literals from phnt (`ntdef.h`, `ntioapi.h`; x64), the
+// values `layout::unicode_string`, `ansi_string`, `object_attributes` and
+// `io_status_block` held until §I unit 2 retired them (D688 rule 6).
+const _: () = assert!(size_of::<BuffPtr<u16>>() == 8);
+crate::assert_layout!(UnicodeString, size = 16, { length: 0, maximum_length: 2, buffer: 8 });
+crate::assert_layout!(AnsiString, size = 16, { length: 0, maximum_length: 2, buffer: 8 });
+crate::assert_layout!(ObjectAttributes, size = 48, {
+    length: 0,
+    root_directory: 8,
+    object_name: 16,
+    attributes: 24,
+    security_descriptor: 32,
+    security_quality_of_service: 40,
+});
+crate::assert_layout!(IoStatusBlock, size = 16, no_padding, { status: 0, information: 8 });
 
 #[cfg(test)]
 mod tests {

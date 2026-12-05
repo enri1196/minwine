@@ -15,11 +15,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use guest_mem::{GuestMemory, GuestMemoryExt, VecMemory};
+use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr, VecMemory, field};
 use nt_abi::Limits;
 use nt_layer::{CallCtx, NtLayer, Object, Roots, Streams, SystemInfo, Vfs};
+use nt_types::abi::{BuffPtr, IoStatusBlock, ObjectAttributes, UnicodeString};
 use nt_types::file::{OBJ_CASE_INSENSITIVE, OBJ_INHERIT, access as acc, disposition as disp, options as opt};
-use nt_types::layout::object_attributes as oa;
 use nt_types::memory::PAGE_READWRITE;
 use nt_types::section::{self as s, sec};
 use nt_types::sync::{event, mutant, semaphore};
@@ -38,6 +38,16 @@ const OUT: u64 = 0x21_0000;
 const OA: u64 = 0x22_0000;
 const NAME: u64 = 0x23_0000;
 const TIME: u64 = 0x24_0000;
+
+/// The OBJECT_ATTRIBUTES at OA.
+fn oa_ptr() -> GuestPtr<ObjectAttributes> {
+    GuestPtr::new(OA)
+}
+
+/// `IO_STATUS_BLOCK.Information` at IOSB.
+fn information() -> GuestPtr<u64> {
+    field!(GuestPtr::<IoStatusBlock>::new(IOSB), IoStatusBlock.information)
+}
 
 fn role() -> Option<String> {
     std::env::var(ROLE).ok()
@@ -68,17 +78,18 @@ impl Nt {
     }
 
     fn oa(&self, name: Option<&str>, attributes: u32) -> u64 {
-        self.m.write(OA, &[0; oa::SIZE]).unwrap();
-        self.m.write_u32(OA + oa::LENGTH as u64, oa::SIZE as u32).unwrap();
-        self.m.write_u32(OA + oa::ATTRIBUTES as u64, attributes).unwrap();
-        if let Some(n) = name {
-            let units: Vec<u8> = n.encode_utf16().flat_map(u16::to_le_bytes).collect();
-            self.m.write(NAME, &(units.len() as u16).to_le_bytes()).unwrap();
-            self.m.write(NAME + 2, &(units.len() as u16).to_le_bytes()).unwrap();
-            self.m.write_u64(NAME + 8, NAME + 16).unwrap();
-            self.m.write(NAME + 16, &units).unwrap();
-            self.m.write_u64(OA + oa::OBJECT_NAME as u64, NAME).unwrap();
-        }
+        let object_name = match name {
+            Some(n) => {
+                let units: Vec<u8> = n.encode_utf16().flat_map(u16::to_le_bytes).collect();
+                let (len, text) = (units.len() as u16, NAME + 16);
+                let us = UnicodeString { length: len, maximum_length: len, buffer: BuffPtr::new(text) };
+                self.m.write_pod(GuestPtr::new(NAME), &us).unwrap();
+                self.m.write(text, &units).unwrap();
+                NAME
+            }
+            None => 0,
+        };
+        self.m.write_pod(oa_ptr(), &ObjectAttributes::new(object_name, attributes)).unwrap();
         OA
     }
 
@@ -118,7 +129,7 @@ impl Nt {
         self.m.write_u64(BUF + 0x8000, offset).unwrap();
         let st = self.call(Sysno::NtReadFile, &[h.0, 0, 0, 0, IOSB, BUF, len, BUF + 0x8000, 0]);
         assert_eq!(st, NtStatus::SUCCESS);
-        let n = self.m.read_u64(IOSB + 8).unwrap() as usize;
+        let n = self.m.read_pod(information()).unwrap() as usize;
         self.m.read_vec(BUF, n).unwrap()
     }
 
@@ -598,13 +609,13 @@ fn make_pipe(nt: &mut Nt) {
     let root = nt.handle_out(Sysno::NtOpenFile, &[OUT, (acc::GENERIC_READ | acc::SYNCHRONIZE) as u64, oa, IOSB, 3, 0]);
     assert_eq!(root, Handle(16));
     let oa = nt.oa(Some(""), OBJ_CASE_INSENSITIVE | OBJ_INHERIT);
-    nt.m.write_u64(OA + oa::ROOT_DIRECTORY as u64, root.0).unwrap();
+    nt.m.write_pod(field!(oa_ptr(), ObjectAttributes.root_directory), &root.0).unwrap();
     let read_access = acc::GENERIC_READ | acc::FILE_WRITE_ATTRIBUTES | acc::SYNCHRONIZE;
     let sync = opt::FILE_SYNCHRONOUS_IO_NONALERT as u64;
     nt.m.write_u64(TIME, (-1_200_000_000i64) as u64).unwrap();
     let args = [OUT, read_access as u64, oa, IOSB, 3, disp::FILE_CREATE as u64, sync, 0, 0, 0, 1, 4096, 4096, TIME];
     assert_eq!(nt.handle_out(Sysno::NtCreateNamedPipeFile, &args), PIPE_READ);
-    nt.m.write_u64(OA + oa::ROOT_DIRECTORY as u64, PIPE_READ.0).unwrap();
+    nt.m.write_pod(field!(oa_ptr(), ObjectAttributes.root_directory), &PIPE_READ.0).unwrap();
     let write_access = acc::GENERIC_WRITE | acc::FILE_READ_ATTRIBUTES | acc::SYNCHRONIZE;
     let args = [OUT, write_access as u64, oa, IOSB, 3, sync | opt::FILE_NON_DIRECTORY_FILE as u64];
     assert_eq!(nt.handle_out(Sysno::NtOpenFile, &args), PIPE_WRITE);
@@ -652,7 +663,7 @@ fn an_inherited_pipe_end_carries_bytes_and_the_parent_keeps_no_copy() {
         let st = p.call(Sysno::NtReadFile, &[PIPE_READ.0, 0, 0, 0, IOSB, BUF, 4096, 0, 0]);
         match st {
             NtStatus::SUCCESS => {
-                let n = p.m.read_u64(IOSB + 8).unwrap() as usize;
+                let n = p.m.read_pod(information()).unwrap() as usize;
                 got.extend(p.m.read_vec(BUF, n).unwrap());
             }
             NtStatus::PIPE_EMPTY => {
@@ -1032,14 +1043,14 @@ impl Nt {
         let args = [OUT, (acc::GENERIC_READ | acc::SYNCHRONIZE) as u64, oa, IOSB, 3, 0];
         let root = self.handle_out(Sysno::NtOpenFile, &args);
         let oa = self.oa(Some(""), OBJ_CASE_INSENSITIVE);
-        self.m.write_u64(OA + oa::ROOT_DIRECTORY as u64, root.0).unwrap();
+        self.m.write_pod(field!(oa_ptr(), ObjectAttributes.root_directory), &root.0).unwrap();
         self.m.write_u64(TIME, (-1_200_000_000i64) as u64).unwrap();
         let access = acc::GENERIC_READ | acc::FILE_WRITE_ATTRIBUTES | acc::SYNCHRONIZE;
         let sync = opt::FILE_SYNCHRONOUS_IO_NONALERT as u64;
         let args = [OUT, access as u64, oa, IOSB, 3, disp::FILE_CREATE as u64, sync, 0, 0, 0, 1, 4096, 4096, TIME];
         let r = self.handle_out(Sysno::NtCreateNamedPipeFile, &args);
         let _ = pipe::BYTE_STREAM_TYPE;
-        self.m.write_u64(OA + oa::ROOT_DIRECTORY as u64, r.0).unwrap();
+        self.m.write_pod(field!(oa_ptr(), ObjectAttributes.root_directory), &r.0).unwrap();
         let access = acc::GENERIC_WRITE | acc::FILE_READ_ATTRIBUTES | acc::SYNCHRONIZE;
         let args = [OUT, access as u64, oa, IOSB, 3, sync | opt::FILE_NON_DIRECTORY_FILE as u64];
         let w = self.handle_out(Sysno::NtOpenFile, &args);
@@ -1050,7 +1061,7 @@ impl Nt {
     /// A read of at most `len` bytes of `h` (a pipe): the status and bytes.
     fn read_pipe(&mut self, h: Handle, len: u64) -> (NtStatus, Vec<u8>) {
         let st = self.call(Sysno::NtReadFile, &[h.0, 0, 0, 0, IOSB, BUF, len, 0, 0]);
-        let n = if st == NtStatus::SUCCESS { self.m.read_u64(IOSB + 8).unwrap() as usize } else { 0 };
+        let n = if st == NtStatus::SUCCESS { self.m.read_pod(information()).unwrap() as usize } else { 0 };
         (st, self.m.read_vec(BUF, n).unwrap())
     }
 }
@@ -1131,7 +1142,7 @@ fn role_pseudo_child() {
         &[std[0].0, input_op::READ as u64, BUF, ReadHeader::SIZE as u64, BUF + 0x100, 128, 0],
     );
     assert_eq!(st, NtStatus::SUCCESS);
-    let n = c.m.read_u64(IOSB + 8).unwrap() as usize;
+    let n = c.m.read_pod(information()).unwrap() as usize;
     let units: Vec<u16> =
         c.m.read_vec(BUF + 0x100, n).unwrap().chunks(2).map(|x| u16::from_le_bytes([x[0], x[1]])).collect();
     assert_eq!(String::from_utf16(&units).unwrap(), "abc\r\n");

@@ -16,6 +16,7 @@ use std::sync::atomic::Ordering;
 use gateway::{CallCtx, Completion, NtGateway};
 use nt_abi::local::CreateThread;
 use nt_abi::{NtReply, Output};
+use nt_types::abi::ClientId;
 use nt_types::sync::thread as th;
 use nt_types::{Handle, NtStatus, RawCall, Sysno};
 use sys::entry::GuestReturn;
@@ -141,9 +142,7 @@ impl<H: Host> Runtime<H> {
         if publish {
             let mut outputs = vec![Output::u64(ct.handle_out, handle.0)];
             if let Some(p) = ct.client_id_out {
-                let mut cid = pid.to_le_bytes().to_vec();
-                cid.extend((tid as u64).to_le_bytes());
-                outputs.push(Output::new(p.addr(), cid));
+                outputs.push(Output::of(p, &ClientId { unique_process: pid, unique_thread: tid as u64 }));
             }
             if let Some(p) = ct.teb_out {
                 outputs.push(Output::u64(p, mem.teb));

@@ -3,8 +3,8 @@
 //! misalignment, wrong argc, unknown numbers).
 
 use super::*;
-use guest_mem::VecMemory;
-use nt_types::layout::object_attributes as oa;
+use guest_mem::{VecMemory, field};
+use nt_types::abi::{AnsiString, BuffPtr, IoStatusBlock as Iosb, ObjectAttributes as Oa};
 
 const BUF: u64 = 0x10_000;
 const IOSB: u64 = 0x20_000;
@@ -32,18 +32,29 @@ fn wide(s: &str) -> Vec<u16> {
 fn put_unicode(m: &VecMemory, at: u64, buf: u64, text: &str) {
     let bytes: Vec<u8> = wide(text).iter().flat_map(|u| u.to_le_bytes()).collect();
     m.write(buf, &bytes).unwrap();
-    m.write(at, &(bytes.len() as u16).to_le_bytes()).unwrap();
-    m.write(at + 2, &(bytes.len() as u16).to_le_bytes()).unwrap();
-    m.write_u64(at + 8, buf).unwrap();
+    let n = bytes.len() as u16;
+    m.write_pod(GuestPtr::new(at), &UnicodeString { length: n, maximum_length: n, buffer: BuffPtr::new(buf) }).unwrap();
+}
+
+/// The OBJECT_ATTRIBUTES at OA.
+fn oa() -> GuestPtr<Oa> {
+    GuestPtr::new(OA)
+}
+
+/// The `Buffer` of the UNICODE_STRING at `at`.
+fn us_buffer(at: u64) -> GuestPtr<BuffPtr<u16>> {
+    field!(GuestPtr::<UnicodeString>::new(at), UnicodeString.buffer)
+}
+
+/// `IO_STATUS_BLOCK.Information` at IOSB.
+fn information() -> GuestPtr<u64> {
+    field!(GuestPtr::<Iosb>::new(IOSB), Iosb.information)
 }
 
 /// An OBJECT_ATTRIBUTES at OA naming `text` (string header at NAME, text
 /// right after it).
 fn put_oa(m: &VecMemory, root: u64, text: &str) {
-    m.write_u32(OA + oa::LENGTH as u64, oa::SIZE as u32).unwrap();
-    m.write_u64(OA + oa::ROOT_DIRECTORY as u64, root).unwrap();
-    m.write_u64(OA + oa::OBJECT_NAME as u64, NAME).unwrap();
-    m.write_u32(OA + oa::ATTRIBUTES as u64, 0x40).unwrap();
+    m.write_pod(oa(), &Oa { root_directory: root, ..Oa::new(NAME, 0x40) }).unwrap();
     put_unicode(m, NAME, NAME + 16, text);
 }
 
@@ -266,9 +277,9 @@ fn object_attributes_and_unicode_string_validation() {
     assert_eq!(r(&m), Err(NtStatus::INVALID_PARAMETER));
     m.write_u32(OA, 48).unwrap();
     // No name at all.
-    m.write_u64(OA + oa::OBJECT_NAME as u64, 0).unwrap();
+    m.write_pod(field!(oa(), Oa.object_name), &0).unwrap();
     assert_eq!(r(&m).unwrap().name, None);
-    m.write_u64(OA + oa::OBJECT_NAME as u64, NAME).unwrap();
+    m.write_pod(field!(oa(), Oa.object_name), &NAME).unwrap();
     // Odd length, length above the maximum.
     m.write(NAME, &[3, 0, 4, 0]).unwrap();
     assert_eq!(r(&m), Err(NtStatus::OBJECT_NAME_INVALID));
@@ -276,18 +287,18 @@ fn object_attributes_and_unicode_string_validation() {
     assert_eq!(r(&m), Err(NtStatus::OBJECT_NAME_INVALID));
     // Misaligned buffer.
     m.write(NAME, &[2, 0, 2, 0]).unwrap();
-    m.write_u64(NAME + 8, NAME + 17).unwrap();
+    m.write_pod(us_buffer(NAME), &BuffPtr::new(NAME + 17)).unwrap();
     assert_eq!(r(&m), Err(NtStatus::DATATYPE_MISALIGNMENT));
     // Null buffer with a length; a buffer past the mapping; a wrapping one.
-    m.write_u64(NAME + 8, 0).unwrap();
+    m.write_pod(us_buffer(NAME), &BuffPtr::new(0)).unwrap();
     assert_eq!(r(&m), Err(NtStatus::ACCESS_VIOLATION));
     m.write(NAME, &[0xFE, 0xFF, 0xFE, 0xFF]).unwrap();
-    m.write_u64(NAME + 8, NAME + 0x1000 - 2).unwrap();
+    m.write_pod(us_buffer(NAME), &BuffPtr::new(NAME + 0x1000 - 2)).unwrap();
     assert_eq!(r(&m), Err(NtStatus::ACCESS_VIOLATION));
-    m.write_u64(NAME + 8, u64::MAX - 1).unwrap();
+    m.write_pod(us_buffer(NAME), &BuffPtr::new(u64::MAX - 1)).unwrap();
     assert_eq!(r(&m), Err(NtStatus::ACCESS_VIOLATION));
     // The largest legal name is copied whole.
-    m.write_u64(NAME + 8, NAME + 16).unwrap();
+    m.write_pod(us_buffer(NAME), &BuffPtr::new(NAME + 16)).unwrap();
     m.write(NAME, &[0xF0, 0x0F, 0xF0, 0x0F]).unwrap();
     assert_eq!(r(&m).unwrap().name.unwrap().len(), 0xFF0 / 2);
 }
@@ -484,7 +495,7 @@ fn complete_writes_outputs_in_order() {
     assert_eq!(complete(&r, &m), Completion { status: NtStatus::SUCCESS, orphan: None });
     assert_eq!(m.read_vec(BUF, 5).unwrap(), b"HELlo");
     assert_eq!(m.read_u32(IOSB).unwrap(), 0);
-    assert_eq!(m.read_u64(IOSB + 8).unwrap(), 3);
+    assert_eq!(m.read_pod(information()).unwrap(), 3);
     // A failure status is still returned after the outputs are written.
     let r = NtReply::io(NtStatus::END_OF_FILE, 0, GuestPtr::new(IOSB));
     assert_eq!(complete(&r, &m).status, NtStatus::END_OF_FILE);
@@ -497,7 +508,7 @@ fn io_status_bytes_are_the_status_a_zero_half_and_the_information() {
     assert_eq!(o.addr, IOSB);
     // The failure status's top bit is not sign-extended into bytes 4..8.
     assert_eq!(o.data, [0x05, 0, 0, 0xC0, 0, 0, 0, 0, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11]);
-    let v = nt_types::abi::IoStatusBlock { status: 0x103, information: 9 };
+    let v = Iosb { status: 0x103, information: 9 };
     assert_eq!(Output::of(GuestPtr::new(BUF), &v), Output::new(BUF, guest_mem::to_bytes(&v)));
     assert_eq!(Output::of(GuestPtr::<u16>::new(BUF), &0x0102).data, [2, 1]);
 }
@@ -509,8 +520,8 @@ fn complete_reports_unwritable_outputs() {
     assert_eq!(complete(&r, &m).status, NtStatus::ACCESS_VIOLATION);
     let r = NtReply::io_data(NtStatus::SUCCESS, GuestPtr::new(0x99_0000), b"x".to_vec(), GuestPtr::new(IOSB));
     assert_eq!(complete(&r, &m).status, NtStatus::ACCESS_VIOLATION);
-    m.write_u64(IOSB + 8, 77).unwrap();
-    assert_eq!(m.read_u64(IOSB + 8).unwrap(), 77, "IO_STATUS_BLOCK not written after the data failed");
+    m.write_pod(information(), &77).unwrap();
+    assert_eq!(m.read_pod(information()).unwrap(), 77, "IO_STATUS_BLOCK not written after the data failed");
 }
 
 #[test]
@@ -524,7 +535,7 @@ fn complete_created_handle() {
     };
     assert_eq!(complete(&r, &m), Completion { status: NtStatus::SUCCESS, orphan: None });
     assert_eq!(m.read_u64(OUT).unwrap(), 0x20);
-    assert_eq!(m.read_u64(IOSB + 8).unwrap(), 2);
+    assert_eq!(m.read_pod(information()).unwrap(), 2);
     // The handle cannot be delivered: it is returned for closing.
     let r = NtReply::Created {
         handle: Handle(0x24),
@@ -635,9 +646,10 @@ mod local_calls {
         assert_eq!(local::decode(&c, &m), Err(NtStatus::DATATYPE_MISALIGNMENT));
 
         // ANSI procedure names, or ordinals.
+        let ansi_buffer = field!(GuestPtr::<AnsiString>::new(NAME + 0x80), AnsiString.buffer);
         m.write(NAME + 0x100, b"NtClose").unwrap();
         m.write(NAME + 0x80, &[7, 0, 8, 0]).unwrap();
-        m.write_u64(NAME + 0x88, NAME + 0x100).unwrap();
+        m.write_pod(ansi_buffer, &BuffPtr::new(NAME + 0x100)).unwrap();
         let c = RawCall::new(Sysno::LdrGetProcedureAddress, &[0x3FF8_0000_0000, NAME + 0x80, 0, OUT]);
         assert_eq!(
             local::decode(&c, &m),
@@ -656,7 +668,7 @@ mod local_calls {
         let c = RawCall::new(Sysno::LdrGetProcedureAddress, &[0, NAME + 0x80, 0, OUT]);
         assert_eq!(local::decode(&c, &m), Err(NtStatus::INVALID_PARAMETER));
         m.write(NAME + 0x80, &[7, 0, 8, 0]).unwrap();
-        m.write_u64(NAME + 0x88, 0xdead_0000).unwrap();
+        m.write_pod(ansi_buffer, &BuffPtr::new(0xdead_0000)).unwrap();
         assert_eq!(local::decode(&c, &m), Err(NtStatus::ACCESS_VIOLATION));
     }
 
@@ -1133,9 +1145,8 @@ mod create_process {
     #[test]
     fn open_process_and_get_next_process_decode() {
         let m = mem();
-        m.write_u32(OA + oa::LENGTH as u64, oa::SIZE as u32).unwrap();
-        m.write_u64(OUT + 0x40, 0x88).unwrap();
-        m.write_u64(OUT + 0x48, 0).unwrap();
+        m.write_pod(field!(oa(), Oa.length), &(Oa::SIZE as u32)).unwrap();
+        m.write_pod(GuestPtr::new(OUT + 0x40), &ClientId { unique_process: 0x88, unique_thread: 0 }).unwrap();
         let d = |c: RawCall| decode(&c, &m, &Limits::default());
         let open = |out, oa_ptr, cid| RawCall::new(Sysno::NtOpenProcess, &[out, 0x1000, oa_ptr, cid]);
         assert!(matches!(

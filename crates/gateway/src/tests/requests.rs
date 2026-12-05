@@ -20,12 +20,7 @@ fn status(gw: &InProcessGateway, c: RawCall) -> NtStatus {
 
 fn open(gw: &InProcessGateway, mem: &VecMemory, name: &str) -> Handle {
     let name: Vec<u8> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
-    mem.write_u32(OA, oa::SIZE as u32).unwrap();
-    mem.write_u64(OA + oa::OBJECT_NAME as u64, OA + 0x80).unwrap();
-    mem.write(OA + 0x80, &(name.len() as u16).to_le_bytes()).unwrap();
-    mem.write(OA + 0x82, &(name.len() as u16).to_le_bytes()).unwrap();
-    mem.write_u64(OA + 0x88, OA + 0x100).unwrap();
-    mem.write(OA + 0x100, &name).unwrap();
+    put_oa(mem, &name);
     let c = RawCall::new(Sysno::NtCreateFile, &[HANDLE_OUT, 0xC010_0000, OA, IOSB, 0, 0, 7, 1, 0x20, 0, 0]);
     assert_eq!(status(gw, c), NtStatus::SUCCESS);
     Handle(mem.read_u64(HANDLE_OUT).unwrap())
@@ -53,7 +48,7 @@ fn a_read_publishes_data_iosb_event_and_apc_through_guest_memory() {
     let read = RawCall::new(Sysno::NtReadFile, &[f.0, e.0, ROUTINE, 0x55, IOSB, BUF, 4, 0, 0]);
     assert_eq!(status(&gw, read), NtStatus::SUCCESS);
     assert_eq!(mem.read_vec(BUF, 4).unwrap(), b"file");
-    assert_eq!((mem.read_u32(IOSB).unwrap(), mem.read_u64(IOSB + 8).unwrap()), (0, 4));
+    assert_eq!((mem.read_u32(IOSB).unwrap(), information(&mem)), (0, 4));
     assert!(signaled(&gw, e));
     let apc = gw.with_nt_layer(|nt| nt.next_user_apc(&CTX)).expect("queued on the caller");
     assert_eq!((apc.routine, apc.context, apc.argument1, apc.argument2), (ROUTINE, 0x55, IOSB, 0));

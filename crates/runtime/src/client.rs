@@ -8,25 +8,44 @@
 //! FS apply to it (plan M5: "the loader gets the exe and DLL bytes through
 //! ordinary broker file requests").
 
+use core::mem::offset_of;
+
 use gateway::{CallCtx, Completion, NtGateway};
 use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr, field};
-use nt_types::abi::{FileStandardInformation, Plain};
+use nt_types::abi::{BuffPtr, FileStandardInformation, IoStatusBlock, ObjectAttributes, Plain, UnicodeString};
 use nt_types::file::{access, options, share};
-use nt_types::layout::object_attributes as oa;
 use nt_types::{Handle, NtStatus, RawCall, Sysno};
 
 /// Size of the scratch region the caller provides.
 pub const SCRATCH_SIZE: u64 = 0x1_0000;
 
-const HANDLE_OUT: u64 = 0x00;
-const IOSB: u64 = 0x10;
-const INFO: u64 = 0x20;
-const OA: u64 = 0x40;
-const NAME: u64 = 0x80;
-const NAME_BUF: u64 = 0x100;
-const NAME_MAX: u64 = 0xF00;
-const DATA: u64 = 0x1000;
-const DATA_MAX: u64 = SCRATCH_SIZE - DATA;
+nt_types::abi_struct! {
+    #[layout(size = 0x1_0000, no_padding)]
+    /// The scratch region, minwine's own: each call's arguments and
+    /// outputs at the offsets the client has always used (`HANDLE_OUT`
+    /// 0x00, `IOSB` 0x10, `INFO` 0x20, `OA` 0x40, `NAME` 0x80, `NAME_BUF`
+    /// 0x100, `DATA` 0x1000), the holes between them unused. Reached by
+    /// address only.
+    #[repr(C)]
+    struct Scratch {
+        handle: u64 = 0x00,
+        _hole0: u64 = 0x08,
+        iosb: IoStatusBlock = 0x10,
+        info: FileStandardInformation = 0x20,
+        _hole1: u64 = 0x38,
+        oa: ObjectAttributes = 0x40,
+        _hole2: [u8; 0x10] = 0x70,
+        name: UnicodeString = 0x80,
+        _hole3: [u8; 0x70] = 0x90,
+        /// The name's UTF-16 text.
+        name_buf: [u8; 0xF00] = 0x100,
+        /// File data and log text.
+        data: [u8; 0xF000] = 0x1000,
+    }
+}
+
+const NAME_MAX: u64 = (offset_of!(Scratch, data) - offset_of!(Scratch, name_buf)) as u64;
+const DATA_MAX: u64 = SCRATCH_SIZE - offset_of!(Scratch, data) as u64;
 
 /// Largest file the runtime reads (an image), so a hostile file cannot
 /// make it allocate without bound.
@@ -68,31 +87,27 @@ impl Client<'_> {
         if name.len() as u64 > NAME_MAX {
             return Err(NtStatus::NAME_TOO_LONG);
         }
-        let s = self.scratch;
-        let mut attrs = [0u8; oa::SIZE];
-        attrs[oa::LENGTH..oa::LENGTH + 4].copy_from_slice(&(oa::SIZE as u32).to_le_bytes());
-        attrs[oa::OBJECT_NAME..oa::OBJECT_NAME + 8].copy_from_slice(&(s + NAME).to_le_bytes());
-        attrs[oa::ATTRIBUTES..oa::ATTRIBUTES + 4].copy_from_slice(&nt_types::file::OBJ_CASE_INSENSITIVE.to_le_bytes());
-        let mut us = [0u8; 16];
-        us[0..2].copy_from_slice(&(name.len() as u16).to_le_bytes());
-        us[2..4].copy_from_slice(&(name.len() as u16).to_le_bytes());
-        us[8..16].copy_from_slice(&(s + NAME_BUF).to_le_bytes());
-        self.mem.write(s + OA, &attrs)?;
-        self.mem.write(s + NAME, &us)?;
-        self.mem.write(s + NAME_BUF, &name)?;
+        let s = GuestPtr::<Scratch>::new(self.scratch);
+        let (oa, us, buf) = (field!(s, Scratch.oa), field!(s, Scratch.name), field!(s, Scratch.name_buf));
+        let n = name.len() as u16;
+        let attrs = ObjectAttributes::new(us.addr(), nt_types::file::OBJ_CASE_INSENSITIVE);
+        self.mem.write_pod(oa, &attrs)?;
+        self.mem.write_pod(us, &UnicodeString { length: n, maximum_length: n, buffer: BuffPtr::new(buf.addr()) })?;
+        self.mem.write(buf.addr(), &name)?;
         let opts = open_options | options::FILE_SYNCHRONOUS_IO_NONALERT;
+        let handle = field!(s, Scratch.handle);
         Self::ok(self.call(
             Sysno::NtOpenFile,
             &[
-                s + HANDLE_OUT,
+                handle.addr(),
                 (desired | access::SYNCHRONIZE) as u64,
-                s + OA,
-                s + IOSB,
+                oa.addr(),
+                field!(s, Scratch.iosb).addr(),
                 share::VALID as u64,
                 opts as u64,
             ],
         ))?;
-        Ok(Handle(self.mem.read_u64(s + HANDLE_OUT)?))
+        Ok(Handle(self.mem.read_pod(handle)?))
     }
 
     pub fn close(&self, h: Handle) -> Result<(), NtStatus> {
@@ -101,10 +116,10 @@ impl Client<'_> {
 
     /// The `EndOfFile` of an open file.
     pub fn size(&self, h: Handle) -> Result<u64, NtStatus> {
-        let s = self.scratch;
-        let info = GuestPtr::<FileStandardInformation>::new(s + INFO);
+        let s = GuestPtr::<Scratch>::new(self.scratch);
+        let (iosb, info) = (field!(s, Scratch.iosb), field!(s, Scratch.info));
         let size = FileStandardInformation::SIZE as u64;
-        Self::ok(self.call(Sysno::NtQueryInformationFile, &[h.0, s + IOSB, info.addr(), size, 5]))?;
+        Self::ok(self.call(Sysno::NtQueryInformationFile, &[h.0, iosb.addr(), info.addr(), size, 5]))?;
         Ok(self.mem.read_pod(field!(info, FileStandardInformation.end_of_file))? as u64)
     }
 
@@ -121,17 +136,18 @@ impl Client<'_> {
         if size > MAX_FILE {
             return Err(NtStatus::INSUFFICIENT_RESOURCES);
         }
-        let s = self.scratch;
+        let s = GuestPtr::<Scratch>::new(self.scratch);
+        let (iosb, data) = (field!(s, Scratch.iosb), field!(s, Scratch.data).addr());
         let mut out = Vec::with_capacity(size as usize);
         while (out.len() as u64) < size {
             let want = (size - out.len() as u64).min(DATA_MAX);
-            let st = self.call(Sysno::NtReadFile, &[h.0, 0, 0, 0, s + IOSB, s + DATA, want, 0, 0]);
+            let st = self.call(Sysno::NtReadFile, &[h.0, 0, 0, 0, iosb.addr(), data, want, 0, 0]);
             if st == NtStatus::END_OF_FILE {
                 break;
             }
             Self::ok(st)?;
-            let n = self.mem.read_u64(s + IOSB + 8)?.min(want);
-            out.extend(self.mem.read_vec(s + DATA, n as usize)?);
+            let n = self.mem.read_pod(field!(iosb, IoStatusBlock.information))?.min(want);
+            out.extend(self.mem.read_vec(data, n as usize)?);
         }
         Ok(out)
     }
@@ -143,9 +159,9 @@ impl Client<'_> {
         while !msg.is_char_boundary(n) {
             n -= 1;
         }
-        let s = self.scratch;
-        self.mem.write(s + DATA, &msg.as_bytes()[..n])?;
-        Self::ok(self.call(Sysno::MinwineLog, &[s + DATA, n as u64]))
+        let data = field!(GuestPtr::<Scratch>::new(self.scratch), Scratch.data).addr();
+        self.mem.write(data, &msg.as_bytes()[..n])?;
+        Self::ok(self.call(Sysno::MinwineLog, &[data, n as u64]))
     }
 
     /// Open a directory for use as the current directory, as

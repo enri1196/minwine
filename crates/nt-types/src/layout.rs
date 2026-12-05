@@ -35,38 +35,6 @@ pub const OS_BUILD: u32 = 26100;
 // 2026-03-25) by compiling their structure definitions with llvm-mingw and
 // printing `offsetof` (D31).
 
-/// `UNICODE_STRING`: `{ u16 Length; u16 MaximumLength; u32 pad; u64 Buffer }`.
-pub mod unicode_string {
-    pub const SIZE: usize = 16;
-    pub const LENGTH: usize = 0;
-    pub const MAXIMUM_LENGTH: usize = 2;
-    pub const BUFFER: usize = 8;
-}
-
-/// `IO_STATUS_BLOCK`: `{ union { NTSTATUS Status; PVOID Pointer }; ULONG_PTR Information }`.
-pub mod io_status_block {
-    pub const SIZE: usize = 16;
-    pub const STATUS: usize = 0;
-    pub const INFORMATION: usize = 8;
-}
-
-/// `OBJECT_ATTRIBUTES` (x64).
-pub mod object_attributes {
-    pub const SIZE: usize = 48;
-    pub const LENGTH: usize = 0;
-    pub const ROOT_DIRECTORY: usize = 8;
-    pub const OBJECT_NAME: usize = 16;
-    pub const ATTRIBUTES: usize = 24;
-    pub const SECURITY_DESCRIPTOR: usize = 32;
-    pub const SECURITY_QUALITY_OF_SERVICE: usize = 40;
-}
-
-/// `ANSI_STRING`/`STRING`: the same layout as `UNICODE_STRING` with a
-/// byte buffer.
-pub mod ansi_string {
-    pub use super::unicode_string::{BUFFER, LENGTH, MAXIMUM_LENGTH, SIZE};
-}
-
 /// The request block of the private `MinwineCreateProcess(Request)` (D278,
 /// `docs/abi.md` "M9 CreateProcess"). 8-byte aligned, little-endian; the
 /// strings are counted UTF-16 units (no terminator needed; the environment

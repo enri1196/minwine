@@ -5,6 +5,7 @@
 //! once and in one place, and the decoder fuzz target covers them.
 
 use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr};
+use nt_types::abi::ClientId;
 use nt_types::{Class, Handle, NtStatus, RawCall, Sysno};
 
 use crate::platform::{Callback, Request};
@@ -414,7 +415,7 @@ pub struct CreateThread {
     pub stack_size: u64,
     pub max_stack_size: u64,
     /// Where the new thread's `CLIENT_ID` goes (`PsAttributeClientId`).
-    pub client_id_out: Option<GuestPtr<u8>>,
+    pub client_id_out: Option<GuestPtr<ClientId>>,
     /// Where its TEB address goes (`PsAttributeTebAddress`).
     pub teb_out: Option<GuestPtr<u64>>,
 }
@@ -424,7 +425,7 @@ pub const LOCK_RAISE_ON_ERRORS: u32 = 1;
 pub const LOCK_TRY_ONLY: u32 = 2;
 
 /// The outputs a `PS_ATTRIBUTE_LIST` asks for: the client id and the TEB.
-type ThreadAttributes = (Option<GuestPtr<u8>>, Option<GuestPtr<u64>>);
+type ThreadAttributes = (Option<GuestPtr<ClientId>>, Option<GuestPtr<u64>>);
 
 /// Read a `PS_ATTRIBUTE_LIST`: its client-id and TEB outputs. Any other
 /// attribute is refused (fail closed).

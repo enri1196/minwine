@@ -7,9 +7,10 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 use gateway::NtGateway;
-use guest_mem::{DirectMemory, GuestMemory, GuestMemoryExt, VecMemory};
+use guest_mem::{DirectMemory, GuestMemory, GuestMemoryExt, GuestPtr, VecMemory};
 use nt_abi::Limits;
 use nt_layer::{CallCtx, NtLayer, Roots, Streams, SystemInfo, Vfs};
+use nt_types::abi::{BuffPtr, IoStatusBlock, ObjectAttributes, UnicodeString};
 use nt_types::file::access as acc;
 use nt_types::sync::event;
 use nt_types::{Handle, RawCall, Sysno};
@@ -156,14 +157,11 @@ impl P {
 
     fn set_oa(&self, root: Handle, name: &str) {
         let units: Vec<u8> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
-        self.mem.write(OA, &[0u8; 48]).unwrap();
-        self.mem.write_u32(OA, 48).unwrap();
-        self.mem.write_u64(OA + 8, root.0).unwrap();
-        self.mem.write_u64(OA + 16, US).unwrap();
-        self.mem.write_u32(OA + 24, 0x40).unwrap();
-        self.mem.write(US, &(units.len() as u16).to_le_bytes()).unwrap();
-        self.mem.write(US + 2, &(units.len() as u16).to_le_bytes()).unwrap();
-        self.mem.write_u64(US + 8, NAME).unwrap();
+        let oa = ObjectAttributes { root_directory: root.0, ..ObjectAttributes::new(US, 0x40) };
+        self.mem.write_pod(GuestPtr::new(OA), &oa).unwrap();
+        let n = units.len() as u16;
+        let us = UnicodeString { length: n, maximum_length: n, buffer: BuffPtr::new(NAME) };
+        self.mem.write_pod(GuestPtr::new(US), &us).unwrap();
         self.mem.write(NAME, &units).unwrap();
     }
 
@@ -186,7 +184,8 @@ impl P {
     }
 
     fn iosb(&self, i: u64) -> (NtStatus, u64) {
-        (NtStatus(self.mem.read_u32(iosb(i)).unwrap()), self.mem.read_u64(iosb(i) + 8).unwrap())
+        let b = self.mem.read_pod(GuestPtr::<IoStatusBlock>::new(iosb(i))).unwrap();
+        (NtStatus(b.status as u32), b.information)
     }
 
     fn cancel(&self, h: Handle, request: u64) -> NtStatus {
@@ -423,8 +422,7 @@ fn a_named_pipe_write_larger_than_the_quota_pends_until_the_reader_drains_it() {
             fds = open_fds();
         }
         let e = p.event();
-        p.mem.write_u64(iosb(0), 0).unwrap();
-        p.mem.write_u64(iosb(0) + 8, 0).unwrap();
+        p.mem.write_pod(GuestPtr::new(iosb(0)), &IoStatusBlock::default()).unwrap();
         assert_eq!(p.io(Sysno::NtWriteFile, cl, e, 0, 10_000, 0), NtStatus::PENDING);
         if round == 0 {
             std::thread::sleep(Duration::from_millis(100));
@@ -986,7 +984,10 @@ fn guarded_copy_child() {
         mem.write_u64(TIMEOUT, (-(LIMIT.as_nanos() as i64 / 100)) as u64).unwrap();
         call(Sysno::NtWaitForSingleObject, &[e.0, 0, TIMEOUT])
     };
-    let read_iosb = |at: u64| (NtStatus(mem.read_u32(at).unwrap()), mem.read_u64(at + 8).unwrap());
+    let read_iosb = |at: u64| {
+        let b = mem.read_pod(GuestPtr::<IoStatusBlock>::new(at)).unwrap();
+        (NtStatus(b.status as u32), b.information)
+    };
 
     // A good target: the reactor thread's guarded copies write the data and
     // then the IOSB. Without the fault handlers on that thread, the IOSB

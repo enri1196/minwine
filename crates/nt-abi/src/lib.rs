@@ -20,7 +20,7 @@
 //! `NtRequest`/`NtReply` never cross a process boundary; only `RawCall` does.
 
 use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr, Plain};
-use nt_types::layout::{object_attributes, unicode_string};
+use nt_types::abi::{self, AnsiString, ClientId, UnicodeString};
 use nt_types::{Class, Handle, NtStatus, RawCall, Sysno};
 
 pub mod local;
@@ -739,13 +739,8 @@ pub(crate) fn io_status_ptr(addr: u64) -> Result<GuestPtr<IoStatusBlock>, NtStat
 /// maximum length, and its buffer 2-byte aligned (as Windows' object name
 /// capture requires).
 pub fn read_unicode_string(mem: &dyn GuestMemory, addr: u64) -> Result<Vec<u16>, NtStatus> {
-    let mut hdr = [0u8; unicode_string::SIZE];
-    mem.read(addr, &mut hdr)?;
-    let len = u16::from_le_bytes([hdr[0], hdr[1]]) as usize;
-    let max = u16::from_le_bytes([hdr[2], hdr[3]]) as usize;
-    let mut b = [0u8; 8];
-    b.copy_from_slice(&hdr[unicode_string::BUFFER..unicode_string::BUFFER + 8]);
-    let buffer = u64::from_le_bytes(b);
+    let s = mem.read_pod(GuestPtr::<UnicodeString>::new(addr))?;
+    let (len, max, buffer) = (usize::from(s.length), usize::from(s.maximum_length), s.buffer.addr());
     if !len.is_multiple_of(2) || len > max {
         return Err(NtStatus::OBJECT_NAME_INVALID);
     }
@@ -764,13 +759,8 @@ pub fn read_unicode_string(mem: &dyn GuestMemory, addr: u64) -> Result<Vec<u16>,
 
 /// Copy an `ANSI_STRING` in (bytes; no alignment requirement).
 pub fn read_ansi_string(mem: &dyn GuestMemory, addr: u64) -> Result<Vec<u8>, NtStatus> {
-    let mut hdr = [0u8; unicode_string::SIZE];
-    mem.read(addr, &mut hdr)?;
-    let len = u16::from_le_bytes([hdr[0], hdr[1]]) as usize;
-    let max = u16::from_le_bytes([hdr[2], hdr[3]]) as usize;
-    let mut b = [0u8; 8];
-    b.copy_from_slice(&hdr[unicode_string::BUFFER..unicode_string::BUFFER + 8]);
-    let buffer = u64::from_le_bytes(b);
+    let s = mem.read_pod(GuestPtr::<AnsiString>::new(addr))?;
+    let (len, max, buffer) = (usize::from(s.length), usize::from(s.maximum_length), s.buffer.addr());
     if len > max {
         return Err(NtStatus::INVALID_PARAMETER);
     }
@@ -788,26 +778,25 @@ pub fn read_object_attributes(mem: &dyn GuestMemory, addr: u64) -> Result<Object
     if addr == 0 {
         return Err(NtStatus::INVALID_PARAMETER);
     }
-    let mut oa = [0u8; object_attributes::SIZE];
-    mem.read(addr, &mut oa)?;
-    let u32_at = |o: usize| u32::from_le_bytes([oa[o], oa[o + 1], oa[o + 2], oa[o + 3]]);
-    let u64_at = |o: usize| {
-        let mut b = [0u8; 8];
-        b.copy_from_slice(&oa[o..o + 8]);
-        u64::from_le_bytes(b)
-    };
-    if u32_at(object_attributes::LENGTH) as usize != object_attributes::SIZE {
+    let oa = mem.read_pod(GuestPtr::<abi::ObjectAttributes>::new(addr))?;
+    if oa.length as usize != abi::ObjectAttributes::SIZE {
         return Err(NtStatus::INVALID_PARAMETER);
     }
-    let name = match u64_at(object_attributes::OBJECT_NAME) {
+    let name = match oa.object_name {
         0 => None,
         p => Some(read_unicode_string(mem, p)?),
     };
-    Ok(ObjectAttributes {
-        root: Handle(u64_at(object_attributes::ROOT_DIRECTORY)),
-        name,
-        attributes: u32_at(object_attributes::ATTRIBUTES),
-    })
+    Ok(ObjectAttributes { root: Handle(oa.root_directory), name, attributes: oa.attributes })
+}
+
+/// Copy a `CLIENT_ID` in: the process and thread ids, `None` for a NULL
+/// pointer.
+fn read_client_id(mem: &dyn GuestMemory, addr: u64) -> Result<Option<(u64, u64)>, NtStatus> {
+    if addr == 0 {
+        return Ok(None);
+    }
+    let c = mem.read_pod(GuestPtr::<ClientId>::new(addr))?;
+    Ok(Some((c.unique_process, c.unique_thread)))
 }
 
 /// Look a call up, check its class and argument count.
@@ -1243,20 +1232,14 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
             // (ThreadHandle, DesiredAccess, ObjectAttributes, ClientId)
             let handle_out = out_ptr(a[0], 8)?;
             let object = read_object_attributes(mem, a[2])?;
-            let client_id = match a[3] {
-                0 => None,
-                p => Some((mem.read_u64(p)?, mem.read_u64(p.checked_add(8).ok_or(NtStatus::ACCESS_VIOLATION)?)?)),
-            };
+            let client_id = read_client_id(mem, a[3])?;
             Ok(NtRequest::OpenThread { handle_out, access: a[1] as u32, object, client_id })
         }
         Sysno::NtOpenProcess => {
             // (ProcessHandle, DesiredAccess, ObjectAttributes, ClientId)
             let handle_out = out_ptr(a[0], 8)?;
             let object = read_object_attributes(mem, a[2])?;
-            let client_id = match a[3] {
-                0 => None,
-                p => Some((mem.read_u64(p)?, mem.read_u64(p.checked_add(8).ok_or(NtStatus::ACCESS_VIOLATION)?)?)),
-            };
+            let client_id = read_client_id(mem, a[3])?;
             Ok(NtRequest::OpenProcess { handle_out, access: a[1] as u32, object, client_id })
         }
         Sysno::NtGetNextProcess => Ok(NtRequest::GetNextProcess {
@@ -1443,7 +1426,7 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
                 return Err(NtStatus::ACCESS_VIOLATION);
             }
             let data = mem.read_vec(buffer, length)?;
-            let name = if class == nt_types::sync::thread::NAME_INFORMATION && length == unicode_string::SIZE {
+            let name = if class == nt_types::sync::thread::NAME_INFORMATION && length == UnicodeString::SIZE {
                 let units = read_unicode_string(mem, buffer)
                     .map_err(|e| if e == NtStatus::OBJECT_NAME_INVALID { NtStatus::INVALID_PARAMETER } else { e })?;
                 if units.len() > MAX_THREAD_NAME {

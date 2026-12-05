@@ -6,9 +6,10 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use gateway::InProcessGateway;
-use guest_mem::GuestMemoryExt;
+use guest_mem::{GuestMemoryExt, GuestPtr, field};
 use nt_abi::Limits;
 use nt_layer::{NtLayer, Roots, Streams, SystemInfo, Vfs};
+use nt_types::abi::{AnsiString, BuffPtr, ObjectAttributes, UnicodeString};
 use nt_types::layout::{GUEST_END, GUEST_START};
 
 use super::*;
@@ -91,19 +92,19 @@ impl T {
     fn unicode(&self, s: &str) -> u64 {
         let units: Vec<u8> = s.encode_utf16().flat_map(u16::to_le_bytes).collect();
         let at = self.page + 0x200;
-        self.mem.write(at, &(units.len() as u16).to_le_bytes()).unwrap();
-        self.mem.write(at + 2, &(units.len() as u16).to_le_bytes()).unwrap();
-        self.mem.write_u64(at + 8, at + 16).unwrap();
-        self.mem.write(at + 16, &units).unwrap();
+        let (n, text) = (units.len() as u16, at + 16);
+        let us = UnicodeString { length: n, maximum_length: n, buffer: BuffPtr::new(text) };
+        self.mem.write_pod(GuestPtr::new(at), &us).unwrap();
+        self.mem.write(text, &units).unwrap();
         at
     }
 
     fn ansi(&self, s: &str) -> u64 {
         let at = self.page + 0x300;
-        self.mem.write(at, &(s.len() as u16).to_le_bytes()).unwrap();
-        self.mem.write(at + 2, &(s.len() as u16).to_le_bytes()).unwrap();
-        self.mem.write_u64(at + 8, at + 16).unwrap();
-        self.mem.write(at + 16, s.as_bytes()).unwrap();
+        let (n, text) = (s.len() as u16, at + 16);
+        let ansi = AnsiString { length: n, maximum_length: n, buffer: BuffPtr::new(text) };
+        self.mem.write_pod(GuestPtr::new(at), &ansi).unwrap();
+        self.mem.write(text, s.as_bytes()).unwrap();
         at
     }
 }
@@ -436,11 +437,11 @@ fn create_thread_checks_its_arguments() {
     let c = RawCall::new(Sysno::NtCreateThreadEx, &[out, 0, 0, me, 0, 0, 0, 25, 0, 0, 0]);
     assert_eq!(t.status(c), NtStatus(0xC000_00F1), "a bad ZeroBits");
     // A name, and attributes it does not know.
-    let oa = t.page + 0x500;
+    let oa = GuestPtr::<ObjectAttributes>::new(t.page + 0x500);
     let name = t.unicode("x");
-    t.mem.write_u32(oa, 48).unwrap();
-    t.mem.write_u64(oa + 16, name).unwrap();
-    assert_eq!(t.status(create(me, 0, oa, 0)), NtStatus::OBJECT_NAME_INVALID);
+    t.mem.write_pod(field!(oa, ObjectAttributes.length), &48).unwrap();
+    t.mem.write_pod(field!(oa, ObjectAttributes.object_name), &name).unwrap();
+    assert_eq!(t.status(create(me, 0, oa.addr(), 0)), NtStatus::OBJECT_NAME_INVALID);
     let list = t.page + 0x600;
     t.mem.write_u64(list, 8 + 32).unwrap();
     t.mem.write_u64(list + 8, 0x2_0005).unwrap();

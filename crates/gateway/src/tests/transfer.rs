@@ -3,7 +3,6 @@
 //! is, and with a `Key` pointer, which sends every call down the ordinary
 //! decode and dispatch. The guest sees the same either way.
 use super::*;
-use nt_types::layout::object_attributes as oa;
 
 const HANDLE_OUT: u64 = OA + 0x1F0;
 const OFFSET: u64 = OA + 0x1E0;
@@ -14,12 +13,7 @@ const SYNC_NON_DIRECTORY: u64 = 0x20 | 0x40;
 /// A file under `C:\work` with `access`, created or opened.
 fn create(gw: &InProcessGateway, mem: &VecMemory, name: &str, access: u64, disposition: u64) -> u64 {
     let name: Vec<u8> = format!("\\??\\C:\\work\\{name}").encode_utf16().flat_map(u16::to_le_bytes).collect();
-    mem.write_u32(OA, oa::SIZE as u32).unwrap();
-    mem.write_u64(OA + oa::OBJECT_NAME as u64, OA + 0x80).unwrap();
-    mem.write(OA + 0x80, &(name.len() as u16).to_le_bytes()).unwrap();
-    mem.write(OA + 0x82, &(name.len() as u16).to_le_bytes()).unwrap();
-    mem.write_u64(OA + 0x88, OA + 0x100).unwrap();
-    mem.write(OA + 0x100, &name).unwrap();
+    put_oa(mem, &name);
     let c = RawCall::new(
         Sysno::NtCreateFile,
         &[HANDLE_OUT, access, OA, IOSB, 0, 0x80, 7, disposition, SYNC_NON_DIRECTORY, 0, 0],
