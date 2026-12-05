@@ -1225,6 +1225,9 @@ dependencies = [
 [[package]]
 name = "shell"
 version = "0.0.0"
+dependencies = [
+ "nt-types",
+]
 
 [[package]]
 name = "shell32"

@@ -157,7 +157,7 @@ fn known_target(i: usize, flags: u32, user: User) -> Result<Target, u32> {
 
 /// The desktop's path (the current user's).
 fn desktop_path(out: &mut PathBuf) -> bool {
-    match known::by_id(&known::Guid::from_bytes(&DESKTOP_ID)) {
+    match known::by_id(&known::Guid::from_bytes(DESKTOP_ID)) {
         Some(i) => resolve(i, kf::DONT_VERIFY, User::Current, out).is_ok(),
         None => false,
     }

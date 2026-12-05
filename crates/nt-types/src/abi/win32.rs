@@ -35,6 +35,15 @@ crate::abi_struct! {
 }
 
 impl Guid {
+    /// The 16 bytes of the GUID in memory: Data1, Data2 and Data3
+    /// little-endian, then Data4 ([`Plain`](crate::abi::Plain)'s bytes, as
+    /// a `const fn`). The one GUID byte codec (D688 rule 5, the step 7
+    /// audit's §G unit 25): com, manifest, shell and platform use it.
+    pub const fn to_bytes(self) -> [u8; 16] {
+        let (a, b, c, d) = (self.data1.to_le_bytes(), self.data2.to_le_bytes(), self.data3.to_le_bytes(), self.data4);
+        [a[0], a[1], a[2], a[3], b[0], b[1], c[0], c[1], d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7]]
+    }
+
     /// The GUID whose 16 bytes in memory are `b` (the `com` crate's form):
     /// Data1, Data2 and Data3 little-endian, then Data4.
     pub const fn from_bytes(b: [u8; 16]) -> Guid {
@@ -877,6 +886,19 @@ const _: () = {
 mod tests {
     use super::*;
     use crate::abi::Plain;
+
+    #[test]
+    fn a_guid_has_one_byte_form() {
+        // Every field distinct, so a field out of place shows.
+        let g = Guid { data1: 0x1122_3344, data2: 0x5566, data3: 0x7788, data4: [0x99, 0xAA, 0xBB, 0xCC, 1, 2, 3, 4] };
+        let b = g.to_bytes();
+        assert_eq!(b, [0x44, 0x33, 0x22, 0x11, 0x66, 0x55, 0x88, 0x77, 0x99, 0xAA, 0xBB, 0xCC, 1, 2, 3, 4]);
+        let mut p = [0u8; 16];
+        g.write_to(&mut p);
+        assert_eq!(p, b, "the same bytes as Plain");
+        assert_eq!(Guid::from_bytes(b), g);
+        assert_eq!(Guid::read_from(&b), Some(g));
+    }
 
     #[test]
     fn startup_info_puts_the_runtime_data_where_ucrtbase_reads_it() {

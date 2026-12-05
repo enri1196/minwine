@@ -14,7 +14,7 @@ mod drop;
 mod idl;
 mod imports;
 
-use guest_common::ptr::{GuestPtr, GuestSlice, addr_of, read_bytes_into, write_u64};
+use guest_common::ptr::{GuestPtr, GuestSlice, addr_of, write_u64};
 use nt_types::abi::KeyNameInformation;
 use shell::hr;
 use shell::known::{self, Csidl, Fixed, PathBuf, Sys, kf};
@@ -363,9 +363,7 @@ fn resolve(i: usize, flags: u32, user: User, out: &mut PathBuf) -> Result<(), u3
 }
 
 fn read_guid(p: u64) -> known::Guid {
-    let mut b = [0u8; 16];
-    read_bytes_into(GuestPtr::new(p), &mut b);
-    known::Guid::from_bytes(&b)
+    GuestPtr::<known::Guid>::new(p).read()
 }
 
 /// `HRESULT SHGetKnownFolderPath(REFKNOWNFOLDERID rfid, DWORD dwFlags, HANDLE hToken,

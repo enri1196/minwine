@@ -59,10 +59,10 @@ fn the_table_is_consistent() {
 fn guid_text_is_uppercase_with_braces() {
     let g = known::folder(known::by_symbol("Downloads").unwrap()).id;
     let mut s = Vec::new();
-    g.text(|c| s.push(c));
+    known::guid_text(&g, |c| s.push(c));
     assert_eq!(std::string::String::from_utf16(&s).unwrap(), "{374DE290-123F-4565-9164-39C4925E467B}");
     let b = [0x90, 0xE2, 0x4D, 0x37, 0x3F, 0x12, 0x65, 0x45, 0x91, 0x64, 0x39, 0xC4, 0x92, 0x5E, 0x46, 0x7B];
-    assert_eq!(Guid::from_bytes(&b), g);
+    assert_eq!(Guid::from_bytes(b), g);
 }
 
 #[test]
