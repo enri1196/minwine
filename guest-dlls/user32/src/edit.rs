@@ -2437,10 +2437,7 @@ pub extern "system" fn edit_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             let Some(c) = Ctl::get(h) else { return 0 };
             if c.multi() { c.st.text } else { 0 }
         }
-        EM_SETHANDLE => {
-            set_handle(h, wp);
-            0
-        }
+        EM_SETHANDLE => set_handle(h, wp),
         _ => crate::DefWindowProcW(h, m, wp, lp),
     }
 }
@@ -2502,23 +2499,24 @@ fn set_tabs(h: u64, n: u64, stops: u64) -> u64 {
     u64::from(keep == n)
 }
 
-/// EM_SETHANDLE (multi-line): the application's HLOCAL becomes the text;
-/// the old one is freed.
-fn set_handle(h: u64, text: u64) {
-    let Some(mut c) = Ctl::get(h) else { return };
+/// EM_SETHANDLE (multi-line): the application's HLOCAL becomes the text,
+/// and the answer is 1 (D714, run ctl-defects r1 `sethandle-result=1`).
+/// The old handle is not freed: the window's own buffer or a program's
+/// handle set before stays valid, its text kept, for the program to free
+/// (`old-localfree=NULL,err=0`). The handle the window holds is freed with
+/// it (`destroy`). A single-line control, a NULL handle or one that does
+/// not lock answer 0 and change nothing (minwine's choice, not observed).
+fn set_handle(h: u64, text: u64) -> u64 {
+    let Some(mut c) = Ctl::get(h) else { return 0 };
     if !c.multi() || text == 0 {
-        return;
+        return 0;
     }
     let p = k::LocalLock(text);
     if p == 0 {
-        return;
+        return 0;
     }
     let n = ptr::wcslen(p);
     k::LocalUnlock(text);
-    if c.st.text != text {
-        // The text the window had; the program's handle replaces it.
-        drop(LocalBlock::from_raw(c.st.text));
-    }
     c.st.text = text;
     c.st.len = n as u32;
     c.st.anchor = 0;
@@ -2530,4 +2528,5 @@ fn set_handle(h: u64, text: u64) {
     c.save();
     moved(h, (0, 0));
     invalidate(h, true);
+    1
 }

@@ -506,20 +506,34 @@ static void edit(void) {
     }
     // Documented relation (Learn, EM_SETHANDLE): the program's LOCAL
     // block becomes the text, and EM_GETHANDLE gives it back. The control
-    // keeps it (it is freed with the window).
+    // keeps it (it is freed with the window). Natively observed too
+    // (native run ctl-defects r1, docs/m9-evidence/ctl-defects-r1-windows,
+    // D714): EM_SETHANDLE answers 1, and the old handle, the control's own
+    // buffer here, stays valid with its text for the program to free.
     HLOCAL mine = LocalAlloc(LMEM_MOVEABLE | LMEM_ZEROINIT, 64);
     WCHAR *q = LocalLock(mine);
     static const WCHAR set[] = L"set text";
     for (int i = 0; set[i]; i++)
         q[i] = set[i];
     LocalUnlock(mine);
-    SendMessageW(e, EM_SETHANDLE, (WPARAM)mine, 0);
+    expect("edit-sethandle-result", SendMessageW(e, EM_SETHANDLE, (WPARAM)mine, 0), 1);
     expect("edit-sethandle-gethandle", (long long)(ULONG_PTR)SendMessageW(e, EM_GETHANDLE, 0, 0),
            (long long)(ULONG_PTR)mine);
     fill(text_buf, sizeof text_buf, 0);
     GetWindowTextW(e, text_buf, 64);
     expect("edit-sethandle-text", wsame(text_buf, set), 1);
     expect("edit-sethandle-length", GetWindowTextLengthW(e), 8);
+    if (h) {
+        SetLastError(0);
+        expect("edit-sethandle-old-flags", LocalFlags(h), 0);
+        const WCHAR *old = LocalLock(h);
+        expect("edit-sethandle-old-text", old && wsame(old, L"hXYlo"), 1);
+        if (old)
+            LocalUnlock(h);
+        SetLastError(0);
+        expect("edit-sethandle-old-free", LocalFree(h) == 0, 1);
+        expect("edit-sethandle-old-free-error", GetLastError(), 0);
+    }
     DestroyWindow(e);
 }
 
