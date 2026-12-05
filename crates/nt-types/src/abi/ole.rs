@@ -1,6 +1,6 @@
 //! The OLE and OLE Automation structures (D688 rule 5): `oaidl.h`
-//! (`SAFEARRAY`, `SAFEARRAYBOUND`, `VARIANT`), `objidl.h` (`STGMEDIUM`,
-//! `MULTI_QI`, `STATSTG`, the `IDataObject`, `IRunnableObject`,
+//! (`SAFEARRAY`, `SAFEARRAYBOUND`, `VARIANT`), `objidl.h` (`FORMATETC`,
+//! `STGMEDIUM`, `MULTI_QI`, `STATSTG`, the `IDataObject`, `IRunnableObject`,
 //! `ISequentialStream`, `IStream` and `IClientSecurity` vtables),
 //! `propidlbase.h` (`PROPVARIANT`, `CLIPDATA`,
 //! `VERSIONEDSTREAM`), `wtypes.h` (`PROPERTYKEY`), `propsys.h` (the
@@ -382,6 +382,32 @@ crate::abi_struct! {
         pub get_value: u64 = 40,
         pub set_value: u64 = 48,
         pub commit: u64 = 56,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding)]
+    /// `FORMATETC` (`objidl.h`): a clipboard format, its target device, its
+    /// aspect, its page and the media it may come in. Before: ole32
+    /// `dragdrop.rs` `ask_formats`, a zeroed `[u8; 32]` (`cfFormat` at 0,
+    /// `dwAspect` 16, `lindex` 20, `tymed` 24).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FormatEtc {
+        /// `CLIPFORMAT cfFormat`.
+        pub cf_format: u16 = 0,
+        /// The hole before `ptd`; zero.
+        pub _pad0: u16 = 2,
+        pub _pad1: u32 = 4,
+        /// `DVTARGETDEVICE *ptd`.
+        pub ptd: u64 = 8,
+        /// `DVASPECT_*`.
+        pub aspect: u32 = 16,
+        pub lindex: i32 = 20,
+        /// `TYMED_*`.
+        pub tymed: u32 = 24,
+        /// The tail padding; zero.
+        pub _pad2: u32 = 28,
     }
 }
 

@@ -9,12 +9,13 @@
 //! DragLeave, and the source GiveFeedback with its answer. Nothing leaves
 //! the process: SDL offers no drag source (D373).
 
+use core::mem::size_of;
 use core::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 
 use com::hr;
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, addr_of, vtbl};
-use nt_types::abi::{IDataObjectVtbl, IDropSourceVtbl, IDropTargetVtbl, Msg};
+use nt_types::abi::{FormatEtc, IDataObjectVtbl, IDropSourceVtbl, IDropTargetVtbl, Msg, WndClassExW};
 use nt_types::{RawCall, Sysno};
 
 use crate::imports as k;
@@ -68,11 +69,13 @@ fn tracker() -> u64 {
     let mut name = [0u16; 22];
     name[..21].copy_from_slice(&CLASS_NAME);
     if CLASS.load(Ordering::Acquire) == 0 {
-        let mut wc = [0u8; 80];
-        wc[..4].copy_from_slice(&80u32.to_le_bytes());
         let p = tracker_proc as extern "system" fn(u64, u32, u64, u64) -> u64;
-        wc[8..16].copy_from_slice(&(p as usize as u64).to_le_bytes());
-        wc[64..72].copy_from_slice(&(name.as_ptr() as u64).to_le_bytes());
+        let mut wc = WndClassExW {
+            cb_size: size_of::<WndClassExW>() as u32,
+            wnd_proc: p as usize as u64,
+            class_name: name.as_ptr() as u64,
+            ..WndClassExW::default()
+        };
         let atom = k::RegisterClassExW(addr_of(&mut wc));
         if atom != 0 {
             CLASS.store(atom, Ordering::Release);
@@ -125,13 +128,9 @@ fn ask_formats(data: u64) {
     }
     let name: [u16; 14] = [68, 114, 97, 103, 73, 109, 97, 103, 101, 66, 105, 116, 115, 0];
     let cf = k::RegisterClipboardFormatW(name.as_ptr() as u64);
-    // FORMATETC: cfFormat, ptd, dwAspect DVASPECT_CONTENT, lindex -1,
-    // tymed TYMED_HGLOBAL.
-    let mut fe = [0u8; 32];
-    fe[..2].copy_from_slice(&(cf as u16).to_le_bytes());
-    fe[16..20].copy_from_slice(&1u32.to_le_bytes());
-    fe[20..24].copy_from_slice(&(-1i32).to_le_bytes());
-    fe[24..28].copy_from_slice(&1u32.to_le_bytes());
+    // No target device, DVASPECT_CONTENT, every page, TYMED_HGLOBAL; the
+    // holes zero.
+    let mut fe = FormatEtc { cf_format: cf as u16, aspect: 1, lindex: -1, tymed: 1, ..FormatEtc::default() };
     ptr::call2(field!(vtbl::<IDataObjectVtbl>(data), IDataObjectVtbl.query_get_data).read(), data, addr_of(&mut fe));
 }
 
