@@ -130,6 +130,12 @@ static LRESULT CALLBACK parent_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         }
         if (code == TBN_DROPDOWN)
             item = (DWORD_PTR)((NMTOOLBARW *)lp)->iItem;
+        if (code == TCN_KEYDOWN) {
+            // Packed (commctrl.h's pshpack1.h): wVKey at 24, flags at 26.
+            NMTCKEYDOWN *k = (NMTCKEYDOWN *)lp;
+            item = k->wVKey;
+            data = k->flags;
+        }
         if (code == RBN_CHEVRONPUSHED) {
             NMREBARCHEVRON *c = (NMREBARCHEVRON *)lp;
             item = c->uBand;
@@ -342,11 +348,15 @@ static int mode_tab(void) {
     expect_true("tab-veto-selchanging", find_ev(0, WM_NOTIFY, TCN_SELCHANGING, t) >= 0);
     expect("tab-veto-no-selchange", count_ev(WM_NOTIFY, TCN_SELCHANGE), 0);
     expect("tab-veto-cursel", SendMessageW(t, TCM_GETCURSEL, 0, 0), 3);
-    // The keyboard: TCN_KEYDOWN, then the change.
+    // The keyboard: TCN_KEYDOWN, then the change. NMTCKEYDOWN's flags are
+    // the lParam's high word, at its SDK place (native run ctl-defects r1,
+    // docs/m9-evidence/ctl-defects-r1-windows: 0x14d for 0x014D0001; D710).
     nev = 0;
-    SendMessageW(t, WM_KEYDOWN, VK_LEFT, 0);
+    SendMessageW(t, WM_KEYDOWN, VK_LEFT, 0x014B0001);
     a = find_ev(0, WM_NOTIFY, TCN_KEYDOWN, t);
     expect_true("tab-key-keydown", a >= 0);
+    expect("tab-key-keydown-vkey", a >= 0 ? (long long)ev[a].item : -1, VK_LEFT);
+    expect("tab-key-keydown-flags", a >= 0 ? (long long)ev[a].data : -1, 0x14B);
     expect_true("tab-key-selchange", find_ev(a < 0 ? 0 : a, WM_NOTIFY, TCN_SELCHANGE, t) > a);
     expect("tab-key-cursel", SendMessageW(t, TCM_GETCURSEL, 0, 0), 2);
 

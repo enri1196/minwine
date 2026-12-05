@@ -219,7 +219,7 @@ fn raw_allocation(rel: &str, code: &str) -> Option<String> {
 /// Everywhere else it is an error (step 7's last rule). A file leaves the
 /// list with the unit that removes its last finding; `check-lints` fails on
 /// an entry with none left.
-const COMPUTED_ADDRESS_WARNED: [&str; 25] = [
+const COMPUTED_ADDRESS_WARNED: [&str; 24] = [
     // The audio units (audit §F 1 and 4–9, part 2 §I 14, §J), which wait for
     // the user's go-ahead to run their cases.
     "crates/runtime/src/audio_tests.rs",
@@ -248,9 +248,6 @@ const COMPUTED_ADDRESS_WARNED: [&str; 25] = [
     // winmm's MMTIME and TIMECAPS: timer functions in an audio DLL, typed with
     // the winmm unit.
     "guest-dlls/winmm/src/time.rs",
-    // NMTCKEYDOWN: the SDK packs `flags` at 26 where minwine writes 28 (part 1
-    // §B); typing it is a behaviour fix of its own.
-    "guest-dlls/comctl32/src/tab.rs",
 ];
 
 /// The accessors of D688 rule 13 (guest-common's `ptr.rs`, guest-mem's

@@ -14,7 +14,7 @@ use controls::theme::Rect;
 use core::mem::size_of;
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
-use nt_types::abi::{self, DrawItemStruct, TcHitTestInfo, TcItemW};
+use nt_types::abi::{self, DrawItemStruct, NmTcKeyDown, TcHitTestInfo, TcItemW};
 
 /// "SysTabControl32".
 pub(crate) const CLASS: [u16; 16] = [83, 121, 115, 84, 97, 98, 67, 111, 110, 116, 114, 111, 108, 51, 50, 0];
@@ -589,14 +589,16 @@ fn arrow_press(h: u64, b: Block, x: i32, y: i32) -> bool {
 }
 
 fn key(h: u64, b: Block, vk: u64, lp: u64) {
-    // NMTCKEYDOWN: wVKey at 24, flags at 28. Not typed: the SDK declares
-    // it under `#pragma pack(1)`, with flags at 26 (the step 7 audit's §B
-    // unit 10 report); moving it is a behaviour change of its own.
+    // NMTCKEYDOWN, packed: wVKey at 24, flags (lParam's high word) at 26,
+    // as Windows writes them (D710, run ctl-defects r1). Field stores into
+    // the zeroed 32 bytes the notification always had (D688 rules 3 and
+    // 10): NMHDR's 24, then 24 to 30; 30 and 31 are not written and stay
+    // zero, as the run reads them.
     let mut nm = [0u8; 32];
-    let p = ptr::addr_of(&mut nm);
-    ptr::write_u16(p + 24, vk as u16);
-    ptr::write_u32(p + 28, (lp >> 16) as u32);
-    ctl::notify(h, p, TCN_KEYDOWN);
+    let p = GuestPtr::<NmTcKeyDown>::new(ptr::addr_of(&mut nm));
+    field!(p, NmTcKeyDown.vkey).write(vk as u16);
+    field!(p, NmTcKeyDown.flags).write((lp >> 16) as u32);
+    ctl::notify(h, p.addr(), TCN_KEYDOWN);
     let n = count(b);
     if n == 0 {
         return;

@@ -443,6 +443,7 @@ pod!(
     // The tab control's (the step 7 audit's §B unit 10).
     nt_types::abi::TcItemW,
     nt_types::abi::TcHitTestInfo,
+    nt_types::abi::NmTcKeyDown,
     // The toolbar's (the step 7 audit's §B unit 11).
     nt_types::abi::TbButton,
     nt_types::abi::TbButtonInfoW,
