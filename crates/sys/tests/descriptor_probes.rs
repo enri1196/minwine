@@ -5,8 +5,7 @@
 
 use std::fs;
 
-use rustix::time::TimerfdClockId;
-use sys::{fd, notify, process, timer, uring};
+use sys::{fd, notify, process, uring};
 
 fn open_fd_count() -> usize {
     fs::read_dir("/proc/self/fd").map(|d| d.count()).unwrap_or(0)
@@ -24,11 +23,6 @@ fn probes_open_exactly_what_they_return_and_nothing_else() {
     assert!(process::pidfd_open(-1).is_err());
     assert!(process::pidfd_open(0).is_err());
     assert_eq!(open_fd_count(), before, "a refused pid leaks nothing");
-
-    for clock in [TimerfdClockId::Monotonic, TimerfdClockId::Realtime] {
-        drop(timer::create(clock).expect("timerfd_create"));
-    }
-    assert_eq!(open_fd_count(), before, "timerfds are closed on drop");
 
     drop(notify::eventfd().expect("eventfd"));
     assert_eq!(open_fd_count(), before, "eventfd is closed on drop");
@@ -57,4 +51,10 @@ fn probes_open_exactly_what_they_return_and_nothing_else() {
         Err(e) => assert!(matches!(e.raw_os_error(), Some(38 | 1 | 13)), "unexpected io_uring_setup error: {e}"),
     }
     assert_eq!(open_fd_count(), before, "a dropped ring closes all its descriptors");
+
+    // The `io_uring.timeout` check (D697) makes and drops its own ring.
+    if let Err(e) = uring::timeout_probe() {
+        assert!(matches!(e.raw_os_error(), Some(38 | 1 | 13)), "unexpected timeout probe error: {e}");
+    }
+    assert_eq!(open_fd_count(), before, "the timeout probe closes its ring");
 }

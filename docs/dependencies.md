@@ -35,7 +35,7 @@ Where a maintained crate exists, the code uses it rather than hand-written FFI.
 |---|---|---|---|---|
 | SDL3 | `sdl3-sys` | 0.7.3+SDL-3.4.20 (`=0.7.3`) | Zlib | pre-generated bindings; `use-pkg-config`, `link-static` |
 | io_uring | `io-uring` | 0.7.15 | MIT OR Apache-2.0 | ring setup and opcode probe |
-| pidfd, timerfd, eventfd, inotify, memfd, socketpair | `rustix` | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | linux_raw backend |
+| pidfd, eventfd, inotify, memfd, socketpair | `rustix` | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | linux_raw backend |
 | clone3, futex_waitv | `libc` | 0.2.191 | MIT OR Apache-2.0 | raw syscalls with no `rustix` wrapper |
 | FAudio | none on crates.io | — | — | hand-declared in `sys::faudio::ffi` from the pinned headers, layouts checked against the host C compiler (`crates/sys/tests/faudio_layout.rs`; Task 34, D550 item 5) |
 
