@@ -220,6 +220,31 @@ pub enum Bad {
     Format(Refusal),
 }
 
+/// The bytes of a RIFF/WAVE image as the parser reads them: a slice (a
+/// file's bytes in the DLL's own buffer, the tests' images), or a
+/// `SND_MEMORY` or resource image the guest DLL reads in place, where a
+/// copy of the whole image would double megabytes. The parser reads only
+/// the RIFF header, the chunk headers and the `fmt ` body, each once, in
+/// the walk's order.
+pub trait Image {
+    /// The bytes available.
+    fn size(&self) -> u64;
+    /// Copy the bytes from `at` into `out`; the parser keeps
+    /// `at + out.len()` within [`size`](Self::size).
+    fn read(&self, at: u64, out: &mut [u8]);
+}
+
+impl Image for [u8] {
+    fn size(&self) -> u64 {
+        self.len() as u64
+    }
+
+    fn read(&self, at: u64, out: &mut [u8]) {
+        let at = at as usize;
+        out.copy_from_slice(&self[at..at + out.len()]);
+    }
+}
+
 fn id(b: &[u8], o: usize) -> [u8; 4] {
     [b[o], b[o + 1], b[o + 2], b[o + 3]]
 }
@@ -252,22 +277,33 @@ pub fn parse(b: &[u8]) -> Result<Wave, Bad> {
 /// bytes past its RIFF size faulted in the call, `family-exception-playsound
 /// 0xc0000005`; r5 `ps-mem-data-past-riff 1 0`, one byte past).
 pub fn parse_memory(b: &[u8]) -> Result<Wave, Bad> {
+    parse_memory_in(b)
+}
+
+/// [`parse_memory`] over an [`Image`] read in place.
+pub fn parse_memory_in<I: Image + ?Sized>(b: &I) -> Result<Wave, Bad> {
     walk(b, true)
 }
 
 /// The walk: the first `fmt `, then the first `data` after it (D520: native
 /// run r5 `ps-mem-list-order 0 0`, a `data` before the `fmt ` is not
 /// found); every other chunk skipped.
-fn walk(b: &[u8], data_past_end: bool) -> Result<Wave, Bad> {
-    let Some(riff) = image_len(b) else { return Err(Bad::NotWave) };
-    let limit = riff.min(b.len() as u64);
+fn walk<I: Image + ?Sized>(b: &I, data_past_end: bool) -> Result<Wave, Bad> {
+    let mut head = [0u8; 12];
+    if b.size() < head.len() as u64 {
+        return Err(Bad::NotWave);
+    }
+    b.read(0, &mut head);
+    let Some(riff) = image_len(&head) else { return Err(Bad::NotWave) };
+    let limit = riff.min(b.size());
     let mut off = 12u64;
     let mut fmt: Option<(u64, u64)> = None;
     let mut data: Option<(u64, u64)> = None;
     while off + 8 <= limit && (fmt.is_none() || data.is_none()) {
-        let o = off as usize;
-        let tag = id(b, o);
-        let size = u64::from(le32(b, o + 4));
+        let mut h = [0u8; 8];
+        b.read(off, &mut h);
+        let tag = id(&h, 0);
+        let size = u64::from(le32(&h, 4));
         let body = off + 8;
         let end = body + size;
         let is_fmt = tag == *b"fmt " && fmt.is_none();
@@ -296,7 +332,7 @@ fn walk(b: &[u8], data_past_end: bool) -> Result<Wave, Bad> {
     // (cbSize 0 when the chunk has 16), 40 for an extensible one.
     let mut f = [0u8; 40];
     let have = fs.min(40) as usize;
-    f[..have].copy_from_slice(&b[fo as usize..fo as usize + have]);
+    b.read(fo, &mut f[..have]);
     let tag = u16::from_le_bytes([f[0], f[1]]);
     let cb = u16::from_le_bytes([f[16], f[17]]);
     let n = wave::format_len(tag, cb);
