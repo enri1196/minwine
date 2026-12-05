@@ -43,7 +43,10 @@ pub const WAIT_POLL: Duration = Duration::from_millis(5);
 
 /// Hash buckets of the prefix's hint file, one 32-bit word each.
 const BUCKETS: u32 = 16_384;
-const HINT_LEN: u64 = BUCKETS as u64 * 4;
+/// The hint file (D289, D704): one word per bucket, mapped shared by every
+/// process of the prefix and reached through `SharedMap`'s atomic words.
+type HintTable = [u32; BUCKETS as usize];
+const HINT_LEN: u64 = size_of::<HintTable>() as u64;
 
 /// A byte-range lock.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -222,7 +225,7 @@ impl Hints {
     }
 
     fn word(&self, b: u32) -> &AtomicU32 {
-        self.map.u32_at(b as usize * 4)
+        self.map.u32_at(b as usize * size_of::<u32>())
     }
 
     fn held(&self) -> MutexGuard<'_, HashMap<u32, u32>> {

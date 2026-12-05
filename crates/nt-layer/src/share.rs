@@ -17,6 +17,7 @@
 
 use std::ffi::OsStr;
 use std::fs::File;
+use std::mem::{offset_of, size_of};
 use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{FileExt, MetadataExt};
@@ -25,6 +26,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use nt_types::NtStatus;
+use nt_types::abi::Plain;
 use nt_types::file::{access as acc, share as sh};
 use sys::shm::SharedMap;
 
@@ -40,45 +42,136 @@ pub const NAME_SIZE: usize = 1024;
 const MAGIC: u64 = u64::from_le_bytes(*b"MWSHARE1");
 const VERSION: u32 = 1;
 
+nt_types::abi_struct! {
+    #[layout(size = 32, no_padding, plain)]
+    /// The catalog's identity, the first 32 bytes of its header: what a
+    /// joining process reads from the file before it maps it (D294 point
+    /// 4).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    struct ShareIdentity {
+        magic: u64 = 0,
+        version: u32 = 8,
+        procs: u32 = 12,
+        files: u32 = 16,
+        records: u32 = 20,
+        names: u32 = 24,
+        name_size: u32 = 28,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 4096, no_padding)]
+    /// The catalog's header (D293, D704): its identity, where the next free
+    /// record is looked for first, and its lock.
+    #[repr(C)]
+    struct ShareHeader {
+        identity: ShareIdentity = 0,
+        next_record: u32 = 32,
+        _r0: [u8; 28] = 36,
+        /// `sys::shm`'s process-shared robust mutex (a `pthread_mutex_t`).
+        lock: [u8; 64] = 64,
+        _r1: [u8; 3968] = 128,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 16, no_padding)]
+    /// A process slot: state, generation, host pid.
+    #[repr(C)]
+    struct ShareProc {
+        state: u32 = 0,
+        generation: u32 = 4,
+        pid: u32 = 8,
+        _r0: u32 = 12,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 32, no_padding)]
+    /// A file entry: flags (`E_*`), the head of its record list (index +
+    /// 1), its identity, its name slot (index + 1).
+    #[repr(C)]
+    struct ShareFile {
+        flags: u32 = 0,
+        head: u32 = 4,
+        dev: u64 = 8,
+        ino: u64 = 16,
+        name: u32 = 24,
+        _r0: u32 = 28,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 16, no_padding)]
+    /// A record: flags (`R_*`), its process slot, its file entry, the next
+    /// record of the entry (index + 1).
+    #[repr(C)]
+    struct ShareRecord {
+        flags: u32 = 0,
+        proc: u32 = 4,
+        file: u32 = 8,
+        next: u32 = 12,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 2_641_920, no_padding)]
+    /// The whole catalog file (D293, D704), as every process of the prefix
+    /// maps it: the header, then [`PROCS`] process slots, [`FILES`] file
+    /// entries, [`RECORDS`] records and [`NAMES`] name slots of
+    /// [`NAME_SIZE`] bytes. Never a Rust value or reference: its offsets
+    /// address `SharedMap`'s atomic words. A different offset or capacity
+    /// needs a new [`VERSION`] (D688 rule 11).
+    #[repr(C)]
+    struct ShareCatalog {
+        header: ShareHeader = 0,
+        procs: [ShareProc; PROCS as usize] = 4096,
+        files: [ShareFile; FILES as usize] = 20480,
+        records: [ShareRecord; RECORDS as usize] = 544_768,
+        names: [[u8; NAME_SIZE]; NAMES as usize] = 1_593_344,
+    }
+}
+
 // The header.
-const H_MAGIC: usize = 0;
-const H_VERSION: usize = 8;
-const H_PROCS: usize = 12;
-const H_FILES: usize = 16;
-const H_RECORDS: usize = 20;
-const H_NAMES: usize = 24;
-const H_NAME_SIZE: usize = 28;
+const H_MAGIC: usize = offset_of!(ShareCatalog, header.identity.magic);
+const H_VERSION: usize = offset_of!(ShareCatalog, header.identity.version);
+const H_PROCS: usize = offset_of!(ShareCatalog, header.identity.procs);
+const H_FILES: usize = offset_of!(ShareCatalog, header.identity.files);
+const H_RECORDS: usize = offset_of!(ShareCatalog, header.identity.records);
+const H_NAMES: usize = offset_of!(ShareCatalog, header.identity.names);
+const H_NAME_SIZE: usize = offset_of!(ShareCatalog, header.identity.name_size);
 /// Where the next free record is looked for first.
-const H_NEXT_RECORD: usize = 32;
-const H_LOCK: usize = 64;
+const H_NEXT_RECORD: usize = offset_of!(ShareCatalog, header.next_record);
+const H_LOCK: usize = offset_of!(ShareCatalog, header.lock);
 
 // Process slots: state, generation, host pid.
-const P_BASE: usize = 4096;
-const P_SIZE: usize = 16;
-const P_STATE: usize = 0;
-const P_GEN: usize = 4;
-const P_PID: usize = 8;
+const P_BASE: usize = offset_of!(ShareCatalog, procs);
+const P_SIZE: usize = size_of::<ShareProc>();
+const P_STATE: usize = offset_of!(ShareProc, state);
+const P_GEN: usize = offset_of!(ShareProc, generation);
+const P_PID: usize = offset_of!(ShareProc, pid);
 
 // File entries: flags, the head of the record list, the identity, the name.
-const F_BASE: usize = P_BASE + PROCS as usize * P_SIZE;
-const F_SIZE: usize = 32;
-const F_FLAGS: usize = 0;
-const F_HEAD: usize = 4;
-const F_DEV: usize = 8;
-const F_INO: usize = 16;
-const F_NAME: usize = 24;
+const F_BASE: usize = offset_of!(ShareCatalog, files);
+const F_SIZE: usize = size_of::<ShareFile>();
+const F_FLAGS: usize = offset_of!(ShareFile, flags);
+const F_HEAD: usize = offset_of!(ShareFile, head);
+const F_DEV: usize = offset_of!(ShareFile, dev);
+const F_INO: usize = offset_of!(ShareFile, ino);
+const F_NAME: usize = offset_of!(ShareFile, name);
 
 // Records: flags, process slot, file entry, next record of the entry.
-const R_BASE: usize = F_BASE + FILES as usize * F_SIZE;
-const R_SIZE: usize = 16;
-const R_FLAGS: usize = 0;
-const R_PROC: usize = 4;
-const R_FILE: usize = 8;
-const R_NEXT: usize = 12;
+const R_BASE: usize = offset_of!(ShareCatalog, records);
+const R_SIZE: usize = size_of::<ShareRecord>();
+const R_FLAGS: usize = offset_of!(ShareRecord, flags);
+const R_PROC: usize = offset_of!(ShareRecord, proc);
+const R_FILE: usize = offset_of!(ShareRecord, file);
+const R_NEXT: usize = offset_of!(ShareRecord, next);
 
-const N_BASE: usize = R_BASE + RECORDS as usize * R_SIZE;
+const N_BASE: usize = offset_of!(ShareCatalog, names);
 /// The catalog file's length.
-pub const LEN: usize = N_BASE + NAMES as usize * NAME_SIZE;
+pub const LEN: usize = size_of::<ShareCatalog>();
 
 /// Liveness bytes, far past the end of the file (OFD locks need no data).
 const LIVENESS: u64 = 1 << 40;
@@ -173,23 +266,22 @@ fn init(file: &File) -> Result<(), NtStatus> {
     let mut guard: Option<OwnedFd> = None;
     loop {
         let len = file.metadata().map_err(not_ready)?.len();
-        let mut head = [0u8; 32];
-        if len >= 32 {
-            file.read_exact_at(&mut head, 0).map_err(not_ready)?;
+        let mut head = [0u8; ShareIdentity::SIZE];
+        if len >= ShareIdentity::SIZE as u64 {
+            file.read_exact_at(&mut head, offset_of!(ShareHeader, identity) as u64).map_err(not_ready)?;
         }
-        let w = |i: usize| u32::from_le_bytes(head[i..i + 4].try_into().expect("4 bytes"));
-        let magic = u64::from_le_bytes(head[0..8].try_into().expect("8 bytes"));
-        if magic == MAGIC {
+        let id = ShareIdentity::read_from(&head).expect("the identity's bytes");
+        if id.magic == MAGIC {
             let same = len == LEN as u64
-                && w(H_VERSION) == VERSION
-                && w(H_PROCS) == PROCS
-                && w(H_FILES) == FILES
-                && w(H_RECORDS) == RECORDS
-                && w(H_NAMES) == NAMES
-                && w(H_NAME_SIZE) == NAME_SIZE as u32;
+                && id.version == VERSION
+                && id.procs == PROCS
+                && id.files == FILES
+                && id.records == RECORDS
+                && id.names == NAMES
+                && id.name_size == NAME_SIZE as u32;
             return if same { Ok(()) } else { Err(NtStatus::DEVICE_NOT_READY) };
         }
-        if magic != 0 {
+        if id.magic != 0 {
             // A catalog of another layout (D294 point 4).
             return Err(NtStatus::DEVICE_NOT_READY);
         }
@@ -201,8 +293,8 @@ fn init(file: &File) -> Result<(), NtStatus> {
             Ok(true) => {
                 // Someone may have finished between the read and the lock.
                 let mut m = [0u8; 8];
-                if file.metadata().map_err(not_ready)?.len() >= 8 {
-                    file.read_exact_at(&mut m, 0).map_err(not_ready)?;
+                if file.metadata().map_err(not_ready)?.len() >= (H_MAGIC + m.len()) as u64 {
+                    file.read_exact_at(&mut m, H_MAGIC as u64).map_err(not_ready)?;
                 }
                 if u64::from_le_bytes(m) == 0 {
                     let made = (|| -> std::io::Result<()> {

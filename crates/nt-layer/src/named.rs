@@ -17,6 +17,7 @@
 
 use std::fs::File;
 use std::io::{ErrorKind, Read};
+use std::mem::{offset_of, size_of};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::fs::FileExt;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -40,30 +41,31 @@ pub const MAX_NAME: usize = 256;
 const MAGIC: u32 = 0x5050_574D;
 const VERSION: u32 = 1;
 /// Settings at offset 0; slot records after them.
-const RECORDS: u64 = 64;
-const RECORD: u64 = 32;
+const RECORDS: u64 = offset_of!(LockFile, records) as u64;
+const RECORD: u64 = size_of::<SlotRecord>() as u64;
 /// Lock bytes, far past the data.
 const LOCK_SLOTS: u64 = 1 << 20;
 const LOCK_CREATE: u64 = LOCK_SLOTS + 4096;
 
 /// The flow blocks (D285): one per slot, after the slot records.
-const FLOW: usize = 16384;
-const FLOW_SLOT: usize = 128;
+const FLOW: usize = offset_of!(LockFile, flow);
+const FLOW_SLOT: usize = size_of::<FlowBlock>();
 /// The `lock` file's length, which the flow blocks need.
-const FILE_LEN: u64 = (FLOW + FLOW_SLOT * SLOTS as usize).next_multiple_of(4096) as u64;
+const FILE_LEN: u64 = size_of::<LockFile>() as u64;
 /// Offsets in a flow block: the generation, then one part per direction
 /// (0: client to server, 1: server to client).
-const FLOW_DIR: usize = 8;
-const FLOW_DIR_SIZE: usize = 48;
-const F_SENT: usize = 0;
-const F_CONSUMED: usize = 8;
-const F_SEQ: usize = 16;
-const F_WAITERS: usize = 20;
-const F_SERIAL: usize = 24;
-const F_CUT: usize = 28;
+const FLOW_GEN: usize = offset_of!(FlowBlock, generation);
+const FLOW_DIR: usize = offset_of!(FlowBlock, dirs);
+const FLOW_DIR_SIZE: usize = size_of::<FlowDir>();
+const F_SENT: usize = offset_of!(FlowDir, sent);
+const F_CONSUMED: usize = offset_of!(FlowDir, consumed);
+const F_SEQ: usize = offset_of!(FlowDir, seq);
+const F_WAITERS: usize = offset_of!(FlowDir, waiters);
+const F_SERIAL: usize = offset_of!(FlowDir, serial);
+const F_CUT: usize = offset_of!(FlowDir, cut);
 /// The sender of a message pipe's direction: 0, or the host process id of
 /// the writer sending a message's records (D286).
-const F_SENDER: usize = 32;
+const F_SENDER: usize = offset_of!(FlowDir, sender);
 /// How long a sender word may name a process before its liveness is
 /// checked (a writer that died while sending, D286).
 const SENDER_CHECK: Duration = Duration::from_secs(1);
@@ -73,8 +75,8 @@ const SENDER_CHECK: Duration = Duration::from_secs(1);
 pub const CAP: usize = 65536;
 /// A slot record's process ids (D347), after its five words: the server
 /// instance's creator and the connected client's opener.
-const SERVER_PID: u64 = 20;
-const CLIENT_PID: u64 = 24;
+const SERVER_PID: u64 = offset_of!(SlotRecord, server_pid) as u64;
+const CLIENT_PID: u64 = offset_of!(SlotRecord, client_pid) as u64;
 
 /// Record tags (D285).
 const TAG_MESSAGE: u8 = b'M';
@@ -121,17 +123,106 @@ impl Settings {
     }
 }
 
-/// One slot's record.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Record {
-    state: u32,
-    /// The generation of the slot's current or last listening period.
-    listen: u32,
-    /// The generation the server last disconnected.
-    disconnected: u32,
-    /// The instance's quotas, which its client reports (observed).
-    inbound: u32,
-    outbound: u32,
+nt_types::abi_struct! {
+    #[layout(size = 20, no_padding, plain)]
+    /// One slot's record: the five words at the head of its
+    /// [`SlotRecord`], read and written together.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    struct Record {
+        state: u32 = 0,
+        /// The generation of the slot's current or last listening period.
+        listen: u32 = 4,
+        /// The generation the server last disconnected.
+        disconnected: u32 = 8,
+        /// The instance's quotas, which its client reports (observed).
+        inbound: u32 = 12,
+        outbound: u32 = 16,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 32, no_padding, plain)]
+    /// The pipe-wide settings at offset 0 of the `lock` file (D284, D704),
+    /// as the first instance writes them: whole, with one `pwrite`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    struct PipeSettings {
+        /// [`MAGIC`].
+        magic: u32 = 0,
+        /// [`VERSION`].
+        version: u32 = 4,
+        /// 1 for a message pipe.
+        message: u32 = 8,
+        config: u32 = 12,
+        max_instances: u32 = 16,
+        _pad: u32 = 20,
+        default_timeout: i64 = 24,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 32, no_padding)]
+    /// A slot's record in the `lock` file (D284, D347): its five words,
+    /// read and written together with one `pread`/`pwrite`, then the
+    /// process ids, each read and written alone.
+    #[repr(C)]
+    struct SlotRecord {
+        record: Record = 0,
+        /// The server instance's creator.
+        server_pid: u32 = 20,
+        /// The connected client's opener.
+        client_pid: u32 = 24,
+        _r0: u32 = 28,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 48, no_padding)]
+    /// One direction of a connection's flow block (D285, D286).
+    #[repr(C)]
+    struct FlowDir {
+        sent: u64 = 0,
+        consumed: u64 = 8,
+        seq: u32 = 16,
+        waiters: u32 = 20,
+        serial: u32 = 24,
+        cut: u32 = 28,
+        sender: u32 = 32,
+        _r0: [u8; 12] = 36,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 128, no_padding)]
+    /// A slot's flow block (D285): the connection's generation, then one
+    /// part per direction (0: client to server, 1: server to client).
+    #[repr(C)]
+    struct FlowBlock {
+        generation: u32 = 0,
+        _r0: u32 = 4,
+        dirs: [FlowDir; 2] = 8,
+        _r1: [u8; 24] = 104,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 49_152, no_padding)]
+    /// A pipe's `lock` file (D284, D285, D704), which every process that
+    /// creates or opens the pipe reads: the settings and the slot records
+    /// through `pread`/`pwrite`, the flow blocks through a shared mapping
+    /// (never a Rust value or reference). The byte-range locks
+    /// ([`LOCK_SLOTS`], [`LOCK_CREATE`]) lie past its end. A different
+    /// offset needs a new [`VERSION`] (D688 rule 11).
+    #[repr(C)]
+    struct LockFile {
+        settings: PipeSettings = 0,
+        _r0: [u8; 32] = 32,
+        records: [SlotRecord; SLOTS as usize] = 64,
+        _r1: [u8; 8160] = 8224,
+        flow: [FlowBlock; SLOTS as usize] = 16384,
+        _r2: [u8; 128] = 49024,
+    }
 }
 
 /// A pipe's directory and its `lock` file (one open file description of
@@ -187,7 +278,7 @@ impl PipeDir {
     fn reset_flow(&self, slot: u32, generation: u32) {
         let Some(map) = self.flow_map() else { return };
         let base = FLOW + FLOW_SLOT * slot as usize;
-        map.u32_at(base).store(0, Ordering::SeqCst);
+        map.u32_at(base + FLOW_GEN).store(0, Ordering::SeqCst);
         for d in 0..2 {
             let o = base + FLOW_DIR + FLOW_DIR_SIZE * d;
             map.u64_at(o + F_SENT).store(0, Ordering::SeqCst);
@@ -199,62 +290,72 @@ impl PipeDir {
             map.u32_at(o + F_SEQ).fetch_add(1, Ordering::SeqCst);
             sys::shm::futex_wake(map.u32_at(o + F_SEQ), u32::MAX);
         }
-        map.u32_at(base).store(generation, Ordering::SeqCst);
+        map.u32_at(base + FLOW_GEN).store(generation, Ordering::SeqCst);
     }
 
     fn settings(&self) -> Option<Settings> {
-        let mut b = [0u8; 32];
-        self.file.read_exact_at(&mut b, 0).ok()?;
-        let w = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().expect("4 bytes"));
-        if w(0) != MAGIC || w(4) != VERSION {
+        let mut b = [0u8; PipeSettings::SIZE];
+        self.file.read_exact_at(&mut b, offset_of!(LockFile, settings) as u64).ok()?;
+        let s = PipeSettings::read_from(&b)?;
+        if s.magic != MAGIC || s.version != VERSION {
             return None;
         }
         Some(Settings {
-            message: w(8) != 0,
-            config: w(12),
-            max_instances: w(16),
-            default_timeout: i64::from_le_bytes(b[24..32].try_into().expect("8 bytes")),
+            message: s.message != 0,
+            config: s.config,
+            max_instances: s.max_instances,
+            default_timeout: s.default_timeout,
         })
     }
 
     fn write_settings(&self, s: &Settings) -> std::io::Result<()> {
-        let mut b = [0u8; 32];
-        for (i, v) in [MAGIC, VERSION, s.message as u32, s.config, s.max_instances].iter().enumerate() {
-            b[4 * i..4 * i + 4].copy_from_slice(&v.to_le_bytes());
+        let mut b = [0u8; PipeSettings::SIZE];
+        PipeSettings {
+            magic: MAGIC,
+            version: VERSION,
+            message: s.message as u32,
+            config: s.config,
+            max_instances: s.max_instances,
+            _pad: 0,
+            default_timeout: s.default_timeout,
         }
-        b[24..32].copy_from_slice(&s.default_timeout.to_le_bytes());
-        self.file.write_all_at(&b, 0)
+        .write_to(&mut b);
+        self.file.write_all_at(&b, offset_of!(LockFile, settings) as u64)
+    }
+
+    /// Slot `slot`'s record's offset in the file.
+    fn record_at(slot: u32) -> u64 {
+        RECORDS + RECORD * slot as u64
     }
 
     fn record(&self, slot: u32) -> Record {
-        let mut b = [0u8; 20];
-        if self.file.read_exact_at(&mut b, RECORDS + RECORD * slot as u64).is_err() {
+        let mut b = [0u8; Record::SIZE];
+        let at = Self::record_at(slot) + offset_of!(SlotRecord, record) as u64;
+        if self.file.read_exact_at(&mut b, at).is_err() {
             return Record::default();
         }
-        let w = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().expect("4 bytes"));
-        Record { state: w(0), listen: w(4), disconnected: w(8), inbound: w(12), outbound: w(16) }
+        Record::read_from(&b).expect("a record's bytes")
     }
 
+    /// Write the record's five words, not the process ids after them.
     fn set_record(&self, slot: u32, r: Record) {
-        let mut b = [0u8; 20];
-        for (i, v) in [r.state, r.listen, r.disconnected, r.inbound, r.outbound].iter().enumerate() {
-            b[4 * i..4 * i + 4].copy_from_slice(&v.to_le_bytes());
-        }
-        let _ = self.file.write_all_at(&b, RECORDS + RECORD * slot as u64);
+        let mut b = [0u8; Record::SIZE];
+        r.write_to(&mut b);
+        let _ = self.file.write_all_at(&b, Self::record_at(slot) + offset_of!(SlotRecord, record) as u64);
     }
 
     /// A Windows process id of the slot's record (D347): [`SERVER_PID`] or
     /// [`CLIENT_PID`], 0 for none.
     fn pid(&self, slot: u32, which: u64) -> u32 {
         let mut b = [0u8; 4];
-        match self.file.read_exact_at(&mut b, RECORDS + RECORD * slot as u64 + which) {
+        match self.file.read_exact_at(&mut b, Self::record_at(slot) + which) {
             Ok(()) => u32::from_le_bytes(b),
             Err(_) => 0,
         }
     }
 
     fn set_pid(&self, slot: u32, which: u64, pid: u32) {
-        let _ = self.file.write_all_at(&pid.to_le_bytes(), RECORDS + RECORD * slot as u64 + which);
+        let _ = self.file.write_all_at(&pid.to_le_bytes(), Self::record_at(slot) + which);
     }
 
     fn set_state(&self, slot: u32, state: u32) {
@@ -368,7 +469,7 @@ impl Flow {
 
     /// Does the block still count this connection?
     pub fn live(&self) -> bool {
-        self.map.u32_at(self.base).load(Ordering::SeqCst) == self.generation
+        self.map.u32_at(self.base + FLOW_GEN).load(Ordering::SeqCst) == self.generation
     }
 
     pub fn sent(&self, d: usize) -> u64 {
