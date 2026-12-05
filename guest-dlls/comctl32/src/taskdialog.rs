@@ -25,7 +25,7 @@ use core::mem::size_of;
 use core::sync::atomic::{AtomicU32, Ordering};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
-use nt_types::abi::{NonClientMetricsW, TaskDialogButton, TaskDialogConfig, TextMetricW};
+use nt_types::abi::{LogFontW, NonClientMetricsW, TaskDialogButton, TaskDialogConfig, TextMetricW};
 
 const S_OK: u32 = 0;
 const S_FALSE: u64 = 1;
@@ -851,12 +851,11 @@ fn instruction_font(h: u64, st: St) {
     if c == 0 || font == 0 {
         return;
     }
-    let mut lf = [0u8; 92];
-    if im::GetObjectW(font, 92, ptr::addr_of(&mut lf)) == 0 {
+    let mut lf = LogFontW::default();
+    if im::GetObjectW(font, size_of::<LogFontW>() as i32, ptr::addr_of(&mut lf)) == 0 {
         return;
     }
-    let height = i32::from_le_bytes(lf[..4].try_into().expect("4"));
-    lf[..4].copy_from_slice(&(height * 4 / 3).to_le_bytes());
+    lf.height = lf.height * 4 / 3;
     let big = im::CreateFontIndirectW(ptr::addr_of(&mut lf));
     if big != 0 {
         set!(st, font, big);

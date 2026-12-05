@@ -10,7 +10,7 @@ use controls::imagelist as rules;
 use core::sync::atomic::{AtomicU64, Ordering};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
-use nt_types::abi::{ImageInfo, Rect};
+use nt_types::abi::{Bitmap, BitmapInfo2, BitmapInfoHeader, IconInfo, ImageInfo, Rect};
 
 const MAGIC: u64 = u64::from_le_bytes(*b"MWIMLIST");
 const ILC_MASK: u32 = 0x1;
@@ -141,18 +141,22 @@ impl List {
 
 /// A top-down DIB section, `bpp` 32 or 1 (black and white palette).
 fn section(w: i32, h: i32, bpp: u16) -> Option<(u64, u64)> {
-    let mut bmi = [0u8; 48];
-    bmi[..4].copy_from_slice(&40u32.to_le_bytes());
-    bmi[4..8].copy_from_slice(&w.to_le_bytes());
-    bmi[8..12].copy_from_slice(&(-h).to_le_bytes());
-    bmi[12..14].copy_from_slice(&1u16.to_le_bytes());
-    bmi[14..16].copy_from_slice(&bpp.to_le_bytes());
-    if bpp == 1 {
-        bmi[32..36].copy_from_slice(&2u32.to_le_bytes());
-        bmi[44..47].copy_from_slice(&[0xFF, 0xFF, 0xFF]);
-    }
+    let mono = bpp == 1;
+    let mut bmi = BitmapInfo2 {
+        header: BitmapInfoHeader {
+            size: core::mem::size_of::<BitmapInfoHeader>() as u32,
+            width: w,
+            height: -h,
+            planes: 1,
+            bit_count: bpp,
+            clr_used: if mono { 2 } else { 0 },
+            ..BitmapInfoHeader::default()
+        },
+        // Black and white.
+        colors: [0, if mono { 0x00FF_FFFF } else { 0 }],
+    };
     let mut bits = 0u64;
-    let h = im::CreateDIBSection(0, bmi.as_ptr() as u64, 0, ptr::addr_of(&mut bits), 0, 0);
+    let h = im::CreateDIBSection(0, ptr::addr_of(&mut bmi), 0, ptr::addr_of(&mut bits), 0, 0);
     if h == 0 || bits == 0 {
         if h != 0 {
             im::DeleteObject(h);
@@ -258,12 +262,11 @@ fn blacken(l: &List, first: usize, n: usize) {
 
 /// A bitmap's width and height (GetObject's BITMAP).
 fn size_of(bitmap: u64) -> Option<(i32, i32)> {
-    let mut bm = [0u8; 32];
-    if im::GetObjectW(bitmap, 32, ptr::addr_of(&mut bm)) == 0 {
+    let mut bm = Bitmap::default();
+    if im::GetObjectW(bitmap, core::mem::size_of::<Bitmap>() as i32, ptr::addr_of(&mut bm)) == 0 {
         return None;
     }
-    let v = |i: usize| i32::from_le_bytes(bm[i..i + 4].try_into().expect("4 bytes"));
-    Some((v(4), v(8)))
+    Some((bm.width, bm.height))
 }
 
 /// `image`'s images (and `mask`'s) appended at `at`: the bitmap's width in
@@ -558,10 +561,7 @@ fn icon_of(l: &List, i: usize) -> u64 {
                 im::PatBlt(d, 0, 0, l.cx, l.cy, BLACKNESS);
             }
         });
-        let mut ii = [0u8; 32];
-        ii[..4].copy_from_slice(&1u32.to_le_bytes());
-        ii[16..24].copy_from_slice(&mask.to_le_bytes());
-        ii[24..32].copy_from_slice(&color.to_le_bytes());
+        let mut ii = IconInfo { icon: 1, mask, color, ..IconInfo::default() };
         icon = im::CreateIconIndirect(ptr::addr_of(&mut ii));
     }
     for b in [color, mask] {

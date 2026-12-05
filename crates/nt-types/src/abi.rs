@@ -102,10 +102,10 @@ pub use file::{
     FileZeroDataInformation,
 };
 pub use gdi::{
-    Bitmap, BitmapInfoHeader, DevModeA, DevModeW, DibSection, DisplayDeviceA, DisplayDeviceW, EnumLogFontExA,
-    EnumLogFontExW, ExtLogPen, Fixed, FontSignature, GlyphMetrics, LogBrush, LogFontA, LogFontW, LogPalette, LogPen,
-    Mat2, NewTextMetricA, NewTextMetricExA, NewTextMetricExW, NewTextMetricW, OutlineTextMetricW, PaletteEntry, Panose,
-    PointFx, TextMetricA, TextMetricW, TtPolyCurveHead, TtPolygonHeader, XForm,
+    Bitmap, BitmapInfo2, BitmapInfoHeader, DevModeA, DevModeW, DibSection, DisplayDeviceA, DisplayDeviceW,
+    EnumLogFontExA, EnumLogFontExW, ExtLogPen, Fixed, FontSignature, GlyphMetrics, LogBrush, LogFontA, LogFontW,
+    LogPalette, LogPen, Mat2, NewTextMetricA, NewTextMetricExA, NewTextMetricExW, NewTextMetricW, OutlineTextMetricW,
+    PaletteEntry, Panose, PointFx, TextMetricA, TextMetricW, TtPolyCurveHead, TtPolygonHeader, XForm,
 };
 pub use imm::{CandidateForm, CompositionForm, InputContext};
 pub use info::{

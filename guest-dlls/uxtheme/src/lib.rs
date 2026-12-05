@@ -261,16 +261,6 @@ static SERIAL: AtomicU64 = AtomicU64::new(1);
 const NOTE_ANIMATION: u32 = 1;
 const NOTE_FULL: u32 = 8;
 
-/// `BITMAPINFO` with two palette entries, black and white, for 1 bit (the
-/// 32-bit formats have none to read). 48 bytes, none of them padding.
-#[repr(C)]
-struct BitmapInfo2 {
-    header: abi::BitmapInfoHeader,
-    /// `RGBQUAD bmiColors[2]` as `0x00RRGGBB`.
-    colors: [u32; 2],
-}
-const _: () = assert!(size_of::<BitmapInfo2>() == 48);
-
 /// The buffer's bitmap in `format`, `w` by `h`.
 fn buffer_bitmap(target: u64, format: Format, w: i32, h: i32) -> u64 {
     let (top_down, bits) = match format {
@@ -279,7 +269,8 @@ fn buffer_bitmap(target: u64, format: Format, w: i32, h: i32) -> u64 {
         Format::TopDownDib => (true, 32),
         Format::TopDownMonoDib => (true, 1),
     };
-    let mut info = BitmapInfo2 {
+    // Two palette entries, black and white, for 1 bit.
+    let mut info = abi::BitmapInfo2 {
         header: abi::BitmapInfoHeader {
             size: size_of::<abi::BitmapInfoHeader>() as u32,
             width: w,

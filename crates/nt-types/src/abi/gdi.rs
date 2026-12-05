@@ -364,6 +364,22 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 48, no_padding)]
+    /// `BITMAPINFO` (`wingdi.h`) with two `RGBQUAD`s in `bmiColors` (at
+    /// 40): a 1-bit DIB's black and white palette; the 32-bit formats read
+    /// none. Before: uxtheme `lib.rs`'s own `BitmapInfo2` (the header, then
+    /// the colours), and comctl32 `imagelist.rs` `section`, a `[u8; 48]`
+    /// (the header from 0, `biClrUsed` 2 at 32, white at 44).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BitmapInfo2 {
+        pub header: BitmapInfoHeader = 0,
+        /// `RGBQUAD bmiColors[2]` as `0x00RRGGBB`.
+        pub colors: [u32; 2] = 40,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 32, no_padding, plain)]
     /// `BITMAP` (`wingdi.h`): GetObject's answer for a bitmap. Before: gdi's
     /// `bitmap_object`, the width at 4, height 8, width bytes 12, planes 16,

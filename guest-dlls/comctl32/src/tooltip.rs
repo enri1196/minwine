@@ -476,10 +476,9 @@ fn text_size(h: u64, b: Block, s: u64) -> (i32, i32) {
 /// The screen's work area around a point.
 fn work_area(x: i32, y: i32) -> Rect {
     let m = im::MonitorFromPoint(u64::from(x as u32) | (u64::from(y as u32) << 32), 2);
-    let mut mi = [0u8; 40];
-    mi[..4].copy_from_slice(&40u32.to_le_bytes());
+    let mut mi = abi::MonitorInfo { cb_size: size_of::<abi::MonitorInfo>() as u32, ..abi::MonitorInfo::default() };
     if m != 0 && im::GetMonitorInfoW(m, ptr::addr_of(&mut mi)) != 0 {
-        return ctl::read_rect(ptr::addr_of(&mut mi) + 20);
+        return ctl::from_abi(mi.work);
     }
     Rect { l: 0, t: 0, r: im::GetSystemMetrics(0), b: im::GetSystemMetrics(1) }
 }

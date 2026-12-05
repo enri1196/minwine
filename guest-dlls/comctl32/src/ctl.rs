@@ -476,7 +476,7 @@ pub(crate) fn font_height(h: u64, font: u64) -> i32 {
 
 // ------------------------------------------------------------ rectangles and points
 
-fn from_abi(r: abi::Rect) -> Rect {
+pub(crate) fn from_abi(r: abi::Rect) -> Rect {
     Rect { l: r.left, t: r.top, r: r.right, b: r.bottom }
 }
 
@@ -695,10 +695,12 @@ pub(crate) fn redraw_rect(h: u64, r: Rect) {
 
 /// Ask for WM_MOUSELEAVE (TME_LEAVE).
 pub(crate) fn track_leave(h: u64) {
-    let mut tme = [0u8; 24];
-    tme[..4].copy_from_slice(&24u32.to_le_bytes());
-    tme[4..8].copy_from_slice(&2u32.to_le_bytes());
-    tme[8..16].copy_from_slice(&h.to_le_bytes());
+    let mut tme = abi::TrackMouseEvent {
+        cb_size: size_of::<abi::TrackMouseEvent>() as u32,
+        flags: 2,
+        hwnd_track: h,
+        ..abi::TrackMouseEvent::default()
+    };
     im::TrackMouseEvent(ptr::addr_of(&mut tme));
 }
 
@@ -760,15 +762,16 @@ pub(crate) fn relay(tip: u64, h: u64, m: u32, wp: u64, lp: u64) {
 /// finds it, Learn "About Window Classes") with 8 window extra bytes.
 /// True when it registered or already was.
 pub(crate) fn register_class(name: &[u16], style: u32, proc: u64, cursor: u64, brush: u64) -> bool {
-    let mut wc = [0u8; 80];
-    wc[..4].copy_from_slice(&80u32.to_le_bytes());
-    wc[4..8].copy_from_slice(&(style | 0x4000).to_le_bytes());
-    wc[8..16].copy_from_slice(&proc.to_le_bytes());
-    wc[20..24].copy_from_slice(&8u32.to_le_bytes());
-    wc[24..32].copy_from_slice(&crate::instance().to_le_bytes());
-    let cursor = im::LoadCursorW(0, cursor);
-    wc[40..48].copy_from_slice(&cursor.to_le_bytes());
-    wc[48..56].copy_from_slice(&brush.to_le_bytes());
-    wc[64..72].copy_from_slice(&(name.as_ptr() as u64).to_le_bytes());
+    let mut wc = abi::WndClassExW {
+        cb_size: size_of::<abi::WndClassExW>() as u32,
+        style: style | 0x4000,
+        wnd_proc: proc,
+        wnd_extra: 8,
+        instance: crate::instance(),
+        cursor: im::LoadCursorW(0, cursor),
+        background: brush,
+        class_name: name.as_ptr() as u64,
+        ..abi::WndClassExW::default()
+    };
     im::RegisterClassExW(ptr::addr_of(&mut wc)) != 0 || ptr::last_error() == 1410
 }
