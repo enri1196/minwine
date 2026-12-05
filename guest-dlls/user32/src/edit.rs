@@ -1327,17 +1327,16 @@ fn select_pair(h: u64, anchor: usize, caret: usize) {
 }
 
 /// The word a double click at `p` selects: an EM_SETWORDBREAKPROC
-/// procedure's (WB_LEFT 0, WB_RIGHT 1), else the default rule's.
+/// procedure's (WB_LEFT 0, WB_RIGHT 1), else the default rule's. An empty
+/// text calls no procedure (D712, run ctl-defects r1 `empty.dblclk.calls=0`).
 fn word_of(h: u64, p: usize) -> Option<(usize, usize)> {
     let c = Ctl::get(h)?;
     let text = Text::open(&c.st)?;
-    if c.st.word_break != 0 {
+    if c.st.word_break != 0 && c.st.len > 0 {
         // The program's procedure gets the locked text's address, with no
         // view of it alive (it may change the text, D688 rule 1).
         let t = text.slice();
-        // An empty text passes an empty slice's address, as before (not
-        // the block's: a behaviour to settle apart from step 7).
-        let lpch = if t.is_empty() { core::ptr::NonNull::<u16>::dangling().as_ptr() as u64 } else { t.ptr().addr() };
+        let lpch = t.ptr().addr();
         let call = |code: u64| {
             crate::proc::call4(crate::proc::Guard::None, c.st.word_break, lpch, p as u64, t.len() as u64, code) as u32
                 as usize

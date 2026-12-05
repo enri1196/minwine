@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-699 entries: 688 active, 11 superseded.
+700 entries: 689 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -407,7 +407,7 @@ is in `claude.md`, section "Decisions".
 | D391 | A timer resolution request of 1 ms or finer gives the guest's threads 1 ns timer slack | active | M9 | — | — | [D391-a-timer-resolution-request-of-1-ms-or-finer-gives-the-guests-threads-1-ns-timer-slack.md](D391-a-timer-resolution-request-of-1-ms-or-finer-gives-the-guests-threads-1-ns-timer-slack.md) |
 | D392 | An asynchronous regular-file read the page cache holds completes before its call returns | active | M9 | — | — | [D392-an-asynchronous-regular-file-read-the-page-cache-holds-completes-before-its-call-returns.md](D392-an-asynchronous-regular-file-read-the-page-cache-holds-completes-before-its-call-returns.md) |
 | D393 | Each thread keeps a small cache of free blocks in front of the process heap | active | M9 | — | — | [D393-each-thread-keeps-a-small-cache-of-free-blocks-in-front-of-the-process-heap.md](D393-each-thread-keeps-a-small-cache-of-free-blocks-in-front-of-the-process-heap.md) |
-| D394 | M9 Task 26: the Edit control as built (amends D371) | active | M9 | D395, D397, D410, D411, D415, D449 | — | [D394-m9-task-26-the-edit-control-as-built-amends-d371.md](D394-m9-task-26-the-edit-control-as-built-amends-d371.md) |
+| D394 | M9 Task 26: the Edit control as built (amends D371) | active | M9 | D395, D397, D410, D411, D415, D449, D712 | — | [D394-m9-task-26-the-edit-control-as-built-amends-d371.md](D394-m9-task-26-the-edit-control-as-built-amends-d371.md) |
 | D395 | M9 Task 26: scroll bars, ScrollWindow and child frames as built (amends D371, D366, D394) | active | M9 | D442, D449 | — | [D395-m9-task-26-scroll-bars-scrollwindow-and-child-frames-as-built-amends-d371-d366-d394.md](D395-m9-task-26-scroll-bars-scrollwindow-and-child-frames-as-built-amends-d371-d366-d394.md) |
 | D396 | M9 Task 26: the ListBox and ComboBox controls as built (amends D371) | active | M9 | D397, D411, D449 | — | [D396-m9-task-26-the-listbox-and-combobox-controls-as-built-amends-d371.md](D396-m9-task-26-the-listbox-and-combobox-controls-as-built-amends-d371.md) |
 | D397 | M9 Task 26: the dialog manager and MessageBox as built (amends D371, D367, D387, D394, D396) | active | M9 | D399, D442 | — | [D397-m9-task-26-the-dialog-manager-and-messagebox-as-built-amends-d371-d367-d387-d394-d396.md](D397-m9-task-26-the-dialog-manager-and-messagebox-as-built-amends-d371-d367-d387-d394-d396.md) |
@@ -724,5 +724,6 @@ is in `claude.md`, section "Decisions".
 | D709 | Typed guest memory for operation 114's audio records: their writer and readers | active | M9 | — | — | [D709-typed-guest-memory-for-operation-114-s-audio-records-their-writer-and-readers.md](D709-typed-guest-memory-for-operation-114-s-audio-records-their-writer-and-readers.md) |
 | D710 | TCN_KEYDOWN's NMTCKEYDOWN flags at offset 26 (native run ctl-defects r1) | active | M9 | — | — | [D710-tcn-keydown-s-nmtckeydown-flags-at-offset-26-native-run-ctl-defects-r1.md](D710-tcn-keydown-s-nmtckeydown-flags-at-offset-26-native-run-ctl-defects-r1.md) |
 | D711 | The rebar's NMREBAR in RBN_DELETINGBAND and RBN_DELETEDBAND, as comctl32 6 fills it (native run ctl-defects r1) | active | M9 | — | — | [D711-rebar-s-nmrebar-in-rbn-deletingband-and-rbn-deletedband-as-comctl32-6-fills-it-native-run-ctl-defects-r1.md](D711-rebar-s-nmrebar-in-rbn-deletingband-and-rbn-deletedband-as-comctl32-6-fills-it-native-run-ctl-defects-r1.md) |
+| D712 | An edit control with no text calls no word-break procedure (native run ctl-defects r1) | active | M9 | — | — | [D712-an-edit-control-with-no-text-calls-no-word-break-procedure-native-run-ctl-defects-r1.md](D712-an-edit-control-with-no-text-calls-no-word-break-procedure-native-run-ctl-defects-r1.md) |
 
 <!-- index:end -->
