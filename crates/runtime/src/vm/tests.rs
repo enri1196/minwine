@@ -248,3 +248,108 @@ fn partial_release_splits_the_reservation() {
     assert_eq!(vm.region_at(a + 0x2_0000), None);
     assert_eq!(vm.region_at(a + 0x1_0010), Some((a + 0x1_0000, 0x1_0000, MemType::Private)));
 }
+
+// ---- write watches (D730), on the mock host's written bits
+
+/// The written pages of a watched reservation, as page indices.
+fn written(vm: &mut Vm<MockHost>, a: u64, pages: u64, max: u64, reset: bool) -> Vec<u64> {
+    let mut out = Vec::new();
+    vm.written_pages(a, a + pages * 0x1000, max, reset, &mut out).unwrap();
+    out.iter().map(|p| (p - a) / 0x1000).collect()
+}
+
+#[test]
+fn a_watched_reservation_records_writes_through_commit_protect_and_decommit() {
+    let mut vm = vm();
+    let a = vm.reserve_watched(None, 0x1_0000, Protect::ReadWrite, false).unwrap();
+    assert_eq!(vm.watched_region(a, a + 0x1_0000), Some((a, 0x1_0000)));
+    assert_eq!(vm.watched_region(a + 0x1000, a + 0x2000), Some((a, 0x1_0000)), "a window of it");
+    assert_eq!(vm.watched_region(a, a + 0x1_1000), None, "past its end");
+    assert_eq!(written(&mut vm, a, 16, 0, false), Vec::<u64>::new(), "reserved pages are never written");
+    // A plain commit inside it is watched (r1 `gw-va-after-ww-reserve-commit`).
+    vm.commit(a, 0x8000, Protect::ReadWrite).unwrap();
+    assert_eq!(written(&mut vm, a, 16, 0, false), Vec::<u64>::new(), "a commit writes nothing");
+    for p in [5, 0, 3, 1] {
+        vm.write(a + p * 0x1000 + 7, &[1]).unwrap();
+    }
+    assert_eq!(written(&mut vm, a, 16, 0, false), [0, 1, 3, 5]);
+    // Protection changes keep the bits and report nothing.
+    vm.protect(a + 0x1000, 0x2000, Protect::ReadOnly).unwrap();
+    vm.protect(a + 0x6000, 0x1000, Protect::NoAccess).unwrap();
+    assert_eq!(written(&mut vm, a, 16, 0, false), [0, 1, 3, 5]);
+    // Decommit clears a page's bit (r1 `after-decommit-3`): the host's
+    // decommit leaves it reading as written, so the VA manager protects it
+    // again.
+    vm.decommit(a + 0x3000, 0x1000).unwrap();
+    assert_eq!(written(&mut vm, a, 16, 0, false), [0, 1, 5]);
+    vm.commit(a + 0x3000, 0x1000, Protect::ReadWrite).unwrap();
+    assert_eq!(written(&mut vm, a, 16, 0, false), [0, 1, 5], "a recommit reports nothing");
+    // `max` and reset: only the pages returned.
+    assert_eq!(written(&mut vm, a, 16, 2, true), [0, 1]);
+    assert_eq!(written(&mut vm, a, 16, 0, true), [5]);
+    assert_eq!(written(&mut vm, a, 16, 0, false), Vec::<u64>::new());
+    // Out of a watched region: refused, and the host is not asked.
+    let plain = vm.reserve(None, 0x1000, MemType::Private, Protect::ReadWrite).unwrap();
+    let scans = vm.host.scans.len();
+    let mut out = Vec::new();
+    assert_eq!(vm.written_pages(plain, plain + 0x1000, 0, false, &mut out), Err(VmError::NotReserved { addr: plain }));
+    assert_eq!(vm.written_pages(a, a + 0x1_1000, 0, false, &mut out), Err(VmError::NotReserved { addr: a }));
+    assert_eq!(vm.host.scans.len(), scans);
+    assert_eq!(vm.watched_region(plain, plain + 0x1000), None);
+}
+
+#[test]
+fn reserve_and_commit_with_a_watch_and_release_ends_it() {
+    let mut vm = vm();
+    let a = vm.reserve_watched(None, 0x4_0000, Protect::ReadWrite, true).unwrap();
+    assert_eq!(vm.query(a).unwrap().state, State::Committed(Protect::ReadWrite));
+    assert_eq!(vm.host.watched.len(), 0x40, "every page of the reservation");
+    vm.write(a + 0x1_0000, &[1]).unwrap();
+    vm.write(a + 0x3_0000, &[1]).unwrap();
+    // A partial release splits the region; both pieces stay watched.
+    vm.release_range(a + 0x1_0000, 0x1_0000).unwrap();
+    assert_eq!(vm.host.watched.len(), 0x30);
+    assert_eq!(vm.watched_region(a, a + 0x1_0000), Some((a, 0x1_0000)));
+    assert_eq!(vm.watched_region(a + 0x2_0000, a + 0x4_0000), Some((a + 0x2_0000, 0x2_0000)));
+    assert_eq!(written(&mut vm, a + 0x2_0000, 0x20, 0, false), [0x10]);
+    vm.release(a).unwrap();
+    vm.release(a + 0x2_0000).unwrap();
+    assert!(vm.host.watched.is_empty() && vm.host.written.is_empty());
+    // The same range placed again later is not watched.
+    let b = vm.reserve(Some(a), 0x1_0000, MemType::Private, Protect::ReadWrite).unwrap();
+    assert_eq!(vm.watched_region(b, b + 0x1000), None);
+    assert!(vm.host.watched.is_empty());
+}
+
+#[test]
+fn reset_written_crosses_regions_and_skips_unwatched_ones() {
+    let mut vm = vm();
+    let a = vm.reserve_watched(Some(0x10_0000), 0x1_0000, Protect::ReadWrite, true).unwrap();
+    let b = vm.reserve(Some(0x11_0000), 0x1_0000, MemType::Private, Protect::ReadWrite).unwrap();
+    let c = vm.reserve_watched(Some(0x12_0000), 0x1_0000, Protect::ReadWrite, true).unwrap();
+    vm.commit(b, 0x1_0000, Protect::ReadWrite).unwrap();
+    for p in [a + 0xF000, b, c, c + 0x1000] {
+        vm.write(p, &[1]).unwrap();
+    }
+    vm.reset_written(a + 0xF000, c + 0x1000).unwrap();
+    assert_eq!(written(&mut vm, a, 16, 0, false), Vec::<u64>::new());
+    assert_eq!(written(&mut vm, c, 16, 0, false), [1], "only the range given");
+    assert!(vm.host.scans.iter().all(|&(s, _, _, _)| s != b), "the plain region is not scanned");
+}
+
+#[test]
+fn a_failed_watch_maps_nothing() {
+    let mut vm = vm();
+    vm.host.no_write_watch = Some("no userfaultfd".into());
+    assert_eq!(vm.write_watch_ready(), Err("no userfaultfd".into()));
+    vm.host.no_write_watch = None;
+    assert_eq!(vm.write_watch_ready(), Ok(()));
+    // A registration that fails takes the new mapping with it: no region,
+    // no host pages, and (an occupied range included) no retry elsewhere.
+    for e in [HostError::Other("register".into()), HostError::Occupied] {
+        vm.host.fail_watch = Some(e);
+        assert!(matches!(vm.reserve_watched(None, 0x1_0000, Protect::ReadWrite, true), Err(VmError::Host(_))));
+        assert_eq!(vm.regions().count(), 0);
+        assert!(vm.host.pages.is_empty());
+    }
+}

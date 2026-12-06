@@ -199,6 +199,8 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 152 | NtQueryInformationToken | Broker | 5 |
 | 153 | NtDeviceIoControlFile | Broker | 10 |
 | 154 | MinwineConsole | Broker | 7 |
+| 155 | NtGetWriteWatch | Local | 7 |
+| 156 | NtResetWriteWatch | Local | 3 |
 
 Numbers 94 to 100 are the completion-port calls ("M9 completion ports and
 thread-pool I/O" below).
@@ -4607,3 +4609,47 @@ is not checked`.
   an ordinal). Its other functions are not exported.
 - **Registry seed level 11** holds the language values r1 shows
   (`docs/registry.md`).
+
+## M9 write watches (D729, D730)
+
+- **`NtGetWriteWatch` = 155** (`Local`, seven arguments: ProcessHandle,
+  Flags, BaseAddress, RegionSize, UserAddressArray,
+  EntriesInUserAddressArray (`PULONG_PTR`), Granularity (`PULONG`)) and
+  **`NtResetWriteWatch` = 156** (`Local`, three arguments: ProcessHandle,
+  BaseAddress, RegionSize). ntdll exports both with their `Zw` aliases
+  (the same addresses, as on Windows); kernelbase's `GetWriteWatch` and
+  `ResetWriteWatch` call them on the current process and return 0, or
+  `(UINT)-1` with the last error from the status; kernel32's exports of the
+  two are labels of its own that jump to kernelbase's (native run r1: not
+  kernelbase's address).
+- **Decode.** Nothing is read or checked by `nt_abi::local`; the runtime
+  (`runtime::local::get_write_watch`, `reset_write_watch`) checks in the
+  native runs' order: `NtGetWriteWatch` size 0 `STATUS_INVALID_PARAMETER_4`,
+  flags other than `WRITE_WATCH_FLAG_RESET` (1) `_2`,
+  `*EntriesInUserAddressArray` unreadable `STATUS_ACCESS_VIOLATION` and 0
+  `_5`, a base above `0x7FFF_FFFE_FFFF` `_3`, the process, the range
+  (`BaseAddress` rounded down, `BaseAddress + RegionSize` rounded up to
+  pages) in one `MEM_WRITE_WATCH` allocation `_1`, then the three outputs
+  probed for writing (`STATUS_ACCESS_VIOLATION`; the array for at most as
+  many entries as the range has pages). `NtResetWriteWatch`: size 0 `_3`, a
+  kernel base `_2`, the process, the range `_1`. The process is
+  `NtCurrentProcess()` only: NULL and every other handle
+  `STATUS_INVALID_HANDLE`, the current-thread pseudo handle
+  `STATUS_OBJECT_TYPE_MISMATCH`.
+- **Results.** The page addresses written since the allocation or the last
+  reset, ascending, at most `*EntriesInUserAddressArray`; with the flag,
+  exactly those pages are reset. `*EntriesInUserAddressArray` receives the
+  number returned, `*Granularity` 4096. Nothing is written or reset on
+  failure. The scan runs under the VA manager's lock; the outputs are probed
+  and written outside it.
+- **`NtAllocateVirtualMemory`.** `MEM_WRITE_WATCH` is taken only with
+  `MEM_RESERVE` on private memory; without it, with `MEM_RESET`,
+  `MEM_RESET_UNDO`, `MEM_LARGE_PAGES` or an unknown bit
+  `STATUS_INVALID_PARAMETER`; `MEM_PHYSICAL` stays `STATUS_NOT_SUPPORTED`.
+  A host without write watches refuses it with `STATUS_NOT_SUPPORTED` and
+  the diagnostic `MEM_WRITE_WATCH refused with STATUS_NOT_SUPPORTED: this
+  host gives no write watches (<reason>)`.
+- **Host.** One userfaultfd per process, opened at the first watched
+  allocation with `UFFD_USER_MODE_ONLY | O_CLOEXEC` and
+  `UFFD_FEATURE_WP_ASYNC | UFFD_FEATURE_WP_UNPOPULATED`, and one
+  `/proc/self/pagemap` descriptor for `PAGEMAP_SCAN` (`sys::write_watch`).

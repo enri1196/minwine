@@ -92,7 +92,7 @@ States:
 | 26 | `PIDFD_GET_INFO` with `PIDFD_INFO_EXIT` | a member's exit code (D534) | decided (D727; reasoned) | defer to the owner of D534 |
 | 27 | `F_CREATED_QUERY` | `NtCreateFile`'s `FILE_CREATED` | decided (D727; reasoned) | defer to the VFS: a race test first |
 | 28 | `RWF_DONTCACHE` | `FILE_NO_INTERMEDIATE_BUFFERING` I/O | decided (D727; reasoned) | defer: needs a workload |
-| 29 | `PAGEMAP_SCAN` with userfaultfd write-protect | `MEM_WRITE_WATCH` | decided (D727; reasoned) | defer to whoever implements write watch |
+| 29 | `PAGEMAP_SCAN` with userfaultfd write-protect | `MEM_WRITE_WATCH` | decided (D727; reasoned) | defer to whoever implements write watch; M9 Task 52 implements it (D729, D730) |
 | 30 | `getrandom` in the vDSO | `\Device\CNG` random bytes | decided (D727; reasoned) | reject for M9 |
 
 Now: all 30 rows are decided, none open.

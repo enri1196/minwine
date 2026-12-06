@@ -66,6 +66,7 @@ NtFsControlFile
 NtGetContextThread
 NtGetNextProcess
 NtGetTickCount
+NtGetWriteWatch
 NtLoadKey
 NtLoadKeyEx
 NtLockFile
@@ -123,6 +124,7 @@ NtRemoveIoCompletionEx
 NtRenameKey
 NtReplaceKey
 NtResetEvent
+NtResetWriteWatch
 NtRestoreKey
 NtResumeThread
 NtSaveKey
@@ -520,6 +522,7 @@ ZwFreeVirtualMemory = NtFreeVirtualMemory
 ZwFsControlFile = NtFsControlFile
 ZwGetContextThread = NtGetContextThread
 ZwGetNextProcess = NtGetNextProcess
+ZwGetWriteWatch = NtGetWriteWatch
 ZwLoadKey = NtLoadKey
 ZwLoadKeyEx = NtLoadKeyEx
 ZwLockFile = NtLockFile
@@ -577,6 +580,7 @@ ZwRemoveIoCompletionEx = NtRemoveIoCompletionEx
 ZwRenameKey = NtRenameKey
 ZwReplaceKey = NtReplaceKey
 ZwResetEvent = NtResetEvent
+ZwResetWriteWatch = NtResetWriteWatch
 ZwRestoreKey = NtRestoreKey
 ZwResumeThread = NtResumeThread
 ZwSaveKey = NtSaveKey

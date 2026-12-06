@@ -2462,6 +2462,8 @@ plan ntdll.dll A_SHA*|MD4*|MD5*|Rtl*Crc*|RtlCompressBuffer|RtlDecompress*|RtlFin
 # COM-style memory streams and property stores, pointer mappings, memory zones.
 plan ntdll.dll Rtl*MemoryStream*|Rtl*PropertyStore*|Rtl*PointerMapping*|Rtl*MemoryZone*|PropertyLengthAsVariant|RtlConvertPropertyToVariant|RtlConvertVariantToProperty   later
 # Memory and module extras beyond M3/M4.
+# M9 Task 52 (D729, D730): write watches, before the `later` rule below.
+plan ntdll.dll NtGetWriteWatch|ZwGetWriteWatch|NtResetWriteWatch|ZwResetWriteWatch   M9
 plan ntdll.dll NtAllocateVirtualMemoryEx|ZwAllocateVirtualMemoryEx|NtReadVirtualMemoryEx|ZwReadVirtualMemoryEx|Nt*WriteWatch|Zw*WriteWatch|NtFlushWriteBuffer|ZwFlushWriteBuffer|NtAreMappedFilesTheSame|ZwAreMappedFilesTheSame   later
 plan ntdll.dll NtAllocateReserveObject|ZwAllocateReserveObject|Rtl*SecureMemoryCache*|Rtl*ModuleSection|RtlQueryModuleInformation|RtlComputeImportTableHash|Rtl*codeRemotePointer   later
 # Registry helpers and setting (not querying) the UI language.
@@ -2617,6 +2619,8 @@ plan kernel*.dll *ComputerName*                                             late
 # Memory and system information beyond M4.
 plan kernel*.dll *Numa*|GetLargePageMinimum|GetMemoryErrorHandlingCapabilities|GetPhysicallyInstalledSystemMemory|GetSystemCpuSetInformation|GetSystemDEPPolicy|GetMachineTypeAttributes   later
 plan kernel*.dll GetSystemRegistryQuota|GetOsManufacturingMode|GetOsSafeBootMode|*MemoryResourceNotification|*BadMemoryNotification|*SecureMemoryCacheCallback   later
+# M9 Task 52 (D729, D730): write watches, before the `later` rule below.
+plan kernel*.dll GetWriteWatch|ResetWriteWatch   M9
 plan kernel*.dll *WriteWatch|OfferVirtualMemory|ReclaimVirtualMemory|DiscardVirtualMemory|PrefetchVirtualMemory|QueryVirtualMemoryInformation   later
 plan kernel*.dll QueryInterruptTime*|QueryUnbiasedInterruptTimePrecise|*AuxiliaryCounter*|GetSystemLeapSecondInformation   later
 # Thread-pool waits and work items.

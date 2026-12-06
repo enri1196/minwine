@@ -4056,3 +4056,22 @@ kernel32.dll UpdateResourceW                         tested   tests=conformance:
 kernel32.dll UpdateResourceA                         tested   tests=conformance:m9_resupdate   # names in the ANSI code page, then as UpdateResourceW (r2 ansi)
 kernel32.dll EndUpdateResourceW                      partial  tests=conformance:m9_resupdate,pe::resource_write::tests   # fDiscard frees the table and leaves the file byte-identical; a commit writes the image to a temporary file beside it, flushes it and renames it over (D292's rules), the temporary file removed on failure; .rsrc in place sized to the file alignment, later sections moved, SizeOfImage and SizeOfInitializedData updated, a new .rsrc after the last section when there is none; the tree's tables, entries, names and data in r2's order and offsets, code page 1252; CheckSum unchanged, a certificate table dropped with the security directory kept (never a signed result); a name left with no language 1359 and the file unchanged; NULL 87, an unknown handle 6; the last writer of two handles wins (r2); partial: the directory tables' header fields and the section padding are minwine's zeros (r2's hashes show 26100 writes bytes it does not reveal), a header-cut file's rebuild is minwine's, and a file loaded as an image is replaced where 26100 refuses with 5 (the module loader's image record, Task 46)
 kernel32.dll EndUpdateResourceA                      partial  tests=conformance:m9_resupdate   # as EndUpdateResourceW; partial as it
+
+# M9 Task 52 (D729, D730): write watches. A MEM_WRITE_WATCH reservation is
+# registered with the process's userfaultfd in async write-protect mode and
+# read or reset with PAGEMAP_SCAN (crates/sys write_watch). It reports the
+# pages actually written (guest code, the kernel, the runtime's copies); it
+# does not report a first-touch read or a request's whole buffer as Windows
+# does (D730's differences). conformance:m9_write_watch compares native probe
+# run r3's lines (its header lists the lines with minwine's value and those
+# left out). The current process only, as the other virtual-memory calls:
+# another handle to it is STATUS_INVALID_HANDLE where Windows takes one with
+# PROCESS_VM_OPERATION.
+ntdll.dll NtGetWriteWatch                            tested   tests=conformance:m9_write_watch,runtime::local::tests,runtime::dispatch::tests,runtime::vm::tests,sys::write_watch,nt_abi::tests   # r1/r3's checks and order: size 0 _4, flags _2, *Entries unreadable AV and 0 _5, a kernel base _3, the handle, the range in one watched allocation _1, the outputs probed (AV); written pages ascending, at most *Entries, reset (only those) with WRITE_WATCH_FLAG_RESET; *Entries the number returned, *Granularity 4096; nothing written or reset on failure
+ntdll.dll ZwGetWriteWatch                            tested   tests=conformance:m9_write_watch,runtime::local::tests   # (alias of NtGetWriteWatch, the same export as on Windows)
+ntdll.dll NtResetWriteWatch                          tested   tests=conformance:m9_write_watch,runtime::local::tests,runtime::dispatch::tests,runtime::vm::tests,sys::write_watch   # size 0 _3, a kernel base _2, the handle, the range _1 (NULL base included); reserved and decommitted pages allowed
+ntdll.dll ZwResetWriteWatch                          tested   tests=conformance:m9_write_watch,runtime::local::tests   # (alias of NtResetWriteWatch)
+kernelbase.dll GetWriteWatch                         tested   tests=conformance:m9_write_watch   # NtGetWriteWatch on the current process; 0, or (UINT)-1 with the last error (87, 998)
+kernelbase.dll ResetWriteWatch                       tested   tests=conformance:m9_write_watch   # NtResetWriteWatch on the current process; 0, or (UINT)-1 with the last error
+kernel32.dll GetWriteWatch                           tested   tests=conformance:m9_write_watch   # kernel32's own entry, kernelbase's code (r1: not kernelbase's address)
+kernel32.dll ResetWriteWatch                         tested   tests=conformance:m9_write_watch   # kernel32's own entry, kernelbase's code

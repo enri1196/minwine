@@ -129,12 +129,24 @@ impl From<LoadError> for RunError {
 /// The production [`Host`]: `sys::mm` for mappings and guarded direct copies
 /// for guest memory, so bad pointers and permission
 /// faults become errors without acquiring the VM mutex again (D92).
+/// Write watches (D730) use the process's userfaultfd, opened at the first
+/// watched allocation and kept, with the reason, if it cannot be.
 #[derive(Debug)]
-pub struct LinuxHost;
+pub struct LinuxHost {
+    write_watch: Option<Result<sys::write_watch::WriteWatch, String>>,
+}
 
 impl LinuxHost {
     pub fn new() -> Self {
-        LinuxHost
+        LinuxHost { write_watch: None }
+    }
+
+    /// The open write watch: watched ranges exist only once it opened.
+    fn ww(&self) -> Result<&sys::write_watch::WriteWatch, HostError> {
+        match &self.write_watch {
+            Some(Ok(w)) => Ok(w),
+            _ => Err(HostError::Other("write watches are not open".into())),
+        }
     }
 }
 
@@ -218,6 +230,35 @@ impl Host for LinuxHost {
 
     fn read(&self, addr: u64, buf: &mut [u8]) -> Result<(), HostError> {
         sys::guest_copy::GuestAccess::new().and_then(|m| m.read(addr, buf)).map_err(|e| HostError::Other(e.to_string()))
+    }
+
+    fn write_watch_ready(&mut self) -> Result<(), String> {
+        let w = self.write_watch.get_or_insert_with(|| sys::write_watch::WriteWatch::open().map_err(|e| e.to_string()));
+        w.as_ref().map(drop).map_err(Clone::clone)
+    }
+
+    fn watch(&mut self, addr: u64, len: u64) -> Result<(), HostError> {
+        let w = self.ww()?;
+        w.register(addr, len).map_err(os)?;
+        // Registered pages read as written until write-protected; nothing
+        // has written them yet (D730 host fact 2).
+        if let Err(e) = w.protect(addr, len) {
+            let _ = w.unregister(addr, len);
+            return Err(os(e));
+        }
+        Ok(())
+    }
+
+    fn rewatch(&mut self, addr: u64, len: u64) -> Result<(), HostError> {
+        self.ww()?.protect(addr, len).map_err(os)
+    }
+
+    fn unwatch(&mut self, addr: u64, len: u64) -> Result<(), HostError> {
+        self.ww()?.unregister(addr, len).map_err(os)
+    }
+
+    fn written(&mut self, addr: u64, len: u64, max: u64, reset: bool, pages: &mut Vec<u64>) -> Result<(), HostError> {
+        self.ww()?.scan(addr, len, max, reset, pages).map_err(os)
     }
 }
 

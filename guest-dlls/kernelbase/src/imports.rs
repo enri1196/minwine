@@ -43,6 +43,8 @@ guest_common::imports! {
     fn NtMapViewOfSection(section: u64, process: u64, base: u64, zero_bits: u64, commit: u64, offset: u64, size: u64, inherit: u32, allocation: u32, protect: u32) -> u32;
     fn NtUnmapViewOfSection(process: u64, base: u64) -> u32;
     fn NtFlushVirtualMemory(process: u64, base: u64, size: u64, iosb: u64) -> u32;
+    fn NtGetWriteWatch(process: u64, flags: u32, base: u64, size: u64, addresses: u64, count: u64, granularity: u64) -> u32;
+    fn NtResetWriteWatch(process: u64, base: u64, size: u64) -> u32;
     fn NtQueryFullAttributesFile(oa: u64, info: u64) -> u32;
     fn NtQueryDirectoryFile(file: u64, event: u64, apc: u64, ctx: u64, iosb: u64, info: u64, length: u32, class: u32, single: u8, name: u64, restart: u8) -> u32;
     fn NtFlushBuffersFile(file: u64, iosb: u64) -> u32;

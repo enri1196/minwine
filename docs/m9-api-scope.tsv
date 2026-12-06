@@ -1790,11 +1790,11 @@ api-ms-win-core-memory-l1-1-1.dll	CreateMemoryResourceNotification	core	later	mi
 api-ms-win-core-memory-l1-1-1.dll	GetLargePageMinimum	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-memory-l1-1-1.dll	GetProcessWorkingSetSizeEx	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-memory-l1-1-1.dll	GetSystemFileCacheSize	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-core-memory-l1-1-1.dll	GetWriteWatch	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-core-memory-l1-1-1.dll	GetWriteWatch	core	M9	tested	T52	M9	write-watch	write-watch
 api-ms-win-core-memory-l1-1-1.dll	MapViewOfFileFromApp	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-memory-l1-1-1.dll	PrefetchVirtualMemory	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-memory-l1-1-1.dll	QueryMemoryResourceNotification	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-core-memory-l1-1-1.dll	ResetWriteWatch	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-core-memory-l1-1-1.dll	ResetWriteWatch	core	M9	tested	T52	M9	write-watch	write-watch
 api-ms-win-core-memory-l1-1-1.dll	SetProcessWorkingSetSizeEx	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-memory-l1-1-1.dll	SetSystemFileCacheSize	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-memory-l1-1-1.dll	UnmapViewOfFileEx	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -8697,7 +8697,7 @@ kernel32.dll	GetVolumePathNamesForVolumeNameA	core	later	missing	POST	post-M9	ti
 kernel32.dll	GetVolumePathNamesForVolumeNameW	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	GetWindowsDirectoryA	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	GetWindowsDirectoryW	core	M4	implemented	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	GetWriteWatch	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+kernel32.dll	GetWriteWatch	core	M9	tested	T52	M9	write-watch	write-watch
 kernel32.dll	GetXStateFeaturesMask	core	M7	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	GlobalAddAtomA	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	GlobalAddAtomExA	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -9088,7 +9088,7 @@ kernel32.dll	ReplacePartitionUnit	core	wontfix	missing	POST	post-M9	tier-default
 kernel32.dll	RequestDeviceWakeup	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	RequestWakeupLatency	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	ResetEvent	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	ResetWriteWatch	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+kernel32.dll	ResetWriteWatch	core	M9	tested	T52	M9	write-watch	write-watch
 kernel32.dll	ResizePseudoConsole	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	ResolveDelayLoadedAPI	core	later	partial	T41	M9-bounded	ui-language-mui-resources	ui-language
 kernel32.dll	ResolveDelayLoadsFromDll	core	later	partial	T41	M9-bounded	ui-language-mui-resources	ui-language
@@ -9894,6 +9894,7 @@ kernelbase.dll	GetVolumePathNameA	core	M4	tested	POST	post-M9	tier-default-post-
 kernelbase.dll	GetVolumePathNameW	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	GetWindowsDirectoryA	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	GetWindowsDirectoryW	core	M4	implemented	POST	post-M9	tier-default-post-m9	post-tracked
+kernelbase.dll	GetWriteWatch	core	M9	tested	T52	M9	write-watch	write-watch
 kernelbase.dll	GetXStateFeaturesMask	core	M7	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	GlobalAlloc	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	GlobalCompact	core	M4	implemented	POST	post-M9	tier-default-post-m9	post-tracked
@@ -10157,6 +10158,7 @@ kernelbase.dll	RemoveDirectoryA	core	M4	tested	POST	post-M9	tier-default-post-m9
 kernelbase.dll	RemoveDirectoryW	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	RemoveDllDirectory	core	M4	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	ResetEvent	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
+kernelbase.dll	ResetWriteWatch	core	M9	tested	T52	M9	write-watch	write-watch
 kernelbase.dll	ResizePseudoConsole	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	ResolveDelayLoadedAPI	core	later	partial	T41	M9-bounded	ui-language-mui-resources	ui-language
 kernelbase.dll	ResolveDelayLoadsFromDll	core	later	partial	T41	M9-bounded	ui-language-mui-resources	ui-language
@@ -12152,7 +12154,7 @@ ntdll.dll	NtGetNlsSectionPtr	core	later	missing	POST	post-M9	tier-default-post-m
 ntdll.dll	NtGetNotificationResourceManager	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtGetPlugPlayEvent	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtGetTickCount	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	NtGetWriteWatch	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	NtGetWriteWatch	core	M9	tested	T52	M9	write-watch	write-watch
 ntdll.dll	NtImpersonateAnonymousToken	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtImpersonateClientOfPort	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtImpersonateThread	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -12330,7 +12332,7 @@ ntdll.dll	NtRequestPort	core	later	missing	POST	post-M9	tier-default-post-m9	pos
 ntdll.dll	NtRequestWaitReplyPort	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtRequestWakeupLatency	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtResetEvent	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	NtResetWriteWatch	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	NtResetWriteWatch	core	M9	tested	T52	M9	write-watch	write-watch
 ntdll.dll	NtRestoreKey	core	later	partial	T19	M9-bounded	registry-nt	registry-nt
 ntdll.dll	NtResumeProcess	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtResumeThread	core	M6	tested	T14	M9-owned-earlier	createprocess-lifecycle	process-create
@@ -13776,7 +13778,7 @@ ntdll.dll	ZwGetNextThread	core	later	missing	POST	post-M9	tier-default-post-m9	p
 ntdll.dll	ZwGetNlsSectionPtr	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwGetNotificationResourceManager	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwGetPlugPlayEvent	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	ZwGetWriteWatch	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	ZwGetWriteWatch	core	M9	tested	T52	M9	write-watch	write-watch
 ntdll.dll	ZwImpersonateAnonymousToken	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwImpersonateClientOfPort	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwImpersonateThread	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -13954,7 +13956,7 @@ ntdll.dll	ZwRequestPort	core	later	missing	POST	post-M9	tier-default-post-m9	pos
 ntdll.dll	ZwRequestWaitReplyPort	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwRequestWakeupLatency	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwResetEvent	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	ZwResetWriteWatch	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	ZwResetWriteWatch	core	M9	tested	T52	M9	write-watch	write-watch
 ntdll.dll	ZwRestoreKey	core	later	partial	T19	M9-bounded	registry-nt	registry-nt
 ntdll.dll	ZwResumeProcess	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwResumeThread	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked

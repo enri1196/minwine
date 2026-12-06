@@ -303,6 +303,7 @@ GetVolumePathNameA
 GetVolumePathNameW
 GetWindowsDirectoryA
 GetWindowsDirectoryW
+GetWriteWatch
 GetXStateFeaturesMask
 GlobalAlloc
 GlobalCompact
@@ -540,6 +541,7 @@ RemoveDirectoryA
 RemoveDirectoryW
 RemoveDllDirectory
 ResetEvent
+ResetWriteWatch
 ResizePseudoConsole
 RestoreLastError
 ResumeThread

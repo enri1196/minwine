@@ -84,6 +84,40 @@ pub extern "system" fn VirtualProtect(addr: u64, size: u64, new: u32, old: u64) 
     VirtualProtectEx(base::CURRENT_PROCESS, addr, size, new, old)
 }
 
+/// `UINT GetWriteWatch(DWORD dwFlags, PVOID lpBaseAddress, SIZE_T
+/// dwRegionSize, PVOID *lpAddresses, ULONG_PTR *lpdwCount, LPDWORD
+/// lpdwGranularity)` (D730): 0, or `(UINT)-1` with the last error from the
+/// status (87 for the parameter statuses, 998 for an access violation; r1
+/// `gw-*`).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetWriteWatch(
+    flags: u32,
+    base: u64,
+    size: u64,
+    addresses: u64,
+    count: u64,
+    granularity: u64,
+) -> u32 {
+    let s = imports::NtGetWriteWatch(base::CURRENT_PROCESS, flags, base, size, addresses, count, granularity);
+    if s != 0 {
+        base::nt_error(s);
+        return u32::MAX;
+    }
+    0
+}
+
+/// `UINT ResetWriteWatch(LPVOID lpBaseAddress, SIZE_T dwRegionSize)`
+/// (D730): 0, or `(UINT)-1` with the last error (r1 `rw-*`).
+#[unsafe(no_mangle)]
+pub extern "system" fn ResetWriteWatch(base: u64, size: u64) -> u32 {
+    let s = imports::NtResetWriteWatch(base::CURRENT_PROCESS, base, size);
+    if s != 0 {
+        base::nt_error(s);
+        return u32::MAX;
+    }
+    0
+}
+
 /// `SIZE_T VirtualQueryEx(HANDLE hProcess, LPCVOID lpAddress,
 /// PMEMORY_BASIC_INFORMATION lpBuffer, SIZE_T dwLength)`
 #[unsafe(no_mangle)]

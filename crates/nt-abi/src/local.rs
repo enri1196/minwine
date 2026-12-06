@@ -275,6 +275,26 @@ pub enum LocalRequest {
         size: u64,
         io_status: GuestPtr<crate::IoStatusBlock>,
     },
+    /// `NtGetWriteWatch(ProcessHandle, Flags, BaseAddress, RegionSize,
+    /// UserAddressArray, EntriesInUserAddressArray, Granularity)` (D730).
+    /// Guest values only: the runtime checks them in Windows' order and
+    /// reads `*EntriesInUserAddressArray` itself, after the checks that come
+    /// first (`addresses`, `count` and `granularity` are guest pointers).
+    GetWriteWatch {
+        process: Handle,
+        flags: u32,
+        base: u64,
+        size: u64,
+        addresses: u64,
+        count: u64,
+        granularity: u64,
+    },
+    /// `NtResetWriteWatch(ProcessHandle, BaseAddress, RegionSize)` (D730).
+    ResetWriteWatch {
+        process: Handle,
+        base: u64,
+        size: u64,
+    },
 }
 
 /// `MinwineCreateProcess`'s request block (D278,
@@ -782,6 +802,18 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory) -> Result<LocalRequest, NtS
                 io_status: out_ptr(a[3], 8)?,
             })
         }
+        // D730: nothing is read here; the order of the checks is the
+        // runtime's (`runtime::local::get_write_watch`).
+        Sysno::NtGetWriteWatch => Ok(LocalRequest::GetWriteWatch {
+            process: Handle(a[0]),
+            flags: a[1] as u32,
+            base: a[2],
+            size: a[3],
+            addresses: a[4],
+            count: a[5],
+            granularity: a[6],
+        }),
+        Sysno::NtResetWriteWatch => Ok(LocalRequest::ResetWriteWatch { process: Handle(a[0]), base: a[1], size: a[2] }),
         _ => Err(NtStatus::NOT_IMPLEMENTED),
     }
 }

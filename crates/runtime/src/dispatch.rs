@@ -1130,10 +1130,33 @@ impl<H: Host> Runtime<H> {
                 ];
                 reply(NtReply::Out { status: result, outputs }, mem)
             }
+            // D730: the outputs are probed and written outside the VA
+            // manager's lock.
+            LocalRequest::GetWriteWatch { process, flags, base, size, addresses, count, granularity } => status(
+                local::get_write_watch(&self.vm, mem, (process, flags, base, size), (addresses, count, granularity)),
+            ),
             // The VA manager is unlocked again before copy-out, which
             // consults it.
             other => {
-                let r = local::handle(&mut self.lock_vm(), other);
+                let watch = matches!(other, LocalRequest::AllocateVirtualMemory { allocation_type, .. }
+                    if allocation_type & nt_types::memory::MEM_WRITE_WATCH != 0);
+                let (r, why) = {
+                    let mut vm = self.lock_vm();
+                    let r = local::handle(&mut vm, other);
+                    // A host without write watches refuses MEM_WRITE_WATCH
+                    // with STATUS_NOT_SUPPORTED; say why (D730).
+                    let why = if watch && r == NtReply::Status(NtStatus::NOT_SUPPORTED) {
+                        vm.write_watch_ready().err()
+                    } else {
+                        None
+                    };
+                    (r, why)
+                };
+                if let Some(why) = why {
+                    self.log(&format!(
+                        "MEM_WRITE_WATCH refused with STATUS_NOT_SUPPORTED: this host gives no write watches ({why})"
+                    ));
+                }
                 reply(r, mem)
             }
         }

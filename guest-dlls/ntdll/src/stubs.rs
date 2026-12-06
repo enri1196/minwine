@@ -279,6 +279,29 @@ pub extern "system" fn NtProtectVirtualMemory(process: u64, base: u64, size: u64
     call(Sysno::NtProtectVirtualMemory, &[process, base, size, new as u64, old])
 }
 
+/// `NTSTATUS NtGetWriteWatch(HANDLE ProcessHandle, ULONG Flags, PVOID
+/// BaseAddress, SIZE_T RegionSize, PVOID *UserAddressArray, PULONG_PTR
+/// EntriesInUserAddressArray, PULONG Granularity)` (D730)
+#[unsafe(no_mangle)]
+pub extern "system" fn NtGetWriteWatch(
+    process: u64,
+    flags: u32,
+    base: u64,
+    size: u64,
+    addresses: u64,
+    count: u64,
+    granularity: u64,
+) -> u32 {
+    call(Sysno::NtGetWriteWatch, &[process, flags as u64, base, size, addresses, count, granularity])
+}
+
+/// `NTSTATUS NtResetWriteWatch(HANDLE ProcessHandle, PVOID BaseAddress,
+/// SIZE_T RegionSize)` (D730)
+#[unsafe(no_mangle)]
+pub extern "system" fn NtResetWriteWatch(process: u64, base: u64, size: u64) -> u32 {
+    call(Sysno::NtResetWriteWatch, &[process, base, size])
+}
+
 /// `NTSTATUS NtQueryVirtualMemory(HANDLE ProcessHandle, PVOID BaseAddress,
 /// MEMORY_INFORMATION_CLASS MemoryInformationClass, PVOID MemoryInformation,
 /// SIZE_T MemoryInformationLength, PSIZE_T ReturnLength)`

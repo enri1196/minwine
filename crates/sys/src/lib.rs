@@ -45,6 +45,8 @@
 //!
 //! - [`tty`]: host terminals for the console object: isatty, termios saved
 //!   and restored, the window size, owned PTY pairs (M9 Task 40, D651).
+//! - [`write_watch`]: the process's userfaultfd in async write-protect mode
+//!   and `PAGEMAP_SCAN`, for `MEM_WRITE_WATCH` regions (M9 Task 52, D730).
 //!
 //! No replacement sandbox is planned (D89).
 
@@ -79,6 +81,7 @@ pub mod timer;
 pub mod tsc;
 pub mod tty;
 pub mod uring;
+pub mod write_watch;
 
 #[cfg(test)]
 mod test_forks;

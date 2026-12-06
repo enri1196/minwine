@@ -17,6 +17,13 @@
 //! with a view: the section's laid-out image (a memfd) mapped
 //! copy-on-write, each page with the protection of its section.
 //!
+//! M9 Task 52 (D730): a private reservation made with `MEM_WRITE_WATCH`
+//! is watched for its lifetime: the host registers and write-protects the
+//! whole reservation when it is placed ([`Host::watch`]), write-protects a
+//! decommitted range again ([`Host::rewatch`]), lists and resets the pages
+//! written since ([`Host::written`]) and stops watching what is released
+//! ([`Host::unwatch`]). Commit and protection changes leave the watch alone.
+//!
 //! M8b (D170): a view of a section is a [`MemType::Mapped`] region whose
 //! host mapping is the backing itself (`MAP_SHARED`, or `MAP_PRIVATE` for
 //! copy-on-write), placed with `MAP_FIXED_NOREPLACE` like a reservation. The
@@ -262,6 +269,25 @@ pub trait Host: Send + 'static {
     /// Write guest memory. Fails on pages the host cannot write.
     fn write(&mut self, addr: u64, data: &[u8]) -> Result<(), HostError>;
     fn read(&self, addr: u64, buf: &mut [u8]) -> Result<(), HostError>;
+
+    /// Whether write watches work on this host (D730), opening what they
+    /// need the first time; `Err` says why not.
+    fn write_watch_ready(&mut self) -> Result<(), String>;
+    /// Watch the reserved pages `addr..addr + len`: from now on a page
+    /// reads as written once anything writes it (guest code, the kernel,
+    /// the runtime). Called on a new reservation, before anything can
+    /// write it.
+    fn watch(&mut self, addr: u64, len: u64) -> Result<(), HostError>;
+    /// Make the watched pages `addr..addr + len`, just decommitted, read as
+    /// unwritten again.
+    fn rewatch(&mut self, addr: u64, len: u64) -> Result<(), HostError>;
+    /// Stop watching `addr..addr + len`, about to be released.
+    fn unwatch(&mut self, addr: u64, len: u64) -> Result<(), HostError>;
+    /// Append to `pages` the written pages of the watched range
+    /// `addr..addr + len`, ascending, at most `max` of them (0: no limit);
+    /// with `reset`, exactly the pages appended read as unwritten again,
+    /// and a write racing the call is never lost.
+    fn written(&mut self, addr: u64, len: u64, max: u64, reset: bool, pages: &mut Vec<u64>) -> Result<(), HostError>;
 }
 
 fn align_down(v: u64, a: u64) -> u64 {
@@ -299,6 +325,8 @@ struct Region<S> {
     pages: Vec<Option<Protect>>,
     /// The view a mapped region is.
     view: Option<View<S>>,
+    /// Allocated with `MEM_WRITE_WATCH` (D730): the host watches all of it.
+    watched: bool,
 }
 
 impl<S> Region<S> {
@@ -417,7 +445,7 @@ impl<H: Host> Vm<H> {
     /// regions report `PAGE_EXECUTE_WRITECOPY` as on Windows. Returns the
     /// base.
     pub fn reserve(&mut self, addr: Option<u64>, size: u64, kind: MemType, protect: Protect) -> Result<u64, VmError> {
-        self.place(addr, size, kind, protect, None)
+        self.place(addr, size, kind, protect, None, false)
     }
 
     /// [`Vm::reserve`] with every page of the reservation committed with
@@ -430,14 +458,43 @@ impl<H: Host> Vm<H> {
         kind: MemType,
         protect: Protect,
     ) -> Result<u64, VmError> {
-        self.place(addr, size, kind, protect, Some(protect))
+        self.place(addr, size, kind, protect, Some(protect), false)
     }
 
-    fn host_reserve(&mut self, base: u64, len: u64, commit: Option<Protect>) -> Result<(), HostError> {
+    /// A private reservation with `MEM_WRITE_WATCH` (D730): [`Vm::reserve`],
+    /// or [`Vm::reserve_committed`] with `commit`, watched for its lifetime.
+    /// Check [`Vm::write_watch_ready`] first.
+    pub fn reserve_watched(
+        &mut self,
+        addr: Option<u64>,
+        size: u64,
+        protect: Protect,
+        commit: bool,
+    ) -> Result<u64, VmError> {
+        self.place(addr, size, MemType::Private, protect, commit.then_some(protect), true)
+    }
+
+    /// Whether the host gives write watches; `Err` says why not (D730).
+    pub fn write_watch_ready(&mut self) -> Result<(), String> {
+        self.host.write_watch_ready()
+    }
+
+    /// Reserve (and commit) at `base`, then watch the range when asked;
+    /// nothing stays mapped if the watch fails.
+    fn host_reserve(&mut self, base: u64, len: u64, commit: Option<Protect>, watch: bool) -> Result<(), HostError> {
         match commit {
             None => self.host.reserve(base, len),
             Some(p) => self.host.reserve_committed(base, len, p),
+        }?;
+        if watch && let Err(e) = self.host.watch(base, len) {
+            let _ = self.host.release(base, len);
+            return Err(match e {
+                // Only a placement conflict may be retried elsewhere.
+                HostError::Occupied => HostError::Other("the write watch found the range occupied".into()),
+                e => e,
+            });
         }
+        Ok(())
     }
 
     fn place(
@@ -447,6 +504,7 @@ impl<H: Host> Vm<H> {
         kind: MemType,
         protect: Protect,
         commit: Option<Protect>,
+        watch: bool,
     ) -> Result<u64, VmError> {
         let alloc_protect = if kind == MemType::Image { PAGE_EXECUTE_WRITECOPY } else { protect.to_win32() };
         match addr {
@@ -459,12 +517,12 @@ impl<H: Host> Vm<H> {
                 if !self.is_free(base, end) {
                     return Err(VmError::Conflict { addr });
                 }
-                match self.host_reserve(base, end - base, commit) {
+                match self.host_reserve(base, end - base, commit, watch) {
                     Ok(()) => {}
                     Err(HostError::Occupied) => return Err(VmError::Conflict { addr }),
                     Err(e) => return Err(e.into()),
                 }
-                self.insert(base, end - base, kind, alloc_protect, commit);
+                self.insert(base, end - base, kind, alloc_protect, commit, watch);
                 Ok(base)
             }
             None => {
@@ -472,9 +530,9 @@ impl<H: Host> Vm<H> {
                 let mut from = self.start;
                 for _ in 0..MAX_PLACEMENT_RETRIES {
                     let base = self.find_free(from, size).ok_or(VmError::NoMemory { size })?;
-                    match self.host_reserve(base, size, commit) {
+                    match self.host_reserve(base, size, commit, watch) {
                         Ok(()) => {
-                            self.insert(base, size, kind, alloc_protect, commit);
+                            self.insert(base, size, kind, alloc_protect, commit, watch);
                             return Ok(base);
                         }
                         // Something of the host's is there: try the next
@@ -488,9 +546,17 @@ impl<H: Host> Vm<H> {
         }
     }
 
-    fn insert(&mut self, base: u64, size: u64, kind: MemType, alloc_protect: u32, commit: Option<Protect>) {
+    fn insert(
+        &mut self,
+        base: u64,
+        size: u64,
+        kind: MemType,
+        alloc_protect: u32,
+        commit: Option<Protect>,
+        watched: bool,
+    ) {
         let pages = vec![commit; (size / PAGE_SIZE) as usize];
-        self.regions.insert(base, Region { base, size, kind, alloc_protect, pages, view: None });
+        self.regions.insert(base, Region { base, size, kind, alloc_protect, pages, view: None, watched });
     }
 
     /// Map a view of `size` bytes (a page multiple) of `source` from
@@ -517,8 +583,15 @@ impl<H: Host> Vm<H> {
         self.next_view += 1;
         let pages = vec![Some(protect); (size / PAGE_SIZE) as usize];
         let view = View { id, source, offset, shared, max: protect };
-        let region =
-            Region { base, size, kind: MemType::Mapped, alloc_protect: protect.to_win32(), pages, view: Some(view) };
+        let region = Region {
+            base,
+            size,
+            kind: MemType::Mapped,
+            alloc_protect: protect.to_win32(),
+            pages,
+            view: Some(view),
+            watched: false,
+        };
         self.regions.insert(base, region);
         Ok((base, id))
     }
@@ -617,6 +690,7 @@ impl<H: Host> Vm<H> {
             alloc_protect: PAGE_EXECUTE_WRITECOPY,
             pages: pages.iter().map(|&p| Some(p)).collect(),
             view: Some(view),
+            watched: false,
         };
         self.regions.insert(base, region);
         Ok((base, id))
@@ -694,16 +768,28 @@ impl<H: Host> Vm<H> {
     /// again.
     pub fn decommit(&mut self, addr: u64, size: u64) -> Result<(), VmError> {
         let (start, end) = self.page_range(addr, size)?;
-        self.region_of(start, end)?;
+        let watched = self.region_of(start, end)?.watched;
         self.host.decommit(start, end - start)?;
         self.set_pages(start, end, None);
+        // Decommitted pages are unwritten on Windows (r1
+        // `after-decommit-3`); the host's decommit made them read as
+        // written (D730).
+        if watched {
+            self.host.rewatch(start, end - start)?;
+        }
         Ok(())
     }
 
     /// Release a whole reservation, given its base.
     pub fn release(&mut self, base: u64) -> Result<(), VmError> {
         let r = self.regions.get(&base).ok_or(VmError::NotAtBase { addr: base })?;
-        self.host.release(r.base, r.size)?;
+        let (size, watched) = (r.size, r.watched);
+        if watched {
+            // The release ends the registration anyway; this one only
+            // makes it explicit, so its failure changes nothing.
+            let _ = self.host.unwatch(base, size);
+        }
+        self.host.release(base, size)?;
         self.regions.remove(&base);
         Ok(())
     }
@@ -715,6 +801,10 @@ impl<H: Host> Vm<H> {
     pub fn release_range(&mut self, addr: u64, size: u64) -> Result<(), VmError> {
         let (start, end) = self.page_range(addr, size)?;
         let r = self.region_of(start, end)?.clone();
+        if r.watched {
+            // As in `release`: the pages left on either side stay watched.
+            let _ = self.host.unwatch(start, end - start);
+        }
         self.host.release(start, end - start)?;
         self.regions.remove(&r.base);
         let (a, b) = (r.page_index(start), r.page_index(end));
@@ -725,6 +815,47 @@ impl<H: Host> Vm<H> {
         if end < r.end() {
             let upper = Region { base: end, size: r.end() - end, pages: r.pages[b..].to_vec(), ..r };
             self.regions.insert(upper.base, upper);
+        }
+        Ok(())
+    }
+
+    /// The watched reservation holding all of `[start, end)` (page
+    /// aligned): its base and size (D730).
+    pub fn watched_region(&self, start: u64, end: u64) -> Option<(u64, u64)> {
+        self.region_of(start, end).ok().filter(|r| r.watched && start < end).map(|r| (r.base, r.size))
+    }
+
+    /// Append to `pages` the written pages of `[start, end)`, which must lie
+    /// in one watched reservation, ascending, at most `max` (0: all); with
+    /// `reset` exactly those read as unwritten again. Reserved and
+    /// decommitted pages are never written (D730).
+    pub fn written_pages(
+        &mut self,
+        start: u64,
+        end: u64,
+        max: u64,
+        reset: bool,
+        pages: &mut Vec<u64>,
+    ) -> Result<(), VmError> {
+        if self.watched_region(start, end).is_none() {
+            return Err(VmError::NotReserved { addr: start });
+        }
+        Ok(self.host.written(start, end - start, max, reset, pages)?)
+    }
+
+    /// Reset the watch of the watched pages in `[start, end)`, which may
+    /// cross reservations; unwatched pages are left alone (`MEM_RESET`, r1
+    /// `after-mem-reset-5`, D730).
+    pub fn reset_written(&mut self, start: u64, end: u64) -> Result<(), VmError> {
+        let watched: Vec<(u64, u64)> = self
+            .regions
+            .range(..end)
+            .map(|(_, r)| r)
+            .filter(|r| r.watched && r.end() > start)
+            .map(|r| (r.base.max(start), r.end().min(end)))
+            .collect();
+        for (a, b) in watched {
+            self.host.written(a, b - a, 0, true, &mut Vec::new())?;
         }
         Ok(())
     }

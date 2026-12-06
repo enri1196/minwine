@@ -5,13 +5,19 @@
 //! drives because they also need the NT layer, guest copies and host I/O
 //! outside the VA manager's lock.
 //!
+//! M9 Task 52 (D729, D730): `MEM_WRITE_WATCH`, `NtGetWriteWatch` and
+//! `NtResetWriteWatch`, with the argument checks and their order from the
+//! native runs filed in `docs/m9-evidence/task52-README.md`.
+//!
 //! Arguments arrive decoded by `nt_abi::local`; results go back as an
 //! `NtReply` that the dispatcher copies out. Status values follow the
 //! oracle where Windows documents nothing else (D42): for example
 //! committing in free memory is `STATUS_NOT_MAPPED_VIEW`, protecting free
 //! memory or freeing an image view `STATUS_INVALID_PARAMETER`.
 
-use guest_mem::GuestPtr;
+use std::sync::Mutex;
+
+use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr};
 use nt_abi::local::LocalRequest;
 use nt_abi::{NtReply, Output};
 use nt_types::abi::MemoryBasicInformation;
@@ -23,6 +29,13 @@ use crate::vm::{Host, MemType, Protect, State, View, Vm, VmError};
 
 /// `STATUS_INVALID_PARAMETER_3`: a bad `ZeroBits`.
 const STATUS_INVALID_PARAMETER_3: NtStatus = NtStatus(0xC000_00F1);
+
+/// Windows x64's highest user-mode address (`MmHighestUserAddress`): a
+/// write-watch base above it is a kernel address, `STATUS_INVALID_PARAMETER_3`
+/// (`_2` for `NtResetWriteWatch`), r1 `kernel-address`. minwine's guest
+/// range ends lower ([`GUEST_END`]); a base between the two is simply not
+/// a watched allocation, as on Windows.
+const HIGHEST_USER_ADDRESS: u64 = 0x7FFF_FFFE_FFFF;
 
 /// One past the last `MEMORY_INFORMATION_CLASS` treated as known.
 const MAX_MEMORY_CLASS: u32 = 16;
@@ -115,7 +128,12 @@ pub fn handle<H: Host>(vm: &mut Vm<H>, req: LocalRequest) -> NtReply {
                 NtReply::Out { status: NtStatus::SUCCESS, outputs }
             })
         }
-        // The loader's and the time calls are the dispatcher's.
+        LocalRequest::ResetWriteWatch { process, base, size } => {
+            reset_write_watch(vm, process, base, size).map(|()| NtReply::Status(NtStatus::SUCCESS))
+        }
+        // The loader's and the time calls are the dispatcher's, and so is
+        // `NtGetWriteWatch`, which copies in and out around the VA
+        // manager's lock ([`get_write_watch`]).
         _ => Err(NtStatus::NOT_IMPLEMENTED),
     };
     r.unwrap_or_else(NtReply::Status)
@@ -124,6 +142,122 @@ pub fn handle<H: Host>(vm: &mut Vm<H>, req: LocalRequest) -> NtReply {
 /// Only the current process: there are no other process handles (plan §1).
 fn current(process: Handle) -> Result<(), NtStatus> {
     if process == Handle::CURRENT_PROCESS { Ok(()) } else { Err(NtStatus::INVALID_HANDLE) }
+}
+
+/// The process of a write-watch call (D730): the current process only, as
+/// for the other virtual-memory calls; NULL `STATUS_INVALID_HANDLE` and the
+/// current-thread pseudo handle `STATUS_OBJECT_TYPE_MISMATCH` as observed
+/// (r1/r2 `process-null`, `process-thread-pseudo`). A real handle to this
+/// process is `STATUS_INVALID_HANDLE` here: Windows takes one with
+/// `PROCESS_VM_OPERATION` (r1 `process-own-vmop`), and refuses one without
+/// it with `STATUS_ACCESS_DENIED` (r1 `process-own-query`).
+fn watch_process(process: Handle) -> Result<(), NtStatus> {
+    match process {
+        Handle::CURRENT_PROCESS => Ok(()),
+        Handle::CURRENT_THREAD => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+        _ => Err(NtStatus::INVALID_HANDLE),
+    }
+}
+
+/// The watched range of a write-watch call: `base` rounded down and
+/// `base + size` rounded up to pages, inside one watched reservation, else
+/// `STATUS_INVALID_PARAMETER_1` (r1 `basic`, `others`).
+fn watched_range<H: Host>(vm: &Vm<H>, base: u64, size: u64) -> Result<(u64, u64), NtStatus> {
+    let (start, end) = page_bounds(base, size).ok_or(NtStatus::INVALID_PARAMETER_1)?;
+    vm.watched_region(start, end).map(|_| (start, end)).ok_or(NtStatus::INVALID_PARAMETER_1)
+}
+
+/// `NtResetWriteWatch(ProcessHandle, BaseAddress, RegionSize)` (D730): size
+/// 0 `_3`, a kernel base `_2`, the process, the range (`_1`, also for a
+/// NULL base); then every page of the range reads as unwritten, reserved
+/// and decommitted pages included (r1 `rw-*`, `nrw-*`; r2 `nrw-*`).
+fn reset_write_watch<H: Host>(vm: &mut Vm<H>, process: Handle, base: u64, size: u64) -> Result<(), NtStatus> {
+    if size == 0 {
+        return Err(NtStatus::INVALID_PARAMETER_3);
+    }
+    if base > HIGHEST_USER_ADDRESS {
+        return Err(NtStatus::INVALID_PARAMETER_2);
+    }
+    watch_process(process)?;
+    let (start, end) = watched_range(vm, base, size)?;
+    vm.written_pages(start, end, 0, true, &mut Vec::new()).map_err(protect_status)
+}
+
+/// Touch the bytes `addr..addr + len` for writing, one 8-byte window (or
+/// fewer) per page they span, by writing back what is read: the outputs of
+/// `NtGetWriteWatch` fail with `STATUS_ACCESS_VIOLATION` before anything is
+/// reset, and with nothing changed (r1 `null-addrs-reset`, `null-gran`).
+fn probe_write(mem: &dyn GuestMemory, addr: u64, len: u64) -> Result<(), NtStatus> {
+    if len == 0 {
+        return Ok(());
+    }
+    let end = addr.checked_add(len).ok_or(NtStatus::ACCESS_VIOLATION)?;
+    let mut at = addr;
+    while at < end {
+        let n = (end - at).min(8) as usize;
+        let mut b = [0u8; 8];
+        mem.read(at, &mut b[..n])?;
+        mem.write(at, &b[..n])?;
+        at = (at | (PAGE_SIZE - 1)) + 1;
+    }
+    Ok(())
+}
+
+/// `NtGetWriteWatch(ProcessHandle, Flags, BaseAddress, RegionSize,
+/// UserAddressArray, EntriesInUserAddressArray, Granularity)` (D730). The
+/// checks run in the order the native runs show where they show one (r1
+/// `basic`, `others`; r2 `misc`), the rest is minwine's: size 0 `_4`, flags
+/// other than `WRITE_WATCH_FLAG_RESET` `_2`, `*Entries` unreadable
+/// `STATUS_ACCESS_VIOLATION` and 0 `_5`, a kernel base `_3`, the process,
+/// the range `_1`, then the outputs probed for writing (at most as many
+/// entries as the range has pages). Then, under the VA manager's lock, the
+/// written pages of the range, ascending, at most `*Entries`, reset with the
+/// flag (only those returned); then the addresses, `*Entries` (the number
+/// returned) and `*Granularity` (4096) are written. Nothing is written or
+/// reset on failure. Guest memory is never touched under the lock.
+pub fn get_write_watch<H: Host>(
+    vm: &Mutex<Vm<H>>,
+    mem: &dyn GuestMemory,
+    (process, flags, base, size): (Handle, u32, u64, u64),
+    (addresses, count, granularity): (u64, u64, u64),
+) -> NtStatus {
+    let run = || -> Result<NtStatus, NtStatus> {
+        if size == 0 {
+            return Err(NtStatus::INVALID_PARAMETER_4);
+        }
+        if flags & !WRITE_WATCH_FLAG_RESET != 0 {
+            return Err(NtStatus::INVALID_PARAMETER_2);
+        }
+        let entries = mem.read_u64(count)?;
+        if entries == 0 {
+            return Err(NtStatus::INVALID_PARAMETER_5);
+        }
+        if base > HIGHEST_USER_ADDRESS {
+            return Err(NtStatus::INVALID_PARAMETER_3);
+        }
+        watch_process(process)?;
+        let (start, end) = watched_range(&crate::dispatch::lock(vm), base, size)?;
+        let max = entries.min((end - start) / PAGE_SIZE);
+        probe_write(mem, addresses, max * 8)?;
+        probe_write(mem, count, 8)?;
+        probe_write(mem, granularity, 4)?;
+        let mut pages = Vec::new();
+        {
+            let mut vm = crate::dispatch::lock(vm);
+            // Freed or replaced while the outputs were probed.
+            let (start, end) = watched_range(&vm, base, size)?;
+            vm.written_pages(start, end, max, flags & WRITE_WATCH_FLAG_RESET != 0, &mut pages)
+                .map_err(protect_status)?;
+        }
+        let mut outputs = Vec::with_capacity(3);
+        if !pages.is_empty() {
+            outputs.push(Output::new(addresses, pages.iter().flat_map(|p| p.to_le_bytes()).collect()));
+        }
+        outputs.push(Output::u64(GuestPtr::new(count), pages.len() as u64));
+        outputs.push(Output::u32(GuestPtr::new(granularity), PAGE_SIZE as u32));
+        Ok(nt_abi::complete(&NtReply::Out { status: NtStatus::SUCCESS, outputs }, mem).status)
+    };
+    run().unwrap_or_else(|s| s)
 }
 
 fn allocate<H: Host>(
@@ -135,9 +269,25 @@ fn allocate<H: Host>(
     protect: u32,
 ) -> Result<(u64, u64), NtStatus> {
     const KNOWN: u32 = MEM_COMMIT | MEM_RESERVE | MEM_TOP_DOWN | MEM_RESET | MEM_RESET_UNDO;
-    if allocation_type & (MEM_WRITE_WATCH | MEM_PHYSICAL | MEM_LARGE_PAGES) != 0 {
+    if allocation_type & MEM_PHYSICAL != 0 {
+        // Windows accepts MEM_RESERVE | MEM_PHYSICAL | MEM_WRITE_WATCH (r2
+        // `va-physical-ww`); MEM_PHYSICAL stays refused (D730).
         return Err(NtStatus::NOT_SUPPORTED);
     }
+    // MEM_WRITE_WATCH needs MEM_RESERVE, and takes neither the resets, nor
+    // large pages, nor an unknown bit (r1 `alloc`, D730).
+    let watch = allocation_type & MEM_WRITE_WATCH != 0;
+    if watch
+        && (allocation_type & MEM_RESERVE == 0
+            || allocation_type & (MEM_RESET | MEM_RESET_UNDO | MEM_LARGE_PAGES) != 0
+            || allocation_type & !(KNOWN | MEM_WRITE_WATCH) != 0)
+    {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    if allocation_type & MEM_LARGE_PAGES != 0 {
+        return Err(NtStatus::NOT_SUPPORTED);
+    }
+    let allocation_type = allocation_type & !MEM_WRITE_WATCH;
     if allocation_type & !KNOWN != 0 || size == 0 {
         return Err(NtStatus::INVALID_PARAMETER);
     }
@@ -157,6 +307,11 @@ fn allocate<H: Host>(
                 _ => return Err(NtStatus::NOT_COMMITTED),
             }
         }
+        // MEM_RESET clears the watch of the pages it resets (r1
+        // `after-mem-reset-5`); MEM_RESET_UNDO reports nothing (D730).
+        if reset == MEM_RESET {
+            vm.reset_written(start, end).map_err(protect_status)?;
+        }
         return Ok((start, end - start));
     }
     if allocation_type & (MEM_COMMIT | MEM_RESERVE) == 0 {
@@ -168,7 +323,12 @@ fn allocate<H: Host>(
         let at = (base != 0).then_some(base);
         // MEM_COMMIT with it commits the whole reservation: one host mapping.
         let commit = allocation_type & MEM_COMMIT != 0;
-        let start = if commit {
+        let start = if watch {
+            // A host without write watches refuses the allocation rather
+            // than give an unwatched region; the dispatcher says why.
+            vm.write_watch_ready().map_err(|_| NtStatus::NOT_SUPPORTED)?;
+            vm.reserve_watched(at, size, prot, commit)
+        } else if commit {
             vm.reserve_committed(at, size, MemType::Private, prot)
         } else {
             vm.reserve(at, size, MemType::Private, prot)

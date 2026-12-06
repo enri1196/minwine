@@ -289,6 +289,9 @@ syscalls! {
     // D651: the console's private operations (M9 Task 40 slice 2,
     // `nt_types::console`).
     154 MinwineConsole              Broker  7;
+    // D730: write watches (M9 Task 52), on the VA manager.
+    155 NtGetWriteWatch             Local   7;
+    156 NtResetWriteWatch           Local   3;
 }
 
 impl Sysno {
@@ -476,7 +479,14 @@ mod tests {
         assert_eq!(Sysno::from_raw(154), Some(Sysno::MinwineConsole));
         assert_eq!(Sysno::MinwineConsole.desc().class, Class::Broker);
         assert_eq!(Sysno::MinwineConsole.desc().argc, 7);
-        assert_eq!(Sysno::from_raw(155), None);
+        // D730: appended after 154.
+        assert_eq!(Sysno::from_raw(155), Some(Sysno::NtGetWriteWatch));
+        assert_eq!(Sysno::NtGetWriteWatch.desc().class, Class::Local);
+        assert_eq!(Sysno::NtGetWriteWatch.desc().argc, 7);
+        assert_eq!(Sysno::from_raw(156), Some(Sysno::NtResetWriteWatch));
+        assert_eq!(Sysno::NtResetWriteWatch.desc().class, Class::Local);
+        assert_eq!(Sysno::NtResetWriteWatch.desc().argc, 3);
+        assert_eq!(Sysno::from_raw(157), None);
     }
 
     #[test]

@@ -28,6 +28,10 @@ pub const MEM_IMAGE: u32 = 0x100_0000;
 pub const MEM_RESET_UNDO: u32 = 0x100_0000;
 pub const MEM_LARGE_PAGES: u32 = 0x2000_0000;
 
+/// `GetWriteWatch`'s and `NtGetWriteWatch`'s one flag: reset the pages
+/// returned (D730).
+pub const WRITE_WATCH_FLAG_RESET: u32 = 0x01;
+
 /// `MEMORY_INFORMATION_CLASS`.
 pub const MEMORY_BASIC_INFORMATION: u32 = 0;
 

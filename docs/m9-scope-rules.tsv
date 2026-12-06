@@ -143,5 +143,7 @@ mmdevapi-device	^mmdevapi[.]dll$	^(ActivateAudioInterfaceAsync|DllGetClassObject
 xaudio2-undocumented-post	^xaudio2_9[.]dll$	^(XAudio2CreateV2_9|XAudio2CreateWithSharedContexts)$	POST	xaudio2-undocumented-post
 # D549: XAudio2 2.9's two documented creation functions, its effect factories and X3DAudio, over FAudio.
 xaudio2-faudio	^xaudio2_9[.]dll$	^(XAudio2Create|XAudio2CreateWithVersionInfo|CreateAudioReverb|CreateAudioReverbV2_8|CreateAudioVolumeMeter|CreateFX|X3DAudioInitialize|X3DAudioCalculate)$	T34	xaudio2-faudio-facade
+# ---- Task 52: write watches (D729, D730) ----
+write-watch	^(ntdll|kernel32|kernelbase|api-ms-win-core-memory-.*)[.]dll$	^(Nt|Zw)?(GetWriteWatch|ResetWriteWatch)$	T52	write-watch
 # ---- catch-all: every other tracked row is explicitly post-M9 (dispositions in the generator) ----
 post-tracked	.	.	POST	tier-default-post-m9

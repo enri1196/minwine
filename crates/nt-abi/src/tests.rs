@@ -601,6 +601,31 @@ mod local_calls {
     }
 
     #[test]
+    fn write_watch_calls_take_the_guest_values_only() {
+        // D730: nothing is read or checked by the decoder, not even a NULL
+        // or unmapped pointer; the flags are a ULONG (upper half dropped).
+        let m = mem();
+        let c = RawCall::new(Sysno::NtGetWriteWatch, &[u64::MAX, 0xFFFF_FFFF_0000_0001, 0x1234, 0, 0, 0xdead_0000, 0]);
+        assert_eq!(
+            local::decode(&c, &m),
+            Ok(LocalRequest::GetWriteWatch {
+                process: Handle::CURRENT_PROCESS,
+                flags: 1,
+                base: 0x1234,
+                size: 0,
+                addresses: 0,
+                count: 0xdead_0000,
+                granularity: 0,
+            })
+        );
+        let c = RawCall::new(Sysno::NtResetWriteWatch, &[0, 0, u64::MAX]);
+        assert_eq!(
+            local::decode(&c, &m),
+            Ok(LocalRequest::ResetWriteWatch { process: Handle::NULL, base: 0, size: u64::MAX })
+        );
+    }
+
+    #[test]
     fn virtual_memory_calls_malicious_arguments() {
         let m = lmem();
         let alloc = |b, s| RawCall::new(Sysno::NtAllocateVirtualMemory, &[u64::MAX, b, 0, s, 0x3000, 4]);

@@ -1,0 +1,23 @@
+# M9 Task 52 slice 2 (D729, D730): write watches, self-checking
+# (tests/guest-progs/m9_write_watch.c). The fixture runs the native probe
+# (m9_write_watch_run.exe beside it: m9_write_watch_probe.c compiled in
+# unchanged, ReadProcessMemory and WriteProcessMemory resolved at run time)
+# and compares each line with the line of the same name native probe run r3
+# printed (docs/m9-evidence/task52-r3-windows, run 47695812491; runs r1
+# 47693931395 and r2 47694833061 printed the same lines where they have
+# them): MEM_WRITE_WATCH's allocation answers, GetWriteWatch,
+# NtGetWriteWatch, ResetWriteWatch and NtResetWriteWatch with their errors,
+# decommit, MEM_RESET, protection changes, kernel and runtime writes
+# (ReadFile, pipes, NtQueryVirtualMemory, NtQuerySystemInformation), 1 GiB
+# reservations and a writer racing a scan with reset. D730's differences
+# (first-touch reads, a request's whole buffer, own-process handles) are
+# minwine's stated values; lines about other functions and the timings are
+# left out. No goldens: Wine's answers are not Windows'. No native run of
+# this fixture yet.
+exe = m9_write_watch.exe
+files = m9_write_watch_run.exe
+since = M9
+oracle = no
+timeout-seconds = 300
+profiles = no-display native-windows
+release-profiles = no-display

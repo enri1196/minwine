@@ -291,7 +291,8 @@ fn malicious_arguments() {
     // Types.
     assert_eq!(t.alloc(0, 0x1000, 0, PAGE_READWRITE), NtStatus::INVALID_PARAMETER);
     assert_eq!(t.alloc(0, 0x1000, MEM_DECOMMIT, PAGE_READWRITE), NtStatus::INVALID_PARAMETER);
-    assert_eq!(t.alloc(0, 0x1000, MEM_RESERVE | MEM_WRITE_WATCH, PAGE_READWRITE), NtStatus::NOT_SUPPORTED);
+    assert_eq!(t.alloc(0, 0x1000, MEM_COMMIT | MEM_WRITE_WATCH, PAGE_READWRITE), NtStatus::INVALID_PARAMETER);
+    assert_eq!(t.alloc(0, 0x1000, MEM_RESERVE | MEM_PHYSICAL, PAGE_READWRITE), NtStatus::NOT_SUPPORTED);
     assert_eq!(t.free(0x1_0000, 0, MEM_RELEASE | MEM_DECOMMIT), NtStatus::INVALID_PARAMETER);
     assert_eq!(t.free(0x1_0000, 0, 0), NtStatus::INVALID_PARAMETER);
     // Free and protect of memory that is not allocated.
@@ -332,4 +333,369 @@ fn loader_calls_are_not_handled_here() {
     let mut t = T::new();
     let req = LocalRequest::GetDllHandle { name: vec![], handle_out: GuestPtr::new(ARGS) };
     assert_eq!(handle(&mut t.vm, req), NtReply::Status(NtStatus::NOT_IMPLEMENTED));
+}
+
+// ---- write watches (D729, D730): the native runs' answers
+// (docs/m9-evidence/task52-README.md, runs r1 to r3 of m9_write_watch_probe)
+
+const RW_ALL: u32 = MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH;
+
+impl T {
+    /// Whether the reservation at `base` is watched.
+    fn watched(&self, base: u64) -> bool {
+        self.vm.watched_region(base, base + PAGE_SIZE).is_some()
+    }
+
+    fn reset(&mut self, process: u64, base: u64, size: u64) -> NtStatus {
+        self.call(RawCall::new(Sysno::NtResetWriteWatch, &[process, base, size]))
+    }
+
+    fn written(&mut self, base: u64, pages: u64) -> Vec<u64> {
+        let mut out = Vec::new();
+        self.vm.written_pages(base, base + pages * PAGE_SIZE, 0, false, &mut out).unwrap();
+        out.iter().map(|p| (p - base) / PAGE_SIZE).collect()
+    }
+}
+
+#[test]
+fn mem_write_watch_is_taken_only_with_mem_reserve() {
+    let mut t = T::new();
+    // Reserve only, any reservation protection (r1 `va-reserve-*`).
+    for prot in [PAGE_READWRITE, PAGE_NOACCESS, PAGE_READONLY] {
+        assert_eq!(t.alloc(0, 0x1_0000, MEM_RESERVE | MEM_WRITE_WATCH, prot), NtStatus::SUCCESS, "{prot:#x}");
+        let (base, size) = t.out();
+        assert_eq!(size, 0x1_0000);
+        assert!(t.watched(base));
+        assert_eq!(t.query(base), NtStatus::SUCCESS);
+        assert_eq!(
+            (t.mbi().2, t.mbi().4, t.mbi().6),
+            (prot, MEM_RESERVE, MEM_PRIVATE),
+            "VirtualQuery shows nothing more"
+        );
+    }
+    // Reserve and commit: every protection a private commit takes, the
+    // same refusals as without the flag (r1 `va-reserve-commit-*`).
+    for prot in [PAGE_READWRITE, PAGE_READONLY, PAGE_NOACCESS, PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_READ, PAGE_EXECUTE]
+    {
+        assert_eq!(t.alloc(0, 0x1_0000, RW_ALL, prot), NtStatus::SUCCESS, "{prot:#x}");
+        assert!(t.watched(t.out().0));
+    }
+    assert_eq!(t.alloc(0, 0x1_0000, RW_ALL | MEM_TOP_DOWN, PAGE_READWRITE), NtStatus::SUCCESS);
+    for prot in [PAGE_WRITECOPY, 0] {
+        assert_eq!(t.alloc(0, 0x1_0000, RW_ALL, prot), NtStatus::INVALID_PAGE_PROTECTION, "{prot:#x}");
+    }
+    for prot in [PAGE_READWRITE | PAGE_GUARD, PAGE_READWRITE | PAGE_NOCACHE, PAGE_READWRITE | PAGE_WRITECOMBINE] {
+        let without = t.alloc(0, 0x1_0000, MEM_RESERVE | MEM_COMMIT, prot);
+        assert_eq!(t.alloc(0, 0x1_0000, RW_ALL, prot), without, "{prot:#x}: as without the flag");
+    }
+    // Without MEM_RESERVE, with the resets, large pages or an unknown bit:
+    // STATUS_INVALID_PARAMETER (r1 `va-commit-only-rw`, `va-ww-alone-rw`,
+    // `va-reserve-commit-reset`, `va-reserve-largepages`,
+    // `va-reserve-commit-unknown-bit`).
+    let regions = t.vm.regions().count();
+    for ty in [
+        MEM_COMMIT | MEM_WRITE_WATCH,
+        MEM_WRITE_WATCH,
+        RW_ALL | MEM_RESET,
+        MEM_RESERVE | MEM_WRITE_WATCH | MEM_RESET_UNDO,
+        MEM_RESERVE | MEM_WRITE_WATCH | MEM_LARGE_PAGES,
+        RW_ALL | 0x0800_0000,
+    ] {
+        assert_eq!(t.alloc(0, 0x1_0000, ty, PAGE_READWRITE), NtStatus::INVALID_PARAMETER, "{ty:#x}");
+    }
+    // MEM_PHYSICAL stays refused (D730; Windows takes it, r2 `va-physical-ww`).
+    assert_eq!(
+        t.alloc(0, 0x1_0000, MEM_RESERVE | MEM_PHYSICAL | MEM_WRITE_WATCH, PAGE_READWRITE),
+        NtStatus::NOT_SUPPORTED
+    );
+    assert_eq!(t.vm.regions().count(), regions, "nothing reserved");
+}
+
+#[test]
+fn commits_inside_reservations_and_a_host_without_watches() {
+    let mut t = T::new();
+    assert_eq!(t.alloc(0, 0x1_0000, MEM_RESERVE, PAGE_READWRITE), NtStatus::SUCCESS);
+    let plain = t.out().0;
+    assert_eq!(t.alloc(0, 0x1_0000, MEM_RESERVE | MEM_WRITE_WATCH, PAGE_READWRITE), NtStatus::SUCCESS);
+    let ww = t.out().0;
+    // MEM_COMMIT | MEM_WRITE_WATCH on a reservation, plain or watched, and
+    // on committed pages (r1 `va-plain-reserve-commit-ww`,
+    // `va-ww-reserve-commit-ww`, `va-ww-recommit-ww`).
+    assert_eq!(t.alloc(plain, 0x1000, MEM_COMMIT | MEM_WRITE_WATCH, PAGE_READWRITE), NtStatus::INVALID_PARAMETER);
+    assert_eq!(t.alloc(ww, 0x1000, MEM_COMMIT | MEM_WRITE_WATCH, PAGE_READWRITE), NtStatus::INVALID_PARAMETER);
+    // A plain commit inside a watched reservation is watched (r1
+    // `gw-va-after-ww-reserve-commit`); one in a plain reservation is not.
+    assert_eq!(t.alloc(ww, 0x1000, MEM_COMMIT, PAGE_READWRITE), NtStatus::SUCCESS);
+    assert_eq!(t.alloc(ww, 0x1000, MEM_COMMIT | MEM_WRITE_WATCH, PAGE_READWRITE), NtStatus::INVALID_PARAMETER);
+    t.vm.write(ww + 8, &[1]).unwrap();
+    assert_eq!(t.written(ww, 16), [0]);
+    assert_eq!(t.alloc(plain, 0x1000, MEM_COMMIT, PAGE_READWRITE), NtStatus::SUCCESS);
+    assert!(!t.watched(plain));
+    // A host without write watches refuses the allocation, reserving
+    // nothing, rather than give an unwatched region.
+    t.vm.host_mut_for_tests().no_write_watch = Some("userfaultfd: EPERM".into());
+    let regions = t.vm.regions().count();
+    assert_eq!(t.alloc(0, 0x1_0000, RW_ALL, PAGE_READWRITE), NtStatus::NOT_SUPPORTED);
+    assert_eq!(t.alloc(0x7000_0000, 0x1_0000, MEM_RESERVE | MEM_WRITE_WATCH, PAGE_READWRITE), NtStatus::NOT_SUPPORTED);
+    assert_eq!(t.vm.regions().count(), regions);
+    // Its argument errors come first.
+    assert_eq!(t.alloc(0, 0x1_0000, MEM_COMMIT | MEM_WRITE_WATCH, PAGE_READWRITE), NtStatus::INVALID_PARAMETER);
+    assert_eq!(t.alloc(0, 0x1_0000, RW_ALL, PAGE_WRITECOPY), NtStatus::INVALID_PAGE_PROTECTION);
+}
+
+#[test]
+fn mem_reset_decommit_and_release_of_watched_pages() {
+    let mut t = T::new();
+    assert_eq!(t.alloc(0, 0x1_0000, RW_ALL, PAGE_READWRITE), NtStatus::SUCCESS);
+    let base = t.out().0;
+    for p in [1, 3, 5, 11] {
+        t.vm.write(base + p * PAGE_SIZE, &[1]).unwrap();
+    }
+    // Decommit clears a page's bit (r1 `after-decommit-3`).
+    assert_eq!(t.free(base + 3 * PAGE_SIZE, PAGE_SIZE, MEM_DECOMMIT), NtStatus::SUCCESS);
+    assert_eq!(t.written(base, 16), [1, 5, 11]);
+    assert_eq!(t.alloc(base + 3 * PAGE_SIZE, PAGE_SIZE, MEM_COMMIT, PAGE_READWRITE), NtStatus::SUCCESS);
+    assert_eq!(t.written(base, 16), [1, 5, 11], "recommit alone reports nothing");
+    // MEM_RESET clears it too; MEM_RESET_UNDO reports nothing (r1
+    // `after-mem-reset-5`, `after-mem-reset-undo-5`).
+    assert_eq!(t.alloc(base + 5 * PAGE_SIZE, PAGE_SIZE, MEM_RESET, PAGE_NOACCESS), NtStatus::SUCCESS);
+    assert_eq!(t.written(base, 16), [1, 11]);
+    assert_eq!(t.alloc(base + 5 * PAGE_SIZE, PAGE_SIZE, MEM_RESET_UNDO, PAGE_NOACCESS), NtStatus::SUCCESS);
+    assert_eq!(t.written(base, 16), [1, 11]);
+    // Protection changes keep the bits (r1 `protect`).
+    assert_eq!(t.protect(base + PAGE_SIZE, PAGE_SIZE, PAGE_READONLY), NtStatus::SUCCESS);
+    assert_eq!(t.written(base, 16), [1, 11]);
+    // Decommit of the whole region, then a recommit and a write: the watch
+    // lasts (r1 `after-recommit-all-write-7`).
+    assert_eq!(t.free(base, 0, MEM_DECOMMIT), NtStatus::SUCCESS);
+    assert_eq!(t.written(base, 16), Vec::<u64>::new());
+    assert_eq!(t.alloc(base, 0x1_0000, MEM_COMMIT, PAGE_READWRITE), NtStatus::SUCCESS);
+    t.vm.write(base + 7 * PAGE_SIZE, &[1]).unwrap();
+    assert_eq!(t.written(base, 16), [7]);
+    // Release ends it; the range placed again is plain.
+    assert_eq!(t.free(base, 0, MEM_RELEASE), NtStatus::SUCCESS);
+    assert_eq!(t.reset(u64::MAX, base, PAGE_SIZE), NtStatus::INVALID_PARAMETER_1, "r1 `rw-after-release`");
+    assert_eq!(t.alloc(base, 0x1_0000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE), NtStatus::SUCCESS);
+    assert!(!t.watched(base));
+}
+
+#[test]
+fn nt_reset_write_watch_checks_in_order() {
+    let mut t = T::new();
+    assert_eq!(t.alloc(0, 0x1_0000, RW_ALL, PAGE_READWRITE), NtStatus::SUCCESS);
+    let base = t.out().0;
+    assert_eq!(t.alloc(0, 0x1_0000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE), NtStatus::SUCCESS);
+    let plain = t.out().0;
+    for p in [2, 10, 11, 12, 13, 14] {
+        t.vm.write(base + p * PAGE_SIZE, &[1]).unwrap();
+    }
+    const KERNEL: u64 = 0xFFFF_8000_0000_0000;
+    // Size 0 `_3`, a kernel base `_2` (r2 `nrw-size0`, r1 `nrw-kernel-address`),
+    // before the handle and the range.
+    assert_eq!(t.reset(0, KERNEL, 0), NtStatus::INVALID_PARAMETER_3);
+    assert_eq!(t.reset(0, KERNEL, PAGE_SIZE), NtStatus::INVALID_PARAMETER_2);
+    // The handle (r1 `nrw-process-null`, r2 `nrw-process-thread-pseudo`).
+    assert_eq!(t.reset(0, base, PAGE_SIZE), NtStatus::INVALID_HANDLE);
+    assert_eq!(t.reset(u64::MAX - 1, base, PAGE_SIZE), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(t.reset(0x44, base, PAGE_SIZE), NtStatus::INVALID_HANDLE, "no other process handles (D730)");
+    // The range: one watched allocation (r1 `nrw-plain`, `nrw-past-end`,
+    // `nrw-before-start`; r2 `nrw-null-base`, `nrw-huge-size`).
+    for (b, s) in [
+        (plain, PAGE_SIZE),
+        (base, 0x1_0000 + 1),
+        (base - PAGE_SIZE, 2 * PAGE_SIZE),
+        (0, PAGE_SIZE),
+        (base, 1 << 46),
+        (base, u64::MAX),
+        (GUEST_END, PAGE_SIZE),
+    ] {
+        assert_eq!(t.reset(u64::MAX, b, s), NtStatus::INVALID_PARAMETER_1, "{b:#x} {s:#x}");
+    }
+    assert_eq!(t.written(base, 16), [2, 10, 11, 12, 13, 14], "nothing reset on failure");
+    // Pages rounded outwards (r2 `nrw-unaligned`, r1 `rw-window-12-2`).
+    assert_eq!(t.reset(u64::MAX, base + 2 * PAGE_SIZE + 5, 1), NtStatus::SUCCESS);
+    assert_eq!(t.reset(u64::MAX, base + 12 * PAGE_SIZE, 2 * PAGE_SIZE), NtStatus::SUCCESS);
+    assert_eq!(t.written(base, 16), [10, 11, 14]);
+    // Decommitted and reserved pages are allowed (r1 `rw-all-decommitted`,
+    // `rw-reserved-only`).
+    assert_eq!(t.free(base + 8 * PAGE_SIZE, 8 * PAGE_SIZE, MEM_DECOMMIT), NtStatus::SUCCESS);
+    assert_eq!(t.reset(u64::MAX, base + 8 * PAGE_SIZE, 8 * PAGE_SIZE), NtStatus::SUCCESS);
+    assert_eq!(t.reset(u64::MAX, base, 0x1_0000), NtStatus::SUCCESS);
+    assert_eq!(t.written(base, 16), Vec::<u64>::new());
+}
+
+/// `NtGetWriteWatch` as the dispatcher runs it: the VA manager behind its
+/// lock, the arguments in mock guest memory.
+struct W {
+    vm: Mutex<Vm<MockHost>>,
+    m: VecMemory,
+}
+
+/// The address array, `*Entries` and `*Granularity` in mock memory.
+const ADDRS: u64 = 0x2000_0000;
+/// The array's entries, typed.
+const ARRAY: GuestPtr<u64> = GuestPtr::new(ADDRS);
+const COUNT: u64 = 0x2010_0000;
+const GRAN: u64 = 0x2010_0008;
+const UNTOUCHED: u64 = 0x5E5E_5E5E_5E5E_5E5E;
+
+impl W {
+    fn new() -> W {
+        let m = VecMemory::new();
+        m.map(ADDRS, 0x1000).map(COUNT, 0x10).map(ARGS, 0x100);
+        W { vm: Mutex::new(Vm::new(MockHost::default(), GUEST_START, GUEST_END)), m }
+    }
+
+    fn watched(&self, pages: u64) -> u64 {
+        self.vm.lock().unwrap().reserve_watched(None, pages * PAGE_SIZE, Protect::ReadWrite, true).unwrap()
+    }
+
+    fn write(&self, base: u64, pages: &[u64]) {
+        for p in pages {
+            self.vm.lock().unwrap().write(base + p * PAGE_SIZE + 3, &[1]).unwrap();
+        }
+    }
+
+    /// The call through the decoder, with `*Entries` = `entries`, the array
+    /// and `*Granularity` filled with markers first.
+    fn call(&self, args: [u64; 7], entries: u64) -> NtStatus {
+        self.m.write(ADDRS, &[0x5E; 0x1000]).unwrap();
+        self.m.write_u64(COUNT, entries).unwrap();
+        self.m.write_u32(GRAN, 777).unwrap();
+        let c = RawCall::new(Sysno::NtGetWriteWatch, &args);
+        match nt_abi::local::decode(&c, &self.m) {
+            Ok(LocalRequest::GetWriteWatch { process, flags, base, size, addresses, count, granularity }) => {
+                get_write_watch(&self.vm, &self.m, (process, flags, base, size), (addresses, count, granularity))
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn get(&self, flags: u64, base: u64, size: u64, entries: u64) -> NtStatus {
+        self.call([u64::MAX, flags, base, size, ADDRS, COUNT, GRAN], entries)
+    }
+
+    /// (*Entries, *Granularity, the pages returned as indices from `rel`).
+    fn out(&self, rel: u64) -> (u64, u32, Vec<u64>) {
+        let n = self.m.read_u64(COUNT).unwrap();
+        let pages =
+            (0..n.min(512)).map(|i| (self.m.read_pod(ARRAY.add(i as usize)).unwrap() - rel) / PAGE_SIZE).collect();
+        (n, self.m.read_u32(GRAN).unwrap(), pages)
+    }
+
+    fn pages(&self, base: u64, size: u64, rel: u64) -> Vec<u64> {
+        assert_eq!(self.get(0, base, size, 512), NtStatus::SUCCESS);
+        self.out(rel).2
+    }
+}
+
+#[test]
+fn nt_get_write_watch_returns_written_pages_ascending() {
+    let w = W::new();
+    let r = w.watched(64);
+    assert_eq!(w.get(0, r, 64 * PAGE_SIZE, 64), NtStatus::SUCCESS);
+    assert_eq!(w.out(r), (0, 4096, vec![]), "r1 `ngw-untouched`");
+    assert_eq!(w.m.read_u64(ADDRS).unwrap(), UNTOUCHED, "no entry written");
+    w.write(r, &[63, 7, 4, 0]);
+    assert_eq!(w.pages(r, 64 * PAGE_SIZE, r), [0, 4, 7, 63]);
+    assert_eq!(w.pages(r, 64 * PAGE_SIZE, r), [0, 4, 7, 63], "no reset without the flag");
+    // The range rounded outwards (r1 `base+1`, `base+4095`, `size1`,
+    // `size4097`, `size-n-minus-1`, `window-4-4`, `window-63-1`).
+    assert_eq!(w.pages(r + 1, 64 * PAGE_SIZE - 1, r), [0, 4, 7, 63]);
+    assert_eq!(w.pages(r + 4095, 4 * PAGE_SIZE + 2, r), [0, 4]);
+    assert_eq!(w.pages(r, 1, r), [0]);
+    assert_eq!(w.pages(r, 4097, r), [0]);
+    assert_eq!(w.pages(r + 4 * PAGE_SIZE, 4 * PAGE_SIZE, r), [4, 7]);
+    assert_eq!(w.pages(r + 63 * PAGE_SIZE, PAGE_SIZE, r), [63]);
+    // A short array: the first pages, and only those reset with the flag
+    // (r1 `short-2`, `short-2-reset`).
+    assert_eq!(w.get(0, r, 64 * PAGE_SIZE, 2), NtStatus::SUCCESS);
+    assert_eq!(w.out(r), (2, 4096, vec![0, 4]));
+    assert_eq!(w.m.read_pod(ARRAY.add(2)).unwrap(), UNTOUCHED, "entries past the count are left alone");
+    assert_eq!(w.get(1, r, 64 * PAGE_SIZE, 2), NtStatus::SUCCESS);
+    assert_eq!(w.out(r).2, [0, 4]);
+    assert_eq!(w.pages(r, 64 * PAGE_SIZE, r), [7, 63]);
+    assert_eq!(w.get(1, r, 64 * PAGE_SIZE, 64), NtStatus::SUCCESS);
+    assert_eq!(w.pages(r, 64 * PAGE_SIZE, r), Vec::<u64>::new());
+    // A huge count is fine: the probe stops at the range's page count.
+    w.write(r, &[9]);
+    assert_eq!(w.get(0, r, 64 * PAGE_SIZE, u64::MAX), NtStatus::SUCCESS);
+    assert_eq!(w.out(r).0, 1);
+}
+
+#[test]
+fn nt_get_write_watch_checks_in_order_and_changes_nothing_on_failure() {
+    let w = W::new();
+    let r = w.watched(16);
+    let plain = w.vm.lock().unwrap().reserve_committed(None, 0x1_0000, MemType::Private, Protect::ReadWrite).unwrap();
+    w.write(r, &[2, 3]);
+    const KERNEL: u64 = 0xFFFF_8000_0000_0000;
+    let call = |process: u64, flags: u64, base: u64, size: u64, a: u64, c: u64, g: u64, entries: u64| {
+        let st = w.call([process, flags, base, size, a, c, g], entries);
+        // On failure nothing is written (r1: `count` and `gran` keep 4/777).
+        if !st.is_success() && c == COUNT {
+            assert_eq!((w.m.read_u64(COUNT).unwrap(), w.m.read_u32(GRAN).unwrap()), (entries, 777));
+            assert_eq!(w.m.read_u64(ADDRS).unwrap(), UNTOUCHED);
+        }
+        st
+    };
+    let all = 16 * PAGE_SIZE;
+    // Size 0 first, over everything else (r1 `size0`, `ngw-plain-size0`).
+    assert_eq!(call(0, 7, KERNEL, 0, 0, 0, 0, 0), NtStatus::INVALID_PARAMETER_4);
+    // Then the flags (r1 `flags2`, `flags3`, `flags-all`).
+    for f in [2, 3, 0xFFFF_FFFF] {
+        assert_eq!(call(0, f, KERNEL, all, 0, COUNT, 0, 0), NtStatus::INVALID_PARAMETER_2, "{f:#x}");
+    }
+    // `*Entries`: unreadable, then 0 (r1 `null-count`, `count0`,
+    // `null-addrs-count0`, r2 `ngw-count0-reset`).
+    assert_eq!(call(0, 0, KERNEL, all, 0, 0, 0, 4), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(call(0, 1, KERNEL, all, 0, COUNT, 0, 0), NtStatus::INVALID_PARAMETER_5);
+    // A kernel base (r1 `kernel-address`).
+    assert_eq!(call(0, 0, KERNEL, all, 0, COUNT, 0, 4), NtStatus::INVALID_PARAMETER_3);
+    // The handle (r1 `ngw-process-null`, `ngw-process-thread-pseudo`).
+    assert_eq!(call(0, 0, r, all, 0, COUNT, 0, 4), NtStatus::INVALID_HANDLE);
+    assert_eq!(call(u64::MAX - 1, 0, r, all, 0, COUNT, 0, 4), NtStatus::OBJECT_TYPE_MISMATCH);
+    // The range (r1 `plain`, `past-end-*`, `before-start`, `huge-size`,
+    // `null-base`, `freed`; r1 `base+1-fullsize`).
+    for (b, s) in [
+        (plain, PAGE_SIZE),
+        (r, all + PAGE_SIZE),
+        (r, all + 1),
+        (r - PAGE_SIZE, 2 * PAGE_SIZE),
+        (r, 1 << 46),
+        (0, 0x1_0000),
+        (r + 1, all),
+        (r, u64::MAX),
+        (GUEST_END, PAGE_SIZE),
+    ] {
+        assert_eq!(call(u64::MAX, 1, b, s, 0, COUNT, 0, 4), NtStatus::INVALID_PARAMETER_1, "{b:#x} {s:#x}");
+    }
+    // Then the outputs: NULL or unwritable array, count or granularity
+    // (r1 `null-addrs`, `null-gran`, `null-addrs-reset`).
+    assert_eq!(call(u64::MAX, 1, r, all, 0, COUNT, GRAN, 4), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(call(u64::MAX, 1, r, all, ADDRS, COUNT, 0, 4), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(call(u64::MAX, 1, r, all, ADDRS + 0x1000 - 8, COUNT, GRAN, 2), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(call(u64::MAX, 1, r, all, u64::MAX - 7, COUNT, GRAN, 2), NtStatus::ACCESS_VIOLATION);
+    // Nothing was reset by any of them.
+    assert_eq!(w.pages(r, all, r), [2, 3]);
+    // The array exactly as long as the pages returned.
+    w.m.write(ADDRS, &[0x5E; 0x1000]).unwrap();
+    w.m.write_u64(COUNT, 2).unwrap();
+    let st = get_write_watch(&w.vm, &w.m, (Handle::CURRENT_PROCESS, 1, r, all), (ADDRS + 0x1000 - 16, COUNT, GRAN));
+    assert_eq!(st, NtStatus::SUCCESS);
+    assert_eq!(w.m.read_pod(ARRAY.add(511)).unwrap(), r + 3 * PAGE_SIZE);
+    assert_eq!(w.pages(r, all, r), Vec::<u64>::new());
+}
+
+#[test]
+fn nt_get_write_watch_over_decommitted_and_reserved_pages() {
+    let w = W::new();
+    let base = w.vm.lock().unwrap().reserve_watched(None, 0x1_0000, Protect::ReadWrite, false).unwrap();
+    assert_eq!(w.pages(base, 0x1_0000, base), Vec::<u64>::new(), "r1 `reserved-only`");
+    w.vm.lock().unwrap().commit(base + 2 * PAGE_SIZE, 3 * PAGE_SIZE, Protect::ReadWrite).unwrap();
+    assert_eq!(w.pages(base, 0x1_0000, base), Vec::<u64>::new(), "r1 `after-commit-2-4`");
+    w.write(base, &[3, 4]);
+    w.vm.lock().unwrap().decommit(base + 4 * PAGE_SIZE, PAGE_SIZE).unwrap();
+    assert_eq!(w.pages(base, 0x1_0000, base), [3], "r1 `after-commit-2-4-write-3`, decommit");
+    assert_eq!(w.pages(base + 4 * PAGE_SIZE, PAGE_SIZE, base), Vec::<u64>::new(), "r1 `decommitted-only`");
 }

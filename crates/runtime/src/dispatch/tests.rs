@@ -547,4 +547,5 @@ mod audio;
 mod dinput;
 mod gamepad;
 mod windows;
+mod write_watch;
 mod xaudio2;

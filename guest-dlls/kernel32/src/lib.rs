@@ -3,8 +3,9 @@
 //! kernelbase: the ANSI waitable-timer functions (M9 Task 08 follow-up,
 //! D346; timer probe run r1: kernelbase does not export them) and the named
 //! pipe identity functions (M9 Task 15 follow-up, D347), and the UI-language
-//! entries ([`uilang`], M9 Task 41, D667 item 1) and the resource updates
-//! ([`resupdate`], M9 Task 41 slice 4).
+//! entries ([`uilang`], M9 Task 41, D667 item 1), the resource updates
+//! ([`resupdate`], M9 Task 41 slice 4) and the write-watch entries (M9 Task
+//! 52, D730).
 
 #![no_std]
 #![allow(non_snake_case)]
@@ -22,6 +23,16 @@ use crate::imports::HeapBlock;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
+
+// M9 Task 52 (D730): kernel32's GetWriteWatch and ResetWriteWatch are
+// entries of its own (native run r1: not kernelbase's address), each a label
+// `k32_<name>` jumping through kernel32's import of kernelbase's function, as
+// the UI-language entries are (`uilang.rs`).
+guest_common::own_entry! {
+    import "k32_":
+    GetWriteWatch,
+    ResetWriteWatch,
+}
 
 // kernel32 is forwarders to kernelbase and ntdll (M4): nothing to initialise.
 guest_common::dll_entry!();

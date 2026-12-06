@@ -119,6 +119,10 @@ SetThreadPreferredUILanguages = k32_SetThreadPreferredUILanguages
 SetThreadUILanguage = k32_SetThreadUILanguage
 VerLanguageNameA = k32_VerLanguageNameA
 VerLanguageNameW = k32_VerLanguageNameW
+; M9 Task 52 (D730): kernel32's own entries, not kernelbase's address (r1
+; `kernel32-GetWriteWatch-is-kernelbase 0`): labels that jump to kernelbase's.
+GetWriteWatch = k32_GetWriteWatch
+ResetWriteWatch = k32_ResetWriteWatch
 ; M9 Task 41 slice 3 (D667 items 1 and 6): kernel32's own code (uilang.rs).
 GetFileMUIInfo = k32_GetFileMUIInfo
 GetFileMUIPath = k32_GetFileMUIPath

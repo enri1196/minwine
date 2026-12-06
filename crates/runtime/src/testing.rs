@@ -1,7 +1,7 @@
 //! A mock [`Host`] for unit tests: pages in a map, with simulated host
 //! mappings that make `MAP_FIXED_NOREPLACE` fail.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use nt_types::layout::PAGE_SIZE;
@@ -32,6 +32,17 @@ pub struct MockHost {
     /// Every `protect` call, in order, to check that the runtime's own
     /// memory is never W+X and to count transitions.
     pub protects: Vec<(u64, u64, Protect)>,
+    /// Why write watches are unavailable, if they are (D730).
+    pub no_write_watch: Option<String>,
+    /// Make the next `watch` fail with this.
+    pub fail_watch: Option<HostError>,
+    /// Watched pages (D730), and those of them written since their reset.
+    /// As on the real host, a decommit leaves a watched page reading as
+    /// written until [`Host::rewatch`].
+    pub watched: BTreeSet<u64>,
+    pub written: BTreeSet<u64>,
+    /// Every `written` call: address, length, max, reset.
+    pub scans: Vec<(u64, u64, u64, bool)>,
 }
 
 impl MockHost {
@@ -130,6 +141,10 @@ impl Host for MockHost {
         }
         for p in Self::each_page(addr, len) {
             *self.pages.get_mut(&p).unwrap() = (None, vec![0; PAGE_SIZE as usize]);
+            // The host's `MADV_DONTNEED` drops the write-protect markers.
+            if self.watched.contains(&p) {
+                self.written.insert(p);
+            }
         }
         Ok(())
     }
@@ -140,6 +155,8 @@ impl Host for MockHost {
         }
         for p in Self::each_page(addr, len) {
             self.pages.remove(&p).ok_or(HostError::Other(format!("{p:#x} unmapped")))?;
+            self.watched.remove(&p);
+            self.written.remove(&p);
         }
         Ok(())
     }
@@ -152,6 +169,10 @@ impl Host for MockHost {
                 return Err(HostError::Other(format!("{a:#x} not writable")));
             }
             page.1[(a % PAGE_SIZE) as usize] = *b;
+            let p = a & !(PAGE_SIZE - 1);
+            if self.watched.contains(&p) {
+                self.written.insert(p);
+            }
         }
         Ok(())
     }
@@ -165,6 +186,63 @@ impl Host for MockHost {
             }
             *b = page.1[(a % PAGE_SIZE) as usize];
         }
+        Ok(())
+    }
+
+    fn write_watch_ready(&mut self) -> Result<(), String> {
+        self.no_write_watch.clone().map_or(Ok(()), Err)
+    }
+
+    fn watch(&mut self, addr: u64, len: u64) -> Result<(), HostError> {
+        if let Some(e) = self.fail_watch.take() {
+            return Err(e);
+        }
+        for p in Self::each_page(addr, len) {
+            self.page(p)?;
+        }
+        for p in Self::each_page(addr, len) {
+            self.watched.insert(p);
+            self.written.remove(&p);
+        }
+        Ok(())
+    }
+
+    fn rewatch(&mut self, addr: u64, len: u64) -> Result<(), HostError> {
+        for p in Self::each_page(addr, len) {
+            if !self.watched.contains(&p) {
+                return Err(HostError::Other(format!("{p:#x} is not watched")));
+            }
+            self.written.remove(&p);
+        }
+        Ok(())
+    }
+
+    fn unwatch(&mut self, addr: u64, len: u64) -> Result<(), HostError> {
+        for p in Self::each_page(addr, len) {
+            self.watched.remove(&p);
+            self.written.remove(&p);
+        }
+        Ok(())
+    }
+
+    fn written(&mut self, addr: u64, len: u64, max: u64, reset: bool, pages: &mut Vec<u64>) -> Result<(), HostError> {
+        self.scans.push((addr, len, max, reset));
+        if let Some(p) = Self::each_page(addr, len).find(|p| !self.watched.contains(p)) {
+            // The real scan's PM_SCAN_CHECK_WPASYNC refuses it (EPERM).
+            return Err(HostError::Other(format!("{p:#x} is not watched")));
+        }
+        let found: Vec<u64> = self
+            .written
+            .range(addr..addr + len)
+            .copied()
+            .take(if max == 0 { usize::MAX } else { max as usize })
+            .collect();
+        if reset {
+            for p in &found {
+                self.written.remove(p);
+            }
+        }
+        pages.extend(found);
         Ok(())
     }
 }

@@ -255,6 +255,13 @@ fn check_guest(addr: u64, len: u64) -> io::Result<()> {
     Ok(())
 }
 
+/// [`check_guest`], then the ownership lease over the range: for an
+/// operation on owned guest pages outside this module (write watches).
+pub(crate) fn owned_guest(addr: u64, len: u64) -> io::Result<RwLockReadGuard<'static, BTreeMap<u64, u64>>> {
+    check_guest(addr, len)?;
+    owned(addr, len)
+}
+
 /// Map anonymous private memory at exactly `addr` with `MAP_FIXED_NOREPLACE`.
 /// Fails with `EEXIST` if anything is mapped there already.
 pub fn map_fixed_noreplace(addr: u64, len: u64, prot: Prot) -> io::Result<()> {

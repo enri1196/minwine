@@ -400,6 +400,12 @@ lookups, and resolve dependencies against a small assembly store in the
 prefix (`C:\Windows\WinSxS\Manifests`, Common-Controls 6.0 and 5.82) and
 private assemblies beside the exe (D316).
 
+Write watches work (D729, D730): `VirtualAlloc` with `MEM_WRITE_WATCH`,
+`GetWriteWatch` and `ResetWriteWatch` report the pages written by the
+program, by the kernel and by minwine itself, through the host's
+userfaultfd write-protection and `PAGEMAP_SCAN`, at a cost per scan below
+Windows' on the same sizes. Pages that were only read are not reported.
+
 Process-local events and semaphores have a guest-side fast path (D421):
 `SetEvent`, `ResetEvent`, `ReleaseSemaphore` and non-alertable waits that
 find nobody waiting change a state word shared with the sync engine with one

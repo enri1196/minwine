@@ -671,6 +671,16 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   LoadLibraryExW searches the DLL's directory for its dependencies with
   LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, and the search flags now apply to the
   dependencies.
+- Write watches (M9 Task 52, D729, D730): `MEM_WRITE_WATCH` with
+  `MEM_RESERVE`, GetWriteWatch, ResetWriteWatch and their Nt/Zw calls, with
+  the argument checks, order and answers of native runs r1 to r3. A watched
+  reservation is registered with the process's userfaultfd in async
+  write-protect mode and read or reset with `PAGEMAP_SCAN`, so writes by
+  guest code, by the kernel and by the runtime's copies are recorded, and
+  a scan with reset never loses a racing write; decommit and `MEM_RESET`
+  clear a page's bit, protection changes keep it. Unlike Windows, a read
+  that first touches a page and the untouched rest of a read request's
+  buffer are not reported (D730); the current process only.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 
