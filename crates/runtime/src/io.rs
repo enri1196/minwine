@@ -616,10 +616,8 @@ enum At {
     Parked,
 }
 
-/// A named pipe write's recheck without a ring futex wait, and the bound
-/// of a futex wait (a reader that died never wakes it, D285).
-const WRITE_BACKOFF_FIRST: Duration = Duration::from_millis(1);
-const WRITE_BACKOFF_MAX: Duration = Duration::from_millis(16);
+/// The bound of a named pipe write's futex wait: a reader that died never
+/// wakes it (D285; the ring always has the opcode, D728).
 const WRITE_RECHECK: Duration = Duration::from_millis(50);
 
 /// One request the reactor holds.
@@ -643,8 +641,6 @@ struct Entry {
     /// A named pipe write run step by step (D285): its file object and
     /// its progress, which holds the staging.
     pipe_write: Option<(Arc<nt_layer::FileObject>, nt_layer::pipes::PipeWrite)>,
-    /// Its next recheck delay when the ring has no futex wait.
-    backoff: Duration,
     /// The shared word its futex wait is armed on, for the recheck.
     armed: Option<(Arc<sys::shm::SharedMap>, usize)>,
     /// The timer that may wake it (older timers are stale).
@@ -840,8 +836,6 @@ impl Loop {
             match self.ring.push(ud, op) {
                 Ok(()) => {}
                 Err(PushError::Full(op) | PushError::Busy(op)) => self.backlog.push_back((ud, op)),
-                // Only pushed on a ring that has it.
-                Err(PushError::Unsupported(_)) => {}
             }
         }
         self.note_sizes();
@@ -1067,7 +1061,6 @@ impl Loop {
                 cancelled: false,
                 ready: None,
                 pipe_write: None,
-                backoff: WRITE_BACKOFF_FIRST,
                 armed: None,
                 timer: 0,
                 flush: false,
@@ -1103,7 +1096,6 @@ impl Loop {
                 cancelled: false,
                 ready: None,
                 pipe_write: None,
-                backoff: WRITE_BACKOFF_FIRST,
                 armed: None,
                 timer: 0,
                 flush: true,
@@ -1139,7 +1131,6 @@ impl Loop {
                 cancelled: false,
                 ready: Some((file, op)),
                 pipe_write: None,
-                backoff: WRITE_BACKOFF_FIRST,
                 armed: None,
                 timer: 0,
                 flush: false,
@@ -1170,7 +1161,6 @@ impl Loop {
                 cancelled: false,
                 ready: None,
                 pipe_write: Some((file, nt_layer::pipes::PipeWrite::new(data))),
-                backoff: WRITE_BACKOFF_FIRST,
                 armed: None,
                 timer: 0,
                 flush: false,
@@ -1201,17 +1191,11 @@ impl Loop {
                 let fd = e.file.clone();
                 self.push(user_data(KIND_RETRY, raw), Op::Poll { fd, events: codes::POLLOUT });
             }
-            nt_layer::pipes::WriteStep::Drain { map, offset, val } if self.ring.has_futex_wait() => {
+            nt_layer::pipes::WriteStep::Drain { map, offset, val } => {
                 e.at = At::Retry;
                 e.armed = Some((map.clone(), offset));
                 self.push(user_data(KIND_RETRY, raw), Op::FutexWait { map, offset, val });
                 self.timer(raw, WRITE_RECHECK);
-            }
-            nt_layer::pipes::WriteStep::Drain { .. } => {
-                e.at = At::Parked;
-                let d = e.backoff;
-                e.backoff = (d * 2).min(WRITE_BACKOFF_MAX);
-                self.timer(raw, d);
             }
             nt_layer::pipes::WriteStep::Later(d) => {
                 e.at = At::Parked;

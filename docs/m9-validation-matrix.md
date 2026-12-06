@@ -132,7 +132,7 @@ program asserts. `docs/m9-evidence/task04-windows/` is the first one.
 | ID | Capability | Probe | Owner |
 |---|---|---|---|
 | R1 | Linux 7.3 or newer, x86-64, pinned reference (D216, D222) | `uname -r`, pinned version in Task 02 | Task 02 |
-| R2 | io_uring: setup, `IORING_OP_READ`, `WRITE`, `POLL_ADD`, `TIMEOUT`, `ASYNC_CANCEL` | setup plus `IORING_REGISTER_PROBE` | Task 02, 10 |
+| R2 | io_uring: setup, `IORING_OP_READ`, `WRITE`, `POLL_ADD`, `TIMEOUT`, `ASYNC_CANCEL`, `FSYNC` (D361), `FUTEX_WAIT` (required since D728) | setup plus `IORING_REGISTER_PROBE` | Task 02, 10, 44 |
 | R3 | `kernel.io_uring_disabled` is 0 for the user, and no seccomp rule blocks the calls | probe result and sysctl readback | Task 02 |
 | R4 | pidfd: `pidfd_open`, `clone3` with `CLONE_PIDFD`, `waitid(P_PIDFD)` | probe a child | Task 02, 14 |
 | R5 | io_uring absolute timeouts (`IORING_OP_TIMEOUT`) on `CLOCK_MONOTONIC` and `CLOCK_REALTIME`; no privileged wake alarm (timerfd until D722) | arm one on each clock, wait for `-ETIME` | Task 02, 08 |
@@ -158,7 +158,7 @@ Each R row now has a probe, a check id in `minwine doctor` (`crates/platform/src
 | ID | Probe (`sys`) | Report check id | Evidence |
 |---|---|---|---|
 | R1 | `kernel::release`, `MINIMUM_KERNEL` | `kernel.version` | host 7.3.1 on this machine; reference 7.3.3 (D216, D222) |
-| R2 | `uring::setup`, `uring::opcodes` | `io_uring.setup`, `io_uring.op.*` | `IORING_REGISTER_PROBE` for all five opcodes |
+| R2 | `uring::setup`, `uring::opcodes` | `io_uring.setup`, `io_uring.op.*` | `IORING_REGISTER_PROBE` for every required opcode (five at Task 02; `fsync` added by D361, `futex_wait` by D728) |
 | R3 | `uring::disabled_sysctl` plus setup result | `io_uring.setup` detail | sysctl readback; a seccomp denial surfaces as `denied`, not `available` |
 | R4 | `process::pidfd_open`, `process::clone3_present`, `process::clone3_pidfd_child` | `pidfd.open`, `clone3.abi`, `pidfd.clone3_child` | a child started by `clone3(CLONE_PIDFD)` exits 0 and `waitid(P_PIDFD)` reports it |
 | R5 | `uring::timeout_probe` | `io_uring.timeout` | an absolute timeout 1 ms ahead on each clock completes with `-ETIME` within 1 s; no wake alarm (D722) |
@@ -173,7 +173,7 @@ Each R row now has a probe, a check id in `minwine doctor` (`crates/platform/src
 
 | Capability | Gate | Owner |
 |---|---|---|
-| `futex_waitv` | only for a demonstrated internal notification need (D218) | Task 44 |
+| `futex_waitv` | removed (D728): rejected for M9 (D727, row 17), and `doctor` no longer probes it | Task 44 |
 | `/dev/ntsync` | not used; the engine follows ntsync's interface (D239) | Task 06 |
 | `copy_file_range`, `FICLONE`, `SEEK_DATA`/`SEEK_HOLE` | sparse and copy semantics; the test filesystem must support them | Task 17 |
 | `membarrier`, `rseq` | evaluation candidates for per-CPU structures | Task 44 |

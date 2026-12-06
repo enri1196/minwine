@@ -37,8 +37,8 @@ pub const OP_ASYNC_CANCEL: u8 = opcode::AsyncCancel::CODE;
 /// `fsync`/`fdatasync` in the ring (D361): a flush the caller waits for and
 /// can cancel.
 pub const OP_FSYNC: u8 = opcode::Fsync::CODE;
-/// Optional (Linux 6.7): a futex wait in the ring (D285). A ring without it
-/// works; [`Ring::has_futex_wait`] tells.
+/// A futex wait in the ring (Linux 6.7, D285): the asynchronous pipe
+/// writer's quota wait. Required since D728.
 pub const OP_FUTEX_WAIT: u8 = opcode::FutexWait::CODE;
 
 /// `futex2` flags: a 32-bit word, not process-private (it may be shared).
@@ -148,7 +148,7 @@ pub enum Op {
     Fsync { fd: Holder },
     /// Wait while the shared 32-bit word at `offset` of `map` holds `val`
     /// (D285): completes 0 when woken, `-EAGAIN` if the word already
-    /// differs. Only on a ring that [has the opcode](Ring::has_futex_wait).
+    /// differs.
     FutexWait { map: Arc<crate::shm::SharedMap>, offset: usize, val: u32 },
     /// A pure timer (D722): completes `-ETIME` when its clock reaches `at`
     /// (nanoseconds on `CLOCK_MONOTONIC`, or since 1970 on `CLOCK_REALTIME`,
@@ -182,8 +182,6 @@ pub enum PushError {
     Full(Op),
     /// An operation with this `user_data` is already in flight.
     Busy(Op),
-    /// The kernel has no such opcode ([`Op::FutexWait`] before Linux 6.7).
-    Unsupported(Op),
 }
 
 /// A completion, with what the ring held for its operation.
@@ -224,8 +222,8 @@ pub fn leaked() -> usize {
 }
 
 /// The opcodes a [`Ring`] needs (D218, D257; `FSYNC` since D361, a Linux
-/// 5.1 opcode, older than `READ` and `WRITE`).
-pub const REQUIRED: [u8; 6] = [OP_READ, OP_WRITE, OP_POLL_ADD, OP_TIMEOUT, OP_ASYNC_CANCEL, OP_FSYNC];
+/// 5.1 opcode, older than `READ` and `WRITE`; `FUTEX_WAIT` since D728).
+pub const REQUIRED: [u8; 7] = [OP_READ, OP_WRITE, OP_POLL_ADD, OP_TIMEOUT, OP_ASYNC_CANCEL, OP_FSYNC, OP_FUTEX_WAIT];
 
 /// A ring that owns what its operations use (D257). No setup flag is set:
 /// no SQPOLL, IOPOLL, registered buffers or files.
@@ -233,7 +231,6 @@ pub struct Ring {
     ring: IoUring,
     held: HashMap<u64, Held>,
     limit: usize,
-    futex_wait: bool,
 }
 
 impl std::fmt::Debug for Ring {
@@ -252,12 +249,7 @@ impl Ring {
             return Err(io::Error::new(io::ErrorKind::Unsupported, format!("io_uring opcode {op} is not supported")));
         }
         let limit = (ring.params().sq_entries() as usize).min(ring.params().cq_entries() as usize / 2);
-        Ok(Ring { ring, held: HashMap::new(), limit, futex_wait: ops.supported(OP_FUTEX_WAIT) })
-    }
-
-    /// Does the kernel take [`Op::FutexWait`]?
-    pub fn has_futex_wait(&self) -> bool {
-        self.futex_wait
+        Ok(Ring { ring, held: HashMap::new(), limit })
     }
 
     /// Operations pushed and not yet completed.
@@ -320,9 +312,6 @@ impl Ring {
                 (e, Held { buf: None, _fd: Some(fd), _map: None, _ts: None })
             }
             Op::FutexWait { map, offset, val } => {
-                if !self.futex_wait {
-                    return Err(PushError::Unsupported(Op::FutexWait { map, offset, val }));
-                }
                 // Checked in range and aligned; the mapping is held below.
                 let word = map.u32_at(offset) as *const std::sync::atomic::AtomicU32 as *const u32;
                 let e = opcode::FutexWait::new(word, val as u64, FUTEX_MATCH_ANY, FUTEX2_SIZE_U32).build();
@@ -424,6 +413,8 @@ mod tests {
     #[test]
     fn opcode_numbers_match_the_uapi_enum() {
         assert_eq!((OP_POLL_ADD, OP_TIMEOUT, OP_ASYNC_CANCEL, OP_READ, OP_WRITE), (6, 11, 14, 22, 23));
+        assert_eq!((OP_FSYNC, OP_FUTEX_WAIT), (3, 51));
+        assert!(REQUIRED.contains(&OP_FUTEX_WAIT), "a ring requires FUTEX_WAIT (D728)");
     }
 
     #[test]
@@ -569,11 +560,6 @@ mod tests {
             let Some(mut r) = ring() else { return };
             let (_fd, map) = crate::shm::SharedMap::create("minwine-ring-futex", 4096).unwrap();
             let map = Arc::new(map);
-            if !r.has_futex_wait() {
-                let op = Op::FutexWait { map, offset: 8, val: 0 };
-                assert!(matches!(r.push(1, op), Err(PushError::Unsupported(_))), "refused, never pushed");
-                return;
-            }
             r.push(30, Op::FutexWait { map: map.clone(), offset: 8, val: 0 }).unwrap();
             r.submit().unwrap();
             r.wait(Some(Duration::from_millis(20))).unwrap();

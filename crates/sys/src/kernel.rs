@@ -44,17 +44,6 @@ pub fn release() -> io::Result<String> {
     Ok(fs::read_to_string("/proc/sys/kernel/osrelease")?.trim().to_owned())
 }
 
-/// `Ok` if the kernel implements `futex_waitv`. The probe passes zero
-/// waiters, which the kernel rejects with `EINVAL` once it recognises the
-/// call; only `ENOSYS` means the call is absent.
-pub fn futex_waitv_present() -> io::Result<()> {
-    use rustix::thread::futex::{WaitvFlags, waitv};
-    match waitv(&[], WaitvFlags::empty(), None, rustix::time::ClockId::Monotonic) {
-        Err(Errno::NOSYS) => Err(Errno::NOSYS.into()),
-        _ => Ok(()),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -63,15 +52,6 @@ mod tests {
     fn the_release_string_starts_with_a_version() {
         let release = release().expect("procfs exposes the kernel release");
         assert!(release.chars().next().is_some_and(|c| c.is_ascii_digit()), "release {release:?}");
-    }
-
-    #[test]
-    fn futex_waitv_probe_does_not_block_or_fail_on_a_supported_kernel() {
-        // A kernel without futex_waitv reports ENOSYS; either answer is valid
-        // here, and `platform` classifies the result.
-        if let Err(e) = futex_waitv_present() {
-            assert_eq!(e.raw_os_error(), Some(Errno::NOSYS.raw_os_error()));
-        }
     }
 }
 

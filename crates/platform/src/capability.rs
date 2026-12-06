@@ -175,7 +175,6 @@ pub struct HostFacts {
     pub scm_rights: Outcome,
     /// `MAP_FIXED_NOREPLACE` refuses to replace a live mapping (R11).
     pub mmap_fixed_noreplace: Outcome,
-    pub futex_waitv: Outcome,
     pub wayland_socket: Outcome,
     pub sdl: SdlFacts,
     pub requested: ProbeRequest,
@@ -197,7 +196,6 @@ pub mod id {
     pub const SOCKETPAIR: &str = "socketpair.seqpacket";
     pub const SCM_RIGHTS: &str = "socketpair.scm_rights";
     pub const MMAP_FIXED_NOREPLACE: &str = "mmap.fixed_noreplace";
-    pub const FUTEX_WAITV: &str = "futex_waitv";
     pub const WAYLAND_SOCKET: &str = "wayland.socket";
     pub const SDL_VERSION: &str = "sdl.version";
     pub const SDL_VIDEO_WAYLAND: &str = "sdl.video.wayland";
@@ -205,7 +203,7 @@ pub mod id {
 }
 
 /// The io_uring opcodes Task 10's reactor requires (D218): name and check id.
-pub const REQUIRED_OPCODES: [(&str, &str); 6] = [
+pub const REQUIRED_OPCODES: [(&str, &str); 7] = [
     ("read", "io_uring.op.read"),
     ("write", "io_uring.op.write"),
     ("poll_add", "io_uring.op.poll_add"),
@@ -213,6 +211,8 @@ pub const REQUIRED_OPCODES: [(&str, &str); 6] = [
     ("async_cancel", "io_uring.op.async_cancel"),
     // D361: a flush on the reactor.
     ("fsync", "io_uring.op.fsync"),
+    // D728: the asynchronous pipe writer's quota wait (D285).
+    ("futex_wait", "io_uring.op.futex_wait"),
 ];
 
 /// The checks every M9 host needs (D216, D218).
@@ -225,6 +225,7 @@ pub const LINUX_CORE: &[&str] = &[
     "io_uring.op.timeout",
     "io_uring.op.async_cancel",
     "io_uring.op.fsync",
+    "io_uring.op.futex_wait",
     id::PIDFD_OPEN,
     id::CLONE3,
     id::PIDFD_CHILD,
@@ -254,6 +255,7 @@ const GUI_CHECKS: &[&str] = &[
     "io_uring.op.timeout",
     "io_uring.op.async_cancel",
     "io_uring.op.fsync",
+    "io_uring.op.futex_wait",
     id::PIDFD_OPEN,
     id::CLONE3,
     id::PIDFD_CHILD,
@@ -278,6 +280,7 @@ const AUDIO_CHECKS: &[&str] = &[
     "io_uring.op.timeout",
     "io_uring.op.async_cancel",
     "io_uring.op.fsync",
+    "io_uring.op.futex_wait",
     id::PIDFD_OPEN,
     id::CLONE3,
     id::PIDFD_CHILD,
@@ -409,7 +412,6 @@ pub fn evaluate(facts: &HostFacts) -> Report {
     checks.push(from_probe(id::SOCKETPAIR, Layer::KernelAbi, &facts.socketpair));
     checks.push(from_probe(id::SCM_RIGHTS, Layer::KernelAbi, &facts.scm_rights));
     checks.push(from_probe(id::MMAP_FIXED_NOREPLACE, Layer::KernelAbi, &facts.mmap_fixed_noreplace));
-    checks.push(check(id::FUTEX_WAITV, Layer::KernelAbi, Requirement::Optional, facts.futex_waitv.clone()));
     checks.push(check(id::WAYLAND_SOCKET, Layer::Compositor, Requirement::Required, facts.wayland_socket.clone()));
 
     let version_outcome = if facts.sdl.version == PINNED_SDL {
@@ -475,7 +477,6 @@ pub(crate) fn healthy_facts() -> HostFacts {
         pidfd_child: Outcome::Available,
         scm_rights: Outcome::Available,
         mmap_fixed_noreplace: Outcome::Available,
-        futex_waitv: Outcome::Available,
         wayland_socket: Outcome::Available,
         sdl: SdlFacts {
             version: PINNED_SDL.into(),
@@ -658,12 +659,33 @@ mod tests {
     }
 
     #[test]
-    fn optional_features_never_fail_the_core_profile() {
+    fn a_ring_without_futex_wait_fails_every_profile_and_names_the_opcode() {
+        // D728: a host whose ring lacks IORING_OP_FUTEX_WAIT is unsupported.
         let mut f = healthy_facts();
-        f.futex_waitv = Outcome::Missing("futex_waitv: ENOSYS".into());
+        for entry in f.io_uring_opcodes.iter_mut() {
+            if entry.0 == "futex_wait" {
+                entry.1 = false;
+            }
+        }
         let r = evaluate(&f);
-        assert!(r.linux_core_supported());
-        assert_eq!(r.check(id::FUTEX_WAITV).unwrap().requirement, Requirement::Optional);
+        assert!(!r.linux_core_supported());
+        let check = r.check("io_uring.op.futex_wait").expect("the opcode has a check");
+        assert_eq!(check.requirement, Requirement::Required);
+        assert_eq!(check.outcome, Outcome::Missing("kernel does not implement IORING_OP_FUTEX_WAIT".into()));
+        for p in PROFILES {
+            assert!(
+                profile(&r, p.name).missing.iter().any(|m| m.starts_with("io_uring.op.futex_wait: missing")),
+                "{} names the opcode",
+                p.name
+            );
+        }
+    }
+
+    #[test]
+    fn the_futex_waitv_probe_is_gone() {
+        // D728: nothing uses futex_waitv (D727 row 17), so doctor does not report it.
+        let r = evaluate(&healthy_facts());
+        assert!(r.checks.iter().all(|c| !c.id.contains("futex_waitv")));
     }
 
     #[test]

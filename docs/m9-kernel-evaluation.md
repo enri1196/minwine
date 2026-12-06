@@ -1,17 +1,17 @@
 # M9 Task 44: evaluation of newer Linux facilities
 
-**Draft, 2026-12-05; revised 2026-12-06 (Task 44, slices 1 to 3).** This
+**Draft, 2026-12-05; revised 2026-12-06 (Task 44, slices 1 to 4).** This
 table is the deliverable that plan Task 44 asks for
 (`docs/m9-implementation-tasks.md`, Task 44, item 1). It records no
-decision of its own. Rows 11 to 13 were settled by the user on 2026-12-05,
-ahead of the task, in D722.
+decision of its own: every disposition is recorded in a D entry. Rows 11 to
+13 were settled by the user on 2026-12-05, ahead of the task, in D722. The
+user made the calls on the other rows without a D entry on 2026-12-06: D727
+records them, and D728 records rows 17 and 23, which change code.
 
 - Task 44 was claimed on 2026-12-06 (commit `4db13939`). D726 removed its
   dependency on Task 43.
-- Every "proposed" disposition needs the user's call and then a D entry. Until
-  then each one is "proposed, not recorded".
-- The plan's completion items still need two things: a sourced and measured
-  disposition for every row, and tests for each retained path.
+- Slice 4 implemented D728: `IORING_OP_FUTEX_WAIT` is a required opcode, the
+  pipe-quota backoff timer is gone, and so is the `futex_waitv` doctor probe.
 
 **Sources for this draft.**
 - The decisions and the evidence folders cited in each row.
@@ -54,57 +54,61 @@ ahead of the task, in D722.
 ## Summary
 
 States:
-- **decided**: an existing D entry settles it.
-- **measured**: numbers are filed, no decision yet.
-- **reasoned**: a decision, the kernel documentation or the code gives a
-  reason, without a measurement.
-- **surveyed**: row 21, whose findings are rows 23 to 30.
-- **open**: nothing is filed yet.
+- **decided**: a D entry settles it. The parenthesis names the entry and,
+  for rows Task 44 decided, the evidence behind it:
+  - **measured**: numbers are filed;
+  - **reasoned**: a decision, the kernel documentation or the code gives a
+    reason, without a measurement;
+  - **surveyed**: row 21, whose findings are rows 23 to 30.
+- **done**: the disposition needed a code change, and it is made.
 
-Every "Proposed" below is proposed, not recorded.
-
-| # | Facility | Call site | State | Proposed |
+| # | Facility | Call site | State | Disposition |
 |---:|---|---|---|---|
 | 1 | All synchronous regular-file I/O through the reactor | `NtReadFile`/`NtWriteFile` on synchronous files | decided (D360) | reject (done) |
 | 2 | `RWF_NOWAIT` read on the calling thread | asynchronous regular-file reads that the page cache holds | decided (D392) | retain (done) |
-| 3 | `SINGLE_ISSUER`, `DEFER_TASKRUN`, `COOP_TASKRUN` | the reactor's ring | measured (D360; `iocp-pipes` and seven other workloads, two runs) | reject all three: no gain outside the noise; `SINGLE_ISSUER` needs the ring enabled on `minwine-io`; `DEFER_TASKRUN` breaks D723 item 2 |
+| 3 | `SINGLE_ISSUER`, `DEFER_TASKRUN`, `COOP_TASKRUN` | the reactor's ring | decided (D727; measured: `iocp-pipes` and seven other workloads, two runs; D360) | reject all three: no gain outside the noise; `SINGLE_ISSUER` needs the ring enabled on `minwine-io`; `DEFER_TASKRUN` breaks D723 item 2 |
 | 4 | One `io_uring_enter` per reactor pass | `Reactor::run`, `submit` and `wait` | decided (D723) | retain (done) |
 | 5 | Multishot poll | the reactor's wake poll and background watches | decided (D723) | reject for the wake: an 8-byte ring read of the eventfd instead (done); watches unchanged |
-| 6 | Registered files | reactor reads and writes | measured (item 4) | reject |
-| 7 | Registered buffers | reactor reads and writes | measured (item 4) | reject |
-| 8 | Provided-buffer rings | reads of unknown length | reasoned | reject for M9 (no call site) |
-| 9 | SQPOLL | the reactor's ring | reasoned | reject without a prototype |
-| 10 | IOPOLL | the reactor's ring | reasoned | reject (no call site) |
+| 6 | Registered files | reactor reads and writes | decided (D727; measured, item 4) | reject |
+| 7 | Registered buffers | reactor reads and writes | decided (D727; measured, item 4) | reject |
+| 8 | Provided-buffer rings | reads of unknown length | decided (D727; reasoned) | reject for M9 (no call site) |
+| 9 | SQPOLL | the reactor's ring | decided (D727; reasoned) | reject without a prototype |
+| 10 | IOPOLL | the reactor's ring | decided (D727; reasoned) | reject (no call site) |
 | 11 | The timer scheduler on the reactor | `crates/runtime/src/timers.rs` | decided (D722) | move, no fallback (done) |
 | 12 | `IORING_OP_TIMEOUT` in place of the timerfds | the reactor | decided (D722) | retain (done) |
 | 13 | timerfd | the timer scheduler | decided (D722, replacing D253's choice) | drop (done) |
-| 14 | `pidfd_getfd` against `SCM_RIGHTS` | child bootstrap and handle transfer | reasoned (D273, D532) | reject |
-| 15 | fanotify against inotify | directory change notifications | reasoned (D297) | reject |
+| 14 | `pidfd_getfd` against `SCM_RIGHTS` | child bootstrap and handle transfer | decided (D727; reasoned, D273, D532) | reject |
+| 15 | fanotify against inotify | directory change notifications | decided (D727; reasoned, D297) | reject |
 | 16 | `copy_file_range`, `FICLONE`, sparse calls | `CopyFileEx`, the sparse FSCTLs | decided (D302, D303) | retain (done) |
-| 17 | `futex_waitv` | an internal notification path | reasoned | reject for M9 |
-| 18 | `membarrier`, `rseq` | a publication or per-CPU structure | reasoned | reject for M9 |
-| 19 | `mseal` | an immutable runtime mapping | reasoned (mappings surveyed) | reject |
-| 20 | `MFD_NOEXEC_SEAL`, `MFD_EXEC` | the runtime's memfds | reasoned (host probe) | reject; no host-sysctl problem found; never pass `MFD_EXEC` |
-| 21 | Newer stable kernel APIs | — | surveyed | rows 23 to 30, and the sub-table under row 21 |
-| 22 | The family path's cost (handed over by D272) | sync objects in the prefix region | measured (`event-ping-pong-process`, `event-ping-pong-named`) | keep the family path as it is for M9: 5.3x the local fast path, 1.7x the local gateway path, 2.8x faster than Wine |
-| 23 | `IORING_OP_FUTEX_WAIT` as a required opcode | the pipe-quota wait (D285) | reasoned | retain as required; drop the fallback |
-| 24 | `IORING_TIMEOUT_IMMEDIATE_ARG` | the reactor's timeouts (D722) | reasoned | defer: check it with `IORING_TIMEOUT_ABS` first |
-| 25 | `IORING_OP_WAITID` | child exit (D278) | reasoned | reject |
-| 26 | `PIDFD_GET_INFO` with `PIDFD_INFO_EXIT` | a member's exit code (D534) | reasoned | defer to the owner of D534 |
-| 27 | `F_CREATED_QUERY` | `NtCreateFile`'s `FILE_CREATED` | reasoned | defer to the VFS: a race test first |
-| 28 | `RWF_DONTCACHE` | `FILE_NO_INTERMEDIATE_BUFFERING` I/O | reasoned | defer: needs a workload |
-| 29 | `PAGEMAP_SCAN` with userfaultfd write-protect | `MEM_WRITE_WATCH` | reasoned | defer to whoever implements write watch |
-| 30 | `getrandom` in the vDSO | `\Device\CNG` random bytes | reasoned | reject for M9 |
+| 17 | `futex_waitv` | an internal notification path | decided (D727), probe removed (D728) | reject for M9; the doctor probe is removed (done) |
+| 18 | `membarrier`, `rseq` | a publication or per-CPU structure | decided (D727; reasoned) | reject for M9 |
+| 19 | `mseal` | an immutable runtime mapping | decided (D727; reasoned, mappings surveyed) | reject |
+| 20 | `MFD_NOEXEC_SEAL`, `MFD_EXEC` | the runtime's memfds | decided (D727; reasoned, host probe) | reject; no host-sysctl problem found; never pass `MFD_EXEC` |
+| 21 | Newer stable kernel APIs | — | decided (D727; surveyed) | rows 23 to 30, and the sub-table under row 21 |
+| 22 | The family path's cost (handed over by D272) | sync objects in the prefix region | decided (D727; measured: `event-ping-pong-process`, `event-ping-pong-named`) | keep the family path as it is for M9: 5.3x the local fast path, 1.7x the local gateway path, 2.8x faster than Wine |
+| 23 | `IORING_OP_FUTEX_WAIT` as a required opcode | the pipe-quota wait (D285) | decided (D728), done | required; the backoff-timer fallback is dropped (done) |
+| 24 | `IORING_TIMEOUT_IMMEDIATE_ARG` | the reactor's timeouts (D722) | decided (D727; reasoned) | defer: check it with `IORING_TIMEOUT_ABS` first |
+| 25 | `IORING_OP_WAITID` | child exit (D278) | decided (D727; reasoned) | reject |
+| 26 | `PIDFD_GET_INFO` with `PIDFD_INFO_EXIT` | a member's exit code (D534) | decided (D727; reasoned) | defer to the owner of D534 |
+| 27 | `F_CREATED_QUERY` | `NtCreateFile`'s `FILE_CREATED` | decided (D727; reasoned) | defer to the VFS: a race test first |
+| 28 | `RWF_DONTCACHE` | `FILE_NO_INTERMEDIATE_BUFFERING` I/O | decided (D727; reasoned) | defer: needs a workload |
+| 29 | `PAGEMAP_SCAN` with userfaultfd write-protect | `MEM_WRITE_WATCH` | decided (D727; reasoned) | defer to whoever implements write watch |
+| 30 | `getrandom` in the vDSO | `\Device\CNG` random bytes | decided (D727; reasoned) | reject for M9 |
 
-Now: 8 rows decided, 4 measured, 17 reasoned, 1 surveyed (21), none open.
+Now: all 30 rows are decided, none open.
+- Eight were decided before Task 44 (D360, D392, D722, D723, D302, D303).
+- D727 decides the other 22 (4 measured, 17 reasoned, 1 surveyed): 14
+  rejected, 5 deferred to a named owner, row 22 kept as it is, row 23
+  required, and the survey of row 21.
+- D728 records the two rows that change code, 17 and 23. Both are done.
 
-- The reasoned rows close with a cited reason and no prototype, if the user
-  agrees. Rows 23 to 30 are new, from the survey of row 21.
+- The reasoned rows close with a cited reason and no prototype (D727).
+  Rows 23 to 30 are new, from the survey of row 21.
 - Row 3 was measured in slice 3 on a new common workload, `iocp-pipes`,
   where the reactor thread is busy 85% of the run. Its disposition is
-  proposed, not recorded.
+  recorded in D727.
 - Row 22 was measured in slice 2 (the user asked for the benchmark on
-  2026-12-06). Its disposition is proposed, not recorded.
+  2026-12-06). Its disposition is recorded in D727.
 - Row 20 found no correctness problem with `vm.memfd_noexec`. It found that
   the draft's suggested fix (`MFD_EXEC` on section backings) would break
   every unnamed pagefile section and every image section on a host with
@@ -116,7 +120,7 @@ Now: 8 rows decided, 4 measured, 17 reasoned, 1 surveyed (21), none open.
 The reactor is one ring per process, with 256 SQ entries, owned by the thread
 `minwine-io` (D257). It sets no `IORING_SETUP_*` flag. Its data operations
 are `READ`, `WRITE`, `POLL_ADD`, `TIMEOUT`, `ASYNC_CANCEL` and `FSYNC`. It
-uses `FUTEX_WAIT` where the kernel has it (pipe quota, D285). A disabled ring
+also requires `FUTEX_WAIT` (pipe quota, D285, D728). A disabled ring
 (`MINWINE_IO_URING=off`, or the `kernel.io_uring_disabled` sysctl, probed as
 R3) leaves synchronous file I/O working (D360).
 
@@ -142,7 +146,7 @@ An asynchronous regular-file read that the page cache holds completes before
 its call returns. Anything else goes to the reactor as before. The user asked
 for this on 2026-11-20.
 
-### 3. `SINGLE_ISSUER`, `DEFER_TASKRUN`, `COOP_TASKRUN`: reject (proposed)
+### 3. `SINGLE_ISSUER`, `DEFER_TASKRUN`, `COOP_TASKRUN`: rejected (D727)
 
 - **Availability.** All three are in the 6.8 UAPI headers.
 - **Call site.** `io_uring_setup` in `crates/sys/src/uring.rs`.
@@ -238,7 +242,7 @@ for this on 2026-11-20.
     in the next `io_uring_enter`, so it waits behind the batch (inferred
     from the kernel's task-work rule, not traced). (`m9_iocp_suspend` fails
     in every mode and without the prototype: a `native-windows` case.)
-- **Proposed, not recorded: reject all three flags** (and `TASKRUN_FLAG`)
+- **Decided (D727): reject all three flags** (and `TASKRUN_FLAG`)
   and keep the ring without setup flags.
   - No gain outside the noise in two runs, on the workload that keeps the
     reactor busiest. The reactor's cost is its publication (the NT-layer
@@ -297,7 +301,7 @@ The draft before the decision:
   and `iocp-read`.
 - **Not measured.**
 
-### 6. Registered files: reject
+### 6. Registered files: rejected (D727)
 
 - **Evidence.** `docs/m9-evidence/task44-item4-registered-files-buffers/`.
   Host: Ryzen 7 9800X3D, Linux 7.3.4, 8 rounds, 2 runs.
@@ -311,10 +315,10 @@ The draft before the decision:
 - **Cost.** A file table with slot reuse as handles close, kept current with
   `IORING_REGISTER_FILES_UPDATE` (since 5.5; the set may be sparse, with -1
   slots: https://man7.org/linux/man-pages/man2/io_uring_register.2.html).
-- **Proposed.** Reject, not recorded: no measurable end-to-end gain for new
+- **Decided (D727).** Reject: no measurable end-to-end gain for new
   lifetime machinery.
 
-### 7. Registered buffers: reject
+### 7. Registered buffers: rejected (D727)
 
 - **Evidence.** The same benchmark: buffered reads are 15 to 16 ns *slower*
   with a registered buffer, and nothing else improves.
@@ -324,10 +328,10 @@ The draft before the decision:
   per-operation pinning, which only `O_DIRECT` does. minwine maps no
   `FILE_FLAG_NO_BUFFERING` to `O_DIRECT`: it checks the sector alignment and
   uses the page cache (`files.rs`, the `FILE_NO_INTERMEDIATE_BUFFERING` checks).
-- **Proposed.** Reject, not recorded. Revisit only together with an `O_DIRECT`
+- **Decided (D727).** Reject. Revisit only together with an `O_DIRECT`
   mapping, which needs its own decision and measurement.
 
-### 8. Provided-buffer rings: reject for M9
+### 8. Provided-buffer rings: rejected for M9 (D727)
 
 - **Availability.** `IORING_REGISTER_PBUF_RING` since 5.19
   (https://man7.org/linux/man-pages/man2/io_uring_register.2.html). A buffer
@@ -343,10 +347,10 @@ The draft before the decision:
     byte of a named pipe against the writer's quota (D285). A kernel-side
     read, including `IORING_OP_READ_MULTISHOT` (6.7, pollable files only,
     io_uring_enter(2)), would bypass that accounting.
-- **Proposed.** Reject for M9, not recorded. Revisit when a workload reads
+- **Decided (D727).** Reject for M9. Revisit when a workload reads
   from many idle sockets.
 
-### 9. SQPOLL: reject without a prototype
+### 9. SQPOLL: rejected without a prototype (D727)
 
 - **Documentation.** "A kernel thread is created to perform submission queue
   polling." It sleeps after `sq_thread_idle` ms without work; "if I/O is kept
@@ -362,9 +366,9 @@ The draft before the decision:
   - item 4: the ring operation is about 200 of 2,800 ns;
   - D723 already merged submit and wait into one `io_uring_enter` per pass.
   SQPOLL removes only the submission call.
-- **Proposed.** Reject, not recorded.
+- **Decided (D727).** Reject.
 
-### 10. IOPOLL: reject
+### 10. IOPOLL: rejected (D727)
 
 - **Documentation.** IOPOLL works only on descriptors opened with `O_DIRECT`,
   on a file system and block device that support polling, with the device
@@ -377,7 +381,7 @@ The draft before the decision:
     `FUTEX_WAIT` (D285), none of them polled I/O. Which of them an IOPOLL ring
     refuses was not checked; the page's "most non-polled I/O requests" points
     to a second ring for IOPOLL.
-- **Proposed.** Reject, not recorded: no call site.
+- **Decided (D727).** Reject: no call site.
 
 ### 11. The timer scheduler on the reactor: moved (D722)
 
@@ -483,7 +487,7 @@ probed as R5. D722 replaces them with row 12's timeouts.
 - R5's check `timerfd.create` becomes `io_uring.timeout`: an absolute
   timeout on each clock completes.
 
-### 14. `pidfd_getfd` against `SCM_RIGHTS`: reject
+### 14. `pidfd_getfd` against `SCM_RIGHTS`: rejected (D727)
 
 - **Availability.** Since Linux 5.6
   (https://man7.org/linux/man-pages/man2/pidfd_getfd.2.html).
@@ -507,10 +511,10 @@ probed as R5. D722 replaces them with row 12's timeouts.
   - D532 puts unrelated launches in one prefix in one object region. They are
     not each other's descendants, so a host with `ptrace_scope` 1 would
     refuse the check between them (inference, above).
-- **Proposed.** Reject, not recorded. If a number is wanted,
+- **Decided (D727).** Reject. If a number is wanted,
   `create-process` is the workload that carries the bootstrap transfer.
 
-### 15. fanotify against inotify: reject
+### 15. fanotify against inotify: rejected (D727)
 
 - **Documentation.** Since Linux 5.13 a user without `CAP_SYS_ADMIN` gets a
   group "with limited functionality": it must identify objects by file
@@ -522,7 +526,7 @@ probed as R5. D722 replaces them with row 12's timeouts.
 - **Reason (D297).** Inode marks give no more than inotify for one
   directory. The mount and filesystem marks that would cover a subtree at
   once need a capability, and minwine runs with the user's privileges (D89).
-- **Proposed.** Reject, not recorded; inotify stays (D218, probed as R7).
+- **Decided (D727).** Reject; inotify stays (D218, probed as R7).
 
 ### 16. `copy_file_range`, `FICLONE`, sparse calls: retained (D302, D303)
 
@@ -536,13 +540,13 @@ probed as R5. D722 replaces them with row 12's timeouts.
 - A throughput number against a read/write loop is optional. The choice
   rests on semantics.
 
-### 17. `futex_waitv`: reject for M9
+### 17. `futex_waitv`: rejected for M9 (D727), probe removed (D728)
 
 - **Availability.** The syscall is in the v5.19 table, so before 6.0; every
   host of D216 has it. `IORING_OP_FUTEX_WAITV` since 6.7
   (https://man7.org/linux/man-pages/man2/io_uring_enter.2.html). `minwine
-  doctor` probes the syscall as optional (`futex_waitv_present`,
-  `crates/sys/src/kernel.rs`).
+  doctor` probed the syscall as optional (`futex_waitv_present`,
+  `crates/sys/src/kernel.rs`) until D728 removed the probe.
 - **Documentation.** `futex_waitv` sleeps until one of up to 128 futexes is
   woken and returns its index: it wakes on any, and has no wait-all
   (https://docs.kernel.org/userspace-api/futex2.html).
@@ -554,13 +558,14 @@ probed as R5. D722 replaces them with row 12's timeouts.
     engine events (D243).
   - The ring has `FUTEX_WAIT` for the one shared-word wait the reactor needs
     (pipe quota, D285; row 23).
-- **Proposed.** Reject for M9, not recorded. Open question for the user: keep
-  the optional doctor probe, or drop it with this rejection. On a 7.3 host it
-  can only fail where a seccomp filter or similar blocks the call.
+- **Decided (D727, D728).** Reject for M9. The user dropped the optional
+  doctor probe with this rejection: on a 7.3 host it could only fail where a
+  seccomp filter or similar blocks the call. D728 removed it (done):
+  `futex_waitv_present`, the `futex_waitv` fact and its doctor check are gone.
 
 ## Item 4: `membarrier` and `rseq`
 
-### 18. `membarrier`, `rseq`: reject for M9
+### 18. `membarrier`, `rseq`: rejected for M9 (D727)
 
 - **Availability.** Both syscalls are before 6.0 (v5.19 table). Two later
   additions touch the same ground: `PR_RSEQ_SLICE_EXTENSION` (7.0, "RSEQ time
@@ -580,11 +585,11 @@ probed as R5. D722 replaces them with row 12's timeouts.
     Windows does not give.
   - The two prctl additions fall under the same rule: no measured lock or
     futex-hash bottleneck, so no candidate.
-- **Proposed.** Reject for M9, not recorded, with the two prctl additions.
+- **Decided (D727).** Reject for M9, with the two prctl additions.
 
 ## Item 5: sealing
 
-### 19. `mseal`: reject
+### 19. `mseal`: rejected (D727)
 
 - **Availability.** Linux 6.10: the syscall (462) first appears in the v6.10
   table, and kernelnewbies lists it for 6.10
@@ -628,9 +633,9 @@ probed as R5. D722 replaces them with row 12's timeouts.
   compatibility or speed. The documentation names no performance effect. The
   runtime's in-process tests also map and unmap fixed guest addresses again
   and again in one process, which sealing would break.
-- **Proposed.** Reject, not recorded.
+- **Decided (D727).** Reject.
 
-### 20. `MFD_NOEXEC_SEAL` and `MFD_EXEC`: reject; no host-sysctl problem found
+### 20. `MFD_NOEXEC_SEAL` and `MFD_EXEC`: rejected (D727); no host-sysctl problem found
 
 - **Availability.** Linux 6.3 ("memfd: introduce MFD_NOEXEC_SEAL and
   MFD_EXEC", https://kernelnewbies.org/Linux_6.3, commit
@@ -714,14 +719,14 @@ probed as R5. D722 replaces them with row 12's timeouts.
   works on the same host. On Windows both are pagefile-backed. The same
   `EPERM` applies to file sections of files on a `noexec` mount. This is an
   inference from `mm/mmap.c`; no test ran it.
-- **Proposed.** Reject both flags, not recorded: sealing against execution
+- **Decided (D727).** Reject both flags: sealing against execution
   is containment (D89), section backings need executable views (plan item
   5), and the sysctl needs no host fix. Never pass `MFD_EXEC`. The
   `noexec` side finding goes to the owner of D532 (sections) for a decision.
 
 ## Item 1: newer stable APIs
 
-### 21. Survey of newer stable kernel APIs: surveyed
+### 21. Survey of newer stable kernel APIs: surveyed, accepted (D727)
 
 The plan asks for stable APIs found in the current official kernel
 documentation, beyond its initial list, with no ABI taken from proposals.
@@ -731,7 +736,7 @@ man7.org for io_uring, docs.kernel.org, and kernelnewbies. A facility with a
 plausible minwine call site has a row of its own (23 to 30). The others
 are rejected in one line each below.
 
-| Facility | Since | Call site in minwine | Proposed (not recorded) |
+| Facility | Since | Call site in minwine | Disposition (D727) |
 |---|---|---|---|
 | `IORING_SETUP_NO_MMAP`, `IORING_SETUP_REGISTERED_FD_ONLY` | 6.5 | ring setup (`uring::setup`) | reject: caller-allocated ring memory saves no measured cost |
 | `IORING_SETUP_NO_SQARRAY` | 6.6 | ring setup | reject: a smaller setup, no measured cost; the `io-uring` crate sets up the ring |
@@ -767,15 +772,16 @@ are rejected in one line each below.
 | `uretprobe` | 6.11 | — | reject: a tracing trampoline's syscall; a program that calls it gets `SIGILL` (https://kernelnewbies.org/Linux_6.11) |
 | `openat2` `RESOLVE_*`, `O_TMPFILE`, `process_mrelease` | before 6.0 | VFS, `TerminateProcess` | reject: the VFS resolves each component itself, case-insensitively (`vfs.rs`, `find`); no measured memory-release delay after `TerminateProcess` |
 
-### 23. `IORING_OP_FUTEX_WAIT` as a required opcode: retain as required
+### 23. `IORING_OP_FUTEX_WAIT` as a required opcode: required (D728), done
 
 - **Availability.** Since 6.7 (io_uring_enter(2); first in v6.7's
   `linux/io_uring.h`). Every host of D216 has it.
-- **Call site.** The ring treats it as optional ("Optional (Linux 6.7)",
-  `crates/sys/src/uring.rs`, `OP_FUTEX_WAIT` and `Ring::has_futex_wait`). A
-  named-pipe write that waits for quota uses it (`crates/runtime/src/io.rs`,
-  `step_write`, the `Drain` arm). Without it, the write parks on a backoff
-  timer and checks again (the second `Drain` arm, `WRITE_BACKOFF_MAX`).
+- **Call site, before D728.** The ring treated it as optional ("Optional
+  (Linux 6.7)", `crates/sys/src/uring.rs`, `OP_FUTEX_WAIT` and
+  `Ring::has_futex_wait`). A named-pipe write that waits for quota used it
+  (`crates/runtime/src/io.rs`, `step_write`, the `Drain` arm). Without it,
+  the write parked on a backoff timer and checked again (the second `Drain`
+  arm, `WRITE_BACKOFF_MAX`).
 - **Reason.** The backoff arm is a fallback for kernels older than 6.7, which
   D216 does not support. The plan's completion items forbid a legacy-host
   fallback. A 7.3 kernel without the opcode would be one built without futex
@@ -783,12 +789,18 @@ are rejected in one line each below.
   (`sys::futex::wait_shared`); that is an inference, not checked against the
   kernel's configuration options.
 - **Cost.** None at run time. It removes one code path and its test branch
-  (`a_futex_wait_completes_...` accepts `PushError::Unsupported`).
-- **Proposed.** Retain as required, not recorded: add `FUTEX_WAIT` to
-  `REQUIRED` and the doctor's required opcodes, and drop the backoff arm. That
-  amends D218 and D285, so it needs a D entry and then an implementation slice.
+  (`a_futex_wait_completes_...` accepted `PushError::Unsupported`).
+- **Decided (D728), done.** Required; it amends D218 and D285.
+  - `OP_FUTEX_WAIT` is in `uring::REQUIRED`, so `Ring::new` refuses a ring
+    without it as it refuses one without any other required opcode, and the
+    reactor reports io_uring as unavailable.
+  - `minwine doctor` has a required `io_uring.op.futex_wait` check in every
+    profile (`REQUIRED_OPCODES`, `crates/platform/src/capability.rs`).
+  - The backoff arm, its delays and `Ring::has_futex_wait` are gone. An
+    asynchronous write waiting for quota always waits with the ring's
+    `FUTEX_WAIT` plus D285's 50 ms recheck.
 
-### 24. `IORING_TIMEOUT_IMMEDIATE_ARG`: defer
+### 24. `IORING_TIMEOUT_IMMEDIATE_ARG`: deferred (D727)
 
 - **Availability.** Since 7.1: "Since kernel 7.1, `IORING_TIMEOUT_IMMEDIATE_ARG`
   can be set in `timeout_flags`" (io_uring_enter(2)); first in v7.1's header.
@@ -805,11 +817,11 @@ are rejected in one line each below.
 - **Reason.** It saves one small allocation per armed timeout and a field of
   `Held`. The reactor re-arms only for an earlier deadline (D722), so this is
   not on a hot path. It is a simplification, not a measured gain.
-- **Proposed.** Defer, not recorded. Owner: the reactor's next change. First
+- **Decided (D727).** Defer. Owner: the reactor's next change. First
   check on a 7.3 host that `IMMEDIATE_ARG | ABS` (and `| REALTIME`) completes
   at the absolute time, as the R5 probe does (`uring::timeout_probe`).
 
-### 25. `IORING_OP_WAITID`: reject
+### 25. `IORING_OP_WAITID`: rejected (D727)
 
 - **Availability.** First in v6.7's header; io_uring_enter(2) says "Available
   since 6.5". The header is taken as the source.
@@ -823,9 +835,9 @@ are rejected in one line each below.
   stays, and members keep the poll: two paths instead of one, to save one
   system call per process exit. `create-process` (200 operations, each an
   exec) is dominated by process start.
-- **Proposed.** Reject, not recorded.
+- **Decided (D727).** Reject.
 
-### 26. `PIDFD_GET_INFO` with `PIDFD_INFO_EXIT`: defer
+### 26. `PIDFD_GET_INFO` with `PIDFD_INFO_EXIT`: deferred (D727)
 
 - **Availability.** `PIDFD_GET_INFO` since 6.13, `PIDFD_INFO_EXIT` since 6.15
   (`linux/pidfd.h` of each tag). man-pages 6.19 has no page for the ioctl.
@@ -842,9 +854,9 @@ are rejected in one line each below.
   cannot give the Windows code that another member's `TerminateProcess`
   chose, so the mapping from a signal to a code needs its own decision. This
   is correctness for a corner case, not speed.
-- **Proposed.** Defer, not recorded. Owner: the process-object work of D534.
+- **Decided (D727).** Defer. Owner: the process-object work of D534.
 
-### 27. `F_CREATED_QUERY`: defer
+### 27. `F_CREATED_QUERY`: deferred (D727)
 
 - **Availability.** Since 6.12 (`linux/fcntl.h`: "Was the file just
   created?"). man-pages 6.19's `fcntl(2)` does not describe it.
@@ -861,10 +873,10 @@ are rejected in one line each below.
 - **Reason.** With `O_CREAT` alone and `F_CREATED_QUERY` after it, the kernel
   would say whether this open created the file, atomically. That is
   correctness under a race, not speed.
-- **Proposed.** Defer, not recorded. Owner: the VFS (`NtCreateFile`). First a
+- **Decided (D727).** Defer. Owner: the VFS (`NtCreateFile`). First a
   test that races two creators of one name.
 
-### 28. `RWF_DONTCACHE`: defer
+### 28. `RWF_DONTCACHE`: deferred (D727)
 
 - **Availability.** Since 6.14 (https://man7.org/linux/man-pages/man2/readv.2.html,
   and v6.14's `linux/fs.h`).
@@ -880,11 +892,11 @@ are rejected in one line each below.
   without `O_DIRECT`'s constraints (row 7). It may also make a later read of
   the same range slower. No workload in `tests/bench/manifest.txt` opens
   files without buffering, so nothing measures it.
-- **Proposed.** Defer, not recorded. Owner: file I/O, with a large streaming
+- **Decided (D727).** Defer. Owner: file I/O, with a large streaming
   read or copy with `FILE_FLAG_NO_BUFFERING` as the workload, and the
   `EOPNOTSUPP` case handled as ordinary buffered I/O for that file.
 
-### 29. `PAGEMAP_SCAN` with userfaultfd write-protect: defer
+### 29. `PAGEMAP_SCAN` with userfaultfd write-protect: deferred (D727)
 
 - **Availability.** `PAGEMAP_SCAN` and `PAGE_IS_WRITTEN` since 6.7 (v6.7's
   `linux/fs.h`).
@@ -905,11 +917,11 @@ are rejected in one line each below.
   `ReadFile` into a watched buffer) is not observed here. Whether a
   user-mode-only userfaultfd in async mode records a write by the kernel is
   not stated on either page. Both need an answer before an implementation.
-- **Proposed.** Defer, not recorded. Owner: whoever implements
+- **Decided (D727).** Defer. Owner: whoever implements
   `MEM_WRITE_WATCH` when a target program needs it. It is the kernel interface
   for that feature, not a fast path.
 
-### 30. `getrandom` in the vDSO: reject for M9
+### 30. `getrandom` in the vDSO: rejected for M9 (D727)
 
 - **Availability.** Linux 6.11, "Implement getrandom() in vDSO"
   (https://kernelnewbies.org/Linux_6.11, which lists four commits, among them
@@ -922,7 +934,7 @@ are rejected in one line each below.
 - **Reason.** Each request already crosses the gate and the NT layer, which
   likely cost more than the system call (inferred, not measured). No workload
   is bound by random bytes.
-- **Proposed.** Reject for M9, not recorded.
+- **Decided (D727).** Reject for M9.
 
 ## Items earlier decisions hand to Task 44
 
@@ -934,7 +946,7 @@ are rejected in one line each below.
 | D243, D218 | `futex_waitv` | 17 |
 | D272 | the family path's cost against the local path ("a benchmark is Task 44's if it matters") | 22 |
 
-### 22. The family path's cost: measured
+### 22. The family path's cost: measured, kept as it is for M9 (D727)
 
 - **Call site.** Events, mutexes and semaphores in the prefix's object region
   (D272, amended by D276, D532, D537): an object exported to a child is
@@ -985,14 +997,14 @@ are rejected in one line each below.
   and the family runs spend 4 to 10 ms of system time per launch against
   0 to 2 ms locally), two locks and a waiter-slot registration per wait, and,
   in one process, contention on the shared engine lock.
-- **Proposed.** Keep the family path as it is for M9, proposed, not recorded.
+- **Decided (D727).** Keep the family path as it is for M9.
   - The cost is user-space locking and gateway crossings. No Linux facility
     in this evaluation changes it: `futex_waitv` (row 17) would change only
     sleeping waits, and none sleep here.
   - No M9 target is known to be bound by cross-process event round trips,
     and the path is already faster than Wine's.
   - Non-kernel follow-ups, for whoever owns the region if a target needs
-    them, not proposed here: a trylock before the timed lock, which would
+    them (D727 leaves them with the region's owner): a trylock before the timed lock, which would
     skip the clock read when the lock is free; a guest fast path for region
     events (D421 excludes them).
 

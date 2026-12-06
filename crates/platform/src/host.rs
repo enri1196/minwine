@@ -46,6 +46,7 @@ fn opcode_number(name: &str) -> u8 {
         "timeout" => uring::OP_TIMEOUT,
         "async_cancel" => uring::OP_ASYNC_CANCEL,
         "fsync" => uring::OP_FSYNC,
+        "futex_wait" => uring::OP_FUTEX_WAIT,
         other => unreachable!("unlisted io_uring opcode {other}"),
     }
 }
@@ -103,7 +104,6 @@ pub fn gather(requested: ProbeRequest) -> HostFacts {
         socketpair: probe("socketpair", fd::socketpair()),
         scm_rights: probe("SCM_RIGHTS", fd::scm_rights_probe()),
         mmap_fixed_noreplace: probe("MAP_FIXED_NOREPLACE", kernel::mmap_fixed_noreplace_probe()),
-        futex_waitv: probe("futex_waitv", kernel::futex_waitv_present()),
         wayland_socket: wayland_socket(),
         sdl: sdl_facts(requested),
         requested,
