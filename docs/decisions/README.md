@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-719 entries: 708 active, 11 superseded.
+721 entries: 710 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -266,7 +266,7 @@ is in `claude.md`, section "Decisions".
 | D239 | Remove the `/dev/ntsync` device; the sync engine keeps ntsync's interface (M9) | active | M9 | — | — | [D239-remove-the-devntsync-device-the-sync-engine-keeps-ntsyncs-interface-m9.md](D239-remove-the-devntsync-device-the-sync-engine-keeps-ntsyncs-interface-m9.md) |
 | D240 | Hold WM_QUIT behind pending messages (M9 Task 04) | active | M9 | D330 | — | [D240-hold-wm-quit-behind-pending-messages-m9-task-04.md](D240-hold-wm-quit-behind-pending-messages-m9-task-04.md) |
 | D241 | M9 host profiles, result schema and native evidence replay (M9 Task 05) | active | M9 | D317, D470 | — | [D241-m9-host-profiles-result-schema-and-native-evidence-replay-m9-task-05.md](D241-m9-host-profiles-result-schema-and-native-evidence-replay-m9-task-05.md) |
-| D242 | M9 win32-tier target set: Notepad++, SumatraPDF, Chocolate Doom and OpenTTD (M9 Task 05) | active | M9 | D542 | — | [D242-m9-target-set-notepad-plus-plus-sumatrapdf-chocolate-doom-and-openttd-m9-task-05.md](D242-m9-target-set-notepad-plus-plus-sumatrapdf-chocolate-doom-and-openttd-m9-task-05.md) |
+| D242 | M9 win32-tier target set: Notepad++, SumatraPDF, Chocolate Doom and OpenTTD (M9 Task 05) | active | M9 | D542, D732 | — | [D242-m9-target-set-notepad-plus-plus-sumatrapdf-chocolate-doom-and-openttd-m9-task-05.md](D242-m9-target-set-notepad-plus-plus-sumatrapdf-chocolate-doom-and-openttd-m9-task-05.md) |
 | D243 | M9 Task 06: the unified NT wait contract, readiness sources and the alert channel | active | M9 | D247 | — | [D243-m9-task-06-unified-nt-wait-contract-readiness-sources-and-alert-channel.md](D243-m9-task-06-unified-nt-wait-contract-readiness-sources-and-alert-channel.md) |
 | D244 | M9 Task 06 closed with its native Windows run deferred; Task 07 unblocked (M9) | active | M9 | — | — | [D244-m9-task-06-closed-with-its-native-windows-run-deferred-m9-task-07-unblocked.md](D244-m9-task-06-closed-with-its-native-windows-run-deferred-m9-task-07-unblocked.md) |
 | D245 | M9 Task 07: user APC queues, alertable waits and delivery through the callback bridge | active | M9 | D246, D247, D249, D250, D349 | — | [D245-m9-task-07-user-apc-queues-alertable-waits-and-delivery-through-the-callback-bridge.md](D245-m9-task-07-user-apc-queues-alertable-waits-and-delivery-through-the-callback-bridge.md) |
@@ -744,5 +744,7 @@ is in `claude.md`, section "Decisions".
 | D729 | M9 Task 52: write watches move into M9, built on userfaultfd and PAGEMAP_SCAN | active | M9 | D730 | — | [D729-m9-task-52-write-watches-move-into-m9-built-on-userfaultfd-and-pagemap-scan.md](D729-m9-task-52-write-watches-move-into-m9-built-on-userfaultfd-and-pagemap-scan.md) |
 | D730 | M9 Task 52: write watches as built: userfaultfd WP_ASYNC and PAGEMAP_SCAN, pages actually written (amends D729) | active | M9 | D731 | — | [D730-m9-task-52-write-watches-as-built-userfaultfd-wp-async-pagemap-scan-real-writes-only.md](D730-m9-task-52-write-watches-as-built-userfaultfd-wp-async-pagemap-scan-real-writes-only.md) |
 | D731 | M9 Task 52: write watches, minwine's choices where the native runs are silent (amends D730) | active | M9 | — | — | [D731-m9-task-52-write-watches-minwine-s-choices-where-the-native-runs-are-silent-amends-d730.md](D731-m9-task-52-write-watches-minwine-s-choices-where-the-native-runs-are-silent-amends-d730.md) |
+| D732 | M9 Task 45: the target scripts amended from the first runs (amends D242) | active | M9 | — | — | [D732-m9-task-45-the-target-scripts-amended-from-the-first-runs-amends-d242.md](D732-m9-task-45-the-target-scripts-amended-from-the-first-runs-amends-d242.md) |
+| D733 | M9 Task 45: target runs in an owned headless sway; input through wtype and sway's seat commands | active | M9 | — | — | [D733-m9-task-45-target-runs-in-an-owned-headless-sway-input-through-wtype-and-sway-s-seat-commands.md](D733-m9-task-45-target-runs-in-an-owned-headless-sway-input-through-wtype-and-sway-s-seat-commands.md) |
 
 <!-- index:end -->
