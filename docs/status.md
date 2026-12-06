@@ -157,6 +157,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     path, so SDL does not open it twice) and every unmapped SDL joystick
     as a HID joystick, with stable instance GUIDs and hotplug; no force
     feedback (D462, D464);
+  - SDL reports some non-controllers as joysticks (a keyboard's
+    system-control keys, say); hide one with
+    `SDL_JOYSTICK_BLACKLIST_DEVICES=0xVVVV/0xPPPP` (D464);
   - immediate state and buffered records from the same events as window
     messages and raw input, one sequence counter, overflow, notification,
     focus loss, the exclusive keyboard and the exclusive mouse in
