@@ -3219,7 +3219,7 @@ Tasks 44 and 45 no longer depend on it.
 
 - [x] Every instruction and completion item has a named new owner (D726).
 
-### Task 44 [TODO] — Evaluate newer Linux fast paths with correctness and performance evidence
+### Task 44 [PROGRESS] — Evaluate newer Linux fast paths with correctness and performance evidence
 
 **Dependencies:** 08, 12, 14, 16, 17 (43 dropped, D726). **Primary files:** `crates/sys` wrappers;
 runtime reactor/wait/copy internals; `xtask/src/bench.rs`;
@@ -3305,6 +3305,19 @@ kernel/libc/config metadata. [mseal constraints](https://docs.kernel.org/userspa
 - [ ] Every kernel candidate has a sourced, measured retain/reject/defer decision.
 - [ ] Retained optimizations preserve behavior, resource bounds and shutdown safety.
 - [ ] No legacy-host fallback, containment machinery or unmeasured feature-count optimization appears.
+
+Execution record
+Owner / agent / session: main session (enri1196) with an implementation subagent.
+Claimed UTC: 2026-12-06T16:02Z
+Starting branch, HEAD and worktree changes: master, 2b07ce47, clean.
+Dependency evidence checked: Tasks 08, 12, 14, 16 and 17 are `[DONE]`; D726 removed Task 43.
+Decision entries and scope-ledger rows: D360, D392, D722, D723 (rows 1, 2, 4, 5, 11 to 13, 16 already decided); the rest pending.
+Changed files / exported APIs: pending.
+Commands, exit codes and log paths: pending.
+Windows / compositor / hardware evidence and exact versions: none needed (host-only evaluation).
+Benchmark baseline and result, if applicable: pending (row 3 ring flags; row 22, a family-object wait/signal workload, the user's call of 2026-12-06).
+Remaining limitations / external blockers / follow-up owners: pending.
+Finished UTC and final revision or working-tree diff hash: not finished.
 
 ### Task 45 [TODO] — Implement reproducible GUI target execution and end-state verification
 
