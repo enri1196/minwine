@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-717 entries: 706 active, 11 superseded.
+718 entries: 707 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -741,6 +741,7 @@ is in `claude.md`, section "Decisions".
 | D726 | M9 Task 43 dissolved: the compositor worksheet goes to Task 48, the surface contract to M10's start (amends D342, D376) | active | M9 | — | — | [D726-m9-task-43-dissolved-the-compositor-worksheet-goes-to-task-48-the-surface-contract-to-m10.md](D726-m9-task-43-dissolved-the-compositor-worksheet-goes-to-task-48-the-surface-contract-to-m10.md) |
 | D727 | M9 Task 44: the kernel-facility dispositions | active | M9 | — | — | [D727-m9-task-44-the-kernel-facility-dispositions.md](D727-m9-task-44-the-kernel-facility-dispositions.md) |
 | D728 | io_uring's FUTEX_WAIT is required; the pipe-quota fallback and the futex_waitv probe go (amends D218, D285) | active | M9 | — | — | [D728-io-uring-futex-wait-is-required-the-pipe-quota-fallback-and-the-futex-waitv-probe-go.md](D728-io-uring-futex-wait-is-required-the-pipe-quota-fallback-and-the-futex-waitv-probe-go.md) |
-| D729 | M9 Task 52: write watches move into M9, built on userfaultfd and PAGEMAP_SCAN | active | M9 | — | — | [D729-m9-task-52-write-watches-move-into-m9-built-on-userfaultfd-and-pagemap-scan.md](D729-m9-task-52-write-watches-move-into-m9-built-on-userfaultfd-and-pagemap-scan.md) |
+| D729 | M9 Task 52: write watches move into M9, built on userfaultfd and PAGEMAP_SCAN | active | M9 | D730 | — | [D729-m9-task-52-write-watches-move-into-m9-built-on-userfaultfd-and-pagemap-scan.md](D729-m9-task-52-write-watches-move-into-m9-built-on-userfaultfd-and-pagemap-scan.md) |
+| D730 | M9 Task 52: write watches as built: userfaultfd WP_ASYNC and PAGEMAP_SCAN, pages actually written (amends D729) | active | M9 | — | — | [D730-m9-task-52-write-watches-as-built-userfaultfd-wp-async-pagemap-scan-real-writes-only.md](D730-m9-task-52-write-watches-as-built-userfaultfd-wp-async-pagemap-scan-real-writes-only.md) |
 
 <!-- index:end -->
