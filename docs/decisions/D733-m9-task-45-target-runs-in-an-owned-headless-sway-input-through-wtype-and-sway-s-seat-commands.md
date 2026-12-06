@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-06
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D734
 - **Superseded by:** —
 
 **Decision.** `cargo xtask targets run` runs each target in a sway

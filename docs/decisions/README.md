@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-721 entries: 710 active, 11 superseded.
+722 entries: 711 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -555,7 +555,7 @@ is in `claude.md`, section "Decisions".
 | D539 | One inbox per process, and a host thread that delivers other processes' posts | active | M10 | D540, D548, D600 | — | [D539-one-inbox-per-process-and-a-host-thread-that-delivers-other-processes-posts.md](D539-one-inbox-per-process-and-a-host-thread-that-delivers-other-processes-posts.md) |
 | D540 | Sends across processes: a proxy queue, send and reply records, and a data pool | active | M10 | D541, D548, D600 | — | [D540-sends-across-processes-a-proxy-queue-send-and-reply-records-and-a-data-pool.md](D540-sends-across-processes-a-proxy-queue-send-and-reply-records-and-a-data-pool.md) |
 | D541 | Native run r3: timed-out sends are withdrawn, SMTO_ABORTIFHUNG waits out its timeout | active | M10 | D548 | — | [D541-native-run-r3-timed-out-sends-are-withdrawn-smto-abortifhung-waits-its-timeout.md](D541-native-run-r3-timed-out-sends-are-withdrawn-smto-abortifhung-waits-its-timeout.md) |
-| D542 | Second-instance steps in the Notepad++ and SumatraPDF scripts | active | M10 | — | — | [D542-second-instance-steps-in-the-notepad-plus-plus-and-sumatrapdf-scripts.md](D542-second-instance-steps-in-the-notepad-plus-plus-and-sumatrapdf-scripts.md) |
+| D542 | Second-instance steps in the Notepad++ and SumatraPDF scripts | active | M10 | D734 | — | [D542-second-instance-steps-in-the-notepad-plus-plus-and-sumatrapdf-scripts.md](D542-second-instance-steps-in-the-notepad-plus-plus-and-sumatrapdf-scripts.md) |
 | D543 | Notepad++'s hand-over: message-only windows, a no-op message filter, read-only tokens and image paths | active | M10 | D544 | — | [D543-notepad-plus-plus-hand-over-message-only-windows-a-no-op-message-filter-read-only-tokens-and-image-paths.md](D543-notepad-plus-plus-hand-over-message-only-windows-a-no-op-message-filter-read-only-tokens-and-image-paths.md) |
 | D544 | Native runs of m9_second_instance: how message-only windows are found | active | M10 | — | — | [D544-native-runs-of-m9-second-instance-how-message-only-windows-are-found.md](D544-native-runs-of-m9-second-instance-how-message-only-windows-are-found.md) |
 | D545 | Launcher titles in the M10 target set: Unvanquished and its dedicated server | active | M10 | — | — | [D545-launcher-titles-in-the-m10-target-set-unvanquished-and-its-dedicated-server.md](D545-launcher-titles-in-the-m10-target-set-unvanquished-and-its-dedicated-server.md) |
@@ -745,6 +745,7 @@ is in `claude.md`, section "Decisions".
 | D730 | M9 Task 52: write watches as built: userfaultfd WP_ASYNC and PAGEMAP_SCAN, pages actually written (amends D729) | active | M9 | D731 | — | [D730-m9-task-52-write-watches-as-built-userfaultfd-wp-async-pagemap-scan-real-writes-only.md](D730-m9-task-52-write-watches-as-built-userfaultfd-wp-async-pagemap-scan-real-writes-only.md) |
 | D731 | M9 Task 52: write watches, minwine's choices where the native runs are silent (amends D730) | active | M9 | — | — | [D731-m9-task-52-write-watches-minwine-s-choices-where-the-native-runs-are-silent-amends-d730.md](D731-m9-task-52-write-watches-minwine-s-choices-where-the-native-runs-are-silent-amends-d730.md) |
 | D732 | M9 Task 45: the target scripts amended from the first runs (amends D242) | active | M9 | — | — | [D732-m9-task-45-the-target-scripts-amended-from-the-first-runs-amends-d242.md](D732-m9-task-45-the-target-scripts-amended-from-the-first-runs-amends-d242.md) |
-| D733 | M9 Task 45: target runs in an owned headless sway; input through wtype and sway's seat commands | active | M9 | — | — | [D733-m9-task-45-target-runs-in-an-owned-headless-sway-input-through-wtype-and-sway-s-seat-commands.md](D733-m9-task-45-target-runs-in-an-owned-headless-sway-input-through-wtype-and-sway-s-seat-commands.md) |
+| D733 | M9 Task 45: target runs in an owned headless sway; input through wtype and sway's seat commands | active | M9 | D734 | — | [D733-m9-task-45-target-runs-in-an-owned-headless-sway-input-through-wtype-and-sway-s-seat-commands.md](D733-m9-task-45-target-runs-in-an-owned-headless-sway-input-through-wtype-and-sway-s-seat-commands.md) |
+| D734 | M9 Task 45: keys through xtask's own virtual keyboard with a real keymap (rustix in xtask); SumatraPDF's second instance exits 1 (amends D733, D542) | active | M9 | — | — | [D734-m9-task-45-keys-through-xtask-s-own-virtual-keyboard-with-a-real-keymap-rustix-in-xtask-sumatrapdf-s-second-instance-exits-1.md](D734-m9-task-45-keys-through-xtask-s-own-virtual-keyboard-with-a-real-keymap-rustix-in-xtask-sumatrapdf-s-second-instance-exits-1.md) |
 
 <!-- index:end -->
