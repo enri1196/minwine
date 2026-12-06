@@ -3219,7 +3219,7 @@ Tasks 44 and 45 no longer depend on it.
 
 - [x] Every instruction and completion item has a named new owner (D726).
 
-### Task 44 [PROGRESS] — Evaluate newer Linux fast paths with correctness and performance evidence
+### Task 44 [DONE] — Evaluate newer Linux fast paths with correctness and performance evidence
 
 **Dependencies:** 08, 12, 14, 16, 17 (43 dropped, D726). **Primary files:** `crates/sys` wrappers;
 runtime reactor/wait/copy internals; `xtask/src/bench.rs`;
@@ -3302,22 +3302,22 @@ kernel/libc/config metadata. [mseal constraints](https://docs.kernel.org/userspa
 
 **Completion items**
 
-- [ ] Every kernel candidate has a sourced, measured retain/reject/defer decision.
-- [ ] Retained optimizations preserve behavior, resource bounds and shutdown safety.
-- [ ] No legacy-host fallback, containment machinery or unmeasured feature-count optimization appears.
+- [x] Every kernel candidate has a sourced, measured retain/reject/defer decision.
+- [x] Retained optimizations preserve behavior, resource bounds and shutdown safety.
+- [x] No legacy-host fallback, containment machinery or unmeasured feature-count optimization appears.
 
 Execution record
-Owner / agent / session: main session (enri1196) with an implementation subagent.
+Owner / agent / session: main session (enri1196) with four implementation subagents, one per slice.
 Claimed UTC: 2026-12-06T16:02Z
 Starting branch, HEAD and worktree changes: master, 2b07ce47, clean.
 Dependency evidence checked: Tasks 08, 12, 14, 16 and 17 are `[DONE]`; D726 removed Task 43.
-Decision entries and scope-ledger rows: D360, D392, D722, D723 (rows 1, 2, 4, 5, 11 to 13, 16 already decided); the rest pending.
-Changed files / exported APIs: pending.
-Commands, exit codes and log paths: pending.
-Windows / compositor / hardware evidence and exact versions: none needed (host-only evaluation).
-Benchmark baseline and result, if applicable: pending (row 3 ring flags; row 22, a family-object wait/signal workload, the user's call of 2026-12-06).
-Remaining limitations / external blockers / follow-up owners: pending.
-Finished UTC and final revision or working-tree diff hash: not finished.
+Decision entries and scope-ledger rows: D727 (every undecided row's disposition, the user's calls of 2026-12-06 in four groups), D728 (`IORING_OP_FUTEX_WAIT` required; the pipe-quota backoff timer and the `futex_waitv` probe removed; amends D218, D285). Earlier rows: D360, D392, D722, D723, D302, D303. No export or scope-ledger row changes.
+Changed files / exported APIs: no export. Slice 1 (7392dcbc): `docs/m9-kernel-evaluation.md` (sourced reasons, the 6.0–7.3 survey, rows 23–30). Slice 2 (bc11c07e): `tests/guest-progs/bench_event_process.c`, `bench_event_named.c`, `tests/bench/{manifest.txt,README.md}`, `xtask/src/bench.rs` (ready count), row 22. Slice 3 (5584af07): `tests/guest-progs/bench_iocp_pipes.c` (workload `iocp-pipes`), the same bench files, row 3; the ring-flag prototype reverted and kept as a patch. Slice 4 (6d7a0530): `crates/sys/src/{uring,kernel}.rs`, `crates/platform/src/{capability,host}.rs`, `crates/runtime/src/io.rs`, `docs/{m9-kernel-evaluation,m9-validation-matrix,plan}.md`.
+Commands, exit codes and log paths: per slice, in each evidence README and the slice reports: `cargo xtask guest-progs`, `bench --check`, `cargo test -p xtask -- bench::`, `check-guest-binaries`, `cargo fmt --all -- --check`, clippy `-D warnings` on sys, platform, runtime, cli, xtask; `cargo test -p sys`, `-p platform`, `-p runtime`, `-p cli`; `cargo xtask m9-host-check` (`io_uring.op.futex_wait` required and available); conformance `m9_pipes m9_uring_pipe m9_pipe_quota_probe m9_cancel_sync m9_iocp m9_iocp_pending m9_childpipe`, all exit 0. Close-out: `timeout 7200 cargo xtask ci --release` at 6d7a0530, exit 0, log `target/m9/task-44/ci-release.log` (sha256 4f9238537ee73630a1fc6e1bcadc99d0a6ea7f7bbbab0ce95a7c9dd71baf2292).
+Windows / compositor / hardware evidence and exact versions: none needed (host-only evaluation). Host: Ryzen 7 9800X3D, Linux 7.3.6-3-cachyos, governor `performance`.
+Benchmark baseline and result, if applicable: row 22 (`docs/m9-evidence/task44-row22-family-path/`): family round trip 638 ns (two processes) and 763 ns (named, one process) against 121 ns local and 380 ns local through the gate; Wine 11.23 and GE-Proton11-7 1,777–2,116 ns. Row 3 (`docs/m9-evidence/task44-row3-ring-flags/`): no ring setup flag beats the noise on `iocp-pipes` (2,080 ns/op, reactor thread 85% busy), `pipe-stream`, `pipe-ping-pong`, `iocp-read`, `iocp-read-tmpfs`, `timer-set-cancel`; idle cost unchanged. Earlier rows' evidence: `task44-item3-timers-on-reactor*`, `task44-item4-registered-files-buffers`, `task10-*`.
+Remaining limitations / external blockers / follow-up owners: deferred rows with owners (D727): 24 `IORING_TIMEOUT_IMMEDIATE_ARG` (reactor timeouts), 26 `PIDFD_INFO_EXIT` (D534's owner), 27 `F_CREATED_QUERY` and the `fchmodat2` check (VFS; race test first), 28 `RWF_DONTCACHE` (needs a workload), 29 `PAGEMAP_SCAN` (`MEM_WRITE_WATCH`'s implementer; the user will discuss it next). `vm.memfd_noexec` 1/2 was reasoned from the v7.3 source and an `MFD_NOEXEC_SEAL` probe, not run (needs root). A ring without `FUTEX_WAIT` is refused by the generic `REQUIRED` check, exercised only by the platform fake-host test on this host. Side findings: `named-object-open-local` measures region objects, not local ones (row 22); a prefix on a `noexec` mount would refuse executable views of named and file sections (row 20, inferred). `Requirement::Optional` in the doctor schema now has no check.
+Finished UTC and final revision or working-tree diff hash: 2026-12-06T18:36Z, 6d7a0530 plus this record.
 
 ### Task 45 [TODO] — Implement reproducible GUI target execution and end-state verification
 

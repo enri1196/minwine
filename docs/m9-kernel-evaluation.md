@@ -1,6 +1,6 @@
 # M9 Task 44: evaluation of newer Linux facilities
 
-**Draft, 2026-12-05; revised 2026-12-06 (Task 44, slices 1 to 4).** This
+**Final, 2026-12-06 (Task 44 `[DONE]`; drafted 2026-12-05, revised in slices 1 to 4).** This
 table is the deliverable that plan Task 44 asks for
 (`docs/m9-implementation-tasks.md`, Task 44, item 1). It records no
 decision of its own: every disposition is recorded in a D entry. Rows 11 to
