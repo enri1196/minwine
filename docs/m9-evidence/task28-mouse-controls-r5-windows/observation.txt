@@ -1,0 +1,24 @@
+# Native Windows observation manifest, written by run.ps1 during the run
+# (workflow m9-inherit-windows, run 47626929981 attempt 1). SHA256SUMS lists it; replay it with
+# cargo xtask m9-check --profile native-windows m9_mouse_controls
+# once this folder is committed and named by the case's windows-evidence.
+schema = minwine-m9-observation/1
+case = m9_mouse_controls
+host = GitHub-hosted runner win25-vs2026 20261129.326.1 (workflow m9-inherit-windows, run 47626929981 attempt 1)
+recorded = 2026-12-06
+product = Windows Server 2025 Datacenter
+display-version = 24H2
+os-version = 10.0.26100.33828
+os-build = 26100
+os-ubr = 33828
+build-capture = winver.txt
+source = tests/guest-progs/m9_mouse_controls.c
+source-revision = 893adde346a73b026dd0f3bf21955377e9062235
+source-revision-basis = built by the build job of the same run on ubuntu-24.04 from 893adde346a73b026dd0f3bf21955377e9062235 with cargo xtask guest-dlls --release and cargo xtask guest-progs; PE builds are not bit-reproducible, so the exe hash is recorded and not matched to a rebuild
+exe = m9_mouse_controls.exe
+exe-sha256 = 9796a9c7f73fbac0df0bdd6ed864c66e43ec796c24c570350f38c3b5d9b4ac78
+not-retained = m9_mouse_controls.exe
+runner = run.ps1
+stdout = m9_mouse_controls-stdout.txt
+stderr = m9_mouse_controls-stderr.txt
+exit = m9_mouse_controls-exit.txt

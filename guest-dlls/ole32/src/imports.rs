@@ -51,7 +51,6 @@ guest_common::imports! { "minwine_user32", raw_user32;
     fn GetAncestor(hwnd: u64, flags: u32) -> u64;
     fn GetDesktopWindow() -> u64;
     fn GetWindowThreadProcessId(hwnd: u64, pid: u64) -> u32;
-    fn RegisterClipboardFormatW(name: u64) -> u32;
 }
 
 guest_common::global_mem!(free: GlobalFree);

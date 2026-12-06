@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-712 entries: 701 active, 11 superseded.
+713 entries: 702 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -412,7 +412,7 @@ is in `claude.md`, section "Decisions".
 | D396 | M9 Task 26: the ListBox and ComboBox controls as built (amends D371) | active | M9 | D397, D411, D449 | — | [D396-m9-task-26-the-listbox-and-combobox-controls-as-built-amends-d371.md](D396-m9-task-26-the-listbox-and-combobox-controls-as-built-amends-d371.md) |
 | D397 | M9 Task 26: the dialog manager and MessageBox as built (amends D371, D367, D387, D394, D396) | active | M9 | D399, D442 | — | [D397-m9-task-26-the-dialog-manager-and-messagebox-as-built-amends-d371-d367-d387-d394-d396.md](D397-m9-task-26-the-dialog-manager-and-messagebox-as-built-amends-d371-d367-d387-d394-d396.md) |
 | D398 | M9 Task 26: comctl32 as built (amends D372) | active | M9 | D434, D598 | — | [D398-m9-task-26-comctl32-as-built-amends-d372.md](D398-m9-task-26-comctl32-as-built-amends-d372.md) |
-| D399 | M9 Task 26: DoDragDrop as built (amends D373, D321, D397) | active | M9 | D429, D449 | — | [D399-m9-task-26-dodragdrop-as-built-amends-d373-d321-d397.md](D399-m9-task-26-dodragdrop-as-built-amends-d373-d321-d397.md) |
+| D399 | M9 Task 26: DoDragDrop as built (amends D373, D321, D397) | active | M9 | D429, D449, D725 | — | [D399-m9-task-26-dodragdrop-as-built-amends-d373-d321-d397.md](D399-m9-task-26-dodragdrop-as-built-amends-d373-d321-d397.md) |
 | D400 | M9 Task 26: app identity as built (amends D375) | active | M9 | — | — | [D400-m9-task-26-app-identity-as-built-amends-d375.md](D400-m9-task-26-app-identity-as-built-amends-d375.md) |
 | D401 | M9 Task 26: FlashWindowEx, LockWindowUpdate, WindowFromDC and GetWindowInfo | active | M9 | D443 | — | [D401-m9-task-26-flashwindowex-lockwindowupdate-windowfromdc-and-getwindowinfo.md](D401-m9-task-26-flashwindowex-lockwindowupdate-windowfromdc-and-getwindowinfo.md) |
 | D402 | M9 Task 26: the m9_focus fixture and its rules | active | M9 | D411 | — | [D402-m9-task-26-the-m9-focus-fixture-and-its-rules.md](D402-m9-task-26-the-m9-focus-fixture-and-its-rules.md) |
@@ -462,7 +462,7 @@ is in `claude.md`, section "Decisions".
 | D446 | M9 Task 28: menus by mouse: the bar click, popup hit testing, cascades and the dismissing click (amends D370, D386, D412, D415, D430) | active | M9 | — | — | [D446-m9-task-28-menus-by-mouse-the-bar-click-popup-hit-testing-cascades-and-the-dismissing-click-amends-d370-d386-d412-d415-d430.md](D446-m9-task-28-menus-by-mouse-the-bar-click-popup-hit-testing-cascades-and-the-dismissing-click-amends-d370-d386-d412-d415-d430.md) |
 | D447 | M9 Task 28: the m9_mouse_raw fixture and its rules (amends D430) | active | M9 | D448, D449 | — | [D447-m9-task-28-the-m9-mouse-raw-fixture-and-its-rules-amends-d430.md](D447-m9-task-28-the-m9-mouse-raw-fixture-and-its-rules-amends-d430.md) |
 | D448 | M9 Task 28: the m9_mouse_raw fixture's native run r1 and the system's mouse moves (amends D447) | active | M9 | — | — | [D448-m9-task-28-the-m9-mouse-raw-fixtures-native-run-r1-and-the-systems-mouse-moves-amends-d447.md](D448-m9-task-28-the-m9-mouse-raw-fixtures-native-run-r1-and-the-systems-mouse-moves-amends-d447.md) |
-| D449 | M9 Task 28: the controls and DoDragDrop by mouse, from run r5 (amends D371, D373, D394, D395, D396, D399, D430, D447) | active | M9 | D450, D451 | — | [D449-m9-task-28-controls-and-dodragdrop-by-mouse-from-run-r5-amends-d371-d373-d394-d395-d396-d399-d430-d447.md](D449-m9-task-28-controls-and-dodragdrop-by-mouse-from-run-r5-amends-d371-d373-d394-d395-d396-d399-d430-d447.md) |
+| D449 | M9 Task 28: the controls and DoDragDrop by mouse, from run r5 (amends D371, D373, D394, D395, D396, D399, D430, D447) | active | M9 | D450, D451, D725 | — | [D449-m9-task-28-controls-and-dodragdrop-by-mouse-from-run-r5-amends-d371-d373-d394-d395-d396-d399-d430-d447.md](D449-m9-task-28-controls-and-dodragdrop-by-mouse-from-run-r5-amends-d371-d373-d394-d395-d396-d399-d430-d447.md) |
 | D450 | M9 Task 28: the fixture's native run r3, the held arrow's position and the replay exe (amends D449) | active | M9 | D451 | — | [D450-m9-task-28-the-fixtures-native-run-r3-the-held-arrows-position-and-the-replay-exe-amends-d449.md](D450-m9-task-28-the-fixtures-native-run-r3-the-held-arrows-position-and-the-replay-exe-amends-d449.md) |
 | D451 | M9 Task 28: the fixture's native run r4 passes, and the replay's first native run (amends D449, D450) | active | M9 | — | — | [D451-m9-task-28-the-fixtures-native-run-r4-passes-and-the-replays-first-native-run-amends-d449-d450.md](D451-m9-task-28-the-fixtures-native-run-r4-passes-and-the-replays-first-native-run-amends-d449-d450.md) |
 | D452 | M9 Task 29: scope, XInput exports, pads, mappings, background input and test devices | active | M9 | — | — | [D452-m9-task-29-scope-xinput-exports-pads-mappings-background-input-and-test-devices.md](D452-m9-task-29-scope-xinput-exports-pads-mappings-background-input-and-test-devices.md) |
@@ -737,5 +737,6 @@ is in `claude.md`, section "Decisions".
 | D722 | Waitable timers fire on the io_uring reactor with IORING_OP_TIMEOUT; the timer thread and timerfd go (amends D218, D253, D254, D257) | active | M9 | D723 | — | [D722-waitable-timers-fire-on-the-io-uring-reactor-with-ioring-op-timeout-the-timer-thread-and-timerfd-go.md](D722-waitable-timers-fire-on-the-io-uring-reactor-with-ioring-op-timeout-the-timer-thread-and-timerfd-go.md) |
 | D723 | The reactor's timer path costs less: one io_uring_enter per pass, timers first, no wake for a later deadline, a wake with no read (amends D257, D722) | active | M9 | — | — | [D723-the-reactors-timer-path-costs-less-one-io-uring-enter-per-pass-timers-first-no-wake-for-a-later-deadline-a-wake-with-no-read.md](D723-the-reactors-timer-path-costs-less-one-io-uring-enter-per-pass-timers-first-no-wake-for-a-later-deadline-a-wake-with-no-read.md) |
 | D724 | sys reaches the kernel through rustix; libc only where rustix has no wrapper (amends D227) | active | M9 | — | — | [D724-sys-reaches-the-kernel-through-rustix-libc-only-where-rustix-has-no-wrapper-amends-d227.md](D724-sys-reaches-the-kernel-through-rustix-libc-only-where-rustix-has-no-wrapper-amends-d227.md) |
+| D725 | DoDragDrop asks for CF_HDROP at the start (controls run r4) | active | M9 | — | — | [D725-dodragdrop-asks-for-cf-hdrop-at-the-start-controls-run-r4.md](D725-dodragdrop-asks-for-cf-hdrop-at-the-start-controls-run-r4.md) |
 
 <!-- index:end -->

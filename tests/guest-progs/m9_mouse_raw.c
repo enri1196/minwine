@@ -1919,9 +1919,44 @@ static HRESULT STDMETHODCALLTYPE ct_ds_gf(IDropSource *t, DWORD e) {
 }
 static IDropSourceVtbl ct_ds_vt = {ct_ds_qi, ct_ds_ref, ct_ds_ref, ct_ds_qcd, ct_ds_gf};
 static IDropSource ct_ds = {&ct_ds_vt};
+/// Observation only (the `observe controls dd-*` lines, no verdict): the
+/// data object's calls before the first QueryContinueDrag, in order, as
+/// comma-separated items: "E<direction>" EnumFormatEtc, "Q" QueryGetData,
+/// "G" GetData, "I<first DWORD of the IID, 8 hex digits>" QueryInterface.
+/// Controls run r4 (run 47625263939) filled 200 characters with
+/// QueryInterface calls alone, so the record holds 2000.
+static char ct_dd_seq[2000];
+static unsigned ct_dd_seq_n;
+static int ct_dd_seq_full;
+static void ct_dd_note(char tag, int digits, unsigned long v) {
+    char t[12];
+    unsigned k = 0;
+    if (ct_dd_calls)
+        return;
+    t[k++] = tag;
+    for (int i = digits - 1; i >= 0; i--)
+        t[k++] = "0123456789abcdef"[(v >> (4 * i)) & 15];
+    if (digits == 0 && tag == 'E')
+        k += put_dec(t + k, (long long)v);
+    if (ct_dd_seq_n + k + 1 >= sizeof ct_dd_seq) {
+        ct_dd_seq_full = 1;
+        return;
+    }
+    if (ct_dd_seq_n)
+        ct_dd_seq[ct_dd_seq_n++] = ',';
+    for (unsigned i = 0; i < k; i++)
+        ct_dd_seq[ct_dd_seq_n++] = t[i];
+    ct_dd_seq[ct_dd_seq_n] = 0;
+}
 static HRESULT STDMETHODCALLTYPE ct_do_qi(IDataObject *t, REFIID r, void **o) {
     *o = ct_iid(r, 0x10E) ? t : 0;
     return *o ? S_OK : E_NOINTERFACE;
+}
+/// ct_do_qi's answer, with the call noted.
+static HRESULT STDMETHODCALLTYPE ct_do_qi_noted(IDataObject *t, REFIID r, void **o) {
+    const unsigned char *b = (const unsigned char *)r;
+    ct_dd_note('I', 8, (unsigned long)b[0] | (unsigned long)b[1] << 8 | (unsigned long)b[2] << 16 | (unsigned long)b[3] << 24);
+    return ct_do_qi(t, r, o);
 }
 static ULONG STDMETHODCALLTYPE ct_do_ref(IDataObject *t) {
     (void)t;
@@ -1931,17 +1966,31 @@ static HRESULT STDMETHODCALLTYPE ct_do_no(IDataObject *t) {
     (void)t;
     return E_NOTIMPL;
 }
+/// GetData: E_NOTIMPL, as ct_do_no answers, with the call noted.
+static HRESULT STDMETHODCALLTYPE ct_do_gd(IDataObject *t, FORMATETC *f, STGMEDIUM *m) {
+    (void)t;
+    (void)f;
+    (void)m;
+    ct_dd_note('G', 0, 0);
+    return E_NOTIMPL;
+}
 static HRESULT STDMETHODCALLTYPE ct_do_enum(IDataObject *t, DWORD d, IEnumFORMATETC **e) {
     (void)t;
-    (void)d;
+    ct_dd_note('E', 0, d);
     *e = 0;
     return E_NOTIMPL;
 }
 /// The FORMATETC of the start's first QueryGetData, and how many came.
 static FORMATETC ct_dd_fe;
 static int ct_dd_qgd;
+/// Every QueryGetData's FORMATETC, up to CT_DD_QGD_MAX (observation only).
+#define CT_DD_QGD_MAX 8
+static FORMATETC ct_dd_fes[CT_DD_QGD_MAX];
 static HRESULT STDMETHODCALLTYPE ct_do_qgd(IDataObject *t, FORMATETC *f) {
     (void)t;
+    ct_dd_note('Q', 0, 0);
+    if (ct_dd_qgd < CT_DD_QGD_MAX && f)
+        ct_dd_fes[ct_dd_qgd] = *f;
     if (!ct_dd_qgd++ && f)
         ct_dd_fe = *f;
     return DV_E_FORMATETC;
@@ -1955,6 +2004,54 @@ static DWORD WINAPI ct_dd_guard(void *tid) {
     if (!ct_dd_done)
         PostThreadMessageW((DWORD)(DWORD_PTR)tid, WM_QUIT, 0, 0);
     return 0;
+}
+
+/// The drag start's data-object calls, as observe lines (no verdict): one
+/// "dd-qgd.<n>" line per QueryGetData (from 1, at most CT_DD_QGD_MAX; the
+/// format's registered name in ASCII, "?" for a space or any other
+/// character, or "none"), the call order before the first QueryContinueDrag ("dd-calls", "-" for
+/// none, a last ",..." when the record filled) and the QueryGetData count.
+static void ct_dd_observe(void) {
+    typedef int(WINAPI * name_t)(UINT, LPWSTR, int);
+    HMODULE u = GetModuleHandleW(L"user32.dll");
+    name_t get_name = u ? (name_t)(void *)GetProcAddress(u, "GetClipboardFormatNameW") : 0;
+    for (int i = 0; i < ct_dd_qgd && i < CT_DD_QGD_MAX; i++) {
+        const FORMATETC *f = &ct_dd_fes[i];
+        char b[200];
+        unsigned k = 0;
+        out("observe controls dd-qgd.");
+        dec(i + 1);
+        out(" cf=0x");
+        for (int d = 3; d >= 0; d--)
+            b[k++] = "0123456789abcdef"[(f->cfFormat >> (4 * d)) & 15];
+        b[k] = 0;
+        out(b);
+        out(" name=");
+        WCHAR w[64];
+        int n = get_name ? get_name(f->cfFormat, w, 64) : 0;
+        if (n <= 0)
+            out("none");
+        else {
+            for (k = 0; k < (unsigned)n && k < sizeof b - 1; k++)
+                b[k] = w[k] > 0x20 && w[k] < 0x7F ? (char)w[k] : '?';
+            b[k] = 0;
+            out(b);
+        }
+        out(f->ptd ? " ptd=set" : " ptd=NULL");
+        out(" aspect=");
+        dec(f->dwAspect);
+        out(" lindex=");
+        dec(f->lindex);
+        out(" tymed=");
+        dec(f->tymed);
+        out("\n");
+    }
+    out("observe controls dd-calls ");
+    out(ct_dd_seq_n ? ct_dd_seq : "-");
+    out(ct_dd_seq_full ? ",..." : "");
+    out("\nobserve controls dd-qgd-count ");
+    dec(ct_dd_qgd);
+    out("\n");
 }
 
 static void ct_dragdrop(void) {
@@ -1973,9 +2070,10 @@ static void ct_dragdrop(void) {
     void **v = (void **)&ct_do_vt;
     for (unsigned i = 0; i < sizeof ct_do_vt / sizeof(void *); i++)
         v[i] = (void *)ct_do_no;
-    ct_do_vt.QueryInterface = ct_do_qi;
+    ct_do_vt.QueryInterface = ct_do_qi_noted;
     ct_do_vt.AddRef = ct_do_ref;
     ct_do_vt.Release = ct_do_ref;
+    ct_do_vt.GetData = ct_do_gd;
     ct_do_vt.EnumFormatEtc = ct_do_enum;
     ct_do_vt.QueryGetData = ct_do_qgd;
     init(0);
@@ -2004,13 +2102,15 @@ static void ct_dragdrop(void) {
     // The start's first QueryGetData's FORMATETC, as controls run r3
     // (run 47557822114) shows it on Windows: no target device,
     // DVASPECT_CONTENT, every page (-1) and TYMED_HGLOBAL. Its format is
-    // not checked: Windows asks for one below 0xC000 there, minwine for a
-    // registered one (D399's choice; r3 does not print which).
+    // CF_HDROP, as controls run r4 (run 47625263939, `dd-qgd.1 cf=0x000f`)
+    // shows it, the drag's only QueryGetData there (D725).
     ct_is("dd-querygetdata", ct_dd_qgd >= 1, 1);
+    ct_is("dd-querygetdata-format", ct_dd_fe.cfFormat, CF_HDROP);
     ct_is("dd-querygetdata-no-device", ct_dd_fe.ptd == 0, 1);
     ct_is("dd-querygetdata-aspect", ct_dd_fe.dwAspect, DVASPECT_CONTENT);
     ct_is("dd-querygetdata-lindex", ct_dd_fe.lindex, -1);
     ct_is("dd-querygetdata-tymed", ct_dd_fe.tymed, TYMED_HGLOBAL);
+    ct_dd_observe();
     uninit();
     ct_end("dragdrop");
 }
