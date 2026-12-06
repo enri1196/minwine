@@ -76,7 +76,27 @@ states) are in `tests/targets/manifest.txt`. `cargo xtask targets` lists them;
   in `xtask/src/targets.rs`. `status` is `candidate`, `selected` or `rejected`;
   `selected` needs `decision = D<n>` naming a recorded entry, and a pinned hash.
 - `cargo xtask targets [--check] [--tier T] [--status S]`: validate, or list.
-  Executing a target (`targets run <id>`) is Task 45's and is not implemented.
+  `--check` also validates each selected target's case file.
+
+## Running the selected targets (M9 Task 45)
+
+- `tests/targets/<id>/case.txt`: how a selected target is staged and run,
+  and its end state; its fixtures sit beside it. Grammar and checks:
+  `xtask/src/target_run.rs`. A companion download's hash must already be in
+  the manifest entry, so downloads still grow only through D entries.
+- `cargo xtask targets fetch <id>...|--all`: download the pinned files into
+  `target/targets-cache/<sha256>/`, kept only when the SHA-256 matches; a
+  verified file is never fetched again.
+- `cargo xtask targets run <id> --engine minwine|proton [--keep] [--release]
+  [--case-file F] [--run R]`: stage from the cache into a fresh
+  `target/targets-run/<id>/<UTC time>-<engine>/`, start cosmic-comp nested in
+  an owned runtime directory (`--no-xwayland`), run each `[run]` section with
+  no audio, and write `metadata.json` and `result.json`. `--case-file` runs
+  an experiment, labelled as one.
+- `cargo xtask targets fixtures`: write the generated fixtures (the
+  SumatraPDF PDFs).
+- Input injection steps (`key`, `text`, `click`) end a run as
+  `not-supported` until an injection mechanism is decided.
 
 ## Questions for the user
 

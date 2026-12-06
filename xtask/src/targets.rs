@@ -1,6 +1,8 @@
 //! `cargo xtask targets [--check] [--tier T] [--status S]`: validate and list
 //! the target set in `tests/targets/manifest.txt` (plan §5.2, D99; M9 Task
-//! 05). Running the targets is Task 45's.
+//! 05). `--check` also validates the case files under `tests/targets/<id>/`.
+//! `targets fetch`, `targets run` and `targets fixtures` are the runner
+//! (M9 Task 45, `target_run`).
 //!
 //! The manifest is plain text: one stanza per program, a `[id]` line and
 //! then `key = value` lines. `#` starts a comment.
@@ -33,6 +35,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::oracle;
+use crate::target_run;
 use crate::util::{self, Result};
 
 pub const MANIFEST: &str = "tests/targets/manifest.txt";
@@ -154,7 +157,25 @@ fn decision_recorded(root: &Path, n: u32) -> bool {
     })
 }
 
+fn load(root: &Path) -> Result<Vec<Target>> {
+    parse(&util::read(&root.join(MANIFEST))?, &|n| decision_recorded(root, n))
+}
+
 pub fn run(root: &Path, args: &[String]) -> Result<()> {
+    match args.first().map(String::as_str) {
+        Some("fetch") => {
+            let rest = &args[1..];
+            let all = rest.iter().any(|a| a == "--all");
+            let ids: Vec<String> = rest.iter().filter(|a| *a != "--all").cloned().collect();
+            if all == !ids.is_empty() || ids.iter().any(|a| a.starts_with('-')) {
+                return Err("usage: targets fetch <id>...|--all".into());
+            }
+            return target_run::fetch(root, &load(root)?, &ids, all);
+        }
+        Some("run") => return target_run::run(root, &load(root)?, &target_run::parse_run_options(&args[1..])?),
+        Some("fixtures") if args.len() == 1 => return target_run::write_fixtures(root),
+        _ => {}
+    }
     let (mut check_only, mut tier, mut status) = (false, None, None);
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -165,10 +186,11 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
             other => return Err(format!("targets: unknown argument {other:?}")),
         }
     }
-    let targets = parse(&util::read(&root.join(MANIFEST))?, &|n| decision_recorded(root, n))?;
+    let targets = load(root)?;
     let selected = targets.iter().filter(|t| t.get("status") == "selected").count();
     if check_only {
-        println!("targets: ok ({} entries, {selected} selected)", targets.len());
+        let cases = target_run::check_cases(root, &targets)?;
+        println!("targets: ok ({} entries, {selected} selected, {cases} case files)", targets.len());
         return Ok(());
     }
     for t in targets.iter().filter(|t| {

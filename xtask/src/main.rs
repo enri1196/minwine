@@ -20,9 +20,11 @@ mod m9;
 mod m9check;
 mod oracle;
 mod physical;
+mod target_run;
 mod targets;
 mod tone;
 mod util;
+mod wayland;
 mod xfrm;
 
 use std::path::PathBuf;
@@ -96,6 +98,10 @@ Checks
                                               PipeWire session only with its flag, and plays
                                               loud only after a quiet probe passed (D529, D530)
   targets [--check] [--tier T] [--status S]   validate and list tests/targets/manifest.txt (plan §5.2)
+  targets fetch <id>...|--all                 download and verify the selected targets' pinned files (Task 45)
+  targets run <id> --engine minwine|proton [--keep] [--release] [--case-file F] [--run R]
+                                              run a target's case in an owned nested cosmic-comp (Task 45)
+  targets fixtures                            write the generated target fixtures (the SumatraPDF PDFs)
   ci [--release] [--without-math-reference]   fmt, clippy, tests, check-lints, check-guest-unsafe,
                                               check-nt-layer-deps, faudio-check, apiset-table --check, api-status --strict;
                                               --release builds clippy and every test in the release profile

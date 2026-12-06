@@ -1,0 +1,2 @@
+minwine target fixture A
+A plain text file for the Notepad++ run.

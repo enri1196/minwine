@@ -431,7 +431,7 @@ pub fn smoke(root: &Path) -> Result<()> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Kind {
+pub(crate) enum Kind {
     Minwine,
     Wine,
     Proton,
@@ -459,13 +459,13 @@ impl Kind {
 /// How to launch one engine. Each has its own runner-owned prefix; only
 /// the minwine engine gets the build's guest DLLs.
 #[derive(Debug)]
-struct Engine {
+pub(crate) struct Engine {
     kind: Kind,
-    program: PathBuf,
+    pub(crate) program: PathBuf,
     /// `--system32` for minwine.
     system32: PathBuf,
-    prefix: PathBuf,
-    env: Vec<(String, String)>,
+    pub(crate) prefix: PathBuf,
+    pub(crate) env: Vec<(String, String)>,
     /// The pin this engine's program comes from, if any.
     pin: Option<Pin>,
     /// How the report names this engine's build.
@@ -584,7 +584,7 @@ impl Engine {
     /// Proton through its own `proton` script and its `runinprefix` verb,
     /// without Steam: a compatibility-data directory owned by the run and a
     /// stand-in client directory (D101).
-    fn proton(script: PathBuf, run: &Path) -> Engine {
+    pub(crate) fn proton(script: PathBuf, run: &Path) -> Engine {
         let data = run.join("engines/proton/compatdata");
         let mut env = wine_env(&data.join("pfx"));
         env.retain(|(k, _)| k != "WINEPREFIX");
@@ -630,7 +630,7 @@ impl Engine {
 
     /// The `wineserver` next to a Wine engine's `wine`, else on PATH;
     /// Proton's own under `files/bin`.
-    fn wineserver(&self) -> PathBuf {
+    pub(crate) fn wineserver(&self) -> PathBuf {
         let dir = self.program.parent();
         let sibling = match self.kind {
             Kind::Proton => dir.map(|d| d.join("files/bin/wineserver")),
@@ -641,7 +641,7 @@ impl Engine {
 
     /// The environment of this engine's `wineserver`: Proton's prefix is
     /// `pfx` inside its data directory.
-    fn server_env(&self) -> Vec<(String, String)> {
+    pub(crate) fn server_env(&self) -> Vec<(String, String)> {
         let mut env = self.env.clone();
         if self.kind == Kind::Proton {
             env.push(("WINEPREFIX".into(), self.prefix.join("pfx").display().to_string()));
@@ -745,13 +745,13 @@ impl Engine {
 
 /// One pinned engine build from `tests/bench/engines.txt` (D101).
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Pin {
-    engine: Kind,
-    name: String,
+pub(crate) struct Pin {
+    pub(crate) engine: Kind,
+    pub(crate) name: String,
     /// The archive's single top-level directory.
     dir: String,
-    url: String,
-    sha512: String,
+    pub(crate) url: String,
+    pub(crate) sha512: String,
 }
 
 impl Pin {
@@ -764,7 +764,7 @@ impl Pin {
         root.join(ENGINE_DIR).join(format!("{}.pin", self.name))
     }
 
-    fn program(&self, root: &Path) -> PathBuf {
+    pub(crate) fn program(&self, root: &Path) -> PathBuf {
         match self.engine {
             Kind::Proton => self.root(root).join("proton"),
             _ => self.root(root).join("bin/wine"),
@@ -807,7 +807,7 @@ fn parse_pins(text: &str) -> Result<Vec<Pin>> {
     Ok(pins)
 }
 
-fn pins(root: &Path) -> Result<Vec<Pin>> {
+pub(crate) fn pins(root: &Path) -> Result<Vec<Pin>> {
     parse_pins(&util::read(&root.join(ENGINES))?)
 }
 

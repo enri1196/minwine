@@ -76,9 +76,9 @@ const HOST_TEST_TIMEOUT: Duration = Duration::from_secs(600);
 /// The real-SDL host tests `audio-loopback` runs inside its instance (D470).
 pub const LOOPBACK_HOST_TESTS: [&str; 2] = ["sys", "platform"];
 /// How long a nested compositor may take to create its socket.
-const COMPOSITOR_START: Duration = Duration::from_secs(15);
+pub(crate) const COMPOSITOR_START: Duration = Duration::from_secs(15);
 /// Host variables that would reach the user's display or session bus.
-const DISPLAY_VARS: [&str; 4] = ["WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY", "DBUS_SESSION_BUS_ADDRESS"];
+pub(crate) const DISPLAY_VARS: [&str; 4] = ["WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY", "DBUS_SESSION_BUS_ADDRESS"];
 
 /// An M9 host profile (`docs/m9-validation-matrix.md` §3.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -271,11 +271,11 @@ impl Json {
         Self::Str(s.into())
     }
 
-    fn obj(fields: &[(&str, Json)]) -> Self {
+    pub(crate) fn obj(fields: &[(&str, Json)]) -> Self {
         Self::Obj(fields.iter().map(|(k, v)| (k.to_string(), v.clone())).collect())
     }
 
-    fn strs<S: AsRef<str>>(items: &[S]) -> Self {
+    pub(crate) fn strs<S: AsRef<str>>(items: &[S]) -> Self {
         Self::Arr(items.iter().map(|s| Self::str(s.as_ref())).collect())
     }
 
@@ -437,7 +437,7 @@ pub fn parse_options(args: &[String]) -> Result<Options> {
 }
 
 /// The executable `name` on `PATH`.
-fn on_path(name: &str) -> Option<PathBuf> {
+pub(crate) fn on_path(name: &str) -> Option<PathBuf> {
     std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join(name)).find(|c| c.is_file()))
 }
 
@@ -574,8 +574,14 @@ fn wayland_socket(dir: &Path) -> Option<String> {
 /// parent session has a display, `WAYLAND_DISPLAY` names that socket by
 /// absolute path, so the compositor appears as one window there and its own
 /// socket is created only inside `dir`. X11 and the session bus are removed.
+/// `args` go to the compositor (the target runner passes `--no-xwayland`).
 /// An `Err` is the reason the profile is absent.
-pub fn start_compositor(program: &Path, dir: &Path, limit: Duration) -> std::result::Result<Compositor, String> {
+pub fn start_compositor(
+    program: &Path,
+    args: &[&str],
+    dir: &Path,
+    limit: Duration,
+) -> std::result::Result<Compositor, String> {
     let runtime = dir.join("runtime");
     let _ = std::fs::remove_dir_all(&runtime);
     std::fs::create_dir_all(&runtime).map_err(|e| format!("{}: {e}", runtime.display()))?;
@@ -584,6 +590,7 @@ pub fn start_compositor(program: &Path, dir: &Path, limit: Duration) -> std::res
     let log = dir.join("compositor.log");
     let file = std::fs::File::create(&log).map_err(|e| format!("{}: {e}", log.display()))?;
     let mut cmd = Command::new(program);
+    cmd.args(args);
     for k in DISPLAY_VARS {
         cmd.env_remove(k);
     }
@@ -936,7 +943,7 @@ pub fn render_results(profile: Profile, availability: &Availability, outcomes: &
     .render()
 }
 
-fn command_text(root: &Path, args: &[&str]) -> Option<String> {
+pub(crate) fn command_text(root: &Path, args: &[&str]) -> Option<String> {
     let out = Command::new(args[0]).args(&args[1..]).current_dir(root).stderr(Stdio::null()).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
@@ -1782,7 +1789,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
             let mut compositor = None;
             if let (Profile::NestedWayland, Availability::Available(_)) = (profile, &availability) {
                 let program = on_path("cosmic-comp").expect("probe found it");
-                match start_compositor(&program, &out.join("compositor"), COMPOSITOR_START) {
+                match start_compositor(&program, &[], &out.join("compositor"), COMPOSITOR_START) {
                     Ok(c) => compositor = Some(c),
                     Err(e) => availability = Availability::Absent(e),
                 }
@@ -2027,7 +2034,7 @@ mod tests {
         // A stand-in: creates its socket name in the runtime directory it was
         // given, and leaves a child behind in its process group.
         let fake = script(&bin, "fake-comp", ": > \"$XDG_RUNTIME_DIR/wayland-7\"\nsleep 30 &\nexec sleep 30");
-        let comp = start_compositor(&fake, &dir, Duration::from_secs(10)).unwrap();
+        let comp = start_compositor(&fake, &[], &dir, Duration::from_secs(10)).unwrap();
         assert_eq!(comp.display, "wayland-7");
         assert!(comp.runtime.starts_with(&dir));
         assert_eq!(std::fs::metadata(&comp.runtime).unwrap().permissions().mode() & 0o777, 0o700);
@@ -2041,10 +2048,10 @@ mod tests {
         assert!(conformance::group_members(pgid).is_empty(), "no process outlives the compositor");
 
         let early = script(&bin, "early-exit", "exit 3");
-        let e = start_compositor(&early, &dir, Duration::from_secs(10)).err().unwrap();
+        let e = start_compositor(&early, &[], &dir, Duration::from_secs(10)).err().unwrap();
         assert!(e.contains("exited before creating a socket"), "{e}");
         let silent = script(&bin, "silent", "exec sleep 30");
-        let e = start_compositor(&silent, &dir, Duration::from_secs(1)).err().unwrap();
+        let e = start_compositor(&silent, &[], &dir, Duration::from_secs(1)).err().unwrap();
         assert!(e.contains("created no Wayland socket"), "{e}");
         std::fs::remove_dir_all(dir).unwrap();
         std::fs::remove_dir_all(bin).unwrap();

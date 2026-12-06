@@ -1,0 +1,24 @@
+# OpenTTD 15.3 (D242). Format: xtask/src/target_run.rs.
+# Blocked: the zip has no graphics base set. OpenGFX is a separate pinned
+# download, and adding it changes the selected entry's files, which needs a
+# D entry amending D242. No fixture save exists yet either: making one means
+# running the game. The arguments below are D242's `-v win32` plus no sound
+# and no music (`-s null -m null`, the user's call of 2026-12-06), which is
+# also an amendment to record.
+blocked = needs the OpenGFX base set pinned by a D entry amending D242, and a fixture save
+unpack = artifact .
+verify = openttd-15.3-windows-win64/openttd.exe 360f615cb74cafcedf0486398a396577e8f1470e0f8158f66b7e29557fdb711d
+
+[run title]
+exe = openttd-15.3-windows-win64/openttd.exe
+arg = -v
+arg = win32
+arg = -s
+arg = null
+arg = -m
+arg = null
+timeout-seconds = 300
+step = sleep 30000
+step = key Escape
+check = file-line openttd-15.3-windows-win64/openttd.cfg *
+check = exit 0

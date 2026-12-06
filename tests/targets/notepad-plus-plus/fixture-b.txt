@@ -1,0 +1,2 @@
+minwine target fixture B
+The second instance opens this file.
