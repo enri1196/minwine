@@ -40,9 +40,6 @@ those DLLs.
   rejects is measured in [`docs/m9-kernel-evaluation.md`](docs/m9-kernel-evaluation.md).
 - **Clock from the TSC.** `QueryPerformanceCounter` reads the time-stamp
   counter from user mode, without a system call (D109).
-- **Write watches from the kernel.** `GetWriteWatch` uses userfaultfd's
-  asynchronous write-protection and `PAGEMAP_SCAN`, with no signal handling,
-  so writes by the kernel are recorded too (D729, D730).
 - **Own code, Wine as a reference only.** Wine is used to check behaviour and
   as a benchmark baseline (D1). Windows behaviour is the target; where Wine
   differs from Windows, minwine follows Windows, checked by native Windows

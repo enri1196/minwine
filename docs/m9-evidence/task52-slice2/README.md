@@ -5,8 +5,11 @@ is in place, against the host probe of slice 1 (`../task52-host-probe/`,
 the raw `PAGEMAP_SCAN` and userfaultfd calls) and native run r3
 (`../task52-r3-windows/`, the same sizes on the Windows runner). The
 numbers bound the cost; they are not a benchmark (no `cargo xtask bench`
-workload: the harness compares engines, and Wine has no write watches to
-compare).
+workload yet). Correction (2026-12-06): the reason first given here, that
+Wine has no write watches to compare, is wrong. Wine has had write watches
+for a long time (write-protection and SIGSEGV), and since Wine 10.7 (2025)
+it uses userfaultfd for them when the kernel has it (Linux 6.7), so a
+comparison against Wine is possible; it belongs with Task 49's benchmarks.
 
 ## The run
 
