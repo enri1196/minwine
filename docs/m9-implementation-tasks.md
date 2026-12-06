@@ -3319,7 +3319,7 @@ Benchmark baseline and result, if applicable: row 22 (`docs/m9-evidence/task44-r
 Remaining limitations / external blockers / follow-up owners: deferred rows with owners (D727): 24 `IORING_TIMEOUT_IMMEDIATE_ARG` (reactor timeouts), 26 `PIDFD_INFO_EXIT` (D534's owner), 27 `F_CREATED_QUERY` and the `fchmodat2` check (VFS; race test first), 28 `RWF_DONTCACHE` (needs a workload), 29 `PAGEMAP_SCAN` (`MEM_WRITE_WATCH`'s implementer; the user will discuss it next). `vm.memfd_noexec` 1/2 was reasoned from the v7.3 source and an `MFD_NOEXEC_SEAL` probe, not run (needs root). A ring without `FUTEX_WAIT` is refused by the generic `REQUIRED` check, exercised only by the platform fake-host test on this host. Side findings: `named-object-open-local` measures region objects, not local ones (row 22); a prefix on a `noexec` mount would refuse executable views of named and file sections (row 20, inferred). `Requirement::Optional` in the doctor schema now has no check.
 Finished UTC and final revision or working-tree diff hash: 2026-12-06T18:36Z, 6d7a0530 plus this record.
 
-### Task 45 [TODO] — Implement reproducible GUI target execution and end-state verification
+### Task 45 [PROGRESS] — Implement reproducible GUI target execution and end-state verification
 
 **Dependencies:** 05, 24, 30, 34 (43 dropped, D726). **Primary files:** proposed `xtask/src/targets.rs`;
 `tests/targets/manifest.txt` and per-target scripts/fixtures;
@@ -3356,6 +3356,19 @@ reproducibility metadata and license/companion hashes.
 - [ ] At least two user-selected real non-3D programs have reproducible end-state scripts.
 - [ ] The runner proves native Wayland execution and rejects false-positive end states.
 - [ ] Proton reference and minwine results use the same application workload.
+
+Execution record
+Owner / agent / session: main session (enri1196) with implementation subagents.
+Claimed UTC: 2026-12-06T22:00Z
+Starting branch, HEAD and worktree changes: master, 062b33a8, clean.
+Dependency evidence checked: Tasks 05, 24, 30 and 34 are `[DONE]`; D726 removed Task 43.
+Decision entries and scope-ledger rows: D242 (target set), D542 (second-instance steps); pending.
+Changed files / exported APIs: pending.
+Commands, exit codes and log paths: pending.
+Windows / compositor / hardware evidence and exact versions: pending. Session: an owned nested cosmic-comp (the user's call, 2026-12-06); no target plays audio (null/dummy audio drivers only).
+Benchmark baseline and result, if applicable: none.
+Remaining limitations / external blockers / follow-up owners: pending.
+Finished UTC and final revision or working-tree diff hash: not finished.
 
 ### Task 46 [TODO] — Close actual M9 corpus and selected-program blockers
 
