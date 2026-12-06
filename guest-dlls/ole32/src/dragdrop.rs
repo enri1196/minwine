@@ -112,9 +112,21 @@ fn target_at(pt: u64) -> (u64, u64) {
     (0, 0)
 }
 
+/// CF_HDROP, the format of DoDragDrop's one QueryGetData at the start:
+/// controls run r4 (run 47625263939, `dd-qgd.1 cf=0x000f name=none`,
+/// `dd-qgd-count 1`), D725.
+const CF_HDROP: u16 = 15;
+
 /// The start: the data object's formats are asked for, as r3 shows
 /// (`dd-dodragdrop-trace-*`: do.enumformatetc, do.querygetdata): its
-/// enumerator, then the drag image format Windows' shell looks for.
+/// enumerator, then one QueryGetData for CF_HDROP with no target device,
+/// DVASPECT_CONTENT, every page (-1) and TYMED_HGLOBAL, as controls run r4
+/// shows it (D725). Not observed, so left as they were (minwine's
+/// choices): where EnumFormatEtc falls against that QueryGetData (r4's call
+/// record filled with QueryInterface calls first), and what Windows asks
+/// next when the QueryGetData succeeds or the enumerator works: r4's data
+/// object answers DV_E_FORMATETC and E_NOTIMPL. Windows' QueryInterface
+/// calls on the data object before them (r4 `dd-calls`) are not made.
 fn ask_formats(data: u64) {
     let mut e = 0u64;
     let r = ptr::call3(
@@ -126,11 +138,8 @@ fn ask_formats(data: u64) {
     if r & 0x8000_0000 == 0 && e != 0 {
         release(e);
     }
-    let name: [u16; 14] = [68, 114, 97, 103, 73, 109, 97, 103, 101, 66, 105, 116, 115, 0];
-    let cf = k::RegisterClipboardFormatW(name.as_ptr() as u64);
-    // No target device, DVASPECT_CONTENT, every page, TYMED_HGLOBAL; the
-    // holes zero.
-    let mut fe = FormatEtc { cf_format: cf as u16, aspect: 1, lindex: -1, tymed: 1, ..FormatEtc::default() };
+    // The holes zero.
+    let mut fe = FormatEtc { cf_format: CF_HDROP, aspect: 1, lindex: -1, tymed: 1, ..FormatEtc::default() };
     ptr::call2(field!(vtbl::<IDataObjectVtbl>(data), IDataObjectVtbl.query_get_data).read(), data, addr_of(&mut fe));
 }
 

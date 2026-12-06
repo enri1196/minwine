@@ -1923,8 +1923,11 @@ static IDropSource ct_ds = {&ct_ds_vt};
 /// data object's calls before the first QueryContinueDrag, in order, as
 /// comma-separated items: "E<direction>" EnumFormatEtc, "Q" QueryGetData,
 /// "G" GetData, "I<first DWORD of the IID, 8 hex digits>" QueryInterface.
-static char ct_dd_seq[200];
+/// Controls run r4 (run 47625263939) filled 200 characters with
+/// QueryInterface calls alone, so the record holds 2000.
+static char ct_dd_seq[2000];
 static unsigned ct_dd_seq_n;
+static int ct_dd_seq_full;
 static void ct_dd_note(char tag, int digits, unsigned long v) {
     char t[12];
     unsigned k = 0;
@@ -1935,8 +1938,10 @@ static void ct_dd_note(char tag, int digits, unsigned long v) {
         t[k++] = "0123456789abcdef"[(v >> (4 * i)) & 15];
     if (digits == 0 && tag == 'E')
         k += put_dec(t + k, (long long)v);
-    if (ct_dd_seq_n + k + 1 >= sizeof ct_dd_seq)
+    if (ct_dd_seq_n + k + 1 >= sizeof ct_dd_seq) {
+        ct_dd_seq_full = 1;
         return;
+    }
     if (ct_dd_seq_n)
         ct_dd_seq[ct_dd_seq_n++] = ',';
     for (unsigned i = 0; i < k; i++)
@@ -2005,7 +2010,7 @@ static DWORD WINAPI ct_dd_guard(void *tid) {
 /// "dd-qgd.<n>" line per QueryGetData (from 1, at most CT_DD_QGD_MAX; the
 /// format's registered name in ASCII, "?" for a space or any other
 /// character, or "none"), the call order before the first QueryContinueDrag ("dd-calls", "-" for
-/// none) and the QueryGetData count.
+/// none, a last ",..." when the record filled) and the QueryGetData count.
 static void ct_dd_observe(void) {
     typedef int(WINAPI * name_t)(UINT, LPWSTR, int);
     HMODULE u = GetModuleHandleW(L"user32.dll");
@@ -2043,6 +2048,7 @@ static void ct_dd_observe(void) {
     }
     out("observe controls dd-calls ");
     out(ct_dd_seq_n ? ct_dd_seq : "-");
+    out(ct_dd_seq_full ? ",..." : "");
     out("\nobserve controls dd-qgd-count ");
     dec(ct_dd_qgd);
     out("\n");
@@ -2096,9 +2102,10 @@ static void ct_dragdrop(void) {
     // The start's first QueryGetData's FORMATETC, as controls run r3
     // (run 47557822114) shows it on Windows: no target device,
     // DVASPECT_CONTENT, every page (-1) and TYMED_HGLOBAL. Its format is
-    // not checked: Windows asks for one below 0xC000 there, minwine for a
-    // registered one (D399's choice; r3 does not print which).
+    // CF_HDROP, as controls run r4 (run 47625263939, `dd-qgd.1 cf=0x000f`)
+    // shows it, the drag's only QueryGetData there (D725).
     ct_is("dd-querygetdata", ct_dd_qgd >= 1, 1);
+    ct_is("dd-querygetdata-format", ct_dd_fe.cfFormat, CF_HDROP);
     ct_is("dd-querygetdata-no-device", ct_dd_fe.ptd == 0, 1);
     ct_is("dd-querygetdata-aspect", ct_dd_fe.dwAspect, DVASPECT_CONTENT);
     ct_is("dd-querygetdata-lindex", ct_dd_fe.lindex, -1);

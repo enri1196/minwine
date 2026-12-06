@@ -14,12 +14,14 @@
 # list's click, cancel and drag; a window scroll bar's press, non-client
 # double click and thumb; DoDragDrop's keys, idle turns and drop with no
 # target, and its first QueryGetData's FORMATETC (device, aspect, lindex
-# and medium; controls run r3, run 47557822114, shows Windows asking for an
-# unregistered format below 0xC000 where minwine asks for a registered one,
-# so the format is not checked). No goldens. It uses no SendInput, so a
-# native run checks the replay itself against Windows: controls run r2
-# (run 45820249861) passes, with the cursor placed for the list's held drag
-# (D451); r3 passes every line but the dropped format check.
+# and medium from controls run r3, run 47557822114; the format, CF_HDROP,
+# from controls run r4, run 47625263939, D725). Its `observe controls dd-*`
+# lines record every QueryGetData and the data object's calls before the
+# first QueryContinueDrag, with no verdict. No goldens. It uses no
+# SendInput, so a native run checks the replay itself against Windows:
+# controls run r2 (run 45820249861) passes, with the cursor placed for the
+# list's held drag (D451); r3 passes every line but a format check dropped
+# after it; r4 passes every line and shows the format.
 exe = m9_mouse_controls.exe
 since = M9
 oracle = no
