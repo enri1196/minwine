@@ -47,6 +47,19 @@
 //   committed window;
 // - threads: one writer writing each page of 16 MiB once while the main
 //   thread scans with reset: pages never reported or reported twice.
+// Added for run r2, after r1 (run 47693931395) showed that a read that
+// first touches a committed page reports it, and that r1's kernel writes all
+// landed on pages never touched before:
+// - touch: reads after a reset, first reads after a reset, after decommit
+//   and MEM_RESET, on read-only and execute-read commits, VirtualLock,
+//   WriteFile from a watched buffer;
+// - kio2: r1's kernel writes again on pages written and reset first, plus
+//   a pending read reset while it pends, a cancelled pending read, a read
+//   refused for access, short reads into a 16 KiB buffer (cached and
+//   FILE_FLAG_NO_BUFFERING);
+// - region: MemoryRegionInformation at other lengths, QueryVirtualMemoryInformation;
+// - misc: MEM_PHYSICAL with and without the flag, NtResetWriteWatch's
+//   argument errors.
 //
 // The program prints "m9 write watch probe: done" and exits 0.
 
@@ -1313,6 +1326,421 @@ static void f_threads(void) {
     release(tr_);
 }
 
+// ------------------------------------------------------------ touch (r2)
+
+static void f_touch(void) {
+    const SIZE_T n = 32;
+    char *r = (char *)VirtualAlloc(0, n * PG, MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH, PAGE_READWRITE);
+    if (!r)
+        return;
+    gw2("touch-untouched", r, n * PG, 32, r);
+    for (int i = 0; i < 4; i++)
+        peek(r + i * PG);
+    gwk("touch-read-0-3", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 32, r, 0);
+    for (int i = 0; i < 4; i++)
+        peek(r + i * PG);
+    gw2("touch-reread-0-3-after-reset", r, n * PG, 32, r);
+    peek(r + 4 * PG);
+    gwk("touch-first-read-4-after-reset", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 32, r, 0);
+    // Decommit pages 0 and 1 (read before), recommit, read page 0 only.
+    VirtualFree(r, 2 * PG, MEM_DECOMMIT);
+    VirtualAlloc(r, 2 * PG, MEM_COMMIT, PAGE_READWRITE);
+    gw2("touch-decommit-recommit-0-1", r, n * PG, 32, r);
+    peek(r);
+    gwk("touch-decommit-recommit-read-0", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 32, r, 0);
+    // MEM_RESET of a written, reset page, then a read.
+    touch(r + 2 * PG);
+    ResetWriteWatch_(r, n * PG);
+    VirtualAlloc(r + 2 * PG, PG, MEM_RESET, PAGE_READWRITE);
+    gw2("touch-mem-reset-2", r, n * PG, 32, r);
+    peek(r + 2 * PG);
+    gwk("touch-mem-reset-2-read", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 32, r, 0);
+    // A write to a page MEM_RESET discarded, then MEM_RESET_UNDO.
+    touch(r + 3 * PG);
+    ResetWriteWatch_(r, n * PG);
+    VirtualAlloc(r + 3 * PG, PG, MEM_RESET, PAGE_READWRITE);
+    VirtualAlloc(r + 3 * PG, PG, MEM_RESET_UNDO, PAGE_READWRITE);
+    gwk("touch-mem-reset-undo-3", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 32, r, 0);
+    // VirtualLock and VirtualUnlock of written, reset pages.
+    for (int i = 8; i < 12; i++)
+        touch(r + i * PG);
+    ResetWriteWatch_(r, n * PG);
+    SetLastError(12345);
+    BOOL lk = VirtualLock(r + 8 * PG, 2 * PG);
+    obs2("touch-virtuallock-8-9", "", lk, lk ? 0 : GetLastError());
+    gw2("touch-after-virtuallock-8-9", r, n * PG, 32, r);
+    VirtualUnlock(r + 8 * PG, 2 * PG);
+    gwk("touch-after-virtualunlock-8-9", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 32, r, 0);
+    // VirtualLock of never-touched pages 12 and 13.
+    lk = VirtualLock(r + 12 * PG, 2 * PG);
+    obs("touch-virtuallock-untouched-12-13", "", lk);
+    VirtualUnlock(r + 12 * PG, 2 * PG);
+    gwk("touch-after-virtuallock-untouched-12-13", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 32, r, 0);
+    // WriteFile from written, reset pages 16 and 17 (the kernel reads them).
+    for (int i = 16; i < 18; i++)
+        touch(r + i * PG);
+    ResetWriteWatch_(r, n * PG);
+    HANDLE f = CreateFileW(L"ww-probe-w.bin", GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE, 0);
+    DWORD got = 0;
+    obs2("touch-writefile-16-17", "", WriteFile(f, r + 16 * PG, 2 * PG, &got, 0), got);
+    gwk("touch-writefile-16-17", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 32, r, 0);
+    CloseHandle(f);
+    f = CreateFileW(L"ww-probe-w2.bin", GENERIC_WRITE, 0, 0, CREATE_ALWAYS,
+                    FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_NO_BUFFERING, 0);
+    got = 0;
+    obs2("touch-writefile-nobuf-16-17", "", WriteFile(f, r + 16 * PG, 2 * PG, &got, 0), got);
+    gwk("touch-writefile-nobuf-16-17", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 32, r, 0);
+    CloseHandle(f);
+    release(r);
+
+    // Read-only and execute-read commits: first reads, then a change to
+    // read-write.
+    r = (char *)VirtualAlloc(0, 8 * PG, MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH, PAGE_READONLY);
+    if (r) {
+        peek(r);
+        peek(r + PG);
+        gw2("touch-ro-read-0-1", r, 8 * PG, 8, r);
+        DWORD old;
+        VirtualProtect(r, 8 * PG, PAGE_READWRITE, &old);
+        gw2("touch-ro-read-0-1-then-rw", r, 8 * PG, 8, r);
+        peek(r + 2 * PG);
+        gw2("touch-ro-then-rw-read-2", r, 8 * PG, 8, r);
+        release(r);
+    }
+    r = (char *)VirtualAlloc(0, 8 * PG, MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH, PAGE_EXECUTE_READ);
+    if (r) {
+        peek(r);
+        gw2("touch-xr-read-0", r, 8 * PG, 8, r);
+        release(r);
+    }
+    // A reserve-only watched region committed read-write later: first read.
+    r = (char *)VirtualAlloc(0, 8 * PG, MEM_RESERVE | MEM_WRITE_WATCH, PAGE_NOACCESS);
+    if (r) {
+        VirtualAlloc(r, 8 * PG, MEM_COMMIT, PAGE_READWRITE);
+        peek(r + 5 * PG);
+        gw2("touch-reserved-commit-read-5", r, 8 * PG, 8, r);
+        release(r);
+    }
+}
+
+// ------------------------------------------------------------ kio2 (r2)
+
+/// The pages of `r` written and reset, so a kernel write is not a first touch.
+static void prefault(char *r, SIZE_T n) {
+    for (SIZE_T i = 0; i < n; i++)
+        touch(r + i * PG);
+    ResetWriteWatch_(r, n * PG);
+}
+
+static void ov_read(const char *name, HANDLE f, char *dst, DWORD len, DWORD off, OVERLAPPED *o, HANDLE ev) {
+    zero(o, sizeof *o);
+    o->hEvent = ev;
+    ResetEvent(ev);
+    o->Offset = off;
+    BOOL ok = ReadFile(f, dst, len, 0, o);
+    DWORD e = GetLastError();
+    DWORD got = 0;
+    BOOL done = GetOverlappedResult(f, o, &got, TRUE);
+    DWORD e2 = GetLastError();
+    head(name, "");
+    dec(ok);
+    out(" ");
+    dec(ok ? 0 : e);
+    out(" ");
+    dec(done);
+    out(" ");
+    dec(done ? 0 : e2);
+    out(" ");
+    dec(got);
+    out("\n");
+}
+
+static void f_kio2(void) {
+    const SIZE_T n = 48;
+    char *r = (char *)VirtualAlloc(0, n * PG, MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH, PAGE_READWRITE);
+    unsigned char *pb = (unsigned char *)VirtualAlloc(0, 64 * PG, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    if (!r || !pb)
+        return;
+    for (unsigned i = 0; i < 16 * PG; i++)
+        pb[i] = (unsigned char)(i * 13 + 1);
+    HANDLE w = CreateFileW(L"ww-probe2.bin", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, 0,
+                           CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+    DWORD got = 0;
+    obs("kio2-file", "", w != INVALID_HANDLE_VALUE && WriteFile(w, pb, 16 * PG, &got, 0) && FlushFileBuffers(w));
+    CloseHandle(w);
+    HANDLE ev = CreateEventW(0, TRUE, FALSE, 0);
+    OVERLAPPED *o = (OVERLAPPED *)(pb + 40 * PG);
+    prefault(r, n);
+    gw2("kio2-start", r, n * PG, 48, r);
+
+    HANDLE f = CreateFileW(L"ww-probe2.bin", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING, 0, 0);
+    got = 0;
+    obs2("kio2-sync-read-1", "", ReadFile(f, r + 1 * PG, PG, &got, 0), got);
+    data_check("kio2-sync", (unsigned char *)r + 1 * PG, PG, 0);
+    gwk("kio2-sync-read-1", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 48, r, 0);
+    SetFilePointer(f, 0, 0, FILE_BEGIN);
+    got = 0;
+    obs2("kio2-sync-read-straddle-3-4", "", ReadFile(f, r + 4 * PG - 50, 100, &got, 0), got);
+    gwk("kio2-sync-read-straddle-3-4", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 48, r, 0);
+    got = 0;
+    obs2("kio2-sync-read-0-len-5", "", ReadFile(f, r + 5 * PG, 0, &got, 0), got);
+    gwk("kio2-sync-read-0-len-5", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 48, r, 0);
+    SetFilePointer(f, 0, 0, FILE_END);
+    got = 0;
+    obs2("kio2-sync-read-eof-6", "", ReadFile(f, r + 6 * PG, PG, &got, 0), got);
+    gwk("kio2-sync-read-eof-6", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 48, r, 0);
+    // 4 KiB left in the file, a 16 KiB buffer over pages 20 to 23.
+    SetFilePointer(f, 15 * PG, 0, FILE_BEGIN);
+    got = 0;
+    obs2("kio2-sync-read-short-20-23", "", ReadFile(f, r + 20 * PG, 4 * PG, &got, 0), got);
+    gwk("kio2-sync-read-short-20-23", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 48, r, 0);
+    CloseHandle(f);
+
+    f = CreateFileW(L"ww-probe2.bin", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING,
+                    FILE_FLAG_OVERLAPPED, 0);
+    ov_read("kio2-ov-read-8", f, r + 8 * PG, PG, PG, o, ev);
+    data_check("kio2-ov", (unsigned char *)r + 8 * PG, PG, PG);
+    gwk("kio2-ov-read-8", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 48, r, 0);
+    ov_read("kio2-ov-read-eof-9", f, r + 9 * PG, PG, 16 * PG, o, ev);
+    gwk("kio2-ov-read-eof-9", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 48, r, 0);
+    CloseHandle(f);
+
+    f = CreateFileW(L"ww-probe2.bin", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING,
+                    FILE_FLAG_NO_BUFFERING | FILE_FLAG_OVERLAPPED, 0);
+    ov_read("kio2-nobuf-ov-read-10", f, r + 10 * PG, PG, 2 * PG, o, ev);
+    data_check("kio2-nobuf-ov", (unsigned char *)r + 10 * PG, PG, 2 * PG);
+    gwk("kio2-nobuf-ov-read-10", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 48, r, 0);
+    ov_read("kio2-nobuf-ov-read-short-24-27", f, r + 24 * PG, 4 * PG, 15 * PG, o, ev);
+    gwk("kio2-nobuf-ov-read-short-24-27", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 48, r, 0);
+    ov_read("kio2-nobuf-ov-read-eof-28", f, r + 28 * PG, PG, 16 * PG, o, ev);
+    gwk("kio2-nobuf-ov-read-eof-28", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 48, r, 0);
+    CloseHandle(f);
+    f = CreateFileW(L"ww-probe2.bin", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING,
+                    FILE_FLAG_NO_BUFFERING, 0);
+    SetFilePointer(f, 3 * PG, 0, FILE_BEGIN);
+    got = 0;
+    obs2("kio2-nobuf-sync-read-11-12", "", ReadFile(f, r + 11 * PG, 2 * PG, &got, 0), got);
+    gwk("kio2-nobuf-sync-read-11-12", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 48, r, 0);
+    CloseHandle(f);
+    // A handle without read access: refused before any transfer.
+    f = CreateFileW(L"ww-probe2.bin", FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING, 0,
+                    0);
+    got = 0;
+    BOOL ok = ReadFile(f, r + 29 * PG, PG, &got, 0);
+    obs2("kio2-read-no-access-29", "", ok, ok ? 0 : GetLastError());
+    gwk("kio2-read-no-access-29", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 48, r, 0);
+    CloseHandle(f);
+
+    HANDLE pr, pw;
+    if (CreatePipe(&pr, &pw, 0, 0)) {
+        got = 0;
+        WriteFile(pw, pb, 3000, &got, 0);
+        got = 0;
+        obs2("kio2-pipe-read-13", "", ReadFile(pr, r + 13 * PG, PG, &got, 0), got);
+        gwk("kio2-pipe-read-13", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 48, r, 0);
+        CloseHandle(pr);
+        CloseHandle(pw);
+    }
+
+    // Named pipe: a pending read, scanned with reset while it pends, then
+    // completed; a second pending read cancelled.
+    WCHAR name[64];
+    const WCHAR *pre = L"\\\\.\\pipe\\m9-ww-probe2-";
+    int k = 0;
+    while (pre[k]) {
+        name[k] = pre[k];
+        k++;
+    }
+    DWORD pid = GetCurrentProcessId();
+    char t[16];
+    int m = 0;
+    do {
+        t[m++] = (char)('0' + pid % 10);
+        pid /= 10;
+    } while (pid);
+    while (m)
+        name[k++] = (WCHAR)t[--m];
+    name[k] = 0;
+    HANDLE srv = CreateNamedPipeW(name, PIPE_ACCESS_INBOUND | FILE_FLAG_OVERLAPPED, PIPE_TYPE_BYTE, 1, PG, PG, 0, 0);
+    HANDLE cli = CreateFileW(name, GENERIC_WRITE, 0, 0, OPEN_EXISTING, 0, 0);
+    if (srv != INVALID_HANDLE_VALUE && cli != INVALID_HANDLE_VALUE) {
+        zero(o, sizeof *o);
+        o->hEvent = ev;
+        ResetEvent(ev);
+        ok = ReadFile(srv, r + 14 * PG, PG, 0, o);
+        obs2("kio2-npipe-pending-14", "", ok, ok ? 0 : GetLastError());
+        gwk("kio2-npipe-while-pending-14", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 48, r, 0);
+        gwk("kio2-npipe-while-pending-14-again", "", 0, r, n * PG, 48, r, 0);
+        got = 0;
+        WriteFile(cli, pb, 500, &got, 0);
+        got = 0;
+        obs2("kio2-npipe-done-14", "", GetOverlappedResult(srv, o, &got, TRUE), got);
+        gwk("kio2-npipe-completed-14", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 48, r, 0);
+        zero(o, sizeof *o);
+        o->hEvent = ev;
+        ResetEvent(ev);
+        ok = ReadFile(srv, r + 15 * PG, PG, 0, o);
+        obs2("kio2-npipe-pending-15", "", ok, ok ? 0 : GetLastError());
+        gwk("kio2-npipe-while-pending-15", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 48, r, 0);
+        obs2("kio2-npipe-cancel-15", "", CancelIoEx(srv, o), GetLastError());
+        got = 0;
+        BOOL done = GetOverlappedResult(srv, o, &got, TRUE);
+        obs2("kio2-npipe-cancelled-15", "", done, done ? 0 : GetLastError());
+        gwk("kio2-npipe-cancelled-15", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 48, r, 0);
+    }
+    if (cli != INVALID_HANDLE_VALUE)
+        CloseHandle(cli);
+    if (srv != INVALID_HANDLE_VALUE)
+        CloseHandle(srv);
+
+    SIZE_T rl = 0;
+    obs_hex("kio2-nqvm-18", "", (ULONG)NtQueryVirtualMemory_(SELF, r, 0, r + 18 * PG, sizeof(MEMORY_BASIC_INFORMATION), &rl));
+    gwk("kio2-nqvm-18", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 48, r, 0);
+    ULONG ql = 0;
+    obs_hex("kio2-nqsi-19", "", (ULONG)NtQuerySystemInformation_(0, r + 19 * PG, 64, &ql));
+    gwk("kio2-nqsi-19", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 48, r, 0);
+    // A query that fails for its length (the output is not written).
+    obs_hex("kio2-nqsi-short-30", "", (ULONG)NtQuerySystemInformation_(0, r + 30 * PG, 4, &ql));
+    gwk("kio2-nqsi-short-30", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 48, r, 0);
+    SIZE_T moved = 0;
+    obs2("kio2-wpm-31", "", WriteProcessMemory(GetCurrentProcess(), r + 31 * PG, pb, 64, &moved), (long long)moved);
+    gwk("kio2-wpm-31", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 48, r, 0);
+    moved = 0;
+    obs2("kio2-rpm-32", "", ReadProcessMemory(GetCurrentProcess(), pb, r + 32 * PG, 64, &moved), (long long)moved);
+    gwk("kio2-rpm-32", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 48, r, 0);
+    moved = 0;
+    obs2("kio2-rpm-from-33", "", ReadProcessMemory(GetCurrentProcess(), r + 33 * PG, pb, 64, &moved), (long long)moved);
+    gwk("kio2-rpm-from-33", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 48, r, 0);
+    CloseHandle(ev);
+    DeleteFileW(L"ww-probe2.bin");
+    release(r);
+    release(pb);
+}
+
+// ------------------------------------------------------------ region (r2)
+
+typedef BOOL(WINAPI *qvmi_fn)(HANDLE, const void *, int, void *, SIZE_T, SIZE_T *);
+
+static void region_try(const char *name, char *p, ULONG cls, SIZE_T len) {
+    static unsigned char buf[256];
+    for (unsigned i = 0; i < sizeof buf; i++)
+        buf[i] = 0xCC;
+    SIZE_T rl = 777;
+    NTSTATUS_ s = NtQueryVirtualMemory_(SELF, p, cls, buf, len, &rl);
+    head("region2", name);
+    out("class=");
+    dec(cls);
+    out(" len=");
+    dec((long long)len);
+    out(" st=");
+    hex((ULONG)s);
+    out(" ret=");
+    dec((long long)rl);
+    if (s == 0) {
+        out(" region-type=");
+        hex(*(ULONG *)(buf + 12));
+        out(" bytes=");
+        put_hexbytes(buf + 8, 8);
+    }
+    out("\n");
+}
+
+static void f_region(void) {
+    char *w = (char *)VirtualAlloc(0, 16 * PG, MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH, PAGE_READWRITE);
+    char *p = (char *)VirtualAlloc(0, 16 * PG, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    if (!w || !p)
+        return;
+    SIZE_T lens[] = {0x20, 0x28, 0x30, 0x38, 0x40};
+    for (unsigned i = 0; i < 5; i++) {
+        region_try("ww", w, 2, lens[i]);
+        region_try("plain", p, 2, lens[i]);
+    }
+    region_try("ww-class7", w, 7, 0x40);
+    region_try("ww-mid", w + 3 * PG, 2, 0x30);
+    region_try("image", (char *)GetModuleHandleW(0), 2, 0x30);
+    HMODULE kb = GetModuleHandleW(L"kernelbase.dll");
+    qvmi_fn q = kb ? (qvmi_fn)(void *)GetProcAddress(kb, "QueryVirtualMemoryInformation") : 0;
+    obs("qvmi-present", "", q != 0);
+    if (q) {
+        static unsigned char buf[256];
+        char *which[2] = {w, p};
+        const char *names[2] = {"ww", "plain"};
+        for (int j = 0; j < 2; j++) {
+            for (unsigned i = 0; i < sizeof buf; i++)
+                buf[i] = 0xCC;
+            SIZE_T rl = 777;
+            SetLastError(12345);
+            BOOL ok = q(SELF, which[j], 0 /* MemoryRegionInfo */, buf, 0x30, &rl);
+            DWORD e = GetLastError();
+            head("qvmi", names[j]);
+            dec(ok);
+            out(" err=");
+            dec(ok ? 0 : e);
+            out(" ret=");
+            dec((long long)rl);
+            if (ok) {
+                out(" region-type=");
+                hex(*(ULONG *)(buf + 12));
+            }
+            out("\n");
+        }
+    }
+    release(w);
+    release(p);
+}
+
+// ------------------------------------------------------------ misc (r2)
+
+static void f_misc(void) {
+    char *a = va("va", "physical-reserve", 0, KB64, MEM_RESERVE | MEM_PHYSICAL, PAGE_READWRITE);
+    if (a) {
+        query_line("vq", "physical-reserve", a, a);
+        va("va", "physical-reserve-commit", a, PG, MEM_COMMIT, PAGE_READWRITE);
+        gwk("physical-reserve", "", 0, a, KB64, 16, a, 0);
+        release(a);
+    }
+    a = va("va", "physical-ww", 0, KB64, MEM_RESERVE | MEM_PHYSICAL | MEM_WRITE_WATCH, PAGE_READWRITE);
+    if (a) {
+        query_line("vq", "physical-ww", a, a);
+        char *c = va("va", "physical-ww-commit", a, PG, MEM_COMMIT, PAGE_READWRITE);
+        if (c)
+            touch(c);
+        gwk("physical-ww", "", 0, a, KB64, 16, a, 0);
+        release(a);
+    }
+    char *r = (char *)VirtualAlloc(0, 16 * PG, MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH, PAGE_READWRITE);
+    if (!r)
+        return;
+    touch(r + 2 * PG);
+    rwn("size0", "", SELF, r, 0);
+    rwn("unaligned", "", SELF, r + 2 * PG + 5, 1);
+    gw2("after-nrw-unaligned", r, 16 * PG, 16, r);
+    touch(r + 2 * PG);
+    rwn("process-thread-pseudo", "", (HANDLE)(LONG_PTR)-2, r, 16 * PG);
+    rwn("huge-size", "", SELF, r, (SIZE_T)1 << 46);
+    rwn("null-base", "", SELF, 0, PG);
+    rwk("null-base", "", 0, PG);
+    gwn("count0-reset", "", SELF, WRITE_WATCH_FLAG_RESET, r, 16 * PG, 0, r, 0);
+    gw2("after-ngw-count0-reset", r, 16 * PG, 16, r);
+    // The address array overlapping the watched region itself.
+    void **inside = (void **)(r + 5 * PG);
+    ResetWriteWatch_(r, 16 * PG);
+    touch(r + 7 * PG);
+    ULONG_PTR count = 4;
+    DWORD gran = 0;
+    UINT u = GetWriteWatch_(WRITE_WATCH_FLAG_RESET, r, 16 * PG, inside, &count, &gran);
+    head("gw-array-in-region", "");
+    out("r=");
+    dec((int)u);
+    out(" count=");
+    dec((long long)count);
+    out(" first-page=");
+    dec(count ? ((char *)inside[0] - r) / PG : -1);
+    out("\n");
+    gw2("after-array-in-region", r, 16 * PG, 16, r);
+    release(r);
+}
+
 // ------------------------------------------------------------ entry
 
 void entry(void) {
@@ -1341,6 +1769,10 @@ void entry(void) {
     fam("query", f_query);
     fam("big", f_big);
     fam("threads", f_threads);
+    fam("touch", f_touch);
+    fam("kio2", f_kio2);
+    fam("region", f_region);
+    fam("misc", f_misc);
     out("m9 write watch probe: done\n");
     ExitProcess(0);
 }
