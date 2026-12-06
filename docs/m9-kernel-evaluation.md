@@ -1,13 +1,12 @@
 # M9 Task 44: evaluation of newer Linux facilities
 
-**Draft, 2026-12-05.** This table is the deliverable that plan Task 44 asks
-for (`docs/m9-implementation-tasks.md`, Task 44, item 1). It was drafted
-from the decisions and evidence already in the tree. It records no decision
-of its own. Rows 11 to 13 were settled by the user on 2026-12-05, ahead of
-the task, in D722.
+**Draft, 2026-12-05; revised 2026-12-06 (Task 44, slice 1).** This table is
+the deliverable that plan Task 44 asks for (`docs/m9-implementation-tasks.md`,
+Task 44, item 1). It records no decision of its own. Rows 11 to 13 were
+settled by the user on 2026-12-05, ahead of the task, in D722.
 
-- Task 44 is still `[TODO]`. D726 (2026-12-06) removed its dependency on
-  Task 43, so it can be claimed.
+- Task 44 was claimed on 2026-12-06 (commit `4db13939`). D726 removed its
+  dependency on Task 43.
 - Every "proposed" disposition needs the user's call and then a D entry. Until
   then each one is "proposed, not recorded".
 - The plan's completion items still need two things: a sourced and measured
@@ -15,24 +14,47 @@ the task, in D722.
 
 **Sources for this draft.**
 - The decisions and the evidence folders cited in each row.
-- The code at `69036f4` (`crates/sys/src/uring.rs`, `crates/runtime/src/io.rs`,
-  `crates/sys/src/{fd,mm,shm}.rs`).
-- The kernel UAPI headers of this machine (`linux-libc-dev`, Linux 6.8.12).
-  Every supported host runs 7.3 or newer (D216), so a facility in those
-  headers exists as UAPI on every supported host. A sysctl, a kernel
-  configuration or a permission can still turn it off. The headers do not
-  give the version that added a facility.
-- Not used: the official kernel documentation. docs.kernel.org did not
-  resolve from the session that wrote this draft. Rows that depend on it say so.
-- Not used: codegraph, which that session did not have.
+- The code at `4db13939`, read with codegraph: `crates/sys/src/{uring,fd,mm,shm,random,kernel}.rs`,
+  `crates/runtime/src/{io,lib,local,vm,process}.rs`,
+  `crates/nt-layer/src/{sections,files,pipes,process,vfs,waits}.rs`,
+  `guest-dlls/ntdll/src/sync.rs`. Calls into external crates (`memfd_create`)
+  and uses of constants (`FILE_CREATED`, `MEM_WRITE_WATCH`) are not linked by
+  codegraph; those were found with a text search.
+- The kernel UAPI headers installed on this machine: `linux-api-headers 1:7.1-1`
+  (`/usr/include/linux/version.h`: 7.1.0). The host runs Linux 7.3.6
+  (CachyOS). Every supported host runs 7.3 or newer (D216).
+- The version that added a facility: the first release tag, from v6.0 to v7.3,
+  whose UAPI header defines it (`include/uapi/linux/{io_uring,fcntl,stat,fs,pidfd,futex,prctl,mman}.h`,
+  `include/uapi/asm-generic/mman-common.h`,
+  `arch/x86/entry/syscalls/syscall_64.tbl`). "Before 6.0" means v5.19 has it
+  already. Where a man page gives another version, the row says so.
+- Official documentation, cited in each row: docs.kernel.org (mseal, mfd_noexec,
+  futex2, pagemap, userfaultfd, Yama, admin-guide sysctl/vm), man7.org
+  (man-pages 6.19, and liburing's io_uring pages), kernelnewbies.org (Linux
+  6.3, 6.6, 6.10, 6.11).
+- Kernel source and commit messages, at tag v7.3 (`mm/memfd.c`, `mm/mmap.c`,
+  the commits named in row 20 and row 26).
+- One host experiment for row 20: a small C program, in a scratch directory
+  outside the tree, that creates memfds with each flag and maps them with
+  execute protection. Its results are quoted in row 20.
+- Not used: git.kernel.org and lore.kernel.org. Both returned HTTP 403 to this
+  session's fetches. The kernel source and commit messages above were read
+  from the GitHub mirror of Linus Torvalds' tree (`torvalds/linux`), by tag
+  and by commit id. The commit links in the rows point to git.kernel.org.
+- Not run: any benchmark, and the `vm.memfd_noexec` values 1 and 2 (setting
+  the sysctl needs root, also inside a user namespace; row 20).
 
 ## Summary
 
 States:
 - **decided**: an existing D entry settles it.
 - **measured**: numbers are filed, no decision yet.
-- **reasoned**: an earlier decision gives a reason, without a measurement.
+- **reasoned**: a decision, the kernel documentation or the code gives a
+  reason, without a measurement.
+- **surveyed**: row 21, whose findings are rows 23 to 30.
 - **open**: nothing is filed yet.
+
+Every "Proposed" below is proposed, not recorded.
 
 | # | Facility | Call site | State | Proposed |
 |---:|---|---|---|---|
@@ -43,31 +65,42 @@ States:
 | 5 | Multishot poll | the reactor's wake poll and background watches | decided (D723) | reject for the wake: an 8-byte ring read of the eventfd instead (done); watches unchanged |
 | 6 | Registered files | reactor reads and writes | measured (item 4) | reject |
 | 7 | Registered buffers | reactor reads and writes | measured (item 4) | reject |
-| 8 | Provided-buffer rings | reads of unknown length | open | reject for M9 (no call site) |
-| 9 | SQPOLL | the reactor's ring | open | reject without a prototype |
-| 10 | IOPOLL | the reactor's ring | open | reject (no call site) |
+| 8 | Provided-buffer rings | reads of unknown length | reasoned | reject for M9 (no call site) |
+| 9 | SQPOLL | the reactor's ring | reasoned | reject without a prototype |
+| 10 | IOPOLL | the reactor's ring | reasoned | reject (no call site) |
 | 11 | The timer scheduler on the reactor | `crates/runtime/src/timers.rs` | decided (D722) | move, no fallback (done) |
 | 12 | `IORING_OP_TIMEOUT` in place of the timerfds | the reactor | decided (D722) | retain (done) |
 | 13 | timerfd | the timer scheduler | decided (D722, replacing D253's choice) | drop (done) |
-| 14 | `pidfd_getfd` against `SCM_RIGHTS` | child bootstrap and handle transfer | reasoned (D273) | reject |
+| 14 | `pidfd_getfd` against `SCM_RIGHTS` | child bootstrap and handle transfer | reasoned (D273, D532) | reject |
 | 15 | fanotify against inotify | directory change notifications | reasoned (D297) | reject |
 | 16 | `copy_file_range`, `FICLONE`, sparse calls | `CopyFileEx`, the sparse FSCTLs | decided (D302, D303) | retain (done) |
-| 17 | `futex_waitv` | an internal notification path | open (a presence probe only) | reject for M9 |
-| 18 | `membarrier`, `rseq` | a publication or per-CPU structure | open | reject for M9 |
-| 19 | `mseal` | an immutable runtime mapping | open; needs the kernel documentation | reject unless a survey finds a case |
-| 20 | `MFD_NOEXEC_SEAL`, `MFD_EXEC` | the runtime's memfds | open; needs the kernel documentation | reject as containment; a host-sysctl question stays open |
-| 21 | Newer stable kernel APIs | — | open (not surveyed) | survey the official documentation |
+| 17 | `futex_waitv` | an internal notification path | reasoned | reject for M9 |
+| 18 | `membarrier`, `rseq` | a publication or per-CPU structure | reasoned | reject for M9 |
+| 19 | `mseal` | an immutable runtime mapping | reasoned (mappings surveyed) | reject |
+| 20 | `MFD_NOEXEC_SEAL`, `MFD_EXEC` | the runtime's memfds | reasoned (host probe) | reject; no host-sysctl problem found; never pass `MFD_EXEC` |
+| 21 | Newer stable kernel APIs | — | surveyed | rows 23 to 30, and the sub-table under row 21 |
 | 22 | The family path's cost (handed over by D272) | cross-process sync objects | open | measure if it matters |
+| 23 | `IORING_OP_FUTEX_WAIT` as a required opcode | the pipe-quota wait (D285) | reasoned | retain as required; drop the fallback |
+| 24 | `IORING_TIMEOUT_IMMEDIATE_ARG` | the reactor's timeouts (D722) | reasoned | defer: check it with `IORING_TIMEOUT_ABS` first |
+| 25 | `IORING_OP_WAITID` | child exit (D278) | reasoned | reject |
+| 26 | `PIDFD_GET_INFO` with `PIDFD_INFO_EXIT` | a member's exit code (D534) | reasoned | defer to the owner of D534 |
+| 27 | `F_CREATED_QUERY` | `NtCreateFile`'s `FILE_CREATED` | reasoned | defer to the VFS: a race test first |
+| 28 | `RWF_DONTCACHE` | `FILE_NO_INTERMEDIATE_BUFFERING` I/O | reasoned | defer: needs a workload |
+| 29 | `PAGEMAP_SCAN` with userfaultfd write-protect | `MEM_WRITE_WATCH` | reasoned | defer to whoever implements write watch |
+| 30 | `getrandom` in the vDSO | `\Device\CNG` random bytes | reasoned | reject for M9 |
 
-So far: 8 rows decided, 3 measured, 2 reasoned, 9 open.
+Now: 8 rows decided, 3 measured, 17 reasoned, 1 surveyed (21), 1 open (22).
 
-- Eight open rows can probably close with a cited reason and no prototype:
-  8, 9, 10, 17, 18, 19, 20 and 22. Rows 19 and
-  20 need the official kernel documentation. Row 22 first needs the user to
-  say whether it matters.
+- The reasoned rows close with a cited reason and no prototype, if the user
+  agrees. Rows 23 to 30 are new, from the survey of row 21.
 - Row 3 needs a measurement on a workload where the reactor is the
-  bottleneck. Rows 4 and 5 were settled by D723 (2026-12-05).
-- Row 21 needs a survey of the documentation.
+  bottleneck (later slice). Row 22 first needs the user to say whether it
+  matters (later slice).
+- Row 20 found no correctness problem with `vm.memfd_noexec`. It found that
+  the draft's suggested fix (`MFD_EXEC` on section backings) would break
+  every unnamed pagefile section and every image section on a host with
+  `vm.memfd_noexec = 2`. It also notes a side
+  issue for named pagefile sections on a `noexec` mount, not tested.
 
 ## Item 2: io_uring
 
@@ -116,6 +149,28 @@ for this on 2026-11-20.
     `iocp-read`'s run-to-run noise at about 5%.
   - Otherwise reject.
   - Then run the cancellation and teardown tests of Tasks 10 and 11.
+- **Note (2026-12-06, from reading the code; nothing was run).** Which
+  workloads of `tests/bench/manifest.txt` reach the reactor:
+  - `iocp-read` mostly does not. Its 4 KiB reads of a 64 KiB file hit the
+    page cache, and since D392 a cached asynchronous read completes on the
+    calling thread (`files.rs`, `try_cached_read`). The second timer run
+    (row 11) saw `minwine-io` take the NT-layer lock 0 times on such reads.
+  - `pipe-stream` does. Its writer runs ahead by the 64 KiB quota. When it
+    must wait, the reactor runs the write step by step and waits with a ring
+    `FUTEX_WAIT` (`io.rs`, `step_write`, D285). A synchronous read that is not
+    answered within 1 ms (`CALLER_WAIT`, `files.rs`) is handed to a reactor
+    `POLL_ADD`. It is the only manifest workload found where the reactor sits
+    on the critical path. Whether it is reactor-bound is not measured; the
+    reactor's `stats().completed` counter would show how many requests it
+    carries.
+  - `pipe-ping-pong` mostly does not: the responder answers within the 1 ms
+    caller wait, so reads complete on the calling thread.
+  - `sleep-1ms`, `event-ping-pong` and `wait-multiple` are engine waits
+    (`NtDelayExecution` is an engine wait for no object, `waits.rs`, `delay`),
+    not reactor work.
+  - Outside the manifest, D722's `bench_timer_1ms_pipe.c`
+    (`docs/m9-evidence/d722-timers-on-the-reactor/`) keeps pipe reads pending
+    on the reactor.
 
 ### 4. One `io_uring_enter` per reactor pass: retained (D723)
 
@@ -178,49 +233,75 @@ The draft before the decision:
 - **End to end.** A minwine overlapped read costs about 2,800 ns, so the best
   case is 0.25%, below the 5% run-to-run noise.
 - **Cost.** A file table with slot reuse as handles close, kept current with
-  `IORING_REGISTER_FILES_UPDATE`.
-- **Proposed.** Reject: no measurable end-to-end gain for new lifetime
-  machinery.
+  `IORING_REGISTER_FILES_UPDATE` (since 5.5; the set may be sparse, with -1
+  slots: https://man7.org/linux/man-pages/man2/io_uring_register.2.html).
+- **Proposed.** Reject, not recorded: no measurable end-to-end gain for new
+  lifetime machinery.
 
 ### 7. Registered buffers: reject
 
 - **Evidence.** The same benchmark: buffered reads are 15 to 16 ns *slower*
   with a registered buffer, and nothing else improves.
-- **Constraint.** They pin memory against `RLIMIT_MEMLOCK`. They save
+- **Constraint.** The kernel locks registered buffers in memory and charges
+  them against `RLIMIT_MEMLOCK`, at most 1 GiB per buffer, and pins a whole
+  huge page even if only part is used (io_uring_register(2), above). They save
   per-operation pinning, which only `O_DIRECT` does. minwine maps no
-  `FILE_FLAG_NO_BUFFERING` to `O_DIRECT`.
-- **Proposed.** Reject. Revisit only together with an `O_DIRECT` mapping,
-  which needs its own decision and measurement.
+  `FILE_FLAG_NO_BUFFERING` to `O_DIRECT`: it checks the sector alignment and
+  uses the page cache (`files.rs`, the `FILE_NO_INTERMEDIATE_BUFFERING` checks).
+- **Proposed.** Reject, not recorded. Revisit only together with an `O_DIRECT`
+  mapping, which needs its own decision and measurement.
 
 ### 8. Provided-buffer rings: reject for M9
 
-- **Availability.** `IORING_REGISTER_PBUF_RING` is in the 6.8 UAPI headers.
+- **Availability.** `IORING_REGISTER_PBUF_RING` since 5.19
+  (https://man7.org/linux/man-pages/man2/io_uring_register.2.html). A buffer
+  is chosen by the kernel for a request that sets `IOSQE_BUFFER_SELECT`, and
+  the CQE names it.
 - **Call site: none in M9.**
   - Provided buffers serve many idle reads of unknown length, as on a socket
     server.
   - minwine's reactor reads know their length: the staging buffer is the
-    guest's request size (`Op::Read`).
-  - Pipe ends wait with a readiness poll, not a ring read (D284).
-- **Proposed.** Reject for M9. Revisit when a workload reads from many
-  idle sockets.
+    guest's request size (`Op::Read`, `crates/sys/src/uring.rs`).
+  - Pipe ends wait with a readiness poll, not a ring read (D284). When the
+    poll fires, the reactor reads with `pipes::read_now`, which counts every
+    byte of a named pipe against the writer's quota (D285). A kernel-side
+    read, including `IORING_OP_READ_MULTISHOT` (6.7, pollable files only,
+    io_uring_enter(2)), would bypass that accounting.
+- **Proposed.** Reject for M9, not recorded. Revisit when a workload reads
+  from many idle sockets.
 
 ### 9. SQPOLL: reject without a prototype
 
-- **Constraint.** A kernel thread polls the SQ for each ring, and minwine has
-  one ring per Windows process. The idle CPU cost grows with the number of
-  processes, and the plan rules out busy polling by default.
+- **Documentation.** "A kernel thread is created to perform submission queue
+  polling." It sleeps after `sq_thread_idle` ms without work; "if I/O is kept
+  busy, the kernel thread will never sleep." No privilege is needed since 5.13
+  (https://man7.org/linux/man-pages/man2/io_uring_setup.2.html).
+- **Constraint.** minwine has one ring per Windows process (D257), so it
+  would add one polling kernel thread per process. Plan item 2 rules out busy
+  polling by default, and D218 says SQPOLL is "never enabled by default".
 - **Reason.** The measured cost is the hop between threads, not the
   submission system call:
   - D360: a queue push, an eventfd write, the reactor's wake and the caller's
     wake;
-  - item 4: the ring operation is about 200 of 2,800 ns.
+  - item 4: the ring operation is about 200 of 2,800 ns;
+  - D723 already merged submit and wait into one `io_uring_enter` per pass.
   SQPOLL removes only the submission call.
-- **Proposed.** Reject. This matches D218 ("never enabled by default").
+- **Proposed.** Reject, not recorded.
 
 ### 10. IOPOLL: reject
 
-IOPOLL completes by polling, for `O_DIRECT` I/O on devices that support it.
-minwine does no `O_DIRECT` I/O (row 7). **Proposed:** reject, no call site.
+- **Documentation.** IOPOLL works only on descriptors opened with `O_DIRECT`,
+  on a file system and block device that support polling, with the device
+  configured for it. "Most non-polled I/O requests are forbidden" on such a
+  ring (io_uring_setup(2), above). `IORING_SETUP_HYBRID_IOPOLL` (6.13) only
+  delays the polling.
+- **Reason.**
+  - minwine does no `O_DIRECT` I/O (row 7).
+  - The reactor's ring also carries `POLL_ADD`, `TIMEOUT` (D722) and
+    `FUTEX_WAIT` (D285), none of them polled I/O. Which of them an IOPOLL ring
+    refuses was not checked; the page's "most non-polled I/O requests" points
+    to a second ring for IOPOLL.
+- **Proposed.** Reject, not recorded: no call site.
 
 ### 11. The timer scheduler on the reactor: moved (D722)
 
@@ -294,7 +375,7 @@ minwine does no `O_DIRECT` I/O (row 7). **Proposed:** reject, no call site.
   - The cause of the first run's read gain stays unexplained. D722 asks for
     a benchmark where the reactor carries I/O (pipe reads).
   - **Implemented and measured** in
-    `docs/m9-evidence/d697-timers-on-the-reactor/`, old code against new,
+    `docs/m9-evidence/d722-timers-on-the-reactor/`, old code against new,
     on the same noisy VM. Every range overlaps, so the host can't resolve a
     difference of a few µs.
     - Pipe reads, all pending on the reactor: lateness p50 80.5 / 73 →
@@ -328,25 +409,44 @@ probed as R5. D722 replaces them with row 12's timeouts.
 
 ### 14. `pidfd_getfd` against `SCM_RIGHTS`: reject
 
-- **Availability.** `__NR_pidfd_getfd` is in the 6.8 UAPI headers.
-- **Call site.** Moving descriptors between members of a process family:
+- **Availability.** Since Linux 5.6
+  (https://man7.org/linux/man-pages/man2/pidfd_getfd.2.html).
+- **Documentation.** "Permission to duplicate another process's file
+  descriptor is governed by a ptrace access mode
+  `PTRACE_MODE_ATTACH_REALCREDS` check"; it fails with `EPERM` otherwise
+  (pidfd_getfd(2)). Yama's `ptrace_scope` 1 limits `PTRACE_ATTACH` to
+  descendants, 2 to `CAP_SYS_PTRACE`, 3 forbids it
+  (https://docs.kernel.org/admin-guide/LSM/Yama.html). That Yama's rule also
+  applies to `pidfd_getfd`'s check is an inference: the Yama page speaks only
+  of `PTRACE_ATTACH`.
+- **Call site.** Moving descriptors between processes:
   - the child bootstrap and handle transfer use `SCM_RIGHTS` (D271);
-  - named sections are not shared across the family (D273).
-- **Reason (D273).** `pidfd_getfd` is subject to ptrace access checks. Under
-  Yama or a container policy it fails where explicit transfer works, and
-  pulling another member's descriptors "would be a proxy in all but name".
-  The plan's item 3 already prefers explicit transfer in that case.
-- **Proposed.** Reject, on D273's reason. If a number is wanted,
+  - since D532 (which amends D273), named pagefile sections are files in the
+    prefix's `run/sections/`, opened by name by any process of the prefix
+    (`sections.rs`, `SectionOp::run`). No descriptor crosses for them.
+- **Reason.**
+  - D273: pulling another member's descriptors "would be a proxy in all but
+    name", and ptrace restrictions can refuse it where explicit transfer
+    works. The plan's item 3 prefers explicit transfer in that case.
+  - D532 puts unrelated launches in one prefix in one object region. They are
+    not each other's descendants, so a host with `ptrace_scope` 1 would
+    refuse the check between them (inference, above).
+- **Proposed.** Reject, not recorded. If a number is wanted,
   `create-process` is the workload that carries the bootstrap transfer.
 
 ### 15. fanotify against inotify: reject
 
-- **Reason (D297).** Unprivileged fanotify (Linux 5.13 and later) allows
-  only inode marks with `FAN_REPORT_FID`, which give no more than inotify for
-  one directory. The mount and filesystem marks that would cover a subtree at
-  once need `CAP_SYS_ADMIN`, and minwine runs with the user's privileges
-  (D89).
-- **Proposed.** Reject; inotify stays (D218, probed as R7).
+- **Documentation.** Since Linux 5.13 a user without `CAP_SYS_ADMIN` gets a
+  group "with limited functionality": it must identify objects by file
+  handles (for example `FAN_REPORT_FID`), may "only mark inodes", gets no
+  permission events and no pid of other processes
+  (https://man7.org/linux/man-pages/man2/fanotify_init.2.html).
+  `FAN_MARK_MOUNT` and `FAN_MARK_FILESYSTEM` require `CAP_SYS_ADMIN`
+  (https://man7.org/linux/man-pages/man2/fanotify_mark.2.html).
+- **Reason (D297).** Inode marks give no more than inotify for one
+  directory. The mount and filesystem marks that would cover a subtree at
+  once need a capability, and minwine runs with the user's privileges (D89).
+- **Proposed.** Reject, not recorded; inotify stays (D218, probed as R7).
 
 ### 16. `copy_file_range`, `FICLONE`, sparse calls: retained (D302, D303)
 
@@ -362,8 +462,14 @@ probed as R5. D722 replaces them with row 12's timeouts.
 
 ### 17. `futex_waitv`: reject for M9
 
-- **Availability.** `__NR_futex_waitv` is in the 6.8 UAPI headers. `minwine
-  doctor` probes it as optional (`futex_waitv`, `crates/sys/src/kernel.rs`).
+- **Availability.** The syscall is in the v5.19 table, so before 6.0; every
+  host of D216 has it. `IORING_OP_FUTEX_WAITV` since 6.7
+  (https://man7.org/linux/man-pages/man2/io_uring_enter.2.html). `minwine
+  doctor` probes the syscall as optional (`futex_waitv_present`,
+  `crates/sys/src/kernel.rs`).
+- **Documentation.** `futex_waitv` sleeps until one of up to 128 futexes is
+  woken and returns its index: it wakes on any, and has no wait-all
+  (https://docs.kernel.org/userspace-api/futex2.html).
 - **Constraint (D69, D243).** It never stands in for NT object acquisition:
   wait-all must acquire atomically, which `futex_waitv` does not do. Only "a
   demonstrated internal notification need" qualifies (D218).
@@ -371,15 +477,19 @@ probed as R5. D722 replaces them with row 12's timeouts.
   - Readiness relays already turn IOCP, queue, timer and process state into
     engine events (D243).
   - The ring has `FUTEX_WAIT` for the one shared-word wait the reactor needs
-    (pipe quota, D285).
-- **Proposed.** Reject for M9. Open question for the user: keep the optional
-  doctor probe, or drop it with this rejection.
+    (pipe quota, D285; row 23).
+- **Proposed.** Reject for M9, not recorded. Open question for the user: keep
+  the optional doctor probe, or drop it with this rejection. On a 7.3 host it
+  can only fail where a seccomp filter or similar blocks the call.
 
 ## Item 4: `membarrier` and `rseq`
 
 ### 18. `membarrier`, `rseq`: reject for M9
 
-- **Availability.** Both are in the 6.8 UAPI headers.
+- **Availability.** Both syscalls are before 6.0 (v5.19 table). Two later
+  additions touch the same ground: `PR_RSEQ_SLICE_EXTENSION` (7.0, "RSEQ time
+  slice extensions" by its header comment; its documentation was not read) and `PR_FUTEX_HASH` (6.16, the
+  size of a process-private futex hash), both in `linux/prctl.h`.
 - **Constraint.** The plan admits them only for a measured publication or
   per-CPU bottleneck, with a written memory model and a proof that migration,
   preemption and abort are handled. It forbids rewriting working locks for a
@@ -392,16 +502,29 @@ probed as R5. D722 replaces them with row 12's timeouts.
   - `MEMBARRIER_CMD_PRIVATE_EXPEDITED_SYNC_CORE` was already rejected for
     instruction-cache flushing (D98): IPIs on every call, and a guarantee
     Windows does not give.
-- **Proposed.** Reject for M9.
+  - The two prctl additions fall under the same rule: no measured lock or
+    futex-hash bottleneck, so no candidate.
+- **Proposed.** Reject for M9, not recorded, with the two prctl additions.
 
 ## Item 5: sealing
 
-### 19. `mseal`: reject unless a survey finds a case
+### 19. `mseal`: reject
 
-- **Availability.** `__NR_mseal` is **not** in the 6.8 UAPI headers. It came
-  in a later kernel, before 7.3. Cite the version from the official
-  documentation (`https://docs.kernel.org/userspace-api/mseal.html`, which
-  was unreachable for this draft).
+- **Availability.** Linux 6.10: the syscall (462) first appears in the v6.10
+  table, and kernelnewbies lists it for 6.10
+  (https://kernelnewbies.org/Linux_6.10, commit
+  https://git.kernel.org/linus/8be7258aad44b5e25977a98db136f677fa6f4370). It is
+  in this machine's 7.1 headers. man-pages 6.19 has no `mseal(2)` page.
+- **Documentation** (https://docs.kernel.org/userspace-api/mseal.html):
+  - a sealed range refuses `munmap`, `mmap`, `mremap`, `mprotect`,
+    `pkey_mprotect` and destructive `madvise` with `EPERM`;
+  - "once mapping is sealed, it can't be unsealed"; it stays until the
+    process exits or calls `execve`;
+  - it does not make memory immutable: `/proc/self/mem`, ptrace and
+    userfaultfd can still write read-only memory;
+  - the named users are glibc's dynamic linker, Chrome, and the kernel's own
+    system mappings (`CONFIG_MSEAL_SYSTEM_MAPPINGS`, which the page says
+    breaks checkpoint/restore, UML, gVisor and rr).
 - **Constraint (plan item 5).**
   - D89 excludes guest containment as a purpose, so sandbox-motivated sealing
     is rejected.
@@ -409,57 +532,321 @@ probed as R5. D722 replaces them with row 12's timeouts.
     executable views.
   - `mseal` cannot be undone and blocks teardown and remapping, so it fits
     only an immutable runtime object that lives as long as the process.
-- **To do.** Survey the runtime's own mappings (`crates/sys/src/mm.rs` and its
-  callers) for such an object. This draft found none: the mappings it looked
-  at are guest views, sections, or shared pages that the runtime updates or
-  unmaps.
-- **Proposed.** Reject, unless the survey finds a case with a reason other
-  than containment.
+- **Survey of the runtime's mappings** (`crates/sys/src/mm.rs` and callers):
+  - the guest range and everything in it (private memory, views, image views,
+    RWX and JIT memory) changes with `NtAllocateVirtualMemory`,
+    `NtProtectVirtualMemory`, `NtFreeVirtualMemory` and view calls;
+  - host stacks (`HostStack`), the family and prefix region (`SharedMap`), the
+    shared pages' host mappings (`SharedPage`, `SharedRegion`) and the
+    io_uring rings are unmapped when their owner drops;
+  - the fast-sync arena's guest view (D421, D720) is read-write, and the type's
+    own comment expects the guest to unmap or protect it (`SharedRegion`);
+  - two read-only guest pages stay for the whole process: `KUSER_SHARED_DATA`
+    (`process::map_fixed_pages`, then `live_kuser_shared_data` maps the
+    shared page over it with `MAP_FIXED`) and the gate page.
+- **Reason.** Only those two pages fit. Sealing them would change nothing the
+  NT calls can do, since those go through minwine's VA manager (inferred;
+  what the VA manager answers for a free of these two pages was not checked). It would only
+  stop a raw Linux `munmap` or `mprotect` issued by guest code, or a runtime
+  bug, from changing them: that is containment or hardening (D89), not
+  compatibility or speed. The documentation names no performance effect. The
+  runtime's in-process tests also map and unmap fixed guest addresses again
+  and again in one process, which sealing would break.
+- **Proposed.** Reject, not recorded.
 
-### 20. `MFD_NOEXEC_SEAL` and `MFD_EXEC`: reject as containment; one open question
+### 20. `MFD_NOEXEC_SEAL` and `MFD_EXEC`: reject; no host-sysctl problem found
 
-- **Availability.** Both flags are in the 6.8 UAPI headers
-  (`linux/memfd.h`).
+- **Availability.** Linux 6.3 ("memfd: introduce MFD_NOEXEC_SEAL and
+  MFD_EXEC", https://kernelnewbies.org/Linux_6.3, commit
+  https://git.kernel.org/linus/105ff5339f498af74e60d7662c8f1c4d21f1342d).
+  `F_SEAL_EXEC` first appears in v6.3's `linux/fcntl.h`. man-pages 6.19's
+  `memfd_create(2)` does not describe the flags.
 - **Call sites.** The runtime creates memfds without either flag:
-  - `minwine-section`: pagefile-backed sections, which a guest may map with
-    execute protection (`mm.rs`, `Backing::anonymous`);
-  - `minwine-shared` and `minwine-fastsync`: shared data pages (`mm.rs`);
-  - `SharedMap::create` (`shm.rs`);
-  - the sealed bootstrap memfd (`fd.rs`, `sealed_memfd`, D271);
-  - the R8 probe (`fd.rs`).
-- **Reason.** Sealing against execution is a containment measure (D89), and
-  section backings must keep executable views (plan item 5).
-- **Open question, needing the official documentation**
-  (`https://docs.kernel.org/userspace-api/mfd_noexec.html`):
-  - What does the `vm.memfd_noexec` sysctl do to a `memfd_create` that passes
-    neither flag?
-  - Does `MFD_NOEXEC_SEAL` also refuse a `PROT_EXEC` mapping, or only
-    `execve`?
-  - If some sysctl value refuses or changes minwine's unflagged memfds, that
-    is a host-compatibility problem, not a containment one. Passing
-    `MFD_EXEC` on section backings and `MFD_NOEXEC_SEAL` on the others would
-    then be a fix, with a probe in `minwine doctor`.
-- **Proposed.** Reject as a containment measure. Answer the open question from
-  the documentation before closing the row.
+  - `minwine-section` (`mm.rs`, `Backing::anonymous`): unnamed pagefile
+    sections, and the laid-out image of every image section (D445,
+    `sections.rs`, `image_core`). A data view maps it `MAP_SHARED` or
+    `MAP_PRIVATE` with the view's protection, `PROT_EXEC` included
+    (`Backing::map_into_guest`). An image view maps it `MAP_PRIVATE`
+    read-only, then `mprotect`s each run of pages to its protection,
+    execute included (`vm.rs`, `map_image_view`). So this memfd needs
+    executable mappings.
+  - `minwine-shared` (`SharedPage::new`, `KUSER_SHARED_DATA`) and
+    `minwine-fastsync` (`SharedRegion::new`, D421, D720): read and read-write
+    only.
+  - `SharedMap::create` (`shm.rs`): the prefix's object region (D272, D532).
+  - The sealed bootstrap memfd (`fd.rs`, `sealed_memfd`, D271) and the R8
+    probe (`memfd_sealable`), both with `MFD_ALLOW_SEALING`.
+- **What the documentation says**
+  (https://docs.kernel.org/userspace-api/mfd_noexec.html):
+  - `MFD_NOEXEC_SEAL` creates the memfd "with NX" and adds `F_SEAL_EXEC`, so
+    execute permission cannot be added later; `MFD_EXEC` creates it "with X".
+  - `vm.memfd_noexec` 0: a call with neither flag acts as `MFD_EXEC`. 1: it
+    acts as `MFD_NOEXEC_SEAL`. 2: "`memfd_create()` without `MFD_NOEXEC_SEAL`
+    will be rejected."
+  - The sysctl is per pid namespace; the most restrictive value from the
+    caller's namespace up to the root applies.
+  - The page says nothing about `mmap` or `PROT_EXEC`.
+  - `docs.kernel.org/admin-guide/sysctl/vm.html` has no `memfd_noexec` entry.
+- **What the v7.3 source does** (`mm/memfd.c`, read at tag v7.3):
+  - `check_sysctl_memfd_noexec`: a call with neither flag gets
+    `MFD_NOEXEC_SEAL` when the value is 1 or 2, else `MFD_EXEC`. Then, at 2,
+    a call without `MFD_NOEXEC_SEAL` fails with `EACCES` and a rate-limited
+    kernel message. So at 2 only an explicit `MFD_EXEC` is refused; an
+    unflagged call is not. This dates from Linux 6.6, commit
+    https://git.kernel.org/linus/202e14222fadb246dfdf182e67de1518e86a1e20
+    ("memfd: do not -EACCES old memfd_create() users with
+    vm.memfd_noexec=2"). The documentation's wording for value 2 is older
+    than that commit.
+  - `MFD_NOEXEC_SEAL` clears the inode's execute bits (`i_mode &= ~0111`),
+    sets `F_SEAL_EXEC` and removes `F_SEAL_SEAL`, which makes the memfd
+    sealable even without `MFD_ALLOW_SEALING`.
+  - `mm/mmap.c`: a file mapping with execute fails only on a `noexec` mount
+    (`path_noexec`), not on the inode's mode bits.
+- **Host probe (Linux 7.3.6, `vm.memfd_noexec = 0`).** For a memfd made with
+  `MFD_CLOEXEC | MFD_NOEXEC_SEAL`: mode 0666, seals `F_SEAL_EXEC` only;
+  `mmap(PROT_READ | PROT_EXEC, MAP_PRIVATE)` succeeds,
+  `mmap(PROT_READ | PROT_WRITE | PROT_EXEC, MAP_SHARED)` succeeds, `mprotect`
+  of a private read-only mapping to read-write-execute succeeds; `fchmod`
+  adding execute fails with `EPERM`. An unflagged memfd: mode 0777, seals
+  `F_SEAL_SEAL`, the same mappings succeed. The sysctl values 1 and 2 were
+  not set: writing `/proc/sys/vm/memfd_noexec` was refused also inside a new
+  user and pid namespace, and it needs root.
+- **Conclusion.** No correctness problem found.
+  - At 1 and 2 minwine's unflagged memfds are created as `MFD_NOEXEC_SEAL`
+    (source). Such a memfd still maps and `mprotect`s with execute (probe of
+    the explicit flag). So sections and image views keep working. That the
+    sysctl path gives the same result as the explicit flag is an inference
+    from the source; it was not run.
+  - The other effects at 1 and 2: mode 0666 (nothing in minwine reads it;
+    `Backing::stat` reads size, device and inode), `F_SEAL_EXEC`, and a
+    sealable memfd. The bootstrap check `read_sealed` requires its seals as a
+    subset (`seals.contains(BOOT_SEALS)`, `fd.rs`), so the extra
+    `F_SEAL_EXEC` passes.
+  - The draft's suggested fix, `MFD_EXEC` on section backings, would be
+    wrong: at 2 the kernel refuses `MFD_EXEC` with `EACCES`, and every
+    pagefile and image section would fail. minwine must not pass `MFD_EXEC`.
+  - Passing `MFD_NOEXEC_SEAL` explicitly on every memfd would make the
+    behaviour the same at every sysctl value. It changes nothing a program
+    can see, so it is not needed. Not checked: whether an LSM policy
+    (SELinux, AppArmor) refuses execute mappings of a memfd on some hosts.
+- **Side finding, not tested: named pagefile sections on a `noexec` mount.**
+  Since D532 a named pagefile section is a regular file in the prefix's
+  `run/sections/` (`sections.rs`, `SectionOp::run`), not a memfd. If the
+  prefix lies on a `noexec` mount, a view with `PAGE_EXECUTE*` gets `EPERM`
+  from `mmap` (`path_noexec`), which `view_os` (`crates/runtime/src/lib.rs`)
+  turns into `STATUS_ACCESS_DENIED`. An unnamed pagefile section, a memfd,
+  works on the same host. On Windows both are pagefile-backed. The same
+  `EPERM` applies to file sections of files on a `noexec` mount. This is an
+  inference from `mm/mmap.c`; no test ran it.
+- **Proposed.** Reject both flags, not recorded: sealing against execution
+  is containment (D89), section backings need executable views (plan item
+  5), and the sysctl needs no host fix. Never pass `MFD_EXEC`. The
+  `noexec` side finding goes to the owner of D532 (sections) for a decision.
 
 ## Item 1: newer stable APIs
 
-### 21. Survey of newer stable kernel APIs: open
+### 21. Survey of newer stable kernel APIs: surveyed
 
 The plan asks for stable APIs found in the current official kernel
 documentation, beyond its initial list, with no ABI taken from proposals.
-This survey has not been done. The 6.8 UAPI headers already show some
-io_uring candidates. Each would need a row of its own:
+This survey covers the stable releases 6.0 to 7.3 (D222). It reads the UAPI
+headers of each release tag (see "Sources"), the liburing man pages on
+man7.org for io_uring, docs.kernel.org, and kernelnewbies. A facility with a
+plausible minwine call site has a row of its own (23 to 30). The others
+are rejected in one line each below.
 
-| Candidate | Possible call site |
-|---|---|
-| `IORING_OP_WAITID` | process exit in the ring, in place of a pidfd readiness poll (D278) |
-| `IORING_OP_FUTEX_WAITV` | as row 17: only on a demonstrated need |
-| `IORING_REGISTER_RING_FDS` | saves the ring descriptor lookup on each `io_uring_enter` |
-| `IORING_SETUP_NO_SQARRAY` | a smaller ring setup |
+| Facility | Since | Call site in minwine | Proposed (not recorded) |
+|---|---|---|---|
+| `IORING_SETUP_NO_MMAP`, `IORING_SETUP_REGISTERED_FD_ONLY` | 6.5 | ring setup (`uring::setup`) | reject: caller-allocated ring memory saves no measured cost |
+| `IORING_SETUP_NO_SQARRAY` | 6.6 | ring setup | reject: a smaller setup, no measured cost; the `io-uring` crate sets up the ring |
+| `IORING_SETUP_SQ_REWIND` | 7.0 | ring setup | reject: needs `NO_SQARRAY`; no measured submission cost (row 9's reason) |
+| `IORING_REGISTER_RING_FDS` | 5.18 (io_uring_register(2)) | `io_uring_enter` | reject: saves the descriptor lookup per enter; after D723 one enter per pass, far below item 4's noise |
+| `IORING_REGISTER_CLOCK` | 6.12 | the reactor's wait | reject: it only picks the clock of the CQ-wait timeout, `CLOCK_MONOTONIC` or `CLOCK_BOOTTIME`; the reactor's timers are `IORING_OP_TIMEOUT` (D722) |
+| `IORING_REGISTER_RESIZE_RINGS` | 6.13 | the ring's size | reject: D257 bounds the in-flight count at half the CQ, so the CQ cannot overflow |
+| `IORING_OP_READ_MULTISHOT` | 6.7 | pipe reads | reject with row 8: it would bypass the pipe-quota accounting (D285) |
+| `IORING_OP_FUTEX_WAKE`, `IORING_OP_FUTEX_WAITV` | 6.7 | — | reject: wakes come from guest and host threads, not the reactor; `WAITV` as row 17 |
+| `IORING_OP_FTRUNCATE` | 6.9 | `SetEndOfFile` | reject: synchronous, under the file's I/O mutex (D95, D170) |
+| `IORING_OP_FIXED_FD_INSTALL` | 6.8 | — | reject: no registered files (row 6) |
+| `IORING_OP_BIND`, `IORING_OP_LISTEN`, `IORING_OP_SEND_ZC` (6.0), `IORING_OP_RECV_ZC` (6.15) | 6.11 | — | reject: the tree has no Winsock layer, so no network sockets to bind, listen on or receive from; zero-copy receive also needs NIC support |
+| `IORING_OP_EPOLL_WAIT` | 6.15 | — | reject: minwine uses no epoll (D218) |
+| `IORING_OP_PIPE` | 6.16 | `CreatePipe` | reject: pipe creation is synchronous and rare |
+| `IORING_REGISTER_BPF_FILTER` | 7.0 | — | reject: filtering what a ring may do is containment (D89) |
+| `PIDFD_THREAD`, `PIDFD_SIGNAL_THREAD` | 6.9 | — | reject: guest threads are host threads of one process; minwine signals no thread through a pidfd |
+| `PIDFD_SELF` | 6.15 | — | reject: no call site |
+| `cachestat` | 6.5 | — | reject: no Windows API minwine serves asks for page-cache residency |
+| `listmount`, `statmount` | 6.8 | volume queries | reject: the volume serial is a constant (`files.rs`, `VOLUME_SERIAL`); drives are prefix directories |
+| `FS_IOC_GETFSUUID` | 6.9 | volume serial | reject: as above |
+| `STATX_MNT_ID_UNIQUE` (6.8), `STATX_SUBVOL` (6.10), `STATX_DIOALIGN` (6.1), `STATX_WRITE_ATOMIC` (6.11) | — | `stat_in` (`sys/src/fs.rs`: basic stats and birth time) | reject: the file id is the inode and the volume serial a constant; no `O_DIRECT` (row 7) |
+| `fchmodat2` | 6.6 | — | not checked: whether `FILE_ATTRIBUTE_READONLY` changes on a symlink need it |
+| `futex_wait`, `futex_wake`, `futex_requeue` (futex2) | 6.7 | `WaitOnAddress` | reject: `RtlWaitOnAddress` keeps its waiters in guest buckets and blocks with `NtWaitForAlertByThreadId` (`guest-dlls/ntdll/src/sync.rs`); the kernel supports only 32-bit futexes (futex2 page), and `WaitOnAddress` takes 1, 2, 4 and 8 bytes |
+| `FUTEX2_NUMA` (6.7), `FUTEX2_MPOL` (6.16), `PR_FUTEX_HASH` (6.16) | — | host futexes | reject with row 18 |
+| `PR_RSEQ_SLICE_EXTENSION` | 7.0 | locks | reject with row 18 |
+| `MAP_DROPPABLE` | 6.11 | `MEM_RESET`, `OfferVirtualMemory` | reject: `MEM_RESET` keeps the contents by design (`local.rs`, `allocate`); dropped pages read as zero without notice, while `ReclaimVirtualMemory` must tell whether contents were discarded |
+| `MADV_GUARD_INSTALL` | 6.13 | `HostStack`'s guard page | reject: one `mprotect`ed page per host stack, no measured VMA pressure; Windows `PAGE_GUARD` is a one-shot exception, not a permanent fault |
+| `map_shadow_stack` (6.6), `PR_SET_SHADOW_STACK_STATUS` (6.13) | — | — | reject for M9: guest code switches stacks through the gate; user shadow stacks for CET-compatible images are not in M9's scope |
+| `PR_SET_MDWE` | 6.3 | — | reject: W^X enforcement is containment (D89) and breaks RWX memory (D98) |
+| `PR_SET_MEMORY_MERGE` | 6.4 | — | reject: no call site |
+| Landlock | before 6.0 | — | reject: containment (D89) |
+| epoll busy-poll ioctls (`EPIOCSPARAMS`) | 6.9 | — | reject: no epoll, and plan item 2 forbids busy polling by default |
+| `uretprobe` | 6.11 | — | reject: a tracing trampoline's syscall; a program that calls it gets `SIGILL` (https://kernelnewbies.org/Linux_6.11) |
+| `openat2` `RESOLVE_*`, `O_TMPFILE`, `process_mrelease` | before 6.0 | VFS, `TerminateProcess` | reject: the VFS resolves each component itself, case-insensitively (`vfs.rs`, `find`); no measured memory-release delay after `TerminateProcess` |
 
-Facilities added between 6.9 and 7.3 need the official documentation and the
-reference kernel's headers (D222: stable releases only).
+### 23. `IORING_OP_FUTEX_WAIT` as a required opcode: retain as required
+
+- **Availability.** Since 6.7 (io_uring_enter(2); first in v6.7's
+  `linux/io_uring.h`). Every host of D216 has it.
+- **Call site.** The ring treats it as optional ("Optional (Linux 6.7)",
+  `crates/sys/src/uring.rs`, `OP_FUTEX_WAIT` and `Ring::has_futex_wait`). A
+  named-pipe write that waits for quota uses it (`crates/runtime/src/io.rs`,
+  `step_write`, the `Drain` arm). Without it, the write parks on a backoff
+  timer and checks again (the second `Drain` arm, `WRITE_BACKOFF_MAX`).
+- **Reason.** The backoff arm is a fallback for kernels older than 6.7, which
+  D216 does not support. The plan's completion items forbid a legacy-host
+  fallback. A 7.3 kernel without the opcode would be one built without futex
+  support, which minwine needs anyway for its shared futexes
+  (`sys::futex::wait_shared`); that is an inference, not checked against the
+  kernel's configuration options.
+- **Cost.** None at run time. It removes one code path and its test branch
+  (`a_futex_wait_completes_...` accepts `PushError::Unsupported`).
+- **Proposed.** Retain as required, not recorded: add `FUTEX_WAIT` to
+  `REQUIRED` and the doctor's required opcodes, and drop the backoff arm. That
+  amends D218 and D285, so it needs a D entry and then an implementation slice.
+
+### 24. `IORING_TIMEOUT_IMMEDIATE_ARG`: defer
+
+- **Availability.** Since 7.1: "Since kernel 7.1, `IORING_TIMEOUT_IMMEDIATE_ARG`
+  can be set in `timeout_flags`" (io_uring_enter(2)); first in v7.1's header.
+  Every host of D216 has it.
+- **Documentation.** The SQE's `addr` holds the timeout in nanoseconds
+  instead of a pointer to a `timespec`; "this avoids the need to keep a
+  timespec structure valid in user memory until the request is submitted."
+  The page does not say whether it combines with `IORING_TIMEOUT_ABS`.
+- **Call site.** `Ring::push`, `Op::Timeout` (`crates/sys/src/uring.rs`):
+  each armed timeout allocates a boxed `Timespec`, held in `Held::_ts` until
+  the completion. D722's timeouts are absolute.
+- **Constraint.** The `io-uring` crate pinned in `Cargo.lock` (0.7.15) has no
+  named flag for it.
+- **Reason.** It saves one small allocation per armed timeout and a field of
+  `Held`. The reactor re-arms only for an earlier deadline (D722), so this is
+  not on a hot path. It is a simplification, not a measured gain.
+- **Proposed.** Defer, not recorded. Owner: the reactor's next change. First
+  check on a 7.3 host that `IMMEDIATE_ARG | ABS` (and `| REALTIME`) completes
+  at the absolute time, as the R5 probe does (`uring::timeout_probe`).
+
+### 25. `IORING_OP_WAITID`: reject
+
+- **Availability.** First in v6.7's header; io_uring_enter(2) says "Available
+  since 6.5". The header is taken as the source.
+- **Call site.** A child's end (D278): the runtime watches the pidfd, then
+  `ChildProcess::reap` (`crates/nt-layer/src/process.rs`) calls `waitid` with
+  `WNOWAIT` for the status, reads the zombie's times from `/proc`, and reaps
+  with a second `waitid`. A family member that is not our child (D534) cannot
+  be waited for and keeps the readiness poll.
+- **Reason.** A ring `waitid` would replace the poll and the first `waitid`
+  for children only. The times still need the zombie, so the second `waitid`
+  stays, and members keep the poll: two paths instead of one, to save one
+  system call per process exit. `create-process` (200 operations, each an
+  exec) is dominated by process start.
+- **Proposed.** Reject, not recorded.
+
+### 26. `PIDFD_GET_INFO` with `PIDFD_INFO_EXIT`: defer
+
+- **Availability.** `PIDFD_GET_INFO` since 6.13, `PIDFD_INFO_EXIT` since 6.15
+  (`linux/pidfd.h` of each tag). man-pages 6.19 has no page for the ioctl.
+- **What it gives.** The exit status of a process, through any pidfd held on
+  it, also after it has been reaped. The series "pidfs: provide information
+  after task has been reaped" says: "exit information is only provided once
+  the task has been reaped", after `EPOLLHUP` on the pidfd (merge commit
+  https://git.kernel.org/linus/6092c50160056dfa0f747df5e8b107124146e363; read from
+  the GitHub mirror).
+- **Call site.** `ChildProcess::reap` for a D534 member: its code is the one it
+  wrote in its family slot. A member that ended without writing one (killed)
+  reports `STATUS_NOT_SUPPORTED` (`exit_status`).
+- **Reason.** The ioctl could tell that such a member died of `SIGKILL`. It
+  cannot give the Windows code that another member's `TerminateProcess`
+  chose, so the mapping from a signal to a code needs its own decision. This
+  is correctness for a corner case, not speed.
+- **Proposed.** Defer, not recorded. Owner: the process-object work of D534.
+
+### 27. `F_CREATED_QUERY`: defer
+
+- **Availability.** Since 6.12 (`linux/fcntl.h`: "Was the file just
+  created?"). man-pages 6.19's `fcntl(2)` does not describe it.
+- **Call site.** `NtCreateFile`'s `IO_STATUS_BLOCK.Information`
+  (`crates/nt-layer/src/vfs.rs`):
+  - a name that `find` does not see is created with `O_CREAT | O_EXCL` and
+    reported `FILE_CREATED`. If another process creates the name between
+    `find` and `openat`, the call fails with the `EEXIST` status, where
+    `FILE_OPEN_IF` on Windows would open the file and report `FILE_OPENED`;
+  - a dangling host symlink under `FILE_OPEN_IF` or `FILE_OVERWRITE_IF` is
+    followed with `O_CREAT` and no `O_EXCL`, and reported `FILE_CREATED` even
+    if another process created the target first.
+  Both races are inferred from the code; no test shows them.
+- **Reason.** With `O_CREAT` alone and `F_CREATED_QUERY` after it, the kernel
+  would say whether this open created the file, atomically. That is
+  correctness under a race, not speed.
+- **Proposed.** Defer, not recorded. Owner: the VFS (`NtCreateFile`). First a
+  test that races two creators of one name.
+
+### 28. `RWF_DONTCACHE`: defer
+
+- **Availability.** Since 6.14 (https://man7.org/linux/man-pages/man2/readv.2.html,
+  and v6.14's `linux/fs.h`).
+- **Documentation.** Reads and writes "will prune instantiated page cache
+  content when the operation completes"; a write starts writeback of the range
+  it dirtied. It is "a hint, or best effort". A file that does not support it
+  fails with `EOPNOTSUPP` (readv(2)). The page names no file systems.
+- **Call site.** I/O on a file opened with `FILE_NO_INTERMEDIATE_BUFFERING`
+  (`FILE_FLAG_NO_BUFFERING`, `guest-dlls/kernelbase/src/file.rs`). minwine
+  checks the sector alignment and then reads and writes through the page cache
+  (`crates/nt-layer/src/files.rs`). Windows does not cache such I/O.
+- **Reason.** `RWF_DONTCACHE` would keep such I/O from filling the page cache,
+  without `O_DIRECT`'s constraints (row 7). It may also make a later read of
+  the same range slower. No workload in `tests/bench/manifest.txt` opens
+  files without buffering, so nothing measures it.
+- **Proposed.** Defer, not recorded. Owner: file I/O, with a large streaming
+  read or copy with `FILE_FLAG_NO_BUFFERING` as the workload, and the
+  `EOPNOTSUPP` case handled as ordinary buffered I/O for that file.
+
+### 29. `PAGEMAP_SCAN` with userfaultfd write-protect: defer
+
+- **Availability.** `PAGEMAP_SCAN` and `PAGE_IS_WRITTEN` since 6.7 (v6.7's
+  `linux/fs.h`).
+- **Documentation.** `PAGE_IS_WRITTEN` marks a page of a
+  `UFFDIO_REGISTER_MODE_WP` range "written to since it was write-protected";
+  with `UFFD_FEATURE_WP_ASYNC` it is "used ... to implement memory dirty
+  tracking in userspace", and one ioctl can read and re-protect
+  (`PM_SCAN_WP_MATCHING`) (https://docs.kernel.org/admin-guide/mm/pagemap.html).
+  In async mode the kernel resolves the write fault itself and sends no
+  message. Any user may create a userfaultfd for user-mode faults
+  (`UFFD_USER_MODE_ONLY`); kernel faults need `CAP_SYS_PTRACE` or
+  `vm.unprivileged_userfaultfd = 1`, which defaults to 0
+  (https://docs.kernel.org/admin-guide/mm/userfaultfd.html).
+- **Call site.** `NtAllocateVirtualMemory` refuses `MEM_WRITE_WATCH` with
+  `STATUS_NOT_SUPPORTED` (`crates/runtime/src/local.rs`, `allocate`).
+  `GetWriteWatch` and `ResetWriteWatch` would read and reset the bits.
+- **Open questions.** Whether Windows counts a write by the kernel (a
+  `ReadFile` into a watched buffer) is not observed here. Whether a
+  user-mode-only userfaultfd in async mode records a write by the kernel is
+  not stated on either page. Both need an answer before an implementation.
+- **Proposed.** Defer, not recorded. Owner: whoever implements
+  `MEM_WRITE_WATCH` when a target program needs it. It is the kernel interface
+  for that feature, not a fast path.
+
+### 30. `getrandom` in the vDSO: reject for M9
+
+- **Availability.** Linux 6.11, "Implement getrandom() in vDSO"
+  (https://kernelnewbies.org/Linux_6.11, which lists four commits, among them
+  https://git.kernel.org/linus/4ad10a5f5f78a5b3e525a63bd075a4eb1139dde1).
+  man-pages 6.19 does not list it (`vdso(7)`, `getrandom(2)`).
+- **Call site.** `\Device\CNG`'s random bytes (D571, D575):
+  `crates/sys/src/random.rs` calls `rustix::rand::getrandom`. In rustix 1.1.6
+  (the version in `Cargo.lock`) that is a raw system call
+  (`backend/linux_raw/rand/syscalls.rs`); it has no vDSO path.
+- **Reason.** Each request already crosses the gate and the NT layer, which
+  likely cost more than the system call (inferred, not measured). No workload
+  is bound by random bytes.
+- **Proposed.** Reject for M9, not recorded.
 
 ## Items earlier decisions hand to Task 44
 
