@@ -3521,7 +3521,7 @@ data-file and image-resource loads.
 
 ### Task 47 [TODO] — Reconcile API scope, status and whole-milestone obligations
 
-**Dependencies:** 44, 46. **Primary files:** `api/{scope,status}.txt`;
+**Dependencies:** 44, 46, 52. **Primary files:** `api/{scope,status}.txt`;
 generated `api/STATUS.md`; all new guest exports; `docs/m9-api-scope.tsv`;
 coverage/finished-milestone checks and documentation.
 
@@ -3701,7 +3701,7 @@ M9 scope/evidence manifests; Appendix A as Task 48 filled it.
 
 **Implementation instructions**
 
-1. Audit Tasks 01–49 and every mandatory completion item. Recheck all M9 exit
+1. Audit Tasks 01–49, 51 and 52 and every mandatory completion item. Recheck all M9 exit
    fixtures: SDL-free window/message loop, raw input, XInput, WASAPI tone,
    XAudio2 through actual FAudio, real overlapped read/IOCP and child process with
    an inherited pipe. Require two selected non-3D targets at their end states,
@@ -3787,6 +3787,66 @@ Windows / compositor / hardware evidence and exact versions: pending. Slice 1 wr
 Benchmark baseline and result, if applicable: not applicable.
 Remaining limitations / external blockers / follow-up owners: slice 1 leaves open: native run r1 and the entry that applies it; the user's answers to D594's open questions (a client source for the client-only values, and which update revision to report); slice 2 (after r1): `import-apiset-observed` from r1, `apiset-table`, `TARGET_BUILD_COLUMN` and `import-syscalls`, `api-status --write`, SOURCES.md, and the hosts D103, D305, D307, D318, D325, D435 and D505 name; slice 3: the reported values (PEB, `RtlGetVersion`, `KUSER_SHARED_DATA`, registry seeds, class bounds, comctl32 and dwmapi as r1 shows), the oracle's version setting with its own entry, goldens through `cargo xtask oracle`, the docs and each audited decision amended or recorded unchanged here. After slice 2a: waiting on the client run (D594, D595): the product type (1 kept, r1 3), the suite masks (`RtlGetVersion` 0x100 and `KUSER_SHARED_DATA.SuiteMask` 0 kept, r1 0x190), `GetProductInfo` (`PRODUCT_PROFESSIONAL` kept, r1 8), `ProductName`, `EditionID`, `InstallationType`, `CompositionEditionID`, `ProductOptions\ProductType`, `KUSER_SHARED_DATA.MitigationPolicies` and `SharedDataFlags`, `DwmGetColorizationColor` (D599), and with the update revision `UBR`, `BaseBuildRevisionNumber`, `LCUVer` and the Common-Controls assembly versions and class-name prefixes (D598, D316); and the API set schema with it (slice 2b: `import-apiset-observed` from the chosen run, `apiset-table`, `api-status --write`, SOURCES.md's apiset row, `claude.md`'s "10.0.19045 schema dump", the `crates/loader/src/apiset.rs` "891 contracts" test, `docs/m9-api-scope.tsv` if a host moves, and the audit of D103, D305, D307, D318, D325, D435, D505). Slice 3 must: set the oracle's version with its own entry (D594 rule 5: no `Version` setting plus a prefix registry build of 26100; `xtask/src/oracle.rs` and `docs/plan.md` §4.4's oracle line), then re-record `ntdll_m4` with `cargo xtask oracle ntdll_m4` (the only golden that encodes the build; lines 3 and 4 differ until then) and keep Wine's suite mask 0 out of goldens (D49): if Wine's line 3 then says `suite 0x0`, the version line moves to a self-checking case or the guest program stops printing the suite. Not done here and recorded as follow-ups: the `dwm_attrs` self-check under a display (needs `--allow-physical-desktop` or a verified nested compositor); a probe case for the Windows 10 GUID manifest on 26100 (D595); `DwmGetWindowAttribute` (r1's `get4`/`get16` answers are recorded in D599). After slice 3: the oracle reports 10.0.26100 (D602) and the version goldens are re-recorded; when the client run settles the suite mask, `k32_selfcheck`'s `version_suite` check moves with ntdll's `VERSION` (D602 rule 2). The Wine 11.21 to 11.23 drift in `k32_basics` and `k32_context` (above) is not version-related and left for the user (D172: re-recording those goldens is a separate, reviewed change). The 139 skipped M9 cases were not run by `conformance` without names; their goldens were covered by the two full oracle runs. After slice 2b: left for the main session, the close-out `cargo xtask ci --release`. Recorded follow-ups, not done here: `CommandLineToArgvW` through the new kernelbase contract `api-ms-win-core-commandlinetoargv-l1-1-0` binds D54's thunk (minwine keeps it in shcore, D435); the brokered `*FromAppW` functions stay later (D603); `RtlGetSuiteMask`, `RtlGetDeviceFamilyInfoEnum`, `RtlConvertDeviceFamilyInfoToString` and `SystemBuildVersionInformation` are not implemented, their client answers are in D604; the Common-Controls Resources assembly and a 26100 version of 5.82 are not modelled (D605); `VirtualizationFlags` stays 0 (D604); `LDR_DATA_TABLE_ENTRY` keeps 10.0.19045's 0x120 bytes without 26100 evidence (inventory a6); `GetProductInfo` answers 0x30 for any version where `RtlGetProductInfo` refuses 5.1 (`rtl-product-info ask-major=5 ask-minor=1 result=0`), not changed. The Wine 11.21 to 11.23 drift of slice 3 is unchanged. At close-out: the follow-ups above stand; `VirtualizationFlags` is settled by D607 (the bare-metal 0).
 Finished UTC and final revision or working-tree diff hash: slice 1 finished 2026-11-30; uncommitted, for the main session's review. Slice 2a finished 2026-11-30; uncommitted, for the main session's review. Slice 3 finished 2026-11-30; uncommitted, for the main session's review. Slice 2b finished 2026-11-30; uncommitted, for the main session's review. Closed 2026-11-30 (main session): the close-out commit follows 24fea75, where `cargo xtask ci --release` passed.
+
+### Task 52 [PROGRESS] — Write watches: MEM_WRITE_WATCH, GetWriteWatch and ResetWriteWatch
+
+**Decision (D729):** recorded 2026-12-06 on the user's call; write watches
+move from post-M9 into M9. Intended mechanism: userfaultfd write-protect with
+`UFFD_FEATURE_WP_ASYNC`, read and reset by `PAGEMAP_SCAN` (Linux 6.7),
+confirmed or replaced by slice 1's probes. Row 29 of
+`docs/m9-kernel-evaluation.md` (D727) is its background.
+
+**Dependencies:** none open (the VA manager, D98, D170, and Task 44's
+evaluation are done). Task 47 and Task 50 include this task.
+**Primary files:** `crates/sys` (userfaultfd and `PAGEMAP_SCAN` wrappers);
+`crates/runtime/src/{local,vm}.rs` (allocation, free, decommit, protection);
+`crates/nt-abi` and `crates/nt-types` (the two NT calls); `guest-dlls/ntdll`,
+`guest-dlls/kernelbase`, `guest-dlls/kernel32` exports and API-set forwards;
+`api/{scope,status}.txt`; new SDL-free fixtures and conformance cases.
+
+**Implementation instructions**
+
+1. Probe first. A host probe answers D729's host questions on Linux 7.3 with
+   the backing minwine uses for guest private memory, including a write by
+   the kernel and the unprivileged user-mode-only userfaultfd. A native
+   `windows-2025` probe answers D729's Windows questions. Record both, then
+   confirm the mechanism or choose another in a D entry.
+2. `NtAllocateVirtualMemory` accepts `MEM_WRITE_WATCH` where Windows does,
+   with Windows' error answers elsewhere; the region carries the watch for
+   its lifetime, through commit, decommit and protection changes as the
+   native run shows.
+3. `NtGetWriteWatch` and `NtResetWriteWatch` with Windows' argument checks,
+   granularity, count and order of addresses, `WRITE_WATCH_FLAG_RESET` and
+   their behaviour on ranges that are partly watched, decommitted or freed.
+   Writes by the runtime on the guest's behalf (I/O completion into a
+   watched buffer) are recorded exactly when Windows records them.
+4. Exports, `Zw` aliases, kernel32/kernelbase wrappers and API-set forwards;
+   ledger rows `tested` only with full declared scope and named tests.
+5. Measure a scan and a reset against a watched region's size, and the cost
+   a watched region adds to an ordinary write, so the result is bounded.
+
+**Validation:** host unit tests in `crates/sys` and `crates/runtime`
+(`VecMemory` argument and error paths); SDL-free fixtures checked against the
+native run; `api-status --strict`; guest export/import checks.
+
+**Completion items**
+
+- [ ] The mechanism is chosen from host evidence and the Windows behaviour from native evidence, each recorded.
+- [ ] Allocation, query and reset match the native run, including kernel-side writes, errors and region lifetime.
+- [ ] The ledger rows are `tested` with named tests, or honestly `partial` with the gap recorded.
+
+Execution record
+Owner / agent / session: main session (enri1196) with implementation subagents.
+Claimed UTC: 2026-12-06
+Starting branch, HEAD and worktree changes: master, a119f2be, clean.
+Dependency evidence checked: none open; D727 row 29 background.
+Decision entries and scope-ledger rows: D729; rows pending.
+Changed files / exported APIs: pending.
+Commands, exit codes and log paths: pending.
+Windows / compositor / hardware evidence and exact versions: pending (native runs authorised by the user for this task, 2026-12-06).
+Benchmark baseline and result, if applicable: pending.
+Remaining limitations / external blockers / follow-up owners: pending.
+Finished UTC and final revision or working-tree diff hash: not finished.
 
 ## Appendix A. Wayland capability and acceptance worksheet
 
