@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-714 entries: 703 active, 11 superseded.
+716 entries: 705 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -242,7 +242,7 @@ is in `claude.md`, section "Decisions".
 | D215 | M8b closeout and M9 handoff | active | — | — | — | [D215-m8b-closeout-and-m9-handoff.md](D215-m8b-closeout-and-m9-handoff.md) |
 | D216 | M9 host baseline: Linux 7.3 or newer on x86-64 (M9 Task 01) | active | M9 | — | — | [D216-m9-host-baseline-linux-73-or-newer-on-x86-64-m9-task-01.md](D216-m9-host-baseline-linux-73-or-newer-on-x86-64-m9-task-01.md) |
 | D217 | Wayland is the only M9 video backend (SDL3) | active | — | — | — | [D217-wayland-is-the-only-m9-video-backend-sdl3.md](D217-wayland-is-the-only-m9-video-backend-sdl3.md) |
-| D218 | io_uring and Linux descriptors are required M9 building blocks | active | — | D722 | — | [D218-io_uring-and-linux-descriptors-are-required-m9-building-blocks.md](D218-io_uring-and-linux-descriptors-are-required-m9-building-blocks.md) |
+| D218 | io_uring and Linux descriptors are required M9 building blocks | active | — | D722, D728 | — | [D218-io_uring-and-linux-descriptors-are-required-m9-building-blocks.md](D218-io_uring-and-linux-descriptors-are-required-m9-building-blocks.md) |
 | D219 | The userspace synchronization engine stays the production backend | active | — | D239 | — | [D219-the-userspace-synchronization-engine-stays-the-production-backend.md](D219-the-userspace-synchronization-engine-stays-the-production-backend.md) |
 | D220 | Main-thread architecture for SDL and guest threads | active | — | — | — | [D220-main-thread-architecture-for-sdl-and-guest-threads.md](D220-main-thread-architecture-for-sdl-and-guest-threads.md) |
 | D221 | FAudio is a native library behind an original XAudio2 PE facade | active | — | D550 | — | [D221-faudio-is-a-native-library-behind-an-original-xaudio2-pe-facade.md](D221-faudio-is-a-native-library-behind-an-original-xaudio2-pe-facade.md) |
@@ -309,7 +309,7 @@ is in `claude.md`, section "Decisions".
 | D282 | M9 Task 15 step 1: anonymous pipes and child pipe traffic | active | M9 | D283, D284, D361 | — | [D282-m9-task-15-step-1-anonymous-pipes-and-child-pipe-traffic.md](D282-m9-task-15-step-1-anonymous-pipes-and-child-pipe-traffic.md) |
 | D283 | M9 Task 15 step 1: native evidence of run r2 (amends D282) | active | M9 | D284 | — | [D283-m9-task-15-step-1-native-evidence-of-run-r2-amends-d282.md](D283-m9-task-15-step-1-native-evidence-of-run-r2-amends-d282.md) |
 | D284 | M9 Task 15 step 2: named pipes, message mode and the zero-length pipe read | active | M9 | D285, D286, D361 | — | [D284-m9-task-15-step-2-named-pipes-message-mode-and-the-zero-length-pipe-read.md](D284-m9-task-15-step-2-named-pipes-message-mode-and-the-zero-length-pipe-read.md) |
-| D285 | M9 Task 15 fix: the pipe quota, a pending write and message fragments (amends D284) | active | M9 | D286, D287 | — | [D285-m9-task-15-fix-the-pipe-quota-a-pending-write-and-message-fragments-amends-d284.md](D285-m9-task-15-fix-the-pipe-quota-a-pending-write-and-message-fragments-amends-d284.md) |
+| D285 | M9 Task 15 fix: the pipe quota, a pending write and message fragments (amends D284) | active | M9 | D286, D287, D728 | — | [D285-m9-task-15-fix-the-pipe-quota-a-pending-write-and-message-fragments-amends-d284.md](D285-m9-task-15-fix-the-pipe-quota-a-pending-write-and-message-fragments-amends-d284.md) |
 | D286 | M9 Task 15 fix: the message sender word and the flow block layout (amends D285) | active | M9 | — | — | [D286-m9-task-15-fix-the-message-sender-word-and-the-flow-block-layout-amends-d285.md](D286-m9-task-15-fix-the-message-sender-word-and-the-flow-block-layout-amends-d285.md) |
 | D287 | M9 Task 15 fix: native evidence of run r2, the quota rules confirmed and two recorded differences (amends D285) | active | M9 | — | — | [D287-m9-task-15-fix-native-evidence-of-run-r2-the-quota-rules-confirmed-and-two-recorded-differences.md](D287-m9-task-15-fix-native-evidence-of-run-r2-the-quota-rules-confirmed-and-two-recorded-differences.md) |
 | D288 | M9 Task 15 step 3: byte-range lock rules from native run r1 | active | M9 | D291 | — | [D288-m9-task-15-step-3-byte-range-lock-rules-from-native-run-r1.md](D288-m9-task-15-step-3-byte-range-lock-rules-from-native-run-r1.md) |
@@ -739,5 +739,7 @@ is in `claude.md`, section "Decisions".
 | D724 | sys reaches the kernel through rustix; libc only where rustix has no wrapper (amends D227) | active | M9 | — | — | [D724-sys-reaches-the-kernel-through-rustix-libc-only-where-rustix-has-no-wrapper-amends-d227.md](D724-sys-reaches-the-kernel-through-rustix-libc-only-where-rustix-has-no-wrapper-amends-d227.md) |
 | D725 | DoDragDrop asks for CF_HDROP at the start (controls run r4) | active | M9 | — | — | [D725-dodragdrop-asks-for-cf-hdrop-at-the-start-controls-run-r4.md](D725-dodragdrop-asks-for-cf-hdrop-at-the-start-controls-run-r4.md) |
 | D726 | M9 Task 43 dissolved: the compositor worksheet goes to Task 48, the surface contract to M10's start (amends D342, D376) | active | M9 | — | — | [D726-m9-task-43-dissolved-the-compositor-worksheet-goes-to-task-48-the-surface-contract-to-m10.md](D726-m9-task-43-dissolved-the-compositor-worksheet-goes-to-task-48-the-surface-contract-to-m10.md) |
+| D727 | M9 Task 44: the kernel-facility dispositions | active | M9 | — | — | [D727-m9-task-44-the-kernel-facility-dispositions.md](D727-m9-task-44-the-kernel-facility-dispositions.md) |
+| D728 | io_uring's FUTEX_WAIT is required; the pipe-quota fallback and the futex_waitv probe go (amends D218, D285) | active | M9 | — | — | [D728-io-uring-futex-wait-is-required-the-pipe-quota-fallback-and-the-futex-waitv-probe-go.md](D728-io-uring-futex-wait-is-required-the-pipe-quota-fallback-and-the-futex-waitv-probe-go.md) |
 
 <!-- index:end -->
