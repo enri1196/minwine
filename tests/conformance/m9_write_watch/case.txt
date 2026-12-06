@@ -12,12 +12,13 @@
 # reservations and a writer racing a scan with reset. D730's differences
 # (first-touch reads, a request's whole buffer, own-process handles) are
 # minwine's stated values; lines about other functions and the timings are
-# left out. No goldens: Wine's answers are not Windows'. No native run of
-# this fixture yet.
+# left out. No goldens: Wine's answers are not Windows'. Native run r4
+# (docs/m9-evidence/task52-r4-windows, run 47701998149) passes.
 exe = m9_write_watch.exe
 files = m9_write_watch_run.exe
 since = M9
 oracle = no
 timeout-seconds = 300
 profiles = no-display native-windows
-release-profiles = no-display
+release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task52-r4-windows

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-06
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D731
 - **Superseded by:** —
 
 **Decision.** D729's mechanism is confirmed. Each process opens one
