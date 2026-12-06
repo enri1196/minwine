@@ -37,25 +37,35 @@ QueryGetData and E_NOTIMPL to EnumFormatEtc and GetData. Observed:
 Run r3 (run 47557822114) had shown the device, aspect, lindex and medium;
 r4 adds the format.
 
+**Verification.** Controls run r5 of `m9_mouse_controls`
+(`docs/m9-evidence/task28-mouse-controls-r5-windows/`): run 47626929981,
+built from 893adde3 (this decision's code), on the same Windows build.
+Every line passes, `dd-querygetdata-format` among them, and the case's
+`windows-evidence` names r5. Its 2000-character record did not fill:
+`dd-calls` is 36 QueryInterface calls on the data object, for 28
+interfaces (r4's 20 first), then `E1` (EnumFormatEtc with DATADIR_GET),
+then `Q` (the QueryGetData). `dd-qgd.1` and `dd-qgd-count` are r4's.
+
 **What changes.**
 - ole32 `dragdrop.rs` `ask_formats`: the QueryGetData's `cfFormat` is the
   named constant `CF_HDROP`. The `DragImageBits` registration is removed,
   and with it ole32's import of RegisterClipboardFormatW.
 - `m9_mouse_raw.c` checks `dd-querygetdata-format` (the first
   QueryGetData's `cfFormat` is CF_HDROP). Its call record now holds 2000
-  characters, and a record that fills ends with `,...`, so the
-  verification run shows the whole order.
-- `tests/conformance/m9_mouse_controls/case.txt` cites r4 for the format.
+  characters, and a record that fills ends with `,...`.
+- `tests/conformance/m9_mouse_controls/case.txt` cites r4 for the format
+  and names r5 as its `windows-evidence`.
 
-**Not observed, so unchanged (minwine's choices).**
-- *EnumFormatEtc.* It is still asked first, with DATADIR_GET, as D399 has
-  it. r4's record does not show whether Windows calls it, or where.
-- *The QueryInterface calls.* minwine does not make them. They were
-  observed, but adding them is outside this decision. The verification run
-  records their full order.
+**Kept.** EnumFormatEtc with DATADIR_GET, then the QueryGetData, as D399
+has it and r5 shows.
+
+**Not done, or not observed (minwine's choices).**
+- *The QueryInterface calls.* minwine does not make them. r4 and r5 show
+  them, but adding them is outside this decision.
 - *What follows a success.* What Windows asks after a QueryGetData that
-  succeeds, or from an enumerator that works, was not observed. r4's data
-  object refuses both.
+  succeeds, or from an enumerator that works, was not observed. r4's and
+  r5's data object refuses both.
 
 Under minwine the case's `dd-qgd.1` and `dd-qgd-count` lines now equal
-r4's. `dd-calls` is `E1,Q`, where r4 shows the QueryInterface calls.
+r4's and r5's. `dd-calls` is `E1,Q`: r5's end, without the QueryInterface
+calls.

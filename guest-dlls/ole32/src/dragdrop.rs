@@ -121,12 +121,12 @@ const CF_HDROP: u16 = 15;
 /// (`dd-dodragdrop-trace-*`: do.enumformatetc, do.querygetdata): its
 /// enumerator, then one QueryGetData for CF_HDROP with no target device,
 /// DVASPECT_CONTENT, every page (-1) and TYMED_HGLOBAL, as controls run r4
-/// shows it (D725). Not observed, so left as they were (minwine's
-/// choices): where EnumFormatEtc falls against that QueryGetData (r4's call
-/// record filled with QueryInterface calls first), and what Windows asks
-/// next when the QueryGetData succeeds or the enumerator works: r4's data
-/// object answers DV_E_FORMATETC and E_NOTIMPL. Windows' QueryInterface
-/// calls on the data object before them (r4 `dd-calls`) are not made.
+/// shows it (D725). Controls run r5 (run 47626929981) shows that order:
+/// `dd-calls` ends `E1,Q`. Not observed, so left as it was (minwine's
+/// choice): what Windows asks next when the QueryGetData succeeds or the
+/// enumerator works: r4's and r5's data object answers DV_E_FORMATETC and
+/// E_NOTIMPL. Windows' 36 QueryInterface calls on the data object before
+/// them (r5 `dd-calls`) are not made.
 fn ask_formats(data: u64) {
     let mut e = 0u64;
     let r = ptr::call3(
