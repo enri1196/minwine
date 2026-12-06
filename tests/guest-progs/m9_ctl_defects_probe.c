@@ -5,7 +5,8 @@
 // An observation-only probe of four control behaviours the step 7 audit
 // (docs/plans/guest-rust-idioms-step7-audit.md, §A "Possible separate
 // fixes noticed" and §B's "Two program-visible defects") read from the SDK
-// headers or Learn but never saw on Windows:
+// headers or Learn but never saw on Windows (1 to 4), and of the Edit
+// buffer sizes D714 left open after run r1 (5):
 //
 // 1. `tab`: the bytes of TCN_KEYDOWN's NMTCKEYDOWN from offset 24 to 32
 //    (commctrl.h declares it under pshpack1.h, `flags` at 26) for a
@@ -19,7 +20,20 @@
 // 4. `sh`: EM_SETHANDLE and the buffer it replaces: LocalFlags, LocalSize
 //    and LocalFree of the old handle afterwards, for the control's own
 //    buffer and for a program's handle set before; and whether the handle
-//    the control holds is freed with the window.
+//    the control holds is freed with the window;
+// 5. `sz`: the sizes of the Edit's text buffer (LocalSize of EM_GETHANDLE),
+//    to show when and by how much it is sized and grown: created with a
+//    name of each length (`create.<L>`), given the text by SetWindowTextW
+//    (`settext.<L>`), grown one EM_REPLACESEL character at a time to 200
+//    (`grow.at-<len>`: each size it passes through, and whether the handle
+//    value changed), set to 200, 5 and 0 characters (`shrink`), a
+//    program's handle of each size and text length set by EM_SETHANDLE
+//    (`set.<bytes>.<L>`: before, right after, after GetWindowTextLengthW,
+//    after a second handle replaced it, and after one character inserted
+//    on a fresh Edit), a single-line Edit (`single.<L>`) and an Edit made
+//    by CreateWindowExA (`ansi.<L>`, with the bytes per character). Every
+//    Edit is ES_MULTILINE | ES_AUTOVSCROLL (so no insert is refused for
+//    want of room) but the single-line one, and is destroyed after use.
 //
 // comctl32 is loaded twice, by LoadLibrary: version 5 (no activation
 // context) and version 6 (an activation context from a Common-Controls 6.0
@@ -739,6 +753,283 @@ static void sh_program(const char *v, int v6) {
     sh_old(v, "program", e, first, now, L"first text");
 }
 
+// ------------------------------------------------------------ 5. buffer sizes
+
+/// `n` characters a..z repeated, then a NUL.
+static WCHAR sz_text[256];
+static char sz_texta[256];
+static const WCHAR *az(int n) {
+    for (int i = 0; i < n; i++)
+        sz_text[i] = (WCHAR)('a' + i % 26);
+    sz_text[n] = 0;
+    return sz_text;
+}
+static const char *aza(int n) {
+    for (int i = 0; i < n; i++)
+        sz_texta[i] = (char)('a' + i % 26);
+    sz_texta[n] = 0;
+    return sz_texta;
+}
+
+/// A decimal number as text, in one of four rotating buffers (a key may
+/// hold two).
+static const char *num(long long v) {
+    static char b[4][24];
+    static int which;
+    char *d = b[which++ & 3];
+    char t[24];
+    int n = 0, k = 0;
+    unsigned long long u = v < 0 ? (unsigned long long)-v : (unsigned long long)v;
+    do {
+        t[n++] = (char)('0' + u % 10);
+        u /= 10;
+    } while (u);
+    if (v < 0)
+        d[k++] = '-';
+    while (n)
+        d[k++] = t[--n];
+    d[k] = 0;
+    return d;
+}
+
+/// "a.b" into a static buffer, for a key part made of two.
+static const char *pair(const char *a, const char *b) {
+    static char p[64];
+    int n = 0;
+    while (*a && n < 30)
+        p[n++] = *a++;
+    p[n++] = '.';
+    while (*b && n < 62)
+        p[n++] = *b++;
+    p[n] = 0;
+    return p;
+}
+
+/// An Edit of the parent (the version 6 context active or not) with a
+/// window name.
+static HWND sz_edit(int v6, DWORD style, const WCHAR *name, UINT id) {
+    if (v6)
+        ctx_activate();
+    HWND c = CreateWindowExW(0, L"Edit", name, WS_CHILD | WS_VISIBLE | style, 10, 10, 400, 200, parent,
+                             (HMENU)(UINT_PTR)id, GetModuleHandleW(0), 0);
+    if (v6)
+        ctx_deactivate();
+    return c;
+}
+
+/// EM_REPLACESEL of one character at the end of the text.
+static void sz_append(HWND e, int at) {
+    SendMessageW(e, EM_SETSEL, (WPARAM)at, (LPARAM)at);
+    SendMessageW(e, EM_REPLACESEL, FALSE, (LPARAM)L"x");
+}
+
+/// LocalSize of the Edit's handle: created with a name of each length,
+/// or empty and then given the text by SetWindowTextW.
+static void sz_create_settext(const char *v, int v6) {
+    static const int lens[] = {0, 1, 7, 8, 9, 15, 16, 17, 31, 32, 33, 63, 64, 65, 100, 200};
+    for (unsigned i = 0; i < sizeof lens / sizeof lens[0]; i++) {
+        HWND e = sz_edit(v6, ES_MULTILINE | ES_AUTOVSCROLL, az(lens[i]), 70);
+        if (!e) {
+            kv(key(v, "sz", "create", num(lens[i])), "no-window");
+            continue;
+        }
+        sh_size(key(v, "sz", "create", num(lens[i])), (HLOCAL)SendMessageW(e, EM_GETHANDLE, 0, 0));
+        DestroyWindow(e);
+    }
+    for (unsigned i = 0; i < sizeof lens / sizeof lens[0]; i++) {
+        HWND e = sz_edit(v6, ES_MULTILINE | ES_AUTOVSCROLL, L"", 71);
+        if (!e) {
+            kv(key(v, "sz", "settext", num(lens[i])), "no-window");
+            continue;
+        }
+        SetWindowTextW(e, az(lens[i]));
+        sh_size(key(v, "sz", "settext", num(lens[i])), (HLOCAL)SendMessageW(e, EM_GETHANDLE, 0, 0));
+        DestroyWindow(e);
+    }
+    pump();
+}
+
+/// One character at a time: each size the handle passes through, and
+/// whether its value ever changed.
+static void sz_grow(const char *v, int v6) {
+    HWND e = sz_edit(v6, ES_MULTILINE | ES_AUTOVSCROLL, L"", 72);
+    if (!e) {
+        kv(key(v, "sz", "grow", "created"), "no");
+        return;
+    }
+    HLOCAL first = (HLOCAL)SendMessageW(e, EM_GETHANDLE, 0, 0);
+    SIZE_T last = LocalSize(first);
+    kvd(key(v, "sz", "grow", "at-0"), (long long)last);
+    int changed = 0;
+    for (int n = 1; n <= 200; n++) {
+        sz_append(e, n - 1);
+        HLOCAL h = (HLOCAL)SendMessageW(e, EM_GETHANDLE, 0, 0);
+        if (h != first)
+            changed = 1;
+        SIZE_T s = LocalSize(h);
+        if (s != last) {
+            out(v);
+            out(".sz.grow.at-");
+            dec(n);
+            out("=");
+            dec((long long)s);
+            out("\n");
+            last = s;
+        }
+    }
+    kv(key(v, "sz", "grow", "handle-changed"), changed ? "yes" : "no");
+    kvd(key(v, "sz", "grow", "final-length"), GetWindowTextLengthW(e));
+    DestroyWindow(e);
+    pump();
+}
+
+/// SetWindowTextW with 200 characters, then 5, then none.
+static void sz_shrink(const char *v, int v6) {
+    HWND e = sz_edit(v6, ES_MULTILINE | ES_AUTOVSCROLL, L"", 73);
+    if (!e) {
+        kv(key(v, "sz", "shrink", "created"), "no");
+        return;
+    }
+    HLOCAL first = 0;
+    int changed = 0;
+    static const int lens[] = {200, 5, 0};
+    for (int i = 0; i < 3; i++) {
+        SetWindowTextW(e, az(lens[i]));
+        HLOCAL h = (HLOCAL)SendMessageW(e, EM_GETHANDLE, 0, 0);
+        if (!i)
+            first = h;
+        else if (h != first)
+            changed = 1;
+        sh_size(key(v, "sz", "shrink", num(lens[i])), h);
+    }
+    kv(key(v, "sz", "shrink", "handle-changed"), changed ? "yes" : "no");
+    DestroyWindow(e);
+    pump();
+}
+
+/// A program's handle of `bytes` (LMEM_MOVEABLE | LMEM_ZEROINIT) holding
+/// `n` characters and a NUL.
+static HLOCAL sz_handle(int bytes, int n) {
+    HLOCAL h = LocalAlloc(LMEM_MOVEABLE | LMEM_ZEROINIT, (SIZE_T)bytes);
+    WCHAR *p = h ? LocalLock(h) : 0;
+    if (p) {
+        az(n);
+        for (int i = 0; i <= n; i++)
+            p[i] = sz_text[i];
+        LocalUnlock(h);
+    }
+    return h;
+}
+
+/// EM_SETHANDLE with a program's handle: its size before, right after,
+/// after GetWindowTextLengthW and after a second handle replaced it; then,
+/// on a fresh Edit, after one character inserted at the end.
+static void sz_set(const char *v, int v6) {
+    static const int pairs[][2] = {{2, 0}, {22, 10}, {52, 10}, {64, 10}, {200, 10}, {82, 40}, {84, 41}, {600, 10}};
+    for (unsigned i = 0; i < sizeof pairs / sizeof pairs[0]; i++) {
+        int bytes = pairs[i][0], n = pairs[i][1];
+        char at[16];
+        int k = 0;
+        for (const char *s = num(bytes); *s; s++)
+            at[k++] = *s;
+        at[k++] = '.';
+        for (const char *s = num(n); *s; s++)
+            at[k++] = *s;
+        at[k] = 0;
+        HWND e = sz_edit(v6, ES_MULTILINE | ES_AUTOVSCROLL, L"", 74);
+        HLOCAL h = sz_handle(bytes, n);
+        if (!e || !h) {
+            kv(key(v, "sz", "set", at), !e ? "no-window" : "no-handle");
+            if (e)
+                DestroyWindow(e);
+            continue;
+        }
+        sh_size(key(v, "sz", "set", pair(at, "before")), h);
+        SendMessageW(e, EM_SETHANDLE, (WPARAM)h, 0);
+        sh_size(key(v, "sz", "set", pair(at, "after-set")), h);
+        kv(key(v, "sz", "set", pair(at, "same-handle")), (HLOCAL)SendMessageW(e, EM_GETHANDLE, 0, 0) == h ? "yes" : "no");
+        kvd(key(v, "sz", "set", pair(at, "length")), GetWindowTextLengthW(e));
+        sh_size(key(v, "sz", "set", pair(at, "after-length")), h);
+        SendMessageW(e, EM_SETHANDLE, (WPARAM)local_text(L"new"), 0);
+        sh_size(key(v, "sz", "set", pair(at, "after-replace")), h);
+        DestroyWindow(e);
+        // The program's handle `h` is the program's again: left allocated.
+        HWND f = sz_edit(v6, ES_MULTILINE | ES_AUTOVSCROLL, L"", 75);
+        HLOCAL g = sz_handle(bytes, n);
+        if (!f || !g) {
+            kv(key(v, "sz", "set", pair(at, "insert")), !f ? "no-window" : "no-handle");
+            if (f)
+                DestroyWindow(f);
+            continue;
+        }
+        SendMessageW(f, EM_SETHANDLE, (WPARAM)g, 0);
+        sz_append(f, n);
+        HLOCAL now = (HLOCAL)SendMessageW(f, EM_GETHANDLE, 0, 0);
+        sh_size(key(v, "sz", "set", pair(at, "insert")), now);
+        kv(key(v, "sz", "set", pair(at, "insert-same-handle")), now == g ? "yes" : "no");
+        kvd(key(v, "sz", "set", pair(at, "insert-length")), GetWindowTextLengthW(f));
+        DestroyWindow(f);
+    }
+    pump();
+}
+
+/// A single-line Edit created with a name: its handle's size, or
+/// gethandle=NULL when EM_GETHANDLE gives none.
+static void sz_single(const char *v, int v6) {
+    static const int lens[] = {0, 8, 33};
+    for (unsigned i = 0; i < 3; i++) {
+        HWND e = sz_edit(v6, ES_AUTOHSCROLL, az(lens[i]), 76);
+        if (!e) {
+            kv(key(v, "sz", "single", num(lens[i])), "no-window");
+            continue;
+        }
+        HLOCAL h = (HLOCAL)SendMessageW(e, EM_GETHANDLE, 0, 0);
+        if (!h)
+            kv(key(v, "sz", "single", pair(num(lens[i]), "gethandle")), "NULL");
+        else
+            sh_size(key(v, "sz", "single", num(lens[i])), h);
+        DestroyWindow(e);
+    }
+    pump();
+}
+
+/// A multiline Edit made by CreateWindowExA with an ANSI name: its
+/// handle's size, and units=1 when byte 1 of the locked text of a's is not
+/// 0 (one byte a character), 2 when it is, "-" for the empty text (nothing
+/// to judge) or when the handle does not lock.
+static void sz_ansi(const char *v, int v6) {
+    static const int lens[] = {0, 8, 33};
+    for (unsigned i = 0; i < 3; i++) {
+        if (v6)
+            ctx_activate();
+        HWND e = CreateWindowExA(0, "Edit", aza(lens[i]), WS_CHILD | WS_VISIBLE | ES_MULTILINE | ES_AUTOVSCROLL, 10,
+                                 10, 400, 200, parent, (HMENU)(UINT_PTR)77, GetModuleHandleW(0), 0);
+        if (v6)
+            ctx_deactivate();
+        if (!e) {
+            kv(key(v, "sz", "ansi", num(lens[i])), "no-window");
+            continue;
+        }
+        HLOCAL h = (HLOCAL)SendMessageW(e, EM_GETHANDLE, 0, 0);
+        sh_size(key(v, "sz", "ansi", num(lens[i])), h);
+        const unsigned char *p = h && lens[i] ? LocalLock(h) : 0;
+        kv(key(v, "sz", "ansi", pair(num(lens[i]), "units")), !p ? "-" : p[1] ? "1" : "2");
+        if (p)
+            LocalUnlock(h);
+        DestroyWindow(e);
+    }
+    pump();
+}
+
+static void sz_family(const char *v, int v6) {
+    sz_create_settext(v, v6);
+    sz_grow(v, v6);
+    sz_shrink(v, v6);
+    sz_set(v, v6);
+    sz_single(v, v6);
+    sz_ansi(v, v6);
+}
+
 // ------------------------------------------------------------ main
 
 void entry(void) {
@@ -762,6 +1053,9 @@ void entry(void) {
     wb_family("user32", 0, "wb-multi", ES_MULTILINE | ES_AUTOVSCROLL, multi_text, 14);
     wb_family("cc6", 1, "wb-single", ES_AUTOHSCROLL, single_text, 8);
     wb_family("cc6", 1, "wb-multi", ES_MULTILINE | ES_AUTOVSCROLL, multi_text, 14);
+
+    sz_family("user32", 0);
+    sz_family("cc6", 1);
 
     // Last: the old handles may be freed twice here.
     sh_destroy("user32", 0);
