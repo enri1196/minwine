@@ -1,0 +1,10 @@
+controls buttons: ok
+controls edits: ok
+controls lists: ok
+controls combo: ok
+controls scrollbars: ok
+observe controls dd-qgd.1 cf=0x000f name=none ptd=NULL aspect=1 lindex=-1 tymed=1
+observe controls dd-calls Iecc8691b,I94ea2b94,I2132b005,I00000003,I0000001b,I00000000,I00000018,I334d391f,I00000040,I334d391f,I94ea2b94,I334d391f,I77dd1250,I334d391f,Ibfd60505,I334d391f,I143715d9,Ia914f499,Iea5d0de4,I816e5b3e
+observe controls dd-qgd-count 1
+controls dragdrop: ok
+m9 mouse raw controls: pass
