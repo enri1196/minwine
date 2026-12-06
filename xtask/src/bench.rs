@@ -1357,7 +1357,7 @@ mod tests {
     #[test]
     fn validates_checked_in_manifest_and_unready_work() {
         let workloads = load(&util::root()).unwrap();
-        assert_eq!(workloads.iter().filter(|w| w.state == State::Ready).count(), 33);
+        assert_eq!(workloads.iter().filter(|w| w.state == State::Ready).count(), 35);
         assert!(workloads.iter().any(|w| w.id == "heap-contention"
             && w.state == State::Ready
             && w.exe == "bench_heap_contention.exe"

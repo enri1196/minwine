@@ -99,6 +99,8 @@ workloads and user32 for the four window-message workloads (D547).
 | `create-process` | `CreateProcessW` of the program's own exe, which exits at once with code 42, `WaitForSingleObject`, `GetExitCodeProcess` (checked), `CloseHandle` of both handles |
 | `named-object-open` | `OpenEventW` or `OpenMutexW` (alternately), by name, of an object a child process created, and `CloseHandle` |
 | `named-object-open-local` | `named-object-open`'s batch on objects the program created itself |
+| `event-ping-pong-process` | `event-ping-pong`'s round trip between two processes: the program and its own exe as the responder, through two unnamed auto-reset events whose inheritable handles the responder inherits; the responder's exit code is its count (M9 Task 44, row 22) |
+| `event-ping-pong-named` | `event-ping-pong`'s round trip between two threads of one process through two named auto-reset events, which minwine keeps in the prefix's shared region (D537) rather than the process's engine (M9 Task 44, row 22) |
 
 The window-message workloads use message-only windows (a parent of
 `HWND_MESSAGE`), so they need no display: Wine and Proton run without
@@ -110,7 +112,9 @@ process id, makes one untimed send, times its own batch and sends the
 result to the parent, which prints the line; process start is outside the
 timing. `create-process` times the whole child lifetime. In
 `named-object-open` a child creates the objects, signals a named event and
-waits until the batch is over. Every child is waited for, its exit code
+waits until the batch is over. In `event-ping-pong-process` the
+child inherits the two events and signals `pong` once when it is ready;
+the timed batch starts after that. Every child is waited for, its exit code
 checked and its handles closed, and the named objects must be gone once
 their creator has exited.
 

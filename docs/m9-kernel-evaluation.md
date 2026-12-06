@@ -1,9 +1,10 @@
 # M9 Task 44: evaluation of newer Linux facilities
 
-**Draft, 2026-12-05; revised 2026-12-06 (Task 44, slice 1).** This table is
-the deliverable that plan Task 44 asks for (`docs/m9-implementation-tasks.md`,
-Task 44, item 1). It records no decision of its own. Rows 11 to 13 were
-settled by the user on 2026-12-05, ahead of the task, in D722.
+**Draft, 2026-12-05; revised 2026-12-06 (Task 44, slices 1 and 2).** This
+table is the deliverable that plan Task 44 asks for
+(`docs/m9-implementation-tasks.md`, Task 44, item 1). It records no
+decision of its own. Rows 11 to 13 were settled by the user on 2026-12-05,
+ahead of the task, in D722.
 
 - Task 44 was claimed on 2026-12-06 (commit `4db13939`). D726 removed its
   dependency on Task 43.
@@ -41,8 +42,10 @@ settled by the user on 2026-12-05, ahead of the task, in D722.
   session's fetches. The kernel source and commit messages above were read
   from the GitHub mirror of Linus Torvalds' tree (`torvalds/linux`), by tag
   and by commit id. The commit links in the rows point to git.kernel.org.
-- Not run: any benchmark, and the `vm.memfd_noexec` values 1 and 2 (setting
-  the sysctl needs root, also inside a user namespace; row 20).
+- One benchmark run, for row 22 (slice 2,
+  `docs/m9-evidence/task44-row22-family-path/`).
+- Not run: any other benchmark, and the `vm.memfd_noexec` values 1 and 2
+  (setting the sysctl needs root, also inside a user namespace; row 20).
 
 ## Summary
 
@@ -79,7 +82,7 @@ Every "Proposed" below is proposed, not recorded.
 | 19 | `mseal` | an immutable runtime mapping | reasoned (mappings surveyed) | reject |
 | 20 | `MFD_NOEXEC_SEAL`, `MFD_EXEC` | the runtime's memfds | reasoned (host probe) | reject; no host-sysctl problem found; never pass `MFD_EXEC` |
 | 21 | Newer stable kernel APIs | — | surveyed | rows 23 to 30, and the sub-table under row 21 |
-| 22 | The family path's cost (handed over by D272) | cross-process sync objects | open | measure if it matters |
+| 22 | The family path's cost (handed over by D272) | sync objects in the prefix region | measured (`event-ping-pong-process`, `event-ping-pong-named`) | keep the family path as it is for M9: 5.3x the local fast path, 1.7x the local gateway path, 2.8x faster than Wine |
 | 23 | `IORING_OP_FUTEX_WAIT` as a required opcode | the pipe-quota wait (D285) | reasoned | retain as required; drop the fallback |
 | 24 | `IORING_TIMEOUT_IMMEDIATE_ARG` | the reactor's timeouts (D722) | reasoned | defer: check it with `IORING_TIMEOUT_ABS` first |
 | 25 | `IORING_OP_WAITID` | child exit (D278) | reasoned | reject |
@@ -89,13 +92,14 @@ Every "Proposed" below is proposed, not recorded.
 | 29 | `PAGEMAP_SCAN` with userfaultfd write-protect | `MEM_WRITE_WATCH` | reasoned | defer to whoever implements write watch |
 | 30 | `getrandom` in the vDSO | `\Device\CNG` random bytes | reasoned | reject for M9 |
 
-Now: 8 rows decided, 3 measured, 17 reasoned, 1 surveyed (21), 1 open (22).
+Now: 8 rows decided, 4 measured, 17 reasoned, 1 surveyed (21), none open.
 
 - The reasoned rows close with a cited reason and no prototype, if the user
   agrees. Rows 23 to 30 are new, from the survey of row 21.
 - Row 3 needs a measurement on a workload where the reactor is the
-  bottleneck (later slice). Row 22 first needs the user to say whether it
-  matters (later slice).
+  bottleneck (later slice).
+- Row 22 was measured in slice 2 (the user asked for the benchmark on
+  2026-12-06). Its disposition is proposed, not recorded.
 - Row 20 found no correctness problem with `vm.memfd_noexec`. It found that
   the draft's suggested fix (`MFD_EXEC` on section backings) would break
   every unnamed pagefile section and every image section on a host with
@@ -858,18 +862,67 @@ are rejected in one line each below.
 | D243, D218 | `futex_waitv` | 17 |
 | D272 | the family path's cost against the local path ("a benchmark is Task 44's if it matters") | 22 |
 
-### 22. The family path's cost: open
+### 22. The family path's cost: measured
 
-- **Call site.** Sync objects shared by a process family go through the
-  family arena (D272). Local objects never touch it.
-- **Workload.** `named-object-open` opens an event or a mutex that a child
-  process created, and `named-object-open-local` one the program created
-  itself (`tests/bench/manifest.txt`). Together they compare the two paths
-  for opening by name. Waits and signals on a family object have no
-  workload yet.
-- **Proposed.** Ask the user whether it matters for M9. If it does, add a
-  wait/signal workload for a family object and record the numbers. If not,
-  record that it was not measured, and why.
+- **Call site.** Events, mutexes and semaphores in the prefix's object region
+  (D272, amended by D276, D532, D537): an object exported to a child is
+  promoted there, and every named one is created there, because every root
+  process joins the region at start (`runtime::nt_layer` calls `join_prefix`;
+  `waits.rs`, `create`). A wait on such an object takes the arena lock, then
+  its engine lock, and sleeps on a poke word after a 2 µs poll (D600).
+  Unnamed objects that are never exported stay in the process's engine,
+  with the guest fast path (D421, D422).
+- **Workloads (slice 2).** Two new common workloads, each shaped as
+  `event-ping-pong`: 20,000 round trips, every wait checked to return
+  `WAIT_OBJECT_0`, the count as the checksum.
+  - `event-ping-pong-process`: two processes, through two unnamed events
+    whose inheritable handles the child inherits (promoted at export). The
+    child's exit code is its count; process start is outside the timing.
+  - `event-ping-pong-named`: two threads of one process, through two named
+    events: the region's path without a second process.
+  - The existing `named-object-open-local` opens region objects too since
+    D537, so it does not compare the two paths as this row's draft said.
+- **Run.** `cargo xtask bench --engines minwine,wine,proton --warmups 5
+  --samples 30 event-ping-pong event-ping-pong-process event-ping-pong-named`,
+  interleaved, release build, exit 0. Ryzen 7 9800X3D, Linux 7.3.6,
+  governor `performance`, load average under 1. A probe, `event-ping-pong`
+  with alertable waits (no guest fast path, D421), gives the local path
+  through the gateway, in a second interleaved minwine run.
+  Evidence: `docs/m9-evidence/task44-row22-family-path/`.
+- **Results, ns per round trip, median (IQR), p95:**
+
+  | workload | minwine | Wine 11.23 (ntsync) | GE-Proton11-7 |
+  |---|---|---|---|
+  | `event-ping-pong` (local) | 121.0 (5.8), 127.8 | 2,037.9 (370.3), 2,356.9 | 2,045.0 (270.1), 2,272.1 |
+  | `event-ping-pong-process` (family) | 637.8 (7.9), 650.1 | 1,815.8 (361.4), 2,130.5 | 1,776.9 (211.9), 2,013.9 |
+  | `event-ping-pong-named` (family) | 763.4 (21.5), 808.3 | 1,918.3 (240.9), 2,173.7 | 2,116.0 (304.9), 2,505.7 |
+  | probe: local, alertable (second run) | 380.3 (22.4), 418.8 | not run | not run |
+
+  - Family against the local fast path: 5.3 (two processes) and 6.3 (one
+    process). Against the local gateway path: 1.7 and 1.9 (the probe run).
+  - No heavy tail: the family p95 is within 2% and 6% of the median.
+  - minwine's family round trip is 2.8 times faster than Wine's and
+    Proton's; they have one path for both cases.
+- **Why (profile and code; `README.md` there).** Nobody sleeps: tens of
+  context switches per 20,000 round trips, so the 250 ms sleep cap and the
+  poke's futex wake are not on this path. About half of the difference
+  from the local fast path is the gateway crossing, which the fast path
+  avoids and every family call pays. The rest is inferred: the arena lock
+  (a robust `pthread_mutex_timedlock` with a `CLOCK_REALTIME` read on every
+  lock, D537; a robust mutex goes to the futex at once under contention,
+  and the family runs spend 4 to 10 ms of system time per launch against
+  0 to 2 ms locally), two locks and a waiter-slot registration per wait, and,
+  in one process, contention on the shared engine lock.
+- **Proposed.** Keep the family path as it is for M9, proposed, not recorded.
+  - The cost is user-space locking and gateway crossings. No Linux facility
+    in this evaluation changes it: `futex_waitv` (row 17) would change only
+    sleeping waits, and none sleep here.
+  - No M9 target is known to be bound by cross-process event round trips,
+    and the path is already faster than Wine's.
+  - Non-kernel follow-ups, for whoever owns the region if a target needs
+    them, not proposed here: a trylock before the timed lock, which would
+    skip the clock read when the lock is free; a guest fast path for region
+    events (D421 excludes them).
 
 ## Item 6: what has been dropped
 

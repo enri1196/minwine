@@ -1,0 +1,139 @@
+schema=2
+kind=comparison
+
+command=["git", "rev-parse", "HEAD"]
+7392dcbc5d019eb719d3ba7af2975c14f3c63898
+
+command=["git", "status", "--porcelain=v1", "--untracked-files=no"]
+ M tests/bench/README.md
+ M tests/bench/manifest.txt
+ M xtask/src/bench.rs
+
+command=["uname", "-a"]
+Linux cachyos-pc 7.3.6-3-cachyos #1 SMP PREEMPT_DYNAMIC Thu, 26 Nov 2026 16:11:45 +0000 x86_64 GNU/Linux
+
+command=["rustc", "-Vv"]
+rustc 1.100.1 (20ddd0171 2026-11-25)
+binary: rustc
+commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+commit-date: 2026-11-25
+host: x86_64-unknown-linux-gnu
+release: 1.100.1
+LLVM version: 23.1.5
+
+command=["lscpu"]
+Architecture:                            x86_64
+CPU op-mode(s):                          32-bit, 64-bit
+Address sizes:                           48 bits physical, 48 bits virtual
+Byte Order:                              Little Endian
+CPU(s):                                  16
+On-line CPU(s) list:                     0-15
+Vendor ID:                               AuthenticAMD
+Model name:                              AMD Ryzen 7 9800X3D 8-Core Processor
+CPU family:                              26
+Model:                                   68
+Thread(s) per core:                      2
+Core(s) per socket:                      8
+Socket(s):                               1
+Stepping:                                0
+Microcode version:                       0xb404022
+Frequency boost:                         enabled
+CPU(s) scaling MHz:                      99%
+CPU max MHz:                             5271,6221
+CPU min MHz:                             603,3790
+BogoMIPS:                                9400,28
+Flags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ht syscall nx mmxext fxsr_opt pdpe1gb rdtscp lm constant_tsc rep_good amd_lbr_v2 nopl xtopology nonstop_tsc cpuid extd_apicid aperfmperf rapl pni pclmulqdq monitor ssse3 fma cx16 sse4_1 sse4_2 movbe popcnt aes xsave avx f16c rdrand lahf_lm cmp_legacy svm extapic cr8_legacy abm sse4a misalignsse 3dnowprefetch osvw ibs skinit wdt tce topoext perfctr_core perfctr_nb bpext perfctr_llc mwaitx cpuid_fault cpb cat_l3 cdp_l3 hw_pstate ssbd mba perfmon_v2 ibrs ibpb stibp ibrs_enhanced vmmcall fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid cqm rdt_a avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves cqm_llc cqm_occup_llc cqm_mbm_total cqm_mbm_local user_shstk avx_vnni avx512_bf16 clzero irperf xsaveerptr rdpru wbnoinvd cppc arat npt lbrv svm_lock nrip_save tsc_scale vmcb_clean flushbyasid decodeassists pausefilter pfthreshold v_vmsave_vmload vgif v_spec_ctrl vnmi avx512vbmi umip pku ospke avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg avx512_vpopcntdq rdpid bus_lock_detect movdiri movdir64b overflow_recov succor smca fsrm avx512_vp2intersect flush_l1d amd_lbr_pmc_freeze
+Virtualization:                          AMD-V
+L1d cache:                               384 KiB (8 instances)
+L1i cache:                               256 KiB (8 instances)
+L2 cache:                                8 MiB (8 instances)
+L3 cache:                                96 MiB (1 instance)
+NUMA node(s):                            1
+NUMA node0 CPU(s):                       0-15
+Vulnerability Gather data sampling:      Not affected
+Vulnerability Ghostwrite:                Not affected
+Vulnerability Indirect target selection: Not affected
+Vulnerability Itlb multihit:             Not affected
+Vulnerability L1tf:                      Not affected
+Vulnerability Mds:                       Not affected
+Vulnerability Meltdown:                  Not affected
+Vulnerability Mmio stale data:           Not affected
+Vulnerability Old microcode:             Not affected
+Vulnerability Reg file data sampling:    Not affected
+Vulnerability Retbleed:                  Not affected
+Vulnerability Spec rstack overflow:      Mitigation; IBPB on VMEXIT only
+Vulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl
+Vulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization
+Vulnerability Spectre v2:                Mitigation; Enhanced / Automatic IBRS; IBPB conditional; STIBP always-on; PBRSB-eIBRS Not affected; BHI Not affected
+Vulnerability Srbds:                     Not affected
+Vulnerability Tsa:                       Vulnerable: No microcode
+Vulnerability Tsx async abort:           Not affected
+Vulnerability Vmscape:                   Mitigation; IBPB on VMEXIT
+
+cli-sha256=c96fea7f546f84d8fcaa726076ac50517b9e85ad567f9853ed66efa3b4bfedf8  /home/enrico/Projects/minwine/target/release/minwine
+
+manifest-sha256=a8a051243d728d30b013ebb617b5ffbf5ccf7aee2d227a9c0f455ffd97afa38e  /home/enrico/Projects/minwine/tests/bench/manifest.txt
+
+guest-dll-sha256=d8890dee9b01e02205e25cf90fcd75044f59bc180e34306f8d590e39e3594bc1  /home/enrico/Projects/minwine/target/guest/system32/ntdll.dll
+
+guest-dll-sha256=953c69f5b97f6aad0fe671a7685e269db1ad70dab970d5363fa784e64ee614f3  /home/enrico/Projects/minwine/target/guest/system32/kernelbase.dll
+
+guest-dll-sha256=1c13af62f03e178987b2a9ebd16b1a9c8129ecfd231f8a5035ac1326a43271ae  /home/enrico/Projects/minwine/target/guest/system32/kernel32.dll
+
+governor=performance
+epp=performance
+boost=1
+loadavg=1.10 0.65 0.37 1/2168 257129
+warmups=5
+samples=30
+order=rotating per round
+timeout=60s
+first-timeout=600s
+workload event-ping-pong Guest sha256=4ddc944ab561560b4bd3867644d6701a82212aa1ecf9cc2ae064f1dce1fff2d8  /home/enrico/Projects/minwine/target/guest-progs/bench_event.exe
+workload event-ping-pong-process Guest sha256=95dfe0fb34419d022441c4e43a82fb20d898fc285fb99945893a94146234bd48  /home/enrico/Projects/minwine/target/guest-progs/bench_event_process.exe
+workload event-ping-pong-named Guest sha256=06ba9f874561f4aa997ee7b63aa3972715ca789c3e5b4c5f77decae2d73308c9  /home/enrico/Projects/minwine/target/guest-progs/bench_event_named.exe
+
+engine=minwine
+program=/home/enrico/Projects/minwine/target/release/minwine
+sha256=c96fea7f546f84d8fcaa726076ac50517b9e85ad567f9853ed66efa3b4bfedf8  /home/enrico/Projects/minwine/target/release/minwine
+pinned=this build
+server=none (single process)
+
+engine=wine
+program=/usr/bin/wine
+sha256=ff0af7db1b293ef0265b8a25ea4a55774ae8a0ff1cfe584071364c56df2769c0  /usr/bin/wine
+pinned=no
+env WINEDEBUG=-all
+env WINEDLLOVERRIDES=mscoree,mshtml=;winedbg.exe=d
+env LANG=C.UTF-8
+env LC_ALL=C.UTF-8
+env TZ=UTC
+env WINEPREFIX=/home/enrico/Projects/minwine/target/bench/7392dcbc5d01-dirty/cachyos-pc/1796574547372890210-248483/engines/wine/prefix
+package=wine
+package-version=11.23-1.1
+package-repository=cachyos-extra-znver4
+package-architecture=x86_64_v4
+file-sha256=ff0af7db1b293ef0265b8a25ea4a55774ae8a0ff1cfe584071364c56df2769c0  /usr/bin/wine
+file-sha256=c8e5e1488e4b8468df7d1cb3827c7e2ba6f1ef7982a2baf572ad84d14a9c7caf  /usr/bin/wineserver
+file-sha256=b10c05e5fda8002d62276e013b55458f9fc9ac1053a219d6bccbd227dcf9685a  /usr/lib/wine/x86_64-unix/wine-preloader
+file-sha256=470333ff693892d10c4d6102f053b699efe3e55156755b470375cd8d1800f436  /usr/lib/wine/x86_64-unix/ntdll.so
+file-sha256=aa797ed453629c2636e2d3b1ca7674c86ef89bcd50179ddfc916a5c72e82b625  /usr/lib/wine/x86_64-windows/ntdll.dll
+version=wine-11.23
+wineserver-sha256=c8e5e1488e4b8468df7d1cb3827c7e2ba6f1ef7982a2baf572ad84d14a9c7caf  /usr/bin/wineserver
+server=persistent wineserver started before wineboot and timing (warm)
+
+engine=proton
+program=/home/enrico/Projects/minwine/target/bench/engines/GE-Proton11-7/proton
+sha256=c0fe398829c78c82b26d39c20fbeb6b28d1e46941723962d794d7e5f67d402be  /home/enrico/Projects/minwine/target/bench/engines/GE-Proton11-7/proton
+pinned=yes GE-Proton11-7 sha512=7db87e9787e20c35cbdac26018431d5794626b626e4067b050684e45a88cc2ca229d7d263519eafb2e168cde5bef57611065d159d3685aaec152ccb9abe3073f url=https://github.com/GloriousEggroll/proton-ge-custom/releases/download/GE-Proton11-7/GE-Proton11-7-x86_64.tar.gz
+env WINEDEBUG=-all
+env WINEDLLOVERRIDES=mscoree,mshtml=;winedbg.exe=d
+env LANG=C.UTF-8
+env LC_ALL=C.UTF-8
+env TZ=UTC
+env STEAM_COMPAT_DATA_PATH=/home/enrico/Projects/minwine/target/bench/7392dcbc5d01-dirty/cachyos-pc/1796574547372890210-248483/engines/proton/compatdata
+env STEAM_COMPAT_CLIENT_INSTALL_PATH=/home/enrico/Projects/minwine/target/bench/7392dcbc5d01-dirty/cachyos-pc/1796574547372890210-248483/engines/proton/client
+version=1789520217 GE-Proton11-7
+wineserver-sha256=01234c8149d377a114c7ec78efe3d3a3d0e9d60da54601534a5c69c95718ce31  /home/enrico/Projects/minwine/target/bench/engines/GE-Proton11-7/files/bin/wineserver
+verb=runinprefix (no steam.exe client bridge)
+server=persistent wineserver started after prefix creation, before timing (warm)

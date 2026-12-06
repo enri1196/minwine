@@ -1,0 +1,81 @@
+=== bench_event_named
+  8.12%  guest-main  minwine  [.] <nt_layer::sync::Engine>::wait_spinning
+  5.58%  guest-main  minwine  [.] <gateway::InProcessGateway>::run
+  5.03%  guest-thread-18  minwine  [.] <nt_layer::sync::Engine>::wait_spinning
+  3.63%  guest-thread-19  minwine  [.] <nt_layer::sync::Engine>::wait_spinning
+  3.49%  guest-thread-18  minwine  [.] <gateway::InProcessGateway>::run
+  3.19%  guest-main  [vdso]  [.] __vdso_clock_gettime
+  2.96%  guest-main  minwine  [.] <runtime::dispatch::Runtime<runtime::LinuxHost>>::gw_call
+  2.65%  guest-main  libc.so.6  [.] 0x00000000000b266e
+  2.59%  guest-main  minwine  [.] <runtime::dispatch::Runtime<runtime::LinuxHost>>::dispatch
+  2.09%  guest-thread-19  minwine  [.] <gateway::InProcessGateway>::run
+  2.08%  guest-main  [unknown]  [k] 0000000000000000
+  2.07%  guest-thread-18  libc.so.6  [.] 0x00000000000b266e
+  1.88%  guest-thread-18  minwine  [.] <runtime::dispatch::Runtime<runtime::LinuxHost>>::gw_call
+  1.78%  guest-main  minwine  [.] <std::sys::sync::mutex::futex::Mutex>::lock_contended
+  1.67%  guest-thread-18  [vdso]  [.] __vdso_clock_gettime
+  1.62%  guest-main  minwine  [.] nt_layer::family::sleep_on
+  1.61%  guest-main  minwine  [.] <nt_layer::family::Family>::set_state
+  1.40%  guest-thread-19  minwine  [.] <runtime::dispatch::Runtime<runtime::LinuxHost>>::gw_call
+  1.37%  guest-main  minwine  [.] nt_layer::waits::wait
+  1.29%  guest-main  minwine  [.] minwine_guest_copy
+  1.25%  guest-thread-18  minwine  [.] <std::sys::sync::mutex::futex::Mutex>::lock_contended
+
+
+=== bench_event_process
+  8.66%  guest-main  minwine  [.] <nt_layer::sync::Engine>::wait_spinning
+  7.97%  guest-main  minwine-child  [.] <nt_layer::sync::Engine>::wait_spinning
+  5.14%  guest-main  [vdso]  [.] __vdso_clock_gettime
+  4.79%  guest-main  [unknown]  [k] 0000000000000000
+  4.56%  guest-main  minwine-child  [.] <gateway::InProcessGateway>::run
+  4.42%  guest-main  libc.so.6  [.] 0x00000000000b266e
+  4.22%  guest-main  minwine  [.] <gateway::InProcessGateway>::run
+  3.66%  guest-main  minwine-child  [.] <runtime::dispatch::Runtime<runtime::LinuxHost>>::gw_call
+  3.45%  guest-main  minwine  [.] <runtime::dispatch::Runtime<runtime::LinuxHost>>::gw_call
+  2.77%  guest-main  minwine-child  [.] <runtime::dispatch::Runtime<runtime::LinuxHost>>::dispatch
+  2.62%  guest-main  minwine  [.] <runtime::dispatch::Runtime<runtime::LinuxHost>>::dispatch
+  2.55%  guest-main  libc.so.6  [.] 0x00000000000b1404
+  2.35%  guest-main  libc.so.6  [.] 0x00000000000b10d7
+  2.18%  guest-main  libc.so.6  [.] pthread_mutex_unlock
+  2.05%  guest-main  minwine-child  [.] nt_layer::family::sleep_on
+  1.90%  guest-main  minwine  [.] nt_layer::family::sleep_on
+  1.87%  guest-main  minwine  [.] minwine_guest_copy
+  1.77%  guest-main  libc.so.6  [.] 0x00000000001b7d13
+  1.72%  guest-main  minwine-child  [.] <nt_layer::family::Family>::set_state
+  1.57%  guest-main  minwine  [.] <nt_layer::family::Family>::set_state
+  1.34%  guest-main  libc.so.6  [.] 0x00000000000b1818
+
+
+=== alertable
+  7.92%  guest-main  minwine  [.] <nt_layer::sync::Engine>::block
+  7.16%  guest-main  minwine  [.] <nt_layer::sync::Engine>::wait_spinning
+  5.72%  guest-main  minwine  [.] <gateway::InProcessGateway>::run
+  5.67%  guest-thread-21  minwine  [.] <nt_layer::sync::Engine>::wait_spinning
+  4.91%  guest-thread-21  minwine  [.] <gateway::InProcessGateway>::run
+  3.05%  guest-main  minwine  [.] core::ptr::drop_glue::<nt_layer::waits::WaitOp>
+  2.49%  guest-main  minwine  [.] <runtime::dispatch::Runtime<runtime::LinuxHost>>::gw_call
+  2.25%  guest-thread-21  minwine  [.] <runtime::dispatch::Runtime<runtime::LinuxHost>>::gw_call
+  2.21%  guest-thread-21  minwine  [.] <std::sys::sync::mutex::futex::Mutex>::lock_contended
+  2.08%  guest-main  minwine  [.] <runtime::dispatch::Runtime<runtime::LinuxHost>>::dispatch
+  2.05%  guest-main  minwine  [.] <nt_layer::sync::State>::signaled
+  2.03%  guest-thread-22  minwine  [.] <nt_layer::sync::Engine>::wait_spinning
+  2.02%  guest-thread-21  minwine  [.] <nt_layer::sync::Engine>::block
+  1.79%  guest-main  libc.so.6  [.] 0x00000000001b7d13
+  1.70%  guest-main  minwine  [.] nt_layer::waits::wait
+  1.70%  guest-thread-22  minwine  [.] <gateway::InProcessGateway>::run
+  1.45%  guest-thread-21  minwine  [.] <runtime::dispatch::Runtime<runtime::LinuxHost>>::dispatch
+  1.33%  guest-thread-21  minwine  [.] <nt_layer::sync::State>::wake
+  1.31%  guest-thread-22  minwine  [.] <nt_layer::sync::Engine>::block
+  1.31%  guest-main  minwine  [.] <nt_layer::sync::State>::wake
+  1.27%  guest-thread-21  minwine  [.] nt_layer::waits::wait
+  1.23%  guest-thread-21  minwine  [.] <nt_layer::sync::State>::signaled
+  1.22%  guest-main  minwine  [.] <nt_layer::Blocking>::run
+
+
+
+libc.so.6 offsets, resolved with `objdump -d /usr/lib/libc.so.6 --start-address=...`:
+  0xb266e   __pthread_mutex_unlock_full+0x34e (right after the unlocking xchg)
+  0xb10d7   __pthread_mutex_clocklock_common+0x27
+  0xb1404   __pthread_mutex_clocklock_common+0x354
+  0xb1818   __pthread_mutex_clocklock_common+0x768
+  0x1b7d13  __memcpy_avx512_unaligned_erms+0x13

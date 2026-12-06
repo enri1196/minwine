@@ -1,0 +1,12 @@
+bench_event.exe exit 0 vol 12 invol 1 user_s 0.006 sys_s 0.002
+bench_event.exe exit 0 vol 11 invol 1 user_s 0.006 sys_s 0.001
+bench_event.exe exit 0 vol 11 invol 0 user_s 0.006 sys_s 0.002
+bench_event_named.exe exit 0 vol 30 invol 1 user_s 0.024 sys_s 0.007
+bench_event_named.exe exit 0 vol 82 invol 4 user_s 0.027 sys_s 0.004
+bench_event_named.exe exit 0 vol 44 invol 1 user_s 0.022 sys_s 0.009
+bench_event_process.exe exit 0 vol 36 invol 3 user_s 0.023 sys_s 0.008
+bench_event_process.exe exit 0 vol 61 invol 3 user_s 0.021 sys_s 0.009
+bench_event_process.exe exit 0 vol 67 invol 0 user_s 0.021 sys_s 0.010
+probe_event_alertable.exe exit 0 vol 16 invol 2 user_s 0.019 sys_s 0.001
+probe_event_alertable.exe exit 0 vol 10 invol 1 user_s 0.020 sys_s 0.000
+probe_event_alertable.exe exit 0 vol 13 invol 3 user_s 0.016 sys_s 0.002

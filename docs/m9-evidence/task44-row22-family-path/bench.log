@@ -1,0 +1,48 @@
+benchmark run: /home/enrico/Projects/minwine/target/bench/7392dcbc5d01-dirty/cachyos-pc/1796574547372890210-248483
+round 1/35 (warmup)
+round 2/35 (warmup)
+round 3/35 (warmup)
+round 4/35 (warmup)
+round 5/35 (warmup)
+round 6/35
+round 7/35
+round 8/35
+round 9/35
+round 10/35
+round 11/35
+round 12/35
+round 13/35
+round 14/35
+round 15/35
+round 16/35
+round 17/35
+round 18/35
+round 19/35
+round 20/35
+round 21/35
+round 22/35
+round 23/35
+round 24/35
+round 25/35
+round 26/35
+round 27/35
+round 28/35
+round 29/35
+round 30/35
+round 31/35
+round 32/35
+round 33/35
+round 34/35
+round 35/35
+# Benchmark report
+
+Revision 7392dcbc5d01-dirty, host cachyos-pc, 5 warmups and 30 samples per engine and workload. Engines: wine znver4 build (wine 11.23-1.1 from cachyos-extra-znver4, x86_64_v4; not pinned), proton pinned to GE-Proton11-7 (D101, D102; see metadata.txt). ns-per-op comes from the guest's own QPC-timed batch, including validation and loop overhead; entry-ms is launch to the CRT-less entry point's first output, lifetime-ms launch to exit, both host-measured. Wine and Proton run with a warm persistent wineserver; Proton through `proton runinprefix`.
+
+| workload | metric | minwine median (IQR) | wine median (IQR) | proton median (IQR) | wine/minwine | proton/minwine |
+|---|---|---:|---:|---:|---:|---:|
+| event-ping-pong | lifetime-ms | 5.690 (0.259) | 44.366 (7.464) | 337.413 (7.643) | 7.80 | 59.30 |
+| event-ping-pong | ns-per-op | 120.977 (5.847) | 2037.938 (370.332) | 2045.015 (270.118) | 16.85 | 16.90 |
+| event-ping-pong-named | lifetime-ms | 18.743 (0.433) | 42.025 (4.915) | 338.447 (6.915) | 2.24 | 18.06 |
+| event-ping-pong-named | ns-per-op | 763.413 (21.477) | 1918.287 (240.851) | 2116.047 (304.949) | 2.51 | 2.77 |
+| event-ping-pong-process | lifetime-ms | 19.235 (0.262) | 43.141 (7.551) | 335.169 (7.221) | 2.24 | 17.43 |
+| event-ping-pong-process | ns-per-op | 637.832 (7.941) | 1815.762 (361.401) | 1776.895 (211.910) | 2.85 | 2.79 |

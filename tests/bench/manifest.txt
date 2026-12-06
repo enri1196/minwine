@@ -37,3 +37,8 @@ copydata-process              ready     guest   bench_copydata.exe        50000
 create-process                ready     guest   bench_create_process.exe  200
 named-object-open             ready     guest   bench_named_open.exe      100000
 named-object-open-local       ready     guest   bench_named_open_local.exe 100000
+# M9 Task 44 row 22: event-ping-pong's round trip on the prefix region's
+# objects (D272, D537): two processes through inherited events, and one
+# process through named events.
+event-ping-pong-process       ready     guest   bench_event_process.exe   20000
+event-ping-pong-named         ready     guest   bench_event_named.exe     20000
