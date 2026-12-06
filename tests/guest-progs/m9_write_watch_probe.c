@@ -60,6 +60,10 @@
 // - region: MemoryRegionInformation at other lengths, QueryVirtualMemoryInformation;
 // - misc: MEM_PHYSICAL with and without the flag, NtResetWriteWatch's
 //   argument errors.
+// r3 (after r2, run 47694833061, hung in kio2 on an end-of-file read with
+// FILE_FLAG_NO_BUFFERING that failed at once and set no event): overlapped
+// waits are bounded and made only for a read that pends; region adds
+// information classes 3 and 7.
 //
 // The program prints "m9 write watch probe: done" and exits 0.
 
@@ -1440,7 +1444,11 @@ static void ov_read(const char *name, HANDLE f, char *dst, DWORD len, DWORD off,
     BOOL ok = ReadFile(f, dst, len, 0, o);
     DWORD e = GetLastError();
     DWORD got = 0;
-    BOOL done = GetOverlappedResult(f, o, &got, TRUE);
+    // A read that failed at once sets no event (r2 waited forever on an
+    // end-of-file read with FILE_FLAG_NO_BUFFERING).
+    if (ok || e == ERROR_IO_PENDING)
+        WaitForSingleObject(ev, 5000);
+    BOOL done = GetOverlappedResult(f, o, &got, FALSE);
     DWORD e2 = GetLastError();
     head(name, "");
     dec(ok);
@@ -1574,7 +1582,8 @@ static void f_kio2(void) {
         got = 0;
         WriteFile(cli, pb, 500, &got, 0);
         got = 0;
-        obs2("kio2-npipe-done-14", "", GetOverlappedResult(srv, o, &got, TRUE), got);
+        WaitForSingleObject(ev, 5000);
+        obs2("kio2-npipe-done-14", "", GetOverlappedResult(srv, o, &got, FALSE), got);
         gwk("kio2-npipe-completed-14", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 48, r, 0);
         zero(o, sizeof *o);
         o->hEvent = ev;
@@ -1584,7 +1593,8 @@ static void f_kio2(void) {
         gwk("kio2-npipe-while-pending-15", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 48, r, 0);
         obs2("kio2-npipe-cancel-15", "", CancelIoEx(srv, o), GetLastError());
         got = 0;
-        BOOL done = GetOverlappedResult(srv, o, &got, TRUE);
+        WaitForSingleObject(ev, 5000);
+        BOOL done = GetOverlappedResult(srv, o, &got, FALSE);
         obs2("kio2-npipe-cancelled-15", "", done, done ? 0 : GetLastError());
         gwk("kio2-npipe-cancelled-15", "", WRITE_WATCH_FLAG_RESET, r, n * PG, 48, r, 0);
     }
@@ -1656,6 +1666,16 @@ static void f_region(void) {
         region_try("plain", p, 2, lens[i]);
     }
     region_try("ww-class7", w, 7, 0x40);
+    // r3: class 3 (MemoryRegionInformation in phnt's numbering; r2's class 2
+    // is the mapped file name).
+    region_try("ww-class3", w, 3, 0x30);
+    region_try("plain-class3", p, 3, 0x30);
+    region_try("plain-class7", p, 7, 0x40);
+    char *wr = (char *)VirtualAlloc(0, 16 * PG, MEM_RESERVE | MEM_WRITE_WATCH, PAGE_READWRITE);
+    if (wr) {
+        region_try("ww-reserved-class7", wr, 7, 0x40);
+        release(wr);
+    }
     region_try("ww-mid", w + 3 * PG, 2, 0x30);
     region_try("image", (char *)GetModuleHandleW(0), 2, 0x30);
     HMODULE kb = GetModuleHandleW(L"kernelbase.dll");
