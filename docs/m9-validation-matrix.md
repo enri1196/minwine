@@ -179,7 +179,7 @@ Each R row now has a probe, a check id in `minwine doctor` (`crates/platform/src
 | `membarrier`, `rseq` | evaluation candidates for per-CPU structures | Task 44 |
 | `mseal`, `MFD_NOEXEC_SEAL` | evaluation for sealing runtime mappings | Task 44 |
 | SQPOLL, IOPOLL, registered buffers, provided-buffer rings | never default; evaluated only | Tasks 10, 44 |
-| Native Wayland protocols beyond `xdg-shell` | per-feature; reported as unsupported when absent | Task 43 |
+| Native Wayland protocols beyond `xdg-shell` | per-feature; reported as unsupported when absent | Task 48 (D726; was Task 43) |
 
 ## 4. Ownership summary by task
 

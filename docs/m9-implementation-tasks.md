@@ -247,7 +247,8 @@ and measurements prove them sound. No ring SQE/CQE address is exposed to guests.
 SDL owns its display connection, surface roles, configure acknowledgements,
 input dispatch and scaling. Prefer SDL APIs. Any missing protocol extension
 must have explicit ownership and use the same display/surface without a second
-event consumer or duplicate role; Task 43 owns that decision. Do not issue direct
+event consumer or duplicate role; the task whose run needs it records a D entry
+first (D726). Do not issue direct
 DRM/KMS changes from an ordinary Wayland client.
 
 Host-native unmodified FAudio plus an original PE XAudio2 facade is the selected
@@ -331,9 +332,9 @@ completion edges; all references go to lower task numbers so the graph is acycli
 | 40 | Terminal console and CRT conio | 07, 15, 27 |
 | 41 | Deferred MUI, resources and loader APIs | 20, 22, 27 |
 | 42 | CRT process/pipe wrappers and deferred aliases | 15, 20, 40 |
-| 43 | Modern Wayland capability integration and M10 surface handoff | 25, 26, 27, 28, 34 |
-| 44 | New-kernel optimization evaluations | 08, 12, 14, 16, 17, 43 |
-| 45 | Reproducible GUI target runner and end-state scripts | 05, 24, 30, 34, 43 |
+| 43 | Dissolved (D726): worksheet to Task 48, surface contract to M10 | — |
+| 44 | New-kernel optimization evaluations | 08, 12, 14, 16, 17 |
+| 45 | Reproducible GUI target runner and end-state scripts | 05, 24, 30, 34 |
 | 46 | M9 corpus and real-program blocker closure | 17, 22, 30, 33, 34, 39, 40, 41, 42, 45 |
 | 47 | Exact API scope/status reconciliation | 44, 46 |
 | 48 | Full release validation and hardware/compositor matrix | 47 |
@@ -3199,53 +3200,28 @@ Remaining limitations / external blockers / follow-up owners: D681 items 4 and 5
 Finished UTC and final revision or working-tree diff hash: 2026-12-03T12:21Z; code final at c840ad3c (release ci above); the native evidence and close-out records in the commit that marks this task [DONE].
 ```
 
-### Task 43 [TODO] — Integrate modern Wayland capabilities and publish the M10 surface contract
+### Task 43 [DONE] — Dissolved by D726: the compositor worksheet moved to Task 48, the surface contract to M10
 
-**Dependencies:** 25, 26, 27, 28, 34. **Primary files:** platform capabilities and
-SDL service; `docs/m9-validation-matrix.md`; proposed `docs/m10-surface-contract.md`;
-diagnostic/report schemas; only necessary original protocol extension boundary.
+This task has no work of its own (D726, the user's call of 2026-12-06). Its
+original text is in git history at `d4a1e44b`. Its items moved:
 
-**Implementation instructions**
+- Items 1 and 2 (Appendix A per compositor, with the five facts, and the
+  supported SDL paths): Task 48, during its compositor matrix, for the
+  capabilities M9's fixtures and selected targets use.
+- Item 3 (an original protocol extension): a rule in §4 "SDL, Wayland and
+  audio boundaries"; only a run that needs one, and a D entry first.
+- Items 4 and 5 (the M10 surface contract and the GPU/presentation/colour
+  inventory): the start of M10 (`docs/plan.md`, M10).
 
-1. Populate Appendix A per reference compositor from the pinned SDL version and
-   actual negotiated protocols. Track five distinct facts: compositor advertises,
-   SDL uses/exposes, minwine maps, an operation was attempted, and the expected
-   observable effect passed. A registry list proves only the first fact.
-2. Fully exercise supported SDL paths for fractional scale, viewporter,
-   decorations, activation, relative pointer/constraints, clipboard/text input,
-   cursor shape, icons/app-id and idle inhibition. Handle removal/change and
-   policy denial. Optional protocol absence gets a supported semantic alternative
-   or an explicit capability boundary, not an X11 switch.
-3. For an M9-required behavior absent from SDL public APIs, document the exact
-   gap and choose an original additive extension only after proving SDL ownership
-   safety against the pinned source/headers. Reuse its wl_display/wl_surface,
-   queues and surface role correctly. Do not add another xdg role, dispatch SDL's
-   queue from another thread, or attach buffers outside the current render owner.
-4. Publish M10's opaque surface-generation token, acquire/release lifetime,
-   destroy/resize notifications, drawable-pixel-size and output-scale queries,
-   threading rules and future Vulkan surface creation boundary. Pointer access
-   remains host-only inside audited FFI; a stale token fails before WSI work.
-5. Inventory color management/HDR, presentation feedback, tearing/FIFO/commit
-   timing, linux-dmabuf and DRM syncobj explicit-sync capabilities for M10.
-   Do not implement a second renderer or promise VRR/HDR/direct scanout in M9.
-   Protocol support, driver support, content format and actual monitor effect
-   must be separate future acceptance items.
-
-**Validation:** protocol/backend manifests and operation evidence on at least
-COSMIC, one wlroots compositor, KDE/KWin and GNOME/Mutter where available;
-unavailable profiles remain required pending release evidence unless Task 01
-explicitly selected a smaller release matrix. Surface token destroy/resize
-stress uses a mock M10 consumer and real M9 GDI presentation.
+Tasks 44 and 45 no longer depend on it.
 
 **Completion items**
 
-- [ ] Every Appendix A capability has a truthful supported/limited/M10 disposition with evidence.
-- [ ] M9 uses SDL-owned Wayland objects without competing dispatch/render ownership.
-- [ ] M10 receives an exact tested lifetime/scale/thread contract, not a claimed graphics implementation.
+- [x] Every instruction and completion item has a named new owner (D726).
 
 ### Task 44 [TODO] — Evaluate newer Linux fast paths with correctness and performance evidence
 
-**Dependencies:** 08, 12, 14, 16, 17, 43. **Primary files:** `crates/sys` wrappers;
+**Dependencies:** 08, 12, 14, 16, 17 (43 dropped, D726). **Primary files:** `crates/sys` wrappers;
 runtime reactor/wait/copy internals; `xtask/src/bench.rs`;
 new `docs/m9-kernel-evaluation.md` and benchmark fixtures.
 
@@ -3332,7 +3308,7 @@ kernel/libc/config metadata. [mseal constraints](https://docs.kernel.org/userspa
 
 ### Task 45 [TODO] — Implement reproducible GUI target execution and end-state verification
 
-**Dependencies:** 05, 24, 30, 34, 43. **Primary files:** proposed `xtask/src/targets.rs`;
+**Dependencies:** 05, 24, 30, 34 (43 dropped, D726). **Primary files:** proposed `xtask/src/targets.rs`;
 `tests/targets/manifest.txt` and per-target scripts/fixtures;
 `docs/m9-target-runs.md`, `docs/targets.md` if introduced for reporting.
 
@@ -3614,6 +3590,19 @@ Windows (m9_xaudio2_hotplug has no native run: the hosted runner has no
 hotplug); no default render endpoint; and a 64-channel mastering voice, which
 needs a conversion stage before the WASAPI client.
 
+**Inherited from Task 43 (D726, 2026-12-06):** Appendix A's worksheet, during
+this task's compositor matrix (COSMIC, a wlroots compositor, KWin, Mutter), for
+the capabilities M9's fixtures and selected targets use: decorations,
+fractional scale and viewporter, relative pointer and constraints, text input,
+activation, cursor shape, idle and shortcuts inhibit, toplevel icon and app id,
+clipboard. Each row records five separate facts: the compositor advertises it,
+SDL uses it, minwine maps an operation onto it, the operation was attempted, and
+its observable effect passed; a registry listing proves only the first. Removal,
+change and policy denial are exercised where the compositor allows; an optional
+protocol's absence keeps a semantic alternative or an explicit capability
+boundary, never an X11 switch. D376's restriction rows are cited from it. The
+presentation, dmabuf/syncobj and colour rows are M10's, not this task's.
+
 **Implementation instructions**
 
 1. Build the release candidate from a recorded revision or diff hash with locked
@@ -3695,7 +3684,7 @@ preserved initial samples and an explanation.
 
 **Dependencies:** 49. **Primary files:** `xtask/src/conformance.rs` and selector
 tests; `docs/{status,plan,decisions,abi}.md`; this file;
-M9 scope/evidence manifests; `docs/m10-surface-contract.md`.
+M9 scope/evidence manifests; Appendix A as Task 48 filled it.
 
 **Implementation instructions**
 
@@ -3712,8 +3701,8 @@ M9 scope/evidence manifests; `docs/m10-surface-contract.md`.
    revisions, full vs focused CI commands, remaining authorized partials and
    host/compositor/device requirements. Update status/README/plan consistently;
    do not imply M10 rendering, global Wayland privileges or all Windows APIs.
-4. Hand M10 the actual opaque surface contract, protocol capability matrix,
-   known compositor limits, required Vulkan/DXVK import work and resource/thread
+4. Hand M10 the protocol capability worksheet Task 48 filled (Appendix A),
+   known compositor limits, the start of its surface contract (D726), required Vulkan/DXVK import work and resource/thread
    lifetimes. Keep bcryptprimitives/other M11 items separately owned.
 5. Fill each task's execution record and set `[DONE]` only after its evidence
    audit passes. Leave the work reviewable and uncommitted unless the user has
@@ -3788,8 +3777,10 @@ Finished UTC and final revision or working-tree diff hash: slice 1 finished 2026
 
 ## Appendix A. Wayland capability and acceptance worksheet
 
-Task 43 fills this table per pinned SDL/compositor version, using source/API
-verification and actual runtime evidence. Names below are candidate protocol
+Task 48 fills this table per pinned SDL/compositor version, using source/API
+verification and actual runtime evidence, for the capabilities M9's fixtures and
+selected targets use; the presentation, dmabuf/syncobj and colour rows are M10's
+(D726). Names below are candidate protocol
 families; Task 02 must verify exact advertised interface/version names. Do not
 confuse experimental/staging status with presence in the pinned SDL release.
 
@@ -3903,7 +3894,7 @@ particular, ordinary user APCs run in the target thread's alertable context:
 [Microsoft APC contract](https://learn.microsoft.com/en-us/windows/win32/sync/asynchronous-procedure-calls).
 
 Moving wiki/main-branch docs may describe features newer than the chosen pin.
-Task 02 and Task 43 must verify pins/headers and runtime negotiation before using
+Task 02, Task 48 and M10 must verify pins/headers and runtime negotiation before using
 them. No dependency was downloaded, no host/device capability was exercised,
 no native Windows observation was captured and no runtime test was run to write
 this plan. A cited API/protocol's existence is not evidence of minwine support.

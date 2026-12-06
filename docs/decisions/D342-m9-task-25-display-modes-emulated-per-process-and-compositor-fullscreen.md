@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-16
 - **Milestone:** M9
-- **Amended by:** D429
+- **Amended by:** D429, D726
 - **Superseded by:** —
 
 **Context.** A Wayland client cannot change an output's mode. The user

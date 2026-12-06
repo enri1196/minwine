@@ -6,8 +6,8 @@ from the decisions and evidence already in the tree. It records no decision
 of its own. Rows 11 to 13 were settled by the user on 2026-12-05, ahead of
 the task, in D722.
 
-- Task 44 is still `[TODO]`. Under the plan's §3 rule 1, it cannot be claimed
-  until its dependency Task 43 is `[DONE]`.
+- Task 44 is still `[TODO]`. D726 (2026-12-06) removed its dependency on
+  Task 43, so it can be claimed.
 - Every "proposed" disposition needs the user's call and then a D entry. Until
   then each one is "proposed, not recorded".
 - The plan's completion items still need two things: a sourced and measured
