@@ -1,0 +1,185 @@
+uname Linux cachyos-pc 7.3.6-3-cachyos #1 SMP PREEMPT_DYNAMIC Thu, 26 Nov 2026 16:11:45 +0000 x86_64
+file /proc/sys/vm/unprivileged_userfaultfd = 0
+file /sys/kernel/mm/transparent_hugepage/enabled = [always] madvise never
+file /sys/kernel/mm/transparent_hugepage/defrag = always defer [defer+madvise] madvise never
+file /proc/sys/kernel/io_uring_disabled = 0
+uid 1000 euid 1000
+open-user-mode-only fd-ok=1 errno=0
+open-full fd-ok=0 errno=1
+open-dev-userfaultfd fd-ok=0 errno=13
+api-features0 r=0 features=0x7ffff ioctls=0x8000000000000403
+api-offers wp-async=1 wp-unpopulated=1 wp-hugetlbfs-shmem=1 pagefault-flag-wp=1
+api-wp-async r=0 errno=0 features=0x7ffff ioctls=0x8000000000000403
+api-twice r=-1 errno=1
+pagemap-open ok=1
+basic-register-prot-none st=0
+basic-reserved-before-protect st=0 n=64 pages=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,...+24
+basic-protect-prot-none st=0 pte-kb=72
+basic-commit st=0
+basic-untouched st=0 n=0 pages=-
+basic-after-reads st=0 n=0 pages=-
+basic-after-writes st=0 n=5 pages=2,5,9,20,21
+basic-again st=0 n=5 pages=2,5,9,20,21
+basic-reset st=0 n=5 pages=2,5,9,20,21
+basic-after-reset st=0 n=0 pages=-
+basic-after-reset-reads st=0 n=0 pages=-
+basic-rewrite-9 st=0 n=1 pages=9
+basic-reset2 st=0 n=1 pages=9
+basic-max2 st=0 n=2 pages=30,31
+basic-max2-reset st=0 n=2 pages=30,31
+basic-after-max2-reset st=0 n=4 pages=32,33,34,35
+basic-reset3 st=0 n=4 pages=32,33,34,35
+basic-unaligned-start r=-1 errno=22
+basic-unaligned-end r=1 errno=0 walk-end-page=64
+basic-past-end-check r=1 errno=0
+basic-past-end-nocheck r=1 errno=0
+basic-unknown-flag r=-1 errno=22
+basic-window-4-4 st=0 n=1 pages=4
+rc-register st=0 protect st=0
+rc-untouched st=0 n=0 pages=-
+rc-write-3 st=0 n=1 pages=3
+noprotect-write-1 st=0 n=64 pages=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,...+24
+noprotect-reset st=0 n=64 pages=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,...+24
+noprotect-after-reset-write-2 st=0 n=1 pages=2
+scanprotect-reset-untouched st=0 n=64 pages=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,...+24
+scanprotect-read6-write7 st=0 n=1 pages=7
+scanprotect-read6-write7-nozero st=0 n=1 pages=7
+unregistered-check st=-1
+unregistered-nocheck st=0 n=0 pages=-
+unregistered-reset-check st=-1
+mprotect-ro st=0
+mprotect-p1-ro st=0 n=1 pages=1
+mprotect-p1-ro-reset st=0 n=1 pages=1
+mprotect-rw st=0
+mprotect-p1-back-rw st=0 n=0 pages=-
+mprotect-p1-back-rw-write st=0 n=1 pages=1
+mprotect-p3-none st=0 n=1 pages=3
+mprotect-p3-back-rw st=0 n=1 pages=3
+mprotect-p2-unwritten-ro-rw st=0 n=0 pages=-
+mprotect-p4-rwx-write st=0 n=1 pages=4
+decommit-p5 st=0
+decommit-p5 st=0 n=1 pages=5
+recommit-p5 st=0 n=1 pages=5
+recommit-p5-byte 0
+recommit-p5-read st=0 n=1 pages=5
+recommit-p5-read-nozero st=0 n=0 pages=-
+recommit-p5-read-reset st=0 n=1 pages=5
+recommit-p5-write st=0 n=1 pages=5
+decommit-recommit-p6-read st=0 n=1 pages=6
+reprotect-p7 st=0
+decommit-recommit-reprotect-p7-read st=0 n=1 pages=6
+decommit-recommit-reprotect-p7-write st=0 n=2 pages=6,7
+decommit-reprotect-p12 st=0
+decommit-reprotect-p12 st=0 n=0 pages=-
+decommit-reprotect-recommit-p12-read st=0 n=0 pages=-
+decommit-reprotect-recommit-p12-write st=0 n=1 pages=12
+dontneed-p8 st=0 n=1 pages=8
+reset-all st=0 n=1 pages=8
+madv-free-p9 st=0
+madv-free-p9 st=0 n=1 pages=9
+munmap-10-11-check st=0 n=0 pages=-
+munmap-10-11-nocheck st=0 n=0 pages=-
+remap-10-11 ok=1
+remap-10-11-check st=-1
+remap-10-11-nocheck st=0 n=0 pages=-
+remap-register st=0 protect st=0
+remap-registered st=0 n=1 pages=11
+reserved-only st=0 n=0 pages=-
+reserved-commit-2-4 st=0 n=0 pages=-
+reserved-commit-2-4-read2-write3 st=0 n=1 pages=3
+kio-direct-open ok=1 errno=0
+kio-uring-init st=0
+kio-pipe-read-populated ret=4096 data-ok=1 st=0 n=1 pages=1
+kio-pipe-read-unpopulated ret=4096 data-ok=1 st=0 n=1 pages=3
+kio-pipe-read-zeropage ret=4096 data-ok=1 st=0 n=1 pages=5
+kio-pipe-read-straddle ret=100 data-ok=1 st=0 n=2 pages=6,7
+kio-file-read-populated ret=4096 data-ok=1 st=0 n=1 pages=1
+kio-file-read-unpopulated ret=4096 data-ok=1 st=0 n=1 pages=3
+kio-file-read-zeropage ret=4096 data-ok=1 st=0 n=1 pages=5
+kio-file-read-straddle ret=100 data-ok=1 st=0 n=2 pages=6,7
+kio-file-pread-populated ret=4096 data-ok=1 st=0 n=1 pages=1
+kio-file-pread-unpopulated ret=4096 data-ok=1 st=0 n=1 pages=3
+kio-file-pread-zeropage ret=4096 data-ok=1 st=0 n=1 pages=5
+kio-file-pread-straddle ret=100 data-ok=1 st=0 n=2 pages=6,7
+kio-odirect-pread-populated ret=4096 data-ok=1 st=0 n=1 pages=1
+kio-odirect-pread-unpopulated ret=4096 data-ok=1 st=0 n=1 pages=3
+kio-odirect-pread-zeropage ret=4096 data-ok=1 st=0 n=1 pages=5
+kio-uring-read-populated ret=4096 data-ok=1 st=0 n=1 pages=1
+kio-uring-read-unpopulated ret=4096 data-ok=1 st=0 n=1 pages=3
+kio-uring-read-zeropage ret=4096 data-ok=1 st=0 n=1 pages=5
+kio-uring-read-straddle ret=100 data-ok=1 st=0 n=2 pages=6,7
+kio-uring-read-async-populated ret=4096 data-ok=1 st=0 n=1 pages=1
+kio-uring-read-async-unpopulated ret=4096 data-ok=1 st=0 n=1 pages=3
+kio-uring-read-async-zeropage ret=4096 data-ok=1 st=0 n=1 pages=5
+kio-uring-read-async-straddle ret=100 data-ok=1 st=0 n=2 pages=6,7
+kio-uring-odirect-populated ret=4096 data-ok=1 st=0 n=1 pages=1
+kio-uring-odirect-unpopulated ret=4096 data-ok=1 st=0 n=1 pages=3
+kio-uring-odirect-zeropage ret=4096 data-ok=1 st=0 n=1 pages=5
+kio-uring-pipe-populated ret=4096 data-ok=1 st=0 n=1 pages=1
+kio-uring-pipe-unpopulated ret=4096 data-ok=1 st=0 n=1 pages=3
+kio-uring-pipe-zeropage ret=4096 data-ok=1 st=0 n=1 pages=5
+kio-uring-pipe-straddle ret=100 data-ok=1 st=0 n=2 pages=6,7
+kio-process-vm-writev-populated ret=4096 data-ok=1 st=0 n=1 pages=1
+kio-process-vm-writev-unpopulated ret=4096 data-ok=1 st=0 n=1 pages=3
+kio-process-vm-writev-zeropage ret=4096 data-ok=1 st=0 n=1 pages=5
+kio-process-vm-writev-straddle ret=100 data-ok=1 st=0 n=2 pages=6,7
+kio-proc-self-mem-populated ret=4096 data-ok=1 st=0 n=1 pages=1
+kio-proc-self-mem-unpopulated ret=4096 data-ok=1 st=0 n=1 pages=3
+kio-proc-self-mem-zeropage ret=4096 data-ok=1 st=0 n=1 pages=5
+kio-proc-self-mem-straddle ret=100 data-ok=1 st=0 n=2 pages=6,7
+kio-recv-populated ret=4096 data-ok=1 st=0 n=1 pages=1
+kio-recv-unpopulated ret=4096 data-ok=1 st=0 n=1 pages=3
+kio-recv-zeropage ret=4096 data-ok=1 st=0 n=1 pages=5
+kio-recv-straddle ret=100 data-ok=1 st=0 n=2 pages=6,7
+kio-getrandom-populated ret=4096 data-ok=-1 st=0 n=1 pages=1
+kio-getrandom-unpopulated ret=4096 data-ok=-1 st=0 n=1 pages=3
+kio-getrandom-zeropage ret=4096 data-ok=-1 st=0 n=1 pages=5
+kio-getrandom-straddle ret=100 data-ok=-1 st=0 n=2 pages=6,7
+thp-default-marker huge-pages-4k=0
+thp-default-marker-write3 st=0 n=1 pages=3
+thp-populated huge-pages-4k=2048
+thp-register st=0 protect st=0 huge-pages-4k=2048
+thp-after-protect st=0 n=0 pages=-
+thp-write3 st=0 n=1 pages=3
+thp-write3-reset st=0 n=1 pages=3
+thp-write600 st=0 n=1 pages=600
+thp-default-populated huge-pages-4k=2048
+thp-default-populated-write3 st=0 n=1 pages=3
+nothp-write3 st=0 n=1 pages=3
+thp-madvise-marker huge-pages-4k=0
+thp-madvise-marker-write3 st=0 n=1 pages=3
+threads-1w-slow-unpopulated pages=16384 writers=1 scans=1359 never=0 once=16383 more=1
+threads-1w-slow-prefaulted pages=16384 writers=1 scans=1238 never=0 once=16380 more=4
+threads-1w-fast-prefaulted pages=16384 writers=1 scans=424 never=0 once=16383 more=1
+threads-4w-fast-prefaulted pages=16384 writers=4 scans=107 never=0 once=16382 more=2
+threads-4w-fast-unpopulated pages=16384 writers=4 scans=283 never=0 once=16381 more=3
+walkend-noreset call=1 ret=2622 walk-end-page=256000 last-region-end-page=262101
+walkend-noreset call=2 ret=62 walk-end-page=262144 last-region-end-page=262101
+walkend-reset call=1 ret=2622 walk-end-page=256000 last-region-end-page=262101
+walkend-reset call=2 ret=0 walk-end-page=262144 last-region-end-page=-1
+walkend-veclen-511 ret=511 walk-end-page=51100 last-region-end-page=51001
+walkend-veclen-512 ret=512 walk-end-page=51200 last-region-end-page=51101
+walkend-veclen-513 ret=513 walk-end-page=51300 last-region-end-page=51201
+cost size-mib=1 written-per-mille=0 populated=0 pages-written=0 scan-us=0.5 scan-reset-us=0.5 scan-after-reset-us=0.5 (medians of 5)
+cost size-mib=1 written-per-mille=0 populated=1 pages-written=0 scan-us=0.4 scan-reset-us=0.4 scan-after-reset-us=0.4 (medians of 5)
+cost size-mib=1 written-per-mille=10 populated=0 pages-written=3 scan-us=0.6 scan-reset-us=0.8 scan-after-reset-us=0.6 (medians of 5)
+cost size-mib=1 written-per-mille=10 populated=1 pages-written=3 scan-us=0.4 scan-reset-us=0.7 scan-after-reset-us=0.4 (medians of 5)
+cost size-mib=1 written-per-mille=1000 populated=0 pages-written=256 scan-us=1.0 scan-reset-us=2.4 scan-after-reset-us=0.4 (medians of 5)
+cost size-mib=1 written-per-mille=1000 populated=1 pages-written=256 scan-us=1.0 scan-reset-us=2.3 scan-after-reset-us=0.4 (medians of 5)
+cost size-mib=64 written-per-mille=0 populated=0 pages-written=0 scan-us=17.0 scan-reset-us=17.1 scan-after-reset-us=17.0 (medians of 5)
+cost size-mib=64 written-per-mille=0 populated=1 pages-written=0 scan-us=7.5 scan-reset-us=7.7 scan-after-reset-us=7.5 (medians of 5)
+cost size-mib=64 written-per-mille=10 populated=0 pages-written=164 scan-us=18.4 scan-reset-us=23.2 scan-after-reset-us=17.9 (medians of 5)
+cost size-mib=64 written-per-mille=10 populated=1 pages-written=164 scan-us=8.8 scan-reset-us=12.3 scan-after-reset-us=7.5 (medians of 5)
+cost size-mib=64 written-per-mille=1000 populated=0 pages-written=16384 scan-us=43.3 scan-reset-us=120.9 scan-after-reset-us=7.6 (medians of 5)
+cost size-mib=64 written-per-mille=1000 populated=1 pages-written=16384 scan-us=43.1 scan-reset-us=120.9 scan-after-reset-us=7.7 (medians of 5)
+cost size-mib=1024 written-per-mille=0 populated=0 pages-written=0 scan-us=274.0 scan-reset-us=275.5 scan-after-reset-us=272.9 (medians of 5)
+cost size-mib=1024 written-per-mille=0 populated=1 pages-written=0 scan-us=122.0 scan-reset-us=119.2 scan-after-reset-us=122.7 (medians of 5)
+cost size-mib=1024 written-per-mille=10 populated=0 pages-written=2622 scan-us=301.2 scan-reset-us=369.5 scan-after-reset-us=285.9 (medians of 5)
+cost size-mib=1024 written-per-mille=10 populated=1 pages-written=2622 scan-us=140.7 scan-reset-us=195.1 scan-after-reset-us=119.5 (medians of 5)
+cost size-mib=1024 written-per-mille=1000 populated=0 pages-written=262144 scan-us=649.6 scan-reset-us=1948.5 scan-after-reset-us=124.1 (medians of 5)
+cost size-mib=1024 written-per-mille=1000 populated=1 pages-written=262144 scan-us=639.2 scan-reset-us=1935.6 scan-after-reset-us=118.3 (medians of 5)
+protect-fresh size-mib=1 register-us=1.7 writeprotect-us=2.4 vmpte-kb-added=12
+protect-fresh size-mib=64 register-us=0.2 writeprotect-us=37.9 vmpte-kb-added=136
+protect-fresh size-mib=1024 register-us=0.1 writeprotect-us=630.9 vmpte-kb-added=2056
+write-cost-ns-per-page plain-first-touch=477 plain-present=9.9 ww-first-touch=674 ww-after-reset=215 ww-present-no-reset=9.6 (64 MiB, 4 KiB pages, no THP)
+uffd wp probe: done

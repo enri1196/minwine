@@ -1,0 +1,474 @@
+observe virtualalloc2-present 1
+observe begin-info 
+observe page-size 4096
+observe allocation-granularity 65536
+observe export-kernel32-GetWriteWatch 1
+observe export-kernel32-ResetWriteWatch 1
+observe export-kernelbase-GetWriteWatch 1
+observe export-kernelbase-ResetWriteWatch 1
+observe export-ntdll-NtGetWriteWatch 1
+observe export-ntdll-NtResetWriteWatch 1
+observe export-ntdll-ZwGetWriteWatch 1
+observe export-ntdll-ZwResetWriteWatch 1
+observe kernel32-GetWriteWatch-is-kernelbase 0
+observe ntdll-Zw-is-Nt 1
+observe begin-alloc 
+observe va-reserve-rw ok
+observe va-after-reserve-rw state=0x2000 protect=0x0 alloc-protect=0x4 type=0x20000 size-pages=16 wrote=-1
+observe gw-va-after-reserve-rw r=0 err=12345 count=0 gran=4096 pages=-
+observe nva-reserve-rw st=0x0 size=65536
+observe nva-after-reserve-rw state=0x2000 protect=0x0 alloc-protect=0x4 type=0x20000 size-pages=16 wrote=-1
+observe gw-nva-after-reserve-rw r=0 err=12345 count=0 gran=4096 pages=-
+observe va-reserve-noaccess ok
+observe va-after-reserve-noaccess state=0x2000 protect=0x0 alloc-protect=0x1 type=0x20000 size-pages=16 wrote=-1
+observe gw-va-after-reserve-noaccess r=0 err=12345 count=0 gran=4096 pages=-
+observe nva-reserve-noaccess st=0x0 size=65536
+observe nva-after-reserve-noaccess state=0x2000 protect=0x0 alloc-protect=0x1 type=0x20000 size-pages=16 wrote=-1
+observe gw-nva-after-reserve-noaccess r=0 err=12345 count=0 gran=4096 pages=-
+observe va-reserve-readonly ok
+observe va-after-reserve-readonly state=0x2000 protect=0x0 alloc-protect=0x2 type=0x20000 size-pages=16 wrote=-1
+observe gw-va-after-reserve-readonly r=0 err=12345 count=0 gran=4096 pages=-
+observe nva-reserve-readonly st=0x0 size=65536
+observe nva-after-reserve-readonly state=0x2000 protect=0x0 alloc-protect=0x2 type=0x20000 size-pages=16 wrote=-1
+observe gw-nva-after-reserve-readonly r=0 err=12345 count=0 gran=4096 pages=-
+observe va-reserve-commit-rw ok
+observe va-after-reserve-commit-rw state=0x1000 protect=0x4 alloc-protect=0x4 type=0x20000 size-pages=16 wrote=1
+observe gw-va-after-reserve-commit-rw r=0 err=12345 count=1 gran=4096 pages=0
+observe nva-reserve-commit-rw st=0x0 size=65536
+observe nva-after-reserve-commit-rw state=0x1000 protect=0x4 alloc-protect=0x4 type=0x20000 size-pages=16 wrote=1
+observe gw-nva-after-reserve-commit-rw r=0 err=12345 count=1 gran=4096 pages=0
+observe va-commit-only-rw fail err=87 nt=0xc000000d
+observe nva-commit-only-rw st=0xc000000d
+observe va-ww-alone-rw fail err=87 nt=0xc000000d
+observe nva-ww-alone-rw st=0xc000000d
+observe va-reserve-commit-readonly ok
+observe va-after-reserve-commit-readonly state=0x1000 protect=0x2 alloc-protect=0x2 type=0x20000 size-pages=16 wrote=-1
+observe gw-va-after-reserve-commit-readonly r=0 err=12345 count=0 gran=4096 pages=-
+observe nva-reserve-commit-readonly st=0x0 size=65536
+observe nva-after-reserve-commit-readonly state=0x1000 protect=0x2 alloc-protect=0x2 type=0x20000 size-pages=16 wrote=-1
+observe gw-nva-after-reserve-commit-readonly r=0 err=12345 count=0 gran=4096 pages=-
+observe va-reserve-commit-noaccess ok
+observe va-after-reserve-commit-noaccess state=0x1000 protect=0x1 alloc-protect=0x1 type=0x20000 size-pages=16 wrote=-1
+observe gw-va-after-reserve-commit-noaccess r=0 err=12345 count=0 gran=4096 pages=-
+observe nva-reserve-commit-noaccess st=0x0 size=65536
+observe nva-after-reserve-commit-noaccess state=0x1000 protect=0x1 alloc-protect=0x1 type=0x20000 size-pages=16 wrote=-1
+observe gw-nva-after-reserve-commit-noaccess r=0 err=12345 count=0 gran=4096 pages=-
+observe va-reserve-commit-xrw ok
+observe va-after-reserve-commit-xrw state=0x1000 protect=0x40 alloc-protect=0x40 type=0x20000 size-pages=16 wrote=1
+observe gw-va-after-reserve-commit-xrw r=0 err=12345 count=1 gran=4096 pages=0
+observe nva-reserve-commit-xrw st=0x0 size=65536
+observe nva-after-reserve-commit-xrw state=0x1000 protect=0x40 alloc-protect=0x40 type=0x20000 size-pages=16 wrote=1
+observe gw-nva-after-reserve-commit-xrw r=0 err=12345 count=1 gran=4096 pages=0
+observe va-reserve-commit-xr ok
+observe va-after-reserve-commit-xr state=0x1000 protect=0x20 alloc-protect=0x20 type=0x20000 size-pages=16 wrote=-1
+observe gw-va-after-reserve-commit-xr r=0 err=12345 count=0 gran=4096 pages=-
+observe nva-reserve-commit-xr st=0x0 size=65536
+observe nva-after-reserve-commit-xr state=0x1000 protect=0x20 alloc-protect=0x20 type=0x20000 size-pages=16 wrote=-1
+observe gw-nva-after-reserve-commit-xr r=0 err=12345 count=0 gran=4096 pages=-
+observe va-reserve-commit-x ok
+observe va-after-reserve-commit-x state=0x1000 protect=0x10 alloc-protect=0x10 type=0x20000 size-pages=16 wrote=-1
+observe gw-va-after-reserve-commit-x r=0 err=12345 count=0 gran=4096 pages=-
+observe nva-reserve-commit-x st=0x0 size=65536
+observe nva-after-reserve-commit-x state=0x1000 protect=0x10 alloc-protect=0x10 type=0x20000 size-pages=16 wrote=-1
+observe gw-nva-after-reserve-commit-x r=0 err=12345 count=0 gran=4096 pages=-
+observe va-reserve-commit-writecopy fail err=87 nt=0xc0000045
+observe nva-reserve-commit-writecopy st=0xc0000045
+observe va-reserve-commit-rw-guard ok
+observe va-after-reserve-commit-rw-guard state=0x1000 protect=0x104 alloc-protect=0x104 type=0x20000 size-pages=16 wrote=-1
+observe gw-va-after-reserve-commit-rw-guard r=0 err=12345 count=0 gran=4096 pages=-
+observe nva-reserve-commit-rw-guard st=0x0 size=65536
+observe nva-after-reserve-commit-rw-guard state=0x1000 protect=0x104 alloc-protect=0x104 type=0x20000 size-pages=16 wrote=-1
+observe gw-nva-after-reserve-commit-rw-guard r=0 err=12345 count=0 gran=4096 pages=-
+observe va-reserve-commit-rw-nocache ok
+observe va-after-reserve-commit-rw-nocache state=0x1000 protect=0x204 alloc-protect=0x204 type=0x20000 size-pages=16 wrote=1
+observe gw-va-after-reserve-commit-rw-nocache r=0 err=12345 count=1 gran=4096 pages=0
+observe nva-reserve-commit-rw-nocache st=0x0 size=65536
+observe nva-after-reserve-commit-rw-nocache state=0x1000 protect=0x204 alloc-protect=0x204 type=0x20000 size-pages=16 wrote=1
+observe gw-nva-after-reserve-commit-rw-nocache r=0 err=12345 count=1 gran=4096 pages=0
+observe va-reserve-commit-rw-wc ok
+observe va-after-reserve-commit-rw-wc state=0x1000 protect=0x404 alloc-protect=0x404 type=0x20000 size-pages=16 wrote=1
+observe gw-va-after-reserve-commit-rw-wc r=0 err=12345 count=1 gran=4096 pages=0
+observe nva-reserve-commit-rw-wc st=0x0 size=65536
+observe nva-after-reserve-commit-rw-wc state=0x1000 protect=0x404 alloc-protect=0x404 type=0x20000 size-pages=16 wrote=1
+observe gw-nva-after-reserve-commit-rw-wc r=0 err=12345 count=1 gran=4096 pages=0
+observe va-reserve-commit-prot0 fail err=87 nt=0xc0000045
+observe nva-reserve-commit-prot0 st=0xc0000045
+observe va-reserve-commit-topdown ok
+observe va-after-reserve-commit-topdown state=0x1000 protect=0x4 alloc-protect=0x4 type=0x20000 size-pages=16 wrote=1
+observe gw-va-after-reserve-commit-topdown r=0 err=12345 count=1 gran=4096 pages=0
+observe nva-reserve-commit-topdown st=0x0 size=65536
+observe nva-after-reserve-commit-topdown state=0x1000 protect=0x4 alloc-protect=0x4 type=0x20000 size-pages=16 wrote=1
+observe gw-nva-after-reserve-commit-topdown r=0 err=12345 count=1 gran=4096 pages=0
+observe va-reserve-commit-reset fail err=87 nt=0xc000000d
+observe nva-reserve-commit-reset st=0xc000000d
+observe va-reserve-largepages fail err=87 nt=0xc000000d
+observe nva-reserve-largepages st=0xc000000d
+observe va-reserve-physical ok
+observe va-after-reserve-physical state=0x2000 protect=0x0 alloc-protect=0x4 type=0x20000 size-pages=16 wrote=-1
+observe gw-va-after-reserve-physical r=0 err=12345 count=0 gran=4096 pages=-
+observe nva-reserve-physical st=0x0 size=65536
+observe nva-after-reserve-physical state=0x2000 protect=0x0 alloc-protect=0x4 type=0x20000 size-pages=16 wrote=-1
+observe gw-nva-after-reserve-physical r=0 err=12345 count=0 gran=4096 pages=-
+observe va-reserve-commit-unknown-bit fail err=87 nt=0xc000000d
+observe nva-reserve-commit-unknown-bit st=0xc000000d
+observe va-plain-reserve ok
+observe va-plain-reserve-commit-ww fail err=87 nt=0xc000000d
+observe nva-plain-reserve-commit-ww st=0xc000000d
+observe va-plain-reserve-commit ok same-base=1
+observe va-after-plain-reserve-commit state=0x1000 protect=0x4 alloc-protect=0x4 type=0x20000 size-pages=1 wrote=1
+observe gw-va-after-plain-reserve-commit r=-1 err=87 count=16 gran=777
+observe va-plain-reserve-reserve-ww fail err=487 nt=0xc0000018
+observe va-ww-reserve ok
+observe va-ww-reserve-commit ok same-base=1
+observe va-after-ww-reserve-commit state=0x1000 protect=0x4 alloc-protect=0x4 type=0x20000 size-pages=1 wrote=1
+observe gw-va-after-ww-reserve-commit r=0 err=12345 count=1 gran=4096 pages=0
+observe va-ww-reserve-commit-ww fail err=87 nt=0xc000000d
+observe nva-ww-reserve-commit st=0x0 size=4096 same-base=1
+observe nva-after-ww-reserve-commit state=0x1000 protect=0x4 alloc-protect=0x4 type=0x20000 size-pages=1 wrote=1
+observe gw-nva-after-ww-reserve-commit r=0 err=12345 count=1 gran=4096 pages=0
+observe nva-ww-reserve-commit-ww st=0xc000000d
+observe va-ww-recommit-ww fail err=87 nt=0xc000000d
+observe gw-ww-reserve-all r=0 err=12345 count=2 gran=4096 pages=0,2
+observe view-commit-mapped 1
+observe va-view-commit-ww fail err=87 nt=0xc000000d
+observe va-view-commit ok same-base=1
+observe nva-view-commit-ww st=0xc000000d
+observe gw-view r=-1 err=87 count=16 gran=777
+observe ngw-view st=0xc00000ef count=16 gran=777
+observe rw-view r=-1 err=87
+observe nrw-view st=0xc00000ef
+observe view-reserve-mapped 1
+observe va-view-reserve-commit-ww fail err=87 nt=0xc000000d
+observe nva-view-reserve-commit-ww st=0xc000000d
+observe va-view-reserve-commit ok same-base=1
+observe gw-view-reserve r=-1 err=87 count=16 gran=777
+observe nmvs-ww 0xc000000d
+observe nmvs-ww-reserve 0xc000000d
+observe va-image-commit-ww fail err=87 nt=0xc000000d
+observe nva-image-commit-ww st=0xc000000d
+observe gw-image r=-1 err=87 count=16 gran=777
+observe ngw-image st=0xc00000ef count=16 gran=777
+observe rw-image r=-1 err=87
+observe va2-placeholder-ww 0 87
+observe va2-reserve-commit-ww 1 0
+observe va2-after-reserve-commit-ww state=0x1000 protect=0x4 alloc-protect=0x4 type=0x20000 size-pages=16 wrote=1
+observe gw-va2-after-reserve-commit-ww r=0 err=12345 count=1 gran=4096 pages=0
+observe begin-basic 
+observe basic-alloc 1
+observe gw-untouched r=0 err=12345 count=0 gran=4096 pages=-
+observe ngw-untouched st=0x0 count=0 gran=4096 pages=-
+observe gw-after-reads r=0 err=12345 count=64 gran=4096 pages=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,...+24
+observe ngw-after-reads st=0x0 count=64 gran=4096 pages=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,...+24
+observe gw-after-writes r=0 err=12345 count=64 gran=4096 pages=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,...+24
+observe ngw-after-writes st=0x0 count=64 gran=4096 pages=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,...+24
+observe gw-again r=0 err=12345 count=64 gran=4096 pages=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,...+24
+observe ngw-again st=0x0 count=64 gran=4096 pages=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,...+24
+observe gw-reset r=0 err=12345 count=64 gran=4096 pages=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,...+24
+observe gw-after-reset r=0 err=12345 count=0 gran=4096 pages=-
+observe ngw-after-reset st=0x0 count=0 gran=4096 pages=-
+observe ngw-nt-reset st=0x0 count=1 gran=4096 pages=9
+observe gw-after-nt-reset r=0 err=12345 count=0 gran=4096 pages=-
+observe ngw-after-nt-reset st=0x0 count=0 gran=4096 pages=-
+observe gw-short-2 r=0 err=12345 count=2 gran=4096 pages=30,31
+observe ngw-short-2 st=0x0 count=2 gran=4096 pages=30,31
+observe gw-short-2-reset r=0 err=12345 count=2 gran=4096 pages=30,31
+observe gw-after-short-2-reset r=0 err=12345 count=4 gran=4096 pages=32,33,34,35
+observe ngw-after-short-2-reset st=0x0 count=4 gran=4096 pages=32,33,34,35
+observe ngw-short-2-reset st=0x0 count=2 gran=4096 pages=32,33
+observe gw-after-nt-short-2-reset r=0 err=12345 count=2 gran=4096 pages=34,35
+observe ngw-after-nt-short-2-reset st=0x0 count=2 gran=4096 pages=34,35
+observe gw-count0 r=-1 err=87 count=0 gran=777
+observe ngw-count0 st=0xc00000f3 count=0 gran=777
+observe gw-count0-reset r=-1 err=87 count=0 gran=777
+observe gw-after-count0-reset r=0 err=12345 count=2 gran=4096 pages=34,35
+observe ngw-after-count0-reset st=0x0 count=2 gran=4096 pages=34,35
+observe gw-null-addrs r=-1 err=998 count=4 gran=777
+observe ngw-null-addrs st=0xc0000005 count=4 gran=777
+observe gw-null-addrs-count0 r=-1 err=87 count=0 gran=777
+observe ngw-null-addrs-count0 st=0xc00000f3 count=0 gran=777
+observe gw-null-count r=-1 err=998 count=4 gran=777
+observe ngw-null-count st=0xc0000005 count=4 gran=777
+observe gw-null-gran r=-1 err=998 count=4 gran=777
+observe ngw-null-gran st=0xc0000005 count=4 gran=777
+observe gw-null-addrs-reset r=-1 err=998 count=4 gran=777
+observe gw-after-null-addrs-reset r=0 err=12345 count=1 gran=4096 pages=3
+observe ngw-after-null-addrs-reset st=0x0 count=1 gran=4096 pages=3
+observe gw-base+1 r=0 err=12345 count=4 gran=4096 pages=0,4,7,63
+observe ngw-base+1 st=0x0 count=4 gran=4096 pages=0,4,7,63
+observe gw-base+1-fullsize r=-1 err=87 count=64 gran=777
+observe ngw-base+1-fullsize st=0xc00000ef count=64 gran=777
+observe gw-base+4095 r=0 err=12345 count=2 gran=4096 pages=0,4
+observe ngw-base+4095 st=0x0 count=2 gran=4096 pages=0,4
+observe gw-size1 r=0 err=12345 count=1 gran=4096 pages=0
+observe ngw-size1 st=0x0 count=1 gran=4096 pages=0
+observe gw-size4097 r=0 err=12345 count=1 gran=4096 pages=0
+observe ngw-size4097 st=0x0 count=1 gran=4096 pages=0
+observe gw-size-n-minus-1 r=0 err=12345 count=4 gran=4096 pages=0,4,7,63
+observe ngw-size-n-minus-1 st=0x0 count=4 gran=4096 pages=0,4,7,63
+observe gw-window-4-4 r=0 err=12345 count=2 gran=4096 pages=4,7
+observe ngw-window-4-4 st=0x0 count=2 gran=4096 pages=4,7
+observe gw-window-63-1 r=0 err=12345 count=1 gran=4096 pages=63
+observe ngw-window-63-1 st=0x0 count=1 gran=4096 pages=63
+observe gw-size0 r=-1 err=87 count=64 gran=777
+observe ngw-size0 st=0xc00000f2 count=64 gran=777
+observe gw-past-end-1page r=-1 err=87 count=64 gran=777
+observe ngw-past-end-1page st=0xc00000ef count=64 gran=777
+observe gw-past-end-1byte r=-1 err=87 count=64 gran=777
+observe ngw-past-end-1byte st=0xc00000ef count=64 gran=777
+observe gw-before-start r=-1 err=87 count=64 gran=777
+observe ngw-before-start st=0xc00000ef count=64 gran=777
+observe gw-huge-size r=-1 err=87 count=64 gran=777
+observe ngw-huge-size st=0xc00000ef count=64 gran=777
+observe gw-flags2 r=-1 err=87 count=64 gran=777
+observe ngw-flags2 st=0xc00000f0 count=64 gran=777
+observe gw-flags3 r=-1 err=87 count=64 gran=777
+observe ngw-flags3 st=0xc00000f0 count=64 gran=777
+observe gw-flags-all r=-1 err=87 count=64 gran=777
+observe ngw-flags-all st=0xc00000f0 count=64 gran=777
+observe gw-after-bad-flags r=0 err=12345 count=4 gran=4096 pages=0,4,7,63
+observe ngw-after-bad-flags st=0x0 count=4 gran=4096 pages=0,4,7,63
+observe ngw-process-null st=0xc0000008 count=64 gran=777
+observe ngw-process-thread-pseudo st=0xc0000024 count=64 gran=777
+observe ngw-process-own-vmop st=0x0 count=4 gran=4096 pages=0,4,7,63
+observe ngw-process-own-query st=0xc0000022 count=64 gran=777
+observe nrw-process-own-query st=0xc0000022
+observe gw-unaligned-reset-base+1 r=0 err=12345 count=1 gran=4096 pages=4
+observe gw-after-unaligned-reset r=0 err=12345 count=3 gran=4096 pages=0,7,63
+observe ngw-after-unaligned-reset st=0x0 count=3 gran=4096 pages=0,7,63
+observe rw-window-12-2 r=0 err=12345
+observe gw-after-rw-window-12-2 r=0 err=12345 count=8 gran=4096 pages=10,11,14,15,16,17,18,19
+observe ngw-after-rw-window-12-2 st=0x0 count=8 gran=4096 pages=10,11,14,15,16,17,18,19
+observe rw-base+1 r=0 err=12345
+observe gw-after-rw-base+1 r=0 err=12345 count=6 gran=4096 pages=10,11,16,17,18,19
+observe ngw-after-rw-base+1 st=0x0 count=6 gran=4096 pages=10,11,16,17,18,19
+observe rw-size1 r=0 err=12345
+observe gw-after-rw-size1 r=0 err=12345 count=5 gran=4096 pages=10,11,17,18,19
+observe ngw-after-rw-size1 st=0x0 count=5 gran=4096 pages=10,11,17,18,19
+observe rw-size0 r=-1 err=87
+observe gw-after-rw-size0 r=0 err=12345 count=5 gran=4096 pages=10,11,17,18,19
+observe ngw-after-rw-size0 st=0x0 count=5 gran=4096 pages=10,11,17,18,19
+observe rw-past-end r=-1 err=87
+observe nrw-past-end st=0xc00000ef
+observe gw-after-rw-past-end r=0 err=12345 count=5 gran=4096 pages=10,11,17,18,19
+observe ngw-after-rw-past-end st=0x0 count=5 gran=4096 pages=10,11,17,18,19
+observe rw-before-start r=-1 err=87
+observe nrw-before-start st=0xc00000ef
+observe nrw-process-null st=0xc0000008
+observe nrw-window-18-1 st=0x0
+observe gw-after-nrw-window-18-1 r=0 err=12345 count=4 gran=4096 pages=10,11,17,19
+observe ngw-after-nrw-window-18-1 st=0x0 count=4 gran=4096 pages=10,11,17,19
+observe rw-all r=0 err=12345
+observe gw-after-rw-all r=0 err=12345 count=0 gran=4096 pages=-
+observe ngw-after-rw-all st=0x0 count=0 gran=4096 pages=-
+observe gw-after-release r=-1 err=87 count=64 gran=777
+observe ngw-after-release st=0xc00000ef count=64 gran=777
+observe rw-after-release r=-1 err=87
+observe nrw-after-release st=0xc00000ef
+observe begin-others 
+observe gw-plain r=-1 err=87 count=16 gran=777
+observe ngw-plain st=0xc00000ef count=16 gran=777
+observe rw-plain r=-1 err=87
+observe nrw-plain st=0xc00000ef
+observe gw-plain-reset r=-1 err=87 count=16 gran=777
+observe ngw-plain-unaligned st=0xc00000ef count=16 gran=777
+observe ngw-plain-size0 st=0xc00000f2 count=16 gran=777
+observe gw-freed r=-1 err=87 count=16 gran=777
+observe ngw-freed st=0xc00000ef count=16 gran=777
+observe rw-freed r=-1 err=87
+observe nrw-freed st=0xc00000ef
+observe gw-null-base r=-1 err=87 count=16 gran=777
+observe ngw-null-base st=0xc00000ef count=16 gran=777
+observe gw-kernel-address r=-1 err=87 count=16 gran=777
+observe ngw-kernel-address st=0xc00000f1 count=16 gran=777
+observe nrw-kernel-address st=0xc00000f0
+observe side-ww-plain 1
+observe gw-ww-then-plain r=-1 err=87 count=64 gran=777
+observe ngw-ww-then-plain st=0xc00000ef count=64 gran=777
+observe gw-plain-then-ww r=-1 err=87 count=64 gran=777
+observe ngw-plain-then-ww st=0xc00000ef count=64 gran=777
+observe rw-ww-then-plain r=-1 err=87
+observe nrw-ww-then-plain st=0xc00000ef
+observe gw-after-rw-ww-then-plain r=0 err=12345 count=1 gran=4096 pages=1
+observe ngw-after-rw-ww-then-plain st=0x0 count=1 gran=4096 pages=1
+observe side-ww-ww 1
+observe gw-ww-then-ww r=-1 err=87 count=64 gran=777
+observe ngw-ww-then-ww st=0xc00000ef count=64 gran=777
+observe gw-ww-then-ww-second r=0 err=12345 count=1 gran=4096 pages=17
+observe ngw-ww-then-ww-second st=0x0 count=1 gran=4096 pages=17
+observe rw-ww-then-ww r=-1 err=87
+observe gw-after-rw-ww-then-ww-first r=0 err=12345 count=1 gran=4096 pages=1
+observe ngw-after-rw-ww-then-ww-first st=0x0 count=1 gran=4096 pages=1
+observe begin-decommit 
+observe decommit-page3 1 187
+observe gw-after-decommit-3 r=0 err=12345 count=2 gran=4096 pages=1,5
+observe ngw-after-decommit-3 st=0x0 count=2 gran=4096 pages=1,5
+observe gw-decommitted-only r=0 err=12345 count=0 gran=4096 pages=-
+observe ngw-decommitted-only st=0x0 count=0 gran=4096 pages=-
+observe gw-from-decommitted r=0 err=12345 count=1 gran=4096 pages=5
+observe ngw-from-decommitted st=0x0 count=1 gran=4096 pages=5
+observe recommit-page3 1
+observe gw-after-recommit-3 r=0 err=12345 count=2 gran=4096 pages=1,5
+observe ngw-after-recommit-3 st=0x0 count=2 gran=4096 pages=1,5
+observe gw-after-recommit-3-write r=0 err=12345 count=3 gran=4096 pages=1,3,5
+observe ngw-after-recommit-3-write st=0x0 count=3 gran=4096 pages=1,3,5
+observe decommit-page9 1 12345
+observe recommit-page9 1
+observe gw-after-decommit-recommit-9 r=0 err=12345 count=0 gran=4096 pages=-
+observe ngw-after-decommit-recommit-9 st=0x0 count=0 gran=4096 pages=-
+observe page11-after-recommit-byte 0
+observe gw-after-reset-decommit-recommit-11 r=0 err=12345 count=1 gran=4096 pages=11
+observe ngw-after-reset-decommit-recommit-11 st=0x0 count=1 gran=4096 pages=11
+observe va-mem-reset-page5 ok same-base=1
+observe gw-after-mem-reset-5 r=0 err=12345 count=1 gran=4096 pages=11
+observe ngw-after-mem-reset-5 st=0x0 count=1 gran=4096 pages=11
+observe va-mem-reset-undo-page5 ok same-base=1
+observe gw-after-mem-reset-undo-5 r=0 err=12345 count=1 gran=4096 pages=11
+observe ngw-after-mem-reset-undo-5 st=0x0 count=1 gran=4096 pages=11
+observe decommit-all 1 12345
+observe gw-all-decommitted r=0 err=12345 count=0 gran=4096 pages=-
+observe ngw-all-decommitted st=0x0 count=0 gran=4096 pages=-
+observe rw-all-decommitted r=0 err=12345
+observe recommit-all 1
+observe gw-after-recommit-all r=0 err=12345 count=0 gran=4096 pages=-
+observe ngw-after-recommit-all st=0x0 count=0 gran=4096 pages=-
+observe gw-after-recommit-all-write-7 r=0 err=12345 count=1 gran=4096 pages=7
+observe ngw-after-recommit-all-write-7 st=0x0 count=1 gran=4096 pages=7
+observe gw-reserved-only r=0 err=12345 count=0 gran=4096 pages=-
+observe ngw-reserved-only st=0x0 count=0 gran=4096 pages=-
+observe rw-reserved-only r=0 err=12345
+observe commit-2-4 1
+observe gw-after-commit-2-4 r=0 err=12345 count=0 gran=4096 pages=-
+observe ngw-after-commit-2-4 st=0x0 count=0 gran=4096 pages=-
+observe gw-after-commit-2-4-write-3 r=0 err=12345 count=1 gran=4096 pages=3
+observe ngw-after-commit-2-4-write-3 st=0x0 count=1 gran=4096 pages=3
+observe gw-committed-part-only r=0 err=12345 count=1 gran=4096 pages=3
+observe ngw-committed-part-only st=0x0 count=1 gran=4096 pages=3
+observe begin-protect 
+observe vp-p1-ro ok old=0x4 err=0
+observe gw-p1-ro r=0 err=12345 count=1 gran=4096 pages=1
+observe ngw-p1-ro st=0x0 count=1 gran=4096 pages=1
+observe gw-p1-ro-reset r=0 err=12345 count=1 gran=4096 pages=1
+observe vp-p1-rw ok old=0x2 err=0
+observe gw-p1-back-rw r=0 err=12345 count=0 gran=4096 pages=-
+observe ngw-p1-back-rw st=0x0 count=0 gran=4096 pages=-
+observe gw-p1-back-rw-write r=0 err=12345 count=1 gran=4096 pages=1
+observe ngw-p1-back-rw-write st=0x0 count=1 gran=4096 pages=1
+observe vp-p2-ro ok old=0x4 err=0
+observe vp-p2-rw ok old=0x2 err=0
+observe gw-p2-unwritten-ro-rw r=0 err=12345 count=0 gran=4096 pages=-
+observe ngw-p2-unwritten-ro-rw st=0x0 count=0 gran=4096 pages=-
+observe vp-p3-noaccess ok old=0x4 err=0
+observe gw-p3-noaccess r=0 err=12345 count=1 gran=4096 pages=3
+observe ngw-p3-noaccess st=0x0 count=1 gran=4096 pages=3
+observe vp-p3-rw ok old=0x1 err=0
+observe gw-p3-back-rw r=0 err=12345 count=1 gran=4096 pages=3
+observe ngw-p3-back-rw st=0x0 count=1 gran=4096 pages=3
+observe vp-p4-xrw ok old=0x4 err=0
+observe gw-p4-xrw-write r=0 err=12345 count=1 gran=4096 pages=4
+observe ngw-p4-xrw-write st=0x0 count=1 gran=4096 pages=4
+observe vp-p5-writecopy fail old=0x1 err=87
+observe vp-p5-xwritecopy fail old=0x1 err=87
+observe vp-p6-rw-guard ok old=0x4 err=0
+observe vp-p7-rw-nocache ok old=0x4 err=0
+observe vp-p8-ro ok old=0x4 err=0
+observe p8-ro-write 0
+observe gw-p8-ro-faulted-write r=0 err=12345 count=0 gran=4096 pages=-
+observe ngw-p8-ro-faulted-write st=0x0 count=0 gran=4096 pages=-
+observe ro-region 1
+observe vp-ro-region-p0-rw ok old=0x2 err=0
+observe gw-ro-region-p0 r=0 err=12345 count=1 gran=4096 pages=0
+observe ngw-ro-region-p0 st=0x0 count=1 gran=4096 pages=0
+observe begin-kio 
+observe kio-file-create 1
+observe kio-file-write 1
+observe kio-file-flush 1
+observe gw-kio-start r=0 err=12345 count=0 gran=4096 pages=-
+observe ngw-kio-start st=0x0 count=0 gran=4096 pages=-
+observe kio-sync-read 1 4096
+observe kio-data-bad-sync 0
+observe gw-kio-sync-read r=0 err=12345 count=1 gran=4096 pages=1
+observe kio-sync-read-straddle 1 100
+observe gw-kio-sync-read-straddle r=0 err=12345 count=2 gran=4096 pages=3,4
+observe kio-sync-read-0 1 0
+observe kio-sync-read-eof 1 0
+observe gw-kio-sync-read-0-eof r=0 err=12345 count=1 gran=4096 pages=6
+observe kio-ov-read 0 997 1 4096
+observe kio-data-bad-ov 0
+observe gw-kio-ov-read r=0 err=12345 count=1 gran=4096 pages=8
+observe kio-ov-in-watched 0 997 internal=0x0 internal-high=4096
+observe gw-kio-ov-in-watched r=0 err=12345 count=1 gran=4096 pages=17
+observe kio-nobuf-open 1
+observe kio-nobuf-ov-read 0 997 1 4096
+observe kio-data-bad-nobuf-ov 0
+observe gw-kio-nobuf-ov-read r=0 err=12345 count=1 gran=4096 pages=10
+observe kio-nobuf-sync-read 1 8192
+observe kio-data-bad-nobuf-sync 0
+observe gw-kio-nobuf-sync-read r=0 err=12345 count=2 gran=4096 pages=11,12
+observe kio-pipe-read 1 3000
+observe kio-data-bad-pipe 0
+observe gw-kio-pipe-read r=0 err=12345 count=1 gran=4096 pages=13
+observe kio-npipe 1
+observe kio-npipe-read-pending 0 997
+observe gw-kio-npipe-while-pending r=0 err=12345 count=1 gran=4096 pages=14
+observe kio-npipe-done 1 500
+observe kio-data-bad-npipe 0
+observe gw-kio-npipe-completed r=0 err=12345 count=1 gran=4096 pages=14
+observe kio-nqvm 0x0
+observe gw-kio-nqvm r=0 err=12345 count=1 gran=4096 pages=18
+observe kio-nqsi 0x0
+observe gw-kio-nqsi r=0 err=12345 count=1 gran=4096 pages=19
+observe kio-wpm 1 64
+observe gw-kio-wpm r=0 err=12345 count=1 gran=4096 pages=20
+observe kio-rpm 1 64
+observe gw-kio-rpm r=0 err=12345 count=1 gran=4096 pages=21
+observe kio-wpm-readonly 0 998 0
+observe gw-kio-wpm-readonly r=0 err=12345 count=0 gran=4096 pages=-
+observe kio-wpm-readonly-protect-after 0x2
+observe kio-read-bad-handle 0 6
+observe gw-kio-read-bad-handle r=0 err=12345 count=0 gran=4096 pages=-
+observe begin-query 
+observe vq-ww n=48 base-page=0 alloc-base-page=0 alloc-protect=0x4 size-pages=16 state=0x1000 protect=0x4 type=0x20000
+observe vq-plain n=48 base-page=0 alloc-base-page=0 alloc-protect=0x4 size-pages=16 state=0x1000 protect=0x4 type=0x20000
+observe vq-ww-reserved n=48 base-page=0 alloc-base-page=0 alloc-protect=0x4 size-pages=16 state=0x2000 protect=0x0 type=0x20000
+observe vq-plain-reserved n=48 base-page=0 alloc-base-page=0 alloc-protect=0x4 size-pages=16 state=0x2000 protect=0x0 type=0x20000
+observe region-ww st=0xc0000141 len=0 alloc-protect=0x0 region-type=0x0 size-pages=0 commit-pages=0
+observe region-plain st=0xc0000141 len=0 alloc-protect=0x0 region-type=0x0 size-pages=0 commit-pages=0
+observe region-ww-reserved st=0xc0000141 len=0 alloc-protect=0x0 region-type=0x0 size-pages=0 commit-pages=0
+observe region-plain-reserved st=0xc0000141 len=0 alloc-protect=0x0 region-type=0x0 size-pages=0 commit-pages=0
+observe vq-ww-split-0 n=48 base-page=0 alloc-base-page=0 alloc-protect=0x4 size-pages=4 state=0x1000 protect=0x4 type=0x20000
+observe vq-ww-split-4 n=48 base-page=4 alloc-base-page=0 alloc-protect=0x4 size-pages=1 state=0x1000 protect=0x2 type=0x20000
+observe vq-ww-split-5 n=48 base-page=5 alloc-base-page=0 alloc-protect=0x4 size-pages=11 state=0x1000 protect=0x4 type=0x20000
+observe region-ww-split st=0xc0000141 len=0 alloc-protect=0x0 region-type=0x0 size-pages=0 commit-pages=0
+observe begin-big 
+observe big-1m-all-cap256 r=0 count=256 gran=4096 first=0 last=255 ascending=1 us=4
+observe big-1m-all-cap255 r=0 count=255 gran=4096 first=0 last=254 ascending=1 us=4
+observe big-1m-all-cap255-reset r=0 count=255 gran=4096 first=0 last=254 ascending=1 us=49
+observe big-1m-after-cap255-reset r=0 count=1 gran=4096 first=255 last=255 ascending=1 us=3
+observe big-1m-reset r=0 count=1 gran=4096 first=255 last=255 ascending=1 us=7
+observe big-1m-none r=0 count=0 gran=4096 ascending=1 us=5
+observe big-64m-ww-first-write-all-us 24665
+observe big-64m-plain-first-write-all-us 6834
+observe big-64m-all r=0 count=16384 gran=4096 first=0 last=16383 ascending=1 us=150
+observe big-64m-all-reset r=0 count=16384 gran=4096 first=0 last=16383 ascending=1 us=634
+observe big-64m-none r=0 count=0 gran=4096 ascending=1 us=105
+observe big-64m-ww-rewrite-all-after-reset-us 13302
+observe big-64m-plain-rewrite-all-us 222
+observe big-64m-ww-rewrite-all-no-reset-us 284
+observe big-64m-reset-us 419
+observe big-64m-every16 r=0 count=1024 gran=4096 first=0 last=16368 ascending=1 us=108
+observe big-64m-every16-cap100 r=0 count=100 gran=4096 first=0 last=1584 ascending=1 us=12
+observe big-64m-every16-reset r=0 count=1024 gran=4096 first=0 last=16368 ascending=1 us=194
+observe big-64m-every100 r=0 count=164 gran=4096 first=0 last=16300 ascending=1 us=108
+observe big-64m-none-after-reset r=0 count=0 gran=4096 ascending=1 us=101
+observe big-1g-reserve 1
+observe big-1g-commit 1
+observe big-1g-reserved-one-written r=0 count=1 gran=4096 first=131073 last=131073 ascending=1 us=484
+observe big-1g-reset r=0 count=1 gran=4096 first=131073 last=131073 ascending=1 us=501
+observe big-1g-none r=0 count=0 gran=4096 ascending=1 us=503
+observe begin-threads 
+observe threads-pages 4096
+observe threads-scans-gt-10 1
+observe threads-never 0
+observe threads-once 4096
+observe threads-more 0
+m9 write watch probe: done
