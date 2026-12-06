@@ -1,0 +1,62 @@
+# OpenTTD 15.3 (D242, amended by D732). Format: xtask/src/target_run.rs.
+#
+# Staging: the game zip, and OpenGFX 8.0 (D732's pinned companion) whose
+# zip holds opengfx-8.0.tar, staged into baseset/ as it is. The staged
+# openttd.cfg is passed with `-c` (its folder, the app directory, becomes
+# the working and personal directory: saves go to save/, console scripts
+# are found under scripts/), `-x` (never written back) and `-X` (no global
+# folders: nothing from the prefix's Documents\OpenTTD). D732's drivers:
+# `-v win32 -s null -m null`.
+#
+# The game loads fixture.sav (`-g`), an original save the game made itself
+# under Proton from a fixed seed (make-fixture.txt, make-fixture.scr). On
+# every game start OpenTTD runs scripts/game_start.scr (OnStartGame,
+# openttd.cpp at 15.3). That script starts a console log (`script
+# openttd-end.log`, opened in the working directory), logs the date and
+# schedules scripts/month.scr for the start of the next calendar month
+# (`schedule on-next-calendar-month`, console_cmds.cpp at 15.3): a fixed
+# number of game ticks, 31 days of 74 ticks. month.scr logs the date
+# again, saves the game (`save end`, written to save/end.sav), closes the
+# log and quits (`quit`, which leaves with status 0).
+#
+# End state: the console log the game wrote holds the start date, the
+# scheduled script's run, the date one month later and the save's success
+# line, and equals expected-end.log byte for byte (two Proton runs wrote
+# the same log); save/end.sav starts with OpenTTD's LZMA savegame tag
+# (OTTX); exit 0. The save's own hash was also the same in both runs, but
+# it is not pinned: a save also stores the main viewport's scroll position
+# and zoom, which follow the window size, not the game. No input tool is
+# needed.
+companion = opengfx 43a0c1dabf39cb865394f3a6cc36d4da5c10ecfaaf55652043104806810903be https://cdn.openttd.org/opengfx-releases/8.0/opengfx-8.0-all.zip
+unpack = artifact .
+unpack = opengfx baseset
+verify = openttd-15.3-windows-win64/openttd.exe 360f615cb74cafcedf0486398a396577e8f1470e0f8158f66b7e29557fdb711d
+verify = baseset/opengfx-8.0.tar 9389bcb0807058c80bd95121e978f05d9ef86b4b1bc3ac2da8da8bb02456043c
+fixture = openttd.cfg openttd.cfg
+fixture = fixture.sav fixture.sav
+fixture = game-start.scr scripts/game_start.scr
+fixture = month.scr scripts/month.scr
+verify = fixture.sav 9166a41c7a48cabeb5168a3d567858588d1418e18b0e3ee14cbfd5da920b6262
+
+[run month]
+exe = openttd-15.3-windows-win64/openttd.exe
+arg = -c
+arg = openttd.cfg
+arg = -x
+arg = -X
+arg = -v
+arg = win32
+arg = -s
+arg = null
+arg = -m
+arg = null
+arg = -g
+arg = fixture.sav
+timeout-seconds = 300
+check = file-line openttd-end.log Date: 1950-01-01
+check = file-line openttd-end.log Executing scheduled script file 'scripts/month.scr'...
+check = file-line openttd-end.log Date: 1950-03-01
+check = file-line openttd-end.log Map successfully saved to 'end.sav'.
+check = file-same openttd-end.log expected-end.log
+check = file-line save/end.sav OTTX*
+check = exit 0

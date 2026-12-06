@@ -1,0 +1,102 @@
+{
+  "schema": "minwine-target-result/1",
+  "target": "notepad-plus-plus",
+  "engine": "proton",
+  "experiment": false,
+  "verdict": "fail",
+  "runs": [
+    {
+      "run": "edit",
+      "status": "timeout",
+      "ended": "timed out after 120 s",
+      "steps": [
+        {
+          "step": "wait-window *fixture-a.txt* 30",
+          "ok": true,
+          "detail": "window \"Z:\\\\home\\\\enrico\\\\Projects\\\\minwine\\\\target\\\\targets-run\\\\notepad-plus-plus\\\\20261206T225837Z-proton\\\\app\\\\fixture-a.txt - Notepad++ [Administrator]\" (notepad++.exe)"
+        },
+        {
+          "step": "key ctrl+Home",
+          "ok": true,
+          "detail": "wtype -M ctrl -k Home -m ctrl"
+        },
+        {
+          "step": "text minwine-",
+          "ok": true,
+          "detail": "wtype -d 20 -- minwine-"
+        },
+        {
+          "step": "key ctrl+s",
+          "ok": true,
+          "detail": "wtype -M ctrl -k s -m ctrl"
+        },
+        {
+          "step": "key ctrl+f",
+          "ok": true,
+          "detail": "wtype -M ctrl -k f -m ctrl"
+        },
+        {
+          "step": "text fixture",
+          "ok": true,
+          "detail": "wtype -d 20 -- fixture"
+        },
+        {
+          "step": "key Return",
+          "ok": true,
+          "detail": "wtype -k Return"
+        },
+        {
+          "step": "key Escape",
+          "ok": true,
+          "detail": "wtype -k Escape"
+        },
+        {
+          "step": "launch fixture-b.txt",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "step": "sleep 2000",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "step": "key alt+F4",
+          "ok": true,
+          "detail": "wtype -M alt -k F4 -m alt"
+        }
+      ],
+      "checks": [
+        {
+          "check": "launched-exit 0 5",
+          "ok": true,
+          "detail": "ended 0 after 382 ms"
+        },
+        {
+          "check": "file-same fixture-a.txt expected-a.txt",
+          "ok": false,
+          "detail": "68 bytes against 76"
+        },
+        {
+          "check": "file-line session.xml *fixture-a.txt*",
+          "ok": true,
+          "detail": "line \"            <File firstVisibleLine=\\\"0\\\" xOffset=\\\"0\\\" scrollWidth=\\\"320\\\" startPos=\\\"13\\\" endPos=\\\"13\\\" selMo...\""
+        },
+        {
+          "check": "file-line session.xml *fixture-b.txt*",
+          "ok": true,
+          "detail": "line \"            <File firstVisibleLine=\\\"0\\\" xOffset=\\\"0\\\" scrollWidth=\\\"1\\\" startPos=\\\"0\\\" endPos=\\\"0\\\" selMode=\\\"...\""
+        },
+        {
+          "check": "exit 0",
+          "ok": false,
+          "detail": "ended timed out after 120 s"
+        }
+      ],
+      "leaked": [],
+      "stdout": "target/targets-run/notepad-plus-plus/20261206T225837Z-proton/runs/edit/stdout",
+      "stderr": "target/targets-run/notepad-plus-plus/20261206T225837Z-proton/runs/edit/stderr"
+    }
+  ],
+  "leaked_after_sway": []
+}

@@ -1,0 +1,77 @@
+{
+  "schema": "minwine-target-result/1",
+  "target": "sumatrapdf",
+  "engine": "proton",
+  "experiment": true,
+  "verdict": "fail",
+  "runs": [
+    {
+      "run": "gui",
+      "status": "timeout",
+      "ended": "timed out after 60 s",
+      "steps": [
+        {
+          "step": "wait-window *SumatraPDF* 30",
+          "ok": true,
+          "detail": "window \"SumatraPDF\" (sumatrapdf-3.6.1-64.exe)"
+        },
+        {
+          "step": "sleep 2000",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "step": "key Next",
+          "ok": true,
+          "detail": "wtype -M shift -m shift -s 300 -k Next"
+        },
+        {
+          "step": "sleep 1500",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "step": "capture after-key",
+          "ok": true,
+          "detail": "capture-after-key.png sha256 891df32379bb08113222fba5cc88d4c08948e93bf0d1cd65576fd6f578ff04c4"
+        },
+        {
+          "step": "click 175 51 left",
+          "ok": true,
+          "detail": "swaymsg -s /tmp/minwine-target-672033/runtime/sway-ipc.1000.672053.sock seat seat0 cursor release button1"
+        },
+        {
+          "step": "sleep 1500",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "step": "capture after-click",
+          "ok": true,
+          "detail": "capture-after-click.png sha256 cef25e77b4fe7a326d065c7eb7c2ee3726060b71ebecea6f9cdeccdf9d25b1ad"
+        },
+        {
+          "step": "key ctrl+q",
+          "ok": true,
+          "detail": "wtype -M shift -m shift -s 300 -M ctrl -k q -m ctrl"
+        }
+      ],
+      "checks": [
+        {
+          "check": "file-line SumatraPDF-settings.txt *PageNo = 2",
+          "ok": false,
+          "detail": "no matching line"
+        },
+        {
+          "check": "exit 0",
+          "ok": false,
+          "detail": "ended timed out after 60 s"
+        }
+      ],
+      "leaked": [],
+      "stdout": "target/targets-run/sumatrapdf/20261206T225535Z-proton/runs/gui/stdout",
+      "stderr": "target/targets-run/sumatrapdf/20261206T225535Z-proton/runs/gui/stderr"
+    }
+  ],
+  "leaked_after_sway": []
+}

@@ -574,7 +574,7 @@ fn wayland_socket(dir: &Path) -> Option<String> {
 /// parent session has a display, `WAYLAND_DISPLAY` names that socket by
 /// absolute path, so the compositor appears as one window there and its own
 /// socket is created only inside `dir`. X11 and the session bus are removed.
-/// `args` go to the compositor (the target runner passes `--no-xwayland`).
+/// `args` go to the compositor (`run` passes `--no-xwayland`).
 /// An `Err` is the reason the profile is absent.
 pub fn start_compositor(
     program: &Path,
@@ -1789,7 +1789,9 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
             let mut compositor = None;
             if let (Profile::NestedWayland, Availability::Available(_)) = (profile, &availability) {
                 let program = on_path("cosmic-comp").expect("probe found it");
-                match start_compositor(&program, &[], &out.join("compositor"), COMPOSITOR_START) {
+                // minwine is Wayland-only (D217): no Xwayland, so the nested
+                // instance leaves no /tmp/.X11-unix socket or lock behind.
+                match start_compositor(&program, &["--no-xwayland"], &out.join("compositor"), COMPOSITOR_START) {
                     Ok(c) => compositor = Some(c),
                     Err(e) => availability = Availability::Absent(e),
                 }

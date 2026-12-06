@@ -1,0 +1,108 @@
+{
+  "schema": "minwine-target-result/1",
+  "target": "sumatrapdf",
+  "engine": "proton",
+  "experiment": false,
+  "verdict": "fail",
+  "runs": [
+    {
+      "run": "bench",
+      "status": "pass",
+      "ended": "1",
+      "steps": [],
+      "checks": [
+        {
+          "check": "stdout-line page count: 3",
+          "ok": true,
+          "detail": "line \"page count: 3\""
+        },
+        {
+          "check": "stdout-count 3 pageload *: * ms",
+          "ok": true,
+          "detail": "3 matching lines"
+        },
+        {
+          "check": "stdout-count 3 pagerender *: * ms",
+          "ok": true,
+          "detail": "3 matching lines"
+        },
+        {
+          "check": "stdout-line Finished (in * ms): *fixture-a.pdf",
+          "ok": true,
+          "detail": "line \"Finished (in 9.23 ms): fixture-a.pdf\""
+        },
+        {
+          "check": "exit 1",
+          "ok": true,
+          "detail": "ended 1"
+        }
+      ],
+      "leaked": [],
+      "stdout": "target/targets-run/sumatrapdf/20261206T230447Z-proton/runs/bench/stdout",
+      "stderr": "target/targets-run/sumatrapdf/20261206T230447Z-proton/runs/bench/stderr"
+    },
+    {
+      "run": "gui",
+      "status": "timeout",
+      "ended": "timed out after 120 s",
+      "steps": [
+        {
+          "step": "wait-window *SumatraPDF* 30",
+          "ok": true,
+          "detail": "window \"SumatraPDF\" (sumatrapdf-3.6.1-64.exe)"
+        },
+        {
+          "step": "key Next",
+          "ok": true,
+          "detail": "wtype -k Next"
+        },
+        {
+          "step": "launch fixture-b.pdf",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "step": "sleep 2000",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "step": "key ctrl+q",
+          "ok": true,
+          "detail": "wtype -M ctrl -k q -m ctrl"
+        }
+      ],
+      "checks": [
+        {
+          "check": "launched-exit 1 5",
+          "ok": true,
+          "detail": "ended 1 after 392 ms"
+        },
+        {
+          "check": "file-line SumatraPDF-settings.txt *FilePath = *fixture-a.pdf",
+          "ok": true,
+          "detail": "line \"\\t\\tFilePath = Z:\\\\home\\\\enrico\\\\Projects\\\\minwine\\\\target\\\\targets-run\\\\sumatrapdf\\\\20261206T230447Z-proton\\\\a...\""
+        },
+        {
+          "check": "file-line SumatraPDF-settings.txt *FilePath = *fixture-b.pdf",
+          "ok": true,
+          "detail": "line \"\\t\\tFilePath = Z:\\\\home\\\\enrico\\\\Projects\\\\minwine\\\\target\\\\targets-run\\\\sumatrapdf\\\\20261206T230447Z-proton\\\\a...\""
+        },
+        {
+          "check": "file-line SumatraPDF-settings.txt *PageNo = 3",
+          "ok": false,
+          "detail": "no matching line"
+        },
+        {
+          "check": "exit 0",
+          "ok": false,
+          "detail": "ended timed out after 120 s"
+        }
+      ],
+      "leaked": [],
+      "stdout": "target/targets-run/sumatrapdf/20261206T230447Z-proton/runs/gui/stdout",
+      "stderr": "target/targets-run/sumatrapdf/20261206T230447Z-proton/runs/gui/stderr"
+    }
+  ],
+  "leaked_after_sway": []
+}

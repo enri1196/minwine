@@ -1,0 +1,3 @@
+script openttd-end.log
+getdate
+schedule on-next-calendar-month scripts/month.scr

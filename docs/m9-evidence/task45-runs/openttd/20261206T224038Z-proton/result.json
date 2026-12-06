@@ -1,0 +1,46 @@
+{
+  "schema": "minwine-target-result/1",
+  "target": "openttd",
+  "engine": "proton",
+  "experiment": true,
+  "verdict": "pass",
+  "runs": [
+    {
+      "run": "make-fixture",
+      "status": "pass",
+      "ended": "0",
+      "steps": [],
+      "checks": [
+        {
+          "check": "file-line openttd-fixture.log Date: 1950-01-01",
+          "ok": true,
+          "detail": "line \"Date: 1950-01-01\""
+        },
+        {
+          "check": "file-line openttd-fixture.log Generation Seed: 20261206",
+          "ok": true,
+          "detail": "line \"Generation Seed: 20261206\""
+        },
+        {
+          "check": "file-line openttd-fixture.log Map successfully saved to 'fixture.sav'.",
+          "ok": true,
+          "detail": "line \"Map successfully saved to 'fixture.sav'.\""
+        },
+        {
+          "check": "file-line save/fixture.sav OTTX*",
+          "ok": true,
+          "detail": "line \"OTTX\\u{1}j\\0\\0�7zXZ\\0\\0\\u{1}i\\\"�6\\u{2}\\0!\\u{1}\\u{12}\\0\\0\\0#��,�Y�7K]\\0#�\\u{6}!\\u{6}��s#�\\u{6}R����~� \\u{1a}��i�L�\\\\t�~�ITݚ⯖ɾ���+h�����\\u{e})�+\\u{14}|\\u{e}*�VP\\t�\\u{2}*���I\\u{8}�\\u{c}.9\\u{1d}P�\\u{2}(���(2�˗���fT&�I\\u{11}�i��\\u{1d}{�H)�\\u{10}&�\\tLa�\\u{7f}��-V�}�ߛ{D�V��\\u{7}o�*�8s�kO\\u{16}Ց�\\u{c}��\\u{19}�:]o�?��N'l8\\u{1c}/5 {��ߣ\\u{3}�wx\""
+        },
+        {
+          "check": "exit 0",
+          "ok": true,
+          "detail": "ended 0"
+        }
+      ],
+      "leaked": [],
+      "stdout": "target/targets-run/openttd/20261206T224038Z-proton/runs/make-fixture/stdout",
+      "stderr": "target/targets-run/openttd/20261206T224038Z-proton/runs/make-fixture/stderr"
+    }
+  ],
+  "leaked_after_sway": []
+}

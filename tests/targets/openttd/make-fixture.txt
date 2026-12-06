@@ -1,0 +1,43 @@
+# How fixture.sav was made (D732): not a target run, an experiment case
+# (`cargo xtask targets run openttd --engine proton --keep --case-file
+# tests/targets/openttd/make-fixture.txt`). OpenTTD 15.3 generates a new
+# 64x64 temperate game from the fixed seed 20261206, starting in 1950, with
+# the run's own configuration; its game-start script logs the date and the
+# seed, saves at once (before the first tick) and quits. The save it wrote,
+# `save/fixture.sav` (also kept under the run's runs/make-fixture/files/), is
+# fixture.sav beside this file (14,224 bytes, SHA-256
+# 9166a41c7a48cabeb5168a3d567858588d1418e18b0e3ee14cbfd5da920b6262, from
+# run target/targets-run/openttd/20261206T224038Z-proton under GE-Proton
+# 11-7 in the owned headless sway); the hash is pinned in case.txt.
+# Format: xtask/src/target_run.rs.
+companion = opengfx 43a0c1dabf39cb865394f3a6cc36d4da5c10ecfaaf55652043104806810903be https://cdn.openttd.org/opengfx-releases/8.0/opengfx-8.0-all.zip
+unpack = artifact .
+unpack = opengfx baseset
+verify = openttd-15.3-windows-win64/openttd.exe 360f615cb74cafcedf0486398a396577e8f1470e0f8158f66b7e29557fdb711d
+verify = baseset/opengfx-8.0.tar 9389bcb0807058c80bd95121e978f05d9ef86b4b1bc3ac2da8da8bb02456043c
+fixture = openttd.cfg openttd.cfg
+fixture = make-fixture.scr scripts/game_start.scr
+
+[run make-fixture]
+exe = openttd-15.3-windows-win64/openttd.exe
+arg = -c
+arg = openttd.cfg
+arg = -x
+arg = -X
+arg = -v
+arg = win32
+arg = -s
+arg = null
+arg = -m
+arg = null
+arg = -G
+arg = 20261206
+arg = -t
+arg = 1950
+arg = -g
+timeout-seconds = 300
+check = file-line openttd-fixture.log Date: 1950-01-01
+check = file-line openttd-fixture.log Generation Seed: 20261206
+check = file-line openttd-fixture.log Map successfully saved to 'fixture.sav'.
+check = file-line save/fixture.sav OTTX*
+check = exit 0

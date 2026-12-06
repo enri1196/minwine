@@ -1,0 +1,6 @@
+script openttd-fixture.log
+getdate
+getseed
+save fixture
+script
+quit

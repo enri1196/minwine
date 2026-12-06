@@ -1,0 +1,7 @@
+$ wtype -M shift -m shift -s 300 -k Next
+$ grim -o HEADLESS-1 /home/enrico/Projects/minwine/target/targets-run/sumatrapdf/20261206T225535Z-proton/runs/gui/capture-after-key.png
+$ swaymsg -s /tmp/minwine-target-672033/runtime/sway-ipc.1000.672053.sock seat seat0 cursor set 175 51
+$ swaymsg -s /tmp/minwine-target-672033/runtime/sway-ipc.1000.672053.sock seat seat0 cursor press button1
+$ swaymsg -s /tmp/minwine-target-672033/runtime/sway-ipc.1000.672053.sock seat seat0 cursor release button1
+$ grim -o HEADLESS-1 /home/enrico/Projects/minwine/target/targets-run/sumatrapdf/20261206T225535Z-proton/runs/gui/capture-after-click.png
+$ wtype -M shift -m shift -s 300 -M ctrl -k q -m ctrl

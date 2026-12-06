@@ -1,0 +1,8 @@
+Console log output started to 'openttd-end.log'.
+Date: 1950-01-01
+Script file 'scripts/month.scr' scheduled to execute at the start of next calendar month.
+Executing scheduled script file 'scripts/month.scr'...
+Date: 1950-02-01
+Saving map...
+Map successfully saved to 'end.sav'.
+Console log file closed.

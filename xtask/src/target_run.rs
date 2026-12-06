@@ -21,7 +21,8 @@
 //! env = NAME=value                          the program's (guest) environment
 //! timeout-seconds = <1..3600>
 //! step = sleep <ms> | wait-window <title glob> [seconds] | launch <arg>...
-//!      | key [ctrl+|alt+|shift+|super+]<key> | text <string> | click <x> <y>
+//!      | key <[ctrl+|alt+|shift+|super+]key>... | text <string>
+//!      | click <x> <y> [left|middle|right] | capture <name> [<x> <y> <w> <h>]
 //! check = exit <code> | stdout-line <glob> | stderr-line <glob>
 //!       | stdout-count <n> <glob> | stderr-count <n> <glob>
 //!       | file-sha256 <staged path> <sha256> | file-same <staged path> <fixture>
@@ -36,17 +37,20 @@
 //! when their SHA-256 matches; a verified file is never fetched again. A run
 //! stages from the cache (verifying again) into a fresh
 //! `target/targets-run/<id>/<UTC time>-<engine>/`, writes `metadata.json`
-//! (what makes it reproducible) and `result.json`, and runs in a nested
-//! cosmic-comp it starts in an owned runtime directory (D238, D241), never
-//! the user's session. Nothing may play audio: SDL's audio driver is
-//! `dummy`, PulseAudio and PipeWire are out of reach (the owned runtime
-//! directory has no sockets; `PULSE_SERVER` and `PIPEWIRE_REMOTE` name
-//! nothing), and Proton's winepulse and winealsa are disabled.
+//! (what makes it reproducible) and `result.json`, and runs in a headless
+//! sway it starts in an owned runtime directory with an owned configuration
+//! (D733, `sway.rs`), never the user's session. Nothing may play audio:
+//! SDL's audio driver is `dummy`, PulseAudio and PipeWire are out of reach
+//! (the owned runtime directory has no sockets of theirs; `PULSE_SERVER` and
+//! `PIPEWIRE_REMOTE` name nothing), and Proton's winepulse and winealsa are
+//! disabled.
 //!
-//! Input injection (`key`, `text`, `click`) is not supported yet: the
-//! nested compositor offers it only through interfaces that pass file
-//! descriptors (a virtual keyboard's keymap, the EIS socket), which xtask
-//! cannot do without a new dependency (Task 45 slice 1 report).
+//! Input goes to that sway only (D733): `key` and `text` through `wtype`
+//! (its virtual-keyboard protocol), `click` through `swaymsg seat <seat>
+//! cursor set|press|release`, and `capture` takes the output (or a region
+//! of it, in output pixels) with `grim` into the run's directory. A run
+//! whose steps need a tool that is not on `PATH` is `not-run`, naming the
+//! tool, and its program is not started: a skipped step never passes.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -60,6 +64,7 @@ use crate::bench;
 use crate::conformance::{self, Ended};
 use crate::corpus::{self, safe_relative};
 use crate::m9check::{self, Json};
+use crate::sway;
 use crate::targets::{self, Target};
 use crate::util::{self, Result};
 use crate::wayland;
@@ -122,14 +127,63 @@ pub enum Stage {
     Verify { path: String, sha256: String },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Button {
+    Left,
+    Middle,
+    Right,
+}
+
+impl Button {
+    fn name(self) -> &'static str {
+        match self {
+            Button::Left => "left",
+            Button::Middle => "middle",
+            Button::Right => "right",
+        }
+    }
+
+    /// sway's name for it (`seat <seat> cursor press <button>`).
+    fn sway(self) -> &'static str {
+        match self {
+            Button::Left => "button1",
+            Button::Middle => "button2",
+            Button::Right => "button3",
+        }
+    }
+}
+
+/// A capture's region, in output pixels: x, y, width, height.
+pub type Region = (u32, u32, u32, u32);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step {
     Sleep(Duration),
-    WaitWindow { title: String, limit: Duration },
+    WaitWindow {
+        title: String,
+        limit: Duration,
+    },
     Launch(Vec<String>),
-    Key(String),
+    /// Key combinations, typed in order.
+    Key(Vec<String>),
     Text(String),
-    Click(i32, i32),
+    Click(i32, i32, Button),
+    Capture {
+        name: String,
+        region: Option<Region>,
+    },
+}
+
+impl Step {
+    /// The host tool the step needs (D733).
+    fn tool(&self) -> Option<&'static str> {
+        match self {
+            Step::Key(_) | Step::Text(_) => Some("wtype"),
+            Step::Click(..) => Some("swaymsg"),
+            Step::Capture { .. } => Some("grim"),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -210,12 +264,32 @@ fn parse_step(v: &str) -> std::result::Result<Step, String> {
             Ok(Step::WaitWindow { title: title.to_string(), limit: Duration::from_secs(num(secs)?) })
         }
         ("launch", [_, ..]) => Ok(Step::Launch(words.iter().map(|s| s.to_string()).collect())),
-        ("key", [k]) if valid_key(k) => Ok(Step::Key(k.to_string())),
-        ("key", _) => Err(format!("key {rest:?}: expected [ctrl+|alt+|shift+|super+]<key>")),
+        ("key", [_, ..]) if words.iter().all(|k| valid_key(k)) => {
+            Ok(Step::Key(words.iter().map(|s| s.to_string()).collect()))
+        }
+        ("key", _) => Err(format!("key {rest:?}: expected [ctrl+|alt+|shift+|super+]<key>...")),
         ("text", _) if !rest.is_empty() => Ok(Step::Text(rest.to_string())),
-        ("click", [x, y]) => {
+        ("click", [x, y, button @ ..]) if button.len() <= 1 => {
             let n = |s: &str| s.parse::<i32>().map_err(|_| format!("{s:?} is not a coordinate"));
-            Ok(Step::Click(n(x)?, n(y)?))
+            let b = match button.first().copied().unwrap_or("left") {
+                "left" => Button::Left,
+                "middle" => Button::Middle,
+                "right" => Button::Right,
+                other => return Err(format!("click: {other:?} is not left, middle or right")),
+            };
+            Ok(Step::Click(n(x)?, n(y)?, b))
+        }
+        ("capture", [name, region @ ..]) if identifier(name) && (region.is_empty() || region.len() == 4) => {
+            let n = |s: &&str| s.parse::<u32>().map_err(|_| format!("{s:?} is not a pixel count"));
+            let r: Vec<u32> = region.iter().map(n).collect::<std::result::Result<_, _>>()?;
+            let region = match r.as_slice() {
+                [] => None,
+                [x, y, w, h] if *w > 0 && *h > 0 && x + w <= sway::SIZE.0 && y + h <= sway::SIZE.1 => {
+                    Some((*x, *y, *w, *h))
+                }
+                _ => return Err(format!("capture {rest:?}: the region must lie inside the output")),
+            };
+            Ok(Step::Capture { name: name.to_string(), region })
         }
         _ => Err(format!("unknown or malformed step {v:?}")),
     }
@@ -828,6 +902,33 @@ impl Launcher {
     }
 }
 
+/// Wine's server directory for the prefix `pfx`: `/tmp/.wine-<uid>/
+/// server-<st_dev>-<st_ino>` in hex. Its wineserver leaves the directory
+/// (holding its `lock`) when it exits; the runner removes it after
+/// stopping the server, as the prefix it names is the run's own.
+fn wine_server_dir(pfx: &Path) -> Option<PathBuf> {
+    use std::os::unix::fs::MetadataExt;
+    let m = std::fs::metadata(pfx).ok()?;
+    let uid = std::fs::metadata("/proc/self").ok()?.uid();
+    Some(PathBuf::from(format!("/tmp/.wine-{uid}/server-{:x}-{:x}", m.dev(), m.ino())))
+}
+
+/// Remove `dir` if it holds nothing but Wine's `lock` (and a stale
+/// `socket`); a description of it when it stays.
+fn remove_server_dir(dir: &Path) -> Option<String> {
+    let names: Vec<String> =
+        std::fs::read_dir(dir).ok()?.flatten().filter_map(|e| e.file_name().into_string().ok()).collect();
+    if names.iter().all(|n| n == "lock" || n == "socket") {
+        for n in &names {
+            let _ = std::fs::remove_file(dir.join(n));
+        }
+        if std::fs::remove_dir(dir).is_ok() {
+            return None;
+        }
+    }
+    Some(format!("wineserver directory {} ({})", dir.display(), names.join(" ")))
+}
+
 fn apply(cmd: &mut Command, env: &(Vec<String>, Vec<(String, String)>)) {
     for k in &env.0 {
         cmd.env_remove(k);
@@ -837,13 +938,248 @@ fn apply(cmd: &mut Command, env: &(Vec<String>, Vec<(String, String)>)) {
 
 // ------------------------------------------------------------ execution
 
+/// How steps reach the run's own sway (D733): its socket for
+/// `wait-window`, the input and capture tools found on `PATH`, and the
+/// environment that points them at that instance only.
+#[derive(Debug, Default)]
+pub struct Input {
+    /// The Wayland socket's path.
+    pub socket: Option<PathBuf>,
+    /// Variables removed from, then set on, every tool's environment.
+    pub remove: Vec<String>,
+    pub env: Vec<(String, String)>,
+    /// The IPC socket, for `swaymsg -s`.
+    pub ipc: PathBuf,
+    pub wtype: Option<PathBuf>,
+    pub swaymsg: Option<PathBuf>,
+    pub grim: Option<PathBuf>,
+}
+
+/// How long one input or capture tool may run.
+const TOOL_LIMIT: Duration = Duration::from_secs(10);
+/// How long the seat may take to show the held keyboard.
+const HOLD_LIMIT: Duration = Duration::from_secs(10);
+/// wtype's longest single pause (`-s`, milliseconds); the keyboard holder
+/// repeats it to outlast any run.
+const HOLD_SLEEP_MS: &str = "1000000";
+
+/// The input devices a run holds on the seat while it runs. sway's
+/// headless backend has none, and a client binds `wl_keyboard` or
+/// `wl_pointer` only once the seat has that capability: a keyboard that
+/// exists only while one `wtype` types arrives after its own keys. So a
+/// run with `key` or `text` steps holds a `wtype` that only waits (its
+/// virtual keyboard stays on the seat), and a run with `click` steps holds
+/// a virtual pointer; both are taken before the program starts and dropped
+/// when it has ended.
+#[derive(Default)]
+struct Holds {
+    keyboard: Option<Child>,
+    _pointer: Option<wayland::PointerHold>,
+}
+
+impl Drop for Holds {
+    fn drop(&mut self) {
+        if let Some(c) = self.keyboard.as_mut() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+}
+
+/// The seat's `capabilities` from `swaymsg -r -t get_seats`.
+fn seat_capabilities(json: &str) -> Option<u32> {
+    let compact: String = json.chars().filter(|c| !c.is_whitespace()).collect();
+    let at = compact.find(&format!("\"name\":\"{}\"", sway::SEAT))?;
+    let rest = &compact[at..];
+    let v = rest.split_once("\"capabilities\":")?.1;
+    v.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()
+}
+/// wtype's pause between typed characters, in milliseconds.
+const TYPE_DELAY_MS: &str = "20";
+
+/// wtype's arguments for key combinations: each presses its modifiers,
+/// types its key and releases the modifiers in reverse order.
+fn wtype_keys(combos: &[String]) -> Vec<String> {
+    let mut args = Vec::new();
+    for combo in combos {
+        let mut parts: Vec<&str> = combo.split('+').collect();
+        let key = parts.pop().unwrap_or_default();
+        let mods: Vec<&str> = parts.iter().map(|m| if *m == "super" { "logo" } else { m }).collect();
+        for m in &mods {
+            args.extend(["-M".to_string(), m.to_string()]);
+        }
+        args.extend(["-k".to_string(), key.to_string()]);
+        for m in mods.iter().rev() {
+            args.extend(["-m".to_string(), m.to_string()]);
+        }
+    }
+    args
+}
+
+impl Input {
+    fn tool(&self, name: &str) -> Option<&PathBuf> {
+        match name {
+            "wtype" => self.wtype.as_ref(),
+            "swaymsg" => self.swaymsg.as_ref(),
+            "grim" => self.grim.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// Run one tool, bounded, with the run's mark; its output is appended
+    /// to `log`.
+    fn run(&self, name: &str, args: &[String], token: &str, log: &Path) -> std::result::Result<String, String> {
+        let program = self.tool(name).ok_or_else(|| format!("{name} is not on PATH"))?;
+        let mut cmd = Command::new(program);
+        cmd.args(args);
+        for k in &self.remove {
+            cmd.env_remove(k);
+        }
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(log)
+            .map_err(|e| format!("{}: {e}", log.display()))?;
+        {
+            use std::io::Write as _;
+            let mut f = &file;
+            let _ = writeln!(f, "$ {name} {}", args.join(" "));
+        }
+        cmd.envs(self.env.iter().map(|(k, v)| (k, v)))
+            .env(MARK, token)
+            .stdin(Stdio::null())
+            .stdout(file.try_clone().map_err(|e| e.to_string())?)
+            .stderr(file)
+            .process_group(0);
+        let mut child = cmd.spawn().map_err(|e| format!("{name}: {e}"))?;
+        match conformance::run_bounded(&mut child, TOOL_LIMIT)? {
+            Ended::Exit(0) => Ok(format!("{name} {}", args.join(" "))),
+            other => Err(format!("{name} {} ended {other}", args.join(" "))),
+        }
+    }
+
+    /// Take the devices `steps` need (see [`Holds`]).
+    fn hold(&self, steps: &[Step], token: &str, log: &Path) -> std::result::Result<Holds, String> {
+        let mut holds = Holds::default();
+        if steps.iter().any(|s| matches!(s, Step::Click(..)))
+            && let Some(socket) = &self.socket
+        {
+            holds._pointer = Some(wayland::hold_pointer(socket, HOLD_LIMIT)?);
+        }
+        if steps.iter().any(|s| matches!(s, Step::Key(_) | Step::Text(_))) {
+            let program = self.wtype.as_ref().ok_or("wtype is not on PATH")?;
+            let mut cmd = Command::new(program);
+            for _ in 0..4 {
+                cmd.args(["-s", HOLD_SLEEP_MS]);
+            }
+            for k in &self.remove {
+                cmd.env_remove(k);
+            }
+            let file = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(log)
+                .map_err(|e| format!("{}: {e}", log.display()))?;
+            {
+                use std::io::Write as _;
+                let mut f = &file;
+                let _ = writeln!(f, "$ wtype -s {HOLD_SLEEP_MS} (x4; holds the seat's keyboard for the run)");
+            }
+            cmd.envs(self.env.iter().map(|(k, v)| (k, v)))
+                .env(MARK, token)
+                .stdin(Stdio::null())
+                .stdout(file.try_clone().map_err(|e| e.to_string())?)
+                .stderr(file)
+                .process_group(0);
+            holds.keyboard = Some(cmd.spawn().map_err(|e| format!("wtype: {e}"))?);
+            // Wait until the seat shows the keyboard (capability bit 2).
+            let start = Instant::now();
+            loop {
+                let args =
+                    ["-s".to_string(), self.ipc.display().to_string(), "-r".into(), "-t".into(), "get_seats".into()];
+                let caps = self.output("swaymsg", &args, token).ok().and_then(|j| seat_capabilities(&j));
+                if caps.is_some_and(|c| c & 2 != 0) {
+                    break;
+                }
+                if start.elapsed() > HOLD_LIMIT {
+                    return Err(format!(
+                        "the held wtype keyboard did not reach {} (capabilities {caps:?})",
+                        sway::SEAT
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+        Ok(holds)
+    }
+
+    /// A tool's standard output, bounded by `output()`'s own wait.
+    fn output(&self, name: &str, args: &[String], token: &str) -> std::result::Result<String, String> {
+        let program = self.tool(name).ok_or_else(|| format!("{name} is not on PATH"))?;
+        let mut cmd = Command::new(program);
+        cmd.args(args);
+        for k in &self.remove {
+            cmd.env_remove(k);
+        }
+        let out = cmd
+            .envs(self.env.iter().map(|(k, v)| (k, v)))
+            .env(MARK, token)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .map_err(|e| format!("{name}: {e}"))?;
+        if out.status.success() {
+            Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+        } else {
+            Err(format!("{name} ended {}", out.status))
+        }
+    }
+
+    fn swaymsg(&self, command: &str, token: &str, log: &Path) -> std::result::Result<String, String> {
+        let args = ["-s".to_string(), self.ipc.display().to_string(), command.to_string()];
+        self.run("swaymsg", &args, token, log)
+    }
+
+    /// Perform an input or capture step; `out` is the run's directory.
+    fn step(&self, s: &Step, token: &str, out: &Path) -> std::result::Result<String, String> {
+        let log = out.join("input.log");
+        match s {
+            Step::Key(combos) => self.run("wtype", &wtype_keys(combos), token, &log),
+            Step::Text(t) => {
+                let args = ["-d".to_string(), TYPE_DELAY_MS.to_string(), "--".to_string(), t.clone()];
+                self.run("wtype", &args, token, &log)
+            }
+            Step::Click(x, y, b) => {
+                let seat = sway::SEAT;
+                self.swaymsg(&format!("seat {seat} cursor set {x} {y}"), token, &log)?;
+                self.swaymsg(&format!("seat {seat} cursor press {}", b.sway()), token, &log)?;
+                std::thread::sleep(Duration::from_millis(50));
+                self.swaymsg(&format!("seat {seat} cursor release {}", b.sway()), token, &log)?;
+                Ok(format!("seat {seat} cursor set {x} {y}, press and release {}", b.sway()))
+            }
+            Step::Capture { name, region } => {
+                let file = out.join(format!("capture-{name}.png"));
+                let mut args = vec!["-o".to_string(), sway::OUTPUT.to_string()];
+                if let Some((x, y, w, h)) = region {
+                    args.extend(["-g".to_string(), format!("{x},{y} {w}x{h}")]);
+                }
+                args.push(file.display().to_string());
+                self.run("grim", &args, token, &log)?;
+                let hash = corpus::sha256(&file).map_err(|e| e.to_string())?;
+                Ok(format!("{} sha256 {hash}", file.file_name().unwrap_or_default().to_string_lossy()))
+            }
+            _ => Err(format!("{} is not an input step", step_text(s))),
+        }
+    }
+}
+
 /// What a run needs besides its case: where it runs and how to launch.
 pub struct Exec<'a> {
     pub app: &'a Path,
     pub out: &'a Path,
     pub token: &'a str,
-    /// The nested compositor's socket, for `wait-window`.
-    pub socket: Option<PathBuf>,
+    /// The run's sway: `wait-window`'s socket and the input tools.
+    pub input: &'a Input,
     /// The command for the run's program with these arguments.
     pub command: &'a dyn Fn(&[String]) -> Command,
     /// Called after the program ended, before leftovers are looked for
@@ -857,7 +1193,8 @@ pub enum Status {
     Fail,
     Timeout,
     Error,
-    NotSupported,
+    /// A step needs a host tool that is missing; the program was not started.
+    NotRun,
 }
 
 impl Status {
@@ -867,7 +1204,7 @@ impl Status {
             Status::Fail => "fail",
             Status::Timeout => "timeout",
             Status::Error => "error",
-            Status::NotSupported => "not-supported",
+            Status::NotRun => "not-run",
         }
     }
 }
@@ -957,22 +1294,24 @@ fn spawn(mut cmd: Command, x: &Exec, out: &Path, err: &Path) -> Result<Child> {
     cmd.spawn().map_err(|e| format!("launch failed: {e}"))
 }
 
-fn not_supported(what: &str) -> String {
-    format!(
-        "not supported: {what} needs input injection, which the runner does not have yet (the nested \
-         cosmic-comp offers zwp_virtual_keyboard_manager_v1 and an EIS sender socket, both of which need \
-         file-descriptor passing; a decision is pending)"
-    )
-}
-
 fn step_text(s: &Step) -> String {
     match s {
         Step::Sleep(d) => format!("sleep {}", d.as_millis()),
         Step::WaitWindow { title, limit } => format!("wait-window {title} {}", limit.as_secs()),
         Step::Launch(a) => format!("launch {}", a.join(" ")),
-        Step::Key(k) => format!("key {k}"),
+        Step::Key(k) => format!("key {}", k.join(" ")),
         Step::Text(t) => format!("text {t}"),
-        Step::Click(x, y) => format!("click {x} {y}"),
+        Step::Click(x, y, b) => format!("click {x} {y} {}", b.name()),
+        Step::Capture { name, region: None } => format!("capture {name}"),
+        Step::Capture { name, region: Some((x, y, w, h)) } => format!("capture {name} {x} {y} {w} {h}"),
+    }
+}
+
+/// A matched line for a report: at most 100 characters.
+fn short(line: &str) -> String {
+    match line.char_indices().nth(100) {
+        Some((at, _)) => format!("{}...", &line[..at]),
+        None => line.to_string(),
     }
 }
 
@@ -995,7 +1334,7 @@ fn judge(
     match c {
         Check::Exit(code) => (*ended == Ended::Exit(*code), format!("ended {ended}")),
         Check::Line(s, g) => match stream(s).into_iter().find(|l| util::glob(g, l)) {
-            Some(l) => (true, format!("line {l:?}")),
+            Some(l) => (true, format!("line {:?}", short(&l))),
             None => (false, "no matching line".into()),
         },
         Check::Count(s, n, g) => {
@@ -1016,7 +1355,7 @@ fn judge(
         },
         Check::FileLine(p, g) => match file(p) {
             Ok(b) => match lines(&b).into_iter().find(|l| util::glob(g, l)) {
-                Some(l) => (true, format!("line {l:?}")),
+                Some(l) => (true, format!("line {:?}", short(&l))),
                 None => (false, "no matching line".into()),
             },
             Err(e) => (false, e),
@@ -1033,6 +1372,35 @@ fn judge(
 pub fn execute(run: &Run, fixtures: &Path, x: &Exec) -> Result<Outcome> {
     let out = x.out.join(&run.name);
     std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+    // A step whose tool is missing: the run is not started (D733).
+    let missing: BTreeSet<&str> =
+        run.steps.iter().filter_map(Step::tool).filter(|t| x.input.tool(t).is_none()).collect();
+    if !missing.is_empty() {
+        let names: Vec<&str> = missing.into_iter().collect();
+        let why = format!("not run: {} not on PATH (D733); the program was not started", names.join(", "));
+        return Ok(Outcome {
+            name: run.name.clone(),
+            status: Status::NotRun,
+            ended: "not started".into(),
+            steps: vec![(String::new(), Err(why))],
+            checks: Vec::new(),
+            leaked: Vec::new(),
+        });
+    }
+    let holds = match x.input.hold(&run.steps, x.token, &out.join("input.log")) {
+        Ok(h) => h,
+        Err(e) => {
+            let leaked = sweep(x.app, &[], x.token);
+            return Ok(Outcome {
+                name: run.name.clone(),
+                status: Status::Error,
+                ended: "not started".into(),
+                steps: vec![("hold input devices".into(), Err(e))],
+                checks: Vec::new(),
+                leaked,
+            });
+        }
+    };
     let (out_path, err_path) = (out.join("stdout"), out.join("stderr"));
     let start = Instant::now();
     let deadline = start + run.timeout;
@@ -1045,12 +1413,39 @@ pub fn execute(run: &Run, fixtures: &Path, x: &Exec) -> Result<Outcome> {
         let left = deadline.saturating_duration_since(Instant::now());
         let r: std::result::Result<String, String> = match s {
             Step::Sleep(d) => {
-                std::thread::sleep((*d).min(left));
+                // The launched process is polled meanwhile, so its end is timed.
+                let until = Instant::now() + (*d).min(left);
+                while Instant::now() < until {
+                    if let Some(l) = launched.as_mut() {
+                        l.poll();
+                    }
+                    std::thread::sleep(Duration::from_millis(10).min(until.saturating_duration_since(Instant::now())));
+                }
                 Ok(String::new())
             }
-            Step::WaitWindow { title, limit } => match &x.socket {
-                Some(sock) => wayland::wait_window(sock, &|t| util::glob(title, &t.title), (*limit).min(left))
-                    .map(|t| format!("window {:?} ({})", t.title, t.app_id)),
+            Step::WaitWindow { title, limit } => match &x.input.socket {
+                // In one-second rounds, so a program that ends first ends the wait.
+                Some(sock) => {
+                    let until = Instant::now() + (*limit).min(left);
+                    loop {
+                        let round = until.saturating_duration_since(Instant::now()).min(Duration::from_secs(1));
+                        match wayland::wait_window(sock, &|t| util::glob(title, &t.title), round) {
+                            Ok(t) => break Ok(format!("window {:?} ({})", t.title, t.app_id)),
+                            Err(e) if Instant::now() >= until => {
+                                break Err(format!(
+                                    "no matching window within {} s (last round: {e})",
+                                    limit.as_secs()
+                                ));
+                            }
+                            Err(e) => {
+                                if let Ok(Some(st)) = child.try_wait() {
+                                    break Err(format!("the program ended ({st}) before a matching window; {e}"));
+                                }
+                                std::thread::sleep(Duration::from_millis(50));
+                            }
+                        }
+                    }
+                }
                 None => Err("no compositor".into()),
             },
             Step::Launch(args) => {
@@ -1061,10 +1456,7 @@ pub fn execute(run: &Run, fixtures: &Path, x: &Exec) -> Result<Outcome> {
                     String::new()
                 })
             }
-            Step::Key(_) | Step::Text(_) | Step::Click(..) => {
-                stopped = Some(Status::NotSupported);
-                Err(not_supported(&step_text(s)))
-            }
+            Step::Key(_) | Step::Text(_) | Step::Click(..) | Step::Capture { .. } => x.input.step(s, x.token, &out),
         };
         if let Some(l) = launched.as_mut() {
             l.poll();
@@ -1080,9 +1472,18 @@ pub fn execute(run: &Run, fixtures: &Path, x: &Exec) -> Result<Outcome> {
         }
     }
     let ended = if stopped.is_some() {
-        let _ = child.kill();
-        let _ = child.wait();
-        Ended::Signal(9)
+        // A program that already ended keeps its own status.
+        if let Ok(Some(st)) = child.try_wait() {
+            use std::os::unix::process::ExitStatusExt;
+            match st.code() {
+                Some(c) => Ended::Exit(c),
+                None => Ended::Signal(st.signal().unwrap_or(0)),
+            }
+        } else {
+            let _ = child.kill();
+            let _ = child.wait();
+            Ended::Signal(9)
+        }
     } else {
         // `run_bounded` polls; the launched process is polled alongside.
         loop {
@@ -1111,6 +1512,7 @@ pub fn execute(run: &Run, fixtures: &Path, x: &Exec) -> Result<Outcome> {
             let _ = l.child.wait();
         }
     }
+    drop(holds);
     (x.after)();
     let mut groups = vec![pgid];
     groups.extend(launched.as_ref().map(|l| l.pgid));
@@ -1244,7 +1646,10 @@ pub fn run(root: &Path, targets: &[Target], o: &RunOptions) -> Result<()> {
     for d in downloads(t, &case)? {
         fetch_one(root, &d, false)?;
     }
-    let compositor = m9check::on_path("cosmic-comp").ok_or("cosmic-comp (D238) is not on PATH")?;
+    // The compositor is sway (D733); without it nothing runs, and nothing passes.
+    let sway_program = m9check::on_path("sway").ok_or("targets run: not-run: sway (D733) is not on PATH")?;
+    let swaymsg_program =
+        m9check::on_path("swaymsg").ok_or("targets run: not-run: swaymsg (sway, D733) is not on PATH")?;
     let kind = o.engine.expect("checked");
     let dir = root.join(RUNS).join(&t.id).join(format!("{}-{}", utc_stamp(root), kind.name()));
     if dir.exists() {
@@ -1258,19 +1663,37 @@ pub fn run(root: &Path, targets: &[Target], o: &RunOptions) -> Result<()> {
         EngineKind::Minwine => Launcher::minwine(root, &dir, o.release)?,
         EngineKind::Proton => Launcher::proton(root, &dir)?,
     };
-    // A Unix socket path has at most 107 bytes, so the compositor's owned
-    // directory is a short one under the temporary directory; its log is
-    // copied into the run directory at the end.
+    // A Unix socket path has at most 107 bytes, so sway's owned directory
+    // is a short one under the temporary directory; its log and
+    // configuration are copied into the run directory at the end.
     let comp_dir = std::env::temp_dir().join(format!("minwine-target-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&comp_dir);
     std::fs::create_dir_all(&comp_dir).map_err(|e| e.to_string())?;
     std::fs::set_permissions(&comp_dir, std::fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
-    let comp = m9check::start_compositor(&compositor, &["--no-xwayland"], &comp_dir, m9check::COMPOSITOR_START)
-        .inspect_err(|_| {
-            let _ = std::fs::copy(comp_dir.join("compositor.log"), dir.join("compositor.log"));
-        })?;
+    let keep_logs = || {
+        for f in ["sway.log", "sway.config"] {
+            let _ = std::fs::copy(comp_dir.join(f), dir.join(f));
+        }
+    };
+    let comp = match sway::start(&sway_program, &swaymsg_program, &comp_dir, sway::START) {
+        Ok(c) => c,
+        Err(e) => {
+            keep_logs();
+            let _ = std::fs::remove_dir_all(&comp_dir);
+            return Err(e);
+        }
+    };
     let env = session_env(&comp.runtime, &comp.display, &token);
-    let socket = comp.runtime.join(&comp.display);
+    let socket = comp.socket();
+    let input = Input {
+        socket: Some(socket.clone()),
+        remove: sway::removed_vars().into_iter().chain(AUDIO_VARS.iter().map(|s| s.to_string())).collect(),
+        env: comp.client_env(),
+        ipc: comp.ipc.clone(),
+        wtype: m9check::on_path("wtype"),
+        swaymsg: Some(swaymsg_program.clone()),
+        grim: m9check::on_path("grim"),
+    };
     let result = (|| -> Result<(Vec<Outcome>, Json)> {
         let commands: Vec<Json> = runs
             .iter()
@@ -1292,9 +1715,7 @@ pub fn run(root: &Path, targets: &[Target], o: &RunOptions) -> Result<()> {
             experiment,
             &staged,
             &launcher,
-            &compositor,
-            &comp,
-            &globals,
+            &Session { sway: &sway_program, comp: &comp, input: &input, globals: &globals },
             commands,
         )?;
         util::write(&dir.join("metadata.json"), &metadata.render())?;
@@ -1313,7 +1734,7 @@ pub fn run(root: &Path, targets: &[Target], o: &RunOptions) -> Result<()> {
                 app: &app,
                 out: &dir.join("runs"),
                 token: &token,
-                socket: Some(socket.clone()),
+                input: &input,
                 command: &command,
                 after: &stop,
             };
@@ -1334,15 +1755,19 @@ pub fn run(root: &Path, targets: &[Target], o: &RunOptions) -> Result<()> {
         }
         Ok((outcomes, metadata))
     })();
-    // The compositor goes on every path; its group is killed member by member.
+    // sway goes on every path; its group is killed member by member.
     drop(comp);
-    let _ = std::fs::copy(comp_dir.join("compositor.log"), dir.join("compositor.log"));
+    keep_logs();
     let _ = std::fs::remove_dir_all(&comp_dir);
     launcher.stop_server();
-    let leftover = sweep(&app, &[], &token);
+    let mut leftover = sweep(&app, &[], &token);
+    if launcher.kind == EngineKind::Proton
+        && let Some(d) = wine_server_dir(&launcher.prefix.join("pfx"))
+    {
+        leftover.extend(remove_server_dir(&d));
+    }
     let (outcomes, _) = result?;
-    let verdict =
-        if outcomes.iter().all(|o| o.status == Status::Pass) && leftover.is_empty() { "pass" } else { "fail" };
+    let verdict = verdict(&outcomes, &leftover);
     let result = Json::obj(&[
         ("schema", Json::str(RESULT_SCHEMA)),
         ("target", Json::str(&t.id)),
@@ -1350,7 +1775,7 @@ pub fn run(root: &Path, targets: &[Target], o: &RunOptions) -> Result<()> {
         ("experiment", Json::Bool(experiment)),
         ("verdict", Json::str(verdict)),
         ("runs", Json::Arr(outcomes.iter().map(|x| outcome_json(x, root, &dir.join("runs"))).collect())),
-        ("leaked_after_compositor", Json::strs(&leftover)),
+        ("leaked_after_sway", Json::strs(&leftover)),
     ]);
     util::write(&dir.join("result.json"), &result.render())?;
     if !o.keep {
@@ -1360,6 +1785,18 @@ pub fn run(root: &Path, targets: &[Target], o: &RunOptions) -> Result<()> {
     }
     println!("{} {}: verdict {verdict}; {}", t.id, kind.name(), dir.display());
     if verdict == "pass" { Ok(()) } else { Err(format!("targets run: {} under {}: {verdict}", t.id, kind.name())) }
+}
+
+/// `pass` when every run passed and nothing was left; `not-run` when the
+/// only shortfall is a missing tool; `fail` otherwise. Only `pass` passes.
+fn verdict(outcomes: &[Outcome], leftover: &[String]) -> &'static str {
+    if !leftover.is_empty() || outcomes.iter().any(|o| !matches!(o.status, Status::Pass | Status::NotRun)) {
+        "fail"
+    } else if outcomes.iter().any(|o| o.status == Status::NotRun) {
+        "not-run"
+    } else {
+        "pass"
+    }
 }
 
 /// The program's environment: the case's, then no audio.
@@ -1384,6 +1821,33 @@ fn command_json(c: &Command, removed: &[String]) -> Json {
     ])
 }
 
+/// The run's sway and its tools, for the metadata.
+struct Session<'a> {
+    sway: &'a Path,
+    comp: &'a sway::Sway,
+    input: &'a Input,
+    globals: &'a [String],
+}
+
+/// A host tool: its path, hash, the version it reports and its package.
+fn tool_json(root: &Path, name: &str, path: Option<&Path>, version_arg: Option<&str>) -> Json {
+    let opt = |v: Option<String>| v.map_or(Json::Null, Json::Str);
+    let Some(p) = path else {
+        return Json::obj(&[("name", Json::str(name)), ("path", Json::Null)]);
+    };
+    let shown = p.display().to_string();
+    let version = version_arg.and_then(|a| m9check::command_text(root, &[&shown, a]));
+    let package = m9check::command_text(root, &["pacman", "-Qo", "-q", &shown])
+        .and_then(|pkg| m9check::command_text(root, &["pacman", "-Q", pkg.trim()]));
+    Json::obj(&[
+        ("name", Json::str(name)),
+        ("path", Json::str(&shown)),
+        ("sha256", opt(corpus::sha256(p).ok())),
+        ("version", opt(version)),
+        ("package", opt(package)),
+    ])
+}
+
 #[allow(clippy::too_many_arguments)]
 fn metadata(
     root: &Path,
@@ -1393,9 +1857,7 @@ fn metadata(
     experiment: bool,
     staged: &[(String, String, String)],
     launcher: &Launcher,
-    compositor: &Path,
-    comp: &m9check::Compositor,
-    globals: &[String],
+    session: &Session,
     commands: Vec<Json>,
 ) -> Result<Json> {
     let opt = |v: Option<String>| v.map_or(Json::Null, Json::Str);
@@ -1407,7 +1869,8 @@ fn metadata(
         .iter()
         .map(|(n, u, h)| Json::obj(&[("file", Json::str(n)), ("source", Json::str(u)), ("sha256", Json::str(h))]))
         .collect();
-    let comp_path = compositor.display().to_string();
+    let comp = session.comp;
+    let config = std::fs::read_to_string(&comp.config).map_err(|e| e.to_string())?;
     Ok(Json::obj(&[
         ("schema", Json::str(METADATA_SCHEMA)),
         ("target", Json::str(&t.id)),
@@ -1429,13 +1892,25 @@ fn metadata(
         (
             "compositor",
             Json::obj(&[
-                ("program", Json::str(&comp_path)),
-                ("args", Json::strs(&["--no-xwayland"])),
-                ("version", opt(m9check::command_text(root, &[&comp_path, "--version"]))),
-                ("package", opt(m9check::command_text(root, &["pacman", "-Q", "cosmic-comp"]))),
+                ("tool", tool_json(root, "sway", Some(session.sway), Some("--version"))),
+                ("args", Json::strs(&["-c", "sway.config"])),
+                ("config", Json::str(&config)),
+                ("config_sha256", Json::str(corpus::sha256(&comp.config)?)),
+                ("backend", Json::str("headless")),
+                ("renderer", Json::str(sway::RENDERER)),
+                ("output", Json::str(sway::OUTPUT)),
+                ("output_size", Json::str(format!("{}x{}", sway::SIZE.0, sway::SIZE.1))),
+                ("seat", Json::str(sway::SEAT)),
                 ("display", Json::str(&comp.display)),
-                ("nested", Json::Bool(true)),
-                ("globals", Json::strs(globals)),
+                ("globals", Json::strs(session.globals)),
+            ]),
+        ),
+        (
+            "tools",
+            Json::Arr(vec![
+                tool_json(root, "swaymsg", session.input.swaymsg.as_deref(), Some("--version")),
+                tool_json(root, "wtype", session.input.wtype.as_deref(), None),
+                tool_json(root, "grim", session.input.grim.as_deref(), None),
             ]),
         ),
         ("commands", Json::Arr(commands)),
@@ -1466,7 +1941,8 @@ mod tests {
              copy = data/a.wad a.wad\nfixture = f.txt f.txt\nverify = a.exe {H}\n\
              [run first]\nexe = a.exe\narg = -x\narg = two words\nenv = SDL_RENDER_DRIVER=software\n\
              timeout-seconds = 30\nstep = wait-window *A* 5\nstep = launch b.txt\nstep = key ctrl+s\n\
-             step = text hello world\nstep = click 10 20\nstep = sleep 100\n\
+             step = text hello world\nstep = click 10 20\nstep = sleep 100\nstep = key alt+F4 Next\n\
+             step = click 5 6 right\nstep = capture page\nstep = capture corner 0 0 64 32\n\
              check = exit 0\ncheck = stderr-line timed * gametics*\ncheck = stdout-count 3 page*\n\
              check = file-same f.txt f.txt\ncheck = launched-exit 0 5\n"
         ))
@@ -1476,8 +1952,14 @@ mod tests {
         let r = &c.runs[0];
         assert_eq!(r.args, ["-x", "two words"]);
         assert_eq!(r.timeout, Duration::from_secs(30));
-        assert_eq!(r.steps[2], Step::Key("ctrl+s".into()));
+        assert_eq!(r.steps[2], Step::Key(vec!["ctrl+s".into()]));
         assert_eq!(r.steps[3], Step::Text("hello world".into()));
+        assert_eq!(r.steps[4], Step::Click(10, 20, Button::Left));
+        assert_eq!(r.steps[6], Step::Key(vec!["alt+F4".into(), "Next".into()]));
+        assert_eq!(r.steps[7], Step::Click(5, 6, Button::Right));
+        assert_eq!(r.steps[8], Step::Capture { name: "page".into(), region: None });
+        assert_eq!(r.steps[9], Step::Capture { name: "corner".into(), region: Some((0, 0, 64, 32)) });
+        assert_eq!(step_text(&r.steps[9]), "capture corner 0 0 64 32");
         assert_eq!(r.checks[1].0, Check::Line(Stream::Stderr, "timed * gametics*".into()));
         assert_eq!(r.checks[2].0, Check::Count(Stream::Stdout, 3, "page*".into()));
     }
@@ -1503,6 +1985,14 @@ mod tests {
             "step = key hyper+a\n",
             "step = key A\n",
             "step = click 1\n",
+            "step = click 1 2 side\n",
+            "step = click 1 2 left 3\n",
+            "step = key ctrl+s hyper+x\n",
+            "step = capture\n",
+            "step = capture Bad\n",
+            "step = capture c 0 0 10\n",
+            "step = capture c 0 0 0 10\n",
+            "step = capture c 1200 0 100 10\n",
             "step = wait-window\n",
             "step = dance\n",
             "check = exit zero\n",
@@ -1600,6 +2090,10 @@ mod tests {
     }
 
     fn exec(run: &Run, script: &str, dir: &Path) -> Outcome {
+        exec_with(run, script, dir, &Input::default())
+    }
+
+    fn exec_with(run: &Run, script: &str, dir: &Path, input: &Input) -> Outcome {
         let app = dir.join("app");
         std::fs::create_dir_all(&app).unwrap();
         let token = format!("test-{}", dir.display());
@@ -1610,8 +2104,7 @@ mod tests {
             c.arg("-c").arg(&script).current_dir(&app2);
             c
         };
-        let x =
-            Exec { app: &app, out: &dir.join("runs"), token: &token, socket: None, command: &command, after: &|| {} };
+        let x = Exec { app: &app, out: &dir.join("runs"), token: &token, input, command: &command, after: &|| {} };
         execute(run, dir, &x).unwrap()
     }
 
@@ -1667,18 +2160,177 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    fn tool(dir: &Path, name: &str, body: &str) -> PathBuf {
+        let p = dir.join(name);
+        std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        p
+    }
+
     #[test]
-    fn injection_steps_stop_the_run_as_not_supported_and_launches_are_timed() {
+    fn key_combinations_become_wtype_presses_and_releases() {
+        let a = wtype_keys(&["ctrl+shift+z".into(), "Next".into(), "super+a".into()]);
+        assert_eq!(
+            a.join(" "),
+            "-M ctrl -M shift -k z -m shift -m ctrl -k Next -M logo -k a -m logo",
+            "modifiers are released in reverse; super is wtype's logo"
+        );
+    }
+
+    #[test]
+    fn a_missing_tool_makes_the_run_not_run_and_the_program_is_not_started() {
+        let dir = scratch("missing");
+        let text = "[run r]\nexe = fake.exe\nstep = sleep 10\nstep = key ctrl+s\nstep = capture c\n\
+                    check = exit 0\ncheck = stdout-line x\n";
+        let run = parse_case("t", "c", text).unwrap().runs.remove(0);
+        let o = exec(&run, "echo x; : > started", &dir);
+        assert_eq!(o.status, Status::NotRun, "{o:?}");
+        let why = o.steps[0].1.as_ref().unwrap_err();
+        assert!(why.contains("grim, wtype not on PATH"), "{why}");
+        assert!(!dir.join("app/started").exists(), "the program was not started");
+        // A run with no input steps needs no tool.
+        let run = parse_case("t", "c", "[run r]\nexe = fake.exe\ncheck = exit 0\ncheck = stdout-line x\n")
+            .unwrap()
+            .runs
+            .remove(0);
+        assert_eq!(exec(&run, "echo x", &dir).status, Status::Pass);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn input_steps_reach_the_tools_with_the_run_session_and_launches_are_timed() {
         let dir = scratch("steps");
+        let bin = scratch("steps-bin");
+        let calls = dir.join("calls");
+        // Stand-ins: each records its name, arguments and the session it was given.
+        let record = format!(
+            "echo \"$(basename \"$0\") $* [$WAYLAND_DISPLAY $XDG_RUNTIME_DIR ${{DISPLAY:-no-x}}]\" >> {}",
+            calls.display()
+        );
+        let input = Input {
+            socket: None,
+            remove: vec!["DISPLAY".into()],
+            env: vec![("WAYLAND_DISPLAY".into(), "wayland-9".into()), ("XDG_RUNTIME_DIR".into(), "/rt".into())],
+            ipc: PathBuf::from("/rt/sway-ipc.sock"),
+            wtype: Some(tool(&bin, "wtype", &record)),
+            swaymsg: Some(tool(
+                &bin,
+                "swaymsg",
+                &format!(
+                    "{record}\ncase \"$*\" in *get_seats*) echo '[{{\"name\": \"seat0\", \"capabilities\": 2}}]';; esac"
+                ),
+            )),
+            grim: Some(tool(&bin, "grim", &format!("{record}\nfor a; do last=$a; done; printf png > \"$last\""))),
+        };
         let text = "[run r]\nexe = fake.exe\ntimeout-seconds = 20\nstep = launch second\nstep = sleep 200\n\
-                    step = key ctrl+s\ncheck = exit 0\ncheck = launched-exit 0 5\n";
+                    step = key ctrl+s Return\nstep = text minwine-\nstep = click 10 20 right\n\
+                    step = capture page 0 0 64 32\ncheck = exit 0\ncheck = launched-exit 0 5\n";
+        let run = parse_case("t", "c", text).unwrap().runs.remove(0);
+        let o = exec_with(&run, "sleep 3", &dir, &input);
+        assert_eq!(o.status, Status::Pass, "{o:?}");
+        let got = std::fs::read_to_string(&calls).unwrap();
+        let session = "[wayland-9 /rt no-x]";
+        // The keyboard is held first (D733), and the seat polled until it shows it.
+        assert!(got.lines().next().unwrap().starts_with("wtype -s 1000000 -s 1000000"), "{got}");
+        assert!(got.lines().nth(1).unwrap().contains("-r -t get_seats"), "{got}");
+        let got: String = got
+            .lines()
+            .filter(|l| !l.contains("get_seats") && !l.contains("-s 1000000"))
+            .map(|l| format!("{l}\n"))
+            .collect();
+        let want = [
+            format!("wtype -M ctrl -k s -m ctrl -k Return {session}"),
+            format!("wtype -d 20 -- minwine- {session}"),
+            format!("swaymsg -s /rt/sway-ipc.sock seat seat0 cursor set 10 20 {session}"),
+            format!("swaymsg -s /rt/sway-ipc.sock seat seat0 cursor press button3 {session}"),
+            format!("swaymsg -s /rt/sway-ipc.sock seat seat0 cursor release button3 {session}"),
+        ];
+        let lines: Vec<&str> = got.lines().collect();
+        assert_eq!(lines[..5], want.iter().map(String::as_str).collect::<Vec<_>>()[..]);
+        assert!(lines[5].starts_with("grim -o HEADLESS-1 -g 0,0 64x32 ") && lines[5].ends_with(session), "{got}");
+        assert!(dir.join("runs/r/capture-page.png").is_file());
+        let detail = o.steps[5].1.as_ref().unwrap();
+        assert!(detail.starts_with("capture-page.png sha256 "), "{detail}");
+        // A tool that fails fails its step, and the run is an error.
+        let failing = Input {
+            wtype: Some(tool(&bin, "wtype-fails", "case \"$1\" in -s) exec sleep 30;; esac; exit 1")),
+            ..input
+        };
+        let o = exec_with(&run, "sleep 30", &dir, &failing);
+        assert_eq!(o.status, Status::Error, "{o:?}");
+        assert!(o.steps[2].1.as_ref().unwrap_err().contains("ended 1"), "{o:?}");
+        assert!(o.leaked.is_empty(), "the held keyboard is stopped with the run: {o:?}");
+        // A seat that never shows the held keyboard: the program is not started.
+        let blind = Input {
+            swaymsg: Some(tool(&bin, "swaymsg-blind", "echo '[{\"name\": \"seat0\", \"capabilities\": 0}]'")),
+            ..failing
+        };
+        let o = exec_with(&run, ": > started", &dir, &blind);
+        assert_eq!(o.status, Status::Error, "{o:?}");
+        assert!(o.steps[0].1.as_ref().unwrap_err().contains("did not reach seat0"), "{o:?}");
+        assert!(!dir.join("app/started").exists());
+        std::fs::remove_dir_all(dir).unwrap();
+        std::fs::remove_dir_all(bin).unwrap();
+    }
+
+    #[test]
+    fn a_wine_server_directory_is_named_by_the_prefix_and_removed_only_when_bare() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = scratch("wineserver");
+        let m = std::fs::metadata(&dir).unwrap();
+        let name = wine_server_dir(&dir).unwrap();
+        assert!(name.ends_with(format!("server-{:x}-{:x}", m.dev(), m.ino())), "{}", name.display());
+        assert!(name.to_string_lossy().starts_with("/tmp/.wine-"));
+        let server = dir.join("server-1-2");
+        std::fs::create_dir(&server).unwrap();
+        std::fs::write(server.join("lock"), b"").unwrap();
+        assert_eq!(remove_server_dir(&server), None);
+        assert!(!server.exists());
+        std::fs::create_dir(&server).unwrap();
+        std::fs::write(server.join("lock"), b"").unwrap();
+        std::fs::write(server.join("other"), b"").unwrap();
+        assert!(remove_server_dir(&server).unwrap().contains("other"), "anything else stays, reported");
+        assert!(server.join("lock").exists());
+        assert_eq!(remove_server_dir(&dir.join("absent")), None);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn seat_capabilities_are_read_from_get_seats() {
+        let j = "[\n  {\n    \"name\": \"seat0\",\n    \"capabilities\": 3,\n    \"focus\": 4\n  }\n]";
+        assert_eq!(seat_capabilities(j), Some(3));
+        assert_eq!(seat_capabilities("[{\"name\": \"seat1\", \"capabilities\": 3}]"), None);
+        assert_eq!(seat_capabilities("[]"), None);
+    }
+
+    #[test]
+    fn a_program_that_ends_ends_its_wait_for_a_window() {
+        let dir = scratch("window");
+        let input = Input { socket: Some(dir.join("no-compositor")), ..Input::default() };
+        let text = "[run r]\nexe = fake.exe\nstep = wait-window *A* 30\ncheck = exit 3\ncheck = stdout-line x\n";
         let run = parse_case("t", "c", text).unwrap().runs.remove(0);
         let start = Instant::now();
-        let o = exec(&run, "sleep 30", &dir);
-        assert_eq!(o.status, Status::NotSupported, "{o:?}");
-        assert!(start.elapsed() < Duration::from_secs(10), "the program is stopped, not waited out");
-        assert!(o.steps[2].1.as_ref().unwrap_err().contains("not supported"));
-        assert!(o.leaked.is_empty() || o.leaked.iter().all(|l| l.contains("sleep")));
+        let o = exec_with(&run, "echo x; exit 3", &dir, &input);
+        assert!(start.elapsed() < Duration::from_secs(10), "not waited out");
+        assert_eq!((o.status.clone(), o.ended.as_str()), (Status::Error, "3"), "{o:?}");
+        assert!(o.steps[0].1.as_ref().unwrap_err().contains("the program ended"), "{o:?}");
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn only_a_full_pass_is_a_pass() {
+        let o = |status| Outcome {
+            name: "r".into(),
+            status,
+            ended: String::new(),
+            steps: Vec::new(),
+            checks: Vec::new(),
+            leaked: Vec::new(),
+        };
+        assert_eq!(verdict(&[o(Status::Pass), o(Status::Pass)], &[]), "pass");
+        assert_eq!(verdict(&[o(Status::Pass), o(Status::NotRun)], &[]), "not-run");
+        assert_eq!(verdict(&[o(Status::NotRun), o(Status::Fail)], &[]), "fail");
+        assert_eq!(verdict(&[o(Status::Timeout)], &[]), "fail");
+        assert_eq!(verdict(&[o(Status::Pass)], &["1 leaked".into()]), "fail");
     }
 }

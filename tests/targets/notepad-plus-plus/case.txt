@@ -9,8 +9,10 @@
 #   if WinGUp (GUP.exe) is present"), and doLocalConf.xml, which keeps the
 #   configuration and session.xml in the program's directory.
 # Steps: D242's (type, Ctrl+S, Ctrl+F search, then D542's second instance
-# with fixture B while the first runs, then Alt+F4). End state: A's bytes,
-# the second process exits 0 within 5 s, and session.xml lists A and B.
+# with fixture B while the first runs, then Alt+F4), as D732 keeps them;
+# keys go in through wtype (D733). End state: A's bytes, the second process
+# exits 0 within 5 s (8.9.9's hand-over returns 0 after its WM_COPYDATA
+# sends: winmain.cpp at v8.9.9, line 949), and session.xml lists A and B.
 unpack = artifact .
 verify = notepad++.exe b1bb271b558f6e33f357276fa530363c18494a4e9d3be973e3ccd8cb626b867d
 fixture = fixture-a.txt fixture-a.txt

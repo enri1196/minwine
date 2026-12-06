@@ -1,7 +1,10 @@
 //! A minimal Wayland client for the target runner (M9 Task 45): it lists a
-//! compositor's globals and waits for a toplevel window through
-//! `ext_foreign_toplevel_list_v1`. Only messages without file descriptors
-//! are used, so plain `std` sockets suffice (D10: no new dependencies).
+//! compositor's globals, waits for a toplevel window through
+//! `ext_foreign_toplevel_list_v1`, and holds a virtual pointer
+//! (`zwlr_virtual_pointer_manager_v1`) so a headless seat has a pointer for
+//! sway's cursor commands to drive (D733). Only messages without file
+//! descriptors are used, so plain `std` sockets suffice (D10: no new
+//! dependencies).
 //!
 //! It speaks to the runner's own nested compositor only: the caller passes
 //! the socket path inside the owned runtime directory, never the user's
@@ -20,6 +23,7 @@ const REGISTRY: u32 = 2;
 const CALLBACK: u32 = 3;
 const LIST: u32 = 4;
 pub const TOPLEVEL_LIST: &str = "ext_foreign_toplevel_list_v1";
+pub const VIRTUAL_POINTER: &str = "zwlr_virtual_pointer_manager_v1";
 
 /// A toplevel window as the compositor describes it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -222,6 +226,52 @@ pub fn wait_window(socket: &Path, wanted: &dyn Fn(&Toplevel) -> bool, limit: Dur
                     _ => {}
                 }
             }
+        }
+    }
+}
+
+/// A virtual pointer held on the compositor's default seat. Dropping it
+/// closes the connection, which removes the device.
+pub struct PointerHold {
+    _conn: Conn,
+}
+
+/// Create a virtual pointer on the default seat of the compositor at
+/// `socket`, and hold it: the seat then has a pointer, so its clients bind
+/// `wl_pointer` and receive the button events the compositor sends.
+pub fn hold_pointer(socket: &Path, limit: Duration) -> Result<PointerHold> {
+    // New ids follow the registry's (1 to 3), in order.
+    const MANAGER: u32 = 4;
+    const POINTER: u32 = 5;
+    const SYNC: u32 = 6;
+    let start = Instant::now();
+    let (mut c, globals) = registry(socket, limit)?;
+    let Some((name, _, _)) = globals.iter().find(|(_, i, _)| i == VIRTUAL_POINTER) else {
+        return Err(format!("wayland: the compositor offers no {VIRTUAL_POINTER}"));
+    };
+    let mut args = Vec::new();
+    put_u32(&mut args, *name);
+    put_str(&mut args, VIRTUAL_POINTER);
+    put_u32(&mut args, 1);
+    put_u32(&mut args, MANAGER);
+    c.send(&message(REGISTRY, 0, &args))?;
+    // create_virtual_pointer(seat: null, the default seat; id).
+    let mut args = Vec::new();
+    put_u32(&mut args, 0);
+    put_u32(&mut args, POINTER);
+    c.send(&message(MANAGER, 0, &args))?;
+    let mut args = Vec::new();
+    put_u32(&mut args, SYNC);
+    c.send(&message(DISPLAY, 0, &args))?;
+    loop {
+        if start.elapsed() > limit {
+            return Err("wayland: the virtual pointer was not confirmed".into());
+        }
+        let Some((obj, op, args)) = c.next()? else { continue };
+        match (obj, op) {
+            (DISPLAY, 0) => return Err(display_error(&args)),
+            (SYNC, 0) => return Ok(PointerHold { _conn: c }),
+            _ => {}
         }
     }
 }

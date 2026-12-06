@@ -1,0 +1,28 @@
+# Chocolate Doom 3.1.1 with the Freedoom 0.13.0 IWAD (D242, amended by D732).
+# Format: xtask/src/target_run.rs.
+# The script is D732's: `chocolate-doom.exe -iwad freedoom1.wad -timedemo
+# demo1 -nosound -nomusic -nogui`. At 3.1.1 G_CheckDemoStatus reports the
+# timedemo through I_Error, which shows an SDL message box unless -nogui is
+# given, then calls exit(-1): the end state is the result line with 7117
+# gametics (the demo played to its end in sync) and exit status 255.
+# SDL_RENDER_DRIVER=software keeps the run non-3D (D242's note, D732).
+# No input tool is needed.
+companion = freedoom 3f9b264f3e3ce503b4fb7f6bdcb1f419d93c7b546f4df3e874dd878db9688f59 https://github.com/freedoom/freedoom/releases/download/v0.13.0/freedoom-0.13.0.zip
+unpack = artifact .
+unpack = freedoom .
+verify = chocolate-doom.exe 15e81c194df270fbd71450222e71846247926fabfb889e72e7d855903454d752
+copy = freedoom-0.13.0/freedoom1.wad freedoom1.wad
+
+[run timedemo]
+exe = chocolate-doom.exe
+arg = -iwad
+arg = freedoom1.wad
+arg = -timedemo
+arg = demo1
+arg = -nosound
+arg = -nomusic
+arg = -nogui
+env = SDL_RENDER_DRIVER=software
+timeout-seconds = 300
+check = stderr-line timed 7118 gametics in * realtics*
+check = exit 255

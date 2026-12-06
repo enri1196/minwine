@@ -1,0 +1,46 @@
+{
+  "schema": "minwine-target-result/1",
+  "target": "sumatrapdf",
+  "engine": "proton",
+  "experiment": false,
+  "verdict": "pass",
+  "runs": [
+    {
+      "run": "bench",
+      "status": "pass",
+      "ended": "1",
+      "steps": [],
+      "checks": [
+        {
+          "check": "stdout-line page count: 3",
+          "ok": true,
+          "detail": "line \"page count: 3\""
+        },
+        {
+          "check": "stdout-count 3 pageload *: * ms",
+          "ok": true,
+          "detail": "3 matching lines"
+        },
+        {
+          "check": "stdout-count 3 pagerender *: * ms",
+          "ok": true,
+          "detail": "3 matching lines"
+        },
+        {
+          "check": "stdout-line Finished (in * ms): *fixture-a.pdf",
+          "ok": true,
+          "detail": "line \"Finished (in 9.39 ms): fixture-a.pdf\""
+        },
+        {
+          "check": "exit 1",
+          "ok": true,
+          "detail": "ended 1"
+        }
+      ],
+      "leaked": [],
+      "stdout": "target/targets-run/sumatrapdf/20261206T231614Z-proton/runs/bench/stdout",
+      "stderr": "target/targets-run/sumatrapdf/20261206T231614Z-proton/runs/bench/stderr"
+    }
+  ],
+  "leaked_after_sway": []
+}

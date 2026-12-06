@@ -20,6 +20,7 @@ mod m9;
 mod m9check;
 mod oracle;
 mod physical;
+mod sway;
 mod target_run;
 mod targets;
 mod tone;

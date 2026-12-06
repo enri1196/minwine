@@ -1,22 +1,28 @@
-# SumatraPDF 3.6.1 portable (D242, D542). Format: xtask/src/target_run.rs.
-# The fixtures are original: `cargo xtask targets fixtures` writes them
-# (three pages each, one line of text per page).
+# SumatraPDF 3.6.1 portable (D242, D542, amended by D732). Format:
+# xtask/src/target_run.rs. The fixtures are original: `cargo xtask targets
+# fixtures` writes them (three pages each, one line of text per page).
 #
-# Run `bench` is D242's benchmark: `-for-testing -bench <fixture.pdf>`. At
-# 3.6.1, -bench logs to standard output (gLogToConsole) "page count: N",
-# a "pageload" and a "pagerender" line per page and "Finished (in ... ms)",
-# then exits. The timings are not compared, only their presence. D242
-# names no exit status for it: at 3.6.1 WinMain starts with exitCode = 1
-# ("by default it's error") and -bench leaves through `goto Exit` without
-# changing it, so the benchmark exits 1 (SumatraStartup.cpp at 3.6.1rel;
-# seen under Proton, "Exiting with exit code: 1"). `-for-testing` is a 3.7
-# option: 3.6.1 does not know it and takes it as a file name, which -bench
-# never opens.
+# Run `bench` is D732's benchmark: `-bench <fixture.pdf>` (D242's
+# `-for-testing` is dropped: it arrived after 3.6.1, which takes it as a
+# file name). At 3.6.1, -bench logs to standard output (gLogToConsole)
+# "page count: N", a "pageload" and a "pagerender" line per page and
+# "Finished (in ... ms)", then exits. The timings are not compared, only
+# their presence. Its exit status is 1: at 3.6.1 WinMain starts with
+# exitCode = 1 ("by default it's error") and -bench leaves through
+# `goto Exit` without changing it (SumatraStartup.cpp at 3.6.1rel; D732).
 #
 # Run `gui` is D242's GUI run with D542's second-instance step: open
 # fixture A at page 2, PgDn, start the program again with fixture B (no
 # -reuse-instance), Ctrl+Q. Its end state is in the settings file the
-# program writes: both files in FileStates, page 3 for A.
+# program writes: both files in FileStates, page 3 for A. Keys go in
+# through wtype (D733).
+#
+# The second process's status is 1, not D542's 0: at 3.6.1 the hand-over
+# path (existingHwnd set: OpenUsingDDE, then `goto Exit`) leaves with
+# exitCode still at its initial 1 (SumatraStartup.cpp at 3.6.1rel, lines
+# 2086 and 2424-2448; seen under Proton, "Exiting with exit code: 1").
+# D732 rules out checking a status the program's own source does not set;
+# the amendment of D542 that records this is proposed, not recorded.
 unpack = artifact .
 verify = SumatraPDF-3.6.1-64.exe 719f689b34f47be8ca105ce8484948474dafde0e106bab599e4a89326070c3d0
 fixture = fixture-a.pdf fixture-a.pdf
@@ -24,7 +30,6 @@ fixture = fixture-b.pdf fixture-b.pdf
 
 [run bench]
 exe = SumatraPDF-3.6.1-64.exe
-arg = -for-testing
 arg = -bench
 arg = fixture-a.pdf
 timeout-seconds = 120
@@ -45,7 +50,7 @@ step = key Next
 step = launch fixture-b.pdf
 step = sleep 2000
 step = key ctrl+q
-check = launched-exit 0 5
+check = launched-exit 1 5
 check = file-line SumatraPDF-settings.txt *FilePath = *fixture-a.pdf
 check = file-line SumatraPDF-settings.txt *FilePath = *fixture-b.pdf
 check = file-line SumatraPDF-settings.txt *PageNo = 3
