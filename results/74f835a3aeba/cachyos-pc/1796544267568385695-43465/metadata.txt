@@ -1,0 +1,128 @@
+schema=2
+kind=comparison
+
+command=["git", "rev-parse", "HEAD"]
+74f835a3aeba0aa9b8dc337042ff596b445c7610
+
+command=["git", "status", "--porcelain=v1", "--untracked-files=no"]
+
+command=["uname", "-a"]
+Linux cachyos-pc 7.3.6-3-cachyos #1 SMP PREEMPT_DYNAMIC Thu, 26 Nov 2026 16:11:45 +0000 x86_64 GNU/Linux
+
+command=["rustc", "-Vv"]
+rustc 1.100.1 (20ddd0171 2026-11-25)
+binary: rustc
+commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+commit-date: 2026-11-25
+host: x86_64-unknown-linux-gnu
+release: 1.100.1
+LLVM version: 23.1.5
+
+command=["lscpu"]
+Architecture:                            x86_64
+CPU op-mode(s):                          32-bit, 64-bit
+Address sizes:                           48 bits physical, 48 bits virtual
+Byte Order:                              Little Endian
+CPU(s):                                  16
+On-line CPU(s) list:                     0-15
+Vendor ID:                               AuthenticAMD
+Model name:                              AMD Ryzen 7 9800X3D 8-Core Processor
+CPU family:                              26
+Model:                                   68
+Thread(s) per core:                      2
+Core(s) per socket:                      8
+Socket(s):                               1
+Stepping:                                0
+Microcode version:                       0xb404022
+Frequency boost:                         enabled
+CPU(s) scaling MHz:                      99%
+CPU max MHz:                             5271,6221
+CPU min MHz:                             603,3790
+BogoMIPS:                                9400,28
+Flags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ht syscall nx mmxext fxsr_opt pdpe1gb rdtscp lm constant_tsc rep_good amd_lbr_v2 nopl xtopology nonstop_tsc cpuid extd_apicid aperfmperf rapl pni pclmulqdq monitor ssse3 fma cx16 sse4_1 sse4_2 movbe popcnt aes xsave avx f16c rdrand lahf_lm cmp_legacy svm extapic cr8_legacy abm sse4a misalignsse 3dnowprefetch osvw ibs skinit wdt tce topoext perfctr_core perfctr_nb bpext perfctr_llc mwaitx cpuid_fault cpb cat_l3 cdp_l3 hw_pstate ssbd mba perfmon_v2 ibrs ibpb stibp ibrs_enhanced vmmcall fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid cqm rdt_a avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves cqm_llc cqm_occup_llc cqm_mbm_total cqm_mbm_local user_shstk avx_vnni avx512_bf16 clzero irperf xsaveerptr rdpru wbnoinvd cppc arat npt lbrv svm_lock nrip_save tsc_scale vmcb_clean flushbyasid decodeassists pausefilter pfthreshold v_vmsave_vmload vgif v_spec_ctrl vnmi avx512vbmi umip pku ospke avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg avx512_vpopcntdq rdpid bus_lock_detect movdiri movdir64b overflow_recov succor smca fsrm avx512_vp2intersect flush_l1d amd_lbr_pmc_freeze
+Virtualization:                          AMD-V
+L1d cache:                               384 KiB (8 instances)
+L1i cache:                               256 KiB (8 instances)
+L2 cache:                                8 MiB (8 instances)
+L3 cache:                                96 MiB (1 instance)
+NUMA node(s):                            1
+NUMA node0 CPU(s):                       0-15
+Vulnerability Gather data sampling:      Not affected
+Vulnerability Ghostwrite:                Not affected
+Vulnerability Indirect target selection: Not affected
+Vulnerability Itlb multihit:             Not affected
+Vulnerability L1tf:                      Not affected
+Vulnerability Mds:                       Not affected
+Vulnerability Meltdown:                  Not affected
+Vulnerability Mmio stale data:           Not affected
+Vulnerability Old microcode:             Not affected
+Vulnerability Reg file data sampling:    Not affected
+Vulnerability Retbleed:                  Not affected
+Vulnerability Spec rstack overflow:      Mitigation; IBPB on VMEXIT only
+Vulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl
+Vulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization
+Vulnerability Spectre v2:                Mitigation; Enhanced / Automatic IBRS; IBPB conditional; STIBP always-on; PBRSB-eIBRS Not affected; BHI Not affected
+Vulnerability Srbds:                     Not affected
+Vulnerability Tsa:                       Vulnerable: No microcode
+Vulnerability Tsx async abort:           Not affected
+Vulnerability Vmscape:                   Mitigation; IBPB on VMEXIT
+
+cli-sha256=c96fea7f546f84d8fcaa726076ac50517b9e85ad567f9853ed66efa3b4bfedf8  /home/enrico/Projects/minwine/target/release/minwine
+
+manifest-sha256=9481bbbff45a885dd930b020a12b53605657aa27715d2abf0ce1fe38581dc659  /home/enrico/Projects/minwine/tests/bench/manifest.txt
+
+guest-dll-sha256=d8890dee9b01e02205e25cf90fcd75044f59bc180e34306f8d590e39e3594bc1  /home/enrico/Projects/minwine/target/guest/system32/ntdll.dll
+
+guest-dll-sha256=953c69f5b97f6aad0fe671a7685e269db1ad70dab970d5363fa784e64ee614f3  /home/enrico/Projects/minwine/target/guest/system32/kernelbase.dll
+
+guest-dll-sha256=1c13af62f03e178987b2a9ebd16b1a9c8129ecfd231f8a5035ac1326a43271ae  /home/enrico/Projects/minwine/target/guest/system32/kernel32.dll
+
+governor=performance
+epp=performance
+boost=1
+loadavg=1.27 1.54 0.84 1/2157 53084
+warmups=5
+samples=30
+order=rotating per round
+timeout=60s
+first-timeout=600s
+workload startup-entry Host sha256=d93e47896b9b75d52047ecef971fba3d69e64489848b1beffcb3057a749467e0  /home/enrico/Projects/minwine/target/guest-progs/bench_startup.exe
+workload nt-query Guest sha256=56be85db42070f05c863676cce015fb1afd4206cda7a34bc7a041cc585d123e1  /home/enrico/Projects/minwine/target/guest-progs/bench_nt_query.exe
+workload file-open-read-close Guest sha256=d8d33b5493379218fd832d5512b4e123c77111b0f8239c07cdaff68e5e113339  /home/enrico/Projects/minwine/target/guest-progs/bench_file.exe
+fixture file-open-read-close d41d438c379110c7f7b2c561b1f04f26c1b4549110791f8e022f48974280c13e  /home/enrico/Projects/minwine/target/bench/74f835a3aeba/cachyos-pc/1796544267568385695-43465/fixtures/file-open-read-close/bench_file.dat
+workload heap-alloc-free Guest sha256=02a32bacd8de998b7578c98bdcb3f8c74dcd397b13365890f0a36167a29e8eb1  /home/enrico/Projects/minwine/target/guest-progs/bench_heap.exe
+workload critical-section Guest sha256=aebefb6fe86d6f9166da16d3182919d1b8de71c7f47d2ea8c86dade2b2a8cd03  /home/enrico/Projects/minwine/target/guest-progs/bench_cs.exe
+workload critical-section-contention Guest sha256=f8ba0eaaa82a653890cf85c0b9cf3a691f3e94ffebb8368bad21c3450a6ebd62  /home/enrico/Projects/minwine/target/guest-progs/bench_cs_contention.exe
+workload srw-contention Guest sha256=5adb4b3d7c9b4eca4327caee537e41471a58c17beacb3ec157049b13fc07ba70  /home/enrico/Projects/minwine/target/guest-progs/bench_srw.exe
+workload event-ping-pong Guest sha256=78cd5ce7312263c6a74899c3fdb4d082fdca8393737a0d8dbb8107231ca1e9dd  /home/enrico/Projects/minwine/target/guest-progs/bench_event.exe
+workload qpc Guest sha256=e6df8cff54cff9988de1565f92bc51dbdf5a9108764c50765725b82652227248  /home/enrico/Projects/minwine/target/guest-progs/bench_qpc.exe
+workload seh-throw-catch Guest sha256=366aa8aeb21cc54775388af35e3dba43d1d84c0590d68550395adafc14303631  /home/enrico/Projects/minwine/target/guest-progs/bench_seh.exe
+workload printf Guest sha256=2bf6601673f4e12d957fbb43ff72c1f6c2688c33e2ff14bff8a0fcc794435cf3  /home/enrico/Projects/minwine/target/guest-progs/bench_printf.exe
+workload pipe-ping-pong Guest sha256=fede4b6002a0f37b28c983db46c7906c2c2c792792d93839ded8eae56a2011f8  /home/enrico/Projects/minwine/target/guest-progs/bench_pipe.exe
+workload pipe-stream Guest sha256=af6e9220e1ef27a677296100be39d4b6d08bd3934a55e4cbccc9cb392e9636be  /home/enrico/Projects/minwine/target/guest-progs/bench_pipe_stream.exe
+workload file-read-write Guest sha256=b78487e529932a2e5805fd5fdf6f43f8ea797fabceb7f884eacfebcbae300933  /home/enrico/Projects/minwine/target/guest-progs/bench_file_rw.exe
+workload registry-query Guest sha256=482935539c5dcb2e7861feb78bf24b410d0c1b31dc114b1a5e5c51b66e6ef4b7  /home/enrico/Projects/minwine/target/guest-progs/bench_reg_query.exe
+workload registry-set Guest sha256=ff3c68bf11f4861654e127efafd7ffb4e35ecfe7acb86ba9820ac9741c2abe22  /home/enrico/Projects/minwine/target/guest-progs/bench_reg_set.exe
+workload registry-enum Guest sha256=a51e237039be7998463432e948aa21aa76d44074c7fd889e29ba5dbfa4f74f9e  /home/enrico/Projects/minwine/target/guest-progs/bench_reg_enum.exe
+workload registry-hkcr Guest sha256=e621e313d488e12f72c1fef6127d6204326bc1e07c15b18f0b15cfdd750556d8  /home/enrico/Projects/minwine/target/guest-progs/bench_reg_hkcr.exe
+workload wait-multiple Guest sha256=68c1f771368ceb83b0894bcbf889c43af2d3bf329bf92bd0ff103a4e87bd7d00  /home/enrico/Projects/minwine/target/guest-progs/bench_wait_multiple.exe
+workload iocp-read Guest sha256=32f5d97bbe5ae62e7583b03c4c37a070ecbeb4f9f4c38a008355fbfb308c73a6  /home/enrico/Projects/minwine/target/guest-progs/bench_iocp_read.exe
+workload threadpool-work Guest sha256=6bf678011d9b878cf5102bbb5e068d75c0f86b180207b73bd18504ba76fadd97  /home/enrico/Projects/minwine/target/guest-progs/bench_threadpool.exe
+workload sleep-1ms Guest sha256=a7a73517dfe664c6f611272aac96d9d46d6601e4089697097c80e5732d03feab  /home/enrico/Projects/minwine/target/guest-progs/bench_sleep.exe
+workload virtual-alloc-free Guest sha256=0cf5c855d9ba4c26762e600371aa88b507ad21324cd234b0425ad7459f7be5c5  /home/enrico/Projects/minwine/target/guest-progs/bench_virtual.exe
+workload directory-list Guest sha256=be1ada5466a383ea8a2097c24ff4d811e2c799970a0c1f06ac485e0dbc8d4af7  /home/enrico/Projects/minwine/target/guest-progs/bench_dir_list.exe
+workload load-library-loaded Guest sha256=cdebe6f5559e5bddd9c8f869f9fbeffad3eb0a60a7a07ae815ae9a7713c35ab9  /home/enrico/Projects/minwine/target/guest-progs/bench_load_library.exe
+workload heap-contention Guest sha256=c2117cd1d382cbc90fd46306de9a4d3f94c427c27108a842e5e510f00b1055a3  /home/enrico/Projects/minwine/target/guest-progs/bench_heap_contention.exe
+workload post-message Guest sha256=3a4577aad6b48215e051da23b3f1a41f799e63837e287ac846dcc4e7662a225c  /home/enrico/Projects/minwine/target/guest-progs/bench_post_message.exe
+workload send-message-thread Guest sha256=a3abebc5a79951feee0d5177956cf5de2b1307fa8b30d0bbe9912d55493e5509  /home/enrico/Projects/minwine/target/guest-progs/bench_send_thread.exe
+workload send-message-process Guest sha256=516aa1ddbacd0076341b14e09d478c82e3106d26f4954577f79e82e4d39da1dc  /home/enrico/Projects/minwine/target/guest-progs/bench_send_process.exe
+workload copydata-process Guest sha256=2d8cc56f059261246281283aab6598ea1b21d4c17c6f00ea16c86fe606fa6b7e  /home/enrico/Projects/minwine/target/guest-progs/bench_copydata.exe
+workload create-process Guest sha256=672627906544e48668c7d87a6c4239f9f6f83bd3a0f99c059a27739e86668c70  /home/enrico/Projects/minwine/target/guest-progs/bench_create_process.exe
+workload named-object-open Guest sha256=33566f02148afc238b0fa6b2c070a236afd305dd10812c2cb59e01d483060ec6  /home/enrico/Projects/minwine/target/guest-progs/bench_named_open.exe
+workload named-object-open-local Guest sha256=f778383e554cdcefafebe5f45cce81afbe45ab46f77c9978c3038f7b7b7ecc81  /home/enrico/Projects/minwine/target/guest-progs/bench_named_open_local.exe
+
+engine=minwine
+program=/home/enrico/Projects/minwine/target/release/minwine
+sha256=c96fea7f546f84d8fcaa726076ac50517b9e85ad567f9853ed66efa3b4bfedf8  /home/enrico/Projects/minwine/target/release/minwine
+pinned=this build
+server=none (single process)

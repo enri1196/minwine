@@ -1,0 +1,72 @@
+# Benchmark report
+
+Revision 74f835a3aeba, host cachyos-pc, 5 warmups and 30 samples per engine and workload. Engines: minwine only (D101, D102; see metadata.txt). ns-per-op comes from the guest's own QPC-timed batch, including validation and loop overhead; entry-ms is launch to the CRT-less entry point's first output, lifetime-ms launch to exit, both host-measured. Wine and Proton run with a warm persistent wineserver; Proton through `proton runinprefix`.
+
+| workload | metric | minwine median (IQR) |
+|---|---|---:|
+| copydata-process | lifetime-ms | 100.457 (0.909) |
+| copydata-process | ns-per-op | 1842.371 (16.429) |
+| create-process | lifetime-ms | 521.319 (2.948) |
+| create-process | ns-per-op | 2592131.750 (14877.750) |
+| critical-section | lifetime-ms | 19.022 (0.133) |
+| critical-section | ns-per-op | 8.155 (0.020) |
+| critical-section-contention | lifetime-ms | 34.914 (1.550) |
+| critical-section-contention | ns-per-op | 32.064 (1.567) |
+| directory-list | lifetime-ms | 554.145 (3.398) |
+| directory-list | ns-per-op | 1965254.750 (15784.000) |
+| event-ping-pong | lifetime-ms | 5.237 (0.113) |
+| event-ping-pong | ns-per-op | 123.345 (7.751) |
+| file-open-read-close | lifetime-ms | 58.262 (0.391) |
+| file-open-read-close | ns-per-op | 2770.997 (16.740) |
+| file-read-write | lifetime-ms | 76.961 (0.630) |
+| file-read-write | ns-per-op | 741.127 (6.249) |
+| heap-alloc-free | lifetime-ms | 5.635 (0.150) |
+| heap-alloc-free | ns-per-op | 13.803 (0.032) |
+| heap-contention | lifetime-ms | 39.298 (0.692) |
+| heap-contention | ns-per-op | 45.291 (0.838) |
+| iocp-read | lifetime-ms | 16.872 (0.192) |
+| iocp-read | ns-per-op | 698.872 (6.871) |
+| load-library-loaded | lifetime-ms | 43.449 (0.619) |
+| load-library-loaded | ns-per-op | 804.823 (16.604) |
+| named-object-open | lifetime-ms | 86.129 (1.112) |
+| named-object-open | ns-per-op | 768.214 (11.229) |
+| named-object-open-local | lifetime-ms | 37.673 (0.431) |
+| named-object-open-local | ns-per-op | 347.051 (3.964) |
+| nt-query | lifetime-ms | 14.718 (0.147) |
+| nt-query | ns-per-op | 132.202 (1.293) |
+| pipe-ping-pong | lifetime-ms | 92.376 (1.670) |
+| pipe-ping-pong | ns-per-op | 4474.775 (79.523) |
+| pipe-stream | lifetime-ms | 7.966 (0.234) |
+| pipe-stream | ns-per-op | 1217.224 (27.222) |
+| post-message | lifetime-ms | 97.220 (0.525) |
+| post-message | ns-per-op | 461.156 (2.035) |
+| printf | lifetime-ms | 12.951 (0.223) |
+| printf | ns-per-op | 77.707 (1.040) |
+| qpc | lifetime-ms | 16.586 (0.054) |
+| qpc | ns-per-op | 13.907 (0.153) |
+| registry-enum | lifetime-ms | 44.928 (1.006) |
+| registry-enum | ns-per-op | 792.567 (13.426) |
+| registry-hkcr | lifetime-ms | 45.878 (0.436) |
+| registry-hkcr | ns-per-op | 2043.497 (21.545) |
+| registry-query | lifetime-ms | 26.864 (1.001) |
+| registry-query | ns-per-op | 1020.773 (14.055) |
+| registry-set | lifetime-ms | 36.228 (2.342) |
+| registry-set | ns-per-op | 1556.742 (89.527) |
+| seh-throw-catch | lifetime-ms | 32.614 (0.523) |
+| seh-throw-catch | ns-per-op | 1493.495 (20.395) |
+| send-message-process | lifetime-ms | 88.699 (1.146) |
+| send-message-process | ns-per-op | 1608.255 (17.400) |
+| send-message-thread | lifetime-ms | 68.267 (0.982) |
+| send-message-thread | ns-per-op | 1268.875 (17.008) |
+| sleep-1ms | lifetime-ms | 527.937 (0.167) |
+| sleep-1ms | ns-per-op | 1050179.100 (371.650) |
+| srw-contention | lifetime-ms | 30.069 (3.056) |
+| srw-contention | ns-per-op | 27.204 (2.944) |
+| startup-entry | entry-ms | 2.580 (0.208) |
+| startup-entry | lifetime-ms | 2.846 (0.183) |
+| threadpool-work | lifetime-ms | 27.620 (1.023) |
+| threadpool-work | ns-per-op | 482.593 (9.906) |
+| virtual-alloc-free | lifetime-ms | 128.362 (1.466) |
+| virtual-alloc-free | ns-per-op | 2505.949 (34.373) |
+| wait-multiple | lifetime-ms | 9.419 (0.156) |
+| wait-multiple | ns-per-op | 32.612 (0.137) |
