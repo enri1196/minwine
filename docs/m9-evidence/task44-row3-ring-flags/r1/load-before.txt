@@ -1,0 +1,13 @@
+dom 6 dic 2026, 16:45:54, UTC
+ 17:45:54 up  8:56,  1 user,  load average: 0,92, 0,94, 0,62
+performance
+performance
+1
+    PID %CPU COMMAND
+    758  1.5 openlinkhub
+ 216508  0.5 claude
+   1004  0.1 hermes
+   1568  0.1 cosmic-comp
+   3444  0.1 claude-desktop
+   5905  0.1 cosmic-term
+   7474  0.1 claude

@@ -1,0 +1,26 @@
+workload                 build  thread            vol cs/op invol cs/op  cpu us/op  n
+iocp-pipes               head   guest-main            0.000       0.000       0.05  5
+iocp-pipes               head   guest-thread          0.197       0.000       3.86  5
+iocp-pipes               head   main                  0.000       0.000       0.01  5
+iocp-pipes               head   minwine-clock         0.000       0.000       0.00  5
+iocp-pipes               head   minwine-io            0.237       0.000       1.80  5
+iocp-pipes-t1-p16        head   guest-main            0.000       0.000       0.05  5
+iocp-pipes-t1-p16        head   guest-thread          0.001       0.000       2.45  5
+iocp-pipes-t1-p16        head   main                  0.000       0.000       0.01  5
+iocp-pipes-t1-p16        head   minwine-clock         0.000       0.000       0.00  5
+iocp-pipes-t1-p16        head   minwine-io            0.617       0.000       1.66  5
+iocp-pipes-t12-p64       head   guest-main            0.002       0.000       0.10  5
+iocp-pipes-t12-p64       head   guest-thread          4.218       0.003      13.06  5
+iocp-pipes-t12-p64       head   main                  0.000       0.000       0.01  5
+iocp-pipes-t12-p64       head   minwine-clock         0.000       0.000       0.00  5
+iocp-pipes-t12-p64       head   minwine-io            0.377       0.000       1.96  5
+iocp-pipes-t4-p16        head   guest-main            0.000       0.000       0.05  5
+iocp-pipes-t4-p16        head   guest-thread          2.072       0.000       6.48  5
+iocp-pipes-t4-p16        head   main                  0.000       0.000       0.01  5
+iocp-pipes-t4-p16        head   minwine-clock         0.000       0.000       0.00  5
+iocp-pipes-t4-p16        head   minwine-io            0.415       0.000       1.77  5
+iocp-pipes-t8-p32        head   guest-main            0.001       0.000       0.07  5
+iocp-pipes-t8-p32        head   guest-thread          3.825       0.001      11.37  5
+iocp-pipes-t8-p32        head   main                  0.000       0.000       0.01  5
+iocp-pipes-t8-p32        head   minwine-clock         0.000       0.000       0.00  5
+iocp-pipes-t8-p32        head   minwine-io            0.414       0.000       1.83  5

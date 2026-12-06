@@ -1,0 +1,10 @@
+iocp-pipes: Ready
+benchmark manifest: ok (36 workloads; pending/deferred entries are not results)
+bench-check exit=0
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 148 filtered out; finished in 5.26s
+xtask-tests exit=0
+check-guest-binaries: ok
+check-guest-binaries exit=0
+fmt exit=0
+clippy-xtask exit=0
+guest-progs exit=0

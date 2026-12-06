@@ -1,0 +1,5 @@
+base             user        0 ms  system        0 ms  over 10 launches
+guest-main       user        0 ms  system        0 ms  over 10 launches
+guest-thread     user     1740 ms  system      560 ms  over 10 launches
+minwine-clock    user        0 ms  system        0 ms  over 10 launches
+minwine-io       user      620 ms  system      440 ms  over 10 launches

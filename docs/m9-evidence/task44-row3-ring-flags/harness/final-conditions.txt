@@ -1,0 +1,4 @@
+governor=performance
+epp=performance
+boost=1
+loadavg=1.68 1.18 1.03 1/2181 405179

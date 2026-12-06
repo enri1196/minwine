@@ -1,6 +1,6 @@
 # M9 Task 44: evaluation of newer Linux facilities
 
-**Draft, 2026-12-05; revised 2026-12-06 (Task 44, slices 1 and 2).** This
+**Draft, 2026-12-05; revised 2026-12-06 (Task 44, slices 1 to 3).** This
 table is the deliverable that plan Task 44 asks for
 (`docs/m9-implementation-tasks.md`, Task 44, item 1). It records no
 decision of its own. Rows 11 to 13 were settled by the user on 2026-12-05,
@@ -44,6 +44,10 @@ ahead of the task, in D722.
   and by commit id. The commit links in the rows point to git.kernel.org.
 - One benchmark run, for row 22 (slice 2,
   `docs/m9-evidence/task44-row22-family-path/`).
+- Two interleaved runs of a ring-flag prototype, for row 3 (slice 3,
+  `docs/m9-evidence/task44-row3-ring-flags/`), and the kernel's
+  `io_uring/{io_uring.c,register.c,tctx.c}` at v7.3, read through the GitHub
+  API.
 - Not run: any other benchmark, and the `vm.memfd_noexec` values 1 and 2
   (setting the sysctl needs root, also inside a user namespace; row 20).
 
@@ -63,7 +67,7 @@ Every "Proposed" below is proposed, not recorded.
 |---:|---|---|---|---|
 | 1 | All synchronous regular-file I/O through the reactor | `NtReadFile`/`NtWriteFile` on synchronous files | decided (D360) | reject (done) |
 | 2 | `RWF_NOWAIT` read on the calling thread | asynchronous regular-file reads that the page cache holds | decided (D392) | retain (done) |
-| 3 | `SINGLE_ISSUER`, `DEFER_TASKRUN`, `COOP_TASKRUN` | the reactor's ring | measured, synchronous path only (D360) | measure with `iocp-read` and `pipe-stream`, then decide |
+| 3 | `SINGLE_ISSUER`, `DEFER_TASKRUN`, `COOP_TASKRUN` | the reactor's ring | measured (D360; `iocp-pipes` and seven other workloads, two runs) | reject all three: no gain outside the noise; `SINGLE_ISSUER` needs the ring enabled on `minwine-io`; `DEFER_TASKRUN` breaks D723 item 2 |
 | 4 | One `io_uring_enter` per reactor pass | `Reactor::run`, `submit` and `wait` | decided (D723) | retain (done) |
 | 5 | Multishot poll | the reactor's wake poll and background watches | decided (D723) | reject for the wake: an 8-byte ring read of the eventfd instead (done); watches unchanged |
 | 6 | Registered files | reactor reads and writes | measured (item 4) | reject |
@@ -96,8 +100,9 @@ Now: 8 rows decided, 4 measured, 17 reasoned, 1 surveyed (21), none open.
 
 - The reasoned rows close with a cited reason and no prototype, if the user
   agrees. Rows 23 to 30 are new, from the survey of row 21.
-- Row 3 needs a measurement on a workload where the reactor is the
-  bottleneck (later slice).
+- Row 3 was measured in slice 3 on a new common workload, `iocp-pipes`,
+  where the reactor thread is busy 85% of the run. Its disposition is
+  proposed, not recorded.
 - Row 22 was measured in slice 2 (the user asked for the benchmark on
   2026-12-06). Its disposition is proposed, not recorded.
 - Row 20 found no correctness problem with `vm.memfd_noexec`. It found that
@@ -137,7 +142,7 @@ An asynchronous regular-file read that the page cache holds completes before
 its call returns. Anything else goes to the reactor as before. The user asked
 for this on 2026-11-20.
 
-### 3. `SINGLE_ISSUER`, `DEFER_TASKRUN`, `COOP_TASKRUN`: measure
+### 3. `SINGLE_ISSUER`, `DEFER_TASKRUN`, `COOP_TASKRUN`: reject (proposed)
 
 - **Availability.** All three are in the 6.8 UAPI headers.
 - **Call site.** `io_uring_setup` in `crates/sys/src/uring.rs`.
@@ -175,6 +180,73 @@ for this on 2026-11-20.
   - Outside the manifest, D722's `bench_timer_1ms_pipe.c`
     (`docs/m9-evidence/d722-timers-on-the-reactor/`) keeps pipe reads pending
     on the reactor.
+- **Measured (2026-12-06, slice 3).** `docs/m9-evidence/task44-row3-ring-flags/`.
+  Ryzen 7 9800X3D, Linux 7.3.6, two runs of 5 warmups and 30 samples, the
+  modes rotated per round. One prototype binary selects the flags at ring
+  creation (`prototype.patch`, reverted from the tree).
+  - **The issuer rules, from the code and the kernel.** One thread,
+    `minwine-io`, submits, enters and reaps; guest threads only queue
+    commands and write the eventfd. But the ring is created on the first
+    guest thread that needs it (`make`), then moved to `minwine-io`.
+    Linux makes the creating thread the single issuer, so `SINGLE_ISSUER`
+    as is fails the reactor's first `io_uring_enter` with `EEXIST`
+    (checked). The prototype creates the ring `R_DISABLED` and enables it
+    from `minwine-io`. `COOP_TASKRUN` only stops task work from sending an
+    IPI; the reactor reaps after its own system calls, so `TASKRUN_FLAG`
+    would set a bit nobody reads (not measured).
+  - **Which workloads reach the reactor** (per-thread CPU from `/proc`). The
+    note above was wrong about `pipe-stream`: `minwine-io` spends 0.01 µs
+    per chunk on it. `pipe-ping-pong` and `iocp-read` (btrfs, D392) do not
+    reach it. `iocp-read` with its file on tmpfs does, because tmpfs refuses
+    `RWF_NOWAIT`: 1.9 µs of `minwine-io` per 3.0 µs read.
+  - **A new common workload, `iocp-pipes`**: 16 overlapped named pipes on one
+    completion port, every read pending on the reactor, two worker threads.
+    `minwine-io` is on CPU for 85% of the run (1.8 µs per completion), the
+    busiest thread; one worker is itself the bottleneck, more contend for
+    the port. 2,112 ns per chunk, 3.8 times faster than Wine 11.23 and
+    GE-Proton11-7. Of the reactor's time, 42% is system time; of its user
+    cycles, 28% is a contended mutex (the NT-layer lock).
+  - **Results, ratio to the same binary without flags** (run 1 / run 2):
+
+| workload | `COOP_TASKRUN` | `SINGLE_ISSUER` | `SINGLE_ISSUER \| DEFER_TASKRUN` |
+|---|---|---|---|
+| `iocp-pipes`, 4 workers | 0.998 / 0.992 | 1.004 / 0.997 | 1.001 / 0.966 |
+| `iocp-pipes`, 2 workers | — / 0.996 | — / 1.004 | — / 1.005 |
+| `pipe-stream` | 0.998 / 1.002 | 1.001 / 1.003 | 0.998 / 0.999 |
+| `pipe-ping-pong` | 0.992 / 1.007 | 0.997 / 1.008 | 1.006 / 0.998 |
+| `iocp-read` (btrfs) | 0.998 / 0.998 | 0.999 / 0.998 | 0.997 / 1.000 |
+| `iocp-read` (tmpfs) | 0.992 / 1.002 | 1.010 / 1.036 | 0.992 / 1.016 |
+| `timer-set-cancel` | 0.998 / 1.000 | 0.992 / 0.992 | 0.998 / 0.998 |
+
+  - Every one is within the IQR but two: `DEFER_TASKRUN` on four-worker
+    `iocp-pipes` in run 2 (−3.4%; +0.1% in run 1, so not repeated) and
+    `SINGLE_ISSUER` on `timer-set-cancel` (2 ns of 248). The build alone
+    (the same flags, another binary) moves `iocp-pipes` 1.5% and tmpfs
+    `iocp-read` 3%. Timer lateness (1 ms timer, idle and with reactor pipe
+    reads): p50 4 and 13 µs in every mode; p99 14 to 24 µs in every mode,
+    `none` included.
+  - **Idle.** A process with a timer armed an hour out and a pending pipe
+    read, idle for 10 s: `minwine-io` switches 1 to 2 times in the whole
+    launch in every mode. No flag changes idle cost.
+  - **Correctness.** `cargo test -p sys` (ring) and `-p runtime`, and 20
+    conformance cases for overlapped I/O, IOCP, pipes, cancellation, timers
+    and teardown, pass with each flag except: under `DEFER_TASKRUN`,
+    `a_timer_expiry_runs_its_pass_before_the_rest_of_a_batch` fails
+    repeatably. D723 item 2 runs a timer expiry ahead of the rest of a
+    batch by re-reading the completion queue between completions without a
+    system call; with `DEFER_TASKRUN` the expiry's completion is posted only
+    in the next `io_uring_enter`, so it waits behind the batch (inferred
+    from the kernel's task-work rule, not traced). (`m9_iocp_suspend` fails
+    in every mode and without the prototype: a `native-windows` case.)
+- **Proposed, not recorded: reject all three flags** (and `TASKRUN_FLAG`)
+  and keep the ring without setup flags.
+  - No gain outside the noise in two runs, on the workload that keeps the
+    reactor busiest. The reactor's cost is its publication (the NT-layer
+    lock, guest copies, the pipe reads), not how task work reaches it.
+  - `SINGLE_ISSUER` would also need the ring enabled from `minwine-io`, and
+    `DEFER_TASKRUN` gives up D723 item 2's timer ordering or adds a system
+    call per completion.
+  - `iocp-pipes` stays in the manifest as the reactor's workload.
 
 ### 4. One `io_uring_enter` per reactor pass: retained (D723)
 

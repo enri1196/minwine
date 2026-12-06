@@ -1,0 +1,104 @@
+diff --git a/crates/runtime/src/io.rs b/crates/runtime/src/io.rs
+index 5031c254..0a608bb7 100644
+--- a/crates/runtime/src/io.rs
++++ b/crates/runtime/src/io.rs
+@@ -711,6 +711,10 @@ impl Loop {
+             Ok(alt) => alt,
+             Err(e) => return self.fail(format!("the reactor thread could not guard guest copies: {e}")),
+         };
++        // Task 44 row 3 prototype: this thread becomes the ring's issuer.
++        if let Err(e) = self.ring.enable() {
++            return self.fail(format!("the ring could not be enabled: {e}"));
++        }
+         let wake: Holder = Arc::new(self.shared.wake.try_clone().expect("dup of the reactor's eventfd"));
+         if let Err(e) = self.ring.push(user_data(KIND_WAKE, 0), wake_read(&wake, vec![0; 8])) {
+             return self.fail(format!("the wake read could not be queued: {e:?}"));
+diff --git a/crates/sys/src/uring.rs b/crates/sys/src/uring.rs
+index 5646c327..17b7150b 100644
+--- a/crates/sys/src/uring.rs
++++ b/crates/sys/src/uring.rs
+@@ -85,6 +85,7 @@ pub fn disabled_sysctl() -> Option<u32> {
+ /// within a second.
+ pub fn timeout_probe() -> io::Result<()> {
+     let mut ring = Ring::new(4)?;
++    ring.enable()?;
+     let soon = [crate::timer::monotonic_ns(), crate::timer::realtime_ns()].map(|now| now + 1_000_000);
+     for (i, at) in soon.into_iter().enumerate() {
+         let op = Op::Timeout { at, realtime: i == 1 };
+@@ -234,6 +235,39 @@ pub struct Ring {
+     held: HashMap<u64, Held>,
+     limit: usize,
+     futex_wait: bool,
++    /// Task 44 row 3 prototype: created disabled, for [`Ring::enable`].
++    disabled: bool,
++}
++
++/// Task 44 row 3 prototype (not for commit): `MINWINE_RING_FLAGS` picks the
++/// ring's setup flags. A single-issuer ring is created disabled
++/// (`IORING_SETUP_R_DISABLED`) so that the thread that uses it becomes its
++/// submitter when it enables it; `si-naive` leaves the creating thread the
++/// submitter.
++fn setup_flagged(entries: u32) -> io::Result<(IoUring, bool)> {
++    let mode = std::env::var("MINWINE_RING_FLAGS").unwrap_or_default();
++    let mut b = IoUring::builder();
++    let disabled = match mode.as_str() {
++        "" | "none" => false,
++        "coop" => {
++            b.setup_coop_taskrun();
++            false
++        }
++        "si-naive" => {
++            b.setup_single_issuer();
++            false
++        }
++        "si" => {
++            b.setup_single_issuer().setup_r_disabled();
++            true
++        }
++        "si-defer" => {
++            b.setup_single_issuer().setup_defer_taskrun().setup_r_disabled();
++            true
++        }
++        other => return Err(io::Error::other(format!("MINWINE_RING_FLAGS={other} is not a prototype mode"))),
++    };
++    Ok((b.build(entries)?, disabled))
+ }
+ 
+ impl std::fmt::Debug for Ring {
+@@ -246,13 +280,22 @@ impl Ring {
+     /// A ring with `entries` submission slots; fails if the kernel lacks a
+     /// [`REQUIRED`] opcode (`ENOSYS`, naming none: the caller reports it).
+     pub fn new(entries: u32) -> io::Result<Ring> {
+-        let ring = setup(entries)?;
++        let (ring, disabled) = setup_flagged(entries)?;
+         let ops = opcodes(&ring)?;
+         if let Some(op) = REQUIRED.iter().find(|&&op| !ops.supported(op)) {
+             return Err(io::Error::new(io::ErrorKind::Unsupported, format!("io_uring opcode {op} is not supported")));
+         }
+         let limit = (ring.params().sq_entries() as usize).min(ring.params().cq_entries() as usize / 2);
+-        Ok(Ring { ring, held: HashMap::new(), limit, futex_wait: ops.supported(OP_FUTEX_WAIT) })
++        Ok(Ring { ring, held: HashMap::new(), limit, futex_wait: ops.supported(OP_FUTEX_WAIT), disabled })
++    }
++
++    /// Task 44 row 3 prototype: enable a ring created disabled, from the
++    /// thread that will submit to it (it becomes the single issuer).
++    pub fn enable(&mut self) -> io::Result<()> {
++        if std::mem::take(&mut self.disabled) {
++            self.ring.submitter().register_enable_rings()?;
++        }
++        Ok(())
+     }
+ 
+     /// Does the kernel take [`Op::FutexWait`]?
+@@ -438,7 +481,10 @@ mod tests {
+ 
+         fn ring() -> Option<Ring> {
+             match Ring::new(8) {
+-                Ok(r) => Some(r),
++                Ok(mut r) => {
++                    r.enable().expect("enable the ring");
++                    Some(r)
++                }
+                 // A host without io_uring is classified elsewhere (Task 02).
+                 Err(e) if matches!(e.raw_os_error(), Some(38 | 1 | 13)) => None,
+                 Err(e) => panic!("{e}"),

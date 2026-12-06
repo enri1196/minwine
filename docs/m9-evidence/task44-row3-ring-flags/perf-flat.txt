@@ -1,0 +1,30 @@
+# perf record -F 20000 -e cycles:u over 5 launches of bench_iocp_pipes.exe (2 workers), release HEAD build
+# perf report --sort comm
+    73.49%  guest-thread-21
+    25.89%  minwine-io     
+     0.50%  guest-main     
+     0.10%  base           
+     0.02%  bash           
+     0.00%  minwine-clock  
+
+# perf report --comm minwine-io --percentage relative --sort dso,symbol --percent-limit 1.0
+    27.92%  base              [.] <std::sys::sync::mutex::futex::Mutex>::lock_contended                                       -   
+    13.24%  base              [.] <runtime::io::Loop>::run                                                                    -   
+     7.78%  [unknown]         [k] 0000000000000000                                                                            -   
+     5.45%  base              [.] sys::mm::lease                                                                              -   
+     5.31%  base              [.] <nt_layer::named::NamedEnd>::settle                                                         -   
+     4.80%  base              [.] <nt_layer::sync::Engine as nt_layer::sync::SyncBackend>::set_event                          -   
+     4.77%  base              [.] <alloc::sync::Weak<gateway::InProcessGateway> as runtime::io::Sink>::complete               -   
+     3.03%  base              [.] minwine_guest_copy                                                                          -   
+     2.15%  base              [.] nt_layer::named::read_now                                                                   -   
+     2.03%  base              [.] <nt_layer::sync::Engine>::post                                                              -   
+     1.91%  base              [.] <runtime::io::Loop>::finish                                                                 -   
+     1.83%  base              [.] <sys::guest_copy::GuestAccess>::write                                                       -   
+     1.80%  base              [.] <nt_layer::NtLayer>::pipe_completion                                                        -   
+     1.60%  base              [.] <nt_layer::named::Flow>::consume                                                            -   
+     1.51%  libc.so.6         [.] 0x00000000000bc78d                                                                          -   
+     1.32%  base              [.] <sys::uring::Ring>::reap                                                                    -   
+     1.24%  base              [.] core::ptr::drop_glue::<core::option::Option<nt_layer::pending::Request>>                    -   
+     1.19%  base              [.] <nt_layer::NtLayer>::complete_request                                                       -   
+     1.11%  base              [.] <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&usize>             -   
+     1.01%  base              [.] <runtime::io::Loop>::arm_ready                                                              -   

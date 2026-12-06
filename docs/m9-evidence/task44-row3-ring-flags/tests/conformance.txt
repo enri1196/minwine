@@ -1,0 +1,20 @@
+== none
+exit=1
+m9_wait_races: ok
+ntdll_io: ok
+xtask: conformance: 1 case(s) failed
+== coop
+exit=1
+m9_wait_races: ok
+ntdll_io: ok
+xtask: conformance: 1 case(s) failed
+== si
+exit=1
+m9_wait_races: ok
+ntdll_io: ok
+xtask: conformance: 1 case(s) failed
+== si-defer
+exit=1
+m9_wait_races: ok
+ntdll_io: ok
+xtask: conformance: 1 case(s) failed
