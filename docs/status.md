@@ -767,6 +767,15 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   NTE_BAD_ALGID, keyed hashes NTE_BAD_KEY (no CryptoAPI keys). SumatraPDF's
   GUI run now names its thumbnails and then ends at shell32's
   SHAddToRecentDocs (post-M9).
+- SHAddToRecentDocs (M9 Task 46 follow-up, D748): a real shell link
+  ([MS-SHLLINK]: the header, a LinkInfo with the volume and the local path,
+  Unicode when the code page cannot hold it, the working directory) named
+  `<file>.lnk` in the user's Recent folder, for SHARD_PATHW, SHARD_PATHA,
+  SHARD_PIDL, SHARD_APPIDINFOIDLIST and shell32's own shell items; no link
+  for a missing file, an .exe, a drive root or a network path; a NULL item
+  deletes the folder's shell links. No ID list, extra data or Jump List.
+  SumatraPDF 3.6.1's scripted GUI run now passes (both files in its
+  settings, page 3 for the first; three runs from fresh staging).
 - The lookup-miss log (D745): with `MINWINE_LOOKUP_MISSES=FILE`, every
   failed GetProcAddress or delay-load lookup is named `dll!name` or
   `dll!#ordinal` in FILE, once per process; unset, nothing is written.

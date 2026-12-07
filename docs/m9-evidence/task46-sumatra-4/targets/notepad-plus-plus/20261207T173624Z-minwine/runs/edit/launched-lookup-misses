@@ -1,0 +1,9 @@
+pid 775703: uxtheme.dll!#49
+pid 775703: uxtheme.dll!#104
+pid 775703: uxtheme.dll!#106
+pid 775703: uxtheme.dll!#133
+pid 775703: uxtheme.dll!#135
+pid 775703: uxtheme.dll!#136
+pid 775703: uxtheme.dll!#137
+pid 775703: user32.dll!SetWindowCompositionAttribute
+pid 775703: ntdll.dll!wine_get_version

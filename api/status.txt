@@ -4201,3 +4201,7 @@ gdiplus.dll GdipScaleWorldTransform              partial  tests=conformance:t46_
 gdiplus.dll GdipTranslateWorldTransform          partial  tests=conformance:t46_gdiplus,gdiplus::cov::tests   # Prepend or Append; other orders and non-finite offsets InvalidParameter, inferred (D746 §2)
 gdiplus.dll GdipFillEllipseI                     partial  tests=conformance:t46_gdiplus,gdiplus::cov::tests   # a polygon within 0.01 device pixel of the ellipse, through the world transform; empty sizes draw nothing, inferred (D746 §4)
 gdiplus.dll GdipDrawRectangleI                   partial  tests=conformance:t46_gdiplus,gdiplus::cov::tests   # the outline, the pen centred, mitred corners, inferred; negative sizes draw nothing, inferred (D746 §4)
+# M9 Task 46 follow-up (D748): SHAddToRecentDocs writes a shell link
+# ([MS-SHLLINK]) into the Recent folder. No native run: the inferred rules
+# are D748's.
+shell32.dll SHAddToRecentDocs                     partial  tests=conformance:t46_recent_docs,shell::lnk   # SHARD_PATHW/A, SHARD_PIDL, SHARD_APPIDINFOIDLIST, and SHARD_SHELLITEM/SHARD_APPIDINFO for shell32's own items; header, LinkInfo and WORKING_DIR, no ID list; NULL deletes the folder's shell links; limit jump-list, shard-foreign-item, lnk-local-only, lnk-no-idlist, lnk-no-relative-path, lnk-extra-data (D748)

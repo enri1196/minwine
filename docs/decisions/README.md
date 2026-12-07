@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-735 entries: 724 active, 11 superseded.
+736 entries: 725 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -248,7 +248,7 @@ is in `claude.md`, section "Decisions".
 | D221 | FAudio is a native library behind an original XAudio2 PE facade | active | — | D550 | — | [D221-faudio-is-a-native-library-behind-an-original-xaudio2-pe-facade.md](D221-faudio-is-a-native-library-behind-an-original-xaudio2-pe-facade.md) |
 | D222 | Kernel candidate policy | active | — | — | — | [D222-kernel-candidate-policy.md](D222-kernel-candidate-policy.md) |
 | D223 | Namespace boundary: parent and descendant processes | active | — | D273, D284 | — | [D223-namespace-boundary-parent-and-descendant-processes.md](D223-namespace-boundary-parent-and-descendant-processes.md) |
-| D224 | M9 ownership ledger, bounded scope and tier additions | active | — | D437, D445, D735 | — | [D224-m9-ownership-ledger-bounded-scope-and-tier-additions.md](D224-m9-ownership-ledger-bounded-scope-and-tier-additions.md) |
+| D224 | M9 ownership ledger, bounded scope and tier additions | active | — | D437, D445, D735, D748 | — | [D224-m9-ownership-ledger-bounded-scope-and-tier-additions.md](D224-m9-ownership-ledger-bounded-scope-and-tier-additions.md) |
 | D225 | Pinned native dependencies and the SDL build path (M9 Task 02) | active | M9 | D497, D550 | — | [D225-pinned-native-dependencies-and-the-sdl-build-path-m9-task-02.md](D225-pinned-native-dependencies-and-the-sdl-build-path-m9-task-02.md) |
 | D226 | Host capability probes and the doctor report (M9 Task 02) | active | M9 | — | — | [D226-host-capability-probes-and-the-doctor-report-m9-task-02.md](D226-host-capability-probes-and-the-doctor-report-m9-task-02.md) |
 | D227 | Library bindings: use the maintained crates where they exist (M9 Task 02) | active | M9 | D724 | — | [D227-library-bindings-use-the-maintained-crates-where-they-exist-m9-task-02.md](D227-library-bindings-use-the-maintained-crates-where-they-exist-m9-task-02.md) |
@@ -349,7 +349,7 @@ is in `claude.md`, section "Decisions".
 | D322 | M9 Task 21: server DLLs, host apartments and table marshal data (amends D319, D320) | active | M9 | — | — | [D322-m9-task-21-server-dlls-host-apartments-and-table-marshal-data-amends-d319-d320.md](D322-m9-task-21-server-dlls-host-apartments-and-table-marshal-data-amends-d319-d320.md) |
 | D323 | The wait and wake paths: polling waits, a lock-free shutdown check and reused wait outcomes (M9) | active | M9 | — | — | [D323-the-wait-and-wake-paths-polling-waits-a-lock-free-shutdown-check-and-reused-wait-outcomes-m9.md](D323-the-wait-and-wake-paths-polling-waits-a-lock-free-shutdown-check-and-reused-wait-outcomes-m9.md) |
 | D324 | SRW locks spin before waiting, and the thread pool keeps one polling worker and its nodes (M9) | active | M9 | D424 | — | [D324-srw-locks-spin-before-waiting-and-the-thread-pool-keeps-one-polling-worker-and-its-nodes-m9.md](D324-srw-locks-spin-before-waiting-and-the-thread-pool-keeps-one-polling-worker-and-its-nodes-m9.md) |
-| D325 | M9 Task 22: shell32, shlwapi and kernelbase layout, and the imported-only shell breadth | active | M9 | D348, D435 | — | [D325-m9-task-22-shell32-shlwapi-and-kernelbase-layout-and-the-imported-only-shell-breadth.md](D325-m9-task-22-shell32-shlwapi-and-kernelbase-layout-and-the-imported-only-shell-breadth.md) |
+| D325 | M9 Task 22: shell32, shlwapi and kernelbase layout, and the imported-only shell breadth | active | M9 | D348, D435, D748 | — | [D325-m9-task-22-shell32-shlwapi-and-kernelbase-layout-and-the-imported-only-shell-breadth.md](D325-m9-task-22-shell32-shlwapi-and-kernelbase-layout-and-the-imported-only-shell-breadth.md) |
 | D326 | M9 Task 22: known folders: the folder table, resolution, redirection and the new prefix | active | M9 | — | — | [D326-m9-task-22-known-folders-the-folder-table-resolution-redirection-and-the-new-prefix.md](D326-m9-task-22-known-folders-the-folder-table-resolution-redirection-and-the-new-prefix.md) |
 | D327 | M9 Task 22: the path helpers' exact rules, and the indirect-string interface (amends D179) | active | M9 | — | — | [D327-m9-task-22-the-path-helpers-exact-rules-and-the-indirect-string-interface-amends-d179.md](D327-m9-task-22-the-path-helpers-exact-rules-and-the-indirect-string-interface-amends-d179.md) |
 | D328 | M9 Task 14 follow-up: a child's standard handles as Windows gives them (amends D271, D278, D280) | active | M9 | — | — | [D328-m9-task-14-follow-up-a-childs-standard-handles-as-windows-gives-them-amends-d271-d278-d280.md](D328-m9-task-14-follow-up-a-childs-standard-handles-as-windows-gives-them-amends-d271-d278-d280.md) |
@@ -760,5 +760,6 @@ is in `claude.md`, section "Decisions".
 | D745 | A lookup-miss log: every failed procedure lookup named, in a file the host environment names (amends D735) | active | M9 | — | — | [D745-a-lookup-miss-log-every-failed-procedure-lookup-named-in-a-file-the-host-environment-names.md](D745-a-lookup-miss-log-every-failed-procedure-lookup-named-in-a-file-the-host-environment-names.md) |
 | D746 | M9 Task 46 follow-up: gdiplus's caption and close-button set: GdipCreatePen1, world transforms, ellipses and pen rectangles (amends D744) | active | M9 | — | — | [D746-m9-task-46-gdiplus-the-caption-and-close-button-set-pen1-world-transforms-ellipses-and-pen-rectangles.md](D746-m9-task-46-gdiplus-the-caption-and-close-button-set-pen1-world-transforms-ellipses-and-pen-rectangles.md) |
 | D747 | M9 Task 46 follow-up: CryptoAPI hashing, MD5, SHA-1 and SHA-256 over verification contexts (amends D179, D738) | active | M9 | — | — | [D747-m9-task-46-cryptoapi-hashing-md5-sha-1-and-sha-256-over-verification-contexts.md](D747-m9-task-46-cryptoapi-hashing-md5-sha-1-and-sha-256-over-verification-contexts.md) |
+| D748 | M9 Task 46 follow-up: SHAddToRecentDocs writes a shell link (MS-SHLLINK) into the Recent folder (amends D224, D325) | active | M9 | — | — | [D748-m9-task-46-shaddtorecentdocs-writes-a-shell-link-into-the-recent-folder.md](D748-m9-task-46-shaddtorecentdocs-writes-a-shell-link-into-the-recent-folder.md) |
 
 <!-- index:end -->

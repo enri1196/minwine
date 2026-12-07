@@ -1,0 +1,13 @@
+# M9 Task 46 follow-up (D748), self-checking
+# (tests/guest-progs/t46_recent_docs.c): SHAddToRecentDocs writes a shell
+# link ([MS-SHLLINK]) into the Recent folder. SHARD_PATHW and SHARD_PATHA
+# (a relative path), a name the code page cannot hold, a changed file added
+# again, a directory, SHARD_PIDL, SHARD_APPIDINFOIDLIST, SHARD_SHELLITEM and
+# SHARD_APPIDINFO; each link's header, LinkInfo, WORKING_DIR and terminal
+# block; no link for a missing file, an .exe, a drive root, SHARD_LINK and
+# an unknown form, the last error kept; pv NULL deletes the shell links
+# and leaves other files and folders. Learn's and MS-SHLLINK's rules,
+# minwine's own where D748 says inferred. No goldens; no native run yet.
+exe = t46_recent_docs.exe
+since = M9
+oracle = no

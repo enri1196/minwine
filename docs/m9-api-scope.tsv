@@ -17999,7 +17999,7 @@ shell32.dll	RestartDialogEx	later	later	missing	POST	post-M9	tier-default-post-m
 shell32.dll	RunAsNewUser_RunDLLW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	SHAddDefaultPropertiesByExt	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	SHAddFromPropSheetExtArray	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-shell32.dll	SHAddToRecentDocs	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+shell32.dll	SHAddToRecentDocs	later	later	partial	T46	M9-bounded	target-blockers	t46-recent
 shell32.dll	SHAlloc	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	SHAllocShared	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	SHAppBarMessage	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked

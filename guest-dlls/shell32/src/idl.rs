@@ -246,7 +246,7 @@ fn target_of(p: u64) -> Option<Target> {
 }
 
 /// The file-system path of list `p`: the desktop's for the empty list.
-fn path_of(p: u64, out: &mut PathBuf) -> bool {
+pub(crate) fn path_of(p: u64, out: &mut PathBuf) -> bool {
     match target_of(p) {
         Some(Target::Path(q)) => {
             out.clear();
@@ -462,6 +462,14 @@ fn item(this: u64) -> GuestPtr<ShellItem> {
 /// Item `this`'s ID list.
 fn list(this: u64) -> u64 {
     field!(item(this), ShellItem.list).read()
+}
+
+/// The file-system path of item `o` when it is one of shell32's own (its
+/// vtable is this DLL's); a program's own `IShellItem` is not read
+/// (`SHAddToRecentDocs`, D748 §1).
+pub(crate) fn item_path(o: u64, out: &mut PathBuf) -> bool {
+    let vt = VTBL.load(core::sync::atomic::Ordering::Acquire);
+    o != 0 && vt != 0 && field!(item(o), ShellItem.vtbl).read() == vt && path_of(list(o), out)
 }
 
 /// The vtable, made once.

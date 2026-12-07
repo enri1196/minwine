@@ -155,7 +155,7 @@ pub use rtl::{
     ContextChunk, ContextEx, DynamicFunctionTable, InvertedFunctionTable, InvertedFunctionTableEntry, ListEntry,
     OsVersionInfoExW, RtlBalancedNode, RtlBitmap, RtlCriticalSection, SlistHeader, function_table_type,
 };
-pub use shell::{DropFiles, ShItemId};
+pub use shell::{DropFiles, LinkInfoHeader, ShItemId, ShardAppIdInfo, ShellLinkHeader, VolumeIdHeader};
 pub use user::{
     Accel, CbtActivateStruct, CbtCreateWnd, ChangeFilterStruct, ComboBoxInfo, CompareItemStruct, CopyDataStruct,
     CreateStructW, CwpRetStruct, CwpStruct, DeleteItemStruct, DlgItemTemplate, DlgItemTemplateEx, DlgTemplate,

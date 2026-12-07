@@ -1,0 +1,4 @@
+Starting: 'Z:\home\enrico\Projects\minwine\target\targets-run\sumatrapdf\20261207T173545Z-minwine\app\SumatraPDF-3.6.1-64.exe fixture-b.pdf'
+  ver 3.6.1, flags.install: 0, flags.uninstall: 0
+LoadSettings('Z:\home\enrico\Projects\minwine\target\targets-run\sumatrapdf\20261207T173545Z-minwine\app\SumatraPDF-settings.txt') took 0.11 ms
+Exiting with exit code: 1

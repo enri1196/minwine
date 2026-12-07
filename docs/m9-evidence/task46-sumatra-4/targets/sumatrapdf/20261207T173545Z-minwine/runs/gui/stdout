@@ -1,0 +1,55 @@
+ParseFlags: argName: '-page', arg: 40
+Starting: 'Z:\home\enrico\Projects\minwine\target\targets-run\sumatrapdf\20261207T173545Z-minwine\app\SumatraPDF-3.6.1-64.exe -page 2 fixture-a.pdf'
+  ver 3.6.1, flags.install: 0, flags.uninstall: 0
+LoadSettings('Z:\home\enrico\Projects\minwine\target\targets-run\sumatrapdf\20261207T173545Z-minwine\app\SumatraPDF-settings.txt') took 0.11 ms
+LoadArgs: cleanPath='fixture-a.pdf', path='Z:\home\enrico\Projects\minwine\target\targets-run\sumatrapdf\20261207T173545Z-minwine\app\fixture-a.pdf'
+CreateToolbar: setting toolbar font size to 12 (default size: 12)
+_uploadDebugReport: !hwnd
+_uploadDebugReport skipping because !shouldUpload
+_uploadDebugReport: !treeView->hwnd
+_uploadDebugReport skipping because !shouldUpload
+_uploadDebugReport: !hwnd
+_uploadDebugReport skipping because !shouldUpload
+_uploadDebugReport: !treeView->hwnd
+_uploadDebugReport skipping because !shouldUpload
+CreateControllerForEngineOrFile: 'Z:\home\enrico\Projects\minwine\target\targets-run\sumatrapdf\20261207T173545Z-minwine\app\fixture-a.pdf', 3 pages, took  0 ms
+LoadDocument: 0.48 ms, 3 pages for 'Z:\home\enrico\Projects\minwine\target\targets-run\sumatrapdf\20261207T173545Z-minwine\app\fixture-a.pdf'
+DisplayModel::BuildPagesInfo started
+DisplayModel::BuildPagesInfo took 0.00 ms
+FileWatcherSubscribe: starting a thread
+SaveSettings
+StartMonitoringDirForChangesAPC() Z:\home\enrico\Projects\minwine\target\targets-run\sumatrapdf\20261207T173545Z-minwine\app
+DeleteStaleFiles: skipping because gIsPreRelaseBuild: 0
+uitask::WndProcTaskDispatch: will execute 'TaskSetThumbnail', func 0x000000000039FA90
+uitask::WndProcTaskDispatch: did execute, will delete func 0x000000000039FA90
+HandleExecuteCmds: '[Open("Z:\home\enrico\Projects\minwine\target\targets-run\sumatrapdf\20261207T173545Z-minwine\app\fixture-b.pdf", 0, 1, 0)]'
+HandleOpenCmd: 'Z:\home\enrico\Projects\minwine\target\targets-run\sumatrapdf\20261207T173545Z-minwine\app\fixture-b.pdf', newWindow: 0, setFocus: 1, forceRefresh: 0, inCurrentTab: 0, isCtrl: 0
+HandleOpenCmd: using the only window
+HandleOpenCmd: calling LoadDocument(), activateExisting: 1
+CreateControllerForEngineOrFile: 'Z:\home\enrico\Projects\minwine\target\targets-run\sumatrapdf\20261207T173545Z-minwine\app\fixture-b.pdf', 3 pages, took  1 ms
+LoadDocument: 0.53 ms, 3 pages for 'Z:\home\enrico\Projects\minwine\target\targets-run\sumatrapdf\20261207T173545Z-minwine\app\fixture-b.pdf'
+DisplayModel::BuildPagesInfo started
+DisplayModel::BuildPagesInfo took 0.00 ms
+SaveSettings
+NotifyAboutFile(): i=0 'Z:\home\enrico\Projects\minwine\target\targets-run\sumatrapdf\20261207T173545Z-minwine\app\SumatraPDF-settings.txt' 'SumatraPDF-settings.txt'
+HandleOpenCmd: setFocus != 0 so calling win->Focus()
+uitask::WndProcTaskDispatch: will execute 'TaskReloadSettings', func 0x0000000000545D20
+uitask::WndProcTaskDispatch: did execute, will delete func 0x0000000000545D20
+uitask::WndProcTaskDispatch: will execute 'TaskSetThumbnail', func 0x000000000053C1F0
+uitask::WndProcTaskDispatch: did execute, will delete func 0x000000000053C1F0
+SaveSettings
+CloseWindow: win: 0x000000000024AF30, hwndFrame: 0x10002, quitIfLast: 1, forceClose: 0
+~WindowTab: 0x00000000002E13A0, dm: 0x0000000000000000
+~WindowTab: 0x00000000002E14C0, dm: 0x0000000000330430
+~DisplayModel: 0x0000000000330430
+~WindowTab: 0x00000000002E1040, dm: 0x00000000003301C0
+~DisplayModel: 0x00000000003301C0
+CloseWindow: win: 0x000000000024AF30, hwndFrame: 0x10002, quitIfLast: 1, forceClose: 1
+DeleteMainWindow: win: 0x000000000024AF30, hwndFrame: 0x0000000000010002, hwndCanvas: 0x0000000000010003, winIdx : 0, nWindowsLeft: 0
+~MainWindow: destroy tabsCtrl: 0x000000000020DD00, HWND: 0x000000000001000C
+Calling PostQuitMessage() in CloseWindow() because closing lastWindow, nWindows: 0
+Calling PostQuitMessage() in CloseWindow() because closing lastWindow, nWindows: 0
+uitask::WndProcTaskDispatch: will execute 'SafeDeleteTabsCtrl', func 0x0000000000248EC0
+SafeDeleteTabsCtrl: 0x000000000020DD00
+uitask::WndProcTaskDispatch: did execute, will delete func 0x0000000000248EC0
+Exiting with exit code: 0

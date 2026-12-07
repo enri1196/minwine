@@ -4,8 +4,9 @@
 //! asked through [`System`], which answers from the prefix registry, the
 //! process environment and the user's profile. The `HDROP` functions and
 //! DragAcceptFiles are in [`drop`] (D435); CommandLineToArgvW is a
-//! forwarder to shcore. Everything else of Windows' shell32 is a missing
-//! export.
+//! forwarder to shcore; SHAddToRecentDocs, which writes a shell link into
+//! the Recent folder, is in [`recent`] (D748). Everything else of Windows'
+//! shell32 is a missing export.
 
 #![no_std]
 #![allow(non_snake_case)]
@@ -13,6 +14,7 @@
 mod drop;
 mod idl;
 mod imports;
+mod recent;
 
 use guest_common::ptr::{GuestPtr, GuestSlice, addr_of, write_u64};
 use nt_types::abi::KeyNameInformation;

@@ -87,6 +87,8 @@ t46-security	^(advapi32|kernelbase|api-ms-win-security-base-.*|api-ms-win-downle
 t46-capi	^(advapi32|api-ms-win-security-systemfunctions-.*)[.]dll$	^(CryptAcquireContextA|CryptAcquireContextW|CryptCreateHash|CryptDestroyHash|CryptGenRandom|CryptGetHashParam|CryptHashData|CryptReleaseContext|SystemFunction036)$	T46	target-blockers
 t46-msvcrt	^msvcrt[.]dll$	^(stricmp|strnicmp|wcsnicmp|strtok|strtol|strtoul|strtoi64|strtoui64|atoi|atof)$	T46	target-blockers
 t46-shlwapi	^shlwapi[.]dll$	^(PathIsNetworkPathA|PathIsNetworkPathW|ColorRGBToHLS|ColorHLSToRGB|ColorAdjustLuma)$	T46	target-blockers
+# D748 (Task 46 follow-up): SHAddToRecentDocs, a shell link in the Recent folder, the user's call of 2026-12-07.
+t46-recent	^shell32[.]dll$	^(SHAddToRecentDocs)$	T46	target-blockers
 # D735: the absent DLLs (docs/absent-dlls.txt), one rule each: present in System32 with no
 # exports so programs load, every function explicitly post-M9 until a decision moves it.
 absent-comdlg32	^comdlg32[.]dll$	.	POST	absent-dll

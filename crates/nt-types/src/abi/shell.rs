@@ -5,8 +5,11 @@
 //!
 //! Each size and offset is a literal from the SDK header, cross-checked
 //! against the offsets minwine's code read before (named at each struct).
+//! The shell link file's fixed parts at the end are [MS-SHLLINK]'s, not an
+//! SDK header's: `shell::lnk` writes them (D748).
 
 use super::user::Point;
+use super::win32::{FileTime, Guid};
 
 crate::abi_struct! {
     #[layout(size = 3, no_padding)]
@@ -37,5 +40,84 @@ crate::abi_struct! {
         pub pt: Point = 4,
         pub nc: u32 = 12,
         pub wide: u32 = 16,
+    }
+}
+
+// The Shell Link Binary File Format's fixed parts ([MS-SHLLINK], D748):
+// a `.lnk` file is little-endian bytes, these structures and the
+// variable-length strings `shell::lnk` writes after them. Every field is
+// at its natural alignment, so `repr(C)` gives MS-SHLLINK's offsets.
+
+crate::abi_struct! {
+    #[layout(size = 76, no_padding, plain)]
+    /// `ShellLinkHeader` ([MS-SHLLINK] §2.1): `HeaderSize` 0x4C, the
+    /// `LinkCLSID`, the `LinkFlags` naming the structures that follow, the
+    /// target's attributes, times and size, then the icon, show command
+    /// and hot key, and three reserved fields that are zero.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ShellLinkHeader {
+        pub header_size: u32 = 0,
+        pub link_clsid: Guid = 4,
+        pub link_flags: u32 = 20,
+        pub file_attributes: u32 = 24,
+        pub creation_time: FileTime = 28,
+        pub access_time: FileTime = 36,
+        pub write_time: FileTime = 44,
+        pub file_size: u32 = 52,
+        pub icon_index: i32 = 56,
+        pub show_command: u32 = 60,
+        pub hot_key: u16 = 64,
+        pub reserved1: u16 = 66,
+        pub reserved2: u32 = 68,
+        pub reserved3: u32 = 72,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 28, no_padding, plain)]
+    /// `LinkInfo`'s header ([MS-SHLLINK] §2.3) with `LinkInfoHeaderSize`
+    /// 0x1C: the sizes, the flags and the four offsets from the start of
+    /// the structure. A header of 0x24 adds `LocalBasePathOffsetUnicode`
+    /// and `CommonPathSuffixOffsetUnicode`, two `u32`s, after it.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LinkInfoHeader {
+        pub link_info_size: u32 = 0,
+        pub link_info_header_size: u32 = 4,
+        pub link_info_flags: u32 = 8,
+        pub volume_id_offset: u32 = 12,
+        pub local_base_path_offset: u32 = 16,
+        pub common_network_relative_link_offset: u32 = 20,
+        pub common_path_suffix_offset: u32 = 24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// `VolumeID`'s fixed part ([MS-SHLLINK] §2.3.1): its size, the drive
+    /// type, the serial number and the label's offset from its start. An
+    /// offset of 0x14 means `VolumeLabelOffsetUnicode`, a `u32`, follows.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct VolumeIdHeader {
+        pub volume_id_size: u32 = 0,
+        pub drive_type: u32 = 4,
+        pub drive_serial_number: u32 = 8,
+        pub volume_label_offset: u32 = 12,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding)]
+    /// `SHARDAPPIDINFO` and `SHARDAPPIDINFOIDLIST` (`shlobj_core.h`), one
+    /// shape: the item (an `IShellItem *`, or an absolute ID list), then
+    /// the AppUserModelID string. `SHAddToRecentDocs` reads the item
+    /// (D748).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ShardAppIdInfo {
+        pub item: u64 = 0,
+        pub app_id: u64 = 8,
     }
 }

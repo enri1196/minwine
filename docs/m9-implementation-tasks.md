@@ -3759,6 +3759,29 @@ document), post-M9 in the ledger and, by D325, not to be a success stub:
 a scope decision left to the user (`docs/m9-evidence/task46-sumatra-3/`,
 with the options). Notepad++ still passes. Left: that decision; a native
 run behind `t46_capi_hash`.
+Follow-up after close, SHAddToRecentDocs (2026-12-07, D748; the user's
+decision of that day, amending D224 and D325): shell32 exports
+`SHAddToRecentDocs`, which writes a real shell link ([MS-SHLLINK]:
+ShellLinkHeader, a LinkInfo with the VolumeID and the local base path,
+Unicode only when the code page cannot hold it, a Unicode `WORKING_DIR`,
+the terminal block; no ID list) named `<file>.lnk` into `FOLDERID_Recent`,
+replacing a link of the same name, for `SHARD_PATHW`, `SHARD_PATHA`,
+`SHARD_PIDL`, `SHARD_APPIDINFOIDLIST` and shell32's own shell items
+(`SHARD_SHELLITEM`, `SHARD_APPIDINFO`); `SHARD_LINK` adds nothing (Learn);
+no link for a missing file, an `.exe`, a drive root, a network path or a
+file type with `FTA_NoRecentDocs`; a NULL `pv` deletes the folder's shell
+links only. The writer is `shell::lnk` (no_std, host-tested byte for byte
+against MS-SHLLINK §3.1's example and read back by an independent reader
+in `crates/shell/tests/lnk.rs`) over the typed `ShellLinkHeader`,
+`LinkInfoHeader` and `VolumeIdHeader` of `nt_types::abi`. Rule
+`t46-recent`; case `t46_recent_docs` (self-checking). Limits: Jump Lists,
+programs' own `IShellItem`s, network paths, the ID list, the relative path
+and the extra data blocks. SumatraPDF 3.6.1's scripted `gui` run then
+passes in its first round (both fixtures in the settings' `FileStates`,
+`PageNo = 3` for A, the second instance ending 1), with `bench`, in three
+runs from fresh staging; Notepad++ and Chocolate Doom still pass; no new
+lookup failed (`docs/m9-evidence/task46-sumatra-4/`). No needs tag
+changed. Left: a native run behind `t46_recent_docs` (D748 §9).
 Execution record
 Owner / agent / session: main session (enri1196) with implementation subagents (steps 1 to 4 in the shared checkout; the corpus confirmation and the Doom performance slice in separate worktrees, cherry-picked).
 Claimed UTC: 2026-12-07

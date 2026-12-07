@@ -1,0 +1,6 @@
+pid 776090: user32.dll!CloseTouchInputHandle
+pid 776090: user32.dll!GetTouchInputInfo
+pid 776090: user32.dll!RegisterTouchWindow
+pid 776090: user32.dll!GetDisplayConfigBufferSizes
+pid 776090: user32.dll!QueryDisplayConfig
+pid 776090: user32.dll!DisplayConfigGetDeviceInfo
