@@ -4844,3 +4844,58 @@ is not checked`.
   `dwOffset` to op 50; GetObject's DIBSECTION reports `dshSection` and
   `dsOffset`; when the host hands the bits back, gdi32 unmaps the view
   (`NtUnmapViewOfSection`) instead of freeing pages.
+
+## M9 usp10.dll (D752)
+
+- **The DLL.** `usp10.dll` is a guest DLL at `0x3FF8_2800_0000` importing
+  ntdll alone. It exports the seven Uniscribe functions OpenTTD 15.3
+  calls (`ScriptItemize`, `ScriptShape`, `ScriptPlace`, `ScriptLayout`,
+  `ScriptBreak`, `ScriptGetLogicalWidths`, `ScriptFreeCache`,
+  `guest-dlls/usp10/exports.def`); every other usp10 export, the
+  `ScriptString*` family included, is absent (D54, D735). It is no longer
+  on `docs/absent-dlls.txt`. `0x3FF8_2700_0000` is left to WinHTTP's
+  pending follow-up.
+- **Structures** (`nt_types::abi`, D752 §2, checked against clang's record
+  layouts in `docs/m9-evidence/task46-usp10/`): `SCRIPT_STATE` (2 bytes),
+  `SCRIPT_ANALYSIS` (4: a WORD of bit fields, then the state at 2),
+  `SCRIPT_ITEM` (8: `iCharPos` 0, the analysis at 4), `SCRIPT_CONTROL`
+  (4), `SCRIPT_VISATTR` (2), `SCRIPT_LOGATTR` (1), `GOFFSET` (8), `ABC`
+  (12). Bit fields are their storage word's bits from bit 0 in
+  declaration order.
+- **eScript** is minwine's numbering (D752 §3): 0 `SCRIPT_UNDEFINED`,
+  script *n* the *n*-th of the 178 ISO 15924 codes of unicode-script 0.5.9
+  in ASCII order (Arab 4, Hebr 54, Latn 75, Zinh 176, Zyyy 177, Zzzz 178);
+  a later script goes after the last, so a number never moves. Windows'
+  numbers are not reproduced; programs compare `eScript` values only with
+  each other and with `SCRIPT_UNDEFINED`.
+- **The script cache** (`SCRIPT_CACHE`) is the address of a process-heap
+  block of 100 bytes: the tag `mwUSPsc1` (8 bytes), then the LOGFONTW of
+  the DC's current font when the cache was made. `ScriptFreeCache` clears
+  the tag before freeing it.
+- **Operation 117** (`nt_types::window::UNISCRIBE`, `[selector, ...]`),
+  usp10's; like the power, network and audio operations it does not make
+  the thread a GUI thread. The value is the HRESULT; the bridge error is
+  set only when a guest buffer cannot be read or written (998, which usp10
+  answers with `E_INVALIDARG`); counts are `int`s, at most 2^24
+  (`E_OUTOFMEMORY` above). Selectors (`nt_types::window::uniscribe`; a
+  pointer of 0 is NULL where marked):
+  - 0 `FONT` `[hdc, LOGFONTW out*]`: the DC's current font, for a new
+    cache; `E_INVALIDARG` for a handle that is not a DC;
+  - 1 `ITEMIZE` `[chars*, count, max items, control* (0), state* (0),
+    items out*, count out* (0)]`;
+  - 2 `SHAPE` `[LOGFONTW*, chars*, count, max glyphs, analysis*, glyphs
+    out*, clusters out*, visual attributes out*, count out*]`;
+  - 3 `PLACE` `[LOGFONTW*, glyphs*, count, visual attributes*, analysis*,
+    advances out*, offsets out* (0), ABC out* (0)]`;
+  - 4 `BREAK` `[chars*, count, logical attributes out*]`;
+  - 5 `LAYOUT` `[count, levels*, visual-to-logical out* (0),
+    logical-to-visual out* (0)]`;
+  - 6 `LOGICAL_WIDTHS` `[analysis*, chars, glyphs, glyph widths*,
+    clusters*, widths out*]`: `S_OK` whatever is given.
+  Another selector is ERROR_INVALID_PARAMETER (87). `E_PENDING` is the
+  DLL's own (no cache and no DC): the host never answers it.
+- **Placement** (D752 §6): the host keeps the last 64 shaping results
+  (face, size, style, glyphs, `fRTL` and `fLogicalOrder`); `PLACE` answers
+  a match's positions, else each glyph's metric. Values are whole pixels.
+  `GOFFSET.du` is in the item's reading direction and `dv` upwards
+  (inferred, as HarfBuzz's Uniscribe backend reads them).
