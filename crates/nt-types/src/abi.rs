@@ -53,6 +53,7 @@ mod registry;
 mod rtl;
 mod shell;
 mod user;
+mod usp10;
 mod uxtheme;
 mod win32;
 mod wincrypt;
@@ -165,6 +166,9 @@ pub use user::{
     MonitorInfoExW, MouseHookStruct, MsLlHookStruct, Msg, MsgBoxParamsW, NcCalcSizeParams, NmHdr, NonClientMetricsA,
     NonClientMetricsW, PaintStruct, Point, Rect, ScrollBarInfo, ScrollInfo, Size, TrackMouseEvent, WindowInfo,
     WindowPlacement, WindowPos, WndClassExW, WndClassW,
+};
+pub use usp10::{
+    Abc, GOffset, ScriptAnalysis, ScriptControl, ScriptItem, ScriptLogAttr, ScriptState, ScriptVisAttr, usp,
 };
 pub use uxtheme::{BpAnimationParams, BpPaintParams};
 pub use win32::{

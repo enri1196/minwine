@@ -1,0 +1,17 @@
+[package]
+name = "uniscribe"
+description = "Uniscribe's rules for usp10.dll (M9 Task 46, D752): itemization with UAX #9 levels and UAX #24 scripts, ScriptBreak's attributes, ScriptLayout, ScriptGetLogicalWidths and the clusters and visual attributes of a shaped run. no_std with alloc, host-tested."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+nt-types.workspace = true
+unicode-bidi.workspace = true
+unicode-script.workspace = true
+unicode-linebreak.workspace = true
+unicode-segmentation.workspace = true
+
+[lints]
+workspace = true
