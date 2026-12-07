@@ -3241,10 +3241,13 @@ extended pen, has type byte 0x50 in its handle (Windows' number).
   handle that is not a socket is `STATUS_OBJECT_TYPE_MISMATCH`, a short
   output `STATUS_BUFFER_TOO_SMALL` (RESOLVE writes the size it needs to
   `ReturnLength`).
-- **Waits.** ACCEPT, CONNECT, SEND and RECV on a blocking socket, POLL,
-  RESOLVE and NAME_INFO run off the NT-layer lock (`Blocking::Socket`): a
-  one-shot io_uring `POLL_ADD` per descriptor (`Executor::poll_once`)
-  notifies a sync-engine `ReadySource`. POLL's output is one `u32` of
+- **Waits.** ACCEPT, CONNECT, SEND, RECV, POLL, RESOLVE, NAME_INFO and
+  INTERFACES make their host calls off the NT-layer lock
+  (`Blocking::Socket`, D95); under it they only find the socket. A call
+  that would block on a blocking socket waits on a one-shot io_uring
+  `POLL_ADD` per descriptor (`Executor::poll_once`) that notifies a
+  sync-engine `ReadySource`, then tries again. The other operations are
+  single non-blocking host calls under the lock. POLL's output is one `u32` of
   `ready` bits per entry: READ 1, WRITE 2, OOB 4, ERR 8, HUP 0x10, NVAL
   0x20 (not a socket when the call began), CONNECT_FAILED 0x40, CLOSED 0x80
   (its last handle closed during the wait). Closing a socket's last handle

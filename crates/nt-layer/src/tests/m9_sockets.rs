@@ -264,3 +264,72 @@ fn closesocket_wakes_a_blocked_recv_with_wsaeintr() {
     }
     drop(peer);
 }
+
+/// The request decoded and dispatched, as under the gateway's lock; not run.
+fn dispatched(t: &mut T, h: Handle, operation: u32, input: &[u8], out_len: u32) -> Blocking {
+    t.m.write(IN, input).unwrap();
+    let a = [h.0, u64::from(operation), IN, input.len() as u64, OUTB, u64::from(out_len), RET];
+    let raw = RawCall::new(Sysno::MinwineSocket, &a);
+    let req = nt_abi::decode(&raw, &t.m, &Limits { max_io_len: 0x1_0000, max_info_len: 64 }).unwrap();
+    match t.b.dispatch(&CTX, req) {
+        Handled::Block(op) => op,
+        Handled::Reply(r) => panic!("operation {operation} answered under the lock: {r:?}"),
+    }
+}
+
+/// D95, D738 item 3: with data already waiting, recv, send and select make
+/// no host call under the NT-layer lock. The dispatch only finds the socket;
+/// the host call runs when the gateway runs the wait without the lock.
+#[test]
+fn data_calls_make_their_host_calls_off_the_lock() {
+    let mut t = T::new("sock-off-lock");
+    let (l, port) = listener(&mut t);
+    let mut peer = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    peer.write_all(b"ping").unwrap();
+    // A pending connection: the accept is still dispatched as a wait.
+    let accept = dispatched(&mut t, l, op::ACCEPT, &[], 8 + Addr::SIZE as u32);
+    let a = match accept.run() {
+        Unblocked::Finish(f) => match t.b.finish(&CTX, f) {
+            NtReply::Out { status: NtStatus::SUCCESS, outputs } => {
+                Handle(u64::from_le_bytes(outputs[0].data[..8].try_into().unwrap()))
+            }
+            r => panic!("{r:?}"),
+        },
+        other => panic!("{other:?}"),
+    };
+    let start = Instant::now();
+    while ioctl(&mut t, a, ns::ioctl::NREAD, 0).1 < 4 {
+        assert!(start.elapsed() < Duration::from_secs(5), "the peer's bytes never arrived");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // select: readable, but the check waits for the run.
+    let mut input = ns::PollHeader { timeout_us: 0, count: 1 }.encode().to_vec();
+    input.extend_from_slice(&ns::PollEntry { handle: a.0, events: ready::READ }.encode());
+    let select = dispatched(&mut t, Handle(0), op::POLL, &input, 4);
+    match select.run() {
+        Unblocked::Reply(NtReply::Out { status: NtStatus::SUCCESS, outputs }) => {
+            assert_eq!(u32::from_le_bytes(outputs[0].data[..4].try_into().unwrap()), ready::READ);
+        }
+        other => panic!("{other:?}"),
+    }
+    // recv: the bytes stay in the host socket until the run.
+    let recv = dispatched(&mut t, a, op::RECV, &ns::RecvHeader { flags: 0, len: 4, addr_out: 0 }.encode(), 4);
+    assert_eq!(ioctl(&mut t, a, ns::ioctl::NREAD, 0), (NtStatus::SUCCESS, 4));
+    match recv.run() {
+        Unblocked::Reply(NtReply::Out { status: NtStatus::SUCCESS, outputs }) => {
+            assert_eq!(outputs[0].data, b"ping");
+        }
+        other => panic!("{other:?}"),
+    }
+    // send: nothing reaches the peer until the run.
+    let mut input = ns::SendHeader { flags: 0, to: None }.encode().to_vec();
+    input.extend_from_slice(b"pong");
+    let send = dispatched(&mut t, a, op::SEND, &input, 0);
+    peer.set_nonblocking(true).unwrap();
+    let mut got = [0u8; 4];
+    assert_eq!(peer.read(&mut got).unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+    assert!(matches!(send.run(), Unblocked::Reply(NtReply::Out { status: NtStatus::SUCCESS, .. })));
+    peer.set_nonblocking(false).unwrap();
+    peer.read_exact(&mut got).unwrap();
+    assert_eq!(&got, b"pong");
+}

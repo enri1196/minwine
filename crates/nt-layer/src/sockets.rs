@@ -2,17 +2,23 @@
 //! host IPv4 or IPv6 socket plus Winsock's own state, and the operations of
 //! `MinwineSocket` (`nt_types::socket`).
 //!
-//! The host descriptor is always non-blocking. Each operation tries its
-//! host call once under the NT-layer lock; on a socket in blocking mode a
-//! call that would block becomes a [`Wait`], which the gateway runs without
-//! the lock: it arms a one-shot reactor poll (`Executor::poll_once`, D257)
-//! that notifies a sync-engine `ReadySource`, waits on that source with the
-//! call's timeout (not alertable), and tries again (D738 item 3). The last
-//! close of a socket's handles wakes every wait on it with `WSAEINTR`; the
-//! engine's owner cancel ends them at thread or process exit (D72).
-//! `WSAEventSelect` arms its own polls and sets the event from the
-//! reactor's thread (item 7). The resolver runs as a [`Wait`] too, so the
-//! lock is never held while glibc asks the network (item 10).
+//! The host descriptor is always non-blocking. The calls that move data or
+//! may wait (accept, connect, send, recv, select and `WSAPoll`) only find
+//! their socket and check its state under the NT-layer lock; their host
+//! calls run in a [`Wait`], which the gateway runs without the lock, as
+//! D95 runs a file's reads and writes (D738 item 3). A [`Wait`] tries the
+//! host call; on a socket in blocking mode a call that would block arms a
+//! one-shot reactor poll (`Executor::poll_once`, D257) that notifies a
+//! sync-engine `ReadySource`, waits on that source with the call's timeout
+//! (not alertable), and tries again. The other operations (create, bind,
+//! listen, shutdown, names, options, ioctls, event selection) are single
+//! non-blocking host calls that move no data, and stay under the lock as a
+//! file's metadata calls do. The last close of a socket's handles wakes
+//! every wait on it with `WSAEINTR`; the engine's owner cancel ends them at
+//! thread or process exit (D72). `WSAEventSelect` arms its own polls and
+//! sets the event from the reactor's thread (item 7). The resolver runs as
+//! a [`Wait`] too, so the lock is never held while glibc asks the network
+//! (item 10).
 
 use crate::handles::{Access, Entry, Object};
 use crate::pending::Executor;
@@ -233,14 +239,15 @@ fn deadline(ms: u32) -> Option<Instant> {
     (ms != 0).then(|| Instant::now() + Duration::from_millis(u64::from(ms)))
 }
 
-/// One `MinwineSocket` request, under the NT-layer lock.
+/// One `MinwineSocket` request, under the NT-layer lock. `input` is owned
+/// so that a send's bytes move to its [`Wait`] without a copy.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn request(
     b: &mut NtLayer,
     ctx: &CallCtx,
     h: Handle,
     operation: u32,
-    input: &[u8],
+    input: Vec<u8>,
     output: GuestPtr<u8>,
     output_length: u32,
     return_length: Option<GuestPtr<u32>>,
@@ -248,7 +255,7 @@ pub(crate) fn request(
     let waits = |b: &NtLayer| WaitCtx { engine: b.engine.clone(), executor: b.executor.clone(), owner: ctx.tid };
     match operation {
         op::CREATE => {
-            let c = ns::Create::decode(input).ok_or(NtStatus::INVALID_PARAMETER)?;
+            let c = ns::Create::decode(&input).ok_or(NtStatus::INVALID_PARAMETER)?;
             let fd = sys::ip::open(c.family, c.kind, c.protocol).map_err(host)?;
             let s = Arc::new(Socket::new(&b.engine, fd, c.family, c.kind, c.protocol));
             let inherit = c.flags & ns::create_flags::INHERIT != 0;
@@ -266,13 +273,13 @@ pub(crate) fn request(
             }
             return Ok(Done::Block(Wait {
                 ctx: waits(b),
-                kind: WaitKind::Host { operation, input: input.to_vec() },
+                kind: WaitKind::Host { operation, input },
                 output,
                 output_length,
                 return_length,
             }));
         }
-        op::POLL => return poll(b, input, output, output_length, waits(b)),
+        op::POLL => return poll(b, &input, output, output_length, waits(b)),
         _ => {}
     }
     let s = socket_of(b, h)?;
@@ -282,7 +289,7 @@ pub(crate) fn request(
             ok()
         }
         op::BIND => {
-            let a = addr_in(input, 0, &s)?;
+            let a = addr_in(&input, 0, &s)?;
             sys::ip::bind(s.fd.as_fd(), &a).map_err(host)?;
             lock(&s.st).bound = true;
             ok()
@@ -291,7 +298,7 @@ pub(crate) fn request(
             if s.kind != kind::STREAM {
                 return Err(wsa(we::WSAEOPNOTSUPP));
             }
-            let backlog = record::<i32>(input)?;
+            let backlog = record::<i32>(&input)?;
             let mut st = lock(&s.st);
             if !st.bound {
                 return Err(wsa(we::WSAEINVAL));
@@ -317,97 +324,54 @@ pub(crate) fn request(
                 (st.nonblocking, st.rcvtimeo)
             };
             arm(&s);
-            match sys::ip::accept(s.fd.as_fd()) {
-                Ok((fd, peer)) => Ok(Done::Reply(insert_accepted(b, &s, fd, peer, output, output_length)?)),
-                Err(e) if e == libc_eagain() && !nonblocking => Ok(Done::Block(Wait {
-                    ctx: waits(b),
-                    kind: WaitKind::Accept { sock: s, deadline: deadline(timeout) },
-                    output,
-                    output_length,
-                    return_length,
-                })),
-                Err(e) => Err(host(e)),
-            }
+            Ok(Done::Block(Wait {
+                ctx: waits(b),
+                kind: WaitKind::Accept(AcceptOp { sock: s, nonblocking, deadline: deadline(timeout) }),
+                output,
+                output_length,
+                return_length,
+            }))
         }
         op::CONNECT => {
-            let a = addr_in(input, 0, &s)?;
-            let mut st = lock(&s.st);
-            match st.phase {
-                Phase::Connected => return Err(wsa(we::WSAEISCONN)),
-                Phase::Connecting => {
-                    return Err(wsa(if st.nonblocking { we::WSAEALREADY } else { we::WSAEINVAL }));
-                }
-                Phase::Listening => return Err(wsa(we::WSAEINVAL)),
-                Phase::Idle | Phase::Datagram => {}
-            }
-            st.failed = false;
-            st.connect_error = None;
-            if let Some(sel) = st.select.as_mut() {
-                sel.record.connecting();
-            }
-            match sys::ip::connect(s.fd.as_fd(), &a) {
-                Ok(()) => {
-                    st.bound = true;
-                    if st.phase == Phase::Idle {
-                        st.phase = Phase::Connected;
-                        post_connected(&s, &mut st, 0);
-                    }
-                    drop(st);
-                    arm(&s);
-                    ok()
-                }
-                Err(e) if e == libc_einprogress() => {
-                    st.bound = true;
-                    st.phase = Phase::Connecting;
-                    let (nonblocking, timeout) = (st.nonblocking, st.sndtimeo);
-                    drop(st);
-                    arm(&s);
-                    if nonblocking {
-                        return Err(wsa(we::WSAEWOULDBLOCK));
-                    }
-                    Ok(Done::Block(Wait {
-                        ctx: waits(b),
-                        kind: WaitKind::Connect { sock: s, deadline: deadline(timeout) },
-                        output,
-                        output_length,
-                        return_length,
-                    }))
-                }
-                Err(e) => Err(host(e)),
-            }
+            let a = addr_in(&input, 0, &s)?;
+            Ok(Done::Block(Wait {
+                ctx: waits(b),
+                kind: WaitKind::Connect(ConnectOp { sock: s, addr: a, deadline: None }),
+                output,
+                output_length,
+                return_length,
+            }))
         }
         op::SHUTDOWN => {
-            sys::ip::shutdown(s.fd.as_fd(), record(input)?).map_err(host)?;
+            sys::ip::shutdown(s.fd.as_fd(), record(&input)?).map_err(host)?;
             ok()
         }
         op::SEND => {
-            let hdr = ns::SendHeader::decode(input).ok_or(NtStatus::INVALID_PARAMETER)?;
+            let hdr = ns::SendHeader::decode(&input).ok_or(NtStatus::INVALID_PARAMETER)?;
             if let Some(a) = &hdr.to
                 && a.family != s.family
             {
                 return Err(wsa(we::WSAEAFNOSUPPORT));
             }
-            let data = input[ns::SendHeader::SIZE..].to_vec();
             let (nonblocking, timeout) = {
                 let st = lock(&s.st);
                 (st.nonblocking, st.sndtimeo)
             };
-            let mut w = SendOp { sock: s, flags: hdr.flags, to: hdr.to, data, sent: 0, deadline: deadline(timeout) };
-            match w.attempt(nonblocking) {
-                Step::Done(r) => Ok(Done::Reply(
-                    r.and_then(|n| out(output, output_length, Vec::new(), return_length.map(|p| (p, n))))?,
-                )),
-                Step::Wait => Ok(Done::Block(Wait {
-                    ctx: waits(b),
-                    kind: WaitKind::Send(w),
-                    output,
-                    output_length,
-                    return_length,
-                })),
-            }
+            // The bytes after the header, moved rather than copied.
+            let w = SendOp {
+                sock: s,
+                flags: hdr.flags,
+                to: hdr.to,
+                data: input,
+                at: ns::SendHeader::SIZE,
+                sent: 0,
+                nonblocking,
+                deadline: deadline(timeout),
+            };
+            Ok(Done::Block(Wait { ctx: waits(b), kind: WaitKind::Send(w), output, output_length, return_length }))
         }
         op::RECV => {
-            let hdr = ns::RecvHeader::decode(input).ok_or(NtStatus::INVALID_PARAMETER)?;
+            let hdr = ns::RecvHeader::decode(&input).ok_or(NtStatus::INVALID_PARAMETER)?;
             let len = hdr.len.min(output_length);
             let (nonblocking, timeout) = {
                 let mut st = lock(&s.st);
@@ -420,27 +384,19 @@ pub(crate) fn request(
                 (st.nonblocking, st.rcvtimeo)
             };
             arm(&s);
-            let mut w = RecvOp {
+            let w = RecvOp {
                 sock: s,
                 flags: hdr.flags,
                 len,
                 addr_out: hdr.addr_out,
                 have: Vec::new(),
+                nonblocking,
                 deadline: deadline(timeout),
             };
-            match w.attempt(nonblocking) {
-                Step::Done(r) => Ok(Done::Reply(r?.reply(output, output_length, return_length)?)),
-                Step::Wait => Ok(Done::Block(Wait {
-                    ctx: waits(b),
-                    kind: WaitKind::Recv(w),
-                    output,
-                    output_length,
-                    return_length,
-                })),
-            }
+            Ok(Done::Block(Wait { ctx: waits(b), kind: WaitKind::Recv(w), output, output_length, return_length }))
         }
         op::NAME => {
-            let a = match record::<u32>(input)? {
+            let a = match record::<u32>(&input)? {
                 0 => {
                     if !lock(&s.st).bound {
                         return Err(wsa(we::WSAEINVAL));
@@ -452,16 +408,16 @@ pub(crate) fn request(
             Ok(Done::Reply(out(output, output_length, a.encode().to_vec(), None)?))
         }
         op::SET_OPTION => {
-            let h: ns::OptionHeader = record(input)?;
+            let h: ns::OptionHeader = record(&input)?;
             set_option(&s, h.option, &input[<ns::OptionHeader as Plain>::SIZE..])?;
             ok()
         }
         op::GET_OPTION => {
-            let v = get_option(&s, record::<ns::OptionHeader>(input)?.option)?;
+            let v = get_option(&s, record::<ns::OptionHeader>(&input)?.option)?;
             Ok(Done::Reply(out(output, output_length, v, None)?))
         }
         op::IOCTL => {
-            let ns::IoctlRequest { command: cmd, argument: arg } = record(input)?;
+            let ns::IoctlRequest { command: cmd, argument: arg } = record(&input)?;
             let v = match cmd {
                 ns::ioctl::NONBLOCK => {
                     let mut st = lock(&s.st);
@@ -484,7 +440,7 @@ pub(crate) fn request(
             Ok(Done::Reply(out(output, output_length, v.to_le_bytes().to_vec(), None)?))
         }
         op::EVENT_SELECT => {
-            let ns::EventSelect { event, mask } = record(input)?;
+            let ns::EventSelect { event, mask } = record(&input)?;
             let event = if mask == 0 && event == 0 { None } else { Some(event_of(b, Handle(event))?) };
             let mut st = lock(&s.st);
             match event {
@@ -503,7 +459,7 @@ pub(crate) fn request(
             ok()
         }
         op::ENUM_EVENTS => {
-            let event = u64::read_from(input).unwrap_or(0);
+            let event = u64::read_from(&input).unwrap_or(0);
             let event = if event == 0 { None } else { Some(event_of(b, Handle(event))?) };
             let (events, errors) = {
                 let mut st = lock(&s.st);
@@ -808,7 +764,8 @@ fn readiness(s: &Socket, interest: u32, raw: u32) -> u32 {
     r
 }
 
-/// `select` and `WSAPoll` (D738 items 5 and 6): ready now, or a wait.
+/// `select` and `WSAPoll` (D738 items 5 and 6): the sockets found under
+/// the lock, their readiness checked and waited for off it.
 fn poll(b: &NtLayer, input: &[u8], output: GuestPtr<u8>, output_length: u32, ctx: WaitCtx) -> Result<Done, NtStatus> {
     let hdr = ns::PollHeader::decode(input).ok_or(NtStatus::INVALID_PARAMETER)?;
     let n = hdr.count as usize;
@@ -826,12 +783,8 @@ fn poll(b: &NtLayer, input: &[u8], output: GuestPtr<u8>, output_length: u32, ctx
         entries.push((s, e.events));
     }
     let deadline = (hdr.timeout_us >= 0).then(|| Instant::now() + Duration::from_micros(hdr.timeout_us as u64));
-    let mut w = PollWait { entries, deadline };
-    match w.check() {
-        Some(r) => Ok(Done::Reply(out(output, output_length, r, None)?)),
-        None if hdr.timeout_us == 0 => Ok(Done::Reply(out(output, output_length, vec![0; n * 4], None)?)),
-        None => Ok(Done::Block(Wait { ctx, kind: WaitKind::Poll(w), output, output_length, return_length: None })),
-    }
+    let w = PollWait { entries, deadline, immediate: hdr.timeout_us == 0 };
+    Ok(Done::Block(Wait { ctx, kind: WaitKind::Poll(w), output, output_length, return_length: None }))
 }
 
 /// What a wait needs from the NT layer, taken under its lock.
@@ -933,14 +886,8 @@ pub struct Wait {
 
 #[derive(Debug)]
 enum WaitKind {
-    Accept {
-        sock: Arc<Socket>,
-        deadline: Option<Instant>,
-    },
-    Connect {
-        sock: Arc<Socket>,
-        deadline: Option<Instant>,
-    },
+    Accept(AcceptOp),
+    Connect(ConnectOp),
     Send(SendOp),
     Recv(RecvOp),
     Poll(PollWait),
@@ -957,26 +904,136 @@ enum Step<T> {
     Wait,
 }
 
+/// Whether the socket's last handle closed while its call was on the way
+/// here: the call ends with `WSAEINTR`, as a wait it was in would.
+fn gone(s: &Socket) -> bool {
+    lock(&s.st).closed
+}
+
+#[derive(Debug)]
+struct AcceptOp {
+    sock: Arc<Socket>,
+    nonblocking: bool,
+    deadline: Option<Instant>,
+}
+
+impl AcceptOp {
+    fn attempt(&self) -> Step<(OwnedFd, Addr)> {
+        match sys::ip::accept(self.sock.fd.as_fd()) {
+            Ok(a) => Step::Done(Ok(a)),
+            Err(e) if e == libc_eagain() && !self.nonblocking => Step::Wait,
+            Err(e) => Step::Done(Err(host(e))),
+        }
+    }
+}
+
+#[derive(Debug)]
+struct ConnectOp {
+    sock: Arc<Socket>,
+    addr: Addr,
+    /// From `SO_SNDTIMEO` when the connect starts.
+    deadline: Option<Instant>,
+}
+
+impl ConnectOp {
+    /// The state checks and the host connect, under the socket's own lock
+    /// so that two connects cannot both start.
+    fn start(&mut self) -> Step<()> {
+        let s = &self.sock;
+        let mut st = lock(&s.st);
+        match st.phase {
+            Phase::Connected => return Step::Done(Err(wsa(we::WSAEISCONN))),
+            Phase::Connecting => {
+                return Step::Done(Err(wsa(if st.nonblocking { we::WSAEALREADY } else { we::WSAEINVAL })));
+            }
+            Phase::Listening => return Step::Done(Err(wsa(we::WSAEINVAL))),
+            Phase::Idle | Phase::Datagram => {}
+        }
+        st.failed = false;
+        st.connect_error = None;
+        if let Some(sel) = st.select.as_mut() {
+            sel.record.connecting();
+        }
+        match sys::ip::connect(s.fd.as_fd(), &self.addr) {
+            Ok(()) => {
+                st.bound = true;
+                if st.phase == Phase::Idle {
+                    st.phase = Phase::Connected;
+                    post_connected(s, &mut st, 0);
+                }
+                drop(st);
+                arm(s);
+                Step::Done(Ok(()))
+            }
+            Err(e) if e == libc_einprogress() => {
+                st.bound = true;
+                st.phase = Phase::Connecting;
+                let (nonblocking, timeout) = (st.nonblocking, st.sndtimeo);
+                drop(st);
+                arm(s);
+                if nonblocking {
+                    return Step::Done(Err(wsa(we::WSAEWOULDBLOCK)));
+                }
+                self.deadline = deadline(timeout);
+                Step::Wait
+            }
+            Err(e) => Step::Done(Err(host(e))),
+        }
+    }
+
+    /// After a wait: connected, failed, or still in progress. A blocking
+    /// connect reports its error itself. One that another thread's
+    /// `select` settled first takes the error it kept (refused if
+    /// `SO_ERROR` already read it, inferred) instead of polling a failed
+    /// socket forever.
+    fn settled(&self) -> Step<()> {
+        let mut st = lock(&self.sock.st);
+        if let Some(e) = settle(&self.sock, &mut st, None) {
+            st.connect_error = None;
+            st.failed = false;
+            return Step::Done(Err(wsa(e)));
+        }
+        match st.phase {
+            Phase::Connecting => Step::Wait,
+            Phase::Connected => {
+                drop(st);
+                arm(&self.sock);
+                Step::Done(Ok(()))
+            }
+            _ => {
+                let e = st.connect_error.take().unwrap_or(we::WSAECONNREFUSED);
+                st.failed = false;
+                Step::Done(Err(wsa(e)))
+            }
+        }
+    }
+}
+
 #[derive(Debug)]
 struct SendOp {
     sock: Arc<Socket>,
     flags: u32,
     to: Option<Addr>,
+    /// The request's input: its bytes start at `at`.
     data: Vec<u8>,
+    at: usize,
     sent: usize,
+    nonblocking: bool,
     deadline: Option<Instant>,
 }
 
 impl SendOp {
     /// Send what the host takes. A blocking socket sends everything before
     /// it answers.
-    fn attempt(&mut self, nonblocking: bool) -> Step<u32> {
+    fn attempt(&mut self) -> Step<u32> {
+        let nonblocking = self.nonblocking;
+        let total = self.data.len() - self.at;
         loop {
-            let rest = &self.data[self.sent..];
+            let rest = &self.data[self.at + self.sent..];
             match sys::ip::send(self.sock.fd.as_fd(), rest, self.flags, self.to.as_ref()) {
                 Ok(n) => {
                     self.sent += n;
-                    if self.sent >= self.data.len() || nonblocking || self.sock.kind == kind::DGRAM {
+                    if self.sent >= total || nonblocking || self.sock.kind == kind::DGRAM {
                         return Step::Done(Ok(self.sent as u32));
                     }
                 }
@@ -1010,6 +1067,7 @@ struct RecvOp {
     len: u32,
     addr_out: u64,
     have: Vec<u8>,
+    nonblocking: bool,
     deadline: Option<Instant>,
 }
 
@@ -1038,7 +1096,8 @@ impl Got {
 }
 
 impl RecvOp {
-    fn attempt(&mut self, nonblocking: bool) -> Step<Got> {
+    fn attempt(&mut self) -> Step<Got> {
+        let nonblocking = self.nonblocking;
         let datagram = self.sock.kind == kind::DGRAM;
         let waitall =
             self.flags & ns::msg::WAITALL != 0 && !datagram && !nonblocking && self.flags & ns::msg::PEEK == 0;
@@ -1073,6 +1132,8 @@ impl RecvOp {
 struct PollWait {
     entries: Vec<(Option<Arc<Socket>>, u32)>,
     deadline: Option<Instant>,
+    /// A zero timeout: answer after one check.
+    immediate: bool,
 }
 
 impl PollWait {
@@ -1104,74 +1165,90 @@ impl Wait {
             Ended::Cancelled => Unblocked::Cancelled,
         };
         let reply = |r: Result<NtReply, NtStatus>| Unblocked::Reply(r.unwrap_or_else(NtReply::Status));
+        let interrupted = || Unblocked::Reply(NtReply::Status(wsa(we::WSAEINTR)));
+        // Each call tries first and waits only when its host call would
+        // block, then tries again.
         match kind {
-            WaitKind::Accept { sock, deadline } => loop {
-                if let Err(e) = ctx.wait(&[(&sock, ready::READ)], deadline, true) {
-                    return fail(e);
+            WaitKind::Accept(w) => {
+                if gone(&w.sock) {
+                    return interrupted();
                 }
-                match sys::ip::accept(sock.fd.as_fd()) {
-                    Ok((fd, peer)) => {
-                        return Unblocked::Finish(crate::Finish::Accept(Accepted {
-                            listener: sock,
-                            fd,
-                            peer,
-                            output,
-                            output_length,
-                        }));
-                    }
-                    Err(e) if e == libc_eagain() => continue,
-                    Err(e) => return Unblocked::Reply(NtReply::Status(host(e))),
-                }
-            },
-            WaitKind::Connect { sock, deadline } => loop {
-                if let Err(e) = ctx.wait(&[(&sock, ready::WRITE)], deadline, true) {
-                    return fail(e);
-                }
-                let mut st = lock(&sock.st);
-                if let Some(e) = settle(&sock, &mut st, None) {
-                    // A blocking connect reports its error itself.
-                    st.connect_error = None;
-                    st.failed = false;
-                    return Unblocked::Reply(NtReply::Status(wsa(e)));
-                }
-                if st.phase == Phase::Connected {
-                    drop(st);
-                    arm(&sock);
-                    return Unblocked::Reply(NtReply::Status(NtStatus::SUCCESS));
-                }
-            },
-            WaitKind::Send(mut w) => loop {
-                if let Err(e) = ctx.wait(&[(&w.sock, ready::WRITE)], w.deadline, true) {
-                    return fail(e);
-                }
-                if let Step::Done(r) = w.attempt(false) {
-                    return reply(
-                        r.and_then(|n| out(output, output_length, Vec::new(), return_length.map(|p| (p, n)))),
-                    );
-                }
-            },
-            WaitKind::Recv(mut w) => loop {
-                let interest = if w.flags & ns::msg::OOB != 0 { ready::OOB } else { ready::READ };
-                if let Err(e) = ctx.wait(&[(&w.sock, interest)], w.deadline, true) {
-                    return fail(e);
-                }
-                if let Step::Done(r) = w.attempt(false) {
-                    return reply(r.and_then(|g| g.reply(output, output_length, return_length)));
-                }
-            },
-            WaitKind::Poll(mut w) => loop {
-                let targets: Vec<_> = w.entries.iter().filter_map(|(s, i)| s.as_ref().map(|s| (s, *i))).collect();
-                let deadline = w.deadline;
-                match ctx.wait(&targets, deadline, false) {
-                    Err(Ended::Cancelled) => return Unblocked::Cancelled,
-                    Err(Ended::Error(_)) => {
-                        return reply(out(output, output_length, vec![0; w.entries.len() * 4], None));
-                    }
-                    Ok(()) => {
-                        if let Some(v) = w.check() {
-                            return reply(out(output, output_length, v, None));
+                loop {
+                    match w.attempt() {
+                        Step::Done(Ok((fd, peer))) => {
+                            return Unblocked::Finish(crate::Finish::Accept(Accepted {
+                                listener: w.sock,
+                                fd,
+                                peer,
+                                output,
+                                output_length,
+                            }));
                         }
+                        Step::Done(Err(e)) => return Unblocked::Reply(NtReply::Status(e)),
+                        Step::Wait => {}
                     }
+                    if let Err(e) = ctx.wait(&[(&w.sock, ready::READ)], w.deadline, true) {
+                        return fail(e);
+                    }
+                }
+            }
+            WaitKind::Connect(mut w) => {
+                if gone(&w.sock) {
+                    return interrupted();
+                }
+                let mut step = w.start();
+                loop {
+                    if let Step::Done(r) = step {
+                        return reply(r.map(|()| NtReply::Status(NtStatus::SUCCESS)));
+                    }
+                    if let Err(e) = ctx.wait(&[(&w.sock, ready::WRITE)], w.deadline, true) {
+                        return fail(e);
+                    }
+                    step = w.settled();
+                }
+            }
+            WaitKind::Send(mut w) => {
+                if gone(&w.sock) {
+                    return interrupted();
+                }
+                loop {
+                    if let Step::Done(r) = w.attempt() {
+                        return reply(
+                            r.and_then(|n| out(output, output_length, Vec::new(), return_length.map(|p| (p, n)))),
+                        );
+                    }
+                    if let Err(e) = ctx.wait(&[(&w.sock, ready::WRITE)], w.deadline, true) {
+                        return fail(e);
+                    }
+                }
+            }
+            WaitKind::Recv(mut w) => {
+                if gone(&w.sock) {
+                    return interrupted();
+                }
+                let interest = if w.flags & ns::msg::OOB != 0 { ready::OOB } else { ready::READ };
+                loop {
+                    if let Step::Done(r) = w.attempt() {
+                        return reply(r.and_then(|g| g.reply(output, output_length, return_length)));
+                    }
+                    if let Err(e) = ctx.wait(&[(&w.sock, interest)], w.deadline, true) {
+                        return fail(e);
+                    }
+                }
+            }
+            WaitKind::Poll(mut w) => loop {
+                if let Some(v) = w.check() {
+                    return reply(out(output, output_length, v, None));
+                }
+                let zeros = || reply(out(output, output_length, vec![0; w.entries.len() * 4], None));
+                if w.immediate {
+                    return zeros();
+                }
+                let targets: Vec<_> = w.entries.iter().filter_map(|(s, i)| s.as_ref().map(|s| (s, *i))).collect();
+                match ctx.wait(&targets, w.deadline, false) {
+                    Err(Ended::Cancelled) => return Unblocked::Cancelled,
+                    Err(Ended::Error(_)) => return zeros(),
+                    Ok(()) => {}
                 }
             },
             WaitKind::Host { operation, input } => {

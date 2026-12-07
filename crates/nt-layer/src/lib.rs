@@ -1251,7 +1251,7 @@ impl NtLayer {
             // ws2_32's private call (D738): a wait for readiness and the
             // resolver run without this lock.
             NtRequest::Socket { handle, op, input, output, output_length, return_length } => {
-                return match sockets::request(self, ctx, handle, op, &input, output, output_length, return_length) {
+                return match sockets::request(self, ctx, handle, op, input, output, output_length, return_length) {
                     Ok(sockets::Done::Reply(r)) => Handled::Reply(r),
                     Ok(sockets::Done::Block(w)) => Handled::Block(Blocking::Socket(w)),
                     Err(s) => Handled::Reply(NtReply::Status(s)),

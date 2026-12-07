@@ -3571,17 +3571,21 @@ each at its Windows ordinal (the export table of ws2_32.dll
 every other export stays absent and fails closed. A SOCKET is an NT handle
 to `Object::Socket` (one non-blocking, close-on-exec host socket); every
 call is the private syscall 157 `MinwineSocket` with neutral records
-(`nt_types::socket`); blocking calls wait off the NT-layer lock through a
-one-shot reactor `POLL_ADD` (`Executor::poll_once`) and a sync-engine
-`ReadySource`, and end on readiness, timeout or `closesocket` from another
-thread (WSAEINTR, inferred). Windows' values are translated by
+(`nt_types::socket`); accept, connect, send, recv, select and WSAPoll make
+their host calls off the NT-layer lock (D95's rule for data I/O; a
+follow-up commit moved their first attempt out from under it), and a call
+that would block waits through a one-shot reactor `POLL_ADD`
+(`Executor::poll_once`) and a sync-engine `ReadySource`, ending on
+readiness, timeout or `closesocket` from another thread (WSAEINTR,
+inferred). Windows' values are translated by
 `crates/winsock` (no_std), host calls are `sys::ip` and `sys::resolver`
 (glibc's resolver and `getifaddrs`); sockets are inherited (record kind
 15). The reference list spelled ws2_32's names with stdcall suffixes
 (`accept@12`); `api-ref import-mingw` now strips them as mingw's
 `dlltool -k` does, and only those 181 rows changed. Self-checking case
 `m9_winsock` (12 sections, `observe` lines for every inferred value) and
-six NT-layer tests with a host peer. Where the programs stop
+seven NT-layer tests with a host peer (one checks that recv, send, accept
+and select make no host call under the lock). Where the programs stop
 (`docs/m9-evidence/task46-winsock/README.md`): OpenTTD and Chocolate Doom
 where step 1 left them (the oleaut32 stack overflow and
 `ucrtbase.dll!wctype`; neither reaches a ws2_32 call first); bat and

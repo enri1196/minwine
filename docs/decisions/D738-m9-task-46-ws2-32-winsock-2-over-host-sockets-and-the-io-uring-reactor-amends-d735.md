@@ -98,8 +98,9 @@ One Broker syscall, `157 MinwineSocket` (D9's private-call shape, like
 OutputLength, ReturnLength)`. The operations, records and limits are in
 `nt_types::socket`. Input is copied in at decode, at most
 `MAX_TRANSFER` (1 MiB), and output is a guest range of at most the same.
-The host work is in `nt_layer::sockets` (quick operations, under the lock)
-and `nt_layer::sockets::wait` (waits, off the lock), and host calls are in
+The host work is in `nt_layer::sockets`: state and metadata operations
+under the lock, and the calls that move data or may wait as a `Wait` off
+it (item 3). Host calls are in
 `sys::ip` (sockets) and `sys::resolver` (glibc's resolver and
 `getifaddrs`). None of these modules is named `network.rs`, which D737
 already uses for sensapi.
@@ -124,16 +125,30 @@ socket call can return as follows:
 
 ## 3. Blocking without the NT-layer lock
 
-Every operation first tries its host call once, non-blocking, under the
-NT-layer lock. A host call on an `O_NONBLOCK` descriptor never waits. If
-the call would block on a socket in blocking mode, the operation becomes
-`Blocking::Socket` and the gateway runs it without the lock. That op
-arms a one-shot reactor `POLL_ADD` on the descriptor for the events it
-needs, through a new `Executor::poll_once` (D257's reactor; no epoll).
-The poll's sink notifies a sync-engine `ReadySource`, and the thread waits
-on that source with the call's timeout. On readiness the op tries its
-host call again, still off the lock. A completed `accept` returns a
-`Finish` that inserts the new handle under the lock.
+The calls that move data or may wait (`accept`, `connect`, `send`,
+`recv` and their variants, `select` and `WSAPoll`) make no host call
+under the NT-layer lock, as D95 has a file's reads and writes. Under the
+lock they only find the socket and check its Winsock state, then become
+`Blocking::Socket`, and the gateway runs that op without the lock. A
+send's bytes move from the request to the op without a copy. The op tries
+the host call, non-blocking: a host call on an `O_NONBLOCK` descriptor
+never waits. If it would block on a socket in blocking mode, the op arms
+a one-shot reactor `POLL_ADD` on the descriptor for the events it needs,
+through a new `Executor::poll_once` (D257's reactor; no epoll). The
+poll's sink notifies a sync-engine `ReadySource`, and the thread waits on
+that source with the call's timeout. On readiness the op tries its host
+call again. A completed `accept` returns a `Finish` that inserts the new
+handle under the lock. A call whose socket's last handle closed between
+the dispatch and the op fails with `WSAEINTR`, as a waiting one does.
+
+The other operations (create, bind, listen, shutdown, the names, options,
+ioctls and event selection) are single non-blocking host calls that move
+no data. They stay under the lock, as D95 leaves a file's metadata calls.
+
+A blocking `connect` whose failure another thread's `select` or
+`WSAPoll` noticed first takes the error that call kept for `SO_ERROR`,
+or `WSAECONNREFUSED` if `SO_ERROR` already read it (inferred). It does
+not poll the failed socket again.
 
 What ends the wait:
 - **Readiness**: the call is retried.
