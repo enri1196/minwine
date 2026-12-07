@@ -4853,8 +4853,7 @@ is not checked`.
   `ScriptBreak`, `ScriptGetLogicalWidths`, `ScriptFreeCache`,
   `guest-dlls/usp10/exports.def`); every other usp10 export, the
   `ScriptString*` family included, is absent (D54, D735). It is no longer
-  on `docs/absent-dlls.txt`. `0x3FF8_2700_0000` is left to WinHTTP's
-  pending follow-up.
+  on `docs/absent-dlls.txt`.
 - **Structures** (`nt_types::abi`, D752 §2, checked against clang's record
   layouts in `docs/m9-evidence/task46-usp10/`): `SCRIPT_STATE` (2 bytes),
   `SCRIPT_ANALYSIS` (4: a WORD of bit fields, then the state at 2),

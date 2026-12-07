@@ -60,9 +60,9 @@ tier dwmapi.dll                    later
 # ImageNtHeader (Task 46's ledger rows).
 tier dbghelp.dll                   later
 # D735: the absent DLLs (docs/absent-dlls.txt), tracked so the ledger gives
-# each of their exports an explicit post-M9 row (rules absent-*); winhttp left
-# the list (D750) and keeps its tier line here; ws2_32 is
-# tracked above.
+# each of their exports an explicit post-M9 row (rules absent-*); winhttp
+# (D750) and usp10 (D752) left the list and keep their tier lines here;
+# ws2_32 is tracked above.
 tier comdlg32.dll                  later
 tier dsound.dll                    later
 # D743, D744: gdiplus.dll, implemented in part (Task 46 follow-up).

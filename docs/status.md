@@ -681,7 +681,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   fail-closed thunk named `dll!function`, LoadLibrary succeeds and
   GetProcAddress returns NULL (the name looked up is named in the
   lookup-miss log, D745). ws2_32 left the list with Task 46's Winsock
-  (D749), winhttp with its HTTP client (D750).
+  (D749), winhttp with its HTTP client (D750), usp10 with Uniscribe
+  (D752).
 - Small DLLs (M9 Task 46, D736, D737): msimg32.dll (AlphaBlend,
   TransparentBlt and GradientFill, forwarders to gdi32's new
   GdiTransparentBlt and GdiGradientFill; no dithering below 24 bpp),
@@ -813,6 +814,21 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   options, authentication, WebSockets, connection reuse across requests,
   the informational callbacks (resolving, connecting, sending); every
   other export is absent and fails closed. No native run yet.
+- Uniscribe (M9 Task 46 follow-up, D752): usp10.dll exports the seven
+  functions OpenTTD 15.3 calls (ScriptItemize, ScriptShape, ScriptPlace,
+  ScriptLayout, ScriptBreak, ScriptGetLogicalWidths, ScriptFreeCache).
+  The script cache is a process-heap block with the DC font's LOGFONTW;
+  itemizing, shaping and placing run in the host (window-bridge
+  operation 117): UAX #9 levels, UAX #24 scripts in minwine's own
+  `eScript` numbering, harfrust shaping in the cache's font alone
+  (ligatures, kerning, mark positioning; USP_E_SCRIPT_NOT_IN_FONT for a
+  script the font lacks, as Windows has no fallback either), grapheme and
+  ligature clusters, UAX #14 and #29 breaks, UAX #9 L2 layout. Not
+  implemented: digit substitution, `fInhibitSymSwap`, justification
+  classes beyond blanks, dictionary breaks for Thai, Lao, Khmer and
+  Myanmar, measuring a DC that is not one to one other than in pixels;
+  every other export (the ScriptString* family included) is absent and
+  fails closed. No native run yet.
 - Write watches (M9 Task 52, D729, D730): `MEM_WRITE_WATCH` with
   `MEM_RESERVE`, GetWriteWatch, ResetWriteWatch and their Nt/Zw calls, with
   the argument checks, order and answers of native runs r1 to r3. A watched

@@ -372,9 +372,8 @@ limited to 2^24 elements; more is `E_OUTOFMEMORY` (inferred).
 | 6 `LOGICAL_WIDTHS` | analysis, chars, glyphs, glyph widths, clusters, widths out |
 
 The cache stays in the guest: `SHAPE` and `PLACE` take the LOGFONTW the
-DLL read from it. usp10.dll's base is `0x3FF8_2800_0000` (the next free
-slot after gdiplus's `0x3FF8_2600_0000` and ws2_32's `0x3FF8_2500_0000`,
-leaving `0x3FF8_2700_0000` to WinHTTP's pending follow-up). It imports
+DLL read from it. usp10.dll's base is `0x3FF8_2800_0000`, the next free
+slot after WinHTTP's `0x3FF8_2700_0000` (D750). It imports
 ntdll alone (the process heap): the DC's font is read on the host.
 
 ## 12. Ledger
