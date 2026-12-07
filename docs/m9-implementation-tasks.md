@@ -3406,7 +3406,7 @@ prefix tests; compare exit/output/file/image/audio effects as declared.
 **Completion items**
 
 - [x] All seven M9-tagged corpus programs pass their approved runs without hidden omissions. fd, 7za, busybox64u, bat, lz4, ninja and python each pass three fresh-prefix runs and one retained-prefix run through the conformance runner (D742, `docs/m9-evidence/task46-corpus-confirm/`); the six tags are removed (python's already was, D576), and `cargo xtask conformance --corpus --repeat 20` passes all 17 untagged cases.
-- [ ] At least two real non-3D targets reach their complete scripted end states.
+- [x] At least two real non-3D targets reach their complete scripted end states. Chocolate Doom 3.1.1's timedemo (7117 gametics, exit 255; `docs/m9-evidence/task46-doom-perf/`, three release runs, and `task46-step4/` once more) and Notepad++ 8.9.9's full script (fixture A saved, Find, second instance exits 0, session.xml lists A and B, exit 0; `docs/m9-evidence/task46-step4/`, three runs from fresh staging) pass under minwine with the release engine (D741).
 - [ ] Blocker fixes, needs-tag changes and untouched M11 exclusions have exact evidence.
 
 Progress (2026-11-25, not a completion item): static imports of the
