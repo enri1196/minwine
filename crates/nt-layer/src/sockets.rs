@@ -21,6 +21,7 @@ use crate::{CallCtx, NtLayer, Unblocked};
 use guest_mem::GuestPtr;
 use nt_abi::{NtReply, Output};
 use nt_types::Handle;
+use nt_types::abi::Plain;
 use nt_types::socket::{self as ns, Addr, HOST_NAME, family, kind, op, opt, ready};
 use nt_types::status::NtStatus;
 use std::os::fd::{AsFd, OwnedFd};
@@ -215,8 +216,9 @@ fn socket_of(b: &NtLayer, h: Handle) -> Result<Arc<Socket>, NtStatus> {
     }
 }
 
-fn u32_in(input: &[u8], at: usize) -> Result<u32, NtStatus> {
-    ns::u32_at(input, at).ok_or(NtStatus::INVALID_PARAMETER)
+/// The record at the start of `input`.
+fn record<T: Plain>(input: &[u8]) -> Result<T, NtStatus> {
+    T::read_from(input).ok_or(NtStatus::INVALID_PARAMETER)
 }
 
 fn addr_in(input: &[u8], at: usize, s: &Socket) -> Result<Addr, NtStatus> {
@@ -289,7 +291,7 @@ pub(crate) fn request(
             if s.kind != kind::STREAM {
                 return Err(wsa(we::WSAEOPNOTSUPP));
             }
-            let backlog = u32_in(input, 0)? as i32;
+            let backlog = record::<i32>(input)?;
             let mut st = lock(&s.st);
             if !st.bound {
                 return Err(wsa(we::WSAEINVAL));
@@ -375,7 +377,7 @@ pub(crate) fn request(
             }
         }
         op::SHUTDOWN => {
-            sys::ip::shutdown(s.fd.as_fd(), u32_in(input, 0)?).map_err(host)?;
+            sys::ip::shutdown(s.fd.as_fd(), record(input)?).map_err(host)?;
             ok()
         }
         op::SEND => {
@@ -438,7 +440,7 @@ pub(crate) fn request(
             }
         }
         op::NAME => {
-            let a = match u32_in(input, 0)? {
+            let a = match record::<u32>(input)? {
                 0 => {
                     if !lock(&s.st).bound {
                         return Err(wsa(we::WSAEINVAL));
@@ -450,15 +452,16 @@ pub(crate) fn request(
             Ok(Done::Reply(out(output, output_length, a.encode().to_vec(), None)?))
         }
         op::SET_OPTION => {
-            set_option(&s, u32_in(input, 0)?, &input[4..])?;
+            let h: ns::OptionHeader = record(input)?;
+            set_option(&s, h.option, &input[<ns::OptionHeader as Plain>::SIZE..])?;
             ok()
         }
         op::GET_OPTION => {
-            let v = get_option(&s, u32_in(input, 0)?)?;
+            let v = get_option(&s, record::<ns::OptionHeader>(input)?.option)?;
             Ok(Done::Reply(out(output, output_length, v, None)?))
         }
         op::IOCTL => {
-            let (cmd, arg) = (u32_in(input, 0)?, u32_in(input, 4)?);
+            let ns::IoctlRequest { command: cmd, argument: arg } = record(input)?;
             let v = match cmd {
                 ns::ioctl::NONBLOCK => {
                     let mut st = lock(&s.st);
@@ -481,7 +484,7 @@ pub(crate) fn request(
             Ok(Done::Reply(out(output, output_length, v.to_le_bytes().to_vec(), None)?))
         }
         op::EVENT_SELECT => {
-            let (event, mask) = (ns::u64_at(input, 0).ok_or(NtStatus::INVALID_PARAMETER)?, u32_in(input, 8)?);
+            let ns::EventSelect { event, mask } = record(input)?;
             let event = if mask == 0 && event == 0 { None } else { Some(event_of(b, Handle(event))?) };
             let mut st = lock(&s.st);
             match event {
@@ -500,7 +503,7 @@ pub(crate) fn request(
             ok()
         }
         op::ENUM_EVENTS => {
-            let event = ns::u64_at(input, 0).unwrap_or(0);
+            let event = u64::read_from(input).unwrap_or(0);
             let event = if event == 0 { None } else { Some(event_of(b, Handle(event))?) };
             let (events, errors) = {
                 let mut st = lock(&s.st);
@@ -511,11 +514,8 @@ pub(crate) fn request(
             if let Some(ev) = event {
                 let _ = b.engine.reset_event(&ev);
             }
-            let mut v = Vec::with_capacity(ns::NETWORK_EVENTS_SIZE);
-            v.extend_from_slice(&events.to_le_bytes());
-            for e in errors {
-                v.extend_from_slice(&e.to_le_bytes());
-            }
+            let mut v = vec![0; ns::NETWORK_EVENTS_SIZE];
+            ns::NetworkEvents { events, errors }.write_to(&mut v);
             Ok(Done::Reply(out(output, output_length, v, None)?))
         }
         op::INFO => {
@@ -608,16 +608,16 @@ fn insert_accepted(
 }
 
 fn set_option(s: &Arc<Socket>, o: u32, v: &[u8]) -> Result<(), NtStatus> {
-    let word = |at: usize| ns::u32_at(v, at).ok_or(NtStatus::INVALID_PARAMETER);
+    let word = || record::<u32>(v);
     let fd = s.fd.as_fd();
     match o {
-        opt::RCVTIMEO => lock(&s.st).rcvtimeo = word(0)?,
-        opt::SNDTIMEO => lock(&s.st).sndtimeo = word(0)?,
-        opt::EXCLUSIVEADDRUSE => lock(&s.st).exclusive = word(0)? != 0,
+        opt::RCVTIMEO => lock(&s.st).rcvtimeo = word()?,
+        opt::SNDTIMEO => lock(&s.st).sndtimeo = word()?,
+        opt::EXCLUSIVEADDRUSE => lock(&s.st).exclusive = word()? != 0,
         opt::LINGER => {
             let mut st = lock(&s.st);
-            let on = word(0)? != 0;
-            let secs = word(4)?;
+            let ns::LingerValue { on, seconds: secs } = record(v)?;
+            let on = on != 0;
             let seconds = if secs == u32::MAX { st.linger_seconds } else { secs.min(u32::from(u16::MAX)) as u16 };
             sys::ip::set_linger(fd, ns::Linger { on, seconds }).map_err(host)?;
             st.linger_on = on;
@@ -631,7 +631,7 @@ fn set_option(s: &Arc<Socket>, o: u32, v: &[u8]) -> Result<(), NtStatus> {
             sys::ip::set_option_bytes(fd, o, v).map_err(host)?;
         }
         opt::ERROR | opt::TYPE | opt::ACCEPTCONN => return Err(wsa(we::WSAENOPROTOOPT)),
-        _ => sys::ip::set_option_int(fd, o, word(0)? as i32).map_err(host)?,
+        _ => sys::ip::set_option_int(fd, o, word()? as i32).map_err(host)?,
     }
     Ok(())
 }
@@ -646,8 +646,8 @@ fn get_option(s: &Arc<Socket>, o: u32) -> Result<Vec<u8>, NtStatus> {
         opt::TYPE => s.kind,
         opt::LINGER => {
             let st = lock(&s.st);
-            let mut b = u32::from(st.linger_on).to_le_bytes().to_vec();
-            b.extend_from_slice(&u32::from(st.linger_seconds).to_le_bytes());
+            let mut b = vec![0; <ns::LingerValue as Plain>::SIZE];
+            ns::LingerValue { on: u32::from(st.linger_on), seconds: u32::from(st.linger_seconds) }.write_to(&mut b);
             return Ok(b);
         }
         opt::ERROR => {
@@ -1244,25 +1244,22 @@ fn host_call(
             };
             let r = resolved.map_err(|e| wsa(we::from_eai(e)))?;
             let canon = r.canonical.unwrap_or_default();
-            let mut v = Vec::new();
-            v.extend_from_slice(&(r.entries.len() as u32).to_le_bytes());
-            v.extend_from_slice(&(canon.len() as u32).to_le_bytes());
+            let mut v = vec![0; <ns::ResolvedHeader as Plain>::SIZE];
+            ns::ResolvedHeader { count: r.entries.len() as u32, canon_len: canon.len() as u32 }.write_to(&mut v);
             v.extend_from_slice(canon.as_bytes());
-            for (f, k, p, a) in r.entries {
-                for x in [f, k, p] {
-                    v.extend_from_slice(&x.to_le_bytes());
-                }
-                v.extend_from_slice(&a.encode());
+            for (family, kind, protocol, addr) in r.entries {
+                let mut e = [0; ns::RESOLVED_SIZE];
+                ns::Resolved { family, kind, protocol, addr }.write_to(&mut e);
+                v.extend_from_slice(&e);
             }
             v
         }
         op::NAME_INFO => {
-            let flags = u32_in(input, 0)?;
-            let a = Addr::decode(input.get(4..).unwrap_or(&[])).ok_or(NtStatus::INVALID_PARAMETER)?;
-            let (h, s) = sys::resolver::getnameinfo(&a, flags).map_err(|e| wsa(we::from_eai(e)))?;
-            let mut v = Vec::new();
-            v.extend_from_slice(&(h.len() as u32).to_le_bytes());
-            v.extend_from_slice(&(s.len() as u32).to_le_bytes());
+            let r: ns::NameInfoRequest = record(input)?;
+            let a = Addr::decode(&r.addr.encode()).ok_or(NtStatus::INVALID_PARAMETER)?;
+            let (h, s) = sys::resolver::getnameinfo(&a, r.flags).map_err(|e| wsa(we::from_eai(e)))?;
+            let mut v = vec![0; <ns::NameInfoLengths as Plain>::SIZE];
+            ns::NameInfoLengths { host: h.len() as u32, service: s.len() as u32 }.write_to(&mut v);
             v.extend_from_slice(h.as_bytes());
             v.extend_from_slice(s.as_bytes());
             v
@@ -1271,10 +1268,10 @@ fn host_call(
             let list = sys::resolver::interfaces_v4().map_err(host)?;
             let mut v = (list.len() as u32).to_le_bytes().to_vec();
             for i in list {
-                v.extend_from_slice(&i.flags.to_le_bytes());
-                v.extend_from_slice(&i.addr);
-                v.extend_from_slice(&i.broadcast);
-                v.extend_from_slice(&i.netmask);
+                let mut r = [0; ns::INTERFACE_SIZE];
+                ns::Interface { flags: i.flags, address: i.addr, broadcast: i.broadcast, netmask: i.netmask }
+                    .write_to(&mut r);
+                v.extend_from_slice(&r);
             }
             v
         }

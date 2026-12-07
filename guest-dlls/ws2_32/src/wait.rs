@@ -4,8 +4,9 @@
 
 use alloc::vec::Vec;
 
+use guest_common::field;
 use nt_types::NtStatus;
-use nt_types::abi::{FD_ARRAY_OFFSET, FD_SETSIZE};
+use nt_types::abi::{FD_SETSIZE, FdSet, Plain, TimeVal, WsaNetworkEvents, WsaPollFd};
 use nt_types::socket::{self as ns, op, ready};
 use winsock::error::*;
 use winsock::{events, poll};
@@ -20,12 +21,16 @@ fn read_set(at: u64) -> R<([u64; FD_SETSIZE], usize)> {
     if at == 0 {
         return Ok((v, 0));
     }
-    let n = ptr::read_u32(at) as usize;
+    let set = ptr::GuestPtr::<FdSet>::new(at);
+    let n = field!(set, FdSet.count).read() as usize;
     if n > FD_SETSIZE {
         return Err(WSAEINVAL);
     }
+    // Element by element: a program's own smaller `fd_set` ends after its
+    // `fd_count` entries.
+    let array = ptr::GuestSlice::from(field!(set, FdSet.array));
     for (i, s) in v.iter_mut().enumerate().take(n) {
-        *s = ptr::read_u64(at + (FD_ARRAY_OFFSET + 8 * i) as u64);
+        *s = array.get(i);
     }
     Ok((v, n))
 }
@@ -42,7 +47,7 @@ fn select_(sets: [u64; 3], timeout: u64) -> R<i32> {
     let timeout_us = if timeout == 0 {
         -1
     } else {
-        let (sec, usec) = (ptr::read_u32(timeout) as i32, ptr::read_u32(timeout + 4) as i32);
+        let TimeVal { sec, usec } = ptr::GuestPtr::<TimeVal>::new(timeout).read();
         if sec < 0 || usec < 0 {
             return Err(WSAEINVAL);
         }
@@ -81,16 +86,18 @@ fn select_(sets: [u64; 3], timeout: u64) -> R<i32> {
         if *at == 0 {
             continue;
         }
+        let set = ptr::GuestPtr::<FdSet>::new(*at);
+        let array = ptr::GuestSlice::from(field!(set, FdSet.array));
         let mut kept = 0usize;
         for &s in &sockets[..*n] {
             let i = unique[..count].iter().position(|(h, _)| *h == s).unwrap_or(0);
             let (r, w, x) = poll::select_sets(result(i));
             if [r, w, x][k] {
-                ptr::write_u64(at + (FD_ARRAY_OFFSET + 8 * kept) as u64, s);
+                array.set(kept, s);
                 kept += 1;
             }
         }
-        ptr::write_u32(*at, kept as u32);
+        field!(set, FdSet.count).write(kept as u32);
         total += kept;
     }
     Ok(total as i32)
@@ -105,12 +112,11 @@ pub extern "system" fn select(_nfds: i32, readfds: u64, writefds: u64, exceptfds
 /// `__WSAFDIsSet(s, set)`: whether `s` is among the set's first
 /// `fd_count` sockets.
 pub extern "system" fn __WSAFDIsSet(s: u64, set: u64) -> i32 {
-    let n = (ptr::read_u32(set) as usize).min(FD_SETSIZE);
-    i32::from((0..n).any(|i| ptr::read_u64(set + (FD_ARRAY_OFFSET + 8 * i) as u64) == s))
+    let set = ptr::GuestPtr::<FdSet>::new(set);
+    let n = (field!(set, FdSet.count).read() as usize).min(FD_SETSIZE);
+    let array = ptr::GuestSlice::from(field!(set, FdSet.array));
+    i32::from((0..n).any(|i| array.get(i) == s))
 }
-
-/// `WSAPOLLFD`: `fd` at 0, `events` at 8, `revents` at 10, 16 bytes.
-const POLLFD_SIZE: u64 = 16;
 
 fn wsa_poll(fds: u64, n: u32, timeout_ms: i32) -> R<i32> {
     started()?;
@@ -120,7 +126,7 @@ fn wsa_poll(fds: u64, n: u32, timeout_ms: i32) -> R<i32> {
     if fds == 0 {
         return Err(WSAEFAULT);
     }
-    let at = |i: usize| fds + i as u64 * POLLFD_SIZE;
+    let at = |i: usize| ptr::GuestPtr::<WsaPollFd>::new(fds).add(i);
     let max = (ns::MAX_TRANSFER as usize - ns::PollHeader::SIZE) / ns::PollEntry::SIZE;
     if n as usize > max {
         return Err(WSAEINVAL);
@@ -132,10 +138,10 @@ fn wsa_poll(fds: u64, n: u32, timeout_ms: i32) -> R<i32> {
     input.try_reserve_exact(ns::PollHeader::SIZE + n as usize * ns::PollEntry::SIZE).map_err(|_| WSAENOBUFS)?;
     input.resize(ns::PollHeader::SIZE, 0);
     for i in 0..n as usize {
-        let fd = ptr::read_u64(at(i));
-        let events = ptr::read_u16(at(i) + 8) as i16;
+        let fd = field!(at(i), WsaPollFd.fd).read();
+        let events = field!(at(i), WsaPollFd.events).read();
         let interest = poll::interest(events)?;
-        ptr::write_u16(at(i) + 10, 0);
+        field!(at(i), WsaPollFd.revents).write(0);
         // A negative fd is skipped, its revents cleared (Learn).
         if (fd as i64) < 0 {
             continue;
@@ -157,7 +163,7 @@ fn wsa_poll(fds: u64, n: u32, timeout_ms: i32) -> R<i32> {
     for (j, (i, events)) in active.iter().enumerate() {
         let r = u32::from_le_bytes([out[4 * j], out[4 * j + 1], out[4 * j + 2], out[4 * j + 3]]);
         let rev = poll::revents(*events, r);
-        ptr::write_u16(at(*i) + 10, rev as u16);
+        field!(at(*i), WsaPollFd.revents).write(rev);
         if rev != 0 {
             ready_count += 1;
         }
@@ -175,9 +181,7 @@ pub extern "system" fn WSAPoll(fds: u64, n: u32, timeout: i32) -> i32 {
 pub extern "system" fn WSAEventSelect(s: u64, event: u64, mask: i32) -> i32 {
     int(started().and_then(|()| {
         let m = events::mask_from(mask)?;
-        let mut input = [0u8; 12];
-        input[..8].copy_from_slice(&event.to_le_bytes());
-        input[8..].copy_from_slice(&m.to_le_bytes());
+        let input: [u8; <ns::EventSelect as Plain>::SIZE] = ns::encoded(&ns::EventSelect { event, mask: m });
         check(gate(s, op::EVENT_SELECT, &input, 0, 0, 0)).map(|()| 0)
     }))
 }
@@ -191,16 +195,9 @@ pub extern "system" fn WSAEnumNetworkEvents(s: u64, event: u64, out: u64) -> i32
         }
         let mut got = [0u8; ns::NETWORK_EVENTS_SIZE];
         check(gate(s, op::ENUM_EVENTS, &event.to_le_bytes(), ptr::buf_addr_mut(&mut got), got.len() as u32, 0))?;
-        let word = |i: usize| u32::from_le_bytes([got[4 * i], got[4 * i + 1], got[4 * i + 2], got[4 * i + 3]]);
-        let mut errors = [0u32; ns::fd::MAX_EVENTS];
-        for (i, e) in errors.iter_mut().enumerate() {
-            *e = word(1 + i);
-        }
-        let (l, codes) = events::network_events_to(word(0), &errors);
-        ptr::write_u32(out, l as u32);
-        for (i, c) in codes.iter().enumerate() {
-            ptr::write_u32(out + 4 + 4 * i as u64, *c as u32);
-        }
+        let ns::NetworkEvents { events: posted, errors } = ns::NetworkEvents::read_from(&got).ok_or(WSAEFAULT)?;
+        let (network_events, error_code) = events::network_events_to(posted, &errors);
+        ptr::GuestPtr::<WsaNetworkEvents>::new(out).write(WsaNetworkEvents { network_events, error_code });
         Ok(0)
     }))
 }

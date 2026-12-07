@@ -9,12 +9,13 @@
 //! node holding the node, its `sockaddr` and (on the first) the canonical
 //! name, so `freeaddrinfo` frees each node from the one it is given.
 
-use core::mem::offset_of;
+use core::mem::size_of;
 
 use alloc::vec::Vec;
 
+use guest_common::field;
 use nt_types::NtStatus;
-use nt_types::abi::{AddrInfo, HostEnt};
+use nt_types::abi::{AddrInfo, HostEnt, Plain};
 use nt_types::socket::{self as ns, Addr, HOST_NAME, MAX_TRANSFER, ai, family, kind, ni, op, proto as np};
 use winsock::error::*;
 use winsock::proto::{self, AF_INET, AF_INET6, SOCKADDR_IN6_SIZE};
@@ -67,16 +68,18 @@ struct Resolved {
 }
 
 impl Resolved {
+    /// The canonical name follows the [`ns::ResolvedHeader`].
+    const NAME_AT: usize = <ns::ResolvedHeader as Plain>::SIZE;
+
     fn canonical(&self) -> &[u8] {
-        &self.out[8..8 + self.canon_len]
+        &self.out[Self::NAME_AT..Self::NAME_AT + self.canon_len]
     }
 
     /// Entry `i`: neutral family, kind, protocol and address.
     fn entry(&self, i: usize) -> Option<(u32, u32, u32, Addr)> {
-        let at = 8 + self.canon_len + i * ns::RESOLVED_SIZE;
-        let e = self.out.get(at..at + ns::RESOLVED_SIZE)?;
-        let word = |o: usize| u32::from_le_bytes([e[o], e[o + 1], e[o + 2], e[o + 3]]);
-        Some((word(0), word(4), word(8), Addr::decode(&e[12..])?))
+        let at = Self::NAME_AT + self.canon_len + i * ns::RESOLVED_SIZE;
+        let e = ns::Resolved::read_from(self.out.get(at..)?)?;
+        Some((e.family, e.kind, e.protocol, e.addr))
     }
 }
 
@@ -111,9 +114,9 @@ fn resolve(node: Option<&[u8]>, service: Option<&[u8]>, hints: (u32, u32, u32, u
         check(st)?;
         break;
     }
-    let word = |o: usize| u32::from_le_bytes([out[o], out[o + 1], out[o + 2], out[o + 3]]) as usize;
-    let (count, canon_len) = (word(0), word(4));
-    if 8 + canon_len + count * ns::RESOLVED_SIZE > out.len() {
+    let h = ns::ResolvedHeader::read_from(&out).ok_or(WSANO_RECOVERY)?;
+    let (count, canon_len) = (h.count as usize, h.canon_len as usize);
+    if Resolved::NAME_AT + canon_len + count * ns::RESOLVED_SIZE > out.len() {
         return Err(WSANO_RECOVERY);
     }
     Ok(Resolved { out, count, canon_len })
@@ -122,7 +125,7 @@ fn resolve(node: Option<&[u8]>, service: Option<&[u8]>, hints: (u32, u32, u32, u
 /// Free an `addrinfo` chain from `p`.
 fn free_chain(mut p: u64) {
     while p != 0 {
-        let next = ptr::read_u64(p + offset_of!(AddrInfo, next) as u64);
+        let next = field!(ptr::GuestPtr::<AddrInfo>::new(p), AddrInfo.next).read();
         drop(HeapBlock::from_raw(p));
         p = next;
     }
@@ -131,7 +134,8 @@ fn free_chain(mut p: u64) {
 /// The `addrinfo` chain of `r` (`wide`: `ADDRINFOW`, its canonical name
 /// UTF-16). The canonical name is the first node's, with `AI_CANONNAME`.
 fn chain(r: &Resolved, canon: bool, wide: bool) -> R<u64> {
-    const SOCKADDR_AT: u64 = 48;
+    // Each block: the node, its `sockaddr`, then (the first) the name.
+    const SOCKADDR_AT: u64 = size_of::<AddrInfo>() as u64;
     const NAME_AT: u64 = SOCKADDR_AT + SOCKADDR_IN6_SIZE as u64 + 4;
     let name = core::str::from_utf8(r.canonical()).unwrap_or("");
     let name_size = if wide { 2 * (name.encode_utf16().count() + 1) } else { name.len() + 1 } as u64;
@@ -149,28 +153,31 @@ fn chain(r: &Resolved, canon: bool, wide: bool) -> R<u64> {
             return Err(WSA_NOT_ENOUGH_MEMORY);
         };
         let node = block.into_raw();
-        let field = |o: usize| node + o as u64;
-        ptr::write_u32(field(offset_of!(AddrInfo, family)), proto::family_to(f) as u32);
-        ptr::write_u32(field(offset_of!(AddrInfo, socktype)), proto::kind_to(k) as u32);
-        ptr::write_u32(field(offset_of!(AddrInfo, protocol)), proto::protocol_to(p) as u32);
-        ptr::write_u64(field(offset_of!(AddrInfo, addrlen)), salen as u64);
-        ptr::write_u64(field(offset_of!(AddrInfo, addr)), node + SOCKADDR_AT);
         ptr::write_out(node + SOCKADDR_AT, &sa[..salen]);
-        if with_name {
-            let at = node + NAME_AT;
-            ptr::write_u64(field(offset_of!(AddrInfo, canonname)), at);
-            if wide {
-                for (j, u) in name.encode_utf16().enumerate() {
-                    ptr::write_u16(at + 2 * j as u64, u);
-                }
-            } else {
-                ptr::write_out(at, name.as_bytes());
+        // The block is zeroed: the name's NUL is there already.
+        let canonname = if with_name { node + NAME_AT } else { 0 };
+        if with_name && wide {
+            let units = ptr::GuestPtr::<u16>::new(canonname);
+            for (j, u) in name.encode_utf16().enumerate() {
+                units.add(j).write(u);
             }
+        } else if with_name {
+            ptr::write_out(canonname, name.as_bytes());
         }
+        ptr::GuestPtr::<AddrInfo>::new(node).write(AddrInfo {
+            flags: 0,
+            family: proto::family_to(f),
+            socktype: proto::kind_to(k),
+            protocol: proto::protocol_to(p),
+            addrlen: salen as u64,
+            canonname,
+            addr: node + SOCKADDR_AT,
+            next: 0,
+        });
         if head == 0 {
             head = node;
         } else {
-            ptr::write_u64(prev + offset_of!(AddrInfo, next) as u64, node);
+            field!(ptr::GuestPtr::<AddrInfo>::new(prev), AddrInfo.next).write(node);
         }
         prev = node;
     }
@@ -184,21 +191,14 @@ fn chain(r: &Resolved, canon: bool, wide: bool) -> R<u64> {
 /// field past `ai_protocol` must be 0, else `WSANO_RECOVERY`, Learn), the
 /// lookup made, the chain built at `*res`.
 fn addrinfo(node: Option<Bytes>, service: Option<Bytes>, hints: u64, res: u64, wide: bool) -> R<()> {
-    let at = |o: usize| hints + o as u64;
     let (flags, af, ty, protocol) = if hints == 0 {
         (0, 0, 0, 0)
     } else {
-        let tail = [offset_of!(AddrInfo, addrlen), offset_of!(AddrInfo, canonname), offset_of!(AddrInfo, addr)];
-        if tail.iter().any(|o| ptr::read_u64(at(*o)) != 0) || ptr::read_u64(at(offset_of!(AddrInfo, next))) != 0 {
+        let h = ptr::GuestPtr::<AddrInfo>::new(hints).read();
+        if [h.addrlen, h.canonname, h.addr, h.next].iter().any(|v| *v != 0) {
             return Err(WSANO_RECOVERY);
         }
-        let i32_at = |o: usize| ptr::read_u32(at(o)) as i32;
-        (
-            i32_at(offset_of!(AddrInfo, flags)),
-            i32_at(offset_of!(AddrInfo, family)),
-            i32_at(offset_of!(AddrInfo, socktype)),
-            i32_at(offset_of!(AddrInfo, protocol)),
-        )
+        (h.flags, h.family, h.socktype, h.protocol)
     };
     let h = proto::hints(flags, af, ty, protocol)?;
     if node.is_none() && service.is_none() {
@@ -252,19 +252,19 @@ pub extern "system" fn freeaddrinfo(ai: u64) {
 
 /// `op::NAME_INFO` of `a`: the host and service names.
 fn name_info(a: &Addr, flags: u32) -> R<(Bytes, Bytes)> {
-    let mut input = [0u8; 4 + Addr::SIZE];
-    input[..4].copy_from_slice(&flags.to_le_bytes());
-    input[4..].copy_from_slice(&a.encode());
-    let mut out = [0u8; 8 + 1025 + 32];
+    const LENGTHS: usize = <ns::NameInfoLengths as Plain>::SIZE;
+    let input: [u8; <ns::NameInfoRequest as Plain>::SIZE] = ns::encoded(&ns::NameInfoRequest { flags, addr: *a });
+    // The lengths, then a host name of up to `NI_MAXHOST` and a service.
+    let mut out = [0u8; LENGTHS + 1025 + 32];
     let mut n = 0u32;
     check(gate(0, op::NAME_INFO, &input, ptr::buf_addr_mut(&mut out), out.len() as u32, ptr::addr_of(&mut n)))?;
-    let word = |o: usize| u32::from_le_bytes([out[o], out[o + 1], out[o + 2], out[o + 3]]) as usize;
-    let (h, s) = (word(0), word(4));
+    let l = ns::NameInfoLengths::read_from(&out).ok_or(WSANO_RECOVERY)?;
+    let (h, s) = (l.host as usize, l.service as usize);
     let (mut host, mut serv) = (bytes(), bytes());
     host.try_reserve_exact(h).map_err(|_| WSA_NOT_ENOUGH_MEMORY)?;
     serv.try_reserve_exact(s).map_err(|_| WSA_NOT_ENOUGH_MEMORY)?;
-    host.extend_from_slice(out.get(8..8 + h).ok_or(WSANO_RECOVERY)?);
-    serv.extend_from_slice(out.get(8 + h..8 + h + s).ok_or(WSANO_RECOVERY)?);
+    host.extend_from_slice(out.get(LENGTHS..LENGTHS + h).ok_or(WSANO_RECOVERY)?);
+    serv.extend_from_slice(out.get(LENGTHS + h..LENGTHS + h + s).ok_or(WSANO_RECOVERY)?);
     Ok((host, serv))
 }
 
@@ -297,15 +297,16 @@ fn nameinfo(sa: u64, salen: i32, host: u64, hostlen: u32, serv: u64, servlen: u3
             if units + 1 > len as usize {
                 return Err(WSAEFAULT);
             }
+            let units = ptr::GuestPtr::<u16>::new(at);
             for (j, u) in text.encode_utf16().chain([0]).enumerate() {
-                ptr::write_u16(at + 2 * j as u64, u);
+                units.add(j).write(u);
             }
         } else {
             if text.len() + 1 > len as usize {
                 return Err(WSAEFAULT);
             }
             ptr::write_out(at, text.as_bytes());
-            ptr::write_u8(at + text.len() as u64, 0);
+            ptr::GuestPtr::<u8>::new(at).add(text.len()).write(0);
         }
     }
     Ok(())
@@ -343,7 +344,7 @@ pub extern "system" fn gethostname(name: u64, namelen: i32) -> i32 {
             return Err(WSAEFAULT);
         }
         ptr::write_out(name, HOST_NAME.as_bytes());
-        ptr::write_u8(name + HOST_NAME.len() as u64, 0);
+        ptr::GuestPtr::<u8>::new(name).add(HOST_NAME.len()).write(0);
         Ok(0)
     }))
 }
@@ -354,29 +355,33 @@ const MAX_ADDRS: usize = 35;
 /// Write this thread's `hostent`: `name`, no aliases, `addrs` of `length`
 /// bytes each of type `af`. The name is cut to fit the buffer.
 fn hostent(name: &[u8], af: i32, length: usize, addrs: &[[u8; 16]]) -> R<u64> {
+    // The `hostent`, an empty alias list, the address list and its NULL,
+    // the addresses, then the name.
     let base = thread::buffers().ok_or(WSAENOBUFS)? + thread::HOSTENT;
     let end = base + thread::HOSTENT_SIZE;
-    let aliases = base + core::mem::size_of::<HostEnt>() as u64;
-    let list = aliases + 8;
-    let data = list + 8 * (addrs.len() as u64 + 1);
-    let name_at = data + (length * addrs.len()) as u64;
-    let room = (end - name_at - 1) as usize;
+    let entry = ptr::GuestPtr::<HostEnt>::new(base);
+    let aliases = entry.add(1).cast::<u64>();
+    let list = aliases.add(1);
+    let data = list.add(addrs.len() + 1).cast::<u8>();
+    let name_at = data.add(length * addrs.len());
+    let room = (end - name_at.addr() - 1) as usize;
     let name = &name[..name.len().min(room)];
-    ptr::write_u64(aliases, 0);
+    aliases.write(0);
     for (i, a) in addrs.iter().enumerate() {
-        let at = data + (i * length) as u64;
-        ptr::write_out(at, &a[..length]);
-        ptr::write_u64(list + 8 * i as u64, at);
+        let at = data.add(i * length);
+        ptr::write_bytes(at, &a[..length]);
+        list.add(i).write(at.addr());
     }
-    ptr::write_u64(list + 8 * addrs.len() as u64, 0);
-    ptr::write_out(name_at, name);
-    ptr::write_u8(name_at + name.len() as u64, 0);
-    let field = |o: usize| base + o as u64;
-    ptr::write_u64(field(offset_of!(HostEnt, name)), name_at);
-    ptr::write_u64(field(offset_of!(HostEnt, aliases)), aliases);
-    ptr::write_u16(field(offset_of!(HostEnt, addrtype)), af as u16);
-    ptr::write_u16(field(offset_of!(HostEnt, length)), length as u16);
-    ptr::write_u64(field(offset_of!(HostEnt, addr_list)), list);
+    list.add(addrs.len()).write(0);
+    ptr::write_bytes(name_at, name);
+    name_at.add(name.len()).write(0);
+    entry.write(HostEnt {
+        name: name_at.addr(),
+        aliases: aliases.addr(),
+        addrtype: af as i16,
+        length: length as i16,
+        addr_list: list.addr(),
+    });
     Ok(base)
 }
 
@@ -439,8 +444,9 @@ pub extern "system" fn gethostbyaddr(addr: u64, len: i32, ty: i32) -> u64 {
 /// no NUL comes within `N` bytes.
 fn short_text<const N: usize>(at: u64) -> Option<([u8; N], usize)> {
     let mut b = [0u8; N];
+    let text = ptr::GuestPtr::<u8>::new(at);
     for (i, c) in b.iter_mut().enumerate() {
-        *c = ptr::read_u8(at + i as u64);
+        *c = text.add(i).read();
         if *c == 0 {
             return Some((b, i));
         }
@@ -455,9 +461,10 @@ pub extern "system" fn inet_addr(cp: u64) -> u32 {
     }
     // Text past 256 bytes ends the address anyway.
     let mut b = [0u8; 256];
+    let text = ptr::GuestPtr::<u8>::new(cp);
     let mut n = 0;
     while n < b.len() {
-        b[n] = ptr::read_u8(cp + n as u64);
+        b[n] = text.add(n).read();
         if b[n] == 0 {
             break;
         }

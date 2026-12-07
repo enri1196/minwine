@@ -217,8 +217,9 @@ pub fn pton6(s: &[u8]) -> Option<[u8; 16]> {
                 if *n + 2 > 8 {
                     return None;
                 }
-                out[*n] = u16::from_be_bytes([v4[0], v4[1]]);
-                out[*n + 1] = u16::from_be_bytes([v4[2], v4[3]]);
+                let [a, b, c, d] = v4;
+                out[*n] = u16::from_be_bytes([a, b]);
+                out[*n + 1] = u16::from_be_bytes([c, d]);
                 *n += 2;
                 continue;
             }

@@ -180,17 +180,9 @@ extern "system" fn WSAStartup(requested: u16, data: u64) -> i32 {
     r as i32
 }
 
-/// `WSADATA` (Win64 layout), field by field.
+/// `WSADATA` (Win64 layout), whole.
 fn write_wsa_data(at: u64, d: &nt_types::abi::WsaData) {
-    use core::mem::offset_of;
-    use nt_types::abi::WsaData;
-    ptr::write_u16(at + offset_of!(WsaData, version) as u64, d.version);
-    ptr::write_u16(at + offset_of!(WsaData, high_version) as u64, d.high_version);
-    ptr::write_u16(at + offset_of!(WsaData, max_sockets) as u64, d.max_sockets);
-    ptr::write_u16(at + offset_of!(WsaData, max_udp_dg) as u64, d.max_udp_dg);
-    ptr::write_u64(at + offset_of!(WsaData, vendor_info) as u64, d.vendor_info);
-    ptr::write_out(at + offset_of!(WsaData, description) as u64, &d.description);
-    ptr::write_out(at + offset_of!(WsaData, system_status) as u64, &d.system_status);
+    ptr::GuestPtr::<nt_types::abi::WsaData>::new(at).write(*d);
 }
 
 /// `WSACleanup()`: one `WSAStartup` undone. Open sockets stay open

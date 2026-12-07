@@ -174,8 +174,8 @@ pub use win32::{
     Win32FileAttributeData, Win32FindDataW, Win32FindStreamData,
 };
 pub use winsock::{
-    AddrInfo, FD_ARRAY_OFFSET, FD_SET_SIZE, FD_SETSIZE, HostEnt, InterfaceInfo, SockAddrIn, SockAddrIn6, TimeVal,
-    WSAPROTOCOL_INFOA_SIZE, WSAPROTOCOL_INFOW_SIZE, WsaData, WsaNetworkEvents, WsaPollFd, protocol_info,
+    AddrInfo, FD_SETSIZE, FdSet, HostEnt, InterfaceInfo, IpMreq, Ipv6Mreq, Linger, SockAddrIn, SockAddrIn6, TimeVal,
+    WsaData, WsaNetworkEvents, WsaPollFd, WsaProtocolInfoW,
 };
 pub use x3daudio::{
     X3dAudioCone, X3dAudioDistanceCurve, X3dAudioDistanceCurvePoint, X3dAudioDspSettings, X3dAudioEmitter,

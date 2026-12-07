@@ -266,10 +266,8 @@ pub fn get_option_int(fd: BorrowedFd<'_>, o: u32) -> Res<i32> {
 }
 
 pub fn set_linger(fd: BorrowedFd<'_>, l: Linger) -> Res<()> {
-    let mut b = [0u8; 8];
-    b[..4].copy_from_slice(&i32::from(l.on).to_ne_bytes());
-    b[4..].copy_from_slice(&i32::from(l.seconds).to_ne_bytes());
-    set_raw(fd, libc::SOL_SOCKET, libc::SO_LINGER, &b)
+    let linger = l.on.then(|| std::time::Duration::from_secs(u64::from(l.seconds)));
+    rustix::net::sockopt::set_socket_linger(fd, linger).map_err(e)
 }
 
 /// A multicast membership or interface option with its record bytes:

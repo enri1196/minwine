@@ -2,7 +2,8 @@
 //! [`nt_types::socket`]'s neutral records by explicit table (D738 item 8).
 
 use crate::error::*;
-use nt_types::socket::{Addr, family, kind, msg, opt, proto};
+use nt_types::abi::{IpMreq, Ipv6Mreq, Linger, Plain, SockAddrIn, SockAddrIn6};
+use nt_types::socket::{Addr, LingerValue, MembershipV4, MembershipV6, family, kind, msg, opt, proto};
 
 /// `AF_*` (`ws2def.h`).
 pub const AF_UNSPEC: i32 = 0;
@@ -141,29 +142,15 @@ pub fn protocol_to(p: u32) -> i32 {
 /// length below the family's structure is `WSAEFAULT`, another family
 /// `WSAEAFNOSUPPORT`.
 pub fn sockaddr_from(bytes: &[u8]) -> Result<Addr, u32> {
-    if bytes.len() < 2 {
-        return Err(WSAEFAULT);
-    }
-    let af = i32::from(u16::from_le_bytes([bytes[0], bytes[1]]));
+    let af = i32::from(u16::read_from(bytes).ok_or(WSAEFAULT)?);
     match af {
         AF_INET => {
-            if bytes.len() < SOCKADDR_IN_SIZE {
-                return Err(WSAEFAULT);
-            }
-            Ok(Addr::v4([bytes[4], bytes[5], bytes[6], bytes[7]], u16::from_be_bytes([bytes[2], bytes[3]])))
+            let s = SockAddrIn::read_from(bytes).ok_or(WSAEFAULT)?;
+            Ok(Addr::v4(s.addr, u16::from_be_bytes(s.port)))
         }
         AF_INET6 => {
-            if bytes.len() < SOCKADDR_IN6_SIZE {
-                return Err(WSAEFAULT);
-            }
-            let mut ip = [0u8; 16];
-            ip.copy_from_slice(&bytes[8..24]);
-            Ok(Addr::v6(
-                ip,
-                u16::from_be_bytes([bytes[2], bytes[3]]),
-                u32::from_be_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]),
-                u32::from_le_bytes([bytes[24], bytes[25], bytes[26], bytes[27]]),
-            ))
+            let s = SockAddrIn6::read_from(bytes).ok_or(WSAEFAULT)?;
+            Ok(Addr::v6(s.addr, u16::from_be_bytes(s.port), u32::from_be_bytes(s.flowinfo), s.scope_id))
         }
         _ => Err(WSAEAFNOSUPPORT),
     }
@@ -173,23 +160,20 @@ pub fn sockaddr_from(bytes: &[u8]) -> Result<Addr, u32> {
 /// first `len` count) and `len`, 16 or 28; 0 for none.
 pub fn sockaddr_to(a: &Addr) -> ([u8; SOCKADDR_IN6_SIZE], usize) {
     let mut b = [0u8; SOCKADDR_IN6_SIZE];
-    match a.family {
+    let port = a.port.to_be_bytes();
+    let len = match a.family {
         family::V4 => {
-            b[0..2].copy_from_slice(&(AF_INET as u16).to_le_bytes());
-            b[2..4].copy_from_slice(&a.port.to_be_bytes());
-            b[4..8].copy_from_slice(&a.v4_ip());
-            (b, SOCKADDR_IN_SIZE)
+            SockAddrIn { family: AF_INET as u16, port, addr: a.v4_ip(), zero: [0; 8] }.write_to(&mut b);
+            SOCKADDR_IN_SIZE
         }
         family::V6 => {
-            b[0..2].copy_from_slice(&(AF_INET6 as u16).to_le_bytes());
-            b[2..4].copy_from_slice(&a.port.to_be_bytes());
-            b[4..8].copy_from_slice(&a.flowinfo.to_be_bytes());
-            b[8..24].copy_from_slice(&a.ip);
-            b[24..28].copy_from_slice(&a.scope_id.to_le_bytes());
-            (b, SOCKADDR_IN6_SIZE)
+            let flowinfo = a.flowinfo.to_be_bytes();
+            SockAddrIn6 { family: AF_INET6 as u16, port, flowinfo, addr: a.ip, scope_id: a.scope_id }.write_to(&mut b);
+            SOCKADDR_IN6_SIZE
         }
-        _ => (b, 0),
-    }
+        _ => 0,
+    };
+    (b, len)
 }
 
 /// How an option's value is read and written.
@@ -285,67 +269,39 @@ pub fn option_fits(o: &Opt, fam: u32, k: u32) -> Result<(), u32> {
     if ok { Ok(()) } else { Err(WSAEINVAL) }
 }
 
+/// `v`'s bytes at the start of `b`, and their count.
+fn put<T: Plain>(b: &mut [u8; 20], v: T) -> usize {
+    v.write_to(b);
+    T::SIZE
+}
+
 /// The bytes [`nt_types::socket::op::SET_OPTION`] takes after the option
 /// id, for `value` (the caller's `optlen` bytes); too short is
 /// `WSAEFAULT`. Returned as a fixed buffer and its length.
 pub fn option_value_in(o: &Opt, value: &[u8]) -> Result<([u8; 20], usize), u32> {
     let mut b = [0u8; 20];
+    // An `int` or a `BOOL`; a shorter value is its first byte (inferred).
     let int = |v: &[u8]| -> Result<i32, u32> {
-        match v.len() {
-            0 => Err(WSAEFAULT),
-            1..=3 => Ok(i32::from(v[0])),
-            _ => Ok(i32::from_le_bytes([v[0], v[1], v[2], v[3]])),
-        }
+        i32::read_from(v).or_else(|| v.first().map(|&c| i32::from(c))).ok_or(WSAEFAULT)
     };
     let n = match o.value {
-        Value::Bool => {
-            b[..4].copy_from_slice(&i32::from(int(value)? != 0).to_le_bytes());
-            4
-        }
-        Value::DontLinger => {
-            // `l_onoff` is the inverse; `l_linger` is kept by the NT layer.
-            b[..4].copy_from_slice(&u32::from(int(value)? == 0).to_le_bytes());
-            b[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
-            8
-        }
-        Value::Int => {
-            if value.len() < 4 {
-                return Err(WSAEFAULT);
-            }
-            b[..4].copy_from_slice(&value[..4]);
-            4
-        }
+        Value::Bool => put(&mut b, i32::from(int(value)? != 0)),
+        // `l_onoff` is the inverse; `l_linger` is kept by the NT layer.
+        Value::DontLinger => put(&mut b, LingerValue { on: u32::from(int(value)? == 0), seconds: u32::MAX }),
+        Value::Int => put(&mut b, i32::read_from(value).ok_or(WSAEFAULT)?),
         Value::Linger => {
-            if value.len() < 4 {
-                return Err(WSAEFAULT);
-            }
-            let on = u16::from_le_bytes([value[0], value[1]]);
-            let secs = u16::from_le_bytes([value[2], value[3]]);
-            b[..4].copy_from_slice(&u32::from(on != 0).to_le_bytes());
-            b[4..8].copy_from_slice(&u32::from(secs).to_le_bytes());
-            8
+            let l = Linger::read_from(value).ok_or(WSAEFAULT)?;
+            put(&mut b, LingerValue { on: u32::from(l.onoff != 0), seconds: u32::from(l.linger) })
         }
         Value::MreqV4 => {
-            if value.len() < 8 {
-                return Err(WSAEFAULT);
-            }
-            b[..8].copy_from_slice(&value[..8]);
-            8
+            let m = IpMreq::read_from(value).ok_or(WSAEFAULT)?;
+            put(&mut b, MembershipV4 { group: m.multiaddr, interface: m.interface })
         }
         Value::MreqV6 => {
-            if value.len() < 20 {
-                return Err(WSAEFAULT);
-            }
-            b[..20].copy_from_slice(&value[..20]);
-            20
+            let m = Ipv6Mreq::read_from(value).ok_or(WSAEFAULT)?;
+            put(&mut b, MembershipV6 { group: m.multiaddr, interface: m.interface })
         }
-        Value::InAddr => {
-            if value.len() < 4 {
-                return Err(WSAEFAULT);
-            }
-            b[..4].copy_from_slice(&value[..4]);
-            4
-        }
+        Value::InAddr => put(&mut b, <[u8; 4]>::read_from(value).ok_or(WSAEFAULT)?),
     };
     Ok((b, n))
 }
@@ -354,15 +310,16 @@ pub fn option_value_in(o: &Opt, value: &[u8]) -> Result<([u8; 20], usize), u32> 
 /// bytes: the Windows value and its length (4, or 4 for a `LINGER`).
 /// `optlen` below that is `WSAEFAULT`.
 pub fn option_value_out(o: &Opt, got: &[u8], optlen: usize) -> Result<([u8; 4], usize), u32> {
-    let word = |at: usize| got.get(at..at + 4).map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]])).ok_or(WSAEINVAL);
+    let word = || u32::read_from(got).ok_or(WSAEINVAL);
     let out = match o.value {
-        Value::Bool => u32::from(word(0)? != 0).to_le_bytes(),
-        Value::Int | Value::InAddr => word(0)?.to_le_bytes(),
-        Value::DontLinger => u32::from(word(0)? == 0).to_le_bytes(),
+        Value::Bool => u32::from(word()? != 0).to_le_bytes(),
+        Value::Int | Value::InAddr => word()?.to_le_bytes(),
+        Value::DontLinger => u32::from(word()? == 0).to_le_bytes(),
         Value::Linger => {
+            let l = LingerValue::read_from(got).ok_or(WSAEINVAL)?;
             let mut b = [0u8; 4];
-            b[..2].copy_from_slice(&(u16::from(word(0)? != 0)).to_le_bytes());
-            b[2..].copy_from_slice(&(word(4)?.min(u32::from(u16::MAX)) as u16).to_le_bytes());
+            Linger { onoff: u16::from(l.on != 0), linger: u16::try_from(l.seconds).unwrap_or(u16::MAX) }
+                .write_to(&mut b);
             b
         }
         Value::MreqV4 | Value::MreqV6 => return Err(WSAENOPROTOOPT),

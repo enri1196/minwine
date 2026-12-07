@@ -4,9 +4,12 @@
 //! `MinwineSocket` request (a few make two: an option checks the socket's
 //! family first), and translates the answer back.
 
+use core::mem::size_of;
+
 use alloc::vec::Vec;
 
-use nt_types::abi::{WSAPROTOCOL_INFOW_SIZE, protocol_info as pi};
+use guest_common::field;
+use nt_types::abi::{Guid, InterfaceInfo, Plain, WsaProtocolInfoW};
 use nt_types::socket::{self as ns, Addr, MAX_TRANSFER, family, kind, op};
 use winsock::error::*;
 use winsock::proto::{self, *};
@@ -23,11 +26,11 @@ fn socket_result(r: R<u64>) -> u64 {
 }
 
 fn read_i32(at: u64) -> i32 {
-    ptr::read_u32(at) as i32
+    ptr::GuestPtr::<i32>::new(at).read()
 }
 
 fn write_i32(at: u64, v: i32) {
-    ptr::write_u32(at, v as u32)
+    ptr::GuestPtr::<i32>::new(at).write(v)
 }
 
 /// The socket's family, type, protocol and flags (`op::INFO`):
@@ -67,25 +70,26 @@ fn wsa_socket(af: i32, ty: i32, protocol: i32, info_at: u64, group: u32, flags: 
     let (mut af, mut ty, mut protocol) = (af, ty, protocol);
     if info_at != 0 {
         // The fields up to the protocol name are the same in the A and W
-        // forms.
-        if ptr::read_u32(info_at + pi::CATALOG_ENTRY_ID as u64) == DUPLICATE_MARK {
-            let at = info_at + pi::PROVIDER_RESERVED as u64;
-            let h = u64::from(ptr::read_u32(at));
+        // forms, and only they are read.
+        let pi = ptr::GuestPtr::<WsaProtocolInfoW>::new(info_at);
+        if field!(pi, WsaProtocolInfoW.catalog_entry_id).read() == DUPLICATE_MARK {
+            let reserved = field!(pi, WsaProtocolInfoW.provider_reserved);
+            let h = u64::from(reserved.read());
             if h == 0 {
                 return Err(WSAEINVAL);
             }
             info(h)?;
-            ptr::write_u32(at, 0);
+            reserved.write(0);
             return Ok(h);
         }
         if af == FROM_PROTOCOL_INFO {
-            af = read_i32(info_at + pi::ADDRESS_FAMILY as u64);
+            af = field!(pi, WsaProtocolInfoW.address_family).read();
         }
         if ty == FROM_PROTOCOL_INFO {
-            ty = read_i32(info_at + pi::SOCKET_TYPE as u64);
+            ty = field!(pi, WsaProtocolInfoW.socket_type).read();
         }
         if protocol == FROM_PROTOCOL_INFO {
-            protocol = read_i32(info_at + pi::PROTOCOL as u64);
+            protocol = field!(pi, WsaProtocolInfoW.protocol).read();
         }
     }
     let (f, k, p) = proto::socket_triple(af, ty, protocol)?;
@@ -320,10 +324,12 @@ pub extern "system" fn setsockopt(s: u64, level: i32, name: i32, val: u64, len: 
         let n = (len as usize).min(raw.len());
         ptr::read_in(val, &mut raw[..n]);
         let (v, m) = proto::option_value_in(&o, &raw[..n])?;
-        let mut input = [0u8; 24];
-        input[..4].copy_from_slice(&o.id.to_le_bytes());
-        input[4..4 + m].copy_from_slice(&v[..m]);
-        check(gate(s, op::SET_OPTION, &input[..4 + m], 0, 0, 0)).map(|()| 0)
+        // The option's header, then its value.
+        const AT: usize = <ns::OptionHeader as Plain>::SIZE;
+        let mut input = [0u8; AT + 20];
+        ns::OptionHeader { option: o.id }.write_to(&mut input);
+        input[AT..AT + m].copy_from_slice(&v[..m]);
+        check(gate(s, op::SET_OPTION, &input[..AT + m], 0, 0, 0)).map(|()| 0)
     }))
 }
 
@@ -336,8 +342,9 @@ pub extern "system" fn getsockopt(s: u64, level: i32, name: i32, val: u64, lenp:
         if !o.get {
             return Err(WSAENOPROTOOPT);
         }
+        let input: [u8; <ns::OptionHeader as Plain>::SIZE] = ns::encoded(&ns::OptionHeader { option: o.id });
         let mut got = [0u8; 16];
-        check(gate(s, op::GET_OPTION, &o.id.to_le_bytes(), ptr::buf_addr_mut(&mut got), got.len() as u32, 0))?;
+        check(gate(s, op::GET_OPTION, &input, ptr::buf_addr_mut(&mut got), got.len() as u32, 0))?;
         let (v, n) = proto::option_value_out(&o, &got, read_i32(lenp).max(0) as usize)?;
         ptr::write_out(val, &v[..n]);
         write_i32(lenp, n as i32);
@@ -347,9 +354,7 @@ pub extern "system" fn getsockopt(s: u64, level: i32, name: i32, val: u64, lenp:
 
 /// One of `op::IOCTL`'s commands: its `u32` answer.
 fn ioctl(s: u64, cmd: u32, arg: u32) -> R<u32> {
-    let mut input = [0u8; 8];
-    input[..4].copy_from_slice(&cmd.to_le_bytes());
-    input[4..].copy_from_slice(&arg.to_le_bytes());
+    let input: [u8; <ns::IoctlRequest as Plain>::SIZE] = ns::encoded(&ns::IoctlRequest { command: cmd, argument: arg });
     let mut out = [0u8; 4];
     check(gate(s, op::IOCTL, &input, ptr::buf_addr_mut(&mut out), 4, 0))?;
     Ok(u32::from_le_bytes(out))
@@ -374,11 +379,6 @@ pub extern "system" fn ioctlsocket(s: u64, cmd: i32, argp: u64) -> i32 {
     }))
 }
 
-/// `INTERFACE_INFO`'s size and its three `sockaddr_gen`s' offsets.
-const INTERFACE_INFO_SIZE: usize = 76;
-const II_ADDRESS: usize = 4;
-const II_BROADCAST: usize = 28;
-const II_NETMASK: usize = 52;
 /// The most host interfaces one `SIO_GET_INTERFACE_LIST` reads.
 const MAX_INTERFACES: usize = 256;
 
@@ -386,24 +386,32 @@ const MAX_INTERFACES: usize = 256;
 /// IPv4 interface address; a buffer too small for all is `WSAEFAULT`.
 fn interface_list(s: u64, out: u64, outlen: u32, returned: u64) -> R<()> {
     info(s)?;
-    let mut list = [0u8; 4 + MAX_INTERFACES * ns::INTERFACE_SIZE];
+    // A `u32` count, then the records.
+    const RECORDS: usize = <u32 as Plain>::SIZE;
+    let mut list = [0u8; RECORDS + MAX_INTERFACES * ns::INTERFACE_SIZE];
     let mut n = 0u32;
     check(gate(0, op::INTERFACES, &[], ptr::buf_addr_mut(&mut list), list.len() as u32, ptr::addr_of(&mut n)))?;
-    let count = (u32::from_le_bytes([list[0], list[1], list[2], list[3]]) as usize).min(MAX_INTERFACES);
-    let need = count * INTERFACE_INFO_SIZE;
+    let count = (u32::read_from(&list).unwrap_or(0) as usize).min(MAX_INTERFACES);
+    let need = count * size_of::<InterfaceInfo>();
     if out == 0 || (outlen as usize) < need {
         return Err(WSAEFAULT);
     }
+    // A `sockaddr_gen` holding a `sockaddr_in`.
+    let sockaddr_gen = |ip: [u8; 4]| {
+        let mut g = [0u8; 24];
+        let (b, len) = proto::sockaddr_to(&Addr::v4(ip, 0));
+        g[..len].copy_from_slice(&b[..len]);
+        g
+    };
+    let entries = ptr::GuestPtr::<InterfaceInfo>::new(out);
     for i in 0..count {
-        let r = &list[4 + i * ns::INTERFACE_SIZE..4 + (i + 1) * ns::INTERFACE_SIZE];
-        let mut e = [0u8; INTERFACE_INFO_SIZE];
-        let flags = proto::interface_flags(u32::from_le_bytes([r[0], r[1], r[2], r[3]]));
-        e[..4].copy_from_slice(&flags.to_le_bytes());
-        for (at, ip) in [(II_ADDRESS, &r[4..8]), (II_BROADCAST, &r[8..12]), (II_NETMASK, &r[12..16])] {
-            let (b, len) = proto::sockaddr_to(&Addr::v4([ip[0], ip[1], ip[2], ip[3]], 0));
-            e[at..at + len].copy_from_slice(&b[..len]);
-        }
-        ptr::write_out(out + (i * INTERFACE_INFO_SIZE) as u64, &e);
+        let r = ns::Interface::read_from(&list[RECORDS + i * ns::INTERFACE_SIZE..]).ok_or(WSANO_RECOVERY)?;
+        entries.add(i).write(InterfaceInfo {
+            flags: proto::interface_flags(r.flags),
+            address: sockaddr_gen(r.address),
+            broadcast: sockaddr_gen(r.broadcast),
+            netmask: sockaddr_gen(r.netmask),
+        });
     }
     ptr::write_u32(returned, need as u32);
     Ok(())
@@ -488,30 +496,40 @@ pub extern "system" fn WSADuplicateSocketW(s: u64, pid: u32, out: u64) -> i32 {
         ))?;
         let v6 = i.family == family::V6;
         let tcp = i.kind == kind::STREAM;
-        let at = |o: usize| out + o as u64;
-        ptr::fill(out, WSAPROTOCOL_INFOW_SIZE as u64, 0);
-        ptr::write_u32(at(pi::SERVICE_FLAGS1), if tcp { XP1_TCP } else { XP1_UDP });
-        ptr::write_u32(at(pi::PROVIDER_FLAGS), PFL_MATCHES_PROTOCOL_ZERO);
-        ptr::write_u32(at(pi::CATALOG_ENTRY_ID), DUPLICATE_MARK);
-        ptr::write_u32(at(pi::CHAIN_LEN), 1);
-        ptr::write_u32(at(pi::VERSION), 2);
-        write_i32(at(pi::ADDRESS_FAMILY), proto::family_to(i.family));
         let size = if v6 { SOCKADDR_IN6_SIZE } else { SOCKADDR_IN_SIZE } as i32;
-        write_i32(at(pi::MAX_SOCKADDR), size);
-        write_i32(at(pi::MIN_SOCKADDR), size);
-        write_i32(at(pi::SOCKET_TYPE), proto::kind_to(i.kind));
-        write_i32(at(pi::PROTOCOL), proto::protocol_to(i.protocol));
-        ptr::write_u32(at(pi::MESSAGE_SIZE), if tcp { 0 } else { 0xFFF7 });
-        ptr::write_u32(at(pi::PROVIDER_RESERVED), dup as u32);
         let name = match (tcp, v6) {
             (true, false) => "MSAFD Tcpip [TCP/IP]",
             (false, false) => "MSAFD Tcpip [UDP/IP]",
             (true, true) => "MSAFD Tcpip [TCP/IPv6]",
             (false, true) => "MSAFD Tcpip [UDP/IPv6]",
         };
-        for (n, u) in name.encode_utf16().enumerate() {
-            ptr::write_u16(at(pi::PROTOCOL_NAME + 2 * n), u);
+        let mut protocol_name = [0u16; 256];
+        for (d, u) in protocol_name.iter_mut().zip(name.encode_utf16()) {
+            *d = u;
         }
+        ptr::GuestPtr::<WsaProtocolInfoW>::new(out).write(WsaProtocolInfoW {
+            service_flags1: if tcp { XP1_TCP } else { XP1_UDP },
+            service_flags2: 0,
+            service_flags3: 0,
+            service_flags4: 0,
+            provider_flags: PFL_MATCHES_PROTOCOL_ZERO,
+            provider_id: Guid::default(),
+            catalog_entry_id: DUPLICATE_MARK,
+            chain_len: 1,
+            chain_entries: [0; 7],
+            version: 2,
+            address_family: proto::family_to(i.family),
+            max_sockaddr: size,
+            min_sockaddr: size,
+            socket_type: proto::kind_to(i.kind),
+            protocol: proto::protocol_to(i.protocol),
+            protocol_max_offset: 0,
+            network_byte_order: 0,
+            security_scheme: 0,
+            message_size: if tcp { 0 } else { 0xFFF7 },
+            provider_reserved: dup as u32,
+            protocol_name,
+        });
         Ok(0)
     }))
 }

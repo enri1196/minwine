@@ -8,6 +8,7 @@ use std::io::{Read, Write};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use nt_types::abi::Plain;
 use nt_types::socket::{self as ns, Addr, family, kind, op, opt, proto, ready};
 use nt_types::sync::event;
 
@@ -19,6 +20,13 @@ const RET: u64 = OUT + 8;
 
 fn wsa(e: u32) -> NtStatus {
     ns::wsa_status(e)
+}
+
+/// `v`'s record bytes.
+fn bytes<T: Plain>(v: T) -> Vec<u8> {
+    let mut b = vec![0; T::SIZE];
+    v.write_to(&mut b);
+    b
 }
 
 /// One `MinwineSocket` call: the status, the output bytes up to the return
@@ -70,8 +78,7 @@ fn recv(t: &mut T, h: Handle, len: u32) -> (NtStatus, Vec<u8>) {
 }
 
 fn ioctl(t: &mut T, h: Handle, cmd: u32, arg: u32) -> (NtStatus, u32) {
-    let mut input = cmd.to_le_bytes().to_vec();
-    input.extend_from_slice(&arg.to_le_bytes());
+    let input = bytes(ns::IoctlRequest { command: cmd, argument: arg });
     let (s, out) = call(t, h, op::IOCTL, &input, 4);
     (s, u32::from_le_bytes(out[..4].try_into().unwrap()))
 }
@@ -204,19 +211,16 @@ fn event_select_forces_nonblocking_and_enum_clears() {
         t.call(RawCall::new(Sysno::NtCreateEvent, &[OUT, event::ALL_ACCESS as u64, 0, event::NOTIFICATION as u64, 0]));
     assert_eq!(s, NtStatus::SUCCESS);
     let ev = t.m.read_u64(OUT).unwrap();
-    let mut input = ev.to_le_bytes().to_vec();
-    input.extend_from_slice(&(ns::fd::READ | ns::fd::WRITE).to_le_bytes());
+    let input = bytes(ns::EventSelect { event: ev, mask: ns::fd::READ | ns::fd::WRITE });
     assert_eq!(call(&mut t, a, op::EVENT_SELECT, &input, 0).0, NtStatus::SUCCESS);
     assert_eq!(ioctl(&mut t, a, ns::ioctl::NONBLOCK, 0).0, wsa(10022), "FIONBIO 0 while selected");
     let (s, out) = call(&mut t, a, op::ENUM_EVENTS, &ev.to_le_bytes(), ns::NETWORK_EVENTS_SIZE as u32);
     assert_eq!((s, out.len()), (NtStatus::SUCCESS, 44));
     // A non-event handle is WSAEINVAL.
-    let mut bad = a.0.to_le_bytes().to_vec();
-    bad.extend_from_slice(&ns::fd::READ.to_le_bytes());
+    let bad = bytes(ns::EventSelect { event: a.0, mask: ns::fd::READ });
     assert_eq!(call(&mut t, a, op::EVENT_SELECT, &bad, 0).0, wsa(10022));
     // Cancelling leaves the socket non-blocking, and FIONBIO works again.
-    let mut cancel = 0u64.to_le_bytes().to_vec();
-    cancel.extend_from_slice(&0u32.to_le_bytes());
+    let cancel = bytes(ns::EventSelect { event: 0, mask: 0 });
     assert_eq!(call(&mut t, a, op::EVENT_SELECT, &cancel, 0).0, NtStatus::SUCCESS);
     assert_eq!(recv(&mut t, a, 4).0, wsa(10035));
     assert_eq!(ioctl(&mut t, a, ns::ioctl::NONBLOCK, 0).0, NtStatus::SUCCESS);

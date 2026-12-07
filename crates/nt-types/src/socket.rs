@@ -21,8 +21,11 @@
 //! - A Winsock error `e` comes back as the status [`wsa_status`]`(e)`; a
 //!   handle that is not a socket is `STATUS_OBJECT_TYPE_MISMATCH`.
 //!
-//! All integers are little-endian. The records below are encoded and
-//! decoded by hand, field by field, so both sides read the same bytes.
+//! All integers are little-endian. The records below are `abi_struct!`s
+//! read and written with [`Plain`], one definition for both sides (D688
+//! rules 5 and 8).
+
+use crate::abi::Plain;
 
 /// The most bytes an operation's input or output carries.
 pub const MAX_TRANSFER: u32 = 1 << 20;
@@ -75,36 +78,34 @@ pub mod op {
     /// Input `u32`: 0 for the local name, 1 for the peer's. Output
     /// [`super::Addr`].
     pub const NAME: u32 = 10;
-    /// Input `u32` option ([`super::opt`]) then its value: an `i32`, a
-    /// [`super::Linger`] or a membership record ([`super::opt`]).
+    /// Input [`super::OptionHeader`] then the value: an `i32`, a
+    /// [`super::LingerValue`], a [`super::MembershipV4`] or a
+    /// [`super::MembershipV6`].
     pub const SET_OPTION: u32 = 11;
-    /// Input `u32` option. Output its value as [`SET_OPTION`] takes it.
+    /// Input [`super::OptionHeader`]. Output the value as [`SET_OPTION`]
+    /// takes it.
     pub const GET_OPTION: u32 = 12;
-    /// Input `u32` command ([`super::ioctl`]) and `u32` argument. Output
-    /// `u32`.
+    /// Input [`super::IoctlRequest`]. Output `u32`.
     pub const IOCTL: u32 = 13;
     /// Handle NULL. Input [`super::PollHeader`] then that many
     /// [`super::PollEntry`]. Output one `u32` of [`super::ready`] bits per
     /// entry. Waits until one is ready or the timeout.
     pub const POLL: u32 = 14;
-    /// Input `u64` event handle (0 with mask 0 to cancel) and `u32` mask
-    /// of [`super::fd`] bits.
+    /// Input [`super::EventSelect`].
     pub const EVENT_SELECT: u32 = 15;
     /// Input `u64` event handle to reset, or 0. Output
-    /// [`super::NETWORK_EVENTS_SIZE`] bytes: `u32` events then ten `i32`
-    /// Winsock errors.
+    /// [`super::NetworkEvents`].
     pub const ENUM_EVENTS: u32 = 16;
     /// Handle NULL. Input [`super::ResolveHeader`] then the node and
     /// service bytes. Output the answer list ([`super::ResolveHeader`]'s
     /// docs). Runs off the NT-layer lock.
     pub const RESOLVE: u32 = 17;
-    /// Handle NULL. Input `u32` [`super::ni`] flags then [`super::Addr`].
-    /// Output `u32` host length, `u32` service length, then the two
-    /// strings without NULs. Runs off the NT-layer lock.
+    /// Handle NULL. Input [`super::NameInfoRequest`]. Output
+    /// [`super::NameInfoLengths`], then the two strings without NULs. Runs
+    /// off the NT-layer lock.
     pub const NAME_INFO: u32 = 18;
     /// Handle NULL. Output `u32` count then that many
-    /// [`super::INTERFACE_SIZE`]-byte records: `u32` [`super::iff`] flags,
-    /// then the IPv4 address, broadcast address and netmask, 4 bytes each.
+    /// [`super::Interface`] records.
     pub const INTERFACES: u32 = 19;
     /// Output [`super::Info`].
     pub const INFO: u32 = 20;
@@ -134,24 +135,37 @@ pub mod proto {
     pub const UDP: u32 = 17;
 }
 
-/// A socket address: an IPv4 or IPv6 address and port, or none.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Addr {
-    /// [`family::V4`], [`family::V6`] or [`family::UNSPEC`] (none).
-    pub family: u32,
-    /// Host order.
-    pub port: u16,
-    /// IPv6 only.
-    pub flowinfo: u32,
-    /// IPv6 only.
-    pub scope_id: u32,
-    /// IPv4 uses the first 4 bytes.
-    pub ip: [u8; 16],
+crate::abi_struct! {
+    #[layout(size = 32, plain)]
+    /// A socket address: an IPv4 or IPv6 address and port, or none. Two
+    /// bytes of padding follow `port`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Addr {
+        /// [`family::V4`], [`family::V6`] or [`family::UNSPEC`] (none).
+        pub family: u32 = 0,
+        /// Host order.
+        pub port: u16 = 4,
+        /// IPv6 only.
+        pub flowinfo: u32 = 8,
+        /// IPv6 only.
+        pub scope_id: u32 = 12,
+        /// IPv4 uses the first 4 bytes.
+        pub ip: [u8; 16] = 16,
+    }
+}
+
+/// [`Plain::write_to`] into a new array: a record's bytes (`N` is the
+/// record's `SIZE`, or more for zeros after it).
+pub fn encoded<T: Plain, const N: usize>(v: &T) -> [u8; N] {
+    let mut b = [0u8; N];
+    v.write_to(&mut b);
+    b
 }
 
 impl Addr {
     /// Its encoded size.
-    pub const SIZE: usize = 32;
+    pub const SIZE: usize = <Self as Plain>::SIZE;
 
     pub const fn v4(ip: [u8; 4], port: u16) -> Addr {
         Addr {
@@ -171,61 +185,28 @@ impl Addr {
         [self.ip[0], self.ip[1], self.ip[2], self.ip[3]]
     }
 
-    /// `u32` family, `u16` port, `u16` 0, `u32` flowinfo, `u32` scope,
-    /// 16 address bytes.
     pub fn encode(&self) -> [u8; Self::SIZE] {
-        let mut b = [0u8; Self::SIZE];
-        b[0..4].copy_from_slice(&self.family.to_le_bytes());
-        b[4..6].copy_from_slice(&self.port.to_le_bytes());
-        b[8..12].copy_from_slice(&self.flowinfo.to_le_bytes());
-        b[12..16].copy_from_slice(&self.scope_id.to_le_bytes());
-        b[16..32].copy_from_slice(&self.ip);
-        b
+        encoded(self)
     }
 
+    /// The address in `b`; `None` if `b` is short or the family unknown.
     pub fn decode(b: &[u8]) -> Option<Addr> {
-        if b.len() < Self::SIZE {
-            return None;
-        }
-        let family = u32_at(b, 0)?;
-        if ![family::UNSPEC, family::V4, family::V6].contains(&family) {
-            return None;
-        }
-        let mut ip = [0u8; 16];
-        ip.copy_from_slice(&b[16..32]);
-        Some(Addr {
-            family,
-            port: u16::from_le_bytes([b[4], b[5]]),
-            flowinfo: u32_at(b, 8)?,
-            scope_id: u32_at(b, 12)?,
-            ip,
-        })
+        Self::read_from(b).filter(|a| [family::UNSPEC, family::V4, family::V6].contains(&a.family))
     }
 }
 
-/// The little-endian `u32` at `at`.
-pub fn u32_at(b: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?))
-}
-
-/// The little-endian `u64` at `at`.
-pub fn u64_at(b: &[u8], at: usize) -> Option<u64> {
-    Some(u64::from_le_bytes(b.get(at..at + 8)?.try_into().ok()?))
-}
-
-/// The little-endian `i64` at `at`.
-pub fn i64_at(b: &[u8], at: usize) -> Option<i64> {
-    Some(i64::from_le_bytes(b.get(at..at + 8)?.try_into().ok()?))
-}
-
-/// [`op::CREATE`]'s input: [`family`], [`kind`], [`proto`] (never 0: the
-/// guest picks the type's default), and [`create_flags`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Create {
-    pub family: u32,
-    pub kind: u32,
-    pub protocol: u32,
-    pub flags: u32,
+crate::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// [`op::CREATE`]'s input: [`family`], [`kind`], [`proto`] (never 0:
+    /// the guest picks the type's default), and [`create_flags`].
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Create {
+        pub family: u32 = 0,
+        pub kind: u32 = 4,
+        pub protocol: u32 = 8,
+        pub flags: u32 = 12,
+    }
 }
 
 /// [`Create::flags`].
@@ -236,18 +217,14 @@ pub mod create_flags {
 }
 
 impl Create {
-    pub const SIZE: usize = 16;
+    pub const SIZE: usize = <Self as Plain>::SIZE;
 
     pub fn encode(&self) -> [u8; Self::SIZE] {
-        let mut b = [0u8; Self::SIZE];
-        for (i, v) in [self.family, self.kind, self.protocol, self.flags].iter().enumerate() {
-            b[i * 4..i * 4 + 4].copy_from_slice(&v.to_le_bytes());
-        }
-        b
+        encoded(self)
     }
 
     pub fn decode(b: &[u8]) -> Option<Create> {
-        Some(Create { family: u32_at(b, 0)?, kind: u32_at(b, 4)?, protocol: u32_at(b, 8)?, flags: u32_at(b, 12)? })
+        Self::read_from(b)
     }
 }
 
@@ -267,51 +244,59 @@ pub struct SendHeader {
     pub to: Option<Addr>,
 }
 
+crate::abi_struct! {
+    #[layout(size = 40, no_padding, plain)]
+    /// [`SendHeader`] as it crosses: `has_to` is 0 or 1.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    struct SendRecord {
+        flags: u32 = 0,
+        has_to: u32 = 4,
+        to: Addr = 8,
+    }
+}
+
 impl SendHeader {
-    pub const SIZE: usize = 8 + Addr::SIZE;
+    pub const SIZE: usize = <SendRecord as Plain>::SIZE;
 
     pub fn encode(&self) -> [u8; Self::SIZE] {
-        let mut b = [0u8; Self::SIZE];
-        b[0..4].copy_from_slice(&self.flags.to_le_bytes());
-        if let Some(a) = self.to {
-            b[4..8].copy_from_slice(&1u32.to_le_bytes());
-            b[8..].copy_from_slice(&a.encode());
-        }
-        b
+        let r = SendRecord { flags: self.flags, has_to: u32::from(self.to.is_some()), to: self.to.unwrap_or_default() };
+        encoded(&r)
     }
 
     pub fn decode(b: &[u8]) -> Option<SendHeader> {
-        let to = match u32_at(b, 4)? {
+        let r = SendRecord::read_from(b)?;
+        let to = match r.has_to {
             0 => None,
-            1 => Some(Addr::decode(b.get(8..)?)?),
+            1 => Some(Addr::decode(&r.to.encode())?),
             _ => return None,
         };
-        Some(SendHeader { flags: u32_at(b, 0)?, to })
+        Some(SendHeader { flags: r.flags, to })
     }
 }
 
-/// [`op::RECV`]'s header: [`msg`] flags, the most bytes to take, and a
-/// guest address for the sender's [`Addr`] (0 for none).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RecvHeader {
-    pub flags: u32,
-    pub len: u32,
-    pub addr_out: u64,
+crate::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// [`op::RECV`]'s header: [`msg`] flags, the most bytes to take, and a
+    /// guest address for the sender's [`Addr`] (0 for none).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct RecvHeader {
+        pub flags: u32 = 0,
+        pub len: u32 = 4,
+        pub addr_out: u64 = 8,
+    }
 }
 
 impl RecvHeader {
-    pub const SIZE: usize = 16;
+    pub const SIZE: usize = <Self as Plain>::SIZE;
 
     pub fn encode(&self) -> [u8; Self::SIZE] {
-        let mut b = [0u8; Self::SIZE];
-        b[0..4].copy_from_slice(&self.flags.to_le_bytes());
-        b[4..8].copy_from_slice(&self.len.to_le_bytes());
-        b[8..16].copy_from_slice(&self.addr_out.to_le_bytes());
-        b
+        encoded(self)
     }
 
     pub fn decode(b: &[u8]) -> Option<RecvHeader> {
-        Some(RecvHeader { flags: u32_at(b, 0)?, len: u32_at(b, 4)?, addr_out: u64_at(b, 8)? })
+        Self::read_from(b)
     }
 }
 
@@ -358,11 +343,117 @@ pub mod opt {
     pub const IPV6_MULTICAST_IF: u32 = 28;
 }
 
+crate::abi_struct! {
+    #[layout(size = 4, no_padding, plain)]
+    /// [`op::SET_OPTION`]'s header, then the value; [`op::GET_OPTION`]'s
+    /// whole input.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct OptionHeader {
+        /// One of [`opt`].
+        pub option: u32 = 0,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// [`opt::LINGER`]'s value: `on` (0 or 1), then seconds.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LingerValue {
+        pub on: u32 = 0,
+        pub seconds: u32 = 4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// [`opt::IP_ADD_MEMBERSHIP`]'s and [`opt::IP_DROP_MEMBERSHIP`]'s
+    /// value: the group and the interface's address.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MembershipV4 {
+        pub group: [u8; 4] = 0,
+        pub interface: [u8; 4] = 4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 20, no_padding, plain)]
+    /// [`opt::IPV6_ADD_MEMBERSHIP`]'s and [`opt::IPV6_DROP_MEMBERSHIP`]'s
+    /// value: the group and the interface index.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MembershipV6 {
+        pub group: [u8; 16] = 0,
+        pub interface: u32 = 16,
+    }
+}
+
 /// `SO_LINGER`'s value: on, and seconds.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Linger {
     pub on: bool,
     pub seconds: u16,
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// [`op::IOCTL`]'s input.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct IoctlRequest {
+        /// One of [`ioctl`].
+        pub command: u32 = 0,
+        pub argument: u32 = 4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, plain)]
+    /// [`op::EVENT_SELECT`]'s input: the event handle (0 with mask 0 to
+    /// cancel) and the [`fd`] mask.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct EventSelect {
+        pub event: u64 = 0,
+        pub mask: u32 = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 44, no_padding, plain)]
+    /// [`op::ENUM_EVENTS`]'s output: the recorded [`fd`] events, then the
+    /// Winsock error of each, by the event's bit index.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NetworkEvents {
+        pub events: u32 = 0,
+        pub errors: [u32; 10] = 4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 36, no_padding, plain)]
+    /// [`op::NAME_INFO`]'s input: [`ni`] flags and the address.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct NameInfoRequest {
+        pub flags: u32 = 0,
+        pub addr: Addr = 4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// [`op::NAME_INFO`]'s output header: the lengths of the host and
+    /// service strings that follow, without NULs.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NameInfoLengths {
+        pub host: u32 = 0,
+        pub service: u32 = 4,
+    }
 }
 
 /// [`op::IOCTL`]'s commands.
@@ -375,49 +466,51 @@ pub mod ioctl {
     pub const ATMARK: u32 = 3;
 }
 
-/// [`op::POLL`]'s header: the timeout in microseconds (negative for none)
-/// and the entry count.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PollHeader {
-    pub timeout_us: i64,
-    pub count: u32,
+crate::abi_struct! {
+    #[layout(size = 16, plain)]
+    /// [`op::POLL`]'s header: the timeout in microseconds (negative for none)
+    /// and the entry count.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct PollHeader {
+        pub timeout_us: i64 = 0,
+        pub count: u32 = 8,
+    }
 }
 
 impl PollHeader {
-    pub const SIZE: usize = 16;
+    pub const SIZE: usize = <Self as Plain>::SIZE;
 
     pub fn encode(&self) -> [u8; Self::SIZE] {
-        let mut b = [0u8; Self::SIZE];
-        b[0..8].copy_from_slice(&self.timeout_us.to_le_bytes());
-        b[8..12].copy_from_slice(&self.count.to_le_bytes());
-        b
+        encoded(self)
     }
 
     pub fn decode(b: &[u8]) -> Option<PollHeader> {
-        Some(PollHeader { timeout_us: i64_at(b, 0)?, count: u32_at(b, 8)? })
+        Self::read_from(b)
     }
 }
 
-/// One socket of [`op::POLL`]: its handle and the [`ready`] bits asked
-/// for ([`ready::READ`], [`ready::WRITE`], [`ready::OOB`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PollEntry {
-    pub handle: u64,
-    pub events: u32,
+crate::abi_struct! {
+    #[layout(size = 16, plain)]
+    /// One socket of [`op::POLL`]: its handle and the [`ready`] bits asked
+    /// for ([`ready::READ`], [`ready::WRITE`], [`ready::OOB`]).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct PollEntry {
+        pub handle: u64 = 0,
+        pub events: u32 = 8,
+    }
 }
 
 impl PollEntry {
-    pub const SIZE: usize = 16;
+    pub const SIZE: usize = <Self as Plain>::SIZE;
 
     pub fn encode(&self) -> [u8; Self::SIZE] {
-        let mut b = [0u8; Self::SIZE];
-        b[0..8].copy_from_slice(&self.handle.to_le_bytes());
-        b[8..12].copy_from_slice(&self.events.to_le_bytes());
-        b
+        encoded(self)
     }
 
     pub fn decode(b: &[u8]) -> Option<PollEntry> {
-        Some(PollEntry { handle: u64_at(b, 0)?, events: u32_at(b, 8)? })
+        Self::read_from(b)
     }
 }
 
@@ -457,8 +550,8 @@ pub mod fd {
     pub const MAX_EVENTS: usize = 10;
 }
 
-/// [`op::ENUM_EVENTS`]'s output size: `u32` then ten `i32`.
-pub const NETWORK_EVENTS_SIZE: usize = 44;
+/// [`op::ENUM_EVENTS`]'s output size: a [`NetworkEvents`].
+pub const NETWORK_EVENTS_SIZE: usize = <NetworkEvents as Plain>::SIZE;
 
 /// `getaddrinfo` flags [`ResolveHeader::flags`] takes (the SDK's bit
 /// values, named here so `sys` maps each to glibc's).
@@ -491,62 +584,97 @@ pub mod iff {
     pub const MULTICAST: u32 = 0x10;
 }
 
-/// One [`op::INTERFACES`] record's size.
-pub const INTERFACE_SIZE: usize = 16;
+crate::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// One [`op::INTERFACES`] record: [`iff`] flags, then the IPv4
+    /// address, broadcast address and netmask.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Interface {
+        pub flags: u32 = 0,
+        pub address: [u8; 4] = 4,
+        pub broadcast: [u8; 4] = 8,
+        pub netmask: [u8; 4] = 12,
+    }
+}
 
-/// [`op::RESOLVE`]'s header. A length of `u32::MAX` is a NULL string.
-///
-/// The output is `u32` count, `u32` canonical name length, the canonical
-/// name (no NUL), then `count` entries of [`RESOLVED_SIZE`] bytes:
-/// `u32` [`family`], `u32` [`kind`], `u32` [`proto`], then an [`Addr`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ResolveHeader {
-    pub flags: u32,
-    pub family: u32,
-    pub kind: u32,
-    pub protocol: u32,
-    pub node_len: u32,
-    pub service_len: u32,
+/// One [`op::INTERFACES`] record's size.
+pub const INTERFACE_SIZE: usize = <Interface as Plain>::SIZE;
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding, plain)]
+    /// [`op::RESOLVE`]'s header. A length of `u32::MAX` is a NULL string.
+    ///
+    /// The output is a [`ResolvedHeader`], the canonical name (no NUL),
+    /// then `count` [`Resolved`] entries.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct ResolveHeader {
+        pub flags: u32 = 0,
+        pub family: u32 = 4,
+        pub kind: u32 = 8,
+        pub protocol: u32 = 12,
+        pub node_len: u32 = 16,
+        pub service_len: u32 = 20,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// [`op::RESOLVE`]'s output header: the entry count and the canonical
+    /// name's length.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ResolvedHeader {
+        pub count: u32 = 0,
+        pub canon_len: u32 = 4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 44, no_padding, plain)]
+    /// One [`op::RESOLVE`] answer: [`family`], [`kind`], [`proto`] and the
+    /// address.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Resolved {
+        pub family: u32 = 0,
+        pub kind: u32 = 4,
+        pub protocol: u32 = 8,
+        pub addr: Addr = 12,
+    }
 }
 
 /// One resolved entry's size.
-pub const RESOLVED_SIZE: usize = 12 + Addr::SIZE;
+pub const RESOLVED_SIZE: usize = <Resolved as Plain>::SIZE;
 
 /// A NULL string's length in [`ResolveHeader`].
 pub const NO_STRING: u32 = u32::MAX;
 
 impl ResolveHeader {
-    pub const SIZE: usize = 24;
+    pub const SIZE: usize = <Self as Plain>::SIZE;
 
     pub fn encode(&self) -> [u8; Self::SIZE] {
-        let mut b = [0u8; Self::SIZE];
-        let v = [self.flags, self.family, self.kind, self.protocol, self.node_len, self.service_len];
-        for (i, v) in v.iter().enumerate() {
-            b[i * 4..i * 4 + 4].copy_from_slice(&v.to_le_bytes());
-        }
-        b
+        encoded(self)
     }
 
     pub fn decode(b: &[u8]) -> Option<ResolveHeader> {
-        Some(ResolveHeader {
-            flags: u32_at(b, 0)?,
-            family: u32_at(b, 4)?,
-            kind: u32_at(b, 8)?,
-            protocol: u32_at(b, 12)?,
-            node_len: u32_at(b, 16)?,
-            service_len: u32_at(b, 20)?,
-        })
+        Self::read_from(b)
     }
 }
 
-/// [`op::INFO`]'s output: [`family`], [`kind`], [`proto`] and
-/// [`info_flags`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Info {
-    pub family: u32,
-    pub kind: u32,
-    pub protocol: u32,
-    pub flags: u32,
+crate::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// [`op::INFO`]'s output: [`family`], [`kind`], [`proto`] and
+    /// [`info_flags`].
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Info {
+        pub family: u32 = 0,
+        pub kind: u32 = 4,
+        pub protocol: u32 = 8,
+        pub flags: u32 = 12,
+    }
 }
 
 /// [`Info::flags`].
@@ -557,15 +685,14 @@ pub mod info_flags {
 }
 
 impl Info {
-    pub const SIZE: usize = 16;
+    pub const SIZE: usize = <Self as Plain>::SIZE;
 
     pub fn encode(&self) -> [u8; Self::SIZE] {
-        Create { family: self.family, kind: self.kind, protocol: self.protocol, flags: self.flags }.encode()
+        encoded(self)
     }
 
     pub fn decode(b: &[u8]) -> Option<Info> {
-        let c = Create::decode(b)?;
-        Some(Info { family: c.family, kind: c.kind, protocol: c.protocol, flags: c.flags })
+        Self::read_from(b)
     }
 }
 

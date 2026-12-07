@@ -133,36 +133,83 @@ crate::abi_struct! {
     }
 }
 
-/// `fd_set`'s size on Win64: `u_int fd_count` (padded to 8) then
-/// `SOCKET fd_array[FD_SETSIZE]`.
-pub const FD_SET_SIZE: usize = 8 + 64 * 8;
 /// `FD_SETSIZE`.
 pub const FD_SETSIZE: usize = 64;
-/// `fd_array`'s offset in `fd_set`.
-pub const FD_ARRAY_OFFSET: usize = 8;
-/// `WSAPROTOCOL_INFOW`'s size, and the offsets ws2_32 fills: the
-/// catalog entry, `iVersion`, `iAddressFamily`, `iMaxSockAddr`,
-/// `iMinSockAddr`, `iSocketType`, `iProtocol`, `iNetworkByteOrder`,
-/// `dwMessageSize`, `dwProviderReserved` and `szProtocol[256]`.
-pub const WSAPROTOCOL_INFOW_SIZE: usize = 628;
-pub mod protocol_info {
-    pub const SERVICE_FLAGS1: usize = 0;
-    pub const PROVIDER_FLAGS: usize = 16;
-    pub const PROVIDER_ID: usize = 20;
-    pub const CATALOG_ENTRY_ID: usize = 36;
-    pub const CHAIN_LEN: usize = 40;
-    pub const VERSION: usize = 72;
-    pub const ADDRESS_FAMILY: usize = 76;
-    pub const MAX_SOCKADDR: usize = 80;
-    pub const MIN_SOCKADDR: usize = 84;
-    pub const SOCKET_TYPE: usize = 88;
-    pub const PROTOCOL: usize = 92;
-    pub const PROTOCOL_MAX_OFFSET: usize = 96;
-    pub const NETWORK_BYTE_ORDER: usize = 100;
-    pub const SECURITY_SCHEME: usize = 104;
-    pub const MESSAGE_SIZE: usize = 108;
-    pub const PROVIDER_RESERVED: usize = 112;
-    pub const PROTOCOL_NAME: usize = 116;
+
+crate::abi_struct! {
+    #[layout(size = 520, plain)]
+    /// `fd_set` on Win64: `u_int fd_count` (padded to 8), then
+    /// `SOCKET fd_array[FD_SETSIZE]`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct FdSet {
+        pub count: u32 = 0,
+        pub array: [u64; FD_SETSIZE] = 8,
+    }
 }
-/// `WSAPROTOCOL_INFOA`'s size.
-pub const WSAPROTOCOL_INFOA_SIZE: usize = 372;
+
+crate::abi_struct! {
+    #[layout(size = 4, no_padding, plain)]
+    /// `LINGER` (`l_onoff`, `l_linger`): two `u_short`s.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Linger {
+        pub onoff: u16 = 0,
+        pub linger: u16 = 2,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// `ip_mreq`: the group and the interface's address.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IpMreq {
+        pub multiaddr: [u8; 4] = 0,
+        pub interface: [u8; 4] = 4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 20, no_padding, plain)]
+    /// `ipv6_mreq`: the group and the interface index (host order).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Ipv6Mreq {
+        pub multiaddr: [u8; 16] = 0,
+        pub interface: u32 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 628, no_padding, plain)]
+    /// `WSAPROTOCOL_INFOW`. `WSAPROTOCOL_INFOA` is the same up to
+    /// `szProtocol`, which holds 256 `CHAR`s there (372 bytes in all), so
+    /// the fields before it are read through this struct for both forms.
+    /// `ProtocolChain` is `ChainLen` then `ChainEntries[MAX_PROTOCOL_CHAIN]`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct WsaProtocolInfoW {
+        pub service_flags1: u32 = 0,
+        pub service_flags2: u32 = 4,
+        pub service_flags3: u32 = 8,
+        pub service_flags4: u32 = 12,
+        pub provider_flags: u32 = 16,
+        pub provider_id: super::Guid = 20,
+        pub catalog_entry_id: u32 = 36,
+        pub chain_len: i32 = 40,
+        pub chain_entries: [u32; 7] = 44,
+        pub version: i32 = 72,
+        pub address_family: i32 = 76,
+        pub max_sockaddr: i32 = 80,
+        pub min_sockaddr: i32 = 84,
+        pub socket_type: i32 = 88,
+        pub protocol: i32 = 92,
+        pub protocol_max_offset: i32 = 96,
+        pub network_byte_order: i32 = 100,
+        pub security_scheme: i32 = 104,
+        pub message_size: u32 = 108,
+        pub provider_reserved: u32 = 112,
+        pub protocol_name: [u16; 256] = 116,
+    }
+}
