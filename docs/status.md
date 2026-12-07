@@ -703,6 +703,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   AllocateAndInitializeSid, FreeSid and CheckTokenMembership (the
   medium-level token's groups: not an administrator). Chocolate Doom's
   timedemo, 7za, busybox64u and ninja now pass.
+- Corpus (M9 Task 46, D742): fd, 7za, busybox64u, bat, lz4, ninja, python
+  and rg each passed their approved cases three times from a fresh prefix
+  and once in a retained one; the six `needs=M9` tags and rg's
+  `needs=M11` are gone. 17 of the 19 corpus programs now run in
+  `cargo xtask conformance --corpus`; gojq and curl stay `needs=M11`.
 - Write watches (M9 Task 52, D729, D730): `MEM_WRITE_WATCH` with
   `MEM_RESERVE`, GetWriteWatch, ResetWriteWatch and their Nt/Zw calls, with
   the argument checks, order and answers of native runs r1 to r3. A watched

@@ -1,4 +1,4 @@
-//! `cargo xtask conformance [--corpus] [--repeat N] [case...]`: run
+//! `cargo xtask conformance [--corpus] [--repeat N] [--keep-prefix] [case...]`: run
 //! the conformance cases under `minwine run` and compare them
 //! with the oracle's golden files (plan §6, golden tests; D34).
 //!
@@ -30,6 +30,10 @@
 //!   by its exact PID.
 //! - `--repeat N` runs each case N times in a row and stops it at the
 //!   first failing run (the M6 exit criterion: 1000 runs, D75).
+//! - Each run starts from a fresh prefix. `--keep-prefix` runs in the
+//!   prefix the case's previous run left in `target/conformance/<case>`
+//!   instead (a retained-prefix run, D742); the work directory is fresh
+//!   either way.
 //!
 //! Needs `cargo xtask guest-progs` first; builds the CLI itself.
 
@@ -155,13 +159,21 @@ pub(crate) struct Exec {
     pub(crate) env_remove: Vec<String>,
     /// Host variables set in minwine's environment.
     pub(crate) env_set: Vec<(String, String)>,
+    /// Run in the prefix a previous run left in `outs` rather than a fresh
+    /// one (`--keep-prefix`, D742).
+    pub(crate) keep_prefix: bool,
 }
 
 impl Exec {
     /// The plain conformance run: `target/conformance/<case>`, inherited host
     /// environment.
-    fn conformance(root: &Path, case: &Case) -> Self {
-        Self { outs: root.join("target/conformance").join(&case.name), env_remove: Vec::new(), env_set: Vec::new() }
+    fn conformance(root: &Path, case: &Case, keep_prefix: bool) -> Self {
+        Self {
+            outs: root.join("target/conformance").join(&case.name),
+            env_remove: Vec::new(),
+            env_set: Vec::new(),
+            keep_prefix,
+        }
     }
 }
 
@@ -222,7 +234,9 @@ pub(crate) fn execute(root: &Path, minwine: &Path, case: &Case, exec: &Exec) -> 
     let outs = &exec.outs;
     let prefix = outs.join("prefix");
     // This path is owned by the conformance runner, never supplied by a user.
-    let _ = std::fs::remove_dir_all(&prefix);
+    if !exec.keep_prefix {
+        let _ = std::fs::remove_dir_all(&prefix);
+    }
     let app = prefix.join("drive_c/app");
     std::fs::create_dir_all(&app).map_err(|e| e.to_string())?;
     let exe = corpus::stage(root, case, &app)?;
@@ -488,11 +502,11 @@ fn plan<'a>(all: &'a [Case], manifest: &[corpus::Entry], only: &[String], corpus
 
 /// Run a case up to `repeat` times, stopping at the first failing run;
 /// returns the differences of that run (empty when all passed).
-fn run_case(root: &Path, minwine: &Path, case: &Case, repeat: u32) -> Result<Vec<String>> {
+fn run_case(root: &Path, minwine: &Path, case: &Case, repeat: u32, keep_prefix: bool) -> Result<Vec<String>> {
     let mut diffs = Vec::new();
     let mut passed = 0;
     while passed < repeat.max(1) && diffs.is_empty() {
-        let r = execute(root, minwine, case, &Exec::conformance(root, case))?;
+        let r = execute(root, minwine, case, &Exec::conformance(root, case, keep_prefix))?;
         diffs = check(case, &r)?;
         if !diffs.is_empty() {
             let raw = root.join("target/conformance").join(&case.name).join("stderr");
@@ -507,7 +521,7 @@ fn run_case(root: &Path, minwine: &Path, case: &Case, repeat: u32) -> Result<Vec
     Ok(diffs)
 }
 
-pub fn run(root: &Path, repeat: u32, only: &[String], corpus_run: bool) -> Result<()> {
+pub fn run(root: &Path, repeat: u32, only: &[String], corpus_run: bool, keep_prefix: bool) -> Result<()> {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     util::run(Command::new(&cargo).current_dir(root).args(["build", "-p", "cli"]))?;
     let minwine = root.join("target/debug/minwine");
@@ -542,7 +556,7 @@ pub fn run(root: &Path, repeat: u32, only: &[String], corpus_run: bool) -> Resul
             println!("  no golden for {}; record it with `cargo xtask oracle {}`", missing.join(", "), case.name);
             continue;
         }
-        match run_case(root, &minwine, case, repeat) {
+        match run_case(root, &minwine, case, repeat, keep_prefix) {
             Ok(diffs) if diffs.is_empty() => {
                 if !case.xfail.is_empty() {
                     // Each listed check failed as expected (D533).
@@ -717,6 +731,31 @@ mod tests {
         }
         assert!(group_members(pgid).is_empty(), "the leftover was killed");
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn keep_prefix_runs_in_the_previous_prefix_and_a_fresh_work_directory() {
+        let root = scratch("keep-prefix");
+        std::fs::create_dir_all(root.join(corpus::GUEST_PROGS)).unwrap();
+        std::fs::write(root.join(corpus::GUEST_PROGS).join("t.exe"), b"exe").unwrap();
+        let c = case("t", root.clone(), Source::GuestProgs, "t.exe", 8, false);
+        let outs = root.join("outs");
+        let left_by_earlier = |keep_prefix: bool| {
+            for f in ["prefix/registry/user.hive", "work/stale.txt"] {
+                std::fs::create_dir_all(outs.join(f).parent().unwrap()).unwrap();
+                std::fs::write(outs.join(f), b"earlier").unwrap();
+            }
+            let exec = Exec { outs: outs.clone(), env_remove: Vec::new(), env_set: Vec::new(), keep_prefix };
+            // `true` stands in for minwine: it ignores the arguments and exits 0.
+            let r = execute(&root, Path::new("true"), &c, &exec).unwrap();
+            assert_eq!(r.exit, "0");
+            assert!(r.work.is_empty(), "the work directory is fresh either way");
+            assert!(outs.join("prefix/drive_c/app/t.exe").is_file(), "the program is staged either way");
+            outs.join("prefix/registry/user.hive").is_file()
+        };
+        assert!(left_by_earlier(true), "--keep-prefix keeps the previous run's prefix");
+        assert!(!left_by_earlier(false), "a plain run starts from a fresh prefix");
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

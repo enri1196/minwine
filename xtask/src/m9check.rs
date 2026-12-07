@@ -1239,7 +1239,8 @@ fn audio_loopback(
                 env_remove.extend(loopback::CLEARED.iter().map(|s| s.to_string()));
                 for c in cases {
                     let outs = out.join("cases").join(&c.name);
-                    let exec = Exec { outs, env_remove: env_remove.clone(), env_set: inst.env_set() };
+                    let exec =
+                        Exec { outs, env_remove: env_remove.clone(), env_set: inst.env_set(), keep_prefix: false };
                     outcomes.push(audio_case(root, &minwine, c, &exec, &inst, &evidence, log));
                 }
             }
@@ -1623,8 +1624,12 @@ fn physical_audio(
             outcomes.push(o);
             continue;
         };
-        let exec =
-            Exec { outs: out.join("cases").join(&c.name), env_remove: env_remove.clone(), env_set: env_set.clone() };
+        let exec = Exec {
+            outs: out.join("cases").join(&c.name),
+            env_remove: env_remove.clone(),
+            env_set: env_set.clone(),
+            keep_prefix: false,
+        };
         let path = dir.join(format!("{}.f32", c.name));
         let o = match physical::take(&sess, &path, record_ms, || local_case(root, &minwine, c, &exec, release(c), log))
         {
@@ -1822,6 +1827,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
                         outs: out.join("cases").join(&c.name),
                         env_remove: env_remove.clone(),
                         env_set: env_set.clone(),
+                        keep_prefix: false,
                     };
                     outcomes.push(local_case(root, &minwine, c, &exec, release(c), &mut log));
                 }

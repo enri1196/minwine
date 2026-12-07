@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-07
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D742
 - **Superseded by:** —
 
 **Decision.** `bcryptprimitives.dll!ProcessPrng` is M9 scope, owned by

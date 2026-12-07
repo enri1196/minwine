@@ -38,24 +38,24 @@
 # - glslang.exe is the MSVC C++ program: msvcp140, vcruntime140 and
 #   vcruntime140_1 (__CxxFrameHandler4) with dynamic UCRT.
 
-rg.exe                 static  14231169855ec5205cf5a1b6f1db358ff4aed4247c86b69ce8aae647c77f6680  https://github.com/BurntSushi/ripgrep/releases/download/15.2.0/ripgrep-15.2.0-x86_64-pc-windows-msvc.zip  ripgrep-15.2.0-x86_64-pc-windows-msvc/rg.exe needs=M11
-fd.exe                 static  d67d27a8e375ed7e9bca2b506a9dd5082bc24547aeba908b863f6f8b8ab0c3b9  https://github.com/sharkdp/fd/releases/download/v10.5.0/fd-v10.5.0-x86_64-pc-windows-msvc.zip  fd-v10.5.0-x86_64-pc-windows-msvc/fd.exe needs=M9
+rg.exe                 static  14231169855ec5205cf5a1b6f1db358ff4aed4247c86b69ce8aae647c77f6680  https://github.com/BurntSushi/ripgrep/releases/download/15.2.0/ripgrep-15.2.0-x86_64-pc-windows-msvc.zip  ripgrep-15.2.0-x86_64-pc-windows-msvc/rg.exe
+fd.exe                 static  d67d27a8e375ed7e9bca2b506a9dd5082bc24547aeba908b863f6f8b8ab0c3b9  https://github.com/sharkdp/fd/releases/download/v10.5.0/fd-v10.5.0-x86_64-pc-windows-msvc.zip  fd-v10.5.0-x86_64-pc-windows-msvc/fd.exe
 hexyl.exe              ucrt    9fa04c965ba6b670580e30f9395c87391fd83bb719d930fa503f92357f40a44a  https://github.com/sharkdp/hexyl/releases/download/v0.17.0/hexyl-v0.17.0-x86_64-pc-windows-msvc.zip  hexyl-v0.17.0-x86_64-pc-windows-msvc/hexyl.exe
 sqlite3.exe            static  3627c4ce2632949ee6d795c92e0a33f68fb30235f0a55a7719f0636414d8e1d3  https://sqlite.org/2026/sqlite-tools-win-x64-3540100.zip  sqlite3.exe
 jq-windows-amd64.exe   ucrt    7451fbbf37feffb9bf262bd97c54f0da558c63f0748e64152dd87b0a07b6d6ab  https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-windows-amd64.exe  -
 zstd.exe               msvcrt  8076aae03feac7c66b319579e82172eed168deed2a3f25e5e2d3c60f55e84111  https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-v1.5.7-win64.zip  zstd-v1.5.7-win64/zstd.exe
 xz.exe                 ucrt    855aadc2fe3ebc1ecb3b1e38e99dc517dbd12af948ce515cb3749f1b4d5604cf  https://github.com/tukaani-project/xz/releases/download/v5.8.4/xz-5.8.4-windows.zip  bin_x86-64/xz.exe
 gojq.exe               none    d4a9fb37e0d8b89af5be78a544516f7acdf077283f12496df9cfb034317cf02d  https://github.com/itchyny/gojq/releases/download/v0.12.19/gojq_v0.12.19_windows_amd64.zip  gojq_v0.12.19_windows_amd64/gojq.exe needs=M11
-7za.exe                msvcrt  7ddf0a3bc451e166679296be630d6f0573eb386159c04184761c43020c484291  https://github.com/ip7z/7zip/releases/download/26.05/7z2605-extra.7z  x64/7za.exe needs=M9
+7za.exe                msvcrt  7ddf0a3bc451e166679296be630d6f0573eb386159c04184761c43020c484291  https://github.com/ip7z/7zip/releases/download/26.05/7z2605-extra.7z  x64/7za.exe
 lua54.exe              msvcrt  8c95679e6210e5c3972ea473d248607d41b2cb734af67a60dd9eec4bf3ca237d  https://sourceforge.net/projects/luabinaries/files/5.4.8/Tools%20Executables/lua-5.4.8_Win64_bin.zip/download  lua54.exe
 lua54.dll              msvcrt  a842f0d33c897ce08411ea2565e8c19859b45a2374b905de2d56434c7fa4d732  https://sourceforge.net/projects/luabinaries/files/5.4.8/Tools%20Executables/lua-5.4.8_Win64_bin.zip/download  lua54.dll
-busybox64u.exe         msvcrt  6e263d154d8548d1eb936f65d1d8312c80df31c45974e48d6335e4dcc0f4f34c  https://frippery.org/files/busybox/busybox-w64u-FRP-6075-g169694ebd.exe  - needs=M9
+busybox64u.exe         msvcrt  6e263d154d8548d1eb936f65d1d8312c80df31c45974e48d6335e4dcc0f4f34c  https://frippery.org/files/busybox/busybox-w64u-FRP-6075-g169694ebd.exe  -
 curl.exe               ucrt    b3eefdc2420dd4e91c87dbd20682a29c64bf6fd8e5504eab3ab3c76a8a131ca0  https://curl.se/windows/dl-8.23.0_5/curl-8.23.0_5-win64-mingw.zip  curl-8.23.0_5-win64-mingw/bin/curl.exe needs=M11
-bat.exe                ucrt    9ea9f7ab1c27aa5c9390e91543f9f47c6bd17bc53f3e30ac9db762f28f55c4fd  https://github.com/sharkdp/bat/releases/download/v0.26.1/bat-v0.26.1-x86_64-pc-windows-msvc.zip  bat-v0.26.1-x86_64-pc-windows-msvc/bat.exe needs=M9
+bat.exe                ucrt    9ea9f7ab1c27aa5c9390e91543f9f47c6bd17bc53f3e30ac9db762f28f55c4fd  https://github.com/sharkdp/bat/releases/download/v0.26.1/bat-v0.26.1-x86_64-pc-windows-msvc.zip  bat-v0.26.1-x86_64-pc-windows-msvc/bat.exe
 b3sum.exe              ucrt    fce0c2406a1e92b49fedd02a48a67dc5ba71c3a85eb80a2f950ed985f90e76e2  https://github.com/BLAKE3-team/BLAKE3/releases/download/1.8.7/b3sum_windows_x64_bin.exe  -
-lz4.exe                msvcrt  c2b1ecab4289b72ce97257c699d497d3b34387e04f935fb7524c4fa17b05f248  https://github.com/lz4/lz4/releases/download/v1.10.0/lz4_win64_v1_10_0.zip  lz4.exe needs=M9
+lz4.exe                msvcrt  c2b1ecab4289b72ce97257c699d497d3b34387e04f935fb7524c4fa17b05f248  https://github.com/lz4/lz4/releases/download/v1.10.0/lz4_win64_v1_10_0.zip  lz4.exe
 nasm.exe               ucrt    04ec2385879f7e1c45dbe76c4020970555de48eeb97c23f59620ede061328f51  https://www.nasm.us/pub/nasm/releasebuilds/3.02/win64/nasm-3.02-win64.zip  nasm-3.02/nasm.exe
-ninja.exe              static  e52a7ad9538d9618c67a0bd777964e2eec8a30f68b810a2f6adce1f2daf847b8  https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-win.zip  ninja.exe needs=M9
+ninja.exe              static  e52a7ad9538d9618c67a0bd777964e2eec8a30f68b810a2f6adce1f2daf847b8  https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-win.zip  ninja.exe
 glslang.exe            ucrt    9643709c02c83e26773f96b6a87f197ab2e84f78be0879ad8fb3619418b5d9ad  https://github.com/KhronosGroup/glslang/releases/download/16.6.0/glslang-16.6.0-windows-x86_64-release.zip  bin/glslang.exe
 python/python.exe      ucrt    7c2fc2b303a4ee3cc14cc17b47bc6e8bca98c78792edd123b846a560da44b203  https://www.python.org/ftp/python/3.13.17/python-3.13.17-embed-amd64.zip  python.exe
 python/python313.dll   ucrt    26026530507a7389e7892ce130e7c1753b32a2df03ec3721d45ad8c1705d40eb  https://www.python.org/ftp/python/3.13.17/python-3.13.17-embed-amd64.zip  python313.dll

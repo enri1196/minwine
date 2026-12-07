@@ -1,0 +1,21 @@
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.01s
+corpus-7za: ok (20 runs)
+corpus-b3sum: ok (20 runs)
+corpus-bat: ok (20 runs)
+corpus-busybox: ok (20 runs)
+corpus-curl: excluded, needs M11
+corpus-fd: ok (20 runs)
+corpus-glslang: ok (20 runs)
+corpus-gojq: excluded, needs M11
+corpus-hexyl: ok (20 runs)
+corpus-jq: ok (20 runs)
+corpus-lua54: ok (20 runs)
+corpus-lz4: ok (20 runs)
+corpus-nasm: ok (20 runs)
+corpus-ninja: ok (20 runs)
+corpus-python: ok (20 runs)
+corpus-rg: ok (20 runs)
+corpus-sqlite3: ok (20 runs)
+corpus-xz: ok (20 runs)
+corpus-zstd: ok (20 runs)
+exit 0 after 91 s

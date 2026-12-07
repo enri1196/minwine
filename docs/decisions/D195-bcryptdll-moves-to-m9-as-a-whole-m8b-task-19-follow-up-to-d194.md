@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-06
 - **Milestone:** M8b
-- **Amended by:** D736
+- **Amended by:** D736, D742
 - **Superseded by:** —
 
 Recorded 2026-11-06 on the user's decision. The whole of `bcrypt.dll` is M9
