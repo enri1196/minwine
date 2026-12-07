@@ -5,7 +5,7 @@
 pub(crate) use guest_common::ptr::*;
 
 // SAFETY: `#[repr(C)]`: two `u32`s, an `f32`, a `u32` and an
-// `nt_types::window::GpTarget` (Pod: integers and an `f32`), 72 bytes with
+// `nt_types::window::GpTarget` (Pod: integers and `f32`s), 96 bytes with
 // no implicit padding (objects.rs asserts it); every bit pattern of each
 // field is a value.
 unsafe impl Pod for crate::objects::Graphics {}

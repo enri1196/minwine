@@ -187,6 +187,9 @@ pub struct Runtime<H: Host> {
     /// XAudio2's engines and voices (M9 Task 34, D550): made at the first
     /// XAUDIO2 call.
     pub(crate) xaudio2: OnceLock<Arc<crate::xaudio2::XAudio2State>>,
+    /// The lookup-miss log (D745): opened at the first miss, `None` when
+    /// it is off or could not be opened.
+    misses: OnceLock<Option<crate::misses::MissLog>>,
 }
 
 impl<H: Host> std::fmt::Debug for Runtime<H> {
@@ -208,6 +211,9 @@ impl<H: Host> ModuleEnv for Env<'_, H> {
     }
     fn log(&mut self, msg: &str) {
         self.rt.log(msg);
+    }
+    fn lookup_miss(&mut self, what: &str) {
+        self.rt.lookup_miss(what);
     }
     fn vm<R>(&mut self, f: impl FnOnce(&mut Vm<H>) -> R) -> R {
         f(&mut self.rt.lock_vm())
@@ -307,6 +313,7 @@ impl<H: Host> Runtime<H> {
             audio: OnceLock::new(),
             audio_start: OnceLock::new(),
             xaudio2: OnceLock::new(),
+            misses: OnceLock::new(),
         }
     }
 
@@ -585,6 +592,23 @@ impl<H: Host> Runtime<H> {
     /// the message, it is dropped.
     pub fn log(&self, msg: &str) {
         let _ = self.with_client(|c| c.log(msg));
+    }
+
+    /// A failed procedure lookup for the lookup-miss log (D745); nothing
+    /// when `MINWINE_LOOKUP_MISSES` is unset. A log that cannot be opened
+    /// is reported once.
+    pub(crate) fn lookup_miss(&self, what: &str) {
+        let log = self.misses.get_or_init(|| match crate::misses::MissLog::from_env() {
+            crate::misses::Opened::On(l) => Some(l),
+            crate::misses::Opened::Off => None,
+            crate::misses::Opened::Failed(m) => {
+                self.log(&m);
+                None
+            }
+        });
+        if let Some(l) = log {
+            l.note(what);
+        }
     }
 
     /// Register the PEB in the NT layer through the host setup API.

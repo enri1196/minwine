@@ -486,9 +486,10 @@ pub mod gdi_dc {
     /// GdipFillRectangleI (D744); [`GpTarget`](super::GpTarget) at
     /// `target`, the rectangle as `f32` bits in world units.
     pub const GP_FILL: u64 = 32;
-    /// `[target*, argb, width, x1, y1, x2, y2]`: gdiplus.dll's
-    /// GdipDrawLineI (D744): the pen's width in device pixels and the
-    /// points in world units, as `f32` bits.
+    /// `[target*, argb, width, x1, y1, x2, y2, world]`: gdiplus.dll's
+    /// GdipDrawLineI (D744, D746): the points in world units and the pen's
+    /// width, as `f32` bits; the width is in world units when `world` is
+    /// 1 (a pen of unit World), in device pixels otherwise.
     pub const GP_LINE: u64 = 33;
     /// `[target*, string*]`: gdiplus.dll's GdipDrawString (D744), with a
     /// [`GpString`](super::GpString) at `string`.
@@ -497,16 +498,25 @@ pub mod gdi_dc {
     /// encoded as PNG (D744): the encoded size; the bytes are written to
     /// `out` when `capacity` holds them. `stride` is signed.
     pub const GP_PNG: u64 = 35;
+    /// `[target*, argb, x, y, width, height]`: gdiplus.dll's
+    /// GdipFillEllipseI (D746): the bounding rectangle as `f32` bits in
+    /// world units.
+    pub const GP_ELLIPSE: u64 = 36;
+    /// `[target*, argb, pen width, x, y, width, height, world]`:
+    /// gdiplus.dll's GdipDrawRectangleI (D746): the rectangle in world
+    /// units and the pen's width as [`GP_LINE`]'s, as `f32` bits.
+    pub const GP_FRAME: u64 = 37;
 }
 
 crate::abi_struct! {
-    #[layout(size = 56, no_padding, plain)]
+    #[layout(size = 80, no_padding, plain)]
     /// What a GDI+ graphics draws into, and how (D744): a DC (`hdc`
     /// nonzero) or a bitmap's memory (`bits` the address of row 0,
     /// `stride` signed, `format` a GDI+ PixelFormat), with the graphics'
-    /// smoothing mode, compositing mode, text rendering hint and page scale
-    /// (device pixels per world unit). Written by gdiplus.dll `draw.rs`;
-    /// read once by runtime `gdiplus.rs`.
+    /// smoothing mode, compositing mode, text rendering hint, page scale
+    /// (device pixels per page unit) and world transform (D746: `m11` to
+    /// `dy`, GDI+'s Matrix elements, world to page). Written by
+    /// gdiplus.dll `lib.rs`; read once by runtime `gdiplus.rs`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
     pub struct GpTarget {
@@ -520,7 +530,13 @@ crate::abi_struct! {
         pub compositing: u32 = 40,
         pub text_hint: u32 = 44,
         pub scale: f32 = 48,
-        pub _pad0: u32 = 52,
+        pub m11: f32 = 52,
+        pub m12: f32 = 56,
+        pub m21: f32 = 60,
+        pub m22: f32 = 64,
+        pub dx: f32 = 68,
+        pub dy: f32 = 72,
+        pub _pad0: u32 = 76,
     }
 }
 

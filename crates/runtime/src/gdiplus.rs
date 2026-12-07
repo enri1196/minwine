@@ -1,6 +1,7 @@
-//! gdiplus.dll's drawing behind the GDI bridge (D744): `GDI_DC`'s `GP_*`
-//! selectors. The graphics' target and state come in a `GpTarget` block,
-//! a string's in a `GpString`; the pixels are `crates/gdiplus`'s work, on
+//! gdiplus.dll's drawing behind the GDI bridge (D744, D746): `GDI_DC`'s
+//! `GP_*` selectors. The graphics' target and state (its world transform
+//! and page scale included) come in a `GpTarget` block, a string's in a
+//! `GpString`; the pixels are `crates/gdiplus`'s work, on
 //! a DC's surface (through its clip and mapping, as gdi32's drawing) or on
 //! a GDI+ bitmap's memory in the guest. The font engine is never locked
 //! with `gdi` (text.rs).
@@ -11,7 +12,7 @@ use gdi::format::{GuestBits, Layout, Pixel};
 use gdi::rect::Rect;
 use gdi::xform::Matrix;
 use gdiplus::compose::{Alpha, Mode, compose};
-use gdiplus::cov::{self, Cov};
+use gdiplus::cov::{self, Cov, Width};
 use gdiplus::layout::{self, Format, Measures, Refused};
 use guest_mem::{GuestMemoryExt, GuestPtr};
 use nt_types::abi::LogFontW;
@@ -32,6 +33,19 @@ const MAX_PNG_PIXELS: u64 = 1 << 30;
 /// A float carried in a bridge slot's low 32 bits.
 fn f(v: u64) -> f64 {
     f64::from(f32::from_bits(v as u32))
+}
+
+/// A graphics' world-to-device-before-the-DC mapping (D746): its world
+/// transform, then the page unit's scale.
+fn world_page(t: &GpTarget) -> Matrix {
+    let w = Matrix::from_floats([t.m11, t.m12, t.m21, t.m22, t.dx, t.dy]);
+    let s = f64::from(t.scale);
+    w.then(&Matrix { m11: s, m22: s, ..Matrix::IDENTITY })
+}
+
+/// A pen's width slot and its `world` flag (D746).
+fn pen_width(v: u64, world: u64) -> Width {
+    if world == 1 { Width::World(f(v)) } else { Width::Device(f(v)) }
 }
 
 /// The union of `clip` within `bounds`: where a drawing may land.
@@ -63,32 +77,35 @@ fn bitmap_of(t: &GpTarget) -> std::result::Result<(u64, u64, Layout, Pixel, Alph
 impl<H: Host> Runtime<H> {
     pub(crate) fn gdiplus_op(&self, a: [u64; 12]) -> R {
         match a[0] {
-            sel::GP_FILL => {
+            sel::GP_FILL | sel::GP_ELLIPSE => {
                 let t = self.gp_target(a[1])?;
-                let s = f64::from(t.scale);
-                let (x, y, w, h) = (f(a[3]) * s, f(a[4]) * s, f(a[5]) * s, f(a[6]) * s);
-                if !(w > 0.0 && h > 0.0) {
+                let wp = world_page(&t);
+                let r = (f(a[3]), f(a[4]), f(a[5]), f(a[6]));
+                if !(r.2 > 0.0 && r.3 > 0.0) {
                     return Ok(1);
                 }
                 let aa = gdiplus::anti_aliased(t.smoothing);
+                let ellipse = a[0] == sel::GP_ELLIPSE;
                 self.gp_paint(&t, a[2] as u32, &mut |m, limit| {
-                    let corners = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)].map(|(px, py)| m.apply(px, py));
-                    if m.axis_aligned() {
-                        cov::rect(corners[0].0, corners[0].1, corners[2].0, corners[2].1, aa, limit)
-                    } else {
-                        cov::polygon(&corners, aa, limit)
-                    }
+                    let m = wp.then(m);
+                    if ellipse { cov::ellipse(r, &m, aa, limit) } else { cov::fill_rect(r, &m, aa, limit) }
                 })
             }
             sel::GP_LINE => {
                 let t = self.gp_target(a[1])?;
-                let s = f64::from(t.scale);
-                let width = f(a[3]);
-                let (p1, p2) = ((f(a[4]) * s, f(a[5]) * s), (f(a[6]) * s, f(a[7]) * s));
+                let wp = world_page(&t);
+                let width = pen_width(a[3], a[8]);
+                let (p1, p2) = ((f(a[4]), f(a[5])), (f(a[6]), f(a[7])));
                 let aa = gdiplus::anti_aliased(t.smoothing);
-                self.gp_paint(&t, a[2] as u32, &mut |m, limit| {
-                    cov::line(m.apply(p1.0, p1.1), m.apply(p2.0, p2.1), width, aa, limit)
-                })
+                self.gp_paint(&t, a[2] as u32, &mut |m, limit| cov::stroke(p1, p2, width, &wp.then(m), aa, limit))
+            }
+            sel::GP_FRAME => {
+                let t = self.gp_target(a[1])?;
+                let wp = world_page(&t);
+                let width = pen_width(a[3], a[8]);
+                let r = (f(a[4]), f(a[5]), f(a[6]), f(a[7]));
+                let aa = gdiplus::anti_aliased(t.smoothing);
+                self.gp_paint(&t, a[2] as u32, &mut |m, limit| cov::frame(r, width, &wp.then(m), aa, limit))
             }
             sel::GP_STRING => self.gp_string(a[1], a[2]),
             sel::GP_PNG => self.gp_png(a),
@@ -98,14 +115,16 @@ impl<H: Host> Runtime<H> {
 
     fn gp_target(&self, at: u64) -> std::result::Result<GpTarget, u32> {
         let t: GpTarget = self.mem.read_pod(GuestPtr::new(at)).map_err(|_| BAD_POINTER)?;
-        if !(t.scale.is_finite() && t.scale > 0.0) {
+        let world = [t.m11, t.m12, t.m21, t.m22, t.dx, t.dy];
+        if !(t.scale.is_finite() && t.scale > 0.0) || world.iter().any(|v| !v.is_finite()) {
             return Err(INVALID_PARAMETER);
         }
         Ok(t)
     }
 
     /// Paint `argb` on `t` through the coverage `cover` makes from the
-    /// page-to-surface mapping and the area it may land in.
+    /// page-to-surface mapping (the DC's own, or none for a bitmap) and the
+    /// area it may land in.
     fn gp_paint(&self, t: &GpTarget, argb: u32, cover: &mut dyn FnMut(&Matrix, Rect) -> Cov) -> R {
         let mode = Mode::from_raw(t.compositing);
         let mem = &*self.mem;
@@ -153,7 +172,19 @@ impl<H: Host> Runtime<H> {
             return Ok(1);
         }
         let mut lf: LogFontW = self.mem.read_pod(GuestPtr::new(g.logfont)).map_err(|_| BAD_POINTER)?;
-        let s = f64::from(t.scale);
+        // D746: a world transform that moves and scales evenly is honoured;
+        // any other is a limit.
+        let w = Matrix::from_floats([t.m11, t.m12, t.m21, t.m22, t.dx, t.dy]);
+        if !(w.axis_aligned() && w.m11 == w.m22 && w.m11 > 0.0) {
+            self.restriction(
+                "gdiplus-transformed-text",
+                "absent",
+                "GdipDrawString through a world transform other than a move and an even scale answers NotImplemented (D746)",
+            );
+            return Err(NOT_IMPLEMENTED);
+        }
+        let k = w.m11;
+        let s = f64::from(t.scale) * k;
         if s != 1.0 {
             lf.height = gdi::xform::round(f64::from(lf.height) * s);
             lf.width = gdi::xform::round(f64::from(lf.width) * s);
@@ -170,7 +201,13 @@ impl<H: Host> Runtime<H> {
             em: f64::from(font.size),
             line: f64::from(font.metrics.height + font.metrics.external_leading),
         };
-        let rect = (f64::from(g.x) * s, f64::from(g.y) * s, f64::from(g.width) * s, f64::from(g.height) * s);
+        let ps = f64::from(t.scale);
+        let rect = (
+            (f64::from(g.x) * k + w.dx) * ps,
+            (f64::from(g.y) * k + w.dy) * ps,
+            f64::from(g.width) * s,
+            f64::from(g.height) * s,
+        );
         let fmt = Format { flags: g.flags, align: g.align, line_align: g.line_align, trimming: g.trimming };
         let line = match layout::line(&units, &m, rect, fmt) {
             Ok(l) => l,

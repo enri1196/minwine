@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-07
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D746
 - **Superseded by:** —
 
 **Decision.** `gdiplus.dll` becomes a guest DLL and leaves D735's absent

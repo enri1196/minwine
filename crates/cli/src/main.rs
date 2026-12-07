@@ -48,6 +48,10 @@ the M9 profiles. --json prints the schema minwine-doctor/1. Display and audio
 are initialised only with --probe-display and --probe-audio. Exit status 0
 when the linux-core profile is supported, 1 otherwise.
 
+MINWINE_LOOKUP_MISSES=FILE names every failed GetProcAddress or delay-load
+lookup (dll!name, dll!#ordinal) in FILE, once per process, appended; the
+program's answers and output are unchanged.
+
 run exits with the guest's exit code (its low 8 bits); otherwise
 exit codes: 0 ok, 1 error, 2 usage, 3 not implemented yet";
 

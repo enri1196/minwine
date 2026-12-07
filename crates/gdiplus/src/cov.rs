@@ -7,8 +7,15 @@
 //! the pixels whose centres it contains (left and top edges in, right and
 //! bottom out), and a polygon the pixels it covers at least half of
 //! (inferred: GDI+'s aliased sampling is not documented).
+//!
+//! D746 adds shapes in world units drawn through a mapping (the graphics'
+//! world transform, page scale and the DC's own mapping): rectangles,
+//! ellipses (polygons within 0.01 device pixel, through zeno), stroked lines and stroked
+//! rectangle outlines, a pen's width in world units transformed with the
+//! geometry or in device pixels.
 
 use gdi::rect::Rect;
+use gdi::xform::Matrix;
 use zeno::{Command, Mask, Point};
 
 /// Coverage (0 to 255) of the pixels of `area`, row by row.
@@ -117,13 +124,16 @@ pub fn rect(x0: f64, y0: f64, x1: f64, y1: f64, aa: bool, limit: Rect) -> Cov {
     Cov::from_alpha(l, t, r - l, b - t, alpha)
 }
 
-/// The closed polygon through `pts` (non-zero winding), within `limit`.
-pub fn polygon(pts: &[Pt], aa: bool, limit: Rect) -> Cov {
-    if pts.len() < 3 || pts.iter().any(|p| !(p.0.is_finite() && p.1.is_finite())) {
+/// The closed polygons through `polys`, filled together by the non-zero
+/// rule, within `limit`.
+pub fn polygons(polys: &[&[Pt]], aa: bool, limit: Rect) -> Cov {
+    let polys: Vec<&[Pt]> = polys.iter().copied().filter(|p| p.len() >= 3).collect();
+    let all = || polys.iter().flat_map(|p| p.iter());
+    if polys.is_empty() || all().any(|p| !(p.0.is_finite() && p.1.is_finite())) {
         return Cov::empty();
     }
     let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
-    for &(x, y) in pts {
+    for &(x, y) in all() {
         (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
     }
     let (l, r) = pixels(x0, x1, limit.left, limit.right);
@@ -134,12 +144,12 @@ pub fn polygon(pts: &[Pt], aa: bool, limit: Rect) -> Cov {
     // Mask pixel (u, v) is the square from (u, v) to (u + 1, v + 1): the
     // device pixel (l + u, t + v), whose square starts half a pixel before.
     let at = |(x, y): Pt| Point::new((x + 0.5 - f64::from(l)) as f32, (y + 0.5 - f64::from(t)) as f32);
-    let mut path = Vec::with_capacity(pts.len() + 1);
-    path.push(Command::MoveTo(at(pts[0])));
-    for &p in &pts[1..] {
-        path.push(Command::LineTo(at(p)));
+    let mut path = Vec::new();
+    for p in &polys {
+        path.push(Command::MoveTo(at(p[0])));
+        path.extend(p[1..].iter().map(|&q| Command::LineTo(at(q))));
+        path.push(Command::Close);
     }
-    path.push(Command::Close);
     let (w, h) = ((r - l) as u32, (b - t) as u32);
     let (alpha, _) = Mask::new(&path[..]).size(w, h).render();
     let mut c = Cov::from_alpha(l, t, w as i32, h as i32, alpha);
@@ -147,6 +157,14 @@ pub fn polygon(pts: &[Pt], aa: bool, limit: Rect) -> Cov {
         c.threshold();
     }
     c
+}
+
+/// The closed polygon through `pts` (non-zero winding), within `limit`.
+pub fn polygon(pts: &[Pt], aa: bool, limit: Rect) -> Cov {
+    if pts.len() < 3 {
+        return Cov::empty();
+    }
+    polygons(&[pts], aa, limit)
 }
 
 /// The segment from `p1` to `p2` stroked `width` device pixels wide (at
@@ -162,6 +180,225 @@ pub fn line(p1: Pt, p2: Pt, width: f64, aa: bool, limit: Rect) -> Cov {
     let (nx, ny) = (-dy / len * half, dx / len * half);
     let quad = [(p1.0 + nx, p1.1 + ny), (p2.0 + nx, p2.1 + ny), (p2.0 - nx, p2.1 - ny), (p1.0 - nx, p1.1 - ny)];
     polygon(&quad, aa, limit)
+}
+
+/// A rectangle in world units: left, top, width, height.
+pub type Rf = (f64, f64, f64, f64);
+
+/// A pen's width (D746): in world units, transformed with the geometry
+/// (a pen of unit World), or in device pixels (any other unit, converted
+/// by the resolution already). 0 is one device pixel either way (Learn).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Width {
+    World(f64),
+    Device(f64),
+}
+
+/// The rectangle from (`x`, `y`) to (`x + w`, `y + h`) in world units
+/// through `m`: exact when `m` keeps axes, by zeno otherwise. A width or
+/// height of 0 or less draws nothing.
+pub fn fill_rect((x, y, w, h): Rf, m: &Matrix, aa: bool, limit: Rect) -> Cov {
+    if !(w > 0.0 && h > 0.0) {
+        return Cov::empty();
+    }
+    let c = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)].map(|(px, py)| m.apply(px, py));
+    if m.axis_aligned() { rect(c[0].0, c[0].1, c[2].0, c[2].1, aa, limit) } else { polygon(&c, aa, limit) }
+}
+
+/// How far an ellipse's polygon may stray inside the ellipse, in device
+/// pixels.
+const ELLIPSE_TOLERANCE: f64 = 0.01;
+
+/// The ellipse inscribed in the rectangle from (`x`, `y`) to (`x + w`,
+/// `y + h`) in world units, through `m` (D746): a polygon on the ellipse
+/// with enough vertices to stay within [`ELLIPSE_TOLERANCE`] device pixels
+/// of it, transformed exactly. A width or height of 0 or less, or a
+/// mapping that flattens it, draws nothing.
+pub fn ellipse((x, y, w, h): Rf, m: &Matrix, aa: bool, limit: Rect) -> Cov {
+    if !(w > 0.0 && h > 0.0) || m.determinant() == 0.0 {
+        return Cov::empty();
+    }
+    let (rx, ry) = (w / 2.0, h / 2.0);
+    let (cx, cy) = (x + rx, y + ry);
+    // The largest device radius is at most the sum of the mapped semi-axes.
+    let r = (rx * m.m11).hypot(rx * m.m12) + (ry * m.m21).hypot(ry * m.m22);
+    if !r.is_finite() {
+        return Cov::empty();
+    }
+    let step = if r > ELLIPSE_TOLERANCE { (1.0 - ELLIPSE_TOLERANCE / r).acos() * 2.0 } else { 1.0 };
+    let n = ((std::f64::consts::TAU / step).ceil() as usize).clamp(16, 1 << 14);
+    let pts: Vec<Pt> = (0..n)
+        .map(|i| {
+            let t = std::f64::consts::TAU * i as f64 / n as f64;
+            m.apply(cx + rx * t.cos(), cy + ry * t.sin())
+        })
+        .collect();
+    polygon(&pts, aa, limit)
+}
+
+/// The quad of the segment `a` to `b` stroked `half` either side, its ends
+/// extended by `ext` along it; `None` for a segment of no length.
+fn quad(a: Pt, b: Pt, half: f64, ext: f64) -> Option<[Pt; 4]> {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let len = (dx * dx + dy * dy).sqrt();
+    if len == 0.0 || !len.is_finite() {
+        return None;
+    }
+    let (ux, uy) = (dx / len, dy / len);
+    let (a, b) = ((a.0 - ux * ext, a.1 - uy * ext), (b.0 + ux * ext, b.1 + uy * ext));
+    let (nx, ny) = (-uy * half, ux * half);
+    Some([(a.0 + nx, a.1 + ny), (b.0 + nx, b.1 + ny), (b.0 - nx, b.1 - ny), (a.0 - nx, a.1 - ny)])
+}
+
+/// How wide a world-unit stroke of `half` either side of the direction
+/// (`dx`, `dy`) comes out in device pixels through `m`'s linear part.
+fn device_width(m: &Matrix, dx: f64, dy: f64, half: f64) -> f64 {
+    let len = (dx * dx + dy * dy).sqrt();
+    if len == 0.0 {
+        return 0.0;
+    }
+    let (nx, ny) = (-dy / len * half, dx / len * half);
+    let d = (dx * m.m11 + dy * m.m21, dx * m.m12 + dy * m.m22);
+    let v = (nx * m.m11 + ny * m.m21, nx * m.m12 + ny * m.m22);
+    let dl = (d.0 * d.0 + d.1 * d.1).sqrt();
+    if dl == 0.0 { 0.0 } else { 2.0 * (d.0 * v.1 - d.1 * v.0).abs() / dl }
+}
+
+/// The segment from `p1` to `p2` (world units) through `m`, stroked with
+/// flat caps (D744, D746): a World width is built in world space and
+/// transformed, a device width around the mapped segment; under one device
+/// pixel it draws one pixel wide. A segment of no length draws nothing.
+pub fn stroke(p1: Pt, p2: Pt, width: Width, m: &Matrix, aa: bool, limit: Rect) -> Cov {
+    let (d1, d2) = (m.apply(p1.0, p1.1), m.apply(p2.0, p2.1));
+    match width {
+        Width::World(w) if w > 0.0 => {
+            let (dx, dy) = (p2.0 - p1.0, p2.1 - p1.1);
+            if device_width(m, dx, dy, w / 2.0) < 1.0 {
+                return line(d1, d2, 1.0, aa, limit);
+            }
+            match quad(p1, p2, w / 2.0, 0.0) {
+                Some(q) => polygon(&q.map(|(x, y)| m.apply(x, y)), aa, limit),
+                None => Cov::empty(),
+            }
+        }
+        Width::World(_) => line(d1, d2, 1.0, aa, limit),
+        Width::Device(w) => line(d1, d2, w, aa, limit),
+    }
+}
+
+/// `outer` less `inner`, pixel by pixel (`inner` inside `outer`).
+fn minus(mut outer: Cov, inner: &Cov) -> Cov {
+    let w = outer.area.width();
+    for y in outer.area.top..outer.area.bottom {
+        for x in outer.area.left..outer.area.right {
+            let k = ((y - outer.area.top) * w + (x - outer.area.left)) as usize;
+            outer.alpha[k] = outer.alpha[k].saturating_sub(inner.get(x, y));
+        }
+    }
+    outer
+}
+
+/// The outline of the rectangle from (`x`, `y`) to (`x + w`, `y + h`)
+/// (world units) through `m`, the pen centred on its edges with mitred
+/// corners (D746): the outer rectangle grown by half the width less the
+/// inner one shrunk by it. Exact when `m` keeps axes; otherwise the four
+/// edges, each extended by half the width, filled together. A negative
+/// width or height draws nothing.
+pub fn frame((x, y, w, h): Rf, width: Width, m: &Matrix, aa: bool, limit: Rect) -> Cov {
+    if !(w >= 0.0 && h >= 0.0) {
+        return Cov::empty();
+    }
+    let corners = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)];
+    // Half the stroke either side of each edge, in device pixels along each
+    // device axis when `m` keeps axes.
+    let (hx, hy, world_half) = match width {
+        Width::World(pw) if pw > 0.0 => {
+            let half = pw / 2.0;
+            ((half * m.m11.abs()).max(0.5), (half * m.m22.abs()).max(0.5), Some(half))
+        }
+        Width::World(_) => (0.5, 0.5, None),
+        Width::Device(pw) => (pw.max(1.0) / 2.0, pw.max(1.0) / 2.0, None),
+    };
+    if m.axis_aligned() {
+        let (a, b) = (m.apply(x, y), m.apply(x + w, y + h));
+        let (x0, x1, y0, y1) = (a.0.min(b.0), a.0.max(b.0), a.1.min(b.1), a.1.max(b.1));
+        let outer = rect(x0 - hx, y0 - hy, x1 + hx, y1 + hy, aa, limit);
+        if outer.is_empty() || x1 - x0 <= 2.0 * hx || y1 - y0 <= 2.0 * hy {
+            return outer;
+        }
+        let inner = rect(x0 + hx, y0 + hy, x1 - hx, y1 - hy, aa, limit);
+        return minus(outer, &inner);
+    }
+    let det = m.determinant().abs().sqrt();
+    let (outer, inner) = match world_half {
+        // The rectangles in world space, mitred by construction, mapped.
+        Some(half) if 2.0 * half * det >= 1.0 => {
+            let grow = |d: f64| [(x - d, y - d), (x + w + d, y - d), (x + w + d, y + h + d), (x - d, y + h + d)];
+            let o = grow(half).map(|(px, py)| m.apply(px, py));
+            let i = (w > 2.0 * half && h > 2.0 * half).then(|| grow(-half).map(|(px, py)| m.apply(px, py)));
+            (o, i)
+        }
+        // The mapped parallelogram offset by the device width, mitred.
+        _ => {
+            let d = corners.map(|(px, py)| m.apply(px, py));
+            let half = hx.max(0.5);
+            match offset(&d, half) {
+                Some(o) => (o, offset(&d, -half)),
+                None => return Cov::empty(),
+            }
+        }
+    };
+    match inner {
+        Some(mut i) => {
+            // The hole runs the other way round.
+            i.reverse();
+            polygons(&[&outer[..], &i[..]], aa, limit)
+        }
+        None => polygon(&outer, aa, limit),
+    }
+}
+
+/// The convex quadrilateral `p` with each edge moved `d` outward (inward
+/// for a negative `d`), corners mitred; `None` when it is degenerate or an
+/// inward move turns it inside out.
+fn offset(p: &[Pt; 4], d: f64) -> Option<[Pt; 4]> {
+    let area: f64 = (0..4).map(|i| p[i].0 * p[(i + 1) % 4].1 - p[(i + 1) % 4].0 * p[i].1).sum::<f64>() / 2.0;
+    if area == 0.0 || !area.is_finite() {
+        return None;
+    }
+    // Outward is to the right of each edge for a positive (y-down
+    // clockwise) area.
+    let side = if area > 0.0 { -1.0 } else { 1.0 };
+    let line = |i: usize| -> Option<(Pt, Pt)> {
+        let (a, b) = (p[i], p[(i + 1) % 4]);
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let len = dx.hypot(dy);
+        if len == 0.0 {
+            return None;
+        }
+        let (nx, ny) = (dy / len * d * -side, -dx / len * d * -side);
+        Some(((a.0 + nx, a.1 + ny), (dx, dy)))
+    };
+    let mut out = [(0.0, 0.0); 4];
+    for (i, o) in out.iter_mut().enumerate() {
+        let ((a, u), (b, v)) = (line((i + 3) % 4)?, line(i)?);
+        let den = u.0 * v.1 - u.1 * v.0;
+        if den == 0.0 {
+            return None;
+        }
+        let t = ((b.0 - a.0) * v.1 - (b.1 - a.1) * v.0) / den;
+        *o = (a.0 + u.0 * t, a.1 + u.1 * t);
+    }
+    // Inside out: the area changed sign or the edges reversed.
+    let new: f64 = (0..4).map(|i| out[i].0 * out[(i + 1) % 4].1 - out[(i + 1) % 4].0 * out[i].1).sum::<f64>() / 2.0;
+    let same = (0..4).all(|i| {
+        let (e, f) = (
+            (p[(i + 1) % 4].0 - p[i].0, p[(i + 1) % 4].1 - p[i].1),
+            (out[(i + 1) % 4].0 - out[i].0, out[(i + 1) % 4].1 - out[i].1),
+        );
+        e.0 * f.0 + e.1 * f.1 > 0.0
+    });
+    (new * area > 0.0 && same).then_some(out)
 }
 
 #[cfg(test)]

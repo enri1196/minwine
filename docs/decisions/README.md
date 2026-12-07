@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-732 entries: 721 active, 11 superseded.
+734 entries: 723 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -747,7 +747,7 @@ is in `claude.md`, section "Decisions".
 | D732 | M9 Task 45: the target scripts amended from the first runs (amends D242) | active | M9 | — | — | [D732-m9-task-45-the-target-scripts-amended-from-the-first-runs-amends-d242.md](D732-m9-task-45-the-target-scripts-amended-from-the-first-runs-amends-d242.md) |
 | D733 | M9 Task 45: target runs in an owned headless sway; input through wtype and sway's seat commands | active | M9 | D734 | — | [D733-m9-task-45-target-runs-in-an-owned-headless-sway-input-through-wtype-and-sway-s-seat-commands.md](D733-m9-task-45-target-runs-in-an-owned-headless-sway-input-through-wtype-and-sway-s-seat-commands.md) |
 | D734 | M9 Task 45: keys through xtask's own virtual keyboard with a real keymap (rustix in xtask); SumatraPDF's second instance exits 1 (amends D733, D542) | active | M9 | — | — | [D734-m9-task-45-keys-through-xtask-s-own-virtual-keyboard-with-a-real-keymap-rustix-in-xtask-sumatrapdf-s-second-instance-exits-1.md](D734-m9-task-45-keys-through-xtask-s-own-virtual-keyboard-with-a-real-keymap-rustix-in-xtask-sumatrapdf-s-second-instance-exits-1.md) |
-| D735 | M9 Task 46: absent DLLs, generated System32 images with no exports whose imports fail closed (amends D224) | active | M9 | D739, D743, D744 | — | [D735-m9-task-46-absent-dlls-generated-system32-images-with-no-exports-whose-imports-fail-closed-amends-d224.md](D735-m9-task-46-absent-dlls-generated-system32-images-with-no-exports-whose-imports-fail-closed-amends-d224.md) |
+| D735 | M9 Task 46: absent DLLs, generated System32 images with no exports whose imports fail closed (amends D224) | active | M9 | D739, D743, D744, D745 | — | [D735-m9-task-46-absent-dlls-generated-system32-images-with-no-exports-whose-imports-fail-closed-amends-d224.md](D735-m9-task-46-absent-dlls-generated-system32-images-with-no-exports-whose-imports-fail-closed-amends-d224.md) |
 | D736 | bcryptprimitives.dll's ProcessPrng moves from M11 to M9 (amends D195, D568) | active | M9 | D742 | — | [D736-bcryptprimitives-processprng-moves-from-m11-to-m9-amends-d195-d568.md](D736-bcryptprimitives-processprng-moves-from-m11-to-m9-amends-d195-d568.md) |
 | D737 | M9 Task 46: msimg32, sensapi, InternetCrackUrl, GetUserProfileDirectoryW and ProcessPrng | active | M9 | — | — | [D737-m9-task-46-msimg32-sensapi-internetcrackurl-getuserprofiledirectoryw-and-processprng.md](D737-m9-task-46-msimg32-sensapi-internetcrackurl-getuserprofiledirectoryw-and-processprng.md) |
 | D738 | M9 Task 46 step 2: the functions the runs reach, and oleaut32's error-info recursion | active | M9 | — | — | [D738-m9-task-46-step-2-the-functions-the-runs-reach-and-oleaut32-s-error-info-recursion.md](D738-m9-task-46-step-2-the-functions-the-runs-reach-and-oleaut32-s-error-info-recursion.md) |
@@ -756,6 +756,8 @@ is in `claude.md`, section "Decisions".
 | D741 | Target runs use the release engine; GDI blit fast paths and presenting a frame copy | active | M9 | — | — | [D741-target-runs-use-the-release-engine-gdi-blit-fast-paths-and-presenting-a-frame-copy.md](D741-target-runs-use-the-release-engine-gdi-blit-fast-paths-and-presenting-a-frame-copy.md) |
 | D742 | M9 Task 46: corpus confirmation; fd, 7za, busybox64u, bat, lz4 and ninja lose needs=M9, rg loses needs=M11 (amends D179, D195, D736) | active | M9 | — | — | [D742-m9-task-46-corpus-confirmation-fd-7za-busybox64u-bat-lz4-and-ninja-lose-needs-m9-rg-loses-needs-m11.md](D742-m9-task-46-corpus-confirmation-fd-7za-busybox64u-bat-lz4-and-ninja-lose-needs-m9-rg-loses-needs-m11.md) |
 | D743 | M9 Task 46 step 4: comctl32's trackbar class, and gdiplus.dll absent (amends D440, D735) | active | M9 | D744 | — | [D743-m9-task-46-step-4-comctl32-s-trackbar-class-and-gdiplus-dll-absent.md](D743-m9-task-46-step-4-comctl32-s-trackbar-class-and-gdiplus-dll-absent.md) |
-| D744 | M9 Task 46: gdiplus.dll, the 35 functions SumatraPDF 3.6.1 reaches (amends D335, D735, D743) | active | M9 | — | — | [D744-m9-task-46-gdiplus-the-35-functions-sumatrapdf-reaches.md](D744-m9-task-46-gdiplus-the-35-functions-sumatrapdf-reaches.md) |
+| D744 | M9 Task 46: gdiplus.dll, the 35 functions SumatraPDF 3.6.1 reaches (amends D335, D735, D743) | active | M9 | D746 | — | [D744-m9-task-46-gdiplus-the-35-functions-sumatrapdf-reaches.md](D744-m9-task-46-gdiplus-the-35-functions-sumatrapdf-reaches.md) |
+| D745 | A lookup-miss log: every failed procedure lookup named, in a file the host environment names (amends D735) | active | M9 | — | — | [D745-a-lookup-miss-log-every-failed-procedure-lookup-named-in-a-file-the-host-environment-names.md](D745-a-lookup-miss-log-every-failed-procedure-lookup-named-in-a-file-the-host-environment-names.md) |
+| D746 | M9 Task 46 follow-up: gdiplus's caption and close-button set: GdipCreatePen1, world transforms, ellipses and pen rectangles (amends D744) | active | M9 | — | — | [D746-m9-task-46-gdiplus-the-caption-and-close-button-set-pen1-world-transforms-ellipses-and-pen-rectangles.md](D746-m9-task-46-gdiplus-the-caption-and-close-button-set-pen1-world-transforms-ellipses-and-pen-rectangles.md) |
 
 <!-- index:end -->

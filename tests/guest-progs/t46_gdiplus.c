@@ -1,8 +1,8 @@
 // level: crt
 // link: gdiplus gdi32 user32
 //
-// M9 Task 46 follow-up (D744): gdiplus.dll's 35 functions, the three
-// tiers SumatraPDF 3.6.1 reaches.
+// M9 Task 46 follow-up (D744, D746): gdiplus.dll's functions, the three
+// tiers SumatraPDF 3.6.1 reaches and its caption and close-button set.
 //
 // - A: GdiplusStartup's arguments, versions and hooks; GdiplusNotInitialized
 //   before it; GdipAlloc/GdipFree; bitmaps over a caller's buffer
@@ -18,6 +18,12 @@
 //   GdipSaveImageToFile's PNG file (its signature and IHDR).
 // - D744 §9: gdi32's CreateDIBSection over a file mapping, which
 //   SumatraPDF's page rendering reaches after GDI+.
+// - D746: GdipCreatePen1's checks; the world transform (Translate and
+//   Scale, prepended and appended, the right-to-left mirror of
+//   SumatraPDF's DrawCloseButton) applied to fills, lines, ellipses and pen
+//   rectangles; a World pen's width scaled with it, a zero width one
+//   pixel; FillEllipseI aliased and anti-aliased; DrawRectangleI's
+//   outline.
 //
 // Self-checking (D49): "FAIL <what>" for each difference and the failure
 // count as the exit code. Many rules are minwine's reading (D744's
@@ -70,6 +76,11 @@ GpStatus WINAPI GdipCreateSolidFill(DWORD, P *);
 GpStatus WINAPI GdipSetSolidFillColor(P, DWORD);
 GpStatus WINAPI GdipDeleteBrush(P);
 GpStatus WINAPI GdipCreatePen2(P, float, INT, P *);
+GpStatus WINAPI GdipCreatePen1(DWORD, float, INT, P *);
+GpStatus WINAPI GdipScaleWorldTransform(P, float, float, INT);
+GpStatus WINAPI GdipTranslateWorldTransform(P, float, float, INT);
+GpStatus WINAPI GdipFillEllipseI(P, P, INT, INT, INT, INT);
+GpStatus WINAPI GdipDrawRectangleI(P, P, INT, INT, INT, INT);
 GpStatus WINAPI GdipDeletePen(P);
 GpStatus WINAPI GdipFillRectangleI(P, P, INT, INT, INT, INT);
 GpStatus WINAPI GdipDrawLineI(P, P, INT, INT, INT, INT);
@@ -256,6 +267,133 @@ static void tier_b_bitmap(void) {
     GdipDeleteGraphics(g);
     GdipDisposeImage(bmp);
     expect("delete brush", GdipDeleteBrush(brush), OK);
+}
+
+static DWORD buf16[16 * 16];
+
+/// A fresh 16 x 16 ARGB bitmap's graphics over buf16, cleared, with
+/// smoothing `mode`.
+static P graphics16(P *bmp, int mode) {
+    P g = NULL;
+    memset(buf16, 0, sizeof buf16);
+    GdipCreateBitmapFromScan0(16, 16, 64, ARGB32, (BYTE *)buf16, bmp);
+    GdipGetImageGraphicsContext(*bmp, &g);
+    GdipSetSmoothingMode(g, mode);
+    return g;
+}
+
+static void done16(P g, P bmp) {
+    GdipDeleteGraphics(g);
+    GdipDisposeImage(bmp);
+}
+
+#define AT(x, y) buf16[(y) * 16 + (x)]
+#define ALPHA(x, y) (AT(x, y) >> 24)
+
+static void d746(void) {
+    P bmp, g, brush, pen;
+    // GdipCreatePen1 (D746 §3): CreatePen2's checks.
+    expect("pen1 null out", GdipCreatePen1(0xFF000000, 1.0f, 0, NULL), INVALID_PARAMETER);
+    expect("pen1 display unit", GdipCreatePen1(0xFF000000, 1.0f, 1, &pen), INVALID_PARAMETER);
+    expect("pen1 negative", GdipCreatePen1(0xFF000000, -2.0f, 0, &pen), INVALID_PARAMETER);
+    expect("pen1 unit 7", GdipCreatePen1(0xFF000000, 1.0f, 7, &pen), INVALID_PARAMETER);
+    GdipCreateSolidFill(0xFF102030, &brush);
+
+    // Translate, prepended: an aliased 2 x 1 fill moves to (4, 2).
+    g = graphics16(&bmp, 3);
+    expect("translate bad order", GdipTranslateWorldTransform(g, 1.0f, 1.0f, 2), INVALID_PARAMETER);
+    expect("scale nan", GdipScaleWorldTransform(g, 0.0f / 0.0f, 1.0f, 0), INVALID_PARAMETER);
+    expect("translate wrong object", GdipTranslateWorldTransform(brush, 1.0f, 1.0f, 0), INVALID_PARAMETER);
+    expect("translate", GdipTranslateWorldTransform(g, 4.0f, 2.0f, 0), OK);
+    GdipFillRectangleI(g, brush, 0, 0, 2, 1);
+    expect("translated count", count_nonzero(buf16, 256), 2);
+    expect("translated (4,2)", AT(4, 2), 0xFF102030);
+    expect("translated (5,2)", AT(5, 2), 0xFF102030);
+    done16(g, bmp);
+
+    // DrawCloseButton's mirror: Scale(-1, 1), Translate(16, 0) appended:
+    // x maps to 16 - x, so 1..3 lands on 13..15 (centres 13 and 14).
+    g = graphics16(&bmp, 3);
+    expect("mirror scale", GdipScaleWorldTransform(g, -1.0f, 1.0f, 0), OK);
+    expect("mirror translate", GdipTranslateWorldTransform(g, 16.0f, 0.0f, 1), OK);
+    GdipFillRectangleI(g, brush, 1, 0, 2, 1);
+    expect("mirrored count", count_nonzero(buf16, 256), 2);
+    expect("mirrored (13,0)", AT(13, 0), 0xFF102030);
+    expect("mirrored (14,0)", AT(14, 0), 0xFF102030);
+    // Then TranslateTransform(2, 3), prepended: before the mirror.
+    GdipTranslateWorldTransform(g, 2.0f, 3.0f, 0);
+    GdipFillRectangleI(g, brush, 1, 0, 2, 1);
+    expect("mirrored then moved (11,3)", AT(11, 3), 0xFF102030);
+    expect("mirrored then moved (12,3)", AT(12, 3), 0xFF102030);
+    done16(g, bmp);
+    // The same two in the other order (the translation prepended) lands
+    // left of the bitmap: nothing drawn.
+    g = graphics16(&bmp, 3);
+    GdipScaleWorldTransform(g, -1.0f, 1.0f, 0);
+    GdipTranslateWorldTransform(g, 16.0f, 0.0f, 0);
+    GdipFillRectangleI(g, brush, 1, 0, 2, 1);
+    expect("prepended translation count", count_nonzero(buf16, 256), 0);
+    done16(g, bmp);
+
+    // FillEllipseI (D746 §4): an 8 x 8 circle at (0, 0).
+    g = graphics16(&bmp, 3);
+    expect("ellipse wrong brush", GdipFillEllipseI(g, g, 0, 0, 8, 8), INVALID_PARAMETER);
+    expect("ellipse empty", GdipFillEllipseI(g, brush, 0, 0, 8, 0), OK);
+    expect("ellipse empty count", count_nonzero(buf16, 256), 0);
+    expect("ellipse aliased", GdipFillEllipseI(g, brush, 0, 0, 8, 8), OK);
+    int n = count_nonzero(buf16, 256);
+    expect_true("ellipse aliased about pi 4 squared pixels", n >= 44 && n <= 56);
+    expect("ellipse centre", AT(4, 4), 0xFF102030);
+    expect("ellipse corner", AT(0, 0), 0);
+    expect("ellipse outside", AT(9, 4), 0);
+    done16(g, bmp);
+    g = graphics16(&bmp, 4);
+    GdipFillEllipseI(g, brush, 0, 0, 8, 8);
+    expect("ellipse aa centre", AT(4, 4), 0xFF102030);
+    expect_true("ellipse aa left edge partial", ALPHA(0, 4) > 64 && ALPHA(0, 4) < 192);
+    expect("ellipse aa corner", AT(0, 0), 0);
+    done16(g, bmp);
+
+    // DrawRectangleI (D746 §4): a 1-pixel pen centred on the edges of
+    // (2, 2)-(6, 5): the ring of centres 2..6 x 2..5 less 3..5 x 3..4.
+    g = graphics16(&bmp, 3);
+    expect("pixel pen", GdipCreatePen1(0xFF0000FF, 1.0f, 2, &pen), OK);
+    expect("rectangle wrong pen", GdipDrawRectangleI(g, brush, 2, 2, 4, 3), INVALID_PARAMETER);
+    expect("rectangle negative", GdipDrawRectangleI(g, pen, 2, 2, -4, 3), OK);
+    expect("rectangle negative count", count_nonzero(buf16, 256), 0);
+    expect("rectangle", GdipDrawRectangleI(g, pen, 2, 2, 4, 3), OK);
+    expect("rectangle count", count_nonzero(buf16, 256), 14);
+    expect("rectangle (2,2)", AT(2, 2), 0xFF0000FF);
+    expect("rectangle (6,5)", AT(6, 5), 0xFF0000FF);
+    expect("rectangle inside (4,3)", AT(4, 3), 0);
+    // A pixel pen is not scaled by the world transform: still 1 pixel.
+    memset(buf16, 0, sizeof buf16);
+    GdipScaleWorldTransform(g, 2.0f, 2.0f, 0);
+    GdipDrawLineI(g, pen, 0, 3, 8, 3);
+    expect("pixel pen scaled row 6", AT(4, 6), 0xFF0000FF);
+    expect("pixel pen scaled row 5", AT(4, 5), 0);
+    expect("pixel pen scaled row 7", AT(4, 7), 0);
+    GdipDeletePen(pen);
+    done16(g, bmp);
+
+    // A World pen is: width 1 under Scale(2, 2) is rows 5 (half), 6 and 7
+    // (half) around y = 6; width 0 is one pixel (Learn).
+    g = graphics16(&bmp, 4);
+    GdipScaleWorldTransform(g, 2.0f, 2.0f, 0);
+    expect("world pen", GdipCreatePen1(0xFF00FF00, 1.0f, 0, &pen), OK);
+    GdipDrawLineI(g, pen, 0, 3, 8, 3);
+    expect("world pen row 6", AT(4, 6), 0xFF00FF00);
+    expect_true("world pen row 5 half", ALPHA(4, 5) >= 0x7E && ALPHA(4, 5) <= 0x81);
+    expect("world pen row 4", AT(4, 4), 0);
+    GdipDeletePen(pen);
+    memset(buf16, 0, sizeof buf16);
+    GdipCreatePen1(0xFF00FF00, 0.0f, 0, &pen);
+    GdipDrawLineI(g, pen, 0, 3, 8, 3);
+    expect("zero pen row 6", AT(4, 6), 0xFF00FF00);
+    expect("zero pen row 5", AT(4, 5), 0);
+    GdipDeletePen(pen);
+    done16(g, bmp);
+    GdipDeleteBrush(brush);
 }
 
 #define TW 64
@@ -475,6 +613,7 @@ int main(void) {
     tier_a();
     tier_b_bitmap();
     tier_b_hdc();
+    d746();
     tier_c();
     dib_over_mapping();
     GdiplusShutdown(token);

@@ -8164,7 +8164,7 @@ gdiplus.dll	GdipCreatePathGradient	later	later	missing	POST	post-M9	tier-default
 gdiplus.dll	GdipCreatePathGradientFromPath	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 gdiplus.dll	GdipCreatePathGradientI	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 gdiplus.dll	GdipCreatePathIter	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-gdiplus.dll	GdipCreatePen1	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+gdiplus.dll	GdipCreatePen1	later	M9	partial	T46	M9	target-blockers	t46-gdiplus
 gdiplus.dll	GdipCreatePen2	later	M9	partial	T46	M9	target-blockers	t46-gdiplus
 gdiplus.dll	GdipCreateRegion	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 gdiplus.dll	GdipCreateRegionHrgn	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -8239,7 +8239,7 @@ gdiplus.dll	GdipDrawPieI	later	later	missing	POST	post-M9	tier-default-post-m9	p
 gdiplus.dll	GdipDrawPolygon	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 gdiplus.dll	GdipDrawPolygonI	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 gdiplus.dll	GdipDrawRectangle	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-gdiplus.dll	GdipDrawRectangleI	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+gdiplus.dll	GdipDrawRectangleI	later	M9	partial	T46	M9	target-blockers	t46-gdiplus
 gdiplus.dll	GdipDrawRectangles	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 gdiplus.dll	GdipDrawRectanglesI	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 gdiplus.dll	GdipDrawString	later	M9	partial	T46	M9	target-blockers	t46-gdiplus
@@ -8262,7 +8262,7 @@ gdiplus.dll	GdipFillClosedCurve2	later	later	missing	POST	post-M9	tier-default-p
 gdiplus.dll	GdipFillClosedCurve2I	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 gdiplus.dll	GdipFillClosedCurveI	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 gdiplus.dll	GdipFillEllipse	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-gdiplus.dll	GdipFillEllipseI	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+gdiplus.dll	GdipFillEllipseI	later	M9	partial	T46	M9	target-blockers	t46-gdiplus
 gdiplus.dll	GdipFillPath	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 gdiplus.dll	GdipFillPie	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 gdiplus.dll	GdipFillPieI	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -8545,7 +8545,7 @@ gdiplus.dll	GdipScaleMatrix	later	later	missing	POST	post-M9	tier-default-post-m
 gdiplus.dll	GdipScalePathGradientTransform	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 gdiplus.dll	GdipScalePenTransform	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 gdiplus.dll	GdipScaleTextureTransform	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-gdiplus.dll	GdipScaleWorldTransform	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+gdiplus.dll	GdipScaleWorldTransform	later	M9	partial	T46	M9	target-blockers	t46-gdiplus
 gdiplus.dll	GdipSetAdjustableArrowCapFillState	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 gdiplus.dll	GdipSetAdjustableArrowCapHeight	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 gdiplus.dll	GdipSetAdjustableArrowCapMiddleInset	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -8662,7 +8662,7 @@ gdiplus.dll	GdipTranslatePenTransform	later	later	missing	POST	post-M9	tier-defa
 gdiplus.dll	GdipTranslateRegion	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 gdiplus.dll	GdipTranslateRegionI	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 gdiplus.dll	GdipTranslateTextureTransform	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-gdiplus.dll	GdipTranslateWorldTransform	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+gdiplus.dll	GdipTranslateWorldTransform	later	M9	partial	T46	M9	target-blockers	t46-gdiplus
 gdiplus.dll	GdipVectorTransformMatrixPoints	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 gdiplus.dll	GdipVectorTransformMatrixPointsI	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 gdiplus.dll	GdipWarpPath	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked

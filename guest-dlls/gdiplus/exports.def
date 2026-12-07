@@ -1,5 +1,6 @@
-; Exports of our gdiplus.dll (D744): the 35 flat-API functions SumatraPDF
-; 3.6.1's scripted runs reach (Task 46 step 4's tiers A, B and C). Every
+; Exports of our gdiplus.dll (D744, D746): the 35 flat-API functions
+; SumatraPDF 3.6.1's scripted runs reach (Task 46 step 4's tiers A, B and
+; C) and D746's caption and close-button set. Every
 ; other gdiplus function is absent (D54, D735): a fail-closed thunk for a
 ; static import, NULL from GetProcAddress.
 LIBRARY gdiplus.dll
@@ -10,6 +11,7 @@ GdipCreateBitmapFromHBITMAP
 GdipCreateBitmapFromScan0
 GdipCreateFontFromLogfontA
 GdipCreateFromHDC
+GdipCreatePen1
 GdipCreatePen2
 GdipCreateSolidFill
 GdipDeleteBrush
@@ -19,13 +21,16 @@ GdipDeletePen
 GdipDeleteStringFormat
 GdipDisposeImage
 GdipDrawLineI
+GdipDrawRectangleI
 GdipDrawString
+GdipFillEllipseI
 GdipFillRectangleI
 GdipFree
 GdipGetImageEncoders
 GdipGetImageEncodersSize
 GdipGetImageGraphicsContext
 GdipSaveImageToFile
+GdipScaleWorldTransform
 GdipSetCompositingMode
 GdipSetCompositingQuality
 GdipSetPageUnit
@@ -37,5 +42,6 @@ GdipSetStringFormatLineAlign
 GdipSetStringFormatTrimming
 GdipSetTextRenderingHint
 GdipStringFormatGetGenericDefault
+GdipTranslateWorldTransform
 GdiplusShutdown
 GdiplusStartup

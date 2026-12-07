@@ -39,7 +39,10 @@
 //! `target/targets-run/<id>/<UTC time>-<engine>/`, writes `metadata.json`
 //! (what makes it reproducible) and `result.json`, and runs in a headless
 //! sway it starts in an owned runtime directory with an owned configuration
-//! (D733, `sway.rs`), never the user's session. Nothing may play audio:
+//! (D733, `sway.rs`), never the user's session. Each program started gets
+//! `MINWINE_LOOKUP_MISSES` naming `<run>/lookup-misses` (a `launch` step's,
+//! `<run>/launched-lookup-misses`), minwine's lookup-miss log (D745), and
+//! `result.json` names the logs that were written. Nothing may play audio:
 //! SDL's audio driver is `dummy`, PulseAudio and PipeWire are out of reach
 //! (the owned runtime directory has no sockets of theirs; `PULSE_SERVER` and
 //! `PIPEWIRE_REMOTE` name nothing), and Proton's winepulse and winealsa are
@@ -1251,6 +1254,19 @@ impl Launched {
     }
 }
 
+/// The lookup-miss logs a run keeps (D745): the run's program's and a
+/// `launch` step's.
+const MISSES: &str = "lookup-misses";
+const LAUNCHED_MISSES: &str = "launched-lookup-misses";
+
+/// `cmd` with minwine's lookup-miss log (D745) in `dir`, by an absolute
+/// path; other engines ignore the variable.
+fn with_miss_log(mut cmd: Command, dir: &Path, name: &str) -> Command {
+    let path = std::path::absolute(dir.join(name)).unwrap_or_else(|_| dir.join(name));
+    cmd.env("MINWINE_LOOKUP_MISSES", path);
+    cmd
+}
+
 fn spawn(mut cmd: Command, x: &Exec, out: &Path, err: &Path) -> Result<Child> {
     let create = |p: &Path| std::fs::File::create(p).map_err(|e| format!("{}: {e}", p.display()));
     cmd.env(MARK, x.token).stdin(Stdio::null()).stdout(create(out)?).stderr(create(err)?).process_group(0);
@@ -1367,7 +1383,7 @@ pub fn execute(run: &Run, fixtures: &Path, x: &Exec) -> Result<Outcome> {
     let (out_path, err_path) = (out.join("stdout"), out.join("stderr"));
     let start = Instant::now();
     let deadline = start + run.timeout;
-    let mut child = spawn((x.command)(&run.args), x, &out_path, &err_path)?;
+    let mut child = spawn(with_miss_log((x.command)(&run.args), &out, MISSES), x, &out_path, &err_path)?;
     let pgid = child.id();
     let mut launched: Option<Launched> = None;
     let mut steps = Vec::new();
@@ -1413,7 +1429,7 @@ pub fn execute(run: &Run, fixtures: &Path, x: &Exec) -> Result<Outcome> {
             },
             Step::Launch(args) => {
                 let (o, e) = (out.join("launched-stdout"), out.join("launched-stderr"));
-                spawn((x.command)(args), x, &o, &e).map(|c| {
+                spawn(with_miss_log((x.command)(args), &out, LAUNCHED_MISSES), x, &o, &e).map(|c| {
                     let pgid = c.id();
                     launched = Some(Launched { child: c, pgid, start: Instant::now(), ended: None });
                     String::new()
@@ -1520,7 +1536,7 @@ pub fn execute(run: &Run, fixtures: &Path, x: &Exec) -> Result<Outcome> {
 
 fn outcome_json(o: &Outcome, root: &Path, out: &Path) -> Json {
     let rel = |p: PathBuf| p.strip_prefix(root).unwrap_or(&p).display().to_string();
-    Json::obj(&[
+    let mut fields = vec![
         ("run", Json::str(&o.name)),
         ("status", Json::str(o.status.name())),
         ("ended", Json::str(&o.ended)),
@@ -1553,7 +1569,15 @@ fn outcome_json(o: &Outcome, root: &Path, out: &Path) -> Json {
         ("leaked", Json::strs(&o.leaked)),
         ("stdout", Json::str(rel(out.join(&o.name).join("stdout")))),
         ("stderr", Json::str(rel(out.join(&o.name).join("stderr")))),
-    ])
+    ];
+    // The lookup-miss logs that were written (D745).
+    for (key, name) in [("lookup_misses", MISSES), ("launched_lookup_misses", LAUNCHED_MISSES)] {
+        let p = out.join(&o.name).join(name);
+        if p.is_file() {
+            fields.push((key, Json::str(rel(p))));
+        }
+    }
+    Json::obj(&fields)
 }
 
 /// Options of `targets run`.
@@ -1932,6 +1956,17 @@ mod tests {
 
     fn case(body: &str) -> Result<Case> {
         parse_case("t", "case.txt", body)
+    }
+
+    /// D745: each program gets its lookup-miss log by an absolute path.
+    #[test]
+    fn programs_get_a_lookup_miss_log_in_the_run_directory() {
+        let cmd = with_miss_log(Command::new("true"), Path::new("target/x/gui"), MISSES);
+        let env: Vec<_> = cmd.get_envs().collect();
+        assert_eq!(env.len(), 1);
+        assert_eq!(env[0].0, "MINWINE_LOOKUP_MISSES");
+        let v = PathBuf::from(env[0].1.unwrap());
+        assert!(v.is_absolute() && v.ends_with("target/x/gui/lookup-misses"), "{v:?}");
     }
 
     #[test]

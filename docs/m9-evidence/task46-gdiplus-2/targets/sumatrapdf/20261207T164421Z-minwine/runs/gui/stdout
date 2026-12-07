@@ -1,0 +1,20 @@
+ParseFlags: argName: '-page', arg: 40
+Starting: 'Z:\home\enrico\Projects\minwine\target\targets-run\sumatrapdf\20261207T164421Z-minwine\app\SumatraPDF-3.6.1-64.exe -page 2 fixture-a.pdf'
+  ver 3.6.1, flags.install: 0, flags.uninstall: 0
+LoadSettings('Z:\home\enrico\Projects\minwine\target\targets-run\sumatrapdf\20261207T164421Z-minwine\app\SumatraPDF-settings.txt') took 0.10 ms
+LoadArgs: cleanPath='fixture-a.pdf', path='Z:\home\enrico\Projects\minwine\target\targets-run\sumatrapdf\20261207T164421Z-minwine\app\fixture-a.pdf'
+CreateToolbar: setting toolbar font size to 12 (default size: 12)
+_uploadDebugReport: !hwnd
+_uploadDebugReport skipping because !shouldUpload
+_uploadDebugReport: !treeView->hwnd
+_uploadDebugReport skipping because !shouldUpload
+_uploadDebugReport: !hwnd
+_uploadDebugReport skipping because !shouldUpload
+_uploadDebugReport: !treeView->hwnd
+_uploadDebugReport skipping because !shouldUpload
+CreateControllerForEngineOrFile: 'Z:\home\enrico\Projects\minwine\target\targets-run\sumatrapdf\20261207T164421Z-minwine\app\fixture-a.pdf', 3 pages, took  0 ms
+LoadDocument: 0.51 ms, 3 pages for 'Z:\home\enrico\Projects\minwine\target\targets-run\sumatrapdf\20261207T164421Z-minwine\app\fixture-a.pdf'
+DisplayModel::BuildPagesInfo started
+DisplayModel::BuildPagesInfo took 0.00 ms
+FileWatcherSubscribe: starting a thread
+StartMonitoringDirForChangesAPC() Z:\home\enrico\Projects\minwine\target\targets-run\sumatrapdf\20261207T164421Z-minwine\app

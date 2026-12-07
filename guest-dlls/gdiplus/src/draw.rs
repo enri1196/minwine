@@ -1,5 +1,6 @@
-//! Tier B's drawing (D744 §4): rectangles, lines and strings, sent to the
-//! host with the graphics' `GpTarget` (its DC or bitmap and its state).
+//! Tier B's drawing (D744 §4) and D746's: rectangles, ellipses, lines, pen
+//! rectangles and strings, sent to the host with the graphics' `GpTarget`
+//! (its DC or bitmap and its state, its world transform included).
 //! The pixels are `crates/gdiplus`'s.
 
 use nt_types::abi::RectF;
@@ -37,27 +38,62 @@ pub extern "system" fn GdipFillRectangleI(graphics: u64, brush: u64, x: i32, y: 
     send(&[sel::GP_FILL, target, u64::from(argb), fl(x as f32), fl(y as f32), fl(w as f32), fl(h as f32)])
 }
 
+/// The graphics' target block and the pen's colour, width slot and
+/// `world` flag (D746): a World pen's width in world units, transformed
+/// with the geometry on the host; any other unit's converted to device
+/// pixels by the graphics' resolution here (D744).
+fn target_and_pen(graphics: u64, pen: u64) -> Option<(u64, u32, u64, u64)> {
+    let g = objects::get::<Graphics>(graphics, TAG_GRAPHICS)?;
+    let p = objects::get::<Pen>(pen, TAG_PEN)?;
+    let (gr, pn) = (g.read(), p.read());
+    let (width, world) = match pn.unit {
+        0 => (pn.width, 1),
+        u => (pn.width * unit_scale(u, gr.dpi).unwrap_or(1.0), 0),
+    };
+    Some((field!(g, Graphics.target).addr(), pn.argb, fl(width), world))
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn GdipDrawLineI(graphics: u64, pen: u64, x1: i32, y1: i32, x2: i32, y2: i32) -> u32 {
-    let Some(g) = objects::get::<Graphics>(graphics, TAG_GRAPHICS) else { return INVALID_PARAMETER };
-    let Some(p) = objects::get::<Pen>(pen, TAG_PEN) else { return INVALID_PARAMETER };
-    let (gr, pn) = (g.read(), p.read());
-    // The width in device pixels: World by the page unit, the others by
-    // the graphics' resolution (D744).
-    let width = match pn.unit {
-        0 => pn.width * gr.target.scale,
-        u => pn.width * unit_scale(u, gr.dpi).unwrap_or(1.0),
-    };
-    let target = field!(g, Graphics.target).addr();
+    let Some((target, argb, width, world)) = target_and_pen(graphics, pen) else { return INVALID_PARAMETER };
     send(&[
         sel::GP_LINE,
         target,
-        u64::from(pn.argb),
-        fl(width),
+        u64::from(argb),
+        width,
         fl(x1 as f32),
         fl(y1 as f32),
         fl(x2 as f32),
         fl(y2 as f32),
+        world,
+    ])
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GdipFillEllipseI(graphics: u64, brush: u64, x: i32, y: i32, w: i32, h: i32) -> u32 {
+    let Some((target, _, argb)) = target_and_colour(graphics, brush) else { return INVALID_PARAMETER };
+    if w <= 0 || h <= 0 {
+        return OK;
+    }
+    send(&[sel::GP_ELLIPSE, target, u64::from(argb), fl(x as f32), fl(y as f32), fl(w as f32), fl(h as f32)])
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GdipDrawRectangleI(graphics: u64, pen: u64, x: i32, y: i32, w: i32, h: i32) -> u32 {
+    let Some((target, argb, width, world)) = target_and_pen(graphics, pen) else { return INVALID_PARAMETER };
+    if w < 0 || h < 0 {
+        return OK;
+    }
+    send(&[
+        sel::GP_FRAME,
+        target,
+        u64::from(argb),
+        width,
+        fl(x as f32),
+        fl(y as f32),
+        fl(w as f32),
+        fl(h as f32),
+        world,
     ])
 }
 

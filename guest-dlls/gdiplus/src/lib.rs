@@ -1,5 +1,6 @@
-//! Our gdiplus.dll (M9 Task 46, D744): the 35 flat-API functions
-//! SumatraPDF 3.6.1's scripted runs reach, with GDI+ 1.0's semantics as
+//! Our gdiplus.dll (M9 Task 46, D744, D746): the flat-API functions
+//! SumatraPDF 3.6.1's scripted runs reach (D744's 35, D746's caption and
+//! close-button set), with GDI+ 1.0's semantics as
 //! Microsoft Learn gives them and minwine's readings where it is silent
 //! (D744 lists them as inferred).
 //!
@@ -244,6 +245,8 @@ pub extern "system" fn GdipDisposeImage(image: u64) -> u32 {
 // ------------------------------------------------------------ graphics
 
 fn new_graphics(target: GpTarget, dpi: f32, out: u64) -> u32 {
+    // The world transform starts as the identity (D746, inferred).
+    let target = GpTarget { m11: 1.0, m12: 0.0, m21: 0.0, m22: 1.0, dx: 0.0, dy: 0.0, ..target };
     let g = Graphics { tag: TAG_GRAPHICS, unit: UNIT_DISPLAY, dpi, quality: 0, target };
     give(out, objects::create(g))
 }
@@ -351,6 +354,55 @@ pub extern "system" fn GdipSetPageUnit(graphics: u64, unit: i32) -> u32 {
     })
 }
 
+// ------------------------------------------------------------ world transforms
+
+/// `a` then `b`, as GDI+'s row-vector matrices (m11, m12, m21, m22, dx,
+/// dy).
+fn then(a: [f64; 6], b: [f64; 6]) -> [f64; 6] {
+    [
+        a[0] * b[0] + a[1] * b[2],
+        a[0] * b[1] + a[1] * b[3],
+        a[2] * b[0] + a[3] * b[2],
+        a[2] * b[1] + a[3] * b[3],
+        a[4] * b[0] + a[5] * b[2] + b[4],
+        a[4] * b[1] + a[5] * b[3] + b[5],
+    ]
+}
+
+/// Multiply a graphics' world transform by `n` (D746): `order`
+/// MatrixOrderPrepend (0) puts `n` on the left (applied first),
+/// MatrixOrderAppend (1) on the right (Learn, `MatrixOrder`). Another
+/// order, or a factor or result that is not a finite REAL, is
+/// `InvalidParameter` and changes nothing (inferred).
+fn multiply_world(graphics: u64, n: [f32; 6], order: u32) -> u32 {
+    let Some(p) = objects::get::<Graphics>(graphics, TAG_GRAPHICS) else { return INVALID_PARAMETER };
+    if order > 1 || n.iter().any(|v| !v.is_finite()) {
+        return INVALID_PARAMETER;
+    }
+    let mut g = p.read();
+    let t = &g.target;
+    let w = [t.m11, t.m12, t.m21, t.m22, t.dx, t.dy].map(f64::from);
+    let n = n.map(f64::from);
+    let r = if order == 0 { then(n, w) } else { then(w, n) }.map(|v| v as f32);
+    if r.iter().any(|v| !v.is_finite()) {
+        return INVALID_PARAMETER;
+    }
+    let t = &mut g.target;
+    [t.m11, t.m12, t.m21, t.m22, t.dx, t.dy] = r;
+    p.write(g);
+    OK
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GdipScaleWorldTransform(graphics: u64, sx: f32, sy: f32, order: u32) -> u32 {
+    multiply_world(graphics, [sx, 0.0, 0.0, sy, 0.0, 0.0], order)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GdipTranslateWorldTransform(graphics: u64, dx: f32, dy: f32, order: u32) -> u32 {
+    multiply_world(graphics, [1.0, 0.0, 0.0, 1.0, dx, dy], order)
+}
+
 // ------------------------------------------------------------ brushes and pens
 
 #[unsafe(no_mangle)]
@@ -380,12 +432,8 @@ pub extern "system" fn GdipDeleteBrush(brush: u64) -> u32 {
     OK
 }
 
-#[unsafe(no_mangle)]
-pub extern "system" fn GdipCreatePen2(brush: u64, width: f32, unit: u32, pen: u64) -> u32 {
-    if pen == 0 {
-        return INVALID_PARAMETER;
-    }
-    let Some(b) = objects::get::<Brush>(brush, TAG_BRUSH) else { return INVALID_PARAMETER };
+/// A new pen of `argb`, `width` and `unit` at `pen` (D744, D746).
+fn new_pen(argb: u32, width: f32, unit: u32, pen: u64) -> u32 {
     if !matches!(unit, UNIT_WORLD | UNIT_PIXEL | UNIT_POINT | UNIT_INCH | UNIT_DOCUMENT | UNIT_MILLIMETER)
         || width.is_nan()
         || width < 0.0
@@ -395,8 +443,24 @@ pub extern "system" fn GdipCreatePen2(brush: u64, width: f32, unit: u32, pen: u6
     if !started() {
         return GDIPLUS_NOT_INITIALIZED;
     }
-    let argb = field!(b, Brush.argb).read();
     give(pen, objects::create(Pen { tag: TAG_PEN, argb, width, unit }))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GdipCreatePen1(argb: u32, width: f32, unit: u32, pen: u64) -> u32 {
+    if pen == 0 {
+        return INVALID_PARAMETER;
+    }
+    new_pen(argb, width, unit, pen)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GdipCreatePen2(brush: u64, width: f32, unit: u32, pen: u64) -> u32 {
+    if pen == 0 {
+        return INVALID_PARAMETER;
+    }
+    let Some(b) = objects::get::<Brush>(brush, TAG_BRUSH) else { return INVALID_PARAMETER };
+    new_pen(field!(b, Brush.argb).read(), width, unit, pen)
 }
 
 #[unsafe(no_mangle)]

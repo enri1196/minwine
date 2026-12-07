@@ -16,6 +16,7 @@ struct Env {
     files: BTreeMap<String, Vec<u8>>,
     reads: Vec<String>,
     logs: Vec<String>,
+    misses: Vec<String>,
 }
 
 impl ModuleEnv for Env {
@@ -29,6 +30,9 @@ impl ModuleEnv for Env {
     }
     fn log(&mut self, msg: &str) {
         self.logs.push(msg.to_string());
+    }
+    fn lookup_miss(&mut self, what: &str) {
+        self.misses.push(what.to_string());
     }
 }
 
@@ -113,6 +117,7 @@ fn env() -> Env {
         files: BTreeMap::new(),
         reads: Vec::new(),
         logs: Vec::new(),
+        misses: Vec::new(),
     };
     e.sys("fixdll.dll", fixture("fixdll.dll"));
     e.sys("ntdll.dll", plain_dll());
@@ -478,7 +483,8 @@ fn a_missing_known_dll_is_synthesized_for_static_imports() {
 /// D735: an absent DLL is a file with no exports. A static import of it
 /// binds to named thunks (by name and by ordinal) and the module is an
 /// ordinary one; LoadLibrary of another absent DLL succeeds; a lookup in
-/// one fails as for any missing export and is logged with its name.
+/// one fails as for any missing export and is named in the lookup-miss
+/// log (D745), as a miss in any other DLL is.
 #[test]
 fn an_absent_dll_loads_and_its_imports_fail_closed() {
     let (mut e, mut m) = (env(), modules());
@@ -506,15 +512,18 @@ fn an_absent_dll_loads_and_its_imports_fail_closed() {
         Err(NtStatus::PROCEDURE_NOT_FOUND)
     );
     assert_eq!(m.procedure(&mut e, w.base, &Symbol::Ordinal(3)).map(|r| r.0), Err(NtStatus::ORDINAL_NOT_FOUND));
-    assert!(
-        e.logs.iter().any(|l| l == "dsound.dll!DirectSoundCreate8 was looked up in an absent DLL (D735): not found")
-    );
-    assert!(e.logs.iter().any(|l| l == "ws2_32.dll!#3 was looked up in an absent DLL (D735): not found"));
-    // A DLL that is not absent logs nothing for a missing export.
+    assert_eq!(e.misses, ["dsound.dll!DirectSoundCreate8 (absent DLL, D735)", "ws2_32.dll!#3 (absent DLL, D735)"]);
+    // A miss in a DLL that is not absent is named too, without the marker;
+    // nothing reaches the broker's log (stderr).
     let n = e.logs.len();
     let k32 = m.get("kernel32.dll").unwrap().base;
-    assert!(m.procedure(&mut e, k32, &Symbol::Name("Nope".into())).is_err());
+    assert_eq!(m.procedure(&mut e, k32, &Symbol::Name("Nope".into())).map(|r| r.0), Err(NtStatus::PROCEDURE_NOT_FOUND));
+    assert_eq!(m.procedure(&mut e, k32, &Symbol::Ordinal(9)).map(|r| r.0), Err(NtStatus::ORDINAL_NOT_FOUND));
+    assert_eq!(e.misses[2..], ["kernel32.dll!Nope", "kernel32.dll!#9"]);
     assert_eq!(e.logs.len(), n);
+    // A lookup in no module names nothing.
+    assert_eq!(m.procedure(&mut e, 0x1234_0000, &Symbol::Name("X".into())).map(|r| r.0), Err(NtStatus::DLL_NOT_FOUND));
+    assert_eq!(e.misses.len(), 4);
 }
 
 #[test]

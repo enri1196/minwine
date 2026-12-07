@@ -4700,17 +4700,17 @@ is not checked`.
   `UFFD_FEATURE_WP_ASYNC | UFFD_FEATURE_WP_UNPOPULATED`, and one
   `/proc/self/pagemap` descriptor for `PAGEMAP_SCAN` (`sys::write_watch`).
 
-## M9 gdiplus.dll (D744)
+## M9 gdiplus.dll (D744, D746)
 
 - **The DLL.** `gdiplus.dll` is a guest DLL at `0x3FF8_2600_0000`
   importing ntdll, kernelbase and gdi32. It exports the 35 flat-API
-  functions SumatraPDF 3.6.1 reaches (`guest-dlls/gdiplus/exports.def`);
+  functions SumatraPDF 3.6.1 reaches and D746's five (`guest-dlls/gdiplus/exports.def`);
   every other gdiplus export is absent (D54, D735). It is no longer on
   `docs/absent-dlls.txt`.
 - **Objects.** A GDI+ pointer (`GpGraphics*`, `GpImage*`, `GpBrush*`,
   `GpPen*`, `GpFont*`, `GpStringFormat*`) is the address of a process-heap
   block whose first `u32` is a tag naming its kind
-  (`guest-dlls/gdiplus/src/objects.rs`): graphics 72 bytes (tag, page
+  (`guest-dlls/gdiplus/src/objects.rs`): graphics 96 bytes since D746 (tag, page
   unit, resolution, compositing quality, then a `GpTarget`), image 40,
   solid fill 8, pen 16, font 100 (tag, hole, LOGFONTW), string format 24.
   `GdipAlloc` blocks are process-heap blocks too. `NotificationHook` and
@@ -4722,10 +4722,17 @@ is not checked`.
   - `GP_STRING` (34) `[target*, string*]`;
   - `GP_PNG` (35) `[bits*, stride (signed), width, height, format, out*,
     capacity]`: the encoded size; the bytes are written when they fit.
-  `GpTarget` (`nt_types::window`, 56 bytes): `hdc` 0, `bits` 8, `stride`
-  (i64) 16, `width` 24, `height` 28, GDI+ `format` 32, `smoothing` 36,
-  `compositing` 40, `text_hint` 44, `scale` (f32, device pixels per world
-  unit) 48, hole 52. A nonzero `hdc` draws on the DC's surface through its
+  - D746: `GP_LINE` (33) is `[target*, argb, width, x1, y1, x2, y2,
+    world]`, the width in world units when `world` is 1 (a World pen),
+    else in device pixels; `GP_ELLIPSE` (36) `[target*, argb, x, y,
+    width, height]`; `GP_FRAME` (37) `[target*, argb, pen width, x, y,
+    width, height, world]`.
+  `GpTarget` (`nt_types::window`, 80 bytes since D746): `hdc` 0, `bits` 8,
+  `stride` (i64) 16, `width` 24, `height` 28, GDI+ `format` 32,
+  `smoothing` 36, `compositing` 40, `text_hint` 44, `scale` (f32, device
+  pixels per page unit) 48, the world transform `m11`, `m12`, `m21`,
+  `m22`, `dx`, `dy` (f32, GDI+'s Matrix elements, world to page) 52 to
+  72, hole 76. A nonzero `hdc` draws on the DC's surface through its
   clip and mapping; otherwise the bitmap's rows in guest memory are
   written. `GpString` (64 bytes): `text` 0, `length` 8, `logfont`
   (LOGFONTW*) 16, the layout rectangle `x`, `y`, `width`, `height` (f32)

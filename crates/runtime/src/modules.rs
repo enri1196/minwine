@@ -80,6 +80,9 @@ pub trait ModuleEnv {
     fn vm<R>(&mut self, f: impl FnOnce(&mut Vm<Self::H>) -> R) -> R;
     /// A diagnostic line for the broker (`MinwineLog`, D66).
     fn log(&mut self, _msg: &str) {}
+    /// A failed procedure lookup, `dll!symbol` with D735's marker for an
+    /// absent DLL, for the lookup-miss log (D745).
+    fn lookup_miss(&mut self, _what: &str) {}
 }
 
 /// Where a DLL named without a path is looked for, and its dependencies.
@@ -1263,24 +1266,25 @@ impl Modules {
                     self.setup_tls(env, &all).map_err(|e| status_of(&e))?;
                     steps.extend(self.init_steps(&key));
                 }
-                Err(LoadError::ExportNotFound { dll, symbol }) if thunks::is_absent_dll(&dll) => {
-                    // D735: say what a program looked for in an absent DLL;
-                    // the answer is Windows' for a missing export.
-                    env.log(&format!("{dll}!{symbol} was looked up in an absent DLL (D735): not found"));
+                Err(LoadError::ExportNotFound { dll, symbol }) => {
+                    // D745: name every miss in the lookup-miss log (D735's
+                    // absent DLLs marked); the answer is Windows' for a
+                    // missing export.
+                    let absent = if thunks::is_absent_dll(&dll) { " (absent DLL, D735)" } else { "" };
+                    env.lookup_miss(&format!("{dll}!{symbol}{absent}"));
                     return Err(match symbol {
                         Symbol::Ordinal(_) => NtStatus::ORDINAL_NOT_FOUND,
                         Symbol::Name(_) => NtStatus::PROCEDURE_NOT_FOUND,
                     });
                 }
-                Err(LoadError::ExportNotFound { symbol: Symbol::Ordinal(_), .. }) => {
-                    return Err(NtStatus::ORDINAL_NOT_FOUND);
-                }
-                Err(LoadError::ExportNotFound { .. }) | Err(LoadError::ForwarderTooDeep { .. }) => {
+                Err(LoadError::ForwarderTooDeep { dll, symbol }) => {
+                    env.lookup_miss(&format!("{dll}!{symbol} (forwarder chain too deep)"));
                     return Err(NtStatus::PROCEDURE_NOT_FOUND);
                 }
                 Err(e) => return Err(status_of(&RunError::Load(e))),
             }
         }
+        env.lookup_miss(&format!("{name}!{symbol} (forwarder chain too deep)"));
         Err(NtStatus::PROCEDURE_NOT_FOUND)
     }
 }

@@ -19,7 +19,8 @@ pub const TAG_FONT: u32 = 0x4750_4705;
 pub const TAG_FORMAT: u32 = 0x4750_4706;
 
 /// A graphics: its page unit, its resolution, its compositing quality
-/// (kept, not used), and the target and state the host draws with.
+/// (kept, not used), and the target and state the host draws with (its
+/// world transform included, D746).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct Graphics {
@@ -86,7 +87,7 @@ pub struct Format {
 }
 
 const _: () = {
-    assert!(size_of::<Graphics>() == 72);
+    assert!(size_of::<Graphics>() == 96);
     assert!(size_of::<Image>() == 40);
     assert!(size_of::<Brush>() == 8);
     assert!(size_of::<Pen>() == 16);

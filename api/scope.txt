@@ -128,8 +128,10 @@ plan crypt32.dll * later
 plan wintrust.dll WinVerifyTrust M9
 plan wintrust.dll * later
 # D744: gdiplus's 35 functions SumatraPDF 3.6.1's scripted runs reach (Task
-# 46 follow-up, tiers A, B and C of the step 4 analysis).
-plan gdiplus.dll GdipAlloc|GdipCloneStringFormat|GdipCreateBitmapFromHBITMAP|GdipCreateBitmapFromScan0|GdipCreateFontFromLogfontA|GdipCreateFromHDC|GdipCreatePen2|GdipCreateSolidFill|GdipDeleteBrush|GdipDeleteFont|GdipDeleteGraphics|GdipDeletePen|GdipDeleteStringFormat|GdipDisposeImage|GdipDrawLineI|GdipDrawString|GdipFillRectangleI|GdipFree|GdipGetImageEncoders|GdipGetImageEncodersSize|GdipGetImageGraphicsContext|GdipSaveImageToFile|GdipSetCompositingMode|GdipSetCompositingQuality|GdipSetPageUnit|GdipSetSmoothingMode|GdipSetSolidFillColor|GdipSetStringFormatAlign|GdipSetStringFormatFlags|GdipSetStringFormatLineAlign|GdipSetStringFormatTrimming|GdipSetTextRenderingHint|GdipStringFormatGetGenericDefault|GdiplusShutdown|GdiplusStartup M9
+# 46 follow-up, tiers A, B and C of the step 4 analysis); D746: the caption's
+# and close button's GdipCreatePen1, world transforms, ellipse and pen
+# rectangle.
+plan gdiplus.dll GdipAlloc|GdipCloneStringFormat|GdipCreateBitmapFromHBITMAP|GdipCreateBitmapFromScan0|GdipCreateFontFromLogfontA|GdipCreateFromHDC|GdipCreatePen1|GdipCreatePen2|GdipCreateSolidFill|GdipDeleteBrush|GdipDeleteFont|GdipDeleteGraphics|GdipDeletePen|GdipDeleteStringFormat|GdipDisposeImage|GdipDrawLineI|GdipDrawRectangleI|GdipDrawString|GdipFillEllipseI|GdipFillRectangleI|GdipFree|GdipGetImageEncoders|GdipGetImageEncodersSize|GdipGetImageGraphicsContext|GdipSaveImageToFile|GdipScaleWorldTransform|GdipSetCompositingMode|GdipSetCompositingQuality|GdipSetPageUnit|GdipSetSmoothingMode|GdipSetSolidFillColor|GdipSetStringFormatAlign|GdipSetStringFormatFlags|GdipSetStringFormatLineAlign|GdipSetStringFormatTrimming|GdipSetTextRenderingHint|GdipStringFormatGetGenericDefault|GdipTranslateWorldTransform|GdiplusShutdown|GdiplusStartup M9
 plan gdiplus.dll * later
 
 # ------------------------------------------------------- API set contracts

@@ -679,7 +679,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   usp10, winhttp, winspool.drv, wintrust, ws2_32) are in System32 as files
   with no exports, so programs that import them load; each import is a
   fail-closed thunk named `dll!function`, LoadLibrary succeeds and
-  GetProcAddress returns NULL (the name looked up is logged).
+  GetProcAddress returns NULL (the name looked up is named in the
+  lookup-miss log, D745).
 - Small DLLs (M9 Task 46, D736, D737): msimg32.dll (AlphaBlend,
   TransparentBlt and GradientFill, forwarders to gdi32's new
   GdiTransparentBlt and GdiGradientFill; no dithering below 24 bpp),
@@ -753,6 +754,16 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   now takes a file mapping (`hSection`). SumatraPDF's `-bench` run passes;
   its GUI run stops at `GdipCreatePen1`, outside the 35, in its custom
   caption's menu button.
+- gdiplus.dll's caption set (M9 Task 46 follow-up, D746): GdipCreatePen1,
+  GdipScaleWorldTransform and GdipTranslateWorldTransform (prepended or
+  appended; the world transform applies to every drawing and scales World
+  pens), GdipFillEllipseI and GdipDrawRectangleI (the outline, the pen
+  centred). SumatraPDF's GUI run now draws its caption and then ends at
+  advapi32's CryptCreateHash (CryptoAPI hashing, post-M9).
+- The lookup-miss log (D745): with `MINWINE_LOOKUP_MISSES=FILE`, every
+  failed GetProcAddress or delay-load lookup is named `dll!name` or
+  `dll!#ordinal` in FILE, once per process; unset, nothing is written.
+  Target runs keep it in each run's directory.
 - Write watches (M9 Task 52, D729, D730): `MEM_WRITE_WATCH` with
   `MEM_RESERVE`, GetWriteWatch, ResetWriteWatch and their Nt/Zw calls, with
   the argument checks, order and answers of native runs r1 to r3. A watched

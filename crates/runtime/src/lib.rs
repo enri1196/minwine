@@ -54,6 +54,7 @@ pub mod image_section;
 pub mod io;
 pub mod launch;
 pub mod local;
+pub mod misses;
 pub mod modules;
 pub mod newconsole;
 mod platform;

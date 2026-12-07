@@ -3722,6 +3722,25 @@ checking, now maps a read-write view (amends D335). Case `t46_gdiplus`
 the 35 (`docs/m9-evidence/task46-gdiplus/`). Left: the user's call on
 GDI+'s next functions; naming failed lookups in a partly implemented DLL
 (a run shows only 0xC06D007F); a native run behind `t46_gdiplus`.
+Follow-up after close, lookup-miss log and GDI+'s caption set
+(2026-12-07, D745, D746; the user's decisions of that day): every failed
+`GetProcAddress`/delay-load lookup, in any DLL, is named `dll!name` or
+`dll!#ordinal` in a file the host variable `MINWINE_LOOKUP_MISSES` names,
+once per distinct miss per process; unset, nothing is written, so no
+program's captured output changes (the corpus and the affected cases pass
+unchanged); D735's absent-DLL stderr line moved into it (amends D735);
+`cargo xtask targets run` keeps `<run>/lookup-misses`. Case
+`t46_lookup_misses` (self-checking). gdiplus gains `GdipCreatePen1`,
+`GdipScaleWorldTransform`, `GdipTranslateWorldTransform`,
+`GdipFillEllipseI` and `GdipDrawRectangleI` (amends D744): a world
+transform on every drawing, World pens scaled with it, ellipses and pen
+outlines on the host (`crates/gdiplus` `cov`), GDI bridge selectors 36
+and 37; `t46_gdiplus` extended. SumatraPDF's `bench` run passes; its `gui`
+run now draws the caption and takes PgDn, then ends on the static import
+`advapi32.dll!CryptCreateHash` (the thumbnail path's MD5): CryptoAPI
+hashing is post-M9 in the ledger and M11 by D738, a tier conflict left to
+the user (`docs/m9-evidence/task46-gdiplus-2/`). Left: that decision; a
+native run behind `t46_gdiplus`.
 Execution record
 Owner / agent / session: main session (enri1196) with implementation subagents (steps 1 to 4 in the shared checkout; the corpus confirmation and the Doom performance slice in separate worktrees, cherry-picked).
 Claimed UTC: 2026-12-07
