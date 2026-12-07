@@ -1,0 +1,10 @@
+ProtonFixes[363778] WARN: Skipping fix execution. We are probably running a unit test.
+Error: failed to run xrandr: Command '['/home/enrico/Projects/minwine/.claude/worktrees/agent-a55ae691950a60a45/target/bench/engines/GE-Proton11-7/files/bin/xrandr']' returned non-zero exit status 1.
+ProtonFixes[363778] INFO: Setting up FSR4 version default.
+ProtonFixes[363778] INFO: Automatic FSR4 upgrade enabled.
+ProtonFixes[363778] WARN: Skipping fix execution. We are probably running a unit test.
+ntsync: up and running.
+DEHACKED:549: warning: Cheat sequence longer than supported by Vanilla dehacked
+WARNING: radv is not a conformant Vulkan implementation, testing use only.
+timed 7117 gametics in 245 realtics (1016.714294 fps)
+

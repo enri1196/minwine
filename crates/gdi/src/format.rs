@@ -16,9 +16,23 @@ pub struct Fault;
 pub trait Bits {
     fn read(&self, at: u64, buf: &mut [u8]) -> Result<(), Fault>;
     fn write(&mut self, at: u64, data: &[u8]) -> Result<(), Fault>;
+    /// Exchange every byte with `data`, of the same length, without
+    /// copying (D741): `false` (nothing done) where the bits cannot be
+    /// exchanged, as guest memory cannot.
+    fn swap_whole(&mut self, data: &mut Vec<u8>) -> bool {
+        let _ = data;
+        false
+    }
 }
 
 impl Bits for Vec<u8> {
+    fn swap_whole(&mut self, data: &mut Vec<u8>) -> bool {
+        if data.len() != self.len() {
+            return false;
+        }
+        std::mem::swap(self, data);
+        true
+    }
     fn read(&self, at: u64, buf: &mut [u8]) -> Result<(), Fault> {
         let at = usize::try_from(at).map_err(|_| Fault)?;
         let s = self.get(at..at.checked_add(buf.len()).ok_or(Fault)?).ok_or(Fault)?;
@@ -288,26 +302,92 @@ pub fn dither_mono(rgb: u32, x: i32, y: i32) -> u32 {
 
 /// Raw values of row `y`, pixels `x0..x1`.
 pub fn read_row(bits: &dyn Bits, l: &Layout, bpp: u32, y: u32, x0: u32, x1: u32) -> Result<Vec<u32>, Fault> {
+    let mut out = Vec::new();
+    read_row_into(bits, l, bpp, y, x0, x1, &mut Vec::new(), &mut out)?;
+    Ok(out)
+}
+
+/// [`read_row`] into `out` (replacing its contents), with `scratch` for
+/// the row's bytes: a caller reading many rows reuses both (D741).
+#[allow(clippy::too_many_arguments)]
+pub fn read_row_into(
+    bits: &dyn Bits,
+    l: &Layout,
+    bpp: u32,
+    y: u32,
+    x0: u32,
+    x1: u32,
+    scratch: &mut Vec<u8>,
+    out: &mut Vec<u32>,
+) -> Result<(), Fault> {
     let (b0, b1) = byte_span(bpp, x0, x1);
-    let mut buf = vec![0u8; (b1 - b0) as usize];
-    bits.read(l.row(y) + b0, &mut buf)?;
-    Ok((x0..x1).map(|x| get(&buf, bpp, x, b0)).collect())
+    scratch.clear();
+    scratch.resize((b1 - b0) as usize, 0);
+    bits.read(l.row(y) + b0, scratch)?;
+    out.clear();
+    unpack(scratch, bpp, x0, x1, out);
+    Ok(())
+}
+
+/// The raw values of pixels `x0..x1` from `buf`, the bytes of their span
+/// ([`byte_span`]). Whole-byte depths are unpacked a pixel's bytes at a
+/// time; the result is [`get`]'s for every pixel (D741).
+fn unpack(buf: &[u8], bpp: u32, x0: u32, x1: u32, out: &mut Vec<u32>) {
+    match bpp {
+        8 => out.extend(buf.iter().map(|&b| u32::from(b))),
+        16 => out.extend(buf.as_chunks::<2>().0.iter().map(|c| u32::from(u16::from_le_bytes(*c)))),
+        24 => out.extend(buf.as_chunks::<3>().0.iter().map(|&[a, b, c]| u32::from_le_bytes([a, b, c, 0]))),
+        32 => out.extend(buf.as_chunks::<4>().0.iter().map(|c| u32::from_le_bytes(*c))),
+        _ => {
+            let b0 = u64::from(x0) * u64::from(bpp) / 8;
+            out.extend((x0..x1).map(|x| get(buf, bpp, x, b0)));
+        }
+    }
 }
 
 /// Write raw values of row `y` from pixel `x0` on; bytes shared with
 /// pixels outside are read first and kept.
 pub fn write_row(bits: &mut dyn Bits, l: &Layout, bpp: u32, y: u32, x0: u32, vals: &[u32]) -> Result<(), Fault> {
+    write_row_with(bits, l, bpp, y, x0, vals, &mut Vec::new())
+}
+
+/// [`write_row`] with `scratch` for the row's bytes, reused across rows
+/// (D741).
+pub fn write_row_with(
+    bits: &mut dyn Bits,
+    l: &Layout,
+    bpp: u32,
+    y: u32,
+    x0: u32,
+    vals: &[u32],
+    scratch: &mut Vec<u8>,
+) -> Result<(), Fault> {
     let x1 = x0 + vals.len() as u32;
     let (b0, b1) = byte_span(bpp, x0, x1);
-    let mut buf = vec![0u8; (b1 - b0) as usize];
+    scratch.clear();
+    scratch.resize((b1 - b0) as usize, 0);
     let at = l.row(y) + b0;
-    if bpp < 8 {
-        bits.read(at, &mut buf)?;
+    match bpp {
+        // Whole bytes: every byte of the span is written (D741).
+        8 => scratch.iter_mut().zip(vals).for_each(|(b, &v)| *b = v as u8),
+        16 => scratch.as_chunks_mut::<2>().0.iter_mut().zip(vals).for_each(|(c, &v)| *c = (v as u16).to_le_bytes()),
+        24 => scratch
+            .as_chunks_mut::<3>()
+            .0
+            .iter_mut()
+            .zip(vals)
+            .for_each(|(c, &v)| c.copy_from_slice(&v.to_le_bytes()[..3])),
+        32 => scratch.as_chunks_mut::<4>().0.iter_mut().zip(vals).for_each(|(c, &v)| *c = v.to_le_bytes()),
+        _ => {
+            if bpp < 8 {
+                bits.read(at, scratch)?;
+            }
+            for (i, &v) in vals.iter().enumerate() {
+                put(scratch, bpp, x0 + i as u32, b0, v);
+            }
+        }
     }
-    for (i, &v) in vals.iter().enumerate() {
-        put(&mut buf, bpp, x0 + i as u32, b0, v);
-    }
-    bits.write(at, &buf)
+    bits.write(at, scratch)
 }
 
 fn byte_span(bpp: u32, x0: u32, x1: u32) -> (u64, u64) {
@@ -382,6 +462,53 @@ mod tests {
         }
         let l = Layout { width: 4, height: 1, stride: 16, top_down: true };
         assert_eq!(read_row(&vec![0u8; 8], &l, 32, 0, 0, 4), Err(Fault));
+    }
+
+    /// D741: whole-byte rows unpacked and packed in bulk give what the
+    /// per-pixel [`get`] and [`put`] give, at every depth, offset and
+    /// length, and keep the bytes outside the span.
+    #[test]
+    fn bulk_rows_equal_pixel_by_pixel() {
+        let mut seed = 0x00D7_4100_0000_0004u64;
+        let mut next = move || {
+            seed ^= seed >> 12;
+            seed ^= seed << 25;
+            seed ^= seed >> 27;
+            seed.wrapping_mul(0x2545_F491_4F6C_DD1D)
+        };
+        let (mut scratch, mut out) = (Vec::new(), Vec::new());
+        for _ in 0..4000 {
+            let bpp = [1, 4, 8, 16, 24, 32][(next() % 6) as usize];
+            let width = (next() % 40 + 1) as u32;
+            let l = Layout { width, height: 3, stride: dib_stride(width, bpp).unwrap(), top_down: next() % 2 == 0 };
+            let bits: Vec<u8> = (0..l.size()).map(|_| next() as u8).collect();
+            let x0 = (next() % u64::from(width)) as u32;
+            let x1 = x0 + (next() % u64::from(width - x0 + 1)) as u32;
+            let y = (next() % 3) as u32;
+            // Reading.
+            let (b0, b1) = byte_span(bpp, x0, x1);
+            let span = &bits[(l.row(y) + b0) as usize..(l.row(y) + b1) as usize];
+            let want: Vec<u32> = (x0..x1).map(|x| get(span, bpp, x, b0)).collect();
+            read_row_into(&bits, &l, bpp, y, x0, x1, &mut scratch, &mut out).unwrap();
+            assert_eq!(out, want, "{bpp} bpp, {x0}..{x1}");
+            assert_eq!(read_row(&bits, &l, bpp, y, x0, x1).unwrap(), want);
+            // Writing.
+            let mask = if bpp == 32 { u32::MAX } else { (1 << bpp) - 1 };
+            let vals: Vec<u32> = (x0..x1).map(|_| next() as u32 & mask).collect();
+            let mut expect = bits.clone();
+            let at = (l.row(y) + b0) as usize;
+            let mut buf = expect[at..at + (b1 - b0) as usize].to_vec();
+            for (i, &v) in vals.iter().enumerate() {
+                put(&mut buf, bpp, x0 + i as u32, b0, v);
+            }
+            expect[at..at + buf.len()].copy_from_slice(&buf);
+            let mut got = bits.clone();
+            write_row_with(&mut got, &l, bpp, y, x0, &vals, &mut scratch).unwrap();
+            assert_eq!(got, expect, "{bpp} bpp, {x0}..{x1}");
+            let mut got = bits.clone();
+            write_row(&mut got, &l, bpp, y, x0, &vals).unwrap();
+            assert_eq!(got, expect);
+        }
     }
 
     #[test]

@@ -62,7 +62,8 @@ equal the operation count. Ticks and frequency come from the engine's
 failure or any other output fail the run instead of producing a timing.
 Imports must be standard Windows exports, never `Minwine*`: ntdll, kernel32
 and kernelbase, plus the CRT for `printf`, advapi32 for the `registry-*`
-workloads and user32 for the four window-message workloads (D547).
+workloads, user32 for the four window-message workloads (D547) and gdi32
+for the `gdi-*` workloads (D741).
 
 | workload | what one operation is |
 |---|---|
@@ -102,6 +103,8 @@ workloads and user32 for the four window-message workloads (D547).
 | `event-ping-pong-process` | `event-ping-pong`'s round trip between two processes: the program and its own exe as the responder, through two unnamed auto-reset events whose inheritable handles the responder inherits; the responder's exit code is its count (M9 Task 44, row 22) |
 | `event-ping-pong-named` | `event-ping-pong`'s round trip between two threads of one process through two named auto-reset events, which minwine keeps in the prefix's shared region (D537) rather than the process's engine (M9 Task 44, row 22) |
 | `iocp-pipes` | one 512-byte chunk delivered through one of 16 byte-type named pipes whose overlapped server ends are bound to one completion port; two threads wait in `GetQueuedCompletionStatus`, check every byte, issue the pipe's next read (which pends, the pipe being empty) and then write its next chunk, so 16 reads are always in flight and every one completes on the engine's asynchronous path (M9 Task 44, row 3) |
+| `gdi-bitblt` | one `BitBlt` (SRCCOPY) of a whole 640x480 32 bpp DIB section onto another, both in memory DCs; one source pixel changed before and the destination's checked with `GetPixel` after (M9 Task 46, D741) |
+| `gdi-stretchdib-8bpp` | one `StretchDIBits` (SRCCOPY) of a whole 320x200 8 bpp DIB with a 256-colour table onto a 640x400 32 bpp DIB section in a memory DC, the return value checked; one source pixel changed before and its doubled pixel checked with `GetPixel` after (M9 Task 46, D741) |
 
 The window-message workloads use message-only windows (a parent of
 `HWND_MESSAGE`), so they need no display: Wine and Proton run without

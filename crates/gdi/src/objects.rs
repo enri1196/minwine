@@ -9,7 +9,7 @@
 //! section's bits are guest memory gdi32 allocated; every other bitmap's
 //! are owned here.
 
-use crate::blit::{self, Brush, Gathered, Plan, Source, Surface};
+use crate::blit::{self, Brush, Gather, Gathered, Plan, Source, Surface};
 use crate::dib::{self, Info, Section};
 use crate::format::{DEFAULT_PALETTE, Fault, GuestBits, Layout, Pixel, VGA_PALETTE, ddb_stride, dib_stride};
 use crate::rect::Rect;
@@ -321,7 +321,31 @@ pub type Failed = u32;
 
 /// How a drawing operation gathers its source for the destination format
 /// and area.
-type SourceFn<'a> = &'a dyn Fn(&Gdi, &Pixel, Rect) -> Result<Gathered, Fault>;
+type SourceFn<'a> = &'a dyn Fn(&Gdi, &Pixel, Rect) -> Result<Gather, Fault>;
+
+/// The largest copy buffer kept between draws (D741).
+const COPY_BUF_KEEP: usize = 64 << 20;
+
+/// Draw a gathered source (or none) with ROP `r`: [`blit::put_rows`] for a
+/// same-format copy's bytes, which only SRCCOPY gathers, [`blit::apply`]
+/// otherwise.
+fn put(
+    s: &mut Surface,
+    area: Rect,
+    clip: &[Rect],
+    r: u8,
+    brush: &Brush,
+    g: Option<&mut Gather>,
+) -> Result<Rect, Fault> {
+    match g {
+        Some(Gather::Rows(rows)) => {
+            debug_assert_eq!(r, 0xCC);
+            blit::put_rows(s, area, clip, rows)
+        }
+        Some(Gather::Vals(v)) => blit::apply(s, area, clip, r, brush, Some(v)),
+        None => blit::apply(s, area, clip, r, brush, None),
+    }
+}
 
 #[derive(Debug)]
 pub struct Gdi {
@@ -331,6 +355,9 @@ pub struct Gdi {
     /// GetSysColorBrush's brushes, made at their first need (M9 Task 26,
     /// D387): stock objects, which DeleteObject leaves alive.
     sys_brushes: [Handle; 31],
+    /// The buffer a same-format copy reads its source into, kept for the
+    /// next (D741).
+    copy_buf: std::sync::Mutex<Vec<u8>>,
 }
 
 impl Default for Gdi {
@@ -345,7 +372,13 @@ fn handle(index: usize, s: &Slot, k: u8) -> Handle {
 
 impl Gdi {
     pub fn new() -> Gdi {
-        let mut g = Gdi { slots: Vec::new(), free: Vec::new(), stock: [0; 22], sys_brushes: [0; 31] };
+        let mut g = Gdi {
+            slots: Vec::new(),
+            free: Vec::new(),
+            stock: [0; 22],
+            sys_brushes: [0; 31],
+            copy_buf: Default::default(),
+        };
         let brushes = [(0, 0xFFFFFF), (0, 0xC0C0C0), (0, 0x808080), (0, 0x404040), (0, 0), (1, 0)];
         for (i, (style, color)) in brushes.into_iter().enumerate() {
             g.stock[i] = g.add_stock(Object::Brush(BrushObj { style, ..BrushObj::solid(color) }));
@@ -1180,7 +1213,7 @@ impl Gdi {
             DcKind::Memory => {
                 let b = self.bitmap(dc.bitmap).ok_or(err::INVALID_HANDLE)?;
                 let clip = within(Self::clip_region(&dc, b.layout.bounds()));
-                let gathered = match src {
+                let mut gathered = match src {
                     Some(f) => Some(f(self, &b.pixel, area).map_err(|_| err::INVALID_PARAMETER)?),
                     None => None,
                 };
@@ -1189,14 +1222,15 @@ impl Gdi {
                 let result = match &mut b.store {
                     Store::Owned(v) => {
                         let mut s = Surface { layout, pixel: &pixel, bits: v };
-                        blit::apply(&mut s, area, &clip, r, &brush, gathered.as_ref())
+                        put(&mut s, area, &clip, r, &brush, gathered.as_mut())
                     }
                     Store::Guest { base, len } => {
                         let mut g = GuestBits { mem, base: *base, len: *len };
                         let mut s = Surface { layout, pixel: &pixel, bits: &mut g };
-                        blit::apply(&mut s, area, &clip, r, &brush, gathered.as_ref())
+                        put(&mut s, area, &clip, r, &brush, gathered.as_mut())
                     }
                 };
+                self.recycle(gathered);
                 result.map(|_| ()).map_err(|_| err::INVALID_PARAMETER)
             }
             DcKind::Window(w) => {
@@ -1204,10 +1238,13 @@ impl Gdi {
                 // The source is gathered in the DC's coordinates and drawn
                 // on the frame: it moves with the destination (a child's DC
                 // has its origin in its top-level frame).
-                let gathered = match src {
+                let mut gathered = match src {
                     Some(f) => {
                         let mut g = f(self, &Pixel::Rgb32, area).map_err(|_| err::INVALID_PARAMETER)?;
-                        g.area = g.area.offset(ox, oy);
+                        match &mut g {
+                            Gather::Vals(v) => v.area = v.area.offset(ox, oy),
+                            Gather::Rows(rows) => rows.area = rows.area.offset(ox, oy),
+                        }
                         Some(g)
                     }
                     None => None,
@@ -1221,14 +1258,70 @@ impl Gdi {
                         .into_iter()
                         .map(|c| c.offset(ox, oy))
                         .collect();
-                    blit::apply(s, area.offset(ox, oy), &clip, r, &moved, gathered.as_ref())
+                    put(s, area.offset(ox, oy), &clip, r, &moved, gathered.as_mut())
                 });
+                self.recycle(gathered);
                 match res {
                     None => Err(err::INVALID_HANDLE),
                     Some(Err(_)) => Err(err::INVALID_PARAMETER),
                     Some(Ok(_)) => Ok(()),
                 }
             }
+        }
+    }
+
+    /// The copy buffer, for [`blit::gather_rows`] (D741).
+    fn take_copy_buf(&self) -> Vec<u8> {
+        std::mem::take(&mut *self.copy_buf.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
+    }
+
+    /// Keep a same-format copy's buffer for the next one, unless it is
+    /// larger than [`COPY_BUF_KEEP`].
+    fn recycle(&mut self, g: Option<Gather>) {
+        if let Some(Gather::Rows(rows)) = g
+            && rows.bytes.len() <= COPY_BUF_KEEP
+        {
+            *self.copy_buf.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner) = rows.bytes;
+        }
+    }
+
+    /// A source for a draw with ROP `r` from `src` through `plan`: a
+    /// same-format SRCCOPY's bytes where [`blit::gather_rows`] applies,
+    /// gathered values otherwise.
+    fn gather_source(&self, r: u8, plan: &Plan, src: &Source, dst: &Pixel, area: Rect) -> Result<Gather, Fault> {
+        if r == 0xCC
+            && let Some(rows) = blit::gather_rows(plan, src, dst, area, || self.take_copy_buf())
+        {
+            return rows.map(Gather::Rows);
+        }
+        blit::gather(plan, src, dst, area).map(Gather::Vals)
+    }
+
+    /// [`Gdi::gather_source`] from a DC: a memory DC's bitmap, or a
+    /// window's client (gathered as values).
+    #[allow(clippy::too_many_arguments)]
+    fn gather_dc_source(
+        &self,
+        r: u8,
+        hdc: Handle,
+        mem: &dyn GuestMemory,
+        frames: &dyn Frames,
+        plan: &Plan,
+        dst: &Pixel,
+        area: Rect,
+    ) -> Result<Gather, Fault> {
+        let dc = self.dc(hdc).ok_or(Fault)?;
+        match (&dc.kind, self.bitmap(dc.bitmap)) {
+            (DcKind::Memory, Some(b)) => match &b.store {
+                Store::Owned(v) => {
+                    self.gather_source(r, plan, &Source { layout: b.layout, pixel: &b.pixel, bits: v }, dst, area)
+                }
+                Store::Guest { base, len } => {
+                    let g = GuestBits { mem, base: *base, len: *len };
+                    self.gather_source(r, plan, &Source { layout: b.layout, pixel: &b.pixel, bits: &g }, dst, area)
+                }
+            },
+            _ => self.gather_dc(hdc, mem, frames, plan, dst, area).map(Gather::Vals),
         }
     }
 
@@ -1422,7 +1515,7 @@ impl Gdi {
         if !rop::uses_source(r) {
             return self.draw(dst, mem, frames, plan.dest, r, None, None);
         }
-        let f = |g: &Gdi, pixel: &Pixel, area: Rect| g.gather_dc(src, mem, frames, &plan, pixel, area);
+        let f = |g: &Gdi, pixel: &Pixel, area: Rect| g.gather_dc_source(r, src, mem, frames, &plan, pixel, area);
         self.draw(dst, mem, frames, plan.dest, r, None, Some(&f))
     }
 
@@ -1455,8 +1548,8 @@ impl Gdi {
         let Some((plan, part, n)) = dib_scans(layout, (x, y, w, h), (xs, ys), start, lines) else { return Ok(0) };
         let bits_len = part.size();
         let g = GuestBits { mem, base: bits, len: bits_len };
-        let f = |_: &Gdi, px: &Pixel, area: Rect| {
-            blit::gather(&plan, &Source { layout: part, pixel: &pixel, bits: &g }, px, area)
+        let f = |gdi: &Gdi, px: &Pixel, area: Rect| {
+            gdi.gather_source(0xCC, &plan, &Source { layout: part, pixel: &pixel, bits: &g }, px, area)
         };
         // Bits that cannot be read draw nothing and still count (run r3,
         // noaccess-setdibits 3 with no error).
@@ -1514,8 +1607,8 @@ impl Gdi {
             return Ok(1);
         }
         let g = GuestBits { mem, base: bits, len: layout.size() };
-        let f = |_: &Gdi, px: &Pixel, area: Rect| {
-            blit::gather(&plan, &Source { layout, pixel: &pixel, bits: &g }, px, area)
+        let f = |gdi: &Gdi, px: &Pixel, area: Rect| {
+            gdi.gather_source(r, &plan, &Source { layout, pixel: &pixel, bits: &g }, px, area)
         };
         // Unreadable bits: nothing drawn, the height answered (run r3,
         // noaccess-stretchdib).
@@ -1651,10 +1744,8 @@ pub(crate) fn dib_scans(
     // Source y counts from the bottom of the DIB (run r1, setdibits-4).
     let top = full as i32 - ys - h;
     let mut plan = Plan::copy(x, y, w, h, xs, top);
-    for row in &mut plan.rows {
-        for v in row.iter_mut() {
-            *v -= shift;
-        }
+    for v in plan.rows.coords_mut() {
+        *v -= shift;
     }
     Some((plan, part, n))
 }

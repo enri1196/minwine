@@ -87,8 +87,8 @@ states) are in `tests/targets/manifest.txt`. `cargo xtask targets` lists them;
 - `cargo xtask targets fetch <id>...|--all`: download the pinned files into
   `target/targets-cache/<sha256>/`, kept only when the SHA-256 matches; a
   verified file is never fetched again.
-- `cargo xtask targets run <id> --engine minwine|proton [--keep] [--release]
-  [--case-file F] [--run R]`: stage from the cache into a fresh
+- `cargo xtask targets run <id> --engine minwine|proton [--keep]
+  [--debug|--release] [--case-file F] [--run R]`: stage from the cache into a fresh
   `target/targets-run/<id>/<UTC time>-<engine>/`, start sway headless in an
   owned runtime directory with an owned configuration (D733: one 1280x800
   output `HEADLESS-1`, the pixman renderer, no bar, wallpaper, idle daemon,
@@ -98,6 +98,16 @@ states) are in `tests/targets/manifest.txt`. `cargo xtask targets` lists them;
   the Wayland globals and the virtual keyboard's keymap, `keymap.xkb`, and
   its hash) and `result.json`. sway is stopped
   on every path. `--case-file` runs an experiment, labelled as one.
+- The minwine engine is the release build (`target/release/minwine`,
+  built by the run) unless `--debug` asks for the debug build; `--release`
+  is accepted and changes nothing (D741, the user's call of 2026-12-07).
+  `metadata.json` names the profile (`engine.profile`). The guest DLLs are
+  whatever `target/guest/system32` holds, hashed in
+  `system32.sha256sums`: build them with `cargo xtask guest-dlls --release`
+  for a run that measures speed. Chocolate Doom's timedemo, the timed
+  target, ends in about 220 realtics with both release builds and 267
+  with the debug engine (GE-Proton 11-7: 240 to 250;
+  `docs/m9-evidence/task46-doom-perf/`).
 - Steps reach that sway only: `key` and `text` through xtask's own
   virtual keyboard (D734; `xtask/src/wayland.rs`), `click` through
   `swaymsg seat seat0 cursor set|press|release`, `capture` through

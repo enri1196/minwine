@@ -1562,15 +1562,21 @@ pub struct RunOptions {
     pub id: String,
     pub engine: Option<EngineKind>,
     pub keep: bool,
-    pub release: bool,
+    /// The minwine engine's debug build (`--debug`); the release build is
+    /// the default (D741).
+    pub debug: bool,
     /// An experiment's case file instead of the committed one; its result
     /// is labelled `experiment` and never counts.
     pub case_file: Option<PathBuf>,
     pub only: Option<String>,
 }
 
+const RUN_USAGE: &str =
+    "usage: targets run <id> --engine minwine|proton [--keep] [--debug|--release] [--case-file F] [--run R]";
+
 pub fn parse_run_options(args: &[String]) -> Result<RunOptions> {
     let mut o = RunOptions::default();
+    let mut profile: Option<&str> = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -1582,7 +1588,14 @@ pub fn parse_run_options(args: &[String]) -> Result<RunOptions> {
                 })
             }
             "--keep" => o.keep = true,
-            "--release" => o.release = true,
+            // The release engine is the default (D741); `--release` says so.
+            p @ ("--debug" | "--release") => {
+                if profile.is_some_and(|q| q != p) {
+                    return Err("targets run: --debug and --release exclude each other".into());
+                }
+                profile = Some(p);
+                o.debug = p == "--debug";
+            }
             "--case-file" => o.case_file = Some(PathBuf::from(it.next().ok_or("--case-file needs a path")?)),
             "--run" => o.only = Some(it.next().ok_or("--run needs a run name")?.clone()),
             s if !s.starts_with('-') && o.id.is_empty() => o.id = s.to_string(),
@@ -1590,9 +1603,10 @@ pub fn parse_run_options(args: &[String]) -> Result<RunOptions> {
         }
     }
     if o.id.is_empty() || o.engine.is_none() {
-        return Err(
-            "usage: targets run <id> --engine minwine|proton [--keep] [--release] [--case-file F] [--run R]".into()
-        );
+        return Err(RUN_USAGE.into());
+    }
+    if o.debug && o.engine != Some(EngineKind::Minwine) {
+        return Err("targets run: --debug picks the minwine engine's build; Proton has none".into());
     }
     Ok(o)
 }
@@ -1635,7 +1649,7 @@ pub fn run(root: &Path, targets: &[Target], o: &RunOptions) -> Result<()> {
     let app = dir.join("app");
     let staged = stage(root, t, &case, &app)?;
     let launcher = match kind {
-        EngineKind::Minwine => Launcher::minwine(root, &dir, o.release)?,
+        EngineKind::Minwine => Launcher::minwine(root, &dir, !o.debug)?,
         EngineKind::Proton => Launcher::proton(root, &dir)?,
     };
     // A Unix socket path has at most 107 bytes, so sway's owned directory
@@ -1918,6 +1932,21 @@ mod tests {
 
     fn case(body: &str) -> Result<Case> {
         parse_case("t", "case.txt", body)
+    }
+
+    #[test]
+    fn run_options_default_to_the_release_engine() {
+        let opts = |s: &str| parse_run_options(&s.split_whitespace().map(String::from).collect::<Vec<_>>());
+        let o = opts("chocolate-doom --engine minwine").unwrap();
+        assert_eq!((o.id.as_str(), o.engine, o.debug), ("chocolate-doom", Some(EngineKind::Minwine), false));
+        assert!(!opts("t --engine minwine --release").unwrap().debug);
+        assert!(opts("t --engine minwine --debug").unwrap().debug);
+        assert!(opts("t --engine minwine --debug --debug").unwrap().debug);
+        assert!(opts("t --engine minwine --debug --release").is_err());
+        assert!(opts("t --engine minwine --release --debug").is_err());
+        assert!(opts("t --engine proton --debug").is_err());
+        assert!(!opts("t --engine proton --release").unwrap().debug);
+        assert!(opts("t").is_err());
     }
 
     #[test]

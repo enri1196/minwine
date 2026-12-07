@@ -53,9 +53,62 @@ pub fn general(sw: u32, dw: u32) -> Vec<Vec<u32>> {
     out
 }
 
+/// [`axis`] (`rule`) or [`general`] flat (D741): every destination
+/// index's source indices, group after group, and where each group ends;
+/// `None` for the ends when every group is one index, which an enlarging
+/// or one-pixel-difference axis gives without a list per pixel.
+pub fn flat(sw: u32, dw: u32, rule: bool) -> (Vec<u32>, Option<Vec<usize>>) {
+    if rule && dw == sw + 1 {
+        return ((0..dw).map(|x| x.min(sw - 1)).collect(), None);
+    }
+    if rule && dw + 1 == sw {
+        return ((0..dw).collect(), None);
+    }
+    if sw == 0 || dw == 0 {
+        return (Vec::new(), None);
+    }
+    let (sw64, dw64) = (u64::from(sw), u64::from(dw));
+    if dw >= sw {
+        let c = sw64 / 2;
+        return ((0..dw64).map(|x| ((x * sw64 + c) / dw64).min(sw64 - 1) as u32).collect(), None);
+    }
+    let groups = general(sw, dw);
+    let (mut coords, mut ends) = (Vec::with_capacity(sw as usize), Vec::with_capacity(dw as usize));
+    for g in groups {
+        coords.extend(g);
+        ends.push(coords.len());
+    }
+    let singles = ends.iter().enumerate().all(|(i, &e)| e == i + 1);
+    (coords, (!singles).then_some(ends))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flat_mappings_are_the_groups_in_order() {
+        for sw in 0..40 {
+            for dw in 0..40 {
+                for rule in [false, true] {
+                    if rule && sw == 0 {
+                        continue;
+                    }
+                    let groups = if rule { axis(sw, dw) } else { general(sw, dw) };
+                    let (coords, ends) = flat(sw, dw, rule);
+                    let mut at = 0;
+                    for (i, g) in groups.iter().enumerate() {
+                        let end = ends.as_ref().map_or(i + 1, |e| e[i]);
+                        assert_eq!(&coords[at..end], &g[..], "{sw} to {dw}, {rule}");
+                        at = end;
+                    }
+                    assert_eq!(at, coords.len());
+                    assert_eq!(ends.as_ref().map_or(coords.len(), Vec::len), groups.len());
+                    assert_eq!(ends.is_none(), groups.iter().all(|g| g.len() == 1));
+                }
+            }
+        }
+    }
 
     #[test]
     fn rows_of_eight_and_columns_of_four_as_run_r2() {

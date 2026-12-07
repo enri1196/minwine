@@ -1,0 +1,12 @@
+target/base-src/target/release/minwine bench_gdi_bitblt.exe ticks=54518710
+target/release/minwine bench_gdi_bitblt.exe ticks=766876
+target/base-src/target/release/minwine bench_gdi_stretchdib.exe ticks=46791372
+target/release/minwine bench_gdi_stretchdib.exe ticks=1839591
+target/base-src/target/release/minwine bench_gdi_bitblt.exe ticks=54575666
+target/release/minwine bench_gdi_bitblt.exe ticks=769342
+target/base-src/target/release/minwine bench_gdi_stretchdib.exe ticks=46848029
+target/release/minwine bench_gdi_stretchdib.exe ticks=1837057
+target/base-src/target/release/minwine bench_gdi_bitblt.exe ticks=54572116
+target/release/minwine bench_gdi_bitblt.exe ticks=774888
+target/base-src/target/release/minwine bench_gdi_stretchdib.exe ticks=46828200
+target/release/minwine bench_gdi_stretchdib.exe ticks=1831778

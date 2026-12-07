@@ -483,6 +483,9 @@ pub struct Owner<B: Backend> {
     gamepads: bool,
     audio: Audio,
     pumps: u64,
+    /// The frame being presented: a copy, so the drawing thread never waits
+    /// for the backend (D741).
+    snapshot: crate::video::Frame,
 }
 impl<B: Backend> Owner<B> {
     pub fn new(backend: B) -> (Self, Client) {
@@ -509,7 +512,18 @@ impl<B: Backend> Owner<B> {
             audio_waker: Mutex::new(None),
         });
         let client = Client { shared };
-        (Self { client: client.clone(), backend, video: false, gamepads: false, audio: Audio::Off, pumps: 0 }, client)
+        (
+            Self {
+                client: client.clone(),
+                backend,
+                video: false,
+                gamepads: false,
+                audio: Audio::Off,
+                pumps: 0,
+                snapshot: Default::default(),
+            },
+            client,
+        )
     }
 
     /// Run on the original main thread. No polling or SDL calls before video,
@@ -689,9 +703,20 @@ impl<B: Backend> Owner<B> {
         if f.dirty.is_none() {
             return;
         }
-        let r = self.backend.present(id, &f);
+        // Presented from a copy, taken under the lock and presented after
+        // it, so drawing goes on while the backend works (D741).
+        let s = &mut self.snapshot;
+        s.width = f.width;
+        s.height = f.height;
+        s.dirty = f.dirty;
+        s.dirty_since = f.dirty_since;
+        s.fit = f.fit;
+        s.shape.clone_from(&f.shape);
+        s.pixels.clear();
+        s.pixels.extend_from_slice(&f.pixels);
         f.clean();
         drop(f);
+        let r = self.backend.present(id, &self.snapshot);
         if let Err(e) = r {
             let mut state = lock(&self.client.shared.state);
             state.events.push_back(crate::video::WindowEvent::Error(id, e));
@@ -941,6 +966,57 @@ mod tests {
         owner.run(|| {});
         worker.join().unwrap();
         assert_eq!(lock(&presents).first(), Some(&(7, [0, 0, 2, 2])));
+    }
+
+    /// D741: the backend presents a copy of the frame taken under its lock,
+    /// with the frame unlocked meanwhile, so drawing never waits for it.
+    #[test]
+    fn a_frame_is_presented_from_a_copy_without_its_lock() {
+        type Seen = Arc<Mutex<Vec<(bool, Vec<u8>, Option<[i32; 4]>, bool)>>>;
+        struct Frames {
+            frame: crate::video::SharedFrame,
+            seen: Seen,
+        }
+        impl Backend for Frames {
+            fn tid(&self) -> u32 {
+                1
+            }
+            fn initialize_video(&mut self) -> Result<String, String> {
+                Ok("mock".into())
+            }
+            fn pump(&mut self) {}
+            fn shutdown(&mut self) {}
+            fn present(&mut self, _: u64, f: &crate::video::Frame) -> Result<(), String> {
+                let unlocked = self.frame.try_lock().is_ok();
+                lock(&self.seen).push((unlocked, f.pixels.clone(), f.dirty, f.fit));
+                Ok(())
+            }
+        }
+        let seen: Seen = Arc::new(Mutex::new(Vec::new()));
+        let frame: crate::video::SharedFrame = Arc::new(Mutex::new(crate::video::Frame::new(2, 1)));
+        let (mut owner, c) = Owner::new(Frames { frame: frame.clone(), seen: seen.clone() });
+        c.attach_frame(7, frame.clone());
+        let cc = c.clone();
+        let s = seen.clone();
+        let worker = std::thread::spawn(move || {
+            cc.submit(cc.generation(), Command::InitializeVideo).unwrap().wait(Duration::from_secs(2)).unwrap();
+            {
+                let mut f = lock(&frame);
+                f.pixels.copy_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
+                f.fit = true;
+                f.mark([1, 0, 2, 1]);
+            }
+            cc.present(7);
+            let deadline = std::time::Instant::now() + Duration::from_secs(2);
+            while lock(&s).is_empty() && std::time::Instant::now() < deadline {
+                std::thread::yield_now();
+            }
+            assert!(lock(&frame).dirty.is_none(), "cleaned when copied");
+            cc.stop();
+        });
+        owner.run(|| {});
+        worker.join().unwrap();
+        assert_eq!(*lock(&seen), vec![(true, vec![1, 2, 3, 4, 5, 6, 7, 8], Some([1, 0, 2, 1]), true)]);
     }
 
     /// D426: a frame drawn without a present request is presented once it

@@ -1,0 +1,31 @@
+{
+  "schema": "minwine-target-result/1",
+  "target": "chocolate-doom",
+  "engine": "minwine",
+  "experiment": false,
+  "verdict": "pass",
+  "runs": [
+    {
+      "run": "timedemo",
+      "status": "pass",
+      "ended": "255",
+      "steps": [],
+      "checks": [
+        {
+          "check": "stderr-line timed 7117 gametics in * realtics*",
+          "ok": true,
+          "detail": "line \"timed 7117 gametics in 2449 realtics (101.712944 fps)\""
+        },
+        {
+          "check": "exit 255",
+          "ok": true,
+          "detail": "ended 255"
+        }
+      ],
+      "leaked": [],
+      "stdout": "target/targets-run/chocolate-doom/20261207T131511Z-minwine/runs/timedemo/stdout",
+      "stderr": "target/targets-run/chocolate-doom/20261207T131511Z-minwine/runs/timedemo/stderr"
+    }
+  ],
+  "leaked_after_sway": []
+}
