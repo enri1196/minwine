@@ -3607,6 +3607,22 @@ GetUserProfileDirectoryW, D736, D737); gojq and curl stay `needs=M11`.
 `cargo xtask conformance --corpus --repeat 20`: 17 cases, all ok every
 time. Amends D179, D195, D736 by header.
 
+Chocolate Doom performance (2026-12-07, D741; the user's call after step
+2): the timedemo's 7117 gametics now take 220 realtics with the release
+engine (median of 3), from 2,449; GE-Proton 11-7 takes 245 on the same
+host. The debug engine finishes too (267). The time had gone to GDI's
+per-pixel blit (a SipHash map lookup and a conversion per pixel, per-row
+allocations, a fresh 4 MB buffer a frame) and to the presenting thread
+holding the frame lock; blits now copy rows in bulk through a per-call
+converter, SRCCOPY writes rows directly, plans are flat, and a copy over
+a whole engine-owned surface swaps buffers. Every fast path is tested
+against the generic algorithm (`crates/gdi/src/blit/tests.rs`). Target
+runs use the release engine by default (`--debug` opts out). New
+benchmarks `gdi-bitblt` and `gdi-stretchdib-8bpp`
+(`docs/m9-evidence/task46-doom-perf/`): 38,676 and 91,550 ns per call,
+against Wine's 18,375 and 78,156; the bitblt gap is the second copy D741
+keeps so a faulting source draws nothing.
+
 Execution record
 Owner / agent / session: main session (enri1196) with an implementation subagent (step 1).
 Claimed UTC: 2026-12-07
