@@ -676,10 +676,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   dependencies.
 - Absent DLLs (M9 Task 46, D735): the DLLs of `docs/absent-dlls.txt`
   (comdlg32, crypt32, dsound, iphlpapi, opengl32, secur32, setupapi,
-  usp10, winhttp, winspool.drv, wintrust, ws2_32) are in System32 as files
+  usp10, winhttp, winspool.drv, wintrust) are in System32 as files
   with no exports, so programs that import them load; each import is a
   fail-closed thunk named `dll!function`, LoadLibrary succeeds and
-  GetProcAddress returns NULL (the name looked up is logged).
+  GetProcAddress returns NULL (the name looked up is logged). ws2_32 left
+  the list with Task 46's Winsock (D738).
 - Small DLLs (M9 Task 46, D736, D737): msimg32.dll (AlphaBlend,
   TransparentBlt and GradientFill, forwarders to gdi32's new
   GdiTransparentBlt and GdiGradientFill; no dithering below 24 bpp),
@@ -688,6 +689,21 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   later), wininet.dll (InternetCrackUrlA/W only), userenv.dll
   (GetUserProfileDirectoryW: the prefix user's profile for every token) and
   bcryptprimitives.dll (ProcessPrng from `\Device\CNG`).
+- Winsock (M9 Task 46, D738): ws2_32.dll exports 51 functions at their
+  Windows ordinals (BSD sockets, select, WSAPoll, WSAEventSelect and the
+  WSA event calls, WSAIoctl's FIONBIO, FIONREAD and
+  SIO_GET_INTERFACE_LIST, WSADuplicateSocketW within the process,
+  getaddrinfo/getnameinfo and their W forms, gethost*, inet_*), TCP and
+  UDP over IPv4 and IPv6. A SOCKET is an NT handle to a socket object
+  backed by one non-blocking host socket; every call is one private
+  syscall (157 `MinwineSocket`), and blocking calls wait through the
+  io_uring reactor and the sync engine, off the NT-layer lock, ending on
+  readiness, timeout or `closesocket` (WSAEINTR). Sockets are inherited by
+  children. The resolver is glibc's; `gethostname` is "MINWINE". Not
+  implemented: overlapped I/O, completion ports, AcceptEx/ConnectEx,
+  WSAAsyncSelect, raw sockets, cross-process WSADuplicateSocket, port
+  stealing, ReadFile/WriteFile on a socket; every other export is absent
+  and fails closed. No native run yet.
 - Write watches (M9 Task 52, D729, D730): `MEM_WRITE_WATCH` with
   `MEM_RESERVE`, GetWriteWatch, ResetWriteWatch and their Nt/Zw calls, with
   the argument checks, order and answers of native runs r1 to r3. A watched

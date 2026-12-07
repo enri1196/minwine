@@ -208,7 +208,10 @@ The wait arms one poll per socket, all feeding one `ReadySource`, so a
 `select` of 64×3 sockets is one engine wait, under D243's 64-object
 limit. A socket whose last handle closes while a select waits on it
 wakes the select, which then reports that socket readable (inferred).
-`recv` on it then fails with `WSAENOTSOCK`.
+`recv` on it then fails with `WSAENOTSOCK`. The NT layer tells the two
+cases apart with two readiness bits of `nt_types::socket::ready`: `NVAL`
+(not a socket when the call began: `select` fails with `WSAENOTSOCK`) and
+`CLOSED` (closed during the wait: readable).
 
 ## 6. WSAPoll
 
@@ -230,8 +233,14 @@ reported, except the last three:
 - `POLLERR`, `POLLHUP` and `POLLNVAL` are always reported.
 
 `events` bits outside the SDK set fail the call with `WSAEINVAL`
-(Learn). An entry with `fd` INVALID_SOCKET, or with a handle that is not
-a socket, gets `POLLNVAL`. A failed non-blocking connect reports
+(Learn), and so does a count of 0 (inferred). An entry with a negative
+`fd` (`INVALID_SOCKET` included) is skipped and its `revents` cleared
+(Learn). When every entry is skipped the call returns 0 at once, without
+waiting out the timeout (inferred; Learn's `WSAEINVAL` "if none of the
+sockets ... were valid" may mean this case, a question for the native
+run). An entry whose handle is not a
+socket gets `POLLNVAL`, and so does a socket whose last handle closes
+while the call waits (inferred). A failed non-blocking connect reports
 `POLLHUP | POLLERR` (inferred, `observe`). The timeout is in milliseconds,
 negative meaning forever. The return value is the number of entries with
 non-zero `revents`.
@@ -244,6 +253,11 @@ indices into `iErrorCode[10]` are 0 to 5. `WSANETWORKEVENTS` is a `long`
 followed by `int[10]`, 44 bytes.
 
 `WSAEventSelect(s, hEvent, mask)`:
+- The mask keeps the six bits above. The other bits of `FD_ALL_EVENTS`
+  (0x3FF: `FD_QOS`, `FD_GROUP_QOS`, `FD_ROUTING_INTERFACE_CHANGE`,
+  `FD_ADDRESS_LIST_CHANGE`) are accepted and never posted, since nothing
+  here produces them. A bit above 0x3FF fails with `WSAEINVAL`
+  (inferred).
 - It puts the socket in non-blocking mode, then records `(event, mask)`
   and clears the socket's recorded network events. Learn: "issuing a
   WSAEventSelect for a socket cancels any previous ... for the same
@@ -286,11 +300,15 @@ The other slots are 0.
 
 `WSACreateEvent` creates a manual-reset, non-signalled, unnamed event
 (`NtCreateEvent`). `WSASetEvent`, `WSAResetEvent` and `WSACloseEvent` are
-`NtSetEvent`, `NtResetEvent` and `NtClose`, returning FALSE with the
-mapped error on failure. `WSAWaitForMultipleEvents` is
+`NtSetEvent`, `NtResetEvent` and `NtClose`, returning FALSE on failure.
+They need no `WSAStartup`. Their errors are Learn's:
+`WSA_INVALID_HANDLE` (6) for a handle that is not an event,
+`WSA_NOT_ENOUGH_MEMORY` (8) without memory, else
+`WSA_INVALID_PARAMETER` (87). `WSAWaitForMultipleEvents` is
 `NtWaitForMultipleObjects` with `WSA_WAIT_EVENT_0` 0,
-`WSA_WAIT_IO_COMPLETION` 0xC0 and `WSA_WAIT_TIMEOUT` 0x102 (SDK). Its
-count must be 1 to 64 (`WSA_MAXIMUM_WAIT_EVENTS`), else `WSAEINVAL`.
+`WSA_WAIT_IO_COMPLETION` 0xC0 and `WSA_WAIT_TIMEOUT` 0x102 (SDK). A count
+outside 1 to 64 (`WSA_MAXIMUM_WAIT_EVENTS`), or a NULL array, returns
+`WSA_WAIT_FAILED` with `WSA_INVALID_PARAMETER` (Learn).
 
 ## 8. Constants and layouts: explicit tables, never passed through
 
@@ -298,6 +316,15 @@ count must be 1 to 64 (`WSA_MAXIMUM_WAIT_EVENTS`), else `WSAEINVAL`.
 `sys::ip` turns that into the host's. No number is passed through because
 it happens to match. Each table has a test, and each layout has size and
 offset assertions.
+
+Every Windows structure (`WSADATA`, `fd_set`, `timeval`, `WSAPOLLFD`,
+`WSANETWORKEVENTS`, `hostent`, `addrinfo`, the `sockaddr`s, `linger`,
+`ip_mreq`, `ipv6_mreq`, `INTERFACE_INFO`, `WSAPROTOCOL_INFOW`) and every
+`MinwineSocket` record is declared once with `abi_struct!`
+(`nt_types::abi::winsock`, `nt_types::socket`). ws2_32 reaches the
+program's memory through guest-common's `GuestPtr` and `field!`, and the
+host crates encode and decode with `Plain`, so no code spells a layout as
+byte offsets (D688 rule 13).
 
 Families, types and protocols:
 - `AF_UNSPEC 0`, `AF_INET 2`, `AF_INET6 23`. Any other family fails with
@@ -382,9 +409,10 @@ thread state does.
 
 ## 9. Errors and WSAStartup
 
-- `WSAGetLastError` and `WSASetLastError` are the TEB's last error, via
-  ntdll's `RtlGetLastWin32Error` and `RtlSetLastWin32Error`, so
-  `GetLastError` sees the same value.
+- `WSAGetLastError` and `WSASetLastError` read and write the TEB's last
+  error directly (`guest_common::ptr`), as kernelbase's
+  `GetLastError`/`SetLastError` do, so `GetLastError` sees the same
+  value.
 - Every failing call sets it. A successful call leaves it alone,
   including `select` and `WSAPoll` (inferred; Learn does not say they
   clear it).
@@ -438,6 +466,23 @@ and the guest builds Windows' `addrinfo` chain with one heap block per
 node (node, `sockaddr` and canonical name together), so `freeaddrinfo`
 frees from the node it is given to the end.
 
+Arguments are checked before anything is resolved:
+- In `getaddrinfo`'s hints every field past `ai_protocol` must be 0 or
+  NULL, else `WSANO_RECOVERY` (Learn). Flags outside the set of item 8
+  fail with `WSAEINVAL`, among them `AI_RETURN_PREFERRED_NAMES`,
+  `AI_FQDN`, `AI_FILESERVER` and `AI_DISABLE_IDN_ENCODING`, which have no
+  host counterpart (the case observes `0x10000`). NULL node and NULL
+  service together fail with `WSAHOST_NOT_FOUND` (Learn).
+- `getnameinfo` with a NULL host (or service) buffer leaves that part
+  out and looks nothing up for it. A buffer too small for the result
+  fails with `WSAEFAULT` (inferred). Flags outside item 8's set fail with
+  `WSAEINVAL`.
+- `inet_ntop` with a buffer too small fails with
+  `WSA_INVALID_PARAMETER` (Learn) and returns NULL. `inet_pton` returns 1,
+  0 for text that is not an address of the family, or -1 with
+  `WSAEAFNOSUPPORT` for another family and `WSAEFAULT` for a NULL
+  pointer (Learn).
+
 `gethostname` gives **"MINWINE"**, the same name as kernelbase's
 `GetComputerNameEx` for every DNS format (D37, which keeps the host's
 name out of the guest). The host cannot resolve that name, so it is
@@ -456,7 +501,11 @@ the name plus its NUL fails with `WSAEFAULT` (Learn).
 
 Sockets from `socket` and `WSASocket` are inheritable unless created with
 `WSA_FLAG_NO_HANDLE_INHERIT` (0x80) (Learn: "A socket handle created by
-the WSASocket or the socket function is inheritable by default"). D271
+the WSASocket or the socket function is inheritable by default").
+`WSASocketA`/`W` accept `WSA_FLAG_OVERLAPPED` (1), which every socket
+from `socket` carries on Windows: such a socket works for every call
+here, and an overlapped call on it still fails (item 12). A non-zero
+group, or any other flag, fails with `WSAEINVAL` (inferred). D271
 fails `CreateProcess` when an inheritable handle cannot cross, so sockets
 cross. A new `Inherited::Socket` record carries the descriptor, through
 D271's descriptor passing, with family, type, protocol, blocking mode and
@@ -467,10 +516,12 @@ same value, as for every inherited handle.
 `WSADuplicateSocketW(s, pid, info)`:
 - For the calling process's own id, it fills `WSAPROTOCOL_INFOW` (family,
   type, protocol, `iVersion` 2, provider name "MSAFD Tcpip [TCP/IP]" or
-  "[UDP/IP]" (inferred), and a duplicate handle in `dwProviderReserved`).
-  `WSASocketW` or `WSASocketA` given that structure with
-  `FROM_PROTOCOL_INFO` (-1) arguments returns that handle, once. A second
-  use of the same structure fails with `WSAEINVAL` (inferred).
+  "[UDP/IP]" (inferred), and a duplicate handle in `dwProviderReserved`,
+  as a 32-bit value). `dwCatalogEntryId` carries minwine's mark
+  `0x4D575344` so `WSASocket` can recognize the structure. `WSASocketW`
+  or `WSASocketA` given that structure with `FROM_PROTOCOL_INFO` (-1)
+  arguments returns that handle, once, and zeroes `dwProviderReserved`.
+  A second use of the same structure fails with `WSAEINVAL` (inferred).
 - For any other process it fails with **`WSAEINVAL`**. This is a recorded
   limit: Windows duplicates into the target process. glib calls it only
   when it spawns with inherited sockets.
@@ -509,6 +560,20 @@ requires every binder to set it, and Windows only the later ones.
 `SO_EXCLUSIVEADDRUSE` is accepted and recorded, and has no host effect:
 Linux's default already refuses a second bind. Reading either option
 returns what was set.
+
+## Ledger
+
+The 51 exports are `partial` rows (`api/status.txt`), planned M9 in
+`api/scope.txt` and owned by rule `t46-winsock` (T46, family
+`target-blockers`), which replaces D735's `absent-ws2_32`. Every other
+ws2_32 export stays `later` and falls to the catch-all POST rule. The
+reference list (`api/reference/exports-x64.tsv`) spelled ws2_32's names
+with 32-bit stdcall suffixes (`accept@12`), because
+`lib-common/ws2_32.def.in` keeps them after preprocessing for x86_64.
+mingw-w64 builds every import library with `dlltool -k`, so the x64
+names are bare. `cargo xtask api-ref import-mingw` now strips the suffix
+the same way (`apiref::kill_at`). Regenerated from the same mingw-w64
+commit, only those 181 ws2_32 rows change.
 
 ## Later work
 

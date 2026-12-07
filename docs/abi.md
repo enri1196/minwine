@@ -201,6 +201,7 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 154 | MinwineConsole | Broker | 7 |
 | 155 | NtGetWriteWatch | Local | 7 |
 | 156 | NtResetWriteWatch | Local | 3 |
+| 157 | MinwineSocket | Broker | 7 |
 
 Numbers 94 to 100 are the completion-port calls ("M9 completion ports and
 thread-pool I/O" below).
@@ -523,6 +524,7 @@ each DLL's `build.rs`.
 | wininet.dll (M9 Task 46, D737) | `0x3FF8_2000_0000` |
 | userenv.dll (M9 Task 46, D737) | `0x3FF8_2100_0000` |
 | bcryptprimitives.dll (M9 Task 46, D736, D737) | `0x3FF8_2200_0000` |
+| ws2_32.dll (M9 Task 46, D738) | `0x3FF8_2300_0000` |
 
 The absent DLLs of `docs/absent-dlls.txt` (D735) are not built from
 `guest-dlls/`: `cargo xtask guest-dlls` writes each as a PE with no
@@ -3209,6 +3211,47 @@ extended pen, has type byte 0x50 in its handle (Windows' number).
 - **bcryptprimitives' ProcessPrng** opens `\Device\CNG` once per process
   and issues `IOCTL_KSEC_RNG` requests of at most 64 MiB through
   `NtDeviceIoControlFile`, as bcrypt does (D571).
+
+## M9 Winsock (D738)
+
+- **ws2_32.dll** (`guest-dlls/ws2_32`, base in the table above) imports
+  ntdll and kernelbase. Its 51 exports sit at Windows' ordinals
+  (`exports.def` `Name @N`, each an `own_entry!` label); `htonl`/`ntohl`,
+  `htons`/`ntohs` and `freeaddrinfo`/`FreeAddrInfoW` share one function
+  each. A SOCKET is the value of an NT handle to `Object::Socket`.
+- **`157 MinwineSocket(Handle, Operation, Input, InputLength, Output,
+  OutputLength, ReturnLength)`**, Broker class. `Handle` is the socket, or
+  NULL for operations that name none. Input and output are each at most
+  `MAX_TRANSFER` (1 MiB); input is copied in at decode. The operations
+  (`nt_types::socket::op`) are 1 CREATE, 2 CLOSE, 3 BIND, 4 LISTEN,
+  5 ACCEPT, 6 CONNECT, 7 SHUTDOWN, 8 SEND, 9 RECV, 10 NAME, 11 SET_OPTION,
+  12 GET_OPTION, 13 IOCTL, 14 POLL, 15 EVENT_SELECT, 16 ENUM_EVENTS,
+  17 RESOLVE, 18 NAME_INFO, 19 INTERFACES and 20 INFO. Their records
+  (`Addr`, 32 bytes; `Create`, 16; `SendHeader`, 40; `RecvHeader`, 16;
+  `PollHeader` and `PollEntry`, 16 each; `OptionHeader`, 4; `LingerValue`,
+  8; `MembershipV4`, 8; `MembershipV6`, 20; `IoctlRequest`, 8;
+  `EventSelect`, 16; `NetworkEvents`, 44; `NameInfoRequest`, 36;
+  `NameInfoLengths`, 8; `Interface`, 16; `ResolveHeader`; `ResolvedHeader`,
+  8; `Resolved`, 44; `Info`) are `abi_struct!` records, little-endian and
+  encoded field by field (`Plain`) in `nt_types::socket`, with
+  minwine's own family, type, option and ioctl numbers; ws2_32 translates
+  Windows' values with `crates/winsock` and `sys::ip` maps them to the
+  host's.
+- **Statuses.** A Winsock error `e` is the status `0xE057_0000 | e`. A
+  handle that is not a socket is `STATUS_OBJECT_TYPE_MISMATCH`, a short
+  output `STATUS_BUFFER_TOO_SMALL` (RESOLVE writes the size it needs to
+  `ReturnLength`).
+- **Waits.** ACCEPT, CONNECT, SEND and RECV on a blocking socket, POLL,
+  RESOLVE and NAME_INFO run off the NT-layer lock (`Blocking::Socket`): a
+  one-shot io_uring `POLL_ADD` per descriptor (`Executor::poll_once`)
+  notifies a sync-engine `ReadySource`. POLL's output is one `u32` of
+  `ready` bits per entry: READ 1, WRITE 2, OOB 4, ERR 8, HUP 0x10, NVAL
+  0x20 (not a socket when the call began), CONNECT_FAILED 0x40, CLOSED 0x80
+  (its last handle closed during the wait). Closing a socket's last handle
+  ends its blocked calls with WSAEINTR.
+- **Inheritance.** A socket crosses `CreateProcess` as inherit record kind
+  15 (descriptor, family, type, protocol, blocking mode, timeouts; no
+  event selection).
 
 ## M9 private fonts and glyph data (D439)
 

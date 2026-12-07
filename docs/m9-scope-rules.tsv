@@ -61,6 +61,11 @@ t46-sensapi	^sensapi[.]dll$	^(IsNetworkAlive|IsDestinationReachableA|IsDestinati
 t46-wininet	^wininet[.]dll$	^(InternetCrackUrlA|InternetCrackUrlW)$	T46	target-blockers
 t46-userenv	^userenv[.]dll$	^(GetUserProfileDirectoryW)$	T46	target-blockers
 t46-prng	^(bcryptprimitives|ext-ms-win-cng-rng-.*)[.]dll$	^(ProcessPrng)$	T46	target-blockers
+# ---- Task 46 Winsock (D738, amends D735) ----
+# ws2_32's 51 exports the guest DLL implements over host sockets; ws2_32 leaves the absent DLLs, and
+# every other ws2_32 export stays post-M9 by the catch-all. The ledger matches __WSAFDIsSet without
+# its leading underscores.
+t46-winsock	^ws2_32[.]dll$	^(accept|bind|closesocket|connect|getpeername|getsockname|getsockopt|htonl|htons|ioctlsocket|inet_addr|inet_ntoa|listen|ntohl|ntohs|recv|recvfrom|select|send|sendto|setsockopt|shutdown|socket|gethostbyaddr|gethostbyname|gethostname|WSAGetLastError|WSASetLastError|WSAStartup|WSACleanup|WSAFDIsSet|WSASocketA|WSASocketW|WSAPoll|WSAIoctl|WSAEventSelect|WSAEnumNetworkEvents|WSACreateEvent|WSASetEvent|WSACloseEvent|WSADuplicateSocketW|getaddrinfo|freeaddrinfo|getnameinfo|inet_ntop|inet_pton|GetAddrInfoW|FreeAddrInfoW|GetNameInfoW|WSAResetEvent|WSAWaitForMultipleEvents)$	T46	target-blockers
 # D735: the absent DLLs (docs/absent-dlls.txt), one rule each: present in System32 with no
 # exports so programs load, every function explicitly post-M9 until a decision moves it.
 absent-comdlg32	^comdlg32[.]dll$	.	POST	absent-dll
@@ -74,7 +79,6 @@ absent-usp10	^usp10[.]dll$	.	POST	absent-dll
 absent-winhttp	^winhttp[.]dll$	.	POST	absent-dll
 absent-winspool	^winspool[.]drv$	.	POST	absent-dll
 absent-wintrust	^wintrust[.]dll$	.	POST	absent-dll
-absent-ws2_32	^ws2_32[.]dll$	.	POST	absent-dll
 # ---- CRT (ucrtbase and api-ms-win-crt-*; msvcrt is post-M9 by the catch-all) ----
 conio-crt	^(ucrtbase[.]dll|api-ms-win-crt-.*[.]dll)$	^(conio_common_.*|cget(w)?s(_s)?|cput(w)?s|beep|kbhit|get(w)?ch(e)?(_nolock)?|put(w)?ch(_nolock)?|unget(w)?ch(_nolock)?)$	T40	crt-conio
 process-crt	^(ucrtbase[.]dll|api-ms-win-crt-.*[.]dll)$	^(cwait|wexec[a-z]*|exec[a-z]*|wspawn[a-z]*|spawn[a-z]*|wpopen|popen|pclose|pipe|wsystem|system|loaddll|unloaddll|getdllprocaddr|execute_onexit_table)$	T42	crt-process

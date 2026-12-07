@@ -48,6 +48,27 @@ struct Row {
     forward: Option<String>,
 }
 
+/// `name@N` without its stdcall suffix: mingw-w64 builds every import
+/// library with `dlltool -k` (`AM_DLLTOOLFLAGS` in mingw-w64-crt's
+/// Makefile.am), so an x64 DLL exports the bare name. Only
+/// `lib-common/ws2_32.def.in` still spells the suffixes after
+/// preprocessing for x86_64. A C++ name (`??_7type_info@@6B@`) has no
+/// such suffix and is kept.
+fn kill_at(name: &str) -> &str {
+    match name.rsplit_once('@') {
+        Some((stem, n))
+            if !stem.is_empty()
+                && !stem.contains('@')
+                && !stem.starts_with('?')
+                && !n.is_empty()
+                && n.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            stem
+        }
+        _ => name,
+    }
+}
+
 pub fn import_mingw(src: &Path) -> Result<()> {
     let crt = src.join("mingw-w64-crt");
     if !crt.join("lib64").is_dir() {
@@ -91,7 +112,7 @@ pub fn import_mingw(src: &Path) -> Result<()> {
             files += 1;
             let entry = dlls.entry(lib).or_default();
             for e in def.exports {
-                let name = if e.noname { format!("#{}", e.ordinal.unwrap_or(0)) } else { e.name };
+                let name = if e.noname { format!("#{}", e.ordinal.unwrap_or(0)) } else { kill_at(&e.name).to_string() };
                 entry.entry(name).or_insert(Row {
                     kind: if e.data { "data" } else { "code" },
                     ordinal: e.ordinal,
@@ -397,6 +418,17 @@ fn write_apiset(contracts: &[Contract], title: &str, source: &str, command: &str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kill_at_strips_stdcall_suffixes_only() {
+        assert_eq!(kill_at("accept@12"), "accept");
+        assert_eq!(kill_at("WSACleanup@0"), "WSACleanup");
+        assert_eq!(kill_at("__WSAFDIsSet@8"), "__WSAFDIsSet");
+        assert_eq!(kill_at("WSCEnumProtocols32"), "WSCEnumProtocols32");
+        assert_eq!(kill_at("??_7type_info@@6B@"), "??_7type_info@@6B@");
+        assert_eq!(kill_at("name@"), "name@");
+        assert_eq!(kill_at("@12"), "@12");
+    }
 
     /// (name, hashed chars, values as (importer, host)).
     type Entry<'a> = (&'a str, usize, &'a [(&'a str, &'a str)]);

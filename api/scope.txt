@@ -115,6 +115,10 @@ plan userenv.dll GetUserProfileDirectoryW M9
 plan userenv.dll * later
 plan bcryptprimitives.dll ProcessPrng M9
 plan bcryptprimitives.dll * later
+# D738: ws2_32's exports the Winsock guest DLL implements; every other
+# ws2_32 export stays later (and absent, D735's fail-closed thunks).
+plan ws2_32.dll accept|bind|closesocket|connect|getpeername|getsockname|getsockopt|htonl|htons|ioctlsocket|inet_addr|inet_ntoa|listen|ntohl|ntohs|recv|recvfrom|select|send|sendto|setsockopt|shutdown|socket|gethostbyaddr|gethostbyname|gethostname|WSAGetLastError|WSASetLastError|WSAStartup|WSACleanup|__WSAFDIsSet|WSASocketA|WSASocketW|WSAPoll|WSAIoctl|WSAEventSelect|WSAEnumNetworkEvents|WSACreateEvent|WSASetEvent|WSACloseEvent|WSADuplicateSocketW|getaddrinfo|freeaddrinfo|getnameinfo|inet_ntop|inet_pton|GetAddrInfoW|FreeAddrInfoW|GetNameInfoW|WSAResetEvent|WSAWaitForMultipleEvents M9
+plan ws2_32.dll * later
 # D735: the absent DLLs load as files with no exports; none of their
 # functions is scheduled.
 plan comdlg32.dll|crypt32.dll|dsound.dll|iphlpapi.dll|opengl32.dll|secur32.dll|setupapi.dll|usp10.dll|winhttp.dll|winspool.drv|wintrust.dll *   later
