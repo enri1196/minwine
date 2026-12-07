@@ -184,8 +184,10 @@ pwLogClust, psva, pcGlyphs)`.
   (doc); `E_OUTOFMEMORY` when the glyphs exceed `cMaxGlyphs` (doc), with
   nothing written (inferred); `USP_E_SCRIPT_NOT_IN_FONT` (doc: "the font
   ... does not support the script required by the run") when `eScript` is
-  not `SCRIPT_UNDEFINED`, the run has characters of the item's script and
-  the font's `cmap` maps none of them (inferred); `E_OUTOFMEMORY` also
+  a script a font can lack (not `SCRIPT_UNDEFINED`, nor Common, Inherited
+  or Unknown, which only borrow their neighbours'), the run has characters
+  of the item's script and the font's `cmap` maps none of them
+  (inferred); `E_OUTOFMEMORY` also
   for more than 65,535 glyphs, which `pwLogClust`'s WORDs cannot index
   (inferred); `E_INVALIDARG` for a
   NULL `psc`, `pwcChars`, `psa`, `pwOutGlyphs`, `pwLogClust`, `psva` or
@@ -345,8 +347,8 @@ logical order, towards lower ones in an RTL run's visual order); the sum
 of their widths is divided evenly among its characters (doc: "Ligature
 glyph widths are divided evenly"), the remainder of the division going
 one unit each to the first characters (inferred). Glyphs before the first
-cluster join it (inferred). Counts ≤ 0 or a NULL array write nothing
-(inferred). `psva` is not needed.
+cluster join it (inferred). Counts ≤ 0 or a NULL pointer (`psa`
+included) write nothing (inferred). `psva` is not needed.
 
 ## 11. The bridge (`docs/abi.md`)
 

@@ -1728,6 +1728,7 @@ dependencies = [
  "platform",
  "sys",
  "text",
+ "uniscribe",
  "xaudio2",
 ]
 
@@ -2150,6 +2151,7 @@ name = "text"
 version = "0.0.0"
 dependencies = [
  "cosmic-text",
+ "harfrust",
  "nt-types",
  "zeno",
 ]

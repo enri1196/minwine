@@ -16,6 +16,7 @@
 //! [`glyph`] gives the glyph data of GetGlyphOutlineW and its kin.
 
 mod glyph;
+pub mod shape;
 pub use glyph::{GGO_GLYPH_INDEX, GGO_UNHINTED, Glyph, GlyphFormat, GlyphMetrics, GlyphRequest, Mat2, OTM_SIZE};
 
 use cosmic_text::skrifa::raw::TableProvider;
@@ -417,6 +418,8 @@ pub struct Engine {
     added: Vec<Added>,
     /// Faces added with FR_NOT_ENUM: realized, never enumerated.
     hidden: HashSet<fontdb::ID>,
+    /// usp10's latest shaping results, newest last (D752 §6).
+    placed: shape::PlacedMemo,
 }
 
 /// A font file AddFontResourceExW added, and its faces.
@@ -454,6 +457,7 @@ impl Default for Engine {
             layouts: std::collections::VecDeque::new(),
             added: Vec::new(),
             hidden: HashSet::new(),
+            placed: shape::PlacedMemo::new(),
         }
     }
 }

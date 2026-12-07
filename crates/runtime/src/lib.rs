@@ -737,5 +737,6 @@ mod rawinput;
 mod scroll;
 mod shape;
 mod text;
+mod uniscribe;
 mod windows;
 mod xaudio2;

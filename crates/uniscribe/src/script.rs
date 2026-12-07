@@ -43,6 +43,21 @@ pub fn tag_of(id: u16) -> Option<[u8; 4]> {
     SCRIPTS.get(usize::from(id).checked_sub(1)?).map(|t| **t)
 }
 
+/// Whether `c`'s own script (unicode-script's, before any resolution) is
+/// number `id`.
+#[must_use]
+pub fn is_of(c: char, id: u16) -> bool {
+    use unicode_script::UnicodeScript;
+    id_of(c.script()) == id
+}
+
+/// Whether number `id` is a script a font can lack: not Common, Inherited
+/// or Unknown, which only borrow their neighbours' scripts.
+#[must_use]
+pub fn is_real(id: u16) -> bool {
+    tag_of(id).is_some_and(|t| !matches!(&t, b"Zyyy" | b"Zinh" | b"Zzzz"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -62,5 +77,7 @@ mod tests {
         assert_eq!(tag_of(75), Some(*b"Latn"));
         assert_eq!(tag_of(UNDEFINED), None);
         assert_eq!(tag_of(179), None);
+        assert!(is_of('a', 75) && is_of('\u{5D0}', 54) && !is_of('1', 75));
+        assert!(is_real(75) && !is_real(COMMON) && !is_real(176) && !is_real(178) && !is_real(UNDEFINED));
     }
 }
