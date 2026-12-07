@@ -301,20 +301,21 @@ fn the_process_exit_ends_requests_in_flight() {
         let r = p.http_request(s, port, request_flags::ASYNC, i);
         p.http(r, op::SEND, &[0u8; 8], 16);
     }
-    for _ in 0..4 {
+    // The queue is the process's, so one request's completion may come
+    // before another's earlier phase: drive each request by what arrives.
+    // Each ends with a second read that waits for bytes that never come.
+    let mut reads = 0;
+    while reads < 4 {
         let (_, c, _) = p.http_next(e);
-        assert_eq!(c.operation, op::SEND);
-        p.http(c.id, op::RECEIVE, &[], 16);
-    }
-    for _ in 0..4 {
-        let (_, c, _) = p.http_next(e);
-        assert_eq!(c.operation, op::RECEIVE);
-        p.http(c.id, op::READ, &100u32.to_le_bytes(), 16);
-    }
-    for _ in 0..4 {
-        let (_, c, _) = p.http_next(e);
-        assert_eq!(c.operation, op::READ);
-        p.http(c.id, op::READ, &100u32.to_le_bytes(), 16);
+        match c.operation {
+            op::SEND => p.http(c.id, op::RECEIVE, &[], 16),
+            op::RECEIVE => p.http(c.id, op::READ, &100u32.to_le_bytes(), 16),
+            op::READ => {
+                reads += 1;
+                p.http(c.id, op::READ, &100u32.to_le_bytes(), 16)
+            }
+            o => panic!("unexpected completion {o}"),
+        };
     }
     let x = p.http_exec();
     assert!(x.live() >= 4);
