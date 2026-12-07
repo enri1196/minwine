@@ -6,10 +6,13 @@
 //!   Sessions and requests have a host object behind them; every host
 //!   operation is one `MinwineHttp` request (syscall 158,
 //!   `nt_types::http`).
-//! - Synchronous requests make the blocking host call on the calling
-//!   thread. Asynchronous ones (`WINHTTP_FLAG_ASYNC`) hand it to the
-//!   request's worker thread, a guest thread made with `CreateThread`,
-//!   which makes the call and then runs the status callback (D750 item 9).
+//! - Every operation is a future on the host's reactor (D751). A
+//!   synchronous request's call waits for its completion inside its
+//!   `MinwineHttp` call. An asynchronous one (`WINHTTP_FLAG_ASYNC`)
+//!   returns at once; its completion goes to the process's completion
+//!   queue, which one callback thread per process (made at the first
+//!   asynchronous operation) waits on, drains, and turns into status
+//!   callbacks.
 //! - [`crack`]: `WinHttpCrackUrl`; [`query`]: `WinHttpQueryHeaders`;
 //!   [`roots`]: the prefix's machine root store for TLS.
 
@@ -28,9 +31,10 @@ use alloc::vec::Vec;
 
 use guest_common::handles::Table;
 use guest_common::ptr::{self, GuestPtr, addr_of};
+use guest_common::sync::SpinLock;
 use imports::{self as k, ProcessHeap};
 use nt_types::abi::Plain;
-use nt_types::http::{self as nh, Outcome, op, request_flags};
+use nt_types::http::{self as nh, Completion, Outcome, op, request_flags};
 use nt_types::{NtStatus, RawCall, Sysno};
 
 #[cfg(windows)]
@@ -56,6 +60,7 @@ pub(crate) const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
 pub(crate) use nh::error::{
     HEADER_NOT_FOUND as ERROR_WINHTTP_HEADER_NOT_FOUND, INCORRECT_HANDLE_STATE as ERROR_WINHTTP_INCORRECT_HANDLE_STATE,
     INCORRECT_HANDLE_TYPE as ERROR_WINHTTP_INCORRECT_HANDLE_TYPE, INTERNAL_ERROR as ERROR_WINHTTP_INTERNAL_ERROR,
+    OPERATION_CANCELLED as ERROR_WINHTTP_OPERATION_CANCELLED,
 };
 
 /// `WINHTTP_FLAG_ASYNC`, `WINHTTP_FLAG_SECURE_DEFAULTS` (SDK).
@@ -117,25 +122,6 @@ const OPEN: u32 = 0;
 const SENT: u32 = 1;
 const RECEIVED: u32 = 2;
 
-/// An asynchronous operation for the worker.
-enum Op {
-    Send { headers: Bytes, body: Bytes, optional: u64 },
-    Receive,
-    Available,
-    Read { buf: u64, len: u32 },
-}
-
-/// A request's worker thread (D750 item 9).
-#[derive(Default)]
-struct Worker {
-    /// Its thread handle, 0 before the first asynchronous call.
-    thread: u64,
-    tid: u32,
-    /// Auto-reset: work is pending or the handle is closing.
-    wake: u64,
-    pending: Option<Op>,
-}
-
 /// One `HINTERNET`. It lives in [`HANDLES`] and is reached only under the
 /// table's lock, for short steps: no callback and no host call runs with
 /// the lock held.
@@ -143,7 +129,7 @@ struct Inet {
     kind: Kind,
     asynchronous: bool,
     /// The host object: the session's id (sessions and connects) or the
-    /// request's.
+    /// request's (0 until the host made it).
     host: u64,
     cb: Callback,
     /// A connect's server name (UTF-8) and port.
@@ -152,13 +138,20 @@ struct Inet {
     // A request's state.
     phase: u32,
     /// An asynchronous operation is accepted and its completion not yet
-    /// delivered.
+    /// delivered (D750 item 9's busy rule).
     busy: bool,
+    /// That operation (`nh::op`) and its pointer: `lpOptional` of a send,
+    /// the buffer of a read.
+    op: u32,
+    arg: u64,
+    /// Callbacks for this handle running on the callback thread now.
+    calling: u32,
+    /// An event a closing thread waits on until `calling` is 0.
+    waiter: u64,
     /// `WinHttpCloseHandle` was called: the handle is no longer live.
     closing: bool,
     /// `HANDLE_CLOSING` was delivered: no callback follows (Learn).
     ended: bool,
-    worker: Worker,
     /// `MinwineHttp`'s `HEADERS` answer after the response arrived.
     headers: Option<Bytes>,
 }
@@ -174,20 +167,13 @@ impl Inet {
             port: 0,
             phase: OPEN,
             busy: false,
+            op: 0,
+            arg: 0,
+            calling: 0,
+            waiter: 0,
             closing: false,
             ended: false,
-            worker: Worker::default(),
             headers: None,
-        }
-    }
-}
-
-impl Drop for Inet {
-    fn drop(&mut self) {
-        for h in [self.worker.wake, self.worker.thread] {
-            if h != 0 {
-                k::NtClose(h);
-            }
         }
     }
 }
@@ -367,20 +353,28 @@ fn notify_redirects(h: u64) {
     }
 }
 
-// The operations, run on the calling thread (synchronous mode) or on the
-// worker (asynchronous mode). `host` is the request's host id.
+// A synchronous request's operations, on the calling thread: each waits
+// for its completion inside its `MinwineHttp` call (D751 item 4). `host` is
+// the request's host id.
 
-fn op_send(h: u64, host: u64, headers: &[u8], body: &[u8], total: u32) -> Outcome {
+/// `SEND`'s input: the record, the extra headers, the body.
+fn send_input(headers: &[u8], body: &[u8], total: u32) -> Result<Bytes, u32> {
     let mut input = bytes();
     let hdr = nh::SendHeader { headers_len: headers.len() as u32, total };
     let mut rec = [0u8; 8];
     hdr.write_to(&mut rec);
-    if input.try_reserve(8 + headers.len() + body.len()).is_err() {
-        return Outcome::error(ERROR_NOT_ENOUGH_MEMORY);
-    }
+    input.try_reserve(8 + headers.len() + body.len()).map_err(|_| ERROR_NOT_ENOUGH_MEMORY)?;
     input.extend_from_slice(&rec);
     input.extend_from_slice(headers);
     input.extend_from_slice(body);
+    Ok(input)
+}
+
+fn op_send(h: u64, host: u64, headers: &[u8], body: &[u8], total: u32) -> Outcome {
+    let input = match send_input(headers, body, total) {
+        Ok(i) => i,
+        Err(e) => return Outcome::error(e),
+    };
     let r = outcome(host, op::SEND, &input);
     if r.error == 0 {
         with_any(h, |o| o.phase = SENT);
@@ -388,22 +382,29 @@ fn op_send(h: u64, host: u64, headers: &[u8], body: &[u8], total: u32) -> Outcom
     r
 }
 
+/// A `RECEIVE` answers the headers too, unless they did not fit.
 fn op_receive(h: u64, host: u64) -> Outcome {
-    let r = outcome(host, op::RECEIVE, &[]);
+    let (r, rest) = match call(host, op::RECEIVE, &[], 0x1_0000) {
+        Ok(v) => v,
+        Err(e) => return Outcome::error(e),
+    };
     if r.error != 0 {
         return r;
     }
-    match call(host, op::HEADERS, &[], 4096) {
-        Ok((hd, rest)) if hd.error == 0 => {
-            with_any(h, |o| {
-                o.headers = Some(rest);
-                o.phase = RECEIVED;
-            });
-            r
+    let rest = if rest.is_empty() {
+        match call(host, op::HEADERS, &[], 4096) {
+            Ok((hd, rest)) if hd.error == 0 => rest,
+            Ok((hd, _)) => return hd,
+            Err(e) => return Outcome::error(e),
         }
-        Ok((hd, _)) => hd,
-        Err(e) => Outcome::error(e),
-    }
+    } else {
+        rest
+    };
+    with_any(h, |o| {
+        o.headers = Some(rest);
+        o.phase = RECEIVED;
+    });
+    r
 }
 
 /// At most one gate transfer per call; the rest stays for the next read.
@@ -420,132 +421,191 @@ fn op_read(host: u64, buf: u64, len: u32) -> Outcome {
     }
 }
 
-/// What the worker does next.
-enum Next {
-    Run(u64, Op),
-    Wait(u64),
-    Exit,
+// Asynchronous requests (D751 items 2 and 3).
+
+/// The process's completion queue event and callback thread.
+struct Callbacks {
+    event: u64,
+    thread: u64,
+    tid: u32,
 }
 
-/// The worker thread's body (`param` is the request handle): run each
-/// pending operation, then its callbacks, until the handle closes (D750
-/// item 9).
-extern "system" fn worker(h: u64) -> u32 {
-    loop {
-        let next = with_any(h, |o| match o.worker.pending.take() {
-            Some(op) => Next::Run(o.host, op),
-            None if o.closing => Next::Exit,
-            None => Next::Wait(o.worker.wake),
-        });
-        match next {
-            Some(Next::Run(host, op)) => run(h, host, op),
-            Some(Next::Wait(wake)) => {
-                k::NtWaitForSingleObject(wake, 0, 0);
-            }
-            Some(Next::Exit) => {
-                // Closed from inside one of this thread's callbacks: the
-                // handle is this thread's to free.
-                if with_any(h, |o| o.ended).unwrap_or(false) {
-                    drop(HANDLES.remove(h));
-                }
-                return 0;
-            }
-            None => return 0,
-        }
-    }
+static CALLBACKS: SpinLock<Callbacks> = SpinLock::new(Callbacks { event: 0, thread: 0, tid: 0 });
+
+/// The callback thread's id, 0 before it exists.
+fn callback_tid() -> u32 {
+    CALLBACKS.with(|c| c.tid)
 }
 
-fn idle(h: u64) {
-    with_any(h, |o| o.busy = false);
-}
-
-/// One asynchronous operation and its callbacks. `busy` is cleared before
-/// the completion callback, so the callback may start the next operation.
-fn run(h: u64, host: u64, op: Op) {
-    match op {
-        Op::Send { headers, body, optional } => {
-            let r = op_send(h, host, &headers, &body, body.len() as u32);
-            idle(h);
-            if r.error == 0 {
-                notify(h, status::SENDREQUEST_COMPLETE, optional, r.value);
-            } else {
-                notify_secure(h, r.secure);
-                notify_error(h, api::SEND_REQUEST, r.error);
-            }
+/// Make the queue's event and the callback thread, once per process, at
+/// the first asynchronous operation (D751 item 3).
+fn start_callbacks() -> Result<(), u32> {
+    CALLBACKS.with(|c| {
+        if c.thread != 0 {
+            return Ok(());
         }
-        Op::Receive => {
-            let r = op_receive(h, host);
-            if r.error == 0 {
-                notify_redirects(h);
-                idle(h);
-                notify(h, status::HEADERS_AVAILABLE, 0, 0);
-            } else {
-                idle(h);
-                notify_error(h, api::RECEIVE_RESPONSE, r.error);
-            }
-        }
-        Op::Available => {
-            let r = outcome(host, op::AVAILABLE, &[]);
-            idle(h);
-            if r.error == 0 {
-                let mut n = r.value;
-                notify(h, status::DATA_AVAILABLE, addr_of(&mut n), 4);
-            } else {
-                notify_error(h, api::QUERY_DATA_AVAILABLE, r.error);
-            }
-        }
-        Op::Read { buf, len } => {
-            let r = op_read(host, buf, len);
-            idle(h);
-            if r.error == 0 {
-                notify(h, status::READ_COMPLETE, buf, r.value);
-            } else {
-                notify_error(h, api::READ_DATA, r.error);
-            }
-        }
-    }
-}
-
-/// Hand `op` to `h`'s worker, starting it at the first call. `Err` when an
-/// operation is already in progress or no thread could be made.
-fn submit(h: u64, op: Op) -> Result<(), u32> {
-    let start = with(h, |o| -> Result<bool, u32> {
-        if o.busy {
-            return Err(ERROR_WINHTTP_INCORRECT_HANDLE_STATE);
-        }
-        if o.worker.wake == 0 {
-            let mut wake = 0u64;
+        if c.event == 0 {
+            let mut ev = 0u64;
             // A SynchronizationEvent (auto-reset).
-            if k::NtCreateEvent(addr_of(&mut wake), 0x1F_0003, 0, 1, 0) != 0 {
+            if k::NtCreateEvent(addr_of(&mut ev), 0x1F_0003, 0, 1, 0) != 0 {
                 return Err(ERROR_NOT_ENOUGH_MEMORY);
             }
-            o.worker.wake = wake;
-        }
-        o.busy = true;
-        o.worker.pending = Some(op);
-        k::NtSetEvent(o.worker.wake, 0);
-        Ok(o.worker.thread == 0)
-    })??;
-    if start {
-        let mut tid = 0u32;
-        let t = k::CreateThread(0, 0, guest_common::fn_addr!(worker), h, 0, addr_of(&mut tid));
-        let made = with_any(h, |o| {
-            if t == 0 {
-                o.worker.pending = None;
-                o.busy = false;
-            } else {
-                o.worker.thread = t;
-                o.worker.tid = tid;
+            match call(0, op::QUEUE, &ev.to_le_bytes(), Outcome::SIZE) {
+                Ok((r, _)) if r.error == 0 => c.event = ev,
+                Ok((r, _)) => {
+                    k::NtClose(ev);
+                    return Err(r.error);
+                }
+                Err(e) => {
+                    k::NtClose(ev);
+                    return Err(e);
+                }
             }
-        });
+        }
+        let mut tid = 0u32;
+        let t = k::CreateThread(0, 0, guest_common::fn_addr!(callback_thread), c.event, 0, addr_of(&mut tid));
         if t == 0 {
             return Err(ERROR_NOT_ENOUGH_MEMORY);
         }
-        if made.is_none() {
-            k::NtClose(t);
+        c.thread = t;
+        c.tid = tid;
+        Ok(())
+    })
+}
+
+/// The callback thread (`param` is the queue's event): wait, then drain
+/// and deliver until the queue is empty, for the process's lifetime.
+extern "system" fn callback_thread(event: u64) -> u32 {
+    let mut wait_ms = 0u32;
+    loop {
+        if wait_ms == 0 {
+            k::NtWaitForSingleObject(event, 0, 0);
+        } else {
+            // Relative, in 100 ns units.
+            let mut t = -(i64::from(wait_ms) * 10_000);
+            k::NtWaitForSingleObject(event, 0, addr_of(&mut t));
+        }
+        loop {
+            match call(0, op::DRAIN, &[], 0x1_0000) {
+                Ok((o, rest)) => {
+                    let Some(c) = Completion::read_from(&rest) else {
+                        wait_ms = 10;
+                        break;
+                    };
+                    if c.operation == 0 {
+                        wait_ms = c.wait_ms;
+                        break;
+                    }
+                    let mut data = bytes();
+                    if data.try_reserve_exact(rest.len() - Completion::SIZE).is_ok() {
+                        data.extend_from_slice(&rest[Completion::SIZE..]);
+                    }
+                    deliver(o, c, data);
+                }
+                Err(_) => {
+                    // Out of memory: try again shortly.
+                    wait_ms = 10;
+                    break;
+                }
+            }
         }
     }
-    Ok(())
+}
+
+/// The `WINHTTP_ASYNC_RESULT::dwResult` of an operation.
+fn api_of(operation: u32) -> u64 {
+    match operation {
+        op::SEND => api::SEND_REQUEST,
+        op::RECEIVE => api::RECEIVE_RESPONSE,
+        op::AVAILABLE => api::QUERY_DATA_AVAILABLE,
+        _ => api::READ_DATA,
+    }
+}
+
+/// One completion's callbacks, in D750 item 9's order, if its handle is
+/// still that request, not closing, with the operation in flight. The busy
+/// flag is cleared before the callbacks, so they may start the next
+/// operation (as OpenTTD does).
+fn deliver(o: Outcome, c: Completion, data: Bytes) {
+    let h = c.tag;
+    let mut data = Some(data);
+    let claimed = with_any(h, |x| {
+        if x.kind != Kind::Request || x.host != c.id || x.closing || !x.busy {
+            return None;
+        }
+        x.busy = false;
+        x.calling += 1;
+        if o.error == 0 {
+            match c.operation {
+                op::SEND => x.phase = SENT,
+                op::RECEIVE => {
+                    x.headers = data.take();
+                    x.phase = RECEIVED;
+                }
+                _ => {}
+            }
+        }
+        Some(x.arg)
+    })
+    .flatten();
+    let Some(arg) = claimed else { return };
+    if o.error != 0 {
+        if c.operation == op::SEND {
+            notify_secure(h, o.secure);
+        }
+        notify_error(h, api_of(c.operation), o.error);
+    } else {
+        match c.operation {
+            op::SEND => notify(h, status::SENDREQUEST_COMPLETE, arg, o.value),
+            op::RECEIVE => {
+                notify_redirects(h);
+                notify(h, status::HEADERS_AVAILABLE, 0, 0);
+            }
+            op::AVAILABLE => {
+                let mut n = o.value;
+                notify(h, status::DATA_AVAILABLE, addr_of(&mut n), 4);
+            }
+            _ => {
+                let got = data.as_ref().map_or(0, |d| d.len());
+                if let Some(d) = &data
+                    && !d.is_empty()
+                {
+                    ptr::write_bytes(GuestPtr::new(arg), d);
+                }
+                notify(h, status::READ_COMPLETE, arg, got as u32);
+            }
+        }
+    }
+    with_any(h, |x| {
+        if x.host == c.id {
+            x.calling -= 1;
+            if x.calling == 0 && x.waiter != 0 {
+                k::NtSetEvent(x.waiter, 0);
+            }
+        }
+    });
+}
+
+/// Start an asynchronous operation on `h`: accepted (a completion
+/// follows), or the error of a call the host refused at once.
+fn submit(h: u64, operation: u32, input: &[u8], arg: u64) -> Result<(), u32> {
+    start_callbacks()?;
+    let host = with(h, |o| {
+        if o.busy {
+            return Err(ERROR_WINHTTP_INCORRECT_HANDLE_STATE);
+        }
+        o.busy = true;
+        o.op = operation;
+        o.arg = arg;
+        Ok(o.host)
+    })??;
+    let r = match call(host, operation, input, Outcome::SIZE) {
+        Ok((r, _)) if r.error == 0 => return Ok(()),
+        Ok((r, _)) => r.error,
+        Err(e) => e,
+    };
+    with_any(h, |o| o.busy = false);
+    Err(r)
 }
 
 /// A request's host id, if it is in `phase` with no operation in progress.
@@ -617,39 +677,50 @@ fn insert(o: Inet, host: u64) -> Result<u64, u32> {
     })
 }
 
-/// `BOOL WinHttpCloseHandle(HINTERNET hInternet)` (D750 item 9).
+/// `BOOL WinHttpCloseHandle(HINTERNET hInternet)` (D750 item 9, D751
+/// item 5).
 #[unsafe(no_mangle)]
 pub extern "system" fn WinHttpCloseHandle(h: u64) -> u32 {
     let me = k::GetCurrentThreadId();
-    let Ok((kind, host, busy, thread, tid, wake)) = with(h, |o| {
+    let Ok((kind, host, busy, operation, asynchronous, calling)) = with(h, |o| {
         o.closing = true;
-        (o.kind, o.host, o.busy, o.worker.thread, o.worker.tid, o.worker.wake)
+        (o.kind, o.host, o.busy, o.op, o.asynchronous, o.calling)
     }) else {
         return fail(ERROR_INVALID_HANDLE);
     };
     if kind == Kind::Request {
-        if busy {
-            let _ = call(host, op::CANCEL, &[], Outcome::SIZE);
+        // The request's future goes, with its connection; a completion
+        // still queued for it is discarded.
+        let _ = call(host, op::CLOSE, &[], Outcome::SIZE);
+        if calling > 0 && me != callback_tid() {
+            // A callback for the handle runs on the callback thread: it
+            // returns before HANDLE_CLOSING, the last callback (Learn).
+            let mut ev = 0u64;
+            if k::NtCreateEvent(addr_of(&mut ev), 0x1F_0003, 0, 0, 0) == 0 {
+                let wait = with_any(h, |o| {
+                    let w = o.calling > 0;
+                    if w {
+                        o.waiter = ev;
+                    }
+                    w
+                });
+                if wait == Some(true) {
+                    k::NtWaitForSingleObject(ev, 0, 0);
+                }
+                with_any(h, |o| o.waiter = 0);
+                k::NtClose(ev);
+            }
         }
-        if thread != 0 && tid != me {
-            // The worker finishes what it runs, callbacks included, and
-            // exits before HANDLE_CLOSING, the last callback (Learn).
-            k::NtSetEvent(wake, 0);
-            k::NtWaitForSingleObject(thread, 0, 0);
+        if asynchronous && busy {
+            notify_error(h, api_of(operation), ERROR_WINHTTP_OPERATION_CANCELLED);
         }
     }
     notify_handle(h, status::HANDLE_CLOSING);
     with_any(h, |o| o.ended = true);
-    if kind != Kind::Connect {
+    if kind == Kind::Session {
         let _ = call(host, op::CLOSE, &[], Outcome::SIZE);
     }
-    if kind == Kind::Request && thread != 0 && tid == me {
-        // Inside one of the worker's own callbacks: the worker frees the
-        // handle when it returns to its loop.
-        k::NtSetEvent(wake, 0);
-    } else {
-        drop(HANDLES.remove(h));
-    }
+    drop(HANDLES.remove(h));
     1
 }
 
@@ -754,6 +825,11 @@ fn open_request(
             rf |= n;
         }
     }
+    if asynchronous {
+        rf |= request_flags::ASYNC;
+    }
+    // The handle first: the host tags the request's completions with it.
+    let h = insert(Inet::new(Kind::Request, asynchronous, 0, cb), 0)?;
     let hdr = nh::RequestHeader {
         flags: rf,
         port: u32::from(port),
@@ -763,17 +839,28 @@ fn open_request(
         object_len: object.len() as u32,
         referrer_len: referrer.len() as u32,
         accept_len: types.len() as u32,
+        tag: h,
     };
-    let mut input = record(&hdr)?;
-    for s in [&server, &verb, &object, &referrer, &types] {
-        push(&mut input, s)?;
+    let made = (|| {
+        let mut input = record(&hdr)?;
+        for s in [&server, &verb, &object, &referrer, &types] {
+            push(&mut input, s)?;
+        }
+        let (r, rest) = call(session, op::OPEN_REQUEST, &input, Outcome::SIZE + 8)?;
+        if r.error != 0 {
+            return Err(r.error);
+        }
+        u64::read_from(&rest).ok_or(ERROR_WINHTTP_INTERNAL_ERROR)
+    })();
+    match made {
+        Ok(id) => {
+            with_any(h, |o| o.host = id);
+        }
+        Err(e) => {
+            drop(HANDLES.remove(h));
+            return Err(e);
+        }
     }
-    let (r, rest) = call(session, op::OPEN_REQUEST, &input, Outcome::SIZE + 8)?;
-    if r.error != 0 {
-        return Err(r.error);
-    }
-    let id = u64::read_from(&rest).ok_or(ERROR_WINHTTP_INTERNAL_ERROR)?;
-    let h = insert(Inet::new(Kind::Request, asynchronous, id, cb), id)?;
     notify_handle(h, status::HANDLE_CREATED);
     Ok(h)
 }
@@ -879,7 +966,8 @@ fn send_request(
         o.headers = None;
     })?;
     if asynchronous {
-        submit(h, Op::Send { headers: text, body, optional })?;
+        let input = send_input(&text, &body, optional_len)?;
+        submit(h, op::SEND, &input, optional)?;
         return Ok(1);
     }
     let r = op_send(h, host, &text, &body, optional_len);
@@ -900,7 +988,7 @@ pub extern "system" fn WinHttpReceiveResponse(h: u64, reserved: u64) -> u32 {
             return Err(ERROR_INVALID_PARAMETER);
         }
         if asynchronous {
-            submit(h, Op::Receive)?;
+            submit(h, op::RECEIVE, &[], 0)?;
             return Ok(1);
         }
         let r = op_receive(h, host);
@@ -920,7 +1008,7 @@ pub extern "system" fn WinHttpQueryDataAvailable(h: u64, available: u64) -> u32 
     let r = (|| {
         let (host, asynchronous) = request_in(h, RECEIVED)?;
         if asynchronous {
-            submit(h, Op::Available)?;
+            submit(h, op::AVAILABLE, &[], 0)?;
             return Ok(1);
         }
         let r = outcome(host, op::AVAILABLE, &[]);
@@ -946,7 +1034,9 @@ pub extern "system" fn WinHttpReadData(h: u64, buf: u64, len: u32, read: u64) ->
             return Err(ERROR_INVALID_PARAMETER);
         }
         if asynchronous {
-            submit(h, Op::Read { buf, len })?;
+            // The completion's bytes come through DRAIN's output.
+            let max = len.min(nh::MAX_TRANSFER - (Outcome::SIZE + Completion::SIZE) as u32);
+            submit(h, op::READ, &max.to_le_bytes(), buf)?;
             return Ok(1);
         }
         // Learn: set to zero before any work.

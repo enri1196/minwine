@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-738 entries: 727 active, 11 superseded.
+739 entries: 728 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -762,6 +762,7 @@ is in `claude.md`, section "Decisions".
 | D747 | M9 Task 46 follow-up: CryptoAPI hashing, MD5, SHA-1 and SHA-256 over verification contexts (amends D179, D738) | active | M9 | — | — | [D747-m9-task-46-cryptoapi-hashing-md5-sha-1-and-sha-256-over-verification-contexts.md](D747-m9-task-46-cryptoapi-hashing-md5-sha-1-and-sha-256-over-verification-contexts.md) |
 | D748 | M9 Task 46 follow-up: SHAddToRecentDocs writes a shell link (MS-SHLLINK) into the Recent folder (amends D224, D325) | active | M9 | — | — | [D748-m9-task-46-shaddtorecentdocs-writes-a-shell-link-into-the-recent-folder.md](D748-m9-task-46-shaddtorecentdocs-writes-a-shell-link-into-the-recent-folder.md) |
 | D749 | M9 Task 46: ws2_32 (Winsock 2) over host sockets and the io_uring reactor (amends D735) | active | M9 | — | — | [D749-m9-task-46-ws2-32-winsock-2-over-host-sockets-and-the-io-uring-reactor-amends-d735.md](D749-m9-task-46-ws2-32-winsock-2-over-host-sockets-and-the-io-uring-reactor-amends-d735.md) |
-| D750 | M9 Task 46: winhttp.dll, real HTTP and HTTPS over hyper and rustls on minwine's io_uring reactor (amends D735) | active | M9 | — | — | [D750-m9-task-46-winhttp-over-hyper-and-rustls-on-the-io-uring-reactor-amends-d735.md](D750-m9-task-46-winhttp-over-hyper-and-rustls-on-the-io-uring-reactor-amends-d735.md) |
+| D750 | M9 Task 46: winhttp.dll, real HTTP and HTTPS over hyper and rustls on minwine's io_uring reactor (amends D735) | active | M9 | D751 | — | [D750-m9-task-46-winhttp-over-hyper-and-rustls-on-the-io-uring-reactor-amends-d735.md](D750-m9-task-46-winhttp-over-hyper-and-rustls-on-the-io-uring-reactor-amends-d735.md) |
+| D751 | M9 Task 46: WinHTTP fully asynchronous, requests as futures on the reactor, one completion queue and one callback thread per process (amends D750) | active | M9 | — | — | [D751-m9-task-46-winhttp-fully-asynchronous-requests-as-reactor-futures-amends-d750.md](D751-m9-task-46-winhttp-fully-asynchronous-requests-as-reactor-futures-amends-d750.md) |
 
 <!-- index:end -->

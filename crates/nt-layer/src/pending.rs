@@ -293,6 +293,13 @@ pub trait Executor: Send + Sync + std::fmt::Debug {
     fn remove_poll(&self, key: u64) {
         let _ = key;
     }
+    /// Run `job` once on the executor's thread, without the NT-layer lock,
+    /// before its next wait (D751: winhttp's futures). An executor that
+    /// cannot (the default, or a stopped one) refuses and drops the job.
+    fn post(&self, job: Box<dyn FnOnce() + Send>) -> Result<(), NtStatus> {
+        drop(job);
+        Err(NtStatus::NOT_SUPPORTED)
+    }
     /// Stop a watch; after this returns, `readable` is called at most once
     /// more (a readiness already being handled) and the watch is not armed
     /// again.

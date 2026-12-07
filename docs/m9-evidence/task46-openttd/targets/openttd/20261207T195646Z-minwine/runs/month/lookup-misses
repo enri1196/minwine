@@ -1,0 +1,11 @@
+pid 1093788: kernelbase.dll!CompareStringEx
+pid 1093788: kernelbase.dll!EnumSystemLocalesEx
+pid 1093788: kernelbase.dll!GetDateFormatEx
+pid 1093788: kernelbase.dll!GetTimeFormatEx
+pid 1093788: kernelbase.dll!GetUserDefaultLocaleName
+pid 1093788: kernelbase.dll!IsValidLocaleName
+pid 1093788: kernelbase.dll!LCIDToLocaleName
+pid 1093788: kernelbase.dll!LocaleNameToLCID
+pid 1093788: kernel32.dll!CompareStringEx
+pid 1093788: gdi32.dll!GetFontResourceInfoW
+pid 1093788: combase.dll!RoGetActivationFactory

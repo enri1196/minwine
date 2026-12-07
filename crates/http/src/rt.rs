@@ -1,73 +1,375 @@
-//! hyper's runtime on minwine's reactor (D750 item 3).
+//! hyper's runtime on minwine's reactor (D750 item 3, D751 item 1).
 //!
-//! - [`Reactor`]: what the caller's reactor offers, one-shot readiness
-//!   polls and one-shot timeouts whose sinks run once. The NT layer gives
-//!   the process's io_uring reactor (`Executor::poll_once`,
-//!   `Executor::sleep_once`); the tests give a thread-based one.
+//! - [`Reactor`]: what the caller's reactor offers: one-shot readiness
+//!   polls, one-shot timeouts and posted jobs, each run once on the
+//!   reactor's thread. The NT layer gives the process's io_uring reactor
+//!   (`Executor::poll_once`, `Executor::sleep_once`, `Executor::post`); the
+//!   tests give a thread-based one.
+//! - [`Exec`]: the process's executor. A woken task goes on a ready queue
+//!   and one posted job polls the ready tasks on the reactor's thread. When
+//!   the reactor refuses, the work waits for a waiter's [`Exec::turn`].
 //! - [`TcpStream`]: a non-blocking host socket (`sys::ip`) as
 //!   `hyper::rt::Read` and `hyper::rt::Write`; a call that would block arms
 //!   a readiness poll whose sink wakes the task.
 //! - [`ReactorTimer`] and [`Sleep`]: `hyper::rt::Timer` over the
 //!   reactor's timeouts.
-//! - [`Tasks`]: `hyper::rt::Executor`, the request's task set (its
-//!   connection), polled whenever the request is driven.
-//! - [`block_on`]: drive a future and the task set on the calling thread,
-//!   parking through [`Park`] between wakes.
+//! - [`Group`]: `hyper::rt::Executor`, a connection's tasks on the
+//!   executor, cancelled together.
 
 use nt_types::socket::{Addr, kind, proto, ready};
+use std::collections::{HashMap, VecDeque};
 use std::future::Future;
 use std::io;
 use std::os::fd::{AsFd, OwnedFd};
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
-use std::task::{Context, Poll, Waker};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::task::{Context, Poll, Wake, Waker};
 use std::time::{Duration, Instant};
 
 /// A sink a reactor runs once: when the descriptor is ready, the timeout
-/// expires, or the poll is removed.
+/// expires, the poll is removed, or a posted job's turn comes.
 pub type Sink = Box<dyn FnOnce() + Send>;
 
 /// The caller's reactor.
 pub trait Reactor: Send + Sync + std::fmt::Debug {
     /// Arm a one-shot poll of `fd` for `interest` (`nt_types::socket::ready`
-    /// bits); its key, or `None` when the reactor cannot (the caller then
-    /// re-polls on a short park, [`IoCtx::degraded`]).
+    /// bits); its key, or `None` when the reactor cannot.
     fn poll_once(&self, fd: Arc<OwnedFd>, interest: u32, sink: Sink) -> Option<u64>;
     /// Arm a one-shot timeout `after` from now.
     fn sleep_once(&self, after: Duration, sink: Sink) -> Option<u64>;
     /// Remove a poll or timeout; its sink runs unless it already ran.
     fn remove(&self, key: u64);
-}
-
-/// Why a parked thread stopped.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Stopped;
-
-/// How the driving thread waits between wakes.
-pub trait Park {
-    /// The waker that ends a [`Park::park`].
-    fn waker(&self) -> Waker;
-    /// Wait for a wake, at most `limit`; `Err` when the thread is being
-    /// torn down (process or thread exit) and must not continue.
-    fn park(&self, limit: Option<Duration>) -> Result<(), Stopped>;
+    /// Run `job` once on the reactor's thread, soon; `false` when the
+    /// reactor cannot (the job is dropped).
+    fn post(&self, job: Sink) -> bool;
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-/// What a request's I/O shares: the reactor, and whether it refused.
-#[derive(Debug)]
-pub struct IoCtx {
-    pub reactor: Arc<dyn Reactor>,
-    /// A poll or timeout was refused: park briefly instead of forever.
-    pub degraded: AtomicBool,
+type BoxFuture = Pin<Box<dyn Future<Output = ()> + Send>>;
+
+/// One task of an [`Exec`].
+struct Task {
+    id: u64,
+    exec: Weak<Exec>,
+    fut: Mutex<Option<BoxFuture>>,
+    /// On the ready queue.
+    queued: AtomicBool,
+    /// [`Exec::cancel`]: whoever holds `fut` next drops it.
+    cancelled: AtomicBool,
 }
 
-impl IoCtx {
-    pub fn new(reactor: Arc<dyn Reactor>) -> Arc<IoCtx> {
-        Arc::new(IoCtx { reactor, degraded: AtomicBool::new(false) })
+impl Wake for Task {
+    fn wake(self: Arc<Self>) {
+        self.wake_by_ref();
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        if self.cancelled.load(Ordering::SeqCst) || self.queued.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        if let Some(e) = self.exec.upgrade() {
+            lock(&e.ready).push_back(self.clone());
+            e.schedule();
+        }
+    }
+}
+
+impl Task {
+    /// Drop the future, unless another thread is polling it (that thread
+    /// drops it after its poll).
+    fn drop_future(&self) {
+        let f = match self.fut.try_lock() {
+            Ok(mut g) => g.take(),
+            Err(std::sync::TryLockError::Poisoned(p)) => p.into_inner().take(),
+            Err(std::sync::TryLockError::WouldBlock) => None,
+        };
+        drop(f);
+    }
+}
+
+/// Counters the tests read (D751's "no thread per request").
+#[derive(Debug, Default)]
+pub struct Stats {
+    /// Tasks spawned.
+    pub spawned: AtomicU64,
+    /// Polls of tasks.
+    pub polls: AtomicU64,
+    /// The most tasks alive at once.
+    pub most_live: AtomicUsize,
+    /// Jobs posted to the reactor.
+    pub posts: AtomicU64,
+    /// Polls, timeouts or posts the reactor refused.
+    pub refused: AtomicU64,
+    /// Host threads made for name lookups (an IP literal makes none).
+    pub lookups: AtomicU64,
+    /// The distinct threads that polled tasks.
+    threads: Mutex<Vec<std::thread::ThreadId>>,
+}
+
+impl Stats {
+    /// How many distinct threads polled tasks.
+    pub fn poll_threads(&self) -> usize {
+        lock(&self.threads).len()
+    }
+
+    fn note_thread(&self) {
+        let me = std::thread::current().id();
+        let mut g = lock(&self.threads);
+        if !g.contains(&me) {
+            g.push(me);
+        }
+    }
+}
+
+/// The most tasks one posted run polls before it posts itself again.
+const BUDGET: usize = 256;
+/// How long deferred work waits when the reactor refused a poll.
+pub const DEFERRED: Duration = Duration::from_millis(10);
+
+/// The process's executor (D751 item 1).
+pub struct Exec {
+    reactor: Arc<dyn Reactor>,
+    me: Weak<Exec>,
+    tasks: Mutex<HashMap<u64, Arc<Task>>>,
+    next: AtomicU64,
+    /// No more tasks: the process is ending.
+    closed: AtomicBool,
+    ready: Mutex<VecDeque<Arc<Task>>>,
+    /// A run is posted and has not finished.
+    scheduled: AtomicBool,
+    /// The last post was refused: ready tasks wait for a turn.
+    stalled: AtomicBool,
+    /// Tasks whose poll or timeout the reactor refused: woken at the next
+    /// tick or turn.
+    deferred: Mutex<Vec<Waker>>,
+    tick_armed: AtomicBool,
+    /// Who to tell when work waits for a turn: the waiting threads.
+    nudges: Mutex<Vec<(u64, Waker)>>,
+    next_nudge: AtomicU64,
+    pub stats: Stats,
+}
+
+impl std::fmt::Debug for Exec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Exec").field("tasks", &self.live()).finish_non_exhaustive()
+    }
+}
+
+impl Exec {
+    pub fn new(reactor: Arc<dyn Reactor>) -> Arc<Exec> {
+        Arc::new_cyclic(|me| Exec {
+            reactor,
+            me: me.clone(),
+            tasks: Mutex::default(),
+            next: AtomicU64::new(0),
+            closed: AtomicBool::new(false),
+            ready: Mutex::default(),
+            scheduled: AtomicBool::new(false),
+            stalled: AtomicBool::new(false),
+            deferred: Mutex::default(),
+            tick_armed: AtomicBool::new(false),
+            nudges: Mutex::default(),
+            next_nudge: AtomicU64::new(0),
+            stats: Stats::default(),
+        })
+    }
+
+    pub fn reactor(&self) -> &Arc<dyn Reactor> {
+        &self.reactor
+    }
+
+    /// Tasks alive.
+    pub fn live(&self) -> usize {
+        lock(&self.tasks).len()
+    }
+
+    /// Run `fut` as a task; its id (0 when the executor is closed and the
+    /// future was dropped).
+    pub fn spawn<F: Future<Output = ()> + Send + 'static>(&self, fut: F) -> u64 {
+        let task = {
+            let mut tasks = lock(&self.tasks);
+            if self.closed.load(Ordering::SeqCst) {
+                drop(tasks);
+                drop(fut);
+                return 0;
+            }
+            let id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
+            let t = Arc::new(Task {
+                id,
+                exec: self.me.clone(),
+                fut: Mutex::new(Some(Box::pin(fut))),
+                queued: AtomicBool::new(false),
+                cancelled: AtomicBool::new(false),
+            });
+            tasks.insert(id, t.clone());
+            self.stats.most_live.fetch_max(tasks.len(), Ordering::Relaxed);
+            t
+        };
+        self.stats.spawned.fetch_add(1, Ordering::Relaxed);
+        task.wake_by_ref();
+        task.id
+    }
+
+    /// Drop task `id`'s future: now, or right after a poll in progress on
+    /// another thread. Never waits.
+    pub fn cancel(&self, id: u64) {
+        let t = lock(&self.tasks).remove(&id);
+        if let Some(t) = t {
+            t.cancelled.store(true, Ordering::SeqCst);
+            t.drop_future();
+        }
+    }
+
+    /// The process ends (D751 item 5): every task's future is dropped and
+    /// no new task starts.
+    pub fn shutdown(&self) {
+        let all: Vec<Arc<Task>> = {
+            let mut tasks = lock(&self.tasks);
+            self.closed.store(true, Ordering::SeqCst);
+            tasks.drain().map(|(_, t)| t).collect()
+        };
+        for t in &all {
+            t.cancelled.store(true, Ordering::SeqCst);
+            t.drop_future();
+        }
+        lock(&self.ready).clear();
+        drop(std::mem::take(&mut *lock(&self.deferred)));
+        drop(std::mem::take(&mut *lock(&self.nudges)));
+    }
+
+    /// Post a run unless one is posted.
+    fn schedule(&self) {
+        if self.scheduled.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let Some(me) = self.me.upgrade() else { return };
+        self.stats.posts.fetch_add(1, Ordering::Relaxed);
+        if self.reactor.post(Box::new(move || me.posted())) {
+            self.stalled.store(false, Ordering::SeqCst);
+            return;
+        }
+        self.stats.refused.fetch_add(1, Ordering::Relaxed);
+        self.scheduled.store(false, Ordering::SeqCst);
+        self.stalled.store(true, Ordering::SeqCst);
+        self.nudge();
+    }
+
+    /// The posted run, on the reactor's thread.
+    fn posted(&self) {
+        self.run_ready(BUDGET);
+        self.scheduled.store(false, Ordering::SeqCst);
+        if !lock(&self.ready).is_empty() {
+            self.schedule();
+        }
+    }
+
+    /// Poll at most `budget` ready tasks on this thread.
+    fn run_ready(&self, budget: usize) {
+        for _ in 0..budget {
+            let Some(t) = lock(&self.ready).pop_front() else { return };
+            t.queued.store(false, Ordering::SeqCst);
+            self.poll_task(&t);
+        }
+    }
+
+    fn poll_task(&self, t: &Arc<Task>) {
+        if t.cancelled.load(Ordering::SeqCst) {
+            t.drop_future();
+            return;
+        }
+        let waker = Waker::from(t.clone());
+        let mut cx = Context::from_waker(&waker);
+        let finished = {
+            let mut g = lock(&t.fut);
+            let Some(f) = g.as_mut() else { return };
+            self.stats.polls.fetch_add(1, Ordering::Relaxed);
+            self.stats.note_thread();
+            match f.as_mut().poll(&mut cx) {
+                Poll::Ready(()) => {
+                    let f = g.take();
+                    drop(g);
+                    drop(f);
+                    true
+                }
+                Poll::Pending => false,
+            }
+        };
+        if finished {
+            lock(&self.tasks).remove(&t.id);
+        } else if t.cancelled.load(Ordering::SeqCst) {
+            // Cancelled while this thread polled it.
+            let f = lock(&t.fut).take();
+            drop(f);
+        }
+    }
+
+    /// The reactor refused a poll or a timeout for the task behind
+    /// `waker`: wake it at the next tick (a reactor timeout, if one can be
+    /// armed) or the next waiter's [`Exec::turn`].
+    pub fn defer(&self, waker: Waker) {
+        self.stats.refused.fetch_add(1, Ordering::Relaxed);
+        lock(&self.deferred).push(waker);
+        if self.tick_armed.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let me = self.me.clone();
+        let tick: Sink = Box::new(move || {
+            if let Some(e) = me.upgrade() {
+                e.tick();
+            }
+        });
+        if self.reactor.sleep_once(DEFERRED, tick).is_none() {
+            self.tick_armed.store(false, Ordering::SeqCst);
+            self.nudge();
+        }
+    }
+
+    /// Wake the deferred tasks.
+    fn tick(&self) {
+        self.tick_armed.store(false, Ordering::SeqCst);
+        let d = std::mem::take(&mut *lock(&self.deferred));
+        for w in d {
+            w.wake();
+        }
+    }
+
+    /// Does work wait for a waiter's [`Exec::turn`]? Its waiters then wait
+    /// at most [`DEFERRED`].
+    pub fn needs_turns(&self) -> bool {
+        let deferred = !lock(&self.deferred).is_empty() && !self.tick_armed.load(Ordering::SeqCst);
+        deferred || (self.stalled.load(Ordering::SeqCst) && !lock(&self.ready).is_empty())
+    }
+
+    /// A waiting thread's turn (no reactor, D751 item 1): wake the
+    /// deferred tasks and poll the ready ones on this thread.
+    pub fn turn(&self) {
+        if !self.tick_armed.load(Ordering::SeqCst) {
+            self.tick();
+        }
+        self.run_ready(BUDGET);
+    }
+
+    /// Tell `waker` whenever work starts waiting for a turn, until
+    /// [`Exec::forget`] with the returned key.
+    pub fn watch(&self, waker: Waker) -> u64 {
+        let key = self.next_nudge.fetch_add(1, Ordering::Relaxed);
+        lock(&self.nudges).push((key, waker));
+        key
+    }
+
+    pub fn forget(&self, key: u64) {
+        lock(&self.nudges).retain(|(k, _)| *k != key);
+    }
+
+    fn nudge(&self) {
+        let all: Vec<Waker> = lock(&self.nudges).iter().map(|(_, w)| w.clone()).collect();
+        for w in all {
+            w.wake();
+        }
     }
 }
 
@@ -81,7 +383,7 @@ struct Interest {
 
 impl Interest {
     /// Remember `cx`'s waker and arm with `arm` unless already armed.
-    fn wait(self: &Arc<Self>, ctx: &IoCtx, cx: &Context<'_>, arm: impl FnOnce(Sink) -> Option<u64>) {
+    fn wait(self: &Arc<Self>, exec: &Exec, cx: &Context<'_>, arm: impl FnOnce(Sink) -> Option<u64>) {
         *lock(&self.waker) = Some(cx.waker().clone());
         if self.armed.swap(true, Ordering::AcqRel) {
             return;
@@ -97,15 +399,14 @@ impl Interest {
             Some(k) => self.key.store(k, Ordering::Release),
             None => {
                 self.armed.store(false, Ordering::Release);
-                ctx.degraded.store(true, Ordering::Release);
-                cx.waker().wake_by_ref();
+                exec.defer(cx.waker().clone());
             }
         }
     }
 
-    fn disarm(&self, ctx: &IoCtx) {
+    fn disarm(&self, exec: &Exec) {
         if self.armed.load(Ordering::Acquire) {
-            ctx.reactor.remove(self.key.load(Ordering::Acquire));
+            exec.reactor.remove(self.key.load(Ordering::Acquire));
         }
     }
 }
@@ -118,7 +419,7 @@ fn os(errno: i32) -> io::Error {
 #[derive(Debug)]
 pub struct TcpStream {
     fd: Arc<OwnedFd>,
-    ctx: Arc<IoCtx>,
+    exec: Arc<Exec>,
     rd: Arc<Interest>,
     wr: Arc<Interest>,
     /// Bytes are read here, then copied to hyper's cursor (its unfilled
@@ -130,8 +431,8 @@ const SCRATCH: usize = 16 * 1024;
 
 impl TcpStream {
     /// Connect to `addr`; `Err` is the host errno.
-    pub fn connect(ctx: &Arc<IoCtx>, addr: &Addr) -> impl Future<Output = Result<TcpStream, i32>> + Send + use<> {
-        let ctx = ctx.clone();
+    pub fn connect(exec: &Arc<Exec>, addr: &Addr) -> impl Future<Output = Result<TcpStream, i32>> + Send + use<> {
+        let exec = exec.clone();
         let addr = *addr;
         let mut st: Option<TcpStream> = None;
         let mut started = false;
@@ -140,7 +441,7 @@ impl TcpStream {
                 let fd = sys::ip::open(addr.family, kind::STREAM, proto::TCP)?;
                 st = Some(TcpStream {
                     fd: Arc::new(fd),
-                    ctx: ctx.clone(),
+                    exec: exec.clone(),
                     rd: Arc::default(),
                     wr: Arc::default(),
                     scratch: Vec::new(),
@@ -162,9 +463,7 @@ impl TcpStream {
                     Ok(e) | Err(e) => Err(e),
                 });
             }
-            let fd = s.fd.clone();
-            let c = s.ctx.clone();
-            s.wr.wait(&c, cx, |sink| c.reactor.poll_once(fd, ready::WRITE, sink));
+            s.arm(&s.wr.clone(), ready::WRITE, cx);
             Poll::Pending
         })
     }
@@ -176,14 +475,14 @@ impl TcpStream {
 
     fn arm(&self, which: &Arc<Interest>, interest: u32, cx: &Context<'_>) {
         let fd = self.fd.clone();
-        which.wait(&self.ctx, cx, |sink| self.ctx.reactor.poll_once(fd, interest, sink));
+        which.wait(&self.exec, cx, |sink| self.exec.reactor.poll_once(fd, interest, sink));
     }
 }
 
 impl Drop for TcpStream {
     fn drop(&mut self) {
-        self.rd.disarm(&self.ctx);
-        self.wr.disarm(&self.ctx);
+        self.rd.disarm(&self.exec);
+        self.wr.disarm(&self.exec);
     }
 }
 
@@ -251,13 +550,13 @@ impl hyper::rt::Write for TcpStream {
 #[derive(Debug)]
 pub struct Sleep {
     deadline: Instant,
-    ctx: Arc<IoCtx>,
+    exec: Arc<Exec>,
     at: Arc<Interest>,
 }
 
 impl Sleep {
-    pub fn until(ctx: &Arc<IoCtx>, deadline: Instant) -> Sleep {
-        Sleep { deadline, ctx: ctx.clone(), at: Arc::default() }
+    pub fn until(exec: &Arc<Exec>, deadline: Instant) -> Sleep {
+        Sleep { deadline, exec: exec.clone(), at: Arc::default() }
     }
 }
 
@@ -270,15 +569,15 @@ impl Future for Sleep {
             return Poll::Ready(());
         }
         let after = self.deadline - now;
-        let ctx = self.ctx.clone();
-        self.at.wait(&ctx, cx, |sink| ctx.reactor.sleep_once(after, sink));
+        let exec = self.exec.clone();
+        self.at.wait(&exec, cx, |sink| exec.reactor.sleep_once(after, sink));
         Poll::Pending
     }
 }
 
 impl Drop for Sleep {
     fn drop(&mut self) {
-        self.at.disarm(&self.ctx);
+        self.at.disarm(&self.exec);
     }
 }
 
@@ -286,7 +585,7 @@ impl hyper::rt::Sleep for Sleep {}
 
 /// `hyper::rt::Timer` on the reactor.
 #[derive(Clone, Debug)]
-pub struct ReactorTimer(pub Arc<IoCtx>);
+pub struct ReactorTimer(pub Arc<Exec>);
 
 impl hyper::rt::Timer for ReactorTimer {
     fn sleep(&self, duration: Duration) -> Pin<Box<dyn hyper::rt::Sleep>> {
@@ -319,104 +618,78 @@ pub async fn timeout<F: Future>(timer: &ReactorTimer, limit: Option<Duration>, f
     .await
 }
 
-type Task = Pin<Box<dyn Future<Output = ()> + Send>>;
+/// A connection's tasks (`hyper::rt::Executor`): spawned on the process's
+/// executor, cancelled together when the group is dropped.
+pub struct Group {
+    exec: Arc<Exec>,
+    ids: Mutex<Vec<u64>>,
+}
 
-/// A request's task set: `hyper::rt::Executor`. Its tasks (the
-/// connection, a tunnel's) run whenever the request is driven.
-#[derive(Clone, Default)]
-pub struct Tasks(Arc<Mutex<Vec<Task>>>);
-
-impl std::fmt::Debug for Tasks {
+impl std::fmt::Debug for Group {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Tasks({})", lock(&self.0).len())
+        write!(f, "Group({})", lock(&self.ids).len())
     }
 }
 
-impl<F: Future<Output = ()> + Send + 'static> hyper::rt::Executor<F> for Tasks {
+impl Group {
+    pub fn new(exec: &Arc<Exec>) -> Group {
+        Group { exec: exec.clone(), ids: Mutex::default() }
+    }
+}
+
+impl<F: Future<Output = ()> + Send + 'static> hyper::rt::Executor<F> for Group {
     fn execute(&self, fut: F) {
-        lock(&self.0).push(Box::pin(fut));
+        let id = self.exec.spawn(fut);
+        lock(&self.ids).push(id);
     }
 }
 
-impl Tasks {
-    /// Poll every task once; finished ones go.
-    fn poll(&self, cx: &mut Context<'_>) {
-        let mut running = std::mem::take(&mut *lock(&self.0));
-        running.retain_mut(|t| t.as_mut().poll(cx).is_pending());
-        let mut g = lock(&self.0);
-        // Tasks spawned while these ran come after them.
-        running.append(&mut g);
-        *g = running;
-    }
-
-    /// Drop every task (their connections close).
-    pub fn clear(&self) {
-        let old = std::mem::take(&mut *lock(&self.0));
-        drop(old);
+impl Drop for Group {
+    fn drop(&mut self) {
+        for id in std::mem::take(&mut *lock(&self.ids)) {
+            self.exec.cancel(id);
+        }
     }
 }
 
-/// A cancel shared between a request's operations and whoever cancels
-/// them (D750 item 9: `WinHttpCloseHandle`).
+/// A one-way flag with a waker: a request's cancel (D750 item 9), or "the
+/// request is written" (D750 item 4).
 #[derive(Debug, Default)]
-pub struct Cancel {
+pub struct Signal {
     set: AtomicBool,
     waker: Mutex<Option<Waker>>,
 }
 
-impl Cancel {
-    pub fn cancel(&self) {
-        self.set.store(true, Ordering::Release);
+impl Signal {
+    pub fn set(&self) {
+        self.set.store(true, Ordering::SeqCst);
         if let Some(w) = lock(&self.waker).take() {
             w.wake();
         }
     }
 
     pub fn is_set(&self) -> bool {
-        self.set.load(Ordering::Acquire)
+        self.set.load(Ordering::SeqCst)
     }
 
-    fn register(&self, w: &Waker) {
-        *lock(&self.waker) = Some(w.clone());
+    /// Ready once set; else `cx` is woken when it is.
+    pub fn poll_set(&self, cx: &Context<'_>) -> Poll<()> {
+        if self.is_set() {
+            return Poll::Ready(());
+        }
+        *lock(&self.waker) = Some(cx.waker().clone());
+        if self.is_set() { Poll::Ready(()) } else { Poll::Pending }
     }
 }
 
-/// How [`block_on`] stopped without the future's output.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Halt {
-    /// [`Cancel::cancel`].
-    Cancelled,
-    /// The thread is being torn down ([`Park::park`]'s `Err`).
-    Stopped,
-}
-
-/// How long a park waits when the reactor refused a poll or a timeout.
-const DEGRADED_PARK: Duration = Duration::from_millis(10);
-
-/// Drive `fut` and `tasks` on this thread until `fut` is ready.
-pub fn block_on<F: Future>(
-    fut: Pin<&mut F>,
-    tasks: &Tasks,
-    ctx: &IoCtx,
-    park: &dyn Park,
-    cancel: &Cancel,
-) -> Result<F::Output, Halt> {
-    let mut fut = fut;
-    let waker = park.waker();
-    let mut cx = Context::from_waker(&waker);
-    cancel.register(&waker);
-    loop {
-        if cancel.is_set() {
-            return Err(Halt::Cancelled);
+/// `fut`, unless `cancel` is set first.
+pub async fn unless<F: Future>(cancel: &Signal, fut: F) -> Option<F::Output> {
+    let mut fut = std::pin::pin!(fut);
+    std::future::poll_fn(move |cx| {
+        if cancel.poll_set(cx).is_ready() {
+            return Poll::Ready(None);
         }
-        tasks.poll(&mut cx);
-        if let Poll::Ready(v) = fut.as_mut().poll(&mut cx) {
-            // The connection may have work left that the result made
-            // possible (a flush after the last frame): one more turn.
-            tasks.poll(&mut cx);
-            return Ok(v);
-        }
-        let limit = ctx.degraded.load(Ordering::Acquire).then_some(DEGRADED_PARK);
-        park.park(limit).map_err(|Stopped| Halt::Stopped)?;
-    }
+        fut.as_mut().poll(cx).map(Some)
+    })
+    .await
 }

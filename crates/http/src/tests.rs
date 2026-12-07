@@ -1,45 +1,68 @@
 //! Host tests against local servers only (no network; CI has none): a
 //! loopback HTTP/1.1 server, a TLS server with a test CA generated here
-//! (rcgen), and a proxy. A thread-based [`Reactor`] and a thread-parking
-//! [`Park`] stand in for the NT layer's.
+//! (rcgen), and a proxy. A [`Reactor`] with one thread that runs every
+//! task (its polls and timeouts wait on helper threads) stands in for the
+//! NT layer's io_uring reactor; [`NoReactor`] refuses everything, so the
+//! waiting thread takes turns (D751 item 1).
 
 use crate::proxy::{Proxy, Server};
-use crate::request::{Env, Fail, Request, Session, Target};
-use crate::rt::{Park, Reactor, Sink, Stopped};
+use crate::request::{Answer, Fail, Op, Request, Session, Target};
+use crate::rt::{Exec, Reactor, Sink};
 use crate::url::{Escape, Url, request_target};
 use nt_types::http::{Timeouts, error, secure};
 use rcgen::{CertificateParams, CertifiedIssuer, DnType, KeyPair};
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::fd::{AsFd, OwnedFd};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
-use std::task::{Wake, Waker};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// Each poll and timeout on its own thread.
-#[derive(Debug, Default)]
-struct ThreadReactor {
+/// One thread runs every posted job and every sink, as the io_uring
+/// reactor's thread does; each poll and timeout waits on a helper thread.
+#[derive(Debug)]
+struct TestReactor {
+    tx: Mutex<mpsc::Sender<Sink>>,
     next: AtomicU64,
     gone: Mutex<HashMap<u64, Arc<AtomicBool>>>,
+    sleeps: AtomicU64,
 }
 
-impl ThreadReactor {
+impl TestReactor {
+    fn new() -> Arc<TestReactor> {
+        let (tx, rx) = mpsc::channel::<Sink>();
+        thread::Builder::new()
+            .name("test-reactor".into())
+            .spawn(move || {
+                for job in rx {
+                    job();
+                }
+            })
+            .unwrap();
+        Arc::new(TestReactor {
+            tx: Mutex::new(tx),
+            next: AtomicU64::new(1),
+            gone: Mutex::default(),
+            sleeps: AtomicU64::new(0),
+        })
+    }
+
     fn arm(&self, run: impl FnOnce(&AtomicBool) + Send + 'static, sink: Sink) -> Option<u64> {
         let key = self.next.fetch_add(1, Ordering::Relaxed);
         let stop = Arc::new(AtomicBool::new(false));
         self.gone.lock().unwrap().insert(key, stop.clone());
+        let tx = self.tx.lock().unwrap().clone();
         thread::spawn(move || {
             run(&stop);
-            sink();
+            let _ = tx.send(sink);
         });
         Some(key)
     }
 }
 
-impl Reactor for ThreadReactor {
+impl Reactor for TestReactor {
     fn poll_once(&self, fd: Arc<OwnedFd>, interest: u32, sink: Sink) -> Option<u64> {
         self.arm(
             move |stop| {
@@ -55,6 +78,7 @@ impl Reactor for ThreadReactor {
     }
 
     fn sleep_once(&self, after: Duration, sink: Sink) -> Option<u64> {
+        self.sleeps.fetch_add(1, Ordering::Relaxed);
         let end = Instant::now() + after;
         self.arm(
             move |stop| {
@@ -71,40 +95,59 @@ impl Reactor for ThreadReactor {
             s.store(true, Ordering::Release);
         }
     }
-}
 
-struct Unpark(thread::Thread, Arc<AtomicBool>);
-
-impl Wake for Unpark {
-    fn wake(self: Arc<Self>) {
-        self.1.store(true, Ordering::Release);
-        self.0.unpark();
+    fn post(&self, job: Sink) -> bool {
+        self.tx.lock().unwrap().send(job).is_ok()
     }
 }
 
-struct ThreadPark(Arc<Unpark>);
+/// A reactor that refuses everything: no ring (D751 item 1).
+#[derive(Debug)]
+struct NoReactor;
 
-impl ThreadPark {
-    fn new() -> ThreadPark {
-        ThreadPark(Arc::new(Unpark(thread::current(), Arc::new(AtomicBool::new(false)))))
+impl Reactor for NoReactor {
+    fn poll_once(&self, _: Arc<OwnedFd>, _: u32, _: Sink) -> Option<u64> {
+        None
+    }
+    fn sleep_once(&self, _: Duration, _: Sink) -> Option<u64> {
+        None
+    }
+    fn remove(&self, _: u64) {}
+    fn post(&self, _: Sink) -> bool {
+        false
     }
 }
 
-impl Park for ThreadPark {
-    fn waker(&self) -> Waker {
-        Waker::from(self.0.clone())
-    }
+fn exec() -> Arc<Exec> {
+    Exec::new(TestReactor::new())
+}
 
-    fn park(&self, limit: Option<Duration>) -> Result<(), Stopped> {
-        if !self.0.1.swap(false, Ordering::AcqRel) {
-            match limit {
-                Some(d) => thread::park_timeout(d),
-                None => thread::park_timeout(Duration::from_millis(200)),
+/// Wait for `rx`, taking turns while the executor needs them.
+fn wait<T>(exec: &Exec, rx: &mpsc::Receiver<T>) -> T {
+    let end = Instant::now() + Duration::from_secs(20);
+    loop {
+        match rx.recv_timeout(Duration::from_millis(10)) {
+            Ok(v) => return v,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                assert!(Instant::now() < end, "an operation did not end");
+                if exec.needs_turns() {
+                    exec.turn();
+                }
             }
-            self.0.1.store(false, Ordering::Release);
+            Err(e) => panic!("{e}"),
         }
-        Ok(())
     }
+}
+
+/// Run `op` on `req` as a task; the request back with the answer.
+fn run(exec: &Arc<Exec>, mut req: Request, op: Op) -> (Request, Result<Answer, Fail>) {
+    let (tx, rx) = mpsc::channel();
+    let e = exec.clone();
+    exec.spawn(async move {
+        let r = req.perform(&e, op).await;
+        let _ = tx.send((req, r));
+    });
+    wait(exec, &rx)
 }
 
 /// A request the test server got: its head and body.
@@ -292,10 +335,6 @@ fn proxy_server(seen: Arc<Mutex<Vec<String>>>) -> u16 {
     port
 }
 
-fn env(park: &ThreadPark) -> Env<'_> {
-    Env { reactor: Arc::new(ThreadReactor::default()), park }
-}
-
 fn target(secure: bool, host: &str, port: u16, verb: &str, object: &str) -> Target {
     Target {
         secure,
@@ -312,24 +351,46 @@ fn session() -> Arc<Session> {
     Arc::new(Session::new(Some("minwine-test/1".into()), Proxy::direct(), Timeouts::DEFAULT).without_host_roots())
 }
 
-/// Send, receive and read the whole body.
-fn fetch(s: &Arc<Session>, t: Target, headers: &str, body: &[u8]) -> Result<(Request, Vec<u8>), Fail> {
-    let park = ThreadPark::new();
-    let e = env(&park);
-    let mut r = Request::open(s.clone(), t).map_err(Fail::err)?;
-    r.send(&e, headers, body.to_vec())?;
-    r.receive(&e)?;
+/// Send, receive and read the whole body, as one future.
+async fn fetch_on(exec: &Arc<Exec>, r: &mut Request, headers: &str, body: &[u8]) -> Result<Vec<u8>, Fail> {
+    r.perform(exec, Op::Send { headers: headers.into(), body: body.to_vec() }).await?;
+    r.perform(exec, Op::Receive).await?;
     let mut all = Vec::new();
     loop {
-        let n = r.available(&e)?;
-        let chunk = r.read(&e, (n as usize).clamp(1, 4096))?;
+        let Answer::Available(n) = r.perform(exec, Op::Available).await? else { unreachable!() };
+        let Answer::Read(chunk) = r.perform(exec, Op::Read { max: (n as usize).clamp(1, 4096) }).await? else {
+            unreachable!()
+        };
         if chunk.is_empty() {
             assert_eq!(n, 0);
-            break;
+            return Ok(all);
         }
         all.extend_from_slice(&chunk);
     }
-    Ok((r, all))
+}
+
+/// [`fetch_on`] on a fresh executor.
+fn fetch_with(
+    exec: &Arc<Exec>,
+    s: &Arc<Session>,
+    t: Target,
+    headers: &str,
+    body: &[u8],
+) -> Result<(Request, Vec<u8>), Fail> {
+    let mut r = Request::open(s.clone(), t).map_err(Fail::err)?;
+    let (tx, rx) = mpsc::channel();
+    let e = exec.clone();
+    let (headers, body) = (headers.to_string(), body.to_vec());
+    exec.spawn(async move {
+        let got = fetch_on(&e, &mut r, &headers, &body).await;
+        let _ = tx.send((r, got));
+    });
+    let (r, got) = wait(exec, &rx);
+    got.map(|b| (r, b))
+}
+
+fn fetch(s: &Arc<Session>, t: Target, headers: &str, body: &[u8]) -> Result<(Request, Vec<u8>), Fail> {
+    fetch_with(&exec(), s, t, headers, body)
 }
 
 #[test]
@@ -414,15 +475,24 @@ fn timeouts_and_refusals() {
 #[test]
 fn phases_are_checked() {
     let port = http_server();
-    let park = ThreadPark::new();
-    let e = env(&park);
-    let mut r = Request::open(session(), target(false, "127.0.0.1", port, "GET", "/plain")).unwrap();
-    assert_eq!(r.receive(&e), Err(Fail::err(error::INCORRECT_HANDLE_STATE)));
-    assert_eq!(r.available(&e), Err(Fail::err(error::INCORRECT_HANDLE_STATE)));
-    r.send(&e, "", Vec::new()).unwrap();
-    assert_eq!(r.send(&e, "", Vec::new()), Err(Fail::err(error::INCORRECT_HANDLE_STATE)));
-    r.canceller().cancel();
-    assert_eq!(r.receive(&e), Err(Fail::err(error::OPERATION_CANCELLED)));
+    let e = exec();
+    let r = Request::open(session(), target(false, "127.0.0.1", port, "GET", "/plain")).unwrap();
+    let state = Fail::err(error::INCORRECT_HANDLE_STATE);
+    assert_eq!(r.check(&Op::Receive), Err(state));
+    assert_eq!(r.check(&Op::Available), Err(state));
+    let (r, a) = run(&e, r, Op::Receive);
+    assert_eq!(a, Err(state));
+    // A header line that is not one fails the call before it starts.
+    assert_eq!(
+        r.check(&Op::Send { headers: "no colon".into(), body: Vec::new() }),
+        Err(Fail::err(error::INVALID_PARAMETER))
+    );
+    let (r, a) = run(&e, r, Op::Send { headers: String::new(), body: Vec::new() });
+    assert_eq!(a, Ok(Answer::Sent(0)));
+    assert_eq!(r.check(&Op::Send { headers: String::new(), body: Vec::new() }), Err(state));
+    r.canceller().set();
+    let (_, a) = run(&e, r, Op::Receive);
+    assert_eq!(a, Err(Fail::err(error::OPERATION_CANCELLED)));
 }
 
 #[test]
@@ -521,4 +591,161 @@ fn urls_join_and_targets() {
     assert_eq!(request_target("/100%", Escape { percent: true, ..e }).unwrap(), "/100%25");
     assert_eq!(request_target("/q?a b", Escape { disable_query: true, ..e }), None);
     assert_eq!(request_target("/a b", Escape { disable: true, ..e }), None);
+}
+
+/// A server whose every connection gets a head and ten of a thousand body
+/// bytes, then waits; it reports each connection's end (the client closed
+/// it) on the channel.
+fn stalling_server() -> (u16, mpsc::Receiver<Instant>) {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        for s in l.incoming().flatten() {
+            let tx = tx.clone();
+            thread::spawn(move || {
+                let mut r = BufReader::new(s.try_clone().unwrap());
+                if read_request(&mut r).is_none() {
+                    return;
+                }
+                let mut w = s;
+                let _ = w.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n0123456789");
+                let _ = w.flush();
+                let mut sink = [0u8; 64];
+                // Blocks until the client closes (or 30 s pass).
+                let _ = w.set_read_timeout(Some(Duration::from_secs(30)));
+                while matches!(w.read(&mut sink), Ok(n) if n > 0) {}
+                let _ = tx.send(Instant::now());
+            });
+        }
+    });
+    (port, rx)
+}
+
+#[test]
+fn many_concurrent_requests_run_on_one_thread() {
+    // D751: 64 requests in flight at once, every future polled on the
+    // reactor's one thread, no thread made per request (an IP literal
+    // needs no lookup thread either).
+    let port = http_server();
+    let e = exec();
+    let s = session();
+    let (tx, rx) = mpsc::channel();
+    for i in 0..64 {
+        let mut r = Request::open(s.clone(), target(false, "127.0.0.1", port, "GET", "/chunked")).unwrap();
+        let (e2, tx) = (e.clone(), tx.clone());
+        e.spawn(async move {
+            let got = fetch_on(&e2, &mut r, "", b"").await;
+            let _ = tx.send((i, got));
+        });
+    }
+    let mut seen = [false; 64];
+    for _ in 0..64 {
+        let (i, got) = wait(&e, &rx);
+        assert_eq!(got.unwrap(), b"hello world", "request {i}");
+        seen[i] = true;
+    }
+    assert!(seen.iter().all(|&b| b));
+    assert_eq!(e.stats.poll_threads(), 1, "every task polled on the reactor's thread");
+    assert_eq!(e.stats.lookups.load(Ordering::Relaxed), 0, "no lookup thread for a literal");
+    assert!(e.stats.most_live.load(Ordering::Relaxed) >= 64, "all in flight at once");
+    // Each request's connection task went with its request.
+    let end = Instant::now() + Duration::from_secs(5);
+    while e.live() != 0 && Instant::now() < end {
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(e.live(), 0);
+}
+
+#[test]
+fn a_name_is_looked_up_on_a_short_lived_thread() {
+    let port = http_server();
+    let e = exec();
+    let (_, body) = fetch_with(&e, &session(), target(false, "localhost", port, "GET", "/plain"), "", b"").unwrap();
+    assert_eq!(body, b"hello");
+    assert_eq!(e.stats.lookups.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn cancelling_a_read_mid_body_closes_the_connection() {
+    // D751 item 5: WinHttpCloseHandle drops the operation's future; the
+    // connection closes and no task is left.
+    let (port, ended) = stalling_server();
+    let e = exec();
+    let r = Request::open(session(), target(false, "127.0.0.1", port, "GET", "/")).unwrap();
+    let (r, a) = run(&e, r, Op::Send { headers: String::new(), body: Vec::new() });
+    a.unwrap();
+    let (r, a) = run(&e, r, Op::Receive);
+    a.unwrap();
+    let (r, a) = run(&e, r, Op::Read { max: 100 });
+    assert_eq!(a, Ok(Answer::Read(b"0123456789".to_vec())));
+    // The next read waits for bytes that never come.
+    let (tx, rx) = mpsc::channel::<()>();
+    let e2 = e.clone();
+    let mut r = r;
+    let id = e.spawn(async move {
+        let _ = r.perform(&e2, Op::Read { max: 100 }).await;
+        let _ = tx.send(());
+    });
+    thread::sleep(Duration::from_millis(100));
+    assert!(rx.try_recv().is_err(), "the read is still waiting");
+    let t0 = Instant::now();
+    e.cancel(id);
+    let at = ended.recv_timeout(Duration::from_secs(5)).expect("the server saw the close");
+    assert!(at.duration_since(t0) < Duration::from_secs(5));
+    let end = Instant::now() + Duration::from_secs(5);
+    while e.live() != 0 && Instant::now() < end {
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(e.live(), 0, "the request's future and its connection task are gone");
+    // Its result never came: the future was dropped.
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn timeouts_are_reactor_timeouts() {
+    let port = http_server();
+    let reactor = TestReactor::new();
+    let e = Exec::new(reactor.clone());
+    let s = session();
+    *s.timeouts.lock().unwrap() = Timeouts { receive: 200, ..Timeouts::DEFAULT };
+    let t0 = Instant::now();
+    let slow = fetch_with(&e, &s, target(false, "127.0.0.1", port, "GET", "/slow"), "", b"");
+    assert_eq!(slow.err(), Some(Fail::err(error::TIMEOUT)));
+    assert!(t0.elapsed() < Duration::from_millis(1400));
+    assert!(reactor.sleeps.load(Ordering::Relaxed) >= 1, "the timeout was armed on the reactor");
+}
+
+#[test]
+fn without_a_reactor_the_waiter_takes_turns() {
+    // No ring (MINWINE_IO_URING=off): the waiting thread runs the work.
+    let port = http_server();
+    let e = Exec::new(Arc::new(NoReactor));
+    let (_, body) = fetch_with(&e, &session(), target(false, "127.0.0.1", port, "GET", "/chunked"), "", b"").unwrap();
+    assert_eq!(body, b"hello world");
+    assert!(e.stats.refused.load(Ordering::Relaxed) > 0);
+}
+
+#[test]
+fn shutdown_drops_every_request() {
+    // D751 item 5: process exit with requests in flight leaves nothing.
+    let (port, ended) = stalling_server();
+    let e = exec();
+    let s = session();
+    for _ in 0..4 {
+        let mut r = Request::open(s.clone(), target(false, "127.0.0.1", port, "GET", "/")).unwrap();
+        let e2 = e.clone();
+        e.spawn(async move {
+            let _ = fetch_on(&e2, &mut r, "", b"").await;
+        });
+    }
+    // Wait for the four bodies to stall.
+    thread::sleep(Duration::from_millis(300));
+    assert!(e.live() >= 4);
+    e.shutdown();
+    assert_eq!(e.live(), 0);
+    for _ in 0..4 {
+        ended.recv_timeout(Duration::from_secs(5)).expect("each connection closed");
+    }
+    assert_eq!(e.spawn(async {}), 0, "no task starts after shutdown");
 }

@@ -1818,3 +1818,19 @@ fn a_one_shot_sleep_expires_and_a_removed_one_is_cancelled() {
     assert_eq!((which, r), (2, -sys::uring::codes::ECANCELED));
     assert!(t0.elapsed() < Duration::from_secs(5));
 }
+
+#[test]
+fn a_posted_job_runs_on_the_reactor_thread() {
+    if !ring_available() {
+        return;
+    }
+    // winhttp's executor (D751 item 1): Executor::post.
+    let p = P::new("post");
+    let exec = p.reactor().executor();
+    let (tx, rx) = std::sync::mpsc::channel();
+    exec.post(Box::new(move || tx.send(std::thread::current().id()).unwrap())).unwrap();
+    let id = rx.recv_timeout(LIMIT).unwrap();
+    assert_ne!(id, std::thread::current().id());
+}
+
+mod http;

@@ -1,20 +1,24 @@
-//! M9 Task 46 follow-up (D750): winhttp's host objects through
+//! M9 Task 46 follow-up (D750, D751): winhttp's host objects through
 //! `MinwineHttp`, against a std loopback server; no network. Calls go
-//! through the real decoder over mock memory. Without an executor, a
-//! request parks briefly between polls (D750 item 3); the reactor's polls
-//! and timeouts are covered by the guest case `t46_winhttp`.
+//! through the real decoder over mock memory. Without an executor the
+//! waiting thread (a synchronous caller, or `DRAIN`) runs the requests'
+//! futures in turns (D751 item 1); the reactor's own path is covered by
+//! the runtime's tests and the guest case `t46_winhttp`.
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 
 use nt_types::abi::Plain;
-use nt_types::http::{self as nh, HeadersHeader, Outcome, error, op};
+use nt_types::http::{self as nh, Completion, HeadersHeader, Outcome, error, op, request_flags};
+use nt_types::sync::event;
 
 use super::*;
 
 const IN: u64 = BUF;
 const OUTB: u64 = BUF + 0x8000;
 const RET: u64 = OUT + 8;
+/// A zero relative timeout, for a wait that only tests.
+const WAIT0: u64 = BUF + 0xF000;
 
 /// One `MinwineHttp` call: the status, the output bytes up to the return
 /// length (or `out_len` when the call sets none).
@@ -51,8 +55,12 @@ fn request(t: &mut T, session: u64, port: u16, object: &str) -> (Outcome, u64) {
 }
 
 fn request_with(t: &mut T, session: u64, port: u16, object: &str, flags: u32) -> (Outcome, u64) {
+    request_tagged(t, session, port, object, flags, 0)
+}
+
+fn request_tagged(t: &mut T, session: u64, port: u16, object: &str, flags: u32, tag: u64) -> (Outcome, u64) {
     let host = b"127.0.0.1";
-    let mut input = vec![0u8; 32];
+    let mut input = vec![0u8; 40];
     nh::RequestHeader {
         flags,
         port: u32::from(port),
@@ -62,6 +70,7 @@ fn request_with(t: &mut T, session: u64, port: u16, object: &str, flags: u32) ->
         object_len: object.len() as u32,
         referrer_len: 0,
         accept_len: 0,
+        tag,
     }
     .write_to(&mut input);
     input.extend_from_slice(host);
@@ -113,7 +122,7 @@ fn bad_arguments_and_ids() {
     let (st, out) = call(&mut t, s, op::RECEIVE, &[], 16);
     assert_eq!((st, outcome(&out).error), (NtStatus::SUCCESS, error::INCORRECT_HANDLE_TYPE));
     // Port 0 is the guest's to resolve.
-    let mut bad = vec![0u8; 32];
+    let mut bad = vec![0u8; 40];
     nh::RequestHeader { port: 0, host_len: 1, ..Default::default() }.write_to(&mut bad);
     bad.push(b'h');
     assert_eq!(call(&mut t, s, op::OPEN_REQUEST, &bad, 24).0, NtStatus::INVALID_PARAMETER);
@@ -132,6 +141,15 @@ fn bad_arguments_and_ids() {
     assert_eq!(o.error, 0);
     assert_eq!(call(&mut t, r, op::CLOSE, &[], 16).0, NtStatus::SUCCESS);
     assert_eq!(call(&mut t, r, op::CLOSE, &[], 16).0, NtStatus::INVALID_HANDLE);
+    // QUEUE and DRAIN name no object; QUEUE needs an event handle.
+    assert_eq!(call(&mut t, s, op::DRAIN, &[], 64).0, NtStatus::INVALID_PARAMETER);
+    assert_eq!(call(&mut t, s, op::QUEUE, &[], 16).0, NtStatus::INVALID_PARAMETER);
+    assert_eq!(call(&mut t, 0, op::QUEUE, &[1, 2], 16).0, NtStatus::INVALID_PARAMETER);
+    assert_eq!(call(&mut t, 0, op::QUEUE, &0x1234u64.to_le_bytes(), 16).0, NtStatus::INVALID_HANDLE);
+    // An empty queue: operation 0.
+    let (st, out) = call(&mut t, 0, op::DRAIN, &[], 64);
+    assert_eq!(st, NtStatus::SUCCESS);
+    assert_eq!(Completion::read_from(&out[16..]).unwrap().operation, 0);
 }
 
 #[test]
@@ -183,4 +201,172 @@ fn a_refused_connection_and_a_cancel() {
     assert_eq!(call(&mut t, r, op::CANCEL, &[], 16).0, NtStatus::SUCCESS);
     let (_, out) = call(&mut t, r, op::SEND, &send, 16);
     assert_eq!(outcome(&out).error, error::OPERATION_CANCELLED);
+}
+
+/// An auto-reset event's handle, for `QUEUE`.
+fn event(t: &mut T) -> u64 {
+    t.m.write_u64(OUT, 0).unwrap();
+    let c = RawCall::new(Sysno::NtCreateEvent, &[OUT, event::ALL_ACCESS as u64, 0, event::SYNCHRONIZATION as u64, 0]);
+    assert_eq!(t.call(c), NtStatus::SUCCESS);
+    t.m.read_u64(OUT).unwrap()
+}
+
+/// Is `h` signalled (a zero wait, which resets an auto-reset event)?
+fn signalled(t: &mut T, h: u64) -> bool {
+    t.m.write_u64(WAIT0, 0).unwrap();
+    t.call(RawCall::new(Sysno::NtWaitForSingleObject, &[h, 0, WAIT0])) == NtStatus::SUCCESS
+}
+
+const SEND0: [u8; 8] = [0; 8];
+
+/// Drain until a completion comes (each empty drain is a turn of the
+/// executor here, where there is no reactor): its outcome, record, data.
+fn drain(t: &mut T) -> (Outcome, Completion, Vec<u8>) {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let (st, out) = call(t, 0, op::DRAIN, &[], 0x4000);
+        assert_eq!(st, NtStatus::SUCCESS);
+        let c = Completion::read_from(&out[16..]).unwrap();
+        if c.operation != 0 {
+            return (outcome(&out), c, out[40..].to_vec());
+        }
+        assert_eq!(c.wait_ms % 10, 0);
+        assert!(std::time::Instant::now() < end, "no completion came");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
+#[test]
+fn asynchronous_requests_complete_through_the_queue_in_order() {
+    // D751 items 2 and 3: two requests interleave; each one's completions
+    // come in its own order, tagged, and the event is set.
+    let mut t = T::new("http-async");
+    let port = server("hello");
+    let ev = event(&mut t);
+    assert_eq!(call(&mut t, 0, op::QUEUE, &ev.to_le_bytes(), 16).0, NtStatus::SUCCESS);
+    let s = session(&mut t);
+    let (_, a) = request_tagged(&mut t, s, port, "/a", request_flags::ASYNC, 0xA);
+    let (_, b) = request_tagged(&mut t, s, port, "/b", request_flags::ASYNC, 0xB);
+    for r in [a, b] {
+        let (st, out) = call(&mut t, r, op::SEND, &SEND0, 16);
+        assert_eq!((st, outcome(&out)), (NtStatus::SUCCESS, Outcome::ok(0)), "accepted at once");
+    }
+    // The busy rule: a second operation before the first's completion.
+    assert_eq!(outcome(&call(&mut t, a, op::SEND, &SEND0, 16).1).error, error::INCORRECT_HANDLE_STATE);
+    let mut log: Vec<(u64, u32)> = Vec::new();
+    let mut bodies = [Vec::new(), Vec::new()];
+    let mut finished = 0;
+    while finished < 2 {
+        let (o, c, data) = drain(&mut t);
+        assert_eq!(o.error, 0, "{c:?}");
+        let r = if c.tag == 0xA { a } else { b };
+        assert_eq!(c.id, r);
+        log.push((c.tag, c.operation));
+        let next = match c.operation {
+            op::SEND => Some((op::RECEIVE, Vec::new())),
+            op::RECEIVE => {
+                let h = HeadersHeader::read_from(&data).unwrap();
+                assert_eq!(h.status, 200);
+                Some((op::READ, 2u32.to_le_bytes().to_vec()))
+            }
+            op::READ if data.is_empty() => {
+                finished += 1;
+                None
+            }
+            op::READ => {
+                bodies[usize::from(c.tag == 0xB)].extend_from_slice(&data);
+                Some((op::READ, 2u32.to_le_bytes().to_vec()))
+            }
+            o => panic!("operation {o}"),
+        };
+        if let Some((o, input)) = next {
+            assert_eq!(outcome(&call(&mut t, r, o, &input, 16).1), Outcome::ok(0));
+        }
+    }
+    assert_eq!(bodies, [b"hello".to_vec(), b"hello".to_vec()]);
+    for tag in [0xA, 0xB] {
+        let ops: Vec<u32> = log.iter().filter(|(t, _)| *t == tag).map(|(_, o)| *o).collect();
+        assert_eq!(ops, [op::SEND, op::RECEIVE, op::READ, op::READ, op::READ, op::READ], "{tag:x}");
+    }
+    assert!(signalled(&mut t, ev) || log.len() == 12, "the queue sets its event");
+}
+
+#[test]
+fn close_discards_a_queued_completion_and_a_short_drain_keeps_one() {
+    let mut t = T::new("http-close");
+    let port = server("hello");
+    let ev = event(&mut t);
+    call(&mut t, 0, op::QUEUE, &ev.to_le_bytes(), 16);
+    let s = session(&mut t);
+    let (_, a) = request_tagged(&mut t, s, port, "/a", request_flags::ASYNC, 1);
+    call(&mut t, a, op::SEND, &SEND0, 16);
+    let (_, c, _) = drain(&mut t);
+    assert_eq!((c.tag, c.operation), (1, op::SEND));
+    call(&mut t, a, op::RECEIVE, &[], 16);
+    // A drain too short for the RECEIVE's completion keeps it queued (an
+    // empty queue's answer is 40 bytes, the completion's more).
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let (st, _) = call(&mut t, 0, op::DRAIN, &[], 20);
+        assert_eq!(st, NtStatus::BUFFER_TOO_SMALL);
+        if t.m.read_u32(RET).unwrap() > 40 {
+            break;
+        }
+        assert!(std::time::Instant::now() < end, "no completion came");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let (_, again) = call(&mut t, 0, op::DRAIN, &[], 20);
+    assert!(again.is_empty() || t.m.read_u32(RET).unwrap() > 40, "still queued");
+    // CLOSE discards it.
+    assert_eq!(call(&mut t, a, op::CLOSE, &[], 16).0, NtStatus::SUCCESS);
+    let (st, out) = call(&mut t, 0, op::DRAIN, &[], 64);
+    assert_eq!(st, NtStatus::SUCCESS);
+    assert_eq!(Completion::read_from(&out[16..]).unwrap().operation, 0);
+}
+
+#[test]
+fn process_exit_ends_requests_in_flight() {
+    // D751 item 5: the exit drops every request's future; nothing is left.
+    let mut t = T::new("http-exit");
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for s in l.incoming().flatten() {
+            let tx = tx.clone();
+            std::thread::spawn(move || {
+                let mut r = BufReader::new(s);
+                // Read the request, never answer, report the close.
+                let mut line = String::new();
+                while r.read_line(&mut line).unwrap_or(0) > 0 {
+                    line.clear();
+                }
+                let _ = tx.send(());
+            });
+        }
+    });
+    let ev = event(&mut t);
+    call(&mut t, 0, op::QUEUE, &ev.to_le_bytes(), 16);
+    let s = session(&mut t);
+    let mut reqs = Vec::new();
+    for i in 0..3 {
+        let (_, r) = request_tagged(&mut t, s, port, "/", request_flags::ASYNC, i);
+        call(&mut t, r, op::SEND, &SEND0, 16);
+        reqs.push(r);
+    }
+    // The sends complete; the receives wait for an answer that never comes.
+    for _ in 0..3 {
+        let (o, c, _) = drain(&mut t);
+        assert_eq!((o.error, c.operation), (0, op::SEND));
+        call(&mut t, c.id, op::RECEIVE, &[], 16);
+    }
+    let _ = call(&mut t, 0, op::DRAIN, &[], 64);
+    assert!(t.b.http().executor().unwrap().live() >= 3);
+    let st = t.call(RawCall::new(Sysno::NtTerminateProcess, &[u64::MAX, 0]));
+    let _ = st;
+    assert!(t.b.http().is_empty());
+    assert_eq!(t.b.http().executor().unwrap().live(), 0);
+    for _ in 0..3 {
+        rx.recv_timeout(std::time::Duration::from_secs(5)).expect("each connection closed");
+    }
 }

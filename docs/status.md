@@ -796,7 +796,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   WSAAsyncSelect, raw sockets, cross-process WSADuplicateSocket, port
   stealing, ReadFile/WriteFile on a socket; every other export is absent
   and fails closed. No native run yet.
-- WinHTTP (M9 Task 46 follow-up, D750): winhttp.dll exports the twelve
+- WinHTTP (M9 Task 46 follow-up, D750, D751): winhttp.dll exports the twelve
   functions OpenTTD 15.3 imports (WinHttpOpen, Connect, OpenRequest,
   SendRequest, ReceiveResponse, QueryDataAvailable, ReadData,
   QueryHeaders, SetStatusCallback, SetTimeouts, CrackUrl, CloseHandle),
@@ -805,8 +805,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `MinwineHttp`) away; chunked and Content-Length bodies, redirects
   (Windows' default policy), timeouts, the host's proxy variables or a
   named proxy (CONNECT for HTTPS), the host's CA bundle plus the prefix's
-  machine root store. Asynchronous sessions run their callbacks on a
-  guest worker thread per request. Not implemented: WinHttpWriteData,
+  machine root store. Every operation is a future on the io_uring
+  reactor (D751); asynchronous sessions get their completions through a
+  per-process completion queue and run their callbacks on one callback
+  thread per process, with no thread per request. Not implemented:
+  WinHttpWriteData,
   options, authentication, WebSockets, connection reuse across requests,
   the informational callbacks (resolving, connecting, sending); every
   other export is absent and fails closed. No native run yet.

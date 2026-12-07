@@ -121,7 +121,8 @@ Each is the newest stable release on 2026-12-07. Their closure adds these
 crates.io packages to `Cargo.lock` that are built on this host:
 - through the client: `atomic-waker` 1.1.2, `futures-core` 0.3.34,
   `httparse` 1.10.1, `itoa` 1.0.19, `pin-project-lite` 0.2.19,
-  `tokio` 1.54.1 (feature `sync` only: no runtime, I/O driver or timer),
+  `tokio` 1.54.1 (feature `sync` only: no runtime, I/O driver or timer;
+  required by hyper 1.x, accepted by the user on 2026-12-07, D751),
   `try-lock` 0.2.5, `want` 0.3.2;
 - through TLS: `rustls-pki-types` 1.16.0, `rustls-webpki` 0.103.17,
   `untrusted` 0.9.0, `openssl-probe` 0.2.2;

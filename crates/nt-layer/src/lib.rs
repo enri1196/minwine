@@ -225,7 +225,8 @@ pub enum Blocking {
     Console(console::TerminalWrite),
     /// A Winsock call that waits for readiness, or the resolver (D749).
     Socket(sockets::Wait),
-    /// A winhttp request's send, receive, available or read (D750).
+    /// A winhttp request's send, receive, available or read, or a drain of
+    /// the completion queue (D750, D751).
     Http(http::Wait),
 }
 
@@ -402,7 +403,7 @@ pub struct NtLayer {
     /// The console this process is attached to (M9 Task 40, D651); `None`
     /// is D57's process without a console.
     console: Option<Arc<console::Console>>,
-    /// winhttp's sessions and requests (D750).
+    /// winhttp's sessions, requests and completion queue (D750, D751).
     http: http::Objects,
     /// The event a wait on the console's input handles waits for (D652
     /// item 4): set while input is there.
@@ -544,6 +545,11 @@ impl NtLayer {
     /// The sync engine (the gateway cancels waits through it, D72).
     pub fn engine(&self) -> &sync::Engine {
         &self.engine
+    }
+
+    /// winhttp's host objects (D751's tests read its executor).
+    pub fn http(&self) -> &http::Objects {
+        &self.http
     }
 
     /// The event behind handle `h`, which must grant EVENT_MODIFY_STATE:
@@ -1556,6 +1562,9 @@ impl NtLayer {
             }
             // Loaded hives are written back to their files (D308).
             registry::hivefile::flush_all(&mut self.registry);
+            // winhttp's requests in flight end: their futures, sockets and
+            // ring polls go (D751 item 5).
+            self.http.shutdown();
             return Ok(NtReply::ExitProcess { exit_status });
         }
         if process == Handle::NULL {

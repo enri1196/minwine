@@ -1,4 +1,4 @@
-//! winhttp's private call (M9 Task 46, D750):
+//! winhttp's private call (M9 Task 46, D750, D751):
 //! `MinwineHttp(Handle, Operation, Input, InputLength, Output,
 //! OutputLength, ReturnLength)`, syscall 158, broker class.
 //!
@@ -17,6 +17,13 @@
 //! - An operation that ran answers `STATUS_SUCCESS` and starts its output
 //!   with an [`Outcome`] (the operations that return an id or headers say
 //!   otherwise). NT statuses mean the call itself was wrong.
+//! - A request's `SEND`, `RECEIVE`, `AVAILABLE` and `READ` run as futures
+//!   on the process's reactor (D751). For a synchronous request the call
+//!   waits for the operation's completion and answers it. For an
+//!   asynchronous one ([`request_flags::ASYNC`]) the call answers at once
+//!   (error 0: accepted) and the completion goes to the process's queue,
+//!   signalled through the event given to [`op::QUEUE`] and read with
+//!   [`op::DRAIN`].
 //!
 //! Strings are UTF-8 without NULs, their lengths in the records. All
 //! integers are little-endian.
@@ -42,27 +49,42 @@ pub mod op {
     pub const OPEN_REQUEST: u32 = 4;
     /// Handle a request. Input [`super::SendHeader`], the extra headers,
     /// then the body. Output [`super::Outcome`] (`value` the body bytes
-    /// written). Waits until the request is sent.
+    /// written). Completes when the request is sent.
     pub const SEND: u32 = 5;
     /// Handle a request. Output [`super::Outcome`] (`redirects` the
-    /// redirects followed). Waits for the final response's headers.
+    /// redirects followed), then [`HEADERS`]' answer after its own
+    /// outcome. Completes with the final response's headers.
     pub const RECEIVE: u32 = 6;
     /// Handle a request. Output [`super::HeadersHeader`] then its blocks.
     /// `ReturnLength` gets the size of the whole answer;
     /// `STATUS_BUFFER_TOO_SMALL` when the output is shorter.
     pub const HEADERS: u32 = 7;
     /// Handle a request. Output [`super::Outcome`] (`value` the bytes
-    /// available, 0 at the end). Waits when nothing is buffered.
+    /// available, 0 at the end). Completes when bytes are buffered.
     pub const AVAILABLE: u32 = 8;
     /// Handle a request. Input `u32` most bytes. Output [`super::Outcome`]
-    /// (`value` the count) then the bytes. Waits when nothing is buffered.
+    /// (`value` the count) then the bytes. Completes when bytes are
+    /// buffered.
     pub const READ: u32 = 9;
     /// Handle a request. Ends the operation in progress with
-    /// `ERROR_WINHTTP_OPERATION_CANCELLED`.
+    /// `ERROR_WINHTTP_OPERATION_CANCELLED`, its completion.
     pub const CANCEL: u32 = 10;
-    /// Handle a session or a request: forgotten; a request's connection
-    /// closes and an operation in progress is cancelled.
+    /// Handle a session or a request: forgotten; a request's future is
+    /// dropped (its connection closes), a completion still queued for it
+    /// is discarded, and a synchronous call waiting on it ends with
+    /// `ERROR_WINHTTP_OPERATION_CANCELLED` (D751 item 5).
     pub const CLOSE: u32 = 11;
+    /// Handle 0. Input the `u64` NT handle of an auto-reset event: the
+    /// process's completion queue sets it when a completion arrives (D751
+    /// item 2). Once per process; a second call replaces the event.
+    pub const QUEUE: u32 = 12;
+    /// Handle 0. Output [`super::Outcome`] (the operation's), a
+    /// [`super::Completion`], then the operation's data (a `RECEIVE`'s
+    /// headers answer, a `READ`'s bytes): the oldest completion of the
+    /// queue. An empty queue answers a completion with operation 0. A
+    /// completion that does not fit stays queued: `STATUS_BUFFER_TOO_SMALL`
+    /// with the size in `ReturnLength`.
+    pub const DRAIN: u32 = 13;
 }
 
 /// [`SessionHeader::proxy`]: how a session's requests find a proxy.
@@ -112,7 +134,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 32, no_padding, plain)]
+    #[layout(size = 40, no_padding, plain)]
     /// [`op::OPEN_REQUEST`]'s input, followed by the strings in field
     /// order: host, verb, object name, referrer, accept types (joined).
     #[repr(C)]
@@ -129,6 +151,8 @@ crate::abi_struct! {
         pub object_len: u32 = 20,
         pub referrer_len: u32 = 24,
         pub accept_len: u32 = 28,
+        /// The guest's own value, given back with each completion (D751).
+        pub tag: u64 = 32,
     }
 }
 
@@ -142,6 +166,9 @@ pub mod request_flags {
     pub const ESCAPE_DISABLE: u32 = 4;
     /// `WINHTTP_FLAG_ESCAPE_DISABLE_QUERY`.
     pub const ESCAPE_DISABLE_QUERY: u32 = 8;
+    /// The session is asynchronous (`WINHTTP_FLAG_ASYNC`): completions go
+    /// to the process's queue (D751).
+    pub const ASYNC: u32 = 0x10;
 }
 
 crate::abi_struct! {
@@ -184,6 +211,28 @@ impl Outcome {
     pub fn error(error: u32) -> Outcome {
         Outcome { error, ..Outcome::default() }
     }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding, plain)]
+    /// [`op::DRAIN`]'s record, after the operation's [`Outcome`].
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Completion {
+        /// The request's [`RequestHeader::tag`].
+        pub tag: u64 = 0,
+        /// The request's host id.
+        pub id: u64 = 8,
+        /// The [`op`] that completed; 0 when the queue is empty.
+        pub operation: u32 = 16,
+        /// With an empty queue: wait at most this many milliseconds before
+        /// draining again, 0 for until the event is set (D751 item 1).
+        pub wait_ms: u32 = 20,
+    }
+}
+
+impl Completion {
+    pub const SIZE: usize = <Self as Plain>::SIZE;
 }
 
 crate::abi_struct! {

@@ -24,6 +24,13 @@
 //   while one is in progress; HANDLE_CLOSING inside WinHttpCloseHandle;
 //   REQUEST_ERROR with API_SEND_REQUEST for a refused connection and
 //   API_RECEIVE_RESPONSE for a redirect loop.
+// - D751: 64 asynchronous requests in flight at once, interleaved (the
+//   server holds every answer until all 64 sends completed); each
+//   request's callbacks in order; every callback on one thread, the
+//   process's callback thread, the same as the first section's; closing a
+//   request whose receive is in flight gives REQUEST_ERROR
+//   (OPERATION_CANCELLED, API_RECEIVE_RESPONSE) then HANDLE_CLOSING,
+//   inside WinHttpCloseHandle.
 //
 // Self-checking (D49): "FAIL <name> got <value> want <value>" for each
 // difference and the failure count as the exit code. Values D750 marks
@@ -112,6 +119,8 @@ static long long parse_dec(const char *p) {
 
 static char req[8192];
 static char big[200000];
+static HANDLE multi_go;  // the server answers /multi once every send completed
+static HANDLE hang_go;   // the server answers /hang once the request is closed
 
 static void serve(SOCKET c) {
     int n = 0;
@@ -156,6 +165,12 @@ static void serve(SOCKET c) {
         send_str(c, "HTTP/1.1 201 Created\r\nContent-Length: 4\r\n\r\n");
         char r[4] = {(char)('0' + body_len / 10), (char)('0' + body_len % 10), x ? x[10] : '-', '!'};
         send_all(c, r, 4);
+    } else if (memeq(req, "GET /multi ", 11)) {
+        WaitForSingleObject(multi_go, 30000);
+        send_str(c, "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nmulti");
+    } else if (memeq(req, "GET /hang ", 10)) {
+        WaitForSingleObject(hang_go, 30000);
+        send_str(c, "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nlate");
     } else if (memeq(req, "GET /slow ", 10)) {
         Sleep(1500);
         send_str(c, "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nlate");
@@ -186,7 +201,8 @@ static void start_server(void) {
     a.sin_family = AF_INET;
     a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     bind(listener, (struct sockaddr *)&a, sizeof a);
-    listen(listener, 8);
+    // Room for D751's 64 requests waiting at once.
+    listen(listener, 128);
     int len = sizeof a;
     getsockname(listener, (struct sockaddr *)&a, &len);
     port = ntohs(a.sin_port);
@@ -200,6 +216,8 @@ static void start_server(void) {
     getsockname(t, (struct sockaddr *)&b, &len);
     refused_port = ntohs(b.sin_port);
     closesocket(t);
+    multi_go = CreateEventW(0, TRUE, FALSE, 0);
+    hang_go = CreateEventW(0, TRUE, FALSE, 0);
     CloseHandle(CreateThread(0, 0, server, 0, 0, 0));
 }
 
@@ -458,11 +476,16 @@ struct ctx {
     int finished;
 };
 
+static DWORD async_cb_tid;
+
 static void CALLBACK async_cb(HINTERNET h, DWORD_PTR context, DWORD st, LPVOID info, DWORD len) {
     struct ctx *x = (struct ctx *)context;
     if (!x) return;
     if (nevents < MAX_EVENTS) events[nevents++] = st;
-    if (GetCurrentThreadId() != main_tid) on_other_thread++;
+    if (GetCurrentThreadId() != main_tid) {
+        on_other_thread++;
+        async_cb_tid = GetCurrentThreadId();
+    }
     switch (st) {
     case WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE:
         WinHttpReceiveResponse(x->req, 0);
@@ -567,11 +590,187 @@ static void async_tests(void) {
     WinHttpCloseHandle(s);
 }
 
+// ---- D751: many requests at once, one callback thread ----
+
+#define NREQ 64
+#define NLOG 16
+
+struct mctx {
+    HINTERNET req;
+    int idx;
+    DWORD log[NLOG];
+    int n;
+    int body;
+    int closing;
+};
+
+static struct mctx m[NREQ];
+static char mbuf[NREQ][16];
+static HANDLE multi_done;
+static int multi_sent, multi_finished, multi_errors;
+static DWORD multi_tid;
+static int multi_other_threads;
+static int seq[NREQ * NLOG];  // the callbacks in delivery order, as STATUS bit numbers
+static int nseq;
+
+static int bit(DWORD st) {
+    int b = 0;
+    while (st > 1) st >>= 1, b++;
+    return b;
+}
+
+static void CALLBACK multi_cb(HINTERNET h, DWORD_PTR context, DWORD st, LPVOID info, DWORD len) {
+    (void)h;
+    struct mctx *x = (struct mctx *)context;
+    if (!x) return;
+    DWORD me = GetCurrentThreadId();
+    if (!multi_tid) multi_tid = me;
+    else if (me != multi_tid && st != WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING) multi_other_threads++;
+    if (x->n < NLOG) x->log[x->n++] = st;
+    if (nseq < NREQ * NLOG) seq[nseq++] = bit(st);
+    switch (st) {
+    case WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE:
+        WinHttpReceiveResponse(x->req, 0);
+        if (__atomic_add_fetch(&multi_sent, 1, __ATOMIC_SEQ_CST) == NREQ) SetEvent(multi_go);
+        break;
+    case WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE:
+        WinHttpQueryDataAvailable(x->req, 0);
+        break;
+    case WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE: {
+        DWORD n = *(DWORD *)info;
+        DWORD room = (DWORD)(sizeof mbuf[0] - x->body);
+        if (n > room) n = room;
+        WinHttpReadData(x->req, n ? mbuf[x->idx] + x->body : 0, n, 0);
+        break;
+    }
+    case WINHTTP_CALLBACK_STATUS_READ_COMPLETE:
+        x->body += len;
+        if (len == 0) {
+            if (__atomic_add_fetch(&multi_finished, 1, __ATOMIC_SEQ_CST) == NREQ) SetEvent(multi_done);
+        } else {
+            WinHttpQueryDataAvailable(x->req, 0);
+        }
+        break;
+    case WINHTTP_CALLBACK_STATUS_REQUEST_ERROR:
+        multi_errors++;
+        if (__atomic_add_fetch(&multi_finished, 1, __ATOMIC_SEQ_CST) == NREQ) SetEvent(multi_done);
+        break;
+    case WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING:
+        x->closing++;
+        break;
+    default:
+        break;
+    }
+}
+
+static int order_ok(const struct mctx *x) {
+    // SENDREQUEST_COMPLETE, HEADERS_AVAILABLE, DATA_AVAILABLE/READ_COMPLETE
+    // pairs, the last read 0 bytes; nothing else.
+    if (x->n < 4 || (x->n - 2) % 2) return 0;
+    if (x->log[0] != WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE) return 0;
+    if (x->log[1] != WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE) return 0;
+    for (int i = 2; i + 1 < x->n; i += 2)
+        if (x->log[i] != WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE || x->log[i + 1] != WINHTTP_CALLBACK_STATUS_READ_COMPLETE)
+            return 0;
+    return 1;
+}
+
+static void multi_tests(void) {
+    multi_done = CreateEventW(0, TRUE, FALSE, 0);
+    HINTERNET s = WinHttpOpen(L"t46-winhttp/1", WINHTTP_ACCESS_TYPE_NO_PROXY, 0, 0, WINHTTP_FLAG_ASYNC);
+    WinHttpSetStatusCallback(s, multi_cb, WINHTTP_CALLBACK_FLAG_ALL_NOTIFICATIONS, 0);
+    WinHttpSetTimeouts(s, 30000, 30000, 30000, 30000);
+    HINTERNET c = WinHttpConnect(s, L"127.0.0.1", port, 0);
+    int sent_ok = 0;
+    for (int i = 0; i < NREQ; i++) {
+        m[i].idx = i;
+        m[i].req = WinHttpOpenRequest(c, L"GET", L"/multi", 0, 0, 0, 0);
+        sent_ok += WinHttpSendRequest(m[i].req, 0, 0, 0, 0, 0, (DWORD_PTR)&m[i]) == 1;
+    }
+    expect("multi.sent", sent_ok, NREQ);
+    expect("multi.done", WaitForSingleObject(multi_done, 60000), WAIT_OBJECT_0);
+    expect("multi.errors", multi_errors, 0);
+    int in_order = 0, bodies = 0;
+    for (int i = 0; i < NREQ; i++) {
+        in_order += order_ok(&m[i]);
+        bodies += m[i].body == 5 && memeq(mbuf[i], "multi", 5);
+    }
+    expect("multi.order_per_request", in_order, NREQ);
+    expect("multi.bodies", bodies, NREQ);
+    // The server held every answer until the 64th send completed: the
+    // first 64 callbacks are the sends, the requests' others interleave.
+    int sends_first = nseq >= NREQ;
+    for (int i = 0; i < NREQ && sends_first; i++)
+        sends_first = seq[i] == bit(WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE);
+    expect("multi.sends_first", sends_first, 1);
+    // One callback thread per process: every callback on it, and it is the
+    // one that ran the first asynchronous section's callbacks.
+    expect("multi.one_thread", multi_other_threads, 0);
+    expect("multi.not_main", multi_tid != GetCurrentThreadId(), 1);
+    expect("multi.same_thread_as_before", multi_tid == async_cb_tid, 1);
+    int closed = 0, closing = 0;
+    for (int i = 0; i < NREQ; i++) {
+        closed += WinHttpCloseHandle(m[i].req);
+        closing += m[i].closing;
+    }
+    expect("multi.closed", closed, NREQ);
+    expect("multi.closing", closing, NREQ);
+    WinHttpCloseHandle(c);
+    WinHttpCloseHandle(s);
+}
+
+// ---- D751: closing a request with an operation in flight ----
+
+static DWORD cancel_events[8];
+static int ncancel;
+static DWORD cancel_api, cancel_error, cancel_thread_ok;
+static HANDLE cancel_sent;
+
+static void CALLBACK cancel_cb(HINTERNET h, DWORD_PTR context, DWORD st, LPVOID info, DWORD len) {
+    (void)h;
+    (void)len;
+    if (!context) return;
+    if (ncancel < 8) cancel_events[ncancel++] = st;
+    if (st == WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE) {
+        WinHttpReceiveResponse((HINTERNET)context, 0);
+        SetEvent(cancel_sent);
+    } else if (st == WINHTTP_CALLBACK_STATUS_REQUEST_ERROR) {
+        WINHTTP_ASYNC_RESULT *r = (WINHTTP_ASYNC_RESULT *)info;
+        cancel_api = (DWORD)r->dwResult;
+        cancel_error = r->dwError;
+        cancel_thread_ok = GetCurrentThreadId() == main_tid;
+    }
+}
+
+static void cancel_tests(void) {
+    cancel_sent = CreateEventW(0, FALSE, FALSE, 0);
+    HINTERNET s = WinHttpOpen(L"t46-winhttp/1", WINHTTP_ACCESS_TYPE_NO_PROXY, 0, 0, WINHTTP_FLAG_ASYNC);
+    WinHttpSetStatusCallback(s, cancel_cb, WINHTTP_CALLBACK_FLAG_ALL_NOTIFICATIONS, 0);
+    HINTERNET c = WinHttpConnect(s, L"127.0.0.1", port, 0);
+    HINTERNET r = WinHttpOpenRequest(c, L"GET", L"/hang", 0, 0, 0, 0);
+    expect("cancel.send", WinHttpSendRequest(r, 0, 0, 0, 0, 0, (DWORD_PTR)r), 1);
+    expect("cancel.sent", WaitForSingleObject(cancel_sent, 20000), WAIT_OBJECT_0);
+    Sleep(50);
+    // The receive waits for an answer the server holds back: close now.
+    expect("cancel.close", WinHttpCloseHandle(r), 1);
+    expect("cancel.events", ncancel, 3);
+    expect("cancel.error_event", ncancel > 1 ? cancel_events[1] : 0, WINHTTP_CALLBACK_STATUS_REQUEST_ERROR);
+    expect("cancel.api", cancel_api, API_RECEIVE_RESPONSE);
+    expect("cancel.error", cancel_error, ERROR_WINHTTP_OPERATION_CANCELLED);
+    expect("cancel.on_closing_thread", cancel_thread_ok, 1);
+    expect("cancel.closing_last", ncancel > 2 ? cancel_events[2] : 0, WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING);
+    SetEvent(hang_go);
+    WinHttpCloseHandle(c);
+    WinHttpCloseHandle(s);
+}
+
 void entry(void) {
     start_server();
     crack_tests();
     sync_tests();
     async_tests();
+    multi_tests();
+    cancel_tests();
     out(failures ? "t46_winhttp failed\n" : "t46_winhttp ok\n");
     ExitProcess(failures);
 }

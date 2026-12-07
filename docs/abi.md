@@ -3267,8 +3267,10 @@ extended pen, has type byte 0x50 in its handle (Windows' number).
   ntdll and kernelbase. It exports twelve functions by name; every other
   winhttp export is absent. An `HINTERNET` is the address of one of its own
   objects, checked against its table of live handles. An asynchronous
-  request's operations and callbacks run on a worker thread it creates
-  with `CreateThread`.
+  request's completions come from the process's completion queue: one
+  callback thread per process, made with `CreateThread` at the first
+  asynchronous operation, waits on the queue's event, drains it and runs
+  the status callbacks (D751).
 - **`158 MinwineHttp(Handle, Operation, Input, InputLength, Output,
   OutputLength, ReturnLength)`**, Broker class, the shape and checks of
   `MinwineSocket`. `Handle` is a host object id (a session's or a
@@ -3276,22 +3278,36 @@ extended pen, has type byte 0x50 in its handle (Windows' number).
   Input and output are each at most `MAX_TRANSFER` (1 MiB). The operations
   (`nt_types::http::op`) are 1 OPEN_SESSION, 2 ADD_ROOT, 3 SET_TIMEOUTS,
   4 OPEN_REQUEST, 5 SEND, 6 RECEIVE, 7 HEADERS, 8 AVAILABLE, 9 READ,
-  10 CANCEL and 11 CLOSE. Every output starts with an `Outcome` (16 bytes:
-  the WinHTTP or Win32 error, 0 for success; the TLS failure flags; a
-  count; the redirects followed); OPEN_SESSION and OPEN_REQUEST follow it
-  with the `u64` id, HEADERS with a `HeadersHeader` (24 bytes) and its
-  UTF-8 blocks, READ with the bytes. The other records are
-  `SessionHeader` (32), `Timeouts` (16), `RequestHeader` (32) and
-  `SendHeader` (8), each followed by its UTF-8 strings. `ReturnLength` gets
-  the whole answer's length; a short output is `STATUS_BUFFER_TOO_SMALL`.
-  An unknown id is `STATUS_INVALID_HANDLE`.
-- **Waits.** SEND, RECEIVE, AVAILABLE and READ run off the NT-layer lock
-  (`Blocking::Http`): the calling thread drives the request's hyper and
-  rustls futures and parks on a sync-engine `ReadySource` that the
-  reactor's one-shot polls (`Executor::poll_once`) and timeouts
-  (`Executor::sleep_once`, an `IORING_OP_TIMEOUT` on the poll table) wake.
-  CANCEL and CLOSE end a call in progress with
-  `ERROR_WINHTTP_OPERATION_CANCELLED`.
+  10 CANCEL, 11 CLOSE, 12 QUEUE and 13 DRAIN (D751). Every output starts
+  with an `Outcome` (16 bytes: the WinHTTP or Win32 error, 0 for success;
+  the TLS failure flags; a count; the redirects followed); OPEN_SESSION and
+  OPEN_REQUEST follow it with the `u64` id, HEADERS and a RECEIVE's
+  completion with a `HeadersHeader` (24 bytes) and its UTF-8 blocks, READ
+  with the bytes, DRAIN with a `Completion` (24 bytes: the request's tag,
+  its id, the operation, 0 for an empty queue, and with an empty queue the
+  milliseconds to wait before draining again, 0 for until the event is
+  set) and the operation's data. The other records are `SessionHeader`
+  (32), `Timeouts` (16), `RequestHeader` (40: `tag`, the guest's value
+  given back with each completion, at offset 32; flag 0x10 ASYNC) and
+  `SendHeader` (8), each followed by its UTF-8 strings. QUEUE's input is
+  the NT handle of an auto-reset event. `ReturnLength` gets the whole
+  answer's length; a short output is `STATUS_BUFFER_TOO_SMALL` (DRAIN
+  keeps the completion queued). An unknown id is `STATUS_INVALID_HANDLE`.
+- **Futures, not waits (D751).** SEND, RECEIVE, AVAILABLE and READ start
+  the operation as a future on the process's executor, which the reactor
+  polls on its own thread (`Executor::post`, run with the reactor's next
+  commands), woken by its one-shot polls (`Executor::poll_once`) and
+  timeouts (`Executor::sleep_once`, an `IORING_OP_TIMEOUT` on the poll
+  table). For a synchronous request the call then waits off the NT-layer
+  lock (`Blocking::Http`), parked on a sync-engine `ReadySource`, for that
+  request's completion and answers it. For an asynchronous one it answers
+  at once (error 0: accepted) and the completion goes to the process's
+  queue, which sets the QUEUE event; DRAIN, also off the lock, takes the
+  oldest. CANCEL ends the operation in flight with
+  `ERROR_WINHTTP_OPERATION_CANCELLED`; CLOSE drops the request's future,
+  discards a queued completion and ends a synchronous call waiting on it
+  with that error. Without a ring the waiting thread (the synchronous
+  caller, or DRAIN's) runs the executor in turns, at most 10 ms apart.
 
 ## M9 private fonts and glyph data (D439)
 

@@ -1,30 +1,35 @@
-//! winhttp's host objects (M9 Task 46, D750): the sessions and requests
-//! behind `MinwineHttp` (`nt_types::http`), kept in a table of their own
-//! with ids that are never reused. An `HINTERNET` is not a kernel object on
-//! Windows, so these are not NT handles (D750 item 2).
+//! winhttp's host objects (M9 Task 46, D750, D751): the sessions and
+//! requests behind `MinwineHttp` (`nt_types::http`), kept in a table of
+//! their own with ids that are never reused. An `HINTERNET` is not a kernel
+//! object on Windows, so these are not NT handles (D750 item 2).
 //!
-//! The operations that touch the network (send, receive, available, read)
-//! only find their request under the NT-layer lock; they run in a [`Wait`]
-//! without it, as D749's socket waits do. A [`Wait`] drives the request's
-//! futures on the calling thread (`http_client::rt::block_on`), parking on
-//! a sync-engine `ReadySource` that the reactor's polls and timeouts
-//! notify, so thread or process termination ends it (D72). Requests run on
-//! the process's io_uring reactor through `Executor::poll_once` and
-//! `Executor::sleep_once` (D750 item 3).
+//! A request's operations (send, receive, available, read) are futures on
+//! the process's executor (`http_client::rt::Exec`), which the io_uring
+//! reactor drives on its own thread through `Executor::post`,
+//! `Executor::poll_once` and `Executor::sleep_once` (D751 item 1). Under
+//! the NT-layer lock a call only finds its object; a [`Wait`] starts the
+//! operation without the lock. A synchronous request's caller then waits
+//! for that request's completion, parked in the sync engine; an
+//! asynchronous one's completion goes to the process's [`Queue`], whose
+//! event winhttp.dll's callback thread waits on and which it drains with
+//! `DRAIN` (D751 items 2 to 4).
 
 use crate::pending::Executor;
-use crate::sync::{Engine, ReadySource, SyncError, Timeout, WaitSpec};
+use crate::sync::{Engine, ReadySource, SyncBackend, SyncError, SyncObject, Timeout, WaitSpec};
 use crate::{CallCtx, NtLayer, Unblocked};
 use guest_mem::GuestPtr;
-use http_client::rt::{Cancel, Park, Reactor, Sink, Stopped};
-use http_client::{Env, Fail, Proxy, Request, Session, Target};
+/// The process's executor of winhttp's futures (D751 item 1).
+pub use http_client::rt::Exec;
+use http_client::rt::{DEFERRED, Reactor, Signal, Sink};
+use http_client::{Answer, Fail, Op, Proxy, Request, Session, Target};
 use nt_abi::{NtReply, Output};
+use nt_types::Handle;
 use nt_types::abi::Plain;
-use nt_types::http::{self as nh, HeadersHeader, Outcome, Timeouts, error, op, proxy, request_flags};
+use nt_types::http::{self as nh, Completion, HeadersHeader, Outcome, Timeouts, error, op, proxy, request_flags};
 use nt_types::status::NtStatus;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::os::fd::OwnedFd;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::task::{Wake, Waker};
 use std::time::Duration;
 
@@ -32,11 +37,88 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-/// One request: taken out by the operation that runs on it.
+/// A finished operation, not yet answered.
+#[derive(Debug)]
+struct Finished {
+    operation: u32,
+    outcome: Outcome,
+    data: Vec<u8>,
+}
+
+#[derive(Debug, Default)]
+struct SlotState {
+    /// The request; `None` while an operation runs on it.
+    req: Option<Request>,
+    /// The running operation's task (0: none).
+    task: u64,
+    done: Option<Finished>,
+    /// A synchronous caller waiting for `done`.
+    waiter: Option<ReadySource>,
+    /// `CLOSE` or the process's end: nothing more completes.
+    closed: bool,
+}
+
+/// One request.
 #[derive(Debug)]
 pub struct Slot {
-    req: Mutex<Option<Request>>,
-    cancel: Arc<Cancel>,
+    id: u64,
+    tag: u64,
+    asynchronous: bool,
+    session: Arc<Session>,
+    cancel: Arc<Signal>,
+    st: Mutex<SlotState>,
+}
+
+impl Slot {
+    /// Forget the request: drop its operation's future (its sockets close,
+    /// its polls go) and wake a synchronous caller (D751 item 5).
+    fn close(&self, exec: Option<&Arc<Exec>>) {
+        let (task, req, waiter) = {
+            let mut st = lock(&self.st);
+            st.closed = true;
+            st.done = None;
+            (std::mem::take(&mut st.task), st.req.take(), st.waiter.take())
+        };
+        if let (Some(e), true) = (exec, task != 0) {
+            e.cancel(task);
+        }
+        drop(req);
+        if let Some(w) = waiter {
+            w.notify();
+        }
+    }
+}
+
+/// The process's completion queue (D751 item 2).
+#[derive(Debug, Default)]
+pub struct Queue {
+    items: Mutex<VecDeque<Arc<Slot>>>,
+    /// The guest's auto-reset event (`QUEUE`), and its engine.
+    event: Mutex<Option<(Engine, SyncObject)>>,
+}
+
+impl Queue {
+    fn signal(&self) {
+        if let Some((engine, ev)) = lock(&self.event).as_ref() {
+            let _ = engine.set_event(ev);
+        }
+    }
+
+    fn push(&self, slot: Arc<Slot>) {
+        lock(&self.items).push_back(slot);
+        self.signal();
+    }
+}
+
+/// The executor's nudge for the callback thread: work waits for a turn.
+struct QueueNudge(Weak<Queue>);
+
+impl Wake for QueueNudge {
+    fn wake(self: Arc<Self>) {
+        if let Some(q) = self.0.upgrade() {
+            q.signal();
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -50,6 +132,8 @@ enum Obj {
 pub struct Objects {
     next: u64,
     live: HashMap<u64, Obj>,
+    exec: Option<Arc<Exec>>,
+    queue: Arc<Queue>,
 }
 
 impl Objects {
@@ -67,6 +151,43 @@ impl Objects {
     pub fn is_empty(&self) -> bool {
         self.live.is_empty()
     }
+
+    /// The executor, if a request has made one (for tests).
+    pub fn executor(&self) -> Option<&Arc<Exec>> {
+        self.exec.as_ref()
+    }
+
+    /// The process ends (D751 item 5): every request is closed and every
+    /// task dropped; the queue empties.
+    pub fn shutdown(&mut self) {
+        for (_, o) in self.live.drain() {
+            if let Obj::Request(s) = o {
+                s.close(self.exec.as_ref());
+            }
+        }
+        if let Some(e) = &self.exec {
+            e.shutdown();
+        }
+        lock(&self.queue.items).clear();
+        *lock(&self.queue.event) = None;
+    }
+}
+
+impl Drop for Objects {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+/// The process's executor, made at the first use, on its reactor.
+fn exec(b: &mut NtLayer) -> Arc<Exec> {
+    if let Some(e) = &b.http.exec {
+        return e.clone();
+    }
+    let e = Exec::new(Arc::new(ExecReactor(b.executor.clone())));
+    e.watch(Waker::from(Arc::new(QueueNudge(Arc::downgrade(&b.http.queue)))));
+    b.http.exec = Some(e.clone());
+    e
 }
 
 /// What a request comes to under the lock.
@@ -80,12 +201,14 @@ fn out(
     output: GuestPtr<u8>,
     output_length: u32,
     outcome: Outcome,
-    rest: &[u8],
+    rest: &[&[u8]],
     ret: Option<GuestPtr<u32>>,
 ) -> Result<NtReply, NtStatus> {
     let mut bytes = vec![0u8; Outcome::SIZE];
     outcome.write_to(&mut bytes);
-    bytes.extend_from_slice(rest);
+    for r in rest {
+        bytes.extend_from_slice(r);
+    }
     let total = bytes.len() as u32;
     let mut outputs = Vec::new();
     if let Some(p) = ret {
@@ -102,12 +225,46 @@ fn failed(e: u32) -> Outcome {
     Outcome::error(e)
 }
 
+fn fail_outcome(f: Fail) -> Outcome {
+    let Fail::Error { error, secure } = f;
+    Outcome { error, secure, ..Outcome::default() }
+}
+
 /// `n` UTF-8 bytes from `input` at `*at`.
 fn text(input: &[u8], at: &mut usize, n: u32) -> Result<String, NtStatus> {
     let end = at.checked_add(n as usize).ok_or(NtStatus::INVALID_PARAMETER)?;
     let s = input.get(*at..end).ok_or(NtStatus::INVALID_PARAMETER)?;
     *at = end;
     String::from_utf8(s.to_vec()).map_err(|_| NtStatus::INVALID_PARAMETER)
+}
+
+/// `HEADERS`' answer after its outcome: the record and its blocks.
+fn headers_answer(r: &Request) -> Option<Vec<u8>> {
+    let head = r.head()?;
+    let mut response = String::new();
+    for (n, v) in &head.headers {
+        response.push_str(&format!("{n}: {v}\r\n"));
+    }
+    let mut redirects = String::new();
+    for u in r.redirects() {
+        redirects.push_str(u);
+        redirects.push('\n');
+    }
+    let hh = HeadersHeader {
+        status: u32::from(head.status),
+        major: head.version.0,
+        minor: head.version.1,
+        reason_len: head.reason.len() as u32,
+        response_len: response.len() as u32,
+        request_len: r.request_text().len() as u32,
+        redirects_len: redirects.len() as u32,
+    };
+    let mut rest = vec![0u8; <HeadersHeader as Plain>::SIZE];
+    hh.write_to(&mut rest);
+    for s in [head.reason.as_str(), &response, r.request_text(), &redirects] {
+        rest.extend_from_slice(s.as_bytes());
+    }
+    Some(rest)
 }
 
 /// One `MinwineHttp` request, under the NT-layer lock.
@@ -122,8 +279,8 @@ pub(crate) fn request(
     output_length: u32,
     return_length: Option<GuestPtr<u32>>,
 ) -> Result<Done, NtStatus> {
-    let reply = |o: Outcome, rest: &[u8]| out(output, output_length, o, rest, return_length).map(Done::Reply);
-    if !(op::OPEN_SESSION..=op::CLOSE).contains(&operation) {
+    let reply = |o: Outcome, rest: &[u8]| out(output, output_length, o, &[rest], return_length).map(Done::Reply);
+    if !(op::OPEN_SESSION..=op::DRAIN).contains(&operation) {
         return Err(NtStatus::INVALID_PARAMETER);
     }
     match operation {
@@ -179,14 +336,39 @@ pub(crate) fn request(
                 referrer: (!referrer.is_empty()).then_some(referrer),
                 accept: (!accept.is_empty()).then_some(accept),
             };
-            return match Request::open(session, t) {
+            return match Request::open(session.clone(), t) {
                 Ok(r) => {
-                    let cancel = r.canceller();
-                    let id = b.http.insert(Obj::Request(Arc::new(Slot { req: Mutex::new(Some(r)), cancel })));
+                    let id = b.http.next + 1;
+                    let slot = Slot {
+                        id,
+                        tag: h.tag,
+                        asynchronous: h.flags & request_flags::ASYNC != 0,
+                        session,
+                        cancel: r.canceller(),
+                        st: Mutex::new(SlotState { req: Some(r), ..SlotState::default() }),
+                    };
+                    let id = b.http.insert(Obj::Request(Arc::new(slot)));
                     reply(Outcome::ok(0), &id.to_le_bytes())
                 }
                 Err(e) => reply(failed(e), &[]),
             };
+        }
+        op::QUEUE => {
+            if object != 0 {
+                return Err(NtStatus::INVALID_PARAMETER);
+            }
+            let h = u64::read_from(&input).ok_or(NtStatus::INVALID_PARAMETER)?;
+            let ev = b.event_object(Handle(h))?;
+            *lock(&b.http.queue.event) = Some((b.engine.clone(), ev));
+            return reply(Outcome::ok(0), &[]);
+        }
+        op::DRAIN => {
+            if object != 0 {
+                return Err(NtStatus::INVALID_PARAMETER);
+            }
+            let exec = b.http.exec.clone();
+            let queue = b.http.queue.clone();
+            return Ok(Done::Block(Wait { exec, job: Job::Drain { queue }, output, output_length, return_length }));
         }
         _ => {}
     }
@@ -198,7 +380,7 @@ pub(crate) fn request(
     let slot = match (&obj, operation) {
         (_, op::CLOSE) => {
             if let Some(Obj::Request(s)) = b.http.live.remove(&object) {
-                s.cancel.cancel();
+                s.close(b.http.exec.as_ref());
             }
             return reply(Outcome::ok(0), &[]);
         }
@@ -213,10 +395,10 @@ pub(crate) fn request(
         (Obj::Session(_), _) => return reply(failed(error::INCORRECT_HANDLE_TYPE), &[]),
         (Obj::Request(s), _) => s.clone(),
     };
-    let kind = match operation {
+    let task = match operation {
         op::SET_TIMEOUTS => {
             let t = Timeouts::read_from(&input).ok_or(NtStatus::INVALID_PARAMETER)?;
-            return match lock(&slot.req).as_mut() {
+            return match lock(&slot.st).req.as_mut() {
                 Some(r) => {
                     r.timeouts = t;
                     reply(Outcome::ok(0), &[])
@@ -225,60 +407,46 @@ pub(crate) fn request(
             };
         }
         op::CANCEL => {
-            slot.cancel.cancel();
+            slot.cancel.set();
             return reply(Outcome::ok(0), &[]);
         }
         op::HEADERS => {
-            let g = lock(&slot.req);
-            let Some(r) = g.as_ref() else { return reply(failed(error::INCORRECT_HANDLE_STATE), &[]) };
-            let Some(head) = r.head() else { return reply(failed(error::INCORRECT_HANDLE_STATE), &[]) };
-            let mut response = String::new();
-            for (n, v) in &head.headers {
-                response.push_str(&format!("{n}: {v}\r\n"));
-            }
-            let mut redirects = String::new();
-            for u in r.redirects() {
-                redirects.push_str(u);
-                redirects.push('\n');
-            }
-            let hh = HeadersHeader {
-                status: u32::from(head.status),
-                major: head.version.0,
-                minor: head.version.1,
-                reason_len: head.reason.len() as u32,
-                response_len: response.len() as u32,
-                request_len: r.request_text().len() as u32,
-                redirects_len: redirects.len() as u32,
+            let st = lock(&slot.st);
+            return match st.req.as_ref().and_then(headers_answer) {
+                Some(rest) => reply(Outcome::ok(0), &rest),
+                None => reply(failed(error::INCORRECT_HANDLE_STATE), &[]),
             };
-            let mut rest = vec![0u8; <HeadersHeader as Plain>::SIZE];
-            hh.write_to(&mut rest);
-            for s in [head.reason.as_str(), &response, r.request_text(), &redirects] {
-                rest.extend_from_slice(s.as_bytes());
-            }
-            return reply(Outcome::ok(0), &rest);
         }
         op::SEND => {
             let h = nh::SendHeader::read_from(&input).ok_or(NtStatus::INVALID_PARAMETER)?;
             let mut at = <nh::SendHeader as Plain>::SIZE;
             let headers = text(&input, &mut at, h.headers_len)?;
             let body = input[at..].to_vec();
-            Kind::Send { headers, body }
+            Op::Send { headers, body }
         }
-        op::RECEIVE => Kind::Receive,
-        op::AVAILABLE => Kind::Available,
+        op::RECEIVE => Op::Receive,
+        op::AVAILABLE => Op::Available,
         op::READ => {
             let max = u32::read_from(&input).ok_or(NtStatus::INVALID_PARAMETER)?;
             let room = (output_length as usize).saturating_sub(Outcome::SIZE);
-            Kind::Read { max: (max as usize).min(room) }
+            // A synchronous read answers in this call's output; an
+            // asynchronous one's DRAIN grows its buffer to fit.
+            let max = if slot.asynchronous { max as usize } else { (max as usize).min(room) };
+            Op::Read { max: max.min(nh::MAX_TRANSFER as usize) }
         }
         _ => return Err(NtStatus::INVALID_PARAMETER),
     };
+    let exec = exec(b);
     Ok(Done::Block(Wait {
-        engine: b.engine.clone(),
-        executor: b.executor.clone(),
-        owner: ctx.tid,
-        slot,
-        kind,
+        exec: Some(exec),
+        job: Job::Submit {
+            engine: b.engine.clone(),
+            owner: ctx.tid,
+            queue: b.http.queue.clone(),
+            slot,
+            operation,
+            op: task,
+        },
         output,
         output_length,
         return_length,
@@ -286,27 +454,25 @@ pub(crate) fn request(
 }
 
 #[derive(Debug)]
-enum Kind {
-    Send { headers: String, body: Vec<u8> },
-    Receive,
-    Available,
-    Read { max: usize },
+enum Job {
+    /// Start an operation; a synchronous request's caller waits for it.
+    Submit { engine: Engine, owner: u32, queue: Arc<Queue>, slot: Arc<Slot>, operation: u32, op: Op },
+    /// The oldest completion of the queue.
+    Drain { queue: Arc<Queue> },
 }
 
-/// A request's operation, run by the gateway without the NT-layer lock.
+/// A request's operation or a drain, run by the gateway without the
+/// NT-layer lock.
 #[derive(Debug)]
 pub struct Wait {
-    engine: Engine,
-    executor: Option<Arc<dyn Executor>>,
-    owner: u32,
-    slot: Arc<Slot>,
-    kind: Kind,
+    exec: Option<Arc<Exec>>,
+    job: Job,
     output: GuestPtr<u8>,
     output_length: u32,
     return_length: Option<GuestPtr<u32>>,
 }
 
-/// The process's reactor as `http_client`'s (D750 item 3).
+/// The process's reactor as `http_client`'s (D750 item 3, D751 item 1).
 #[derive(Debug)]
 struct ExecReactor(Option<Arc<dyn Executor>>);
 
@@ -327,6 +493,10 @@ impl Reactor for ExecReactor {
             e.remove_poll(key);
         }
     }
+
+    fn post(&self, job: Sink) -> bool {
+        self.0.as_ref().is_some_and(|e| e.post(job).is_ok())
+    }
 }
 
 struct Notify(ReadySource);
@@ -341,6 +511,146 @@ impl Wake for Notify {
     }
 }
 
+/// An operation's end: the request back in its slot, and the completion
+/// answered to its waiter or queued (D751 item 2).
+fn finish(slot: &Arc<Slot>, queue: &Queue, req: Request, operation: u32, r: Result<Answer, Fail>) {
+    let (outcome, data) = match r {
+        Ok(Answer::Sent(n) | Answer::Available(n)) => (Outcome::ok(n), Vec::new()),
+        Ok(Answer::Received(n)) => {
+            (Outcome { redirects: n, ..Outcome::default() }, headers_answer(&req).unwrap_or_default())
+        }
+        Ok(Answer::Read(v)) => (Outcome::ok(v.len() as u32), v),
+        Err(f) => (fail_outcome(f), Vec::new()),
+    };
+    let waiter = {
+        let mut st = lock(&slot.st);
+        if st.closed {
+            drop(st);
+            drop(req);
+            return;
+        }
+        st.req = Some(req);
+        st.task = 0;
+        st.done = Some(Finished { operation, outcome, data });
+        st.waiter.take()
+    };
+    if slot.asynchronous {
+        queue.push(slot.clone());
+    } else if let Some(w) = waiter {
+        w.notify();
+    }
+}
+
+impl Wait {
+    /// Run without the NT-layer lock.
+    pub fn run(self) -> Unblocked {
+        let Wait { exec, job, output, output_length, return_length } = self;
+        let answer = |o: Outcome, rest: &[&[u8]]| {
+            Unblocked::Reply(out(output, output_length, o, rest, return_length).unwrap_or_else(NtReply::Status))
+        };
+        match job {
+            Job::Drain { queue } => {
+                if let Some(e) = &exec
+                    && e.needs_turns()
+                {
+                    e.turn();
+                }
+                let wait_ms = || {
+                    let turns = exec.as_ref().is_some_and(|e| e.needs_turns());
+                    if turns { DEFERRED.as_millis() as u32 } else { 0 }
+                };
+                let mut items = lock(&queue.items);
+                loop {
+                    let Some(slot) = items.front().cloned() else {
+                        let c = Completion { wait_ms: wait_ms(), ..Completion::default() };
+                        return answer(Outcome::ok(0), &[&nt_types::socket::encoded::<_, 24>(&c)]);
+                    };
+                    let mut st = lock(&slot.st);
+                    let Some(d) = st.done.as_ref().filter(|_| !st.closed) else {
+                        drop(st);
+                        items.pop_front();
+                        continue;
+                    };
+                    let c = Completion { tag: slot.tag, id: slot.id, operation: d.operation, wait_ms: 0 };
+                    let rec = nt_types::socket::encoded::<_, 24>(&c);
+                    // Too small an output keeps the completion queued.
+                    if Outcome::SIZE + Completion::SIZE + d.data.len() > output_length as usize {
+                        return answer(d.outcome, &[&rec, &d.data]);
+                    }
+                    let d = st.done.take().expect("checked above");
+                    drop(st);
+                    items.pop_front();
+                    return answer(d.outcome, &[&rec, &d.data]);
+                }
+            }
+            Job::Submit { engine, owner, queue, slot, operation, op } => {
+                let Some(exec) = exec else { return answer(failed(error::INTERNAL_ERROR), &[]) };
+                // The one step that may block before the future runs: the
+                // session's TLS configuration (D751 item 1).
+                if matches!(op, Op::Send { .. } | Op::Receive) {
+                    slot.session.tls_config();
+                }
+                let src = (!slot.asynchronous).then(|| engine.ready_source());
+                {
+                    let mut st = lock(&slot.st);
+                    if st.closed {
+                        return answer(failed(error::OPERATION_CANCELLED), &[]);
+                    }
+                    let Some(req) = st.req.take() else {
+                        return answer(failed(error::INCORRECT_HANDLE_STATE), &[]);
+                    };
+                    if let Err(f) = req.check(&op) {
+                        st.req = Some(req);
+                        return answer(fail_outcome(f), &[]);
+                    }
+                    st.done = None;
+                    st.waiter = src.clone();
+                    let (s, q, e) = (slot.clone(), queue.clone(), exec.clone());
+                    let mut req = req;
+                    st.task = exec.spawn(async move {
+                        let r = req.perform(&e, op).await;
+                        finish(&s, &q, req, operation, r);
+                    });
+                }
+                let Some(src) = src else { return answer(Outcome::ok(0), &[]) };
+                // A synchronous request: wait for this request's completion
+                // (D751 item 4).
+                let park = EnginePark { engine, owner, src: src.clone() };
+                let key = exec.watch(park.waker());
+                let r = loop {
+                    {
+                        let mut st = lock(&slot.st);
+                        if let Some(d) = st.done.take() {
+                            break Ok(d);
+                        }
+                        if st.closed {
+                            break Ok(Finished {
+                                operation,
+                                outcome: failed(error::OPERATION_CANCELLED),
+                                data: Vec::new(),
+                            });
+                        }
+                    }
+                    let limit = exec.needs_turns().then_some(DEFERRED);
+                    if park.park(limit).is_err() {
+                        break Err(());
+                    }
+                    if exec.needs_turns() {
+                        exec.turn();
+                    }
+                };
+                exec.forget(key);
+                match r {
+                    // A RECEIVE's headers that do not fit stay for HEADERS.
+                    Ok(d) if Outcome::SIZE + d.data.len() > output_length as usize => answer(d.outcome, &[]),
+                    Ok(d) => answer(d.outcome, &[&d.data]),
+                    Err(()) => Unblocked::Cancelled,
+                }
+            }
+        }
+    }
+}
+
 /// The calling thread parks in the sync engine on one ready source.
 struct EnginePark {
     engine: Engine,
@@ -348,12 +658,14 @@ struct EnginePark {
     src: ReadySource,
 }
 
-impl Park for EnginePark {
+impl EnginePark {
     fn waker(&self) -> Waker {
         Waker::from(Arc::new(Notify(self.src.clone())))
     }
 
-    fn park(&self, limit: Option<Duration>) -> Result<(), Stopped> {
+    /// Wait for a notification, at most `limit`; `Err` when the thread is
+    /// being torn down (D72).
+    fn park(&self, limit: Option<Duration>) -> Result<(), ()> {
         let r = self.engine.wait_with(WaitSpec {
             objs: &[self.src.object()],
             all: false,
@@ -365,35 +677,8 @@ impl Park for EnginePark {
         let st = self.src.observe();
         self.src.consume(st.seq);
         match r {
-            Err(SyncError::Cancelled) => Err(Stopped),
+            Err(SyncError::Cancelled) => Err(()),
             _ => Ok(()),
-        }
-    }
-}
-
-impl Wait {
-    /// Run without the NT-layer lock.
-    pub fn run(self) -> Unblocked {
-        let Wait { engine, executor, owner, slot, kind, output, output_length, return_length } = self;
-        let reply = |o: Outcome, rest: &[u8]| {
-            Unblocked::Reply(out(output, output_length, o, rest, return_length).unwrap_or_else(NtReply::Status))
-        };
-        let Some(mut req) = lock(&slot.req).take() else {
-            return reply(failed(error::INCORRECT_HANDLE_STATE), &[]);
-        };
-        let park = EnginePark { src: engine.ready_source(), engine, owner };
-        let env = Env { reactor: Arc::new(ExecReactor(executor)), park: &park };
-        let r: Result<(Outcome, Vec<u8>), Fail> = match kind {
-            Kind::Send { headers, body } => req.send(&env, &headers, body).map(|n| (Outcome::ok(n), Vec::new())),
-            Kind::Receive => req.receive(&env).map(|n| (Outcome { redirects: n, ..Outcome::default() }, Vec::new())),
-            Kind::Available => req.available(&env).map(|n| (Outcome::ok(n), Vec::new())),
-            Kind::Read { max } => req.read(&env, max).map(|v| (Outcome::ok(v.len() as u32), v)),
-        };
-        *lock(&slot.req) = Some(req);
-        match r {
-            Ok((o, rest)) => reply(o, &rest),
-            Err(Fail::Error { error, secure }) => reply(Outcome { error, secure, ..Outcome::default() }, &[]),
-            Err(Fail::Stopped) => Unblocked::Cancelled,
         }
     }
 }

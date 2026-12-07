@@ -3845,6 +3845,17 @@ in the case). OpenTTD 15.3's only HTTP requests are its survey (only with
 minwine engine's proxy variables at a closed loopback port. Rule
 `t46-winhttp` (T46, `target-blockers`) replaces `absent-winhttp`; twelve
 `partial` rows. Left: usp10; a native run behind `t46_winhttp`.
+On 2026-12-07 the user made WinHTTP fully asynchronous (D751, amends D750;
+tokio's `sync` feature accepted): every operation is a future on one
+executor per process that the io_uring reactor polls on its own thread
+(a new `Executor::post`), completions go to a per-process queue signalled
+through an NT event (`MinwineHttp` ops 12 QUEUE and 13 DRAIN), winhttp.dll
+runs one callback thread per process instead of a worker thread per
+request, and synchronous calls wait for their own completion; 64
+concurrent requests on the real reactor ran with every future on the
+reactor's one thread and no thread per request, and OpenTTD still stops
+at `usp10.dll!ScriptItemize` with the same lookup-miss log (round 2 in
+`docs/m9-evidence/task46-openttd/README.md`).
 
 Execution record
 Owner / agent / session: main session (enri1196) with implementation subagents (steps 1 to 4 in the shared checkout; the corpus confirmation and the Doom performance slice in separate worktrees, cherry-picked); a cloud session (Winsock, pull request 21, merged after close).

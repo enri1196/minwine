@@ -188,6 +188,9 @@ enum Command {
         sink: PollSink,
     },
     RemovePoll(PollKey),
+    /// A job for the reactor's thread (D751): winhttp's executor runs its
+    /// ready futures here.
+    Run(Box<dyn FnOnce() + Send>),
 }
 
 /// Injected faults (tests only build them): rewritten completion results
@@ -605,6 +608,12 @@ impl Executor for Handle {
 
     fn remove_poll(&self, key: u64) {
         let _ = push(&self.0, Command::RemovePoll(PollKey(key)));
+    }
+
+    /// A job on the reactor's thread (D751), run with the next commands.
+    fn post(&self, job: Box<dyn FnOnce() + Send>) -> Result<(), NtStatus> {
+        start(&self.0).map_err(|_| NtStatus::NOT_SUPPORTED)?;
+        push(&self.0, Command::Run(job)).map_err(|_| NtStatus::IO_DEVICE_ERROR)
     }
 
     fn unwatch(&self, key: u64) {
@@ -1052,6 +1061,7 @@ impl Loop {
                     }
                 }
             }
+            Command::Run(job) => job(),
         }
     }
 
@@ -1567,6 +1577,8 @@ impl Loop {
                     sink(-codes::ECANCELED)
                 }
                 Command::RemovePoll(key) => self.end_poll(key.0, -codes::ECANCELED),
+                // Run, so what it wakes learns the reactor is gone.
+                Command::Run(job) => job(),
             }
         }
         // What never reached the kernel ends now, with its buffers.

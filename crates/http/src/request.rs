@@ -1,14 +1,15 @@
 //! A WinHTTP session and request on hyper (D750 items 4 to 6 and 13).
 //!
-//! Each operation is driven to its end on the calling thread by
-//! [`block_on`], bounded by the request's timeouts; between operations
-//! nothing runs. `send` connects (through the proxy, if any), completes the
-//! TLS handshake and drives until the request is written; `receive` drives
-//! until the final response's headers, following redirects;
-//! `available` and `read` take the body's frames.
+//! Each operation is a future ([`Request::perform`]) that the process's
+//! executor drives on the reactor (D751 item 1), bounded by the request's
+//! timeouts. `send` connects (through the proxy, if any), completes the
+//! TLS handshake and runs until the request is written; `receive` until
+//! the final response's headers, following redirects; `available` and
+//! `read` take the body's frames. Between operations nothing of the
+//! request runs but its connection's task.
 
 use crate::proxy::{Proxy, Server};
-use crate::rt::{self, Cancel, Halt, IoCtx, Park, Reactor, ReactorTimer, Tasks, TcpStream};
+use crate::rt::{self, Exec, Group, ReactorTimer, Signal, TcpStream};
 use crate::tls::{self, TlsStream};
 use crate::url::{Escape, Url, request_target};
 use bytes::Bytes;
@@ -26,18 +27,16 @@ use std::collections::VecDeque;
 use std::future::Future;
 use std::io;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-/// How an operation failed.
+/// How an operation failed: a WinHTTP or Win32 error, with TLS failure
+/// flags.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fail {
-    /// A WinHTTP or Win32 error, with TLS failure flags.
     Error { error: u32, secure: u32 },
-    /// The thread is being torn down: no answer.
-    Stopped,
 }
 
 impl Fail {
@@ -46,23 +45,16 @@ impl Fail {
     }
 }
 
-/// What an operation needs from its caller.
-pub struct Env<'a> {
-    pub reactor: Arc<dyn Reactor>,
-    pub park: &'a dyn Park,
-}
-
-impl std::fmt::Debug for Env<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Env").field("reactor", &self.reactor).finish_non_exhaustive()
-    }
-}
-
 /// The most redirects followed (D750 item 5).
 pub const MAX_REDIRECTS: usize = 10;
 
 fn limit(ms: u32) -> Option<Duration> {
     (ms != 0).then(|| Duration::from_millis(u64::from(ms)))
+}
+
+/// `fut` bounded by `ms` (0: none) on the reactor's timer.
+async fn timed<F: Future>(exec: &Arc<Exec>, ms: u32, fut: F) -> Result<F::Output, Fail> {
+    rt::timeout(&ReactorTimer(exec.clone()), limit(ms), fut).await.map_err(|_| Fail::err(error::TIMEOUT))
 }
 
 /// A session: what its requests share.
@@ -101,7 +93,10 @@ impl Session {
         *lock(&self.tls) = None;
     }
 
-    fn tls_config(&self) -> Arc<ClientConfig> {
+    /// The session's rustls configuration, built at the first call (the
+    /// host bundle is read once per process). Callers that must not block
+    /// call it before an operation starts (D751 item 1).
+    pub fn tls_config(&self) -> Arc<ClientConfig> {
         let mut g = lock(&self.tls);
         if let Some(c) = g.as_ref() {
             return c.clone();
@@ -147,6 +142,32 @@ enum Phase {
     Received,
 }
 
+/// One operation of a request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Op {
+    /// `WinHttpSendRequest`: extra `Name: value` lines and the body.
+    Send { headers: String, body: Vec<u8> },
+    /// `WinHttpReceiveResponse`.
+    Receive,
+    /// `WinHttpQueryDataAvailable`.
+    Available,
+    /// `WinHttpReadData`: at most `max` bytes.
+    Read { max: usize },
+}
+
+/// What an operation that succeeded gives.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Answer {
+    /// The body bytes written.
+    Sent(u32),
+    /// The redirects followed.
+    Received(u32),
+    /// The bytes available, 0 at the end.
+    Available(u32),
+    /// The bytes read, empty at the end.
+    Read(Vec<u8>),
+}
+
 /// The I/O hyper gets: plain, TLS, or TLS through a proxy tunnel.
 enum Io {
     Plain(TcpStream),
@@ -159,7 +180,7 @@ enum Io {
 /// flushes; D750 item 4).
 struct Marked {
     io: Io,
-    sent: Arc<AtomicBool>,
+    sent: Arc<Signal>,
     wrote: bool,
 }
 
@@ -207,7 +228,7 @@ impl hyper::rt::Write for Marked {
         let me = self.get_mut();
         let r = each!(&mut me.io, s => s.poll_flush(cx));
         if matches!(r, Poll::Ready(Ok(()))) && me.wrote {
-            me.sent.store(true, Ordering::Release);
+            me.sent.set();
         }
         r
     }
@@ -220,14 +241,13 @@ impl hyper::rt::Write for Marked {
 
 type Pending = Pin<Box<dyn Future<Output = hyper::Result<Response<Incoming>>> + Send>>;
 
-/// A connection with a request on it.
+/// A connection with a request on it. Dropping it cancels its tasks.
 struct Live {
-    tasks: Tasks,
-    ctx: Arc<IoCtx>,
-    sent: Arc<AtomicBool>,
+    group: Group,
+    sent: Arc<Signal>,
     response: Pending,
     /// Kept so the connection stays open while the response is read.
-    _sender: http1::SendRequest<Full<Bytes>>,
+    sender: http1::SendRequest<Full<Bytes>>,
     /// An answer that came before the request was seen written.
     early: Option<hyper::Result<Response<Incoming>>>,
 }
@@ -245,13 +265,13 @@ pub struct Request {
     live: Option<Live>,
     head: Option<Head>,
     body_in: Option<Incoming>,
-    /// The connection tasks behind `body_in`.
-    reader: Option<(Tasks, Arc<IoCtx>)>,
+    /// The connection's tasks behind `body_in`.
+    reader: Option<Group>,
     buf: VecDeque<Bytes>,
     eof: bool,
     redirects: Vec<String>,
     request_text: String,
-    cancel: Arc<Cancel>,
+    cancel: Arc<Signal>,
 }
 
 impl std::fmt::Debug for Request {
@@ -260,33 +280,35 @@ impl std::fmt::Debug for Request {
     }
 }
 
-/// Drive `fut` (and `tasks`) to its end, bounded by `limit`.
-fn drive<F: Future>(
-    env: &Env<'_>,
-    ctx: &Arc<IoCtx>,
-    tasks: &Tasks,
-    cancel: &Cancel,
-    limit: Option<Duration>,
-    fut: F,
-) -> Result<F::Output, Fail> {
-    let timer = ReactorTimer(ctx.clone());
-    let f = std::pin::pin!(rt::timeout(&timer, limit, fut));
-    match rt::block_on(f, tasks, ctx, env.park, cancel) {
-        Ok(Ok(v)) => Ok(v),
-        Ok(Err(rt::TimedOut)) => Err(Fail::err(error::TIMEOUT)),
-        Err(Halt::Cancelled) => Err(Fail::err(error::OPERATION_CANCELLED)),
-        Err(Halt::Stopped) => Err(Fail::Stopped),
+/// An IP literal as its address, without a lookup (D751 item 1).
+fn literal(host: &str) -> Option<Addr> {
+    let mut a = Addr::default();
+    match host.parse::<std::net::IpAddr>().ok()? {
+        std::net::IpAddr::V4(v4) => {
+            a.family = family::V4;
+            a.ip[..4].copy_from_slice(&v4.octets());
+        }
+        std::net::IpAddr::V6(v6) => {
+            a.family = family::V6;
+            a.ip = v6.octets();
+        }
     }
+    Some(a)
 }
 
 /// glibc's resolver on a short-lived host thread (D750 item 3); `MINWINE`
 /// is the host's own node name, then loopback (D749 item 10).
-fn resolve(host: &str) -> impl Future<Output = Result<Vec<Addr>, u32>> + Send + use<> {
+fn resolve(exec: &Arc<Exec>, host: &str) -> impl Future<Output = Result<Vec<Addr>, u32>> + Send + use<> {
     type Slot = Arc<Mutex<(Option<Result<Vec<Addr>, u32>>, Option<std::task::Waker>)>>;
     let slot: Slot = Arc::default();
     let mut started = false;
     let host = host.to_string();
+    let lit = literal(&host);
+    let exec = exec.clone();
     std::future::poll_fn(move |cx| {
+        if let Some(a) = lit {
+            return Poll::Ready(Ok(vec![a]));
+        }
         let mut g = lock(&slot);
         if let Some(r) = g.0.take() {
             return Poll::Ready(r);
@@ -297,6 +319,7 @@ fn resolve(host: &str) -> impl Future<Output = Result<Vec<Addr>, u32>> + Send + 
             started = true;
             let s = slot.clone();
             let h = host.clone();
+            exec.stats.lookups.fetch_add(1, Ordering::Relaxed);
             let spawned = std::thread::Builder::new().name("winhttp-resolve".into()).spawn(move || {
                 let r = lookup(&h);
                 let mut g = lock(&s);
@@ -341,6 +364,35 @@ fn handshake_fail(e: &io::Error) -> Fail {
         Some(t) => Fail::Error { error: error::SECURE_FAILURE, secure: tls::secure_flags(t) },
         None => Fail::err(error::CONNECTION_ERROR),
     }
+}
+
+/// A `CONNECT` tunnel to `authority` through the proxy on `tcp`. (Not a
+/// method: a future that borrows the request would need it `Sync`.)
+async fn tunnel(
+    exec: &Arc<Exec>,
+    group: &Group,
+    tcp: TcpStream,
+    t: Timeouts,
+    authority: String,
+    agent: Option<String>,
+) -> Result<hyper::upgrade::Upgraded, Fail> {
+    let (mut sender, conn) = timed(exec, t.send, http1::Builder::new().handshake::<_, Full<Bytes>>(tcp))
+        .await?
+        .map_err(|e| hyper_fail(&e))?;
+    hyper::rt::Executor::execute(group, async move {
+        let _ = conn.with_upgrades().await;
+    });
+    let mut b = http::Request::builder().method(Method::CONNECT).uri(authority.as_str());
+    b = b.header(header::HOST, authority.as_str());
+    if let Some(a) = &agent {
+        b = b.header(header::USER_AGENT, a.as_str());
+    }
+    let req = b.body(Full::new(Bytes::new())).map_err(|_| Fail::err(error::INVALID_URL))?;
+    let resp = timed(exec, t.receive, sender.send_request(req)).await?.map_err(|_| Fail::err(error::CANNOT_CONNECT))?;
+    if !resp.status().is_success() {
+        return Err(Fail::err(error::CANNOT_CONNECT));
+    }
+    timed(exec, t.receive, hyper::upgrade::on(resp)).await?.map_err(|_| Fail::err(error::CANNOT_CONNECT))
 }
 
 /// `Name: value` lines (CRLF or LF separated) as headers.
@@ -395,8 +447,13 @@ impl Request {
     }
 
     /// The cancel that ends this request's operation in progress.
-    pub fn canceller(&self) -> Arc<Cancel> {
+    pub fn canceller(&self) -> Arc<Signal> {
         self.cancel.clone()
+    }
+
+    /// The session.
+    pub fn session(&self) -> &Arc<Session> {
+        &self.session
     }
 
     /// The URL now (after redirects).
@@ -423,63 +480,88 @@ impl Request {
         self.live = None;
         self.head = None;
         self.body_in = None;
-        if let Some((t, _)) = self.reader.take() {
-            t.clear();
-        }
+        self.reader = None;
         self.buf.clear();
         self.eof = false;
         self.redirects.clear();
     }
 
-    /// `WinHttpSendRequest`: `headers` are extra `Name: value` lines.
-    /// Returns the body bytes written.
-    pub fn send(&mut self, env: &Env<'_>, headers: &str, body: Vec<u8>) -> Result<u32, Fail> {
+    /// The checks a call makes before its operation starts (D751 item 3):
+    /// the request's state and the arguments.
+    pub fn check(&self, op: &Op) -> Result<(), Fail> {
         if self.cancel.is_set() {
             return Err(Fail::err(error::OPERATION_CANCELLED));
         }
-        // A new send after a whole response: the request starts again.
-        if self.phase == Phase::Sent || (self.phase == Phase::Received && !self.eof) {
-            return Err(Fail::err(error::INCORRECT_HANDLE_STATE));
+        let state = || Fail::err(error::INCORRECT_HANDLE_STATE);
+        match op {
+            Op::Send { headers, body } => {
+                // A new send after a whole response: the request starts again.
+                if self.phase == Phase::Sent || (self.phase == Phase::Received && !self.eof) {
+                    return Err(state());
+                }
+                let extra = parse_headers(headers).map_err(Fail::err)?;
+                if !body.is_empty() && extra.iter().any(|(n, _)| n == header::TRANSFER_ENCODING) {
+                    return Err(Fail::err(error::INVALID_PARAMETER));
+                }
+            }
+            Op::Receive if self.phase != Phase::Sent => return Err(state()),
+            Op::Available | Op::Read { .. } if self.phase != Phase::Received => return Err(state()),
+            _ => {}
         }
+        Ok(())
+    }
+
+    /// Run `op` to its end on `exec` (D751 item 1), unless the request is
+    /// cancelled first.
+    pub async fn perform(&mut self, exec: &Arc<Exec>, op: Op) -> Result<Answer, Fail> {
+        self.check(&op)?;
+        let cancel = self.cancel.clone();
+        let run = async {
+            match op {
+                Op::Send { headers, body } => self.send(exec, &headers, body).await.map(Answer::Sent),
+                Op::Receive => self.receive(exec).await.map(Answer::Received),
+                Op::Available => self.available(exec).await.map(Answer::Available),
+                Op::Read { max } => self.read(exec, max).await.map(Answer::Read),
+            }
+        };
+        rt::unless(&cancel, run).await.unwrap_or(Err(Fail::err(error::OPERATION_CANCELLED)))
+    }
+
+    /// `WinHttpSendRequest`: `headers` are extra `Name: value` lines.
+    /// Returns the body bytes written.
+    async fn send(&mut self, exec: &Arc<Exec>, headers: &str, body: Vec<u8>) -> Result<u32, Fail> {
         self.extra = parse_headers(headers).map_err(Fail::err)?;
-        if !body.is_empty() && self.extra.iter().any(|(n, _)| n == header::TRANSFER_ENCODING) {
-            return Err(Fail::err(error::INVALID_PARAMETER));
-        }
         self.reset();
         self.body = Bytes::from(body);
-        self.url = Url { target: self.url.target.clone(), ..self.url.clone() };
         let n = self.body.len() as u32;
-        self.establish(env)?;
+        self.establish(exec).await?;
         self.phase = Phase::Sent;
         Ok(n)
     }
 
-    /// Connect to the URL now, start the request on it, and drive until it
+    /// Connect to the URL now, start the request on it, and run until it
     /// is written.
-    fn establish(&mut self, env: &Env<'_>) -> Result<(), Fail> {
-        let ctx = IoCtx::new(env.reactor.clone());
-        let tasks = Tasks::default();
-        let cancel = self.cancel.clone();
+    async fn establish(&mut self, exec: &Arc<Exec>) -> Result<(), Fail> {
+        let group = Group::new(exec);
         let t = self.timeouts;
         let proxy = self.session.proxy.for_url(&self.url).cloned();
         let (host, port) = match &proxy {
             Some(Server { host, port }) => (host.clone(), *port),
             None => (self.url.host.clone(), self.url.port),
         };
-        let addrs = drive(env, &ctx, &tasks, &cancel, limit(t.resolve), resolve(&host))?.map_err(Fail::err)?;
+        let addrs = timed(exec, t.resolve, resolve(exec, &host)).await?.map_err(Fail::err)?;
         let mut tcp = None;
         let mut last = Fail::err(error::CANNOT_CONNECT);
         for a in addrs {
             let mut a = a;
             a.port = port;
-            match drive(env, &ctx, &tasks, &cancel, limit(t.connect), TcpStream::connect(&ctx, &a)) {
+            match timed(exec, t.connect, TcpStream::connect(exec, &a)).await {
                 Ok(Ok(s)) => {
                     tcp = Some(s);
                     break;
                 }
                 Ok(Err(_)) => last = Fail::err(error::CANNOT_CONNECT),
-                Err(f @ Fail::Error { error: error::TIMEOUT, .. }) => last = f,
-                Err(f) => return Err(f),
+                Err(f) => last = f,
             }
         }
         let tcp = tcp.ok_or(last)?;
@@ -488,89 +570,53 @@ impl Request {
             (true, None) => {
                 let mut s =
                     TlsStream::new(tcp, self.session.tls_config(), &self.url.host).map_err(|e| handshake_fail(&e))?;
-                drive(env, &ctx, &tasks, &cancel, limit(t.send), std::future::poll_fn(|cx| s.poll_handshake(cx)))?
+                timed(exec, t.send, std::future::poll_fn(|cx| s.poll_handshake(cx)))
+                    .await?
                     .map_err(|e| handshake_fail(&e))?;
                 Io::Tls(Box::new(s))
             }
             (true, Some(_)) => {
-                let up = self.tunnel(env, &ctx, &tasks, tcp)?;
+                let agent = self.session.agent.clone();
+                let up = tunnel(exec, &group, tcp, t, self.url.host_port(), agent).await?;
                 let mut s =
                     TlsStream::new(up, self.session.tls_config(), &self.url.host).map_err(|e| handshake_fail(&e))?;
-                drive(env, &ctx, &tasks, &cancel, limit(t.send), std::future::poll_fn(|cx| s.poll_handshake(cx)))?
+                timed(exec, t.send, std::future::poll_fn(|cx| s.poll_handshake(cx)))
+                    .await?
                     .map_err(|e| handshake_fail(&e))?;
                 Io::Tunnel(Box::new(s))
             }
         };
-        let sent = Arc::new(AtomicBool::new(false));
+        let sent = Arc::new(Signal::default());
         let marked = Marked { io, sent: sent.clone(), wrote: false };
-        let (sender, conn) = drive(
-            env,
-            &ctx,
-            &tasks,
-            &cancel,
-            limit(t.send),
-            http1::Builder::new().title_case_headers(true).handshake::<_, Full<Bytes>>(marked),
-        )?
-        .map_err(|e| hyper_fail(&e))?;
-        hyper::rt::Executor::execute(&tasks, async move {
+        let (sender, conn) =
+            timed(exec, t.send, http1::Builder::new().title_case_headers(true).handshake::<_, Full<Bytes>>(marked))
+                .await?
+                .map_err(|e| hyper_fail(&e))?;
+        hyper::rt::Executor::execute(&group, async move {
             let _ = conn.await;
         });
         let req = self.build(proxy.is_some() && !self.url.secure)?;
         let mut sender = sender;
         let response: Pending = Box::pin(sender.send_request(req));
-        let mut live = Live { tasks, ctx, sent, response, _sender: sender, early: None };
-        let Live { tasks, ctx, sent, response, .. } = &mut live;
-        let early = drive(
-            env,
-            ctx,
-            tasks,
-            &cancel,
-            limit(t.send),
+        let mut live = Live { group, sent, response, sender, early: None };
+        let Live { sent, response, .. } = &mut live;
+        let early = timed(
+            exec,
+            t.send,
             std::future::poll_fn(|cx| {
                 if let Poll::Ready(r) = response.as_mut().poll(cx) {
                     return Poll::Ready(Some(r));
                 }
-                if sent.load(Ordering::Acquire) { Poll::Ready(None) } else { Poll::Pending }
+                sent.poll_set(cx).map(|()| None)
             }),
-        )?;
+        )
+        .await?;
         if let Some(Err(e)) = &early {
             return Err(hyper_fail(e));
         }
         live.early = early;
         self.live = Some(live);
         Ok(())
-    }
-
-    /// A `CONNECT` tunnel to the URL's host through the proxy on `tcp`.
-    fn tunnel(
-        &self,
-        env: &Env<'_>,
-        ctx: &Arc<IoCtx>,
-        tasks: &Tasks,
-        tcp: TcpStream,
-    ) -> Result<hyper::upgrade::Upgraded, Fail> {
-        let t = self.timeouts;
-        let cancel = self.cancel.clone();
-        let (mut sender, conn) =
-            drive(env, ctx, tasks, &cancel, limit(t.send), http1::Builder::new().handshake::<_, Full<Bytes>>(tcp))?
-                .map_err(|e| hyper_fail(&e))?;
-        hyper::rt::Executor::execute(tasks, async move {
-            let _ = conn.with_upgrades().await;
-        });
-        let authority = self.url.host_port();
-        let mut b = http::Request::builder().method(Method::CONNECT).uri(authority.as_str());
-        b = b.header(header::HOST, authority.as_str());
-        if let Some(a) = &self.session.agent {
-            b = b.header(header::USER_AGENT, a.as_str());
-        }
-        let req = b.body(Full::new(Bytes::new())).map_err(|_| Fail::err(error::INVALID_URL))?;
-        let resp = drive(env, ctx, tasks, &cancel, limit(t.receive), sender.send_request(req))?
-            .map_err(|_| Fail::err(error::CANNOT_CONNECT))?;
-        if !resp.status().is_success() {
-            return Err(Fail::err(error::CANNOT_CONNECT));
-        }
-        drive(env, ctx, tasks, &cancel, limit(t.receive), hyper::upgrade::on(resp))?
-            .map_err(|_| Fail::err(error::CANNOT_CONNECT))
     }
 
     /// The request for the URL now; `absolute` for a plain proxy.
@@ -629,11 +675,8 @@ impl Request {
 
     /// `WinHttpReceiveResponse`: the final response's headers. Returns the
     /// redirects followed.
-    pub fn receive(&mut self, env: &Env<'_>) -> Result<u32, Fail> {
-        if self.phase != Phase::Sent {
-            return Err(Fail::err(error::INCORRECT_HANDLE_STATE));
-        }
-        let r = self.receive_inner(env);
+    async fn receive(&mut self, exec: &Arc<Exec>) -> Result<u32, Fail> {
+        let r = self.receive_inner(exec).await;
         if r.is_err() {
             self.live = None;
             self.phase = Phase::Open;
@@ -641,16 +684,12 @@ impl Request {
         r
     }
 
-    fn receive_inner(&mut self, env: &Env<'_>) -> Result<u32, Fail> {
-        let cancel = self.cancel.clone();
+    async fn receive_inner(&mut self, exec: &Arc<Exec>) -> Result<u32, Fail> {
         loop {
             let mut live = self.live.take().ok_or(Fail::err(error::INCORRECT_HANDLE_STATE))?;
             let resp = match live.early.take() {
                 Some(r) => r,
-                None => {
-                    let Live { tasks, ctx, response, .. } = &mut live;
-                    drive(env, ctx, tasks, &cancel, limit(self.timeouts.receive), response.as_mut())?
-                }
+                None => timed(exec, self.timeouts.receive, live.response.as_mut()).await?,
             }
             .map_err(|e| hyper_fail(&e))?;
             if let Some(next) = self.redirect(&resp) {
@@ -659,7 +698,6 @@ impl Request {
                 }
                 let status = resp.status();
                 drop(resp);
-                live.tasks.clear();
                 drop(live);
                 self.redirects.push(next.text());
                 self.url = next;
@@ -672,7 +710,7 @@ impl Request {
                     self.body = Bytes::new();
                     self.extra.retain(|(n, _)| n != header::CONTENT_LENGTH && n != header::CONTENT_TYPE);
                 }
-                self.establish(env)?;
+                self.establish(exec).await?;
                 continue;
             }
             let (parts, body) = resp.into_parts();
@@ -695,43 +733,36 @@ impl Request {
             self.head = Some(Head { status: parts.status.as_u16(), version, reason, headers });
             self.eof = self.method == Method::HEAD || body.is_end_stream();
             self.body_in = Some(body);
-            self.reader = Some((live.tasks.clone(), live.ctx.clone()));
-            self.live = None;
-            // The sender stays alive with the tasks: dropping it now would
-            // let the connection close before the body is read.
-            let Live { _sender, .. } = live;
-            hyper::rt::Executor::execute(&self.reader.as_ref().expect("set above").0, async move {
-                let _keep = _sender;
+            // The sender stays alive with the connection's tasks: dropping
+            // it now would let the connection close before the body is read.
+            let Live { group, sender, .. } = live;
+            hyper::rt::Executor::execute(&group, async move {
+                let _keep = sender;
                 std::future::pending::<()>().await;
             });
+            self.reader = Some(group);
             self.phase = Phase::Received;
             return Ok(self.redirects.len() as u32);
         }
     }
 
     /// Wait for one more body frame, unless the end is reached.
-    fn fill(&mut self, env: &Env<'_>) -> Result<(), Fail> {
-        let cancel = self.cancel.clone();
+    async fn fill(&mut self, exec: &Arc<Exec>) -> Result<(), Fail> {
+        let ms = self.timeouts.receive;
         while self.buf.is_empty() && !self.eof {
-            let (tasks, ctx) = self.reader.clone().ok_or(Fail::err(error::INCORRECT_HANDLE_STATE))?;
+            if self.reader.is_none() {
+                return Err(Fail::err(error::INCORRECT_HANDLE_STATE));
+            }
             let Some(body) = self.body_in.as_mut() else {
                 self.eof = true;
                 break;
             };
-            let frame = drive(
-                env,
-                &ctx,
-                &tasks,
-                &cancel,
-                limit(self.timeouts.receive),
-                std::future::poll_fn(|cx| Pin::new(&mut *body).poll_frame(cx)),
-            )?;
+            let frame = timed(exec, ms, std::future::poll_fn(|cx| Pin::new(&mut *body).poll_frame(cx))).await?;
             match frame {
                 None => {
                     self.eof = true;
-                    if let Some((t, _)) = self.reader.take() {
-                        t.clear();
-                    }
+                    // The connection's tasks go: its socket closes.
+                    self.reader = None;
                 }
                 Some(Ok(f)) => {
                     if let Ok(d) = f.into_data()
@@ -748,24 +779,18 @@ impl Request {
 
     /// `WinHttpQueryDataAvailable`: the bytes buffered, after waiting for
     /// some if none are (0 at the end).
-    pub fn available(&mut self, env: &Env<'_>) -> Result<u32, Fail> {
-        if self.phase != Phase::Received {
-            return Err(Fail::err(error::INCORRECT_HANDLE_STATE));
-        }
-        self.fill(env)?;
+    async fn available(&mut self, exec: &Arc<Exec>) -> Result<u32, Fail> {
+        self.fill(exec).await?;
         Ok(self.buf.iter().map(Bytes::len).sum::<usize>().min(u32::MAX as usize) as u32)
     }
 
     /// `WinHttpReadData`: at most `max` body bytes, after waiting for some
     /// if none are buffered (empty at the end).
-    pub fn read(&mut self, env: &Env<'_>, max: usize) -> Result<Vec<u8>, Fail> {
-        if self.phase != Phase::Received {
-            return Err(Fail::err(error::INCORRECT_HANDLE_STATE));
-        }
+    async fn read(&mut self, exec: &Arc<Exec>, max: usize) -> Result<Vec<u8>, Fail> {
         if max == 0 {
             return Ok(Vec::new());
         }
-        self.fill(env)?;
+        self.fill(exec).await?;
         let mut out = Vec::new();
         while out.len() < max {
             let Some(front) = self.buf.front_mut() else { break };
@@ -776,16 +801,5 @@ impl Request {
             }
         }
         Ok(out)
-    }
-}
-
-impl Drop for Request {
-    fn drop(&mut self) {
-        if let Some((t, _)) = self.reader.take() {
-            t.clear();
-        }
-        if let Some(l) = self.live.take() {
-            l.tasks.clear();
-        }
     }
 }

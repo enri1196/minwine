@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-07
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D751
 - **Superseded by:** —
 
 **Decision.** winhttp.dll becomes a guest DLL (`guest-dlls/winhttp`, base

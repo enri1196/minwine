@@ -4259,11 +4259,11 @@ ws2_32.dll htonl                                  partial  tests=conformance:m9_
 ws2_32.dll ntohl                                  partial  tests=conformance:m9_winsock   # htonl's code
 ws2_32.dll htons                                  partial  tests=conformance:m9_winsock   # a byte swap; one function with ntohs, as on Windows
 ws2_32.dll ntohs                                  partial  tests=conformance:m9_winsock   # htons's code
-# M9 Task 46 follow-up (D750): winhttp.dll, real HTTP and HTTPS over hyper
-# and rustls on the io_uring reactor. No native run: the inferred rules are
-# D750's.
+# M9 Task 46 follow-up (D750, D751): winhttp.dll, real HTTP and HTTPS over
+# hyper and rustls on the io_uring reactor, every operation a future on it
+# (D751). No native run: the inferred rules are D750's and D751's.
 winhttp.dll WinHttpOpen                           partial  tests=conformance:t46_winhttp,http-client::tests   # WINHTTP_FLAG_ASYNC; NO_PROXY direct, DEFAULT/AUTOMATIC the host's proxy variables, NAMED lists (D750 items 8, 9); the prefix's machine roots for TLS (item 7)
-winhttp.dll WinHttpCloseHandle                    partial  tests=conformance:t46_winhttp   # an operation in flight cancelled; HANDLE_CLOSING last, inside the call, with a non-NULL context (D750 item 9)
+winhttp.dll WinHttpCloseHandle                    partial  tests=conformance:t46_winhttp,http-client::tests   # the request's future dropped; an operation in flight ends with REQUEST_ERROR (OPERATION_CANCELLED); HANDLE_CLOSING last, inside the call, with a non-NULL context (D750 item 9, D751 item 5)
 winhttp.dll WinHttpConnect                        partial  tests=conformance:t46_winhttp   # records the server and port, inherits the callback; no network (D750 item 10)
 winhttp.dll WinHttpCrackUrl                       partial  tests=conformance:t46_winhttp,inet::winhttp   # D737's rules with WinHTTP's: http/https only, schemes 1 and 2, the query in the path, ICU_REJECT_USERPWD; limit ipv6-literal (D750 item 12)
 winhttp.dll WinHttpOpenRequest                    partial  tests=conformance:t46_winhttp,http-client::tests   # verb, object (escaped as the flags say), version, referrer, accept types; HTTPS with WINHTTP_FLAG_SECURE (D750 items 4, 10)
@@ -4272,5 +4272,5 @@ winhttp.dll WinHttpQueryHeaders                   partial  tests=conformance:t46
 winhttp.dll WinHttpReadData                       partial  tests=conformance:t46_winhttp,http-client::tests   # chunked and Content-Length bodies, 0 at the end; READ_COMPLETE in async mode (D750 items 4, 9)
 winhttp.dll WinHttpReceiveResponse                partial  tests=conformance:t46_winhttp,http-client::tests   # the final headers, redirects followed (10, no HTTPS to HTTP); HEADERS_AVAILABLE and REDIRECT (D750 items 4, 5, 9)
 winhttp.dll WinHttpSendRequest                    partial  tests=conformance:t46_winhttp,http-client::tests   # resolve, connect, TLS (rustls, aws-lc-rs) and the request written; the body whole (WinHttpWriteData absent); SENDREQUEST_COMPLETE, SECURE_FAILURE (D750 items 4, 7, 9)
-winhttp.dll WinHttpSetStatusCallback              partial  tests=conformance:t46_winhttp   # the previous callback; children take it at creation; completions on the request's worker thread (D750 item 9)
+winhttp.dll WinHttpSetStatusCallback              partial  tests=conformance:t46_winhttp   # the previous callback; children take it at creation; completions on the process's one callback thread, never inside the call (D750 item 9, D751 item 3)
 winhttp.dll WinHttpSetTimeouts                    partial  tests=conformance:t46_winhttp,http-client::tests   # resolve, connect, send, receive; 0 and -1 none, other negatives refused; reactor timeouts (D750 item 6)

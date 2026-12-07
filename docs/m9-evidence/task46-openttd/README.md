@@ -1,4 +1,4 @@
-# M9 Task 46 follow-up: OpenTTD 15.3 after ws2_32, winhttp (D750)
+# M9 Task 46 follow-up: OpenTTD 15.3 after ws2_32, winhttp (D750, D751)
 
 The user's decision of 2026-12-07: a full WinHTTP implementation of the
 twelve functions OpenTTD 15.3 imports, real HTTP and HTTPS, built on
@@ -102,6 +102,92 @@ Notepad++, SumatraPDF and Chocolate Doom were not run.
   against its own loopback server. Its observe lines under minwine:
   `crack.size_error 87`, `redirect.callbacks 1`, `tls_plain.error 12175`,
   `async.loop_redirect_callbacks 0`.
+
+## D751: WinHTTP fully asynchronous (2026-12-07)
+
+The user's decision of 2026-12-07, recorded as D751
+(`docs/decisions/D751-m9-task-46-winhttp-fully-asynchronous-requests-as-reactor-futures-amends-d750.md`,
+amends D750): make WinHTTP fully asynchronous; tokio's `sync` feature,
+which hyper 1.x requires, is accepted.
+
+The model:
+- **Futures on the reactor.** Every operation (send, receive, available,
+  read) is a future on one executor per process
+  (`http_client::rt::Exec`). A woken task goes on a ready queue; one job
+  posted to the io_uring reactor (`Executor::post`, a new command run on
+  the reactor's thread before its next `io_uring_enter`) polls the ready
+  tasks there. Sockets wait on one-shot `POLL_ADD`s, timers on
+  `IORING_OP_TIMEOUT`s (D750's readiness model, kept); hyper's connection
+  tasks are spawned onto the same executor. TLS crypto runs inline; the
+  session's rustls configuration (the host CA bundle) is built before the
+  future starts, on the submitting thread off the NT-layer lock. DNS is
+  glibc's on a short-lived thread; an IP literal needs none.
+- **One completion queue per process** in the NT layer, signalled through
+  an auto-reset NT event winhttp.dll registers (`QUEUE`, op 12) and read
+  with `DRAIN` (op 13).
+- **One callback thread per process** in winhttp.dll, made at the first
+  asynchronous operation (so OpenTTD's offline run, which opens an
+  asynchronous session and sends nothing, gets none), waits on the event,
+  drains and calls the status callbacks in each request's order.
+- **Synchronous requests** submit the same way and wait for their own
+  completion inside the call.
+- **Closing** drops the request's future (its socket and polls go), waits
+  for a callback running on the handle, delivers `REQUEST_ERROR`
+  (`OPERATION_CANCELLED`) for an operation in flight, then
+  `HANDLE_CLOSING`. Process exit drops every future.
+
+No thread per request, host or guest. The proof, from the tests below:
+- `cargo test -p runtime http::many -- --nocapture`, the real io_uring
+  reactor through the gateway and `MinwineHttp`, 64 asynchronous requests
+  of 20000 bytes each in flight at once against a loopback server (three
+  runs, the same numbers each time):
+  `64 requests, tasks polled on 1 thread(s), most tasks alive 192, polls
+  832 posts 5 refused 0 lookup threads 0`. Every future was polled on one
+  thread, the reactor's; no work waited for a turn on a guest thread; no
+  thread was made for a lookup; 192 tasks (each request's operation, its
+  connection, its sender) were alive at once. After the 64 `CLOSE`s no
+  task and no reactor poll is left.
+- `t46_winhttp`'s new section: 64 asynchronous requests to the case's own
+  server, which holds every answer until the 64th `SENDREQUEST_COMPLETE`:
+  the first 64 callbacks are the sends, each request's callbacks keep
+  their order, every callback of all 64 requests runs on one thread, not
+  the main thread, and it is the same thread as the first asynchronous
+  section's (one callback thread per process).
+
+### OpenTTD recheck
+
+| round | run | build | stop | verdict |
+|---|---|---|---|---|
+| 2 | `20261207T195646Z-minwine` | D751 (`cargo xtask guest-dlls --release`, then `cargo xtask targets run openttd --engine minwine`) | the same: `usp10.dll!ScriptItemize is not implemented` | fail |
+
+The lookup-miss log is the same eleven lines as rounds 1 and 1 again (only
+the pid differs). The run stays offline: `private.cfg` is staged and the
+engine's `http_proxy`, `https_proxy`, `HTTP_PROXY`, `HTTPS_PROXY` are
+`http://127.0.0.1:9` with empty `no_proxy`/`NO_PROXY`
+(`metadata.json`, `commands[0].env_set`).
+
+### Tests of D751
+
+- `cargo test -p http-client`: 18 tests, the 12 above adapted (each
+  operation a task on a one-thread test reactor), and 6 new: 64
+  concurrent requests polled on one thread with no lookup thread, a name
+  lookup on a short-lived thread, a read cancelled mid-body (the server
+  sees the close, no task left), timeouts armed on the reactor, no reactor
+  (the waiter takes turns), shutdown with requests in flight.
+- `cargo test -p nt-layer m9_http`: 6 tests, the 3 above adapted, and 3
+  new without a reactor: two asynchronous requests interleaved through
+  `QUEUE`/`DRAIN` with each one's completions in order and the busy rule;
+  `CLOSE` discarding a queued completion and a short `DRAIN` keeping one;
+  `NtTerminateProcess` with requests in flight leaving no request, task or
+  connection.
+- `cargo test -p runtime`: `a_posted_job_runs_on_the_reactor_thread`, and
+  in `io::tests::http` on the real reactor: the 64 requests above, a
+  receive timeout on a reactor timer (200 ms, nothing refused), `CLOSE`
+  mid-body (the connection closes, no task and no poll left), and the
+  process's exit with four requests mid-body (every future dropped, every
+  connection closed, no poll left).
+- `cargo xtask conformance t46_winhttp` (`--repeat 3` ok): the new
+  sections pass; the observe lines are unchanged.
 
 ## Files
 
