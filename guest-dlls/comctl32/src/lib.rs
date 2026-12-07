@@ -10,9 +10,9 @@
 //! (TaskDialog, TaskDialogIndirect, LoadIconWithScaleDown) work in both
 //! (D434). D440 adds the window classes Notepad++'s main window needs:
 //! SysTabControl32, ToolbarWindow32, tooltips_class32,
-//! msctls_statusbar32 and ReBarWindow32, registered by the families
-//! InitCommonControls and InitCommonControlsEx ask for; the others still
-//! say they have no class. GetMUILanguage and InitMUILanguage (M9 Task 41,
+//! msctls_statusbar32 and ReBarWindow32, and D743 msctls_trackbar32,
+//! registered by the families InitCommonControls and InitCommonControlsEx
+//! ask for; the others still say they have no class. GetMUILanguage and InitMUILanguage (M9 Task 41,
 //! D667 item 1) are at Windows' ordinals 38 and 84.
 #![no_std]
 #![allow(non_snake_case)]
@@ -29,6 +29,7 @@ mod tab;
 mod taskdialog;
 mod toolbar;
 mod tooltip;
+mod trackbar;
 
 use core::mem::{offset_of, size_of};
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -247,7 +248,7 @@ const CLASSES: [(u32, &[u8], Register); 19] = [
     (LISTVIEW, b"SysListView32", None),
     (HEADER, b"SysHeader32", None),
     (TREEVIEW, b"SysTreeView32", None),
-    (TRACKBAR, b"msctls_trackbar32", None),
+    (TRACKBAR, b"msctls_trackbar32", Some(trackbar::register)),
     (UPDOWN, b"msctls_updown32", None),
     (PROGRESS, b"msctls_progress32", None),
     (HOTKEY, b"msctls_hotkey32", None),

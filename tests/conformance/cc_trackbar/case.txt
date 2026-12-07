@@ -1,0 +1,21 @@
+# comctl32's msctls_trackbar32 (registered by ICC_BAR_CLASSES, which is now
+# TRUE): its range and clamped position, line and page sizes, TBM_SETPOS
+# (silent) and TBM_SETPOSNOTIFY, the keys' WM_HSCROLL codes and WM_KEYUP's
+# TB_ENDTRACK, a drag (TB_THUMBTRACK, TB_THUMBPOSITION, TB_ENDTRACK,
+# NM_RELEASEDCAPTURE, the focus) and a channel click (TB_PAGEUP), tick marks
+# (TBM_SETTICFREQ, TBM_GETNUMTICS, TBM_GETTIC, TBM_GETPTICS, TBM_GETTICPOS,
+# TBM_SETTIC, TBM_CLEARTICS, TBS_NOTICKS), the selection, the slider's
+# length, the tooltip and its side, buddies, TRBN_THUMBPOSCHANGING's veto,
+# WM_VSCROLL from a vertical trackbar, NM_CUSTOMDRAW's item stages and the
+# parent's background under TBS_TRANSPARENTBKGND (D743), self-checking
+# (tests/guest-progs/cc_controls.c in its trackbar mode). The control is a
+# child window of a visible window, which the oracle's Wine (run without a
+# display) cannot make, so the case has no goldens. No native run yet: the
+# expected values are Windows' documentation (Learn), never undocumented
+# metrics or minwine's inferred choices.
+exe = cc_controls.exe
+arg = trackbar
+since = M9
+oracle = no
+timeout-seconds = 120
+profiles = nested-wayland physical-desktop

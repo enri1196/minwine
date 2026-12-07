@@ -317,6 +317,12 @@ impl<T: Pod> Items<T> {
         self.count().read() as usize
     }
 
+    /// The items block's address (0 while it has none): the array a
+    /// program is given by TBM_GETPTICS (D743), valid until the items change.
+    pub(crate) fn base(self) -> u64 {
+        self.items().read()
+    }
+
     /// Item `i` (below [`len`](Self::len); the caller checks).
     pub(crate) fn at(self, i: usize) -> GuestPtr<T> {
         GuestPtr::<T>::new(self.items().read() + self.stride() * i as u64)

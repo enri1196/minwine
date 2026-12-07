@@ -634,6 +634,21 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 32, no_padding, plain)]
+    /// `NMTRBTHUMBPOSCHANGING`: TRBN_THUMBPOSCHANGING (D743), the new
+    /// position and the TB_* code that moves the slider.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NmTrbThumbPosChanging {
+        pub hdr: NmHdr = 0,
+        /// `dwPos`.
+        pub pos: u32 = 24,
+        /// `nReason` (a TB_* code).
+        pub reason: i32 = 28,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 16, no_padding, plain)]
     /// `RBHITTESTINFO`: RB_HITTEST. Before: comctl32 `rebar.rs`, the point
     /// at 0 and 4, the flags at 8 and the band at 12.

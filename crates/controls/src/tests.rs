@@ -1281,3 +1281,111 @@ mod icon_directories {
         assert_eq!(FileEntry::parse(&b[..15]), None);
     }
 }
+
+mod trackbar_layout {
+    use super::std;
+    use crate::trackbar::*;
+    use std::vec::Vec;
+
+    fn layout(style: u32, width: i32, height: i32) -> Layout {
+        Layout { style, width, height, min: 0, max: 100, fixed_length: 0 }
+    }
+
+    #[test]
+    fn the_position_is_clamped_into_the_range() {
+        // Learn, TBM_SETPOS: outside the range is the maximum or minimum.
+        assert_eq!(clamp(150, 0, 100), 100);
+        assert_eq!(clamp(-5, 0, 100), 0);
+        assert_eq!(clamp(42, 0, 100), 42);
+        assert_eq!(clamp(10, 20, 200), 20);
+        // Notepad++'s range: page a fifth of it.
+        assert_eq!(default_page(20, 200), 36);
+        assert_eq!(default_page(0, 100), 20);
+        assert_eq!(default_page(0, 3), 1);
+    }
+
+    #[test]
+    fn automatic_tics_stay_inside_the_range() {
+        // Learn's TBM_GETTICPOS illustration: 0..9 has interior marks 1..8.
+        let t: Vec<i32> = auto_tics(0, 9, 1).collect();
+        assert_eq!(t, (1..9).collect::<Vec<_>>());
+        assert_eq!(num_tics(TBS_AUTOTICKS, t.len()), 10);
+        let t: Vec<i32> = auto_tics(0, 100, 10).collect();
+        assert_eq!(t, [10, 20, 30, 40, 50, 60, 70, 80, 90]);
+        assert_eq!(auto_tics(0, 1, 1).count(), 0);
+        assert_eq!(auto_tics(0, 100, 0).count(), 0);
+        assert_eq!(auto_tics(i32::MIN, i32::MAX, 1).count(), MAX_AUTO_TICS);
+        // TBS_NOTICKS: none; no tick flag: the first and the last.
+        assert_eq!(num_tics(TBS_NOTICKS, 5), 0);
+        assert_eq!(num_tics(0, 0), 2);
+    }
+
+    #[test]
+    fn keys_follow_learns_table() {
+        assert_eq!(key_code(0x25, 0), Some(TB_LINEUP));
+        assert_eq!(key_code(0x26, 0), Some(TB_LINEUP));
+        assert_eq!(key_code(0x27, 0), Some(TB_LINEDOWN));
+        assert_eq!(key_code(0x28, 0), Some(TB_LINEDOWN));
+        assert_eq!(key_code(0x21, 0), Some(TB_PAGEUP));
+        assert_eq!(key_code(0x22, 0), Some(TB_PAGEDOWN));
+        assert_eq!(key_code(0x24, 0), Some(TB_TOP));
+        assert_eq!(key_code(0x23, 0), Some(TB_BOTTOM));
+        assert_eq!(key_code(0x41, 0), None);
+        // TBS_DOWNISLEFT: down is left, up is right.
+        assert_eq!(key_code(0x28, TBS_DOWNISLEFT), Some(TB_LINEUP));
+        assert_eq!(key_code(0x26, TBS_DOWNISLEFT), Some(TB_LINEDOWN));
+        assert_eq!(key_code(0x25, TBS_DOWNISLEFT), Some(TB_LINEUP));
+        assert_eq!(step(TB_LINEDOWN, 99, 0, 100, 5, 20), 100);
+        assert_eq!(step(TB_PAGEUP, 10, 0, 100, 1, 20), 0);
+        assert_eq!(step(TB_TOP, 50, 20, 200, 1, 36), 20);
+        assert_eq!(step(TB_BOTTOM, 50, 20, 200, 1, 36), 200);
+        assert_eq!(step(TB_LINEUP, i32::MIN, i32::MIN, 0, 1, 1), i32::MIN);
+    }
+
+    #[test]
+    fn positions_and_coordinates_round_trip() {
+        let l = layout(TBS_BOTH | TBS_NOTICKS, 128, 16);
+        let c = l.channel();
+        assert!(c.l < l.coord(0) && l.coord(100) < c.r);
+        for p in 0..=100 {
+            assert_eq!(l.pos_at(l.coord(p)), p, "position {p}");
+        }
+        assert_eq!(l.pos_at(-50), 0);
+        assert_eq!(l.pos_at(500), 100);
+        // The slider is centred on its position and inside the client.
+        let t = l.thumb(50);
+        assert_eq!(t.width(), THUMB_WIDTH);
+        assert!(t.l <= l.coord(50) && l.coord(50) < t.r);
+        assert!(t.t >= 0 && t.b <= 16 && l.thumb_length() <= 16);
+        // An empty range puts the slider at the start.
+        let e = Layout { min: 5, max: 5, ..l };
+        assert_eq!(e.coord(5), e.coord(0));
+    }
+
+    #[test]
+    fn hits_and_sides() {
+        let l = layout(0, 200, 30);
+        let t = l.thumb(50);
+        assert_eq!(l.hit(50, (t.l + t.r) / 2, (t.t + t.b) / 2), Hit::Thumb);
+        assert_eq!(l.hit(50, 2, 15), Hit::Before);
+        assert_eq!(l.hit(50, 198, 15), Hit::After);
+        // The default horizontal trackbar has its marks below, its slider
+        // pointing down.
+        assert_eq!(l.tic_sides(), (false, true));
+        assert_eq!(l.points(), Some(Point::After));
+        let [above, below] = l.tic(0);
+        assert!(above.is_none() && below.is_some_and(|r| r.t >= t.b));
+        assert_eq!(layout(TBS_TOP, 200, 30).points(), Some(Point::Before));
+        assert_eq!(layout(TBS_BOTH, 200, 30).points(), None);
+        assert_eq!(layout(TBS_BOTH, 200, 30).tic_sides(), (true, true));
+        // A vertical trackbar runs top to bottom.
+        let v = layout(TBS_VERT, 30, 200);
+        assert!(v.coord(0) < v.coord(100));
+        assert_eq!(v.hit(50, 15, 2), Hit::Before);
+        assert!(v.channel().height() > v.channel().width());
+        // TBS_FIXEDLENGTH takes TBM_SETTHUMBLENGTH's length.
+        let f = Layout { style: TBS_FIXEDLENGTH, fixed_length: 9, ..l };
+        assert_eq!(f.thumb_length(), 9);
+        assert_eq!(Layout { fixed_length: 9, ..l }.thumb_length(), THUMB_LENGTH);
+    }
+}

@@ -20,7 +20,9 @@
 //! - [`dwm`]: dwmapi's window attributes and colorization colour (D437);
 //! - [`tabs`], [`toolbar`], [`status`], [`rebar`] and [`tooltip`]:
 //!   comctl32's tab control, toolbar, status bar, rebar and tooltip
-//!   layouts and timing (D440).
+//!   layouts and timing (D440);
+//! - [`trackbar`]: comctl32's trackbar: its position rules, automatic tick
+//!   marks, keys and layout (D743).
 
 #![no_std]
 
@@ -37,6 +39,7 @@ pub mod tabs;
 pub mod theme;
 pub mod toolbar;
 pub mod tooltip;
+pub mod trackbar;
 
 #[cfg(test)]
 mod tests;

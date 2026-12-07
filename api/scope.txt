@@ -64,6 +64,8 @@ tier dbghelp.dll                   later
 # tracked above.
 tier comdlg32.dll                  later
 tier dsound.dll                    later
+# D743: gdiplus.dll, absent too (SumatraPDF 3.6.1 delay-loads it).
+tier gdiplus.dll                   later
 tier iphlpapi.dll                  later
 tier opengl32.dll                  later
 tier secur32.dll                   later
@@ -118,7 +120,7 @@ plan bcryptprimitives.dll ProcessPrng M9
 plan bcryptprimitives.dll * later
 # D735: the absent DLLs load as files with no exports; none of their
 # functions is scheduled.
-plan comdlg32.dll|dsound.dll|iphlpapi.dll|opengl32.dll|secur32.dll|setupapi.dll|usp10.dll|winhttp.dll|winspool.drv *   later
+plan comdlg32.dll|dsound.dll|gdiplus.dll|iphlpapi.dll|opengl32.dll|secur32.dll|setupapi.dll|usp10.dll|winhttp.dll|winspool.drv *   later
 # D739: crypt32's ten functions and wintrust's WinVerifyTrust, which
 # SumatraPDF 3.6.1 and Notepad++ 8.9.9 import (Task 46 step 3).
 plan crypt32.dll CertCloseStore|CertFindCertificateInStore|CertFreeCertificateContext|CertGetCertificateContextProperty|CertGetNameStringA|CertGetNameStringW|CertNameToStrW|CryptMsgClose|CryptMsgGetParam|CryptQueryObject M9

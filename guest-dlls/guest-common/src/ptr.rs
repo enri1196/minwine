@@ -446,6 +446,8 @@ pod!(
     nt_types::abi::NmRebar,
     nt_types::abi::NmRebarChevron,
     nt_types::abi::RbHitTestInfo,
+    // The trackbar's (D743).
+    nt_types::abi::NmTrbThumbPosChanging,
     // The task dialog's, packed (the step 7 audit's §B unit 13).
     nt_types::abi::TaskDialogConfig,
     nt_types::abi::TaskDialogButton,

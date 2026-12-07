@@ -5,8 +5,8 @@
 // comctl32's window classes Notepad++'s main window needs (D440),
 // self-checking, one mode a class (the argument): `tab`
 // (SysTabControl32), `toolbar` (ToolbarWindow32), `tooltip`
-// (tooltips_class32), `status` (msctls_statusbar32) and `rebar`
-// (ReBarWindow32). Each mode registers the class's family with
+// (tooltips_class32), `status` (msctls_statusbar32), `rebar`
+// (ReBarWindow32) and `trackbar` (msctls_trackbar32, D743). Each mode registers the class's family with
 // InitCommonControlsEx, creates the control in a visible parent window,
 // and checks its messages and their answers, the notifications its parent
 // gets (WM_NOTIFY, WM_COMMAND, WM_DRAWITEM), and pixels of the classic
@@ -77,6 +77,10 @@ static int nev;
 static int veto_selchanging;
 static LRESULT custom_prepaint;
 static LRESULT dropdown_answer;
+static LRESULT thumbpos_answer;
+/// The colour the parent paints in WM_PRINTCLIENT (0: none), which a
+/// TBS_TRANSPARENTBKGND trackbar shows as its background.
+static COLORREF parent_print;
 
 static void record(UINT msg, int code, UINT_PTR id, HWND from, DWORD_PTR item, DWORD_PTR data, UINT state) {
     if (nev < MAX_EVENTS) {
@@ -117,6 +121,7 @@ static LRESULT CALLBACK parent_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         if (code == NM_CUSTOMDRAW) {
             NMCUSTOMDRAW *cd = (NMCUSTOMDRAW *)lp;
             item = cd->dwItemSpec;
+            data = cd->uItemState;
             state = cd->dwDrawStage;
             record(m, code, n->idFrom, n->hwndFrom, item, data, state);
             if (cd->dwDrawStage == CDDS_PREPAINT)
@@ -151,7 +156,14 @@ static LRESULT CALLBACK parent_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
             item = n->idFrom;
         if (code == NM_TOOLTIPSCREATED)
             data = ((NMTOOLTIPSCREATED *)lp)->hwndToolTips != 0;
+        if (code == TRBN_THUMBPOSCHANGING) {
+            NMTRBTHUMBPOSCHANGING *t = (NMTRBTHUMBPOSCHANGING *)lp;
+            item = t->dwPos;
+            data = (DWORD_PTR)t->nReason;
+        }
         record(m, code, n->idFrom, n->hwndFrom, item, data, state);
+        if (code == TRBN_THUMBPOSCHANGING)
+            return thumbpos_answer;
         if (code == TCN_SELCHANGING)
             return veto_selchanging;
         if (code == TBN_DROPDOWN)
@@ -160,6 +172,19 @@ static LRESULT CALLBACK parent_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     }
     if (m == WM_COMMAND) {
         record(m, HIWORD(wp), LOWORD(wp), (HWND)lp, 0, 0, 0);
+        return 0;
+    }
+    if (m == WM_HSCROLL || m == WM_VSCROLL) {
+        // A trackbar's: the code, the position (high word), the trackbar.
+        record(m, LOWORD(wp), HIWORD(wp), (HWND)lp, 0, 0, 0);
+        return 0;
+    }
+    if (m == WM_PRINTCLIENT && parent_print) {
+        RECT r;
+        GetClientRect(h, &r);
+        HBRUSH br = CreateSolidBrush(parent_print);
+        FillRect((HDC)wp, &r, br);
+        DeleteObject(br);
         return 0;
     }
     if (m == WM_DRAWITEM) {
@@ -1029,6 +1054,266 @@ static int mode_rebar(void) {
     return finish("rebar");
 }
 
+// ------------------------------------------------------------ the trackbar
+
+#ifndef TBM_SETPOSNOTIFY
+#define TBM_SETPOSNOTIFY (WM_USER + 34)
+#endif
+
+static HWND make_trackbar(DWORD style, int id, int w, int h) {
+    return CreateWindowExW(0, TRACKBAR_CLASSW, L"", WS_CHILD | WS_VISIBLE | style, 10, 10, w, h, parent,
+                           (HMENU)(INT_PTR)id, GetModuleHandleW(0), 0);
+}
+
+static LRESULT tbm(HWND t, UINT m, WPARAM wp, LPARAM lp) {
+    return SendMessageW(t, m, wp, lp);
+}
+
+static void key(HWND t, UINT vk) {
+    SendMessageW(t, WM_KEYDOWN, vk, 1);
+}
+
+static int mode_trackbar(void) {
+    // ICC_BAR_CLASSES registers the trackbar (Learn), so it is TRUE now.
+    INITCOMMONCONTROLSEX ic;
+    ic.dwSize = sizeof ic;
+    ic.dwICC = ICC_BAR_CLASSES;
+    expect_true("tkb-init-bar-classes", InitCommonControlsEx(&ic));
+    init_family("class-trackbar", ICC_BAR_CLASSES, TRACKBAR_CLASSW);
+    HWND t = make_trackbar(TBS_AUTOTICKS, 31, 240, 30);
+    expect_true("tkb-created", t != 0);
+
+    // The range and position (Learn, TBM_SETRANGE, TBM_SETPOS and the
+    // range messages: the position is clamped into the range).
+    tbm(t, TBM_SETRANGE, FALSE, MAKELONG(20, 200));
+    tbm(t, TBM_SETPOS, TRUE, 150);
+    expect("tkb-rangemin", tbm(t, TBM_GETRANGEMIN, 0, 0), 20);
+    expect("tkb-rangemax", tbm(t, TBM_GETRANGEMAX, 0, 0), 200);
+    expect("tkb-pos", tbm(t, TBM_GETPOS, 0, 0), 150);
+    tbm(t, TBM_SETPOS, TRUE, 500);
+    expect("tkb-pos-above", tbm(t, TBM_GETPOS, 0, 0), 200);
+    tbm(t, TBM_SETPOS, FALSE, -5);
+    expect("tkb-pos-below", tbm(t, TBM_GETPOS, 0, 0), 20);
+    tbm(t, TBM_SETRANGEMIN, TRUE, 100);
+    expect("tkb-setrangemin-clamps", tbm(t, TBM_GETPOS, 0, 0), 100);
+    tbm(t, TBM_SETPOS, TRUE, 200);
+    tbm(t, TBM_SETRANGEMAX, TRUE, 150);
+    expect("tkb-setrangemax-clamps", tbm(t, TBM_GETPOS, 0, 0), 150);
+
+    // Line and page sizes: the line size is 1 by default; the Set
+    // messages answer the previous size (Learn).
+    expect("tkb-linesize-default", tbm(t, TBM_GETLINESIZE, 0, 0), 1);
+    expect("tkb-setlinesize", tbm(t, TBM_SETLINESIZE, 0, 5), 1);
+    expect("tkb-getlinesize", tbm(t, TBM_GETLINESIZE, 0, 0), 5);
+    tbm(t, TBM_SETPAGESIZE, 0, 30);
+    expect("tkb-setpagesize", tbm(t, TBM_SETPAGESIZE, 0, 20), 30);
+    expect("tkb-getpagesize", tbm(t, TBM_GETPAGESIZE, 0, 0), 20);
+
+    // TBM_SETPOS sends nothing; TBM_SETPOSNOTIFY tells the parent (Learn).
+    nev = 0;
+    tbm(t, TBM_SETPOS, TRUE, 120);
+    expect("tkb-setpos-silent", count_ev(WM_HSCROLL, TB_THUMBPOSITION) + count_ev(WM_HSCROLL, TB_ENDTRACK), 0);
+    expect("tkb-setpos-no-scroll", nev, 0);
+    tbm(t, TBM_SETPOSNOTIFY, 0, 125);
+    expect("tkb-setposnotify-pos", tbm(t, TBM_GETPOS, 0, 0), 125);
+    expect_true("tkb-setposnotify-hscroll", nev > 0 && ev[0].msg == WM_HSCROLL && ev[0].from == t);
+
+    // Keys (Learn, "Trackbar Notification Messages"): WM_HSCROLL with the
+    // code, the high word zero, the trackbar in lParam; WM_KEYUP ends.
+    expect_true("tkb-dlgcode", (tbm(t, WM_GETDLGCODE, 0, 0) & DLGC_WANTARROWS) != 0);
+    nev = 0;
+    key(t, VK_RIGHT);
+    int k = find_ev(0, WM_HSCROLL, TB_LINEDOWN, t);
+    expect_true("tkb-key-linedown", k >= 0);
+    expect("tkb-key-linedown-high", k >= 0 ? (long long)ev[k].id : -1, 0);
+    expect("tkb-key-linedown-pos", tbm(t, TBM_GETPOS, 0, 0), 130);
+    SendMessageW(t, WM_KEYUP, VK_RIGHT, 0xC0000001);
+    expect_true("tkb-keyup-endtrack", find_ev(0, WM_HSCROLL, TB_ENDTRACK, t) >= 0);
+    key(t, VK_LEFT);
+    expect_true("tkb-key-lineup", find_ev(0, WM_HSCROLL, TB_LINEUP, t) >= 0);
+    expect("tkb-key-lineup-pos", tbm(t, TBM_GETPOS, 0, 0), 125);
+    key(t, VK_HOME);
+    expect_true("tkb-key-top", find_ev(0, WM_HSCROLL, TB_TOP, t) >= 0);
+    expect("tkb-key-top-pos", tbm(t, TBM_GETPOS, 0, 0), 100);
+    key(t, VK_END);
+    expect_true("tkb-key-bottom", find_ev(0, WM_HSCROLL, TB_BOTTOM, t) >= 0);
+    expect("tkb-key-bottom-pos", tbm(t, TBM_GETPOS, 0, 0), 150);
+    key(t, VK_PRIOR);
+    expect_true("tkb-key-pageup", find_ev(0, WM_HSCROLL, TB_PAGEUP, t) >= 0);
+    expect("tkb-key-pageup-pos", tbm(t, TBM_GETPOS, 0, 0), 130);
+    key(t, VK_NEXT);
+    expect_true("tkb-key-pagedown", find_ev(0, WM_HSCROLL, TB_PAGEDOWN, t) >= 0);
+    expect("tkb-key-pagedown-pos", tbm(t, TBM_GETPOS, 0, 0), 150);
+
+    // The mouse: dragging the slider sends TB_THUMBTRACK with the
+    // position, the release TB_THUMBPOSITION then TB_ENDTRACK, and the
+    // capture's release NM_RELEASEDCAPTURE; the press takes the focus
+    // (Learn).
+    tbm(t, TBM_SETRANGE, TRUE, MAKELONG(0, 100));
+    tbm(t, TBM_SETPOS, TRUE, 20);
+    SetFocus(parent);
+    RECT th;
+    tbm(t, TBM_GETTHUMBRECT, 0, (LPARAM)&th);
+    int cx = (th.left + th.right) / 2, cy = (th.top + th.bottom) / 2;
+    nev = 0;
+    SendMessageW(t, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(cx, cy));
+    expect_true("tkb-press-focus", GetFocus() == t);
+    SendMessageW(t, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(cx + 60, cy));
+    int track = find_ev(0, WM_HSCROLL, TB_THUMBTRACK, t);
+    LRESULT dragged = tbm(t, TBM_GETPOS, 0, 0);
+    expect_true("tkb-drag-thumbtrack", track >= 0);
+    expect_true("tkb-drag-moved", dragged > 20);
+    expect("tkb-drag-thumbtrack-pos", track >= 0 ? (long long)ev[track].id : -1, dragged);
+    SendMessageW(t, WM_LBUTTONUP, 0, MAKELPARAM(cx + 60, cy));
+    int tpos = find_ev(0, WM_HSCROLL, TB_THUMBPOSITION, t);
+    int tend = find_ev(0, WM_HSCROLL, TB_ENDTRACK, t);
+    expect_true("tkb-release-thumbposition", tpos > track);
+    expect("tkb-release-thumbposition-pos", tpos >= 0 ? (long long)ev[tpos].id : -1, dragged);
+    expect_true("tkb-release-endtrack-after", tend > tpos);
+    expect_true("tkb-releasedcapture", find_ev(0, WM_NOTIFY, NM_RELEASEDCAPTURE, t) >= 0);
+    expect_true("tkb-capture-released", GetCapture() != t);
+    // A click in the channel before the slider: TB_PAGEUP, then TB_ENDTRACK.
+    tbm(t, TBM_SETPAGESIZE, 0, 10);
+    tbm(t, TBM_SETPOS, TRUE, 80);
+    tbm(t, TBM_GETTHUMBRECT, 0, (LPARAM)&th);
+    nev = 0;
+    SendMessageW(t, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(th.left - 20, cy));
+    SendMessageW(t, WM_LBUTTONUP, 0, MAKELPARAM(th.left - 20, cy));
+    expect_true("tkb-click-pageup", find_ev(0, WM_HSCROLL, TB_PAGEUP, t) >= 0);
+    expect("tkb-click-pageup-pos", tbm(t, TBM_GETPOS, 0, 0), 70);
+    expect_true("tkb-click-endtrack", find_ev(0, WM_HSCROLL, TB_ENDTRACK, t) >= 0);
+    expect("tkb-click-no-thumbposition", count_ev(WM_HSCROLL, TB_THUMBPOSITION), 0);
+
+    // Tick marks (Learn, TBM_SETTICFREQ, TBM_GETNUMTICS, TBM_GETTIC,
+    // TBM_GETPTICS, TBM_GETTICPOS): range 0..10 every 3 has 3, 6 and 9
+    // inside, 5 with the first and last.
+    tbm(t, TBM_SETRANGE, TRUE, MAKELONG(0, 10));
+    tbm(t, TBM_SETTICFREQ, 3, 0);
+    expect("tkb-numtics", tbm(t, TBM_GETNUMTICS, 0, 0), 5);
+    expect("tkb-gettic-0", tbm(t, TBM_GETTIC, 0, 0), 3);
+    expect("tkb-gettic-2", tbm(t, TBM_GETTIC, 2, 0), 9);
+    expect("tkb-gettic-bad", tbm(t, TBM_GETTIC, 3, 0), -1);
+    DWORD *pt = (DWORD *)tbm(t, TBM_GETPTICS, 0, 0);
+    expect_true("tkb-getptics", pt != 0 && pt[1] == 6);
+    RECT ch;
+    tbm(t, TBM_GETCHANNELRECT, 0, (LPARAM)&ch);
+    LRESULT tp0 = tbm(t, TBM_GETTICPOS, 0, 0), tp2 = tbm(t, TBM_GETTICPOS, 2, 0);
+    expect_true("tkb-getticpos-inside", tp0 > ch.left && tp0 < tp2 && tp2 < ch.right);
+    expect("tkb-getticpos-bad", tbm(t, TBM_GETTICPOS, 3, 0), -1);
+    tbm(t, TBM_CLEARTICS, TRUE, 0);
+    expect("tkb-cleartics", tbm(t, TBM_GETNUMTICS, 0, 0), 2);
+
+    // TBM_SETTIC on a trackbar without TBS_AUTOTICKS; no tick flag: 2;
+    // TBS_NOTICKS: 0 (Learn).
+    HWND p = make_trackbar(TBS_ENABLESELRANGE | TBS_FIXEDLENGTH, 32, 240, 30);
+    expect("tkb-numtics-plain", tbm(p, TBM_GETNUMTICS, 0, 0), 2);
+    expect_true("tkb-settic", tbm(p, TBM_SETTIC, 0, 50) != 0);
+    expect("tkb-numtics-settic", tbm(p, TBM_GETNUMTICS, 0, 0), 3);
+    expect("tkb-gettic-settic", tbm(p, TBM_GETTIC, 0, 0), 50);
+    HWND n = make_trackbar(TBS_NOTICKS | TBS_BOTH | TBS_TRANSPARENTBKGND | TBS_NOTIFYBEFOREMOVE, 33, 240, 30);
+    expect("tkb-numtics-noticks", tbm(n, TBM_GETNUMTICS, 0, 0), 0);
+
+    // The selection: kept under TBS_ENABLESELRANGE, ignored without it
+    // (Learn).
+    tbm(p, TBM_SETSEL, TRUE, MAKELONG(10, 30));
+    expect("tkb-selstart", tbm(p, TBM_GETSELSTART, 0, 0), 10);
+    expect("tkb-selend", tbm(p, TBM_GETSELEND, 0, 0), 30);
+    tbm(p, TBM_SETSELEND, TRUE, 40);
+    expect("tkb-setselend", tbm(p, TBM_GETSELEND, 0, 0), 40);
+    LRESULT before = tbm(t, TBM_GETSELSTART, 0, 0);
+    tbm(t, TBM_SETSELSTART, TRUE, 7);
+    expect("tkb-setselstart-ignored", tbm(t, TBM_GETSELSTART, 0, 0), before);
+
+    // The slider's length: TBM_SETTHUMBLENGTH only under TBS_FIXEDLENGTH.
+    LRESULT len = tbm(t, TBM_GETTHUMBLENGTH, 0, 0);
+    tbm(t, TBM_SETTHUMBLENGTH, len + 3, 0);
+    expect("tkb-thumblength-ignored", tbm(t, TBM_GETTHUMBLENGTH, 0, 0), len);
+    tbm(p, TBM_SETTHUMBLENGTH, 9, 0);
+    expect("tkb-thumblength-fixed", tbm(p, TBM_GETTHUMBLENGTH, 0, 0), 9);
+
+    // Tooltips: TBS_TOOLTIPS makes one; without it TBM_GETTOOLTIPS is NULL;
+    // TBM_SETTIPSIDE answers the previous side (Learn).
+    HWND tt = make_trackbar(TBS_TOOLTIPS, 34, 240, 30);
+    expect_true("tkb-tooltips", tbm(tt, TBM_GETTOOLTIPS, 0, 0) != 0);
+    expect("tkb-tooltips-none", tbm(t, TBM_GETTOOLTIPS, 0, 0), 0);
+    tbm(tt, TBM_SETTIPSIDE, TBTS_BOTTOM, 0);
+    expect("tkb-settipside", tbm(tt, TBM_SETTIPSIDE, TBTS_TOP, 0), TBTS_BOTTOM);
+
+    // Buddies (Learn): the previous buddy at that side, and each side's.
+    HWND s1 = CreateWindowExW(0, L"STATIC", L"lo", WS_CHILD | WS_VISIBLE, 0, 0, 20, 12, parent, 0,
+                              GetModuleHandleW(0), 0);
+    HWND s2 = CreateWindowExW(0, L"STATIC", L"hi", WS_CHILD | WS_VISIBLE, 0, 0, 20, 12, parent, 0,
+                              GetModuleHandleW(0), 0);
+    expect("tkb-setbuddy-first", tbm(t, TBM_SETBUDDY, TRUE, (LPARAM)s1), 0);
+    expect_true("tkb-getbuddy-left", (HWND)tbm(t, TBM_GETBUDDY, TRUE, 0) == s1);
+    expect("tkb-getbuddy-right-none", tbm(t, TBM_GETBUDDY, FALSE, 0), 0);
+    expect_true("tkb-setbuddy-previous", (HWND)tbm(t, TBM_SETBUDDY, TRUE, (LPARAM)s2) == s1);
+
+    // TBS_NOTIFYBEFOREMOVE: TRBN_THUMBPOSCHANGING with the new position and
+    // the code; TRUE keeps the slider (Learn).
+    nev = 0;
+    thumbpos_answer = TRUE;
+    key(n, VK_RIGHT);
+    k = find_ev(0, WM_NOTIFY, TRBN_THUMBPOSCHANGING, n);
+    expect_true("tkb-thumbposchanging", k >= 0);
+    expect("tkb-thumbposchanging-pos", k >= 0 ? (long long)ev[k].item : -1, 1);
+    expect("tkb-thumbposchanging-reason", k >= 0 ? (long long)ev[k].data : -1, TB_LINEDOWN);
+    expect("tkb-thumbposchanging-veto", tbm(n, TBM_GETPOS, 0, 0), 0);
+    thumbpos_answer = FALSE;
+    key(n, VK_RIGHT);
+    expect("tkb-thumbposchanging-allowed", tbm(n, TBM_GETPOS, 0, 0), 1);
+
+    // A vertical trackbar sends WM_VSCROLL (Learn).
+    HWND v = make_trackbar(TBS_VERT, 35, 30, 200);
+    nev = 0;
+    key(v, VK_DOWN);
+    expect_true("tkb-vert-vscroll", find_ev(0, WM_VSCROLL, TB_LINEDOWN, v) >= 0);
+    expect("tkb-vert-pos", tbm(v, TBM_GETPOS, 0, 0), 1);
+
+    // NM_CUSTOMDRAW (Learn): under CDRF_NOTIFYITEMDRAW, item stages for the
+    // channel, the tick marks and the slider.
+    custom_prepaint = CDRF_NOTIFYITEMDRAW;
+    nev = 0;
+    printed_pixel(t, 0, 0);
+    custom_prepaint = CDRF_DODEFAULT;
+    int pre = -1, chan = -1, tics = -1, thumb = -1;
+    for (int i = 0; i < nev; i++) {
+        if (ev[i].msg != WM_NOTIFY || ev[i].code != NM_CUSTOMDRAW || ev[i].from != t)
+            continue;
+        if (ev[i].state == CDDS_PREPAINT)
+            pre = i;
+        if (ev[i].state == CDDS_ITEMPREPAINT && ev[i].item == TBCD_CHANNEL)
+            chan = i;
+        if (ev[i].state == CDDS_ITEMPREPAINT && ev[i].item == TBCD_TICS)
+            tics = i;
+        if (ev[i].state == CDDS_ITEMPREPAINT && ev[i].item == TBCD_THUMB)
+            thumb = i;
+    }
+    expect_true("tkb-customdraw-prepaint", pre >= 0);
+    expect_true("tkb-customdraw-channel", chan > pre);
+    expect_true("tkb-customdraw-tics", tics > pre);
+    expect_true("tkb-customdraw-thumb", thumb > pre);
+
+    // The classic look: under TBS_TRANSPARENTBKGND the parent paints the
+    // background through WM_PRINTCLIENT (Learn); the slider is the button
+    // face.
+    parent_print = RGB(10, 200, 30);
+    expect("tkb-pixel-parent-background", printed_pixel(n, 0, 0), RGB(10, 200, 30));
+    tbm(n, TBM_GETTHUMBRECT, 0, (LPARAM)&th);
+    expect("tkb-pixel-thumb-face", printed_pixel(n, (th.left + th.right) / 2, (th.top + th.bottom) / 2),
+           GetSysColor(COLOR_BTNFACE));
+    parent_print = 0;
+
+    DestroyWindow(v);
+    DestroyWindow(tt);
+    DestroyWindow(n);
+    DestroyWindow(p);
+    DestroyWindow(t);
+    DestroyWindow(s1);
+    DestroyWindow(s2);
+    return finish("trackbar");
+}
+
 // ------------------------------------------------------------ main
 
 static const WCHAR *arg(void) {
@@ -1061,6 +1346,8 @@ void entry(void) {
         r = mode_status();
     else if (wsame(m, L"rebar"))
         r = mode_rebar();
+    else if (wsame(m, L"trackbar"))
+        r = mode_trackbar();
     else
         r = mode_tab();
     DestroyWindow(parent);

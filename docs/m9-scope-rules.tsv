@@ -86,6 +86,7 @@ t46-shlwapi	^shlwapi[.]dll$	^(PathIsNetworkPathA|PathIsNetworkPathW|ColorRGBToHL
 # exports so programs load, every function explicitly post-M9 until a decision moves it.
 absent-comdlg32	^comdlg32[.]dll$	.	POST	absent-dll
 absent-dsound	^dsound[.]dll$	.	POST	absent-dll
+absent-gdiplus	^gdiplus[.]dll$	.	POST	absent-dll
 absent-iphlpapi	^iphlpapi[.]dll$	.	POST	absent-dll
 absent-opengl32	^opengl32[.]dll$	.	POST	absent-dll
 absent-secur32	^secur32[.]dll$	.	POST	absent-dll
