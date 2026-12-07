@@ -3741,6 +3741,24 @@ run now draws the caption and takes PgDn, then ends on the static import
 hashing is post-M9 in the ledger and M11 by D738, a tier conflict left to
 the user (`docs/m9-evidence/task46-gdiplus-2/`). Left: that decision; a
 native run behind `t46_gdiplus`.
+Follow-up after close, CryptoAPI hashing (2026-12-07, D747; the user's
+decision of that day, amending D179 and D738): advapi32 exports
+`CryptCreateHash`, `CryptHashData`, `CryptGetHashParam` (`HP_ALGID`,
+`HP_HASHSIZE`, `HP_HASHVAL`) and `CryptDestroyHash` for `CALG_MD5` and
+`CALG_SHA1` on every verification context and `CALG_SHA_256` on a
+`PROV_RSA_AES` one (Learn's provider tables), the digests from
+`crates/cng`'s RustCrypto hashes (`cng::capi::Hashes`, host-tested with
+RFC 1321 and FIPS 180 vectors); other algorithms `NTE_BAD_ALGID` (`limit
+crypt-hash-algs`), keyed hashes `NTE_BAD_KEY` (`limit crypt-keyed-hash`),
+a released context's hashes `NTE_BAD_UID`. Rule `t46-capi` extended. Case
+`t46_capi_hash` (self-checking). SumatraPDF's `bench` run passes; its
+`gui` run gets past `CalcMD5Digest` (fixture A now in the saved
+`FileStates`) and ends on the static import
+`shell32.dll!SHAddToRecentDocs` (`LoadDocumentFinish` for every loaded
+document), post-M9 in the ledger and, by D325, not to be a success stub:
+a scope decision left to the user (`docs/m9-evidence/task46-sumatra-3/`,
+with the options). Notepad++ still passes. Left: that decision; a native
+run behind `t46_capi_hash`.
 Execution record
 Owner / agent / session: main session (enri1196) with implementation subagents (steps 1 to 4 in the shared checkout; the corpus confirmation and the Doom performance slice in separate worktrees, cherry-picked).
 Claimed UTC: 2026-12-07

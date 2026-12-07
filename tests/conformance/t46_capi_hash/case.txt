@@ -1,0 +1,13 @@
+# M9 Task 46 follow-up (D747), self-checking
+# (tests/guest-progs/t46_capi_hash.c): the CryptoAPI's MD5, SHA-1 and
+# SHA-256 hashing through advapi32. RFC 1321's and FIPS 180-2's vectors on
+# the provider types Learn names (SHA-256 on PROV_RSA_AES only); data in
+# pieces equals one call; CryptGetHashParam's HP_ALGID, HP_HASHSIZE and
+# HP_HASHVAL with the size query and ERROR_MORE_DATA; HP_HASHVAL finishes
+# the hash; the refusals (NTE_BAD_ALGID, NTE_BAD_KEY, NTE_BAD_FLAGS,
+# NTE_BAD_HASH, NTE_BAD_UID, NTE_BAD_TYPE, ERROR_INVALID_PARAMETER).
+# Learn's rules, minwine's own where D747 says inferred. No goldens; no
+# native run yet.
+exe = t46_capi_hash.exe
+since = M9
+oracle = no

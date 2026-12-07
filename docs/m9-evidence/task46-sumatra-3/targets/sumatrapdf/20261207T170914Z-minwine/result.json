@@ -1,0 +1,95 @@
+{
+  "schema": "minwine-target-result/1",
+  "target": "sumatrapdf",
+  "engine": "minwine",
+  "experiment": false,
+  "verdict": "fail",
+  "runs": [
+    {
+      "run": "bench",
+      "status": "pass",
+      "ended": "1",
+      "steps": [],
+      "checks": [
+        {
+          "check": "stdout-line page count: 3",
+          "ok": true,
+          "detail": "line \"page count: 3\""
+        },
+        {
+          "check": "stdout-count 3 pageload *: * ms",
+          "ok": true,
+          "detail": "3 matching lines"
+        },
+        {
+          "check": "stdout-count 3 pagerender *: * ms",
+          "ok": true,
+          "detail": "3 matching lines"
+        },
+        {
+          "check": "stdout-line Finished (in * ms): *fixture-a.pdf",
+          "ok": true,
+          "detail": "line \"Finished (in 8.84 ms): fixture-a.pdf\""
+        },
+        {
+          "check": "exit 1",
+          "ok": true,
+          "detail": "ended 1"
+        }
+      ],
+      "leaked": [],
+      "stdout": "target/targets-run/sumatrapdf/20261207T170914Z-minwine/runs/bench/stdout",
+      "stderr": "target/targets-run/sumatrapdf/20261207T170914Z-minwine/runs/bench/stderr",
+      "lookup_misses": "target/targets-run/sumatrapdf/20261207T170914Z-minwine/runs/bench/lookup-misses"
+    },
+    {
+      "run": "gui",
+      "status": "fail",
+      "ended": "2",
+      "steps": [
+        {
+          "step": "wait-window *SumatraPDF* 30",
+          "ok": true,
+          "detail": "window \"SumatraPDF\" (minwine.sumatrapdf-3.6.1-64)"
+        },
+        {
+          "step": "key Next",
+          "ok": true,
+          "detail": "key Next: +109 -109"
+        }
+      ],
+      "checks": [
+        {
+          "check": "launched-exit 1 5",
+          "ok": false,
+          "detail": "the launched process did not end"
+        },
+        {
+          "check": "file-line SumatraPDF-settings.txt *FilePath = *fixture-a.pdf",
+          "ok": true,
+          "detail": "line \"\\t\\tFilePath = Z:\\\\home\\\\enrico\\\\Projects\\\\minwine\\\\target\\\\targets-run\\\\sumatrapdf\\\\20261207T170914Z-minwine\\\\...\""
+        },
+        {
+          "check": "file-line SumatraPDF-settings.txt *FilePath = *fixture-b.pdf",
+          "ok": false,
+          "detail": "no matching line"
+        },
+        {
+          "check": "file-line SumatraPDF-settings.txt *PageNo = 3",
+          "ok": false,
+          "detail": "no matching line"
+        },
+        {
+          "check": "exit 0",
+          "ok": false,
+          "detail": "ended 2"
+        }
+      ],
+      "leaked": [],
+      "stdout": "target/targets-run/sumatrapdf/20261207T170914Z-minwine/runs/gui/stdout",
+      "stderr": "target/targets-run/sumatrapdf/20261207T170914Z-minwine/runs/gui/stderr",
+      "lookup_misses": "target/targets-run/sumatrapdf/20261207T170914Z-minwine/runs/gui/lookup-misses"
+    }
+  ],
+  "leaked_after_sway": []
+}

@@ -195,10 +195,10 @@ advapi32.dll	CredpEncodeSecret	later	later	missing	POST	post-M9	tier-default-pos
 advapi32.dll	CryptAcquireContextA	later	later	partial	T46	M9-bounded	target-blockers	t46-capi
 advapi32.dll	CryptAcquireContextW	later	later	partial	T46	M9-bounded	target-blockers	t46-capi
 advapi32.dll	CryptContextAddRef	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-advapi32.dll	CryptCreateHash	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+advapi32.dll	CryptCreateHash	later	later	partial	T46	M9-bounded	target-blockers	t46-capi
 advapi32.dll	CryptDecrypt	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 advapi32.dll	CryptDeriveKey	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-advapi32.dll	CryptDestroyHash	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+advapi32.dll	CryptDestroyHash	later	later	partial	T46	M9-bounded	target-blockers	t46-capi
 advapi32.dll	CryptDestroyKey	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 advapi32.dll	CryptDuplicateHash	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 advapi32.dll	CryptDuplicateKey	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -212,11 +212,11 @@ advapi32.dll	CryptGenKey	later	later	missing	POST	post-M9	tier-default-post-m9	p
 advapi32.dll	CryptGenRandom	later	later	partial	T46	M9-bounded	target-blockers	t46-capi
 advapi32.dll	CryptGetDefaultProviderA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 advapi32.dll	CryptGetDefaultProviderW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-advapi32.dll	CryptGetHashParam	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+advapi32.dll	CryptGetHashParam	later	later	partial	T46	M9-bounded	target-blockers	t46-capi
 advapi32.dll	CryptGetKeyParam	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 advapi32.dll	CryptGetProvParam	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 advapi32.dll	CryptGetUserKey	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-advapi32.dll	CryptHashData	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+advapi32.dll	CryptHashData	later	later	partial	T46	M9-bounded	target-blockers	t46-capi
 advapi32.dll	CryptHashSessionKey	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 advapi32.dll	CryptImportKey	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 advapi32.dll	CryptReleaseContext	later	later	partial	T46	M9-bounded	target-blockers	t46-capi

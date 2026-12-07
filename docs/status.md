@@ -760,6 +760,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   pens), GdipFillEllipseI and GdipDrawRectangleI (the outline, the pen
   centred). SumatraPDF's GUI run now draws its caption and then ends at
   advapi32's CryptCreateHash (CryptoAPI hashing, post-M9).
+- CryptoAPI hashing (M9 Task 46 follow-up, D747): CryptCreateHash,
+  CryptHashData, CryptGetHashParam (HP_ALGID, HP_HASHSIZE, HP_HASHVAL) and
+  CryptDestroyHash for CALG_MD5 and CALG_SHA1 on every verification
+  context and CALG_SHA_256 on a PROV_RSA_AES one; other algorithms
+  NTE_BAD_ALGID, keyed hashes NTE_BAD_KEY (no CryptoAPI keys). SumatraPDF's
+  GUI run now names its thumbnails and then ends at shell32's
+  SHAddToRecentDocs (post-M9).
 - The lookup-miss log (D745): with `MINWINE_LOOKUP_MISSES=FILE`, every
   failed GetProcAddress or delay-load lookup is named `dll!name` or
   `dll!#ordinal` in FILE, once per process; unset, nothing is written.

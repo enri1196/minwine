@@ -6,7 +6,7 @@
 //! remote registries, reflection, replace and the plain save. The
 //! read-only token functions of D543 forward to kernelbase too. The
 //! CryptoAPI's random-number part and `RtlGenRandom` are here (D738 item
-//! 6). advapi32's other families (the rest of security, services, event
+//! 6), and its MD5, SHA-1 and SHA-256 hashing (D747). advapi32's other families (the rest of security, services, event
 //! log, the rest of cryptography) are not exported (D307).
 
 #![no_std]
@@ -531,7 +531,8 @@ pub extern "system" fn RegReplaceKeyA(hkey: u64, sub: u64, new: u64, old: u64) -
 // Random numbers through the legacy CryptoAPI and RtlGenRandom (M9 Task 46
 // step 2, D738 item 6, amending D307): verification contexts of the RSA
 // provider types, and bytes from bcryptprimitives' `ProcessPrng`. Key
-// containers and hashing are not exported.
+// containers are not exported. Hashing (D747): MD5, SHA-1 and SHA-256 on
+// those contexts, below.
 
 /// The process's contexts (`cng::capi::Contexts`): a handle is a number.
 static CONTEXTS: SpinLock<capi::Contexts> = SpinLock::new(capi::Contexts::new());
@@ -575,7 +576,15 @@ pub extern "system" fn CryptAcquireContextA(out: u64, container: u64, provider: 
 /// `dwFlags` still releases the context, then fails (Learn).
 #[unsafe(no_mangle)]
 pub extern "system" fn CryptReleaseContext(h: u64, flags: u32) -> u32 {
-    if !CONTEXTS.with(|c| c.close(h)) {
+    // Its hashes are orphaned with it (D747 §7): contexts, then hashes.
+    let closed = CONTEXTS.with(|c| {
+        let closed = c.close(h);
+        if closed {
+            HASHES.with(|t| t.orphan(h));
+        }
+        closed
+    });
+    if !closed {
         return crypt_fail(capi::NTE_BAD_UID);
     }
     if flags != 0 {
@@ -591,6 +600,83 @@ pub extern "system" fn CryptGenRandom(h: u64, len: u32, buffer: u64) -> u32 {
         return crypt_fail(capi::NTE_BAD_UID);
     }
     k::ProcessPrng(buffer, u64::from(len))
+}
+
+// ---------------------------------------------------------------------------
+// Hashing through the legacy CryptoAPI (D747): `CALG_MD5` and `CALG_SHA1` on
+// every context, `CALG_SHA_256` on a `PROV_RSA_AES` one; no keyed hashes.
+
+/// The process's hash objects (`cng::capi::Hashes`): a handle is a number.
+/// Taken after `CONTEXTS` when both are held.
+static HASHES: SpinLock<capi::Hashes> = SpinLock::new(capi::Hashes::new());
+
+/// `BOOL CryptCreateHash(HCRYPTPROV hProv, ALG_ID Algid, HCRYPTKEY hKey,
+/// DWORD dwFlags, HCRYPTHASH *phHash)` (D747 §3).
+#[unsafe(no_mangle)]
+pub extern "system" fn CryptCreateHash(prov: u64, alg: u32, key: u64, flags: u32, out: u64) -> u32 {
+    if out == 0 {
+        return crypt_fail(capi::ERROR_INVALID_PARAMETER);
+    }
+    match CONTEXTS.with(|c| HASHES.with(|t| t.create(prov, c.kind(prov), alg, key, flags))) {
+        Ok(h) => {
+            write_u64(out, h);
+            1
+        }
+        Err(e) => crypt_fail(e),
+    }
+}
+
+/// `BOOL CryptHashData(HCRYPTHASH hHash, const BYTE *pbData, DWORD
+/// dwDataLen, DWORD dwFlags)` (D747 §4): the data copied in 1 KiB pieces,
+/// none of them read under the lock.
+#[unsafe(no_mangle)]
+pub extern "system" fn CryptHashData(h: u64, data: u64, len: u32, flags: u32) -> u32 {
+    if let Err(e) = HASHES.with(|t| t.check_data(h, flags)) {
+        return crypt_fail(e);
+    }
+    let mut piece = [0u8; 1024];
+    let mut done = 0u64;
+    while done < u64::from(len) {
+        let n = (u64::from(len) - done).min(piece.len() as u64) as usize;
+        ptr::read_bytes_into(GuestPtr::new(data + done), &mut piece[..n]);
+        if let Err(e) = HASHES.with(|t| t.update(h, &piece[..n])) {
+            return crypt_fail(e);
+        }
+        done += n as u64;
+    }
+    1
+}
+
+/// `BOOL CryptGetHashParam(HCRYPTHASH hHash, DWORD dwParam, BYTE *pbData,
+/// DWORD *pdwDataLen, DWORD dwFlags)` (D747 §5).
+#[unsafe(no_mangle)]
+pub extern "system" fn CryptGetHashParam(h: u64, param: u32, data: u64, len: u64, flags: u32) -> u32 {
+    if len == 0 {
+        return crypt_fail(capi::ERROR_INVALID_PARAMETER);
+    }
+    let value = match HASHES.with(|t| t.param(h, param, flags)) {
+        Ok(v) => v,
+        Err(e) => return crypt_fail(e),
+    };
+    let fits = capi::fits(data != 0, read_u32(len), value.len);
+    write_u32(len, value.len as u32);
+    match fits {
+        Ok(true) => {
+            ptr::write_bytes(GuestPtr::new(data), &value.bytes[..value.len]);
+            1
+        }
+        Ok(false) => 1,
+        Err(e) => crypt_fail(e),
+    }
+}
+
+/// `BOOL CryptDestroyHash(HCRYPTHASH hHash)` (D747 §6).
+#[unsafe(no_mangle)]
+pub extern "system" fn CryptDestroyHash(h: u64) -> u32 {
+    match HASHES.with(|t| t.destroy(h)) {
+        Ok(()) => 1,
+        Err(e) => crypt_fail(e),
+    }
 }
 
 /// `BOOLEAN SystemFunction036(PVOID RandomBuffer, ULONG RandomBufferLength)`

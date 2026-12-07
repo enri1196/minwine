@@ -2,8 +2,15 @@
 //! (M9 Task 46 step 2, D738 item 6): `CryptAcquireContext`'s argument
 //! rules and the process's context table. The bytes come from
 //! bcryptprimitives' `ProcessPrng`; nothing here generates any.
+//!
+//! Its hashing (D747): MD5 and SHA-1 on every context, SHA-256 on a
+//! `PROV_RSA_AES` one, the argument rules of `CryptCreateHash`,
+//! `CryptHashData`, `CryptGetHashParam` and `CryptDestroyHash`, and the
+//! process's hash table ([`Hashes`]).
 
 use crate::names::{self, Matched};
+use digest::Digest;
+use zeroize::Zeroize;
 
 /// `PROV_RSA_FULL`.
 pub const PROV_RSA_FULL: u32 = 1;
@@ -27,6 +34,31 @@ pub const NTE_PROV_TYPE_NO_MATCH: u32 = 0x8009_001B;
 pub const NTE_BAD_KEYSET_PARAM: u32 = 0x8009_001F;
 pub const ERROR_INVALID_PARAMETER: u32 = 87;
 pub const ERROR_NOT_SUPPORTED: u32 = 50;
+pub const ERROR_MORE_DATA: u32 = 234;
+pub const NTE_BAD_HASH: u32 = 0x8009_0002;
+pub const NTE_BAD_KEY: u32 = 0x8009_0003;
+pub const NTE_BAD_ALGID: u32 = 0x8009_0008;
+pub const NTE_BAD_TYPE: u32 = 0x8009_000A;
+pub const NTE_BAD_HASH_STATE: u32 = 0x8009_000C;
+
+pub const CALG_MD2: u32 = 0x8001;
+pub const CALG_MD4: u32 = 0x8002;
+pub const CALG_MD5: u32 = 0x8003;
+/// Also `CALG_SHA`.
+pub const CALG_SHA1: u32 = 0x8004;
+pub const CALG_MAC: u32 = 0x8005;
+pub const CALG_SSL3_SHAMD5: u32 = 0x8008;
+pub const CALG_HMAC: u32 = 0x8009;
+pub const CALG_SHA_256: u32 = 0x800C;
+pub const CALG_SHA_384: u32 = 0x800D;
+pub const CALG_SHA_512: u32 = 0x800E;
+
+pub const HP_ALGID: u32 = 1;
+pub const HP_HASHVAL: u32 = 2;
+pub const HP_HASHSIZE: u32 = 4;
+
+/// `CryptHashData`'s one flag, which the Microsoft providers ignore.
+pub const CRYPT_USERDATA: u32 = 1;
 
 /// The Microsoft providers minwine answers for, with their types (Learn,
 /// "Microsoft Cryptographic Service Providers").
@@ -129,6 +161,11 @@ impl Contexts {
         Self::slot(h).is_some_and(|i| self.slots[i] != 0)
     }
 
+    /// The provider type of live context `h`.
+    pub fn kind(&self, h: u64) -> Option<u32> {
+        Self::slot(h).map(|i| u32::from(self.slots[i])).filter(|&t| t != 0)
+    }
+
     /// Release `h`; false when it is not a live context.
     pub fn close(&mut self, h: u64) -> bool {
         match Self::slot(h) {
@@ -138,6 +175,248 @@ impl Contexts {
             }
             _ => false,
         }
+    }
+}
+
+/// `CryptCreateHash`'s answer for an algorithm, key and flags on a context
+/// of type `ptype` (D747 §2, §3): the digest length, or the error.
+pub fn hash_alg(ptype: u32, alg: u32, key: u64, flags: u32) -> Result<usize, u32> {
+    if flags != 0 {
+        return Err(NTE_BAD_FLAGS);
+    }
+    // minwine has no CryptoAPI keys: a keyed hash's key is never valid,
+    // and an unkeyed one must have none.
+    if matches!(alg, CALG_HMAC | CALG_MAC) || key != 0 {
+        return Err(NTE_BAD_KEY);
+    }
+    match alg {
+        CALG_MD5 => Ok(16),
+        CALG_SHA1 => Ok(20),
+        CALG_SHA_256 if ptype == PROV_RSA_AES => Ok(32),
+        // MD2, SSL3_SHAMD5 and the AES provider's SHA-384/512 are Windows'
+        // and minwine's limit (`limit crypt-hash-algs`); the rest are no
+        // Microsoft provider's.
+        _ => Err(NTE_BAD_ALGID),
+    }
+}
+
+/// A running hash of one of the three algorithms.
+#[derive(Clone)]
+enum Running {
+    Md5(md5::Md5),
+    Sha1(sha1::Sha1),
+    Sha256(sha2::Sha256),
+}
+
+impl Running {
+    fn new(alg: u32) -> Running {
+        match alg {
+            CALG_MD5 => Running::Md5(md5::Md5::new()),
+            CALG_SHA1 => Running::Sha1(sha1::Sha1::new()),
+            _ => Running::Sha256(sha2::Sha256::new()),
+        }
+    }
+
+    fn update(&mut self, data: &[u8]) {
+        match self {
+            Running::Md5(d) => d.update(data),
+            Running::Sha1(d) => d.update(data),
+            Running::Sha256(d) => d.update(data),
+        }
+    }
+
+    fn finish(self, out: &mut [u8; 32]) {
+        fn put(out: &mut [u8; 32], r: &[u8]) {
+            out[..r.len()].copy_from_slice(r);
+        }
+        match self {
+            Running::Md5(d) => put(out, &d.finalize()),
+            Running::Sha1(d) => put(out, &d.finalize()),
+            Running::Sha256(d) => put(out, &d.finalize()),
+        }
+    }
+}
+
+#[derive(Clone)]
+enum Value {
+    Running(Running),
+    /// Finished by `HP_HASHVAL` (D747 §5): the digest, then zeros.
+    Done([u8; 32]),
+}
+
+#[derive(Clone)]
+struct Hash {
+    /// The context it was made on; 0 once that context is released (§7).
+    ctx: u64,
+    alg: u32,
+    len: u8,
+    value: Value,
+}
+
+/// How many hash objects a process may hold at once (D747 §3, inferred).
+pub const HASH_SLOTS: usize = 1024;
+/// The first hash handle; each slot's is 16 more than the last.
+pub const HASH_BASE: u64 = 0x4348_0000;
+
+/// A `CryptGetHashParam` value: `len` bytes of `bytes`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Param {
+    pub bytes: [u8; 32],
+    pub len: usize,
+}
+
+/// One slot of [`Hashes`]. `Free` is tag 0 with nothing else set, so a
+/// table of free slots is zero bytes (the DLL's `.bss`, not `.data`).
+#[repr(u8)]
+enum Slot {
+    Free = 0,
+    Live(Hash) = 1,
+}
+
+impl Slot {
+    fn as_mut(&mut self) -> Option<&mut Hash> {
+        match self {
+            Slot::Free => None,
+            Slot::Live(h) => Some(h),
+        }
+    }
+
+    fn is_free(&self) -> bool {
+        matches!(self, Slot::Free)
+    }
+}
+
+/// The process's live hash objects. A handle is a number derived from its
+/// slot, never a pointer.
+pub struct Hashes {
+    slots: [Slot; HASH_SLOTS],
+}
+
+impl Default for Hashes {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl core::fmt::Debug for Hashes {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Hashes").field("live", &self.slots.iter().filter(|s| !s.is_free()).count()).finish()
+    }
+}
+
+impl Hashes {
+    pub const fn new() -> Hashes {
+        Hashes { slots: [const { Slot::Free }; HASH_SLOTS] }
+    }
+
+    fn slot(h: u64) -> Option<usize> {
+        let off = h.checked_sub(HASH_BASE)?;
+        (off % 16 == 0 && off / 16 < HASH_SLOTS as u64).then_some((off / 16) as usize)
+    }
+
+    /// The live hash `h`, or `NTE_BAD_HASH`; `NTE_BAD_UID` when its
+    /// context is gone (D747 §4, §7).
+    fn get(&mut self, h: u64) -> Result<&mut Hash, u32> {
+        let hash = Self::slot(h).and_then(|i| self.slots[i].as_mut()).ok_or(NTE_BAD_HASH)?;
+        if hash.ctx == 0 {
+            return Err(NTE_BAD_UID);
+        }
+        Ok(hash)
+    }
+
+    /// `CryptCreateHash` after its pointer check: a new empty hash of `alg`
+    /// on context `ctx` (of type `ptype`, `None` when not live).
+    pub fn create(&mut self, ctx: u64, ptype: Option<u32>, alg: u32, key: u64, flags: u32) -> Result<u64, u32> {
+        let ptype = ptype.ok_or(NTE_BAD_UID)?;
+        let len = hash_alg(ptype, alg, key, flags)?;
+        let i = self.slots.iter().position(Slot::is_free).ok_or(NTE_NO_MEMORY)?;
+        self.slots[i] = Slot::Live(Hash { ctx, alg, len: len as u8, value: Value::Running(Running::new(alg)) });
+        Ok(HASH_BASE + 16 * i as u64)
+    }
+
+    /// `CryptHashData`'s checks (D747 §4): can data be added to `h`?
+    pub fn check_data(&mut self, h: u64, flags: u32) -> Result<(), u32> {
+        let hash = self.get(h)?;
+        if flags & !CRYPT_USERDATA != 0 {
+            return Err(NTE_BAD_FLAGS);
+        }
+        match hash.value {
+            Value::Running(_) => Ok(()),
+            Value::Done(_) => Err(NTE_BAD_HASH_STATE),
+        }
+    }
+
+    /// Add `data` to `h` (after [`Hashes::check_data`]; checked again, as
+    /// another thread may have finished or destroyed it).
+    pub fn update(&mut self, h: u64, data: &[u8]) -> Result<(), u32> {
+        match &mut self.get(h)?.value {
+            Value::Running(r) => {
+                r.update(data);
+                Ok(())
+            }
+            Value::Done(_) => Err(NTE_BAD_HASH_STATE),
+        }
+    }
+
+    /// `CryptGetHashParam`'s value of `param` for `h` (D747 §5), after the
+    /// `pdwDataLen` check; `HP_HASHVAL` finishes the hash.
+    pub fn param(&mut self, h: u64, param: u32, flags: u32) -> Result<Param, u32> {
+        let hash = self.get(h)?;
+        if flags != 0 {
+            return Err(NTE_BAD_FLAGS);
+        }
+        let mut bytes = [0u8; 32];
+        let len = match param {
+            HP_ALGID | HP_HASHSIZE => {
+                // A DWORD.
+                let v = if param == HP_ALGID { hash.alg } else { u32::from(hash.len) };
+                bytes.iter_mut().zip(v.to_le_bytes()).for_each(|(b, v)| *b = v);
+                4
+            }
+            HP_HASHVAL => {
+                if let Value::Running(r) = &hash.value {
+                    let mut out = [0u8; 32];
+                    r.clone().finish(&mut out);
+                    hash.value = Value::Done(out);
+                }
+                if let Value::Done(v) = &hash.value {
+                    bytes = *v;
+                }
+                usize::from(hash.len)
+            }
+            _ => return Err(NTE_BAD_TYPE),
+        };
+        Ok(Param { bytes, len })
+    }
+
+    /// `CryptDestroyHash` (D747 §6): an orphaned hash is freed too.
+    pub fn destroy(&mut self, h: u64) -> Result<(), u32> {
+        let i = Self::slot(h).filter(|&i| !self.slots[i].is_free()).ok_or(NTE_BAD_HASH)?;
+        if let Slot::Live(Hash { value: Value::Done(v), .. }) = &mut self.slots[i] {
+            v.zeroize();
+        }
+        self.slots[i] = Slot::Free;
+        Ok(())
+    }
+
+    /// `CryptReleaseContext` of `ctx`: its hashes are orphaned (D747 §7).
+    pub fn orphan(&mut self, ctx: u64) {
+        for hash in self.slots.iter_mut().filter_map(Slot::as_mut) {
+            if hash.ctx == ctx {
+                hash.ctx = 0;
+            }
+        }
+    }
+}
+
+/// `CryptGetHashParam`'s buffer rule (D747 §5, Learn): `Ok(true)` to copy
+/// the value and set the length, `Ok(false)` to set the length only (no
+/// buffer), `Err(ERROR_MORE_DATA)` with the length set and nothing written.
+pub fn fits(buffer: bool, capacity: u32, len: usize) -> Result<bool, u32> {
+    match (buffer, (capacity as usize) < len) {
+        (false, _) => Ok(false),
+        (true, true) => Err(ERROR_MORE_DATA),
+        (true, false) => Ok(true),
     }
 }
 
@@ -204,5 +483,174 @@ mod tests {
             t.open(1).unwrap();
         }
         assert_eq!(t.open(1), Err(NTE_NO_MEMORY));
+    }
+
+    fn unhex(s: &str) -> std::vec::Vec<u8> {
+        (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
+    }
+
+    /// A live context of `ptype` in `c`, a new hash of `alg` on it.
+    fn new_hash(c: &mut Contexts, t: &mut Hashes, ptype: u32, alg: u32) -> (u64, u64) {
+        let p = c.open(ptype).unwrap();
+        let h = t.create(p, c.kind(p), alg, 0, 0).unwrap();
+        (p, h)
+    }
+
+    fn value(t: &mut Hashes, h: u64) -> std::vec::Vec<u8> {
+        let v = t.param(h, HP_HASHVAL, 0).unwrap();
+        v.bytes[..v.len].to_vec()
+    }
+
+    /// RFC 1321 A.5's test suite; FIPS 180-2's examples (B.1, B.2, B.3 and
+    /// their SHA-256 counterparts) and the empty message.
+    const VECTORS: &[(u32, &str, usize, &str)] = &[
+        (CALG_MD5, "", 1, "d41d8cd98f00b204e9800998ecf8427e"),
+        (CALG_MD5, "a", 1, "0cc175b9c0f1b6a831c399e269772661"),
+        (CALG_MD5, "abc", 1, "900150983cd24fb0d6963f7d28e17f72"),
+        (CALG_MD5, "message digest", 1, "f96b697d7cb7938d525a2f31aaf161d0"),
+        (CALG_MD5, "abcdefghijklmnopqrstuvwxyz", 1, "c3fcd3d76192e4007dfb496cca67e13b"),
+        (
+            CALG_MD5,
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
+            1,
+            "d174ab98d277d9f5a5611c2c9f419d9f",
+        ),
+        (CALG_MD5, "1234567890", 8, "57edf4a22be3c955ac49da2e2107b67a"),
+        (CALG_SHA1, "", 1, "da39a3ee5e6b4b0d3255bfef95601890afd80709"),
+        (CALG_SHA1, "abc", 1, "a9993e364706816aba3e25717850c26c9cd0d89d"),
+        (
+            CALG_SHA1,
+            "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
+            1,
+            "84983e441c3bd26ebaae4aa1f95129e5e54670f1",
+        ),
+        (CALG_SHA1, "a", 1_000_000, "34aa973cd4c4daa4f61eeb2bdbad27316534016f"),
+        (CALG_SHA_256, "", 1, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        (CALG_SHA_256, "abc", 1, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"),
+        (
+            CALG_SHA_256,
+            "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
+            1,
+            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
+        ),
+        (CALG_SHA_256, "a", 1_000_000, "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"),
+    ];
+
+    #[test]
+    fn known_answers_one_shot_and_in_pieces() {
+        let mut c = Contexts::new();
+        let mut t = Hashes::new();
+        for &(alg, piece, times, want) in VECTORS {
+            let want = unhex(want);
+            let msg: std::vec::Vec<u8> = piece.bytes().cycle().take(piece.len() * times).collect();
+            // One call.
+            let (p, h) = new_hash(&mut c, &mut t, PROV_RSA_AES, alg);
+            t.check_data(h, 0).unwrap();
+            t.update(h, &msg).unwrap();
+            assert_eq!(value(&mut t, h), want, "{alg:#x} {piece:?}x{times}");
+            // In uneven pieces, CRYPT_USERDATA ignored.
+            let h2 = t.create(p, c.kind(p), alg, 0, 0).unwrap();
+            let (mut at, mut i) = (0, 0);
+            while at < msg.len() {
+                let n = [1, 7, 64, 1000, 0][i % 5].min(msg.len() - at);
+                t.check_data(h2, CRYPT_USERDATA).unwrap();
+                t.update(h2, &msg[at..at + n]).unwrap();
+                (at, i) = (at + n, i + 1);
+            }
+            assert_eq!(value(&mut t, h2), want);
+            t.destroy(h).unwrap();
+            t.destroy(h2).unwrap();
+            c.close(p);
+        }
+        // MD5 and SHA-1 on a PROV_RSA_FULL context too.
+        let (_, h) = new_hash(&mut c, &mut t, PROV_RSA_FULL, CALG_MD5);
+        t.update(h, b"abc").unwrap();
+        assert_eq!(value(&mut t, h), unhex("900150983cd24fb0d6963f7d28e17f72"));
+        let (_, h) = new_hash(&mut c, &mut t, PROV_RSA_FULL, CALG_SHA1);
+        assert_eq!(value(&mut t, h), unhex("da39a3ee5e6b4b0d3255bfef95601890afd80709"));
+    }
+
+    #[test]
+    fn creation_rules() {
+        for alg in [CALG_MD5, CALG_SHA1] {
+            assert!(hash_alg(PROV_RSA_FULL, alg, 0, 0).is_ok());
+            assert!(hash_alg(PROV_RSA_AES, alg, 0, 0).is_ok());
+        }
+        assert_eq!(hash_alg(PROV_RSA_AES, CALG_SHA_256, 0, 0), Ok(32));
+        assert_eq!(hash_alg(PROV_RSA_FULL, CALG_SHA_256, 0, 0), Err(NTE_BAD_ALGID));
+        for alg in [CALG_MD2, CALG_MD4, CALG_SHA_384, CALG_SHA_512, CALG_SSL3_SHAMD5, 0x6610, 0, 0xFFFF_FFFF] {
+            assert_eq!(hash_alg(PROV_RSA_AES, alg, 0, 0), Err(NTE_BAD_ALGID), "{alg:#x}");
+        }
+        assert_eq!(hash_alg(PROV_RSA_AES, CALG_HMAC, 0, 0), Err(NTE_BAD_KEY));
+        assert_eq!(hash_alg(PROV_RSA_FULL, CALG_MAC, 0x1234, 0), Err(NTE_BAD_KEY));
+        assert_eq!(hash_alg(PROV_RSA_FULL, CALG_MD5, 0x1234, 0), Err(NTE_BAD_KEY));
+        assert_eq!(hash_alg(PROV_RSA_FULL, CALG_MD5, 0, 1), Err(NTE_BAD_FLAGS));
+        // Flags before the algorithm.
+        assert_eq!(hash_alg(PROV_RSA_FULL, 0, 0, 1), Err(NTE_BAD_FLAGS));
+        let mut t = Hashes::new();
+        assert_eq!(t.create(HANDLE_BASE, None, CALG_MD5, 0, 0), Err(NTE_BAD_UID));
+        for _ in 0..HASH_SLOTS {
+            t.create(HANDLE_BASE, Some(1), CALG_MD5, 0, 0).unwrap();
+        }
+        assert_eq!(t.create(HANDLE_BASE, Some(1), CALG_MD5, 0, 0), Err(NTE_NO_MEMORY));
+        t.destroy(HASH_BASE + 16 * 5).unwrap();
+        assert_eq!(t.create(HANDLE_BASE, Some(1), CALG_MD5, 0, 0), Ok(HASH_BASE + 16 * 5));
+    }
+
+    #[test]
+    fn params_and_states() {
+        let mut c = Contexts::new();
+        let mut t = Hashes::new();
+        let (p, h) = new_hash(&mut c, &mut t, PROV_RSA_AES, CALG_SHA_256);
+        let algid = t.param(h, HP_ALGID, 0).unwrap();
+        assert_eq!((&algid.bytes[..4], algid.len), (&CALG_SHA_256.to_le_bytes()[..], 4));
+        let size = t.param(h, HP_HASHSIZE, 0).unwrap();
+        assert_eq!((&size.bytes[..4], size.len), (&32u32.to_le_bytes()[..], 4));
+        assert_eq!(t.param(h, 3, 0), Err(NTE_BAD_TYPE));
+        assert_eq!(t.param(h, 5, 0), Err(NTE_BAD_TYPE));
+        assert_eq!(t.param(h, HP_HASHVAL, 1), Err(NTE_BAD_FLAGS));
+        assert_eq!(t.check_data(h, 2), Err(NTE_BAD_FLAGS));
+        // ALGID and HASHSIZE do not finish it; HASHVAL does, for good.
+        t.check_data(h, 0).unwrap();
+        t.update(h, b"ab").unwrap();
+        let v = value(&mut t, h);
+        assert_eq!(t.check_data(h, 0), Err(NTE_BAD_HASH_STATE));
+        assert_eq!(t.update(h, b"c"), Err(NTE_BAD_HASH_STATE));
+        assert_eq!(value(&mut t, h), v);
+        // Bad handles.
+        for bad in [0, h + 1, HASH_BASE + 16 * HASH_SLOTS as u64, p] {
+            assert_eq!(t.check_data(bad, 0), Err(NTE_BAD_HASH));
+            assert_eq!(t.param(bad, HP_ALGID, 0), Err(NTE_BAD_HASH));
+            assert_eq!(t.destroy(bad), Err(NTE_BAD_HASH));
+        }
+        t.destroy(h).unwrap();
+        assert_eq!(t.destroy(h), Err(NTE_BAD_HASH));
+        assert_eq!(t.param(h, HP_ALGID, 0), Err(NTE_BAD_HASH));
+        // The buffer rule.
+        assert_eq!(fits(false, 0, 16), Ok(false));
+        assert_eq!(fits(false, 100, 16), Ok(false));
+        assert_eq!(fits(true, 15, 16), Err(ERROR_MORE_DATA));
+        assert_eq!(fits(true, 16, 16), Ok(true));
+        assert_eq!(fits(true, 64, 16), Ok(true));
+    }
+
+    #[test]
+    fn released_contexts_orphan_their_hashes() {
+        let mut c = Contexts::new();
+        let mut t = Hashes::new();
+        let (p, h) = new_hash(&mut c, &mut t, PROV_RSA_FULL, CALG_MD5);
+        let (q, other) = new_hash(&mut c, &mut t, PROV_RSA_FULL, CALG_SHA1);
+        assert!(c.close(p));
+        t.orphan(p);
+        assert_eq!(t.check_data(h, 0), Err(NTE_BAD_UID));
+        assert_eq!(t.param(h, HP_HASHVAL, 0), Err(NTE_BAD_UID));
+        // The slot reused does not revive it.
+        assert_eq!(c.open(PROV_RSA_FULL), Ok(p));
+        assert_eq!(t.check_data(h, 0), Err(NTE_BAD_UID));
+        assert_eq!(t.destroy(h), Ok(()));
+        // Another context's hash is untouched.
+        assert_eq!(t.check_data(other, 0), Ok(()));
+        assert_eq!(c.kind(q), Some(PROV_RSA_FULL));
+        assert_eq!(c.kind(0), None);
     }
 }

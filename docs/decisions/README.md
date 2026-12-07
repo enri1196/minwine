@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-734 entries: 723 active, 11 superseded.
+735 entries: 724 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -203,7 +203,7 @@ is in `claude.md`, section "Decisions".
 | D176 | Applying the approved Windows mapping amendments (M8b Task 17) | active | M8b | — | — | [D176-applying-the-approved-windows-mapping-amendments-m8b-task-17.md](D176-applying-the-approved-windows-mapping-amendments-m8b-task-17.md) |
 | D177 | Retained locale, classification and UTC clock subset (M8b Task 18) | active | M8b | D192, D206 | — | [D177-retained-locale-classification-and-utc-clock-subset-m8b-task-18.md](D177-retained-locale-classification-and-utc-clock-subset-m8b-task-18.md) |
 | D178 | Task 19's reached corpus blockers: what is implemented and what is a scope conflict (M8b Task 19) | active | M8b | D204 | — | [D178-task-19s-reached-corpus-blockers-what-is-implemented-and-what-is-a-scope-conflict-m8b-task-19.md](D178-task-19s-reached-corpus-blockers-what-is-implemented-and-what-is-a-scope-conflict-m8b-task-19.md) |
-| D179 | Scope conflicts and three later blockers tagged, cheap blockers implemented (M8b Task 19 follow-up) | active | M8b | D302, D327, D445, D742 | — | [D179-scope-conflicts-and-three-later-blockers-tagged-cheap-blockers-implemented-m8b-task-19-follow-up.md](D179-scope-conflicts-and-three-later-blockers-tagged-cheap-blockers-implemented-m8b-task-19-follow-up.md) |
+| D179 | Scope conflicts and three later blockers tagged, cheap blockers implemented (M8b Task 19 follow-up) | active | M8b | D302, D327, D445, D742, D747 | — | [D179-scope-conflicts-and-three-later-blockers-tagged-cheap-blockers-implemented-m8b-task-19-follow-up.md](D179-scope-conflicts-and-three-later-blockers-tagged-cheap-blockers-implemented-m8b-task-19-follow-up.md) |
 | D180 | The printf fprintf-to-file throughput workload (M8b Task 20) | active | M8b | — | — | [D180-the-printf-fprintf-to-file-throughput-workload-m8b-task-20.md](D180-the-printf-fprintf-to-file-throughput-workload-m8b-task-20.md) |
 | D181 | Approved Task 21 scope reconciliation and retained missing APIs (M8b) | active | M8b | — | — | [D181-approved-task-21-scope-reconciliation-and-retained-missing-apis-m8b.md](D181-approved-task-21-scope-reconciliation-and-retained-missing-apis-m8b.md) |
 | D182 | Task 21 phase 3: corpus-required CRT exports and the oracle (M8b) | active | M8b | D204 | — | [D182-task-21-phase-3-corpus-required-crt-exports-and-the-oracle-m8b.md](D182-task-21-phase-3-corpus-required-crt-exports-and-the-oracle-m8b.md) |
@@ -750,7 +750,7 @@ is in `claude.md`, section "Decisions".
 | D735 | M9 Task 46: absent DLLs, generated System32 images with no exports whose imports fail closed (amends D224) | active | M9 | D739, D743, D744, D745 | — | [D735-m9-task-46-absent-dlls-generated-system32-images-with-no-exports-whose-imports-fail-closed-amends-d224.md](D735-m9-task-46-absent-dlls-generated-system32-images-with-no-exports-whose-imports-fail-closed-amends-d224.md) |
 | D736 | bcryptprimitives.dll's ProcessPrng moves from M11 to M9 (amends D195, D568) | active | M9 | D742 | — | [D736-bcryptprimitives-processprng-moves-from-m11-to-m9-amends-d195-d568.md](D736-bcryptprimitives-processprng-moves-from-m11-to-m9-amends-d195-d568.md) |
 | D737 | M9 Task 46: msimg32, sensapi, InternetCrackUrl, GetUserProfileDirectoryW and ProcessPrng | active | M9 | — | — | [D737-m9-task-46-msimg32-sensapi-internetcrackurl-getuserprofiledirectoryw-and-processprng.md](D737-m9-task-46-msimg32-sensapi-internetcrackurl-getuserprofiledirectoryw-and-processprng.md) |
-| D738 | M9 Task 46 step 2: the functions the runs reach, and oleaut32's error-info recursion | active | M9 | — | — | [D738-m9-task-46-step-2-the-functions-the-runs-reach-and-oleaut32-s-error-info-recursion.md](D738-m9-task-46-step-2-the-functions-the-runs-reach-and-oleaut32-s-error-info-recursion.md) |
+| D738 | M9 Task 46 step 2: the functions the runs reach, and oleaut32's error-info recursion | active | M9 | D747 | — | [D738-m9-task-46-step-2-the-functions-the-runs-reach-and-oleaut32-s-error-info-recursion.md](D738-m9-task-46-step-2-the-functions-the-runs-reach-and-oleaut32-s-error-info-recursion.md) |
 | D739 | M9 Task 46 step 3: crypt32's signed-message subset and wintrust's Authenticode verification (amends D735) | active | M9 | — | — | [D739-m9-task-46-step-3-crypt32-s-signed-message-subset-and-wintrust-s-authenticode-verification.md](D739-m9-task-46-step-3-crypt32-s-signed-message-subset-and-wintrust-s-authenticode-verification.md) |
 | D740 | M9 Task 46 step 3: the functions the runs reach after crypt32 and wintrust | active | M9 | — | — | [D740-m9-task-46-step-3-the-functions-the-runs-reach-after-crypt32-and-wintrust.md](D740-m9-task-46-step-3-the-functions-the-runs-reach-after-crypt32-and-wintrust.md) |
 | D741 | Target runs use the release engine; GDI blit fast paths and presenting a frame copy | active | M9 | — | — | [D741-target-runs-use-the-release-engine-gdi-blit-fast-paths-and-presenting-a-frame-copy.md](D741-target-runs-use-the-release-engine-gdi-blit-fast-paths-and-presenting-a-frame-copy.md) |
@@ -759,5 +759,6 @@ is in `claude.md`, section "Decisions".
 | D744 | M9 Task 46: gdiplus.dll, the 35 functions SumatraPDF 3.6.1 reaches (amends D335, D735, D743) | active | M9 | D746 | — | [D744-m9-task-46-gdiplus-the-35-functions-sumatrapdf-reaches.md](D744-m9-task-46-gdiplus-the-35-functions-sumatrapdf-reaches.md) |
 | D745 | A lookup-miss log: every failed procedure lookup named, in a file the host environment names (amends D735) | active | M9 | — | — | [D745-a-lookup-miss-log-every-failed-procedure-lookup-named-in-a-file-the-host-environment-names.md](D745-a-lookup-miss-log-every-failed-procedure-lookup-named-in-a-file-the-host-environment-names.md) |
 | D746 | M9 Task 46 follow-up: gdiplus's caption and close-button set: GdipCreatePen1, world transforms, ellipses and pen rectangles (amends D744) | active | M9 | — | — | [D746-m9-task-46-gdiplus-the-caption-and-close-button-set-pen1-world-transforms-ellipses-and-pen-rectangles.md](D746-m9-task-46-gdiplus-the-caption-and-close-button-set-pen1-world-transforms-ellipses-and-pen-rectangles.md) |
+| D747 | M9 Task 46 follow-up: CryptoAPI hashing, MD5, SHA-1 and SHA-256 over verification contexts (amends D179, D738) | active | M9 | — | — | [D747-m9-task-46-cryptoapi-hashing-md5-sha-1-and-sha-256-over-verification-contexts.md](D747-m9-task-46-cryptoapi-hashing-md5-sha-1-and-sha-256-over-verification-contexts.md) |
 
 <!-- index:end -->

@@ -11,6 +11,11 @@ CryptAcquireContextW
 CryptGenRandom
 CryptReleaseContext
 SystemFunction036
+; D747: MD5, SHA-1 and SHA-256 hashing through the CryptoAPI.
+CryptCreateHash
+CryptHashData
+CryptGetHashParam
+CryptDestroyHash
 ; D738 item 12: SIDs and token membership, kernelbase's as on Windows.
 AllocateAndInitializeSid = kernelbase.AllocateAndInitializeSid
 CheckTokenMembership = kernelbase.CheckTokenMembership
