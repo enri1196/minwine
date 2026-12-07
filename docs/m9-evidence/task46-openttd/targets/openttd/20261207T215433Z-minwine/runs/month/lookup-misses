@@ -1,0 +1,11 @@
+pid 17485: kernelbase.dll!CompareStringEx
+pid 17485: kernelbase.dll!EnumSystemLocalesEx
+pid 17485: kernelbase.dll!GetDateFormatEx
+pid 17485: kernelbase.dll!GetTimeFormatEx
+pid 17485: kernelbase.dll!GetUserDefaultLocaleName
+pid 17485: kernelbase.dll!IsValidLocaleName
+pid 17485: kernelbase.dll!LCIDToLocaleName
+pid 17485: kernelbase.dll!LocaleNameToLCID
+pid 17485: kernel32.dll!CompareStringEx
+pid 17485: gdi32.dll!GetFontResourceInfoW
+pid 17485: combase.dll!RoGetActivationFactory

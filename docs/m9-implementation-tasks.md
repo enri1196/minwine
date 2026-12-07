@@ -3877,9 +3877,18 @@ runtime bridge tests over the case's own font (`make_test_fonts.py
 no system font decides a result); self-checking case `t46_usp10` driving
 the seven as OpenTTD does, with `observe` lines for eScript, GOFFSET and
 ABC. Rule `t46-usp10` (T46, `target-blockers`) replaces `absent-usp10`;
-seven `partial` rows. Left: a native run behind
-`t46_usp10` (eScript numbers, GOFFSET signs, ABC, item splits of digits
-and controls).
+seven `partial` rows. OpenTTD (round 3 in
+`docs/m9-evidence/task46-openttd/README.md`): no fail-closed stop any
+more; the run ends at the 300 s timeout on OpenTTD's "Missing graphics"
+window, its text drawn through usp10, with the same eleven lookup misses.
+`minwine run` without `--work-dir` makes the exe's folder the guest's
+current directory, so `-c openttd.cfg`, `private.cfg` and the staged
+OpenGFX are looked for in `openttd-15.3-windows-win64\`; a diagnostic run
+with `--work-dir` on the app directory passes every check of the case
+(the console log byte for byte, `OTTX`, exit 0). Which fix to take
+(runner, CLI default or case) is the user's call. Left: that call; a
+native run behind `t46_usp10` (eScript numbers, GOFFSET signs, ABC, item
+splits of digits and controls).
 
 Execution record
 Owner / agent / session: main session (enri1196) with implementation subagents (steps 1 to 4 in the shared checkout; the corpus confirmation and the Doom performance slice in separate worktrees, cherry-picked); a cloud session (Winsock, pull request 21, merged after close).

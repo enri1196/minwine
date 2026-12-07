@@ -189,8 +189,54 @@ engine's `http_proxy`, `https_proxy`, `HTTP_PROXY`, `HTTPS_PROXY` are
 - `cargo xtask conformance t46_winhttp` (`--repeat 3` ok): the new
   sections pass; the observe lines are unchanged.
 
+## Round 3: usp10 (D752, 2026-12-07)
+
+The seven Uniscribe functions (D752) on master after D751: `cargo xtask
+guest-dlls --release`, then `cargo xtask targets run openttd --engine
+minwine` (the release engine, `metadata.json` `commands[0].argv`), on a
+headless sway the runner started, null audio.
+
+| round | run | build | stop | verdict |
+|---|---|---|---|---|
+| 3 | `20261207T215433Z-minwine` | D752 (revision `82e3393`) | no fail-closed stop: the "Missing graphics" window, waiting for a click, until the 300 s timeout | fail |
+| 3 again | `20261207T220306Z-minwine` | the same | the same | fail |
+
+`usp10.dll` no longer stops the run: OpenTTD lays out and draws its text
+through ScriptItemize, ScriptShape, ScriptPlace and the others
+(`round3-missing-graphics.png`, taken from the runner's sway with `grim`
+during the second run). No usp10 limit is logged; the lookup-miss log is
+the same eleven lines as rounds 1 and 2.
+
+The window says no graphics base set was found. A diagnostic run under
+`strace` (the same command, its own headless sway) shows why: OpenTTD
+looks for `openttd.cfg` and `private.cfg` in
+`openttd-15.3-windows-win64\` (ENOENT) and searches `baseset\` only there
+and in that folder's `content_download\`, never in the app directory
+where the case stages OpenGFX. `minwine run` without `--work-dir` makes
+the exe's directory the guest's current directory
+(`crates/cli/src/main.rs`, `current_directory`), and the runner starts the
+engine with the host's working directory set to the app directory but no
+`--work-dir`; OpenTTD 15.3 takes the folder of `-c openttd.cfg`, resolved
+against the guest's current directory, as its working and personal
+directory. Under Proton the host's working directory is the guest's, so
+the case was written for that. Earlier rounds stopped at the first text
+drawn, which was this same window.
+
+Diagnostic only (the case and the runner are unchanged): the same
+command with `--work-dir <app>` added, so that `C:\work\` is the app
+directory and the current directory, passes every check of the case:
+`openttd-end.log` equals `expected-end.log` byte for byte, `save/end.sav`
+starts with `OTTX`, exit 0, in about 90 s, with the game's text drawn
+through usp10 (`round3-work-dir-diagnostic.png`, 14 January 1950). Which
+fix to take (the runner passing `--work-dir` for the minwine engine, the
+CLI defaulting the guest's current directory to the host's, or the case
+naming its files otherwise) changes what every target exercises: the
+user's call.
+
 ## Files
 
 - `targets/openttd/<run>/`: `metadata.json`, `result.json`,
   `runs/month/{stdout,stderr,lookup-misses}`, copied unedited from
   `target/targets-run/openttd/<run>/`.
+- `round3-missing-graphics.png`, `round3-work-dir-diagnostic.png`: the
+  round 3 screenshots (headless sway's output, 1280x800, `grim`).

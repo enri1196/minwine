@@ -828,7 +828,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   classes beyond blanks, dictionary breaks for Thai, Lao, Khmer and
   Myanmar, measuring a DC that is not one to one other than in pixels;
   every other export (the ScriptString* family included) is absent and
-  fails closed. No native run yet.
+  fails closed. No native run yet. OpenTTD 15.3 now draws its text through
+  usp10 and its target run stops at its "Missing graphics" window: `minwine
+  run` makes the exe's folder the current directory, so the case's
+  `-c openttd.cfg` and staged OpenGFX are not found; with `--work-dir` on
+  the app directory (a diagnostic run) it passes every check of the case.
 - Write watches (M9 Task 52, D729, D730): `MEM_WRITE_WATCH` with
   `MEM_RESERVE`, GetWriteWatch, ResetWriteWatch and their Nt/Zw calls, with
   the argument checks, order and answers of native runs r1 to r3. A watched
