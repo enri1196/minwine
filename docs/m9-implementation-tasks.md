@@ -3319,7 +3319,7 @@ Benchmark baseline and result, if applicable: row 22 (`docs/m9-evidence/task44-r
 Remaining limitations / external blockers / follow-up owners: deferred rows with owners (D727): 24 `IORING_TIMEOUT_IMMEDIATE_ARG` (reactor timeouts), 26 `PIDFD_INFO_EXIT` (D534's owner), 27 `F_CREATED_QUERY` and the `fchmodat2` check (VFS; race test first), 28 `RWF_DONTCACHE` (needs a workload), 29 `PAGEMAP_SCAN` (`MEM_WRITE_WATCH`'s implementer; the user will discuss it next). `vm.memfd_noexec` 1/2 was reasoned from the v7.3 source and an `MFD_NOEXEC_SEAL` probe, not run (needs root). A ring without `FUTEX_WAIT` is refused by the generic `REQUIRED` check, exercised only by the platform fake-host test on this host. Side findings: `named-object-open-local` measures region objects, not local ones (row 22); a prefix on a `noexec` mount would refuse executable views of named and file sections (row 20, inferred). `Requirement::Optional` in the doctor schema now has no check.
 Finished UTC and final revision or working-tree diff hash: 2026-12-06T18:36Z, 6d7a0530 plus this record.
 
-### Task 45 [PROGRESS] — Implement reproducible GUI target execution and end-state verification
+### Task 45 [DONE] — Implement reproducible GUI target execution and end-state verification
 
 **Dependencies:** 05, 24, 30, 34 (43 dropped, D726). **Primary files:** proposed `xtask/src/targets.rs`;
 `tests/targets/manifest.txt` and per-target scripts/fixtures;
@@ -3353,22 +3353,22 @@ reproducibility metadata and license/companion hashes.
 
 **Completion items**
 
-- [ ] At least two user-selected real non-3D programs have reproducible end-state scripts.
-- [ ] The runner proves native Wayland execution and rejects false-positive end states.
-- [ ] Proton reference and minwine results use the same application workload.
+- [x] At least two user-selected real non-3D programs have reproducible end-state scripts. All four D242 targets (Chocolate Doom, SumatraPDF, OpenTTD, Notepad++) have case files in `tests/targets/<id>/case.txt` with fixtures and checked end states (D732, D734); each passes twice from fresh staging under the Proton reference (`docs/m9-evidence/task45-runs/README.md`).
+- [x] The runner proves native Wayland execution and rejects false-positive end states. Runs happen in an owned headless sway with Xwayland disabled and `DISPLAY` removed (D733), windows are found through `ext_foreign_toplevel_list_v1`, input reaches only that sway (own virtual keyboard D734, seat cursor, virtual pointer); a deliberately wrong end state fails for every target (experiments in `docs/m9-evidence/task45-runs/README.md`), and a timeout, a leftover process or a skipped step can never pass (`target_run.rs` tests).
+- [x] Proton reference and minwine results use the same application workload. `--engine proton|minwine` runs the same case file, staged program, fixtures and steps; only the engine differs, and both are recorded in `metadata.json`. Under minwine every target stops at a missing DLL (Task 46).
 
 Execution record
-Owner / agent / session: main session (enri1196) with implementation subagents.
+Owner / agent / session: main session (enri1196) with implementation subagents (slices 1–3).
 Claimed UTC: 2026-12-06T22:00Z
 Starting branch, HEAD and worktree changes: master, 062b33a8, clean.
 Dependency evidence checked: Tasks 05, 24, 30 and 34 are `[DONE]`; D726 removed Task 43.
-Decision entries and scope-ledger rows: D242 (target set), D542 (second-instance steps); pending.
-Changed files / exported APIs: pending.
-Commands, exit codes and log paths: pending.
-Windows / compositor / hardware evidence and exact versions: pending. Session: an owned nested cosmic-comp (the user's call, 2026-12-06); no target plays audio (null/dummy audio drivers only).
+Decision entries and scope-ledger rows: D242 (target set) and D542 (second-instance steps), amended by D732 (scripts from the first runs: Doom `-nogui` and exit 255, SumatraPDF without `-for-testing` and bench exit 1, OpenTTD null drivers, OpenGFX 8.0 companion and a console-script end state, Notepad++ details) and D734 (SumatraPDF second instance exits 1); D733 (owned headless sway, amended by D734: keys through xtask's own virtual keyboard, `rustix` in xtask as D10's one exception). No scope-ledger rows change (runner only).
+Changed files / exported APIs: `xtask/src/target_run.rs` (new: case grammar, staging cache, engines, steps, checks, cleanup, `metadata.json`/`result.json`), `xtask/src/wayland.rs` (new: minimal Wayland client, `wait_window`, virtual pointer, virtual keyboard with an evdev+8 US keymap), `xtask/src/sway.rs` (new: owned headless sway), `xtask/src/{main,targets,m9check,bench}.rs`, `xtask/Cargo.toml` (`rustix`), `tests/targets/manifest.txt` and `tests/targets/{chocolate-doom,sumatrapdf,openttd,notepad-plus-plus}/`, `docs/m9-target-runs.md`, `docs/m9-evidence/task45-runs/README.md` and its run folders. No guest or host crate API changes.
+Commands, exit codes and log paths: `cargo xtask targets fetch`, `cargo xtask targets run <id> --engine proton|minwine` (runs under `target/targets-run/<id>/`, copied into `docs/m9-evidence/task45-runs/<id>/`); `cargo test -p xtask` 191 passed; close-out `cargo xtask ci --release` exit 0 (`target/m9/task-45/ci-release.log`).
+Windows / compositor / hardware evidence and exact versions: no native Windows run (none needed: the reference is Proton, plan §5.2). Compositor: sway 1.12 (`sway 1:1.12-4.1`) headless, pixman renderer, one 1280x800 output; grim 1.5.0; libxkbcommon 1.13.2; GE-Proton 11-7 (D101); kernel 7.3.6 (CachyOS). No target plays audio (null/dummy audio drivers only). Each run's `metadata.json` records the revision, worktree diff hash, tool paths/hashes/packages, the sway configuration, the Wayland globals and the keymap hash.
 Benchmark baseline and result, if applicable: none.
-Remaining limitations / external blockers / follow-up owners: pending.
-Finished UTC and final revision or working-tree diff hash: not finished.
+Remaining limitations / external blockers / follow-up owners: under minwine all four targets stop at a missing DLL before their windows: Doom `dsound.dll`, SumatraPDF `winspool.drv`, OpenTTD `opengl32.dll`, Notepad++ `wintrust.dll`; also missing from their imports: `comdlg32`, `crypt32`, `ws2_32`, `setupapi`, `iphlpapi`, `usp10`, `winhttp`, `msimg32`, `sensapi`, `wininet` (Task 46). Image checks (`capture`) are wired but no case uses one; Task 48 owns the compositor matrix (sway is its wlroots entry). The `nested-wayland` m9-check profile keeps cosmic-comp (D238); its four failing cases (`cc_ordinals`, `dwm_attrs`, `ux_theme`, `m9_focus`) are outside this task.
+Finished UTC and final revision or working-tree diff hash: 2026-12-07; the commit that adds this record on master.
 
 ### Task 46 [TODO] — Close actual M9 corpus and selected-program blockers
 
