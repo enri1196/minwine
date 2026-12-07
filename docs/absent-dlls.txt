@@ -17,4 +17,3 @@ setupapi.dll
 usp10.dll
 winhttp.dll
 winspool.drv
-ws2_32.dll

@@ -4205,3 +4205,57 @@ gdiplus.dll GdipDrawRectangleI                   partial  tests=conformance:t46_
 # ([MS-SHLLINK]) into the Recent folder. No native run: the inferred rules
 # are D748's.
 shell32.dll SHAddToRecentDocs                     partial  tests=conformance:t46_recent_docs,shell::lnk   # SHARD_PATHW/A, SHARD_PIDL, SHARD_APPIDINFOIDLIST, and SHARD_SHELLITEM/SHARD_APPIDINFO for shell32's own items; header, LinkInfo and WORKING_DIR, no ID list; NULL deletes the folder's shell links; limit jump-list, shard-foreign-item, lnk-local-only, lnk-no-idlist, lnk-no-relative-path, lnk-extra-data (D748)
+# M9 Task 46 Winsock (D749): ws2_32 over host sockets and the io_uring
+# reactor. No native run yet (.github/workflows/m9-winsock-windows.yml is
+# prepared, not run): the inferred rules are D749's.
+ws2_32.dll WSAStartup                             partial  tests=conformance:m9_winsock,winsock::startup   # versions below 1.0 refused, else min(request, 2.2); WSADATA texts inferred (D749 item 9)
+ws2_32.dll WSACleanup                             partial  tests=conformance:m9_winsock   # one WSAStartup undone; open sockets stay open, inferred (D749 item 9)
+ws2_32.dll WSAGetLastError                        partial  tests=conformance:m9_winsock   # the TEB's last error (D749 item 9)
+ws2_32.dll WSASetLastError                        partial  tests=conformance:m9_winsock   # the TEB's last error (D749 item 9)
+ws2_32.dll socket                                 partial  tests=conformance:m9_winsock,nt_layer::tests::m9_sockets,winsock::proto   # AF_INET/AF_INET6, SOCK_STREAM/SOCK_DGRAM, TCP/UDP only; inheritable; IPV6_V6ONLY on (D749 items 1, 8)
+ws2_32.dll WSASocketA                             partial  tests=conformance:m9_winsock,winsock::proto   # as socket; WSA_FLAG_OVERLAPPED accepted, groups and other flags WSAEINVAL, inferred; FROM_PROTOCOL_INFO for our own duplicates only (D749 item 11)
+ws2_32.dll WSASocketW                             partial  tests=conformance:m9_winsock,winsock::proto   # as WSASocketA (D749 item 11)
+ws2_32.dll closesocket                            partial  tests=conformance:m9_winsock,nt_layer::tests::m9_sockets   # wakes the socket's blocked calls with WSAEINTR, inferred (D749 item 3)
+ws2_32.dll bind                                   partial  tests=conformance:m9_winsock,nt_layer::tests::m9_sockets   # no port stealing: a second bind is WSAEADDRINUSE (D749 item 13)
+ws2_32.dll connect                                partial  tests=conformance:m9_winsock,nt_layer::tests::m9_sockets   # blocking waits off the lock; non-blocking WSAEWOULDBLOCK, WSAEALREADY, WSAEISCONN (D749 items 3, 4)
+ws2_32.dll listen                                 partial  tests=conformance:m9_winsock,nt_layer::tests::m9_sockets   # host listen; the backlog clamped to 1..4096 (inferred)
+ws2_32.dll accept                                 partial  tests=conformance:m9_winsock,nt_layer::tests::m9_sockets   # blocking waits off the lock; the new socket takes the listener's mode, timeouts and event selection (Learn)
+ws2_32.dll getpeername                            partial  tests=conformance:m9_winsock,nt_layer::tests::m9_sockets   # sockaddr translated, length checked (D749 item 8)
+ws2_32.dll getsockname                            partial  tests=conformance:m9_winsock,nt_layer::tests::m9_sockets   # sockaddr translated, length checked (D749 item 8)
+ws2_32.dll getsockopt                             partial  tests=conformance:m9_winsock,winsock::proto   # the options of D749 item 8; others WSAENOPROTOOPT, family mismatches WSAEINVAL (inferred)
+ws2_32.dll setsockopt                             partial  tests=conformance:m9_winsock,winsock::proto   # the options of D749 item 8; timeouts kept by minwine; SO_EXCLUSIVEADDRUSE recorded only (item 13)
+ws2_32.dll shutdown                               partial  tests=conformance:m9_winsock,nt_layer::tests::m9_sockets   # SD_RECEIVE, SD_SEND, SD_BOTH
+ws2_32.dll send                                   partial  tests=conformance:m9_winsock,nt_layer::tests::m9_sockets   # a blocking send sends everything; MSG_OOB/MSG_DONTROUTE only (D749 items 3, 8)
+ws2_32.dll sendto                                 partial  tests=conformance:m9_winsock,nt_layer::tests::m9_sockets   # as send, with a translated sockaddr (D749 item 8)
+ws2_32.dll recv                                   partial  tests=conformance:m9_winsock,nt_layer::tests::m9_sockets   # MSG_PEEK/MSG_OOB/MSG_WAITALL; SO_RCVTIMEO kept by minwine (D749 items 3, 8)
+ws2_32.dll recvfrom                               partial  tests=conformance:m9_winsock,nt_layer::tests::m9_sockets   # as recv; a datagram longer than the buffer is WSAEMSGSIZE after filling it (Learn)
+ws2_32.dll ioctlsocket                            partial  tests=conformance:m9_winsock,nt_layer::tests::m9_sockets   # FIONBIO, FIONREAD, SIOCATMARK; others WSAEINVAL (D749 item 4)
+ws2_32.dll WSAIoctl                               partial  tests=conformance:m9_winsock   # FIONBIO, FIONREAD, SIO_GET_INTERFACE_LIST (IPv4, from getifaddrs); others and overlapped WSAEOPNOTSUPP (D749 item 12)
+ws2_32.dll select                                 partial  tests=conformance:m9_winsock,nt_layer::tests::m9_sockets,winsock::poll   # fd_set of at most 64; connect failures in exceptfds; a socket closed mid-wait reads as readable, inferred (D749 item 5)
+ws2_32.dll __WSAFDIsSet                           partial  tests=conformance:m9_winsock   # a search of the first fd_count entries (D749 item 5)
+ws2_32.dll WSAPoll                                partial  tests=conformance:m9_winsock,nt_layer::tests::m9_sockets,winsock::poll   # SDK flags translated both ways; negative fd skipped; a socket closed mid-wait gets POLLNVAL, inferred (D749 item 6)
+ws2_32.dll WSAEventSelect                         partial  tests=conformance:m9_winsock,nt_layer::tests::m9_sockets,winsock::events   # forces non-blocking; reactor polls set the event; FD_QOS and the other upper FD_ALL_EVENTS bits never post (D749 item 7)
+ws2_32.dll WSAEnumNetworkEvents                   partial  tests=conformance:m9_winsock,nt_layer::tests::m9_sockets,winsock::events   # copies and clears the record, resets the event (D749 item 7)
+ws2_32.dll WSACreateEvent                         partial  tests=conformance:m9_winsock   # NtCreateEvent: manual-reset, non-signalled, unnamed (D749 item 7)
+ws2_32.dll WSASetEvent                            partial  tests=conformance:m9_winsock   # NtSetEvent; errors 6, 8 or 87 (D749 item 7)
+ws2_32.dll WSAResetEvent                          partial  tests=conformance:m9_winsock   # NtResetEvent; errors 6, 8 or 87 (D749 item 7)
+ws2_32.dll WSACloseEvent                          partial  tests=conformance:m9_winsock   # NtClose; errors 6, 8 or 87 (D749 item 7)
+ws2_32.dll WSAWaitForMultipleEvents               partial  tests=conformance:m9_winsock   # NtWaitForMultipleObjects; a count outside 1..64 is WSA_INVALID_PARAMETER (D749 item 7)
+ws2_32.dll WSADuplicateSocketW                    partial  tests=conformance:m9_winsock   # the calling process only; another process is WSAEINVAL, a recorded limit (D749 item 11)
+ws2_32.dll getaddrinfo                            partial  tests=conformance:m9_winsock,sys::resolver   # glibc's resolver off the lock; "MINWINE" is the local host; hints and flags checked (D749 items 8, 10)
+ws2_32.dll GetAddrInfoW                           partial  tests=conformance:m9_winsock   # as getaddrinfo, with UTF-16 names (D749 item 10)
+ws2_32.dll freeaddrinfo                           partial  tests=conformance:m9_winsock   # frees the chain from the node given (D749 item 10)
+ws2_32.dll FreeAddrInfoW                          partial  tests=conformance:m9_winsock   # freeaddrinfo's code (D749 item 10)
+ws2_32.dll getnameinfo                            partial  tests=conformance:m9_winsock,sys::resolver   # glibc's getnameinfo off the lock; NI_* flags checked; a short buffer is WSAEFAULT, inferred (D749 item 10)
+ws2_32.dll GetNameInfoW                           partial  tests=conformance:m9_winsock   # as getnameinfo, with UTF-16 buffers (D749 item 10)
+ws2_32.dll gethostbyname                          partial  tests=conformance:m9_winsock   # IPv4 hostent in a per-thread buffer; NULL or "" is the local host (D749 items 8, 10)
+ws2_32.dll gethostbyaddr                          partial  tests=conformance:m9_winsock   # IPv4 and IPv6 by name lookup (NI_NAMEREQD); per-thread hostent (D749 items 8, 10)
+ws2_32.dll gethostname                            partial  tests=conformance:m9_winsock   # "MINWINE", as GetComputerNameEx (D37); open question in D749 item 10
+ws2_32.dll inet_addr                              partial  tests=conformance:m9_winsock,winsock::text   # the inet_aton forms (Learn); INADDR_NONE for bad text
+ws2_32.dll inet_ntoa                              partial  tests=conformance:m9_winsock,winsock::text   # a per-thread 16-byte buffer (D749 item 8)
+ws2_32.dll inet_ntop                              partial  tests=conformance:m9_winsock,winsock::text   # AF_INET and AF_INET6; a short buffer is WSA_INVALID_PARAMETER (Learn)
+ws2_32.dll inet_pton                              partial  tests=conformance:m9_winsock,winsock::text   # AF_INET and AF_INET6; 1, 0 or -1 as Learn says
+ws2_32.dll htonl                                  partial  tests=conformance:m9_winsock   # a byte swap; one function with ntohl, as on Windows
+ws2_32.dll ntohl                                  partial  tests=conformance:m9_winsock   # htonl's code
+ws2_32.dll htons                                  partial  tests=conformance:m9_winsock   # a byte swap; one function with ntohs, as on Windows
+ws2_32.dll ntohs                                  partial  tests=conformance:m9_winsock   # htons's code

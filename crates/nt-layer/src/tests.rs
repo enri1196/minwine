@@ -840,6 +840,7 @@ mod m9_resupdate_case;
 mod m9_rtlconsole_case;
 mod m9_rtlmuipath_case;
 mod m9_share;
+mod m9_sockets;
 mod m9_uilang_case;
 mod sections;
 

@@ -265,6 +265,25 @@ pub trait Executor: Send + Sync + std::fmt::Debug {
         let _ = (fd, target);
         Err(NtStatus::NOT_SUPPORTED)
     }
+    /// Arm a one-shot readiness poll of `fd` for host `events` (D749):
+    /// `sink` runs once on the executor's thread, without the NT-layer
+    /// lock, with the host's `revents` or `-errno` (`-ECANCELED` after
+    /// [`Executor::remove_poll`]). Returns the poll's key. An executor that
+    /// cannot (the default) refuses, and the caller polls on a timer.
+    fn poll_once(
+        &self,
+        fd: sys::uring::Holder,
+        events: u32,
+        sink: Box<dyn FnOnce(i32) + Send>,
+    ) -> Result<u64, NtStatus> {
+        let _ = (fd, events, sink);
+        Err(NtStatus::NOT_SUPPORTED)
+    }
+    /// Cancel a [`Executor::poll_once`] poll; its sink runs with
+    /// `-ECANCELED` unless it already ran.
+    fn remove_poll(&self, key: u64) {
+        let _ = key;
+    }
     /// Stop a watch; after this returns, `readable` is called at most once
     /// more (a readiness already being handled) and the watch is not armed
     /// again.

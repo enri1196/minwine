@@ -1,0 +1,172 @@
+{
+  "schema": "minwine-target-metadata/1",
+  "target": "chocolate-doom",
+  "name": "Chocolate Doom with the Freedoom IWAD",
+  "version": "3.1.1 (Freedoom 0.13.0)",
+  "decision": "D242",
+  "experiment": false,
+  "case_file": "tests/targets/chocolate-doom/case.txt",
+  "case_sha256": "ceb4b56d3d6c62c2107ff2f5ca9d9660ca1789a70f42f2d2eefcac39192a56fc",
+  "manifest_sha256": "34f1cebefdc51bb5b7d15543c952fe2509b99d831cb18522e9a0b5877a117f88",
+  "generated_utc": "2026-12-07T11:51:18Z",
+  "revision": "9cf777046bd8a9707343c363898358a1e01a754a",
+  "worktree_dirty": false,
+  "worktree_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "kernel": "6.18.44-fc-v1300",
+  "uname": "Linux vm 6.18.44-fc-v1300 #1 SMP PREEMPT_DYNAMIC @0 x86_64 x86_64 x86_64 GNU/Linux",
+  "files": [
+    {
+      "file": "artifact",
+      "source": "https://github.com/chocolate-doom/chocolate-doom/releases/download/chocolate-doom-3.1.1/chocolate-doom-3.1.1-win64.zip",
+      "sha256": "58c34c61ae954493fce5ff01fd553898240a0de25658aa97b43ac9510c49581f"
+    },
+    {
+      "file": "freedoom",
+      "source": "https://github.com/freedoom/freedoom/releases/download/v0.13.0/freedoom-0.13.0.zip",
+      "sha256": "3f9b264f3e3ce503b4fb7f6bdcb1f419d93c7b546f4df3e874dd878db9688f59"
+    },
+    {
+      "file": "staged chocolate-doom.exe",
+      "source": "",
+      "sha256": "15e81c194df270fbd71450222e71846247926fabfb889e72e7d855903454d752"
+    }
+  ],
+  "engine": {
+    "name": "minwine",
+    "program": "/home/user/minwine/target/debug/minwine",
+    "profile": "debug",
+    "sha256": "0ae5d6abde8f236a3c525f077b64a13df5a5e726564cac18348bbf561b109644",
+    "version": "minwine 0.0.0",
+    "system32_sha256sums_sha256": "fa8ad84a0b2174b155a48a920422d7a68a1e7ac75326b15d13254e2ae925850d"
+  },
+  "compositor": {
+    "tool": {
+      "name": "sway",
+      "path": "/usr/bin/sway",
+      "sha256": "49b078d36423c20266346819422863966f1c354c64142d9e102c13aa198c9568",
+      "version": "sway version 1.9",
+      "package": null
+    },
+    "args": [
+      "-c",
+      "sway.config"
+    ],
+    "config": "# Written by `cargo xtask targets run` for one target run (D733).\nxwayland disable\nswaybg_command -\nswaynag_command -\noutput HEADLESS-1 mode 1280x800 position 0 0 scale 1\ndefault_border none\ndefault_floating_border none\nfocus_follows_mouse no\nseat seat0 hide_cursor 0\n",
+    "config_sha256": "00aa3a60fb8be4a6ed01d43e7081a2e2586c93e85ef885c9fb40c9ecf9e1a8b4",
+    "backend": "headless",
+    "renderer": "pixman",
+    "output": "HEADLESS-1",
+    "output_size": "1280x800",
+    "seat": "seat0",
+    "display": "wayland-1",
+    "globals": [
+      "ext_idle_notifier_v1 1",
+      "ext_session_lock_manager_v1 1",
+      "org_kde_kwin_server_decoration_manager 1",
+      "wl_compositor 6",
+      "wl_data_device_manager 3",
+      "wl_output 4",
+      "wl_seat 8",
+      "wl_shm 1",
+      "wl_subcompositor 1",
+      "wp_content_type_manager_v1 1",
+      "wp_cursor_shape_manager_v1 1",
+      "wp_fractional_scale_manager_v1 1",
+      "wp_presentation 1",
+      "wp_security_context_manager_v1 1",
+      "wp_single_pixel_buffer_manager_v1 1",
+      "wp_viewporter 1",
+      "xdg_activation_v1 1",
+      "xdg_wm_base 2",
+      "zwlr_data_control_manager_v1 2",
+      "zwlr_export_dmabuf_manager_v1 1",
+      "zwlr_foreign_toplevel_manager_v1 3",
+      "zwlr_gamma_control_manager_v1 1",
+      "zwlr_input_inhibit_manager_v1 1",
+      "zwlr_layer_shell_v1 4",
+      "zwlr_output_manager_v1 4",
+      "zwlr_output_power_manager_v1 1",
+      "zwlr_screencopy_manager_v1 3",
+      "zwlr_virtual_pointer_manager_v1 2",
+      "zwp_idle_inhibit_manager_v1 1",
+      "zwp_input_method_manager_v2 1",
+      "zwp_keyboard_shortcuts_inhibit_manager_v1 1",
+      "zwp_pointer_constraints_v1 1",
+      "zwp_pointer_gestures_v1 3",
+      "zwp_primary_selection_device_manager_v1 1",
+      "zwp_relative_pointer_manager_v1 1",
+      "zwp_tablet_manager_v2 1",
+      "zwp_text_input_manager_v3 1",
+      "zwp_virtual_keyboard_manager_v1 1",
+      "zxdg_decoration_manager_v1 1",
+      "zxdg_exporter_v1 1",
+      "zxdg_exporter_v2 1",
+      "zxdg_importer_v1 1",
+      "zxdg_importer_v2 1",
+      "zxdg_output_manager_v1 3"
+    ]
+  },
+  "tools": [
+    {
+      "name": "swaymsg",
+      "path": "/usr/bin/swaymsg",
+      "sha256": "f03c55b87bb027fd46954c6f759d5d2b4da5f80bb3d178dbd11afd6ec2c6acae",
+      "version": "swaymsg version 1.9",
+      "package": null
+    },
+    {
+      "name": "grim",
+      "path": null
+    }
+  ],
+  "keyboard": {
+    "client": "xtask wayland::Keyboard (D734)",
+    "protocol": "zwp_virtual_keyboard_manager_v1",
+    "layout": "us; keycodes = evdev codes + 8",
+    "keymap": "keymap.xkb",
+    "keymap_sha256": "42d7a36c44ddd5d6d078056dfff81506af2821615fcec7ac4fd2f253a2103d2b"
+  },
+  "commands": [
+    {
+      "argv": [
+        "/home/user/minwine/target/debug/minwine",
+        "run",
+        "--console=none",
+        "--prefix",
+        "/home/user/minwine/target/targets-run/chocolate-doom/20261207T115116Z-minwine/prefix",
+        "--system32",
+        "/home/user/minwine/target/guest/system32",
+        "--env",
+        "SDL_RENDER_DRIVER=software",
+        "--env",
+        "SDL_AUDIODRIVER=dummy",
+        "/home/user/minwine/target/targets-run/chocolate-doom/20261207T115116Z-minwine/app/chocolate-doom.exe",
+        "-iwad",
+        "freedoom1.wad",
+        "-timedemo",
+        "demo1",
+        "-nosound",
+        "-nomusic",
+        "-nogui"
+      ],
+      "cwd": "/home/user/minwine/target/targets-run/chocolate-doom/20261207T115116Z-minwine/app",
+      "env_set": [
+        "MINWINE_TARGET_RUN=/home/user/minwine/target/targets-run/chocolate-doom/20261207T115116Z-minwine",
+        "PIPEWIRE_REMOTE=minwine-targets-no-audio",
+        "PULSE_SERVER=unix:/tmp/minwine-target-6563/runtime/no-audio",
+        "SDL_AUDIODRIVER=dummy",
+        "WAYLAND_DISPLAY=wayland-1",
+        "XDG_RUNTIME_DIR=/tmp/minwine-target-6563/runtime"
+      ],
+      "env_removed": [
+        "WAYLAND_DISPLAY",
+        "WAYLAND_SOCKET",
+        "DISPLAY",
+        "DBUS_SESSION_BUS_ADDRESS",
+        "PULSE_SERVER",
+        "PIPEWIRE_REMOTE",
+        "PIPEWIRE_RUNTIME_DIR"
+      ]
+    }
+  ]
+}

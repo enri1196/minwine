@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-07
 - **Milestone:** M9
-- **Amended by:** D739, D743, D744, D745
+- **Amended by:** D739, D743, D744, D745, D749
 - **Superseded by:** —
 
 **Decision.** A reviewable list, `docs/absent-dlls.txt`, names DLLs that

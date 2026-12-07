@@ -541,7 +541,7 @@ fn waitable(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<SyncObject, NtStatu
     }
     // D173: check SYNCHRONIZE first; a section still is not waitable, nor
     // a key (which never holds SYNCHRONIZE, D305).
-    if matches!(e.object, Object::Section(_) | Object::Key(_) | Object::Token) {
+    if matches!(e.object, Object::Section(_) | Object::Key(_) | Object::Token | Object::Socket(_)) {
         return Err(NtStatus::OBJECT_TYPE_MISMATCH);
     }
     Ok(match &e.object {
@@ -562,7 +562,7 @@ fn waitable(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<SyncObject, NtStatu
         Object::Console(_) => b.always_signaled.clone(),
         // Signalled while a packet is queued; a wait takes none (D267).
         Object::IoCompletion(p) => p.obj.clone(),
-        Object::Section(_) | Object::Key(_) | Object::Token => unreachable!("refused above"),
+        Object::Section(_) | Object::Key(_) | Object::Token | Object::Socket(_) => unreachable!("refused above"),
     })
 }
 
@@ -700,7 +700,7 @@ fn waitable_ref(b: &NtLayer, h: Handle) -> Option<&SyncObject> {
         }
         Object::Console(_) => &b.always_signaled,
         Object::IoCompletion(p) => &p.obj,
-        Object::Section(_) | Object::Key(_) | Object::Token => return None,
+        Object::Section(_) | Object::Key(_) | Object::Token | Object::Socket(_) => return None,
     })
 }
 

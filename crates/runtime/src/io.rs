@@ -558,6 +558,26 @@ impl Executor for Handle {
         Ok(key.0)
     }
 
+    /// A one-shot readiness poll for a Winsock wait or event selection
+    /// (D749), on the same path as [`Reactor::poll`].
+    fn poll_once(&self, fd: Holder, events: u32, sink: Box<dyn FnOnce(i32) + Send>) -> Result<u64, NtStatus> {
+        start(&self.0).map_err(|_| NtStatus::NOT_SUPPORTED)?;
+        if self.0.polls.fetch_add(1, Ordering::AcqRel) >= MAX_POLLS {
+            self.0.polls.fetch_sub(1, Ordering::AcqRel);
+            return Err(NtStatus::INSUFFICIENT_RESOURCES);
+        }
+        let key = PollKey(self.0.next_poll.fetch_add(1, Ordering::Relaxed) & ((1 << 56) - 1));
+        if let Err(Command::Poll { .. }) = push(&self.0, Command::Poll { key, fd, events, sink }) {
+            self.0.polls.fetch_sub(1, Ordering::AcqRel);
+            return Err(NtStatus::IO_DEVICE_ERROR);
+        }
+        Ok(key.0)
+    }
+
+    fn remove_poll(&self, key: u64) {
+        let _ = push(&self.0, Command::RemovePoll(PollKey(key)));
+    }
+
     fn unwatch(&self, key: u64) {
         let Some(stop) = lock(&self.0.watches).remove(&key) else { return };
         let mut stopped = lock(&stop);

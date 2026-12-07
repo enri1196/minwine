@@ -1,0 +1,59 @@
+; Exports of our ws2_32.dll (M9 Task 46, D749): each at its ordinal in
+; Windows' ws2_32.dll 10.0.26100.9818 (docs/m9-evidence/task46-winsock/
+; exports-26100.9818.txt). htonl/ntohl, htons/ntohs and
+; freeaddrinfo/FreeAddrInfoW share one function each, as on Windows. Every
+; other ws2_32 export is absent (D54, D735): overlapped I/O, AcceptEx and
+; its kind, WSAAsyncSelect, the protocol and service lookups and the rest.
+LIBRARY ws2_32.dll
+EXPORTS
+accept @1
+bind @2
+closesocket @3
+connect @4
+getpeername @5
+getsockname @6
+getsockopt @7
+htonl @8
+htons @9
+ioctlsocket @10
+inet_addr @11
+inet_ntoa @12
+listen @13
+ntohl @14
+ntohs @15
+recv @16
+recvfrom @17
+select @18
+send @19
+sendto @20
+setsockopt @21
+shutdown @22
+socket @23
+FreeAddrInfoW @26
+GetAddrInfoW @31
+GetNameInfoW @33
+WSACloseEvent @45
+WSACreateEvent @50
+gethostbyaddr @51
+gethostbyname @52
+gethostname @57
+WSADuplicateSocketW @59
+WSAEnumNetworkEvents @64
+WSAEventSelect @67
+WSAIoctl @78
+WSAPoll @88
+WSAResetEvent @95
+WSASetEvent @100
+WSAGetLastError @111
+WSASetLastError @112
+WSAStartup @115
+WSACleanup @116
+WSASocketA @119
+WSASocketW @120
+WSAWaitForMultipleEvents @124
+__WSAFDIsSet @151
+freeaddrinfo @191
+getaddrinfo @192
+getnameinfo @193
+inet_ntop @194
+inet_pton @195

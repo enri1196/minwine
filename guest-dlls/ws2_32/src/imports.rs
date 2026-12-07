@@ -1,0 +1,37 @@
+//! Functions imported from our ntdll.dll and kernelbase.dll, through the
+//! import libraries guest-build generates from their `exports.def`.
+//!
+//! Each import gets a safe wrapper of the same name: the arguments are
+//! integers and guest pointers (numbers). On a host `cargo check` there is
+//! nothing to link, so the wrappers are compiled to a fail-fast there.
+
+guest_common::imports! { "minwine_ntdll", raw_ntdll;
+    fn RtlAllocateHeap(heap: u64, flags: u32, size: u64) -> u64;
+    fn RtlFreeHeap(heap: u64, flags: u32, ptr: u64) -> u8;
+    fn NtCreateEvent(handle: u64, access: u32, oa: u64, event_type: u32, initial: u8) -> u32;
+    fn NtSetEvent(handle: u64, previous: u64) -> u32;
+    fn NtResetEvent(handle: u64, previous: u64) -> u32;
+    fn NtClose(handle: u64) -> u32;
+    fn NtWaitForMultipleObjects(count: u32, handles: u64, wait_type: u32, alertable: u8, timeout: u64) -> u32;
+    fn NtDuplicateObject(
+        source_process: u64,
+        source: u64,
+        target_process: u64,
+        target: u64,
+        access: u32,
+        attributes: u32,
+        options: u32,
+    ) -> u32;
+}
+
+guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
+    fn TlsAlloc() -> u32;
+    fn TlsGetValue(i: u32) -> u64;
+    fn TlsSetValue(i: u32, v: u64) -> u32;
+    fn GetCurrentProcessId() -> u32;
+}
+
+// ws2_32.dll's ProcessHeap and HeapBlock over the two heap imports above
+// (D682 item 2): its scratch buffers, per-thread blocks and the addrinfo
+// nodes the program frees with freeaddrinfo.
+guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);

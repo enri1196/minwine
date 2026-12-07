@@ -157,7 +157,7 @@ mod tests {
     #[test]
     fn absent_dlls_come_from_the_doc() {
         let all: Vec<&str> = absent_dlls().collect();
-        assert!(all.contains(&"ws2_32.dll") && all.contains(&"winspool.drv"));
+        assert!(all.contains(&"iphlpapi.dll") && all.contains(&"winspool.drv"));
         assert!(all.windows(2).all(|w| w[0] < w[1]), "sorted, no duplicates");
         for n in &all {
             assert_eq!(*n, crate::module_key(n));

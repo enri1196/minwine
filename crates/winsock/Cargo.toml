@@ -1,0 +1,13 @@
+[package]
+name = "winsock"
+description = "ws2_32's pure logic (M9 Task 46, D749): the Winsock error codes and the Linux errno, resolver and NTSTATUS tables behind them; Windows families, types, protocols, socket addresses, options, message flags and ioctl commands, each translated to nt_types::socket's neutral records by explicit table; inet_addr, inet_ntoa, inet_pton and inet_ntop; WSAStartup's version negotiation and WSADATA; select's and WSAPoll's flags; and WSAEventSelect's network event record. no_std without alloc; used by guest-dlls/ws2_32 and the NT layer, tested on the host. Its one dependency is nt-types."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+nt-types.workspace = true
+
+[lints]
+workspace = true

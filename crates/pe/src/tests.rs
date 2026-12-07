@@ -726,7 +726,7 @@ fn a_pe_signature_is_found_only_where_e_lfanew_names_it() {
 /// name in its one read-only section.
 #[test]
 fn an_absent_dll_image_is_a_dll_with_nothing_in_it() {
-    for name in ["ws2_32.dll", "winspool.drv"] {
+    for name in ["iphlpapi.dll", "winspool.drv"] {
         let bytes = absent_dll_image(name);
         let img = parse(&bytes).unwrap();
         assert!(img.is_dll && !img.relocs_stripped);

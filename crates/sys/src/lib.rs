@@ -61,6 +61,7 @@ pub mod fs;
 pub mod futex;
 pub mod gate;
 pub mod guest_copy;
+pub mod ip;
 pub mod kernel;
 #[cfg(all(feature = "math-reference", target_env = "gnu"))]
 pub mod math_reference;
@@ -72,6 +73,7 @@ pub mod pipe;
 pub mod power;
 pub mod process;
 pub mod random;
+pub mod resolver;
 pub mod sdl;
 pub mod shm;
 pub mod signals;

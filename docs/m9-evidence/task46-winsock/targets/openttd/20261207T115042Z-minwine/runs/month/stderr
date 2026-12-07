@@ -1,0 +1,3 @@
+minwine[guest]: SDL video driver: wayland
+minwine[guest]: app identity: app id minwine.openttd (derived), name "OpenTTD", version 15.3; xdg-toplevel-icon-v1 absent
+minwine: unhandled SIGSEGV at rip=0x3FF80C0013ED, fault address 0x90FD8 (stack overflow); exiting with 0xC00000FD

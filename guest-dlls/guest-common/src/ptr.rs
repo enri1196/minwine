@@ -573,6 +573,19 @@ pod!(
     // X3DAudio's handle, which xaudio2_9 copies between the program and the
     // host whole (D717).
     nt_types::abi::X3dAudioHandle,
+    // Winsock's structures, which ws2_32 reads and writes in the program's
+    // memory (D749).
+    nt_types::abi::WsaData,
+    nt_types::abi::HostEnt,
+    nt_types::abi::AddrInfo,
+    nt_types::abi::SockAddrIn,
+    nt_types::abi::SockAddrIn6,
+    nt_types::abi::WsaPollFd,
+    nt_types::abi::TimeVal,
+    nt_types::abi::WsaNetworkEvents,
+    nt_types::abi::InterfaceInfo,
+    nt_types::abi::FdSet,
+    nt_types::abi::WsaProtocolInfoW,
 );
 
 // SAFETY: an array of `Pod` values is `Pod`.

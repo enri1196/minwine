@@ -56,6 +56,7 @@ mod user;
 mod uxtheme;
 mod win32;
 mod wincrypt;
+mod winsock;
 mod x3daudio;
 mod xaudio2;
 mod xinput;
@@ -179,6 +180,10 @@ pub use wincrypt::{
     BcryptEccKeyBlob, BcryptRsaKeyBlob, CertContext, CertExtension, CertInfo, CertPublicKeyInfo, CmsgSignerInfo,
     CryptAlgorithmIdentifier, CryptAttribute, CryptAttributes, CryptBitBlob, CryptBlob, WinCertificate, WintrustData,
     WintrustFileInfo,
+};
+pub use winsock::{
+    AddrInfo, FD_SETSIZE, FdSet, HostEnt, InterfaceInfo, IpMreq, Ipv6Mreq, Linger, SockAddrIn, SockAddrIn6, TimeVal,
+    WsaData, WsaNetworkEvents, WsaPollFd, WsaProtocolInfoW,
 };
 pub use x3daudio::{
     X3dAudioCone, X3dAudioDistanceCurve, X3dAudioDistanceCurvePoint, X3dAudioDspSettings, X3dAudioEmitter,

@@ -164,6 +164,7 @@ pub(crate) fn file_of(b: &mut NtLayer, h: Handle) -> Result<(Arc<FileObject>, Ac
         | Object::NullDevice
         | Object::NamedPipeRoot
         | Object::CngDevice(_)
+        | Object::Socket(_)
         | Object::Console(_) => Err(NtStatus::INVALID_DEVICE_REQUEST),
     }
 }
@@ -1249,6 +1250,8 @@ impl Target {
             Object::StdStream(_) => Err(NtStatus::ACCESS_DENIED),
             Object::Console(ConsoleHandle { console: None, .. }) => Err(NtStatus::INVALID_HANDLE),
             Object::Console(_) => Err(NtStatus::ACCESS_DENIED),
+            // ReadFile on a socket is a recorded limit (D749 item 1).
+            Object::Socket(_) => Err(NtStatus::NOT_SUPPORTED),
             Object::NullDevice => Ok(if length > 0 { ReadResult::EndOfFile } else { ReadResult::Data(Vec::new()) }),
             // An immediate failure: the IO_STATUS_BLOCK stays untouched
             // (`cng-read`, D575 item 3); a zero-length read as the null
@@ -1350,6 +1353,8 @@ impl Target {
             Object::StdStream(StdStream::Stdin) => return Err(NtStatus::ACCESS_DENIED),
             // Through the output code page and mode onto the shadow, then
             // to the terminal (D653 item 1).
+            // WriteFile on a socket is a recorded limit (D749 item 1).
+            Object::Socket(_) => return Err(NtStatus::NOT_SUPPORTED),
             Object::Console(c @ ConsoleHandle { output: true, console: Some(_), .. }) => {
                 return crate::console::output::write_file(c, data);
             }
@@ -1406,6 +1411,7 @@ impl Target {
             Object::Console(_) => Err(NtStatus::INVALID_HANDLE),
             // Not observed (D575 item 3).
             Object::CngDevice(_) => Err(NtStatus::NOT_IMPLEMENTED),
+            Object::Socket(_) => Err(NtStatus::INVALID_DEVICE_REQUEST),
             Object::Process
             | Object::Thread(_)
             | Object::Sync(_)
@@ -1648,7 +1654,7 @@ pub(crate) fn query_information(
         Object::File(f) if f.pipe.is_some() => return crate::pipes::query_end(f, class, granted, length),
         Object::File(f) => f.clone(),
         Object::StdStream(s) => return std_query(b, *s, class, granted),
-        Object::NullDevice | Object::NamedPipeRoot => return device_query(class, granted),
+        Object::NullDevice | Object::NamedPipeRoot | Object::Socket(_) => return device_query(class, granted),
         Object::CngDevice(d) => return cng_query(class, granted, d.mode),
         Object::Console(_) => return console_query(class, granted),
         Object::Process
@@ -1763,7 +1769,11 @@ pub(crate) fn cancel_io(
             }
             return Ok(NtReply::io(NtStatus::SUCCESS, 0, io_status));
         }
-        Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot | Object::CngDevice(_) => {
+        Object::StdStream(_)
+        | Object::NullDevice
+        | Object::NamedPipeRoot
+        | Object::CngDevice(_)
+        | Object::Socket(_) => {
             return Err(NtStatus::NOT_FOUND);
         }
         Object::Process
@@ -1828,7 +1838,11 @@ pub(crate) fn cancel_io_thread(
             b.send_cancels(&outcomes);
             return Ok(NtReply::io(NtStatus::SUCCESS, 0, io_status));
         }
-        Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot | Object::CngDevice(_) => {
+        Object::StdStream(_)
+        | Object::NullDevice
+        | Object::NamedPipeRoot
+        | Object::CngDevice(_)
+        | Object::Socket(_) => {
             return Ok(NtReply::io(NtStatus::SUCCESS, 0, io_status));
         }
         Object::Process
@@ -2240,6 +2254,8 @@ pub(crate) fn query_volume(
         Object::NullDevice => device::NULL,
         Object::NamedPipeRoot => device::NAMED_PIPE,
         Object::CngDevice(_) => device::CRYPT_PROVIDER,
+        // GetFileType gives FILE_TYPE_PIPE (D749 item 1, inferred).
+        Object::Socket(_) => device::NAMED_PIPE,
         Object::Console(_) => device::CONSOLE,
         Object::Process
         | Object::Thread(_)
