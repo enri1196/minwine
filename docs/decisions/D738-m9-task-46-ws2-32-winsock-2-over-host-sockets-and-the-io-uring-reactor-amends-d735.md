@@ -7,7 +7,7 @@
 - **Superseded by:** —
 
 **Decision.** ws2_32.dll becomes a guest DLL (`guest-dlls/ws2_32`, base
-`0x3FF8_2000_0000`) that exports exactly the functions listed below, each
+`0x3FF8_2300_0000`) that exports exactly the functions listed below, each
 at its Windows ordinal. ws2_32 leaves `docs/absent-dlls.txt` (amends D735).
 Every other ws2_32 export stays absent, so a static import of it binds to a
 fail-closed thunk and `GetProcAddress` returns NULL (D54, D735). No export

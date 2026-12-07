@@ -55,16 +55,18 @@ pub fn revents(events: i16, r: u32) -> i16 {
     if r & (ready::HUP | ready::CONNECT_FAILED) != 0 {
         out |= POLLHUP;
     }
-    if r & ready::NVAL != 0 {
+    if r & (ready::NVAL | ready::CLOSED) != 0 {
         out |= POLLNVAL;
     }
     out
 }
 
 /// `select`'s answer for one socket: (readfds, writefds, exceptfds). A
-/// failed connect is in exceptfds only; a closed socket is readable.
+/// failed connect is in exceptfds only; a socket closed during the wait is
+/// readable (inferred). [`ready::NVAL`] is no set's: `select` fails with
+/// `WSAENOTSOCK` for it.
 pub fn select_sets(r: u32) -> (bool, bool, bool) {
-    let read = r & (ready::READ | ready::NVAL) != 0;
+    let read = r & (ready::READ | ready::CLOSED) != 0;
     let write = r & ready::WRITE != 0 && r & ready::CONNECT_FAILED == 0;
     let except = r & (ready::OOB | ready::CONNECT_FAILED) != 0;
     (read, write, except)

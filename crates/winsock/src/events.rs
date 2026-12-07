@@ -161,9 +161,69 @@ impl Record {
     }
 }
 
+/// `WSAEventSelect`'s `FD_*` bits (`winsock2.h`).
+pub const FD_READ: i32 = 1;
+pub const FD_WRITE: i32 = 2;
+pub const FD_OOB: i32 = 4;
+pub const FD_ACCEPT: i32 = 8;
+pub const FD_CONNECT: i32 = 0x10;
+pub const FD_CLOSE: i32 = 0x20;
+/// `FD_ALL_EVENTS`: the six above and QoS, group QoS, routing-interface
+/// and address-list changes.
+pub const FD_ALL_EVENTS: i32 = 0x3FF;
+
+/// The `FD_*` events minwine posts, with their neutral bits, in the order
+/// of `iErrorCode`'s slots (`FD_READ_BIT` 0 to `FD_CLOSE_BIT` 5).
+const EVENTS: [(i32, u32); 6] = [
+    (FD_READ, fd::READ),
+    (FD_WRITE, fd::WRITE),
+    (FD_OOB, fd::OOB),
+    (FD_ACCEPT, fd::ACCEPT),
+    (FD_CONNECT, fd::CONNECT),
+    (FD_CLOSE, fd::CLOSE),
+];
+
+/// `WSAEventSelect`'s `lNetworkEvents` as neutral bits. The four events of
+/// `FD_ALL_EVENTS` minwine never posts (QoS, routing and address-list
+/// changes) are accepted and dropped: nothing posts them, as on a host
+/// without QoS (inferred). A bit outside `FD_ALL_EVENTS` is `WSAEINVAL`.
+pub fn mask_from(l: i32) -> Result<u32, u32> {
+    if l & !FD_ALL_EVENTS != 0 {
+        return Err(crate::error::WSAEINVAL);
+    }
+    Ok(EVENTS.iter().filter(|(w, _)| l & w != 0).fold(0, |m, (_, n)| m | n))
+}
+
+/// `WSAEnumNetworkEvents`' answer from [`nt_types::socket::op::ENUM_EVENTS`]'s
+/// neutral events and error slots: `lNetworkEvents` and `iErrorCode[10]`,
+/// each event's error in its `FD_*_BIT` slot.
+pub fn network_events_to(events: u32, errors: &[u32; fd::MAX_EVENTS]) -> (i32, [i32; fd::MAX_EVENTS]) {
+    let mut l = 0;
+    let mut out = [0i32; fd::MAX_EVENTS];
+    for (i, (w, n)) in EVENTS.iter().enumerate() {
+        if events & n != 0 {
+            l |= w;
+            out[i] = errors[slot(*n)] as i32;
+        }
+    }
+    (l, out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fd_bits_translate_both_ways() {
+        assert_eq!(mask_from(FD_READ | FD_CLOSE), Ok(fd::READ | fd::CLOSE));
+        assert_eq!(mask_from(FD_ALL_EVENTS), Ok(fd::ALL));
+        assert_eq!(mask_from(0x400), Err(crate::error::WSAEINVAL));
+        let mut errors = [0; fd::MAX_EVENTS];
+        errors[slot(fd::CONNECT)] = 10061;
+        let (l, e) = network_events_to(fd::CONNECT | fd::WRITE, &errors);
+        assert_eq!(l, FD_CONNECT | FD_WRITE);
+        assert_eq!((e[4], e[1], e[0]), (10061, 0, 0));
+    }
 
     #[test]
     fn read_is_posted_once_until_recv() {

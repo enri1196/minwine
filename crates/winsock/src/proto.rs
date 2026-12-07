@@ -416,8 +416,119 @@ pub fn shutdown_how(how: i32) -> Result<u32, u32> {
     }
 }
 
+/// `getaddrinfo`'s `ai_flags` (`ws2def.h`).
+pub const AI_PASSIVE: i32 = 1;
+pub const AI_CANONNAME: i32 = 2;
+pub const AI_NUMERICHOST: i32 = 4;
+pub const AI_NUMERICSERV: i32 = 8;
+pub const AI_ALL: i32 = 0x100;
+pub const AI_ADDRCONFIG: i32 = 0x400;
+pub const AI_V4MAPPED: i32 = 0x800;
+
+/// `getnameinfo`'s flags (`ws2def.h`).
+pub const NI_NOFQDN: i32 = 1;
+pub const NI_NUMERICHOST: i32 = 2;
+pub const NI_NAMEREQD: i32 = 4;
+pub const NI_NUMERICSERV: i32 = 8;
+pub const NI_DGRAM: i32 = 0x10;
+
+/// `getaddrinfo`'s hints as a neutral [`nt_types::socket::ResolveHeader`]'s
+/// flags, family, kind and protocol (each 0 for "any"). A flag outside the
+/// seven above is `WSAEINVAL` (`EAI_BADFLAGS`), a family other than
+/// `AF_UNSPEC`, `AF_INET` and `AF_INET6` `WSAEAFNOSUPPORT`, a type other
+/// than 0, `SOCK_STREAM` and `SOCK_DGRAM` `WSAESOCKTNOSUPPORT`, and a
+/// protocol other than 0, TCP and UDP `WSAEPROTONOSUPPORT` (inferred).
+pub fn hints(flags: i32, af: i32, ty: i32, protocol: i32) -> Result<(u32, u32, u32, u32), u32> {
+    use nt_types::socket::ai;
+    const FLAGS: [(i32, u32); 7] = [
+        (AI_PASSIVE, ai::PASSIVE),
+        (AI_CANONNAME, ai::CANONNAME),
+        (AI_NUMERICHOST, ai::NUMERICHOST),
+        (AI_NUMERICSERV, ai::NUMERICSERV),
+        (AI_ALL, ai::ALL),
+        (AI_ADDRCONFIG, ai::ADDRCONFIG),
+        (AI_V4MAPPED, ai::V4MAPPED),
+    ];
+    if flags & !FLAGS.iter().fold(0, |m, (w, _)| m | w) != 0 {
+        return Err(WSAEINVAL);
+    }
+    let f = FLAGS.iter().filter(|(w, _)| flags & w != 0).fold(0, |m, (_, n)| m | n);
+    let k = match ty {
+        0 => 0,
+        SOCK_STREAM => kind::STREAM,
+        SOCK_DGRAM => kind::DGRAM,
+        _ => return Err(WSAESOCKTNOSUPPORT),
+    };
+    let p = match protocol {
+        0 => 0,
+        IPPROTO_TCP => proto::TCP,
+        IPPROTO_UDP => proto::UDP,
+        _ => return Err(WSAEPROTONOSUPPORT),
+    };
+    Ok((f, family_from(af)?, k, p))
+}
+
+/// `getnameinfo`'s flags as neutral ones; others are `WSAEINVAL`.
+pub fn name_flags(flags: i32) -> Result<u32, u32> {
+    use nt_types::socket::ni;
+    const FLAGS: [(i32, u32); 5] = [
+        (NI_NOFQDN, ni::NOFQDN),
+        (NI_NUMERICHOST, ni::NUMERICHOST),
+        (NI_NAMEREQD, ni::NAMEREQD),
+        (NI_NUMERICSERV, ni::NUMERICSERV),
+        (NI_DGRAM, ni::DGRAM),
+    ];
+    if flags & !FLAGS.iter().fold(0, |m, (w, _)| m | w) != 0 {
+        return Err(WSAEINVAL);
+    }
+    Ok(FLAGS.iter().filter(|(w, _)| flags & w != 0).fold(0, |m, (_, n)| m | n))
+}
+
+/// `INTERFACE_INFO.iiFlags` (`ws2ipdef.h`).
+pub const IFF_UP: u32 = 1;
+pub const IFF_BROADCAST: u32 = 2;
+pub const IFF_LOOPBACK: u32 = 4;
+pub const IFF_POINTTOPOINT: u32 = 8;
+pub const IFF_MULTICAST: u32 = 0x10;
+
+/// [`nt_types::socket::op::INTERFACES`]' neutral flags as `iiFlags`.
+pub fn interface_flags(n: u32) -> u32 {
+    use nt_types::socket::iff;
+    const FLAGS: [(u32, u32); 5] = [
+        (iff::UP, IFF_UP),
+        (iff::BROADCAST, IFF_BROADCAST),
+        (iff::LOOPBACK, IFF_LOOPBACK),
+        (iff::POINTTOPOINT, IFF_POINTTOPOINT),
+        (iff::MULTICAST, IFF_MULTICAST),
+    ];
+    FLAGS.iter().filter(|(x, _)| n & x != 0).fold(0, |m, (_, w)| m | w)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn interface_flag_table() {
+        use nt_types::socket::iff;
+        assert_eq!(interface_flags(iff::UP | iff::LOOPBACK), IFF_UP | IFF_LOOPBACK);
+        assert_eq!(interface_flags(iff::BROADCAST | iff::MULTICAST), 0x12);
+    }
+
+    #[test]
+    fn addrinfo_hints() {
+        use nt_types::socket::{ai, ni};
+        assert_eq!(hints(0, AF_UNSPEC, 0, 0), Ok((0, family::UNSPEC, 0, 0)));
+        assert_eq!(
+            hints(AI_PASSIVE | AI_CANONNAME, AF_INET6, SOCK_DGRAM, IPPROTO_UDP),
+            Ok((ai::PASSIVE | ai::CANONNAME, family::V6, kind::DGRAM, proto::UDP))
+        );
+        assert_eq!(hints(0x10, AF_INET, 0, 0), Err(WSAEINVAL));
+        assert_eq!(hints(0, 17, 0, 0), Err(WSAEAFNOSUPPORT));
+        assert_eq!(hints(0, AF_INET, SOCK_RAW, 0), Err(WSAESOCKTNOSUPPORT));
+        assert_eq!(hints(0, AF_INET, 0, 1), Err(WSAEPROTONOSUPPORT));
+        assert_eq!(name_flags(NI_NUMERICHOST | NI_NUMERICSERV), Ok(ni::NUMERICHOST | ni::NUMERICSERV));
+        assert_eq!(name_flags(0x20), Err(WSAEINVAL));
+    }
+
     use super::*;
 
     #[test]

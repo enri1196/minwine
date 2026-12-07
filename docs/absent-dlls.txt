@@ -19,4 +19,3 @@ usp10.dll
 winhttp.dll
 winspool.drv
 wintrust.dll
-ws2_32.dll

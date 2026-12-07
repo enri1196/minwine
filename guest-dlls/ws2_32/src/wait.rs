@@ -1,0 +1,291 @@
+//! `select`, `WSAPoll` and the event calls (D738 items 5 to 7). Both
+//! polls are one `op::POLL` request: the NT layer answers at once or waits
+//! off its lock for any entry, the timeout or a close.
+
+use alloc::vec::Vec;
+
+use nt_types::NtStatus;
+use nt_types::abi::{FD_ARRAY_OFFSET, FD_SETSIZE};
+use nt_types::socket::{self as ns, op, ready};
+use winsock::error::*;
+use winsock::{events, poll};
+
+use crate::imports::{self as im, ProcessHeap};
+use crate::{R, check, fail, gate, int, ptr, started};
+
+/// A set's sockets: `fd_count` (at most `FD_SETSIZE`, else `WSAEINVAL`,
+/// inferred) and the first `fd_count` of `fd_array`. NULL is empty.
+fn read_set(at: u64) -> R<([u64; FD_SETSIZE], usize)> {
+    let mut v = [0u64; FD_SETSIZE];
+    if at == 0 {
+        return Ok((v, 0));
+    }
+    let n = ptr::read_u32(at) as usize;
+    if n > FD_SETSIZE {
+        return Err(WSAEINVAL);
+    }
+    for (i, s) in v.iter_mut().enumerate().take(n) {
+        *s = ptr::read_u64(at + (FD_ARRAY_OFFSET + 8 * i) as u64);
+    }
+    Ok((v, n))
+}
+
+/// The most distinct sockets of one `select`: three full sets.
+const MAX_SELECT: usize = 3 * FD_SETSIZE;
+
+fn select_(sets: [u64; 3], timeout: u64) -> R<i32> {
+    started()?;
+    let read = [read_set(sets[0])?, read_set(sets[1])?, read_set(sets[2])?];
+    if read.iter().all(|(_, n)| *n == 0) {
+        return Err(WSAEINVAL);
+    }
+    let timeout_us = if timeout == 0 {
+        -1
+    } else {
+        let (sec, usec) = (ptr::read_u32(timeout) as i32, ptr::read_u32(timeout + 4) as i32);
+        if sec < 0 || usec < 0 {
+            return Err(WSAEINVAL);
+        }
+        i64::from(sec) * 1_000_000 + i64::from(usec)
+    };
+    // One entry per distinct socket, its interest the sets it is in.
+    let mut unique = [(0u64, 0u32); MAX_SELECT];
+    let mut count = 0;
+    for ((sockets, n), bit) in read.iter().zip([ready::READ, ready::WRITE, ready::OOB]) {
+        for &s in &sockets[..*n] {
+            match unique[..count].iter_mut().find(|(h, _)| *h == s) {
+                Some((_, i)) => *i |= bit,
+                None => {
+                    unique[count] = (s, bit);
+                    count += 1;
+                }
+            }
+        }
+    }
+    let mut input = [0u8; ns::PollHeader::SIZE + MAX_SELECT * ns::PollEntry::SIZE];
+    input[..ns::PollHeader::SIZE].copy_from_slice(&ns::PollHeader { timeout_us, count: count as u32 }.encode());
+    for (i, (h, interest)) in unique[..count].iter().enumerate() {
+        let at = ns::PollHeader::SIZE + i * ns::PollEntry::SIZE;
+        input[at..at + ns::PollEntry::SIZE].copy_from_slice(&ns::PollEntry { handle: *h, events: *interest }.encode());
+    }
+    let len = ns::PollHeader::SIZE + count * ns::PollEntry::SIZE;
+    let mut out = [0u8; 4 * MAX_SELECT];
+    check(gate(0, op::POLL, &input[..len], ptr::buf_addr_mut(&mut out), 4 * count as u32, 0))?;
+    let result = |i: usize| u32::from_le_bytes([out[4 * i], out[4 * i + 1], out[4 * i + 2], out[4 * i + 3]]);
+    if (0..count).any(|i| result(i) & ready::NVAL != 0) {
+        return Err(WSAENOTSOCK);
+    }
+    // Each set keeps, in order, its ready sockets.
+    let mut total = 0;
+    for (k, (at, (sockets, n))) in sets.iter().zip(read.iter()).enumerate() {
+        if *at == 0 {
+            continue;
+        }
+        let mut kept = 0usize;
+        for &s in &sockets[..*n] {
+            let i = unique[..count].iter().position(|(h, _)| *h == s).unwrap_or(0);
+            let (r, w, x) = poll::select_sets(result(i));
+            if [r, w, x][k] {
+                ptr::write_u64(at + (FD_ARRAY_OFFSET + 8 * kept) as u64, s);
+                kept += 1;
+            }
+        }
+        ptr::write_u32(*at, kept as u32);
+        total += kept;
+    }
+    Ok(total as i32)
+}
+
+/// `select(nfds, readfds, writefds, exceptfds, timeout)`: `nfds` is
+/// ignored (Learn).
+pub extern "system" fn select(_nfds: i32, readfds: u64, writefds: u64, exceptfds: u64, timeout: u64) -> i32 {
+    int(select_([readfds, writefds, exceptfds], timeout))
+}
+
+/// `__WSAFDIsSet(s, set)`: whether `s` is among the set's first
+/// `fd_count` sockets.
+pub extern "system" fn __WSAFDIsSet(s: u64, set: u64) -> i32 {
+    let n = (ptr::read_u32(set) as usize).min(FD_SETSIZE);
+    i32::from((0..n).any(|i| ptr::read_u64(set + (FD_ARRAY_OFFSET + 8 * i) as u64) == s))
+}
+
+/// `WSAPOLLFD`: `fd` at 0, `events` at 8, `revents` at 10, 16 bytes.
+const POLLFD_SIZE: u64 = 16;
+
+fn wsa_poll(fds: u64, n: u32, timeout_ms: i32) -> R<i32> {
+    started()?;
+    if n == 0 {
+        return Err(WSAEINVAL);
+    }
+    if fds == 0 {
+        return Err(WSAEFAULT);
+    }
+    let at = |i: usize| fds + i as u64 * POLLFD_SIZE;
+    let max = (ns::MAX_TRANSFER as usize - ns::PollHeader::SIZE) / ns::PollEntry::SIZE;
+    if n as usize > max {
+        return Err(WSAEINVAL);
+    }
+    // Every entry's events are checked before anything waits.
+    let mut active: Vec<(usize, i16), ProcessHeap> = Vec::new_in(ProcessHeap::new());
+    active.try_reserve_exact(n as usize).map_err(|_| WSAENOBUFS)?;
+    let mut input: Vec<u8, ProcessHeap> = Vec::new_in(ProcessHeap::new());
+    input.try_reserve_exact(ns::PollHeader::SIZE + n as usize * ns::PollEntry::SIZE).map_err(|_| WSAENOBUFS)?;
+    input.resize(ns::PollHeader::SIZE, 0);
+    for i in 0..n as usize {
+        let fd = ptr::read_u64(at(i));
+        let events = ptr::read_u16(at(i) + 8) as i16;
+        let interest = poll::interest(events)?;
+        ptr::write_u16(at(i) + 10, 0);
+        // A negative fd is skipped, its revents cleared (Learn).
+        if (fd as i64) < 0 {
+            continue;
+        }
+        active.push((i, events));
+        input.extend_from_slice(&ns::PollEntry { handle: fd, events: interest }.encode());
+    }
+    if active.is_empty() {
+        return Ok(0);
+    }
+    let timeout_us = if timeout_ms < 0 { -1 } else { i64::from(timeout_ms) * 1000 };
+    input[..ns::PollHeader::SIZE].copy_from_slice(&ns::PollHeader { timeout_us, count: active.len() as u32 }.encode());
+    let mut out: Vec<u8, ProcessHeap> = Vec::new_in(ProcessHeap::new());
+    out.try_reserve_exact(4 * active.len()).map_err(|_| WSAENOBUFS)?;
+    out.resize(4 * active.len(), 0);
+    let out_len = out.len() as u32;
+    check(gate(0, op::POLL, &input, ptr::buf_addr_mut(&mut out), out_len, 0))?;
+    let mut ready_count = 0;
+    for (j, (i, events)) in active.iter().enumerate() {
+        let r = u32::from_le_bytes([out[4 * j], out[4 * j + 1], out[4 * j + 2], out[4 * j + 3]]);
+        let rev = poll::revents(*events, r);
+        ptr::write_u16(at(*i) + 10, rev as u16);
+        if rev != 0 {
+            ready_count += 1;
+        }
+    }
+    Ok(ready_count)
+}
+
+/// `WSAPoll(fdArray, fds, timeout)`: the number of entries with non-zero
+/// `revents` (D738 item 6).
+pub extern "system" fn WSAPoll(fds: u64, n: u32, timeout: i32) -> i32 {
+    int(wsa_poll(fds, n, timeout))
+}
+
+/// `WSAEventSelect(s, hEventObject, lNetworkEvents)` (D738 item 7).
+pub extern "system" fn WSAEventSelect(s: u64, event: u64, mask: i32) -> i32 {
+    int(started().and_then(|()| {
+        let m = events::mask_from(mask)?;
+        let mut input = [0u8; 12];
+        input[..8].copy_from_slice(&event.to_le_bytes());
+        input[8..].copy_from_slice(&m.to_le_bytes());
+        check(gate(s, op::EVENT_SELECT, &input, 0, 0, 0)).map(|()| 0)
+    }))
+}
+
+/// `WSAEnumNetworkEvents(s, hEventObject, lpNetworkEvents)`: the record,
+/// cleared, and the event reset if given.
+pub extern "system" fn WSAEnumNetworkEvents(s: u64, event: u64, out: u64) -> i32 {
+    int(started().and_then(|()| {
+        if out == 0 {
+            return Err(WSAEFAULT);
+        }
+        let mut got = [0u8; ns::NETWORK_EVENTS_SIZE];
+        check(gate(s, op::ENUM_EVENTS, &event.to_le_bytes(), ptr::buf_addr_mut(&mut got), got.len() as u32, 0))?;
+        let word = |i: usize| u32::from_le_bytes([got[4 * i], got[4 * i + 1], got[4 * i + 2], got[4 * i + 3]]);
+        let mut errors = [0u32; ns::fd::MAX_EVENTS];
+        for (i, e) in errors.iter_mut().enumerate() {
+            *e = word(1 + i);
+        }
+        let (l, codes) = events::network_events_to(word(0), &errors);
+        ptr::write_u32(out, l as u32);
+        for (i, c) in codes.iter().enumerate() {
+            ptr::write_u32(out + 4 + 4 * i as u64, *c as u32);
+        }
+        Ok(0)
+    }))
+}
+
+/// The error of a failed event call: `WSA_INVALID_HANDLE` for a handle
+/// that is not an event, `WSA_NOT_ENOUGH_MEMORY` without memory, else
+/// `WSA_INVALID_PARAMETER`.
+fn event_error(status: u32) -> u32 {
+    match NtStatus(status) {
+        NtStatus::INVALID_HANDLE | NtStatus::OBJECT_TYPE_MISMATCH => WSA_INVALID_HANDLE,
+        NtStatus::NO_MEMORY | NtStatus::INSUFFICIENT_RESOURCES => WSA_NOT_ENOUGH_MEMORY,
+        _ => WSA_INVALID_PARAMETER,
+    }
+}
+
+/// A `BOOL` result of an event call.
+fn event_bool(status: u32) -> i32 {
+    if NtStatus(status).is_success() {
+        1
+    } else {
+        fail(event_error(status));
+        0
+    }
+}
+
+/// `EVENT_ALL_ACCESS`; `NotificationEvent` (manual reset).
+const EVENT_ALL_ACCESS: u32 = 0x1F_0003;
+const NOTIFICATION_EVENT: u32 = 0;
+
+/// `WSACreateEvent()`: a manual-reset, non-signalled, unnamed event;
+/// `WSA_INVALID_EVENT` (NULL) on failure.
+pub extern "system" fn WSACreateEvent() -> u64 {
+    let mut h = 0u64;
+    let st = im::NtCreateEvent(ptr::addr_of(&mut h), EVENT_ALL_ACCESS, 0, NOTIFICATION_EVENT, 0);
+    if NtStatus(st).is_success() {
+        h
+    } else {
+        fail(event_error(st));
+        0
+    }
+}
+
+pub extern "system" fn WSASetEvent(h: u64) -> i32 {
+    event_bool(im::NtSetEvent(h, 0))
+}
+
+pub extern "system" fn WSAResetEvent(h: u64) -> i32 {
+    event_bool(im::NtResetEvent(h, 0))
+}
+
+pub extern "system" fn WSACloseEvent(h: u64) -> i32 {
+    event_bool(im::NtClose(h))
+}
+
+const WSA_MAXIMUM_WAIT_EVENTS: u32 = 64;
+const WSA_WAIT_FAILED: u32 = u32::MAX;
+const INFINITE: u32 = u32::MAX;
+/// `WAIT_TYPE`'s `WaitAll` and `WaitAny`.
+const WAIT_ALL: u32 = 0;
+const WAIT_ANY: u32 = 1;
+
+/// `WSAWaitForMultipleEvents(cEvents, lphEvents, fWaitAll, dwTimeout,
+/// fAlertable)`: `NtWaitForMultipleObjects`. `WSA_WAIT_EVENT_0 + i`,
+/// `WSA_WAIT_IO_COMPLETION` (0xC0) and `WSA_WAIT_TIMEOUT` (0x102) are the
+/// wait's own statuses (SDK).
+pub extern "system" fn WSAWaitForMultipleEvents(
+    count: u32,
+    handles: u64,
+    all: i32,
+    timeout: u32,
+    alertable: i32,
+) -> u32 {
+    if count == 0 || count > WSA_MAXIMUM_WAIT_EVENTS || handles == 0 {
+        fail(WSA_INVALID_PARAMETER);
+        return WSA_WAIT_FAILED;
+    }
+    let mut relative = -(i64::from(timeout) * 10_000);
+    let at = if timeout == INFINITE { 0 } else { ptr::addr_of(&mut relative) };
+    let wait = if all != 0 { WAIT_ALL } else { WAIT_ANY };
+    let st = im::NtWaitForMultipleObjects(count, handles, wait, u8::from(alertable != 0), at);
+    match st {
+        0..=0x3F | 0x80..=0xBF | 0xC0 | 0x102 => st,
+        _ => {
+            fail(event_error(st));
+            WSA_WAIT_FAILED
+        }
+    }
+}

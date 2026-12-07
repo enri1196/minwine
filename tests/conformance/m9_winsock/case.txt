@@ -1,0 +1,14 @@
+# M9 Task 46 (D738), self-checking (tests/guest-progs/m9_winsock.c):
+# ws2_32 over host sockets on loopback. WSAStartup's count and version
+# negotiation; byte order and the inet_* text forms; TCP echo with a server
+# thread; UDP, a connected UDP socket and WSAEMSGSIZE; non-blocking and
+# refused connects through select, WSAPoll and SO_ERROR; select's timeout
+# and WSAEINVAL; WSAPoll's flags; WSAEventSelect's events, re-enabling and
+# error slots; a blocking recv released by closesocket; getaddrinfo,
+# getnameinfo, gethostbyname, gethostname; the options, FIONBIO, FIONREAD,
+# the interface list and WSADuplicateSocketW in-process. Learn's rules;
+# D738's inferred answers and recorded limits print as observe lines for
+# the prepared native run. No goldens.
+exe = m9_winsock.exe
+since = M9
+oracle = no

@@ -41,6 +41,12 @@ pub const fn wsa_of(status: u32) -> Option<u32> {
     if status & 0xFFFF_0000 == WSA_STATUS_BASE { Some(status & 0xFFFF) } else { None }
 }
 
+/// `gethostname`'s answer, the same as kernelbase's `GetComputerNameEx`
+/// (D37): the host's own name stays out of the guest (D738 item 10). A
+/// lookup of it, case-insensitive, is the host's own node name, then
+/// loopback.
+pub const HOST_NAME: &str = "MINWINE";
+
 /// The operations.
 pub mod op {
     /// Handle NULL. Input [`super::Create`]. Output `u64` handle.
@@ -428,10 +434,12 @@ pub mod ready {
     pub const ERR: u32 = 8;
     /// The host reported a hang-up.
     pub const HUP: u32 = 0x10;
-    /// Not a socket, or its last handle was closed.
+    /// Not a socket when the call began.
     pub const NVAL: u32 = 0x20;
     /// A non-blocking connect failed (select's exceptfds).
     pub const CONNECT_FAILED: u32 = 0x40;
+    /// The socket's last handle was closed during the wait.
+    pub const CLOSED: u32 = 0x80;
 }
 
 /// The network events of `WSAEventSelect` (`FD_*`, the SDK's values and

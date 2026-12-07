@@ -21,7 +21,7 @@ use crate::{CallCtx, NtLayer, Unblocked};
 use guest_mem::GuestPtr;
 use nt_abi::{NtReply, Output};
 use nt_types::Handle;
-use nt_types::socket::{self as ns, Addr, family, kind, op, opt, ready};
+use nt_types::socket::{self as ns, Addr, HOST_NAME, family, kind, op, opt, ready};
 use nt_types::status::NtStatus;
 use std::os::fd::{AsFd, OwnedFd};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -788,7 +788,7 @@ fn fired(s: &Arc<Socket>, generation: u64, want: u32, r: i32) {
 fn readiness(s: &Socket, interest: u32, raw: u32) -> u32 {
     let mut st = lock(&s.st);
     if st.closed {
-        return ready::NVAL;
+        return ready::CLOSED;
     }
     settle(s, &mut st, Some(raw));
     let mut r = raw & (ready::ERR | ready::HUP);
@@ -1209,9 +1209,6 @@ fn string_in(input: &[u8], at: usize, len: u32) -> Result<(Option<String>, usize
     let s = std::str::from_utf8(b).map_err(|_| wsa(we::WSAHOST_NOT_FOUND))?;
     Ok((Some(s.to_owned()), end))
 }
-
-/// gethostname's name (D738 item 10, as kernelbase's `GetComputerNameEx`).
-pub const HOST_NAME: &str = "MINWINE";
 
 /// The resolver and the interface list, off the lock.
 fn host_call(

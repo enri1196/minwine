@@ -484,32 +484,30 @@ fn an_absent_dll_loads_and_its_imports_fail_closed() {
     let (mut e, mut m) = (env(), modules());
     e.sys("kernel32.dll", plain_dll());
     e.sys("kernelbase.dll", plain_dll());
-    for n in ["ws2_32.dll", "dsound.dll"] {
+    for n in ["dsound.dll", "winspool.drv"] {
         e.sys(n, pe::absent_dll_image(n));
     }
     let mut exe = fixture("fixexe.exe");
     while let Some(i) = exe.windows(10).position(|w| w.eq_ignore_ascii_case(b"fixdll.dll")) {
-        exe[i..i + 10].copy_from_slice(b"ws2_32.dll");
+        exe[i..i + 10].copy_from_slice(b"dsound.dll");
     }
     m.load_exe(&mut e, r"C:\app\app.exe", &exe).unwrap();
-    let w = m.get("ws2_32.dll").unwrap().clone();
+    let w = m.get("dsound.dll").unwrap().clone();
     assert!(!w.synthetic);
-    assert_eq!(w.path, r"C:\Windows\System32\ws2_32.dll");
+    assert_eq!(w.path, r"C:\Windows\System32\dsound.dll");
     let names: Vec<_> = (0..).map_while(|i| m.thunk_name(i)).collect();
-    assert!(names.contains(&"ws2_32.dll!fix_add"), "{names:?}");
-    assert!(names.contains(&"ws2_32.dll!#2"), "by ordinal: {names:?}");
+    assert!(names.contains(&"dsound.dll!fix_add"), "{names:?}");
+    assert!(names.contains(&"dsound.dll!#2"), "by ordinal: {names:?}");
     assert!(!e.logs.iter().any(|l| l.contains("not available")), "not synthesized: {:?}", e.logs);
-    let d = m.load_dynamic(&mut e, &Request::Name("dsound.dll".into()), Search::DEFAULT).unwrap();
-    assert_eq!(m.by_base(d.base).unwrap().path, r"C:\Windows\System32\dsound.dll");
+    let d = m.load_dynamic(&mut e, &Request::Name("winspool.drv".into()), Search::DEFAULT).unwrap();
+    assert_eq!(m.by_base(d.base).unwrap().path, r"C:\Windows\System32\winspool.drv");
     assert_eq!(
-        m.procedure(&mut e, d.base, &Symbol::Name("DirectSoundCreate8".into())).map(|r| r.0),
+        m.procedure(&mut e, d.base, &Symbol::Name("OpenPrinterW".into())).map(|r| r.0),
         Err(NtStatus::PROCEDURE_NOT_FOUND)
     );
     assert_eq!(m.procedure(&mut e, w.base, &Symbol::Ordinal(3)).map(|r| r.0), Err(NtStatus::ORDINAL_NOT_FOUND));
-    assert!(
-        e.logs.iter().any(|l| l == "dsound.dll!DirectSoundCreate8 was looked up in an absent DLL (D735): not found")
-    );
-    assert!(e.logs.iter().any(|l| l == "ws2_32.dll!#3 was looked up in an absent DLL (D735): not found"));
+    assert!(e.logs.iter().any(|l| l == "winspool.drv!OpenPrinterW was looked up in an absent DLL (D735): not found"));
+    assert!(e.logs.iter().any(|l| l == "dsound.dll!#3 was looked up in an absent DLL (D735): not found"));
     // A DLL that is not absent logs nothing for a missing export.
     let n = e.logs.len();
     let k32 = m.get("kernel32.dll").unwrap().base;
