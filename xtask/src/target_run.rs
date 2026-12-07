@@ -2290,7 +2290,9 @@ mod tests {
         let comp =
             wayland::fake::Compositor::start(&dir, &["wl_seat", wayland::VIRTUAL_KEYBOARD, wayland::VIRTUAL_POINTER]);
         let failing = Input { socket: Some(comp.socket.clone()), ..failing };
-        let o = exec_with(&run, "sleep 30", &dir, &failing);
+        // `exec`: dash forks the last command of `sh -c` where bash execs it,
+        // and a forked `sleep` would outlive the killed shell as a leak.
+        let o = exec_with(&run, "exec sleep 30", &dir, &failing);
         assert_eq!(o.status, Status::Error, "{o:?}");
         assert!(o.steps[5].1.as_ref().unwrap_err().contains("ended 1"), "{o:?}");
         assert!(o.leaked.is_empty(), "{o:?}");
