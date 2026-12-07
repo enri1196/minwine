@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-737 entries: 726 active, 11 superseded.
+738 entries: 727 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -747,7 +747,7 @@ is in `claude.md`, section "Decisions".
 | D732 | M9 Task 45: the target scripts amended from the first runs (amends D242) | active | M9 | — | — | [D732-m9-task-45-the-target-scripts-amended-from-the-first-runs-amends-d242.md](D732-m9-task-45-the-target-scripts-amended-from-the-first-runs-amends-d242.md) |
 | D733 | M9 Task 45: target runs in an owned headless sway; input through wtype and sway's seat commands | active | M9 | D734 | — | [D733-m9-task-45-target-runs-in-an-owned-headless-sway-input-through-wtype-and-sway-s-seat-commands.md](D733-m9-task-45-target-runs-in-an-owned-headless-sway-input-through-wtype-and-sway-s-seat-commands.md) |
 | D734 | M9 Task 45: keys through xtask's own virtual keyboard with a real keymap (rustix in xtask); SumatraPDF's second instance exits 1 (amends D733, D542) | active | M9 | — | — | [D734-m9-task-45-keys-through-xtask-s-own-virtual-keyboard-with-a-real-keymap-rustix-in-xtask-sumatrapdf-s-second-instance-exits-1.md](D734-m9-task-45-keys-through-xtask-s-own-virtual-keyboard-with-a-real-keymap-rustix-in-xtask-sumatrapdf-s-second-instance-exits-1.md) |
-| D735 | M9 Task 46: absent DLLs, generated System32 images with no exports whose imports fail closed (amends D224) | active | M9 | D739, D743, D744, D745, D749 | — | [D735-m9-task-46-absent-dlls-generated-system32-images-with-no-exports-whose-imports-fail-closed-amends-d224.md](D735-m9-task-46-absent-dlls-generated-system32-images-with-no-exports-whose-imports-fail-closed-amends-d224.md) |
+| D735 | M9 Task 46: absent DLLs, generated System32 images with no exports whose imports fail closed (amends D224) | active | M9 | D739, D743, D744, D745, D749, D750 | — | [D735-m9-task-46-absent-dlls-generated-system32-images-with-no-exports-whose-imports-fail-closed-amends-d224.md](D735-m9-task-46-absent-dlls-generated-system32-images-with-no-exports-whose-imports-fail-closed-amends-d224.md) |
 | D736 | bcryptprimitives.dll's ProcessPrng moves from M11 to M9 (amends D195, D568) | active | M9 | D742 | — | [D736-bcryptprimitives-processprng-moves-from-m11-to-m9-amends-d195-d568.md](D736-bcryptprimitives-processprng-moves-from-m11-to-m9-amends-d195-d568.md) |
 | D737 | M9 Task 46: msimg32, sensapi, InternetCrackUrl, GetUserProfileDirectoryW and ProcessPrng | active | M9 | — | — | [D737-m9-task-46-msimg32-sensapi-internetcrackurl-getuserprofiledirectoryw-and-processprng.md](D737-m9-task-46-msimg32-sensapi-internetcrackurl-getuserprofiledirectoryw-and-processprng.md) |
 | D738 | M9 Task 46 step 2: the functions the runs reach, and oleaut32's error-info recursion | active | M9 | D747 | — | [D738-m9-task-46-step-2-the-functions-the-runs-reach-and-oleaut32-s-error-info-recursion.md](D738-m9-task-46-step-2-the-functions-the-runs-reach-and-oleaut32-s-error-info-recursion.md) |
@@ -762,5 +762,6 @@ is in `claude.md`, section "Decisions".
 | D747 | M9 Task 46 follow-up: CryptoAPI hashing, MD5, SHA-1 and SHA-256 over verification contexts (amends D179, D738) | active | M9 | — | — | [D747-m9-task-46-cryptoapi-hashing-md5-sha-1-and-sha-256-over-verification-contexts.md](D747-m9-task-46-cryptoapi-hashing-md5-sha-1-and-sha-256-over-verification-contexts.md) |
 | D748 | M9 Task 46 follow-up: SHAddToRecentDocs writes a shell link (MS-SHLLINK) into the Recent folder (amends D224, D325) | active | M9 | — | — | [D748-m9-task-46-shaddtorecentdocs-writes-a-shell-link-into-the-recent-folder.md](D748-m9-task-46-shaddtorecentdocs-writes-a-shell-link-into-the-recent-folder.md) |
 | D749 | M9 Task 46: ws2_32 (Winsock 2) over host sockets and the io_uring reactor (amends D735) | active | M9 | — | — | [D749-m9-task-46-ws2-32-winsock-2-over-host-sockets-and-the-io-uring-reactor-amends-d735.md](D749-m9-task-46-ws2-32-winsock-2-over-host-sockets-and-the-io-uring-reactor-amends-d735.md) |
+| D750 | M9 Task 46: winhttp.dll, real HTTP and HTTPS over hyper and rustls on minwine's io_uring reactor (amends D735) | active | M9 | — | — | [D750-m9-task-46-winhttp-over-hyper-and-rustls-on-the-io-uring-reactor-amends-d735.md](D750-m9-task-46-winhttp-over-hyper-and-rustls-on-the-io-uring-reactor-amends-d735.md) |
 
 <!-- index:end -->

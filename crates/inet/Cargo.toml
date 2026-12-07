@@ -1,6 +1,6 @@
 [package]
 name = "inet"
-description = "wininet's InternetCrackUrl as pure logic (M9 Task 46, D737): a URL split into scheme, user, password, host, port, path and extra information, the %xx decoding of ICU_DECODE and ICU_ESCAPE, and the component buffer rules. no_std without alloc, for bytes (the A form) and UTF-16 units (the W form); tested on the host."
+description = "wininet's InternetCrackUrl and winhttp's WinHttpCrackUrl and WinHttpQueryHeaders lookups as pure logic (M9 Task 46, D737, D750): a URL split into scheme, user, password, host, port, path and extra information, the %xx decoding of ICU_DECODE and ICU_ESCAPE, and the component buffer rules. no_std without alloc, for bytes (the A form) and UTF-16 units (the W form); tested on the host."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

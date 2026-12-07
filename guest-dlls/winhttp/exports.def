@@ -1,0 +1,17 @@
+; Exports of our winhttp.dll (D750): the twelve functions OpenTTD 15.3
+; imports. Every other winhttp function is absent (D54, D735): a
+; fail-closed thunk for a static import, NULL from GetProcAddress.
+LIBRARY winhttp.dll
+EXPORTS
+WinHttpCloseHandle
+WinHttpConnect
+WinHttpCrackUrl
+WinHttpOpen
+WinHttpOpenRequest
+WinHttpQueryDataAvailable
+WinHttpQueryHeaders
+WinHttpReadData
+WinHttpReceiveResponse
+WinHttpSendRequest
+WinHttpSetStatusCallback
+WinHttpSetTimeouts

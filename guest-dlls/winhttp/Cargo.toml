@@ -1,0 +1,25 @@
+[package]
+name = "winhttp"
+description = "Our winhttp.dll (M9 Task 46, D750): the twelve WinHTTP functions OpenTTD 15.3 imports, real HTTP and HTTPS through MinwineHttp; handles, argument checks and status callbacks here, the requests on the host."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+nt-types.workspace = true
+guest-common.workspace = true
+inet.workspace = true
+certs.workspace = true
+
+[build-dependencies]
+guest-build.workspace = true
+
+[lints]
+workspace = true

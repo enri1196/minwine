@@ -1,0 +1,11 @@
+pid 963009: kernelbase.dll!CompareStringEx
+pid 963009: kernelbase.dll!EnumSystemLocalesEx
+pid 963009: kernelbase.dll!GetDateFormatEx
+pid 963009: kernelbase.dll!GetTimeFormatEx
+pid 963009: kernelbase.dll!GetUserDefaultLocaleName
+pid 963009: kernelbase.dll!IsValidLocaleName
+pid 963009: kernelbase.dll!LCIDToLocaleName
+pid 963009: kernelbase.dll!LocaleNameToLCID
+pid 963009: kernel32.dll!CompareStringEx
+pid 963009: gdi32.dll!GetFontResourceInfoW
+pid 963009: combase.dll!RoGetActivationFactory

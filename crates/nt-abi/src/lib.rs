@@ -502,6 +502,18 @@ pub enum NtRequest {
         output_length: u32,
         return_length: Option<GuestPtr<u32>>,
     },
+    /// `MinwineHttp(Handle, Operation, Input, InputLength, Output,
+    /// OutputLength, ReturnLength)` (M9 Task 46, D750, `nt_types::http`):
+    /// as [`NtRequest::Socket`], with `nt_types::http::MAX_TRANSFER`. The
+    /// handle is a host object id, not an NT handle.
+    Http {
+        object: u64,
+        op: u32,
+        input: Vec<u8>,
+        output: GuestPtr<u8>,
+        output_length: u32,
+        return_length: Option<GuestPtr<u32>>,
+    },
     // M9 Task 16: directory change notifications (D297).
     /// `NtNotifyChangeDirectoryFile(FileHandle, Event, ApcRoutine,
     /// ApcContext, IoStatusBlock, Buffer, Length, CompletionFilter,
@@ -1377,6 +1389,29 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
             }
             Ok(NtRequest::Socket {
                 handle: Handle(a[0]),
+                op: a[1] as u32,
+                input: if input_length == 0 { Vec::new() } else { mem.read_vec(input, input_length as usize)? },
+                output: GuestPtr::new(output),
+                output_length,
+                return_length: opt_out_ptr(a[6], 4)?,
+            })
+        }
+        // D750: winhttp's private call, the same checks as the socket's.
+        Sysno::MinwineHttp => {
+            let max = nt_types::http::MAX_TRANSFER;
+            let (input, input_length) = (a[2], a[3] as u32);
+            let (output, output_length) = (a[4], a[5] as u32);
+            if input_length > max || output_length > max {
+                return Err(NtStatus::INVALID_PARAMETER);
+            }
+            if (input == 0 && input_length != 0) || (output == 0 && output_length != 0) {
+                return Err(NtStatus::ACCESS_VIOLATION);
+            }
+            if output.checked_add(output_length as u64).is_none() {
+                return Err(NtStatus::ACCESS_VIOLATION);
+            }
+            Ok(NtRequest::Http {
+                object: a[0],
                 op: a[1] as u32,
                 input: if input_length == 0 { Vec::new() } else { mem.read_vec(input, input_length as usize)? },
                 output: GuestPtr::new(output),

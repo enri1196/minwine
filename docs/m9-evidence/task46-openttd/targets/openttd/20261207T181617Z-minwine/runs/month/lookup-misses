@@ -1,0 +1,11 @@
+pid 881716: kernelbase.dll!CompareStringEx
+pid 881716: kernelbase.dll!EnumSystemLocalesEx
+pid 881716: kernelbase.dll!GetDateFormatEx
+pid 881716: kernelbase.dll!GetTimeFormatEx
+pid 881716: kernelbase.dll!GetUserDefaultLocaleName
+pid 881716: kernelbase.dll!IsValidLocaleName
+pid 881716: kernelbase.dll!LCIDToLocaleName
+pid 881716: kernelbase.dll!LocaleNameToLCID
+pid 881716: kernel32.dll!CompareStringEx
+pid 881716: gdi32.dll!GetFontResourceInfoW
+pid 881716: combase.dll!RoGetActivationFactory

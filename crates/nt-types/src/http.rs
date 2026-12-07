@@ -1,0 +1,266 @@
+//! winhttp's private call (M9 Task 46, D750):
+//! `MinwineHttp(Handle, Operation, Input, InputLength, Output,
+//! OutputLength, ReturnLength)`, syscall 158, broker class.
+//!
+//! winhttp.dll keeps the `HINTERNET` handles, checks every Windows value
+//! and runs the status callbacks; the NT layer's `http` module keeps one
+//! host object per session and per request and runs the requests over
+//! `crates/http` (hyper and rustls on the reactor). The values here are
+//! minwine's own; no Windows layout crosses.
+//!
+//! - `Handle` is a host object id ([`op::OPEN_SESSION`] and
+//!   [`op::OPEN_REQUEST`] return them), or 0 where an operation names none.
+//!   It is not an NT handle (D750 item 2).
+//! - `Input` holds `InputLength` bytes, `Output` receives at most
+//!   `OutputLength` bytes, both at most [`MAX_TRANSFER`]; `ReturnLength`,
+//!   optional, receives a `ULONG` the operation names.
+//! - An operation that ran answers `STATUS_SUCCESS` and starts its output
+//!   with an [`Outcome`] (the operations that return an id or headers say
+//!   otherwise). NT statuses mean the call itself was wrong.
+//!
+//! Strings are UTF-8 without NULs, their lengths in the records. All
+//! integers are little-endian.
+
+use crate::abi::Plain;
+
+/// The most bytes an operation's input or output carries.
+pub const MAX_TRANSFER: u32 = 1 << 20;
+
+/// The operations.
+pub mod op {
+    /// Handle 0. Input [`super::SessionHeader`] then the agent, proxy and
+    /// bypass strings. Output `u64` session id.
+    pub const OPEN_SESSION: u32 = 1;
+    /// Handle a session. Input one DER certificate: a root the session's
+    /// TLS trusts besides the host's bundle (D750 item 7).
+    pub const ADD_ROOT: u32 = 2;
+    /// Handle a session or a request. Input [`super::Timeouts`].
+    pub const SET_TIMEOUTS: u32 = 3;
+    /// Handle a session. Input [`super::RequestHeader`] then the host,
+    /// verb, object name, referrer and accept strings. Output `u64`
+    /// request id.
+    pub const OPEN_REQUEST: u32 = 4;
+    /// Handle a request. Input [`super::SendHeader`], the extra headers,
+    /// then the body. Output [`super::Outcome`] (`value` the body bytes
+    /// written). Waits until the request is sent.
+    pub const SEND: u32 = 5;
+    /// Handle a request. Output [`super::Outcome`] (`redirects` the
+    /// redirects followed). Waits for the final response's headers.
+    pub const RECEIVE: u32 = 6;
+    /// Handle a request. Output [`super::HeadersHeader`] then its blocks.
+    /// `ReturnLength` gets the size of the whole answer;
+    /// `STATUS_BUFFER_TOO_SMALL` when the output is shorter.
+    pub const HEADERS: u32 = 7;
+    /// Handle a request. Output [`super::Outcome`] (`value` the bytes
+    /// available, 0 at the end). Waits when nothing is buffered.
+    pub const AVAILABLE: u32 = 8;
+    /// Handle a request. Input `u32` most bytes. Output [`super::Outcome`]
+    /// (`value` the count) then the bytes. Waits when nothing is buffered.
+    pub const READ: u32 = 9;
+    /// Handle a request. Ends the operation in progress with
+    /// `ERROR_WINHTTP_OPERATION_CANCELLED`.
+    pub const CANCEL: u32 = 10;
+    /// Handle a session or a request: forgotten; a request's connection
+    /// closes and an operation in progress is cancelled.
+    pub const CLOSE: u32 = 11;
+}
+
+/// [`SessionHeader::proxy`]: how a session's requests find a proxy.
+pub mod proxy {
+    /// Direct (`WINHTTP_ACCESS_TYPE_NO_PROXY`).
+    pub const DIRECT: u32 = 0;
+    /// The host's `http_proxy`, `https_proxy` and `no_proxy`
+    /// (`DEFAULT_PROXY` and `AUTOMATIC_PROXY`, D750 item 8).
+    pub const ENVIRONMENT: u32 = 1;
+    /// The session's proxy list and bypass list (`NAMED_PROXY`).
+    pub const NAMED: u32 = 2;
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// Milliseconds, 0 for none (D750 item 6).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Timeouts {
+        pub resolve: u32 = 0,
+        pub connect: u32 = 4,
+        pub send: u32 = 8,
+        pub receive: u32 = 12,
+    }
+}
+
+impl Timeouts {
+    /// WinHTTP's defaults (Learn): resolve none, connect 60 s, send and
+    /// receive 30 s.
+    pub const DEFAULT: Timeouts = Timeouts { resolve: 0, connect: 60_000, send: 30_000, receive: 30_000 };
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding, plain)]
+    /// [`op::OPEN_SESSION`]'s input, followed by `agent_len` bytes of user
+    /// agent, `proxy_len` of proxy list and `bypass_len` of bypass list.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SessionHeader {
+        /// [`proxy`].
+        pub proxy: u32 = 0,
+        pub agent_len: u32 = 4,
+        pub proxy_len: u32 = 8,
+        pub bypass_len: u32 = 12,
+        pub timeouts: Timeouts = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding, plain)]
+    /// [`op::OPEN_REQUEST`]'s input, followed by the strings in field
+    /// order: host, verb, object name, referrer, accept types (joined).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RequestHeader {
+        /// [`request_flags`].
+        pub flags: u32 = 0,
+        /// The port; never 0 (the guest resolves the default).
+        pub port: u32 = 4,
+        /// 10 for HTTP/1.0, 11 for HTTP/1.1.
+        pub version: u32 = 8,
+        pub host_len: u32 = 12,
+        pub verb_len: u32 = 16,
+        pub object_len: u32 = 20,
+        pub referrer_len: u32 = 24,
+        pub accept_len: u32 = 28,
+    }
+}
+
+/// [`RequestHeader::flags`].
+pub mod request_flags {
+    /// HTTPS (`WINHTTP_FLAG_SECURE`).
+    pub const SECURE: u32 = 1;
+    /// `WINHTTP_FLAG_ESCAPE_PERCENT`.
+    pub const ESCAPE_PERCENT: u32 = 2;
+    /// `WINHTTP_FLAG_ESCAPE_DISABLE`.
+    pub const ESCAPE_DISABLE: u32 = 4;
+    /// `WINHTTP_FLAG_ESCAPE_DISABLE_QUERY`.
+    pub const ESCAPE_DISABLE_QUERY: u32 = 8;
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// [`op::SEND`]'s input: `headers_len` bytes of extra headers (CRLF
+    /// separated lines), then the body (the rest of the input).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SendHeader {
+        pub headers_len: u32 = 0,
+        /// The `Content-Length` the program declared.
+        pub total: u32 = 4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// How an operation that ran ended.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Outcome {
+        /// A WinHTTP (`ERROR_WINHTTP_*`) or Win32 error, 0 for success.
+        pub error: u32 = 0,
+        /// `WINHTTP_CALLBACK_STATUS_FLAG_*` bits of a TLS failure.
+        pub secure: u32 = 4,
+        /// A count: bytes written, available or read.
+        pub value: u32 = 8,
+        /// [`op::RECEIVE`]: redirects followed.
+        pub redirects: u32 = 12,
+    }
+}
+
+impl Outcome {
+    pub const SIZE: usize = <Self as Plain>::SIZE;
+
+    pub fn ok(value: u32) -> Outcome {
+        Outcome { value, ..Outcome::default() }
+    }
+
+    pub fn error(error: u32) -> Outcome {
+        Outcome { error, ..Outcome::default() }
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding, plain)]
+    /// [`op::HEADERS`]' answer, followed by `reason_len` bytes of reason
+    /// phrase, `response_len` bytes of response headers (`name: value`
+    /// lines, each ended by CRLF, without the status line),
+    /// `request_len` bytes of the request as sent (its request line and
+    /// header lines, each ended by CRLF), and `redirects_len` bytes of the
+    /// redirect URLs (each ended by LF).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct HeadersHeader {
+        pub status: u32 = 0,
+        pub major: u16 = 4,
+        pub minor: u16 = 6,
+        pub reason_len: u32 = 8,
+        pub response_len: u32 = 12,
+        pub request_len: u32 = 16,
+        pub redirects_len: u32 = 20,
+    }
+}
+
+/// The WinHTTP and Win32 errors the host gives (Learn, "Error Messages
+/// (Winhttp.h)"; D750 item 13).
+pub mod error {
+    pub const NOT_SUPPORTED: u32 = 50;
+    pub const INVALID_PARAMETER: u32 = 87;
+    pub const NOT_ENOUGH_MEMORY: u32 = 8;
+    pub const TIMEOUT: u32 = 12002;
+    pub const INTERNAL_ERROR: u32 = 12004;
+    pub const INVALID_URL: u32 = 12005;
+    pub const UNRECOGNIZED_SCHEME: u32 = 12006;
+    pub const NAME_NOT_RESOLVED: u32 = 12007;
+    pub const OPERATION_CANCELLED: u32 = 12017;
+    pub const INCORRECT_HANDLE_TYPE: u32 = 12018;
+    pub const INCORRECT_HANDLE_STATE: u32 = 12019;
+    pub const CANNOT_CONNECT: u32 = 12029;
+    pub const CONNECTION_ERROR: u32 = 12030;
+    pub const HEADER_NOT_FOUND: u32 = 12150;
+    pub const INVALID_SERVER_RESPONSE: u32 = 12152;
+    pub const REDIRECT_FAILED: u32 = 12156;
+    pub const SECURE_FAILURE: u32 = 12175;
+}
+
+/// `WINHTTP_CALLBACK_STATUS_FLAG_*` (SDK), [`Outcome::secure`]'s bits.
+pub mod secure {
+    pub const CERT_REV_FAILED: u32 = 0x1;
+    pub const INVALID_CERT: u32 = 0x2;
+    pub const CERT_REVOKED: u32 = 0x4;
+    pub const INVALID_CA: u32 = 0x8;
+    pub const CERT_CN_INVALID: u32 = 0x10;
+    pub const CERT_DATE_INVALID: u32 = 0x20;
+    pub const CERT_WRONG_USAGE: u32 = 0x40;
+    pub const SECURITY_CHANNEL_ERROR: u32 = 0x8000_0000;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn records_round_trip() {
+        let s = SessionHeader {
+            proxy: proxy::NAMED,
+            agent_len: 3,
+            proxy_len: 4,
+            bypass_len: 5,
+            timeouts: Timeouts::DEFAULT,
+        };
+        let mut b = [0u8; 32];
+        s.write_to(&mut b);
+        assert_eq!(SessionHeader::read_from(&b), Some(s));
+        let o = Outcome { error: error::SECURE_FAILURE, secure: secure::INVALID_CA, value: 7, redirects: 2 };
+        let mut b = [0u8; Outcome::SIZE];
+        o.write_to(&mut b);
+        assert_eq!(Outcome::read_from(&b), Some(o));
+        assert_eq!(b[0..4], 12175u32.to_le_bytes());
+    }
+}

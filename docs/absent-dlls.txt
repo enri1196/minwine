@@ -15,5 +15,4 @@ opengl32.dll
 secur32.dll
 setupapi.dll
 usp10.dll
-winhttp.dll
 winspool.drv

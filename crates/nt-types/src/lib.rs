@@ -12,6 +12,7 @@ pub mod console;
 pub mod create_process;
 pub mod fastsync;
 pub mod file;
+pub mod http;
 pub mod layout;
 pub mod memory;
 pub mod registry;

@@ -1,0 +1,230 @@
+{
+  "schema": "minwine-target-metadata/1",
+  "target": "openttd",
+  "name": "OpenTTD",
+  "version": "15.3",
+  "decision": "D242",
+  "experiment": false,
+  "case_file": "tests/targets/openttd/case.txt",
+  "case_sha256": "8574a9e80e20e8653f5f97cd032b29d325ba367b0961466c903a757e2c180149",
+  "manifest_sha256": "34f1cebefdc51bb5b7d15543c952fe2509b99d831cb18522e9a0b5877a117f88",
+  "generated_utc": "2026-12-07T19:04:13Z",
+  "revision": "f5d5f2b868a1b6bd3d6a5af161d12bbfd64add0c",
+  "worktree_dirty": true,
+  "worktree_diff_sha256": "d0ddb64da45362a71c2bd836d6247d7724419daca46d59b222abf01683a32ad8",
+  "kernel": "7.3.6-3-cachyos",
+  "uname": "Linux cachyos-pc 7.3.6-3-cachyos #1 SMP PREEMPT_DYNAMIC Thu, 26 Nov 2026 16:11:45 +0000 x86_64 GNU/Linux",
+  "files": [
+    {
+      "file": "artifact",
+      "source": "https://cdn.openttd.org/openttd-releases/15.3/openttd-15.3-windows-win64.zip",
+      "sha256": "61c0a6a43d81008c7ff4330fb56351bbf66a980cdad041f1d0e08b51f2eeb34c"
+    },
+    {
+      "file": "opengfx",
+      "source": "https://cdn.openttd.org/opengfx-releases/8.0/opengfx-8.0-all.zip",
+      "sha256": "43a0c1dabf39cb865394f3a6cc36d4da5c10ecfaaf55652043104806810903be"
+    },
+    {
+      "file": "staged openttd-15.3-windows-win64/openttd.exe",
+      "source": "",
+      "sha256": "360f615cb74cafcedf0486398a396577e8f1470e0f8158f66b7e29557fdb711d"
+    },
+    {
+      "file": "staged baseset/opengfx-8.0.tar",
+      "source": "",
+      "sha256": "9389bcb0807058c80bd95121e978f05d9ef86b4b1bc3ac2da8da8bb02456043c"
+    },
+    {
+      "file": "fixture openttd.cfg",
+      "source": "tests/targets/openttd/openttd.cfg",
+      "sha256": "fe15a812364110cb62eba63f105b200530dc67293b5bcfc8803d02eb13980bea"
+    },
+    {
+      "file": "fixture private.cfg",
+      "source": "tests/targets/openttd/private.cfg",
+      "sha256": "8f9aac6f35b5dfdd4cf2a7bf472355cc09e678908b88668d61f74f84d56ecd5e"
+    },
+    {
+      "file": "fixture fixture.sav",
+      "source": "tests/targets/openttd/fixture.sav",
+      "sha256": "9166a41c7a48cabeb5168a3d567858588d1418e18b0e3ee14cbfd5da920b6262"
+    },
+    {
+      "file": "fixture game-start.scr",
+      "source": "tests/targets/openttd/game-start.scr",
+      "sha256": "7fbf2ecfad8fe6ab655fcbd8708542ac1c1b53a163aa00eb44c3739fd1d6c322"
+    },
+    {
+      "file": "fixture month.scr",
+      "source": "tests/targets/openttd/month.scr",
+      "sha256": "d433091a695a278039fb08333087362912aab06c64b7fec2f56cfc77926e56a6"
+    },
+    {
+      "file": "staged fixture.sav",
+      "source": "",
+      "sha256": "9166a41c7a48cabeb5168a3d567858588d1418e18b0e3ee14cbfd5da920b6262"
+    }
+  ],
+  "engine": {
+    "name": "minwine",
+    "program": "/home/enrico/Projects/minwine/target/release/minwine",
+    "profile": "release",
+    "sha256": "4d1cdd4b8dc549e32e27ceca8ae0ed351ab3d30c1ed871e0e433aa171ff1f478",
+    "version": "minwine 0.0.0",
+    "system32_sha256sums_sha256": "3791e26b56dde3a85dd8dde35bdbe82ea89ecda065d077069e6ff1accabb1c84"
+  },
+  "compositor": {
+    "tool": {
+      "name": "sway",
+      "path": "/usr/bin/sway",
+      "sha256": "4a9d1ed36798bcf8afc7735a4531cc4a783345ea63ac5c80db6bfcdc61a89f75",
+      "version": "sway version 1.12",
+      "package": "sway 1:1.12-4.1"
+    },
+    "args": [
+      "-c",
+      "sway.config"
+    ],
+    "config": "# Written by `cargo xtask targets run` for one target run (D733).\nxwayland disable\nswaybg_command -\nswaynag_command -\noutput HEADLESS-1 mode 1280x800 position 0 0 scale 1\ndefault_border none\ndefault_floating_border none\nfocus_follows_mouse no\nseat seat0 hide_cursor 0\n",
+    "config_sha256": "00aa3a60fb8be4a6ed01d43e7081a2e2586c93e85ef885c9fb40c9ecf9e1a8b4",
+    "backend": "headless",
+    "renderer": "pixman",
+    "output": "HEADLESS-1",
+    "output_size": "1280x800",
+    "seat": "seat0",
+    "display": "wayland-1",
+    "globals": [
+      "ext_data_control_manager_v1 1",
+      "ext_foreign_toplevel_image_capture_source_manager_v1 1",
+      "ext_foreign_toplevel_list_v1 1",
+      "ext_idle_notifier_v1 2",
+      "ext_image_copy_capture_manager_v1 1",
+      "ext_output_image_capture_source_manager_v1 1",
+      "ext_session_lock_manager_v1 1",
+      "ext_transient_seat_manager_v1 1",
+      "ext_workspace_manager_v1 1",
+      "org_kde_kwin_server_decoration_manager 1",
+      "wl_compositor 6",
+      "wl_data_device_manager 3",
+      "wl_fixes 1",
+      "wl_output 4",
+      "wl_seat 9",
+      "wl_shm 2",
+      "wl_subcompositor 1",
+      "wp_alpha_modifier_v1 1",
+      "wp_color_representation_manager_v1 1",
+      "wp_content_type_manager_v1 1",
+      "wp_cursor_shape_manager_v1 2",
+      "wp_fractional_scale_manager_v1 1",
+      "wp_presentation 2",
+      "wp_security_context_manager_v1 1",
+      "wp_single_pixel_buffer_manager_v1 1",
+      "wp_tearing_control_manager_v1 1",
+      "wp_viewporter 1",
+      "xdg_activation_v1 1",
+      "xdg_toplevel_tag_manager_v1 1",
+      "xdg_wm_base 5",
+      "zwlr_data_control_manager_v1 2",
+      "zwlr_export_dmabuf_manager_v1 1",
+      "zwlr_foreign_toplevel_manager_v1 3",
+      "zwlr_gamma_control_manager_v1 1",
+      "zwlr_layer_shell_v1 5",
+      "zwlr_output_manager_v1 4",
+      "zwlr_output_power_manager_v1 1",
+      "zwlr_screencopy_manager_v1 3",
+      "zwlr_virtual_pointer_manager_v1 2",
+      "zwp_idle_inhibit_manager_v1 1",
+      "zwp_input_method_manager_v2 1",
+      "zwp_keyboard_shortcuts_inhibit_manager_v1 1",
+      "zwp_pointer_constraints_v1 1",
+      "zwp_pointer_gestures_v1 3",
+      "zwp_primary_selection_device_manager_v1 1",
+      "zwp_relative_pointer_manager_v1 1",
+      "zwp_tablet_manager_v2 1",
+      "zwp_text_input_manager_v3 1",
+      "zwp_virtual_keyboard_manager_v1 1",
+      "zxdg_decoration_manager_v1 1",
+      "zxdg_exporter_v1 1",
+      "zxdg_exporter_v2 1",
+      "zxdg_importer_v1 1",
+      "zxdg_importer_v2 1",
+      "zxdg_output_manager_v1 3"
+    ]
+  },
+  "tools": [
+    {
+      "name": "swaymsg",
+      "path": "/usr/bin/swaymsg",
+      "sha256": "aa4fa5dae1c5e9bbb1f3f82777fa352aea350f1f1447ec72f2bf776ebf02d96c",
+      "version": "swaymsg version 1.12",
+      "package": "sway 1:1.12-4.1"
+    },
+    {
+      "name": "grim",
+      "path": "/usr/bin/grim",
+      "sha256": "a6f9a0866b77378aa0453d73b3683cf94e6c101eabd197f48b4929fb0824ac56",
+      "version": null,
+      "package": "grim 1.5.0-2.1"
+    }
+  ],
+  "keyboard": {
+    "client": "xtask wayland::Keyboard (D734)",
+    "protocol": "zwp_virtual_keyboard_manager_v1",
+    "layout": "us; keycodes = evdev codes + 8",
+    "keymap": "keymap.xkb",
+    "keymap_sha256": "42d7a36c44ddd5d6d078056dfff81506af2821615fcec7ac4fd2f253a2103d2b"
+  },
+  "commands": [
+    {
+      "argv": [
+        "/home/enrico/Projects/minwine/target/release/minwine",
+        "run",
+        "--console=none",
+        "--prefix",
+        "/home/enrico/Projects/minwine/target/targets-run/openttd/20261207T190310Z-minwine/prefix",
+        "--system32",
+        "/home/enrico/Projects/minwine/target/guest/system32",
+        "--env",
+        "SDL_AUDIODRIVER=dummy",
+        "/home/enrico/Projects/minwine/target/targets-run/openttd/20261207T190310Z-minwine/app/openttd-15.3-windows-win64/openttd.exe",
+        "-c",
+        "openttd.cfg",
+        "-x",
+        "-X",
+        "-v",
+        "win32",
+        "-s",
+        "null",
+        "-m",
+        "null",
+        "-g",
+        "fixture.sav"
+      ],
+      "cwd": "/home/enrico/Projects/minwine/target/targets-run/openttd/20261207T190310Z-minwine/app",
+      "env_set": [
+        "HTTPS_PROXY=http://127.0.0.1:9",
+        "HTTP_PROXY=http://127.0.0.1:9",
+        "MINWINE_TARGET_RUN=/home/enrico/Projects/minwine/target/targets-run/openttd/20261207T190310Z-minwine",
+        "NO_PROXY=",
+        "PIPEWIRE_REMOTE=minwine-targets-no-audio",
+        "PULSE_SERVER=unix:/tmp/minwine-target-960812/runtime/no-audio",
+        "SDL_AUDIODRIVER=dummy",
+        "WAYLAND_DISPLAY=wayland-1",
+        "XDG_RUNTIME_DIR=/tmp/minwine-target-960812/runtime",
+        "http_proxy=http://127.0.0.1:9",
+        "https_proxy=http://127.0.0.1:9",
+        "no_proxy="
+      ],
+      "env_removed": [
+        "WAYLAND_DISPLAY",
+        "WAYLAND_SOCKET",
+        "DISPLAY",
+        "DBUS_SESSION_BUS_ADDRESS",
+        "PULSE_SERVER",
+        "PIPEWIRE_REMOTE",
+        "PIPEWIRE_RUNTIME_DIR"
+      ]
+    }
+  ]
+}

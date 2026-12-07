@@ -1794,3 +1794,27 @@ fn a_burst_of_wake_writes_gives_one_read_completion_and_no_busy_loop() {
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(s.loops.load(Ordering::SeqCst), loops, "no busy loop");
 }
+
+#[test]
+fn a_one_shot_sleep_expires_and_a_removed_one_is_cancelled() {
+    if !ring_available() {
+        return;
+    }
+    // winhttp's timeouts (D750 item 3): Executor::sleep_once on the poll
+    // table, removed with remove_poll.
+    let p = P::new("sleep-once");
+    let exec = p.reactor().executor();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let t0 = Instant::now();
+    let tx1 = tx.clone();
+    exec.sleep_once(Duration::from_millis(30), Box::new(move |r| tx1.send((1, r)).unwrap())).unwrap();
+    let tx2 = tx.clone();
+    let k = exec.sleep_once(Duration::from_secs(30), Box::new(move |r| tx2.send((2, r)).unwrap())).unwrap();
+    let (which, r) = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!((which, r), (1, -sys::uring::codes::ETIME));
+    assert!(t0.elapsed() >= Duration::from_millis(30));
+    exec.remove_poll(k);
+    let (which, r) = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!((which, r), (2, -sys::uring::codes::ECANCELED));
+    assert!(t0.elapsed() < Duration::from_secs(5));
+}

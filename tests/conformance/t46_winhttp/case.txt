@@ -1,0 +1,15 @@
+# M9 Task 46 follow-up (D750), self-checking (tests/guest-progs/t46_winhttp.c):
+# winhttp.dll against the program's own loopback HTTP/1.1 server (a winsock
+# thread on 127.0.0.1; nothing leaves the machine). WinHttpCrackUrl's
+# components and WinHTTP's differences from wininet; handle and state
+# errors; synchronous GET with WinHttpQueryHeaders (numbers, text, a custom
+# and a repeated header, the raw block, a NULL buffer's size), a redirect,
+# a chunked and a 200000-byte body read in pieces, a POST with extra
+# headers, a refused connection, TLS against a plain server and a receive
+# timeout; asynchronous mode in OpenTTD 15.3's pattern with the callback
+# order, completions on the worker thread, HANDLE_CLOSING inside
+# WinHttpCloseHandle and REQUEST_ERROR's API ids. Learn's rules; D750's
+# inferred answers print as observe lines. No goldens; no native run.
+exe = t46_winhttp.exe
+since = M9
+oracle = no

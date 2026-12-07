@@ -19,6 +19,7 @@ controls.workspace = true
 keyboard.workspace = true
 zune-png.workspace = true
 winsock.workspace = true
+http-client.workspace = true
 
 [dev-dependencies]
 pe.workspace = true

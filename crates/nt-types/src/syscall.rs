@@ -294,6 +294,8 @@ syscalls! {
     156 NtResetWriteWatch           Local   3;
     // D749: ws2_32's private operations (M9 Task 46, `nt_types::socket`).
     157 MinwineSocket               Broker  7;
+    // D750: winhttp's private operations (M9 Task 46, `nt_types::http`).
+    158 MinwineHttp                 Broker  7;
 }
 
 impl Sysno {
@@ -489,7 +491,11 @@ mod tests {
         assert_eq!(Sysno::NtResetWriteWatch.desc().class, Class::Local);
         assert_eq!(Sysno::NtResetWriteWatch.desc().argc, 3);
         assert_eq!(Sysno::from_raw(157), Some(Sysno::MinwineSocket));
-        assert_eq!(Sysno::from_raw(158), None);
+        // D750: appended after 157.
+        assert_eq!(Sysno::from_raw(158), Some(Sysno::MinwineHttp));
+        assert_eq!(Sysno::MinwineHttp.desc().class, Class::Broker);
+        assert_eq!(Sysno::MinwineHttp.desc().argc, 7);
+        assert_eq!(Sysno::from_raw(159), None);
     }
 
     #[test]

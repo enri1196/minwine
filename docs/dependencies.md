@@ -102,6 +102,52 @@ bytes Windows verifies). `crates/certs`' tests also use the already pinned
 `sha1`, `sha2`, `md-5`, `rsa`, `crypto-bigint`, `p256` and `p384` as
 dev-dependencies.
 
+## 1g. winhttp's HTTP and TLS (D750)
+
+| Crate | Version | Source and identity | Licence | Consumer | Notes |
+|---|---|---|---|---|---|
+| `hyper` | 1.13.1 (`=1.13.1`, `default-features = false`, features `client`, `http1`) | crates.io; crate SHA-256 `0b4103e2402359816f712c8d94e2258d6a1af36030e67bdec27448b22526eb0c` | MIT | `crates/http` (package `http-client`), so the host runtime only (never a guest DLL) | The HTTP/1.1 client state machine. minwine implements its runtime traits (`rt::Read`, `rt::Write`, `rt::Timer`, `rt::Executor`) on its own io_uring reactor; no hyper-util, no tokio runtime. hyper requires `tokio` with only its `sync` feature (below). |
+| `http` | 1.6.0 (`=1.6.0`, `default-features = false`, features `std`) | crates.io; crate SHA-256 `a07dc2d082802d1782faa5b3c8ac252f3a4fc89f51e76c3f37dc2d1a5b857c05` | MIT OR Apache-2.0 | `crates/http` | Request and response types. |
+| `http-body` | 1.1.0 (`=1.1.0`, `default-features = false`) | crates.io; crate SHA-256 `ca2a8f2913ee65f60facd6a5905613afaa448497a0230cc41ce022d93290bc2c` | MIT | `crates/http` | The body trait (`poll_frame`). |
+| `http-body-util` | 0.1.5 (`=0.1.5`, `default-features = false`) | crates.io; crate SHA-256 `23169fe34a5fbcdd3f3862e78fb9b6fccd5f02a6dc6f732547005d45631ce71c` | MIT | `crates/http` | `Full`, the request body. |
+| `bytes` | 1.12.2 (`=1.12.2`, `default-features = false`, features `std`) | crates.io; crate SHA-256 `776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c` | MIT | `crates/http` | Body frames. |
+| `rustls` | 0.23.48 (`=0.23.48`, `default-features = false`, features `aws_lc_rs`, `std`, `tls12`) | crates.io; crate SHA-256 `86c8de8f13bac4bb046743409c751e2343621c0293a805c143ede57c5c95c3f8` | Apache-2.0 OR ISC OR MIT | `crates/http` | TLS 1.2 and 1.3 through the sans-I/O `ClientConnection`; no `logging`. |
+| `aws-lc-rs` | 1.19.0 (through rustls' `aws_lc_rs`) | crates.io; crate SHA-256 `048006790404103c488e6c5616b3e7e702a71292aadda08e8f7698a9e0d2eb53` | ISC AND (Apache-2.0 OR ISC) | rustls | The crypto provider (rustls' default; ring's provider is deprecated in rustls 0.23.48, D750 item 1). |
+| `aws-lc-sys` | 0.47.0 | crates.io; crate SHA-256 `8bfbe32ac36b3c428696ce315464181bc4029d689fd58e3f2a4e58c252242f52` | ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0) | aws-lc-rs | Builds AWS-LC (C) with the host C compiler through the `cc` crate and pregenerated x86_64 Linux bindings. On this platform it needs no CMake, NASM, Perl or Go: a clean build with only `cc`, `gcc`, `as`, `ar` and `ld` (and a shell) on `PATH` succeeded on 2026-12-07. The `cmake` crate below is compiled but not run. |
+| `rustls-native-certs` | 0.8.5 (`=0.8.5`, `default-features = false`) | crates.io; crate SHA-256 `4a073f5dc7469f984c52ad2752b63b0807745133b6de880b7b64c1ac4c48aec4` | Apache-2.0 OR ISC OR MIT | `crates/http` | The host's CA bundle (openssl-probe's paths, `SSL_CERT_FILE`, `SSL_CERT_DIR`), D750 item 7. |
+| `rcgen` | 0.14.12 (`=0.14.12`, `default-features = false`, features `aws_lc_rs`, `crypto`) | crates.io; crate SHA-256 `583c44c2a24fa99b42f798a62fb22a13ec819d1d381d58a424453ebfda8e724e` | MIT OR Apache-2.0 | `crates/http`'s tests only (dev-dependency) | A test CA and server certificates generated inside the tests; no PEM. |
+
+Each is the newest stable release on 2026-12-07. Their closure adds these
+crates.io packages to `Cargo.lock` that are built on this host:
+- through the client: `atomic-waker` 1.1.2, `futures-core` 0.3.34,
+  `httparse` 1.10.1, `itoa` 1.0.19, `pin-project-lite` 0.2.19,
+  `tokio` 1.54.1 (feature `sync` only: no runtime, I/O driver or timer),
+  `try-lock` 0.2.5, `want` 0.3.2;
+- through TLS: `rustls-pki-types` 1.16.0, `rustls-webpki` 0.103.17,
+  `untrusted` 0.9.0, `openssl-probe` 0.2.2;
+- build-time only, through aws-lc-sys: `cc` 1.13.0, `cmake` 0.1.58,
+  `dunce` 1.0.5, `find-msvc-tools` 0.1.17, `fs_extra` 1.3.0,
+  `jobserver` 0.1.35, `shlex` 2.0.1;
+- test-only, through rcgen: `yasna` 0.6.0, `time` 0.3.55, `time-core`
+  0.1.9, `deranged` 0.5.9, `num-conv` 0.2.2, `powerfmt` 0.2.1.
+
+Their licences are MIT, Apache-2.0, ISC, BSD-3-Clause, MIT-0 or CC0-1.0,
+alone or as alternatives. `Cargo.lock` also lists packages that are never
+built here: rustls-native-certs' Windows and macOS back ends (`schannel`,
+`security-framework`, `core-foundation` and their `-sys` crates, the
+`windows-*` crates) and the optional dependencies of rcgen's unused
+features (`x509-parser` and its parsers, `ring`). `bitflags`, `libc`,
+`once_cell`, `smallvec`, `subtle` and `zeroize` were already pinned.
+`guest-dlls/Cargo.lock` gains only the `winhttp` package (no crates.io
+package).
+
+Rejected (D750 item 1): `ureq` 3.6.0 (its own blocking transport outside
+the reactor; the user's call of 2026-12-07), `hyper-util` and a tokio
+runtime, `hyper-rustls`, `tokio-uring`/`monoio`/`compio` (a ring per
+thread), `ring` 0.17.14 as the provider (deprecated in rustls 0.23.48),
+`rustls-rustcrypto` (alpha), `native-tls` (OpenSSL at run time),
+`webpki-roots` (a compiled-in bundle that ages with the binary).
+
 ## 1e. CI-only test inputs (D477, D511)
 
 Downloaded only inside a GitHub Actions job, never on a development host,

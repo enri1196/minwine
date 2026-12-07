@@ -758,6 +758,20 @@ fn session_env(runtime: &Path, display: &str, token: &str) -> (Vec<String>, Vec<
     (remove, set)
 }
 
+/// The host environment that keeps a minwine target run off the network
+/// (D750 item 14): winhttp's default and automatic proxy modes read the
+/// host's proxy variables (D750 item 8), so every one names a closed
+/// loopback port (TCP 9, discard) and nothing bypasses it. A request a
+/// program makes fails on the machine with ERROR_WINHTTP_CANNOT_CONNECT.
+fn offline_proxies() -> Vec<(String, String)> {
+    let closed = "http://127.0.0.1:9";
+    [("http_proxy", closed), ("https_proxy", closed), ("HTTP_PROXY", closed), ("HTTPS_PROXY", closed)]
+        .into_iter()
+        .chain([("no_proxy", ""), ("NO_PROXY", "")])
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+}
+
 impl Launcher {
     fn minwine(root: &Path, run: &Path, release: bool) -> Result<Launcher> {
         let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
@@ -796,7 +810,7 @@ impl Launcher {
             program,
             system32,
             prefix: run.join("prefix"),
-            engine_env: Vec::new(),
+            engine_env: offline_proxies(),
             server: None,
             metadata,
         })

@@ -1,0 +1,25 @@
+[package]
+name = "http-client"
+description = "winhttp.dll's host side (M9 Task 46, D750): HTTP/1.1 and HTTPS requests with hyper's client state machine and rustls' sans-I/O TLS, both driven on minwine's io_uring reactor through hyper's runtime traits (readiness polls and timeouts, a per-request task set, a parking block_on); WinHTTP's phases, redirects, timeouts, proxies and error codes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+nt-types.workspace = true
+sys.workspace = true
+libc.workspace = true
+hyper.workspace = true
+http.workspace = true
+http-body.workspace = true
+http-body-util.workspace = true
+bytes.workspace = true
+rustls.workspace = true
+rustls-native-certs.workspace = true
+
+[dev-dependencies]
+rcgen.workspace = true
+
+[lints]
+workspace = true

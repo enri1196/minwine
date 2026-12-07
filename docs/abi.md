@@ -202,6 +202,7 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 155 | NtGetWriteWatch | Local | 7 |
 | 156 | NtResetWriteWatch | Local | 3 |
 | 157 | MinwineSocket | Broker | 7 |
+| 158 | MinwineHttp | Broker | 7 |
 
 Numbers 94 to 100 are the completion-port calls ("M9 completion ports and
 thread-pool I/O" below).
@@ -528,6 +529,7 @@ each DLL's `build.rs`.
 | wintrust.dll (M9 Task 46, D739) | `0x3FF8_2400_0000` |
 | ws2_32.dll (M9 Task 46, D749) | `0x3FF8_2500_0000` |
 | gdiplus.dll (M9 Task 46, D744) | `0x3FF8_2600_0000` |
+| winhttp.dll (M9 Task 46, D750) | `0x3FF8_2700_0000` |
 
 The absent DLLs of `docs/absent-dlls.txt` (D735) are not built from
 `guest-dlls/`: `cargo xtask guest-dlls` writes each as a PE with no
@@ -3258,6 +3260,38 @@ extended pen, has type byte 0x50 in its handle (Windows' number).
 - **Inheritance.** A socket crosses `CreateProcess` as inherit record kind
   15 (descriptor, family, type, protocol, blocking mode, timeouts; no
   event selection).
+
+## M9 winhttp.dll (D750)
+
+- **winhttp.dll** (`guest-dlls/winhttp`, base in the table above) imports
+  ntdll and kernelbase. It exports twelve functions by name; every other
+  winhttp export is absent. An `HINTERNET` is the address of one of its own
+  objects, checked against its table of live handles. An asynchronous
+  request's operations and callbacks run on a worker thread it creates
+  with `CreateThread`.
+- **`158 MinwineHttp(Handle, Operation, Input, InputLength, Output,
+  OutputLength, ReturnLength)`**, Broker class, the shape and checks of
+  `MinwineSocket`. `Handle` is a host object id (a session's or a
+  request's, never reused), not an NT handle, or 0 for `OPEN_SESSION`.
+  Input and output are each at most `MAX_TRANSFER` (1 MiB). The operations
+  (`nt_types::http::op`) are 1 OPEN_SESSION, 2 ADD_ROOT, 3 SET_TIMEOUTS,
+  4 OPEN_REQUEST, 5 SEND, 6 RECEIVE, 7 HEADERS, 8 AVAILABLE, 9 READ,
+  10 CANCEL and 11 CLOSE. Every output starts with an `Outcome` (16 bytes:
+  the WinHTTP or Win32 error, 0 for success; the TLS failure flags; a
+  count; the redirects followed); OPEN_SESSION and OPEN_REQUEST follow it
+  with the `u64` id, HEADERS with a `HeadersHeader` (24 bytes) and its
+  UTF-8 blocks, READ with the bytes. The other records are
+  `SessionHeader` (32), `Timeouts` (16), `RequestHeader` (32) and
+  `SendHeader` (8), each followed by its UTF-8 strings. `ReturnLength` gets
+  the whole answer's length; a short output is `STATUS_BUFFER_TOO_SMALL`.
+  An unknown id is `STATUS_INVALID_HANDLE`.
+- **Waits.** SEND, RECEIVE, AVAILABLE and READ run off the NT-layer lock
+  (`Blocking::Http`): the calling thread drives the request's hyper and
+  rustls futures and parks on a sync-engine `ReadySource` that the
+  reactor's one-shot polls (`Executor::poll_once`) and timeouts
+  (`Executor::sleep_once`, an `IORING_OP_TIMEOUT` on the poll table) wake.
+  CANCEL and CLOSE end a call in progress with
+  `ERROR_WINHTTP_OPERATION_CANCELLED`.
 
 ## M9 private fonts and glyph data (D439)
 

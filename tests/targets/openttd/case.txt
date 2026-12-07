@@ -6,7 +6,11 @@
 # the working and personal directory: saves go to save/, console scripts
 # are found under scripts/), `-x` (never written back) and `-X` (no global
 # folders: nothing from the prefix's Documents\OpenTTD). D732's drivers:
-# `-v win32 -s null -m null`.
+# `-v win32 -s null -m null`. private.cfg, read from the same folder, sets
+# `participate_survey = no` (D750 item 14): OpenTTD 15.3's only HTTP
+# requests are its survey and BaNaNaS content, so the run makes none; the
+# runner also points minwine's proxy variables at a closed loopback port,
+# so a request would fail on the machine instead of leaving it.
 #
 # The game loads fixture.sav (`-g`), an original save the game made itself
 # under Proton from a fixed seed (make-fixture.txt, make-fixture.scr). On
@@ -33,6 +37,7 @@ unpack = opengfx baseset
 verify = openttd-15.3-windows-win64/openttd.exe 360f615cb74cafcedf0486398a396577e8f1470e0f8158f66b7e29557fdb711d
 verify = baseset/opengfx-8.0.tar 9389bcb0807058c80bd95121e978f05d9ef86b4b1bc3ac2da8da8bb02456043c
 fixture = openttd.cfg openttd.cfg
+fixture = private.cfg private.cfg
 fixture = fixture.sav fixture.sav
 fixture = game-start.scr scripts/game_start.scr
 fixture = month.scr scripts/month.scr

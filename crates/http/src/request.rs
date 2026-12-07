@@ -1,0 +1,791 @@
+//! A WinHTTP session and request on hyper (D750 items 4 to 6 and 13).
+//!
+//! Each operation is driven to its end on the calling thread by
+//! [`block_on`], bounded by the request's timeouts; between operations
+//! nothing runs. `send` connects (through the proxy, if any), completes the
+//! TLS handshake and drives until the request is written; `receive` drives
+//! until the final response's headers, following redirects;
+//! `available` and `read` take the body's frames.
+
+use crate::proxy::{Proxy, Server};
+use crate::rt::{self, Cancel, Halt, IoCtx, Park, Reactor, ReactorTimer, Tasks, TcpStream};
+use crate::tls::{self, TlsStream};
+use crate::url::{Escape, Url, request_target};
+use bytes::Bytes;
+use http::header::{self, HeaderName, HeaderValue};
+use http::{Method, Response, StatusCode, Version};
+use http_body::Body as _;
+use http_body_util::Full;
+use hyper::body::Incoming;
+use hyper::client::conn::http1;
+use nt_types::http::{Timeouts, error};
+use nt_types::socket::{Addr, HOST_NAME, family, kind, proto};
+use rustls::ClientConfig;
+use rustls::pki_types::CertificateDer;
+use std::collections::VecDeque;
+use std::future::Future;
+use std::io;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
+use std::time::Duration;
+
+/// How an operation failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fail {
+    /// A WinHTTP or Win32 error, with TLS failure flags.
+    Error { error: u32, secure: u32 },
+    /// The thread is being torn down: no answer.
+    Stopped,
+}
+
+impl Fail {
+    pub fn err(e: u32) -> Fail {
+        Fail::Error { error: e, secure: 0 }
+    }
+}
+
+/// What an operation needs from its caller.
+pub struct Env<'a> {
+    pub reactor: Arc<dyn Reactor>,
+    pub park: &'a dyn Park,
+}
+
+impl std::fmt::Debug for Env<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Env").field("reactor", &self.reactor).finish_non_exhaustive()
+    }
+}
+
+/// The most redirects followed (D750 item 5).
+pub const MAX_REDIRECTS: usize = 10;
+
+fn limit(ms: u32) -> Option<Duration> {
+    (ms != 0).then(|| Duration::from_millis(u64::from(ms)))
+}
+
+/// A session: what its requests share.
+#[derive(Debug)]
+pub struct Session {
+    pub agent: Option<String>,
+    pub proxy: Proxy,
+    pub timeouts: Mutex<Timeouts>,
+    /// Trust the host's CA bundle (the tests turn it off).
+    pub host_roots: bool,
+    roots: Mutex<Vec<CertificateDer<'static>>>,
+    tls: Mutex<Option<Arc<ClientConfig>>>,
+}
+
+impl Session {
+    pub fn new(agent: Option<String>, proxy: Proxy, timeouts: Timeouts) -> Session {
+        Session {
+            agent,
+            proxy,
+            timeouts: Mutex::new(timeouts),
+            host_roots: true,
+            roots: Mutex::new(Vec::new()),
+            tls: Mutex::new(None),
+        }
+    }
+
+    /// Trust only the roots added with [`Session::add_root`].
+    pub fn without_host_roots(mut self) -> Session {
+        self.host_roots = false;
+        self
+    }
+
+    /// Trust `der` too.
+    pub fn add_root(&self, der: &[u8]) {
+        lock(&self.roots).push(CertificateDer::from(der.to_vec()));
+        *lock(&self.tls) = None;
+    }
+
+    fn tls_config(&self) -> Arc<ClientConfig> {
+        let mut g = lock(&self.tls);
+        if let Some(c) = g.as_ref() {
+            return c.clone();
+        }
+        let c = tls::client_config(&lock(&self.roots), self.host_roots);
+        *g = Some(c.clone());
+        c
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// `WinHttpOpenRequest`'s arguments, checked by the guest.
+#[derive(Clone, Debug, Default)]
+pub struct Target {
+    pub secure: bool,
+    pub host: String,
+    pub port: u16,
+    pub verb: String,
+    pub object: String,
+    pub escape: Escape,
+    pub http10: bool,
+    pub referrer: Option<String>,
+    pub accept: Option<String>,
+}
+
+/// The final response's head.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Head {
+    pub status: u16,
+    pub version: (u16, u16),
+    pub reason: String,
+    /// In the order hyper keeps them, names in lower case.
+    pub headers: Vec<(String, String)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Phase {
+    Open,
+    Sent,
+    Received,
+}
+
+/// The I/O hyper gets: plain, TLS, or TLS through a proxy tunnel.
+enum Io {
+    Plain(TcpStream),
+    Tls(Box<TlsStream<TcpStream>>),
+    Tunnel(Box<TlsStream<hyper::upgrade::Upgraded>>),
+}
+
+/// hyper's I/O, noting when the request has been written: a write, then a
+/// successful flush (hyper writes the head and a whole body before it
+/// flushes; D750 item 4).
+struct Marked {
+    io: Io,
+    sent: Arc<AtomicBool>,
+    wrote: bool,
+}
+
+macro_rules! each {
+    ($io:expr, $s:ident => $e:expr) => {
+        match $io {
+            Io::Plain($s) => {
+                let $s = Pin::new($s);
+                $e
+            }
+            Io::Tls($s) => {
+                let $s = Pin::new(&mut **$s);
+                $e
+            }
+            Io::Tunnel($s) => {
+                let $s = Pin::new(&mut **$s);
+                $e
+            }
+        }
+    };
+}
+
+impl hyper::rt::Read for Marked {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: hyper::rt::ReadBufCursor<'_>,
+    ) -> Poll<io::Result<()>> {
+        let me = self.get_mut();
+        each!(&mut me.io, s => s.poll_read(cx, buf))
+    }
+}
+
+impl hyper::rt::Write for Marked {
+    fn poll_write(self: Pin<&mut Self>, cx: &mut Context<'_>, data: &[u8]) -> Poll<io::Result<usize>> {
+        let me = self.get_mut();
+        let r = each!(&mut me.io, s => s.poll_write(cx, data));
+        if matches!(r, Poll::Ready(Ok(n)) if n > 0) {
+            me.wrote = true;
+        }
+        r
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        let me = self.get_mut();
+        let r = each!(&mut me.io, s => s.poll_flush(cx));
+        if matches!(r, Poll::Ready(Ok(()))) && me.wrote {
+            me.sent.store(true, Ordering::Release);
+        }
+        r
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        let me = self.get_mut();
+        each!(&mut me.io, s => s.poll_shutdown(cx))
+    }
+}
+
+type Pending = Pin<Box<dyn Future<Output = hyper::Result<Response<Incoming>>> + Send>>;
+
+/// A connection with a request on it.
+struct Live {
+    tasks: Tasks,
+    ctx: Arc<IoCtx>,
+    sent: Arc<AtomicBool>,
+    response: Pending,
+    /// Kept so the connection stays open while the response is read.
+    _sender: http1::SendRequest<Full<Bytes>>,
+    /// An answer that came before the request was seen written.
+    early: Option<hyper::Result<Response<Incoming>>>,
+}
+
+/// One WinHTTP request.
+pub struct Request {
+    session: Arc<Session>,
+    pub timeouts: Timeouts,
+    target: Target,
+    url: Url,
+    method: Method,
+    extra: Vec<(HeaderName, HeaderValue)>,
+    body: Bytes,
+    phase: Phase,
+    live: Option<Live>,
+    head: Option<Head>,
+    body_in: Option<Incoming>,
+    /// The connection tasks behind `body_in`.
+    reader: Option<(Tasks, Arc<IoCtx>)>,
+    buf: VecDeque<Bytes>,
+    eof: bool,
+    redirects: Vec<String>,
+    request_text: String,
+    cancel: Arc<Cancel>,
+}
+
+impl std::fmt::Debug for Request {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Request").field("url", &self.url).field("phase", &self.phase).finish_non_exhaustive()
+    }
+}
+
+/// Drive `fut` (and `tasks`) to its end, bounded by `limit`.
+fn drive<F: Future>(
+    env: &Env<'_>,
+    ctx: &Arc<IoCtx>,
+    tasks: &Tasks,
+    cancel: &Cancel,
+    limit: Option<Duration>,
+    fut: F,
+) -> Result<F::Output, Fail> {
+    let timer = ReactorTimer(ctx.clone());
+    let f = std::pin::pin!(rt::timeout(&timer, limit, fut));
+    match rt::block_on(f, tasks, ctx, env.park, cancel) {
+        Ok(Ok(v)) => Ok(v),
+        Ok(Err(rt::TimedOut)) => Err(Fail::err(error::TIMEOUT)),
+        Err(Halt::Cancelled) => Err(Fail::err(error::OPERATION_CANCELLED)),
+        Err(Halt::Stopped) => Err(Fail::Stopped),
+    }
+}
+
+/// glibc's resolver on a short-lived host thread (D750 item 3); `MINWINE`
+/// is the host's own node name, then loopback (D749 item 10).
+fn resolve(host: &str) -> impl Future<Output = Result<Vec<Addr>, u32>> + Send + use<> {
+    type Slot = Arc<Mutex<(Option<Result<Vec<Addr>, u32>>, Option<std::task::Waker>)>>;
+    let slot: Slot = Arc::default();
+    let mut started = false;
+    let host = host.to_string();
+    std::future::poll_fn(move |cx| {
+        let mut g = lock(&slot);
+        if let Some(r) = g.0.take() {
+            return Poll::Ready(r);
+        }
+        g.1 = Some(cx.waker().clone());
+        drop(g);
+        if !started {
+            started = true;
+            let s = slot.clone();
+            let h = host.clone();
+            let spawned = std::thread::Builder::new().name("winhttp-resolve".into()).spawn(move || {
+                let r = lookup(&h);
+                let mut g = lock(&s);
+                g.0 = Some(r);
+                if let Some(w) = g.1.take() {
+                    w.wake();
+                }
+            });
+            if spawned.is_err() {
+                return Poll::Ready(Err(error::INTERNAL_ERROR));
+            }
+        }
+        Poll::Pending
+    })
+}
+
+fn lookup(host: &str) -> Result<Vec<Addr>, u32> {
+    let get = |h: &str| sys::resolver::getaddrinfo(Some(h), None, 0, family::UNSPEC, kind::STREAM, proto::TCP);
+    let r = if host.eq_ignore_ascii_case(HOST_NAME) {
+        sys::resolver::node_name().and_then(|n| get(&n).ok()).map_or_else(|| get("localhost"), Ok)
+    } else {
+        get(host)
+    };
+    match r {
+        Ok(res) if !res.entries.is_empty() => Ok(res.entries.into_iter().map(|e| e.3).collect()),
+        _ => Err(error::NAME_NOT_RESOLVED),
+    }
+}
+
+/// A hyper error as WinHTTP's (D750 item 13).
+fn hyper_fail(e: &hyper::Error) -> Fail {
+    if e.is_parse() || e.is_parse_status() {
+        Fail::err(error::INVALID_SERVER_RESPONSE)
+    } else {
+        Fail::err(error::CONNECTION_ERROR)
+    }
+}
+
+/// An I/O error during the TLS handshake as WinHTTP's (D750 item 7).
+fn handshake_fail(e: &io::Error) -> Fail {
+    match tls::tls_failure(e) {
+        Some(t) => Fail::Error { error: error::SECURE_FAILURE, secure: tls::secure_flags(t) },
+        None => Fail::err(error::CONNECTION_ERROR),
+    }
+}
+
+/// `Name: value` lines (CRLF or LF separated) as headers.
+pub fn parse_headers(text: &str) -> Result<Vec<(HeaderName, HeaderValue)>, u32> {
+    let mut v = Vec::new();
+    for line in text.split('\n').map(|l| l.trim_end_matches('\r')) {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let (name, value) = line.split_once(':').ok_or(error::INVALID_PARAMETER)?;
+        let name = HeaderName::from_bytes(name.trim().as_bytes()).map_err(|_| error::INVALID_PARAMETER)?;
+        let value = HeaderValue::from_str(value.trim()).map_err(|_| error::INVALID_PARAMETER)?;
+        v.push((name, value));
+    }
+    Ok(v)
+}
+
+impl Request {
+    /// `WinHttpOpenRequest` on `session` (D750 item 4): nothing touches
+    /// the network. `Err` is a WinHTTP error.
+    pub fn open(session: Arc<Session>, target: Target) -> Result<Request, u32> {
+        let method = Method::from_bytes(target.verb.as_bytes()).map_err(|_| error::INVALID_PARAMETER)?;
+        let path = request_target(&target.object, target.escape).ok_or(error::INVALID_URL)?;
+        if path.parse::<http::uri::PathAndQuery>().is_err() {
+            return Err(error::INVALID_URL);
+        }
+        let host = target.host.trim_start_matches('[').trim_end_matches(']').to_string();
+        if host.is_empty() {
+            return Err(error::INVALID_URL);
+        }
+        let url = Url { secure: target.secure, host, port: target.port, target: path };
+        let timeouts = *lock(&session.timeouts);
+        Ok(Request {
+            session,
+            timeouts,
+            url,
+            method,
+            target,
+            extra: Vec::new(),
+            body: Bytes::new(),
+            phase: Phase::Open,
+            live: None,
+            head: None,
+            body_in: None,
+            reader: None,
+            buf: VecDeque::new(),
+            eof: false,
+            redirects: Vec::new(),
+            request_text: String::new(),
+            cancel: Arc::default(),
+        })
+    }
+
+    /// The cancel that ends this request's operation in progress.
+    pub fn canceller(&self) -> Arc<Cancel> {
+        self.cancel.clone()
+    }
+
+    /// The URL now (after redirects).
+    pub fn url(&self) -> &Url {
+        &self.url
+    }
+
+    /// The final response's head, once received.
+    pub fn head(&self) -> Option<&Head> {
+        self.head.as_ref()
+    }
+
+    /// The redirects followed, as URLs.
+    pub fn redirects(&self) -> &[String] {
+        &self.redirects
+    }
+
+    /// The last request as sent: its request line and headers, CRLF ended.
+    pub fn request_text(&self) -> &str {
+        &self.request_text
+    }
+
+    fn reset(&mut self) {
+        self.live = None;
+        self.head = None;
+        self.body_in = None;
+        if let Some((t, _)) = self.reader.take() {
+            t.clear();
+        }
+        self.buf.clear();
+        self.eof = false;
+        self.redirects.clear();
+    }
+
+    /// `WinHttpSendRequest`: `headers` are extra `Name: value` lines.
+    /// Returns the body bytes written.
+    pub fn send(&mut self, env: &Env<'_>, headers: &str, body: Vec<u8>) -> Result<u32, Fail> {
+        if self.cancel.is_set() {
+            return Err(Fail::err(error::OPERATION_CANCELLED));
+        }
+        // A new send after a whole response: the request starts again.
+        if self.phase == Phase::Sent || (self.phase == Phase::Received && !self.eof) {
+            return Err(Fail::err(error::INCORRECT_HANDLE_STATE));
+        }
+        self.extra = parse_headers(headers).map_err(Fail::err)?;
+        if !body.is_empty() && self.extra.iter().any(|(n, _)| n == header::TRANSFER_ENCODING) {
+            return Err(Fail::err(error::INVALID_PARAMETER));
+        }
+        self.reset();
+        self.body = Bytes::from(body);
+        self.url = Url { target: self.url.target.clone(), ..self.url.clone() };
+        let n = self.body.len() as u32;
+        self.establish(env)?;
+        self.phase = Phase::Sent;
+        Ok(n)
+    }
+
+    /// Connect to the URL now, start the request on it, and drive until it
+    /// is written.
+    fn establish(&mut self, env: &Env<'_>) -> Result<(), Fail> {
+        let ctx = IoCtx::new(env.reactor.clone());
+        let tasks = Tasks::default();
+        let cancel = self.cancel.clone();
+        let t = self.timeouts;
+        let proxy = self.session.proxy.for_url(&self.url).cloned();
+        let (host, port) = match &proxy {
+            Some(Server { host, port }) => (host.clone(), *port),
+            None => (self.url.host.clone(), self.url.port),
+        };
+        let addrs = drive(env, &ctx, &tasks, &cancel, limit(t.resolve), resolve(&host))?.map_err(Fail::err)?;
+        let mut tcp = None;
+        let mut last = Fail::err(error::CANNOT_CONNECT);
+        for a in addrs {
+            let mut a = a;
+            a.port = port;
+            match drive(env, &ctx, &tasks, &cancel, limit(t.connect), TcpStream::connect(&ctx, &a)) {
+                Ok(Ok(s)) => {
+                    tcp = Some(s);
+                    break;
+                }
+                Ok(Err(_)) => last = Fail::err(error::CANNOT_CONNECT),
+                Err(f @ Fail::Error { error: error::TIMEOUT, .. }) => last = f,
+                Err(f) => return Err(f),
+            }
+        }
+        let tcp = tcp.ok_or(last)?;
+        let io = match (self.url.secure, &proxy) {
+            (false, _) => Io::Plain(tcp),
+            (true, None) => {
+                let mut s =
+                    TlsStream::new(tcp, self.session.tls_config(), &self.url.host).map_err(|e| handshake_fail(&e))?;
+                drive(env, &ctx, &tasks, &cancel, limit(t.send), std::future::poll_fn(|cx| s.poll_handshake(cx)))?
+                    .map_err(|e| handshake_fail(&e))?;
+                Io::Tls(Box::new(s))
+            }
+            (true, Some(_)) => {
+                let up = self.tunnel(env, &ctx, &tasks, tcp)?;
+                let mut s =
+                    TlsStream::new(up, self.session.tls_config(), &self.url.host).map_err(|e| handshake_fail(&e))?;
+                drive(env, &ctx, &tasks, &cancel, limit(t.send), std::future::poll_fn(|cx| s.poll_handshake(cx)))?
+                    .map_err(|e| handshake_fail(&e))?;
+                Io::Tunnel(Box::new(s))
+            }
+        };
+        let sent = Arc::new(AtomicBool::new(false));
+        let marked = Marked { io, sent: sent.clone(), wrote: false };
+        let (sender, conn) = drive(
+            env,
+            &ctx,
+            &tasks,
+            &cancel,
+            limit(t.send),
+            http1::Builder::new().title_case_headers(true).handshake::<_, Full<Bytes>>(marked),
+        )?
+        .map_err(|e| hyper_fail(&e))?;
+        hyper::rt::Executor::execute(&tasks, async move {
+            let _ = conn.await;
+        });
+        let req = self.build(proxy.is_some() && !self.url.secure)?;
+        let mut sender = sender;
+        let response: Pending = Box::pin(sender.send_request(req));
+        let mut live = Live { tasks, ctx, sent, response, _sender: sender, early: None };
+        let Live { tasks, ctx, sent, response, .. } = &mut live;
+        let early = drive(
+            env,
+            ctx,
+            tasks,
+            &cancel,
+            limit(t.send),
+            std::future::poll_fn(|cx| {
+                if let Poll::Ready(r) = response.as_mut().poll(cx) {
+                    return Poll::Ready(Some(r));
+                }
+                if sent.load(Ordering::Acquire) { Poll::Ready(None) } else { Poll::Pending }
+            }),
+        )?;
+        if let Some(Err(e)) = &early {
+            return Err(hyper_fail(e));
+        }
+        live.early = early;
+        self.live = Some(live);
+        Ok(())
+    }
+
+    /// A `CONNECT` tunnel to the URL's host through the proxy on `tcp`.
+    fn tunnel(
+        &self,
+        env: &Env<'_>,
+        ctx: &Arc<IoCtx>,
+        tasks: &Tasks,
+        tcp: TcpStream,
+    ) -> Result<hyper::upgrade::Upgraded, Fail> {
+        let t = self.timeouts;
+        let cancel = self.cancel.clone();
+        let (mut sender, conn) =
+            drive(env, ctx, tasks, &cancel, limit(t.send), http1::Builder::new().handshake::<_, Full<Bytes>>(tcp))?
+                .map_err(|e| hyper_fail(&e))?;
+        hyper::rt::Executor::execute(tasks, async move {
+            let _ = conn.with_upgrades().await;
+        });
+        let authority = self.url.host_port();
+        let mut b = http::Request::builder().method(Method::CONNECT).uri(authority.as_str());
+        b = b.header(header::HOST, authority.as_str());
+        if let Some(a) = &self.session.agent {
+            b = b.header(header::USER_AGENT, a.as_str());
+        }
+        let req = b.body(Full::new(Bytes::new())).map_err(|_| Fail::err(error::INVALID_URL))?;
+        let resp = drive(env, ctx, tasks, &cancel, limit(t.receive), sender.send_request(req))?
+            .map_err(|_| Fail::err(error::CANNOT_CONNECT))?;
+        if !resp.status().is_success() {
+            return Err(Fail::err(error::CANNOT_CONNECT));
+        }
+        drive(env, ctx, tasks, &cancel, limit(t.receive), hyper::upgrade::on(resp))?
+            .map_err(|_| Fail::err(error::CANNOT_CONNECT))
+    }
+
+    /// The request for the URL now; `absolute` for a plain proxy.
+    fn build(&mut self, absolute: bool) -> Result<http::Request<Full<Bytes>>, Fail> {
+        let uri = if absolute { self.url.text() } else { self.url.target.clone() };
+        let version = if self.target.http10 { Version::HTTP_10 } else { Version::HTTP_11 };
+        let mut b = http::Request::builder().method(self.method.clone()).uri(uri.as_str()).version(version);
+        let mut lines: Vec<(String, String)> = Vec::new();
+        let has = |n: &HeaderName| self.extra.iter().any(|(e, _)| e == n);
+        let mut add = |n: &str, v: String| lines.push((n.to_string(), v));
+        if !has(&header::HOST) {
+            add("Host", self.url.authority());
+        }
+        if let Some(a) = &self.session.agent
+            && !has(&header::USER_AGENT)
+        {
+            add("User-Agent", a.clone());
+        }
+        if let Some(a) = &self.target.accept
+            && !has(&header::ACCEPT)
+        {
+            add("Accept", a.clone());
+        }
+        if let Some(r) = &self.target.referrer
+            && !has(&header::REFERER)
+        {
+            add("Referer", r.clone());
+        }
+        for (n, v) in &self.extra {
+            add(n.as_str(), v.to_str().unwrap_or_default().to_string());
+        }
+        let wants_length = !self.body.is_empty() || matches!(self.method, Method::POST | Method::PUT);
+        if wants_length && !has(&header::CONTENT_LENGTH) && !has(&header::TRANSFER_ENCODING) {
+            add("Content-Length", self.body.len().to_string());
+        }
+        let mut text =
+            format!("{} {} {}\r\n", self.method, uri, if self.target.http10 { "HTTP/1.0" } else { "HTTP/1.1" });
+        for (n, v) in &lines {
+            b = b.header(n.as_str(), v.as_str());
+            text.push_str(&format!("{n}: {v}\r\n"));
+        }
+        self.request_text = text;
+        b.body(Full::new(self.body.clone())).map_err(|_| Fail::err(error::INVALID_PARAMETER))
+    }
+
+    /// The URL a response redirects to, under Windows' default policy
+    /// (D750 item 5), if it is followed.
+    fn redirect(&self, resp: &Response<Incoming>) -> Option<Url> {
+        if !matches!(resp.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
+            return None;
+        }
+        let loc = resp.headers().get(header::LOCATION)?.to_str().ok()?;
+        let next = self.url.join(loc)?;
+        (!(self.url.secure && !next.secure)).then_some(next)
+    }
+
+    /// `WinHttpReceiveResponse`: the final response's headers. Returns the
+    /// redirects followed.
+    pub fn receive(&mut self, env: &Env<'_>) -> Result<u32, Fail> {
+        if self.phase != Phase::Sent {
+            return Err(Fail::err(error::INCORRECT_HANDLE_STATE));
+        }
+        let r = self.receive_inner(env);
+        if r.is_err() {
+            self.live = None;
+            self.phase = Phase::Open;
+        }
+        r
+    }
+
+    fn receive_inner(&mut self, env: &Env<'_>) -> Result<u32, Fail> {
+        let cancel = self.cancel.clone();
+        loop {
+            let mut live = self.live.take().ok_or(Fail::err(error::INCORRECT_HANDLE_STATE))?;
+            let resp = match live.early.take() {
+                Some(r) => r,
+                None => {
+                    let Live { tasks, ctx, response, .. } = &mut live;
+                    drive(env, ctx, tasks, &cancel, limit(self.timeouts.receive), response.as_mut())?
+                }
+            }
+            .map_err(|e| hyper_fail(&e))?;
+            if let Some(next) = self.redirect(&resp) {
+                if self.redirects.len() >= MAX_REDIRECTS {
+                    return Err(Fail::err(error::REDIRECT_FAILED));
+                }
+                let status = resp.status();
+                drop(resp);
+                live.tasks.clear();
+                drop(live);
+                self.redirects.push(next.text());
+                self.url = next;
+                if matches!(status, StatusCode::MOVED_PERMANENTLY | StatusCode::FOUND | StatusCode::SEE_OTHER)
+                    && self.method != Method::HEAD
+                {
+                    if self.method != Method::GET {
+                        self.method = Method::GET;
+                    }
+                    self.body = Bytes::new();
+                    self.extra.retain(|(n, _)| n != header::CONTENT_LENGTH && n != header::CONTENT_TYPE);
+                }
+                self.establish(env)?;
+                continue;
+            }
+            let (parts, body) = resp.into_parts();
+            let reason = parts
+                .extensions
+                .get::<hyper::ext::ReasonPhrase>()
+                .map(|r| String::from_utf8_lossy(r.as_bytes()).into_owned())
+                .or_else(|| parts.status.canonical_reason().map(str::to_string))
+                .unwrap_or_default();
+            let version = match parts.version {
+                Version::HTTP_10 => (1, 0),
+                Version::HTTP_09 => (0, 9),
+                _ => (1, 1),
+            };
+            let headers = parts
+                .headers
+                .iter()
+                .map(|(n, v)| (n.as_str().to_string(), String::from_utf8_lossy(v.as_bytes()).into_owned()))
+                .collect();
+            self.head = Some(Head { status: parts.status.as_u16(), version, reason, headers });
+            self.eof = self.method == Method::HEAD || body.is_end_stream();
+            self.body_in = Some(body);
+            self.reader = Some((live.tasks.clone(), live.ctx.clone()));
+            self.live = None;
+            // The sender stays alive with the tasks: dropping it now would
+            // let the connection close before the body is read.
+            let Live { _sender, .. } = live;
+            hyper::rt::Executor::execute(&self.reader.as_ref().expect("set above").0, async move {
+                let _keep = _sender;
+                std::future::pending::<()>().await;
+            });
+            self.phase = Phase::Received;
+            return Ok(self.redirects.len() as u32);
+        }
+    }
+
+    /// Wait for one more body frame, unless the end is reached.
+    fn fill(&mut self, env: &Env<'_>) -> Result<(), Fail> {
+        let cancel = self.cancel.clone();
+        while self.buf.is_empty() && !self.eof {
+            let (tasks, ctx) = self.reader.clone().ok_or(Fail::err(error::INCORRECT_HANDLE_STATE))?;
+            let Some(body) = self.body_in.as_mut() else {
+                self.eof = true;
+                break;
+            };
+            let frame = drive(
+                env,
+                &ctx,
+                &tasks,
+                &cancel,
+                limit(self.timeouts.receive),
+                std::future::poll_fn(|cx| Pin::new(&mut *body).poll_frame(cx)),
+            )?;
+            match frame {
+                None => {
+                    self.eof = true;
+                    if let Some((t, _)) = self.reader.take() {
+                        t.clear();
+                    }
+                }
+                Some(Ok(f)) => {
+                    if let Ok(d) = f.into_data()
+                        && !d.is_empty()
+                    {
+                        self.buf.push_back(d);
+                    }
+                }
+                Some(Err(e)) => return Err(hyper_fail(&e)),
+            }
+        }
+        Ok(())
+    }
+
+    /// `WinHttpQueryDataAvailable`: the bytes buffered, after waiting for
+    /// some if none are (0 at the end).
+    pub fn available(&mut self, env: &Env<'_>) -> Result<u32, Fail> {
+        if self.phase != Phase::Received {
+            return Err(Fail::err(error::INCORRECT_HANDLE_STATE));
+        }
+        self.fill(env)?;
+        Ok(self.buf.iter().map(Bytes::len).sum::<usize>().min(u32::MAX as usize) as u32)
+    }
+
+    /// `WinHttpReadData`: at most `max` body bytes, after waiting for some
+    /// if none are buffered (empty at the end).
+    pub fn read(&mut self, env: &Env<'_>, max: usize) -> Result<Vec<u8>, Fail> {
+        if self.phase != Phase::Received {
+            return Err(Fail::err(error::INCORRECT_HANDLE_STATE));
+        }
+        if max == 0 {
+            return Ok(Vec::new());
+        }
+        self.fill(env)?;
+        let mut out = Vec::new();
+        while out.len() < max {
+            let Some(front) = self.buf.front_mut() else { break };
+            let n = front.len().min(max - out.len());
+            out.extend_from_slice(&front.split_to(n));
+            if front.is_empty() {
+                self.buf.pop_front();
+            }
+        }
+        Ok(out)
+    }
+}
+
+impl Drop for Request {
+    fn drop(&mut self) {
+        if let Some((t, _)) = self.reader.take() {
+            t.clear();
+        }
+        if let Some(l) = self.live.take() {
+            l.tasks.clear();
+        }
+    }
+}

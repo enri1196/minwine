@@ -1,0 +1,3 @@
+minwine[guest]: SDL video driver: wayland
+minwine[guest]: app identity: app id minwine.openttd (derived), name "OpenTTD", version 15.3; xdg-toplevel-icon-v1 absent
+minwine[guest]: winhttp.dll!WinHttpOpen is not implemented: terminating with STATUS_NOT_IMPLEMENTED

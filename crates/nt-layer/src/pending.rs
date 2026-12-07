@@ -279,8 +279,17 @@ pub trait Executor: Send + Sync + std::fmt::Debug {
         let _ = (fd, events, sink);
         Err(NtStatus::NOT_SUPPORTED)
     }
-    /// Cancel a [`Executor::poll_once`] poll; its sink runs with
-    /// `-ECANCELED` unless it already ran.
+    /// Arm a one-shot timeout `after` from now on the monotonic clock
+    /// (D750): `sink` runs once on the executor's thread, without the
+    /// NT-layer lock, with `-ETIME` at the expiry (`-ECANCELED` after
+    /// [`Executor::remove_poll`]). Returns its key. An executor that cannot
+    /// (the default) refuses.
+    fn sleep_once(&self, after: std::time::Duration, sink: Box<dyn FnOnce(i32) + Send>) -> Result<u64, NtStatus> {
+        let _ = (after, sink);
+        Err(NtStatus::NOT_SUPPORTED)
+    }
+    /// Cancel a [`Executor::poll_once`] poll or a [`Executor::sleep_once`]
+    /// timeout; its sink runs with `-ECANCELED` unless it already ran.
     fn remove_poll(&self, key: u64) {
         let _ = key;
     }

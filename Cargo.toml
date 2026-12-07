@@ -108,6 +108,18 @@ ml-dsa = { version = "=0.1.2", default-features = false, features = ["zeroize", 
 # at their newest versions; no alloc.
 der = { version = "=0.8.3", default-features = false }
 const-oid = { version = "=0.10.3", default-features = false }
+# winhttp's HTTP/1.1 and TLS (D750): hyper's client state machine on
+# minwine's own reactor (no tokio runtime, no hyper-util), rustls through
+# its sans-I/O API with the aws-lc-rs provider, the host's CA bundle.
+hyper = { version = "=1.13.1", default-features = false, features = ["client", "http1"] }
+http = { version = "=1.6.0", default-features = false, features = ["std"] }
+http-body = { version = "=1.1.0", default-features = false }
+http-body-util = { version = "=0.1.5", default-features = false }
+bytes = { version = "=1.12.2", default-features = false, features = ["std"] }
+rustls = { version = "=0.23.48", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rustls-native-certs = { version = "=0.8.5", default-features = false }
+# Test certificates generated inside crates/http's tests (D750).
+rcgen = { version = "=0.14.12", default-features = false, features = ["aws_lc_rs", "crypto"] }
 # Host-test cross-checks only (D580 item 2, D586 item 2).
 hkdf = { version = "=0.13.0", default-features = false }
 kbkdf = { version = "=0.1.0-rc.1", default-features = false }
@@ -138,6 +150,7 @@ sys = { path = "crates/sys" }
 registry = { path = "crates/registry" }
 platform = { path = "crates/platform" }
 winsock = { path = "crates/winsock" }
+http-client = { path = "crates/http" }
 
 [profile.dev]
 panic = "unwind"

@@ -1481,6 +1481,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "winhttp"
+version = "0.0.0"
+dependencies = [
+ "certs",
+ "guest-build",
+ "guest-common",
+ "inet",
+ "nt-types",
+]
+
+[[package]]
 name = "wininet"
 version = "0.0.0"
 dependencies = [

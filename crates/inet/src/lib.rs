@@ -256,5 +256,7 @@ pub fn fit(cap: u32, len: usize) -> Result<(), u32> {
     if (len as u64) < u64::from(cap) { Ok(()) } else { Err(u32::try_from(len + 1).unwrap_or(u32::MAX)) }
 }
 
+pub mod winhttp;
+
 #[cfg(test)]
 mod tests;

@@ -49,6 +49,7 @@ pub mod fastsync;
 pub mod files;
 mod fsctl;
 pub mod handles;
+pub mod http;
 mod idhash;
 mod info;
 pub mod inherit;
@@ -224,6 +225,8 @@ pub enum Blocking {
     Console(console::TerminalWrite),
     /// A Winsock call that waits for readiness, or the resolver (D749).
     Socket(sockets::Wait),
+    /// A winhttp request's send, receive, available or read (D750).
+    Http(http::Wait),
 }
 
 /// How a blocking call ended.
@@ -279,6 +282,7 @@ impl Blocking {
             }
             Blocking::Console(w) => return Unblocked::Reply(w.run()),
             Blocking::Socket(w) => return w.run(),
+            Blocking::Http(w) => return w.run(),
             Blocking::Wait(w) => w.run(),
             Blocking::Remove(r) => r.run(),
             Blocking::PipeWait(w) => return Unblocked::Reply(w.run()),
@@ -398,6 +402,8 @@ pub struct NtLayer {
     /// The console this process is attached to (M9 Task 40, D651); `None`
     /// is D57's process without a console.
     console: Option<Arc<console::Console>>,
+    /// winhttp's sessions and requests (D750).
+    http: http::Objects,
     /// The event a wait on the console's input handles waits for (D652
     /// item 4): set while input is there.
     console_ready: Option<sync::SyncObject>,
@@ -500,6 +506,7 @@ impl NtLayer {
             share: None,
             registry,
             console: None,
+            http: http::Objects::default(),
             console_ready: None,
             pseudoconsoles: std::collections::HashMap::new(),
             console_terminal: None,
@@ -1254,6 +1261,15 @@ impl NtLayer {
                 return match sockets::request(self, ctx, handle, op, input, output, output_length, return_length) {
                     Ok(sockets::Done::Reply(r)) => Handled::Reply(r),
                     Ok(sockets::Done::Block(w)) => Handled::Block(Blocking::Socket(w)),
+                    Err(s) => Handled::Reply(NtReply::Status(s)),
+                };
+            }
+            // winhttp's private call (D750): a request's network work runs
+            // without this lock.
+            NtRequest::Http { object, op, input, output, output_length, return_length } => {
+                return match http::request(self, ctx, object, op, input, output, output_length, return_length) {
+                    Ok(http::Done::Reply(r)) => Handled::Reply(r),
+                    Ok(http::Done::Block(w)) => Handled::Block(Blocking::Http(w)),
                     Err(s) => Handled::Reply(NtReply::Status(s)),
                 };
             }

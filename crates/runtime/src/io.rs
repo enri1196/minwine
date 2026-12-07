@@ -174,7 +174,19 @@ pub struct PollKey(u64);
 enum Command {
     Submit(AsyncJob),
     Cancel(CancelTicket),
-    Poll { key: PollKey, fd: Holder, events: u32, sink: PollSink },
+    Poll {
+        key: PollKey,
+        fd: Holder,
+        events: u32,
+        sink: PollSink,
+    },
+    /// A one-shot timeout on the poll table (D750): `at` in nanoseconds on
+    /// `CLOCK_MONOTONIC`; its sink runs with `-ETIME`, or `-ECANCELED`.
+    Sleep {
+        key: PollKey,
+        at: u64,
+        sink: PollSink,
+    },
     RemovePoll(PollKey),
 }
 
@@ -568,6 +580,23 @@ impl Executor for Handle {
         }
         let key = PollKey(self.0.next_poll.fetch_add(1, Ordering::Relaxed) & ((1 << 56) - 1));
         if let Err(Command::Poll { .. }) = push(&self.0, Command::Poll { key, fd, events, sink }) {
+            self.0.polls.fetch_sub(1, Ordering::AcqRel);
+            return Err(NtStatus::IO_DEVICE_ERROR);
+        }
+        Ok(key.0)
+    }
+
+    /// A one-shot timeout for winhttp's requests (D750 item 3): an
+    /// `IORING_OP_TIMEOUT` on the poll table, so `remove_poll` cancels it.
+    fn sleep_once(&self, after: Duration, sink: Box<dyn FnOnce(i32) + Send>) -> Result<u64, NtStatus> {
+        start(&self.0).map_err(|_| NtStatus::NOT_SUPPORTED)?;
+        if self.0.polls.fetch_add(1, Ordering::AcqRel) >= MAX_POLLS {
+            self.0.polls.fetch_sub(1, Ordering::AcqRel);
+            return Err(NtStatus::INSUFFICIENT_RESOURCES);
+        }
+        let key = PollKey(self.0.next_poll.fetch_add(1, Ordering::Relaxed) & ((1 << 56) - 1));
+        let at = sys::timer::monotonic_ns().saturating_add(u64::try_from(after.as_nanos()).unwrap_or(u64::MAX));
+        if let Err(Command::Sleep { .. }) = push(&self.0, Command::Sleep { key, at, sink }) {
             self.0.polls.fetch_sub(1, Ordering::AcqRel);
             return Err(NtStatus::IO_DEVICE_ERROR);
         }
@@ -1007,6 +1036,10 @@ impl Loop {
             Command::Poll { key, fd, events, sink } => {
                 self.polls.insert(key.0, sink);
                 self.push(user_data(KIND_POLL, key.0), Op::Poll { fd, events });
+            }
+            Command::Sleep { key, at, sink } => {
+                self.polls.insert(key.0, sink);
+                self.push(user_data(KIND_POLL, key.0), Op::Timeout { at, realtime: false });
             }
             Command::RemovePoll(key) => {
                 if self.polls.contains_key(&key.0) {
@@ -1529,7 +1562,7 @@ impl Loop {
                     }
                     self.tickets.insert(raw, t);
                 }
-                Command::Poll { sink, .. } => {
+                Command::Poll { sink, .. } | Command::Sleep { sink, .. } => {
                     self.shared.polls.fetch_sub(1, Ordering::AcqRel);
                     sink(-codes::ECANCELED)
                 }

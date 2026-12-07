@@ -3816,6 +3816,35 @@ run of `m9_winsock` (`.github/workflows/m9-winsock-windows.yml`,
 prepared, not run), the open questions of D749 (gethostname's source,
 cross-process `WSADuplicateSocketW`, getprotobyname/getservbyname/
 getservbyport for Python's `_socket.pyd`).
+Follow-up after close, WinHTTP (2026-12-07, D750, amends D735; the
+user's decision of that day: a full implementation of the twelve WinHTTP
+functions OpenTTD 15.3 imports, real HTTP and HTTPS on established crates;
+and, the same day, hyper on minwine's own reactor rather than a blocking
+client): winhttp.dll is a guest DLL (base `0x3FF8_2700_0000`) and leaves
+`docs/absent-dlls.txt`. It keeps the `HINTERNET` handles, checks every
+argument and runs the status callbacks (asynchronous sessions on a guest
+worker thread per request); every host operation is the private syscall
+158 `MinwineHttp` (`nt_types::http`) on host ids, not NT handles. The host
+side, `crates/http` (package `http-client`), runs hyper 1.13.1's HTTP/1.1
+client and rustls 0.23.48 (aws-lc-rs 1.19.0) with hyper's runtime traits
+implemented on the io_uring reactor: readiness polls (`poll_once`) for the
+socket and a new `Executor::sleep_once` (`IORING_OP_TIMEOUT` on the poll
+table) for the timer, driven by a parking `block_on` off the NT-layer
+lock; DNS is glibc's on a short-lived thread. Trust: the host's CA bundle
+plus the prefix's machine root store. WinHttpCrackUrl reuses `crates/inet`
+with WinHTTP's differences. Tests: 12 `http-client` host tests against
+loopback HTTP, TLS (an rcgen test CA) and proxy servers; 3 NT-layer tests;
+a reactor test; self-checking case `t46_winhttp` (sync and async, OpenTTD's
+callback pattern, its own winsock loopback server). OpenTTD now passes
+`WinHttpOpen` and stops at `usp10.dll!ScriptItemize` (Uniscribe, an absent
+DLL; `docs/m9-evidence/task46-openttd/README.md`): the next step is the
+user's (implement usp10's seven functions, or `prefer_sprite_font = true`
+in the case). OpenTTD 15.3's only HTTP requests are its survey (only with
+`participate_survey = yes`) and BaNaNaS content (GUI only); the case adds
+`private.cfg` with `participate_survey = no`, and target runs point the
+minwine engine's proxy variables at a closed loopback port. Rule
+`t46-winhttp` (T46, `target-blockers`) replaces `absent-winhttp`; twelve
+`partial` rows. Left: usp10; a native run behind `t46_winhttp`.
 
 Execution record
 Owner / agent / session: main session (enri1196) with implementation subagents (steps 1 to 4 in the shared checkout; the corpus confirmation and the Doom performance slice in separate worktrees, cherry-picked); a cloud session (Winsock, pull request 21, merged after close).

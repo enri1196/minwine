@@ -1,0 +1,57 @@
+{
+  "schema": "minwine-target-result/1",
+  "target": "openttd",
+  "engine": "minwine",
+  "experiment": false,
+  "verdict": "fail",
+  "runs": [
+    {
+      "run": "month",
+      "status": "fail",
+      "ended": "2",
+      "steps": [],
+      "checks": [
+        {
+          "check": "file-line openttd-end.log Date: 1950-01-01",
+          "ok": false,
+          "detail": "openttd-end.log: No such file or directory (os error 2)"
+        },
+        {
+          "check": "file-line openttd-end.log Executing scheduled script file 'scripts/month.scr'...",
+          "ok": false,
+          "detail": "openttd-end.log: No such file or directory (os error 2)"
+        },
+        {
+          "check": "file-line openttd-end.log Date: 1950-02-01",
+          "ok": false,
+          "detail": "openttd-end.log: No such file or directory (os error 2)"
+        },
+        {
+          "check": "file-line openttd-end.log Map successfully saved to 'end.sav'.",
+          "ok": false,
+          "detail": "openttd-end.log: No such file or directory (os error 2)"
+        },
+        {
+          "check": "file-same openttd-end.log expected-end.log",
+          "ok": false,
+          "detail": "openttd-end.log: No such file or directory (os error 2)"
+        },
+        {
+          "check": "file-line save/end.sav OTTX*",
+          "ok": false,
+          "detail": "save/end.sav: No such file or directory (os error 2)"
+        },
+        {
+          "check": "exit 0",
+          "ok": false,
+          "detail": "ended 2"
+        }
+      ],
+      "leaked": [],
+      "stdout": "target/targets-run/openttd/20261207T181617Z-minwine/runs/month/stdout",
+      "stderr": "target/targets-run/openttd/20261207T181617Z-minwine/runs/month/stderr",
+      "lookup_misses": "target/targets-run/openttd/20261207T181617Z-minwine/runs/month/lookup-misses"
+    }
+  ],
+  "leaked_after_sway": []
+}

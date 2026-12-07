@@ -681,7 +681,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   fail-closed thunk named `dll!function`, LoadLibrary succeeds and
   GetProcAddress returns NULL (the name looked up is named in the
   lookup-miss log, D745). ws2_32 left the list with Task 46's Winsock
-  (D749).
+  (D749), winhttp with its HTTP client (D750).
 - Small DLLs (M9 Task 46, D736, D737): msimg32.dll (AlphaBlend,
   TransparentBlt and GradientFill, forwarders to gdi32's new
   GdiTransparentBlt and GdiGradientFill; no dithering below 24 bpp),
@@ -796,6 +796,20 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   WSAAsyncSelect, raw sockets, cross-process WSADuplicateSocket, port
   stealing, ReadFile/WriteFile on a socket; every other export is absent
   and fails closed. No native run yet.
+- WinHTTP (M9 Task 46 follow-up, D750): winhttp.dll exports the twelve
+  functions OpenTTD 15.3 imports (WinHttpOpen, Connect, OpenRequest,
+  SendRequest, ReceiveResponse, QueryDataAvailable, ReadData,
+  QueryHeaders, SetStatusCallback, SetTimeouts, CrackUrl, CloseHandle),
+  with real HTTP/1.1 and HTTPS: hyper's client and rustls (aws-lc-rs) run
+  in the host on the io_uring reactor, one private syscall (158
+  `MinwineHttp`) away; chunked and Content-Length bodies, redirects
+  (Windows' default policy), timeouts, the host's proxy variables or a
+  named proxy (CONNECT for HTTPS), the host's CA bundle plus the prefix's
+  machine root store. Asynchronous sessions run their callbacks on a
+  guest worker thread per request. Not implemented: WinHttpWriteData,
+  options, authentication, WebSockets, connection reuse across requests,
+  the informational callbacks (resolving, connecting, sending); every
+  other export is absent and fails closed. No native run yet.
 - Write watches (M9 Task 52, D729, D730): `MEM_WRITE_WATCH` with
   `MEM_RESERVE`, GetWriteWatch, ResetWriteWatch and their Nt/Zw calls, with
   the argument checks, order and answers of native runs r1 to r3. A watched
