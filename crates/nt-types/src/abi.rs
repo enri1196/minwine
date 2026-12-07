@@ -54,6 +54,7 @@ mod shell;
 mod user;
 mod uxtheme;
 mod win32;
+mod winsock;
 mod x3daudio;
 mod xaudio2;
 mod xinput;
@@ -171,6 +172,10 @@ pub use win32::{
     ProcessorNumber, SecurityAttributes, StartupInfoExW, StartupInfoW, SystemBasicInformation, SystemInfo,
     SystemPowerStatus, SystemProcessorInformation, SystemTime, ThreadBasicInformation, TimeZoneInformation,
     Win32FileAttributeData, Win32FindDataW, Win32FindStreamData,
+};
+pub use winsock::{
+    AddrInfo, FD_ARRAY_OFFSET, FD_SET_SIZE, FD_SETSIZE, HostEnt, InterfaceInfo, SockAddrIn, SockAddrIn6, TimeVal,
+    WSAPROTOCOL_INFOA_SIZE, WSAPROTOCOL_INFOW_SIZE, WsaData, WsaNetworkEvents, WsaPollFd, protocol_info,
 };
 pub use x3daudio::{
     X3dAudioCone, X3dAudioDistanceCurve, X3dAudioDistanceCurvePoint, X3dAudioDspSettings, X3dAudioEmitter,

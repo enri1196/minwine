@@ -18,6 +18,7 @@ display.workspace = true
 controls.workspace = true
 keyboard.workspace = true
 zune-png.workspace = true
+winsock.workspace = true
 
 [dev-dependencies]
 pe.workspace = true

@@ -16,6 +16,7 @@ pub mod layout;
 pub mod memory;
 pub mod registry;
 pub mod section;
+pub mod socket;
 pub mod status;
 pub mod sync;
 pub mod syscall;

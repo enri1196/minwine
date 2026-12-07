@@ -83,6 +83,8 @@ pub mod kind {
     /// A console handle (D651): input or output. The console itself comes
     /// with the bootstrap's console section.
     pub const CONSOLE: u16 = 14;
+    /// A Winsock socket (D738 item 11): its descriptor crosses.
+    pub const SOCKET: u16 = 15;
 }
 
 /// One inherited handle (D271).
@@ -142,6 +144,17 @@ pub enum Inherited {
         id: ObjId,
         name: Option<Vec<u16>>,
     },
+    /// A Winsock socket (D738 item 11): its descriptor crosses with the
+    /// neutral family, type and protocol (`nt_types::socket`), its
+    /// blocking mode and whether it listens. Its event selection does not.
+    Socket {
+        fd: u32,
+        family: u32,
+        kind: u32,
+        protocol: u32,
+        nonblocking: bool,
+        listening: bool,
+    },
     /// An anonymous pipe end (D282): its descriptor crosses, so both
     /// processes hold one open file description.
     Pipe {
@@ -181,6 +194,7 @@ impl Inherited {
             Inherited::Section { .. } => kind::SECTION,
             Inherited::Port { .. } => kind::IO_COMPLETION,
             Inherited::Pipe { .. } => kind::PIPE,
+            Inherited::Socket { .. } => kind::SOCKET,
         }
     }
 
@@ -188,7 +202,7 @@ impl Inherited {
     pub fn fds(&self) -> Vec<u32> {
         match self {
             Inherited::File { fd, host, .. } => std::iter::once(*fd).chain(host.as_ref().map(|h| h.0)).collect(),
-            Inherited::Section { fd, .. } | Inherited::Pipe { fd, .. } => vec![*fd],
+            Inherited::Section { fd, .. } | Inherited::Pipe { fd, .. } | Inherited::Socket { fd, .. } => vec![*fd],
             _ => Vec::new(),
         }
     }
@@ -416,6 +430,17 @@ impl NtLayer {
                 Object::CngDevice(d) => Inherited::CngDevice { mode: d.mode },
                 Object::StdStream(s) => Inherited::StdStream(s),
                 Object::Console(c) => Inherited::Console { output: c.output, screen: c.screen() as u8 },
+                Object::Socket(s) => {
+                    let (family, kind, protocol, nonblocking) = s.info();
+                    Inherited::Socket {
+                        fd: fds.index(Arc::as_ptr(&s) as usize, s.descriptor().as_fd())?,
+                        family,
+                        kind,
+                        protocol,
+                        nonblocking,
+                        listening: s.listening(),
+                    }
+                }
                 Object::Sync(s) => {
                     let id = if s.kind == SyncKind::Timer {
                         crate::timers::promote(self, &s)?
@@ -655,6 +680,7 @@ fn import(
         }
     }
     let mut files: HashMap<u32, Arc<FileObject>> = HashMap::new();
+    let mut socks: HashMap<u32, Arc<crate::sockets::Socket>> = HashMap::new();
     let mut syncs: HashMap<ObjId, Arc<SyncHandle>> = HashMap::new();
     let mut secs: HashMap<u32, Arc<SectionObject>> = HashMap::new();
     let mut port_objs: HashMap<ObjId, Arc<crate::ports::PortObject>> = HashMap::new();
@@ -688,6 +714,24 @@ fn import(
                     let f = Arc::new(f);
                     files.insert(*fd, f.clone());
                     Object::File(f)
+                }
+            }
+            Inherited::Socket { fd, family, kind, protocol, nonblocking, listening } => {
+                if let Some(s) = socks.get(fd) {
+                    Object::Socket(s.clone())
+                } else {
+                    let host = fds[*fd as usize].take().ok_or(bad)?;
+                    let s = Arc::new(crate::sockets::Socket::inherited(
+                        engine,
+                        host,
+                        *family,
+                        *kind,
+                        *protocol,
+                        *nonblocking,
+                        *listening,
+                    ));
+                    socks.insert(*fd, s.clone());
+                    Object::Socket(s)
                 }
             }
             Inherited::Pipe {

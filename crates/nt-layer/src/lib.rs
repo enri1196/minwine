@@ -62,6 +62,7 @@ pub mod process;
 pub mod registry;
 pub mod sections;
 pub mod share;
+pub mod sockets;
 pub mod sync;
 pub mod threads;
 pub mod timers;
@@ -221,6 +222,8 @@ pub enum Blocking {
     /// A console operation's write to its terminal (the title's `OSC 0`,
     /// D651 item 6), then its reply.
     Console(console::TerminalWrite),
+    /// A Winsock call that waits for readiness, or the resolver (D738).
+    Socket(sockets::Wait),
 }
 
 /// How a blocking call ended.
@@ -246,6 +249,8 @@ pub enum Unblocked {
 pub enum Finish {
     /// Publish a section made without the lock (D170, phase 3).
     Section(sections::Prepared),
+    /// Insert an accepted connection's handle (D738).
+    Accept(sockets::Accepted),
 }
 
 impl Blocking {
@@ -273,6 +278,7 @@ impl Blocking {
                 return Unblocked::Reply(NtReply::Status(NtStatus::SUCCESS));
             }
             Blocking::Console(w) => return Unblocked::Reply(w.run()),
+            Blocking::Socket(w) => return w.run(),
             Blocking::Wait(w) => w.run(),
             Blocking::Remove(r) => r.run(),
             Blocking::PipeWait(w) => return Unblocked::Reply(w.run()),
@@ -1097,6 +1103,7 @@ impl NtLayer {
     pub fn finish(&mut self, _ctx: &CallCtx, f: Finish) -> NtReply {
         match f {
             Finish::Section(prepared) => sections::finish(self, prepared),
+            Finish::Accept(a) => sockets::finish_accept(self, a),
         }
     }
 
@@ -1238,6 +1245,15 @@ impl NtLayer {
                     Ok(console::Done::Reply(r)) => Handled::Reply(r),
                     Ok(console::Done::Write(w)) => Handled::Block(Blocking::Console(w)),
                     Ok(console::Done::Read(op)) => Handled::Block(Blocking::Io(op)),
+                    Err(s) => Handled::Reply(NtReply::Status(s)),
+                };
+            }
+            // ws2_32's private call (D738): a wait for readiness and the
+            // resolver run without this lock.
+            NtRequest::Socket { handle, op, input, output, output_length, return_length } => {
+                return match sockets::request(self, ctx, handle, op, &input, output, output_length, return_length) {
+                    Ok(sockets::Done::Reply(r)) => Handled::Reply(r),
+                    Ok(sockets::Done::Block(w)) => Handled::Block(Blocking::Socket(w)),
                     Err(s) => Handled::Reply(NtReply::Status(s)),
                 };
             }
@@ -1589,6 +1605,13 @@ impl NtLayer {
         {
             self.registry.closing(k);
             registry::hivefile::closed(self, k);
+        }
+        // The last handle of a socket wakes the calls waiting on it with
+        // WSAEINTR (D738 item 3).
+        if let Object::Socket(s) = &e.object
+            && !self.handles.contains_socket(s)
+        {
+            sockets::closing(s);
         }
         // The last handle of a completion port closes it (D267 item 8).
         if let Object::IoCompletion(p) = &e.object

@@ -128,6 +128,7 @@ fn type_name(o: &Object) -> &'static str {
         | Object::NullDevice
         | Object::NamedPipeRoot
         | Object::CngDevice(_)
+        | Object::Socket(_)
         | Object::Console(_) => "File",
         Object::Process | Object::Child(_) => "Process",
         Object::Thread(_) | Object::ChildThread(_) => "Thread",
@@ -208,6 +209,7 @@ pub(crate) fn query(
                 }
                 Object::NullDevice => r"\Device\Null".to_string(),
                 Object::CngDevice(_) => r"\Device\CNG".to_string(),
+                Object::Socket(_) => r"\Device\Afd".to_string(),
                 // `handles-object-name-*` (D651 item 3).
                 Object::Console(_) => r"\Device\ConDrv".to_string(),
                 Object::StdStream(StdStream::Stdin | StdStream::Stdout | StdStream::Stderr) => String::new(),

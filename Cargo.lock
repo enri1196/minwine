@@ -967,6 +967,7 @@ dependencies = [
  "registry",
  "rtl",
  "sys",
+ "winsock",
  "zune-png",
 ]
 
@@ -1702,6 +1703,13 @@ dependencies = [
 
 [[package]]
 name = "winmm"
+version = "0.0.0"
+dependencies = [
+ "nt-types",
+]
+
+[[package]]
+name = "winsock"
 version = "0.0.0"
 dependencies = [
  "nt-types",

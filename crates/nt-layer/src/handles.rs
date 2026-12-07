@@ -289,6 +289,8 @@ pub enum Object {
     CngDevice(crate::cng::CngDevice),
     /// A console's input buffer or screen buffer (M9 Task 40, D651).
     Console(crate::console::ConsoleHandle),
+    /// A Winsock socket (M9 Task 46, D738): a host IPv4 or IPv6 socket.
+    Socket(Arc<crate::sockets::Socket>),
     /// A real handle to the current process, from duplicating `-1` (M4).
     Process,
     /// A thread (M6): from host registration, `NtOpenThread`, or
@@ -458,6 +460,12 @@ impl HandleTable {
     /// when deciding whether a close releases the object's byte-range locks.
     pub fn contains_file(&self, file: &Arc<FileObject>) -> bool {
         self.slots.iter().flatten().any(|e| matches!(&e.object, Object::File(f) if Arc::ptr_eq(f, file)))
+    }
+
+    /// Is a handle to the socket `s` still open? (Blocked calls hold it
+    /// too, D738.)
+    pub fn contains_socket(&self, s: &Arc<crate::sockets::Socket>) -> bool {
+        self.slots.iter().flatten().any(|e| matches!(&e.object, Object::Socket(q) if Arc::ptr_eq(q, s)))
     }
 
     /// Is a handle to the key object `k` still open?

@@ -385,6 +385,15 @@ fn encode_record(w: &mut Writer, r: &HandleRecord) {
             p.u32(event.is_some() as u32);
         }
         Inherited::NullDevice => {}
+        // D738 item 11: descriptor, family, type, protocol, then flags
+        // (1 non-blocking, 2 listening).
+        Inherited::Socket { fd, family, kind, protocol, nonblocking, listening } => {
+            p.u32(*fd);
+            p.u32(*family);
+            p.u32(*kind);
+            p.u32(*protocol);
+            p.u32(u32::from(*nonblocking) | (u32::from(*listening) << 1));
+        }
         Inherited::CngDevice { mode } => p.u32(*mode),
         Inherited::StdStream(s) => p.u8(*s as u8),
         // 0 the input buffer, 1 + slot a screen buffer (D653 item 4).
@@ -722,6 +731,20 @@ fn decode_record(r: &mut Reader<'_>) -> R<HandleRecord> {
         kind::IO_COMPLETION => {
             let id = ObjId { slot: p.u32()?, generation: p.u32()? };
             Inherited::Port { id, name: decode_name(&mut p)? }
+        }
+        kind::SOCKET => {
+            use nt_types::socket::{family as fam, kind as ty, proto};
+            let (fd, family, kind, protocol, flags) = (p.u32()?, p.u32()?, p.u32()?, p.u32()?, p.u32()?);
+            if ![fam::V4, fam::V6].contains(&family)
+                || ![ty::STREAM, ty::DGRAM].contains(&kind)
+                || ![proto::TCP, proto::UDP].contains(&protocol)
+            {
+                return Err(bad("unknown socket"));
+            }
+            if flags & !3 != 0 {
+                return Err(bad("unknown socket flags"));
+            }
+            Inherited::Socket { fd, family, kind, protocol, nonblocking: flags & 1 != 0, listening: flags & 2 != 0 }
         }
         kind::PIPE => {
             let fd = p.u32()?;

@@ -1,0 +1,27 @@
+//! ws2_32's pure logic (M9 Task 46, D738).
+//!
+//! `no_std`, no allocator, no `unsafe`, and no dependency but `nt-types`
+//! (the Windows structures and `nt_types::socket`'s neutral records):
+//! `guest-dlls/ws2_32` reads and writes guest memory and asks this crate
+//! what each Windows value means; the NT layer's `sockets` module uses the
+//! errno table and the event record. The pieces:
+//!
+//! - [`error`]: the Winsock error codes and the Linux errno, glibc
+//!   resolver and NTSTATUS tables (item 9);
+//! - [`proto`]: families, types, protocols, `sockaddr`, socket options,
+//!   message flags and ioctl commands (items 4 and 8);
+//! - [`text`]: `inet_addr`, `inet_ntoa`, `inet_pton`, `inet_ntop`;
+//! - [`startup`]: `WSAStartup`'s negotiation and `WSADATA` (item 9);
+//! - [`poll`]: `select`'s and `WSAPoll`'s flags (items 5 and 6);
+//! - [`events`]: `WSAEventSelect`'s network event record (item 7).
+#![no_std]
+
+#[cfg(test)]
+extern crate std;
+
+pub mod error;
+pub mod events;
+pub mod poll;
+pub mod proto;
+pub mod startup;
+pub mod text;

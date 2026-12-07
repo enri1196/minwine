@@ -1,0 +1,1314 @@
+//! Winsock sockets (M9 Task 46, D738): `Object::Socket`, a handle to one
+//! host IPv4 or IPv6 socket plus Winsock's own state, and the operations of
+//! `MinwineSocket` (`nt_types::socket`).
+//!
+//! The host descriptor is always non-blocking. Each operation tries its
+//! host call once under the NT-layer lock; on a socket in blocking mode a
+//! call that would block becomes a [`Wait`], which the gateway runs without
+//! the lock: it arms a one-shot reactor poll (`Executor::poll_once`, D257)
+//! that notifies a sync-engine `ReadySource`, waits on that source with the
+//! call's timeout (not alertable), and tries again (D738 item 3). The last
+//! close of a socket's handles wakes every wait on it with `WSAEINTR`; the
+//! engine's owner cancel ends them at thread or process exit (D72).
+//! `WSAEventSelect` arms its own polls and sets the event from the
+//! reactor's thread (item 7). The resolver runs as a [`Wait`] too, so the
+//! lock is never held while glibc asks the network (item 10).
+
+use crate::handles::{Access, Entry, Object};
+use crate::pending::Executor;
+use crate::sync::{Engine, ReadySource, SyncBackend, SyncError, SyncObject, Timeout, WaitSpec};
+use crate::{CallCtx, NtLayer, Unblocked};
+use guest_mem::GuestPtr;
+use nt_abi::{NtReply, Output};
+use nt_types::Handle;
+use nt_types::socket::{self as ns, Addr, family, kind, op, opt, ready};
+use nt_types::status::NtStatus;
+use std::os::fd::{AsFd, OwnedFd};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+use winsock::error as we;
+use winsock::events::{Peek, Phase, Record};
+
+/// The access a socket handle carries: a file's full access.
+const SOCKET_ACCESS: u32 = 0x001F_01FF;
+
+/// How often a wait looks again when no reactor can poll for it.
+const FALLBACK_POLL: Duration = Duration::from_millis(10);
+
+/// A Winsock error as the call's status.
+pub(crate) fn wsa(e: u32) -> NtStatus {
+    ns::wsa_status(e)
+}
+
+/// A host errno as the call's status.
+fn host(errno: i32) -> NtStatus {
+    wsa(we::from_errno(errno))
+}
+
+static GENERATION: AtomicU64 = AtomicU64::new(1);
+
+/// One socket. Its handles are `Object::Socket`; blocked calls hold it too.
+#[derive(Debug)]
+pub struct Socket {
+    fd: Arc<OwnedFd>,
+    pub family: u32,
+    pub kind: u32,
+    pub protocol: u32,
+    engine: Engine,
+    st: Mutex<State>,
+}
+
+#[derive(Debug)]
+struct State {
+    nonblocking: bool,
+    phase: Phase,
+    /// A non-blocking connect failed (select's exceptfds until another
+    /// connect).
+    failed: bool,
+    /// The failed connect's error, until `SO_ERROR` reads it.
+    connect_error: Option<u32>,
+    bound: bool,
+    rcvtimeo: u32,
+    sndtimeo: u32,
+    exclusive: bool,
+    linger_on: bool,
+    linger_seconds: u16,
+    /// Its last handle closed: waits end with `WSAEINTR`.
+    closed: bool,
+    /// The sources of the calls waiting on it.
+    waiters: Vec<ReadySource>,
+    select: Option<Selection>,
+}
+
+/// `WSAEventSelect`'s state.
+#[derive(Debug)]
+struct Selection {
+    event: SyncObject,
+    record: Record,
+    /// The interest a poll is armed for.
+    armed: u32,
+    /// The reactor that polls for it (none: nothing is posted).
+    executor: Option<Arc<dyn Executor>>,
+    /// Tells this selection's polls from a replaced one's.
+    generation: u64,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+impl Socket {
+    fn new(engine: &Engine, fd: OwnedFd, fam: u32, k: u32, protocol: u32) -> Socket {
+        Socket {
+            fd: Arc::new(fd),
+            family: fam,
+            kind: k,
+            protocol,
+            engine: engine.clone(),
+            st: Mutex::new(State {
+                nonblocking: false,
+                phase: if k == kind::DGRAM { Phase::Datagram } else { Phase::Idle },
+                failed: false,
+                connect_error: None,
+                bound: false,
+                rcvtimeo: 0,
+                sndtimeo: 0,
+                exclusive: false,
+                linger_on: false,
+                linger_seconds: 0,
+                closed: false,
+                waiters: Vec::new(),
+                select: None,
+            }),
+        }
+    }
+
+    /// The host descriptor, for inheritance (D271).
+    pub fn descriptor(&self) -> &Arc<OwnedFd> {
+        &self.fd
+    }
+
+    /// Whether it listens, for inheritance.
+    pub fn listening(&self) -> bool {
+        lock(&self.st).phase == Phase::Listening
+    }
+
+    /// Family, type, protocol and blocking mode, for inheritance.
+    pub fn info(&self) -> (u32, u32, u32, bool) {
+        (self.family, self.kind, self.protocol, lock(&self.st).nonblocking)
+    }
+
+    /// A socket inherited from a parent process (D271, D738 item 11).
+    pub(crate) fn inherited(
+        engine: &Engine,
+        fd: OwnedFd,
+        fam: u32,
+        k: u32,
+        protocol: u32,
+        nonblocking: bool,
+        listening: bool,
+    ) -> Socket {
+        let s = Socket::new(engine, fd, fam, k, protocol);
+        {
+            let mut st = lock(&s.st);
+            st.nonblocking = nonblocking;
+            st.bound = true;
+            if k == kind::STREAM {
+                // A stream socket crosses listening or connected; an
+                // unconnected one's state is the host's either way.
+                st.phase = if listening { Phase::Listening } else { Phase::Connected };
+            }
+        }
+        s
+    }
+}
+
+/// The last handle to `s` closed (`NtLayer::drop_handle`): every call
+/// waiting on it wakes, and its event selection stops.
+pub(crate) fn closing(s: &Arc<Socket>) {
+    let mut st = lock(&s.st);
+    st.closed = true;
+    st.select = None;
+    for w in st.waiters.drain(..) {
+        w.notify();
+    }
+}
+
+/// What a request comes to under the lock.
+pub(crate) enum Done {
+    Reply(NtReply),
+    Block(Wait),
+}
+
+fn ok() -> Result<Done, NtStatus> {
+    Ok(Done::Reply(NtReply::Status(NtStatus::SUCCESS)))
+}
+
+/// `bytes` at `output`, and `count` at `ret` if given.
+fn out(
+    output: GuestPtr<u8>,
+    output_length: u32,
+    bytes: Vec<u8>,
+    ret: Option<(GuestPtr<u32>, u32)>,
+) -> Result<NtReply, NtStatus> {
+    if bytes.len() > output_length as usize {
+        return Err(NtStatus::BUFFER_TOO_SMALL);
+    }
+    let mut outputs = Vec::new();
+    if !bytes.is_empty() {
+        outputs.push(Output::new(output.addr(), bytes));
+    }
+    if let Some((p, v)) = ret {
+        outputs.push(Output::u32(p, v));
+    }
+    Ok(NtReply::Out { status: NtStatus::SUCCESS, outputs })
+}
+
+fn socket_of(b: &NtLayer, h: Handle) -> Result<Arc<Socket>, NtStatus> {
+    if h.is_pseudo() {
+        return Err(NtStatus::OBJECT_TYPE_MISMATCH);
+    }
+    match &b.handles.get(h)?.object {
+        Object::Socket(s) => Ok(s.clone()),
+        _ => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+    }
+}
+
+fn u32_in(input: &[u8], at: usize) -> Result<u32, NtStatus> {
+    ns::u32_at(input, at).ok_or(NtStatus::INVALID_PARAMETER)
+}
+
+fn addr_in(input: &[u8], at: usize, s: &Socket) -> Result<Addr, NtStatus> {
+    let a = Addr::decode(input.get(at..).unwrap_or(&[])).ok_or(NtStatus::INVALID_PARAMETER)?;
+    if a.family != s.family {
+        return Err(wsa(we::WSAEAFNOSUPPORT));
+    }
+    Ok(a)
+}
+
+fn deadline(ms: u32) -> Option<Instant> {
+    (ms != 0).then(|| Instant::now() + Duration::from_millis(u64::from(ms)))
+}
+
+/// One `MinwineSocket` request, under the NT-layer lock.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn request(
+    b: &mut NtLayer,
+    ctx: &CallCtx,
+    h: Handle,
+    operation: u32,
+    input: &[u8],
+    output: GuestPtr<u8>,
+    output_length: u32,
+    return_length: Option<GuestPtr<u32>>,
+) -> Result<Done, NtStatus> {
+    let waits = |b: &NtLayer| WaitCtx { engine: b.engine.clone(), executor: b.executor.clone(), owner: ctx.tid };
+    match operation {
+        op::CREATE => {
+            let c = ns::Create::decode(input).ok_or(NtStatus::INVALID_PARAMETER)?;
+            let fd = sys::ip::open(c.family, c.kind, c.protocol).map_err(host)?;
+            let s = Arc::new(Socket::new(&b.engine, fd, c.family, c.kind, c.protocol));
+            let inherit = c.flags & ns::create_flags::INHERIT != 0;
+            let handle = b.handles.insert_entry(Entry {
+                object: Object::Socket(s),
+                access: Access(SOCKET_ACCESS),
+                inherit,
+                protect: false,
+            })?;
+            return Ok(Done::Reply(out(output, output_length, handle.0.to_le_bytes().to_vec(), None)?));
+        }
+        op::RESOLVE | op::NAME_INFO | op::INTERFACES => {
+            if h.0 != 0 {
+                return Err(NtStatus::INVALID_PARAMETER);
+            }
+            return Ok(Done::Block(Wait {
+                ctx: waits(b),
+                kind: WaitKind::Host { operation, input: input.to_vec() },
+                output,
+                output_length,
+                return_length,
+            }));
+        }
+        op::POLL => return poll(b, input, output, output_length, waits(b)),
+        _ => {}
+    }
+    let s = socket_of(b, h)?;
+    match operation {
+        op::CLOSE => {
+            b.close(h)?;
+            ok()
+        }
+        op::BIND => {
+            let a = addr_in(input, 0, &s)?;
+            sys::ip::bind(s.fd.as_fd(), &a).map_err(host)?;
+            lock(&s.st).bound = true;
+            ok()
+        }
+        op::LISTEN => {
+            if s.kind != kind::STREAM {
+                return Err(wsa(we::WSAEOPNOTSUPP));
+            }
+            let backlog = u32_in(input, 0)? as i32;
+            let mut st = lock(&s.st);
+            if !st.bound {
+                return Err(wsa(we::WSAEINVAL));
+            }
+            if matches!(st.phase, Phase::Connected | Phase::Connecting) {
+                return Err(wsa(we::WSAEISCONN));
+            }
+            sys::ip::listen(s.fd.as_fd(), backlog.clamp(1, 4096)).map_err(host)?;
+            st.phase = Phase::Listening;
+            drop(st);
+            arm(&s);
+            ok()
+        }
+        op::ACCEPT => {
+            let (nonblocking, timeout) = {
+                let mut st = lock(&s.st);
+                if st.phase != Phase::Listening {
+                    return Err(wsa(we::WSAEINVAL));
+                }
+                if let Some(sel) = st.select.as_mut() {
+                    sel.record.accepted();
+                }
+                (st.nonblocking, st.rcvtimeo)
+            };
+            arm(&s);
+            match sys::ip::accept(s.fd.as_fd()) {
+                Ok((fd, peer)) => Ok(Done::Reply(insert_accepted(b, &s, fd, peer, output, output_length)?)),
+                Err(e) if e == libc_eagain() && !nonblocking => Ok(Done::Block(Wait {
+                    ctx: waits(b),
+                    kind: WaitKind::Accept { sock: s, deadline: deadline(timeout) },
+                    output,
+                    output_length,
+                    return_length,
+                })),
+                Err(e) => Err(host(e)),
+            }
+        }
+        op::CONNECT => {
+            let a = addr_in(input, 0, &s)?;
+            let mut st = lock(&s.st);
+            match st.phase {
+                Phase::Connected => return Err(wsa(we::WSAEISCONN)),
+                Phase::Connecting => {
+                    return Err(wsa(if st.nonblocking { we::WSAEALREADY } else { we::WSAEINVAL }));
+                }
+                Phase::Listening => return Err(wsa(we::WSAEINVAL)),
+                Phase::Idle | Phase::Datagram => {}
+            }
+            st.failed = false;
+            st.connect_error = None;
+            if let Some(sel) = st.select.as_mut() {
+                sel.record.connecting();
+            }
+            match sys::ip::connect(s.fd.as_fd(), &a) {
+                Ok(()) => {
+                    st.bound = true;
+                    if st.phase == Phase::Idle {
+                        st.phase = Phase::Connected;
+                        post_connected(&s, &mut st, 0);
+                    }
+                    drop(st);
+                    arm(&s);
+                    ok()
+                }
+                Err(e) if e == libc_einprogress() => {
+                    st.bound = true;
+                    st.phase = Phase::Connecting;
+                    let (nonblocking, timeout) = (st.nonblocking, st.sndtimeo);
+                    drop(st);
+                    arm(&s);
+                    if nonblocking {
+                        return Err(wsa(we::WSAEWOULDBLOCK));
+                    }
+                    Ok(Done::Block(Wait {
+                        ctx: waits(b),
+                        kind: WaitKind::Connect { sock: s, deadline: deadline(timeout) },
+                        output,
+                        output_length,
+                        return_length,
+                    }))
+                }
+                Err(e) => Err(host(e)),
+            }
+        }
+        op::SHUTDOWN => {
+            sys::ip::shutdown(s.fd.as_fd(), u32_in(input, 0)?).map_err(host)?;
+            ok()
+        }
+        op::SEND => {
+            let hdr = ns::SendHeader::decode(input).ok_or(NtStatus::INVALID_PARAMETER)?;
+            if let Some(a) = &hdr.to
+                && a.family != s.family
+            {
+                return Err(wsa(we::WSAEAFNOSUPPORT));
+            }
+            let data = input[ns::SendHeader::SIZE..].to_vec();
+            let (nonblocking, timeout) = {
+                let st = lock(&s.st);
+                (st.nonblocking, st.sndtimeo)
+            };
+            let mut w = SendOp { sock: s, flags: hdr.flags, to: hdr.to, data, sent: 0, deadline: deadline(timeout) };
+            match w.attempt(nonblocking) {
+                Step::Done(r) => Ok(Done::Reply(
+                    r.and_then(|n| out(output, output_length, Vec::new(), return_length.map(|p| (p, n))))?,
+                )),
+                Step::Wait => Ok(Done::Block(Wait {
+                    ctx: waits(b),
+                    kind: WaitKind::Send(w),
+                    output,
+                    output_length,
+                    return_length,
+                })),
+            }
+        }
+        op::RECV => {
+            let hdr = ns::RecvHeader::decode(input).ok_or(NtStatus::INVALID_PARAMETER)?;
+            let len = hdr.len.min(output_length);
+            let (nonblocking, timeout) = {
+                let mut st = lock(&s.st);
+                if s.kind == kind::STREAM && st.phase != Phase::Connected {
+                    return Err(wsa(we::WSAENOTCONN));
+                }
+                if let Some(sel) = st.select.as_mut() {
+                    sel.record.received(hdr.flags & ns::msg::OOB != 0);
+                }
+                (st.nonblocking, st.rcvtimeo)
+            };
+            arm(&s);
+            let mut w = RecvOp {
+                sock: s,
+                flags: hdr.flags,
+                len,
+                addr_out: hdr.addr_out,
+                have: Vec::new(),
+                deadline: deadline(timeout),
+            };
+            match w.attempt(nonblocking) {
+                Step::Done(r) => Ok(Done::Reply(r?.reply(output, output_length, return_length)?)),
+                Step::Wait => Ok(Done::Block(Wait {
+                    ctx: waits(b),
+                    kind: WaitKind::Recv(w),
+                    output,
+                    output_length,
+                    return_length,
+                })),
+            }
+        }
+        op::NAME => {
+            let a = match u32_in(input, 0)? {
+                0 => {
+                    if !lock(&s.st).bound {
+                        return Err(wsa(we::WSAEINVAL));
+                    }
+                    sys::ip::local_name(s.fd.as_fd()).map_err(host)?
+                }
+                _ => sys::ip::peer_name(s.fd.as_fd()).map_err(host)?,
+            };
+            Ok(Done::Reply(out(output, output_length, a.encode().to_vec(), None)?))
+        }
+        op::SET_OPTION => {
+            set_option(&s, u32_in(input, 0)?, &input[4..])?;
+            ok()
+        }
+        op::GET_OPTION => {
+            let v = get_option(&s, u32_in(input, 0)?)?;
+            Ok(Done::Reply(out(output, output_length, v, None)?))
+        }
+        op::IOCTL => {
+            let (cmd, arg) = (u32_in(input, 0)?, u32_in(input, 4)?);
+            let v = match cmd {
+                ns::ioctl::NONBLOCK => {
+                    let mut st = lock(&s.st);
+                    if arg == 0 && st.select.as_ref().is_some_and(|sel| sel.record.mask() != 0) {
+                        return Err(wsa(we::WSAEINVAL));
+                    }
+                    st.nonblocking = arg != 0;
+                    0
+                }
+                ns::ioctl::NREAD => {
+                    if lock(&s.st).phase == Phase::Listening {
+                        0
+                    } else {
+                        u32::try_from(sys::ip::nread(s.fd.as_fd()).map_err(host)?).unwrap_or(u32::MAX)
+                    }
+                }
+                ns::ioctl::ATMARK => u32::from(sys::ip::at_mark(s.fd.as_fd()).map_err(host)?),
+                _ => return Err(wsa(we::WSAEINVAL)),
+            };
+            Ok(Done::Reply(out(output, output_length, v.to_le_bytes().to_vec(), None)?))
+        }
+        op::EVENT_SELECT => {
+            let (event, mask) = (ns::u64_at(input, 0).ok_or(NtStatus::INVALID_PARAMETER)?, u32_in(input, 8)?);
+            let event = if mask == 0 && event == 0 { None } else { Some(event_of(b, Handle(event))?) };
+            let mut st = lock(&s.st);
+            match event {
+                None => st.select = None,
+                Some(ev) => {
+                    st.nonblocking = true;
+                    let mut record = Record::default();
+                    record.select(mask);
+                    let generation = GENERATION.fetch_add(1, Ordering::Relaxed);
+                    st.select =
+                        Some(Selection { event: ev, record, armed: 0, executor: b.executor.clone(), generation });
+                }
+            }
+            drop(st);
+            arm(&s);
+            ok()
+        }
+        op::ENUM_EVENTS => {
+            let event = ns::u64_at(input, 0).unwrap_or(0);
+            let event = if event == 0 { None } else { Some(event_of(b, Handle(event))?) };
+            let (events, errors) = {
+                let mut st = lock(&s.st);
+                // A connect that settled since the last poll posts first.
+                settle(&s, &mut st, None);
+                st.select.as_mut().map(|sel| sel.record.take()).unwrap_or((0, [0; 10]))
+            };
+            if let Some(ev) = event {
+                let _ = b.engine.reset_event(&ev);
+            }
+            let mut v = Vec::with_capacity(ns::NETWORK_EVENTS_SIZE);
+            v.extend_from_slice(&events.to_le_bytes());
+            for e in errors {
+                v.extend_from_slice(&e.to_le_bytes());
+            }
+            Ok(Done::Reply(out(output, output_length, v, None)?))
+        }
+        op::INFO => {
+            let st = lock(&s.st);
+            let mut flags = 0;
+            if st.nonblocking {
+                flags |= ns::info_flags::NONBLOCKING;
+            }
+            if st.phase == Phase::Listening {
+                flags |= ns::info_flags::LISTENING;
+            }
+            if b.handles.get(h)?.inherit {
+                flags |= ns::info_flags::INHERIT;
+            }
+            let info = ns::Info { family: s.family, kind: s.kind, protocol: s.protocol, flags };
+            Ok(Done::Reply(out(output, output_length, info.encode().to_vec(), None)?))
+        }
+        _ => Err(NtStatus::INVALID_PARAMETER),
+    }
+}
+
+fn libc_eagain() -> i32 {
+    we::errno::EAGAIN
+}
+
+fn libc_einprogress() -> i32 {
+    we::errno::EINPROGRESS
+}
+
+/// An event handle's engine object, for `WSAEventSelect` and
+/// `WSAEnumNetworkEvents`: anything else is `WSAEINVAL`.
+fn event_of(b: &NtLayer, h: Handle) -> Result<SyncObject, NtStatus> {
+    match b.handles.get(h).map(|e| &e.object) {
+        Ok(Object::Sync(sh)) if sh.kind == nt_abi::SyncKind::Event => Ok(sh.obj.clone()),
+        _ => Err(wsa(we::WSAEINVAL)),
+    }
+}
+
+/// An accepted connection's handle: the listening socket's properties,
+/// its blocking mode and event selection included (Learn: "the same
+/// properties as socket s").
+fn insert_accepted(
+    b: &mut NtLayer,
+    l: &Arc<Socket>,
+    fd: OwnedFd,
+    peer: Addr,
+    output: GuestPtr<u8>,
+    output_length: u32,
+) -> Result<NtReply, NtStatus> {
+    let s = Arc::new(Socket::new(&b.engine, fd, l.family, l.kind, l.protocol));
+    let (nonblocking, rcvtimeo, sndtimeo, sel) = {
+        let st = lock(&l.st);
+        (
+            st.nonblocking,
+            st.rcvtimeo,
+            st.sndtimeo,
+            st.select.as_ref().map(|x| (x.event.clone(), x.record.mask(), x.executor.clone())),
+        )
+    };
+    {
+        let mut st = lock(&s.st);
+        st.nonblocking = nonblocking;
+        st.rcvtimeo = rcvtimeo;
+        st.sndtimeo = sndtimeo;
+        st.phase = Phase::Connected;
+        st.bound = true;
+        if let Some((event, mask, executor)) = sel {
+            let mut record = Record::default();
+            record.select(mask);
+            st.select = Some(Selection {
+                event,
+                record,
+                armed: 0,
+                executor,
+                generation: GENERATION.fetch_add(1, Ordering::Relaxed),
+            });
+        }
+    }
+    let inherit = true;
+    let handle = b.handles.insert_entry(Entry {
+        object: Object::Socket(s.clone()),
+        access: Access(SOCKET_ACCESS),
+        inherit,
+        protect: false,
+    })?;
+    arm(&s);
+    let mut v = handle.0.to_le_bytes().to_vec();
+    v.extend_from_slice(&peer.encode());
+    out(output, output_length, v, None)
+}
+
+fn set_option(s: &Arc<Socket>, o: u32, v: &[u8]) -> Result<(), NtStatus> {
+    let word = |at: usize| ns::u32_at(v, at).ok_or(NtStatus::INVALID_PARAMETER);
+    let fd = s.fd.as_fd();
+    match o {
+        opt::RCVTIMEO => lock(&s.st).rcvtimeo = word(0)?,
+        opt::SNDTIMEO => lock(&s.st).sndtimeo = word(0)?,
+        opt::EXCLUSIVEADDRUSE => lock(&s.st).exclusive = word(0)? != 0,
+        opt::LINGER => {
+            let mut st = lock(&s.st);
+            let on = word(0)? != 0;
+            let secs = word(4)?;
+            let seconds = if secs == u32::MAX { st.linger_seconds } else { secs.min(u32::from(u16::MAX)) as u16 };
+            sys::ip::set_linger(fd, ns::Linger { on, seconds }).map_err(host)?;
+            st.linger_on = on;
+            st.linger_seconds = seconds;
+        }
+        opt::IP_ADD_MEMBERSHIP
+        | opt::IP_DROP_MEMBERSHIP
+        | opt::IP_MULTICAST_IF
+        | opt::IPV6_ADD_MEMBERSHIP
+        | opt::IPV6_DROP_MEMBERSHIP => {
+            sys::ip::set_option_bytes(fd, o, v).map_err(host)?;
+        }
+        opt::ERROR | opt::TYPE | opt::ACCEPTCONN => return Err(wsa(we::WSAENOPROTOOPT)),
+        _ => sys::ip::set_option_int(fd, o, word(0)? as i32).map_err(host)?,
+    }
+    Ok(())
+}
+
+fn get_option(s: &Arc<Socket>, o: u32) -> Result<Vec<u8>, NtStatus> {
+    let fd = s.fd.as_fd();
+    let v: u32 = match o {
+        opt::RCVTIMEO => lock(&s.st).rcvtimeo,
+        opt::SNDTIMEO => lock(&s.st).sndtimeo,
+        opt::EXCLUSIVEADDRUSE => u32::from(lock(&s.st).exclusive),
+        opt::ACCEPTCONN => u32::from(lock(&s.st).phase == Phase::Listening),
+        opt::TYPE => s.kind,
+        opt::LINGER => {
+            let st = lock(&s.st);
+            let mut b = u32::from(st.linger_on).to_le_bytes().to_vec();
+            b.extend_from_slice(&u32::from(st.linger_seconds).to_le_bytes());
+            return Ok(b);
+        }
+        opt::ERROR => {
+            let mut st = lock(&s.st);
+            settle(s, &mut st, None);
+            match st.connect_error.take() {
+                Some(e) => e,
+                None => match sys::ip::take_error(fd).map_err(host)? {
+                    0 => 0,
+                    e => we::from_errno(e),
+                },
+            }
+        }
+        opt::IP_MULTICAST_IF => return Ok(sys::ip::get_in_addr(fd).map_err(host)?.to_vec()),
+        opt::IP_ADD_MEMBERSHIP | opt::IP_DROP_MEMBERSHIP | opt::IPV6_ADD_MEMBERSHIP | opt::IPV6_DROP_MEMBERSHIP => {
+            return Err(wsa(we::WSAENOPROTOOPT));
+        }
+        _ => sys::ip::get_option_int(fd, o).map_err(host)? as u32,
+    };
+    Ok(v.to_le_bytes().to_vec())
+}
+
+/// A connect in progress that the host has finished (`raw`, a poll's
+/// [`ready`] bits; `None` to look now): the socket becomes connected, or
+/// failed with its error kept for `SO_ERROR`, and an event selection posts
+/// `FD_CONNECT`. Returns the failure's error.
+fn settle(s: &Socket, st: &mut State, raw: Option<u32>) -> Option<u32> {
+    if st.phase != Phase::Connecting {
+        return None;
+    }
+    let raw = match raw {
+        Some(r) => r,
+        None => sys::ip::poll_now(&[(s.fd.as_fd(), ready::WRITE)]).ok()?.first().copied().unwrap_or(0),
+    };
+    if raw & ready::ERR != 0 {
+        let e = match sys::ip::take_error(s.fd.as_fd()) {
+            Ok(0) => we::WSAECONNREFUSED,
+            Ok(e) => we::from_errno(e),
+            Err(e) => we::from_errno(e),
+        };
+        st.phase = Phase::Idle;
+        st.failed = true;
+        st.connect_error = Some(e);
+        post_connected(s, st, e);
+        return Some(e);
+    }
+    if raw & (ready::WRITE | ready::HUP) != 0 {
+        st.phase = Phase::Connected;
+        post_connected(s, st, 0);
+    }
+    None
+}
+
+/// `FD_CONNECT` with `err`, if selected.
+fn post_connected(s: &Socket, st: &mut State, err: u32) {
+    if let Some(sel) = st.select.as_mut()
+        && sel.record.post(ns::fd::CONNECT, err)
+    {
+        let _ = s.engine.set_event(&sel.event);
+    }
+}
+
+/// Arm the event selection's poll for the interest it lacks (D738 item
+/// 7): the sink records what the host reports, sets the event, and arms
+/// again.
+fn arm(s: &Arc<Socket>) {
+    let mut st = lock(&s.st);
+    let phase = st.phase;
+    let Some(sel) = st.select.as_mut() else { return };
+    let Some(exec) = sel.executor.clone() else { return };
+    let want = sel.record.interest(phase) & !sel.armed;
+    if want == 0 {
+        return;
+    }
+    let generation = sel.generation;
+    let weak = Arc::downgrade(s);
+    let sink: Box<dyn FnOnce(i32) + Send> = Box::new(move |r: i32| {
+        if let Some(s) = weak.upgrade() {
+            fired(&s, generation, want, r);
+        }
+    });
+    let holder: sys::uring::Holder = s.fd.clone();
+    if exec.poll_once(holder, sys::ip::host_events(want), sink).is_ok() {
+        sel.armed |= want;
+    }
+}
+
+/// An event selection's poll fired with `r` (`revents`, or `-errno`).
+fn fired(s: &Arc<Socket>, generation: u64, want: u32, r: i32) {
+    {
+        let mut st = lock(&s.st);
+        match st.select.as_mut() {
+            Some(sel) if sel.generation == generation => sel.armed &= !want,
+            _ => return,
+        }
+        if r < 0 {
+            return;
+        }
+        let raw = sys::ip::ready_bits(r as u32);
+        let phase = st.phase;
+        if phase == Phase::Connecting {
+            settle(s, &mut st, Some(raw));
+        } else {
+            let mut posted = false;
+            let readable = raw & (ready::READ | ready::HUP | ready::ERR) != 0 && want & ready::READ != 0;
+            if readable {
+                let peek = match phase {
+                    Phase::Listening | Phase::Datagram => Peek::Data,
+                    _ => match sys::ip::peek(s.fd.as_fd()) {
+                        Ok(0) => Peek::End,
+                        Ok(_) => Peek::Data,
+                        Err(e) if e == libc_eagain() => Peek::Nothing,
+                        Err(e) => Peek::Failed(we::from_errno(e)),
+                    },
+                };
+                if let Some(sel) = st.select.as_mut() {
+                    posted |= sel.record.readable(phase, peek);
+                }
+            }
+            if let Some(sel) = st.select.as_mut() {
+                if raw & ready::OOB != 0 && want & ready::OOB != 0 {
+                    posted |= sel.record.post(ns::fd::OOB, 0);
+                }
+                if raw & ready::WRITE != 0 && want & ready::WRITE != 0 {
+                    posted |= sel.record.post(ns::fd::WRITE, 0);
+                }
+                if posted {
+                    let _ = s.engine.set_event(&sel.event);
+                }
+            }
+        }
+    }
+    arm(s);
+}
+
+/// The readiness `select` and `WSAPoll` report for `s` (`interest`
+/// asked), from the host's `raw` bits and its state (D738 item 5).
+fn readiness(s: &Socket, interest: u32, raw: u32) -> u32 {
+    let mut st = lock(&s.st);
+    if st.closed {
+        return ready::NVAL;
+    }
+    settle(s, &mut st, Some(raw));
+    let mut r = raw & (ready::ERR | ready::HUP);
+    match st.phase {
+        Phase::Connecting => r &= !(ready::ERR | ready::HUP),
+        Phase::Idle if s.kind == kind::STREAM => {
+            r = if st.failed { ready::CONNECT_FAILED } else { 0 };
+        }
+        Phase::Listening => r |= raw & ready::READ & interest,
+        _ => {
+            if raw & (ready::READ | ready::HUP | ready::ERR) != 0 {
+                r |= ready::READ & interest;
+            }
+            r |= raw & (ready::WRITE | ready::OOB) & interest;
+        }
+    }
+    r
+}
+
+/// `select` and `WSAPoll` (D738 items 5 and 6): ready now, or a wait.
+fn poll(b: &NtLayer, input: &[u8], output: GuestPtr<u8>, output_length: u32, ctx: WaitCtx) -> Result<Done, NtStatus> {
+    let hdr = ns::PollHeader::decode(input).ok_or(NtStatus::INVALID_PARAMETER)?;
+    let n = hdr.count as usize;
+    if n == 0 || input.len() < ns::PollHeader::SIZE + n * ns::PollEntry::SIZE || output_length < hdr.count * 4 {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    let mut entries = Vec::with_capacity(n);
+    for i in 0..n {
+        let e = ns::PollEntry::decode(&input[ns::PollHeader::SIZE + i * ns::PollEntry::SIZE..])
+            .ok_or(NtStatus::INVALID_PARAMETER)?;
+        let s = match b.handles.get(Handle(e.handle)).map(|x| &x.object) {
+            Ok(Object::Socket(s)) if !Handle(e.handle).is_pseudo() => Some(s.clone()),
+            _ => None,
+        };
+        entries.push((s, e.events));
+    }
+    let deadline = (hdr.timeout_us >= 0).then(|| Instant::now() + Duration::from_micros(hdr.timeout_us as u64));
+    let mut w = PollWait { entries, deadline };
+    match w.check() {
+        Some(r) => Ok(Done::Reply(out(output, output_length, r, None)?)),
+        None if hdr.timeout_us == 0 => Ok(Done::Reply(out(output, output_length, vec![0; n * 4], None)?)),
+        None => Ok(Done::Block(Wait { ctx, kind: WaitKind::Poll(w), output, output_length, return_length: None })),
+    }
+}
+
+/// What a wait needs from the NT layer, taken under its lock.
+#[derive(Debug)]
+pub(crate) struct WaitCtx {
+    engine: Engine,
+    executor: Option<Arc<dyn Executor>>,
+    owner: u32,
+}
+
+/// Why a wait for readiness ended without it.
+enum Ended {
+    Error(u32),
+    Cancelled,
+}
+
+impl WaitCtx {
+    /// Wait until any of `targets` (`(socket, interest)`) may be ready,
+    /// the deadline passes (`Err(WSAETIMEDOUT)`), one of them is closed
+    /// (`Ok`, the caller looks), or the owner is cancelled.
+    fn wait(
+        &self,
+        targets: &[(&Arc<Socket>, u32)],
+        deadline: Option<Instant>,
+        closed_is_error: bool,
+    ) -> Result<(), Ended> {
+        let src = self.engine.ready_source();
+        for (s, _) in targets {
+            let mut st = lock(&s.st);
+            if st.closed {
+                return if closed_is_error { Err(Ended::Error(we::WSAEINTR)) } else { Ok(()) };
+            }
+            st.waiters.push(src.clone());
+        }
+        let mut keys = Vec::new();
+        let mut fallback = self.executor.is_none();
+        if let Some(exec) = &self.executor {
+            for (s, interest) in targets {
+                let notify = src.clone();
+                let sink: Box<dyn FnOnce(i32) + Send> = Box::new(move |_| {
+                    notify.notify();
+                });
+                let holder: sys::uring::Holder = s.fd.clone();
+                match exec.poll_once(holder, sys::ip::host_events(*interest), sink) {
+                    Ok(k) => keys.push(k),
+                    Err(_) => fallback = true,
+                }
+            }
+        }
+        let mut timeout = match deadline {
+            Some(d) => Timeout::Relative(d.saturating_duration_since(Instant::now())),
+            None => Timeout::Infinite,
+        };
+        if fallback {
+            timeout = match timeout {
+                Timeout::Relative(d) => Timeout::Relative(d.min(FALLBACK_POLL)),
+                _ => Timeout::Relative(FALLBACK_POLL),
+            };
+        }
+        let r = self.engine.wait_with(WaitSpec {
+            objs: &[src.object()],
+            all: false,
+            owner: self.owner,
+            timeout,
+            alertable: false,
+            signal: None,
+        });
+        if let Some(exec) = &self.executor {
+            for k in keys {
+                exec.remove_poll(k);
+            }
+        }
+        let mut closed = false;
+        for (s, _) in targets {
+            let mut st = lock(&s.st);
+            st.waiters.retain(|w| w.generation() != src.generation());
+            closed |= st.closed;
+        }
+        match r {
+            Err(SyncError::Cancelled) => Err(Ended::Cancelled),
+            _ if closed && closed_is_error => Err(Ended::Error(we::WSAEINTR)),
+            Err(SyncError::Timeout) if deadline.is_some_and(|d| Instant::now() >= d) => {
+                Err(Ended::Error(we::WSAETIMEDOUT))
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+/// A blocking call's wait, run by the gateway without the NT-layer lock.
+#[derive(Debug)]
+pub struct Wait {
+    ctx: WaitCtx,
+    kind: WaitKind,
+    output: GuestPtr<u8>,
+    output_length: u32,
+    return_length: Option<GuestPtr<u32>>,
+}
+
+#[derive(Debug)]
+enum WaitKind {
+    Accept {
+        sock: Arc<Socket>,
+        deadline: Option<Instant>,
+    },
+    Connect {
+        sock: Arc<Socket>,
+        deadline: Option<Instant>,
+    },
+    Send(SendOp),
+    Recv(RecvOp),
+    Poll(PollWait),
+    /// The resolver or the interface list: host calls that may block.
+    Host {
+        operation: u32,
+        input: Vec<u8>,
+    },
+}
+
+/// A step of a blocking call.
+enum Step<T> {
+    Done(Result<T, NtStatus>),
+    Wait,
+}
+
+#[derive(Debug)]
+struct SendOp {
+    sock: Arc<Socket>,
+    flags: u32,
+    to: Option<Addr>,
+    data: Vec<u8>,
+    sent: usize,
+    deadline: Option<Instant>,
+}
+
+impl SendOp {
+    /// Send what the host takes. A blocking socket sends everything before
+    /// it answers.
+    fn attempt(&mut self, nonblocking: bool) -> Step<u32> {
+        loop {
+            let rest = &self.data[self.sent..];
+            match sys::ip::send(self.sock.fd.as_fd(), rest, self.flags, self.to.as_ref()) {
+                Ok(n) => {
+                    self.sent += n;
+                    if self.sent >= self.data.len() || nonblocking || self.sock.kind == kind::DGRAM {
+                        return Step::Done(Ok(self.sent as u32));
+                    }
+                }
+                Err(e) if e == libc_eagain() => {
+                    if let Some(sel) = lock(&self.sock.st).select.as_mut() {
+                        sel.record.send_blocked();
+                    }
+                    arm(&self.sock);
+                    if nonblocking {
+                        return Step::Done(if self.sent > 0 {
+                            Ok(self.sent as u32)
+                        } else {
+                            Err(wsa(we::WSAEWOULDBLOCK))
+                        });
+                    }
+                    return Step::Wait;
+                }
+                Err(e) if e == we::errno::EDESTADDRREQ && self.to.is_none() => {
+                    return Step::Done(Err(wsa(we::WSAENOTCONN)));
+                }
+                Err(e) => return Step::Done(Err(host(e))),
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+struct RecvOp {
+    sock: Arc<Socket>,
+    flags: u32,
+    len: u32,
+    addr_out: u64,
+    have: Vec<u8>,
+    deadline: Option<Instant>,
+}
+
+/// A receive's result.
+struct Got {
+    data: Vec<u8>,
+    from: Option<(u64, Addr)>,
+    /// A datagram that did not fit (`WSAEMSGSIZE`, the buffer still filled).
+    truncated: bool,
+}
+
+impl Got {
+    fn reply(self, output: GuestPtr<u8>, output_length: u32, ret: Option<GuestPtr<u32>>) -> Result<NtReply, NtStatus> {
+        let n = self.data.len() as u32;
+        let mut r = out(output, output_length, self.data, ret.map(|p| (p, n)))?;
+        if let NtReply::Out { status, outputs } = &mut r {
+            if let Some((at, a)) = self.from {
+                outputs.push(Output::new(at, a.encode().to_vec()));
+            }
+            if self.truncated {
+                *status = wsa(we::WSAEMSGSIZE);
+            }
+        }
+        Ok(r)
+    }
+}
+
+impl RecvOp {
+    fn attempt(&mut self, nonblocking: bool) -> Step<Got> {
+        let datagram = self.sock.kind == kind::DGRAM;
+        let waitall =
+            self.flags & ns::msg::WAITALL != 0 && !datagram && !nonblocking && self.flags & ns::msg::PEEK == 0;
+        loop {
+            let want = self.len as usize - self.have.len();
+            let mut buf = vec![0u8; want];
+            let flags = self.flags & (ns::msg::OOB | ns::msg::PEEK);
+            match sys::ip::recv(self.sock.fd.as_fd(), &mut buf, flags, self.addr_out != 0, datagram) {
+                Ok((n, full, from)) => {
+                    buf.truncate(n);
+                    self.have.extend_from_slice(&buf);
+                    let end = n == 0 || want == 0;
+                    if !waitall || end || self.have.len() >= self.len as usize {
+                        let from = (self.addr_out != 0).then_some((self.addr_out, from));
+                        let truncated = datagram && full > n;
+                        return Step::Done(Ok(Got { data: std::mem::take(&mut self.have), from, truncated }));
+                    }
+                }
+                Err(e) if e == libc_eagain() => {
+                    if nonblocking {
+                        return Step::Done(Err(wsa(we::WSAEWOULDBLOCK)));
+                    }
+                    return Step::Wait;
+                }
+                Err(e) => return Step::Done(Err(host(e))),
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+struct PollWait {
+    entries: Vec<(Option<Arc<Socket>>, u32)>,
+    deadline: Option<Instant>,
+}
+
+impl PollWait {
+    /// The answer if any entry is ready.
+    fn check(&mut self) -> Option<Vec<u8>> {
+        let live: Vec<_> = self.entries.iter().filter_map(|(s, i)| s.as_ref().map(|s| (s.fd.as_fd(), *i))).collect();
+        let raw = sys::ip::poll_now(&live).unwrap_or_else(|_| vec![ready::ERR; live.len()]);
+        let mut raw = raw.into_iter();
+        let mut any = false;
+        let mut v = Vec::with_capacity(self.entries.len() * 4);
+        for (s, interest) in &self.entries {
+            let r = match s {
+                None => ready::NVAL,
+                Some(s) => readiness(s, *interest, raw.next().unwrap_or(0)),
+            };
+            any |= r != 0;
+            v.extend_from_slice(&r.to_le_bytes());
+        }
+        any.then_some(v)
+    }
+}
+
+impl Wait {
+    /// Run without the NT-layer lock.
+    pub fn run(self) -> Unblocked {
+        let Wait { ctx, kind, output, output_length, return_length } = self;
+        let fail = |e: Ended| match e {
+            Ended::Error(e) => Unblocked::Reply(NtReply::Status(wsa(e))),
+            Ended::Cancelled => Unblocked::Cancelled,
+        };
+        let reply = |r: Result<NtReply, NtStatus>| Unblocked::Reply(r.unwrap_or_else(NtReply::Status));
+        match kind {
+            WaitKind::Accept { sock, deadline } => loop {
+                if let Err(e) = ctx.wait(&[(&sock, ready::READ)], deadline, true) {
+                    return fail(e);
+                }
+                match sys::ip::accept(sock.fd.as_fd()) {
+                    Ok((fd, peer)) => {
+                        return Unblocked::Finish(crate::Finish::Accept(Accepted {
+                            listener: sock,
+                            fd,
+                            peer,
+                            output,
+                            output_length,
+                        }));
+                    }
+                    Err(e) if e == libc_eagain() => continue,
+                    Err(e) => return Unblocked::Reply(NtReply::Status(host(e))),
+                }
+            },
+            WaitKind::Connect { sock, deadline } => loop {
+                if let Err(e) = ctx.wait(&[(&sock, ready::WRITE)], deadline, true) {
+                    return fail(e);
+                }
+                let mut st = lock(&sock.st);
+                if let Some(e) = settle(&sock, &mut st, None) {
+                    // A blocking connect reports its error itself.
+                    st.connect_error = None;
+                    st.failed = false;
+                    return Unblocked::Reply(NtReply::Status(wsa(e)));
+                }
+                if st.phase == Phase::Connected {
+                    drop(st);
+                    arm(&sock);
+                    return Unblocked::Reply(NtReply::Status(NtStatus::SUCCESS));
+                }
+            },
+            WaitKind::Send(mut w) => loop {
+                if let Err(e) = ctx.wait(&[(&w.sock, ready::WRITE)], w.deadline, true) {
+                    return fail(e);
+                }
+                if let Step::Done(r) = w.attempt(false) {
+                    return reply(
+                        r.and_then(|n| out(output, output_length, Vec::new(), return_length.map(|p| (p, n)))),
+                    );
+                }
+            },
+            WaitKind::Recv(mut w) => loop {
+                let interest = if w.flags & ns::msg::OOB != 0 { ready::OOB } else { ready::READ };
+                if let Err(e) = ctx.wait(&[(&w.sock, interest)], w.deadline, true) {
+                    return fail(e);
+                }
+                if let Step::Done(r) = w.attempt(false) {
+                    return reply(r.and_then(|g| g.reply(output, output_length, return_length)));
+                }
+            },
+            WaitKind::Poll(mut w) => loop {
+                let targets: Vec<_> = w.entries.iter().filter_map(|(s, i)| s.as_ref().map(|s| (s, *i))).collect();
+                let deadline = w.deadline;
+                match ctx.wait(&targets, deadline, false) {
+                    Err(Ended::Cancelled) => return Unblocked::Cancelled,
+                    Err(Ended::Error(_)) => {
+                        return reply(out(output, output_length, vec![0; w.entries.len() * 4], None));
+                    }
+                    Ok(()) => {
+                        if let Some(v) = w.check() {
+                            return reply(out(output, output_length, v, None));
+                        }
+                    }
+                }
+            },
+            WaitKind::Host { operation, input } => {
+                reply(host_call(operation, &input, output, output_length, return_length))
+            }
+        }
+    }
+}
+
+/// An accepted connection, inserted under the NT-layer lock.
+#[derive(Debug)]
+pub struct Accepted {
+    listener: Arc<Socket>,
+    fd: OwnedFd,
+    peer: Addr,
+    output: GuestPtr<u8>,
+    output_length: u32,
+}
+
+/// [`crate::Finish::Accept`] under the lock.
+pub(crate) fn finish_accept(b: &mut NtLayer, a: Accepted) -> NtReply {
+    if lock(&a.listener.st).closed {
+        return NtReply::Status(wsa(we::WSAEINTR));
+    }
+    insert_accepted(b, &a.listener, a.fd, a.peer, a.output, a.output_length).unwrap_or_else(NtReply::Status)
+}
+
+/// A NUL-free string of `len` bytes at `at`, or `None` for [`ns::NO_STRING`].
+fn string_in(input: &[u8], at: usize, len: u32) -> Result<(Option<String>, usize), NtStatus> {
+    if len == ns::NO_STRING {
+        return Ok((None, at));
+    }
+    let end = at.checked_add(len as usize).ok_or(NtStatus::INVALID_PARAMETER)?;
+    let b = input.get(at..end).ok_or(NtStatus::INVALID_PARAMETER)?;
+    let s = std::str::from_utf8(b).map_err(|_| wsa(we::WSAHOST_NOT_FOUND))?;
+    Ok((Some(s.to_owned()), end))
+}
+
+/// gethostname's name (D738 item 10, as kernelbase's `GetComputerNameEx`).
+pub const HOST_NAME: &str = "MINWINE";
+
+/// The resolver and the interface list, off the lock.
+fn host_call(
+    operation: u32,
+    input: &[u8],
+    output: GuestPtr<u8>,
+    output_length: u32,
+    ret: Option<GuestPtr<u32>>,
+) -> Result<NtReply, NtStatus> {
+    let v = match operation {
+        op::RESOLVE => {
+            let h = ns::ResolveHeader::decode(input).ok_or(NtStatus::INVALID_PARAMETER)?;
+            let (node, at) = string_in(input, ns::ResolveHeader::SIZE, h.node_len)?;
+            let (service, _) = string_in(input, at, h.service_len)?;
+            let ours = node.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(HOST_NAME));
+            let resolved = if ours {
+                // minwine's own name is the host's, then loopback.
+                sys::resolver::node_name()
+                    .and_then(|n| {
+                        sys::resolver::getaddrinfo(Some(&n), service.as_deref(), h.flags, h.family, h.kind, h.protocol)
+                            .ok()
+                    })
+                    .filter(|r| !r.entries.is_empty())
+                    .map_or_else(|| loopback(service.as_deref(), &h), Ok)
+                    .map(|mut r| {
+                        if r.canonical.is_some() {
+                            r.canonical = Some(HOST_NAME.to_owned());
+                        }
+                        r
+                    })
+            } else {
+                sys::resolver::getaddrinfo(node.as_deref(), service.as_deref(), h.flags, h.family, h.kind, h.protocol)
+            };
+            let r = resolved.map_err(|e| wsa(we::from_eai(e)))?;
+            let canon = r.canonical.unwrap_or_default();
+            let mut v = Vec::new();
+            v.extend_from_slice(&(r.entries.len() as u32).to_le_bytes());
+            v.extend_from_slice(&(canon.len() as u32).to_le_bytes());
+            v.extend_from_slice(canon.as_bytes());
+            for (f, k, p, a) in r.entries {
+                for x in [f, k, p] {
+                    v.extend_from_slice(&x.to_le_bytes());
+                }
+                v.extend_from_slice(&a.encode());
+            }
+            v
+        }
+        op::NAME_INFO => {
+            let flags = u32_in(input, 0)?;
+            let a = Addr::decode(input.get(4..).unwrap_or(&[])).ok_or(NtStatus::INVALID_PARAMETER)?;
+            let (h, s) = sys::resolver::getnameinfo(&a, flags).map_err(|e| wsa(we::from_eai(e)))?;
+            let mut v = Vec::new();
+            v.extend_from_slice(&(h.len() as u32).to_le_bytes());
+            v.extend_from_slice(&(s.len() as u32).to_le_bytes());
+            v.extend_from_slice(h.as_bytes());
+            v.extend_from_slice(s.as_bytes());
+            v
+        }
+        op::INTERFACES => {
+            let list = sys::resolver::interfaces_v4().map_err(host)?;
+            let mut v = (list.len() as u32).to_le_bytes().to_vec();
+            for i in list {
+                v.extend_from_slice(&i.flags.to_le_bytes());
+                v.extend_from_slice(&i.addr);
+                v.extend_from_slice(&i.broadcast);
+                v.extend_from_slice(&i.netmask);
+            }
+            v
+        }
+        _ => return Err(NtStatus::INVALID_PARAMETER),
+    };
+    if v.len() > output_length as usize {
+        let n = v.len() as u32;
+        return Ok(NtReply::Out {
+            status: NtStatus::BUFFER_TOO_SMALL,
+            outputs: ret.map(|p| vec![Output::u32(p, n)]).unwrap_or_default(),
+        });
+    }
+    let n = v.len() as u32;
+    out(output, output_length, v, ret.map(|p| (p, n)))
+}
+
+/// minwine's own name when the host's does not resolve: the loopback
+/// addresses for the family asked.
+fn loopback(service: Option<&str>, h: &ns::ResolveHeader) -> Result<sys::resolver::Resolved, i32> {
+    let mut r = sys::resolver::Resolved::default();
+    for (f, text) in [(family::V4, "127.0.0.1"), (family::V6, "::1")] {
+        if h.family != family::UNSPEC && h.family != f {
+            continue;
+        }
+        let flags = (h.flags & !ns::ai::CANONNAME) | ns::ai::NUMERICHOST;
+        if let Ok(x) = sys::resolver::getaddrinfo(Some(text), service, flags, f, h.kind, h.protocol) {
+            r.entries.extend(x.entries);
+        }
+    }
+    if h.flags & ns::ai::CANONNAME != 0 {
+        r.canonical = Some(HOST_NAME.to_owned());
+    }
+    if r.entries.is_empty() { Err(we::eai::NONAME) } else { Ok(r) }
+}

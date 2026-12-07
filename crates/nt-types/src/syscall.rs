@@ -292,6 +292,8 @@ syscalls! {
     // D730: write watches (M9 Task 52), on the VA manager.
     155 NtGetWriteWatch             Local   7;
     156 NtResetWriteWatch           Local   3;
+    // D738: ws2_32's private operations (M9 Task 46, `nt_types::socket`).
+    157 MinwineSocket               Broker  7;
 }
 
 impl Sysno {
@@ -486,7 +488,8 @@ mod tests {
         assert_eq!(Sysno::from_raw(156), Some(Sysno::NtResetWriteWatch));
         assert_eq!(Sysno::NtResetWriteWatch.desc().class, Class::Local);
         assert_eq!(Sysno::NtResetWriteWatch.desc().argc, 3);
-        assert_eq!(Sysno::from_raw(157), None);
+        assert_eq!(Sysno::from_raw(157), Some(Sysno::MinwineSocket));
+        assert_eq!(Sysno::from_raw(158), None);
     }
 
     #[test]

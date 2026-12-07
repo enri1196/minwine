@@ -131,6 +131,7 @@ xaudio2 = { path = "crates/xaudio2" }
 sys = { path = "crates/sys" }
 registry = { path = "crates/registry" }
 platform = { path = "crates/platform" }
+winsock = { path = "crates/winsock" }
 
 [profile.dev]
 panic = "unwind"

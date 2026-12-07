@@ -1,0 +1,262 @@
+//! M9 Task 46 (D738): Winsock sockets through `MinwineSocket`, on
+//! loopback only, with a host socket as the peer where one is needed.
+//! Calls go through the real decoder over mock memory. Without an
+//! executor, waits poll on a timer (D738 item 3); the reactor's polls are
+//! covered by the guest conformance case.
+
+use std::io::{Read, Write};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use nt_types::socket::{self as ns, Addr, family, kind, op, opt, proto, ready};
+use nt_types::sync::event;
+
+use super::*;
+
+const IN: u64 = BUF;
+const OUTB: u64 = BUF + 0x8000;
+const RET: u64 = OUT + 8;
+
+fn wsa(e: u32) -> NtStatus {
+    ns::wsa_status(e)
+}
+
+/// One `MinwineSocket` call: the status, the output bytes up to the return
+/// length (or `out_len` when the call sets none) and the return length.
+fn call(t: &mut T, h: Handle, operation: u32, input: &[u8], out_len: u32) -> (NtStatus, Vec<u8>) {
+    t.m.write(IN, input).unwrap();
+    t.m.write(OUTB, &vec![0xEE; out_len as usize]).unwrap();
+    t.m.write_u32(RET, u32::MAX).unwrap();
+    let a = [h.0, u64::from(operation), IN, input.len() as u64, OUTB, u64::from(out_len), RET];
+    let s = t.call(RawCall::new(Sysno::MinwineSocket, &a));
+    let ret = t.m.read_u32(RET).unwrap();
+    let n = if ret == u32::MAX { out_len } else { ret.min(out_len) };
+    let mut out = vec![0u8; n as usize];
+    t.m.read(OUTB, &mut out).unwrap();
+    (s, out)
+}
+
+fn create(t: &mut T, fam: u32, k: u32, protocol: u32) -> Handle {
+    let c = ns::Create { family: fam, kind: k, protocol, flags: ns::create_flags::INHERIT };
+    let (s, out) = call(t, Handle(0), op::CREATE, &c.encode(), 8);
+    assert_eq!(s, NtStatus::SUCCESS);
+    Handle(u64::from_le_bytes(out[..8].try_into().unwrap()))
+}
+
+fn name(t: &mut T, h: Handle, which: u32) -> Addr {
+    let (s, out) = call(t, h, op::NAME, &which.to_le_bytes(), Addr::SIZE as u32);
+    assert_eq!(s, NtStatus::SUCCESS);
+    Addr::decode(&out).unwrap()
+}
+
+/// A listening TCP socket on 127.0.0.1 and its port.
+fn listener(t: &mut T) -> (Handle, u16) {
+    let l = create(t, family::V4, kind::STREAM, proto::TCP);
+    assert_eq!(call(t, l, op::BIND, &Addr::v4([127, 0, 0, 1], 0).encode(), 0).0, NtStatus::SUCCESS);
+    assert_eq!(call(t, l, op::LISTEN, &5u32.to_le_bytes(), 0).0, NtStatus::SUCCESS);
+    let port = name(t, l, 0).port;
+    (l, port)
+}
+
+fn send(t: &mut T, h: Handle, data: &[u8]) -> (NtStatus, u32) {
+    let mut input = ns::SendHeader { flags: 0, to: None }.encode().to_vec();
+    input.extend_from_slice(data);
+    let s = call(t, h, op::SEND, &input, 0).0;
+    (s, t.m.read_u32(RET).unwrap())
+}
+
+fn recv(t: &mut T, h: Handle, len: u32) -> (NtStatus, Vec<u8>) {
+    call(t, h, op::RECV, &ns::RecvHeader { flags: 0, len, addr_out: 0 }.encode(), len)
+}
+
+fn ioctl(t: &mut T, h: Handle, cmd: u32, arg: u32) -> (NtStatus, u32) {
+    let mut input = cmd.to_le_bytes().to_vec();
+    input.extend_from_slice(&arg.to_le_bytes());
+    let (s, out) = call(t, h, op::IOCTL, &input, 4);
+    (s, u32::from_le_bytes(out[..4].try_into().unwrap()))
+}
+
+fn get_int(t: &mut T, h: Handle, o: u32) -> (NtStatus, u32) {
+    let (s, out) = call(t, h, op::GET_OPTION, &o.to_le_bytes(), 4);
+    (s, u32::from_le_bytes(out[..4].try_into().unwrap()))
+}
+
+fn poll(t: &mut T, entries: &[(Handle, u32)], timeout_us: i64) -> (NtStatus, Vec<u32>) {
+    let mut input = ns::PollHeader { timeout_us, count: entries.len() as u32 }.encode().to_vec();
+    for (h, e) in entries {
+        input.extend_from_slice(&ns::PollEntry { handle: h.0, events: *e }.encode());
+    }
+    let (s, out) = call(t, Handle(0), op::POLL, &input, 4 * entries.len() as u32);
+    (s, out.chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect())
+}
+
+#[test]
+fn tcp_echo_with_a_host_peer() {
+    let mut t = T::new("sock-echo");
+    let (l, port) = listener(&mut t);
+    let peer = std::thread::spawn(move || {
+        let mut c = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        c.write_all(b"ping").unwrap();
+        let mut b = [0u8; 4];
+        c.read_exact(&mut b).unwrap();
+        b
+    });
+    // A blocking accept waits for the peer.
+    let (s, out) = call(&mut t, l, op::ACCEPT, &[], 8 + Addr::SIZE as u32);
+    assert_eq!(s, NtStatus::SUCCESS);
+    let a = Handle(u64::from_le_bytes(out[..8].try_into().unwrap()));
+    assert_eq!(Addr::decode(&out[8..]).unwrap().v4_ip(), [127, 0, 0, 1]);
+    assert_eq!(name(&mut t, a, 1).v4_ip(), [127, 0, 0, 1]);
+    let (s, data) = recv(&mut t, a, 4);
+    assert_eq!((s, data.as_slice()), (NtStatus::SUCCESS, b"ping".as_slice()));
+    assert_eq!(send(&mut t, a, b"pong"), (NtStatus::SUCCESS, 4));
+    assert_eq!(&peer.join().unwrap(), b"pong");
+    // The peer closed: a recv gives 0 bytes.
+    assert_eq!(recv(&mut t, a, 4), (NtStatus::SUCCESS, Vec::new()));
+    // A listening socket's FIONREAD is 0, SO_ACCEPTCONN is TRUE.
+    assert_eq!(ioctl(&mut t, l, ns::ioctl::NREAD, 0), (NtStatus::SUCCESS, 0));
+    assert_eq!(get_int(&mut t, l, opt::ACCEPTCONN), (NtStatus::SUCCESS, 1));
+    assert_eq!(get_int(&mut t, a, opt::TYPE), (NtStatus::SUCCESS, kind::STREAM));
+    assert_eq!(call(&mut t, a, op::CLOSE, &[], 0).0, NtStatus::SUCCESS);
+    // The handle is gone: not a socket any more.
+    assert_eq!(call(&mut t, a, op::CLOSE, &[], 0).0, NtStatus::INVALID_HANDLE);
+}
+
+#[test]
+fn nonblocking_connect_refused_shows_in_exceptfds() {
+    let mut t = T::new("sock-refused");
+    // A port nobody listens on refuses.
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let c = create(&mut t, family::V4, kind::STREAM, proto::TCP);
+    assert_eq!(ioctl(&mut t, c, ns::ioctl::NONBLOCK, 1).0, NtStatus::SUCCESS);
+    let s = call(&mut t, c, op::CONNECT, &Addr::v4([127, 0, 0, 1], port).encode(), 0).0;
+    if s == wsa(10035) {
+        let (s, r) = poll(&mut t, &[(c, ready::WRITE)], 5_000_000);
+        assert_eq!(s, NtStatus::SUCCESS);
+        assert_ne!(r[0] & ready::CONNECT_FAILED, 0, "{:#x}", r[0]);
+        assert_eq!(r[0] & ready::WRITE, 0);
+        assert_eq!(get_int(&mut t, c, opt::ERROR), (NtStatus::SUCCESS, 10061));
+        assert_eq!(get_int(&mut t, c, opt::ERROR), (NtStatus::SUCCESS, 0), "SO_ERROR clears");
+    } else {
+        assert_eq!(s, wsa(10061));
+    }
+}
+
+#[test]
+fn blocking_connect_refused_and_wrong_family() {
+    let mut t = T::new("sock-refused-blocking");
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let c = create(&mut t, family::V4, kind::STREAM, proto::TCP);
+    assert_eq!(call(&mut t, c, op::CONNECT, &Addr::v4([127, 0, 0, 1], port).encode(), 0).0, wsa(10061));
+    let v6 = Addr::v6([0; 16], 1, 0, 0);
+    assert_eq!(call(&mut t, c, op::CONNECT, &v6.encode(), 0).0, wsa(10047));
+    // Not connected: recv is WSAENOTCONN, getsockname of an unbound socket
+    // WSAEINVAL.
+    assert_eq!(recv(&mut t, c, 4).0, wsa(10057));
+    let u = create(&mut t, family::V4, kind::STREAM, proto::TCP);
+    assert_eq!(call(&mut t, u, op::NAME, &0u32.to_le_bytes(), Addr::SIZE as u32).0, wsa(10022));
+}
+
+#[test]
+fn udp_send_recvfrom_and_poll() {
+    let mut t = T::new("sock-udp");
+    let a = create(&mut t, family::V4, kind::DGRAM, proto::UDP);
+    assert_eq!(call(&mut t, a, op::BIND, &Addr::v4([127, 0, 0, 1], 0).encode(), 0).0, NtStatus::SUCCESS);
+    let at = name(&mut t, a, 0);
+    // Nothing yet: a poll with a timeout times out with no entry ready.
+    let start = Instant::now();
+    assert_eq!(poll(&mut t, &[(a, ready::READ)], 50_000), (NtStatus::SUCCESS, vec![0]));
+    assert!(start.elapsed() >= Duration::from_millis(45));
+    // A handle that is not a socket is NVAL at once.
+    assert_eq!(
+        poll(&mut t, &[(a, ready::READ), (Handle(0x7770), ready::READ)], -1),
+        (NtStatus::SUCCESS, vec![0, ready::NVAL])
+    );
+    let b = create(&mut t, family::V4, kind::DGRAM, proto::UDP);
+    let mut input = ns::SendHeader { flags: 0, to: Some(at) }.encode().to_vec();
+    input.extend_from_slice(b"0123456789");
+    assert_eq!(call(&mut t, b, op::SEND, &input, 0).0, NtStatus::SUCCESS);
+    assert_eq!(
+        poll(&mut t, &[(a, ready::READ | ready::WRITE)], -1),
+        (NtStatus::SUCCESS, vec![ready::READ | ready::WRITE])
+    );
+    assert_eq!(ioctl(&mut t, a, ns::ioctl::NREAD, 0), (NtStatus::SUCCESS, 10));
+    // recvfrom into 4 bytes: the buffer filled, WSAEMSGSIZE, the sender.
+    let from = BUF + 0xC000;
+    let (s, data) = call(&mut t, a, op::RECV, &ns::RecvHeader { flags: 0, len: 4, addr_out: from }.encode(), 4);
+    assert_eq!((s, data.as_slice()), (wsa(10040), b"0123".as_slice()));
+    let mut buf = [0u8; Addr::SIZE];
+    t.m.read(from, &mut buf).unwrap();
+    assert_eq!(Addr::decode(&buf).unwrap().v4_ip(), [127, 0, 0, 1]);
+    // An unconnected datagram socket's send has no destination.
+    assert_eq!(send(&mut t, b, b"x").0, wsa(10057));
+    // Non-blocking with nothing to read: WSAEWOULDBLOCK.
+    assert_eq!(ioctl(&mut t, a, ns::ioctl::NONBLOCK, 1).0, NtStatus::SUCCESS);
+    assert_eq!(recv(&mut t, a, 4).0, wsa(10035));
+}
+
+#[test]
+fn event_select_forces_nonblocking_and_enum_clears() {
+    let mut t = T::new("sock-event");
+    let a = create(&mut t, family::V4, kind::DGRAM, proto::UDP);
+    t.m.write_u64(OUT, 0).unwrap();
+    let s =
+        t.call(RawCall::new(Sysno::NtCreateEvent, &[OUT, event::ALL_ACCESS as u64, 0, event::NOTIFICATION as u64, 0]));
+    assert_eq!(s, NtStatus::SUCCESS);
+    let ev = t.m.read_u64(OUT).unwrap();
+    let mut input = ev.to_le_bytes().to_vec();
+    input.extend_from_slice(&(ns::fd::READ | ns::fd::WRITE).to_le_bytes());
+    assert_eq!(call(&mut t, a, op::EVENT_SELECT, &input, 0).0, NtStatus::SUCCESS);
+    assert_eq!(ioctl(&mut t, a, ns::ioctl::NONBLOCK, 0).0, wsa(10022), "FIONBIO 0 while selected");
+    let (s, out) = call(&mut t, a, op::ENUM_EVENTS, &ev.to_le_bytes(), ns::NETWORK_EVENTS_SIZE as u32);
+    assert_eq!((s, out.len()), (NtStatus::SUCCESS, 44));
+    // A non-event handle is WSAEINVAL.
+    let mut bad = a.0.to_le_bytes().to_vec();
+    bad.extend_from_slice(&ns::fd::READ.to_le_bytes());
+    assert_eq!(call(&mut t, a, op::EVENT_SELECT, &bad, 0).0, wsa(10022));
+    // Cancelling leaves the socket non-blocking, and FIONBIO works again.
+    let mut cancel = 0u64.to_le_bytes().to_vec();
+    cancel.extend_from_slice(&0u32.to_le_bytes());
+    assert_eq!(call(&mut t, a, op::EVENT_SELECT, &cancel, 0).0, NtStatus::SUCCESS);
+    assert_eq!(recv(&mut t, a, 4).0, wsa(10035));
+    assert_eq!(ioctl(&mut t, a, ns::ioctl::NONBLOCK, 0).0, NtStatus::SUCCESS);
+}
+
+#[test]
+fn closesocket_wakes_a_blocked_recv_with_wsaeintr() {
+    let mut t = T::new("sock-close-wakes");
+    let (l, port) = listener(&mut t);
+    let peer = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let (s, out) = call(&mut t, l, op::ACCEPT, &[], 8 + Addr::SIZE as u32);
+    assert_eq!(s, NtStatus::SUCCESS);
+    let a = Handle(u64::from_le_bytes(out[..8].try_into().unwrap()));
+    // The recv blocks without the NT-layer lock, as the gateway runs it.
+    t.m.write(IN, &ns::RecvHeader { flags: 0, len: 4, addr_out: 0 }.encode()).unwrap();
+    let call = RawCall::new(Sysno::MinwineSocket, &[a.0, u64::from(op::RECV), IN, 16, OUTB, 4, RET]);
+    let req = nt_abi::decode(&call, &t.m, &Limits { max_io_len: 0x1_0000, max_info_len: 64 }).unwrap();
+    let b = Arc::new(Mutex::new(std::mem::replace(
+        &mut t.b,
+        NtLayer::new(
+            Streams::new(Box::new(std::io::empty()), Box::new(std::io::sink()), Box::new(std::io::sink())),
+            t._dirs.vfs(),
+            SYSTEM,
+        ),
+    )));
+    let blocked = match b.lock().unwrap().dispatch(&CTX, req) {
+        Handled::Block(op) => op,
+        Handled::Reply(r) => panic!("recv did not block: {r:?}"),
+    };
+    let waiter = std::thread::spawn(move || blocked.run());
+    std::thread::sleep(Duration::from_millis(100));
+    let other = CallCtx { pid: CTX.pid, tid: CTX.tid + 4 };
+    t.m.write_u32(RET, 0).unwrap();
+    let close = RawCall::new(Sysno::MinwineSocket, &[a.0, u64::from(op::CLOSE), 0, 0, 0, 0, 0]);
+    let req = nt_abi::decode(&close, &t.m, &Limits { max_io_len: 0x1_0000, max_info_len: 64 }).unwrap();
+    let r = b.lock().unwrap().handle(&other, req);
+    assert!(matches!(r, NtReply::Status(NtStatus::SUCCESS)), "{r:?}");
+    match waiter.join().unwrap() {
+        Unblocked::Reply(NtReply::Status(s)) => assert_eq!(s, wsa(10004)),
+        other => panic!("{other:?}"),
+    }
+    drop(peer);
+}
