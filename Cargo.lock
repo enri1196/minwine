@@ -1746,6 +1746,7 @@ dependencies = [
  "goblin",
  "loader",
  "nt-types",
+ "rustix",
 ]
 
 [[package]]

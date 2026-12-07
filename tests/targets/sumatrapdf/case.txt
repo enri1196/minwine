@@ -15,14 +15,14 @@
 # fixture A at page 2, PgDn, start the program again with fixture B (no
 # -reuse-instance), Ctrl+Q. Its end state is in the settings file the
 # program writes: both files in FileStates, page 3 for A. Keys go in
-# through wtype (D733).
+# through xtask's own virtual keyboard with a US keymap of real evdev
+# keycodes (D734): PgDn is evdev 109, Q evdev 16.
 #
-# The second process's status is 1, not D542's 0: at 3.6.1 the hand-over
-# path (existingHwnd set: OpenUsingDDE, then `goto Exit`) leaves with
-# exitCode still at its initial 1 (SumatraStartup.cpp at 3.6.1rel, lines
-# 2086 and 2424-2448; seen under Proton, "Exiting with exit code: 1").
-# D732 rules out checking a status the program's own source does not set;
-# the amendment of D542 that records this is proposed, not recorded.
+# The second process's status is 1, not D542's 0 (D734): at 3.6.1 the
+# hand-over path (existingHwnd set: OpenUsingDDE, then `goto Exit`) leaves
+# with exitCode still at its initial 1 (SumatraStartup.cpp at 3.6.1rel,
+# lines 2086 and 2424-2448; seen under Proton, "Exiting with exit code: 1").
+# D732 rules out checking a status the program's own source does not set.
 unpack = artifact .
 verify = SumatraPDF-3.6.1-64.exe 719f689b34f47be8ca105ce8484948474dafde0e106bab599e4a89326070c3d0
 fixture = fixture-a.pdf fixture-a.pdf

@@ -93,28 +93,34 @@ states) are in `tests/targets/manifest.txt`. `cargo xtask targets` lists them;
   owned runtime directory with an owned configuration (D733: one 1280x800
   output `HEADLESS-1`, the pixman renderer, no bar, wallpaper, idle daemon,
   Xwayland, bindings or borders; `xtask/src/sway.rs`), run each `[run]`
-  section with no audio, and write `metadata.json` (with sway's, swaymsg's,
-  wtype's and grim's paths, hashes, versions and packages, the sway
-  configuration and the Wayland globals) and `result.json`. sway is stopped
+  section with no audio, and write `metadata.json` (with sway's, swaymsg's
+  and grim's paths, hashes, versions and packages, the sway configuration,
+  the Wayland globals and the virtual keyboard's keymap, `keymap.xkb`, and
+  its hash) and `result.json`. sway is stopped
   on every path. `--case-file` runs an experiment, labelled as one.
-- Steps reach that sway only: `key` and `text` through `wtype`, `click`
-  through `swaymsg seat seat0 cursor set|press|release`, `capture` through
-  `grim -o HEADLESS-1` into the run directory. The headless seat has no
-  devices, and a client binds a keyboard or pointer only once the seat has
-  one, so a run with key steps holds an idle `wtype` (its virtual keyboard)
-  and a run with click steps holds a virtual pointer
-  (`zwlr_virtual_pointer_manager_v1`, from xtask's own client) while it
-  runs. A run whose steps need a missing tool is `not-run`, naming it, and
+- Steps reach that sway only: `key` and `text` through xtask's own
+  virtual keyboard (D734; `xtask/src/wayland.rs`), `click` through
+  `swaymsg seat seat0 cursor set|press|release`, `capture` through
+  `grim -o HEADLESS-1` into the run directory. The virtual keyboard
+  (`zwp_virtual_keyboard_manager_v1`) uploads a US keymap whose keycodes
+  are the evdev codes plus 8, as a physical keyboard's are, so a program
+  gets the scan code Windows would give (PgDn evdev 109, Q evdev 16);
+  modifiers go down as keys and as the depressed mask (Shift 1, Control 4,
+  Mod1 8, Mod4 64). `text` takes printable ASCII on the US layout, Shift
+  where needed. The headless seat has no devices, and a client binds a
+  keyboard or pointer only once the seat has one, so a run with key steps
+  holds that keyboard and a run with click steps holds a virtual pointer
+  (`zwlr_virtual_pointer_manager_v1`, from the same client code) from
+  before the program starts until it ends. A run whose steps need a missing tool is `not-run`, naming it, and
   its program is not started; the verdict is then `not-run`, never `pass`.
   `wait-window` uses sway's `ext_foreign_toplevel_list_v1`.
-- Open limitation (slice 2): `wtype` gives each keysym it types a keycode
-  of its own keymap, counting from evdev code 1, so a client that reads
-  the scan code from the keycode gets the wrong key: under Proton, PgDn and
-  Ctrl+Q arrived as evdev code 1 (Esc) and had no effect
-  (`docs/m9-evidence/task45-runs/README.md`). Windows programs see scan
-  codes, and minwine reads them from the keycode as Wine does (D407), so
-  key steps need a keyboard whose keymap uses real evdev codes. Until a
-  decision amends D733, runs with key or text steps cannot pass.
+- Slice 2 typed through `wtype`, which gives each keysym a keycode of its
+  own keymap counting from evdev code 1: PgDn and Ctrl+Q reached
+  SumatraPDF as code 1 (Esc). D734 replaced it with the keyboard above;
+  under Proton a `WAYLAND_DEBUG=1` trace shows PgDn arriving as 109 and
+  Ctrl+Q as 16 with Control depressed, and the SumatraPDF GUI run and the
+  Notepad++ run pass twice each from fresh staging
+  (`docs/m9-evidence/task45-runs/README.md`, slice 3).
 - `cargo xtask targets fixtures`: write the generated fixtures (the
   SumatraPDF PDFs). OpenTTD's fixture save was made by the game itself:
   `tests/targets/openttd/make-fixture.txt`.

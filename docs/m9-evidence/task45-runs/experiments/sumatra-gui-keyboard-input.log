@@ -1,0 +1,3 @@
+# virtual keyboard: zwp_virtual_keyboard_v1, US keymap, keycodes = evdev + 8 (D734)
+$ keyboard key Next: +109 -109
+$ keyboard key ctrl+q: +29 m4 +16 -16 -29 m0

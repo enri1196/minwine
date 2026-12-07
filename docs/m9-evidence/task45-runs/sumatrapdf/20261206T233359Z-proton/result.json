@@ -1,0 +1,72 @@
+{
+  "schema": "minwine-target-result/1",
+  "target": "sumatrapdf",
+  "engine": "proton",
+  "experiment": true,
+  "verdict": "fail",
+  "runs": [
+    {
+      "run": "gui",
+      "status": "fail",
+      "ended": "0",
+      "steps": [
+        {
+          "step": "wait-window *SumatraPDF* 30",
+          "ok": true,
+          "detail": "window \"SumatraPDF\" (sumatrapdf-3.6.1-64.exe)"
+        },
+        {
+          "step": "key Next",
+          "ok": true,
+          "detail": "key Next: +109 -109"
+        },
+        {
+          "step": "launch fixture-b.pdf",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "step": "sleep 2000",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "step": "key ctrl+q",
+          "ok": true,
+          "detail": "key ctrl+q: +29 m4 +16 -16 -29 m0"
+        }
+      ],
+      "checks": [
+        {
+          "check": "launched-exit 1 5",
+          "ok": true,
+          "detail": "ended 1 after 392 ms"
+        },
+        {
+          "check": "file-line SumatraPDF-settings.txt *FilePath = *fixture-a.pdf",
+          "ok": true,
+          "detail": "line \"\\t\\tFilePath = Z:\\\\home\\\\enrico\\\\Projects\\\\minwine\\\\target\\\\targets-run\\\\sumatrapdf\\\\20261206T233359Z-proton\\\\a...\""
+        },
+        {
+          "check": "file-line SumatraPDF-settings.txt *FilePath = *fixture-b.pdf",
+          "ok": true,
+          "detail": "line \"\\t\\tFilePath = Z:\\\\home\\\\enrico\\\\Projects\\\\minwine\\\\target\\\\targets-run\\\\sumatrapdf\\\\20261206T233359Z-proton\\\\a...\""
+        },
+        {
+          "check": "file-line SumatraPDF-settings.txt *PageNo = 4",
+          "ok": false,
+          "detail": "no matching line"
+        },
+        {
+          "check": "exit 0",
+          "ok": true,
+          "detail": "ended 0"
+        }
+      ],
+      "leaked": [],
+      "stdout": "target/targets-run/sumatrapdf/20261206T233359Z-proton/runs/gui/stdout",
+      "stderr": "target/targets-run/sumatrapdf/20261206T233359Z-proton/runs/gui/stderr"
+    }
+  ],
+  "leaked_after_sway": []
+}

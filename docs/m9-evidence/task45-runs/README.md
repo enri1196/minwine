@@ -50,6 +50,9 @@ that leftovers fail a run.
 
 ## Keys do not reach Windows programs through wtype (open)
 
+Resolved in slice 3 by D734 (xtask's own virtual keyboard); see the
+slice 3 section below.
+
 Both GUI runs with keys fail under Proton for one reason. wtype builds its
 own keymap and gives the keysyms it types keycodes counting from evdev
 code 1. A client that takes the scan code from the keycode then gets other
@@ -114,3 +117,87 @@ cosmic-comp started `--no-xwayland`: 27 pass and 4 fail (`cc_ordinals`,
 `--no-xwayland`, failed identically, and that start left
 `/tmp/.X11-unix/X2` and `/tmp/.X2-lock` behind (removed); with
 `--no-xwayland` nothing was left.
+
+## Slice 3: keys through xtask's own virtual keyboard (D734)
+
+Runs on 2026-12-06 (UTC) after D734, `docs/decisions/D734-m9-task-45-keys-through-xtask-s-own-virtual-keyboard-with-a-real-keymap-rustix-in-xtask-sumatrapdf-s-second-instance-exits-1.md`. Same host, sway, grim and
+GE-Proton 11-7 as above; wtype is no longer used (the `tools` list in
+`metadata.json` holds swaymsg and grim only). Revision `f39a4a02` with this
+slice's working tree. `key` and `text` steps go through
+`xtask/src/wayland.rs`'s `Keyboard`: a `zwp_virtual_keyboard_v1` on sway's
+seat, created before the program starts and held to the end, with a US
+keymap whose keycodes are the evdev codes plus 8 (`experiments/keymap.xkb`,
+sha256 `42d7a36c…3d2b`, also recorded as `keyboard.keymap_sha256` in each
+`metadata.json`), uploaded as a sealed memfd with `SCM_RIGHTS` (rustix,
+D734). Each key step's events are in `result.json` and the run's
+`input.log` (`+109 -109`: evdev 109 pressed and released; `m4`: the
+depressed modifiers, Control).
+
+### The keycodes the program receives
+
+`sumatrapdf/20261206T233302Z-proton` (experiment
+`experiments/sumatra-gui-keyboard-debug.txt`: the case's `gui` run with
+`WAYLAND_DEBUG=1`; verdict pass). SumatraPDF's own trace,
+`experiments/sumatra-gui-keyboard-trace.txt` (its `wl_seat` and
+`wl_keyboard` events), with the runner's log
+`experiments/sumatra-gui-keyboard-input.log`:
+
+```
+wl_seat#22.capabilities(2)
+wl_keyboard#25.keymap(1, fd 20, 7331)
+wl_keyboard#25.enter(5, wl_surface#3, array[0])
+wl_keyboard#25.key(7, 744, 109, 1)        PgDn (key Next)
+wl_keyboard#25.key(8, 759, 109, 0)
+wl_keyboard#25.key(10, 2774, 29, 1)       Ctrl (key ctrl+q)
+wl_keyboard#25.modifiers(11, 4, 0, 0, 0)  depressed = Control
+wl_keyboard#25.key(12, 2804, 16, 1)       Q; the program quits
+wl_keyboard#25.leave(14, nil)
+```
+
+`wl_keyboard.key` carries the evdev code: PgDn arrives as 109, which is
+keycode 117 (109 + 8) in the keymap, and Ctrl+Q as 16, keycode 24, with
+the Control mask (4) depressed. Slice 2's wtype sent both as code 1. The
+keymap the client gets (7,331 bytes) is sway's re-serialization of the
+uploaded one (7,865 bytes with its NUL): wlroots compiles the uploaded
+text with libxkbcommon and sends its own serialization. The keymap
+compiles with `xkbcli compile-keymap --format 1` (libxkbcommon 1.13.2)
+without warnings and keeps `<K109> = 117` and `<K16> = 24`
+(`wayland::tests::the_keymap_compiles_with_xkbcli_when_present`).
+
+### Proton reference (each from fresh staging)
+
+| Target | Run | Verdict | Key lines |
+|---|---|---|---|
+| sumatrapdf (both runs) | `20261206T233323Z-proton` | pass | `bench`: `page count: 3`, 3 `pageload`, 3 `pagerender`, `Finished (in 9.25 ms): fixture-a.pdf`, exit 1. `gui`: PgDn then Ctrl+Q; the second instance exits 1 after 392 ms (D734); `SumatraPDF-settings.txt` lists `fixture-a.pdf` and `fixture-b.pdf` and `PageNo = 3`; exit 0 |
+| sumatrapdf (both runs) | `20261206T233329Z-proton` | pass | the same; second instance exits 1 after 392 ms |
+| notepad-plus-plus | `20261206T233338Z-proton` | pass | Ctrl+Home, `minwine-` typed, Ctrl+S, Ctrl+F `fixture` Return Escape, second instance, Alt+F4: `fixture-a.txt` equals `expected-a.txt` (76 bytes); the second instance exits 0 after 372 ms; `session.xml` lists A (`startPos="23" endPos="30"`: the found `fixture`) and B; exit 0 |
+| notepad-plus-plus | `20261206T233345Z-proton` | pass | the same; second instance exits 0 after 371 ms |
+| chocolate-doom | `20261206T233414Z-proton` | pass | `timed 7117 gametics in 245 realtics (1016.714294 fps)`; exit 255 (no regression) |
+| sumatrapdf `bench` | `20261206T233426Z-proton` (`--run bench`, not copied) | pass | as above (no regression) |
+| openttd | `20261206T233429Z-proton` | pass | `openttd-end.log` equals `expected-end.log` (304 bytes); `save/end.sav` starts with `OTTX`; exit 0 (no regression) |
+
+### Deliberately wrong end states (Proton, experiments)
+
+| Target | Run | Wrong expectation | Result |
+|---|---|---|---|
+| sumatrapdf `gui` | `20261206T233359Z-proton` (`--run gui`) | `PageNo = 4` (`experiments/wrong-sumatra-gui.txt`) | fail: no matching line; every other check held |
+| notepad-plus-plus | `20261206T233405Z-proton` | `fixture-a.txt` starting `minwine-minwine-minwine` (`experiments/wrong-notepad-plus-plus.txt`) | fail: no matching line; every other check held |
+
+### minwine (once each; where each stops: Task 46)
+
+| Target | Run | Verdict | Stop |
+|---|---|---|---|
+| chocolate-doom | `20261206T233537Z-minwine` | fail, exit 1 | `chocolate-doom.exe: dsound.dll not found` |
+| sumatrapdf | `20261206T233538Z-minwine` | fail, exit 1 (both runs; `gui` ends before its window) | `SumatraPDF-3.6.1-64.exe: winspool.drv not found` |
+| notepad-plus-plus | `20261206T233540Z-minwine` | fail, exit 1 (ends before its window) | `notepad++.exe: wintrust.dll not found` |
+| openttd | `20261206T233542Z-minwine` | fail, exit 1 | `openttd.exe: opengl32.dll not found` |
+
+The same stops as slice 2; none was worked on here.
+
+### Cleanup
+
+After the runs no sway, wineserver, program or marked process was left,
+no `/tmp/minwine-target-*` directory, and `/tmp/.wine-1000` held the same
+eight `server-*` directories as before the first run of this slice (none
+of them from these runs). The Proton prefixes, app and engine directories
+were removed by the runner (no `--keep`).

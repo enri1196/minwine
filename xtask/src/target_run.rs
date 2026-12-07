@@ -45,12 +45,13 @@
 //! `PIPEWIRE_REMOTE` name nothing), and Proton's winepulse and winealsa are
 //! disabled.
 //!
-//! Input goes to that sway only (D733): `key` and `text` through `wtype`
-//! (its virtual-keyboard protocol), `click` through `swaymsg seat <seat>
-//! cursor set|press|release`, and `capture` takes the output (or a region
-//! of it, in output pixels) with `grim` into the run's directory. A run
-//! whose steps need a tool that is not on `PATH` is `not-run`, naming the
-//! tool, and its program is not started: a skipped step never passes.
+//! Input goes to that sway only (D733, D734): `key` and `text` through
+//! xtask's own virtual keyboard (`wayland::Keyboard`: the US layout with
+//! real evdev keycodes), `click` through `swaymsg seat <seat> cursor
+//! set|press|release`, and `capture` takes the output (or a region of it,
+//! in output pixels) with `grim` into the run's directory. A run whose
+//! steps need a tool that is not on `PATH` is `not-run`, naming the tool,
+//! and its program is not started: a skipped step never passes.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -178,7 +179,6 @@ impl Step {
     /// The host tool the step needs (D733).
     fn tool(&self) -> Option<&'static str> {
         match self {
-            Step::Key(_) | Step::Text(_) => Some("wtype"),
             Step::Click(..) => Some("swaymsg"),
             Step::Capture { .. } => Some("grim"),
             _ => None,
@@ -268,7 +268,10 @@ fn parse_step(v: &str) -> std::result::Result<Step, String> {
             Ok(Step::Key(words.iter().map(|s| s.to_string()).collect()))
         }
         ("key", _) => Err(format!("key {rest:?}: expected [ctrl+|alt+|shift+|super+]<key>...")),
-        ("text", _) if !rest.is_empty() => Ok(Step::Text(rest.to_string())),
+        ("text", _) if !rest.is_empty() => match rest.chars().find(|c| wayland::char_key(*c).is_none()) {
+            None => Ok(Step::Text(rest.to_string())),
+            Some(c) => Err(format!("text {rest:?}: no key types {c:?} on the US layout")),
+        },
         ("click", [x, y, button @ ..]) if button.len() <= 1 => {
             let n = |s: &str| s.parse::<i32>().map_err(|_| format!("{s:?} is not a coordinate"));
             let b = match button.first().copied().unwrap_or("left") {
@@ -950,7 +953,6 @@ pub struct Input {
     pub env: Vec<(String, String)>,
     /// The IPC socket, for `swaymsg -s`.
     pub ipc: PathBuf,
-    pub wtype: Option<PathBuf>,
     pub swaymsg: Option<PathBuf>,
     pub grim: Option<PathBuf>,
 }
@@ -959,31 +961,19 @@ pub struct Input {
 const TOOL_LIMIT: Duration = Duration::from_secs(10);
 /// How long the seat may take to show the held keyboard.
 const HOLD_LIMIT: Duration = Duration::from_secs(10);
-/// wtype's longest single pause (`-s`, milliseconds); the keyboard holder
-/// repeats it to outlast any run.
-const HOLD_SLEEP_MS: &str = "1000000";
+/// The pause after each key event the virtual keyboard sends.
+const KEY_PAUSE: Duration = Duration::from_millis(15);
 
 /// The input devices a run holds on the seat while it runs. sway's
 /// headless backend has none, and a client binds `wl_keyboard` or
-/// `wl_pointer` only once the seat has that capability: a keyboard that
-/// exists only while one `wtype` types arrives after its own keys. So a
-/// run with `key` or `text` steps holds a `wtype` that only waits (its
-/// virtual keyboard stays on the seat), and a run with `click` steps holds
-/// a virtual pointer; both are taken before the program starts and dropped
-/// when it has ended.
+/// `wl_pointer` only once the seat has that capability (D734). So a run
+/// with `key` or `text` steps holds xtask's virtual keyboard, which also
+/// types them, and a run with `click` steps holds a virtual pointer; both
+/// are taken before the program starts and dropped when it has ended.
 #[derive(Default)]
 struct Holds {
-    keyboard: Option<Child>,
+    keyboard: Option<wayland::Keyboard>,
     _pointer: Option<wayland::PointerHold>,
-}
-
-impl Drop for Holds {
-    fn drop(&mut self) {
-        if let Some(c) = self.keyboard.as_mut() {
-            let _ = c.kill();
-            let _ = c.wait();
-        }
-    }
 }
 
 /// The seat's `capabilities` from `swaymsg -r -t get_seats`.
@@ -994,32 +984,32 @@ fn seat_capabilities(json: &str) -> Option<u32> {
     let v = rest.split_once("\"capabilities\":")?.1;
     v.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()
 }
-/// wtype's pause between typed characters, in milliseconds.
-const TYPE_DELAY_MS: &str = "20";
-
-/// wtype's arguments for key combinations: each presses its modifiers,
-/// types its key and releases the modifiers in reverse order.
-fn wtype_keys(combos: &[String]) -> Vec<String> {
-    let mut args = Vec::new();
-    for combo in combos {
-        let mut parts: Vec<&str> = combo.split('+').collect();
-        let key = parts.pop().unwrap_or_default();
-        let mods: Vec<&str> = parts.iter().map(|m| if *m == "super" { "logo" } else { m }).collect();
-        for m in &mods {
-            args.extend(["-M".to_string(), m.to_string()]);
+/// The virtual keyboard's events for a `key` or `text` step.
+fn key_events(s: &Step) -> std::result::Result<Vec<wayland::KeyEvent>, String> {
+    match s {
+        Step::Key(combos) => {
+            let mut ev = Vec::new();
+            for c in combos {
+                ev.extend(wayland::combo_events(c)?);
+            }
+            Ok(ev)
         }
-        args.extend(["-k".to_string(), key.to_string()]);
-        for m in mods.iter().rev() {
-            args.extend(["-m".to_string(), m.to_string()]);
-        }
+        Step::Text(t) => wayland::text_events(t),
+        _ => Err(format!("{} is not a key step", step_text(s))),
     }
-    args
+}
+
+/// Append `line` to the run's input log.
+fn log_line(log: &Path, line: &str) {
+    use std::io::Write as _;
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(log) {
+        let _ = writeln!(f, "{line}");
+    }
 }
 
 impl Input {
     fn tool(&self, name: &str) -> Option<&PathBuf> {
         match name {
-            "wtype" => self.wtype.as_ref(),
             "swaymsg" => self.swaymsg.as_ref(),
             "grim" => self.grim.as_ref(),
             _ => None,
@@ -1067,31 +1057,9 @@ impl Input {
             holds._pointer = Some(wayland::hold_pointer(socket, HOLD_LIMIT)?);
         }
         if steps.iter().any(|s| matches!(s, Step::Key(_) | Step::Text(_))) {
-            let program = self.wtype.as_ref().ok_or("wtype is not on PATH")?;
-            let mut cmd = Command::new(program);
-            for _ in 0..4 {
-                cmd.args(["-s", HOLD_SLEEP_MS]);
-            }
-            for k in &self.remove {
-                cmd.env_remove(k);
-            }
-            let file = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(log)
-                .map_err(|e| format!("{}: {e}", log.display()))?;
-            {
-                use std::io::Write as _;
-                let mut f = &file;
-                let _ = writeln!(f, "$ wtype -s {HOLD_SLEEP_MS} (x4; holds the seat's keyboard for the run)");
-            }
-            cmd.envs(self.env.iter().map(|(k, v)| (k, v)))
-                .env(MARK, token)
-                .stdin(Stdio::null())
-                .stdout(file.try_clone().map_err(|e| e.to_string())?)
-                .stderr(file)
-                .process_group(0);
-            holds.keyboard = Some(cmd.spawn().map_err(|e| format!("wtype: {e}"))?);
+            let socket = self.socket.as_ref().ok_or("no compositor for the virtual keyboard")?;
+            log_line(log, "# virtual keyboard: zwp_virtual_keyboard_v1, US keymap, keycodes = evdev + 8 (D734)");
+            holds.keyboard = Some(wayland::Keyboard::hold(socket, HOLD_LIMIT)?);
             // Wait until the seat shows the keyboard (capability bit 2).
             let start = Instant::now();
             loop {
@@ -1103,7 +1071,7 @@ impl Input {
                 }
                 if start.elapsed() > HOLD_LIMIT {
                     return Err(format!(
-                        "the held wtype keyboard did not reach {} (capabilities {caps:?})",
+                        "the held virtual keyboard did not reach {} (capabilities {caps:?})",
                         sway::SEAT
                     ));
                 }
@@ -1144,11 +1112,6 @@ impl Input {
     fn step(&self, s: &Step, token: &str, out: &Path) -> std::result::Result<String, String> {
         let log = out.join("input.log");
         match s {
-            Step::Key(combos) => self.run("wtype", &wtype_keys(combos), token, &log),
-            Step::Text(t) => {
-                let args = ["-d".to_string(), TYPE_DELAY_MS.to_string(), "--".to_string(), t.clone()];
-                self.run("wtype", &args, token, &log)
-            }
             Step::Click(x, y, b) => {
                 let seat = sway::SEAT;
                 self.swaymsg(&format!("seat {seat} cursor set {x} {y}"), token, &log)?;
@@ -1387,7 +1350,7 @@ pub fn execute(run: &Run, fixtures: &Path, x: &Exec) -> Result<Outcome> {
             leaked: Vec::new(),
         });
     }
-    let holds = match x.input.hold(&run.steps, x.token, &out.join("input.log")) {
+    let mut holds = match x.input.hold(&run.steps, x.token, &out.join("input.log")) {
         Ok(h) => h,
         Err(e) => {
             let leaked = sweep(x.app, &[], x.token);
@@ -1456,7 +1419,19 @@ pub fn execute(run: &Run, fixtures: &Path, x: &Exec) -> Result<Outcome> {
                     String::new()
                 })
             }
-            Step::Key(_) | Step::Text(_) | Step::Click(..) | Step::Capture { .. } => x.input.step(s, x.token, &out),
+            Step::Key(_) | Step::Text(_) => {
+                let log = out.join("input.log");
+                match (holds.keyboard.as_mut(), key_events(s)) {
+                    (Some(kb), Ok(ev)) => {
+                        let text = format!("{}: {}", step_text(s), wayland::describe(&ev));
+                        log_line(&log, &format!("$ keyboard {text}"));
+                        kb.send(&ev, KEY_PAUSE, TOOL_LIMIT).map(|()| text)
+                    }
+                    (None, _) => Err("no virtual keyboard held".into()),
+                    (_, Err(e)) => Err(e),
+                }
+            }
+            Step::Click(..) | Step::Capture { .. } => x.input.step(s, x.token, &out),
         };
         if let Some(l) = launched.as_mut() {
             l.poll();
@@ -1690,7 +1665,6 @@ pub fn run(root: &Path, targets: &[Target], o: &RunOptions) -> Result<()> {
         remove: sway::removed_vars().into_iter().chain(AUDIO_VARS.iter().map(|s| s.to_string())).collect(),
         env: comp.client_env(),
         ipc: comp.ipc.clone(),
-        wtype: m9check::on_path("wtype"),
         swaymsg: Some(swaymsg_program.clone()),
         grim: m9check::on_path("grim"),
     };
@@ -1871,6 +1845,9 @@ fn metadata(
         .collect();
     let comp = session.comp;
     let config = std::fs::read_to_string(&comp.config).map_err(|e| e.to_string())?;
+    // The keymap the virtual keyboard uploads (D734), beside the metadata.
+    let keymap_file = dir.join("keymap.xkb");
+    util::write(&keymap_file, &wayland::keymap())?;
     Ok(Json::obj(&[
         ("schema", Json::str(METADATA_SCHEMA)),
         ("target", Json::str(&t.id)),
@@ -1909,8 +1886,17 @@ fn metadata(
             "tools",
             Json::Arr(vec![
                 tool_json(root, "swaymsg", session.input.swaymsg.as_deref(), Some("--version")),
-                tool_json(root, "wtype", session.input.wtype.as_deref(), None),
                 tool_json(root, "grim", session.input.grim.as_deref(), None),
+            ]),
+        ),
+        (
+            "keyboard",
+            Json::obj(&[
+                ("client", Json::str("xtask wayland::Keyboard (D734)")),
+                ("protocol", Json::str(wayland::VIRTUAL_KEYBOARD)),
+                ("layout", Json::str("us; keycodes = evdev codes + 8")),
+                ("keymap", Json::str("keymap.xkb")),
+                ("keymap_sha256", Json::str(corpus::sha256(&keymap_file)?)),
             ]),
         ),
         ("commands", Json::Arr(commands)),
@@ -2168,13 +2154,27 @@ mod tests {
     }
 
     #[test]
-    fn key_combinations_become_wtype_presses_and_releases() {
-        let a = wtype_keys(&["ctrl+shift+z".into(), "Next".into(), "super+a".into()]);
+    fn every_key_the_grammar_accepts_has_a_keycode() {
+        let mut keys: Vec<String> = NAMED_KEYS.iter().map(|k| k.to_string()).collect();
+        keys.extend(('a'..='z').chain('0'..='9').map(String::from));
+        keys.extend((1..=12).map(|n| format!("F{n}")));
+        for k in &keys {
+            assert!(valid_key(k), "{k}");
+            for m in ["", "ctrl+", "alt+", "shift+", "super+", "ctrl+shift+alt+super+"] {
+                let ev = key_events(&Step::Key(vec![format!("{m}{k}")])).unwrap();
+                assert!(!ev.is_empty(), "{m}{k}");
+            }
+        }
+        let ev = key_events(&Step::Key(vec!["ctrl+shift+z".into(), "Next".into(), "super+a".into()])).unwrap();
         assert_eq!(
-            a.join(" "),
-            "-M ctrl -M shift -k z -m shift -m ctrl -k Next -M logo -k a -m logo",
-            "modifiers are released in reverse; super is wtype's logo"
+            wayland::describe(&ev),
+            "+29 m4 +42 m5 +44 -44 -42 m4 -29 m0 +109 -109 +125 m64 +30 -30 -125 m0",
+            "modifiers go down with their masks and come back in reverse; real evdev codes"
         );
+        // Text: every printable ASCII character is accepted; others are refused.
+        let all: String = (' '..='~').collect();
+        assert!(parse_step(&format!("text x{all}")).is_ok());
+        assert!(parse_step("text café").unwrap_err().contains("no key types"));
     }
 
     #[test]
@@ -2186,7 +2186,7 @@ mod tests {
         let o = exec(&run, "echo x; : > started", &dir);
         assert_eq!(o.status, Status::NotRun, "{o:?}");
         let why = o.steps[0].1.as_ref().unwrap_err();
-        assert!(why.contains("grim, wtype not on PATH"), "{why}");
+        assert!(why.contains(": grim not on PATH"), "key steps need no host tool: {why}");
         assert!(!dir.join("app/started").exists(), "the program was not started");
         // A run with no input steps needs no tool.
         let run = parse_case("t", "c", "[run r]\nexe = fake.exe\ncheck = exit 0\ncheck = stdout-line x\n")
@@ -2202,17 +2202,19 @@ mod tests {
         let dir = scratch("steps");
         let bin = scratch("steps-bin");
         let calls = dir.join("calls");
-        // Stand-ins: each records its name, arguments and the session it was given.
+        // Stand-ins: each tool records its name, arguments and the session
+        // it was given; the compositor records the Wayland requests.
         let record = format!(
             "echo \"$(basename \"$0\") $* [$WAYLAND_DISPLAY $XDG_RUNTIME_DIR ${{DISPLAY:-no-x}}]\" >> {}",
             calls.display()
         );
+        let comp =
+            wayland::fake::Compositor::start(&dir, &["wl_seat", wayland::VIRTUAL_KEYBOARD, wayland::VIRTUAL_POINTER]);
         let input = Input {
-            socket: None,
+            socket: Some(comp.socket.clone()),
             remove: vec!["DISPLAY".into()],
             env: vec![("WAYLAND_DISPLAY".into(), "wayland-9".into()), ("XDG_RUNTIME_DIR".into(), "/rt".into())],
             ipc: PathBuf::from("/rt/sway-ipc.sock"),
-            wtype: Some(tool(&bin, "wtype", &record)),
             swaymsg: Some(tool(
                 &bin,
                 "swaymsg",
@@ -2223,52 +2225,97 @@ mod tests {
             grim: Some(tool(&bin, "grim", &format!("{record}\nfor a; do last=$a; done; printf png > \"$last\""))),
         };
         let text = "[run r]\nexe = fake.exe\ntimeout-seconds = 20\nstep = launch second\nstep = sleep 200\n\
-                    step = key ctrl+s Return\nstep = text minwine-\nstep = click 10 20 right\n\
+                    step = key ctrl+s Return\nstep = text Mw-\nstep = click 10 20 right\n\
                     step = capture page 0 0 64 32\ncheck = exit 0\ncheck = launched-exit 0 5\n";
         let run = parse_case("t", "c", text).unwrap().runs.remove(0);
         let o = exec_with(&run, "sleep 3", &dir, &input);
         assert_eq!(o.status, Status::Pass, "{o:?}");
+        let log = comp.stop();
+        // The pointer and the keyboard are held before the program starts
+        // (D734); the keys go through the keyboard with real evdev codes.
+        let want = [
+            "bind zwlr_virtual_pointer_manager_v1 1",
+            "create_virtual_pointer",
+            "sync",
+            "bind wl_seat 1",
+            "bind zwp_virtual_keyboard_manager_v1 1",
+            "create_virtual_keyboard wl_seat",
+            "keymap 1 sealed",
+            "sync",
+            // ctrl+s Return
+            "key 29 1",
+            "modifiers 4 0 0 0",
+            "key 31 1",
+            "key 31 0",
+            "key 29 0",
+            "modifiers 0 0 0 0",
+            "key 28 1",
+            "key 28 0",
+            "sync",
+            // Mw-
+            "key 42 1",
+            "modifiers 1 0 0 0",
+            "key 50 1",
+            "key 50 0",
+            "key 42 0",
+            "modifiers 0 0 0 0",
+            "key 17 1",
+            "key 17 0",
+            "key 12 1",
+            "key 12 0",
+            "sync",
+        ];
+        let got: Vec<&str> = log.requests.iter().map(String::as_str).collect();
+        assert_eq!(got, want, "{log:?}");
+        assert_eq!(o.steps[2].1.as_ref().unwrap(), "key ctrl+s Return: +29 m4 +31 -31 -29 m0 +28 -28");
+        let input_log = std::fs::read_to_string(dir.join("runs/r/input.log")).unwrap();
+        assert!(input_log.contains("$ keyboard text Mw-: +42 m1 +50 -50 -42 m0 +17 -17 +12 -12"), "{input_log}");
         let got = std::fs::read_to_string(&calls).unwrap();
         let session = "[wayland-9 /rt no-x]";
-        // The keyboard is held first (D733), and the seat polled until it shows it.
-        assert!(got.lines().next().unwrap().starts_with("wtype -s 1000000 -s 1000000"), "{got}");
-        assert!(got.lines().nth(1).unwrap().contains("-r -t get_seats"), "{got}");
-        let got: String = got
-            .lines()
-            .filter(|l| !l.contains("get_seats") && !l.contains("-s 1000000"))
-            .map(|l| format!("{l}\n"))
-            .collect();
+        // The seat is polled until it shows the keyboard.
+        assert!(got.lines().next().unwrap().contains("-r -t get_seats"), "{got}");
+        let lines: Vec<&str> = got.lines().filter(|l| !l.contains("get_seats")).collect();
         let want = [
-            format!("wtype -M ctrl -k s -m ctrl -k Return {session}"),
-            format!("wtype -d 20 -- minwine- {session}"),
             format!("swaymsg -s /rt/sway-ipc.sock seat seat0 cursor set 10 20 {session}"),
             format!("swaymsg -s /rt/sway-ipc.sock seat seat0 cursor press button3 {session}"),
             format!("swaymsg -s /rt/sway-ipc.sock seat seat0 cursor release button3 {session}"),
         ];
-        let lines: Vec<&str> = got.lines().collect();
-        assert_eq!(lines[..5], want.iter().map(String::as_str).collect::<Vec<_>>()[..]);
-        assert!(lines[5].starts_with("grim -o HEADLESS-1 -g 0,0 64x32 ") && lines[5].ends_with(session), "{got}");
+        assert_eq!(lines[..3], want.iter().map(String::as_str).collect::<Vec<_>>()[..]);
+        assert!(lines[3].starts_with("grim -o HEADLESS-1 -g 0,0 64x32 ") && lines[3].ends_with(session), "{got}");
         assert!(dir.join("runs/r/capture-page.png").is_file());
         let detail = o.steps[5].1.as_ref().unwrap();
         assert!(detail.starts_with("capture-page.png sha256 "), "{detail}");
         // A tool that fails fails its step, and the run is an error.
-        let failing = Input {
-            wtype: Some(tool(&bin, "wtype-fails", "case \"$1\" in -s) exec sleep 30;; esac; exit 1")),
-            ..input
-        };
+        let failing = Input { grim: Some(tool(&bin, "grim-fails", "exit 1")), ..input };
+        let comp =
+            wayland::fake::Compositor::start(&dir, &["wl_seat", wayland::VIRTUAL_KEYBOARD, wayland::VIRTUAL_POINTER]);
+        let failing = Input { socket: Some(comp.socket.clone()), ..failing };
         let o = exec_with(&run, "sleep 30", &dir, &failing);
         assert_eq!(o.status, Status::Error, "{o:?}");
-        assert!(o.steps[2].1.as_ref().unwrap_err().contains("ended 1"), "{o:?}");
-        assert!(o.leaked.is_empty(), "the held keyboard is stopped with the run: {o:?}");
+        assert!(o.steps[5].1.as_ref().unwrap_err().contains("ended 1"), "{o:?}");
+        assert!(o.leaked.is_empty(), "{o:?}");
+        comp.stop();
+        // A compositor without the virtual keyboard: the program is not started.
+        let comp = wayland::fake::Compositor::start(&dir, &["wl_seat", wayland::VIRTUAL_POINTER]);
+        let bare = Input { socket: Some(comp.socket.clone()), ..failing };
+        let o = exec_with(&run, ": > started", &dir, &bare);
+        assert_eq!(o.status, Status::Error, "{o:?}");
+        assert!(o.steps[0].1.as_ref().unwrap_err().contains("offers no zwp_virtual_keyboard_manager_v1"), "{o:?}");
+        assert!(!dir.join("app/started").exists());
+        comp.stop();
         // A seat that never shows the held keyboard: the program is not started.
+        let comp =
+            wayland::fake::Compositor::start(&dir, &["wl_seat", wayland::VIRTUAL_KEYBOARD, wayland::VIRTUAL_POINTER]);
         let blind = Input {
+            socket: Some(comp.socket.clone()),
             swaymsg: Some(tool(&bin, "swaymsg-blind", "echo '[{\"name\": \"seat0\", \"capabilities\": 0}]'")),
-            ..failing
+            ..bare
         };
         let o = exec_with(&run, ": > started", &dir, &blind);
         assert_eq!(o.status, Status::Error, "{o:?}");
         assert!(o.steps[0].1.as_ref().unwrap_err().contains("did not reach seat0"), "{o:?}");
         assert!(!dir.join("app/started").exists());
+        comp.stop();
         std::fs::remove_dir_all(dir).unwrap();
         std::fs::remove_dir_all(bin).unwrap();
     }

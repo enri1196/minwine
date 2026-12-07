@@ -10,6 +10,9 @@ publish.workspace = true
 goblin.workspace = true
 loader.workspace = true
 nt-types.workspace = true
+# D734: memfd and SCM_RIGHTS for the target runner's virtual keyboard
+# (xtask's one exception to D10, at the workspace pin).
+rustix.workspace = true
 
 [lints]
 workspace = true

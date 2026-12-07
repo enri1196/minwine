@@ -5,8 +5,8 @@
 //! and with a configuration file it writes for the run: one output of a
 //! fixed size, no bar, no wallpaper, no idle daemon, no Xwayland, no
 //! bindings and no window borders. Input reaches that instance only:
-//! `wtype` through its virtual-keyboard protocol and sway's own IPC
-//! (`swaymsg seat <seat> cursor ...`) for the pointer. Dropping the
+//! xtask's own virtual keyboard (`wayland::Keyboard`, D734) and sway's own
+//! IPC (`swaymsg seat <seat> cursor ...`) for the pointer. Dropping the
 //! [`Sway`] kills its process group member by member.
 
 use std::os::unix::fs::PermissionsExt;

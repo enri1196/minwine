@@ -1,17 +1,23 @@
 //! A minimal Wayland client for the target runner (M9 Task 45): it lists a
 //! compositor's globals, waits for a toplevel window through
-//! `ext_foreign_toplevel_list_v1`, and holds a virtual pointer
+//! `ext_foreign_toplevel_list_v1`, holds a virtual pointer
 //! (`zwlr_virtual_pointer_manager_v1`) so a headless seat has a pointer for
-//! sway's cursor commands to drive (D733). Only messages without file
-//! descriptors are used, so plain `std` sockets suffice (D10: no new
-//! dependencies).
+//! sway's cursor commands to drive (D733), and holds a virtual keyboard
+//! (`zwp_virtual_keyboard_manager_v1`) whose keymap is the US layout with
+//! the real evdev codes plus 8 as keycodes, as a physical keyboard's are, and
+//! types the runner's keys through it (D734). The keymap travels as a memfd
+//! passed with `SCM_RIGHTS`, through `rustix` (D734's one exception to D10);
+//! every other message is plain bytes on a `std` socket.
 //!
 //! It speaks to the runner's own nested compositor only: the caller passes
 //! the socket path inside the owned runtime directory, never the user's
 //! `WAYLAND_DISPLAY`.
 
 use std::collections::BTreeMap;
-use std::io::{Read, Write};
+use std::fmt::Write as _;
+use std::io::{IoSlice, Read, Write};
+use std::mem::MaybeUninit;
+use std::os::fd::BorrowedFd;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -24,6 +30,8 @@ const CALLBACK: u32 = 3;
 const LIST: u32 = 4;
 pub const TOPLEVEL_LIST: &str = "ext_foreign_toplevel_list_v1";
 pub const VIRTUAL_POINTER: &str = "zwlr_virtual_pointer_manager_v1";
+pub const VIRTUAL_KEYBOARD: &str = "zwp_virtual_keyboard_manager_v1";
+const SEAT: &str = "wl_seat";
 
 /// A toplevel window as the compositor describes it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -92,6 +100,21 @@ impl Conn {
 
     fn send(&mut self, m: &[u8]) -> Result<()> {
         self.s.write_all(m).map_err(|e| format!("wayland: {e}"))
+    }
+
+    /// Send one message with one file descriptor (`SCM_RIGHTS`) beside it.
+    fn send_fd(&mut self, m: &[u8], fd: BorrowedFd<'_>) -> Result<()> {
+        use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
+        let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
+        let mut control = SendAncillaryBuffer::new(&mut space);
+        let fds = [fd];
+        if !control.push(SendAncillaryMessage::ScmRights(&fds)) {
+            return Err("wayland: no room for the descriptor".into());
+        }
+        let sent = sendmsg(&self.s, &[IoSlice::new(m)], &mut control, SendFlags::NOSIGNAL)
+            .map_err(|e| format!("wayland: sendmsg: {e}"))?;
+        // The descriptor went with the first byte; the rest is plain.
+        self.send(&m[sent..])
     }
 
     /// The next whole event, or `None` when nothing arrived for a moment.
@@ -276,6 +299,375 @@ pub fn hold_pointer(socket: &Path, limit: Duration) -> Result<PointerHold> {
     }
 }
 
+// ------------------------------------------------------------ keyboard
+
+/// One key of the US layout: its evdev code, its keysyms without and with
+/// Shift (`""`: one level), and the characters those type (`""`: none).
+struct Key {
+    code: u16,
+    base: &'static str,
+    shifted: &'static str,
+    chars: &'static str,
+}
+
+const fn k(code: u16, base: &'static str, shifted: &'static str, chars: &'static str) -> Key {
+    Key { code, base, shifted, chars }
+}
+
+/// The keys the runner can press, by evdev code (`linux/input-event-codes.h`),
+/// on the US layout. The one table behind the uploaded keymap, the step
+/// grammar's key names (each key's unshifted keysym) and `text`'s
+/// characters (D734).
+const KEYS: &[Key] = &[
+    k(1, "Escape", "", ""),
+    k(2, "1", "exclam", "1!"),
+    k(3, "2", "at", "2@"),
+    k(4, "3", "numbersign", "3#"),
+    k(5, "4", "dollar", "4$"),
+    k(6, "5", "percent", "5%"),
+    k(7, "6", "asciicircum", "6^"),
+    k(8, "7", "ampersand", "7&"),
+    k(9, "8", "asterisk", "8*"),
+    k(10, "9", "parenleft", "9("),
+    k(11, "0", "parenright", "0)"),
+    k(12, "minus", "underscore", "-_"),
+    k(13, "equal", "plus", "=+"),
+    k(14, "BackSpace", "", ""),
+    k(15, "Tab", "", ""),
+    k(16, "q", "Q", "qQ"),
+    k(17, "w", "W", "wW"),
+    k(18, "e", "E", "eE"),
+    k(19, "r", "R", "rR"),
+    k(20, "t", "T", "tT"),
+    k(21, "y", "Y", "yY"),
+    k(22, "u", "U", "uU"),
+    k(23, "i", "I", "iI"),
+    k(24, "o", "O", "oO"),
+    k(25, "p", "P", "pP"),
+    k(26, "bracketleft", "braceleft", "[{"),
+    k(27, "bracketright", "braceright", "]}"),
+    k(28, "Return", "", ""),
+    k(29, "Control_L", "", ""),
+    k(30, "a", "A", "aA"),
+    k(31, "s", "S", "sS"),
+    k(32, "d", "D", "dD"),
+    k(33, "f", "F", "fF"),
+    k(34, "g", "G", "gG"),
+    k(35, "h", "H", "hH"),
+    k(36, "j", "J", "jJ"),
+    k(37, "k", "K", "kK"),
+    k(38, "l", "L", "lL"),
+    k(39, "semicolon", "colon", ";:"),
+    k(40, "apostrophe", "quotedbl", "'\""),
+    k(41, "grave", "asciitilde", "`~"),
+    k(42, "Shift_L", "", ""),
+    k(43, "backslash", "bar", "\\|"),
+    k(44, "z", "Z", "zZ"),
+    k(45, "x", "X", "xX"),
+    k(46, "c", "C", "cC"),
+    k(47, "v", "V", "vV"),
+    k(48, "b", "B", "bB"),
+    k(49, "n", "N", "nN"),
+    k(50, "m", "M", "mM"),
+    k(51, "comma", "less", ",<"),
+    k(52, "period", "greater", ".>"),
+    k(53, "slash", "question", "/?"),
+    k(56, "Alt_L", "", ""),
+    k(57, "space", "", " "),
+    k(59, "F1", "", ""),
+    k(60, "F2", "", ""),
+    k(61, "F3", "", ""),
+    k(62, "F4", "", ""),
+    k(63, "F5", "", ""),
+    k(64, "F6", "", ""),
+    k(65, "F7", "", ""),
+    k(66, "F8", "", ""),
+    k(67, "F9", "", ""),
+    k(68, "F10", "", ""),
+    k(87, "F11", "", ""),
+    k(88, "F12", "", ""),
+    k(102, "Home", "", ""),
+    k(103, "Up", "", ""),
+    k(104, "Prior", "", ""),
+    k(105, "Left", "", ""),
+    k(106, "Right", "", ""),
+    k(107, "End", "", ""),
+    k(108, "Down", "", ""),
+    k(109, "Next", "", ""),
+    k(110, "Insert", "", ""),
+    k(111, "Delete", "", ""),
+    k(125, "Super_L", "", ""),
+];
+
+/// XKB keycodes are evdev codes plus 8.
+const EVDEV_OFFSET: u16 = 8;
+
+/// The step grammar's modifiers: name, the modifier key's keysym, and its
+/// mask in the keymap (the real modifiers' bits: Shift 0, Control 2, Mod1
+/// 3, Mod4 6).
+const MODIFIERS: [(&str, &str, u32); 4] =
+    [("shift", "Shift_L", 1), ("ctrl", "Control_L", 1 << 2), ("alt", "Alt_L", 1 << 3), ("super", "Super_L", 1 << 6)];
+
+/// The evdev code of the key whose unshifted keysym is `sym`.
+pub fn key_code(sym: &str) -> Option<u16> {
+    KEYS.iter().find(|k| k.base == sym).map(|k| k.code)
+}
+
+/// The key typing `c`, and whether it needs Shift.
+pub fn char_key(c: char) -> Option<(u16, bool)> {
+    KEYS.iter().find_map(|k| {
+        let mut chars = k.chars.chars();
+        match (chars.next(), chars.next()) {
+            (Some(b), _) if b == c => Some((k.code, false)),
+            (_, Some(s)) if s == c => Some((k.code, true)),
+            _ => None,
+        }
+    })
+}
+
+/// The keymap the virtual keyboard uploads: XKB text v1, written from
+/// [`KEYS`]. Key `<K<code>>` has keycode `code + 8`.
+pub fn keymap() -> String {
+    let mut s = String::from("xkb_keymap {\nxkb_keycodes \"minwine-us\" {\n    minimum = 8;\n    maximum = 255;\n");
+    for k in KEYS {
+        let _ = writeln!(s, "    <K{}> = {};", k.code, k.code + EVDEV_OFFSET);
+    }
+    s.push_str(
+        "};\n\
+         xkb_types \"minwine-us\" {\n\
+         \x20   virtual_modifiers Alt,Super;\n\
+         \x20   type \"ONE_LEVEL\" {\n\
+         \x20       modifiers = none;\n\
+         \x20       level_name[Level1] = \"Any\";\n\
+         \x20   };\n\
+         \x20   type \"TWO_LEVEL\" {\n\
+         \x20       modifiers = Shift;\n\
+         \x20       map[Shift] = Level2;\n\
+         \x20       level_name[Level1] = \"Base\";\n\
+         \x20       level_name[Level2] = \"Shift\";\n\
+         \x20   };\n\
+         \x20   type \"ALPHABETIC\" {\n\
+         \x20       modifiers = Shift+Lock;\n\
+         \x20       map[Shift] = Level2;\n\
+         \x20       map[Lock] = Level2;\n\
+         \x20       level_name[Level1] = \"Base\";\n\
+         \x20       level_name[Level2] = \"Caps\";\n\
+         \x20   };\n\
+         };\n\
+         xkb_compat \"minwine-us\" {\n\
+         \x20   virtual_modifiers Alt,Super;\n\
+         \x20   interpret Shift_L { action = SetMods(modifiers = Shift, clearLocks); };\n\
+         \x20   interpret Control_L { action = SetMods(modifiers = Control, clearLocks); };\n\
+         \x20   interpret Alt_L { virtualModifier = Alt; action = SetMods(modifiers = modMapMods, clearLocks); };\n\
+         \x20   interpret Super_L { virtualModifier = Super; action = SetMods(modifiers = modMapMods, clearLocks); };\n\
+         };\n\
+         xkb_symbols \"minwine-us\" {\n\
+         \x20   name[Group1] = \"English (US)\";\n",
+    );
+    for k in KEYS {
+        let ty = match k.shifted {
+            "" => "ONE_LEVEL",
+            _ if k.chars.starts_with(|c: char| c.is_ascii_lowercase()) => "ALPHABETIC",
+            _ => "TWO_LEVEL",
+        };
+        let syms = if k.shifted.is_empty() { k.base.to_string() } else { format!("{}, {}", k.base, k.shifted) };
+        let _ = writeln!(s, "    key <K{}> {{ type = \"{ty}\", symbols[Group1] = [ {syms} ] }};", k.code);
+    }
+    for (real, sym) in [("Shift", "Shift_L"), ("Control", "Control_L"), ("Mod1", "Alt_L"), ("Mod4", "Super_L")] {
+        let code = key_code(sym).expect("a modifier key");
+        let _ = writeln!(s, "    modifier_map {real} {{ <K{code}> }};");
+    }
+    s.push_str("};\n};\n");
+    s
+}
+
+/// One event the virtual keyboard sends: a key (evdev code, pressed) or
+/// the depressed modifiers' mask.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyEvent {
+    Key(u16, bool),
+    Mods(u32),
+}
+
+/// Press and release around `inner`: each modifier key goes down and the
+/// depressed mask follows it, as a physical keyboard's state would, and
+/// both come back in reverse order.
+fn with_modifiers(mods: &[(u16, u32)], inner: &[KeyEvent]) -> Vec<KeyEvent> {
+    let mut ev = Vec::new();
+    let mut mask = 0;
+    for &(code, m) in mods {
+        mask |= m;
+        ev.extend([KeyEvent::Key(code, true), KeyEvent::Mods(mask)]);
+    }
+    ev.extend_from_slice(inner);
+    for &(code, m) in mods.iter().rev() {
+        mask &= !m;
+        ev.extend([KeyEvent::Key(code, false), KeyEvent::Mods(mask)]);
+    }
+    ev
+}
+
+/// The events of one step key combination, `[ctrl+|alt+|shift+|super+]...<key>`.
+pub fn combo_events(combo: &str) -> Result<Vec<KeyEvent>> {
+    let mut parts: Vec<&str> = combo.split('+').collect();
+    let key = parts.pop().unwrap_or_default();
+    let code = key_code(key).ok_or_else(|| format!("key {combo:?}: no key {key:?} in the keymap"))?;
+    let mods = parts
+        .iter()
+        .map(|m| {
+            let (_, sym, mask) =
+                MODIFIERS.iter().find(|(n, _, _)| n == m).ok_or_else(|| format!("key {combo:?}: no modifier {m:?}"))?;
+            Ok((key_code(sym).expect("a modifier key"), *mask))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(with_modifiers(&mods, &[KeyEvent::Key(code, true), KeyEvent::Key(code, false)]))
+}
+
+/// The events typing `text` on the US layout, Shift where a character
+/// needs it.
+pub fn text_events(text: &str) -> Result<Vec<KeyEvent>> {
+    let shift = (key_code("Shift_L").expect("Shift_L"), MODIFIERS[0].2);
+    let mut ev = Vec::new();
+    for c in text.chars() {
+        let (code, shifted) = char_key(c).ok_or_else(|| format!("text: no key types {c:?} on the US layout"))?;
+        let press = [KeyEvent::Key(code, true), KeyEvent::Key(code, false)];
+        ev.extend(if shifted { with_modifiers(&[shift], &press) } else { press.to_vec() });
+    }
+    Ok(ev)
+}
+
+/// Events as the log shows them: `+16` pressed, `-16` released, `m4` the
+/// depressed mask (evdev codes; the keycodes are 8 more).
+pub fn describe(events: &[KeyEvent]) -> String {
+    let words: Vec<String> = events
+        .iter()
+        .map(|e| match e {
+            KeyEvent::Key(c, true) => format!("+{c}"),
+            KeyEvent::Key(c, false) => format!("-{c}"),
+            KeyEvent::Mods(m) => format!("m{m}"),
+        })
+        .collect();
+    words.join(" ")
+}
+
+/// A virtual keyboard held on the compositor's seat, with the US keymap.
+/// Dropping it closes the connection, which removes the device.
+pub struct Keyboard {
+    conn: Conn,
+    next_id: u32,
+    start: Instant,
+}
+
+/// The keyboard's object id; new ids follow the registry's (1 to 3).
+const KEYBOARD: u32 = 6;
+
+impl Keyboard {
+    /// Create a virtual keyboard on the first seat of the compositor at
+    /// `socket`, upload [`keymap`] and wait until the compositor has
+    /// processed both.
+    pub fn hold(socket: &Path, limit: Duration) -> Result<Keyboard> {
+        const SEAT_ID: u32 = 4;
+        const MANAGER: u32 = 5;
+        let start = Instant::now();
+        let (mut c, globals) = registry(socket, limit)?;
+        let find = |iface: &str| {
+            globals
+                .iter()
+                .find(|(_, i, _)| i == iface)
+                .map(|(n, _, _)| *n)
+                .ok_or_else(|| format!("wayland: the compositor offers no {iface}"))
+        };
+        let (seat, manager) = (find(SEAT)?, find(VIRTUAL_KEYBOARD)?);
+        for (name, iface, id) in [(seat, SEAT, SEAT_ID), (manager, VIRTUAL_KEYBOARD, MANAGER)] {
+            let mut args = Vec::new();
+            put_u32(&mut args, name);
+            put_str(&mut args, iface);
+            put_u32(&mut args, 1);
+            put_u32(&mut args, id);
+            c.send(&message(REGISTRY, 0, &args))?;
+        }
+        // create_virtual_keyboard(seat, id).
+        let mut args = Vec::new();
+        put_u32(&mut args, SEAT_ID);
+        put_u32(&mut args, KEYBOARD);
+        c.send(&message(MANAGER, 0, &args))?;
+        // keymap(format 1 = xkb_v1, fd, size): the text and its NUL, in a
+        // sealed memfd.
+        let mut text = keymap().into_bytes();
+        text.push(0);
+        let file = keymap_file(&text)?;
+        let mut args = Vec::new();
+        put_u32(&mut args, 1);
+        put_u32(&mut args, text.len() as u32);
+        c.send_fd(&message(KEYBOARD, 0, &args), std::os::fd::AsFd::as_fd(&file))?;
+        drop(file);
+        let mut kb = Keyboard { conn: c, next_id: 7, start };
+        kb.roundtrip(limit.saturating_sub(start.elapsed()))?;
+        Ok(kb)
+    }
+
+    /// Send `events`, `pause` apart, then wait (at most `limit`) until the
+    /// compositor has processed them.
+    pub fn send(&mut self, events: &[KeyEvent], pause: Duration, limit: Duration) -> Result<()> {
+        for e in events {
+            let mut args = Vec::new();
+            let m = match *e {
+                KeyEvent::Key(code, down) => {
+                    put_u32(&mut args, self.start.elapsed().as_millis() as u32);
+                    put_u32(&mut args, u32::from(code));
+                    put_u32(&mut args, u32::from(down));
+                    message(KEYBOARD, 1, &args)
+                }
+                KeyEvent::Mods(depressed) => {
+                    // depressed, latched, locked, group.
+                    for v in [depressed, 0, 0, 0] {
+                        put_u32(&mut args, v);
+                    }
+                    message(KEYBOARD, 2, &args)
+                }
+            };
+            self.conn.send(&m)?;
+            std::thread::sleep(pause);
+        }
+        self.roundtrip(limit)
+    }
+
+    /// `wl_display.sync`, and wait for its `done`; a protocol error ends it.
+    fn roundtrip(&mut self, limit: Duration) -> Result<()> {
+        let id = self.next_id;
+        self.next_id += 1;
+        let mut args = Vec::new();
+        put_u32(&mut args, id);
+        self.conn.send(&message(DISPLAY, 0, &args))?;
+        let start = Instant::now();
+        loop {
+            if start.elapsed() > limit {
+                return Err("wayland: the virtual keyboard's requests were not confirmed".into());
+            }
+            let Some((obj, op, args)) = self.conn.next()? else { continue };
+            match (obj, op) {
+                (DISPLAY, 0) => return Err(display_error(&args)),
+                (o, 0) if o == id => return Ok(()),
+                _ => {}
+            }
+        }
+    }
+}
+
+/// A sealed memfd holding `bytes`.
+fn keymap_file(bytes: &[u8]) -> Result<std::fs::File> {
+    use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, memfd_create};
+    let fd = memfd_create("minwine-keymap", MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING)
+        .map_err(|e| format!("memfd_create: {e}"))?;
+    let mut f = std::fs::File::from(fd);
+    f.write_all(bytes).map_err(|e| format!("keymap memfd: {e}"))?;
+    // The receiver shares the file offset; a reader (not only `mmap`) starts at 0.
+    std::io::Seek::rewind(&mut f).map_err(|e| format!("keymap memfd: {e}"))?;
+    fcntl_add_seals(&f, SealFlags::SHRINK | SealFlags::GROW | SealFlags::WRITE | SealFlags::SEAL)
+        .map_err(|e| format!("keymap memfd seals: {e}"))?;
+    Ok(f)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -383,5 +775,282 @@ mod tests {
         assert!(e.contains("no matching window") && e.contains("\"m9_keyboard A\""), "{e}");
         t.join().unwrap();
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn every_character_and_key_name_has_one_key_and_the_keymap_lists_them() {
+        // Printable ASCII is the US layout's: each character has a key.
+        for c in ' '..='~' {
+            assert!(char_key(c).is_some(), "{c:?}");
+        }
+        assert_eq!(char_key('q'), Some((16, false)));
+        assert_eq!(char_key('Q'), Some((16, true)));
+        assert_eq!(char_key('-'), Some((12, false)));
+        assert_eq!(char_key('_'), Some((12, true)));
+        assert_eq!(char_key('é'), None);
+        let mut codes: Vec<u16> = KEYS.iter().map(|k| k.code).collect();
+        codes.sort_unstable();
+        codes.dedup();
+        assert_eq!(codes.len(), KEYS.len(), "one row per key");
+        // Real evdev codes, and keycodes 8 more.
+        assert_eq!((key_code("Next"), key_code("q"), key_code("Prior")), (Some(109), Some(16), Some(104)));
+        let map = keymap();
+        assert!(map.contains("<K109> = 117;") && map.contains("<K16> = 24;"), "{map}");
+        assert!(map.contains("key <K109> { type = \"ONE_LEVEL\", symbols[Group1] = [ Next ] };"));
+        assert!(map.contains("key <K16> { type = \"ALPHABETIC\", symbols[Group1] = [ q, Q ] };"));
+        assert!(map.contains("key <K2> { type = \"TWO_LEVEL\", symbols[Group1] = [ 1, exclam ] };"));
+        assert!(map.contains("modifier_map Control { <K29> };") && map.contains("modifier_map Mod4 { <K125> };"));
+        assert_eq!(map.matches('{').count(), map.matches('}').count());
+    }
+
+    #[test]
+    fn combinations_and_text_become_presses_with_their_modifier_masks() {
+        assert_eq!(describe(&combo_events("Next").unwrap()), "+109 -109");
+        assert_eq!(describe(&combo_events("ctrl+q").unwrap()), "+29 m4 +16 -16 -29 m0");
+        assert_eq!(describe(&combo_events("alt+F4").unwrap()), "+56 m8 +62 -62 -56 m0");
+        assert_eq!(
+            describe(&combo_events("ctrl+shift+super+z").unwrap()),
+            "+29 m4 +42 m5 +125 m69 +44 -44 -125 m5 -42 m4 -29 m0"
+        );
+        assert!(combo_events("hyper+a").is_err() && combo_events("F13").is_err());
+        assert_eq!(describe(&text_events("aB-").unwrap()), "+30 -30 +42 m1 +48 -48 -42 m0 +12 -12");
+        assert!(text_events("é").unwrap_err().contains("no key types"));
+    }
+
+    /// The keymap compiles with libxkbcommon, when its `xkbcli` is on the
+    /// host (not required); the compiled map keeps the real keycodes.
+    #[test]
+    fn the_keymap_compiles_with_xkbcli_when_present() {
+        let Some(xkbcli) = crate::m9check::on_path("xkbcli") else {
+            eprintln!("xkbcli not on PATH: skipped");
+            return;
+        };
+        let dir = scratch("xkbcli");
+        let file = dir.join("keymap.xkb");
+        std::fs::write(&file, keymap()).unwrap();
+        let out = std::process::Command::new(xkbcli)
+            .args(["compile-keymap", "--format", "1", "--keymap"])
+            .arg(&file)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            String::from_utf8_lossy(&out.stderr).trim().is_empty(),
+            "warnings: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let compact: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        for want in
+            ["<K109> = 117;", "<K16> = 24;", "<K29> = 37;", "[ Next ]", "[ q, Q ]", "modifier_map Control { <K29> };"]
+        {
+            assert!(compact.contains(want), "{want}: {text}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_keyboard_uploads_a_sealed_keymap_then_sends_keys_and_modifiers() {
+        let dir = scratch("keyboard");
+        let comp = fake::Compositor::start(&dir, &[SEAT, VIRTUAL_KEYBOARD]);
+        let mut kb = Keyboard::hold(&comp.socket, Duration::from_secs(10)).unwrap();
+        kb.send(&combo_events("ctrl+q").unwrap(), Duration::ZERO, Duration::from_secs(10)).unwrap();
+        drop(kb);
+        let log = comp.stop();
+        let want = [
+            "bind wl_seat 1",
+            "bind zwp_virtual_keyboard_manager_v1 1",
+            "create_virtual_keyboard wl_seat",
+            "keymap 1 sealed",
+            "sync",
+            "key 29 1",
+            "modifiers 4 0 0 0",
+            "key 16 1",
+            "key 16 0",
+            "key 29 0",
+            "modifiers 0 0 0 0",
+            "sync",
+        ];
+        assert_eq!(log.requests, want, "{log:?}");
+        let mut text = keymap().into_bytes();
+        text.push(0);
+        assert_eq!(log.keymap, text, "the keymap and its NUL arrive whole");
+        // A compositor without the manager: an error naming it.
+        let comp = fake::Compositor::start(&dir, &[SEAT]);
+        let e = Keyboard::hold(&comp.socket, Duration::from_secs(10)).err().unwrap();
+        assert!(e.contains("offers no zwp_virtual_keyboard_manager_v1"), "{e}");
+        comp.stop();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+/// A stand-in compositor for tests: it announces the globals it is given,
+/// answers `sync`, and records the requests of every connection, with the
+/// keymap passed by descriptor.
+#[cfg(test)]
+pub(crate) mod fake {
+    use super::*;
+    use std::os::unix::net::UnixListener;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Debug, Default)]
+    pub struct Log {
+        pub requests: Vec<String>,
+        pub keymap: Vec<u8>,
+    }
+
+    pub struct Compositor {
+        pub socket: PathBuf,
+        log: Arc<Mutex<Log>>,
+        stop: Arc<AtomicBool>,
+        thread: Option<std::thread::JoinHandle<()>>,
+    }
+
+    impl Compositor {
+        /// Listen on `dir/wayland-fake`, offering `globals` (version 1 each).
+        pub fn start(dir: &Path, globals: &[&str]) -> Compositor {
+            let socket = dir.join("wayland-fake");
+            let _ = std::fs::remove_file(&socket);
+            let l = UnixListener::bind(&socket).unwrap();
+            l.set_nonblocking(true).unwrap();
+            let log = Arc::new(Mutex::new(Log::default()));
+            let stop = Arc::new(AtomicBool::new(false));
+            let globals: Vec<String> = globals.iter().map(|s| s.to_string()).collect();
+            let (log2, stop2) = (log.clone(), stop.clone());
+            let thread = std::thread::spawn(move || {
+                let mut conns = Vec::new();
+                while !stop2.load(Ordering::SeqCst) {
+                    match l.accept() {
+                        Ok((s, _)) => {
+                            let (log, stop, globals) = (log2.clone(), stop2.clone(), globals.clone());
+                            conns.push(std::thread::spawn(move || serve(s, &globals, &log, &stop)));
+                        }
+                        Err(_) => std::thread::sleep(Duration::from_millis(5)),
+                    }
+                }
+                for c in conns {
+                    c.join().unwrap();
+                }
+            });
+            Compositor { socket, log, stop, thread: Some(thread) }
+        }
+
+        /// Stop serving and return what was recorded.
+        pub fn stop(mut self) -> Log {
+            self.stop.store(true, Ordering::SeqCst);
+            if let Some(t) = self.thread.take() {
+                t.join().unwrap();
+            }
+            std::mem::take(&mut *self.log.lock().unwrap())
+        }
+    }
+
+    impl Drop for Compositor {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::SeqCst);
+            if let Some(t) = self.thread.take() {
+                let _ = t.join();
+            }
+        }
+    }
+
+    fn serve(mut s: UnixStream, globals: &[String], log: &Mutex<Log>, stop: &AtomicBool) {
+        use rustix::net::{RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, recvmsg};
+        use std::io::IoSliceMut;
+        s.set_read_timeout(Some(Duration::from_millis(20))).unwrap();
+        let mut objects: BTreeMap<u32, String> = BTreeMap::from([(DISPLAY, "wl_display".to_string())]);
+        let mut buf = Vec::new();
+        let mut fds = Vec::new();
+        let record = |r: String| log.lock().unwrap().requests.push(r);
+        while !stop.load(Ordering::SeqCst) {
+            let mut chunk = [0u8; 4096];
+            let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(4))];
+            let mut control = RecvAncillaryBuffer::new(&mut space);
+            match recvmsg(&s, &mut [IoSliceMut::new(&mut chunk)], &mut control, RecvFlags::empty()) {
+                Ok(r) if r.bytes == 0 => return,
+                Ok(r) => buf.extend_from_slice(&chunk[..r.bytes]),
+                Err(_) => continue,
+            }
+            for m in control.drain() {
+                if let RecvAncillaryMessage::ScmRights(got) = m {
+                    fds.extend(got);
+                }
+            }
+            while buf.len() >= 8 {
+                let obj = u32::from_ne_bytes(buf[0..4].try_into().unwrap());
+                let word = u32::from_ne_bytes(buf[4..8].try_into().unwrap());
+                let size = (word >> 16) as usize;
+                if buf.len() < size {
+                    break;
+                }
+                let args: Vec<u8> = buf[8..size].to_vec();
+                buf.drain(..size);
+                let mut a = Args { b: &args };
+                let iface = objects.get(&obj).cloned().unwrap_or_default();
+                match (iface.as_str(), word & 0xffff) {
+                    ("wl_display", 1) => {
+                        let id = a.u32().unwrap();
+                        objects.insert(id, "wl_registry".into());
+                        let mut out = Vec::new();
+                        for (n, g) in globals.iter().enumerate() {
+                            let mut e = Vec::new();
+                            put_u32(&mut e, n as u32 + 1);
+                            put_str(&mut e, g);
+                            put_u32(&mut e, 1);
+                            out.extend(message(id, 0, &e));
+                        }
+                        s.write_all(&out).unwrap();
+                    }
+                    ("wl_display", 0) => {
+                        let id = a.u32().unwrap();
+                        if objects.contains_key(&REGISTRY) && objects.len() > 2 {
+                            record("sync".into());
+                        }
+                        let mut d = Vec::new();
+                        put_u32(&mut d, 0);
+                        s.write_all(&message(id, 0, &d)).unwrap();
+                    }
+                    ("wl_registry", 0) => {
+                        let (_, iface, version, id) =
+                            (a.u32().unwrap(), a.string().unwrap(), a.u32().unwrap(), a.u32().unwrap());
+                        record(format!("bind {iface} {version}"));
+                        objects.insert(id, iface);
+                    }
+                    (VIRTUAL_KEYBOARD, 0) => {
+                        let (seat, id) = (a.u32().unwrap(), a.u32().unwrap());
+                        record(format!("create_virtual_keyboard {}", objects.get(&seat).cloned().unwrap_or_default()));
+                        objects.insert(id, "keyboard".into());
+                    }
+                    (VIRTUAL_POINTER, 0) => {
+                        let (_, id) = (a.u32().unwrap(), a.u32().unwrap());
+                        record("create_virtual_pointer".into());
+                        objects.insert(id, "pointer".into());
+                    }
+                    ("keyboard", 0) => {
+                        let (format, size) = (a.u32().unwrap(), a.u32().unwrap());
+                        let fd: std::os::fd::OwnedFd = fds.remove(0);
+                        let seals = rustix::fs::fcntl_get_seals(&fd).unwrap();
+                        let f = std::fs::File::from(fd);
+                        let mut bytes = vec![0u8; size as usize];
+                        std::os::unix::fs::FileExt::read_exact_at(&f, &mut bytes, 0).unwrap();
+                        assert_eq!(f.metadata().unwrap().len(), u64::from(size));
+                        let sealed = seals.contains(rustix::fs::SealFlags::WRITE | rustix::fs::SealFlags::SHRINK);
+                        record(format!("keymap {format} {}", if sealed { "sealed" } else { "unsealed" }));
+                        log.lock().unwrap().keymap = bytes;
+                    }
+                    ("keyboard", 1) => {
+                        let (_, key, state) = (a.u32().unwrap(), a.u32().unwrap(), a.u32().unwrap());
+                        record(format!("key {key} {state}"));
+                    }
+                    ("keyboard", 2) => {
+                        let v: Vec<String> = (0..4).map(|_| a.u32().unwrap().to_string()).collect();
+                        record(format!("modifiers {}", v.join(" ")));
+                    }
+                    (i, op) => record(format!("request {i}.{op}")),
+                }
+            }
+        }
     }
 }

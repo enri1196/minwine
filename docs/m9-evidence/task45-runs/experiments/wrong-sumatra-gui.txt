@@ -1,0 +1,59 @@
+# Experiment (Task 45 slice 3): a deliberately wrong end state for run gui
+# (PageNo = 4, where PgDn from page 2 gives 3); it must fail.
+# SumatraPDF 3.6.1 portable (D242, D542, amended by D732). Format:
+# xtask/src/target_run.rs. The fixtures are original: `cargo xtask targets
+# fixtures` writes them (three pages each, one line of text per page).
+#
+# Run `bench` is D732's benchmark: `-bench <fixture.pdf>` (D242's
+# `-for-testing` is dropped: it arrived after 3.6.1, which takes it as a
+# file name). At 3.6.1, -bench logs to standard output (gLogToConsole)
+# "page count: N", a "pageload" and a "pagerender" line per page and
+# "Finished (in ... ms)", then exits. The timings are not compared, only
+# their presence. Its exit status is 1: at 3.6.1 WinMain starts with
+# exitCode = 1 ("by default it's error") and -bench leaves through
+# `goto Exit` without changing it (SumatraStartup.cpp at 3.6.1rel; D732).
+#
+# Run `gui` is D242's GUI run with D542's second-instance step: open
+# fixture A at page 2, PgDn, start the program again with fixture B (no
+# -reuse-instance), Ctrl+Q. Its end state is in the settings file the
+# program writes: both files in FileStates, page 3 for A. Keys go in
+# through xtask's own virtual keyboard with a US keymap of real evdev
+# keycodes (D734): PgDn is evdev 109, Q evdev 16.
+#
+# The second process's status is 1, not D542's 0 (D734): at 3.6.1 the
+# hand-over path (existingHwnd set: OpenUsingDDE, then `goto Exit`) leaves
+# with exitCode still at its initial 1 (SumatraStartup.cpp at 3.6.1rel,
+# lines 2086 and 2424-2448; seen under Proton, "Exiting with exit code: 1").
+# D732 rules out checking a status the program's own source does not set.
+unpack = artifact .
+verify = SumatraPDF-3.6.1-64.exe 719f689b34f47be8ca105ce8484948474dafde0e106bab599e4a89326070c3d0
+fixture = fixture-a.pdf fixture-a.pdf
+fixture = fixture-b.pdf fixture-b.pdf
+
+[run bench]
+exe = SumatraPDF-3.6.1-64.exe
+arg = -bench
+arg = fixture-a.pdf
+timeout-seconds = 120
+check = stdout-line page count: 3
+check = stdout-count 3 pageload *: * ms
+check = stdout-count 3 pagerender *: * ms
+check = stdout-line Finished (in * ms): *fixture-a.pdf
+check = exit 1
+
+[run gui]
+exe = SumatraPDF-3.6.1-64.exe
+arg = -page
+arg = 2
+arg = fixture-a.pdf
+timeout-seconds = 120
+step = wait-window *SumatraPDF*
+step = key Next
+step = launch fixture-b.pdf
+step = sleep 2000
+step = key ctrl+q
+check = launched-exit 1 5
+check = file-line SumatraPDF-settings.txt *FilePath = *fixture-a.pdf
+check = file-line SumatraPDF-settings.txt *FilePath = *fixture-b.pdf
+check = file-line SumatraPDF-settings.txt *PageNo = 4
+check = exit 0

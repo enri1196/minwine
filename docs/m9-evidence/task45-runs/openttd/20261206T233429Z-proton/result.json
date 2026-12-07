@@ -1,0 +1,56 @@
+{
+  "schema": "minwine-target-result/1",
+  "target": "openttd",
+  "engine": "proton",
+  "experiment": false,
+  "verdict": "pass",
+  "runs": [
+    {
+      "run": "month",
+      "status": "pass",
+      "ended": "0",
+      "steps": [],
+      "checks": [
+        {
+          "check": "file-line openttd-end.log Date: 1950-01-01",
+          "ok": true,
+          "detail": "line \"Date: 1950-01-01\""
+        },
+        {
+          "check": "file-line openttd-end.log Executing scheduled script file 'scripts/month.scr'...",
+          "ok": true,
+          "detail": "line \"Executing scheduled script file 'scripts/month.scr'...\""
+        },
+        {
+          "check": "file-line openttd-end.log Date: 1950-02-01",
+          "ok": true,
+          "detail": "line \"Date: 1950-02-01\""
+        },
+        {
+          "check": "file-line openttd-end.log Map successfully saved to 'end.sav'.",
+          "ok": true,
+          "detail": "line \"Map successfully saved to 'end.sav'.\""
+        },
+        {
+          "check": "file-same openttd-end.log expected-end.log",
+          "ok": true,
+          "detail": "304 bytes against 304"
+        },
+        {
+          "check": "file-line save/end.sav OTTX*",
+          "ok": true,
+          "detail": "line \"OTTX\\u{1}j\\0\\0�7zXZ\\0\\0\\u{1}i\\\"�6\\u{2}\\0!\\u{1}\\u{12}\\0\\0\\0#��,�Y�7\\u{7f}]\\0#�\\u{6}!\\u{6}��s#�\\u{6}R����~� \\u{1a}��i�L�\\\\t�~�ITݚ⯖ɾ���+h�����\\u{e})�+\\u{14}|\\u{e}*�VP\\t�\\u{2}*...\""
+        },
+        {
+          "check": "exit 0",
+          "ok": true,
+          "detail": "ended 0"
+        }
+      ],
+      "leaked": [],
+      "stdout": "target/targets-run/openttd/20261206T233429Z-proton/runs/month/stdout",
+      "stderr": "target/targets-run/openttd/20261206T233429Z-proton/runs/month/stderr"
+    }
+  ],
+  "leaked_after_sway": []
+}

@@ -1,0 +1,43 @@
+# Experiment (Task 45 slice 3): a deliberately wrong end state (the typed
+# string twice at the start of A); it must fail.
+# Notepad++ 8.9.9 portable (D242, D542). Format: xtask/src/target_run.rs.
+# D242 leaves the fixed string, the fixture bytes and the auto-update
+# setting to this file:
+# - the fixed string is "minwine-" typed at the start of fixture A;
+# - fixture A and B are original text files beside this file; the saved A
+#   must equal expected-a.txt;
+# - auto-update is off: the portable zip ships disableNppAutoUpdate.xml
+#   beside notepad++.exe ("disable the Notepad++ auto-update feature, even
+#   if WinGUp (GUP.exe) is present"), and doLocalConf.xml, which keeps the
+#   configuration and session.xml in the program's directory.
+# Steps: D242's (type, Ctrl+S, Ctrl+F search, then D542's second instance
+# with fixture B while the first runs, then Alt+F4), as D732 keeps them;
+# keys go in through xtask's own virtual keyboard (D734). End state: A's
+# bytes, the second process exits 0 within 5 s (8.9.9's hand-over returns
+# 0 after its WM_COPYDATA sends: winmain.cpp at v8.9.9, line 949), and
+# session.xml lists A and B.
+unpack = artifact .
+verify = notepad++.exe b1bb271b558f6e33f357276fa530363c18494a4e9d3be973e3ccd8cb626b867d
+fixture = fixture-a.txt fixture-a.txt
+fixture = fixture-b.txt fixture-b.txt
+
+[run edit]
+exe = notepad++.exe
+arg = fixture-a.txt
+timeout-seconds = 120
+step = wait-window *fixture-a.txt*
+step = key ctrl+Home
+step = text minwine-
+step = key ctrl+s
+step = key ctrl+f
+step = text fixture
+step = key Return
+step = key Escape
+step = launch fixture-b.txt
+step = sleep 2000
+step = key alt+F4
+check = launched-exit 0 5
+check = file-line fixture-a.txt minwine-minwine-minwine*
+check = file-line session.xml *fixture-a.txt*
+check = file-line session.xml *fixture-b.txt*
+check = exit 0
