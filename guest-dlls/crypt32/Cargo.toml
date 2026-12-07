@@ -1,0 +1,24 @@
+[package]
+name = "crypt32"
+description = "Our crypt32.dll (M9 Task 46 step 3, D739): the ten functions SumatraPDF and Notepad++ import, over crates/certs: CryptQueryObject for a signed PE's embedded PKCS #7, its message and certificate store, CertFindCertificateInStore, the certificate contexts, the name strings and properties. Hashes through bcrypt.dll; the rest of crypt32 is absent."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+nt-types.workspace = true
+guest-common.workspace = true
+certs.workspace = true
+
+[build-dependencies]
+guest-build.workspace = true
+
+[lints]
+workspace = true

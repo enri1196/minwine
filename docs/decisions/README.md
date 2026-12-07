@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-728 entries: 717 active, 11 superseded.
+730 entries: 719 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -747,10 +747,12 @@ is in `claude.md`, section "Decisions".
 | D732 | M9 Task 45: the target scripts amended from the first runs (amends D242) | active | M9 | — | — | [D732-m9-task-45-the-target-scripts-amended-from-the-first-runs-amends-d242.md](D732-m9-task-45-the-target-scripts-amended-from-the-first-runs-amends-d242.md) |
 | D733 | M9 Task 45: target runs in an owned headless sway; input through wtype and sway's seat commands | active | M9 | D734 | — | [D733-m9-task-45-target-runs-in-an-owned-headless-sway-input-through-wtype-and-sway-s-seat-commands.md](D733-m9-task-45-target-runs-in-an-owned-headless-sway-input-through-wtype-and-sway-s-seat-commands.md) |
 | D734 | M9 Task 45: keys through xtask's own virtual keyboard with a real keymap (rustix in xtask); SumatraPDF's second instance exits 1 (amends D733, D542) | active | M9 | — | — | [D734-m9-task-45-keys-through-xtask-s-own-virtual-keyboard-with-a-real-keymap-rustix-in-xtask-sumatrapdf-s-second-instance-exits-1.md](D734-m9-task-45-keys-through-xtask-s-own-virtual-keyboard-with-a-real-keymap-rustix-in-xtask-sumatrapdf-s-second-instance-exits-1.md) |
-| D735 | M9 Task 46: absent DLLs, generated System32 images with no exports whose imports fail closed (amends D224) | active | M9 | — | — | [D735-m9-task-46-absent-dlls-generated-system32-images-with-no-exports-whose-imports-fail-closed-amends-d224.md](D735-m9-task-46-absent-dlls-generated-system32-images-with-no-exports-whose-imports-fail-closed-amends-d224.md) |
+| D735 | M9 Task 46: absent DLLs, generated System32 images with no exports whose imports fail closed (amends D224) | active | M9 | D739 | — | [D735-m9-task-46-absent-dlls-generated-system32-images-with-no-exports-whose-imports-fail-closed-amends-d224.md](D735-m9-task-46-absent-dlls-generated-system32-images-with-no-exports-whose-imports-fail-closed-amends-d224.md) |
 | D736 | bcryptprimitives.dll's ProcessPrng moves from M11 to M9 (amends D195, D568) | active | M9 | D742 | — | [D736-bcryptprimitives-processprng-moves-from-m11-to-m9-amends-d195-d568.md](D736-bcryptprimitives-processprng-moves-from-m11-to-m9-amends-d195-d568.md) |
 | D737 | M9 Task 46: msimg32, sensapi, InternetCrackUrl, GetUserProfileDirectoryW and ProcessPrng | active | M9 | — | — | [D737-m9-task-46-msimg32-sensapi-internetcrackurl-getuserprofiledirectoryw-and-processprng.md](D737-m9-task-46-msimg32-sensapi-internetcrackurl-getuserprofiledirectoryw-and-processprng.md) |
 | D738 | M9 Task 46 step 2: the functions the runs reach, and oleaut32's error-info recursion | active | M9 | — | — | [D738-m9-task-46-step-2-the-functions-the-runs-reach-and-oleaut32-s-error-info-recursion.md](D738-m9-task-46-step-2-the-functions-the-runs-reach-and-oleaut32-s-error-info-recursion.md) |
+| D739 | M9 Task 46 step 3: crypt32's signed-message subset and wintrust's Authenticode verification (amends D735) | active | M9 | — | — | [D739-m9-task-46-step-3-crypt32-s-signed-message-subset-and-wintrust-s-authenticode-verification.md](D739-m9-task-46-step-3-crypt32-s-signed-message-subset-and-wintrust-s-authenticode-verification.md) |
+| D740 | M9 Task 46 step 3: the functions the runs reach after crypt32 and wintrust | active | M9 | — | — | [D740-m9-task-46-step-3-the-functions-the-runs-reach-after-crypt32-and-wintrust.md](D740-m9-task-46-step-3-the-functions-the-runs-reach-after-crypt32-and-wintrust.md) |
 | D741 | Target runs use the release engine; GDI blit fast paths and presenting a frame copy | active | M9 | — | — | [D741-target-runs-use-the-release-engine-gdi-blit-fast-paths-and-presenting-a-frame-copy.md](D741-target-runs-use-the-release-engine-gdi-blit-fast-paths-and-presenting-a-frame-copy.md) |
 | D742 | M9 Task 46: corpus confirmation; fd, 7za, busybox64u, bat, lz4 and ninja lose needs=M9, rg loses needs=M11 (amends D179, D195, D736) | active | M9 | — | — | [D742-m9-task-46-corpus-confirmation-fd-7za-busybox64u-bat-lz4-and-ninja-lose-needs-m9-rg-loses-needs-m11.md](D742-m9-task-46-corpus-confirmation-fd-7za-busybox64u-bat-lz4-and-ninja-lose-needs-m9-rg-loses-needs-m11.md) |
 

@@ -322,6 +322,8 @@ GetNumberOfConsoleMouseButtons = kernelbase.GetNumberOfConsoleMouseButtons
 GetOEMCP = kernelbase.GetOEMCP
 GetOverlappedResult = kernelbase.GetOverlappedResult
 GetOverlappedResultEx = kernelbase.GetOverlappedResultEx
+GetPrivateProfileIntW
+GetPrivateProfileSectionNamesW
 GetProcAddress = kernelbase.GetProcAddress
 GetProcessHeap = kernelbase.GetProcessHeap
 GetProcessHeaps = kernelbase.GetProcessHeaps
@@ -590,6 +592,9 @@ SetEnvironmentStringsW = kernelbase.SetEnvironmentStringsW
 SetEnvironmentVariableA = kernelbase.SetEnvironmentVariableA
 SetEnvironmentVariableW = kernelbase.SetEnvironmentVariableW
 SetErrorMode = kernelbase.SetErrorMode
+GetApplicationRestartSettings = kernelbase.GetApplicationRestartSettings
+RegisterApplicationRestart = kernelbase.RegisterApplicationRestart
+UnregisterApplicationRestart = kernelbase.UnregisterApplicationRestart
 WerGetFlags = kernelbase.WerGetFlags
 WerSetFlags = kernelbase.WerSetFlags
 SetEvent = kernelbase.SetEvent
@@ -738,6 +743,8 @@ uaw_wcsrchr = kernelbase.uaw_wcsrchr
 
 IsDBCSLeadByte = kernelbase.IsDBCSLeadByte
 IsDBCSLeadByteEx = kernelbase.IsDBCSLeadByteEx
+GetStringTypeExA
+GetStringTypeExW = kernelbase.GetStringTypeExW
 GetStringTypeW = kernelbase.GetStringTypeW
 EnumSystemLocalesW = kernelbase.EnumSystemLocalesW
 CompareStringOrdinal = kernelbase.CompareStringOrdinal

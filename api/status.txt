@@ -4123,3 +4123,31 @@ shlwapi.dll ColorAdjustLuma                       partial  tests=conformance:t46
 kernelbase.dll AllocateAndInitializeSid           partial  tests=conformance:t46_step2,rtl::sid   # a process-heap SID; more than 8 ERROR_INVALID_SID, inferred (D738 item 12)
 kernelbase.dll FreeSid                            partial  tests=conformance:t46_step2   # the process-heap block freed, NULL; limit freesid-failure: never hands the SID back (D738 item 12)
 kernelbase.dll CheckTokenMembership               partial  tests=conformance:t46_step2,rtl::sid   # NULL token: the medium-level token's enabled groups, Administrators not; limit token-user; token handles ERROR_NO_IMPERSONATION_TOKEN, inferred (D738 item 12)
+
+# M9 Task 46 step 3 (D739): crypt32's ten functions and wintrust's
+# WinVerifyTrust over crates/certs, hashes and signatures through bcrypt.
+# No native run yet: the inferred rules are D739's.
+crypt32.dll CryptQueryObject                     partial  tests=conformance:t46_trust,certs::tests   # a file's embedded PKCS #7 (PKCS7_SIGNED_EMBED, binary); limit crypt32-query: blobs and other content types ERROR_NOT_SUPPORTED; limit crypt32-ber (D739 §3)
+crypt32.dll CryptMsgGetParam                     partial  tests=conformance:t46_trust,certs::tests   # TYPE, SIGNER_COUNT, SIGNER_INFO, CERT_COUNT, CERT; limit crypt32-msg-params: other parameters ERROR_NOT_SUPPORTED (D739 §3)
+crypt32.dll CryptMsgClose                        partial  tests=conformance:t46_trust   # frees the message; a bad handle E_INVALIDARG, inferred (D739 §3)
+crypt32.dll CertFindCertificateInStore           partial  tests=conformance:t46_trust,certs::tests   # CERT_FIND_ANY and CERT_FIND_SUBJECT_CERT; limit crypt32-find: other find types ERROR_NOT_SUPPORTED (D739 §3)
+crypt32.dll CertFreeCertificateContext           partial  tests=conformance:t46_trust   # the store's reference count; always TRUE (D739 §3)
+crypt32.dll CertCloseStore                       partial  tests=conformance:t46_trust   # freed with its last context; CHECK_FLAG CRYPT_E_PENDING_CLOSE, FORCE_FLAG (D739 §3)
+crypt32.dll CertNameToStrW                       partial  tests=conformance:t46_trust,certs::tests   # Learn's three forms, flags, quoting and X.500 keys; limit crypt32-punycode (D739 §3)
+crypt32.dll CertGetNameStringW                   partial  tests=conformance:t46_trust,certs::tests   # the eight types from the name and the alternative name; limit crypt32-punycode (D739 §3)
+crypt32.dll CertGetNameStringA                   partial  tests=conformance:t46_trust,certs::tests   # the W string in the ANSI code page, inferred (D739 §3)
+crypt32.dll CertGetCertificateContextProperty    partial  tests=conformance:t46_trust,certs::tests   # key identifier, SHA-1, MD5, SHA-256; set-only properties CRYPT_E_NOT_FOUND; limit crypt32-props (D739 §3)
+wintrust.dll WinVerifyTrust                      partial  tests=conformance:t46_trust,certs::tests   # GENERIC_VERIFY_V2 on a file: digest, signer, timestamp, chain to the pinned roots and the machine store, offline; limit wintrust-choices, wintrust-ui, wintrust-hfile, wintrust-algorithms, wintrust-chain-checks, wintrust-stores, wintrust-policy-state, wintrust-file-size (D739 §4 to §6)
+
+# M9 Task 46 step 3 (D740): the functions the runs reach after crypt32 and
+# wintrust. No native run yet: the inferred rules are D740's.
+kernelbase.dll VerQueryValueW                    partial  tests=conformance:t46_trust,pe_core::resource_file::tests   # the node the path names in the VS_VERSIONINFO, keys without case; a pointer into the block and wValueLength (D740 item 1)
+kernel32.dll GetPrivateProfileSectionNamesW      partial  tests=conformance:t46_trust,rtl::profile::tests   # the file's [section] names, double-NUL, nSize - 2 when cut; limit profile-ini-mapping (D740 item 2)
+kernel32.dll GetPrivateProfileIntW               partial  tests=conformance:t46_trust,rtl::profile::tests   # the key's value as a decimal or 0x integer, else the default; limit profile-ini-mapping (D740 item 2)
+kernelbase.dll RegisterApplicationRestart        partial  tests=conformance:t46_trust   # kept for the process, nothing restarts it; E_INVALIDARG past 1024 characters or for other flags (D740 item 3)
+kernelbase.dll UnregisterApplicationRestart      partial  tests=conformance:t46_trust   # forgets the registration, S_OK, inferred (D740 item 3)
+kernelbase.dll GetApplicationRestartSettings     partial  tests=conformance:t46_trust   # this process's registration; ERROR_NOT_FOUND, ERROR_INSUFFICIENT_BUFFER; limit restart-other-process (D740 item 3)
+shlwapi.dll PathMatchSpecW                       partial  tests=conformance:t46_trust,shell::matchspec   # ;-separated DOS patterns without case, *.* every name, leading spaces skipped, inferred (D740 item 4)
+shlwapi.dll AssocQueryStringW                    partial  tests=conformance:t46_trust,shell::assoc   # ASSOCSTR_COMMAND from HKEY_CLASSES_ROOT, ERROR_NO_ASSOCIATION when unregistered; limit assoc-strings, assoc-verify, assoc-unknown (D740 item 5)
+kernelbase.dll GetStringTypeExW                  partial  tests=conformance:t46_trust   # GetStringTypeW's answer, the locale unused (D740 item 6)
+kernel32.dll GetStringTypeExA                    partial  tests=conformance:t46_trust,rtl::bytechar   # one type per byte, the byte's character in the ANSI code page, inferred (D740 item 6)

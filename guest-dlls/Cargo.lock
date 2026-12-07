@@ -127,6 +127,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "certs"
+version = "0.0.0"
+dependencies = [
+ "const-oid",
+ "der",
+ "nt-types",
+ "pe-core",
+]
+
+[[package]]
 name = "cfb-mode"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -323,6 +333,16 @@ version = "0.0.0"
 dependencies = [
  "nt-types",
  "pe-core",
+]
+
+[[package]]
+name = "crypt32"
+version = "0.0.0"
+dependencies = [
+ "certs",
+ "guest-build",
+ "guest-common",
+ "nt-types",
 ]
 
 [[package]]
@@ -722,6 +742,7 @@ dependencies = [
  "guest-common",
  "nt-types",
  "pe-core",
+ "rtl",
 ]
 
 [[package]]
@@ -1476,6 +1497,16 @@ dependencies = [
  "nt-types",
  "wasapi",
  "winmm",
+]
+
+[[package]]
+name = "wintrust"
+version = "0.0.0"
+dependencies = [
+ "certs",
+ "guest-build",
+ "guest-common",
+ "nt-types",
 ]
 
 [[package]]

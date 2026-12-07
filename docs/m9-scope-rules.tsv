@@ -61,6 +61,17 @@ t46-sensapi	^sensapi[.]dll$	^(IsNetworkAlive|IsDestinationReachableA|IsDestinati
 t46-wininet	^wininet[.]dll$	^(InternetCrackUrlA|InternetCrackUrlW)$	T46	target-blockers
 t46-userenv	^userenv[.]dll$	^(GetUserProfileDirectoryW)$	T46	target-blockers
 t46-prng	^(bcryptprimitives|ext-ms-win-cng-rng-.*)[.]dll$	^(ProcessPrng)$	T46	target-blockers
+# D739 (Task 46 step 3): crypt32's ten functions and wintrust's WinVerifyTrust that SumatraPDF and
+# Notepad++ import; the rest of both DLLs falls to the catch-all post-M9 rule.
+t46-crypt32	^crypt32[.]dll$	^(CertCloseStore|CertFindCertificateInStore|CertFreeCertificateContext|CertGetCertificateContextProperty|CertGetNameStringA|CertGetNameStringW|CertNameToStrW|CryptMsgClose|CryptMsgGetParam|CryptQueryObject)$	T46	target-blockers
+t46-wintrust	^wintrust[.]dll$	^(WinVerifyTrust)$	T46	target-blockers
+# D740: the functions the runs reach after crypt32 and wintrust.
+t46-version	^(version|kernelbase|api-ms-win-core-version-.*|api-ms-win-downlevel-version-.*)[.]dll$	^(VerQueryValueW)$	T46	target-blockers
+t46-version-dll	^version[.]dll$	^(GetFileVersionInfoW|GetFileVersionInfoSizeW)$	T46	target-blockers
+t46-profile	^(kernel32|api-ms-win-core-privateprofile-.*)[.]dll$	^(GetPrivateProfileSectionNamesW|GetPrivateProfileIntW)$	T46	target-blockers
+t46-restart	^(kernel32|kernelbase|api-ms-win-core-windowserrorreporting-.*)[.]dll$	^(RegisterApplicationRestart|UnregisterApplicationRestart|GetApplicationRestartSettings)$	T46	target-blockers
+t46-matchspec	^shlwapi[.]dll$	^(PathMatchSpecW|AssocQueryStringW)$	T46	target-blockers
+t46-stringtype	^(kernel32|kernelbase|api-ms-win-core-string-.*|api-ms-win-core-localization-ansi-.*)[.]dll$	^(GetStringTypeExW|GetStringTypeExA)$	T46	target-blockers
 # D738 (Task 46 step 2): the functions the runs of the targets and the corpus reached, with the cheap
 # neighbours the same programs import. The CryptoAPI and shcore-path API sets resolve to cryptsp and
 # shcore, which minwine does not give these functions, so they stay post-M9. t46-wctype also owns
@@ -74,7 +85,6 @@ t46-shlwapi	^shlwapi[.]dll$	^(PathIsNetworkPathA|PathIsNetworkPathW|ColorRGBToHL
 # D735: the absent DLLs (docs/absent-dlls.txt), one rule each: present in System32 with no
 # exports so programs load, every function explicitly post-M9 until a decision moves it.
 absent-comdlg32	^comdlg32[.]dll$	.	POST	absent-dll
-absent-crypt32	^crypt32[.]dll$	.	POST	absent-dll
 absent-dsound	^dsound[.]dll$	.	POST	absent-dll
 absent-iphlpapi	^iphlpapi[.]dll$	.	POST	absent-dll
 absent-opengl32	^opengl32[.]dll$	.	POST	absent-dll
@@ -83,7 +93,6 @@ absent-setupapi	^setupapi[.]dll$	.	POST	absent-dll
 absent-usp10	^usp10[.]dll$	.	POST	absent-dll
 absent-winhttp	^winhttp[.]dll$	.	POST	absent-dll
 absent-winspool	^winspool[.]drv$	.	POST	absent-dll
-absent-wintrust	^wintrust[.]dll$	.	POST	absent-dll
 absent-ws2_32	^ws2_32[.]dll$	.	POST	absent-dll
 # ---- CRT (ucrtbase and api-ms-win-crt-*; msvcrt is post-M9 by the catch-all) ----
 conio-crt	^(ucrtbase[.]dll|api-ms-win-crt-.*[.]dll)$	^(conio_common_.*|cget(w)?s(_s)?|cput(w)?s|beep|kbhit|get(w)?ch(e)?(_nolock)?|put(w)?ch(_nolock)?|unget(w)?ch(_nolock)?)$	T40	crt-conio

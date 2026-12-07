@@ -12,4 +12,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn SetLastError(e: u32) -> ();
     fn PathIsUNCW(path: u64) -> u32;
     fn PathIsUNCA(path: u64) -> u32;
+    fn RegOpenKeyExW(key: u64, sub: u64, options: u32, sam: u32, out: u64) -> u32;
+    fn RegCloseKey(key: u64) -> u32;
+    fn RegGetValueW(key: u64, sub: u64, name: u64, flags: u32, ty: u64, data: u64, size: u64) -> u32;
 }

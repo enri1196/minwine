@@ -63,7 +63,6 @@ tier dbghelp.dll                   later
 # each of their exports an explicit post-M9 row (rules absent-*); ws2_32 is
 # tracked above.
 tier comdlg32.dll                  later
-tier crypt32.dll                   later
 tier dsound.dll                    later
 tier iphlpapi.dll                  later
 tier opengl32.dll                  later
@@ -72,6 +71,8 @@ tier setupapi.dll                  later
 tier usp10.dll                     later
 tier winhttp.dll                   later
 tier winspool.drv                  later
+# D739: crypt32 and wintrust, implemented in part (Task 46 step 3).
+tier crypt32.dll                   later
 tier wintrust.dll                  later
 # D736, D737: the small DLLs Task 46 step 1 implements in part.
 tier msimg32.dll                   later
@@ -117,7 +118,13 @@ plan bcryptprimitives.dll ProcessPrng M9
 plan bcryptprimitives.dll * later
 # D735: the absent DLLs load as files with no exports; none of their
 # functions is scheduled.
-plan comdlg32.dll|crypt32.dll|dsound.dll|iphlpapi.dll|opengl32.dll|secur32.dll|setupapi.dll|usp10.dll|winhttp.dll|winspool.drv|wintrust.dll *   later
+plan comdlg32.dll|dsound.dll|iphlpapi.dll|opengl32.dll|secur32.dll|setupapi.dll|usp10.dll|winhttp.dll|winspool.drv *   later
+# D739: crypt32's ten functions and wintrust's WinVerifyTrust, which
+# SumatraPDF 3.6.1 and Notepad++ 8.9.9 import (Task 46 step 3).
+plan crypt32.dll CertCloseStore|CertFindCertificateInStore|CertFreeCertificateContext|CertGetCertificateContextProperty|CertGetNameStringA|CertGetNameStringW|CertNameToStrW|CryptMsgClose|CryptMsgGetParam|CryptQueryObject M9
+plan crypt32.dll * later
+plan wintrust.dll WinVerifyTrust M9
+plan wintrust.dll * later
 
 # ------------------------------------------------------- API set contracts
 # D667 item 1 (M9 Task 41, the user's standing rule that rows for names
@@ -2535,6 +2542,12 @@ plan kernel*.dll *Transacted*|ReadFileScatter|WriteFileGather|SetFileIoOverlappe
 plan kernel*.dll ConsoleIMERoutine|ConsoleMenuControl|DuplicateConsoleHandle|GetConsoleCharType|*ConsoleCursorMode|*ConsoleFont*|GetNumberOfConsoleFonts|*ConsoleHardwareState|*ConsoleNlsMode|*ConsoleInputExeName*   wontfix
 plan kernel*.dll GetConsoleInputWaitHandle|GetConsoleKeyboardLayoutName*|InvalidateConsoleDIBits|OpenConsoleW*|RegisterConsole*|UnregisterConsoleIME|SetConsoleCommandHistoryMode|SetConsoleIcon|SetConsoleKeyShortcuts   wontfix
 plan kernel*.dll SetConsoleLocalEUDC|SetConsoleMaximumWindowSize|SetConsoleMenuClose|SetConsoleOS2OemFormat|SetConsolePalette|SetLastConsoleEventActive|ShowConsoleCursor   wontfix
+# D740 item 6: GetStringTypeExW and GetStringTypeExA, which Notepad++ reaches.
+plan kernelbase.dll|kernel32.dll|api-ms-win-core-string-*.dll|api-ms-win-core-localization-ansi-*.dll GetStringTypeExW|GetStringTypeExA M9
+# D740 item 3: the application-restart registration Notepad++ reaches.
+plan kernelbase.dll|kernel32.dll|api-ms-win-core-windowserrorreporting-*.dll RegisterApplicationRestart|UnregisterApplicationRestart|GetApplicationRestartSettings M9
+# D740 item 2: the two profile functions Notepad++'s NppConverter plugin reaches.
+plan kernel32.dll|api-ms-win-core-privateprofile-*.dll GetPrivateProfileSectionNamesW|GetPrivateProfileIntW M9
 plan kernel*.dll *PrivateProfile*|*ProfileString*|*ProfileInt*|*ProfileSection*|OpenProfileUserMapping|CloseProfileUserMapping|*Atom*|Heap32*|HeapWalk|HeapSummary|HeapUsage|HeapExtend|HeapCreateTagsW|HeapQueryTagW   later
 plan kernel*.dll ReplaceFile*|OpenFile|OpenFileById|ReOpenFile|OpenDataFile|CreateFile3|CreateDirectory2*|RemoveDirectory2*|DeleteFile2*|GetFileInformationByName|FindFirstFileNameW|FindNextFileNameW   later
 plan kernel*.dll GetDiskSpaceInformation*|QueryDosDevice*|GetVolumePathNamesForVolumeName*|ReadDirectoryChanges*|SetFileShortName*|SetFileValidData|*FileBandwidthReservation|SetFileCompletionNotificationModes   later
@@ -2668,6 +2681,8 @@ plan kernel*.dll QueueUserWorkItem|RegisterWaitForSingleObject*|UnregisterWait*|
 plan kernel*.dll Wer*|*ApplicationRecovery*|*ApplicationRestart*            later
 # shlwapi, user32, registry, perf-counter and version functions kernelbase
 # hosts for API sets.
+# D740 item 1: VerQueryValueW, which Notepad++ 8.9.9 reaches through version.dll.
+plan kernelbase.dll|api-ms-win-core-version-*.dll|api-ms-win-downlevel-version-*.dll VerQueryValueW M9
 plan kernel*.dll Reg*|GetRegistryValueWithFallbackW|Path*|Url*|ParseURL*|HashData|IsInternetESCEnabled|Char*|IsChar*|Perf*|VerQueryValue*   later
 # Console odds and ends.
 plan kernel*.dll Beep|CtrlRoutine                                           later
@@ -2760,6 +2775,10 @@ plan user32.dll CallNextHookEx|NotifyWinEvent|SetWindowsHookExW|UnhookWindowsHoo
 # and message filters Notepad++, SumatraPDF and SDL2 import.
 plan user32.dll ChangeWindowMessageFilterEx|GetDCEx|GetLayeredWindowAttributes|GetWindowRgn|GetWindowRgnBox|InvalidateRgn|SetLayeredWindowAttributes|SetWindowRgn|ValidateRgn M9
 
+# D740 items 4 and 5: PathMatchSpecW and AssocQueryStringW, which Notepad++ 8.9.9 reaches.
+plan shlwapi.dll PathMatchSpecW|AssocQueryStringW M9
+# D740 item 1: version.dll's three functions Notepad++ 8.9.9 imports.
+plan version.dll GetFileVersionInfoW|GetFileVersionInfoSizeW|VerQueryValueW M9
 plan msvcrt.dll|advapi32.dll|bcrypt.dll|ws2_32.dll|shell32.dll|shlwapi.dll|ole32.dll|oleaut32.dll|user32.dll|gdi32.dll|version.dll|winmm.dll|mmdevapi.dll|xaudio2_9.dll|xinput1_4.dll|dinput8.dll|dinput.dll|imm32.dll|comctl32.dll|uxtheme.dll|dwmapi.dll *   later
 
 # Hosts of core-tier API set contracts that are not core-tier DLLs

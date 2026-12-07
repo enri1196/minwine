@@ -54,6 +54,7 @@ mod shell;
 mod user;
 mod uxtheme;
 mod win32;
+mod wincrypt;
 mod x3daudio;
 mod xaudio2;
 mod xinput;
@@ -171,6 +172,11 @@ pub use win32::{
     ProcessInformation, ProcessorNumber, SecurityAttributes, StartupInfoExW, StartupInfoW, SystemBasicInformation,
     SystemInfo, SystemPowerStatus, SystemProcessorInformation, SystemTime, ThreadBasicInformation, TimeZoneInformation,
     Win32FileAttributeData, Win32FindDataW, Win32FindStreamData,
+};
+pub use wincrypt::{
+    BcryptEccKeyBlob, BcryptRsaKeyBlob, CertContext, CertExtension, CertInfo, CertPublicKeyInfo, CmsgSignerInfo,
+    CryptAlgorithmIdentifier, CryptAttribute, CryptAttributes, CryptBitBlob, CryptBlob, WinCertificate, WintrustData,
+    WintrustFileInfo,
 };
 pub use x3daudio::{
     X3dAudioCone, X3dAudioDistanceCurve, X3dAudioDistanceCurvePoint, X3dAudioDspSettings, X3dAudioEmitter,

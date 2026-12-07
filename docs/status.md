@@ -703,6 +703,24 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   AllocateAndInitializeSid, FreeSid and CheckTokenMembership (the
   medium-level token's groups: not an administrator). Chocolate Doom's
   timedemo, 7za, busybox64u and ninja now pass.
+- crypt32 and wintrust (M9 Task 46 step 3, D739): crypt32.dll exports the
+  ten functions SumatraPDF and Notepad++ import (CryptQueryObject for a
+  signed file's embedded PKCS #7, CryptMsgGetParam, CryptMsgClose,
+  CertFindCertificateInStore, CertFreeCertificateContext, CertCloseStore,
+  CertNameToStrW, CertGetNameStringA/W, CertGetCertificateContextProperty)
+  and wintrust.dll WinVerifyTrust with WINTRUST_ACTION_GENERIC_VERIFY_V2 on
+  a file: the Authenticode PE digest, the signer, RFC 3161 or PKCS #9
+  timestamps and the chain to four pinned public roots (the ones that
+  anchor the selected programs) or the machine's root store in the
+  registry, offline (revocation is never fetched). Notepad++'s and
+  SumatraPDF's own signatures verify. Then (D740): version.dll's
+  GetFileVersionInfoW/SizeW and VerQueryValueW, GetPrivateProfileSectionNamesW
+  and GetPrivateProfileIntW, the application-restart registration,
+  PathMatchSpecW, AssocQueryStringW (the command string) and
+  GetStringTypeExW/A. Notepad++'s scripted edit now passes every
+  functional check; it exits 70 because its Find dialog needs the
+  trackbar control. SumatraPDF stops, by its source, at GDI+ (gdiplus.dll,
+  not shipped).
 - Corpus (M9 Task 46, D742): fd, 7za, busybox64u, bat, lz4, ninja, python
   and rg each passed their approved cases three times from a fresh prefix
   and once in a retained one; the six `needs=M9` tags and rg's

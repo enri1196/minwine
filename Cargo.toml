@@ -103,6 +103,11 @@ rand_core = { version = "=0.10.1", default-features = false }
 # user's decision of 2026-12-01); keys are boxed through alloc (D623).
 ml-kem = { version = "=0.3.4", default-features = false, features = ["zeroize"] }
 ml-dsa = { version = "=0.1.2", default-features = false, features = ["zeroize", "alloc"] }
+# crypt32's and wintrust's DER (D739 item 7): RustCrypto's DER framing and
+# object identifiers, already in the closure through rsa, ecdsa and spki,
+# at their newest versions; no alloc.
+der = { version = "=0.8.3", default-features = false }
+const-oid = { version = "=0.10.3", default-features = false }
 # Host-test cross-checks only (D580 item 2, D586 item 2).
 hkdf = { version = "=0.13.0", default-features = false }
 kbkdf = { version = "=0.1.0-rc.1", default-features = false }

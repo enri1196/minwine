@@ -1,0 +1,62 @@
+{
+  "schema": "minwine-target-result/1",
+  "target": "notepad-plus-plus",
+  "engine": "minwine",
+  "experiment": false,
+  "verdict": "fail",
+  "runs": [
+    {
+      "run": "edit",
+      "status": "fail",
+      "ended": "2",
+      "steps": [
+        {
+          "step": "wait-window *fixture-a.txt* 30",
+          "ok": true,
+          "detail": "window \"Z:\\\\home\\\\enrico\\\\Projects\\\\minwine\\\\target\\\\targets-run\\\\notepad-plus-plus\\\\20261207T132139Z-minwine\\\\app\\\\fixture-a.txt - Notepad++\" (minwine.notepad__)"
+        },
+        {
+          "step": "key ctrl+Home",
+          "ok": true,
+          "detail": "key ctrl+Home: +29 m4 +102 -102 -29 m0"
+        },
+        {
+          "step": "text minwine-",
+          "ok": true,
+          "detail": "text minwine-: +50 -50 +23 -23 +49 -49 +17 -17 +23 -23 +49 -49 +18 -18 +12 -12"
+        }
+      ],
+      "checks": [
+        {
+          "check": "launched-exit 0 5",
+          "ok": false,
+          "detail": "the launched process did not end"
+        },
+        {
+          "check": "file-same fixture-a.txt expected-a.txt",
+          "ok": false,
+          "detail": "68 bytes against 76"
+        },
+        {
+          "check": "file-line session.xml *fixture-a.txt*",
+          "ok": false,
+          "detail": "session.xml: No such file or directory (os error 2)"
+        },
+        {
+          "check": "file-line session.xml *fixture-b.txt*",
+          "ok": false,
+          "detail": "session.xml: No such file or directory (os error 2)"
+        },
+        {
+          "check": "exit 0",
+          "ok": false,
+          "detail": "ended 2"
+        }
+      ],
+      "leaked": [],
+      "stdout": "target/targets-run/notepad-plus-plus/20261207T132139Z-minwine/runs/edit/stdout",
+      "stderr": "target/targets-run/notepad-plus-plus/20261207T132139Z-minwine/runs/edit/stderr"
+    }
+  ],
+  "leaked_after_sway": []
+}

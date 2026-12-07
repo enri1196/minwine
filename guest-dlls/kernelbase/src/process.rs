@@ -371,6 +371,94 @@ pub extern "system" fn WerGetFlags(h: u64, flags: u64) -> u32 {
     0
 }
 
+/// `RESTART_MAX_CMD_LINE`.
+const RESTART_MAX_CMD_LINE: usize = 1024;
+/// `RESTART_NO_CRASH | RESTART_NO_HANG | RESTART_NO_PATCH | RESTART_NO_REBOOT`.
+const RESTART_FLAGS: u32 = 0xF;
+const E_INVALIDARG: u32 = 0x8007_0057;
+const ERROR_NOT_FOUND: u32 = 1168;
+
+/// This process's restart registration (D740 item 3): the command line
+/// (its units and length) and the flags. minwine has no Restart Manager or
+/// error reporting to act on it, so it is only kept and reported.
+struct Restart {
+    registered: bool,
+    flags: u32,
+    len: usize,
+    line: [u16; RESTART_MAX_CMD_LINE],
+}
+
+static RESTART: guest_common::sync::SpinLock<Restart> =
+    guest_common::sync::SpinLock::new(Restart { registered: false, flags: 0, len: 0, line: [0; RESTART_MAX_CMD_LINE] });
+
+/// `HRESULT RegisterApplicationRestart(PCWSTR pwzCommandline, DWORD
+/// dwFlags)` (D740 item 3): kept for the process. A command line longer
+/// than `RESTART_MAX_CMD_LINE` characters is `E_INVALIDARG` (doc), as are
+/// other flags (inferred). NULL is an empty command line (doc).
+#[unsafe(no_mangle)]
+pub extern "system" fn RegisterApplicationRestart(line: u64, flags: u32) -> u32 {
+    let units =
+        if line == 0 { ptr::GuestSlice::new(GuestPtr::<u16>::new(0), 0) } else { ptr::wide_str(GuestPtr::new(line)) };
+    if units.len() > RESTART_MAX_CMD_LINE || flags & !RESTART_FLAGS != 0 {
+        return E_INVALIDARG;
+    }
+    let mut copy = [0u16; RESTART_MAX_CMD_LINE];
+    units.read_into(&mut copy[..units.len()]);
+    let mut r = RESTART.lock();
+    r.registered = true;
+    r.flags = flags;
+    r.len = units.len();
+    r.line = copy;
+    0
+}
+
+/// `HRESULT UnregisterApplicationRestart(void)` (D740 item 3): `S_OK`,
+/// registered or not (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn UnregisterApplicationRestart() -> u32 {
+    RESTART.lock().registered = false;
+    0
+}
+
+/// `HRESULT GetApplicationRestartSettings(HANDLE hProcess, PWSTR
+/// pwzCommandline, PDWORD pcchSize, PDWORD pdwFlags)` (D740 item 3): this
+/// process's registration. Not registered: `HRESULT_FROM_WIN32(ERROR_NOT_FOUND)`
+/// (doc). A buffer smaller than the line and its NUL (NULL included):
+/// `HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER)` with the size needed
+/// (doc; NULL inferred). A NULL `pcchSize` is `E_INVALIDARG` (inferred).
+/// Another process's registration is in that process only:
+/// `HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED)` (`limit restart-other-process`).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetApplicationRestartSettings(h: u64, out: u64, size: u64, flags: u64) -> u32 {
+    if size == 0 {
+        return E_INVALIDARG;
+    }
+    let pid = crate::create::GetProcessId(h);
+    if pid == 0 {
+        return hresult_of(GetLastError());
+    }
+    if pid != GetCurrentProcessId() {
+        return hresult_of(err::NOT_SUPPORTED);
+    }
+    let r = RESTART.lock();
+    if !r.registered {
+        return hresult_of(ERROR_NOT_FOUND);
+    }
+    let need = r.len + 1;
+    let have = ptr::read_u32(size) as usize;
+    write_u32(size, need as u32);
+    if out == 0 || have < need {
+        return hresult_of(err::INSUFFICIENT_BUFFER);
+    }
+    let p = GuestPtr::<u16>::new(out);
+    ptr::GuestSlice::new(p, r.len).copy_from(&r.line[..r.len]);
+    p.add(r.len).write(0);
+    if flags != 0 {
+        write_u32(flags, r.flags);
+    }
+    0
+}
+
 /// `DWORD GetThreadErrorMode(void)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetThreadErrorMode() -> u32 {

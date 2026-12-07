@@ -1,0 +1,28 @@
+# Pinned root certificates (D739 §5)
+
+The public root certificates that anchor the selected programs'
+Authenticode signatures, as Microsoft distributes them for its Trusted
+Root Program: `http://ctldl.windowsupdate.com/msdownload/update/v3/static/trustedr/en/<SHA-1>.crt`,
+downloaded on 2026-12-07. Each one's usages are those Microsoft's
+`authroot.stl` gives its entry (the CTL's `CERT_ENHKEY_USAGE_PROP_ID`),
+from `authrootstl.cab` of the same day (SHA-256
+`4d388bef75f08c984ced335976f7549936c82335e5071c1067092d9028bec81e`;
+`authroot.stl` SHA-256
+`8944b786cafe3ce419d86d1e4f9b855104aa8ae159d990406adc517a6e2a0e32`).
+Each SHA-256 below equals the CTL's 1.3.6.1.4.1.311.10.11.98 value for
+the entry. `cargo test -p certs` checks every file against this table and
+`src/roots.rs`.
+
+| file | subject | SHA-1 | SHA-256 | usages |
+|---|---|---|---|---|
+| globalsign-code-signing-root-r45.cer | GlobalSign Code Signing Root R45 | 4efc31460c619ecae59c1bce2c008036d94c84b8 | 7b9d553e1c92cb6e8803e137f4f287d4363757f5d44b37d52f9fca22fb97df86 | 1.3.6.1.5.5.7.3.3 |
+| globalsign-timestamping-root-r45.cer | GlobalSign Timestamping Root R45 | 139b1c712fd17c3ca5da6e5701afba0158f9d45d | 2bcbbfd66282c680491c8cd7735fdbbab7a8079b127bec60c535976834399af7 | 1.3.6.1.5.5.7.3.8 |
+| certum-trusted-network-ca-2.cer | Certum Trusted Network CA 2 | d3dd483e2bbf4c05e8af10f5fa7626cfd3dc3092 | b676f2eddae8775cd36cb0f63cd1d4603961f49e6265ba013a2f0307b6d0b804 | 1.3.6.1.5.5.7.3.2 1.3.6.1.5.5.7.3.3 1.3.6.1.5.5.7.3.4 1.3.6.1.5.5.7.3.1 |
+| certum-trusted-network-ca.cer | Certum Trusted Network CA | 07e032e020b72c3f192f0628a2593a19a70f069e | 5c58468d55f58e497e743982d2b50010b6d165374acf83a7d4a32db768c4408e | 1.3.6.1.5.5.7.3.2 1.3.6.1.5.5.7.3.3 1.3.6.1.4.1.311.10.3.4 1.3.6.1.5.5.7.3.4 1.3.6.1.5.5.7.3.6 1.3.6.1.5.5.7.3.7 1.3.6.1.5.5.7.3.1 1.3.6.1.5.5.7.3.8 |
+
+What each anchors: GlobalSign Code Signing Root R45, Notepad++ 8.9.9's
+signer (its files, `updater\GUP.exe` and `plugins\Config\nppPluginList.dll`);
+GlobalSign Timestamping Root R45, their RFC 3161 timestamps; Certum
+Trusted Network CA 2, SumatraPDF 3.6.1's signer; Certum Trusted Network
+CA, its timestamp (through the cross-signed Certum Trusted Network CA 2
+in the timestamp's message). A root is added here by a decision.

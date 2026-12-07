@@ -1,0 +1,102 @@
+{
+  "schema": "minwine-target-result/1",
+  "target": "notepad-plus-plus",
+  "engine": "minwine",
+  "experiment": false,
+  "verdict": "fail",
+  "runs": [
+    {
+      "run": "edit",
+      "status": "fail",
+      "ended": "70",
+      "steps": [
+        {
+          "step": "wait-window *fixture-a.txt* 30",
+          "ok": true,
+          "detail": "window \"Z:\\\\home\\\\enrico\\\\Projects\\\\minwine\\\\target\\\\targets-run\\\\notepad-plus-plus\\\\20261207T132323Z-minwine\\\\app\\\\fixture-a.txt - Notepad++\" (minwine.notepad__)"
+        },
+        {
+          "step": "key ctrl+Home",
+          "ok": true,
+          "detail": "key ctrl+Home: +29 m4 +102 -102 -29 m0"
+        },
+        {
+          "step": "text minwine-",
+          "ok": true,
+          "detail": "text minwine-: +50 -50 +23 -23 +49 -49 +17 -17 +23 -23 +49 -49 +18 -18 +12 -12"
+        },
+        {
+          "step": "key ctrl+s",
+          "ok": true,
+          "detail": "key ctrl+s: +29 m4 +31 -31 -29 m0"
+        },
+        {
+          "step": "key ctrl+f",
+          "ok": true,
+          "detail": "key ctrl+f: +29 m4 +33 -33 -29 m0"
+        },
+        {
+          "step": "text fixture",
+          "ok": true,
+          "detail": "text fixture: +33 -33 +23 -23 +45 -45 +20 -20 +22 -22 +19 -19 +18 -18"
+        },
+        {
+          "step": "key Return",
+          "ok": true,
+          "detail": "key Return: +28 -28"
+        },
+        {
+          "step": "key Escape",
+          "ok": true,
+          "detail": "key Escape: +1 -1"
+        },
+        {
+          "step": "launch fixture-b.txt",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "step": "sleep 2000",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "step": "key alt+F4",
+          "ok": true,
+          "detail": "key alt+F4: +56 m8 +62 -62 -56 m0"
+        }
+      ],
+      "checks": [
+        {
+          "check": "launched-exit 0 5",
+          "ok": true,
+          "detail": "ended 0 after 181 ms"
+        },
+        {
+          "check": "file-same fixture-a.txt expected-a.txt",
+          "ok": true,
+          "detail": "76 bytes against 76"
+        },
+        {
+          "check": "file-line session.xml *fixture-a.txt*",
+          "ok": true,
+          "detail": "line \"            <File firstVisibleLine=\\\"0\\\" xOffset=\\\"0\\\" scrollWidth=\\\"320\\\" startPos=\\\"8\\\" endPos=\\\"8\\\" selMode...\""
+        },
+        {
+          "check": "file-line session.xml *fixture-b.txt*",
+          "ok": true,
+          "detail": "line \"            <File firstVisibleLine=\\\"0\\\" xOffset=\\\"0\\\" scrollWidth=\\\"288\\\" startPos=\\\"0\\\" endPos=\\\"0\\\" selMode...\""
+        },
+        {
+          "check": "exit 0",
+          "ok": false,
+          "detail": "ended 70"
+        }
+      ],
+      "leaked": [],
+      "stdout": "target/targets-run/notepad-plus-plus/20261207T132323Z-minwine/runs/edit/stdout",
+      "stderr": "target/targets-run/notepad-plus-plus/20261207T132323Z-minwine/runs/edit/stderr"
+    }
+  ],
+  "leaked_after_sway": []
+}

@@ -1,0 +1,6 @@
+; Exports of our wintrust.dll (D739): WinVerifyTrust, which Notepad++ 8.9.9
+; imports. Every other wintrust function is absent (D54, D735): a
+; fail-closed thunk for a static import, NULL from GetProcAddress.
+LIBRARY wintrust.dll
+EXPORTS
+WinVerifyTrust

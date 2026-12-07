@@ -30,6 +30,7 @@
 
 #![no_std]
 
+pub mod bytechar;
 pub mod case;
 pub mod console;
 pub mod cp1252;
@@ -44,6 +45,7 @@ pub mod message;
 pub mod mui;
 pub mod number;
 pub mod path;
+pub mod profile;
 pub mod sid;
 pub mod time;
 pub mod uilang;

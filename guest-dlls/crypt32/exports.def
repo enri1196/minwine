@@ -1,0 +1,15 @@
+; Exports of our crypt32.dll (D739): the ten functions SumatraPDF 3.6.1 and
+; Notepad++ 8.9.9 import. Every other crypt32 function is absent (D54,
+; D735): a fail-closed thunk for a static import, NULL from GetProcAddress.
+LIBRARY crypt32.dll
+EXPORTS
+CertCloseStore
+CertFindCertificateInStore
+CertFreeCertificateContext
+CertGetCertificateContextProperty
+CertGetNameStringA
+CertGetNameStringW
+CertNameToStrW
+CryptMsgClose
+CryptMsgGetParam
+CryptQueryObject

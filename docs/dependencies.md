@@ -87,6 +87,21 @@ Its closure adds 4 crates.io packages to `Cargo.lock`, and nothing else:
 The `unsafe` counts are the lines of each crate's `src/` that contain the
 word, at these versions.
 
+## 1f. crypt32's and wintrust's DER (D739)
+
+| Crate | Version | Source and identity | Licence | Consumer | Notes |
+|---|---|---|---|---|---|
+| `der` | 0.8.3 (`=0.8.3`, `default-features = false`) | crates.io; crate SHA-256 `6a996a108feb8b427a6e12fcf6af4aa83409b79d72c15337d7741368131ee004` | Apache-2.0 OR MIT | `crates/certs`, so crypt32.dll and wintrust.dll | DER headers and lengths, read strictly; no features (no `alloc`, `oid` or `derive`). Already in both lockfiles through `rsa`, `ecdsa` and `spki`; now direct. Newest version on 2026-12-07. |
+| `const-oid` | 0.10.3 (`=0.10.3`, `default-features = false`) | crates.io; crate SHA-256 `be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a` | Apache-2.0 OR MIT | `crates/certs` | Object identifiers checked and printed in dotted form (`ObjectIdentifierRef`), no `db`. Already in both lockfiles; now direct. Newest version on 2026-12-07. |
+
+They add no package to either `Cargo.lock`. The `unsafe` lines of their
+`src/` at these versions: `der` 9, `const-oid` 3. `x509-cert` 0.3.1
+and `cms` 0.3.0-rc.2 were considered and not taken (D739 item 7: their
+owned types allocate through `Global`, and their re-encodings are not the
+bytes Windows verifies). `crates/certs`' tests also use the already pinned
+`sha1`, `sha2`, `md-5`, `rsa`, `crypto-bigint`, `p256` and `p384` as
+dev-dependencies.
+
 ## 1e. CI-only test inputs (D477, D511)
 
 Downloaded only inside a GitHub Actions job, never on a development host,

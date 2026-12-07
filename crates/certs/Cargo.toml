@@ -1,0 +1,25 @@
+[package]
+name = "certs"
+description = "crypt32's and wintrust's pure logic (M9 Task 46 step 3, D739): DER, X.509 certificates, names as strings, the PKCS #7 SignedData and its signer, the Authenticode PE digest, RFC 3161 and PKCS #9 timestamps, chain building to the pinned roots and the machine's root store, the WinVerifyTrust verdict, and the CERT_CONTEXT and CMSG_SIGNER_INFO byte layouts crypt32 hands out. Hashes and signatures go through a Crypto trait (bcrypt.dll in the guest). no_std without alloc; tested on the host."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+nt-types.workspace = true
+pe-core.workspace = true
+der.workspace = true
+const-oid.workspace = true
+
+[dev-dependencies]
+sha1.workspace = true
+sha2.workspace = true
+md-5.workspace = true
+rsa.workspace = true
+p256.workspace = true
+p384.workspace = true
+crypto-bigint.workspace = true
+
+[lints]
+workspace = true

@@ -583,6 +583,9 @@ SetEnvironmentStringsW
 SetEnvironmentVariableA
 SetEnvironmentVariableW
 SetErrorMode
+GetApplicationRestartSettings
+RegisterApplicationRestart
+UnregisterApplicationRestart
 WerGetFlags
 WerSetFlags
 SetEvent
@@ -778,6 +781,7 @@ lstrlen = lstrlenA
 
 IsDBCSLeadByte
 IsDBCSLeadByteEx
+GetStringTypeExW
 GetStringTypeW
 EnumSystemLocalesW
 CompareStringOrdinal
@@ -823,6 +827,7 @@ LCMapStringEx
     GetFileVersionInfoSizeExW
     VerFindFileA
     VerFindFileW
+    VerQueryValueW
 ; D436: the execution state and the power status (kernel32's on Windows).
     SetThreadExecutionState
     GetSystemPowerStatus

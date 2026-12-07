@@ -20,6 +20,7 @@
 #![no_std]
 
 pub mod argv;
+pub mod assoc;
 pub mod cch;
 pub mod color;
 pub mod drop;
@@ -27,6 +28,7 @@ pub mod hr;
 pub mod indirect;
 pub mod known;
 pub mod legacy;
+pub mod matchspec;
 pub mod text;
 pub mod userenv;
 

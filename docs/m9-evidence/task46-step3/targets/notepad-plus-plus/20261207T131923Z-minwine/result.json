@@ -1,0 +1,52 @@
+{
+  "schema": "minwine-target-result/1",
+  "target": "notepad-plus-plus",
+  "engine": "minwine",
+  "experiment": false,
+  "verdict": "fail",
+  "runs": [
+    {
+      "run": "edit",
+      "status": "error",
+      "ended": "2",
+      "steps": [
+        {
+          "step": "wait-window *fixture-a.txt* 30",
+          "ok": false,
+          "detail": "the program ended (exit status: 2) before a matching window; no matching window within 1 s; windows: none"
+        }
+      ],
+      "checks": [
+        {
+          "check": "launched-exit 0 5",
+          "ok": false,
+          "detail": "the launched process did not end"
+        },
+        {
+          "check": "file-same fixture-a.txt expected-a.txt",
+          "ok": false,
+          "detail": "68 bytes against 76"
+        },
+        {
+          "check": "file-line session.xml *fixture-a.txt*",
+          "ok": false,
+          "detail": "session.xml: No such file or directory (os error 2)"
+        },
+        {
+          "check": "file-line session.xml *fixture-b.txt*",
+          "ok": false,
+          "detail": "session.xml: No such file or directory (os error 2)"
+        },
+        {
+          "check": "exit 0",
+          "ok": false,
+          "detail": "ended 2"
+        }
+      ],
+      "leaked": [],
+      "stdout": "target/targets-run/notepad-plus-plus/20261207T131923Z-minwine/runs/edit/stdout",
+      "stderr": "target/targets-run/notepad-plus-plus/20261207T131923Z-minwine/runs/edit/stderr"
+    }
+  ],
+  "leaked_after_sway": []
+}

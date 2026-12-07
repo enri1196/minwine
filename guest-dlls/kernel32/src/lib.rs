@@ -14,6 +14,7 @@
 extern crate alloc;
 
 mod imports;
+pub mod profile;
 pub mod resupdate;
 pub mod toolhelp;
 pub mod uilang;

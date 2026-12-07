@@ -209,3 +209,34 @@ pub extern "system" fn VerFindFileA(
     };
     find_file(flags, n.ptr(), a.ptr(), cur, cur_len, dest, dest_len, true)
 }
+
+/// `BOOL VerQueryValueW(LPCVOID pBlock, LPCWSTR lpSubBlock, LPVOID
+/// *lplpBuffer, PUINT puLen)` (D740 item 1): the value of the node the
+/// path names, as a pointer into the block and its `wValueLength`.
+#[unsafe(no_mangle)]
+pub extern "system" fn VerQueryValueW(block: u64, sub: u64, out: u64, len: u64) -> u32 {
+    if block == 0 || sub == 0 {
+        return 0;
+    }
+    let size = usize::from(read_u16(block));
+    let path = ptr::wide_str(GuestPtr::new(sub));
+    let (Some(mut b), Some(mut p)) = (base::zeros::<u8>(size.max(1)), base::zeros::<u16>(path.len().max(1))) else {
+        return 0;
+    };
+    b.truncate(size);
+    p.truncate(path.len());
+    ptr::read_bytes_into(GuestPtr::new(block), &mut b);
+    path.read_into(&mut p);
+    match resource_file::query_value(&b, &p) {
+        Some((at, n)) => {
+            if out != 0 {
+                ptr::write_u64(out, block + at as u64);
+            }
+            if len != 0 {
+                write_u32(len, n);
+            }
+            1
+        }
+        None => 0,
+    }
+}

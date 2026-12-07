@@ -268,9 +268,141 @@ pub fn version(file: &[u8]) -> Result<&[u8], PeError> {
     Ok(value)
 }
 
+/// `VerQueryValueW`'s lookup (D740 item 1): the node of the
+/// `VS_VERSIONINFO` block `block` that the backslash-separated path `path`
+/// names (keys compared without regard to ASCII case, empty parts
+/// skipped), as the byte offset of its value in `block` and its
+/// `wValueLength`. `None` if no node has that path or a node is malformed.
+pub fn query_value(block: &[u8], path: &[u16]) -> Option<(usize, u32)> {
+    let mut node = 0usize;
+    let mut end = usize::from(u16at(block, 0).ok()?).min(block.len());
+    for part in path.split(|&c| c == u16::from(b'\\')).filter(|p| !p.is_empty()) {
+        let (_, _, mut at) = version_node(block, node, end)?;
+        let mut found = None;
+        while at + 6 <= end {
+            let len = usize::from(u16at(block, at).ok()?);
+            if len < 6 || at + len > end {
+                return None;
+            }
+            let (key_at, key_len) = node_key(block, at, at + len)?;
+            let same = key_len == part.len()
+                && (0..key_len).all(|i| u16at(block, key_at + 2 * i).ok().map(fold) == Some(fold(part[i])));
+            if same {
+                found = Some((at, at + len));
+                break;
+            }
+            at = (at + len).next_multiple_of(4);
+        }
+        (node, end) = found?;
+    }
+    let (value_at, value_len, _) = version_node(block, node, end)?;
+    Some((value_at, value_len))
+}
+
+fn fold(c: u16) -> u16 {
+    if (u16::from(b'a')..=u16::from(b'z')).contains(&c) { c - 32 } else { c }
+}
+
+/// The key of the node at `at` (ending at `end`): its offset and length in
+/// units, without the NUL.
+fn node_key(block: &[u8], at: usize, end: usize) -> Option<(usize, usize)> {
+    let key_at = at + 6;
+    let mut n = 0;
+    loop {
+        let c = key_at + 2 * n;
+        if c + 2 > end {
+            return None;
+        }
+        if u16at(block, c).ok()? == 0 {
+            return Some((key_at, n));
+        }
+        n += 1;
+    }
+}
+
+/// The node at `at` ending at `end`: its value's offset, its
+/// `wValueLength`, and where its children start.
+fn version_node(block: &[u8], at: usize, end: usize) -> Option<(usize, u32, usize)> {
+    let value_len = u16at(block, at + 2).ok()?;
+    let text = u16at(block, at + 4).ok()? == 1;
+    let (key_at, key_len) = node_key(block, at, end)?;
+    let value_at = (key_at + 2 * key_len + 2).next_multiple_of(4);
+    let bytes = if text { 2 * usize::from(value_len) } else { usize::from(value_len) };
+    if value_at + bytes > end {
+        return None;
+    }
+    Some((value_at, u32::from(value_len), (value_at + bytes).next_multiple_of(4)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// A node: header, key, value (text in units or bytes), children.
+    fn node(key: &str, text: bool, value: &[u8], value_len: u16, children: &[u8]) -> std::vec::Vec<u8> {
+        let mut v = std::vec![0u8; 6];
+        for c in key.encode_utf16().chain(core::iter::once(0)) {
+            v.extend_from_slice(&c.to_le_bytes());
+        }
+        while !v.len().is_multiple_of(4) {
+            v.push(0);
+        }
+        v.extend_from_slice(value);
+        while !v.len().is_multiple_of(4) {
+            v.push(0);
+        }
+        v.extend_from_slice(children);
+        let len = v.len() as u16;
+        v[..2].copy_from_slice(&len.to_le_bytes());
+        v[2..4].copy_from_slice(&value_len.to_le_bytes());
+        v[4..6].copy_from_slice(&u16::from(text).to_le_bytes());
+        v
+    }
+
+    #[test]
+    fn query_value_walks_the_version_tree() {
+        extern crate std;
+        let wide = |s: &str| -> std::vec::Vec<u8> {
+            s.encode_utf16().chain(core::iter::once(0)).flat_map(u16::to_le_bytes).collect()
+        };
+        let path = |s: &str| -> std::vec::Vec<u16> { s.encode_utf16().collect() };
+        let fixed = [0xAAu8; 52];
+        let s1 = node("FileVersion", true, &wide("8.9.9"), 6, &[]);
+        let mut s2 = node("ProductName", true, &wide("Notepad++"), 10, &[]);
+        while !s2.len().is_multiple_of(4) {
+            s2.push(0);
+        }
+        let mut strings = s1.clone();
+        while !strings.len().is_multiple_of(4) {
+            strings.push(0);
+        }
+        strings.extend_from_slice(&s2);
+        let table = node("040904b0", false, &[], 0, &strings);
+        let sfi = node("StringFileInfo", true, &[], 0, &table);
+        let var = node("Translation", false, &[0x09, 0x04, 0xB0, 0x04], 4, &[]);
+        let vfi = node("VarFileInfo", true, &[], 0, &var);
+        let mut kids = sfi.clone();
+        while !kids.len().is_multiple_of(4) {
+            kids.push(0);
+        }
+        kids.extend_from_slice(&vfi);
+        let block = node("VS_VERSION_INFO", false, &fixed, 52, &kids);
+        let (at, len) = query_value(&block, &path("\\")).unwrap();
+        assert_eq!((len, &block[at..at + 52]), (52, &fixed[..]));
+        let (at, len) = query_value(&block, &path("\\StringFileInfo\\040904B0\\productname")).unwrap();
+        assert_eq!(len, 10);
+        assert_eq!(&block[at..at + 20], &wide("Notepad++")[..]);
+        let (at, len) = query_value(&block, &path("\\VarFileInfo\\Translation")).unwrap();
+        assert_eq!((len, &block[at..at + 4]), (4, &[0x09, 0x04, 0xB0, 0x04][..]));
+        assert_eq!(query_value(&block, &path("\\StringFileInfo\\040904b0\\Missing")), None);
+        assert_eq!(query_value(&block, &path("\\StringFileInfo\\040904b0\\FileVersion")).map(|v| v.1), Some(6));
+        // A child longer than its parent.
+        let mut bad = block.clone();
+        let sfi_at = 40 + 52;
+        bad[sfi_at..sfi_at + 2].copy_from_slice(&0x7FFFu16.to_le_bytes());
+        assert_eq!(query_value(&bad, &path("\\StringFileInfo\\040904b0\\FileVersion")), None);
+        assert_eq!(query_value(&block[..10], &path("\\x")), None);
+    }
+
     #[test]
     fn truncated_and_hostile_headers_are_errors() {
         for n in 0..200 {

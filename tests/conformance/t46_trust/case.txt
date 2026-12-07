@@ -1,0 +1,21 @@
+# M9 Task 46 step 3 (D739, D740), self-checking (tests/guest-progs/t46_trust.c):
+# crypt32's signed-message subset (CryptQueryObject, CryptMsgGetParam,
+# CertFindCertificateInStore, the contexts and stores, the name strings and
+# properties) and wintrust's WinVerifyTrust on images made by
+# `cargo test -p certs fixtures` (valid, tampered, unsigned, expired
+# without a timestamp, expired with an RFC 3161 timestamp, untrusted
+# root), the test root trusted through the machine's root store in the
+# registry; then D740's VerQueryValueW, the profile, application-restart,
+# PathMatchSpecW, AssocQueryStringW and GetStringTypeEx functions.
+# Learn's rules, minwine's own where D739 and D740 say inferred. No goldens;
+# no native run yet.
+exe = t46_trust.exe
+since = M9
+oracle = no
+input = root.cer root.cer
+input = valid.bin valid.exe
+input = tampered.bin tampered.exe
+input = unsigned.bin unsigned.exe
+input = expired.bin expired.exe
+input = stamped.bin stamped.exe
+input = untrusted.bin untrusted.exe

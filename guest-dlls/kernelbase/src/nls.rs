@@ -617,3 +617,12 @@ pub extern "system" fn CompareStringA(lcid: u32, flags: u32, s1: u64, n1: i32, s
     };
     CompareStringW(lcid, flags & !LOCALE_USE_CP_ACP, w1.addr(), u1 as i32, w2.addr(), u2 as i32)
 }
+
+/// `BOOL GetStringTypeExW(LCID Locale, DWORD dwInfoType, LPCWSTR lpSrcStr,
+/// int cchSrc, LPWORD lpCharType)` (D740 item 6): `GetStringTypeW`'s
+/// answer; the locale only converts ANSI text (doc), so the W form does
+/// not use it.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetStringTypeExW(_locale: u32, kind: u32, src: u64, count: i32, out: u64) -> u32 {
+    GetStringTypeW(kind, src, count, out)
+}

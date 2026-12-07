@@ -1,0 +1,13 @@
+minwine[guest]: SDL video driver: wayland
+minwine[guest]: app identity: app id minwine.notepad__ (derived), name "Notepad++", version 8.9.9.0; xdg-toplevel-icon-v1 absent
+minwine[guest]: SystemParametersInfo: action 0x1020 not provided (D343)
+minwine[guest]: SystemParametersInfo: action 0x1020 not provided (D343)
+minwine[guest]: SystemParametersInfo: action 0x1020 not provided (D343)
+minwine[guest]: comctl32: InitCommonControls: no window class yet for SysListView32 SysHeader32 SysTreeView32 msctls_trackbar32 msctls_updown32 msctls_progress32 msctls_hotkey32 SysAnimate32 (D372, D440)
+minwine[guest]: SystemParametersInfo: action 0x1020 not provided (D343)
+minwine[guest]: SDL video driver: wayland
+minwine[guest]: SDL video driver: wayland
+minwine[guest]: SDL video driver: wayland
+minwine[guest]: SDL video driver: wayland
+minwine[guest]: comctl32: InitCommonControlsEx: no window class yet for ComboBoxEx32 (D372, D440)
+minwine[guest]: kernel32.dll!GetApplicationRestartSettings is not implemented: terminating with STATUS_NOT_IMPLEMENTED

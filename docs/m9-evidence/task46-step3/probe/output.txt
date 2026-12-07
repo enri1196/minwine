@@ -1,0 +1,9 @@
+$ x86_64-w64-mingw32-clang -municode -O1 probe.c -o probe.exe -lwintrust -lcrypt32
+$ target/release/minwine run --prefix <scratch> --system32 target/guest/system32 probe.exe GUP.exe notepad++.exe SumatraPDF-3.6.1-64.exe
+Z:\tmp\t46probe\GUP.exe: 0x00000000 signer=NOTEPAD++
+Z:\tmp\t46probe\notepad++.exe: 0x00000000 signer=NOTEPAD++
+Z:\tmp\t46probe\SumatraPDF-3.6.1-64.exe: 0x00000000 signer=Krzysztof Kowalczyk
+exit 0
+b6804784f8173df1b6f4591eeec24a003b0775d0ac1e5123ba589f6863e9557e  GUP.exe
+b1bb271b558f6e33f357276fa530363c18494a4e9d3be973e3ccd8cb626b867d  notepad++.exe
+719f689b34f47be8ca105ce8484948474dafde0e106bab599e4a89326070c3d0  SumatraPDF-3.6.1-64.exe

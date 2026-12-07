@@ -1,9 +1,14 @@
 ; Exports of our version.dll (M9 Task 41, D667 item 1): VerLanguageNameA/W
 ; forward to kernel32 at Windows' ordinals 14 and 15, as on 10.0.26100
-; (native run r1 of m9_uilang_probe, exports-version-*). Its other
-; functions are post-M9 rows and are not exported: a program importing them
-; still fails at the import.
+; (native run r1 of m9_uilang_probe, exports-version-*). D740 item 1:
+; GetFileVersionInfoSizeW, GetFileVersionInfoW and VerQueryValueW forward to
+; kernelbase at ordinals 8, 9 and 17 (the alphabetical order r1's 14 and 15
+; fit, inferred). Its other functions are post-M9 rows and are not exported:
+; a program importing them gets a fail-closed thunk.
 LIBRARY version.dll
 EXPORTS
+GetFileVersionInfoSizeW = KERNELBASE.GetFileVersionInfoSizeW @8
+GetFileVersionInfoW = KERNELBASE.GetFileVersionInfoW @9
 VerLanguageNameA = KERNEL32.VerLanguageNameA @14
 VerLanguageNameW = KERNEL32.VerLanguageNameW @15
+VerQueryValueW = KERNELBASE.VerQueryValueW @17

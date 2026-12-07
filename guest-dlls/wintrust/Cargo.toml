@@ -1,0 +1,24 @@
+[package]
+name = "wintrust"
+description = "Our wintrust.dll (M9 Task 46 step 3, D739 §4): WinVerifyTrust with WINTRUST_ACTION_GENERIC_VERIFY_V2 on a file, the Authenticode verification of crates/certs: the PE digest, the signer, the RFC 3161 or PKCS #9 timestamp and the chain to the pinned roots or the machine's root store, offline. Hashes and signatures through bcrypt.dll; the rest of wintrust is absent."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+nt-types.workspace = true
+guest-common.workspace = true
+certs.workspace = true
+
+[build-dependencies]
+guest-build.workspace = true
+
+[lints]
+workspace = true

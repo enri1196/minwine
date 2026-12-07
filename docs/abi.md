@@ -523,6 +523,8 @@ each DLL's `build.rs`.
 | wininet.dll (M9 Task 46, D737) | `0x3FF8_2000_0000` |
 | userenv.dll (M9 Task 46, D737) | `0x3FF8_2100_0000` |
 | bcryptprimitives.dll (M9 Task 46, D736, D737) | `0x3FF8_2200_0000` |
+| crypt32.dll (M9 Task 46, D739) | `0x3FF8_2300_0000` |
+| wintrust.dll (M9 Task 46, D739) | `0x3FF8_2400_0000` |
 
 The absent DLLs of `docs/absent-dlls.txt` (D735) are not built from
 `guest-dlls/`: `cargo xtask guest-dlls` writes each as a PE with no
