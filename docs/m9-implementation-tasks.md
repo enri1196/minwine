@@ -3405,7 +3405,7 @@ prefix tests; compare exit/output/file/image/audio effects as declared.
 
 **Completion items**
 
-- [ ] All seven M9-tagged corpus programs pass their approved runs without hidden omissions.
+- [x] All seven M9-tagged corpus programs pass their approved runs without hidden omissions. fd, 7za, busybox64u, bat, lz4, ninja and python each pass three fresh-prefix runs and one retained-prefix run through the conformance runner (D742, `docs/m9-evidence/task46-corpus-confirm/`); the six tags are removed (python's already was, D576), and `cargo xtask conformance --corpus --repeat 20` passes all 17 untagged cases.
 - [ ] At least two real non-3D targets reach their complete scripted end states.
 - [ ] Blocker fixes, needs-tag changes and untouched M11 exclusions have exact evidence.
 
@@ -3594,6 +3594,18 @@ bat, lz4, python and rg still do; SumatraPDF stops at
 needs `NtSetInformationProcess`, a new system call. No needs tag
 changed. No native run. Left: the user's decisions on crypt32, wintrust
 and SetProcessPriorityBoost; a native run behind `t46_step2`.
+
+Corpus confirmation (2026-12-07, D742; completion item 1): the user's
+call after step 2. Eight programs (fd, 7za, busybox64u, bat, lz4, ninja,
+python and rg) ran three times from a fresh prefix and once in the prefix
+the third run left (the runner's new `--keep-prefix`), each through
+`cargo xtask conformance`'s own comparison: 32 runs, all ok, stderr empty
+and stdout equal to the goldens (`docs/m9-evidence/task46-corpus-confirm/`).
+`needs=M9` is removed from fd, 7za, busybox64u, bat, lz4 and ninja, and
+rg's `needs=M11` with them (its blockers were ProcessPrng and
+GetUserProfileDirectoryW, D736, D737); gojq and curl stay `needs=M11`.
+`cargo xtask conformance --corpus --repeat 20`: 17 cases, all ok every
+time. Amends D179, D195, D736 by header.
 
 Execution record
 Owner / agent / session: main session (enri1196) with an implementation subagent (step 1).
