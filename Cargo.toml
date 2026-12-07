@@ -127,6 +127,7 @@ controls = { path = "crates/controls" }
 keyboard = { path = "crates/keyboard" }
 gdi = { path = "crates/gdi" }
 text = { path = "crates/text" }
+gdiplus = { path = "crates/gdiplus" }
 display = { path = "crates/display" }
 nt-layer = { path = "crates/nt-layer" }
 gateway = { path = "crates/gateway" }

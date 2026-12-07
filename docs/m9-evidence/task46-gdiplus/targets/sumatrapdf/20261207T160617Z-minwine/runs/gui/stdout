@@ -1,0 +1,26 @@
+ParseFlags: argName: '-page', arg: 40
+Starting: 'Z:\home\enrico\Projects\minwine\.claude\worktrees\agent-a3d02189e5b1d7c69\target\targets-run\sumatrapdf\20261207T160617Z-minwine\app\SumatraPDF-3.6.1-64.exe -page 2 fixture-a.pdf'
+  ver 3.6.1, flags.install: 0, flags.uninstall: 0
+LoadSettings('Z:\home\enrico\Projects\minwine\.claude\worktrees\agent-a3d02189e5b1d7c69\target\targets-run\sumatrapdf\20261207T160617Z-minwine\app\SumatraPDF-settings.txt') took 0.11 ms
+LoadArgs: cleanPath='fixture-a.pdf', path='Z:\home\enrico\Projects\minwine\.claude\worktrees\agent-a3d02189e5b1d7c69\target\targets-run\sumatrapdf\20261207T160617Z-minwine\app\fixture-a.pdf'
+CreateToolbar: setting toolbar font size to 12 (default size: 12)
+_uploadDebugReport: !hwnd
+_uploadDebugReport skipping because !shouldUpload
+_uploadDebugReport: !treeView->hwnd
+_uploadDebugReport skipping because !shouldUpload
+_uploadDebugReport: !hwnd
+_uploadDebugReport skipping because !shouldUpload
+_uploadDebugReport: !treeView->hwnd
+_uploadDebugReport skipping because !shouldUpload
+CreateControllerForEngineOrFile: 'Z:\home\enrico\Projects\minwine\.claude\worktrees\agent-a3d02189e5b1d7c69\target\targets-run\sumatrapdf\20261207T160617Z-minwine\app\fixture-a.pdf', 3 pages, took  0 ms
+LoadDocument: 0.51 ms, 3 pages for 'Z:\home\enrico\Projects\minwine\.claude\worktrees\agent-a3d02189e5b1d7c69\target\targets-run\sumatrapdf\20261207T160617Z-minwine\app\fixture-a.pdf'
+CrashDumpExceptionHandler
+CrashDumpThread
+_uploadDebugReport
+_uploadDebugReport: isCrash: 1, captureCallstack: 1, gSymbolsDir: 'C:\Users\enrico\AppData\Local\SumatraPDF-data\crashinfo-rel-3.6.1-64'
+DownloadSymbolsIfNeeded(), gSymbolsDir: 'C:\Users\enrico\AppData\Local\SumatraPDF-data\crashinfo-rel-3.6.1-64'
+AreSymbolsDownloaded(): not downloaded, symDir: 'C:\Users\enrico\AppData\Local\SumatraPDF-data\crashinfo-rel-3.6.1-64'
+DownloadAndUnzipSymbols: symDir: 'C:\Users\enrico\AppData\Local\SumatraPDF-data\crashinfo-rel-3.6.1-64', url: 'https://www.sumatrapdfreader.org/dl/rel/3.6.1/SumatraPDF-3.6.1-64.pdb.lzsa'
+HttpGet: url: 'https://www.sumatrapdfreader.org/dl/rel/3.6.1/SumatraPDF-3.6.1-64.pdb.lzsa'
+CrashDumpExceptionHandler
+CrashDumpExceptionHandler: wasHere set

@@ -737,6 +737,22 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   (three runs from fresh staging). gdiplus.dll is an absent DLL (D735):
   SumatraPDF 3.6.1 looks up `GdiplusStartup` there first and ends; GDI+
   itself is not implemented.
+- gdiplus.dll (M9 Task 46 follow-up, D744): the 35 flat-API functions
+  SumatraPDF 3.6.1's scripted runs reach. GdiplusStartup (with the
+  notification hooks; no background thread) and GdiplusShutdown,
+  GdipAlloc/GdipFree, bitmaps over a caller's buffer or GDI+'s own
+  (24bppRGB and the 32 bpp formats) and copied from an HBITMAP, graphics on
+  a bitmap or an HDC (the DC's surface, clip and mapping), solid fills,
+  pens from a solid fill, fonts from a LOGFONTA, string formats; solid
+  rectangles and pen lines anti-aliased on GDI+'s pixel grid with
+  SourceOver or SourceCopy (straight, premultiplied or colour-only alpha),
+  one-line DrawString with alignment, trimming and the ellipsis, clipped to
+  its rectangle (multi-line and right-to-left text answer NotImplemented);
+  the encoder list (PNG only) and GdipSaveImageToFile's PNG through
+  zune-png. Every other gdiplus export is absent. gdi32's CreateDIBSection
+  now takes a file mapping (`hSection`). SumatraPDF's `-bench` run passes;
+  its GUI run stops at `GdipCreatePen1`, outside the 35, in its custom
+  caption's menu button.
 - Write watches (M9 Task 52, D729, D730): `MEM_WRITE_WATCH` with
   `MEM_RESERVE`, GetWriteWatch, ResetWriteWatch and their Nt/Zw calls, with
   the argument checks, order and answers of native runs r1 to r3. A watched

@@ -1,0 +1,1 @@
+minwine[guest]: comctl32: InitCommonControlsEx: no window class yet for SysListView32 SysHeader32 SysTreeView32 msctls_updown32 msctls_progress32 msctls_hotkey32 SysAnimate32 SysDateTimePick32 SysMonthCal32 ComboBoxEx32 (D372, D440)

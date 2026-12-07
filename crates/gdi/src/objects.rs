@@ -1795,9 +1795,17 @@ fn bitmap_object(b: &Bitmap, cb: u32) -> (u32, Vec<u8>) {
         return (0, Vec::new());
     }
     match &b.section {
-        // dshSection and dsOffset are zero.
+        // dshSection and dsOffset: CreateDIBSection's (Learn), 0 without
+        // a file mapping.
         Some(s) if cb >= ds_size => {
-            let ds = DibSection { bm, bmih: s.header, bitfields: s.masks, ..DibSection::default() };
+            let ds = DibSection {
+                bm,
+                bmih: s.header,
+                bitfields: s.masks,
+                section: s.file.0,
+                offset: s.file.1,
+                ..DibSection::default()
+            };
             (ds_size, guest_mem::to_bytes(&ds))
         }
         _ => (bm_size, guest_mem::to_bytes(&bm)),

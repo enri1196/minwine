@@ -304,6 +304,7 @@ impl<H: Host> Runtime<H> {
                 lock(&self.gdi).transparent_blt(mem, &f, a[1], d, a[6], s, a[11] as u32).map(|()| 1)
             }
             sel::GRADIENT => self.gradient_fill(mem, hdc, a),
+            sel::GP_FILL | sel::GP_LINE | sel::GP_STRING | sel::GP_PNG => self.gdiplus_op(a),
             sel::PALETTE => {
                 // The header's four bytes, then palNumEntries entries.
                 let p = GuestPtr::<LogPalette>::new(a[1]);

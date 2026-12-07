@@ -722,6 +722,7 @@ mod dinput;
 mod focus;
 mod gamepad;
 mod gdi_dc;
+mod gdiplus;
 mod geometry;
 mod hooks;
 mod imm;

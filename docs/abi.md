@@ -525,6 +525,7 @@ each DLL's `build.rs`.
 | bcryptprimitives.dll (M9 Task 46, D736, D737) | `0x3FF8_2200_0000` |
 | crypt32.dll (M9 Task 46, D739) | `0x3FF8_2300_0000` |
 | wintrust.dll (M9 Task 46, D739) | `0x3FF8_2400_0000` |
+| gdiplus.dll (M9 Task 46, D744) | `0x3FF8_2600_0000` |
 
 The absent DLLs of `docs/absent-dlls.txt` (D735) are not built from
 `guest-dlls/`: `cargo xtask guest-dlls` writes each as a PE with no
@@ -2095,7 +2096,7 @@ it does not import gdi32.
 | 47 | CreateBitmap | width, height, planes, bits per pixel, bits or 0 |
 | 48 | CreateCompatibleBitmap | HDC, width, height |
 | 49 | CreateDIBSection, check | HDC, BITMAPINFO, usage, out (size; flags: bit 0 leave `*ppvBits`, bit 1 set ERROR_INVALID_PARAMETER on success) |
-| 50 | CreateDIBSection, make | HDC, BITMAPINFO, usage, bits gdi32 allocated |
+| 50 | CreateDIBSection, make | HDC, BITMAPINFO, usage, bits gdi32 allocated or mapped, hSection, offset (D744 §9) |
 | 51 | SelectObject | HDC, object, free out |
 | 52 | DeleteObject | object, free out |
 | 53 | GetObjectW/A | object, buffer size, buffer or 0, 1 for ANSI |
@@ -4698,3 +4699,44 @@ is not checked`.
   allocation with `UFFD_USER_MODE_ONLY | O_CLOEXEC` and
   `UFFD_FEATURE_WP_ASYNC | UFFD_FEATURE_WP_UNPOPULATED`, and one
   `/proc/self/pagemap` descriptor for `PAGEMAP_SCAN` (`sys::write_watch`).
+
+## M9 gdiplus.dll (D744)
+
+- **The DLL.** `gdiplus.dll` is a guest DLL at `0x3FF8_2600_0000`
+  importing ntdll, kernelbase and gdi32. It exports the 35 flat-API
+  functions SumatraPDF 3.6.1 reaches (`guest-dlls/gdiplus/exports.def`);
+  every other gdiplus export is absent (D54, D735). It is no longer on
+  `docs/absent-dlls.txt`.
+- **Objects.** A GDI+ pointer (`GpGraphics*`, `GpImage*`, `GpBrush*`,
+  `GpPen*`, `GpFont*`, `GpStringFormat*`) is the address of a process-heap
+  block whose first `u32` is a tag naming its kind
+  (`guest-dlls/gdiplus/src/objects.rs`): graphics 72 bytes (tag, page
+  unit, resolution, compositing quality, then a `GpTarget`), image 40,
+  solid fill 8, pen 16, font 100 (tag, hole, LOGFONTW), string format 24.
+  `GdipAlloc` blocks are process-heap blocks too. `NotificationHook` and
+  `NotificationUnhook` are gdiplus's own functions, not exports.
+- **The bridge.** New `GDI_DC` (109) selectors; floats travel as `f32`
+  bits in a slot's low half:
+  - `GP_FILL` (32) `[target*, argb, x, y, width, height]`;
+  - `GP_LINE` (33) `[target*, argb, width (device pixels), x1, y1, x2, y2]`;
+  - `GP_STRING` (34) `[target*, string*]`;
+  - `GP_PNG` (35) `[bits*, stride (signed), width, height, format, out*,
+    capacity]`: the encoded size; the bytes are written when they fit.
+  `GpTarget` (`nt_types::window`, 56 bytes): `hdc` 0, `bits` 8, `stride`
+  (i64) 16, `width` 24, `height` 28, GDI+ `format` 32, `smoothing` 36,
+  `compositing` 40, `text_hint` 44, `scale` (f32, device pixels per world
+  unit) 48, hole 52. A nonzero `hdc` draws on the DC's surface through its
+  clip and mapping; otherwise the bitmap's rows in guest memory are
+  written. `GpString` (64 bytes): `text` 0, `length` 8, `logfont`
+  (LOGFONTW*) 16, the layout rectangle `x`, `y`, `width`, `height` (f32)
+  24 to 36, `flags` 40, `align` 44, `line_align` 48, `trimming` 52,
+  `argb` 56, hole 60. Errors are Win32 codes that gdiplus maps to
+  `Status`: 120 `NotImplemented` (a layout minwine refuses), 87 and 998
+  `InvalidParameter`, 8 `OutOfMemory`, others `GenericError`. Like every
+  `GDI_DC` call they give the thread a message queue.
+- **gdi32's CreateDIBSection over a file mapping** (D744 §9): gdi32 maps a
+  read-write view (`NtMapViewOfSection`, `ViewShare`, from the 64 KiB
+  granularity below `dwOffset`) and passes the bits, `hSection` and
+  `dwOffset` to op 50; GetObject's DIBSECTION reports `dshSection` and
+  `dsOffset`; when the host hands the bits back, gdi32 unmaps the view
+  (`NtUnmapViewOfSection`) instead of freeing pages.

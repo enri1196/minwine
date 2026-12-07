@@ -509,7 +509,7 @@ impl<H: Host> Runtime<H> {
                     let pal = if a[0] != 0 { g.dc_palette(a[0]) } else { None };
                     dib::section(&info, a[2] as u32, pal.as_deref())
                 });
-                let section = match parsed {
+                let mut section = match parsed {
                     Ok(s) => s,
                     Err(r) => {
                         let (e, flags) = refused(r);
@@ -527,6 +527,8 @@ impl<H: Host> Runtime<H> {
                     self.mem.write_pod(GuestPtr::new(a[3]), &answer).map_err(|_| BAD_POINTER)?;
                     return Ok(1);
                 }
+                // A file mapping's view: its handle and offset (D744 §9).
+                section.file = (a[4], a[5] as u32);
                 g.add_section(section, a[3])
             })(),
             op::GDI_SELECT => (|| {

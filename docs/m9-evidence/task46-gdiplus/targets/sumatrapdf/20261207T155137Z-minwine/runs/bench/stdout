@@ -1,0 +1,16 @@
+ParseFlags: argName: '-bench', arg: 52
+Starting: 'Z:\home\enrico\Projects\minwine\.claude\worktrees\agent-a3d02189e5b1d7c69\target\targets-run\sumatrapdf\20261207T155137Z-minwine\app\SumatraPDF-3.6.1-64.exe -bench fixture-a.pdf'
+  ver 3.6.1, flags.install: 0, flags.uninstall: 0
+SaveSettings
+LoadSettings('Z:\home\enrico\Projects\minwine\.claude\worktrees\agent-a3d02189e5b1d7c69\target\targets-run\sumatrapdf\20261207T155137Z-minwine\app\SumatraPDF-settings.txt') took 0.18 ms
+Starting: fixture-a.pdf
+load: 0.48 ms
+page count: 3
+pageload     1: 1.91 ms
+Error: failed to render page 1
+pageload     2: 0.03 ms
+Error: failed to render page 2
+pageload     3: 0.02 ms
+Error: failed to render page 3
+Finished (in 10.21 ms): fixture-a.pdf
+Exiting with exit code: 1

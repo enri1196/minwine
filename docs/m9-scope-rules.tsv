@@ -65,6 +65,9 @@ t46-prng	^(bcryptprimitives|ext-ms-win-cng-rng-.*)[.]dll$	^(ProcessPrng)$	T46	ta
 # Notepad++ import; the rest of both DLLs falls to the catch-all post-M9 rule.
 t46-crypt32	^crypt32[.]dll$	^(CertCloseStore|CertFindCertificateInStore|CertFreeCertificateContext|CertGetCertificateContextProperty|CertGetNameStringA|CertGetNameStringW|CertNameToStrW|CryptMsgClose|CryptMsgGetParam|CryptQueryObject)$	T46	target-blockers
 t46-wintrust	^wintrust[.]dll$	^(WinVerifyTrust)$	T46	target-blockers
+# D744 (Task 46 follow-up): gdiplus's 35 functions SumatraPDF 3.6.1 reaches (tiers A, B and C); the rest
+# of gdiplus falls to the catch-all post-M9 rule.
+t46-gdiplus	^gdiplus[.]dll$	^(GdipAlloc|GdipCloneStringFormat|GdipCreateBitmapFromHBITMAP|GdipCreateBitmapFromScan0|GdipCreateFontFromLogfontA|GdipCreateFromHDC|GdipCreatePen2|GdipCreateSolidFill|GdipDeleteBrush|GdipDeleteFont|GdipDeleteGraphics|GdipDeletePen|GdipDeleteStringFormat|GdipDisposeImage|GdipDrawLineI|GdipDrawString|GdipFillRectangleI|GdipFree|GdipGetImageEncoders|GdipGetImageEncodersSize|GdipGetImageGraphicsContext|GdipSaveImageToFile|GdipSetCompositingMode|GdipSetCompositingQuality|GdipSetPageUnit|GdipSetSmoothingMode|GdipSetSolidFillColor|GdipSetStringFormatAlign|GdipSetStringFormatFlags|GdipSetStringFormatLineAlign|GdipSetStringFormatTrimming|GdipSetTextRenderingHint|GdipStringFormatGetGenericDefault|GdiplusShutdown|GdiplusStartup)$	T46	target-blockers
 # D740: the functions the runs reach after crypt32 and wintrust.
 t46-version	^(version|kernelbase|api-ms-win-core-version-.*|api-ms-win-downlevel-version-.*)[.]dll$	^(VerQueryValueW)$	T46	target-blockers
 t46-version-dll	^version[.]dll$	^(GetFileVersionInfoW|GetFileVersionInfoSizeW)$	T46	target-blockers
@@ -86,7 +89,6 @@ t46-shlwapi	^shlwapi[.]dll$	^(PathIsNetworkPathA|PathIsNetworkPathW|ColorRGBToHL
 # exports so programs load, every function explicitly post-M9 until a decision moves it.
 absent-comdlg32	^comdlg32[.]dll$	.	POST	absent-dll
 absent-dsound	^dsound[.]dll$	.	POST	absent-dll
-absent-gdiplus	^gdiplus[.]dll$	.	POST	absent-dll
 absent-iphlpapi	^iphlpapi[.]dll$	.	POST	absent-dll
 absent-opengl32	^opengl32[.]dll$	.	POST	absent-dll
 absent-secur32	^secur32[.]dll$	.	POST	absent-dll

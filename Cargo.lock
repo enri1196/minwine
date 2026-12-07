@@ -675,6 +675,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gdiplus"
+version = "0.0.0"
+dependencies = [
+ "gdi",
+ "zeno",
+ "zune-png",
+]
+
+[[package]]
 name = "ghash"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1297,6 +1306,7 @@ dependencies = [
  "display",
  "gateway",
  "gdi",
+ "gdiplus",
  "guest-mem",
  "keyboard",
  "loader",

@@ -189,6 +189,10 @@ pub struct Section {
     /// V4 and V5 headers succeed but leave ERROR_INVALID_PARAMETER as the
     /// last error (run r1, dib-v4-565, dib-v5-32).
     pub sets_param_error: bool,
+    /// The file mapping and offset the bits are in (`hSection`, `dwOffset`;
+    /// D744 §9), which GetObject's DIBSECTION reports; 0 and 0 for bits
+    /// gdi32 allocated.
+    pub file: (u64, u32),
 }
 
 /// CreateDIBSection's rules. `palette` is the DC's for DIB_PAL_COLORS;
@@ -222,7 +226,7 @@ pub fn section(info: &Info, usage: u32, palette: Option<&[u32]>) -> Result<Secti
         clr_used: used,
         clr_important: used,
     };
-    Ok(Section { layout, pixel, header, masks, sets_param_error: info.size >= 108 })
+    Ok(Section { layout, pixel, header, masks, sets_param_error: info.size >= 108, file: (0, 0) })
 }
 
 /// The rules of SetDIBitsToDevice and StretchDIBits for their source

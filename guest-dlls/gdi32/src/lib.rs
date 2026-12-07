@@ -57,9 +57,85 @@ fn touch(info: u64) {
 }
 
 /// Free DIB bits the host handed back: `free` is (base, size), the
-/// region `CreateDIBSection` gave the bitmap.
+/// region `CreateDIBSection` gave the bitmap, or the view it mapped of a
+/// file mapping (D744 §9), which is unmapped; the file mapping is the
+/// caller's (Learn: it closes `hSection` itself after DeleteObject).
 fn free_bits(free: &op::FreeBits) {
+    if free.base == 0 {
+        return;
+    }
+    if let Some(view) = views::take(free.base) {
+        imports::NtUnmapViewOfSection(CURRENT_PROCESS, view);
+        return;
+    }
     drop(VirtualRegion::from_raw(free.base));
+}
+
+const CURRENT_PROCESS: u64 = u64::MAX;
+
+/// The DIB sections over file mappings (D744 §9): each one's bits address
+/// and the view it is in, in a fixed table of [`views::SLOTS`] pairs (a
+/// bits address 0 marks a free slot). More views at once fail with
+/// ERROR_NOT_ENOUGH_MEMORY (`limit gdi-section-views`).
+mod views {
+    use core::sync::atomic::{AtomicU64, Ordering};
+
+    pub const SLOTS: usize = 1024;
+    static BITS: [AtomicU64; SLOTS] = [const { AtomicU64::new(0) }; SLOTS];
+    static VIEW: [AtomicU64; SLOTS] = [const { AtomicU64::new(0) }; SLOTS];
+
+    /// Record that `bits` lie in the view at `view`; false when full.
+    pub fn put(bits: u64, view: u64) -> bool {
+        for (b, v) in BITS.iter().zip(&VIEW) {
+            if b.compare_exchange(0, u64::MAX, Ordering::AcqRel, Ordering::Acquire).is_ok() {
+                v.store(view, Ordering::Release);
+                b.store(bits, Ordering::Release);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The view `bits` lie in, forgotten; `None` for bits gdi32 allocated.
+    pub fn take(bits: u64) -> Option<u64> {
+        for (b, v) in BITS.iter().zip(&VIEW) {
+            if b.load(Ordering::Acquire) == bits {
+                let view = v.load(Ordering::Acquire);
+                if b.compare_exchange(bits, 0, Ordering::AcqRel, Ordering::Acquire).is_ok() {
+                    return Some(view);
+                }
+            }
+        }
+        None
+    }
+}
+
+/// Map `size` bytes of file mapping `section` from `offset` (D744 §9):
+/// the view's base and the bits' address in it. The view starts at the
+/// 64 KiB allocation granularity below `offset`; a mapping that cannot be
+/// mapped read-write (Learn: read-only DIB sections are not supported)
+/// fails.
+fn map_section(section: u64, offset: u32, size: u64) -> Option<(u64, u64)> {
+    const GRANULARITY: u64 = 0x1_0000;
+    const VIEW_SHARE: u32 = 1;
+    const PAGE_READWRITE: u32 = 4;
+    let skip = u64::from(offset) % GRANULARITY;
+    let mut base = 0u64;
+    let mut at = u64::from(offset) - skip;
+    let mut len = skip + size;
+    let status = imports::NtMapViewOfSection(
+        section,
+        CURRENT_PROCESS,
+        ptr::addr_of(&mut base),
+        0,
+        0,
+        ptr::addr_of(&mut at),
+        ptr::addr_of(&mut len),
+        VIEW_SHARE,
+        0,
+        PAGE_READWRITE,
+    );
+    (status == 0 && base != 0).then_some((base, base + skip))
 }
 
 // ------------------------------------------------------------ objects
@@ -95,8 +171,8 @@ pub extern "system" fn CreateBitmap(width: i32, height: i32, planes: u32, bpp: u
 }
 
 /// CreateDIBSection: the host checks the BITMAPINFO and says how many
-/// bytes; the bits are committed read-write pages here. A section over a
-/// file mapping (`hSection`) is not in the subset (ERROR_NOT_SUPPORTED).
+/// bytes; the bits are committed read-write pages here, or a read-write
+/// view of the caller's file mapping (`hSection`) at `offset` (D744 §9).
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateDIBSection(
     hdc: u64,
@@ -106,13 +182,17 @@ pub extern "system" fn CreateDIBSection(
     section: u64,
     offset: u32,
 ) -> u64 {
-    let _ = offset;
-    if section != 0 {
+    let fail = |e: u32| {
         if bits_out != 0 {
             ptr::write_u64(bits_out, 0);
         }
-        ptr::set_last_error(50);
-        return 0;
+        ptr::set_last_error(e);
+        0
+    };
+    // Learn: the bits are DWORD-aligned, so the offset must be a multiple
+    // of 4 (the error inferred).
+    if section != 0 && !offset.is_multiple_of(4) {
+        return fail(87);
     }
     touch(info);
     let mut out = op::DibPrepare::default();
@@ -126,6 +206,27 @@ pub extern "system" fn CreateDIBSection(
             ptr::set_last_error(e);
         }
         return 0;
+    }
+    if section != 0 {
+        // A view of the caller's file mapping (D744 §9; the error of one
+        // that cannot be mapped inferred).
+        let Some((view, at)) = map_section(section, offset, out.size) else { return fail(87) };
+        let (h, e) = call_e(op::GDI_DIB_CREATE, &[hdc, info, u64::from(usage), at, section, u64::from(offset)]);
+        if h == 0 || !views::put(at, view) {
+            if h != 0 {
+                let mut free = op::FreeBits::default();
+                let _ = call(op::GDI_DELETE, &[h, ptr::addr_of(&mut free)]);
+            }
+            imports::NtUnmapViewOfSection(CURRENT_PROCESS, view);
+            return fail(if h == 0 { e } else { 8 });
+        }
+        if bits_out != 0 {
+            ptr::write_u64(bits_out, at);
+        }
+        if out.flags & 2 != 0 {
+            ptr::set_last_error(87);
+        }
+        return h;
     }
     let Ok(bits) = VirtualRegion::commit(out.size) else {
         if bits_out != 0 {

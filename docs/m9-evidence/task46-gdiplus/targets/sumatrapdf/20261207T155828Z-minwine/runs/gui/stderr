@@ -1,0 +1,29 @@
+minwine[guest]: comctl32: InitCommonControlsEx: no window class yet for SysListView32 SysHeader32 SysTreeView32 msctls_updown32 msctls_progress32 msctls_hotkey32 SysAnimate32 SysDateTimePick32 SysMonthCal32 ComboBoxEx32 (D372, D440)
+minwine[guest]: SDL video driver: wayland
+minwine[guest]: app identity: app id minwine.sumatrapdf-3.6.1-64 (derived), name "SumatraPDF", version 3.6.1; xdg-toplevel-icon-v1 absent
+minwine[guest]: SDL video driver: wayland
+minwine[guest]: restriction dwm-frame-rendering absent (protocol): DWMWA_CAPTION_COLOR asked; the compositor draws the window frame; no protocol sets its colours or rendering (D437)
+minwine[guest]: TEMPDEBUG gdiplus.dll!GdipCreatePen1 not found
+minwine[guest]: unhandled exception 0xC06D007F at 0x3FF801019AEB
+minwine[guest]: TEMPDEBUG 0x140681339
+minwine[guest]: TEMPDEBUG 0x140697E90
+minwine[guest]: TEMPDEBUG 0x140648C8C
+minwine[guest]: TEMPDEBUG 0x1401424DE
+minwine[guest]: TEMPDEBUG 0x140141886
+minwine[guest]: TEMPDEBUG 0x140141650
+minwine[guest]: TEMPDEBUG 0x140141650
+minwine[guest]: TEMPDEBUG 0x140141958
+minwine[guest]: TEMPDEBUG 0x140141650
+minwine[guest]: TEMPDEBUG 0x140141958
+minwine[guest]: unhandled exception 0xC06D007F at 0x3FF801019AEB
+minwine[guest]: TEMPDEBUG 0x140681339
+minwine[guest]: TEMPDEBUG 0x14065F100
+minwine[guest]: TEMPDEBUG 0x1406A6270
+minwine[guest]: TEMPDEBUG 0x1406814D1
+minwine[guest]: TEMPDEBUG 0x140386672
+minwine[guest]: TEMPDEBUG 0x140379E43
+minwine[guest]: TEMPDEBUG 0x14014B06F
+minwine[guest]: TEMPDEBUG 0x14014B1E1
+minwine[guest]: TEMPDEBUG 0x14014B55A
+minwine[guest]: TEMPDEBUG 0x14014B684
+minwine[guest]: unhandled exception 0xC06D007F at 0x3FF801019AEB

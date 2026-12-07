@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-07
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D744
 - **Superseded by:** —
 
 **Decision.** comctl32 gains the `msctls_trackbar32` window class, in

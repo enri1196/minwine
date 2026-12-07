@@ -1,0 +1,8 @@
+minwine[guest]: comctl32: InitCommonControlsEx: no window class yet for SysListView32 SysHeader32 SysTreeView32 msctls_updown32 msctls_progress32 msctls_hotkey32 SysAnimate32 SysDateTimePick32 SysMonthCal32 ComboBoxEx32 (D372, D440)
+minwine[guest]: SDL video driver: wayland
+minwine[guest]: app identity: app id minwine.sumatrapdf-3.6.1-64 (derived), name "SumatraPDF", version 3.6.1; xdg-toplevel-icon-v1 absent
+minwine[guest]: SDL video driver: wayland
+minwine[guest]: restriction dwm-frame-rendering absent (protocol): DWMWA_CAPTION_COLOR asked; the compositor draws the window frame; no protocol sets its colours or rendering (D437)
+minwine[guest]: unhandled exception 0xC0000005 at 0x1401BCD02
+minwine[guest]: unhandled exception 0xC06D007F at 0x3FF801019AEB
+minwine[guest]: unhandled exception 0xC06D007F at 0x3FF801019AEB

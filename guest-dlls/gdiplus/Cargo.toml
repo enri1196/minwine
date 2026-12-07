@@ -1,0 +1,23 @@
+[package]
+name = "gdiplus"
+description = "Our gdiplus.dll (M9 Task 46, D744): the 35 flat-API functions SumatraPDF 3.6.1 reaches: start-up, bitmaps over a caller's buffer and from an HBITMAP, graphics on an HDC or a bitmap, solid brushes and pens, fonts from a LOGFONTA, string formats, anti-aliased fills, lines and one-line strings drawn by the host, and the PNG encoder. The rest of gdiplus is absent."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+nt-types.workspace = true
+guest-common.workspace = true
+
+[build-dependencies]
+guest-build.workspace = true
+
+[lints]
+workspace = true

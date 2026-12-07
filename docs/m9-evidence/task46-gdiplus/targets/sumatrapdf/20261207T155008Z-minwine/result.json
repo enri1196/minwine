@@ -1,0 +1,88 @@
+{
+  "schema": "minwine-target-result/1",
+  "target": "sumatrapdf",
+  "engine": "minwine",
+  "experiment": false,
+  "verdict": "fail",
+  "runs": [
+    {
+      "run": "bench",
+      "status": "fail",
+      "ended": "1",
+      "steps": [],
+      "checks": [
+        {
+          "check": "stdout-line page count: 3",
+          "ok": true,
+          "detail": "line \"page count: 3\""
+        },
+        {
+          "check": "stdout-count 3 pageload *: * ms",
+          "ok": true,
+          "detail": "3 matching lines"
+        },
+        {
+          "check": "stdout-count 3 pagerender *: * ms",
+          "ok": false,
+          "detail": "0 matching lines"
+        },
+        {
+          "check": "stdout-line Finished (in * ms): *fixture-a.pdf",
+          "ok": true,
+          "detail": "line \"Finished (in 10.14 ms): fixture-a.pdf\""
+        },
+        {
+          "check": "exit 1",
+          "ok": true,
+          "detail": "ended 1"
+        }
+      ],
+      "leaked": [],
+      "stdout": "target/targets-run/sumatrapdf/20261207T155008Z-minwine/runs/bench/stdout",
+      "stderr": "target/targets-run/sumatrapdf/20261207T155008Z-minwine/runs/bench/stderr"
+    },
+    {
+      "run": "gui",
+      "status": "error",
+      "ended": "127",
+      "steps": [
+        {
+          "step": "wait-window *SumatraPDF* 30",
+          "ok": false,
+          "detail": "the program ended (exit status: 127) before a matching window; no matching window within 1 s; windows: none"
+        }
+      ],
+      "checks": [
+        {
+          "check": "launched-exit 1 5",
+          "ok": false,
+          "detail": "the launched process did not end"
+        },
+        {
+          "check": "file-line SumatraPDF-settings.txt *FilePath = *fixture-a.pdf",
+          "ok": false,
+          "detail": "no matching line"
+        },
+        {
+          "check": "file-line SumatraPDF-settings.txt *FilePath = *fixture-b.pdf",
+          "ok": false,
+          "detail": "no matching line"
+        },
+        {
+          "check": "file-line SumatraPDF-settings.txt *PageNo = 3",
+          "ok": false,
+          "detail": "no matching line"
+        },
+        {
+          "check": "exit 0",
+          "ok": false,
+          "detail": "ended 127"
+        }
+      ],
+      "leaked": [],
+      "stdout": "target/targets-run/sumatrapdf/20261207T155008Z-minwine/runs/gui/stdout",
+      "stderr": "target/targets-run/sumatrapdf/20261207T155008Z-minwine/runs/gui/stderr"
+    }
+  ],
+  "leaked_after_sway": []
+}

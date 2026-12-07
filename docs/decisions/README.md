@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-731 entries: 720 active, 11 superseded.
+732 entries: 721 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -359,7 +359,7 @@ is in `claude.md`, section "Decisions".
 | D332 | M9 Task 23: ANSI and Unicode classes, procedures and message conversion | active | M9 | D408 | — | [D332-m9-task-23-ansi-and-unicode-classes-procedures-and-message-conversion.md](D332-m9-task-23-ansi-and-unicode-classes-procedures-and-message-conversion.md) |
 | D333 | M9 Task 23: the STA message pump and CoWait's window-message flags (amends D320) | active | M9 | — | — | [D333-m9-task-23-the-sta-message-pump-and-cowait-window-message-flags-amends-d320.md](D333-m9-task-23-the-sta-message-pump-and-cowait-window-message-flags-amends-d320.md) |
 | D334 | M9 Task 23: message scope across processes | active | M9 | D538 | — | [D334-m9-task-23-message-scope-across-processes.md](D334-m9-task-23-message-scope-across-processes.md) |
-| D335 | M9 Task 24: gdi32, the clear/blit subset, its objects and declared limits | active | M9 | D385, D438 | — | [D335-m9-task-24-gdi32-the-clear-blit-subset-objects-and-declared-limits.md](D335-m9-task-24-gdi32-the-clear-blit-subset-objects-and-declared-limits.md) |
+| D335 | M9 Task 24: gdi32, the clear/blit subset, its objects and declared limits | active | M9 | D385, D438, D744 | — | [D335-m9-task-24-gdi32-the-clear-blit-subset-objects-and-declared-limits.md](D335-m9-task-24-gdi32-the-clear-blit-subset-objects-and-declared-limits.md) |
 | D336 | M9 Task 24: the paint lifecycle, update regions, erasing and window DCs (amends D330) | active | M9 | D341, D366, D443 | — | [D336-m9-task-24-paint-lifecycle-update-regions-erase-and-window-dcs-amends-d330.md](D336-m9-task-24-paint-lifecycle-update-regions-erase-and-window-dcs-amends-d330.md) |
 | D337 | M9 Task 24: window frames and presentation on the original main thread (amends D236) | active | M9 | D340, D426, D443 | — | [D337-m9-task-24-window-frames-and-presentation-on-the-original-main-thread-amends-d236.md](D337-m9-task-24-window-frames-and-presentation-on-the-original-main-thread-amends-d236.md) |
 | D338 | M9 Task 24: pixel rules taken from native runs | active | M9 | — | — | [D338-m9-task-24-pixel-rules-taken-from-native-runs.md](D338-m9-task-24-pixel-rules-taken-from-native-runs.md) |
@@ -747,7 +747,7 @@ is in `claude.md`, section "Decisions".
 | D732 | M9 Task 45: the target scripts amended from the first runs (amends D242) | active | M9 | — | — | [D732-m9-task-45-the-target-scripts-amended-from-the-first-runs-amends-d242.md](D732-m9-task-45-the-target-scripts-amended-from-the-first-runs-amends-d242.md) |
 | D733 | M9 Task 45: target runs in an owned headless sway; input through wtype and sway's seat commands | active | M9 | D734 | — | [D733-m9-task-45-target-runs-in-an-owned-headless-sway-input-through-wtype-and-sway-s-seat-commands.md](D733-m9-task-45-target-runs-in-an-owned-headless-sway-input-through-wtype-and-sway-s-seat-commands.md) |
 | D734 | M9 Task 45: keys through xtask's own virtual keyboard with a real keymap (rustix in xtask); SumatraPDF's second instance exits 1 (amends D733, D542) | active | M9 | — | — | [D734-m9-task-45-keys-through-xtask-s-own-virtual-keyboard-with-a-real-keymap-rustix-in-xtask-sumatrapdf-s-second-instance-exits-1.md](D734-m9-task-45-keys-through-xtask-s-own-virtual-keyboard-with-a-real-keymap-rustix-in-xtask-sumatrapdf-s-second-instance-exits-1.md) |
-| D735 | M9 Task 46: absent DLLs, generated System32 images with no exports whose imports fail closed (amends D224) | active | M9 | D739, D743 | — | [D735-m9-task-46-absent-dlls-generated-system32-images-with-no-exports-whose-imports-fail-closed-amends-d224.md](D735-m9-task-46-absent-dlls-generated-system32-images-with-no-exports-whose-imports-fail-closed-amends-d224.md) |
+| D735 | M9 Task 46: absent DLLs, generated System32 images with no exports whose imports fail closed (amends D224) | active | M9 | D739, D743, D744 | — | [D735-m9-task-46-absent-dlls-generated-system32-images-with-no-exports-whose-imports-fail-closed-amends-d224.md](D735-m9-task-46-absent-dlls-generated-system32-images-with-no-exports-whose-imports-fail-closed-amends-d224.md) |
 | D736 | bcryptprimitives.dll's ProcessPrng moves from M11 to M9 (amends D195, D568) | active | M9 | D742 | — | [D736-bcryptprimitives-processprng-moves-from-m11-to-m9-amends-d195-d568.md](D736-bcryptprimitives-processprng-moves-from-m11-to-m9-amends-d195-d568.md) |
 | D737 | M9 Task 46: msimg32, sensapi, InternetCrackUrl, GetUserProfileDirectoryW and ProcessPrng | active | M9 | — | — | [D737-m9-task-46-msimg32-sensapi-internetcrackurl-getuserprofiledirectoryw-and-processprng.md](D737-m9-task-46-msimg32-sensapi-internetcrackurl-getuserprofiledirectoryw-and-processprng.md) |
 | D738 | M9 Task 46 step 2: the functions the runs reach, and oleaut32's error-info recursion | active | M9 | — | — | [D738-m9-task-46-step-2-the-functions-the-runs-reach-and-oleaut32-s-error-info-recursion.md](D738-m9-task-46-step-2-the-functions-the-runs-reach-and-oleaut32-s-error-info-recursion.md) |
@@ -755,6 +755,7 @@ is in `claude.md`, section "Decisions".
 | D740 | M9 Task 46 step 3: the functions the runs reach after crypt32 and wintrust | active | M9 | — | — | [D740-m9-task-46-step-3-the-functions-the-runs-reach-after-crypt32-and-wintrust.md](D740-m9-task-46-step-3-the-functions-the-runs-reach-after-crypt32-and-wintrust.md) |
 | D741 | Target runs use the release engine; GDI blit fast paths and presenting a frame copy | active | M9 | — | — | [D741-target-runs-use-the-release-engine-gdi-blit-fast-paths-and-presenting-a-frame-copy.md](D741-target-runs-use-the-release-engine-gdi-blit-fast-paths-and-presenting-a-frame-copy.md) |
 | D742 | M9 Task 46: corpus confirmation; fd, 7za, busybox64u, bat, lz4 and ninja lose needs=M9, rg loses needs=M11 (amends D179, D195, D736) | active | M9 | — | — | [D742-m9-task-46-corpus-confirmation-fd-7za-busybox64u-bat-lz4-and-ninja-lose-needs-m9-rg-loses-needs-m11.md](D742-m9-task-46-corpus-confirmation-fd-7za-busybox64u-bat-lz4-and-ninja-lose-needs-m9-rg-loses-needs-m11.md) |
-| D743 | M9 Task 46 step 4: comctl32's trackbar class, and gdiplus.dll absent (amends D440, D735) | active | M9 | — | — | [D743-m9-task-46-step-4-comctl32-s-trackbar-class-and-gdiplus-dll-absent.md](D743-m9-task-46-step-4-comctl32-s-trackbar-class-and-gdiplus-dll-absent.md) |
+| D743 | M9 Task 46 step 4: comctl32's trackbar class, and gdiplus.dll absent (amends D440, D735) | active | M9 | D744 | — | [D743-m9-task-46-step-4-comctl32-s-trackbar-class-and-gdiplus-dll-absent.md](D743-m9-task-46-step-4-comctl32-s-trackbar-class-and-gdiplus-dll-absent.md) |
+| D744 | M9 Task 46: gdiplus.dll, the 35 functions SumatraPDF 3.6.1 reaches (amends D335, D735, D743) | active | M9 | — | — | [D744-m9-task-46-gdiplus-the-35-functions-sumatrapdf-reaches.md](D744-m9-task-46-gdiplus-the-35-functions-sumatrapdf-reaches.md) |
 
 <!-- index:end -->

@@ -17,7 +17,7 @@ pub mod state {
 
 /// Work on a surface: its clip rectangles in surface coordinates and the
 /// offset from DC to surface coordinates.
-type SurfaceFn<'a> = &'a mut dyn FnMut(&mut Surface, &[Rect], (i32, i32)) -> Result<Rect, Fault>;
+pub type SurfaceFn<'a> = &'a mut dyn FnMut(&mut Surface, &[Rect], (i32, i32)) -> Result<Rect, Fault>;
 
 /// SetBkMode's modes.
 const TRANSPARENT: u32 = 1;
@@ -94,7 +94,7 @@ impl Gdi {
 
     /// Run `f` on `hdc`'s surface with its clip rectangles in surface
     /// coordinates and the offset from DC to surface coordinates.
-    pub(crate) fn on_surface(
+    pub fn on_surface(
         &mut self,
         hdc: Handle,
         mem: &dyn GuestMemory,

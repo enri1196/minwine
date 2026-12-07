@@ -64,7 +64,7 @@ tier dbghelp.dll                   later
 # tracked above.
 tier comdlg32.dll                  later
 tier dsound.dll                    later
-# D743: gdiplus.dll, absent too (SumatraPDF 3.6.1 delay-loads it).
+# D743, D744: gdiplus.dll, implemented in part (Task 46 follow-up).
 tier gdiplus.dll                   later
 tier iphlpapi.dll                  later
 tier opengl32.dll                  later
@@ -120,13 +120,17 @@ plan bcryptprimitives.dll ProcessPrng M9
 plan bcryptprimitives.dll * later
 # D735: the absent DLLs load as files with no exports; none of their
 # functions is scheduled.
-plan comdlg32.dll|dsound.dll|gdiplus.dll|iphlpapi.dll|opengl32.dll|secur32.dll|setupapi.dll|usp10.dll|winhttp.dll|winspool.drv *   later
+plan comdlg32.dll|dsound.dll|iphlpapi.dll|opengl32.dll|secur32.dll|setupapi.dll|usp10.dll|winhttp.dll|winspool.drv *   later
 # D739: crypt32's ten functions and wintrust's WinVerifyTrust, which
 # SumatraPDF 3.6.1 and Notepad++ 8.9.9 import (Task 46 step 3).
 plan crypt32.dll CertCloseStore|CertFindCertificateInStore|CertFreeCertificateContext|CertGetCertificateContextProperty|CertGetNameStringA|CertGetNameStringW|CertNameToStrW|CryptMsgClose|CryptMsgGetParam|CryptQueryObject M9
 plan crypt32.dll * later
 plan wintrust.dll WinVerifyTrust M9
 plan wintrust.dll * later
+# D744: gdiplus's 35 functions SumatraPDF 3.6.1's scripted runs reach (Task
+# 46 follow-up, tiers A, B and C of the step 4 analysis).
+plan gdiplus.dll GdipAlloc|GdipCloneStringFormat|GdipCreateBitmapFromHBITMAP|GdipCreateBitmapFromScan0|GdipCreateFontFromLogfontA|GdipCreateFromHDC|GdipCreatePen2|GdipCreateSolidFill|GdipDeleteBrush|GdipDeleteFont|GdipDeleteGraphics|GdipDeletePen|GdipDeleteStringFormat|GdipDisposeImage|GdipDrawLineI|GdipDrawString|GdipFillRectangleI|GdipFree|GdipGetImageEncoders|GdipGetImageEncodersSize|GdipGetImageGraphicsContext|GdipSaveImageToFile|GdipSetCompositingMode|GdipSetCompositingQuality|GdipSetPageUnit|GdipSetSmoothingMode|GdipSetSolidFillColor|GdipSetStringFormatAlign|GdipSetStringFormatFlags|GdipSetStringFormatLineAlign|GdipSetStringFormatTrimming|GdipSetTextRenderingHint|GdipStringFormatGetGenericDefault|GdiplusShutdown|GdiplusStartup M9
+plan gdiplus.dll * later
 
 # ------------------------------------------------------- API set contracts
 # D667 item 1 (M9 Task 41, the user's standing rule that rows for names

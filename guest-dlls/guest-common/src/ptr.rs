@@ -519,6 +519,15 @@ pod!(
     crt::abi::CatchRecord,
     // The window bridge's shared layouts (D694).
     nt_types::window::PropEntry,
+    // gdiplus.dll (D744): the flat API's structures, the GDI bridge's
+    // drawing blocks and GDI's BITMAP.
+    nt_types::abi::GdiplusStartupInput,
+    nt_types::abi::GdiplusStartupOutput,
+    nt_types::abi::RectF,
+    nt_types::abi::ImageCodecInfo,
+    nt_types::abi::Bitmap,
+    nt_types::window::GpTarget,
+    nt_types::window::GpString,
     // The process start structures (the step 7 audit's part 2 §I unit 6).
     nt_types::abi::Teb,
     nt_types::abi::TebBlock,

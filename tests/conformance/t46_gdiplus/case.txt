@@ -1,0 +1,16 @@
+# M9 Task 46 follow-up (D744), self-checking (tests/guest-progs/t46_gdiplus.c):
+# gdiplus.dll's 35 functions in SumatraPDF 3.6.1's three tiers. A:
+# GdiplusStartup's arguments, versions and notification hooks,
+# GdiplusNotInitialized before it and after GdiplusShutdown, GdipAlloc,
+# bitmaps over a caller's buffer and GDI+'s own, their graphics and the
+# state setters' ranges. B: solid fills aliased and anti-aliased on GDI+'s
+# pixel grid (centres at integers), straight and premultiplied alpha,
+# SourceCopy, a pen's line, the page unit, DrawString with a cloned generic
+# default format (no wrap, centred line, ellipsis) clipped to its
+# rectangle, and a graphics on a memory DC through the DC's origin and
+# clip. C: a bitmap copied from an HBITMAP, the PNG encoder entry and the
+# saved file's signature and IHDR. Learn's rules, minwine's own where D744
+# says inferred. No goldens; no native run yet.
+exe = t46_gdiplus.exe
+since = M9
+oracle = no

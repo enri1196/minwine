@@ -36,6 +36,7 @@ mod dinput;
 mod except;
 mod file;
 mod gdi;
+mod gdiplus;
 mod imm;
 mod inet;
 mod info;
@@ -110,6 +111,7 @@ pub use gdi::{
     NewTextMetricExW, NewTextMetricW, OutlineTextMetricW, PaletteEntry, Panose, PointFx, TextMetricA, TextMetricW,
     TriVertex, TtPolyCurveHead, TtPolygonHeader, XForm,
 };
+pub use gdiplus::{GdiplusStartupInput, GdiplusStartupOutput, ImageCodecInfo, RectF};
 pub use imm::{CandidateForm, CompositionForm, InputContext};
 pub use inet::UrlComponents;
 pub use info::{

@@ -105,7 +105,8 @@ pub const GDI_COMPAT_BITMAP: u32 = 48;
 /// out[1] bit 0: leave `*ppvBits` alone on failure; bit 1: set
 /// ERROR_INVALID_PARAMETER on success.
 pub const GDI_DIB_PREPARE: u32 = 49;
-/// `[hdc, BITMAPINFO*, usage, bits]`: the section over bits gdi32 allocated.
+/// `[hdc, BITMAPINFO*, usage, bits, hSection, offset]`: the section over
+/// bits gdi32 allocated or mapped from `hSection` at `offset` (D744 §9).
 pub const GDI_DIB_CREATE: u32 = 50;
 /// `[hdc, object, free*]`: SelectObject.
 pub const GDI_SELECT: u32 = 51;
@@ -481,6 +482,72 @@ pub mod gdi_dc {
     /// GdiGradientFill (D737): TRIVERTEX, then GRADIENT_RECT or
     /// GRADIENT_TRIANGLE elements.
     pub const GRADIENT: u64 = 31;
+    /// `[target*, argb, x, y, width, height]`: gdiplus.dll's
+    /// GdipFillRectangleI (D744); [`GpTarget`](super::GpTarget) at
+    /// `target`, the rectangle as `f32` bits in world units.
+    pub const GP_FILL: u64 = 32;
+    /// `[target*, argb, width, x1, y1, x2, y2]`: gdiplus.dll's
+    /// GdipDrawLineI (D744): the pen's width in device pixels and the
+    /// points in world units, as `f32` bits.
+    pub const GP_LINE: u64 = 33;
+    /// `[target*, string*]`: gdiplus.dll's GdipDrawString (D744), with a
+    /// [`GpString`](super::GpString) at `string`.
+    pub const GP_STRING: u64 = 34;
+    /// `[bits*, stride, width, height, format, out*, capacity]`: a bitmap
+    /// encoded as PNG (D744): the encoded size; the bytes are written to
+    /// `out` when `capacity` holds them. `stride` is signed.
+    pub const GP_PNG: u64 = 35;
+}
+
+crate::abi_struct! {
+    #[layout(size = 56, no_padding, plain)]
+    /// What a GDI+ graphics draws into, and how (D744): a DC (`hdc`
+    /// nonzero) or a bitmap's memory (`bits` the address of row 0,
+    /// `stride` signed, `format` a GDI+ PixelFormat), with the graphics'
+    /// smoothing mode, compositing mode, text rendering hint and page scale
+    /// (device pixels per world unit). Written by gdiplus.dll `draw.rs`;
+    /// read once by runtime `gdiplus.rs`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    pub struct GpTarget {
+        pub hdc: u64 = 0,
+        pub bits: u64 = 8,
+        pub stride: i64 = 16,
+        pub width: u32 = 24,
+        pub height: u32 = 28,
+        pub format: u32 = 32,
+        pub smoothing: u32 = 36,
+        pub compositing: u32 = 40,
+        pub text_hint: u32 = 44,
+        pub scale: f32 = 48,
+        pub _pad0: u32 = 52,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 64, no_padding, plain)]
+    /// [`gdi_dc::GP_STRING`]'s string and layout (D744): `length` UTF-16
+    /// units at `text`, the LOGFONTW at `logfont`, the layout rectangle in
+    /// world units, the StringFormat's flags, alignment, line alignment
+    /// and trimming, and the brush's ARGB colour. Written by gdiplus.dll
+    /// `draw.rs`; read once by runtime `gdiplus.rs`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    pub struct GpString {
+        pub text: u64 = 0,
+        pub length: u64 = 8,
+        pub logfont: u64 = 16,
+        pub x: f32 = 24,
+        pub y: f32 = 28,
+        pub width: f32 = 32,
+        pub height: f32 = 36,
+        pub flags: u32 = 40,
+        pub align: u32 = 44,
+        pub line_align: u32 = 48,
+        pub trimming: u32 = 52,
+        pub argb: u32 = 56,
+        pub _pad0: u32 = 60,
+    }
 }
 
 crate::abi_struct! {
