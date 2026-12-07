@@ -73,6 +73,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bcryptprimitives"
+version = "0.0.0"
+dependencies = [
+ "cng",
+ "guest-build",
+ "guest-common",
+ "nt-types",
+]
+
+[[package]]
 name = "block-buffer"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -657,6 +667,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "inet"
+version = "0.0.0"
+
+[[package]]
 name = "inout"
 version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -817,6 +831,15 @@ dependencies = [
  "hybrid-array",
  "num-traits",
  "zeroize",
+]
+
+[[package]]
+name = "msimg32"
+version = "0.0.0"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "nt-types",
 ]
 
 [[package]]
@@ -1130,6 +1153,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 
 [[package]]
+name = "sensapi"
+version = "0.0.0"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "nt-types",
+]
+
+[[package]]
 name = "serde"
 version = "1.0.229"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1349,6 +1381,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "userenv"
+version = "0.0.0"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "nt-types",
+ "shell",
+]
+
+[[package]]
 name = "uxtheme"
 version = "0.0.0"
 dependencies = [
@@ -1403,6 +1445,16 @@ dependencies = [
 name = "wasapi"
 version = "0.0.0"
 dependencies = [
+ "nt-types",
+]
+
+[[package]]
+name = "wininet"
+version = "0.0.0"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "inet",
  "nt-types",
 ]
 

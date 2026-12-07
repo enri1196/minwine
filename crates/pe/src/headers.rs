@@ -1,7 +1,8 @@
 //! The PE headers minwine checks or writes outside [`parse`](crate::parse),
 //! at the offsets of pe-core's `winnt.h` structs (step 7 audit §I 17): the
-//! signature check CreateProcess and image sections make first, and the
-//! header page of a module the loader synthesizes.
+//! signature check CreateProcess and image sections make first, the
+//! header page of a module the loader synthesizes, and the file of an
+//! absent DLL (D735).
 
 use core::mem::{offset_of, size_of};
 
@@ -9,7 +10,7 @@ use nt_types::abi::Plain;
 use pe_core::image::{
     IMAGE_DOS_SIGNATURE, IMAGE_FILE_MACHINE_AMD64, IMAGE_NT_OPTIONAL_HDR64_MAGIC, IMAGE_NT_SIGNATURE,
     IMAGE_NUMBEROF_DIRECTORY_ENTRIES, ImageDataDirectory, ImageDosHeader, ImageFileHeader, ImageHeaders,
-    ImageNtHeaders64, ImageOptionalHeader64,
+    ImageNtHeaders64, ImageOptionalHeader64, ImageSectionHeader,
 };
 
 use crate::PAGE_SIZE;
@@ -63,6 +64,78 @@ pub fn synthetic_header(base: u64, size_of_image: u32) -> Vec<u8> {
     let mut b = vec![0u8; PAGE_SIZE as usize];
     put_dos(&mut b, &dos);
     put_nt64(&mut b[nt_at..], &nt);
+    b
+}
+
+/// The preferred base every absent DLL image shares (D735,
+/// `docs/abi.md`): the first one loaded gets it, the others load
+/// elsewhere, having nothing to relocate.
+pub const ABSENT_DLL_BASE: u64 = 0x3FF8_F000_0000;
+
+/// The file of an absent DLL (D735): a PE32+ DLL with one read-only
+/// `.rdata` section holding `name` (and a NUL), no entry point, no
+/// relocation directory and every data directory empty, so it exports and
+/// imports nothing. `cargo xtask guest-dlls` writes it into System32 under
+/// `name`; `cargo xtask check-guest-binaries` compares the file with it.
+pub fn absent_dll_image(name: &str) -> Vec<u8> {
+    const FILE_ALIGNMENT: u32 = 0x200;
+    // The headers fit in one file-alignment unit; the section follows.
+    let raw = FILE_ALIGNMENT;
+    let data_len = name.len() as u32 + 1;
+    let raw_size = data_len.next_multiple_of(FILE_ALIGNMENT);
+    let rva = PAGE_SIZE;
+    let size_of_image = rva + data_len.next_multiple_of(PAGE_SIZE);
+    let nt_at = size_of::<ImageDosHeader>();
+    let dos = ImageDosHeader { e_magic: IMAGE_DOS_SIGNATURE, e_lfanew: nt_at as u32, ..ImageDosHeader::default() };
+    let nt = ImageNtHeaders64 {
+        signature: IMAGE_NT_SIGNATURE,
+        file_header: ImageFileHeader {
+            machine: IMAGE_FILE_MACHINE_AMD64,
+            number_of_sections: 1,
+            size_of_optional_header: size_of::<ImageOptionalHeader64>() as u16,
+            // EXECUTABLE_IMAGE | LARGE_ADDRESS_AWARE | DLL.
+            characteristics: 0x2022,
+            ..ImageFileHeader::default()
+        },
+        optional_header: ImageOptionalHeader64 {
+            magic: IMAGE_NT_OPTIONAL_HDR64_MAGIC,
+            size_of_initialized_data: raw_size,
+            image_base: ABSENT_DLL_BASE,
+            section_alignment: PAGE_SIZE,
+            file_alignment: FILE_ALIGNMENT,
+            major_operating_system_version: 6,
+            major_subsystem_version: 6,
+            size_of_image,
+            size_of_headers: FILE_ALIGNMENT,
+            // Windows GUI, as system DLLs are.
+            subsystem: 2,
+            // HIGH_ENTROPY_VA | DYNAMIC_BASE | NX_COMPAT.
+            dll_characteristics: 0x0160,
+            size_of_stack_reserve: 0x4_0000,
+            size_of_stack_commit: 0x1000,
+            size_of_heap_reserve: 0x10_0000,
+            size_of_heap_commit: 0x1000,
+            number_of_rva_and_sizes: IMAGE_NUMBEROF_DIRECTORY_ENTRIES as u32,
+            ..ImageOptionalHeader64::default()
+        },
+    };
+    let mut name8 = [0u8; 8];
+    name8[..6].copy_from_slice(b".rdata");
+    let section = ImageSectionHeader {
+        name: name8,
+        virtual_size: data_len,
+        virtual_address: rva,
+        size_of_raw_data: raw_size,
+        pointer_to_raw_data: raw,
+        // INITIALIZED_DATA | MEM_READ.
+        characteristics: 0x4000_0040,
+        ..ImageSectionHeader::default()
+    };
+    let mut b = vec![0u8; (raw + raw_size) as usize];
+    put_dos(&mut b, &dos);
+    put_nt64(&mut b[nt_at..], &nt);
+    put_section(&mut b[nt_at + size_of::<ImageNtHeaders64>()..], &section);
+    b[raw as usize..raw as usize + name.len()].copy_from_slice(name.as_bytes());
     b
 }
 
@@ -163,4 +236,22 @@ fn put_optional64(out: &mut [u8], h: &ImageOptionalHeader64) {
     for (d, out) in h.data_directory.iter().zip(dirs.chunks_mut(size_of::<ImageDataDirectory>())) {
         put_fields!(out, ImageDataDirectory, d, virtual_address, size);
     }
+}
+
+fn put_section(out: &mut [u8], h: &ImageSectionHeader) {
+    put_fields!(
+        out,
+        ImageSectionHeader,
+        h,
+        name,
+        virtual_size,
+        virtual_address,
+        size_of_raw_data,
+        pointer_to_raw_data,
+        pointer_to_relocations,
+        pointer_to_linenumbers,
+        number_of_relocations,
+        number_of_linenumbers,
+        characteristics,
+    );
 }

@@ -739,7 +739,7 @@ pub fn guest_unsafe(root: &Path) -> Vec<String> {
 /// Each guest DLL's preferred base (`docs/abi.md`) and the DLLs it may
 /// import from (the import direction of D103; vcruntime140 per D164). A
 /// new guest DLL must be added here.
-const GUEST_DLLS: [(&str, u64, &[&str]); 30] = [
+const GUEST_DLLS: [(&str, u64, &[&str]); 35] = [
     ("ntdll.dll", 0x3ff8_0000_0000, &[]),
     ("kernelbase.dll", 0x3ff8_0100_0000, &["ntdll.dll"]),
     ("kernel32.dll", 0x3ff8_0200_0000, &["ntdll.dll", "kernelbase.dll"]),
@@ -770,6 +770,11 @@ const GUEST_DLLS: [(&str, u64, &[&str]); 30] = [
     ("xaudio2_9.dll", 0x3ff8_1b00_0000, &["ntdll.dll", "kernelbase.dll"]),
     ("bcrypt.dll", 0x3ff8_1c00_0000, &["ntdll.dll"]),
     ("version.dll", 0x3ff8_1d00_0000, &["ntdll.dll"]),
+    ("msimg32.dll", 0x3ff8_1e00_0000, &[]),
+    ("sensapi.dll", 0x3ff8_1f00_0000, &[]),
+    ("wininet.dll", 0x3ff8_2000_0000, &[]),
+    ("userenv.dll", 0x3ff8_2100_0000, &["ntdll.dll", "kernelbase.dll"]),
+    ("bcryptprimitives.dll", 0x3ff8_2200_0000, &["ntdll.dll"]),
 ];
 
 /// After `guest-dlls` is built: each DLL imports only from the DLLs
@@ -871,7 +876,27 @@ pub fn guest_binaries(root: &Path) -> Result<Vec<String>> {
             errs.push(format!("{dll} does not export {missing}, but its exports.def lists it"));
         }
     }
+    errs.extend(absent_dlls(&sys32, &ours));
     Ok(errs)
+}
+
+/// D735: each absent DLL is in System32 exactly as `pe::absent_dll_image`
+/// makes it, and none is also one of our DLLs.
+fn absent_dlls(sys32: &Path, ours: &BTreeSet<String>) -> Vec<String> {
+    let mut errs = Vec::new();
+    for name in loader::thunks::absent_dlls() {
+        if ours.contains(name) {
+            errs.push(format!("{name} is in docs/absent-dlls.txt but is one of our guest DLLs"));
+            continue;
+        }
+        let path = sys32.join(name);
+        match std::fs::read(&path) {
+            Ok(b) if b == pe::absent_dll_image(name) => {}
+            Ok(_) => errs.push(format!("{} is not the absent DLL image of {name} (D735)", path.display())),
+            Err(e) => errs.push(format!("{}: {e} (run `cargo xtask guest-dlls` first)", path.display())),
+        }
+    }
+    errs
 }
 
 #[cfg(test)]

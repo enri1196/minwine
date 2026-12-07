@@ -14,7 +14,8 @@
 //!   made;
 //! - [`indirect`]: the `@file,-id` indirect string form, for Task 41;
 //! - [`argv`]: `CommandLineToArgvW`'s splitting (D435);
-//! - [`drop`]: the `DROPFILES` block of an `HDROP` (D435).
+//! - [`drop`]: the `DROPFILES` block of an `HDROP` (D435);
+//! - [`userenv`]: `GetUserProfileDirectoryW`'s buffer rule (D737).
 
 #![no_std]
 
@@ -26,6 +27,7 @@ pub mod indirect;
 pub mod known;
 pub mod legacy;
 pub mod text;
+pub mod userenv;
 
 #[cfg(test)]
 mod tests;

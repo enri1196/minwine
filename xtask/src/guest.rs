@@ -31,7 +31,21 @@ pub fn build_dlls(root: &Path, release: bool) -> Result<()> {
         }
     }
     println!("copied {n} DLLs to {}", sys32.display());
+    let absent = write_absent_dlls(&sys32)?;
+    println!("wrote {absent} absent DLLs (docs/absent-dlls.txt, D735) to {}", sys32.display());
     Ok(())
+}
+
+/// D735: each DLL of `docs/absent-dlls.txt` as a PE with no exports, so a
+/// program importing it loads and its imports fail closed by name.
+fn write_absent_dlls(sys32: &Path) -> Result<usize> {
+    let mut n = 0;
+    for name in loader::thunks::absent_dlls() {
+        let dst = sys32.join(name);
+        std::fs::write(&dst, pe::absent_dll_image(name)).map_err(|e| format!("{}: {e}", dst.display()))?;
+        n += 1;
+    }
+    Ok(n)
 }
 
 /// Build level declared in a test program's header (plan §3.2):

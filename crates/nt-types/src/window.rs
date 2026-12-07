@@ -300,7 +300,11 @@ pub const AUDIO: u32 = 114;
 /// ([`xaudio2`] selectors, M9 Task 34, D550, D554; the private
 /// `xaudio2-service-bridge`). `xaudio2_9.dll`'s; no message queue.
 pub const XAUDIO2: u32 = 115;
-pub const LAST: u32 = XAUDIO2;
+/// `[selector, ...]`: the host's network state ([`network`] selectors, M9
+/// Task 46, D737). sensapi's, not user32's: it gives the thread no
+/// message queue.
+pub const NETWORK: u32 = 116;
+pub const LAST: u32 = NETWORK;
 
 /// A RELATION CHILD_FROM_POINT flag of user32's own, above the u32 CWP_*
 /// flags: the mouse hit test, which window regions and layered windows'
@@ -470,6 +474,13 @@ pub mod gdi_dc {
     pub const GAMMA: u64 = 28;
     /// `[hdc, size*, name*]`: GetICMProfileW.
     pub const ICM: u64 = 29;
+    /// `[dst, x, y, w, h, src, sx, sy, sw, sh, transparent]`:
+    /// GdiTransparentBlt (D737).
+    pub const TRANSPARENT: u64 = 30;
+    /// `[hdc, vertices*, vertex count, mesh*, mesh count, mode]`:
+    /// GdiGradientFill (D737): TRIVERTEX, then GRADIENT_RECT or
+    /// GRADIENT_TRIANGLE elements.
+    pub const GRADIENT: u64 = 31;
 }
 
 crate::abi_struct! {
@@ -1130,6 +1141,14 @@ pub mod power {
     /// `[out*]`: GetSystemPowerStatus's 12-byte SYSTEM_POWER_STATUS into
     /// kernelbase's buffer; a bad buffer is ERROR_NOACCESS (998).
     pub const STATUS: u64 = 1;
+}
+
+/// [`NETWORK`] selectors (D737).
+pub mod network {
+    /// `[]`: IsNetworkAlive's `NETWORK_ALIVE_*` flags from the host's
+    /// interfaces, 0 for no connection; ERROR_NOT_SUPPORTED (50) when the
+    /// host's interfaces cannot be listed.
+    pub const ALIVE: u64 = 0;
 }
 
 /// [`MOUSE`] selectors (D429 to D432).

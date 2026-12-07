@@ -674,6 +674,20 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   LoadLibraryExW searches the DLL's directory for its dependencies with
   LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, and the search flags now apply to the
   dependencies.
+- Absent DLLs (M9 Task 46, D735): the DLLs of `docs/absent-dlls.txt`
+  (comdlg32, crypt32, dsound, iphlpapi, opengl32, secur32, setupapi,
+  usp10, winhttp, winspool.drv, wintrust, ws2_32) are in System32 as files
+  with no exports, so programs that import them load; each import is a
+  fail-closed thunk named `dll!function`, LoadLibrary succeeds and
+  GetProcAddress returns NULL (the name looked up is logged).
+- Small DLLs (M9 Task 46, D736, D737): msimg32.dll (AlphaBlend,
+  TransparentBlt and GradientFill, forwarders to gdi32's new
+  GdiTransparentBlt and GdiGradientFill; no dithering below 24 bpp),
+  sensapi.dll (IsNetworkAlive from the host's network interfaces;
+  IsDestinationReachableA/W are ERROR_CALL_NOT_IMPLEMENTED as on Vista and
+  later), wininet.dll (InternetCrackUrlA/W only), userenv.dll
+  (GetUserProfileDirectoryW: the prefix user's profile for every token) and
+  bcryptprimitives.dll (ProcessPrng from `\Device\CNG`).
 - Write watches (M9 Task 52, D729, D730): `MEM_WRITE_WATCH` with
   `MEM_RESERVE`, GetWriteWatch, ResetWriteWatch and their Nt/Zw calls, with
   the argument checks, order and answers of native runs r1 to r3. A watched

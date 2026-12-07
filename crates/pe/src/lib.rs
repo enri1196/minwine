@@ -38,7 +38,7 @@ mod tls;
 pub use pe_core::{resource_file, resource_write};
 
 pub use exports::{ExportTarget, Exports, Forwarder, exports};
-pub use headers::{has_pe_signature, synthetic_header};
+pub use headers::{ABSENT_DLL_BASE, absent_dll_image, has_pe_signature, synthetic_header};
 pub use imports::{Import, ImportDll, imports};
 pub use reloc::{REL_ABSOLUTE, REL_DIR64, reloc_sites, relocate};
 pub use tls::{MAX_TLS_CALLBACKS, Tls, tls};

@@ -58,41 +58,57 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | api-ms-win-shcore-* | 71 | 1 | 0 | 5 | 0 | 65 | 0 | 1.4% |
 | api-ms-win-shell-* | 3 | 0 | 0 | 0 | 0 | 3 | 0 | 0.0% |
 | bcrypt.dll | 66 | 47 | 0 | 13 | 0 | 6 | 0 | 71.2% |
+| bcryptprimitives.dll | 10 | 1 | 0 | 0 | 0 | 9 | 0 | 10.0% |
 | comctl32.dll | 148 | 8 | 16 | 8 | 0 | 116 | 0 | 5.4% |
+| comdlg32.dll | 26 | 0 | 0 | 0 | 0 | 26 | 0 | 0.0% |
+| crypt32.dll | 298 | 0 | 0 | 0 | 0 | 298 | 0 | 0.0% |
 | dbghelp.dll | 231 | 3 | 0 | 0 | 0 | 228 | 0 | 1.3% |
 | dinput.dll | 7 | 5 | 0 | 0 | 0 | 2 | 0 | 71.4% |
 | dinput8.dll | 6 | 3 | 0 | 0 | 0 | 3 | 0 | 50.0% |
+| dsound.dll | 12 | 0 | 0 | 0 | 0 | 12 | 0 | 0.0% |
 | dwmapi.dll | 41 | 1 | 0 | 2 | 0 | 38 | 0 | 2.4% |
-| gdi32.dll | 971 | 7 | 0 | 89 | 0 | 875 | 0 | 0.7% |
+| gdi32.dll | 971 | 7 | 0 | 91 | 0 | 873 | 0 | 0.7% |
 | imm32.dll | 137 | 19 | 8 | 12 | 0 | 98 | 0 | 13.9% |
+| iphlpapi.dll | 348 | 0 | 0 | 0 | 0 | 348 | 0 | 0.0% |
 | mmdevapi.dll | 33 | 1 | 0 | 2 | 0 | 30 | 0 | 3.0% |
+| msimg32.dll | 5 | 0 | 0 | 3 | 0 | 2 | 0 | 0.0% |
 | msvcrt.dll | 1255 | 114 | 7 | 44 | 0 | 1090 | 0 | 9.1% |
 | ole32.dll | 530 | 0 | 1 | 55 | 0 | 474 | 0 | 0.0% |
 | oleaut32.dll | 412 | 0 | 0 | 32 | 0 | 380 | 0 | 0.0% |
+| opengl32.dll | 368 | 0 | 0 | 0 | 0 | 368 | 0 | 0.0% |
+| secur32.dll | 106 | 0 | 0 | 0 | 0 | 106 | 0 | 0.0% |
+| sensapi.dll | 3 | 2 | 0 | 1 | 0 | 0 | 0 | 66.7% |
+| setupapi.dll | 759 | 0 | 0 | 0 | 0 | 759 | 0 | 0.0% |
 | shcore.dll | 97 | 1 | 0 | 5 | 0 | 91 | 0 | 1.0% |
 | shell32.dll | 386 | 6 | 1 | 15 | 0 | 364 | 0 | 1.6% |
 | shlwapi.dll | 457 | 38 | 0 | 7 | 0 | 412 | 0 | 8.3% |
 | user32.dll | 981 | 110 | 83 | 234 | 0 | 554 | 0 | 11.2% |
+| userenv.dll | 75 | 0 | 0 | 1 | 0 | 74 | 0 | 0.0% |
+| usp10.dll | 44 | 0 | 0 | 0 | 0 | 44 | 0 | 0.0% |
 | uxtheme.dll | 81 | 14 | 0 | 2 | 0 | 65 | 0 | 17.3% |
 | version.dll | 19 | 0 | 0 | 2 | 0 | 17 | 0 | 0.0% |
+| winhttp.dll | 82 | 0 | 0 | 0 | 0 | 82 | 0 | 0.0% |
+| wininet.dll | 293 | 0 | 0 | 2 | 0 | 291 | 0 | 0.0% |
 | winmm.dll | 209 | 5 | 0 | 50 | 0 | 154 | 0 | 2.4% |
+| winspool.drv | 199 | 0 | 0 | 0 | 0 | 199 | 0 | 0.0% |
+| wintrust.dll | 158 | 0 | 0 | 0 | 0 | 158 | 0 | 0.0% |
 | ws2_32.dll | 197 | 0 | 0 | 0 | 0 | 197 | 0 | 0.0% |
 | xaudio2_9.dll | 10 | 0 | 0 | 8 | 0 | 2 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
-| **total** | 8403 | 433 | 123 | 766 | 0 | 7081 | 0 | 5.2% |
+| **total** | 11189 | 436 | 123 | 775 | 0 | 9855 | 0 | 3.9% |
 
 ### Later tier by target milestone
 
 | target | planned | tested | implemented | partial | stub | missing |
 |---|---:|---:|---:|---:|---:|---:|
 | M8 | 165 | 114 | 7 | 44 | 0 | 0 |
-| M9 | 310 | 79 | 1 | 230 | 0 | 0 |
-| later | 7922 | 240 | 115 | 492 | 0 | 7075 |
+| M9 | 322 | 82 | 1 | 239 | 0 | 0 |
+| later | 10696 | 240 | 115 | 492 | 0 | 9849 |
 | wontfix | 6 | 0 | 0 | 0 | 0 | 6 |
 
 ## Out of scope
 
-841 DLLs / API set families with 79784 exports are tracked in the reference but out of scope; 0 of them are implemented by us.
+825 DLLs / API set families with 76998 exports are tracked in the reference but out of scope; 0 of them are implemented by us.
 
 ## NT syscalls (gateway table)
 

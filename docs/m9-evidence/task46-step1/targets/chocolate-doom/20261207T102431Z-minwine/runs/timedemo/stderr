@@ -1,0 +1,1 @@
+minwine[guest]: ucrtbase.dll!wctype is not implemented: terminating with STATUS_NOT_IMPLEMENTED

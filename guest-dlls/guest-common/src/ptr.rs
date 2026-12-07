@@ -286,6 +286,7 @@ macro_rules! pod {
 pod!(u8, u16, u32, u64, u128, i8, i16, i32, i64, i128, f32, f64);
 pod!(
     nt_types::abi::UnicodeString,
+    nt_types::abi::UrlComponents,
     nt_types::abi::AnsiString,
     nt_types::abi::ObjectAttributes,
     nt_types::abi::IoStatusBlock,

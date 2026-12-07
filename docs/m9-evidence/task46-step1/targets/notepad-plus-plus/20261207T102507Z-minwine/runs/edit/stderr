@@ -1,0 +1,1 @@
+minwine[guest]: shlwapi.dll!PathIsNetworkPathW is not implemented: terminating with STATUS_NOT_IMPLEMENTED

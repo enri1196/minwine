@@ -791,3 +791,45 @@ mod tests {
         assert_eq!(Fixed { fract: 0, value: 1 }.bits(), 0x0001_0000);
     }
 }
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// `TRIVERTEX` (`wingdi.h`): a logical point and four `COLOR16`
+    /// channels, 0 to 0xff00 (GdiGradientFill, D737; the runtime reads
+    /// it).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TriVertex {
+        pub x: i32 = 0,
+        pub y: i32 = 4,
+        pub red: u16 = 8,
+        pub green: u16 = 10,
+        pub blue: u16 = 12,
+        pub alpha: u16 = 14,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 12, no_padding, plain)]
+    /// `GRADIENT_TRIANGLE` (`wingdi.h`): three indices into the vertices
+    /// (GdiGradientFill, D737). `GRADIENT_RECT` is its first eight bytes.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct GradientTriangle {
+        pub vertex1: u32 = 0,
+        pub vertex2: u32 = 4,
+        pub vertex3: u32 = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// `GRADIENT_RECT` (`wingdi.h`): the upper-left and lower-right
+    /// vertices' indices (GdiGradientFill, D737).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct GradientRect {
+        pub upper_left: u32 = 0,
+        pub lower_right: u32 = 4,
+    }
+}

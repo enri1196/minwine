@@ -317,6 +317,33 @@ pub extern "system" fn GdiAlphaBlend(
     dc(d::ALPHA, &[dst, s(x), s(y), s(w), s(h), src, s(sx), s(sy), s(sw), s(sh), u64::from(blend)]) as u32
 }
 
+/// `BOOL GdiTransparentBlt(HDC, int, int, int, int, HDC, int, int, int,
+/// int, UINT crTransparent)` (D737): msimg32's `TransparentBlt`.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn GdiTransparentBlt(
+    dst: u64,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    src: u64,
+    sx: i32,
+    sy: i32,
+    sw: i32,
+    sh: i32,
+    transparent: u32,
+) -> u32 {
+    dc(d::TRANSPARENT, &[dst, s(x), s(y), s(w), s(h), src, s(sx), s(sy), s(sw), s(sh), u64::from(transparent)]) as u32
+}
+
+/// `BOOL GdiGradientFill(HDC, PTRIVERTEX, ULONG nVertex, PVOID pMesh, ULONG
+/// nMesh, ULONG ulMode)` (D737): msimg32's `GradientFill`.
+#[unsafe(no_mangle)]
+pub extern "system" fn GdiGradientFill(hdc: u64, vertices: u64, nv: u32, mesh: u64, nm: u32, mode: u32) -> u32 {
+    dc(d::GRADIENT, &[hdc, vertices, u64::from(nv), mesh, u64::from(nm), u64::from(mode)]) as u32
+}
+
 // ------------------------------------------------------------ palettes
 
 #[unsafe(no_mangle)]

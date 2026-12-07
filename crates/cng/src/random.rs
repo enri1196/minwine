@@ -55,3 +55,13 @@ pub fn requests(len: u32) -> impl Iterator<Item = (u32, u32)> {
         (off, (len - off).min(MAX_REQUEST))
     })
 }
+
+/// `ProcessPrng`'s device requests (D737): as [`requests`], for a `SIZE_T`
+/// length, so a request never crosses 64 MiB and the offsets are 64-bit.
+pub fn requests_sized(len: u64) -> impl Iterator<Item = (u64, u32)> {
+    let max = u64::from(MAX_REQUEST);
+    (0..len.div_ceil(max)).map(move |i| {
+        let off = i * max;
+        (off, (len - off).min(max) as u32)
+    })
+}

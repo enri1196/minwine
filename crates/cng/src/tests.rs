@@ -1065,3 +1065,18 @@ fn the_guest_fixture_embeds_the_matrix() {
         assert_eq!(got, want);
     }
 }
+
+/// D737: ProcessPrng's requests cover a `SIZE_T` length in 64 MiB pieces.
+#[test]
+fn process_prng_requests_cover_sizes_past_4_gib() {
+    use crate::random::{MAX_REQUEST, requests_sized};
+    let max = u64::from(MAX_REQUEST);
+    assert_eq!(requests_sized(0).count(), 0);
+    assert_eq!(requests_sized(7).collect::<Vec<_>>(), [(0, 7)]);
+    assert_eq!(requests_sized(max + 1).collect::<Vec<_>>(), [(0, MAX_REQUEST), (max, 1)]);
+    let big = (5u64 << 32) + 3;
+    let parts: Vec<_> = requests_sized(big).collect();
+    assert!(parts.iter().all(|&(_, n)| n > 0 && n <= MAX_REQUEST));
+    assert!(parts.windows(2).all(|w| w[0].0 + u64::from(w[0].1) == w[1].0), "contiguous");
+    assert_eq!(parts.iter().map(|&(_, n)| u64::from(n)).sum::<u64>(), big);
+}

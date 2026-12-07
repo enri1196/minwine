@@ -12,6 +12,11 @@
 //! `docs/known-dlls.txt`, is synthesized: a module with a minimal PE header
 //! and no exports, so every import from it becomes a thunk. `LoadLibrary`
 //! never synthesizes, and `GetProcAddress` never returns a thunk.
+//!
+//! An absent DLL, named in `docs/absent-dlls.txt`, is a real file with no
+//! exports that `cargo xtask guest-dlls` writes into System32 (D735,
+//! [`pe::absent_dll_image`]): it loads like any DLL, and its imports become
+//! thunks through the same missing-export path.
 
 use core::mem::offset_of;
 
@@ -31,6 +36,19 @@ const KNOWN_DLLS: &str = include_str!("../../../docs/known-dlls.txt");
 /// Is `name` (a [`crate::module_key`]) a DLL the loader may synthesize?
 pub fn is_known_dll(name: &str) -> bool {
     KNOWN_DLLS.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).any(|l| l == name)
+}
+
+/// The absent DLLs, from `docs/absent-dlls.txt` (D735).
+const ABSENT_DLLS: &str = include_str!("../../../docs/absent-dlls.txt");
+
+/// The absent DLLs' file names (lowercase), in the list's order.
+pub fn absent_dlls() -> impl Iterator<Item = &'static str> {
+    ABSENT_DLLS.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#'))
+}
+
+/// Is `name` (a [`crate::module_key`]) an absent DLL (D735)?
+pub fn is_absent_dll(name: &str) -> bool {
+    absent_dlls().any(|l| l == name)
 }
 
 /// Where the stub builds its `RawCall`: above the gate entry's 32-byte
@@ -133,6 +151,21 @@ pub use pe::synthetic_header;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// D735: the list is sorted, lowercase, without duplicates, and every
+    /// entry is a file name the loader can look up.
+    #[test]
+    fn absent_dlls_come_from_the_doc() {
+        let all: Vec<&str> = absent_dlls().collect();
+        assert!(all.contains(&"ws2_32.dll") && all.contains(&"winspool.drv"));
+        assert!(all.windows(2).all(|w| w[0] < w[1]), "sorted, no duplicates");
+        for n in &all {
+            assert_eq!(*n, crate::module_key(n));
+            assert!(crate::process::image_path(n).is_ok());
+        }
+        assert!(is_absent_dll("dsound.dll"));
+        assert!(!is_absent_dll("kernel32.dll") && !is_absent_dll("msimg32.dll"));
+    }
 
     #[test]
     fn known_dlls_come_from_the_doc() {

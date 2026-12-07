@@ -1,0 +1,24 @@
+[package]
+name = "wininet"
+description = "Our wininet.dll (M9 Task 46, D737): InternetCrackUrlA and InternetCrackUrlW over crates/inet; the rest of wininet is absent."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+nt-types.workspace = true
+guest-common.workspace = true
+inet.workspace = true
+
+[build-dependencies]
+guest-build.workspace = true
+
+[lints]
+workspace = true

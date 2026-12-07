@@ -4075,3 +4075,16 @@ kernelbase.dll GetWriteWatch                         tested   tests=conformance:
 kernelbase.dll ResetWriteWatch                       tested   tests=conformance:m9_write_watch   # NtResetWriteWatch on the current process; 0, or (UINT)-1 with the last error
 kernel32.dll GetWriteWatch                           tested   tests=conformance:m9_write_watch   # kernel32's own entry, kernelbase's code (r1: not kernelbase's address)
 kernel32.dll ResetWriteWatch                         tested   tests=conformance:m9_write_watch   # kernel32's own entry, kernelbase's code
+
+# M9 Task 46 step 1 (D735 to D737). msimg32's three exports are forwarders
+# to the gdi32 rows below. No native run yet: the inferred rules are D737's.
+gdi32.dll GdiTransparentBlt                       partial  tests=conformance:t46_dlls,gdi::objects   # key colour skipped, alpha copied, stretching as COLORONCOLOR; argument errors as GdiAlphaBlend's, inferred (D737)
+gdi32.dll GdiGradientFill                         partial  tests=conformance:t46_dlls,gdi::gradient,gdi::objects   # RECT_H, RECT_V, TRIANGLE; pixels and rounding inferred; limit gradient-dither: no dithering below 24 bpp (D737)
+sensapi.dll IsNetworkAlive                        partial  tests=conformance:t46_dlls,nt_layer::network,sys::net   # the host's interfaces stand in for SENS (D737)
+sensapi.dll IsDestinationReachableA               tested   tests=conformance:t46_dlls   # ERROR_CALL_NOT_IMPLEMENTED, as Learn says for Vista and later (D737)
+sensapi.dll IsDestinationReachableW               tested   tests=conformance:t46_dlls   # ERROR_CALL_NOT_IMPLEMENTED, as Learn says for Vista and later (D737)
+wininet.dll InternetCrackUrlA                     partial  tests=conformance:t46_dlls,inet::tests   # Learn's component rules; errors, ports and decoding inferred (D737)
+wininet.dll InternetCrackUrlW                     partial  tests=conformance:t46_dlls,inet::tests   # Learn's component rules; errors, ports and decoding inferred (D737)
+userenv.dll GetUserProfileDirectoryW              partial  tests=conformance:t46_dlls,shell::userenv   # the prefix user's ProfileList entry for every token (D543); token checks inferred (D737)
+bcryptprimitives.dll ProcessPrng                  tested   tests=conformance:t46_dlls,cng::tests   # every byte from \Device\CNG, as BCryptGenRandom (D571, D737)
+

@@ -1,0 +1,5 @@
+; Exports of our userenv.dll (D737): GetUserProfileDirectoryW only, which
+; fd, bat and rg import. Every other userenv function is absent (D54).
+LIBRARY userenv.dll
+EXPORTS
+GetUserProfileDirectoryW

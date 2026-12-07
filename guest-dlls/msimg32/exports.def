@@ -1,0 +1,8 @@
+; Exports of our msimg32.dll (D737): its three drawing functions, as
+; forwarders to gdi32's Gdi* functions (that msimg32 does no more than call
+; them is inferred). DllInitialize and vSetDdrawflag are not exported.
+LIBRARY msimg32.dll
+EXPORTS
+AlphaBlend = gdi32.GdiAlphaBlend
+GradientFill = gdi32.GdiGradientFill
+TransparentBlt = gdi32.GdiTransparentBlt

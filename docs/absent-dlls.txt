@@ -1,0 +1,22 @@
+# Absent DLLs (D735): DLLs the selected programs import that minwine does
+# not implement. `cargo xtask guest-dlls` writes each into System32 as a PE
+# with no exports (`pe::absent_dll_image`), so a program that imports one
+# loads: a static import binds to a fail-closed thunk that logs
+# `dll!Function` and terminates with STATUS_NOT_IMPLEMENTED if called;
+# LoadLibrary succeeds; GetProcAddress returns NULL (ERROR_PROC_NOT_FOUND)
+# and the runtime logs the name looked up. No per-DLL code is written for an
+# entry. An entry leaves this list when minwine implements its DLL. Each
+# entry has its own `absent-<name>` rule in docs/m9-scope-rules.tsv.
+# One lowercase file name per line, sorted.
+comdlg32.dll
+crypt32.dll
+dsound.dll
+iphlpapi.dll
+opengl32.dll
+secur32.dll
+setupapi.dll
+usp10.dll
+winhttp.dll
+winspool.drv
+wintrust.dll
+ws2_32.dll

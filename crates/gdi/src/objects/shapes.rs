@@ -1,5 +1,5 @@
 //! Pens, hatch and pattern brushes, lines, filled shapes and alpha
-//! blending (D438). Every shape is rasterized in device coordinates
+//! blending (D438); transparent blits and gradient fills (D737). Every shape is rasterized in device coordinates
 //! (`crate::raster`) into a region and painted through the DC's clip with
 //! the DC's ROP2 as a ROP3 whose pattern is the pen or the brush.
 
@@ -463,6 +463,119 @@ impl Gdi {
             let moved =
                 blit::Gathered { area: g.area.offset(ox, oy), vals: g.vals.clone(), present: g.present.clone() };
             blit::alpha_blend(s, area.offset(ox, oy), clip, &moved, sca, per_pixel)
+        })
+    }
+
+    // ------------------------------------------------------------ transparent blits, gradients
+
+    /// GdiTransparentBlt (D737): both rectangles logical in their own DC,
+    /// stretched as COLORONCOLOR; a source pixel whose RGB is
+    /// `transparent`'s (a COLORREF) is not drawn, the others are copied
+    /// with their alpha byte. Negative extents, a source rectangle outside
+    /// the source bitmap and the same bitmap overlapping are
+    /// ERROR_INVALID_PARAMETER, as GdiAlphaBlend's (inferred).
+    #[allow(clippy::too_many_arguments)]
+    pub fn transparent_blt(
+        &mut self,
+        mem: &dyn GuestMemory,
+        frames: &dyn Frames,
+        dst: Handle,
+        (x, y, w, h): (i32, i32, i32, i32),
+        src: Handle,
+        (sx, sy, sw, sh): (i32, i32, i32, i32),
+        transparent: u32,
+    ) -> Result<(), Failed> {
+        let dd = self.live_dc(dst).ok_or(err::INVALID_HANDLE)?.clone();
+        let sd = self.live_dc(src).ok_or(err::INVALID_HANDLE)?.clone();
+        if w < 0 || h < 0 || sw < 0 || sh < 0 {
+            return Err(err::INVALID_PARAMETER);
+        }
+        let dr = Self::device_rect(&dd, Rect::new(x, y, x.saturating_add(w), y.saturating_add(h)));
+        let sr = Self::device_rect(&sd, Rect::new(sx, sy, sx.saturating_add(sw), sy.saturating_add(sh)));
+        if sd.kind == DcKind::Memory {
+            let b = self.bitmap(sd.bitmap).ok_or(err::INVALID_PARAMETER)?;
+            if sr.intersect(&b.layout.bounds()) != sr && !sr.is_empty() {
+                return Err(err::INVALID_PARAMETER);
+            }
+            if dd.kind == DcKind::Memory && dd.bitmap == sd.bitmap && !dr.intersect(&sr).is_empty() {
+                return Err(err::INVALID_PARAMETER);
+            }
+        }
+        if dr.is_empty() || sr.is_empty() {
+            return Ok(());
+        }
+        let plan = if (dr.width(), dr.height()) == (sr.width(), sr.height()) {
+            Plan::copy(dr.left, dr.top, dr.width(), dr.height(), sr.left, sr.top)
+        } else {
+            Plan::stretch(dr.left, dr.top, dr.width(), dr.height(), sr.left, sr.top, sr.width(), sr.height(), false)
+        }
+        .with_mode(blit::stretch_mode::COLORONCOLOR);
+        let mut g =
+            self.gather_dc(src, mem, frames, &plan, &Pixel::Rgb32, plan.dest).map_err(|_| err::INVALID_PARAMETER)?;
+        let key = colorref_rgb(transparent & 0xFF_FFFF);
+        let mut present = g.present.take().unwrap_or_else(|| vec![true; g.vals.len()]);
+        for (p, v) in present.iter_mut().zip(&g.vals) {
+            *p &= v & 0xFF_FFFF != key;
+        }
+        g.present = Some(present);
+        let area = plan.dest;
+        self.on_surface(dst, mem, frames, &mut |s, clip, (ox, oy)| {
+            let moved =
+                blit::Gathered { area: g.area.offset(ox, oy), vals: g.vals.clone(), present: g.present.clone() };
+            blit::put_argb(s, area.offset(ox, oy), clip, &moved, true)
+        })
+    }
+
+    /// GdiGradientFill (D737): `vertices` as TRIVERTEX (logical point, 16-bit
+    /// red, green, blue), `mesh` as GRADIENT_RECT index pairs (modes 0
+    /// and 1) or GRADIENT_TRIANGLE index triples (mode 2). Another mode or
+    /// an index past the vertices is ERROR_INVALID_PARAMETER (inferred).
+    pub fn gradient_fill(
+        &mut self,
+        mem: &dyn GuestMemory,
+        frames: &dyn Frames,
+        hdc: Handle,
+        vertices: &[(i32, i32, [u16; 3])],
+        mesh: &[[u32; 3]],
+        mode: u32,
+    ) -> Result<(), Failed> {
+        const RECT_H: u32 = 0;
+        const RECT_V: u32 = 1;
+        const TRIANGLE: u32 = 2;
+        let dc = self.live_dc(hdc).ok_or(err::INVALID_HANDLE)?.clone();
+        let corners = match mode {
+            RECT_H | RECT_V => 2,
+            TRIANGLE => 3,
+            _ => return Err(err::INVALID_PARAMETER),
+        };
+        let mut device = Vec::with_capacity(vertices.len());
+        for &(x, y, rgb) in vertices {
+            let (dx, dy) = dc.map.to_device(x, y);
+            device.push(crate::gradient::Vertex { x: dx, y: dy, rgb });
+        }
+        let mut elements = Vec::with_capacity(mesh.len());
+        for m in mesh {
+            let mut v = [device.first().copied().unwrap_or(crate::gradient::Vertex { x: 0, y: 0, rgb: [0; 3] }); 3];
+            for k in 0..corners {
+                v[k] = *device.get(m[k] as usize).ok_or(err::INVALID_PARAMETER)?;
+            }
+            elements.push(v);
+        }
+        self.on_surface(hdc, mem, frames, &mut |s, clip, (ox, oy)| {
+            let mut changed = Rect::default();
+            let limit = clip.iter().fold(Rect::default(), |a, c| a.union(c)).intersect(&s.layout.bounds());
+            for v in &elements {
+                let moved =
+                    v.map(|p| crate::gradient::Vertex { x: p.x.saturating_add(ox), y: p.y.saturating_add(oy), ..p });
+                let g = match mode {
+                    TRIANGLE => crate::gradient::triangle(moved, limit),
+                    _ => crate::gradient::rect(moved[0], moved[1], mode == RECT_V, limit),
+                };
+                if let Some(g) = g {
+                    changed = changed.union(&blit::put_argb(s, g.area, clip, &g, false)?);
+                }
+            }
+            Ok(changed)
         })
     }
 }

@@ -1,6 +1,6 @@
 //! A DC's state, mapping and clipping, regions, pens and brushes, lines
 //! and shapes, pixels, colour tables, alpha blending, palettes and the
-//! display DC (D438) behind the private window bridge: the logic is the
+//! display DC (D438), transparent blits and gradient fills (D737) behind the private window bridge: the logic is the
 //! `gdi` crate's; this reads and writes the guest's structures.
 
 use crate::{Runtime, dispatch::lock, vm::Host};
@@ -9,7 +9,7 @@ use gdi::objects::shapes::Shape;
 use gdi::rect::Rect;
 use gdi::xform::Matrix;
 use guest_mem::{GuestMemoryExt, GuestPtr, Plain, field};
-use nt_types::abi::{LogPalette, PaletteEntry, Point, XForm};
+use nt_types::abi::{GradientRect, GradientTriangle, LogPalette, PaletteEntry, Point, TriVertex, XForm};
 use nt_types::window::{FreeBits, gdi_dc as sel};
 
 type R = std::result::Result<u64, u32>;
@@ -298,6 +298,12 @@ impl<H: Host> Runtime<H> {
                 let (d, s) = ((i(a[2]), i(a[3]), i(a[4]), i(a[5])), (i(a[7]), i(a[8]), i(a[9]), i(a[10])));
                 lock(&self.gdi).alpha_blend(mem, &f, a[1], d, a[6], s, a[11] as u32).map(|()| 1)
             }
+            sel::TRANSPARENT => {
+                let f = self.rt_frames();
+                let (d, s) = ((i(a[2]), i(a[3]), i(a[4]), i(a[5])), (i(a[7]), i(a[8]), i(a[9]), i(a[10])));
+                lock(&self.gdi).transparent_blt(mem, &f, a[1], d, a[6], s, a[11] as u32).map(|()| 1)
+            }
+            sel::GRADIENT => self.gradient_fill(mem, hdc, a),
             sel::PALETTE => {
                 // The header's four bytes, then palNumEntries entries.
                 let p = GuestPtr::<LogPalette>::new(a[1]);
@@ -319,6 +325,38 @@ impl<H: Host> Runtime<H> {
             sel::ICM => self.icm(hdc, a[2], a[3]),
             _ => Err(INVALID_PARAMETER),
         }
+    }
+
+    /// GdiGradientFill (D737): `[hdc, vertices*, count, mesh*, count,
+    /// mode]`. The arrays are read here; a NULL array with a count, or one
+    /// that cannot be read, is ERROR_INVALID_PARAMETER or ERROR_NOACCESS.
+    fn gradient_fill(&self, mem: &dyn guest_mem::GuestMemory, hdc: u64, a: [u64; 12]) -> R {
+        let (vp, nv, mp, nm, mode) = (a[2], a[3] as u32 as u64, a[4], a[5] as u32 as u64, a[6] as u32);
+        if nv > MAX_POINTS || nm > MAX_POINTS || (vp == 0 && nv != 0) || (mp == 0 && nm != 0) {
+            return Err(INVALID_PARAMETER);
+        }
+        let mut vertices = Vec::with_capacity(nv as usize);
+        for k in 0..nv {
+            let v: TriVertex =
+                self.mem.read_pod(GuestPtr::new(vp + k * TriVertex::SIZE as u64)).map_err(|_| BAD_POINTER)?;
+            vertices.push((v.x, v.y, [v.red, v.green, v.blue]));
+        }
+        let mut mesh = Vec::with_capacity(nm as usize);
+        for k in 0..nm {
+            mesh.push(if mode == 2 {
+                let t: GradientTriangle = self
+                    .mem
+                    .read_pod(GuestPtr::new(mp + k * GradientTriangle::SIZE as u64))
+                    .map_err(|_| BAD_POINTER)?;
+                [t.vertex1, t.vertex2, t.vertex3]
+            } else {
+                let r: GradientRect =
+                    self.mem.read_pod(GuestPtr::new(mp + k * GradientRect::SIZE as u64)).map_err(|_| BAD_POINTER)?;
+                [r.upper_left, r.lower_right, 0]
+            });
+        }
+        let f = self.rt_frames();
+        lock(&self.gdi).gradient_fill(mem, &f, hdc, &vertices, &mesh, mode).map(|()| 1)
     }
 
     /// DIB bits to free, as GDI_SELECT writes them.

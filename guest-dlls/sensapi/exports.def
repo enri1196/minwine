@@ -1,0 +1,8 @@
+; Exports of our sensapi.dll (D737): IsNetworkAlive from the host's network
+; interfaces, and IsDestinationReachableA/W as Learn describes them on
+; Windows Vista and later (ERROR_CALL_NOT_IMPLEMENTED).
+LIBRARY sensapi.dll
+EXPORTS
+IsDestinationReachableA
+IsDestinationReachableW
+IsNetworkAlive

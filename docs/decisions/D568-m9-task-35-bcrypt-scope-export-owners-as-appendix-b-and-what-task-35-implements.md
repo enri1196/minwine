@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-30
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D736
 - **Superseded by:** —
 
 **Decision.** The owners of `bcrypt.dll`'s 64 exports are those of plan

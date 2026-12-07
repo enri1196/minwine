@@ -1958,6 +1958,7 @@ pub mod keys;
 pub mod menus;
 pub mod messages;
 pub mod mouse;
+pub mod network;
 pub mod power;
 pub mod rawinput;
 pub mod windows;

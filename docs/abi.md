@@ -518,6 +518,18 @@ each DLL's `build.rs`.
 | xaudio2_9.dll (M9 Task 34, D549, D550) | `0x3FF8_1B00_0000` |
 | bcrypt.dll (M9 Task 35, D569) | `0x3FF8_1C00_0000` |
 | version.dll (M9 Task 41, D667) | `0x3FF8_1D00_0000` |
+| msimg32.dll (M9 Task 46, D737) | `0x3FF8_1E00_0000` |
+| sensapi.dll (M9 Task 46, D737) | `0x3FF8_1F00_0000` |
+| wininet.dll (M9 Task 46, D737) | `0x3FF8_2000_0000` |
+| userenv.dll (M9 Task 46, D737) | `0x3FF8_2100_0000` |
+| bcryptprimitives.dll (M9 Task 46, D736, D737) | `0x3FF8_2200_0000` |
+
+The absent DLLs of `docs/absent-dlls.txt` (D735) are not built from
+`guest-dlls/`: `cargo xtask guest-dlls` writes each as a PE with no
+exports, no imports and no code (`pe::absent_dll_image`), all with the
+preferred base `0x3FF8_F000_0000`; the first loaded gets it, the others
+load elsewhere (they have nothing to relocate). `check-guest-binaries`
+compares each file with the generator's bytes.
 
 They sit just below the end of the guest range. Windows uses
 `0x7FF8_xxxx_xxxx`, but on Linux that is where host mappings live (D27).
@@ -3156,6 +3168,13 @@ a failure; the others answer 0 for a failure as every bridge call does.
   identity ramp; SetDeviceGammaRamp (1) fails with restriction line
   `display-gamma`.
 - 29 ICM `[hdc, size*, name*]`: GetICMProfileW.
+- 30 TRANSPARENT `[dst, x, y, w, h, src, sx, sy, sw, sh, crTransparent]`:
+  GdiTransparentBlt (Task 46 step 1, D737).
+- 31 GRADIENT `[hdc, vertices*, nVertex, mesh*, nMesh, mode]`:
+  GdiGradientFill (D737); the runtime reads the TRIVERTEX array and the
+  GRADIENT_RECT or GRADIENT_TRIANGLE array (`nt_types::abi::{TriVertex,
+  GradientRect, GradientTriangle}`); a NULL array with a count is
+  ERROR_INVALID_PARAMETER, one that cannot be read ERROR_NOACCESS.
 - Another selector is ERROR_INVALID_PARAMETER (87).
 
 gdi32 exports, besides the targets' 49 imports of these functions,
@@ -3166,6 +3185,30 @@ maps its logical coordinates to the DC's device coordinates first; the
 operations (`objects::dc`, `objects::shapes`). A new object type, the
 extended pen, has type byte 0x50 in its handle (Windows' number).
 
+
+## M9 Task 46 step 1: absent DLLs and small DLLs (D735 to D737)
+
+- **Absent DLLs** (D735): each name in `docs/absent-dlls.txt` is a file in
+  System32 written by `cargo xtask guest-dlls` (`pe::absent_dll_image`): a
+  PE32+ DLL with one read-only `.rdata` section holding its name, no
+  entry point, no exports, no imports and no relocation directory,
+  preferred base `0x3FF8_F000_0000`. A static import from one binds to a
+  fail-closed thunk (D54); `LdrGetProcedureAddress` on one fails as for
+  any missing export and the runtime logs `<dll>!<name> was looked up in an
+  absent DLL (D735): not found`.
+- **Guest DLLs** msimg32 (forwarders to gdi32's `GdiAlphaBlend`,
+  `GdiTransparentBlt`, `GdiGradientFill`), sensapi, wininet, userenv and
+  bcryptprimitives, at the bases in the table above. wininet imports
+  nothing; userenv imports ntdll and kernelbase; bcryptprimitives ntdll.
+- **Operation 116** (`nt_types::window::NETWORK`, `[selector]`), sensapi's;
+  it does not make the thread a GUI thread. Selector 0 ALIVE: the
+  `NETWORK_ALIVE_*` flags of the host's interfaces (`/sys/class/net/*/flags`
+  and `type`: up and running, not loopback; PPP is WAN), 0 for none,
+  ERROR_NOT_SUPPORTED (50) when the host's interfaces cannot be listed.
+  Another selector is ERROR_INVALID_PARAMETER.
+- **bcryptprimitives' ProcessPrng** opens `\Device\CNG` once per process
+  and issues `IOCTL_KSEC_RNG` requests of at most 64 MiB through
+  `NtDeviceIoControlFile`, as bcrypt does (D571).
 
 ## M9 private fonts and glyph data (D439)
 

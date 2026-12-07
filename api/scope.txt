@@ -59,6 +59,26 @@ tier dwmapi.dll                    later
 # D445: dbghelp, above the core (D444 tier 3); Notepad++ 8.9.9 imports
 # ImageNtHeader (Task 46's ledger rows).
 tier dbghelp.dll                   later
+# D735: the absent DLLs (docs/absent-dlls.txt), tracked so the ledger gives
+# each of their exports an explicit post-M9 row (rules absent-*); ws2_32 is
+# tracked above.
+tier comdlg32.dll                  later
+tier crypt32.dll                   later
+tier dsound.dll                    later
+tier iphlpapi.dll                  later
+tier opengl32.dll                  later
+tier secur32.dll                   later
+tier setupapi.dll                  later
+tier usp10.dll                     later
+tier winhttp.dll                   later
+tier winspool.drv                  later
+tier wintrust.dll                  later
+# D736, D737: the small DLLs Task 46 step 1 implements in part.
+tier msimg32.dll                   later
+tier sensapi.dll                   later
+tier wininet.dll                   later
+tier userenv.dll                   later
+tier bcryptprimitives.dll          later
 tier api-ms-win-*                  later
 
 # kernelbase has no mingw-w64 import library; kernel32's list covers it.
@@ -79,6 +99,25 @@ noref combase.dll
 plan ntdll.dll NtQuerySection|ZwQuerySection M9
 plan dbghelp.dll ImageNtHeader|ImageRvaToVa|ImageDirectoryEntryToData M9
 plan dbghelp.dll * later
+
+# ------------------------------------------------------- Task 46 step 1
+# D737: what Task 46 step 1 implements of the small DLLs, and gdi32's two
+# Gdi* functions msimg32 forwards to; D736: ProcessPrng moves from M11 to
+# M9. Every other export of these DLLs stays later.
+plan gdi32.dll GdiTransparentBlt|GdiGradientFill M9
+plan msimg32.dll AlphaBlend|TransparentBlt|GradientFill M9
+plan msimg32.dll * later
+plan sensapi.dll IsNetworkAlive|IsDestinationReachableA|IsDestinationReachableW M9
+plan sensapi.dll * later
+plan wininet.dll InternetCrackUrlA|InternetCrackUrlW M9
+plan wininet.dll * later
+plan userenv.dll GetUserProfileDirectoryW M9
+plan userenv.dll * later
+plan bcryptprimitives.dll ProcessPrng M9
+plan bcryptprimitives.dll * later
+# D735: the absent DLLs load as files with no exports; none of their
+# functions is scheduled.
+plan comdlg32.dll|crypt32.dll|dsound.dll|iphlpapi.dll|opengl32.dll|secur32.dll|setupapi.dll|usp10.dll|winhttp.dll|winspool.drv|wintrust.dll *   later
 
 # ------------------------------------------------------- API set contracts
 # D667 item 1 (M9 Task 41, the user's standing rule that rows for names

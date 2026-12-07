@@ -40,6 +40,8 @@ ExtSelectClipRgn
 ExtTextOutA
 ExtTextOutW
 GdiAlphaBlend
+GdiGradientFill
+GdiTransparentBlt
 GetBkColor
 GetBkMode
 GetClipBox

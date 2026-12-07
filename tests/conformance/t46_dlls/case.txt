@@ -1,0 +1,14 @@
+# M9 Task 46 step 1 (D735 to D737), self-checking
+# (tests/guest-progs/t46_dlls.c): an absent DLL (dsound.dll) imported
+# statically and never called, and one (winspool.drv) loaded from System32
+# with GetProcAddress NULL by name and by ordinal; msimg32's forwarders to
+# gdi32 and AlphaBlend, TransparentBlt and GradientFill in a DIB section;
+# IsNetworkAlive's arguments and a consistent answer (the host's network
+# is not printed) and IsDestinationReachableA/W's
+# ERROR_CALL_NOT_IMPLEMENTED; InternetCrackUrlA/W's pointers, copies,
+# decoding, short buffers and errors; GetUserProfileDirectoryW against
+# shell32's CSIDL_PROFILE; ProcessPrng. Learn's rules, minwine's own where
+# D737 says inferred. No goldens; no native run yet.
+exe = t46_dlls.exe
+since = M9
+oracle = no

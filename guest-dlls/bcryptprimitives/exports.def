@@ -1,0 +1,6 @@
+; Exports of our bcryptprimitives.dll (D736, D737): ProcessPrng only. The
+; other exports of Windows' DLL are absent (D54: a fail-closed thunk for a
+; static import, NULL from GetProcAddress).
+LIBRARY bcryptprimitives.dll
+EXPORTS
+ProcessPrng

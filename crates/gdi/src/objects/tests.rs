@@ -626,3 +626,50 @@ fn bitmap_answers_keep_their_sdk_bytes() {
     le16(&mut bm, 18, 24);
     assert_eq!(g.object_bytes(ddb, 200, true, false), Ok((32, bm)));
 }
+
+/// D737: GdiTransparentBlt leaves the key colour's pixels alone, stretches
+/// as COLORONCOLOR and refuses what GdiAlphaBlend refuses.
+#[test]
+fn d737_transparent_blt_skips_the_key_colour() {
+    let mut g = Gdi::new();
+    let m = VecMemory::new();
+    let dst = white_dc(&mut g, &m);
+    let black = g.stock(4);
+    g.fill_rect(dst, &m, &NoFrames, Rect::new(0, 0, 8, 8), black).unwrap();
+    // The source: red on its left half, white (the key) on its right.
+    let src = white_dc(&mut g, &m);
+    let red = g.create_brush(0x0000FF).unwrap();
+    g.fill_rect(src, &m, &NoFrames, Rect::new(0, 0, 2, 4), red).unwrap();
+    g.transparent_blt(&m, &NoFrames, dst, (0, 0, 4, 4), src, (0, 0, 4, 4), 0xFFFFFF).unwrap();
+    assert_eq!(at(&mut g, &m, dst, 1, 1), 0x0000FF);
+    assert_eq!(at(&mut g, &m, dst, 3, 3), 0, "the key colour is not drawn");
+    // Stretched to twice the size: red over four columns.
+    g.transparent_blt(&m, &NoFrames, dst, (0, 4, 8, 4), src, (0, 0, 4, 2), 0xFFFFFF).unwrap();
+    assert_eq!((at(&mut g, &m, dst, 3, 5), at(&mut g, &m, dst, 4, 5)), (0x0000FF, 0));
+    // Another key draws the white too.
+    g.transparent_blt(&m, &NoFrames, dst, (4, 0, 4, 4), src, (0, 0, 4, 4), 0x0000FF).unwrap();
+    assert_eq!((at(&mut g, &m, dst, 4, 0), at(&mut g, &m, dst, 7, 0)), (0, 0xFFFFFF));
+    assert_eq!(g.transparent_blt(&m, &NoFrames, dst, (0, 0, -1, 2), src, (0, 0, 2, 2), 0), Err(err::INVALID_PARAMETER));
+    assert_eq!(g.transparent_blt(&m, &NoFrames, dst, (0, 0, 2, 2), src, (7, 7, 2, 2), 0), Err(err::INVALID_PARAMETER));
+    assert_eq!(g.transparent_blt(&m, &NoFrames, dst, (0, 0, 2, 2), 0x1234, (0, 0, 2, 2), 0), Err(err::INVALID_HANDLE));
+}
+
+/// D737: GdiGradientFill's rectangles and triangles on a memory DC, mapped
+/// through the DC, and its argument errors.
+#[test]
+fn d737_gradient_fill_draws_rects_and_triangles() {
+    let mut g = Gdi::new();
+    let m = VecMemory::new();
+    let dc = white_dc(&mut g, &m);
+    let v = [(0, 0, [0, 0, 0]), (8, 1, [0xff00, 0, 0])];
+    g.gradient_fill(&m, &NoFrames, dc, &v, &[[0, 1, 0]], 0).unwrap();
+    assert_eq!(at(&mut g, &m, dc, 0, 0), 0);
+    assert_eq!(at(&mut g, &m, dc, 4, 0), 0x00007F, "half way to red (COLORREF)");
+    assert_eq!(at(&mut g, &m, dc, 4, 1), 0xFFFFFF, "the lower corner is excluded");
+    let t = [(0, 2, [0, 0, 0xff00]), (8, 2, [0, 0, 0xff00]), (0, 8, [0, 0, 0xff00])];
+    g.gradient_fill(&m, &NoFrames, dc, &t, &[[0, 1, 2]], 2).unwrap();
+    assert_eq!((at(&mut g, &m, dc, 1, 3), at(&mut g, &m, dc, 7, 7)), (0xFF0000, 0xFFFFFF));
+    assert_eq!(g.gradient_fill(&m, &NoFrames, dc, &t, &[[0, 1, 2]], 3), Err(err::INVALID_PARAMETER));
+    assert_eq!(g.gradient_fill(&m, &NoFrames, dc, &t, &[[0, 1, 5]], 2), Err(err::INVALID_PARAMETER));
+    assert_eq!(g.gradient_fill(&m, &NoFrames, dc, &t, &[], 2), Ok(()));
+}

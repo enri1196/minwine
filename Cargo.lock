@@ -745,6 +745,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "inet"
+version = "0.0.0"
+
+[[package]]
 name = "inout"
 version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1746,6 +1750,7 @@ dependencies = [
  "goblin",
  "loader",
  "nt-types",
+ "pe",
  "rustix",
 ]
 

@@ -27,8 +27,16 @@ fn st(s: NtStatus) -> (u64, u32) {
 #[test]
 fn task_31_audio_operation_decodes_and_answers_without_a_platform() {
     let t = T::new("window-task31-audio");
-    assert_eq!(op::LAST, op::XAUDIO2, "115 is the last operation (M9 Task 34)");
-    assert_eq!(bridge(&t, op::XAUDIO2 + 1, &[]), Err(NtStatus::NOT_IMPLEMENTED));
+    assert_eq!(op::LAST, op::NETWORK, "116 is the last operation (M9 Task 46, D737)");
+    assert_eq!(bridge(&t, op::NETWORK + 1, &[]), Err(NtStatus::NOT_IMPLEMENTED));
+    // sensapi's network operation answers from the host's interfaces: some
+    // NETWORK_ALIVE_* flags, or ERROR_NOT_SUPPORTED, never an NT failure.
+    match bridge(&t, op::NETWORK, &[nt_types::window::network::ALIVE]) {
+        Ok((v, 0)) => assert_eq!(v & !3, 0, "flags {v:#x}"),
+        Ok((0, 50)) => {}
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(bridge(&t, op::NETWORK, &[9]), Ok((0, 87)));
     // A stream selector before any start: no stream, and no start.
     assert_eq!(bridge(&t, op::AUDIO, &[au::CLOSE, 1 << 8]), Ok(st(NtStatus::INVALID_HANDLE)));
     assert_eq!(t.rt.audio_start.get(), None, "stream selectors do not start the part");

@@ -37,6 +37,7 @@ mod except;
 mod file;
 mod gdi;
 mod imm;
+mod inet;
 mod info;
 mod ldr;
 mod mmdeviceapi;
@@ -103,12 +104,13 @@ pub use file::{
 };
 pub use gdi::{
     Bitmap, BitmapCoreHeader, BitmapInfo2, BitmapInfoHeader, DevModeA, DevModeW, DibSection, DisplayDeviceA,
-    DisplayDeviceW, EnumLogFontExA, EnumLogFontExW, ExtLogPen, Fixed, FontSignature, GlyphMetrics, LogBrush, LogFontA,
-    LogFontW, LogPalette, LogPen, Mat2, NewTextMetricA, NewTextMetricExA, NewTextMetricExW, NewTextMetricW,
-    OutlineTextMetricW, PaletteEntry, Panose, PointFx, TextMetricA, TextMetricW, TtPolyCurveHead, TtPolygonHeader,
-    XForm,
+    DisplayDeviceW, EnumLogFontExA, EnumLogFontExW, ExtLogPen, Fixed, FontSignature, GlyphMetrics, GradientRect,
+    GradientTriangle, LogBrush, LogFontA, LogFontW, LogPalette, LogPen, Mat2, NewTextMetricA, NewTextMetricExA,
+    NewTextMetricExW, NewTextMetricW, OutlineTextMetricW, PaletteEntry, Panose, PointFx, TextMetricA, TextMetricW,
+    TriVertex, TtPolyCurveHead, TtPolygonHeader, XForm,
 };
 pub use imm::{CandidateForm, CompositionForm, InputContext};
+pub use inet::UrlComponents;
 pub use info::{
     AccessAllowedAce, AceHeader, Acl, CountedReasonContextHead, EventBasicInformation, FileIoCompletionInformation,
     IoCompletionBasicInformation, KernelUserTimes, MutantBasicInformation, MutantOwnerInformation,

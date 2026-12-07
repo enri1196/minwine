@@ -475,3 +475,45 @@ pub fn alpha_blend(
     }
     Ok(changed)
 }
+
+/// Write `src`'s present pixels, 32-bit `0xAARRGGBB` values, over `area`
+/// under `clip`: GdiTransparentBlt's and GdiGradientFill's writes (D737).
+/// A 32-bpp destination takes the alpha byte too when `keep_alpha`
+/// (TransparentBlt "just copies the alpha value over"); otherwise the
+/// colour is encoded in the destination's format.
+pub fn put_argb(dst: &mut Surface, area: Rect, clip: &[Rect], src: &Gathered, keep_alpha: bool) -> Result<Rect, Fault> {
+    let bounds = dst.layout.bounds();
+    let bpp = dst.pixel.bpp();
+    let argb = *dst.pixel == Pixel::Rgb32;
+    let mut changed = Rect::default();
+    for c in clip {
+        let part = area.intersect(c).intersect(&bounds).intersect(&src.area);
+        if part.is_empty() {
+            continue;
+        }
+        let (x0, x1) = (part.left as u32, part.right as u32);
+        let mut touched = false;
+        for y in part.top..part.bottom {
+            let mut row = read_row(dst.bits, &dst.layout, bpp, y as u32, x0, x1)?;
+            let mut any = false;
+            for (i, v) in row.iter_mut().enumerate() {
+                let x = part.left + i as i32;
+                let k = ((y - src.area.top) * src.area.width() + (x - src.area.left)) as usize;
+                if src.present.as_ref().is_some_and(|p| !p[k]) {
+                    continue;
+                }
+                let s = src.vals[k];
+                *v = if argb && keep_alpha { s } else { dst.pixel.encode(s & 0xFF_FFFF) };
+                any = true;
+            }
+            if any {
+                write_row(dst.bits, &dst.layout, bpp, y as u32, x0, &row)?;
+                touched = true;
+            }
+        }
+        if touched {
+            changed = changed.union(&part);
+        }
+    }
+    Ok(changed)
+}

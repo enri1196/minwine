@@ -720,3 +720,32 @@ fn a_pe_signature_is_found_only_where_e_lfanew_names_it() {
     nosig[0x80..0x84].copy_from_slice(&[0; 4]);
     assert!(!has_pe_signature(&nosig));
 }
+
+/// D735: an absent DLL's file is a DLL our parser and goblin both accept,
+/// with no entry point, no exports, no imports, nothing to relocate and its
+/// name in its one read-only section.
+#[test]
+fn an_absent_dll_image_is_a_dll_with_nothing_in_it() {
+    for name in ["ws2_32.dll", "winspool.drv"] {
+        let bytes = absent_dll_image(name);
+        let img = parse(&bytes).unwrap();
+        assert!(img.is_dll && !img.relocs_stripped);
+        assert_eq!((img.entry_rva, img.preferred_base), (0, ABSENT_DLL_BASE));
+        assert!(img.dirs.export.is_none() && img.dirs.import.is_none() && img.dirs.base_reloc.is_none());
+        assert!(img.dirs.tls.is_none() && img.dirs.delay_import.is_none() && img.dirs.clr.is_none());
+        assert_eq!(img.sections.len(), 1);
+        let s = &img.sections[0];
+        assert!(s.prot.read && !s.prot.write && !s.prot.execute);
+        let mapped = map(&bytes, &img);
+        assert_eq!(&mapped[s.rva as usize..s.rva as usize + name.len() + 1], [name.as_bytes(), &[0]].concat());
+        let mut moved = mapped.clone();
+        relocate(&mut moved, &img, 0x7_0000_0000).unwrap();
+        assert_eq!(moved, mapped, "nothing to relocate");
+        assert!(imports(&mapped, &img).unwrap().is_empty());
+        assert!(exports(&mapped, &img).unwrap().is_none());
+        let g = goblin::pe::PE::parse(&bytes).unwrap();
+        assert!(g.is_lib && g.exports.is_empty() && g.imports.is_empty() && g.entry == 0);
+        assert_eq!(g.image_base, ABSENT_DLL_BASE);
+    }
+    assert_eq!(absent_dll_image("a.dll"), absent_dll_image("a.dll"), "the same bytes every time");
+}

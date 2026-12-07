@@ -1263,6 +1263,15 @@ impl Modules {
                     self.setup_tls(env, &all).map_err(|e| status_of(&e))?;
                     steps.extend(self.init_steps(&key));
                 }
+                Err(LoadError::ExportNotFound { dll, symbol }) if thunks::is_absent_dll(&dll) => {
+                    // D735: say what a program looked for in an absent DLL;
+                    // the answer is Windows' for a missing export.
+                    env.log(&format!("{dll}!{symbol} was looked up in an absent DLL (D735): not found"));
+                    return Err(match symbol {
+                        Symbol::Ordinal(_) => NtStatus::ORDINAL_NOT_FOUND,
+                        Symbol::Name(_) => NtStatus::PROCEDURE_NOT_FOUND,
+                    });
+                }
                 Err(LoadError::ExportNotFound { symbol: Symbol::Ordinal(_), .. }) => {
                     return Err(NtStatus::ORDINAL_NOT_FOUND);
                 }

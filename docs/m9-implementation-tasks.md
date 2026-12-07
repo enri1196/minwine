@@ -3370,7 +3370,7 @@ Benchmark baseline and result, if applicable: none.
 Remaining limitations / external blockers / follow-up owners: under minwine all four targets stop at a missing DLL before their windows: Doom `dsound.dll`, SumatraPDF `winspool.drv`, OpenTTD `opengl32.dll`, Notepad++ `wintrust.dll`; also missing from their imports: `comdlg32`, `crypt32`, `ws2_32`, `setupapi`, `iphlpapi`, `usp10`, `winhttp`, `msimg32`, `sensapi`, `wininet` (Task 46). Image checks (`capture`) are wired but no case uses one; Task 48 owns the compositor matrix (sway is its wlroots entry). The `nested-wayland` m9-check profile keeps cosmic-comp (D238); its four failing cases (`cc_ordinals`, `dwm_attrs`, `ux_theme`, `m9_focus`) are outside this task.
 Finished UTC and final revision or working-tree diff hash: 2026-12-07; the commit that adds this record on master.
 
-### Task 46 [TODO] — Close actual M9 corpus and selected-program blockers
+### Task 46 [PROGRESS] — Close actual M9 corpus and selected-program blockers
 
 **Dependencies:** 17, 22, 30, 33, 34, 39, 40, 41, 42, 45.
 **Primary files:** current corpus/target manifests, conformance cases;
@@ -3531,6 +3531,50 @@ missing calls are GetPrivateProfileSectionNamesW, the ComboBoxEx32 class,
 the application-restart functions and PathMatchSpecW. Left: a native run
 behind `image_sections`; image section handles in child processes; the
 data-file and image-resource loads.
+Step 1 (2026-12-07, not a completion item): the targets and the
+corpus load past DLLs minwine does not ship, and the small DLLs the
+user chose are implemented. Absent DLLs (D735): `docs/absent-dlls.txt`
+lists comdlg32, crypt32, dsound, iphlpapi, opengl32, secur32, setupapi,
+usp10, winhttp, winspool.drv, wintrust and ws2_32; `cargo xtask
+guest-dlls` writes each as a PE with no exports into System32
+(`pe::absent_dll_image`), so static imports bind to named fail-closed
+thunks, `LoadLibrary` succeeds and `GetProcAddress` returns NULL with a
+diagnostic line naming the function (family `absent-dll`, one POST rule
+per entry). Implemented (D737): msimg32 (`AlphaBlend`, `TransparentBlt`,
+`GradientFill` forwarding to gdi32's new `GdiTransparentBlt` and
+`GdiGradientFill`), sensapi (`IsNetworkAlive` from the host's
+interfaces, `IsDestinationReachableA/W` as Learn's
+ERROR_CALL_NOT_IMPLEMENTED), wininet (`InternetCrackUrlA/W` only, over
+`crates/inet`), userenv (`GetUserProfileDirectoryW`) and
+bcryptprimitives (`ProcessPrng`, moved from M11 to M9 by D736, amending
+D195 and D568). The static-import closure (llvm-readobj against
+`target/guest/system32`) that chose them: targets ws2_32, crypt32,
+comdlg32, winspool.drv, usp10, winhttp, opengl32, setupapi, dsound,
+iphlpapi, wintrust, sensapi, wininet, msimg32; corpus ws2_32, secur32,
+userenv, bcryptprimitives. Where each program now stops
+(`docs/m9-evidence/task46-step1/README.md`): Chocolate Doom at
+`ucrtbase.dll!wctype`, SumatraPDF at `kernel32.dll!IsDBCSLeadByte`,
+Notepad++ at `shlwapi.dll!PathIsNetworkPathW`, OpenTTD at a stack
+overflow (0xC00000FD) in oleaut32's `GetErrorInfo` import wrapper; fd,
+bat, lz4 and python (and rg, `needs=M11`) match their goldens; 7za at
+`kernel32.dll!GetProcessAffinityMask`, busybox64u at
+`advapi32.dll!CryptAcquireContextA`, ninja at
+`kernel32.dll!QueryInformationJobObject` (gojq, `needs=M11`, at
+`kernel32.dll!WerGetFlags`). No needs tag changed. Left: the reached
+functions (the next slice, planned with the user).
+
+Execution record
+Owner / agent / session: main session (enri1196) with an implementation subagent (step 1).
+Claimed UTC: 2026-12-07
+Starting branch, HEAD and worktree changes: master, fbfa440e, clean.
+Dependency evidence checked: Tasks 17, 22, 30, 33, 34, 39, 40, 41, 42 and 45 are `[DONE]`.
+Decision entries and scope-ledger rows: step 1: D735 (absent DLLs, amends D224), D736 (ProcessPrng to M9, amends D195, D568), D737 (the five small DLLs); rules `absent-*` (POST, family `absent-dll`) and `t46-msimg32`, `t46-sensapi`, `t46-wininet`, `t46-userenv`, `t46-prng`, `t46-gdi-blend` (T46).
+Changed files / exported APIs: step 1: the absent list `docs/absent-dlls.txt` (new), `pe::absent_dll_image` and `pe::ABSENT_DLL_BASE` (`crates/pe/src/headers.rs`), `loader::thunks::{absent_dlls, is_absent_dll}`, the runtime's absent-lookup log line (`crates/runtime/src/modules.rs`), `cargo xtask guest-dlls` writing the absent files and `check-guest-binaries` checking them (`xtask/src/{guest,checks}.rs`, `xtask/Cargo.toml` gains the internal `pe`); new guest DLLs `guest-dlls/{msimg32,sensapi,wininet,userenv,bcryptprimitives}`; gdi32 exports `GdiTransparentBlt`, `GdiGradientFill` (gdi_dc selectors 30, 31; `crates/gdi/src/gradient.rs`, `blit::put_argb`, `Gdi::{transparent_blt, gradient_fill}`); window-bridge operation 116 NETWORK (`crates/runtime/src/network.rs`, `crates/nt-layer/src/network.rs`, `crates/sys/src/net.rs`); new crate `crates/inet`; `shell::userenv`; `cng::random::requests_sized`; `nt_types::abi::{TriVertex, GradientRect, GradientTriangle, UrlComponents}`; case `tests/conformance/t46_dlls` with `tests/guest-progs/t46_dlls.c`; `api/scope.txt`, `api/status.txt`, `api/STATUS.md`, `docs/m9-scope-rules.tsv`, `docs/m9-api-scope.tsv`, `docs/abi.md`, `docs/status.md`.
+Commands, exit codes and log paths: step 1 (logs in `target/m9/task-46/step1/`): `cargo xtask decisions --index` and `--check` exit 0; `cd fuzz && cargo fuzz run --debug-assertions pe_parse -- -max_total_time=600` exit 0 (2,553,325 runs); `cargo fmt` (both workspaces) exit 0; `cargo clippy` on pe, loader, runtime, gdi, nt-types, nt-layer, sys, cng, inet, shell, xtask `--all-targets -D warnings` exit 0; guest clippy (gdi32, guest-common and the five new DLLs) exit 0; `cargo test` of those host crates exit 0; `cargo xtask guest-dlls`, `check-guest-binaries`, `check-guest-unsafe`, `check-lints`, `api-status --check` and `--strict` exit 0; the ledger regenerated per `docs/m9-ledger.awk` (errors 0); `cargo xtask conformance t46_dlls gdi_draw gdi_draw_selfcheck image_sections k32_delay m9_delayload m9_bcrypt_object corpus-python` exit 0; the four `cargo xtask targets run <id> --engine minwine` and the corpus runs (`docs/m9-evidence/task46-step1/`).
+Windows / compositor / hardware evidence and exact versions: no native run in step 1 (not authorised); target runs in the owned headless sway of D733 with null audio drivers.
+Benchmark baseline and result, if applicable: none.
+Remaining limitations / external blockers / follow-up owners: step 1: the stops listed in its progress note; D737's inferred rules wait for a native run behind `t46_dlls`; delay-load imports from an absent DLL raise the program's own delay-load exception (D735).
+Finished UTC and final revision or working-tree diff hash: not finished.
 
 ### Task 47 [TODO] — Reconcile API scope, status and whole-milestone obligations
 

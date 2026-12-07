@@ -728,6 +728,7 @@ mod imm;
 mod keyboard;
 mod menu;
 mod mouse;
+mod network;
 mod paint;
 mod power;
 mod rawinput;

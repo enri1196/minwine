@@ -15,6 +15,7 @@ struct Env {
     /// By NT path.
     files: BTreeMap<String, Vec<u8>>,
     reads: Vec<String>,
+    logs: Vec<String>,
 }
 
 impl ModuleEnv for Env {
@@ -25,6 +26,9 @@ impl ModuleEnv for Env {
     }
     fn vm<R>(&mut self, f: impl FnOnce(&mut Vm<MockHost>) -> R) -> R {
         f(&mut self.vm)
+    }
+    fn log(&mut self, msg: &str) {
+        self.logs.push(msg.to_string());
     }
 }
 
@@ -104,8 +108,12 @@ fn modules() -> Modules {
 }
 
 fn env() -> Env {
-    let mut e =
-        Env { vm: Vm::new(MockHost::default(), GUEST_START, GUEST_END), files: BTreeMap::new(), reads: Vec::new() };
+    let mut e = Env {
+        vm: Vm::new(MockHost::default(), GUEST_START, GUEST_END),
+        files: BTreeMap::new(),
+        reads: Vec::new(),
+        logs: Vec::new(),
+    };
     e.sys("fixdll.dll", fixture("fixdll.dll"));
     e.sys("ntdll.dll", plain_dll());
     e
@@ -465,6 +473,48 @@ fn a_missing_known_dll_is_synthesized_for_static_imports() {
     let steps = m.init_steps("app.exe");
     let s = steps.iter().find(|s| s.name == "user32.dll").unwrap();
     assert_eq!((s.entry, s.callbacks.len()), (None, 0));
+}
+
+/// D735: an absent DLL is a file with no exports. A static import of it
+/// binds to named thunks (by name and by ordinal) and the module is an
+/// ordinary one; LoadLibrary of another absent DLL succeeds; a lookup in
+/// one fails as for any missing export and is logged with its name.
+#[test]
+fn an_absent_dll_loads_and_its_imports_fail_closed() {
+    let (mut e, mut m) = (env(), modules());
+    e.sys("kernel32.dll", plain_dll());
+    e.sys("kernelbase.dll", plain_dll());
+    for n in ["ws2_32.dll", "dsound.dll"] {
+        e.sys(n, pe::absent_dll_image(n));
+    }
+    let mut exe = fixture("fixexe.exe");
+    while let Some(i) = exe.windows(10).position(|w| w.eq_ignore_ascii_case(b"fixdll.dll")) {
+        exe[i..i + 10].copy_from_slice(b"ws2_32.dll");
+    }
+    m.load_exe(&mut e, r"C:\app\app.exe", &exe).unwrap();
+    let w = m.get("ws2_32.dll").unwrap().clone();
+    assert!(!w.synthetic);
+    assert_eq!(w.path, r"C:\Windows\System32\ws2_32.dll");
+    let names: Vec<_> = (0..).map_while(|i| m.thunk_name(i)).collect();
+    assert!(names.contains(&"ws2_32.dll!fix_add"), "{names:?}");
+    assert!(names.contains(&"ws2_32.dll!#2"), "by ordinal: {names:?}");
+    assert!(!e.logs.iter().any(|l| l.contains("not available")), "not synthesized: {:?}", e.logs);
+    let d = m.load_dynamic(&mut e, &Request::Name("dsound.dll".into()), Search::DEFAULT).unwrap();
+    assert_eq!(m.by_base(d.base).unwrap().path, r"C:\Windows\System32\dsound.dll");
+    assert_eq!(
+        m.procedure(&mut e, d.base, &Symbol::Name("DirectSoundCreate8".into())).map(|r| r.0),
+        Err(NtStatus::PROCEDURE_NOT_FOUND)
+    );
+    assert_eq!(m.procedure(&mut e, w.base, &Symbol::Ordinal(3)).map(|r| r.0), Err(NtStatus::ORDINAL_NOT_FOUND));
+    assert!(
+        e.logs.iter().any(|l| l == "dsound.dll!DirectSoundCreate8 was looked up in an absent DLL (D735): not found")
+    );
+    assert!(e.logs.iter().any(|l| l == "ws2_32.dll!#3 was looked up in an absent DLL (D735): not found"));
+    // A DLL that is not absent logs nothing for a missing export.
+    let n = e.logs.len();
+    let k32 = m.get("kernel32.dll").unwrap().base;
+    assert!(m.procedure(&mut e, k32, &Symbol::Name("Nope".into())).is_err());
+    assert_eq!(e.logs.len(), n);
 }
 
 #[test]
