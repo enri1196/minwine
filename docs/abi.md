@@ -530,6 +530,7 @@ each DLL's `build.rs`.
 | ws2_32.dll (M9 Task 46, D749) | `0x3FF8_2500_0000` |
 | gdiplus.dll (M9 Task 46, D744) | `0x3FF8_2600_0000` |
 | winhttp.dll (M9 Task 46, D750) | `0x3FF8_2700_0000` |
+| usp10.dll (M9 Task 46, D752) | `0x3FF8_2800_0000` |
 
 The absent DLLs of `docs/absent-dlls.txt` (D735) are not built from
 `guest-dlls/`: `cargo xtask guest-dlls` writes each as a PE with no
