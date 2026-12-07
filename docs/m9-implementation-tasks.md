@@ -3707,6 +3707,21 @@ Doom still passes (219 realtics). No needs tag changed. No native run.
 Left: the user's GDI+ scope decision; a native run behind `cc_trackbar`
 (D743's inferred rules).
 
+
+Follow-up after close, GDI+ (2026-12-07, D744; the user's scope: the 35
+functions SumatraPDF's scripted paths reach, tiers A, B and C of
+`docs/m9-evidence/task46-step4/`): a guest gdiplus.dll exporting exactly
+those (other exports stay absent), its drawing on the host in the new
+crate `crates/gdiplus` (zeno coverage, `crates/text` one-line DrawString
+with ellipsis trimming, zune-png's encoder) through GDI bridge selectors
+32 to 35; base 0x3FF8_2600_0000. gdi32's CreateDIBSection over a file
+mapping (`hSection`), which D335 refused and SumatraPDF uses without
+checking, now maps a read-write view (amends D335). Case `t46_gdiplus`
+(self-checking). SumatraPDF's `bench` run passes; its `gui` run stops at
+`GdipCreatePen1` (the caption's menu button, `src/Caption.cpp`), outside
+the 35 (`docs/m9-evidence/task46-gdiplus/`). Left: the user's call on
+GDI+'s next functions; naming failed lookups in a partly implemented DLL
+(a run shows only 0xC06D007F); a native run behind `t46_gdiplus`.
 Execution record
 Owner / agent / session: main session (enri1196) with implementation subagents (steps 1 to 4 in the shared checkout; the corpus confirmation and the Doom performance slice in separate worktrees, cherry-picked).
 Claimed UTC: 2026-12-07
