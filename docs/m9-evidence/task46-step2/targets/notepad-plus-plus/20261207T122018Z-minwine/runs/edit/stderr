@@ -1,0 +1,1 @@
+minwine[guest]: wintrust.dll!WinVerifyTrust is not implemented: terminating with STATUS_NOT_IMPLEMENTED

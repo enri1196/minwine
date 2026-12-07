@@ -688,6 +688,21 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   later), wininet.dll (InternetCrackUrlA/W only), userenv.dll
   (GetUserProfileDirectoryW: the prefix user's profile for every token) and
   bcryptprimitives.dll (ProcessPrng from `\Device\CNG`).
+- The functions the targets and the corpus reached after the absent DLLs
+  (M9 Task 46 step 2, D738): oleaut32's GetErrorInfo, SetErrorInfo and
+  CreateErrorInfo no longer call themselves (OpenTTD's stack overflow);
+  ucrtbase's wctype; IsDBCSLeadByte; PathIsNetworkPathA/W (UNC paths
+  only); GetProcessAffinityMask; CryptAcquireContextA/W (verification
+  contexts only, no key containers), CryptGenRandom, CryptReleaseContext
+  and SystemFunction036; QueryInformationJobObject (no job objects:
+  ERROR_INVALID_HANDLE); Toolhelp module snapshots of the current process
+  (process, thread and heap snapshots ERROR_NOT_SUPPORTED); WerGetFlags
+  and WerSetFlags; shlwapi's ColorRGBToHLS, ColorHLSToRGB and
+  ColorAdjustLuma; msvcrt's _stricmp, _strnicmp, _wcsnicmp, strtok,
+  strtol, strtoul, _strtoi64, _strtoui64, atoi and atof;
+  AllocateAndInitializeSid, FreeSid and CheckTokenMembership (the
+  medium-level token's groups: not an administrator). Chocolate Doom's
+  timedemo, 7za, busybox64u and ninja now pass.
 - Write watches (M9 Task 52, D729, D730): `MEM_WRITE_WATCH` with
   `MEM_RESERVE`, GetWriteWatch, ResetWriteWatch and their Nt/Zw calls, with
   the argument checks, order and answers of native runs r1 to r3. A watched

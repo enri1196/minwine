@@ -1,0 +1,3 @@
+minwine[guest]: SDL video driver: wayland
+minwine[guest]: app identity: app id minwine.chocolate-doom (derived), name "Chocolate Doom 3.1.1", version 3.1.1; xdg-toplevel-icon-v1 absent
+minwine[guest]: restriction async-keys-unfocused protocol: keys pressed while another client has the keyboard are not visible; GetAsyncKeyState answers up

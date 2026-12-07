@@ -4,22 +4,28 @@
 //! kernelbase (`exports.def`); this crate holds those of
 //! `api-ms-win-core-registry-l2`: the Win 3.1 forms, the transacted forms,
 //! remote registries, reflection, replace and the plain save. The
-//! read-only token functions of D543 forward to kernelbase too. advapi32's
-//! other families (the rest of security, services, event log,
-//! cryptography) are not exported (D307).
+//! read-only token functions of D543 forward to kernelbase too. The
+//! CryptoAPI's random-number part and `RtlGenRandom` are here (D738 item
+//! 6). advapi32's other families (the rest of security, services, event
+//! log, the rest of cryptography) are not exported (D307).
 
 #![no_std]
 #![allow(non_snake_case)]
 
 mod imports;
 
+use cng::capi;
 use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u16, read_u32, write_u32, write_u64};
+use guest_common::sync::SpinLock;
 use nt_types::abi::{ObjectAttributes, UnicodeString};
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
 
 guest_common::dll_entry!();
+
+// cng links `alloc`; nothing here allocates through it (D682 item 3).
+guest_common::explicit_allocators_only!();
 
 // `RegLoadMUIStringA/W` (M9 Task 41 slice 3, D667 item 1): advapi32's own
 // entries on 26100 (code, not forwarders, r1 `exports-advapi32-*`), each
@@ -519,4 +525,77 @@ pub extern "system" fn RegReplaceKeyW(hkey: u64, sub: u64, new: u64, old: u64) -
 pub extern "system" fn RegReplaceKeyA(hkey: u64, sub: u64, new: u64, old: u64) -> u32 {
     wide!(sub, new, old);
     RegReplaceKeyW(hkey, sub.ptr(), new.ptr(), old.ptr())
+}
+
+// ---------------------------------------------------------------------------
+// Random numbers through the legacy CryptoAPI and RtlGenRandom (M9 Task 46
+// step 2, D738 item 6, amending D307): verification contexts of the RSA
+// provider types, and bytes from bcryptprimitives' `ProcessPrng`. Key
+// containers and hashing are not exported.
+
+/// The process's contexts (`cng::capi::Contexts`): a handle is a number.
+static CONTEXTS: SpinLock<capi::Contexts> = SpinLock::new(capi::Contexts::new());
+
+fn crypt_fail(e: u32) -> u32 {
+    k::SetLastError(e);
+    0
+}
+
+/// `CryptAcquireContext`'s body, the provider name read unit by unit by
+/// `unit` (`None` for NULL).
+fn acquire(out: u64, container: u64, provider: Option<&mut dyn FnMut(usize) -> u16>, ptype: u32, flags: u32) -> u32 {
+    if out == 0 {
+        return crypt_fail(capi::ERROR_INVALID_PARAMETER);
+    }
+    match capi::acquire(provider, container != 0, ptype, flags).and_then(|t| CONTEXTS.with(|c| c.open(t))) {
+        Ok(h) => {
+            write_u64(out, h);
+            1
+        }
+        Err(e) => crypt_fail(e),
+    }
+}
+
+/// `BOOL CryptAcquireContextW(HCRYPTPROV *phProv, LPCWSTR szContainer,
+/// LPCWSTR szProvider, DWORD dwProvType, DWORD dwFlags)` (D738 item 6).
+#[unsafe(no_mangle)]
+pub extern "system" fn CryptAcquireContextW(out: u64, container: u64, provider: u64, ptype: u32, flags: u32) -> u32 {
+    let mut unit = |i: usize| GuestPtr::<u16>::new(provider).add(i).read();
+    acquire(out, container, (provider != 0).then_some(&mut unit as &mut dyn FnMut(usize) -> u16), ptype, flags)
+}
+
+/// `BOOL CryptAcquireContextA(...)`: the names in code page 1252 (D48).
+#[unsafe(no_mangle)]
+pub extern "system" fn CryptAcquireContextA(out: u64, container: u64, provider: u64, ptype: u32, flags: u32) -> u32 {
+    let mut unit = |i: usize| rtl::cp1252::to_unicode(GuestPtr::<u8>::new(provider + i as u64).read());
+    acquire(out, container, (provider != 0).then_some(&mut unit as &mut dyn FnMut(usize) -> u16), ptype, flags)
+}
+
+/// `BOOL CryptReleaseContext(HCRYPTPROV hProv, DWORD dwFlags)`: a nonzero
+/// `dwFlags` still releases the context, then fails (Learn).
+#[unsafe(no_mangle)]
+pub extern "system" fn CryptReleaseContext(h: u64, flags: u32) -> u32 {
+    if !CONTEXTS.with(|c| c.close(h)) {
+        return crypt_fail(capi::NTE_BAD_UID);
+    }
+    if flags != 0 {
+        return crypt_fail(capi::NTE_BAD_FLAGS);
+    }
+    1
+}
+
+/// `BOOL CryptGenRandom(HCRYPTPROV hProv, DWORD dwLen, BYTE *pbBuffer)`
+#[unsafe(no_mangle)]
+pub extern "system" fn CryptGenRandom(h: u64, len: u32, buffer: u64) -> u32 {
+    if !CONTEXTS.with(|c| c.live(h)) {
+        return crypt_fail(capi::NTE_BAD_UID);
+    }
+    k::ProcessPrng(buffer, u64::from(len))
+}
+
+/// `BOOLEAN SystemFunction036(PVOID RandomBuffer, ULONG RandomBufferLength)`
+/// (`RtlGenRandom`): TRUE, the bytes from `ProcessPrng`.
+#[unsafe(no_mangle)]
+pub extern "system" fn SystemFunction036(buffer: u64, len: u32) -> u8 {
+    k::ProcessPrng(buffer, u64::from(len)) as u8
 }

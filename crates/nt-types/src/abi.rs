@@ -167,9 +167,9 @@ pub use win32::{
     ByHandleFileInformation, ClientId, Copyfile2ChunkFinished, Copyfile2ChunkStarted, Copyfile2ExtendedParameters,
     Copyfile2Message, Copyfile2StreamFinished, Copyfile2StreamStarted, CpInfo, CpInfoExA, CpInfoExW,
     Createfile2ExtendedParameters, DynamicTimeZoneInformation, ExceptionPointers, FileMuiInfo, FileTime, Guid,
-    MemoryBasicInformation, MemoryStatus, MemoryStatusEx, OsVersionInfoExA, Overlapped, ProcessInformation,
-    ProcessorNumber, SecurityAttributes, StartupInfoExW, StartupInfoW, SystemBasicInformation, SystemInfo,
-    SystemPowerStatus, SystemProcessorInformation, SystemTime, ThreadBasicInformation, TimeZoneInformation,
+    MemoryBasicInformation, MemoryStatus, MemoryStatusEx, ModuleEntry32W, OsVersionInfoExA, Overlapped,
+    ProcessInformation, ProcessorNumber, SecurityAttributes, StartupInfoExW, StartupInfoW, SystemBasicInformation,
+    SystemInfo, SystemPowerStatus, SystemProcessorInformation, SystemTime, ThreadBasicInformation, TimeZoneInformation,
     Win32FileAttributeData, Win32FindDataW, Win32FindStreamData,
 };
 pub use x3daudio::{

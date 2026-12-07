@@ -1,0 +1,1 @@
+minwine[guest]: crypt32.dll!CryptQueryObject is not implemented: terminating with STATUS_NOT_IMPLEMENTED

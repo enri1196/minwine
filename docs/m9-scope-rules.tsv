@@ -61,6 +61,16 @@ t46-sensapi	^sensapi[.]dll$	^(IsNetworkAlive|IsDestinationReachableA|IsDestinati
 t46-wininet	^wininet[.]dll$	^(InternetCrackUrlA|InternetCrackUrlW)$	T46	target-blockers
 t46-userenv	^userenv[.]dll$	^(GetUserProfileDirectoryW)$	T46	target-blockers
 t46-prng	^(bcryptprimitives|ext-ms-win-cng-rng-.*)[.]dll$	^(ProcessPrng)$	T46	target-blockers
+# D738 (Task 46 step 2): the functions the runs of the targets and the corpus reached, with the cheap
+# neighbours the same programs import. The CryptoAPI and shcore-path API sets resolve to cryptsp and
+# shcore, which minwine does not give these functions, so they stay post-M9. t46-wctype also owns
+# ucrtbase's `_wctype` table (names are matched without leading underscores), not exported.
+t46-wctype	^(ucrtbase[.]dll|api-ms-win-crt-.*[.]dll)$	^(wctype)$	T46	target-blockers
+t46-kernel	^(kernel32|kernelbase|api-ms-win-core-localization-.*|api-ms-win-core-processtopology-.*|api-ms-win-core-job-.*|api-ms-win-core-toolhelp-.*|api-ms-win-core-windowserrorreporting-.*)[.]dll$	^(IsDBCSLeadByte|GetProcessAffinityMask|QueryInformationJobObject|CreateToolhelp32Snapshot|Module32FirstW|Module32NextW|WerGetFlags|WerSetFlags)$	T46	target-blockers
+t46-security	^(advapi32|kernelbase|api-ms-win-security-base-.*|api-ms-win-downlevel-advapi32-.*)[.]dll$	^(AllocateAndInitializeSid|FreeSid|CheckTokenMembership)$	T46	target-blockers
+t46-capi	^(advapi32|api-ms-win-security-systemfunctions-.*)[.]dll$	^(CryptAcquireContextA|CryptAcquireContextW|CryptGenRandom|CryptReleaseContext|SystemFunction036)$	T46	target-blockers
+t46-msvcrt	^msvcrt[.]dll$	^(stricmp|strnicmp|wcsnicmp|strtok|strtol|strtoul|strtoi64|strtoui64|atoi|atof)$	T46	target-blockers
+t46-shlwapi	^shlwapi[.]dll$	^(PathIsNetworkPathA|PathIsNetworkPathW|ColorRGBToHLS|ColorHLSToRGB|ColorAdjustLuma)$	T46	target-blockers
 # D735: the absent DLLs (docs/absent-dlls.txt), one rule each: present in System32 with no
 # exports so programs load, every function explicitly post-M9 until a decision moves it.
 absent-comdlg32	^comdlg32[.]dll$	.	POST	absent-dll

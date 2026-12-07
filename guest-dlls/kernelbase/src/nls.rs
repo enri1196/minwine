@@ -12,6 +12,15 @@ pub extern "system" fn IsDBCSLeadByteEx(cp: u32, byte: u8) -> u32 {
     }
 }
 
+/// `BOOL IsDBCSLeadByte(BYTE TestChar)` (D738): `IsDBCSLeadByteEx` for
+/// `CP_ACP` (Learn: "the system default Windows ANSI code page"). The ANSI
+/// pages minwine has are single-byte (or UTF-8), so it is FALSE for every
+/// byte, with the last error unchanged.
+#[unsafe(no_mangle)]
+pub extern "system" fn IsDBCSLeadByte(byte: u8) -> u32 {
+    IsDBCSLeadByteEx(0, byte)
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn GetStringTypeW(kind: u32, src: u64, count: i32, out: u64) -> u32 {
     if src == 0 || out == 0 || src == out {

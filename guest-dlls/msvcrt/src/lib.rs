@@ -27,6 +27,7 @@
 #![no_std]
 #![allow(non_snake_case)]
 
+pub mod convert;
 pub mod errno;
 pub mod exit;
 pub mod files;

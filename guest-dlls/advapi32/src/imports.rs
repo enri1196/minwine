@@ -33,6 +33,13 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn RegCopyTreeW(src: u64, sub: u64, dst: u64) -> u32;
     fn RegSaveKeyExW(key: u64, file: u64, sa: u64, flags: u32) -> u32;
     fn RegSaveKeyExA(key: u64, file: u64, sa: u64, flags: u32) -> u32;
+    fn SetLastError(e: u32) -> ();
+}
+
+// D738 item 6: the random-number part of the CryptoAPI and RtlGenRandom
+// take their bytes from bcryptprimitives (D737's `\Device\CNG` path).
+guest_common::imports! { "minwine_bcryptprimitives", raw_bcryptprimitives;
+    fn ProcessPrng(data: u64, len: u64) -> u32;
 }
 
 // advapi32.dll's ProcessHeap, SecretHeap and HeapBlock over ntdll's heap

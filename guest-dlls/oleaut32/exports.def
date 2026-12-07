@@ -31,7 +31,7 @@ SafeArrayGetVartype @77
 VariantChangeTypeEx @147
 SysStringByteLen @149
 SysAllocStringByteLen @150
-GetErrorInfo @200
-SetErrorInfo @201
-CreateErrorInfo @202
+GetErrorInfo = oleaut32_GetErrorInfo @200
+SetErrorInfo = oleaut32_SetErrorInfo @201
+CreateErrorInfo = oleaut32_CreateErrorInfo @202
 SafeArrayCreateVector @411

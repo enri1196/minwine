@@ -749,7 +749,7 @@ const GUEST_DLLS: [(&str, u64, &[&str]); 35] = [
     ("vcruntime140_1.dll", 0x3ff8_0600_0000, &["ntdll.dll", "vcruntime140.dll"]),
     ("msvcp140.dll", 0x3ff8_0700_0000, &["ntdll.dll", "ucrtbase.dll", "vcruntime140.dll"]),
     ("user32.dll", 0x3ff8_0800_0000, &["ntdll.dll", "kernelbase.dll"]),
-    ("advapi32.dll", 0x3ff8_0900_0000, &["ntdll.dll", "kernelbase.dll"]),
+    ("advapi32.dll", 0x3ff8_0900_0000, &["ntdll.dll", "kernelbase.dll", "bcryptprimitives.dll"]),
     ("combase.dll", 0x3ff8_0a00_0000, &["ntdll.dll", "kernelbase.dll"]),
     ("ole32.dll", 0x3ff8_0b00_0000, &["ntdll.dll", "kernelbase.dll", "combase.dll", "user32.dll"]),
     ("oleaut32.dll", 0x3ff8_0c00_0000, &["ntdll.dll", "kernelbase.dll", "combase.dll"]),
@@ -877,7 +877,84 @@ pub fn guest_binaries(root: &Path) -> Result<Vec<String>> {
         }
     }
     errs.extend(absent_dlls(&sys32, &ours));
+    errs.extend(self_imports_in(root)?);
     Ok(errs)
+}
+
+/// D738: a guest DLL must not export, as an entry of its own, a name that
+/// one of its `imports!` blocks also imports. The linker binds the import's
+/// symbol to the DLL's own label before the import library, so the wrapper
+/// would call the export, which calls the wrapper (oleaut32's error-info
+/// entries until Task 46 step 2). `own_entry!`'s import form (`Name =
+/// prefix_Name`) is the way to export a name the DLL also imports.
+fn self_imports_in(root: &Path) -> Result<Vec<String>> {
+    let mut errs = Vec::new();
+    for def_path in util::walk(&root.join("guest-dlls")) {
+        if def_path.file_name().is_none_or(|n| n != "exports.def") {
+            continue;
+        }
+        let Some(dir) = def_path.parent() else { continue };
+        let mut sources = Vec::new();
+        for p in util::walk(&dir.join("src")) {
+            if p.extension().is_some_and(|e| e == "rs") {
+                sources.push(util::read(&p)?);
+            }
+        }
+        let dll = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        for name in self_imports(&util::read(&def_path)?, &sources) {
+            errs.push(format!(
+                "{dll} exports {name} as its own entry and also imports {name}: the import would bind to the export \
+                 and recurse (use `own_entry!`'s import form, D738)"
+            ));
+        }
+    }
+    Ok(errs)
+}
+
+/// The names `def` exports as the DLL's own entries (a line without `=`)
+/// that an `imports!` block in `sources` also declares.
+fn self_imports(def: &str, sources: &[String]) -> Vec<String> {
+    let mut own = BTreeSet::new();
+    let mut in_exports = false;
+    for raw in def.lines() {
+        let line = raw.split(';').next().unwrap_or("").trim();
+        let first = line.split_whitespace().next().unwrap_or("");
+        match first {
+            "" => continue,
+            "EXPORTS" => {
+                in_exports = true;
+                continue;
+            }
+            "LIBRARY" | "NAME" => {
+                in_exports = false;
+                continue;
+            }
+            _ => {}
+        }
+        if in_exports && !line.contains('=') {
+            own.insert(first.to_string());
+        }
+    }
+    let mut imported = BTreeSet::new();
+    for src in sources {
+        let mut in_block = false;
+        for line in src.lines() {
+            let t = line.trim();
+            if t.contains("imports! {") && !t.starts_with("//") {
+                in_block = true;
+                continue;
+            }
+            if in_block && t.starts_with('}') {
+                in_block = false;
+                continue;
+            }
+            if in_block && let Some(rest) = t.strip_prefix("fn ") {
+                let name: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+                imported.insert(name);
+            }
+        }
+    }
+    own.intersection(&imported).cloned().collect()
 }
 
 /// D735: each absent DLL is in System32 exactly as `pe::absent_dll_image`
@@ -903,6 +980,17 @@ fn absent_dlls(sys32: &Path, ours: &BTreeSet<String>) -> Vec<String> {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn an_own_export_named_like_an_import_is_found() {
+        let def = "LIBRARY o.dll\nEXPORTS\nGetErrorInfo @200\nSetErrorInfo = o_SetErrorInfo @201\nFwd = k.Fwd\nOther ; GetX\n";
+        let src = "guest_common::imports! { \"minwine_c\", raw_c;\n    fn GetErrorInfo(r: u32, o: u64) -> u32;\n    fn SetErrorInfo(r: u32, i: u64) -> u32;\n}\nfn Other() {}\n";
+        assert_eq!(self_imports(def, &[src.to_string()]), vec!["GetErrorInfo".to_string()]);
+        // The import form and forwarders are not own entries; a function
+        // outside an imports! block is not an import.
+        let src = "guest_common::imports! { \"minwine_c\", raw_c;\n    fn SetErrorInfo(r: u32, i: u64) -> u32;\n    fn Fwd() -> u32;\n}\n";
+        assert!(self_imports(def, &[src.to_string()]).is_empty());
+    }
 
     struct Fixture(PathBuf);
 

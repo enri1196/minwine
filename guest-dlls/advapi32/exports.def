@@ -5,6 +5,16 @@
 ; advapi32 does through the API sets; the l2 ones are here.
 LIBRARY advapi32.dll
 EXPORTS
+; D738 item 6: random numbers through the CryptoAPI, and RtlGenRandom.
+CryptAcquireContextA
+CryptAcquireContextW
+CryptGenRandom
+CryptReleaseContext
+SystemFunction036
+; D738 item 12: SIDs and token membership, kernelbase's as on Windows.
+AllocateAndInitializeSid = kernelbase.AllocateAndInitializeSid
+CheckTokenMembership = kernelbase.CheckTokenMembership
+FreeSid = kernelbase.FreeSid
 GetSidSubAuthority = kernelbase.GetSidSubAuthority
 GetSidSubAuthorityCount = kernelbase.GetSidSubAuthorityCount
 GetTokenInformation = kernelbase.GetTokenInformation

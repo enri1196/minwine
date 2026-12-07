@@ -91,6 +91,7 @@ DeleteTimerQueue = kernelbase.DeleteTimerQueue
 DeleteTimerQueueEx = kernelbase.DeleteTimerQueueEx
 DeleteTimerQueueTimer = kernelbase.DeleteTimerQueueTimer
 ; M9 Task 08 follow-up (D346): kernel32's own code, as on Windows.
+CreateToolhelp32Snapshot
 CreateWaitableTimerA
 CreateWaitableTimerExA
 OpenWaitableTimerA
@@ -325,6 +326,7 @@ GetProcAddress = kernelbase.GetProcAddress
 GetProcessHeap = kernelbase.GetProcessHeap
 GetProcessHeaps = kernelbase.GetProcessHeaps
 GetProcessId = kernelbase.GetProcessId
+GetProcessAffinityMask = kernelbase.GetProcessAffinityMask
 GetProcessIdOfThread = kernelbase.GetProcessIdOfThread
 GetProcessTimes = kernelbase.GetProcessTimes
 GetProductInfo = kernelbase.GetProductInfo
@@ -588,6 +590,8 @@ SetEnvironmentStringsW = kernelbase.SetEnvironmentStringsW
 SetEnvironmentVariableA = kernelbase.SetEnvironmentVariableA
 SetEnvironmentVariableW = kernelbase.SetEnvironmentVariableW
 SetErrorMode = kernelbase.SetErrorMode
+WerGetFlags = kernelbase.WerGetFlags
+WerSetFlags = kernelbase.WerSetFlags
 SetEvent = kernelbase.SetEvent
 SetEventWhenCallbackReturns = kernelbase.SetEventWhenCallbackReturns
 SetExtendedFeaturesMask = ntdll.RtlSetExtendedFeaturesMask
@@ -732,6 +736,7 @@ uaw_wcsicmp = kernelbase.uaw_wcsicmp
 uaw_wcslen = kernelbase.uaw_wcslen
 uaw_wcsrchr = kernelbase.uaw_wcsrchr
 
+IsDBCSLeadByte = kernelbase.IsDBCSLeadByte
 IsDBCSLeadByteEx = kernelbase.IsDBCSLeadByteEx
 GetStringTypeW = kernelbase.GetStringTypeW
 EnumSystemLocalesW = kernelbase.EnumSystemLocalesW
@@ -771,3 +776,8 @@ LCMapStringEx = kernelbase.LCMapStringEx
 ; D436: the execution state and the power status (kernel32's on Windows).
     SetThreadExecutionState = kernelbase.SetThreadExecutionState
     GetSystemPowerStatus = kernelbase.GetSystemPowerStatus
+; M9 Task 46 step 2 (D738): kernel32's own, as on Windows (api-ms-win-core-toolhelp
+; and api-ms-win-core-job-l2 are hosted by kernel32).
+Module32FirstW
+Module32NextW
+QueryInformationJobObject

@@ -177,3 +177,14 @@ _mktime64
 strftime
 _tzset
 _timezone DATA
+; M9 Task 46 step 2 (D738): busybox's string compares and conversions.
+_stricmp
+_strnicmp
+_wcsnicmp
+strtok
+strtol
+strtoul
+_strtoi64
+_strtoui64
+atoi
+atof

@@ -1,0 +1,14 @@
+# M9 Task 46 step 2 (D738), self-checking (tests/guest-progs/t46_step2.c):
+# oleaut32's GetErrorInfo, SetErrorInfo and CreateErrorInfo by ordinal
+# (they recursed until the stack overflowed); ucrtbase's wctype with
+# iswctype; IsDBCSLeadByte; PathIsNetworkPathA/W; GetProcessAffinityMask;
+# CryptAcquireContextA/W, CryptGenRandom, CryptReleaseContext and
+# SystemFunction036; QueryInformationJobObject with no job objects;
+# Toolhelp module snapshots; WerGetFlags/WerSetFlags; AllocateAndInitializeSid,
+# CheckTokenMembership and FreeSid; shlwapi's colour
+# functions; msvcrt's compares, conversions and strtok.
+# Learn's rules, minwine's own where D738 says inferred. No goldens; no
+# native run yet.
+exe = t46_step2.exe
+since = M9
+oracle = no

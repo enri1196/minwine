@@ -4,8 +4,9 @@
 //! D346; timer probe run r1: kernelbase does not export them) and the named
 //! pipe identity functions (M9 Task 15 follow-up, D347), and the UI-language
 //! entries ([`uilang`], M9 Task 41, D667 item 1), the resource updates
-//! ([`resupdate`], M9 Task 41 slice 4) and the write-watch entries (M9 Task
-//! 52, D730).
+//! ([`resupdate`], M9 Task 41 slice 4), the write-watch entries (M9 Task
+//! 52, D730), and the Toolhelp module snapshots ([`toolhelp`]) and
+//! `QueryInformationJobObject` (M9 Task 46 step 2, D738).
 
 #![no_std]
 #![allow(non_snake_case)]
@@ -14,6 +15,7 @@ extern crate alloc;
 
 mod imports;
 pub mod resupdate;
+pub mod toolhelp;
 pub mod uilang;
 
 use guest_common::ptr;
@@ -166,3 +168,19 @@ pub extern "system" fn GetNamedPipeServerProcessId(h: u64, out: u64) -> u32 {
 pub extern "system" fn GetNamedPipeServerSessionId(h: u64, out: u64) -> u32 {
     session(h, FSCTL_MINWINE_PIPE_SERVER_ATTRIBUTE, b"ServerSessionId\0", out)
 }
+
+/// `BOOL QueryInformationJobObject(HANDLE hJob, JOBOBJECTINFOCLASS
+/// JobObjectInformationClass, LPVOID lpJobObjectInformation, DWORD
+/// cbJobObjectInformationLength, LPDWORD lpReturnLength)` (D738): kernel32's
+/// own, as on Windows (`api-ms-win-core-job-l2` is hosted by kernel32).
+/// minwine has no job objects, so no process is in a job and no handle is
+/// a job's: every call fails with `ERROR_INVALID_HANDLE` (NULL with no job,
+/// a bad handle, a handle of another type; inferred) and writes nothing.
+#[unsafe(no_mangle)]
+pub extern "system" fn QueryInformationJobObject(_job: u64, _class: u32, _info: u64, _len: u32, _ret: u64) -> u32 {
+    imports::SetLastError(ERROR_INVALID_HANDLE);
+    0
+}
+
+/// `ERROR_INVALID_HANDLE`.
+const ERROR_INVALID_HANDLE: u32 = 6;

@@ -25,7 +25,8 @@
 //!   `__C_specific_handler` (M7);
 //! - [`message`], the text rules of `RtlFormatMessage` (D183);
 //! - [`uilang`], UI-language names, lists and their resolution (D667);
-//! - [`delayload`], delay-load descriptors and their binding (D667 item 4).
+//! - [`delayload`], delay-load descriptors and their binding (D667 item 4);
+//! - [`sid`], SIDs and the process token's enabled groups (D738 item 12).
 
 #![no_std]
 
@@ -43,6 +44,7 @@ pub mod message;
 pub mod mui;
 pub mod number;
 pub mod path;
+pub mod sid;
 pub mod time;
 pub mod uilang;
 pub mod unwind;

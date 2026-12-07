@@ -159,6 +159,14 @@ pub extern "C" fn iswctype(c: u16, mask: u16) -> i32 {
     if c == 0xffff { 0 } else { (wide_class(u32::from(c)) & u32::from(mask)) as i32 }
 }
 
+/// `wctype_t wctype(const char *property)` (D738): the mask of one of the
+/// twelve C class names for `iswctype`, 0 for any other name. A NULL name
+/// faults, as `strcmp` would (inferred).
+#[unsafe(no_mangle)]
+pub extern "C" fn wctype(name: u64) -> u16 {
+    crt::classification::wctype(cstr(name))
+}
+
 macro_rules! wctype {
     ($($name:ident = $mask:expr;)*) => {$(
         #[doc = concat!("`int ", stringify!($name), "(wint_t c)`")]

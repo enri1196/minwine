@@ -11,9 +11,11 @@ AddDllDirectory
 AddRefActCtx
 AllocConsole
 AllocConsoleWithOptions
+AllocateAndInitializeSid
 AreFileApisANSI
 AttachConsole
 CallbackMayRunLong
+CheckTokenMembership
 CallNamedPipeA
 CallNamedPipeW
 CancelIo
@@ -252,6 +254,7 @@ GetProcAddress
 GetProcessHeap
 GetProcessHeaps
 GetProcessId
+GetProcessAffinityMask
 GetProcessIdOfThread
 GetProcessTimes
 GetProductInfo
@@ -259,6 +262,7 @@ GetQueuedCompletionStatus
 GetQueuedCompletionStatusEx
 GetShortPathNameA
 GetShortPathNameW
+FreeSid
 GetSidSubAuthority
 GetSidSubAuthorityCount
 GetStartupInfoA
@@ -579,6 +583,8 @@ SetEnvironmentStringsW
 SetEnvironmentVariableA
 SetEnvironmentVariableW
 SetErrorMode
+WerGetFlags
+WerSetFlags
 SetEvent
 SetFileApisToANSI
 SetFileApisToOEM
@@ -770,6 +776,7 @@ lstrcpy = lstrcpyA
 lstrcpyn = lstrcpynA
 lstrlen = lstrlenA
 
+IsDBCSLeadByte
 IsDBCSLeadByteEx
 GetStringTypeW
 EnumSystemLocalesW

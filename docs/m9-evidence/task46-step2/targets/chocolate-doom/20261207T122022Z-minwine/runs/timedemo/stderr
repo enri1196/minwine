@@ -1,0 +1,7 @@
+minwine[guest]: SDL video driver: wayland
+minwine[guest]: app identity: app id minwine.chocolate-doom (derived), name "Chocolate Doom 3.1.1", version 3.1.1; xdg-toplevel-icon-v1 absent
+minwine[guest]: restriction async-keys-unfocused protocol: keys pressed while another client has the keyboard are not visible; GetAsyncKeyState answers up
+DEHACKED:549: warning: Cheat sequence longer than supported by Vanilla dehacked
+timed 7117 gametics in 2442 realtics (102.004501 fps)
+
+minwine[guest]: restriction cursor-warp-outside absent: SetCursorPos outside the surface the pointer is over: the compositor cannot move the pointer there

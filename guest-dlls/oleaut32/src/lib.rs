@@ -49,23 +49,18 @@ guest_common::own_entry! {
     VariantChangeTypeEx => variant::VariantChangeTypeEx,
     SysStringByteLen => bstr::SysStringByteLen,
     SysAllocStringByteLen => bstr::SysAllocStringByteLen,
-    GetErrorInfo => GetErrorInfo,
-    SetErrorInfo => SetErrorInfo,
-    CreateErrorInfo => CreateErrorInfo,
     SafeArrayCreateVector => safearray::SafeArrayCreateVector,
 }
 
-/// `HRESULT GetErrorInfo(ULONG dwReserved, IErrorInfo **pperrinfo)` (combase's state)
-pub extern "system" fn GetErrorInfo(reserved: u32, out: u64) -> u32 {
-    imports::GetErrorInfo(reserved, out)
-}
-
-/// `HRESULT SetErrorInfo(ULONG dwReserved, IErrorInfo *perrinfo)`
-pub extern "system" fn SetErrorInfo(reserved: u32, info: u64) -> u32 {
-    imports::SetErrorInfo(reserved, info)
-}
-
-/// `HRESULT CreateErrorInfo(ICreateErrorInfo **pperrinfo)`
-pub extern "system" fn CreateErrorInfo(out: u64) -> u32 {
-    imports::CreateErrorInfo(out)
+// `GetErrorInfo`, `SetErrorInfo` and `CreateErrorInfo` (ordinals 200 to
+// 202) are oleaut32's own entries that run combase's functions of the same
+// names (combase's thread state). They jump through the import: a label
+// named like the import would be the import's own symbol, so a call to the
+// import would reach the label and recurse until the stack overflowed
+// (OpenTTD's stack overflow in Task 46 step 2, D738).
+guest_common::own_entry! {
+    import "oleaut32_":
+    GetErrorInfo,
+    SetErrorInfo,
+    CreateErrorInfo,
 }

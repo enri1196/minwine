@@ -46,6 +46,30 @@ pub fn mbb_lead(cp: u32, c: u32) -> bool {
     dbcs_lead_byte(cp, c as u8) == Some(true)
 }
 
+/// `wctype(property)` (D738): the class mask `iswctype` takes for one of
+/// the twelve C names, or 0 for any other name. The masks are UCRT's
+/// table bits (`_UPPER` 0x1, `_LOWER` 0x2, `_DIGIT` 0x4, `_SPACE` 0x8,
+/// `_PUNCT` 0x10, `_CONTROL` 0x20, `_BLANK` 0x40, `_HEX` 0x80, `_ALPHA`
+/// 0x103), combined as each `isw*` function combines them.
+pub fn wctype(name: &[u8]) -> u16 {
+    const ALPHA: u16 = 0x103;
+    match name {
+        b"alnum" => ALPHA | 0x4,
+        b"alpha" => ALPHA,
+        b"blank" => 0x40,
+        b"cntrl" => 0x20,
+        b"digit" => 0x4,
+        b"graph" => 0x10 | ALPHA | 0x4,
+        b"lower" => 0x2,
+        b"print" => 0x40 | 0x10 | ALPHA | 0x4,
+        b"punct" => 0x10,
+        b"space" => 0x8,
+        b"upper" => 0x1,
+        b"xdigit" => 0x80,
+        _ => 0,
+    }
+}
+
 /// None means outside the declared table, not an unclassified character.
 pub fn ctype1(unit: u16) -> Option<u16> {
     let i = data::CTYPE1.partition_point(|&(_, last, _)| last < unit);
@@ -72,6 +96,20 @@ pub fn map_case(unit: u16, upper: bool) -> Option<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wctype_names() {
+        assert_eq!(wctype(b"alpha"), 0x103);
+        assert_eq!(wctype(b"alnum"), 0x107);
+        assert_eq!(wctype(b"print"), 0x157);
+        assert_eq!(wctype(b"graph"), 0x117);
+        assert_eq!(wctype(b"xdigit"), 0x80);
+        assert_eq!(wctype(b"blank"), 0x40);
+        // Case matters, and an unknown or empty name is 0.
+        assert_eq!(wctype(b"Alpha"), 0);
+        assert_eq!(wctype(b""), 0);
+        assert_eq!(wctype(b"alphanum"), 0);
+    }
 
     #[test]
     fn observed_dbcs_boundaries() {

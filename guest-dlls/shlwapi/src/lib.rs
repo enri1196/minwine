@@ -50,6 +50,53 @@ pub extern "system" fn PathIsDirectoryA(path: u64) -> u32 {
     is_directory(|| k::GetFileAttributesA(path))
 }
 
+/// `BOOL PathIsNetworkPathW(LPCWSTR pszPath)` (D738): shlwapi's alone, as
+/// on Windows. Learn counts two kinds of network path: a UNC path (`\\`
+/// first), and a drive letter that is a mounted network drive. minwine
+/// mounts no network drive (`GetDriveType` is never `DRIVE_REMOTE`), so the
+/// answer is `PathIsUNCW`'s. NULL is FALSE (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn PathIsNetworkPathW(path: u64) -> u32 {
+    if path == 0 {
+        return 0;
+    }
+    k::PathIsUNCW(path)
+}
+
+/// `BOOL PathIsNetworkPathA(LPCSTR pszPath)`: `PathIsUNCA`'s answer.
+#[unsafe(no_mangle)]
+pub extern "system" fn PathIsNetworkPathA(path: u64) -> u32 {
+    if path == 0 {
+        return 0;
+    }
+    k::PathIsUNCA(path)
+}
+
+/// `void ColorRGBToHLS(COLORREF clrRGB, WORD *pwHue, WORD *pwLuminance,
+/// WORD *pwSaturation)` (D738): `shell::color`'s values; a NULL pointer
+/// is not written (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn ColorRGBToHLS(rgb: u32, hue: u64, lum: u64, sat: u64) {
+    let (h, l, s) = shell::color::rgb_to_hls(rgb);
+    for (p, v) in [(hue, h), (lum, l), (sat, s)] {
+        if p != 0 {
+            guest_common::ptr::write_u16(p, v);
+        }
+    }
+}
+
+/// `COLORREF ColorHLSToRGB(WORD wHue, WORD wLuminance, WORD wSaturation)`
+#[unsafe(no_mangle)]
+pub extern "system" fn ColorHLSToRGB(hue: u16, lum: u16, sat: u16) -> u32 {
+    shell::color::hls_to_rgb(hue, lum, sat)
+}
+
+/// `COLORREF ColorAdjustLuma(COLORREF clrRGB, int n, BOOL fScale)`
+#[unsafe(no_mangle)]
+pub extern "system" fn ColorAdjustLuma(rgb: u32, n: i32, scale: u32) -> u32 {
+    shell::color::adjust_luma(rgb, n, scale != 0)
+}
+
 // `GetAcceptLanguagesA` (ordinal 14) and `GetAcceptLanguagesW` (ordinal
 // 15), `HRESULT (LPSTR|LPWSTR pszLanguages, DWORD *pcchLanguages)`:
 // shlwapi's own entries (D667 item 1), each an assembly label

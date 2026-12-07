@@ -20,6 +20,9 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlUpcaseUnicodeChar(c: u16) -> u16;
     fn RtlAllocateHeap(heap: u64, flags: u32, size: u64) -> u64;
     fn RtlFreeHeap(heap: u64, flags: u32, ptr: u64) -> u8;
+    fn LdrLockLoaderLock(flags: u32, disposition: u64, cookie: u64) -> u32;
+    fn LdrUnlockLoaderLock(flags: u32, cookie: u64) -> u32;
+    fn NtClose(handle: u64) -> u32;
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
@@ -44,6 +47,10 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetTempFileNameW(path: u64, prefix: u64, unique: u32, out: u64) -> u32;
     fn MoveFileExW(from: u64, to: u64, flags: u32) -> u32;
     fn DeleteFileW(name: u64) -> u32;
+    fn GetCurrentProcessId() -> u32;
+    fn CreateFileMappingW(file: u64, sa: u64, protect: u32, hi: u32, lo: u32, name: u64) -> u64;
+    fn MapViewOfFile(section: u64, access: u32, hi: u32, lo: u32, size: u64) -> u64;
+    fn UnmapViewOfFile(address: u64) -> u32;
 }
 
 // kernel32.dll's ProcessHeap, SecretHeap and HeapBlock over ntdll's heap

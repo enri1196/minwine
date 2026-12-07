@@ -291,3 +291,103 @@ pub extern "C" fn tolower(c: i32) -> i32 {
 pub extern "C" fn toupper(c: i32) -> i32 {
     if (0x61..=0x7a).contains(&c) { c - 0x20 } else { c }
 }
+
+// M9 Task 46 step 2 (D738): busybox's case-insensitive compares and
+// `strtok`, in the "C" locale (ASCII folding), as ucrtbase's. A NULL string
+// sets `EINVAL` and returns `_NLSCMPERROR` (D177: no handler ABI here).
+
+/// `_NLSCMPERROR`.
+const NLSCMPERROR: i32 = i32::MAX;
+
+fn fold(a: &[u8], b: &[u8]) -> i32 {
+    let l = |c: &u8| c.to_ascii_lowercase();
+    a.iter().map(l).cmp(b.iter().map(l)) as i32
+}
+
+fn nls_invalid() -> i32 {
+    crate::errno::set(crate::errno::EINVAL);
+    NLSCMPERROR
+}
+
+/// `int _stricmp(const char *a, const char *b)`: -1, 0 or 1.
+#[unsafe(no_mangle)]
+pub extern "C" fn _stricmp(a: u64, b: u64) -> i32 {
+    if a == 0 || b == 0 {
+        return nls_invalid();
+    }
+    fold(cstr(a), cstr(b))
+}
+
+/// `int _strnicmp(const char *a, const char *b, size_t n)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _strnicmp(a: u64, b: u64, n: u64) -> i32 {
+    if n == 0 {
+        return 0;
+    }
+    if a == 0 || b == 0 {
+        return nls_invalid();
+    }
+    fold(bounded(a, n), bounded(b, n))
+}
+
+/// `int _wcsnicmp(const wchar_t *a, const wchar_t *b, size_t n)`: A to Z
+/// folded.
+#[unsafe(no_mangle)]
+pub extern "C" fn _wcsnicmp(a: u64, b: u64, n: u64) -> i32 {
+    if n == 0 {
+        return 0;
+    }
+    if a == 0 || b == 0 {
+        return nls_invalid();
+    }
+    let f = |c: u16| if (0x41..=0x5a).contains(&c) { c + 0x20 } else { c };
+    let (a, b) = (GuestPtr::<u16>::new(a), GuestPtr::<u16>::new(b));
+    for i in 0..n as usize {
+        let (x, y) = (f(a.add(i).read()), f(b.add(i).read()));
+        if x != y {
+            return if x < y { -1 } else { 1 };
+        }
+        if x == 0 {
+            return 0;
+        }
+    }
+    0
+}
+
+/// `char *strtok(char *s, const char *delim)`: the position is kept per
+/// thread (`Ptd.strtok`). A NULL `delim` sets `EINVAL` and returns NULL.
+#[unsafe(no_mangle)]
+pub extern "C" fn strtok(s: u64, delim: u64) -> u64 {
+    if delim == 0 {
+        crate::errno::set(crate::errno::EINVAL);
+        return 0;
+    }
+    let mut set = [false; 256];
+    for &b in cstr(delim) {
+        set[usize::from(b)] = true;
+    }
+    use crate::errno::Ptd;
+    let ctx = guest_common::field!(crate::errno::ptd(), Ptd.strtok);
+    let mut p = if s != 0 { s } else { ctx.read() };
+    if p == 0 {
+        return 0;
+    }
+    let at = |p: u64| GuestPtr::<u8>::new(p).read();
+    while at(p) != 0 && set[usize::from(at(p))] {
+        p += 1;
+    }
+    if at(p) == 0 {
+        ctx.write(0);
+        return 0;
+    }
+    let start = p;
+    while at(p) != 0 && !set[usize::from(at(p))] {
+        p += 1;
+    }
+    if at(p) != 0 {
+        GuestPtr::<u8>::new(p).write(0);
+        p += 1;
+    }
+    ctx.write(p);
+    start
+}

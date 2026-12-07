@@ -16,10 +16,10 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetTimeFormatW(lcid: u32, flags: u32, st: u64, fmt: u64, buf: u64, cch: i32) -> i32;
 }
 
+// combase's `GetErrorInfo`, `SetErrorInfo` and `CreateErrorInfo` are
+// reached by `lib.rs`'s import-form entries, which jump through
+// `__imp_<name>`; this empty block links the import library.
 guest_common::imports! { "minwine_combase", raw_combase;
-    fn GetErrorInfo(reserved: u32, out: u64) -> u32;
-    fn SetErrorInfo(reserved: u32, info: u64) -> u32;
-    fn CreateErrorInfo(out: u64) -> u32;
 }
 
 guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);

@@ -330,6 +330,47 @@ pub extern "system" fn SetErrorMode(mode: u32) -> u32 {
     ERROR_MODE.swap(mode, Ordering::Relaxed)
 }
 
+// ------------------------------------------------------------ WER flags
+
+static WER_FLAGS: AtomicU32 = AtomicU32::new(0);
+
+/// `HRESULT_FROM_WIN32`.
+fn hresult_of(e: u32) -> u32 {
+    if e == 0 { 0 } else { 0x8007_0000 | (e & 0xFFFF) }
+}
+
+/// `HRESULT WerSetFlags(DWORD dwFlags)` (D738): the process's Windows
+/// Error Reporting flags, kept by kernelbase as `SetErrorMode`'s mode is.
+/// minwine has no error reporting, so they change nothing else. Every
+/// value is kept (inferred). `S_OK`.
+#[unsafe(no_mangle)]
+pub extern "system" fn WerSetFlags(flags: u32) -> u32 {
+    WER_FLAGS.store(flags, Ordering::Relaxed);
+    0
+}
+
+/// `HRESULT WerGetFlags(HANDLE hProcess, PDWORD pdwFlags)` (D738): this
+/// process's flags (0 until `WerSetFlags`). A NULL `pdwFlags` is
+/// `E_INVALIDARG` and a handle that is not a process's the query's error as
+/// an HRESULT (inferred). Another process's flags are in that process
+/// only, so asking for them is `HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED)`
+/// (`limit wer-other-process`).
+#[unsafe(no_mangle)]
+pub extern "system" fn WerGetFlags(h: u64, flags: u64) -> u32 {
+    if flags == 0 {
+        return hresult_of(err::INVALID_PARAMETER);
+    }
+    let pid = crate::create::GetProcessId(h);
+    if pid == 0 {
+        return hresult_of(GetLastError());
+    }
+    if pid != GetCurrentProcessId() {
+        return hresult_of(err::NOT_SUPPORTED);
+    }
+    write_u32(flags, WER_FLAGS.load(Ordering::Relaxed));
+    0
+}
+
 /// `DWORD GetThreadErrorMode(void)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetThreadErrorMode() -> u32 {

@@ -10,4 +10,6 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetFileAttributesA(name: u64) -> u32;
     fn GetLastError() -> u32;
     fn SetLastError(e: u32) -> ();
+    fn PathIsUNCW(path: u64) -> u32;
+    fn PathIsUNCA(path: u64) -> u32;
 }

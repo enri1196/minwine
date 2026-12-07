@@ -968,3 +968,35 @@ mod tests {
         assert_eq!(&b[16..24], &0x0123_4567_89AB_CDEFu64.to_le_bytes());
     }
 }
+
+crate::abi_struct! {
+    #[layout(size = 1080, plain)]
+    /// `MODULEENTRY32W` (`tlhelp32.h`): one module of a Toolhelp snapshot
+    /// (M9 Task 46 step 2, D738 item 8). kernel32 `toolhelp.rs` writes
+    /// each into the snapshot's section and copies it out whole to the
+    /// caller's.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct ModuleEntry32W {
+        /// `dwSize`.
+        pub size: u32 = 0,
+        /// `th32ModuleID`: always 1 (Learn).
+        pub module_id: u32 = 4,
+        /// `th32ProcessID`.
+        pub process_id: u32 = 8,
+        /// `GlblcntUsage`.
+        pub glblcnt_usage: u32 = 12,
+        /// `ProccntUsage`.
+        pub proccnt_usage: u32 = 16,
+        /// `modBaseAddr`.
+        pub mod_base_addr: u64 = 24,
+        /// `modBaseSize`.
+        pub mod_base_size: u32 = 32,
+        /// `hModule`.
+        pub h_module: u64 = 40,
+        /// `szModule`: `MAX_MODULE_NAME32 + 1` units, NUL-terminated.
+        pub module: [u16; 256] = 48,
+        /// `szExePath`: `MAX_PATH` units, NUL-terminated.
+        pub exe_path: [u16; 260] = 560,
+    }
+}

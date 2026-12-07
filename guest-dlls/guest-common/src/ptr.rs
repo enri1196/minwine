@@ -310,6 +310,7 @@ pod!(
     nt_types::abi::ProcessInformation,
     nt_types::abi::ExceptionPointers,
     nt_types::abi::Win32FindDataW,
+    nt_types::abi::ModuleEntry32W,
     nt_types::abi::Win32FindStreamData,
     nt_types::abi::ByHandleFileInformation,
     nt_types::abi::Win32FileAttributeData,

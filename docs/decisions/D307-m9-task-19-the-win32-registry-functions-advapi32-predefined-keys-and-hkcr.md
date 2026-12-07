@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-15
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D738
 - **Superseded by:** —
 
 **Decision.** The `Reg*` functions are written over our ntdll's key calls

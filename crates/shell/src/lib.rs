@@ -21,6 +21,7 @@
 
 pub mod argv;
 pub mod cch;
+pub mod color;
 pub mod drop;
 pub mod hr;
 pub mod indirect;

@@ -6,7 +6,9 @@
 
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, read_u64, write_u32, write_u64};
-use nt_types::abi::{KernelUserTimes, ProcessBasicInformation, ProcessInformation, StartupInfoExW, StartupInfoW};
+use nt_types::abi::{
+    KernelUserTimes, ProcessBasicInformation, ProcessInformation, StartupInfoExW, StartupInfoW, SystemBasicInformation,
+};
 use nt_types::create_process::{self as cp, CreateProcessRequest};
 use nt_types::{Handle, NtStatus, RawCall, Sysno};
 
@@ -450,6 +452,28 @@ pub extern "system" fn GetProcessId(h: u64) -> u32 {
             0
         }
     }
+}
+
+/// `BOOL GetProcessAffinityMask(HANDLE hProcess, PDWORD_PTR
+/// lpProcessAffinityMask, PDWORD_PTR lpSystemAffinityMask)` (D738): the
+/// process's `PROCESS_BASIC_INFORMATION.AffinityMask` and the system's
+/// `SYSTEM_BASIC_INFORMATION.ActiveProcessorsAffinityMask`. Both pointers
+/// are written; a bad one faults (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetProcessAffinityMask(h: u64, process_mask: u64, system_mask: u64) -> u32 {
+    let pbi = match basic(h) {
+        Ok(pbi) => pbi,
+        Err(e) => return fail(e),
+    };
+    let mut sbi = SystemBasicInformation::default();
+    let size = size_of::<SystemBasicInformation>() as u32;
+    let s = imports::NtQuerySystemInformation(0, addr_of(&mut sbi), size, 0);
+    if !NtStatus(s).is_success() {
+        return fail(imports::RtlNtStatusToDosError(s));
+    }
+    write_u64(process_mask, pbi.affinity_mask);
+    write_u64(system_mask, sbi.active_processors_affinity_mask);
+    TRUE
 }
 
 /// `BOOL GetProcessTimes(HANDLE hProcess, LPFILETIME lpCreationTime,

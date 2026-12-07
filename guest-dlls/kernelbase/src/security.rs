@@ -93,3 +93,94 @@ pub extern "system" fn QueryFullProcessImageNameW(process: u64, flags: u32, out:
     ptr::write_u32(size, units);
     1
 }
+
+// ---------------------------------------------------------------------------
+// SIDs and token membership (M9 Task 46 step 2, D738 item 12): what
+// Notepad++'s administrator check calls.
+
+/// `ERROR_INVALID_SID`.
+const INVALID_SID: u32 = 1337;
+/// `ERROR_NO_IMPERSONATION_TOKEN`.
+const NO_IMPERSONATION_TOKEN: u32 = 1309;
+/// `TokenIntegrityLevel`, queried only to learn whether a handle is a token.
+const TOKEN_INTEGRITY_LEVEL: u32 = 25;
+
+/// `BOOL AllocateAndInitializeSid(PSID_IDENTIFIER_AUTHORITY
+/// pIdentifierAuthority, BYTE nSubAuthorityCount, DWORD nSubAuthority0, ...,
+/// DWORD nSubAuthority7, PSID *pSid)` (D738 item 12): a SID of
+/// `nSubAuthorityCount` sub-authorities in a process-heap block, freed by
+/// `FreeSid` (Learn). More than 8 is `ERROR_INVALID_SID` (inferred: the
+/// status `RtlAllocateAndInitializeSid` gives); no memory is
+/// `ERROR_NOT_ENOUGH_MEMORY`. A bad pointer faults (inferred).
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn AllocateAndInitializeSid(
+    authority: u64,
+    count: u8,
+    s0: u32,
+    s1: u32,
+    s2: u32,
+    s3: u32,
+    s4: u32,
+    s5: u32,
+    s6: u32,
+    s7: u32,
+    out: u64,
+) -> u32 {
+    use rtl::sid;
+    if count > sid::MAX_ALLOCATE_SUB_AUTHORITIES {
+        return fail(INVALID_SID);
+    }
+    let mut auth = [0u8; 6];
+    ptr::read_bytes_into(GuestPtr::new(authority), &mut auth);
+    let subs = [s0, s1, s2, s3, s4, s5, s6, s7];
+    let (bytes, len) = sid::encode(auth, &subs[..usize::from(count)]);
+    let Some(block) = HeapBlock::from_bytes(&bytes[..len]) else {
+        return fail(NOT_ENOUGH_MEMORY);
+    };
+    // The caller owns the SID until `FreeSid`.
+    ptr::write_u64(out, block.into_raw());
+    1
+}
+
+/// `PVOID FreeSid(PSID pSid)`: frees `AllocateAndInitializeSid`'s block
+/// and returns NULL (Learn). A pointer that is not a process-heap block is
+/// the heap's error, as for any free (D682); the SID is not handed back.
+#[unsafe(no_mangle)]
+pub extern "system" fn FreeSid(sid: u64) -> u64 {
+    drop(HeapBlock::from_raw(sid));
+    0
+}
+
+/// `BOOL CheckTokenMembership(HANDLE TokenHandle, PSID SidToCheck, PBOOL
+/// IsMember)` (D738 item 12). NULL is the calling thread's token, a copy
+/// of the process's primary token (minwine has no impersonation): the SID
+/// is a member when it is one of the groups the token has enabled
+/// (`rtl::sid::ENABLED_GROUPS`, inferred). A token handle must be an
+/// impersonation token (Learn); every minwine token is a primary one, so it
+/// is `ERROR_NO_IMPERSONATION_TOKEN` (inferred), and a handle that is not
+/// a token is the query's error. A SID that is not valid is
+/// `ERROR_INVALID_SID` (inferred). A bad pointer faults (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn CheckTokenMembership(token: u64, sid: u64, member: u64) -> u32 {
+    use rtl::sid as s;
+    if token != 0 {
+        let mut need = 0u32;
+        let st = imports::NtQueryInformationToken(token, TOKEN_INTEGRITY_LEVEL, 0, 0, ptr::addr_of(&mut need));
+        let st = NtStatus(st);
+        if st == NtStatus::BUFFER_TOO_SMALL || st == NtStatus::ACCESS_DENIED || st.is_success() {
+            return fail(NO_IMPERSONATION_TOKEN);
+        }
+        return bool_of(st.to_raw());
+    }
+    let mut header = [0u8; 8];
+    ptr::read_bytes_into(GuestPtr::new(sid), &mut header);
+    if !s::valid_header(&header) {
+        return fail(INVALID_SID);
+    }
+    let len = s::length(header[1]);
+    let mut bytes = [0u8; s::length(s::MAX_SUB_AUTHORITIES)];
+    ptr::read_bytes_into(GuestPtr::new(sid), &mut bytes[..len]);
+    ptr::write_u32(member, u32::from(s::is_enabled_group(&bytes[..len])));
+    1
+}

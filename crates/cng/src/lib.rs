@@ -36,6 +36,8 @@
 //! - [`config`]: the CNG configuration in the prefix registry, its 20
 //!   exports' rules, the resolution and the query blocks (M9 Task 39, D630
 //!   to D637), tested against native run r1 of `m9_bcrypt_config_probe`;
+//! - [`capi`]: the legacy CryptoAPI's random-number part advapi32 exports
+//!   (M9 Task 46 step 2, D738 item 6);
 //! - [`router`]: driving a registered provider's image through its
 //!   `Get*Interface` tables (M9 Task 39 slice 3, D636, D641).
 //!
@@ -47,6 +49,7 @@
 
 pub mod aead;
 pub mod asym;
+pub mod capi;
 pub mod cipher;
 pub mod config;
 pub mod curves;

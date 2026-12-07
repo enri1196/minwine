@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-725 entries: 714 active, 11 superseded.
+726 entries: 715 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -143,7 +143,7 @@ is in `claude.md`, section "Decisions".
 | D116 | How the D114 gaps are implemented, and what is still missing (M8b) | active | M8b | — | — | [D116-how-the-d114-gaps-are-implemented-and-what-is-still-missing-m8b.md](D116-how-the-d114-gaps-are-implemented-and-what-is-still-missing-m8b.md) |
 | D117 | APC delivery stays in M9; ReadFileEx and WriteFileEx stay stub (M8b) | active | M8b | — | — | [D117-apc-delivery-stays-in-m9-readfileex-and-writefileex-stay-stub-m8b.md](D117-apc-delivery-stays-in-m9-readfileex-and-writefileex-stay-stub-m8b.md) |
 | D118 | msvcrt's startup subset: the first exports of our msvcrt.dll (M8b) | active | M8b | — | — | [D118-msvcrts-startup-subset-the-first-exports-of-our-msvcrtdll-m8b.md](D118-msvcrts-startup-subset-the-first-exports-of-our-msvcrtdll-m8b.md) |
-| D119 | The msvcrt state, FILE, export and emission contract (M8b) | active | M8b | — | — | [D119-the-msvcrt-state-file-export-and-emission-contract-m8b.md](D119-the-msvcrt-state-file-export-and-emission-contract-m8b.md) |
+| D119 | The msvcrt state, FILE, export and emission contract (M8b) | active | M8b | D738 | — | [D119-the-msvcrt-state-file-export-and-emission-contract-m8b.md](D119-the-msvcrt-state-file-export-and-emission-contract-m8b.md) |
 | D120 | A real export the generated reference list lacks: `ref` in `api/scope.txt` (M8b) | active | M8b | — | — | [D120-a-real-export-the-generated-reference-list-lacks-ref-in-apiscopetxt-m8b.md](D120-a-real-export-the-generated-reference-list-lacks-ref-in-apiscopetxt-m8b.md) |
 | D121 | How Task 08 fills in the msvcrt stream and formatting contract (M8b) | active | M8b | — | — | [D121-how-task-08-fills-in-the-msvcrt-stream-and-formatting-contract-m8b.md](D121-how-task-08-fills-in-the-msvcrt-stream-and-formatting-contract-m8b.md) |
 | D122 | M8 math exports, exact operations and reference tests (M8b Task 09) | active | M8b | D142, D622 | — | [D122-m8-math-exports-exact-operations-and-reference-tests-m8b-task-09.md](D122-m8-math-exports-exact-operations-and-reference-tests-m8b-task-09.md) |
@@ -331,7 +331,7 @@ is in `claude.md`, section "Decisions".
 | D304 | M9 Task 18: prefix registry storage: hive files, journal, checkpoints and cross-process commits | active | M9 | D305, D306, D311, D595, D604 | — | [D304-m9-task-18-prefix-registry-storage-hive-files-journal-checkpoints-and-cross-process-commits.md](D304-m9-task-18-prefix-registry-storage-hive-files-journal-checkpoints-and-cross-process-commits.md) |
 | D305 | M9 Task 19: NT registry keys, names, access and information classes (amends D304) | active | M9 | — | — | [D305-m9-task-19-nt-registry-keys-names-access-and-information-classes-amends-d304.md](D305-m9-task-19-nt-registry-keys-names-access-and-information-classes-amends-d304.md) |
 | D306 | M9 Task 19: registry change notification | active | M9 | — | — | [D306-m9-task-19-registry-change-notification.md](D306-m9-task-19-registry-change-notification.md) |
-| D307 | M9 Task 19: the Win32 registry functions, advapi32, predefined keys and HKCR | active | M9 | — | — | [D307-m9-task-19-the-win32-registry-functions-advapi32-predefined-keys-and-hkcr.md](D307-m9-task-19-the-win32-registry-functions-advapi32-predefined-keys-and-hkcr.md) |
+| D307 | M9 Task 19: the Win32 registry functions, advapi32, predefined keys and HKCR | active | M9 | D738 | — | [D307-m9-task-19-the-win32-registry-functions-advapi32-predefined-keys-and-hkcr.md](D307-m9-task-19-the-win32-registry-functions-advapi32-predefined-keys-and-hkcr.md) |
 | D308 | M9 Task 19: hive files (regf): save, load, restore, replace and application hives | active | M9 | — | — | [D308-m9-task-19-hive-files-regf-save-load-restore-replace-and-application-hives.md](D308-m9-task-19-hive-files-regf-save-load-restore-replace-and-application-hives.md) |
 | D309 | M9 Task 19: RtlUpcaseUnicodeChar is Windows' measured table | active | M9 | — | — | [D309-m9-task-19-rtlupcaseunicodechar-is-windows-measured-table.md](D309-m9-task-19-rtlupcaseunicodechar-is-windows-measured-table.md) |
 | D310 | The thread that ends the process is not waited for at teardown | active | M9 | — | — | [D310-the-thread-that-ends-the-process-is-not-waited-for-at-teardown.md](D310-the-thread-that-ends-the-process-is-not-waited-for-at-teardown.md) |
@@ -556,7 +556,7 @@ is in `claude.md`, section "Decisions".
 | D540 | Sends across processes: a proxy queue, send and reply records, and a data pool | active | M10 | D541, D548, D600 | — | [D540-sends-across-processes-a-proxy-queue-send-and-reply-records-and-a-data-pool.md](D540-sends-across-processes-a-proxy-queue-send-and-reply-records-and-a-data-pool.md) |
 | D541 | Native run r3: timed-out sends are withdrawn, SMTO_ABORTIFHUNG waits out its timeout | active | M10 | D548 | — | [D541-native-run-r3-timed-out-sends-are-withdrawn-smto-abortifhung-waits-its-timeout.md](D541-native-run-r3-timed-out-sends-are-withdrawn-smto-abortifhung-waits-its-timeout.md) |
 | D542 | Second-instance steps in the Notepad++ and SumatraPDF scripts | active | M10 | D734 | — | [D542-second-instance-steps-in-the-notepad-plus-plus-and-sumatrapdf-scripts.md](D542-second-instance-steps-in-the-notepad-plus-plus-and-sumatrapdf-scripts.md) |
-| D543 | Notepad++'s hand-over: message-only windows, a no-op message filter, read-only tokens and image paths | active | M10 | D544 | — | [D543-notepad-plus-plus-hand-over-message-only-windows-a-no-op-message-filter-read-only-tokens-and-image-paths.md](D543-notepad-plus-plus-hand-over-message-only-windows-a-no-op-message-filter-read-only-tokens-and-image-paths.md) |
+| D543 | Notepad++'s hand-over: message-only windows, a no-op message filter, read-only tokens and image paths | active | M10 | D544, D738 | — | [D543-notepad-plus-plus-hand-over-message-only-windows-a-no-op-message-filter-read-only-tokens-and-image-paths.md](D543-notepad-plus-plus-hand-over-message-only-windows-a-no-op-message-filter-read-only-tokens-and-image-paths.md) |
 | D544 | Native runs of m9_second_instance: how message-only windows are found | active | M10 | — | — | [D544-native-runs-of-m9-second-instance-how-message-only-windows-are-found.md](D544-native-runs-of-m9-second-instance-how-message-only-windows-are-found.md) |
 | D545 | Launcher titles in the M10 target set: Unvanquished and its dedicated server | active | M10 | — | — | [D545-launcher-titles-in-the-m10-target-set-unvanquished-and-its-dedicated-server.md](D545-launcher-titles-in-the-m10-target-set-unvanquished-and-its-dedicated-server.md) |
 | D546 | OpenGL through Mesa's Zink on our Vulkan: a pinned PE build | active | M10 | — | — | [D546-opengl-through-mesa-zink-on-our-vulkan-a-pinned-pe-build.md](D546-opengl-through-mesa-zink-on-our-vulkan-a-pinned-pe-build.md) |
@@ -750,5 +750,6 @@ is in `claude.md`, section "Decisions".
 | D735 | M9 Task 46: absent DLLs, generated System32 images with no exports whose imports fail closed (amends D224) | active | M9 | — | — | [D735-m9-task-46-absent-dlls-generated-system32-images-with-no-exports-whose-imports-fail-closed-amends-d224.md](D735-m9-task-46-absent-dlls-generated-system32-images-with-no-exports-whose-imports-fail-closed-amends-d224.md) |
 | D736 | bcryptprimitives.dll's ProcessPrng moves from M11 to M9 (amends D195, D568) | active | M9 | — | — | [D736-bcryptprimitives-processprng-moves-from-m11-to-m9-amends-d195-d568.md](D736-bcryptprimitives-processprng-moves-from-m11-to-m9-amends-d195-d568.md) |
 | D737 | M9 Task 46: msimg32, sensapi, InternetCrackUrl, GetUserProfileDirectoryW and ProcessPrng | active | M9 | — | — | [D737-m9-task-46-msimg32-sensapi-internetcrackurl-getuserprofiledirectoryw-and-processprng.md](D737-m9-task-46-msimg32-sensapi-internetcrackurl-getuserprofiledirectoryw-and-processprng.md) |
+| D738 | M9 Task 46 step 2: the functions the runs reach, and oleaut32's error-info recursion | active | M9 | — | — | [D738-m9-task-46-step-2-the-functions-the-runs-reach-and-oleaut32-s-error-info-recursion.md](D738-m9-task-46-step-2-the-functions-the-runs-reach-and-oleaut32-s-error-info-recursion.md) |
 
 <!-- index:end -->
