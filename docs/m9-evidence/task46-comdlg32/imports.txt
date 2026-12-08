@@ -1,0 +1,32 @@
+# comdlg32 imports of the target-set programs, read with llvm-readobj --coff-imports
+# (LLVM 18.1.3) on 2026-12-08. One line per program, then each imported symbol.
+
+[notepad-plus-plus] notepad++.exe sha256 b1bb271b558f6e33f357276fa530363c18494a4e9d3be973e3ccd8cb626b867d
+  PrintDlgW
+  ChooseColorW
+
+[notepad-plus-plus:NppExport] NppExport.dll sha256 4fecb3785d41bb09bdf4527578f9b7748f71d50031b8af248b7193b1beaaad58
+  GetSaveFileNameW
+
+[sumatrapdf] SumatraPDF-3.6.1-64.exe sha256 719f689b34f47be8ca105ce8484948474dafde0e106bab599e4a89326070c3d0
+  GetOpenFileNameW
+  GetSaveFileNameW
+  PrintDlgExW
+
+[putty] putty.exe sha256 d01fdb5aae8f112526040a39b0bfb9e27d813003178645e65f8d1cfdb2a26c87
+  ChooseColorA
+  ChooseFontA
+  GetOpenFileNameA
+  GetOpenFileNameW
+  GetSaveFileNameA
+  GetSaveFileNameW
+
+[puzzles] netgame.exe sha256 0a43b0d8e175f15bb39f2a6dce03fd890d1dc09c791be5d1ba8234fc68240211
+  GetOpenFileNameA
+  GetSaveFileNameA
+  PrintDlgA
+
+[notepad-plus-plus] notepad++.exe COM class and interface IDs present in the image (byte search):
+  CLSID_FileOpenDialog CLSID_FileSaveDialog IID_IFileDialog IID_IFileOpenDialog
+[notepad-plus-plus] notepad++.exe shell32 imports the file dialog path uses that minwine's shell32 lacks:
+  SHCreateItemFromParsingName
