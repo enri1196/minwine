@@ -1,0 +1,23 @@
+[package]
+name = "winspool"
+description = "Our winspool.drv (M9 Task 46, D753): the seven functions SumatraPDF 3.6.1 imports, answering as a machine with no printer installed. The rest of winspool is absent."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+nt-types.workspace = true
+guest-common.workspace = true
+
+[build-dependencies]
+guest-build.workspace = true
+
+[lints]
+workspace = true

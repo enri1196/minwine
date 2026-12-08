@@ -30,8 +30,10 @@ pub fn build_dlls(root: &Path, release: bool) -> Result<()> {
         let p = e.path();
         if p.extension().is_some_and(|x| x == "dll") {
             let file = p.file_name().unwrap().to_string_lossy().into_owned();
-            let file = DLL_FILE_NAMES.iter().find(|(lib, _)| *lib == file).map_or(file.as_str(), |(_, dll)| dll);
-            let dst = sys32.join(file);
+            let dst = match DLL_FILE_NAMES.iter().find(|(lib, _)| *lib == file) {
+                Some((_, dll)) => sys32.join(dll),
+                None => sys32.join(installed_name(&ws, &p)),
+            };
             std::fs::copy(&p, &dst).map_err(|e| format!("{}: {e}", dst.display()))?;
             n += 1;
         }
@@ -40,6 +42,20 @@ pub fn build_dlls(root: &Path, release: bool) -> Result<()> {
     let absent = write_absent_dlls(&sys32)?;
     println!("wrote {absent} absent DLLs (docs/absent-dlls.txt, D735) to {}", sys32.display());
     Ok(())
+}
+
+/// The name a built DLL takes in System32: its `exports.def`'s `LIBRARY`
+/// when that is not a `.dll` (winspool.drv, D753), else the file's name.
+fn installed_name(ws: &Path, built: &Path) -> std::ffi::OsString {
+    let stem = built.file_stem().unwrap_or_default();
+    let def = ws.join(stem).join("exports.def");
+    if let Ok(text) = std::fs::read_to_string(&def)
+        && let Some(lib) = crate::defs::parse(&text).library
+        && !lib.ends_with(".dll")
+    {
+        return lib.into();
+    }
+    built.file_name().unwrap_or_default().to_os_string()
 }
 
 /// D735: each DLL of `docs/absent-dlls.txt` as a PE with no exports, so a

@@ -532,6 +532,8 @@ each DLL's `build.rs`.
 | gdiplus.dll (M9 Task 46, D744) | `0x3FF8_2600_0000` |
 | winhttp.dll (M9 Task 46, D750) | `0x3FF8_2700_0000` |
 | usp10.dll (M9 Task 46, D752) | `0x3FF8_2800_0000` |
+| comdlg32.dll (M9 Task 46, D753) | `0x3FF8_2900_0000` |
+| winspool.drv (M9 Task 46, D753) | `0x3FF8_2A00_0000` |
 | vulkan-1.dll (M10, D754) | `0x3FF8_2B00_0000` |
 
 The absent DLLs of `docs/absent-dlls.txt` (D735) are not built from
