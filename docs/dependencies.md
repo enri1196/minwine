@@ -52,6 +52,11 @@ Where a maintained crate exists, the code uses it rather than hand-written FFI.
 |---|---|---|---|---|---|
 | `cosmic-text` | 0.19.0 (`=0.19.0`, `default-features = false`, features `std`, `swash`) | crates.io; crate SHA-256 `be17b688510d934ce13f48a2beba700e11583e281e0fda99c22bb256a14eda73` | MIT OR Apache-2.0 | `crates/text`, so the host runtime only (never a guest DLL) | Pure Rust. With `fontconfig` off, fontdb scans the font folders itself, so no C library is linked. Shaping is harfrust; rasterizing is swash. |
 | `zeno` | 0.3.3 (`=0.3.3`, `default-features = false`, features `eval`, `std`) | crates.io; crate SHA-256 `6df3dc4292935e51816d896edcd52aa30bc297907c26167fec31e2b0c6a32524` | Apache-2.0 OR MIT | `crates/text` (D439): GetGlyphOutline's bitmaps; `crates/gdiplus` (D744): GDI+'s anti-aliased polygon coverage | swash's own rasterizer, already in cosmic-text's closure at this version; a direct dependency so a glyph's transformed outline can be filled. Adds no package to `Cargo.lock`. |
+| `harfrust` | 0.5.2 (`=0.5.2`, `default-features = false`) | crates.io; crate SHA-256 `9da2e5ae821f6e96664977bf974d6d6a2d6682f9ccee23e62ec1d134246845f9` | MIT | `crates/text` (D752): usp10's ScriptShape, one item in one face | cosmic-text's shaper, already in its closure at this version; a direct dependency so an item is shaped in the realized face alone with Uniscribe's flags (direction, script, cluster level, ZWJ context, ligature features). Adds no package to `Cargo.lock`. |
+| `unicode-bidi` | 0.3.18 (`=0.3.18`, `default-features = false`, feature `hardcoded-data`) | crates.io; crate SHA-256 `5c1cb5db39152898a79168971543b1cb5020dff7fe43c8dc468b0885f5e29df5` | MIT OR Apache-2.0 | `crates/uniscribe` (D752): ScriptItemize's UAX #9 levels over UTF-16 | Already in cosmic-text's closure; now direct. Adds no package. |
+| `unicode-script` | 0.5.9 (`=0.5.9`, `default-features = false`) | crates.io; crate SHA-256 `aa04c955db05429d464c74d495c1ee677e1866e783a4c3747f9c0cef7756cabf` | MIT OR Apache-2.0 | `crates/uniscribe` (D752): UAX #24 scripts and minwine's `eScript` table | Already in the closure; now direct. Adds no package. |
+| `unicode-linebreak` | 0.1.5 (`=0.1.5`, `default-features = false`) | crates.io; crate SHA-256 `3b09c83c3c29d37506a3e260c08c03743a6bb66a9cd432c6934ab501a190571f` | Apache-2.0 | `crates/uniscribe` (D752): ScriptBreak's UAX #14 soft breaks | Already in the closure; now direct. Adds no package. |
+| `unicode-segmentation` | 1.13.3 (`=1.13.3`, `default-features = false`) | crates.io; crate SHA-256 `c6f5d3c3b1bf09027a88a6bc961fc00497d651009560b5463668dc81b0fa87a8` | MIT OR Apache-2.0 | `crates/uniscribe` (D752): UAX #29 grapheme clusters and word bounds | Already in the closure; now direct. Adds no package. |
 
 Its closure adds 37 crates.io packages, pinned by `Cargo.lock`:
 - bitflags, bytemuck, bytemuck_derive, core_maths;
@@ -64,6 +69,11 @@ Its closure adds 37 crates.io packages, pinned by `Cargo.lock`:
 - unicode-bidi, unicode-ident, unicode-linebreak, unicode-script,
   unicode-segmentation;
 - yazi, zeno.
+
+The five D752 rows add no package to `Cargo.lock`; the `unsafe` lines of
+their `src/` at these versions: harfrust 22, unicode-bidi 1, the other
+three 0. `crates/uniscribe` is `no_std` with `alloc` and runs on the host
+only (D752 §1: usp10's guest DLL has no global allocator, D682).
 
 libc is already pinned in §1a. Their licences are MIT, Apache-2.0, Zlib
 or Unicode-3.0, alone or as alternatives. self_cell is "Apache-2.0 OR

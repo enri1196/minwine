@@ -280,7 +280,7 @@ fn draw(f: &skrifa::FontRef, gid: GlyphId, ppem: f32, unhinted: bool) -> Option<
 impl Engine {
     /// The face of `f` with `g` over its data; also whether the face is
     /// italic itself (else an italic is simulated).
-    fn with_face<R>(&mut self, f: &Font, g: impl FnOnce(&skrifa::FontRef, bool) -> Option<R>) -> Option<R> {
+    pub(crate) fn with_face<R>(&mut self, f: &Font, g: impl FnOnce(&skrifa::FontRef, bool) -> Option<R>) -> Option<R> {
         let db = self.system().db();
         let italic_face = db.face(f.id)?.style != fontdb::Style::Normal;
         db.with_face_data(f.id, |data, index| g(&skrifa::FontRef::from_index(data, index).ok()?, italic_face))?

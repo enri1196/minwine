@@ -1,0 +1,56 @@
+*** Dumping AST Record Layout
+Type: struct tag_SCRIPT_VISATTR
+Layout: <ASTRecordLayout
+  Size:16
+  DataSize:16
+  Alignment:16
+  FieldOffsets: [0, 4, 5, 6, 7, 8]>
+*** Dumping AST Record Layout
+Type: struct tag_SCRIPT_STATE
+Layout: <ASTRecordLayout
+  Size:16
+  DataSize:16
+  Alignment:16
+  FieldOffsets: [0, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]>
+*** Dumping AST Record Layout
+Type: struct tag_SCRIPT_ANALYSIS
+Layout: <ASTRecordLayout
+  Size:32
+  DataSize:32
+  Alignment:16
+  FieldOffsets: [0, 10, 11, 12, 13, 14, 15, 16]>
+*** Dumping AST Record Layout
+Type: struct _ABC
+Layout: <ASTRecordLayout
+  Size:96
+  DataSize:96
+  Alignment:32
+  FieldOffsets: [0, 32, 64]>
+*** Dumping AST Record Layout
+Type: struct tagGOFFSET
+Layout: <ASTRecordLayout
+  Size:64
+  DataSize:64
+  Alignment:32
+  FieldOffsets: [0, 32]>
+*** Dumping AST Record Layout
+Type: struct tag_SCRIPT_LOGATTR
+Layout: <ASTRecordLayout
+  Size:8
+  DataSize:8
+  Alignment:8
+  FieldOffsets: [0, 1, 2, 3, 4, 5]>
+*** Dumping AST Record Layout
+Type: struct tag_SCRIPT_CONTROL
+Layout: <ASTRecordLayout
+  Size:32
+  DataSize:32
+  Alignment:32
+  FieldOffsets: [0, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]>
+*** Dumping AST Record Layout
+Type: struct tag_SCRIPT_ITEM
+Layout: <ASTRecordLayout
+  Size:64
+  DataSize:64
+  Alignment:32
+  FieldOffsets: [0, 32]>

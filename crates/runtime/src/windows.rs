@@ -1942,6 +1942,10 @@ impl<H: Host> Runtime<H> {
         if let Some(r) = self.network_call(operation, a) {
             return r.map_err(Error::Win);
         }
+        // Nor does usp10's (D752).
+        if let Some(r) = self.uniscribe_call(operation, a) {
+            return r.map_err(Error::Win);
+        }
         // Nor does xinput1_4's gamepad operation (D454).
         if let Some(r) = self.gamepad_call(operation, a) {
             return r.map_err(Error::Win);

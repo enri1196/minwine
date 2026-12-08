@@ -546,6 +546,7 @@ mod apc;
 mod audio;
 mod dinput;
 mod gamepad;
+mod uniscribe;
 mod windows;
 mod write_watch;
 mod xaudio2;

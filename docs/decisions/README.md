@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-739 entries: 728 active, 11 superseded.
+740 entries: 729 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -747,7 +747,7 @@ is in `claude.md`, section "Decisions".
 | D732 | M9 Task 45: the target scripts amended from the first runs (amends D242) | active | M9 | — | — | [D732-m9-task-45-the-target-scripts-amended-from-the-first-runs-amends-d242.md](D732-m9-task-45-the-target-scripts-amended-from-the-first-runs-amends-d242.md) |
 | D733 | M9 Task 45: target runs in an owned headless sway; input through wtype and sway's seat commands | active | M9 | D734 | — | [D733-m9-task-45-target-runs-in-an-owned-headless-sway-input-through-wtype-and-sway-s-seat-commands.md](D733-m9-task-45-target-runs-in-an-owned-headless-sway-input-through-wtype-and-sway-s-seat-commands.md) |
 | D734 | M9 Task 45: keys through xtask's own virtual keyboard with a real keymap (rustix in xtask); SumatraPDF's second instance exits 1 (amends D733, D542) | active | M9 | — | — | [D734-m9-task-45-keys-through-xtask-s-own-virtual-keyboard-with-a-real-keymap-rustix-in-xtask-sumatrapdf-s-second-instance-exits-1.md](D734-m9-task-45-keys-through-xtask-s-own-virtual-keyboard-with-a-real-keymap-rustix-in-xtask-sumatrapdf-s-second-instance-exits-1.md) |
-| D735 | M9 Task 46: absent DLLs, generated System32 images with no exports whose imports fail closed (amends D224) | active | M9 | D739, D743, D744, D745, D749, D750 | — | [D735-m9-task-46-absent-dlls-generated-system32-images-with-no-exports-whose-imports-fail-closed-amends-d224.md](D735-m9-task-46-absent-dlls-generated-system32-images-with-no-exports-whose-imports-fail-closed-amends-d224.md) |
+| D735 | M9 Task 46: absent DLLs, generated System32 images with no exports whose imports fail closed (amends D224) | active | M9 | D739, D743, D744, D745, D749, D750, D752 | — | [D735-m9-task-46-absent-dlls-generated-system32-images-with-no-exports-whose-imports-fail-closed-amends-d224.md](D735-m9-task-46-absent-dlls-generated-system32-images-with-no-exports-whose-imports-fail-closed-amends-d224.md) |
 | D736 | bcryptprimitives.dll's ProcessPrng moves from M11 to M9 (amends D195, D568) | active | M9 | D742 | — | [D736-bcryptprimitives-processprng-moves-from-m11-to-m9-amends-d195-d568.md](D736-bcryptprimitives-processprng-moves-from-m11-to-m9-amends-d195-d568.md) |
 | D737 | M9 Task 46: msimg32, sensapi, InternetCrackUrl, GetUserProfileDirectoryW and ProcessPrng | active | M9 | — | — | [D737-m9-task-46-msimg32-sensapi-internetcrackurl-getuserprofiledirectoryw-and-processprng.md](D737-m9-task-46-msimg32-sensapi-internetcrackurl-getuserprofiledirectoryw-and-processprng.md) |
 | D738 | M9 Task 46 step 2: the functions the runs reach, and oleaut32's error-info recursion | active | M9 | D747 | — | [D738-m9-task-46-step-2-the-functions-the-runs-reach-and-oleaut32-s-error-info-recursion.md](D738-m9-task-46-step-2-the-functions-the-runs-reach-and-oleaut32-s-error-info-recursion.md) |
@@ -764,5 +764,6 @@ is in `claude.md`, section "Decisions".
 | D749 | M9 Task 46: ws2_32 (Winsock 2) over host sockets and the io_uring reactor (amends D735) | active | M9 | — | — | [D749-m9-task-46-ws2-32-winsock-2-over-host-sockets-and-the-io-uring-reactor-amends-d735.md](D749-m9-task-46-ws2-32-winsock-2-over-host-sockets-and-the-io-uring-reactor-amends-d735.md) |
 | D750 | M9 Task 46: winhttp.dll, real HTTP and HTTPS over hyper and rustls on minwine's io_uring reactor (amends D735) | active | M9 | D751 | — | [D750-m9-task-46-winhttp-over-hyper-and-rustls-on-the-io-uring-reactor-amends-d735.md](D750-m9-task-46-winhttp-over-hyper-and-rustls-on-the-io-uring-reactor-amends-d735.md) |
 | D751 | M9 Task 46: WinHTTP fully asynchronous, requests as futures on the reactor, one completion queue and one callback thread per process (amends D750) | active | M9 | — | — | [D751-m9-task-46-winhttp-fully-asynchronous-requests-as-reactor-futures-amends-d750.md](D751-m9-task-46-winhttp-fully-asynchronous-requests-as-reactor-futures-amends-d750.md) |
+| D752 | M9 Task 46: usp10 (Uniscribe), the seven functions OpenTTD 15.3 calls, over cosmic-text's shaper (amends D735) | active | M9 | — | — | [D752-m9-task-46-usp10-uniscribe-the-seven-functions-openttd-15-3-calls-over-cosmic-text-s-shaper-amends-d735.md](D752-m9-task-46-usp10-uniscribe-the-seven-functions-openttd-15-3-calls-over-cosmic-text-s-shaper-amends-d735.md) |
 
 <!-- index:end -->

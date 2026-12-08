@@ -1,0 +1,17 @@
+# M9 Task 46 follow-up (D752), self-checking (tests/guest-progs/t46_usp10.c):
+# usp10.dll's seven functions driven as OpenTTD 15.3's Uniscribe layouter
+# drives them: ScriptItemize with its grow loop (Latin, Latin and Hebrew,
+# Arabic in an RTL paragraph, digits inside Hebrew, control characters,
+# the documented errors); ScriptShape and ScriptPlace with a NULL DC first
+# (E_PENDING), a memory DC, the SCRIPT_UNDEFINED retry and the glyph
+# buffer's growth: a ligature, a kerning pair, a combining mark's cluster,
+# diacritic flag and GOFFSET, an RTL run in visual order, missing glyphs,
+# fNoGlyphIndex, the cache winning over the DC; ScriptLayout,
+# ScriptGetLogicalWidths, ScriptBreak and ScriptFreeCache; absent exports.
+# The case's own font (tools/gdi/make_test_fonts.py --shape). Learn's rules,
+# minwine's own where D752 says inferred; "observe" lines print values
+# whose Windows form is uncertain. No goldens; no native run yet.
+exe = t46_usp10.exe
+input = minwine-shape.ttf minwine-shape.ttf
+since = M9
+oracle = no

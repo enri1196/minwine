@@ -14,10 +14,18 @@ instructions.
   contours) and an unmapped triangle (glyph 5).
 - minwine-pair.ttc, family "Minwine Pair", Regular and Bold: a collection
   of two faces whose 'A' squares differ in width.
+- minwine-shape.ttf, family "Minwine Shape", Regular (usp10, D752), with
+  OpenType layout tables: 'a', 'e', 'f', 'i', 'x', '1', '2', the space,
+  U+0301 COMBINING ACUTE ACCENT (a mark), Hebrew alef, bet and gimel, an
+  'f_i' ligature (GSUB liga), the acute placed on 'a' and 'e' by GPOS
+  mark-to-base one pixel (64 units) above its own anchor, a kern of -64
+  units between 'a' and 'e', and GDEF glyph classes. It has no Arabic.
 
 Usage: python3 tools/gdi/make_test_fonts.py <out-dir> [<out-dir> ...]
 (the cases' copies: tests/conformance/gdi_glyph and gdi_glyph_selfcheck;
-fontTools 4.68.0 writes them byte for byte the same each run).
+fontTools 4.68.0 writes them byte for byte the same each run), and
+python3 tools/gdi/make_test_fonts.py --shape <out-dir> for
+minwine-shape.ttf alone (tests/conformance/t46_usp10).
 """
 
 import sys
@@ -71,7 +79,7 @@ def triangle(pen):
     pen.closePath()
 
 
-def build(family, style, weight, glyphs, cmap, names):
+def build(family, style, weight, glyphs, cmap, names, features=None):
     order = [g[0] for g in glyphs]
     fb = FontBuilder(UPEM, isTTF=True)
     fb.setupGlyphOrder(order)
@@ -86,6 +94,8 @@ def build(family, style, weight, glyphs, cmap, names):
         g.recalcBounds(glyf)
         hmtx[name] = (hmtx[name][0], getattr(g, "xMin", 0))
     fb.setupHorizontalHeader(ascent=896, descent=-256, lineGap=64, caretSlopeRise=1, caretSlopeRun=0)
+    if features:
+        fb.addOpenTypeFeatures(features)
     bold = weight >= 700
     fb.setupNameTable(names, windows=True, mac=False)
     fb.setupOS2(
@@ -151,7 +161,93 @@ def names(family, style, unique, full):
     }
 
 
+def acute(pen):
+    # Drawn above the x-height, left of its own origin: a mark has no
+    # advance, GPOS places it.
+    rect(pen, -192, 576, -64, 704)
+
+
+def one(pen):
+    rect(pen, 192, 0, 320, 640)
+
+
+def two(pen):
+    rect(pen, 64, 0, 448, 128)
+    rect(pen, 320, 128, 448, 384)
+    rect(pen, 64, 384, 448, 512)
+    rect(pen, 64, 512, 192, 640)
+
+
+# Layout tables of Minwine Shape (feaLib syntax).
+SHAPE_FEATURES = """
+languagesystem DFLT dflt;
+languagesystem latn dflt;
+languagesystem hebr dflt;
+table GDEF {
+    GlyphClassDef [space a e f i x one two alef bet gimel], [f_i], [acutecomb], ;
+} GDEF;
+feature liga {
+    sub f i by f_i;
+} liga;
+markClass acutecomb <anchor -128 640> @TOP;
+feature mark {
+    pos base [a e] <anchor 256 704> mark @TOP;
+} mark;
+feature kern {
+    pos a e -64;
+} kern;
+"""
+
+
+def shape_font():
+    return build(
+        "Minwine Shape",
+        "Regular",
+        400,
+        [
+            (".notdef", notdef, 512),
+            ("space", lambda p: None, 256),
+            ("a", lambda p: rect(p, 64, 0, 448, 448), 512),
+            ("e", lambda p: rect(p, 64, 0, 448, 448), 512),
+            ("f", lambda p: rect(p, 64, 0, 320, 704), 384),
+            ("i", lambda p: rect(p, 64, 0, 192, 640), 256),
+            ("f_i", lambda p: rect(p, 64, 0, 512, 704), 576),
+            ("x", triangle, 640),
+            ("one", one, 512),
+            ("two", two, 512),
+            ("acutecomb", acute, 0),
+            ("alef", lambda p: rect(p, 64, 0, 448, 640), 512),
+            ("bet", frame, 704),
+            ("gimel", lambda p: rect(p, 64, 0, 320, 640), 384),
+        ],
+        {
+            0x20: "space",
+            0xA0: "space",
+            0x31: "one",
+            0x32: "two",
+            0x61: "a",
+            0x65: "e",
+            0x66: "f",
+            0x69: "i",
+            0x78: "x",
+            0x301: "acutecomb",
+            0x5D0: "alef",
+            0x5D1: "bet",
+            0x5D2: "gimel",
+        },
+        names("Minwine Shape", "Regular", "Minwine Shape Unique 1.000", "Minwine Shape Full"),
+        SHAPE_FEATURES,
+    )
+
+
 def main(dirs):
+    if dirs[0] == "--shape":
+        font = shape_font()
+        for d in dirs[1:]:
+            out = Path(d)
+            out.mkdir(parents=True, exist_ok=True)
+            font.save(out / "minwine-shape.ttf")
+        return
     test = build(
         "Minwine Test",
         "Regular",

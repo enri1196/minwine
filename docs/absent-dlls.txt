@@ -14,5 +14,4 @@ iphlpapi.dll
 opengl32.dll
 secur32.dll
 setupapi.dll
-usp10.dll
 winspool.drv

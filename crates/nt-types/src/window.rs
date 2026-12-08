@@ -305,7 +305,11 @@ pub const XAUDIO2: u32 = 115;
 /// Task 46, D737). sensapi's, not user32's: it gives the thread no
 /// message queue.
 pub const NETWORK: u32 = 116;
-pub const LAST: u32 = NETWORK;
+/// `[selector, ...]`: Uniscribe's itemization, shaping, placement and
+/// breaking ([`uniscribe`] selectors, M9 Task 46, D752). usp10's, not
+/// user32's: it gives the thread no message queue.
+pub const UNISCRIBE: u32 = 117;
+pub const LAST: u32 = UNISCRIBE;
 
 /// A RELATION CHILD_FROM_POINT flag of user32's own, above the u32 CWP_*
 /// flags: the mouse hit test, which window regions and layered windows'
@@ -1232,6 +1236,35 @@ pub mod network {
     /// interfaces, 0 for no connection; ERROR_NOT_SUPPORTED (50) when the
     /// host's interfaces cannot be listed.
     pub const ALIVE: u64 = 0;
+}
+
+/// [`UNISCRIBE`] selectors (D752 §11). The value is the HRESULT the
+/// function returns; the error is ERROR_NOACCESS (998) only when a guest
+/// buffer cannot be read or written. A pointer argument of 0 is NULL.
+/// Structures are `nt_types::abi`'s `usp10` ones.
+pub mod uniscribe {
+    /// `[hdc, logfont out*]`: the LOGFONTW (92 bytes) of the DC's current
+    /// font, for a new script cache; E_INVALIDARG for a handle that is not
+    /// a DC.
+    pub const FONT: u64 = 0;
+    /// `[chars*, count, max items, control*, state*, items out*, count
+    /// out*]`: ScriptItemize.
+    pub const ITEMIZE: u64 = 1;
+    /// `[logfont*, chars*, count, max glyphs, analysis*, glyphs out*,
+    /// clusters out*, visattr out*, count out*]`: ScriptShape with the
+    /// cache's font.
+    pub const SHAPE: u64 = 2;
+    /// `[logfont*, glyphs*, count, visattr*, analysis*, advances out*,
+    /// offsets out*, abc out*]`: ScriptPlace with the cache's font.
+    pub const PLACE: u64 = 3;
+    /// `[chars*, count, logattr out*]`: ScriptBreak.
+    pub const BREAK: u64 = 4;
+    /// `[count, levels*, visual-to-logical out*, logical-to-visual out*]`:
+    /// ScriptLayout.
+    pub const LAYOUT: u64 = 5;
+    /// `[analysis*, chars, glyphs, glyph widths*, clusters*, widths
+    /// out*]`: ScriptGetLogicalWidths.
+    pub const LOGICAL_WIDTHS: u64 = 6;
 }
 
 /// [`MOUSE`] selectors (D429 to D432).

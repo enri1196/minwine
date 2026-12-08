@@ -1,0 +1,11 @@
+pid 18008: kernelbase.dll!CompareStringEx
+pid 18008: kernelbase.dll!EnumSystemLocalesEx
+pid 18008: kernelbase.dll!GetDateFormatEx
+pid 18008: kernelbase.dll!GetTimeFormatEx
+pid 18008: kernelbase.dll!GetUserDefaultLocaleName
+pid 18008: kernelbase.dll!IsValidLocaleName
+pid 18008: kernelbase.dll!LCIDToLocaleName
+pid 18008: kernelbase.dll!LocaleNameToLCID
+pid 18008: kernel32.dll!CompareStringEx
+pid 18008: gdi32.dll!GetFontResourceInfoW
+pid 18008: combase.dll!RoGetActivationFactory

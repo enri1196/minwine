@@ -1,0 +1,13 @@
+; Exports of our usp10.dll (D752): the seven Uniscribe functions OpenTTD
+; 15.3 calls. Every other usp10 function, the ScriptString* family
+; included, is absent (D54, D735): a fail-closed thunk for a static
+; import, NULL from GetProcAddress.
+LIBRARY usp10.dll
+EXPORTS
+ScriptBreak
+ScriptFreeCache
+ScriptGetLogicalWidths
+ScriptItemize
+ScriptLayout
+ScriptPlace
+ScriptShape

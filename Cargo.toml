@@ -40,6 +40,15 @@ zeno = { version = "=0.3.3", default-features = false, features = ["eval", "std"
 # guest bytes. Default features off: no SSE paths (`sse`), no std (`std`
 # only adds runtime CPU detection and std::error::Error).
 zune-png = { version = "=0.5.2", default-features = false }
+# Uniscribe (M9 Task 46, D752): usp10's itemization, bidi levels and breaks
+# on the host (crates/uniscribe), and harfrust for its single-font shaping
+# (crates/text). All are in cosmic-text's closure at these versions, so the
+# direct dependencies add no package to Cargo.lock.
+harfrust = { version = "=0.5.2", default-features = false }
+unicode-bidi = { version = "=0.3.18", default-features = false, features = ["hardcoded-data"] }
+unicode-script = { version = "=0.5.9", default-features = false }
+unicode-linebreak = { version = "=0.1.5", default-features = false }
+unicode-segmentation = { version = "=1.13.3", default-features = false }
 # bcrypt's primitives (M9 Task 36, D580, D586): RustCrypto at their newest
 # versions, no defaults (no alloc), each crate's zeroize feature on.
 digest = { version = "=0.11.3", default-features = false, features = ["zeroize"] }
@@ -140,6 +149,7 @@ keyboard = { path = "crates/keyboard" }
 gdi = { path = "crates/gdi" }
 text = { path = "crates/text" }
 gdiplus = { path = "crates/gdiplus" }
+uniscribe = { path = "crates/uniscribe" }
 display = { path = "crates/display" }
 nt-layer = { path = "crates/nt-layer" }
 gateway = { path = "crates/gateway" }

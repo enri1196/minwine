@@ -1,0 +1,23 @@
+[package]
+name = "usp10"
+description = "Our usp10.dll (M9 Task 46, D752): the seven Uniscribe functions OpenTTD 15.3 calls (ScriptItemize, ScriptShape, ScriptPlace, ScriptLayout, ScriptBreak, ScriptGetLogicalWidths, ScriptFreeCache), with the itemization, shaping and placement on the host. The rest of usp10 is absent."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+nt-types.workspace = true
+guest-common.workspace = true
+
+[build-dependencies]
+guest-build.workspace = true
+
+[lints]
+workspace = true

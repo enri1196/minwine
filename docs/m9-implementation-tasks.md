@@ -3856,6 +3856,39 @@ concurrent requests on the real reactor ran with every future on the
 reactor's one thread and no thread per request, and OpenTTD still stops
 at `usp10.dll!ScriptItemize` with the same lookup-miss log (round 2 in
 `docs/m9-evidence/task46-openttd/README.md`).
+Follow-up after close, Uniscribe (2026-12-07, D752, amends D735; the
+brief's scope: the seven usp10 functions OpenTTD 15.3 calls, with full
+documented behaviour for the flags and fields it uses): usp10.dll is a
+guest DLL (base `0x3FF8_2800_0000`, importing ntdll alone) and leaves
+`docs/absent-dlls.txt`. It keeps the script cache (a process-heap block
+with the DC font's LOGFONTW, `E_PENDING` with no cache and no DC) and
+checks the arguments; everything else is window-bridge operation 117
+(`UNISCRIBE`, seven selectors), which gives the thread no queue. D682's
+refusing allocator puts the logic in the host, a deviation D752 §1
+records: `crates/uniscribe` (`no_std` + `alloc`: itemizing over
+unicode-bidi and unicode-script, breaks over unicode-linebreak and
+unicode-segmentation, ScriptLayout's L2, clusters and logical widths) and
+`text::shape` (harfrust 0.5.2, cosmic-text's own shaper, in the realized
+face alone; a memo of 64 shaping results for ScriptPlace). `eScript` is
+minwine's own numbering (D752 §3). D752 labels each rule "doc" or
+"inferred". Tests: 36 `uniscribe` host tests, 8 `text::shape` tests and 2
+runtime bridge tests over the case's own font (`make_test_fonts.py
+--shape`, 1,640 bytes: a ligature, a mark anchor, a kerning pair, Hebrew;
+no system font decides a result); self-checking case `t46_usp10` driving
+the seven as OpenTTD does, with `observe` lines for eScript, GOFFSET and
+ABC. Rule `t46-usp10` (T46, `target-blockers`) replaces `absent-usp10`;
+seven `partial` rows. OpenTTD (round 3 in
+`docs/m9-evidence/task46-openttd/README.md`): no fail-closed stop any
+more; the run ends at the 300 s timeout on OpenTTD's "Missing graphics"
+window, its text drawn through usp10, with the same eleven lookup misses.
+`minwine run` without `--work-dir` makes the exe's folder the guest's
+current directory, so `-c openttd.cfg`, `private.cfg` and the staged
+OpenGFX are looked for in `openttd-15.3-windows-win64\`; a diagnostic run
+with `--work-dir` on the app directory passes every check of the case
+(the console log byte for byte, `OTTX`, exit 0). Which fix to take
+(runner, CLI default or case) is the user's call. Left: that call; a
+native run behind `t46_usp10` (eScript numbers, GOFFSET signs, ABC, item
+splits of digits and controls).
 
 Execution record
 Owner / agent / session: main session (enri1196) with implementation subagents (steps 1 to 4 in the shared checkout; the corpus confirmation and the Doom performance slice in separate worktrees, cherry-picked); a cloud session (Winsock, pull request 21, merged after close).
