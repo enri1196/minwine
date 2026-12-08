@@ -28,6 +28,7 @@ heap-core = { path = "../crates/heap-core" }
 manifest = { path = "../crates/manifest" }
 com = { path = "../crates/com" }
 shell = { path = "../crates/shell" }
+commdlg = { path = "../crates/commdlg" }
 inet = { path = "../crates/inet" }
 controls = { path = "../crates/controls" }
 crt = { path = "../crates/crt" }

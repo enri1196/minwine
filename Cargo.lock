@@ -433,6 +433,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "commdlg"
+version = "0.0.0"
+dependencies = [
+ "shell",
+]
+
+[[package]]
 name = "const-oid"
 version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

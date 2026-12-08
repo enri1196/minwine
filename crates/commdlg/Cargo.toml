@@ -1,0 +1,13 @@
+[package]
+name = "commdlg"
+description = "The common dialogs' pure rules for comdlg32.dll (M9 Task 46, D753): filter strings, typed-name resolution, the OPENFILENAME result layout and its offsets, default extensions, the buffer-too-small rule, the colour dialog's spectrum arithmetic and the font dialog's sizes. no_std without alloc; host-tested, shared with the guest DLL."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+shell.workspace = true
+
+[lints]
+workspace = true
