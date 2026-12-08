@@ -124,6 +124,12 @@ pub extern "system" fn DocumentPropertiesW(
 /// `int DeviceCapabilitiesW(LPCWSTR pDevice, LPCWSTR pPort, WORD
 /// fwCapability, LPWSTR pOutput, const DEVMODEW *pDevMode)`: -1, no printer
 /// of the name (D753 §8).
-pub extern "system" fn DeviceCapabilitiesW(_device: u64, _port: u64, _capability: u16, _output: u64, _devmode: u64) -> i32 {
+pub extern "system" fn DeviceCapabilitiesW(
+    _device: u64,
+    _port: u64,
+    _capability: u16,
+    _output: u64,
+    _devmode: u64,
+) -> i32 {
     fail(ERROR_INVALID_PRINTER_NAME, -1)
 }

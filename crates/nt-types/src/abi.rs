@@ -30,6 +30,7 @@ use core::mem::size_of;
 mod actctx;
 mod audioclient;
 mod commctrl;
+mod commdlg;
 mod console;
 mod delayload;
 mod dinput;
@@ -80,6 +81,11 @@ pub use commctrl::{
     NmTrbThumbPosChanging, NmTtDispInfoA, NmTtDispInfoW, PropSheetPageW, RbHitTestInfo, RebarBandInfoW, RebarInfo,
     TaskDialogButton, TaskDialogConfig, TbAddBitmap, TbButton, TbButtonInfoW, TbInsertMark, TbMetrics, TcHitTestInfo,
     TcItemW, TtGetTitle, TtHitTestInfoW, TtToolInfoW,
+};
+pub use commdlg::{
+    ChooseColorW, ChooseFontW, ComdlgFilterSpec, IEnumShellItemsVtbl, IFileDialogControlEventsVtbl,
+    IFileDialogCustomizeVtbl, IFileDialogEventsVtbl, IFileOpenDialogVtbl, IFileSaveDialogVtbl, IOleWindowVtbl,
+    IShellItemArrayVtbl, OfNotifyW, OpenFileNameW, PrintDlgExW, PrintDlgW,
 };
 pub use console::{
     CharInfo, ConsoleCursorInfo, ConsoleReadConsoleControl, ConsoleScreenBufferInfo, ConsoleScreenBufferInfoEx, Coord,

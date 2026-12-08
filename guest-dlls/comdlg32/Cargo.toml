@@ -1,0 +1,24 @@
+[package]
+name = "comdlg32"
+description = "Our comdlg32.dll (M9 Task 46, D753): the file dialogs (GetOpenFileName, GetSaveFileName and the FileOpenDialog and FileSaveDialog COM classes), ChooseColor, ChooseFont, the print dialogs over a machine with no printer, and CommDlgExtendedError."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+nt-types.workspace = true
+guest-common.workspace = true
+commdlg.workspace = true
+
+[build-dependencies]
+guest-build.workspace = true
+
+[lints]
+workspace = true

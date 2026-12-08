@@ -8,7 +8,6 @@
 # entry. An entry leaves this list when minwine implements its DLL. Each
 # entry has its own `absent-<name>` rule in docs/m9-scope-rules.tsv.
 # One lowercase file name per line, sorted.
-comdlg32.dll
 dsound.dll
 iphlpapi.dll
 opengl32.dll

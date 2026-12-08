@@ -15,14 +15,16 @@
 //! edition's values and the update revision 8037 from the client run,
 //! level 10 (Task 39, D631 item 2, D635 item 2) the CNG configuration and
 //! provider registrations from native run r1 ([`cng_entries`]), level 11
-//! (Task 41, D667 item 2) the UI-language values ([`uilang_entries`]).
+//! (Task 41, D667 item 2) the UI-language values ([`uilang_entries`]),
+//! level 12 (Task 46, D753 §4) the common file dialogs' classes
+//! ([`dialog_entries`]).
 
 use crate::hive::Txn;
 use crate::tree::{ROOT, flags};
 use crate::{Error, HiveKind, utf16};
 
 /// The newest seed level.
-pub const LEVEL: u32 = 11;
+pub const LEVEL: u32 = 12;
 
 pub const REG_SZ: u32 = 1;
 pub const REG_EXPAND_SZ: u32 = 2;
@@ -345,6 +347,41 @@ fn com_entries() -> Vec<Entry> {
     out
 }
 
+/// The common file dialogs' classes (D753 §4): the class key, its
+/// server key and the class's name (inferred).
+pub const FILE_DIALOG_CLASSES: [(&str, &str, &str); 2] = [
+    (
+        r"SOFTWARE\Classes\CLSID\{DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7}",
+        r"SOFTWARE\Classes\CLSID\{DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7}\InprocServer32",
+        "File Open Dialog",
+    ),
+    (
+        r"SOFTWARE\Classes\CLSID\{C0B4E2F3-BA21-4773-8DBA-335EC946EB8B}",
+        r"SOFTWARE\Classes\CLSID\{C0B4E2F3-BA21-4773-8DBA-335EC946EB8B}\InprocServer32",
+        "File Save Dialog",
+    ),
+];
+
+/// comdlg32's server path, REG_EXPAND_SZ as D512 found Windows spelling
+/// mmdevapi's (D753 §4, inferred for comdlg32).
+pub const COMDLG32_SERVER: &str = r"%SystemRoot%\System32\comdlg32.dll";
+
+/// Level 12 (M9 Task 46, D753 §4): `CLSID_FileOpenDialog` and
+/// `CLSID_FileSaveDialog`, served by minwine's comdlg32.dll, in D460's
+/// shape with `ThreadingModel` `Apartment` (inferred).
+fn dialog_entries() -> Vec<Entry> {
+    let key = |path| Entry { level: 12, hive: HiveKind::Machine, path, flags: 0, values: Vec::new() };
+    let mut out = Vec::new();
+    for (class, server, name) in FILE_DIALOG_CLASSES {
+        out.push(Entry { values: vec![("", REG_SZ, sz(name))], ..key(class) });
+        out.push(Entry {
+            values: vec![("", REG_EXPAND_SZ, sz(COMDLG32_SERVER)), ("ThreadingModel", REG_SZ, sz("Apartment"))],
+            ..key(server)
+        });
+    }
+    out
+}
+
 /// MMDeviceEnumerator's class key and its server key (D479): the class
 /// `CLSID_MMDeviceEnumerator` of `<mmdeviceapi.h>`, served by minwine's
 /// mmdevapi.dll.
@@ -591,7 +628,8 @@ pub(crate) fn apply(txn: &mut Txn<'_>, hive: HiveKind, ctx: &Context<'_>) -> Res
         .chain(version_entries())
         .chain(client_entries())
         .chain(cng_entries())
-        .chain(uilang_entries());
+        .chain(uilang_entries())
+        .chain(dialog_entries());
     let old = superseded();
     for e in all.filter(|e| e.hive == hive && e.level > from) {
         let comps: Vec<&str> = e.path.split('\\').collect();

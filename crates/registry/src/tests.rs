@@ -362,7 +362,7 @@ fn a_level_4_store_gains_the_mmdevice_enumerator_class() {
         seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
     }
     assert_eq!(t.seed_level(), seed::LEVEL);
-    assert_eq!(seed::LEVEL, 11);
+    assert_eq!(seed::LEVEL, 12);
     let c = t.key(find(&t, class).unwrap()).unwrap();
     // D507: the class's name (level 6), as native runs r1 and r2 show it.
     assert_eq!(c.value(&u("")).map(|v| (v.ty, v.data.clone())), Some((REG_SZ, seed::sz("MMDeviceEnumerator class"))));
@@ -1378,4 +1378,34 @@ fn a_level_9_store_gains_the_cng_configuration_and_keeps_a_programs_value() {
     let k = t.key(t.lookup(ROOT, &refs).unwrap()).unwrap();
     assert_eq!(k.value(&u("Flags")).map(|v| v.data.clone()), Some(seed::dword(1)));
     assert_eq!(k.subkey_count(), 11, "r1 registry-cfg-key Local/Default subkeys=11");
+}
+
+#[test]
+fn an_older_store_gains_the_file_dialog_classes() {
+    let mut t = Tree::new(1);
+    let ctx = seed::Context { sid: "S-1-5-21-1-2-3-1001", user: "u" };
+    let find = |t: &Tree, p: &str| {
+        let comps: Vec<Vec<u16>> = p.split('\\').map(u).collect();
+        let refs: Vec<&[u16]> = comps.iter().map(Vec::as_slice).collect();
+        t.lookup(ROOT, &refs)
+    };
+    {
+        let mut txn = crate::Txn::new(&mut t, 1, BOOT_A);
+        txn.set_seed_level(11).unwrap();
+        seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
+    }
+    assert_eq!(t.seed_level(), 12);
+    for (class, server, name) in seed::FILE_DIALOG_CLASSES {
+        let c = t.key(find(&t, class).unwrap()).unwrap();
+        assert_eq!(c.value(&u("")).map(|v| (v.ty, v.data.clone())), Some((REG_SZ, seed::sz(name))));
+        let s = t.key(find(&t, server).unwrap()).unwrap();
+        assert_eq!(
+            s.value(&u("")).map(|v| (v.ty, v.data.clone())),
+            Some((seed::REG_EXPAND_SZ, seed::sz(seed::COMDLG32_SERVER)))
+        );
+        assert_eq!(
+            s.value(&u("ThreadingModel")).map(|v| (v.ty, v.data.clone())),
+            Some((REG_SZ, seed::sz("Apartment")))
+        );
+    }
 }
