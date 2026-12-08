@@ -5,6 +5,8 @@ use nt_types::vulkan::{self, Command, ExtKind, Origin, result};
 
 /// `VK_KHR_win32_surface`, served by minwine over the next two.
 pub const WIN32_SURFACE: &str = "VK_KHR_win32_surface";
+/// `VK_KHR_WIN32_SURFACE_SPEC_VERSION` in the pinned registry.
+pub const WIN32_SURFACE_SPEC_VERSION: u32 = 6;
 pub const SURFACE: &str = "VK_KHR_surface";
 pub const WAYLAND_SURFACE: &str = "VK_KHR_wayland_surface";
 

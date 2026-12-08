@@ -10,7 +10,7 @@
 #[rustfmt::skip]
 mod table;
 
-pub use table::{BY_NAME, COMMANDS, EXTENSIONS, HEADER_VERSION, REGISTRY};
+pub use table::{BY_NAME, COMMANDS, EXTENSIONS, HEADER_VERSION, REGISTRY, STRUCTURES};
 
 /// The number of argument slots in a `MinwineVulkan` block. The registry's
 /// longest command takes 15 parameters.
@@ -121,6 +121,9 @@ pub struct Command {
     pub params: u8,
     /// Bit `i` is set when parameter `i` is a `float` passed by value.
     pub floats: u16,
+    /// Bit `i` is set when parameter `i` is a `const VkAllocationCallbacks*`,
+    /// which the host passes as NULL (D754 "Filtering").
+    pub allocator: u16,
     pub ret: Ret,
     pub dispatch: Dispatch,
     pub origin: Origin,
@@ -157,6 +160,20 @@ pub struct Extension {
     pub platform: Option<&'static str>,
     /// Marked `provisional` in the registry.
     pub provisional: bool,
+}
+
+/// A structure with a fixed `sType`, for copying `pNext` chains.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Structure {
+    pub stype: u32,
+    /// Its size on x86-64, Windows and Linux alike.
+    pub size: u32,
+    pub name: &'static str,
+}
+
+/// The structure whose `sType` is `stype`.
+pub fn structure(stype: u32) -> Option<&'static Structure> {
+    STRUCTURES.binary_search_by_key(&stype, |s| s.stype).ok().map(|i| &STRUCTURES[i])
 }
 
 /// A command's index by name.
@@ -231,6 +248,20 @@ mod tests {
         // The longest commands.
         assert_eq!(command(command_index("vkCmdWaitEvents").unwrap()).unwrap().params, 11);
         assert_eq!(command(command_index("vkCmdTraceRaysNV").unwrap()).unwrap().params, 15);
+    }
+
+    #[test]
+    fn structures() {
+        assert!(STRUCTURES.windows(2).all(|w| w[0].stype < w[1].stype));
+        let s = structure(1).unwrap();
+        assert_eq!((s.name, s.size), ("VkInstanceCreateInfo", 64));
+        assert_eq!(structure(0).unwrap().size, 48, "VkApplicationInfo");
+        assert_eq!(structure(stype::DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT).unwrap().size, 48);
+        assert_eq!(structure(3).unwrap().size, 72, "VkDeviceCreateInfo");
+        assert_eq!(structure(1_000_059_001).unwrap().size, 840, "VkPhysicalDeviceProperties2");
+        for s in stype::WITH_CALLBACKS {
+            assert!(structure(s).is_some(), "{s}");
+        }
     }
 
     #[test]

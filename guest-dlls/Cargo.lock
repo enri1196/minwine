@@ -1483,6 +1483,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "vulkan-1"
+version = "0.0.0"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "nt-types",
+]
+
+[[package]]
 name = "wasapi"
 version = "0.0.0"
 dependencies = [

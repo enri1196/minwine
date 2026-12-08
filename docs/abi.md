@@ -203,6 +203,7 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 156 | NtResetWriteWatch | Local | 3 |
 | 157 | MinwineSocket | Broker | 7 |
 | 158 | MinwineHttp | Broker | 7 |
+| 159 | MinwineVulkan | Local | 3 |
 
 Numbers 94 to 100 are the completion-port calls ("M9 completion ports and
 thread-pool I/O" below).
@@ -531,6 +532,7 @@ each DLL's `build.rs`.
 | gdiplus.dll (M9 Task 46, D744) | `0x3FF8_2600_0000` |
 | winhttp.dll (M9 Task 46, D750) | `0x3FF8_2700_0000` |
 | usp10.dll (M9 Task 46, D752) | `0x3FF8_2800_0000` |
+| vulkan-1.dll (M10, D754) | `0x3FF8_2B00_0000` |
 
 The absent DLLs of `docs/absent-dlls.txt` (D735) are not built from
 `guest-dlls/`: `cargo xtask guest-dlls` writes each as a PE with no
@@ -4906,16 +4908,68 @@ is not checked`.
   `crates/nt-types/src/vulkan/table.rs`. It has 677 commands: the 594 that
   Vulkan 1.0 to 1.3 or a `vulkan` extension requires, and their 83
   aliases. An alias has its own entry and origin, with its target's shape.
-- **A command's index** is its position in the table. It will be the
-  `command` argument of `MinwineVulkan` (slice 2). It never changes: the
+- **A command's index** is its position in the table, and the
+  `command` argument of `MinwineVulkan`. It never changes: the
   generator keeps the committed order and appends a newer registry's new
   commands, and refuses a registry that drops one.
 - **A command's shape** is its number of parameters (at most 15) and a
   mask of its `float` parameters (at most 3), its return kind and its
-  dispatch kind (from its first parameter). The block the guest will pass
+  dispatch kind (from its first parameter). The block the guest passes
   holds `nt_types::vulkan::BLOCK_SLOTS` (16) `u64` slots, one per
   parameter in order: integers and pointers zero-extended, a `float`'s
   bits in the low 32 bits.
-- **Syscall 159** (`MinwineVulkan`, Local, argc 3: command, block, result)
-  and the image base `0x3FF8_2B00_0000` of `vulkan-1.dll` are reserved by
-  D754 and arrive with slice 2.
+- **Syscall 159** `MinwineVulkan(command, block, result)` (Local, slice
+  2) runs one command:
+  - `command` is the table index: one past the table is
+    `STATUS_INVALID_PARAMETER_1`;
+  - `block` points to the 16 slots, which the decode copies in: NULL or
+    unreadable is `STATUS_ACCESS_VIOLATION`;
+  - `result` is a writable `u64` that receives the command's `rax`
+    (a `VkResult` sign-extended from 32 bits, a `VkBool32`, a
+    `VkDeviceAddress`, a function's answer; 0 for `void`);
+  - `STATUS_SUCCESS` means the command ran, whatever its `VkResult`. A
+    pointer the host reads or writes for minwine's own rules that faults
+    is `STATUS_ACCESS_VIOLATION`; a dispatchable handle the host never
+    returned, or a command the host's loader lacks, is
+    `STATUS_INVALID_HANDLE`. On either, `result` is unwritten and the
+    DLL's thunk answers `VK_ERROR_INITIALIZATION_FAILED` (minwine's rule:
+    Vulkan leaves an invalid handle undefined).
+- **The guest DLL** `vulkan-1.dll` (image base `0x3FF8_2B00_0000`, no
+  imports) is `guest-dlls/vulkan-1`. Each command is a thunk generated
+  into `src/thunks.rs` (`extern "system"`, one typed parameter per
+  argument): it fills a block on its stack and makes the call. It
+  exports the core commands of Vulkan 1.0 to 1.3 and those of
+  `VK_KHR_surface`, `VK_KHR_swapchain`, `VK_KHR_display`,
+  `VK_KHR_display_swapchain` and `VK_KHR_win32_surface` (239 names,
+  `exports.def`, also generated). `vkGetInstanceProcAddr` and
+  `vkGetDeviceProcAddr` ask the host, which answers a command's index
+  plus 1 or 0; the DLL returns that command's thunk (the exported
+  function for an exported name) or NULL.
+- **The host's rules** are the `vulkan` crate's `engine`, over
+  `sys::vulkan`:
+  - the procedure addresses: with a NULL instance, the five global
+    commands only; through an instance, a command whose extension is not
+    hidden and that the host has; through a device, a device-level
+    command the host has;
+  - the version (`vkEnumerateInstanceVersion`,
+    `VkPhysicalDeviceProperties.apiVersion` and its `2` form) at most
+    1.3.275;
+  - the extensions: the host's, filtered (D754 "Filtering"); no layers
+    (an enumeration with a layer name is `VK_ERROR_LAYER_NOT_PRESENT`);
+  - `vkCreateInstance` and `vkCreateDevice` refuse a layer
+    (`VK_ERROR_LAYER_NOT_PRESENT`) or an extension not offered
+    (`VK_ERROR_EXTENSION_NOT_PRESENT`) and pass the host a copy of the
+    create info: the extension names rewritten, the callback structures
+    taken out of the `pNext` chain (nodes up to the last one removed are
+    copied by the generated sizes; an unknown structure before a removed
+    one is `VK_ERROR_INITIALIZATION_FAILED`), no layers, no allocator;
+  - every other command's `pAllocator` slot is passed as NULL;
+  - the handles that lead to a table are recorded when the host returns
+    them (instances, physical devices from either enumeration, devices,
+    queues, command buffers) and dropped with their owner;
+  - `vkCreateWin32SurfaceKHR` is `VK_ERROR_EXTENSION_NOT_PRESENT` and
+    `vkGetPhysicalDeviceWin32PresentationSupportKHR` `VK_FALSE` until
+    slice 3, and `VK_KHR_win32_surface` is not offered.
+- **Without a host loader** `vkCreateInstance` is
+  `VK_ERROR_INCOMPATIBLE_DRIVER`, the enumerations are empty and
+  `vkEnumerateInstanceVersion` answers 1.3.275.

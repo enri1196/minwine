@@ -1729,6 +1729,7 @@ dependencies = [
  "sys",
  "text",
  "uniscribe",
+ "vulkan",
  "xaudio2",
 ]
 

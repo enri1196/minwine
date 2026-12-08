@@ -130,6 +130,16 @@ impl<F: Copy> Registry<F> {
         Ok(())
     }
 
+    /// True for a live instance.
+    pub fn has_instance(&self, instance: u64) -> bool {
+        self.instances.contains_key(&instance)
+    }
+
+    /// The instance a device belongs to.
+    pub fn instance_of_device(&self, device: u64) -> Option<u64> {
+        self.devices.get(&device).map(|d| d.instance)
+    }
+
     /// The instance a physical device belongs to.
     pub fn instance_of(&self, physical: u64) -> Option<u64> {
         self.physical.get(&physical).copied()

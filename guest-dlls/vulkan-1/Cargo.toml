@@ -1,0 +1,24 @@
+[package]
+name = "vulkan-1"
+description = "Our vulkan-1.dll (M10, D754): the Vulkan commands as generated thunks, each one MinwineVulkan call to the host's Vulkan loader; vkGetInstanceProcAddr and vkGetDeviceProcAddr answer the thunks."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+name = "vulkan_1"
+crate-type = ["cdylib"]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+nt-types.workspace = true
+guest-common.workspace = true
+
+[build-dependencies]
+guest-build.workspace = true
+
+[lints]
+workspace = true

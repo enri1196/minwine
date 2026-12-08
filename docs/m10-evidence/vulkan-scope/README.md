@@ -130,11 +130,11 @@ use it, what does minwine map onto it, and what effect was observed.
 
 ## Slices
 
-1. **This one:** D754; the generator and the generated command table; the
+1. **Done** (evidence below): D754; the generator and the generated command table; the
    safe `vulkan` host crate (the surface contract's state, the Win32
    surface rules, the extension filter, the dispatch registry); `sys`'s
    loader and generic caller.
-2. Syscall 159, its decode and dispatch, the guest `vulkan-1.dll`, and a
+2. **Done** but for the case's run (evidence below): syscall 159, its decode and dispatch, the guest `vulkan-1.dll`, and a
    headless case (instance, device, buffer, a compute dispatch) on
    lavapipe.
 3. The surface: the owner thread's acquire and release, GDI's exclusivity,
@@ -166,6 +166,67 @@ use it, what does minwine map onto it, and what effect was observed.
 
   The module's own test of the float shapes passed there too.
 
+## Slice 2 evidence (2026-12-08)
+
+- **What is in.**
+  - Syscall 159 `MinwineVulkan`: its row, its decode (`LocalRequest::Vulkan`)
+    and the runtime's handler (`crates/runtime/src/vulkan.rs`).
+  - The `vulkan` crate's `engine`: one call, over a `Host` (the loader),
+    the guest's `Memory` and its own `Scratch`. It applies D754's rules
+    (`docs/abi.md`, "M10 vulkan-1.dll's command table").
+  - The generator's thunks and `exports.def`, with each parameter's width
+    and each structure's size from the registry. The 789 sizes of the
+    structures in `vulkan_core.h` (of 882) matched gcc's `sizeof` over the
+    registry's own headers.
+  - `guest-dlls/vulkan-1`; 239 ledger rows; the case
+    `m10_vulkan_headless`.
+- **Checks run here.**
+  - `vk-gen --check`, `cargo test -p nt-types -p vulkan -p xtask`, and
+    `nt-abi`'s decode test.
+  - clippy `-D warnings` on the host crates (`sys` and `runtime` with
+    the slice 1 stand-in for the SDL3 archive) and on the guest DLLs.
+  - `guest-dlls`, `check-guest-binaries`, `check-guest-unsafe`,
+    `api-status --check` and `--strict`.
+- **The case's program, natively.**
+  - The program was compiled for Linux with a five-line `windows.h`
+    stand-in (in the session's scratch space, not committed). That
+    stand-in loads a Linux build of the generated thunks over the real
+    engine and `sys::vulkan`. This replaces only the gate, the decode and
+    the Win64 calling convention.
+  - Against the container's loader (1.3.275) with lavapipe:
+    `ok: 0 failure(s)`. Among the results:
+    - 12 instance extensions offered, no layers;
+    - the device "llvmpipe (LLVM 20.1.2, 256 bits)" at 1.3.275 (its own
+      1.4.335 clamped);
+    - 145 device extensions offered;
+    - the compute dispatch wrote `3 * i + 7` to all 64 elements;
+    - the debug messenger in `pNext` was never called.
+  - The same program against the host loader directly passes every
+    Vulkan check and fails only minwine's own rules, as expected:
+    - the filter offers the platform extensions;
+    - the version is not clamped;
+    - the callback is called;
+    - the unknown handle crashes the loader.
+
+    So the hand-assembled SPIR-V and the program's use of Vulkan are
+    right on their own.
+- **Not run: the case under minwine.** The cli links the pinned SDL3,
+  whose archive this session's network refused (slice 1). The first run
+  belongs to a host with SDL3 built and a Vulkan driver:
+
+  ```
+  cargo xtask guest-dlls && cargo xtask guest-progs
+  cargo xtask conformance m10_vulkan_headless
+  ```
+
+  On Ubuntu without a GPU, `mesa-vulkan-drivers` provides lavapipe.
+- **The cost of a call**, without the gate: the generated thunk and the
+  engine add about 110 ns per command. For example,
+  `vkGetPhysicalDeviceFormatProperties` on lavapipe took 115 to 125 ns
+  directly and 225 to 229 ns through them (2,000,000 calls, release
+  build, the same Linux stand-in). The gate's own cost is to be measured
+  with the case.
+
 ## Risks
 
 - **SDL's own commits.** After its framebuffer is destroyed, SDL's Wayland
@@ -179,5 +240,6 @@ use it, what does minwine map onto it, and what effect was observed.
   swapchain on it. Inferred until a native run.
 - **One gate call per command.** A frame of a D3D11 game can be tens of
   thousands of commands. The gate is an in-process call, but it copies
-  and checks its arguments; slice 2 measures it before anything is
-  batched.
+  and checks its arguments; slice 2 measured the engine's share (about
+  110 ns, above), and the gate's is measured with the case before
+  anything is batched.

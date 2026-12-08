@@ -272,3 +272,4 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | 156 | NtResetWriteWatch | Local | 3 |
 | 157 | MinwineSocket | Broker | 7 |
 | 158 | MinwineHttp | Broker | 7 |
+| 159 | MinwineVulkan | Local | 3 |

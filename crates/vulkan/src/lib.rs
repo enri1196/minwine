@@ -14,14 +14,20 @@
 //!   that lead to them;
 //! - [`args`]: a command's block split into its System V integer and
 //!   `float` arguments;
-//! - [`version`]: version numbers clamped to the registry's.
+//! - [`version`]: version numbers clamped to the registry's;
+//! - [`layout`]: the structures the engine reads, for their offsets;
+//! - [`engine`]: one `MinwineVulkan` call, generic over the host loader
+//!   and the guest's memory ([`memory`]).
 //!
 //! Rules are labelled in D754 as "doc" (the Vulkan specification) or
 //! "inferred" (minwine's reading).
 
 pub mod args;
 pub mod dispatch;
+pub mod engine;
 pub mod extensions;
+pub mod layout;
+pub mod memory;
 pub mod surface;
 pub mod version;
 pub mod win32;

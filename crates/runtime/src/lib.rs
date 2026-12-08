@@ -738,5 +738,6 @@ mod scroll;
 mod shape;
 mod text;
 mod uniscribe;
+mod vulkan;
 mod windows;
 mod xaudio2;

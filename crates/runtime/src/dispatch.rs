@@ -1159,6 +1159,10 @@ impl<H: Host> Runtime<H> {
             LocalRequest::GetWriteWatch { process, flags, base, size, addresses, count, granularity } => status(
                 local::get_write_watch(&self.vm, mem, (process, flags, base, size), (addresses, count, granularity)),
             ),
+            // D754: vulkan-1.dll's call, outside every runtime lock.
+            LocalRequest::Vulkan { command, block, result } => {
+                status(crate::vulkan::call(mem, command, &block, result))
+            }
             // The VA manager is unlocked again before copy-out, which
             // consults it.
             other => {

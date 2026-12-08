@@ -1,0 +1,797 @@
+//! One `MinwineVulkan` call, from the command index and its block to the
+//! result slot (D754 §2).
+//!
+//! Most commands go straight to the host function their first argument
+//! leads to ([`crate::dispatch`]), with any `pAllocator` passed as NULL.
+//! A few are served here ([`Intercept`]): the procedure-address lookups,
+//! the enumerations and version queries the filter and clamp apply to,
+//! the creations that rewrite their create info, and the calls that
+//! create or free dispatchable handles.
+//!
+//! The state is behind one lock, never held across a host call: a driver
+//! call can block (`vkWaitForFences`) on work another thread submits.
+
+use core::mem::offset_of;
+use std::collections::HashMap;
+use std::sync::{OnceLock, RwLock};
+
+use nt_types::vulkan::{self as vk, BLOCK_SLOTS, COMMANDS, Command, Ret, result, stype};
+
+use crate::args::{Split, result_slot};
+use crate::dispatch::{DispatchError, Registry, Table};
+use crate::extensions::{self, Route};
+use crate::layout::{
+    BaseStructure, CommandBufferAllocateInfo, DeviceCreateInfo, ExtensionProperties, InstanceCreateInfo,
+    MAX_DEVICE_GROUP_SIZE, MAX_EXTENSION_NAME_SIZE, PhysicalDeviceGroupProperties, PhysicalDeviceProperties2,
+    field_u32, field_u64, set_field_u32, set_field_u64,
+};
+use crate::memory::{Fault, Memory, Scratch};
+use crate::version;
+
+/// The host's Vulkan loader, as the engine uses it.
+pub trait Host {
+    /// A host function (`sys::vulkan::VkFn`).
+    type Fn: Copy;
+    /// False when the host has no Vulkan loader.
+    fn available(&self) -> bool;
+    /// `vkGetInstanceProcAddr(instance, name)`; instance 0 for the global
+    /// commands.
+    fn instance_proc(&self, instance: u64, name: &str) -> Option<Self::Fn>;
+    /// `vkGetDeviceProcAddr(device, name)` through `instance`'s loader.
+    fn device_proc(&self, instance: u64, device: u64, name: &str) -> Option<Self::Fn>;
+    /// Calls `f` with `ints`, then `floats`; `rax` as the host left it.
+    fn call(&self, f: Self::Fn, ints: &[u64], floats: &[f32]) -> u64;
+}
+
+/// Why a call failed outside Vulkan's own results.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CallError {
+    /// A guest pointer the engine reads or writes is bad
+    /// (`STATUS_ACCESS_VIOLATION`).
+    Fault,
+    /// The first argument is not a live handle, or the host has no such
+    /// function (`STATUS_INVALID_HANDLE`).
+    Dispatch(DispatchError),
+}
+
+impl From<Fault> for CallError {
+    fn from(_: Fault) -> CallError {
+        CallError::Fault
+    }
+}
+
+impl From<DispatchError> for CallError {
+    fn from(e: DispatchError) -> CallError {
+        CallError::Dispatch(e)
+    }
+}
+
+/// The commands served here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Intercept {
+    GetInstanceProcAddr,
+    GetDeviceProcAddr,
+    EnumerateInstanceVersion,
+    EnumerateInstanceExtensionProperties,
+    EnumerateInstanceLayerProperties,
+    EnumerateDeviceExtensionProperties,
+    EnumerateDeviceLayerProperties,
+    CreateInstance,
+    DestroyInstance,
+    EnumeratePhysicalDevices,
+    EnumeratePhysicalDeviceGroups,
+    GetPhysicalDeviceProperties,
+    GetPhysicalDeviceProperties2,
+    CreateDevice,
+    DestroyDevice,
+    GetDeviceQueue,
+    GetDeviceQueue2,
+    AllocateCommandBuffers,
+    FreeCommandBuffers,
+    DestroyCommandPool,
+    /// `VK_KHR_win32_surface`'s two commands: the surface is slice 3, so
+    /// the extension is not offered yet.
+    Win32Surface,
+}
+
+fn intercepts() -> &'static [Option<Intercept>] {
+    static TABLE: OnceLock<Vec<Option<Intercept>>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        COMMANDS
+            .iter()
+            .map(|c| {
+                Some(match c.name {
+                    "vkGetInstanceProcAddr" => Intercept::GetInstanceProcAddr,
+                    "vkGetDeviceProcAddr" => Intercept::GetDeviceProcAddr,
+                    "vkEnumerateInstanceVersion" => Intercept::EnumerateInstanceVersion,
+                    "vkEnumerateInstanceExtensionProperties" => Intercept::EnumerateInstanceExtensionProperties,
+                    "vkEnumerateInstanceLayerProperties" => Intercept::EnumerateInstanceLayerProperties,
+                    "vkEnumerateDeviceExtensionProperties" => Intercept::EnumerateDeviceExtensionProperties,
+                    "vkEnumerateDeviceLayerProperties" => Intercept::EnumerateDeviceLayerProperties,
+                    "vkCreateInstance" => Intercept::CreateInstance,
+                    "vkDestroyInstance" => Intercept::DestroyInstance,
+                    "vkEnumeratePhysicalDevices" => Intercept::EnumeratePhysicalDevices,
+                    "vkEnumeratePhysicalDeviceGroups" | "vkEnumeratePhysicalDeviceGroupsKHR" => {
+                        Intercept::EnumeratePhysicalDeviceGroups
+                    }
+                    "vkGetPhysicalDeviceProperties" => Intercept::GetPhysicalDeviceProperties,
+                    "vkGetPhysicalDeviceProperties2" | "vkGetPhysicalDeviceProperties2KHR" => {
+                        Intercept::GetPhysicalDeviceProperties2
+                    }
+                    "vkCreateDevice" => Intercept::CreateDevice,
+                    "vkDestroyDevice" => Intercept::DestroyDevice,
+                    "vkGetDeviceQueue" => Intercept::GetDeviceQueue,
+                    "vkGetDeviceQueue2" => Intercept::GetDeviceQueue2,
+                    "vkAllocateCommandBuffers" => Intercept::AllocateCommandBuffers,
+                    "vkFreeCommandBuffers" => Intercept::FreeCommandBuffers,
+                    "vkDestroyCommandPool" => Intercept::DestroyCommandPool,
+                    _ if extensions::route(c) == Route::Win32Surface => Intercept::Win32Surface,
+                    _ => return None,
+                })
+            })
+            .collect()
+    })
+}
+
+/// Whether `VK_KHR_win32_surface` is offered: not until the surface
+/// contract's owner-thread side exists (D754 slice 3).
+const WIN32_SURFACE_OFFERED: bool = false;
+
+/// The global commands `vkGetInstanceProcAddr(NULL, ..)` answers.
+const GLOBAL_NAMES: [&str; 5] = [
+    "vkEnumerateInstanceVersion",
+    "vkEnumerateInstanceExtensionProperties",
+    "vkEnumerateInstanceLayerProperties",
+    "vkCreateInstance",
+    "vkGetInstanceProcAddr",
+];
+
+/// `VK_MAX_EXTENSION_NAME_SIZE`, and `VkExtensionProperties`' size.
+const NAME_SIZE: usize = MAX_EXTENSION_NAME_SIZE;
+const EXTENSION_PROPERTIES: usize = size_of::<ExtensionProperties>();
+/// The longest `pNext` chain walked.
+const MAX_CHAIN: usize = 64;
+/// `VkPhysicalDeviceGroupProperties`' size.
+const GROUP_PROPERTIES: u64 = size_of::<PhysicalDeviceGroupProperties>() as u64;
+
+#[derive(Debug, Default)]
+struct State<F> {
+    registry: Registry<F>,
+    global_ready: bool,
+    /// The instance extensions offered, once asked.
+    instance_extensions: Option<Vec<(String, u32)>>,
+    /// The device extensions offered per physical device.
+    device_extensions: HashMap<u64, Vec<(String, u32)>>,
+}
+
+/// The Vulkan state of the process.
+#[derive(Debug)]
+pub struct Engine<F> {
+    state: RwLock<State<F>>,
+}
+
+impl<F: Copy> Default for Engine<F> {
+    fn default() -> Engine<F> {
+        Engine {
+            state: RwLock::new(State {
+                registry: Registry::new(),
+                global_ready: false,
+                instance_extensions: None,
+                device_extensions: HashMap::new(),
+            }),
+        }
+    }
+}
+
+/// The result of a command that failed before the driver: `VkResult`
+/// commands get `error`, others 0.
+fn failed(command: &Command, error: i32) -> u64 {
+    if command.ret == Ret::I32 { error as i64 as u64 } else { 0 }
+}
+
+fn vk_result(r: i32) -> u64 {
+    r as i64 as u64
+}
+
+impl<F: Copy> Engine<F> {
+    pub fn new() -> Engine<F> {
+        Engine::default()
+    }
+
+    fn read(&self) -> std::sync::RwLockReadGuard<'_, State<F>> {
+        self.state.read().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn write(&self) -> std::sync::RwLockWriteGuard<'_, State<F>> {
+        self.state.write().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// One call: `index` is checked by the decoder, `block` holds the
+    /// arguments. The value is the result slot's.
+    pub fn call<H: Host<Fn = F>>(
+        &self,
+        host: &H,
+        mem: &dyn Memory,
+        scratch: &mut dyn Scratch,
+        index: u16,
+        block: &[u64; BLOCK_SLOTS],
+    ) -> Result<u64, CallError> {
+        let command = &COMMANDS[usize::from(index)];
+        if !host.available() {
+            return self.without_loader(mem, command, index, block);
+        }
+        self.ensure_global(host);
+        match intercepts()[usize::from(index)] {
+            None => self.forward(host, command, index, block),
+            Some(i) => self.intercept(host, mem, scratch, i, command, index, block),
+        }
+    }
+
+    fn ensure_global<H: Host<Fn = F>>(&self, host: &H) {
+        if self.read().global_ready {
+            return;
+        }
+        let table = Table::global(|n| host.instance_proc(0, n));
+        let mut s = self.write();
+        s.registry.set_global(table);
+        s.global_ready = true;
+    }
+
+    /// The host function for `index` with first argument `first`, and the
+    /// call, `pAllocator` slots zeroed.
+    fn forward<H: Host<Fn = F>>(
+        &self,
+        host: &H,
+        command: &Command,
+        index: u16,
+        block: &[u64; BLOCK_SLOTS],
+    ) -> Result<u64, CallError> {
+        let f = self.read().registry.resolve(index, block[0])?;
+        Ok(self.raw(host, f, command, block))
+    }
+
+    fn raw<H: Host<Fn = F>>(&self, host: &H, f: F, command: &Command, block: &[u64; BLOCK_SLOTS]) -> u64 {
+        let mut block = *block;
+        for (i, slot) in block.iter_mut().enumerate() {
+            if command.allocator & (1 << i) != 0 {
+                *slot = 0;
+            }
+        }
+        let split = Split::new(command, &block).expect("the generator bounds every shape");
+        result_slot(command, host.call(f, split.ints(), split.floats()))
+    }
+
+    /// A call through the host function named `name` at `instance`'s level
+    /// (0: global), outside the registry.
+    fn call_named<H: Host<Fn = F>>(&self, host: &H, instance: u64, name: &str, args: &[u64]) -> Option<u64> {
+        let f = host.instance_proc(instance, name)?;
+        let index = vk::command_index(name)?;
+        let mut block = [0u64; BLOCK_SLOTS];
+        block[..args.len()].copy_from_slice(args);
+        Some(self.raw(host, f, &COMMANDS[usize::from(index)], &block))
+    }
+
+    /// No host loader: no instance can be created, and the enumerations
+    /// report nothing (D754 "The host loader").
+    fn without_loader(
+        &self,
+        mem: &dyn Memory,
+        command: &Command,
+        index: u16,
+        block: &[u64; BLOCK_SLOTS],
+    ) -> Result<u64, CallError> {
+        Ok(match intercepts()[usize::from(index)] {
+            Some(Intercept::GetInstanceProcAddr) if block[0] == 0 => {
+                let name = String::from_utf8_lossy(&mem.read_cstr(block[1], NAME_SIZE)?).into_owned();
+                match vk::command_index(&name) {
+                    Some(i) if GLOBAL_NAMES.contains(&name.as_str()) => u64::from(i) + 1,
+                    _ => 0,
+                }
+            }
+            Some(Intercept::EnumerateInstanceVersion) => {
+                mem.write_u32(block[0], vk::MAX_API_VERSION)?;
+                vk_result(result::SUCCESS)
+            }
+            Some(Intercept::EnumerateInstanceExtensionProperties | Intercept::EnumerateInstanceLayerProperties) => {
+                let count = if command.name == "vkEnumerateInstanceLayerProperties" { block[0] } else { block[1] };
+                mem.write_u32(count, 0)?;
+                vk_result(result::SUCCESS)
+            }
+            Some(Intercept::CreateInstance) => vk_result(result::ERROR_INCOMPATIBLE_DRIVER),
+            _ => failed(command, result::ERROR_INITIALIZATION_FAILED),
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn intercept<H: Host<Fn = F>>(
+        &self,
+        host: &H,
+        mem: &dyn Memory,
+        scratch: &mut dyn Scratch,
+        which: Intercept,
+        command: &Command,
+        index: u16,
+        a: &[u64; BLOCK_SLOTS],
+    ) -> Result<u64, CallError> {
+        match which {
+            Intercept::GetInstanceProcAddr => self.get_instance_proc_addr(host, mem, a[0], a[1]),
+            Intercept::GetDeviceProcAddr => self.get_device_proc_addr(host, mem, a[0], a[1]),
+            Intercept::EnumerateInstanceVersion => {
+                let out = scratch.alloc(4);
+                let v = match self.call_named(host, 0, "vkEnumerateInstanceVersion", &[out]) {
+                    Some(0) => scratch.read_u32(out)?,
+                    _ => vk::make_api_version(0, 1, 0, 0),
+                };
+                mem.write_u32(a[0], version::clamp(v))?;
+                Ok(vk_result(result::SUCCESS))
+            }
+            Intercept::EnumerateInstanceExtensionProperties => {
+                if a[0] != 0 {
+                    return Ok(vk_result(result::ERROR_LAYER_NOT_PRESENT));
+                }
+                let list = self.instance_extensions(host, scratch)?;
+                write_extensions(mem, &list, a[1], a[2])
+            }
+            Intercept::EnumerateInstanceLayerProperties => {
+                mem.write_u32(a[0], 0)?;
+                Ok(vk_result(result::SUCCESS))
+            }
+            Intercept::EnumerateDeviceLayerProperties => {
+                mem.write_u32(a[1], 0)?;
+                Ok(vk_result(result::SUCCESS))
+            }
+            Intercept::EnumerateDeviceExtensionProperties => {
+                if a[1] != 0 {
+                    return Ok(vk_result(result::ERROR_LAYER_NOT_PRESENT));
+                }
+                let list = self.device_extensions(host, scratch, index, a[0])?;
+                write_extensions(mem, &list, a[2], a[3])
+            }
+            Intercept::CreateInstance => self.create_instance(host, mem, scratch, a),
+            Intercept::DestroyInstance => {
+                let r = self.forward(host, command, index, a)?;
+                let mut s = self.write();
+                s.registry.remove_instance(a[0]);
+                Ok(r)
+            }
+            Intercept::EnumeratePhysicalDevices => {
+                let r = self.forward(host, command, index, a)?;
+                let code = r as i32;
+                if (code == result::SUCCESS || code == result::INCOMPLETE) && a[2] != 0 {
+                    let n = mem.read_u32(a[1])? as usize;
+                    let handles = read_handles(mem, a[2], n)?;
+                    self.write().registry.add_physical_devices(a[0], &handles)?;
+                }
+                Ok(r)
+            }
+            Intercept::EnumeratePhysicalDeviceGroups => {
+                let r = self.forward(host, command, index, a)?;
+                let code = r as i32;
+                if (code == result::SUCCESS || code == result::INCOMPLETE) && a[2] != 0 {
+                    let n = u64::from(mem.read_u32(a[1])?);
+                    let mut handles = Vec::new();
+                    for g in 0..n {
+                        let base = a[2] + g * GROUP_PROPERTIES;
+                        let count = mem
+                            .read_u32(base + offset_of!(PhysicalDeviceGroupProperties, physical_device_count) as u64)?
+                            .min(MAX_DEVICE_GROUP_SIZE as u32) as usize;
+                        let devices = base + offset_of!(PhysicalDeviceGroupProperties, physical_devices) as u64;
+                        handles.extend(read_handles(mem, devices, count)?);
+                    }
+                    self.write().registry.add_physical_devices(a[0], &handles)?;
+                }
+                Ok(r)
+            }
+            Intercept::GetPhysicalDeviceProperties => {
+                let r = self.forward(host, command, index, a)?;
+                clamp_version_at(mem, a[1])?;
+                Ok(r)
+            }
+            Intercept::GetPhysicalDeviceProperties2 => {
+                let r = self.forward(host, command, index, a)?;
+                clamp_version_at(mem, a[1] + offset_of!(PhysicalDeviceProperties2, properties) as u64)?;
+                Ok(r)
+            }
+            Intercept::CreateDevice => self.create_device(host, mem, scratch, index, a),
+            Intercept::DestroyDevice => {
+                let r = self.forward(host, command, index, a)?;
+                self.write().registry.remove_device(a[0]);
+                Ok(r)
+            }
+            Intercept::GetDeviceQueue | Intercept::GetDeviceQueue2 => {
+                let r = self.forward(host, command, index, a)?;
+                let out = if which == Intercept::GetDeviceQueue { a[3] } else { a[2] };
+                let queue = mem.read_u64(out)?;
+                if queue != 0 {
+                    self.write().registry.add_queue(a[0], queue)?;
+                }
+                Ok(r)
+            }
+            Intercept::AllocateCommandBuffers => {
+                let r = self.forward(host, command, index, a)?;
+                if r as i32 == result::SUCCESS {
+                    let pool = mem.read_u64(a[1] + offset_of!(CommandBufferAllocateInfo, command_pool) as u64)?;
+                    let n = mem.read_u32(a[1] + offset_of!(CommandBufferAllocateInfo, command_buffer_count) as u64)?
+                        as usize;
+                    let handles = read_handles(mem, a[2], n)?;
+                    self.write().registry.add_command_buffers(a[0], pool, &handles)?;
+                }
+                Ok(r)
+            }
+            Intercept::FreeCommandBuffers => {
+                let handles = if a[3] == 0 { Vec::new() } else { read_handles(mem, a[3], a[2] as u32 as usize)? };
+                let r = self.forward(host, command, index, a)?;
+                self.write().registry.free_command_buffers(a[0], a[1], &handles);
+                Ok(r)
+            }
+            Intercept::DestroyCommandPool => {
+                let r = self.forward(host, command, index, a)?;
+                self.write().registry.remove_pool(a[0], a[1]);
+                Ok(r)
+            }
+            Intercept::Win32Surface => Ok(failed(command, result::ERROR_EXTENSION_NOT_PRESENT)),
+        }
+    }
+
+    /// `vkGetInstanceProcAddr`: the command's index plus 1, or 0 (NULL);
+    /// the guest DLL answers its own thunk.
+    fn get_instance_proc_addr<H: Host<Fn = F>>(
+        &self,
+        host: &H,
+        mem: &dyn Memory,
+        instance: u64,
+        name: u64,
+    ) -> Result<u64, CallError> {
+        let name = String::from_utf8_lossy(&mem.read_cstr(name, NAME_SIZE)?).into_owned();
+        let Some(index) = vk::command_index(&name) else { return Ok(0) };
+        if instance == 0 {
+            let global = GLOBAL_NAMES.contains(&name.as_str()) && host.instance_proc(0, &name).is_some();
+            return Ok(if global { u64::from(index) + 1 } else { 0 });
+        }
+        if !self.read().registry.has_instance(instance) {
+            return Err(CallError::Dispatch(DispatchError::UnknownHandle));
+        }
+        let command = &COMMANDS[usize::from(index)];
+        let offered = match extensions::route(command) {
+            Route::Hidden | Route::Win32Surface => false,
+            Route::Host => host.instance_proc(instance, &name).is_some(),
+        };
+        Ok(if offered { u64::from(index) + 1 } else { 0 })
+    }
+
+    /// `vkGetDeviceProcAddr`: device-level commands only.
+    fn get_device_proc_addr<H: Host<Fn = F>>(
+        &self,
+        host: &H,
+        mem: &dyn Memory,
+        device: u64,
+        name: u64,
+    ) -> Result<u64, CallError> {
+        let name = String::from_utf8_lossy(&mem.read_cstr(name, NAME_SIZE)?).into_owned();
+        let Some(index) = vk::command_index(&name) else { return Ok(0) };
+        let instance = self.read().registry.instance_of_device(device).ok_or(DispatchError::UnknownHandle)?;
+        let command = &COMMANDS[usize::from(index)];
+        let offered = command.dispatch.is_device_level()
+            && extensions::route(command) == Route::Host
+            && host.device_proc(instance, device, &name).is_some();
+        Ok(if offered { u64::from(index) + 1 } else { 0 })
+    }
+
+    /// The instance extensions offered, asked of the host once.
+    fn instance_extensions<H: Host<Fn = F>>(
+        &self,
+        host: &H,
+        scratch: &mut dyn Scratch,
+    ) -> Result<Vec<(String, u32)>, CallError> {
+        if let Some(list) = &self.read().instance_extensions {
+            return Ok(list.clone());
+        }
+        let f = host.instance_proc(0, "vkEnumerateInstanceExtensionProperties");
+        let host_list = match f {
+            Some(f) => host_extensions(scratch, |count, props| host.call(f, &[0, count, props], &[]) as u32 as i32)?,
+            None => Vec::new(),
+        };
+        let names: Vec<&str> = host_list.iter().map(|(n, _)| n.as_str()).collect();
+        let mut list = extensions::instance_extensions(&names);
+        if !WIN32_SURFACE_OFFERED {
+            list.retain(|&n| n != extensions::WIN32_SURFACE);
+        }
+        let offered = offer(&list, &host_list);
+        self.write().instance_extensions = Some(offered.clone());
+        Ok(offered)
+    }
+
+    /// A physical device's device extensions offered, asked once.
+    fn device_extensions<H: Host<Fn = F>>(
+        &self,
+        host: &H,
+        scratch: &mut dyn Scratch,
+        index: u16,
+        physical: u64,
+    ) -> Result<Vec<(String, u32)>, CallError> {
+        if let Some(list) = self.read().device_extensions.get(&physical) {
+            return Ok(list.clone());
+        }
+        let f = self.read().registry.resolve(index, physical)?;
+        let host_list =
+            host_extensions(scratch, |count, props| host.call(f, &[physical, 0, count, props], &[]) as u32 as i32)?;
+        let names: Vec<&str> = host_list.iter().map(|(n, _)| n.as_str()).collect();
+        let offered = offer(&extensions::device_extensions(&names), &host_list);
+        self.write().device_extensions.insert(physical, offered.clone());
+        Ok(offered)
+    }
+
+    /// `vkCreateInstance(pCreateInfo, pAllocator, pInstance)`: the create
+    /// info copied to host memory with the enabled extensions renamed, no
+    /// layers, the callback structures out of its chain and no allocator.
+    fn create_instance<H: Host<Fn = F>>(
+        &self,
+        host: &H,
+        mem: &dyn Memory,
+        scratch: &mut dyn Scratch,
+        a: &[u64; BLOCK_SLOTS],
+    ) -> Result<u64, CallError> {
+        let mut info = [0u8; size_of::<InstanceCreateInfo>()];
+        mem.read(a[0], &mut info)?;
+        if field_u32(&info, offset_of!(InstanceCreateInfo, enabled_layer_count)) != 0 {
+            return Ok(vk_result(result::ERROR_LAYER_NOT_PRESENT));
+        }
+        let guest_names = read_names(
+            mem,
+            field_u64(&info, offset_of!(InstanceCreateInfo, pp_enabled_extension_names)),
+            field_u32(&info, offset_of!(InstanceCreateInfo, enabled_extension_count)),
+        )?;
+        let offered = self.instance_extensions(host, scratch)?;
+        let offered_names: Vec<&str> = offered.iter().map(|(n, _)| n.as_str()).collect();
+        let guest_refs: Vec<&str> = guest_names.iter().map(String::as_str).collect();
+        let host_names = match extensions::host_instance_list(&guest_refs, &offered_names) {
+            Ok(n) => n,
+            Err(e) => return Ok(vk_result(e)),
+        };
+        let chain = match copy_chain(mem, scratch, field_u64(&info, offset_of!(InstanceCreateInfo, p_next)))? {
+            Ok(c) => c,
+            Err(e) => return Ok(vk_result(e)),
+        };
+        let names = put_names(scratch, &host_names);
+        let mut copy = info;
+        set_field_u64(&mut copy, offset_of!(InstanceCreateInfo, p_next), chain);
+        set_field_u32(&mut copy, offset_of!(InstanceCreateInfo, enabled_layer_count), 0);
+        set_field_u64(&mut copy, offset_of!(InstanceCreateInfo, pp_enabled_layer_names), 0);
+        set_field_u32(&mut copy, offset_of!(InstanceCreateInfo, enabled_extension_count), host_names.len() as u32);
+        set_field_u64(&mut copy, offset_of!(InstanceCreateInfo, pp_enabled_extension_names), names);
+        let host_info = scratch.put(&copy);
+        let out = scratch.alloc(8);
+        let Some(r) = self.call_named(host, 0, "vkCreateInstance", &[host_info, 0, out]) else {
+            return Ok(vk_result(result::ERROR_INCOMPATIBLE_DRIVER));
+        };
+        if r as i32 != result::SUCCESS {
+            return Ok(r);
+        }
+        let instance = scratch.read_u64(out)?;
+        let table = Table::instance(|n| host.instance_proc(instance, n));
+        self.write().registry.add_instance(instance, table);
+        if mem.write_u64(a[2], instance).is_err() {
+            if let Some(f) = host.instance_proc(instance, "vkDestroyInstance") {
+                host.call(f, &[instance, 0], &[]);
+            }
+            self.write().registry.remove_instance(instance);
+            return Err(CallError::Fault);
+        }
+        Ok(r)
+    }
+
+    /// `vkCreateDevice(physicalDevice, pCreateInfo, pAllocator, pDevice)`:
+    /// only offered extensions, the callback structures out of the chain,
+    /// no layers and no allocator.
+    fn create_device<H: Host<Fn = F>>(
+        &self,
+        host: &H,
+        mem: &dyn Memory,
+        scratch: &mut dyn Scratch,
+        index: u16,
+        a: &[u64; BLOCK_SLOTS],
+    ) -> Result<u64, CallError> {
+        let physical = a[0];
+        let instance = self.read().registry.instance_of(physical).ok_or(DispatchError::UnknownHandle)?;
+        let mut info = [0u8; size_of::<DeviceCreateInfo>()];
+        mem.read(a[1], &mut info)?;
+        let guest_names = read_names(
+            mem,
+            field_u64(&info, offset_of!(DeviceCreateInfo, pp_enabled_extension_names)),
+            field_u32(&info, offset_of!(DeviceCreateInfo, enabled_extension_count)),
+        )?;
+        let enumerate = vk::command_index("vkEnumerateDeviceExtensionProperties").expect("core command");
+        let offered = self.device_extensions(host, scratch, enumerate, physical)?;
+        let offered_names: Vec<&str> = offered.iter().map(|(n, _)| n.as_str()).collect();
+        let guest_refs: Vec<&str> = guest_names.iter().map(String::as_str).collect();
+        if let Err(e) = extensions::check_device_list(&guest_refs, &offered_names) {
+            return Ok(vk_result(e));
+        }
+        let chain = match copy_chain(mem, scratch, field_u64(&info, offset_of!(DeviceCreateInfo, p_next)))? {
+            Ok(c) => c,
+            Err(e) => return Ok(vk_result(e)),
+        };
+        let mut copy = info;
+        set_field_u64(&mut copy, offset_of!(DeviceCreateInfo, p_next), chain);
+        set_field_u32(&mut copy, offset_of!(DeviceCreateInfo, enabled_layer_count), 0);
+        set_field_u64(&mut copy, offset_of!(DeviceCreateInfo, pp_enabled_layer_names), 0);
+        let host_info = scratch.put(&copy);
+        let out = scratch.alloc(8);
+        let f = self.read().registry.resolve(index, physical)?;
+        let r = self.raw(host, f, &COMMANDS[usize::from(index)], &block(&[physical, host_info, 0, out]));
+        if r as i32 != result::SUCCESS {
+            return Ok(r);
+        }
+        let device = scratch.read_u64(out)?;
+        let table = Table::device(|n| host.device_proc(instance, device, n));
+        self.write().registry.add_device(physical, device, table)?;
+        if mem.write_u64(a[3], device).is_err() {
+            if let Ok(f) = self.read().registry.resolve(vk::command_index("vkDestroyDevice").unwrap(), device) {
+                host.call(f, &[device, 0], &[]);
+            }
+            self.write().registry.remove_device(device);
+            return Err(CallError::Fault);
+        }
+        Ok(r)
+    }
+}
+
+fn block(args: &[u64]) -> [u64; BLOCK_SLOTS] {
+    let mut b = [0u64; BLOCK_SLOTS];
+    b[..args.len()].copy_from_slice(args);
+    b
+}
+
+/// `n` handles or pointers, an array of `u64`.
+fn read_handles(mem: &dyn Memory, addr: u64, n: usize) -> Result<Vec<u64>, Fault> {
+    let mut bytes = vec![0u8; size_of::<u64>() * n];
+    if n > 0 {
+        mem.read(addr, &mut bytes)?;
+    }
+    Ok(bytes.as_chunks::<{ size_of::<u64>() }>().0.iter().map(|c| u64::from_le_bytes(*c)).collect())
+}
+
+/// `count` extension or layer names from an array of `const char*`.
+fn read_names(mem: &dyn Memory, array: u64, count: u32) -> Result<Vec<String>, Fault> {
+    // In chunks, so a count the guest got wrong faults on its array
+    // before it costs memory.
+    const CHUNK: u32 = 64;
+    let mut names = Vec::new();
+    let mut at = array;
+    let mut left = count;
+    while left > 0 {
+        let n = left.min(CHUNK);
+        for p in read_handles(mem, at, n as usize)? {
+            names.push(String::from_utf8_lossy(&mem.read_cstr(p, NAME_SIZE)?).into_owned());
+        }
+        at += u64::from(n) * size_of::<u64>() as u64;
+        left -= n;
+    }
+    Ok(names)
+}
+
+/// An array of `const char*` in scratch memory.
+fn put_names(scratch: &mut dyn Scratch, names: &[&str]) -> u64 {
+    let ptrs: Vec<u8> = names
+        .iter()
+        .flat_map(|n| {
+            let mut s = n.as_bytes().to_vec();
+            s.push(0);
+            scratch.put(&s).to_le_bytes()
+        })
+        .collect();
+    scratch.put(&ptrs)
+}
+
+fn clamp_version_at(mem: &dyn Memory, addr: u64) -> Result<(), Fault> {
+    let v = mem.read_u32(addr)?;
+    mem.write_u32(addr, version::clamp(v))
+}
+
+/// A host enumeration of `VkExtensionProperties` (count, then array,
+/// again while `VK_INCOMPLETE`).
+fn host_extensions(
+    scratch: &mut dyn Scratch,
+    mut enumerate: impl FnMut(u64, u64) -> i32,
+) -> Result<Vec<(String, u32)>, CallError> {
+    for _ in 0..4 {
+        let count = scratch.alloc(4);
+        if enumerate(count, 0) != result::SUCCESS {
+            return Ok(Vec::new());
+        }
+        let n = scratch.read_u32(count)? as usize;
+        let props = scratch.alloc(n * EXTENSION_PROPERTIES);
+        let r = enumerate(count, props);
+        if r == result::INCOMPLETE {
+            continue;
+        }
+        if r != result::SUCCESS {
+            return Ok(Vec::new());
+        }
+        let n = (scratch.read_u32(count)? as usize).min(n);
+        let mut bytes = vec![0u8; n * EXTENSION_PROPERTIES];
+        scratch.read(props, &mut bytes)?;
+        return Ok(bytes
+            .chunks(EXTENSION_PROPERTIES)
+            .map(|p| {
+                let end = p[..NAME_SIZE].iter().position(|&b| b == 0).unwrap_or(NAME_SIZE);
+                let spec = field_u32(p, offset_of!(ExtensionProperties, spec_version));
+                (String::from_utf8_lossy(&p[..end]).into_owned(), spec)
+            })
+            .collect());
+    }
+    Ok(Vec::new())
+}
+
+/// The offered names with the host's spec versions (`VK_KHR_win32_surface`
+/// takes the registry's, 6).
+fn offer(names: &[&str], host: &[(String, u32)]) -> Vec<(String, u32)> {
+    names
+        .iter()
+        .map(|&n| {
+            let spec = host.iter().find(|(h, _)| h == n).map_or(extensions::WIN32_SURFACE_SPEC_VERSION, |(_, s)| *s);
+            (n.to_string(), spec)
+        })
+        .collect()
+}
+
+/// `vkEnumerate*ExtensionProperties`' answer to the guest.
+fn write_extensions(mem: &dyn Memory, list: &[(String, u32)], count: u64, props: u64) -> Result<u64, CallError> {
+    if props == 0 {
+        mem.write_u32(count, list.len() as u32)?;
+        return Ok(vk_result(result::SUCCESS));
+    }
+    let room = mem.read_u32(count)? as usize;
+    let n = room.min(list.len());
+    for (i, (name, spec)) in list.iter().take(n).enumerate() {
+        let mut p = [0u8; EXTENSION_PROPERTIES];
+        p[..name.len()].copy_from_slice(name.as_bytes());
+        set_field_u32(&mut p, offset_of!(ExtensionProperties, spec_version), *spec);
+        mem.write(props + (i * EXTENSION_PROPERTIES) as u64, &p)?;
+    }
+    mem.write_u32(count, n as u32)?;
+    Ok(vk_result(if n < list.len() { result::INCOMPLETE } else { result::SUCCESS }))
+}
+
+/// A `pNext` chain without the structures that carry callbacks: the
+/// chain's head as is when it has none; else its nodes up to the last
+/// such structure copied to scratch memory without them, the rest still
+/// the guest's. A structure of unknown size before a removed one is
+/// `VK_ERROR_INITIALIZATION_FAILED`.
+fn copy_chain(mem: &dyn Memory, scratch: &mut dyn Scratch, head: u64) -> Result<Result<u64, i32>, Fault> {
+    let mut nodes = Vec::new();
+    let mut p = head;
+    while p != 0 {
+        if nodes.len() == MAX_CHAIN {
+            return Ok(Err(result::ERROR_INITIALIZATION_FAILED));
+        }
+        let st = mem.read_u32(p)?;
+        nodes.push((p, st));
+        p = mem.read_u64(p + offset_of!(BaseStructure, p_next) as u64)?;
+    }
+    let Some(last) = nodes.iter().rposition(|&(_, st)| stype::WITH_CALLBACKS.contains(&st)) else {
+        return Ok(Ok(head));
+    };
+    let tail = nodes.get(last + 1).map_or(0, |&(addr, _)| addr);
+    let mut copies = Vec::new();
+    for &(addr, st) in &nodes[..last] {
+        if stype::WITH_CALLBACKS.contains(&st) {
+            continue;
+        }
+        let Some(s) = vk::structure(st) else { return Ok(Err(result::ERROR_INITIALIZATION_FAILED)) };
+        let mut bytes = vec![0u8; s.size as usize];
+        mem.read(addr, &mut bytes)?;
+        copies.push(bytes);
+    }
+    // Link from the end: each copy points at the next one, the last at the
+    // guest's tail.
+    let mut next = tail;
+    for bytes in copies.iter_mut().rev() {
+        set_field_u64(bytes, offset_of!(BaseStructure, p_next), next);
+        next = scratch.put(bytes);
+    }
+    Ok(Ok(next))
+}
+
+#[cfg(test)]
+mod tests;
