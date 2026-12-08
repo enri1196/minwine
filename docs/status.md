@@ -24,8 +24,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   Task 40 (a terminal-backed console and UCRT conio) is done;
   Task 41 (UI languages, MUI, resource updates and delay-load) is done;
   Task 42 (CRT process, pipe and interpreter wrappers) is done;
-  Tasks 43 to 50 (targets and release work) are not started; graphics
-  (M10) and game compatibility (M11) are not started.
+  Tasks 43 to 50 (targets and release work) are not started. Graphics
+  (M10) has begun with D754: the surface contract and `vulkan-1.dll`,
+  of which slice 1 (the generated command table, the host rules and the
+  host loader's caller) is in; no Vulkan reaches the guest yet. Game
+  compatibility (M11) is not started.
 
 ## Implemented
 

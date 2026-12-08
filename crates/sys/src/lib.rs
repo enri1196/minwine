@@ -47,6 +47,9 @@
 //!   and restored, the window size, owned PTY pairs (M9 Task 40, D651).
 //! - [`write_watch`]: the process's userfaultfd in async write-protect mode
 //!   and `PAGEMAP_SCAN`, for `MEM_WRITE_WATCH` regions (M9 Task 52, D730).
+//! - [`vulkan`]: the host's Vulkan loader, `libvulkan.so.1` opened with
+//!   `dlopen` at the first use, and the generic System V caller of
+//!   vulkan-1.dll's commands (M10, D754).
 //!
 //! No replacement sandbox is planned (D89).
 
@@ -84,6 +87,7 @@ pub mod timer;
 pub mod tsc;
 pub mod tty;
 pub mod uring;
+pub mod vulkan;
 pub mod write_watch;
 
 #[cfg(test)]

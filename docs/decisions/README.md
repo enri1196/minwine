@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-740 entries: 729 active, 11 superseded.
+741 entries: 730 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -738,7 +738,7 @@ is in `claude.md`, section "Decisions".
 | D723 | The reactor's timer path costs less: one io_uring_enter per pass, timers first, no wake for a later deadline, a wake with no read (amends D257, D722) | active | M9 | — | — | [D723-the-reactors-timer-path-costs-less-one-io-uring-enter-per-pass-timers-first-no-wake-for-a-later-deadline-a-wake-with-no-read.md](D723-the-reactors-timer-path-costs-less-one-io-uring-enter-per-pass-timers-first-no-wake-for-a-later-deadline-a-wake-with-no-read.md) |
 | D724 | sys reaches the kernel through rustix; libc only where rustix has no wrapper (amends D227) | active | M9 | — | — | [D724-sys-reaches-the-kernel-through-rustix-libc-only-where-rustix-has-no-wrapper-amends-d227.md](D724-sys-reaches-the-kernel-through-rustix-libc-only-where-rustix-has-no-wrapper-amends-d227.md) |
 | D725 | DoDragDrop asks for CF_HDROP at the start (controls run r4) | active | M9 | — | — | [D725-dodragdrop-asks-for-cf-hdrop-at-the-start-controls-run-r4.md](D725-dodragdrop-asks-for-cf-hdrop-at-the-start-controls-run-r4.md) |
-| D726 | M9 Task 43 dissolved: the compositor worksheet goes to Task 48, the surface contract to M10's start (amends D342, D376) | active | M9 | — | — | [D726-m9-task-43-dissolved-the-compositor-worksheet-goes-to-task-48-the-surface-contract-to-m10.md](D726-m9-task-43-dissolved-the-compositor-worksheet-goes-to-task-48-the-surface-contract-to-m10.md) |
+| D726 | M9 Task 43 dissolved: the compositor worksheet goes to Task 48, the surface contract to M10's start (amends D342, D376) | active | M9 | D754 | — | [D726-m9-task-43-dissolved-the-compositor-worksheet-goes-to-task-48-the-surface-contract-to-m10.md](D726-m9-task-43-dissolved-the-compositor-worksheet-goes-to-task-48-the-surface-contract-to-m10.md) |
 | D727 | M9 Task 44: the kernel-facility dispositions | active | M9 | — | — | [D727-m9-task-44-the-kernel-facility-dispositions.md](D727-m9-task-44-the-kernel-facility-dispositions.md) |
 | D728 | io_uring's FUTEX_WAIT is required; the pipe-quota fallback and the futex_waitv probe go (amends D218, D285) | active | M9 | — | — | [D728-io-uring-futex-wait-is-required-the-pipe-quota-fallback-and-the-futex-waitv-probe-go.md](D728-io-uring-futex-wait-is-required-the-pipe-quota-fallback-and-the-futex-waitv-probe-go.md) |
 | D729 | M9 Task 52: write watches move into M9, built on userfaultfd and PAGEMAP_SCAN | active | M9 | D730 | — | [D729-m9-task-52-write-watches-move-into-m9-built-on-userfaultfd-and-pagemap-scan.md](D729-m9-task-52-write-watches-move-into-m9-built-on-userfaultfd-and-pagemap-scan.md) |
@@ -765,5 +765,6 @@ is in `claude.md`, section "Decisions".
 | D750 | M9 Task 46: winhttp.dll, real HTTP and HTTPS over hyper and rustls on minwine's io_uring reactor (amends D735) | active | M9 | D751 | — | [D750-m9-task-46-winhttp-over-hyper-and-rustls-on-the-io-uring-reactor-amends-d735.md](D750-m9-task-46-winhttp-over-hyper-and-rustls-on-the-io-uring-reactor-amends-d735.md) |
 | D751 | M9 Task 46: WinHTTP fully asynchronous, requests as futures on the reactor, one completion queue and one callback thread per process (amends D750) | active | M9 | — | — | [D751-m9-task-46-winhttp-fully-asynchronous-requests-as-reactor-futures-amends-d750.md](D751-m9-task-46-winhttp-fully-asynchronous-requests-as-reactor-futures-amends-d750.md) |
 | D752 | M9 Task 46: usp10 (Uniscribe), the seven functions OpenTTD 15.3 calls, over cosmic-text's shaper (amends D735) | active | M9 | — | — | [D752-m9-task-46-usp10-uniscribe-the-seven-functions-openttd-15-3-calls-over-cosmic-text-s-shaper-amends-d735.md](D752-m9-task-46-usp10-uniscribe-the-seven-functions-openttd-15-3-calls-over-cosmic-text-s-shaper-amends-d735.md) |
+| D754 | M10: the surface contract and vulkan-1.dll, a generated gate call per command over the host Vulkan loader (amends D726) | active | M10 | — | — | [D754-m10-the-surface-contract-and-vulkan-1-dll-a-generated-gate-call-per-command-over-the-host-loader-amends-d726.md](D754-m10-the-surface-contract-and-vulkan-1-dll-a-generated-gate-call-per-command-over-the-host-loader-amends-d726.md) |
 
 <!-- index:end -->
