@@ -1469,10 +1469,10 @@ extern "system" fn c_set_control_item_text(this: u64, id: u32, item: u32, label:
 /// The engine's event, as the COM dialog's host: the program's sinks
 /// hear of it.
 pub fn notify(obj: u64, h: u64, e: Event) -> u32 {
+    // The window is known from the first event (the initial folder's
+    // OnFolderChange comes before InitDone), so GetWindow answers in it.
     let Ok(sinks) = with(obj, |s| {
-        if let Event::InitDone = e {
-            s.hwnd = h;
-        }
+        s.hwnd = h;
         s.sinks
     }) else {
         return 0;

@@ -22,8 +22,9 @@
 # ---- Task 46: reached blockers of the selected targets (D435, D436, D437, D438) ----
 # Static imports of Chocolate Doom (and its SDL2), Notepad++ and SumatraPDF that the owning tasks
 # left out: shell32's (D325: imported-only, for Task 46), ole32's PropVariantClear (D365), the
-# M8 CRT leftovers, CompareStringA, and the power functions D436 moves off wontfix.
-t46-shell	^(shell32|shcore|api-ms-win-downlevel-shell32-.*|api-ms-win-shcore-obsolete-.*)[.]dll$	^(CommandLineToArgvW|DragAcceptFiles|DragFinish|DragQueryFileW|DragQueryPoint)$	T46	target-blockers
+# M8 CRT leftovers, CompareStringA, and the power functions D436 moves off wontfix. D753 §5 adds
+# SHCreateItemFromParsingName, which the COM file dialogs' callers make their folder items with.
+t46-shell	^(shell32|shcore|api-ms-win-downlevel-shell32-.*|api-ms-win-shcore-obsolete-.*)[.]dll$	^(CommandLineToArgvW|DragAcceptFiles|DragFinish|DragQueryFileW|DragQueryPoint|SHCreateItemFromParsingName)$	T46	target-blockers
 # D561 (Task 34 slice 6): combase's private marking of minwine's own DLL worker threads and the MTA query XAudio2's CreateMasteringVoice makes; placed before com.
 com-xaudio2-private	^combase[.]dll$	^(minwine_com_internal_thread|minwine_com_program_mta)$	T34	com-apartments-factories
 t46-com	^(ole32|combase|api-ms-win-core-com-.*|api-ms-win-downlevel-ole32-.*)[.]dll$	^(PropVariantClear)$	T46	target-blockers
@@ -100,7 +101,15 @@ t46-winhttp	^winhttp[.]dll$	^(WinHttpOpen|WinHttpCloseHandle|WinHttpConnect|WinH
 # usp10's seven functions OpenTTD 15.3 calls, over cosmic-text's shaper on the host; usp10 leaves the
 # absent DLLs, and every other usp10 export stays post-M9 by the catch-all.
 t46-usp10	^usp10[.]dll$	^(ScriptItemize|ScriptShape|ScriptPlace|ScriptLayout|ScriptBreak|ScriptGetLogicalWidths|ScriptFreeCache)$	T46	target-blockers
-# D735: the absent DLLs (docs/absent-dlls.txt), one rule each: present in System32 with no
+# ---- Task 46 common dialogs and printing (D753, amends D735) ----
+# comdlg32's tiers A and B (the file, colour, font and print dialogs, CommDlgExtendedError and the
+# COM file dialogs' class object) and winspool's seven functions SumatraPDF imports, answering as a
+# machine with no printer. Both leave the absent DLLs; their other exports stay post-M9 under their
+# absent-* rules below (D753 §9).
+t46-comdlg32	^comdlg32[.]dll$	^(ChooseColorA|ChooseColorW|ChooseFontA|ChooseFontW|CommDlgExtendedError|DllCanUnloadNow|DllGetClassObject|GetOpenFileNameA|GetOpenFileNameW|GetSaveFileNameA|GetSaveFileNameW|PrintDlgA|PrintDlgExW|PrintDlgW)$	T46	target-blockers
+t46-winspool	^winspool[.]drv$	^(ClosePrinter|DeviceCapabilitiesW|DocumentPropertiesW|EnumPrintersW|GetDefaultPrinterW|GetPrinterW|OpenPrinterW)$	T46	target-blockers
+# D735: the absent DLLs (docs/absent-dlls.txt), one rule each:
+# comdlg32 and winspool are no longer absent (D753) but keep their rules for their other exports. present in System32 with no
 # exports so programs load, every function explicitly post-M9 until a decision moves it.
 absent-comdlg32	^comdlg32[.]dll$	.	POST	absent-dll
 absent-dsound	^dsound[.]dll$	.	POST	absent-dll
