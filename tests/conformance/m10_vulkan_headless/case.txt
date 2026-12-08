@@ -1,14 +1,17 @@
-# M10, D754 slice 2, self-checking (tests/guest-progs/m10_vulkan_headless.c):
-# vulkan-1.dll without a window. The program loads the DLL at run time and
-# reaches everything through vkGetInstanceProcAddr and vkGetDeviceProcAddr:
-# the global commands, the filter (no layers, no platform surface or fd and
-# debug extensions, VK_KHR_win32_surface not before slice 3), an instance
+# M10, D754 slices 2 and 3, self-checking
+# (tests/guest-progs/m10_vulkan_headless.c): vulkan-1.dll without a window.
+# The program loads the DLL at run time and reaches everything through
+# vkGetInstanceProcAddr and vkGetDeviceProcAddr: the global commands, the
+# filter (no layers, no platform surface but Win32's, no fd and debug
+# extensions; VK_KHR_win32_surface only beside VK_KHR_surface), an instance
 # with a debug messenger in pNext that minwine drops, physical devices and
 # groups with the version clamped to 1.3.275, a compute device, and a
 # compute dispatch into host-visible memory (hand-assembled SPIR-V,
 # data[i] = 3 * i + 7); float arguments (vkCmdSetLineWidth,
 # vkCmdSetDepthBias), an unknown handle (minwine's
-# VK_ERROR_INITIALIZATION_FAILED), and teardown. The host needs a Vulkan
+# VK_ERROR_INITIALIZATION_FAILED), and teardown, with a second instance
+# that enables VK_KHR_win32_surface when offered (vkCreateWin32SurfaceKHR
+# on a NULL window is VK_ERROR_INITIALIZATION_FAILED). The host needs a Vulkan
 # driver (lavapipe without a GPU; mesa-vulkan-drivers on Ubuntu): without
 # one vkCreateInstance is VK_ERROR_INCOMPATIBLE_DRIVER and the case fails.
 # No native run (Windows' loader has layers and versions of its own), so

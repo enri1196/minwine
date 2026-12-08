@@ -4967,9 +4967,48 @@ is not checked`.
   - the handles that lead to a table are recorded when the host returns
     them (instances, physical devices from either enumeration, devices,
     queues, command buffers) and dropped with their owner;
-  - `vkCreateWin32SurfaceKHR` is `VK_ERROR_EXTENSION_NOT_PRESENT` and
-    `vkGetPhysicalDeviceWin32PresentationSupportKHR` `VK_FALSE` until
-    slice 3, and `VK_KHR_win32_surface` is not offered.
+  - Win32 surfaces (slice 3, D754 §1): see the next item.
+- **Win32 surfaces** are Wayland surfaces on the SDL window's own
+  `wl_surface` (D754 §1):
+  - `VK_KHR_win32_surface` is offered when the host has `VK_KHR_surface`
+    and `VK_KHR_wayland_surface`; enabling it enables the Wayland one on
+    the host. Its two commands are reached through an instance that
+    enabled it; otherwise `vkCreateWin32SurfaceKHR` is
+    `VK_ERROR_EXTENSION_NOT_PRESENT` and the presentation query
+    `VK_FALSE`.
+  - `vkCreateWin32SurfaceKHR` reads `hwnd` and asks the runtime to
+    acquire the window (`runtime::wsi`): a live top-level window of this
+    process with a native window of its own (not message-only, not a
+    popup), else `VK_ERROR_INITIALIZATION_FAILED`. The SDL owner thread
+    destroys the window's framebuffer, stops presenting GDI's frame and
+    answers its `wl_display`, `wl_surface`, pixel size, scale and
+    minimized state (`video::Command::WsiAcquire`, six `u64`s). The host
+    then calls its `vkCreateWaylandSurfaceKHR` and records the surface
+    with the window's token; a failure releases the window.
+  - `vkDestroySurfaceKHR` is forwarded, then releases the token. The last
+    release gives the window back to GDI (`WsiRelease`, its frame marked
+    whole and presented) or, for a window `DestroyWindow` destroyed
+    meanwhile, destroys the native window, which `DestroyWindow` only hid.
+  - The owner thread's size, state and display events move the window's
+    snapshot (`Wsi::observe`, before the events reach the queues). A
+    stale token (the window destroyed) makes the capability, format,
+    present-mode, support, present-rectangle and device-group queries,
+    `vkCreateSwapchainKHR`, `vkCreateSharedSwapchainsKHR`, both acquires
+    and `vkQueuePresentKHR` `VK_ERROR_SURFACE_LOST_KHR`, before the
+    driver except for the present.
+  - The capabilities' `currentExtent`, `minImageExtent` and
+    `maxImageExtent` (in `VkSurfaceCapabilitiesKHR` and its `2KHR` and
+    `2EXT` forms) are the snapshot's pixel size, (0, 0) while minimized.
+  - A swapchain whose `imageExtent` is not that size is
+    `VK_ERROR_OUT_OF_DATE_KHR`; one that is made is recorded with the
+    snapshot's size generation. Acquiring on it once the generation moved
+    is `VK_ERROR_OUT_OF_DATE_KHR` before the driver; `vkQueuePresentKHR`
+    presents, then turns each moved swapchain's result (and the call's,
+    when the host's is not an error) into `VK_ERROR_OUT_OF_DATE_KHR`.
+  - `vkGetPhysicalDeviceWin32PresentationSupportKHR` is the host's
+    `vkGetPhysicalDeviceWaylandPresentationSupportKHR` on SDL's global
+    `wl_display` (fetched when an instance enables the extension, kept
+    once known), `VK_FALSE` without one.
 - **Without a host loader** `vkCreateInstance` is
   `VK_ERROR_INCOMPATIBLE_DRIVER`, the enumerations are empty and
   `vkEnumerateInstanceVersion` answers 1.3.275.

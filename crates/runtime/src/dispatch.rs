@@ -139,6 +139,8 @@ pub struct Runtime<H: Host> {
     /// Each window's client frame, which GDI draws into and the platform
     /// owner presents (D337).
     pub(crate) frames: Arc<Mutex<std::collections::HashMap<u64, ::platform::video::SharedFrame>>>,
+    /// The windows Vulkan surfaces hold (D754 §1); its lock is a leaf.
+    pub(crate) wsi: Arc<crate::wsi::Wsi>,
     /// The engine of message-queue sources for a runtime without the
     /// in-process NT layer (dispatcher tests); otherwise the NT layer's.
     pub(crate) ui_engine: OnceLock<nt_layer::sync::Engine>,
@@ -296,6 +298,7 @@ impl<H: Host> Runtime<H> {
             gdi: Arc::new(Mutex::new(gdi::objects::Gdi::new())),
             fonts: Arc::new(Mutex::new(text::Engine::default())),
             frames: Arc::default(),
+            wsi: Arc::default(),
             ui_engine: OnceLock::new(),
             inbox: OnceLock::new(),
             io: None,
@@ -1161,7 +1164,7 @@ impl<H: Host> Runtime<H> {
             ),
             // D754: vulkan-1.dll's call, outside every runtime lock.
             LocalRequest::Vulkan { command, block, result } => {
-                status(crate::vulkan::call(mem, command, &block, result))
+                status(crate::vulkan::call(self, mem, command, &block, result))
             }
             // The VA manager is unlocked again before copy-out, which
             // consults it.

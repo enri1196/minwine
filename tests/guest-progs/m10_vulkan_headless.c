@@ -1,6 +1,6 @@
 // level: crt
 //
-// M10, D754 slice 2: vulkan-1.dll without a window, on whatever Vulkan
+// M10, D754 slices 2 and 3: vulkan-1.dll without a window, on whatever Vulkan
 // driver the host has (lavapipe on a host without a GPU). The program loads
 // vulkan-1.dll at run time, as SDL, volk and DXVK do, and finds everything
 // else through vkGetInstanceProcAddr and vkGetDeviceProcAddr.
@@ -13,9 +13,9 @@
 //                     registry's 1.3.275
 //   check V-filter    no layers; a layer's extensions are
 //                     VK_ERROR_LAYER_NOT_PRESENT; no platform surface but
-//                     Win32's is offered, and VK_KHR_win32_surface is not
-//                     offered yet (slice 3); vkCreateInstance refuses a layer
-//                     and an extension it does not offer
+//                     Win32's is offered (VK_KHR_win32_surface only beside
+//                     VK_KHR_surface); vkCreateInstance refuses a layer and
+//                     an extension it does not offer
 //   check V-instance  vkCreateInstance, with a debug messenger in pNext that
 //                     minwine takes out of the chain (D754): its callback is
 //                     never called
@@ -36,7 +36,11 @@
 //                     VK_ERROR_INITIALIZATION_FAILED (minwine's rule:
 //                     Vulkan leaves an invalid handle undefined)
 //   check V-teardown  everything destroyed in order; a second instance
-//                     after the first is gone
+//                     after the first is gone, with VK_KHR_win32_surface
+//                     when it is offered: vkCreateWin32SurfaceKHR on a NULL
+//                     window is VK_ERROR_INITIALIZATION_FAILED (D754
+//                     "Acquire"; the windowed case m10_vulkan_window covers
+//                     the rest)
 //
 // The rules are D754's: "doc" ones from the Vulkan specification, the
 // filtering and the bad handle minwine's own ("inferred"). Values that
@@ -93,6 +97,7 @@ enum {
     ST_MEMORY_BARRIER = 46,
     ST_PHYSICAL_DEVICE_PROPERTIES_2 = 1000059001,
     ST_PHYSICAL_DEVICE_GROUP_PROPERTIES = 1000070000,
+    ST_WIN32_SURFACE_CREATE_INFO_KHR = 1000009000,
     ST_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT = 1000128004,
 };
 
@@ -569,7 +574,10 @@ int main(void) {
         printf("observe instance extension %s %u\n", ext[i].extensionName, ext[i].specVersion);
     }
     check_not_offered("V-filter instance extensions", ext, n);
-    check("V-filter VK_KHR_win32_surface not offered before slice 3", !has_extension(ext, n, "VK_KHR_win32_surface"));
+    int win32_offered = has_extension(ext, n, "VK_KHR_win32_surface");
+    printf("observe VK_KHR_win32_surface offered %d\n", win32_offered);
+    check("V-filter VK_KHR_win32_surface only beside VK_KHR_surface",
+          !win32_offered || has_extension(ext, n, "VK_KHR_surface"));
     VkApplicationInfo app = {ST_APPLICATION_INFO, NULL, "m10_vulkan_headless", 1, "minwine", 1,
                              VK_MAKE_API_VERSION(0, 1, 1, 0)};
     VkHandle instance = 0;
@@ -596,7 +604,7 @@ int main(void) {
         return fails;
     }
     check("V-instance the guest's create info is unchanged", info.pNext == &messenger && messenger.pNext == NULL);
-    check("V-instance vkGetInstanceProcAddr(instance, vkCreateWin32SurfaceKHR) is NULL before slice 3",
+    check("V-instance vkGetInstanceProcAddr(instance, vkCreateWin32SurfaceKHR) is NULL when not enabled",
           gipa(instance, "vkCreateWin32SurfaceKHR") == NULL);
     check("V-instance vkGetInstanceProcAddr(instance, vkCreateWaylandSurfaceKHR) is NULL",
           gipa(instance, "vkCreateWaylandSurfaceKHR") == NULL);
@@ -925,12 +933,36 @@ int main(void) {
     expect("V-teardown the instance is gone", enumerate_physical_devices(instance, &c, NULL),
            VK_ERROR_INITIALIZATION_FAILED);
     VkHandle second = 0;
+    const char *win32 = "VK_KHR_win32_surface";
     info.pNext = NULL;
+    if (win32_offered) {
+        info.enabledExtensionCount = 1;
+        info.ppEnabledExtensionNames = &win32;
+    }
     expect("V-teardown a second instance", create_instance(&info, NULL, &second), VK_SUCCESS);
     if (second) {
         c = 0;
         expect("V-teardown its devices", enumerate_physical_devices(second, &c, NULL), VK_SUCCESS);
         check("V-teardown its device count", c >= 1);
+        if (win32_offered) {
+            PFN_vkVoidFunction raw = gipa(second, "vkCreateWin32SurfaceKHR");
+            check("V-teardown vkCreateWin32SurfaceKHR once enabled",
+                  raw != NULL && (FARPROC)raw == GetProcAddress(dll, "vkCreateWin32SurfaceKHR"));
+            PFN_Create create_surface = (PFN_Create)raw;
+            // VkWin32SurfaceCreateInfoKHR: sType, pNext, flags, hinstance, hwnd.
+            struct {
+                uint32_t sType;
+                const void *pNext;
+                uint32_t flags;
+                HINSTANCE hinstance;
+                HWND hwnd;
+            } surface_info = {ST_WIN32_SURFACE_CREATE_INFO_KHR, NULL, 0, GetModuleHandleA(NULL), NULL};
+            VkHandle surface = 0;
+            if (create_surface) {
+                expect("V-teardown vkCreateWin32SurfaceKHR on no window",
+                       create_surface(second, &surface_info, NULL, &surface), VK_ERROR_INITIALIZATION_FAILED);
+            }
+        }
         destroy_instance(second, NULL);
     }
     check("V-teardown no debug callback", callback_calls == 0);

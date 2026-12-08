@@ -96,6 +96,126 @@ pub struct ExtensionProperties {
     pub spec_version: u32,
 }
 
+/// `VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR` (extension 7,
+/// offset 0).
+pub const WAYLAND_SURFACE_CREATE_INFO_KHR: u32 = 1_000_006_000;
+
+/// `VkWin32SurfaceCreateInfoKHR`.
+#[derive(Debug)]
+#[repr(C)]
+pub struct Win32SurfaceCreateInfo {
+    pub s_type: u32,
+    pub p_next: u64,
+    pub flags: u32,
+    pub hinstance: u64,
+    pub hwnd: u64,
+}
+
+/// `VkWaylandSurfaceCreateInfoKHR`.
+#[derive(Debug)]
+#[repr(C)]
+pub struct WaylandSurfaceCreateInfo {
+    pub s_type: u32,
+    pub p_next: u64,
+    pub flags: u32,
+    pub display: u64,
+    pub surface: u64,
+}
+
+/// `VkExtent2D`.
+#[derive(Debug)]
+#[repr(C)]
+pub struct Extent2D {
+    pub width: u32,
+    pub height: u32,
+}
+
+/// `VkSurfaceCapabilitiesKHR`, up to the extents minwine rewrites.
+#[derive(Debug)]
+#[repr(C)]
+pub struct SurfaceCapabilities {
+    pub min_image_count: u32,
+    pub max_image_count: u32,
+    pub current_extent: Extent2D,
+    pub min_image_extent: Extent2D,
+    pub max_image_extent: Extent2D,
+}
+
+/// `VkSurfaceCapabilities2KHR`.
+#[derive(Debug)]
+#[repr(C)]
+pub struct SurfaceCapabilities2 {
+    pub s_type: u32,
+    pub p_next: u64,
+    pub surface_capabilities: SurfaceCapabilities,
+}
+
+/// `VkSurfaceCapabilities2EXT` (`VK_EXT_display_surface_counter`), up to
+/// its extents.
+#[derive(Debug)]
+#[repr(C)]
+pub struct SurfaceCapabilities2Ext {
+    pub s_type: u32,
+    pub p_next: u64,
+    pub capabilities: SurfaceCapabilities,
+}
+
+/// `VkPhysicalDeviceSurfaceInfo2KHR`.
+#[derive(Debug)]
+#[repr(C)]
+pub struct PhysicalDeviceSurfaceInfo2 {
+    pub s_type: u32,
+    pub p_next: u64,
+    pub surface: u64,
+}
+
+/// `VkSwapchainCreateInfoKHR`, up to its `imageExtent`.
+#[derive(Debug)]
+#[repr(C)]
+pub struct SwapchainCreateInfo {
+    pub s_type: u32,
+    pub p_next: u64,
+    pub flags: u32,
+    pub surface: u64,
+    pub min_image_count: u32,
+    pub image_format: u32,
+    pub image_color_space: u32,
+    pub image_extent: Extent2D,
+    pub image_array_layers: u32,
+    pub image_usage: u32,
+    pub image_sharing_mode: u32,
+    pub queue_family_index_count: u32,
+    pub p_queue_family_indices: u64,
+    pub pre_transform: u32,
+    pub composite_alpha: u32,
+    pub present_mode: u32,
+    pub clipped: u32,
+    pub old_swapchain: u64,
+}
+
+/// `VkAcquireNextImageInfoKHR`, up to its swapchain.
+#[derive(Debug)]
+#[repr(C)]
+pub struct AcquireNextImageInfo {
+    pub s_type: u32,
+    pub p_next: u64,
+    pub swapchain: u64,
+}
+
+/// `VkPresentInfoKHR`.
+#[derive(Debug)]
+#[repr(C)]
+pub struct PresentInfo {
+    pub s_type: u32,
+    pub p_next: u64,
+    pub wait_semaphore_count: u32,
+    pub p_wait_semaphores: u64,
+    pub swapchain_count: u32,
+    pub p_swapchains: u64,
+    pub p_image_indices: u64,
+    pub p_results: u64,
+}
+
 /// A `u32` field of a structure's bytes.
 pub fn field_u32(bytes: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(bytes[at..at + size_of::<u32>()].try_into().expect("a 4-byte field"))
@@ -140,6 +260,25 @@ mod tests {
         assert_eq!(offset_of!(PhysicalDeviceProperties2, properties), 16);
         assert_eq!(size_of::<ExtensionProperties>(), 260);
         assert_eq!(offset_of!(BaseStructure, p_next), 8);
+        assert_eq!(offset_of!(Win32SurfaceCreateInfo, hwnd), 32);
+        assert_eq!(size_of::<WaylandSurfaceCreateInfo>(), 40);
+        assert_eq!(offset_of!(WaylandSurfaceCreateInfo, display), 24);
+        assert_eq!(offset_of!(WaylandSurfaceCreateInfo, surface), 32);
+        assert_eq!(offset_of!(SurfaceCapabilities, current_extent), 8);
+        assert_eq!(offset_of!(SurfaceCapabilities, min_image_extent), 16);
+        assert_eq!(offset_of!(SurfaceCapabilities, max_image_extent), 24);
+        assert_eq!(offset_of!(SurfaceCapabilities2, surface_capabilities), 16);
+        assert_eq!(offset_of!(SurfaceCapabilities2Ext, capabilities), 16);
+        assert_eq!(offset_of!(PhysicalDeviceSurfaceInfo2, surface), 16);
+        assert_eq!(size_of::<SwapchainCreateInfo>(), 104);
+        assert_eq!(offset_of!(SwapchainCreateInfo, surface), 24);
+        assert_eq!(offset_of!(SwapchainCreateInfo, image_extent), 44);
+        assert_eq!(offset_of!(SwapchainCreateInfo, old_swapchain), 96);
+        assert_eq!(offset_of!(AcquireNextImageInfo, swapchain), 16);
+        assert_eq!(size_of::<PresentInfo>(), 64);
+        assert_eq!(offset_of!(PresentInfo, swapchain_count), 32);
+        assert_eq!(offset_of!(PresentInfo, p_swapchains), 40);
+        assert_eq!(offset_of!(PresentInfo, p_results), 56);
     }
 
     #[test]

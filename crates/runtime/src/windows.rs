@@ -666,6 +666,7 @@ impl<H: Host> Runtime<H> {
         }));
         let windows = self.windows.clone();
         let frames = self.frames.clone();
+        let wsi = self.wsi.clone();
         let client = c.clone();
         let (time, ticks) = (self.time(), self.ticks());
         c.set_waker(Arc::new(move || {
@@ -673,6 +674,9 @@ impl<H: Host> Runtime<H> {
             if events.is_empty() {
                 return;
             }
+            // Vulkan surfaces' size snapshots (D754): this is the owner
+            // thread, so nothing here waits for it.
+            wsi.observe(&events);
             let now = ticks.now(&time);
             for e in post_events(&mut lock(&windows), &frames, events, now) {
                 eprintln!("minwine: {e}");
@@ -688,6 +692,7 @@ impl<H: Host> Runtime<H> {
         if events.is_empty() {
             return;
         }
+        self.wsi.observe(&events);
         let now = self.now_ms();
         let errors = post_events(&mut lock(&self.windows), &self.frames, events, now);
         for e in errors {
@@ -708,7 +713,12 @@ impl<H: Host> Runtime<H> {
         if top && !message_only {
             // A combo box's list has an SDL popup only while shown (D396).
             let native = lock(&self.windows).windows.get(hwnd).is_ok_and(|w| w.geo.popup_of == 0 || w.geo.popup_live);
-            if native {
+            // A window a Vulkan surface holds is only hidden: its native
+            // window goes at the last vkDestroySurfaceKHR (D754 "Destroy").
+            let held = self.wsi.destroyed(hwnd);
+            if native && held {
+                let _ = self.native_window(Video::Show { id: hwnd, visible: false, activate: false });
+            } else if native {
                 let _ = self.native_window(Video::Destroy { id: hwnd });
             }
             self.detach_frame(hwnd);

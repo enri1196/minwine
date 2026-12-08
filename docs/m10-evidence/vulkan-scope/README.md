@@ -137,8 +137,10 @@ use it, what does minwine map onto it, and what effect was observed.
 2. **Done** but for the case's run (evidence below): syscall 159, its decode and dispatch, the guest `vulkan-1.dll`, and a
    headless case (instance, device, buffer, a compute dispatch) on
    lavapipe.
-3. The surface: the owner thread's acquire and release, GDI's exclusivity,
-   swapchains and presentation, a windowed case; the inventory runs.
+3. **Done** but for the runs (evidence below): the surface: the owner
+   thread's acquire and release, GDI's exclusivity, swapchains and
+   presentation, a windowed case. Still to do: the windowed case's run
+   and the inventory runs (the table above), both on a compositor.
 4. DXVK, pinned and fetched (its own decision), and what it imports from
    us.
 
@@ -227,13 +229,71 @@ use it, what does minwine map onto it, and what effect was observed.
   build, the same Linux stand-in). The gate's own cost is to be measured
   with the case.
 
+## Slice 3 evidence (2026-12-08)
+
+- **What is in.**
+  - The SDL owner thread (`sys::sdl::Owner`): `wsi_acquire` refuses a
+    popup, destroys the window's framebuffer
+    (`SDL_DestroyWindowSurface`), reads the window's `wl_display` and
+    `wl_surface` properties and its size, scale and minimized flag, and
+    marks the window as WSI's; `present` skips a window WSI holds;
+    `wsi_release` gives it back or destroys it; `wayland_display` reads
+    SDL's global display. Four `video::Command`s carry them
+    (`WsiAcquire`, `WsiSize`, `WsiRelease`, `WaylandDisplay`).
+  - The runtime's side (`crates/runtime/src/wsi.rs`): the contract's
+    state per process, the acquire checks (a live top-level window of
+    this process, with a native window of its own), the release (GDI's
+    frame marked whole and presented again), `DestroyWindow` hiding a
+    held window instead of destroying it, and the size snapshots moved by
+    the owner's events before they reach the queues.
+  - The engine's Win32 surface rules (`docs/abi.md`, "M10 vulkan-1.dll's
+    command table", "Win32 surfaces"); `VK_KHR_win32_surface` offered.
+  - The case `m10_vulkan_window`; the headless case now enables the
+    extension on its second instance.
+- **Checks run here.**
+  - `cargo test -p vulkan` (the engine against a fake driver and window
+    system: acquire, extents, the swapchain extent rule, present, resize
+    to out of date, minimize, destroy to surface lost, release), the
+    runtime's `wsi` tests and platform's encoding test (the runtime's and
+    platform's linked against a stand-in SDL3 whose functions abort,
+    since the pinned archive cannot be fetched here).
+  - clippy `-D warnings`, `check-lints`, `api-status --check` and
+    `--strict`, the guest programs.
+  - The headless program, natively over the real engine with lavapipe
+    (as in slice 2): `ok: 0 failure(s)`, with `VK_KHR_win32_surface`
+    offered, an instance enabling it, the command reached through it,
+    and `vkCreateWin32SurfaceKHR` on a NULL window
+    `VK_ERROR_INITIALIZATION_FAILED`.
+- **Not run: anything windowed.** This container has no compositor and
+  cannot link the cli. The windowed case and the inventory need a
+  Wayland session with SDL3 built and a Vulkan driver (lavapipe presents
+  through `wl_shm`):
+
+  ```
+  cargo xtask guest-dlls && cargo xtask guest-progs
+  cargo xtask conformance m10_vulkan_headless
+  cargo xtask conformance m10_vulkan_window      # nested-wayland or physical-desktop
+  ```
+
+  For the inventory, the same run under `WAYLAND_DEBUG=client` (the
+  driver's own connection is SDL's) lists the protocols Mesa's WSI binds;
+  the table above is filled from it.
+
 ## Risks
+
+- **SDL's GL window.** D237's GLES texture renderer makes SDL recreate
+  the window with `SDL_WINDOW_OPENGL`, so a `wl_egl_window` was attached
+  to the `wl_surface` before WSI takes it. The framebuffer's destruction
+  drops the renderer, but SDL may keep the EGL window. Believed harmless
+  (the EGL window only sizes buffers EGL makes, and none is made again);
+  to check in the windowed run.
 
 - **SDL's own commits.** After its framebuffer is destroyed, SDL's Wayland
   driver still acknowledges configures and may commit the `wl_surface`
   without a buffer; that keeps the driver's last buffer. This is the
   setup every SDL program using Vulkan on Wayland has, but minwine's
-  windows were created without `SDL_WINDOW_VULKAN`. To check in slice 3.
+  windows were created without `SDL_WINDOW_VULKAN`. To check in the
+  windowed run.
 - **The size rule.** Returning `VK_ERROR_OUT_OF_DATE_KHR` when the window's
   pixel size moved is what Windows' drivers are seen to do and what the
   spec's equality rule implies; DXVK and vkd3d-proton recreate their

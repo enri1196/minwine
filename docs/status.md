@@ -26,12 +26,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   Task 42 (CRT process, pipe and interpreter wrappers) is done;
   Tasks 43 to 50 (targets and release work) are not started. Graphics
   (M10) has begun with D754: the surface contract and `vulkan-1.dll`,
-  of which slices 1 and 2 are in: the generated command table, the host
+  of which slices 1 to 3 are in: the generated command table, the host
   rules and the host loader's caller, then syscall 159 and the guest
   `vulkan-1.dll` (every Vulkan 1.0 to 1.3 command forwarded to the host's
-  loader, without a window); the headless case `m10_vulkan_headless`
-  waits for its first run under minwine. No surface or swapchain yet
-  (slice 3). Game
+  loader), then Win32 surfaces on the SDL window's `wl_surface` with
+  Win32's extent, out-of-date and lost-surface rules. The cases
+  `m10_vulkan_headless` and `m10_vulkan_window` wait for their first runs
+  under minwine, and the compositor inventory runs are still to do. Game
   compatibility (M11) is not started.
 
 ## Implemented

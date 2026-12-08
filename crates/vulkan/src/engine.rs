@@ -12,7 +12,7 @@
 //! call can block (`vkWaitForFences`) on work another thread submits.
 
 use core::mem::offset_of;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{OnceLock, RwLock};
 
 use nt_types::vulkan::{self as vk, BLOCK_SLOTS, COMMANDS, Command, Ret, result, stype};
@@ -21,12 +21,15 @@ use crate::args::{Split, result_slot};
 use crate::dispatch::{DispatchError, Registry, Table};
 use crate::extensions::{self, Route};
 use crate::layout::{
-    BaseStructure, CommandBufferAllocateInfo, DeviceCreateInfo, ExtensionProperties, InstanceCreateInfo,
-    MAX_DEVICE_GROUP_SIZE, MAX_EXTENSION_NAME_SIZE, PhysicalDeviceGroupProperties, PhysicalDeviceProperties2,
-    field_u32, field_u64, set_field_u32, set_field_u64,
+    AcquireNextImageInfo, BaseStructure, CommandBufferAllocateInfo, DeviceCreateInfo, ExtensionProperties, Extent2D,
+    InstanceCreateInfo, MAX_DEVICE_GROUP_SIZE, MAX_EXTENSION_NAME_SIZE, PhysicalDeviceGroupProperties,
+    PhysicalDeviceProperties2, PhysicalDeviceSurfaceInfo2, PresentInfo, SurfaceCapabilities, SurfaceCapabilities2,
+    SurfaceCapabilities2Ext, SwapchainCreateInfo, WAYLAND_SURFACE_CREATE_INFO_KHR, WaylandSurfaceCreateInfo,
+    Win32SurfaceCreateInfo, field_u32, field_u64, set_field_u32, set_field_u64,
 };
 use crate::memory::{Fault, Memory, Scratch};
-use crate::version;
+use crate::surface::Snapshot;
+use crate::{version, win32};
 
 /// The host's Vulkan loader, as the engine uses it.
 pub trait Host {
@@ -41,6 +44,39 @@ pub trait Host {
     fn device_proc(&self, instance: u64, device: u64, name: &str) -> Option<Self::Fn>;
     /// Calls `f` with `ints`, then `floats`; `rax` as the host left it.
     fn call(&self, f: Self::Fn, ints: &[u64], floats: &[f32]) -> u64;
+
+    // The window system's side of the surface contract (D754 §1). Without
+    // one (a headless run, a test) no window can be acquired.
+
+    /// `vkCreateWin32SurfaceKHR`'s window: acquired for WSI through the
+    /// owner thread, or the `VkResult` to answer.
+    fn acquire_window(&self, hwnd: u64) -> Result<WaylandWindow, i32> {
+        let _ = hwnd;
+        Err(result::ERROR_INITIALIZATION_FAILED)
+    }
+    /// `vkDestroySurfaceKHR`'s token, released (a stale one too).
+    fn release_window(&self, token: u64) {
+        let _ = token;
+    }
+    /// The window's snapshot behind `token`; `None` when it is stale
+    /// (`VK_ERROR_SURFACE_LOST_KHR`).
+    fn window_snapshot(&self, token: u64) -> Option<Snapshot> {
+        let _ = token;
+        None
+    }
+    /// SDL's global `wl_display`, 0 for none.
+    fn wayland_display(&self) -> u64 {
+        0
+    }
+}
+
+/// A window acquired for a Vulkan surface: its token and the two Wayland
+/// objects `vkCreateWaylandSurfaceKHR` takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WaylandWindow {
+    pub token: u64,
+    pub display: u64,
+    pub surface: u64,
 }
 
 /// Why a call failed outside Vulkan's own results.
@@ -89,9 +125,24 @@ enum Intercept {
     AllocateCommandBuffers,
     FreeCommandBuffers,
     DestroyCommandPool,
-    /// `VK_KHR_win32_surface`'s two commands: the surface is slice 3, so
-    /// the extension is not offered yet.
-    Win32Surface,
+    // The surface contract (D754 §1).
+    CreateWin32Surface,
+    Win32PresentationSupport,
+    DestroySurface,
+    /// A query on the surface in this argument slot: stale is
+    /// `VK_ERROR_SURFACE_LOST_KHR`.
+    SurfaceQuery(usize),
+    /// `vkGetPhysicalDeviceSurfaceFormats2KHR`: the surface in its info.
+    SurfaceInfoQuery,
+    SurfaceCapabilities,
+    SurfaceCapabilities2,
+    SurfaceCapabilities2Ext,
+    CreateSwapchain,
+    CreateSharedSwapchains,
+    DestroySwapchain,
+    AcquireNextImage,
+    AcquireNextImage2,
+    QueuePresent,
 }
 
 fn intercepts() -> &'static [Option<Intercept>] {
@@ -125,17 +176,30 @@ fn intercepts() -> &'static [Option<Intercept>] {
                     "vkAllocateCommandBuffers" => Intercept::AllocateCommandBuffers,
                     "vkFreeCommandBuffers" => Intercept::FreeCommandBuffers,
                     "vkDestroyCommandPool" => Intercept::DestroyCommandPool,
-                    _ if extensions::route(c) == Route::Win32Surface => Intercept::Win32Surface,
+                    "vkCreateWin32SurfaceKHR" => Intercept::CreateWin32Surface,
+                    "vkGetPhysicalDeviceWin32PresentationSupportKHR" => Intercept::Win32PresentationSupport,
+                    "vkDestroySurfaceKHR" => Intercept::DestroySurface,
+                    "vkGetPhysicalDeviceSurfaceSupportKHR" => Intercept::SurfaceQuery(2),
+                    "vkGetPhysicalDeviceSurfaceFormatsKHR"
+                    | "vkGetPhysicalDeviceSurfacePresentModesKHR"
+                    | "vkGetDeviceGroupSurfacePresentModesKHR"
+                    | "vkGetPhysicalDevicePresentRectanglesKHR" => Intercept::SurfaceQuery(1),
+                    "vkGetPhysicalDeviceSurfaceFormats2KHR" => Intercept::SurfaceInfoQuery,
+                    "vkGetPhysicalDeviceSurfaceCapabilitiesKHR" => Intercept::SurfaceCapabilities,
+                    "vkGetPhysicalDeviceSurfaceCapabilities2KHR" => Intercept::SurfaceCapabilities2,
+                    "vkGetPhysicalDeviceSurfaceCapabilities2EXT" => Intercept::SurfaceCapabilities2Ext,
+                    "vkCreateSwapchainKHR" => Intercept::CreateSwapchain,
+                    "vkCreateSharedSwapchainsKHR" => Intercept::CreateSharedSwapchains,
+                    "vkDestroySwapchainKHR" => Intercept::DestroySwapchain,
+                    "vkAcquireNextImageKHR" => Intercept::AcquireNextImage,
+                    "vkAcquireNextImage2KHR" => Intercept::AcquireNextImage2,
+                    "vkQueuePresentKHR" => Intercept::QueuePresent,
                     _ => return None,
                 })
             })
             .collect()
     })
 }
-
-/// Whether `VK_KHR_win32_surface` is offered: not until the surface
-/// contract's owner-thread side exists (D754 slice 3).
-const WIN32_SURFACE_OFFERED: bool = false;
 
 /// The global commands `vkGetInstanceProcAddr(NULL, ..)` answers.
 const GLOBAL_NAMES: [&str; 5] = [
@@ -162,6 +226,13 @@ struct State<F> {
     instance_extensions: Option<Vec<(String, u32)>>,
     /// The device extensions offered per physical device.
     device_extensions: HashMap<u64, Vec<(String, u32)>>,
+    /// The instances created with `VK_KHR_win32_surface` enabled.
+    win32_instances: HashSet<u64>,
+    /// Each Win32 surface's window token (D754 §1).
+    surfaces: HashMap<u64, u64>,
+    /// Each swapchain on a Win32 surface: the token and the size
+    /// generation it was created at.
+    swapchains: HashMap<u64, (u64, u32)>,
 }
 
 /// The Vulkan state of the process.
@@ -178,6 +249,9 @@ impl<F: Copy> Default for Engine<F> {
                 global_ready: false,
                 instance_extensions: None,
                 device_extensions: HashMap::new(),
+                win32_instances: HashSet::new(),
+                surfaces: HashMap::new(),
+                swapchains: HashMap::new(),
             }),
         }
     }
@@ -352,6 +426,7 @@ impl<F: Copy> Engine<F> {
                 let r = self.forward(host, command, index, a)?;
                 let mut s = self.write();
                 s.registry.remove_instance(a[0]);
+                s.win32_instances.remove(&a[0]);
                 Ok(r)
             }
             Intercept::EnumeratePhysicalDevices => {
@@ -429,8 +504,265 @@ impl<F: Copy> Engine<F> {
                 self.write().registry.remove_pool(a[0], a[1]);
                 Ok(r)
             }
-            Intercept::Win32Surface => Ok(failed(command, result::ERROR_EXTENSION_NOT_PRESENT)),
+            Intercept::CreateWin32Surface => self.create_win32_surface(host, mem, scratch, a),
+            Intercept::Win32PresentationSupport => self.win32_presentation_support(host, a),
+            Intercept::DestroySurface => {
+                let r = self.forward(host, command, index, a)?;
+                if let Some(token) = self.write().surfaces.remove(&a[1]) {
+                    host.release_window(token);
+                }
+                Ok(r)
+            }
+            Intercept::SurfaceQuery(slot) => match self.window_of(host, a[slot]) {
+                Some(Err(e)) => Ok(failed(command, e)),
+                _ => self.forward(host, command, index, a),
+            },
+            Intercept::SurfaceInfoQuery => {
+                let surface = mem.read_u64(a[1] + offset_of!(PhysicalDeviceSurfaceInfo2, surface) as u64)?;
+                match self.window_of(host, surface) {
+                    Some(Err(e)) => Ok(failed(command, e)),
+                    _ => self.forward(host, command, index, a),
+                }
+            }
+            Intercept::SurfaceCapabilities => self.surface_capabilities(host, mem, command, index, a, a[1], a[2]),
+            Intercept::SurfaceCapabilities2 => {
+                let surface = mem.read_u64(a[1] + offset_of!(PhysicalDeviceSurfaceInfo2, surface) as u64)?;
+                let caps = a[2] + offset_of!(SurfaceCapabilities2, surface_capabilities) as u64;
+                self.surface_capabilities(host, mem, command, index, a, surface, caps)
+            }
+            Intercept::SurfaceCapabilities2Ext => {
+                let caps = a[2] + offset_of!(SurfaceCapabilities2Ext, capabilities) as u64;
+                self.surface_capabilities(host, mem, command, index, a, a[1], caps)
+            }
+            Intercept::CreateSwapchain => self.create_swapchains(host, mem, command, index, a, a[1], 1, a[3]),
+            Intercept::CreateSharedSwapchains => {
+                self.create_swapchains(host, mem, command, index, a, a[2], a[1] as u32, a[4])
+            }
+            Intercept::DestroySwapchain => {
+                let r = self.forward(host, command, index, a)?;
+                self.write().swapchains.remove(&a[1]);
+                Ok(r)
+            }
+            Intercept::AcquireNextImage | Intercept::AcquireNextImage2 => {
+                let swapchain = if which == Intercept::AcquireNextImage {
+                    a[1]
+                } else {
+                    mem.read_u64(a[1] + offset_of!(AcquireNextImageInfo, swapchain) as u64)?
+                };
+                match self.swapchain_window(host, swapchain) {
+                    Some(Err(e)) => Ok(vk_result(e)),
+                    _ => self.forward(host, command, index, a),
+                }
+            }
+            Intercept::QueuePresent => self.queue_present(host, mem, command, index, a),
         }
+    }
+
+    /// A Win32 surface's window: `None` for a surface minwine did not
+    /// make, else its snapshot or `VK_ERROR_SURFACE_LOST_KHR` when stale.
+    fn window_of<H: Host<Fn = F>>(&self, host: &H, surface: u64) -> Option<Result<Snapshot, i32>> {
+        let token = *self.read().surfaces.get(&surface)?;
+        Some(host.window_snapshot(token).ok_or(result::ERROR_SURFACE_LOST_KHR))
+    }
+
+    /// A swapchain on a Win32 surface against its window (D754 "Win32
+    /// surface semantics"): `None` for any other swapchain.
+    fn swapchain_window<H: Host<Fn = F>>(&self, host: &H, swapchain: u64) -> Option<Result<(), i32>> {
+        let (token, created_at) = *self.read().swapchains.get(&swapchain)?;
+        Some(match host.window_snapshot(token) {
+            Some(snapshot) => win32::check_present(created_at, &snapshot),
+            None => Err(result::ERROR_SURFACE_LOST_KHR),
+        })
+    }
+
+    /// `vkCreateWin32SurfaceKHR(instance, pCreateInfo, pAllocator,
+    /// pSurface)`: the window acquired, then the host's
+    /// `vkCreateWaylandSurfaceKHR` on its Wayland objects (D754 "Acquire").
+    fn create_win32_surface<H: Host<Fn = F>>(
+        &self,
+        host: &H,
+        mem: &dyn Memory,
+        scratch: &mut dyn Scratch,
+        a: &[u64; BLOCK_SLOTS],
+    ) -> Result<u64, CallError> {
+        let instance = a[0];
+        if !self.read().registry.has_instance(instance) {
+            return Err(CallError::Dispatch(DispatchError::UnknownHandle));
+        }
+        if !self.read().win32_instances.contains(&instance) {
+            return Ok(vk_result(result::ERROR_EXTENSION_NOT_PRESENT));
+        }
+        let hwnd = mem.read_u64(a[1] + offset_of!(Win32SurfaceCreateInfo, hwnd) as u64)?;
+        let window = match host.acquire_window(hwnd) {
+            Ok(w) => w,
+            Err(e) => return Ok(vk_result(e)),
+        };
+        let mut info = [0u8; size_of::<WaylandSurfaceCreateInfo>()];
+        set_field_u32(&mut info, offset_of!(WaylandSurfaceCreateInfo, s_type), WAYLAND_SURFACE_CREATE_INFO_KHR);
+        set_field_u64(&mut info, offset_of!(WaylandSurfaceCreateInfo, display), window.display);
+        set_field_u64(&mut info, offset_of!(WaylandSurfaceCreateInfo, surface), window.surface);
+        let host_info = scratch.put(&info);
+        let out = scratch.alloc(8);
+        let r = match self.call_named(host, instance, "vkCreateWaylandSurfaceKHR", &[instance, host_info, 0, out]) {
+            Some(r) if r as i32 == result::SUCCESS => r,
+            other => {
+                host.release_window(window.token);
+                return Ok(other.unwrap_or(vk_result(result::ERROR_EXTENSION_NOT_PRESENT)));
+            }
+        };
+        let surface = scratch.read_u64(out)?;
+        if mem.write_u64(a[3], surface).is_err() {
+            self.call_named(host, instance, "vkDestroySurfaceKHR", &[instance, surface, 0]);
+            host.release_window(window.token);
+            return Err(CallError::Fault);
+        }
+        self.write().surfaces.insert(surface, window.token);
+        Ok(r)
+    }
+
+    /// `vkGetPhysicalDeviceWin32PresentationSupportKHR(physicalDevice,
+    /// queueFamilyIndex)`: the host's Wayland support on SDL's display.
+    fn win32_presentation_support<H: Host<Fn = F>>(&self, host: &H, a: &[u64; BLOCK_SLOTS]) -> Result<u64, CallError> {
+        let instance = self.read().registry.instance_of(a[0]).ok_or(DispatchError::UnknownHandle)?;
+        if !self.read().win32_instances.contains(&instance) {
+            return Ok(0);
+        }
+        let display = host.wayland_display();
+        if display == 0 {
+            return Ok(0);
+        }
+        let name = "vkGetPhysicalDeviceWaylandPresentationSupportKHR";
+        Ok(self.call_named(host, instance, name, &[a[0], a[1], display]).unwrap_or(0))
+    }
+
+    /// A capabilities query: stale is `VK_ERROR_SURFACE_LOST_KHR`; on
+    /// success a Win32 surface's three extents are the window's.
+    #[allow(clippy::too_many_arguments)]
+    fn surface_capabilities<H: Host<Fn = F>>(
+        &self,
+        host: &H,
+        mem: &dyn Memory,
+        command: &Command,
+        index: u16,
+        a: &[u64; BLOCK_SLOTS],
+        surface: u64,
+        caps: u64,
+    ) -> Result<u64, CallError> {
+        if let Some(Err(e)) = self.window_of(host, surface) {
+            return Ok(failed(command, e));
+        }
+        let r = self.forward(host, command, index, a)?;
+        if r as i32 != result::SUCCESS {
+            return Ok(r);
+        }
+        match self.window_of(host, surface) {
+            None => Ok(r),
+            Some(Err(e)) => Ok(vk_result(e)),
+            Some(Ok(snapshot)) => {
+                let e = win32::extents(&snapshot);
+                write_extent(mem, caps + offset_of!(SurfaceCapabilities, current_extent) as u64, e.current)?;
+                write_extent(mem, caps + offset_of!(SurfaceCapabilities, min_image_extent) as u64, e.min)?;
+                write_extent(mem, caps + offset_of!(SurfaceCapabilities, max_image_extent) as u64, e.max)?;
+                Ok(r)
+            }
+        }
+    }
+
+    /// `vkCreateSwapchainKHR` and `vkCreateSharedSwapchainsKHR`: each
+    /// create info on a Win32 surface is checked against its window first
+    /// (stale, or an extent that is not the window's), then the swapchains
+    /// are recorded with the size generation they were made at.
+    #[allow(clippy::too_many_arguments)]
+    fn create_swapchains<H: Host<Fn = F>>(
+        &self,
+        host: &H,
+        mem: &dyn Memory,
+        command: &Command,
+        index: u16,
+        a: &[u64; BLOCK_SLOTS],
+        infos: u64,
+        count: u32,
+        out: u64,
+    ) -> Result<u64, CallError> {
+        const INFO: u64 = size_of::<SwapchainCreateInfo>() as u64;
+        let mut windows = Vec::with_capacity(count as usize);
+        for i in 0..u64::from(count) {
+            let mut info = [0u8; size_of::<SwapchainCreateInfo>()];
+            mem.read(infos + i * INFO, &mut info)?;
+            let surface = field_u64(&info, offset_of!(SwapchainCreateInfo, surface));
+            let token = self.read().surfaces.get(&surface).copied();
+            let Some(token) = token else {
+                windows.push(None);
+                continue;
+            };
+            let Some(snapshot) = host.window_snapshot(token) else {
+                return Ok(vk_result(result::ERROR_SURFACE_LOST_KHR));
+            };
+            let at = offset_of!(SwapchainCreateInfo, image_extent);
+            let requested = win32::Extent {
+                width: field_u32(&info, at + offset_of!(Extent2D, width)),
+                height: field_u32(&info, at + offset_of!(Extent2D, height)),
+            };
+            if let Err(e) = win32::check_swapchain_extent(requested, &snapshot) {
+                return Ok(vk_result(e));
+            }
+            windows.push(Some((token, snapshot.size_generation)));
+        }
+        let r = self.forward(host, command, index, a)?;
+        if r as i32 != result::SUCCESS {
+            return Ok(r);
+        }
+        let handles = read_handles(mem, out, count as usize)?;
+        let mut s = self.write();
+        for (handle, window) in handles.into_iter().zip(windows) {
+            if let Some(w) = window {
+                s.swapchains.insert(handle, w);
+            }
+        }
+        Ok(r)
+    }
+
+    /// `vkQueuePresentKHR(queue, pPresentInfo)`: the host presents, then
+    /// each swapchain on a Win32 surface whose window moved (or went) turns
+    /// its result into `VK_ERROR_OUT_OF_DATE_KHR` (or
+    /// `VK_ERROR_SURFACE_LOST_KHR`).
+    fn queue_present<H: Host<Fn = F>>(
+        &self,
+        host: &H,
+        mem: &dyn Memory,
+        command: &Command,
+        index: u16,
+        a: &[u64; BLOCK_SLOTS],
+    ) -> Result<u64, CallError> {
+        let info = a[1];
+        let count = mem.read_u32(info + offset_of!(PresentInfo, swapchain_count) as u64)? as usize;
+        let swapchains = read_handles(mem, mem.read_u64(info + offset_of!(PresentInfo, p_swapchains) as u64)?, count)?;
+        let results = mem.read_u64(info + offset_of!(PresentInfo, p_results) as u64)?;
+        let r = self.forward(host, command, index, a)? as i32;
+        let windows: Vec<Option<Result<(), i32>>> =
+            swapchains.iter().map(|&sc| self.swapchain_window(host, sc)).collect();
+        if windows.iter().all(Option::is_none) {
+            return Ok(vk_result(r));
+        }
+        let mut overall = r;
+        let mut per = vec![0u8; count * size_of::<u32>()];
+        if results != 0 {
+            mem.read(results, &mut per)?;
+        }
+        let (chunks, _) = per.as_chunks_mut::<{ size_of::<u32>() }>();
+        for (slot, window) in chunks.iter_mut().zip(&windows) {
+            let Some(window) = *window else { continue };
+            let host_result = if results != 0 { i32::from_le_bytes(*slot) } else { r };
+            let merged = win32::merge_present(host_result, window);
+            *slot = merged.to_le_bytes();
+            if merged < 0 && overall >= 0 {
+                overall = merged;
+            }
+        }
+        if results != 0 {
+            mem.write(results, &per)?;
+        }
+        Ok(vk_result(overall))
     }
 
     /// `vkGetInstanceProcAddr`: the command's index plus 1, or 0 (NULL);
@@ -453,7 +785,8 @@ impl<F: Copy> Engine<F> {
         }
         let command = &COMMANDS[usize::from(index)];
         let offered = match extensions::route(command) {
-            Route::Hidden | Route::Win32Surface => false,
+            Route::Hidden => false,
+            Route::Win32Surface => self.read().win32_instances.contains(&instance),
             Route::Host => host.instance_proc(instance, &name).is_some(),
         };
         Ok(if offered { u64::from(index) + 1 } else { 0 })
@@ -492,10 +825,7 @@ impl<F: Copy> Engine<F> {
             None => Vec::new(),
         };
         let names: Vec<&str> = host_list.iter().map(|(n, _)| n.as_str()).collect();
-        let mut list = extensions::instance_extensions(&names);
-        if !WIN32_SURFACE_OFFERED {
-            list.retain(|&n| n != extensions::WIN32_SURFACE);
-        }
+        let list = extensions::instance_extensions(&names);
         let offered = offer(&list, &host_list);
         self.write().instance_extensions = Some(offered.clone());
         Ok(offered)
@@ -569,12 +899,25 @@ impl<F: Copy> Engine<F> {
         }
         let instance = scratch.read_u64(out)?;
         let table = Table::instance(|n| host.instance_proc(instance, n));
-        self.write().registry.add_instance(instance, table);
+        let win32 = guest_refs.contains(&extensions::WIN32_SURFACE);
+        {
+            let mut s = self.write();
+            s.registry.add_instance(instance, table);
+            if win32 {
+                s.win32_instances.insert(instance);
+            }
+        }
+        if win32 {
+            // SDL's display, fetched once (D754 "Win32 surface semantics").
+            host.wayland_display();
+        }
         if mem.write_u64(a[2], instance).is_err() {
             if let Some(f) = host.instance_proc(instance, "vkDestroyInstance") {
                 host.call(f, &[instance, 0], &[]);
             }
-            self.write().registry.remove_instance(instance);
+            let mut s = self.write();
+            s.registry.remove_instance(instance);
+            s.win32_instances.remove(&instance);
             return Err(CallError::Fault);
         }
         Ok(r)
@@ -649,6 +992,12 @@ fn read_handles(mem: &dyn Memory, addr: u64, n: usize) -> Result<Vec<u64>, Fault
         mem.read(addr, &mut bytes)?;
     }
     Ok(bytes.as_chunks::<{ size_of::<u64>() }>().0.iter().map(|c| u64::from_le_bytes(*c)).collect())
+}
+
+/// A `VkExtent2D` at `at`.
+fn write_extent(mem: &dyn Memory, at: u64, e: win32::Extent) -> Result<(), Fault> {
+    mem.write_u32(at + offset_of!(Extent2D, width) as u64, e.width)?;
+    mem.write_u32(at + offset_of!(Extent2D, height) as u64, e.height)
 }
 
 /// `count` extension or layer names from an array of `const char*`.

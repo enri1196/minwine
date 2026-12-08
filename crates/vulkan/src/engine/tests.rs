@@ -6,18 +6,27 @@ use nt_types::vulkan::{BLOCK_SLOTS, command_index, make_api_version, result, sty
 
 use core::mem::offset_of;
 
-use super::{CallError, Engine, Host, read_handles};
+use super::{CallError, Engine, Host, WaylandWindow, read_handles};
 use crate::dispatch::DispatchError;
 use crate::layout::{
-    BaseStructure, CommandBufferAllocateInfo, DeviceCreateInfo, ExtensionProperties, InstanceCreateInfo,
+    BaseStructure, CommandBufferAllocateInfo, DeviceCreateInfo, ExtensionProperties, Extent2D, InstanceCreateInfo,
+    PresentInfo, SurfaceCapabilities, SwapchainCreateInfo, WaylandSurfaceCreateInfo, Win32SurfaceCreateInfo,
 };
 use crate::memory::fake::FakeMemory;
 use crate::memory::{Memory, Scratch};
+use crate::surface::Snapshot;
 
 const INSTANCE: u64 = 0x1000;
 const PHYSICAL: u64 = 0x2000;
 const DEVICE: u64 = 0x3000;
 const QUEUE: u64 = 0x4000;
+const HWND: u64 = 0x0001_0003;
+const TOKEN: u64 = 0x0003_0000_0000;
+const DISPLAY: u64 = 0xD15;
+const WL_SURFACE: u64 = 0x5EF;
+const SURFACE: u64 = 0x6000;
+const SWAPCHAIN: u64 = 0x7000;
+const WINDOW: Snapshot = Snapshot { width: 800, height: 600, scale: 1.0, minimized: false, size_generation: 0 };
 
 /// What the fake driver saw.
 #[derive(Debug, Default)]
@@ -29,6 +38,9 @@ struct Seen {
     buffer_allocator: Option<u64>,
     depth_bias: Option<(u64, Vec<f32>)>,
     destroyed: Vec<&'static str>,
+    wayland_surface: Option<(u64, u64)>,
+    released: Vec<u64>,
+    acquired_images: u32,
 }
 
 struct FakeHost<'m> {
@@ -36,6 +48,8 @@ struct FakeHost<'m> {
     available: bool,
     seen: RefCell<Seen>,
     next_cb: Cell<u64>,
+    /// The acquired window's snapshot; `None` once it is destroyed.
+    window: Cell<Option<Snapshot>>,
 }
 
 const GLOBAL: [&str; 4] = [
@@ -44,8 +58,13 @@ const GLOBAL: [&str; 4] = [
     "vkCreateInstance",
     "vkEnumerateInstanceLayerProperties",
 ];
-const INSTANCE_LEVEL: [&str; 7] = [
+const INSTANCE_LEVEL: [&str; 12] = [
     "vkDestroyInstance",
+    "vkCreateWaylandSurfaceKHR",
+    "vkDestroySurfaceKHR",
+    "vkGetPhysicalDeviceSurfaceCapabilitiesKHR",
+    "vkGetPhysicalDeviceSurfaceFormatsKHR",
+    "vkGetPhysicalDeviceWaylandPresentationSupportKHR",
     "vkEnumeratePhysicalDevices",
     "vkGetPhysicalDeviceProperties",
     "vkEnumerateDeviceExtensionProperties",
@@ -53,8 +72,12 @@ const INSTANCE_LEVEL: [&str; 7] = [
     "vkGetDeviceProcAddr",
     "vkGetInstanceProcAddr",
 ];
-const DEVICE_LEVEL: [&str; 8] = [
+const DEVICE_LEVEL: [&str; 12] = [
     "vkDestroyDevice",
+    "vkCreateSwapchainKHR",
+    "vkDestroySwapchainKHR",
+    "vkAcquireNextImageKHR",
+    "vkQueuePresentKHR",
     "vkGetDeviceQueue",
     "vkQueueWaitIdle",
     "vkAllocateCommandBuffers",
@@ -66,7 +89,7 @@ const DEVICE_LEVEL: [&str; 8] = [
 
 impl<'m> FakeHost<'m> {
     fn new(mem: &'m FakeMemory) -> FakeHost<'m> {
-        FakeHost { mem, available: true, seen: RefCell::default(), next_cb: Cell::new(0x5000) }
+        FakeHost { mem, available: true, seen: RefCell::default(), next_cb: Cell::new(0x5000), window: Cell::new(None) }
     }
 
     fn extensions(&self, names: &[&str], count: u64, props: u64) -> u64 {
@@ -192,11 +215,72 @@ impl Host for FakeHost<'_> {
                 m.write_u64(i[3], 0xB0F).unwrap();
                 0
             }
+            "vkCreateWaylandSurfaceKHR" => {
+                let display = m.read_u64(i[1] + offset_of!(WaylandSurfaceCreateInfo, display) as u64).unwrap();
+                let surface = m.read_u64(i[1] + offset_of!(WaylandSurfaceCreateInfo, surface) as u64).unwrap();
+                seen.wayland_surface = Some((display, surface));
+                m.write_u64(i[3], SURFACE).unwrap();
+                0
+            }
+            "vkGetPhysicalDeviceSurfaceCapabilitiesKHR" => {
+                // A Wayland driver: the application picks the extent.
+                m.write_u32(i[2] + offset_of!(SurfaceCapabilities, min_image_count) as u64, 2).unwrap();
+                for at in [
+                    offset_of!(SurfaceCapabilities, current_extent),
+                    offset_of!(SurfaceCapabilities, min_image_extent),
+                    offset_of!(SurfaceCapabilities, max_image_extent),
+                ] {
+                    m.write_u32(i[2] + (at + offset_of!(Extent2D, width)) as u64, u32::MAX).unwrap();
+                    m.write_u32(i[2] + (at + offset_of!(Extent2D, height)) as u64, u32::MAX).unwrap();
+                }
+                0
+            }
+            "vkGetPhysicalDeviceSurfaceFormatsKHR" => {
+                m.write_u32(i[2], 1).unwrap();
+                0
+            }
+            "vkGetPhysicalDeviceWaylandPresentationSupportKHR" => u64::from(i[2] == DISPLAY),
+            "vkCreateSwapchainKHR" => {
+                m.write_u64(i[3], SWAPCHAIN).unwrap();
+                0
+            }
+            "vkAcquireNextImageKHR" => {
+                seen.acquired_images += 1;
+                m.write_u32(i[5], 0).unwrap();
+                0
+            }
+            "vkQueuePresentKHR" => {
+                let results = m.read_u64(i[1] + offset_of!(PresentInfo, p_results) as u64).unwrap();
+                if results != 0 {
+                    m.write_u32(results, 0).unwrap();
+                }
+                0
+            }
             other => {
                 seen.destroyed.push(other);
                 0
             }
         }
+    }
+
+    fn acquire_window(&self, hwnd: u64) -> Result<WaylandWindow, i32> {
+        if hwnd != HWND {
+            return Err(result::ERROR_INITIALIZATION_FAILED);
+        }
+        self.window.set(Some(WINDOW));
+        Ok(WaylandWindow { token: TOKEN, display: DISPLAY, surface: WL_SURFACE })
+    }
+
+    fn release_window(&self, token: u64) {
+        self.seen.borrow_mut().released.push(token);
+    }
+
+    fn window_snapshot(&self, token: u64) -> Option<Snapshot> {
+        if token == TOKEN { self.window.get() } else { None }
+    }
+
+    fn wayland_display(&self) -> u64 {
+        DISPLAY
     }
 }
 
@@ -263,10 +347,13 @@ fn instance_extensions_are_filtered() {
     let h = FakeHost::new(&m);
     let count = m.zeroed(4);
     assert_eq!(vk(call(&e, &h, "vkEnumerateInstanceExtensionProperties", &[0, count, 0])), 0);
-    assert_eq!(m.read_u32(count), Ok(2), "surface and properties2; win32_surface waits for slice 3");
-    let props = m.zeroed(260 * 2);
+    assert_eq!(m.read_u32(count), Ok(3), "surface, properties2 and win32_surface");
+    let props = m.zeroed(260 * 3);
     assert_eq!(vk(call(&e, &h, "vkEnumerateInstanceExtensionProperties", &[0, count, props])), 0);
-    assert_eq!(names(&m, count, props), ["VK_KHR_surface", "VK_KHR_get_physical_device_properties2"]);
+    assert_eq!(
+        names(&m, count, props),
+        ["VK_KHR_surface", "VK_KHR_get_physical_device_properties2", "VK_KHR_win32_surface"]
+    );
     assert_eq!(
         m.read_u32(props + offset_of!(ExtensionProperties, spec_version) as u64),
         Ok(1),
@@ -329,8 +416,6 @@ fn create_instance_refusals() {
     let out = m.zeroed(8);
     let hidden = instance_info(&m, &["VK_EXT_debug_utils"], 0);
     assert_eq!(vk(call(&e, &h, "vkCreateInstance", &[hidden, 0, out])), result::ERROR_EXTENSION_NOT_PRESENT);
-    let win32 = instance_info(&m, &["VK_KHR_win32_surface"], 0);
-    assert_eq!(vk(call(&e, &h, "vkCreateInstance", &[win32, 0, out])), result::ERROR_EXTENSION_NOT_PRESENT);
     // An unknown structure before a removed one cannot be copied.
     let messenger = node(&m, stype::DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT, 48, 0);
     let unknown = node(&m, 0x7FFF_0000, 16, messenger);
@@ -378,7 +463,7 @@ fn proc_addrs() {
     assert_eq!(gipa(INSTANCE, "vkQueueWaitIdle"), idx("vkQueueWaitIdle"));
     assert_eq!(gipa(INSTANCE, "vkCmdDraw"), 0, "the host has none");
     assert_eq!(gipa(INSTANCE, "vkCreateWaylandSurfaceKHR"), 0, "hidden");
-    assert_eq!(gipa(INSTANCE, "vkCreateWin32SurfaceKHR"), 0, "slice 3");
+    assert_eq!(gipa(INSTANCE, "vkCreateWin32SurfaceKHR"), 0, "not enabled");
     assert_eq!(gipa(INSTANCE, "vkNotAThing"), 0);
     let gdpa = |device: u64, name: &str| call(&e, &h, "vkGetDeviceProcAddr", &[device, m.cstr(name)]);
     assert_eq!(gdpa(DEVICE, "vkQueueWaitIdle"), Ok(idx("vkQueueWaitIdle")));
@@ -434,4 +519,131 @@ fn devices_queues_and_command_buffers() {
     assert!(call(&e, &h, "vkQueueWaitIdle", &[QUEUE]).is_err());
     call(&e, &h, "vkDestroyInstance", &[INSTANCE, 0]).unwrap();
     assert!(call(&e, &h, "vkEnumeratePhysicalDevices", &[INSTANCE, count, 0]).is_err());
+}
+
+/// A guest `VkSwapchainCreateInfoKHR` on `surface` at this extent.
+fn swapchain_info(m: &FakeMemory, surface: u64, width: u32, height: u32) -> u64 {
+    let info = m.zeroed(size_of::<SwapchainCreateInfo>());
+    m.write_u64(info + offset_of!(SwapchainCreateInfo, surface) as u64, surface).unwrap();
+    let extent = offset_of!(SwapchainCreateInfo, image_extent);
+    m.write_u32(info + (extent + offset_of!(Extent2D, width)) as u64, width).unwrap();
+    m.write_u32(info + (extent + offset_of!(Extent2D, height)) as u64, height).unwrap();
+    info
+}
+
+/// A guest `VkPresentInfoKHR` of one swapchain, with its results array.
+fn present_info(m: &FakeMemory) -> (u64, u64) {
+    let info = m.zeroed(size_of::<PresentInfo>());
+    let results = m.zeroed(4);
+    m.write_u32(info + offset_of!(PresentInfo, swapchain_count) as u64, 1).unwrap();
+    m.write_u64(info + offset_of!(PresentInfo, p_swapchains) as u64, m.map(&SWAPCHAIN.to_le_bytes())).unwrap();
+    m.write_u64(info + offset_of!(PresentInfo, p_image_indices) as u64, m.zeroed(4)).unwrap();
+    m.write_u64(info + offset_of!(PresentInfo, p_results) as u64, results).unwrap();
+    (info, results)
+}
+
+fn extent_at(m: &FakeMemory, caps: u64, at: usize) -> (u32, u32) {
+    (
+        m.read_u32(caps + (at + offset_of!(Extent2D, width)) as u64).unwrap(),
+        m.read_u32(caps + (at + offset_of!(Extent2D, height)) as u64).unwrap(),
+    )
+}
+
+#[test]
+fn win32_surfaces() {
+    let m = FakeMemory::new();
+    let e = Engine::new();
+    let h = FakeHost::new(&m);
+    let out = m.zeroed(8);
+    let info = instance_info(&m, &["VK_KHR_surface", "VK_KHR_win32_surface"], 0);
+    assert_eq!(vk(call(&e, &h, "vkCreateInstance", &[info, 0, out])), 0);
+    assert_eq!(h.seen.borrow().instance_extensions, ["VK_KHR_surface", "VK_KHR_wayland_surface"]);
+    let count = m.zeroed(4);
+    m.write_u32(count, 1).unwrap();
+    call(&e, &h, "vkEnumeratePhysicalDevices", &[INSTANCE, count, m.zeroed(8)]).unwrap();
+    let dev = m.zeroed(8);
+    call(&e, &h, "vkCreateDevice", &[PHYSICAL, m.zeroed(72), 0, dev]).unwrap();
+    call(&e, &h, "vkGetDeviceQueue", &[DEVICE, 0, 0, m.zeroed(8)]).unwrap();
+    let gipa = |name: &str| call(&e, &h, "vkGetInstanceProcAddr", &[INSTANCE, m.cstr(name)]).unwrap();
+    assert_eq!(gipa("vkCreateWin32SurfaceKHR"), u64::from(command_index("vkCreateWin32SurfaceKHR").unwrap()) + 1);
+    assert_eq!(call(&e, &h, "vkGetPhysicalDeviceWin32PresentationSupportKHR", &[PHYSICAL, 0]), Ok(1));
+
+    // Acquire: a window the window system refuses, then the window.
+    let create = m.zeroed(size_of::<Win32SurfaceCreateInfo>());
+    let surface = m.zeroed(8);
+    let args = [INSTANCE, create, 0, surface];
+    assert_eq!(vk(call(&e, &h, "vkCreateWin32SurfaceKHR", &args)), result::ERROR_INITIALIZATION_FAILED);
+    m.write_u64(create + offset_of!(Win32SurfaceCreateInfo, hwnd) as u64, HWND).unwrap();
+    assert_eq!(vk(call(&e, &h, "vkCreateWin32SurfaceKHR", &args)), 0);
+    assert_eq!(m.read_u64(surface), Ok(SURFACE));
+    assert_eq!(h.seen.borrow().wayland_surface, Some((DISPLAY, WL_SURFACE)));
+
+    // The extents are the window's.
+    let caps = m.zeroed(52);
+    assert_eq!(vk(call(&e, &h, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR", &[PHYSICAL, SURFACE, caps])), 0);
+    assert_eq!(m.read_u32(caps + offset_of!(SurfaceCapabilities, min_image_count) as u64), Ok(2));
+    for at in [
+        offset_of!(SurfaceCapabilities, current_extent),
+        offset_of!(SurfaceCapabilities, min_image_extent),
+        offset_of!(SurfaceCapabilities, max_image_extent),
+    ] {
+        assert_eq!(extent_at(&m, caps, at), (800, 600));
+    }
+
+    // A swapchain must be the window's size.
+    let sc = m.zeroed(8);
+    let wrong = swapchain_info(&m, SURFACE, 640, 480);
+    assert_eq!(vk(call(&e, &h, "vkCreateSwapchainKHR", &[DEVICE, wrong, 0, sc])), result::ERROR_OUT_OF_DATE_KHR);
+    let right = swapchain_info(&m, SURFACE, 800, 600);
+    assert_eq!(vk(call(&e, &h, "vkCreateSwapchainKHR", &[DEVICE, right, 0, sc])), 0);
+    let image = m.zeroed(4);
+    let acquire = [DEVICE, SWAPCHAIN, u64::MAX, 0, 0, image];
+    assert_eq!(vk(call(&e, &h, "vkAcquireNextImageKHR", &acquire)), 0);
+    let (present, results) = present_info(&m);
+    assert_eq!(vk(call(&e, &h, "vkQueuePresentKHR", &[QUEUE, present])), 0);
+    assert_eq!(m.read_u32(results), Ok(0));
+
+    // The window is resized: out of date before the driver acquires, and
+    // after it presents.
+    h.window.set(Some(Snapshot { width: 1024, height: 768, size_generation: 1, ..WINDOW }));
+    assert_eq!(vk(call(&e, &h, "vkAcquireNextImageKHR", &acquire)), result::ERROR_OUT_OF_DATE_KHR);
+    assert_eq!(h.seen.borrow().acquired_images, 1);
+    assert_eq!(vk(call(&e, &h, "vkQueuePresentKHR", &[QUEUE, present])), result::ERROR_OUT_OF_DATE_KHR);
+    assert_eq!(m.read_u32(results), Ok(result::ERROR_OUT_OF_DATE_KHR as u32));
+    call(&e, &h, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR", &[PHYSICAL, SURFACE, caps]).unwrap();
+    assert_eq!(extent_at(&m, caps, offset_of!(SurfaceCapabilities, current_extent)), (1024, 768));
+
+    // Minimized: (0, 0), and no swapchain can be made.
+    h.window.set(Some(Snapshot { minimized: true, size_generation: 2, ..WINDOW }));
+    call(&e, &h, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR", &[PHYSICAL, SURFACE, caps]).unwrap();
+    assert_eq!(extent_at(&m, caps, offset_of!(SurfaceCapabilities, max_image_extent)), (0, 0));
+    assert_eq!(vk(call(&e, &h, "vkCreateSwapchainKHR", &[DEVICE, right, 0, sc])), result::ERROR_OUT_OF_DATE_KHR);
+
+    // DestroyWindow: every surface call is lost before the driver.
+    h.window.set(None);
+    let lost = result::ERROR_SURFACE_LOST_KHR;
+    assert_eq!(vk(call(&e, &h, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR", &[PHYSICAL, SURFACE, caps])), lost);
+    assert_eq!(vk(call(&e, &h, "vkGetPhysicalDeviceSurfaceFormatsKHR", &[PHYSICAL, SURFACE, count, 0])), lost);
+    assert_eq!(vk(call(&e, &h, "vkCreateSwapchainKHR", &[DEVICE, right, 0, sc])), lost);
+    assert_eq!(vk(call(&e, &h, "vkAcquireNextImageKHR", &acquire)), lost);
+    assert_eq!(vk(call(&e, &h, "vkQueuePresentKHR", &[QUEUE, present])), lost);
+
+    // Teardown releases the window once the driver let go of it.
+    call(&e, &h, "vkDestroySwapchainKHR", &[DEVICE, SWAPCHAIN, 0]).unwrap();
+    call(&e, &h, "vkDestroySurfaceKHR", &[INSTANCE, SURFACE, 0]).unwrap();
+    let seen = h.seen.borrow();
+    assert_eq!(seen.released, [TOKEN]);
+    assert!(seen.destroyed.ends_with(&["vkDestroySwapchainKHR", "vkDestroySurfaceKHR"]));
+}
+
+#[test]
+fn win32_surface_needs_the_extension() {
+    let m = FakeMemory::new();
+    let (e, h) = setup(&m);
+    let create = m.zeroed(size_of::<Win32SurfaceCreateInfo>());
+    m.write_u64(create + offset_of!(Win32SurfaceCreateInfo, hwnd) as u64, HWND).unwrap();
+    let args = [INSTANCE, create, 0, m.zeroed(8)];
+    assert_eq!(vk(call(&e, &h, "vkCreateWin32SurfaceKHR", &args)), result::ERROR_EXTENSION_NOT_PRESENT);
+    assert_eq!(call(&e, &h, "vkGetPhysicalDeviceWin32PresentationSupportKHR", &[PHYSICAL, 0]), Ok(0));
+    assert!(h.window.get().is_none(), "no window acquired");
 }

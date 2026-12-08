@@ -4286,12 +4286,14 @@ usp10.dll ScriptBreak                            partial  tests=conformance:t46_
 usp10.dll ScriptGetLogicalWidths                 partial  tests=conformance:t46_usp10,uniscribe::layout,runtime::dispatch::tests::uniscribe   # a cluster's glyph widths split evenly among its characters, the remainder to the first ones; S_OK in all cases (D752 §10)
 usp10.dll ScriptFreeCache                        partial  tests=conformance:t46_usp10   # frees minwine's cache block and always sets *psc to NULL; a foreign pointer is not freed, E_INVALIDARG, inferred (D752 §7)
 
-# vulkan-1 (M10, D754 slice 2). Every export is a thunk generated from the
+# vulkan-1 (M10, D754 slices 2 and 3). Every export is a thunk generated from the
 # Vulkan registry (cargo xtask vk-gen) that makes one MinwineVulkan call; the
 # host forwards it to its own loader, pAllocator passed as NULL (callbacks
-# into the guest are not built). `implemented`: forwarded with nothing of
-# minwine's on the way; the case m10_vulkan_headless calls the ones that list
-# it, and its run under minwine is still to come (D754 slice 2 evidence).
+# into the guest are not built). `implemented` without a comment: forwarded
+# with nothing of minwine's on the way. The case m10_vulkan_headless calls
+# the core ones that list it, m10_vulkan_window the surface and swapchain
+# ones (D754 slice 3: Win32 surface semantics over a Wayland surface); runs
+# of both under minwine are still to come (the scoping note's evidence).
 vulkan-1.dll vkCreateInstance                                  tested       tests=vulkan::engine::tests,conformance:m10_vulkan_headless   # D754's rules on the way (dispatch, filter, versions, create info)
 vulkan-1.dll vkDestroyInstance                                 tested       tests=vulkan::engine::tests,conformance:m10_vulkan_headless   # D754's rules on the way (dispatch, filter, versions, create info)
 vulkan-1.dll vkEnumeratePhysicalDevices                        tested       tests=vulkan::engine::tests,conformance:m10_vulkan_headless   # D754's rules on the way (dispatch, filter, versions, create info)
@@ -4431,26 +4433,26 @@ vulkan-1.dll vkCmdBeginRenderPass                              implemented
 vulkan-1.dll vkCmdNextSubpass                                  implemented
 vulkan-1.dll vkCmdEndRenderPass                                implemented
 vulkan-1.dll vkCmdExecuteCommands                              implemented
-vulkan-1.dll vkGetPhysicalDeviceDisplayPropertiesKHR           partial   # forwarded to the host (D754); no window's VkSurfaceKHR exists before slice 3
-vulkan-1.dll vkGetPhysicalDeviceDisplayPlanePropertiesKHR      partial   # forwarded to the host (D754); no window's VkSurfaceKHR exists before slice 3
-vulkan-1.dll vkGetDisplayPlaneSupportedDisplaysKHR             partial   # forwarded to the host (D754); no window's VkSurfaceKHR exists before slice 3
-vulkan-1.dll vkGetDisplayModePropertiesKHR                     partial   # forwarded to the host (D754); no window's VkSurfaceKHR exists before slice 3
-vulkan-1.dll vkCreateDisplayModeKHR                            partial   # forwarded to the host (D754); no window's VkSurfaceKHR exists before slice 3
-vulkan-1.dll vkGetDisplayPlaneCapabilitiesKHR                  partial   # forwarded to the host (D754); no window's VkSurfaceKHR exists before slice 3
-vulkan-1.dll vkCreateDisplayPlaneSurfaceKHR                    partial   # forwarded to the host (D754); no window's VkSurfaceKHR exists before slice 3
-vulkan-1.dll vkCreateSharedSwapchainsKHR                       partial   # forwarded to the host (D754); no window's VkSurfaceKHR exists before slice 3
-vulkan-1.dll vkDestroySurfaceKHR                               partial   # forwarded to the host (D754); no window's VkSurfaceKHR exists before slice 3
-vulkan-1.dll vkGetPhysicalDeviceSurfaceSupportKHR              partial   # forwarded to the host (D754); no window's VkSurfaceKHR exists before slice 3
-vulkan-1.dll vkGetPhysicalDeviceSurfaceCapabilitiesKHR         partial   # forwarded to the host (D754); no window's VkSurfaceKHR exists before slice 3
-vulkan-1.dll vkGetPhysicalDeviceSurfaceFormatsKHR              partial   # forwarded to the host (D754); no window's VkSurfaceKHR exists before slice 3
-vulkan-1.dll vkGetPhysicalDeviceSurfacePresentModesKHR         partial   # forwarded to the host (D754); no window's VkSurfaceKHR exists before slice 3
-vulkan-1.dll vkCreateSwapchainKHR                              partial   # forwarded to the host (D754); no window's VkSurfaceKHR exists before slice 3
-vulkan-1.dll vkDestroySwapchainKHR                             partial   # forwarded to the host (D754); no window's VkSurfaceKHR exists before slice 3
-vulkan-1.dll vkGetSwapchainImagesKHR                           partial   # forwarded to the host (D754); no window's VkSurfaceKHR exists before slice 3
-vulkan-1.dll vkAcquireNextImageKHR                             partial   # forwarded to the host (D754); no window's VkSurfaceKHR exists before slice 3
-vulkan-1.dll vkQueuePresentKHR                                 partial   # forwarded to the host (D754); no window's VkSurfaceKHR exists before slice 3
-vulkan-1.dll vkCreateWin32SurfaceKHR                           stub   # VK_KHR_win32_surface is not offered before D754 slice 3: VK_ERROR_EXTENSION_NOT_PRESENT, or VK_FALSE
-vulkan-1.dll vkGetPhysicalDeviceWin32PresentationSupportKHR    stub   # VK_KHR_win32_surface is not offered before D754 slice 3: VK_ERROR_EXTENSION_NOT_PRESENT, or VK_FALSE
+vulkan-1.dll vkGetPhysicalDeviceDisplayPropertiesKHR           partial   # forwarded to the host (D754): VK_KHR_display drives a display directly, which no case exercises
+vulkan-1.dll vkGetPhysicalDeviceDisplayPlanePropertiesKHR      partial   # forwarded to the host (D754): VK_KHR_display drives a display directly, which no case exercises
+vulkan-1.dll vkGetDisplayPlaneSupportedDisplaysKHR             partial   # forwarded to the host (D754): VK_KHR_display drives a display directly, which no case exercises
+vulkan-1.dll vkGetDisplayModePropertiesKHR                     partial   # forwarded to the host (D754): VK_KHR_display drives a display directly, which no case exercises
+vulkan-1.dll vkCreateDisplayModeKHR                            partial   # forwarded to the host (D754): VK_KHR_display drives a display directly, which no case exercises
+vulkan-1.dll vkGetDisplayPlaneCapabilitiesKHR                  partial   # forwarded to the host (D754): VK_KHR_display drives a display directly, which no case exercises
+vulkan-1.dll vkCreateDisplayPlaneSurfaceKHR                    partial   # forwarded to the host (D754): VK_KHR_display drives a display directly, which no case exercises
+vulkan-1.dll vkCreateSharedSwapchainsKHR                       implemented   # D754 §1's swapchain checks for each create info
+vulkan-1.dll vkDestroySurfaceKHR                               tested       tests=vulkan::engine::tests,conformance:m10_vulkan_window   # D754 §1: the window released after the driver let go; the windowed run is still to come
+vulkan-1.dll vkGetPhysicalDeviceSurfaceSupportKHR              implemented   # D754 §1: a stale surface is lost; m10_vulkan_window calls it
+vulkan-1.dll vkGetPhysicalDeviceSurfaceCapabilitiesKHR         tested       tests=vulkan::engine::tests,conformance:m10_vulkan_window   # D754 §1: the extents are the window's, a stale surface is lost; the windowed run is still to come
+vulkan-1.dll vkGetPhysicalDeviceSurfaceFormatsKHR              tested       tests=vulkan::engine::tests,conformance:m10_vulkan_window   # D754 §1: a stale surface is lost; the windowed run is still to come
+vulkan-1.dll vkGetPhysicalDeviceSurfacePresentModesKHR         implemented   # D754 §1: a stale surface is lost; m10_vulkan_window calls it
+vulkan-1.dll vkCreateSwapchainKHR                              tested       tests=vulkan::engine::tests,conformance:m10_vulkan_window   # D754 §1: lost, or out of date unless the extent is the window's; the windowed run is still to come
+vulkan-1.dll vkDestroySwapchainKHR                             tested       tests=vulkan::engine::tests,conformance:m10_vulkan_window   # D754 §1; the windowed run is still to come
+vulkan-1.dll vkGetSwapchainImagesKHR                           implemented   # forwarded to the host (D754); m10_vulkan_window calls it
+vulkan-1.dll vkAcquireNextImageKHR                             tested       tests=vulkan::engine::tests,conformance:m10_vulkan_window   # D754 §1: lost, or out of date once the window's size moved; the windowed run is still to come
+vulkan-1.dll vkQueuePresentKHR                                 tested       tests=vulkan::engine::tests,conformance:m10_vulkan_window   # D754 §1: the host presents, then lost or out of date per swapchain; the windowed run is still to come
+vulkan-1.dll vkCreateWin32SurfaceKHR                           tested       tests=vulkan::engine::tests,conformance:m10_vulkan_window   # D754 §1: the window acquired, then the host's vkCreateWaylandSurfaceKHR; the windowed run is still to come
+vulkan-1.dll vkGetPhysicalDeviceWin32PresentationSupportKHR    tested       tests=vulkan::engine::tests,conformance:m10_vulkan_window   # D754 §1: the host's Wayland support on SDL's display; the windowed run is still to come
 vulkan-1.dll vkGetPhysicalDeviceFeatures2                      implemented
 vulkan-1.dll vkGetPhysicalDeviceProperties2                    tested       tests=vulkan::engine::tests,conformance:m10_vulkan_headless   # D754's rules on the way (dispatch, filter, versions, create info)
 vulkan-1.dll vkGetPhysicalDeviceFormatProperties2              implemented
@@ -4467,11 +4469,11 @@ vulkan-1.dll vkGetDeviceGroupPeerMemoryFeatures                implemented
 vulkan-1.dll vkBindBufferMemory2                               implemented
 vulkan-1.dll vkBindImageMemory2                                implemented
 vulkan-1.dll vkCmdSetDeviceMask                                implemented
-vulkan-1.dll vkGetDeviceGroupPresentCapabilitiesKHR            partial   # forwarded to the host (D754); no window's VkSurfaceKHR exists before slice 3
-vulkan-1.dll vkGetDeviceGroupSurfacePresentModesKHR            partial   # forwarded to the host (D754); no window's VkSurfaceKHR exists before slice 3
-vulkan-1.dll vkAcquireNextImage2KHR                            partial   # forwarded to the host (D754); no window's VkSurfaceKHR exists before slice 3
+vulkan-1.dll vkGetDeviceGroupPresentCapabilitiesKHR            implemented   # forwarded to the host (D754)
+vulkan-1.dll vkGetDeviceGroupSurfacePresentModesKHR            implemented   # D754 §1: a stale surface is lost
+vulkan-1.dll vkAcquireNextImage2KHR                            implemented   # D754 §1's acquire checks, the swapchain read from its info
 vulkan-1.dll vkCmdDispatchBase                                 implemented
-vulkan-1.dll vkGetPhysicalDevicePresentRectanglesKHR           partial   # forwarded to the host (D754); no window's VkSurfaceKHR exists before slice 3
+vulkan-1.dll vkGetPhysicalDevicePresentRectanglesKHR           partial   # a stale surface is lost (D754 §1); the rectangle is the host driver's, which on Wayland knows no size, not the window's
 vulkan-1.dll vkCreateDescriptorUpdateTemplate                  implemented
 vulkan-1.dll vkDestroyDescriptorUpdateTemplate                 implemented
 vulkan-1.dll vkUpdateDescriptorSetWithTemplate                 implemented

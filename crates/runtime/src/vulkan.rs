@@ -13,13 +13,18 @@ use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr};
 use nt_types::NtStatus;
 use nt_types::vulkan::BLOCK_SLOTS;
 use sys::vulkan::{self as host, VkFn};
-use vulkan::engine::{CallError, Engine, Host};
+
+use crate::wsi::WindowSystem;
+use vulkan::engine::{CallError, Engine, Host, WaylandWindow};
 use vulkan::memory::{Fault, HostScratch, Memory};
+use vulkan::surface::Snapshot;
 
-/// The host's loader, for the engine.
-struct SysHost;
+/// The host's loader and the process's windows, for the engine.
+struct SysHost<'a> {
+    windows: &'a dyn WindowSystem,
+}
 
-impl Host for SysHost {
+impl Host for SysHost<'_> {
     type Fn = VkFn;
 
     fn available(&self) -> bool {
@@ -36,6 +41,22 @@ impl Host for SysHost {
 
     fn call(&self, f: VkFn, ints: &[u64], floats: &[f32]) -> u64 {
         host::call(f, ints, floats).expect("the generator bounds every shape")
+    }
+
+    fn acquire_window(&self, hwnd: u64) -> Result<WaylandWindow, i32> {
+        self.windows.acquire(hwnd)
+    }
+
+    fn release_window(&self, token: u64) {
+        self.windows.release(token);
+    }
+
+    fn window_snapshot(&self, token: u64) -> Option<Snapshot> {
+        self.windows.snapshot(token)
+    }
+
+    fn wayland_display(&self) -> u64 {
+        self.windows.wayland_display()
     }
 }
 
@@ -61,9 +82,15 @@ fn engine() -> &'static Engine<VkFn> {
 /// pointer is `STATUS_ACCESS_VIOLATION`, a handle the host never returned
 /// `STATUS_INVALID_HANDLE` (the DLL's thunk then answers
 /// `VK_ERROR_INITIALIZATION_FAILED`).
-pub(crate) fn call(mem: &dyn GuestMemory, command: u16, block: &[u64; BLOCK_SLOTS], result: GuestPtr<u64>) -> NtStatus {
+pub(crate) fn call(
+    windows: &dyn WindowSystem,
+    mem: &dyn GuestMemory,
+    command: u16,
+    block: &[u64; BLOCK_SLOTS],
+    result: GuestPtr<u64>,
+) -> NtStatus {
     let mut scratch = HostScratch::new();
-    match engine().call(&SysHost, &Guest(mem), &mut scratch, command, block) {
+    match engine().call(&SysHost { windows }, &Guest(mem), &mut scratch, command, block) {
         Ok(v) => match mem.write_u64(result.addr(), v) {
             Ok(()) => NtStatus::SUCCESS,
             Err(_) => NtStatus::ACCESS_VIOLATION,
