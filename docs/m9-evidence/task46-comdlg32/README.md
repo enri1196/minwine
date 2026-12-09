@@ -257,3 +257,7 @@ Both runs ran on Windows Server 2025 (build 26100) with a default printer,
   (0xC000041D) again in `ChooseFontA`, right after `observe font A begins`,
   so the missing `lpszStyle` was not the cause; the lines before it are
   D757's observations.
+- `run-48388330695` (run 4): built from `d3e07d3a`. All five `ChooseFontA`
+  variants exited 0 in their own processes (variant 2 with one FAIL: the
+  face); the case itself exited -1073740771 (0xC000041D) in the COM open
+  test, right after `observe open options 0x1808`. D758 follows it.
