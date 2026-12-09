@@ -261,3 +261,7 @@ Both runs ran on Windows Server 2025 (build 26100) with a default printer,
   variants exited 0 in their own processes (variant 2 with one FAIL: the
   face); the case itself exited -1073740771 (0xC000041D) in the COM open
   test, right after `observe open options 0x1808`. D758 follows it.
+- `run-48392081766` (run 5): built from `200bfc1e`. The first run to reach
+  the case's end: exit 2 (`t46_comdlg32: 2 failures`), the `ChooseFontA`
+  variant 2 face and the child `all before then com-open`, which ended
+  in 0xC0000409 during `test_font`. D759 follows it.
