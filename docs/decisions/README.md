@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-741 entries: 730 active, 11 superseded.
+742 entries: 731 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -563,7 +563,7 @@ is in `claude.md`, section "Decisions".
 | D547 | Window-message benchmark workloads may import user32 | active | M10 | — | — | [D547-window-message-benchmark-workloads-may-import-user32.md](D547-window-message-benchmark-workloads-may-import-user32.md) |
 | D548 | Cross-process sends: an indexed ring, and replies from the window thread | active | M10 | D600 | — | [D548-cross-process-sends-an-indexed-ring-and-replies-from-the-window-thread.md](D548-cross-process-sends-an-indexed-ring-and-replies-from-the-window-thread.md) |
 | D549 | M9 Task 34: scope: XAudio2 2.9 only, its exports, interfaces, formats, effects, devices and limits | active | M9 | D554, D556, D558, D560 | — | [D549-m9-task-34-scope-xaudio2-2-9-only-exports-interfaces-formats-effects-devices-and-limits.md](D549-m9-task-34-scope-xaudio2-2-9-only-exports-interfaces-formats-effects-devices-and-limits.md) |
-| D550 | M9 Task 34: FAudio's core with minwine's own platform layer, output through WASAPI, the engine thread and operation 115 (amends D221, D225, D229, D469) | active | M9 | D553, D554, D555, D557, D558, D560, D561, D562 | — | [D550-m9-task-34-faudio-s-core-with-minwine-s-own-platform-layer-output-through-wasapi-the-engine-thread-and-operation-115-amends-d221-d225-d229-d469.md](D550-m9-task-34-faudio-s-core-with-minwine-s-own-platform-layer-output-through-wasapi-the-engine-thread-and-operation-115-amends-d221-d225-d229-d469.md) |
+| D550 | M9 Task 34: FAudio's core with minwine's own platform layer, output through WASAPI, the engine thread and operation 115 (amends D221, D225, D229, D469) | active | M9 | D553, D554, D555, D557, D558, D560, D561, D562, D755 | — | [D550-m9-task-34-faudio-s-core-with-minwine-s-own-platform-layer-output-through-wasapi-the-engine-thread-and-operation-115-amends-d221-d225-d229-d469.md](D550-m9-task-34-faudio-s-core-with-minwine-s-own-platform-layer-output-through-wasapi-the-engine-thread-and-operation-115-amends-d221-d225-d229-d469.md) |
 | D551 | M9 Task 34: source buffers are read in place, as Windows does | active | M9 | D554, D562 | — | [D551-m9-task-34-source-buffers-are-read-in-place-as-windows-does.md](D551-m9-task-34-source-buffers-are-read-in-place-as-windows-does.md) |
 | D552 | M9 Task 34: validation and evidence | active | M9 | D553, D554, D562 | — | [D552-m9-task-34-validation-and-evidence.md](D552-m9-task-34-validation-and-evidence.md) |
 | D553 | M9 Task 34: the platform functions FAudio's core references, and how its upstream tests are built (amends D550, D552) | active | M9 | — | — | [D553-m9-task-34-the-platform-functions-faudio-s-core-references-and-how-its-upstream-tests-are-built-amends-d550-d552.md](D553-m9-task-34-the-platform-functions-faudio-s-core-references-and-how-its-upstream-tests-are-built-amends-d550-d552.md) |
@@ -766,5 +766,6 @@ is in `claude.md`, section "Decisions".
 | D751 | M9 Task 46: WinHTTP fully asynchronous, requests as futures on the reactor, one completion queue and one callback thread per process (amends D750) | active | M9 | — | — | [D751-m9-task-46-winhttp-fully-asynchronous-requests-as-reactor-futures-amends-d750.md](D751-m9-task-46-winhttp-fully-asynchronous-requests-as-reactor-futures-amends-d750.md) |
 | D752 | M9 Task 46: usp10 (Uniscribe), the seven functions OpenTTD 15.3 calls, over cosmic-text's shaper (amends D735) | active | M9 | — | — | [D752-m9-task-46-usp10-uniscribe-the-seven-functions-openttd-15-3-calls-over-cosmic-text-s-shaper-amends-d735.md](D752-m9-task-46-usp10-uniscribe-the-seven-functions-openttd-15-3-calls-over-cosmic-text-s-shaper-amends-d735.md) |
 | D754 | M10: the surface contract and vulkan-1.dll, a generated gate call per command over the host Vulkan loader (amends D726) | active | M10 | — | — | [D754-m10-the-surface-contract-and-vulkan-1-dll-a-generated-gate-call-per-command-over-the-host-loader-amends-d726.md](D754-m10-the-surface-contract-and-vulkan-1-dll-a-generated-gate-call-per-command-over-the-host-loader-amends-d726.md) |
+| D755 | FAudio's SIMD choice is made once from the target's features, not from SDL's CPU queries (amends D550) | active | M9 | — | — | [D755-faudio-s-simd-choice-is-made-once-from-the-target-s-features-not-from-sdl-s-cpu-queries-amends-d550.md](D755-faudio-s-simd-choice-is-made-once-from-the-target-s-features-not-from-sdl-s-cpu-queries-amends-d550.md) |
 
 <!-- index:end -->

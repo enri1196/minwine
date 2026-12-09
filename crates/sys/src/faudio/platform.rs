@@ -16,9 +16,8 @@
 //! platform.
 
 use std::ffi::c_void;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, Once, PoisonError};
 
-use sdl3_sys::cpuinfo::{SDL_HasNEON, SDL_HasSSE2};
 use sdl3_sys::mutex::{SDL_CreateMutex, SDL_DestroyMutex, SDL_LockMutex, SDL_Mutex, SDL_UnlockMutex};
 
 use super::ffi::{self, FAudio, FAudioDeviceDetails, FAudioGUID, FAudioWaveFormatExtensible};
@@ -93,21 +92,28 @@ fn float_format(channels: u16, rate: u32) -> FAudioWaveFormatExtensible {
     }
 }
 
-/// Engine construction: FAudio's SIMD function choice, as FAudio's SDL3
-/// platform makes it. SDL's audio part is not started here: the runtime
+/// FAudio's SIMD function pointers are set once per process (D755).
+static SIMD: Once = Once::new();
+
+/// Engine construction: FAudio's SIMD function choice, made once per
+/// process from the target's features, not from SDL's CPU queries (D755).
+/// SDL 3.4.20 fills its CPU feature cache racily: a second thread can cache
+/// "no SSE2" for good, after which `FAudio_INTERNAL_InitSIMDFunctions(0, 0)`
+/// stores nothing on x86-64 (FAudio has no scalar fallback there) and the
+/// first decode jumps to NULL. Concurrent constructions wait here until the
+/// pointers are stored. SDL's audio part is not started here: the runtime
 /// starts the platform's audio part itself (D469 `START`), and this layer
 /// opens no device.
 #[unsafe(no_mangle)]
 pub extern "C" fn FAudio_PlatformAddRef() {
-    // SAFETY: SDL's CPU queries have no preconditions and may be called
-    // before SDL_Init.
-    let sse2 = unsafe { SDL_HasSSE2() };
-    // SAFETY: as above.
-    let neon = unsafe { SDL_HasNEON() };
-    // SAFETY: FAudio's SIMD initializer takes two flags and only stores
-    // function pointers; FAudio's own platforms call it on every engine
-    // construction.
-    unsafe { ffi::FAudio_INTERNAL_InitSIMDFunctions(u8::from(sse2), u8::from(neon)) };
+    SIMD.call_once(|| {
+        let sse2 = cfg!(target_feature = "sse2");
+        let neon = cfg!(target_feature = "neon");
+        // SAFETY: FAudio's SIMD initializer takes two flags and only stores
+        // function pointers; `Once` makes this the only call, finished
+        // before any engine construction returns.
+        unsafe { ffi::FAudio_INTERNAL_InitSIMDFunctions(u8::from(sse2), u8::from(neon)) };
+    });
 }
 
 /// Engine destruction: nothing to release (no subsystem was started).

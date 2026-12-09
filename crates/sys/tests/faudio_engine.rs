@@ -351,6 +351,38 @@ fn engines_on_several_threads_run_independently() {
     }
 }
 
+unsafe extern "C" {
+    /// One of the SIMD function pointers `FAudio_INTERNAL_InitSIMDFunctions`
+    /// stores (FAudio_internal_simd.c); every 16-bit PCM decode calls it.
+    static FAudio_INTERNAL_Convert_S16_To_F32: Option<unsafe extern "C" fn()>;
+}
+
+/// D755: engines constructed at the same moment each return with FAudio's
+/// SIMD pointers set. Before D755 the choice went through SDL's CPU feature
+/// cache, which concurrent first calls could leave without SSE2, and every
+/// engine's first decode then jumped to NULL.
+#[test]
+fn engines_constructed_at_once_return_with_the_simd_pointers_set() {
+    let start = Arc::new(std::sync::Barrier::new(8));
+    let threads: Vec<_> = (0..8)
+        .map(|_| {
+            let start = start.clone();
+            std::thread::spawn(move || {
+                start.wait();
+                let engine = Engine::new(0, ffi::FAUDIO_DEFAULT_PROCESSOR).expect("FAudioCreate");
+                // SAFETY: a plain read of FAudio's pointer, which construction
+                // stored before returning (D755's Once orders it before this).
+                let convert = unsafe { (&raw const FAudio_INTERNAL_Convert_S16_To_F32).read() };
+                assert!(convert.is_some(), "FAudio's 16-bit converter is unset after FAudioCreate");
+                drop(engine);
+            })
+        })
+        .collect();
+    for t in threads {
+        t.join().unwrap();
+    }
+}
+
 /// Slice 3 (D551): a guest buffer is read in place only inside the claimed
 /// guest range; with none claimed (a host test), every range is refused and
 /// nothing is queued. A voice without sends (`Sends::None`) is made and
