@@ -1,6 +1,8 @@
 //! The engine against a fake driver in a fake address space.
 
 use std::cell::{Cell, RefCell};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::Duration;
 
 use nt_types::vulkan::{BLOCK_SLOTS, command_index, make_api_version, result, stype};
 
@@ -50,6 +52,16 @@ struct FakeHost<'m> {
     next_cb: Cell<u64>,
     /// The acquired window's snapshot; `None` once it is destroyed.
     window: Cell<Option<Snapshot>>,
+    /// A driver function (or `release_window`) that stops until the test
+    /// lets it go.
+    block: Option<Block>,
+}
+
+/// Where a [`FakeHost`] stops: it says it got there, then waits.
+struct Block {
+    at: &'static str,
+    entered: Sender<()>,
+    go: Receiver<()>,
 }
 
 const GLOBAL: [&str; 4] = [
@@ -89,7 +101,26 @@ const DEVICE_LEVEL: [&str; 12] = [
 
 impl<'m> FakeHost<'m> {
     fn new(mem: &'m FakeMemory) -> FakeHost<'m> {
-        FakeHost { mem, available: true, seen: RefCell::default(), next_cb: Cell::new(0x5000), window: Cell::new(None) }
+        FakeHost {
+            mem,
+            available: true,
+            seen: RefCell::default(),
+            next_cb: Cell::new(0x5000),
+            window: Cell::new(None),
+            block: None,
+        }
+    }
+
+    /// A host that stops in `at` until `go` (after telling `entered`).
+    fn blocking(mem: &'m FakeMemory, at: &'static str, entered: Sender<()>, go: Receiver<()>) -> FakeHost<'m> {
+        FakeHost { block: Some(Block { at, entered, go }), ..FakeHost::new(mem) }
+    }
+
+    fn pause(&self, at: &str) {
+        if let Some(b) = self.block.as_ref().filter(|b| b.at == at) {
+            b.entered.send(()).unwrap();
+            b.go.recv().unwrap();
+        }
     }
 
     fn extensions(&self, names: &[&str], count: u64, props: u64) -> u64 {
@@ -135,6 +166,7 @@ impl Host for FakeHost<'_> {
     }
 
     fn call(&self, f: &'static str, i: &[u64], x: &[f32]) -> u64 {
+        self.pause(f);
         let m = self.mem;
         let mut seen = self.seen.borrow_mut();
         match f {
@@ -272,6 +304,7 @@ impl Host for FakeHost<'_> {
     }
 
     fn release_window(&self, token: u64) {
+        self.pause("release_window");
         self.seen.borrow_mut().released.push(token);
     }
 
@@ -646,4 +679,138 @@ fn win32_surface_needs_the_extension() {
     assert_eq!(vk(call(&e, &h, "vkCreateWin32SurfaceKHR", &args)), result::ERROR_EXTENSION_NOT_PRESENT);
     assert_eq!(call(&e, &h, "vkGetPhysicalDeviceWin32PresentationSupportKHR", &[PHYSICAL, 0]), Ok(0));
     assert!(h.window.get().is_none(), "no window acquired");
+}
+
+/// An instance with `VK_KHR_win32_surface`, its device and queue, and a
+/// surface on the window.
+fn win32_setup<'m>(m: &'m FakeMemory) -> (Engine<&'static str>, FakeHost<'m>) {
+    let e = Engine::new();
+    let h = FakeHost::new(m);
+    let info = instance_info(m, &["VK_KHR_surface", "VK_KHR_win32_surface"], 0);
+    assert_eq!(vk(call(&e, &h, "vkCreateInstance", &[info, 0, m.zeroed(8)])), 0);
+    let count = m.zeroed(4);
+    m.write_u32(count, 1).unwrap();
+    call(&e, &h, "vkEnumeratePhysicalDevices", &[INSTANCE, count, m.zeroed(8)]).unwrap();
+    call(&e, &h, "vkCreateDevice", &[PHYSICAL, m.zeroed(72), 0, m.zeroed(8)]).unwrap();
+    call(&e, &h, "vkGetDeviceQueue", &[DEVICE, 0, 0, m.zeroed(8)]).unwrap();
+    let create = m.zeroed(size_of::<Win32SurfaceCreateInfo>());
+    m.write_u64(create + offset_of!(Win32SurfaceCreateInfo, hwnd) as u64, HWND).unwrap();
+    assert_eq!(vk(call(&e, &h, "vkCreateWin32SurfaceKHR", &[INSTANCE, create, 0, m.zeroed(8)])), 0);
+    (e, h)
+}
+
+/// While one thread is stopped in `at` inside `first`, another thread's
+/// `second` must finish (D754 "Threading": no lock is held across a driver
+/// call or a round trip to the owner). `first`'s arguments are made in its
+/// thread's own memory. Both results.
+fn while_stopped(
+    e: &Engine<&'static str>,
+    at: &'static str,
+    first: (&'static str, fn(&FakeMemory) -> Vec<u64>),
+    second: (&'static str, Vec<u64>),
+) -> (Result<u64, CallError>, Result<u64, CallError>) {
+    let (entered_tx, entered_rx) = channel();
+    let (go_tx, go_rx) = channel();
+    let (done_tx, done_rx) = channel();
+    std::thread::scope(|scope| {
+        let a = scope.spawn(move || {
+            let m = FakeMemory::new();
+            let h = FakeHost::blocking(&m, at, entered_tx, go_rx);
+            call(e, &h, first.0, &first.1(&m))
+        });
+        entered_rx.recv_timeout(Duration::from_secs(10)).expect("the first call reaches its stop");
+        scope.spawn(move || {
+            let m = FakeMemory::new();
+            let h = FakeHost::new(&m);
+            done_tx.send(call(e, &h, second.0, &second.1)).unwrap();
+        });
+        let other = done_rx.recv_timeout(Duration::from_secs(10));
+        go_tx.send(()).unwrap();
+        let other = other.expect("the second call does not wait for the first");
+        (a.join().unwrap(), other)
+    })
+}
+
+#[test]
+fn no_lock_is_held_across_a_window_release() {
+    let m = FakeMemory::new();
+    let (e, _h) = win32_setup(&m);
+    let (destroyed, other) = while_stopped(
+        &e,
+        "release_window",
+        ("vkDestroySurfaceKHR", |_| vec![INSTANCE, SURFACE, 0]),
+        ("vkQueueWaitIdle", vec![QUEUE]),
+    );
+    assert_eq!((destroyed, other), (Ok(0), Ok(0)));
+}
+
+#[test]
+fn no_lock_is_held_across_a_failed_device_creation() {
+    let m = FakeMemory::new();
+    let (e, _h) = setup(&m);
+    // A bad pDevice: the new device is destroyed again, and a call that
+    // takes the write lock meanwhile does not wait for the driver.
+    let (created, other) = while_stopped(
+        &e,
+        "vkDestroyDevice",
+        ("vkCreateDevice", |m| vec![PHYSICAL, m.zeroed(72), 0, 8]),
+        ("vkDestroyCommandPool", vec![DEVICE, 0xC0, 0]),
+    );
+    assert_eq!(created, Err(CallError::Fault));
+    assert_eq!(other, Err(CallError::Dispatch(DispatchError::UnknownHandle)), "the device was forgotten first");
+}
+
+#[test]
+fn a_handle_the_driver_hands_out_again_keeps_its_new_entry() {
+    let m = FakeMemory::new();
+    let (e, h) = setup(&m);
+    let mut info = vec![0u8; 32];
+    info[16..24].copy_from_slice(&0xC0u64.to_le_bytes());
+    info[28..32].copy_from_slice(&1u32.to_le_bytes());
+    let info = m.map(&info);
+    let cbs = m.zeroed(8);
+    assert_eq!(vk(call(&e, &h, "vkAllocateCommandBuffers", &[DEVICE, info, cbs])), 0);
+    let cb = m.read_u64(cbs).unwrap();
+    // One thread frees the command buffer; while the driver frees it,
+    // another thread allocates and the driver hands out the same handle.
+    let (entered_tx, entered_rx) = channel();
+    let (go_tx, go_rx) = channel();
+    std::thread::scope(|scope| {
+        let e = &e;
+        let a = scope.spawn(move || {
+            let m = FakeMemory::new();
+            let h = FakeHost::blocking(&m, "vkFreeCommandBuffers", entered_tx, go_rx);
+            let array = m.map(&cb.to_le_bytes());
+            call(e, &h, "vkFreeCommandBuffers", &[DEVICE, 0xC0, 1, array])
+        });
+        entered_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        let again = FakeHost::new(&m);
+        let out = m.zeroed(8);
+        assert_eq!(vk(call(e, &again, "vkAllocateCommandBuffers", &[DEVICE, info, out])), 0);
+        assert_eq!(m.read_u64(out), Ok(cb), "the same handle");
+        go_tx.send(()).unwrap();
+        assert_eq!(a.join().unwrap(), Ok(0));
+    });
+    assert!(call(&e, &h, "vkCmdSetDepthBias", &[cb, 0, 0, 0]).is_ok(), "the new command buffer still dispatches");
+}
+
+#[test]
+fn destroying_an_instance_or_device_forgets_what_was_under_it() {
+    let m = FakeMemory::new();
+    let (e, h) = win32_setup(&m);
+    let sc = m.zeroed(8);
+    let info = swapchain_info(&m, SURFACE, 800, 600);
+    assert_eq!(vk(call(&e, &h, "vkCreateSwapchainKHR", &[DEVICE, info, 0, sc])), 0);
+    h.window.set(None);
+    let image = m.zeroed(4);
+    let acquire = [DEVICE, SWAPCHAIN, u64::MAX, 0, 0, image];
+    assert_eq!(vk(call(&e, &h, "vkAcquireNextImageKHR", &acquire)), result::ERROR_SURFACE_LOST_KHR);
+    // The device goes without its swapchain (invalid use): a swapchain the
+    // driver later hands out with the same handle is not the Win32 one.
+    call(&e, &h, "vkDestroyDevice", &[DEVICE, 0]).unwrap();
+    call(&e, &h, "vkCreateDevice", &[PHYSICAL, m.zeroed(72), 0, m.zeroed(8)]).unwrap();
+    assert_eq!(vk(call(&e, &h, "vkAcquireNextImageKHR", &acquire)), 0, "forwarded");
+    // The instance goes without its surface: the window is released.
+    call(&e, &h, "vkDestroyInstance", &[INSTANCE, 0]).unwrap();
+    assert_eq!(h.seen.borrow().released, [TOKEN]);
 }

@@ -154,6 +154,9 @@ pub struct Owner {
     /// Windows a Vulkan surface holds (M10, D754 "Exclusive presentation"):
     /// their framebuffer is destroyed and GDI's frame is never presented.
     wsi: std::collections::BTreeSet<u64>,
+    /// Windows a Vulkan surface holds that were asked to be destroyed:
+    /// hidden, destroyed at their release (D761).
+    wsi_doomed: std::collections::BTreeSet<u64>,
     _thread: std::marker::PhantomData<std::rc::Rc<()>>,
 }
 
@@ -182,6 +185,7 @@ impl Owner {
             gamepad: None,
             audio: None,
             wsi: Default::default(),
+            wsi_doomed: Default::default(),
             _thread: std::marker::PhantomData,
         })
     }
@@ -895,6 +899,14 @@ impl Owner {
     }
 
     pub fn destroy_window(&mut self, id: u64) {
+        // A window a Vulkan surface holds keeps its wl_surface, which the
+        // driver uses, until its release (D761): hidden now, destroyed by
+        // `wsi_release`.
+        if self.wsi.contains(&id) {
+            let _ = self.show_window(id, false, false);
+            self.wsi_doomed.insert(id);
+            return;
+        }
         // SDL destroys the window's popups with it: forget them first.
         let mut gone = vec![id];
         let mut i = 0;
@@ -926,6 +938,9 @@ impl Owner {
         let p = *self.windows.get(&id).ok_or("unknown native window")?;
         if self.popups.contains_key(&id) {
             return Err("a popup window has no surface of its own".into());
+        }
+        if self.wsi_doomed.contains(&id) {
+            return Err("the window is being destroyed".into());
         }
         // SAFETY: live SDL window owned by this token, on its thread.
         if unsafe { sdl3_sys::video::SDL_WindowHasSurface(p) } {
@@ -976,10 +991,12 @@ impl Owner {
 
     /// Give window `id` back to GDI (D754 "Release"): the platform owner
     /// presents its frame again. With `destroy` the window was destroyed
-    /// while held, and its native destruction happens now.
+    /// while held, and its native destruction happens now; so it does for a
+    /// window whose destruction waited for this release.
     pub fn wsi_release(&mut self, id: u64, destroy: bool) {
         self.wsi.remove(&id);
-        if destroy {
+        let doomed = self.wsi_doomed.remove(&id);
+        if destroy || doomed {
             self.destroy_window(id);
         }
     }

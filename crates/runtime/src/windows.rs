@@ -715,12 +715,16 @@ impl<H: Host> Runtime<H> {
             let native = lock(&self.windows).windows.get(hwnd).is_ok_and(|w| w.geo.popup_of == 0 || w.geo.popup_live);
             // A window a Vulkan surface holds is only hidden: its native
             // window goes at the last vkDestroySurfaceKHR (D754 "Destroy").
+            // Decided and done in the window's turn, so that no acquisition
+            // or release of it runs in between (D761).
+            let turn = self.wsi.turn(hwnd);
             let held = self.wsi.destroyed(hwnd);
             if native && held {
                 let _ = self.native_window(Video::Show { id: hwnd, visible: false, activate: false });
             } else if native {
                 let _ = self.native_window(Video::Destroy { id: hwnd });
             }
+            drop(turn);
             self.detach_frame(hwnd);
         }
         let mut ui = lock(&self.windows);

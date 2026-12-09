@@ -8,8 +8,12 @@
 //! the creations that rewrite their create info, and the calls that
 //! create or free dispatchable handles.
 //!
-//! The state is behind one lock, never held across a host call: a driver
-//! call can block (`vkWaitForFences`) on work another thread submits.
+//! The state is behind one lock, never held across a host call or a round
+//! trip to the window system: a driver call can block (`vkWaitForFences`)
+//! on work another thread submits, and a window release waits for the
+//! owner thread. A handle the driver frees leaves the state before the
+//! driver frees it (D761): once the driver has freed it, another thread can
+//! get the same handle back, and a late removal would drop its entry.
 
 use core::mem::offset_of;
 use std::collections::{HashMap, HashSet};
@@ -228,11 +232,58 @@ struct State<F> {
     device_extensions: HashMap<u64, Vec<(String, u32)>>,
     /// The instances created with `VK_KHR_win32_surface` enabled.
     win32_instances: HashSet<u64>,
-    /// Each Win32 surface's window token (D754 §1).
-    surfaces: HashMap<u64, u64>,
-    /// Each swapchain on a Win32 surface: the token and the size
-    /// generation it was created at.
-    swapchains: HashMap<u64, (u64, u32)>,
+    /// Each Win32 surface (D754 §1).
+    surfaces: HashMap<u64, Surface>,
+    /// Each swapchain on a Win32 surface.
+    swapchains: HashMap<u64, Swapchain>,
+}
+
+/// A Win32 surface: its instance and its window's token.
+#[derive(Clone, Copy, Debug)]
+struct Surface {
+    instance: u64,
+    token: u64,
+}
+
+/// A swapchain on a Win32 surface: its device, its window's token and the
+/// size generation it was created at.
+#[derive(Clone, Copy, Debug)]
+struct Swapchain {
+    device: u64,
+    token: u64,
+    created_at: u32,
+}
+
+impl<F: Copy> State<F> {
+    /// `vkDestroyInstance`: the instance and everything recorded under it.
+    /// The tokens of the Win32 surfaces it still had, to release once the
+    /// driver let go of them.
+    fn forget_instance(&mut self, instance: u64) -> Vec<u64> {
+        let (physical, devices) = self.registry.remove_instance(instance);
+        self.win32_instances.remove(&instance);
+        for p in physical {
+            self.device_extensions.remove(&p);
+        }
+        for d in devices {
+            self.forget_device(d);
+        }
+        let mut tokens = Vec::new();
+        self.surfaces.retain(|_, s| {
+            let keep = s.instance != instance;
+            if !keep {
+                tokens.push(s.token);
+            }
+            keep
+        });
+        tokens
+    }
+
+    /// `vkDestroyDevice`: the device, its queues, command buffers and
+    /// swapchains.
+    fn forget_device(&mut self, device: u64) {
+        self.registry.remove_device(device);
+        self.swapchains.retain(|_, s| s.device != device);
+    }
 }
 
 /// The Vulkan state of the process.
@@ -335,6 +386,25 @@ impl<F: Copy> Engine<F> {
         result_slot(command, host.call(f, split.ints(), split.floats()))
     }
 
+    /// [`Engine::forward`] for a command that frees handles: `forget`
+    /// changes the state under the lock that resolves the function, and the
+    /// call is made after it, outside the lock.
+    fn forget_then_forward<H: Host<Fn = F>, R>(
+        &self,
+        host: &H,
+        command: &Command,
+        index: u16,
+        a: &[u64; BLOCK_SLOTS],
+        forget: impl FnOnce(&mut State<F>) -> R,
+    ) -> Result<(u64, R), CallError> {
+        let (f, forgotten) = {
+            let mut s = self.write();
+            let f = s.registry.resolve(index, a[0])?;
+            (f, forget(&mut s))
+        };
+        Ok((self.raw(host, f, command, a), forgotten))
+    }
+
     /// A call through the host function named `name` at `instance`'s level
     /// (0: global), outside the registry.
     fn call_named<H: Host<Fn = F>>(&self, host: &H, instance: u64, name: &str, args: &[u64]) -> Option<u64> {
@@ -423,10 +493,12 @@ impl<F: Copy> Engine<F> {
             }
             Intercept::CreateInstance => self.create_instance(host, mem, scratch, a),
             Intercept::DestroyInstance => {
-                let r = self.forward(host, command, index, a)?;
-                let mut s = self.write();
-                s.registry.remove_instance(a[0]);
-                s.win32_instances.remove(&a[0]);
+                let (r, tokens) = self.forget_then_forward(host, command, index, a, |s| s.forget_instance(a[0]))?;
+                // Surfaces the program left behind (invalid use): their
+                // windows go back to the window system.
+                for token in tokens {
+                    host.release_window(token);
+                }
                 Ok(r)
             }
             Intercept::EnumeratePhysicalDevices => {
@@ -469,9 +541,7 @@ impl<F: Copy> Engine<F> {
             }
             Intercept::CreateDevice => self.create_device(host, mem, scratch, index, a),
             Intercept::DestroyDevice => {
-                let r = self.forward(host, command, index, a)?;
-                self.write().registry.remove_device(a[0]);
-                Ok(r)
+                Ok(self.forget_then_forward(host, command, index, a, |s| s.forget_device(a[0]))?.0)
             }
             Intercept::GetDeviceQueue | Intercept::GetDeviceQueue2 => {
                 let r = self.forward(host, command, index, a)?;
@@ -495,21 +565,20 @@ impl<F: Copy> Engine<F> {
             }
             Intercept::FreeCommandBuffers => {
                 let handles = if a[3] == 0 { Vec::new() } else { read_handles(mem, a[3], a[2] as u32 as usize)? };
-                let r = self.forward(host, command, index, a)?;
-                self.write().registry.free_command_buffers(a[0], a[1], &handles);
-                Ok(r)
+                let forget = |s: &mut State<F>| s.registry.free_command_buffers(a[0], a[1], &handles);
+                Ok(self.forget_then_forward(host, command, index, a, forget)?.0)
             }
             Intercept::DestroyCommandPool => {
-                let r = self.forward(host, command, index, a)?;
-                self.write().registry.remove_pool(a[0], a[1]);
-                Ok(r)
+                Ok(self.forget_then_forward(host, command, index, a, |s| s.registry.remove_pool(a[0], a[1]))?.0)
             }
             Intercept::CreateWin32Surface => self.create_win32_surface(host, mem, scratch, a),
             Intercept::Win32PresentationSupport => self.win32_presentation_support(host, a),
             Intercept::DestroySurface => {
-                let r = self.forward(host, command, index, a)?;
-                if let Some(token) = self.write().surfaces.remove(&a[1]) {
-                    host.release_window(token);
+                let (r, surface) = self.forget_then_forward(host, command, index, a, |s| s.surfaces.remove(&a[1]))?;
+                // Released once the driver let go of the window's surface,
+                // and with no lock held: the release waits for the owner.
+                if let Some(surface) = surface {
+                    host.release_window(surface.token);
                 }
                 Ok(r)
             }
@@ -539,9 +608,7 @@ impl<F: Copy> Engine<F> {
                 self.create_swapchains(host, mem, command, index, a, a[2], a[1] as u32, a[4])
             }
             Intercept::DestroySwapchain => {
-                let r = self.forward(host, command, index, a)?;
-                self.write().swapchains.remove(&a[1]);
-                Ok(r)
+                Ok(self.forget_then_forward(host, command, index, a, |s| s.swapchains.remove(&a[1]))?.0)
             }
             Intercept::AcquireNextImage | Intercept::AcquireNextImage2 => {
                 let swapchain = if which == Intercept::AcquireNextImage {
@@ -561,14 +628,14 @@ impl<F: Copy> Engine<F> {
     /// A Win32 surface's window: `None` for a surface minwine did not
     /// make, else its snapshot or `VK_ERROR_SURFACE_LOST_KHR` when stale.
     fn window_of<H: Host<Fn = F>>(&self, host: &H, surface: u64) -> Option<Result<Snapshot, i32>> {
-        let token = *self.read().surfaces.get(&surface)?;
+        let token = self.read().surfaces.get(&surface)?.token;
         Some(host.window_snapshot(token).ok_or(result::ERROR_SURFACE_LOST_KHR))
     }
 
     /// A swapchain on a Win32 surface against its window (D754 "Win32
     /// surface semantics"): `None` for any other swapchain.
     fn swapchain_window<H: Host<Fn = F>>(&self, host: &H, swapchain: u64) -> Option<Result<(), i32>> {
-        let (token, created_at) = *self.read().swapchains.get(&swapchain)?;
+        let Swapchain { token, created_at, .. } = *self.read().swapchains.get(&swapchain)?;
         Some(match host.window_snapshot(token) {
             Some(snapshot) => win32::check_present(created_at, &snapshot),
             None => Err(result::ERROR_SURFACE_LOST_KHR),
@@ -616,7 +683,7 @@ impl<F: Copy> Engine<F> {
             host.release_window(window.token);
             return Err(CallError::Fault);
         }
-        self.write().surfaces.insert(surface, window.token);
+        self.write().surfaces.insert(surface, Surface { instance, token: window.token });
         Ok(r)
     }
 
@@ -690,7 +757,7 @@ impl<F: Copy> Engine<F> {
             let mut info = [0u8; size_of::<SwapchainCreateInfo>()];
             mem.read(infos + i * INFO, &mut info)?;
             let surface = field_u64(&info, offset_of!(SwapchainCreateInfo, surface));
-            let token = self.read().surfaces.get(&surface).copied();
+            let token = self.read().surfaces.get(&surface).map(|s| s.token);
             let Some(token) = token else {
                 windows.push(None);
                 continue;
@@ -713,10 +780,18 @@ impl<F: Copy> Engine<F> {
             return Ok(r);
         }
         let handles = read_handles(mem, out, count as usize)?;
+        let device = a[0];
         let mut s = self.write();
         for (handle, window) in handles.into_iter().zip(windows) {
-            if let Some(w) = window {
-                s.swapchains.insert(handle, w);
+            match window {
+                Some((token, created_at)) => {
+                    s.swapchains.insert(handle, Swapchain { device, token, created_at });
+                }
+                // A handle reused from a Win32 swapchain the program never
+                // destroyed is not that swapchain.
+                None => {
+                    s.swapchains.remove(&handle);
+                }
             }
         }
         Ok(r)
@@ -912,12 +987,11 @@ impl<F: Copy> Engine<F> {
             host.wayland_display();
         }
         if mem.write_u64(a[2], instance).is_err() {
+            let surfaces = self.write().forget_instance(instance);
+            debug_assert!(surfaces.is_empty(), "a new instance has no surfaces");
             if let Some(f) = host.instance_proc(instance, "vkDestroyInstance") {
                 host.call(f, &[instance, 0], &[]);
             }
-            let mut s = self.write();
-            s.registry.remove_instance(instance);
-            s.win32_instances.remove(&instance);
             return Err(CallError::Fault);
         }
         Ok(r)
@@ -969,10 +1043,15 @@ impl<F: Copy> Engine<F> {
         let table = Table::device(|n| host.device_proc(instance, device, n));
         self.write().registry.add_device(physical, device, table)?;
         if mem.write_u64(a[3], device).is_err() {
-            if let Ok(f) = self.read().registry.resolve(vk::command_index("vkDestroyDevice").unwrap(), device) {
+            let destroy = {
+                let mut s = self.write();
+                let f = s.registry.resolve(vk::command_index("vkDestroyDevice").expect("core command"), device);
+                s.forget_device(device);
+                f
+            };
+            if let Ok(f) = destroy {
                 host.call(f, &[device, 0], &[]);
             }
-            self.write().registry.remove_device(device);
             return Err(CallError::Fault);
         }
         Ok(r)

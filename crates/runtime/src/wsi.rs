@@ -16,9 +16,17 @@
 //!
 //! The lock is a leaf: it is never held across a round trip to the owner
 //! or a driver call.
+//!
+//! A window's acquisition, its release and its destruction take turns
+//! ([`Wsi::turn`], D761): each decides under the lock and then makes its
+//! round trip to the owner, and another of them on the same window must
+//! not slip in between. Otherwise `DestroyWindow` could free the
+//! `wl_surface` the owner just handed to an acquisition, or a release
+//! decided before a new acquisition could undo it at the owner. The turn
+//! is held across the round trip; nothing the owner thread runs takes one.
 
-use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::collections::{HashMap, HashSet};
+use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
 use nt_types::vulkan::result;
@@ -44,6 +52,31 @@ pub(crate) struct Wsi {
     state: Mutex<State>,
     /// SDL's global `wl_display`, once the owner answered one.
     display: OnceLock<u64>,
+    /// The windows (slots) whose acquisition, release or destruction is
+    /// under way, one at a time per window ([`Wsi::turn`]).
+    busy: Mutex<HashSet<Slot>>,
+    turn_over: Condvar,
+}
+
+/// A window's turn ([`Wsi::turn`]); the next one may start when it drops.
+pub(crate) struct Turn<'a> {
+    wsi: &'a Wsi,
+    slot: Slot,
+}
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        lock(&self.wsi.busy).remove(&self.slot);
+        self.wsi.turn_over.notify_all();
+    }
+}
+
+/// Size events seen while an acquisition waits for the owner's answer.
+#[derive(Clone, Copy, Debug, Default)]
+struct Pending {
+    pixels: Option<(u32, u32)>,
+    minimized: Option<bool>,
+    scale: Option<f32>,
 }
 
 #[derive(Debug, Default)]
@@ -53,6 +86,10 @@ struct State {
     windows: HashMap<u64, u64>,
     /// The last size of each held window.
     sizes: HashMap<u64, Size>,
+    /// The windows whose acquisition waits for the owner, with the size
+    /// events seen meanwhile: they are newer than the answer's size or
+    /// agree with it (D761).
+    pending: HashMap<u64, Pending>,
 }
 
 /// A window's slot in the contract: its HWND's slot bits (D538).
@@ -65,10 +102,47 @@ fn to_size(s: WsiSize) -> Size {
 }
 
 impl Wsi {
-    /// The owner acquired `hwnd` at `size`: its token.
+    /// Window `hwnd`'s turn to be acquired, released or destroyed: waits
+    /// for the turn under way on it, if any.
+    pub(crate) fn turn(&self, hwnd: u64) -> Turn<'_> {
+        let slot = slot(hwnd);
+        let mut busy = lock(&self.busy);
+        if busy.contains(&slot) {
+            busy = blocked(|| {
+                let mut busy = busy;
+                while busy.contains(&slot) {
+                    busy = self.turn_over.wait(busy).unwrap_or_else(|p| p.into_inner());
+                }
+                busy
+            });
+        }
+        busy.insert(slot);
+        Turn { wsi: self, slot }
+    }
+
+    /// An acquisition of `hwnd` is about to ask the owner: size events
+    /// from now on are kept for [`Wsi::acquired`].
+    fn acquiring(&self, hwnd: u64) {
+        lock(&self.state).pending.insert(hwnd, Pending::default());
+    }
+
+    /// The acquisition of `hwnd` failed.
+    fn abandoned(&self, hwnd: u64) {
+        lock(&self.state).pending.remove(&hwnd);
+    }
+
+    /// The owner acquired `hwnd` at `size`: its token. Size events seen
+    /// since [`Wsi::acquiring`] apply on top of the answer's size.
     fn acquired(&self, hwnd: u64, size: WsiSize) -> Token {
         let mut s = lock(&self.state);
-        let size = to_size(size);
+        let mut size = to_size(size);
+        if let Some(p) = s.pending.remove(&hwnd) {
+            if let Some((w, h)) = p.pixels {
+                (size.width, size.height) = (w, h);
+            }
+            size.minimized = p.minimized.unwrap_or(size.minimized);
+            size.scale = p.scale.unwrap_or(size.scale);
+        }
         let (token, how) = s.surfaces.acquire(slot(hwnd), true, size).expect("a top-level window");
         if how == Acquired::Again {
             s.surfaces.resize(slot(hwnd), size);
@@ -76,6 +150,11 @@ impl Wsi {
         s.windows.insert(token.to_raw(), hwnd);
         s.sizes.insert(hwnd, size);
         token
+    }
+
+    /// The window a held token names.
+    fn window_of(&self, token: u64) -> Option<u64> {
+        lock(&self.state).windows.get(&token).copied()
     }
 
     /// `vkDestroySurfaceKHR`: the window and what the owner does, or `None`
@@ -107,7 +186,7 @@ impl Wsi {
     pub(crate) fn observe(&self, events: &[WindowEvent]) {
         let mut guard = lock(&self.state);
         let s = &mut *guard;
-        if s.sizes.is_empty() {
+        if s.sizes.is_empty() && s.pending.is_empty() {
             return;
         }
         for e in events {
@@ -115,6 +194,14 @@ impl Wsi {
                 WindowEvent::Size(id, ..) | WindowEvent::State(id, _) | WindowEvent::Display(id, ..) => *id,
                 _ => continue,
             };
+            if let Some(p) = s.pending.get_mut(&id) {
+                match e {
+                    WindowEvent::Size(_, _, _, pw, ph) => p.pixels = Some(((*pw).max(0) as u32, (*ph).max(0) as u32)),
+                    WindowEvent::State(_, state) => p.minimized = Some(*state == 1),
+                    WindowEvent::Display(_, _, milli) => p.scale = Some(*milli as f32 / 1000.0),
+                    _ => {}
+                }
+            }
             let Some(size) = s.sizes.get_mut(&id) else { continue };
             match e {
                 WindowEvent::Size(_, _, _, pw, ph) => {
@@ -161,6 +248,8 @@ impl<H: Host> WindowSystem for Runtime<H> {
         const FAILED: i32 = result::ERROR_INITIALIZATION_FAILED;
         let (i, generation) = nt_layer::windows::hwnd_parts(hwnd).ok_or(FAILED)?;
         let hwnd = nt_layer::windows::hwnd_of(i, generation);
+        // Checked and acquired in one turn: DestroyWindow waits for it.
+        let _turn = self.wsi.turn(hwnd);
         {
             let ui = lock(&self.windows);
             let w = ui.windows.get(hwnd).map_err(|_| FAILED)?;
@@ -169,8 +258,12 @@ impl<H: Host> WindowSystem for Runtime<H> {
                 return Err(FAILED);
             }
         }
-        let answer = self.wsi_command(Video::WsiAcquire { id: hwnd }).ok_or(FAILED)?;
-        let w = platform::video::decode_wsi(&answer).ok_or(FAILED)?;
+        self.wsi.acquiring(hwnd);
+        let answer = self.wsi_command(Video::WsiAcquire { id: hwnd });
+        let Some(w) = answer.as_deref().and_then(platform::video::decode_wsi) else {
+            self.wsi.abandoned(hwnd);
+            return Err(FAILED);
+        };
         let token = self.wsi.acquired(hwnd, w.size);
         Ok(WaylandWindow { token: token.to_raw(), display: w.display, surface: w.surface })
     }
@@ -179,6 +272,9 @@ impl<H: Host> WindowSystem for Runtime<H> {
     /// whole frame presented again) or, for a window destroyed meanwhile,
     /// destroys its native window.
     fn release(&self, token: u64) {
+        // Decided and done in the window's turn: an acquisition waits.
+        let Some(hwnd) = self.wsi.window_of(token) else { return };
+        let _turn = self.wsi.turn(hwnd);
         let Some((hwnd, action)) = self.wsi.released(token) else { return };
         match action {
             Released::Held => {}
@@ -243,6 +339,40 @@ mod tests {
         assert_eq!(w.released(t), Some((HWND, Released::ToGdi)));
         assert_eq!(w.released(t), None, "nobody holds it now");
         assert_eq!(w.snapshot(t), None);
+    }
+
+    #[test]
+    fn size_events_during_an_acquisition_are_kept() {
+        let w = Wsi::default();
+        w.acquiring(HWND);
+        // Seen after the owner answered 800x600, before the answer is
+        // recorded.
+        w.observe(&[WindowEvent::Size(HWND, 512, 384, 1024, 768), WindowEvent::State(HWND, 1)]);
+        let t = w.acquired(HWND, SIZE).to_raw();
+        let snap = w.snapshot(t).unwrap();
+        assert_eq!((snap.width, snap.height, snap.minimized), (1024, 768, true));
+        assert!(lock(&w.state).pending.is_empty());
+        w.acquiring(0x0004_0006);
+        w.abandoned(0x0004_0006);
+        assert!(lock(&w.state).pending.is_empty());
+    }
+
+    #[test]
+    fn turns_are_one_at_a_time_per_window() {
+        let w = Wsi::default();
+        let first = w.turn(HWND);
+        let other = w.turn(0x0004_0006);
+        drop(other);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let _second = w.turn(HWND);
+                tx.send(()).unwrap();
+            });
+            assert!(rx.recv_timeout(Duration::from_millis(100)).is_err(), "the second turn waits");
+            drop(first);
+            rx.recv_timeout(Duration::from_secs(10)).expect("the second turn starts once the first is over");
+        });
     }
 
     #[test]

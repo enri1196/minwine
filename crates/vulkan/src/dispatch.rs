@@ -108,14 +108,19 @@ impl<F: Copy> Registry<F> {
         self.instances.insert(instance, Arc::new(table));
     }
 
-    /// `vkDestroyInstance`: the instance and everything under it.
-    pub fn remove_instance(&mut self, instance: u64) {
+    /// `vkDestroyInstance`: the instance and everything under it. The
+    /// physical devices and devices it had, for the caller's own records.
+    pub fn remove_instance(&mut self, instance: u64) -> (Vec<u64>, Vec<u64>) {
         self.instances.remove(&instance);
-        self.physical.retain(|_, i| *i != instance);
+        let physical: Vec<u64> = self.physical.iter().filter(|(_, i)| **i == instance).map(|(&h, _)| h).collect();
+        for p in &physical {
+            self.physical.remove(p);
+        }
         let devices: Vec<u64> = self.devices.iter().filter(|(_, d)| d.instance == instance).map(|(&h, _)| h).collect();
-        for d in devices {
+        for &d in &devices {
             self.remove_device(d);
         }
+        (physical, devices)
     }
 
     /// `vkEnumeratePhysicalDevices` (and the group enumeration) returned
@@ -292,7 +297,9 @@ mod tests {
         assert_eq!(r.resolve(idx("vkCmdDraw"), 0x61), Err(DispatchError::UnknownHandle));
 
         r.add_command_buffers(0x30, 0x51, &[0x62]).unwrap();
-        r.remove_instance(0x10);
+        let (mut physical, devices) = r.remove_instance(0x10);
+        physical.sort_unstable();
+        assert_eq!((physical, devices), (vec![0x20, 0x21], vec![0x30]));
         assert_eq!(r.resolve(idx("vkQueueSubmit"), 0x40), Err(DispatchError::UnknownHandle));
         assert_eq!(r.resolve(idx("vkCmdDraw"), 0x62), Err(DispatchError::UnknownHandle));
         assert_eq!(r.resolve(idx("vkCreateBuffer"), 0x30), Err(DispatchError::UnknownHandle));
