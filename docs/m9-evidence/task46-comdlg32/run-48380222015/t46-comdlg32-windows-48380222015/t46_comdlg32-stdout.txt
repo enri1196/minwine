@@ -1,0 +1,43 @@
+observe printers default 1 (0) enum 0 needed 6200 count 0
+observe PrintDlgW default 1 error 0x0
+observe PrintDlgA default 1 error 0x0
+observe PrintDlgExW NULL fault 0xc0000005
+FAIL PrintDlgExW NULL got 2125315823 (0x7eadbeef) want -2147467261 (0xffffffff80004003)
+observe PrintDlgExW NULL 0x7eadbeef
+observe PrintDlgExW default 0x00000000 error 0x0
+observe OpenPrinterW missing 0 error 1801
+observe ClosePrinter NULL 0 error 6
+observe GetPrinterW NULL 0 error 6
+observe DeviceCapabilitiesW missing -1 error 1801
+observe DocumentPropertiesW missing -1 error 6
+observe open NULL error 2
+FAIL open no buffer error got 0 (0x0) want 2 (0x2)
+observe open no buffer 0 error 0
+FAIL open CDM_GETFOLDERPATH got "" want "D:\a\minwine\minwine\work\t46cd"
+observe open hook gets the program's OPENFILENAME 1 1
+FAIL open small got 1 (0x1) want 0 (0x0)
+observe open small size 38
+observe multi nFileExtension 0
+observe multi one file next unit 0
+observe save default extension text four.text
+observe custom filter after Mine *.mine nFilterIndex 1
+observe open A hook gets the program's OPENFILENAMEA 1
+observe color NULL error 2
+observe color no custom colours fault 0xc0000005
+FAIL color no custom colours got 2125315823 (0x7eadbeef) want 0 (0x0)
+FAIL color no custom colours error got 0 (0x0) want 2 (0x2)
+observe color no custom colours 2125315823 error 0
+FAIL color after the hook's DWLP_USER got 1193046 (0x123456) want 197121 (0x30201)
+observe font face Marlett dpi 96
+FAIL font no LOGFONT error got 0 (0x0) want 2 (0x2)
+observe font no LOGFONT 0 error 0
+observe font mode 0 lfHeight -16 iPointSize 120 nFontType 0x6400 quality 1 out 3 clip 2
+FAIL font weight got 500 (0x1f4) want 400 (0x190)
+FAIL font style got "" want "Regular"
+observe font mode 1 lfHeight -19 iPointSize 140 nFontType 0xe100 quality 1 out 3 clip 2
+observe font mode 2 lfHeight -16 iPointSize 120 nFontType 0x6400 quality 1 out 3 clip 2
+FAIL font weight got 500 (0x1f4) want 400 (0x190)
+FAIL font style got "" want "Regular"
+observe font mode 3 lfHeight -16 iPointSize 120 nFontType 0x6400 quality 1 out 3 clip 2
+FAIL font weight got 500 (0x1f4) want 400 (0x190)
+FAIL font style got "" want "Regular"

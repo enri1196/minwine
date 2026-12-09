@@ -236,3 +236,20 @@ decision 3's first option.
    The prepared workflow would need the usual yes per run. Should the
    implementation wait for that run, or go ahead on Learn and the SDK
    headers, marking `inferred` and printing `observe` lines as D752 did?
+
+## Native runs of t46_comdlg32 (D753, D756)
+
+Each run's artifacts are filed unedited under `run-<id>/`, as
+`.github/workflows/m9-comdlg32-windows.yml` uploads them: the build job's
+folder (`t46-comdlg32-exe-<id>`: imports, hashes, source revision; the
+exe itself is not committed, its hash is in `SHA256SUMS`) and the Windows
+job's (`t46-comdlg32-windows-<id>`: stdout, stderr, exit code, printers).
+Both runs ran on Windows Server 2025 (build 26100) with a default printer,
+"Microsoft Print to PDF".
+
+- `run-48376010093` (run 1): built from `3932bf82`. Exit -1073741819
+  (0xC0000005); stdout empty, the buffered output lost with the fault.
+- `run-48380222015` (run 2): built from `240d750f`. Exit -1073740771
+  (0xC000041D, an exception in a callback) after `observe font mode 3`;
+  the print, winspool, file-dialog and colour lines before it are D756's
+  observations.
