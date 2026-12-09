@@ -5,7 +5,7 @@
 # filter (no layers, no platform surface but Win32's, no fd and debug
 # extensions; VK_KHR_win32_surface only beside VK_KHR_surface), an instance
 # with a debug messenger in pNext that minwine drops, physical devices and
-# groups with the version clamped to 1.3.275, a compute device, and a
+# groups with the version clamped to 1.4.363 (D763), a compute device, and a
 # compute dispatch into host-visible memory (hand-assembled SPIR-V,
 # data[i] = 3 * i + 7); float arguments (vkCmdSetLineWidth,
 # vkCmdSetDepthBias), an unknown handle (minwine's failure values, D761:

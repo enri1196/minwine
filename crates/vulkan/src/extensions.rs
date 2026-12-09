@@ -13,7 +13,7 @@ pub const WAYLAND_SURFACE: &str = "VK_KHR_wayland_surface";
 /// Extensions hidden whatever the host has, apart from the
 /// platform-specific ones (the registry's `platform`, which covers the
 /// Win32 external handles and `VK_EXT_full_screen_exclusive`).
-pub const HIDDEN: [&str; 9] = [
+pub const HIDDEN: [&str; 10] = [
     // File descriptors: nothing in a Windows program has one.
     "VK_KHR_external_memory_fd",
     "VK_KHR_external_semaphore_fd",
@@ -25,6 +25,9 @@ pub const HIDDEN: [&str; 9] = [
     "VK_EXT_debug_utils",
     "VK_EXT_device_memory_report",
     "VK_LUNARG_direct_driver_loading",
+    // A dispatchable handle of its own (`VkExternalComputeQueueNV`) that
+    // minwine's dispatch does not map (D763).
+    "VK_NV_external_compute_queue",
 ];
 
 /// Hidden because an extension it depends on is.
@@ -149,6 +152,9 @@ mod tests {
             "VK_KHR_surface",
         ];
         assert_eq!(device_extensions(&host), ["VK_KHR_swapchain", "VK_KHR_dynamic_rendering"]);
+        // From the 1.4.363 registry (D763): DXVK 3.2.1 needs the first two.
+        let host = ["VK_KHR_load_store_op_none", "VK_KHR_maintenance6", "VK_NV_external_compute_queue"];
+        assert_eq!(device_extensions(&host), ["VK_KHR_load_store_op_none", "VK_KHR_maintenance6"]);
     }
 
     #[test]
@@ -178,5 +184,7 @@ mod tests {
         assert_eq!(route(cmd("vkGetMemoryWin32HandleKHR")), Route::Hidden);
         assert_eq!(route(cmd("vkCreateDebugUtilsMessengerEXT")), Route::Hidden);
         assert_eq!(route(cmd("vkAcquireFullScreenExclusiveModeEXT")), Route::Hidden);
+        assert_eq!(route(cmd("vkCmdPushDescriptorSet")), Route::Host);
+        assert_eq!(route(cmd("vkCreateExternalComputeQueueNV")), Route::Hidden);
     }
 }

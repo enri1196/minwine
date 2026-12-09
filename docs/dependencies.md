@@ -160,7 +160,7 @@ thread), `ring` 0.17.14 as the provider (deprecated in rustls 0.23.48),
 `rustls-rustcrypto` (alpha), `native-tls` (OpenSSL at run time),
 `webpki-roots` (a compiled-in bundle that ages with the binary).
 
-## 1h. The Vulkan registry (D754)
+## 1h. The Vulkan registry (D754, D763)
 
 A generator input, never committed, never downloaded by a build:
 `cargo xtask vk-gen <vk.xml>` refuses any other file, and its output,
@@ -168,7 +168,7 @@ A generator input, never committed, never downloaded by a build:
 
 | Input | Pinned version | Source and identity | Licence | Consumer |
 |---|---|---|---|---|
-| `vk.xml` (Vulkan-Headers' registry) | 1.3.275 | Ubuntu 24.04's `libvulkan-dev` 1.3.275.0-1build1 (the `.deb`'s SHA-256 `9577a2c5379372ca8231e700728390fa7d4991a0d8c6484ad83da849c728e76e`), `usr/share/vulkan/registry/vk.xml`, SHA-256 `3d9a86fcf699a25bf240d1becfeaa063860254cf4eb06523d250c3e2dc4c7017` | Apache-2.0 OR MIT | `cargo xtask vk-gen` (the command table of `vulkan-1.dll` and the host, D754) |
+| `vk.xml` (Vulkan-Headers' registry) | 1.4.363 (D763; was 1.3.275, D754) | Vulkan-Headers commit `6802bb4733b63ed5efd3adb308a6c885ef180ea1`, `registry/vk.xml`, SHA-256 `55ec60950cfb18c3575dcf5fd52741b2bb70eb1e466408f803a91049973ee6fb`: the same file as DXVK 3.2.1's `include/vulkan` submodule and Arch's `vulkan-headers` 1.4.363 (`/usr/share/vulkan/registry/vk.xml`) | Apache-2.0 OR MIT | `cargo xtask vk-gen` (the command table of `vulkan-1.dll` and the host, D754) |
 
 The host's Vulkan loader, `libvulkan.so.1`, is not linked: `sys` opens it
 with `dlopen` at the first Vulkan call (D754), so a host without it runs

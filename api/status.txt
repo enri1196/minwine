@@ -4561,3 +4561,22 @@ vulkan-1.dll vkQueueSubmit2                                    implemented
 vulkan-1.dll vkCmdWriteTimestamp2                              implemented
 vulkan-1.dll vkCmdBeginRendering                               implemented
 vulkan-1.dll vkCmdEndRendering                                 implemented
+vulkan-1.dll vkGetRenderingAreaGranularity                     implemented   # Vulkan 1.4 core, forwarded to the host (D763)
+vulkan-1.dll vkCmdPushDescriptorSet                            implemented   # Vulkan 1.4 core, forwarded to the host (D763)
+vulkan-1.dll vkCmdPushDescriptorSetWithTemplate                implemented   # Vulkan 1.4 core, forwarded to the host (D763)
+vulkan-1.dll vkCmdSetLineStipple                               implemented   # Vulkan 1.4 core, forwarded to the host (D763)
+vulkan-1.dll vkCmdBindIndexBuffer2                             implemented   # Vulkan 1.4 core, forwarded to the host (D763)
+vulkan-1.dll vkCopyMemoryToImage                               implemented   # Vulkan 1.4 core, forwarded to the host (D763)
+vulkan-1.dll vkCopyImageToMemory                               implemented   # Vulkan 1.4 core, forwarded to the host (D763)
+vulkan-1.dll vkCopyImageToImage                                implemented   # Vulkan 1.4 core, forwarded to the host (D763)
+vulkan-1.dll vkTransitionImageLayout                           implemented   # Vulkan 1.4 core, forwarded to the host (D763)
+vulkan-1.dll vkGetImageSubresourceLayout2                      implemented   # Vulkan 1.4 core, forwarded to the host (D763)
+vulkan-1.dll vkGetDeviceImageSubresourceLayout                 implemented   # Vulkan 1.4 core, forwarded to the host (D763)
+vulkan-1.dll vkMapMemory2                                      implemented   # Vulkan 1.4 core, forwarded to the host (D763)
+vulkan-1.dll vkUnmapMemory2                                    implemented   # Vulkan 1.4 core, forwarded to the host (D763)
+vulkan-1.dll vkCmdBindDescriptorSets2                          implemented   # Vulkan 1.4 core, forwarded to the host (D763)
+vulkan-1.dll vkCmdPushConstants2                               implemented   # Vulkan 1.4 core, forwarded to the host (D763)
+vulkan-1.dll vkCmdPushDescriptorSet2                           implemented   # Vulkan 1.4 core, forwarded to the host (D763)
+vulkan-1.dll vkCmdPushDescriptorSetWithTemplate2               implemented   # Vulkan 1.4 core, forwarded to the host (D763)
+vulkan-1.dll vkCmdSetRenderingAttachmentLocations              implemented   # Vulkan 1.4 core, forwarded to the host (D763)
+vulkan-1.dll vkCmdSetRenderingInputAttachmentIndices           implemented   # Vulkan 1.4 core, forwarded to the host (D763)

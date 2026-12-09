@@ -165,7 +165,7 @@ plan usp10.dll ScriptItemize|ScriptShape|ScriptPlace|ScriptLayout|ScriptBreak|Sc
 plan usp10.dll * later
 
 # ------------------------------------------------------- M10 Vulkan
-# D754: vulkan-1.dll's exports, the core commands of Vulkan 1.0 to 1.3 and
+# D754, D763: vulkan-1.dll's exports, the core commands of Vulkan 1.0 to 1.4 and
 # the WSI extensions' (generated from the registry), are M10's.
 plan vulkan-1.dll * M10
 

@@ -182,7 +182,7 @@ impl Host for FakeHost<'_> {
                 i[2],
             ),
             "vkEnumerateInstanceVersion" => {
-                m.write_u32(i[0], make_api_version(0, 1, 4, 300)).unwrap();
+                m.write_u32(i[0], make_api_version(0, 1, 5, 300)).unwrap();
                 0
             }
             "vkCreateInstance" => {
@@ -209,7 +209,7 @@ impl Host for FakeHost<'_> {
                 0
             }
             "vkGetPhysicalDeviceProperties" => {
-                m.write_u32(i[1], make_api_version(0, 1, 4, 300)).unwrap();
+                m.write_u32(i[1], make_api_version(0, 1, 5, 300)).unwrap();
                 0
             }
             "vkEnumerateDeviceExtensionProperties" => {
@@ -414,10 +414,10 @@ fn versions_are_clamped() {
     let (e, h) = setup(&m);
     let v = m.zeroed(4);
     assert_eq!(vk(call(&e, &h, "vkEnumerateInstanceVersion", &[v])), 0);
-    assert_eq!(m.read_u32(v), Ok(make_api_version(0, 1, 3, 275)));
+    assert_eq!(m.read_u32(v), Ok(make_api_version(0, 1, 4, 363)));
     let props = m.zeroed(824);
     call(&e, &h, "vkGetPhysicalDeviceProperties", &[PHYSICAL, props]).unwrap();
-    assert_eq!(m.read_u32(props), Ok(make_api_version(0, 1, 3, 275)));
+    assert_eq!(m.read_u32(props), Ok(make_api_version(0, 1, 4, 363)));
 }
 
 #[test]

@@ -10,7 +10,7 @@
 //   check V-global    vkGetInstanceProcAddr(NULL, ...) answers the global
 //                     commands with the DLL's own exports and NULL for the
 //                     rest; the version is 1.1 or more and at most the
-//                     registry's 1.3.275
+//                     registry's 1.4.363 (D763)
 //   check V-filter    no layers; a layer's extensions are
 //                     VK_ERROR_LAYER_NOT_PRESENT; no platform surface but
 //                     Win32's is offered (VK_KHR_win32_surface only beside
@@ -554,7 +554,7 @@ int main(void) {
     printf("observe instance version %u.%u.%u\n", VK_API_VERSION_MAJOR(version), VK_API_VERSION_MINOR(version),
            VK_API_VERSION_PATCH(version));
     check("V-global instance version at least 1.1", version >= VK_MAKE_API_VERSION(0, 1, 1, 0));
-    check("V-global instance version at most 1.3.275", version <= VK_MAKE_API_VERSION(0, 1, 3, 275));
+    check("V-global instance version at most 1.4.363", version <= VK_MAKE_API_VERSION(0, 1, 4, 363));
 
     // V-filter
     uint32_t layers = 99;
@@ -680,7 +680,7 @@ int main(void) {
            VK_API_VERSION_PATCH(props.head.apiVersion), props.head.vendorID);
     check("V-physical device name", props.head.deviceName[0] != 0);
     check("V-physical device version at least 1.1", props.head.apiVersion >= VK_MAKE_API_VERSION(0, 1, 1, 0));
-    check("V-physical device version at most 1.3.275", props.head.apiVersion <= VK_MAKE_API_VERSION(0, 1, 3, 275));
+    check("V-physical device version at most 1.4.363", props.head.apiVersion <= VK_MAKE_API_VERSION(0, 1, 4, 363));
     static VkPhysicalDeviceProperties2 props2;
     props2.sType = ST_PHYSICAL_DEVICE_PROPERTIES_2;
     get_properties2(physical, &props2);
