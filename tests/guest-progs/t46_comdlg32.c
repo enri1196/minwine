@@ -1,5 +1,6 @@
 // level: crt
 // link: comdlg32 shell32 ole32 user32 gdi32 winspool
+// cflags: -fms-extensions -fasynchronous-unwind-tables
 //
 // M9 Task 46 follow-up (D753): comdlg32.dll's dialogs, driven as a person
 // drives them. Each dialog runs modal; a hook (GetOpenFileName,
@@ -18,7 +19,14 @@
 // minwine's rule and an "observe" line prints the value for a native run
 // to settle. The printer answers are checked only when no default printer
 // exists (a Windows machine usually has one; there they are observed). No
-// native run has been made, so there are no goldens.
+// native run has completed, so there are no goldens.
+//
+// Native run 1 (GitHub run 48376010093) ended in an access violation with
+// its buffered output lost: stdout is unbuffered now, the calls on bad
+// arguments that Learn gives no answer for run under __try (a fault is an
+// "observe ... fault" line and a FAIL, and the case goes on), and every
+// dialog the case opens has a hook that ends it, so none waits for a
+// person on Windows when minwine would refuse it.
 #define COBJMACROS
 #include <stdio.h>
 #include <string.h>
@@ -46,6 +54,20 @@ static void check(const char *what, int ok) {
         fails++;
     }
 }
+
+// `var = call`, a fault caught: Windows may fault where Learn gives no
+// answer for a bad argument (minwine answers with an error). A fault sets
+// `var` to 0x7EADBEEF, which no check takes, and prints the exception
+// code.
+#define GUARD(what, var, call)                                               \
+    do {                                                                     \
+        __try {                                                              \
+            var = (call);                                                    \
+        } __except (EXCEPTION_EXECUTE_HANDLER) {                             \
+            var = 0x7EADBEEF;                                                \
+            printf("observe %s fault 0x%lx\n", what, GetExceptionCode());  \
+        }                                                                    \
+    } while (0)
 
 static void expect_str(const char *what, const WCHAR *got, const WCHAR *want) {
     if (wcscmp(got, want) != 0) {
@@ -207,20 +229,27 @@ static void init_ofn(OPENFILENAMEW *o, DWORD flags) {
 
 static void test_ofn_errors(void) {
     OPENFILENAMEW o;
-    expect("open NULL", GetOpenFileNameW(NULL), 0);
+    long long r;
+    // A dialog Windows would show anyway is cancelled by the hook.
+    reset_drive(NULL, IDCANCEL);
+    GUARD("open NULL", r, GetOpenFileNameW(NULL));
+    expect("open NULL", r, 0);
     expect("open NULL error", CommDlgExtendedError(), CDERR_INITIALIZATION);
     printf("observe open NULL error %lu\n", CommDlgExtendedError());
 
     init_ofn(&o, 0);
     o.lStructSize = 0;
+    reset_drive(NULL, IDCANCEL);
     expect("open size 0", GetOpenFileNameW(&o), 0);
     expect("open size 0 error", CommDlgExtendedError(), CDERR_STRUCTSIZE);
 
     init_ofn(&o, 0);
     o.lpstrFile = NULL;
-    expect("open no buffer", GetOpenFileNameW(&o), 0);
+    reset_drive(NULL, IDCANCEL);
+    GUARD("open no buffer", r, GetOpenFileNameW(&o));
+    expect("open no buffer", r, 0);
     expect("open no buffer error", CommDlgExtendedError(), CDERR_INITIALIZATION);
-    printf("observe open no buffer error %lu\n", CommDlgExtendedError());
+    printf("observe open no buffer %lld error %lu\n", r, CommDlgExtendedError());
 
     init_ofn(&o, 0);
     wcscpy(file, L"a|b");
@@ -292,9 +321,16 @@ static void test_open_single(void) {
     back_to_start();
 }
 
+// The buffer after an empty initial name, filled with '#' so that a
+// missing NUL shows.
+static void fill_after_name(void) {
+    wmemset(file + 1, L'#', sizeof file / sizeof file[0] - 1);
+}
+
 static void test_open_multi(void) {
     OPENFILENAMEW o;
     init_ofn(&o, OFN_ALLOWMULTISELECT | OFN_FILEMUSTEXIST);
+    fill_after_name();
     reset_drive(L"\"a.txt\" \"c.txt\"", IDOK);
     expect("multi", GetOpenFileNameW(&o), 1);
     size_t d = wcslen(dir);
@@ -304,6 +340,22 @@ static void test_open_multi(void) {
     expect_str("multi second", file + d + 7, L"c.txt");
     expect("multi end", file[d + 13], 0);
     printf("observe multi nFileExtension %u\n", o.nFileExtension);
+    back_to_start();
+
+    // One file chosen under OFN_ALLOWMULTISELECT: the path, and (minwine's
+    // rule, inferred) a second NUL, which programs that parse a multiple
+    // selection read.
+    WCHAR want[MAX_PATH];
+    path_of(want, L"a.txt");
+    init_ofn(&o, OFN_ALLOWMULTISELECT | OFN_FILEMUSTEXIST);
+    fill_after_name();
+    reset_drive(L"a.txt", IDOK);
+    expect("multi one", GetOpenFileNameW(&o), 1);
+    expect_str("multi one file", file, want);
+    size_t n = wcslen(want);
+    expect("multi one nFileOffset", o.nFileOffset, (long long)d + 1);
+    expect("multi one second NUL", file[n + 1], 0);
+    printf("observe multi one file next unit %u\n", file[n + 1]);
     back_to_start();
 }
 
@@ -327,6 +379,51 @@ static void test_save(void) {
     reset_drive(L"other.log", IDOK);
     expect("save log", GetSaveFileNameW(&o), 1);
     check("save OFN_EXTENSIONDIFFERENT", (o.Flags & OFN_EXTENSIONDIFFERENT) != 0);
+    back_to_start();
+
+    // A default extension of four characters: Learn says only the first
+    // three are appended; minwine appends it whole (inferred, observed).
+    // The type "All" (*.*), whose pattern gives no extension of its own.
+    init_ofn(&o, OFN_NOCHANGEDIR);
+    o.nFilterIndex = 3;
+    o.lpstrDefExt = L"text";
+    reset_drive(L"four", IDOK);
+    expect("save four", GetSaveFileNameW(&o), 1);
+    expect_str("save four title", title, L"four.text");
+    printf("observe save default extension text %ls\n", title);
+
+    // lpstrCustomFilter: minwine neither offers nor writes it (one
+    // diagnostic); what Windows leaves there is observed.
+    static WCHAR custom[64] = L"Mine\0*.mine\0";
+    init_ofn(&o, OFN_NOCHANGEDIR);
+    o.lpstrCustomFilter = custom;
+    o.nMaxCustFilter = sizeof custom / sizeof custom[0];
+    reset_drive(L"custom.txt", IDOK);
+    expect("save custom filter", GetSaveFileNameW(&o), 1);
+    printf("observe custom filter after %ls %ls nFilterIndex %lu\n", custom, custom + wcslen(custom) + 1,
+           o.nFilterIndex);
+    back_to_start();
+
+    // GetSaveFileNameA, with the A hook.
+    OPENFILENAMEA a;
+    char buf[MAX_PATH] = "";
+    memset(&a, 0, sizeof a);
+    a.lStructSize = sizeof a;
+    a.lpstrFilter = "Text\0*.txt\0All\0*.*\0";
+    a.nFilterIndex = 1;
+    a.lpstrFile = buf;
+    a.nMaxFile = sizeof buf;
+    a.lpstrInitialDir = dir_a;
+    a.lpstrDefExt = "txt";
+    a.Flags = OFN_EXPLORER | OFN_ENABLEHOOK | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST;
+    a.lpfnHook = ofn_hook_a;
+    reset_drive(NULL, IDOK);
+    drive.typed_a = "newa";
+    expect("save A", GetSaveFileNameA(&a), 1);
+    char want_a[MAX_PATH];
+    snprintf(want_a, sizeof want_a, "%s\\newa.txt", dir_a);
+    check("save A file", strcmp(buf, want_a) == 0);
+    expect("save A nFileExtension", a.nFileExtension, (long long)strlen(dir_a) + 6);
     back_to_start();
 }
 
@@ -360,25 +457,46 @@ static void test_open_a(void) {
 
 // ------------------------------------------------------------ ChooseColor
 
+// The value a hook keeps in its dialog's DWLP_USER (a common pattern),
+// which must not disturb the dialog's own state.
+static int hook_user_value;
+
 static struct {
-    int mode; // 0 OK; 1 SETRGB then OK; 2 red edit then add then OK; 3 refuse at COLOROK then cancel
+    int mode; // 0 OK; 1 SETRGB then OK; 2 red edit then add then OK; 3 refuse at COLOROK then cancel;
+              // 4 cancel; 5 the hook's own DWLP_USER, then (at WM_APP) SETRGB and OK
     UINT msg_ok, msg_setrgb;
     int color_ok;
     COLORREF result_at_ok;
     LPARAM init_param;
     CHOOSECOLORW *cc;
+    int user_kept; // mode 5: DWLP_USER still the hook's at WM_APP
 } cdrive;
 
 static UINT_PTR CALLBACK color_hook(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     (void)wp;
     if (msg == WM_INITDIALOG) {
         cdrive.init_param = lp;
+        if (cdrive.mode == 4) {
+            PostMessageW(h, WM_COMMAND, IDCANCEL, 0);
+            return TRUE;
+        }
+        if (cdrive.mode == 5) {
+            SetWindowLongPtrW(h, DWLP_USER, (LONG_PTR)&hook_user_value);
+            PostMessageW(h, WM_APP, 0, 0);
+            return TRUE;
+        }
         if (cdrive.mode == 1) {
             SendMessageW(h, cdrive.msg_setrgb, 0, RGB(0, 255, 0));
         } else if (cdrive.mode == 2) {
             SetDlgItemInt(h, COLOR_RED, 200, FALSE);
             SendMessageW(h, WM_COMMAND, MAKEWPARAM(COLOR_ADD, BN_CLICKED), (LPARAM)GetDlgItem(h, COLOR_ADD));
         }
+        PostMessageW(h, WM_COMMAND, IDOK, 0);
+        return TRUE;
+    }
+    if (msg == WM_APP && cdrive.mode == 5) {
+        cdrive.user_kept = GetWindowLongPtrW(h, DWLP_USER) == (LONG_PTR)&hook_user_value;
+        SendMessageW(h, cdrive.msg_setrgb, 0, RGB(1, 2, 3));
         PostMessageW(h, WM_COMMAND, IDOK, 0);
         return TRUE;
     }
@@ -400,18 +518,29 @@ static void test_color(void) {
     cdrive.msg_setrgb = RegisterWindowMessageW(SETRGBSTRINGW);
     check("color messages", cdrive.msg_ok != 0 && cdrive.msg_setrgb != 0);
 
-    expect("color NULL", ChooseColorW(NULL), 0);
+    long long r0;
+    GUARD("color NULL", r0, ChooseColorW(NULL));
+    expect("color NULL", r0, 0);
     printf("observe color NULL error %lu\n", CommDlgExtendedError());
     memset(&cc, 0, sizeof cc);
     expect("color size 0", ChooseColorW(&cc), 0);
     expect("color size 0 error", CommDlgExtendedError(), CDERR_STRUCTSIZE);
+    // A dialog Windows would show anyway is cancelled by the hook.
     cc.lStructSize = sizeof cc;
     cc.lpCustColors = NULL;
-    expect("color no custom colours", ChooseColorW(&cc), 0);
+    cc.Flags = CC_ENABLEHOOK;
+    cc.lpfnHook = color_hook;
+    cdrive.mode = 4;
+    cdrive.cc = &cc;
+    GUARD("color no custom colours", r0, ChooseColorW(&cc));
+    expect("color no custom colours", r0, 0);
     expect("color no custom colours error", CommDlgExtendedError(), CDERR_INITIALIZATION);
-    printf("observe color no custom colours error %lu\n", CommDlgExtendedError());
+    printf("observe color no custom colours %lld error %lu\n", r0, CommDlgExtendedError());
 
-    for (int mode = 0; mode < 4; mode++) {
+    for (int mode = 0; mode < 6; mode++) {
+        if (mode == 4) {
+            continue;
+        }
         for (int i = 0; i < 16; i++) {
             custom[i] = RGB(255, 255, 255);
         }
@@ -429,7 +558,7 @@ static void test_color(void) {
         snprintf(what, sizeof what, "color mode %d", mode);
         expect(what, r, mode == 3 ? 0 : 1);
         expect("color error", CommDlgExtendedError(), 0);
-        expect("color hook param", cdrive.init_param, (LPARAM)&cc);
+        check("color hook param", cdrive.init_param == (LPARAM)&cc);
         expect("color COLOROK count", cdrive.color_ok, 1);
         switch (mode) {
         case 0:
@@ -447,8 +576,28 @@ static void test_color(void) {
         case 3:
             expect("color refused custom kept", custom[0], RGB(255, 255, 255));
             break;
+        case 5:
+            check("color hook's DWLP_USER kept", cdrive.user_kept);
+            expect("color after the hook's DWLP_USER", cc.rgbResult, RGB(1, 2, 3));
+            break;
         }
     }
+
+    // ChooseColorA: the same structure.
+    CHOOSECOLORA ca;
+    memset(&ca, 0, sizeof ca);
+    ca.lStructSize = sizeof ca;
+    ca.rgbResult = RGB(9, 8, 7);
+    ca.lpCustColors = custom;
+    ca.Flags = CC_RGBINIT | CC_ENABLEHOOK;
+    ca.lpfnHook = color_hook;
+    cdrive.mode = 0;
+    cdrive.color_ok = 0;
+    cdrive.cc = (CHOOSECOLORW *)&ca;
+    expect("color A", ChooseColorA(&ca), 1);
+    expect("color A error", CommDlgExtendedError(), 0);
+    expect("color A kept", ca.rgbResult, RGB(9, 8, 7));
+    expect("color A COLOROK count", cdrive.color_ok, 1);
 }
 
 // ------------------------------------------------------------ ChooseFont
@@ -466,17 +615,28 @@ static int CALLBACK first_face(const LOGFONTW *lf, const TEXTMETRICW *tm, DWORD 
 }
 
 static struct {
-    int mode; // 0 OK; 1 Bold, underline, 14 points, then OK
+    int mode; // 0 OK; 1 Bold, underline, 14 points, then OK; 2 as 0 (CF_LIMITSIZE to INT_MAX);
+              // 3 the hook's own DWLP_USER, then OK at WM_APP; 4 OK (an A dialog); 5 cancel
     LPARAM init_param;
     WCHAR got_face[LF_FACESIZE];
+    int user_kept; // mode 3: DWLP_USER still the hook's at WM_APP
 } fdrive;
 
 static UINT_PTR CALLBACK font_hook(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     (void)wp;
+    if (msg == WM_APP && fdrive.mode == 3) {
+        fdrive.user_kept = GetWindowLongPtrW(h, DWLP_USER) == (LONG_PTR)&hook_user_value;
+        PostMessageW(h, WM_COMMAND, IDOK, 0);
+        return TRUE;
+    }
     if (msg != WM_INITDIALOG) {
         return 0;
     }
     fdrive.init_param = lp;
+    if (fdrive.mode == 5 || fdrive.mode == 4) {
+        PostMessageW(h, WM_COMMAND, fdrive.mode == 5 ? IDCANCEL : IDOK, 0);
+        return TRUE;
+    }
     LOGFONTW lf;
     memset(&lf, 0, sizeof lf);
     SendMessageW(h, WM_CHOOSEFONT_GETLOGFONT, 0, (LPARAM)&lf);
@@ -487,6 +647,11 @@ static UINT_PTR CALLBACK font_hook(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         SendDlgItemMessageW(h, chx2, BM_SETCHECK, BST_CHECKED, 0);
         SendMessageW(h, WM_COMMAND, MAKEWPARAM(chx2, BN_CLICKED), (LPARAM)GetDlgItem(h, chx2));
         SetDlgItemTextW(h, cmb3, L"14");
+    }
+    if (fdrive.mode == 3) {
+        SetWindowLongPtrW(h, DWLP_USER, (LONG_PTR)&hook_user_value);
+        PostMessageW(h, WM_APP, 0, 0);
+        return TRUE;
     }
     PostMessageW(h, WM_COMMAND, IDOK, 0);
     return TRUE;
@@ -505,20 +670,27 @@ static void test_font(void) {
 
     CHOOSEFONTW cf;
     LOGFONTW lf;
+    long long r0;
+    memset(&lf, 0, sizeof lf);
     memset(&cf, 0, sizeof cf);
     expect("font size 0", ChooseFontW(&cf), 0);
     expect("font size 0 error", CommDlgExtendedError(), CDERR_STRUCTSIZE);
+    // A dialog Windows would show anyway is cancelled by the hook.
     cf.lStructSize = sizeof cf;
-    cf.Flags = CF_SCREENFONTS;
-    expect("font no LOGFONT", ChooseFontW(&cf), 0);
+    cf.Flags = CF_SCREENFONTS | CF_ENABLEHOOK;
+    cf.lpfnHook = font_hook;
+    fdrive.mode = 5;
+    GUARD("font no LOGFONT", r0, ChooseFontW(&cf));
+    expect("font no LOGFONT", r0, 0);
     expect("font no LOGFONT error", CommDlgExtendedError(), CDERR_INITIALIZATION);
+    printf("observe font no LOGFONT %lld error %lu\n", r0, CommDlgExtendedError());
     cf.lpLogFont = &lf;
-    cf.Flags = CF_SCREENFONTS | CF_LIMITSIZE;
+    cf.Flags = CF_SCREENFONTS | CF_LIMITSIZE | CF_ENABLEHOOK;
     cf.nSizeMin = 20;
     cf.nSizeMax = 10;
     expect("font max < min", ChooseFontW(&cf), 0);
     expect("font max < min error", CommDlgExtendedError(), CFERR_MAXLESSTHANMIN);
-    cf.Flags = CF_PRINTERFONTS;
+    cf.Flags = CF_PRINTERFONTS | CF_ENABLEHOOK;
     cf.nSizeMin = cf.nSizeMax = 0;
     if (no_printer) {
         expect("font printer fonts", ChooseFontW(&cf), 0);
@@ -526,7 +698,7 @@ static void test_font(void) {
     }
 
     WCHAR style[LF_FACESIZE];
-    for (int mode = 0; mode < 2; mode++) {
+    for (int mode = 0; mode < 4; mode++) {
         memset(&lf, 0, sizeof lf);
         wcscpy(lf.lfFaceName, face);
         lf.lfHeight = -MulDiv(12, dpi, 72);
@@ -536,23 +708,33 @@ static void test_font(void) {
         cf.lStructSize = sizeof cf;
         cf.lpLogFont = &lf;
         cf.Flags = CF_SCREENFONTS | CF_INITTOLOGFONTSTRUCT | CF_EFFECTS | CF_ENABLEHOOK | CF_USESTYLE;
+        if (mode == 2) {
+            // The limits in points, any int: INT_MAX is no overflow.
+            cf.Flags |= CF_LIMITSIZE;
+            cf.nSizeMin = 8;
+            cf.nSizeMax = INT_MAX;
+        }
         cf.rgbColors = RGB(255, 0, 0);
         cf.lpfnHook = font_hook;
         wcscpy(style, L"Regular");
         cf.lpszStyle = style;
         fdrive.mode = mode;
+        fdrive.user_kept = 0;
         char what[64];
         snprintf(what, sizeof what, "font mode %d", mode);
         expect(what, ChooseFontW(&cf), 1);
         expect("font error", CommDlgExtendedError(), 0);
-        expect("font hook param", fdrive.init_param, (LPARAM)&cf);
+        check("font hook param", fdrive.init_param == (LPARAM)&cf);
         expect_str("font WM_CHOOSEFONT_GETLOGFONT", fdrive.got_face, face);
         expect_str("font face", lf.lfFaceName, face);
         expect("font colour", cf.rgbColors, RGB(255, 0, 0));
         check("font SCREEN_FONTTYPE", (cf.nFontType & SCREEN_FONTTYPE) != 0);
         printf("observe font mode %d lfHeight %ld iPointSize %d nFontType 0x%x quality %u out %u clip %u\n", mode,
                lf.lfHeight, cf.iPointSize, cf.nFontType, lf.lfQuality, lf.lfOutPrecision, lf.lfClipPrecision);
-        if (mode == 0) {
+        if (mode == 3) {
+            check("font hook's DWLP_USER kept", fdrive.user_kept);
+        }
+        if (mode != 1) {
             expect("font size", cf.iPointSize, 120);
             expect("font height", lf.lfHeight, -MulDiv(12, dpi, 72));
             expect("font weight", lf.lfWeight, FW_NORMAL);
@@ -568,6 +750,28 @@ static void test_font(void) {
             expect_str("font bold style", style, L"Bold");
         }
     }
+
+    // ChooseFontA: a LOGFONTA.
+    CHOOSEFONTA ca;
+    LOGFONTA la;
+    char face_a[LF_FACESIZE];
+    WideCharToMultiByte(CP_ACP, 0, face, -1, face_a, LF_FACESIZE, NULL, NULL);
+    memset(&la, 0, sizeof la);
+    strcpy(la.lfFaceName, face_a);
+    la.lfHeight = -MulDiv(12, dpi, 72);
+    la.lfWeight = FW_NORMAL;
+    la.lfCharSet = DEFAULT_CHARSET;
+    memset(&ca, 0, sizeof ca);
+    ca.lStructSize = sizeof ca;
+    ca.lpLogFont = &la;
+    ca.Flags = CF_SCREENFONTS | CF_INITTOLOGFONTSTRUCT | CF_ENABLEHOOK;
+    ca.lpfnHook = font_hook;
+    fdrive.mode = 4;
+    expect("font A", ChooseFontA(&ca), 1);
+    expect("font A error", CommDlgExtendedError(), 0);
+    check("font A face", strcmp(la.lfFaceName, face_a) == 0);
+    expect("font A size", ca.iPointSize, 120);
+    expect("font A height", la.lfHeight, -MulDiv(12, dpi, 72));
 }
 
 // ------------------------------------------------------------ printing
@@ -605,10 +809,87 @@ static void test_print(void) {
         GlobalFree(pd.hDevNames);
     }
 
-    expect("PrintDlgExW NULL", PrintDlgExW(NULL), E_POINTER);
+    PRINTDLGA pa;
+    memset(&pa, 0, sizeof pa);
+    expect("PrintDlgA size 0", PrintDlgA(&pa), 0);
+    expect("PrintDlgA size 0 error", CommDlgExtendedError(), CDERR_STRUCTSIZE);
+    pa.lStructSize = sizeof pa;
+    pa.Flags = PD_RETURNDEFAULT;
+    r = PrintDlgA(&pa);
+    printf("observe PrintDlgA default %d error 0x%lx\n", r, CommDlgExtendedError());
+    if (no_printer) {
+        expect("PrintDlgA default", r, 0);
+        expect("PrintDlgA default error", CommDlgExtendedError(), PDERR_NODEFAULTPRN);
+    } else if (r) {
+        GlobalFree(pa.hDevMode);
+        GlobalFree(pa.hDevNames);
+    }
+
+    long long hr;
+    GUARD("PrintDlgExW NULL", hr, PrintDlgExW(NULL));
+    expect("PrintDlgExW NULL", hr, E_POINTER);
+    printf("observe PrintDlgExW NULL 0x%08lx\n", (unsigned long)hr);
     PRINTDLGEXW px;
     memset(&px, 0, sizeof px);
     expect("PrintDlgExW size 0", PrintDlgExW(&px), E_INVALIDARG);
+    // PD_RETURNDEFAULT, no dialog: with no printer, E_FAIL and
+    // PDERR_NODEFAULTPRN (minwine's rule, inferred).
+    px.lStructSize = sizeof px;
+    px.hwndOwner = GetDesktopWindow();
+    px.Flags = PD_RETURNDEFAULT | PD_NOPAGENUMS;
+    px.nStartPage = START_PAGE_GENERAL;
+    hr = PrintDlgExW(&px);
+    printf("observe PrintDlgExW default 0x%08lx error 0x%lx\n", (unsigned long)hr, CommDlgExtendedError());
+    if (no_printer) {
+        expect("PrintDlgExW default", hr, E_FAIL);
+        expect("PrintDlgExW default error", CommDlgExtendedError(), PDERR_NODEFAULTPRN);
+    } else if (hr == S_OK) {
+        GlobalFree(px.hDevMode);
+        GlobalFree(px.hDevNames);
+    }
+
+    // winspool.drv on a printer name that does not exist and on no handle:
+    // the documented failure values; the errors are minwine's no-printer
+    // answers (inferred), checked with no printer and observed.
+    static WCHAR missing[] = L"minwine t46 no such printer";
+    HANDLE hp = NULL;
+    long long v;
+    GUARD("OpenPrinterW", v, OpenPrinterW(missing, &hp, NULL));
+    err = GetLastError();
+    expect("OpenPrinterW missing", v, 0);
+    check("OpenPrinterW missing handle", hp == NULL);
+    printf("observe OpenPrinterW missing %lld error %lu\n", v, err);
+    if (no_printer) {
+        expect("OpenPrinterW missing error", err, ERROR_INVALID_PRINTER_NAME);
+    }
+    if (v > 0 && hp) {
+        ClosePrinter(hp);
+    }
+    GUARD("ClosePrinter", v, ClosePrinter(NULL));
+    err = GetLastError();
+    expect("ClosePrinter NULL", v, 0);
+    printf("observe ClosePrinter NULL %lld error %lu\n", v, err);
+    DWORD got = 0;
+    GUARD("GetPrinterW", v, GetPrinterW(NULL, 2, NULL, 0, &got));
+    DWORD err2 = GetLastError();
+    expect("GetPrinterW NULL", v, 0);
+    printf("observe GetPrinterW NULL %lld error %lu\n", v, err2);
+    if (no_printer) {
+        expect("ClosePrinter NULL error", err, ERROR_INVALID_HANDLE);
+        expect("GetPrinterW NULL error", err2, ERROR_INVALID_HANDLE);
+    }
+    GUARD("DeviceCapabilitiesW", v, DeviceCapabilitiesW(missing, NULL, DC_PAPERS, NULL, NULL));
+    err = GetLastError();
+    expect("DeviceCapabilitiesW missing", v, -1);
+    printf("observe DeviceCapabilitiesW missing %lld error %lu\n", v, err);
+    GUARD("DocumentPropertiesW", v, DocumentPropertiesW(NULL, NULL, missing, NULL, NULL, 0));
+    err2 = GetLastError();
+    check("DocumentPropertiesW missing", v < 0);
+    printf("observe DocumentPropertiesW missing %lld error %lu\n", v, err2);
+    if (no_printer) {
+        expect("DeviceCapabilitiesW missing error", err, ERROR_INVALID_PRINTER_NAME);
+        expect("DocumentPropertiesW missing error", err2, ERROR_INVALID_PRINTER_NAME);
+    }
 }
 
 // ------------------------------------------------------------ SHCreateItemFromParsingName
@@ -644,8 +925,25 @@ static void test_shell_item(void) {
     path_of(p, L"missing.txt");
     expect("missing item", SHCreateItemFromParsingName(p, NULL, &my_IID_IShellItem, (void **)&item),
            HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND));
-    expect("missing item out", (long long)(INT_PTR)item, 0);
-    expect("NULL item", SHCreateItemFromParsingName(NULL, NULL, &my_IID_IShellItem, (void **)&item), E_INVALIDARG);
+    check("missing item out", item == NULL);
+    long long r;
+    GUARD("NULL item", r, SHCreateItemFromParsingName(NULL, NULL, &my_IID_IShellItem, (void **)&item));
+    expect("NULL item", r, E_INVALIDARG);
+
+    // Forward slashes: minwine refuses them (E_INVALIDARG, inferred).
+    wcscpy(p, dir);
+    for (WCHAR *c = p; *c; c++) {
+        if (*c == L'\\') {
+            *c = L'/';
+        }
+    }
+    item = NULL;
+    hr = SHCreateItemFromParsingName(p, NULL, &my_IID_IShellItem, (void **)&item);
+    printf("observe forward-slash item 0x%08lx\n", hr);
+    expect("forward-slash item", hr, E_INVALIDARG);
+    if (item) {
+        IShellItem_Release(item);
+    }
 }
 
 // ------------------------------------------------------------ the COM file dialogs
@@ -821,6 +1119,13 @@ static void test_com_save(void) {
     if (!d) {
         return;
     }
+    // comdlg32's DllCanUnloadNow: S_FALSE while a dialog object lives.
+    HRESULT(WINAPI * can_unload)(void) =
+        (HRESULT(WINAPI *)(void))(void *)GetProcAddress(GetModuleHandleW(L"comdlg32.dll"), "DllCanUnloadNow");
+    check("DllCanUnloadNow", can_unload != NULL);
+    if (can_unload) {
+        expect("DllCanUnloadNow with a dialog", can_unload(), S_FALSE);
+    }
     FILEOPENDIALOGOPTIONS fos = 0;
     IFileSaveDialog_GetOptions(d, &fos);
     expect("save options", fos, FOS_OVERWRITEPROMPT | FOS_NOREADONLYRETURN | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR);
@@ -866,9 +1171,16 @@ static void test_com_save(void) {
     if (f) {
         IShellItem_Release(f);
     }
+    // None left: S_OK (minwine's rule, inferred).
+    if (can_unload) {
+        HRESULT u = can_unload();
+        printf("observe DllCanUnloadNow after 0x%lx\n", (unsigned long)u);
+        expect("DllCanUnloadNow after", u, S_OK);
+    }
 }
 
 int main(void) {
+    setvbuf(stdout, NULL, _IONBF, 0);
     setup();
     expect("CoInitializeEx", CoInitializeEx(NULL, COINIT_APARTMENTTHREADED), S_OK);
     test_print();
