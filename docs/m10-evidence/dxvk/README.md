@@ -1,0 +1,124 @@
+# M10 slice 4: DXVK 3.2.1
+
+Recorded 2026-12-09. The facts behind D762 (the pin), D763 (the registry)
+and D764 (what DXVK imports from minwine). Each Windows claim is marked
+**observed** (a documented contract, DXVK's own source, or a run) or
+**inferred**.
+
+## The release
+
+- `https://github.com/doitsujin/dxvk/releases/download/v3.2.1/dxvk-3.2.1.tar.gz`,
+  18,671,440 bytes, SHA-256
+  `18798917339c189a6b310f7f72a52fb85bbffc3b2c947b7934b5d271e522405c`,
+  equal to the digest GitHub publishes for the asset. Tag `v3.2.1` is
+  commit `83247ae` ("[meta] Release 3.2.1"), released 2026-12-08.
+- `x64/` holds the five DLLs minwine stages:
+
+  | DLL | bytes | SHA-256 |
+  |---|---|---|
+  | `d3d8.dll` | 1,560,576 | `9d9e7b65bdfc2c68f41188c5af9cdff6955bdd21ac414aa02c1f8e069b17f27c` |
+  | `d3d9.dll` | 7,532,544 | `4dfa75535232d7197e20d03a04e4929883d0c8090338cd3d6a9d611d9bedb3db` |
+  | `d3d10core.dll` | 122,880 | `dc901e0083cdd4e17c735c0efa15c8c94c35fd75929765604e8cfcf5f9e566e6` |
+  | `d3d11.dll` | 7,671,808 | `6ddc278ea2cab3bc86ccbc82d3d71f38a8c9acc5f5068e3cce8b5ec0f7db761a` |
+  | `dxgi.dll` | 5,640,192 | `eeada6e931a810333c8888dc7eea7195c7ed735ec8f7cebbbbb9ff6eac26e401` |
+
+- Licence: zlib/libpng (the source tree's `LICENSE`; the release archive
+  carries no licence file).
+
+## What the DLLs import
+
+`cargo xtask api-status --corpus <x64>` over the five DLLs, before this
+slice: 265 distinct functions; 42 had no export in minwine:
+
+| From | Functions |
+|---|---|
+| gdi32 | 20 `D3DKMT*` |
+| user32 | `EnumDisplayDevicesA`, `GetDisplayConfigBufferSizes`, `QueryDisplayConfig`, `DisplayConfigGetDeviceInfo` |
+| setupapi | `SetupDiGetClassDevsW`, `SetupDiEnumDeviceInterfaces`, `SetupDiGetDeviceInterfaceDetailW`, `SetupDiOpenDevRegKey` |
+| version | `GetFileVersionInfoA`, `GetFileVersionInfoSizeA`, `VerQueryValueA` |
+| kernel32 | `ProcessIdToSessionId`, `SetProcessAffinityMask` |
+| advapi32 | `AllocateLocallyUniqueId` |
+| ucrtbase | `fputwc`, `getwc`, `putwc`, `ungetwc`, `mbsrtowcs`, `strcoll`, `strxfrm`, `wcsftime`, `_wfopen_s` |
+
+minwine's loader refuses a DLL whose import does not resolve, and
+`setupapi.dll` was an absent DLL (D735), whose imports bind to thunks
+that end the process when called. So each needs a real export.
+
+## What DXVK does with them (observed: DXVK's source at the tag)
+
+- **Vulkan.** `vulkan_loader.cpp` tries `LoadLibraryA("winevulkan.dll")`,
+  then `"vulkan-1.dll"`, and takes `vkGetInstanceProcAddr` by name.
+- **Required Vulkan features.** `DxvkVulkanApiVersion` is 1.3;
+  `dxvk_device_info.cpp` requires `VK_KHR_load_store_op_none`,
+  `VK_KHR_maintenance5`, `VK_KHR_maintenance6`, `VK_EXT_robustness2`
+  (`robustBufferAccess2`, `nullDescriptor`) and `VK_EXT_depth_clip_enable`.
+  The first is not in Vulkan-Headers 1.3.275 (D763).
+- **D3DKMT.** On the startup path only
+  `D3DKMTOpenAdapterFromLuid` (`DxvkAdapter`'s constructor) and then
+  `D3DKMTCreateDevice` (`DxvkDevice`'s), and only when
+  `VkPhysicalDeviceIDProperties::deviceLUIDValid` is true. Linux drivers
+  report it false, and minwine passes it through (D754), so neither is
+  called. The rest serve shared resources (`OpenResource2`,
+  `OpenResourceFromNtHandle`, `QueryResourceInfo*`, `ShareObjects`,
+  `DestroyAllocation`), keyed mutexes (`CreateKeyedMutex2`,
+  `OpenKeyedMutex`, `DestroyKeyedMutex`; acquire and release are looked
+  up with `GetProcAddress`), synchronization objects (`Open*`,
+  `DestroySynchronizationObject`), GDI access to surfaces
+  (`CreateDCFromMemory`, `DestroyDCFromMemory`), and `D3DKMTEscape` with
+  two Wine-private escape types (`0x80000000` shared-resource metadata,
+  `0x80000001` fullscreen present rectangle, always with adapter 0).
+  Every caller treats a non-zero status as "not available" and logs or
+  falls back.
+- **`AllocateLocallyUniqueId`.** `util_luid.cpp`: the DXGI and D3D9
+  adapter LUID when the Vulkan LUID is not valid. Called when an adapter
+  is described, so at startup.
+- **Display configuration.** `wsi_monitor_win32.cpp`: monitors by adapter
+  LUID (`GetDisplayConfigBufferSizes`, `QueryDisplayConfig`,
+  `DisplayConfigGetDeviceInfo` with `GET_SOURCE_NAME`) only when the LUID
+  is valid; and `getMonitorEdid`, reached from `DxgiOutput`'s constructor
+  (so from every `EnumOutputs`): `GET_SOURCE_NAME` and `GET_TARGET_NAME`
+  give the monitor's device path, then setupapi lists
+  `GUID_DEVINTERFACE_MONITOR` interfaces to find it and reads its `EDID`
+  value. Any failure logs and leaves the HDR metadata blank.
+- **`EnumDisplayDevicesA`.** `d3d9_interface.cpp`: with
+  `d3d9.enumerateByDisplays` (default true) D3D9 makes one adapter per
+  display device attached to the desktop. None attached means no D3D9
+  adapter at all.
+- **version A.** `dxgi_options.cpp`: the XeSS workaround, only when
+  `libxess.dll` is loaded.
+- **`ProcessIdToSessionId`.** `d3d11_resource.cpp`, `d3d11_fence.cpp`:
+  named shared handles only.
+- **`SetProcessAffinityMask`.** Not called by DXVK's source; it comes with
+  the statically linked mingw runtime (winpthreads' affinity calls).
+- **ucrtbase.** From the statically linked libstdc++ (wide streams and
+  locale facets).
+
+## What DXVK reads and writes at run time (observed: source)
+
+- Environment, through `GetEnvironmentVariableW`: `DXVK_LOG_LEVEL`,
+  `DXVK_LOG_PATH` (`none` turns the log off), `DXVK_CONFIG_FILE`,
+  `DXVK_CONFIG`, `DXVK_HUD`, `DXVK_SHADER_CACHE`,
+  `DXVK_SHADER_CACHE_PATH`, `DXVK_DEBUG`.
+- Its log: `<exe>_<dll>.log` in the current directory, unless ntdll
+  exports `__wine_dbg_output` (minwine's does not).
+- `dxvk.conf` from the current directory or `DXVK_CONFIG_FILE`.
+- Its shader cache under `%LOCALAPPDATA%\dxvk`.
+- Windows and monitors: `EnumDisplayMonitors`, `GetMonitorInfoW`
+  (`szDevice`), `MonitorFromPoint`, `EnumDisplaySettingsW` (current and
+  registry modes), `GetWindowRect`, `GetClientRect`, `GetWindowLongW`,
+  `IsWindow`, `GetForegroundWindow`, and for fullscreen `SetWindowPos`,
+  `MoveWindow`, `ChangeDisplaySettingsExW`.
+
+## The test applications (observed)
+
+- DXVK's `tests/` left its tree; the programs live in
+  `https://github.com/doitsujin/dxvk-tests` (zlib), last commit
+  `257d9e47c1e6092df1f5da4ab36367769cb13f35` (2024-10-29).
+- `d3d11-triangle` and `d3d9-triangle` compile their HLSL at run time with
+  `D3DCompile` (`d3dcompiler_47.dll`, which minwine does not have) and run
+  until the window is closed. `dxgi-adapters` and `d3d11-formats` need no
+  compiler.
+- minwine's conformance runner compares exit code, stdout and stderr; it
+  has no image comparison.
+
+So the frames are checked by minwine's own self-checking programs (D762).

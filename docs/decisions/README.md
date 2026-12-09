@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-749 entries: 738 active, 11 superseded.
+750 entries: 739 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -774,5 +774,6 @@ is in `claude.md`, section "Decisions".
 | D759 | M9 Task 46: comdlg32 follows native run 5 of t46_comdlg32 (amends D758) | active | M9 | D760 | — | [D759-m9-task-46-comdlg32-follows-native-run-5-of-t46-comdlg32-amends-d758.md](D759-m9-task-46-comdlg32-follows-native-run-5-of-t46-comdlg32-amends-d758.md) |
 | D760 | M9 Task 46: comdlg32 follows native run 6 of t46_comdlg32 (amends D759) | active | M9 | — | — | [D760-m9-task-46-comdlg32-follows-native-run-6-of-t46-comdlg32-amends-d759.md](D760-m9-task-46-comdlg32-follows-native-run-6-of-t46-comdlg32-amends-d759.md) |
 | D761 | M10: Vulkan review fixes: the gate stack's size, failure values by return kind, window turns, and faults in the driver (amends D754) | active | M10 | — | — | [D761-m10-vulkan-review-fixes-gate-stack-size-failure-values-window-turns-and-driver-faults-amends-d754.md](D761-m10-vulkan-review-fixes-gate-stack-size-failure-values-window-turns-and-driver-faults-amends-d754.md) |
+| D762 | M10: DXVK 3.2.1, pinned, unmodified, in minwine's System32 as the system's Direct3D | active | M10 | — | — | [D762-m10-dxvk-3-2-1-pinned-unmodified-in-minwine-s-system32-as-the-system-s-direct3d.md](D762-m10-dxvk-3-2-1-pinned-unmodified-in-minwine-s-system32-as-the-system-s-direct3d.md) |
 
 <!-- index:end -->

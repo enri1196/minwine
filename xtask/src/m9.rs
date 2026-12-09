@@ -53,8 +53,19 @@ pub const SDL: Pin = Pin {
     check_path: "SDL-release-3.4.20/CMakeLists.txt",
 };
 
+/// DXVK 3.2.1, minwine's Direct3D 8 to 11 and DXGI, loaded unmodified
+/// (D762). The release asset; the hash equals GitHub's published digest.
+pub const DXVK: Pin = Pin {
+    name: "DXVK 3.2.1",
+    url: "https://github.com/doitsujin/dxvk/releases/download/v3.2.1/dxvk-3.2.1.tar.gz",
+    sha256: "18798917339c189a6b310f7f72a52fb85bbffc3b2c947b7934b5d271e522405c",
+    file: "dxvk-3.2.1.tar.gz",
+    unpack_dir: "target/deps",
+    check_path: "dxvk-3.2.1/x64/d3d11.dll",
+};
+
 /// The pins fetched by `cargo xtask fetch-tools`.
-pub const PINS: [&Pin; 3] = [&CMAKE, &SDL, &FAUDIO];
+pub const PINS: [&Pin; 4] = [&CMAKE, &SDL, &FAUDIO, &DXVK];
 
 /// The SDL3 install prefix that `sdl-build` produces and `sdl3-sys` reads
 /// through `PKG_CONFIG_PATH` (`.cargo/config.toml`).
