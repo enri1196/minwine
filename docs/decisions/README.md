@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-745 entries: 734 active, 11 superseded.
+746 entries: 735 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -769,6 +769,7 @@ is in `claude.md`, section "Decisions".
 | D754 | M10: the surface contract and vulkan-1.dll, a generated gate call per command over the host Vulkan loader (amends D726) | active | M10 | — | — | [D754-m10-the-surface-contract-and-vulkan-1-dll-a-generated-gate-call-per-command-over-the-host-loader-amends-d726.md](D754-m10-the-surface-contract-and-vulkan-1-dll-a-generated-gate-call-per-command-over-the-host-loader-amends-d726.md) |
 | D756 | M9 Task 46: comdlg32 and winspool follow native runs 1 and 2 of t46_comdlg32 (amends D753) | active | M9 | D757 | — | [D756-m9-task-46-comdlg32-and-winspool-follow-native-runs-1-and-2-amends-d753.md](D756-m9-task-46-comdlg32-and-winspool-follow-native-runs-1-and-2-amends-d753.md) |
 | D757 | M9 Task 46: comdlg32 follows native run 3 of t46_comdlg32 (amends D756) | active | M9 | D758 | — | [D757-m9-task-46-comdlg32-follows-native-run-3-of-t46-comdlg32-amends-d756.md](D757-m9-task-46-comdlg32-follows-native-run-3-of-t46-comdlg32-amends-d756.md) |
-| D758 | M9 Task 46: comdlg32 follows native run 4 of t46_comdlg32 (amends D757) | active | M9 | — | — | [D758-m9-task-46-comdlg32-follows-native-run-4-of-t46-comdlg32-amends-d757.md](D758-m9-task-46-comdlg32-follows-native-run-4-of-t46-comdlg32-amends-d757.md) |
+| D758 | M9 Task 46: comdlg32 follows native run 4 of t46_comdlg32 (amends D757) | active | M9 | D759 | — | [D758-m9-task-46-comdlg32-follows-native-run-4-of-t46-comdlg32-amends-d757.md](D758-m9-task-46-comdlg32-follows-native-run-4-of-t46-comdlg32-amends-d757.md) |
+| D759 | M9 Task 46: comdlg32 follows native run 5 of t46_comdlg32 (amends D758) | active | M9 | — | — | [D759-m9-task-46-comdlg32-follows-native-run-5-of-t46-comdlg32-amends-d758.md](D759-m9-task-46-comdlg32-follows-native-run-5-of-t46-comdlg32-amends-d758.md) |
 
 <!-- index:end -->

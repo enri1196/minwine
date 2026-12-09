@@ -785,7 +785,13 @@ fn current(c: &St, h: u64) -> LogFontW {
 }
 
 fn ok(c: &St, h: u64) {
-    let face = text::window(item(h, CMB1));
+    // The face is the current one, which the list's selection and the
+    // face box's CBN_EDITCHANGE set, not the box's text at OK; none is no
+    // face, and TRUE (D759, observed in run 5: text set with WM_SETTEXT
+    // and nothing selected gave an empty lfFaceName; that the selection
+    // and CBN_EDITCHANGE set it is inferred). The size is the size box's
+    // text at OK (observed in run 5).
+    let face = text::of(&c.borrow().face);
     let size = text::window(item(h, CMB3));
     let (flags, listed) = {
         let b = c.borrow();
@@ -793,7 +799,8 @@ fn ok(c: &St, h: u64) {
     };
     let face = match listed {
         Some(name) => name,
-        None if face.is_empty() || flags & CF_FORCEFONTEXIST != 0 => {
+        None if face.is_empty() => face,
+        None if flags & CF_FORCEFONTEXIST != 0 => {
             warn(h, "There is no font with that name.\nChoose a font from the list of fonts.");
             k::SetFocus(item(h, CMB1));
             return;

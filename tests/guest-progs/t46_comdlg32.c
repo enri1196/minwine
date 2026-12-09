@@ -2,7 +2,7 @@
 // link: comdlg32 shell32 ole32 user32 gdi32 winspool
 // cflags: -fms-extensions -fasynchronous-unwind-tables
 //
-// M9 Task 46 follow-up (D753, D756, D757, D758): comdlg32.dll's dialogs,
+// M9 Task 46 follow-up (D753, D756 to D759): comdlg32.dll's dialogs,
 // driven as a person drives them. Each dialog runs modal; a hook
 // (GetOpenFileName, GetSaveFileName, ChooseColor, ChooseFont) or an
 // IFileDialogEvents sink (the COM file dialogs) sets its controls and
@@ -17,25 +17,28 @@
 // Self-checking (D49): "FAIL <what>" for each difference and the failure
 // count as the exit code. Where D753 or a later decision says "inferred",
 // the check is minwine's rule and an "observe" line prints the value for
-// a native run to settle. What native runs 2 to 4 (GitHub runs
-// 48380222015, 48385001354 and 48388330695) showed is checked as Windows'
-// rule (D756, D757, D758; evidence in docs/m9-evidence/task46-comdlg32/).
-// No native run has completed, so there are no goldens.
+// a native run to settle. What native runs 2 to 5 (GitHub runs
+// 48380222015, 48385001354, 48388330695 and 48392081766) showed is
+// checked as Windows' rule (D756 to D759; evidence in
+// docs/m9-evidence/task46-comdlg32/). No goldens.
 //
 // Native run 1 (run 48376010093) ended in an access violation with its
-// buffered output lost; runs 2 and 3 in an exception inside a callback
-// (0xC000041D) at ChooseFontA, run 4 at the COM open test, each the first
-// dialog after test_font in the process, while ChooseFontA alone in a
-// child process passed. So: stdout is unbuffered; the calls on bad
-// arguments Windows may fault on run under __try (a fault is an "observe
-// ... fault" line, checked where Windows faults); every dialog the case
-// opens has a hook that ends it; ChooseFontA runs in child processes
-// ("fontA <n>", one variant each); and the tests from the COM open test
-// on run in child processes ("run <tests>"), alone and after earlier
-// tests, each child's exit code an "observe child ... exit" line. The
-// IFileDialogEvents methods print their names, under __try, and each
-// test is followed by what it left in the thread's queue. FAIL lines
-// show no host path.
+// buffered output lost; runs 2 to 4 in an exception inside a callback
+// (0xC000041D) at the first dialog after test_font; run 5 reached the
+// end, and a child that ran every test before the COM open test ended
+// in 0xC0000409 at test_font. The calls Windows faults on inside
+// comdlg32 (ChooseColorW without custom colours, PrintDlgExW(NULL)) had
+// run in those processes; a fault there unwinds past what the call set
+// up (run 5: a thread timer left in the queue), so they run only in
+// child processes ("run <tests>"), with what they leave in the queue and
+// the next dialogs after them, and the rest runs in the case's own
+// process again (D759). So: stdout is unbuffered; the calls on bad
+// arguments run under __try (a fault is an "observe ... fault" line);
+// every dialog the case opens has a hook that ends it; ChooseFontA runs
+// in child processes ("fontA <n>", one variant each); each child's exit
+// code is an "observe child ... exit" line; the IFileDialogEvents methods
+// print their names, under __try; and each test is followed by what it
+// left in the thread's queue. FAIL lines show no host path.
 #define COBJMACROS
 #include <stdio.h>
 #include <stdlib.h>
@@ -587,19 +590,7 @@ static void test_color(void) {
     memset(&cc, 0, sizeof cc);
     expect("color size 0", ChooseColorW(&cc), 0);
     expect("color size 0 error", CommDlgExtendedError(), CDERR_STRUCTSIZE);
-    // A dialog Windows would show anyway is cancelled by the hook.
-    cc.lStructSize = sizeof cc;
-    cc.lpCustColors = NULL;
-    cc.Flags = CC_ENABLEHOOK;
-    cc.lpfnHook = color_hook;
-    cdrive.mode = 4;
-    cdrive.cc = &cc;
-    cdrive.init_param = 0;
-    // NULL custom colours fault, as on Windows (run 2: the fault reached
-    // this handler, so it came before any dialog callback).
-    GUARD("color no custom colours", r0, ChooseColorW(&cc));
-    check("color no custom colours faults", r0 == FAULTED);
-    check("color no custom colours before the dialog", cdrive.init_param == 0);
+    // NULL custom colours: test_color_fault, in a child process.
 
     for (int mode = 0; mode < 8; mode++) {
         if (mode == 4) {
@@ -876,10 +867,9 @@ static int font_a_child(int v) {
     expect(what, r, v == 1 ? 0 : 1);
     expect("font A error", e, 0);
     if (r) {
-        // Variant 2 typed the face (run 4: Windows returned another; the
-        // face it returns is observed).
-        printf("observe font A variant %d face %s typed %d\n", v, la.lfFaceName, v == 2);
-        check("font A face", strcmp(la.lfFaceName, adrive.face) == 0);
+        // Variant 2 only set the face box's text (WM_SETTEXT, no list
+        // selection, no CBN_EDITCHANGE): Windows returned no face (run 5).
+        check("font A face", strcmp(la.lfFaceName, v == 2 ? "" : adrive.face) == 0);
         expect("font A size", ca.iPointSize, 120);
         expect("font A height", la.lfHeight, -MulDiv(12, dpi, 72));
     }
@@ -1118,9 +1108,7 @@ static void test_print(void) {
     }
 
     long long hr;
-    // NULL faults (run 2).
-    GUARD("PrintDlgExW NULL", hr, PrintDlgExW(NULL));
-    check("PrintDlgExW NULL faults", hr == FAULTED);
+    // NULL: test_printdlgex_fault, in a child process.
     PRINTDLGEXW px;
     memset(&px, 0, sizeof px);
     expect("PrintDlgExW size 0", PrintDlgExW(&px), E_INVALIDARG);
@@ -1441,8 +1429,8 @@ static void test_com_save(void) {
     }
     FILEOPENDIALOGOPTIONS fos = 0;
     IFileSaveDialog_GetOptions(d, &fos);
+    // Run 5: 0x880a.
     expect("save options", fos, FOS_OVERWRITEPROMPT | FOS_NOREADONLYRETURN | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR);
-    printf("observe save options 0x%lx\n", fos);
     IFileDialogCustomize *c = NULL;
     expect("IFileDialogCustomize", IFileSaveDialog_QueryInterface(d, &my_IID_IFileDialogCustomize, (void **)&c),
            S_OK);
@@ -1529,6 +1517,90 @@ static void test_null_buffers_ok(void) {
     expect("font no LOGFONT OK size", cf.iPointSize, 120);
 }
 
+// ------------------------------------------------------------ the faulting calls
+
+// The calls Windows faults on inside comdlg32 (runs 2 to 5). A fault there
+// unwinds out of the call past whatever it set up: run 5 left a thread
+// timer in the queue after the colour test, and a child that ran on from
+// it ended in 0xC0000409 at the next dialogs (D759). So they run only in
+// child processes, never in the case's own process.
+
+// ChooseColorW with lpCustColors NULL faults before any dialog callback
+// (run 2: the fault reached this handler).
+static void test_color_fault(void) {
+    CHOOSECOLORW cc;
+    long long r0;
+    memset(&cc, 0, sizeof cc);
+    cc.lStructSize = sizeof cc;
+    cc.lpCustColors = NULL;
+    cc.Flags = CC_ENABLEHOOK;
+    cc.lpfnHook = color_hook;
+    cdrive.mode = 4;
+    cdrive.cc = &cc;
+    cdrive.init_param = 0;
+    GUARD("color no custom colours", r0, ChooseColorW(&cc));
+    check("color no custom colours faults", r0 == FAULTED);
+    check("color no custom colours before the dialog", cdrive.init_param == 0);
+}
+
+static void test_printdlgex_fault(void) {
+    long long hr;
+    GUARD("PrintDlgExW NULL", hr, PrintDlgExW(NULL));
+    check("PrintDlgExW NULL faults", hr == FAULTED);
+}
+
+// The module an address is in, by file name ("none" outside any).
+static void module_of(ULONG_PTR a, char *out, int n) {
+    HMODULE m = NULL;
+    WCHAR p[MAX_PATH];
+    snprintf(out, n, "none");
+    if (a && GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                (LPCWSTR)a, &m) &&
+        m) {
+        DWORD k = GetModuleFileNameW(m, p, MAX_PATH);
+        p[k < MAX_PATH ? k : MAX_PATH - 1] = 0;
+        const WCHAR *b = wcsrchr(p, L'\\');
+        b = b ? b + 1 : p;
+        snprintf(out, n, "%ls", b);
+    }
+}
+
+// A message as an observe line: the timer procedure's module for
+// WM_TIMER, the window's class when it is alive.
+static void show_msg(const char *what, const MSG *m) {
+    char where[MAX_PATH] = "";
+    if (m->message == WM_TIMER && m->lParam) {
+        char mod[MAX_PATH];
+        module_of((ULONG_PTR)m->lParam, mod, MAX_PATH);
+        snprintf(where, sizeof where, " timer procedure in %s", mod);
+    }
+    char cls[64] = "";
+    if (m->hwnd && IsWindow(m->hwnd)) {
+        GetClassNameA(m->hwnd, cls, sizeof cls);
+    }
+    printf("observe %s msg 0x%x wp 0x%llx window %s%s%s%s\n", what, m->message, (unsigned long long)m->wParam,
+           !m->hwnd ? "none" : IsWindow(m->hwnd) ? "alive" : "gone", cls[0] ? " class " : "", cls, where);
+}
+
+// Dispatches what is in the queue for half a second, each message
+// printed first.
+static void test_pump(void) {
+    DWORD begun = GetTickCount();
+    int n = 0;
+    while (GetTickCount() - begun < 500 && n < 50) {
+        MSG m;
+        if (PeekMessageW(&m, NULL, 0, 0, PM_REMOVE)) {
+            show_msg("pump dispatches", &m);
+            n++;
+            TranslateMessage(&m);
+            DispatchMessageW(&m);
+        } else {
+            Sleep(10);
+        }
+    }
+    printf("observe pump dispatched %d\n", n);
+}
+
 // ------------------------------------------------------------ the tests, by name
 
 static void test_font_without_3(void) {
@@ -1567,6 +1639,9 @@ static const struct {
     {"com-open", test_com_open},
     {"com-save", test_com_save},
     {"null-buffers", test_null_buffers_ok},
+    {"color-fault", test_color_fault},
+    {"printdlgex-fault", test_printdlgex_fault},
+    {"pump", test_pump},
 };
 
 // What a test leaves in the thread's queue (a hook's posted message may
@@ -1575,8 +1650,9 @@ static void queue_after(const char *name) {
     DWORD q = GetQueueStatus(QS_ALLINPUT);
     MSG m;
     if (PeekMessageW(&m, NULL, 0, 0, PM_NOREMOVE)) {
-        printf("observe queue after %s 0x%lx first msg 0x%x wp 0x%llx window %s\n", name, (unsigned long)HIWORD(q),
-               m.message, (unsigned long long)m.wParam, !m.hwnd ? "none" : IsWindow(m.hwnd) ? "alive" : "gone");
+        char what[96];
+        snprintf(what, sizeof what, "queue after %s 0x%lx first", name, (unsigned long)HIWORD(q));
+        show_msg(what, &m);
     } else {
         printf("observe queue after %s 0x%lx empty\n", name, (unsigned long)HIWORD(q));
     }
@@ -1631,28 +1707,27 @@ int main(int argc, char **argv) {
     }
     setup();
     expect("CoInitializeEx", CoInitializeEx(NULL, COINIT_APARTMENTTHREADED), S_OK);
-    static const char *const here[] = {"print", "ofn-errors", "open-single", "open-multi", "save",
-                                       "open-a", "color",      "font",        "shell-item"};
-    for (size_t i = 0; i < sizeof here / sizeof here[0]; i++) {
-        run_test(here[i]);
+    static const char *const before[] = {"print", "ofn-errors", "open-single", "open-multi", "save",
+                                         "open-a", "color",      "font",        "shell-item"};
+    for (size_t i = 0; i < sizeof before / sizeof before[0]; i++) {
+        run_test(before[i]);
     }
-    // Run 4 ended with 0xC000041D in the COM open test, after the tests
-    // above in the same process; runs 2 and 3 in ChooseFontA, the first
-    // dialog after test_font there too. The tests from the COM open test
-    // on run in child processes, alone, and after earlier tests to find
-    // what leaves the process in that state (D758).
-    in_child_process("com-open", L"com-open");
-    in_child_process("com-save", L"com-save");
-    in_child_process("null-buffers", L"null-buffers");
-    in_child_process("font-a-here", L"font-a-here");
-    in_child_process("font then font-a-here", L"font font-a-here");
-    in_child_process("font then com-open", L"font com-open");
-    in_child_process("font-without-3 then com-open", L"font-without-3 com-open");
-    in_child_process("font-only-3 then com-open", L"font-only-3 com-open");
-    in_child_process("color then com-open", L"color com-open");
-    in_child_process("file dialogs then com-open", L"open-single open-multi save open-a com-open");
-    in_child_process("all before then com-open",
-                     L"print ofn-errors open-single open-multi save open-a color font shell-item com-open");
+    // The calls Windows faults on, in child processes: alone (what the
+    // fault leaves in the queue), then dispatching it, then a dialog test
+    // after it (run 5's child ended in 0xC0000409 there).
+    in_child_process("color-fault", L"color-fault");
+    in_child_process("color-fault then pump", L"color-fault pump");
+    in_child_process("color-fault then font", L"color-fault font");
+    in_child_process("printdlgex-fault", L"printdlgex-fault");
+    in_child_process("printdlgex-fault then pump", L"printdlgex-fault pump");
+    in_child_process("printdlgex-fault then font", L"printdlgex-fault font");
+    // Runs 2 to 4 ended in 0xC000041D at the first dialog after test_font,
+    // run 4 at the COM open test; with the faulting calls out of this
+    // process the rest runs here again, last (D759).
+    static const char *const after[] = {"com-open", "com-save", "null-buffers"};
+    for (size_t i = 0; i < sizeof after / sizeof after[0]; i++) {
+        run_test(after[i]);
+    }
     CoUninitialize();
     printf("t46_comdlg32: %d failures\n", fails);
     return fails;

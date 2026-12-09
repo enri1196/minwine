@@ -1,4 +1,4 @@
-# M9 Task 46 follow-up (D753, D756, D757, D758), self-checking (tests/guest-progs/t46_comdlg32.c):
+# M9 Task 46 follow-up (D753, D756 to D759), self-checking (tests/guest-progs/t46_comdlg32.c):
 # comdlg32.dll's dialogs driven as a person drives them, from hooks and
 # from IFileDialogEvents: GetOpenFileNameW/A and GetSaveFileNameW/A (one
 # file, a second filter, several files, one file under
@@ -13,14 +13,16 @@
 # child process: this program with "fontA <n>"); PrintDlgW/A and
 # PrintDlgExW with no printer; winspool.drv's seven functions;
 # SHCreateItemFromParsingName; the FileOpenDialog and FileSaveDialog
-# classes with IFileDialogCustomize, and DllCanUnloadNow, in child
-# processes ("run <tests>"), alone and after earlier tests. Learn's
-# rules, minwine's own where D753 says inferred; "observe" lines print
-# values whose Windows form is uncertain; what native runs 2 to 4 showed
-# is checked as Windows' rule (D756, D757, D758). No goldens: native
-# runs 1 to 4 (.github/workflows/m9-comdlg32-windows.yml, runs
-# 48376010093, 48380222015, 48385001354 and 48388330695,
-# docs/m9-evidence/task46-comdlg32/) ended in faults.
+# classes with IFileDialogCustomize, and DllCanUnloadNow. The calls
+# Windows faults on inside comdlg32 run in child processes ("run
+# <tests>"), alone, dispatching what they leave, and before a dialog
+# test. Learn's rules, minwine's own where D753 says inferred; "observe"
+# lines print values whose Windows form is uncertain; what native runs 2
+# to 5 showed is checked as Windows' rule (D756 to D759). No goldens:
+# native runs 1 to 5 (.github/workflows/m9-comdlg32-windows.yml, runs
+# 48376010093, 48380222015, 48385001354, 48388330695 and 48392081766,
+# docs/m9-evidence/task46-comdlg32/); runs 1 to 4 ended in faults, run 5
+# with two failures.
 exe = t46_comdlg32.exe
 since = M9
 oracle = no

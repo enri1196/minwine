@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-09
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D759
 - **Superseded by:** —
 
 **Decision.** Native run 4 of `t46_comdlg32` showed that `ChooseFontA` is
