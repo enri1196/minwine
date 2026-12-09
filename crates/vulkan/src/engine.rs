@@ -798,10 +798,11 @@ impl<F: Copy> Engine<F> {
         Ok(r)
     }
 
-    /// `vkQueuePresentKHR(queue, pPresentInfo)`: the host presents, then
-    /// each swapchain on a Win32 surface whose window moved (or went) turns
-    /// its result into `VK_ERROR_OUT_OF_DATE_KHR` (or
-    /// `VK_ERROR_SURFACE_LOST_KHR`).
+    /// `vkQueuePresentKHR(queue, pPresentInfo)`: a swapchain on a Win32
+    /// surface whose window went is `VK_ERROR_SURFACE_LOST_KHR` before the
+    /// driver (D754 "Destroy"); otherwise the host presents, then each such
+    /// swapchain whose window moved (or went meanwhile) turns its result
+    /// into `VK_ERROR_OUT_OF_DATE_KHR` (or `VK_ERROR_SURFACE_LOST_KHR`).
     fn queue_present<H: Host<Fn = F>>(
         &self,
         host: &H,
@@ -814,6 +815,18 @@ impl<F: Copy> Engine<F> {
         let count = mem.read_u32(info + offset_of!(PresentInfo, swapchain_count) as u64)? as usize;
         let swapchains = read_handles(mem, mem.read_u64(info + offset_of!(PresentInfo, p_swapchains) as u64)?, count)?;
         let results = mem.read_u64(info + offset_of!(PresentInfo, p_results) as u64)?;
+        let lost = |sc: u64| self.swapchain_window(host, sc) == Some(Err(result::ERROR_SURFACE_LOST_KHR));
+        let stale: Vec<bool> = swapchains.iter().map(|&sc| lost(sc)).collect();
+        if stale.contains(&true) {
+            // Nothing is presented; the stale swapchains' results say why.
+            if results != 0 {
+                for (i, _) in stale.iter().enumerate().filter(|(_, s)| **s) {
+                    let at = results + (i * size_of::<u32>()) as u64;
+                    mem.write_u32(at, result::ERROR_SURFACE_LOST_KHR as u32)?;
+                }
+            }
+            return Ok(vk_result(result::ERROR_SURFACE_LOST_KHR));
+        }
         let r = self.forward(host, command, index, a)? as i32;
         let windows: Vec<Option<Result<(), i32>>> =
             swapchains.iter().map(|&sc| self.swapchain_window(host, sc)).collect();

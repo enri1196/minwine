@@ -43,6 +43,7 @@ struct Seen {
     wayland_surface: Option<(u64, u64)>,
     released: Vec<u64>,
     acquired_images: u32,
+    presented: u32,
 }
 
 struct FakeHost<'m> {
@@ -282,6 +283,7 @@ impl Host for FakeHost<'_> {
                 0
             }
             "vkQueuePresentKHR" => {
+                seen.presented += 1;
                 let results = m.read_u64(i[1] + offset_of!(PresentInfo, p_results) as u64).unwrap();
                 if results != 0 {
                     m.write_u32(results, 0).unwrap();
@@ -660,6 +662,8 @@ fn win32_surfaces() {
     assert_eq!(vk(call(&e, &h, "vkCreateSwapchainKHR", &[DEVICE, right, 0, sc])), lost);
     assert_eq!(vk(call(&e, &h, "vkAcquireNextImageKHR", &acquire)), lost);
     assert_eq!(vk(call(&e, &h, "vkQueuePresentKHR", &[QUEUE, present])), lost);
+    assert_eq!(h.seen.borrow().presented, 2, "the lost present never reached the driver");
+    assert_eq!(m.read_u32(results), Ok(lost as u32));
 
     // Teardown releases the window once the driver let go of it.
     call(&e, &h, "vkDestroySwapchainKHR", &[DEVICE, SWAPCHAIN, 0]).unwrap();

@@ -18,15 +18,31 @@
 use core::ffi::{CStr, c_char, c_void};
 use std::sync::OnceLock;
 
-/// A Vulkan function the host loader returned. Only this module makes one,
-/// from `vkGetInstanceProcAddr` or `vkGetDeviceProcAddr`.
+/// A Vulkan function the host loader returned, with the command of the
+/// registry it was looked up as. Only this module makes one, from
+/// `vkGetInstanceProcAddr` or `vkGetDeviceProcAddr`, and only for a name in
+/// the generated command table, so [`call`] knows its C signature's shape.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct VkFn(usize);
+pub struct VkFn {
+    addr: usize,
+    command: u16,
+}
 
 impl VkFn {
     /// The address, for logs.
     pub fn addr(self) -> usize {
-        self.0
+        self.addr
+    }
+
+    /// The command's index in `nt_types::vulkan::COMMANDS`.
+    pub fn command(self) -> u16 {
+        self.command
+    }
+
+    /// `f` returned for `name`, when `name` is a command of the table.
+    fn looked_up(f: *const c_void, name: &CStr) -> Option<VkFn> {
+        let command = nt_types::vulkan::command_index(name.to_str().ok()?)?;
+        (!f.is_null()).then_some(VkFn { addr: f as usize, command })
     }
 }
 
@@ -63,7 +79,7 @@ fn open() -> Option<Loader> {
 
 impl Loader {
     /// `vkGetInstanceProcAddr(instance, name)`; `instance` 0 for the global
-    /// commands.
+    /// commands. `None` too for a name outside the command table.
     pub fn instance_proc(&self, instance: u64, name: &CStr) -> Option<VkFn> {
         // SAFETY: the address is the loader's exported
         // vkGetInstanceProcAddr, whose C signature this type is.
@@ -71,14 +87,14 @@ impl Loader {
         // SAFETY: the loader accepts any instance it returned or NULL, and
         // name is NUL-terminated.
         let f = unsafe { gipa(instance, name.as_ptr()) };
-        (!f.is_null()).then_some(VkFn(f as usize))
+        VkFn::looked_up(f, name)
     }
 
     /// The device-level lookup of `instance`'s devices: its
     /// `vkGetDeviceProcAddr`.
     pub fn device_lookup(&self, instance: u64) -> Option<DeviceLookup> {
         let f = self.instance_proc(instance, c"vkGetDeviceProcAddr")?;
-        Some(DeviceLookup { get_device_proc_addr: f.0 })
+        Some(DeviceLookup { get_device_proc_addr: f.addr })
     }
 }
 
@@ -89,7 +105,8 @@ pub struct DeviceLookup {
 }
 
 impl DeviceLookup {
-    /// `vkGetDeviceProcAddr(device, name)`.
+    /// `vkGetDeviceProcAddr(device, name)`; `None` too for a name outside
+    /// the command table.
     pub fn proc(&self, device: u64, name: &CStr) -> Option<VkFn> {
         // SAFETY: the address is the loader's vkGetDeviceProcAddr for this
         // instance, whose C signature this type is.
@@ -98,7 +115,7 @@ impl DeviceLookup {
         // device of another instance is the guest's invalid use), name is
         // NUL-terminated.
         let f = unsafe { gdpa(device, name.as_ptr()) };
-        (!f.is_null()).then_some(VkFn(f as usize))
+        VkFn::looked_up(f, name)
     }
 }
 
@@ -120,12 +137,13 @@ macro_rules! float_arg {
 macro_rules! shape {
     ($f:ident, $ints:ident, $floats:ident; $($i:literal)*; $($x:literal)*) => {{
         type Shape = unsafe extern "C" fn($(int_arg!($i),)* $(float_arg!($x),)*) -> u64;
-        // SAFETY: f is a Vulkan function the host loader returned, and the
-        // caller picked its shape from the registry: this many integer and
-        // float arguments, integers before floats, which on System V x86-64
-        // is the same assignment as the command's own order (integers and
-        // floats use separate registers; no float reaches the stack).
-        let g = unsafe { core::mem::transmute::<usize, Shape>($f.0) };
+        // SAFETY: f is a Vulkan function the host loader returned for a
+        // command of the generated table, and `call` checked that this
+        // shape is that command's: this many integer and float arguments,
+        // integers before floats, which on System V x86-64 is the same
+        // assignment as the command's own order (integers and floats use
+        // separate registers; no float reaches the stack).
+        let g = unsafe { core::mem::transmute::<usize, Shape>($f.addr) };
         // SAFETY: as above. 32-bit parameters read the low half of their
         // register or stack slot; a void function's rax is ignored by the
         // caller.
@@ -133,10 +151,14 @@ macro_rules! shape {
     }};
 }
 
-/// Calls the host function `f` with `ints` then `floats`. `None` when the
-/// shape is beyond 15 integers or 3 floats, which the generator never lets
-/// through.
+/// Calls the host function `f` with `ints` then `floats`. `None` when they
+/// are not as many as `f`'s command takes (`nt_types::vulkan::COMMANDS`),
+/// so the call always matches the function's C signature.
 pub fn call(f: VkFn, ints: &[u64], floats: &[f32]) -> Option<u64> {
+    let command = nt_types::vulkan::command(f.command)?;
+    if ints.len() != command.ints() as usize || floats.len() != command.float_count() as usize {
+        return None;
+    }
     Some(match (ints.len(), floats.len()) {
         (0, 0) => shape!(f, ints, floats; ; ),
         (1, 0) => shape!(f, ints, floats; 0; ),
@@ -203,22 +225,43 @@ pub fn call(f: VkFn, ints: &[u64], floats: &[f32]) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nt_types::vulkan::command_index;
 
-    extern "C" fn sum(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64, x: f32, y: f32) -> u64 {
-        a + 2 * b + 3 * c + 4 * d + 5 * e + 6 * f + 7 * g + 8 * h + (x * 100.0) as u64 + (y * 1000.0) as u64
+    extern "C" fn create(a: u64, b: u64, c: u64) -> u64 {
+        a + 2 * b + 3 * c
     }
 
-    extern "C" fn none() -> u64 {
-        42
+    extern "C" fn depth_bias(cb: u64, x: f32, y: f32, z: f32) -> u64 {
+        cb + (x * 10.0) as u64 + (y * 100.0) as u64 + (z * 1000.0) as u64
+    }
+
+    fn vk_fn(f: usize, name: &str) -> VkFn {
+        VkFn { addr: f, command: command_index(name).unwrap() }
     }
 
     #[test]
     fn shapes_reach_their_arguments() {
-        let f = VkFn(sum as *const () as usize);
-        let r = call(f, &[1, 2, 3, 4, 5, 6, 7, 8], &[0.5, 0.25]).unwrap();
-        assert_eq!(r, 1 + 4 + 9 + 16 + 25 + 36 + 49 + 64 + 50 + 250);
-        assert_eq!(call(VkFn(none as *const () as usize), &[], &[]), Some(42));
+        let f = vk_fn(create as *const () as usize, "vkCreateInstance");
+        assert_eq!(call(f, &[1, 2, 3], &[]), Some(1 + 4 + 9));
+        let g = vk_fn(depth_bias as *const () as usize, "vkCmdSetDepthBias");
+        assert_eq!(call(g, &[5], &[0.5, 0.25, 0.125]), Some(5 + 5 + 25 + 125));
+    }
+
+    #[test]
+    fn a_shape_other_than_the_command_s_is_refused() {
+        let f = vk_fn(create as *const () as usize, "vkCreateInstance");
+        assert_eq!(call(f, &[1, 2], &[]), None);
+        assert_eq!(call(f, &[1, 2, 3], &[1.0]), None);
         assert_eq!(call(f, &[0; 16], &[]), None);
-        assert_eq!(call(f, &[], &[0.0; 4]), None);
+        let bogus = VkFn { addr: create as *const () as usize, command: u16::MAX };
+        assert_eq!(call(bogus, &[1, 2, 3], &[]), None);
+    }
+
+    #[test]
+    fn only_table_commands_are_looked_up() {
+        let p = create as *const () as *const c_void;
+        assert_eq!(VkFn::looked_up(p, c"vkCreateInstance").map(VkFn::command), command_index("vkCreateInstance"));
+        assert_eq!(VkFn::looked_up(p, c"vkNotACommand"), None);
+        assert_eq!(VkFn::looked_up(core::ptr::null(), c"vkCreateInstance"), None);
     }
 }

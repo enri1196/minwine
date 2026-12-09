@@ -107,8 +107,9 @@ impl Memory for HostScratch {
 impl Scratch for HostScratch {
     fn alloc(&mut self, len: usize) -> u64 {
         let words = len.div_ceil(8).max(1);
-        let b: Box<[u64]> = vec![0u64; words].into_boxed_slice();
-        let addr = b.as_ptr() as u64;
+        let mut b: Box<[u64]> = vec![0u64; words].into_boxed_slice();
+        // The driver writes through it: a mutable pointer, as `put`'s.
+        let addr = b.as_mut_ptr() as u64;
         self.buffers.push(b);
         addr
     }
