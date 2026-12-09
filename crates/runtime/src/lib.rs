@@ -71,8 +71,17 @@ pub use dispatch::{GuestCaller, Runtime, SysCaller};
 pub use process::{Process, ProcessSpec};
 use vm::{Host, HostError, Protect, Vm, VmError};
 
-/// Size of the per-thread host stack the gate switches to (plan §4.2).
-pub const HOST_GATE_STACK_SIZE: u64 = 256 * 1024;
+/// Size of the per-thread host stack the gate switches to (plan §4.2,
+/// D761): the 8 MiB a native Linux thread gets from glibc under the usual
+/// `RLIMIT_STACK`, which is what host libraries running inside a gate call
+/// are written for (a Vulkan driver compiles pipelines with LLVM on the
+/// calling thread). Its pages are committed as they are touched.
+pub const HOST_GATE_STACK_SIZE: u64 = 8 << 20;
+
+/// The inaccessible region below each host gate stack (D761): 1 MiB, the
+/// kernel's default `stack_guard_gap` (256 pages), so that a host frame
+/// larger than a page faults instead of stepping over the guard.
+pub const HOST_GATE_STACK_GUARD: u64 = 1 << 20;
 
 /// Why `minwine run` could not start or enter the guest.
 #[derive(Clone, Debug)]
@@ -647,7 +656,8 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     rt.set_main_teb(p.teb)?;
     let thread_start = rt.set_thread_start(image.stack_reserve);
 
-    let host_gate_stack = sys::mm::HostStack::new(HOST_GATE_STACK_SIZE).map_err(host_err("host gate stack"))?;
+    let host_gate_stack = sys::mm::HostStack::with_guard(HOST_GATE_STACK_SIZE, HOST_GATE_STACK_GUARD)
+        .map_err(host_err("host gate stack"))?;
     let dispatcher = rt.clone();
     let _gate = sys::gate::install(&host_gate_stack, Rc::new(move |call| dispatcher.dispatch(call)));
     let _armed = rt.arm_faults(p.deallocation_stack);

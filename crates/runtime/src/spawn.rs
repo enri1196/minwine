@@ -27,7 +27,7 @@ use crate::modules::{DLL_THREAD_ATTACH, DLL_THREAD_DETACH};
 use crate::process::{self, ThreadMemory};
 use crate::threads::{self, Current, ThreadInfo};
 use crate::vm::Host;
-use crate::{HOST_GATE_STACK_SIZE, RunError};
+use crate::{HOST_GATE_STACK_GUARD, HOST_GATE_STACK_SIZE, RunError};
 
 /// Host stack of a guest thread's host thread, for the runtime code that
 /// runs outside the gate (the gate has its own stack).
@@ -211,7 +211,8 @@ impl<H: Host> Runtime<H> {
 
     fn run_thread(self: &Arc<Self>, job: &ThreadJob) -> Result<Ended, RunError> {
         let host_err = |what: &'static str| move |e: std::io::Error| RunError::Host { what, err: e.to_string() };
-        let stack = sys::mm::HostStack::new(HOST_GATE_STACK_SIZE).map_err(host_err("host gate stack"))?;
+        let stack = sys::mm::HostStack::with_guard(HOST_GATE_STACK_SIZE, HOST_GATE_STACK_GUARD)
+            .map_err(host_err("host gate stack"))?;
         let d = self.clone();
         let _gate = sys::gate::install(&stack, Rc::new(move |call| d.dispatch(call)));
         let _armed = self.arm_faults(job.mem.deallocation_stack);

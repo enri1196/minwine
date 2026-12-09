@@ -663,42 +663,57 @@ impl Backing {
 }
 
 /// A host-owned stack outside the guest range: read-write, with an
-/// inaccessible guard page below it. Unmapped on drop. Used for the
-/// per-thread host gate stack (plan §4.2) and the signal stack.
+/// inaccessible guard region below it. Unmapped on drop. Used for the
+/// per-thread host gate stack (plan §4.2, D761) and the signal stack.
+///
+/// The usable pages are committed by the kernel as they are first
+/// touched, so a large stack costs address space, not memory.
 #[derive(Debug)]
 pub struct HostStack {
-    /// Start of the mapping (the guard page).
+    /// Start of the mapping (the guard region).
     base: u64,
-    /// Whole mapping, guard page included.
+    /// Whole mapping, guard region included.
     len: u64,
+    /// The guard region's length.
+    guard: u64,
 }
 
 impl HostStack {
-    /// Map a stack of `size` usable bytes (rounded up to pages).
+    /// Map a stack of `size` usable bytes (rounded up to pages) with a
+    /// one-page guard.
     pub fn new(size: u64) -> io::Result<HostStack> {
+        HostStack::with_guard(size, PAGE)
+    }
+
+    /// Map a stack of `size` usable bytes above an inaccessible guard
+    /// region of `guard` bytes (both rounded up to pages). A frame larger
+    /// than the guard can step over it, so the guard is sized for the
+    /// largest frame expected of the code that runs there.
+    pub fn with_guard(size: u64, guard: u64) -> io::Result<HostStack> {
         let usable = size.checked_next_multiple_of(PAGE).filter(|&s| s > 0).ok_or(err(EINVAL))?;
-        let len = usable.checked_add(PAGE).ok_or(err(EINVAL))?;
+        let guard = guard.checked_next_multiple_of(PAGE).filter(|&g| g > 0).ok_or(err(EINVAL))?;
+        let len = usable.checked_add(guard).ok_or(err(EINVAL))?;
         let (rw, flags) = (ProtFlags::READ | ProtFlags::WRITE, MapFlags::PRIVATE | MapFlags::STACK);
         // SAFETY: a NULL address lets the kernel choose a free range, so no
         // existing mapping is affected.
         let p = unsafe { rustix::mm::mmap_anonymous(core::ptr::null_mut(), len as usize, rw, flags) }?;
         // Owned from here on, so every error path below unmaps it.
-        let stack = HostStack { base: p as u64, len };
+        let stack = HostStack { base: p as u64, len, guard };
         if let Some((start, end)) = guest_range()
             && stack.base < end
             && stack.base + len > start
         {
             return Err(io::Error::other("the kernel placed a host stack inside the guest range"));
         }
-        // SAFETY: the guard page is the first page of the mapping created
-        // above, which nothing else refers to.
-        unsafe { rustix::mm::mprotect(p, PAGE as usize, MprotectFlags::empty()) }?;
+        // SAFETY: the guard region is the first `guard` bytes of the
+        // mapping created above, which nothing else refers to.
+        unsafe { rustix::mm::mprotect(p, guard as usize, MprotectFlags::empty()) }?;
         Ok(stack)
     }
 
-    /// The lowest usable address (just above the guard page).
+    /// The lowest usable address (just above the guard region).
     pub fn limit(&self) -> u64 {
-        self.base + PAGE
+        self.base + self.guard
     }
 
     /// The top of the stack (exclusive), 16-byte aligned.
@@ -709,7 +724,7 @@ impl HostStack {
 
 impl Drop for HostStack {
     fn drop(&mut self) {
-        // SAFETY: the mapping was created by `HostStack::new` and is owned by
+        // SAFETY: the mapping was created by `HostStack::with_guard` and is owned by
         // this value; only addresses of it were ever handed out.
         let _ = unsafe { rustix::mm::munmap(self.base as *mut _, self.len as usize) };
     }
@@ -1096,5 +1111,19 @@ pub(crate) mod tests {
         let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
         let (_, _, what) = find_conflict(&maps, s.limit() - 8, s.limit()).unwrap();
         assert!(what.starts_with("---p"), "guard page: {what}");
+    }
+
+    #[test]
+    fn host_stack_guard_region_is_whole() {
+        claim();
+        let guard = 1 << 20;
+        let s = HostStack::with_guard(8 << 20, guard).unwrap();
+        assert_eq!(s.top() - s.limit(), 8 << 20);
+        let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
+        for addr in [s.limit() - guard, s.limit() - PAGE] {
+            let (_, _, what) = find_conflict(&maps, addr, addr + 8).unwrap();
+            assert!(what.starts_with("---p"), "guard region at {addr:#x}: {what}");
+        }
+        assert!(HostStack::with_guard(4096, 0).is_err(), "a guard is required");
     }
 }
