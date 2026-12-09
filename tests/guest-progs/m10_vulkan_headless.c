@@ -32,9 +32,11 @@
 //   check V-float     vkCmdSetLineWidth and vkCmdSetDepthBias record float
 //                     arguments (Win64 xmm1..xmm3) without harm; observed
 //                     only through the dispatch that follows
-//   check V-handle    a handle minwine does not know fails with
-//                     VK_ERROR_INITIALIZATION_FAILED (minwine's rule:
-//                     Vulkan leaves an invalid handle undefined)
+//   check V-handle    a handle minwine does not know fails with the
+//                     failure value of the command's return kind:
+//                     VK_ERROR_UNKNOWN for a VkResult, VK_FALSE for a
+//                     VkBool32 (minwine's rule, D761: Vulkan leaves an
+//                     invalid handle undefined)
 //   check V-teardown  everything destroyed in order; a second instance
 //                     after the first is gone, with VK_KHR_win32_surface
 //                     when it is offered: vkCreateWin32SurfaceKHR on a NULL
@@ -66,6 +68,7 @@ typedef void (*PFN_vkVoidFunction)(void);
 #define VK_ERROR_INITIALIZATION_FAILED (-3)
 #define VK_ERROR_LAYER_NOT_PRESENT (-6)
 #define VK_ERROR_EXTENSION_NOT_PRESENT (-7)
+#define VK_ERROR_UNKNOWN (-13)
 #define VK_WHOLE_SIZE (~0ull)
 
 #define VK_MAKE_API_VERSION(variant, major, minor, patch)                                                            \
@@ -391,6 +394,7 @@ typedef VkResult (*PFN_EnumeratePhysicalDevices)(VkHandle, uint32_t *, VkHandle 
 typedef VkResult (*PFN_EnumeratePhysicalDeviceGroups)(VkHandle, uint32_t *, VkPhysicalDeviceGroupProperties *);
 typedef void (*PFN_GetPhysicalDeviceProperties)(VkHandle, VkPhysicalDeviceProperties *);
 typedef void (*PFN_GetPhysicalDeviceProperties2)(VkHandle, VkPhysicalDeviceProperties2 *);
+typedef uint32_t (*PFN_Win32PresentationSupport)(VkHandle, uint32_t);
 typedef void (*PFN_GetPhysicalDeviceQueueFamilyProperties)(VkHandle, uint32_t *, VkQueueFamilyProperties *);
 typedef void (*PFN_GetPhysicalDeviceMemoryProperties)(VkHandle, VkPhysicalDeviceMemoryProperties *);
 typedef VkResult (*PFN_EnumerateDeviceExtensionProperties)(VkHandle, const char *, uint32_t *,
@@ -906,10 +910,10 @@ int main(void) {
     {
         PFN_vkVoidFunction raw = gdpa(device, "vkDeviceWaitIdle");
         PFN_HandleOnly wait_idle = (PFN_HandleOnly)raw;
-        expect("V-handle an unknown device", wait_idle(0x1234567800ull), VK_ERROR_INITIALIZATION_FAILED);
+        expect("V-handle an unknown device", wait_idle(0x1234567800ull), VK_ERROR_UNKNOWN);
         uint32_t c = 0;
         expect("V-handle an unknown instance", enumerate_physical_devices(0x1234567800ull, &c, NULL),
-               VK_ERROR_INITIALIZATION_FAILED);
+               VK_ERROR_UNKNOWN);
     }
 
     // V-teardown
@@ -927,11 +931,11 @@ int main(void) {
     free_memory(device, mem, NULL);
     destroy_device(device, NULL);
     expect("V-teardown the device is gone", device_wait_idle(device),
-           VK_ERROR_INITIALIZATION_FAILED);
+           VK_ERROR_UNKNOWN);
     destroy_instance(instance, NULL);
     uint32_t c = 0;
     expect("V-teardown the instance is gone", enumerate_physical_devices(instance, &c, NULL),
-           VK_ERROR_INITIALIZATION_FAILED);
+           VK_ERROR_UNKNOWN);
     VkHandle second = 0;
     const char *win32 = "VK_KHR_win32_surface";
     info.pNext = NULL;
@@ -961,6 +965,13 @@ int main(void) {
             if (create_surface) {
                 expect("V-teardown vkCreateWin32SurfaceKHR on no window",
                        create_surface(second, &surface_info, NULL, &surface), VK_ERROR_INITIALIZATION_FAILED);
+            }
+            PFN_Win32PresentationSupport support =
+                (PFN_Win32PresentationSupport)gipa(second, "vkGetPhysicalDeviceWin32PresentationSupportKHR");
+            check("V-handle vkGetPhysicalDeviceWin32PresentationSupportKHR once enabled", support != NULL);
+            if (support) {
+                check("V-handle a VkBool32 command on an unknown handle is VK_FALSE",
+                      support(0x1234567800ull, 0) == 0);
             }
         }
         destroy_instance(second, NULL);

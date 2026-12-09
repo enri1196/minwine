@@ -1164,7 +1164,7 @@ impl<H: Host> Runtime<H> {
             ),
             // D754: vulkan-1.dll's call, outside every runtime lock.
             LocalRequest::Vulkan { command, block, result } => {
-                status(crate::vulkan::call(self, mem, command, &block, result))
+                status(crate::vulkan::call(self, &|m| self.log(m), mem, command, &block, result))
             }
             // The VA manager is unlocked again before copy-out, which
             // consults it.

@@ -20,14 +20,15 @@
 mod thunks;
 
 use guest_common::ptr;
-use nt_types::vulkan::{self as vk, BLOCK_SLOTS, result};
+use nt_types::vulkan::{self as vk, BLOCK_SLOTS, Ret, result};
 use nt_types::{NtStatus, RawCall, Sysno};
 
 guest_common::dll_entry!();
 
 /// One `MinwineVulkan` call: command `index` with `args`, its result slot.
-/// A failure of the call itself (a bad pointer, a handle the host does not
-/// know) is `VK_ERROR_INITIALIZATION_FAILED` (D754 "The call").
+/// A failure of the call itself (a handle the host never returned, a
+/// pointer the host reads for minwine's rules that faults) answers
+/// [`failed`]'s value.
 pub(crate) fn call(index: u16, args: &[u64]) -> u64 {
     let mut block = [0u64; BLOCK_SLOTS];
     block[..args.len()].copy_from_slice(args);
@@ -37,9 +38,21 @@ pub(crate) fn call(index: u16, args: &[u64]) -> u64 {
         &[u64::from(index), ptr::addr_of(&mut block), ptr::addr_of(&mut result)],
     ));
     if status != NtStatus::SUCCESS {
-        return result::ERROR_INITIALIZATION_FAILED as i64 as u64;
+        return failed(index);
     }
     result
+}
+
+/// What a command whose call failed returns, by its return kind (D761):
+/// `VK_ERROR_UNKNOWN` for a `VkResult` (the specification's code for
+/// invalid input), and 0 for everything else: `VK_FALSE` for a `VkBool32`,
+/// no address for a `uint64_t` or `VkDeviceAddress`, NULL for a function
+/// pointer. A `void` command returns nothing; the host reports it once.
+fn failed(index: u16) -> u64 {
+    match vk::command(index).map(|c| c.ret) {
+        Some(Ret::I32) => result::ERROR_UNKNOWN as i64 as u64,
+        _ => 0,
+    }
 }
 
 /// The thunk of the command the host answered (its index plus 1), or NULL.

@@ -33,6 +33,9 @@ pub mod result {
     pub const ERROR_LAYER_NOT_PRESENT: i32 = -6;
     pub const ERROR_EXTENSION_NOT_PRESENT: i32 = -7;
     pub const ERROR_INCOMPATIBLE_DRIVER: i32 = -9;
+    /// Vulkan 1.2: "either the application has provided invalid input,
+    /// or an implementation failure has occurred".
+    pub const ERROR_UNKNOWN: i32 = -13;
     /// `VK_KHR_surface` (extension 1), offset 0.
     pub const ERROR_SURFACE_LOST_KHR: i32 = -1_000_000_000;
     /// `VK_KHR_swapchain` (extension 2), offset 4.

@@ -6,15 +6,17 @@
 //! threads. A call runs on the calling thread's host stack, so a driver
 //! call that blocks (`vkWaitForFences`) blocks that thread only.
 
+use std::collections::BTreeSet;
 use std::ffi::CString;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr};
 use nt_types::NtStatus;
-use nt_types::vulkan::BLOCK_SLOTS;
+use nt_types::vulkan::{BLOCK_SLOTS, Ret};
 use sys::vulkan::{self as host, VkFn};
 
 use crate::wsi::WindowSystem;
+use vulkan::dispatch::DispatchError;
 use vulkan::engine::{CallError, Engine, Host, WaylandWindow};
 use vulkan::memory::{Fault, HostScratch, Memory};
 use vulkan::surface::Snapshot;
@@ -80,22 +82,71 @@ fn engine() -> &'static Engine<VkFn> {
 
 /// One call: the result slot written and `STATUS_SUCCESS`; a bad guest
 /// pointer is `STATUS_ACCESS_VIOLATION`, a handle the host never returned
-/// `STATUS_INVALID_HANDLE` (the DLL's thunk then answers
-/// `VK_ERROR_INITIALIZATION_FAILED`).
+/// `STATUS_INVALID_HANDLE` (the DLL's thunk then answers its return kind's
+/// failure value, D761). A `void` command has no result to show the
+/// failure in, so it is logged, once per command.
 pub(crate) fn call(
     windows: &dyn WindowSystem,
+    log: &dyn Fn(&str),
     mem: &dyn GuestMemory,
     command: u16,
     block: &[u64; BLOCK_SLOTS],
     result: GuestPtr<u64>,
 ) -> NtStatus {
     let mut scratch = HostScratch::new();
-    match engine().call(&SysHost { windows }, &Guest(mem), &mut scratch, command, block) {
+    let r = engine().call(&SysHost { windows }, &Guest(mem), &mut scratch, command, block);
+    if let Err(e) = r {
+        report_void(log, command, e);
+    }
+    match r {
         Ok(v) => match mem.write_u64(result.addr(), v) {
             Ok(()) => NtStatus::SUCCESS,
             Err(_) => NtStatus::ACCESS_VIOLATION,
         },
         Err(CallError::Fault) => NtStatus::ACCESS_VIOLATION,
         Err(CallError::Dispatch(_)) => NtStatus::INVALID_HANDLE,
+    }
+}
+
+/// The diagnostic of a failed `void` command (invariant 5), once per
+/// command and process.
+fn report_void(log: &dyn Fn(&str), command: u16, e: CallError) {
+    let Some(c) = nt_types::vulkan::command(command).filter(|c| c.ret == Ret::Void) else { return };
+    static REPORTED: Mutex<BTreeSet<u16>> = Mutex::new(BTreeSet::new());
+    if !REPORTED.lock().unwrap_or_else(|p| p.into_inner()).insert(command) {
+        return;
+    }
+    log(&void_failure(c.name, e));
+}
+
+/// The text of [`report_void`]'s line.
+fn void_failure(name: &str, e: CallError) -> String {
+    let why = match e {
+        CallError::Fault => "a pointer minwine reads for its own rules is bad",
+        CallError::Dispatch(DispatchError::UnknownHandle) => "its first handle is not one the host returned",
+        CallError::Dispatch(DispatchError::NoFunction) => "the host's loader has no such function",
+    };
+    format!("vulkan: {name} did nothing: {why} (reported once per command)")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn void_failures_name_the_command_and_the_reason() {
+        let unknown = CallError::Dispatch(DispatchError::UnknownHandle);
+        assert_eq!(
+            void_failure("vkCmdDraw", unknown),
+            "vulkan: vkCmdDraw did nothing: its first handle is not one the host returned (reported once per command)"
+        );
+        let lines = std::cell::RefCell::new(Vec::new());
+        let log = |m: &str| lines.borrow_mut().push(m.to_string());
+        let draw = nt_types::vulkan::command_index("vkCmdDraw").unwrap();
+        let submit = nt_types::vulkan::command_index("vkQueueSubmit").unwrap();
+        report_void(&log, draw, unknown);
+        report_void(&log, draw, CallError::Fault);
+        report_void(&log, submit, unknown);
+        assert_eq!(lines.borrow().len(), 1, "once per command; a VkResult command shows its failure itself");
     }
 }
