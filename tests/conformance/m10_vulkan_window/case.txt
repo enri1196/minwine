@@ -11,9 +11,9 @@
 # surface call VK_ERROR_SURFACE_LOST_KHR; a second window is acquired and
 # released. Needs a Wayland display and a Vulkan driver that presents there
 # (lavapipe presents through wl_shm). No native run (Windows' loader and
-# drivers differ in what they observe), so no goldens. Not yet run: the
-# session that wrote it had no compositor and could not link the cli
-# (docs/m10-evidence/vulkan-scope/README.md, slice 3).
+# drivers differ in what they observe), so no goldens. Run under minwine
+# on a Wayland desktop and passed on lavapipe (llvmpipe, LLVM 23.1.5) and
+# on RADV (RX 9070 XT) on 2026-12-09, before and after D761.
 exe = m10_vulkan_window.exe
 since = M10
 oracle = no

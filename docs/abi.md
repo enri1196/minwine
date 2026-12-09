@@ -4981,12 +4981,24 @@ is not checked`.
     (a `VkResult` sign-extended from 32 bits, a `VkBool32`, a
     `VkDeviceAddress`, a function's answer; 0 for `void`);
   - `STATUS_SUCCESS` means the command ran, whatever its `VkResult`. A
-    pointer the host reads or writes for minwine's own rules that faults
+    pointer the host reads or writes for minwine's own rules (a create
+    info, a count, an output handle, a copied `pNext` node) that faults
     is `STATUS_ACCESS_VIOLATION`; a dispatchable handle the host never
     returned, or a command the host's loader lacks, is
     `STATUS_INVALID_HANDLE`. On either, `result` is unwritten and the
-    DLL's thunk answers `VK_ERROR_INITIALIZATION_FAILED` (minwine's rule:
-    Vulkan leaves an invalid handle undefined).
+    DLL's thunk answers the failure value of the command's return kind
+    (D761, minwine's rule: Vulkan leaves an invalid handle undefined):
+    `VK_ERROR_UNKNOWN` for a `VkResult`, `VK_FALSE` for a `VkBool32`, 0
+    for a `uint64_t` or device address, NULL for a function pointer. A
+    `void` command's failure is logged once per command.
+  - Pointers passed through to the driver unread (every `vkCmd*`
+    pointer, `pPhysicalDevices`, `ppData`, the `pNext` tail past the
+    copied nodes) are not checked. A bad one faults in the driver, in
+    host code, and ends the process; the fault handler first writes a
+    line naming the command (D761, an exception to invariant 2).
+  - The command runs on the calling thread's host gate stack, 8 MiB
+    above a 1 MiB guard region (D761): the driver may compile pipelines
+    with LLVM there.
 - **The guest DLL** `vulkan-1.dll` (image base `0x3FF8_2B00_0000`, no
   imports) is `guest-dlls/vulkan-1`. Each command is a thunk generated
   into `src/thunks.rs` (`extern "system"`, one typed parameter per
@@ -5042,13 +5054,21 @@ is not checked`.
     release gives the window back to GDI (`WsiRelease`, its frame marked
     whole and presented) or, for a window `DestroyWindow` destroyed
     meanwhile, destroys the native window, which `DestroyWindow` only hid.
+  - A window's acquisition, its release and `DestroyWindow` take turns
+    (D761): each decides and makes its round trip to the owner thread
+    before the next starts. The owner thread only hides a window WSI
+    holds when asked to destroy it, and destroys it at its release.
+  - Destroy and free commands forget their handles before the driver
+    frees them; `vkDestroyInstance` and `vkDestroyDevice` forget the
+    surfaces (releasing their windows) and swapchains under them (D761).
   - The owner thread's size, state and display events move the window's
     snapshot (`Wsi::observe`, before the events reach the queues). A
     stale token (the window destroyed) makes the capability, format,
     present-mode, support, present-rectangle and device-group queries,
     `vkCreateSwapchainKHR`, `vkCreateSharedSwapchainsKHR`, both acquires
     and `vkQueuePresentKHR` `VK_ERROR_SURFACE_LOST_KHR`, before the
-    driver except for the present.
+    driver (the present too since D761: nothing is presented, and the
+    stale swapchains' `pResults` entries say so).
   - The capabilities' `currentExtent`, `minImageExtent` and
     `maxImageExtent` (in `VkSurfaceCapabilitiesKHR` and its `2KHR` and
     `2EXT` forms) are the snapshot's pixel size, (0, 0) while minimized.

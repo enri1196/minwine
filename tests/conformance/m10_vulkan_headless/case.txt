@@ -8,15 +8,16 @@
 # groups with the version clamped to 1.3.275, a compute device, and a
 # compute dispatch into host-visible memory (hand-assembled SPIR-V,
 # data[i] = 3 * i + 7); float arguments (vkCmdSetLineWidth,
-# vkCmdSetDepthBias), an unknown handle (minwine's
-# VK_ERROR_INITIALIZATION_FAILED), and teardown, with a second instance
-# that enables VK_KHR_win32_surface when offered (vkCreateWin32SurfaceKHR
-# on a NULL window is VK_ERROR_INITIALIZATION_FAILED). The host needs a Vulkan
+# vkCmdSetDepthBias), an unknown handle (minwine's failure values, D761:
+# VK_ERROR_UNKNOWN for a VkResult, VK_FALSE for a VkBool32), and teardown,
+# with a second instance that enables VK_KHR_win32_surface when offered
+# (vkCreateWin32SurfaceKHR on a NULL window is
+# VK_ERROR_INITIALIZATION_FAILED). The host needs a Vulkan
 # driver (lavapipe without a GPU; mesa-vulkan-drivers on Ubuntu): without
 # one vkCreateInstance is VK_ERROR_INCOMPATIBLE_DRIVER and the case fails.
 # No native run (Windows' loader has layers and versions of its own), so
-# no goldens. Not yet run under minwine: the session that wrote it could
-# not link the cli (docs/m10-evidence/vulkan-scope/README.md, slice 2).
+# no goldens. Run under minwine and passed on lavapipe (llvmpipe, LLVM
+# 23.1.5) and on RADV (RX 9070 XT) on 2026-12-09, before and after D761.
 exe = m10_vulkan_headless.exe
 since = M10
 oracle = no

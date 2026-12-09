@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-748 entries: 737 active, 11 superseded.
+749 entries: 738 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -766,12 +766,13 @@ is in `claude.md`, section "Decisions".
 | D751 | M9 Task 46: WinHTTP fully asynchronous, requests as futures on the reactor, one completion queue and one callback thread per process (amends D750) | active | M9 | — | — | [D751-m9-task-46-winhttp-fully-asynchronous-requests-as-reactor-futures-amends-d750.md](D751-m9-task-46-winhttp-fully-asynchronous-requests-as-reactor-futures-amends-d750.md) |
 | D752 | M9 Task 46: usp10 (Uniscribe), the seven functions OpenTTD 15.3 calls, over cosmic-text's shaper (amends D735) | active | M9 | — | — | [D752-m9-task-46-usp10-uniscribe-the-seven-functions-openttd-15-3-calls-over-cosmic-text-s-shaper-amends-d735.md](D752-m9-task-46-usp10-uniscribe-the-seven-functions-openttd-15-3-calls-over-cosmic-text-s-shaper-amends-d735.md) |
 | D753 | M9 Task 46: comdlg32, the file, colour, font and print dialogs the M9 target set calls, and winspool.drv with no printers (amends D348, D735) | active | M9 | D756 | — | [D753-m9-task-46-comdlg32-the-file-colour-font-and-print-dialogs-the-m9-target-set-calls-and-winspool-drv-with-no-printers-amends-d348-d735.md](D753-m9-task-46-comdlg32-the-file-colour-font-and-print-dialogs-the-m9-target-set-calls-and-winspool-drv-with-no-printers-amends-d348-d735.md) |
-| D754 | M10: the surface contract and vulkan-1.dll, a generated gate call per command over the host Vulkan loader (amends D726) | active | M10 | — | — | [D754-m10-the-surface-contract-and-vulkan-1-dll-a-generated-gate-call-per-command-over-the-host-loader-amends-d726.md](D754-m10-the-surface-contract-and-vulkan-1-dll-a-generated-gate-call-per-command-over-the-host-loader-amends-d726.md) |
+| D754 | M10: the surface contract and vulkan-1.dll, a generated gate call per command over the host Vulkan loader (amends D726) | active | M10 | D761 | — | [D754-m10-the-surface-contract-and-vulkan-1-dll-a-generated-gate-call-per-command-over-the-host-loader-amends-d726.md](D754-m10-the-surface-contract-and-vulkan-1-dll-a-generated-gate-call-per-command-over-the-host-loader-amends-d726.md) |
 | D755 | FAudio's SIMD choice is made once from the target's features, not from SDL's CPU queries (amends D550) | active | M9 | — | — | [D755-faudio-s-simd-choice-is-made-once-from-the-target-s-features-not-from-sdl-s-cpu-queries-amends-d550.md](D755-faudio-s-simd-choice-is-made-once-from-the-target-s-features-not-from-sdl-s-cpu-queries-amends-d550.md) |
 | D756 | M9 Task 46: comdlg32 and winspool follow native runs 1 and 2 of t46_comdlg32 (amends D753) | active | M9 | D757 | — | [D756-m9-task-46-comdlg32-and-winspool-follow-native-runs-1-and-2-amends-d753.md](D756-m9-task-46-comdlg32-and-winspool-follow-native-runs-1-and-2-amends-d753.md) |
 | D757 | M9 Task 46: comdlg32 follows native run 3 of t46_comdlg32 (amends D756) | active | M9 | D758 | — | [D757-m9-task-46-comdlg32-follows-native-run-3-of-t46-comdlg32-amends-d756.md](D757-m9-task-46-comdlg32-follows-native-run-3-of-t46-comdlg32-amends-d756.md) |
 | D758 | M9 Task 46: comdlg32 follows native run 4 of t46_comdlg32 (amends D757) | active | M9 | D759 | — | [D758-m9-task-46-comdlg32-follows-native-run-4-of-t46-comdlg32-amends-d757.md](D758-m9-task-46-comdlg32-follows-native-run-4-of-t46-comdlg32-amends-d757.md) |
 | D759 | M9 Task 46: comdlg32 follows native run 5 of t46_comdlg32 (amends D758) | active | M9 | D760 | — | [D759-m9-task-46-comdlg32-follows-native-run-5-of-t46-comdlg32-amends-d758.md](D759-m9-task-46-comdlg32-follows-native-run-5-of-t46-comdlg32-amends-d758.md) |
 | D760 | M9 Task 46: comdlg32 follows native run 6 of t46_comdlg32 (amends D759) | active | M9 | — | — | [D760-m9-task-46-comdlg32-follows-native-run-6-of-t46-comdlg32-amends-d759.md](D760-m9-task-46-comdlg32-follows-native-run-6-of-t46-comdlg32-amends-d759.md) |
+| D761 | M10: Vulkan review fixes: the gate stack's size, failure values by return kind, window turns, and faults in the driver (amends D754) | active | M10 | — | — | [D761-m10-vulkan-review-fixes-gate-stack-size-failure-values-window-turns-and-driver-faults-amends-d754.md](D761-m10-vulkan-review-fixes-gate-stack-size-failure-values-window-turns-and-driver-faults-amends-d754.md) |
 
 <!-- index:end -->

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-08
 - **Milestone:** M10
-- **Amended by:** —
+- **Amended by:** D761
 - **Superseded by:** —
 
 **Decision.** M10 starts with the surface contract D726 item 2 moved

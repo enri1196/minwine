@@ -30,9 +30,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   rules and the host loader's caller, then syscall 159 and the guest
   `vulkan-1.dll` (every Vulkan 1.0 to 1.3 command forwarded to the host's
   loader), then Win32 surfaces on the SDL window's `wl_surface` with
-  Win32's extent, out-of-date and lost-surface rules. The cases
-  `m10_vulkan_headless` and `m10_vulkan_window` wait for their first runs
-  under minwine, and the compositor inventory runs are still to do. Game
+  Win32's extent, out-of-date and lost-surface rules, with the review's
+  fixes for threads and failures (D761). The cases `m10_vulkan_headless`
+  and `m10_vulkan_window` pass under minwine on lavapipe and RADV; the
+  compositor inventory runs are still to do. Game
   compatibility (M11) is not started.
 
 ## Implemented
