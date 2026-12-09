@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-08
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D756
 - **Superseded by:** —
 
 **Decision.** comdlg32.dll and winspool.drv become guest DLLs and leave

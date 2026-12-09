@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-742 entries: 731 active, 11 superseded.
+743 entries: 732 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -765,7 +765,8 @@ is in `claude.md`, section "Decisions".
 | D750 | M9 Task 46: winhttp.dll, real HTTP and HTTPS over hyper and rustls on minwine's io_uring reactor (amends D735) | active | M9 | D751 | — | [D750-m9-task-46-winhttp-over-hyper-and-rustls-on-the-io-uring-reactor-amends-d735.md](D750-m9-task-46-winhttp-over-hyper-and-rustls-on-the-io-uring-reactor-amends-d735.md) |
 | D751 | M9 Task 46: WinHTTP fully asynchronous, requests as futures on the reactor, one completion queue and one callback thread per process (amends D750) | active | M9 | — | — | [D751-m9-task-46-winhttp-fully-asynchronous-requests-as-reactor-futures-amends-d750.md](D751-m9-task-46-winhttp-fully-asynchronous-requests-as-reactor-futures-amends-d750.md) |
 | D752 | M9 Task 46: usp10 (Uniscribe), the seven functions OpenTTD 15.3 calls, over cosmic-text's shaper (amends D735) | active | M9 | — | — | [D752-m9-task-46-usp10-uniscribe-the-seven-functions-openttd-15-3-calls-over-cosmic-text-s-shaper-amends-d735.md](D752-m9-task-46-usp10-uniscribe-the-seven-functions-openttd-15-3-calls-over-cosmic-text-s-shaper-amends-d735.md) |
-| D753 | M9 Task 46: comdlg32, the file, colour, font and print dialogs the M9 target set calls, and winspool.drv with no printers (amends D348, D735) | active | M9 | — | — | [D753-m9-task-46-comdlg32-the-file-colour-font-and-print-dialogs-the-m9-target-set-calls-and-winspool-drv-with-no-printers-amends-d348-d735.md](D753-m9-task-46-comdlg32-the-file-colour-font-and-print-dialogs-the-m9-target-set-calls-and-winspool-drv-with-no-printers-amends-d348-d735.md) |
+| D753 | M9 Task 46: comdlg32, the file, colour, font and print dialogs the M9 target set calls, and winspool.drv with no printers (amends D348, D735) | active | M9 | D756 | — | [D753-m9-task-46-comdlg32-the-file-colour-font-and-print-dialogs-the-m9-target-set-calls-and-winspool-drv-with-no-printers-amends-d348-d735.md](D753-m9-task-46-comdlg32-the-file-colour-font-and-print-dialogs-the-m9-target-set-calls-and-winspool-drv-with-no-printers-amends-d348-d735.md) |
 | D754 | M10: the surface contract and vulkan-1.dll, a generated gate call per command over the host Vulkan loader (amends D726) | active | M10 | — | — | [D754-m10-the-surface-contract-and-vulkan-1-dll-a-generated-gate-call-per-command-over-the-host-loader-amends-d726.md](D754-m10-the-surface-contract-and-vulkan-1-dll-a-generated-gate-call-per-command-over-the-host-loader-amends-d726.md) |
+| D756 | M9 Task 46: comdlg32 and winspool follow native runs 1 and 2 of t46_comdlg32 (amends D753) | active | M9 | — | — | [D756-m9-task-46-comdlg32-and-winspool-follow-native-runs-1-and-2-amends-d753.md](D756-m9-task-46-comdlg32-and-winspool-follow-native-runs-1-and-2-amends-d753.md) |
 
 <!-- index:end -->
