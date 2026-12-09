@@ -21,6 +21,7 @@ pub mod socket;
 pub mod status;
 pub mod sync;
 pub mod syscall;
+pub mod vulkan;
 
 pub use status::NtStatus;
 pub use syscall::{Class, MAX_ARGS, RawCall, SYSCALLS, SyscallDesc, Sysno};

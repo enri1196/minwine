@@ -7,6 +7,10 @@ use crate::util::{self, Result};
 
 pub const GUEST_TARGET: &str = "x86_64-pc-windows-gnu";
 
+/// Guest DLLs whose file name is not a Rust library name: (the library's
+/// file, the DLL's).
+const DLL_FILE_NAMES: [(&str, &str); 1] = [("vulkan_1.dll", "vulkan-1.dll")];
+
 /// `cargo xtask guest-dlls [--release]`: build the separate guest workspace
 /// and copy the DLLs to `target/guest/system32/`.
 pub fn build_dlls(root: &Path, release: bool) -> Result<()> {
@@ -25,7 +29,9 @@ pub fn build_dlls(root: &Path, release: bool) -> Result<()> {
     for e in std::fs::read_dir(&out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?.flatten() {
         let p = e.path();
         if p.extension().is_some_and(|x| x == "dll") {
-            let dst = sys32.join(p.file_name().unwrap());
+            let file = p.file_name().unwrap().to_string_lossy().into_owned();
+            let file = DLL_FILE_NAMES.iter().find(|(lib, _)| *lib == file).map_or(file.as_str(), |(_, dll)| dll);
+            let dst = sys32.join(file);
             std::fs::copy(&p, &dst).map_err(|e| format!("{}: {e}", dst.display()))?;
             n += 1;
         }

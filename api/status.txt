@@ -4285,3 +4285,251 @@ usp10.dll ScriptLayout                           partial  tests=conformance:t46_
 usp10.dll ScriptBreak                            partial  tests=conformance:t46_usp10,uniscribe::breaks,runtime::dispatch::tests::uniscribe   # UAX #29 caret and word stops, UAX #14 soft breaks, breakable white space, fInvalid never set; limit usp10-dictionary-breaks: no dictionary for Thai, Lao, Khmer or Myanmar (D752 §8)
 usp10.dll ScriptGetLogicalWidths                 partial  tests=conformance:t46_usp10,uniscribe::layout,runtime::dispatch::tests::uniscribe   # a cluster's glyph widths split evenly among its characters, the remainder to the first ones; S_OK in all cases (D752 §10)
 usp10.dll ScriptFreeCache                        partial  tests=conformance:t46_usp10   # frees minwine's cache block and always sets *psc to NULL; a foreign pointer is not freed, E_INVALIDARG, inferred (D752 §7)
+
+# vulkan-1 (M10, D754 slices 2 and 3). Every export is a thunk generated from the
+# Vulkan registry (cargo xtask vk-gen) that makes one MinwineVulkan call; the
+# host forwards it to its own loader, pAllocator passed as NULL (callbacks
+# into the guest are not built). `implemented` without a comment: forwarded
+# with nothing of minwine's on the way. The case m10_vulkan_headless calls
+# the core ones that list it, m10_vulkan_window the surface and swapchain
+# ones (D754 slice 3: Win32 surface semantics over a Wayland surface); runs
+# of both under minwine are still to come (the scoping note's evidence).
+vulkan-1.dll vkCreateInstance                                  tested       tests=vulkan::engine::tests,conformance:m10_vulkan_headless   # D754's rules on the way (dispatch, filter, versions, create info)
+vulkan-1.dll vkDestroyInstance                                 tested       tests=vulkan::engine::tests,conformance:m10_vulkan_headless   # D754's rules on the way (dispatch, filter, versions, create info)
+vulkan-1.dll vkEnumeratePhysicalDevices                        tested       tests=vulkan::engine::tests,conformance:m10_vulkan_headless   # D754's rules on the way (dispatch, filter, versions, create info)
+vulkan-1.dll vkGetDeviceProcAddr                               tested       tests=vulkan::engine::tests,conformance:m10_vulkan_headless   # D754's rules on the way (dispatch, filter, versions, create info)
+vulkan-1.dll vkGetInstanceProcAddr                             tested       tests=vulkan::engine::tests,conformance:m10_vulkan_headless   # D754's rules on the way (dispatch, filter, versions, create info)
+vulkan-1.dll vkGetPhysicalDeviceProperties                     tested       tests=vulkan::engine::tests,conformance:m10_vulkan_headless   # D754's rules on the way (dispatch, filter, versions, create info)
+vulkan-1.dll vkGetPhysicalDeviceQueueFamilyProperties          implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkGetPhysicalDeviceMemoryProperties               implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkGetPhysicalDeviceFeatures                       implemented
+vulkan-1.dll vkGetPhysicalDeviceFormatProperties               implemented
+vulkan-1.dll vkGetPhysicalDeviceImageFormatProperties          implemented
+vulkan-1.dll vkCreateDevice                                    tested       tests=vulkan::engine::tests,conformance:m10_vulkan_headless   # D754's rules on the way (dispatch, filter, versions, create info)
+vulkan-1.dll vkDestroyDevice                                   tested       tests=vulkan::engine::tests,conformance:m10_vulkan_headless   # D754's rules on the way (dispatch, filter, versions, create info)
+vulkan-1.dll vkEnumerateInstanceVersion                        tested       tests=vulkan::engine::tests,conformance:m10_vulkan_headless   # D754's rules on the way (dispatch, filter, versions, create info)
+vulkan-1.dll vkEnumerateInstanceLayerProperties                tested       tests=vulkan::engine::tests,conformance:m10_vulkan_headless   # D754's rules on the way (dispatch, filter, versions, create info)
+vulkan-1.dll vkEnumerateInstanceExtensionProperties            tested       tests=vulkan::engine::tests,conformance:m10_vulkan_headless   # D754's rules on the way (dispatch, filter, versions, create info)
+vulkan-1.dll vkEnumerateDeviceLayerProperties                  tested       tests=vulkan::engine::tests,conformance:m10_vulkan_headless   # D754's rules on the way (dispatch, filter, versions, create info)
+vulkan-1.dll vkEnumerateDeviceExtensionProperties              tested       tests=vulkan::engine::tests,conformance:m10_vulkan_headless   # D754's rules on the way (dispatch, filter, versions, create info)
+vulkan-1.dll vkGetDeviceQueue                                  tested       tests=vulkan::engine::tests,conformance:m10_vulkan_headless   # D754's rules on the way (dispatch, filter, versions, create info)
+vulkan-1.dll vkQueueSubmit                                     implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkQueueWaitIdle                                   implemented
+vulkan-1.dll vkDeviceWaitIdle                                  implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkAllocateMemory                                  implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkFreeMemory                                      implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkMapMemory                                       implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkUnmapMemory                                     implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkFlushMappedMemoryRanges                         implemented
+vulkan-1.dll vkInvalidateMappedMemoryRanges                    implemented
+vulkan-1.dll vkGetDeviceMemoryCommitment                       implemented
+vulkan-1.dll vkGetBufferMemoryRequirements                     implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkBindBufferMemory                                implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkGetImageMemoryRequirements                      implemented
+vulkan-1.dll vkBindImageMemory                                 implemented
+vulkan-1.dll vkGetImageSparseMemoryRequirements                implemented
+vulkan-1.dll vkGetPhysicalDeviceSparseImageFormatProperties    implemented
+vulkan-1.dll vkQueueBindSparse                                 implemented
+vulkan-1.dll vkCreateFence                                     implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkDestroyFence                                    implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkResetFences                                     implemented
+vulkan-1.dll vkGetFenceStatus                                  implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkWaitForFences                                   implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkCreateSemaphore                                 implemented
+vulkan-1.dll vkDestroySemaphore                                implemented
+vulkan-1.dll vkCreateEvent                                     implemented
+vulkan-1.dll vkDestroyEvent                                    implemented
+vulkan-1.dll vkGetEventStatus                                  implemented
+vulkan-1.dll vkSetEvent                                        implemented
+vulkan-1.dll vkResetEvent                                      implemented
+vulkan-1.dll vkCreateQueryPool                                 implemented
+vulkan-1.dll vkDestroyQueryPool                                implemented
+vulkan-1.dll vkGetQueryPoolResults                             implemented
+vulkan-1.dll vkResetQueryPool                                  implemented
+vulkan-1.dll vkCreateBuffer                                    implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkDestroyBuffer                                   implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkCreateBufferView                                implemented
+vulkan-1.dll vkDestroyBufferView                               implemented
+vulkan-1.dll vkCreateImage                                     implemented
+vulkan-1.dll vkDestroyImage                                    implemented
+vulkan-1.dll vkGetImageSubresourceLayout                       implemented
+vulkan-1.dll vkCreateImageView                                 implemented
+vulkan-1.dll vkDestroyImageView                                implemented
+vulkan-1.dll vkCreateShaderModule                              implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkDestroyShaderModule                             implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkCreatePipelineCache                             implemented
+vulkan-1.dll vkDestroyPipelineCache                            implemented
+vulkan-1.dll vkGetPipelineCacheData                            implemented
+vulkan-1.dll vkMergePipelineCaches                             implemented
+vulkan-1.dll vkCreateGraphicsPipelines                         implemented
+vulkan-1.dll vkCreateComputePipelines                          implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkDestroyPipeline                                 implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkCreatePipelineLayout                            implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkDestroyPipelineLayout                           implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkCreateSampler                                   implemented
+vulkan-1.dll vkDestroySampler                                  implemented
+vulkan-1.dll vkCreateDescriptorSetLayout                       implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkDestroyDescriptorSetLayout                      implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkCreateDescriptorPool                            implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkDestroyDescriptorPool                           implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkResetDescriptorPool                             implemented
+vulkan-1.dll vkAllocateDescriptorSets                          implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkFreeDescriptorSets                              implemented
+vulkan-1.dll vkUpdateDescriptorSets                            implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkCreateFramebuffer                               implemented
+vulkan-1.dll vkDestroyFramebuffer                              implemented
+vulkan-1.dll vkCreateRenderPass                                implemented
+vulkan-1.dll vkDestroyRenderPass                               implemented
+vulkan-1.dll vkGetRenderAreaGranularity                        implemented
+vulkan-1.dll vkCreateCommandPool                               implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkDestroyCommandPool                              tested       tests=vulkan::engine::tests,conformance:m10_vulkan_headless   # D754's rules on the way (dispatch, filter, versions, create info)
+vulkan-1.dll vkResetCommandPool                                implemented
+vulkan-1.dll vkAllocateCommandBuffers                          tested       tests=vulkan::engine::tests,conformance:m10_vulkan_headless   # D754's rules on the way (dispatch, filter, versions, create info)
+vulkan-1.dll vkFreeCommandBuffers                              tested       tests=vulkan::engine::tests,conformance:m10_vulkan_headless   # D754's rules on the way (dispatch, filter, versions, create info)
+vulkan-1.dll vkBeginCommandBuffer                              implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkEndCommandBuffer                                implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkResetCommandBuffer                              implemented
+vulkan-1.dll vkCmdBindPipeline                                 implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkCmdSetViewport                                  implemented
+vulkan-1.dll vkCmdSetScissor                                   implemented
+vulkan-1.dll vkCmdSetLineWidth                                 implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkCmdSetDepthBias                                 implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkCmdSetBlendConstants                            implemented
+vulkan-1.dll vkCmdSetDepthBounds                               implemented
+vulkan-1.dll vkCmdSetStencilCompareMask                        implemented
+vulkan-1.dll vkCmdSetStencilWriteMask                          implemented
+vulkan-1.dll vkCmdSetStencilReference                          implemented
+vulkan-1.dll vkCmdBindDescriptorSets                           implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkCmdBindIndexBuffer                              implemented
+vulkan-1.dll vkCmdBindVertexBuffers                            implemented
+vulkan-1.dll vkCmdDraw                                         implemented
+vulkan-1.dll vkCmdDrawIndexed                                  implemented
+vulkan-1.dll vkCmdDrawIndirect                                 implemented
+vulkan-1.dll vkCmdDrawIndexedIndirect                          implemented
+vulkan-1.dll vkCmdDispatch                                     implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkCmdDispatchIndirect                             implemented
+vulkan-1.dll vkCmdCopyBuffer                                   implemented
+vulkan-1.dll vkCmdCopyImage                                    implemented
+vulkan-1.dll vkCmdBlitImage                                    implemented
+vulkan-1.dll vkCmdCopyBufferToImage                            implemented
+vulkan-1.dll vkCmdCopyImageToBuffer                            implemented
+vulkan-1.dll vkCmdUpdateBuffer                                 implemented
+vulkan-1.dll vkCmdFillBuffer                                   implemented
+vulkan-1.dll vkCmdClearColorImage                              implemented
+vulkan-1.dll vkCmdClearDepthStencilImage                       implemented
+vulkan-1.dll vkCmdClearAttachments                             implemented
+vulkan-1.dll vkCmdResolveImage                                 implemented
+vulkan-1.dll vkCmdSetEvent                                     implemented
+vulkan-1.dll vkCmdResetEvent                                   implemented
+vulkan-1.dll vkCmdWaitEvents                                   implemented
+vulkan-1.dll vkCmdPipelineBarrier                              implemented  tests=conformance:m10_vulkan_headless
+vulkan-1.dll vkCmdBeginQuery                                   implemented
+vulkan-1.dll vkCmdEndQuery                                     implemented
+vulkan-1.dll vkCmdResetQueryPool                               implemented
+vulkan-1.dll vkCmdWriteTimestamp                               implemented
+vulkan-1.dll vkCmdCopyQueryPoolResults                         implemented
+vulkan-1.dll vkCmdPushConstants                                implemented
+vulkan-1.dll vkCmdBeginRenderPass                              implemented
+vulkan-1.dll vkCmdNextSubpass                                  implemented
+vulkan-1.dll vkCmdEndRenderPass                                implemented
+vulkan-1.dll vkCmdExecuteCommands                              implemented
+vulkan-1.dll vkGetPhysicalDeviceDisplayPropertiesKHR           partial   # forwarded to the host (D754): VK_KHR_display drives a display directly, which no case exercises
+vulkan-1.dll vkGetPhysicalDeviceDisplayPlanePropertiesKHR      partial   # forwarded to the host (D754): VK_KHR_display drives a display directly, which no case exercises
+vulkan-1.dll vkGetDisplayPlaneSupportedDisplaysKHR             partial   # forwarded to the host (D754): VK_KHR_display drives a display directly, which no case exercises
+vulkan-1.dll vkGetDisplayModePropertiesKHR                     partial   # forwarded to the host (D754): VK_KHR_display drives a display directly, which no case exercises
+vulkan-1.dll vkCreateDisplayModeKHR                            partial   # forwarded to the host (D754): VK_KHR_display drives a display directly, which no case exercises
+vulkan-1.dll vkGetDisplayPlaneCapabilitiesKHR                  partial   # forwarded to the host (D754): VK_KHR_display drives a display directly, which no case exercises
+vulkan-1.dll vkCreateDisplayPlaneSurfaceKHR                    partial   # forwarded to the host (D754): VK_KHR_display drives a display directly, which no case exercises
+vulkan-1.dll vkCreateSharedSwapchainsKHR                       implemented   # D754 §1's swapchain checks for each create info
+vulkan-1.dll vkDestroySurfaceKHR                               tested       tests=vulkan::engine::tests,conformance:m10_vulkan_window   # D754 §1: the window released after the driver let go; the windowed run is still to come
+vulkan-1.dll vkGetPhysicalDeviceSurfaceSupportKHR              implemented   # D754 §1: a stale surface is lost; m10_vulkan_window calls it
+vulkan-1.dll vkGetPhysicalDeviceSurfaceCapabilitiesKHR         tested       tests=vulkan::engine::tests,conformance:m10_vulkan_window   # D754 §1: the extents are the window's, a stale surface is lost; the windowed run is still to come
+vulkan-1.dll vkGetPhysicalDeviceSurfaceFormatsKHR              tested       tests=vulkan::engine::tests,conformance:m10_vulkan_window   # D754 §1: a stale surface is lost; the windowed run is still to come
+vulkan-1.dll vkGetPhysicalDeviceSurfacePresentModesKHR         implemented   # D754 §1: a stale surface is lost; m10_vulkan_window calls it
+vulkan-1.dll vkCreateSwapchainKHR                              tested       tests=vulkan::engine::tests,conformance:m10_vulkan_window   # D754 §1: lost, or out of date unless the extent is the window's; the windowed run is still to come
+vulkan-1.dll vkDestroySwapchainKHR                             tested       tests=vulkan::engine::tests,conformance:m10_vulkan_window   # D754 §1; the windowed run is still to come
+vulkan-1.dll vkGetSwapchainImagesKHR                           implemented   # forwarded to the host (D754); m10_vulkan_window calls it
+vulkan-1.dll vkAcquireNextImageKHR                             tested       tests=vulkan::engine::tests,conformance:m10_vulkan_window   # D754 §1: lost, or out of date once the window's size moved; the windowed run is still to come
+vulkan-1.dll vkQueuePresentKHR                                 tested       tests=vulkan::engine::tests,conformance:m10_vulkan_window   # D754 §1: the host presents, then lost or out of date per swapchain; the windowed run is still to come
+vulkan-1.dll vkCreateWin32SurfaceKHR                           tested       tests=vulkan::engine::tests,conformance:m10_vulkan_window   # D754 §1: the window acquired, then the host's vkCreateWaylandSurfaceKHR; the windowed run is still to come
+vulkan-1.dll vkGetPhysicalDeviceWin32PresentationSupportKHR    tested       tests=vulkan::engine::tests,conformance:m10_vulkan_window   # D754 §1: the host's Wayland support on SDL's display; the windowed run is still to come
+vulkan-1.dll vkGetPhysicalDeviceFeatures2                      implemented
+vulkan-1.dll vkGetPhysicalDeviceProperties2                    tested       tests=vulkan::engine::tests,conformance:m10_vulkan_headless   # D754's rules on the way (dispatch, filter, versions, create info)
+vulkan-1.dll vkGetPhysicalDeviceFormatProperties2              implemented
+vulkan-1.dll vkGetPhysicalDeviceImageFormatProperties2         implemented
+vulkan-1.dll vkGetPhysicalDeviceQueueFamilyProperties2         implemented
+vulkan-1.dll vkGetPhysicalDeviceMemoryProperties2              implemented
+vulkan-1.dll vkGetPhysicalDeviceSparseImageFormatProperties2   implemented
+vulkan-1.dll vkTrimCommandPool                                 implemented
+vulkan-1.dll vkGetPhysicalDeviceExternalBufferProperties       implemented
+vulkan-1.dll vkGetPhysicalDeviceExternalSemaphoreProperties    implemented
+vulkan-1.dll vkGetPhysicalDeviceExternalFenceProperties        implemented
+vulkan-1.dll vkEnumeratePhysicalDeviceGroups                   tested       tests=vulkan::engine::tests,conformance:m10_vulkan_headless   # D754's rules on the way (dispatch, filter, versions, create info)
+vulkan-1.dll vkGetDeviceGroupPeerMemoryFeatures                implemented
+vulkan-1.dll vkBindBufferMemory2                               implemented
+vulkan-1.dll vkBindImageMemory2                                implemented
+vulkan-1.dll vkCmdSetDeviceMask                                implemented
+vulkan-1.dll vkGetDeviceGroupPresentCapabilitiesKHR            implemented   # forwarded to the host (D754)
+vulkan-1.dll vkGetDeviceGroupSurfacePresentModesKHR            implemented   # D754 §1: a stale surface is lost
+vulkan-1.dll vkAcquireNextImage2KHR                            implemented   # D754 §1's acquire checks, the swapchain read from its info
+vulkan-1.dll vkCmdDispatchBase                                 implemented
+vulkan-1.dll vkGetPhysicalDevicePresentRectanglesKHR           partial   # a stale surface is lost (D754 §1); the rectangle is the host driver's, which on Wayland knows no size, not the window's
+vulkan-1.dll vkCreateDescriptorUpdateTemplate                  implemented
+vulkan-1.dll vkDestroyDescriptorUpdateTemplate                 implemented
+vulkan-1.dll vkUpdateDescriptorSetWithTemplate                 implemented
+vulkan-1.dll vkGetBufferMemoryRequirements2                    implemented
+vulkan-1.dll vkGetImageMemoryRequirements2                     implemented
+vulkan-1.dll vkGetImageSparseMemoryRequirements2               implemented
+vulkan-1.dll vkGetDeviceBufferMemoryRequirements               implemented
+vulkan-1.dll vkGetDeviceImageMemoryRequirements                implemented
+vulkan-1.dll vkGetDeviceImageSparseMemoryRequirements          implemented
+vulkan-1.dll vkCreateSamplerYcbcrConversion                    implemented
+vulkan-1.dll vkDestroySamplerYcbcrConversion                   implemented
+vulkan-1.dll vkGetDeviceQueue2                                 tested       tests=vulkan::engine::tests   # D754's rules on the way (dispatch, filter, versions, create info)
+vulkan-1.dll vkGetDescriptorSetLayoutSupport                   implemented
+vulkan-1.dll vkCreateRenderPass2                               implemented
+vulkan-1.dll vkCmdBeginRenderPass2                             implemented
+vulkan-1.dll vkCmdNextSubpass2                                 implemented
+vulkan-1.dll vkCmdEndRenderPass2                               implemented
+vulkan-1.dll vkGetSemaphoreCounterValue                        implemented
+vulkan-1.dll vkWaitSemaphores                                  implemented
+vulkan-1.dll vkSignalSemaphore                                 implemented
+vulkan-1.dll vkCmdDrawIndirectCount                            implemented
+vulkan-1.dll vkCmdDrawIndexedIndirectCount                     implemented
+vulkan-1.dll vkGetBufferOpaqueCaptureAddress                   implemented
+vulkan-1.dll vkGetBufferDeviceAddress                          implemented
+vulkan-1.dll vkGetDeviceMemoryOpaqueCaptureAddress             implemented
+vulkan-1.dll vkGetPhysicalDeviceToolProperties                 implemented
+vulkan-1.dll vkCmdSetCullMode                                  implemented
+vulkan-1.dll vkCmdSetFrontFace                                 implemented
+vulkan-1.dll vkCmdSetPrimitiveTopology                         implemented
+vulkan-1.dll vkCmdSetViewportWithCount                         implemented
+vulkan-1.dll vkCmdSetScissorWithCount                          implemented
+vulkan-1.dll vkCmdBindVertexBuffers2                           implemented
+vulkan-1.dll vkCmdSetDepthTestEnable                           implemented
+vulkan-1.dll vkCmdSetDepthWriteEnable                          implemented
+vulkan-1.dll vkCmdSetDepthCompareOp                            implemented
+vulkan-1.dll vkCmdSetDepthBoundsTestEnable                     implemented
+vulkan-1.dll vkCmdSetStencilTestEnable                         implemented
+vulkan-1.dll vkCmdSetStencilOp                                 implemented
+vulkan-1.dll vkCmdSetRasterizerDiscardEnable                   implemented
+vulkan-1.dll vkCmdSetDepthBiasEnable                           implemented
+vulkan-1.dll vkCmdSetPrimitiveRestartEnable                    implemented
+vulkan-1.dll vkCreatePrivateDataSlot                           implemented
+vulkan-1.dll vkDestroyPrivateDataSlot                          implemented
+vulkan-1.dll vkSetPrivateData                                  implemented
+vulkan-1.dll vkGetPrivateData                                  implemented
+vulkan-1.dll vkCmdCopyBuffer2                                  implemented
+vulkan-1.dll vkCmdCopyImage2                                   implemented
+vulkan-1.dll vkCmdBlitImage2                                   implemented
+vulkan-1.dll vkCmdCopyBufferToImage2                           implemented
+vulkan-1.dll vkCmdCopyImageToBuffer2                           implemented
+vulkan-1.dll vkCmdResolveImage2                                implemented
+vulkan-1.dll vkCmdSetEvent2                                    implemented
+vulkan-1.dll vkCmdResetEvent2                                  implemented
+vulkan-1.dll vkCmdWaitEvents2                                  implemented
+vulkan-1.dll vkCmdPipelineBarrier2                             implemented
+vulkan-1.dll vkQueueSubmit2                                    implemented
+vulkan-1.dll vkCmdWriteTimestamp2                              implemented
+vulkan-1.dll vkCmdBeginRendering                               implemented
+vulkan-1.dll vkCmdEndRendering                                 implemented

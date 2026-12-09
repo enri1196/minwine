@@ -1,0 +1,21 @@
+# M10, D754 slice 3, self-checking (tests/guest-progs/m10_vulkan_window.c):
+# a Vulkan swapchain on a Win32 window. VK_KHR_win32_surface beside
+# VK_KHR_surface; vkCreateWin32SurfaceKHR refuses a child window and no
+# window, accepts a top-level one, and a second surface shares the
+# acquisition; the Win32 presentation query agrees with the surface's;
+# the capability extents are the client size; a swapchain at another
+# extent is VK_ERROR_OUT_OF_DATE_KHR; five frames cleared and presented;
+# SetWindowPos to a new client size makes the swapchain out of date and
+# the extents the new size (observed only when the compositor gives the
+# size); DestroyWindow while the surface holds the window makes every
+# surface call VK_ERROR_SURFACE_LOST_KHR; a second window is acquired and
+# released. Needs a Wayland display and a Vulkan driver that presents there
+# (lavapipe presents through wl_shm). No native run (Windows' loader and
+# drivers differ in what they observe), so no goldens. Not yet run: the
+# session that wrote it had no compositor and could not link the cli
+# (docs/m10-evidence/vulkan-scope/README.md, slice 3).
+exe = m10_vulkan_window.exe
+since = M10
+oracle = no
+timeout-seconds = 120
+profiles = nested-wayland physical-desktop

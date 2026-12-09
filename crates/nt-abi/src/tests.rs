@@ -626,6 +626,32 @@ mod local_calls {
     }
 
     #[test]
+    fn vulkan_call_copies_its_block_in() {
+        // D754: the command is checked, the block read once, the result
+        // slot probed for alignment only.
+        let m = mem();
+        let block: Vec<u8> = (1..=16u64).flat_map(|v| v.to_le_bytes()).collect();
+        m.write(NAME, &block).unwrap();
+        let c = RawCall::new(Sysno::MinwineVulkan, &[5, NAME, OUT]);
+        assert_eq!(
+            local::decode(&c, &m),
+            Ok(LocalRequest::Vulkan {
+                command: 5,
+                block: core::array::from_fn(|i| i as u64 + 1),
+                result: GuestPtr::new(OUT)
+            })
+        );
+        let count = nt_types::vulkan::COMMANDS.len() as u64;
+        let call = |a: &[u64]| local::decode(&RawCall::new(Sysno::MinwineVulkan, a), &m);
+        assert_eq!(call(&[count, NAME, OUT]), Err(NtStatus::INVALID_PARAMETER_1));
+        assert_eq!(call(&[u64::MAX, NAME, OUT]), Err(NtStatus::INVALID_PARAMETER_1));
+        assert_eq!(call(&[0, 0, OUT]), Err(NtStatus::ACCESS_VIOLATION));
+        assert_eq!(call(&[0, 0xdead_0000, OUT]), Err(NtStatus::ACCESS_VIOLATION));
+        assert_eq!(call(&[0, NAME, 0]), Err(NtStatus::ACCESS_VIOLATION));
+        assert_eq!(call(&[0, NAME, OUT + 4]), Err(NtStatus::DATATYPE_MISALIGNMENT));
+    }
+
+    #[test]
     fn virtual_memory_calls_malicious_arguments() {
         let m = lmem();
         let alloc = |b, s| RawCall::new(Sysno::NtAllocateVirtualMemory, &[u64::MAX, b, 0, s, 0x3000, 4]);

@@ -1,7 +1,7 @@
 //! Owned SDL commands and window frames. Windows policy and HWND validation
 //! live in nt-layer.
 use std::sync::{Arc, Mutex};
-pub use sys::sdl::{ClipboardProvider, DisplayInfo, WindowEvent, set_clipboard_provider};
+pub use sys::sdl::{ClipboardProvider, DisplayInfo, WindowEvent, WsiSize, WsiWindow, set_clipboard_provider};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
@@ -168,6 +168,24 @@ pub enum Command {
     ScreenSaver {
         allow: bool,
     },
+    /// Give window `id` to a Vulkan surface (M10, D754 "Acquire"): its
+    /// framebuffer goes, its frame is no longer presented; the answer is
+    /// [`encode_wsi`]'s.
+    WsiAcquire {
+        id: u64,
+    },
+    /// Window `id`'s size as a Vulkan surface sees it ([`encode_wsi_size`]).
+    WsiSize {
+        id: u64,
+    },
+    /// Give window `id` back to GDI (D754 "Release"); with `destroy`, the
+    /// window was destroyed while held and goes now.
+    WsiRelease {
+        id: u64,
+        destroy: bool,
+    },
+    /// SDL's global `wl_display`, as a little-endian `u64` (0 for none).
+    WaylandDisplay,
 }
 impl Command {
     /// The window the command acts on (a popup's own window, not its
@@ -192,7 +210,10 @@ impl Command {
             | Self::ClearComposition { id }
             | Self::Warp { id, .. }
             | Self::MouseRect { id, .. }
-            | Self::RelativeMouse { id, .. } => Some(*id),
+            | Self::RelativeMouse { id, .. }
+            | Self::WsiAcquire { id }
+            | Self::WsiSize { id }
+            | Self::WsiRelease { id, .. } => Some(*id),
             Self::Displays
             | Self::Cursor { .. }
             | Self::ShowCursor { .. }
@@ -201,7 +222,8 @@ impl Command {
             | Self::ClipboardGet { .. }
             | Self::Display
             | Self::Identity { .. }
-            | Self::ScreenSaver { .. } => None,
+            | Self::ScreenSaver { .. }
+            | Self::WaylandDisplay => None,
         }
     }
 
@@ -245,6 +267,10 @@ impl Command {
             Self::MouseRect { id, rect } => owner.mouse_rect(id, rect)?,
             Self::RelativeMouse { id, on } => owner.relative_mouse(id, on)?,
             Self::ScreenSaver { allow } => owner.set_screen_saver(allow)?,
+            Self::WsiAcquire { id } => return owner.wsi_acquire(id).map(|w| encode_wsi(&w)),
+            Self::WsiSize { id } => return owner.wsi_size_of(id).map(|s| encode_wsi_size(&s)),
+            Self::WsiRelease { id, destroy } => owner.wsi_release(id, destroy),
+            Self::WaylandDisplay => return owner.wayland_display().map(|d| d.to_le_bytes().to_vec()),
             Self::Display => {
                 let (w, h, hz) = owner.display()?;
                 return Ok([w, h, hz].iter().flat_map(|v| v.to_le_bytes()).collect());
@@ -252,6 +278,43 @@ impl Command {
         }
         Ok(if create { owner.initialize_video()?.into_bytes() } else { Vec::new() })
     }
+}
+
+/// A Vulkan surface's window ([`Command::WsiAcquire`]) as bytes: six
+/// little-endian `u64` values, the `wl_display`, the `wl_surface`, then
+/// [`encode_wsi_size`]'s four.
+pub fn encode_wsi(w: &WsiWindow) -> Vec<u8> {
+    let mut b: Vec<u8> = [w.display, w.surface].iter().flat_map(|v| v.to_le_bytes()).collect();
+    b.extend(encode_wsi_size(&w.size));
+    b
+}
+
+/// The inverse of [`encode_wsi`]; `None` for a short answer.
+pub fn decode_wsi(b: &[u8]) -> Option<WsiWindow> {
+    let v = words(b);
+    let size = decode_wsi_size(b.get(2 * size_of::<u64>()..)?)?;
+    Some(WsiWindow { display: *v.first()?, surface: *v.get(1)?, size })
+}
+
+/// A window's size for a Vulkan surface as bytes: width, height, scale in
+/// thousandths and minimized (0 or 1), each a little-endian `u64`.
+pub fn encode_wsi_size(s: &WsiSize) -> Vec<u8> {
+    [u64::from(s.width), u64::from(s.height), u64::from(s.scale_milli), u64::from(s.minimized)]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect()
+}
+
+/// The inverse of [`encode_wsi_size`]; `None` for a short answer.
+pub fn decode_wsi_size(b: &[u8]) -> Option<WsiSize> {
+    let v = words(b);
+    let field = |i: usize| v.get(i).map(|&x| x as u32);
+    Some(WsiSize { width: field(0)?, height: field(1)?, scale_milli: field(2)?, minimized: *v.get(3)? != 0 })
+}
+
+/// `b` as little-endian `u64` words (a short tail is dropped).
+fn words(b: &[u8]) -> Vec<u64> {
+    b.as_chunks::<{ size_of::<u64>() }>().0.iter().map(|c| u64::from_le_bytes(*c)).collect()
 }
 
 /// The display list as bytes: per display, 13 little-endian 32-bit
@@ -448,6 +511,17 @@ impl Frame {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wsi_answers_round_trip() {
+        let size = WsiSize { width: 1280, height: 720, scale_milli: 1500, minimized: true };
+        let w = WsiWindow { display: 0x5555_0000_1000, surface: 0x5555_0000_2000, size };
+        assert_eq!(decode_wsi(&encode_wsi(&w)), Some(w));
+        assert_eq!(decode_wsi_size(&encode_wsi_size(&size)), Some(size));
+        assert_eq!(decode_wsi(&encode_wsi(&w)[..40]), None, "short");
+        assert_eq!(Command::WsiRelease { id: 9, destroy: true }.window(), Some(9));
+        assert_eq!(Command::WaylandDisplay.window(), None);
+    }
 
     #[test]
     fn resizing_keeps_the_top_left_and_marks_everything() {

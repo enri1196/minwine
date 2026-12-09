@@ -1729,6 +1729,7 @@ dependencies = [
  "sys",
  "text",
  "uniscribe",
+ "vulkan",
  "xaudio2",
 ]
 
@@ -2312,6 +2313,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
+name = "vulkan"
+version = "0.0.0"
+dependencies = [
+ "nt-types",
+]
+
+[[package]]
 name = "want"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2498,6 +2506,7 @@ dependencies = [
  "nt-types",
  "pe",
  "rustix",
+ "xmlparser",
 ]
 
 [[package]]

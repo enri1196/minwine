@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-06
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D754
 - **Superseded by:** —
 
 **Decision.** Task 43 of `docs/m9-implementation-tasks.md` ("Integrate

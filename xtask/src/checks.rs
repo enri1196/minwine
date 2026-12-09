@@ -739,7 +739,7 @@ pub fn guest_unsafe(root: &Path) -> Vec<String> {
 /// Each guest DLL's preferred base (`docs/abi.md`) and the DLLs it may
 /// import from (the import direction of D103; vcruntime140 per D164). A
 /// new guest DLL must be added here.
-const GUEST_DLLS: [(&str, u64, &[&str]); 41] = [
+const GUEST_DLLS: [(&str, u64, &[&str]); 42] = [
     ("ntdll.dll", 0x3ff8_0000_0000, &[]),
     ("kernelbase.dll", 0x3ff8_0100_0000, &["ntdll.dll"]),
     ("kernel32.dll", 0x3ff8_0200_0000, &["ntdll.dll", "kernelbase.dll"]),
@@ -781,6 +781,7 @@ const GUEST_DLLS: [(&str, u64, &[&str]); 41] = [
     ("gdiplus.dll", 0x3ff8_2600_0000, &["ntdll.dll", "kernelbase.dll", "gdi32.dll"]),
     ("winhttp.dll", 0x3ff8_2700_0000, &["ntdll.dll", "kernelbase.dll"]),
     ("usp10.dll", 0x3ff8_2800_0000, &["ntdll.dll"]),
+    ("vulkan-1.dll", 0x3ff8_2b00_0000, &[]),
 ];
 
 /// After `guest-dlls` is built: each DLL imports only from the DLLs

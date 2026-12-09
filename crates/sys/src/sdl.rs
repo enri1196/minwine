@@ -151,6 +151,9 @@ pub struct Owner {
     gamepad: Option<gamepad::Part>,
     /// The audio part (M9 Task 31, D467), once started.
     audio: Option<audio::Part>,
+    /// Windows a Vulkan surface holds (M10, D754 "Exclusive presentation"):
+    /// their framebuffer is destroyed and GDI's frame is never presented.
+    wsi: std::collections::BTreeSet<u64>,
     _thread: std::marker::PhantomData<std::rc::Rc<()>>,
 }
 
@@ -178,6 +181,7 @@ impl Owner {
             screen_saver: true,
             gamepad: None,
             audio: None,
+            wsi: Default::default(),
             _thread: std::marker::PhantomData,
         })
     }
@@ -347,6 +351,10 @@ impl Owner {
         alpha: bool,
     ) -> Result<(), String> {
         let p = *self.windows.get(&id).ok_or("unknown native window")?;
+        // A Vulkan surface owns the window's pixels (D754).
+        if self.wsi.contains(&id) {
+            return Ok(());
+        }
         // SAFETY: live SDL window owned by this token, on its thread.
         let flags = unsafe { sdl3_sys::video::SDL_GetWindowFlags(p) };
         let need = width as usize * height as usize * 4;
@@ -903,11 +911,96 @@ impl Owner {
             i += 1;
         }
         self.popups.remove(&id);
+        self.wsi.remove(&id);
         if let Some(p) = self.windows.remove(&id) {
             // SAFETY: uniquely owned live window removed before destruction.
             unsafe { sdl3_sys::video::SDL_DestroyWindow(p) };
         }
     }
+    /// Give window `id` to a Vulkan surface (M10, D754 "Acquire"): SDL's
+    /// window framebuffer (D237's texture renderer) is destroyed, GDI's
+    /// frame is no longer presented, and the window's Wayland objects and
+    /// size are returned for `vkCreateWaylandSurfaceKHR`. Asking again for
+    /// a window already given answers the same.
+    pub fn wsi_acquire(&mut self, id: u64) -> Result<WsiWindow, String> {
+        let p = *self.windows.get(&id).ok_or("unknown native window")?;
+        if self.popups.contains_key(&id) {
+            return Err("a popup window has no surface of its own".into());
+        }
+        // SAFETY: live SDL window owned by this token, on its thread.
+        if unsafe { sdl3_sys::video::SDL_WindowHasSurface(p) } {
+            // SAFETY: as above; the surface is SDL's and nothing of ours
+            // keeps a pointer into it.
+            if !unsafe { sdl3_sys::video::SDL_DestroyWindowSurface(p) } {
+                return Err(last_error());
+            }
+        }
+        // SAFETY: as above; the properties live as long as the window.
+        let props = unsafe { sdl3_sys::video::SDL_GetWindowProperties(p) };
+        let pointer = |name: *const std::ffi::c_char| {
+            // SAFETY: a valid properties id and SDL's static property name.
+            let p = unsafe { sdl3_sys::properties::SDL_GetPointerProperty(props, name, std::ptr::null_mut()) };
+            p as u64
+        };
+        let display = pointer(sdl3_sys::video::SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER);
+        let surface = pointer(sdl3_sys::video::SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER);
+        if display == 0 || surface == 0 {
+            return Err("the window has no Wayland surface".into());
+        }
+        self.wsi.insert(id);
+        Ok(WsiWindow { display, surface, size: self.wsi_size(p) })
+    }
+
+    /// Window `id`'s drawable size, scale and minimized state, as a Vulkan
+    /// surface sees them (D754 "Size and scale").
+    pub fn wsi_size_of(&mut self, id: u64) -> Result<WsiSize, String> {
+        let p = *self.windows.get(&id).ok_or("unknown native window")?;
+        Ok(self.wsi_size(p))
+    }
+
+    fn wsi_size(&self, p: *mut sdl3_sys::video::SDL_Window) -> WsiSize {
+        let (mut w, mut h) = (0, 0);
+        // SAFETY: live SDL window on its owner thread, two valid outputs.
+        unsafe { sdl3_sys::video::SDL_GetWindowSizeInPixels(p, &mut w, &mut h) };
+        // SAFETY: as above.
+        let scale = unsafe { sdl3_sys::video::SDL_GetWindowDisplayScale(p) };
+        // SAFETY: as above.
+        let flags = unsafe { sdl3_sys::video::SDL_GetWindowFlags(p) };
+        WsiSize {
+            width: w.max(0) as u32,
+            height: h.max(0) as u32,
+            scale_milli: (scale.max(0.0) * 1000.0).round() as u32,
+            minimized: flags.0 & sdl3_sys::video::SDL_WINDOW_MINIMIZED.0 != 0,
+        }
+    }
+
+    /// Give window `id` back to GDI (D754 "Release"): the platform owner
+    /// presents its frame again. With `destroy` the window was destroyed
+    /// while held, and its native destruction happens now.
+    pub fn wsi_release(&mut self, id: u64, destroy: bool) {
+        self.wsi.remove(&id);
+        if destroy {
+            self.destroy_window(id);
+        }
+    }
+
+    /// SDL's own `wl_display` (`SDL_PROP_GLOBAL_VIDEO_WAYLAND_WL_DISPLAY_POINTER`),
+    /// for Vulkan's presentation support; 0 without video.
+    pub fn wayland_display(&mut self) -> Result<u64, String> {
+        self.initialize_video()?;
+        // SAFETY: video was initialized on this owner thread.
+        let global = unsafe { sdl3_sys::properties::SDL_GetGlobalProperties() };
+        // SAFETY: SDL's global properties and its static property name.
+        let p = unsafe {
+            sdl3_sys::properties::SDL_GetPointerProperty(
+                global,
+                sdl3_sys::video::SDL_PROP_GLOBAL_VIDEO_WAYLAND_WL_DISPLAY_POINTER,
+                std::ptr::null_mut(),
+            )
+        };
+        Ok(p as u64)
+    }
+
     pub fn drain_window_events(&mut self) -> Vec<WindowEvent> {
         std::mem::take(&mut self.events)
     }
@@ -1383,6 +1476,28 @@ pub enum WindowEvent {
     Pointers(bool),
     /// A pointer event minwine does not translate (a sixth button).
     PointerIgnored,
+}
+
+/// A window given to a Vulkan surface (D754): its Wayland objects, as
+/// addresses the host's driver takes, and its size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WsiWindow {
+    /// The window's `wl_display`.
+    pub display: u64,
+    /// The window's own `wl_surface`.
+    pub surface: u64,
+    pub size: WsiSize,
+}
+
+/// A window's drawable size as a Vulkan surface sees it (D754).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WsiSize {
+    /// `SDL_GetWindowSizeInPixels`.
+    pub width: u32,
+    pub height: u32,
+    /// `SDL_GetWindowDisplayScale`, in thousandths.
+    pub scale_milli: u32,
+    pub minimized: bool,
 }
 
 /// One unit of the pointer's fixed-point values (D429).

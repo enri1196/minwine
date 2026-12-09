@@ -1,0 +1,13 @@
+[package]
+name = "vulkan"
+description = "vulkan-1.dll's host rules (M10, D754): the surface contract's state, the Win32 surface rules, the extension filter, the dispatch registry and the System V argument split. Safe code; the host loader and calls are sys::vulkan."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+nt-types.workspace = true
+
+[lints]
+workspace = true

@@ -289,6 +289,14 @@ pub enum LocalRequest {
         count: u64,
         granularity: u64,
     },
+    /// `MinwineVulkan(Command, Block, Result)` (D754): a command index of
+    /// `nt_types::vulkan::COMMANDS`, its argument block copied in, and the
+    /// slot its result goes to.
+    Vulkan {
+        command: u16,
+        block: [u64; nt_types::vulkan::BLOCK_SLOTS],
+        result: GuestPtr<u64>,
+    },
     /// `NtResetWriteWatch(ProcessHandle, BaseAddress, RegionSize)` (D730).
     ResetWriteWatch {
         process: Handle,
@@ -814,6 +822,22 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory) -> Result<LocalRequest, NtS
             granularity: a[6],
         }),
         Sysno::NtResetWriteWatch => Ok(LocalRequest::ResetWriteWatch { process: Handle(a[0]), base: a[1], size: a[2] }),
+        // D754: an unknown command is refused before anything is read; the
+        // block is copied in once, here.
+        Sysno::MinwineVulkan => {
+            let command = u16::try_from(a[0])
+                .ok()
+                .filter(|&c| usize::from(c) < nt_types::vulkan::COMMANDS.len())
+                .ok_or(NtStatus::INVALID_PARAMETER_1)?;
+            let result = out_ptr(a[2], 8)?;
+            if a[1] == 0 {
+                return Err(NtStatus::ACCESS_VIOLATION);
+            }
+            let mut bytes = [0u8; 8 * nt_types::vulkan::BLOCK_SLOTS];
+            mem.read(a[1], &mut bytes)?;
+            let block = core::array::from_fn(|i| u64::from_le_bytes(bytes[8 * i..8 * i + 8].try_into().unwrap()));
+            Ok(LocalRequest::Vulkan { command, block, result })
+        }
         _ => Err(NtStatus::NOT_IMPLEMENTED),
     }
 }

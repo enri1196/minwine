@@ -296,6 +296,9 @@ syscalls! {
     157 MinwineSocket               Broker  7;
     // D750: winhttp's private operations (M9 Task 46, `nt_types::http`).
     158 MinwineHttp                 Broker  7;
+    // D754: vulkan-1.dll's one call (M10, `nt_types::vulkan`): command
+    // index, argument block, result slot.
+    159 MinwineVulkan               Local   3;
 }
 
 impl Sysno {
@@ -495,7 +498,11 @@ mod tests {
         assert_eq!(Sysno::from_raw(158), Some(Sysno::MinwineHttp));
         assert_eq!(Sysno::MinwineHttp.desc().class, Class::Broker);
         assert_eq!(Sysno::MinwineHttp.desc().argc, 7);
-        assert_eq!(Sysno::from_raw(159), None);
+        // D754: appended after 158.
+        assert_eq!(Sysno::from_raw(159), Some(Sysno::MinwineVulkan));
+        assert_eq!(Sysno::MinwineVulkan.desc().class, Class::Local);
+        assert_eq!(Sysno::MinwineVulkan.desc().argc, 3);
+        assert_eq!(Sysno::from_raw(160), None);
     }
 
     #[test]

@@ -25,6 +25,7 @@ mod target_run;
 mod targets;
 mod tone;
 mod util;
+mod vkgen;
 mod wayland;
 mod xfrm;
 
@@ -53,6 +54,7 @@ API coverage
   keyboard-tables [probe-stdout.txt] [--check] the Windows layouts of crates/keyboard from native run r2 (D407)
   gamepad-db [--check] [--commit <sha> --sha256 <hash>]
                                               the pinned SDL_GameControllerDB's Linux mappings into crates/sys/data (D455)
+  vk-gen <vk.xml> [--check]                   the Vulkan command table from the pinned registry (D754)
 
 Builds
   guest-dlls [--release]                      build guest-dlls/ into target/guest/system32/
@@ -364,6 +366,7 @@ fn main() -> ExitCode {
         }
         "fetch-tools" => no_more(&args).and_then(|()| m9::fetch_tools(&root)),
         "gamepad-db" => gamepad_db::run(&root, &args),
+        "vk-gen" => vkgen::run(&root, &args),
         "m9-host-check" => m9::host_check(&root, &args),
         "m9-check" => m9check::run(&root, &args),
         "targets" => targets::run(&root, &args),
