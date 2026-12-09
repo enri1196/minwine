@@ -265,3 +265,8 @@ Both runs ran on Windows Server 2025 (build 26100) with a default printer,
   the case's end: exit 2 (`t46_comdlg32: 2 failures`), the `ChooseFontA`
   variant 2 face and the child `all before then com-open`, which ended
   in 0xC0000409 during `test_font`. D759 follows it.
+- `run-48395097649` (run 6): built from `53bc5b5d`. Exit 2: the case's
+  own process, without the calls that fault inside comdlg32, ran to its
+  end; the child `color-fault then font` ended in 0xC000041D after
+  ChooseColorW's fault left a live `#32770` window, and DllCanUnloadNow
+  was S_FALSE after every object was released. D760 follows it.
