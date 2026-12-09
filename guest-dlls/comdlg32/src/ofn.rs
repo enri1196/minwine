@@ -173,6 +173,9 @@ fn run(p: u64, save: bool, ansi: bool) -> u32 {
     if flags & OFN_ALLOWMULTISELECT != 0 && flags & OFN_EXPLORER == 0 {
         crate::not_built(0x8, b"GetOpenFileName: the old-style multiple selection (one file is chosen)");
     }
+    if field!(o, OpenFileNameW.custom_filter).read() != 0 {
+        crate::not_built(0x800, b"GetOpenFileName/GetSaveFileName: lpstrCustomFilter (not offered, not written)");
+    }
 
     // The initial name: a name the buffer holds (with a folder, the folder
     // is where the dialog starts).
@@ -266,8 +269,11 @@ fn write_back(call: &Call, out: &Outcome) -> Result<(), u32> {
     let o = Ofn::new(call.ofn);
     let (buf, max) = (field!(o, OpenFileNameW.file).read(), field!(o, OpenFileNameW.max_file).read() as usize);
     let multi = out.paths.len() > 1;
-    // The units to write, NULs included (a multiple selection ends with
-    // two).
+    // Under OFN_ALLOWMULTISELECT the result ends with two NULs, one file
+    // chosen too: programs that parse a multiple selection read the unit
+    // after the first NUL (inferred; the case observes it).
+    let double_nul = field!(o, OpenFileNameW.flags).read() & OFN_ALLOWMULTISELECT != 0;
+    // The units to write, NULs included.
     let mut units = text::new();
     let (mut file_off, mut ext_off);
     if multi {
@@ -284,6 +290,9 @@ fn write_back(call: &Call, out: &Outcome) -> Result<(), u32> {
         let p = &out.paths[0];
         units.extend_from_slice(p);
         units.push(0);
+        if double_nul {
+            units.push(0);
+        }
         (file_off, ext_off) = result::offsets(p);
     }
     let bytes = call.ansi.then(|| text::to_a(&units));
