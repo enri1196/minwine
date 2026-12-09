@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-09
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D757
 - **Superseded by:** —
 
 **Decision.** Where native run 2 of `t46_comdlg32` showed what Windows

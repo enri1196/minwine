@@ -262,6 +262,8 @@ pub struct Session {
     pub hwnd: u64,
     /// The current folder; empty for "This PC" (the drives).
     pub folder: W,
+    /// A folder has been entered (none yet at `CDN_INITDONE`).
+    pub entered: bool,
     /// A pattern the user typed, which replaces the type's.
     pub pattern: W,
     pub result: Option<Outcome>,
@@ -322,7 +324,8 @@ pub fn run(spec: Spec) -> Ended {
     if folder.is_empty() {
         folder = current_dir();
     }
-    let session = Session { spec, hwnd: 0, folder, pattern: text::new(), result: None, closed: None, hook: 0 };
+    let session =
+        Session { spec, hwnd: 0, folder, entered: false, pattern: text::new(), result: None, closed: None, hook: 0 };
     let b = alloc::boxed::Box::new_in(RefCell::new(session), ProcessHeap::new());
     let (raw, heap) = alloc::boxed::Box::into_raw_with_allocator(b);
     let p = dialog_proc as extern "system" fn(u64, u32, u64, u64) -> u64;
@@ -653,9 +656,9 @@ fn init(c: &RefCell<Session>, h: u64) {
         let child = ofn::make_hook(call, h);
         c.borrow_mut().hook = child;
     }
-    // CDN_INITDONE comes before the first folder is entered: Windows'
-    // CDM_GETFOLDERPATH answered an empty string there (D756, observed),
-    // and CDN_FOLDERCHANGE follows (inferred).
+    // CDN_INITDONE comes before the first folder is entered, and the first
+    // CDN_FOLDERCHANGE after it; CDM_GETFOLDERPATH answers -1 there,
+    // writing nothing (D756, D757: observed in runs 2 and 3).
     let folder = core::mem::replace(&mut c.borrow_mut().folder, text::new());
     notify(c, h, Event::InitDone);
     if !go(c, h, &folder, true) {
@@ -812,7 +815,11 @@ pub fn go(c: &RefCell<Session>, h: u64, to: &[u16], initial: bool) -> bool {
     if !initial && notify(c, h, Event::FolderChanging(to)) != 0 {
         return false;
     }
-    c.borrow_mut().folder = text::of(to);
+    {
+        let mut s = c.borrow_mut();
+        s.folder = text::of(to);
+        s.entered = true;
+    }
     let shown = if to.is_empty() { text::lit("This PC") } else { text::of(to) };
     text::set_window(item(h, STC1), &shown);
     send(h, CMB2, CB_SETCURSEL, u64::MAX, 0);
@@ -1169,8 +1176,11 @@ fn cdm(c: &RefCell<Session>, h: u64, msg: u32, wp: u64, lp: u64) -> Option<u64> 
             Some(give(&p))
         }
         CDM_GETFOLDERPATH => {
-            let folder = c.borrow().folder.clone();
-            Some(give(&folder))
+            let (entered, folder) = {
+                let s = c.borrow();
+                (s.entered, s.folder.clone())
+            };
+            Some(if entered { give(&folder) } else { u64::MAX })
         }
         CDM_GETFOLDERIDLIST => Some(u64::MAX),
         CDM_SETCONTROLTEXT => {

@@ -1,4 +1,4 @@
-# M9 Task 46 follow-up (D753, D756), self-checking (tests/guest-progs/t46_comdlg32.c):
+# M9 Task 46 follow-up (D753, D756, D757), self-checking (tests/guest-progs/t46_comdlg32.c):
 # comdlg32.dll's dialogs driven as a person drives them, from hooks and
 # from IFileDialogEvents: GetOpenFileNameW/A and GetSaveFileNameW/A (one
 # file, a second filter, several files, one file under
@@ -9,14 +9,16 @@
 # refusing, a hook keeping its own DWLP_USER); ChooseFontW/A (the LOGFONT,
 # iPointSize, nFontType, CF_USESTYLE, Bold and Underline,
 # WM_CHOOSEFONT_GETLOGFONT, CF_LIMITSIZE to INT_MAX, a hook keeping its
-# own DWLP_USER, the errors); PrintDlgW/A and PrintDlgExW with no printer;
-# winspool.drv's seven functions; SHCreateItemFromParsingName; the
-# FileOpenDialog and FileSaveDialog classes with IFileDialogCustomize, and
-# DllCanUnloadNow. Learn's rules, minwine's own where D753 says inferred;
-# "observe" lines print values whose Windows form is uncertain; what
-# native run 2 showed is checked as Windows' rule (D756). No goldens:
-# native runs 1 and 2 (.github/workflows/m9-comdlg32-windows.yml, runs
-# 48376010093 and 48380222015, docs/m9-evidence/task46-comdlg32/) ended
+# own DWLP_USER, the errors; ChooseFontA in five variants, each in a
+# child process: this program with "fontA <n>"); PrintDlgW/A and
+# PrintDlgExW with no printer; winspool.drv's seven functions;
+# SHCreateItemFromParsingName; the FileOpenDialog and FileSaveDialog
+# classes with IFileDialogCustomize, and DllCanUnloadNow. Learn's rules,
+# minwine's own where D753 says inferred; "observe" lines print values
+# whose Windows form is uncertain; what native runs 2 and 3 showed is
+# checked as Windows' rule (D756, D757). No goldens: native runs 1, 2
+# and 3 (.github/workflows/m9-comdlg32-windows.yml, runs 48376010093,
+# 48380222015 and 48385001354, docs/m9-evidence/task46-comdlg32/) ended
 # in faults.
 exe = t46_comdlg32.exe
 since = M9

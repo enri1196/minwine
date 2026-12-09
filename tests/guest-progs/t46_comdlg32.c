@@ -2,8 +2,8 @@
 // link: comdlg32 shell32 ole32 user32 gdi32 winspool
 // cflags: -fms-extensions -fasynchronous-unwind-tables
 //
-// M9 Task 46 follow-up (D753, D756): comdlg32.dll's dialogs, driven as a person
-// drives them. Each dialog runs modal; a hook (GetOpenFileName,
+// M9 Task 46 follow-up (D753, D756, D757): comdlg32.dll's dialogs, driven as
+// a person drives them. Each dialog runs modal; a hook (GetOpenFileName,
 // GetSaveFileName, ChooseColor, ChooseFont) or an IFileDialogEvents sink
 // (the COM file dialogs) sets its controls and presses OK or Cancel by
 // posting WM_COMMAND, and the program checks the results and the errors.
@@ -15,21 +15,26 @@
 // made in a folder under the current directory.
 //
 // Self-checking (D49): "FAIL <what>" for each difference and the failure
-// count as the exit code. Where D753 or D756 says "inferred", the check is
-// minwine's rule and an "observe" line prints the value for a native run
-// to settle. What native run 2 (GitHub run 48380222015) showed is checked
-// as Windows' rule (D756; evidence in docs/m9-evidence/task46-comdlg32/).
-// No native run has completed, so there are no goldens.
+// count as the exit code. Where D753, D756 or D757 says "inferred", the
+// check is minwine's rule and an "observe" line prints the value for a
+// native run to settle. What native runs 2 and 3 (GitHub runs 48380222015
+// and 48385001354) showed is checked as Windows' rule (D756, D757;
+// evidence in docs/m9-evidence/task46-comdlg32/). No native run has
+// completed, so there are no goldens.
 //
 // Native run 1 (run 48376010093) ended in an access violation with its
-// buffered output lost, run 2 in an exception inside a ChooseFontA
-// callback (0xC000041D): stdout is unbuffered, the calls on bad
-// arguments Windows may fault on run under __try (a fault is an "observe
-// ... fault" line, checked where Windows faults), every dialog the case
-// opens has a hook that ends it, and the calls whose Windows answer may be
-// a fault inside a dialog run last. FAIL lines show no host path.
+// buffered output lost, runs 2 and 3 in an exception inside a ChooseFontA
+// callback (0xC000041D), with and without an lpszStyle buffer: stdout is
+// unbuffered, the calls on bad arguments Windows may fault on run under
+// __try (a fault is an "observe ... fault" line, checked where Windows
+// faults), every dialog the case opens has a hook that ends it, and the
+// calls whose Windows answer may be a fault inside a dialog run last.
+// ChooseFontA runs in child processes, this program with "fontA <n>", one
+// variant each, so a crash ends only that child and its exit code is an
+// "observe font A variant <n> exit" line. FAIL lines show no host path.
 #define COBJMACROS
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
 #include <windows.h>
@@ -312,12 +317,11 @@ static void test_open_single(void) {
     expect("open nFilterIndex", o.nFilterIndex, 1);
     expect("open init done", drive.initdone, 1);
     expect("open file ok", drive.fileok, 1);
-    // At CDN_INITDONE no folder is entered yet (run 2: an empty string);
-    // the first CDN_FOLDERCHANGE comes after it (inferred, observed).
-    expect_str("open CDM_GETFOLDERPATH at CDN_INITDONE", drive.folder, L"");
-    printf("observe open CDM_GETFOLDERPATH at CDN_INITDONE %ld \"%ls\"\n", (long)drive.folder_ret, drive.folder);
-    printf("observe open CDN_FOLDERCHANGE %d before CDN_INITDONE %d\n", drive.folder_changes,
-           drive.changes_before_init);
+    // At CDN_INITDONE no folder is entered yet: CDM_GETFOLDERPATH is -1
+    // and writes nothing; the first CDN_FOLDERCHANGE comes after it (runs
+    // 2 and 3).
+    expect("open CDM_GETFOLDERPATH at CDN_INITDONE", drive.folder_ret, -1);
+    expect_str("open CDM_GETFOLDERPATH at CDN_INITDONE buffer", drive.folder, L"########");
     check("open a CDN_FOLDERCHANGE", drive.folder_changes >= 1);
     expect("open CDN_FOLDERCHANGE before CDN_INITDONE", drive.changes_before_init, 0);
     expect_str("open CDM_GETFOLDERPATH at CDN_FOLDERCHANGE", drive.folder_at_change, dir);
@@ -509,7 +513,7 @@ static int hook_user_value;
 static struct {
     int mode; // 0 OK; 1 SETRGB then OK; 2 red edit then add then OK; 3 refuse at COLOROK then cancel;
               // 4 cancel; 5 the hook's own DWLP_USER, then (at WM_APP) SETRGB of a basic colour and OK;
-              // 6 SETRGB of a colour no box has, at WM_APP, then OK
+              // 6 SETRGB of a colour no box has, at WM_APP, then OK; 7 as 6 in the open dialog
     UINT msg_ok, msg_setrgb;
     int color_ok;
     COLORREF result_at_ok;
@@ -526,7 +530,7 @@ static UINT_PTR CALLBACK color_hook(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             PostMessageW(h, WM_COMMAND, IDCANCEL, 0);
             return TRUE;
         }
-        if (cdrive.mode == 5 || cdrive.mode == 6) {
+        if (cdrive.mode >= 5) {
             if (cdrive.mode == 5) {
                 SetWindowLongPtrW(h, DWLP_USER, (LONG_PTR)&hook_user_value);
             }
@@ -542,7 +546,7 @@ static UINT_PTR CALLBACK color_hook(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         PostMessageW(h, WM_COMMAND, IDOK, 0);
         return TRUE;
     }
-    if (msg == WM_APP && (cdrive.mode == 5 || cdrive.mode == 6)) {
+    if (msg == WM_APP && cdrive.mode >= 5) {
         cdrive.user_kept = GetWindowLongPtrW(h, DWLP_USER) == (LONG_PTR)&hook_user_value;
         SendMessageW(h, cdrive.msg_setrgb, 0, cdrive.mode == 5 ? RGB(255, 0, 0) : RGB(1, 2, 3));
         PostMessageW(h, WM_COMMAND, IDOK, 0);
@@ -586,9 +590,8 @@ static void test_color(void) {
     GUARD("color no custom colours", r0, ChooseColorW(&cc));
     check("color no custom colours faults", r0 == FAULTED);
     check("color no custom colours before the dialog", cdrive.init_param == 0);
-    printf("observe color no custom colours hook ran %d\n", cdrive.init_param != 0);
 
-    for (int mode = 0; mode < 7; mode++) {
+    for (int mode = 0; mode < 8; mode++) {
         if (mode == 4) {
             continue;
         }
@@ -599,7 +602,7 @@ static void test_color(void) {
         cc.lStructSize = sizeof cc;
         cc.rgbResult = RGB(0x56, 0x34, 0x12);
         cc.lpCustColors = custom;
-        cc.Flags = CC_RGBINIT | CC_ENABLEHOOK | (mode == 2 ? CC_FULLOPEN : 0);
+        cc.Flags = CC_RGBINIT | CC_ENABLEHOOK | (mode == 2 || mode == 7 ? CC_FULLOPEN : 0);
         cc.lpfnHook = color_hook;
         cdrive.mode = mode;
         cdrive.color_ok = 0;
@@ -632,9 +635,15 @@ static void test_color(void) {
             expect("color after the hook's DWLP_USER", cc.rgbResult, RGB(255, 0, 0));
             break;
         case 6:
-            // Run 2 kept the first colour after a SETRGB of a colour no
-            // box has (with mode 5's DWLP_USER); observed here alone.
-            printf("observe color SETRGB of no box's colour at WM_APP 0x%06lx\n", cc.rgbResult);
+            // The closed dialog keeps its colour when SETRGB names one no
+            // box holds (runs 2 and 3; so run 2's DWLP_USER mode failed by
+            // its colour, not by DWLP_USER).
+            expect("color SETRGB of no box's colour", cc.rgbResult, RGB(0x56, 0x34, 0x12));
+            break;
+        case 7:
+            // The open dialog: minwine takes the colour (inferred).
+            printf("observe color SETRGB of no box's colour, open 0x%06lx\n", cc.rgbResult);
+            expect("color SETRGB of no box's colour, open", cc.rgbResult, RGB(1, 2, 3));
             break;
         }
     }
@@ -721,6 +730,194 @@ static UINT_PTR CALLBACK font_hook(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     return TRUE;
 }
 
+// ------------------------------------------------------------ ChooseFontA, in child processes
+
+// Runs 2 and 3 ended in ChooseFontA with an exception inside a dialog
+// callback (0xC000041D), which no handler of the caller reaches, with and
+// without an lpszStyle buffer. Each variant runs in a child process (this
+// program with "fontA <n>"), so a crash ends only it; the hook catches
+// faults of its own and prints the messages it gets, so the last line
+// before a crash names the message. minwine's ChooseFontA rules are
+// D753's until a run shows the cause (D757).
+//   0 no hook: another thread posts IDOK; CF_INITTOLOGFONTSTRUCT
+//   1 the hook posts IDCANCEL
+//   2 the hook types the face and 12 points, then posts IDOK; no
+//     CF_INITTOLOGFONTSTRUCT
+//   3 the hook posts IDOK; CF_INITTOLOGFONTSTRUCT (run 2's call)
+//   4 as 3 with CF_USESTYLE and a style buffer (run 3's call)
+#define FONT_A_VARIANTS 5
+
+static struct {
+    int variant;
+    CHOOSEFONTA *ca;
+    char face[LF_FACESIZE];
+} adrive;
+
+static UINT_PTR CALLBACK font_hook_a(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+    UINT_PTR r = 0;
+    __try {
+        // The messages, but the frequent drawing and mouse ones.
+        if (msg != WM_SETCURSOR && msg != WM_MOUSEMOVE && msg != WM_NCHITTEST && msg != WM_PAINT &&
+            msg != WM_ERASEBKGND && msg != WM_NCPAINT && msg != WM_GETDLGCODE && msg != WM_ENTERIDLE &&
+            !(msg >= WM_CTLCOLORMSGBOX && msg <= WM_CTLCOLORSTATIC)) {
+            printf("observe font A variant %d hook msg 0x%x wp 0x%llx\n", adrive.variant, msg, (unsigned long long)wp);
+        }
+        if (msg == WM_INITDIALOG) {
+            printf("observe font A variant %d init lp is the CHOOSEFONTA %d unicode %d\n", adrive.variant,
+                   lp == (LPARAM)adrive.ca, IsWindowUnicode(h));
+            if (adrive.variant == 2) {
+                SetDlgItemTextA(h, cmb1, adrive.face);
+                SetDlgItemTextA(h, cmb3, "12");
+            }
+            PostMessageW(h, WM_COMMAND, adrive.variant == 1 ? IDCANCEL : IDOK, 0);
+            r = TRUE;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        printf("observe font A hook fault 0x%lx msg 0x%x\n", GetExceptionCode(), msg);
+    }
+    return r;
+}
+
+static BOOL CALLBACK find_dialog(HWND h, LPARAM lp) {
+    WCHAR c[16];
+    if (GetClassNameW(h, c, 16) && wcscmp(c, L"#32770") == 0) {
+        *(HWND *)lp = h;
+        return FALSE;
+    }
+    return TRUE;
+}
+
+// Variant 0's closer: IDOK to the dialog of thread `p`, once it exists.
+static DWORD WINAPI font_a_closer(LPVOID p) {
+    DWORD tid = (DWORD)(UINT_PTR)p;
+    for (int i = 0; i < 400; i++) {
+        HWND found = NULL;
+        EnumThreadWindows(tid, find_dialog, (LPARAM)&found);
+        if (found) {
+            PostMessageW(found, WM_COMMAND, IDOK, 0);
+            return 0;
+        }
+        Sleep(50);
+    }
+    return 1;
+}
+
+// The child: one variant; its failures are its exit code.
+static int font_a_child(int v) {
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+    HDC screen = GetDC(NULL);
+    LOGFONTW want;
+    memset(&want, 0, sizeof want);
+    want.lfCharSet = DEFAULT_CHARSET;
+    EnumFontFamiliesExW(screen, &want, (FONTENUMPROCW)first_face, 0, 0);
+    int dpi = GetDeviceCaps(screen, LOGPIXELSY);
+    ReleaseDC(NULL, screen);
+    WideCharToMultiByte(CP_ACP, 0, face, -1, adrive.face, LF_FACESIZE, NULL, NULL);
+    CHOOSEFONTA ca;
+    LOGFONTA la;
+    char style_a[LF_FACESIZE] = "Regular";
+    memset(&la, 0, sizeof la);
+    strcpy(la.lfFaceName, adrive.face);
+    la.lfHeight = -MulDiv(12, dpi, 72);
+    la.lfWeight = FW_NORMAL;
+    la.lfCharSet = DEFAULT_CHARSET;
+    memset(&ca, 0, sizeof ca);
+    ca.lStructSize = sizeof ca;
+    ca.lpLogFont = &la;
+    ca.Flags = CF_SCREENFONTS | (v == 2 ? 0 : CF_INITTOLOGFONTSTRUCT) | (v == 0 ? 0 : CF_ENABLEHOOK);
+    if (v != 0) {
+        ca.lpfnHook = font_hook_a;
+    }
+    if (v == 4) {
+        ca.Flags |= CF_USESTYLE;
+        ca.lpszStyle = style_a;
+    }
+    adrive.variant = v;
+    adrive.ca = &ca;
+    if (v == 0) {
+        CloseHandle(CreateThread(NULL, 0, font_a_closer, (LPVOID)(UINT_PTR)GetCurrentThreadId(), 0, NULL));
+    }
+    printf("observe font A variant %d calls\n", v);
+    BOOL r = ChooseFontA(&ca);
+    DWORD e = CommDlgExtendedError();
+    printf("observe font A variant %d returned %d error 0x%lx\n", v, r, e);
+    char what[64];
+    snprintf(what, sizeof what, "font A variant %d", v);
+    expect(what, r, v == 1 ? 0 : 1);
+    expect("font A error", e, 0);
+    if (r) {
+        check("font A face", strcmp(la.lfFaceName, adrive.face) == 0);
+        expect("font A size", ca.iPointSize, 120);
+        expect("font A height", la.lfHeight, -MulDiv(12, dpi, 72));
+    }
+    if (r && v == 4) {
+        check("font A style", style_a[0] != 0 && !strstr(style_a, "Bold"));
+        printf("observe font A style %s\n", style_a);
+    }
+    return fails;
+}
+
+static WCHAR self_path[MAX_PATH];
+
+// This program again with `arg`, its output relayed; its exit code, -1
+// when it did not start, -2 when it did not end in 60 s (then ended).
+static long long run_child(const WCHAR *arg) {
+    WCHAR cmd[MAX_PATH + 64];
+    _snwprintf(cmd, MAX_PATH + 64, L"\"%ls\" %ls", self_path, arg);
+    cmd[MAX_PATH + 63] = 0;
+    SECURITY_ATTRIBUTES sa = {sizeof sa, NULL, TRUE};
+    HANDLE rd = NULL, wr = NULL;
+    if (!CreatePipe(&rd, &wr, &sa, 1 << 16)) {
+        return -1;
+    }
+    SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
+    STARTUPINFOW si;
+    memset(&si, 0, sizeof si);
+    si.cb = sizeof si;
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdOutput = wr;
+    si.hStdError = wr;
+    PROCESS_INFORMATION pi;
+    memset(&pi, 0, sizeof pi);
+    BOOL started = CreateProcessW(NULL, cmd, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi);
+    CloseHandle(wr);
+    if (!started) {
+        CloseHandle(rd);
+        return -1;
+    }
+    DWORD w = WaitForSingleObject(pi.hProcess, 60000);
+    if (w != WAIT_OBJECT_0) {
+        TerminateProcess(pi.hProcess, 1);
+        WaitForSingleObject(pi.hProcess, 5000);
+    }
+    char buf[4096];
+    DWORD got = 0;
+    while (ReadFile(rd, buf, sizeof buf, &got, NULL) && got) {
+        fwrite(buf, 1, got, stdout);
+    }
+    DWORD code = 0;
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    CloseHandle(rd);
+    return w == WAIT_OBJECT_0 ? (long long)code : -2;
+}
+
+static void test_font_a(void) {
+    DWORD n = GetModuleFileNameW(NULL, self_path, MAX_PATH);
+    self_path[n < MAX_PATH ? n : MAX_PATH - 1] = 0;
+    for (int v = 0; v < FONT_A_VARIANTS; v++) {
+        WCHAR arg[32];
+        _snwprintf(arg, 32, L"fontA %d", v);
+        arg[31] = 0;
+        long long code = run_child(arg);
+        printf("observe font A variant %d exit 0x%llx\n", v, (unsigned long long)(DWORD)code);
+        char what[64];
+        snprintf(what, sizeof what, "font A variant %d exit", v);
+        expect(what, code, 0);
+    }
+}
+
 static void test_font(void) {
     HDC screen = GetDC(NULL);
     LOGFONTW want;
@@ -795,6 +992,8 @@ static void test_font(void) {
         expect_str("font face", lf.lfFaceName, face);
         expect("font colour", cf.rgbColors, RGB(255, 0, 0));
         check("font SCREEN_FONTTYPE", (cf.nFontType & SCREEN_FONTTYPE) != 0);
+        // A TrueType face that is not a symbol face (run 3, Arial: 0x4).
+        check("font TRUETYPE_FONTTYPE", (cf.nFontType & TRUETYPE_FONTTYPE) != 0);
         printf("observe font mode %d lfHeight %ld iPointSize %d nFontType 0x%x quality %u out %u clip %u\n", mode,
                lf.lfHeight, cf.iPointSize, cf.nFontType, lf.lfQuality, lf.lfOutPrecision, lf.lfClipPrecision);
         if (mode == 3) {
@@ -820,35 +1019,7 @@ static void test_font(void) {
         }
     }
 
-    // ChooseFontA: a LOGFONTA, and an ANSI style buffer. Run 2 ended in
-    // ChooseFontA with an exception in a callback (0xC000041D); it passed
-    // no lpszStyle, which Learn says the dialog copies the style into when
-    // it closes (inferred cause), so a buffer is given here.
-    printf("observe font A begins\n");
-    CHOOSEFONTA ca;
-    LOGFONTA la;
-    char style_a[LF_FACESIZE] = "";
-    char face_a[LF_FACESIZE];
-    WideCharToMultiByte(CP_ACP, 0, face, -1, face_a, LF_FACESIZE, NULL, NULL);
-    memset(&la, 0, sizeof la);
-    strcpy(la.lfFaceName, face_a);
-    la.lfHeight = -MulDiv(12, dpi, 72);
-    la.lfWeight = FW_NORMAL;
-    la.lfCharSet = DEFAULT_CHARSET;
-    memset(&ca, 0, sizeof ca);
-    ca.lStructSize = sizeof ca;
-    ca.lpLogFont = &la;
-    ca.Flags = CF_SCREENFONTS | CF_INITTOLOGFONTSTRUCT | CF_ENABLEHOOK | CF_USESTYLE;
-    ca.lpszStyle = style_a;
-    ca.lpfnHook = font_hook;
-    fdrive.mode = 4;
-    expect("font A", ChooseFontA(&ca), 1);
-    expect("font A error", CommDlgExtendedError(), 0);
-    check("font A face", strcmp(la.lfFaceName, face_a) == 0);
-    expect("font A size", ca.iPointSize, 120);
-    expect("font A height", la.lfHeight, -MulDiv(12, dpi, 72));
-    check("font A style", style_a[0] != 0 && !strstr(style_a, "Bold"));
-    printf("observe font A style %s\n", style_a);
+    test_font_a();
 }
 
 // ------------------------------------------------------------ printing
@@ -1269,8 +1440,11 @@ static void test_null_buffers_ok(void) {
     expect("font no LOGFONT OK size", cf.iPointSize, 120);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
+    if (argc >= 3 && strcmp(argv[1], "fontA") == 0) {
+        return font_a_child(atoi(argv[2]));
+    }
     setup();
     expect("CoInitializeEx", CoInitializeEx(NULL, COINIT_APARTMENTTHREADED), S_OK);
     test_print();

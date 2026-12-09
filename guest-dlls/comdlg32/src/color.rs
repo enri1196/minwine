@@ -286,10 +286,28 @@ extern "system" fn dialog_proc(h: u64, msg: u32, wp: u64, lp: u64) -> u64 {
             1
         }
         m if m == setrgb && m != 0 => {
-            set_color(c, h, lp as u32 & 0xFF_FFFF, None);
+            set_rgb(c, h, lp as u32 & 0xFF_FFFF);
             1
         }
         _ => 0,
+    }
+}
+
+/// `SETRGBSTRING`: a colour a basic or custom box holds is chosen; one no
+/// box holds is kept only in the open dialog (D757: Windows kept the first
+/// colour in the closed dialog, observed in runs 2 and 3; the open
+/// dialog's answer is inferred and observed).
+fn set_rgb(c: &St, h: u64, color: u32) {
+    let (box_at, full) = {
+        let b = c.borrow();
+        let at = cm::BASIC
+            .iter()
+            .position(|&x| x == color)
+            .or_else(|| b.custom.iter().position(|&x| x == color).map(|i| 48 + i));
+        (at, b.full)
+    };
+    if box_at.is_some() || full {
+        set_color(c, h, color, box_at);
     }
 }
 

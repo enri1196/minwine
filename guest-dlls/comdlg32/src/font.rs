@@ -57,6 +57,7 @@ const RASTER_FONTTYPE: u32 = 0x1;
 const DEVICE_FONTTYPE: u32 = 0x2;
 const TRUETYPE_FONTTYPE: u32 = 0x4;
 const DEFAULT_CHARSET: u8 = 1;
+const SYMBOL_CHARSET: u8 = 2;
 const FIXED_PITCH: u8 = 1;
 const LOGPIXELSY: i32 = 90;
 
@@ -125,6 +126,8 @@ struct Face {
     lf: LogFontW,
     /// Its character sets, with their script names.
     scripts: List<(u8, W)>,
+    /// `EnumFontFamiliesExW`'s font type for it (`TRUETYPE_FONTTYPE`...).
+    ty: u32,
 }
 
 /// The dialog's state, in a `RefCell` kept in a window property of the
@@ -353,7 +356,7 @@ extern "system" fn enum_proc(elf: u64, _ntm: u64, ty: u32, lp: u64) -> i32 {
     }
     let mut scripts = list();
     scripts.push((lf.char_set, script));
-    e.faces.push(Face { name: text::of(name), lf, scripts });
+    e.faces.push(Face { name: text::of(name), lf, scripts, ty });
     1
 }
 
@@ -853,6 +856,15 @@ fn write_result(b: &Cf) {
     }
     if weight < 600 && !italic {
         ty |= REGULAR_FONTTYPE;
+    }
+    // TRUETYPE_FONTTYPE (4) for a TrueType face with a script other than
+    // Symbol (D757: Windows set it for Arial in run 3 and not for Marlett,
+    // a symbol face, in run 2; the rule between them is inferred).
+    if let Some(f) = b.faces.iter().find(|f| eq_fold(&f.name, &b.face))
+        && f.ty & TRUETYPE_FONTTYPE != 0
+        && f.scripts.iter().any(|s| s.0 != SYMBOL_CHARSET)
+    {
+        ty |= TRUETYPE_FONTTYPE as u16;
     }
     field!(p, ChooseFontW.font_type).write(ty);
     if b.flags & CF_USESTYLE != 0 {
